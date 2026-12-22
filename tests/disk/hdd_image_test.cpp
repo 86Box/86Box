@@ -115,6 +115,32 @@ TEST_F(HddImage, NewRawImageHasConfiguredCapacityAndZeroFilledContents)
     EXPECT_TRUE(std::all_of(actual.begin(), actual.end(), [](uint8_t b) { return b == 0; }));
 }
 
+TEST_F(HddImage, DvdRamSlotAbove255DoesNotAliasFirstDisk)
+{
+    constexpr int slot = HDD_DVDRAM_SLOT(80);
+    const auto filename = (directory / "disc.dvdram").string();
+    ASSERT_LT(filename.size(), sizeof(hdd[slot].fn));
+    std::memcpy(hdd[slot].fn, filename.c_str(), filename.size() + 1);
+    hdd[slot].spt = 4;
+    hdd[slot].hpc = 1;
+    hdd[slot].tracks = 8;
+
+    ASSERT_EQ(hdd_image_load(0), 1);
+    ASSERT_EQ(hdd_image_load(slot), 1);
+    EXPECT_EQ(hdd_image_get_last_sector(slot), 31u);
+    auto data = pattern(2048);
+    std::vector<uint8_t> buffer(data.size());
+    EXPECT_EQ(hdd_image_write(slot, 0, 4, data.data()), 0);
+    EXPECT_EQ(hdd_image_read(slot, 0, 4, buffer.data()), 0);
+    EXPECT_EQ(buffer, data);
+    hdd_image_close(slot);
+
+    EXPECT_TRUE(hdd_image_is_loaded(0));
+    EXPECT_EQ(hdd_image_get_last_sector(0), 4 * 4 * 17 - 1u);
+    EXPECT_EQ(hdd_image_read(0, 0, 4, buffer.data()), 0);
+    EXPECT_TRUE(std::all_of(buffer.begin(), buffer.end(), [](uint8_t b) { return b == 0; }));
+}
+
 // Every allocation mode gives the full size with a zero-filled data area
 // after the header; a sparse image on Windows carries the sparse attribute.
 static void

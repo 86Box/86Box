@@ -34,9 +34,6 @@
 #ifdef ENABLE_VSERVER_FTP
 #    include "net_ftp.h"
 #endif
-#ifdef ENABLE_VSERVER_TFTP
-#    include "net_tftp.h"
-#endif
 
 #ifdef ENABLE_MODEM_LOG
 extern uint8_t modem_do_log;
@@ -132,13 +129,9 @@ struct vserver_t {
     bool             wins;
     bool             smb;
     bool             ftp;
-    bool             tftp;
     vserver_output_t output;
     void            *priv;
     nbns_t          *nbns;
-#ifdef ENABLE_VSERVER_TFTP
-    vserver_tftp_t  *tftp_server;
-#endif
     uint16_t         ip_id;
     uint32_t         guest_ip;
     uint32_t         announce_ms;
@@ -234,14 +227,6 @@ vs_send_udp(vserver_t *server, uint32_t destination, uint16_t source_port, uint1
     vs_put16(udp + 6, checksum ? checksum : 0xFFFF);
     vs_send_ip(server, packet, IP_PROTOCOL_UDP, destination, total);
 }
-
-#ifdef ENABLE_VSERVER_TFTP
-static void
-vs_tftp_output(void *priv, uint32_t destination, uint16_t source_port, uint16_t port, const uint8_t *data, int length)
-{
-    vs_send_udp((vserver_t *) priv, destination, source_port, port, data, length);
-}
-#endif
 
 static void
 tcp_send(vserver_t *server, uint32_t destination, uint16_t source_port, uint16_t port, uint32_t seq,
@@ -933,20 +918,9 @@ vserver_process_ipv4(vserver_t *server, const uint8_t *ip_pkt, int len)
     if (destination != server->server_ip)
         return false;
 
-    if (!server->smb && !server->ftp && !server->tftp && !server->tunnel)
+    if (!server->smb && !server->ftp && !server->tunnel)
         return false;
 
-#ifdef ENABLE_VSERVER_TFTP
-    if (protocol == IP_PROTOCOL_UDP && server->tftp && total - header >= UDP_HEADER_LENGTH) {
-        const uint8_t *udp = ip_pkt + header;
-        uint16_t       udp_length = vs_get16(udp + 4);
-
-        if (udp_length >= UDP_HEADER_LENGTH && udp_length <= total - header
-            && vserver_tftp_input(server->tftp_server, source, vs_get16(udp), vs_get16(udp + 2),
-                                  udp + UDP_HEADER_LENGTH, udp_length - UDP_HEADER_LENGTH))
-            return true;
-    }
-#endif
 
     if (protocol == IP_PROTOCOL_TCP) {
         tcp_input(server, source, ip_pkt + header, total - header);
@@ -1013,10 +987,6 @@ vserver_tick(vserver_t *server)
         nbns_tick(server->nbns);
     if (server->smb || server->ftp)
         tcp_tick(server);
-#ifdef ENABLE_VSERVER_TFTP
-    if (server->tftp)
-        vserver_tftp_tick(server->tftp_server);
-#endif
     if (!server->smb)
         return;
     if (server->tunnel)
@@ -1036,7 +1006,7 @@ vserver_tick(vserver_t *server)
 }
 
 vserver_t *
-vserver_init(void *log, uint32_t server_ip, bool wins, bool smb, bool ftp, bool tftp, vserver_output_t output,
+vserver_init(void *log, uint32_t server_ip, bool wins, bool smb, bool ftp, vserver_output_t output,
              void *priv)
 {
     vserver_t *server = (vserver_t *) calloc(1, sizeof(vserver_t));
@@ -1048,7 +1018,6 @@ vserver_init(void *log, uint32_t server_ip, bool wins, bool smb, bool ftp, bool 
     server->wins        = wins || smb;
     server->smb         = smb;
     server->ftp         = ftp;
-    server->tftp        = tftp;
     server->output      = output;
     server->priv        = priv;
     server->iss         = 0x10000000u;
@@ -1063,16 +1032,6 @@ vserver_init(void *log, uint32_t server_ip, bool wins, bool smb, bool ftp, bool 
     }
     if (server->smb)
         nbns_add_browser_names(server->nbns);
-#ifdef ENABLE_VSERVER_TFTP
-    if (server->tftp) {
-        server->tftp_server = vserver_tftp_create(vs_tftp_output, server);
-        if (!server->tftp_server) {
-            nbns_close(server->nbns);
-            free(server);
-            return NULL;
-        }
-    }
-#endif
     return server;
 }
 
@@ -1089,9 +1048,6 @@ vserver_close(vserver_t *server)
         vserver_ftp_session_close(server->connections[i].ftp);
 #endif
     }
-#ifdef ENABLE_VSERVER_TFTP
-    vserver_tftp_close(server->tftp_server);
-#endif
     nbns_close(server->nbns);
     free(server);
 }

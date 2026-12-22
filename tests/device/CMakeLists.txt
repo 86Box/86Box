@@ -79,6 +79,43 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(isamem_ec1834_tests isamem_ec1834_test.c)
+    target_include_directories(isamem_ec1834_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME isamem_ec1834 COMMAND isamem_ec1834_tests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(kbc_ec1834_tests
+        kbc_ec1834_test.c
+        ../../src/ppi.c
+    )
+    target_include_directories(kbc_ec1834_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME kbc_ec1834 COMMAND kbc_ec1834_tests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(serial_board_ask_tests
+        serial_board_ask_test.c
+        ../../src/device/serial_z80sio.c
+        ../../src/ppi.c
+    )
+    target_include_directories(serial_board_ask_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME serial_board_ask COMMAND serial_board_ask_tests)
+endif()
+
+if(BUILD_TESTING)
     add_executable(ibm_pc700_power_tests
         ibm_pc700_power_test.cpp
         ../../src/device/ibm_pc700_power.c

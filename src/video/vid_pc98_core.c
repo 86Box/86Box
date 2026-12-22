@@ -804,19 +804,17 @@ pc98_font_window_offset(const pc98_video_t *v)
 /*
  * Decode an access through the A4000h character-generator memory window.
  *
- * For ordinary two-byte Kanji, the CPU byte lane selects the left/right
- * half: even address = one byte, odd address = the other.  The 56xx/57xx
- * programmable-character area is special: A5h bit 5 supplies L/R, so both
- * byte lanes resolve through that latch.  ANK and the 8x16 single-byte area
- * ignore the LR argument in pc98_cg_offset(), so passing the bus lane there
- * is harmless and keeps all address decoding in one place.
+ * Ordinary kanji use the CPU byte lane to select the glyph half.
+ * For line-drawing and special characters (JIS 2Ch-2Fh, A3h = 0Ch-0Fh)
+ * and programmable characters, A5h bit 5 selects which half appears at
+ * odd addresses.
  */
 static uint32_t
 pc98_cg_window_offset(const pc98_video_t *v, uint32_t window_off,
                       int *writable)
 {
     const uint16_t hi = (uint16_t) (v->font_addr & 0xff00u);
-    const uint32_t lr = (hi == 0x5600u || hi == 0x5700u)
+    const uint32_t lr = ((hi & 0x7c00u) == 0x0c00u || hi == 0x5600u || hi == 0x5700u)
         ? (uint32_t) v->font_lr
         : (window_off & 1u);
 

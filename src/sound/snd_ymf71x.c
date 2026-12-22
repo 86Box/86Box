@@ -971,6 +971,7 @@ ymf71x_init(const device_t *info)
 
     ymf71x->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
     mpu401_init(ymf71x->mpu, ymf71x->cur_mpu401_addr, ymf71x->cur_mpu401_irq, M_UART, device_get_config_int("receive_input401"));
+    ymf71x->mpu->tx_limit = 16; /* 16-byte transmit FIFO */
 
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, sb_dsp_input_msg, sb_dsp_input_sysex, sb_dsp_input_remain, &ymf71x->sb->dsp);

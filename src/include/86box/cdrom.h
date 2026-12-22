@@ -25,7 +25,9 @@
 #define EMU_VERSION_EX    "3.50" /* frozen due to IDE re-detection behavior on Windows */
 #endif
 
-#define CDROM_NUM                   8
+#include <86box/media.h>
+
+#define CDROM_NUM                   MEDIA_MAX_DRIVES
 
 struct _device_;
 
@@ -131,8 +133,12 @@ enum {
     CDROM_BUS_SONY     = 15
 };
 
+/* Legacy Mitsumi configurations have no model and report D10. */
+#define CDROM_MITSUMI_DEFAULT "mitsumi_fx001d"
+
 #define BUS_TYPE_PHILIPS            CDROM_BUS_PHILIPS
 #define BUS_TYPE_HITACHI            CDROM_BUS_HITACHI
+#define BUS_TYPE_MITSUMI            CDROM_BUS_MITSUMI
 #define BUS_TYPE_MKE                CDROM_BUS_MKE
 #define BUS_TYPE_IDE                CDROM_BUS_ATAPI
 #define BUS_TYPE_SCSI               CDROM_BUS_SCSI
@@ -193,6 +199,8 @@ extern const struct cdrom_drive_types_s {
     const char   *inquiry_model;
     const cdrom_media_speed_t media[CDROM_MEDIA_COUNT]; /**< Indexed by CDROM_MEDIA_*. */
     const uint8_t single_sector_pio; /**< One logical block per DRQ for ATAPI PIO reads. */
+    const uint8_t audio_hold_frames; /**< Frames per pickup revolution after CD-DA playback, or zero for a fixed position. */
+    const uint8_t legacy_atapi; /**< Pre-ATAPI-standard behaviour: zero signature, packet-style IDENTIFY PACKET DEVICE, zero completion interrupt reason. */
 } cdrom_drive_types[];
 
 /* To shut up the GCC compilers. */
@@ -454,6 +462,7 @@ extern void            cdrom_get_inquiry_model(const int type, char *name, const
 extern char           *cdrom_get_revision(const int type);
 extern int             cdrom_get_scsi_std(const int type);
 extern int             cdrom_is_early(const int type);
+extern int             cdrom_is_legacy_atapi(const int type);
 extern int             cdrom_reads_media(const int type, const int media);
 extern int             cdrom_writes_media(const int type, const int media);
 extern int             cdrom_is_dvd(const int type);

@@ -20,7 +20,9 @@
 #ifndef EMU_MO_H
 #define EMU_MO_H
 
-#define MO_NUM   4
+#include <86box/media.h>
+
+#define MO_NUM   MEDIA_MAX_DRIVES
 
 #define BUF_SIZE 32768
 

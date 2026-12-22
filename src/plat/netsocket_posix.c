@@ -1,4 +1,5 @@
 #define _XOPEN_SOURCE 500
+#include <errno.h>
 #include <stdio.h>
 #include <fcntl.h>
 #include <stdlib.h>
@@ -129,6 +130,8 @@ plat_netsocket_connected(SOCKET socket)
     if (res == -1)
         return -1;
 
+    if (status == ETIMEDOUT)
+        return -2;
     if (status != 0)
         return -1;
 

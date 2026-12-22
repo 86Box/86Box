@@ -49,6 +49,7 @@
 #include <86box/86box.h>
 #include "cpu.h"
 #include <86box/device.h>
+#include <86box/ec1834.h>
 #include <86box/timer.h>
 #include <86box/cassette.h>
 #include <86box/cartridge.h>
@@ -1145,6 +1146,8 @@ load_input_devices(void)
             keyboard_type = KEYBOARD_TYPE_INTERNAL;
         else if (kbd == &keyboard_mindset_device)
             keyboard_type = KEYBOARD_TYPE_INTERNAL;
+        else if (kbd == &keyboard_k7673_device)
+            keyboard_type = KEYBOARD_TYPE_INTERNAL;
         else if (machine_has_bus(machine, MACHINE_BUS_PS2_PORTS))
             keyboard_type = KEYBOARD_TYPE_PS2;
         else if (machine_has_bus(machine, MACHINE_BUS_ISA16) ||
@@ -1434,6 +1437,146 @@ load_sound(void)
         sb_input_rate = FREQ_44100;
 
     fm_radio_load_ini(config);
+}
+
+/* Read the settings a modem stored with AT&W. Returns their size, 0 if there are none. */
+static size_t
+modem_profile_read(const char *fmt, int instance, uint8_t *buf, size_t size)
+{
+    char   fn[512];
+    size_t len;
+    FILE  *f;
+
+    snprintf(fn, sizeof(fn), fmt, machine_get_internal_name(), instance);
+    f = nvr_fopen(fn, "rb");
+    if (f == NULL)
+        return 0;
+
+    len = fread(buf, 1, size, f);
+    fclose(f);
+
+    return len;
+}
+
+/* Migrate the old network card modem to the modem device of the COM port it was on. Both have the
+   same configuration section and stored settings, but with the number of the network card on the
+   former and the number of the COM port on the latter, so those have to move as well. */
+static void
+migrate_net_modem(void)
+{
+    static const char *const net_keys[] = { "card", "net_type", "host_device", "link" };
+
+    ini_section_t net   = ini_find_section(config, "Network");
+    ini_section_t ports;
+    ini_t         old   = NULL;
+    uint8_t       profile[NET_CARD_MAX][256];
+    size_t        profile_len[NET_CARD_MAX] = { 0 };
+    int           port[NET_CARD_MAX];         /* COM port to migrate to, -1 for none */
+    int           is_modem[NET_CARD_MAX] = { 0 };
+    int           used[SERIAL_MAX]       = { 0 }; /* the COM port has a modem in the end */
+    char          temp[512];
+    const char   *p;
+
+    /* Take the old modems and their settings out before putting anything in its new place,
+       as one modem's new number can be another one's old number. */
+    for (int c = 0; c < NET_CARD_MAX; c++) {
+        port[c] = -1;
+
+        sprintf(temp, "net_%02i_card", c + 1);
+        p = ini_section_get_string(net, temp, "none");
+        if (c == 0) /* legacy configuration which supported only one NIC */
+            p = ini_section_get_string(net, "net_card", (char *) p);
+        if (strcmp(p, "modem"))
+            continue;
+        is_modem[c] = 1;
+
+        if (old == NULL)
+            old = ini_new();
+
+        for (int i = 0; i < (sizeof(net_keys) / sizeof(net_keys[0])); i++) {
+            sprintf(temp, "net_%02i_%s", c + 1, net_keys[i]);
+            ini_section_delete_var(net, temp);
+        }
+        if (c == 0) {
+            ini_section_delete_var(net, "net_card");
+            ini_section_delete_var(net, "net_type");
+            ini_section_delete_var(net, "net_host_device");
+        }
+
+        sprintf(temp, "%s #%i", char_modem_device.name, c + 1);
+        ini_section_t sec = ini_find_section(config, temp);
+        port[c]           = ini_section_get_int(sec, "port", 0);
+        ini_copy_section(ini_find_or_create_section(old, temp), sec);
+
+        /* The first modem got the port when more than one was set to it. */
+        if ((port[c] < 0) || (port[c] >= (SERIAL_MAX - 1)) || used[port[c]]) {
+            port[c] = -1;
+            continue;
+        }
+        used[port[c]] = 1;
+
+        profile_len[c] = modem_profile_read("%s_modem_%d.nvr", c + 1, profile[c], sizeof(profile[c]));
+        if (profile_len[c] == 0)
+            profile_len[c] = modem_profile_read("%s_net_modem_%d.nvr", c + 1, profile[c], sizeof(profile[c]));
+    }
+
+    if (old == NULL)
+        return;
+
+    /* These modems took their port over any device that was selected for it. */
+    ports = ini_find_or_create_section(config, "Ports (COM & LPT)");
+    for (int c = 0; c < (SERIAL_MAX - 1); c++) {
+        sprintf(temp, "serial%d_device", c + 1);
+        if (used[c]) {
+            ini_section_set_string(ports, temp, char_modem_device.internal_name);
+            sprintf(temp, "serial%d_passthrough_enabled", c + 1);
+            ini_section_delete_var(ports, temp);
+        } else
+            used[c] = !strcmp(ini_section_get_string(ports, temp, "none"), char_modem_device.internal_name);
+    }
+
+    /* Clear the old numbers, unless they belong to a modem which was already on that COM port. */
+    for (int c = 0; c < NET_CARD_MAX; c++) {
+        if (!is_modem[c] || used[c])
+            continue;
+
+        sprintf(temp, "%s #%i", char_modem_device.name, c + 1);
+        ini_section_t sec = ini_find_section(config, temp);
+        ini_copy_section(sec, NULL);
+        ini_delete_section_if_empty(config, sec);
+    }
+
+    for (int c = 0; c < NET_CARD_MAX; c++) {
+        if (port[c] < 0)
+            continue;
+
+        sprintf(temp, "%s #%i", char_modem_device.name, c + 1);
+        ini_section_t from = ini_find_section(old, temp);
+        sprintf(temp, "%s #%i", char_modem_device.name, port[c] + 1);
+        ini_section_t to = ini_find_or_create_section(config, temp);
+        ini_copy_section(to, from);
+        ini_section_delete_var(to, "port");
+        ini_section_delete_var(to, "baudrate");
+        ini_delete_section_if_empty(config, to);
+
+        if (port[c] == c)
+            continue;
+
+        snprintf(temp, sizeof(temp), "%s_modem_%d.nvr", machine_get_internal_name(), port[c] + 1);
+        if (profile_len[c] == 0) {
+            /* Don't leave the settings of another modem that had this number. */
+            if ((port[c] < NET_CARD_MAX) && is_modem[port[c]])
+                remove(nvr_path(temp));
+        } else {
+            FILE *f = nvr_fopen(temp, "wb");
+            if (f != NULL) {
+                fwrite(profile[c], 1, profile_len[c], f);
+                fclose(f);
+            }
+        }
+    }
+
+    ini_close(old);
 }
 
 /* Load "Network" section. */
@@ -2276,6 +2419,13 @@ load_hard_disks(void)
                 break;
         }
 
+        /* Cutting the geometry makes the disk smaller than configured, so say so. */
+        if ((hdd[c].bus_type != HDD_BUS_DISABLED) &&
+            ((hdd[c].spt > max_spt) || (hdd[c].hpc > max_hpc) || (hdd[c].tracks > max_tracks)))
+            pclog("Hard disk %i: geometry %u/%u/%u (C/H/S) is over the %s limits and was cut to %u/%u/%u; "
+                  "the disk is smaller than configured\n",
+                  c + 1, hdd[c].tracks, hdd[c].hpc, hdd[c].spt, hdd_bus_to_string(hdd[c].bus_type, 0),
+                  MIN(hdd[c].tracks, max_tracks), MIN(hdd[c].hpc, max_hpc), MIN(hdd[c].spt, max_spt));
         if (hdd[c].spt > max_spt)
             hdd[c].spt = max_spt;
         if (hdd[c].hpc > max_hpc)
@@ -2636,7 +2786,12 @@ load_floppy_and_cdrom_drives(void)
         /* Default values, needed for proper operation of the Settings dialog. */
         cdrom[c].mke_channel = cdrom[c].ide_channel = cdrom[c].scsi_device_id = c & 3;
 
-        if (cdrom[c].bus_type == CDROM_BUS_SONY) {
+        if (cdrom[c].bus_type == CDROM_BUS_MITSUMI) {
+            /* Older configurations omitted the type and always reported D10. */
+            if (cdrom_drive_types[cdrom_get_type(c)].bus_type != BUS_TYPE_MITSUMI)
+                cdrom_set_type(c, cdrom_get_from_internal_name(CDROM_MITSUMI_DEFAULT));
+            cdrom[c].speed = cdrom_get_speed(cdrom_get_type(c));
+        } else if (cdrom[c].bus_type == CDROM_BUS_SONY) {
             if (cdrom_drive_types[cdrom_get_type(c)].bus_type != CDROM_BUS_SONY)
                 cdrom_set_type(c, cdrom_get_from_internal_name("sony_cdu31a"));
             cdrom[c].speed = cdrom_get_speed(cdrom_get_type(c));
@@ -3797,6 +3952,7 @@ config_load(void)
         load_video();                   /* Video */
         load_input_devices();           /* Input devices */
         load_sound();                   /* Sound */
+        migrate_net_modem();
         load_network();                 /* Network */
         load_ports();                   /* Ports (COM & LPT) */
         load_usb_flash_drives();        /* USB flash drives */
@@ -5784,7 +5940,7 @@ save_floppy_and_cdrom_drives(void)
 
         sprintf(temp, "cdrom_%02i_type", c + 1);
         char *tn = cdrom_get_internal_name(cdrom_get_type(c));
-        if ((cdrom[c].bus_type == 0) || (cdrom[c].bus_type == CDROM_BUS_MITSUMI) || !strcmp(tn, "86cd"))
+        if ((cdrom[c].bus_type == 0) || !strcmp(tn, "86cd"))
             ini_section_delete_var(cat, temp);
         else
             ini_section_set_string(cat, temp, tn);
