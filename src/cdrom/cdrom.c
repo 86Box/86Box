@@ -19,7 +19,6 @@
 #include <math.h>
 #ifdef ENABLE_CDROM_LOG
 #include <stdarg.h>
-#include <stdatomic.h>
 #endif
 #include <stdint.h>
 #include <stdbool.h>
@@ -495,6 +494,10 @@ read_data(cdrom_t *dev, const uint32_t lba, int check)
         dev->cached_sector = lba;
         dev->audio_read    = 0;
 
+        /* The head leaves the last sector played, unless play goes on. */
+        if ((dev->cd_status != CD_STATUS_PLAYING) && (dev->cd_status != CD_STATUS_PAUSED))
+            dev->audio_handed = 0;
+
         dev->formed_mode2  = 0;
 
         if ((dev->ops != NULL) && (dev->ops->read_sector != NULL))
@@ -599,6 +602,80 @@ cdrom_decode_q(const uint8_t *raw, uint8_t *q)
             q[i] |= ((raw[RAW_SECTOR_SIZE + (i << 3) + j] >> 6) & 0x01) << (7 - j);
 }
 
+/* A Q frame is a position frame if its ADR is 1 and its CRC is good. A zero
+   CRC counts as good, for images that do not store one. */
+static int
+cdrom_q_is_position(const uint8_t *q)
+{
+    const uint16_t crc = (q[10] << 8) | q[11];
+
+    return ((q[0] & 0x0f) == 0x01) && (!crc || (crc == cdrom_crc16(0xffff, q, 10)));
+}
+
+/* A position Q frame for an audio or data sector, from the TOC alone: track,
+   index 1, track and absolute time. A pregap reads as the end of the track
+   before it. Also tells whether a track or the lead-out starts in
+   (from, lba]. Returns 0 if the TOC does not place the sector in a track. */
+static int
+cdrom_toc_q(const cdrom_t *dev, const uint32_t from, const uint32_t lba, uint8_t *q,
+            int *crossed)
+{
+    uint8_t                 rti[65536];
+    const raw_track_info_t *trti  = (const raw_track_info_t *) rti;
+    int                     num   = 0;
+    int                     track = -1;
+    uint32_t                start = 0;
+    uint32_t                end   = 0xffffffff;
+    int                     m;
+    int                     s;
+    int                     f;
+
+    *crossed = 0;
+
+    if ((dev->ops == NULL) || (dev->ops->get_raw_track_info == NULL))
+        return 0;
+
+    dev->ops->get_raw_track_info(dev->local, &num, rti);
+
+    for (int i = 0; i < num; i++) {
+        const uint8_t point = trti[i].point;
+
+        if (((point < 0x01) || (point > 0x63)) && (point != 0xa2))
+            continue;
+
+        const uint32_t pos = MSF_TO_FRAMES(trti[i].pm, trti[i].ps, trti[i].pf) - 150;
+
+        if ((pos > from) && (pos <= lba))
+            *crossed = 1;
+
+        if (point == 0xa2) {
+            if (pos < end)
+                end = pos;
+        } else if ((pos <= lba) && ((track == -1) || (pos >= start))) {
+            track = i;
+            start = pos;
+        }
+    }
+
+    if ((track == -1) || (lba >= end))
+        return 0;
+
+    memset(q, 0x00, 12);
+    q[0] = ((trti[track].adr_ctl & 0x0f) << 4) | 0x01;
+    q[1] = bin2bcd(trti[track].point);
+    q[2] = 0x01;
+    FRAMES_TO_MSF(lba - start, &m, &s, &f);
+    q[3] = bin2bcd(m);
+    q[4] = bin2bcd(s);
+    q[5] = bin2bcd(f);
+    FRAMES_TO_MSF(lba + 150, &m, &s, &f);
+    q[7] = bin2bcd(m);
+    q[8] = bin2bcd(s);
+    q[9] = bin2bcd(f);
+
+    return 1;
+}
+
 /* While audio plays, is paused or has just finished, the current position is
    the last sector handed to the audio thread. */
 static int
@@ -611,14 +688,36 @@ cdrom_audio_position_active(const cdrom_t *dev)
             (status == CD_STATUS_PLAYING_COMPLETED));
 }
 
-/* Sector the current position comes from. */
+/* Sector the current position comes from: the last one played, until a data
+   read moves the head. */
 static uint32_t
 cdrom_q_sector(const cdrom_t *dev)
 {
-    if (cdrom_audio_position_active(dev))
+    if (dev->audio_handed && (cdrom_audio_position_active(dev) || (dev->cached_sector == -1)))
         return dev->audio_sector;
 
     return (dev->cached_sector == -1) ? dev->seek_pos : (uint32_t) dev->cached_sector;
+}
+
+/* A position read needs no disc access: the sector is cached, or the
+   position comes from the frames the audio thread played. */
+int
+cdrom_position_cached(const cdrom_t *dev)
+{
+    return (dev->cached_sector != -1) || cdrom_audio_position_active(dev);
+}
+
+static void
+cdrom_audio_q_lock(cdrom_t *dev)
+{
+    while (__atomic_test_and_set(&dev->audio_q_lock, __ATOMIC_ACQUIRE))
+        ;
+}
+
+static void
+cdrom_audio_q_unlock(cdrom_t *dev)
+{
+    __atomic_clear(&dev->audio_q_lock, __ATOMIC_RELEASE);
 }
 
 /* The last position frame the audio thread played, if it belongs to this
@@ -626,17 +725,11 @@ cdrom_q_sector(const cdrom_t *dev)
 static int
 cdrom_audio_last_q(cdrom_t *dev, uint8_t *q, uint32_t *lba)
 {
-    uint32_t seq;
-    int      valid;
-
-    do {
-        seq = dev->audio_q_seq;
-        atomic_thread_fence(memory_order_acquire);
-        valid = dev->audio_q_valid && (dev->audio_q_gen == dev->audio_gen);
-        memcpy(q, dev->audio_q, 10);
-        *lba = dev->audio_q_lba;
-        atomic_thread_fence(memory_order_acquire);
-    } while ((seq & 1) || (seq != dev->audio_q_seq));
+    cdrom_audio_q_lock(dev);
+    const int valid = dev->audio_q_valid && (dev->audio_q_gen == dev->audio_gen);
+    memcpy(q, dev->audio_q, 10);
+    *lba = dev->audio_q_lba;
+    cdrom_audio_q_unlock(dev);
 
     return valid;
 }
@@ -645,47 +738,32 @@ cdrom_audio_last_q(cdrom_t *dev, uint8_t *q, uint32_t *lba)
 static void
 cdrom_audio_publish_q(cdrom_t *dev, const uint8_t *q, const uint32_t lba, const uint32_t gen)
 {
-    dev->audio_q_seq++;
-    atomic_thread_fence(memory_order_release);
+    cdrom_audio_q_lock(dev);
     memcpy(dev->audio_q, q, 10);
     dev->audio_q_lba   = lba;
     dev->audio_q_gen   = gen;
     dev->audio_q_valid = 1;
-    atomic_thread_fence(memory_order_release);
-    dev->audio_q_seq++;
+    cdrom_audio_q_unlock(dev);
 }
 
 static void
 cdrom_get_subchannel(cdrom_t *dev, const uint32_t lba, const int cooked)
 {
-    uint8_t q[16] = { 0 };
-    int     have  = 0;
+    uint8_t  q[16]     = { 0 };
+    uint8_t  last[10]  = { 0 };
+    uint32_t last_lba  = 0;
+    int      have_last = 0;
+    int      cache     = 0;
 
     if (cdrom_audio_position_active(dev) && (lba == dev->audio_sector)) {
-        /* Take the position from what the audio thread played, so that a
-           position read neither reads the disc behind its back nor waits
-           for it. */
-        uint8_t  last[10];
-        uint32_t last_lba;
-
-        if (cdrom_audio_last_q(dev, last, &last_lba))
-            have = cdrom_q_continue(last, last_lba, q, lba);
-
-        if (!have && (dev->ops != NULL) && (dev->ops->read_sector != NULL)) {
-            /* Nothing played yet: read this sector's own frame. */
-            uint8_t raw[4096];
-
-            if (dev->ops->read_sector(dev->local, raw, lba)) {
-                cdrom_decode_q(raw, q);
-                have = 1;
-            }
-        }
-
+        /* Start from what the audio thread played. Reading the disc here
+           would race with the thread's own reads. */
+        have_last        = cdrom_audio_last_q(dev, last, &last_lba);
         dev->subc_sector = -1;
     } else {
         if (lba != dev->cached_sector) {
             dev->cached_sector = -1;
-            dev->subc_sector = -1;
+            dev->subc_sector   = -1;
         }
 
         if (dev->subc_sector != -1)
@@ -693,19 +771,30 @@ cdrom_get_subchannel(cdrom_t *dev, const uint32_t lba, const int cooked)
 
         (void) read_data(dev, lba, 0);
         cdrom_decode_q(dev->raw_buffer[dev->cur_buf], q);
-        have = 2;
+        cache = 1;
+
+        if (cdrom_q_is_position(q)) {
+            memcpy(dev->pos_q, q, 10);
+            dev->pos_q_lba   = lba;
+            dev->pos_q_valid = 1;
+        } else if (dev->pos_q_valid) {
+            memcpy(last, dev->pos_q, 10);
+            last_lba  = dev->pos_q_lba;
+            have_last = 1;
+        }
     }
 
-    if (!have)
-        return;
+    if (!cache || !cdrom_q_is_position(q)) {
+        /* No frame of this sector, or a catalog number, an ISRC or a damaged
+           frame instead of its position. Continue the last position frame if
+           no track starts in between, else take the position from the TOC. */
+        uint8_t   toc_q[12];
+        int       crossed;
+        const int toc = cdrom_toc_q(dev, have_last ? last_lba : lba, lba, toc_q, &crossed);
 
-    /* The low nibble of the first byte is the ADR. */
-    if ((q[0] & 0x0f) == 0x01) {
-        memcpy(dev->pos_q, q, 10);
-        dev->pos_q_lba   = lba;
-        dev->pos_q_valid = 1;
-    } else if (dev->pos_q_valid)
-        (void) cdrom_q_continue(dev->pos_q, dev->pos_q_lba, q, lba);
+        if (!(have_last && !crossed && cdrom_q_continue(last, last_lba, q, lba)) && toc)
+            memcpy(q, toc_q, 10);
+    }
 
     if (cooked) {
         uint8_t temp = (q[0] >> 4) | ((q[0] & 0xf) << 4);
@@ -719,7 +808,7 @@ cdrom_get_subchannel(cdrom_t *dev, const uint32_t lba, const int cooked)
 
     memcpy(&dev->cached_subc, q, 10);
 
-    if (have == 2)
+    if (cache)
         dev->subc_sector = dev->cached_sector;
 }
 
@@ -1355,7 +1444,7 @@ cdrom_unload(cdrom_t *dev)
     dev->subc_sector = -1;
     dev->pos_q_valid = 0;
     dev->audio_handed = 0;
-    dev->audio_gen++;
+    __atomic_add_fetch(&dev->audio_gen, 1, __ATOMIC_RELEASE);
 
     dev->dpm_angle = -1.0;
 
@@ -2145,8 +2234,9 @@ cdrom_audio_restart(cdrom_t *dev)
 {
     dev->cd_buflen     = 0;
     dev->audio_handed  = 0;
-    dev->audio_gen++;
-    dev->audio_failed  = 0;
+    dev->pos_q_valid   = 0;
+    __atomic_add_fetch(&dev->audio_gen, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&dev->audio_failed, 0, __ATOMIC_RELAXED);
     /* Once play stops, the position is where it got to, not a sector read
        before it started. */
     dev->cached_sector = -1;
@@ -2160,7 +2250,7 @@ cdrom_stop(cdrom_t *dev)
         dev->cd_status = CD_STATUS_STOPPED;
 
     /* Sectors still on their way to the audio thread are not played. */
-    dev->audio_gen++;
+    __atomic_add_fetch(&dev->audio_gen, 1, __ATOMIC_RELEASE);
 }
 
 void
@@ -2231,9 +2321,9 @@ cdrom_audio_advance(cdrom_t *dev, uint32_t *gen)
     if (dev->cd_status != CD_STATUS_PLAYING)
         return -1;
 
-    if (dev->audio_failed == (dev->audio_gen + 1)) {
+    if (__atomic_load_n(&dev->audio_failed, __ATOMIC_ACQUIRE) == (dev->audio_gen + 1)) {
         cdrom_log(dev->log, "Read LBA %08X failed\n", dev->audio_sector);
-        dev->audio_failed = 0;
+        __atomic_store_n(&dev->audio_failed, 0, __ATOMIC_RELAXED);
         dev->cd_status    = CD_STATUS_STOPPED;
         return -1;
     }
@@ -2260,22 +2350,27 @@ cdrom_audio_render(cdrom_t *dev, const int32_t lba, const uint32_t gen, int16_t 
     uint8_t  q[12];
 
     /* Stopped, moved or ejected since this sector was handed over. */
-    if ((gen != dev->audio_gen) || (dev->ops == NULL) || (dev->ops->read_sector == NULL)) {
+    if ((gen != __atomic_load_n(&dev->audio_gen, __ATOMIC_ACQUIRE)) || (dev->ops == NULL) ||
+        (dev->ops->read_sector == NULL)) {
         memset(output, 0x00, RAW_SECTOR_SIZE);
         return 0;
     }
 
-    if (!dev->ops->read_sector(dev->local, raw, (uint32_t) lba)) {
+    const int ret = dev->ops->read_sector(dev->local, raw, (uint32_t) lba);
+
+    if (ret <= 0) {
         cdrom_log(dev->log, "Read LBA %08X failed\n", lba);
         memset(output, 0x00, RAW_SECTOR_SIZE);
-        dev->audio_failed = gen + 1;
+        /* No disc stops play; an unreadable sector plays as silence. */
+        if (ret == 0)
+            __atomic_store_n(&dev->audio_failed, gen + 1, __ATOMIC_RELEASE);
         return 0;
     }
 
     cdrom_log(dev->log, "Read LBA %08X successful\n", lba);
 
     cdrom_decode_q(raw, q);
-    if ((q[0] & 0x0f) == 0x01)
+    if (cdrom_q_is_position(q))
         cdrom_audio_publish_q(dev, q, (uint32_t) lba, gen);
 
     /* Q subchannel data in bit 6: 4-5-6-7-0-1-2-3. */
@@ -2312,8 +2407,8 @@ cdrom_audio_callback(cdrom_t *dev, int16_t *output, const int len)
 
         (void) cdrom_audio_render(dev, lba, gen, &dev->cd_buffer[dev->cd_buflen]);
 
-        if (dev->audio_failed) {
-            dev->audio_failed = 0;
+        if (__atomic_load_n(&dev->audio_failed, __ATOMIC_ACQUIRE)) {
+            __atomic_store_n(&dev->audio_failed, 0, __ATOMIC_RELAXED);
             dev->cd_status    = CD_STATUS_STOPPED;
             memset(&dev->cd_buffer[dev->cd_buflen], 0x00, (CD_BUF_SIZE - dev->cd_buflen) * 2);
             dev->cd_buflen = len;

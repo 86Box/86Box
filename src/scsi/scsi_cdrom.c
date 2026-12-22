@@ -2542,7 +2542,7 @@ scsi_cdrom_command_dec_sony_texel(void *sc, const uint8_t *cdb, int32_t *BufLen)
 
         case GPCMD_READ_SUBCHANNEL_SONY:
             scsi_cdrom_set_phase(dev, SCSI_PHASE_DATA_IN);
-            dev->was_cached = (dev->drv->cached_sector != -1);
+            dev->was_cached = cdrom_position_cached(dev->drv);
 
             max_len = cdb[7];
             max_len <<= 8;
@@ -2995,7 +2995,7 @@ scsi_cdrom_command_nec(void *sc, const uint8_t *cdb, int32_t *BufLen)
 
         case GPCMD_READ_SUBCODEQ_PLAYING_STATUS_NEC:
             scsi_cdrom_set_phase(dev, SCSI_PHASE_DATA_IN);
-            dev->was_cached = (dev->drv->cached_sector != -1);
+            dev->was_cached = cdrom_position_cached(dev->drv);
 
             alloc_length = cdb[1] & 0x1f;
             len          = 10;
@@ -3260,7 +3260,7 @@ scsi_cdrom_command_pioneer(void *sc, const uint8_t *cdb, int32_t *BufLen)
 
         case GPCMD_READ_SUBCODEQ_PIONEER:
             scsi_cdrom_set_phase(dev, SCSI_PHASE_DATA_IN);
-            dev->was_cached = (dev->drv->cached_sector != -1);
+            dev->was_cached = cdrom_position_cached(dev->drv);
 
             alloc_length = cdb[7];
             alloc_length <<= 8;
@@ -3490,7 +3490,7 @@ scsi_cdrom_command_toshiba(void *sc, const uint8_t *cdb, int32_t *BufLen)
 
         case GPCMD_READ_SUBCODEQ_PLAYING_STATUS_TOSHIBA:
             scsi_cdrom_set_phase(dev, SCSI_PHASE_DATA_IN);
-            dev->was_cached = (dev->drv->cached_sector != -1);
+            dev->was_cached = cdrom_position_cached(dev->drv);
 
             alloc_length = cdb[1] & 0x1f;
             len          = 10;
@@ -3542,7 +3542,7 @@ scsi_cdrom_command_toshiba(void *sc, const uint8_t *cdb, int32_t *BufLen)
 
         case GPCMD_READ_CDROM_MODE_TOSHIBA:
             scsi_cdrom_set_phase(dev, SCSI_PHASE_DATA_IN);
-            dev->was_cached = (dev->drv->cached_sector != -1);
+            dev->was_cached = cdrom_position_cached(dev->drv);
 
             scsi_cdrom_buf_alloc(dev, 1);
 
@@ -5437,7 +5437,7 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
 
         case GPCMD_READ_SUBCHANNEL:
             scsi_cdrom_set_phase(dev, SCSI_PHASE_DATA_IN);
-            dev->was_cached = (dev->drv->cached_sector != -1);
+            dev->was_cached = cdrom_position_cached(dev->drv);
 
             max_len = cdb[7];
             max_len <<= 8;

@@ -426,9 +426,9 @@ typedef struct cdrom {
     uint32_t          audio_sector;  /* Last sector handed to the audio thread, */
     int               audio_handed;  /* if any since playback started or moved. */
     uint32_t          audio_gen;     /* Bumped when playback starts or moves. */
-    volatile uint32_t audio_failed;  /* audio_gen + 1 of a sector the thread could not read, or 0. */
+    uint32_t          audio_failed;  /* audio_gen + 1 of a sector the thread could not read, or 0. */
     uint8_t           audio_raw[4096];  /* The audio thread's sector buffer. */
-    volatile uint32_t audio_q_seq;   /* Odd while the audio thread updates audio_q*. */
+    uint8_t           audio_q_lock;  /* Spinlock over audio_q*, taken with __atomic builtins. */
     uint8_t           audio_q[10];   /* Raw Q of the last ADR 1 frame the audio thread played, */
     uint32_t          audio_q_lba;   /* its sector */
     uint32_t          audio_q_gen;   /* and audio_gen. */
@@ -527,6 +527,7 @@ extern int             cdrom_is_pre(const cdrom_t *dev, const uint32_t lba);
 
 extern int             cdrom_audio_callback(cdrom_t *dev, int16_t *output, const int len);
 extern int32_t         cdrom_audio_advance(cdrom_t *dev, uint32_t *gen);
+extern int             cdrom_position_cached(const cdrom_t *dev);
 extern int             cdrom_audio_render(cdrom_t *dev, const int32_t lba, const uint32_t gen,
                                           int16_t *output);
 extern uint8_t         cdrom_audio_play(cdrom_t *dev, const uint32_t pos, const uint32_t len, const int ismsf);

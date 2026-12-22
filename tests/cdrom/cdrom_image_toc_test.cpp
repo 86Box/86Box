@@ -270,6 +270,25 @@ TEST_F(TocTest, AudioPositionFollowsEmulatedTimeWhenTheAudioThreadIsLate)
     EXPECT_EQ(q[11], 50);
 }
 
+TEST_F(TocTest, StoppedAudioReportsTheLastSectorPlayed)
+{
+    write_image("audio.bin", 2352, 100);
+    ASSERT_TRUE(open("CD_DA\nTRACK AUDIO\nFILE \"audio.bin\" 0 00:01:25\n"));
+    dev.cd_status = CD_STATUS_STOPPED;
+    dev.sound_on  = 1;
+    ASSERT_TRUE(cdrom_audio_play(&dev, 0, 80, 0));
+
+    uint32_t gen;
+    for (int32_t lba = 0; lba <= 10; lba++)
+        ASSERT_EQ(cdrom_audio_advance(&dev, &gen), lba);
+    EXPECT_TRUE(cdrom_position_cached(&dev));
+    cdrom_stop(&dev);
+
+    std::array<uint8_t, 12> q{ 1 };
+    cdrom_get_current_subchannel(&dev, q.data(), 1);
+    EXPECT_EQ(q[11], 10);   // 00:00:10, not the next sector
+}
+
 TEST_F(TocTest, DataTrackFollowedByAudioTrackInOtherFile)
 {
     write_image("data.bin", 2048, 300);

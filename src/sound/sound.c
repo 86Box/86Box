@@ -1475,6 +1475,10 @@ sound_cd_thread_end(void)
 
         sound_cd_thread_h = NULL;
 
+        /* Nothing queued survives the thread. */
+        atomic_store(&cd_tick_head, 0);
+        atomic_store(&cd_tick_tail, 0);
+
         if (sound_cd_start_event) {
             thread_destroy_event(sound_cd_start_event);
             sound_cd_event = NULL;
