@@ -33,12 +33,19 @@
  *   10h              Socket/ExCA base: a 4 KiB memory BAR.  +000h the
  *                    CardBus socket registers, +800h the function's own
  *                    socket's ExCA registers (indexes 00h-3Fh).
+ *   40h-43h          Subsystem vendor and device ID, per function, reset 0.
+ *                    Read/write while 80h bit 5 is 0, else read only: Linux
+ *                    (drivers/pcmcia/ti113x.h) names bit 5 TI113X_SCR_SUBSYSRW,
+ *                    the PCI1211 data sheet (SCPS033A) describes it; the
+ *                    PCI1130 data manual has 40h-43h read only (0) [I: which
+ *                    the PCI1131 follows].  The ThinkPad 380D BIOS writes
+ *                    them after setting bit 5, so they stay 0 there.
  *   44h              Legacy index/data: an I/O address (bits 15:2), Index at
  *                    base and Data at base+1, shared by both functions, ExCA
  *                    indexes 00h-3Fh socket A and 40h-7Fh socket B.  Zero
  *                    (its reset, bit 0 reads 1): not decoded.
- *   80h              System control.  Bit 5 (reset 1) makes ExCA 00h read
- *                    only.  [I] the reset value 00041020h: the data manual's
+ *   80h              System control.  Bit 5 (reset 1) makes ExCA 00h and
+ *                    40h-43h read only.  [I] the reset value 00041020h: the data manual's
  *                    OCR'd default is garbled.
  *   90h-93h          retry status, card control (bits 5/4/3 PCI interrupt
  *                    enable, functional and CSC to PCI interrupt; bit 0 the
@@ -149,7 +156,7 @@
 
 #define SYS_RESET        0x00041020
 #define SYS_RW           0x052f003f
-#define SYS_IDENT_RO     0x00000020
+#define SYS_IDENT_RO     0x00000020 /* ExCA 00h and 40h-43h read only */
 #define SYS_FIXED        0x00001000 /* bit 12 reads 1 */
 #define DEVCTL_RESET     0x70
 
@@ -202,6 +209,7 @@ typedef struct pci1131_fn_t {
     uint16_t          sec_status;
     uint16_t          bridge_ctl;
     uint32_t          bar;
+    uint32_t          subsys;            /* 40h                          */
     uint8_t           int_line;
     uint8_t           cache_line;
     uint8_t           latency;
@@ -1033,6 +1041,9 @@ pci1131_pci_read(int func, int addr, UNUSED(int len), void *priv)
         case 0x3c:
             v = f->int_line | ((uint32_t) (func + 1) << 8) | ((uint32_t) f->bridge_ctl << 16);
             break;
+        case 0x40:
+            v = f->subsys;
+            break;
         case 0x44:
             v = dev->legacy | 1;
             break;
@@ -1144,6 +1155,10 @@ pci1131_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                     pci1131_log("PCI1131: VGA enable set: VGA addresses are not forwarded (not modelled)\n");
                 pci1131_cb_update(dev, func);
             }
+            break;
+        case 0x40:
+            if (!(dev->sys_ctl & SYS_IDENT_RO))
+                f->subsys = MERGE(f->subsys, 0xffffffff);
             break;
         case 0x44:
             dev->legacy = MERGE(dev->legacy, 0x0000fffc);

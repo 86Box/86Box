@@ -413,6 +413,27 @@ test_exca_alias(void)
     setcfg(0, 0x80, 0x20);
 }
 
+static void
+test_subsystem_id(void)
+{
+    /* 40h-43h: per function, writable only while system control bit 5 is clear. */
+    for (int f = 0; f < 2; f++)
+        CHECK(cfgl(f, 0x40) == 0, "fn %d: subsystem ID resets to 0 (%08X)", f, cfgl(f, 0x40));
+    setcfgl(0, 0x40, 0x00831014);
+    CHECK(cfgl(0, 0x40) == 0, "subsystem ID read-only at reset (%08X)", cfgl(0, 0x40));
+    setcfg(0, 0x80, 0x00);   /* bit 5 clear */
+    setcfgl(0, 0x40, 0x00831014);
+    setcfgl(1, 0x40, 0x12345678);
+    CHECK(cfgl(0, 0x40) == 0x00831014, "fn 0 subsystem ID writable once bit 5 is clear (%08X)", cfgl(0, 0x40));
+    CHECK(cfgl(1, 0x40) == 0x12345678, "fn 1 has its own (%08X)", cfgl(1, 0x40));
+    setcfg(0, 0x80, 0x20);
+    setcfgl(0, 0x40, 0);
+    CHECK(cfgl(0, 0x40) == 0x00831014, "and read-only again (%08X)", cfgl(0, 0x40));
+    setcfg(0, 0x80, 0x00);
+    setcfgl(1, 0x40, 0);
+    setcfg(0, 0x80, 0x20);
+}
+
 /* ---- a CardBus card ------------------------------------------------------ */
 
 static uint8_t cb_cfg[256];
@@ -1020,6 +1041,7 @@ main(void)
     dev = device_add(&pcic_pci1131_device);
     test_config_space();
     test_exca_alias();
+    test_subsystem_id();
     test_card_detect_control();
     test_page_register();
     test_socket_registers();
