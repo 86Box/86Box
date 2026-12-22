@@ -5,6 +5,7 @@
 #include "qt_inputgraph.hpp"
 
 class QComboBox;
+class SettingsCompleter;
 
 #include <vector>
 

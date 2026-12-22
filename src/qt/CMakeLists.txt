@@ -225,8 +225,13 @@ add_library(ui STATIC
     qt_inputgraph.cpp
     qt_settingsinputrouting.cpp
     qt_settingsinputrouting.hpp
+    qt_settingsrouting_state.cpp
     qt_recording.hpp
     qt_recording.cpp
+    qt_recording_encoder.cpp
+    qt_recording_encoder.hpp
+    qt_recording_session.cpp
+    qt_recording_session.hpp
     qt_recording_options.cpp
     qt_video_output.hpp
     qt_video_output.cpp
@@ -846,7 +851,7 @@ if(BUILD_TESTING)
 
     add_executable(recording_tests
         ../../tests/video/qt_recording_test.cpp
-        qt_recording.cpp qt_recording_options.cpp
+        qt_recording.cpp qt_recording_encoder.cpp qt_recording_options.cpp qt_recording_session.cpp
     )
     target_include_directories(recording_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}

@@ -486,7 +486,8 @@ SettingsSound::inputEndpoints(bool audio, bool configured) const
         for (const auto *option = dev->config; option && option->type != CONFIG_END; ++option) {
             if (!option->name)
                 continue;
-            const bool mpu = !strcmp(option->name, "receive_input401");
+            const bool mpu = !strcmp(option->name, "receive_input401") ||
+                             (dev == &jazz16_device && !strcmp(option->name, "mpu401"));
             if (!mpu && strcmp(option->name, "receive_input"))
                 continue;
             hasOption = true;
@@ -498,12 +499,8 @@ SettingsSound::inputEndpoints(bool audio, bool configured) const
             port("/midi", tr("MIDI"), 1);
             return;
         }
-        if (!hasOption) {
-            const auto key = QString::fromLatin1(dev->internal_name);
-            if (key == QStringLiteral("jazz16") || key == QStringLiteral("sb_awe64d") ||
-                key == QStringLiteral("sbpromcv") || key.startsWith(QStringLiteral("sb16_compat")))
-                port("/mpu", tr("MPU-401"), 1);
-        }
+        if (!hasOption && (dev == &sb_awe64d_device || dev == &sb_pro_mcv_device || dev == &sb_16_compat_device))
+            port("/mpu", tr("MPU-401"), 1);
     };
 
     const int selectedMachine = configured ? machine : machineId;

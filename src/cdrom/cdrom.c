@@ -2147,8 +2147,6 @@ cdrom_audio_callback(cdrom_t *dev, int16_t *output, const int len)
                                         dev->raw_buffer[dev->cur_buf ^ 1],
                                         dev->seek_pos);
             dev->edc_missing = (ret == 2);
-            if (!dev->sound_on)
-                memset(dev->raw_buffer[dev->cur_buf ^ 1], 0x00, 2352);
             dev->cur_buf ^= 1;
             if (ret) {
                 cdrom_log(dev->log, "Read LBA %08X successful\n", dev->seek_pos);
@@ -2192,9 +2190,7 @@ cdrom_audio_callback(cdrom_t *dev, int16_t *output, const int len)
     memmove(dev->cd_buffer, &dev->cd_buffer[len], (CD_BUF_SIZE - len) * 2);
     dev->cd_buflen -= len;
 
-    if (!dev->sound_on)
-        ret               = 0;
-
+    /* The mixer applies the host playback switch after the per-drive tap. */
     cdrom_log(dev->log, "Audio callback returning %i\n", ret);
     return ret;
 }

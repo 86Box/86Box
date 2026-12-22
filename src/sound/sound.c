@@ -136,6 +136,7 @@ static uint64_t   sound_in_poll_latch = 0ULL;
 static pc_timer_t midi_poll_timer = { 0 };
 static uint64_t   midi_poll_latch = 0ULL;
 
+static atomic_int   sound_stream_gain[I_MAX];
 static int16_t      cd_buffer[CDROM_NUM][CD_BUFLEN * 2];
 static int16_t      cd_out_buffer_int16[CD_BUFLEN * 2];
 static volatile int cdaudioon        = 0;
@@ -449,7 +450,12 @@ sound_cd_thread(UNUSED(void *param))
             const int ret = cdrom_audio_callback(&(cdrom[i]), cd_buffer[i],
                                                  CD_BUFLEN * 2);
 
-            if (ret) {
+#ifdef QT_RECORDING
+            const int capture = recording_cd_active();
+#else
+            const int capture = 0;
+#endif
+            if (ret && (cdrom[i].sound_on || capture)) {
                 if (cdrom[i].get_volume) {
                     audio_vol_ll = cd_audio_volume_lut[cdrom[i].get_volume(cdrom[i].priv, 0)];
                     audio_vol_rr = cd_audio_volume_lut[cdrom[i].get_volume(cdrom[i].priv, 1)];
@@ -470,7 +476,6 @@ sound_cd_thread(UNUSED(void *param))
                     channel_select[1] = 2;
                 }
 
-                // uint16_t *cddab = (uint16_t *) cdrom[i].raw_buffer;
                 for (int c = 0; c < CD_BUFLEN * 2; c += 2) {
                     /* Apply ATAPI channel select */
                     cd_buffer_temp[0] = cd_buffer_temp[1] = 0.0;
@@ -495,6 +500,19 @@ sound_cd_thread(UNUSED(void *param))
                             cd_buffer_temp[1] += ((double) cd_buffer[i][c + 1]) * audio_vol_rr;
                     }
 
+#ifdef QT_RECORDING
+                    /* Reuse each consumed pair for the isolated drive tap. */
+                    if (capture) {
+                        for (int ch = 0; ch < 2; ch++) {
+                            const double v = cd_buffer_temp[ch];
+                            cd_buffer[i][c + ch] = (int16_t) (v > INT16_MAX ? INT16_MAX : v < INT16_MIN ? INT16_MIN : v);
+                        }
+                    }
+#endif
+                    /* A drive recording precedes the shared sound card filter. */
+                    if (!cdrom[i].sound_on)
+                        continue;
+
                     /* Apply sound card CD volume and filters */
                     if (filter_cd_audio != NULL) {
                         filter_cd_audio(0, &(cd_buffer_temp[0]),
@@ -506,6 +524,10 @@ sound_cd_thread(UNUSED(void *param))
                     mix[c]     += cd_buffer_temp[0];
                     mix[c + 1] += cd_buffer_temp[1];
                 }
+#ifdef QT_RECORDING
+                if (capture)
+                    recording_cd_audio(i, cd_buffer[i], CD_BUFLEN, CD_FREQ, sound_stream_gain[I_CD]);
+#endif
             }
         }
 
@@ -655,7 +677,6 @@ static const struct {
 
 #define SOUND_EXTRA_COUNT ((int) (sizeof(sound_extra_streams) / sizeof(sound_extra_streams[0])))
 
-static atomic_int sound_stream_gain[I_MAX];
 static int16_t *sound_stream_scratch[I_MAX];
 static int      sound_stream_scratch_len[I_MAX];
 

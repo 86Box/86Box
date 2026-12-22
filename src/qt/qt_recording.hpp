@@ -35,6 +35,8 @@ struct Target {
 };
 using Targets = QVector<Target>;
 
+inline QString cdSource(int drive) { return QStringLiteral("cd:%1").arg(drive); }
+
 Target defaults(int media);
 Targets load(int media);
 void save(int media, const Targets &files);

@@ -14,6 +14,11 @@ class QLabel;
 class QDialog;
 class QGraphicsView;
 class QVBoxLayout;
+namespace InputGraph {
+extern const int CdromRouteBase;
+extern const int SubSourceRouteBase;
+}
+
 class RoutingScene;
 class SettingsSound;
 
@@ -75,6 +80,8 @@ private:
     void duplicateBlock(int id);
     void removeBlock(int id);
     void setStatus(const QString &message = {});
+    void loadRoutingState();
+    void rebuildScene();
     void connectNodes(int source, int destination, int port, bool replace = false);
     QStringList playbackTargets(int slot) const;
     void setPlaybackTargets(int slot, const QStringList &targets);
