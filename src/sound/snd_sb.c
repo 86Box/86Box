@@ -170,6 +170,11 @@ static const double sb_att_7dbstep_2bits[] = {
       164.0,  6537.0, 14637.0, 32767.0
 };
 
+/* CT1745 PC speaker volume: -18 dB to 0 dB. */
+static const double sb_att_6dbstep_2bits[] = {
+     4125.0,  8230.0, 16422.0, 32767.0
+};
+
 /* Attenuation table for ESS 4-bit microphone volume.
  * The last step is a jump to -48 dB. */
 static const double sb_att_1p4dbstep_4bits[] = {
@@ -2239,7 +2244,7 @@ sb_ct1745_mixer_write(uint16_t addr, uint8_t val, void *priv)
         mixer->line_r   = (mixer->output_selector & OUTPUT_LINE_R) ? (sb_att_2dbstep_5bits[mixer->regs[0x39] >> 3] / 32768.0) : 0.0;
 
         mixer->mic     = sb_att_2dbstep_5bits[mixer->regs[0x3a] >> 3] / 32768.0;
-        mixer->speaker = sb_att_7dbstep_2bits[(mixer->regs[0x3b] >> 6) & 0x3] / 32768.0;
+        mixer->speaker = sb_att_6dbstep_2bits[(mixer->regs[0x3b] >> 6) & 0x3] / 32768.0;
 
         mixer->input_gain_L  = (mixer->regs[0x3f] >> 6);
         mixer->input_gain_R  = (mixer->regs[0x40] >> 6);
