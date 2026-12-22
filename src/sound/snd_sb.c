@@ -145,13 +145,6 @@ sb16_scsi2_scsi_buses(UNUSED(const device_t *info))
     return 1;
 }
 
-/* 0 to 7 -> -14dB to 0dB i 2dB steps. 8 to 15 -> 0 to +14dB in 2dB steps.
-   Note that for positive dB values, this is not amplitude, it is amplitude - 1. */
-static const double sb_bass_treble_4bits[] = {
-    0.199526231, 0.25, 0.316227766, 0.398107170, 0.5, 0.63095734, 0.794328234, 1,
-    0, 0.25892541, 0.584893192, 1, 1.511886431, 2.16227766, 3, 4.011872336
-};
-
 /* Attenuation tables for the mixer. Max volume = 32767 in order to give 6dB of
  * headroom and avoid integer overflow */
 // clang-format off
@@ -557,13 +550,36 @@ sbpro_filter_cd_audio(int channel, double *buffer, void *priv)
     *buffer = c;
 }
 
+/* 0 to 7 -> -14 dB to 0 dB, 8 to 15 -> 0 dB to +14 dB, in 2 dB steps. */
+static double
+sb_ct1745_tone_db(const int val)
+{
+    return 2.0 * (double) (val - ((val < 8) ? 7 : 8));
+}
+
+/* The CT1745's bass and treble controls for a filter user's channel. Creative
+   documents their gain, but not their corners or slope: 350 Hz and 3.5 kHz,
+   1st order, are assumed. */
+static double
+sb_ct1745_tone(const sb_ct1745_mixer_t *mixer, const int user, const int channel, double out)
+{
+    const double bass   = sb_ct1745_tone_db(channel ? mixer->bass_r : mixer->bass_l);
+    const double treble = sb_ct1745_tone_db(channel ? mixer->treble_r : mixer->treble_l);
+
+    if (bass != 0.0)
+        out = tone_shelf_iir(0, user, channel, bass, out);
+    if (treble != 0.0)
+        out = tone_shelf_iir(1, user, channel, treble, out);
+
+    return out;
+}
+
 static void
 sb_get_buffer_sb16_awe32(int32_t *buffer, uint16_t len, void *priv)
 {
     sb_set_filter_rate((sb_t *) priv);
     sb_t                    *sb    = (sb_t *) priv;
     const sb_ct1745_mixer_t *mixer = &sb->mixer_sb16;
-    double                   bass_treble;
 
     sb_dsp_update(&sb->dsp);
 
@@ -578,43 +594,8 @@ sb_get_buffer_sb16_awe32(int32_t *buffer, uint16_t len, void *priv)
         out_l *= mixer->master_l;
         out_r *= mixer->master_r;
 
-        /* This is not exactly how one does bass/treble controls, but the end result is like it.
-           A better implementation would reduce the CPU usage. */
-        if (mixer->bass_l != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->bass_l];
-
-            if (mixer->bass_l > 8)
-                out_l += (low_iir(0, 0, out_l) * bass_treble);
-            else
-                out_l = (out_l *bass_treble + low_cut_iir(0, 0, out_l) * (1.0 - bass_treble));
-        }
-
-        if (mixer->bass_r != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->bass_r];
-
-            if (mixer->bass_r > 8)
-                out_r += (low_iir(0, 1, out_r) * bass_treble);
-            else
-                out_r = (out_r *bass_treble + low_cut_iir(0, 1, out_r) * (1.0 - bass_treble));
-        }
-
-        if (mixer->treble_l != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->treble_l];
-
-            if (mixer->treble_l > 8)
-                out_l += (high_iir(0, 0, out_l) * bass_treble);
-            else
-                out_l = (out_l *bass_treble + high_cut_iir(0, 0, out_l) * (1.0 - bass_treble));
-        }
-
-        if (mixer->treble_r != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->treble_r];
-
-            if (mixer->treble_r > 8)
-                out_r += (high_iir(0, 1, out_r) * bass_treble);
-            else
-                out_r = (out_r *bass_treble + high_cut_iir(0, 1, out_r) * (1.0 - bass_treble));
-        }
+        out_l = sb_ct1745_tone(mixer, 0, 0, out_l);
+        out_r = sb_ct1745_tone(mixer, 0, 1, out_r);
 
         buffer[c] += (int32_t) (out_l * mixer->output_gain_L);
         buffer[c + 1] += (int32_t) (out_r * mixer->output_gain_R);
@@ -1235,7 +1216,6 @@ sb_get_music_buffer_sb16_awe32(int32_t *buffer, const uint16_t len, void *priv)
     sb_t                    *sb          = (sb_t *) priv;
     const sb_ct1745_mixer_t *mixer       = &sb->mixer_sb16;
     const int                dsp_rec_pos = sb->dsp.record_pos_write;
-    double                   bass_treble;
     const int32_t           *opl_buf     = NULL;
 
     if (sb->opl_enabled)
@@ -1259,43 +1239,8 @@ sb_get_music_buffer_sb16_awe32(int32_t *buffer, const uint16_t len, void *priv)
         out_l *= mixer->master_l;
         out_r *= mixer->master_r;
 
-        /* This is not exactly how one does bass/treble controls, but the end result is like it.
-           A better implementation would reduce the CPU usage. */
-        if (mixer->bass_l != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->bass_l];
-
-            if (mixer->bass_l > 8)
-                out_l += (low_iir(1, 0, out_l) * bass_treble);
-            else
-                out_l = (out_l *bass_treble + low_cut_iir(1, 0, out_l) * (1.0 - bass_treble));
-        }
-
-        if (mixer->bass_r != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->bass_r];
-
-            if (mixer->bass_r > 8)
-                out_r += (low_iir(1, 1, out_r) * bass_treble);
-            else
-                out_r = (out_r *bass_treble + low_cut_iir(1, 1, out_r) * (1.0 - bass_treble));
-        }
-
-        if (mixer->treble_l != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->treble_l];
-
-            if (mixer->treble_l > 8)
-                out_l += (high_iir(1, 0, out_l) * bass_treble);
-            else
-                out_l = (out_l *bass_treble + high_cut_iir(1, 0, out_l) * (1.0 - bass_treble));
-        }
-
-        if (mixer->treble_r != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->treble_r];
-
-            if (mixer->treble_r > 8)
-                out_r += (high_iir(1, 1, out_r) * bass_treble);
-            else
-                out_r = (out_r *bass_treble + high_cut_iir(1, 1, out_r) * (1.0 - bass_treble));
-        }
+        out_l = sb_ct1745_tone(mixer, 1, 0, out_l);
+        out_r = sb_ct1745_tone(mixer, 1, 1, out_r);
 
         if (sb->dsp.sb_enable_i) {
             const int c_record = dsp_rec_pos + ((c * sb->dsp.sb_freq) / MUSIC_FREQ);
@@ -1355,7 +1300,6 @@ sb_get_wavetable_buffer_sb16_awe32(int32_t *buffer, const uint16_t len, void *pr
 {
     sb_t                    *sb    = (sb_t *) priv;
     const sb_ct1745_mixer_t *mixer = &sb->mixer_sb16;
-    double                   bass_treble;
 
     emu8k_update(&sb->emu8k);
 
@@ -1369,43 +1313,8 @@ sb_get_wavetable_buffer_sb16_awe32(int32_t *buffer, const uint16_t len, void *pr
         out_l *= mixer->master_l;
         out_r *= mixer->master_r;
 
-        /* This is not exactly how one does bass/treble controls, but the end result is like it.
-           A better implementation would reduce the CPU usage. */
-        if (mixer->bass_l != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->bass_l];
-
-            if (mixer->bass_l > 8)
-                out_l += (low_iir(4, 0, out_l) * bass_treble);
-            else
-                out_l = (out_l *bass_treble + low_cut_iir(4, 0, out_l) * (1.0 - bass_treble));
-        }
-
-        if (mixer->bass_r != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->bass_r];
-
-            if (mixer->bass_r > 8)
-                out_r += (low_iir(4, 1, out_r) * bass_treble);
-            else
-                out_r = (out_r *bass_treble + low_cut_iir(4, 1, out_r) * (1.0 - bass_treble));
-        }
-
-        if (mixer->treble_l != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->treble_l];
-
-            if (mixer->treble_l > 8)
-                out_l += (high_iir(4, 0, out_l) * bass_treble);
-            else
-                out_l = (out_l *bass_treble + high_cut_iir(4, 0, out_l) * (1.0 - bass_treble));
-        }
-
-        if (mixer->treble_r != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->treble_r];
-
-            if (mixer->treble_r > 8)
-                out_r += (high_iir(4, 1, out_r) * bass_treble);
-            else
-                out_r = (out_r *bass_treble + high_cut_iir(4, 1, out_r) * (1.0 - bass_treble));
-        }
+        out_l = sb_ct1745_tone(mixer, 4, 0, out_l);
+        out_r = sb_ct1745_tone(mixer, 4, 1, out_r);
 
         buffer[c] += (int32_t) (out_l * mixer->output_gain_L);
         buffer[c + 1] += (int32_t) (out_r * mixer->output_gain_R);
@@ -1421,33 +1330,10 @@ sb16_awe32_filter_cd_audio(int channel, double *buffer, void *priv)
     const sb_ct1745_mixer_t *mixer       = &sb->mixer_sb16;
     const double             cd          = channel ? mixer->cd_r : mixer->cd_l /* / 3.0 */;
     const double             master      = channel ? mixer->master_r : mixer->master_l;
-    const int32_t            bass        = channel ? mixer->bass_r : mixer->bass_l;
-    const int32_t            treble      = channel ? mixer->treble_r : mixer->treble_l;
     const double             output_gain = (channel ? mixer->output_gain_R : mixer->output_gain_L);
-    double                   bass_treble;
-    double                   c           = (((*buffer) * cd) / 3.0) * master;
+    const double             c           = (((*buffer) * cd) / 3.0) * master;
 
-    /* This is not exactly how one does bass/treble controls, but the end result is like it.
-       A better implementation would reduce the CPU usage. */
-    if (bass != 8) {
-        bass_treble = sb_bass_treble_4bits[bass];
-
-        if (bass > 8)
-            c += (low_iir(2, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + low_cut_iir(2, channel, c) * (1.0 - bass_treble));
-    }
-
-    if (treble != 8) {
-        bass_treble = sb_bass_treble_4bits[treble];
-
-        if (treble > 8)
-            c += (high_iir(2, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + high_cut_iir(2, channel, c) * (1.0 - bass_treble));
-    }
-
-    *buffer = c * output_gain;
+    *buffer = sb_ct1745_tone(mixer, 2, channel, c) * output_gain;
 }
 
 void
@@ -1457,33 +1343,10 @@ sb16_awe32_filter_pc_speaker(int channel, double *buffer, void *priv)
     const sb_ct1745_mixer_t *mixer       = &sb->mixer_sb16;
     const double             spk         = mixer->speaker;
     const double             master      = channel ? mixer->master_r : mixer->master_l;
-    const int32_t            bass        = channel ? mixer->bass_r : mixer->bass_l;
-    const int32_t            treble      = channel ? mixer->treble_r : mixer->treble_l;
     const double             output_gain = (channel ? mixer->output_gain_R : mixer->output_gain_L);
-    double                   c           = (((*buffer) * spk) / 3.0) * master;
-    double                   bass_treble;
+    const double             c           = (((*buffer) * spk) / 3.0) * master;
 
-    /* This is not exactly how one does bass/treble controls, but the end result is like it.
-       A better implementation would reduce the CPU usage. */
-    if (bass != 8) {
-        bass_treble = sb_bass_treble_4bits[bass];
-
-        if (bass > 8)
-            c += (low_iir(3, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + low_cut_iir(3, channel, c) * (1.0 - bass_treble));
-    }
-
-    if (treble != 8) {
-        bass_treble = sb_bass_treble_4bits[treble];
-
-        if (treble > 8)
-            c += (high_iir(3, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + high_cut_iir(3, channel, c) * (1.0 - bass_treble));
-    }
-
-    *buffer = c * output_gain;
+    *buffer = sb_ct1745_tone(mixer, 3, channel, c) * output_gain;
 }
 
 void
@@ -1493,33 +1356,10 @@ sb16_awe32_filter_midi(int channel, double *buffer, void *priv)
     const sb_ct1745_mixer_t *mixer       = &sb->mixer_sb16;
     const double             fm          = channel ? mixer->fm_r : mixer->fm_l /* / 3.0 */;
     const double             master      = channel ? mixer->master_r : mixer->master_l;
-    const int32_t            bass        = channel ? mixer->bass_r : mixer->bass_l;
-    const int32_t            treble      = channel ? mixer->treble_r : mixer->treble_l;
     const double             output_gain = (channel ? mixer->output_gain_R : mixer->output_gain_L);
-    double                   bass_treble;
-    double                   c           = (((*buffer) * fm) / 3.0) * master;
+    const double             c           = (((*buffer) * fm) / 3.0) * master;
 
-    /* This is not exactly how one does bass/treble controls, but the end result is like it.
-       A better implementation would reduce the CPU usage. */
-    if (bass != 8) {
-        bass_treble = sb_bass_treble_4bits[bass];
-
-        if (bass > 8)
-            c += (low_iir(5, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + low_cut_iir(5, channel, c) * (1.0 - bass_treble));
-    }
-
-    if (treble != 8) {
-        bass_treble = sb_bass_treble_4bits[treble];
-
-        if (treble > 8)
-            c += (high_iir(5, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + high_cut_iir(5, channel, c) * (1.0 - bass_treble));
-    }
-
-    *buffer = c * output_gain;
+    *buffer = sb_ct1745_tone(mixer, 5, channel, c) * output_gain;
 }
 
 void ess_dac2_update(void *priv);
