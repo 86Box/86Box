@@ -138,6 +138,7 @@ struct clap_host_instance_t {
     const clap_plugin_t       *plugin;
     int                        active;
     int                        processing;
+    uint32_t                   note_input_ports;
 
     /* process()-related state */
     clap_audio_buffer_t  audio_in;
@@ -149,16 +150,18 @@ struct clap_host_instance_t {
 /*  Validation helpers (match DOSBox's validate_note_ports etc.)      */
 /* ------------------------------------------------------------------ */
 static int
-validate_note_ports(const clap_plugin_t *plugin)
+validate_note_ports(const clap_plugin_t *plugin, uint32_t *out_input_ports)
 {
+    uint32_t in_count;
     const clap_plugin_note_ports_t *np =
         (const clap_plugin_note_ports_t *)plugin->get_extension(plugin, CLAP_EXT_NOTE_PORTS);
     if (!np)
         return 0;
 
     /* Multi-port synths (e.g. SC-88 / SC-88Pro / SC-8850) expose multiple MIDI input ports;
-       86Box only sends on port 0. */
-    if (np->count(plugin, 1 /* input */) < 1)
+       86Box defaults to port 0 and switches ports via Roland 0xF5 <port> messages. */
+    in_count = np->count(plugin, 1 /* input */);
+    if (in_count < 1)
         return 0;
     if (np->count(plugin, 0 /* output */) != 0)
         return 0;
@@ -170,6 +173,7 @@ validate_note_ports(const clap_plugin_t *plugin)
     if (!(info.supported_dialects & CLAP_NOTE_DIALECT_MIDI))
         return 0;
 
+    *out_input_ports = in_count;
     return 1;
 }
 
@@ -507,7 +511,9 @@ clap_host_load_plugin(const char *library_path, const char *plugin_id)
         return NULL;
     }
 
-    if (!validate_note_ports(plugin)) {
+    uint32_t note_input_ports = 0;
+
+    if (!validate_note_ports(plugin, &note_input_ports)) {
         pclog("CLAP: Plugin '%s' has unsupported note port configuration\n", plugin_id);
         plugin->destroy(plugin);
         entry->deinit();
@@ -524,9 +530,10 @@ clap_host_load_plugin(const char *library_path, const char *plugin_id)
     }
 
     inst = (clap_host_instance_t *)calloc(1, sizeof(*inst));
-    inst->lib    = lib;
-    inst->entry  = entry;
-    inst->plugin = plugin;
+    inst->lib              = lib;
+    inst->entry            = entry;
+    inst->plugin           = plugin;
+    inst->note_input_ports = note_input_ports;
 
     /* Set up audio buffer descriptors */
     inst->audio_in.channel_count  = 0;
@@ -614,6 +621,12 @@ clap_host_get_extension(clap_host_instance_t *inst, const char *id,
 
     *plugin = inst->plugin;
     return inst->plugin->get_extension(inst->plugin, id);
+}
+
+uint32_t
+clap_host_note_input_port_count(const clap_host_instance_t *inst)
+{
+    return inst ? inst->note_input_ports : 0;
 }
 
 /* ------------------------------------------------------------------ */
