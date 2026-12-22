@@ -499,7 +499,7 @@ public:
     QRegion rotorClip;
     int fanWidth=0;
     bool showCooler=true;
-    double fanAngle=0;
+    ProcessorArt::PackageRotor packageRotor;
 #endif
     const Expansion::Layout *layout=nullptr;
     QVector<Block> blocks;
@@ -610,9 +610,16 @@ protected:
         if (!rotorClip.isEmpty() && event->region()==rotorClip) {
             QPainter ink(this);
             ink.setClipRegion(rotorClip);
-            CoolingArt::paintRotor(ink,fanBox,fanId,fanWidth,fanAngle);
+            if (!packageRotor.area.isEmpty()) {
+                const auto &part=layout->components.at(primary);
+                ProcessorArt::draw(ink,fanBox,modelFor(part),cpuId,cpuVendor,false,layout->pcbColour,
+                                   cpuSpeed,processorFinish(),part.rotation,&packageRotor);
+            } else {
+                CoolingArt::paintRotor(ink,fanBox,fanId,fanWidth,packageRotor.angle);
+            }
             return;
         }
+        packageRotor.area={};
         fanBox={};
         rotorArea={};
         rotorClip={};
@@ -697,17 +704,24 @@ protected:
                 body.moveCenter(center);
                 const bool empty=socketOnly || cpuId.isEmpty() || i!=primary;
                 const auto finish=processorFinish();
-                [[maybe_unused]] const auto packageCenter=ProcessorArt::draw(ink,body,model,cpuId,cpuVendor,empty,pcbColor,cpuSpeed,finish,part.rotation);
+                ProcessorArt::PackageRotor *rotor=nullptr;
+#ifdef PHYSICAL_STORAGE
+                if (!empty) rotor=&packageRotor;
+#endif
+                [[maybe_unused]] const auto packageCenter=ProcessorArt::draw(ink,body,model,cpuId,cpuVendor,empty,pcbColor,cpuSpeed,finish,part.rotation,rotor);
                 auto fanMount = PS_MOUNT_SQUARE;
 #ifdef PHYSICAL_STORAGE
                 if (const auto *shape = ps_fan_appearance_find(fanId.constData()))
                     fanMount = shape->mount;
-                if (fanWidth && showCooler && !empty && model.style!=ProcessorArt::Cartridge) {
+                if (rotor && !rotor->area.isEmpty()) {
+                    fanBox=body;
+                    rotorArea=rotor->area;
+                } else if (fanWidth && showCooler && !empty && model.style!=ProcessorArt::Cartridge) {
                     fanBox=ProcessorArt::Cooling::socketSink(ink,body,packageCenter,model,fanMount,fanWidth);
-                    rotorArea=CoolingArt::paintRotor(ink,fanBox,fanId,fanWidth,fanAngle);
-                    if (!edge.contains(QRectF(rotorArea))) rotorArea={};
-                    rotorClip=QRegion(rotorArea);
+                    rotorArea=CoolingArt::paintRotor(ink,fanBox,fanId,fanWidth,rotor->angle);
                 }
+                if (!rotorArea.isEmpty() && edge.contains(QRectF(rotorArea)))
+                    rotorClip=QRegion(rotorArea);
 #endif
                 if (model.style==ProcessorArt::Cartridge && !empty) {
                     // A tall retention assembly can overhang the low ICs.
@@ -2369,7 +2383,8 @@ void SettingsExpansion::refresh()
                                        : qMakePair(QByteArray(fan_models[PS_FAN_CPU]),fan_cpu_rpm);
     preview->fanId=cooling.first;
     const auto *fan=ps_fan_profile_find(PS_FAN_CPU,preview->fanId.constData());
-    preview->fanWidth=!active && cooling.second && storage_cpu_fan_supported(preview->cpuPackage)
+    const auto *builtin=storage_cpu_builtin_fan(preview->cpuId.toLatin1().constData());
+    preview->fanWidth=!active && !builtin && cooling.second && storage_cpu_fan_supported(preview->cpuPackage)
                       ? (fan ? fan->width_mm : 50) : 0;
 #endif
     // Reserve separate bays on the estimated layout. A measured board only
@@ -3606,7 +3621,8 @@ void SettingsExpansion::openLive(QWidget *parent)
         }
     }
 #ifdef PHYSICAL_STORAGE
-    const int speeds[]={cpu_f && storage_cpu_fan_supported(cpu_f->package) ? fan_cpu_rpm : 0,
+    const auto *builtin=cpu_f ? storage_cpu_builtin_fan(cpu_f->internal_name) : nullptr;
+    const int speeds[]={builtin ? builtin->rpm : (cpu_f && storage_cpu_fan_supported(cpu_f->package) ? fan_cpu_rpm : 0),
                         fan_psu_rpm,fan_case_rpm};
     const QString roles[]={tr("CPU fan"),tr("Power supply fan"),tr("Case fan")};
     QList<LiveFan *> running;
@@ -3614,12 +3630,14 @@ void SettingsExpansion::openLive(QWidget *parent)
         if (!speeds[i]) continue;
         auto *graphic=new LiveFan(dialog);
         graphic->role=i;
-        graphic->id=fan_models[i] ? fan_models[i] : "";
-        const auto *model=ps_fan_profile_find(i,fan_models[i]);
+        const bool integrated=i==PS_FAN_CPU && builtin;
+        const auto *model=integrated ? builtin : ps_fan_profile_find(i,fan_models[i]);
+        graphic->id=model ? model->id : "";
         graphic->mm=model ? model->width_mm : i==0 ? 50 : i==1 ? 80 : 92;
         graphic->setFixedSize(106,74);
         graphic->setObjectName(QStringLiteral("liveFan%1").arg(i));
-        if (model) graphic->setToolTip(QString::fromLatin1(model->name));
+        if (integrated) graphic->setToolTip(SettingsSound::tr("OverDrive (built-in)"));
+        else if (model) graphic->setToolTip(QString::fromLatin1(model->name));
         auto *fanRow=new QHBoxLayout;
         fanRow->addWidget(graphic);
         auto *text=new QVBoxLayout;
@@ -3634,7 +3652,7 @@ void SettingsExpansion::openLive(QWidget *parent)
         if (i==PS_FAN_CPU) {
             auto *view=static_cast<ExpansionPreview *>(boards->widget(0));
             view->fanId=graphic->id;
-            view->fanWidth=graphic->mm;
+            view->fanWidth=integrated ? 0 : graphic->mm;
         }
     }
     if (!running.isEmpty()) {
@@ -3661,7 +3679,7 @@ void SettingsExpansion::openLive(QWidget *parent)
             auto *cpu=running.first();
             if (cpu->role==PS_FAN_CPU && cpu->rpm && boards->currentIndex()==0) {
                 auto *view=static_cast<ExpansionPreview *>(boards->widget(0));
-                view->fanAngle=cpu->phase;
+                view->packageRotor.angle=cpu->phase;
                 if (!view->rotorClip.isEmpty()) view->update(view->rotorClip);
                 else if (!view->fanBox.isEmpty()) view->update(view->fanBox.toAlignedRect().adjusted(-2,-2,2,2));
             }

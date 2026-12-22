@@ -2,9 +2,26 @@
 
 In **Sound → Cooling fans**, select a model to load its published speed.
 Change the RPM to override that speed, or choose **Custom** for a generic
-fan. Zero switches a fan off. All three default to off. These controls
+fan. Zero switches a configurable fan off. All three default to off. These controls
 require `PHYSICAL_STORAGE` and apply on machine reset. The enclosure is
 under **Sound → General → Case acoustics**.
+
+Intel OverDrive CPUs with factory coolers use their own fixed-supply fan
+automatically. The configured CPU fan and control mode are saved for the
+next CPU with a separate cooler. The built-in fan follows the same motor,
+case acoustics, and thermal model as other fans. Live view reads its speed
+directly. The fan does not drive a motherboard tachometer input.
+
+The following seven-blade profiles approximate the assemblies. Their
+nominal speeds are simulation inputs, not measured Intel specifications.
+
+| Processor | Fan profile | Nominal speed |
+| --- | --- | --- |
+| [Pentium OverDrive for 486](https://datasheets.chipdb.org/Intel/x86/486/applnots/29043606.PDF#page=83), [5 V and 3.3 V Pentium OverDrive](https://datasheets.chipdb.org/Intel/x86/Pentium/29057901.PDF#page=34), [MMX OverDrive](https://datasheets.chipdb.org/Intel/x86/Pentium%20MMX/29060701.PDF#page=33) | 40 mm 486 clip-on | 5,000 RPM |
+| [Pentium II OverDrive](https://datasheets.chipdb.org/Intel/x86/Pentium%20II/SpecUpdate/24333749.pdf#page=14) | 50 mm FANP1003LD | 4,500 RPM |
+
+The Pentium II OverDrive model assumes its external fan power lead is
+connected. Fan removal and failure detection are outside this model.
 
 In Expansion mode, **Case & cooling** edits the same settings. **Live view**
 opens a read-only snapshot of the installed boards and cards. Double-click

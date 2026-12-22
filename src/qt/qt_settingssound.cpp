@@ -125,11 +125,15 @@ SettingsSound::SettingsSound(QWidget *parent)
 
     auto *page = parent ? parent->findChild<SettingsMachine *>() : nullptr;
     auto *family = page ? page->findChild<QComboBox *>("comboBoxCPU") : nullptr;
-    const auto updateCooling = [this, family] {
+    auto *builtinFan = new QLabel(tr("OverDrive (built-in)"), this);
+    ui->layoutFanCpu->addWidget(builtinFan);
+    const auto updateCooling = [this, family, builtinFan] {
         const auto *selected = family && family->currentData().isValid()
                                ? &cpu_families[family->currentData().toInt()] : cpu_f;
-        const bool available = selected && storage_cpu_fan_supported(selected->package);
-        ui->labelFanCpu->setVisible(available);
+        const bool builtin = selected && storage_cpu_builtin_fan(selected->internal_name);
+        const bool available = selected && !builtin && storage_cpu_fan_supported(selected->package);
+        builtinFan->setVisible(builtin);
+        ui->labelFanCpu->setVisible(available || builtin);
         ui->comboFanCpu->setVisible(available);
         ui->spinFanCpu->setVisible(available);
         ui->labelFanControl->setVisible(available);
@@ -568,7 +572,7 @@ SettingsSound::save(int soft)
 #ifdef PHYSICAL_STORAGE
     storage_case = ui->comboBoxStorageCase->currentData().toUInt();
     fan_control  = ui->comboFanControl->currentData().toInt();
-    fan_cpu_rpm  = ui->comboFanCpu->isHidden() ? 0 : ui->spinFanCpu->value();
+    fan_cpu_rpm  = ui->labelFanCpu->isHidden() ? 0 : ui->spinFanCpu->value();
     fan_psu_rpm  = ui->spinFanPsu->value();
     fan_case_rpm = ui->spinFanCase->value();
     fan_models[PS_FAN_CPU] = fan_cpu_rpm ? selectedFan(PS_FAN_CPU, ui->comboFanCpu, ui->spinFanCpu) : nullptr;

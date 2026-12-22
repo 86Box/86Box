@@ -18,7 +18,7 @@
 #include <86box/video.h>
 
 static atomic_int       fan_tach[PS_FAN_COUNT];
-static int              controlled, cpu_control, sampling;
+static int              controlled, cpu_control, builtin_fan, sampling;
 static uint32_t         fan_frames, last_idle;
 static thermal_activity activity;
 static ps_heat          heat;
@@ -29,6 +29,21 @@ int
 storage_cpu_fan_supported(uint32_t package)
 {
     return !!(package & (CPU_PKG_386DX | CPU_PKG_386DX_DESKPRO386 | CPU_PKG_486DLC | CPU_PKG_486BL | CPU_PKG_SOCKET1 | CPU_PKG_SOCKET3 | CPU_PKG_SOCKET3_PC330 | CPU_PKG_SOCKET4 | CPU_PKG_SOCKET5_7 | CPU_PKG_SOCKET8 | CPU_PKG_SLOT1 | CPU_PKG_SLOT2 | CPU_PKG_SOCKET370));
+}
+
+/* The integrated coolers run from a fixed supply. See FANS.md for
+ * the comparable rotor profiles used where Intel gives no RPM. */
+const ps_fan_profile *
+storage_cpu_builtin_fan(const char *family)
+{
+    if (!family)
+        return NULL;
+    if (!strcmp(family, "pentium_p24t") || !strcmp(family, "pentium_p54c_od5v") ||
+        !strcmp(family, "pentium_p54c_od3v") || !strcmp(family, "pentium_p55c_od"))
+        return ps_fan_profile_find(PS_FAN_CPU, "486-clip-1992");
+    if (!strcmp(family, "pentium2_od"))
+        return ps_fan_profile_find(PS_FAN_CPU, "fanp1003ld");
+    return NULL;
 }
 
 int
@@ -139,6 +154,9 @@ host_cooling_update(ps_fans *fans, const drive_slot *disks, unsigned frames, int
     ps_cooling sample;
     ps_fans_sample(fans, &sample);
     host_cooling_publish(&sample);
+    /* The package fan has no tach lead on the motherboard header. */
+    if (builtin_fan)
+        sample.rpm[PS_FAN_CPU] = 0;
     uint8_t duty[PS_FAN_COUNT] = { 0 };
     /* Signed, whole-degree temperature sensors saturate on fan failure. */
     const uint8_t cpu_c  = sample.cpu_c >= 127.f ? 127 : (uint8_t) (sample.cpu_c + .5f);
@@ -153,7 +171,7 @@ host_cooling_update(ps_fans *fans, const drive_slot *disks, unsigned frames, int
     ps_fans_control_heat(fans, dt, load, manual, duty, &heat);
     if (trace)
         always_log("Cooling load %.3f CPU %.2f C case %.2f C rpm %u/%u/%u duty %u/%u/%u manual %u W idle/active %.2f/%.2f chipset/GPU/HDD %.2f/%.2f/%.2f\n",
-                   load, sample.cpu_c, sample.case_c, sample.rpm[0], sample.rpm[1], sample.rpm[2],
+                   load, sample.cpu_c, sample.case_c, storage_fan_rpm(PS_FAN_CPU), sample.rpm[1], sample.rpm[2],
                    sample.duty[0], sample.duty[1], sample.duty[2], manual, heat.cpu_idle, heat.cpu_active,
                    heat.chipset, heat.graphics, heat.disks);
 }
@@ -164,7 +182,8 @@ host_cooling_start(ps_fans *fans)
     controlled  = fans != NULL;
     heat        = (ps_heat) { 0 };
     activity    = (thermal_activity) { 0 };
-    cpu_control = fan_control;
+    builtin_fan = cpu_f && storage_cpu_builtin_fan(cpu_f->internal_name);
+    cpu_control = builtin_fan ? FAN_FIXED : fan_control;
     fan_frames  = 0;
     last_idle   = cpu_events.hlt_cycles;
     sampling    = controlled;

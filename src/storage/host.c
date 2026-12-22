@@ -310,9 +310,14 @@ void storage_physics_start(const int *clock)
     active_case=ps_case_name(storage_case);
     if (timeline) {
         desk=ps_surface_create(RATE,active_case);
-        const int cpu_rpm = cpu_f && storage_cpu_fan_supported(cpu_f->package) ? fan_cpu_rpm : 0;
-        if (cpu_rpm || fan_psu_rpm || fan_case_rpm)
-            fans=ps_fans_create_models(RATE,active_case,cpu_rpm,fan_psu_rpm,fan_case_rpm,fan_models);
+        const ps_fan_profile *builtin = cpu_f ? storage_cpu_builtin_fan(cpu_f->internal_name) : NULL;
+        const int cpu_rpm = builtin ? builtin->rpm : (cpu_f && storage_cpu_fan_supported(cpu_f->package) ? fan_cpu_rpm : 0);
+        if (cpu_rpm || fan_psu_rpm || fan_case_rpm) {
+            const char *models[PS_FAN_COUNT] = {
+                builtin ? builtin->id : fan_models[PS_FAN_CPU], fan_models[PS_FAN_PSU], fan_models[PS_FAN_CASE]
+            };
+            fans = ps_fans_create_models(RATE, active_case, cpu_rpm, fan_psu_rpm, fan_case_rpm, models);
+        }
     }
     host_motors_restore(slots, timeline != NULL, trace);
     if (powered_fans) {

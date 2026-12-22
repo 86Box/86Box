@@ -351,6 +351,9 @@ bool SettingsSound::editCooling(QWidget *parent)
     QComboBox *model[PS_FAN_COUNT];
     QSpinBox *rpm[PS_FAN_COUNT];
     const int first=ui->comboFanCpu->isHidden() ? PS_FAN_PSU : PS_FAN_CPU;
+    if (first!=PS_FAN_CPU && !ui->labelFanCpu->isHidden())
+        rows->addWidget(new QLabel(tr("OverDrive (built-in)"),fans),0,0,1,3);
+    const int firstRow=rows->count() ? 1 : 0;
     auto *control=new QComboBox(fans);
     if (first!=PS_FAN_CPU) control->hide();
     control->setObjectName("coolingControl");
@@ -358,7 +361,7 @@ bool SettingsSound::editCooling(QWidget *parent)
     control->setCurrentIndex(ui->comboFanControl->currentIndex());
     control->setToolTip(ui->comboFanControl->toolTip());
     for (int i=first;i<PS_FAN_COUNT;i++) {
-        int row=(i-first)*3;
+        int row=firstRow+(i-first)*3;
         auto *view=new Illustration(fans);
         auto *picker=model[i]=new QComboBox(fans);
         auto *spin=rpm[i]=new QSpinBox(fans);

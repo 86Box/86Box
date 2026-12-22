@@ -79,7 +79,8 @@ inline void paint(QPainter &p, const QRectF &body, bool capped)
 } // namespace K5
 
 inline void paintLate(QPainter &p, const Model &m, const QString &id,
-                      const QString &vendor, const QString &speed = {}, const QString &variant = {})
+                      const QString &vendor, const QString &speed = {}, const QString &variant = {},
+                      PackageRotor *rotor = nullptr)
 {
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
@@ -214,6 +215,7 @@ inline void paintLate(QPainter &p, const Model &m, const QString &id,
         dot(0,0,a-.5,QColor("#4b4d50"));
         dot(0,0,a-1.6,black);
         p.save();
+        if (rotor) rotor->rotate(p,a-1.6);
         p.scale((a-2)/20,(a-2)/20);
         QPainterPath blade;
         blade.moveTo(6,0);

@@ -9,6 +9,19 @@
 #include "qt_cpu_socket8.hpp"
 
 namespace ProcessorArt {
+// Capture the blade sweep in widget coordinates while the processor's
+// scale and rotation are applied. The housing and hub remain stationary.
+struct PackageRotor {
+    double angle=0;
+    QRect area;
+
+    void rotate(QPainter &p,double radius)
+    {
+        area=p.worldTransform().mapRect(QRectF(-radius,-radius,2*radius,2*radius)).toAlignedRect();
+        p.rotate(-angle);
+    }
+};
+
 // The cam shelf belongs to the socket, outside the installed package.
 inline QPointF packageCenter(const Model &m)
 {
@@ -115,7 +128,8 @@ inline void bare(QPainter &p,const Model &m,QColor board)
 }
 
 inline QPointF draw(QPainter &p,QRectF target,const Model &m,const QString &id,
-                 const QString &vendor,bool empty,QColor board,const QString &speed={},const QString &finish={},int rotation=-1)
+                 const QString &vendor,bool empty,QColor board,const QString &speed={},const QString &finish={},int rotation=-1,
+                 PackageRotor *rotor=nullptr)
 {
     if (target.isEmpty()) return {};
     p.save();
@@ -134,8 +148,8 @@ inline QPointF draw(QPainter &p,QRectF target,const Model &m,const QString &id,
     if (empty && m.style!=Flat) bare(p,m,board.isValid()?board:QColor("#476b5d"));
     else if (m.style==Clcc) Early::clcc(p,m,true,finish);
     else if (m.style==Cartridge || (m.style==Zif && m.pins!=169 && !m.wide486()))
-        paintLate(p,m,id,vendor,speed,finish);
-    else paintEarly(p,m,id,vendor,finish);
+        paintLate(p,m,id,vendor,speed,finish,rotor);
+    else paintEarly(p,m,id,vendor,finish,rotor);
     p.restore();
     return placement.map(packageCenter(m));
 }

@@ -7,7 +7,7 @@
 
 namespace ProcessorArt {
 inline void paintEarly(QPainter &p, const Model &m, const QString &id,
-                       const QString &vendor, const QString &variant = {})
+                       const QString &vendor, const QString &variant = {}, PackageRotor *rotor = nullptr)
 {
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
@@ -246,7 +246,7 @@ inline void paintEarly(QPainter &p, const Model &m, const QString &id,
         dot(m.pins==132?46.1:-46.1,m.pins==132?-46.1:46.1,1.35,
             (intel || mark=="circle")?cream:face.darker(135),face.darker(121));
     }
-    if (variant=="fins" || variant=="pins" || surface.contains("sink")) {
+    if (id!="pentium_p24t" && (variant=="fins" || variant=="pins" || surface.contains("sink"))) {
         const bool surround=surface.contains("sink");
         const QColor base(surface.value("sink").toString("#134777"));
         const QColor high(surface.value("highlight").toString("#87bade"));
@@ -285,6 +285,8 @@ inline void paintEarly(QPainter &p, const Model &m, const QString &id,
         for (double x:{-37.,37.}) for (double y:{-37.,37.})
             dot(x,y,2.85,black,silver);
         dot(0,0,39.8,black,silver.darker(145));
+        p.save();
+        if (rotor) rotor->rotate(p,39.8);
         for (int i=0;i<7;++i) {
             QPainterPath blade;blade.moveTo(-6,-15);
             blade.cubicTo(-16,-20,-16,-28,-14,-35);
@@ -293,6 +295,7 @@ inline void paintEarly(QPainter &p, const Model &m, const QString &id,
             p.fillPath(blade,sheen(blade.boundingRect(),QColor("#48494d")));
             p.rotate(360./7);
         }
+        p.restore();
         dot(0,0,17.8,graphite,black);
         dot(0,0,15.3,QColor("#294f85"),silver);
     } else if (m.pins==68 && !plcc && variant=="pga68") {
