@@ -15,6 +15,8 @@ public:
     explicit SettingsHarddisks(QWidget *parent = nullptr);
     ~SettingsHarddisks();
     void reloadBusChannels();
+    void addDisk(QWidget *owner, bool existing, int ideUnit = -1);
+    void removeDisk();
 
     int  changed();
 
@@ -44,10 +46,10 @@ private:
     Ui::SettingsHarddisks *ui;
     void                   enableCurrentlySelectedChannel();
     void                   populateAudioProfiles();
-    void                   updatePSFlux(const QModelIndex &idx);
+    void                   update86D(const QModelIndex &idx);
     void                   repopulateSpeeds(int bus, int channel, uint32_t preferredSpeed, bool updateSelectedRow);
     class QCheckBox       *checkBoxSafeWrites = nullptr;
-    class QCheckBox       *checkBoxCreatePSFlux = nullptr;
+    class QCheckBox       *checkBoxCreate86D = nullptr;
     void                   addRow(void *priv, int slot);
     void                   addDriveFromDialog(Ui::SettingsHarddisks *ui, const HarddiskDialog &dlg);
     QModelIndex            currentDisk() const;

@@ -119,6 +119,7 @@ extern uint8_t     pcmcia_scsi_bus(int socket);
 extern const device_t *pcmcia_card_get_device(int card);
 extern const device_t *pcmcia_controller_get_device(int c);
 extern const device_t pcic_pd6729_onboard_device;
+extern const device_t pcic_vg469_onboard_device;
 #endif
 
 /* For a network card: attach to the network the way network_attach() does,

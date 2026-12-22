@@ -81,6 +81,14 @@ typedef struct exca_chip_t {
        what they are).  NULL: ISA IRQ lines, the selected level raised
        while an output is active. */
     void (*irq_update)(struct exca_t *dev);
+
+    /* A register read; returns the value, or -1 for the core's own (and
+       its side effects).  May be NULL. */
+    int (*reg_read)(struct exca_t *dev, int s, int r);
+
+    /* Whether socket s's Vcc switch is on, given Power Control's Vcc bit
+       is set.  NULL: it is. */
+    int (*vcc_gate)(const struct exca_t *dev, int s);
 } exca_chip_t;
 
 typedef struct exca_win_t {

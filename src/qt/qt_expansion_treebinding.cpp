@@ -45,7 +45,6 @@ const char *machine_chipset_description(int m);
 
 #include "qt_drivetreeview.hpp"
 #include "qt_harddrive_common.hpp"
-#include "qt_memory_banks.hpp"
 #include "qt_settings.hpp"
 #include "qt_settingsexpansion.hpp"
 #include "qt_settingsmachine.hpp"
@@ -83,6 +82,8 @@ struct Category {
    Device controls are the ones SettingsExpansion assigns to slots. */
 const Category categories[] = {
     { "comboBoxVideo",       QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"),             "display"             },
+    { "checkBoxVoodoo",      QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"),             "display"             },
+    { "checkBoxPOSTCard",    QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Other peripherals"),   "diagnostics"         },
     { "checkBoxPowerVR",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"),             "display"             },
     { "checkBox8514",        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"),             "display"             },
     { "checkBoxXga",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"),             "display"             },
@@ -171,8 +172,8 @@ ExpansionTreeBinding::ExpansionTreeBinding(SettingsExpansion *page)
        shown beside the tree. The tree takes the place of its canvas, and
        the board tabs become tree nodes. */
     auto *canvas = page->findChild<QScrollArea *>("expansionCanvas");
-    tabs         = page->findChild<QTabBar *>("expansionBoards");
-    group        = canvas ? qobject_cast<QGroupBox *>(canvas->parentWidget()) : nullptr;
+    tabs         = page->tabs;
+    group        = page->boardGroup;
     tree         = new Expansion::DeviceTree(group);
     if (group) {
         if (auto *layout = qobject_cast<QVBoxLayout *>(group->layout())) {
@@ -196,6 +197,10 @@ ExpansionTreeBinding::ExpansionTreeBinding(SettingsExpansion *page)
         if (row < 0 && !machine && !other.target)
             return false; // A bus or a heading.
         QTimer::singleShot(0, this, [this, board, row, machine, other] {
+            /* Not if another node was selected since. */
+            int nowBoard = -1, nowRow = -1;
+            if (!tree->current(nowBoard, nowRow) || nowBoard != board || nowRow != row)
+                return;
             show(board, row);
             if (row >= 0)
                 this->page->editRow(row);
@@ -313,7 +318,7 @@ ExpansionTreeBinding::addDevice()
         /* A slot of the motherboard before one behind a bridge. */
         auto slot = emptySlots.first();
         for (const auto &empty : emptySlots) {
-            if (empty.first == 0) {
+            if (empty.first == hostBoard()) {
                 slot = empty;
                 break;
             }
@@ -329,13 +334,23 @@ ExpansionTreeBinding::addDevice()
     }
 }
 
+/* The board whose slots take the cards: the motherboard, or the riser that
+   the machine comes with. */
+int
+ExpansionTreeBinding::hostBoard() const
+{
+    return page->layout.riser ? 1 : 0;
+}
+
 void
 ExpansionTreeBinding::show(int board, int row)
 {
+    if (board < 0 || board >= tabs->count())
+        return;
     /* Showing another board rebuilds the page and the tree, and a row the
        page has none for shows the board: keep the row asked for selected. */
     echo = false;
-    if (tabs && board != page->active)
+    if (board != page->active)
         tabs->setCurrentIndex(board);
     page->selectRow(row < 0 ? -1 : row);
     echo = true;
@@ -351,7 +366,8 @@ ExpansionTreeBinding::selected(int row)
     /* A secondary board in a slot is shown as that slot's card. */
     if (row < 0 && page->active > 0) {
         const auto &host       = page->hosts.value(page->active - 1);
-        const auto &connectors = page->layout.connectors;
+        const int   parent     = hostBoard();
+        const auto &connectors = parent ? page->children.first().connectors : page->layout.connectors;
         for (int i = 0; !host.isEmpty() && i < connectors.size(); i++) {
             if (connectors[i].id == host) {
                 tree->select(0, FirstSlot + i);
@@ -475,8 +491,9 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
             if (entry.category == tr("Storage controllers"))
                 toDo.insert({ board, entry.row }, tr("Adding drives here: to do"));
 
-            /* Only the motherboard has cards that carry another board. */
-            if (board == 0) {
+            /* Only the motherboard, or the riser it comes with, has cards
+               that carry another board. */
+            if (board == hostBoard() && !slot.id.isEmpty()) {
                 const int child = page->hosts.indexOf(slot.id);
                 if (child >= 0)
                     addBoard(entries, child + 1, index);
@@ -524,18 +541,11 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
 /* The memory sockets of the motherboard, filled the way the board view
    fills them. Each is a row of the page, after the slots. */
 void
-ExpansionTreeBinding::addMemory(QVector<TreeEntry> &entries, SettingsMachine *machine, int parent)
+ExpansionTreeBinding::addMemory(QVector<TreeEntry> &entries, int parent)
 {
-    const int id = Settings::settings ? Settings::settings->currentMachine() : -1;
-    if (id < 0)
-        return;
-    unsigned package = 0;
-    if (auto *family = machine->findChild<QComboBox *>("comboBoxCPU"); family && family->currentData().isValid())
-        package = cpu_families[family->currentData().toInt()].package;
     toDo.insert({ 0, MemoryRow }, tr("Adding memory here: to do"));
     const auto &layout = page->layout;
-    const auto  banks  = Expansion::Memory::populate(layout, page->machine, package, machine->currentRamKiB(),
-                                                     machine_get_max_ram(id));
+    const auto  sizes  = page->memoryCapacities();
 
     QString bank;
     for (int i = 0; i < layout.components.size(); i++) {
@@ -560,7 +570,7 @@ ExpansionTreeBinding::addMemory(QVector<TreeEntry> &entries, SettingsMachine *ma
         else if (part.kind == "ram_dip_socket")
             type = tr("DIP");
 
-        const int size = banks.capacityKiB.value(i);
+        const int size = sizes.value(i);
         TreeEntry entry;
         entry.row    = FirstSlot + int(layout.connectors.size()) + i;
         entry.parent = parent;
@@ -900,10 +910,8 @@ void
 ExpansionTreeBinding::refresh()
 {
     /* showBoard() shows the tabs and titles the group by the board. */
-    if (tabs)
-        tabs->hide();
-    if (group)
-        group->setTitle(tr("Devices"));
+    tabs->hide();
+    group->setTitle(tr("Devices"));
 
     others.clear();
     freeSlots.clear();
@@ -943,7 +951,14 @@ ExpansionTreeBinding::refresh()
     if (auto *ram = machine->findChild<QSpinBox *>("spinBoxRAM"))
         memory.value = ram->text();
     entries.append(memory);
-    addMemory(entries, machine, int(entries.size() - 1));
+    const int memoryNode = int(entries.size() - 1);
+    addMemory(entries, memoryNode);
+    /* Without a fitted socket the memory itself goes in the categories. */
+    if (std::none_of(entries.cbegin() + memoryNode, entries.cend(),
+                     [](const TreeEntry &entry) { return !entry.category.isEmpty(); })) {
+        entries[memoryNode].category     = tr("Memory");
+        entries[memoryNode].categoryIcon = entries[memoryNode].icon;
+    }
 
     addBoard(entries, 0, 0);
 
@@ -955,7 +970,7 @@ ExpansionTreeBinding::refresh()
         board.board     = i + 1;
         board.parent    = 0;
         board.icon      = icon("isa_memory");
-        board.name      = tabs ? tabs->tabText(i + 1) : tr("Secondary board");
+        board.name      = tabs->tabText(i + 1);
         const int index = entries.size();
         entries.append(board);
         addBoard(entries, i + 1, index);

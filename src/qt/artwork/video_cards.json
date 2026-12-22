@@ -39,6 +39,7 @@
         },
         "ct6240": {
             "ids": ["creative_ct6240"],
+            "finishes": {"U4":"round_slug"},
             "edge": "pci5",
             "offset": 41.4,
             "tab": 14.8,

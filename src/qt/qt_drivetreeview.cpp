@@ -102,7 +102,7 @@ DriveTreeView::DriveTreeView(QWidget *parent)
     connect(this, &QTreeView::doubleClicked, this, [this](const QModelIndex &index) {
         const auto drive = index.siblingAtColumn(0);
         if (drive.isValid() && !drive.data(DataGroup).toBool())
-            emit driveActivated(drive);
+            emit propertiesRequested(this);
     });
 }
 

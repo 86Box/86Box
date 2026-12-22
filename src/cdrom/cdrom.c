@@ -1519,6 +1519,12 @@ cdrom_is_early(const int type)
     return (cdrom_drive_types[type].scsi_std == 1);
 }
 
+int
+cdrom_is_legacy_atapi(const int type)
+{
+    return cdrom_drive_types[type].legacy_atapi;
+}
+
 /**
  * @brief A drive type's read speed for a disc type.
  *
@@ -1996,7 +2002,7 @@ cdrom_dpm_get(const cdrom_t *dev, const uint32_t sector, double *angle, double *
 
 /* Emulated time in us. */
 static double
-cdrom_dpm_now_us(void)
+cdrom_now_us(void)
 {
     return ((double) tsc * 4294967296.0) / (double) TIMER_USEC;
 }
@@ -2019,7 +2025,7 @@ cdrom_dpm_period(cdrom_t *dev, const int num)
     if (cdrom_dpm_get(dev, (uint32_t) seek_lba, &to, &density) <= 0)
         return -1.0;
 
-    const double now  = cdrom_dpm_now_us();
+    const double now  = cdrom_now_us();
     double       turn_us_1x;
 
     if ((dev->cd_status == CD_STATUS_HDDVD) || (dev->cd_status == CD_STATUS_BLURAY))
@@ -2601,11 +2607,36 @@ cdrom_get_current_status(const cdrom_t *dev)
     return ret;
 }
 
+/* Policenauts waits for the relative Q time to decrease after the logo jingle.
+   In MAME's CDR-52 emulation the firmware repeatedly jumps the pickup back
+   one turn (about 18 frames at this position). The early NEC 260 behavior
+   is inferred from the game and this trace. Real hardware may differ. */
+static void
+cdrom_audio_hold_position(subchannel_t *q, const uint8_t frames)
+{
+    if (!frames || (q->attr & 0x04) || (q->index != 1))
+        return;
+
+    const uint32_t absolute = MSF_TO_FRAMES(q->abs_m, q->abs_s, q->abs_f);
+    const uint32_t relative = MSF_TO_FRAMES(q->rel_m, q->rel_s, q->rel_f);
+
+    /* Keep the whole turn within the current track and the program area. */
+    if ((relative + 1 < frames) || (absolute + 1 < 150u + frames))
+        return;
+
+    const uint64_t ticks = (uint64_t) (cdrom_now_us() * CD_FPS / 1000000.0);
+    const uint32_t back  = frames - 1 - (ticks % frames);
+
+    FRAMES_TO_MSF(absolute - back, &q->abs_m, &q->abs_s, &q->abs_f);
+    FRAMES_TO_MSF(relative - back, &q->rel_m, &q->rel_s, &q->rel_f);
+}
+
 void
 cdrom_get_current_subchannel(cdrom_t *dev, uint8_t *b, const int msf)
 {
     const uint8_t       format    = b[0];
     const subchannel_t *subc      = &dev->cached_subc;
+    subchannel_t        position;
     int                 base      = 0;
     int                 diff      = 4;
 
@@ -2613,6 +2644,13 @@ cdrom_get_current_subchannel(cdrom_t *dev, uint8_t *b, const int msf)
         cdrom_get_subchannel(dev, dev->seek_pos, 1);
     else
         cdrom_get_subchannel(dev, dev->cached_sector, 1);
+
+    if ((format == 0x01) && (dev->bus_type == CDROM_BUS_ATAPI) &&
+        (dev->cd_status == CD_STATUS_PLAYING_COMPLETED) && dev->audio_read && (dev->seek_pos == dev->cd_end)) {
+        position = *subc;
+        cdrom_audio_hold_position(&position, cdrom_drive_types[dev->type].audio_hold_frames);
+        subc = &position;
+    }
 
     cdrom_log(dev->log, "Returned subchannel absolute at %02i:%02i.%02i, "
               "relative at %02i:%02i.%02i, seek pos = %08x, cd_end = %08x.\n",

@@ -1,5 +1,5 @@
 /*
- * 86Box    Cartridge coolers. All dimensions in mm.
+ * 86Box    CPU coolers and cartridge retention. All dimensions in mm.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once
@@ -100,6 +100,138 @@ inline void clip(QPainter &p,double x,double start,double length)
     }
 }
 
+// Component-side socket coolers. The 1992 40 mm clip and 48 mm adhesive
+// assemblies, StarTech FANP1003LD (50 square) and FAN370 (58 x 66) use
+// their published plan dimensions. Other extrusions and clips are estimates.
+// The live view overlays the selected fan using its existing rotor painter.
+inline QRectF socketSink(QPainter &p,const QRectF &body,QPointF center,
+                         const Model &m,const QByteArray &id,int fanWidth)
+{
+    if (fanWidth<=0 || body.isEmpty() || !body.contains(center) ||
+        (m.style!=Zif && !(m.style==Pga && (m.pins==132 || m.pins==168))))
+        return {};
+
+    const bool pro=m.pins==387;
+    const bool early=m.pins<=238;
+    const bool adhesive=id=="386-486-tape-1992";
+    const bool copper=id=="vantec-gsn-7015";
+    const bool large=id=="fan370" || (m.pins==370 && id!="fanp1003ld");
+    const bool sideways=body.width()>body.height() && m.h>m.w;
+    const double face=early ? (adhesive ? 48. : 40.) : m.pins==273 ? 54. : large ? 58. : 50.;
+    const double w=pro ? 62. : std::max(face,double(fanWidth));
+    const double h=pro ? 68. : large && !early ? std::max(w,66.) : w;
+    const double availableX=2*std::min(center.x()-body.left(),body.right()-center.x());
+    const double availableY=2*std::min(center.y()-body.top(),body.bottom()-center.y());
+    const double scale=std::min({(availableX-1)/(sideways?h:w),(availableY-1)/(sideways?w:h),
+                                 body.width()/(sideways?m.h:m.w),body.height()/(sideways?m.w:m.h)});
+    if (scale<=0) return {};
+    p.save();
+    p.translate(center);
+    p.scale(scale,scale);
+    if (sideways) p.rotate(90);
+    p.translate(-w/2,-h/2);
+    const bool black=early || id=="fanp1003ld" || id=="fan370";
+    const QColor metal(copper ? 0xb66536 : black ? 0x494e51 : 0x9ca5ab);
+    const QColor base(metal.darker(250));
+    p.setPen(QPen(base,.45));
+    p.setBrush(metal.darker(145));
+    p.drawRoundedRect(QRectF(0,0,w,h),1.2,1.2);
+    const int count=qRound((w-2)/(early ? 3.8 : pro ? 3.2 : large ? 2.45 : 3.));
+    const double pitch=(w-2)/count;
+    p.fillRect(QRectF(.9,.9,w-1.8,h-1.8),base);
+    QLinearGradient extrusion(0,1,0,h-1);
+    extrusion.setColorAt(0,metal.lighter(155));
+    extrusion.setColorAt(.28,metal);
+    extrusion.setColorAt(.83,metal.darker(120));
+    extrusion.setColorAt(1,metal.lighter(120));
+    for (int i=0;i<count;++i) {
+        const double x=1+i*pitch;
+        p.fillRect(QRectF(x,1,pitch*.56,h-2),extrusion);
+        p.fillRect(QRectF(x,1,.43,h-2),metal.lighter(174));
+    }
+    // A clip-on 486 grips the PGA body. Later spring clips latch to
+    // socket tabs. The longer Pentium Pro assembly has two hold-downs.
+    if (!adhesive) {
+        const bool alignWithLever=!early && !pro;
+        if (alignWithLever) {
+            p.translate(w,0);
+            p.rotate(90);
+        }
+        const double span=alignWithLever ? w : h;
+        const double across=alignWithLever ? h : w;
+        for (int i=0;i<(pro?2:1);++i) {
+            const double x=across*(pro ? (i ? .80 : .20) : .50);
+            clip(p,x,0,span);
+            for (double y : {.2,span-3.4}) {
+                p.fillRect(QRectF(x-3.9,y,7.8,3.2),QColor(0xa6abad));
+                p.fillRect(QRectF(x-2.6,y+.7,5.2,1.8),QColor(0x282c2d));
+            }
+        }
+    }
+    p.restore();
+    // Bound a selected oversize fan by the available package clearance.
+    const double diameter=std::min({double(fanWidth),w-1.8,h-1.8})*scale;
+    return QRectF(center.x()-diameter/2,center.y()-diameter/2,diameter,diameter);
+}
+
+// Top view of two moulded guides, their gusseted feet and four fasteners.
+// Slot 1 installation drawing (VTech 892900b, p. 10), Slot 2 frame
+// (DX2G Plus, section 1.6.1). Feet and rails vary by retention kit.
+inline void retention(QPainter &p,const QRectF &slot,const Model &m,bool empty)
+{
+    if (m.style!=Cartridge || slot.isEmpty()) return;
+    const bool xeon=m.pins==330;
+    const double scale=std::max(slot.width(),slot.height())/m.h;
+    const double foot=xeon ? 11. : 9.5;
+    const double hole=xeon ? 4.0 : 1.35;
+    const double lip=xeon ? 4.1 : 2.75;
+    const QColor shadow(0x0f1113),moulding(0x272b2f),rim(0x555b61);
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.translate(slot.center());
+    if (slot.height()>slot.width()) p.rotate(-90);
+    p.scale(scale,scale);
+    for (int side : {-1,1}) {
+        p.save();
+        p.translate(side*m.h/2,0);
+        p.scale(-side,1);
+        p.setPen(QPen(shadow,.52));
+        p.setBrush(moulding);
+        p.drawRoundedRect(QRectF(hole-4,-foot-3.8,8,2*foot+7.6),2.65,2.65);
+        for (int sign : {-1,1}) {
+            p.save();
+            p.scale(1,sign);
+            p.setBrush(shadow);
+            p.setPen(QPen(rim,.36));
+            p.drawEllipse(QPointF(hole,foot),3.12,3.12);
+            p.setBrush(xeon ? QColor(0x9c9b94) : QColor(0x484d50));
+            p.setPen(QPen(xeon ? QColor(0xd1d2c8) : QColor(0x71777a),.32));
+            p.drawEllipse(QPointF(hole,foot),2.17,2.17);
+            p.setPen(QPen(shadow,.68));
+            p.drawLine(QPointF(hole-1.24,foot),QPointF(hole+1.24,foot));
+            if (xeon) p.drawLine(QPointF(hole,foot-1.24),QPointF(hole,foot+1.24));
+            p.restore();
+        }
+        // The channel remains open toward the cartridge, including when
+        // the processor is absent and the contacts are exposed.
+        p.setBrush(shadow);
+        p.setPen(QPen(rim,.45));
+        p.drawRoundedRect(QRectF(-2.45,-6.25,lip+2.45,12.5),.68,.68);
+        p.fillRect(QRectF(-2.15,-5.7,1.35,11.4),moulding);
+        for (double y : {-5.85,4.35})
+            p.fillRect(QRectF(-2.1,y,lip+1.9,1.5),rim);
+        if (!empty) {
+            p.setBrush(QColor(0x40464b));
+            p.setPen(QPen(shadow,.48));
+            p.drawRoundedRect(QRectF(-.5,-3.65,lip+3.1,7.3),.65,.65);
+            for (int j=0;j<3;++j)
+                p.fillRect(QRectF(.3,-2.35+j*1.95,lip+1.35,.67),rim.lighter(141));
+        }
+        p.restore();
+    }
+    p.restore();
+}
+
 // Side elevation for the package selector. The board sees this fan edge-on.
 inline void front(QPainter &p,QRectF target,const Model &m,const QString &variant)
 {
@@ -184,7 +316,8 @@ inline QRectF footprint(const QRectF &slot,const Model &m,const QString &variant
     return {reverse ? slot.right() : slot.left()-depth,slot.center().y()-width/2,depth,width};
 }
 
-inline void top(QPainter &p,const QRectF &r,const Model &m,const QString &variant,bool reverse)
+inline void top(QPainter &p,const QRectF &r,const Model &m,const QString &variant,bool reverse,
+                const QByteArray &fanId={})
 {
     const auto s=sink(m,variant);
     p.save();
@@ -193,7 +326,8 @@ inline void top(QPainter &p,const QRectF &r,const Model &m,const QString &varian
     if (reverse) p.rotate(180);
     p.scale(std::max(r.width(),r.height())/s.width,std::min(r.width(),r.height())/s.depth);
     p.translate(-s.width/2,-s.depth/2);
-    const double fanDepth=s.fan ? 11. : 0.;
+    const bool twin=fanId=="p-22a";
+    const double fanDepth=s.fan ? (fanId=="fanp2secc" ? 10. : 11.) : 0.;
     const double base=s.depth-3.6;
     p.fillRect(QRectF(0,base,s.width,3.6),QColor("#85898c"));
     p.fillRect(QRectF(0,base+1,s.width,.65),QColor("#dadee1"));
@@ -203,8 +337,9 @@ inline void top(QPainter &p,const QRectF &r,const Model &m,const QString &varian
     p.restore();
     for (double x:{s.width*.11,s.width*.89})
         clip(p,x,fanDepth,s.depth-fanDepth);
-    if (s.fan) {
-        p.translate(s.width/2,0);
+    for (int i=0;s.fan && i<(twin ? 2 : 1);++i) {
+        p.save();
+        p.translate(s.width/2+(twin ? (i ? 27. : -27.) : 0.),0);
         QLinearGradient shroud(0,0,0,fanDepth);
         shroud.setColorAt(0,QColor("#55595e"));
         shroud.setColorAt(.2,QColor("#26292c"));
@@ -220,6 +355,7 @@ inline void top(QPainter &p,const QRectF &r,const Model &m,const QString &varian
             p.fillRect(QRectF(x-1.33,0,2.66,1.05),QColor("#afb1b0"));
             p.fillRect(QRectF(x-.45,1.05,.9,fanDepth-1.05),QColor("#878b8c"));
         }
+        p.restore();
     }
     p.restore();
 }

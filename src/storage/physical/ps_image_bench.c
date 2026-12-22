@@ -41,7 +41,7 @@ static void run(unsigned fmt,unsigned mode){
     unsigned spt=fmt==PS_MFM?17:26;
     char side[100],image[100];
     snprintf(image,sizeof image,"ps-bench-%u-%u-%lld-%lu.img",fmt,mode,(long long)time(NULL),(unsigned long)clock());
-    snprintf(side,sizeof side,"%s.psflux",image);
+    snprintf(side,sizeof side,"%s.86d",image);
     FILE *f=fopen(image,"w+bx");CHECK(f);
     FILE *guard=fopen(side,"wbx");CHECK(guard);fclose(guard);
     for(unsigned k=0;k<TRACKS*spt;k++)payload(k,0);

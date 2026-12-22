@@ -5,6 +5,7 @@
  *          SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once
+#include "qt_asset_pack.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -163,29 +164,7 @@ tables()
 {
     static const Tables loaded = [] {
         Tables  result;
-        QString path;
-        char    assetPath[1024] = {};
-        if (asset_getfile("assets/drives.json", assetPath, sizeof(assetPath))) {
-            path = QString::fromUtf8(assetPath);
-        } else {
-            const QStringList candidates = {
-                QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/assets/drives.json"),
-                QCoreApplication::applicationDirPath() + QStringLiteral("/assets/drives.json"),
-                QCoreApplication::applicationDirPath() + QStringLiteral("/drives.json")
-            };
-            for (const auto &candidate : candidates) {
-                if (QFileInfo::exists(candidate)) {
-                    path = candidate;
-                    break;
-                }
-            }
-        }
-        if (path.isEmpty())
-            return result;
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly))
-            return result;
-        const auto root = QJsonDocument::fromJson(file.readAll()).object();
+        const auto root = assetCatalog(QStringLiteral("drives.json"));
         auto loadMap = [](const QJsonObject &obj, QHash<QString, Entry> &dst) {
             dst.reserve(obj.size());
             for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {

@@ -229,6 +229,7 @@ struct ps_surface {
     struct ps_room *room;
     struct ps_room *speaker;
     double grille, grille_k, basket, basket_k;
+    double direct_gain, cavity_gain, basket_gain;
     double radiation_lp, radiation_k;
     unsigned speaker_tail, rate;
     surface_mode m[MODES];
@@ -251,7 +252,7 @@ ps_surface *ps_surface_create(uint32_t rate,const char *name)
     s->speaker=a.room;
     s->rate=rate;
     s->radiation_k=ps_radiation_k(rate);
-    s->grille_k=-expm1(-PS_TAU*3950/rate);
+    ps_surface_speaker_mount(s,NULL);
     s->basket_k=-expm1(-PS_TAU*780/rate);
     /* Estimated modal frequencies in Hz, joint preload scale, free
      * clearance, transmission, loss multiplier. Same desk, different
@@ -322,6 +323,32 @@ int ps_audio_copy_paths(ps_audio *dst,const ps_audio *src)
     return 1;
 }
 
+void ps_surface_speaker_mount(ps_surface *s,const char *profile)
+{
+    if (!s) return;
+    /* Relative acoustic projections. An open cone radiates backwards in
+     * opposite phase. A closed piezo has little basket reaction and the
+     * onboard sounder radiates mainly into the enclosure. The underside
+     * couples more strongly to the desk than a vertical front baffle. */
+    static const struct {
+        const char *name;
+        double direct, cavity, basket, grille_hz;
+    } mounts[]={
+        {"front-piezo",  1.00,-.05,-.012,7100},
+        {"front-cone",   1.00,-1.0,-.120,5200},
+        {"bottom-cone",   .78,-1.0,-.290,3100},
+        {"board-piezo",   .36, 1.0,-.008,4100},
+        {NULL,           1.00,-1.0,-.160,3950}
+    };
+    unsigned i=0;
+    while (mounts[i].name && (!profile || strcmp(mounts[i].name,profile)))
+        ++i;
+    s->direct_gain=mounts[i].direct;
+    s->cavity_gain=mounts[i].cavity;
+    s->basket_gain=mounts[i].basket;
+    s->grille_k=-expm1(-PS_TAU*mounts[i].grille_hz/s->rate);
+}
+
 void ps_surface_speaker(ps_surface *s,float *mix,float *load,
                         const int32_t *stereo,uint32_t frames)
 {
@@ -331,13 +358,10 @@ void ps_surface_speaker(ps_surface *s,float *mix,float *load,
         if (p) s->speaker_tail=2*s->rate;
         else if (!s->speaker_tail) continue;
         else --s->speaker_tail;
-        /* PIT integration and cone band limiting already happened in
-         * 86Box. A grille transmits the front wave. The rear wave has
-         * opposite polarity inside the cabinet. The inertia reaction
-         * reaches the base through the compliant basket and baffle. */
-        double front=.22*p+.78*lowpass(&s->grille,p,s->grille_k);
-        double reaction=-.16*lowpass(&s->basket,p,s->basket_k);
-        double sound=ps_room_tick(s->speaker,front,-p);
+        /* PIT integration and transducer filtering happened in 86Box. */
+        double front=s->direct_gain*(.22*p+.78*lowpass(&s->grille,p,s->grille_k));
+        double reaction=s->basket_gain*lowpass(&s->basket,p,s->basket_k);
+        double sound=ps_room_tick(s->speaker,front,s->cavity_gain*p);
         if (mix) mix[i]+=(float)sound;
         if (load) load[i]+=(float)reaction;
     }

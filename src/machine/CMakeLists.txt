@@ -32,6 +32,7 @@ add_library(mch OBJECT
     m_elt.c
     m_xt_olivetti.c
     m_xt_ibm5550.c
+    m_xt_ec1834.c
     # NEC PC-9801 motherboard support
     m_pc98.c
     m_pc9801.c

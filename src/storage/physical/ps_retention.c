@@ -25,7 +25,7 @@ int main(int argc,char **argv)
     int clear=argc==4&&!strcmp(argv[2],"clear");
     if((!info&&!age&&!patch&&!clear)||((patch||clear)&&(!number(argv[3],&lba)||
         lba>UINT32_MAX||(uint32_t)lba!=lba))){
-        fprintf(stderr,"Close the VM first. Usage with an existing .psflux file\n"
+        fprintf(stderr,"Close the VM first. Usage with an existing .86d file\n"
                        "  ps_retention FILE info\n  ps_retention FILE age YEARS\n"
                        "  ps_retention FILE damage LBA CENTER_CELL WIDTH_CELLS DEPTH_0_TO_1\n"
                        "  ps_retention FILE clear LBA\n");

@@ -100,7 +100,7 @@ static int convert(int argc,char **argv){
     unsigned target=3;
     if(argc==4&&!strcmp(argv[1],"--v2")){target=2;argv++;argc--;}
     if(argc!=3){
-        fprintf(stderr,"usage: ps_compact [--v2] source.psflux NEW.psflux\n"
+        fprintf(stderr,"usage: ps_compact [--v2] source.86d NEW.86d\n"
                 "Stop the VM before replacing a sidecar. Keep the original with its disk image.\n");
         return 2;
     }

@@ -225,6 +225,9 @@ PS_API ps_surface *ps_surface_create(uint32_t rate, const char *case_name);
 PS_API void ps_surface_destroy(ps_surface *s);
 PS_API void ps_render_load(ps_drive *drive, float *mono, float *load, uint32_t frames);
 PS_API void ps_surface_add(ps_surface *s, float *mix, const float *load, uint32_t frames);
+/* Select the speaker's acoustic paths once, before rendering.
+ * An unknown or NULL profile restores the original mixed path. */
+PS_API void ps_surface_speaker_mount(ps_surface *s, const char *profile);
 /* Feed the emulated PC speaker before ps_surface_add. Input samples
  * use 86Box mixer units (32768 full scale). NULL input drains the tail.
  * Adds airborne pressure to mix and basket reaction to load. */

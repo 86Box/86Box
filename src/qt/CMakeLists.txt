@@ -63,21 +63,14 @@ find_package(Qt${QT_MAJOR}LinguistTools REQUIRED NO_CMAKE_FIND_ROOT_PATH)
 
 # Keep resource paths stable for saved layouts. Build the pack with the
 # host rcc so this also works when cross-compiling.
+include(pack_assets.cmake)
 if(USE_QT6)
-    qt6_add_binary_resources(expansion_art expansion.qrc DESTINATION "${board_pack}")
+    qt6_add_binary_resources(expansion_art expansion.qrc "${assets_qrc}" DESTINATION "${board_pack}")
 else()
-    qt5_add_binary_resources(expansion_art expansion.qrc DESTINATION "${board_pack}")
+    qt5_add_binary_resources(expansion_art expansion.qrc "${assets_qrc}" DESTINATION "${board_pack}")
 endif()
 add_dependencies(86Box expansion_art)
-if(APPLE AND CMAKE_MACOSX_BUNDLE)
-    add_custom_target(copy_expansion_layouts
-        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:86Box>/Resources/assets/expansion"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/expansion" "$<TARGET_BUNDLE_CONTENT_DIR:86Box>/Resources/assets/expansion"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/artwork/cards.json" "$<TARGET_BUNDLE_CONTENT_DIR:86Box>/Resources/assets/cards.json"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/artwork/drives.json" "$<TARGET_BUNDLE_CONTENT_DIR:86Box>/Resources/assets/drives.json"
-        VERBATIM)
-    add_dependencies(86Box copy_expansion_layouts)
-else()
+if(NOT (APPLE AND CMAKE_MACOSX_BUNDLE))
     if(CMAKE_CONFIGURATION_TYPES)
         add_custom_target(copy_expansion_art
             COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/../$<CONFIG>"
@@ -85,32 +78,11 @@ else()
             DEPENDS expansion_art VERBATIM)
         add_dependencies(86Box copy_expansion_art)
     endif()
-    add_custom_target(copy_expansion_layouts
-        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/../assets/expansion"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/expansion" "${CMAKE_CURRENT_BINARY_DIR}/../assets/expansion"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/artwork/cards.json" "${CMAKE_CURRENT_BINARY_DIR}/../assets/cards.json"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/artwork/drives.json" "${CMAKE_CURRENT_BINARY_DIR}/../assets/drives.json"
-        VERBATIM)
-    if(CMAKE_CONFIGURATION_TYPES)
-        add_custom_command(TARGET copy_expansion_layouts POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/../$<CONFIG>/assets/expansion"
-            COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/expansion" "${CMAKE_CURRENT_BINARY_DIR}/../$<CONFIG>/assets/expansion"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/artwork/cards.json" "${CMAKE_CURRENT_BINARY_DIR}/../$<CONFIG>/assets/cards.json"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/artwork/drives.json" "${CMAKE_CURRENT_BINARY_DIR}/../$<CONFIG>/assets/drives.json"
-            VERBATIM)
-    endif()
-    add_dependencies(86Box copy_expansion_layouts)
     if(WIN32)
         install(FILES "${board_pack}" DESTINATION ".")
-        install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/expansion" DESTINATION "assets")
-        install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/artwork/cards.json" DESTINATION "assets")
-        install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/artwork/drives.json" DESTINATION "assets")
     else()
         include(GNUInstallDirs)
         install(FILES "${board_pack}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
-        install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/expansion" DESTINATION "${CMAKE_INSTALL_DATADIR}/${CMAKE_PROJECT_NAME}/assets")
-        install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/artwork/cards.json" DESTINATION "${CMAKE_INSTALL_DATADIR}/${CMAKE_PROJECT_NAME}/assets")
-        install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/artwork/drives.json" DESTINATION "${CMAKE_INSTALL_DATADIR}/${CMAKE_PROJECT_NAME}/assets")
     endif()
 endif()
 
@@ -190,6 +162,7 @@ endif()
 add_library(plat STATIC
     qt.c
     qt_main.cpp
+    qt_asset_pack.cpp
     qt_platform.cpp
 )
 

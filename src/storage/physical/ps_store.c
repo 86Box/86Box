@@ -60,20 +60,22 @@ ps_store *ps_store_open(const char *path,unsigned flags,const char *profile,
                          unsigned encoding,unsigned heads,unsigned spt,unsigned tracks,
                          uint32_t *seed,double *wear)
 {
-    if(!path||!*path||!profile||!tracks||flags&~7u)return NULL;
+    if(!path||!*path||!profile||!tracks||
+       flags&~(PS_STORE_BACKED|PS_STORE_READONLY|PS_STORE_MANUAL|PS_STORE_EXISTING))return NULL;
     ps_store *s=calloc(1,sizeof *s);
     if(!s)return NULL;
     s->flags=flags;
     int ro=flags&PS_STORE_READONLY;
-    int mode=ro?SQLITE_OPEN_READONLY:SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE;
+    int mode=ro?SQLITE_OPEN_READONLY:SQLITE_OPEN_READWRITE;
+    if(!ro&&!(flags&PS_STORE_EXISTING))mode|=SQLITE_OPEN_CREATE;
     sqlite3_stmt *q=NULL;
     if(!h_open(path,mode|SQLITE_OPEN_NOMUTEX,&s->db,&s->base))goto fail;
     sqlite3_busy_timeout(s->db,250);
     sqlite3_limit(s->db,SQLITE_LIMIT_LENGTH,1024*1024);
     if(!exec_sql(s,"PRAGMA trusted_schema=OFF;PRAGMA cache_size=-512;"))goto fail;
     int tag=scalar(s,"PRAGMA application_id");
-    unsigned persistent_flags=flags&~PS_STORE_READONLY;
-    if(tag==0&&!ro&&scalar(s,"PRAGMA page_count")==0){
+    unsigned persistent_flags=flags&(PS_STORE_BACKED|PS_STORE_MANUAL);
+    if(tag==0&&(mode&SQLITE_OPEN_CREATE)&&scalar(s,"PRAGMA page_count")==0){
         if(!exec_sql(s,"BEGIN IMMEDIATE")||!exec_sql(s,PS_MEDIA_SCHEMA)||
            !prepare(s,&q,"INSERT INTO medium VALUES(1,?,?,?,?,?,?,?,?,?,0)"))goto fail;
         sqlite3_bind_text(q,1,profile,-1,SQLITE_STATIC);
@@ -128,7 +130,7 @@ ps_medium *ps_media_reopen(const char *path,int read_only)
     if(!name||(!strcmp(name,"generic")?!ps_defaults(&c,PS_ST506,48000):!ps_profile_config(&c,name,48000)))goto done;
     m=ps_media_create(&c,sqlite3_column_int(q,1),sqlite3_column_int(q,2),sqlite3_column_int(q,3),2);
     tracks=(unsigned)sqlite3_column_int64(q,4);
-    flags=sqlite3_column_int(q,5)|(read_only?PS_STORE_READONLY:0);
+    flags=sqlite3_column_int(q,5)|PS_STORE_EXISTING|(read_only?PS_STORE_READONLY:0);
 done:
     sqlite3_finalize(q);sqlite3_close(probe.db);
     if(m&&!ps_media_attach(m,path,tracks,flags)){ps_media_destroy(m);return NULL;}

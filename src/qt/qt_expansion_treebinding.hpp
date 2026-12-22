@@ -11,22 +11,21 @@
  *          This is the only file that reads the internals of
  *          SettingsExpansion. It uses no more than this:
  *
- *          - the members layout, children, hosts, active and the control
- *            of each assignment;
+ *          - the members layout, children, hosts, active, tabs, boardGroup
+ *            and the control of each assignment;
  *          - assignedName(), currentRow(), selectRow(), editRow() and
  *            showSlotContextMenu();
- *          - the members machine and the layout's components, and
- *            Expansion::Memory::populate() for the memory sockets;
+ *          - the layout's components and memoryCapacities() for the memory
+ *            sockets;
  *          - the row numbers: 0 processor, 1 memory, 2 and up the slots of
  *            the shown board, then its components;
  *          - the object names expansionCanvas, a scroll area inside a
- *            group box with a vertical layout, expansionBoards, and
- *            expansionMachine, the button that opens the Machine page;
+ *            group box with a vertical layout, and expansionMachine, the button that opens the Machine page;
  *          - three calls from SettingsExpansion: the constructor creates
  *            the binding, refresh() calls refresh(), selectRow() calls
  *            selected();
  *          - from the Machine page: comboBoxMachine, comboBoxCPU,
- *            comboBoxSpeed, spinBoxRAM and currentRamKiB();
+ *            comboBoxSpeed and spinBoxRAM;
  *          - Settings::currentMachine() and machine_chipset_description()
  *            of machine_table.c.
  *
@@ -62,7 +61,6 @@
 #include "qt_expansion_tree.hpp"
 
 class SettingsExpansion;
-class SettingsMachine;
 struct _device_;
 class QGroupBox;
 class QPushButton;
@@ -81,13 +79,14 @@ public:
 
 private:
     void    show(int board, int row);
+    int     hostBoard() const;
     void    updateAdd();
     void    addDevice();
     int     categoryPage() const; // Index in categoryPages, or -1.
     QString categoryToDo() const;
     bool    cardCategory() const;
     void    addBoard(QVector<Expansion::TreeEntry> &entries, int board, int parent);
-    void    addMemory(QVector<Expansion::TreeEntry> &entries, SettingsMachine *machine, int parent);
+    void    addMemory(QVector<Expansion::TreeEntry> &entries, int parent);
     void    addPorts(QVector<Expansion::TreeEntry> &entries);
     void    addUsb(QVector<Expansion::TreeEntry> &entries);
     void    addPcmcia(QVector<Expansion::TreeEntry> &entries);

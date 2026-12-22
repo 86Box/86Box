@@ -12,8 +12,8 @@ static int run(int argc,char **argv){
     int unpack=(argc==4||argc==5)&&!strcmp(argv[1],"unpack");
     if((!verify&&!pack&&!unpack)||(pack&&!h_path(argv[3]))||(!pack&&!h_path(argv[2]))||
        (unpack&&h_path(argv[3]))){
-        fprintf(stderr,"ps_86h pack disk.img.psflux NEW.86h [disk.img]\n"
-                       "ps_86h verify disk.86h\nps_86h unpack disk.86h NEW.psflux [NEW.img]\n"
+        fprintf(stderr,"ps_86h pack disk.img.86d NEW.86h [disk.img]\n"
+                       "ps_86h verify disk.86h\nps_86h unpack disk.86h NEW.86d [NEW.img]\n"
                        "ps_86h pack disk.86h MERGED.86h\nStop the VM first. Outputs must be new files.\n");
         return 2;
     }

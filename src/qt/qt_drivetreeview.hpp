@@ -102,8 +102,8 @@ public:
 signals:
     /** @brief Another drive, or none, became current; column 0, or an invalid index. */
     void currentDriveChanged(const QModelIndex &drive);
-    /** @brief A drive was double-clicked. */
-    void driveActivated(const QModelIndex &drive);
+    /** @brief Edit the current drive, with the originating dialog as parent. */
+    void propertiesRequested(QWidget *owner);
 
 protected:
     void        drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;

@@ -50,7 +50,7 @@ static int main_value(const char *file)
 int main(void)
 {
     char path[128];
-    snprintf(path,sizeof path,"checkpoint-%llu-%lu.psflux",(unsigned long long)time(NULL),(unsigned long)clock());
+    snprintf(path,sizeof path,"checkpoint-%llu-%lu.86d",(unsigned long long)time(NULL),(unsigned long)clock());
     ps_checkpoint_notify(NULL);
     ps_checkpoint_stop(NULL);
     CHECK(!ps_checkpoint_start(NULL)&&!ps_checkpoint_start(""));

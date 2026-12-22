@@ -157,7 +157,7 @@ static const uint8_t zero_block[65536];
    devices keep buffered stdio, because they may need sector-aligned access,
    which the stdio buffer provides. */
 static int
-hdd_image_file_read(uint8_t id, uint64_t off, void *buf, size_t len)
+hdd_image_file_read(int id, uint64_t off, void *buf, size_t len)
 {
     FILE *f = hdd_images[id].file;
 
@@ -174,7 +174,7 @@ hdd_image_file_read(uint8_t id, uint64_t off, void *buf, size_t len)
 }
 
 static int
-hdd_image_file_write(uint8_t id, uint64_t off, const void *buf, size_t len)
+hdd_image_file_write(int id, uint64_t off, const void *buf, size_t len)
 {
     FILE *f = hdd_images[id].file;
 
@@ -191,7 +191,7 @@ hdd_image_file_write(uint8_t id, uint64_t off, const void *buf, size_t len)
 }
 
 static uint32_t
-hdd_image_sector_bytes(uint8_t id)
+hdd_image_sector_bytes(int id)
 {
     return hdd_images[id].sector_size ? hdd_images[id].sector_size : 512u;
 }
@@ -1290,7 +1290,7 @@ hdd_image_create(hdd_image_create_params_t *params)
 }
 
 static int
-prepare_new_hard_disk(uint8_t id, uint64_t full_size)
+prepare_new_hard_disk(int id, uint64_t full_size)
 {
     const uint32_t ss = hdd_image_sector_bytes(id);
 
@@ -1381,7 +1381,7 @@ sasi_detect_padded_512(FILE *fp, uint32_t base, uint32_t spt, uint32_t sector_si
 }
 
 static void
-hdd_image_close_backend(uint8_t id)
+hdd_image_close_backend(int id)
 {
     if (hdd_images[id].file != NULL) {
         fclose(hdd_images[id].file);
@@ -1512,7 +1512,7 @@ hdd_image_load(int id)
     hdd_images[id].sasi_padded     = 0;
 
     if (hdd_images[id].loaded) {
-        hdd_image_close_backend((uint8_t) id);
+        hdd_image_close_backend(id);
         hdd_images[id].loaded = 0;
     }
 
@@ -1795,7 +1795,7 @@ hdd_image_load(int id)
     if (s < (full_size + hdd_images[id].base))
         ret = prepare_new_hard_disk(id, full_size);
     else {
-        const uint32_t ss          = hdd_image_sector_bytes((uint8_t) id);
+        const uint32_t ss          = hdd_image_sector_bytes(id);
         hdd_images[id].last_sector = (uint32_t) (full_size / ss) - 1;
         hdd_images[id].loaded      = 1;
         ret                        = 1;
@@ -1825,7 +1825,7 @@ fail_raw:
 }
 
 int
-hdd_image_seek(uint8_t id, uint32_t sector)
+hdd_image_seek(int id, uint32_t sector)
 {
     const uint32_t ss   = hdd_image_sector_bytes(id);
     const uint64_t addr = (uint64_t) sector * ss;
@@ -1845,18 +1845,18 @@ hdd_image_seek(uint8_t id, uint32_t sector)
 
 #if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
 static int
-magnetic_sectors(uint8_t id,uint32_t sector,uint32_t count,uint8_t *buffer,int write)
+magnetic_sectors(int id,uint32_t sector,uint32_t count,uint8_t *buffer,int write)
 {
-    if(id>=HDD_NUM || hdd_image_sector_bytes(id)!=512 ||
+    if(id<0 || id>=HDD_NUM || hdd_image_sector_bytes(id)!=512 ||
        (hdd[id].bus_type!=HDD_BUS_MFM && hdd[id].bus_type!=HDD_BUS_IDE))return 0;
     return storage_physics_sectors(id,hdd[id].hpc,hdd[id].spt,hdd[id].tracks,sector,count,buffer,write,
-        hdd_images[id].is_block_device || hdd[id].raw_device ? NULL : hdd[id].fn,
-        hdd_images[id].read_only || hdd[id].wp, hdd[id].create_psflux);
+        hdd[id].bus_type != HDD_BUS_MFM || hdd_images[id].is_block_device || hdd[id].raw_device ? NULL : hdd[id].fn,
+        hdd_images[id].read_only || hdd[id].wp, hdd[id].create_86d);
 }
 
-static int track_requested(uint8_t id)
+static int track_requested(int id)
 {
-    return storage_track_mode() && id<HDD_NUM && hdd[id].bus_type==HDD_BUS_MFM &&
+    return storage_track_mode() && id>=0 && id<HDD_NUM && hdd[id].bus_type==HDD_BUS_MFM &&
            !hdd[id].raw_device && !hdd_images[id].is_block_device && hdd_image_sector_bytes(id)==512;
 }
 
@@ -1879,7 +1879,7 @@ double hdd_image_index_delay(uint8_t id,uint32_t lba,double after_us)
 #endif
 
 int
-hdd_image_read_backend(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+hdd_image_read_backend(int id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
     int            non_transferred_sectors;
     const uint32_t ss = hdd_image_sector_bytes(id);
@@ -1916,7 +1916,7 @@ hdd_image_read_backend(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buf
 }
 
 int
-hdd_image_finish_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+hdd_image_finish_read(int id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
 #if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
     if (magnetic_sectors(id, sector, count, buffer, 0) < 0) {
@@ -1934,7 +1934,7 @@ hdd_image_finish_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buff
 }
 
 int
-hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+hdd_image_read(int id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
 #if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
     if(track_requested(id)){
@@ -1949,7 +1949,7 @@ hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 }
 
 uint32_t
-hdd_image_get_last_sector(uint8_t id)
+hdd_image_get_last_sector(int id)
 {
 #ifndef IS_TEST
     if (HDD_IS_RDISK_SLOT(id))
@@ -1960,7 +1960,7 @@ hdd_image_get_last_sector(uint8_t id)
 }
 
 static uint32_t
-hdd_image_transfer_count(uint8_t id, uint32_t sector, uint32_t count)
+hdd_image_transfer_count(int id, uint32_t sector, uint32_t count)
 {
     /* last_sector is an inclusive LBA.  Use 64 bits so a full 32-bit
      * address space can be represented without wrapping the capacity. */
@@ -1971,7 +1971,7 @@ hdd_image_transfer_count(uint8_t id, uint32_t sector, uint32_t count)
 }
 
 int
-hdd_image_read_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+hdd_image_read_ex(int id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
     const uint32_t transfer_sectors = hdd_image_transfer_count(id, sector, count);
 
@@ -1986,7 +1986,7 @@ hdd_image_read_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 /* A QCOW2 image that found corruption, or failed a metadata update, takes
    no more writes; the disk follows it and the user is told once. */
 static void
-hdd_image_qcow2_failed(uint8_t id)
+hdd_image_qcow2_failed(int id)
 {
     const int reason = qcow2_get_read_only_reason(hdd_images[id].qcow2);
 
@@ -2010,7 +2010,7 @@ hdd_image_qcow2_failed(uint8_t id)
 }
 
 static int
-write_backend(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+write_backend(int id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
     int            non_transferred_sectors;
     const uint32_t ss = hdd_image_sector_bytes(id);
@@ -2064,7 +2064,7 @@ int hdd_image_track_mirror(void *user,uint32_t first,unsigned count,const uint8_
 #endif
 
 int
-hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+hdd_image_write(int id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
 #if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
     if(track_requested(id)){
@@ -2092,7 +2092,7 @@ int hdd_image_format_track(uint8_t id,uint32_t first,uint32_t count,const uint8_
 #endif
 
 int
-hdd_image_write_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+hdd_image_write_ex(int id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
     const uint32_t transfer_sectors = hdd_image_transfer_count(id, sector, count);
 
@@ -2105,7 +2105,7 @@ hdd_image_write_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 }
 
 int
-hdd_image_zero(uint8_t id, uint32_t sector, uint32_t count)
+hdd_image_zero(int id, uint32_t sector, uint32_t count)
 {
     const uint32_t ss = hdd_image_sector_bytes(id);
 
@@ -2179,7 +2179,7 @@ hdd_image_zero(uint8_t id, uint32_t sector, uint32_t count)
 }
 
 int
-hdd_image_zero_ex(uint8_t id, uint32_t sector, uint32_t count)
+hdd_image_zero_ex(int id, uint32_t sector, uint32_t count)
 {
     const uint32_t transfer_sectors = hdd_image_transfer_count(id, sector, count);
 
@@ -2192,37 +2192,37 @@ hdd_image_zero_ex(uint8_t id, uint32_t sector, uint32_t count)
 }
 
 uint32_t
-hdd_image_get_pos(uint8_t id)
+hdd_image_get_pos(int id)
 {
     return hdd_images[id].pos;
 }
 
 uint8_t
-hdd_image_get_type(uint8_t id)
+hdd_image_get_type(int id)
 {
     return hdd_images[id].type;
 }
 
 uint32_t
-hdd_image_get_sector_size(uint8_t id)
+hdd_image_get_sector_size(int id)
 {
     return hdd_image_sector_bytes(id);
 }
 
 int
-hdd_image_is_loaded(uint8_t id)
+hdd_image_is_loaded(int id)
 {
     return hdd_images[id].loaded;
 }
 
 int
-hdd_image_is_read_only(uint8_t id)
+hdd_image_is_read_only(int id)
 {
     return hdd_images[id].read_only ? 1 : 0;
 }
 
 uint32_t
-hdd_image_sasi_blocks(uint8_t id, uint32_t bios_spt)
+hdd_image_sasi_blocks(int id, uint32_t bios_spt)
 {
     if (!hdd_images[id].loaded || !bios_spt)
         return 0u;
@@ -2250,7 +2250,7 @@ hdd_image_sasi_blocks(uint8_t id, uint32_t bios_spt)
 }
 
 int
-hdd_image_sasi_read(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt, uint8_t *buffer)
+hdd_image_sasi_read(int id, uint32_t lba, uint32_t count, uint32_t bios_spt, uint8_t *buffer)
 {
     if (!hdd_images[id].loaded || !count || !buffer)
         return 0;
@@ -2315,7 +2315,7 @@ hdd_image_sasi_read(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt,
 }
 
 int
-hdd_image_sasi_write(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt, const uint8_t *buffer)
+hdd_image_sasi_write(int id, uint32_t lba, uint32_t count, uint32_t bios_spt, const uint8_t *buffer)
 {
     if (!hdd_images[id].loaded || !count || !buffer || hdd_images[id].read_only || hdd[id].wp)
         return 0;
@@ -2383,7 +2383,7 @@ hdd_image_sasi_write(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt
 }
 
 void
-hdd_image_unload(uint8_t id, UNUSED(int fn_preserve))
+hdd_image_unload(int id, UNUSED(int fn_preserve))
 {
     if (strlen(hdd[id].fn) == 0)
         return;
@@ -2399,7 +2399,7 @@ hdd_image_unload(uint8_t id, UNUSED(int fn_preserve))
 }
 
 void
-hdd_image_close(uint8_t id)
+hdd_image_close(int id)
 {
 #if defined(PHYSICAL_STORAGE) && !defined(IS_TEST)
     storage_physics_unmount(id);
@@ -2421,7 +2421,7 @@ hdd_image_close(uint8_t id)
 }
 
 void
-hdd_image_sync(uint8_t id)
+hdd_image_sync(int id)
 {
     if (!hdd_images[id].loaded)
         return;
@@ -2438,7 +2438,7 @@ hdd_image_sync(uint8_t id)
    also wait for the host disk if sync points did (qcow2_file_sync()); for
    now none does. */
 int
-hdd_image_flush(uint8_t id)
+hdd_image_flush(int id)
 {
     const int durable = (id < HDD_NUM) && hdd[id].safe_writes;
     int       ret     = QCOW2_OK;
@@ -2458,7 +2458,7 @@ hdd_image_flush(uint8_t id)
 }
 
 int
-hdd_image_discard(uint8_t id, uint32_t sector, uint32_t count)
+hdd_image_discard(int id, uint32_t sector, uint32_t count)
 {
     int res;
 

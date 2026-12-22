@@ -22,6 +22,7 @@ add_library(fdd OBJECT
     fdc_common_upd765.c
     fdc_common_ctrl.c
     fdc_compaticard.c
+    fdc_ec1834.c
     fdc_magitronic.c
     fdc_monster.c
     fdc_qd6500.c

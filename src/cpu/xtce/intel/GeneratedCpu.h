@@ -948,7 +948,8 @@ private:
     void* esc_ctx_ = nullptr;
     bool esc_pending_ = false;
     uint8_t esc_opcode_ = 0, esc_modrm_ = 0;
-    bool ready_ = true, intr_line_ = false, nmi_line_ = false, nmi_pending_ = false;
+    bool ready_ = true, ready_at_t2_ = true;
+    bool intr_line_ = false, nmi_line_ = false, nmi_pending_ = false;
     unsigned nmi_samples_ = 0;
     FlagsWriteback flags_writeback_;
     bool boundary_checked_ = false, trap_ = false, all_shadow_ = false;
@@ -970,7 +971,7 @@ private:
             !queue_filled_;
     }
 
-    bool acceptInterrupt(const int nextLoader, const bool irqEnabled, const bool allowTrap) {
+    bool acceptInterrupt(const int nextLoader, const bool irqEnabled) {
         if (!boundary_checked_) {
             // A queue stall can retry this boundary after FLAGS changes.
             boundary_if_ = irqEnabled;
@@ -987,7 +988,7 @@ private:
             else if (boundary_if_ && intr_line_) {
                 entry = 0x1002;
             }
-            else if (allowTrap && trap_) {
+            else if (trap_) {
                 entry = 0x1000;
             }
         }
@@ -1004,7 +1005,7 @@ private:
     }
 
     void readOpcode(const int nextLoader, const bool irqEnabled) {
-        if (!read_prefix_ && acceptInterrupt(nextLoader, irqEnabled, true)) {
+        if (!read_prefix_ && acceptInterrupt(nextLoader, irqEnabled)) {
             return;
         }
         if (queue_bytes_) {
@@ -1039,13 +1040,6 @@ private:
 
     void startInstruction() {
         fireEsc();
-        if (group_ & groupNonPrefix) {
-            segment_override_.reset();
-            f1_ = false;
-            repne_ = false;
-            lock_ = false;
-        }
-
         if (!read_prefix_) {
             instruction_ip_ = next_ip_;
             instruction_cs_ = next_cs_;
@@ -1256,6 +1250,13 @@ private:
                     is8086() ? static_cast<uint16_t>((opr() >> 8) | (opr() << 8)) : static_cast<uint8_t>(opr() >> 8);
                 opr() = io_read_;
 
+                // The 8088 BIU fills the high byte of OPR with ones on byte memory reads.
+                // The undefined FE CALL/JMP forms expose all 16 bits of OPR. For example,
+                // FE 20 (JMP byte [BX+SI]) jumps to FF40h if the byte at [BX+SI] is 40h.
+                if (!is8086() && !word_size_ && last_bus_status_ == BusStatus::MemoryRead) {
+                    opr() |= 0xff00;
+                }
+
                 if (!word_size_ || bus_word_) {
                     accessDone(0);
                 }
@@ -1334,9 +1335,25 @@ public:
         clockImpl<true>(host, &snapshot);
     }
 
+    // A maximum-mode grant takes effect after this clock. Finish both
+    // halves of a split access and keep LOCK and the INTA pair atomic.
+    bool canGrantBus() const {
+        return (bus_ == TState::TIdle || bus_ == TState::T4) && !lock_ && !locking_ &&
+            !interrupt_lock_ && eu_ != SecondDone && !(eu_ == FirstDone && word_size_ && !bus_word_);
+    }
+
+    // The shared bus coordinator calls host.tick() after resolving all
+    // masters. Keep the EU, loader and QS running while T1 is inhibited.
+    template <class Host>
+    void clockOnSharedBus(Host& host, Cycle& snapshot, bool inhibitBus) {
+        assert(!inhibitBus || bus_ == TState::TIdle || bus_ == TState::T4);
+        snapshot = {};
+        clockImpl<true, true>(host, &snapshot, inhibitBus);
+    }
+
 private:
-    template <bool Capture, class Host>
-    void clockImpl(Host& host, Cycle* snapshot) {
+    template <bool Capture, bool SharedBus = false, class Host>
+    void clockImpl(Host& host, Cycle* snapshot, bool inhibitBus = false) {
         next_instruction_ = false;
         ready_ = host.ready();
         intr_line_ = host.interruptPending();
@@ -1400,6 +1417,9 @@ private:
 
             case TState::T2:
                 {
+                    // T2 READY determines S2:S0 and the 8288 strobes through Tw.
+                    // The BIU still samples READY at T3 and each Tw to complete the transfer.
+                    ready_at_t2_ = ready_;
                     const unsigned seg = io_segment_ == 0 ? 0 : io_segment_ == 2 ? 1 : io_segment_ == 3 ? 3 : 2;
                     address_bus_ = (address_bus_ & 0x0ffff) | (seg << 16) | (flags() & 0x200 ? 0x40000 : 0);
 
@@ -1510,15 +1530,14 @@ private:
         if constexpr (Capture) {
             snapshot->address = address_bus_;
             snapshot->bhe = bhe_pin_;
-            snapshot->status = static_cast<uint8_t>(
-                (bus_ == TState::T1 || bus_ == TState::T2 || ((bus_ == TState::T3 || bus_ == TState::TWait) && !ready_))
-                    ? cycleBusStatus
-                    : BusStatus::Passive);
+            const bool data_phase = bus_ == TState::T3 || bus_ == TState::TWait;
+            const bool active = bus_ == TState::T1 || bus_ == TState::T2 || (data_phase && !ready_at_t2_);
+            snapshot->status = static_cast<uint8_t>(active ? cycleBusStatus : BusStatus::Passive);
 
-            if (bus_ == TState::T2 || bus_ == TState::T3 || bus_ == TState::TWait || bus_ == TState::T4) {
+            if (bus_ == TState::T2 || data_phase || bus_ == TState::T4) {
                 snapshot->segment = (address_bus_ >> 16) & 3;
 
-                if (bus_ != TState::T4) {
+                if (bus_ == TState::T2 || bus_ == TState::T3 || (bus_ == TState::TWait && !ready_at_t2_)) {
                     if (cycleBusStatus == BusStatus::InstructionFetch || cycleBusStatus == BusStatus::MemoryRead) {
                         snapshot->memory = 4;
                     }
@@ -1546,10 +1565,9 @@ private:
             --queue_bytes_;
         }
 
-        if ((queue_bytes_ < 3 ||
-             (bus_ == TState::TIdle && (last_bus_status_ != BusStatus::InstructionFetch || (!t4_ && !t5_)))) &&
-            bus_ == TState::TIdle && !(t4_ && last_bus_status_ == BusStatus::InstructionFetch) &&
-            queue_bytes_ < (is8086() ? 5u : 4u)) {
+        const bool refillDelay = t4_ || (t5_ && queue_bytes_ >= 3);
+        if (bus_ == TState::TIdle && queue_bytes_ < (is8086() ? 5u : 4u) &&
+            (last_bus_status_ != BusStatus::InstructionFetch || !refillDelay)) {
             queue_filled_ = false;
         }
 
@@ -1558,9 +1576,12 @@ private:
         const bool haltDecoded = opcode_ == 0xf4;
         const bool injectHaltCycle =
             haltDecoded && eu_ == HaltingStart && bus_ == TState::TIdle && bus_status_ == BusStatus::Passive;
-        // A fetch completing across HALT release cannot launch a speculative
-        // successor until its T4 and the two following BIU clocks have passed.
-        halt_blocks_prefetch_ = haltDecoded || (halt_blocks_prefetch_ && (t4_ || t5_ || t6_));
+        // An interrupted HLT uses the normal queue refill delay. Only a HALT
+        // indication on the bus extends the hold through T6.
+        // This causes an extra cycle waking from HALT that eluded explanation
+        // for quite some time!
+        halt_blocks_prefetch_ = haltDecoded ||
+            (halt_blocks_prefetch_ && (refillDelay || (t6_ && cycleBusStatus == BusStatus::Halt)));
 
         if ((loader_ & 2) && !haltDecoded) {
             executeEU<Capture>(snapshot);
@@ -1580,6 +1601,15 @@ private:
 
             case 1:
             case 3:
+                // Retire the previous instruction's prefixes on the first-byte
+                // queue signal, even if the next ModR/M byte is still in flight.
+                if (group_ & groupNonPrefix) {
+                    segment_override_.reset();
+                    f1_ = false;
+                    repne_ = false;
+                    lock_ = false;
+                }
+
                 if (interrupt_entry_) {
                     startInterrupt();
                 }
@@ -1601,7 +1631,8 @@ private:
 
             case 2:
                 if (haltDecoded) {
-                    acceptInterrupt(0, irqEnabled, false);
+                    // A segment load can defer a single-step trap until HLT.
+                    acceptInterrupt(0, irqEnabled);
                 }
                 else if (rni_) {
                     readOpcode(0, irqEnabled);
@@ -1633,7 +1664,7 @@ private:
             bus_status_ = BusStatus::Halt;
         }
 
-        if (nextBus == TState::TIdle && bus_status_ != BusStatus::Passive) {
+        if (!inhibitBus && nextBus == TState::TIdle && bus_status_ != BusStatus::Passive) {
             nextBus = TState::T1;
             host.setPassiveOrHalt(bus_status_ == BusStatus::Halt);
 
@@ -1644,7 +1675,7 @@ private:
             }
         }
 
-        if (canPrefetch()) {
+        if (!inhibitBus && canPrefetch()) {
             bus_status_ = BusStatus::InstructionFetch;
             io_segment_ = 1;
         }
@@ -1663,7 +1694,9 @@ private:
 
         bus_ = nextBus;
         ++cycle_count_;
-        host.tick();
+        if constexpr (!SharedBus) {
+            host.tick();
+        }
         if (next_instruction_) {
             checkExecutionBreakpoint(next_cs_, next_ip_);
         }

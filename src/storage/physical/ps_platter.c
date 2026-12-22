@@ -83,10 +83,10 @@ void ps_platter_close(ps_platter *p){
 ps_platter *ps_platter_open(const char *path,unsigned cylinders,unsigned heads,
         unsigned capacity,int ro,ps_seed_track seed,void *user)
 {
-    return ps_platter_open_shared(path,cylinders,heads,capacity,ro,seed,user,NULL);
+    return ps_platter_open_shared(path,cylinders,heads,capacity,ro,seed,user,NULL,0);
 }
 ps_platter *ps_platter_open_shared(const char *path,unsigned cylinders,unsigned heads,
-        unsigned capacity,int ro,ps_seed_track seed,void *user,ps_h *shared)
+        unsigned capacity,int ro,ps_seed_track seed,void *user,ps_h *shared,int existing)
 {
     if(!capacity||capacity>32||!heads||heads>256||!cylinders||cylinders>65536)return NULL;
     ps_platter *p=calloc(1,sizeof *p+capacity*sizeof(band));
@@ -96,7 +96,8 @@ ps_platter *ps_platter_open_shared(const char *path,unsigned cylinders,unsigned 
     p->scratch=malloc(PS_DOMAIN_LIMIT*sizeof(ps_domain));
     p->work=malloc(PS_DOMAIN_LIMIT*sizeof(ps_domain));
     p->blob=malloc(PS_TILE_CAPACITY);
-    int flags=ro?SQLITE_OPEN_READONLY:SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE;
+    int flags=ro?SQLITE_OPEN_READONLY:SQLITE_OPEN_READWRITE;
+    if(!ro&&!existing)flags|=SQLITE_OPEN_CREATE;
     if(!p->scratch||!p->work||!p->blob)goto fail;
     if(shared){
         if(!h_borrow(shared,path,ro,&p->db))goto fail;
@@ -106,7 +107,7 @@ ps_platter *ps_platter_open_shared(const char *path,unsigned cylinders,unsigned 
     sqlite3_limit(p->db,SQLITE_LIMIT_LENGTH,4*1024*1024);
     if(!run(p,"PRAGMA trusted_schema=OFF;PRAGMA cache_size=-1024;"))goto fail;
     int tag=scalar(p,"PRAGMA application_id");
-    if(tag==0&&!ro&&scalar(p,"PRAGMA page_count")==0){
+    if(tag==0&&(flags&SQLITE_OPEN_CREATE)&&scalar(p,"PRAGMA page_count")==0){
         if(!run(p,"PRAGMA application_id=1347634738"))goto fail;
     }else if(tag!=1347634737&&tag!=1347634738)goto fail;
     if(!ro&&!p->base){

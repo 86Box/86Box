@@ -3991,6 +3991,7 @@ gus_extreme_init(UNUSED(const device_t *info))
     /* NOTE: The MPU is initialized disabled and with no IRQ assigned.
      * It will be later initialized by the guest OS's drivers. */
     mpu401_init(gus->ess->mpu, 0, -1, M_UART, device_get_config_int("receive_input401"));
+    gus->ess->mpu->tx_limit = 12; /* ES1688: 12-byte transmit FIFO, as listed in ALSA's MPU-401 driver */
     sb_dsp_set_mpu(&gus->ess->dsp, gus->ess->mpu);
 
     gus->ess->ess_readseq_state = 0;

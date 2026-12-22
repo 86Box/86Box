@@ -123,6 +123,7 @@ struct pc98_86box_t {
     uint128_t        gdc_clock_denominator[2];
     uint32_t         raster_clock_remainder;
     uint64_t         vram_page_deadline;
+    uint8_t          gdc_write_wait[2];
     uint8_t          vram_write_read;
     uint8_t          in_vsync;
     uint8_t          in_vblank[2]; /* text, graphics GDC */
@@ -177,7 +178,7 @@ static void pc98_gdc_sync(pc98_86box_t *d);
 static void pc98_ap2_apply_sound_switch(pc98_86box_t *d);
 static void pc98_gdc_schedule(pc98_86box_t *d);
 static void pc98_vram_begin(pc98_86box_t *d, unsigned index, int write);
-static void pc98_vram_stall(pc98_86box_t *d, unsigned index, uint32_t clocks);
+static void pc98_gdc_stall(pc98_86box_t *d, unsigned index, uint32_t clocks);
 
 static void
 pc98_graph_write(pc98_plane_map_t *m, uint16_t off,
@@ -188,7 +189,7 @@ pc98_graph_write(pc98_plane_map_t *m, uint16_t off,
     if (m->dev->vram_write_read) {
         pc98_gvram_capture(&m->dev->core, off, before);
         captured = before;
-        pc98_vram_stall(m->dev, 1, 2); /* Write follows the captured read. */
+        pc98_gdc_stall(m->dev, 1, 2); /* Write follows the captured read. */
     }
     pc98_gvram_write16_latched(&m->dev->core, m->plane, off, val, mask, captured);
 }
@@ -618,6 +619,14 @@ pc98_outb(uint16_t port, uint8_t val, void *priv)
 {
     pc98_86box_t *d = (pc98_86box_t *) priv;
     pc98_gdc_sync(d);
+    if ((port == 0x60 || port == 0x62 || port == 0xa0 || port == 0xa2) && TIMER_USEC) {
+        /* Model the host interface pacing writes to each GDC at one byte
+         * per four 2xWCLK cycles (NEC uPD7220/7220A User's Manual, 5-2).
+         * The FIFO can still overflow while the command processor is busy. */
+        unsigned index = port >= 0xa0;
+        pc98_gdc_stall(d, index, d->gdc_write_wait[index]);
+        d->gdc_write_wait[index] = 4;
+    }
     if (port == 0x09a0u) {
         pc98_video_ext2_ff_out(&d->core, val);
     } else {
@@ -1668,6 +1677,9 @@ pc98_gdc_sync(pc98_86box_t *d)
             uint128_t numerator           = ((uint128_t) elapsed << 32) * pc98_dot_clock_hz(d) + d->gdc_clock_remainder[index];
             uint64_t  clocks              = (uint64_t) (numerator / previous);
             d->gdc_clock_remainder[index] = numerator % previous;
+            uint8_t wait = d->gdc_write_wait[index];
+            if (wait)
+                d->gdc_write_wait[index] = clocks >= wait ? 0 : (uint8_t) (wait - clocks);
             while (clocks) {
                 uint32_t step = clocks > UINT32_MAX ? UINT32_MAX : (uint32_t) clocks;
                 upd7220_advance(g, step);
@@ -1688,7 +1700,7 @@ pc98_gdc_sync(pc98_86box_t *d)
 }
 
 static void
-pc98_vram_stall(pc98_86box_t *d, unsigned index, uint32_t clocks)
+pc98_gdc_stall(pc98_86box_t *d, unsigned index, uint32_t clocks)
 {
     if (!clocks)
         return;
@@ -1723,11 +1735,11 @@ pc98_vram_begin(pc98_86box_t *d, unsigned index, int write)
     if (!phases) {
         /* CPU-source readback and shifter priming clock internal latches,
          * leaving the GDC memory bus available throughout. */
-        pc98_vram_stall(d, index, 2);
+        pc98_gdc_stall(d, index, 2);
         return;
     }
     uint32_t finish = upd7220_host_bus_begin(g);
-    pc98_vram_stall(d, index, finish);
+    pc98_gdc_stall(d, index, finish);
 
     /* The GDC manual defines two clocks per normal memory cycle, four for
      * RMW. Charger planes operate in parallel, not as four CPU accesses.
@@ -1736,8 +1748,8 @@ pc98_vram_begin(pc98_86box_t *d, unsigned index, int write)
     d->vram_write_read = write && phases == (PC98_VRAM_READ | PC98_VRAM_WRITE);
     uint32_t cost      = d->vram_write_read ? 4 : 2;
     uint32_t wait      = upd7220_host_bus_wait(g, cost);
-    pc98_vram_stall(d, index, wait);
-    pc98_vram_stall(d, index, 2); /* Read or single write; RMW write follows. */
+    pc98_gdc_stall(d, index, wait);
+    pc98_gdc_stall(d, index, 2); /* Read or single write; RMW write follows. */
 }
 
 static void
@@ -2104,6 +2116,7 @@ pc98_arm_raster(pc98_86box_t *d, unsigned first_vsync_us)
     d->in_vblank[0] = d->in_vblank[1] = 1;
     d->raster_line  = 0;
     pc98_update_layout(d);
+    memset(d->gdc_write_wait, 0, sizeof(d->gdc_write_wait));
     memset(d->gdc_clock_remainder, 0, sizeof(d->gdc_clock_remainder));
     for (unsigned i = 0; i < 2; i++)
         d->gdc_clock_denominator[i] = (uint128_t) TIMER_USEC * (1000000u * pc98_gdc_clock_divisor(d, i));

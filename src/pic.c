@@ -1012,7 +1012,7 @@ pic_any_pending(void)
 }
 
 /* In the PC-98 low I/O window, CPU A4 must be clear for either 8259.
- * A3 selects the slave, A1 selects the register and A2 gives a mirror. */
+ * A3 selects the slave and A1 selects the register. Writes ignore A2. */
 static uint8_t
 pic_pc98_read(uint16_t addr, UNUSED(void *priv))
 {
@@ -1028,7 +1028,7 @@ pic_pc98_write(uint16_t addr, uint8_t val, UNUSED(void *priv))
 }
 
 void
-pic_init_pc98(void)
+pic_init_pc98(int mirror_reads)
 {
     for (uint8_t irq = 0; irq < 8; irq++)
         irq_vector_override[irq] = -1;
@@ -1040,7 +1040,7 @@ pic_init_pc98(void)
     shadow = 0;
 
     for (uint16_t port = 0x0000; port <= 0x000e; port += 2)
-        io_sethandler(port, 0x0001, pic_pc98_read, NULL, NULL,
+        io_sethandler(port, 0x0001, (!mirror_reads && (port & 4)) ? NULL : pic_pc98_read, NULL, NULL,
                       pic_pc98_write, NULL, NULL, NULL);
 }
 

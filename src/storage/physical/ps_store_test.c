@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#include "physical_media.h"
+#include "physical_st412.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,12 +12,14 @@ static int test(unsigned fmt,unsigned flags)
 {
     const char *name=fmt==1?"seagate-st225":"seagate-st3120a";
     char path[128];
-    snprintf(path,sizeof path,"retention-test-%u-%u-%llu-%lu.psflux",fmt,flags,
+    snprintf(path,sizeof path,"retention-test-%u-%u-%llu-%lu.86d",fmt,flags,
              (unsigned long long)time(NULL),(unsigned long)clock());
     ps_config c;
     CHECK(ps_profile_config(&c,name,48000));
     ps_medium *m=ps_media_create(&c,fmt,0,0,2);
-    CHECK(m&&ps_media_attach(m,path,615,flags|PS_STORE_MANUAL));
+    CHECK(m&&!ps_media_attach(m,path,615,flags|PS_STORE_MANUAL|PS_STORE_EXISTING));
+    CHECK(!fopen(path,"rb"));
+    CHECK(ps_media_attach(m,path,615,flags|PS_STORE_MANUAL));
     ps_pass p;
     ps_retention h;
     ps_recording r;
@@ -65,7 +67,17 @@ static int test(unsigned fmt,unsigned flags)
     ps_media_destroy(m);
     c.fidelity=PS_DETAILED;
     m=ps_media_create(&c,fmt,0,0,1);
-    CHECK(ps_media_attach(m,path,615,flags|PS_STORE_MANUAL));
+    CHECK(ps_media_attach(m,path,615,flags|PS_STORE_MANUAL|PS_STORE_EXISTING));
+    if(fmt==PS_MFM){
+        /* Simulate a missing file at the track port's second open. */
+        char missing[160];
+        snprintf(missing,sizeof missing,"%s.missing.86d",path);
+        CHECK(!ps_port_open(m,missing,615,0,NULL,NULL));
+        CHECK(!fopen(missing,"rb"));
+        ps_port *port=ps_port_open(m,path,615,0,NULL,NULL);
+        CHECK(port);
+        ps_port_close(port);
+    }
     CHECK(ps_media_damage(m,7,0,0,0)&&ps_media_read(m,7,back,dst,&p)==PS_SECTOR_OK);
     CHECK(ps_media_read(m,4,back,dst,&p)==PS_SECTOR_OK);
     CHECK(ps_media_report(m,&r)&&r.rms_ma>20);

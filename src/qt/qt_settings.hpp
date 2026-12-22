@@ -3,6 +3,9 @@
 
 #include "qt_pageddialog.hpp"
 #include <QHash>
+#include <QMap>
+
+class DriveTreeView;
 
 class SettingsMachine;
 class SettingsDisplay;
@@ -74,6 +77,19 @@ private:
     void ensurePage(int index);
     void ensureAllPages();
     void openPageDialog(int index, const QString &tab = {}, int tabIndex = -1);
+    struct HeaderDrives {
+        struct Drive {
+            DriveTreeView *view;
+            int            slot;
+            QString        channel;
+            QString        name;
+        };
+        QString text;
+        QList<DriveTreeView *> views;
+        QMultiMap<int, Drive> units;
+    };
+    HeaderDrives headerDrives(int page, int channel);
+    void openDriveHeader(int page, int channel);
     void openPorts(const QString &tab = {});
     void openRouting(int tab = -1);
 

@@ -40,6 +40,29 @@
 int speaker_mute   = 0;
 int speaker_gated  = 0;
 int speaker_enable = 0;
+int speaker_profile = SPEAKER_DEFAULT;
+
+/* Representative drivers. Frequencies from Visaton K 50 (8 ohm) and
+   Murata PKM22EPPH2001 / PKM13EPYH4000. Damping, acoustic loading and
+   insertion losses are estimates, not measured case responses. */
+static const struct {
+    const char *id;
+    double resonance, q, upper, upper_q, aperture, gain;
+} speaker_profiles[SPEAKER_PROFILE_COUNT] = {
+    [SPEAKER_DEFAULT]       = { "default",        0,   0,     0,    0,    0,   0 },
+    [SPEAKER_FRONT_PIEZO]   = { "front-piezo", 2000, 3.2,  2500, 0.83, 7000, .39 },
+    [SPEAKER_FRONT_CONE]    = { "front-cone",   500, 1.1, 10000, 0.71, 7200, .95 },
+    [SPEAKER_BOTTOM_CONE]   = { "bottom-cone",  500, 1.1, 10000, 0.71, 2400, .79 },
+    [SPEAKER_ONBOARD_PIEZO] = { "board-piezo", 4000, 4.5,  4750, 0.80, 5100, .30 }
+};
+
+const char *
+speaker_profile_name(int profile)
+{
+    if (profile < 0 || profile >= SPEAKER_PROFILE_COUNT)
+        profile = SPEAKER_DEFAULT;
+    return speaker_profiles[profile].id;
+}
 
 /* Height of one level step, as the old model's 0 to 0x1400 swing. */
 #define SPEAKER_STEP          5120.0
@@ -99,6 +122,7 @@ typedef struct speaker_t {
     uint64_t ring_end; /* Absolute number of the sample after the last tap. */
     double   acc;
 
+    int profile;
     /* High-pass (1st order + biquad), then low-pass (same). */
     biquad_t filt[4];
 
@@ -139,7 +163,7 @@ speaker_calc_impulse(const double t, const double fs, const double q)
 }
 
 static void
-speaker_set_biquad(biquad_t *f, const int high, const int first_order, const double fc, const double fs)
+speaker_set_biquad(biquad_t *f, const int high, const int first_order, const double fc, const double fs, const double q)
 {
     const double k = tan(M_PI * fc / fs);
 
@@ -152,14 +176,14 @@ speaker_set_biquad(biquad_t *f, const int high, const int first_order, const dou
         f->b1 = high ? -n : (k * n);
         f->a1 = (k - 1.0) * n;
     } else {
-        /* Butterworth, 3rd order: the pole pair has Q = 1. */
-        const double n = 1.0 / (1.0 + k + (k * k));
+        /* Bilinear transform of the damped pole pair. */
+        const double n = 1.0 / (1.0 + k / q + (k * k));
 
         f->b0 = high ? n : (k * k * n);
         f->b1 = high ? (-2.0 * n) : (2.0 * f->b0);
         f->b2 = f->b0;
         f->a1 = 2.0 * ((k * k) - 1.0) * n;
-        f->a2 = (1.0 - k + (k * k)) * n;
+        f->a2 = (1.0 - k / q + (k * k)) * n;
     }
 }
 
@@ -174,11 +198,49 @@ speaker_biquad(biquad_t *f, const double x)
     return y;
 }
 
+static int
+speaker_active_profile(const speaker_t *dev)
+{
+    /* A sound chip or mixer receives the electrical signal directly. */
+    if (dev->pin_driven || speaker_route || filter_pc_speaker ||
+        speaker_profile < 0 || speaker_profile >= SPEAKER_PROFILE_COUNT)
+        return SPEAKER_DEFAULT;
+    return speaker_profile;
+}
+
+static void
+speaker_set_filters(speaker_t *dev, int profile)
+{
+    const double fs = dev->rate;
+    const double limit = FILTER_LP_MAX_NYQUIST * fs / 2.0;
+    dev->profile = profile;
+    speaker_set_biquad(&dev->filt[0], 1, 1, fmin(FILTER_HP_HZ, limit), fs, 1);
+    if (profile == SPEAKER_DEFAULT) {
+        const double lp = fmin(FILTER_LP_HZ, limit);
+        speaker_set_biquad(&dev->filt[1], 1, 0, fmin(FILTER_HP_HZ, limit), fs, 1);
+        speaker_set_biquad(&dev->filt[2], 0, 1, lp, fs, 1);
+        speaker_set_biquad(&dev->filt[3], 0, 0, lp, fs, 1);
+        return;
+    }
+
+    /* Pressure follows diaphragm acceleration, s²/(s² + w*s/Q + w²).
+       A piezo's narrow bending mode feeds its acoustic cavity. For a
+       cone the upper pair represents the driver bandwidth. One extra
+       pole models the grille, floor gap or path out of the chassis. */
+    speaker_set_biquad(&dev->filt[1], 1, 0, fmin(speaker_profiles[profile].resonance, limit),
+                       fs, speaker_profiles[profile].q);
+    speaker_set_biquad(&dev->filt[2], 0, 1, fmin(speaker_profiles[profile].aperture, limit), fs, 1);
+    speaker_set_biquad(&dev->filt[3], 0, 0, fmin(speaker_profiles[profile].upper, limit),
+                       fs, speaker_profiles[profile].upper_q);
+    dev->filt[1].b0 *= speaker_profiles[profile].gain;
+    dev->filt[1].b1 *= speaker_profiles[profile].gain;
+    dev->filt[1].b2 *= speaker_profiles[profile].gain;
+}
+
 static void
 speaker_set_rate(speaker_t *dev, int rate)
 {
     double sum = 0.0;
-    double lp_hz;
 
     if (rate <= 0)
         rate = SOUND_FREQ;
@@ -204,11 +266,7 @@ speaker_set_rate(speaker_t *dev, int rate)
     dev->fade      = pow(SINC_FADE_48K, 48000.0 / (double) rate);
     dev->min_count = (int) ceil(2.0 * PIT_RATE_HZ / (double) rate);
 
-    speaker_set_biquad(&dev->filt[0], 1, 1, FILTER_HP_HZ, (double) rate);
-    speaker_set_biquad(&dev->filt[1], 1, 0, FILTER_HP_HZ, (double) rate);
-    lp_hz = fmin(FILTER_LP_HZ, FILTER_LP_MAX_NYQUIST * (double) rate / 2.0);
-    speaker_set_biquad(&dev->filt[2], 0, 1, lp_hz, (double) rate);
-    speaker_set_biquad(&dev->filt[3], 0, 0, lp_hz, (double) rate);
+    speaker_set_filters(dev, speaker_active_profile(dev));
 
     memset(dev->ring, 0, sizeof(dev->ring));
     dev->ring_end = dev->rd;
@@ -474,6 +532,11 @@ static void
 speaker_render(speaker_t *dev, int32_t *buffer, const uint16_t len, const int mute)
 {
     const int rate = sound_source_get_rate(dev->clock_src);
+
+    /* A mixer input may have attached after the speaker was created. */
+    const int profile = speaker_active_profile(dev);
+    if (profile != dev->profile)
+        speaker_set_filters(dev, profile);
 
     /* At rest, every sample of the block is zero and there is nothing to
        do, unless a sound card mixer with a PC speaker input runs its own

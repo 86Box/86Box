@@ -5,5 +5,6 @@
 
 namespace CoolingArt {
 QIcon icon();
+QRect paintRotor(QPainter &p, const QRectF &box, const QByteArray &id, int mm, double angle);
 QRect paint(QPainter &p, const QRectF &box, const QByteArray &id, int mm, double angle=0);
 }

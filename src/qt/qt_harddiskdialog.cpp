@@ -172,6 +172,22 @@ HarddiskDialog::~HarddiskDialog()
     delete ui;
 }
 
+bool
+HarddiskDialog::selectIdeUnit(int unit)
+{
+    const int ide = ui->comboBoxBus->findData(HDD_BUS_IDE);
+    if (ide < 0)
+        return false;
+    ui->comboBoxBus->setCurrentIndex(ide);
+    const int idx = ui->comboBoxChannel->findData(unit);
+    if (idx < 0 || !ui->comboBoxChannel->model()->index(idx, 0).flags().testFlag(Qt::ItemIsEnabled))
+        return false;
+    ui->comboBoxChannel->setCurrentIndex(idx);
+    ui->comboBoxBus->setEnabled(false);
+    ui->comboBoxChannel->setEnabled(false);
+    return true;
+}
+
 uint8_t
 HarddiskDialog::bus() const
 {
@@ -537,6 +553,12 @@ HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
         return;
     }
 
+    // A header-specific dialog cannot move a disk to another interface.
+    if (!ui->comboBoxBus->isEnabled() &&
+        (info.type == HDD_IMAGE_86H || (sector_size == 256 && HDD_IMAGE_IS_PC98_NATIVE(info.type)))) {
+        QMessageBox::critical(this, tr("Unable to read file"), tr("This image requires a different controller."));
+        return;
+    }
     if (info.type == HDD_IMAGE_86H) {
         const int index = ui->comboBoxBus->findData(HDD_BUS_MFM);
         if (index >= 0)

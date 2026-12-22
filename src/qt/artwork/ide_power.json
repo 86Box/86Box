@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "profiles": {
+    "ata": {
+      "source": "ATA/ATAPI-6 table 30. APM timeouts are emulator policy, not specified by ATA.",
+      "standby": [[1,240,5,5],[241,251,1800,1800],[252,252,1260],[253,253,28800],[254,254,-1],[255,255,1275]],
+      "apm": [[1,31,30],[32,63,60],[64,95,300],[96,127,600]],
+      "idle_report": 128
+    },
+    "conner-cp3024": {
+      "source": "Conner 00501-012 p.52",
+      "standby": [[1,12,60],[13,219,65,5],[220,255,1100]],
+      "sleep_to_standby": true, "idle_report": 255
+    },
+    "conner-cp2034": {
+      "source": "Conner 00501-006 pp.52-53",
+      "standby": [[1,12,60],[13,199,65,5],[200,255,1000]],
+      "sleep_to_standby": true, "idle_report": 255
+    },
+    "quantum-tm-cy": {
+      "source": "Quantum Fireball TM table 6-16 and Bigfoot CY section 6.7.14.3",
+      "standby": [[1,12,60],[241,251,30,30],[252,255,1260,5]]
+    },
+    "quantum-cr": {
+      "source": "Quantum Fireball CR table 6-22 (last range in minutes as printed)",
+      "standby": [[1,12,60],[252,255,75600,300]]
+    },
+    "maxtor-541dx": {
+      "source": "Maxtor 541DX pp.7-8 to 7-9",
+      "standby": [[253,253,36000]], "idle_report": 255
+    },
+    "hitachi-dk23ba": {
+      "source": "Hitachi K6610007 section 6.3.2.6. APM group delays are estimates.",
+      "standby": [[241,251,1800],[253,253,1800],[254,255,1275]],
+      "apm": [[1,31,30],[32,127,300]], "initial_apm": 128, "idle_report": 255
+    },
+    "fujitsu-mpd-mpe": {
+      "source": "Fujitsu MPD3xxxAT and MPE3xxxAE IDLE timer table",
+      "standby": [[253,253,28800]]
+    }
+  },
+  "drives": {
+    "CP3024": "conner-cp3024", "CP2034": "conner-cp2034", "CP2064": "conner-cp2034",
+    "TM10A462": "quantum-tm-cy", "TM12A012": "quantum-tm-cy", "TM17A012": "quantum-tm-cy",
+    "TM21A472": "quantum-tm-cy", "TM25A472": "quantum-tm-cy", "TM32A472": "quantum-tm-cy",
+    "TM38A472": "quantum-tm-cy", "CY2110A": "quantum-tm-cy", "CY4320A": "quantum-tm-cy", "CY6440A": "quantum-tm-cy",
+    "CR43A013": "quantum-cr", "CR64A011": "quantum-cr", "CR84A011": "quantum-cr", "CR13A011": "quantum-cr",
+    "2B010H1": "maxtor-541dx", "2B015H1": "maxtor-541dx", "2B020H1": "maxtor-541dx",
+    "DK23BA60": "hitachi-dk23ba", "DK23BA10": "hitachi-dk23ba", "DK23BA20": "hitachi-dk23ba",
+    "MPD3043AT": "fujitsu-mpd-mpe", "MPD3064AT": "fujitsu-mpd-mpe", "MPD3084AT": "fujitsu-mpd-mpe",
+    "MPD3108AT": "fujitsu-mpd-mpe", "MPD3129AT": "fujitsu-mpd-mpe", "MPD3173AT": "fujitsu-mpd-mpe",
+    "MPE3043AE": "fujitsu-mpd-mpe", "MPE3084AE": "fujitsu-mpd-mpe", "MPE3173AE": "fujitsu-mpd-mpe"
+  }
+}

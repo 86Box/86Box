@@ -46,6 +46,7 @@ extern "C" {
 #include <86box/pcmcia.h>
 #include <86box/scsi_device.h>
 #include <86box/cdrom.h>
+#include <86box/scsi_tape.h>
 #include <86box/hdc_ide.h>
 #include <86box/fdc_ext.h>
 #include <86box/lpt.h>
@@ -58,6 +59,11 @@ extern "C" {
 #include <86box/machine.h>
 }
 
+#include <QFileInfo>
+#include <QHeaderView>
+#include <QMenu>
+#include <QTabBar>
+#include <QTreeWidget>
 #include <QStackedWidget>
 #include <QStandardItemModel>
 
@@ -92,6 +98,7 @@ extern "C" {
 
 #include "qt_harddrive_common.hpp"
 #include "qt_drivetreeview.hpp"
+#include "qt_drive_list.hpp"
 #include "qt_models_common.hpp"
 #include "qt_settings_bus_tracking.hpp"
 
@@ -108,6 +115,8 @@ extern "C" {
 
 #include <dirent.h>
 #include <unistd.h>
+#include <algorithm>
+#include <iterator>
 #include <utility>
 
 extern MainWindow *main_window;
@@ -211,6 +220,26 @@ Settings::Settings(QWidget *parent, int layout)
     }
 }
 
+// A single-drive shortcut borrows the regular page, including its pending
+// edits. Hide the tab strip and prevent Ctrl+Tab from exposing other editors.
+static void
+focusDriveTab(QWidget *page, QWidget *window, const QString &tab)
+{
+    auto *tabs = page->findChild<QTabWidget *>();
+    if (!tabs)
+        return;
+
+    const int selected = tab.isEmpty() ? -1 : tabs->indexOf(tabs->findChild<QWidget *>(tab));
+    for (int i = 0; i < tabs->count(); ++i)
+        tabs->tabBar()->setTabEnabled(i, selected < 0 || i == selected);
+    tabs->tabBar()->setVisible(selected < 0);
+    if (selected >= 0) {
+        tabs->setCurrentIndex(selected);
+        window->setWindowTitle(tabs->tabText(selected));
+        window->setWindowIcon(tabs->tabIcon(selected));
+    }
+}
+
 // Keep manager requests independent of the order of the pages and tabs.
 void
 Settings::showManagerProperty(const QString &target, int row)
@@ -308,34 +337,34 @@ Settings::showManagerProperty(const QString &target, int row)
         } else if (directPage < 0) {
             openPageDialog(it->page, tabName ? QString::fromLatin1(tabName) : QString(),
                            target == "NIC" ? row : -1);
-            if (!controlName.isEmpty()) {
-                if (QWidget *page = pageWidget(it->page)) {
-                    if (auto *control = page->findChild<QWidget *>(QString::fromLatin1(controlName))) {
-                        if (auto *tree = qobject_cast<QTreeView *>(control); tree && tree->model()) {
-                            const auto idx = tree->model()->index(row, 0);
-                            if (idx.isValid() && !tree->isRowHidden(row, {}))
-                                tree->setCurrentIndex(idx);
-                        }
-                        control->setFocus(Qt::OtherFocusReason);
-                    }
-                }
-            }
-            return;
         }
     }
-    showPage(it->page);
-    auto *page = pageStack()->currentWidget();
-    if (auto *tabs = page->findChild<QTabWidget *>()) {
-        if (tabName) {
-            if (auto *tab = tabs->findChild<QWidget *>(tabName))
-                tabs->setCurrentWidget(tab);
-        } else if (target == "NIC" && row >= 0 && row < tabs->count())
-            tabs->setCurrentIndex(row);
+
+    QWidget *page = pageWidget(it->page);
+    if (!expansionMode || directPage >= 0) {
+        showPage(it->page);
+        page = pageStack()->currentWidget();
+        if (expansionMode && (it->page == PAGE_FLOPPYCDROM || it->page == PAGE_REMOVABLE)) {
+            focusDriveTab(page, this, QString::fromLatin1(tabName));
+        } else if (auto *tabs = page->findChild<QTabWidget *>()) {
+            if (tabName) {
+                if (auto *tab = tabs->findChild<QWidget *>(tabName))
+                    tabs->setCurrentWidget(tab);
+            } else if (target == "NIC" && row >= 0 && row < tabs->count())
+                tabs->setCurrentIndex(row);
+        }
     }
-    if (controlName.isEmpty())
+    if (!page || controlName.isEmpty())
         return;
     if (auto *control = page->findChild<QWidget *>(QString::fromLatin1(controlName))) {
-        if (auto *tree = qobject_cast<QTreeView *>(control); tree && tree->model()) {
+        if (auto *drives = qobject_cast<DriveTreeView *>(control)) {
+            // Manager passes a drive slot, not a row under a controller.
+            const auto idx = drives->driveInSlot(row);
+            if (idx.isValid()) {
+                drives->setCurrentDrive(idx);
+                drives->scrollTo(idx);
+            }
+        } else if (auto *tree = qobject_cast<QTreeView *>(control); tree && tree->model()) {
             const auto idx = tree->model()->index(row, 0);
             if (idx.isValid() && !tree->isRowHidden(row, {}))
                 tree->setCurrentIndex(idx);
@@ -363,6 +392,198 @@ Settings::pageWidget(int index) const
         case PAGE_EXPANSION:    return expansion;
         default:                return nullptr;
     }
+}
+
+// Read the same pending rows as Properties, including removable drives on
+// the same cable. A controller card can own a disabled onboard channel.
+Settings::HeaderDrives
+Settings::headerDrives(int page, int channel)
+{
+    const bool floppy = page == PAGE_FLOPPYCDROM;
+    if (floppy) {
+        if (channel < 0 || channel >= FDD_NUM / 4 ||
+            (currentFdc() != FDC_INTERNAL && !IS_ARCH(currentMachine(), MACHINE_PC98)))
+            return { tr("Disabled") };
+    } else {
+        ide_owner_t owners[IDE_BUS_MAX];
+        if (channel < 0 || channel >= Harddrives::idePlan(owners) || !owners[channel].onboard)
+            return { tr("Disabled") };
+    }
+
+    // The three drive pages share channel tracking and are created together.
+    ensurePage(page);
+    HeaderDrives result;
+    const int width = floppy ? 4 : 2;
+    for (int source : { PAGE_HARDDISKS, PAGE_FLOPPYCDROM, PAGE_REMOVABLE }) {
+        for (auto *tree : pageWidget(source)->findChildren<DriveTreeView *>()) {
+            result.views.append(tree);
+            for (const auto &row : tree->drives()) {
+                const int bus  = row.data(DriveTreeView::DataBus).toInt();
+                const int unit = row.data(DriveTreeView::DataChannel).toInt();
+                if (unit == CHANNEL_NONE || unit < 0)
+                    continue;
+                if (unit / width != channel ||
+                    (floppy ? bus != TAPE_BUS_FDC : bus != HDD_BUS_IDE && bus != HDD_BUS_ATAPI))
+                    continue;
+
+                QString name = row.siblingAtColumn(1).data().toString();
+                if (tree->device() == DEV_HDD) {
+                    name = QFileInfo(name).fileName();
+                } else if (tree->device() == DEV_CDROM) {
+                    char model[512] = {};
+                    cdrom_get_name(row.data(Qt::UserRole + 2).toInt(), model);
+                    name = QString::fromUtf8(model);
+                }
+                result.units.insert(unit, { tree, row.data(DriveTreeView::DataSlot).toInt(),
+                                            Harddrives::channelName(bus, unit), name });
+            }
+        }
+    }
+
+    QStringList lines;
+    for (const auto &drive : result.units)
+        lines.append(drive.channel + QStringLiteral(" · ") + drive.name);
+    result.text = lines.isEmpty() ? tr("Empty") : lines.join(QLatin1Char('\n'));
+
+    // Include empty positions in the editor, but not in the board's summary.
+    for (int unit = channel * width; unit < (channel + 1) * width; ++unit) {
+        if (!result.units.contains(unit))
+            result.units.insert(unit, { nullptr, -1, Harddrives::channelName(floppy ? int(TAPE_BUS_FDC) : int(HDD_BUS_IDE), unit), tr("Empty") });
+    }
+    return result;
+}
+
+void
+Settings::openDriveHeader(int page, int channel)
+{
+    const bool floppy = page == PAGE_FLOPPYCDROM;
+    const int bus = floppy ? int(TAPE_BUS_FDC) : int(HDD_BUS_IDE);
+    auto drives = headerDrives(page, channel);
+    if (drives.units.isEmpty())
+        return;
+
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("driveHeaderDialog"));
+    dialog.setWindowTitle(QStringLiteral("%1 %2").arg(floppy ? "FDC" : "IDE / ATAPI").arg(channel));
+    dialog.setWindowIcon(QIcon(floppy ? ":/settings/qt/icons/floppy_35.ico" : ":/settings/qt/icons/hard_disk.ico"));
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *list = new QTreeWidget(&dialog);
+    list->setHeaderLabels({ tr("Channel"), tr("Drive") });
+    list->setRootIsDecorated(false);
+    list->setUniformRowHeights(true);
+    list->setAlternatingRowColors(true);
+    list->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    layout->addWidget(list);
+
+    auto *actions = new QHBoxLayout;
+    auto *add = new QPushButton(QCoreApplication::translate("DriveList", "&Add…"));
+    auto *menu = new QMenu(add);
+    add->setMenu(menu);
+    auto *remove = new QPushButton(QCoreApplication::translate("DriveList", "&Remove"));
+    auto *edit = new QPushButton(QCoreApplication::translate("DriveList", "&Properties"));
+    actions->addWidget(add);
+    actions->addWidget(remove);
+    actions->addStretch();
+    actions->addWidget(edit);
+    layout->addLayout(actions);
+    auto *close = new QDialogButtonBox(QDialogButtonBox::Close);
+    connect(close, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(close);
+
+    // Keep only slot numbers across edits: regrouping invalidates row indexes.
+    auto selected = [&] {
+        const int row = list->indexOfTopLevelItem(list->currentItem());
+        return row < 0 ? drives.units.cend() : std::next(drives.units.cbegin(), row);
+    };
+    auto addTarget = [&] {
+        const auto it = selected();
+        if (it != drives.units.cend() && !it->view)
+            return it;
+        return std::find_if(drives.units.cbegin(), drives.units.cend(), [](const auto &drive) { return !drive.view; });
+    };
+    auto update = [&] {
+        const auto it = selected();
+        auto *view = it == drives.units.cend() ? nullptr : it->view;
+        auto *buttons = view ? view->findChild<Harddrives::DriveList *>() : nullptr;
+        edit->setEnabled(view != nullptr);
+        remove->setEnabled(view && (!buttons || buttons->canRemove()));
+        add->setEnabled(addTarget() != drives.units.cend());
+    };
+    auto reload = [&](int unit) {
+        const QSignalBlocker blocker(list);
+        list->clear();
+        for (auto it = drives.units.cbegin(); it != drives.units.cend(); ++it) {
+            auto *item = new QTreeWidgetItem(list, { it->channel, it->name });
+            if (it->view) {
+                const auto row = it->view->driveInSlot(it->slot);
+                item->setIcon(1, row.data(Qt::DecorationRole).value<QIcon>());
+            } else
+                item->setForeground(1, list->palette().brush(QPalette::Disabled, QPalette::Text));
+            if (it.key() == unit)
+                list->setCurrentItem(item);
+        }
+        update();
+    };
+    auto refresh = [&](int unit) {
+        drives = headerDrives(page, channel);
+        reload(unit);
+    };
+
+    connect(list, &QTreeWidget::currentItemChanged, &dialog, update);
+    connect(menu, &QMenu::aboutToShow, &dialog, [&] {
+        menu->clear();
+        const auto target = addTarget();
+        if (target == drives.units.cend())
+            return;
+        const int unit = target.key();
+        for (auto *view : drives.views) {
+            if (view->device() == DEV_HDD && !floppy && view->freeSlot(HDD_NUM) >= 0) {
+                for (bool existing : { false, true }) {
+                    const auto text = existing ? tr("Existing hard disk…") : tr("New hard disk…");
+                    menu->addAction(dialog.windowIcon(), text, &dialog, [&, existing, unit] {
+                        harddisks->addDisk(&dialog, existing, unit);
+                        refresh(unit);
+                    });
+                }
+            } else if (auto *buttons = view->findChild<Harddrives::DriveList *>(); buttons && buttons->canAdd(bus, unit)) {
+                menu->addAction(buttons->addIcon(), buttons->addTitle(), &dialog, [&, buttons, unit] {
+                    buttons->add(&dialog, bus, unit);
+                    refresh(unit);
+                });
+            }
+        }
+    });
+    auto change = [&](bool erase) {
+        const auto it = selected();
+        if (it == drives.units.cend() || !it->view)
+            return;
+        auto *view = it->view;
+        const int unit = it.key();
+        const auto row = view->driveInSlot(it->slot);
+        if (!row.isValid())
+            return;
+        view->setCurrentDrive(row);
+        view->refreshCurrent();
+        if (!erase)
+            emit view->propertiesRequested(&dialog);
+        else if (view->device() == DEV_HDD)
+            harddisks->removeDisk();
+        else if (auto *buttons = view->findChild<Harddrives::DriveList *>())
+            buttons->remove();
+        refresh(unit);
+    };
+    connect(edit, &QPushButton::clicked, &dialog, [&] { change(false); });
+    connect(remove, &QPushButton::clicked, &dialog, [&] { change(true); });
+    connect(list, &QTreeWidget::itemActivated, &dialog, [&] {
+        if (edit->isEnabled())
+            edit->click();
+        else
+            add->showMenu();
+    });
+    reload(drives.units.firstKey());
+    dialog.resize(fontMetrics().horizontalAdvance(QLatin1Char('M')) * 42, fontMetrics().height() * 14);
+    dialog.exec();
+    expansion->refresh();
 }
 
 // One shared editor holds pending changes for both the board and sub-pages.
@@ -408,10 +629,6 @@ Settings::openPageDialog(int index, const QString &tab, int tabIndex)
         dlg->setObjectName(index == PAGE_PORTS
                                ? QStringLiteral("expansionPortsDialog")
                                : QStringLiteral("expansionPageDialog_%1").arg(index));
-        dlg->setWindowTitle(tr(settingsPages.at(index).name));
-        dlg->setWindowIcon(QIcon(QStringLiteral(":/settings/qt/icons/%1.ico")
-                                     .arg(QLatin1String(settingsPages.at(index).icon))));
-
         auto *layout = new QVBoxLayout(dlg);
         w->setParent(dlg);
         layout->addWidget(w);
@@ -440,14 +657,21 @@ Settings::openPageDialog(int index, const QString &tab, int tabIndex)
         }
 
         connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::close);
-        connect(dlg, &QDialog::finished, this, [this] {
+        connect(dlg, &QDialog::finished, this, [this, index, w, dlg] {
+            if (index == PAGE_FLOPPYCDROM || index == PAGE_REMOVABLE)
+                focusDriveTab(w, dlg, {});
             if (expansion && pageStack()->currentWidget() == expansion)
                 expansion->refresh();
         });
         pageDialogs.insert(index, dlg);
     }
 
-    if (index == PAGE_ROUTING && routingTabs && tabIndex >= 0 && tabIndex < routingTabs->count()) {
+    dlg->setWindowTitle(tr(settingsPages.at(index).name));
+    dlg->setWindowIcon(QIcon(QStringLiteral(":/settings/qt/icons/%1.ico")
+                                 .arg(QLatin1String(settingsPages.at(index).icon))));
+    if (index == PAGE_FLOPPYCDROM || index == PAGE_REMOVABLE) {
+        focusDriveTab(w, dlg, tab);
+    } else if (index == PAGE_ROUTING && routingTabs && tabIndex >= 0 && tabIndex < routingTabs->count()) {
         routingTabs->setCurrentIndex(tabIndex);
     } else if (!tab.isEmpty() || tabIndex >= 0) {
         if (auto *tabs = w->findChild<QTabWidget *>()) {

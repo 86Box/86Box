@@ -1633,7 +1633,8 @@ svga_latch_panning(svga_t *svga)
             }
             svga->half_pixel  = 0;
         } else if ((svga->render == svga_render_2bpp_lowres) || (svga->render == svga_render_2bpp_highres) ||
-                   (svga->render == svga_render_4bpp_lowres) || (svga->render == svga_render_4bpp_highres)) {
+                   (svga->render == svga_render_4bpp_lowres) || (svga->render == svga_render_4bpp_highres) ||
+                   (svga->render == svga_render_4bpp_tseng_highres)) {
             svga->half_pixel  = 0;
             svga->scrollcache &= 0x07;
         } else {
@@ -1793,7 +1794,8 @@ svga_poll(void *priv)
                     }
                     svga->half_pixel  = 0;
                 } else if ((svga->render == svga_render_2bpp_lowres) || (svga->render == svga_render_2bpp_highres) ||
-                           (svga->render == svga_render_4bpp_lowres) || (svga->render == svga_render_4bpp_highres)) {
+                           (svga->render == svga_render_4bpp_lowres) || (svga->render == svga_render_4bpp_highres) ||
+                           (svga->render == svga_render_4bpp_tseng_highres)) {
                     svga->half_pixel  = 0;
                     svga->scrollcache &= 0x07;
                 } else {
@@ -1899,8 +1901,14 @@ svga_poll(void *priv)
             else
                 svga->cursoron = (svga->blink >> svga->cursor_blink_half) & (16 + (16 * blink_delay));
 
+            /* The periodic full redraw lasts two frames; an interlaced frame
+               is two fields, so it lasts three there (one is spent on this
+               retrace), as mon_changeframecount does: with two only one field
+               was ever redrawn -- always the same one, the blink count being
+               even -- and a line of the other field that missed its change
+               stayed stale for good. */
             if (!(svga->blink & 15))
-                svga->fullchange = 2;
+                svga->fullchange = svga->interlace ? 3 : 2;
 
             svga->blink = (svga->blink + 1) & 0x7f;
 

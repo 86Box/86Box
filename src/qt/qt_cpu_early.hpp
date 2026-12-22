@@ -145,15 +145,24 @@ inline void paintEarly(QPainter &p, const Model &m, const QString &id,
         p.drawPolygon(QPolygonF{{-18,-18},{-16.35,-18},{-18,-16.35}});
         p.restore();p.restore();return;
     }
+    // Intel 100-lead bumper PQFP, 0.025" pitch. The guards are moulded
+    // into the body and stand 0.010" beyond the ends of the gull wings.
+    const bool guarded=flat && m.pins==100;
     if (plcc || flat) {
-        const double pitch=plcc?1.27:m.pins==132?.635:m.pins==144?.65:.8;
+        const double pitch=plcc ? 1.27 : m.pins==144 ? .65 : .635;
         for (int j=0;j<4;++j) {
             for (int i=0;i<m.pins/4;++i) {
                 double x=(i+.5-m.pins/8.)*pitch;
-                const double outer=plcc ? b/2+.92 : w/2-.2;
+                const double outer=plcc ? b/2+.92 : w/2-(guarded ? .254 : .2);
                 const QRectF pad(x-.27*pitch,-outer,.54*pitch,outer-b/2+.35);
-                if (flat) p.fillRect(pad.adjusted(-.035,-.08,.035,0),graphite);
-                lead(pad,flat ? silver.darker(125) : silver);
+                if (guarded) {
+                    const QRectF foot(x-.135,-outer,.27,.68);
+                    lead(foot,silver);
+                    lead(QRectF(x-.155,foot.bottom()-.08,.31,outer-b/2-.3),silver.darker(118));
+                } else {
+                    if (flat) p.fillRect(pad.adjusted(-.035,-.08,.035,0),graphite);
+                    lead(pad,flat ? silver.darker(125) : silver);
+                }
             }
             p.rotate(90);
         }
@@ -163,7 +172,31 @@ inline void paintEarly(QPainter &p, const Model &m, const QString &id,
                          id.startsWith("i386dx")?QColor("#3c4561"):QColor("#75647c");
     const QColor face=surface.contains("body") && !surface.contains("trace")?QColor(surface.value("body").toString()):
                       plastic?QColor("#2b2c2e"):ceramic;
-    if (!plastic && b>30) {
+    if (guarded) {
+        auto outline=[&](double bevel) {
+            const double a=b/2-bevel, t=w/2-bevel;
+            QPolygonF ring;
+            QTransform turn;
+            for (int j=0;j<4;++j) {
+                ring+=turn.map(QPolygonF{{a-1.35+bevel,-a},{t-1.54,-t},{t-.82,-t},
+                                         {t,-t+.82},{t,-t+1.54},{a,-a+1.35-bevel}});
+                turn.rotate(90);
+            }
+            return ring;
+        };
+        p.setPen(Qt::NoPen);
+        p.setBrush(face.darker(180));
+        p.drawPolygon(outline(0));
+        p.setBrush(sheen({-w/2,-h/2,w,h},face.lighter(155)));
+        p.drawPolygon(outline(.08));
+        p.setBrush(sheen({-w/2,-h/2,w,h},face));
+        p.drawPolygon(outline(.31));
+        for (int j=0;j<4;++j) {
+            p.setPen(QPen(face.lighter(188),.08));
+            p.drawLine(QPointF(b/2-1.35,-b/2+.27),QPointF(w/2-1.58,-w/2+.27));
+            p.rotate(90);
+        }
+    } else if (!plastic && b>30) {
         // A small bevel identifies the index corner even without printing.
         const double a=b/2,cut=m.pins==132?1.02:1.55;
         QPainterPath outline;
@@ -182,7 +215,13 @@ inline void paintEarly(QPainter &p, const Model &m, const QString &id,
         panel({-b/2+.32,-b/2+.32,b-.64,b-.64},face,face.darker(124),.38);
     }
     p.scale(b/100,b/100);
-    if (plastic) {
+    if (guarded) {
+        for (double x : {-35.,35.}) for (double y : {-35.,35.}) {
+            const double r=x<0 && y<0 ? 4.1 : 6.1;
+            dot(x,y+.32,r,face.lighter(155),face.lighter(150));
+            dot(x,y,r,face.darker(132),face.darker(204));
+        }
+    } else if (plastic) {
         if (mark=="centre") {
             dot(0,-45,1.3,silver,graphite);
             dot(0,-36,1.25,black,graphite.lighter(151));

@@ -59,6 +59,7 @@ extern const device_t *isamem_get_device(int t);
 extern int             isamem_has_config(int board);
 
 #ifdef EMU_DEVICE_H
+extern const device_t ec1834_mem_device;
 extern const device_t ibm_xma_isa_2mb_device;
 
 /* Intel Above Board family, isamem_iab.c */

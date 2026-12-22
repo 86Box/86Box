@@ -272,7 +272,14 @@ static bool readBoard(const QJsonObject &json, Layout &result, QString &error)
                 else if (caption.contains(" RTC",Qt::CaseInsensitive)) kind="rtc_cmos";
             }
             Part part;
-            if (kind=="riser_socket" || kind=="board_connector" || socket)
+            if (kind=="ide_40") kind="header_ide";
+            if (kind=="floppy_34") kind="header_fdc";
+            if (kind=="atx_20") kind="power_atx";
+            if (kind.startsWith("port_"))
+                part=Part::Port;
+            else if (kind=="riser_socket" || kind=="board_connector" || socket ||
+                     kind.startsWith("header_") || kind=="power_at" || kind=="power_atx" ||
+                     kind=="power_connector" || kind=="vrm")
                 part=Part::Header;
             else if (kind=="ic_chip" || kind=="pci_bridge" || kind=="onboard_scsi" ||
                 kind=="chipset_northbridge" || kind=="chipset_southbridge" ||
@@ -328,6 +335,8 @@ static bool readBoard(const QJsonObject &json, Layout &result, QString &error)
             const auto label = item.value("label").toString(kind).replace('_',' ');
             parsed.components.append({part,kind,label,shape,item.value("model").toString(kind),
                                       item.value("package").toObject(),item.value("rotation").toInt(-1)});
+            if (part==Part::Port || kind.startsWith("header_") || kind.startsWith("power_") || kind=="vrm")
+                parsed.components.last().package.insert("template",true);
             if (socket && item.value("pga").isObject())
                 parsed.components.last().package.insert("pga",item.value("pga"));
             if (part==Part::Cpu && item.contains("occupancy"))

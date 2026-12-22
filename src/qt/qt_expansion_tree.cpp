@@ -24,6 +24,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QMap>
+#include <QPersistentModelIndex>
 #include <QSet>
 #include <QStyle>
 #include <QTreeWidget>
@@ -88,9 +89,13 @@ DeviceTree::DeviceTree(QWidget *parent)
     connect(tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
         if (updating || !item || !navigate)
             return;
-        /* Queued: the receiver may rebuild the tree, deleting this item. */
-        const int board = item->data(0, BoardRole).toInt(), row = item->data(0, RowRole).toInt();
-        QTimer::singleShot(0, this, [this, board, row] { navigate(board, row); });
+        /* A board switch rebuilds the tree. Drop stale requests after a
+           refresh or rapid keyboard navigation. */
+        const QPersistentModelIndex index(tree->indexFromItem(item));
+        QTimer::singleShot(0, this, [this, index] {
+            if (index.isValid() && index == tree->currentIndex().siblingAtColumn(0))
+                navigate(index.data(BoardRole).toInt(), index.data(RowRole).toInt());
+        });
     });
     connect(tree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *item) {
         if (!item)

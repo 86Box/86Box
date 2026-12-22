@@ -221,6 +221,18 @@ SettingsDisplay::save(int soft)
     if (soft)
         goto end;
 
+    // Device settings are keyed by display number. Delay the swaps until
+    // Save so cancelling a physical card removal leaves the VM untouched.
+    for (const auto &move : promotions) {
+        const QByteArray name(move.device->name);
+        const auto first = name + " #1";
+        const auto other = name + " #" + QByteArray::number(move.instance);
+        auto a = config_find_section(first.constData());
+        auto b = config_find_section(other.constData());
+        if (a) config_rename_section(a, other.constData());
+        if (b) config_rename_section(b, first.constData());
+    }
+    promotions.clear();
     std::copy_n(videoCard, GFXCARD_MAX, gfxcard);
 
     voodoo_enabled             = ui->checkBoxVoodoo->isChecked() ? 1 : 0;
@@ -243,6 +255,48 @@ SettingsDisplay::onCurrentMachineChanged(int machineId)
     this->machineId = machineId;
 
     updateVideoSelectors();
+}
+
+int
+SettingsDisplay::configInstance(const _device_ *device, int instance) const
+{
+    for (auto it = promotions.rbegin(); it != promotions.rend(); ++it) {
+        if (it->device != device) continue;
+        if (instance == 1) instance = it->instance;
+        else if (instance == it->instance) instance = 1;
+    }
+    return instance;
+}
+
+bool
+SettingsDisplay::removePrimaryCard(QByteArray &promoted)
+{
+    // A secondary adapter cannot exist without a primary. Validate the
+    // entire replacement before refreshing any of the selectors.
+    if (!videoSelectors[0]->isEnabled()) return false;
+    bool hasOther = false;
+    for (int i = 1; i < GFXCARD_MAX; ++i) {
+        if (videoCard[i] == VID_NONE) continue;
+        hasOther = true;
+        if (videoCard[i] <= VID_EXTERNAL) continue;
+        int next[GFXCARD_MAX];
+        std::copy_n(videoCard, GFXCARD_MAX, next);
+        next[0] = next[i];
+        next[i] = VID_NONE;
+        bool valid = true;
+        for (int j = 0; j < GFXCARD_MAX; ++j)
+            if (!video_card_can_select(machineId, next, j, next[j])) valid = false;
+        if (!valid) continue;
+        promoted = videoSelectors[i]->objectName().toLatin1();
+        promotions.push_back({video_card_getdevice(next[0]), i + 1});
+        std::copy_n(next, GFXCARD_MAX, videoCard);
+        updateVideoSelectors();
+        return true;
+    }
+    if (hasOther) return false;
+    videoCard[0] = VID_NONE;
+    updateVideoSelectors();
+    return true;
 }
 
 void
@@ -287,7 +341,7 @@ SettingsDisplay::configureVideoCard(int slot)
     if (card == VID_INTERNAL)
         gfxcard_cfg_changed[slot] |= DeviceConfig::ConfigureDevice(machine_get_vid_device(machineId));
     else
-        gfxcard_cfg_changed[slot] |= DeviceConfig::ConfigureDevice(video_card_getdevice(card), slot + 1);
+        gfxcard_cfg_changed[slot] |= DeviceConfig::ConfigureDevice(video_card_getdevice(card), configInstance(video_card_getdevice(card), slot + 1));
     updateVideoInputVisibility();
 }
 

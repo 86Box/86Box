@@ -15,6 +15,7 @@ void storage_physics_sample_cpu(uint32_t address);
 void storage_physics_mount_speaker(void *source);
 void storage_physics_select(unsigned id, int hard_disk, const char *name);
 void storage_physics_scsi_select(unsigned id, const char *preset);
+void storage_physics_hdd_motor(unsigned id, int start);
 void storage_physics_scsi_motor(unsigned id, int start);
 unsigned storage_physics_scsi_sense(unsigned id);
 /* Called while the VM is stopped for a hardware configuration change. */
@@ -41,7 +42,7 @@ double storage_physics_optical_tray_remaining(unsigned id);
 void storage_physics_hdd(unsigned id, int stepper, unsigned rpm, double position, unsigned gate);
 int storage_physics_sectors(unsigned id, unsigned heads, unsigned spt, unsigned tracks,
                             uint32_t first, uint32_t count, uint8_t *data, int write,
-                            const char *image, int read_only, int create_psflux);
+                            const char *image, int read_only, int create_86d);
 void storage_physics_unmount(unsigned id);
 int storage_track_mode(void);
 int storage_track_attached(unsigned id);

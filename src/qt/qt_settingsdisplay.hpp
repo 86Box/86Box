@@ -27,6 +27,8 @@ class SettingsDisplay : public QWidget {
 public:
     InputGraph::Endpoints videoInputEndpoints(bool configured = false) const;
     QString displayCardName(int slot) const;
+    bool removePrimaryCard(QByteArray &promoted);
+    int  configInstance(const _device_ *device, int instance) const;
     explicit SettingsDisplay(QWidget *parent = nullptr);
     ~SettingsDisplay();
 
@@ -81,6 +83,11 @@ private:
 
     int machineId = 0;
     int videoCard[GFXCARD_MAX]{};
+    struct Promotion {
+        const _device_ *device;
+        int instance;
+    };
+    std::vector<Promotion> promotions;
     QComboBox *videoSelectors[GFXCARD_MAX];
     QPushButton *videoConfigureButtons[GFXCARD_MAX];
     SettingsCompleter *videoCompleters[GFXCARD_MAX];

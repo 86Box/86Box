@@ -14,7 +14,7 @@ void h_close(ps_h *h);
 int h_borrow(ps_h *h,const char *path,int ro,sqlite3 **db);
 void h_release(ps_h *h);
 ps_platter *ps_platter_open_shared(const char *path,unsigned cylinders,unsigned heads,
-    unsigned capacity,int ro,ps_seed_track seed,void *user,ps_h *shared);
+    unsigned capacity,int ro,ps_seed_track seed,void *user,ps_h *shared,int existing);
 int h_open(const char *path,int flags,sqlite3 **db,ps_h **base);
 int h_read(ps_h *h,sqlite3 *db,unsigned version,unsigned band,h_track *t,ps_domain *v);
 int h_standalone(ps_h *h);

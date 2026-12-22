@@ -143,8 +143,10 @@ ps_port *ps_port_open(ps_medium *source,const char *path,unsigned cylinders,int 
     if(b->unit*source->size>slot_start(b,1)){free(b);return NULL;}
     b->buf=malloc(PS_DOMAIN_LIMIT*sizeof(ps_domain));
     int seed=importer||h_path(path);
+    /* A mounted store already opened the recording. Never recreate it if
+     * it disappeared before the platter's second connection. */
     b->disk=ps_platter_open_shared(path,cylinders,source->heads,TRACK_CACHE,ro,seed?seed_track:NULL,b,
-                                  h_path(path)?ps_store_base(source->store):NULL);
+                                  h_path(path)?ps_store_base(source->store):NULL,path&&source->store);
     if(seed)ps_platter_lazy(b->disk,source->spt,seed_arc);
     if(!b->disk||!b->buf){ps_port_close(b);return NULL;}
     return b;

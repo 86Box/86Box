@@ -201,6 +201,9 @@ rom_fopen(const char *fn, char *mode)
     }
 }
 
+/* Optional native-file fallback for the installed Qt asset pack. */
+int (*asset_pack_path)(const char *, char *, int) = NULL;
+
 FILE *
 asset_fopen(const char *fn, char *mode)
 {
@@ -219,6 +222,8 @@ asset_fopen(const char *fn, char *mode)
                 return fp;
         }
 
+        if (asset_pack_path && !strcmp(mode, "rb") && asset_pack_path(fn, temp, sizeof(temp)))
+            return plat_fopen(temp, mode);
         return fp;
     } else {
         /* Absolute path */
@@ -270,7 +275,7 @@ asset_getfile(const char *fn, char *s, int size)
             }
         }
 
-        return 0;
+        return asset_pack_path && asset_pack_path(fn, s, size);
     } else {
         /* Absolute path */
         if (plat_file_check(fn)) {

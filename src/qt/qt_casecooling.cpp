@@ -241,6 +241,24 @@ public:
 };
 }
 
+// Socket heatsinks have their own stationary geometry. Only invalidate
+// the opaque portion of the fan when its angular position changes.
+QRect CoolingArt::paintRotor(QPainter &p, const QRectF &box, const QByteArray &id, int mm, double angle)
+{
+    if (box.isEmpty() || mm<=0) return {};
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.translate(box.center());
+    const double scale=qMin(box.width(),box.height())*.01;
+    p.scale(scale,scale);
+    const auto shape=fanShape(id,mm);
+    rotor(p,shape,{},98,true,angle);
+    const QRect moving=scale>=.6 && shape.mount!=Open && shape.mount!=Sprite
+                     ? p.worldTransform().mapRect(QRectF(-46,-46,92,92)).toRect() : QRect();
+    p.restore();
+    return moving;
+}
+
 QRect CoolingArt::paint(QPainter &p, const QRectF &box, const QByteArray &id, int mm, double angle)
 {
     p.save();
@@ -293,7 +311,7 @@ bool SettingsSound::editCooling(QWidget *parent)
     page->addWidget(box);
     auto *caseView=new Illustration(box);
     caseView->enclosure=true;
-    layout->addWidget(caseView,0,0,2,1);
+    layout->addWidget(caseView,0,0,3,1);
     auto *cases=new QComboBox(box);
     auto *acoustics=new QComboBox(box);
     cases->setObjectName("coolingCase");
@@ -328,6 +346,15 @@ bool SettingsSound::editCooling(QWidget *parent)
     layout->addWidget(cases,0,2);
     layout->addWidget(label(tr("Environment"),acoustics),1,1);
     layout->addWidget(acoustics,1,2);
+    auto *speaker=new QComboBox(box);
+    speaker->setObjectName("coolingSpeaker");
+    speaker->setModel(ui->comboBoxSpeakerProfile->model());
+    speaker->setCurrentIndex(ui->comboBoxSpeakerProfile->currentIndex());
+    speaker->setEnabled(ui->comboBoxSpeakerProfile->isEnabled());
+    auto *speakerLabel=label(tr("PC speaker"),speaker);
+    speakerLabel->setEnabled(speaker->isEnabled());
+    layout->addWidget(speakerLabel,2,1);
+    layout->addWidget(speaker,2,2);
     layout->setColumnStretch(2,1);
 
     auto *fans=new QGroupBox(tr("Cooling fans"),&dlg);
@@ -405,6 +432,7 @@ bool SettingsSound::editCooling(QWidget *parent)
         source[i]->setCurrentIndex(qMax(0,model[i]->currentIndex()-1));
         speed[i]->setValue(model[i]->currentIndex() ? rpm[i]->value() : 0);
     }
+    ui->comboBoxSpeakerProfile->setCurrentIndex(speaker->currentIndex());
     ui->comboFanControl->setCurrentIndex(control->currentIndex());
     return true;
 }
