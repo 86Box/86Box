@@ -307,32 +307,40 @@ sf_store_write(codeblock_t *block, ir_data_t *ir, const sf_jit_op_t *op, x86seg 
 #    define SF_SIGNIF_HI      ((void *) (((uint8_t *) &fpu_state.st_space[0].signif) + 4))
 
 /* The answer of a store's core or of its fast form, carried across the join
-   of the two (sf_fst_f64), where no IR register may be live: each way writes
+   of the two (sf_fst_fast), where no IR register may be live: each way writes
    it just before the join and the instruction reads it just after, on the
    CPU thread, so a static does, as sf_jit_operand does for the operand. It
    is not guest state: nothing else reads it */
 static uint32_t sf_jit_store_sw;
 
-/* FLD m64 of a normal double to an empty register, converted in the block as
-   f64_to_extF80 does; it raises nothing. Anything else goes to the core. The
-   double is in sf_jit_operand */
+/* FLD m32 or m64 of a normal value (biased exponent 1 to FEh, or 7FEh) to
+   an empty register: the block converts it itself, exactly as f32_to_extF80
+   and f64_to_extF80 do (the exponent rebiased by 16383 - 127 or 16383 -
+   1023, the integer bit set, the fraction shifted up by 40 or 11), which
+   raises nothing: no flag, C1 cleared, the push. Anything else, a zero, a
+   denormal (DE), an infinity, a NaN (IE for an SNaN) or a stack overflow,
+   goes to the core. The value is in sf_jit_operand */
 static void
-sf_fld_f64(ir_data_t *ir, uint32_t fetchdat, const sf_jit_op_t *op)
+sf_fld_fast(ir_data_t *ir, uint32_t fetchdat, const sf_jit_op_t *op)
 {
-    int jump_fast;
-    int jump_end;
+    const int is_double = (op->size == 8);
+    const int exp_bits  = is_double ? 11 : 8;
+    const int exp_shift = 31 - exp_bits;
+    int       jump_fast;
+    int       jump_end;
 
     /* temp3 gathers what rules the fast form out: the exponent not 1 to
-       7FEh, ((e - 1) & FFFh) + 2 >= 800h, and the push destination ST(-1)
-       not empty (11b). temp1 = the double's high half, temp0 = the new
-       stack top. A shift by 2r is made as two by r */
-    uop_MOV_REG_PTR(ir, IREG_temp1, SF_JIT_OPERAND_HI);
-    uop_SHR_IMM(ir, IREG_temp3, IREG_temp1, 20);
-    uop_AND_IMM(ir, IREG_temp3, IREG_temp3, 0x7ff);
+       FEh, ((e - 1) & 1FFh) + 2 >= 100h (7FEh, FFFh and 800h for a double),
+       and the push destination ST(-1) not empty (11b). temp1 = the single or
+       the double's high half, temp0 = the new stack top. A shift by 2r is
+       made as two by r */
+    uop_MOV_REG_PTR(ir, IREG_temp1, is_double ? SF_JIT_OPERAND_HI : (void *) &sf_jit_operand);
+    uop_SHR_IMM(ir, IREG_temp3, IREG_temp1, exp_shift);
+    uop_AND_IMM(ir, IREG_temp3, IREG_temp3, (1 << exp_bits) - 1);
     uop_SUB_IMM(ir, IREG_temp3, IREG_temp3, 1);
-    uop_AND_IMM(ir, IREG_temp3, IREG_temp3, 0xfff);
+    uop_AND_IMM(ir, IREG_temp3, IREG_temp3, (2 << exp_bits) - 1);
     uop_ADD_IMM(ir, IREG_temp3, IREG_temp3, 2);
-    uop_SHR_IMM(ir, IREG_temp3, IREG_temp3, 11);
+    uop_SHR_IMM(ir, IREG_temp3, IREG_temp3, exp_bits);
     uop_MOVZX_REG_PTR_8(ir, IREG_temp0, &fpu_state.tos);
     uop_ADD_IMM(ir, IREG_temp0, IREG_temp0, 7);
     uop_AND_IMM(ir, IREG_temp0, IREG_temp0, 7);
@@ -366,21 +374,24 @@ sf_fld_f64(ir_data_t *ir, uint32_t fetchdat, const sf_jit_op_t *op)
     uop_STORE_PTR_REG(ir, &fpu_state.swd, IREG_temp2, 2);
     /* The sign and the exponent, rebiased */
     uop_SHL_IMM(ir, IREG_temp0, IREG_temp0, 4);
-    uop_SHR_IMM(ir, IREG_temp2, IREG_temp1, 20);
-    uop_AND_IMM(ir, IREG_temp2, IREG_temp2, 0x7ff);
-    uop_ADD_IMM(ir, IREG_temp2, IREG_temp2, 16383 - 1023);
+    uop_SHR_IMM(ir, IREG_temp2, IREG_temp1, exp_shift);
+    uop_AND_IMM(ir, IREG_temp2, IREG_temp2, (1 << exp_bits) - 1);
+    uop_ADD_IMM(ir, IREG_temp2, IREG_temp2, 16383 - ((1 << (exp_bits - 1)) - 1));
     uop_SHR_IMM(ir, IREG_temp3, IREG_temp1, 31);
     uop_SHL_IMM(ir, IREG_temp3, IREG_temp3, 15);
     uop_OR(ir, IREG_temp2, IREG_temp2, IREG_temp3);
     uop_STORE_PTR_IDX(ir, SF_SIGNEXP, IREG_temp0, IREG_temp2, 2);
-    /* The significand: the integer bit, the fraction's 52 bits above 11
+    /* The significand: the integer bit, the fraction's 23 or 52 bits above
        zeros */
-    uop_MOV_REG_PTR(ir, IREG_temp2, &sf_jit_operand);
-    uop_SHR_IMM(ir, IREG_temp3, IREG_temp2, 21);
-    uop_SHL_IMM(ir, IREG_temp1, IREG_temp1, 11);
-    uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp3);
+    uop_SHL_IMM(ir, IREG_temp1, IREG_temp1, exp_bits);
+    if (is_double) {
+        uop_MOV_REG_PTR(ir, IREG_temp2, &sf_jit_operand);
+        uop_SHR_IMM(ir, IREG_temp3, IREG_temp2, 21);
+        uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp3);
+        uop_SHL_IMM(ir, IREG_temp2, IREG_temp2, 11);
+    } else
+        uop_MOV_IMM(ir, IREG_temp2, 0);
     uop_OR_IMM(ir, IREG_temp1, IREG_temp1, 0x80000000);
-    uop_SHL_IMM(ir, IREG_temp2, IREG_temp2, 11);
     uop_STORE_PTR_IDX(ir, SF_SIGNIF, IREG_temp0, IREG_temp2, 4);
     uop_STORE_PTR_IDX(ir, SF_SIGNIF_HI, IREG_temp0, IREG_temp1, 4);
     /* Nothing loaded either way at the join */
@@ -388,14 +399,22 @@ sf_fld_f64(ir_data_t *ir, uint32_t fetchdat, const sf_jit_op_t *op)
     uop_set_jump_dest(ir, jump_end);
 }
 
-/* FST(P) m64 of a normal value a double holds exactly, converted in the block
-   into sf_jit_operand, with the status word in temp2; it raises nothing.
-   Anything else goes to the core */
+/* FST(P) m32 or m64 of a value it holds exactly: ST(0) not empty, normal
+   (the integer bit set), its exponent within the format's normal range
+   (3F81h to 407Eh, or 3C01h to 43FEh) and the significand's low 40 or 11
+   bits zero, which extF80_to_f32 and extF80_to_f64 convert with no rounding,
+   whatever the rounding control, and no flag. The block converts it into
+   sf_jit_operand, and answers the status word the store leaves, C1 cleared,
+   in temp2, as the core does (sf_store_write). Anything else goes to the
+   core. Results computed in single precision are such values for an m32 */
 static void
-sf_fst_f64(ir_data_t *ir, uint32_t fetchdat, const sf_jit_op_t *op)
+sf_fst_fast(ir_data_t *ir, uint32_t fetchdat, const sf_jit_op_t *op)
 {
-    int jump_fast;
-    int jump_end;
+    const int is_double = (op->size == 8);
+    const int exp_bits  = is_double ? 11 : 8;
+    const int rebias    = 16383 - ((1 << (exp_bits - 1)) - 1);
+    int       jump_fast;
+    int       jump_end;
 
     /* temp3 gathers what rules the fast form out; temp0 = ST(0)'s offset */
     uop_MOVZX_REG_PTR_8(ir, IREG_temp0, &fpu_state.tos);
@@ -408,19 +427,25 @@ sf_fst_f64(ir_data_t *ir, uint32_t fetchdat, const sf_jit_op_t *op)
     uop_SHR_IMM(ir, IREG_temp3, IREG_temp1, 2);
     uop_SHL_IMM(ir, IREG_temp0, IREG_temp0, 4);
     uop_LOAD_PTR_IDX(ir, IREG_temp1, SF_SIGNIF, IREG_temp0, 4);
-    uop_AND_IMM(ir, IREG_temp1, IREG_temp1, 0x7ff);
+    if (is_double)
+        uop_AND_IMM(ir, IREG_temp1, IREG_temp1, 0x7ff);
     uop_OR(ir, IREG_temp3, IREG_temp3, IREG_temp1);
     uop_LOAD_PTR_IDX(ir, IREG_temp1, SF_SIGNIF_HI, IREG_temp0, 4);
+    if (!is_double) {
+        uop_AND_IMM(ir, IREG_temp2, IREG_temp1, 0xff);
+        uop_OR(ir, IREG_temp3, IREG_temp3, IREG_temp2);
+    }
     uop_XOR_IMM(ir, IREG_temp1, IREG_temp1, 0x80000000);
     uop_SHR_IMM(ir, IREG_temp1, IREG_temp1, 31);
     uop_OR(ir, IREG_temp3, IREG_temp3, IREG_temp1);
-    /* ((e - 3C01h) & FFFFh) + 2 >= 800h for an exponent out of range */
+    /* ((e - 3F81h) & FFFFh) + 2 >= 100h for an exponent out of range (3C01h
+       and 800h for a double) */
     uop_LOAD_PTR_IDX(ir, IREG_temp1, SF_SIGNEXP, IREG_temp0, 2);
     uop_AND_IMM(ir, IREG_temp1, IREG_temp1, 0x7fff);
-    uop_SUB_IMM(ir, IREG_temp1, IREG_temp1, 0x3c01);
+    uop_SUB_IMM(ir, IREG_temp1, IREG_temp1, rebias + 1);
     uop_AND_IMM(ir, IREG_temp1, IREG_temp1, 0xffff);
     uop_ADD_IMM(ir, IREG_temp1, IREG_temp1, 2);
-    uop_SHR_IMM(ir, IREG_temp1, IREG_temp1, 11);
+    uop_SHR_IMM(ir, IREG_temp1, IREG_temp1, exp_bits);
     uop_OR(ir, IREG_temp3, IREG_temp3, IREG_temp1);
     jump_fast = uop_CMP_IMM_JZ_DEST(ir, IREG_temp3, 0);
 
@@ -433,26 +458,28 @@ sf_fst_f64(ir_data_t *ir, uint32_t fetchdat, const sf_jit_op_t *op)
     jump_end = uop_JMP_DEST(ir);
 
     uop_set_jump_dest(ir, jump_fast);
-    /* The high half: the sign, the exponent rebiased (16383 - 1023), the
-       fraction's top 20 bits */
+    /* The single, or the double's high half: the sign, the exponent
+       rebiased, the fraction's top 23 or 20 bits */
     uop_LOAD_PTR_IDX(ir, IREG_temp1, SF_SIGNEXP, IREG_temp0, 2);
     uop_AND_IMM(ir, IREG_temp3, IREG_temp1, 0x7fff);
-    uop_SUB_IMM(ir, IREG_temp3, IREG_temp3, 16383 - 1023);
-    uop_SHL_IMM(ir, IREG_temp3, IREG_temp3, 20);
+    uop_SUB_IMM(ir, IREG_temp3, IREG_temp3, rebias);
+    uop_SHL_IMM(ir, IREG_temp3, IREG_temp3, 31 - exp_bits);
     uop_AND_IMM(ir, IREG_temp1, IREG_temp1, 0x8000);
     uop_SHL_IMM(ir, IREG_temp1, IREG_temp1, 16);
     uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp3);
     uop_LOAD_PTR_IDX(ir, IREG_temp3, SF_SIGNIF_HI, IREG_temp0, 4);
     uop_SHL_IMM(ir, IREG_temp2, IREG_temp3, 1);
-    uop_SHR_IMM(ir, IREG_temp2, IREG_temp2, 12);
+    uop_SHR_IMM(ir, IREG_temp2, IREG_temp2, exp_bits + 1);
     uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp2);
-    uop_STORE_PTR_REG(ir, SF_JIT_OPERAND_HI, IREG_temp1, 4);
-    /* The low half: the fraction's next 32 bits */
-    uop_SHL_IMM(ir, IREG_temp3, IREG_temp3, 21);
-    uop_LOAD_PTR_IDX(ir, IREG_temp1, SF_SIGNIF, IREG_temp0, 4);
-    uop_SHR_IMM(ir, IREG_temp1, IREG_temp1, 11);
-    uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp3);
-    uop_STORE_PTR_REG(ir, &sf_jit_operand, IREG_temp1, 4);
+    uop_STORE_PTR_REG(ir, is_double ? SF_JIT_OPERAND_HI : (void *) &sf_jit_operand, IREG_temp1, 4);
+    if (is_double) {
+        /* The low half: the fraction's next 32 bits */
+        uop_SHL_IMM(ir, IREG_temp3, IREG_temp3, 21);
+        uop_LOAD_PTR_IDX(ir, IREG_temp1, SF_SIGNIF, IREG_temp0, 4);
+        uop_SHR_IMM(ir, IREG_temp1, IREG_temp1, 11);
+        uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp3);
+        uop_STORE_PTR_REG(ir, &sf_jit_operand, IREG_temp1, 4);
+    }
     /* The status word the store leaves: C1 cleared, no flag */
     uop_MOVZX_REG_PTR_16(ir, IREG_temp2, &fpu_state.swd);
     uop_AND_IMM(ir, IREG_temp2, IREG_temp2, ~FPU_SW_C1 & 0xffff);
@@ -467,12 +494,12 @@ sf_fst_f64(ir_data_t *ir, uint32_t fetchdat, const sf_jit_op_t *op)
    block makes the segment checks, the fetch and a store's write, in the
    handler's order */
 static void
-sf_core_call(codeblock_t *block, ir_data_t *ir, const sf_jit_op_t *op, uint32_t fetchdat, x86seg *target_seg)
+sf_core_call(codeblock_t *block, ir_data_t *ir, const sf_jit_op_t *op, int fast, uint32_t fetchdat, x86seg *target_seg)
 {
     if (op->store) {
         codegen_check_seg_write(block, ir, target_seg);
-        if (op->fast)
-            sf_fst_f64(ir, fetchdat, op);
+        if (fast)
+            sf_fst_fast(ir, fetchdat, op);
         else {
             uop_LOAD_FUNC_ARG_IMM(ir, 0, fetchdat);
             uop_CALL_FUNC_RESULT(ir, IREG_temp2, op->fn);
@@ -494,8 +521,8 @@ sf_core_call(codeblock_t *block, ir_data_t *ir, const sf_jit_op_t *op, uint32_t 
             uop_MOVZX(ir, IREG_temp0, IREG_temp0_W);
             uop_STORE_PTR_REG(ir, &sf_jit_operand, IREG_temp0, 4);
         }
-        if (op->fast) {
-            sf_fld_f64(ir, fetchdat, op);
+        if (fast) {
+            sf_fld_fast(ir, fetchdat, op);
             return;
         }
     }
@@ -530,14 +557,14 @@ sf_move_form(uint16_t escape)
 
 /* Whether the block's temporaries in place have versions left for one more
    instruction (REG_VERSION_MAX): the most any writes each, of temp1 by far
-   the most FLD and FST(P) m64 made in the block (fast). They are written by
+   the most FST(P) made in the block (fast_store). They are written by
    nothing else, so this neither depends on nor changes what the rest of the
    block may write */
 static int
-sf_versions_left(int fast)
+sf_versions_left(int fast_store)
 {
     return (reg_last_version[IREG_in_place(IREG_temp0)] + 12 <= REG_VERSION_MAX) &&
-           (reg_last_version[IREG_in_place(IREG_temp1)] + (fast ? 32 : 14) <= REG_VERSION_MAX) &&
+           (reg_last_version[IREG_in_place(IREG_temp1)] + (fast_store ? 32 : 14) <= REG_VERSION_MAX) &&
            (reg_last_version[IREG_in_place(IREG_temp2)] + 20 <= REG_VERSION_MAX) &&
            (reg_last_version[IREG_in_place(IREG_temp3)] + 22 <= REG_VERSION_MAX);
 }
@@ -552,11 +579,15 @@ codegen_fpu_sf(codeblock_t *block, ir_data_t *ir, int (*handler)(uint32_t fetchd
     const int          move    = sf_move_form(x87_op);
     const int          i       = fetchdat & 7;
     const sf_jit_op_t *op      = move ? NULL : sf_jit_lookup(handler);
+    /* An m32 store calls its core when the code runs in more than single
+       precision, as few of its values are a single's; any store does when it
+       is short of versions */
+    const int          fast    = op && op->fast && (!op->store || (((op->size == 8) || !(fpu_state.cwd & 0x300)) && sf_versions_left(1)));
     const int          checked = target_seg->checked;
     int                jump_fast;
     int                jump_end;
 
-    if (!fpu_softfloat || !hasfpu || (fpu_type < FPU_287XL) || (!move && !op) || !sf_versions_left(op && op->fast))
+    if (!fpu_softfloat || !hasfpu || (fpu_type < FPU_287XL) || (!move && !op) || !sf_versions_left(0))
         return 0;
 
     codegen_reg_in_place = 1;
@@ -585,7 +616,7 @@ codegen_fpu_sf(codeblock_t *block, ir_data_t *ir, int (*handler)(uint32_t fetchd
        the instruction */
     switch (move) {
         case 0:
-            sf_core_call(block, ir, op, fetchdat, target_seg);
+            sf_core_call(block, ir, op, fast, fetchdat, target_seg);
             break;
         case 0x1c0:
             sf_fld_sti(ir, i);
