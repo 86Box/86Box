@@ -5245,7 +5245,7 @@ sb_init(UNUSED(const device_t *info))
         case SB_2:
             dspver          = device_get_config_int("dspver");
             sb->cms_enabled = device_get_config_int("cms");
-            mixer_addr      = device_get_config_int("mixaddr");
+            mixer_addr      = device_get_config_hex16("mixaddr");
             break;
 
         case THUNDERBOARD:
