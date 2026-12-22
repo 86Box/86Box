@@ -303,18 +303,19 @@ sb_log(const char *fmt, ...)
 #endif
 
 /* SB 1, 1.5, MCV, and 2 do not have a mixer, so signal is hardwired. */
-/* The bass/treble filters are designed for the rate the source runs at. */
+/* The bass/treble filters are designed for the rate their source runs at. Only
+   the DSP's follows the guest's sample rate. */
 static void
 sb_set_filter_rate(const sb_t *sb)
 {
-    const double rate = (double) sound_source_get_rate(sb->src_snd);
-
-    for (int c = 0; c < FILTER_USERS; c++)
-        filters_set_rate(c, rate);
-
-    /* The wavetable (user 4) runs on its own stream, at its own rate. */
+    filters_set_rate(0, (double) sound_source_get_rate(sb->src_snd));
+    if (sb->src_music != NULL)
+        filters_set_rate(1, (double) sound_source_get_rate(sb->src_music));
+    filters_set_rate(2, (double) sound_stream_rate(I_CD));
+    filters_set_rate(3, (double) sound_stream_rate(I_NORMAL)); /* PC speaker */
     if (sb->src_wt != NULL)
         filters_set_rate(4, (double) sound_source_get_rate(sb->src_wt));
+    filters_set_rate(5, (double) sound_stream_rate(I_MIDI));
 }
 
 static void
