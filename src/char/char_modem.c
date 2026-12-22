@@ -2494,8 +2494,23 @@ modem_reset(modem_t *modem)
 static void
 modem_reset_profile(modem_t *modem)
 {
+    SOCKET caller         = modem->waitingclientsocket;
+    int    early_rx_count = modem->early_rx_count;
+    bool   ringing        = modem->ringing;
+    bool   cid_pending    = modem->cid_pending;
+
+    /* An incoming caller who was not answered yet stays on the line. */
+    modem->waitingclientsocket = (SOCKET) -1;
     modem_reset(modem);
     modem_profile_restore(&modem->profile, modem_profile_state(modem));
+    if (caller != (SOCKET) -1) {
+        modem->waitingclientsocket = caller;
+        modem->early_rx_count      = early_rx_count;
+        modem->cid_pending         = cid_pending;
+        modem->ringing             = ringing;
+        if (ringing)
+            modem_sound_event(modem->sound, MODEM_SOUND_RINGING, NULL, 0);
+    }
     modem_update_dcd(modem);
     modem_update_flow(modem);
     modem_sound_speaker(modem->sound, modem->speaker_mode, modem->speaker_level);
