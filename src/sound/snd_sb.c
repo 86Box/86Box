@@ -644,6 +644,39 @@ sb_record_aa_step(sb_dsp_t *dsp, int ch, double x)
     return y;
 }
 
+/* The CT1345's input low pass, 2nd order Butterworth like the output one. */
+static void
+sb_input_lp_design(sb_t *sb, int freq, int rate)
+{
+    const double fc    = fmin((double) freq, 0.45 * (double) rate);
+    const double w0    = (2.0 * M_PI * fc) / ((double) rate);
+    const double cw    = cos(w0);
+    const double alpha = sin(w0) / (2.0 * 0.70710678118654752);
+    const double a0    = 1.0 + alpha;
+
+    sb->input_lp_b[0] = ((1.0 - cw) / 2.0) / a0;
+    sb->input_lp_b[1] = (1.0 - cw) / a0;
+    sb->input_lp_b[2] = sb->input_lp_b[0];
+    sb->input_lp_a[0] = (-2.0 * cw) / a0;
+    sb->input_lp_a[1] = (1.0 - alpha) / a0;
+
+    sb->input_lp_freq = freq;
+    sb->input_lp_rate = rate;
+    memset(sb->input_lp_z, 0, sizeof(sb->input_lp_z));
+}
+
+static double
+sb_input_lp_step(sb_t *sb, int ch, double x)
+{
+    double      *z = sb->input_lp_z[ch];
+    const double y = (sb->input_lp_b[0] * x) + z[0];
+
+    z[0] = filter_flush((sb->input_lp_b[1] * x) - (sb->input_lp_a[0] * y) + z[1]);
+    z[1] = filter_flush((sb->input_lp_b[2] * x) - (sb->input_lp_a[1] * y));
+
+    return y;
+}
+
 static void
 ess_put_buffer_esx488(int16_t *buffer, int len, void *priv)
 {
@@ -986,6 +1019,7 @@ sb_put_buffer_sbpro(int16_t *host, int16_t *line, int len, void *priv)
     int sel_mic, sel_line;
     int interp;
     int filt;
+    int input_lp;
 
     /* sb_freq is 0 until the guest programs a rate  */
     if (rate <= 0)
@@ -1020,6 +1054,10 @@ sb_put_buffer_sbpro(int16_t *host, int16_t *line, int len, void *priv)
     sel_mic   = (mixer->input_selector == INPUT_MIC) != 0;
     sel_line  = (mixer->input_selector & INPUT_LINE_L) != 0;
 
+    input_lp = sb->creative_mixer && mixer->input_filter;
+    if (input_lp && ((mixer->in_filter_freq != sb->input_lp_freq) || (denom != sb->input_lp_rate)))
+        sb_input_lp_design(sb, mixer->in_filter_freq, denom);
+
     for (c = 0; c < len * 2; c += 2) {
         const int32_t cap_l = (int32_t) line[c];
         const int32_t cap_r = (int32_t) line[c + 1];
@@ -1031,6 +1069,12 @@ sb_put_buffer_sbpro(int16_t *host, int16_t *line, int len, void *priv)
         int32_t mix_r = (mic * sel_mic) + (cap_r * sel_line);
         int32_t in_l;
         int32_t in_r;
+
+        /* the card's own filter, ahead of the ADC */
+        if (input_lp) {
+            mix_l = (int32_t) lrint(sb_input_lp_step(sb, 0, (double) mix_l));
+            mix_r = (int32_t) lrint(sb_input_lp_step(sb, 1, (double) mix_r));
+        }
 
         /* run on every input frame*/
         if (filt) {
@@ -5468,6 +5512,7 @@ sb_pro_v1_init(const device_t *info)
     sb_dsp_setaddr(&sb->dsp, addr);
     sb_dsp_setirq(&sb->dsp, device_get_config_int("irq"));
     sb_dsp_setdma8(&sb->dsp, device_get_config_int("dma"));
+    sb->creative_mixer = 1;
     sb_ct1345_mixer_reset(sb);
     /* DSP I/O handler is activated in sb_dsp_setaddr */
     if (sb->opl_enabled) {
@@ -5537,6 +5582,7 @@ sb_pro_v2_init(const device_t *info)
     sb_dsp_setaddr(&sb->dsp, addr);
     sb_dsp_setirq(&sb->dsp, device_get_config_int("irq"));
     sb_dsp_setdma8(&sb->dsp, device_get_config_int("dma"));
+    sb->creative_mixer = 1;
     sb_ct1345_mixer_reset(sb);
     /* DSP I/O handler is activated in sb_dsp_setaddr */
     if (sb->opl_enabled) {
@@ -5594,6 +5640,7 @@ sb_pro_mcv_init(UNUSED(const device_t *info))
 
     sb_dsp_set_real_opl(&sb->dsp, 1);
     sb_dsp_init(&sb->dsp, SBPRO_DSP_302, SB_SUBTYPE_DEFAULT, sb);
+    sb->creative_mixer = 1;
     sb_ct1345_mixer_reset(sb);
 
     sb->mixer_enabled = 1;
