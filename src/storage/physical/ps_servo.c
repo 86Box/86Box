@@ -100,7 +100,7 @@ void ps_servo_tick(ps_drive *d)
         const double q = ps_clip((s->rpm/s->target_rpm-.85)/.15,0,1);
         load = q*q*(3-2*q);
     }
-    s->head_load += (load-s->head_load)*h/(h+.004);
+    s->head_load = ps_decay_tail(s->head_load + (load-s->head_load)*h/(h+.004));
     double runout = s->vibration + ((s->faults & PS_FAULT_TRACKING) ? 1.8 : 0);
     s->radial_error = dest - s->radius + pitch*.35*runout;
     if (!s->seek_busy && at_speed && fabs(s->radial_error)<.35*pitch && fabs(s->focus_error)<.36 &&

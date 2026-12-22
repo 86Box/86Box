@@ -191,14 +191,8 @@ static inline double lowpass(double *state, double sample, double k)
     return *state=clean(*state+k*(sample-*state));
 }
 
-double ps_room_tick(struct ps_room *r, double direct, double vents)
+static inline double room_response(struct ps_room *r, double source)
 {
-    /* The air inside the shell is driven mostly by local radiation.
-     * The radiating cover drives the room, not another copy of the
-     * cavity at the strong low panel resonance. */
-    const double air=vents-lowpass(&r->air_hp,vents,r->k_high);
-    const double cavity=scatter(r->box,AXES,lowpass(&r->air_lp,air,r->k_shell));
-    const double source=direct+r->vent_gain*cavity;
     const double band=source-lowpass(&r->room_hp,source,r->k_room);
     const double wall=lowpass(&r->wall_lp,band,r->k_wall);
     path *p=&r->early;
@@ -216,6 +210,17 @@ double ps_room_tick(struct ps_room *r, double direct, double vents)
     return .84*(source+early+r->late_gain*late);
 }
 
+double ps_room_tick(struct ps_room *r, double direct, double vents)
+{
+    /* The air inside the shell is driven mostly by local radiation.
+     * The radiating cover drives the room, not another copy of the
+     * cavity at the strong low panel resonance. */
+    const double air=vents-lowpass(&r->air_hp,vents,r->k_high);
+    const double cavity=scatter(r->box,AXES,lowpass(&r->air_lp,air,r->k_shell));
+    const double source=direct+r->vent_gain*cavity;
+    return room_response(r,source);
+}
+
 /* A reduced model of the loaded desktop, foot and lower case seam.
  * Mass-normalized modes: dx/dt=w*v, dv/dt=w*(b*(u-F)-x-v/Q).
  * Relative joint displacement q=sum(b*x) uses the same projection as
@@ -231,7 +236,7 @@ struct ps_surface {
     double grille, grille_k, basket, basket_k;
     double direct_gain, cavity_gain, basket_gain;
     double radiation_lp, radiation_k;
-    unsigned speaker_tail, rate;
+    unsigned speaker_tail, surface_tail, rate;
     surface_mode m[MODES];
     double limit[SLIDERS], spring[SLIDERS];
     double gap, compliance, coupling;
@@ -424,13 +429,20 @@ static double surface_tick(ps_surface *s,double drive)
     }
     /* The desk radiates from below the case. Its radiation reaches the
      * room once, without traversing the drive bay or the case vents. */
-    return ps_radiate(&s->radiation_lp,s->radiation_k,ps_room_tick(s->room,clean(out),0));
+    /* The desk radiates directly. Its own room has no vent input. */
+    return ps_radiate(&s->radiation_lp,s->radiation_k,room_response(s->room,clean(out)));
 }
 void ps_surface_add(ps_surface *s,float *mix,const float *load,uint32_t frames)
 {
     if (!s) return;
     for (uint32_t i=0;i<frames;i++) {
-        float y=(float)surface_tick(s,load ? load[i] : 0);
+        /* A quiet desk has no independent source of excitation. Let the
+         * room and supports decay before skipping the contact solver. */
+        const float drive=load ? load[i] : 0;
+        if (!drive && !s->surface_tail) continue;
+        const float y=(float)surface_tick(s,drive);
+        if (drive || fabsf(y)>1e-12f) s->surface_tail=2*s->rate;
+        else --s->surface_tail;
         if (mix) mix[i]+=y;
     }
 }

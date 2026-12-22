@@ -20,7 +20,17 @@ typedef struct ps_audio {
     ps_surface *surface;
     float mount_load;
     ps_bearing bearing_model;
-    ps_audio_mode mode[PS_AUDIO_MODES];
+    /* Independent deck modes run in parallel. Keep the final pressure
+     * sum in mode order for reproducible PCM. */
+    struct {
+        double x[PS_AUDIO_MODES], y[PS_AUDIO_MODES];
+        double re[PS_AUDIO_MODES], im[PS_AUDIO_MODES];
+        double gain[PS_AUDIO_MODES], harmonic[PS_AUDIO_MODES], diffuse[PS_AUDIO_MODES];
+        double spindle[PS_AUDIO_MODES], winding[PS_AUDIO_MODES];
+        double disk[PS_AUDIO_MODES], anchor[PS_AUDIO_MODES], head[PS_AUDIO_MODES];
+        double inverse_mass[PS_AUDIO_MODES], base_re[PS_AUDIO_MODES], base_im[PS_AUDIO_MODES];
+        double travel, rock;
+    } deck;
     ps_audio_mode carriage[6];
     ps_audio_mode rail, bracket, cage, upper[4], shoe_modes[3];
     struct {
@@ -29,6 +39,7 @@ typedef struct ps_audio {
     } bay;
     ps_audio_mode guide_mount[2], guide_base, carrier, panel;
     const char   *case_name;
+    int           muted;
     double        leakage, cover, cover_k, preload, mount_speed, shoe, clamp_loss;
     double        flank, rocking, flexure;
     double        junction, healing, slip_mm, breakaway;
@@ -45,7 +56,7 @@ typedef struct ps_audio {
     double        commutation_last, commutation_dc, flux_reaction, mount_reaction;
     double        air_path, air_low, brake_pressure;
     double        step_gap, relaxed, isolated, step_path, pivot_path, pole_load;
-    unsigned      count, single_hall, guide_family;
+    unsigned      count, single_hall, guide_family, silent_frames;
     double        shaft_last, race, race_tail, rub_last;
     double        last_coil, last_load, last_head, winding, torque;
     double        motor_dc, coil_dc, load_dc, guide_mm, guide_level, finish_mm, finish_gain;

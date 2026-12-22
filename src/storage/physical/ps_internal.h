@@ -145,6 +145,14 @@ static inline double ps_clip(double x, double lo, double hi)
 {
     return x < lo ? lo : x > hi ? hi : x;
 }
+/* Passive first-order decays can stick on a nonzero subnormal forever.
+ * Stop far below any physical resolution without changing the host's
+ * floating-point mode (which also affects guest arithmetic). */
+static inline double ps_decay_tail(double x)
+{
+    return fabs(x) < 1e-100 ? 0.0 : x;
+}
+
 /* Effective rotary arm arc, projected onto the radial stroke.
  * The arm's projected length is about 1.35 times the usable band.
  * sin(theta) is signed about midstroke. Geometry is an estimate. */

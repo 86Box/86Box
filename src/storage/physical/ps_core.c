@@ -358,7 +358,7 @@ static void tick_block(ps_drive *d, float *out, float *load, uint32_t frames)
         if (d->s.read_status>=PS_READ_WAIT && d->s.read_status<=PS_READ_RETURN)
             ps_read_tick(d,phase);
         const double ia=d->head.phase_a, ib=d->head.phase_b;
-        float y = ps_audio_tick(&d->audio,&d->c,&d->s,ia*ia+ib*ib,
+        float y = d->audio.muted ? 0 : ps_audio_tick(&d->audio,&d->c,&d->s,ia*ia+ib*ib,
                                 loading ? d->loader.sound : 0,kick);
         if (out) out[i] = y;
         if (load) load[i]=d->audio.mount_load;

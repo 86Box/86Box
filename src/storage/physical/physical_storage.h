@@ -121,7 +121,10 @@ typedef struct ps_command {
 PS_API uint32_t ps_version(void);
 /* Case 0 is the open bench. Enumerate until NULL. Select by name before
  * rendering. Reset preserves selection and clears stored vibration.
- * The -room variants add interior and listening-space reflections. */
+ * The -room variants add interior and listening-space reflections.
+ * PS_CASE_MUTED disables the acoustic observer for an individual drive.
+ * It is not a selectable enclosure. Mechanical timing is unchanged. */
+#define PS_CASE_MUTED "mute"
 PS_API const char *ps_case_name(uint32_t index);
 PS_API int ps_set_case(ps_drive *drive, const char *name);
 PS_API int ps_defaults(ps_config *config, uint32_t kind, uint32_t rate);

@@ -301,7 +301,9 @@ int ps_set_case(ps_drive *d, const char *name)
 {
     if (!d || d->s.frame || !name) return 0;
     unsigned i=0;
-    while (ps_case_name(i) && strcmp(name,ps_case_name(i))) ++i;
+    const int muted=!strcmp(name,PS_CASE_MUTED);
+    if (!muted)
+        while (ps_case_name(i) && strcmp(name,ps_case_name(i))) ++i;
     if (!ps_case_name(i)) return 0;
     ps_audio *a=&d->audio;
     const unsigned coupled=ps_surface_index(name);
@@ -314,7 +316,8 @@ int ps_set_case(ps_drive *d, const char *name)
     ps_surface_destroy(a->surface);
     a->surface=surface;
     a->mount_load=0;
-    a->case_name=ps_case_name(i);
+    a->muted=muted;
+    a->case_name=muted ? PS_CASE_MUTED : ps_case_name(i);
     if (enclosure) i=enclosure;
     const case_model *model=&cases[i];
     memset(&a->bay,0,sizeof a->bay);
@@ -699,24 +702,26 @@ ps_audio_init(ps_audio *a, const ps_config *c)
             m->harmonic=body_step->release[i];
         }
     }
+    a->deck.travel=-1;
     for (unsigned i = 0; i < a->count; i++) {
-        ps_audio_mode *m = &a->mode[i];
+        a->deck.disk[i]=shapes[i].disk;
+        a->deck.anchor[i]=i<2 ? .18*shapes[i].head : shapes[i].head;
         const double hz = v ? v->hz[i] : body->hz[i];
         const double tau = v ? v->decay_ms[i] : shapes[i].tau_ms;
         const double   w = PS_TAU * hz * a->inv_rate;
         const double   damping = i < 2 ? 1.4 - .65 * c->mounting : .9 + .32 * c->mounting;
         const double   r = exp(-1000 * a->inv_rate * damping / tau);
-        m->re       = r * cos(w);
-        m->im       = r * sin(w);
-        m->gain     = (i < 2 ? .18 + 1.12 * c->mounting : .94 - .19 * c->mounting);
-        m->gain    *= clip((.47 - hz * a->inv_rate) / .1, 0, 1);
-        if (v) m->gain *= v->weight[i];
+        a->deck.base_re[i] = r * cos(w);
+        a->deck.base_im[i] = r * sin(w);
+        a->deck.gain[i]    = (i < 2 ? .18 + 1.12 * c->mounting : .94 - .19 * c->mounting);
+        a->deck.gain[i]   *= clip((.47 - hz * a->inv_rate) / .1, 0, 1);
+        if (v) a->deck.gain[i] *= v->weight[i];
         /* The two low ST3120A modes dominate head motion but couple
          * weakly to the spindle in the supplied run-up. Keep their full
          * actuator transfer even while the motor sweeps through them. */
-        m->spindle = shapes[i].spindle;
+        a->deck.spindle[i] = shapes[i].spindle;
         if (i < 2 && profile && profile->low_spindle)
-            m->spindle *= profile->low_spindle;
+            a->deck.spindle[i] *= profile->low_spindle;
         /* ST-225. The isolated early commutations excite the 1.13 kHz
          * cover mode about 6 dB above the 585 Hz base mode. Estimate
          * participation at the winding seat separately from imbalance,
@@ -724,9 +729,49 @@ ps_audio_init(ps_audio *a, const ps_config *c)
         static const double winding_path[PS_AUDIO_MODES]={
             .20,.90,.45,1.65,.50,.50,.50,.50,1.05,3.8,.50,.50
         };
-        m->winding=m->spindle*(a->seat_k ? winding_path[i] : 1);
-        m->harmonic = 2 * (1 - r);
-        m->diffuse  = sqrt(2 * (1 - r * r));
+        a->deck.winding[i]=a->deck.spindle[i]*(a->seat_k ? winding_path[i] : 1);
+        a->deck.harmonic[i] = 2 * (1 - r);
+        a->deck.diffuse[i]  = sqrt(2 * (1 - r * r));
+    }
+}
+
+/* The radius and the engaged flank determine participation and
+ * the shifted poles. Keep the oscillator states continuous on seeks. */
+static void
+project_deck(ps_audio *a, const ps_config *c, double travel, double bow, double rock)
+{
+    a->deck.travel=travel;
+    a->deck.rock=rock;
+    const int floppy=c->kind<=PS_FLOPPY_525;
+    const double mobility = floppy ? 1 : c->kind == PS_ST506 ? .55 :
+                            c->kind >= PS_CD ? .85 : c->kind == PS_HDD ? .30 : 0;
+    const double twist_load = mobility * travel;
+    const double bend_load = mobility * bow;
+    for (unsigned i = 0; i < a->count; i++) {
+        const mode_shape *p = &shapes[i];
+        const double change = frame_path[i].twist*twist_load + frame_path[i].bend*bend_load;
+        double projection=1+change;
+        if (floppy && i<8) {
+            const guide_residue *g=&guide_modes[a->guide_family][i];
+            projection=g->outer+(g->inner-g->outer)*travel+g->bend*bow;
+            projection+=1.5*frame_path[i].twist*rock;
+        }
+        a->deck.head[i] = p->head * projection;
+        /* A moving point mass adds m*shape^2 to modal mass. For a floppy
+         * carriage estimated at 15% of effective mass, linearize the inverse
+         * at shape=1. The modal frequency changes by half the fractional
+         * inverse-mass change. Rotate the existing state without resetting
+         * its phase or changing motor order frequencies. */
+        a->deck.inverse_mass[i] = floppy ? 1 - .30*change : 1;
+        double re=a->deck.base_re[i], im=a->deck.base_im[i];
+        if (floppy) {
+            const double angle=-.15*change*im;
+            const double cosine=1-.5*angle*angle;
+            re=a->deck.base_re[i]*cosine-a->deck.base_im[i]*angle;
+            im=a->deck.base_im[i]*cosine+a->deck.base_re[i]*angle;
+        }
+        a->deck.re[i]=re;
+        a->deck.im[i]=im;
     }
 }
 
@@ -762,6 +807,27 @@ ps_audio_tick(ps_audio *a, const ps_config *c, const ps_state *s, double field_s
     const double rolling_sound=ps_bearing_surface(&a->bearing_model,c,s);
     const double bearing_n = noise(key);
     const double air_n     = noise(key ^ UINT32_C(0xa511e9b3));
+    const int floppy = c->kind == PS_FLOPPY_35 || c->kind == PS_FLOPPY_525;
+    const double reference = floppy ? ps_head_rated(c->kind) : b->coil_a;
+    const double coil = clip(s->actuator_current / reference, -1.5, 1.5);
+    /* Skip the resonators only after both output paths have rung down.
+     * The motor, head, controller and loader still run on every sample.
+     * A step or a tray movement can make sound even with the motor off. */
+    if (c->kind < PS_CD && !s->rpm && !s->target_rpm && !s->faults &&
+        !s->seek_busy && !s->step_impulse && !s->impact && !loader_sound && !loader_kick &&
+        !s->head_load && !s->current && fabs(s->velocity)<1e-8 &&
+        fabs(coil-a->last_coil)<1e-14 && !rolling_sound) {
+        if (a->silent_frames >= 2*c->sample_rate) {
+            /* Keep the background noise history in phase for restart. */
+            filter(&a->bearing,bearing_n,a->k_rumble);
+            a->mount_load=0;
+            if (!floppy)
+                filter(&a->airflow,air_n,a->k_air);
+            filter(&a->air_dc,a->airflow,a->k_rumble);
+            return 0;
+        }
+        ++a->silent_frames;
+    } else a->silent_frames=0;
     const double slip_n    = noise(key ^ UINT32_C(0x63d83595));
     const double slide_n   = noise(key ^ UINT32_C(0xc2b2ae35));
     const double phase     = s->phase;
@@ -844,7 +910,6 @@ ps_audio_tick(ps_audio *a, const ps_config *c, const ps_state *s, double field_s
     const double ambience = v ? v->surface : 1;
     const double bearing = (c->kind==PS_HDD || c->kind==PS_ST506 ? .18 : .75) * ambience * b->bearing * speed * (.006 + .009 * wear + .025 * bad_race)
                          * (1 + .15 * shaft + .19 * bad_race * twice) * (2.1 * rumble + .38 * bearing_n);
-    const int floppy = c->kind == PS_FLOPPY_35 || c->kind == PS_FLOPPY_525;
     const double rim_mm = PS_TAU * frequency * c->outer_mm;
     /* A slow diskette convects disturbances past the jacket opening.
      * Estimate the air correlation length at 0.14 mm of rim travel. */
@@ -886,8 +951,6 @@ ps_audio_tick(ps_audio *a, const ps_config *c, const ps_state *s, double field_s
     /* Sampled coil reaction, including reversals. The arm is silent at a
      * constant holding current. Sliding and impulse energy can coexist. */
     const double velocity = clip(fabs(s->velocity) * a->inv_velocity, 0, 1.4);
-    const double reference = floppy ? ps_head_rated(c->kind) : b->coil_a;
-    const double coil = clip(s->actuator_current / reference, -1.5, 1.5);
     const double ac_coil = coil - filter(&a->coil_dc, coil, a->k_act);
     const double delta_coil = clip(coil - a->last_coil, -.9, .9);
     /* Winding pairs couple differently to the metalwork. Timing comes only
@@ -903,10 +966,6 @@ ps_audio_tick(ps_audio *a, const ps_config *c, const ps_state *s, double field_s
     const double span = c->outer_mm - c->inner_mm;
     const double travel = clip((c->outer_mm - s->radius) / span, 0, 1);
     const double bow = 4 * travel * (1 - travel);
-    const double mobility = floppy ? 1 : c->kind == PS_ST506 ? .55 :
-                            c->kind >= PS_CD ? .85 : c->kind == PS_HDD ? .30 : 0;
-    const double twist_load = mobility * travel;
-    const double bend_load = mobility * bow;
     double seat = 0, mount_kick = 0, normal_kick = 0, rock = 0, bend = 0;
     double guide_release = 0, radial = 0, guide_force=0;
     if (floppy) {
@@ -1187,46 +1246,27 @@ ps_audio_tick(ps_audio *a, const ps_config *c, const ps_state *s, double field_s
     }
     const double transfer=c->kind==PS_HDD ? a->pivot_path :
         (c->kind==PS_ZIP || c->kind==PS_MO ? .030 : .061)*a->step_path;
-    /* Rotate the damped deck modes and project each applied force. */
-    for (unsigned i = 0; i < a->count; i++) {
-        ps_audio_mode   *m = &a->mode[i];
-        const mode_shape *p = &shapes[i];
-        const double change = frame_path[i].twist*twist_load + frame_path[i].bend*bend_load;
-        double projection=1+change;
-        if (floppy && i<8) {
-            const guide_residue *g=&guide_modes[a->guide_family][i];
-            projection=g->outer+(g->inner-g->outer)*travel+g->bend*bow;
-            projection+=1.5*frame_path[i].twist*rock;
-        }
-        const double head = p->head * projection;
-        /* A moving point mass adds m*shape^2 to modal mass. For a floppy
-         * carriage estimated at 15% of effective mass, linearize the inverse
-         * at shape=1. The modal frequency changes by half the fractional
-         * inverse-mass change. Rotate the existing state without resetting
-         * its phase or changing motor order frequencies. */
-        const double inverse_mass = floppy ? 1 - .30*change : 1;
-        const double tonal = m->spindle * motor + head * (running * transfer * lever * b->seek * ac_coil + sled);
-        const double diffuse = m->spindle * bearing + p->disk * (wind + friction) + head * slide;
-        /* The frame sees the coil reaction and flex anchor at
-         * different points. Bending reverses sign across the deck. */
-        const double anchor = i<2 ? .18*p->head : p->head;
-        const double impulse = m->spindle*race + m->winding*winding_hit +
-            head*impact + anchor*frame_force + p->disk*flex_force;
-        double re=m->re, im=m->im;
-        if (floppy) {
-            const double angle=-.15*change*im;
-            const double cosine=1-.5*angle*angle;
-            re=m->re*cosine-m->im*angle;
-            im=m->im*cosine+m->re*angle;
-        }
-        const double x = re * m->x - im * m->y + inverse_mass * impulse
-                       + inverse_mass * (m->harmonic * tonal) + inverse_mass * (m->diffuse * diffuse);
-        m->y = im * m->x + re * m->y;
-        m->x = x;
-        if (fabs(m->x) + fabs(m->y) < 1e-22)
-            m->x = m->y = 0;
-        output += m->gain * m->x;
+    if (travel!=a->deck.travel || rock!=a->deck.rock)
+        project_deck(a,c,travel,bow,rock);
+    const double head_force=running*transfer*lever*b->seek*ac_coil+sled;
+    const double air_force=wind+friction;
+    for (unsigned i=0;i<a->count;++i) {
+        const double spindle=a->deck.spindle[i], head=a->deck.head[i], disk=a->deck.disk[i];
+        const double tonal=spindle*motor+head*head_force;
+        const double diffuse=spindle*bearing+disk*air_force+head*slide;
+        const double impulse=spindle*race+a->deck.winding[i]*winding_hit+
+            head*impact+a->deck.anchor[i]*frame_force+disk*flex_force;
+        const double inv_mass=a->deck.inverse_mass[i];
+        const double re=a->deck.re[i], im=a->deck.im[i];
+        const double x=re*a->deck.x[i]-im*a->deck.y[i]+inv_mass*impulse+
+            inv_mass*(a->deck.harmonic[i]*tonal)+inv_mass*(a->deck.diffuse[i]*diffuse);
+        const double y=im*a->deck.x[i]+re*a->deck.y[i];
+        const int quiet=fabs(x)+fabs(y)<1e-22;
+        a->deck.x[i]=quiet ? 0 : x;
+        a->deck.y[i]=quiet ? 0 : y;
     }
+    for (unsigned i=0;i<a->count;++i)
+        output+=a->deck.gain[i]*a->deck.x[i];
 
     if (c->motor_exposure>0) {
         /* Exterior air path. The original ST-506 alternates two coils
@@ -1370,5 +1410,7 @@ ps_audio_tick(ps_audio *a, const ps_config *c, const ps_state *s, double field_s
         const double excess = fabs(output) - .75;
         output = copysign(.75 + excess / (1 + 4 * excess), output);
     }
+    if (a->silent_frames && (fabs(output)>1e-12 || fabsf(a->mount_load)>1e-12f))
+        a->silent_frames=0;
     return (float) output;
 }

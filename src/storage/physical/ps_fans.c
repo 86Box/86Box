@@ -531,7 +531,8 @@ static void render_rotor(rotor *r, float *air, float *reaction, unsigned n)
         const float wake = turbulence[i] * (1.f + .19f * blade);
         const float tone = blade * (1.f + .12f * shaft);
         air[i] += r->pressure * (wake + r->model.tone * tone + .055f * poles);
-        reaction[i] += r->pressure * r->model.mount * (shaft + .22f * poles);
+        if (reaction)
+            reaction[i] += r->pressure * r->model.mount * (shaft + .22f * poles);
     }
     r->phase = phase;
     r->line_phase += n * r->line_step;
@@ -550,7 +551,7 @@ void ps_fans_render(ps_fans *f, float *mix, float *load, uint32_t frames)
         const unsigned n = frames - offset < f->remaining ? frames - offset : f->remaining;
         float air[CONTROL_FRAMES] = {0}, reaction[CONTROL_FRAMES] = {0};
         for (unsigned j = 0; j < f->count; ++j)
-            render_rotor(&f->fan[j], air, reaction, n);
+            render_rotor(&f->fan[j], air, load ? reaction : NULL, n);
         for (unsigned i = 0; i < n; ++i) {
             f->cover += f->cover_k * (air[i] - f->cover);
             float out = f->leak * air[i] + .47f * (1.f - f->leak) * f->cover;

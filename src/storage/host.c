@@ -344,7 +344,8 @@ void host_drive_advance(drive_slot *slot, unsigned end)
     while (slot->rendered < end) {
         unsigned n = end - slot->rendered;
         if (slot->idle && n > slot->idle) n = slot->idle;
-        if (desk) ps_render_load(slot->drive,buf,load,n);
+        if (slot->muted) ps_render(slot->drive,NULL,n);
+        else if (desk) ps_render_load(slot->drive,buf,load,n);
         else ps_render(slot->drive, buf, n);
         ps_scsi_state controller;
         if (trace && ps_get_scsi(slot->drive,&controller)) {
@@ -466,7 +467,7 @@ static drive_slot *get_slot(unsigned index, unsigned kind, unsigned rpm, int tra
                  floppy ? index : hdd ? index-FDD_COUNT : index-FDD_COUNT-HDD_COUNT);
         const char *name = getenv(key);
         if (!name || !*name) name = profiles[index];
-        if (name && !strcmp(name,"mute")) {
+        if (name && !strcmp(name,PS_CASE_MUTED)) {
             slot->muted = 1;
             name = NULL;
         }
@@ -498,7 +499,7 @@ static drive_slot *get_slot(unsigned index, unsigned kind, unsigned rpm, int tra
         }
         const char *scsi=hdd && !slot->config.profile ? scsi_models[index-FDD_COUNT] : NULL;
         slot->drive=scsi ? ps_scsi_create(&slot->config,scsi) : ps_create(&slot->config);
-        if (slot->drive) ps_set_case(slot->drive,active_case);
+        if (slot->drive) ps_set_case(slot->drive,slot->muted ? PS_CASE_MUTED : active_case);
         if (slot->drive && hdd) {
             ps_mfm_state m;
             attach_drive_rom(slot->drive,slot->config.kind);

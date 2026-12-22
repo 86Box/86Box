@@ -1,14 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "ps_internal.h"
 #include "mini_fw.h"
-#include <float.h>
 
-/* At zero speed and zero duty the passive winding decays to an exact
- * floating-point fixed point, often a nonzero subnormal. Preserve those
- * bits for restart. Once a full tick leaves every branch unchanged, the
- * winding can only cool, decreasing R and hence 1-exp(-hR/L). A smaller
- * relaxation step also rounds back to the same currents. Firmware drives
- * can switch the winding topology and must always use the full solver. */
+/* At zero speed and zero duty the passive winding can only cool once
+ * its currents have decayed. Firmware drives can switch the winding
+ * topology and must always use the full solver. */
 static void parked_tick(ps_drive *d)
 {
     const ps_config *c=&d->c;
@@ -226,6 +222,11 @@ static void motor_tick(ps_drive *d)
         }
         d->outgoing_current*=1-alpha;
         d->incoming_current+=alpha*(s->current-d->incoming_current);
+        if (!target && !d->omega) {
+            s->current=ps_decay_tail(s->current);
+            d->incoming_current=ps_decay_tail(d->incoming_current);
+            d->outgoing_current=ps_decay_tail(d->outgoing_current);
+        }
         /* Eccentric air gap varies flux linkage over a revolution. */
         const double transfer=(d->single_hall ? .68 : .27) * (1+.45*c->imbalance*r);
         /* During a chopped launch, current in an already selected leg
@@ -285,9 +286,7 @@ void ps_motor_tick(ps_drive *d)
         parked_tick(d);
         return;
     }
-    const double current=s->current, incoming=d->incoming_current, outgoing=d->outgoing_current;
     motor_tick(d);
     d->parked_winding=!d->omega && !s->duty && !s->breakaway_torque &&
-        fabs(current)<DBL_MIN && fabs(incoming)<DBL_MIN && fabs(outgoing)<DBL_MIN &&
-        s->current==current && d->incoming_current==incoming && d->outgoing_current==outgoing;
+        !s->current && !d->incoming_current && !d->outgoing_current;
 }

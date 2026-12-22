@@ -259,7 +259,8 @@ static void carriage(ps_drive *d, double goal, double h,int powered)
     const double emf=.001*kt*p->screw_speed;
     const double volts=powered ? ps_clip(resistance*ps_clip(p->drive_force/kt,-.30,.30)+emf,
                                           -available,available) : 0;
-    s->actuator_current+=(h/(.00034+h))*((volts-emf)/resistance-s->actuator_current);
+    s->actuator_current=ps_decay_tail(s->actuator_current+
+        (h/(.00034+h))*((volts-emf)/resistance-s->actuator_current));
     /* No torque through the dead band. Each flank transmits compression
      * only. The spring and dashpot act equally on shaft and nut. */
     const double dx=p->screw_offset-ps_clip(p->screw_offset,-backlash,backlash);
@@ -334,7 +335,7 @@ void ps_optical_tick(ps_drive *d)
     const double accel=1000*(s->velocity-p->old_sled_speed)/h;
     /* A finite-bandwidth estimate, not instantaneous knowledge of
      * contact acceleration, drives lens feed-forward. */
-    p->base_estimate+=(accel-p->base_estimate)*h/(.00052+h);
+    p->base_estimate=ps_decay_tail(p->base_estimate+(accel-p->base_estimate)*h/(.00052+h));
     const double angle=PS_TAU*s->phase+d->rotor_offset;
     const double sn=sin(angle), cs=cos(angle), w=d->omega;
     const double eccentric=7+32*c->imbalance;
@@ -382,7 +383,7 @@ void ps_optical_tick(ps_drive *d)
      * Raw contrast can remain during loss of the decoded tracking signal. */
     const double rate=fabs(vx-p->vx)/pitch;
     const double pass=ps_clip((.45-h*rate)/.13,0,1);
-    p->crossing_offset-=p->crossing_offset*h/(.0007+h);
+    p->crossing_offset=ps_decay_tail(p->crossing_offset-p->crossing_offset*h/(.0007+h));
     const double crossing=reflection*pass*sin(PS_TAU*(te+p->crossing_offset)/pitch);
     const uint32_t key=(uint32_t)s->frame^(c->seed*UINT32_C(0x9e3779b9));
     /* Detector imbalance converts changes in RF sum to differential
@@ -541,7 +542,7 @@ void ps_optical_tick(ps_drive *d)
     s->seek_busy=on && !o->tracking_locked;
     s->read_gate=s->locked && !dropout && d->cmd.gate==PS_READ;
     s->write_gate=s->locked && d->cmd.gate==PS_WRITE;
-    s->head_load+=(o->focus_locked-s->head_load)*h/(.003+h);
+    s->head_load=ps_decay_tail(s->head_load+(o->focus_locked-s->head_load)*h/(.003+h));
     /* Orthogonal reaction and twist, with reciprocal projection back
      * into the sensor axes. The observer never drives the mechanics. */
     const double f=o->focus_a, t=o->tracking_a;
