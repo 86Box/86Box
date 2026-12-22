@@ -584,6 +584,9 @@ extern int codegen_fpu_entered;
   again although the block has entered the FPU*/
 extern int codegen_fpu_es_check;
 extern int codegen_mmx_entered;
+/*The first uop after the block's last instruction compiled in place of its
+  handler's call without the call beside it (codegen_mmx_sf)*/
+extern int codegen_in_place_end;
 
 extern int codegen_fpu_loaded_iq[8];
 extern int codegen_reg_loaded[8];

@@ -991,7 +991,6 @@ uop_gen_reg_src3_imm_pointer(uint32_t uop_type, ir_data_t *ir, int src_reg_a, in
 
 extern int codegen_mmx_enter(void);
 extern int codegen_femms(void);
-extern int codegen_mmx_fpu_pending(void);
 extern int codegen_fp_enter(void);
 extern int codegen_fp_pending(void);
 /* A pending exception of the legacy FPU (ES set by an unmasked one) is
@@ -1186,16 +1185,19 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
         codegen_fpu_entered = 1;                            \
         codegen_mmx_entered = 0;                            \
     } while (0)
+/*The softfloat FPU's entry is the interpreter's (MMX_ENTER): UOP_MMX_ENTER
+  sets the double-based FPU's tags and TOP, not fpu_state's*/
 #define uop_MMX_ENTER(ir)                                                    \
     do {                                                                     \
         if (!codegen_mmx_entered) {                                          \
             if (fpu_softfloat) {                                             \
                 uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);                \
-                uop_CALL_FUNC_RESULT(ir, IREG_temp0, codegen_mmx_fpu_pending); \
+                uop_CALL_FUNC_RESULT(ir, IREG_temp0, codegen_mmx_enter);     \
                 codegen_exit_on_one(ir, IREG_temp0);                         \
-            } else                                                           \
+            } else {                                                         \
                 codegen_fp_pending_check(ir);                                \
-            uop_gen_imm2(UOP_MMX_ENTER, ir, cpu_state.oldpc, codegen_exit_cycles(EXIT_FAULT_HELD)); \
+                uop_gen_imm2(UOP_MMX_ENTER, ir, cpu_state.oldpc, codegen_exit_cycles(EXIT_FAULT_HELD)); \
+            }                                                                \
         }                                                                    \
         codegen_mmx_entered = 1;                                             \
         codegen_fpu_entered = 0;                                             \

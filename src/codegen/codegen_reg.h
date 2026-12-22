@@ -98,6 +98,17 @@ enum {
     IREG_MM6x,
     IREG_MM7x,
 
+    /*The MMX registers of the softfloat FPU: the significands of its 80-bit
+      registers (fpu_state.st_space[].signif), as the interpreter's MMP[]*/
+    IREG_SF_MM0x,
+    IREG_SF_MM1x,
+    IREG_SF_MM2x,
+    IREG_SF_MM3x,
+    IREG_SF_MM4x,
+    IREG_SF_MM5x,
+    IREG_SF_MM6x,
+    IREG_SF_MM7x,
+
     IREG_NPXCx,
     IREG_NPXSx,
 
@@ -147,7 +158,8 @@ enum {
     IREG_x87_operandx,
 
     /*The temporaries again, for an instruction compiled in place of a call
-      (codegen_reg_in_place), and one to make IREG_COUNT a multiple of 8*/
+      (codegen_reg_in_place), and oldpc, which it may set again to what the
+      block set it to ahead of the call*/
     IREG_in_place_temp0,
     IREG_in_place_temp1,
     IREG_in_place_temp2,
@@ -157,7 +169,7 @@ enum {
     IREG_in_place_temp1d,
     IREG_in_place_temp2d,
 
-    IREG_in_place_spare,
+    IREG_in_place_oldpc,
 
     IREG_COUNT,
 
@@ -228,6 +240,8 @@ enum {
     IREG_MM6 = IREG_MM6x + IREG_SIZE_Q,
     IREG_MM7 = IREG_MM7x + IREG_SIZE_Q,
 
+    IREG_SF_MM0 = IREG_SF_MM0x + IREG_SIZE_Q,
+
     IREG_NPXC = IREG_NPXCx + IREG_SIZE_W,
     IREG_NPXS = IREG_NPXSx + IREG_SIZE_W,
 
@@ -252,7 +266,9 @@ enum {
 #define IREG_tag(r)                (IREG_tag0 + ((cpu_state.TOP + (r)) & 7))
 #define IREG_tag_B(r)              (IREG_tag0 + ((cpu_state.TOP + (r)) & 7) + IREG_SIZE_B)
 
-#define IREG_MM(reg)               ((reg) + IREG_MM0)
+/*Which set the block is compiled against is fixed until the next hard reset,
+  which changes fpu_softfloat and flushes every block (codegen_reset)*/
+#define IREG_MM(reg)               ((reg) + (fpu_softfloat ? IREG_SF_MM0 : IREG_MM0))
 
 /*Where the block temporaries start on the stack: above the 32 bytes of home
   space on Windows x64, whose callees may store their arguments there (the
@@ -398,6 +414,12 @@ codegen_reg_is_temp(int reg)
     return (IREG_GET_REG(reg) >= IREG_temp0) && (IREG_GET_REG(reg) <= IREG_temp2d);
 }
 
+static inline int
+codegen_reg_is_sf_mm(int reg)
+{
+    return (IREG_GET_REG(reg) >= IREG_SF_MM0x) && (IREG_GET_REG(reg) <= IREG_SF_MM7x);
+}
+
 static inline ir_reg_t
 codegen_reg_read(int reg)
 {
@@ -469,13 +491,16 @@ codegen_reg_write(int reg, int uop_nr)
     reg_version_t *version;
 
     if (codegen_reg_in_place) {
+        if (codegen_reg_is_temp(reg))
+            reg = IREG_in_place(reg);
+        else if (reg == IREG_oldpc)
+            reg = IREG_in_place_oldpc;
 #ifndef RELEASE_BUILD
-        if (!codegen_reg_is_temp(reg))
+        else if (!codegen_reg_is_sf_mm(reg))
             fatal("codegen_reg_write - register %i written in place of a call\n", IREG_GET_REG(reg));
-        if (reg_last_version[IREG_GET_REG(IREG_in_place(reg))] >= REG_VERSION_MAX)
+        if (reg_last_version[IREG_GET_REG(reg)] >= REG_VERSION_MAX)
             fatal("codegen_reg_write - out of versions in place of a call\n");
 #endif
-        reg = IREG_in_place(reg);
     }
     last_version = reg_last_version[IREG_GET_REG(reg)];
 

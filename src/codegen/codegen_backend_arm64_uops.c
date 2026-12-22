@@ -2049,18 +2049,27 @@ codegen_STORE_PTR_IDX(codeblock_t *block, uop_t *uop)
 static int
 codegen_STORE_PTR_REG(codeblock_t *block, uop_t *uop)
 {
-    int src_reg  = HOST_REG_GET(uop->src_reg_a_real);
-    int src_size = IREG_GET_SIZE(uop->src_reg_a_real);
+    int       src_reg  = HOST_REG_GET(uop->src_reg_a_real);
+    int       src_size = IREG_GET_SIZE(uop->src_reg_a_real);
+    intptr_t  offset   = (intptr_t) ((uintptr_t) uop->p - (uintptr_t) &cpu_state);
+    int       base_reg = REG_CPUSTATE;
 
-    host_arm64_MOVX_IMM(block, REG_TEMP, (uint64_t) uop->p);
+    /*From cpu_state when the scaled offset reaches it (fpu_state lies just
+      past it), else through the address*/
+    if (((uop->imm_data == 8) && !in_range12_q(offset)) || ((uop->imm_data == 4) && !in_range12_w(offset)) ||
+        ((uop->imm_data == 2) && !in_range12_h(offset)) || ((uop->imm_data == 1) && !in_range12_b(offset))) {
+        host_arm64_MOVX_IMM(block, REG_TEMP, (uint64_t) uop->p);
+        base_reg = REG_TEMP;
+        offset   = 0;
+    }
     if ((uop->imm_data == 8) && (REG_IS_Q(src_size) || REG_IS_D(src_size)))
-        host_arm64_STR_IMM_F64(block, src_reg, REG_TEMP, 0);
+        host_arm64_STR_IMM_F64(block, src_reg, base_reg, offset);
     else if ((uop->imm_data == 4) && REG_IS_L(src_size))
-        host_arm64_STR_IMM_W(block, src_reg, REG_TEMP, 0);
+        host_arm64_STR_IMM_W(block, src_reg, base_reg, offset);
     else if ((uop->imm_data == 2) && REG_IS_L(src_size))
-        host_arm64_STRH_IMM(block, src_reg, REG_TEMP, 0);
+        host_arm64_STRH_IMM(block, src_reg, base_reg, offset);
     else if ((uop->imm_data == 1) && REG_IS_L(src_size))
-        host_arm64_STRB_IMM(block, src_reg, REG_TEMP, 0);
+        host_arm64_STRB_IMM(block, src_reg, base_reg, offset);
     else
         fatal("STORE_PTR_REG %02x %i\n", uop->src_reg_a_real, (int) uop->imm_data);
 

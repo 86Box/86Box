@@ -231,6 +231,9 @@ int  codegen_flags_jcc_read(ir_data_t *ir, int flag);
 /*The instruction is #UD; returns the handler's -1*/
 uint32_t codegen_ud(ir_data_t *ir);
 
+/*MMX register reg written: its sign and exponent for the softfloat FPU*/
+void codegen_mmx_written(ir_data_t *ir, int reg);
+
 int codegen_can_unroll_full(codeblock_t *block, ir_data_t *ir, uint32_t next_pc, uint32_t dest_addr);
 static inline int
 codegen_can_unroll(codeblock_t *block, ir_data_t *ir, uint32_t next_pc, uint32_t dest_addr)
