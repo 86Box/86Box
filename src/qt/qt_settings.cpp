@@ -207,6 +207,13 @@ Settings::Settings(QWidget *parent, int layout)
         connect(back, &QPushButton::clicked, this, [this] {
             showPage(directPage >= 0 ? directPage : PAGE_EXPANSION);
         });
+        // The device tree lists what these pages hold: ports, drives, input devices, PC Cards.
+        if (treeMode) {
+            ensurePage(PAGE_HARDDISKS);
+            ensurePage(PAGE_INPUT);
+            ensurePage(PAGE_STORAGE);
+            ensurePage(PAGE_OTHER);
+        }
         showPage(PAGE_EXPANSION);
     } else {
         showFirstPage();

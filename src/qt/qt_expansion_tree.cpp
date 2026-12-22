@@ -8,8 +8,9 @@
  *
  *          Device tree view of the Expansion settings.
  *
- *          Like the Device Manager of Windows, the same devices can be
- *          shown by connection (what is plugged into what) or by type.
+ *          Inspired by the Device Manager of Windows: the same devices
+ *          can be shown by connection (what is plugged into what) or by
+ *          category.
  *
  * Authors: lotarkiss, <144259980+lotarkiss@users.noreply.github.com>
  *
@@ -17,13 +18,15 @@
  */
 #include "qt_expansion_tree.hpp"
 
-#include <QButtonGroup>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QLabel>
 #include <QMap>
 #include <QPersistentModelIndex>
-#include <QRadioButton>
 #include <QSet>
+#include <QStyle>
 #include <QTreeWidget>
 #include <QTimer>
 #include <QTreeWidgetItemIterator>
@@ -32,8 +35,9 @@
 namespace Expansion {
 
 namespace {
-    constexpr int BoardRole = Qt::UserRole;
-    constexpr int RowRole   = Qt::UserRole + 1;
+    constexpr int BoardRole    = Qt::UserRole;
+    constexpr int RowRole      = Qt::UserRole + 1;
+    constexpr int CategoryRole = Qt::UserRole + 2; // On the category headings.
 }
 
 DeviceTree::DeviceTree(QWidget *parent)
@@ -43,17 +47,15 @@ DeviceTree::DeviceTree(QWidget *parent)
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
 
-    auto *bar          = new QHBoxLayout;
-    auto *byConnection = new QRadioButton(tr("Devices by &connection"));
-    auto *byType       = new QRadioButton(tr("Devices by &type"));
-    byConnection->setObjectName("expansionTreeByConnection");
-    byType->setObjectName("expansionTreeByType");
-    byConnection->setChecked(true);
-    views = new QButtonGroup(this);
-    views->addButton(byConnection, int(View::Connection));
-    views->addButton(byType, int(View::Type));
-    bar->addWidget(byConnection);
-    bar->addWidget(byType);
+    auto *bar   = new QHBoxLayout;
+    auto *label = new QLabel(tr("&View:"));
+    auto *views = new QComboBox;
+    views->setObjectName("expansionTreeView");
+    views->addItem(tr("Connections"), int(View::Connection));
+    views->addItem(tr("Categories"), int(View::Type));
+    label->setBuddy(views);
+    bar->addWidget(label);
+    bar->addWidget(views);
     bar->addStretch();
     layout->addLayout(bar);
 
@@ -64,12 +66,24 @@ DeviceTree::DeviceTree(QWidget *parent)
     tree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     tree->setUniformRowHeights(true);
     tree->setContextMenuPolicy(Qt::CustomContextMenu);
+    tree->setExpandsOnDoubleClick(false); // See activate.
     layout->addWidget(tree, 1);
 
-    connect(views, &QButtonGroup::idClicked, this, [this](int id) {
-        if (View(id) == view)
-            return;
-        view = View(id);
+    /* Below the tree: the receiver's buttons on the left, the filter on
+       the right. */
+    footerRow       = new QHBoxLayout;
+    auto *hideEmpty = new QCheckBox(tr("&Hide empty slots"));
+    hideEmpty->setObjectName("expansionTreeHideEmpty");
+    footerRow->addStretch();
+    footerRow->addWidget(hideEmpty);
+    layout->addLayout(footerRow);
+
+    connect(views, qOverload<int>(&QComboBox::currentIndexChanged), this, [this, views](int index) {
+        view = View(views->itemData(index).toInt());
+        rebuild();
+    });
+    connect(hideEmpty, &QCheckBox::toggled, this, [this](bool checked) {
+        hidingEmpty = checked;
         rebuild();
     });
     connect(tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
@@ -84,16 +98,12 @@ DeviceTree::DeviceTree(QWidget *parent)
         });
     });
     connect(tree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *item) {
-        const int row = item ? item->data(0, RowRole).toInt() : -1;
-        if (row < 0 || !activate)
+        if (!item)
             return;
-        const int board = item->data(0, BoardRole).toInt();
-        QTimer::singleShot(0, this, [this, board, row] {
-            const auto *selected = tree->currentItem();
-            if (selected && selected->data(0, BoardRole).toInt() == board &&
-                selected->data(0, RowRole).toInt() == row)
-                activate(board, row);
-        });
+        const int board = item->data(0, BoardRole).toInt(), row = item->data(0, RowRole).toInt();
+        /* A node that opens nothing opens or closes instead. */
+        if (!activate || !activate(board, row))
+            item->setExpanded(!item->isExpanded());
     });
     connect(tree, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
         auto *item = tree->itemAt(pos);
@@ -133,8 +143,12 @@ DeviceTree::addItem(QTreeWidgetItem *parent, const TreeEntry &entry, const QStri
     item->setText(1, value);
     item->setData(0, BoardRole, entry.board);
     item->setData(0, RowRole, entry.row);
-    if (entry.empty)
+    /* An empty slot or socket is greyed, so what the machine holds stands out. */
+    if (entry.empty) {
+        const int size = style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, tree);
+        item->setIcon(0, QIcon(entry.icon.pixmap(QSize(size, size), devicePixelRatioF(), QIcon::Disabled)));
         item->setForeground(1, palette().brush(QPalette::Disabled, QPalette::Text));
+    }
     return item;
 }
 
@@ -178,6 +192,11 @@ DeviceTree::buildConnection()
     QVector<QTreeWidgetItem *> items;
     items.reserve(entries.size());
     for (const auto &entry : entries) {
+        /* An empty slot holds nothing, so hiding it hides no other node. */
+        if (hidingEmpty && entry.empty) {
+            items.append(nullptr);
+            continue;
+        }
         auto *parent = entry.parent >= 0 && entry.parent < items.size() ? items[entry.parent] : nullptr;
         items.append(addItem(parent, entry, entry.name, entry.value));
     }
@@ -187,7 +206,7 @@ void
 DeviceTree::buildType()
 {
     tree->setHeaderLabels({ tr("Device"), tr("Location") });
-    /* Categories and the devices in them sorted by name, as Windows does. */
+    /* Categories and the devices in them, sorted by name. */
     QMap<QString, QTreeWidgetItem *> categories;
     for (const auto &entry : entries) {
         if (entry.category.isEmpty() || entry.empty)
@@ -198,18 +217,62 @@ DeviceTree::buildType()
             group.row  = -2 - int(categories.size());
             group.icon = entry.categoryIcon.isNull() ? entry.icon : entry.categoryIcon;
             heading    = addItem(nullptr, group, entry.category, { });
+            heading->setData(0, CategoryRole, entry.category);
         }
-        /* A device on a secondary board names the card it is on. */
-        QString location = entry.name;
-        if (entry.parent >= 0 && entry.parent < entries.size() && entries[entry.parent].parent >= 0) {
-            const auto &host = entries[entry.parent];
-            location = tr("%1 on %2").arg(entry.name, host.value.isEmpty() ? host.name : host.value);
-        }
-        addItem(heading, entry, entry.value, location);
+        addItem(heading, entry, displayName(entry), location(entry));
     }
     tree->sortItems(0, Qt::AscendingOrder);
     for (auto *heading : categories)
         heading->sortChildren(0, Qt::AscendingOrder);
+}
+
+/* Where a device is plugged in: its connector, the bus that is on, and
+   the card that carries it, if any, e.g. "Slot 2 · PCI bus on DEC 21150". */
+QString
+DeviceTree::location(const TreeEntry &entry) const
+{
+    QString where = entry.name;
+    int     up    = entry.parent;
+    /* A device known by its role alone is placed by its bus. */
+    if (displayName(entry) == entry.name && up >= 0 && up < entries.size() && entries[up].parent >= 0) {
+        where = entries[up].name;
+        up    = entries[up].parent;
+    } else if (up >= 0 && up < entries.size() && entries[up].category.isEmpty() && entries[up].parent >= 0) {
+        where = tr("%1 · %2").arg(where, entries[up].name);
+        up    = entries[up].parent;
+    }
+    for (; up >= 0 && up < entries.size(); up = entries[up].parent) {
+        if (!entries[up].category.isEmpty() && !entries[up].empty)
+            return tr("%1 on %2").arg(where, displayName(entries[up]));
+    }
+    return where;
+}
+
+bool
+DeviceTree::current(int &board, int &row) const
+{
+    const auto *item = tree->currentItem();
+    if (!item)
+        return false;
+    board = item->data(0, BoardRole).toInt();
+    row   = item->data(0, RowRole).toInt();
+    return true;
+}
+
+QString
+DeviceTree::currentCategory() const
+{
+    const auto *item = tree->currentItem();
+    return item ? item->data(0, CategoryRole).toString() : QString();
+}
+
+/* A device by its name, or by its role if it has none, e.g. a bridge. */
+QString
+DeviceTree::displayName(const TreeEntry &entry)
+{
+    if (!entry.typeName.isEmpty())
+        return entry.typeName;
+    return entry.value.isEmpty() ? entry.name : entry.value;
 }
 
 void

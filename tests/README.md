@@ -32,6 +32,19 @@ It exercises the EV-178 controller probe, translation banks, backfill and
 installed-memory limits, and EV-158A EMS allocation, with stubbed memory
 mappings and I/O registration. It does not boot DOS or run Everex software.
 
+# Device tree of the settings
+
+Build `expansion_tree_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^ExpansionTree$' --output-on-failure`.
+It checks the tree widget with a sample board.
+The optional `qt/qt_expansion_tree_smoke.py --emulator build/src/86Box --roms
+path/to/roms` runs the real Settings dialog, on Linux with Qt 6 as shared
+libraries: it selects and opens every node of a few
+machines, with cards behind a PCI bridge, an ISA riser and an IBM 5161, and
+closes the dialog. `--all` also switches through every machine (a minute or two).
+It is not part of `ctest`, as it needs ROMs. It does not save settings or
+start a machine.
+
 # Creative GamePad protocol
 
 Build `joystick_cobra_tests` with `BUILD_TESTING=ON`, then run

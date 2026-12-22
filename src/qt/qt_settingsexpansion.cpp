@@ -2651,6 +2651,7 @@ SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settin
     auto *sysLayout = new QVBoxLayout(systemActions);
     sysLayout->setContentsMargins(0, 4, 0, 0);
     auto *sysMachine = new QPushButton(settingsIcon("machine"), tr("Machine…"));
+    sysMachine->setObjectName("expansionMachine");
     connect(sysMachine, &QPushButton::clicked, this, [this] { settings->openPageDialog(Settings::PAGE_MACHINE); });
     auto *sysDrives = new QPushButton(settingsIcon("hard_disk"), tr("Drives"));
     auto *drivesMenu = new QMenu(sysDrives);
@@ -2709,6 +2710,13 @@ const Expansion::Layout &SettingsExpansion::board() const
 int SettingsExpansion::currentRow() const
 {
     return preview->selected;
+}
+QVector<int> SettingsExpansion::memoryCapacities() const
+{
+    return Expansion::Memory::populate(layout, machine, preview->cpuPackage,
+                                       settings->machine->currentRamKiB(),
+                                       machine_get_max_ram(settings->currentMachine()),
+                                       preview->memoryHints, preview->memoryConfig).capacityKiB;
 }
 QByteArray SettingsExpansion::section() const
 {

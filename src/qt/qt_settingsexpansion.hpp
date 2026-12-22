@@ -66,6 +66,7 @@ private:
     QPushButton *configuration(int row) const;
     const Expansion::Layout &board() const;
     int currentRow() const;
+    QVector<int> memoryCapacities() const; // KiB by component of the motherboard.
     int hostSlot() const;
     bool fixedBridgeActive() const;
     QString boardName() const;

@@ -22,7 +22,7 @@
 
 #include <functional>
 
-class QButtonGroup;
+class QHBoxLayout;
 class QTreeWidget;
 class QTreeWidgetItem;
 
@@ -40,11 +40,12 @@ struct TreeEntry {
     QString name;     // The connector or role, e.g. "Slot 3 · 32-bit PCI".
     QString value;    // What is installed there, e.g. the card's name.
     QString category; // Device type for the type view; empty if not a device.
+    QString typeName; // Its name in the type view, if not the value.
     QIcon   categoryIcon;
     bool    empty = false;
 };
 
-/* The device manager: the same entries shown by connection or by type. */
+/* The device tree: the same entries shown by connection or by category. */
 class DeviceTree : public QWidget {
     Q_OBJECT
 
@@ -58,9 +59,19 @@ public:
     void setEntries(const QVector<TreeEntry> &entries);
     /* Select the node for this board and row without calling navigate. */
     void select(int board, int row);
+    /* The board and row of the selected node, if any. */
+    bool current(int &board, int &row) const;
+    /* The category of the selected heading in the category view. */
+    QString currentCategory() const;
+    /* The row below the tree, for the receiver's buttons. */
+    QHBoxLayout *footer() const { return footerRow; }
 
+    /* A node was selected, or double-clicked: called for every node.
+       activate returns whether it opens something for the node, and does
+       that later, as it may rebuild the tree; otherwise the node opens or
+       closes. The context menu is only asked for the rows from 0 up. */
     std::function<void(int board, int row)>                          navigate;
-    std::function<void(int board, int row)>                          activate;
+    std::function<bool(int board, int row)>                          activate;
     std::function<void(int board, int row, const QPoint &globalPos)> contextMenu;
 
 private:
@@ -70,13 +81,16 @@ private:
     QTreeWidgetItem *addItem(QTreeWidgetItem *parent, const TreeEntry &entry, const QString &name,
                              const QString &value);
     QTreeWidgetItem *find(int board, int row) const;
+    QString          location(const TreeEntry &entry) const;
+    static QString   displayName(const TreeEntry &entry);
     static QString   key(const QTreeWidgetItem *item);
 
     QTreeWidget       *tree;
-    QButtonGroup      *views;
+    QHBoxLayout       *footerRow;
     QVector<TreeEntry> entries;
-    View               view     = View::Connection;
-    bool               updating = false;
+    View               view        = View::Connection;
+    bool               updating    = false;
+    bool               hidingEmpty = false;
 };
 
 }

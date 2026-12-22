@@ -59,6 +59,7 @@ controllerAvailable(int machineId, int c)
 SettingsPcmcia::SettingsPcmcia(QWidget *parent)
     : QWidget(parent)
 {
+    setObjectName("tabPcmcia");
     auto *layout = new QVBoxLayout(this);
 
     /* The PC Card bridge: none, one of pcmcia.c's controllers, each
@@ -66,6 +67,7 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
     auto *ctlRow = new QHBoxLayout;
     auto *ctlLabel = new QLabel(tr("PC Card bridge:"));
     controller          = new QComboBox;
+    controller->setObjectName("comboBoxPcmciaController");
     controllerConfigure = new QPushButton(tr("Configure"));
     controller->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     controller->setToolTip(tr("An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, "

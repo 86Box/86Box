@@ -1,0 +1,275 @@
+/*
+ * 86Box    Device tree view checks.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include "qt_expansion_tree.hpp"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDebug>
+#include <QImage>
+#include <QPixmap>
+#include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
+
+using namespace Expansion;
+
+namespace {
+
+QIcon
+swatch(Qt::GlobalColor color)
+{
+    QPixmap pixmap(16, 16);
+    pixmap.fill(color);
+    return QIcon(pixmap);
+}
+
+/* A board with what the binding gives: a bus with its host bridge, a card,
+   an empty slot and a bridge card with a bus of its own, a SCSI card there
+   with a drive, an onboard controller with a drive, and a port. */
+QVector<TreeEntry>
+sample()
+{
+    QVector<TreeEntry> list;
+    auto               add = [&list](int board, int row, int parent, const QString &name, const QString &value,
+                                     const QString &category = { }, bool empty = false) {
+        TreeEntry entry;
+        entry.board    = board;
+        entry.row      = row;
+        entry.parent   = parent;
+        entry.icon     = swatch(empty ? Qt::green : Qt::red);
+        entry.name     = name;
+        entry.value    = value;
+        entry.category = category;
+        entry.empty    = empty;
+        list.append(entry);
+        return int(list.size()) - 1;
+    };
+    const int root = add(0, -1, -1, "Test board", { });
+    const int pci  = add(0, -1000, root, "PCI bus", "32-bit PCI");
+    add(0, -1001, pci, "Host bridge", "Intel 430VX", "Buses and bridges");
+    add(0, 2, pci, "Slot 1", "S3 ViRGE", "Display");
+    add(0, 3, pci, "Slot 2", "Empty", { }, true);
+    const int bridge = add(0, 4, pci, "Slot 3", "DEC 21150", "Buses and bridges");
+    const int child  = add(1, -1100, bridge, "PCI bus", "32-bit PCI");
+    const int scsi   = add(1, 2, child, "Slot 2", "AMD 53c974", "Storage controllers");
+    add(0, -100001, scsi, "SCSI 0:03", "CD-ROM", "CD-ROM drives");
+    const int fdc = add(0, -100002, pci, "Onboard controller (FDC 0)", { }, "Storage controllers");
+    add(0, -100003, fdc, "FDC 0:1", "5.25\" 360k", "Floppy drives");
+    add(0, -100004, pci, "COM1", "None");
+    return list;
+}
+
+struct Fixture {
+    DeviceTree   tree;
+    QTreeWidget *widget;
+    QComboBox   *views;
+    QCheckBox   *hideEmpty;
+
+    Fixture()
+    {
+        widget    = tree.findChild<QTreeWidget *>("expansionTree");
+        views     = tree.findChild<QComboBox *>("expansionTreeView");
+        hideEmpty = tree.findChild<QCheckBox *>("expansionTreeHideEmpty");
+        tree.setEntries(sample());
+    }
+    bool valid() const { return widget && views && hideEmpty; }
+
+    QTreeWidgetItem *item(int board, int row) const
+    {
+        for (QTreeWidgetItemIterator it(widget); *it; ++it) {
+            if ((*it)->data(0, Qt::UserRole).toInt() == board && (*it)->data(0, Qt::UserRole + 1).toInt() == row)
+                return *it;
+        }
+        return nullptr;
+    }
+    QTreeWidgetItem *named(const QString &text) const
+    {
+        for (QTreeWidgetItemIterator it(widget); *it; ++it) {
+            if ((*it)->text(0) == text)
+                return *it;
+        }
+        return nullptr;
+    }
+    int count() const
+    {
+        int n = 0;
+        for (QTreeWidgetItemIterator it(widget); *it; ++it)
+            n++;
+        return n;
+    }
+};
+
+bool
+fail(const char *what)
+{
+    qWarning() << "Device tree:" << what;
+    return false;
+}
+
+/* Each entry under the one it is connected to, the empty slot greyed. */
+bool
+checkConnections()
+{
+    Fixture f;
+    if (!f.valid())
+        return fail("missing view list, tree or filter");
+    if (f.widget->topLevelItemCount() != 1 || f.count() != sample().size())
+        return fail("connection view does not hold every entry once");
+    auto *cd = f.item(0, -100001);
+    if (!cd || !cd->parent() || cd->parent()->text(1) != "AMD 53c974" || cd->parent()->parent()->text(0) != "PCI bus"
+        || cd->parent()->parent()->parent()->text(1) != "DEC 21150")
+        return fail("drive not under its card, its bus and the bridge");
+    const auto *empty = f.item(0, 3);
+    const auto *card  = f.item(0, 2);
+    auto        color = [](const QTreeWidgetItem *item) { return item->icon(0).pixmap(16, 16).toImage().pixelColor(8, 8); };
+    if (!empty || !card || color(empty) == QColor(Qt::green) || color(card) != QColor(Qt::red))
+        return fail("empty slot icon not greyed, or a card's greyed");
+    if (empty->foreground(1).style() == Qt::NoBrush || card->foreground(1).style() != Qt::NoBrush)
+        return fail("empty slot text not greyed, or a card's greyed");
+    return true;
+}
+
+/* Hiding empty slots takes those alone, and brings them back. */
+bool
+checkHideEmpty()
+{
+    Fixture   f;
+    const int all = f.count();
+    f.hideEmpty->setChecked(true);
+    if (f.item(0, 3) || f.count() != all - 1 || !f.item(0, -100004))
+        return fail("hiding empty slots hides other rows");
+    f.hideEmpty->setChecked(false);
+    if (!f.item(0, 3) || f.count() != all)
+        return fail("empty slots do not come back");
+    return true;
+}
+
+/* The category view: devices only, sorted, each with where it sits. */
+bool
+checkCategories()
+{
+    Fixture f;
+    f.views->setCurrentIndex(1);
+    const QStringList headings { "Buses and bridges", "CD-ROM drives", "Display", "Floppy drives", "Storage controllers" };
+    if (f.widget->topLevelItemCount() != headings.size())
+        return fail("wrong number of categories");
+    for (int i = 0; i < headings.size(); i++) {
+        if (f.widget->topLevelItem(i)->text(0) != headings[i])
+            return fail("categories not sorted by name");
+    }
+    if (f.item(0, 3) || f.item(0, -100004) || f.item(0, -1000))
+        return fail("empty slot, port or bus listed as a device");
+    const auto *storage = f.named("Storage controllers");
+    if (storage->childCount() != 2 || storage->child(0)->text(0) != "AMD 53c974")
+        return fail("devices not sorted in their category");
+    const struct {
+        const char *device;
+        const char *location;
+    } where[] = {
+        { "Intel 430VX",                "Host bridge · PCI bus"                 },
+        { "S3 ViRGE",                   "Slot 1 · PCI bus"                      },
+        { "AMD 53c974",                 "Slot 2 · PCI bus on DEC 21150"         },
+        { "CD-ROM",                     "SCSI 0:03 on AMD 53c974"               },
+        { "Onboard controller (FDC 0)", "PCI bus"                               },
+        { "5.25\" 360k",                "FDC 0:1 on Onboard controller (FDC 0)" },
+    };
+    for (const auto &w : where) {
+        const auto *item = f.named(w.device);
+        if (!item || item->text(1) != w.location) {
+            qWarning() << w.device << (item ? item->text(1) : QString()) << "expected" << w.location;
+            return fail("wrong location");
+        }
+    }
+    f.widget->setCurrentItem(f.named("Display"));
+    if (f.tree.currentCategory() != "Display")
+        return fail("selected heading gives no category");
+    f.widget->setCurrentItem(f.named("S3 ViRGE"));
+    if (!f.tree.currentCategory().isEmpty())
+        return fail("a device gives a category");
+    return true;
+}
+
+/* select() and rebuilding keep quiet; the user's choice is passed on. */
+bool
+checkSelection()
+{
+    Fixture    f;
+    QList<int> rows;
+    f.tree.navigate = [&rows](int, int row) { rows.append(row); };
+    int board = -1, row = -1;
+    f.tree.select(0, 2);
+    QCoreApplication::processEvents();
+    if (!f.tree.current(board, row) || board != 0 || row != 2 || !rows.isEmpty())
+        return fail("select() does not select quietly");
+
+    f.item(0, -1000)->setExpanded(false);
+    f.tree.setEntries(sample());
+    QCoreApplication::processEvents();
+    if (!f.tree.current(board, row) || row != 2 || f.item(0, -1000)->isExpanded() || !rows.isEmpty())
+        return fail("rebuilding loses the selection or a closed node");
+
+    f.views->setCurrentIndex(1);
+    if (!f.tree.current(board, row) || row != 2)
+        return fail("changing the view loses the selection");
+    f.views->setCurrentIndex(0);
+
+    f.widget->setCurrentItem(f.item(0, 4));
+    QCoreApplication::processEvents();
+    if (rows != QList<int> { 4 })
+        return fail("the user's selection is not passed on");
+    return true;
+}
+
+/* Double-click: what the receiver opens, or else the node opens or closes. */
+bool
+checkActivate()
+{
+    Fixture f;
+    auto   *bus     = f.item(0, -1000);
+    bool    opens   = false;
+    int     asked   = 0;
+    f.tree.activate = [&](int, int row) {
+        asked = row;
+        return opens;
+    };
+    const bool expanded = bus->isExpanded();
+    emit       f.widget->itemActivated(bus, 0);
+    if (asked != -1000 || bus->isExpanded() == expanded)
+        return fail("a node that opens nothing does not open or close");
+    opens = true;
+    emit f.widget->itemActivated(bus, 0);
+    if (bus->isExpanded() == expanded)
+        return fail("a node that opens something also opens or closes");
+    return true;
+}
+
+/* Switching views and the filter many times, with a selection. */
+bool
+checkSwitching()
+{
+    Fixture f;
+    f.tree.select(1, 2);
+    for (int i = 0; i < 50; i++) {
+        f.views->setCurrentIndex(i % 2);
+        f.hideEmpty->setChecked(i % 3 == 0);
+        f.tree.setEntries(sample());
+    }
+    int board = -1, row = -1;
+    return f.tree.current(board, row) && board == 1 && row == 2 ? true : fail("selection lost while switching");
+}
+
+}
+
+int
+main(int argc, char **argv)
+{
+    qputenv("QT_FORCE_STDERR_LOGGING", "1"); // Failures go to the test's output.
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+    QApplication app(argc, argv);
+    const bool   ok = checkConnections() && checkHideEmpty() && checkCategories() && checkSelection()
+        && checkActivate() && checkSwitching();
+    return ok ? 0 : 1;
+}
