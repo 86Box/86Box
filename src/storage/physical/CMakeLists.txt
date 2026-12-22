@@ -205,6 +205,12 @@ if(PS_STANDALONE)
     endif()
     install(FILES physical_storage.h physical_media.h physical_track.h physical_st412.h DESTINATION include)
 endif()
-include(GNUInstallDirs)
-install(TARGETS physical_storage RUNTIME DESTINATION .
-    LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}" ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+if(APPLE AND CMAKE_MACOSX_BUNDLE AND NOT PS_STANDALONE)
+    # BundleUtilities must be able to resolve this dependency before Qt adds its rpath.
+    set_target_properties(physical_storage PROPERTIES INSTALL_NAME_DIR "@executable_path/../Frameworks")
+    install(TARGETS physical_storage LIBRARY DESTINATION "86Box.app/Contents/Frameworks")
+else()
+    include(GNUInstallDirs)
+    install(TARGETS physical_storage RUNTIME DESTINATION .
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}" ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+endif()
