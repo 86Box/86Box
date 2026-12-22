@@ -1543,7 +1543,9 @@ typedef struct hid_tablet_t {
     hid_idle_t idle;
     uint8_t    cur[HID_TABLET_REPORT];  /* the latest state */
     uint8_t    sent[HID_TABLET_REPORT]; /* the last report on the interrupt pipe */
-    int        sent_valid;              /* 0 = no report sent yet in this configuration */
+    double     host_x;                  /* the host position cur was made from */
+    double     host_y;
+    int        host_valid;              /* 0 = no host position taken yet */
 } hid_tablet_t;
 
 /* Converts a host position (0..1 across the guest screen) to a logical
@@ -1578,7 +1580,9 @@ hid_tablet_axis(double a, int size)
 /* Samples the host pointer into cur. Host input counts only in tablet mode;
    in mouse mode cur keeps its last value. With take set, a button pressed
    and released since the last take still shows as pressed, and the wheel
-   motion is consumed. */
+   motion is consumed. The position is only converted when the host pointer
+   has moved: the conversion depends on the screen size, so a mode change
+   alone would otherwise look like movement. */
 static void
 hid_tablet_sample(hid_tablet_t *dev, int take)
 {
@@ -1595,22 +1599,34 @@ hid_tablet_sample(hid_tablet_t *dev, int take)
 
     mouse_get_abs_coords(&x, &y);
 
-    /* The monitor the host pointer is over; the Qt UI stores its index + 1,
-       and 0 when the pointer is over none. Fall back to the first. */
-    m = mouse_get_input_monitor();
-    if (!m)
-        m = video_primary_monitor;
+    if (!dev->host_valid || (x != dev->host_x) || (y != dev->host_y)) {
+        dev->host_x     = x;
+        dev->host_y     = y;
+        dev->host_valid = 1;
 
-    /* With overscan shown, the image adds a border of half the overscan on
-       each side of the active display: the guest's screen is the inner
-       xsize by ysize. */
-    if (enable_overscan && (m->mon_xsize > 0) && (m->mon_ysize > 0)) {
-        x = (x * (m->mon_xsize + m->mon_overscan_x) - (m->mon_overscan_x / 2.0)) / m->mon_xsize;
-        y = (y * (m->mon_ysize + m->mon_overscan_y) - (m->mon_overscan_y / 2.0)) / m->mon_ysize;
+        /* The monitor the host pointer is over; the Qt UI stores its index + 1,
+           and 0 when the pointer is over none. Fall back to the first. */
+        m = mouse_get_input_monitor();
+        if (!m)
+            m = video_primary_monitor;
+
+        /* With overscan shown, the image adds a border of half the overscan on
+           each side of the active display: the guest's screen is the inner
+           xsize by ysize. */
+        if (enable_overscan && (m->mon_xsize > 0) && (m->mon_ysize > 0)) {
+            x = (x * (m->mon_xsize + m->mon_overscan_x) - (m->mon_overscan_x / 2.0)) / m->mon_xsize;
+            y = (y * (m->mon_ysize + m->mon_overscan_y) - (m->mon_overscan_y / 2.0)) / m->mon_ysize;
+        }
+
+        vx = hid_tablet_axis(x, m->mon_xsize);
+        vy = hid_tablet_axis(y, m->mon_ysize);
+
+        dev->cur[1] = vx & 0xff;
+        dev->cur[2] = vx >> 8;
+        dev->cur[3] = vy & 0xff;
+        dev->cur[4] = vy >> 8;
     }
 
-    vx = hid_tablet_axis(x, m->mon_xsize);
-    vy = hid_tablet_axis(y, m->mon_ysize);
     b  = tablet_get_buttons_ex();
     dz = 0;
     if (take) {
@@ -1622,10 +1638,6 @@ hid_tablet_sample(hid_tablet_t *dev, int take)
     /* Host bits 0-2 are left, right, middle: Buttons 1-3, primary,
        secondary, tertiary (HID Usage Tables 1.12 s12, p. 67 / PDF 69). */
     dev->cur[0] = b & 0x07;
-    dev->cur[1] = vx & 0xff;
-    dev->cur[2] = vx >> 8;
-    dev->cur[3] = vy & 0xff;
-    dev->cur[4] = vy >> 8;
     dev->cur[5] = (uint8_t) dz;
 }
 
@@ -1702,10 +1714,9 @@ hid_tablet_control(usb_dev_t *usb, const uint8_t *setup, uint8_t *data)
     return USB_DATA_STALL;
 }
 
-/* Interrupt IN. In tablet mode: a report when the state changed or when none
-   was sent yet in this configuration. In either mode: the current state
-   again once the idle period has run out (HID 1.11 s7.2.4, p. 53 / PDF 63).
-   Otherwise NAK. */
+/* Interrupt IN. In tablet mode: a report when the state changed. In either
+   mode: the current state again once the idle period has run out (HID 1.11
+   s7.2.4, p. 53 / PDF 63). Otherwise NAK. */
 static int
 hid_tablet_data_in(usb_dev_t *usb, UNUSED(int ep), uint8_t *buf, UNUSED(int maxlen))
 {
@@ -1713,10 +1724,8 @@ hid_tablet_data_in(usb_dev_t *usb, UNUSED(int ep), uint8_t *buf, UNUSED(int maxl
 
     hid_tablet_sample(dev, 1);
 
-    if (((mouse_input_mode >= 1) && (!dev->sent_valid || memcmp(dev->cur, dev->sent, HID_TABLET_REPORT))) ||
-        hid_idle_due(&dev->idle)) {
+    if (((mouse_input_mode >= 1) && memcmp(dev->cur, dev->sent, HID_TABLET_REPORT)) || hid_idle_due(&dev->idle)) {
         memcpy(dev->sent, dev->cur, HID_TABLET_REPORT);
-        dev->sent_valid = 1;
         memcpy(buf, dev->cur, HID_TABLET_REPORT);
         /* The wheel is relative: a delta goes out once and an idle repeat
            carries 0. Clearing it in sent too makes any later nonzero delta
@@ -1730,12 +1739,18 @@ hid_tablet_data_in(usb_dev_t *usb, UNUSED(int ep), uint8_t *buf, UNUSED(int maxl
     return USB_DATA_NAK;
 }
 
+/* The state at this point counts as sent, so that the first report waits for
+   the user. The VMOUSE driver of Windows 98 scales each position by the width
+   of the display, which is 0 until the display driver is up, and a report
+   before that ends in a divide error. */
 static void
 hid_tablet_configured(usb_dev_t *usb, UNUSED(int config))
 {
     hid_tablet_t *dev = (hid_tablet_t *) usb->priv;
 
-    dev->sent_valid = 0;
+    hid_tablet_sample(dev, 1); /* drops clicks and wheel motion from before */
+    hid_tablet_sample(dev, 0);
+    memcpy(dev->sent, dev->cur, HID_TABLET_REPORT);
 }
 
 static void
@@ -1747,7 +1762,6 @@ hid_tablet_reset(usb_dev_t *usb)
        1.11 s7.2.4, p. 53 / PDF 63). */
     dev->idle.rate    = 0;
     dev->idle.pending = 0;
-    dev->sent_valid   = 0;
 }
 
 static const usb_dev_ops_t hid_tablet_ops = {
