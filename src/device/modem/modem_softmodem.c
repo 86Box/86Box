@@ -1827,16 +1827,18 @@ softmodem_sample(modem_softmodem_t *sm, int16_t tx_sample,
 void
 softmodem_reset(modem_softmodem_t *sm)
 {
+    int early_rx_count;
+
     if (!sm)
         return;
     sm->off_hook  = false;
     sm->gpo_state = 0;
+
+    /* A caller who is still ringing stays on the line. Drivers reset the
+       modem when Windows opens it, which can be in the middle of a ring. */
+    early_rx_count = sm->incoming_ringing ? sm->early_rx_count : 0;
     sm_hangup(sm);
-    if (sm->waitingclientsocket != (SOCKET) -1) {
-        plat_netsocket_close(sm->waitingclientsocket);
-        sm->waitingclientsocket = (SOCKET) -1;
-    }
-    sm->incoming_ringing = false;
+    sm->early_rx_count = early_rx_count;
     sm_init_resamplers(sm);
 }
 
