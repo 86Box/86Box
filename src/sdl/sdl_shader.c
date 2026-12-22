@@ -323,6 +323,25 @@ apply_config_overrides(GLuint program, const char *shader_name, const char *sour
     }
 }
 
+void
+sdl_shader_set_hints(void)
+{
+#ifdef _WIN32
+    /* The GL calls here and in the ImGui backend are linked to ANGLE's
+       libGLESv2, so the context has to come from ANGLE too. By default SDL
+       uses the display driver's own ES profile, through WGL, if it has one. */
+    SDL_SetHint(SDL_HINT_OPENGL_ES_DRIVER, "1");
+#endif
+}
+
+void
+sdl_shader_set_attributes(void)
+{
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+}
+
 int
 sdl_shader_init(SDL_Window *win, const char *shader_path)
 {
@@ -362,10 +381,6 @@ sdl_shader_init(SDL_Window *win, const char *shader_path)
         if (need_set_fs)
             SDLCompat_SetWindowFullscreen(win, true, true);
     }
-
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
 
     gl_ctx = SDL_GL_CreateContext(win);
     if (!gl_ctx) {
@@ -622,10 +637,6 @@ static const char *pt_frag_src =
 int
 sdl_shader_init_passthrough(SDL_Window *win)
 {
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-
     gl_ctx = SDL_GL_CreateContext(win);
     if (!gl_ctx) {
         fprintf(stderr, "SDL Shader passthrough: GL context failed: %s\n", SDL_GetError());

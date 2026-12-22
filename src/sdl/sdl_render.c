@@ -646,6 +646,10 @@ sdl_init_common(int flags)
     SDLCompat_GetVersion(&ver_major, &ver_minor, &ver_patch);
     fprintf(stderr, "SDL: version %d.%d.%d\n", ver_major, ver_minor, ver_patch);
 
+#ifdef USE_SDL_SHADER_PIPELINE
+    sdl_shader_set_hints();
+#endif
+
     /* Initialize the SDL system. */
     if (!SDLCompat_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL: initialization failed (%s)\n", SDL_GetError());
@@ -667,6 +671,10 @@ sdl_init_common(int flags)
 
     /* Wayland doesn't let clients place their windows. */
     use_window_pos = (strncasecmp(SDL_GetCurrentVideoDriver(), "wayland", 7) != 0) && window_remember;
+
+#ifdef USE_SDL_SHADER_PIPELINE
+    sdl_shader_set_attributes();
+#endif
 
     sdl_mutex = SDL_CreateMutex();
     sdl_win   = SDLCompat_CreateWindow("86Box",

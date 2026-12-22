@@ -75,15 +75,13 @@ private slots:
     void on_comboBoxCom4_currentIndexChanged(int index);
     void on_pushButtonConfigureCom4_clicked();
 
-    void on_checkBoxSerial1_stateChanged(int state);
-    void on_checkBoxSerial2_stateChanged(int state);
-    void on_checkBoxSerial3_stateChanged(int state);
-    void on_checkBoxSerial4_stateChanged(int state);
-
 private:
     Ui::SettingsPorts *ui;
     const bool         expansionMode;
-    int                machineId = 0;
+    int                machineId             = 0;
+    int                preferredSerialBoard  = -1;
+    int                requestedComPorts     = 0;
+    int                comPortsUsingDefaults = 0;
 
     class PortList;
     PortList *lptList = nullptr;

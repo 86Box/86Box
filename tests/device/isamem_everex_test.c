@@ -32,6 +32,7 @@ device_get_config_int(const char *name)
 int device_get_config_hex16(const char *name) { CHECK(!strcmp(name, "base")); return cfg_base; }
 void *log_open(const char *name) { (void) name; return NULL; }
 void log_close(void *priv) { (void) priv; }
+void log_out(void *priv, const char *fmt, va_list ap) { (void) priv; (void) fmt; (void) ap; }
 void log_warning(void *priv, const char *fmt, ...) { (void) priv; (void) fmt; }
 void fatal(UNUSED(const char *fmt), ...) { abort(); }
 int device_get_instance(void) { return 1; }
@@ -188,12 +189,21 @@ main(void)
     CHECK(found == 128);
     close_ev178(dev);
 
+    cfg_conv = 0;
+    cfg_ext = 0;
+    cfg_size = 2048;
+    dev = everex_init(&ev178_device);
+    CHECK(dev->conv.active && dev->conv.addr == 0 && dev->conv.size == (640u << 10));
+    close_ev178(dev);
+
     cfg_base = 0x258;
-    cfg_conv = cfg_ext = 0;
+    cfg_conv = -1;
+    cfg_ext = 0;
     cfg_size = 16384;
     dev = everex_init(&ev178_device);
     CHECK(installed_base == 0x33a0 && dev->ram_size == (8192u << 10));
     /* With no linear memory EMM must skip, not enter, its base-fill loop. */
+    CHECK(!dev->conv.active);
     CHECK((test_inb(13) & 0xfe) == 0 && ((test_inb(14) >> 1) * 8) > 40);
     CHECK(read_eeprom_word(2) == 3);
     close_ev178(dev);
@@ -219,19 +229,62 @@ main(void)
     CHECK(!dev->set[0].win[0].active);
     everex_close(dev);
 
-    /* A 10 MB board can reserve whole 2 MB blocks before its EMS ports. */
-    cfg_size = 10240;
-    cfg_ext_start = 1024;
-    cfg_ext = 2304;
+    /* Scanning EMS must not write through to conventional backfill. */
+    cfg_size = 8192;
+    cfg_conv = 256;
     dev = everex_init(&ev158a_device);
-    CHECK(dev->nsets == 4 && dev->ems_page_offset == 128);
-    CHECK(dev->set[0].base == 0x258 && dev->set[3].base == 0x2b8);
-    ev158_out(0x258, 0x90, dev);
-    CHECK(dev->set[0].win[0].ptr == dev->ram + (2304u << 10));
-    ev158_out(0x268, 0x80, dev);
-    CHECK(dev->set[1].win[0].ptr == dev->ram + (4096u << 10));
+    CHECK(dev->conv.active && dev->conv.size == (384u << 10));
+    CHECK(dev->nsets == 4);
+    memset(dev->ram, 0x5a, dev->conv.size);
+    found = 0;
+    for (int s = 0; s < dev->nsets; s++) {
+        for (int page = 0; page < 128; page++) {
+            ev158_out(dev->set[s].base, 0x80 | page, dev);
+            ev_win_t *win = &dev->set[s].win[0];
+            if (win->active) {
+                CHECK(win->ptr == dev->ram + dev->conv.size + found * EV_PG);
+                ev_writeb(win->addr, 0xa5, win);
+                found++;
+            }
+        }
+    }
+    CHECK(found == 488);
+    for (uint32_t i = 0; i < dev->conv.size; i++)
+        CHECK(dev->ram[i] == 0x5a);
     everex_close(dev);
 
+    /* A partial linear page cannot also be mapped as EMS. */
+    cfg_size = 2048;
+    cfg_conv = -1;
+    cfg_ext_start = 1024;
+    cfg_ext = 1;
+    dev = everex_init(&ev158a_device);
+    ev158_out(0x258, 0x80, dev);
+    CHECK(dev->set[0].win[0].ptr == dev->ram + EV_PG);
+    everex_close(dev);
+
+    /* EMS starts immediately after all conventional and extended RAM. */
+    cfg_size = 10240;
+    cfg_ext = 2304;
+    dev = everex_init(&ev158a_device);
+    CHECK(dev->nsets == 4 && dev->ems_page_offset == 144);
+    CHECK(dev->set[0].base == 0x258 && dev->set[3].base == 0x2b8);
+    ev158_out(0x258, 0x80, dev);
+    CHECK(dev->set[0].win[0].ptr == dev->ram + (2304u << 10));
+    ev158_out(0x258, 0x90, dev);
+    CHECK(dev->set[0].win[0].ptr == dev->ram + (2560u << 10));
+    ev158_out(0x268, 0x80, dev);
+    CHECK(dev->set[1].win[0].ptr == dev->ram + (4352u << 10));
+    everex_close(dev);
+
+    cfg_conv = 256;
+    dev = everex_init(&ev158a_device);
+    CHECK(dev->nsets == 4 && dev->ems_page_offset == 168);
+    ev158_out(0x258, 0x80, dev);
+    CHECK(dev->set[0].win[0].ptr == dev->ram + (2688u << 10));
+    everex_close(dev);
+
+    cfg_conv = -1;
     cfg_ext = 8192;
     dev = everex_init(&ev158a_device);
     CHECK(dev->nsets == 1 && dev->ems_page_offset == 512);
