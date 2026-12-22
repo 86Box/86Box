@@ -274,9 +274,8 @@ imageFormat(const QString &path, const QString &dataFile, const QString &parent)
     }
 }
 
-/** @brief The drive's model: its own vendor, model and revision if set, or else the preset's name. */
-static QString
-modelName(const QModelIndex &idx)
+QString
+SettingsHarddisks::modelName(const QModelIndex &idx)
 {
     const auto col    = idx.siblingAtColumn(ColumnBus);
     const int  preset = col.data(DataSpeedPreset).toInt();
@@ -314,7 +313,7 @@ diskToolTip(const QModelIndex &idx)
     const QString path = file.data(Qt::UserRole).toString();
     if (!path.isEmpty())
         lines << SettingsHarddisks::tr("File path: %1").arg(path);
-    const QString model = modelName(idx);
+    const QString model = SettingsHarddisks::modelName(idx);
     if (!model.isEmpty())
         lines << SettingsHarddisks::tr("Model: %1").arg(model);
     const QString speed = speedFigures(idx.siblingAtColumn(ColumnBus).data(DataSpeedPreset).toInt());
@@ -1018,10 +1017,10 @@ SettingsHarddisks::on_pushButtonExisting_clicked()
 }
 
 void
-SettingsHarddisks::addDisk(QWidget *owner, bool existing, int ideUnit)
+SettingsHarddisks::addDisk(QWidget *owner, bool existing, int unit, int bus)
 {
     HarddiskDialog dialog(existing, owner);
-    if (ideUnit >= 0 && !dialog.selectIdeUnit(ideUnit))
+    if (unit >= 0 && !dialog.selectUnit(bus, unit))
         return;
     if (dialog.exec() == QDialog::Accepted) {
         addDriveFromDialog(ui, dialog);

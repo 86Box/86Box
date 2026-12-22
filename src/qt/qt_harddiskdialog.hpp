@@ -18,7 +18,7 @@ public:
     explicit HarddiskDialog(bool existing, QWidget *parent = nullptr);
     ~HarddiskDialog();
 
-    bool     selectIdeUnit(int unit);
+    bool     selectUnit(int bus, int unit);
     uint8_t  bus() const;
     uint8_t  channel() const;
     QString  fileName() const;

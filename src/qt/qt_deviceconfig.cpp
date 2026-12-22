@@ -1060,6 +1060,22 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
     return has_changed;
 }
 
+int
+DeviceConfig::ConfiguredPort(const _device_ *device, int instance)
+{
+    if (!device)
+        return -1;
+
+    if (instance > 0)
+        device_context_inst(device, instance);
+    else
+        device_context(device);
+
+    const int port = device_get_config_int("port");
+    device_context_restore();
+    return port;
+}
+
 QString
 DeviceConfig::MouseName(int mouseId, int machineId)
 {

@@ -120,6 +120,7 @@ private:
     SettingsExpansion          *expansion;
 
     friend class SettingsExpansion;
+    friend class ExpansionTreeBinding;
     friend class SettingsMachine;
     friend class SettingsDisplay;
     friend class SettingsInput;

@@ -45,6 +45,8 @@ namespace {
         switch (category) {
             case TreeCategory::Uncategorized:
                 return {};
+            case TreeCategory::Motherboard:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Motherboard");
             case TreeCategory::Bridges:
                 return QCoreApplication::translate("ExpansionTreeBinding", "Buses and bridges");
             case TreeCategory::Processor:
@@ -79,6 +81,8 @@ namespace {
                 return QCoreApplication::translate("ExpansionTreeBinding", "Input devices");
             case TreeCategory::Ports:
                 return QCoreApplication::translate("ExpansionTreeBinding", "Ports (COM & LPT)");
+            case TreeCategory::Printers:
+                return QCoreApplication::translate("ExpansionTreeBinding", "Printers");
             case TreeCategory::Usb:
                 return QCoreApplication::translate("ExpansionTreeBinding", "USB");
             case TreeCategory::Pcmcia:

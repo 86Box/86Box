@@ -173,12 +173,12 @@ HarddiskDialog::~HarddiskDialog()
 }
 
 bool
-HarddiskDialog::selectIdeUnit(int unit)
+HarddiskDialog::selectUnit(int bus, int unit)
 {
-    const int ide = ui->comboBoxBus->findData(HDD_BUS_IDE);
-    if (ide < 0)
+    const int row = ui->comboBoxBus->findData(bus);
+    if (row < 0)
         return false;
-    ui->comboBoxBus->setCurrentIndex(ide);
+    ui->comboBoxBus->setCurrentIndex(row);
     const int idx = ui->comboBoxChannel->findData(unit);
     if (idx < 0 || !ui->comboBoxChannel->model()->index(idx, 0).flags().testFlag(Qt::ItemIsEnabled))
         return false;

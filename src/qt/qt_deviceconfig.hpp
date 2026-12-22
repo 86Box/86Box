@@ -31,6 +31,8 @@ public:
     static int     ConfigureDevice(const _device_ *device, int instance = 0,
                                    Settings *settings = qobject_cast<Settings *>(Settings::settings));
     static QString DeviceName(const _device_ *device, const char *internalName = nullptr, int bus = 0);
+    /* The port of its kind a device is set to be on, or -1. */
+    static int     ConfiguredPort(const _device_ *device, int instance = 0);
     static QString MouseName(int mouseId, int machineId);
 
 private:

@@ -256,6 +256,14 @@ mediumSpeeds(int read, bool writes, int write = SpeedUnknown)
     return text;
 }
 
+QString
+SettingsFloppyCDROM::modelName(const QModelIndex &idx)
+{
+    char name[512];
+    cdrom_get_name(idx.siblingAtColumn(0).data(DataCDROMType).toInt(), name);
+    return QObject::tr(name);
+}
+
 /** @brief An optical drive's tooltip: its model, then its speeds by medium. */
 static QString
 cdromToolTip(const QModelIndex &idx)
@@ -264,9 +272,7 @@ cdromToolTip(const QModelIndex &idx)
     const int  type    = idx.data(DataCDROMType).toInt();
     QStringList lines;
 
-    char name[512];
-    cdrom_get_name(type, name);
-    lines << SettingsFloppyCDROM::tr("Model: %1").arg(QObject::tr(name));
+    lines << SettingsFloppyCDROM::tr("Model: %1").arg(SettingsFloppyCDROM::modelName(idx));
 
     const auto   &drive   = cdrom_drive_types[type];
     /* The speed of a medium, by the field the user picks it in if the drive says -1. */
