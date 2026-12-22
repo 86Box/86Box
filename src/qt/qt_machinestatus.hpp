@@ -93,13 +93,14 @@ public:
     static void iterateNIC(const std::function<void(int i)> &cb);
 
     QString getMessage();
+    bool    isPostMessage() const;
     void    clearActivity();
     void    setSoundMenu(QMenu *menu);
     void    setDynarecMenu(QMenu *menu);
     void    setPcCardMenu(class PcCardMenu *menu);
 public slots:
     void refresh(QStatusBar *sbar);
-    void message(const QString &msg);
+    void message(const QString &msg, bool post);
     void updateTip(int tag);
     void refreshEmptyIcons();
     void refreshIcons();

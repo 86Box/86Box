@@ -804,7 +804,7 @@ SettingsFloppyCDROM::onFloppyRowChanged(const QModelIndex &current)
             const fdd_audio_profile_config_t *profile = fdd_audio_get_profile(i);
             if (profile) {
 #ifdef PHYSICAL_STORAGE
-                const bool large = QByteArray(fdd_get_internal_name(type)).startsWith("525");
+                const bool large = fdd_type_is_525(type);
                 if (profile->total_tracks && large != (QByteArray(profile->internal_name) == "epson-sd700" ||
                                                        QByteArray(profile->internal_name) == "panasonic-ju475"))
                     continue;

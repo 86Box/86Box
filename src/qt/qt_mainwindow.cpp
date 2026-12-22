@@ -3371,10 +3371,11 @@ MainWindow::applyGlobalPreferences()
     if (vmname.at(vmname.size() - 1) == '"' || vmname.at(vmname.size() - 1) == '\'')
         vmname.truncate(vmname.size() - 1);
     setWindowTitle(QString("%1 - %2 %3").arg(vmname, EMU_NAME, EMU_VERSION_FULL));
-    QString msg = status->getMessage();
+    const QString msg  = status->getMessage();
+    const bool    post = status->isPostMessage();
     status.reset(new MachineStatus(this));
     refreshMediaMenu();
-    status->message(msg);
+    status->message(msg, post);
     connect(this, &MainWindow::updateStatusBarTip, status.get(), &MachineStatus::updateTip);
     connect(this, &MainWindow::statusBarMessage, status.get(), &MachineStatus::message, Qt::QueuedConnection);
 

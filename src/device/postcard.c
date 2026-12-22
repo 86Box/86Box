@@ -41,8 +41,6 @@ static char     postcard_prev_diags[5] = { 0 };
 #define UISTR_LEN 32
 static char postcard_str[UISTR_LEN]; /* UI output string */
 
-extern void ui_sb_bugui(char *__str);
-
 #ifdef ENABLE_POSTCARD_LOG
 int postcard_do_log = ENABLE_POSTCARD_LOG;
 
@@ -86,7 +84,7 @@ postcard_setui(void)
             snprintf(postcard_str, sizeof(postcard_str), "PC98D: %02X %02X",
                      postcard_codes[0], postcard_prev_codes[0]);
 
-        ui_sb_bugui(postcard_str);
+        ui_sb_postcard(postcard_str);
         if (postcard_do_log)
             postcard_log("[%04X:%08X] %s\n", CS, cpu_state.pc, postcard_str);
         return;
@@ -144,7 +142,7 @@ postcard_setui(void)
             snprintf(postcard_str, sizeof(postcard_str), "POST: %02X %02X%s", postcard_codes[0], postcard_prev_codes[0], dell_diags);
     }
 
-    ui_sb_bugui(postcard_str);
+    ui_sb_postcard(postcard_str);
 
     if (postcard_do_log) {
         /* log same string sent to the UI */

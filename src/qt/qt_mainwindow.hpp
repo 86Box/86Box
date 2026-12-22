@@ -68,7 +68,7 @@ signals:
     void paint(const QImage &image);
     void resizeContents(int w, int h);
     void resizeContentsMonitor(int w, int h, int monitor_index);
-    void statusBarMessage(const QString &msg);
+    void statusBarMessage(const QString &msg, bool post);
     void updateStatusBarPanes();
     void updateStatusBarActivity(int tag, bool active);
     void updateStatusBarEmpty(int tag, bool empty);

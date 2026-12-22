@@ -565,6 +565,7 @@ struct MachineStatus::States {
     std::unique_ptr<ClickableLabel>            pccard;
     std::unique_ptr<ClickableLabel>            text;
     QPointer<Expansion::CardArt::PostViewer>   postViewer;
+    bool                                      postMessage = false;
 
     std::array<std::unique_ptr<QLabel>, BOARD_LED_MAX> board_leds;
     std::array<int, BOARD_LED_MAX>                     board_led_shown;
@@ -1448,11 +1449,13 @@ MachineStatus::refresh(QStatusBar *sbar)
        it a top-level window, which flashes on screen until it is reparented. */
     d->dynarec->setVisible(cpu_use_dynarec);
 
+    d->postMessage = false;
     d->text = std::make_unique<ClickableLabel>();
     d->text->setTextFormat(Qt::PlainText);
     if (postcard_enabled) {
         connect(d->text.get(), &ClickableLabel::clicked, this, [this, sbar](QPoint) {
-            if (!d->text->text().startsWith(QStringLiteral("POST:"))) return;
+            if (!d->postMessage)
+                return;
             if (!d->postViewer) {
                 using namespace Expansion::CardArt;
                 QObject resources;
@@ -1487,18 +1490,24 @@ MachineStatus::updateSoundIcon()
 }
 
 void
-MachineStatus::message(const QString &msg)
+MachineStatus::message(const QString &msg, bool post)
 {
     d->text->setText(msg);
     if (postcard_enabled) {
-        const bool post=msg.startsWith(QStringLiteral("POST:"));
-        if (post != (d->text->cursor().shape()==Qt::PointingHandCursor)) {
+        if (d->postMessage != post) {
+            d->postMessage = post;
             d->text->setCursor(post ? Qt::PointingHandCursor : Qt::ArrowCursor);
             d->text->setToolTip(post ? tr("View POST card") : QString());
         }
         // Already queued on the GUI thread by statusBarMessage. No polling.
         if (d->postViewer) d->postViewer->setCode(postcard_display_code());
     }
+}
+
+bool
+MachineStatus::isPostMessage() const
+{
+    return d->postMessage;
 }
 
 QString

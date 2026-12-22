@@ -160,6 +160,12 @@ ui_sb_bugui(UNUSED(char *str))
 }
 
 void
+ui_sb_postcard(char *str)
+{
+    ui_sb_bugui(str);
+}
+
+void
 ui_sb_set_ready(UNUSED(int ready))
 {
 #ifdef USE_SDL_IMGUI_UI

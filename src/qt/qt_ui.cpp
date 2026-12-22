@@ -40,6 +40,7 @@ MainWindow *main_window = nullptr;
 
 static QString sb_text;
 static QString sb_buguitext;
+static bool    sb_postcard;
 static QString sb_mt32lcdtext;
 
 extern "C" {
@@ -413,7 +414,7 @@ ui_sb_update_text()
     else
         msg = sb_buguitext + QStringLiteral("    ") + sb_text;
 
-    emit main_window->statusBarMessage(msg);
+    emit main_window->statusBarMessage(msg, sb_postcard && sb_mt32lcdtext.isEmpty());
 }
 
 void
@@ -445,6 +446,15 @@ ui_sb_update_panes()
 void
 ui_sb_bugui(char *str)
 {
+    sb_postcard = false;
+    sb_buguitext = str;
+    ui_sb_update_text();
+}
+
+void
+ui_sb_postcard(char *str)
+{
+    sb_postcard  = true;
     sb_buguitext = str;
     ui_sb_update_text();
 }

@@ -42,6 +42,7 @@
 
 extern "C" {
 #include <86box/hdd.h>
+extern int   fdd_type_is_525(int type);
 extern int   asset_getfile(const char *fn, char *s, int size);
 extern char *cdrom_get_vendor(const int type);
 extern char *cdrom_get_internal_name(const int type);
@@ -204,8 +205,6 @@ lookupDrive(int device, int typeId, const QString &label)
 {
     Entry meta;
     if (device == DEV_CDROM) {
-        if (label.compare(QStringLiteral("Mitsumi"), Qt::CaseInsensitive) == 0)
-            return { QStringLiteral("Mitsumi"), 1992 };
         if (typeId >= 0) {
             if (const char *internal = cdrom_get_internal_name(typeId))
                 meta = tables().cdrom.value(QString::fromUtf8(internal));
@@ -214,6 +213,9 @@ lookupDrive(int device, int typeId, const QString &label)
                     meta.manufacturer = normalizeVendor(QString::fromUtf8(vendor));
             }
         }
+    } else if (device == DEV_FDD) {
+        if (typeId > 0)
+            meta.manufacturer = fdd_type_is_525(typeId) ? QStringLiteral("5.25\" Floppy") : QStringLiteral("3.5\" Floppy");
     } else {
         for (const auto &kv : tables().other) {
             if (label.contains(kv.first, Qt::CaseInsensitive)) {
@@ -222,18 +224,9 @@ lookupDrive(int device, int typeId, const QString &label)
             }
         }
         if (meta.manufacturer.isEmpty()) {
-            if (device == DEV_FDD) {
-                if (label.startsWith(QStringLiteral("5.25\"")))
-                    meta.manufacturer = QStringLiteral("5.25\" Floppy");
-                else if (label.startsWith(QStringLiteral("3.5\"")))
-                    meta.manufacturer = QStringLiteral("3.5\" Floppy");
-                else if (label.startsWith(QStringLiteral("8\"")))
-                    meta.manufacturer = QStringLiteral("8\" Floppy");
-            } else {
-                const QString first = label.section(QLatin1Char(' '), 0, 0).trimmed();
-                if (!first.isEmpty() && first.at(0).isLetterOrNumber())
-                    meta.manufacturer = normalizeVendor(first);
-            }
+            const QString first = label.section(QLatin1Char(' '), 0, 0).trimmed();
+            if (!first.isEmpty() && first.at(0).isLetterOrNumber())
+                meta.manufacturer = normalizeVendor(first);
         }
     }
     if (meta.year == 0)
