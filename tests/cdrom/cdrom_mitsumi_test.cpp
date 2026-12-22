@@ -224,19 +224,20 @@ TEST_F(MitsumiTest, ModelSelectsVersionSpeedAndSupportedCommands)
         uint8_t family;
         uint8_t revision;
         int speed;
+        bool lock;
+        bool multisession;
     } drives[] = {
-        { "mitsumi_lu002s", 'M', 0x02, 1 },
-        { "mitsumi_lu005s", 'M', 0x05, 1 },
-        { "mitsumi_lu006s", 'M', 0x15, 1 },
-        { "mitsumi_fx001",  'F', 0x01, 1 },
-        { "mitsumi_fx001d", 'D', 0x10, 2 }
+        { "mitsumi_lu002s", 'M', 0x02, 1, false, false },
+        { "mitsumi_lu005s", 'M', 0x05, 1, false, false },
+        { "mitsumi_lu006s", 'M', 0x15, 1, false, false },
+        { "mitsumi_fx001",  'F', 0x01, 1, true,  true  },
+        { "mitsumi_fx001d", 'D', 0x10, 2, true,  true  }
     };
     for (const auto &drive : drives) {
         SCOPED_TRACE(drive.name);
-        cd.type = 0;
-        while (cdrom_drive_types[cd.type].bus_type != BUS_TYPE_NONE &&
-               std::strcmp(cdrom_drive_types[cd.type].internal_name, drive.name))
-            ++cd.type;
+        const int type = cdrom_get_from_internal_name(drive.name);
+        ASSERT_GE(type, 0);
+        cd.type = type;
         const auto &model = cdrom_drive_types[cd.type];
         ASSERT_EQ(model.bus_type, BUS_TYPE_MITSUMI);
         EXPECT_EQ(model.media[CDROM_MEDIA_CD_ROM].read, drive.speed);
@@ -246,14 +247,14 @@ TEST_F(MitsumiTest, ModelSelectsVersionSpeedAndSupportedCommands)
         EXPECT_EQ(response(), (std::vector<uint8_t>{ STAT_READY | STAT_SERVO, drive.family, drive.revision }));
 
         command(CMD_LOCK, { 1 });
-        EXPECT_EQ(dev.locked, drive.family != 'M');
+        EXPECT_EQ(!!dev.locked, drive.lock);
         const auto lock = response();
-        ASSERT_EQ(lock.size(), drive.family == 'M' ? 1u : 3u);
-        EXPECT_EQ(!!(lock.front() & STAT_CMD_CHECK), drive.family == 'M');
+        ASSERT_EQ(lock.size(), drive.lock ? 3u : 1u);
+        EXPECT_EQ(!!(lock.front() & STAT_CMD_CHECK), !drive.lock);
         command(CMD_DISC_INFO);
         const auto info = response();
-        ASSERT_EQ(info.size(), drive.family == 'M' ? 1u : 5u);
-        EXPECT_EQ(!!(info.front() & STAT_CMD_CHECK), drive.family == 'M');
+        ASSERT_EQ(info.size(), drive.multisession ? 5u : 1u);
+        EXPECT_EQ(!!(info.front() & STAT_CMD_CHECK), !drive.multisession);
 
         if (drive.speed == 1) {
             command(CMD_READ2X, { 0, 2, 0, 0, 0, 1 });
@@ -265,6 +266,34 @@ TEST_F(MitsumiTest, ModelSelectsVersionSpeedAndSupportedCommands)
         EXPECT_EQ(cd.cur_speed, drive.speed);
         EXPECT_EQ(dev.buf_count, COOKED_SECTOR_SIZE);
     }
+}
+
+TEST_F(MitsumiTest, FirmwareResponseDoesNotSelectCommands)
+{
+    // Change only the bytes reported by GET VERSION on the default FX001D.
+    dev.family = 'M';
+    dev.revision = 0x05;
+    command(CMD_GET_VER);
+    EXPECT_EQ(response(), (std::vector<uint8_t>{ STAT_READY | STAT_SERVO, 'M', 0x05 }));
+
+    command(CMD_LOCK, { 1 });
+    EXPECT_EQ(response(), (std::vector<uint8_t>{ STAT_READY | STAT_SERVO, 0, 0 }));
+    command(CMD_DISC_INFO);
+    EXPECT_EQ(response().size(), 5u);
+    command(CMD_READ2X, { 0, 2, 0, 0, 0, 1 });
+    ASSERT_NO_FATAL_FAILURE(run_timers());
+    EXPECT_EQ(cd.cur_speed, 2);
+    EXPECT_EQ(dev.buf_count, COOKED_SECTOR_SIZE);
+}
+
+TEST_F(MitsumiTest, UnknownModelFallsBackToFx001d)
+{
+    cd.type = UINT32_MAX;
+    mitsumi_cdrom_reset(&dev);
+    command(CMD_GET_VER);
+    EXPECT_EQ(response(), (std::vector<uint8_t>{ STAT_READY | STAT_SERVO, 'D', 0x10 }));
+    command(CMD_LOCK, { 1 });
+    EXPECT_EQ(response(), (std::vector<uint8_t>{ STAT_READY | STAT_SERVO, 0, 0 }));
 }
 
 TEST_F(MitsumiTest, ModeVolumeLockAndControlRegistersAreProgrammable)

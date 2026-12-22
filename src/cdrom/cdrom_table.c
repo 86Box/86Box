@@ -21,6 +21,7 @@
  */
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <86box/86box.h>
 #include <86box/version.h>
 #include <86box/cdrom.h>
@@ -190,9 +191,10 @@ const struct cdrom_drive_types_s cdrom_drive_types[] = {
     { "MITSUMI",         "CRMC-FX810T4",      "a03 ", "FX810T4",   "mitsumi_810t4",    BUS_TYPE_IDE,     0, 36, 0, {  4,  2,  2,  4 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 8,  0,  0) } },
     /* GET VERSION returns the letter and the following two hex digits as a byte.
        NetBSD sys/dev/isa/mcd.c distinguishes LU models at M02 and M05.
+       Only the FX drives support locking and multisession (Linux drivers/cdrom/mcdx.c).
        Keep the former fixed D10 response first for new Mitsumi drives. */
-    { "MITSUMI",         "FX001D",            "D10",  "",          "mitsumi_fx001d",   BUS_TYPE_MITSUMI, 0,  0, 0, { -1, -1, -1, -1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 2,  0,  0) } },
-    { "MITSUMI",         "FX001",             "F01",  "",          "mitsumi_fx001",    BUS_TYPE_MITSUMI, 0,  0, 0, { -1, -1, -1, -1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 1,  0,  0) } },
+    { "MITSUMI",         "FX001D",            "D10",  "",          "mitsumi_fx001d",   BUS_TYPE_MITSUMI, 0,  0, 0, { -1, -1, -1, -1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 2,  0,  0) }, .mitsumi_caps = CDROM_MITSUMI_LOCK | CDROM_MITSUMI_MULTISESSION },
+    { "MITSUMI",         "FX001",             "F01",  "",          "mitsumi_fx001",    BUS_TYPE_MITSUMI, 0,  0, 0, { -1, -1, -1, -1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 1,  0,  0) }, .mitsumi_caps = CDROM_MITSUMI_LOCK | CDROM_MITSUMI_MULTISESSION },
     { "MITSUMI",         "LU002S",            "M02",  "",          "mitsumi_lu002s",   BUS_TYPE_MITSUMI, 0,  0, 0, { -1, -1, -1, -1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 1,  0,  0) } },
     { "MITSUMI",         "LU005S",            "M05",  "",          "mitsumi_lu005s",   BUS_TYPE_MITSUMI, 0,  0, 0, { -1, -1, -1, -1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 1,  0,  0) } },
     { "MITSUMI",         "LU006S",            "M15",  "",          "mitsumi_lu006s",   BUS_TYPE_MITSUMI, 0,  0, 0, { -1, -1, -1, -1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 1,  0,  0) } },
@@ -347,3 +349,21 @@ const struct cdrom_drive_types_s cdrom_drive_types[] = {
     { "YAMAHA",          "CRW8424E",          "1.0g", "",          "yamaha_crw8424",   BUS_TYPE_IDE,     0, 36, 0, {  4,  2,  2, -1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD(24,  8,  8) } },
     { "",                "",                  "",     "",          "",                 BUS_TYPE_NONE,    0,  0, 0, { -1, -1, -1, -1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD(-1,  0,  0) } },
 };
+
+int
+cdrom_get_type_count(void)
+{
+    /* Exclude the sentinel. */
+    return (sizeof(cdrom_drive_types) / sizeof(cdrom_drive_types[0])) - 1;
+}
+
+int
+cdrom_get_from_internal_name(const char *s)
+{
+    for (int i = 0; i < cdrom_get_type_count(); i++) {
+        if (!strcmp(cdrom_drive_types[i].internal_name, s))
+            return i;
+    }
+
+    return -1;
+}

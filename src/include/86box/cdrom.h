@@ -136,6 +136,11 @@ enum {
 /* Legacy Mitsumi configurations have no model and report D10. */
 #define CDROM_MITSUMI_DEFAULT "mitsumi_fx001d"
 
+enum {
+    CDROM_MITSUMI_LOCK         = 0x01,
+    CDROM_MITSUMI_MULTISESSION = 0x02
+};
+
 #define BUS_TYPE_PHILIPS            CDROM_BUS_PHILIPS
 #define BUS_TYPE_HITACHI            CDROM_BUS_HITACHI
 #define BUS_TYPE_MITSUMI            CDROM_BUS_MITSUMI
@@ -201,6 +206,7 @@ extern const struct cdrom_drive_types_s {
     const uint8_t single_sector_pio; /**< One logical block per DRQ for ATAPI PIO reads. */
     const uint8_t audio_hold_frames; /**< Frames per pickup revolution after CD-DA playback, or zero for a fixed position. */
     const uint8_t legacy_atapi; /**< Pre-ATAPI-standard behaviour: zero signature, packet-style IDENTIFY PACKET DEVICE, zero completion interrupt reason. */
+    const uint8_t mitsumi_caps; /**< Optional commands on the proprietary Mitsumi interface. */
 } cdrom_drive_types[];
 
 /* To shut up the GCC compilers. */

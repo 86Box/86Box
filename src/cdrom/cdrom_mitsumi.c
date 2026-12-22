@@ -131,6 +131,8 @@ typedef struct mcd_t {
     uint8_t  stat;
     uint8_t  family;
     uint8_t  revision;
+    uint8_t  caps;
+    uint8_t  double_speed;
     uint8_t  buf[65536];
     int      buf_count;
     int      old_buf_count;
@@ -449,11 +451,21 @@ mitsumi_print_cmd(mcd_t* dev, uint8_t command) {
 static void
 mitsumi_cdrom_reset(mcd_t *dev)
 {
-    const struct cdrom_drive_types_s *drive = &cdrom_drive_types[dev->cdrom_dev->type];
-    const char *version = (drive->bus_type == BUS_TYPE_MITSUMI) ? drive->revision : "D10";
+    uint32_t type = dev->cdrom_dev->type;
 
-    dev->family   = version[0];
-    dev->revision = (uint8_t) strtoul(version + 1, NULL, 16);
+    if ((type >= (uint32_t) cdrom_get_type_count()) || (cdrom_drive_types[type].bus_type != BUS_TYPE_MITSUMI)) {
+        const int fallback = cdrom_get_from_internal_name(CDROM_MITSUMI_DEFAULT);
+        if (fallback < 0)
+            fatal("Missing default Mitsumi drive " CDROM_MITSUMI_DEFAULT "\n");
+        type = fallback;
+    }
+
+    const struct cdrom_drive_types_s *drive = &cdrom_drive_types[type];
+
+    dev->family       = drive->revision[0];
+    dev->revision     = (uint8_t) strtoul(drive->revision + 1, NULL, 16);
+    dev->caps         = drive->mitsumi_caps;
+    dev->double_speed = drive->media[CDROM_MEDIA_CD_ROM].read >= 2;
 
     mitsumi_clear_irq(dev);
     cdrom_stop(dev->cdrom_dev);
@@ -1211,9 +1223,7 @@ mitsumi_cdrom_out(uint16_t port, uint8_t val, void *priv)
                         dev->cmdbuf_count = 2;
                         break;
                     case CMD_LOCK:
-                        /* The LU series lacks the FX door lock and multisession
-                           commands (Linux drivers/cdrom/mcdx.c). */
-                        if (dev->family == 'M') {
+                        if (!(dev->caps & CDROM_MITSUMI_LOCK)) {
                             dev->cmdbuf[0] |= STAT_CMD_CHECK;
                             break;
                         }
@@ -1298,7 +1308,7 @@ mitsumi_cdrom_out(uint16_t port, uint8_t val, void *priv)
                     case CMD_READ2X:
                         /* Consume the whole request so its parameters cannot
                            be mistaken for new commands on a single-speed drive. */
-                        if ((dev->cmd == CMD_READ2X) && (dev->family != 'D')) {
+                        if ((dev->cmd == CMD_READ2X) && !dev->double_speed) {
                             dev->cmdbuf[0] |= STAT_CMD_CHECK;
                             break;
                         }
@@ -1365,7 +1375,7 @@ mitsumi_cdrom_out(uint16_t port, uint8_t val, void *priv)
                     dev->cmdrd_count = 4;
                     break;
                 case CMD_DISC_INFO:
-                    if ((dev->family != 'M') && mitsumi_cdrom_is_ready(dev)) {
+                    if ((dev->caps & CDROM_MITSUMI_MULTISESSION) && mitsumi_cdrom_is_ready(dev)) {
                         mitsumi_read_multisess(dev, &dev->cmdbuf[1]);
                         dev->cmdbuf_count = 5;
                         dev->readcount    = 0;

@@ -1796,21 +1796,6 @@ cdrom_has_dma(const int type)
     return (cdrom_drive_types[type].transfer_max[2] != -1);
 }
 
-int
-cdrom_get_type_count(void)
-{
-    int count = 0;
-
-    while (1) {
-        if (strlen(cdrom_drive_types[count].vendor) == 0)
-            break;
-        else
-            count++;
-    }
-
-    return count;
-}
-
 void
 cdrom_generate_name_mke(const int type, char *name)
 {
@@ -1888,26 +1873,6 @@ char *
 cdrom_get_internal_name(const int type)
 {
     return (char *) cdrom_drive_types[type].internal_name;
-}
-
-int
-cdrom_get_from_internal_name(const char *s)
-{
-    int  c       = 0;
-    int  found   = 0;
-
-    while (strlen(cdrom_drive_types[c].internal_name) > 0) {
-        if (!strcmp((char *) cdrom_drive_types[c].internal_name, s)) {
-            found = 1;
-            break;
-        }
-        c++;
-    }
-
-    if (!found)
-        c = -1;
-
-    return c;
 }
 
 /* TODO: Configuration migration, remove when no longer needed. */
