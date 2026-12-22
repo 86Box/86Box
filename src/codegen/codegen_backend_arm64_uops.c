@@ -2004,6 +2004,49 @@ codegen_FP_CONTROL_SET(codeblock_t *block, uop_t *uop)
     return 0;
 }
 static int
+codegen_LOAD_PTR_IDX(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int idx_reg   = HOST_REG_GET(uop->src_reg_a_real);
+
+    /*The offset register is read whole: its 32-bit value, zero-extended*/
+    host_arm64_MOVX_IMM(block, REG_TEMP, (uint64_t) uop->p);
+    if ((uop->imm_data == 8) && (REG_IS_Q(dest_size) || REG_IS_D(dest_size)))
+        host_arm64_LDR_REG_F64(block, dest_reg, REG_TEMP, idx_reg);
+    else if ((uop->imm_data == 4) && REG_IS_L(dest_size))
+        host_arm64_LDR_REG(block, dest_reg, REG_TEMP, idx_reg);
+    else if ((uop->imm_data == 2) && REG_IS_L(dest_size))
+        host_arm64_LDRH_REG(block, dest_reg, REG_TEMP, idx_reg);
+    else if ((uop->imm_data == 1) && REG_IS_L(dest_size))
+        host_arm64_LDRB_REG(block, dest_reg, REG_TEMP, idx_reg);
+    else
+        fatal("LOAD_PTR_IDX %02x %i\n", uop->dest_reg_a_real, (int) uop->imm_data);
+
+    return 0;
+}
+static int
+codegen_STORE_PTR_IDX(codeblock_t *block, uop_t *uop)
+{
+    int idx_reg  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg  = HOST_REG_GET(uop->src_reg_b_real);
+    int src_size = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    host_arm64_MOVX_IMM(block, REG_TEMP, (uint64_t) uop->p);
+    if ((uop->imm_data == 8) && (REG_IS_Q(src_size) || REG_IS_D(src_size)))
+        host_arm64_STR_REG_F64(block, src_reg, REG_TEMP, idx_reg);
+    else if ((uop->imm_data == 4) && REG_IS_L(src_size))
+        host_arm64_STR_REG(block, src_reg, REG_TEMP, idx_reg);
+    else if ((uop->imm_data == 2) && REG_IS_L(src_size))
+        host_arm64_STRH_REG(block, src_reg, REG_TEMP, idx_reg);
+    else if ((uop->imm_data == 1) && REG_IS_L(src_size))
+        host_arm64_STRB_REG(block, src_reg, REG_TEMP, idx_reg);
+    else
+        fatal("STORE_PTR_IDX %02x %i\n", uop->src_reg_b_real, (int) uop->imm_data);
+
+    return 0;
+}
+static int
 codegen_STORE_PTR_REG(codeblock_t *block, uop_t *uop)
 {
     int src_reg  = HOST_REG_GET(uop->src_reg_a_real);
@@ -4121,6 +4164,8 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_MOV_REG_PTR &
         UOP_MASK]
     = codegen_MOV_REG_PTR,
+    [UOP_LOAD_PTR_IDX & UOP_MASK]  = codegen_LOAD_PTR_IDX,
+    [UOP_STORE_PTR_IDX & UOP_MASK] = codegen_STORE_PTR_IDX,
     [UOP_STORE_PTR_REG & UOP_MASK] = codegen_STORE_PTR_REG,
     [UOP_SWAP_PTR_IDX16 & UOP_MASK] = codegen_SWAP_PTR_IDX16,
     [UOP_MOVZX_REG_PTR_8 &

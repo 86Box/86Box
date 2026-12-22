@@ -279,6 +279,7 @@ typedef struct sf_jit_op_t {
     int (*fn)(uint32_t fetchdat);
     int size;
     int store;
+    int fast;
 } sf_jit_op_t;
 const sf_jit_op_t *sf_jit_lookup(int (*handler)(uint32_t fetchdat));
 extern uint64_t    sf_jit_operand;

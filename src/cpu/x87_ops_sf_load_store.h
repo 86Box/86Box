@@ -1194,8 +1194,8 @@ sf_jit_lookup_ldst(int (*handler)(uint32_t fetchdat))
         { sf_FILDiq_a32, { sf_jit_FILDiq, 8, 0 } },
         { sf_FLDs_a16, { sf_jit_FLDs, 4, 0 } },
         { sf_FLDs_a32, { sf_jit_FLDs, 4, 0 } },
-        { sf_FLDd_a16, { sf_jit_FLDd, 8, 0 } },
-        { sf_FLDd_a32, { sf_jit_FLDd, 8, 0 } },
+        { sf_FLDd_a16, { sf_jit_FLDd, 8, 0, 1 } },
+        { sf_FLDd_a32, { sf_jit_FLDd, 8, 0, 1 } },
         { sf_FISTiw_a16, { sf_jit_FISTiw, 2, SF_JIT_STORE } },
         { sf_FISTiw_a32, { sf_jit_FISTiw, 2, SF_JIT_STORE } },
         { sf_FISTPiw_a16, { sf_jit_FISTiw, 2, SF_JIT_STORE_POP } },
@@ -1210,10 +1210,10 @@ sf_jit_lookup_ldst(int (*handler)(uint32_t fetchdat))
         { sf_FSTs_a32, { sf_jit_FSTs, 4, SF_JIT_STORE } },
         { sf_FSTPs_a16, { sf_jit_FSTs, 4, SF_JIT_STORE_POP } },
         { sf_FSTPs_a32, { sf_jit_FSTs, 4, SF_JIT_STORE_POP } },
-        { sf_FSTd_a16, { sf_jit_FSTd, 8, SF_JIT_STORE } },
-        { sf_FSTd_a32, { sf_jit_FSTd, 8, SF_JIT_STORE } },
-        { sf_FSTPd_a16, { sf_jit_FSTd, 8, SF_JIT_STORE_POP } },
-        { sf_FSTPd_a32, { sf_jit_FSTd, 8, SF_JIT_STORE_POP } },
+        { sf_FSTd_a16, { sf_jit_FSTd, 8, SF_JIT_STORE, 1 } },
+        { sf_FSTd_a32, { sf_jit_FSTd, 8, SF_JIT_STORE, 1 } },
+        { sf_FSTPd_a16, { sf_jit_FSTd, 8, SF_JIT_STORE_POP, 1 } },
+        { sf_FSTPd_a32, { sf_jit_FSTd, 8, SF_JIT_STORE_POP, 1 } },
     };
 
     for (size_t i = 0; i < sizeof(ops) / sizeof(ops[0]); i++) {
