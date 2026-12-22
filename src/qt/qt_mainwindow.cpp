@@ -3838,7 +3838,7 @@ void MainWindow::setupFrontPanel()
     hold->setTimerType(Qt::PreciseTimer);
     hold->setSingleShot(true);
     hold->setInterval(4000);
-    connect(frontPower,&QAction::triggered,this,[this] {
+    connect(frontPower,&QAction::triggered,this,[] {
         runctl_call([](void *) {
             if (runctl_pause_reasons() & RUN_PAUSE_POWER) {
                 pc_reset_hard();

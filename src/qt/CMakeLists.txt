@@ -114,21 +114,7 @@ else()
     include_directories(${Qt5Gui_PRIVATE_INCLUDE_DIRS})
 endif()
 
-# The MSYS2 static Qt 6 finds its third-party libraries through CMake
-# modules that don't know about their static dependencies, so append
-# those to the imported targets to keep them after the library itself
-# on the link line.
-if(QT_STATIC AND MINGW AND USE_QT6)
-    find_package(PkgConfig REQUIRED)
-    if(TARGET TIFF::TIFF)
-        pkg_check_modules(LIBTIFF libtiff-4)
-        set_property(TARGET TIFF::TIFF APPEND PROPERTY INTERFACE_LINK_LIBRARIES ${LIBTIFF_STATIC_LIBRARIES})
-    endif()
-    if(TARGET OpenSSL::Crypto)
-        pkg_check_modules(LIBCRYPTO libcrypto)
-        set_property(TARGET OpenSSL::Crypto APPEND PROPERTY INTERFACE_LINK_LIBRARIES ${LIBCRYPTO_STATIC_LIBRARIES})
-    endif()
-endif()
+include("${PROJECT_SOURCE_DIR}/cmake/QtStaticDependencies.cmake")
 
 # TODO: Is this the correct way to do this, and is it required on any
 # other platforms or with Qt 5?

@@ -156,6 +156,14 @@ midi_in_handler(int set, void (*msg)(void *, uint8_t *, uint32_t),
     (void) p;
     input_attached = set;
 }
+
+void
+midi_in_mpu_handler(int set, void (*msg)(void *, uint8_t *, uint32_t),
+                    int (*sysex)(void *, uint8_t *, uint32_t, int), int (*remain)(void *), void *p)
+{
+    midi_in_handler(set, msg, sysex, remain, p);
+}
+
 void
 fatal(const char *fmt, ...)
 {

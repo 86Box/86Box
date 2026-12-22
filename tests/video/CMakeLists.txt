@@ -300,6 +300,7 @@ if(BUILD_TESTING)
             set(_vid_qt_major 5)
         endif()
         find_package(Qt${_vid_qt_major} COMPONENTS Core Gui Widgets REQUIRED)
+        include("${PROJECT_SOURCE_DIR}/cmake/QtStaticDependencies.cmake")
         add_executable(qt_video_input_image_tests
             qt_video_input_image_test.cpp
             input_route_device_stubs.c

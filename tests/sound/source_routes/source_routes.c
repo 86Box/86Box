@@ -35,6 +35,7 @@ void ini_section_set_int(ini_section_t section, const char *name, int value) {}
 void ini_section_delete_var(ini_section_t section, const char *name) {}
 char *ini_section_get_string(ini_section_t section, const char *name, char *def) { return def; }
 void ini_section_set_string(ini_section_t section, const char *name, const char *value) {}
+int sound_stream_rate(uint8_t stream) { return SOUND_FREQ; }
 int sound_stream_extra_count(void) { return 0; }
 const char *sound_stream_extra_label(int n) { return ""; }
 int sound_stream_extra_get_gain(int n) { return 0; }
@@ -81,6 +82,8 @@ render(int32_t *buffer, uint16_t len, void *priv)
 }
 
 #ifdef PHYSICAL_STORAGE
+int storage_physics_coasting(void) { return 0; }
+
 void
 storage_physics_mix(int32_t *buffer, uint16_t len, void *priv)
 {
@@ -113,10 +116,10 @@ main(void)
     sound_source_t *mechanics = sound_source_add(48000, 960, storage_physics_mix, NULL);
     CHECK(mechanics->src == &samples[SOUND_PLAYBACK_HDD]);
     sound_playback_set_routes(1u << SOUND_PLAYBACK_HDD);
-    sound_source_block(mechanics, 960);
+    sound_source_block(mechanics, 960, 0);
     CHECK(samples[SOUND_PLAYBACK_HDD] == 1234);
     sound_playback_set_routes(SOUND_PLAYBACK_ALL & ~(1u << SOUND_PLAYBACK_HDD));
-    sound_source_block(mechanics, 960);
+    sound_source_block(mechanics, 960, 0);
     CHECK(samples[SOUND_PLAYBACK_HDD] == 0);
 #endif
     sound_source_t *onboard = add(&card, 0);
@@ -128,9 +131,9 @@ main(void)
     CHECK(add(&speaker_pc98_device, 0)->src == speaker->src);
 
     sound_playback_set_routes(SOUND_PLAYBACK_ALL & ~(1u << SOUND_PLAYBACK_SPEAKER));
-    sound_source_block(speaker, speaker->buffer_size);
-    sound_source_block(other, other->buffer_size);
-    sound_source_block(slot4, slot4->buffer_size);
+    sound_source_block(speaker, speaker->buffer_size, 0);
+    sound_source_block(other, other->buffer_size, 0);
+    sound_source_block(slot4, slot4->buffer_size, 0);
     CHECK(samples[SOUND_PLAYBACK_SPEAKER] == 0);
     CHECK(samples[SOUND_PLAYBACK_OTHER] == 1234 && samples[3] == 1234);
 
@@ -143,7 +146,7 @@ main(void)
     sound_source_reopen_all();
     sound_playback_set_routes(~0u);
     CHECK(sound_playback_get_routes() == SOUND_PLAYBACK_ALL);
-    sound_source_block(speaker, speaker->buffer_size);
+    sound_source_block(speaker, speaker->buffer_size, 0);
     CHECK(samples[SOUND_PLAYBACK_SPEAKER] == 1234);
     sound_source_remove_all();
     CHECK(opens == closes);
