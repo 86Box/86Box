@@ -2833,7 +2833,8 @@ cdrom_read_atip(const cdrom_t *dev, uint8_t *b, const int max_len)
     // Special Information 1
     b[ 4] = 0xd0; /* Indicative Target Writing Power, Reference Speed */
     b[ 5] = 0x00; /* URU */
-    b[ 6] = (dev->blank_media == CD_BLANK_CDRW) ? 0xd8 : 0x98; /* 1, Disc Type, Disc Sub-Type, A1 Valid, A2 Valid, A3 Valid*/
+    /* The sub-type of a CD-RW is its speed class. Any recorder takes the standard one. */
+    b[ 6] = (dev->blank_media == CD_BLANK_CDRW) ? 0xc0 : 0x98; /* 1, Disc Type, Disc Sub-Type, A1 Valid, A2 Valid, A3 Valid*/
     b[ 7] = 0x00; /* Reserved*/
     // Special Information 2
     b[ 8] = 0x61; /* ATIP Start Time of Lead-in (Min) */
