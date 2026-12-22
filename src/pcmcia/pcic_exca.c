@@ -492,9 +492,10 @@ exca_reg_write(exca_t *dev, int s, int r, uint8_t val)
             break;
 
         case EXCA_MEM_PAGE:
-            /* One page byte, A31-A24, for all of the socket's memory windows. */
+            /* One page byte, A31-A24, for all of the socket's memory windows.
+               On a chip without it, a plain register (Cirrus: Recovery Timing 0). */
+            dev->reg[s][r] = val;
             if (dev->chip->flags & EXCA_MEM_PAGE_REG) {
-                dev->reg[s][r] = val;
                 for (int w = 0; w < EXCA_MEMWIN; w++)
                     dev->sock[s].mem_upper[w] = val;
                 exca_remap_all(dev, s);
