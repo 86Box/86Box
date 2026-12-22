@@ -11,6 +11,7 @@
 #include "codegen_reg.h"
 
 int      max_version_refcount;
+int      codegen_reg_in_place;
 uint16_t reg_dead_list = 0;
 
 uint8_t       reg_last_version[IREG_COUNT];
@@ -245,6 +246,18 @@ struct
     [IREG_temp0d] = { REG_DOUBLE,        (void *) (40 + CODEGEN_TEMP_BASE),  REG_FP,      REG_VOLATILE },
     [IREG_temp1d] = { REG_DOUBLE,        (void *) (48 + CODEGEN_TEMP_BASE),  REG_FP,      REG_VOLATILE },
     [IREG_temp2d] = { REG_DOUBLE,        (void *) (56 + CODEGEN_TEMP_BASE),  REG_FP,      REG_VOLATILE },
+
+ /*In the same places on the stack: no temporary is live where an instruction
+  compiled in place of a call starts, and none of these after it*/
+    [IREG_in_place_temp0] = { REG_DWORD, (void *) (16 + CODEGEN_TEMP_BASE),  REG_INTEGER, REG_VOLATILE },
+    [IREG_in_place_temp1] = { REG_DWORD, (void *) (20 + CODEGEN_TEMP_BASE),  REG_INTEGER, REG_VOLATILE },
+    [IREG_in_place_temp2] = { REG_DWORD, (void *) (24 + CODEGEN_TEMP_BASE),  REG_INTEGER, REG_VOLATILE },
+    [IREG_in_place_temp3] = { REG_DWORD, (void *) (28 + CODEGEN_TEMP_BASE),  REG_INTEGER, REG_VOLATILE },
+
+    [IREG_in_place_temp0d] = { REG_DOUBLE, (void *) (40 + CODEGEN_TEMP_BASE), REG_FP,     REG_VOLATILE },
+    [IREG_in_place_temp1d] = { REG_DOUBLE, (void *) (48 + CODEGEN_TEMP_BASE), REG_FP,     REG_VOLATILE },
+    [IREG_in_place_temp2d] = { REG_DOUBLE, (void *) (56 + CODEGEN_TEMP_BASE), REG_FP,     REG_VOLATILE },
+    [IREG_in_place_spare]  = { REG_DWORD,  (void *) (16 + CODEGEN_TEMP_BASE), REG_INTEGER, REG_VOLATILE },
 };
 
 static const uint8_t native_requested_sizes[9][8] = 
@@ -330,6 +343,10 @@ ireg_is_byte_accessed(int ireg)
         case IREG_temp1:
         case IREG_temp2:
         case IREG_temp3:
+        case IREG_in_place_temp0:
+        case IREG_in_place_temp1:
+        case IREG_in_place_temp2:
+        case IREG_in_place_temp3:
         case IREG_fpu_op:
         case IREG_sf_exc:
             return 1;
@@ -395,6 +412,7 @@ codegen_reg_reset(void)
     host_fp_reg_set.locked   = 0;
     host_fp_reg_set.nr_regs  = CODEGEN_HOST_FP_REGS;
 
+    codegen_reg_in_place = 0;
     dirty_ir_regs[0] = dirty_ir_regs[1] = 0;
 
     for (int w = 0; w < (int) (sizeof(reg_touched) / sizeof(reg_touched[0])); w++) {
@@ -1049,7 +1067,7 @@ codegen_reg_alloc_read_reg(codeblock_t *block, ir_reg_t ir_reg, int *host_reg_id
 
     reg_version[IREG_GET_REG(reg_set->regs[c].reg)][reg_set->regs[c].version].refcount--;
 #ifndef RELEASE_BUILD
-    if (reg_version[IREG_GET_REG(reg_set->regs[c].reg)][reg_set->regs[c].version].refcount == (uint8_t) -1)
+    if (reg_version[IREG_GET_REG(reg_set->regs[c].reg)][reg_set->regs[c].version].refcount == (uint16_t) -1)
         fatal("codegen_reg_alloc_read_reg - refcount < 0\n");
 #endif
 
