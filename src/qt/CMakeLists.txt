@@ -205,6 +205,12 @@ add_library(ui STATIC
 
     qt_settings.cpp
     qt_settings.hpp
+    qt_expansion_picker.cpp
+    qt_expansion_picker.hpp
+    qt_expansion_board.cpp
+    qt_expansion_board.hpp
+    qt_expansion_controls.cpp
+    qt_expansion_controls.hpp
     qt_settingsexpansion.cpp
     qt_settingsexpansion.hpp
     qt_expansion_layout.cpp
@@ -825,8 +831,9 @@ if(BUILD_TESTING)
     add_executable(expansion_tree_tests
         ../../tests/qt/qt_expansion_tree_test.cpp
         qt_expansion_tree.cpp
+        qt_expansion_controls.cpp
     )
-    target_include_directories(expansion_tree_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_include_directories(expansion_tree_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src/include)
     target_link_libraries(expansion_tree_tests PRIVATE Qt${QT_MAJOR}::Widgets)
     if(QT_STATIC)
         if(USE_QT6)

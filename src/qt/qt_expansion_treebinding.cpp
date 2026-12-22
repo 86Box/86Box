@@ -13,6 +13,8 @@
  *          Copyright 2026 lotarkiss.
  */
 #include "qt_expansion_treebinding.hpp"
+#include "qt_expansion_controls.hpp"
+#include "qt_expansion_board.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -71,52 +73,21 @@ icon(const char *name)
     return QIcon(QStringLiteral(":/settings/qt/icons/%1.ico").arg(QLatin1String(name)));
 }
 
-struct Category {
-    const char *prefix; // Control name, or its start for numbered controls.
-    const char *name;
-    const char *icon;
-};
-
-/* Device categories, named after the settings pages that edit them.
-   Device controls are the ones SettingsExpansion assigns to slots. */
-const Category categories[] = {
-    { "comboBoxVideo",       QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"),             "display"             },
-    { "checkBoxVoodoo",      QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"),             "display"             },
-    { "checkBoxPOSTCard",    QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Other peripherals"),   "diagnostics"         },
-    { "checkBoxPowerVR",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"),             "display"             },
-    { "checkBox8514",        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"),             "display"             },
-    { "checkBoxXga",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"),             "display"             },
-    { "checkBoxDa2",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Display"),             "display"             },
-    { "comboBoxSoundCard",   QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Sound"),               "sound"               },
-    { "checkBoxMPU401",      QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Sound"),               "midi"                },
-    { "captureCard",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Video capture"),       "record"              },
-    { "comboBoxNIC",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Network"),             "network"             },
-    { "comboBoxHD",          QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Storage controllers"), "storage_controllers" },
-    { "comboBoxCDInterface", QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Storage controllers"), "cdrom"               },
-    { "comboBoxSCSI",        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Storage controllers"), "scsi_controllers"    },
-    { "comboBoxFD",          QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Storage controllers"), "floppy_35"           },
-    { "comboBoxUsbCard",     QT_TRANSLATE_NOOP("ExpansionTreeBinding", "USB"),                 "usb_port"            },
-    { "comboBoxMemExpCard",  QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Memory"),              "memory_module"       },
-    { "comboBoxRTC",         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Buses and bridges"),   "clock_card"          },
-    { "comboBoxIsaRomCard",  QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Buses and bridges"),   "isa_rom"             },
-    { "dec21150",            QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Buses and bridges"),   "isa_memory"          },
-    { "isa_riser",           QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Buses and bridges"),   "isa_memory"          },
-    { "ibm_5161",            QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Buses and bridges"),   "isa_memory"          },
-};
-
 void
 categorize(TreeEntry &entry, const QByteArray &control)
 {
-    for (const auto &c : categories) {
-        if (control.startsWith(c.prefix)) {
-            entry.category     = ExpansionTreeBinding::tr(c.name);
-            entry.icon         = icon(c.icon);
-            entry.categoryIcon = entry.icon;
-            return;
-        }
+    if (const auto *binding = Expansion::cardBinding(control)) {
+        const auto style = Expansion::cardStyle(binding->kind);
+        entry.category   = ExpansionTreeBinding::tr(style.treeCategory);
+        entry.icon       = icon(style.icon);
+    } else if (control == Expansion::pciBridge || control == Expansion::isaRiser || control == Expansion::ibm5161) {
+        entry.category = ExpansionTreeBinding::tr("Buses and bridges");
+        entry.icon     = icon("isa_memory");
+    } else {
+        entry.category = ExpansionTreeBinding::tr("Other peripherals");
+        entry.icon     = icon("other_peripherals");
     }
-    entry.category = ExpansionTreeBinding::tr("Other peripherals");
-    entry.icon     = icon("other_peripherals");
+    entry.categoryIcon = entry.icon;
 }
 
 /* The drive lists, as the drive pages name them, and the category of
@@ -272,8 +243,8 @@ ExpansionTreeBinding::cardCategory() const
     const auto category = tree->currentCategory();
     if (category.isEmpty() || emptySlots.isEmpty())
         return false;
-    for (const auto &c : categories) {
-        if (category == tr(c.name))
+    for (const auto &binding : Expansion::cardBindings()) {
+        if (category == tr(Expansion::cardStyle(binding.kind).treeCategory))
             return true;
     }
     return false;
@@ -470,8 +441,8 @@ ExpansionTreeBinding::addBoard(QVector<TreeEntry> &entries, int board, int paren
             entries.append(entry);
             if (device) {
                 // Numbered selectors carry the same one-based instance as the bus planners.
-                const auto control = page->assignments.value(slot.id).control;
-                const int instance = control.right(1).toInt();
+                const auto *binding = Expansion::cardBinding(page->assignments.value(slot.id).control);
+                const int instance = binding ? binding->instance : 0;
                 cardNodes.insert({ device, instance }, index);
             }
             if (entry.empty && slot.fixedCard.isEmpty() && !page->occupiedBay(slot)) {

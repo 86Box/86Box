@@ -80,6 +80,6 @@
     {"kind": "ram_dip_socket", "label": "DRAM row 2, position 7", "footprint_xyz_mm": [[304.273, 180.915], [315.216, 180.915], [315.216, 201.522], [304.273, 201.522]]},
     {"kind": "ram_dip_socket", "label": "DRAM row 2, position 8", "footprint_xyz_mm": [[316.637, 180.915], [327.438, 180.915], [327.438, 201.522], [316.637, 201.522]]},
     {"kind": "ram_dip_socket", "label": "DRAM row 2, position 9 (partial)", "footprint_xyz_mm": [[328.859, 180.915], [334.117, 180.915], [334.117, 201.522], [328.859, 201.522]]},
-    {"kind": "ic_chip", "label": "MC146818 RTC", "footprint_xyz_mm": [[1.421, 3.127], [19.186, 3.127], [19.186, 38.087], [1.421, 38.087]]}
+    {"kind": "rtc_cmos", "model": "MC146818", "label": "MC146818 RTC", "footprint_xyz_mm": [[1.421, 3.127], [19.186, 3.127], [19.186, 38.087], [1.421, 38.087]]}
   ]
 }

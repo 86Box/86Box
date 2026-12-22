@@ -12,6 +12,8 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QElapsedTimer>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QPointer>
 #include <QTimer>
 #include <QTreeWidget>
@@ -91,6 +93,25 @@ struct Smoke {
         for (auto *widget : QApplication::topLevelWidgets()) {
             auto *other = qobject_cast<QDialog *>(widget);
             if (other && other != dialog && other->isVisible()) {
+                if (other->objectName() == "expansionPicker") {
+                    auto *search = other->findChild<QLineEdit *>("expansionSearch");
+                    auto *cards  = other->findChild<QTreeWidget *>("expansionCompatibleCards");
+                    auto *apply  = other->findChild<QAbstractButton *>("expansionApply");
+                    auto *groups = other->findChild<QListWidget *>("expansionCategories");
+                    if (!search || !cards || !apply || !groups)
+                        fail("missing card picker controls");
+                    if (groups->count() > 1)
+                        groups->setCurrentRow(1);
+                    const int count = cards->topLevelItemCount();
+                    if (auto *group = groups->currentItem())
+                        group->setText("Renamed category");
+                    search->setText("__no_such_card__");
+                    if (cards->topLevelItemCount() || apply->isEnabled())
+                        fail("empty search results still allow a card selection");
+                    search->clear();
+                    if (cards->topLevelItemCount() != count)
+                        fail("clearing the search changed the compatible card list");
+                }
                 opened++;
                 other->reject();
             }

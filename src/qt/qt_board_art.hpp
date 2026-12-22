@@ -47,13 +47,14 @@ public:
                 pins=code.section('-',1,1).toInt();
             if (pins<6 || pins>400 || pins%2) pins=0;
         }
-        if (part.kind=="onboard_scsi") {
-            auto key=id.match((part.model+" "+part.label).toUpper()).captured();
+        if (part.kind == "onboard_scsi") {
+            auto key = id.match(part.model.toUpper()).captured();
             key.remove('-').remove(' ').remove('_');
-            const auto profile=controllers.value(key).toArray();
-            if (form.isEmpty()) form=profile.at(0).toString();
-            if (!pins && profile.at(0).toString()==form)
-                pins=profile.at(1).toInt();
+            const auto profile = controllers.value(key).toArray();
+            if (form.isEmpty())
+                form = profile.at(0).toString();
+            if (!pins && profile.at(0).toString() == form)
+                pins = profile.at(1).toInt();
         }
         return {form.isEmpty() ? part.model.toLower() : form,pins};
     }

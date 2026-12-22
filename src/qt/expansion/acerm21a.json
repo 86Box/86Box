@@ -44,6 +44,6 @@
     {"kind": "chipset_southbridge", "label": "Intel PIIX4E", "package": {"form": "bga"}, "footprint_xyz_mm": [[137.12, 193.58], [164.12, 193.58], [164.12, 220.58], [137.12, 220.58]]},
     {"kind": "battery", "label": "CMOS battery", "footprint_xyz_mm": [[200.5, 261.5], [221.5, 261.5], [221.5, 282.5], [200.5, 282.5]]},
     {"kind": "pci_bridge", "label": "Intel 21152", "footprint_xyz_mm": [[134, 240], [165, 240], [165, 271], [134, 271]], "package": {"form": "pqfp", "pins": 208}},
-    {"kind": "onboard_scsi", "label": "AIC-7896", "footprint_xyz_mm": [[191, 205], [223, 205], [223, 237], [191, 237]], "package": {"form": "bga"}}
+    {"kind": "onboard_scsi", "model": "AIC7896", "label": "AIC-7896", "footprint_xyz_mm": [[191, 205], [223, 205], [223, 237], [191, 237]], "package": {"form": "bga"}}
   ]
 }

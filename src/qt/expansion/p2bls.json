@@ -164,9 +164,9 @@
     {"kind": "ram_dimm168", "label": "SDRAM DIMM 2", "package": {"colour": "#2b2e36"}, "footprint_xyz_mm": [[148.825, 4.098], [157.022, 4.098], [157.022, 160.865], [148.825, 160.865]]},
     {"kind": "ram_dimm168", "label": "SDRAM DIMM 3", "package": {"colour": "#2a2c34"}, "footprint_xyz_mm": [[160.993, 4.098], [169.19, 4.098], [169.19, 160.865], [160.993, 160.865]]},
     {"kind": "ram_dimm168", "label": "SDRAM DIMM 4", "package": {"colour": "#282b33"}, "footprint_xyz_mm": [[170.214, 4.098], [178.411, 4.098], [178.411, 160.865], [170.214, 160.865]]},
-    {"kind": "chipset_heatsink", "label": "Northbridge heatsink", "footprint_xyz_mm": [[93.624, 54.4965], [130.767, 54.4965], [130.767, 91.6395], [93.624, 91.6395]]},
+    {"kind": "chipset_northbridge", "package": {"heatsink": true}, "label": "Northbridge heatsink", "footprint_xyz_mm": [[93.624, 54.4965], [130.767, 54.4965], [130.767, 91.6395], [93.624, 91.6395]]},
     {"kind": "chipset_southbridge", "label": "Intel PIIX4", "package": {"form": "bga"}, "footprint_xyz_mm": [[137.6723, 225.5945], [164.5683, 225.5945], [164.5683, 252.4905], [137.6723, 252.4905]]},
-    {"kind": "onboard_scsi", "label": "AIC-7890", "footprint_xyz_mm": [[178, 167], [205, 167], [205, 194], [178, 194]]},
+    {"kind": "onboard_scsi", "model": "AIC7890", "label": "AIC-7890", "footprint_xyz_mm": [[178, 167], [205, 167], [205, 194], [178, 194]]},
     {"kind": "coin_cell_holder", "label": "CMOS battery holder", "footprint_xyz_mm": [[217.859, 240.401], [244.755, 240.401], [244.755, 263.583], [217.859, 263.583]]}
   ]
 }

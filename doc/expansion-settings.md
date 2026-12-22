@@ -21,6 +21,14 @@ Choose **Expansion boards** in a compatible slot. A DEC 21150 occupies one PCI p
 
 The Qt frontend registers **86Box-expansion.rcc** at startup and reads entries on demand. See [Drive power and asset overrides](ide-power.md). Keep it beside the executable or in the app bundle’s Resources folder on macOS. Use **Load layout** to override a machine's layout with a matching version 3 JSON file. The examples in [src/qt/expansion](../src/qt/expansion) use the internal 86Box machine ID. Keep connector IDs stable when correcting a layout, as the VM stores assignments by ID.
 
+For custom layouts, use `label` for the text that appears on screen. If an older layout describes hardware only in that text, add the corresponding fields to the component.
+
+| Component | Fields |
+| --- | --- |
+| Northbridge or southbridge | Set `kind` to `chipset_northbridge` or `chipset_southbridge`. For a heatsink, set `heatsink` to `true` inside `package`, as in [P3B-F](../src/qt/expansion/p3bf.json). |
+| Real-time clock with a built-in battery | Set `kind` to `rtc_cmos` and `integrated_battery` to `true` inside `package`, as in [HOT-433](../src/qt/expansion/hot433a.json). |
+| Onboard SCSI controller | Set `kind` to `onboard_scsi` and supply a `model` such as `53C875N` to select the package. |
+
 Machines without a physical layout use a schematic showing supported buses. Its connector count does not establish how many slots a real board has. Package artwork and clearances are illustrative. The emulator does not run an image detector.
 
 ## Artwork

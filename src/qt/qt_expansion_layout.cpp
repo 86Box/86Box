@@ -6,7 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
+#include <optional>
+#include <utility>
 
 #include <QCoreApplication>
 #include <QFile>
@@ -225,6 +226,238 @@ bool readLayout(const QString &path, const QString &machine, Layout &result, QSt
     return true;
 }
 
+// Earlier v3 layouts sometimes use a connector or package ID for the kind.
+// Only machine-readable IDs take part in the conversion. A label is free text.
+static QString componentKind(const QString &kind, const QString &model, QJsonObject &package)
+{
+    if (kind == "ide_40")
+        return "header_ide";
+    if (kind == "floppy_34")
+        return "header_fdc";
+    if (kind == "atx_20")
+        return "power_atx";
+
+    if ((kind == "chipset_heatsink" || model == "heatsink") && !package.contains("heatsink"))
+        package.insert("heatsink", true);
+    if (kind == "chipset_heatsink")
+        return "chipset_northbridge";
+
+    if (model.isEmpty() || (kind != "battery" && kind != "rtc_cmos" && kind != "ic_chip"))
+        return kind;
+
+    const QString id = model.toUpper();
+    if (kind == "battery") {
+        if (id == "CR2032")
+            return "coin_cell_holder";
+        if (id == "V80H")
+            return "battery_varta_green";
+        if (id == "60DK" || id == "V60R")
+            return "battery_varta_blue";
+    }
+    if (id.startsWith("DS128") || id.startsWith("BQ328") || id.startsWith("ODIN")) {
+        if (kind == "battery")
+            return "battery_dallas";
+        if (!package.contains("integrated_battery"))
+            package.insert("integrated_battery", true);
+        return "rtc_cmos";
+    }
+    if (kind == "ic_chip") {
+        if (id == "MC146818")
+            return "rtc_cmos";
+        if (id == "M1541")
+            return "chipset_northbridge";
+        if (id == "M1543" || id == "M1543C")
+            return "chipset_southbridge";
+    }
+    return kind;
+}
+
+static std::optional<Part> componentType(const QString &kind)
+{
+    if (kind.startsWith("port_"))
+        return Part::Port;
+    if (kind == "socket_pga" || kind == "fpu_pga68" || kind == "fpu_dip40" ||
+        kind == "fpu_plcc44" || kind == "fpu_plcc68" || kind == "fpu_pga169" ||
+        kind == "fpu_pga121" || kind == "fpu_pga142" || kind == "riser_socket" ||
+        kind == "board_connector" || kind.startsWith("header_") ||
+        kind == "power_at" || kind == "power_atx" || kind == "power_connector" || kind == "vrm")
+        return Part::Header;
+    if (kind == "ic_chip" || kind == "pci_bridge" || kind == "onboard_scsi" ||
+        kind == "chipset_northbridge" || kind == "chipset_southbridge" ||
+        kind == "chipset_generic" || kind == "rtc_cmos")
+        return Part::Chip;
+    if (kind.startsWith("cpu_") && kind != "cpu_fan" && kind != "cpu_cooler" && !kind.contains("heatsink"))
+        return Part::Cpu;
+    if (kind.startsWith("ram_"))
+        return Part::Memory;
+    if (kind == "coin_cell_holder" || kind == "battery" || kind.startsWith("battery_"))
+        return Part::Battery;
+    return std::nullopt;
+}
+
+static QPolygonF footprint(const QJsonObject &item, bool metric)
+{
+    if (!metric)
+        return polygon(item.value("polygon_px"));
+
+    auto shape = polygon(item.value("footprint_xyz_mm"));
+    if (shape.size() < 3)
+        shape = polygon(item.value("housing_projection_mm"));
+    if (shape.size() < 3)
+        shape = polygon(item.value("projection_xy_mm"));
+    return shape;
+}
+
+// Preserve rotated rectangles. Irregular photo masks supply only the bounds.
+static QPolygonF rectangularFootprint(QPolygonF shape)
+{
+    if (shape.size() == 5 && shape.first() == shape.last())
+        shape.removeLast();
+    bool rectangular = shape.size() == 4;
+    for (int j = 0; rectangular && j < 4; ++j) {
+        const auto a = shape[(j + 1) % 4] - shape[j];
+        const auto b = shape[(j + 3) % 4] - shape[j];
+        const double norm = std::hypot(a.x(), a.y()) * std::hypot(b.x(), b.y());
+        rectangular = norm > 0 && std::abs(QPointF::dotProduct(a, b)) < .002 * norm;
+    }
+    if (rectangular)
+        return shape;
+
+    QPolygonF rectangle(shape.boundingRect());
+    rectangle.removeLast();
+    return rectangle;
+}
+
+// A measured package fixes the size of both the drawing and its hit rectangle.
+// Keep the detected centre and use the same calibration as the rest of the board.
+static QPolygonF packageFootprint(const QJsonObject &package, const QRectF &bounds, int rotation, double scale)
+{
+    const auto span = package.value("span_mm").toArray();
+    const auto body = package.value("body_mm").toArray();
+    if (span.size() != 2 || body.size() != 2 || scale <= 0)
+        return {};
+
+    for (int axis = 0; axis < 2; ++axis) {
+        const double size = span.at(axis).toDouble();
+        const double mould = body.at(axis).toDouble();
+        if (size <= 0 || size > 100 || mould <= 0 || mould > size)
+            return {};
+    }
+    QSizeF size(span.at(0).toDouble(), span.at(1).toDouble());
+    const bool vertical = rotation < 0 ? bounds.height() > bounds.width() : rotation % 180 == 90;
+    if (vertical)
+        size.transpose();
+    QRectF outline(QPointF(), size * scale);
+    outline.moveCenter(bounds.center());
+    return QPolygonF(outline);
+}
+
+static void addComponent(Layout &layout, const QJsonObject &item, const QString &kind, Part type,
+                         QJsonObject package, QPolygonF shape)
+{
+    const int rotation = item.value("rotation").toInt(-1);
+    if (type == Part::Chip && !package.value("span_mm").toArray().isEmpty()) {
+        shape = packageFootprint(package, shape.boundingRect(), rotation, layout.metric ? 1.0 : layout.pixelsPerMm);
+        if (shape.isEmpty())
+            return;
+    } else if (!layout.metric || kind == "ic_chip" || kind == "chipset_generic" ||
+               kind == "chipset_northbridge" || kind == "chipset_southbridge") {
+        shape = rectangularFootprint(shape);
+    }
+
+    if (type == Part::Port || kind.startsWith("header_") || kind.startsWith("power_") || kind == "vrm")
+        package.insert("template", true);
+    if (type == Part::Header && item.value("pga").isObject())
+        package.insert("pga", item.value("pga"));
+    if (type == Part::Cpu && item.contains("occupancy"))
+        package.insert("occupancy", item.value("occupancy"));
+
+    const QString label = item.value("label").toString(kind).replace('_', ' ');
+    layout.components.append({type, kind, label, shape, item.value("model").toString(kind), package, rotation});
+}
+
+static Physical slotWithEvidence(const QJsonObject &item, const QString &kind)
+{
+    auto physical = slotPhysical(kind);
+    const auto keys = item.value("slot_key_evidence").toObject().value("compatible_voltage_keys").toArray();
+    if (!physical.voltages && keys.size() == 1) {
+        const auto observed = slotPhysical(keys.first().toString());
+        if (observed.bus == physical.bus && observed.width == physical.width && observed.pro == physical.pro)
+            physical.voltages = observed.voltages;
+    }
+    const auto voltages = item.value("confirmed_signal_voltages");
+    if (voltages.isArray() && (physical.bus == Bus::Pci || physical.bus == Bus::Agp)) {
+        const int confirmed = signalMask(voltages.toArray());
+        if (confirmed || physical.bus == Bus::Agp)
+            physical.voltages = confirmed;
+    }
+    // Apply the conventional PCI default only after reading any key evidence.
+    if (physical.bus == Bus::Pci && !physical.voltages && kind != "pci_x")
+        physical.voltages = V50;
+    return physical;
+}
+
+static bool addSlot(Layout &layout, const QJsonObject &item, const QString &kind,
+                    QPolygonF shape, bool horizontal, QString &error)
+{
+    const auto physical = slotWithEvidence(item, kind);
+    if (physical.bus == Bus::Unknown &&
+        kind != "unknown_slot" && kind != "proprietary_riser" && kind != "asusconnect_ls99")
+        return true;
+
+    const auto grid = item.value("slot_grid").toObject();
+    if (layout.metric) {
+        const auto normalized = polygon(grid.value("normalized_polygon_mm"));
+        if (normalized.size() == 4 && !normalized.boundingRect().isEmpty())
+            shape = normalized;
+    }
+    if (shape.size() != 4)
+        return true;
+    const auto center = shape.boundingRect().center();
+    QString id = item.value("id").toString();
+    if (id.isEmpty())
+        id = QString("%1-%2-%3").arg(kind).arg(center.x(), 0, 'f', 1).arg(center.y(), 0, 'f', 1);
+    for (const auto &slot : std::as_const(layout.connectors)) {
+        if (slot.id == id) {
+            error = translate("This expansion layout contains duplicate slot identifiers.");
+            return false;
+        }
+    }
+
+    const QString bay = item.value("shared_bay").toVariant().toString();
+    const double transverse = grid.value("center_mm").toDouble(horizontal ? center.y() : center.x());
+    layout.connectors.append({id, kind, bay, shape, physical, transverse});
+    return true;
+}
+
+// Keep only fully visible ICs. Fitting a chip by clipping or shifting
+// its body changes the package and can obscure an interactive connector.
+static void removeObscuredChips(Layout &layout)
+{
+    const auto bounds = layout.outline.boundingRect();
+    QVector<QRectF> occupied;
+    for (const auto &slot : std::as_const(layout.connectors))
+        occupied.append(slot.footprint.boundingRect());
+    for (const auto &part : std::as_const(layout.components)) {
+        if (part.kind != "ic_chip")
+            occupied.append(part.footprint.boundingRect());
+    }
+    auto &parts = layout.components;
+    parts.erase(std::remove_if(parts.begin(), parts.end(), [&](const Component &part) {
+        if (part.kind != "ic_chip")
+            return false;
+        const QRectF box = part.footprint.boundingRect();
+        if (!bounds.isEmpty() && (!bounds.contains(box) || !layout.outline.containsPoint(box.center(), Qt::OddEvenFill)))
+            return true;
+        for (const auto &other : std::as_const(occupied)) {
+            if (other.intersects(box))
+                return true;
+        }
+        occupied.append(box);
+        return false;
+    }), parts.end());
+}
+
 static bool readBoard(const QJsonObject &json, Layout &result, QString &error)
 {
     Layout parsed;
@@ -243,146 +476,20 @@ static bool readBoard(const QJsonObject &json, Layout &result, QString &error)
         parsed.outline = polygon(board.value("outline_px"));
     const bool horizontal = json.value("expansion_grid").toObject().value("axis").toString() != "x" &&
         json.value("rectification").toObject().value("expansion_axis_preference").toString() != "vertical";
-    auto components = json.value("components").toArray();
-    const auto slotsEnd = components.size();
-    for (const auto &feature : json.value("onboard_features").toArray())
-        components.append(feature);
-    int index = 0;
-    for (const auto &entry : components) {
-        const bool extra = index++ >= slotsEnd;
-        const auto item = entry.toObject();
-        QString kind = item.value("kind").toString();
-        auto shape = polygon(item.value(metric ? "footprint_xyz_mm" : "polygon_px"));
-        if (metric && shape.size() < 3)
-            shape = polygon(item.value("housing_projection_mm"));
-        if (metric && shape.size() < 3)
-            shape = polygon(item.value("projection_xy_mm"));
-        if (shape.size() < 3 || shape.boundingRect().isEmpty())
-            continue;
-        const bool socket = kind=="socket_pga" || kind=="fpu_pga68" || kind=="fpu_dip40" ||
-                            kind=="fpu_plcc44" || kind=="fpu_plcc68" || kind=="fpu_pga169" ||
-                            kind=="fpu_pga121" || kind=="fpu_pga142";
-        if (extra || socket || kind.startsWith("cpu_") || kind.startsWith("ram_") || kind == "ic_chip") {
-            const auto caption=item.value("label").toString();
-            if (kind=="chipset_heatsink" && caption.contains("Northbridge",Qt::CaseInsensitive))
-                kind="chipset_northbridge";
-            if (kind=="ic_chip") {
-                if (caption.contains("M1541",Qt::CaseInsensitive)) kind="chipset_northbridge";
-                else if (caption.contains("M1543",Qt::CaseInsensitive)) kind="chipset_southbridge";
-                else if (caption.contains(" RTC",Qt::CaseInsensitive)) kind="rtc_cmos";
-            }
-            Part part;
-            if (kind=="ide_40") kind="header_ide";
-            if (kind=="floppy_34") kind="header_fdc";
-            if (kind=="atx_20") kind="power_atx";
-            if (kind.startsWith("port_"))
-                part=Part::Port;
-            else if (kind=="riser_socket" || kind=="board_connector" || socket ||
-                     kind.startsWith("header_") || kind=="power_at" || kind=="power_atx" ||
-                     kind=="power_connector" || kind=="vrm")
-                part=Part::Header;
-            else if (kind=="ic_chip" || kind=="pci_bridge" || kind=="onboard_scsi" ||
-                kind=="chipset_northbridge" || kind=="chipset_southbridge" ||
-                kind=="chipset_generic" || kind=="rtc_cmos")
-                part=Part::Chip;
-            else if (kind.startsWith("cpu_") && kind!="cpu_fan" && kind!="cpu_cooler" && !kind.contains("heatsink"))
-                part=Part::Cpu;
-            else if (kind.startsWith("ram_")) part=Part::Memory;
-            else if (kind=="coin_cell_holder" || kind=="battery" || kind.startsWith("battery_")) part=Part::Battery;
-            else continue;
-            // Photo masks are measurements. Every displayed rigid footprint has
-            // four straight edges. Preserve custom metric assembly profiles.
-            if (!metric || kind=="ic_chip" || kind=="chipset_generic" ||
-                kind=="chipset_northbridge" || kind=="chipset_southbridge") {
-                if (shape.size()==5 && shape.first()==shape.last())
-                    shape.removeLast();
-                bool rectangular=shape.size()==4;
-                for (int j=0;rectangular && j<4;++j) {
-                    const auto a=shape[(j+1)%4]-shape[j], b=shape[(j+3)%4]-shape[j];
-                    const double norm=std::hypot(a.x(),a.y())*std::hypot(b.x(),b.y());
-                    rectangular=norm>0 && std::abs(QPointF::dotProduct(a,b))<.002*norm;
-                }
-                if (!rectangular) {
-                    const auto r=shape.boundingRect();
-                    shape={r.topLeft(),r.topRight(),r.bottomRight(),r.bottomLeft()};
-                }
-            }
-            // The photo supplies the centre. Use one board calibration for
-            // the entire package, including its leads and hit rectangle.
-            const auto package = item.value("package").toObject();
-            const auto span = package.value("span_mm").toArray();
-            const auto body = package.value("body_mm").toArray();
-            if (part == Part::Chip && !span.isEmpty()) {
-                const double w = span.at(0).toDouble(), h = span.at(1).toDouble();
-                if (span.size() != 2 || body.size() != 2 || w <= 0 || h <= 0 ||
-                    w > 100 || h > 100 || body.at(0).toDouble() <= 0 || body.at(1).toDouble() <= 0 ||
-                    body.at(0).toDouble() > w || body.at(1).toDouble() > h ||
-                    (!metric && parsed.pixelsPerMm <= 0))
-                    continue;
-                const auto centre = shape.boundingRect().center();
-                const int angle = item.value("rotation").toInt(-1);
-                const bool vertical = angle < 0 ? shape.boundingRect().height() > shape.boundingRect().width()
-                                                : angle % 180 == 90;
-                QSizeF size(w, h);
-                if (vertical)
-                    size.transpose();
-                if (!metric)
-                    size *= parsed.pixelsPerMm;
-                QRectF outline(QPointF(), size);
-                outline.moveCenter(centre);
-                shape = QPolygonF(outline);
-            }
-            const auto label = item.value("label").toString(kind).replace('_',' ');
-            parsed.components.append({part,kind,label,shape,item.value("model").toString(kind),
-                                      item.value("package").toObject(),item.value("rotation").toInt(-1)});
-            if (part==Part::Port || kind.startsWith("header_") || kind.startsWith("power_") || kind=="vrm")
-                parsed.components.last().package.insert("template",true);
-            if (socket && item.value("pga").isObject())
-                parsed.components.last().package.insert("pga",item.value("pga"));
-            if (part==Part::Cpu && item.contains("occupancy"))
-                parsed.components.last().package.insert("occupancy",item.value("occupancy"));
-            continue;
+    for (bool onboard : {false, true}) {
+        const auto entries = json.value(onboard ? "onboard_features" : "components").toArray();
+        for (const auto &entry : entries) {
+            const auto item = entry.toObject();
+            const auto shape = footprint(item, metric);
+            if (shape.size() < 3 || shape.boundingRect().isEmpty())
+                continue;
+            auto package = item.value("package").toObject();
+            const auto kind = componentKind(item.value("kind").toString(), item.value("model").toString(), package);
+            if (const auto type = componentType(kind))
+                addComponent(parsed, item, kind, *type, package, shape);
+            else if (!onboard && !addSlot(parsed, item, kind, shape, horizontal, error))
+                return false;
         }
-        auto physical = slotPhysical(kind);
-        if (physical.bus == Bus::Unknown &&
-            kind != "unknown_slot" && kind != "proprietary_riser" && kind != "asusconnect_ls99")
-            continue;
-        const auto keys = item.value("slot_key_evidence").toObject().value("compatible_voltage_keys").toArray();
-        if (!physical.voltages && keys.size() == 1) {
-            const auto observed = slotPhysical(keys.first().toString());
-            if (observed.bus == physical.bus && observed.width == physical.width && observed.pro == physical.pro)
-                physical.voltages = observed.voltages;
-        }
-        if (item.value("confirmed_signal_voltages").isArray() &&
-            (physical.bus == Bus::Pci || physical.bus == Bus::Agp)) {
-            const int confirmed = signalMask(item.value("confirmed_signal_voltages").toArray());
-            if (confirmed || physical.bus == Bus::Agp)
-                physical.voltages = confirmed;
-        }
-        // Apply the conventional PCI default only after reading any key evidence.
-        if (physical.bus == Bus::Pci && !physical.voltages && kind != "pci_x")
-            physical.voltages = V50;
-        if (metric) {
-            const auto normalized = polygon(item.value("slot_grid").toObject().value("normalized_polygon_mm"));
-            if (normalized.size() == 4 && !normalized.boundingRect().isEmpty())
-                shape = normalized;
-        }
-        if (shape.size() != 4)
-            continue;
-        QString id = item.value("id").toString();
-        if (id.isEmpty()) {
-            const auto center = shape.boundingRect().center();
-            id = QString("%1-%2-%3").arg(kind).arg(center.x(), 0, 'f', 1).arg(center.y(), 0, 'f', 1);
-        }
-        if (std::any_of(parsed.connectors.begin(), parsed.connectors.end(), [&id](const Slot &slot) { return slot.id == id; })) {
-            error = translate("This expansion layout contains duplicate slot identifiers.");
-            return false;
-        }
-        const QJsonValue bay = item.value("shared_bay");
-        const auto grid = item.value("slot_grid").toObject();
-        const auto center = shape.boundingRect().center();
-        parsed.connectors.append({id, kind, bay.toVariant().toString(), shape, physical,
-                             grid.value("center_mm").toDouble(horizontal ? center.y() : center.x())});
     }
     const auto profiles = json.value("expansion_cards").toObject();
     for (auto it = profiles.constBegin(); it != profiles.constEnd(); ++it)
@@ -391,25 +498,7 @@ static bool readBoard(const QJsonObject &json, Layout &result, QString &error)
         return a.transverse < b.transverse;
     });
     alignMemory(parsed);
-    // Keep only fully visible ICs. Fitting a chip by clipping or shifting
-    // its body changes the package and can obscure an interactive connector.
-    const auto bounds=parsed.outline.boundingRect();
-    QVector<QRectF> occupied;
-    for (const auto &slot : parsed.connectors) occupied.append(slot.footprint.boundingRect());
-    for (const auto &part : parsed.components)
-        if (part.kind!="ic_chip") occupied.append(part.footprint.boundingRect());
-    auto &parts=parsed.components;
-    parts.erase(std::remove_if(parts.begin(),parts.end(),[&](const Component &part) {
-        if (part.kind!="ic_chip") return false;
-        const QRectF box=part.footprint.boundingRect();
-        if (!bounds.isEmpty() && (!bounds.contains(box) ||
-            !parsed.outline.containsPoint(box.center(),Qt::OddEvenFill)))
-            return true;
-        for (const auto &other : occupied)
-            if (other.intersects(box)) return true;
-        occupied.append(box);
-        return false;
-    }),parts.end());
+    removeObscuredChips(parsed);
     result = parsed;
     return true;
 }

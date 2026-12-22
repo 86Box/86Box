@@ -42,7 +42,7 @@
     {"kind": "ram_dimm168", "label": "SDRAM DIMM 2", "package": {"colour": "#342d33"}, "footprint_xyz_mm": [[133.805, 5.773], [142.786, 5.773], [142.786, 154.845], [133.805, 154.845]]},
     {"kind": "ram_dimm168", "label": "SDRAM DIMM 3", "package": {"colour": "#312b32"}, "footprint_xyz_mm": [[143.555, 5.773], [152.536, 5.773], [152.536, 154.845], [143.555, 154.845]]},
     {"kind": "ram_dimm168", "label": "SDRAM DIMM 4", "package": {"colour": "#373138"}, "footprint_xyz_mm": [[153.177, 5.773], [162.157, 5.773], [162.157, 154.845], [153.177, 154.845]]},
-    {"kind": "chipset_heatsink", "label": "Northbridge heatsink", "footprint_xyz_mm": [[66.3895, 95.832], [103.9775, 95.832], [103.9775, 133.42], [66.3895, 133.42]]},
+    {"kind": "chipset_northbridge", "package": {"heatsink": true}, "label": "Northbridge heatsink", "footprint_xyz_mm": [[66.3895, 95.832], [103.9775, 95.832], [103.9775, 133.42], [66.3895, 133.42]]},
     {"kind": "chipset_southbridge", "label": "VIA southbridge", "package": {"form": "bga"}, "footprint_xyz_mm": [[134.6177, 192.6674], [160.9167, 192.6674], [160.9167, 218.9664], [134.6177, 218.9664]]},
     {"kind": "coin_cell_holder", "label": "CMOS battery holder", "footprint_xyz_mm": [[127.1934, 224.2555], [151.8254, 224.2555], [151.8254, 246.3215], [127.1934, 246.3215]]}
   ]

@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "qt_expansion_tree.hpp"
+#include "qt_expansion_controls.hpp"
+#include <86box/vid_capture.h>
+#include <QSet>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -109,6 +112,36 @@ fail(const char *what)
 }
 
 /* Each entry under the one it is connected to, the empty slot greyed. */
+bool
+checkCardBindings()
+{
+    QSet<QByteArray> ids;
+    int              captures = 0;
+    for (const auto &binding : cardBindings()) {
+        if (binding.name.isEmpty() || ids.contains(binding.name) || cardBinding(binding.name) != &binding)
+            return fail("ambiguous saved expansion ID");
+        ids.insert(binding.name);
+        if (binding.target && managerBinding(binding.target, binding.row) != &binding)
+            return fail("manager property link selects the wrong card");
+        if (binding.kind == CardKind::Capture) {
+            if (binding.captureSlot() != captures++ || cardStyle(binding.kind).routingTab != 0)
+                return fail("capture card index or routing mismatch");
+        } else if (binding.captureSlot() != -1) {
+            return fail("non-capture card exposed as capture device");
+        }
+    }
+    if (captures != CAPTURE_CARD_MAX || cardBinding("captureCard01") || cardBinding("comboBoxVideoInvalid"))
+        return fail("invalid or missing capture and display IDs");
+    const auto *video = managerBinding("Video", 2);
+    const auto *scsi  = managerBinding("SCSIController", 1);
+    const auto *midi  = managerBinding("Audio", 4);
+    if (!video || video->name != "comboBoxVideoThird" || video->instance != 3 ||
+        !scsi || scsi->name != "comboBoxSCSI2" || scsi->instance != 2 || scsi->button != "pushButtonSCSI2" ||
+        !midi || midi->name != "checkBoxMPU401" || cardStyle(midi->kind).routingTab != 2)
+        return fail("saved assignments and property links disagree");
+    return true;
+}
+
 bool
 checkConnections()
 {
@@ -269,7 +302,7 @@ main(int argc, char **argv)
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
-    const bool   ok = checkConnections() && checkHideEmpty() && checkCategories() && checkSelection()
+    const bool   ok = checkCardBindings() && checkConnections() && checkHideEmpty() && checkCategories() && checkSelection()
         && checkActivate() && checkSwitching();
     return ok ? 0 : 1;
 }

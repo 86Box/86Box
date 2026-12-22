@@ -30,7 +30,7 @@
     {"kind": "ram_dimm168", "label": "SDRAM DIMM 2", "package": {"colour": "#232427"}, "footprint_xyz_mm": [[32.54, 12.0], [177.54, 12.0], [177.54, 19.0], [32.54, 19.0]]},
     {"kind": "ram_dimm168", "label": "SDRAM DIMM 3", "package": {"colour": "#232427"}, "footprint_xyz_mm": [[32.54, 21.5], [177.54, 21.5], [177.54, 28.5], [32.54, 28.5]]},
     {"kind": "battery", "label": "CMOS battery", "footprint_xyz_mm": [[185.8, 10.77], [206.8, 10.77], [206.8, 31.77], [185.8, 31.77]]},
-    {"kind": "chipset_northbridge", "label": "Intel 440BX", "package": {"form": "bga"}, "footprint_xyz_mm": [[88.07, 45.73], [116.07, 45.73], [116.07, 73.73], [88.07, 73.73]], "model": "heatsink"},
+    {"kind": "chipset_northbridge", "label": "Intel 440BX", "package": {"form": "bga", "heatsink": true}, "footprint_xyz_mm": [[88.07, 45.73], [116.07, 45.73], [116.07, 73.73], [88.07, 73.73]]},
     {"kind": "chipset_southbridge", "label": "Intel PIIX4E", "package": {"form": "bga"}, "footprint_xyz_mm": [[126.06, 156.86], [153.06, 156.86], [153.06, 183.86], [126.06, 183.86]]},
     {"kind": "riser_socket", "label": "PCI / ISA riser", "footprint_xyz_mm": [[23, 238], [189, 238], [189, 248], [23, 248]], "model": "optiplex_riser"}
   ],

@@ -23,6 +23,7 @@
 
 #include "qt_defs.hpp"
 #include "qt_settings.hpp"
+#include "qt_expansion_controls.hpp"
 #include <QTabWidget>
 #include <QTreeView>
 #include "qt_mainwindow.hpp"
@@ -283,38 +284,11 @@ Settings::showManagerProperty(const QString &target, int row)
     QByteArray controlName = it->control ? it->control : "";
     const char *tabName = it->tab;
     if (expansionMode) {
-        const auto suffix = QByteArray::number(row + 1);
-        if (target == "Video") {
-            static const QList<QByteArray> video = {
-                "comboBoxVideo", "comboBoxVideoSecondary", "comboBoxVideoThird", "comboBoxVideoFourth",
-                "checkBox8514", "checkBoxXga", "checkBoxDa2", "checkBoxPowerVR"
-            };
-            controlName = video.value(row);
-        } else if (target == "Voodoo")
-            controlName = "checkBoxVoodoo";
-        else if (target == "Audio" && row == 4) {
-            controlName = "checkBoxMPU401";
-            tabName = "tabMIDI";
-        } else if (target == "Audio")
-            controlName = "comboBoxSoundCard" + suffix;
-        else if (target == "NIC")
-            controlName = "comboBoxNIC" + suffix;
-        else if (target == "SCSIController")
-            controlName = "comboBoxSCSI" + suffix;
-        else if (target == "StorageController") {
-            if (row == 0)
-                controlName = "comboBoxFD";
-            else if (row == 5)
-                controlName = "comboBoxCDInterface";
-            else if (row > 0 && row <= 4)
-                controlName = "comboBoxHD" + QByteArray::number(row);
-        } else if (target == "IsaRtc")
-            controlName = "comboBoxRTC";
-        else if (target == "IsaMem")
-            controlName = "comboBoxMemExpCard" + suffix;
-        else if (target == "IsaRom")
-            controlName = "comboBoxIsaRomCard" + suffix;
-        else if (target == "Serial")
+        if (const auto *binding = Expansion::managerBinding(target, row)) {
+            controlName = binding->name;
+            if (binding->kind == Expansion::CardKind::Midi)
+                tabName = "tabMIDI";
+        } else if (target == "Serial")
             controlName = "comPorts";
         else if (target == "Parallel")
             controlName = "lptPorts";

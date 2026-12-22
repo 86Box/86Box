@@ -45,6 +45,8 @@ struct Component {
     QJsonObject package;
     int rotation = -1;
     QPolygonF retentionPoints;
+
+    bool hasHeatsink() const { return package.value("heatsink").toBool(); }
 };
 
 struct Layout {

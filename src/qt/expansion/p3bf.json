@@ -42,7 +42,7 @@
     {"kind": "ram_dimm168", "label": "SDRAM DIMM 2", "package": {"colour": "#101d1d"}, "footprint_xyz_mm": [[125.388, 0.0], [134.022, 0.0], [134.022, 151.041], [125.388, 151.041]]},
     {"kind": "ram_dimm168", "label": "SDRAM DIMM 3", "package": {"colour": "#121f1f"}, "footprint_xyz_mm": [[134.773, 0.0], [143.408, 0.0], [143.408, 151.041], [134.773, 151.041]]},
     {"kind": "ram_dimm168", "label": "SDRAM DIMM 4", "package": {"colour": "#121f1f"}, "footprint_xyz_mm": [[144.033, 0.0], [152.668, 0.0], [152.668, 151.041], [144.033, 151.041]]},
-    {"kind": "chipset_heatsink", "label": "Northbridge heatsink", "footprint_xyz_mm": [[72.705, 59.253], [110.371, 59.253], [110.371, 96.919], [72.705, 96.919]]},
+    {"kind": "chipset_northbridge", "package": {"heatsink": true}, "label": "Northbridge heatsink", "footprint_xyz_mm": [[72.705, 59.253], [110.371, 59.253], [110.371, 96.919], [72.705, 96.919]]},
     {"kind": "chipset_southbridge", "label": "Intel PIIX4E", "package": {"form": "bga"}, "footprint_xyz_mm": [[126.0361, 217.0232], [152.8161, 217.0232], [152.8161, 243.8032], [126.0361, 243.8032]]},
     {"kind": "coin_cell_holder", "label": "CMOS battery holder", "footprint_xyz_mm": [[34.3872, 149.2236], [59.4152, 149.2236], [59.4152, 170.4966], [34.3872, 170.4966]]}
   ]

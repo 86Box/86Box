@@ -62,7 +62,7 @@
     {"kind": "cpu_cooler", "label": "CPU cooler 1", "footprint_xyz_mm": [[24.022, 5.941], [90.923, 5.941], [90.923, 62.251], [24.022, 62.251]]},
     {"kind": "cpu_fan", "label": "CPU fan 2", "footprint_xyz_mm": [[106.421, 6.07], [172.159, 6.07], [172.159, 59.41], [106.421, 59.41]]},
     {"kind": "cpu_cooler", "label": "CPU cooler 2", "footprint_xyz_mm": [[105.904, 5.941], [172.805, 5.941], [172.805, 62.251], [105.904, 62.251]]},
-    {"kind": "chipset_heatsink", "label": "Northbridge heatsink", "footprint_xyz_mm": [[125.5995, 90.535], [163.6995, 90.535], [163.6995, 128.635], [125.5995, 128.635]]},
+    {"kind": "chipset_northbridge", "package": {"heatsink": true}, "label": "Northbridge heatsink", "footprint_xyz_mm": [[125.5995, 90.535], [163.6995, 90.535], [163.6995, 128.635], [125.5995, 128.635]]},
     {"kind": "coin_cell_holder", "label": "CMOS battery holder", "footprint_xyz_mm": [[197.1084, 241.0574], [225.9094, 241.0574], [225.9094, 264.1754], [197.1084, 264.1754]]},
     {"kind": "chipset_southbridge", "label": "Intel PIIX4E", "package": {"form": "bga"}, "footprint_xyz_mm": [[147.1942, 225.1984], [174.3162, 225.1984], [174.3162, 252.3204], [147.1942, 252.3204]]}
   ]

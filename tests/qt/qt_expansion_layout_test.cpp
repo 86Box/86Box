@@ -730,15 +730,15 @@ static bool
 checkBoardArt()
 {
     BoardArt art;
-    const struct { const char *label, *form; int pins; } cases[] = {
+    const struct { const char *model, *form; int pins; } cases[] = {
         { "AIC-6360L", "plcc", 68 }, { "AIC-6360Q", "qfp", 80 },
-        { "AIC-6360F", "tqfp", 100 }, { "NCR 53c810 On-Board", "pqfp", 100 },
+        { "AIC-6360F", "tqfp", 100 }, { "ncr53c810_onboard", "pqfp", 100 },
         { "53C875", "pqfp", 160 }, { "53C875N", "pqfp", 208 },
         { "53C875JB", "bga", 169 }, { "AIC-7880", "pqfp", 160 },
         { "AIC-7890", "bga", 272 }, { "AIC-7896", "bga", 352 }
     };
     for (const auto &expected : cases) {
-        Component part{Part::Chip, "onboard_scsi", expected.label};
+        Component part{Part::Chip, "onboard_scsi", "AIC-7896", {}, expected.model};
         const auto package = art.package(part);
         if (package.form != expected.form || package.pins != expected.pins) return false;
         QImage chip(144,144,QImage::Format_ARGB32_Premultiplied);
@@ -752,7 +752,10 @@ checkBoardArt()
             for (int x=0;x<144;++x)
                 if ((x<8 || x>=136 || y<8 || y>=136) && qAlpha(chip.pixel(x,y))) return false;
     }
-    Component overridePart{Part::Chip, "onboard_scsi", "53C875"};
+    const Component unmodelled{Part::Chip, "onboard_scsi", "AIC-7896"};
+    if (art.package(unmodelled).pins != 0)
+        return false;
+    Component overridePart{Part::Chip, "onboard_scsi", "Controller", {}, "53C875"};
     overridePart.package = {{"form","bga"},{"pins",169}};
     if (art.package(overridePart).pins != 169 || art.package(overridePart).form != "bga") return false;
 
@@ -800,6 +803,40 @@ checkChipLayout()
     const auto dip=art.package(board.components[1]),soic=art.package(board.components[2]);
     return board.components[1].type==Part::Chip && dip.form=="dip" && dip.pins==28 &&
            soic.form=="soic" && soic.pins==16 && art.package(board.components[3]).form=="unknown";
+}
+
+static bool
+checkComponentMetadata()
+{
+    // Renaming parts must not change their role, cooling, or battery capability.
+    const QByteArray json = R"({"schema_version":3,"machine_id":"test","components":[
+        {"kind":"ic_chip","label":"M1541 M1543 RTC heatsink","polygon_px":[[0,0],[10,0],[10,10],[0,10]]},
+        {"kind":"chipset_southbridge","label":"Northbridge","package":{"heatsink":true},
+         "polygon_px":[[12,0],[22,0],[22,10],[12,10]]},
+        {"kind":"rtc_cmos","model":"DS12887","package":{"integrated_battery":false},
+         "polygon_px":[[24,0],[34,0],[34,10],[24,10]]}
+    ],"onboard_features":[
+        {"kind":"ic_chip","model":"DS12887","polygon_px":[[36,0],[46,0],[46,10],[36,10]]},
+        {"kind":"chipset_heatsink","polygon_px":[[48,0],[58,0],[58,10],[48,10]]},
+        {"kind":"chipset_northbridge","model":"heatsink","polygon_px":[[60,0],[70,0],[70,10],[60,10]]},
+        {"kind":"battery","model":"V80H","polygon_px":[[72,0],[82,0],[82,10],[72,10]]}
+    ]})";
+    QTemporaryFile file;
+    if (!file.open() || file.write(json) != json.size())
+        return false;
+    file.close();
+
+    Layout board;
+    QString error;
+    if (!readLayout(file.fileName(), "test", board, error) || board.components.size() != 7)
+        return false;
+    const auto &parts = board.components;
+    return parts[0].kind == "ic_chip" && !parts[0].hasHeatsink() &&
+           parts[1].kind == "chipset_southbridge" && parts[1].hasHeatsink() &&
+           !parts[2].package.value("integrated_battery").toBool() &&
+           parts[3].kind == "rtc_cmos" && parts[3].package.value("integrated_battery").toBool() &&
+           parts[4].kind == "chipset_northbridge" && parts[4].hasHeatsink() &&
+           parts[5].hasHeatsink() && parts[6].kind == "battery_varta_green";
 }
 
 static bool
@@ -974,6 +1011,25 @@ checkBoard(const QDir &directory, const QString &name)
         qWarning() << error;
         return false;
     }
+    const auto findPart = [&](const QString &kind) -> const Component * {
+        for (const auto &part : board.components) {
+            if (part.kind == kind)
+                return &part;
+        }
+        return nullptr;
+    };
+    if (name == "5ax" && (!findPart("chipset_northbridge") || !findPart("chipset_southbridge")))
+        return false;
+    if (name == "bp6" || name == "p2bls" || name == "cuv4xls" || name == "p3bf" || name == "optiplexgx1") {
+        const auto *north = findPart("chipset_northbridge");
+        if (!north || !north->hasHeatsink())
+            return false;
+    }
+    if (name == "ibmat" || name == "hot433a") {
+        const auto *rtc = findPart("rtc_cmos");
+        if (!rtc || rtc->package.value("integrated_battery").toBool() != (name == "hot433a"))
+            return false;
+    }
     if (name == "m5ata") {
         for (int mb : {8, 24, 32, 96, 128, 192, 256}) {
             const auto plan = Memory::populate(board, name, CPU_PKG_SOCKET5_7, mb*1024, 262144);
@@ -1069,6 +1125,10 @@ main(int argc, char **argv)
         return 1;
     if (!checkChipLayout()) {
         qWarning() << "Invalid IC package import";
+        return 1;
+    }
+    if (!checkComponentMetadata()) {
+        qWarning() << "Invalid component metadata or legacy layout conversion";
         return 1;
     }
     if (!checkPackageScale()) {

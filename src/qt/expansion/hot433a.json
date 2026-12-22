@@ -42,7 +42,7 @@
     {"kind": "ram_simm72", "label": "72-pin SIMM 2", "package": {"colour": "#cfc9c0"}, "footprint_xyz_mm": [[26.5, 8.0], [147.375, 8.0], [147.375, 18.0], [26.5, 18.0]]},
     {"kind": "ram_simm72", "label": "72-pin SIMM 3", "package": {"colour": "#cdc6be"}, "footprint_xyz_mm": [[26.5, 18.375], [147.375, 18.375], [147.375, 28.375], [26.5, 28.375]]},
     {"kind": "ram_simm72", "label": "72-pin SIMM 4", "package": {"colour": "#ccc6be"}, "footprint_xyz_mm": [[26.5, 29.0], [147.375, 29.0], [147.375, 39.0], [26.5, 39.0]]},
-    {"kind": "ic_chip", "label": "Dallas DS12887 RTC", "footprint_xyz_mm": [[187.75, 199.625], [223.75, 199.625], [223.75, 216.5], [187.75, 216.5]]},
+    {"kind": "rtc_cmos", "model": "DS12887", "package": {"integrated_battery": true}, "label": "Dallas DS12887 RTC", "footprint_xyz_mm": [[187.75, 199.625], [223.75, 199.625], [223.75, 216.5], [187.75, 216.5]]},
     {"kind": "chipset_northbridge", "label": "UMC UM8881F", "package": {"form": "bga"}, "footprint_xyz_mm": [[124.6357, 67.0344], [159.1357, 67.0344], [159.1357, 101.5344], [124.6357, 101.5344]]},
     {"kind": "chipset_southbridge", "label": "UMC UM8886AF", "package": {"form": "bga"}, "footprint_xyz_mm": [[129.7081, 105.8789], [164.3331, 105.8789], [164.3331, 140.5039], [129.7081, 140.5039]]}
   ]
