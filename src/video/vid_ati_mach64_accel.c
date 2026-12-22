@@ -51,10 +51,10 @@ mach64_recalc_dp_set_engine(mach64_t *mach64)
     mach64->dst_height_width = 0;
     mach64->src_y_x = 0;
     mach64->sc_top_bottom = 0x3FFF0000;
-    /* SC_RIGHT 1FFFh (RRG-G03300 5-54) is -1 in a Rage II+'s 13 bits and
-       would clip everything: open it to the largest right edge 13 bits
+    /* SC_RIGHT 1FFFh (RRG-G03300 5-54) is -1 in the Rage II family's 13 bits
+       and would clip everything: open it to the largest right edge 13 bits
        hold instead (not measured). */
-    mach64->sc_left_right = mach64_rage2plus(mach64) ? 0x0FFF0000 : 0x1FFF0000;
+    mach64->sc_left_right = mach64_rage2_family(mach64) ? 0x0FFF0000 : 0x1FFF0000;
     mach64->write_mask = ~0u;
     mach64->clr_cmp_clr = 0;
     mach64->clr_cmp_cntl = 0;
@@ -232,9 +232,9 @@ start_blit_op:
         case 0x120 ... 0x123:
             WRITE8(addr, mach64->dst_bres_lnth, val);
             /* ... and DST_BRES_LNTH, DST_WIDTH (RRG 3-45); on a real II+DVD
-               DST_HEIGHT too. */
-            if (mach64_rage2plus(mach64))
-                mach64->dst_height_width = mach64_rage2plus_bres_lnth_size(mach64->dst_bres_lnth);
+               and PCI IIC DST_HEIGHT too. */
+            if (mach64_rage2_family(mach64))
+                mach64->dst_height_width = mach64_rage2_bres_lnth_size(mach64->dst_bres_lnth);
             else
                 mach64->dst_height_width = (mach64->dst_height_width & 0x7fff) | ((mach64->dst_bres_lnth & 0x1fff) << 16);
             if ((addr & 0x3ff) == 0x123 && !(val & 0x80)) {
@@ -1039,12 +1039,12 @@ mach64_accel_common(mach64_t *mach64)
     }
 
     /* Scissors are signed: 13 bits across, 15 down (RRG 3-78..3-83). The
-       IIC's and the Rage Pro family's are 14 bits across, as on the RAGE LT
-       PRO (RRG-G03300 5-40): its DP_SET_GUI_ENGINE opens them with SC_RIGHT
-       1FFFh (5-54). A real Rage II+DVD has 13: SC_RIGHT 1FFFh clips a fill
-       entirely, 2000h lets column 0 through. */
+       Rage Pro family keeps 14 bits across, as on the RAGE LT PRO
+       (RRG-G03300 5-40): its DP_SET_GUI_ENGINE opens them with SC_RIGHT
+       1FFFh (5-54). Real Rage II+DVD and PCI IIC cards both have 13:
+       SC_RIGHT 1FFFh clips a fill entirely, 2000h lets column 0 through. */
     {
-        const int      sc_bits = ((mach64->type >= MACH64_GTB) && !mach64_rage2plus(mach64)) ? 14 : 13;
+        const int      sc_bits = ((mach64->type >= MACH64_GTB) && !mach64_rage2_family(mach64)) ? 14 : 13;
         const uint32_t sc_mask = (1u << sc_bits) - 1;
 
         mach64->accel.sc_left  = mach64_sext(mach64->sc_left_right & sc_mask, sc_bits);
@@ -1146,6 +1146,16 @@ int32_t
 mach64_blit_calc_cmp_clr(mach64_t* mach64, uint32_t src_dat, uint32_t dest_dat)
 {
     int32_t cmp_clr = 0;
+
+    if (mach64_rage2_family(mach64)) {
+        int      fn     = mach64->clr_cmp_cntl & 7;
+        int      source = (mach64->clr_cmp_cntl >> 24) & 3;
+        int      code   = mach64->dp_pix_width & 15;
+        uint32_t bits   = (code == 6) ? ~0u : (((code == 2) || (code == 7)) ? 0xff : 0xffff);
+        int      equal  = !(((source ? src_dat : dest_dat) ^ mach64->clr_cmp_clr) & mach64->clr_cmp_mask & bits);
+
+        return (source < 2) && ((fn == 1) || (fn == 3) || (((fn | 2) == 6) && !equal) || (((fn | 2) == 7) && equal));
+    }
 
     switch (mach64->accel.clr_cmp_fn) {
         case 1: /*TRUE*/
