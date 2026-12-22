@@ -1860,7 +1860,6 @@ MainWindow::setVmmSupervised(bool supervised)
 void
 MainWindow::on_actionSettings_triggered()
 {
-    if (runctl_pause_reasons() & RUN_PAUSE_POWER) return;
     if (auto *live=findChild<QDialog *>("expansionLive")) live->close();
     runctl_sync_pause();
     Settings settings(this);
@@ -1878,14 +1877,16 @@ MainWindow::on_actionSettings_triggered()
         case QDialog::Accepted:
             settings.save(0);
 #ifdef PHYSICAL_STORAGE
-            // Settings accepts only changes that require a hardware reset.
             storage_physics_restart_fans_on_reset();
 #endif
             config_changed = 2;
             emit vmmConfigurationChanged();
-            pc_reset_hard();
             video_copy = (video_grayscale || invert_display) ? video_transform_copy : memcpy;
             config_save();
+            // The front power button already requests a cold start.
+            if (runctl_pause_reasons() & RUN_PAUSE_POWER)
+                break;
+            pc_reset_hard();
             reset_screen_size();
             device_force_redraw();
             video_monitor_for_each([](monitor_t *monitor, void *) { video_force_resize_set_monitor(1, monitor); }, nullptr);
@@ -3915,7 +3916,7 @@ void MainWindow::updateFrontPanel(bool off)
     frontPower->setToolTip(off ? tr("Power on") : tr("Power button (hold for 4 seconds to force power off)"));
     frontPower->setIcon(off ? QIcon(":/menuicons/qt/icons/run.ico") : ui->actionACPI_Shutdown->icon());
     for (auto *action:{ui->actionHard_Reset,ui->actionHard_reset_into_setup,ui->actionCtrl_Alt_Del,
-                       ui->actionCtrl_Alt_Esc,ui->actionNon_maskable_interrupt,ui->actionSettings})
+                       ui->actionCtrl_Alt_Esc,ui->actionNon_maskable_interrupt})
         action->setEnabled(!off);
     if (off) ui->actionACPI_Shutdown->setEnabled(false);
     else updatePowerOffAction();

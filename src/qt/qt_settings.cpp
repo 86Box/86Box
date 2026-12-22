@@ -35,6 +35,7 @@ extern "C" {
 #include <86box/config.h>
 #include <86box/keyboard.h>
 #include <86box/plat.h>
+#include <86box/runctl.h>
 #include <86box/ui.h>
 #include <86box/device.h>
 #include <86box/video.h>
@@ -1212,7 +1213,10 @@ Settings::accept()
     if (expansion)
         changed |= expansion->changed();
 
-    if ((changed & SETTINGS_REQUIRE_HARD_RESET) && confirm_save && !settings_only) {
+    // While powered off, save the whole configuration for the next boot.
+    // Do not reconfigure the old devices or prompt for a running reset.
+    const bool live = !settings_only && !(runctl_pause_reasons() & RUN_PAUSE_POWER);
+    if ((changed & SETTINGS_REQUIRE_HARD_RESET) && confirm_save && live) {
         QMessageBox questionbox(QMessageBox::Icon::Question, "86Box",
                                 tr("Do you want to save the settings?"),
                                 QMessageBox::Save | QMessageBox::Cancel, this);
@@ -1228,7 +1232,7 @@ Settings::accept()
         }
         if (!confirm_save)
             config_save_global_setting("Emulator", "confirm_save");
-    } else if (changed && !(changed & SETTINGS_REQUIRE_HARD_RESET) && !settings_only) {
+    } else if (changed && !(changed & SETTINGS_REQUIRE_HARD_RESET) && live) {
         save(1);
         config_changed = 2;
         main_window->emitVmmSignal();
