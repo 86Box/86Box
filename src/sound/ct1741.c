@@ -25,7 +25,7 @@ struct ct1741_t {
     sb_dsp_callbacks_t cb;
     uint8_t            rom[0x2000];
     uint8_t            data_in, data_out, in_byte, out_byte;
-    uint8_t            freq, mode, ctrl8, ctrl16, dac_ctrl, adc_ctrl;
+    uint8_t            freq, mode, ctrl5, ctrl8, ctrl16, dac_ctrl, adc_ctrl;
     uint8_t            port1, reset, resetting;
     uint8_t            raw_dma_request, raw_dma_ready, raw_dma_byte;
     uint8_t            raw_dma_output, raw_dma_output_ready;
@@ -111,15 +111,17 @@ xdata_read(void *priv, uint16_t addr)
             d->mpu_in_full = 0;
             return d->mpu_in;
         case 0x02:
-            return (d->mpu_in_full << 6) | (!d->mpu_out_full << 7);
+            return 0x3f | (d->mpu_in_full << 6) | (!d->mpu_out_full << 7);
         case 0x04:
             return d->mode;
         case 0x05:
-            return 0;
+            /* CT3990: low three bits latch, upper bits read high. The
+               interrupt-clear write strobe is not a readable latch. */
+            return 0xf8 | d->ctrl5;
         case 0x06:
-            return d->done8 | (d->done16 << 1);
+            return 0xf0 | d->done8 | (d->done16 << 1);
         case 0x07:
-            return 0;
+            return 0xf0;
         case 0x08:
             return d->ctrl8;
         case 0x09:
@@ -129,13 +131,13 @@ xdata_read(void *priv, uint16_t addr)
         case 0x0d:
             return count8_read(d) >> 8;
         case 0x0e:
-            return d->dac_ctrl;
+            return 0xf8 | d->dac_ctrl;
         case 0x0f:
             return ((d->mode & 2) ? d->raw_dma_ready : (d->dac_count != 0)) << 6;
         case 0x10:
             return d->ctrl16;
         case 0x16:
-            return d->adc_ctrl;
+            return 0xf8 | d->adc_ctrl;
         case 0x17:
             return (d->mode & 1) ? 0x80 : 0;
         case 0x1b:
@@ -174,18 +176,19 @@ xdata_write(void *priv, uint16_t addr, uint8_t data)
             break;
         case 0x02:
             /* Firmware posts the UART-entry ACK and received MIDI bytes
-               to the ASIC's host output latch through this register. */
-            if (!d->mpu_out_full) {
-                d->mpu_out      = data;
-                d->mpu_out_full = 1;
-                if (d->cb.mpu_irq)
-                    d->cb.mpu_irq(d->cb.priv, 1);
-            }
+               to the ASIC's host output latch through this register.
+               CT3990 measurements overwrite an unread byte; the firmware
+               must poll the ready flag before posting another one. */
+            d->mpu_out      = data;
+            d->mpu_out_full = 1;
+            if (d->cb.mpu_irq)
+                d->cb.mpu_irq(d->cb.priv, 1);
             break;
         case 0x04:
             d->mode = data;
             break;
         case 0x05:
+            d->ctrl5 = data & 7;
             if (data & 0x40) {
                 mcs51_set_irq_line(d->cpu, MCS51_INT0_LINE, 0);
                 mcs51_set_irq_line(d->cpu, MCS51_INT1_LINE, 0);
@@ -225,7 +228,7 @@ xdata_write(void *priv, uint16_t addr, uint8_t data)
                 d->dac_tail = d->dac_r = d->dac_h = 0;
                 d->dac_count                      = 0;
             }
-            d->dac_ctrl = data;
+            d->dac_ctrl = data & 7;
             if (d->cb.speaker)
                 d->cb.speaker(d->cb.priv, !(data & 2));
             break;
@@ -257,7 +260,7 @@ xdata_write(void *priv, uint16_t addr, uint8_t data)
                 d->adc_tail = d->adc_r = d->adc_h = 0;
                 d->adc_count                      = 0;
             }
-            d->adc_ctrl = data;
+            d->adc_ctrl = data & 7;
             break;
         case 0x19:
             if (d->cb.output)
@@ -519,7 +522,10 @@ ct1741_reset(ct1741_t *d)
     d->data_out = d->data_in = 0;
     d->raw_dma_request = d->raw_dma_ready = 0;
     d->raw_dma_output_ready               = 0;
-    d->freq = d->mode = d->ctrl8 = d->ctrl16 = 0;
+    /* DSP reset retains the ASIC clock divisor and register-05 latches.
+       The original firmware reprograms them on cold boot, while its MIDI
+       warm-boot path preserves the divisor and sets control bit 1. */
+    d->mode = d->ctrl8 = d->ctrl16 = 0;
     d->len8 = d->len16 = d->count8 = d->count16 = 0;
     d->dac_ctrl = d->adc_ctrl = 0;
     d->adc_head = d->dac_head = 0;
@@ -628,7 +634,7 @@ ct1741_mpu_read(ct1741_t *d, uint8_t port)
     d->mpu_out_full = 0;
     if (d->cb.mpu_irq)
         d->cb.mpu_irq(d->cb.priv, 0);
-    return d->mpu_out;
+    return d->mpu_uart ? d->mpu_out : 0xfe;
 }
 
 void
@@ -636,12 +642,14 @@ ct1741_mpu_write(ct1741_t *d, uint8_t port, uint8_t data)
 {
     if (port & 1) {
         if (data == 0xff) {
-            /* ASIC reset/command decode is independent of the DSP command
-               mailbox. Creative's hardware guide specifies an FEh ACK. */
+            /* Leaving UART mode clears the readable-data flag. A reset
+               already in command mode advertises FEh; raw command-mode
+               data reads return FEh in either case (measured on CT3990). */
+            const int was_uart = d->mpu_uart;
             ct1741_mpu_reset(d);
             d->mpu_out      = 0xfe;
-            d->mpu_out_full = 1;
-            if (d->cb.mpu_irq)
+            d->mpu_out_full = !was_uart;
+            if (d->mpu_out_full && d->cb.mpu_irq)
                 d->cb.mpu_irq(d->cb.priv, 1);
         } else if (data == 0x3f) {
             /* P1.6 enters the original firmware's midi_uart_init path.

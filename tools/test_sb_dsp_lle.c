@@ -175,6 +175,53 @@ main(int argc, char **argv)
     assert(receive(d) == atoi(argv[2]));
     assert(receive(d) == atoi(argv[3]));
     if (!classic) {
+        /* CT3990 idle and masked-DMA snapshots expose the high nibble of
+           the completion/phase status registers as ones. */
+        send(d, 0x0f);
+        send(d, 0x06);
+        assert(receive(d) == 0xf0);
+        send(d, 0x0f);
+        send(d, 0x07);
+        assert(receive(d) == 0xf0);
+        /* Physical CT3990 / DSP 4.13: all 256 write values, two reads each.
+           The low three control bits latch; bits 3..7 read high. Firmware
+           manipulates the same register through DEh/DFh and its ISRs. */
+        for (int value = 0; value < 256; value++) {
+            send(d, 0x0e);
+            send(d, 0x05);
+            send(d, value);
+            send(d, 0x0f);
+            send(d, 0x05);
+            assert(receive(d) == ((value & 7) | 0xf8));
+        }
+        send(d, 0x0e);
+        send(d, 0x05);
+        send(d, 0xc3);
+        send(d, 0xdf);
+        send(d, 0x0f);
+        send(d, 0x05);
+        /* 4.04/4.05/4.11/4.12 clear bit 0; 4.13/4.16 clear bit 1. */
+        assert(receive(d) == (atoi(argv[3]) < 13 ? 0xfa : 0xf9));
+        send(d, 0xde);
+        send(d, 0x0f);
+        send(d, 0x05);
+        assert(receive(d) == 0xfb);
+        /* Both FIFO control registers have the same measured low-three-bit
+           readback mask, independently swept through all 256 values. */
+        for (int channel = 0; channel < 2; channel++) {
+            const int reg = channel ? 0x16 : 0x0e;
+            for (int value = 0; value < 256; value++) {
+                send(d, 0x0e);
+                send(d, reg);
+                send(d, value);
+                send(d, 0x0f);
+                send(d, reg);
+                assert(receive(d) == ((value & 7) | 0xf8));
+            }
+            send(d, 0x0e);
+            send(d, reg);
+            send(d, 4);
+        }
         /* Windows reads the sample-clock divisor through the original
            firmware's 0Fh X-bus command. Read back the actual register,
            including a value programmed through 0Eh, rather than FFh. */
@@ -465,6 +512,33 @@ main(int argc, char **argv)
     send(d, 0xe1);
     assert(receive(d) == atoi(argv[2]) && receive(d) == atoi(argv[3]));
     if (!classic) {
+        /* The original MIDI UART firmware takes its warm-boot path after
+           reset. Native CT3990 measurements retain register 09h=7Ch and
+           the low register-05 bits; firmware 4.13 sets bit 1 on return.
+           The other original ROMs leave them alone, except 4.16 sets 0/1.
+           A second reset takes cold boot and reprograms the clock. */
+        for (int value = 0; value < 8; value++) {
+            send(d, 0x0e);
+            send(d, 0x05);
+            send(d, value);
+            send(d, 0x0e);
+            send(d, 0x09);
+            send(d, 0x7c);
+            send(d, 0x34);
+            reset(d);
+            send(d, 0x0f);
+            send(d, 0x05);
+            const int warm_bits = atoi(argv[3]) == 13 ? 2 : atoi(argv[3]) == 16 ? 3 : 0;
+            assert(receive(d) == (value | warm_bits | 0xf8));
+            send(d, 0x0f);
+            send(d, 0x09);
+            assert(receive(d) == 0x7c);
+            reset(d);
+            send(d, 0x0f);
+            send(d, 0x09);
+            assert(receive(d) == 0xf8);
+        }
+        puts("PASS: measured X-bus control readback and MIDI warm-reset register retention");
         ct1741_mpu_write(d->modern, 1, 0xff);
         assert(ct1741_mpu_read(d->modern, 0) == 0xfe);
         assert(!t.irq_mpu);
@@ -500,6 +574,49 @@ main(int argc, char **argv)
         run(d, 10000);
         assert(ct1741_mpu_read(d->modern, 0) == 0xfe);
         puts("PASS: MPU reset, firmware ACK, TX/RX, busy latch, shared IRQ, mode re-entry");
+        /* CT3990 measurements: leaving UART mode does not advertise an
+           ACK, although raw host reads return FEh. A subsequent reset in
+           command mode does advertise it. X-bus 02h mirrors status with
+           low six bits high; the host output is a replaceable byte latch. */
+        ct1741_mpu_write(d->modern, 1, 0xff);
+        assert(ct1741_mpu_read(d->modern, 1) & 0x80);
+        assert(!t.irq_mpu);
+        assert(ct1741_mpu_read(d->modern, 0) == 0xfe);
+        run(d, 2000);
+        for (int uart_mode = 0; uart_mode < 2; uart_mode++) {
+            ct1741_mpu_write(d->modern, 1, 0xff);
+            assert(!(ct1741_mpu_read(d->modern, 1) & 0x80));
+            assert(t.irq_mpu);
+            assert(ct1741_mpu_read(d->modern, 0) == 0xfe);
+            if (uart_mode) {
+                ct1741_mpu_write(d->modern, 1, 0x3f);
+                run(d, 10000);
+                assert(ct1741_mpu_read(d->modern, 0) == 0xfe);
+            }
+            const uint8_t posted[] = {0, 0x5a, 0xa5, 0xfe};
+            for (unsigned i = 0; i < sizeof(posted); i++) {
+                send(d, 0x0e);
+                send(d, 2);
+                send(d, posted[i]);
+                send(d, 0x0f);
+                send(d, 2);
+                assert(receive(d) == 0x3f);
+                assert(ct1741_mpu_read(d->modern, 0) == (uart_mode ? posted[i] : 0xfe));
+                assert(!t.irq_mpu);
+                assert(ct1741_mpu_read(d->modern, 0) == (uart_mode ? posted[i] : 0xfe));
+                send(d, 0x0f);
+                send(d, 2);
+                assert(receive(d) == 0xbf);
+            }
+            send(d, 0x0e);
+            send(d, 2);
+            send(d, 0x5a);
+            send(d, 0x0e);
+            send(d, 2);
+            send(d, 0xa5);
+            assert(ct1741_mpu_read(d->modern, 0) == (uart_mode ? 0xa5 : 0xfe));
+        }
+        puts("PASS: measured MPU reset status, command-mode data, X-bus status and overwrite semantics");
     }
     ct1741_destroy(d->modern);
     ct1351_destroy(d->classic);

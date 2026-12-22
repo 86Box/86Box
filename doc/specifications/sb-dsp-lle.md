@@ -75,6 +75,13 @@ between host latches and the MCU serial port. The ASIC handles FFh reset.
 DSP and MPU share the same MIDI input wire; an independent HLE transmitter
 does not bypass the MCU in this mode.
 
+Native CT3990 measurements also cover register-05 and FIFO-control readback,
+MIDI warm-reset retention, MPU status/reset behavior and replaceable host
+output latches. The measured readback corrections are implemented in the ASIC,
+while firmware-specific DEh/DFh and warm-boot writes remain in the original ROM.
+See [`ct1741-registers.md`](../hardware/ct1741-registers.md) for exact probes and
+the remaining FIFO flag/clock-handshake limitations.
+
 Each DMA terminal count generates an INT1 edge, including when the other
 DMA engine completes during an interrupt handler. Host acknowledgement of
 IRQ8 preserves pending IRQ16, and vice versa.
@@ -113,6 +120,11 @@ SB16 checks signed stereo/FIFO playback and capture, auto-init capture with
 pause/resume, independent IRQ8/IRQ16 acknowledgement, simultaneous 8/16-bit
 playback/capture in both directions, and the firmware MPU UART connection.
 Assertions remain active in Release builds. No ROM is embedded in a test.
+
+Original 4.13 and 4.16 additionally enable an empty-MPU-input regression with
+32 idle and 32 PCM start phases. It submits no MIDI payload: 4.13 emits
+unsolicited zeros during PCM because of its original ISR pointer bug, whereas
+4.16 and both idle controls stay silent. The model preserves that behavior.
 
 Each supplied ROM also enables a resource-routing test using the original MCU
 firmware and production DSP/DMA adapters with passive PIC and DMA endpoints.
@@ -178,6 +190,14 @@ INT1 handler; the emulator retains that behavior. See
 [`ct1741-midi-observations.md`](../hardware/ct1741-midi-observations.md) for
 the exact stimulus, ROM identity, trace and limits. Earlier passing runs do
 not supersede this result.
+
+After the measured register-05 correction, an eight-ROM diagnostic reported
+163 passes, 23 inapplicable checks and six concurrent MIDI stream differences
+(DSP and MPU on 4.11/4.12/4.13). Both first 4.13 differences are now traced to
+the original ISR saving R0 after changing it, followed by a false MPU-input
+flag and stale-byte transmission. Those tests are still reported as stream
+differences. The public empty-input test preserves the firmware behavior;
+physical-card byte-for-byte Hanging Note validation remains separate.
 
 ### Windows MME probe
 

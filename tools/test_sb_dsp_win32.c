@@ -77,6 +77,7 @@ static void playback(unsigned rate, unsigned bits, unsigned channels) {
     }
     Sleep(50);
     check("waveOutPause", waveOutPause(out)); before = position(out); Sleep(100); after = position(out);
+    text("PAUSE before="); number(before); text(" after="); number(after); text("\r\n");
     condition("paused sample position", after >= before && after - before <= 128);
     check("waveOutRestart", waveOutRestart(out));
     if (midi) {
