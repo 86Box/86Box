@@ -194,3 +194,101 @@ void path_append_filename(char *dest, const char *base, const char *file)
     std::memmove(dest, path.c_str(), path.size() + 1);
 }
 }
+
+namespace {
+constexpr uint32_t kTrackStart = 4202; // Track 2, index 01.
+uint32_t           mcn_sector  = 6927;
+
+uint8_t
+bcd(uint32_t v)
+{
+    return ((v / 10) << 4) | (v % 10);
+}
+
+/* Audio sectors with position Q frames, except for one catalog number frame. */
+int
+q_read_sector(const void *, uint8_t *buffer, const uint32_t lba)
+{
+    uint8_t q[12] = {};
+    memset(buffer, 0, 2448);
+    if (lba == mcn_sector) {
+        q[0] = 0x02;    // CTL 0, ADR 2
+        q[9] = 0x27;    // AFRAME
+    } else {
+        const bool     index0 = lba < kTrackStart;
+        const uint32_t rel    = index0 ? (kTrackStart - lba - 1) : (lba - kTrackStart);
+        const uint32_t abs    = lba + 150;
+        q[0] = 0x01;    // CTL 0, ADR 1
+        q[1] = 0x02;
+        q[2] = index0 ? 0x00 : 0x01;
+        q[3] = bcd(rel / 4500);
+        q[4] = bcd((rel / 75) % 60);
+        q[5] = bcd(rel % 75);
+        q[7] = bcd(abs / 4500);
+        q[8] = bcd((abs / 75) % 60);
+        q[9] = bcd(abs % 75);
+    }
+    for (int i = 0; i < 12; i++)
+        for (int j = 0; j < 8; j++)
+            buffer[2352 + (i << 3) + j] = ((q[i] >> (7 - j)) & 0x01) << 6;
+    return 1;
+}
+
+/* Current position as READ SUB-CHANNEL format 01h returns it, in MSF. */
+std::array<uint8_t, 12>
+q_position(cdrom_t &dev, uint32_t lba)
+{
+    std::array<uint8_t, 12> b{};
+    b[0]              = 0x01;
+    dev.seek_pos      = lba;
+    dev.cached_sector = dev.subc_sector = -1;
+    cdrom_get_current_subchannel(&dev, b.data(), 1);
+    return b;
+}
+} // namespace
+
+TEST(CurrentPosition, CatalogFrameContinuesThePosition)
+{
+    cdrom_ops_t ops{};
+    ops.read_sector = q_read_sector;
+    cdrom_t dev{};
+    dev.bus_type  = CDROM_BUS_ATAPI;
+    dev.cd_status = CD_STATUS_PLAYING;
+    dev.ops       = &ops;
+    mcn_sector    = 6927;
+
+    auto b = q_position(dev, mcn_sector - 4);
+    EXPECT_EQ(b[7], 23);    // 01:34:23
+    EXPECT_EQ(b[11], 21);   // 00:36:21
+
+    b = q_position(dev, mcn_sector);
+    EXPECT_EQ(b[1], 0x10);  // ADR 1, CTL 0
+    EXPECT_EQ(b[2], 2);
+    EXPECT_EQ(b[3], 1);
+    EXPECT_EQ(b[5], 1);
+    EXPECT_EQ(b[6], 34);
+    EXPECT_EQ(b[7], 27);    // 01:34:27, not 00:00:27
+    EXPECT_EQ(b[9], 0);
+    EXPECT_EQ(b[10], 36);
+    EXPECT_EQ(b[11], 25);
+}
+
+TEST(CurrentPosition, CatalogFrameInIndexZeroCountsDown)
+{
+    cdrom_ops_t ops{};
+    ops.read_sector = q_read_sector;
+    cdrom_t dev{};
+    dev.bus_type  = CDROM_BUS_ATAPI;
+    dev.cd_status = CD_STATUS_PLAYING;
+    dev.ops       = &ops;
+    mcn_sector    = kTrackStart - 7;
+
+    auto b = q_position(dev, kTrackStart - 10);
+    EXPECT_EQ(b[3], 0);
+    EXPECT_EQ(b[11], 9);
+
+    b = q_position(dev, mcn_sector);
+    EXPECT_EQ(b[3], 0);     // Still index 00
+    EXPECT_EQ(b[11], 6);    // 9 - 3
+    EXPECT_EQ(b[7], (kTrackStart - 7 + 150) % 75);
+}

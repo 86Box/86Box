@@ -548,6 +548,47 @@ read_data(cdrom_t *dev, const uint32_t lba, int check)
     return ret;
 }
 
+/* About one Q frame in a hundred carries the catalog number (ADR 2) or an
+   ISRC (ADR 3) instead of the position. Reported as the current position,
+   such a frame reads as a jump back to 00:00:xx, and Lesser Mern pauses its
+   CD audio voice lines when it sees one. Continue the last position frame up
+   to this sector instead, if it is at most a second old and the track time
+   does not run back past the start of index 00. */
+static int
+cdrom_q_continue_position(const cdrom_t *dev, uint8_t *q, const uint32_t lba)
+{
+    if (!dev->pos_q_valid || (lba < dev->pos_q_lba) || ((lba - dev->pos_q_lba) > CD_FPS))
+        return 0;
+
+    const uint8_t *last  = dev->pos_q;
+    const uint32_t diff  = lba - dev->pos_q_lba;
+    uint32_t       rel   = MSF_TO_FRAMES(bcd2bin(last[3]), bcd2bin(last[4]), bcd2bin(last[5]));
+    int            m;
+    int            s;
+    int            f;
+
+    /* Track time counts down through index 00 and up from index 01. */
+    if (last[2] == 0x00) {
+        if (rel < diff)
+            return 0;
+        rel -= diff;
+    } else
+        rel += diff;
+
+    memcpy(q, last, 3);
+    FRAMES_TO_MSF(rel, &m, &s, &f);
+    q[3] = bin2bcd(m);
+    q[4] = bin2bcd(s);
+    q[5] = bin2bcd(f);
+    q[6] = 0x00;
+    FRAMES_TO_MSF(lba + 150, &m, &s, &f);
+    q[7] = bin2bcd(m);
+    q[8] = bin2bcd(s);
+    q[9] = bin2bcd(f);
+
+    return 1;
+}
+
 static void
 cdrom_get_subchannel(cdrom_t *dev, const uint32_t lba, const int cooked)
 {
@@ -566,6 +607,14 @@ cdrom_get_subchannel(cdrom_t *dev, const uint32_t lba, const int cooked)
             for (int j = 0; j < 8; j++)
                 q[i] |= ((dev->raw_buffer[dev->cur_buf][RAW_SECTOR_SIZE +
                                           (i << 3) + j] >> 6) & 0x01) << (7 - j);
+
+        /* The low nibble of the first byte is the ADR. */
+        if ((q[0] & 0x0f) == 0x01) {
+            memcpy(dev->pos_q, q, 10);
+            dev->pos_q_lba   = lba;
+            dev->pos_q_valid = 1;
+        } else
+            (void) cdrom_q_continue_position(dev, q, lba);
 
         if (cooked) {
             uint8_t temp = (q[0] >> 4) | ((q[0] & 0xf) << 4);
@@ -1212,6 +1261,7 @@ cdrom_unload(cdrom_t *dev)
 
     dev->cached_sector = -1;
     dev->subc_sector = -1;
+    dev->pos_q_valid = 0;
 
     dev->dpm_angle = -1.0;
 
@@ -4312,6 +4362,7 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
 
     dev->cached_sector  = -1;
     dev->subc_sector    = -1;
+    dev->pos_q_valid    = 0;
 
     dev->dpm_angle = -1.0;
 

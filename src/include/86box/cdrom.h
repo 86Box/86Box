@@ -416,6 +416,9 @@ typedef struct cdrom {
 
     subchannel_t      cached_subc;
     int               subc_sector;
+    uint8_t           pos_q[10];     /* Raw Q of the last ADR 1 (position) frame read. */
+    uint32_t          pos_q_lba;     /* Its sector. */
+    int               pos_q_valid;
 
     int               audio_read;
     int               formed_mode2;
