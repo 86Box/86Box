@@ -533,9 +533,8 @@ sm_init_resamplers(modem_softmodem_t *sm)
     if (rate != SM_LINE_RATE) {
         double up_cut;
 
-        down_cut = (double) rate * 0.45;
-        if (down_cut > 3700.0)
-            down_cut = 3700.0;
+        /* Keep the whole band: V.34 goes up to 3674 Hz at 3429 baud. */
+        down_cut = (rate > SM_LINE_RATE) ? ((double) SM_LINE_RATE * 0.5) : ((double) rate * 0.5);
         sm_rs_init(&sm->rs_down, rate, SM_LINE_RATE, down_cut);
         /* Exact Nyquist-I (wc = 1.0) interpolation when upsampling 8 kHz V.90
            PCM to codec_rate (> 8 kHz) so h(k) = delta[k] (zero inter-symbol
