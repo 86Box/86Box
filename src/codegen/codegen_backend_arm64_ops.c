@@ -778,6 +778,12 @@ host_arm64_BEQ_SHORT_(codeblock_t *block)
     return (uint32_t *) &block_write_data[block_pos - 4];
 }
 uint32_t *
+host_arm64_BHI_SHORT_(codeblock_t *block)
+{
+    codegen_addlong(block, OPCODE_BCOND | COND_HI);
+    return (uint32_t *) &block_write_data[block_pos - 4];
+}
+uint32_t *
 host_arm64_BNE_SHORT_(codeblock_t *block)
 {
     codegen_addlong(block, OPCODE_BCOND | COND_NE);
@@ -1593,6 +1599,25 @@ host_arm64_MOV_REG_ROR(codeblock_t *block, int dst_reg, int src_m_reg, int shift
 void
 host_arm64_MOVX_IMM(codeblock_t *block, int reg, uint64_t imm_data)
 {
+    if (imm_data & ~0xffffull) {
+        int64_t offset;
+
+        /* Reserve room before computing the PC-relative offset so a block split
+           cannot invalidate ADR/ADRP or separate ADRP from ADDX. */
+        codegen_alloc(block, 8);
+        offset = (int64_t) (imm_data - (uint64_t) (uintptr_t) &block_write_data[block_pos]);
+        if (offset >= -(1 << 20) && offset < (1 << 20)) {
+            host_arm64_ADR(block, reg, (int) offset);
+            return;
+        }
+        if (host_arm64_ADRP_in_range((uintptr_t) imm_data)) {
+            host_arm64_ADRP(block, reg, (uintptr_t) imm_data);
+            if (imm_data & 0xfff)
+                host_arm64_ADDX_IMM(block, reg, reg, imm_data & 0xfff);
+            return;
+        }
+    }
+
     codegen_addlong(block, OPCODE_MOVZ_X | MOV_WIDE_HW(0) | IMM16(imm_data & 0xffff) | Rd(reg));
     if ((imm_data >> 16) & 0xffff)
         codegen_addlong(block, OPCODE_MOVK_X | MOV_WIDE_HW(1) | IMM16((imm_data >> 16) & 0xffff) | Rd(reg));
@@ -2134,14 +2159,12 @@ void
 host_arm64_call(codeblock_t *block, void *dst_addr)
 {
     uint8_t *branch_src;
-    int      is_local;
 
-    /* Prefer direct BL for local in-range JIT targets; otherwise preserve
-       existing absolute MOVX+BLR fallback for correctness. */
+    /* Prefer direct BL whenever the target is within imm26 range; otherwise
+       preserve the absolute MOVX+BLR fallback for correctness. */
     codegen_alloc(block, 4);
     branch_src = &block_write_data[block_pos];
-    is_local   = codegen_allocator_contains_host_ptr(dst_addr);
-    if (is_local && codegen_allocator_can_branch_imm26(branch_src, dst_addr)) {
+    if (codegen_allocator_can_branch_imm26(branch_src, dst_addr)) {
         intptr_t offset = (intptr_t) ((uint8_t *) dst_addr - branch_src);
         codegen_addlong(block, OPCODE_BL | OFFSET26(offset));
         return;
@@ -2156,14 +2179,12 @@ host_arm64_jump(codeblock_t *block, uintptr_t dst_addr)
 {
     uint8_t *branch_src;
     void    *dst_ptr = (void *) dst_addr;
-    int      is_local;
 
-    /* Prefer direct B for local in-range JIT targets; otherwise preserve
-       existing absolute MOVX+BR fallback for correctness. */
+    /* Prefer direct B whenever the target is within imm26 range; otherwise
+       preserve the absolute MOVX+BR fallback for correctness. */
     codegen_alloc(block, 4);
     branch_src = &block_write_data[block_pos];
-    is_local   = codegen_allocator_contains_host_ptr(dst_ptr);
-    if (is_local && codegen_allocator_can_branch_imm26(branch_src, dst_ptr)) {
+    if (codegen_allocator_can_branch_imm26(branch_src, dst_ptr)) {
         intptr_t offset = (intptr_t) ((uint8_t *) dst_ptr - branch_src);
         codegen_addlong(block, OPCODE_B | OFFSET26(offset));
         return;

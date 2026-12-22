@@ -53,6 +53,7 @@ uint32_t *host_arm64_CBZ_(codeblock_t *block, int reg);
 void host_arm64_branch_set_offset(uint32_t *opcode, void *dest);
 
 uint32_t *host_arm64_BEQ_SHORT_(codeblock_t *block);
+uint32_t *host_arm64_BHI_SHORT_(codeblock_t *block);
 uint32_t *host_arm64_BNE_SHORT_(codeblock_t *block);
 uint32_t *host_arm64_BLE_SHORT_(codeblock_t *block);
 uint32_t *host_arm64_CBZ_SHORT_(codeblock_t *block, int reg);
