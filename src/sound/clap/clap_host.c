@@ -156,7 +156,9 @@ validate_note_ports(const clap_plugin_t *plugin)
     if (!np)
         return 0;
 
-    if (np->count(plugin, 1 /* input */) != 1)
+    /* Multi-port synths (e.g. SC-88 / SC-88Pro / SC-8850) expose multiple MIDI input ports;
+       86Box only sends on port 0. */
+    if (np->count(plugin, 1 /* input */) < 1)
         return 0;
     if (np->count(plugin, 0 /* output */) != 0)
         return 0;
