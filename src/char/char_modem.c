@@ -4083,10 +4083,10 @@ modem_do_command(modem_t *modem, int repeat)
                         modem_send_res(modem, ResERROR);
                         return;
                     }
+                    /* No OK, the result is CONNECT once the call gets through. */
                     modem_accept_incoming_call(modem);
-                    break;
+                    return;
                 }
-                return;
             case 'Z':
                 { // Reset and load profiles
                     // scan the number away, if any
