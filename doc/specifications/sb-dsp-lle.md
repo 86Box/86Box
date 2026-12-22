@@ -303,6 +303,20 @@ These project tests are separate from the original-ROM and guest-audio runs.
 
 ## Remaining scope
 
+After the CT3990 analog-tail and clock-latch correction at `37716def172`,
+the rebuilt offscreen Windows 98 guest repeated all 456 checks with no
+failures/skips, exact 576-byte MCU MIDI and all three correct-length ADC
+files. Injected 1 kHz energy exceeded 99.8% on each channel. Six complete
+output segments measured 500.00-500.05 Hz on both channels. The original VM
+configuration and disk remained unchanged.
+
+The eight-ROM short diagnostic at that revision reports 166 passes,
+23 inapplicable checks and three DSP-MIDI-with-PCM differences on
+4.11/4.12/4.13. All non-MIDI checks pass. Separate 120-second 4.05 DSP/MPU
+runs each match 51848 bytes; both 4.13 long streams differ. These remain
+reported differences, not physical-card Hanging Note validation. See the
+revision-specific results in the MIDI observations.
+
 This remains experimental. The ASP/CSP host memory window and version
 register are connected; the separate signal processor, mailbox protocol
 and audio algorithms remain unimplemented. Full PnP activation and resource

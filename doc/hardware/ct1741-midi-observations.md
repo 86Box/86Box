@@ -128,3 +128,32 @@ R0 before modification restores zero; saving it after modification returns
 five. This protects the MCU's architectural behavior against automatic
 register restoration. It is not a standalone reproduction of the whole-card
 MIDI failure. The original-ROM integration suites remain separate.
+
+## 2026-12-22: native DAC completion and clock latch
+
+Revision `37716def172` removes the artificial DAC-drain interrupt delay,
+models the measured pending channel samples and reads back P2.4 so the
+firmware clock-cache path executes. These changes alter interrupt phase.
+They do not modify the MCU ISR, serial core or original ROM bytes.
+
+Its eight-ROM short diagnostic has 166 passing checks, 23 inapplicable
+checks and three differing DSP-MIDI-with-PCM streams:
+
+| ROM / interface | Expected / actual bytes | First strict offset |
+| --- | --- | ---: |
+| 4.11 / DSP | 18440 / 18439 | 940 |
+| 4.12 / DSP | 18440 / 18486 | 3797 |
+| 4.13 / DSP | 18440 / 18441 | 5682 |
+
+The corresponding short MPU streams match. The 120-second 4.05 DSP and
+MPU streams each match 51848 bytes. The 4.13 DSP stream is 51848 bytes but
+first differs at 11803; its MPU stream is 51913 versus 51848 bytes, first
+differing at 656. These five differing runs are retained in the report.
+Their counts are not compared as if they were the earlier revision's
+interrupt phase, and every new differing byte has not been traced separately.
+The original R0 defect remains covered by the independent empty-input test.
+
+An isolated Windows 98/AWE64 Gold/4.16 run at this revision matches all
+576 MME MIDI bytes through the MCU UART during PCM. This and the passing
+short MPU runs do not establish that other drivers, games or phases are
+immune to Hanging Note behavior.
