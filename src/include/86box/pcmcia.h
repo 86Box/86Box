@@ -24,7 +24,9 @@
 extern "C" {
 #endif
 
-#define PCMCIA_SOCKETS 2
+/* Sockets A-D: a machine's controllers have two each (a ThinkPad 380D's
+   own, and its port replicator's). */
+#define PCMCIA_SOCKETS 4
 
 /* A 16-bit PC Card as the socket sees it.  Addresses are card addresses:
    attribute and common memory from 0, I/O as the host port (a card decodes
@@ -48,11 +50,15 @@ typedef struct pccard_t {
 } pccard_t;
 
 /* The controller: added once, by the PCMCIA settings or by an I/O board that
-   carries PC Card slots (the Merit MAXX), whichever comes first. */
+   carries PC Card slots (the Merit MAXX), whichever comes first.  A machine
+   may add a second one (a docking station's); it has sockets C and D. */
 extern void pcmcia_controller_add(void);
 extern int  pcmcia_controller_present(void);
+/* The sockets the machine's controllers have, 2 when there are none: A to
+   the letter before 'A' + the count.  Settings for the others are kept. */
+extern int  pcmcia_socket_count(void);
 
-/* A card device plugs itself into its socket (0 = A, 1 = B) when it is
+/* A card device plugs itself into its socket (0 = A, 1 = B, ...) when it is
    created, and takes itself out (NULL) when it is closed.  A card may
    arrive before the controller does; it is picked up when the controller
    is created. */

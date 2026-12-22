@@ -22,7 +22,11 @@
  *               socket_b_cf_wp = 1           optional write protection
  *
  *             and each card's own settings in its device section, one
- *             instance per socket ("... #1" for A, "#2" for B).
+ *             instance per socket ("... #1" for A, "#2" for B, and so on).
+ *
+ *             Sockets C and D are a second controller's, a docking station's
+ *             on a ThinkPad 380D.  A socket no controller has gets no card;
+ *             its settings are kept for when it is there again.
  *
  *             A network card links through the NET_CARD_MAX + socket entry of
  *             net_cards_conf, after the four of the Network settings, so it
@@ -121,6 +125,7 @@ static const struct {
 
 /* The cards in the sockets now: their device, and what its init gave. */
 static int           slots_running;
+static int           slots_sockets;   /* the sockets there are, from the hard reset */
 static int           live_type[PCMCIA_SOCKETS];
 static void         *live_priv[PCMCIA_SOCKETS];
 static int           want_pending[PCMCIA_SOCKETS];
@@ -261,10 +266,13 @@ card_open(int s, int type)
 static void *
 slots_init(UNUSED(const device_t *info))
 {
+    /* The controllers are made by now: the machine's own in its init, the
+       settings' just before this. */
+    slots_sockets = pcmcia_socket_count();
     slots_running = 1;
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
         scsi_bus[s] = 0xff;
-        if (pcmcia_card_is_scsi(pcmcia_card_type[s]))
+        if ((s < slots_sockets) && pcmcia_card_is_scsi(pcmcia_card_type[s]))
             pcmcia_scsi_bus(s);
     }
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
@@ -273,7 +281,8 @@ slots_init(UNUSED(const device_t *info))
         pcmcia_cf_get_image(s, target_image[s], sizeof(target_image[s]), &target_wp[s]);
         want_again[s]   = 0;
         swap_wait[s]    = 0;
-        card_open(s, pcmcia_card_type[s]);
+        if (s < slots_sockets)
+            card_open(s, pcmcia_card_type[s]);
     }
     return &slots_running;
 }
@@ -424,7 +433,7 @@ pcmcia_slots_poll(void)
     if (!slots_running)
         return;
     thread_wait_mutex(slots_mutex);
-    for (int s = 0; s < PCMCIA_SOCKETS; s++) {
+    for (int s = 0; s < slots_sockets; s++) {
         if (want_pending[s]) {
             target_type[s]  = pcmcia_card_type[s];
             memcpy(target_image[s], cf_image[s], sizeof(target_image[s]));

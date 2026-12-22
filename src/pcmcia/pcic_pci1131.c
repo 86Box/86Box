@@ -269,10 +269,23 @@ pci1131_log(const char *fmt, ...)
 
 /* --- Socket state --------------------------------------------------------- */
 
-/* One controller per machine, as in pcic_exca.c; the CardBus cards in its
-   sockets, whether the controller exists yet or not. */
-static struct pci1131_t     *pci1131_inst;
-static const cardbus_card_t *cardbus_fitted[EXCA_SOCKETS];
+/* The CardBus cards in the machine's sockets, whether their controller
+   exists yet or not; which controller has a socket is pcic_exca.c's. */
+static const cardbus_card_t *cardbus_fitted[PCMCIA_SOCKETS];
+
+static const exca_chip_t pci1131_chip;
+
+/* The PCI1131 that has the machine's socket, and its own number for it. */
+static struct pci1131_t *
+pci1131_owner(int socket, int *s)
+{
+    exca_t *exca = exca_socket_owner(socket, s);
+
+    return (exca && (exca->chip == &pci1131_chip)) ? (struct pci1131_t *) exca->host : NULL;
+}
+
+/* Socket s's letter, as the machine names it. */
+#define SOCK_LETTER(dev, s) ('A' + (((dev)->exca.first < 0) ? 0 : (dev)->exca.first) + (s))
 
 static uint32_t
 pci1131_present(const pci1131_t *dev, int s)
@@ -335,7 +348,7 @@ pci1131_cb_update(pci1131_t *dev, int s)
     }
     f->cb_badvcc = bad;
     if (live != f->cb_live) {
-        pci1131_log("PCI1131: socket %c CardBus card %s\n", 'A' + s, live ? "live" : "off / in reset");
+        pci1131_log("PCI1131: socket %c CardBus card %s\n", SOCK_LETTER(dev, s), live ? "live" : "off / in reset");
         if (!live && f->cb_card && f->cb_card->reset)
             f->cb_card->reset(f->cb_card->priv);
         f->cb_live = live;
@@ -370,16 +383,16 @@ static void
 pci1131_cb_set(pci1131_t *dev, int s)
 {
     pci1131_fn_t         *f    = &dev->fn[s];
-    const cardbus_card_t *card = cardbus_fitted[s];
+    const cardbus_card_t *card = cardbus_fitted[dev->exca.first + s];
 
     if (card && dev->exca.sock[s].card) {
-        pclog("PCI1131: socket %c holds a 16-bit card: CardBus card refused\n", 'A' + s);
-        cardbus_fitted[s] = NULL;
+        pclog("PCI1131: socket %c holds a 16-bit card: CardBus card refused\n", SOCK_LETTER(dev, s));
+        cardbus_fitted[dev->exca.first + s] = NULL;
         card              = NULL;
     }
     if (f->cb_card == card)
         return;
-    pci1131_log("PCI1131: socket %c CardBus card %s\n", 'A' + s, card ? "inserted" : "removed");
+    pci1131_log("PCI1131: socket %c CardBus card %s\n", SOCK_LETTER(dev, s), card ? "inserted" : "removed");
     f->control &= ~(7 << CTL_VCC_SHIFT);
     pci1131_cb_update(dev, s);   /* resets the old card */
     f->cb_card = card;
@@ -392,21 +405,25 @@ pci1131_cb_set(pci1131_t *dev, int s)
 void
 cardbus_insert(int socket, const cardbus_card_t *card)
 {
-    if ((socket < 0) || (socket >= EXCA_SOCKETS))
+    pci1131_t *dev;
+    int        s;
+
+    if ((socket < 0) || (socket >= PCMCIA_SOCKETS))
         return;
     cardbus_fitted[socket] = card;
-    if (pci1131_inst)
-        pci1131_cb_set(pci1131_inst, socket);
+    if ((dev = pci1131_owner(socket, &s)))
+        pci1131_cb_set(dev, s);
 }
 
 void
 cardbus_card_irq(int socket, int level)
 {
-    pci1131_t *dev = pci1131_inst;
+    int        s;
+    pci1131_t *dev = pci1131_owner(socket, &s);
 
-    if (!dev || (socket < 0) || (socket >= EXCA_SOCKETS))
+    if (!dev)
         return;
-    dev->fn[socket].cint = !!level;
+    dev->fn[s].cint = !!level;
     exca_irq_refresh(&dev->exca);
 }
 
@@ -575,7 +592,7 @@ pci1131_sock_write(pci1131_t *dev, int s, uint32_t off, uint32_t val, uint32_t m
     const uint32_t cur = pci1131_sock_read(dev, s, off);
     const uint32_t mrg = (cur & ~m) | (val & m);
 
-    pci1131_log("PCI1131: socket %c register %02X write %08X (bytes %08X)\n", 'A' + s, off, val, m);
+    pci1131_log("PCI1131: socket %c register %02X write %08X (bytes %08X)\n", SOCK_LETTER(dev, s), off, val, m);
 
     switch (off) {
         case SOCK_EVENT:
@@ -595,7 +612,7 @@ pci1131_sock_write(pci1131_t *dev, int s, uint32_t off, uint32_t val, uint32_t m
                 const int vcc = (f->control >> CTL_VCC_SHIFT) & 7;
                 const int on  = (vcc == CTL_VCC_5V) || (vcc == CTL_VCC_3V);
 
-                pci1131_log("PCI1131: socket %c Vcc %d, Vpp %d\n", 'A' + s, vcc, f->control & 7);
+                pci1131_log("PCI1131: socket %c Vcc %d, Vpp %d\n", SOCK_LETTER(dev, s), vcc, f->control & 7);
                 f->event |= EV_PWRCYCLE;
                 dev->in_ctl = 1;
                 exca_reg_write(&dev->exca, s, EXCA_POWER,
@@ -892,7 +909,7 @@ pci1131_windows(pci1131_t *dev, int s)
 
         if (pci1131_io_window(f, n, &lo, &hi)) {
             if (lo & 0xffff0000)
-                pci1131_log("PCI1131: socket %c I/O window %d at %08X: above 64 KiB, no port reaches it\n", 'A' + s, n, lo);
+                pci1131_log("PCI1131: socket %c I/O window %d at %08X: above 64 KiB, no port reaches it\n", SOCK_LETTER(dev, s), n, lo);
             else {
                 base = lo;
                 size = hi - lo + 1;
@@ -905,7 +922,7 @@ pci1131_windows(pci1131_t *dev, int s)
             w->size = size;
             if (size) {
                 pci1131_io_handlers(w, 1);
-                pci1131_log("PCI1131: socket %c I/O window %d %04X-%04X\n", 'A' + s, n, base, base + size - 1);
+                pci1131_log("PCI1131: socket %c I/O window %d %04X-%04X\n", SOCK_LETTER(dev, s), n, base, base + size - 1);
             }
         }
 
@@ -920,7 +937,7 @@ pci1131_windows(pci1131_t *dev, int s)
             m->size = size;
             if (size) {
                 mem_mapping_set_addr(&m->map, base, size);
-                pci1131_log("PCI1131: socket %c memory window %d %08X-%08X\n", 'A' + s, n, base, base + size - 1);
+                pci1131_log("PCI1131: socket %c memory window %d %08X-%08X\n", SOCK_LETTER(dev, s), n, base, base + size - 1);
             } else
                 mem_mapping_disable(&m->map);
         }
@@ -1227,12 +1244,12 @@ pci1131_init(UNUSED(const device_t *info))
     for (int s = 0; s < 2; s++) {
         /* Each function's CardBus bus holds one device, number 0. */
         dev->fn[s].bus_index = pci_register_bus();
-        dev->fn[s].cb_card   = cardbus_fitted[s];   /* seated at power-on */
         pci_register_bus_slot(dev->fn[s].bus_index, 0, PCI_CARD_CARDBUS, 0, 0, 0, 0);
     }
     exca_init(&dev->exca, &pci1131_chip, dev);
+    for (int s = 0; s < 2; s++)   /* seated at power-on */
+        dev->fn[s].cb_card = (dev->exca.first < 0) ? NULL : cardbus_fitted[dev->exca.first + s];
     pci1131_reset(dev);
-    pci1131_inst = dev;
     pci_add_card(PCI_ADD_NORMAL, pci1131_pci_read, pci1131_pci_write, dev, &dev->pci_slot);
     for (int s = 0; s < 2; s++)
         pci_add_card(PCI_ADD_CARDBUS, pci1131_cb_read, pci1131_cb_write, &dev->fn[s], &dev->fn[s].cb_slot);
@@ -1262,8 +1279,6 @@ pci1131_close(void *priv)
         f->cb_card = NULL;
         f->cb_live = 0;
     }
-    if (pci1131_inst == dev)
-        pci1131_inst = NULL;
     exca_close(&dev->exca);
     free(dev);
 }

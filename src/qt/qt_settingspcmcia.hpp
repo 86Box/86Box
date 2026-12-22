@@ -57,7 +57,7 @@ private:
 
     /* SLiRP port forwarding rules accepted from the dialog, written to
        the configuration only when the settings are saved. */
-    bool                              fwdChanged[PCMCIA_SOCKETS] = { false, false };
+    bool                              fwdChanged[PCMCIA_SOCKETS] = {};
     std::vector<SlirpForwardingDialog::Rule> fwdNew[PCMCIA_SOCKETS];
 
     void updateSocket(int s);
