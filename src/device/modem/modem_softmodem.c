@@ -86,6 +86,7 @@
 #define SM_RS_TAPS            (2 * SM_RS_HALF + 1)
 #define SM_RS_MAX_PHASES      64
 #define SM_RX_RING_SIZE       2048
+#define SM_RX_HIST_SIZE       640   /* 80 ms at 8000 Hz */
 #define SM_V90_TX_WATERMARK   4096  /* keep ~0.6s in v90modem ring to prevent bufferbloat */
 #define SM_RX_BACKPRESSURE    8192  /* pause SLiRP delivery when downstream FIFO >= 8 KB */
 #define SM_DIAL_TIMEOUT_MS    1500
@@ -234,6 +235,8 @@ struct modem_softmodem_t {
     int16_t        rx_codec_ring[SM_RX_RING_SIZE];
     uint32_t       rx_ring_rd;
     uint32_t       rx_ring_wr;
+    int16_t        rx_8k_hist[SM_RX_HIST_SIZE]; /* the last received line samples */
+    int            rx_8k_hist_pos;
 
     /* Data layer (shared with serial modem infrastructure) */
     uint8_t            mac[6];
@@ -541,6 +544,69 @@ sm_init_resamplers(modem_softmodem_t *sm)
         sm_rs_init(&sm->rs_up, SM_LINE_RATE, rate, up_cut);
     }
     sm_rx_ring_reset(sm);
+}
+
+/* Drivers change the codec's sample rate in the middle of a call, right after sending the last
+   message before a new modulation. Whatever is on its way in either direction must survive that. */
+static void
+sm_change_rate(modem_softmodem_t *sm, uint32_t rate)
+{
+    uint32_t old_rate = sm->codec_rate;
+    int      pending  = (int) (sm->rx_ring_wr - sm->rx_ring_rd);
+    int      tx_count = sm->tx_8k_count;
+    int      flushed  = 0;
+    int      total;
+    int      keep;
+    int64_t  target;
+
+    /* Let the samples still inside the transmit filter out to the line. */
+    if (old_rate != SM_LINE_RATE) {
+        for (int i = 0; i < SM_RS_HALF; i++) {
+            int16_t out[4];
+            int     n = sm_rs_push(&sm->rs_down, 0.0f, out, 4);
+
+            for (int j = 0; j < n && tx_count < (SM_BLOCK_8K * 2); j++) {
+                sm->tx_8k_buf[tx_count++] = out[j];
+                flushed++;
+            }
+        }
+    }
+
+    sm->codec_rate = rate;
+    sm_init_resamplers(sm);
+
+    /* Those samples came early, so the new filter starts as many samples later. */
+    sm->tx_8k_count = tx_count;
+    if (rate != SM_LINE_RATE)
+        sm->rs_down.out_count = flushed;
+
+    /* Convert what the codec has not received yet again, now to the new rate. There must be
+       no less of it than before, or the codec would run out ahead of the next block. */
+    target = ((int64_t) pending * SM_LINE_RATE) / old_rate;
+    if (rate == SM_LINE_RATE)
+        target += SM_RS_HALF; /* what was still inside the receive filter */
+    keep = (int) ((target * rate) / SM_LINE_RATE);
+    if (keep > SM_RX_RING_SIZE)
+        keep = SM_RX_RING_SIZE;
+
+    sm->rx_ring_rd = sm->rx_ring_wr = 0;
+    total          = 0;
+    for (int i = 0; i < SM_RX_HIST_SIZE; i++) {
+        int16_t sample = sm->rx_8k_hist[(sm->rx_8k_hist_pos + i) % SM_RX_HIST_SIZE];
+
+        if (rate == SM_LINE_RATE) {
+            sm_rx_ring_push(sm, &sample, 1);
+            total++;
+        } else {
+            int16_t out[4];
+            int     n = sm_rs_push(&sm->rs_up, (float) sample, out, 4);
+
+            sm_rx_ring_push(sm, out, n);
+            total += n;
+        }
+    }
+    if (keep < total)
+        sm->rx_ring_rd = sm->rx_ring_wr - keep;
 }
 
 /* ---- Data layer (PPP / SLIP / CSLIP / RAS / TCP + Telnet) ---- */
@@ -1653,9 +1719,13 @@ softmodem_set_rate(modem_softmodem_t *sm, uint32_t rate)
     if (!sm || rate < 7200 || rate > 48000)
         return;
     if (sm->codec_rate != rate) {
-        sm->codec_rate = rate;
         sm_log(sm->log, "Softmodem: Codec sample rate set to %u Hz\n", rate);
-        sm_init_resamplers(sm);
+        if (sm->off_hook) {
+            sm_change_rate(sm, rate);
+        } else {
+            sm->codec_rate = rate;
+            sm_init_resamplers(sm);
+        }
     }
 }
 
@@ -1675,6 +1745,7 @@ softmodem_set_gpo(modem_softmodem_t *sm, uint16_t gpo)
     if (new_oh) {
         sm_log(sm->log, "Softmodem: OFF-HOOK\n");
         sm_init_resamplers(sm);
+        memset(sm->rx_8k_hist, 0, sizeof(sm->rx_8k_hist));
         v90m_dtmf_reset(sm->dtmf);
         sm->dial_len        = 0;
         sm->dial_buf[0]     = '\0';
@@ -1726,6 +1797,8 @@ softmodem_sample(modem_softmodem_t *sm, int16_t tx_sample,
 
         sm_process_block_8k(sm, sm->tx_8k_buf, rx_8k);
         sm_update_speaker(sm);
+        memcpy(&sm->rx_8k_hist[sm->rx_8k_hist_pos], rx_8k, sizeof(rx_8k)); /* a whole number of blocks */
+        sm->rx_8k_hist_pos = (sm->rx_8k_hist_pos + SM_BLOCK_8K) % SM_RX_HIST_SIZE;
         sm->tx_8k_count -= SM_BLOCK_8K;
         if (sm->tx_8k_count > 0)
             memmove(sm->tx_8k_buf, &sm->tx_8k_buf[SM_BLOCK_8K],
