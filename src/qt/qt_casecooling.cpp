@@ -72,9 +72,8 @@ void rotor(QPainter &p, const Shape &s, QPointF center, double width, bool mount
         p.drawRect(QRectF(-3,-46,6,36));
         p.rotate(90);
     }
-    // Intake view. The hub badge turns with the blades, the struts stay fixed.
+    // Rotate only the blades and badge markings, keeping the hub light fixed.
     p.save();
-    p.rotate(-angle);
     const double h = s.hub_radius;
     const double bladeWidth = s.blades == 11 ? .69 : s.blades == 5 ? 1.15 : 1.;
     QPainterPath blade;
@@ -84,13 +83,11 @@ void rotor(QPainter &p, const Shape &s, QPointF center, double width, bool mount
     blade.cubicTo(16,-40,14,-h-6,5,-h+2);
     blade.closeSubpath();
     p.setPen(QPen(edge,.8));
-    auto g=finish(-14,-38,26,13,0x707479,0x222629);
-    g.setColorAt(.42,QColor(70,74,78));
-    p.setBrush(g);
+    p.setBrush(CoolingArt::bladeFinish(46));
     const auto hubTransform = p.worldTransform();
     for (int i=0;i<s.blades;i++) {
         auto transform = hubTransform;
-        transform.rotate(360.*i/s.blades+12);
+        transform.rotate(360.*i/s.blades+12-angle);
         transform.scale(bladeWidth,1.);
         p.setWorldTransform(transform);
         p.drawPath(blade);
@@ -102,6 +99,7 @@ void rotor(QPainter &p, const Shape &s, QPointF center, double width, bool mount
     p.setBrush(QColor::fromRgb(s.badge_rgb));
     p.drawEllipse(QPointF(),h*.82,h*.82);
     if (s.mount==PS_MOUNT_SLOT || s.mount==PS_MOUNT_SINK) {
+        p.rotate(-angle);
         p.setPen(QPen(QColor(68,173,196),h*.2));
         p.drawArc(QRectF(-h*.70,-h*.70,h*1.4,h*1.4),30*16,108*16);
         p.drawArc(QRectF(-h*.70,-h*.70,h*1.4,h*1.4),210*16,108*16);

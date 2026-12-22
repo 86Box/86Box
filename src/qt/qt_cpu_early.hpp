@@ -287,12 +287,15 @@ inline void paintEarly(QPainter &p, const Model &m, const QString &id,
         dot(0,0,39.8,black,silver.darker(145));
         p.save();
         if (rotor) rotor->rotate(p,39.8);
+        QPainterPath blade;
+        blade.moveTo(-6,-15);
+        blade.cubicTo(-16,-20,-16,-28,-14,-35);
+        blade.quadTo(-1,-41,13,-35);
+        blade.quadTo(4,-27,8,-14);
+        blade.closeSubpath();
+        const auto finish=CoolingArt::bladeFinish(39.8);
         for (int i=0;i<7;++i) {
-            QPainterPath blade;blade.moveTo(-6,-15);
-            blade.cubicTo(-16,-20,-16,-28,-14,-35);
-            blade.quadTo(-1,-41,13,-35);
-            blade.quadTo(4,-27,8,-14);blade.closeSubpath();
-            p.fillPath(blade,sheen(blade.boundingRect(),QColor("#48494d")));
+            p.fillPath(blade,finish);
             p.rotate(360./7);
         }
         p.restore();

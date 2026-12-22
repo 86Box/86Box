@@ -5,6 +5,7 @@
 #pragma once
 #include "qt_expansion_cpu.hpp"
 #include "qt_cardedge.hpp"
+#include "qt_casecooling.hpp"
 #include "qt_cpu_sockets.hpp"
 #include "qt_cpu_socket8.hpp"
 

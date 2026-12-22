@@ -3475,7 +3475,7 @@ protected:
 
 class LiveFan : public QWidget {
 public:
-    int role=0, mm=0, rpm=0;
+    int role=0, mm=0, rpm=0, blades=7;
     double phase=0;
     QByteArray id;
     QLabel *readout=nullptr;
@@ -3488,9 +3488,10 @@ public:
             readout->setText(tr("%1 RPM").arg(rpm));
         }
         if (!rpm) return;
-        // Display at 1/100 speed. Stay below half a blade pitch even on
-        // the eleven-blade rotor if a frame arrives late.
-        phase=std::fmod(phase+std::min(12.,rpm*ms*.00006),360.);
+        // Show 3% of shaft speed. Limit each step to 40% of a blade
+        // pitch so even a late frame cannot reverse the apparent motion.
+        const double degrees=rpm*ms*(360.0/60000.0)*.03;
+        phase=std::fmod(phase+std::min(degrees,.4*360/blades),360.);
         update();
     }
     void paintEvent(QPaintEvent *) override
@@ -3633,6 +3634,8 @@ void SettingsExpansion::openLive(QWidget *parent)
         const bool integrated=i==PS_FAN_CPU && builtin;
         const auto *model=integrated ? builtin : ps_fan_profile_find(i,fan_models[i]);
         graphic->id=model ? model->id : "";
+        if (const auto *shape=ps_fan_appearance_find(graphic->id.constData()))
+            graphic->blades=shape->blades;
         graphic->mm=model ? model->width_mm : i==0 ? 50 : i==1 ? 80 : 92;
         graphic->setFixedSize(106,74);
         graphic->setObjectName(QStringLiteral("liveFan%1").arg(i));
@@ -3657,7 +3660,7 @@ void SettingsExpansion::openLive(QWidget *parent)
     }
     if (!running.isEmpty()) {
         auto *clock=&dialog->clock;
-        clock->setInterval(40);
+        clock->setInterval(20);
         clock->setTimerType(Qt::PreciseTimer);
         if (auto *window=qobject_cast<MainWindow *>(parent))
             connect(window,&MainWindow::vmmRunningStateChanged,dialog,[dialog] { dialog->wake(); });

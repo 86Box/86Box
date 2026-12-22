@@ -223,9 +223,9 @@ inline void paintLate(QPainter &p, const Model &m, const QString &id,
         blade.quadTo(20,0,19,4);
         blade.quadTo(13,1,6,5);
         blade.closeSubpath();
+        p.setPen(QPen(QColor("#737579"),.24));
+        p.setBrush(CoolingArt::bladeFinish(20));
         for (int i=0;i<7;++i) {
-            p.setPen(QPen(QColor("#737579"),.24));
-            p.setBrush(finish(blade.boundingRect(),QColor("#414348"),126));
             p.drawPath(blade);
             p.rotate(360./7);
         }
