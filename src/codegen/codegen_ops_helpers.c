@@ -354,6 +354,15 @@ codegen_flags_is_rebuild_c(const void *p)
     return 0;
 }
 
+int
+codegen_flags_is_helper(const void *p)
+{
+    return (p == (const void *) jit_flags_rebuild) || (p == (const void *) jit_flags_rebuild_v)
+        || (p == (const void *) jit_flags_rebuild_zpna) || codegen_flags_is_rebuild_zpna(p) || codegen_flags_is_rebuild_c(p)
+        || (p == (const void *) jit_CF_SET) || (p == (const void *) jit_NF_SET) || (p == (const void *) jit_PF_SET)
+        || (p == (const void *) jit_VF_SET) || (p == (const void *) jit_ZF_SET) || codegen_flags_is_read_01(p);
+}
+
 JIT_WRAPPER int
 jit_CF_SET(void)
 {

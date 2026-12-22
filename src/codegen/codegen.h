@@ -628,4 +628,10 @@ extern int      codegen_mov_ss_pair_valid;
 extern uint32_t codegen_mov_ss_pair_pc;
 extern int      codegen_instruction_room(void);
 
+/*Whether p is any flags helper compiled code calls: the rebuilds, which write
+  only flags and flags_op, and the reads of one flag, which write nothing*/
+extern int codegen_flags_is_helper(const void *p);
+/*The part of that in codegen_ops_branch.c*/
+extern int codegen_flags_is_read_01(const void *p);
+
 #endif
