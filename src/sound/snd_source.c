@@ -279,15 +279,17 @@ sound_source_class_tap(sound_source_t *src, const int frames)
 }
 
 /* Timer units from a source's last sample to now. Its timer is due one period
-   after that sample, or already overdue, if the CPU has run past it. */
-static uint64_t
+   after that sample, or already overdue, if the CPU has run past it. It fires
+   once the TSC reaches the whole cycle it is due in, so now can also be a
+   fraction of a cycle short of it: the count is then less than one period, or
+   below zero right after a sample, and the next one starts that much sooner. */
+static double
 sound_source_since_last(const sound_source_t *src)
 {
     /* Modulo 2^64 cycles, as TIMER_LESS_THAN_VAL does: the TSC can wrap. */
-    const int64_t  cycles = (int64_t) ((uint64_t) tsc - src->timer.ts_integer);
-    const int128_t since  = ((int128_t) cycles * ((int128_t) 1 << 32)) - (int128_t) src->timer.ts_frac + (int128_t) src->latch;
+    const int64_t cycles = (int64_t) ((uint64_t) tsc - src->timer.ts_integer);
 
-    return (since > 0) ? (uint64_t) since : 0;
+    return ((double) cycles * 4294967296.0) - (double) src->timer.ts_frac + (double) src->latch;
 }
 
 /* Frames of its class's timeline from the start of a source's running block
@@ -299,7 +301,7 @@ sound_source_class_now(sound_source_t *src)
     double       frames = sound_source_class_span(src, src->pos);
 
     if (timer_is_enabled(&src->timer))
-        frames += (double) sound_source_since_last(src) / period;
+        frames += sound_source_since_last(src) / period;
     if (src->tsplit == src->pos)
         frames += src->tfix;
 
@@ -320,7 +322,7 @@ sound_source_speed_changed(void)
             continue;
 
         mix   = sound_class_mix_get((uint8_t) (src->cls - 1));
-        since = timer_is_enabled(&src->timer) ? (double) sound_source_since_last(src) : 0.0;
+        since = timer_is_enabled(&src->timer) ? sound_source_since_last(src) : 0.0;
         fix   = since * ((1.0 / mix->period) - (1.0 / sound_class_period(mix->rate)));
 
         if (src->tsplit == src->pos)
