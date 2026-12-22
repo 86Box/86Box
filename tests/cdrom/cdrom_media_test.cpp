@@ -4,6 +4,7 @@
  * profiles GET CONFIGURATION reports. Discs come from a stand-in backend.
  */
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -607,6 +608,68 @@ TEST_F(MediaTest, ReadDvdStructureWithShortAllocation)
     EXPECT_GE(dev->buffer_sz, 2048u + 4u);
     EXPECT_EQ((dev->buffer[0] << 8) | dev->buffer[1], 2048 + 2);
     EXPECT_EQ(dev->buffer[4], 0x01); /* DVD-ROM, part version 1. */
+}
+
+TEST_F(MediaTest, ReadTocLengthIgnoresAllocationLength)
+{
+    struct {
+        uint8_t format;
+        uint8_t start;
+        int     size;
+    } static const cases[] = {
+        { CD_TOC_NORMAL,  0,    4 + (3 * 8)  },
+        { CD_TOC_NORMAL,  2,    4 + (2 * 8)  },
+        { CD_TOC_NORMAL,  0xaa, 4 + 8        },
+        { CD_TOC_SESSION, 0,    4 + 8        },
+        { CD_TOC_RAW,     1,    4 + (5 * 11) }
+    };
+
+    for (const int bus : { CDROM_BUS_SCSI, CDROM_BUS_ATAPI }) {
+        for (const auto &c : cases) {
+            for (const int len : { 4, 7, 12, 65535 }) {
+                SCOPED_TRACE(std::to_string(bus) + " " + std::to_string(c.format) + " " +
+                             std::to_string(c.start) + " " + std::to_string(len));
+                ide_t         ide{};
+                ide_tf_t      tf{};
+                const uint8_t cdb[12] = { 0x43, 0, c.format, 0, 0, 0, c.start, static_cast<uint8_t>(len >> 8), static_cast<uint8_t>(len) };
+
+                ide.tf        = &tf;
+                ide_drives[0] = &ide;
+                attach("86cd", 1, bus);
+                insert(kCd);
+                ops.get_raw_track_info = [](const void *, int *num, uint8_t *rti) {
+                    static const raw_track_info_t tracks[] = {
+                        { 1, 0x14, 0, 0xa0, 0, 0, 0, 0, 1,  0, 0 },
+                        { 1, 0x14, 0, 0xa1, 0, 0, 0, 0, 2,  0, 0 },
+                        { 1, 0x14, 0, 0xa2, 0, 0, 0, 0, 40, 0, 0 },
+                        { 1, 0x14, 0, 1,    0, 0, 0, 0, 0,  2, 0 },
+                        { 1, 0x14, 0, 2,    0, 0, 0, 0, 20, 0, 0 }
+                    };
+
+                    *num = 5;
+                    std::memcpy(rti, tracks, sizeof(tracks));
+                };
+
+                /* The second try is past UNIT ATTENTION. */
+                for (int i = 0; i < 2; i++) {
+                    tf.request_length = 65534;
+                    if (bus == CDROM_BUS_ATAPI)
+                        ide.packet_command(ide.sc, cdb);
+                    else {
+                        scsi_devices[0][0].buffer_length = -1;
+                        scsi_devices[0][0].command(reinterpret_cast<scsi_common_t *>(dev), cdb);
+                    }
+                    if (dev->packet_status != PHASE_ERROR)
+                        break;
+                }
+                ide_drives[0] = nullptr;
+
+                ASSERT_EQ(dev->packet_status, (bus == CDROM_BUS_SCSI) ? PHASE_DATA_IN_DMA : PHASE_DATA_IN);
+                EXPECT_EQ((bus == CDROM_BUS_SCSI) ? scsi_devices[0][0].buffer_length : dev->packet_len, std::min(len, c.size));
+                EXPECT_EQ((dev->buffer[0] << 8) | dev->buffer[1], c.size - 2);
+            }
+        }
+    }
 }
 } // namespace
 
