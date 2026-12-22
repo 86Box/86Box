@@ -42,13 +42,21 @@ lcd_mix(uint32_t color, uint32_t f)
     return 0xff000000 | (r << 16) | (g << 8) | b;
 }
 
-/* Glyph rows of a character: codes below 16 are the 8 CG RAM characters. */
+/* Glyph rows of a character: codes below 16 are the 8 CG RAM characters. The
+   ROM is the A00 one of the HD44780, with characters of its own where that
+   one is blank. */
 static const uint8_t *
 lcd_glyph(const midi_lcd_t *lcd, uint8_t ch)
 {
-    if (ch >= 16)
-        return sc55_lcd_font[ch - 16];
-    return &lcd->cgram[(ch & 7) * 8];
+    if (ch < 0x10)
+        return &lcd->cgram[(ch & 7) * 8];
+    if (ch < 0x20)
+        return sc55_lcd_font[ch - 0x10];
+    if ((ch >= 0x80) && (ch < 0xa0))
+        return sc55_lcd_font[ch - 0x80 + 0x10];
+    if (ch == 0xe7)
+        return sc55_lcd_font_e7;
+    return hd44780_font_a00[ch];
 }
 
 static void

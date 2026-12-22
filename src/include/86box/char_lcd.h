@@ -34,6 +34,9 @@ typedef struct char_lcd_cell_t {
 extern "C" {
 #endif
 
+/* Character ROM A00 (Japanese) of the HD44780. Codes 0x00-0x1F and 0x80-0x9F are blank. */
+extern const uint8_t hd44780_font_a00[256][8];
+
 /* Draw a character with its top left dot at x, y of buf (stride in pixels).
    glyph has a byte per row of dots, with the leftmost one on bit 4. */
 extern void char_lcd_draw(uint32_t *buf, int stride, int x, int y, const uint8_t *glyph,
