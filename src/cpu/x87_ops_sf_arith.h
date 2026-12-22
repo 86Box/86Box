@@ -1144,6 +1144,9 @@ sf_jit_FDIVRil(uint32_t fetchdat)
     return sf_core_FDIVRil(fetchdat, (uint32_t) sf_jit_operand);
 }
 
+/* The loads and stores (x87_ops_sf_load_store.h) */
+static const sf_jit_op_t *sf_jit_lookup_ldst(int (*handler)(uint32_t fetchdat));
+
 /* The compiled form of the handler the softfloat table runs for an
    instruction: NULL for one left to the handler */
 const sf_jit_op_t *
@@ -1226,6 +1229,6 @@ sf_jit_lookup(int (*handler)(uint32_t fetchdat))
         if (ops[i].handler == handler)
             return &ops[i].op;
     }
-    return NULL;
+    return sf_jit_lookup_ldst(handler);
 }
 #endif

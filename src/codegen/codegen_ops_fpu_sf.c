@@ -134,6 +134,52 @@ sf_check_limits(codeblock_t *block, ir_data_t *ir, x86seg *target_seg, int size)
     CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, size - 1);
 }
 
+/* A store's write, after its core answered in temp2 (sf_jit_op_t): the limit
+   check and the write, which can fault with the status word as it was, then
+   the status word, FERR# and the pop */
+static void
+sf_store_write(codeblock_t *block, ir_data_t *ir, const sf_jit_op_t *op, x86seg *target_seg)
+{
+    int jump_skip;
+    int jump_ferr;
+
+    jump_skip = uop_CMP_IMM_JZ_DEST(ir, IREG_temp2, (uint32_t) SF_JIT_STORE_SKIP);
+    sf_check_limits(block, ir, target_seg, op->size);
+    if (op->size == 8) {
+        uop_MOV_REG_PTR(ir, IREG_temp0_Q, &sf_jit_operand);
+        uop_MEM_STORE_REG(ir, ireg_seg_base(target_seg), IREG_eaaddr, IREG_temp0_Q);
+    } else {
+        uop_MOV_REG_PTR(ir, IREG_temp0, &sf_jit_operand);
+        uop_MEM_STORE_REG(ir, ireg_seg_base(target_seg), IREG_eaaddr, (op->size == 4) ? IREG_temp0 : IREG_temp0_W);
+    }
+    uop_STORE_PTR_REG(ir, &fpu_state.swd, IREG_temp2, 2);
+
+    /* x87_ferr_store_done() only when it has an exception to raise; the
+       call leaves no register loaded, as the branch over it finds them */
+    uop_AND_IMM(ir, IREG_temp2, IREG_temp2, SF_JIT_STORE_FERR);
+    jump_ferr = uop_CMP_IMM_JZ_DEST(ir, IREG_temp2, 0);
+    uop_CALL_FUNC(ir, x87_ferr_store_done);
+    uop_set_jump_dest(ir, jump_ferr);
+
+    if (op->store == SF_JIT_STORE_POP) {
+        /* FPU_pop(): ST(0) tagged empty (11b), then the stack top moves.
+           A shift by 2r is made as two by r */
+        uop_MOVZX_REG_PTR_8(ir, IREG_temp0, &fpu_state.tos);
+        uop_MOVZX_REG_PTR_16(ir, IREG_temp1, &fpu_state.tag);
+        uop_MOV_IMM(ir, IREG_temp3, 3);
+        uop_SHL(ir, IREG_temp3, IREG_temp3, IREG_temp0);
+        uop_SHL(ir, IREG_temp3, IREG_temp3, IREG_temp0);
+        uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp3);
+        uop_STORE_PTR_REG(ir, &fpu_state.tag, IREG_temp1, 2);
+        uop_ADD_IMM(ir, IREG_temp0, IREG_temp0, 1);
+        uop_AND_IMM(ir, IREG_temp0, IREG_temp0, 7);
+        uop_STORE_PTR_REG(ir, &fpu_state.tos, IREG_temp0, 1);
+        /* Nothing loaded either way at the join */
+        uop_NOP_BARRIER(ir);
+    }
+    uop_set_jump_dest(ir, jump_skip);
+}
+
 /* An arithmetic instruction, load or store: its handler's core called from the
    block (sf_jit_lookup). A memory operand goes through sf_jit_operand; the
    block makes the segment checks, the fetch and a store's write, in the
@@ -141,6 +187,13 @@ sf_check_limits(codeblock_t *block, ir_data_t *ir, x86seg *target_seg, int size)
 static void
 sf_core_call(codeblock_t *block, ir_data_t *ir, const sf_jit_op_t *op, uint32_t fetchdat, x86seg *target_seg)
 {
+    if (op->store) {
+        codegen_check_seg_write(block, ir, target_seg);
+        uop_LOAD_FUNC_ARG_IMM(ir, 0, fetchdat);
+        uop_CALL_FUNC_RESULT(ir, IREG_temp2, op->fn);
+        sf_store_write(block, ir, op, target_seg);
+        return;
+    }
     if (op->size) {
         codegen_check_seg_read(block, ir, target_seg);
         sf_check_limits(block, ir, target_seg, op->size);
