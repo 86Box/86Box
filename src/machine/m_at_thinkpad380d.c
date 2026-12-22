@@ -798,6 +798,17 @@ static const device_config_t tp380d_config[] = {
         .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
+    {
+        .name           = "epr",
+        .description    = "Docked in an Enhanced Port Replicator",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -871,6 +882,7 @@ int
 machine_at_tp380d_init(const machine_t *model)
 {
     int   ret;
+    int   epr;
     void *mpiix;
     void *asic;
 
@@ -896,6 +908,14 @@ machine_at_tp380d_init(const machine_t *model)
     pci_register_slot(0x03, PCI_CARD_NORMAL, 1, 0, 0, 0);
     pci_register_slot(0x13, PCI_CARD_NORMAL, 2, 0, 0, 0);
 
+    /* The Enhanced Port Replicator's TI PCI1131 is device 07h, both functions on PIRQB [B: POST
+       E000:6DC9 looks for it there, the B10Eh routing table]. Docking is read at power-on only. */
+    device_context(model->device);
+    epr = machine_get_config_int("epr");
+    device_context_restore();
+    if (epr)
+        pci_register_slot(0x07, PCI_CARD_NORMAL, 2, 2, 0, 0);
+
     if (gfxcard[0] == VID_INTERNAL)
         device_add(machine_get_vid_device(machine));
     /* The onboard Crystal CS4236 [PSREF]; the BIOS configures it through SLAM at POST [B]. */
@@ -904,6 +924,13 @@ machine_at_tp380d_init(const machine_t *model)
     /* Here, not in pcmcia_reset(), so that it takes slot 13h whatever else is fitted. */
     if (pcmcia_enabled && pcmcia_controller_is_internal(pcmcia_controller_type))
         device_add(machine_get_pcmcia_device(machine));
+    /* After the PD6729, so that it takes slot 07h and sockets C and D. */
+    if (epr) {
+        if (pcmcia_enabled && pcmcia_controller_is_internal(pcmcia_controller_type))
+            device_add(&pcic_pci1131_device);
+        else
+            tp380d_log("TP380D: the dock's PCI1131 needs the internal PC Card controller\n");
+    }
 
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
     device_add(&i430mx_device);
