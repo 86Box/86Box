@@ -22,10 +22,8 @@
  *          by DIP switches on the board, so the 8251's TxC/RxC is a fixed
  *          16 x the selected rate.
  *
- *          The board is fitted while either COM slot is enabled in the
- *          Ports settings, and then both channels respond, as on the real
- *          board; whatever is attached to a channel's slot is its peer, and
- *          a disabled slot leaves the channel with nothing attached.
+ *          Selecting the board in Ports settings enables both channels.
+ *          A disabled COM slot leaves its channel with nothing attached.
  *
  * Authors: Cacodemon345
  *
