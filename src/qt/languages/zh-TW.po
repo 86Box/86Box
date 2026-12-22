@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-21 11:34+0000\n"
+"PO-Revision-Date: 2026-12-22 03:57+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -2659,10 +2659,10 @@ msgid "No devices."
 msgstr "無裝置。"
 
 msgid "Expansion bus devices"
-msgstr "擴展匯流排裝置"
+msgstr "擴充匯流排裝置"
 
 msgid "&Expansion bus devices…"
-msgstr "擴展匯流排裝置 (&E)…"
+msgstr "擴充匯流排裝置 (&E)…"
 
 msgid "Download file"
 msgstr "下載檔案"
@@ -3817,7 +3817,7 @@ msgid "Generic PCL Printer"
 msgstr "通用 PCL 印表機"
 
 msgid "Parallel Line Internet Protocol"
-msgstr "Parallel Line Internet Protocol"
+msgstr "並列線路網際網路協定"
 
 msgid "Protection Dongle for Savage Quest"
 msgstr "用於 Savage Quest 的防拷保護鎖"
@@ -4325,7 +4325,7 @@ msgid "Windows Native"
 msgstr "Windows 原生"
 
 msgid "Windows Classic"
-msgstr "Windows 經典"
+msgstr "Windows 典型"
 
 msgid "Force interpretation"
 msgstr "強制解譯執行"
@@ -5731,22 +5731,22 @@ msgid "Dual Speed"
 msgstr "雙倍速"
 
 msgid "Drive Position 0 Type"
-msgstr ""
+msgstr "位置 0 軟碟機類型"
 
 msgid "No Drive / Other (720KB, 8 inch)"
-msgstr ""
+msgstr "無軟碟機 / 其他 (720KB，8 英吋)"
 
 msgid "360KB or 1.2MB"
-msgstr ""
+msgstr "360KB 或 1.2MB"
 
 msgid "Drive Position 1 Type"
-msgstr ""
+msgstr "位置 1 軟碟機類型"
 
 msgid "Drive Position 2 Type"
-msgstr ""
+msgstr "位置 2 軟碟機類型"
 
 msgid "Drive Position 3 Type"
-msgstr ""
+msgstr "位置 3 軟碟機類型"
 
 msgid "Zero wait state"
 msgstr "零等待狀態"
@@ -6163,7 +6163,7 @@ msgid "EISA slot"
 msgstr "EISA 插槽"
 
 msgid "EISA configuration ID type"
-msgstr ""
+msgstr "EISA 組態 ID 類型"
 
 msgid "Slot 1"
 msgstr "插槽 1"
@@ -6181,22 +6181,22 @@ msgid "Boot ROM"
 msgstr "開機 ROM"
 
 msgid "Memory Address"
-msgstr ""
+msgstr "記憶體位址"
 
 msgid "Remote boot (SW6)"
-msgstr ""
+msgstr "遠端開機 (SW6)"
 
 msgid "Remote boot timeout (SW7)"
-msgstr ""
+msgstr "遠端開機逾時 (SW7)"
 
 msgid "30 seconds"
-msgstr ""
+msgstr "30 秒"
 
 msgid "150 seconds"
-msgstr ""
+msgstr "150 秒"
 
 msgid "Boot ROM image"
-msgstr ""
+msgstr "開機 ROM 映像"
 
 msgid "Duplex (EEPROM)"
 msgstr "雙工模式 (EEPROM)"
@@ -6706,19 +6706,19 @@ msgid "Release All"
 msgstr "釋放全部"
 
 msgid "Hold \"%1\" down"
-msgstr ""
+msgstr "按住 \"%1\""
 
 msgid "&Layout"
-msgstr ""
+msgstr "佈局(&L)"
 
 msgid "&Release all held keys"
-msgstr ""
+msgstr "釋放所有鍵的按壓狀態(&R)"
 
 msgid "PC-9801 (Classic / Katakana)"
-msgstr ""
+msgstr "PC-9801 (典型 / 片假名)"
 
 msgid "PC-9801-119 (Extended / Hiragana)"
-msgstr ""
+msgstr "PC-9801-119 (延伸 / 平假名)"
 
 msgid "Plug and Play (SW1)"
 msgstr "隨插即用 (SW1)"

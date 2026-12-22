@@ -2935,9 +2935,7 @@ cdrom_read_pma(const cdrom_t *dev, uint8_t *b, const int max_len)
 int
 cdrom_read_atip(const cdrom_t *dev, uint8_t *b, const int max_len)
 {
-    if (max_len < 28)
-        return -1;
-
+    /* The length is that of the whole ATIP, even if not all of it is transferred. */
     b[ 0] = 0x00; /* ATIP Data Length (MSB) */
     b[ 1] = 0x1a; /* ATIP Data Length (LSB) */
     b[ 2] = 0x00; /* Reserved */
@@ -2945,7 +2943,8 @@ cdrom_read_atip(const cdrom_t *dev, uint8_t *b, const int max_len)
     // Special Information 1
     b[ 4] = 0xd0; /* Indicative Target Writing Power, Reference Speed */
     b[ 5] = 0x00; /* URU */
-    b[ 6] = (dev->blank_media == CD_BLANK_CDRW) ? 0xd8 : 0x98; /* 1, Disc Type, Disc Sub-Type, A1 Valid, A2 Valid, A3 Valid*/
+    /* The sub-type of a CD-RW is its speed class. Any recorder takes the standard one. */
+    b[ 6] = (dev->blank_media == CD_BLANK_CDRW) ? 0xc0 : 0x98; /* 1, Disc Type, Disc Sub-Type, A1 Valid, A2 Valid, A3 Valid*/
     b[ 7] = 0x00; /* Reserved*/
     // Special Information 2
     b[ 8] = 0x61; /* ATIP Start Time of Lead-in (Min) */
@@ -2973,7 +2972,7 @@ cdrom_read_atip(const cdrom_t *dev, uint8_t *b, const int max_len)
     b[26] = 0x80; /* A3 Values */
     b[27] = 0x00; /* Reserved */
 
-    return 28;
+    return MIN(28, max_len);
 }
 
 int
@@ -2997,12 +2996,11 @@ cdrom_read_toc(const cdrom_t *dev, uint8_t *b, const int type,
             return 0;
     }
 
-    len = MIN(len, max_len);
-
+    /* The length is that of the whole TOC, even if not all of it is transferred. */
     b[0] = (uint8_t) (((len - 2) >> 8) & 0xff);
     b[1] = (uint8_t) ((len - 2) & 0xff);
 
-    return len;
+    return MIN(len, max_len);
 }
 
 int

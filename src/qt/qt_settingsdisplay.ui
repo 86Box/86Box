@@ -325,44 +325,6 @@
         </widget>
        </item>
 
-       <item>
-        <widget class="QGroupBox" name="groupBoxVideoInput">
-         <property name="title">
-          <string>Video input</string>
-         </property>
-         <layout class="QGridLayout" name="gridLayoutVideoInput" columnstretch="0,1">
-          <item row="0" column="0">
-           <widget class="QLabel" name="labelVideoInputAspect">
-            <property name="text">
-             <string>Aspect ratio:</string>
-            </property>
-           </widget>
-          </item>
-          <item row="0" column="1">
-           <widget class="QComboBox" name="comboBoxVideoInputAspect">
-            <property name="toolTip">
-             <string>How pictures from images, video files and streams are fitted into the 4:3 video frame.</string>
-            </property>
-           </widget>
-          </item>
-          <item row="1" column="0">
-           <widget class="QLabel" name="labelTVStations">
-            <property name="text">
-             <string>TV stations:</string>
-            </property>
-           </widget>
-          </item>
-          <item row="1" column="1">
-           <widget class="QPushButton" name="pushButtonTVStations">
-            <property name="text">
-             <string>TV Stations…</string>
-            </property>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-
        <item row="2" column="1">
         <spacer name="verticalSpacerGeneral">
          <property name="orientation">
@@ -576,6 +538,68 @@
         </spacer>
        </item>
 
+      </layout>
+     </widget>
+     <widget class="QWidget" name="tabVideoInput">
+      <attribute name="icon">
+       <iconset resource="../qt_resources.qrc">
+        <normaloff>:/settings/qt/icons/video_input.ico</normaloff>:/settings/qt/icons/video_input.ico</iconset>
+      </attribute>
+      <attribute name="title">
+       <string>Video input</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="verticalLayoutVideoInput">
+       <item>
+        <widget class="QGroupBox" name="groupBoxVideoInput">
+         <property name="title">
+          <string>Video input</string>
+         </property>
+         <layout class="QGridLayout" name="gridLayoutVideoInput" columnstretch="0,1">
+          <item row="0" column="0">
+           <widget class="QLabel" name="labelVideoInputAspect">
+            <property name="text">
+             <string>Aspect ratio:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QComboBox" name="comboBoxVideoInputAspect">
+            <property name="toolTip">
+             <string>How pictures from images, video files and streams are fitted into the 4:3 video frame.</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="labelTVStations">
+            <property name="text">
+             <string>TV stations:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QPushButton" name="pushButtonTVStations">
+            <property name="text">
+             <string>TV Stations…</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+
+       <item>
+        <spacer name="verticalSpacerVideoInput">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>20</width>
+           <height>40</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
       </layout>
      </widget>
     </widget>

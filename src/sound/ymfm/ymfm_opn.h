@@ -543,6 +543,7 @@ public:
 	void write_address_hi(uint8_t data);
 	void write_data_hi(uint8_t data);
 	void write(uint32_t offset, uint8_t data);
+	void timer_expired(uint32_t tnum);
 
 	// generate one sample of sound
 	void generate(output_data *output, uint32_t numsamples = 1);
@@ -551,13 +552,35 @@ protected:
 	// internal helpers
 	void update_prescale(uint8_t prescale);
 	void clock_fm_and_adpcm();
+	void apply_output_mux();
+	bool prescale_enabled() const;
+	uint32_t prescale_period_mclks() const;
+	bool sar_completes() const;
+	bool zero_active() const;
+	uint32_t fm_frame_mclks() const;
+	uint32_t output_sample_mclks() const;
+	void on_sar_conversion_complete();
+	bool ad_buf_quiet() const;
+	void clock_zero_frames(uint32_t frames);
+	void advance_adpcm_and_prescaler(uint32_t mclks);
+	void advance_for_output_sample(uint32_t sample_mclks);
+	void sync_status();
+	void schedule_timer2();
 
 	// internal state
 	opn_fidelity m_fidelity;            // configured fidelity
 	uint16_t m_address;                 // address register
 	uint8_t m_fm_samples_per_output;    // how many samples to repeat
-	uint8_t m_irq_enable;               // IRQ enable register
-	uint8_t m_flag_control;             // flag control register
+	uint8_t m_irq_enable;               // IRQ enable register ($29)
+	uint8_t m_flag_control;             // flag control register ($110)
+	uint8_t m_latched_status;           // latched status bits (0x01..0x10)
+	uint8_t m_ad_buf;                   // read-only A/D conversion buffer ($10F)
+	uint32_t m_prescale_counter;        // MCLKs until next $106-$107 prescaler overflow
+	bool m_prescale_running;            // true while SAMPLE==1 || START==1
+	uint32_t m_zero_count;              // FM frame counter for ZERO flag
+	uint32_t m_fm_sub_mclks;            // MCLK remainder toward next FM frame
+	uint32_t m_adpcm_ahead_mclks;       // MCLKs advanced by timer_expired(2) ahead of generate()
+	int32_t m_timer2_remaining_mclks;   // scheduled Timer 2 delay (-1 if inactive)
 	fm_engine::output_data m_last_fm;   // last FM output
 	fm_engine m_fm;                     // core FM engine
 	ssg_engine m_ssg;                   // SSG engine

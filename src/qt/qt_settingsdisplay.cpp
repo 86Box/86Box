@@ -14,6 +14,7 @@
  */
 #include <QDebug>
 #include <QFileDialog>
+#include <QIcon>
 #include <QMessageBox>
 #include <QStringBuilder>
 #include <QLineEdit>
@@ -351,7 +352,17 @@ SettingsDisplay::updateVideoInputVisibility()
     const bool capable = std::any_of(std::begin(capture_cards), std::end(capture_cards),
                                      [](int card) { return card != CAPTURE_CARD_NONE; }) ||
                          video_input_vm_is_capable(machineId, videoCard);
-    ui->groupBoxVideoInput->setVisible(capable);
+    auto      *tabs    = ui->tabWidgetDisplay;
+    const int  tabIdx  = tabs->indexOf(ui->tabVideoInput);
+
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+    tabs->setTabVisible(tabIdx, capable);
+#else
+    if (!capable && (tabIdx >= 0))
+        tabs->removeTab(tabIdx);
+    else if (capable && (tabIdx < 0))
+        tabs->addTab(ui->tabVideoInput, QIcon(QStringLiteral(":/settings/qt/icons/video_input.ico")), tr("Video input"));
+#endif
 }
 
 void

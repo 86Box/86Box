@@ -1317,6 +1317,7 @@ sound_speed_changed(void)
 
     sound_in_poll_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) sound_sample_rate));
 
+    sound_source_speed_changed();
 }
 
 void
