@@ -56,6 +56,8 @@ typedef struct iab_core {
     int      at_mode;      /* 1 = AT/16-bit (no PC selection plug)  */
     int      piggy6;       /* Plus 8 only: 6 MB piggyback attached   */
     uint16_t sw_iobase;    /* DIP-switch boards: I/O address (2x8h)  */
+    uint32_t sw_conv_start_kb; /* 0 = no conventional memory */
+    uint32_t sw_ext_start_kb, sw_ext_size_kb;
     /* defaults used to build an EEPROM image when none is loaded */
     uint16_t def_iobase;   /* 0 = factory 268h */
     int      def_conv;     /* 0 none, 1 256-640, 2 256-512, 3 512-640 */
@@ -87,10 +89,10 @@ typedef struct iab_core {
     int      eep_dirty;
     int      has_eeprom;
 
-    /* extended memory decoded from EEPROM (AT boards only) */
+    /* Linear memory aliases of pages also accessible through EMS. */
     uint32_t ext_base, ext_len;
     uint8_t *ext_ptr;
-    /* 286 conventional fill (Plus does it through the page registers) */
+    /* Conventional fill (Plus does it through the page registers). */
     uint32_t conv_base, conv_len;
     uint8_t *conv_ptr;
 
@@ -150,6 +152,12 @@ static int iab_blk(uint32_t seg)
 static uint8_t *iab_page_ptr(iab_core_t *c, int bank, uint8_t page)
 {
     uint32_t off = (uint32_t) bank * IAB_BANK_SIZE + (uint32_t) page * IAB_PAGE;
+    if (c->type == IAB_PSAT) {
+        if (!bank && page >= 96)
+            return NULL;
+        if (bank == 1)
+            off -= 512 * 1024;
+    }
     if (off + IAB_PAGE > c->ram_size)
         return NULL; /* unpopulated: floats */
     return c->ram + off;
@@ -271,6 +279,29 @@ static void iab_eep_default(iab_core_t *c)
         c->eep[0x3f] = c->at_mode ? 0xAA0F : 0xAA01;
 }
 
+static int iab_switch_config_valid(const iab_core_t *c)
+{
+    uint32_t conv = 0;
+
+    if (c->sw_conv_start_kb) {
+        if (iab_is_gen1(c)) {
+            if (c->sw_conv_start_kb < 256 || c->sw_conv_start_kb > 640 ||
+                (c->sw_conv_start_kb & 63))
+                return 0;
+        } else if (c->sw_conv_start_kb != 512)
+            return 0;
+        conv = 640 - c->sw_conv_start_kb;
+    }
+    if (c->sw_ext_size_kb) {
+        if (!iab_is_2bank(c) || c->sw_ext_start_kb < 1024 ||
+            (c->sw_ext_start_kb & 511) || (c->sw_ext_size_kb & 511) ||
+            c->sw_ext_start_kb > 7680 ||
+            c->sw_ext_size_kb > 7680 - c->sw_ext_start_kb)
+            return 0;
+    }
+    return conv <= c->ram_kb && c->sw_ext_size_kb <= c->ram_kb - conv;
+}
+
 /* ---- apply configuration (power-on / hard reset) ---- */
 static void iab_core_reset(iab_core_t *c)
 {
@@ -284,6 +315,18 @@ static void iab_core_reset(iab_core_t *c)
 
     if (!c->has_eeprom) {
         c->iobase = c->sw_iobase ? c->sw_iobase : 0x258;
+        /* Physical page wiring is not documented: reserve consecutive
+           board pages for conventional and then extended RAM. */
+        if (c->sw_conv_start_kb && c->sw_conv_start_kb < 640) {
+            c->conv_base = c->sw_conv_start_kb * 1024;
+            c->conv_len = (640 - c->sw_conv_start_kb) * 1024;
+            c->conv_ptr = c->ram;
+        }
+        if (c->sw_ext_size_kb) {
+            c->ext_base = c->sw_ext_start_kb * 1024;
+            c->ext_len = c->sw_ext_size_kb * 1024;
+            c->ext_ptr = c->ram + c->conv_len;
+        }
         iab_ev(c, IAB_EV_IO);
         iab_ev(c, IAB_EV_MAP);
         return;
@@ -349,6 +392,7 @@ static int iab_core_init(iab_core_t *c)
         default: c->nbanks = 4; break;
     }
     if (c->ram_kb > (uint32_t) c->nbanks * 2048) c->ram_kb = (uint32_t) c->nbanks * 2048;
+    if (c->type < IAB_286 && !iab_switch_config_valid(c)) return -1;
     c->ram_size = c->ram_kb * 1024;
     c->ram = (uint8_t *) calloc(1, c->ram_size ? c->ram_size : 1);
     if (!c->ram) return -1;

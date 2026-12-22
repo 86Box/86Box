@@ -370,6 +370,17 @@ iab_init(const device_t *info)
 
     if (c->type < IAB_286) {
         c->sw_iobase = (uint16_t) device_get_config_hex16("base");
+        c->sw_conv_start_kb = (uint32_t) device_get_config_int("conv_start");
+        if (iab_is_2bank(c)) {
+            c->sw_ext_start_kb = (uint32_t) device_get_config_int("ext_start");
+            c->sw_ext_size_kb = (uint32_t) device_get_config_int("ext_size");
+        }
+        if (!iab_switch_config_valid(c)) {
+            log_warning(dev->log, "Invalid Above Board switch memory configuration\n");
+            log_close(dev->log);
+            free(dev);
+            return NULL;
+        }
     } else {
         c->def_iobase       = (uint16_t) device_get_config_hex16("base");
         c->def_conv         = device_get_config_int("conv");
@@ -467,135 +478,173 @@ iab_close(void *priv)
 /* ---------------------------------------------------------------- */
 /* Configuration                                                    */
 /* ---------------------------------------------------------------- */
-#define IAB_CFG_SIZE(def, maxkb)                         \
-    {                                                  \
-        .name           = "size",                      \
-        .description    = "Memory size",               \
-        .type           = CONFIG_SPINNER,              \
-        .default_string = NULL,                        \
-        .default_int    = def,                         \
-        .file_filter    = NULL,                        \
+#define IAB_CFG_SIZE(def, maxkb)          \
+    {                                     \
+        .name           = "size",         \
+        .description    = "Memory size",  \
+        .type           = CONFIG_SPINNER, \
+        .default_string = NULL,           \
+        .default_int    = def,            \
+        .file_filter    = NULL,           \
         .spinner        = { .min = 128, .max = maxkb, .step = 128 }, \
-        .selection      = { { 0 } },                   \
-        .bios           = { { 0 } }                    \
+        .selection      = { { 0 } },      \
+        .bios           = { { 0 } }       \
     }
 
-#define IAB_CFG_SWITCH_BASE                                      \
-    {                                                            \
-        .name           = "base",                                \
-        .description    = "I/O address (switches)",              \
-        .type           = CONFIG_HEX16,                          \
-        .default_string = NULL,                                  \
-        .default_int    = 0x0258,                                \
-        .file_filter    = NULL,                                  \
-        .spinner        = { 0 },                                 \
-        .selection      = {                                      \
-            { .description = "208H", .value = 0x0208 },          \
-            { .description = "218H", .value = 0x0218 },          \
-            { .description = "258H", .value = 0x0258 },          \
-            { .description = "268H", .value = 0x0268 },          \
-            { .description = "2A8H", .value = 0x02A8 },          \
-            { .description = "2B8H", .value = 0x02B8 },          \
-            { .description = "2E8H", .value = 0x02E8 },          \
-            { .description = ""                      }           \
-        },                                                       \
-        .bios           = { { 0 } }                              \
+#define IAB_CFG_SWITCH_BASE                             \
+    {                                                   \
+        .name           = "base",                       \
+        .description    = "I/O address",                \
+        .type           = CONFIG_HEX16,                 \
+        .default_string = NULL,                         \
+        .default_int    = 0x0258,                       \
+        .file_filter    = NULL,                         \
+        .spinner        = { 0 },                        \
+        .selection      = {                             \
+            { .description = "208H", .value = 0x0208 }, \
+            { .description = "218H", .value = 0x0218 }, \
+            { .description = "258H", .value = 0x0258 }, \
+            { .description = "268H", .value = 0x0268 }, \
+            { .description = "2A8H", .value = 0x02A8 }, \
+            { .description = "2B8H", .value = 0x02B8 }, \
+            { .description = "2E8H", .value = 0x02E8 }, \
+            { .description = ""                      }  \
+        },                                              \
+        .bios           = { { 0 } }                     \
     }
 
-#define IAB_CFG_EEPROM_BASE                                      \
-    {                                                            \
-        .name           = "base",                                \
-        .description    = "I/O address (new EEPROM)",            \
-        .type           = CONFIG_HEX16,                          \
-        .default_string = NULL,                                  \
-        .default_int    = 0x0268,                                \
-        .file_filter    = NULL,                                  \
-        .spinner        = { 0 },                                 \
-        .selection      = {                                      \
-            { .description = "208H", .value = 0x0208 },          \
-            { .description = "218H", .value = 0x0218 },          \
-            { .description = "248H", .value = 0x0248 },          \
-            { .description = "258H", .value = 0x0258 },          \
-            { .description = "268H (factory)", .value = 0x0268 },\
-            { .description = "2A8H", .value = 0x02A8 },          \
-            { .description = "2B8H", .value = 0x02B8 },          \
-            { .description = "2E8H", .value = 0x02E8 },          \
-            { .description = ""                      }           \
-        },                                                       \
-        .bios           = { { 0 } }                              \
+#define IAB_CFG_EEPROM_BASE                             \
+    {                                                   \
+        .name           = "base",                       \
+        .description    = "I/O address",                \
+        .type           = CONFIG_HEX16,                 \
+        .default_string = NULL,                         \
+        .default_int    = 0x0268,                       \
+        .file_filter    = NULL,                         \
+        .spinner        = { 0 },                        \
+        .selection      = {                             \
+            { .description = "208H", .value = 0x0208 }, \
+            { .description = "218H", .value = 0x0218 }, \
+            { .description = "248H", .value = 0x0248 }, \
+            { .description = "258H", .value = 0x0258 }, \
+            { .description = "268H", .value = 0x0268 }, \
+            { .description = "2A8H", .value = 0x02A8 }, \
+            { .description = "2B8H", .value = 0x02B8 }, \
+            { .description = "2E8H", .value = 0x02E8 }, \
+            { .description = ""                      }  \
+        },                                              \
+        .bios           = { { 0 } }                     \
     }
 
-#define IAB_CFG_WIDTH                                            \
-    {                                                            \
-        .name           = "width",                               \
-        .description    = "Bus (PC selection plug)",             \
-        .type           = CONFIG_SELECTION,                      \
-        .default_string = NULL,                                  \
-        .default_int    = 16,                                    \
-        .file_filter    = NULL,                                  \
-        .spinner        = { 0 },                                 \
-        .selection      = {                                      \
-            { .description = "8-bit (plug fitted)",  .value =  8 }, \
-            { .description = "16-bit (no plug)",     .value = 16 }, \
-            { .description = ""                                  }  \
-        },                                                       \
-        .bios           = { { 0 } }                              \
+#define IAB_CFG_WIDTH                                 \
+    {                                                 \
+        .name           = "width",                    \
+        .description    = "Bus width",                \
+        .type           = CONFIG_SELECTION,           \
+        .default_string = NULL,                       \
+        .default_int    = 16,                         \
+        .file_filter    = NULL,                       \
+        .spinner        = { 0 },                      \
+        .selection      = {                           \
+            { .description = "8-bit",  .value =  8 }, \
+            { .description = "16-bit", .value = 16 }, \
+            { .description = ""                    }  \
+        },                                            \
+        .bios           = { { 0 } }                   \
     }
 
-#define IAB_CFG_EEPROM_DEFAULTS                                  \
+#define IAB_CFG_PC_CONV                                          \
     {                                                            \
-        .name           = "conv",                                \
-        .description    = "Conventional fill (new EEPROM)",      \
-        .type           = CONFIG_SELECTION,                      \
-        .default_string = NULL,                                  \
-        .default_int    = 0,                                     \
-        .file_filter    = NULL,                                  \
-        .spinner        = { 0 },                                 \
-        .selection      = {                                      \
-            { .description = "None",        .value = 0 },        \
-            { .description = "256K - 640K", .value = 1 },        \
-            { .description = "256K - 512K", .value = 2 },        \
-            { .description = "512K - 640K", .value = 3 },        \
-            { .description = ""                        }         \
-        },                                                       \
-        .bios           = { { 0 } }                              \
-    },                                                           \
-    {                                                            \
-        .name           = "ext_start",                           \
-        .description    = "Extended memory start KB (new EEPROM, 0 = none)", \
+        .name           = "conv_start",                          \
+        .description    = "Conventional memory start KB (640 = none)", \
         .type           = CONFIG_SPINNER,                        \
-        .default_string = NULL,                                  \
-        .default_int    = 0,                                     \
-        .file_filter    = NULL,                                  \
+        .default_int    = 640,                                   \
+        .spinner        = { .min = 256, .max = 640, .step = 64 } \
+    }
+
+#define IAB_CFG_AT_MEMORY                                           \
+    {                                                               \
+        .name           = "conv_start",                             \
+        .description    = "Conventional memory",                    \
+        .type           = CONFIG_SELECTION,                         \
+        .default_int    = 0,                                        \
+        .selection      = {                                         \
+            { .description = "None",        .value =   0 },         \
+            { .description = "512K - 640K", .value = 512 },         \
+            { .description = ""                          }          \
+        }                                                           \
+    },                                                              \
+    {                                                               \
+        .name           = "ext_start",                              \
+        .description    = "Extended memory start KB",               \
+        .type           = CONFIG_SPINNER,                           \
+        .default_int    = 1024,                                     \
+        .spinner        = { .min = 1024, .max = 7168, .step = 512 } \
+    },                                                              \
+    {                                                               \
+        .name           = "ext_size",                               \
+        .description    = "Extended memory size KB",                \
+        .type           = CONFIG_SPINNER,                           \
+        .default_int    = 0,                                        \
+        .spinner        = { .min = 0, .max = 4096, .step = 512 }    \
+    }
+
+#define IAB_CFG_EEPROM_DEFAULTS                           \
+    {                                                     \
+        .name           = "conv",                         \
+        .description    = "Conventional fill",            \
+        .type           = CONFIG_SELECTION,               \
+        .default_string = NULL,                           \
+        .default_int    = 0,                              \
+        .file_filter    = NULL,                           \
+        .spinner        = { 0 },                          \
+        .selection      = {                               \
+            { .description = "None",        .value = 0 }, \
+            { .description = "256K - 640K", .value = 1 }, \
+            { .description = "256K - 512K", .value = 2 }, \
+            { .description = "512K - 640K", .value = 3 }, \
+            { .description = ""                        }  \
+        },                                                \
+        .bios           = { { 0 } }                       \
+    },                                                    \
+    {                                                     \
+        .name           = "ext_start",                    \
+        .description    = "Extended memory start KB",     \
+        .type           = CONFIG_SPINNER,                 \
+        .default_string = NULL,                           \
+        .default_int    = 0,                              \
+        .file_filter    = NULL,                           \
         .spinner        = { .min = 0, .max = 15872, .step = 512 }, \
-        .selection      = { { 0 } },                             \
-        .bios           = { { 0 } }                              \
-    },                                                           \
-    {                                                            \
-        .name           = "ext_size",                            \
-        .description    = "Extended memory size KB (new EEPROM)",\
-        .type           = CONFIG_SPINNER,                        \
-        .default_string = NULL,                                  \
-        .default_int    = 512,                                   \
-        .file_filter    = NULL,                                  \
+        .selection      = { { 0 } },                      \
+        .bios           = { { 0 } }                       \
+    },                                                    \
+    {                                                     \
+        .name           = "ext_size",                     \
+        .description    = "Extended memory size KB",      \
+        .type           = CONFIG_SPINNER,                 \
+        .default_string = NULL,                           \
+        .default_int    = 512,                            \
+        .file_filter    = NULL,                           \
         .spinner        = { .min = 128, .max = 14336, .step = 128 }, \
-        .selection      = { { 0 } },                             \
-        .bios           = { { 0 } }                              \
+        .selection      = { { 0 } },                      \
+        .bios           = { { 0 } }                       \
     }
 
-#define IAB_CFG_END { .name = "", .description = "", .type = CONFIG_END }
+#define IAB_CFG_END 
 
 // clang-format off
 static const device_config_t iab_pc_config[] = {
     IAB_CFG_SIZE(2048, 2048),
     IAB_CFG_SWITCH_BASE,
-    IAB_CFG_END
+    IAB_CFG_PC_CONV,
+    { .name = "", .description = "", .type = CONFIG_END }
 };
 
 static const device_config_t iab_at_config[] = {
     IAB_CFG_SIZE(2048, 4096),
     IAB_CFG_SWITCH_BASE,
-    IAB_CFG_END
+    IAB_CFG_AT_MEMORY,
+    { .name = "", .description = "", .type = CONFIG_END }
 };
 
 /* TESTAB offers 6 on-board columns on the PS boards (the serial/parallel
@@ -604,13 +653,15 @@ static const device_config_t iab_at_config[] = {
 static const device_config_t iab_pspc_config[] = {
     IAB_CFG_SIZE(1536, 1536),
     IAB_CFG_SWITCH_BASE,
-    IAB_CFG_END
+    IAB_CFG_PC_CONV,
+    { .name = "", .description = "", .type = CONFIG_END }
 };
 
 static const device_config_t iab_psat_config[] = {
     IAB_CFG_SIZE(1536, 3584),
     IAB_CFG_SWITCH_BASE,
-    IAB_CFG_END
+    IAB_CFG_AT_MEMORY,
+    { .name = "", .description = "", .type = CONFIG_END }
 };
 
 static const device_config_t iab_286_config[] = {
@@ -618,7 +669,7 @@ static const device_config_t iab_286_config[] = {
     IAB_CFG_EEPROM_BASE,
     IAB_CFG_WIDTH,
     IAB_CFG_EEPROM_DEFAULTS,
-    IAB_CFG_END
+    { .name = "", .description = "", .type = CONFIG_END }
 };
 
 static const device_config_t iab_plus_config[] = {
@@ -634,14 +685,14 @@ static const device_config_t iab_plus_config[] = {
         .selection      = {
             { .description = "Rev 1 (512K extended granularity)", .value = 1 },
             { .description = "Rev 2 (128K extended granularity)", .value = 2 },
-            { .description = ""                                             }
+            { .description = ""                                              }
         },
         .bios           = { { 0 } }
     },
     IAB_CFG_EEPROM_BASE,
     IAB_CFG_WIDTH,
     IAB_CFG_EEPROM_DEFAULTS,
-    IAB_CFG_END
+    { .name = "", .description = "", .type = CONFIG_END }
 };
 
 static const device_config_t iab_plus8_config[] = {
@@ -660,7 +711,7 @@ static const device_config_t iab_plus8_config[] = {
     IAB_CFG_EEPROM_BASE,
     IAB_CFG_WIDTH,
     IAB_CFG_EEPROM_DEFAULTS,
-    IAB_CFG_END
+    { .name = "", .description = "", .type = CONFIG_END }
 };
 
 static const device_config_t iab_mmc_config[] = {
@@ -668,28 +719,26 @@ static const device_config_t iab_mmc_config[] = {
     IAB_CFG_EEPROM_BASE,
     IAB_CFG_WIDTH,
     IAB_CFG_EEPROM_DEFAULTS,
-    IAB_CFG_END
+    { .name = "", .description = "", .type = CONFIG_END }
 };
 // clang-format on
 
 #define IAB_DEVICE(var, nm, iname, flg, typ, cfg) \
-    const device_t var = {                   \
-        .name          = nm,                 \
-        .internal_name = iname,              \
-        .flags         = flg,                \
-        .local         = typ,                \
-        .init          = iab_init,           \
-        .close         = iab_close,          \
-        .reset         = iab_reset_dev,      \
-        .available     = NULL,               \
-        .speed_changed = NULL,               \
-        .force_redraw  = NULL,               \
-        .config        = cfg                 \
+    const device_t var = {                        \
+        .name          = nm,                      \
+        .internal_name = iname,                   \
+        .flags         = flg,                     \
+        .local         = typ,                     \
+        .init          = iab_init,                \
+        .close         = iab_close,               \
+        .reset         = iab_reset_dev,           \
+        .available     = NULL,                    \
+        .speed_changed = NULL,                    \
+        .force_redraw  = NULL,                    \
+        .config        = cfg                      \
     }
 
 // clang-format off
-/* Internal names iabpc, iabat and iab286 are the ones the earlier isamem.c
-   devices used, so existing VM configurations keep their card. */
 IAB_DEVICE(iab_pc_device,    "Intel Above Board/PC",                  "iabpc",    DEVICE_ISA,   IAB_PC,    iab_pc_config);
 IAB_DEVICE(iab_pspc_device,  "Intel Above Board PS/PC",               "iabpspc",  DEVICE_ISA,   IAB_PSPC,  iab_pspc_config);
 IAB_DEVICE(iab_at_device,    "Intel Above Board/AT",                  "iabat",    DEVICE_ISA16, IAB_AT,    iab_at_config);
