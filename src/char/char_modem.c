@@ -3176,6 +3176,20 @@ modem_cid_parse(modem_t *modem)
     return 1;
 }
 
+/* Keep what came after the Caller ID line, or everything if there was none, for when
+   the call gets through. */
+static void
+modem_cid_keep_data(modem_t *modem)
+{
+    int pos = 0;
+
+    if (modem->cid_have) {
+        while (modem->cid_buf[pos++] != '\n') { }
+    }
+    modem->early_rx_count = modem->cid_len - pos;
+    memcpy(modem->early_rx_buf, &modem->cid_buf[pos], modem->early_rx_count);
+}
+
 static void
 modem_cid_report(modem_t *modem)
 {
@@ -4921,6 +4935,7 @@ modem_cmdpause_timer_callback(void *priv)
             } else if (state != 0 || --modem->cid_wait_ms == 0) {
                 modem->cid_pending = false;
                 modem->cid_have    = state == 1;
+                modem_cid_keep_data(modem);
                 modem_log(modem->log, "Caller ID: %s\n",
                           state == 1 ? modem->rx_cid_number : "none received");
                 modem_begin_ringing(modem);
