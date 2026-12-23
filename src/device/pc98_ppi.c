@@ -78,10 +78,10 @@ pc98_ppi_read_cb(void *opaque, unsigned port)
              * not busy.  ACPU reflects the CPU the board is switched to,
              * so an 8086-class selection reports itself as such. */
             if (port == 1)
-                return (uint8_t) (0x80u |
+                return (uint8_t) (PC98_PRN_B_FIXED |
                                   ((pc98_pit_timer_clock(d) == PC98_PIT_CLOCK_8M) ? PC98_PRN_B_MOD : 0u) |
                                   ((cpu_s && (cpu_s->cpu_type < CPU_286)) ? PC98_PRN_B_ACPU : 0u) |
-                                  (d->printer ? ((lpt_read_status(d->printer) & 0x80u) >> 5) : 0x04u) |
+                                  ((!d->printer || (lpt_read_status(d->printer) & 0x80u)) ? PC98_PRN_B_BSY : 0u) |
                                   ((d->dsw1 & PC98_SW1_3) ? PC98_PRN_B_SW13 : 0u) |
                                   ((d->dsw1 & PC98_SW1_8) ? PC98_PRN_B_SW18 : 0u));
             return 0xff;
