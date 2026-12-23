@@ -2114,8 +2114,12 @@ codegen_skip:
       beside the call. Not where the handler would walk to the second page
       for the displacement*/
     uint32_t mmx_pc = 0;
-    if (mmx_form)
+    if (mmx_form) {
         mmx_pc = codegen_mmx_sf(block, ir, mmx_form, opcode, fetchdat, op_32, opcode_pc, op_ea_seg, op_pc);
+        /*The handler is called after all: its fetch_ea has no walk to make*/
+        if (!mmx_pc && ((fetchdat & 0xc0) != 0xc0))
+            uop_STORE_PTR_IMM(ir, &cpu_state.handover_walk, 0);
+    }
     if (mmx_pc)
         ir->uops[pc_uop].imm_data = mmx_pc; /*No handler to move pc on*/
     else if (!is_fpu || lock_illegal || codegen_fetch_walk_deferred || !codegen_fpu_sf(block, ir, op, fetchdat, op_ea_seg, op_pc + pc_off))
