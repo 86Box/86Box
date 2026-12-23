@@ -44,11 +44,12 @@ typedef struct pc98_kbd_state_t {
     uint8_t  host_down[128]; /* non-zero if scancode is held by host / non-soft source */
 } pc98_kbd_state_t;
 
-typedef struct pc98_dma_t   pc98_dma_t;
-typedef struct pc98_kbd_t   pc98_kbd_t;
-typedef struct pc98_lpt_t   pc98_lpt_t;
-typedef struct pc98_mouse_t pc98_mouse_t;
-typedef struct pc98_rtc_t   pc98_rtc_t;
+typedef struct pc98_dma_t    pc98_dma_t;
+typedef struct pc98_kbd_t    pc98_kbd_t;
+typedef struct pc98_lpt_t    pc98_lpt_t;
+typedef struct pc98_mouse_t  pc98_mouse_t;
+typedef struct pc98_rtc_t    pc98_rtc_t;
+typedef struct pc98_serial_t pc98_serial_t;
 
 /* DIP switch SW1, in switch order.  SW1-1 (display resolution) is reported
  * through the system PPI as CRTT; SW1-3 and SW1-8 come back through the
@@ -83,6 +84,7 @@ extern const device_t mouse_pc98_device;
 extern const device_t pc98_artic_device;
 extern const device_t pc98_dma_device;
 extern const device_t pc98_rtc_device;
+extern const device_t serial_pc98_device;
 
 /* The system PPI's printer strobe mask (PSTM), off at reset, and the board's
  * DIP switch SW1, read back through the printer PPI. */
@@ -103,6 +105,14 @@ void    pc98_rtc_set_cal_enabled(pc98_rtc_t *rtc, int enabled);
 #if PC98_LOG_ENABLED
 void pc98_dma_restart_trace(pc98_dma_t *dma);
 #endif
+
+/* The RS-232C receivers as the system PPI's port B reads them (active low), the
+ * interrupt mask from its port C, the count of PIT channel 2, which clocks the
+ * 8251, and the motherboard configurator's enable (81h bit 0), on at reset. */
+uint8_t pc98_serial_modem_in(const pc98_serial_t *serial);
+void    pc98_serial_set_irq_mask(pc98_serial_t *serial, uint8_t mask);
+void    pc98_serial_set_pit_count(pc98_serial_t *serial, int count);
+void    pc98_serial_set_connected(pc98_serial_t *serial, int connected);
 
 void pc98_kbd_set_help_at_reset(void);
 

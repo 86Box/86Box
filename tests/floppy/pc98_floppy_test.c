@@ -560,6 +560,18 @@ nvr_path(char *p)
 /* The BX4 calendar ports share the motherboard's NVR clock. */
 int              nvr_dosave;
 
+void
+serial_endpoint_init(UNUSED(serial_endpoint_t *ep), UNUSED(void *chip), UNUSED(const serial_port_ops_t *ops))
+{
+}
+
+/* No 8251 behind the RS-232C ports, which are off. */
+void *
+device_add_params(UNUSED(const device_t *device), UNUSED(void *params))
+{
+    return NULL;
+}
+
 /* No host printer. */
 const device_t lpt_port_native_device = { 0 };
 void *
@@ -649,7 +661,7 @@ io_sethandler(uint16_t base, uint16_t size,
 
 /* The onboard devices pc98_mb_init() adds, in the same order. */
 static const device_t *const onboard_devices[] = {
-    &pc98_rtc_device, &lpt_pc98_device, &pc98_dma_device, &pc98_artic_device, &mouse_pc98_device
+    &pc98_rtc_device, &lpt_pc98_device, &serial_pc98_device, &pc98_dma_device, &pc98_artic_device, &mouse_pc98_device
 };
 #define ONBOARD_DEVICES (sizeof(onboard_devices) / sizeof(onboard_devices[0]))
 static void *onboard[ONBOARD_DEVICES];
@@ -677,9 +689,10 @@ install_board_io(pc98_mb_t *board)
         dev.local    = board->model;
         onboard[i]   = dev.init(&dev);
     }
-    board->rtc   = onboard[0];
-    board->lpt   = onboard[1];
-    board->mouse = onboard[4];
+    board->rtc    = onboard[0];
+    board->lpt    = onboard[1];
+    board->serial = onboard[2];
+    board->mouse  = onboard[5];
     pc98_switches_changed(board);
 }
 

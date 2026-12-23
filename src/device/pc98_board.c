@@ -393,7 +393,6 @@ void
 pc98_install_io(pc98_mb_t *d)
 {
     pc98_system_ppi_install_io(d);
-    pc98_serial_install_io(d);
     for (uint16_t p = 0x50; p <= 0x56; p += 2)
         io_sethandler(p, 1, NULL, NULL, NULL, nmi_ff_out, NULL, NULL, d);
 
@@ -430,18 +429,15 @@ pc98_mb_reset(void *priv)
 
     pc98_fdc_reset_route(d);
     d->nmi_ff = 0;
-    picintc((1u << 0) | (1u << 2) | (1u << 4) | (1u << 10) | (1u << 11));
+    picintc((1u << 0) | (1u << 2) | (1u << 10) | (1u << 11));
     /* Power-on state: both shutdown flags inactive, so the reset entry point
      * takes the cold-boot path instead of trying to resume through a stack
      * that does not exist yet. */
     d->sys_port_c = PC98_SYS_C_RESET;
-    pc98_serial_reset(d);
     pc98_pit_reset(d);
 
     pc98_fdc_reset_controller(d);
     pc98_ppi_reset(d);
-    /* Both USARTs are device_t instances and reset through the framework,
-     * coming up with CTS asserted. */
 }
 
 void

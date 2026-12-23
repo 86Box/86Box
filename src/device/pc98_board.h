@@ -49,7 +49,7 @@ typedef struct pc98_mb_t {
     pc98_lpt_t    *lpt;
     pc98_rtc_t    *rtc;
     pc98_mouse_t  *mouse;
-    void          *usart_rs; /* RS-232C 8251, a device_t instance of the shared core */
+    pc98_serial_t *serial;
 
     void         *pit;
     int           pit_fast;
@@ -132,18 +132,6 @@ typedef struct pc98_mb_t {
     uint8_t    dsw3;
     uint8_t    floppy_startup_density;
     uint8_t    nmi_ff;
-    uint8_t    rs_irq_mask;
-    uint8_t    rs_irq_pending;
-    uint8_t    rs_enabled;         /* COM1 enabled in the Ports settings */
-    uint8_t    rs_ext_irq_ctrl;    /* 0034h: signal-change interrupt control */
-    uint8_t    rs_ext_ctrl;        /* 0434h: extended RS-232C clock/detach */
-    uint8_t    rs_fcr;             /* 0138h: FIFO control register */
-    uint8_t    rs_vfast;           /* 013Ah: V-FAST divider */
-    uint8_t    rs_iir_toggle;      /* 0136h: bit 6 FIFO ID toggle */
-    uint8_t    rs_msr_prev;        /* 0134h: previous modem status */
-    uint8_t    rs_msr_delta;       /* 0134h: latched modem delta bits */
-    uint8_t    rs_sig_irq_latched; /* 0034h: edge-triggered modem IRQ */
-    int        rs_pit_count;       /* last PIT ch2 divider */
     uint8_t    ide_f1_phase;       /* 00F1h/00F0h two-read IDE presence F/F */
     uint8_t    mbcfg_index;        /* 0411h: motherboard configurator index */
     uint8_t    mbcfg_id_seq;       /* 0413h[00h]: 4-step probe sequence */
@@ -194,15 +182,6 @@ void     pc98_sdip_save(const pc98_mb_t *d);
 void     pc98_sdip_install_io(pc98_mb_t *d);
 void     pc98_switches_init(pc98_mb_t *d);
 void     pc98_switches_changed(pc98_mb_t *d);
-
-/* serial_pc98.c */
-void     pc98_rs_recalc_irq(pc98_mb_t *d);
-void     pc98_rs_update_clock(pc98_mb_t *d);
-uint8_t  pc98_rs_ext_ctrl_in(uint16_t port, void *priv);
-void     pc98_rs_ext_ctrl_out(uint16_t port, uint8_t val, void *priv);
-void     pc98_serial_install_io(pc98_mb_t *d);
-void     pc98_serial_reset(pc98_mb_t *d);
-void     pc98_serial_init(pc98_mb_t *d);
 
 /* pc98_timer.c */
 void     pc98_pit_reclock(pc98_mb_t *d);

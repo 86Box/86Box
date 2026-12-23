@@ -39,7 +39,7 @@ pc98_mb_init(const device_t *info)
         (pc98_has(d->model, PC98_FEAT_EXT_IO) ? PC98_KBD_CFG_486 : 0u) |
         (pc98_has(d->model, PC98_FEAT_KBD_119) ? PC98_KBD_CFG_119 : 0u);
     device_add_params(&keyboard_pc98_device, (void *) kbd_params);
-    pc98_serial_init(d);
+    d->serial = (pc98_serial_t *) device_add_params(&serial_pc98_device, (void *) (uintptr_t) d->model);
 
     /* COM2 and COM3 are the two channels of the PC-9861K board selected
      * with the Serial Board option. A fitted board decodes both channels,

@@ -255,7 +255,7 @@ pc98_mbcfg_out(uint16_t port, uint8_t val, void *priv)
         val &= (uint8_t) ~0x08u; /* bit 3: self-clearing 2nd CCU reset */
     d->mbcfg_regs[d->mbcfg_index] = val;
     if (d->mbcfg_index == 0x81u)
-        pc98_rs_recalc_irq(d);
+        pc98_serial_set_connected(d->serial, val & 1u);
     else if (d->mbcfg_index == 0x91u)
         pc98_ccu2_update(d);
     else if (d->mbcfg_index == 0xb1u)
@@ -322,7 +322,6 @@ pc98_bx4_install_io(pc98_mb_t *d)
     io_sethandler(0x00f1, 1, NULL, NULL, NULL, pc98_ide_f1_out, NULL, NULL, d);
     io_sethandler(0x0411, 1, pc98_mbcfg_in, NULL, NULL, pc98_mbcfg_out, NULL, NULL, d);
     io_sethandler(0x0413, 1, pc98_mbcfg_in, NULL, NULL, pc98_mbcfg_out, NULL, NULL, d);
-    io_sethandler(0x0434, 1, pc98_rs_ext_ctrl_in, NULL, NULL, pc98_rs_ext_ctrl_out, NULL, NULL, d);
     io_sethandler(0x0b00, 2, pc98_b00_inb, pc98_b00_inw, NULL, pc98_b00_outb, pc98_b00_outw, NULL, d);
     io_sethandler(0x0b02, 1, pc98_b00_inb, NULL, NULL, pc98_b00_outb, NULL, NULL, d);
     io_sethandler(0x9892, 1, pc98_bx4_clock_ctrl_in, NULL, NULL,

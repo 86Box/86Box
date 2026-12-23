@@ -45,10 +45,8 @@ static void
 pc98_rs_baud_load(uint8_t new_m, int new_count)
 {
     (void) new_m;
-    if (pc98_baud_mb != NULL) {
-        pc98_baud_mb->rs_pit_count = new_count;
-        pc98_rs_update_clock(pc98_baud_mb);
-    }
+    if (pc98_baud_mb != NULL)
+        pc98_serial_set_pit_count(pc98_baud_mb->serial, new_count);
 }
 
 static unsigned

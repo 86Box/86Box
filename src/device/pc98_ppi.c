@@ -11,33 +11,6 @@
 #include <86box/snd_speaker.h>
 #include <86box/plat_unused.h>
 
-/* System PPI port B bits 7-5 are the RS-232C CI, CS and CD receivers, all
- * active low.  With the port disabled nothing drives them and they read
- * inactive. */
-#define PC98_SYS_B_CI 0x80u
-#define PC98_SYS_B_CS 0x40u
-#define PC98_SYS_B_CD 0x20u
-
-static uint8_t
-pc98_rs_modem_bits(const pc98_mb_t *d)
-{
-    uint32_t lines;
-    uint8_t  ret = PC98_SYS_B_CI | PC98_SYS_B_CS | PC98_SYS_B_CD;
-
-    if (!d->rs_enabled || (d->usart_rs == NULL))
-        return ret;
-
-    lines = i8251_get_modem_status(d->usart_rs);
-    if (lines & CHAR_COM_RI)
-        ret &= ~PC98_SYS_B_CI;
-    if (lines & CHAR_COM_CTS)
-        ret &= ~PC98_SYS_B_CS;
-    if (lines & CHAR_COM_DCD)
-        ret &= ~PC98_SYS_B_CD;
-
-    return ret;
-}
-
 static uint8_t
 ppi_sys_port_a_in(void *priv)
 {
@@ -49,7 +22,7 @@ ppi_sys_port_b_in(void *priv)
 {
     const pc98_mb_t *d = (const pc98_mb_t *) priv;
 
-    return (uint8_t) (pc98_rs_modem_bits(d) | ((d->dsw1 & 1) << 3) | pc98_rtc_data_out(d->rtc));
+    return (uint8_t) (pc98_serial_modem_in(d->serial) | ((d->dsw1 & 1) << 3) | pc98_rtc_data_out(d->rtc));
 }
 
 static uint8_t
@@ -71,8 +44,7 @@ ppi_sys_port_c_out(UNUSED(uint8_t pins), void *priv)
     /* Low three bits are the RS-232 interrupt mask on the common PC-98
      * system-PPI wiring.  Take them from the output latch: the firmware
      * leaves port C an input, so the pins passed here float high. */
-    d->rs_irq_mask = value & 7;
-    pc98_rs_recalc_irq(d);
+    pc98_serial_set_irq_mask(d->serial, value & 7);
 
     /* PC-98 has no AT-style byte POST-code latch.  The system 8255
      * port C is the documented diagnostic/control register, so feed its

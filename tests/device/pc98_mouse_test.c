@@ -292,6 +292,28 @@ mouse_set_poll(UNUSED(int (*poll)(void *)), UNUSED(void *priv))
 {
 }
 
+void *
+device_add_params(const device_t *device, void *params)
+{
+    device_t dev = *device;
+
+    dev.local |= (uintptr_t) params;
+    return dev.init(&dev);
+}
+
+static pc98_serial_t *
+add_serial(pc98_model_t model)
+{
+    return device_add_params(&serial_pc98_device, (void *) (uintptr_t) model);
+}
+
+static void
+close_serial(pc98_serial_t *serial)
+{
+    i8251_device.close(serial->usart);
+    serial_pc98_device.close(serial);
+}
+
 static pc98_mouse_t *
 add_mouse(pc98_model_t model)
 {
@@ -834,15 +856,21 @@ main(void)
     CHECK(io_installs == 4 && native_lpt->irq == 0xff); /* 40h-46h only */
     CHECK(io_slots[0x149].in == NULL);
     lpt_devices_init();
+    com_ports[0].enabled = 1;
+    board.serial         = add_serial(PC98_MODEL_VX);
+    CHECK(io_slots[0x34].in == NULL && io_slots[0x434].in == NULL);
     pc98_system_ppi_install_io(&board);
     io_out(0x37, 13); /* Set system PC6 to inhibit the printer strobe. */
     /* The firmware leaves port C an input, so its pins float high: the RS-232C
      * interrupt mask must come from the output latch. */
-    CHECK(io_in(0x37) == 0x9b && board.rs_irq_mask == 0);
-    io_out(0x37, 5);
-    CHECK(board.rs_irq_mask == 4);
+    CHECK(io_in(0x37) == 0x9b && board.serial->irq_mask == 0);
+    CHECK(!(pic.irr & (1u << 4)));
+    io_out(0x37, 5); /* TXEMPTY, true of an idle 8251 */
+    CHECK(board.serial->irq_mask == 4 && (pic.irr & (1u << 4)));
     io_out(0x37, 4);
-    CHECK(board.rs_irq_mask == 0);
+    CHECK(board.serial->irq_mask == 0 && !(pic.irr & (1u << 4)));
+    /* With nothing attached CS and CD float on (low) and CI is off. */
+    CHECK((pc98_serial_modem_in(board.serial) & 0xe0) == 0x80);
     io_out(0x40, 'X'); /* reset PPI directions are inputs */
     CHECK(printed == 0 && native_lpt->dat == 0);
     io_out(0x46, 0x82); /* printer A/C output, B input */
@@ -886,12 +914,12 @@ main(void)
     io_out(0x46, 15);
     CHECK(printed == before + 1 && printed_bytes[before] == 'D');
     lpt_pc98_device.close(board.lpt);
+    close_serial(board.serial);
     lpt_port_native_device.close(native_lpt);
 
     /* BX4 98D7h mouse IRQ select & enable, plus extended RS-232C (0034h, 0130h-013Ah, 0434h). */
     pc98_mb_t bx4 = { 0 };
     bx4.model             = PC98_MODEL_BX4;
-    bx4.mbcfg_regs[0x81]  = 0x01u;
     pic2.irr              = 0;
     io_bus_reset();
     mouse = add_mouse(PC98_MODEL_BX4);
@@ -909,12 +937,7 @@ main(void)
     CHECK(io_in(0x98d7) == 0x0d);
     mouse_pc98_device.close(mouse);
 
-    device_t rs_uart = i8251_device;
-    rs_uart.local    = 0xff;
-    bx4.usart_rs     = rs_uart.init(&rs_uart);
-    bx4.rs_enabled   = 1;
-    i8251_set_status_callbacks(bx4.usart_rs, &bx4, pc98_rs_line, pc98_rs_line, NULL);
-    pc98_serial_install_io(&bx4);
+    bx4.serial = add_serial(PC98_MODEL_BX4);
     CHECK(io_in(0x0032) != 0xffu);
     io_out(0x013a, 0xffu);
     CHECK(io_in(0x013a) == 0x8fu);
@@ -925,14 +948,34 @@ main(void)
     CHECK(io_in(0x0138) == 0x01u);
     io_out(0x0034, 0xb8u);
     CHECK((io_in(0x0034) & 0xb8u) == 0xb8u);
-    pc98_rs_ext_ctrl_out(0x0434, 0x01u, &bx4);
+    io_out(0x0434, 0x01u);
     CHECK(io_in(0x0032) == 0xffu && !(pic.irr & (1u << 4)));
-    pc98_rs_ext_ctrl_out(0x0434, 0x00u, &bx4);
+    io_out(0x0434, 0x00u);
     CHECK(io_in(0x0032) != 0xffu);
     pc98_mbcfg_out(0x0411, 0x81u, &bx4);
     pc98_mbcfg_out(0x0413, 0x00u, &bx4);
     CHECK(io_in(0x0032) == 0xffu && !(pic.irr & (1u << 4)));
-    rs_uart.close(bx4.usart_rs);
+    CHECK(io_in(0x0034) == 0xffu && io_in(0x0138) == 0xffu);
+    io_out(0x0434, 0x40u);
+    /* A reset connects it again and clears the extended registers. */
+    picint(1u << 4);
+    serial_pc98_device.reset(bx4.serial);
+    CHECK(!(pic.irr & (1u << 4)));
+    CHECK(io_in(0x0032) != 0xffu && io_in(0x0434) == 0x00u);
+    CHECK(io_in(0x0138) == 0x00u && io_in(0x013a) == 0x00u && !(io_in(0x0034) & 0xb8u));
+    close_serial(bx4.serial);
+
+    /* Without COM1 only the 0434h latch is left. */
+    com_ports[0].enabled = 0;
+    io_bus_reset();
+    bx4.serial = add_serial(PC98_MODEL_BX4);
+    CHECK(io_slots[0x30].in == NULL && io_slots[0x34].in == NULL && io_slots[0x130].in == NULL);
+    io_out(0x0434, 0xffu);
+    CHECK(io_in(0x0434) == 0x41u);
+    CHECK((pc98_serial_modem_in(bx4.serial) & 0xe0u) == 0xe0u);
+    pc98_serial_set_irq_mask(bx4.serial, 7);
+    CHECK(!(pic.irr & (1u << 4)));
+    close_serial(bx4.serial);
 
     printf("PC98 keyboard/mouse/printer: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
