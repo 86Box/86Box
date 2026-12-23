@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#include "pc98_board.h"
+#include "../device/pc98_board.h"
 #include "cpu.h"
 #include <86box/dma.h>
 #include <86box/fdc_ext.h>

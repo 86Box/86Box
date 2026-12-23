@@ -160,7 +160,7 @@ void     pc98_bx4_install_io(pc98_mb_t *d);
 void     pc98_bx4_reset(pc98_mb_t *d);
 void     pc98_bx4_close(const pc98_mb_t *d);
 
-/* pc98_fdc.c */
+/* fdc_pc98.c */
 unsigned pc98_fdc_selected_bank(const pc98_mb_t *d);
 void     pc98_fdc_apply_core_route(pc98_mb_t *d);
 void     pc98_fdc_apply_dma_gate(pc98_mb_t *d);

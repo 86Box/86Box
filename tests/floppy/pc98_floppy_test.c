@@ -17,7 +17,7 @@ double fdd_audio_get_seek_time(void *priv, int tracks, int direction);
 #include PC98_FDC_SOURCE
 #include "../../src/floppy/fdc_common_ctrl.c"
 #include "../../src/device/pc98_board.h"
-#include "../../src/device/pc98_fdc.c"
+#include "../../src/floppy/fdc_pc98.c"
 #include "../../src/device/pc98_sdip.c"
 #include "../../src/device/pc98_rtc.c"
 #include <86box/hdd.h>
