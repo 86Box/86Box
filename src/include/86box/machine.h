@@ -790,6 +790,9 @@ extern int             machine_at_asus386siq_init(const machine_t *);
 
 /* m_at_386dx_486.c */
 /* ALi M1429G */
+#ifdef EMU_DEVICE_H
+extern const device_t  exp4349_device;
+#endif
 extern int             machine_at_exp4349_init(const machine_t *);
 
 /* OPTi 495SX */
