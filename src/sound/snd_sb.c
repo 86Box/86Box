@@ -560,8 +560,14 @@ sb_ct1745_tone_db(const int val)
 }
 
 /* The CT1745's bass and treble controls for a filter user's channel. Creative
-   documents their gain, but not their corners or slope: 350 Hz and 3.5 kHz,
-   1st order, are assumed. */
+   documents their gain, but not their corners or slope. Measured by mika-sc on
+   a Sound Blaster AWE32 PnP, line out to line in, at both ends of both
+   controls: 1st order shelves (within 0.12 dB) with half their gain at 203 to
+   210 Hz and 5.0 to 5.2 kHz (left and right channel), reaching 13.6 to 13.9 dB.
+   The steps in between are not measured and follow the same model. */
+#define SB_CT1745_BASS_HZ   206.0
+#define SB_CT1745_TREBLE_HZ 5100.0
+
 static double
 sb_ct1745_tone(const sb_ct1745_mixer_t *mixer, const int user, const int channel, double out)
 {
@@ -569,9 +575,9 @@ sb_ct1745_tone(const sb_ct1745_mixer_t *mixer, const int user, const int channel
     const double treble = sb_ct1745_tone_db(channel ? mixer->treble_r : mixer->treble_l);
 
     if (bass != 0.0)
-        out = tone_shelf_iir(0, user, channel, bass, out);
+        out = tone_shelf_iir(0, user, channel, SB_CT1745_BASS_HZ, bass, out);
     if (treble != 0.0)
-        out = tone_shelf_iir(1, user, channel, treble, out);
+        out = tone_shelf_iir(1, user, channel, SB_CT1745_TREBLE_HZ, treble, out);
 
     return out;
 }
