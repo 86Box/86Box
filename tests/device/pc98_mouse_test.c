@@ -437,6 +437,94 @@ test_ieee1284(void)
     }
 }
 
+/* A line on COM1 that notes what is sent and when, and offers line_left bytes,
+ * the next one line_gap us after the last was taken. */
+static struct {
+    uint8_t  sent[64];
+    unsigned count;
+    uint64_t last;
+    unsigned left;
+    uint64_t ready;
+    double   gap;
+    uint8_t  next;
+} line;
+
+static void
+line_write(UNUSED(void *priv), uint8_t val)
+{
+    if (line.count < sizeof(line.sent))
+        line.sent[line.count] = val;
+    line.count++;
+    line.last = tsc;
+}
+
+static int
+line_read(UNUSED(void *priv))
+{
+    if (!line.left || (tsc < line.ready))
+        return -1;
+    line.left--;
+    line.ready = tsc + (uint64_t) line.gap;
+    return line.next++;
+}
+
+static serial_backend_t line_backend = { .read_byte = line_read, .write_byte = line_write };
+
+/* Both directions run at the line's speed: ten bit times a character at 8N1. */
+static void
+test_serial_speed(void)
+{
+    static const int bauds[] = { 1200, 9600, 19200, 38400 };
+
+    memset(timers, 0, sizeof(timers));
+    io_bus_reset();
+    pc98_serial_t *serial = add_serial(PC98_MODEL_BX4);
+
+    i8251_endpoint(serial->usart)->be = &line_backend;
+    for (unsigned i = 0; i < sizeof(bauds) / sizeof(bauds[0]); i++) {
+        const double byte_us = 10000000.0 / bauds[i];
+
+        i8251_device.reset(serial->usart);
+        i8251_set_clock(serial->usart, bauds[i] * 16.0);
+        io_out(0x32, 0x4e);
+        io_out(0x32, 0x27);
+
+        /* Written whenever TxRDY allows, 50 bytes take 49 characters from the
+         * first start bit to the last, in order. */
+        memset(&line, 0, sizeof(line));
+        uint64_t first = 0;
+        for (unsigned n = 0; n < 50; n++) {
+            while (!(io_in(0x32) & I8251_ST_TXRDY))
+                run_timers(1.0);
+            if (n == 1)
+                first = line.last;
+            io_out(0x30, (uint8_t) n);
+        }
+        while (!(io_in(0x32) & I8251_ST_TXEMPTY))
+            run_timers(1.0);
+        double per_byte = (double) (line.last - first) / 49.0;
+        CHECK(line.count == 50 && line.sent[0] == 0 && line.sent[1] == 1 && line.sent[49] == 49);
+        CHECK(per_byte > (byte_us * 0.98) && per_byte < (byte_us * 1.02));
+
+        /* Received from a source that always has a byte, and from one that is
+         * itself paced to the line. */
+        for (int paced = 0; paced < 2; paced++) {
+            memset(&line, 0, sizeof(line));
+            line.left            = 50;
+            line.gap             = paced ? byte_us : 0.0;
+            const uint64_t start = tsc;
+            for (unsigned n = 0; n < 50; n++) {
+                while (!(io_in(0x32) & I8251_ST_RXRDY) && ((tsc - start) < 5000000))
+                    run_timers(1.0);
+                CHECK(io_in(0x30) == n);
+            }
+            per_byte = (double) (tsc - start) / 50.0;
+            CHECK(per_byte > (byte_us * 0.95) && per_byte < (byte_us * 1.15));
+        }
+    }
+    close_serial(serial);
+}
+
 /* Port 35h bit 0 enables the receive interrupt, bit 1 the one on TxEMPTY and
  * bit 2 the one on TxRDY.  Just after the first byte has moved to the shift
  * register, the 8251 is ready for another but not empty. */
@@ -1120,6 +1208,7 @@ main(void)
 
     test_ieee1284();
     test_serial_irq_enables();
+    test_serial_speed();
 
     /* BX4 98D7h mouse IRQ select & enable, plus extended RS-232C (0034h, 0130h-013Ah, 0434h). */
     pc98_mb_t bx4 = { 0 };
