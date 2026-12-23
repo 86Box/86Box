@@ -7,7 +7,7 @@
  *          This file is part of the 86Box distribution.
  *
  *          The softfloat FPU's FADD, FSUB, FSUBR and FMUL of two normal
- *          operands, for the recompiler's calls.
+ *          operands, and its compares, for the recompiler's calls.
  */
 #ifndef EMU_X87_SF_FAST_H
 #define EMU_X87_SF_FAST_H
@@ -65,6 +65,60 @@ SOFTFLOAT_FORCE_INLINE bool
 sf_fast_load_i16(uint16_t a, extFloat80_t *z)
 {
     return sf_fast_load_i32((int16_t) a, z);
+}
+
+/* An operand of a compare: a zero too */
+SOFTFLOAT_FORCE_INLINE bool
+sf_fast_load_f32_or_zero(float32 a, extFloat80_t *z)
+{
+    if (a & 0x7FFFFFFF)
+        return sf_fast_load_f32(a, z);
+    z->signExp = packToExtF80UI64(signF32UI(a), 0);
+    z->signif  = 0;
+    return true;
+}
+SOFTFLOAT_FORCE_INLINE bool
+sf_fast_load_f64_or_zero(float64 a, extFloat80_t *z)
+{
+    if (a & UINT64_C(0x7FFFFFFFFFFFFFFF))
+        return sf_fast_load_f64(a, z);
+    z->signExp = packToExtF80UI64(signF64UI(a), 0);
+    z->signif  = 0;
+    return true;
+}
+SOFTFLOAT_FORCE_INLINE bool
+sf_fast_load_i32_or_zero(int32_t a, extFloat80_t *z)
+{
+    if (a)
+        return sf_fast_load_i32(a, z);
+    z->signExp = 0;
+    z->signif  = 0;
+    return true;
+}
+
+/* The condition codes of a compared with b, each a normal number or a zero;
+   -1 for other operands. Without branches on the values, which are hard to
+   predict */
+SOFTFLOAT_FORCE_INLINE int
+sf_fast_compare(extFloat80_t a, extFloat80_t b)
+{
+    const uint32_t expA  = a.signExp & 0x7FFF;
+    const uint32_t expB  = b.signExp & 0x7FFF;
+    const int      signA = (a.signExp >> 15) & 1;
+    const int      same  = !((a.signExp ^ b.signExp) & 0x8000);
+    int            equal;
+    int            less;
+
+    if ((((uint32_t) (expA - 1) >= 0x7FFE) || !(a.signif >> 63)) && (expA | a.signif))
+        return -1;
+    if ((((uint32_t) (expB - 1) >= 0x7FFE) || !(b.signif >> 63)) && (expB | b.signif))
+        return -1;
+    /* The magnitudes, then the signs: two zeros are equal whatever theirs */
+    equal = (expA == expB) & (a.signif == b.signif);
+    less  = (expA < expB) | ((expA == expB) & (a.signif < b.signif));
+    equal &= same | !expA;
+    less = (signA ^ (less & same)) & !equal;
+    return (less << 8) | (equal << 14); /* C0, C3 */
 }
 
 /* a + b, a - b or a * b under the control word cwd: the result in *result,

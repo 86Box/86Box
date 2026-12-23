@@ -537,10 +537,10 @@ sf_fst_fast(ir_data_t *ir, uint32_t fetchdat, const sf_jit_op_t *op)
     uop_MOV_REG_PTR(ir, IREG_temp2, &sf_jit_store_sw);
 }
 
-/* An arithmetic instruction, load or store: its handler's core called from the
-   block (sf_jit_lookup). A memory operand goes through sf_jit_operand; the
-   block makes the segment checks, the fetch and a store's write, in the
-   handler's order */
+/* An arithmetic instruction, compare, load or store: its handler's core called
+   from the block (sf_jit_lookup). A memory operand goes through
+   sf_jit_operand; the block makes the segment checks, the fetch and a store's
+   write, in the handler's order */
 static void
 sf_core_call(codeblock_t *block, ir_data_t *ir, const sf_jit_op_t *op, int fast, uint32_t fetchdat, x86seg *target_seg)
 {
