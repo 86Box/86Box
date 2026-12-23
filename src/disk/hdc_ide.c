@@ -776,7 +776,7 @@ ide_irq_update(ide_board_t *dev, UNUSED(int log))
 #define IDE_COMPLETION_DELAY_US 10
 
 static void
-ide_irq_do(ide_t *ide, int set, int log)
+ide_irq_do(ide_t *ide, int set, int log, int set_service)
 {
     ide_board_t *board = ide_drive_board(ide);
 
@@ -789,7 +789,7 @@ ide_irq_do(ide_t *ide, int set, int log)
 
     ide->irqstat = set;
 
-    if (set)
+    if (set && set_service)
         ide->service = 1;
 
     if (ide->selected)
@@ -808,7 +808,7 @@ ide_irq_timer(void *priv)
        that was held back (DRQ, error bits) and interrupt. */
     ide->tf->atastat = ide->irq_status;
     ide->irq_pending = 0;
-    ide_irq_do(ide, 1, 1);
+    ide_irq_do(ide, 1, 1, 0);
 }
 
 void
@@ -821,6 +821,10 @@ ide_irq(ide_t *ide, int set, int log)
 
     if (set) {
         if (!ide->irq_pending && !(ide->tf->atastat & BSY_STAT)) {
+            /* Keep the immediate service side effect of raising the IRQ so a
+               caller can still override it before the deferred signal. */
+            ide->service = 1;
+
             /* Hold the completion: busy, no data available yet, no interrupt. */
             ide->irq_status  = ide->tf->atastat;
             ide->irq_pending = 1;
@@ -829,7 +833,7 @@ ide_irq(ide_t *ide, int set, int log)
             return;
         }
 
-        ide_irq_do(ide, set, log);
+        ide_irq_do(ide, set, log, 1);
         return;
     }
 
@@ -838,7 +842,7 @@ ide_irq(ide_t *ide, int set, int log)
     if (ide->irq_pending)
         return;
 
-    ide_irq_do(ide, set, log);
+    ide_irq_do(ide, set, log, 0);
 }
 
 /**
@@ -3425,10 +3429,11 @@ ide_read_data_width(ide_t *ide, unsigned width)
                 /* A legacy drive treats IDENTIFY PACKET DEVICE as a packet command:
                    a second interrupt signals completion. */
                 if ((ide->type == IDE_ATAPI) && ide->legacy_atapi && (ide->command == WIN_PIDENTIFY)) {
+                    ide->command   = WIN_INVALID;
                     ide->tf->phase = 0;
                     ide_irq_raise(ide);
-                }
-                ide->command = WIN_INVALID;
+                } else
+                    ide->command = WIN_INVALID;
             }
         }
     }
@@ -3983,7 +3988,6 @@ ide_callback(void *priv)
             else {
                 ide_disk_activity(ide, 1, 1);
                 ret = ide_write_sectors(ide, ide_get_sector(ide), 1, (uint8_t *) ide->buffer);
-                ide_irq_raise(ide);
                 if (ide_sector_count_dec(ide)) {
                     ide->tf->atastat = DRQ_STAT | DRDY_STAT | DSC_STAT;
                     ide->tf->pos     = 0;
@@ -3995,6 +3999,8 @@ ide_callback(void *priv)
                 }
                 if (ret < 0)
                     err = UNC_ERR;
+                if (!err)
+                    ide_irq_raise(ide);
             }
             ide_log("Write: %02X, %i, %08X, %" PRIi64 "\n", err, ide->hdd_num, ide->lba_addr, sector);
             break;
@@ -4070,11 +4076,13 @@ ide_callback(void *priv)
             else if (ide_sector_range_invalid(ide))
                 err = IDNF_ERR;
             else {
+                int raise_irq = 0;
+
                 ret = ide_write_sectors(ide, ide_get_sector(ide), 1, (uint8_t *) ide->buffer);
                 ide->blockcount++;
                 if (ide->blockcount >= ide->blocksize || ide_sector_count(ide) == 1) {
                     ide->blockcount = 0;
-                    ide_irq_raise(ide);
+                    raise_irq       = 1;
                 }
                 if (ide_sector_count_dec(ide)) {
                     ide->tf->atastat = DRQ_STAT | DRDY_STAT | DSC_STAT;
@@ -4087,6 +4095,8 @@ ide_callback(void *priv)
                 }
                 if (ret < 0)
                     err = UNC_ERR;
+                if (raise_irq && !err)
+                    ide_irq_raise(ide);
             }
             break;
 
