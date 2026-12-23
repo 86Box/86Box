@@ -19,7 +19,6 @@
 #include <86box/io.h>
 #include <86box/keyboard.h>
 #include <86box/machine.h>
-#include <86box/mouse.h>
 #include <86box/pic.h>
 #include <86box/snd_speaker.h>
 #include <86box/plat.h>
@@ -416,12 +415,6 @@ pc98_install_io(pc98_mb_t *d)
     pc98_sdip_install_io(d);
     if (pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD))
         pc98_bx4_install_io(d);
-    if (pc98_has(d->model, PC98_FEAT_EXT_IO)) {
-        io_sethandler(0x98d7, 1, pc98_mouse_irq_in, NULL, NULL,
-                      pc98_mouse_irq_out, NULL, NULL, d);
-    }
-
-    pc98_mouse_install_io(d);
 }
 
 void
@@ -432,7 +425,6 @@ pc98_mb_reset(void *priv)
     d->sdip_bank = d->display_frequency = 0;
     if (d->model == PC98_MODEL_VX)
         d->vx_f0_mode = (cpu_s && (cpu_s->cpu_type < CPU_286)) ? 0x06 : 0x00;
-    d->mouse_irq_ctrl = 0x0d; /* INT6 (IRQ 13), enabled */
     pc98_bx4_reset(d);
     nec_pc98_reset_board(d->chipset);
     pc9801_video_set_display_freq(d->video_dev, 0);
@@ -478,9 +470,6 @@ pc98_mb_close(void *priv)
     timer_disable(&d->seek_irq_timer[0]);
     timer_disable(&d->seek_irq_timer[1]);
     timer_disable(&d->ready_poll_timer);
-    timer_disable(&d->mouse_timer);
-    if (mouse_type == MOUSE_TYPE_INTERNAL)
-        mouse_set_poll(NULL, NULL);
     pc98_pit_close();
     free(d);
 }

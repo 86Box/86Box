@@ -1,16 +1,14 @@
-/* NEC PC-98 system, printer and mouse PPIs. */
+/* NEC PC-98 system and printer PPIs. */
 
 #include <string.h>
 
 #include "pc98_board.h"
 #include "cpu.h"
 #include <86box/io.h>
-#include <86box/mouse.h>
 #include <86box/pic.h>
 #include <86box/pit.h>
 #include <86box/postcard.h>
 #include <86box/snd_speaker.h>
-#include <86box/plat.h>
 #include <86box/plat_unused.h>
 
 /* Printer 8255 port B (42h), the system-type register. */
@@ -84,40 +82,6 @@ pc98_ppi_read_cb(void *opaque, unsigned port)
                                   ((!d->printer || (lpt_read_status(d->printer) & 0x80u)) ? PC98_PRN_B_BSY : 0u) |
                                   ((d->dsw1 & PC98_SW1_3) ? PC98_PRN_B_SW13 : 0u) |
                                   ((d->dsw1 & PC98_SW1_8) ? PC98_PRN_B_SW18 : 0u));
-            return 0xff;
-        case 2: /* mouse PPI (7FD9h-7FDFh) */
-            if (port == 0)
-                return logibus_counter_data(&d->mouse);
-            if (port == 1) {
-                /* Port B (7FDBh):
-                 * Bit 1: SPDSW (80286 clock switch) is only driven on the
-                 *        RX2/RX21/EX/LX/DX; unused on this model.
-                 * Bit 6: DIP SW3-6 (internal RAM: 0 = 640KB, 1 = 512KB).
-                 * The DIP byte stores SW3-6 inverted in bit 5, relocated to PB6.
-                 */
-                return (uint8_t) ((d->dsw3 & 0x20u) << 1);
-            }
-            if (port == 2) {
-                /* Port C (7FDDh):
-                 * Bit 0: DIP SW1-5 (RS-232C)
-                 * Bit 1: DIP SW1-6 (RS-232C)
-                 * Bit 2: DIP SW3-8 (CPU mode: 0 = 80x86, 1 = 70116/V30).
-                 *        Follows the selected CPU so the firmware's CPU-specific
-                 *        initialization matches the core that is running. Must
-                 *        be 0 for 80286 (PC-9801VX) so firmware runs
-                 *        protected-mode RAM sizing!
-                 * Bit 3: Machine mode (1 = normal mode)
-                 * Bits 4..7: 0
-                 */
-                uint8_t val = 0x08u; /* normal mode */
-                if (d->dsw1 & PC98_SW1_5)
-                    val |= 0x01u;
-                if (d->dsw1 & PC98_SW1_6)
-                    val |= 0x02u;
-                if ((d->dsw3 & 0x80u) || (cpu_s && (cpu_s->cpu_type < CPU_286)))
-                    val |= 0x04u; /* SW3-8: 0 for 80286 */
-                return val;
-            }
             return 0xff;
     }
     return 0xff;
@@ -204,18 +168,6 @@ pc98_xprn_out(uint16_t port, uint8_t val, void *priv)
     }
 }
 
-static uint64_t
-pc98_mouse_period(const pc98_mb_t *d)
-{
-    return (uint64_t) ((1000000.0 / (120u >> d->mouse_divider)) * TIMER_USEC);
-}
-
-static void
-pc98_mouse_set_control(pc98_mb_t *d, uint8_t control)
-{
-    (void) logibus_counter_control(&d->mouse, control);
-}
-
 static void
 pc98_ppi_write_cb(void *opaque, unsigned port, uint8_t value)
 {
@@ -228,10 +180,6 @@ pc98_ppi_write_cb(void *opaque, unsigned port, uint8_t value)
             lpt_write(0, value, d->printer);
         if (port == 2)
             pc98_printer_control(d);
-    }
-    if (c->which == 2 && port == 2) {
-        /* An input nibble floats high, so INT# is inhibited after a reset. */
-        pc98_mouse_set_control(d, value);
     }
     if (c->which == 0 && port == 2) {
         /* Low three bits are the RS-232 interrupt mask on the common PC-98
@@ -344,92 +292,6 @@ ppi_prn_out(uint16_t port, uint8_t val, void *priv)
 {
     i8255_write(&((pc98_mb_t *) priv)->ppi_prn, (port - 0x40u) >> 1, val);
 }
-static uint8_t
-ppi_mouse_in(uint16_t port, void *priv)
-{
-    pc98_mb_t *d = (pc98_mb_t *) priv;
-    const unsigned reg = (port - 0x7fd9u) >> 1;
-    uint8_t v;
-
-    pc98_mouse_poll(d);
-    v = i8255_read(&d->ppi_mouse, reg);
-    return v;
-}
-static void
-ppi_mouse_out(uint16_t port, uint8_t val, void *priv)
-{
-    /* Account for host motion up to the latch edge, including when a driver
-     * polls without mouse interrupts or selects a slower interrupt divisor. */
-    pc98_mb_t *d   = (pc98_mb_t *) priv;
-    unsigned   reg = (port - 0x7fd9u) >> 1;
-
-    pc98_mouse_poll(priv);
-    i8255_write(&d->ppi_mouse, reg, val);
-}
-
-int
-pc98_mouse_poll(void *priv)
-{
-    pc98_mb_t *d = (pc98_mb_t *) priv;
-    int        dx, dy;
-
-    if (mouse_type != MOUSE_TYPE_INTERNAL || mouse_input_mode != 0 || (!mouse_capture && !mouse_automation && !(video_fullscreen && !fullscreen_ui_visible)))
-        return 1;
-
-    /* The physical quadrature counters are eight bits and wrap at 256. */
-    mouse_subtract_coords(&dx, &dy, NULL, NULL, -32768, 32767, 0, 0);
-    logibus_counter_motion(&d->mouse, dx, dy);
-    logibus_counter_set_buttons(&d->mouse, mouse_get_buttons_ex() & 3); /* two buttons */
-    return 0;
-}
-
-static uint8_t
-pc98_mouse_irq_num(const pc98_mb_t *d)
-{
-    static const uint8_t vec_to_irq[7] = { 3, 5, 6, 9, 10, 12, 13 };
-    if (!pc98_has(d->model, PC98_FEAT_EXT_IO))
-        return 13u;
-    const unsigned vec = (d->mouse_irq_ctrl >> 1) & 0x0fu;
-
-    return (vec < 7u) ? vec_to_irq[vec] : 13u;
-}
-
-uint8_t
-pc98_mouse_irq_in(uint16_t port, void *priv)
-{
-    (void) port;
-    return ((const pc98_mb_t *) priv)->mouse_irq_ctrl;
-}
-
-void
-pc98_mouse_irq_out(uint16_t port, uint8_t val, void *priv)
-{
-    pc98_mb_t *d = (pc98_mb_t *) priv;
-    (void) port;
-    picintc(1u << pc98_mouse_irq_num(d));
-    d->mouse_irq_ctrl = val & 0xdfu;
-}
-
-void
-pc98_mouse_tick(void *priv)
-{
-    pc98_mb_t *d = (pc98_mb_t *) priv;
-    pc98_mouse_poll(d);
-    /* INT6 belongs to slave IR5. It is a periodic hardware clock, including
-     * when no motion occurs: some games also use it for animation timing. */
-    timer_advance_u64(&d->mouse_timer, pc98_mouse_period(d));
-    if (!(d->mouse.control & 0x10) && (!pc98_has(d->model, PC98_FEAT_EXT_IO) || (d->mouse_irq_ctrl & 1u)))
-        picint(1u << pc98_mouse_irq_num(d));
-}
-
-static void
-pc98_mouse_rate_out(uint16_t port, uint8_t value, void *priv)
-{
-    pc98_mb_t *d = (pc98_mb_t *) priv;
-    (void) port;
-    d->mouse_divider = value & 3u;
-    timer_set_delay_u64(&d->mouse_timer, pc98_mouse_period(d));
-}
 
 void
 pc98_system_ppi_install_io(pc98_mb_t *d)
@@ -449,22 +311,12 @@ pc98_printer_install_io(pc98_mb_t *d)
         io_sethandler(0x0140, 15, pc98_xprn_in, NULL, NULL, pc98_xprn_out, NULL, NULL, d);
 }
 
-void
-pc98_mouse_install_io(pc98_mb_t *d)
-{
-    for (uint16_t p = 0x7fd9; p <= 0x7fdf; p += 2)
-        io_sethandler(p, 1, ppi_mouse_in, NULL, NULL, ppi_mouse_out, NULL, NULL, d);
-
-    io_sethandler(0xbfdb, 1, NULL, NULL, NULL, pc98_mouse_rate_out, NULL, NULL, d);
-}
-
 static void
 pc98_ppi_reset_chips(pc98_mb_t *d)
 {
     d->ppi_quiet = 1;
     i8255_reset(&d->ppi_sys);
     i8255_reset(&d->ppi_prn);
-    i8255_reset(&d->ppi_mouse);
     d->ppi_quiet = 0;
 }
 
@@ -477,12 +329,6 @@ pc98_ppi_reset(pc98_mb_t *d)
     d->xprn_ecp[0] = 0xff;
     d->xprn_ecp[1] = 0x00;
     d->xprn_ecp[2] = 0x01;
-    d->ppi_mouse.output[0] = d->ppi_mouse.output[1] = 0;
-    d->ppi_mouse.output[2] = 0x10; /* INT# inhibited until the driver clears it */
-    logibus_counter_reset(&d->mouse, LOGIBUS_IRQ_OFF); /* INT# inhibited until firmware configures the PPI */
-    d->mouse_divider = 0;
-    picintc(1u << 13);
-    timer_set_delay_u64(&d->mouse_timer, pc98_mouse_period(d));
 }
 
 void
@@ -490,7 +336,5 @@ pc98_ppi_init(pc98_mb_t *d)
 {
     pc98_ppi_setup(&d->ppi_sys, &d->ppi_ctx_sys, d, 0);
     pc98_ppi_setup(&d->ppi_prn, &d->ppi_ctx_prn, d, 1);
-    pc98_ppi_setup(&d->ppi_mouse, &d->ppi_ctx_mouse, d, 2);
     pc98_ppi_reset_chips(d);
-    d->ppi_mouse.output[2] = 0x10;
 }

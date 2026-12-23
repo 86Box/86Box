@@ -6,7 +6,6 @@
 #include <86box/dma.h>
 #include <86box/keyboard.h>
 #include <86box/machine.h>
-#include <86box/mouse.h>
 #include <86box/pic.h>
 #include <86box/plat_unused.h>
 
@@ -39,11 +38,6 @@ pc98_mb_init(const device_t *info)
     serial_set_next_inst(SERIAL_MAX);
 
     pc98_fdc_init_timers(d);
-    timer_add(&d->mouse_timer, pc98_mouse_tick, d, 0);
-    if (mouse_type == MOUSE_TYPE_INTERNAL) {
-        mouse_set_buttons(2);
-        mouse_set_poll(pc98_mouse_poll, d);
-    }
 
     pc98_switches_init(d);
     pc98_ppi_init(d);
@@ -87,6 +81,8 @@ pc98_mb_init(const device_t *info)
 
     pc98_pit_init(d);
     pc98_fdc_init(d);
+    d->mouse = (pc98_mouse_t *) device_add_params(&mouse_pc98_device, (void *) (uintptr_t) d->model);
+    pc98_switches_changed(d);
 
     pc98_install_io(d);
     pc98_mb_reset(d);

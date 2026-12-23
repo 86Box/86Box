@@ -16,7 +16,6 @@
 #include <86box/vid_pc98.h>
 #include <86box/ppi.h>
 #include <86box/pc98_log.h>
-#include <86box/mouse_logibus.h>
 
 #define PC98_PIT_CLOCK_8M  1996800u /* X1 / 16, 8 MHz position */
 #define PC98_PIT_CLOCK_10M 2457600u /* X1 / 13, 10 MHz position */
@@ -43,15 +42,6 @@
 /* Power-on latch: both shutdown flags inactive, buzzer stopped. */
 #define PC98_SYS_C_RESET (PC98_SYS_C_SHUT0 | PC98_SYS_C_SHUT1 | PC98_SYS_C_BUZ)
 
-/* DIP switch SW1, in switch order.  SW1-1 (display resolution) is reported
- * through the system PPI as CRTT; SW1-3 and SW1-8 come back through the
- * printer PPI; SW1-5 and SW1-6 through the mouse PPI. */
-#define PC98_SW1_1 0x01u
-#define PC98_SW1_3 0x04u
-#define PC98_SW1_5 0x10u
-#define PC98_SW1_6 0x20u
-#define PC98_SW1_8 0x80u
-
 /* Depth of the buffered sense-interrupt queue: one entry per drive is what the
  * hardware can have outstanding, plus headroom for the post-reset reports. */
 #define PC98_FDC_SIS_QUEUE 8
@@ -65,16 +55,12 @@ typedef struct pc98_mb_t {
     pc98_dma_t *dma;
     pc98_ppi_ctx_t ppi_ctx_sys;
     pc98_ppi_ctx_t ppi_ctx_prn;
-    pc98_ppi_ctx_t ppi_ctx_mouse;
     i8255_t        ppi_sys;
     i8255_t        ppi_prn;
-    i8255_t        ppi_mouse;
     uint8_t        ppi_quiet; /* suppress pin callbacks during reset */
-    logibus_counter_t mouse;
-    uint8_t        mouse_divider; /* BFDBh: INT6 rate 120 Hz >> divider */
-    pc_timer_t     mouse_timer;
     lpt_t         *printer;
     pc98_rtc_t    *rtc;
+    pc98_mouse_t  *mouse;
     void          *usart_rs; /* RS-232C 8251, a device_t instance of the shared core */
 
     void         *pit;
@@ -174,7 +160,6 @@ typedef struct pc98_mb_t {
     uint8_t    rs_sig_irq_latched; /* 0034h: edge-triggered modem IRQ */
     int        rs_pit_count;       /* last PIT ch2 divider */
     uint8_t    ide_f1_phase;       /* 00F1h/00F0h two-read IDE presence F/F */
-    uint8_t    mouse_irq_ctrl;     /* 98D7h: mouse interrupt vector & enable */
     uint8_t    mbcfg_index;        /* 0411h: motherboard configurator index */
     uint8_t    mbcfg_id_seq;       /* 0413h[00h]: 4-step probe sequence */
     uint8_t    mbcfg_regs[256];    /* 0413h: motherboard configurator data */
@@ -215,13 +200,8 @@ void     pc98_fdc_init(pc98_mb_t *d);
 
 /* pc98_ppi.c */
 void     pc98_speaker_update(pc98_mb_t *d);
-int      pc98_mouse_poll(void *priv);
-uint8_t  pc98_mouse_irq_in(uint16_t port, void *priv);
-void     pc98_mouse_irq_out(uint16_t port, uint8_t val, void *priv);
-void     pc98_mouse_tick(void *priv);
 void     pc98_system_ppi_install_io(pc98_mb_t *d);
 void     pc98_printer_install_io(pc98_mb_t *d);
-void     pc98_mouse_install_io(pc98_mb_t *d);
 void     pc98_ppi_reset(pc98_mb_t *d);
 void     pc98_ppi_init(pc98_mb_t *d);
 
@@ -229,6 +209,7 @@ void     pc98_ppi_init(pc98_mb_t *d);
 void     pc98_sdip_save(const pc98_mb_t *d);
 void     pc98_sdip_install_io(pc98_mb_t *d);
 void     pc98_switches_init(pc98_mb_t *d);
+void     pc98_switches_changed(pc98_mb_t *d);
 
 /* pc98_serial.c */
 void     pc98_rs_recalc_irq(pc98_mb_t *d);

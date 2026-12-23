@@ -10,6 +10,7 @@ function(add_pc98_floppy_test name source)
         ../../../src/ppi.c
         ../../../src/device/serial_i8251.c
         ../../../src/device/mouse_logibus.c
+        ../../../src/device/mouse_pc98.c
         ../../../src/device/pc98_board.c
         ../../../src/device/pc98_bx4_xe10.c
         ../../../src/device/pc98_dma.c

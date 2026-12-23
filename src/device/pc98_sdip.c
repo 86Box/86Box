@@ -27,6 +27,15 @@ pc98_sdip_filename(pc98_model_t model)
     }
 }
 
+/* Pass the switches on to the devices that report them.  The software DIP is
+ * loaded before they exist, so pc98_mb_init() calls this again at its end. */
+void
+pc98_switches_changed(pc98_mb_t *d)
+{
+    if (d->mouse)
+        pc98_mouse_set_switches(d->mouse, d->dsw1, d->dsw3);
+}
+
 /* DA software DIP and strap bytes.
  *
  * 841Eh bit 0, 851Eh bit 4 and 861Eh bit 7 are odd-parity bits.  The
@@ -78,6 +87,7 @@ pc98_sdip_translate(pc98_mb_t *d)
             d->dsw2 |= (uint8_t) ((d->sdip[3] & 0x20u) >> 1);
         d->dsw3 = ((d->sdip[2] & 3u) ^ 1u) | (d->sdip[2] & 0x7cu);
     }
+    pc98_switches_changed(d);
     if (pc98_fdc_selected_bank(d) != old_bank) {
         pc98_fdc_apply_core_route(d);
         pc98_fdc_apply_dma_gate(d);

@@ -44,9 +44,19 @@ typedef struct pc98_kbd_state_t {
     uint8_t  host_down[128]; /* non-zero if scancode is held by host / non-soft source */
 } pc98_kbd_state_t;
 
-typedef struct pc98_dma_t pc98_dma_t;
-typedef struct pc98_kbd_t pc98_kbd_t;
-typedef struct pc98_rtc_t pc98_rtc_t;
+typedef struct pc98_dma_t   pc98_dma_t;
+typedef struct pc98_kbd_t   pc98_kbd_t;
+typedef struct pc98_mouse_t pc98_mouse_t;
+typedef struct pc98_rtc_t   pc98_rtc_t;
+
+/* DIP switch SW1, in switch order.  SW1-1 (display resolution) is reported
+ * through the system PPI as CRTT; SW1-3 and SW1-8 come back through the
+ * printer PPI; SW1-5 and SW1-6 through the mouse PPI. */
+#define PC98_SW1_1 0x01u
+#define PC98_SW1_3 0x04u
+#define PC98_SW1_5 0x10u
+#define PC98_SW1_6 0x20u
+#define PC98_SW1_8 0x80u
 
 #define PC98_KBD_CFG_486 0x01u
 #define PC98_KBD_CFG_119 0x02u
@@ -64,9 +74,13 @@ void    pc98_mb_speed_changed(void *priv);
 uint8_t pc98_mb_sdip(const void *priv, unsigned index);
 
 /* The onboard devices take their pc98_model_t as the device parameter. */
+extern const device_t mouse_pc98_device;
 extern const device_t pc98_artic_device;
 extern const device_t pc98_dma_device;
 extern const device_t pc98_rtc_device;
+
+/* The board's DIP switches SW1 and SW3, read back through the mouse PPI. */
+void pc98_mouse_set_switches(pc98_mouse_t *mouse, uint8_t dsw1, uint8_t dsw3);
 
 /* DATA OUT, as the system PPI reads it, and the motherboard configurator's
  * calendar interrupt enable (B1h bit 0), on at reset. */

@@ -55,6 +55,16 @@ mouse_get_buttons_ex(void)
 }
 
 void
+mouse_set_buttons(UNUSED(int buttons))
+{
+}
+
+void
+mouse_set_poll(UNUSED(int (*poll)(void *)), UNUSED(void *priv))
+{
+}
+
+void
 mouse_subtract_coords(int *x, int *y, UNUSED(int *ox), UNUSED(int *oy),
                       UNUSED(int min), UNUSED(int max), UNUSED(int invert), UNUSED(int abs))
 {
@@ -624,7 +634,9 @@ io_sethandler(uint16_t base, uint16_t size,
 }
 
 /* The onboard devices pc98_mb_init() adds, in the same order. */
-static const device_t *const onboard_devices[] = { &pc98_rtc_device, &pc98_dma_device, &pc98_artic_device };
+static const device_t *const onboard_devices[] = {
+    &pc98_rtc_device, &pc98_dma_device, &pc98_artic_device, &mouse_pc98_device
+};
 #define ONBOARD_DEVICES (sizeof(onboard_devices) / sizeof(onboard_devices[0]))
 static void *onboard[ONBOARD_DEVICES];
 
@@ -651,7 +663,9 @@ install_board_io(pc98_mb_t *board)
         dev.local    = board->model;
         onboard[i]   = dev.init(&dev);
     }
-    board->rtc = onboard[0];
+    board->rtc   = onboard[0];
+    board->mouse = onboard[3];
+    pc98_switches_changed(board);
 }
 
 /* device_reset_all() resets the board, then the devices it added. */
