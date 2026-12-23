@@ -1,5 +1,6 @@
 /* Exercise production PC-98 keyboard, mouse, PIC and printer with host services mocked. */
 #include "../../src/device/pc98_board.c"
+#include "../../src/device/pc98_bx4.c"
 #include <86box/dma.h>
 #include "../../src/device/pc98_serial.c"
 #include "../../src/device/pc98_timer.c"

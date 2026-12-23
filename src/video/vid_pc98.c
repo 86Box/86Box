@@ -1221,9 +1221,9 @@ pc98_init(const device_t *info)
     timer_add(&d->gdc_timer, pc98_gdc_tick, d, 0);
     pc98_arm_raster(d, 1000u);
 
-    /* The BX4's GD5430 sits on the FAAh/FABh registers too, so a C-Bus WAB
+    /* The BX4 and Xe10's GD5430 sits on the FAAh/FABh registers too, so a C-Bus WAB
      * replaces it rather than sharing those ports. */
-    if ((d->core.model == PC98_MODEL_BX4) && (pc98_board_variant == PC98_VARIANT_BX4) && !pc98_wab_enabled &&
+    if ((d->core.model == PC98_MODEL_BX4) && !pc98_wab_enabled &&
         device_get_config_int("onboard_gd5430"))
         device_add(&pc98_gd5430_onboard_device);
 
@@ -1388,6 +1388,8 @@ const device_t pc9821an_video_device = {
     .config        = pc9821an_video_config
 };
 
+/* Shared by the PC-9801BX4 and the PC-9821Xe10, whose specification sheet lists
+ * the GD5430 as standard. */
 static const device_config_t pc9801bx4_video_config[] = {
     { .name        = "linear_line_doubling",
       .description = "Linear interpolation (200-line graphics)",
@@ -1414,17 +1416,6 @@ const device_t pc9801bx4_video_device = {
     .config        = pc9801bx4_video_config
 };
 
-/* The PC-9821Xe10 runs the BX4 firmware on a board without a PCI bus or the
- * onboard GD5430 (MiSTer PC-9821 core, docs/user/hardware.md); a C-bus
- * window accelerator can still be fitted. */
-static const device_config_t pc9821xe10_video_config[] = {
-    { .name        = "linear_line_doubling",
-      .description = "Linear interpolation (200-line graphics)",
-      .type        = CONFIG_BINARY,
-      .default_int = 0 },
-    { .name = "", .type = CONFIG_END }
-};
-
 const device_t pc9821xe10_video_device = {
     .name          = "NEC PC-9821Xe10 graphics",
     .internal_name = "pc9821xe10_video",
@@ -1436,7 +1427,7 @@ const device_t pc9821xe10_video_device = {
     .available     = pc98_bx4_available,
     .speed_changed = pc98_speed_changed,
     .force_redraw  = pc98_force_redraw,
-    .config        = pc9821xe10_video_config
+    .config        = pc9801bx4_video_config
 };
 
 /* The DA is VX-class video: dual GDC, GRCG and EGC, 640x400.  What differs

@@ -36,6 +36,7 @@ static int            timer_patch_option;
 static int            onboard_sound = 1;
 static unsigned       timer_patch_errors;
 static int            wab_option, wab_selected;
+static int            gd5430_option, gd5430_added;
 static int            internal_sound_enabled;
 int                   pc98_wab_enabled;
 
@@ -61,7 +62,10 @@ static int            gpu_token;
 void *
 device_add(const device_t *dev)
 {
-    CHECK(dev == &s3_pc9821ap2_device);
+    if (dev == &pc98_gd5430_onboard_device)
+        gd5430_added++;
+    else
+        CHECK(dev == &s3_pc9821ap2_device);
     return &gpu_token;
 }
 
@@ -101,7 +105,7 @@ device_get_config_int(const char *name)
     if (!strcmp(name, "onboard_s3"))
         return wab_option;
     if (!strcmp(name, "onboard_gd5430"))
-        return 0;
+        return gd5430_option;
     CHECK(!strcmp(name, "linear_line_doubling"));
     return 0;
 }
@@ -342,6 +346,8 @@ chipset_for(const device_t *dev)
         return &pc9801da_chipset_device;
     if (dev == &pc9801bx4_video_device)
         return &pc9801bx4_chipset_device;
+    if (dev == &pc9821xe10_video_device)
+        return &pc9821xe10_chipset_device;
     if (dev == &pc9821ap2_video_device)
         return &pc9821ap2_chipset_device;
     if (dev == &pc9821an_video_device)
@@ -355,7 +361,7 @@ open_video(const device_t *dev)
     video_bus_reset();
     vx_roms  = dev == &pc9801_video_device;
     da_roms  = dev == &pc9801da_video_device;
-    bx4_roms = dev == &pc9801bx4_video_device;
+    bx4_roms = dev == &pc9801bx4_video_device || dev == &pc9821xe10_video_device;
     ap2_roms = dev == &pc9821ap2_video_device;
     an_roms  = dev == &pc9821an_video_device;
     bank_opens     = 0;
@@ -1565,6 +1571,37 @@ test_board_memory_ports(void)
     mem_size = saved_mem_size;
 }
 
+/* The BX4 and the Xe10 are one board: both have the GD5430, unless a C-bus
+ * accelerator replaces it. */
+static void
+test_onboard_gd5430(void)
+{
+    static const struct {
+        const device_t      *video;
+        pc98_board_variant_t variant;
+    } boards[] = {
+        { &pc9801bx4_video_device,  PC98_VARIANT_BX4  },
+        { &pc9821xe10_video_device, PC98_VARIANT_XE10 }
+    };
+
+    for (unsigned b = 0; b < 2; b++) {
+        for (unsigned n = 0; n < 4; n++) {
+            pc98_board_variant = boards[b].variant;
+            gd5430_option      = n & 1;
+            pc98_wab_enabled   = n >> 1;
+            gd5430_added       = 0;
+            pc98_86box_t *d = open_video(boards[b].video);
+            CHECK(gd5430_added == (n == 1));
+            if (d)
+                close_video(boards[b].video, d);
+        }
+        CHECK(boards[b].video->config == pc9801bx4_video_device.config);
+    }
+    pc98_board_variant = PC98_VARIANT_BX4;
+    gd5430_option      = 0;
+    pc98_wab_enabled   = 0;
+}
+
 int
 main(void)
 {
@@ -1623,6 +1660,7 @@ main(void)
     test_ap2_pegc_mapping();
     test_ap2_wab();
     test_undocumented_video_ports();
+    test_onboard_gd5430();
     ram_remaps = 0;
     test_bx4_simm();
     test_board_memory_ports();

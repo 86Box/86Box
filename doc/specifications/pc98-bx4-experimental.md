@@ -27,7 +27,6 @@ family (`PC98_MODEL_BX4`) with a board variant that each machine's init selects
 | CPU | i486DX2-66 (Intel DX4-100 OverDrive offered) | Am486DX4-100 (resets with 0432h, no CPUID) |
 | 063Dh strap | BDh: bit 6 clear | ECh (measured): bit 6 set |
 | F0h | drive-present bits 5/6 only | 89h strap with the drive-present bits (measured) |
-| PCI bus, onboard GD5430 | internal PCI bus with the GD5430 window accelerator | none (0CF8h-0CFFh float, measured) |
 | 2nd CCU | none (setup hides it) | 16550 at 238h-23Fh on INT1 (IRQ 5), COM4 slot |
 | ROM files | `roms/machines/pc9801bx4/PC98BANK0-7.BIN` | the same set |
 | NVR files | `pc9801bx4.sdip`, `pc9801bx4_sram.nvr` | `pc9821xe10.sdip`, `pc9821xe10_sram.nvr` |
@@ -64,20 +63,22 @@ for the PEGC's 640x480 mode; the ITF programs the board's clock generator
 through bits 0-1 (F800:52C8-5326) and leaves the bit at the configured mode.
 The MiSTer core measured the Xe10's 31 kHz oscillator at 25.168 MHz.
 
-### PCI bus and onboard GD5430 (BX4 only)
+### Onboard GD5430
 
-The onboard Cirrus Logic GD5430 (1 MiB VRAM by default, 2 MiB optional) is
-emulated as an internal PCI function (device 0Ah, 1013:00A0) and as NP2kai's
-built-in window accelerator: CA0h-CAFh mirror 3C0h-3CFh, BA4h/BA5h, BAAh,
-DA4h/DA5h and DAAh are decoded, FA2h/FA3h and FAAh/FABh are the control
-registers (ID 5Bh) and FF82h is the display relay. It is enabled by the
-"Onboard Cirrus Logic GD5430 window accelerator" option of the BX4 video
-device, and is skipped when a C-bus window accelerator is configured. The BX4
-has an internal PCI bus (configuration mechanism #1 at CF8h/CFCh) without
-slots. A host bridge at device 00h reports 1033:0001; that ID is NP2kai's and
-is not confirmed from hardware. The Xe10 has neither: the MiSTer core measured
-0CF8h-0CFFh floating, and notes that answering as a host bridge diverts the
-BIOS's IDE path.
+Both machines have a Cirrus Logic GD5430 (1 MiB VRAM by default, 2 MiB
+optional) as standard; NEC's specification sheet lists it for the
+PC-9821Xe10/S15. It is emulated as NP2kai's built-in window accelerator:
+CA0h-CAFh mirror 3C0h-3CFh, BA4h/BA5h, BAAh, DA4h/DA5h and DAAh are decoded,
+FA2h/FA3h and FAAh/FABh are the control registers (ID 5Bh) and FF82h is the
+display relay. It is enabled by the "Onboard Cirrus Logic GD5430 window
+accelerator" option of the video device, and is skipped when a C-bus window
+accelerator is configured.
+
+The GD5430 is on the local bus. NEC's PC-9801BX4 specification sheet (July
+1995) lists it as "ローカルバス接続" (local bus connection), and the pc-9800.net
+database says the same of the Xe10. SR17 bits 5-3 therefore report a local bus,
+and the VESA local bus timings are used. Neither has been checked against a
+real machine.
 
 ### Flash window, PCI BIOS and ACFG (063Ch)
 
@@ -238,8 +239,8 @@ either machine. No firmware bytes are committed to this repository.
 
 The standalone machine tests use the production machine registrations, CPU
 catalogue and ROM loader. They verify the allowed CPUs of both machines (BX4:
-DX2-66 and DX4-100; Xe10: Am486DX4-100), the Xe10's registration (no internal
-PCI, its video and IDE devices), the one ROM set both boards load, all exact
+DX2-66 and DX4-100; Xe10: Am486DX4-100), the Xe10's registration (its video
+and IDE devices), the one ROM set both boards load, all exact
 bank lengths, ITF/BIOS normalization, the 32-bit reset alias and preservation
 of VX's 16-bit alias. The video harness exercises actual memory handlers for
 reset/normal bank selection and every logical flash bank at low, 16-bit and
@@ -266,7 +267,7 @@ the automation socket):
   while BDA 04B0h is free, bank 3 offset 071Eh).
 * The Xe10 reads 063Dh ECh, F0h E9h/C9h/89h (no drive, disk on bank 0, disks
   or disk and ATAPI CD-ROM on both banks; the MiSTer core's measured values),
-  floats 0CF8h-0CFFh, shows `DX4`, `100MHz`, offers the 2nd CCU in setup, and
+  shows `DX4`, `100MHz`, offers the 2nd CCU in setup, and
   its 16550 at 238h answers with COM4 enabled.
 * With LPT1 on the text printer, bytes written to 140h with STROBE pulses on
   142h after 149h <- 10h reach the printer output; before it, 140h-142h read

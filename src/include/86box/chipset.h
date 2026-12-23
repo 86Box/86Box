@@ -438,7 +438,6 @@ extern const device_t nec_mate_unk_device;
 extern const device_t pc9821_cache_device;
 extern const device_t pc9801bx4_cache_device;
 extern const device_t pc9821an_cache_device;
-extern const device_t nec_bx4_pci_device;
 extern const device_t pc9801vx_chipset_device;
 extern const device_t pc9801da_chipset_device;
 extern const device_t pc9801bx4_chipset_device;
