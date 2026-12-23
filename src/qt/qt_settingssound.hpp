@@ -25,9 +25,13 @@ public:
     void restore();
     void save(int soft);
     int  soundCard(int i) const;
+    void listMidiDevices();
 
 public slots:
     void onCurrentMachineChanged(int machineId);
+
+protected:
+    void showEvent(QShowEvent *event) override;
 
 private slots:
     void on_comboBoxSoundCard1_currentIndexChanged(int index);
@@ -63,6 +67,7 @@ private slots:
 private:
     Ui::SettingsSound *ui;
     int                machineId = 0;
+    bool               midiListed = false;
 
     int                sound_card_cfg_changed[4]      = { 0, 0, 0, 0 };
     int                mpu401_cfg_changed             = 0;
