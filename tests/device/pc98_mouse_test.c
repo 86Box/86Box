@@ -60,15 +60,54 @@ keyboard_repeat_host_due(UNUSED(uint32_t *last_ms), UNUSED(uint32_t interval_us)
     return 1;
 }
 
+static pc_timer_t *timers[16];
+
 void
 timer_enable(pc_timer_t *timer)
 {
     timer->flags |= TIMER_ENABLED;
+    for (unsigned i = 0; i < 16; i++) {
+        if (timers[i] == timer)
+            return;
+    }
+    for (unsigned i = 0; i < 16; i++) {
+        if (!timers[i]) {
+            timers[i] = timer;
+            return;
+        }
+    }
+    abort();
 }
 void
 timer_disable(pc_timer_t *timer)
 {
     timer->flags &= ~TIMER_ENABLED;
+    for (unsigned i = 0; i < 16; i++) {
+        if (timers[i] == timer)
+            timers[i] = NULL;
+    }
+}
+
+/* Let the 8251s run for us microseconds. */
+static void
+run_timers(double us)
+{
+    const uint64_t end = tsc + (uint64_t) ((us * (double) TIMER_USEC) / 4294967296.0);
+
+    for (;;) {
+        pc_timer_t *next = NULL;
+
+        for (unsigned i = 0; i < 16; i++) {
+            if (timers[i] && (!next || TIMER_LESS_THAN(timers[i], next)))
+                next = timers[i];
+        }
+        if (!next || (next->ts_integer > end))
+            break;
+        tsc = next->ts_integer;
+        timer_disable(next);
+        next->callback(next->priv);
+    }
+    tsc = end;
 }
 void
 timer_add(pc_timer_t *timer, void (*callback)(void *), void *priv, int start)
@@ -396,6 +435,38 @@ test_ieee1284(void)
         lpt_pc98_device.close(lpt);
         lpt_port_native_device.close(native_lpt);
     }
+}
+
+/* Port 35h bit 0 enables the receive interrupt, bit 1 the one on TxEMPTY and
+ * bit 2 the one on TxRDY.  Just after the first byte has moved to the shift
+ * register, the 8251 is ready for another but not empty. */
+static void
+test_serial_irq_enables(void)
+{
+    memset(timers, 0, sizeof(timers)); /* earlier tests' devices are gone */
+    io_bus_reset();
+    pc98_serial_t *serial = add_serial(PC98_MODEL_BX4);
+
+    io_out(0x32, 0x4e); /* 8N1, x16 */
+    io_out(0x32, 0x27); /* RTS, RxE, DTR, TxEN */
+    CHECK((io_in(0x32) & 0x05) == 0x05);
+    io_out(0x30, 'A');
+    CHECK(!(io_in(0x32) & 0x05));
+    pc98_serial_set_irq_mask(serial, 6);
+    CHECK(!(pic.irr & (1u << 4)));
+    run_timers(200.0); /* a bit takes 104 us */
+    CHECK((io_in(0x32) & 0x05) == 0x01);
+    pc98_serial_set_irq_mask(serial, 2);
+    CHECK(!(pic.irr & (1u << 4)) && (io_in(0x136) & 0x0f) == 0x01);
+    pc98_serial_set_irq_mask(serial, 4);
+    CHECK((pic.irr & (1u << 4)) && (io_in(0x136) & 0x0f) == 0x02);
+    pc98_serial_set_irq_mask(serial, 2);
+    CHECK(!(pic.irr & (1u << 4)));
+    run_timers(1000.0);
+    CHECK((io_in(0x32) & 0x05) == 0x05 && (pic.irr & (1u << 4)));
+    pc98_serial_set_irq_mask(serial, 0);
+    CHECK(!(pic.irr & (1u << 4)));
+    close_serial(serial);
 }
 
 static pc98_mouse_t *
@@ -993,7 +1064,7 @@ main(void)
      * interrupt mask must come from the output latch. */
     CHECK(io_in(0x37) == 0x9b && board.serial->irq_mask == 0);
     CHECK(!(pic.irr & (1u << 4)));
-    io_out(0x37, 5); /* TXEMPTY, true of an idle 8251 */
+    io_out(0x37, 5); /* TxRDY, true of an idle 8251 */
     CHECK(board.serial->irq_mask == 4 && (pic.irr & (1u << 4)));
     io_out(0x37, 4);
     CHECK(board.serial->irq_mask == 0 && !(pic.irr & (1u << 4)));
@@ -1048,6 +1119,7 @@ main(void)
     lpt_port_native_device.close(native_lpt);
 
     test_ieee1284();
+    test_serial_irq_enables();
 
     /* BX4 98D7h mouse IRQ select & enable, plus extended RS-232C (0034h, 0130h-013Ah, 0434h). */
     pc98_mb_t bx4 = { 0 };

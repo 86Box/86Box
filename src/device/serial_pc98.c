@@ -18,6 +18,11 @@
 #define PC98_SYS_B_CS 0x40u
 #define PC98_SYS_B_CD 0x20u
 
+/* System PPI port C bits 2-0 enable the RS-232C interrupts. */
+#define PC98_RS_IE_RXRDY   0x01u /* RXRE */
+#define PC98_RS_IE_TXEMPTY 0x02u /* TXEE */
+#define PC98_RS_IE_TXRDY   0x04u /* TXRE */
+
 struct pc98_serial_t {
     pc98_model_t model;
     void        *usart;           /* the 8251, a device_t instance of the shared core */
@@ -94,11 +99,11 @@ pc98_rs_recalc_irq(pc98_serial_t *d)
         pending = d->sig_irq_latched;
     } else {
         const uint8_t status = i8251_get_status(d->usart);
-        if ((d->irq_mask & 1) && (status & I8251_ST_RXRDY))
+        if ((d->irq_mask & PC98_RS_IE_RXRDY) && (status & I8251_ST_RXRDY))
             pending = 1;
-        if ((d->irq_mask & 2) && (status & I8251_ST_TXRDY))
+        if ((d->irq_mask & PC98_RS_IE_TXRDY) && (status & I8251_ST_TXRDY))
             pending = 1;
-        if ((d->irq_mask & 4) && (status & I8251_ST_TXEMPTY))
+        if ((d->irq_mask & PC98_RS_IE_TXEMPTY) && (status & I8251_ST_TXEMPTY))
             pending = 1;
     }
     if (pending)
@@ -235,9 +240,9 @@ pc98_rs_fifo_in(uint16_t port, void *priv)
 
                 pc98_rs_poll_modem(d);
                 d->iir_toggle ^= 1u;
-                if ((d->irq_mask & 1u) && (st & I8251_ST_RXRDY))
+                if ((d->irq_mask & PC98_RS_IE_RXRDY) && (st & I8251_ST_RXRDY))
                     id = 0x04u;
-                else if ((d->irq_mask & 2u) && (st & I8251_ST_TXRDY))
+                else if ((d->irq_mask & PC98_RS_IE_TXRDY) && (st & I8251_ST_TXRDY))
                     id = 0x02u;
                 else if (d->msr_delta & 0x0fu)
                     id = 0x00u;
