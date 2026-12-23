@@ -1926,6 +1926,60 @@ codegen_MOV_DOUBLE_INT(codeblock_t *block, uop_t *uop)
 
     return 0;
 }
+/*dest_reg (a GPR, X if is_quad, else W) = src_reg converted in the x87 RC
+  new_fp_control holds (RC << 3, the index codegen_fp_round branches on).
+  uop->imm_data is the RC the instruction was compiled with: while
+  new_fp_control still says it, the FCVT?S codegen_fp_round would pick for
+  it runs inline. Another RC calls the routine.*/
+static void
+codegen_fp_to_int(codeblock_t *block, uop_t *uop, int dest_reg, int src_reg, int is_quad)
+{
+    uint32_t *slow;
+    uint32_t *done;
+
+    /*The short branch stays within one allocator block*/
+    codegen_alloc(block, 64);
+    host_arm64_LDR_IMM_W(block, REG_TEMP, REG_CPUSTATE, (uintptr_t) &cpu_state.new_fp_control - (uintptr_t) &cpu_state);
+    if (uop->imm_data == X87_ROUNDING_NEAREST)
+        slow = host_arm64_CBNZ_SHORT_(block, REG_TEMP);
+    else {
+        host_arm64_CMP_IMM(block, REG_TEMP, uop->imm_data << 3);
+        slow = host_arm64_BNE_SHORT_(block);
+    }
+    switch (uop->imm_data) {
+        case X87_ROUNDING_NEAREST: /*tie even*/
+            if (is_quad)
+                host_arm64_FCVTNS_X_D(block, dest_reg, src_reg);
+            else
+                host_arm64_FCVTNS_W_D(block, dest_reg, src_reg);
+            break;
+        case X87_ROUNDING_UP: /*pos inf*/
+            if (is_quad)
+                host_arm64_FCVTPS_X_D(block, dest_reg, src_reg);
+            else
+                host_arm64_FCVTPS_W_D(block, dest_reg, src_reg);
+            break;
+        case X87_ROUNDING_DOWN: /*neg inf*/
+            if (is_quad)
+                host_arm64_FCVTMS_X_D(block, dest_reg, src_reg);
+            else
+                host_arm64_FCVTMS_W_D(block, dest_reg, src_reg);
+            break;
+        default: /*X87_ROUNDING_CHOP, zero*/
+            if (is_quad)
+                host_arm64_FCVTZS_X_D(block, dest_reg, src_reg);
+            else
+                host_arm64_FCVTZS_W_D(block, dest_reg, src_reg);
+            break;
+    }
+    done = host_arm64_B_(block);
+    host_arm64_short_branch_set_offset(slow, &block_write_data[block_pos]);
+    host_arm64_FMOV_D_D(block, REG_V_TEMP, src_reg);
+    host_arm64_call(block, is_quad ? codegen_fp_round_quad : codegen_fp_round);
+    if (dest_reg != REG_TEMP)
+        host_arm64_MOV_REG(block, dest_reg, REG_TEMP, 0);
+    host_arm64_branch_set_offset(done, &block_write_data[block_pos]);
+}
 static int
 codegen_MOV_INT_DOUBLE(codeblock_t *block, uop_t *uop)
 {
@@ -1935,12 +1989,9 @@ codegen_MOV_INT_DOUBLE(codeblock_t *block, uop_t *uop)
     int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
 
     if (REG_IS_L(dest_size) && REG_IS_D(src_size)) {
-        host_arm64_FMOV_D_D(block, REG_V_TEMP, src_reg);
-        host_arm64_call(block, codegen_fp_round);
-        host_arm64_MOV_REG(block, dest_reg, REG_TEMP, 0);
+        codegen_fp_to_int(block, uop, dest_reg, src_reg, 0);
     } else if (REG_IS_W(dest_size) && REG_IS_D(src_size)) {
-        host_arm64_FMOV_D_D(block, REG_V_TEMP, src_reg);
-        host_arm64_call(block, codegen_fp_round);
+        codegen_fp_to_int(block, uop, REG_TEMP, src_reg, 0);
         /* A word overflow stores the integer indefinite. ARM converts
            NaN to zero, so unordered inputs need an explicit check. */
         host_arm64_SBFX(block, REG_TEMP2, REG_TEMP, 0, 16);
@@ -1973,8 +2024,7 @@ codegen_MOV_INT_DOUBLE_64(codeblock_t *block, uop_t *uop)
         host_arm64_FMOV_D_D(block, dest_reg, src_64_reg);
         branch_offset = host_arm64_TBNZ(block, tag_reg, 7);
 
-        host_arm64_FMOV_D_D(block, REG_V_TEMP, src_reg);
-        host_arm64_call(block, codegen_fp_round_quad);
+        codegen_fp_to_int(block, uop, REG_TEMP, src_reg, 1);
         host_arm64_FMOV_D_Q(block, dest_reg, REG_TEMP);
 
         host_arm64_branch_set_offset(branch_offset, &block_write_data[block_pos]);
