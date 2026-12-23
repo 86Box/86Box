@@ -547,6 +547,16 @@ test_cardbus(void)
     setcfg(0, 0x3f, 0x03);
     CHECK(cbcfg(0, 0) == 0x4c, "bridge control high byte leaves it live");
 
+    /* ExCA 02h bits 4-3 are a Vcc request too (10 = 5 V, 11 = 3.3 V): the
+       3.3 V that Windows 95 writes there must not turn into 5 V. */
+    memwb(BAR0 + 0x802, 0x98);
+    CHECK((memrl(BAR0 + 0x10) & 0x70) == 0x30, "ExCA 02h 3.3 V is Vcc 3.3 V in Socket Control (%08X)", memrl(BAR0 + 0x10));
+    CHECK(cbcfg(0, 0) == 0x4c, "and the card stays live");
+    memwb(BAR0 + 0x802, 0x90);
+    CHECK((memrl(BAR0 + 0x10) & 0x70) == 0x20, "ExCA 02h 5 V is Vcc 5 V (%08X)", memrl(BAR0 + 0x10));
+    memwb(BAR0 + 0x802, 0x98);
+    CHECK(cbcfg(0, 0) == 0x4c, "back to 3.3 V: live again");
+
     /* Interrupts: CINT# to INTA# (fn 0) when card control enables it. */
     memset(pin_up, 0, sizeof(pin_up));
     cardbus_card_irq(0, 1);
