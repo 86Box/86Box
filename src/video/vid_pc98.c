@@ -560,6 +560,7 @@ pc98_outw(uint16_t port, uint16_t val, void *priv)
 #define PC98_WINDOW_SIZE       0x00020000u
 #define PC98_WINDOW_IDENTITY   0x08u
 #define PC98_RAM_BIOS_E8000    0x02u
+#define PC98_RAM_BIOS_D8000    0x10u
 
 static uint32_t
 pc98_window_target(const pc98_86box_t *d, uint32_t addr)
@@ -643,6 +644,15 @@ ram_bios_out(uint16_t port, uint8_t val, void *priv)
     pc98_86box_t *d = (pc98_86box_t *) priv;
     (void) port;
 
+    /* On the An, the ITF sets bit 4 to copy the IDE BIOS (F800:1D71)
+     * and again for the option ROM scan (F800:332A). Approximate the
+     * D8000h window with the ROM itself until shadow RAM is modelled. */
+    if ((d->core.model == PC98_MODEL_AP2) && ((val ^ d->ram_bios_ctrl) & PC98_RAM_BIOS_D8000)) {
+        if (val & PC98_RAM_BIOS_D8000)
+            mem_mapping_enable(&d->ide_bios_map);
+        else
+            mem_mapping_disable(&d->ide_bios_map);
+    }
     d->ram_bios_ctrl = val;
     flushmmucache();
 }
@@ -794,6 +804,22 @@ ide_bios_rl(uint32_t addr, void *priv)
     return (uint32_t) ide_bios_rw(addr, priv) | ((uint32_t) ide_bios_rw(addr + 2u, priv) << 16);
 }
 
+static void
+pc98_install_ide_bios(pc98_86box_t *d)
+{
+    d->ide_bios = pc98_ide_bios_find(d);
+    if (!d->ide_bios)
+        return;
+
+    mem_mapping_add(&d->ide_bios_map, PC98_IDE_BIOS_BASE, PC98_IDE_BIOS_SIZE,
+                    ide_bios_rb, ide_bios_rw, ide_bios_rl, NULL, NULL, NULL,
+                    NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
+
+    if ((d->core.model == PC98_MODEL_AP2) && (pc98_board_variant == PC98_VARIANT_AN)) {
+        mem_mapping_disable(&d->ide_bios_map);
+        io_sethandler(0x053d, 1, ram_bios_in, NULL, NULL, ram_bios_out, NULL, NULL, d);
+    }
+}
 
 /*
  * BX4 flash window select, port 063Ch.  The BX4 shows one 16 KiB half of a
@@ -1564,11 +1590,7 @@ pc98_init(const device_t *info)
     io_sethandler(0x0463, 1, (d->core.model == PC98_MODEL_BX4) ? window_a_bank_in : NULL, NULL, NULL,
                   window_a_bank_out, NULL, NULL, d);
 
-    d->ide_bios = pc98_ide_bios_find(d);
-    if (d->ide_bios)
-        mem_mapping_add(&d->ide_bios_map, PC98_IDE_BIOS_BASE, PC98_IDE_BIOS_SIZE,
-                        ide_bios_rb, ide_bios_rw, ide_bios_rl, NULL, NULL, NULL,
-                        NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
+    pc98_install_ide_bios(d);
 
     if ((d->core.model == PC98_MODEL_BX4) && d->firmware_banks) {
         /* Added before the onboard IDE device (machine init order), so the
@@ -1687,10 +1709,12 @@ pc98_reset(void *priv)
         d->flash_window = PC98_FLASH_WINDOW_INIT;
         flash_window_update(d);
     }
+    if ((d->core.model == PC98_MODEL_AP2) && (d->ram_bios_ctrl & PC98_RAM_BIOS_D8000))
+        mem_mapping_disable(&d->ide_bios_map);
+    d->ram_bios_ctrl = 0;
     if (d->shadow_ram) {
         /* Power-on: the ITF runs from ROM and fills the RAM copy itself. */
-        d->ram_bios_ctrl = 0;
-        d->window_bank   = PC98_WINDOW_IDENTITY;
+        d->window_bank = PC98_WINDOW_IDENTITY;
         mem_mapping_disable(&d->window_map);
     }
     d->window_a_bank   = 0x0au;

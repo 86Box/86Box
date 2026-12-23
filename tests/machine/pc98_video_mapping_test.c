@@ -333,6 +333,47 @@ free_video_core(pc98_86box_t *d)
     free(d);
 }
 
+static void
+test_ide_bios_window(void)
+{
+    /* A checksummed IDE option ROM in flash bank 3. */
+    static uint8_t banks[PC98_BX4_BANKS_SIZE];
+    uint8_t       *bios = banks + 3u * PC98_BX4_BANK_SIZE;
+    bios[9]  = 0x55;
+    bios[10] = 0xaa;
+    bios[11] = 0x01;
+
+    const pc98_board_variant_t saved = pc98_board_variant;
+    pc98_86box_t *d = new_video_core();
+    d->core.model = PC98_MODEL_AP2;
+    d->firmware_banks = banks;
+
+    video_bus_reset();
+    pc98_board_variant = PC98_VARIANT_AN;
+    pc98_install_ide_bios(d);
+    CHECK(!mapping_at(0xd8000));
+    io_out(0x053d, 0x10); /* Copy the ROM during POST. */
+    CHECK(bus_readw(0xd8009) == 0xaa55);
+    io_out(0x053d, 0x00);
+    CHECK(!mapping_at(0xd8000));
+    io_out(0x053d, 0x86); /* No primary IDE device. */
+    CHECK(!mapping_at(0xd8000));
+    io_out(0x053d, 0x96);
+    CHECK(io_in(0x053d) == 0x96);
+    CHECK(bus_readw(0xd8009) == 0xaa55);
+    pc98_reset(d);
+    CHECK(io_in(0x053d) == 0 && !mapping_at(0xd8000));
+
+    video_bus_reset();
+    pc98_board_variant = PC98_VARIANT_AP2;
+    pc98_install_ide_bios(d);
+    CHECK(!io_slots[0x053d].out);
+    CHECK(bus_readw(0xd8009) == 0xaa55);
+    pc98_board_variant = saved;
+    video_bus_reset();
+    free_video_core(d);
+}
+
 static bitmap_t *
 attach_screen(pc98_86box_t *d)
 {
@@ -1342,6 +1383,7 @@ main(void)
     test_model(&pc9801bx4_video_device, 3, 14);
     CHECK(timer_patch_errors == 1); /* The DA timer patch does not affect the BX4. */
     timer_patch_option = 0;
+    test_ide_bios_window();
     test_text_partitions();
     test_raster_page_switch();
     test_pic_special_fully_nested_mode();

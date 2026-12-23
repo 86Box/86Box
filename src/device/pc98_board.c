@@ -773,6 +773,12 @@ pc98_cpu_itf_in(uint16_t port, void *priv)
         return val;
     }
 
+    /* The An ITF (F800:1D6B, 332A) tests bit 5 before copying and
+     * enabling the IDE BIOS. It only probes the primary bank. */
+    if ((d->model == PC98_MODEL_AP2) && (pc98_board_variant == PC98_VARIANT_AN) &&
+        !pc98_onboard_ide_present(0))
+        return 0x60;
+
     return 0x40;
 }
 
