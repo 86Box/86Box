@@ -14,7 +14,6 @@ function(add_pc98_floppy_test name source)
         ../../../src/device/pc98_bx4_xe10.c
         ../../../src/device/pc98_dma.c
         ../../../src/device/pc98_ppi.c
-        ../../../src/device/pc98_rtc.c
         ../../../src/device/pc98_serial.c
         ../../../src/device/pc98_timer.c
         ${ARGN})

@@ -396,7 +396,6 @@ pc98_install_io(pc98_mb_t *d)
     pc98_system_ppi_install_io(d);
     pc98_serial_install_io(d);
     pc98_printer_install_io(d);
-    pc98_rtc_install_io(d);
     for (uint16_t p = 0x50; p <= 0x56; p += 2)
         io_sethandler(p, 1, NULL, NULL, NULL, nmi_ff_out, NULL, NULL, d);
 
@@ -445,7 +444,6 @@ pc98_mb_reset(void *priv)
      * takes the cold-boot path instead of trying to resume through a stack
      * that does not exist yet. */
     d->sys_port_c = PC98_SYS_C_RESET;
-    pc98_rtc_reset_board(d);
     pc98_serial_reset(d);
     pc98_pit_reset(d);
 
@@ -481,7 +479,6 @@ pc98_mb_close(void *priv)
     timer_disable(&d->seek_irq_timer[1]);
     timer_disable(&d->ready_poll_timer);
     timer_disable(&d->mouse_timer);
-    timer_disable(&d->rtc_tp_timer);
     if (mouse_type == MOUSE_TYPE_INTERNAL)
         mouse_set_poll(NULL, NULL);
     pc98_pit_close();

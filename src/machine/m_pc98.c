@@ -17,7 +17,13 @@ pc98_mb_init(const device_t *info)
     if (!d)
         return NULL;
 
-    pc98_rtc_init(d);
+    d->chipset   = (nec_pc98_t *) info->local;
+    d->video_dev = nec_pc98_get_video(d->chipset);
+    d->video     = pc9801_video_get_core(d->video_dev);
+    d->model     = nec_pc98_get_model(d->chipset);
+
+    /* The devices added here reset after the board, in this order. */
+    d->rtc = (pc98_rtc_t *) device_add_params(&pc98_rtc_device, (void *) (uintptr_t) d->model);
 
     /* Claim the host LPT slots without installing IBM 378h/278h/3BCh ports.
      * LPT1 is the native printer; further backends have no guest decoder. */
@@ -34,16 +40,11 @@ pc98_mb_init(const device_t *info)
 
     pc98_fdc_init_timers(d);
     timer_add(&d->mouse_timer, pc98_mouse_tick, d, 0);
-    timer_add(&d->rtc_tp_timer, pc98_rtc_tp_tick, d, 0);
     if (mouse_type == MOUSE_TYPE_INTERNAL) {
         mouse_set_buttons(2);
         mouse_set_poll(pc98_mouse_poll, d);
     }
 
-    d->chipset   = (nec_pc98_t *) info->local;
-    d->video_dev = nec_pc98_get_video(d->chipset);
-    d->video     = pc9801_video_get_core(d->video_dev);
-    d->model     = nec_pc98_get_model(d->chipset);
     pc98_switches_init(d);
     pc98_ppi_init(d);
 

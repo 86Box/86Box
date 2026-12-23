@@ -258,6 +258,8 @@ pc98_mbcfg_out(uint16_t port, uint8_t val, void *priv)
         pc98_rs_recalc_irq(d);
     else if (d->mbcfg_index == 0x91u)
         pc98_ccu2_update(d);
+    else if (d->mbcfg_index == 0xb1u)
+        pc98_rtc_set_cal_enabled(d->rtc, val & 1u);
 }
 
 static uint8_t

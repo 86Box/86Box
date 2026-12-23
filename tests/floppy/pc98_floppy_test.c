@@ -19,6 +19,7 @@ double fdd_audio_get_seek_time(void *priv, int tracks, int direction);
 #include "../../src/device/pc98_board.h"
 #include "../../src/device/pc98_fdc.c"
 #include "../../src/device/pc98_sdip.c"
+#include "../../src/device/pc98_rtc.c"
 #include <86box/hdd.h>
 #include <86box/hdc.h>
 #include <86box/cdrom.h>
@@ -547,6 +548,27 @@ nvr_path(char *p)
 
 /* The BX4 calendar ports share the motherboard's NVR clock. */
 int              nvr_dosave;
+
+int time_sync;
+int time_keep_date;
+void
+nvr_time_set_date(UNUSED(void *priv))
+{
+}
+
+/* No saved time: the RTC takes the clock above. */
+void
+nvr_init(nvr_t *nvr)
+{
+    nvr->reset(nvr);
+    nvr->start(nvr);
+}
+
+void
+nvr_close(void)
+{
+}
+
 static struct tm rtc_time = { .tm_year = 100, .tm_mday = 1, .tm_wday = 6 };
 
 void
@@ -602,7 +624,7 @@ io_sethandler(uint16_t base, uint16_t size,
 }
 
 /* The onboard devices pc98_mb_init() adds, in the same order. */
-static const device_t *const onboard_devices[] = { &pc98_dma_device, &pc98_artic_device };
+static const device_t *const onboard_devices[] = { &pc98_rtc_device, &pc98_dma_device, &pc98_artic_device };
 #define ONBOARD_DEVICES (sizeof(onboard_devices) / sizeof(onboard_devices[0]))
 static void *onboard[ONBOARD_DEVICES];
 
@@ -629,6 +651,7 @@ install_board_io(pc98_mb_t *board)
         dev.local    = board->model;
         onboard[i]   = dev.init(&dev);
     }
+    board->rtc = onboard[0];
 }
 
 /* device_reset_all() resets the board, then the devices it added. */
@@ -685,7 +708,6 @@ setup(pc98_mb_t *board, fdc_t *fdc)
     board->dsw3 = PC98_VX_DSW3_DEFAULT;
     timer_add(&board->seek_irq_timer[0], pc98_seek_irq_640_tick, board, 0);
     timer_add(&board->seek_irq_timer[1], pc98_seek_irq_1mb_tick, board, 0);
-    timer_add(&board->rtc_tp_timer, pc98_rtc_tp_tick, board, 0);
     fdd_set_type(&drives[0], pc98_floppy_type());
     fdc_reset(fdc);
     board_reset(board);
@@ -1904,10 +1926,31 @@ test_rtc_reset(void)
     pc98_mb_t b;
     fdc_t     f;
     setup(&b, &f);
-    b.rtc.command = 3;
-    b.rtc.stb     = b.rtc.clk = 1;
+    b.model = PC98_MODEL_BX4;
+    pc98_ppi_init(&b);
+    install_board_io(&b);
+    const uint64_t saved_tsc = tsc;
+    tsc = (uint64_t) (cpuclock * 0.75); /* second half of the 1 Hz pulse */
+    CHECK(io_in(0x33) & 1); /* HOLD: DATA OUT is the pulse. */
+    io_out(0x20, 0x01); /* SHIFT: DATA OUT is the shift register, all zero. */
+    io_out(0x20, 0x19);
+    CHECK(!(io_in(0x33) & 1));
+    io_out(0x22, 0x10);
+    io_out(0x128, 0x01);
+    io_out(0x20, 0x04); /* 64 Hz timing pulse */
+    io_out(0x20, 0x0c);
+    pc_timer_t *tp = &b.rtc->tp_timer;
+    CHECK(timer_is_enabled(tp));
+    picint(1u << 15);
+    /* The configurator's B1h turns 0128h off; a reset turns it back on. */
+    io_out(0x411, 0xb1);
+    io_out(0x413, 0x00);
+    CHECK(io_in(0x128) == 0xff);
     board_reset(&b);
-    CHECK(b.rtc.command == 0 && b.rtc.stb == 0 && b.rtc.clk == 0);
+    CHECK(io_in(0x33) & 1); /* back to HOLD */
+    CHECK(io_in(0x22) == 0 && io_in(0x128) == 0);
+    CHECK(!timer_is_enabled(tp) && !(asserted_irqs & (1u << 15)));
+    tsc = saved_tsc;
     fifo_close(f.fifo_p);
 }
 
@@ -2516,7 +2559,6 @@ test_bx4_ports(void)
 
     /* Port 0020h still accepts RTC commands in extended mode. */
     io_out(0x0020, 0x23u);
-    CHECK(b.rtc_ctrl == 0x23u);
     io_out(0x0022, 0x10u);
     CHECK(io_in(0x0022) == 0x10u);
 
@@ -2527,7 +2569,7 @@ test_bx4_ports(void)
     io_out(0x0020, 0x04u);
     CHECK(!(asserted_irqs & (1u << 15)));
     const uint64_t start = tsc;
-    fire(&b.rtc_tp_timer);
+    fire(&b.rtc->tp_timer);
     CHECK(tsc - start == 15625);
     CHECK(asserted_irqs & (1u << 15));
     CHECK(io_in(0x0128) == 0x01u && !(asserted_irqs & (1u << 15)));

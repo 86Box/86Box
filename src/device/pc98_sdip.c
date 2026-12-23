@@ -5,6 +5,7 @@
 #include "pc98_board.h"
 #include <86box/io.h>
 #include <86box/machine.h>
+#include <86box/nvr.h>
 #include <86box/sound.h>
 #include <86box/plat_unused.h>
 

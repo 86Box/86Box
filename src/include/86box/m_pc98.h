@@ -46,6 +46,7 @@ typedef struct pc98_kbd_state_t {
 
 typedef struct pc98_dma_t pc98_dma_t;
 typedef struct pc98_kbd_t pc98_kbd_t;
+typedef struct pc98_rtc_t pc98_rtc_t;
 
 #define PC98_KBD_CFG_486 0x01u
 #define PC98_KBD_CFG_119 0x02u
@@ -65,6 +66,12 @@ uint8_t pc98_mb_sdip(const void *priv, unsigned index);
 /* The onboard devices take their pc98_model_t as the device parameter. */
 extern const device_t pc98_artic_device;
 extern const device_t pc98_dma_device;
+extern const device_t pc98_rtc_device;
+
+/* DATA OUT, as the system PPI reads it, and the motherboard configurator's
+ * calendar interrupt enable (B1h bit 0), on at reset. */
+uint8_t pc98_rtc_data_out(const pc98_rtc_t *rtc);
+void    pc98_rtc_set_cal_enabled(pc98_rtc_t *rtc, int enabled);
 
 #if PC98_LOG_ENABLED
 void pc98_dma_restart_trace(pc98_dma_t *dma);

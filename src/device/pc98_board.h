@@ -3,7 +3,6 @@
 
 #include <stdint.h>
 #include <stdio.h>
-#include <time.h>
 
 #include <86box/86box.h>
 #include <86box/device.h>
@@ -13,7 +12,6 @@
 #include <86box/m_pc98.h>
 #include <86box/mem.h>
 #include <86box/nec_pc98.h>
-#include <86box/nvr.h>
 #include <86box/serial.h>
 #include <86box/vid_pc98.h>
 #include <86box/ppi.h>
@@ -58,20 +56,6 @@
  * hardware can have outstanding, plus headroom for the post-reset reports. */
 #define PC98_FDC_SIS_QUEUE 8
 
-/* NEC uPD4990A-compatible serial RTC as wired in PC-9801VM/VX-class
- * systems.  Port 20h supplies C0/C1/C2, STB, CLK and DATA IN; DATA OUT
- * appears on system PPI port B bit 0.  CS and OE are tied active. */
-typedef struct pc98_rtc_t {
-    uint8_t c_unlatched;
-    uint8_t command;
-    uint8_t stb;
-    uint8_t clk;
-    uint8_t data_in;
-    uint8_t data_out;
-    uint8_t  shift[7];
-    uint64_t tp_period_ns; /* timing pulse period, 0 = none */
-} pc98_rtc_t;
-
 typedef struct pc98_ppi_ctx_t {
     struct pc98_mb_t *mb;
     uint8_t           which;
@@ -90,6 +74,7 @@ typedef struct pc98_mb_t {
     uint8_t        mouse_divider; /* BFDBh: INT6 rate 120 Hz >> divider */
     pc_timer_t     mouse_timer;
     lpt_t         *printer;
+    pc98_rtc_t    *rtc;
     void          *usart_rs; /* RS-232C 8251, a device_t instance of the shared core */
 
     void         *pit;
@@ -176,13 +161,6 @@ typedef struct pc98_mb_t {
     uint8_t    dsw3;
     uint8_t    floppy_startup_density;
     uint8_t    nmi_ff;
-    uint8_t    rtc_ctrl;
-    uint8_t    rtc_ext_mode; /* 0022h: uPD4993 extended-mode switch (bit 4) */
-    uint8_t    cal_irq_ctrl; /* 0128h: calendar timer interrupt control */
-    pc98_rtc_t rtc;
-    pc_timer_t rtc_tp_timer;
-    uint64_t   rtc_tp_cur_ns;
-    nvr_t      nvr;
     uint8_t    rs_irq_mask;
     uint8_t    rs_irq_pending;
     uint8_t    rs_enabled;         /* COM1 enabled in the Ports settings */
@@ -246,13 +224,6 @@ void     pc98_printer_install_io(pc98_mb_t *d);
 void     pc98_mouse_install_io(pc98_mb_t *d);
 void     pc98_ppi_reset(pc98_mb_t *d);
 void     pc98_ppi_init(pc98_mb_t *d);
-
-/* pc98_rtc.c */
-uint8_t  pc98_rtc_data_out(const pc98_rtc_t *r);
-void     pc98_rtc_tp_tick(void *priv);
-void     pc98_rtc_install_io(pc98_mb_t *d);
-void     pc98_rtc_reset_board(pc98_mb_t *d);
-void     pc98_rtc_init(pc98_mb_t *d);
 
 /* pc98_sdip.c */
 void     pc98_sdip_save(const pc98_mb_t *d);

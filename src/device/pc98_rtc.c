@@ -1,12 +1,43 @@
 /* NEC PC-98 uPD4990A serial RTC and calendar interrupts. */
 
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
-#include "pc98_board.h"
+#include <86box/86box.h>
+#include <86box/device.h>
+#include <86box/timer.h>
 #include <86box/io.h>
+#include <86box/m_pc98.h>
+#include <86box/nvr.h>
 #include <86box/pic.h>
 #include <86box/video.h>
-#include <86box/plat_unused.h>
+
+/* NEC uPD4990A-compatible serial RTC as wired in PC-9801VM/VX-class
+ * systems.  Port 20h supplies C0/C1/C2, STB, CLK and DATA IN; DATA OUT
+ * appears on system PPI port B bit 0.  CS and OE are tied active. */
+typedef struct pc98_rtc_chip_t {
+    uint8_t  c_unlatched;
+    uint8_t  command;
+    uint8_t  stb;
+    uint8_t  clk;
+    uint8_t  data_in;
+    uint8_t  data_out;
+    uint8_t  shift[7];
+    uint64_t tp_period_ns; /* timing pulse period, 0 = none */
+} pc98_rtc_chip_t;
+
+struct pc98_rtc_t {
+    pc98_rtc_chip_t chip;
+    nvr_t           nvr;
+    pc_timer_t      tp_timer;
+    uint64_t        tp_cur_ns;
+    uint8_t         ext_mode;     /* 0022h: uPD4993 extended-mode switch (bit 4) */
+    uint8_t         cal_irq_ctrl; /* 0128h: calendar timer interrupt control */
+    uint8_t         cal_enabled;  /* 0128h answers, see pc98_rtc_set_cal_enabled() */
+};
 
 /* Battery-backed clock in the machine's NVR file: the chip's six time bytes,
  * then a signature. The running time lives in the core's internal clock
@@ -111,7 +142,7 @@ pc98_rtc_nvr_start(nvr_t *nvr)
 }
 
 static void
-pc98_rtc_capture_time(pc98_rtc_t *r)
+pc98_rtc_capture_time(pc98_rtc_chip_t *r)
 {
     struct tm tm;
 
@@ -120,7 +151,7 @@ pc98_rtc_capture_time(pc98_rtc_t *r)
 }
 
 static void
-pc98_rtc_commit_time(pc98_rtc_t *r, nvr_t *nvr)
+pc98_rtc_commit_time(pc98_rtc_chip_t *r, nvr_t *nvr)
 {
     struct tm tm;
 
@@ -133,21 +164,21 @@ pc98_rtc_commit_time(pc98_rtc_t *r, nvr_t *nvr)
 }
 
 static void
-pc98_rtc_reset(pc98_rtc_t *r)
+pc98_rtc_chip_reset(pc98_rtc_chip_t *r)
 {
     /* Reset the serial interface, not the battery-backed clock. */
     memset(r, 0, sizeof(*r));
 }
 
 static int
-pc98_rtc_serial_mode(const pc98_rtc_t *r)
+pc98_rtc_serial_mode(const pc98_rtc_chip_t *r)
 {
     /* On the uPD4990A, C2:C0 == 111 selects serial-command mode. */
     return r->c_unlatched == 7;
 }
 
 static void
-pc98_rtc_strobe(pc98_rtc_t *r, nvr_t *nvr)
+pc98_rtc_strobe(pc98_rtc_chip_t *r, nvr_t *nvr)
 {
     r->command = pc98_rtc_serial_mode(r) ? (r->shift[6] & 0x0f) : r->c_unlatched;
 
@@ -192,7 +223,7 @@ pc98_rtc_strobe(pc98_rtc_t *r, nvr_t *nvr)
 }
 
 static void
-pc98_rtc_clock(pc98_rtc_t *r)
+pc98_rtc_clock(pc98_rtc_chip_t *r)
 {
     int in = r->data_in;
 
@@ -216,7 +247,7 @@ pc98_rtc_clock(pc98_rtc_t *r)
 }
 
 static void
-pc98_rtc_write(pc98_rtc_t *r, nvr_t *nvr, uint8_t v)
+pc98_rtc_write(pc98_rtc_chip_t *r, nvr_t *nvr, uint8_t v)
 {
     uint8_t new_stb = (v >> 3) & 1;
     uint8_t new_clk = (v >> 4) & 1;
@@ -237,8 +268,10 @@ pc98_rtc_write(pc98_rtc_t *r, nvr_t *nvr, uint8_t v)
 }
 
 uint8_t
-pc98_rtc_data_out(const pc98_rtc_t *r)
+pc98_rtc_data_out(const pc98_rtc_t *d)
 {
+    const pc98_rtc_chip_t *r = &d->chip;
+
     /* HOLD and TIME READ expose the 1 Hz data pulse on uPD4990A.  Model the
      * square wave in emulated CPU time so turbo speed does not affect POST. */
     if ((r->command == PC98_RTC_HOLD || r->command == PC98_RTC_TIME_READ) && cpuclock > 0.0) {
@@ -249,37 +282,42 @@ pc98_rtc_data_out(const pc98_rtc_t *r)
 }
 
 void
+pc98_rtc_set_cal_enabled(pc98_rtc_t *d, int enabled)
+{
+    d->cal_enabled = !!enabled;
+}
+
+static void
 pc98_rtc_tp_tick(void *priv)
 {
-    pc98_mb_t *d = (pc98_mb_t *) priv;
+    pc98_rtc_t *d = (pc98_rtc_t *) priv;
 
-    if (d->rtc_tp_cur_ns == 0)
+    if (d->tp_cur_ns == 0)
         return;
-    timer_advance_u64(&d->rtc_tp_timer, (uint64_t) ((double) d->rtc_tp_cur_ns * (double) TIMER_USEC / 1000.0));
+    timer_advance_u64(&d->tp_timer, (uint64_t) ((double) d->tp_cur_ns * (double) TIMER_USEC / 1000.0));
     if (d->cal_irq_ctrl & 1u)
         picint(1u << 15);
 }
 
 /* Reprogram the timing pulse generator after a command strobe. */
 static void
-pc98_rtc_tp_update(pc98_mb_t *d)
+pc98_rtc_tp_update(pc98_rtc_t *d)
 {
-    if (d->rtc.tp_period_ns == d->rtc_tp_cur_ns)
+    if (d->chip.tp_period_ns == d->tp_cur_ns)
         return;
-    d->rtc_tp_cur_ns = d->rtc.tp_period_ns;
-    if (d->rtc_tp_cur_ns == 0)
-        timer_disable(&d->rtc_tp_timer);
+    d->tp_cur_ns = d->chip.tp_period_ns;
+    if (d->tp_cur_ns == 0)
+        timer_disable(&d->tp_timer);
     else
-        timer_on_auto(&d->rtc_tp_timer, (double) d->rtc_tp_cur_ns / 1000.0);
+        timer_on_auto(&d->tp_timer, (double) d->tp_cur_ns / 1000.0);
 }
 
 static void
 rtc_out(uint16_t port, uint8_t val, void *priv)
 {
-    pc98_mb_t *d = (pc98_mb_t *) priv;
+    pc98_rtc_t *d = (pc98_rtc_t *) priv;
     (void) port;
-    d->rtc_ctrl = val;
-    pc98_rtc_write(&d->rtc, &d->nvr, val);
+    pc98_rtc_write(&d->chip, &d->nvr, val);
     pc98_rtc_tp_update(d);
 }
 
@@ -287,22 +325,22 @@ static uint8_t
 rtc_ext_mode_in(uint16_t port, void *priv)
 {
     (void) port;
-    return ((const pc98_mb_t *) priv)->rtc_ext_mode;
+    return ((const pc98_rtc_t *) priv)->ext_mode;
 }
 
 static void
 rtc_ext_mode_out(uint16_t port, uint8_t val, void *priv)
 {
     (void) port;
-    ((pc98_mb_t *) priv)->rtc_ext_mode = val & 0x10u;
+    ((pc98_rtc_t *) priv)->ext_mode = val & 0x10u;
 }
 
 static uint8_t
 cal_irq_in(uint16_t port, void *priv)
 {
-    const pc98_mb_t *d = (const pc98_mb_t *) priv;
+    const pc98_rtc_t *d = (const pc98_rtc_t *) priv;
     (void) port;
-    if (pc98_has(d->model, PC98_FEAT_MBCFG) && !(d->mbcfg_regs[0xb1] & 1u))
+    if (!d->cal_enabled)
         return 0xff;
     picintc(1u << 15);
     return d->cal_irq_ctrl;
@@ -311,40 +349,50 @@ cal_irq_in(uint16_t port, void *priv)
 static void
 cal_irq_out(uint16_t port, uint8_t val, void *priv)
 {
-    pc98_mb_t *d = (pc98_mb_t *) priv;
+    pc98_rtc_t *d = (pc98_rtc_t *) priv;
     (void) port;
-    if (pc98_has(d->model, PC98_FEAT_MBCFG) && !(d->mbcfg_regs[0xb1] & 1u))
+    if (!d->cal_enabled)
         return;
     d->cal_irq_ctrl = val;
     if (!(val & 1u))
         picintc(1u << 15);
 }
 
-void
-pc98_rtc_install_io(pc98_mb_t *d)
+static void
+pc98_rtc_reset(void *priv)
 {
-    io_sethandler(0x20, 1, NULL, NULL, NULL, rtc_out, NULL, NULL, d);
-    if (pc98_has(d->model, PC98_FEAT_EXT_IO)) {
-        io_sethandler(0x22, 1, rtc_ext_mode_in, NULL, NULL, rtc_ext_mode_out, NULL, NULL, d);
-        io_sethandler(0x0128, 1, cal_irq_in, NULL, NULL, cal_irq_out, NULL, NULL, d);
-    }
-}
+    pc98_rtc_t *d = (pc98_rtc_t *) priv;
 
-void
-pc98_rtc_reset_board(pc98_mb_t *d)
-{
-    d->rtc_ctrl     = 0;
-    d->rtc_ext_mode = 0;
+    d->cal_enabled  = 1;
+    d->ext_mode     = 0;
     d->cal_irq_ctrl = 0;
     picintc(1u << 15);
-    pc98_rtc_reset(&d->rtc);
-    d->rtc_tp_cur_ns = 0;
-    timer_disable(&d->rtc_tp_timer);
+    pc98_rtc_chip_reset(&d->chip);
+    d->tp_cur_ns = 0;
+    timer_disable(&d->tp_timer);
 }
 
-void
-pc98_rtc_init(pc98_mb_t *d)
+static void
+pc98_rtc_close(void *priv)
 {
+    pc98_rtc_t *d = (pc98_rtc_t *) priv;
+
+    nvr_close();
+    timer_disable(&d->tp_timer);
+    timer_disable(&d->nvr.onesec_time);
+    free(d->nvr.fn);
+    free(d);
+}
+
+static void *
+pc98_rtc_init(const device_t *info)
+{
+    const pc98_model_t model = (pc98_model_t) info->local;
+    pc98_rtc_t        *d     = (pc98_rtc_t *) calloc(1, sizeof(pc98_rtc_t));
+
+    if (!d)
+        return NULL;
+
     /* The clock's battery-backed time goes in the machine's NVR file; the
      * core's one-second timer runs the internal clock it reads. */
     d->nvr.size  = PC98_RTC_NVR_SIZE;
@@ -354,4 +402,29 @@ pc98_rtc_init(pc98_mb_t *d)
     d->nvr.start = pc98_rtc_nvr_start;
     d->nvr.tick  = pc98_rtc_nvr_store;
     nvr_init(&d->nvr);
+
+    timer_add(&d->tp_timer, pc98_rtc_tp_tick, d, 0);
+
+    io_sethandler(0x20, 1, NULL, NULL, NULL, rtc_out, NULL, NULL, d);
+    if (pc98_has(model, PC98_FEAT_EXT_IO)) {
+        io_sethandler(0x22, 1, rtc_ext_mode_in, NULL, NULL, rtc_ext_mode_out, NULL, NULL, d);
+        io_sethandler(0x0128, 1, cal_irq_in, NULL, NULL, cal_irq_out, NULL, NULL, d);
+    }
+
+    pc98_rtc_reset(d);
+    return d;
 }
+
+const device_t pc98_rtc_device = {
+    .name          = "NEC uPD4990A RTC",
+    .internal_name = "pc98_rtc",
+    .flags         = 0,
+    .local         = 0, /* pc98_model_t */
+    .init          = pc98_rtc_init,
+    .close         = pc98_rtc_close,
+    .reset         = pc98_rtc_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
