@@ -72,7 +72,8 @@ pc98_mb_init(const device_t *info)
     d->dma = (pc98_dma_t *) device_add_params(&pc98_dma_device, (void *) (uintptr_t) d->model);
     device_add_params(&pc98_artic_device, (void *) (uintptr_t) d->model);
 
-    pc98_pit_init(d);
+    d->pit = (pc98_pit_t *) device_add_params(&pc98_pit_device, (void *) (uintptr_t) d->model);
+    pc98_pit_set_serial(d->pit, d->serial);
     pc98_fdc_init(d);
     d->mouse = (pc98_mouse_t *) device_add_params(&mouse_pc98_device, (void *) (uintptr_t) d->model);
     pc98_switches_changed(d);

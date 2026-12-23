@@ -11,6 +11,7 @@
 #include "../pc98_pic_stubs.h"
 
 #include "../pc98_io.h"
+#include "../pc98_pit_stubs.h"
 
 uint64_t              TIMER_USEC = 1ULL << 32, tsc, timer_target;
 double                cpuclock;
@@ -121,11 +122,19 @@ io_sethandler(uint16_t base, uint16_t size, uint8_t (*inb)(uint16_t, void *),
     io_installs++;
 }
 
-pit_intf_t pit_devs[2];
+static int speaker_enabled, speaker_output;
+
 void
 speaker_set_pc98_state(int enabled, int output)
 {
-    (void) enabled, (void) output;
+    speaker_enabled = enabled;
+    speaker_output  = output;
+}
+
+void *
+device_add(const device_t *device)
+{
+    return test_pit_add(device);
 }
 
 void
@@ -859,7 +868,51 @@ main(void)
     com_ports[0].enabled = 1;
     board.serial         = add_serial(PC98_MODEL_VX);
     CHECK(io_slots[0x34].in == NULL && io_slots[0x434].in == NULL);
+
+    /* The classic PIT on a VX: its eight ports, IRQ 0, the buzzer and the
+     * RS-232C clock hooked up, all three gates open. */
+    cpuclock  = PC98_PIT_CLOCK_8M;
+    pit_mode  = 0;
+    board.pit = device_add_params(&pc98_pit_device, (void *) (uintptr_t) PC98_MODEL_VX);
+    CHECK(!board.pit->fast && board.pit->pit == &test_pit && test_pit.dev_priv == board.pit);
+    CHECK(pit_devs[0].data == &test_pit && pc98_baud_pit == board.pit);
+    CHECK(pit_resets == 1 && pit_gates == 7 && pit_out_funcs == 3 && pit_load_funcs == 4);
+    CHECK(pit_const_set == 4294967296.0);
+    for (unsigned i = 0; i < 4; i++)
+        CHECK(io_in(0x71 + (i << 1)) == (0xa0 | i) && io_in(0x3fd9 + (i << 1)) == (0xa0 | i));
+    pc98_pit_device.close(board.pit);
+    CHECK(pc98_baud_pit == NULL);
+    for (unsigned p = 0; p < 8; p += 2)
+        io_slots[0x71 + p] = io_slots[0x3fd9 + p] = (io_slot_t) { 0 };
+
+    /* The fast one, which the rest of this test uses. */
+    pit_mode  = 1;
+    board.pit = device_add_params(&pc98_pit_device, (void *) (uintptr_t) PC98_MODEL_VX);
+    CHECK(board.pit->fast && board.pit->pit == &test_pitf && test_pitf.dev_priv == board.pit);
     pc98_system_ppi_install_io(&board);
+
+    /* A reset takes back IRQ 0, opens the three gates and silences the buzzer. */
+    pit_out1   = 1;
+    pit_resets = pit_gates = 0;
+    pit_const_set          = 0.0;
+    board.pit->buzzer_on   = 1;
+    picint(1u << 0);
+    pc98_pit_device.reset(board.pit);
+    CHECK(!(pic.irr & (1u << 0)) && pit_resets == 1 && pit_gates == 7);
+    CHECK(pit_const_set == 4294967296.0);
+    CHECK(!speaker_enabled && speaker_output == 1);
+    /* Port C bit 3 is active low and gates channel 1's output. */
+    io_out(0x37, 6);
+    CHECK(speaker_enabled && speaker_output == 1);
+    pc98_pitf_speaker(0, 1, &test_pitf);
+    CHECK(speaker_enabled && speaker_output == 0);
+    io_out(0x37, 7);
+    CHECK(!speaker_enabled);
+    /* Channel 2 clocks the RS-232C port. */
+    pc98_pit_set_serial(board.pit, board.serial);
+    pc98_rs_baud_load(0, 13);
+    CHECK(board.serial->pit_count == 13);
+
     io_out(0x37, 13); /* Set system PC6 to inhibit the printer strobe. */
     /* The firmware leaves port C an input, so its pins float high: the RS-232C
      * interrupt mask must come from the output latch. */
@@ -913,6 +966,7 @@ main(void)
     io_out(0x46, 14);
     io_out(0x46, 15);
     CHECK(printed == before + 1 && printed_bytes[before] == 'D');
+    pc98_pit_device.close(board.pit);
     lpt_pc98_device.close(board.lpt);
     close_serial(board.serial);
     lpt_port_native_device.close(native_lpt);

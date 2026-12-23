@@ -1,14 +1,8 @@
 /* NEC PC-98 system PPI. */
 
-#include <string.h>
-
 #include "pc98_board.h"
-#include "cpu.h"
 #include <86box/io.h>
-#include <86box/pic.h>
-#include <86box/pit.h>
 #include <86box/postcard.h>
-#include <86box/snd_speaker.h>
 #include <86box/plat_unused.h>
 
 static uint8_t
@@ -92,13 +86,6 @@ ppi_sys_in(uint16_t port, void *priv)
     return i8255_read(&d->ppi_sys, reg);
 }
 
-void
-pc98_speaker_update(pc98_mb_t *d)
-{
-    speaker_set_pc98_state(!(d->sys_port_c & PC98_SYS_C_BUZ),
-                           d->pit ? pit_devs[0].get_outlevel(d->pit, 1) : 0);
-}
-
 static void
 ppi_sys_out(uint16_t port, uint8_t val, void *priv)
 {
@@ -117,7 +104,7 @@ ppi_sys_out(uint16_t port, uint8_t val, void *priv)
 
     i8255_write(&d->ppi_sys, reg, val);
     pc98_lpt_set_strobe_mask(d->lpt, d->sys_port_c & PC98_SYS_C_PSTM);
-    pc98_speaker_update(d);
+    pc98_pit_set_buzzer(d->pit, !(d->sys_port_c & PC98_SYS_C_BUZ));
 }
 
 void

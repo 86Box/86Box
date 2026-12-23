@@ -1,22 +1,34 @@
 /* NEC PC-98 PIT, serial baud generator and ARTIC counter. */
 
+#include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 
-#include "pc98_board.h"
+#include <86box/86box.h>
 #include "cpu.h"
+#include <86box/device.h>
+#include <86box/timer.h>
 #include <86box/io.h>
+#include <86box/m_pc98.h>
 #include <86box/pic.h>
 #include <86box/pit.h>
 #include <86box/pit_fast.h>
 #include <86box/snd_speaker.h>
 #include <86box/video.h>
-#include <86box/plat_unused.h>
+
+struct pc98_pit_t {
+    pc98_model_t   model;
+    void          *pit;
+    int            fast;
+    int            buzzer_on; /* system PPI port C, BUZ */
+    pc98_serial_t *serial;    /* clocked by channel 2 */
+};
 
 /* The RS-232C baud generator is PIT channel 2: its load count sets the
  * TxC/RxC rate, which the 8251 divides further by its mode-word factor.
- * The PIT load hook carries no priv, so the machine instance is parked here
+ * The PIT load hook carries no priv, so the instance is parked here
  * (cleared on close). */
-static pc98_mb_t *pc98_baud_mb;
+static pc98_pit_t *pc98_baud_pit;
 
 /* MOD (port 42h bit 5) and BDA 0501h bit 7 select the system clock family.
  * The 8 MHz position clocks the 8253 at X1/16 = 1.9968 MHz and the 10 MHz
@@ -45,8 +57,8 @@ static void
 pc98_rs_baud_load(uint8_t new_m, int new_count)
 {
     (void) new_m;
-    if (pc98_baud_mb != NULL)
-        pc98_serial_set_pit_count(pc98_baud_mb->serial, new_count);
+    if ((pc98_baud_pit != NULL) && (pc98_baud_pit->serial != NULL))
+        pc98_serial_set_pit_count(pc98_baud_pit->serial, new_count);
 }
 
 static unsigned
@@ -57,18 +69,21 @@ pc98_pit_reg(uint16_t port)
 
     return (port - 0x71u) >> 1;
 }
+
 static uint8_t
-pit_in(uint16_t port, void *priv)
+pc98_pit_in(uint16_t port, void *priv)
 {
-    pc98_mb_t *d = (pc98_mb_t *) priv;
+    pc98_pit_t *d = (pc98_pit_t *) priv;
     return pit_devs[0].read((uint16_t) pc98_pit_reg(port), d->pit);
 }
+
 static void
-pit_out(uint16_t port, uint8_t val, void *priv)
+pc98_pit_out(uint16_t port, uint8_t val, void *priv)
 {
-    pc98_mb_t *d = (pc98_mb_t *) priv;
+    pc98_pit_t *d = (pc98_pit_t *) priv;
     pit_devs[0].write((uint16_t) pc98_pit_reg(port), val, d->pit);
 }
+
 static void
 pc98_pit_irq(int new_out, int old_out, void *priv)
 {
@@ -84,19 +99,30 @@ pc98_pit_irq(int new_out, int old_out, void *priv)
 static void
 pc98_pit_speaker(int new_out, int old_out, void *priv)
 {
-    pit_t     *pit = (pit_t *) priv;
-    pc98_mb_t *d   = (pc98_mb_t *) pit->dev_priv;
+    const pc98_pit_t *d = (const pc98_pit_t *) ((pit_t *) priv)->dev_priv;
     (void) old_out;
-    speaker_set_pc98_state(!(d->sys_port_c & PC98_SYS_C_BUZ), new_out);
+    speaker_set_pc98_state(d->buzzer_on, new_out);
 }
 
 static void
 pc98_pitf_speaker(int new_out, int old_out, void *priv)
 {
-    pitf_t    *pit = (pitf_t *) priv;
-    pc98_mb_t *d   = (pc98_mb_t *) pit->dev_priv;
+    const pc98_pit_t *d = (const pc98_pit_t *) ((pitf_t *) priv)->dev_priv;
     (void) old_out;
-    speaker_set_pc98_state(!(d->sys_port_c & PC98_SYS_C_BUZ), new_out);
+    speaker_set_pc98_state(d->buzzer_on, new_out);
+}
+
+void
+pc98_pit_set_buzzer(pc98_pit_t *d, int on)
+{
+    d->buzzer_on = !!on;
+    speaker_set_pc98_state(d->buzzer_on, pit_devs[0].get_outlevel(d->pit, 1));
+}
+
+void
+pc98_pit_set_serial(pc98_pit_t *d, pc98_serial_t *serial)
+{
+    d->serial = serial;
 }
 
 /* PC-9801VX drives all three 8253 CLK inputs from the same source, with
@@ -104,27 +130,25 @@ pc98_pitf_speaker(int new_out, int old_out, void *priv)
  * X1/13 = 2.4576 MHz in the 10 MHz one.  86Box's pit_set_clock() changes the
  * *global machine/CPU timing basis* and must not be used here.  Instead give
  * this PIT instance the CPU-cycles-per-PIT-half-clock constant. */
-void
-pc98_pit_reclock(pc98_mb_t *d)
+static void
+pc98_pit_speed_changed(void *priv)
 {
-    if (!d || !d->pit)
-        return;
-
+    pc98_pit_t    *d         = (pc98_pit_t *) priv;
     const uint32_t pit_clock = pc98_pit_clock(d->model);
     const uint64_t pit_const = (uint64_t) ((cpuclock / (double) pit_clock) * (double) (1ULL << 32));
 
     pit_devs[0].set_pit_const(d->pit, pit_const);
-    if (!d->pit_fast)
+    if (!d->fast)
         timer_set_delay_u64(&((pit_t *) d->pit)->callback_timer, pit_const >> 1);
 }
 
-void
-pc98_pit_reset(pc98_mb_t *d)
+static void
+pc98_pit_reset(void *priv)
 {
-    if (!d || !d->pit)
-        return;
+    pc98_pit_t *d = (pc98_pit_t *) priv;
 
-    if (d->pit_fast)
+    picintc(1u << 0);
+    if (d->fast)
         pitf_device_reset((pitf_t *) d->pit);
     else
         pit_device_reset((pit_t *) d->pit);
@@ -134,11 +158,65 @@ pc98_pit_reset(pc98_mb_t *d)
         pit_devs[0].set_gate(d->pit, i, 1);
     }
     pit_devs[0].set_out_func(d->pit, 0, pc98_pit_irq);
-    pit_devs[0].set_out_func(d->pit, 1, d->pit_fast ? pc98_pitf_speaker : pc98_pit_speaker);
+    pit_devs[0].set_out_func(d->pit, 1, d->fast ? pc98_pitf_speaker : pc98_pit_speaker);
     pit_devs[0].set_load_func(d->pit, 2, pc98_rs_baud_load);
-    pc98_pit_reclock(d);
-    pc98_speaker_update(d);
+    pc98_pit_speed_changed(d);
+    pc98_pit_set_buzzer(d, 0);
 }
+
+static void
+pc98_pit_close(void *priv)
+{
+    speaker_set_pc98_state(0, 0);
+    pc98_baud_pit = NULL;
+    free(priv);
+}
+
+static void *
+pc98_pit_init(const device_t *info)
+{
+    const uint8_t cpu_requires_fast_pit = (is486 || (!is286 && is8086 && cpu_s && (cpu_s->rspeed >= 8000000))) && !cpu_16bitbus;
+    pc98_pit_t   *d                     = (pc98_pit_t *) calloc(1, sizeof(pc98_pit_t));
+
+    if (!d)
+        return NULL;
+    d->model = (pc98_model_t) info->local;
+    d->fast  = ((pit_mode == -1) && cpu_requires_fast_pit) || (pit_mode == 1);
+    if (d->fast) {
+        d->pit                        = device_add(&i8253_ext_io_fast_device);
+        ((pitf_t *) d->pit)->dev_priv = d;
+        pit_devs[0]                   = pit_fast_intf;
+    } else {
+        d->pit                       = device_add(&i8253_ext_io_device);
+        ((pit_t *) d->pit)->dev_priv = d;
+        pit_devs[0]                  = pit_classic_intf;
+    }
+    pc98_baud_pit    = d;
+    pit_devs[0].data = d->pit;
+
+    /* PIT shares 70h-7fh with display/GRCG on the opposite byte lane. */
+    for (uint16_t p = 0x71; p <= 0x77; p += 2)
+        io_sethandler(p, 1, pc98_pit_in, NULL, NULL, pc98_pit_out, NULL, NULL, d);
+    for (uint16_t p = 0x3fd9; p <= 0x3fdf; p += 2)
+        io_sethandler(p, 1, pc98_pit_in, NULL, NULL, pc98_pit_out, NULL, NULL, d);
+
+    pc98_pit_reset(d);
+    return d;
+}
+
+const device_t pc98_pit_device = {
+    .name          = "NEC PC-98 Interval Timer",
+    .internal_name = "pc98_pit",
+    .flags         = 0,
+    .local         = 0, /* pc98_model_t */
+    .init          = pc98_pit_init,
+    .close         = pc98_pit_close,
+    .reset         = pc98_pit_reset,
+    .available     = NULL,
+    .speed_changed = pc98_pit_speed_changed,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
 
 /* ARTIC at 5Ch-5Fh: 24-bit counter at 307.2 kHz (PC-9800 Technical Data
  * Book, Hardware 1993, p.89).  Word 5Ch = bits 15:0, 5Eh = bits 23:8;
@@ -251,37 +329,3 @@ const device_t pc98_artic_device = {
     .force_redraw  = NULL,
     .config        = NULL
 };
-
-void
-pc98_pit_install_io(pc98_mb_t *d)
-{
-    /* PIT shares 70h-7fh with display/GRCG on the opposite byte lane. */
-    for (uint16_t p = 0x71; p <= 0x77; p += 2)
-        io_sethandler(p, 1, pit_in, NULL, NULL, pit_out, NULL, NULL, d);
-    for (uint16_t p = 0x3fd9; p <= 0x3fdf; p += 2)
-        io_sethandler(p, 1, pit_in, NULL, NULL, pit_out, NULL, NULL, d);
-}
-
-void
-pc98_pit_init(pc98_mb_t *d)
-{
-    const uint8_t cpu_requires_fast_pit = (is486 || (!is286 && is8086 && cpu_s && (cpu_s->rspeed >= 8000000))) && !cpu_16bitbus;
-    d->pit_fast                         = ((pit_mode == -1) && cpu_requires_fast_pit) || (pit_mode == 1);
-    if (d->pit_fast) {
-        d->pit                        = device_add(&i8253_ext_io_fast_device);
-        ((pitf_t *) d->pit)->dev_priv = d;
-        pit_devs[0]                   = pit_fast_intf;
-    } else {
-        d->pit                       = device_add(&i8253_ext_io_device);
-        ((pit_t *) d->pit)->dev_priv = d;
-        pit_devs[0]                  = pit_classic_intf;
-    }
-    pc98_baud_mb     = d;
-    pit_devs[0].data = d->pit;
-}
-
-void
-pc98_pit_close(void)
-{
-    pc98_baud_mb = NULL;
-}

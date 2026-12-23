@@ -48,6 +48,7 @@ typedef struct pc98_dma_t    pc98_dma_t;
 typedef struct pc98_kbd_t    pc98_kbd_t;
 typedef struct pc98_lpt_t    pc98_lpt_t;
 typedef struct pc98_mouse_t  pc98_mouse_t;
+typedef struct pc98_pit_t    pc98_pit_t;
 typedef struct pc98_rtc_t    pc98_rtc_t;
 typedef struct pc98_serial_t pc98_serial_t;
 
@@ -75,7 +76,6 @@ int     pc98_has_ccu2(pc98_model_t model);
 int     pc98_onboard_ide_present(unsigned bank);
 void    pc98_mb_close(void *priv);
 void    pc98_mb_reset(void *priv);
-void    pc98_mb_speed_changed(void *priv);
 uint8_t pc98_mb_sdip(const void *priv, unsigned index);
 
 /* The onboard devices take their pc98_model_t as the device parameter. */
@@ -83,6 +83,7 @@ extern const device_t lpt_pc98_device;
 extern const device_t mouse_pc98_device;
 extern const device_t pc98_artic_device;
 extern const device_t pc98_dma_device;
+extern const device_t pc98_pit_device;
 extern const device_t pc98_rtc_device;
 extern const device_t serial_pc98_device;
 
@@ -94,8 +95,11 @@ void pc98_lpt_set_switches(pc98_lpt_t *lpt, uint8_t dsw1);
 /* The board's DIP switches SW1 and SW3, read back through the mouse PPI. */
 void pc98_mouse_set_switches(pc98_mouse_t *mouse, uint8_t dsw1, uint8_t dsw3);
 
-/* The input clock of the PIT, which the printer PPI and RS-232C also depend on. */
+/* The input clock of the PIT, which the printer PPI and RS-232C also depend on,
+ * the system PPI's buzzer switch, off at reset, and the port channel 2 clocks. */
 uint32_t pc98_pit_clock(pc98_model_t model);
+void     pc98_pit_set_buzzer(pc98_pit_t *pit, int on);
+void     pc98_pit_set_serial(pc98_pit_t *pit, pc98_serial_t *serial);
 
 /* DATA OUT, as the system PPI reads it, and the motherboard configurator's
  * calendar interrupt enable (B1h bit 0), on at reset. */

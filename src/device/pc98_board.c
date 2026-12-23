@@ -20,7 +20,6 @@
 #include <86box/keyboard.h>
 #include <86box/machine.h>
 #include <86box/pic.h>
-#include <86box/snd_speaker.h>
 #include <86box/plat.h>
 #include <86box/plat_unused.h>
 
@@ -398,7 +397,6 @@ pc98_install_io(pc98_mb_t *d)
 
     io_sethandler(0x64, 1, NULL, NULL, NULL, vrtc_clear_out, NULL, NULL, d);
 
-    pc98_pit_install_io(d);
     pc98_fdc_install_io(d);
 
     io_sethandler(0xf0, 1, pc98_cpu_itf_in, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
@@ -429,22 +427,14 @@ pc98_mb_reset(void *priv)
 
     pc98_fdc_reset_route(d);
     d->nmi_ff = 0;
-    picintc((1u << 0) | (1u << 2) | (1u << 10) | (1u << 11));
+    picintc((1u << 2) | (1u << 10) | (1u << 11));
     /* Power-on state: both shutdown flags inactive, so the reset entry point
      * takes the cold-boot path instead of trying to resume through a stack
      * that does not exist yet. */
     d->sys_port_c = PC98_SYS_C_RESET;
-    pc98_pit_reset(d);
 
     pc98_fdc_reset_controller(d);
     pc98_ppi_reset(d);
-}
-
-void
-pc98_mb_speed_changed(void *priv)
-{
-    pc98_mb_t *d = (pc98_mb_t *) priv;
-    pc98_pit_reclock(d);
 }
 
 void
@@ -452,7 +442,6 @@ pc98_mb_close(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     pc98_bx4_close(d);
-    speaker_set_pc98_state(0, 0);
     if (pc98_has(d->model, PC98_FEAT_EXT_IO) || (d->model == PC98_MODEL_DA))
         pc98_sdip_save(d);
     pc98_log("[PC98-SHUTDOWN-CPU] CS:IP=%04X:%04X AX=%04X BX=%04X CX=%04X DX=%04X SP=%04X BP=%04X SI=%04X DI=%04X DS=%04X ES=%04X SS=%04X\n",
@@ -465,7 +454,6 @@ pc98_mb_close(void *priv)
     timer_disable(&d->seek_irq_timer[0]);
     timer_disable(&d->seek_irq_timer[1]);
     timer_disable(&d->ready_poll_timer);
-    pc98_pit_close();
     free(d);
 }
 

@@ -33,6 +33,7 @@ double fdd_audio_get_seek_time(void *priv, int tracks, int direction);
 #endif
 
 #include "../pc98_io.h"
+#include "../pc98_pit_stubs.h"
 
 uint64_t    TIMER_USEC = 1ULL << 32, tsc, timer_target;
 cpu_state_t cpu_state;
@@ -112,7 +113,6 @@ mem_mapping_set_addr(mem_mapping_t *map, uint32_t base, uint32_t size)
     map->size   = size;
 }
 double      cpuclock = 19660800.0; /* 64 CPU clocks per ARTIC tick. */
-pit_intf_t  pit_devs[2];
 #ifndef PC98_REAL_DMA
 dma_t dma[8];
 #endif
@@ -219,17 +219,6 @@ machine_at_if386sx_init(const machine_t *m)
 {
     (void) m;
     return 0;
-}
-void
-pit_device_reset(pit_t *p)
-{
-    (void) p;
-}
-void
-pit_set_pit_const(void *p, uint64_t c)
-{
-    (void) p;
-    (void) c;
 }
 void
 speaker_set_pc98_state(int enabled, int output)
@@ -357,11 +346,6 @@ dma_set_page_address(int ch, uint32_t page_addr)
     dma[ch].ac = (dma[ch].ac & 0x0000ffffu) | page_addr;
 }
 #endif
-void
-pitf_device_reset(pitf_t *dev)
-{
-    (void) dev;
-}
 void
 mem_set_access(uint8_t bitmap, int mode, uint32_t base, uint32_t size, uint16_t access)
 {
@@ -572,6 +556,12 @@ device_add_params(UNUSED(const device_t *device), UNUSED(void *params))
     return NULL;
 }
 
+void *
+device_add(const device_t *device)
+{
+    return test_pit_add(device);
+}
+
 /* No host printer. */
 const device_t lpt_port_native_device = { 0 };
 void *
@@ -661,7 +651,8 @@ io_sethandler(uint16_t base, uint16_t size,
 
 /* The onboard devices pc98_mb_init() adds, in the same order. */
 static const device_t *const onboard_devices[] = {
-    &pc98_rtc_device, &lpt_pc98_device, &serial_pc98_device, &pc98_dma_device, &pc98_artic_device, &mouse_pc98_device
+    &pc98_rtc_device, &lpt_pc98_device, &serial_pc98_device, &pc98_dma_device, &pc98_artic_device,
+    &pc98_pit_device, &mouse_pc98_device
 };
 #define ONBOARD_DEVICES (sizeof(onboard_devices) / sizeof(onboard_devices[0]))
 static void *onboard[ONBOARD_DEVICES];
@@ -692,7 +683,7 @@ install_board_io(pc98_mb_t *board)
     board->rtc    = onboard[0];
     board->lpt    = onboard[1];
     board->serial = onboard[2];
-    board->mouse  = onboard[5];
+    board->mouse  = onboard[6];
     pc98_switches_changed(board);
 }
 

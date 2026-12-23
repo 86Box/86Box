@@ -50,9 +50,8 @@ typedef struct pc98_mb_t {
     pc98_rtc_t    *rtc;
     pc98_mouse_t  *mouse;
     pc98_serial_t *serial;
+    pc98_pit_t    *pit;
 
-    void         *pit;
-    int           pit_fast;
     fdc_t        *fdc;
     nec_pc98_t   *chipset;
     void         *video_dev;
@@ -172,7 +171,6 @@ void     pc98_fdc_init_timers(pc98_mb_t *d);
 void     pc98_fdc_init(pc98_mb_t *d);
 
 /* pc98_ppi.c */
-void     pc98_speaker_update(pc98_mb_t *d);
 void     pc98_system_ppi_install_io(pc98_mb_t *d);
 void     pc98_ppi_reset(pc98_mb_t *d);
 void     pc98_ppi_init(pc98_mb_t *d);
@@ -182,12 +180,5 @@ void     pc98_sdip_save(const pc98_mb_t *d);
 void     pc98_sdip_install_io(pc98_mb_t *d);
 void     pc98_switches_init(pc98_mb_t *d);
 void     pc98_switches_changed(pc98_mb_t *d);
-
-/* pc98_timer.c */
-void     pc98_pit_reclock(pc98_mb_t *d);
-void     pc98_pit_reset(pc98_mb_t *d);
-void     pc98_pit_install_io(pc98_mb_t *d);
-void     pc98_pit_init(pc98_mb_t *d);
-void     pc98_pit_close(void);
 
 #endif
