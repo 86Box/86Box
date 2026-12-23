@@ -71,6 +71,7 @@ void timer_stop(pc_timer_t *timer) { if (pending_timer == timer) pending_timer =
 
 int hdd_image_flush(int id) { return id == 0; }
 int hdd_image_load(int id) { return id == 0; }
+int hdd_image_load_ex(int id, UNUSED(uint32_t flags)) { return hdd_image_load(id); }
 void hdd_image_close(int id) { if (id != 0) abort(); }
 uint32_t hdd_image_get_last_sector(int id) { if (id != 0) abort(); return 15; }
 
