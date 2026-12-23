@@ -158,8 +158,10 @@ machine_pc9801vx_init(const machine_t *model)
 
     /* The chipset's ROM windows go below the video and onboard IDE mappings. */
     nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9801vx_chipset_device);
-    void       *video   = device_add(model->vid_device);
-    if (!chipset || !video)
+    if (!chipset)
+        return 0;
+    void *video = device_add(model->vid_device);
+    if (!video)
         return 0;
     nec_pc98_attach_video(chipset, video);
     device_add_params(&pc9801vx_motherboard_device, chipset);
@@ -239,8 +241,10 @@ machine_pc9801da_init(const machine_t *model)
 
     /* The chipset's ROM windows go below the video and onboard IDE mappings. */
     nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9801da_chipset_device);
-    void       *video   = device_add(model->vid_device);
-    if (!chipset || !video)
+    if (!chipset)
+        return 0;
+    void *video = device_add(model->vid_device);
+    if (!video)
         return 0;
     nec_pc98_attach_video(chipset, video);
     void *motherboard = device_add_params(&pc9801da_motherboard_device, chipset);
@@ -333,8 +337,10 @@ machine_pc9801bx4_init(const machine_t *model)
 
     /* The chipset's ROM windows go below the video and onboard IDE mappings. */
     nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9801bx4_chipset_device);
-    void       *video   = device_add(model->vid_device);
-    if (!chipset || !video)
+    if (!chipset)
+        return 0;
+    void *video = device_add(model->vid_device);
+    if (!video)
         return 0;
     nec_pc98_attach_video(chipset, video);
     device_add_params(&pc9801bx4_motherboard_device, chipset);
@@ -413,8 +419,10 @@ machine_pc9821xe10_init(const machine_t *model)
 
     /* The chipset's ROM windows go below the video and onboard IDE mappings. */
     nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9821xe10_chipset_device);
-    void       *video   = device_add(model->vid_device);
-    if (!chipset || !video)
+    if (!chipset)
+        return 0;
+    void *video = device_add(model->vid_device);
+    if (!video)
         return 0;
     nec_pc98_attach_video(chipset, video);
     device_add_params(&pc9821xe10_motherboard_device, chipset);

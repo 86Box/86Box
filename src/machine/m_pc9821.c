@@ -77,8 +77,10 @@ machine_pc9821ap2_init(const machine_t *model)
 
     /* The chipset's ROM windows go below the video and onboard IDE mappings. */
     nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9821ap2_chipset_device);
-    void       *video   = device_add(model->vid_device);
-    if (!chipset || !video)
+    if (!chipset)
+        return 0;
+    void *video = device_add(model->vid_device);
+    if (!video)
         return 0;
     nec_pc98_attach_video(chipset, video);
     device_add_params(&pc9821ap2_motherboard_device, chipset);
@@ -189,8 +191,10 @@ machine_pc9821an_init(const machine_t *model)
 
     /* The chipset's ROM windows go below the video and onboard IDE mappings. */
     nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9821an_chipset_device);
-    void       *video   = device_add(model->vid_device);
-    if (!chipset || !video)
+    if (!chipset)
+        return 0;
+    void *video = device_add(model->vid_device);
+    if (!video)
         return 0;
     nec_pc98_attach_video(chipset, video);
     device_add_params(&pc9821an_motherboard_device, chipset);
