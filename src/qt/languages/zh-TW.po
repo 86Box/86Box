@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-23 02:50+0000\n"
+"PO-Revision-Date: 2026-12-23 02:56+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -6676,7 +6676,7 @@ msgid "Packet RAM"
 msgstr "封包記憶體"
 
 msgid "When \"None\" is selected, the network card will not be used."
-msgstr "當 \"無\" 被選取時，不使用讓網路卡。"
+msgstr "當 \"無\" 被選定時，不使用此網路卡。"
 
 msgid "ECC"
 msgstr "ECC"
