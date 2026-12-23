@@ -8,7 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { ST412, ST225, ST251, M4020, M8425 };
 enum { POWER_UP, HOME, IDLE, BUFFER, TRAVEL, SETTLE };
 struct mfm_profile {
     const char *name, *filename;
@@ -17,11 +16,11 @@ struct mfm_profile {
     double adjacent, average, maximum; /* ms including settle */
 };
 static const struct mfm_profile models[] = {
-    {"seagate-st412", "ST412.bin",2048,0x41a3ef1f,ST412,306,4,660,18,85,205},
-    {"seagate-st225", "ST225-reconstructed.bin",2048,0xc5571f55,ST225,615,4,40,20,65,150},
-    {"seagate-st251", "ST251.bin",4096,0x6c517982,ST251,820,6,0,8,40,95},
-    {"miniscribe-4020","40216-12_2516.BIN",2048,0x85986443,M4020,480,4,0,18,120,310},
-    {"miniscribe-8425",NULL,0,0,M8425,615,4,0,15,68,152}
+    {"seagate-st412", "ST412.bin",2048,0x41a3ef1f,PS_MFM_ST412,306,4,660,18,85,205},
+    {"seagate-st225", "ST225-reconstructed.bin",2048,0xc5571f55,PS_MFM_ST225,615,4,40,20,65,150},
+    {"seagate-st251", "ST251.bin",4096,0x6c517982,PS_MFM_ST251,820,6,0,8,40,95},
+    {"miniscribe-4020","40216-12_2516.BIN",2048,0x85986443,PS_MFM_M4020,480,4,0,18,120,310},
+    {"miniscribe-8425",NULL,0,0,PS_MFM_M8425,615,4,0,15,68,152}
 };
 
 static unsigned track(const ps_drive *d,double mm)
@@ -31,11 +30,16 @@ static unsigned track(const ps_drive *d,double mm)
 
 void ps_mfm_init(ps_drive *d)
 {
-    if (d->c.kind!=PS_ST506 || !d->c.profile) return;
+    if (d->c.kind!=PS_ST506 || !d->mfm_controller) return;
     ps_mfm *m=&d->mfm;
-    const char *name=ps_profile_name(d->c.profile);
-    for (unsigned i=0;i<sizeof(models)/sizeof(*models);i++)
-        if (!strcmp(name,models[i].name)) m->spec=&models[i];
+    for (unsigned i=0;i<sizeof(models)/sizeof(*models);i++) {
+        if (d->mfm_controller!=models[i].type) continue;
+        /* Edited geometry may no longer fit the controller's cylinder range. */
+        if (d->audio.has_custom_voice && track(d,d->c.inner_mm)+1!=models[i].tracks)
+            return;
+        m->spec=&models[i];
+        break;
+    }
     if (!m->spec) return;
     m->io.rate=d->c.sample_rate;
     m->io.cylinders=m->spec->tracks;
@@ -84,7 +88,7 @@ int ps_mfm_load(ps_drive *d,const uint8_t *rom,uint32_t length)
         for (int k=0;k<8;k++) crc=(crc>>1)^(crc&1 ? 0xedb88320u : 0);
     }
     if (~crc!=p->crc) return 0;
-    if (p->type==M4020) m->mini=mini_fw_create(p->name,rom,length);
+    if (p->type==PS_MFM_M4020) m->mini=mini_fw_create(p->name,rom,length);
     else m->seagate=mfm_fw_create(p->name,rom,length);
     return m->mini || m->seagate;
 }
@@ -189,7 +193,7 @@ static void controller(ps_drive *d,unsigned goal,int native)
             }
             if (m->delay<=0 && track(d,d->step_pos)>0) {
                 pulse(d,-1,1);
-                m->delay+=p->type==ST412 ? .003 : .0006;
+                m->delay+=p->type==PS_MFM_ST412 ? .003 : .0006;
             }
             if (io->track_zero && m->since_phase>.015) {
                 m->ready=1;
@@ -207,13 +211,13 @@ static void controller(ps_drive *d,unsigned goal,int native)
         io->inward=m->direction>0;
         m->host_steps++;
         if (--m->remaining) {
-            double period=!native ? .00005 : p->type==ST225 ? .000020 :
-                          p->type==ST251 ? .000035 : .00005;
-            if (p->type==ST412) period=fmax(period,ceil(.000025/d->dt)*d->dt);
+            double period=!native ? .00005 : p->type==PS_MFM_ST225 ? .000020 :
+                          p->type==PS_MFM_ST251 ? .000035 : .00005;
+            if (p->type==PS_MFM_ST412) period=fmax(period,ceil(.000025/d->dt)*d->dt);
             m->delay+=fmax(period,d->dt);
         }
         else {
-            m->delay+=p->type==ST251 ? .00007 : .00025;
+            m->delay+=p->type==PS_MFM_ST251 ? .00007 : .00025;
             m->remaining=m->total;
             m->stage=TRAVEL;
         }
@@ -223,7 +227,7 @@ static void controller(ps_drive *d,unsigned goal,int native)
     } else if (m->stage==TRAVEL && m->delay<=0) {
         pulse(d,m->direction,1);
         if (!--m->remaining) {
-            m->delay+=p->adjacent*.001-.002-(p->type==ST251 ? .00007 : .00025);
+            m->delay+=p->adjacent*.001-.002-(p->type==PS_MFM_ST251 ? .00007 : .00025);
             m->stage=SETTLE;
         } else {
             unsigned k=m->total-m->remaining-1;
@@ -264,7 +268,7 @@ void ps_mfm_tick(ps_drive *d,double dest)
     io->rpm=s->rpm;
     io->index=m->index_time>0;
     m->index_time-=d->dt;
-    io->at_speed=fabs(s->rpm-s->target_rpm)<(m->spec->type==ST251?.005:.01)*s->target_rpm;
+    io->at_speed=fabs(s->rpm-s->target_rpm)<(m->spec->type==PS_MFM_ST251?.005:.01)*s->target_rpm;
     io->cylinder=track(d,s->radius);
     io->target=track(d,dest);
     io->track_zero=s->track_zero=!io->cylinder && !(s->faults&PS_FAULT_TRK0);
@@ -275,7 +279,7 @@ void ps_mfm_tick(ps_drive *d,double dest)
     io->step=0;
     io->motion=0;
     int native=(m->seagate||m->mini) && !m->fallback;
-    if (!native) io->bipolar=m->spec->type==ST225 && s->revolutions-m->start_turn<41;
+    if (!native) io->bipolar=m->spec->type==PS_MFM_ST225 && s->revolutions-m->start_turn<41;
     if (native && (io->status || io->fault || (m->stage!=IDLE && m->age>m->deadline))) {
         m->fallback=1;
         io->bipolar=0;

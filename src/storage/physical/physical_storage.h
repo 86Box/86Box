@@ -18,7 +18,7 @@
 extern "C" {
 #endif
 
-#define PS_ABI_VERSION 5u
+#define PS_ABI_VERSION 6u
 enum ps_kind { PS_FLOPPY_35, PS_FLOPPY_525, PS_HDD, PS_ST506, PS_ZIP, PS_MO, PS_CD, PS_DVD, PS_KIND_COUNT };
 enum ps_fidelity { PS_REALTIME, PS_DETAILED };
 enum ps_fault { PS_FAULT_BEARING=1, PS_FAULT_RUB=2, PS_FAULT_STALL=4, PS_FAULT_SUPPLY=8, PS_FAULT_TRACKING=16, PS_FAULT_TRK0=32, PS_FAULT_FOCUS=64 };
@@ -131,6 +131,13 @@ PS_API int ps_defaults(ps_config *config, uint32_t kind, uint32_t rate);
 /* Enumerate with IDs 1,2,... until NULL. Persist the name, not the index. */
 PS_API const char *ps_profile_name(uint32_t id);
 PS_API int ps_profile_config(ps_config *config, const char *name, uint32_t rate);
+/* Stable values in .voice files. The drive controller is independent
+ * of the user-visible voice ID and of the spindle brake circuit. */
+enum ps_mfm_controller {
+    PS_MFM_GENERIC = 0, PS_MFM_ST412, PS_MFM_ST225, PS_MFM_ST251,
+    PS_MFM_M4020, PS_MFM_M8425, PS_MFM_CONTROLLER_COUNT
+};
+
 /* Custom acoustic voice parameters. Use ps_profile_voice() to inspect any
  * built-in profile or generic-* family, then ps_set_voice() on a drive. */
 typedef struct ps_voice_spec {
@@ -142,6 +149,8 @@ typedef struct ps_voice_spec {
     double motor, surface, step, slide;
     int32_t soft_carriage, index_recal, single_hall;
     int32_t quick_tray, slim_start;
+    int32_t self_bias; /* Spindle drivers self-bias from back EMF on power loss. */
+    uint32_t mfm_controller; /* enum ps_mfm_controller */
 } ps_voice_spec;
 PS_API int ps_profile_voice(const char *name, ps_voice_spec *out);
 PS_API int ps_set_voice(ps_drive *drive, const ps_voice_spec *spec);

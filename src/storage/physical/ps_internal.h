@@ -119,6 +119,7 @@ struct ps_drive {
     int index_recal, homed, second_half, commutation_sector;
     double incoming_current, outgoing_current, sensed_speed;
     int single_hall, self_bias, parked_winding;
+    uint32_t mfm_controller;
     double brake_ohms, brake_limit;
     double driver_bias;
     double cage_ratio, spin_ratio, previous_phase;
