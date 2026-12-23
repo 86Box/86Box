@@ -14,7 +14,7 @@ function(add_pc98_floppy_test name source)
     if(NOT DEFINED PC98_BOARD_SOURCE)
         target_sources(${target} PRIVATE
             ../../../src/device/pc98_board.c
-            ../../../src/device/pc98_bx4.c
+            ../../../src/device/pc98_bx4_xe10.c
             ../../../src/device/pc98_dma.c
             ../../../src/device/pc98_ppi.c
             ../../../src/device/pc98_rtc.c

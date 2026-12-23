@@ -228,7 +228,7 @@ void pc98_hexdump(const char *tag, uint32_t addr, unsigned count);
 void     pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv);
 void     pc98_install_io(pc98_mb_t *d);
 
-/* pc98_bx4.c */
+/* pc98_bx4_xe10.c */
 void     pc98_bx4_install_io(pc98_mb_t *d);
 void     pc98_bx4_reset(pc98_mb_t *d);
 void     pc98_bx4_close(const pc98_mb_t *d);

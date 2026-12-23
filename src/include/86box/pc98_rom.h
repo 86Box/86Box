@@ -61,7 +61,7 @@ enum {
     PC98_FEAT_KBD_119        = 1 << 9,  /* PC-9801-119 keyboard */
     PC98_FEAT_SIMM           = 1 << 10, /* DRAM row registers, sized by the ITF */
     PC98_FEAT_BX4_XE10_BOARD = 1 << 11  /* registers seen only on the PC-9801BX4 and PC-9821Xe10
-                                         * board (pc98_bx4.c), and its power-on values */
+                                         * board (pc98_bx4_xe10.c), and its power-on values */
 };
 
 static inline int
