@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-22 16:05+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"PO-Revision-Date: 2026-12-23 02:50+0000\n"
+"Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
 "Language: zh-TW\n"
@@ -2023,18 +2023,18 @@ msgstr "關閉電源"
 
 msgid "%n running"
 msgid_plural "%n running"
-msgstr[0] "%n 台執行中"
+msgstr[0] "%n 部執行中"
 
 msgid "%n paused"
 msgid_plural "%n paused"
-msgstr[0] "%n 台已暫停"
+msgstr[0] "%n 部已暫停"
 
 msgid "%n waiting"
 msgid_plural "%n waiting"
-msgstr[0] "%n 台等待中"
+msgstr[0] "%n 部等待中"
 
 msgid "%1 total"
-msgstr "總計 %1 台"
+msgstr "總計 %1 部"
 
 msgid "VMs: %1"
 msgstr "虛擬機器: %1"
@@ -2662,7 +2662,7 @@ msgid "Expansion bus devices"
 msgstr "擴充匯流排裝置"
 
 msgid "&Expansion bus devices…"
-msgstr "擴充匯流排裝置 (&E)…"
+msgstr "擴充匯流排裝置(&E)…"
 
 msgid "Download file"
 msgstr "下載檔案"
@@ -5809,13 +5809,13 @@ msgid "PPP payload compression"
 msgstr "PPP 負載壓縮"
 
 msgid "Prefer Stac LZS Extended to MPPC"
-msgstr "Stac LZS 擴展優先於 MPPC"
+msgstr "Stac LZS 延伸優先於 MPPC"
 
 msgid "Prefer MPPC to Stac LZS Extended"
-msgstr "MPPC 優先於 Stac LZS 擴展"
+msgstr "MPPC 優先於 Stac LZS 延伸"
 
 msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
-msgstr "Predictor Type 1 優先於 Stac LZS 擴展 / MPPC"
+msgstr "Predictor Type 1 優先於 Stac LZS 延伸 / MPPC"
 
 msgid "CCP negotiation mode"
 msgstr "CCP 協商模式"
