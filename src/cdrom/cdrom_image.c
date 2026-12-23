@@ -1015,6 +1015,7 @@ image_process(cd_image_t *img)
                 if (ci->type == INDEX_NONE) {
                     if (ft->idx[1].type == INDEX_NORMAL) {
                         ci->type       = INDEX_NORMAL;
+                        ci->file       = ft->idx[1].file;
                         ci->file_start = ft->idx[1].file_start - 150ULL;
                     } else {
                         ci->type       = INDEX_ZERO;
