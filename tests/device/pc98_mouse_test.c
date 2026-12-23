@@ -99,7 +99,7 @@ device_get_instance(void)
     return 1;
 }
 int
-machine_has_bus(int index, uint64_t bus)
+machine_has_bus(int index, uintptr_t bus)
 {
     (void) index;
     (void) bus;
