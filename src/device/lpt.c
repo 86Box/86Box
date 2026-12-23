@@ -66,8 +66,15 @@ lpt_char_update_control(lpt_t *dev, uint32_t flags)
 }
 
 static void
-lpt_char_pti_mode(lpt_t *dev, uint8_t mode)
+lpt_char_pti_mode(lpt_t *dev, uint8_t mode, int latch)
 {
+    /* The 8-bit modes are only entered by pulsing nInit low. Without that pulse, the
+       software is just reading the cable ID, which must not disturb the other end. */
+    if (((mode & 0xed) == 0xe1) && !latch) {
+        dev->char_pti_readout = (mode == 0xe1) ? 0xa : ((mode == 0xe3) ? 0x1 : 0xf);
+        return;
+    }
+
     dev->char_pti_mode    = mode;
     dev->char_pti_readout = 0xf; /* values are unknown but required for cable detection */
     switch (mode) {
@@ -127,7 +134,7 @@ lpt_char_write_data(uint8_t val, void *priv)
 
     if ((dev->char_port.chardev.flags & CHAR_LPT_PTI) && ((dev->ctrl & 0x0f) == 0x0e)) {
         /* PTI command mode. (SelectIn|nInit|autofd) */
-        lpt_char_pti_mode(dev, val);
+        lpt_char_pti_mode(dev, val, 0);
     } else if (((dev->char_pti_mode & 0xed) == 0xe1) && (dev->ctrl & 0x08)) {
         /* PTI bidirectional/ECP modes: stop sending status updates until the receiver
            is set up (SelectIn goes low). This ensures the status we've sent upon
@@ -306,7 +313,7 @@ lpt_char_write_ctrl(uint8_t val, void *priv)
     dev->char_spin_count = 0;
 
     if ((dev->char_port.chardev.flags & CHAR_LPT_PTI) && ((val & 0x0f) == 0x0e)) { /* PTI command mode (SelectIn|nInit|autofd) */
-        lpt_char_pti_mode(dev, dev->dat);
+        lpt_char_pti_mode(dev, dev->dat, (dev->ctrl & 0x0f) == 0x0a);
     } else if ((dev->char_pti_mode & 0xef) == 0xe1) { /* PTI bidirectional modes */
         /* Tell the other end to begin bidirectional transfer (Select|!nBusy) once SelectIn goes low. */
         if ((dev->ctrl & 0x08) && !(val & 0x08)) {
