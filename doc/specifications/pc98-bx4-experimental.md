@@ -312,15 +312,15 @@ The ITF's BIOS shadow, cache test and DRAM sizing as modelled:
   (with direct `exec` backing required for 386/486 paging such as `EMM386`)
   stays active across reboots. Even when SRAM/row registers mismatch the
   configured RAM size, `ram_high_mapping` remains enabled over the fixed
-  bottom DRAM (`0x00100000` to `simm_fixed`), while `simm_map` covers only
-  `simm_fixed` to 256 MiB. The installed RAM is laid out as power-of-two banks
+  bottom DRAM (`0x00100000` to `simm->fixed`), while `simm->map` covers only
+  `simm->fixed` to 256 MiB. The installed RAM is laid out as power-of-two banks
   of up to 16 MiB, because the configuration does not describe the SIMMs. The
   A0000h-FFFFFh RAM is not remapped to the top, so POST reports installed
   memory less 1 MiB (`640KB + 7168KB` with 8 MiB), and from 16 MiB up less a
   further 1 MiB for the 15-16 MiB system space (`640KB +14336KB` with 16 MiB,
   `640KB + 63488KB` with 64 MiB). The ITF's alias test writes at a row's start
   + 2, 4, 8 and 16 MiB while the row ends at FEh, so the decoding mapping
-  covers `simm_fixed` to 256 MiB; with 64 MiB the top row starts at 48 MiB
+  covers `simm->fixed` to 256 MiB; with 64 MiB the top row starts at 48 MiB
   and its 16 MiB probe lands at 64 MiB.
 * Newly wired BX4/Xe10 and shared 486 ports:
   * **0411h/0413h** (motherboard configurator): index `00h` emits the 4-step

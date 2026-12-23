@@ -111,9 +111,9 @@ struct nec_pc98_t {
  *
  * So 0461h selects the window bank as (value & FEh) << 16, with 08h the
  * identity mapping, and 053Dh bit 1 shows the RAM at E8000h-FFFFFh in place of
- * the BIOS ROM whenever 043Dh selects the normal BIOS.  The other 053Dh bits
- * (2, 4, 6) are stored but not modelled.  The RAM is kept apart from the
- * 384 KiB hole backing that 86Box remaps to the top of memory.
+ * the BIOS ROM whenever 043Dh selects the normal BIOS.  The BX4's other
+ * 053Dh bits (2, 4, 6) are stored but not modelled.  The RAM is kept apart
+ * from the 384 KiB hole backing that 86Box remaps to the top of memory.
  */
 #define PC98_SHADOW_BASE       0x000c0000u
 #define PC98_SHADOW_SIZE       0x00040000u
