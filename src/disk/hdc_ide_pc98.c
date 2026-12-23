@@ -572,7 +572,7 @@ pc98_ide_reset(void *priv)
 /* The interface in use, for pc98_ide_restart(). */
 static pc98_ide_t *pc98_ide_cur;
 
-/* A restart through port F0h with SHUT0 set (m_pc98.c), as Windows 95's
+/* A restart through port F0h with SHUT0 set (pc98_board.c), as Windows 95's
    "restart the computer" does: the drives come back from a hardware reset.
    The IDE BIOS probes each drive at POST before it resets one (flash bank 3
    + 0D39h..0DA6h): it waits for BSY to clear, then takes a drive only if

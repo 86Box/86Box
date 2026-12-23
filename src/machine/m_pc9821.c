@@ -3,7 +3,7 @@
  *
  * This file carries the machine configuration table, the public device
  * descriptor and the machine entry point. The shared PC-9801 motherboard
- * implementation lives in m_pc98.c.
+ * initialization lives in m_pc98.c.
  */
 #include <stdint.h>
 #include <string.h>

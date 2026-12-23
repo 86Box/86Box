@@ -8,6 +8,9 @@ endif()
 add_executable(pc98_graphics_tests
     ../pc98_graphics_test.c
     ../../../src/video/vid_pc98_core.c
+    ../../../src/video/vid_pc98_cg.c
+    ../../../src/video/vid_egc.c
+    ../../../src/video/vid_pegc.c
     ../../../src/video/vid_upd7220.c
 )
 target_include_directories(pc98_graphics_tests PRIVATE ../../../src/include)

@@ -1,5 +1,5 @@
 /* Exercise production PC-98 keyboard, mouse, PIC and printer with host services mocked. */
-#include "../../src/machine/m_pc98.c"
+#include "../pc98_board_test.h"
 #include "../../src/device/keyboard_pc98x1.c"
 #include "../../src/pic.c"
 #include "../pc98_pic_stubs.h"
