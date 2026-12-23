@@ -299,7 +299,7 @@ readmemb_fetch(uint32_t s, uint32_t a)
 /* A null selector also leaves base 0xffffffff (loadseg()), which the access
    reads anyway: the mark is read only for a segment with that base, which a
    descriptor can hold too */
-#define SEG_IS_NULL(seg) (((seg)->base == 0xffffffff) && (seg)->null_sel)
+#define SEG_IS_NULL(seg) (((seg)->base == 0xffffffff) && ((seg)->checked & SEG_CHECKED_NULL))
 
 #define SEG_CHECK_READ(seg)                  \
     do {                                     \

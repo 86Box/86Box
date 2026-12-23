@@ -830,7 +830,7 @@ rep_writeback(codeblock_t *block, int is_stos, int a32)
 }
 
 /*Sets the slow flag if the segment at base_reg + offset has the base of a
-  null selector (FFFFFFFFh: the interpreter's null_sel check decides) or
+  null selector (FFFFFFFFh: the interpreter's SEG_CHECKED_NULL check decides) or
   would fail its not-present check, and for the segment written
   its writability check (SEG_NOT_WRITABLE: writable bit clear, or a code segment
   in protected mode), using W2 = (msw & 1) && !(eflags & VM)*/
@@ -1406,14 +1406,13 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
     host_arm64_CMPX_REG(block, REG_X2, REG_X3);
     miss[nr_miss++] = host_arm64_BNE_SHORT_(block);
 
-    /*The segment register, checked = 0, null_sel = 0*/
+    /*The segment register, checked = 0 (not null)*/
     host_arm64_LDP_IMM_X(block, REG_X2, REG_X3, REG_X1, LOAD_SEG_ENTRY(image));
     host_arm64_LDR_IMM_W(block, REG_W4, REG_X1, LOAD_SEG_ENTRY(image) + 16);
     host_arm64_ADDX_IMM(block, REG_X5, REG_CPUSTATE, seg_offset);
     host_arm64_STP_IMM_X(block, REG_X2, REG_X3, REG_X5, 0);
     host_arm64_STR_IMM_W(block, REG_W4, REG_X5, 16);
     host_arm64_STR_IMM_W(block, REG_WZR, REG_X5, (int) offsetof(x86seg, checked));
-    host_arm64_STR_IMM_W(block, REG_WZR, REG_X5, (int) offsetof(x86seg, null_sel));
 
     /*cpu_cur_status as seg_load_status() leaves it*/
     host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &cpu_cur_status);
@@ -1469,7 +1468,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
 
     if (null_sel) {
         /*loadseg()'s null selector branch: the selector, access 80h, ar_high
-          10h, base FFFFFFFFh, checked = 0 and null_sel = 1 (every access
+          10h, base FFFFFFFFh, checked = SEG_CHECKED_NULL (every access
           through it faults), the limits kept; DS and ES lose their flat and
           wide bits. A null SS is #GP(0), from loadseg()*/
         host_arm64_short_branch_set_offset(null_sel, &block_write_data[block_pos]);
@@ -1479,9 +1478,8 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
         host_arm64_STR_IMM_W(block, REG_W2, REG_X5, (int) offsetof(x86seg, access));
         host_arm64_mov_imm(block, REG_W3, 0xffffffff);
         host_arm64_STR_IMM_W(block, REG_W3, REG_X5, (int) offsetof(x86seg, base));
-        host_arm64_STR_IMM_W(block, REG_WZR, REG_X5, (int) offsetof(x86seg, checked));
-        host_arm64_MOVZ_IMM(block, REG_W3, 1);
-        host_arm64_STR_IMM_W(block, REG_W3, REG_X5, (int) offsetof(x86seg, null_sel));
+        host_arm64_MOVZ_IMM(block, REG_W3, SEG_CHECKED_NULL);
+        host_arm64_STR_IMM_W(block, REG_W3, REG_X5, (int) offsetof(x86seg, checked));
         if ((seg == &cpu_state.seg_ds) || (seg == &cpu_state.seg_es)) {
             host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &cpu_cur_status);
             host_arm64_LDRH_IMM(block, REG_W7, REG_X6, 0);

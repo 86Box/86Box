@@ -95,11 +95,16 @@ typedef struct {
     uint16_t seg;
     uint32_t limit_low;
     uint32_t limit_high;
-    int      checked;  /*Non-zero if selector is known to be valid*/
-    uint32_t null_sel; /*Loaded with a null selector: every access is #GP(0).
-                         The base is then 0xffffffff, which the recompiled
-                         code compares first: a descriptor can hold it too*/
+    int      checked; /*Bits 0-1: non-zero if selector is known to be valid.
+                        SEG_CHECKED_NULL: loaded with a null selector*/
 } x86seg;
+
+/*In x86seg.checked: the segment was loaded with a null selector, and every
+  access through it is #GP(0). Its base is then 0xffffffff, which the checks
+  compare first: a descriptor can hold that base too. Kept apart from the
+  validity bits, which only bits 0-1 hold*/
+#define SEG_CHECKED_NULL  4
+#define SEG_CHECKED_VALID 3
 
 typedef union {
     uint64_t q;

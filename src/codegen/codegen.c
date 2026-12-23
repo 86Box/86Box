@@ -146,14 +146,14 @@ codegen_generate_reset(void)
 }
 
 /*A base of 0xffffffff is what a null selector leaves (loadseg()), and also
-  what a descriptor can hold: a block that reads it goes to null_sel, with
+  what a descriptor can hold: a block that reads it goes to SEG_CHECKED_NULL, with
   the fault raised as SEG_CHECK_READ and SEG_CHECK_WRITE raise it*/
 static uint32_t
 codegen_seg_null_gpf(uint32_t seg_nr)
 {
     static x86seg *const segs[4] = { &cpu_state.seg_ds, &cpu_state.seg_es, &cpu_state.seg_fs, &cpu_state.seg_gs };
 
-    if (segs[seg_nr & 3]->null_sel) {
+    if (segs[seg_nr & 3]->checked & SEG_CHECKED_NULL) {
         x86gpf("Segment null", 0);
         return 1;
     }
@@ -198,7 +198,7 @@ codegen_check_seg_read(UNUSED(codeblock_t *block), ir_data_t *ir, x86seg *seg)
         uop_CMP_IMM_JZ(ir, IREG_temp3, 0x08, codegen_gpf_rout);
         return;
     }
-    if (seg->checked)
+    if (seg->checked & SEG_CHECKED_VALID)
         return;
     if (seg == &cpu_state.seg_ds && codegen_flat_ds && !(cpu_cur_status & CPU_STATUS_NOTFLATDS))
         return;
@@ -210,7 +210,7 @@ codegen_check_seg_read(UNUSED(codeblock_t *block), ir_data_t *ir, x86seg *seg)
 
     codegen_check_seg_null(ir, seg);
 
-    seg->checked = 1;
+    seg->checked = (seg->checked & SEG_CHECKED_NULL) | 1;
 }
 /*Writable data only: a code segment (CS above all) or read-only data is
   #GP(0), as in the interpreter's CHECK_WRITE. Checked at run time, since
@@ -243,18 +243,18 @@ codegen_check_seg_write(UNUSED(codeblock_t *block), ir_data_t *ir, x86seg *seg)
         return;
     }
     /*checked: 1 = null selector ruled out, 2 = writable too*/
-    if (seg->checked == 2)
+    if ((seg->checked & SEG_CHECKED_VALID) == 2)
         return;
     /*A wide DS is writable data, so neither null nor read-only
       (CPU_STATUS_NOTWIDEDS)*/
     if (seg == &cpu_state.seg_ds && codegen_wide_ds && !(cpu_cur_status & CPU_STATUS_NOTWIDEDS))
         return;
-    if (!seg->checked && !(seg == &cpu_state.seg_ds && codegen_flat_ds && !(cpu_cur_status & CPU_STATUS_NOTFLATDS)) && !(seg == &cpu_state.seg_es && codegen_flat_es && !(cpu_cur_status & CPU_STATUS_NOTFLATES)))
+    if (!(seg->checked & SEG_CHECKED_VALID) && !(seg == &cpu_state.seg_ds && codegen_flat_ds && !(cpu_cur_status & CPU_STATUS_NOTFLATDS)) && !(seg == &cpu_state.seg_es && codegen_flat_es && !(cpu_cur_status & CPU_STATUS_NOTFLATES)))
         codegen_check_seg_null(ir, seg);
 
     codegen_check_seg_writable(ir, seg);
 
-    seg->checked = 2;
+    seg->checked = (seg->checked & SEG_CHECKED_NULL) | 2;
 }
 
 /* fetchdat holds the ModR/M and the byte after it, and no more after a 0F

@@ -1058,7 +1058,7 @@ rx_min(codeblock_t *block)
 }
 
 /*Sets RX_SLOW if the segment at [base + disp] has the base of a null
-  selector (FFFFFFFFh: the interpreter's null_sel check decides) or would
+  selector (FFFFFFFFh: the interpreter's SEG_CHECKED_NULL check decides) or would
   fail its not-present check, and for the segment written its
   writability check (SEG_NOT_WRITABLE: writable bit clear, or a code segment
   in protected mode), using EDX = (msw & 1) && !(eflags & VM)*/
@@ -1626,7 +1626,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
     rx_rm(block, 0, 1, 0x3b, REG_R9, REG_R8, LOAD_SEG_ENTRY(desc));
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
 
-    /*The segment register, checked = 0, null_sel = 0*/
+    /*The segment register, checked = 0 (not null)*/
     rx_rm(block, 0, 1, 0x8b, REG_R9, REG_R8, LOAD_SEG_ENTRY(image));
     rx_rm(block, 0, 1, 0x8b, REG_R10, REG_R8, LOAD_SEG_ENTRY(image) + 8);
     rx_rm(block, 0, 0, 0x8b, REG_R11, REG_R8, LOAD_SEG_ENTRY(image) + 16);
@@ -1635,7 +1635,6 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
     rx_rm(block, 0, 0, 0x89, REG_R11, REG_RBP, seg_disp + 16);
     rx_rr(block, 0, 0, 0x31, REG_R11, REG_R11);
     rx_rm(block, 0, 0, 0x89, REG_R11, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, checked));
-    rx_rm(block, 0, 0, 0x89, REG_R11, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, null_sel));
 
     /*cpu_cur_status as seg_load_status() leaves it*/
     rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &cpu_cur_status);
@@ -1699,7 +1698,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
 
     if (null_sel) {
         /*loadseg()'s null selector branch: the selector, access 80h, ar_high
-          10h, base FFFFFFFFh, checked = 0 and null_sel = 1 (every access
+          10h, base FFFFFFFFh, checked = SEG_CHECKED_NULL (every access
           through it faults), the limits kept; DS and ES lose their flat and
           wide bits. A null SS is #GP(0), from loadseg()*/
         rx_patch(null_sel, rx_here());
@@ -1709,10 +1708,9 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
         rx_rm(block, 0, 0, 0x89, REG_RAX, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, access));
         rx_mov_ri(block, REG_RAX, 0xffffffff);
         rx_rm(block, 0, 0, 0x89, REG_RAX, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, base));
-        rx_rr(block, 0, 0, 0x31, REG_RAX, REG_RAX);
-        rx_rm(block, 0, 0, 0x89, REG_RAX, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, checked));
-        rx_mov_ri(block, REG_R11, 1); /*EAX stays 0, the routine's result*/
-        rx_rm(block, 0, 0, 0x89, REG_R11, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, null_sel));
+        rx_rr(block, 0, 0, 0x31, REG_RAX, REG_RAX); /*EAX = 0, the routine's result*/
+        rx_mov_ri(block, REG_R11, SEG_CHECKED_NULL);
+        rx_rm(block, 0, 0, 0x89, REG_R11, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, checked));
         if ((seg == &cpu_state.seg_ds) || (seg == &cpu_state.seg_es)) {
             rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &cpu_cur_status);
             rx_rm(block, 0, 0, 0x0fb7, REG_R10, REG_R9, 0);

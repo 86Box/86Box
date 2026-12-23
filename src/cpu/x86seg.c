@@ -198,8 +198,7 @@ null_data_seg(x86seg *s)
     s->access   = 0x80;
     s->ar_high  = 0x10;
     s->base     = -1;
-    s->checked  = 0;
-    s->null_sel = 1;
+    s->checked  = SEG_CHECKED_NULL;
     if (s == &cpu_state.seg_ds)
         cpu_cur_status |= CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS;
     if (s == &cpu_state.seg_es)
@@ -391,7 +390,6 @@ seg_load_fields(x86seg *s, uint16_t word0, uint16_t word1, uint16_t word2, uint1
     s->access   = word2 >> 8;
     s->ar_high  = word3 & 0xff;
     s->checked  = 0;
-    s->null_sel = 0;
 
     if (((word2 & 0x1800) != 0x1000) || !(word2 & (1 << 10))) {
         /* Expand-down */
@@ -438,7 +436,6 @@ do_seg_v86_init(x86seg *s)
     s->limit_low  = 0;
     s->limit_high = 0xffff;
     s->checked    = 1;
-    s->null_sel   = 0;
 }
 
 static void
@@ -522,8 +519,7 @@ loadseg(uint16_t seg, x86seg *s)
             s->access   = 0x80;
             s->ar_high  = 0x10;
             s->base     = -1;
-            s->checked  = 0;
-            s->null_sel = 1;
+            s->checked  = SEG_CHECKED_NULL;
             if (s == &cpu_state.seg_ds)
                 cpu_cur_status |= CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS;
             if (s == &cpu_state.seg_es)
@@ -632,7 +628,6 @@ loadseg(uint16_t seg, x86seg *s)
         s->base     = seg << 4;
         s->seg      = seg;
         s->checked  = 1;
-        s->null_sel = 0;
         /* In V86 mode every segment load also resets the limit to 64K, unlike
            real mode where the cached limit is kept. Otherwise a task switch
            into a V86 task inherits stale protected-mode limits. */
