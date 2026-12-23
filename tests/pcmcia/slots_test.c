@@ -60,6 +60,8 @@ static int  controllers;
 int         pcmcia_controller_present(void) { return controllers > 0; }
 /* The sockets the controllers have: 4 with a second one (a docking station's). */
 static int  sockets = 2;
+/* A CardBus controller owns the second pair only (the docked 380D's PCI1131). */
+int         pcmcia_socket_is_cardbus(int socket) { return (socket >= 2) && (sockets > 2); }
 int         pcmcia_socket_count(void) { return sockets; }
 static void *controller_init(UNUSED(const device_t *info)) { controllers++; return &controllers; }
 const device_t pcic_pd6722_device = { .name = "PD6722", .internal_name = "pcic_pd6722", .init = controller_init };
@@ -234,6 +236,20 @@ main(void)
     pcmcia_request_card(3, 2);
     poll(1);
     CHECK((live[3] == 2) && (opened[3] == 1), "a card into D goes in at once");
+
+    /* A CardBus card (type 5) only in a socket a CardBus controller owns. */
+    const int b_card = pcmcia_card_type[1];
+    pcmcia_request_card(1, 5);
+    poll(SWAP_POLLS + 2);
+    CHECK((pcmcia_card_type[1] == b_card) && (live[1] != 5), "a CardBus card is refused in B (type %d, live %d)", pcmcia_card_type[1], live[1]);
+    pcmcia_request_card(2, 5);
+    poll(SWAP_POLLS + 2);
+    CHECK((pcmcia_card_type[2] == 5) && (live[2] == 5), "and accepted in C (type %d, live %d)", pcmcia_card_type[2], live[2]);
+    pcmcia_request_card(2, 0);
+    poll(1);
+    pcmcia_card_type[1] = 5;   /* a saved setting from a machine that had the dock */
+    pcmcia_reset();
+    CHECK((pcmcia_card_type[1] == 0) && (live[1] != 5), "a saved CardBus card for B is dropped at the reset (type %d)", pcmcia_card_type[1]);
 
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
