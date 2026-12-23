@@ -5,12 +5,14 @@
 #include <86box/mem.h>
 #include <86box/plat_unused.h>
 
+#include "x87_sf.h"
 #include "codegen.h"
 #include "codegen_backend.h"
 #include "codegen_ir_defs.h"
 #include "codegen_reg.h"
 
 int      max_version_refcount;
+int      codegen_reg_in_place;
 uint16_t reg_dead_list = 0;
 
 uint8_t       reg_last_version[IREG_COUNT];
@@ -202,6 +204,15 @@ struct
     [IREG_MM6x] = { REG_QWORD,         &cpu_state.MM[6],                   REG_FP,      REG_PERMANENT},
     [IREG_MM7x] = { REG_QWORD,         &cpu_state.MM[7],                   REG_FP,      REG_PERMANENT},
 
+    [IREG_SF_MM0x] = { REG_QWORD,      &fpu_state.st_space[0].signif,      REG_FP,      REG_PERMANENT},
+    [IREG_SF_MM1x] = { REG_QWORD,      &fpu_state.st_space[1].signif,      REG_FP,      REG_PERMANENT},
+    [IREG_SF_MM2x] = { REG_QWORD,      &fpu_state.st_space[2].signif,      REG_FP,      REG_PERMANENT},
+    [IREG_SF_MM3x] = { REG_QWORD,      &fpu_state.st_space[3].signif,      REG_FP,      REG_PERMANENT},
+    [IREG_SF_MM4x] = { REG_QWORD,      &fpu_state.st_space[4].signif,      REG_FP,      REG_PERMANENT},
+    [IREG_SF_MM5x] = { REG_QWORD,      &fpu_state.st_space[5].signif,      REG_FP,      REG_PERMANENT},
+    [IREG_SF_MM6x] = { REG_QWORD,      &fpu_state.st_space[6].signif,      REG_FP,      REG_PERMANENT},
+    [IREG_SF_MM7x] = { REG_QWORD,      &fpu_state.st_space[7].signif,      REG_FP,      REG_PERMANENT},
+
     [IREG_NPXCx] = { REG_WORD,          &cpu_state.npxc,                    REG_INTEGER, REG_PERMANENT},
     [IREG_NPXSx] = { REG_WORD,          &cpu_state.npxs,                    REG_INTEGER, REG_PERMANENT},
 
@@ -245,6 +256,19 @@ struct
     [IREG_temp0d] = { REG_DOUBLE,        (void *) (40 + CODEGEN_TEMP_BASE),  REG_FP,      REG_VOLATILE },
     [IREG_temp1d] = { REG_DOUBLE,        (void *) (48 + CODEGEN_TEMP_BASE),  REG_FP,      REG_VOLATILE },
     [IREG_temp2d] = { REG_DOUBLE,        (void *) (56 + CODEGEN_TEMP_BASE),  REG_FP,      REG_VOLATILE },
+
+ /*In the same places on the stack: no temporary is live where an instruction
+  compiled in place of a call starts, and none of these after it. oldpc is
+  the same dword: both only ever get the instruction's own address*/
+    [IREG_in_place_temp0] = { REG_DWORD, (void *) (16 + CODEGEN_TEMP_BASE),  REG_INTEGER, REG_VOLATILE },
+    [IREG_in_place_temp1] = { REG_DWORD, (void *) (20 + CODEGEN_TEMP_BASE),  REG_INTEGER, REG_VOLATILE },
+    [IREG_in_place_temp2] = { REG_DWORD, (void *) (24 + CODEGEN_TEMP_BASE),  REG_INTEGER, REG_VOLATILE },
+    [IREG_in_place_temp3] = { REG_DWORD, (void *) (28 + CODEGEN_TEMP_BASE),  REG_INTEGER, REG_VOLATILE },
+
+    [IREG_in_place_temp0d] = { REG_DOUBLE, (void *) (40 + CODEGEN_TEMP_BASE), REG_FP,     REG_VOLATILE },
+    [IREG_in_place_temp1d] = { REG_DOUBLE, (void *) (48 + CODEGEN_TEMP_BASE), REG_FP,     REG_VOLATILE },
+    [IREG_in_place_temp2d] = { REG_DOUBLE, (void *) (56 + CODEGEN_TEMP_BASE), REG_FP,     REG_VOLATILE },
+    [IREG_in_place_oldpc]  = { REG_DWORD,  &cpu_state.oldpc,                   REG_INTEGER, REG_PERMANENT},
 };
 
 static const uint8_t native_requested_sizes[9][8] = 
@@ -330,6 +354,10 @@ ireg_is_byte_accessed(int ireg)
         case IREG_temp1:
         case IREG_temp2:
         case IREG_temp3:
+        case IREG_in_place_temp0:
+        case IREG_in_place_temp1:
+        case IREG_in_place_temp2:
+        case IREG_in_place_temp3:
         case IREG_fpu_op:
         case IREG_sf_exc:
             return 1;
@@ -373,6 +401,12 @@ codegen_check_regs(void)
         if (ireg_data[i].is_volatile == REG_VOLATILE)
             continue;
 
+        /*The softfloat MMX registers are in fpu_state, past cpu_state:
+          MMX is compiled with softfloat only where the backend reaches them
+          (codegen_mmx_interpreted)*/
+        if ((i >= IREG_SF_MM0x) && (i <= IREG_SF_MM7x))
+            continue;
+
         if (ireg_data[i].p && ((uintptr_t)ireg_data[i].p - (uintptr_t)&cpu_state) >= sizeof(cpu_state)) {
             fatal("Register number %d outside cpu_state!\n", i);
         }
@@ -395,6 +429,7 @@ codegen_reg_reset(void)
     host_fp_reg_set.locked   = 0;
     host_fp_reg_set.nr_regs  = CODEGEN_HOST_FP_REGS;
 
+    codegen_reg_in_place = 0;
     dirty_ir_regs[0] = dirty_ir_regs[1] = 0;
 
     for (int w = 0; w < (int) (sizeof(reg_touched) / sizeof(reg_touched[0])); w++) {
@@ -1049,7 +1084,7 @@ codegen_reg_alloc_read_reg(codeblock_t *block, ir_reg_t ir_reg, int *host_reg_id
 
     reg_version[IREG_GET_REG(reg_set->regs[c].reg)][reg_set->regs[c].version].refcount--;
 #ifndef RELEASE_BUILD
-    if (reg_version[IREG_GET_REG(reg_set->regs[c].reg)][reg_set->regs[c].version].refcount == (uint8_t) -1)
+    if (reg_version[IREG_GET_REG(reg_set->regs[c].reg)][reg_set->regs[c].version].refcount == (uint16_t) -1)
         fatal("codegen_reg_alloc_read_reg - refcount < 0\n");
 #endif
 

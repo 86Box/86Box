@@ -37,6 +37,8 @@ ropPAND(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetc
         uop_AND(ir, IREG_MM(dest_reg), IREG_MM(dest_reg), IREG_temp0_Q);
     }
 
+    codegen_mmx_written(ir, dest_reg);
+
     return op_pc + 1;
 }
 uint32_t
@@ -59,6 +61,8 @@ ropPANDN(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
         uop_MEM_LOAD_REG(ir, IREG_temp0_Q, ireg_seg_base(target_seg), IREG_eaaddr);
         uop_ANDN(ir, IREG_MM(dest_reg), IREG_MM(dest_reg), IREG_temp0_Q);
     }
+
+    codegen_mmx_written(ir, dest_reg);
 
     return op_pc + 1;
 }
@@ -83,6 +87,8 @@ ropPOR(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetch
         uop_OR(ir, IREG_MM(dest_reg), IREG_MM(dest_reg), IREG_temp0_Q);
     }
 
+    codegen_mmx_written(ir, dest_reg);
+
     return op_pc + 1;
 }
 uint32_t
@@ -105,6 +111,8 @@ ropPXOR(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetc
         uop_MEM_LOAD_REG(ir, IREG_temp0_Q, ireg_seg_base(target_seg), IREG_eaaddr);
         uop_XOR(ir, IREG_MM(dest_reg), IREG_MM(dest_reg), IREG_temp0_Q);
     }
+
+    codegen_mmx_written(ir, dest_reg);
 
     return op_pc + 1;
 }

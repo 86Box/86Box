@@ -36,7 +36,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <stdint.h>
 #include "internals.h"
 #include "primitives.h"
-#include "s_roundPackToExtF80_fast.h"
+#include "s_extF80_normal.h"
 #include "specialize.h"
 #include "softfloat.h"
 
@@ -61,19 +61,14 @@ extFloat80_t extF80_mul(extFloat80_t a, extFloat80_t b, struct softfloat_status_
     uint64_t uiZ0;
 
     /* Two normal operands (exponent 1 to 7FFEh, integer bit set), nearly
-       every product: the product and its one-bit normalization below,
-       without the checks of the other encodings, and without a branch on
-       whether the product needs the shift */
-    if (((uint32_t) ((a.signExp & 0x7FFF) - 1) < 0x7FFE) && ((uint32_t) ((b.signExp & 0x7FFF) - 1) < 0x7FFE) &&
-        (a.signif & b.signif & UINT64_C(0x8000000000000000))) {
-        struct uint128 p = softfloat_mul64To128(a.signif, b.signif);
-        const uint64_t shift = (p.v64 >> 63) ^ 1;
-        const int32_t exp = expExtF80UI64(a.signExp) + expExtF80UI64(b.signExp) - 0x3FFE - (int32_t) shift;
-        const uint64_t hi = (p.v64 << shift) | ((p.v0 >> 63) & shift);
-        const uint64_t lo = p.v0 << shift;
+       every product: the product and its one-bit normalization
+       (softfloat_mulNormalExtF80), without the checks of the other
+       encodings, rounded inline when the result is in range */
+    if (extF80_isNormalPair(a, b)) {
+        struct softfloat_extF80_unrounded z;
 
-        return softfloat_roundPackToExtF80_fast(signExtF80UI64(a.signExp) ^ signExtF80UI64(b.signExp), exp, hi, lo,
-                                                softfloat_extF80_roundingPrecision(status), status);
+        softfloat_mulNormalExtF80(a, b, &z);
+        return softfloat_roundPackToExtF80_inline(z.sign, z.exp, z.sig, z.sigExtra, status);
     }
 
     // handle unsupported extended double-precision floating encodings
