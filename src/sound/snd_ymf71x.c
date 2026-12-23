@@ -89,6 +89,17 @@ static const double ymf71x_bass_treble_3bits[] = {
     0, 0.25892541, 0.584893192, 1, 1.511886431, 2.16227766, 3, 4.011872336
 };
 
+/* The SBPro mixer's levels (YMF711 data sheet, 8-1-2-2, YMF715 data sheet,
+   9-1-2-2, and the OPL3-SA3 register description, table 2-2). The master
+   volume (22h) has no stage of its own: each source's level comes from the
+   master's and the source's setting together, as step (master + source - 1)
+   of these tables, 7 at most, and mute if either is 0. The voice volume is in
+   dB; CD, line and MIDI are written to the codec mixer, so their tables hold
+   the codec's value for that level (+12 dB at 00h, 1.5 dB per step, bit 7
+   mutes). */
+static const double  ymf71x_sb_voice_db[8]  = { 0.0, -28.5, -22.5, -16.5, -10.5, -7.5, -3.0, 0.0 };
+static const uint8_t ymf71x_sb_input_val[8] = { 0x88, 0x1b, 0x17, 0x13, 0x0f, 0x0d, 0x0a, 0x08 }; /* mute, -28.5 to 0 dB */
+static const uint8_t ymf71x_sb_midi_val[8]  = { 0x88, 0x18, 0x14, 0x10, 0x0c, 0x0a, 0x07, 0x05 }; /* mute, -24 to +4.5 dB */
 
 typedef struct ymf71x_t {
     uint8_t type;
@@ -401,6 +412,111 @@ ymf71x_reg_read(uint16_t addr, void *priv)
     return temp;
 }
 
+/* The step of the SBPro mixer's level tables for a master and a source setting. */
+static int
+ymf71x_sb_step(const uint8_t master, const uint8_t source)
+{
+    const int step = master + source - 1;
+
+    if (!master || !source)
+        return 0;
+
+    return (step > 7) ? 7 : step;
+}
+
+/* Puts the SBPro mixer's volumes in effect after a write to one of its
+   registers (index; 00h, the reset, for all). The voice volume is the Sound
+   Blaster DAC's own. MIDI, CD and line are the codec mixer's AUX2, AUX1 and
+   line inputs: the chip writes the level to the codec's register, where the
+   Windows Sound System side reads it and can change it again. The SBPro
+   registers read back as written. ASSUMPTION: the documents don't say when
+   the codec's registers are written; here a volume register sets its own
+   input and the master volume all three. */
+static void
+ymf71x_sb_mixer_apply(ymf71x_t *ymf71x, const uint8_t index)
+{
+    sb_ct1345_mixer_t *mixer = &ymf71x->sb->mixer_sbpro;
+    ad1848_t          *codec = &ymf71x->ad1848;
+    const int          all   = (index == 0x00) || (index == 0x22);
+
+    for (int channel = 0; channel < 2; channel++) {
+        const int     shift  = channel ? 1 : 5;
+        const uint8_t master = (mixer->regs[0x22] >> shift) & 7;
+        const int     voice  = ymf71x_sb_step(master, (mixer->regs[0x04] >> shift) & 7);
+        const double  gain   = voice ? pow(10.0, ymf71x_sb_voice_db[voice] / 20.0) : 0.0;
+
+        if (channel)
+            mixer->voice_r = gain;
+        else
+            mixer->voice_l = gain;
+
+        if (all || (index == 0x26))
+            codec->regs[AD1848_AUX2 + channel] = ymf71x_sb_midi_val[ymf71x_sb_step(master, (mixer->regs[0x26] >> shift) & 7)];
+        if (all || (index == 0x28))
+            codec->regs[AD1848_AUX1 + channel] = ymf71x_sb_input_val[ymf71x_sb_step(master, (mixer->regs[0x28] >> shift) & 7)];
+        if (all || (index == 0x2e))
+            codec->regs[AD1848_LINE_IN + channel] = ymf71x_sb_input_val[ymf71x_sb_step(master, (mixer->regs[0x2e] >> shift) & 7)];
+    }
+    ad1848_update_cd_vol(codec);
+
+    /* The master and MIDI volumes are in the levels above. */
+    mixer->master_l = mixer->master_r = 1.0;
+    mixer->fm_l = mixer->fm_r = 1.0;
+}
+
+/* The SBPro mixer's reset values (OPL3-SA3 register description, 2-3):
+   master, MIDI and voice at 4, which the level tables turn into 0 dB for the
+   voice and +4.5 dB for MIDI, CD and line muted. They give the codec's
+   documented defaults: AUX2 05h, AUX1 and line 88h. */
+static void
+ymf71x_sb_mixer_defaults(ymf71x_t *ymf71x)
+{
+    static const uint8_t defaults[][2] = {
+        { 0x04, 0x99 }, /* voice */
+        { 0x0a, 0x11 }, /* microphone (without function) */
+        { 0x0c, 0x11 }, /* input (without function) */
+        { 0x0e, 0x11 }, /* output */
+        { 0x22, 0x99 }, /* master */
+        { 0x26, 0x99 }, /* MIDI */
+        { 0x28, 0x11 }, /* CD */
+        { 0x2e, 0x11 }  /* line in */
+    };
+    const uint8_t index = ymf71x->sb->mixer_sbpro.index;
+
+    for (uint8_t i = 0; i < (sizeof(defaults) / sizeof(defaults[0])); i++) {
+        sb_ct1345_mixer_write(4, defaults[i][0], ymf71x->sb);
+        sb_ct1345_mixer_write(5, defaults[i][1], ymf71x->sb);
+    }
+    sb_ct1345_mixer_write(4, index, ymf71x->sb);
+
+    ymf71x_sb_mixer_apply(ymf71x, 0x00);
+}
+
+static uint8_t
+ymf71x_sb_mixer_read(uint16_t addr, void *priv)
+{
+    const ymf71x_t *ymf71x = (const ymf71x_t *) priv;
+
+    return sb_ct1345_mixer_read(addr, ymf71x->sb);
+}
+
+static void
+ymf71x_sb_mixer_write(uint16_t addr, uint8_t val, void *priv)
+{
+    ymf71x_t *ymf71x = (ymf71x_t *) priv;
+
+    sb_ct1345_mixer_write(addr, val, ymf71x->sb);
+
+    if (addr & 1) {
+        const uint8_t index = ymf71x->sb->mixer_sbpro.index;
+
+        if (index == 0x00)
+            ymf71x_sb_mixer_defaults(ymf71x);
+        else
+            ymf71x_sb_mixer_apply(ymf71x, index);
+    }
+}
+
 static void
 ymf71x_pnp_config_changed(uint8_t ld, isapnp_device_config_t *config, void *priv)
 {
@@ -426,7 +542,7 @@ ymf71x_pnp_config_changed(uint8_t ld, isapnp_device_config_t *config, void *priv
                 sb_dsp_setaddr(&ymf71x->sb->dsp, 0);
                 io_removehandler(ymf71x->cur_sb_addr, 4, ymf71x->sb->opl.read, NULL, NULL, ymf71x->sb->opl.write, NULL, NULL, ymf71x->sb->opl.priv);
                 io_removehandler(ymf71x->cur_sb_addr + 8, 2, ymf71x->sb->opl.read, NULL, NULL, ymf71x->sb->opl.write, NULL, NULL, ymf71x->sb->opl.priv);
-                io_removehandler(ymf71x->cur_sb_addr + 4, 2, sb_ct1345_mixer_read, NULL, NULL, sb_ct1345_mixer_write, NULL, NULL, ymf71x->sb);
+                io_removehandler(ymf71x->cur_sb_addr + 4, 2, ymf71x_sb_mixer_read, NULL, NULL, ymf71x_sb_mixer_write, NULL, NULL, ymf71x);
                 ymf71x->cur_sb_addr = 0;
             }
 
@@ -448,7 +564,7 @@ ymf71x_pnp_config_changed(uint8_t ld, isapnp_device_config_t *config, void *priv
                     sb_dsp_setaddr(&ymf71x->sb->dsp, ymf71x->cur_sb_addr);
                     io_sethandler(ymf71x->cur_sb_addr, 4, ymf71x->sb->opl.read, NULL, NULL, ymf71x->sb->opl.write, NULL, NULL, ymf71x->sb->opl.priv);
                     io_sethandler(ymf71x->cur_sb_addr + 8, 2, ymf71x->sb->opl.read, NULL, NULL, ymf71x->sb->opl.write, NULL, NULL, ymf71x->sb->opl.priv);
-                    io_sethandler(ymf71x->cur_sb_addr + 4, 2, sb_ct1345_mixer_read, NULL, NULL, sb_ct1345_mixer_write, NULL, NULL, ymf71x->sb);
+                    io_sethandler(ymf71x->cur_sb_addr + 4, 2, ymf71x_sb_mixer_read, NULL, NULL, ymf71x_sb_mixer_write, NULL, NULL, ymf71x);
                 }
 
                 if (config->io[1].base != ISAPNP_IO_DISABLED) {
@@ -641,9 +757,9 @@ ymf71x_filter_opl(void *priv, double *out_l, double *out_r)
         *out_l *= ymf71x->master_l;
         *out_r *= ymf71x->master_r;
 
-        if (ymf71x->cur_wss_enabled) {
-            ad1848_filter_channel((void *) &ymf71x->ad1848, AD1848_AUX2, out_l, out_r);
-        }
+        /* The FM synthesizer is on the codec mixer's AUX2 input, whether the
+           Windows Sound System ports are enabled or not. */
+        ad1848_filter_channel((void *) &ymf71x->ad1848, AD1848_AUX2, out_l, out_r);
     }
 }
 
@@ -967,6 +1083,7 @@ ymf71x_init(const device_t *info)
     sound_set_cd_audio_filter(NULL, NULL); /* Seems to be necessary for the filter below to apply */
     sound_set_cd_audio_filter(ymf71x_filter_cd_audio, ymf71x);
     ymf71x->ad1848.line_reg = AD1848_LINE_IN; /* CD audio is on AUX1, the FM on AUX2 */
+    ymf71x_sb_mixer_defaults(ymf71x);
     ymf71x->line_mon        = sound_line_monitor_add(ymf71x_line_gain, ymf71x);
 
     ymf71x->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
