@@ -365,15 +365,16 @@ test_vx_config(void)
 static void
 test_bx4_roms(void)
 {
+    uint8_t *banks;
     /* A present VX firmware set must never make BX4 available. */
     CHECK(!pc98_ipl_available_for_model(PC98_MODEL_BX4));
-    CHECK(pc98_ipl_load_for_model(PC98_MODEL_BX4) == NULL);
+    CHECK(pc98_ipl_load_for_model(PC98_MODEL_BX4, &banks) == NULL);
     for (unsigned n = 7; n < 14; n++)
         files[n].present = 1;
     CHECK(!pc98_ipl_available_for_model(PC98_MODEL_BX4));
     files[14].present = 1;
     CHECK(pc98_ipl_available_for_model(PC98_MODEL_BX4));
-    uint8_t *ipl = pc98_ipl_load_for_model(PC98_MODEL_BX4);
+    uint8_t *ipl = pc98_ipl_load_for_model(PC98_MODEL_BX4, &banks);
     CHECK(ipl != NULL);
     if (ipl) {
         CHECK(ipl[0] == 0xff && ipl[0xffff] == 0xff);
@@ -385,16 +386,6 @@ test_bx4_roms(void)
         CHECK(ipl[0x2ffff] == pattern(18, 0x7fff));
         free(ipl);
     }
-    for (unsigned n = 7; n < 15; n++) {
-        files[n].size--;
-        CHECK(!pc98_ipl_available_for_model(PC98_MODEL_BX4));
-        CHECK(pc98_ipl_load_for_model(PC98_MODEL_BX4) == NULL);
-        files[n].size += 2;
-        CHECK(!pc98_ipl_available_for_model(PC98_MODEL_BX4));
-        CHECK(pc98_bx4_banks_load() == NULL);
-        files[n].size--;
-    }
-    uint8_t *banks = pc98_bx4_banks_load();
     CHECK(banks != NULL);
     if (banks) {
         for (unsigned n = 0; n < 8; n++) {
@@ -403,23 +394,33 @@ test_bx4_roms(void)
         }
         free(banks);
     }
+    for (unsigned n = 7; n < 15; n++) {
+        files[n].size--;
+        CHECK(!pc98_ipl_available_for_model(PC98_MODEL_BX4));
+        CHECK(pc98_ipl_load_for_model(PC98_MODEL_BX4, &banks) == NULL);
+        files[n].size += 2;
+        CHECK(!pc98_ipl_available_for_model(PC98_MODEL_BX4));
+        CHECK(pc98_bx4_banks_load() == NULL);
+        files[n].size--;
+    }
 }
 
 static void
 test_ap2_roms(void)
 {
+    uint8_t   *banks;
     fixture_t *flash = &files[15];
     fixture_t *itf   = &files[16];
     fixture_t *bios  = &files[17];
 
     CHECK(!pc98_ipl_available_for_model(PC98_MODEL_AP2));
-    CHECK(pc98_ipl_load_for_model(PC98_MODEL_AP2) == NULL);
+    CHECK(pc98_ipl_load_for_model(PC98_MODEL_AP2, &banks) == NULL);
     itf->present = 1;
     CHECK(!pc98_ipl_available_for_model(PC98_MODEL_AP2));
     bios->present = 1;
     CHECK(pc98_ipl_available_for_model(PC98_MODEL_AP2));
-    uint8_t *ipl = pc98_ipl_load_for_model(PC98_MODEL_AP2);
-    CHECK(ipl != NULL);
+    uint8_t *ipl = pc98_ipl_load_for_model(PC98_MODEL_AP2, &banks);
+    CHECK(ipl && !banks);
     if (ipl) {
         CHECK(ipl[0xffff] == 0xff);
         CHECK(ipl[0x10000] == pattern(itf->seed, 0));
@@ -429,14 +430,13 @@ test_ap2_roms(void)
     }
 
     flash->present = 1;
-    uint8_t *banks = pc9821ap2_banks_load();
+    ipl = pc98_ipl_load_for_model(PC98_MODEL_AP2, &banks);
     CHECK(banks != NULL);
     if (banks) {
         CHECK(banks[0] == pattern(flash->seed, 0));
         CHECK(banks[0x3ffff] == pattern(flash->seed, 0x3ffff));
         free(banks);
     }
-    ipl = pc98_ipl_load_for_model(PC98_MODEL_AP2);
     CHECK(ipl != NULL);
     if (ipl) {
         CHECK(ipl[0x10000] == pattern(flash->seed, 4 * 0x8000));
@@ -447,12 +447,12 @@ test_ap2_roms(void)
 
     flash->size--;
     CHECK(pc9821ap2_banks_load() == NULL);
-    ipl = pc98_ipl_load_for_model(PC98_MODEL_AP2);
-    CHECK(ipl && ipl[0x10000] == pattern(itf->seed, 0));
+    ipl = pc98_ipl_load_for_model(PC98_MODEL_AP2, &banks);
+    CHECK(!banks && ipl && ipl[0x10000] == pattern(itf->seed, 0));
     free(ipl);
     ++bios->size;
     CHECK(!pc98_ipl_available_for_model(PC98_MODEL_AP2));
-    CHECK(pc98_ipl_load_for_model(PC98_MODEL_AP2) == NULL);
+    CHECK(pc98_ipl_load_for_model(PC98_MODEL_AP2, &banks) == NULL);
 }
 
 static void
@@ -516,7 +516,9 @@ test_roms(void)
         files[n].present = 1;
     for (unsigned n = 0; n < 2; n++) {
         config_set_string(pc9801vx_device.name, "bios", n ? "apc_2468" : "apc_1357");
-        ipl = pc98_ipl_load_for_model(PC98_MODEL_VX);
+        uint8_t *banks;
+        ipl = pc98_ipl_load_for_model(PC98_MODEL_VX, &banks);
+        CHECK(!banks);
         CHECK(ipl != NULL);
         if (ipl) {
             for (unsigned lane = 0; lane < 2; lane++) {

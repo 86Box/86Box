@@ -67,11 +67,12 @@ static const device_t pc9821ap2_motherboard_device = {
 int
 machine_pc9821ap2_init(const machine_t *model)
 {
-    pc98_board_variant = PC98_VARIANT_AP2;
-    if (!pc9801_video_firmware_available_for_model(PC98_MODEL_AP2))
+    if (!device_available(model->vid_device))
         return 0;
     if (bios_only)
         return 1;
+
+    pc98_board_variant = PC98_VARIANT_AP2;
 
     void *video = device_add(model->vid_device);
     if (!video)
@@ -173,11 +174,12 @@ machine_pc98_cpu_board_speed(int m, const char *family, uint32_t rspeed, double 
 int
 machine_pc9821an_init(const machine_t *model)
 {
-    pc98_board_variant = PC98_VARIANT_AN;
-    if (!pc9801_video_firmware_available_for_model(PC98_MODEL_AP2))
+    if (!device_available(model->vid_device))
         return 0;
     if (bios_only)
         return 1;
+
+    pc98_board_variant = PC98_VARIANT_AN;
 
     pclog("[PC98] An: Ap2 board model with the An's firmware\n");
 

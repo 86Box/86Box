@@ -28,7 +28,8 @@ cpu_bus_stall(int clocks)
 static monitor_t     test_monitor;
 monitor_t           *video_monitor_pending = &test_monitor;
 int                   frames;
-static int            vx_roms, da_roms, bx4_roms, ap2_roms, font_roms = 1;
+static int            vx_roms, da_roms, bx4_roms, ap2_roms, an_roms, font_roms = 1;
+static unsigned       bank_opens;
 static unsigned       vrtc_raises;
 static int            timer_patch_option;
 static int            onboard_sound = 1;
@@ -130,10 +131,13 @@ rom_fopen(const char *path, char *mode)
         (strstr(path, "pc9801da/ipl.rom") && da_roms)) {
         size = 0x30000;
         seed = 3;
-    } else if (strstr(path, "pc9801bx4/PC98BANK") && bx4_roms) {
+    } else if ((strstr(path, "pc9801bx4/PC98BANK") && bx4_roms) ||
+               (strstr(path, "pc9821an/PC98BANK") && an_roms)) {
+        bank_opens++;
         size = 0x8000;
         seed = 10 + (strstr(path, "PC98BANK")[8] - '0');
     } else if (strstr(path, "pc9821ap2/phd0104.rom") && ap2_roms) {
+        bank_opens++;
         size = 0x80000;
     } else if (font_roms && strstr(path, "/font.rom"))
         size = PC98_FONT_DUMP_SIZE;
@@ -299,8 +303,14 @@ open_video(const device_t *dev)
     da_roms  = dev == &pc9801da_video_device;
     bx4_roms = dev == &pc9801bx4_video_device;
     ap2_roms = dev == &pc9821ap2_video_device;
+    an_roms  = dev == &pc9821an_video_device;
+    bank_opens = 0;
     pc98_86box_t *d = dev->init(dev);
     CHECK(d != NULL);
+    if (ap2_roms)
+        CHECK(bank_opens == 1);
+    if (bx4_roms || an_roms)
+        CHECK(bank_opens == 8);
     return d;
 }
 
@@ -976,15 +986,25 @@ test_vram_stock_waits_and_upgrades(void)
 }
 
 static void
-close_ap2_video(pc98_86box_t *d)
+test_amate_firmware(void)
 {
-    /* The live memory bus retains the ROM mapping node until reset. */
-    rom_t *bios = d->sound_bios;
-    pc9821ap2_video_device.close(d);
-    if (bios) {
-        CHECK(!bios->mapping.enable && !bios->mapping.exec && !bios->mapping.priv);
-        free(bios);
+    pc98_board_variant = PC98_VARIANT_AN;
+    ap2_roms = 1;
+    CHECK(pc9821ap2_video_device.available());
+    CHECK(!pc9821an_video_device.available());
+    ap2_roms = 0;
+    an_roms  = 1;
+    CHECK(!pc9821ap2_video_device.available());
+    CHECK(pc9821an_video_device.available());
+
+    pc98_86box_t *d = open_video(&pc9821an_video_device);
+    if (d) {
+        CHECK(d->ipl[0x10000] == (uint8_t) (14 * 31));
+        pc9821an_video_device.close(d);
     }
+    pc98_board_variant = PC98_VARIANT_AP2;
+    CHECK(!pc9821ap2_video_device.available());
+    CHECK(pc9821an_video_device.available());
 }
 
 static void
@@ -1047,7 +1067,7 @@ test_ap2_backup_ram(void)
     io_out(0xa3, 0x57);
     io_out(0xa5, 0x23);
     CHECK(io_in(0xa9) == 0x97);
-    close_ap2_video(d);
+    pc9821ap2_video_device.close(d);
 }
 
 static void
@@ -1079,7 +1099,7 @@ test_ap2_sound_bios(void)
     io_out(0xa9, 0xfd);
     pc9801_video_set_cg_backup(d, 0);
     CHECK(internal_sound_enabled && !mapping_at(0xcc000));
-    close_ap2_video(d);
+    pc9821ap2_video_device.close(d);
 }
 
 static void
@@ -1150,7 +1170,7 @@ test_ap2_pegc_mapping(void)
     CHECK(!(io_in(0x09a0) & 1));
     CHECK(gfx_mode == 0);
     io_out(0x6a, 0x21);
-    close_ap2_video(d);
+    pc9821ap2_video_device.close(d);
     CHECK(gfx_mode == 0);
 }
 
@@ -1229,7 +1249,7 @@ test_ap2_wab(void)
     CHECK(!wab_selected && !mapping_at(0xf8f88000) && !wab_window_enabled && !wab_prefix);
     CHECK(io_in(0xfab) == 0x12);
     detach_screen();
-    close_ap2_video(d);
+    pc9821ap2_video_device.close(d);
     CHECK(!io_slots[0xfaa].in && !io_slots[0xfaa].out && !io_slots[0xfab].in && !io_slots[0xfab].out);
 }
 
@@ -1329,6 +1349,7 @@ main(void)
     test_gdc_pram_burst();
     test_gdc_vertical_blank_status();
     test_vram_stock_waits_and_upgrades();
+    test_amate_firmware();
     test_ap2_backup_ram();
     test_ap2_sound_bios();
     test_ap2_pegc_mapping();

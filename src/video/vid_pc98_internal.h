@@ -100,7 +100,7 @@ struct pc98_86box_t {
 #endif
     uint8_t         *ipl;
     uint8_t         *firmware_banks;
-    rom_t           *sound_bios;
+    rom_t            sound_bios;
     const uint8_t   *ide_bios;
     uint8_t          ipl_bank;
     uint8_t          flash_bank;
