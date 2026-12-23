@@ -185,6 +185,9 @@ SettingsPcmcia::onCurrentMachineChanged(int machineId)
 
     this->machineId = machineId;
     if (changedMachine && (machine_get_pcmcia_device(machineId) != nullptr)) {
+        /* The "Internal device" item is only listed for a machine that has
+           one, so it has to be there before it can be chosen. */
+        updateInternalItem(machineId);
         for (int i = 0; i < controller->count(); i++) {
             const int c = controller->itemData(i).toInt();
             if ((c >= 0) && pcmcia_controller_is_internal(c)) {
