@@ -60,15 +60,54 @@ keyboard_repeat_host_due(UNUSED(uint32_t *last_ms), UNUSED(uint32_t interval_us)
     return 1;
 }
 
+static pc_timer_t *timers[16];
+
 void
 timer_enable(pc_timer_t *timer)
 {
     timer->flags |= TIMER_ENABLED;
+    for (unsigned i = 0; i < 16; i++) {
+        if (timers[i] == timer)
+            return;
+    }
+    for (unsigned i = 0; i < 16; i++) {
+        if (!timers[i]) {
+            timers[i] = timer;
+            return;
+        }
+    }
+    abort();
 }
 void
 timer_disable(pc_timer_t *timer)
 {
     timer->flags &= ~TIMER_ENABLED;
+    for (unsigned i = 0; i < 16; i++) {
+        if (timers[i] == timer)
+            timers[i] = NULL;
+    }
+}
+
+/* Let the 8251s run for us microseconds. */
+static void
+run_timers(double us)
+{
+    const uint64_t end = tsc + (uint64_t) ((us * (double) TIMER_USEC) / 4294967296.0);
+
+    for (;;) {
+        pc_timer_t *next = NULL;
+
+        for (unsigned i = 0; i < 16; i++) {
+            if (timers[i] && (!next || TIMER_LESS_THAN(timers[i], next)))
+                next = timers[i];
+        }
+        if (!next || (next->ts_integer > end))
+            break;
+        tsc = next->ts_integer;
+        timer_disable(next);
+        next->callback(next->priv);
+    }
+    tsc = end;
 }
 void
 timer_add(pc_timer_t *timer, void (*callback)(void *), void *priv, int start)
@@ -337,6 +376,358 @@ close_serial(pc98_serial_t *serial)
 {
     i8251_device.close(serial->usart);
     serial_pc98_device.close(serial);
+}
+
+/* The 36-pin printer port of the later machines, 0140h-014Eh. */
+static void
+test_ieee1284(void)
+{
+    static const struct {
+        pc98_model_t model;
+        int          port;
+        int          ecp;
+    } expected[] = {
+        { PC98_MODEL_VX,   0, 0 },
+        { PC98_MODEL_DA,   0, 0 },
+        { PC98_MODEL_AP2,  1, 0 },
+        { PC98_MODEL_AN,   1, 1 },
+        { PC98_MODEL_BX4,  1, 1 },
+        { PC98_MODEL_XE10, 1, 1 }
+    };
+
+    for (unsigned i = 0; i < sizeof(expected) / sizeof(expected[0]); i++) {
+        device_t dev = lpt_pc98_device;
+
+        io_bus_reset();
+        lpt_set_next_inst(0);
+        dev.local       = expected[i].model;
+        pc98_lpt_t *lpt = dev.init(&dev);
+        lpt_devices_init();
+        CHECK((io_slots[0x140].in != NULL) == expected[i].port);
+        CHECK((io_slots[0x14e].in != NULL) == expected[i].port);
+        if (expected[i].port) {
+            /* Only the mode register answers until bit 4 selects the port. */
+            CHECK(io_in(0x149) == 0x00 && io_in(0x140) == 0xff && io_in(0x14e) == 0xff);
+            io_out(0x149, 0x10);
+            CHECK(io_in(0x149) == 0x10 && io_in(0x14e) == 0x01);
+
+            /* A byte goes out on STROBE. */
+            const unsigned before = printed;
+            io_out(0x142, 0x04);
+            io_out(0x140, 'P');
+            CHECK(io_in(0x140) == 'P' && printed == before);
+            io_out(0x142, 0x05);
+            io_out(0x142, 0x04);
+            CHECK(printed == before + 1 && printed_bytes[before] == 'P');
+
+            /* Without ECP, selecting it keeps the mode and takes the rest. */
+            io_out(0x14e, 0x34);
+            CHECK(io_in(0x14e) == 0x35);
+            io_out(0x14e, 0x70);
+            CHECK(io_in(0x14e) == (expected[i].ecp ? 0x71 : 0x31));
+            io_out(0x14e, 0xc0);
+            CHECK(io_in(0x14e) == 0xc1);
+
+            lpt_pc98_device.reset(lpt);
+            CHECK(io_in(0x149) == 0x00 && io_in(0x140) == 0xff);
+        }
+        lpt_devices_close(0);
+        lpt_pc98_device.close(lpt);
+        lpt_port_native_device.close(native_lpt);
+    }
+}
+
+/* A line on COM1 that notes what is sent and when, and offers line_left bytes,
+ * the next one line_gap us after the last was taken. */
+static struct {
+    uint8_t  sent[64];
+    unsigned count;
+    uint64_t last;
+    unsigned left;
+    uint64_t ready;
+    double   gap;
+    uint8_t  next;
+} line;
+
+static void
+line_write(UNUSED(void *priv), uint8_t val)
+{
+    if (line.count < sizeof(line.sent))
+        line.sent[line.count] = val;
+    line.count++;
+    line.last = tsc;
+}
+
+static int
+line_read(UNUSED(void *priv))
+{
+    if (!line.left || (tsc < line.ready))
+        return -1;
+    line.left--;
+    line.ready = tsc + (uint64_t) line.gap;
+    return line.next++;
+}
+
+static uint32_t line_modem;
+
+static uint32_t
+line_status(UNUSED(void *priv))
+{
+    return line_modem;
+}
+
+static serial_backend_t line_backend = { .read_byte = line_read, .write_byte = line_write };
+
+/* Both directions run at the line's speed: ten bit times a character at 8N1. */
+static void
+test_serial_speed(void)
+{
+    static const int bauds[] = { 1200, 9600, 19200, 38400 };
+
+    memset(timers, 0, sizeof(timers));
+    io_bus_reset();
+    pc98_serial_t *serial = add_serial(PC98_MODEL_BX4);
+
+    i8251_endpoint(serial->usart)->be = &line_backend;
+    for (unsigned i = 0; i < sizeof(bauds) / sizeof(bauds[0]); i++) {
+        const double byte_us = 10000000.0 / bauds[i];
+
+        i8251_device.reset(serial->usart);
+        i8251_set_clock(serial->usart, bauds[i] * 16.0);
+        io_out(0x32, 0x4e);
+        io_out(0x32, 0x27);
+
+        /* Written whenever TxRDY allows, 50 bytes take 49 characters from the
+         * first start bit to the last, in order. */
+        memset(&line, 0, sizeof(line));
+        uint64_t first = 0;
+        for (unsigned n = 0; n < 50; n++) {
+            while (!(io_in(0x32) & I8251_ST_TXRDY))
+                run_timers(1.0);
+            if (n == 1)
+                first = line.last;
+            io_out(0x30, (uint8_t) n);
+        }
+        while (!(io_in(0x32) & I8251_ST_TXEMPTY))
+            run_timers(1.0);
+        double per_byte = (double) (line.last - first) / 49.0;
+        CHECK(line.count == 50 && line.sent[0] == 0 && line.sent[1] == 1 && line.sent[49] == 49);
+        CHECK(per_byte > (byte_us * 0.98) && per_byte < (byte_us * 1.02));
+
+        /* Received from a source that always has a byte, and from one that is
+         * itself paced to the line. */
+        for (int paced = 0; paced < 2; paced++) {
+            memset(&line, 0, sizeof(line));
+            line.left            = 50;
+            line.gap             = paced ? byte_us : 0.0;
+            const uint64_t start = tsc;
+            for (unsigned n = 0; n < 50; n++) {
+                while (!(io_in(0x32) & I8251_ST_RXRDY) && ((tsc - start) < 5000000))
+                    run_timers(1.0);
+                CHECK(io_in(0x30) == n);
+            }
+            per_byte = (double) (tsc - start) / 50.0;
+            CHECK(per_byte > (byte_us * 0.95) && per_byte < (byte_us * 1.15));
+        }
+    }
+    close_serial(serial);
+}
+
+/* The 16-byte FIFOs at 0130h-0138h. */
+static void
+test_serial_fifo(void)
+{
+    static const struct {
+        pc98_model_t model;
+        int          fifo;
+        int          extras; /* 0034h, 013Ah, 0434h */
+    } expected[] = {
+        { PC98_MODEL_VX,   0, 0 },
+        { PC98_MODEL_DA,   0, 0 },
+        { PC98_MODEL_AP2,  0, 0 },
+        { PC98_MODEL_AN,   1, 0 },
+        { PC98_MODEL_BX4,  1, 1 },
+        { PC98_MODEL_XE10, 1, 1 }
+    };
+    static const uint8_t triggers[4] = { 1, 4, 8, 14 };
+    serial_backend_t     be          = line_backend;
+
+    memset(timers, 0, sizeof(timers));
+    for (unsigned i = 0; i < sizeof(expected) / sizeof(expected[0]); i++) {
+        io_bus_reset();
+        pc98_serial_t *serial = add_serial(expected[i].model);
+        CHECK(io_slots[0x30].in != NULL);
+        for (uint16_t p = 0x130; p <= 0x138; p += 2)
+            CHECK((io_slots[p].in != NULL) == expected[i].fifo);
+        CHECK((io_slots[0x34].in != NULL) == expected[i].extras);
+        CHECK((io_slots[0x13a].in != NULL) == expected[i].extras);
+        CHECK((io_slots[0x434].in != NULL) == expected[i].extras);
+        close_serial(serial);
+    }
+
+    io_bus_reset();
+    pc98_serial_t *serial = add_serial(PC98_MODEL_AN);
+    memset(&line, 0, sizeof(line));
+    line_modem = CHAR_COM_CTS | CHAR_COM_DSR;
+    be.status  = line_status;
+    i8251_endpoint(serial->usart)->be = &be;
+    serial_pc98_device.reset(serial);
+    i8251_device.reset(serial->usart);
+    i8251_set_clock(serial->usart, 9600.0 * 16.0);
+    io_out(0x32, 0x4e);
+    io_out(0x32, 0x27);
+    pic.irr = 0;
+
+    /* Off, as after the ITF's 00h and 06h: no status and no data here. */
+    io_out(0x138, 0x00);
+    io_out(0x138, 0x06);
+    CHECK(io_in(0x138) == 0x00 && io_in(0x132) == 0xff && io_in(0x130) == 0xff);
+    io_out(0x130, 'x');
+    run_timers(3000.0);
+    CHECK(line.count == 0);
+
+    /* The reset bits do not stick; the rest reads back. */
+    io_out(0x138, 0xdf);
+    CHECK(io_in(0x138) == 0xd9);
+    io_out(0x138, 0x07);
+    CHECK(io_in(0x138) == 0x01 && io_in(0x132) == 0x03);
+
+    /* Sixteen bytes written at once, as ser8251f.vxd does, all go out. */
+    pc98_serial_set_irq_mask(serial, 4);
+    CHECK((pic.irr & (1u << 4)) && (io_in(0x136) & 0x0f) == 0x02);
+    for (unsigned n = 0; n < 16; n++)
+        io_out(0x130, (uint8_t) (0x40 + n));
+    CHECK(!(io_in(0x132) & 0x03) && !(io_in(0x32) & 0x05));
+    CHECK(!(pic.irr & (1u << 4)) && (io_in(0x136) & 0x0f) == 0x01);
+    run_timers(5000.0);
+    CHECK(line.count > 3 && line.count < 7 && !(pic.irr & (1u << 4)));
+    run_timers(14000.0);
+    CHECK(line.count == 16 && (io_in(0x132) & 0x03) == 0x03 && (pic.irr & (1u << 4)));
+    for (unsigned n = 0; n < 16; n++)
+        CHECK(line.sent[n] == 0x40 + n);
+
+    /* Refilled on each interrupt, 100 us late, the line never goes idle: 160
+     * bytes at 38400 bps take 159 characters from the first to the last. */
+    i8251_set_clock(serial->usart, 38400.0 * 16.0);
+    memset(&line, 0, sizeof(line));
+    uint64_t first = 0;
+    for (unsigned n = 0; n < 160; n++) {
+        if (!(n & 15)) {
+            while (!(pic.irr & (1u << 4)))
+                run_timers(1.0);
+            run_timers(100.0);
+        }
+        io_out(0x130, (uint8_t) n);
+        if (!n) {
+            run_timers(30.0);
+            first = line.last;
+        }
+    }
+    run_timers(10000.0);
+    CHECK(line.count == 160);
+    CHECK((line.last - first) > 40500 && (line.last - first) < 42300);
+    i8251_set_clock(serial->usart, 9600.0 * 16.0);
+
+    /* Turning the FIFOs off does not lose what was still waiting. */
+    memset(&line, 0, sizeof(line));
+    for (unsigned n = 0; n < 8; n++)
+        io_out(0x130, (uint8_t) n);
+    io_out(0x138, 0x00);
+    CHECK(!(io_in(0x32) & 0x05));
+    run_timers(12000.0);
+    CHECK(line.count == 8 && line.sent[7] == 7 && (io_in(0x32) & 0x05) == 0x05);
+
+    /* The receive interrupt waits for the trigger level, and for a line gone
+     * quiet below it reports a timeout. */
+    pc98_serial_set_irq_mask(serial, 1);
+    for (unsigned i = 0; i < 4; i++) {
+        io_out(0x138, (uint8_t) ((i << 6) | 0x07));
+        memset(&line, 0, sizeof(line));
+        line.left = triggers[i];
+        if (i) {
+            run_timers(((triggers[i] - 1) * 1041.7) - 100.0);
+            CHECK(!(pic.irr & (1u << 4)) && (io_in(0x136) & 0x0f) == 0x01);
+            CHECK(io_in(0x132) & 0x04);
+        }
+        run_timers(1500.0);
+        CHECK((pic.irr & (1u << 4)) && (io_in(0x136) & 0x0f) == 0x04);
+        CHECK(io_in(0x130) == 0);
+        if (i) {
+            CHECK(!(pic.irr & (1u << 4)) && (io_in(0x136) & 0x0f) == 0x01);
+            run_timers(4500.0);
+            CHECK((pic.irr & (1u << 4)) && (io_in(0x136) & 0x0f) == 0x0c);
+        }
+        for (unsigned n = 1; n < triggers[i]; n++)
+            CHECK(io_in(0x130) == n);
+        CHECK(!(pic.irr & (1u << 4)) && !(io_in(0x132) & 0x04));
+        run_timers(6000.0);
+        CHECK(!(pic.irr & (1u << 4)));
+    }
+
+    /* A guest that does not read holds the line back, and loses nothing. */
+    memset(&line, 0, sizeof(line));
+    line.left = 40;
+    run_timers(60000.0);
+    CHECK(line.left == 23 && !(io_in(0x132) & 0x10)); /* 16, and one in the 8251 */
+    for (unsigned n = 0; n < 40; n++) {
+        CHECK(io_in(0x130) == n);
+        run_timers(1100.0);
+    }
+    CHECK(line.left == 0 && !(io_in(0x132) & 0x04));
+
+    /* CTS dropping interrupts only with bit 4 set, until 0134h is read. */
+    pc98_serial_set_irq_mask(serial, 0);
+    (void) io_in(0x134);
+    line_modem = CHAR_COM_DSR;
+    run_timers(2500.0);
+    CHECK(!(pic.irr & (1u << 4)) && (io_in(0x136) & 0x0f) == 0x01);
+    io_out(0x138, 0x11);
+    CHECK((pic.irr & (1u << 4)) && (io_in(0x136) & 0x0f) == 0x00);
+    CHECK(io_in(0x134) == 0x21);
+    CHECK(!(pic.irr & (1u << 4)) && (io_in(0x136) & 0x0f) == 0x01);
+    line_modem = CHAR_COM_CTS | CHAR_COM_DSR;
+    run_timers(2500.0);
+    CHECK((pic.irr & (1u << 4)) && io_in(0x134) == 0x31);
+
+    /* A reset empties everything and turns the FIFOs off. */
+    io_out(0x130, 'y');
+    io_out(0x130, 'z');
+    serial_pc98_device.reset(serial);
+    CHECK(!(pic.irr & (1u << 4)) && io_in(0x138) == 0x00 && io_in(0x132) == 0xff);
+    CHECK(!fifo_get_count(serial->tx_fifo) && !fifo_get_count(serial->rx_fifo));
+    close_serial(serial);
+}
+
+/* Port 35h bit 0 enables the receive interrupt, bit 1 the one on TxEMPTY and
+ * bit 2 the one on TxRDY.  Just after the first byte has moved to the shift
+ * register, the 8251 is ready for another but not empty. */
+static void
+test_serial_irq_enables(void)
+{
+    memset(timers, 0, sizeof(timers)); /* earlier tests' devices are gone */
+    io_bus_reset();
+    pc98_serial_t *serial = add_serial(PC98_MODEL_BX4);
+
+    io_out(0x32, 0x4e); /* 8N1, x16 */
+    io_out(0x32, 0x27); /* RTS, RxE, DTR, TxEN */
+    CHECK((io_in(0x32) & 0x05) == 0x05);
+    io_out(0x30, 'A');
+    CHECK(!(io_in(0x32) & 0x05));
+    pc98_serial_set_irq_mask(serial, 6);
+    CHECK(!(pic.irr & (1u << 4)));
+    run_timers(200.0); /* a bit takes 104 us */
+    CHECK((io_in(0x32) & 0x05) == 0x01);
+    pc98_serial_set_irq_mask(serial, 2);
+    CHECK(!(pic.irr & (1u << 4)) && (io_in(0x136) & 0x0f) == 0x01);
+    pc98_serial_set_irq_mask(serial, 4);
+    CHECK((pic.irr & (1u << 4)) && (io_in(0x136) & 0x0f) == 0x02);
+    pc98_serial_set_irq_mask(serial, 2);
+    CHECK(!(pic.irr & (1u << 4)));
+    run_timers(1000.0);
+    CHECK((io_in(0x32) & 0x05) == 0x05 && (pic.irr & (1u << 4)));
+    pc98_serial_set_irq_mask(serial, 0);
+    CHECK(!(pic.irr & (1u << 4)));
+    close_serial(serial);
 }
 
 static pc98_mouse_t *
@@ -934,7 +1325,7 @@ main(void)
      * interrupt mask must come from the output latch. */
     CHECK(io_in(0x37) == 0x9b && board.serial->irq_mask == 0);
     CHECK(!(pic.irr & (1u << 4)));
-    io_out(0x37, 5); /* TXEMPTY, true of an idle 8251 */
+    io_out(0x37, 5); /* TxRDY, true of an idle 8251 */
     CHECK(board.serial->irq_mask == 4 && (pic.irr & (1u << 4)));
     io_out(0x37, 4);
     CHECK(board.serial->irq_mask == 0 && !(pic.irr & (1u << 4)));
@@ -985,7 +1376,13 @@ main(void)
     pc98_pit_device.close(board.pit);
     lpt_pc98_device.close(board.lpt);
     close_serial(board.serial);
+    lpt_devices_close(0);
     lpt_port_native_device.close(native_lpt);
+
+    test_ieee1284();
+    test_serial_irq_enables();
+    test_serial_speed();
+    test_serial_fifo();
 
     /* BX4 98D7h mouse IRQ select & enable, plus extended RS-232C (0034h, 0130h-013Ah, 0434h). */
     pc98_mb_t bx4 = { 0 };
@@ -1037,7 +1434,7 @@ main(void)
     picint(1u << 4);
     serial_pc98_device.reset(bx4.serial);
     CHECK(!(pic.irr & (1u << 4)));
-    CHECK(io_in(0x0032) != 0xffu && io_in(0x0434) == 0x00u);
+    CHECK(io_in(0x0032) != 0xffu && io_in(0x0434) == 0xbeu);
     CHECK(io_in(0x0138) == 0x00u && io_in(0x013a) == 0x00u && !(io_in(0x0034) & 0xb8u));
     close_serial(bx4.serial);
     io_out(0x0411, 0x21u);
@@ -1076,7 +1473,7 @@ main(void)
     bx4.serial = add_serial(PC98_MODEL_BX4);
     CHECK(io_slots[0x30].in == NULL && io_slots[0x34].in == NULL && io_slots[0x130].in == NULL);
     io_out(0x0434, 0xffu);
-    CHECK(io_in(0x0434) == 0x41u);
+    CHECK(io_in(0x0434) == 0xffu);
     CHECK((pc98_serial_modem_in(bx4.serial) & 0xe0u) == 0xe0u);
     pc98_serial_set_irq_mask(bx4.serial, 7);
     CHECK(!(pic.irr & (1u << 4)));

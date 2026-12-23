@@ -2738,9 +2738,9 @@ test_bx4_ports(void)
 
     /* 0434h RS-232C extended control latch (clock x4 & port detach). */
     io_out(0x0434, 0xffu);
-    CHECK(io_in(0x0434) == 0x41u);
+    CHECK(io_in(0x0434) == 0xffu);
     io_out(0x0434, 0x00u);
-    CHECK(io_in(0x0434) == 0x00u);
+    CHECK(io_in(0x0434) == 0xbeu);
 
     fifo_close(f.fifo_p);
 }

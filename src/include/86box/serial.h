@@ -394,6 +394,8 @@ extern void      i8251_set_status_callbacks(void *priv, void *opaque, i8251_line
                                             i8251_line_cb txrdy_cb, i8251_line_cb txempty_cb);
 extern void      i8251_set_irq(void *priv, int irq_mask);
 extern void      i8251_set_clock(void *priv, double hz);
+/* The time one character takes on the line, in microseconds. */
+extern double    i8251_get_char_period(void *priv);
 
 /* ------------------------------------------------------------------------ */
 /* Signetics SCN2661                                                        */

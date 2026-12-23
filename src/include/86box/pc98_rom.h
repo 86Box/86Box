@@ -55,13 +55,16 @@ enum {
     PC98_FEAT_GD5430         = 1 << 4,  /* GD5430 accelerator and its output relay, 0FACh */
     PC98_FEAT_SDIP_CG        = 1 << 5,  /* SDIP 8E1Eh bit 2 maps the CG backup RAM */
     PC98_FEAT_MEMSW_NVR      = 1 << 6,  /* memory switches in a file of their own, saved at each reset */
-    PC98_FEAT_MBCFG          = 1 << 7,  /* motherboard configurator, 0411h/0413h, and the extended
-                                         * RS-232C and printer ports that it lists */
+    PC98_FEAT_MBCFG          = 1 << 7,  /* motherboard configurator, 0411h/0413h, and the RS-232C
+                                         * extras beside it, 0034h, 013Ah and 0434h */
     PC98_FEAT_BIOS_SHADOW    = 1 << 8,  /* BIOS shadow RAM and flash windows, 0461h/063Ch */
     PC98_FEAT_KBD_119        = 1 << 9,  /* PC-9801-119 keyboard */
     PC98_FEAT_SIMM           = 1 << 10, /* DRAM row registers, sized by the ITF */
-    PC98_FEAT_BX4_XE10_BOARD = 1 << 11  /* registers seen only on the PC-9801BX4 and PC-9821Xe10
+    PC98_FEAT_BX4_XE10_BOARD = 1 << 11, /* registers seen only on the PC-9801BX4 and PC-9821Xe10
                                          * board (pc98_bx4_xe10.c), and its power-on values */
+    PC98_FEAT_IEEE1284       = 1 << 12, /* 36-pin printer port with IEEE 1284 registers, 0140h-014Eh */
+    PC98_FEAT_ECP            = 1 << 13, /* ECP mode on that port */
+    PC98_FEAT_RS_FIFO        = 1 << 14  /* RS-232C with 16-byte FIFOs, 0130h-0138h */
 };
 
 static inline int
@@ -70,15 +73,17 @@ pc98_features(pc98_model_t model)
     switch (model) {
         case PC98_MODEL_AP2:
             return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_ONBOARD_86 | PC98_FEAT_S3 |
-                   PC98_FEAT_SDIP_CG | PC98_FEAT_MEMSW_NVR;
+                   PC98_FEAT_SDIP_CG | PC98_FEAT_MEMSW_NVR | PC98_FEAT_IEEE1284;
         case PC98_MODEL_AN:
             return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_ONBOARD_86 | PC98_FEAT_S3 |
-                   PC98_FEAT_SDIP_CG | PC98_FEAT_MEMSW_NVR | PC98_FEAT_SIMM;
+                   PC98_FEAT_SDIP_CG | PC98_FEAT_MEMSW_NVR | PC98_FEAT_SIMM |
+                   PC98_FEAT_IEEE1284 | PC98_FEAT_ECP | PC98_FEAT_RS_FIFO;
         case PC98_MODEL_BX4:
         case PC98_MODEL_XE10:
             return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_GD5430 | PC98_FEAT_MBCFG |
                    PC98_FEAT_BIOS_SHADOW | PC98_FEAT_KBD_119 | PC98_FEAT_SIMM |
-                   PC98_FEAT_BX4_XE10_BOARD;
+                   PC98_FEAT_BX4_XE10_BOARD | PC98_FEAT_IEEE1284 | PC98_FEAT_ECP |
+                   PC98_FEAT_RS_FIFO;
         default:
             return 0;
     }
