@@ -76,6 +76,18 @@ static int mind_fdc_data_cmd;  /* a media command is on the 8272 */
 /* The module sockets share INT0 with the floppy. */
 static int mind_module_irq;
 
+/* INT3 is shared between the U17 system controller and the GCP interrupt
+   output; the two sources are ORed into the 80186's line 3. */
+static int mind_u17_irq;
+static int mind_gcp_irq;
+
+static void
+mind_update_int3(void)
+{
+    if (mind_pcb != NULL)
+        i8018x_pcb_icu_int(mind_pcb, 3, mind_u17_irq || mind_gcp_irq);
+}
+
 static void
 mind_update_int0(void)
 {
@@ -143,8 +155,17 @@ mind_sys_fdc_ack(void)
 static void
 mind_sys_irq_out(int level)
 {
-    if (mind_pcb != NULL)
-        i8018x_pcb_icu_int(mind_pcb, 3, level);
+    mind_u17_irq = !!level;
+    mind_update_int3();
+}
+
+/* The GCP and the system controller share INT3; the controller sees the
+   GCP's half of the line on its P1.7 input so the BIOS can tell the two
+   sources apart. */
+static int
+mind_sys_gcp_irq(void)
+{
+    return mind_gcp_irq;
 }
 
 static void
@@ -166,6 +187,7 @@ static const kbc_mindset_hooks_t mind_sys_hooks = {
     .kbd_poll         = mind_sys_kbd_poll,
     .fdc_done         = mind_sys_fdc_done,
     .fdc_ack          = mind_sys_fdc_ack,
+    .gcp_irq          = mind_sys_gcp_irq,
     .irq_out          = mind_sys_irq_out,
     .display_device   = mind_sys_display_device,
     .module_window_id = mind_sys_module_window
@@ -174,10 +196,17 @@ static const kbc_mindset_hooks_t mind_sys_hooks = {
 /* The display leaves two separate lines: INT1 is vertical blank, held as a
    level, and INT2 the scan-line compare, a short pulse. Merging them makes
    the BIOS read back the control word at the wrong moment and its display
-   self-test fails. */
+   self-test fails. Line 3 is the GCP interrupt, which shares INT3 with
+   the system controller. */
 static void
 mind_display_irq(UNUSED(void *priv), int line, int level)
 {
+    if (line == 3) {
+        mind_gcp_irq = !!level;
+        mind_update_int3();
+        return;
+    }
+
     if (mind_pcb != NULL)
         i8018x_pcb_icu_int(mind_pcb, line, level);
 }
@@ -519,6 +548,8 @@ machine_mindset_init(const machine_t *model)
     mind_fdc_latched  = 0;
     mind_fdc_data_cmd = 0;
     mind_module_irq   = 0;
+    mind_u17_irq      = 0;
+    mind_gcp_irq      = 0;
     timer_add(&mind_fdc_timer, mind_fdc_raise, NULL, 0);
 
     mind_fdc = (fdc_t *) device_add(&fdc_hosted_nec_device);
