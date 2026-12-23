@@ -636,10 +636,7 @@ pc98_floppy_type(void)
 static void
 setup(pc98_mb_t *board, fdc_t *fdc)
 {
-    static pc98_kbd_t keyboard;
     memset(board, 0, sizeof(*board));
-    memset(&keyboard, 0, sizeof(keyboard));
-    board->kbd = &keyboard;
     memset(fdc, 0, sizeof(*fdc));
     memset(drives, 0, sizeof(drives));
     memset(drq, 0, sizeof(drq));

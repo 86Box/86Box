@@ -89,7 +89,6 @@ typedef struct pc98_mb_t {
     uint8_t        mouse_divider; /* BFDBh: INT6 rate 120 Hz >> divider */
     pc_timer_t     mouse_timer;
     lpt_t         *printer;
-    pc98_kbd_t    *kbd;
     void          *usart_rs; /* RS-232C 8251, a device_t instance of the shared core */
 
     void         *pit;

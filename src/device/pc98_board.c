@@ -449,14 +449,13 @@ pc98_mb_reset(void *priv)
 
     pc98_fdc_reset_route(d);
     d->nmi_ff = 0;
-    picintc((1u << 0) | (1u << 1) | (1u << 2) | (1u << 4) | (1u << 10) | (1u << 11));
+    picintc((1u << 0) | (1u << 2) | (1u << 4) | (1u << 10) | (1u << 11));
     /* Power-on state: both shutdown flags inactive, so the reset entry point
      * takes the cold-boot path instead of trying to resume through a stack
      * that does not exist yet. */
     d->sys_port_c = PC98_SYS_C_RESET;
     pc98_rtc_reset_board(d);
     pc98_serial_reset(d);
-    pc98_kbd_reset(d->kbd);
     pc98_dma_reset(d);
     pc98_pit_reset(d);
 

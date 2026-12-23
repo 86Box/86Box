@@ -348,6 +348,12 @@ test_keyboard(void)
     advance_keyboard(&board, 1);
     CHECK(!(pc98_kbd_in(0x43, &board) & I8251_ST_RXRDY));
 
+    /* The device's own reset withdraws IRQ1 and turns the LEDs off. */
+    board.kbd_leds = 0x04;
+    picint(1u << 1);
+    keyboard_pc98_device.reset(&board);
+    CHECK(!(pic.irr & 2) && !board.kbd_leds && !board.kbd_count);
+
     pc98_keyboard_host(0x14b, 1, &board);
     pc98_keyboard_host(0x14b, 1, &board); /* Host repeat must not toggle the VX BIOS bitmap. */
     advance_keyboard(&board, 1);

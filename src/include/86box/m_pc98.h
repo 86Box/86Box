@@ -60,7 +60,6 @@ void    pc98_mb_reset(void *priv);
 void    pc98_mb_speed_changed(void *priv);
 uint8_t pc98_mb_sdip(const void *priv, unsigned index);
 
-void pc98_kbd_reset(pc98_kbd_t *kbd);
 void pc98_kbd_set_help_at_reset(void);
 
 void pc98_kbd_soft_key(uint8_t code, int down);
