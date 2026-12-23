@@ -92,6 +92,7 @@ seg_reset(x86seg *s)
     s->limit      = 0xffff;
     s->limit_low  = 0;
     s->limit_high = 0xffff;
+    s->null_sel   = 0;
     if (s == &cpu_state.seg_cs) {
         if (!cpu_inited)
             fatal("seg_reset(&cpu_state.seg.cs) without an initialized CPU\n");

@@ -680,6 +680,10 @@ smm_seg_load(x86seg *s)
     else
         s->checked = 1;
 
+    /* A null data segment is saved with the base its load gave it */
+    s->null_sel = (s != &cpu_state.seg_cs) && (s != &cpu_state.seg_ss) && (cr0 & 1) && !(cpu_state.eflags & VM_FLAG) &&
+                  !(s->seg & 0xfffc) && (s->base == 0xffffffff);
+
     if (s == &cpu_state.seg_cs)
         set_use32(s->ar_high & 0x40);
 
@@ -1687,12 +1691,13 @@ enter_smm(int in_hlt)
         smm_seg_load(&cpu_state.seg_cs);
         mem_held_release();
     } else {
-        cpu_state.pc             = 0x8000;
-        cpu_state.seg_ds.seg     = 0x00000000;
-        cpu_state.seg_ds.base    = 0x00000000;
-        cpu_state.seg_ds.limit   = 0xffffffff;
-        cpu_state.seg_ds.access  = 0x93;
-        cpu_state.seg_ds.ar_high = 0x80;
+        cpu_state.pc              = 0x8000;
+        cpu_state.seg_ds.seg      = 0x00000000;
+        cpu_state.seg_ds.base     = 0x00000000;
+        cpu_state.seg_ds.limit    = 0xffffffff;
+        cpu_state.seg_ds.access   = 0x93;
+        cpu_state.seg_ds.ar_high  = 0x80;
+        cpu_state.seg_ds.null_sel = 0;
 
         memcpy(&cpu_state.seg_es, &cpu_state.seg_ds, sizeof(x86seg));
         memcpy(&cpu_state.seg_ss, &cpu_state.seg_ds, sizeof(x86seg));
