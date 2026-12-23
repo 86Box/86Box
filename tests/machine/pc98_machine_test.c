@@ -28,6 +28,7 @@ mbstoc16s(uint16_t dst[], const char src[], int len)
 #endif
 
 const device_t fdc_pc98_device        = { 0 };
+const device_t keyboard_pc98_device   = { 0 };
 const device_t pc9801_video_device    = { 0 };
 const device_t pc9801bx4_video_device = { 0 };
 const device_t pc9821xe10_video_device = { 0 };
@@ -66,6 +67,29 @@ machine_pc9821ap2_init(const machine_t *m)
     (void) m;
     return 0;
 }
+int
+machine_pc9821an_init(const machine_t *m)
+{
+    (void) m;
+    return 0;
+}
+/* None of the tested machines runs a CPU off its rated clock. */
+uint32_t
+machine_pc98_cpu_board_speed(int m, const char *family, uint32_t rspeed, double multi)
+{
+    (void) m;
+    (void) family;
+    (void) rspeed;
+    (void) multi;
+    return 0;
+}
+int
+machine_xt_ec1834_init(const machine_t *m)
+{
+    (void) m;
+    return 0;
+}
+
 int
 machine_at_nupro592_init(const machine_t *m)
 {
@@ -233,11 +257,13 @@ test_bx4_cpus(void)
         for (const cpu_family_t *f = cpu_families; f->package; f++) {
             int family_allowed = 0;
             for (unsigned c = 0; f->cpus[c].cpu_type; c++) {
-                const CPU *p   = &f->cpus[c];
-                const int  dx2 = (!strcmp(f->internal_name, "i486dx2") || !strcmp(f->internal_name, "i486dx2_slenh")) && p->rspeed == 66666666 && p->multi == 2.0;
-                const int  dx4 = !strcmp(f->internal_name, "idx4") && p->rspeed == 100000000 && p->multi == 3.0;
-                CHECK(cpu_is_eligible(f, c, 1) == (dx2 || dx4));
-                family_allowed |= dx2 || dx4;
+                const CPU *p         = &f->cpus[c];
+                const int  dx2       = (!strcmp(f->internal_name, "i486dx2") || !strcmp(f->internal_name, "i486dx2_slenh")) && p->rspeed == 66666666 && p->multi == 2.0;
+                const int  dx4       = !strcmp(f->internal_name, "idx4") && p->rspeed == 100000000 && p->multi == 3.0;
+                const int  overdrive = !strcmp(f->internal_name, "pentium_p24t") && p->rspeed == 83333333 && p->multi == 2.5;
+                const int  ok        = dx2 || dx4 || overdrive;
+                CHECK(cpu_is_eligible(f, c, 1) == ok);
+                family_allowed |= ok;
             }
             CHECK(cpu_family_is_eligible(f, 1) == family_allowed);
         }
@@ -331,14 +357,9 @@ test_vx_config(void)
     CHECK(machines[0].device == &pc9801vx_device);
     CHECK(pc9801vx_device.init == NULL);
     const device_config_t *cfg = pc9801vx_device.config;
-    while (cfg->type != CONFIG_END && cfg->type != CONFIG_ADVANCED)
-        cfg++;
-    CHECK(cfg->type == CONFIG_ADVANCED);
-    if (cfg->type == CONFIG_ADVANCED) {
-        CHECK(cfg->description && !strcmp(cfg->description, "Compatibility"));
-        CHECK(cfg[1].type == CONFIG_BINARY && !strcmp(cfg[1].name, "continuous_vrtc") && cfg[1].default_int == 1);
-        CHECK(cfg[2].type == CONFIG_ADVANCED && !cfg[2].description);
-    }
+    /* CRTV is always one-shot, so there is no option for it. */
+    for (; cfg->type != CONFIG_END; cfg++)
+        CHECK(strcmp(cfg->name, "continuous_vrtc"));
 }
 
 static void

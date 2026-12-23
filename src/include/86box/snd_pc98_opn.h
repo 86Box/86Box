@@ -35,6 +35,7 @@ typedef enum pc98_opn_type_t {
 
 /* Optional ADPCM-B memory modification; a stock -86 has no ADPCM-B RAM. */
 #define PC98_OPNA_RAM_SIZE 0x40000u
+#define PC98_OPN_GAIN_UNITY 32768
 
 /*
  * irq is called whenever the chip's own interrupt line changes.  The board
@@ -44,9 +45,6 @@ pc98_opn_t *pc98_opn_create(pc98_opn_type_t type, uint32_t            clock,
                             void (*irq)(void *priv, int level), void *priv);
 void        pc98_opn_destroy(pc98_opn_t *chip);
 void        pc98_opn_reset(pc98_opn_t *chip);
-
-/* Optional timer flag workaround, retained across chip resets. */
-void        pc98_opn_set_timer_compat(pc98_opn_t *chip, int enabled);
 
 /* Register file: chip-relative offsets 0-1 on OPN, 0-3 on OPNA,
  * and 0-7 on YMF297 (OPN 0-3, OPL 4-7). */
@@ -67,6 +65,10 @@ void pc98_opn_set_board_irq(pc98_opn_t *chip, int irq);
 /* PC-9801-86 board controls, separate from the chip register file. */
 void pc98_opn_set_extended(pc98_opn_t *chip, int enabled);
 void pc98_opn_set_output_enabled(pc98_opn_t *chip, int enabled);
+/* Scale the chip's whole output by gain / PC98_OPN_GAIN_UNITY, from now on. */
+void pc98_opn_set_output_gain(pc98_opn_t *chip, int32_t gain);
+/* Scale the SSG against the FM, from now on (YM2608-family chips only). */
+void pc98_opn_set_ssg_gain(pc98_opn_t *chip, int32_t gain);
 int  pc98_opn_set_adpcm_ram(pc98_opn_t *chip, int enabled);
 
 /* Add `frames` stereo frames at the host rate into buf, which is interleaved. */

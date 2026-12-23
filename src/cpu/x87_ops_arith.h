@@ -69,16 +69,10 @@ static inline double x87_mul_sd(double a, double b)
     return a * b;
 }
 
-#define DO_FADD(use_var)                                               \
-    do                                                                 \
-    {                                                                  \
-        if ((cpu_state.npxc >> 10) & 3)                                \
-            fesetround(rounding_modes[(cpu_state.npxc >> 10) & 3]);    \
-        ST(0) += use_var;                                              \
-        if ((cpu_state.npxc >> 10) & 3)                                \
-            fesetround(FE_TONEAREST);                                  \
-    }                                                                  \
-    while (0)
+/* In the control word's rounding mode, without touching the host's
+   (x87_add_rc.h): fesetround() around the addition cost more than the
+   rest of the instruction. */
+#define DO_FADD(use_var) ST(0) = x87_add_rc(ST(0), (double) (use_var), (cpu_state.npxc >> 10) & 3)
 
 #define DO_FMUL(use_var) ST(0) *= use_var
 #endif

@@ -27,6 +27,7 @@ add_library(dev OBJECT
     cassette.c
     clock_ics9xxx.c
     dell_jumper.c
+    gal16v8.c
     hasp.c
     hwm.c
     hwm_gl518sm.c
@@ -44,23 +45,26 @@ add_library(dev OBJECT
     mcamem.c
     isamem.c
     isamem_iab.c
+    isamem_ec1834.c
     isamem_everex.c
     isamem_sixpak286.c
     isarom.c
     isartc.c
     isapnp.c
     kbc_3270pc.c
-    kbc_at.c
     kbc_at_dev.c
+    kbc_at_ctrl.c
     kbc_at_upi42.c
     kbc_mind_upi42.c
     kbc_ps2_m25.c
     kbc_tvis.c
     kbc_xt.c
+    kbc_ec1834.c
     keyboard.c
     keyboard_dev_at.c
     keyboard_dev_xt.c
     keyboard_mindset.c
+    keyboard_pc98x1.c
     lpt.c
     lpt_bpck.c
     lpt_bpck_link.c
@@ -92,6 +96,8 @@ add_library(dev OBJECT
     phoenix_486_jumper.c
     radisys_config.c
     serial_backend.c
+    serial_board_ask.c
+    serial_board_generic.c
     serial_board_ibm.c
     serial_board_pc98.c
     serial_board_table.c
@@ -99,6 +105,7 @@ add_library(dev OBJECT
     serial_i8251.c
     serial_ns8250.c
     serial_scn26x1.c
+    serial_z80sio.c
     softpower_ibm5140.c
     smbus_ali7101.c
     smbus_piix4.c
@@ -112,6 +119,7 @@ add_library(dev OBJECT
     ../pcmcia/pcic_exca.c
     ../pcmcia/pcic_pd6722.c
     ../pcmcia/pcic_pd6729.c
+    ../pcmcia/pcic_vg469.c
     ../pcmcia/net_te100pc16.c
     ../pcmcia/pccard_cis.c
     ../pcmcia/pccard_mfc.c
@@ -130,18 +138,6 @@ if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
     if(HAVE_LIBATOMIC)
         target_link_libraries(86Box atomic)
     endif()
-endif()
-
-if(ISAMEM_RAMPAGE)
-    target_compile_definitions(dev PRIVATE USE_ISAMEM_RAMPAGE)
-endif()
-
-if(ISAMEM_IAB)
-    target_compile_definitions(dev PRIVATE USE_ISAMEM_IAB)
-endif()
-
-if(ISAMEM_BRAT)
-    target_compile_definitions(dev PRIVATE USE_ISAMEM_BRAT)
 endif()
 
 if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND VFIO AND VFIO_AVAILABLE)

@@ -838,7 +838,7 @@ i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                         {
                             uint8_t old_dramc = regs[0x57];
                             /* MTSC: bit 4 (SRT) is also writable [D]. */
-                            regs[0x57]        = val & ((dev->type == INTEL_430MX) ? 0xdf : 0xcf);
+                            regs[0x57] = val & ((dev->type == INTEL_430MX) ? 0xdf : 0xcf);
                             i4x0_dram_hole(old_dramc, regs[0x57]);
                             break;
                         }
@@ -881,6 +881,7 @@ i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                     case INTEL_430MX:
                         /* MTSC: DRAMT bit 7 (MA[11:2] buffer strength) is writable [D]. */
                         regs[0x58] = val;
+                        i430_dram_timing(regs);
                         break;
                     case INTEL_430FX:
                         regs[0x58] = val & 0x7f;
@@ -1796,7 +1797,7 @@ i4x0_reset(void *priv)
     if ((dev->type == INTEL_440LX) || (dev->type == INTEL_440BX) || (dev->type == INTEL_440ZX))
         memset(dev->regs_locked, 0x00, 256 * sizeof(uint8_t));
 
-    if ((dev->type == INTEL_430FX) || (dev->type == INTEL_430TX))
+    if ((dev->type == INTEL_430FX) || (dev->type == INTEL_430MX) || (dev->type == INTEL_430TX))
         i4x0_write(0, 0x58, 1, 0x00, priv);
 
     if (dev->type >= INTEL_430FX)

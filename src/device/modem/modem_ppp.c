@@ -964,7 +964,8 @@ ppp_send_frame_uncounted(ppp_ctx_t *ctx, uint16_t protocol, const uint8_t *data,
         return;
     }
 
-    if (wire_len + (compress_protocol ? 1 : 2) > ctx->peer_mru) {
+    /* RFC 1661: the MRU does not include the Protocol field. */
+    if (wire_len > ctx->peer_mru) {
         ppp_log(ctx->log, "PPP: Dropping frame larger than peer MRU\n");
         return;
     }
@@ -3124,8 +3125,7 @@ ppp_process_one(ppp_ctx_t *ctx, const uint8_t *frame, int frame_len, bool reasse
         return;
     }
 
-    if (frame_len - data_offset
-        > (reassembled ? ctx->multilink_our_mrru_value : ctx->our_mru))
+    if (reassembled && frame_len - data_offset > ctx->multilink_our_mrru_value)
         return;
 
     if (data_offset >= frame_len)
@@ -3142,12 +3142,15 @@ ppp_process_one(ppp_ctx_t *ctx, const uint8_t *frame, int frame_len, bool reasse
         data_offset += 2;
     }
 
-    if (protocol == PPP_PROTO_LCP && !ac_present)
+    if (protocol == PPP_PROTO_LCP && !ac_present && (!compression_active || !ctx->our_acfc))
         return;
     const uint8_t *data     = frame + data_offset;
     int            data_len = frame_len - data_offset;
     uint16_t       wire_protocol = protocol;
     int            wire_data_len = data_len;
+
+    if (!reassembled && data_len > ctx->our_mru)
+        return;
 #if defined(ENABLE_MODEM_LOG) && defined(ENABLE_MODEM_DEBUG)
     const char    *decode_method = "none";
 #endif

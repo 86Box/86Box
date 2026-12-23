@@ -32,7 +32,7 @@ static unsigned checks, failures;
 int                sound_pos_global;
 int                sound_sample_rate = SOUND_FREQ;
 uint64_t           tsc, TIMER_USEC = 1ull << 32;
-static int config_shared86, config_rom, config_pnp, config_group = 5, config_dma_channels = 1;
+static int config_rom, config_pnp, config_group = 5, config_dma_channels = 1, config_pcm_irq;
 static int config_midi_irq = 1, missing_rom, config_fm_code;
 static const char *external_rom;
 static uint16_t    irq_lines;
@@ -50,7 +50,7 @@ int
 device_get_config_int(const char *name)
 {
     if (!strcmp(name, "fm_irq")) return config_fm_code;
-    if (!strcmp(name, "pcm_irq")) return 0;
+    if (!strcmp(name, "pcm_irq")) return config_pcm_irq;
     if (!strcmp(name, "midi_irq_enable"))
         return config_midi_irq;
     if (!strcmp(name, "receive_input"))
@@ -58,8 +58,6 @@ device_get_config_int(const char *name)
     if (!strcmp(name, "pnp")) return config_pnp;
     if (!strcmp(name, "host_group")) return config_group;
     if (!strcmp(name, "dma_channels")) return config_dma_channels;
-    if (!strcmp(name, "shared86"))
-        return config_shared86;
     if (!strcmp(name, "rom"))
         return config_rom;
     return 0;
@@ -444,15 +442,14 @@ static int peak(const int32_t *buf, unsigned frames)
             result = abs(buf[i]);
     return result;
 }
-static void test_118(unsigned shared)
+static void test_118(void)
 {
-    config_shared86 = shared;
     pc98_118_t *dev = pc98_118_device.init(&pc98_118_device);
     CHECK(dev != NULL);
     if (!dev)
         return;
-    uint16_t base = shared ? 0x288 : 0x188;
-    CHECK(inb(shared ? 0xb460 : 0xa460) == 0x80);
+    const uint16_t base = 0x188;
+    CHECK(inb(0xa460) == 0x80);
     CHECK(inb(base + 1) == 0xff);
     CHECK(!ports[0x330].read && !ports[0x2a20].write);
     CHECK(input_attached == 1);
@@ -469,8 +466,8 @@ static void test_118(unsigned shared)
     /* PMD/ONGCHK first mask the extended ports, then read register FFh.
      * The chip must identify as OPNA until NEW (20h bit 1) is enabled.
      * Otherwise their six-channel probe falls back to the OPN driver. */
-    outb(shared ? 0xb460 : 0xa460,
-         inb(shared ? 0xb460 : 0xa460) & 0xfcu);
+    outb(0xa460,
+         inb(0xa460) & 0xfcu);
     outb(base, 0xff);
     CHECK(inb(base + 2) == 1);
     CHECK(inb(base + 4) == 0xff && inb(base + 6) == 0xff);
@@ -601,8 +598,8 @@ static void test_118(unsigned shared)
      * Extended FM must enable channels 4-6 in the core as well as ports. */
     for (unsigned ch = 0; ch < 6; ch++) {
         pc98_118_device.reset(dev);
-        outb(shared ? 0xb460 : 0xa460, 0x83);
-        CHECK(inb(shared ? 0xb460 : 0xa460) == 0x81);
+        outb(0xa460, 0x83);
+        CHECK(inb(0xa460) == 0x81);
         for (unsigned op = 0; op < 4; op++) {
             unsigned slot = op * 4 + ch % 3;
             reg(base, ch / 3, 0x30 + slot, 1);
@@ -630,7 +627,7 @@ static void test_118(unsigned shared)
     pc98_118_device.reset(dev);
 
     /* Real OPL3 tone in the second bank. */
-    outb(shared ? 0xb460 : 0xa460, 0x83);
+    outb(0xa460, 0x83);
     opl(1, 5, 5); opl(0, 0xf7, 0); opl(1, 0x20, 1); opl(1, 0x23, 1);
     opl(1, 0x40, 0); opl(1, 0x43, 0);
     opl(1, 0x60, 0xf0); opl(1, 0x63, 0xf0);
@@ -674,7 +671,6 @@ static void test_pnp(unsigned group, unsigned channels, unsigned midi_enabled, u
     static const int fm_irq_by_code[4] = { 12, 13, 10, 3 };
     static const int irq_from_encoding[4] = { 3, 13, 10, 12 };
     static const uint8_t page_modes[8] = { 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68 };
-    static const uint16_t pages[8] = { 0x4000, 0x5000, 0x8000, 0x9000, 0xc000, 0xd000, 0xe000, 0xf000 };
     static const uint8_t io_count[8] = { 2, 2, 3, 3, 8, 8, 8, 8 };
     static const uint8_t irq_count[8] = { 0, 1, 1, 2, 1, 2, 1, 2 };
     static const uint8_t dma_count[8] = { 0, 0, 0, 0, 2, 2, 1, 1 };
@@ -688,7 +684,7 @@ static void test_pnp(unsigned group, unsigned channels, unsigned midi_enabled, u
     config_dma_channels = channels;
     config_midi_irq = midi_enabled;
     config_fm_code = fm_code;
-    config_shared86 = 0;
+    config_pcm_irq = 0;
     const unsigned expected_fm = fm_irq_by_code[fm_code & 3];
     const unsigned expected_page = (group == 1 ? 0 : group == 3 ? 2 : channels == 2 ? 4 : 6) + midi_enabled;
     const unsigned mode = page_modes[expected_page];
@@ -902,7 +898,7 @@ static void test_pnp(unsigned group, unsigned channels, unsigned midi_enabled, u
 
 static void test_capture_mixer(void)
 {
-    config_pnp = 0; config_group = 5; config_rom = 0; config_shared86 = 0;
+    config_pnp = 0; config_group = 5; config_rom = 0;
     pc98_118_t *dev = pc98_118_device.init(&pc98_118_device);
     CHECK(capture_handler && capture_priv == dev);
     codec(0x40 | 8, 0); /* 8 kHz ADC/DAC */
@@ -979,7 +975,7 @@ static void test_capture_mixer(void)
 
 static void test_host_groups(void)
 {
-    config_rom = config_shared86 = 0;
+    config_rom = 0;
     config_group = 1;
     pc98_118_t *dev = pc98_118_device.init(&pc98_118_device);
     CHECK(!ports[0x188].priv && !ports[0xf44].priv && ports[0x1488].priv);
@@ -1008,7 +1004,7 @@ static void test_host_groups(void)
 
 static void test_board_control(void)
 {
-    config_rom = config_pnp = config_shared86 = 0;
+    config_rom = config_pnp = 0;
     config_group = 5;
     config_dma_channels = 1;
     config_midi_irq = 1;
@@ -1078,15 +1074,143 @@ static void test_board_control(void)
     config_midi_irq = 1;
 }
 
+static const device_config_t *
+find_config(const char *name)
+{
+    for (const device_config_t *entry = pc98_118_config; entry->type != CONFIG_END; ++entry)
+        if (!strcmp(entry->name, name)) return entry;
+    return NULL;
+}
+
+static void
+test_configuration_defaults(void)
+{
+    const device_config_t *receive = find_config("receive_input");
+    const device_config_t *midi = find_config("midi_irq_enable");
+    CHECK(receive && receive->type == CONFIG_BINARY && receive->default_int == 1);
+    CHECK(receive && receive->description && !strcmp(receive->description, "Receive MIDI input"));
+    CHECK(find_config("shared86") == NULL);
+    /* Receiving host MIDI is independent of the MIDI IRQ output enable. */
+    CHECK(midi && midi->type == CONFIG_BINARY && midi->default_int == 1);
+}
+
+static void
+test_legacy_settings_still_apply(void)
+{
+    /* Non-PnP mode must still honour the FM/PCM/ROM jumpers. */
+    config_pnp = 0;
+    config_group = 5;
+    config_dma_channels = 1;
+    config_midi_irq = 1;
+    config_fm_code = 0;
+    config_rom = 1;
+    config_pcm_irq = 3;
+    pc98_118_t *dev = pc98_118_device.init(&pc98_118_device);
+    CHECK(dev != NULL);
+    if (dev) {
+        CHECK(dev->pcm_irq == 3);
+        CHECK(dev->ad1848.irq == 3);
+        CHECK(dev->opn_base == 0x0188u && dev->id_port == 0xa460u);
+        CHECK(inb(0xa460) == 0x80);
+        CHECK(ports[0x0188].priv && ports[0xa460].priv && ports[0xf40].priv);
+        CHECK(!ports[0x0288].priv && !ports[0xb460].priv);
+        CHECK(dev->has_rom && dev->bios && dev->bios->rom != NULL);
+        pc98_118_device.close(dev);
+    }
+    config_rom = config_pcm_irq = 0;
+}
+
+static void
+test_pnp_ignores_legacy_settings(void)
+{
+    /* The legacy choices differ from the PnP configuration below. */
+    config_pnp = 1;
+    config_group = 5;
+    config_dma_channels = 2;
+    config_midi_irq = 1;
+    config_fm_code = 0;
+    config_rom = 1;
+    config_pcm_irq = 1; /* Legacy INT1 / IRQ 5. */
+
+    pc98_118_t *dev = pc98_118_device.init(&pc98_118_device);
+    CHECK(dev && dev->pnp_card && !dev->active);
+    if (dev) {
+        /* Before activation PnP has not assigned the codec interrupt. */
+        CHECK(dev->pcm_irq == 0 && dev->ad1848.irq == 0);
+        CHECK(dev->opn_base == 0x0188u && dev->id_port == 0xa460u);
+        CHECK(dev->irq == 12 && dev->initial_irq == 12);
+        CHECK(!dev->has_rom && dev->bios == NULL);
+        CHECK(!ports[0x0188].priv && !ports[0x0288].priv);
+        CHECK(!ports[0xa460].priv && !ports[0xb460].priv);
+        CHECK(!ports[0x1488].priv && !ports[0xf40].priv && !ports[0xf44].priv);
+        CHECK(!ports[0x0485].priv && !ports[0x0186].priv);
+
+        for (unsigned i = 0; i < 32; i++) outb(0x259, isapnp_init_key[i]);
+        pnp_write(0, 0x80); pnp_write(3, 0);
+        outb(0x259, 1);
+        uint8_t header[9] = { 0 };
+        for (unsigned bit = 0; bit < 72; bit++) {
+            uint8_t lo = inb(0x203), hi = inb(0x203);
+            if (lo == 0x55 && hi == 0xaa) header[bit >> 3] |= (uint8_t) (1 << (bit & 7));
+            else CHECK(lo == 0xff && hi == 0xff);
+        }
+        CHECK(!memcmp(header, dev->pnp_rom, 9) && header[3] == 0x66);
+        pnp_write(6, 1);
+        outb(0x259, 4);
+        uint8_t sum = 0;
+        for (unsigned i = 9; i < dev->pnp_size; i++) sum += inb(0x203);
+        CHECK(sum == 0);
+        pnp_write(7, 0);
+
+        uint16_t io[8] = { 0x0580, 0x1580, 0x0288, 0x0184, 0x0186, 0x2410, 0x2420, 0x0f50 };
+        for (unsigned i = 0; i < 8; i++) {
+            pnp_write(0x60 + 2 * i, io[i] >> 8);
+            pnp_write(0x61 + 2 * i, io[i]);
+        }
+        pnp_write(0x70, 10); pnp_write(0x71, 2); /* MIDI interrupt. */
+        pnp_write(0x72, 12); pnp_write(0x73, 2); /* Codec interrupt. */
+        pnp_write(0x74, 0); pnp_write(0x75, 3);
+        pnp_write(7, 0);
+        pnp_write(0x30, 1);
+
+        CHECK(dev->active);
+        CHECK(dev->pcm_irq == 0);
+        CHECK(dev->dma_channels == 2);
+        CHECK(dev->ad1848.irq == 12 && dev->ad1848.dma == 0 && dev->ad1848.dma2 == 3);
+        CHECK(dev->midi_irq == 10 && dev->midi_irq_enabled);
+        CHECK(dev->irq == 12 && dev->initial_irq == 12);
+        CHECK(dev->adrs == pc98_118_adrs_value(12, 0));
+        CHECK(dev->opn_base == 0x0288u && dev->id_port == 0x0184u);
+        CHECK(!dev->has_rom && dev->bios == NULL);
+        CHECK(ports[0x0288].priv && ports[0x0184].priv && ports[0x0188].priv == 0);
+        CHECK(ports[0x0f54].priv && !ports[0x0f44].priv);
+        CHECK(!ports[0x0188].priv && !ports[0x0f40].priv && !ports[0x0485].priv);
+        CHECK(!ports[0xa460].priv && !ports[0xb460].priv && !ports[0x1488].priv);
+
+        pnp_write(0x30, 0);
+        CHECK(!dev->active && !dev->ad1848.enable);
+        pc98_118_device.reset(dev);
+        CHECK(!dev->active && dev->pcm_irq == 0 && dev->ad1848.irq == 0);
+        CHECK(!ports[0x0288].priv && !ports[0x0f54].priv && !ports[0x0f44].priv);
+        pc98_118_device.close(dev);
+        isapnp_close(pnp_host); pnp_host = NULL;
+        CHECK(!input_attached && !active_count && !irq_lines);
+    }
+    config_pnp = config_rom = config_pcm_irq = 0;
+    config_group = 5; config_dma_channels = 1; config_midi_irq = 1; config_fm_code = 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1) external_rom = argv[1];
-    test_118(0);
-    test_118(1);
+    test_118();
+    test_configuration_defaults();
     for (unsigned group = 1; group <= 5; group += 2)
         for (unsigned channels = 1; channels <= 2; channels++)
             for (unsigned midi = 0; midi < 2; midi++)
                 test_pnp(group, channels, midi, (group + channels + 3 * midi) & 3);
+    test_pnp_ignores_legacy_settings();
+    test_legacy_settings_still_apply();
     test_capture_mixer();
     test_host_groups();
     test_board_control();

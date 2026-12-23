@@ -17,9 +17,10 @@ typedef struct {
     void (*out)(uint16_t, uint8_t, void *);
     void (*outw)(uint16_t, uint16_t, void *);
     void *priv;
+    uint16_t (*inw)(uint16_t, void *);
 } io_slot_t;
 static io_slot_t      io_slots[0x10000];
-static mem_mapping_t *maps[16];
+static mem_mapping_t *maps[32];
 static unsigned       map_count;
 
 static void
@@ -42,7 +43,7 @@ io_sethandler(uint16_t base, uint16_t size, uint8_t (*ib)(uint16_t, void *), uin
               uint32_t (*il)(uint16_t, void *), void (*ob)(uint16_t, uint8_t, void *),
               void (*ow)(uint16_t, uint16_t, void *), void (*ol)(uint16_t, uint32_t, void *), void *priv)
 {
-    (void) iw, (void) il, (void) ol;
+    (void) il, (void) ol;
     if ((uint32_t) base + size > 0x10000)
         abort();
     for (uint32_t p = base; p < (uint32_t) base + size; p++) {
@@ -51,7 +52,7 @@ io_sethandler(uint16_t base, uint16_t size, uint8_t (*ib)(uint16_t, void *), uin
             fprintf(stderr, "Duplicate I/O registration at 0x%04x\n", (unsigned) p);
             failures++;
         }
-        *s = (io_slot_t) { ib, ob, ow, priv };
+        *s = (io_slot_t) { ib, ob, ow, priv, iw };
     }
 }
 
@@ -77,6 +78,15 @@ io_in(uint16_t port)
         return io_slots[port].in(port, io_slots[port].priv);
     missing_handler("inb", port);
     return 0xff;
+}
+
+static inline uint16_t
+io_inw(uint16_t port)
+{
+    if (io_slots[port].inw)
+        return io_slots[port].inw(port, io_slots[port].priv);
+    missing_handler("inw", port);
+    return 0xffff;
 }
 
 static void

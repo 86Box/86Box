@@ -299,6 +299,7 @@ extern const device_t keyboard_at_device;
 extern const device_t keyboard_ax_device;
 extern const device_t keyboard_ps2_device;
 extern const device_t keyboard_ps55_device;
+extern const device_t keyboard_pc98_device;
 extern const device_t keyboard_lk250_device;
 extern const device_t keyboard_at_generic_device;
 
@@ -330,7 +331,7 @@ extern void     keyboard_get_states(uint8_t *cl, uint8_t *nl, uint8_t *sl, uint8
 extern void     keyboard_set_states(uint8_t cl, uint8_t nl, uint8_t sl);
 extern void     keyboard_at_set_scancode_set_persistent(uint8_t persistent);
 extern int      keyboard_recv(uint16_t key);
-extern int      (*keyboard_fn_handler)(int key);
+extern int (*keyboard_fn_handler)(int key);
 extern int      keyboard_recv_ui(uint16_t key);
 extern int      keyboard_isfsenter(void);
 extern int      keyboard_isfsenter_up(void);

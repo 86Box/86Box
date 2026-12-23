@@ -424,7 +424,7 @@ pc873xx_read(uint16_t port, void *priv)
             ret = 0x00;
             dev->tries = 0;
         } else {
-            ret = dev->cur_reg & (dev->is_338 ? 0xff : 0x1f);
+            ret        = dev->cur_reg & (dev->is_338 ? 0xff : 0x1f);
             dev->tries = 0;
         }
     } else {

@@ -142,6 +142,7 @@ typedef struct ide_s {
     void *         sc;
 #endif
     int            interrupt_drq;
+    int            legacy_atapi;
     double         pending_delay;
 
 #ifdef SCSI_DEVICE_H

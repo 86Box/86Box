@@ -1,7 +1,7 @@
 /*
  * This file is part of libsidplayfp, a SID player engine.
  *
- * Copyright 2011-2024 Leandro Nini <drfiemost@users.sourceforge.net>
+ * Copyright 2011-2026 Leandro Nini <drfiemost@users.sourceforge.net>
  * Copyright 2007-2010 Antti Lankila
  * Copyright 2004,2010 Dag Lem <resid@nimrod.no>
  *
@@ -27,75 +27,63 @@
 namespace reSIDfp
 {
 
-unsigned short Filter8580::clock(int voice1, int voice2, int voice3)
-{
-    const int V1 = voice1;
-    const int V2 = voice2;
-    // Voice 3 is silenced by voice3off if it is not routed through the filter.
-    const int V3 = (filt3 || !voice3off) ? voice3 : 0;
-
-    int Vsum = 0;
-    int Vmix = 0;
-
-    (filt1 ? Vsum : Vmix) += V1;
-    (filt2 ? Vsum : Vmix) += V2;
-    (filt3 ? Vsum : Vmix) += V3;
-    (filtE ? Vsum : Vmix) += Ve;
-
-    Vhp = currentSummer[currentResonance[Vbp] + Vlp + Vsum];
-    Vbp = hpIntegrator.solve(Vhp);
-    Vlp = bpIntegrator.solve(Vbp);
-
-    if (lp) Vmix += Vlp;
-    if (bp) Vmix += Vbp;
-    if (hp) Vmix += Vhp;
-
-    return currentVolume[currentMixer[Vmix]];
-}
-
 /**
  * W/L ratio of frequency DAC bit 0,
  * other bit are proportional.
  * When no bit are selected a resistance with half
  * W/L ratio is selected.
  */
-const double DAC_WL0 = 0.00615;
+constexpr double DAC_WL0 = 0.00615;
 
 Filter8580::~Filter8580() = default;
 
 void Filter8580::updateCenterFrequency()
 {
-    double wl;
-    double dacWL = DAC_WL0;
-    if (getFC())
-    {
-        wl = 0.;
-        for (unsigned int i = 0; i < 11; i++)
-        {
-            if (getFC() & (1 << i))
-            {
-                wl += dacWL;
-            }
-            dacWL *= 2.;
-        }
-    }
-    else
-    {
-        wl = dacWL/2.;
-    }
+    const double wl = DAC_WL0 * (getFC() ? getFC() : 0.5);
 
+    spice.setCutoff8580(selectedProfile == FilterProfile::Default ? wl : measuredWidth[getFC()]);
     hpIntegrator.setFc(wl);
     bpIntegrator.setFc(wl);
 }
 
 void Filter8580::setFilterCurve(double curvePosition)
 {
+    curve = curvePosition;
     // Adjust cp
     // 1.2 <= cp <= 1.8
-    cp = 1.8 - curvePosition * 3./5.;
+    const double cp = 1.8 - curvePosition * 3./5.;
 
+    const auto& config = *FilterModelConfig8580::getInstance();
+    const double spiceCp = selectedProfile == FilterProfile::Default ? cp : 1.5;
+    spice.setGate8580(config.getVoltagePosition(config.getVref() * spiceCp - config.getVth()));
     hpIntegrator.setV(cp);
     bpIntegrator.setV(cp);
+}
+
+bool Filter8580::setFilterProfile(FilterProfile profile)
+{
+    const auto* calibration = profile8580(profile);
+    if (!calibration && profile != FilterProfile::Default)
+        return false;
+    if (profile == selectedProfile)
+        return true;
+    if (calibration)
+    {
+        measuredWidth[0] = DAC_WL0 * 0.5;
+        for (unsigned fc = 1; fc < 2048; ++fc)
+        {
+            const unsigned i = fc / 128;
+            const unsigned span = i == 15 ? 127 : 128;
+            const double fraction = static_cast<double>(fc % 128) / span;
+            const double a = calibration->width[i];
+            const double b = calibration->width[i + 1];
+            measuredWidth[fc] = DAC_WL0 * (a + fraction * (b - a)) / 16.0;
+        }
+    }
+    selectedProfile = profile;
+    setFilterCurve(curve);
+    updateCenterFrequency();
+    return true;
 }
 
 } // namespace reSIDfp

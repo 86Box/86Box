@@ -33,6 +33,7 @@
 #include <86box/pic.h>
 #include <86box/dma.h>
 #include <86box/cdrom.h>
+#include <86box/cdrom_interface.h>
 #include <86box/cdrom_mitsumi.h>
 #include <86box/plat.h>
 #include <86box/ui.h>
@@ -125,6 +126,8 @@ typedef struct mcd_t {
     int      change;
     int      data;
     uint8_t  stat;
+    uint8_t  family;
+    uint8_t  revision;
     uint8_t  buf[65536];
     int      buf_count;
     int      old_buf_count;
@@ -176,6 +179,8 @@ typedef struct mcd_t {
     } cdrom_vols;
 
     cdrom_t *cdrom_dev;
+    const device_t *owner_device;
+    int             owner_instance;
 } mcd_t;
 
 static void    mitsumi_read_callback(void *priv);
@@ -425,6 +430,12 @@ mitsumi_print_cmd(mcd_t* dev, uint8_t command) {
 static void
 mitsumi_cdrom_reset(mcd_t *dev)
 {
+    const struct cdrom_drive_types_s *drive = &cdrom_drive_types[dev->cdrom_dev->type];
+    const char *version = (drive->bus_type == BUS_TYPE_MITSUMI) ? drive->revision : "D10";
+
+    dev->family   = version[0];
+    dev->revision = (uint8_t) strtoul(version + 1, NULL, 16);
+
     mitsumi_clear_irq(dev);
     cdrom_stop(dev->cdrom_dev);
     dev->dma_timeout_ms  = 18;
@@ -1181,6 +1192,12 @@ mitsumi_cdrom_out(uint16_t port, uint8_t val, void *priv)
                         dev->cmdbuf_count = 2;
                         break;
                     case CMD_LOCK:
+                        /* The LU series lacks the FX door lock and multisession
+                           commands (Linux drivers/cdrom/mcdx.c). */
+                        if (dev->family == 'M') {
+                            dev->cmdbuf[0] |= STAT_CMD_CHECK;
+                            break;
+                        }
                         dev->locked       = val & 1;
                         dev->cmdbuf[1]    = 0;
                         dev->cmdbuf[2]    = 0;
@@ -1260,6 +1277,12 @@ mitsumi_cdrom_out(uint16_t port, uint8_t val, void *priv)
                         break;
                     case CMD_READ1X:
                     case CMD_READ2X:
+                        /* Consume the whole request so its parameters cannot
+                           be mistaken for new commands on a single-speed drive. */
+                        if ((dev->cmd == CMD_READ2X) && (dev->family != 'D')) {
+                            dev->cmdbuf[0] |= STAT_CMD_CHECK;
+                            break;
+                        }
                         switch (dev->cmdrd_count) {
                             case 0: {
                                 dev->readcount |= val;
@@ -1323,7 +1346,7 @@ mitsumi_cdrom_out(uint16_t port, uint8_t val, void *priv)
                     dev->cmdrd_count = 4;
                     break;
                 case CMD_DISC_INFO:
-                    if (mitsumi_cdrom_is_ready(dev)) {
+                    if ((dev->family != 'M') && mitsumi_cdrom_is_ready(dev)) {
                         mitsumi_read_multisess(dev, &dev->cmdbuf[1]);
                         dev->cmdbuf_count = 5;
                         dev->readcount    = 0;
@@ -1391,8 +1414,8 @@ mitsumi_cdrom_out(uint16_t port, uint8_t val, void *priv)
                     break;
                 case CMD_GET_VER:
                     dev->cmdbuf[0]    = dev->stat;
-                    dev->cmdbuf[1]    = 'D';
-                    dev->cmdbuf[2]    = 0x10;
+                    dev->cmdbuf[1]    = dev->family;
+                    dev->cmdbuf[2]    = dev->revision;
                     dev->cmdbuf_count = 3;
                     break;
                 case CMD_CLOSE:
@@ -1493,16 +1516,32 @@ mitsumi_get_channel(void *priv, int channel)
 
 #ifndef IS_TEST
 static void *
-mitsumi_cdrom_init(UNUSED(const device_t *info))
+mitsumi_cdrom_init_common(int hosted, uint16_t base, int irq, int dma, const device_t *owner, int owner_instance)
 {
     mcd_t *dev = calloc(1, sizeof(mcd_t));
+    int    external = 0;
 
+    dev->owner_device   = owner;
+    dev->owner_instance = owner_instance;
+    if ((owner != NULL) && (cdrom_interface_current > 0)) {
+        const device_t *selected = cdrom_interface_get_device(cdrom_interface_current);
+        external = (selected == &mitsumi_cdrom_device) || (selected == &mitsumi_cdrom_vis_device);
+    }
     /* The first Mitsumi drive not taken by another interface. */
     for (uint8_t i = 0; i < CDROM_NUM; i++) {
-        if ((cdrom[i].bus_type == CDROM_BUS_MITSUMI) && (cdrom[i].priv == NULL)) {
-            dev->cdrom_dev = &cdrom[i];
-            break;
+        if (cdrom[i].bus_type != CDROM_BUS_MITSUMI || cdrom[i].priv != NULL)
+            continue;
+        if (owner == NULL) {
+            if (cdrom[i].interface_owner != NULL)
+                continue;
+        } else {
+            if (external || (cdrom[i].interface_owner != NULL &&
+                             (cdrom[i].interface_owner != owner ||
+                              cdrom[i].interface_owner_instance != owner_instance)))
+                continue;
         }
+        dev->cdrom_dev = &cdrom[i];
+        break;
     }
 
     if (!dev->cdrom_dev) {
@@ -1510,27 +1549,25 @@ mitsumi_cdrom_init(UNUSED(const device_t *info))
         return NULL;
     }
 
-    dev->cdrom_dev->priv        = dev;
-    dev->cdrom_dev->insert      = mitsumi_cdrom_insert;
-    dev->cdrom_dev->get_volume  = mitsumi_get_volume;
-    dev->cdrom_dev->get_channel = mitsumi_get_channel;
+    dev->cdrom_dev->priv          = dev;
+    dev->cdrom_dev->insert        = mitsumi_cdrom_insert;
+    dev->cdrom_dev->get_volume    = mitsumi_get_volume;
+    dev->cdrom_dev->get_channel   = mitsumi_get_channel;
     dev->cdrom_dev->cached_sector = -1;
-    dev->cdrom_dev->subc_sector = -1;
+    dev->cdrom_dev->subc_sector   = -1;
+    if (owner != NULL) {
+        dev->cdrom_dev->interface_owner          = owner;
+        dev->cdrom_dev->interface_owner_instance = owner_instance;
+    }
 
-    if (info->local & MITSUMI_HOSTED) {
+    if (hosted) {
         dev->base = 0;
         dev->irq  = -1;
         dev->dma  = -1;
     } else {
-#ifdef IS_TEST
-        dev->base = 0x310;
-        dev->irq  = 5;
-        dev->dma  = 5;
-#else
-        dev->base = (info->local & 1) ? 0x310 : device_get_config_hex16("base");
-        dev->irq  = (info->local & 1) ? 5 : device_get_config_int("irq");
-        dev->dma  = (info->local & 1) ? 5 : device_get_config_int("dma");
-#endif
+        dev->base = base;
+        dev->irq  = irq;
+        dev->dma  = dma;
 
         io_sethandler(dev->base, 4,
                       mitsumi_cdrom_in, NULL, NULL, mitsumi_cdrom_out, NULL, NULL, dev);
@@ -1545,6 +1582,24 @@ mitsumi_cdrom_init(UNUSED(const device_t *info))
     return dev;
 }
 
+void *
+mitsumi_cdrom_init_embedded(uint16_t base, int irq, int dma, const device_t *owner, int owner_instance)
+{
+    return mitsumi_cdrom_init_common(0, base, irq, dma, owner, owner_instance);
+}
+
+static void *
+mitsumi_cdrom_init(const device_t *info)
+{
+    if (info->local & MITSUMI_HOSTED)
+        return mitsumi_cdrom_init_common(1, 0, -1, -1, NULL, 0);
+    if (info->local & 1)
+        return mitsumi_cdrom_init_common(0, 0x310, 5, 5, NULL, 0);
+    return mitsumi_cdrom_init_common(0, device_get_config_hex16("base"),
+                                     device_get_config_int("irq"),
+                                     device_get_config_int("dma"), NULL, 0);
+}
+
 static void
 mitsumi_cdrom_close(void *priv)
 {
@@ -1556,7 +1611,7 @@ mitsumi_cdrom_close(void *priv)
         mitsumi_abort_read(dev);
         if (timer_is_enabled(&dev->tray_timer))
             timer_disable(&dev->tray_timer);
-        if (dev->irq >= 0)
+        if (dev->base != 0)
             io_removehandler(dev->base, 4,
                              mitsumi_cdrom_in, NULL, NULL, mitsumi_cdrom_out, NULL, NULL, dev);
         mitsumi_clear_irq(dev);
@@ -1565,9 +1620,20 @@ mitsumi_cdrom_close(void *priv)
             dev->cdrom_dev->insert      = NULL;
             dev->cdrom_dev->get_volume  = NULL;
             dev->cdrom_dev->get_channel = NULL;
+            if (dev->cdrom_dev->interface_owner == dev->owner_device &&
+                dev->cdrom_dev->interface_owner_instance == dev->owner_instance) {
+                dev->cdrom_dev->interface_owner          = NULL;
+                dev->cdrom_dev->interface_owner_instance = 0;
+            }
         }
         free(dev);
     }
+}
+
+void
+mitsumi_cdrom_embedded_close(void *priv)
+{
+    mitsumi_cdrom_close(priv);
 }
 
 static void

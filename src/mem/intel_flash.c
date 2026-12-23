@@ -31,7 +31,7 @@
 #include <86box/plat.h>
 #include <86box/flash.h>
 
-#define FLAG_PAGED   32
+#define FLAG_PAGED    32
 #define FLAG_X00     16
 #define FLAG_MICRON   8
 #define FLAG_WORD     4

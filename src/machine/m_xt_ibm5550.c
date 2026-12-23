@@ -6,7 +6,7 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          Emulation of the IBM Multistation 5550, 5535-M and 3477-S.
+ *          Emulation of the IBM Multistation 5550-A, B, M, 5535-M and 3477-S.
  * 
  *          The IBM 5550 was launched with three models:
  *            5551-Axx: 12" monochrome CRT with 16x16 font
@@ -19,6 +19,8 @@
  *          You need select "Type: 5.25" 720k" in the Settings dialog - Floppy & CD-ROM drives.
  * 
  *          Currently, this module supports model A and B configurations without hard disk.
+ *          You can run the RNA test. Turn on 'test mode' in the Machine settings, run the machine,
+ *          input 1 to 14 number (depend on the model) and press R-Ctrl key.
  * 
  * Authors: Akamaki
  *          WNT50
@@ -95,6 +97,7 @@
 #define EPOCH_FONTCARD_ROM_SIZE (512 * 1024) /* Font card ROM size (512K) */
 #define EPOCH_FONTCARD_ROM_PATH_OLD "roms/machines/ibm5535/94X1372.BIN"
 #define EPOCH_FONTCARD_ROM_PATH_NEW "roms/machines/ibm5535/65X1460.BIN"
+#define EPOCH_FONTCARD_ROM_PATH_5550M "roms/machines/ibm5550m/65X2456.BIN"
 #define EPOCH_FONTCARD_ROM_PATH_K16 "roms/machines/ibm5550/FONTK16.BIN"
 #define EPOCH_FONTCARD_ROM_PATH_K24 "roms/machines/ibm5550/FONTK24.BIN"
 #define EPOCH_FONTCARD_ROM_PATH_K52 "roms/machines/ibm5550/FONTK52.BIN"
@@ -107,6 +110,10 @@
 #define EPOCH_FONTCARD_CHARSET_KJ24 2 /* Code page 932 Japanese, Font 24 ($SYS1Z24.FNT) */
 #define EPOCH_FONTCARD_CHARSET_KJ52 3 /* Code page 932 Japanese, 5250 Kanji emulation */
 #define EPOCH_FONTCARD_CHARSET_HANS 6 /* Code page 936 Simplified Chinese, Font 24 */
+
+#define EPOCH_FONTCARD_IO_NONE 0   /* No font card */
+#define EPOCH_FONTCARD_IO_FONT24 1 /* Font 24 card is installed */
+#define EPOCH_FONTCARD_IO_FONT16 2 /* Font 16 card is installed */
 
 /* IBM 3477-S font card: FNT1/FNT2 are the two 512 KB halves of the 1 MB
    character-generator image (its first page carries the model letter the
@@ -198,6 +205,10 @@
 #define EPOCH_SWTIMER_PERIOD_5550 32000 /* 32 ms: the BAT delay loop (65536 LOOPs at
                                           about 17 clocks) must see exactly 5 interrupts */
 
+/* Address for 16-128 bytes NVRAM in the file (internal use) */
+#define EPOCH_NVRAM_INDEX 0x100
+
+/* Index of 17 bytes RTC in nibble */
 enum epoch_nvr_ADDR {
     epoch_nvr_SECOND1,
     epoch_nvr_SECOND10,
@@ -224,7 +235,7 @@ enum epoch_nvr_ADDR {
 
 #ifdef ENABLE_EPOCH_LOG
 // #define ENABLE_EPOCH_DEBUGIO 1
-#define ENABLE_EPOCH_DEBUGKBD 1
+// #define ENABLE_EPOCH_DEBUGKBD 1
 int epoch_do_log = ENABLE_EPOCH_LOG;
 
 static void
@@ -335,12 +346,10 @@ typedef struct epoch_t {
     uint32_t      fontcard_rom_size;
     int           fontcard_isnew;
     int           fontcard_enabled;
-    int           fontcard_charset; /* 5550 selection, EPOCH_FONTCARD_CHARSET */
-    /* Holds the last port written (0x160/0x168/0x16A), not a data byte: it must
-       be wide enough to keep the port number, otherwise the 0x168/0x16A cases
-       in epoch_fontcard_in() can never match. */
-    uint16_t      fontcard_data;
+    int           fontcard_io;
+    int           fontcard_charset;
     mem_mapping_t fontcard_map;
+    int           fontcard_map_enabled;
     // uint8_t *changedvram;
     uint32_t vram_display_mask;
 
@@ -357,6 +366,7 @@ typedef struct epoch_t {
     nvr_t nvr;
     int nvrctrl;
     int nvrdata;
+    int nvrexindex;
 
     /* Software timer (IRQ7) control, port 0xA6 */
     pc_timer_t swtimer_timer;
@@ -367,9 +377,9 @@ typedef struct epoch_t {
     /* 5535-M status/diagnostic register file: index port 0x368, data port
        0x36A. It latches the POST error code (indices 0x10-0x14) and is read
        back by the IPL to report the previous failure, so it is deliberately
-       left untouched by epoch_reset(). */
-    uint8_t diag_index;
-    uint8_t diag_reg[0x20];
+       left untouched by epoch_reset(). <-- Moved to nvr */
+    // uint8_t diag_index;
+    // uint8_t diag_reg[0x100];
 
     /* Set once the IPL has asked for a POST restart, and cleared by a hard
        reset: port 0xA0 reads it back on bit 3 and the IPL's reset entry uses
@@ -377,6 +387,7 @@ typedef struct epoch_t {
        stage request until the 0x4F restart command on port 0xA1. */
     int warmstart;
     int resetarmed;
+    int bat_count;
 
     /* One-shot pulse that restarts the processor. */
     pc_timer_t pulse_timer;
@@ -412,12 +423,16 @@ typedef struct epoch_t {
        error, so its NMI test at F800:01F7 sees exactly one interrupt per loop. */
     int parityarm;
 
+    /* 5550-M only: Bank selector for 384/768 KB bank-switched memory. */
+    int bank_select;
+
 } epoch_t;
 
 /* Set by machine_xt_ibm5535_init() before the system unit is added: the IBM
    5535-M is the same platform with a 286 and a different IPL, and it moves
    the software timer's arm/ack from port 0xA6 to bit 0 of port 0xA0. */
 static int epoch_is_5535 = 0;
+static int epoch_is_5550m = 0;
 static int epoch_is_3477 = 0;
 
 /* ---- 3477-S system ROS paging ------------------------------------------
@@ -485,14 +500,15 @@ The IBM 5550 has different IRQ assignments like the 6580 Displaywriter System.
 | Start Address | Function                                              | 
 | ------------- | ----------------------------------------------------- | 
 | 0             | 256 KB RAM on System Board                            | 
-| 40000h        | 128 KB Expansion RAM Card                             | 
-| 60000h        | 128 KB Expansion RAM Card                             | 
-| 80000h        | 128 KB Expansion RAM Card                             | 
+| 40000h        | 128 KB Expansion RAM Card | \                         | 
+| 60000h        | 128 KB Expansion RAM Card | 384 KB bank-switch memory | 
+| 80000h        | 128 KB Expansion RAM Card | /                         | 
 | A0000h        | Video RAM (Font 16: 144 KB, Font 24: 256 KB)          | 
 | E0000h        | 4 KB Code/Attribute Buffer                            | 
-| E8000h        | ? KB Hard Disk Control Local Memory (not implemented) | 
+| E8000h        | 512B Hard Disk Control Local Memory (not implemented) | 
 | F0000h        | Kanji Font Card                                       | 
-| FC000h        | ROM                                                   | 
+| F8000h        | 32 KB IPL ROM                                         | 
+| FC000h        | 16 KB IPL ROM                                         | 
 */
 
 static void
@@ -1904,7 +1920,7 @@ epoch_swtimer_callback(void *priv)
 
     picint(EPOCH_IRQ7_BIT);
     timer_advance_u64(&epoch->swtimer_timer,
-                      ((epoch_is_5535 || cpu_legacy_808x) ? EPOCH_SWTIMER_PERIOD : EPOCH_SWTIMER_PERIOD_5550) * TIMER_USEC);
+                      ((epoch_is_5535 || epoch_is_5550m || cpu_legacy_808x) ? EPOCH_SWTIMER_PERIOD : EPOCH_SWTIMER_PERIOD_5550) * TIMER_USEC);
 }
 
 /* POST stage restart: a soft reset, so RAM (and the stage register the IPL
@@ -1925,6 +1941,8 @@ epoch_in_swtimer_isr(void)
 {
     if (epoch_is_5535)
         return ((cs >> 4) == 0xf800) && (cpu_state.pc >= 0x0edc) && (cpu_state.pc <= 0x0efb);
+    else if (epoch_is_5550m)
+        return ((cs >> 4) == 0xf800) && (cpu_state.pc >= 0x0e55) && (cpu_state.pc <= 0x0e74);
 
     return ((cs >> 4) == 0xfc00) && (cpu_state.pc >= 0x600) && (cpu_state.pc <= 0x61f);
 }
@@ -1970,7 +1988,7 @@ x1xx xxxx: Sense DREQ? (only used in diag test)
             /* Bit 3: the IPL asked for a restart at a POST stage, so this
                reset came from its own HLT (F812D tests it to reach the stage
                dispatcher at F8003 instead of the power-on path). */
-            if (epoch_is_5535 && epoch->warmstart)
+            if ((epoch_is_5535 || epoch_is_5550m) && epoch->warmstart)
                 ret |= 0x08;
             if (fpu_type == FPU_NONE)
                 ret |= 0x80;
@@ -1983,12 +2001,20 @@ x1xx xxxx: Sense DREQ? (only used in diag test)
                IPL requires it after the timer-2 test and retries that test
                while it is set, so a clear bit turns the test into a hard
                failure. */
-            if (epoch_is_5535)
+            if (epoch_is_5535 || epoch_is_5550m)
                 ret |= 0x20;
             /* The 3477-S's IPL walks memory and polls this bit; while it is
                clear, the walk restarts the ROS through FFF3:000C every pass. */
             if (epoch_is_3477)
                 ret |= 0x10;
+            /* 5550-M unknown timer used in the IPL.
+               Here this simply counts the I/O access, and set the flag. */
+            if (epoch_is_5550m) {
+                if (epoch->bat_count > 0)
+                    epoch->bat_count--;
+                else if (epoch->bat_count == 0)
+                    ret |= 0x10;
+            }
             break;
         case 0xA1: /* High address where memory error occured */
             ret = epoch->parityerroraddr;
@@ -2018,11 +2044,12 @@ xxxx x111: Main RAM 256 KB
 xxxx x110: Main RAM 384 KB
 xxxx x100: Main RAM 512 KB
 xxxx x000: Main RAM 640 KB
-xxxx 1xxx: Serial port 3f8h
-xxx1 xxxx: Serial port 2f8h
+xxxx 0xxx: Serial port COM1 3f8h
+xxx0 xxxx: Serial port COM2 2f8h (option card)
+xx0x xxxx: Printer port?
 */
         case 0xA3:
-            ret = 0x08;
+            ret = 0xD0;
             if (mem_size < 384)
                 ret |= 0x07;
             else if (mem_size < 512)
@@ -2042,7 +2069,7 @@ xxx1 xxxx: Serial port 2f8h
         case 0xA7:
             ret = 0;
             break;
-        /* 5535-M memory configuration block. */
+        /* 5550-M, 5535-M memory configuration block. */
         case 0x284: /* block-present bitmap, low half */
         case 0x285: /* block-present bitmap, high half */
             ret = (port & 1) ? (epoch->mem_present >> 8) : (epoch->mem_present & 0xff);
@@ -2054,13 +2081,14 @@ xxx1 xxxx: Serial port 2f8h
         case 0x287: /* status high: the last 0x288 value's high half */
             ret = (epoch->mem_cfg >> 8) & 0xff;
             break;
-        /* 5535-M status/diagnostic register file. The data port returns
-           the selected register; the IPL only uses the low nibble. */
-        case 0x368: /* register index */
-            ret = epoch->diag_index;
+        /* 5550-M available banked-memory page */
+        case 0x394:
+            if (epoch_is_5550m)
+                ret = 0xfd | (epoch->bank_select & 0x02); /* Only bank 1 is available */
             break;
-        case 0x36A: /* register data */
-            ret = epoch->diag_reg[epoch->diag_index & 0x1f];
+        case 0x395:
+            if (epoch_is_5550m)
+                ret = 0xfe;
             break;
         default:
             break;
@@ -2119,15 +2147,16 @@ x1xx xxxx: Enable parity update (Disable this -> Write data -> Enable this -> Re
             nmi_mask = val & 0x80;
             /* The 5535-M arms and acknowledges the software timer here
                (out A0h, 41h / 40h) instead of on port 0xA6. */
-            if (epoch_is_5535)
+            if (epoch_is_5535 || epoch_is_5550m)
                 epoch_swtimer_write(epoch, val);
             break;
         case 0xA1:
             /* Diagnostics LED / POST checkpoint (used by debug card module).
                Value 0x4F is also the POST restart command: it resets the
                processor, but only after the IPL has named the stage it wants
-               to resume at (F9128/other checkpoints write other values). */
-            if (epoch_is_5535 && epoch->resetarmed && (val == 0x4f)) {
+               to resume at (F9128/other checkpoints write other values). 
+               xxx0 xxxx: Testmode LED On (5551-M) */
+            if ((epoch_is_5535 || epoch_is_5550m) && epoch->resetarmed && (val == 0x4f)) {
                 epoch->resetarmed = 0;
                 epoch->warmstart  = 1;
                 timer_set_delay_u64(&epoch->pulse_timer, EPOCH_RESET_PULSE * TIMER_USEC);
@@ -2137,6 +2166,10 @@ x1xx xxxx: Enable parity update (Disable this -> Write data -> Enable this -> Re
             /* Reset memory error bit. Only the reported error is cleared, not
                the test mode, so an IPL can acknowledge and re-check. */
             epoch->parityerror = 0;
+            break;
+        case 0xA4:
+            if (epoch_is_5550m)
+                epoch->bat_count = 80 * (val & 0x0F);
             break;
         case 0xA6:
             /* Software timer (IRQ7) arm/ack. Bit 0 set arms it; a write
@@ -2175,31 +2208,38 @@ x1xx xxxx: Enable parity update (Disable this -> Write data -> Enable this -> Re
         case 0x310 ... 0x312:
             if (!epoch_is_5535) {
                 epoch->lowmemorydisabled = 0;
+                mem_mapping_set_addr(&ram_low_mapping, 0x00000, 0xA0000);
                 epoch_log("Low memory enabled\n");
             }
             break;
         case 0x314 ... 0x316:
             if (!epoch_is_5535) {
                 epoch->lowmemorydisabled = 1;
+                mem_mapping_set_addr(&ram_low_mapping, 0x00000, 0x40000);
                 epoch_log("Low memory disabled\n");
             }
             break;
-        case 0x368: /* register index */
-            epoch->diag_index = val;
-            break;
-        case 0x36A: /* register data */
-            epoch->diag_reg[epoch->diag_index & 0x1f] = val & 0x0f;
-            /* Register 0x10 holds the POST stage to resume at. A non-zero
-               write arms the restart command (the IPL then writes 0x4F to
-               0xA1); the IPL's own register-file test ends by writing
-               zero here, so it leaves the command disarmed. */
-            if (epoch_is_5535 && (epoch->diag_index & 0x1f) == 0x10)
-                epoch->resetarmed = (val & 0x0f) != 0;
-            break;
-        /* 3477-S system ROS page select (write-only). */
+        /* 3477-S system ROS page select (write-only). 
+           5550-M/P internal 384 kB bank-switched memory (remap 0xA0000-FFFFF to 0x40000-9FFFF) */
         case 0x390:
             if (epoch_is_3477)
                 epoch_rom_select(val);
+            /* 1111 aaab (aaa: page, b: card enabled(?), both are inversed) 
+               Only one bank (384 kB) is available for 5550-M/P. */
+            if (epoch_is_5550m) {
+                epoch->bank_select = val;
+                val = ~val;
+                epoch->lowmemorydisabled = 1;
+                mem_mapping_disable(&ram_low_mapping);
+                mem_mapping_disable(&ram_mid_mapping);
+                if (val & 1) {
+                    epoch->lowmemorydisabled = 0;
+                    mem_mapping_enable(&ram_low_mapping);
+                } else if (val & 2) {
+                    epoch->lowmemorydisabled = 0;
+                    mem_mapping_enable(&ram_mid_mapping);
+                }
+            }
             break;
         /* 3477-S font card page latch (6 bits = 32 x 32 KB pages). */
         case 0x3E3:
@@ -2429,10 +2469,12 @@ kbd_write(uint16_t port, uint8_t val, void *priv)
 }
 
 /*
-I/O 61h R
-xxxx xx1x: Beep input?
+I/O 60h R Data    (Mirror: 64h, also 60-67h mirrored in 68-6Fh, 70-77h, 78-7Fh)
+I/O 61h R Control (Mirror: 65h)
+xxxx xx1x: Beep input
 xxxx x1xx: KB -CLK?
 xxxx 1xxx: KB -DATA?
+I/O 66h R Key Lock
 */
 static uint8_t
 kbd_read(uint16_t port, void *priv)
@@ -2482,6 +2524,9 @@ kbd_read(uint16_t port, void *priv)
                 ret |= 0x02;
 
             break;
+        case 0x62 ... 0x67: /* 0x66 bit 0: -Key Lock on the front panel */
+            ret = 0xff;
+            break;
         default:
             break;
     }
@@ -2509,7 +2554,7 @@ kbd_init(const device_t *info)
 
     kbd = (epochkbd_t *) calloc(1, sizeof(epochkbd_t));
 
-    io_sethandler(0x0060, 4,
+    io_sethandler(0x0060, 8,
                   kbd_read, NULL, NULL, kbd_write, NULL, NULL, kbd);
     keyboard_send = kbd_adddata_ex;
     kbd_reset(kbd);
@@ -2622,6 +2667,18 @@ epoch_mouse_poll(void *priv)
 }
 
 static void
+epoch_mouse_init(epochkbd_t *kbc)
+{
+    /* Tell mouse driver about our internal mouse. */
+    mouse_reset();
+    mouse_set_buttons(2);
+    /* I don't know the actual polling speed, but
+        a higher value may cause a conflict with the mouse driver  */
+    mouse_set_sample_rate(30.0);
+    mouse_set_poll(epoch_mouse_poll, kbc);
+}
+
+static void
 epoch_nvr_time_set(uint8_t *regs, struct tm *tm)
 {
     regs[epoch_nvr_SECOND1]  = tm->tm_sec % 10;
@@ -2693,8 +2750,13 @@ epoch_nvr_write(uint16_t port, uint8_t val, void *priv)
 {
     epoch_t *epoch      = (epoch_t *) priv;
     int addr = 0;
+    if ((port != 0x360) && (port != 0x361))
+        epoch_log("%04X:%04X NVR Out %02X: %02X\n", cs >> 4, cpu_state.pc, port, val);
 
     switch (port) {
+        case 0x330 ... 0x33F: /* Write to NVRAM */
+            epoch->nvr.regs[(port & 0x0f) + EPOCH_NVRAM_INDEX] = val & 0x0f;
+            break;
         case 0x360:
             epoch->nvrctrl = val;
             addr = val & 0xf;
@@ -2708,6 +2770,19 @@ epoch_nvr_write(uint16_t port, uint8_t val, void *priv)
             if(epoch->nvrctrl & 0x40) /* Is the access enabled? */
                 epoch->nvrdata = val;
             break;
+        case 0x368: /* Extended NVRAM: Index */
+            epoch->nvrexindex = val & 0xff;
+            break;
+        case 0x36A: /* Extended NVRAM: Data */
+            /* Register 0x10 holds the POST stage to resume at. A non-zero
+               write arms the restart command (the IPL then writes 0x4F to
+               0xA1); the IPL's own register-file test ends by writing
+               zero here, so it leaves the command disarmed. 
+               Register 0x20-3F hold memory configuration set by MSETUP in DOS K3.3-3.4. */
+            if ((epoch_is_5535 || epoch_is_5550m) && (epoch->nvrexindex) == 0x10)
+                epoch->resetarmed = (val & 0x0f) != 0;
+            epoch->nvr.regs[epoch->nvrexindex + EPOCH_NVRAM_INDEX] = val & 0x0f;
+            break;
     }
     // epoch_log("%04X:%04X I/O Out %02X: %02X\n", cs >> 4, cpu_state.pc, port, val);
 }
@@ -2717,14 +2792,19 @@ static uint8_t
 epoch_nvr_read(uint16_t port, void *priv)
 {
     const epoch_t *epoch = (epoch_t *) priv;
+    if ((port != 0x360) && (port != 0x361))
+        epoch_log("%04X:%04X NVR In %02X\n", cs >> 4, cpu_state.pc, port);
     
     switch (port) {
-        case 0x360:
-            return epoch->nvrctrl;
+        case 0x330 ... 0x33F: /* Read from NVRAM index 0x00-0F */
+            return epoch->nvr.regs[(port & 0x0f) + EPOCH_NVRAM_INDEX];
             break;
         case 0x361:
             if(epoch->nvrctrl & 0x40) /* Is the access enabled? */
                 return (epoch->nvr.regs[(epoch->nvrctrl & 0xf)]);
+            break;
+        case 0x36A:
+            return epoch->nvr.regs[epoch->nvrexindex + EPOCH_NVRAM_INDEX];
             break;
     }
     return EPOCH_INVALIDACCESS8;
@@ -2746,7 +2826,7 @@ epoch_nvr_init(epoch_t *epoch)
 {
     nvr_t* nvr = &epoch->nvr;
     /* This is machine specific. */
-    nvr->size = 17;
+    nvr->size = 0x200;
     nvr->irq  = -1;
     /* Set up any local handlers here. */
     nvr->reset = epoch_nvr_reset;
@@ -2754,8 +2834,16 @@ epoch_nvr_init(epoch_t *epoch)
     nvr->tick  = epoch_nvr_tick;
     /* Initialize the actual NVR. */
     nvr_init(nvr);
+    io_sethandler(0x0330, 0x10,
+                  epoch_nvr_read, NULL, NULL, epoch_nvr_write, NULL, NULL, epoch);
     io_sethandler(0x0360, 2,
                   epoch_nvr_read, NULL, NULL, epoch_nvr_write, NULL, NULL, epoch);
+    if (epoch_is_5535 | epoch_is_5550m) {
+        io_sethandler(0x0368, 1,
+                      epoch_nvr_read, NULL, NULL, epoch_nvr_write, NULL, NULL, epoch);
+        io_sethandler(0x036A, 1,
+                      epoch_nvr_read, NULL, NULL, epoch_nvr_write, NULL, NULL, epoch);
+    }
 }
 
 /* Attribute to DAC index for monochrome text: index 0 = background, 2 =
@@ -2822,7 +2910,7 @@ epoch_reset(void *priv)
        F871C, error 0x6111), so it must not be hidden there.  The 3477-S's ROS
        walks the same range with a pattern test (F85FB), so it stays visible
        there too. */
-    epoch->lowmemorydisabled = (epoch_is_5535 || epoch_is_3477) ? 0 : 1;
+    epoch->lowmemorydisabled = (epoch_is_5535 || epoch_is_3477 || epoch_is_5550m) ? 0 : 1;
     /* The 3477-S's IPL never opens the CRTC I/O through 3D2h, so force it on
        there; the parity latch stays reachable through the epoch_is_3477 term
        in epoch_parity_device_write(). */
@@ -2881,6 +2969,7 @@ epoch_reset(void *priv)
    with a constant in its own segment (0540:8083), but a real card's page 0
    holds the pointer table's entries for cells 0..7 there, so that compare
    cannot pass on real 5535-M and is intended to protect glyphs[0..7]. */
+#if 0
 static void
 epoch_fontcard_fix_page(uint8_t *page, uint32_t index)
 {
@@ -2912,7 +3001,7 @@ epoch_fontcard_fix_page(uint8_t *page, uint32_t index)
     page[EPOCH_FONTCARD_WIN_SIZE - 1] = sum >> 8;
     page[0] = first;
 }
-
+#endif
 static void
 epoch_fontcard_set_page(epoch_t *epoch, uint32_t page)
 {
@@ -2928,6 +3017,8 @@ epoch_fontcard_set_page(epoch_t *epoch, uint32_t page)
         epoch->fontcard_win = &epoch->fontcard_rom[offset];
     else
         epoch->fontcard_win = &epoch->fontcard_rom[0];
+
+    epoch_log("%04X:%04X Font set page: %02X\n", cs >> 4, cpu_state.pc, page);
 }
 
 static uint8_t
@@ -2970,20 +3061,23 @@ epoch_fontcard_writeb(uint32_t addr, uint8_t val, void *priv)
     }
     /* Writing 2 to the first byte is IBMBIO's "serve" command; re-serving
        page 0 keeps the signature comparison it does right after reading a
-       stable place. */
-    if ((addr == 0) && (val == 0x02)) {
-        epoch_fontcard_set_page(epoch, 0);
-        return;
-    }
+       stable place. <-- This failed the RNA test on 5535.
+       DOS K3.4 has a code table modification for the old 5535 font ROM that has JIS 1983 order.
+       In this version, IBMBIO checks data in page 2 to confirm the revision of ROM.  */
+    // if ((addr == 0) && (val == 0x02)) {
+    //     epoch_fontcard_set_page(epoch, 0);
+    //     return;
+    // }
     /* The low 16 bytes are the page latch: the guest selects a page by writing
        the page number at the matching offset (seg0540:7F0D, "mov [bx],bl" with
        bx == bl). Requiring val == addr keeps unrelated memory writes out (the
-       IPL's walk only touches F000:0000 and F000:7FFF). */
-    if ((addr <= 15) && (val == addr)) {
+       IPL's walk only touches F000:0000 and F000:7FFF). <-- This failed the RNA test on 5535. */
+ //   if ((addr <= 15) && (val == addr)) {
         epoch_fontcard_set_page(epoch, val);
-        return;
-    }
-    epoch->fontcard_win[addr] = val;
+    //     return;
+    // }
+    // if (addr < 2)
+    //     epoch->fontcard_win[addr] = val;
 }
 
 static void
@@ -2997,8 +3091,8 @@ epoch_fontcard_writew(uint32_t addr, uint16_t val, void *priv)
         epoch->plane_font = 0;
         return;
     }
-    epoch->fontcard_win[addr] = val & 0xff;
-    epoch->fontcard_win[(addr + 1) & (EPOCH_FONTCARD_WIN_SIZE - 1)] = val >> 8;
+    // epoch->fontcard_win[addr] = val & 0xff;
+    // epoch->fontcard_win[(addr + 1) & (EPOCH_FONTCARD_WIN_SIZE - 1)] = val >> 8;
 }
 
 /* 0x164 reports whether the card accepted the last command, and which one:
@@ -3010,20 +3104,22 @@ epoch_fontcard_in(uint16_t port, void *priv)
     epoch_t *epoch = (epoch_t *) priv;
     uint8_t  ret   = 0xff;
 
-    if (port == 0x164) {
-        switch (epoch->fontcard_data) {
-            case 0x168:
-                ret = 0xfe;
+    /* Return the magic code if the card is enabled via port 0x168-16A.
+       This prevents DOS from reading the wrong font card. */
+    if (port == 0x164 && epoch->fontcard_enabled) {
+        switch (epoch->fontcard_io) {
+            case EPOCH_FONTCARD_IO_FONT24:
+                ret = 0xfe; /* Font 24 card is installed */
                 break;
-            case 0x16a:
-                ret = 0xfd;
+            case EPOCH_FONTCARD_IO_FONT16:
+                ret = 0xfd; /* Font 16 card is installed */
                 break;
             default:
                 ret = 0xff;
                 break;
         }
     }
-
+    // epoch_log("%04X:%04X Font In %02X: %02X\n", cs >> 4, cpu_state.pc, port, ret);
     return ret;
 }
 
@@ -3031,13 +3127,27 @@ static void
 epoch_fontcard_out(uint16_t port, uint8_t val, void *priv)
 {
     epoch_t *epoch = (epoch_t *) priv;
+    // epoch_log("%04X:%04X Font Out %02X: %02X\n", cs >> 4, cpu_state.pc, port, val);
 
-    /* The last port touched decides what a 0x164 read reports. */
-    epoch->fontcard_data = port;
     switch (port) {
         case 0x160:
-            /* Command/index; its bank semantics are still unknown,
-               so the current page simply stays served. */
+            /* Disable Font Card mapping */
+            mem_mapping_disable(&epoch->fontcard_map);
+            epoch->fontcard_enabled = 0;
+            break;
+        case 0x168:
+            /* Enable Font 24 card or 5535-M font */
+            if (epoch->fontcard_io == EPOCH_FONTCARD_IO_FONT24) {
+                mem_mapping_enable(&epoch->fontcard_map);
+                epoch->fontcard_enabled = 1;
+            }
+            break;
+        case 0x16a:
+            /* Enable Font 16 card */
+            if (epoch->fontcard_io == EPOCH_FONTCARD_IO_FONT16) {
+                mem_mapping_enable(&epoch->fontcard_map);
+                epoch->fontcard_enabled = 1;
+            }
             break;
         default:
             break;
@@ -3070,32 +3180,46 @@ epoch_fontcard_init(epoch_t *epoch)
                            EPOCH_FONTCARD_ROM_SIZE, fp);
             fclose(fp);
         }
+        epoch->fontcard_io = EPOCH_FONTCARD_IO_FONT24;
     } else {
         if (epoch_is_5535) {
             path = epoch->fontcard_isnew ? EPOCH_FONTCARD_ROM_PATH_NEW
                                          : EPOCH_FONTCARD_ROM_PATH_OLD;
+            /* Somehow, 5535 uses the same with the Font 24. 
+               DOS K3.3 and K3.4 has a special code for it. */
+            epoch->fontcard_io = EPOCH_FONTCARD_IO_FONT24;
+        } else if (epoch_is_5550m) {
+            path = EPOCH_FONTCARD_ROM_PATH_5550M;
+            epoch->fontcard_io = EPOCH_FONTCARD_IO_FONT24;
         } else {
             switch (epoch->fontcard_charset) {
                 case EPOCH_FONTCARD_CHARSET_KJ16:
                     path = EPOCH_FONTCARD_ROM_PATH_K16;
+                    epoch->fontcard_io = EPOCH_FONTCARD_IO_FONT16;
                     break;
                 case EPOCH_FONTCARD_CHARSET_KJ24:
                     path = EPOCH_FONTCARD_ROM_PATH_K24;
+                    epoch->fontcard_io = EPOCH_FONTCARD_IO_FONT24;
                     break;
                 case EPOCH_FONTCARD_CHARSET_KJ52:
                     path = EPOCH_FONTCARD_ROM_PATH_K52;
+                    epoch->fontcard_io = EPOCH_FONTCARD_IO_FONT24;
                     break;
                 case EPOCH_FONTCARD_CHARSET_HANS:
                     path = EPOCH_FONTCARD_ROM_PATH_P24;
+                    epoch->fontcard_io = EPOCH_FONTCARD_IO_FONT24;
                     break;
                 default:  /* No font card installed. */
+                    epoch->fontcard_io = EPOCH_FONTCARD_IO_NONE;
                     return;
             }
         }
 
         fp = rom_fopen(path, "rb");
-        if (fp == NULL)
+        if (fp == NULL) {
+            epoch->fontcard_io = EPOCH_FONTCARD_IO_NONE;
             return; /* No font card installed. */
+        }
         epoch->fontcard_rom_size = EPOCH_FONTCARD_ROM_SIZE;
         epoch->fontcard_rom      = calloc(1, epoch->fontcard_rom_size);
         fsize = fread(epoch->fontcard_rom, 1, epoch->fontcard_rom_size, fp);
@@ -3105,10 +3229,11 @@ epoch_fontcard_init(epoch_t *epoch)
     if (fsize < EPOCH_FONTCARD_WIN_SIZE) {
         free(epoch->fontcard_rom);
         epoch->fontcard_rom = NULL;
+        epoch->fontcard_io = EPOCH_FONTCARD_IO_NONE;
         return;
     }
     epoch->fontcard_pages = (uint32_t) (fsize / EPOCH_FONTCARD_WIN_SIZE);
-    epoch_fontcard_fix_page(epoch->fontcard_rom, 0);
+    // epoch_fontcard_fix_page(epoch->fontcard_rom, 0);
 
     mem_mapping_add(&epoch->fontcard_map, EPOCH_FONTCARD_WIN_ADDR,
                     EPOCH_FONTCARD_WIN_SIZE, epoch_fontcard_readb,
@@ -3118,6 +3243,11 @@ epoch_fontcard_init(epoch_t *epoch)
     io_sethandler(0x160, 0x000b, epoch_fontcard_in, NULL, NULL,
                   epoch_fontcard_out, NULL, NULL, epoch);
     epoch_fontcard_set_page(epoch, 0);
+    
+    /* The 3477's font ROM window always appears. */
+    if (!epoch_is_3477)
+        mem_mapping_disable(&epoch->fontcard_map);
+
     epoch_log("font card: %s, %u pages installed\n", path, epoch->fontcard_pages);
 }
 
@@ -3137,6 +3267,27 @@ epoch_ibm5550_init(epoch_t *epoch)
 }
 
 static void
+epoch_ibm5550m_init(epoch_t *epoch)
+{
+    epoch->font24 = EPOCH_CONFIG_MONO24;
+    epoch_fontcard_init(epoch);
+
+    /* Only the 5535-M has the memory configuration block at 0x280-0x28A. */
+    io_sethandler(0x280, 0x000B,
+                  epoch_misc_in, NULL, NULL, epoch_misc_out, NULL, NULL, epoch);
+
+    /* The real 5550-M returns this value at 0x284 */
+    epoch->mem_present = 0xfffe;
+
+    io_sethandler(0x0390, 0x0006, epoch_misc_in, NULL, NULL,
+                  epoch_misc_out, NULL, NULL, epoch);
+
+    /* 5550-M/P remaps 0xA0000-FFFFF to 0x40000-9FFFF (when the low 256K is disabled.) */
+    mem_mapping_set_addr(&ram_mid_mapping, 0x40000, 0x60000);
+    mem_mapping_disable(&ram_mid_mapping);
+}
+
+static void
 epoch_ibm5535_init(epoch_t *epoch)
 {
     /* The 5535-M has only the 16-dot monochrome LCD model, so it has no font
@@ -3152,8 +3303,8 @@ epoch_ibm5535_init(epoch_t *epoch)
     epoch->mem_present = (uint16_t) ~((1u << (mem_size >> 7)) - 1u);
 
     /* Only the 5535-M's IPL uses the status register file at 0x368/0x36A. */
-    io_sethandler(0x368, 0x0003,
-                  epoch_misc_in, NULL, NULL, epoch_misc_out, NULL, NULL, epoch);
+    // io_sethandler(0x368, 0x0003,
+    //               epoch_misc_in, NULL, NULL, epoch_misc_out, NULL, NULL, epoch);
 }
 
 static void
@@ -3245,6 +3396,8 @@ epoch_init(UNUSED(const device_t *info))
         epoch_ibm3477_init(epoch);
     else if (epoch_is_5535)
         epoch_ibm5535_init(epoch);
+    else if (epoch_is_5550m)
+        epoch_ibm5550m_init(epoch);
     else
         epoch_ibm5550_init(epoch);
 
@@ -3502,7 +3655,9 @@ machine_xt_ibm5550_init(const machine_t *model)
     if (bios_only || !ret)
         return ret;
 
+    /* */
     epoch_is_5535 = 0;
+    epoch_is_5550m = 0;
     epoch_is_3477 = 0;
 
     device_add(&fdc_xt_5550_device);
@@ -3515,19 +3670,80 @@ machine_xt_ibm5550_init(const machine_t *model)
 
     device_add(&ibm5550_device);
 
+    /* Note: For the original 5551-A,B,C, serial ports are provided via an optional card. */
     device_add(&lpt_port_device);
     serial_t *uart = device_add(&ns8250_device);
     serial_setup(uart, 0x3f8, 1); /* Use IRQ 1 */
 
-    if (mouse_type == MOUSE_TYPE_INTERNAL) {
-        /* Tell mouse driver about our internal mouse. */
-        mouse_reset();
-        mouse_set_buttons(2);
-        /* I don't know the actual polling speed, but
-           a higher value may cause a conflict with the mouse driver  */
-        mouse_set_sample_rate(30.0);
-        mouse_set_poll(epoch_mouse_poll, kbc);
-    }
+    if (mouse_type == MOUSE_TYPE_INTERNAL)
+        epoch_mouse_init(kbc);
+
+    return ret;
+}
+
+static const device_config_t epoch_5550m_config[] = {
+    // clang-format off
+    {
+        .name        = "testmode",
+        .description = "Test mode",
+        .type        = CONFIG_BINARY,
+        .default_int    = 0,
+        .selection      = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t ibm5550m_device = {
+    .name          = "IBM 5550-M System Unit",
+    .internal_name = "ibm5550m",
+    .flags         = DEVICE_ISA,
+    .local         = 0,
+    .init          = epoch_init,
+    .close         = epoch_close,
+    .reset         = epoch_reset,
+    .available     = NULL,
+    .speed_changed = epoch_speed_changed,
+    .force_redraw  = epoch_force_redraw,
+    .config        = epoch_5550m_config
+};
+
+int
+machine_xt_ibm5550m_init(const machine_t *model)
+{
+    int ret;
+
+    /* The planar video RAM sits on the 16-bit local bus, not behind the ISA
+       byte conversion, and only takes word writes. */
+    xtce_isa_base = 0xf0000;
+
+    ret = bios_load_interleaved("roms/machines/ibm5550m/23F2023.BIN",
+                                "roms/machines/ibm5550m/23F2024.BIN",
+                                0x000f8000, 32768, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    epoch_is_5535 = 0;
+    epoch_is_5550m = 1;
+    epoch_is_3477 = 0;
+
+    device_add(&fdc_xt_5550_device);
+
+    epochkbd_t *kbc = device_add(&kbc_epoch_device);
+
+    machine_common_init_ex(model, MACHINE_NONSTANDARD_PIT);
+    nmi_mask = 0;
+    pit_ibm5550_init();
+
+    device_add(&ibm5550m_device);
+
+    device_add(&lpt_port_device);
+    serial_t *uart = device_add(&ns8250_device);
+    serial_setup(uart, 0x3f8, 1); /* Use IRQ 1 */
+
+    if (mouse_type == MOUSE_TYPE_INTERNAL)
+        epoch_mouse_init(kbc);
 
     return ret;
 }
@@ -3592,6 +3808,7 @@ machine_xt_ibm5535_init(const machine_t *model)
         return ret;
 
     epoch_is_5535 = 1;
+    epoch_is_5550m = 0;
     epoch_is_3477 = 0;
 
     device_add(&fdc_xt_5550_device);
@@ -3608,15 +3825,8 @@ machine_xt_ibm5535_init(const machine_t *model)
     serial_t *uart = device_add(&ns8250_device);
     serial_setup(uart, 0x3f8, 1); /* Use IRQ 1 */
 
-    if (mouse_type == MOUSE_TYPE_INTERNAL) {
-        /* Tell mouse driver about our internal mouse. */
-        mouse_reset();
-        mouse_set_buttons(2);
-        /* I don't know the actual polling speed, but
-           a higher value may cause a conflict with the mouse driver  */
-        mouse_set_sample_rate(30.0);
-        mouse_set_poll(epoch_mouse_poll, kbc);
-    }
+    if (mouse_type == MOUSE_TYPE_INTERNAL)
+        epoch_mouse_init(kbc);
 
     return ret;
 }
@@ -3707,6 +3917,7 @@ machine_xt_ibm3477_init(const machine_t *model)
     epoch_rom_select(0);
 
     epoch_is_5535 = 0;
+    epoch_is_5550m = 0;
     epoch_is_3477 = 1;
 
     device_add(&fdc_xt_5550_device);

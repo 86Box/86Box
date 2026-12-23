@@ -525,8 +525,8 @@ SettingsOtherRemovable::SettingsOtherRemovable(QWidget *parent)
     /* MD DATA drives are SCSI only. */
     Harddrives::widenPopup(ui->comboBoxMDChannel);
 
-    md_disabled_icon = QIcon(":/settings/qt/icons/mo_disabled.ico");
-    md_icon          = QIcon(":/settings/qt/icons/mo.ico");
+    md_disabled_icon = QIcon(":/settings/qt/icons/md_disabled.ico");
+    md_icon          = QIcon(":/settings/qt/icons/md.ico");
 
     Harddrives::populateRemovableBuses(ui->comboBoxMDBus->model());
     {

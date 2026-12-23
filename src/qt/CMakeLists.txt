@@ -232,6 +232,8 @@ add_library(ui STATIC
     qt_deviceconfig.cpp
     qt_deviceconfig.hpp
     qt_deviceconfig.ui
+    qt_deviceconfig_pc98_118.cpp
+    qt_deviceconfig_pc98_118.hpp
     qt_joystickconfiguration.cpp
     qt_joystickconfiguration.hpp
     qt_joystickconfiguration.ui
@@ -254,8 +256,6 @@ add_library(ui STATIC
     qt_newflashdialog.cpp
     qt_newflashdialog.hpp
     qt_harddiskdialog.cpp
-    qt_qcow2dialogs.cpp
-    qt_qcow2dialogs.hpp
     qt_harddiskdialog.hpp
     qt_harddiskdialog.ui
 
@@ -784,4 +784,21 @@ if(BUILD_TESTING)
         endif()
     endif()
     add_test(NAME DebuggerCommands COMMAND debugger_commands_tests)
+
+    add_executable(pc98_118_deviceconfig_tests
+        ../../tests/qt/pc98_118_deviceconfig_test.cpp
+        qt_deviceconfig_pc98_118.cpp qt_deviceconfig_pc98_118.hpp
+    )
+    target_include_directories(pc98_118_deviceconfig_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    target_link_libraries(pc98_118_deviceconfig_tests PRIVATE Qt${QT_MAJOR}::Widgets)
+    if(QT_STATIC)
+        if(USE_QT6)
+            qt_import_plugins(pc98_118_deviceconfig_tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
+        else()
+            qt5_import_plugins(pc98_118_deviceconfig_tests INCLUDE Qt5::QOffscreenIntegrationPlugin)
+        endif()
+    endif()
+    add_test(NAME PC98_118_DeviceConfig COMMAND pc98_118_deviceconfig_tests)
 endif()

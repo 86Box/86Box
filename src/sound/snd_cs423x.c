@@ -46,8 +46,8 @@
 #define PNP_ROM_CS4236B      "roms/sound/crystal/PNPISA01.BIN"
 
 #define CRYSTAL_NOEEPROM 0x100
-#define CRYSTAL_TP380D   0x200 /* power-on mixer state measured on the ThinkPad 380D */
-#define TP380D_CHIP_ID   0xcb  /* C1/X25 on the 380D: CS4236B, revision C/D */
+#define CRYSTAL_TP380D       0x200 /* power-on mixer state measured on the ThinkPad 380D */
+#define TP380D_CHIP_ID       0xcb  /* C1/X25 on the 380D: CS4236B, revision C/D */
 
 enum {
     CRYSTAL_CS4232  = 0x32, /* no chip ID; dummy value */
@@ -1122,11 +1122,25 @@ cs423x_reset(void *priv)
        I9 has single-DMA set, and the SB Pro mixer is at 99h (voice, master, FM) and 11h
        (CD, line). Written the way a guest would, so the levels follow. */
     if (dev->tp380d) {
-        static const uint8_t wss_init[][2] = { { 2, 0xe8 }, { 3, 0xe8 }, { 4, 0xc8 }, { 5, 0xc8 },
-                                               { 6, 0x00 }, { 7, 0x00 }, { 9, 0x04 } };
-        static const uint8_t sb_init[][2]  = { { 0x04, 0x99 }, { 0x22, 0x99 }, { 0x26, 0x99 },
-                                               { 0x28, 0x11 }, { 0x2e, 0x11 }, { 0x0a, 0x11 },
-                                               { 0x0c, 0x11 }, { 0x0e, 0x11 } };
+        static const uint8_t wss_init[][2] = {
+            { 2, 0xe8 },
+            { 3, 0xe8 },
+            { 4, 0xc8 },
+            { 5, 0xc8 },
+            { 6, 0x00 },
+            { 7, 0x00 },
+            { 9, 0x04 }
+        };
+        static const uint8_t sb_init[][2] = {
+            { 0x04, 0x99 },
+            { 0x22, 0x99 },
+            { 0x26, 0x99 },
+            { 0x28, 0x11 },
+            { 0x2e, 0x11 },
+            { 0x0a, 0x11 },
+            { 0x0c, 0x11 },
+            { 0x0e, 0x11 }
+        };
 
         for (uint8_t i = 0; i < sizeof(wss_init) / sizeof(wss_init[0]); i++) {
             ad1848_write(0, wss_init[i][0], &dev->ad1848);
@@ -1137,11 +1151,11 @@ cs423x_reset(void *priv)
            I18/I19 = 07h, I23 = F0h, I26 = 63h, control +1 = 84h (bit 2 follows the EEPROM
            data line, high when idle), control +3 = 00h. */
         dev->ad1848.regs[18] = dev->ad1848.regs[19] = 0x07;
-        dev->ad1848.line_reads_own                        = 1;
+        dev->ad1848.line_reads_own                  = 1;
         dev->ad1848.line_readback[0] = dev->ad1848.line_readback[1] = 0x07;
-        dev->ad1848.regs[23] = 0xf0;
-        dev->ad1848.regs[26] = 0x63;
-        dev->regs[1]         = 0x84;
+        dev->ad1848.regs[23]                        = 0xf0;
+        dev->ad1848.regs[26]                        = 0x63;
+        dev->regs[1]                                = 0x84;
         if (dev->sb) {
             for (uint8_t i = 0; i < sizeof(sb_init) / sizeof(sb_init[0]); i++) {
                 sb_ct1345_mixer_write(4, sb_init[i][0], dev->sb);
@@ -1310,7 +1324,8 @@ cs423x_init(const device_t *info)
 
     /* Initialize SBPro codec. The WSS codec is initialized later by cs423x_reset */
     dev->sb = device_add_inst(&sb_pro_compat_device, 1);
-    dev->sb->mpu->tx_limit = 16; /* Crystal MPU-401 transmit FIFO */
+    /* MPU-401 transmit FIFO: 64 bytes on the CS4232, 16 on the later parts. */
+    dev->sb->mpu->tx_limit = (dev->type == CRYSTAL_CS4232) ? 64 : 16;
     dev->sb->crystal_dac   = 1;  /* SBPro audio plays through the codec's DAC */
     sound_set_cd_audio_filter(sbpro_filter_cd_audio, dev->sb); /* CD audio filter for the default context */
     /* Init the SBPro OPL3 since sb_pro_compat_init does not */

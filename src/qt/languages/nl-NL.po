@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 18:27+0000\n"
+"PO-Revision-Date: 2026-12-20 11:47+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -8,7 +8,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: nl_NL\n"
 "X-Source-Language: en_US\n"
 
@@ -25,10 +25,10 @@ msgid "&Hard reset"
 msgstr "&Harde reset"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "Harde reset naar &Setup (HELP ingedrukt houden)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
-msgstr ""
+msgstr "Harde reset met ingedrukte HELP toets, om naar het setupmenu te gaan"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -461,11 +461,20 @@ msgstr "&Schijfkopie…"
 msgid "E&xport to 86F…"
 msgstr "E&xporteer naar 86F…"
 
+msgid "Nex&t disk"
+msgstr "Vol&gende schijf"
+
+msgid "Nex&t disc"
+msgstr "Vol&gende schijf"
+
+msgid "Pre&vious disk"
+msgstr "&Vorige schijf"
+
+msgid "Pre&vious disc"
+msgstr "&Vorige schijf"
+
 msgid "&Mute"
 msgstr "&Dempen"
-
-msgid "E&mpty"
-msgstr "&Leeg"
 
 msgid "Reload previous image"
 msgstr "Herlaad vorige schijfkopie"
@@ -506,14 +515,8 @@ msgstr "OK"
 msgid "Cancel"
 msgstr "Annuleren"
 
-msgid "&Default"
-msgstr "&Standaard"
-
 msgid "Language:"
 msgstr "Taal:"
-
-msgid "Gain"
-msgstr "Versterking"
 
 msgid "File name:"
 msgstr "Bestandsnaam:"
@@ -523,9 +526,6 @@ msgstr "Schijfgrootte:"
 
 msgid "RPM mode:"
 msgstr "RPM-modus:"
-
-msgid "Progress:"
-msgstr "Voortgang:"
 
 msgid "Width:"
 msgstr "Breedte:"
@@ -548,12 +548,6 @@ msgstr "Prestaties"
 msgid "Machine type:"
 msgstr "Machinetype:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Socket 168 en 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (Diversen)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Socket 7 (Enkel Voltage)"
 
@@ -575,20 +569,17 @@ msgstr "CPU:"
 msgid "CPU type:"
 msgstr "CPU type:"
 
-msgid "Speed:"
-msgstr "Snelheid:"
-
 msgid "Frequency:"
 msgstr "Frequentie:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "Ondergeklokt"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "Overgeklokt"
 
 msgid "Engineering Sample"
-msgstr ""
+msgstr "Engineering-sample"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -785,10 +776,7 @@ msgid "MIDI Out:"
 msgstr "MIDI uit:"
 
 msgid "Standalone MPU-401"
-msgstr "Standalone MPU-401"
-
-msgid "Use FLOAT32 sound"
-msgstr "Gebruik FLOAT32-geluid"
+msgstr "Zelfstandige MPU-401"
 
 msgid "FM synth driver:"
 msgstr "FM-synthesizerstuurprogramma:"
@@ -826,11 +814,17 @@ msgstr "Programma"
 msgid "Stereo"
 msgstr "Stereo"
 
+msgid "Stereo Sound Module"
+msgstr "Stereo Sound Module"
+
 msgid "&Add"
 msgstr "&Toevoegen"
 
 msgid "Audio file"
 msgstr "Audiobestand"
+
+msgid "Audio and video files"
+msgstr "Audio- en videobestanden"
 
 msgid "Network stream"
 msgstr "Netwerkstream"
@@ -958,12 +952,6 @@ msgstr ""
 "timingbeperkingen van de harde schijf en het cd-romstation blijven wel van "
 "kracht."
 
-msgid "Hard disks:"
-msgstr "Harde schijven:"
-
-msgid "Firmware Version"
-msgstr "Firmware versie"
-
 msgid "DSP Version"
 msgstr "DSP versie"
 
@@ -1023,14 +1011,11 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr "Wilt u de configuratie toch opslaan?"
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Sectoren:"
 
 msgid "Heads:"
-msgstr "Heads:"
+msgstr "Koppen:"
 
 msgid "Cylinders:"
 msgstr "Cilinders:"
@@ -1043,6 +1028,12 @@ msgstr "Type:"
 
 msgid "Image Format:"
 msgstr "Schijfkopieformaat:"
+
+msgid "Allocation:"
+msgstr "Toewijzing:"
+
+msgid "Cluster size:"
+msgstr "Clusergrootte:"
 
 msgid "Block Size:"
 msgstr "Blokgrootte:"
@@ -1074,11 +1065,8 @@ msgstr "3,5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3,5\" 1,44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3,5\" 1,25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3,5\" 1,44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3,5\" 1,44M/1,25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3,5\" 2,88M"
@@ -1271,14 +1259,23 @@ msgstr "Geluid"
 msgid "%1 (not detected)"
 msgstr "%1 (niet gedetecteerd)"
 
-msgid "%1 Hz (host will resample)"
-msgstr "%1 Hz (de host past de samplefrequentie aan)"
-
 msgid "Network"
 msgstr "Netwerk"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr "IPv4 en ARP ontvangen als 802.3 LLC/SNAP-frames"
+
+msgid "Subnet:"
+msgstr ""
+
+msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
+msgstr ""
+
+msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
+msgstr ""
+
+msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
+msgstr ""
 
 msgid "Ports (COM & LPT)"
 msgstr "Poorten (COM & LPT)"
@@ -1379,14 +1376,14 @@ msgstr "Kan %1 niet gebruiken als CompactFlash-schijfkopie."
 msgid "PCMCIA"
 msgstr "PCMCIA"
 
-msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
-msgstr "PC Card-controller (Cirrus Logic CL-PD6722, ISA, poorten 3E0h-3E1h)"
+msgid "PC Card bridge:"
+msgstr "PC Card-brug:"
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
+msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
 msgstr ""
 "Een Intel 82365SL-compatibele PC Card-controller (PCMCIA) met twee sleuven, "
 "zoals aangetroffen in laptops en op PC Card-adapterkaarten.\n"
-"DOS Card and Socket Services, Windows 95/98 en Linux (i82365) herkennen deze "
+"DOS Card and Socket Services, Windows 95/98 en Linux herkennen deze "
 "controller."
 
 msgid "Network:"
@@ -1397,6 +1394,24 @@ msgstr "Sleuf %1"
 
 msgid "Socket %1: %2"
 msgstr "Sleuf %1: %2"
+
+msgid "PC Cards"
+msgstr "PC-kaarten"
+
+msgid "PC Card &%1 (%2) %3"
+msgstr "PC-kaart &%1 (%2) %3"
+
+msgid "PC Card %1 (%2) %3"
+msgstr "PC-kaart %1 (%2) %3"
+
+msgid "Interrupt wiring"
+msgstr "Interruptverbindingen"
+
+msgid "ISA IRQs (laptop)"
+msgstr "ISA IRQs (laptop)"
+
+msgid "PCI INTA# (add-in card)"
+msgstr "PCI INTA# (insteekkaart)"
 
 msgid "Other devices"
 msgstr "Andere apparaten"
@@ -1419,14 +1434,11 @@ msgstr "Druk op %1 of middelste knop om de muis los te laten"
 msgid "Press %1 or side button to release mouse"
 msgstr "Klik %1 of zijknop om muis vrij te geven"
 
-msgid "Bus"
-msgstr "Bus"
-
 msgid "File"
 msgstr "Bestand"
 
 msgid "Geometry"
-msgstr "Meetkunde"
+msgstr "Geometrie"
 
 msgid "KB"
 msgstr "KB"
@@ -1805,6 +1817,11 @@ msgstr ""
 "De DVD-schijfkopie kan niet aangemaakt worden:\n"
 "%1"
 
+msgid "The PD cartridge image could not be created:\n%1"
+msgstr ""
+"De PD-cartridge-schijfkopie kon niet worden aangemaakt:\n"
+"%1"
+
 msgid "%1 Device Configuration"
 msgstr "%1 Apparaatconfiguratie"
 
@@ -1853,9 +1870,6 @@ msgstr "1 MB (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
-msgid "Raise IRQ 2 on every vertical retrace"
-msgstr "IRQ 2 genereren bij elke verticale beeldverversing"
-
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "BIOS-timercontroles overslaan (CPU-upgrades)"
 
@@ -1882,9 +1896,6 @@ msgstr "Schakelaars voor schijftype van eenheid 1"
 
 msgid "BIOS ROM address switches"
 msgstr "BIOS-ROM-adresschakelaars"
-
-msgid "Board ROM (8 KiB, two chips required)"
-msgstr "Kaart-ROM (8 KiB, twee chips vereist)"
 
 msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr "IRQ 13 (PC-98-muisklok)"
@@ -1930,9 +1941,6 @@ msgstr "Poortbasisadres"
 
 msgid "Interrupt level"
 msgstr "Interruptniveau"
-
-msgid "Sound BIOS address"
-msgstr "Geluids-BIOS-adres"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8 koppen)"
@@ -2204,6 +2212,12 @@ msgstr "Stel &icoon in…"
 msgid "Select an icon"
 msgstr "Selecteer een icoon"
 
+msgid "Use a custom icon:"
+msgstr "Aangepast pictogram gebruiken:"
+
+msgid "Could not open the icon file."
+msgstr "Kon het pictogrambestand niet openen."
+
 msgid "C&lone…"
 msgstr "K&lonen…"
 
@@ -2254,12 +2268,6 @@ msgstr ""
 "Enkele bestanden in de machinemap kunnen niet verwijderd worden. Verwijder "
 "deze handmatig."
 
-msgid "Build"
-msgstr "Build"
-
-msgid "Version"
-msgstr "Versie"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "Een update van 86Box is beschikbaar: %1 %2"
 
@@ -2295,12 +2303,6 @@ msgstr "Geen schermafbeelding"
 
 msgid "Search"
 msgstr "Zoeken"
-
-msgid "Searching for VMs…"
-msgstr "Zoeken naar VMs…"
-
-msgid "Found %1"
-msgstr "Gevonden %1"
 
 msgid "System"
 msgstr "Systeem"
@@ -2379,16 +2381,8 @@ msgstr "Kan bestand niet lezen"
 msgid "Unable to write file"
 msgstr "Kan bestand niet schrijven"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr ""
-"HDI- of HDX-schijfkopieën met een andere sectorgrootte dan 512 worden niet "
-"ondersteund."
-
 msgid "Disk image file already exists"
 msgstr "Schijfkopiebestand bestaat al"
-
-msgid "Please specify a valid file name."
-msgstr "Geef een geldige bestandsnaam op."
 
 msgid "Disk image created"
 msgstr "Schijfkopie aangemaakt"
@@ -2439,7 +2433,7 @@ msgid "The disk image has been successfully created."
 msgstr "De schijfkopie is succesvol aangemaakt."
 
 msgid "Raw image"
-msgstr "Ruwe schijfkopie"
+msgstr "Raw-schijfkopie"
 
 msgid "HDI image"
 msgstr "HDI-schijfkopie"
@@ -2459,14 +2453,20 @@ msgstr "VHD met dynamische grootte"
 msgid "Differencing VHD"
 msgstr "Verschil-VHD"
 
+msgid "QCOW2 image"
+msgstr "QCOW2-schijfkopie"
+
 msgid "QCOW2 images"
 msgstr "QCOW2-schijfkopieën"
+
+msgid "Differencing QCOW2 image"
+msgstr "QCOW2-verschilschijfkopie"
 
 msgid "(N/A)"
 msgstr "(N/B)"
 
 msgid "Raw image (.img)"
-msgstr "Ruwe schijfkopie (.img)"
+msgstr "Raw-schijfkopie (.img)"
 
 msgid "HDI image (.hdi)"
 msgstr "HDI-schijfkopie (.hdi)"
@@ -2482,6 +2482,24 @@ msgstr "VHD met dynamische grootte (.vhd)"
 
 msgid "Differencing VHD (.vhd)"
 msgstr "Verschil-VHD (.vhd)"
+
+msgid "QCOW2 image (.qcow2)"
+msgstr "QCOW2-schijfkopie (.qcow2)"
+
+msgid "Differencing QCOW2 image (.qcow2)"
+msgstr "QCOW2-verschilschijfkopie (.qcow2)"
+
+msgid "Safe writes (QCOW2): order every write on the host disk; slower"
+msgstr ""
+"Veilig wegschrijven (QCOW2): alle schrijfbewerkingen op de hostsysteemschijf "
+"in de juiste volgorde uitvoeren; trager"
+
+msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
+msgstr ""
+"Houdt de schijfkopie consistent als het hostsysteem vastloopt of de stroom "
+"uitvalt en zorgt ervoor dat cache-flushes van het gastbesturingssysteem pas "
+"worden voltooid wanneer de gegevens naar de hostsysteemschijf zijn "
+"weggeschreven."
 
 msgid "Large blocks (2 MB)"
 msgstr "Grote blokken (2 MB)"
@@ -2650,6 +2668,22 @@ msgstr "&Tablet-hulpmiddel"
 msgid "Joystick configuration"
 msgstr "Joystick configuratie"
 
+msgid "GamePad model"
+msgstr "GamePad-model"
+
+msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
+msgstr ""
+"Poorten 3 en 4 zijn doorgelust via poorten 1 en 2. Een GamePad-I kan geen "
+"doorgeluste controller aansturen."
+
+msgid "GamePad configuration"
+msgstr "GamePad-configuratie"
+
+msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
+msgstr ""
+"De GamePad-I in poort %1 kan geen doorgeluste controller aansturen. De "
+"controller in poort %2 zal niet beschikbaar zijn."
+
 msgid "Device"
 msgstr "Apparaat"
 
@@ -2671,8 +2705,14 @@ msgstr "&Expansiebusapparaten…"
 msgid "Download file"
 msgstr "Bestand downloaden"
 
+msgid "Main window monitor"
+msgstr "Monitor van het hoofdvenster"
+
 msgid "Show non-&primary monitors"
 msgstr "Toon niet-&primaire beeldschermen"
+
+msgid "Non-primary monitors"
+msgstr "Niet-hoofdmonitoren"
 
 msgid "Open screenshots &folder…"
 msgstr "&Map met schermafbeeldingen openen…"
@@ -2974,6 +3014,12 @@ msgstr "Aanmaken…"
 msgid "Host CD/DVD Drive (%1)"
 msgstr "Host CD/DVD-station (%1)"
 
+msgid "The drive is in use by another application. Close it and select the drive again."
+msgstr "Het station is in gebruik door een ander programma. Sluit dat programma en selecteer het station opnieuw."
+
+msgid "The drive cannot be opened. See the log for more information."
+msgstr "Het station kan niet worden geopend. Zie het logboek voor meer informatie."
+
 msgid "Unknown Bus"
 msgstr "Onbekende bus"
 
@@ -3047,8 +3093,8 @@ msgstr "Ik heb het verplaatst"
 msgid "I Copied It"
 msgstr "Ik heb het gekopieerd"
 
-msgid "86Box Monitor #%1"
-msgstr "86Box Monitor #%1"
+msgid "Monitor #%1"
+msgstr "Monitor #%1"
 
 msgid "MiB"
 msgstr "MiB"
@@ -3178,6 +3224,9 @@ msgstr "USB-luidspreker"
 
 msgid "MIDI Input Device"
 msgstr "MIDI-ingangsapparaat"
+
+msgid "Emulate MIDI cable delay"
+msgstr "MIDI-kabelvertraging emuleren"
 
 msgid "BIOS file"
 msgstr "BIOS-bestand"
@@ -3321,7 +3370,7 @@ msgid "MIDI Clockout"
 msgstr "MIDI Clockout"
 
 msgid "Output Gain"
-msgstr "Output Gain"
+msgstr "Uitgangsversterking"
 
 msgid "ROM folder"
 msgstr "ROM-map"
@@ -3391,9 +3440,6 @@ msgstr "Revisie"
 
 msgid "Controller"
 msgstr "Controller"
-
-msgid "Show Crosshair"
-msgstr "Toon crosshair"
 
 msgid "DMA"
 msgstr "DMA"
@@ -3497,12 +3543,6 @@ msgstr "Adlib-adres"
 msgid "Use EEPROM setting"
 msgstr "Gebruik EEPROM-instelling"
 
-msgid "WSS IRQ"
-msgstr "WSS IRQ"
-
-msgid "WSS DMA"
-msgstr "WSS DMA"
-
 msgid "RTC IRQ"
 msgstr "IRQ van de RTC"
 
@@ -3520,9 +3560,6 @@ msgstr "OPL inschakelen"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "MIDI-ingang ontvangen (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "SB lage DMA"
 
 msgid "6CH variant (6-channel)"
 msgstr "6CH-variant (6-kanaals)"
@@ -3551,8 +3588,11 @@ msgstr "EMU8000 Adres"
 msgid "Codec"
 msgstr "Codec"
 
-msgid "GUS type"
-msgstr "GUS-type"
+msgid "Enable legacy audio at power-on"
+msgstr "Oude audio inschakelen bij het opstarten"
+
+msgid "Connect SB-Link cable with supported boards"
+msgstr "Verbindt SB-Link-kabel met ondersteunde kaarten"
 
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Schakel het commando 0x04 \"Exit 86Box\" in"
@@ -3583,12 +3623,6 @@ msgstr "Tekenset"
 
 msgid "XGA type"
 msgstr "XGA-type"
-
-msgid "Instance"
-msgstr "Instantie"
-
-msgid "MMIO Address"
-msgstr "MMIO-adres"
 
 msgid "RAMDAC type"
 msgstr "RAMDAC type"
@@ -3668,8 +3702,107 @@ msgstr "EMS 1 geheugengrootte"
 msgid "EMS 2 Memory Size"
 msgstr "EMS 3 geheugengrootte"
 
-msgid "Enable EMS"
-msgstr "Schakel EMS in"
+msgid "Range 1 start address (KB)"
+msgstr "Bereik 1 beginadres (KB)"
+
+msgid "Range 1 size (KB, 0 = none)"
+msgstr "Bereik 1 grootte (KB, 0 = none)"
+
+msgid "Range 2 start address (KB)"
+msgstr "Bereik 2 beginadres (KB)"
+
+msgid "Range 2 size (KB, 0 = none)"
+msgstr "Bereik 2 grootte (KB, 0 = none)"
+
+msgid "EMS Fast Mode (16-bit EMS)"
+msgstr "EMS snelle modus (16-bit EMS)"
+
+msgid "Off (8-bit)"
+msgstr "Uit (8-bit)"
+
+msgid "On (16-bit)"
+msgstr "Aan (16-bit)"
+
+msgid "Dual Page Mode"
+msgstr "Dubbele paginamodus"
+
+msgid "Conventional Memory Starting Address"
+msgstr "Beginadres van het conventionele geheugen"
+
+msgid "Memory used for Base 640K"
+msgstr "Geheugen gebruikt voor basisgeheugen van 640 kB"
+
+msgid "Up to 256K"
+msgstr "Tot 256 kB"
+
+msgid "Up to 512K"
+msgstr "Tot 512 kB"
+
+msgid "Up to 768K"
+msgstr "Tot 768 kB"
+
+msgid "Conventional Memory"
+msgstr "Conventioneel geheugen"
+
+msgid "260H (default)"
+msgstr "260H (standaard)"
+
+msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr "Basisgeheugen vullen vanaf (kB, 0 = niet vullen)"
+
+msgid "Extended memory start (KB)"
+msgstr "Startadres uitgebreid geheugen (kB)"
+
+msgid "Extended memory size (KB)"
+msgstr "Grootte van het uitgebreid geheugen (kB)"
+
+msgid "EMS transfer width"
+msgstr "EMS-overdrachtsbreedte"
+
+msgid "Board control address"
+msgstr "Besturingsadres van de kaart"
+
+msgid "I/O address (switches)"
+msgstr "I/O-adres (schakelaars)"
+
+msgid "I/O address (new EEPROM)"
+msgstr "I/O-adres (nieuwe EEPROM)"
+
+msgid "268H (factory)"
+msgstr "268H (fabrieksinstelling)"
+
+msgid "Bus (PC selection plug)"
+msgstr "Bus (pc-selectiestekker)"
+
+msgid "8-bit (plug fitted)"
+msgstr "8-bits (stekker geplaatst)"
+
+msgid "16-bit (no plug)"
+msgstr "16-bits (geen stekker geplaatst)"
+
+msgid "Conventional fill (new EEPROM)"
+msgstr "Conventionele vulling (nieuwe EEPROM)"
+
+msgid "Extended memory start KB (new EEPROM, 0 = none)"
+msgstr "Startadres uitgebreide geheugen (kB, nieuwe EEPROM, 0 = geen)"
+
+msgid "Extended memory size KB (new EEPROM)"
+msgstr "Grootte uitgebreid geheugen (kB, nieuwe EEPROM)"
+
+msgid "ASIC revision"
+msgstr "ASIC-revisie"
+
+msgid "Rev 1 (512K extended granularity)"
+msgstr "Rev 1 (512 kB uitgebreide granulariteit)"
+
+msgid "Rev 2 (128K extended granularity)"
+msgstr "Rev 2 (128 kB uitgebreide granulariteit)"
+
+msgid "6MB Piggyback Option"
+msgstr "6MB-piggybackoptie"
+
+msgid "Board number (jumper E9-E12)"
+msgstr "Kaartnummer (jumper E9-E12)"
 
 msgid "Address for > 2 MB"
 msgstr "Adres voor > 2 MB"
@@ -4462,6 +4595,9 @@ msgstr "Instellingen van de CGA-compositemodus"
 msgid "Monitor EDID"
 msgstr "EDID-monitor"
 
+msgid "VGA Interrupt"
+msgstr "VGA-interrupt"
+
 msgid "Export…"
 msgstr "Exporteren…"
 
@@ -4606,9 +4742,6 @@ msgstr "Rechterkanaal"
 msgid "Allow Flash BIOS Updates"
 msgstr "Flash-BIOS-updates toestaan"
 
-msgid "Slot #"
-msgstr "Slot nr."
-
 msgid "Parallel Port"
 msgstr "Parallelaansluiting"
 
@@ -4624,6 +4757,15 @@ msgstr "Legal (zijdelings)"
 msgid "B4 (sideways)"
 msgstr "B4 (zijdelings)"
 
+msgid "A4 (sideways)"
+msgstr "A4 (liggend)"
+
+msgid "Continuous, 10 x 11 inches"
+msgstr "Doorlopend, 10 x 11 inch"
+
+msgid "Continuous, 15 x 11 inches"
+msgstr "Doorlopend, 15 x 11 inch"
+
 msgid "Quality"
 msgstr "Kwaliteit"
 
@@ -4635,6 +4777,15 @@ msgstr "(Bijna) Brief"
 
 msgid "Auto LF"
 msgstr "Automatische regelafbreking"
+
+msgid "Mincho font"
+msgstr "Mincho-lettertype"
+
+msgid "Gothic font"
+msgstr "Gothic-lettertype"
+
+msgid "ESC/P (Japanese)"
+msgstr "ESC/P (Japans)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Tandy PSSJ-kloon"
@@ -4711,9 +4862,6 @@ msgstr "932 (Japans)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (Traditioneel Chinees)"
 
-msgid "Sample rate:"
-msgstr "Samplefrequentie:"
-
 msgid "Enable audio input (mic/line-in)"
 msgstr "Schakel audioinvoer in (mic/lijn in)"
 
@@ -4722,9 +4870,6 @@ msgstr "Audio invoerapparaat:"
 
 msgid "Audio input sample rate:"
 msgstr "Audio invoer-samplefrequentie:"
-
-msgid "Rate the emulator mixes to the host output device."
-msgstr "Emulator mixfrequentie naar het host-uitvoerapparaat."
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr ""
@@ -5267,9 +5412,6 @@ msgstr "Dump geheugen"
 msgid "Start (hex, register or seg:off):"
 msgstr "Start (hexadecimaal, register of seg:off):"
 
-msgid "Length (hex bytes):"
-msgstr "Lengte (hexadecimale bytes):"
-
 msgid "Address space:"
 msgstr "Adresruimte:"
 
@@ -5287,9 +5429,6 @@ msgstr ""
 
 msgid "Binary files"
 msgstr "Binaire bestanden"
-
-msgid "The length must be a hex number above 0."
-msgstr "De lengte moet een hexadecimaal getal groter dan 0 zijn."
 
 msgid "The fill byte must be a hex number from 00 to FF."
 msgstr "De opvulbyte moet een hexadecimaal getal in het bereik 00 en FF zijn."
@@ -5356,6 +5495,12 @@ msgstr "Uitgebreide modem (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "Telefoontoonregio"
 
+msgid "Automatic (system language)"
+msgstr ""
+
+msgid "Automatic (emulator language)"
+msgstr ""
+
 msgid "North America"
 msgstr "Noord America"
 
@@ -5364,6 +5509,42 @@ msgstr "Verenigd Koninkrijk"
 
 msgid "Continental Europe"
 msgstr "Continentaal Europa"
+
+msgid "Italy"
+msgstr ""
+
+msgid "Greece / former Yugoslavia"
+msgstr ""
+
+msgid "Czech Republic / Slovakia"
+msgstr ""
+
+msgid "Nordic / Latin America"
+msgstr ""
+
+msgid "France / francophone Africa"
+msgstr ""
+
+msgid "Russia / CIS"
+msgstr ""
+
+msgid "China"
+msgstr ""
+
+msgid "Hong Kong"
+msgstr ""
+
+msgid "Korea"
+msgstr ""
+
+msgid "Australia / Southeast Asia"
+msgstr ""
+
+msgid "New Zealand / Pacific"
+msgstr ""
+
+msgid "Southern Africa / India"
+msgstr ""
 
 msgid "Japan"
 msgstr "Japan"
@@ -5527,6 +5708,12 @@ msgstr "De map of het archief kan niet worden gelezen."
 
 msgid "Archives"
 msgstr "Archieven"
+
+msgid "Playlists"
+msgstr "Afspeellijst"
+
+msgid "The playlist could not be read, or it lists no images."
+msgstr "De afspeellijst kon niet worden gelezen of bevat geen schijfkopieën."
 
 msgid "New USB flash drive"
 msgstr "Nieuwe USB-stick"
@@ -5709,6 +5896,12 @@ msgstr "Energiebeheer"
 msgid "USB controller"
 msgstr "USB-controller"
 
+msgid "HID version"
+msgstr "HID-versie"
+
+msgid "Keyboard type"
+msgstr "Toetsenbordtype"
+
 msgid "AGP card"
 msgstr "AGP-kaart"
 
@@ -5882,6 +6075,24 @@ msgstr "Systeemonderbrekings-NMI activeren wanneer ingeschakeld"
 msgid "Plug and Play"
 msgstr "Plug-and-play"
 
+msgid "ISA Plug and Play"
+msgstr "ISA Plug and Play"
+
+msgid "Default/legacy address"
+msgstr "Standaard-/legacyadres"
+
+msgid "Default/legacy IRQ"
+msgstr "Standaard-/legacy-IRQ"
+
+msgid "IRQ (jumper)"
+msgstr "IRQ (jumper)"
+
+msgid "Address (jumper)"
+msgstr "Adres (jumper)"
+
+msgid "DMA (jumper)"
+msgstr "DMA (jumper)"
+
 msgid "Chipset register address (JP3)"
 msgstr "Chipsetregisteradres (JP3)"
 
@@ -5908,6 +6119,36 @@ msgstr "DMA van secundaire controller"
 
 msgid "Floppy controller enabled (jumper)"
 msgstr "Diskettecontroller ingeschakeld (jumper)"
+
+msgid "DMA 2 (Fixed IRQ 6)"
+msgstr "DMA 2 (vaste IRQ 6)"
+
+msgid "1.2MB Spindle Speed"
+msgstr "Toerental van de 1,2MB-disketteaandrijving"
+
+msgid "Single Speed"
+msgstr "Enkelvoudige snelheid"
+
+msgid "Dual Speed"
+msgstr "Tweevoudige snelheid"
+
+msgid "Drive Position 0 Type"
+msgstr "Type station op positie 0"
+
+msgid "No Drive / Other (720KB, 8 inch)"
+msgstr "Geen station / Overig (720 kB, 8 inch)"
+
+msgid "360KB or 1.2MB"
+msgstr "360KB of 1.2MB"
+
+msgid "Drive Position 1 Type"
+msgstr "Type station op positie 1"
+
+msgid "Drive Position 2 Type"
+msgstr "Type station op positie 2"
+
+msgid "Drive Position 3 Type"
+msgstr "Type station op positie 3"
 
 msgid "Zero wait state"
 msgstr "Nul-wachttoestand"
@@ -6212,10 +6453,10 @@ msgid "Data length (DS2-8)"
 msgstr "Gegevenslengte (DS2-8)"
 
 msgid "7 bits"
-msgstr "7 bits"
+msgstr "7-bits"
 
 msgid "8 bits"
-msgstr "8 bits"
+msgstr "8-bits"
 
 msgid "Transfer rate (DS3-1..3)"
 msgstr "Overdrachtssnelheid (DS3-1..3)"
@@ -6331,6 +6572,9 @@ msgstr "B (lettertype 24)"
 msgid "EISA slot"
 msgstr "EISA-slot"
 
+msgid "EISA configuration ID type"
+msgstr "Type EISA-configuratie-ID"
+
 msgid "Slot 1"
 msgstr "Slot 1"
 
@@ -6345,6 +6589,24 @@ msgstr "Slot 4"
 
 msgid "Boot ROM"
 msgstr "Opstart-ROM"
+
+msgid "Memory Address"
+msgstr "Geheugenadres"
+
+msgid "Remote boot (SW6)"
+msgstr "Opstarten op afstand (SW6)"
+
+msgid "Remote boot timeout (SW7)"
+msgstr "Time-out voor opstarten op afstand (SW7)"
+
+msgid "30 seconds"
+msgstr "30 seconden"
+
+msgid "150 seconds"
+msgstr "150 seconden"
+
+msgid "Boot ROM image"
+msgstr "Boot-ROM-schijfkopie"
 
 msgid "Duplex (EEPROM)"
 msgstr "Duplex (EEPROM)"
@@ -6582,9 +6844,6 @@ msgstr "Color Graphics Option"
 msgid "Video input decoder"
 msgstr "Video-ingangsdecoder"
 
-msgid "Model experimental RISC cache timing"
-msgstr "Experimentele RISC-cachetiming modelleren"
-
 msgid "Model shared VRAM timing"
 msgstr "Gedeelde VRAM-timing modelleren"
 
@@ -6643,8 +6902,8 @@ msgstr "PC-1 (31250 bps, NEC PC-9800)"
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr "PC-2 (38400 bps, IBM PC/AT)"
 
-msgid "PC-9861K serial board"
-msgstr "PC-9861K-seriële kaart"
+msgid "NEC PC-9861K RS-232C Expansion Board"
+msgstr "NEC PC-9861K RS-232C-uitbreidingskaart"
 
 msgid "Channel 2 (COM2) interrupt"
 msgstr "Interrupt van kanaal 2 (COM2)"
@@ -6672,9 +6931,6 @@ msgstr "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-I
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "B3 VRAM-vensteradres (SW1-1, SW1-2)"
-
-msgid "OPN timer flag compatibility"
-msgstr "Compatibiliteit met OPN-timervlag"
 
 msgid "TFTP folder:"
 msgstr "TFTP-map:"
@@ -6848,76 +7104,142 @@ msgid "Reported by the chipset; memory contents are not changed."
 msgstr "Gemeld door de chipset; de geheugeninhoud wordt niet gewijzigd."
 
 msgid "Software &keyboard"
-msgstr ""
+msgstr "Software&toetsenbord"
 
 msgid "Software Keyboard"
-msgstr ""
+msgstr "Softwaretoetsenbord"
 
 msgid "Layout:"
-msgstr ""
+msgstr "Indeling:"
 
 msgid "Auto (match machine)"
-msgstr ""
+msgstr "Automatisch (afstemmen op machine)"
 
 msgid "Release All"
-msgstr ""
+msgstr "Geef alles vrij"
+
+msgid "Hold \"%1\" down"
+msgstr "Houd \"%1\" ingedrukt"
+
+msgid "&Layout"
+msgstr "&Indeling"
+
+msgid "&Release all held keys"
+msgstr "&Alle ingedrukte toetsen loslaten"
+
+msgid "PC-9801 (Classic / Katakana)"
+msgstr "PC-9801 (Classic / Katakana)"
+
+msgid "PC-9801-119 (Extended / Hiragana)"
+msgstr "PC-9801-119 (Extended / Hiragana)"
 
 msgid "Plug and Play (SW1)"
-msgstr ""
+msgstr "Plug and Play (SW1)"
 
-msgid "Host machine group (SW2/SW3/SW11)"
-msgstr ""
+msgid "Machine group (SW2/SW3/SW11)"
+msgstr "Machinegroep (SW2/SW3/SW11)"
 
 msgid "Group 1 (built-in FM and WSS)"
-msgstr ""
+msgstr "Groep 1 (geïntegreerde FM en WSS)"
 
 msgid "Group 3 (built-in WSS)"
-msgstr ""
+msgstr "Groep 3 (geïntegreerde WSS)"
 
 msgid "Groups 2/4/5 (use all board functions)"
-msgstr ""
+msgstr "Groepen 2/4/5 (alle kaartfuncties gebruiken)"
 
 msgid "PnP DMA channels (SW7)"
-msgstr ""
+msgstr "PnP-DMA-kanalen (SW7)"
 
 msgid "One channel"
-msgstr ""
+msgstr "Eén kanaal"
 
 msgid "Two channels"
-msgstr ""
+msgstr "Twee kanalen"
 
 msgid "FM interrupt (SW5/SW6)"
-msgstr ""
-
-msgid "INT0 (IRQ 3)"
-msgstr ""
-
-msgid "INT41 (IRQ 10)"
-msgstr ""
-
-msgid "INT5 (IRQ 12)"
-msgstr ""
-
-msgid "INT6 (IRQ 13)"
-msgstr ""
+msgstr "FM-interrupt (SW5/SW6)"
 
 msgid "PCM interrupt (SW8/SW9)"
-msgstr ""
-
-msgid "INT1 (IRQ 5)"
-msgstr ""
+msgstr "PCM-interrupt (SW8/SW9)"
 
 msgid "Enable MIDI interrupt (SW10 off)"
-msgstr ""
+msgstr "MIDI-interrupt inschakelen (SW10 uit)"
 
 msgid "Joystick port at 1480h"
-msgstr ""
-
-msgid "Coexist with a PC-9801-86 (Sound ID B460h, OPN 288h)"
-msgstr ""
+msgstr "Joystickpoort op 1480h"
 
 msgid "Sound BIOS at CC000H (SW4 off)"
+msgstr "Sound-BIOS op CC000H (SW4 uit)"
+
+msgid "PnP assigned"
+msgstr "Toegewezen door PnP"
+
+msgid "Not applicable (PnP off)"
+msgstr "Niet van toepassing (PnP uitgeschakeld)"
+
+msgid "Not applicable (machine group)"
+msgstr "Niet van toepassing (machinegroep)"
+
+msgid "Sparse"
+msgstr "Sparse"
+
+msgid "Preallocated"
+msgstr "Vooraf toegewezen"
+
+msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
+msgstr ""
+"Maak de schijfkopie direct aan; deze neemt pas schijfruimte in beslag "
+"wanneer er gegevens naartoe worden geschreven. Hiervoor is een "
+"bestandssysteem nodig dat sparse bestanden ondersteunt."
+
+msgid "Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."
+msgstr ""
+"Reserveer nu alle schijfruimte zonder deze te beschrijven. Als het "
+"bestandssysteem dit niet ondersteunt, wordt de schijfkopie met nullen gevuld."
+
+msgid "Write the whole image with zeros."
+msgstr "Vul de volledige schijfkopie met nullen."
+
+msgid "Parent image not found"
+msgstr "Bovenliggende schijfkopie niet gevonden"
+
+msgid "Select the parent image"
+msgstr "Selecteer de bovenliggende schijfkopie"
+
+msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
+msgstr ""
+"De bovenliggende schijfkopie van deze QCOW2-schijfkopie is niet gevonden:\n"
+"%1\n"
+"\n"
+"Wilt u deze opzoeken?"
+
+msgid "Could not change the parent image."
+msgstr "Kan de bovenliggende schijfkopie niet wijzigen."
+
+msgid "QCOW2, VHD and raw images"
+msgstr "QCOW2-, VHD- en raw-schijfkopieën"
+
+msgid "Unsupported parent image"
+msgstr "Niet-ondersteunde bovenliggende schijfkopie"
+
+msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
+msgstr ""
+"Een QCOW2-verschilschijfkopie vereist een bovenliggende schijfkopie in QCOW2-"
+", VHD- of raw-formaat."
+
+msgid "Failed to read the parent image."
+msgstr "Kan de bovenliggende schijfkopie niet lezen."
+
+msgid "The parent image of this disk image cannot be read."
+msgstr ""
+"De bovenliggende schijfkopie van deze schijfkopie kan niet worden gelezen."
+
+msgid "SB IRQ"
 msgstr ""
 
-msgid "NEC PC-9801-118"
+msgid "SCSI address"
+msgstr ""
+
+msgid "SCSI IRQ"
 msgstr ""

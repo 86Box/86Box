@@ -7,8 +7,16 @@
 #include <86box/timer.h>
 #include "cpu.h"
 
+int cpu_pc98_hooks = 0;
+
+void
+cpu_pc98_hooks_update(void)
+{
+    cpu_pc98_hooks = IS_ARCH(machine, MACHINE_PC98);
+}
+
 int
-cpu_pc98_vx_bus_active(void)
+cpu_pc98_vx_bus_active_impl(void)
 {
     if (!cpu_s || cpu_s->cpu_type != CPU_286 || (cpu_s->rspeed != 8000000 && cpu_s->rspeed != 10000000) || cpu_s->multi != 1.0)
         return 0;
@@ -29,7 +37,7 @@ external_wait(void)
  * clocks; charge only WAIT extensions. Onboard DRAM's undocumented boundary
  * rule and board-dependent expansion waits are deliberately not guessed. */
 void
-cpu_pc98_memory_wait(uint32_t addr, unsigned size)
+cpu_pc98_memory_wait_impl(uint32_t addr, unsigned size)
 {
     if (!cpu_pc98_vx_bus_active())
         return;
@@ -60,14 +68,15 @@ static int
 cpu_pc98_486_bus_active(void)
 {
     if (!IS_ARCH(machine, MACHINE_PC98) || !machines[machine].internal_name ||
-        (strcmp(machines[machine].internal_name, "pc9821ap2") && strcmp(machines[machine].internal_name, "pc9801bx4") &&
+        (strcmp(machines[machine].internal_name, "pc9821ap2") && strcmp(machines[machine].internal_name, "pc9821an") &&
+         strcmp(machines[machine].internal_name, "pc9801bx4") &&
          strcmp(machines[machine].internal_name, "pc9821xe10") && strcmp(machines[machine].internal_name, "pc9801da")))
         return 0;
     return TIMER_USEC > 0;
 }
 
 void
-cpu_pc98_io_wait(uint16_t port, unsigned size)
+cpu_pc98_io_wait_impl(uint16_t port, unsigned size)
 {
     if (cpu_pc98_vx_bus_active()) {
         unsigned transfers = (size + (port & 1) + 1) / 2;
@@ -105,7 +114,7 @@ cpu_pc98_interrupt_wait(void)
 }
 
 int
-cpu_pc98_prefetch_cycles(uint32_t addr)
+cpu_pc98_prefetch_cycles_impl(uint32_t addr)
 {
     if (!cpu_pc98_vx_bus_active())
         return 0;

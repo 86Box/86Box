@@ -7,6 +7,29 @@ if(BUILD_TESTING)
     add_test(NAME Video.DSTN COMMAND dstn_tests)
 
     add_subdirectory(pc98)
+
+    add_executable(vid_upd7220_tests
+        vid_upd7220_test.c
+        ../../src/video/vid_upd7220.c
+    )
+    target_include_directories(vid_upd7220_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/include)
+    add_test(NAME Upd7220 COMMAND vid_upd7220_tests)
+
+    # The COL adapter is included as C.
+    add_executable(vid_ec1834_col_tests
+        vid_ec1834_col_test.c
+        ../../src/video/vid_upd7220.c
+    )
+    target_include_directories(vid_ec1834_col_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(vid_ec1834_col_tests PRIVATE m)
+    endif()
+    add_test(NAME EC1834.COL COMMAND vid_ec1834_col_tests)
+
     if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
         add_executable(neomagic_panel_tests vid_neomagic_panel_test.c ../../src/video/vid_dstn.c)
         add_executable(neomagic_timing_tests vid_neomagic_timing_test.c)
@@ -23,6 +46,17 @@ if(BUILD_TESTING)
         endforeach()
         add_test(NAME Video.NeoMagicTiming COMMAND neomagic_timing_tests)
         add_test(NAME Video.NeoMagicPanel COMMAND neomagic_panel_tests)
+
+        add_executable(ega_secondary_tests vid_ega_secondary_test.c)
+        target_include_directories(ega_secondary_tests PRIVATE
+            ${PROJECT_SOURCE_DIR}/src/include
+            ${PROJECT_SOURCE_DIR}/src/cpu
+            ${PROJECT_BINARY_DIR}/src/include
+        )
+        # Eliminate unrelated devices from the included EGA implementation.
+        target_compile_options(ega_secondary_tests PRIVATE -O2 -flto -fwhole-program)
+        target_link_options(ega_secondary_tests PRIVATE -flto -fwhole-program)
+        add_test(NAME EGA.Secondary COMMAND ega_secondary_tests)
     endif()
 
     add_executable(s3_display_tests
@@ -126,6 +160,7 @@ if(BUILD_TESTING)
     add_test(NAME Mach64.Composite COMMAND mach64_3d_tests --composite)
     add_test(NAME Mach64.Bilinear COMMAND mach64_3d_tests --bilinear)
     add_test(NAME Mach64.Modulate COMMAND mach64_3d_tests --modulate)
+    add_test(NAME Mach64.Rage2 COMMAND mach64_3d_tests --rage2)
 
     add_executable(mach64_busmaster_tests vid_ati_mach64_busmaster_test.c)
     target_include_directories(mach64_busmaster_tests PRIVATE
@@ -221,6 +256,46 @@ if(BUILD_TESTING)
     add_test(NAME GB1024.PlainVGA COMMAND gb1024_tests --plain-vga)
     # Row 9 hangs if the line callback never returns.
     set_tests_properties(GB1024 GB1024.PlainVGA PROPERTIES TIMEOUT 60)
+
+    # The shared SVGA core against reference copies of itself.
+    add_executable(svga_core_tests
+        vid_svga_core_test.c
+        vid_svga_core_stubs.c
+        svga_ref/vid_svga_render_ref.c
+        svga_ref/vid_svga_mem_ref.c
+        ../../src/video/vid_svga.c
+        ../../src/video/vid_svga_render.c
+    )
+    target_include_directories(svga_core_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(svga_core_tests PRIVATE m)
+    endif()
+    add_test(NAME Svga.Core.Render COMMAND svga_core_tests --render)
+    add_test(NAME Svga.Core.Memory COMMAND svga_core_tests --memory)
+    add_test(NAME Svga.Core.IBM COMMAND svga_core_tests --ibm-vga)
+    set_tests_properties(Svga.Core.Render Svga.Core.Memory PROPERTIES TIMEOUT 120)
+
+    # The renderers of the IBM RGB528, in the same way. Includes its source.
+    add_executable(rgb528_tests
+        vid_ramdac_ibm_rgb528_test.c
+        vid_svga_core_stubs.c
+        ../../src/video/vid_svga.c
+        ../../src/video/vid_svga_render.c
+    )
+    target_include_directories(rgb528_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(rgb528_tests PRIVATE m)
+    endif()
+    add_test(NAME Svga.Rgb528 COMMAND rgb528_tests)
+    set_tests_properties(Svga.Rgb528 PROPERTIES TIMEOUT 120)
 
     add_subdirectory(rage128)
 
@@ -382,6 +457,9 @@ if(BUILD_TESTING)
         ${PROJECT_SOURCE_DIR}/src/include
         ${PROJECT_BINARY_DIR}/src/include
     )
+    if(NOT MSVC)
+        target_link_libraries(vid_msp3405d_tests PRIVATE m)
+    endif()
     add_test(NAME VideoInput.MSP3405D COMMAND vid_msp3405d_tests)
 
     # Bt829A decoder: register model through the 86Box I2C bus, status,
@@ -400,4 +478,29 @@ if(BUILD_TESTING)
         target_link_libraries(vid_bt829_tests PRIVATE m)
     endif()
     add_test(NAME VideoInput.Bt829 COMMAND vid_bt829_tests)
+endif()
+
+# It needs no benchmark library, so a test build can make it too, on request.
+add_executable(svga_render_benchmark EXCLUDE_FROM_ALL
+    vid_svga_render_benchmark.c
+    vid_svga_core_stubs.c
+    svga_ref/vid_svga_render_ref.c
+    svga_ref/vid_svga_mem_ref.c
+    ../../src/video/vid_svga.c
+    ../../src/video/vid_svga_render.c
+)
+target_include_directories(svga_render_benchmark PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/include
+    ${PROJECT_SOURCE_DIR}/src/cpu
+    ${PROJECT_BINARY_DIR}/src/include
+)
+# Equal code must take equal time, wherever the linker puts it.
+target_compile_options(svga_render_benchmark PRIVATE
+    $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-falign-functions=64;-falign-loops=64>
+)
+if(NOT MSVC)
+    target_link_libraries(svga_render_benchmark PRIVATE m)
+endif()
+if(BUILD_BENCHMARKS)
+    set_target_properties(svga_render_benchmark PROPERTIES EXCLUDE_FROM_ALL OFF)
 endif()

@@ -69,6 +69,10 @@ typedef struct chips_45x_t {
     uint8_t cga_mode; /* 3D8h */
     uint8_t herc_mode; /* 3B8h */
     uint8_t herc_config; /* 3BFh */
+
+    /* CGA graphics: the text palette it stands in for (AR00-03, AR12). */
+    uint8_t emu_ar[5];
+    int     emu_ar_saved;
 } chips_45x_t;
 
 enum {
@@ -168,6 +172,28 @@ chips_45x_emu_mode(const chips_45x_t *chips)
 }
 
 /*
+   CGA graphics take their colours from 3D9h and overwrite the attribute
+   palette registers for them: save those when entering CGA graphics and
+   give them back to text when leaving.
+*/
+static void
+chips_45x_emu_palette(chips_45x_t *chips, int cga_graphics)
+{
+    svga_t              *svga   = &chips->svga;
+    static const uint8_t idx[5] = { 0x00, 0x01, 0x02, 0x03, 0x12 };
+
+    if (chips->emu_ar_saved == cga_graphics)
+        return;
+    for (int i = 0; i < 5; i++) {
+        if (cga_graphics)
+            chips->emu_ar[i] = svga->attrregs[idx[i]];
+        else
+            chips_45x_set_attr(svga, idx[i], chips->emu_ar[i]);
+    }
+    chips->emu_ar_saved = cga_graphics;
+}
+
+/*
    In CGA and Hercules emulation the chip follows the emulated mode register on
    its own (the VGA registers are normally locked through XR15), switching
    between text and graphics and selecting the CGA palette.
@@ -194,9 +220,12 @@ chips_45x_emu_apply(chips_45x_t *chips)
         mode     = chips->herc_mode;
         color    = 0;
         graphics = (mode & 0x02) && (chips->herc_config & 0x01);
-    } else
+    } else {
+        chips_45x_emu_palette(chips, 0);
         return;
+    }
 
+    chips_45x_emu_palette(chips, graphics && (emu == EMU_CGA));
     if (graphics) {
         gr6 |= 0x01;
         ar10 = (ar10 & ~0x08) | 0x01;
@@ -208,6 +237,7 @@ chips_45x_emu_apply(chips_45x_t *chips)
                 /* 640x200 two colors. */
                 sr1 &= ~0x08;
                 chips_45x_set_attr(svga, 0x12, 0x01);
+                chips_45x_set_attr(svga, 0x00, 0x00); /* The background is always black. */
                 chips_45x_set_attr(svga, 0x01, cga_to_ega[color & 0x0f]);
             } else {
                 /* 320x200 four colors. */

@@ -128,7 +128,7 @@
 #define NVR_PC87307             (NVR_AT | FLAG_PC873XX_BANKS)
 #define NVR_ELT                 (NVR_IRQ_NONE | NVR_ADDR_ELT | NVR_CENTURY_ELT)
 #define NVR_RTC8088             (NVR_IRQ_CONFIG | NVR_ADDR_CONFIG | \
-                                 NVR_CENTURY_ALT | FLAG_NO_NMI | FLAG_FIXED_SIZE)
+                                 NVR_CENTURY_AT | FLAG_NO_NMI | FLAG_FIXED_SIZE)
 
 #ifdef _TIMER_H_
 /* Define a generic RTC/NVRAM device. */
@@ -156,6 +156,7 @@ extern int nvr_dosave;
 
 #ifdef EMU_DEVICE_H
 extern const device_t nvr_at_device;
+extern const device_t nvr_rtc8088_device;
 #endif
 
 extern void rtc_tick(void);
@@ -192,7 +193,7 @@ extern void nvr_at_data_port(int set, nvr_t *nvr);
 extern void nvr_wp_set(int set, int h, nvr_t *nvr);
 extern void nvr_via_wp_set(int set, int reg, nvr_t *nvr);
 extern void nvr_bank_set(int base, uint8_t bank, nvr_t *nvr);
-extern void nvr_at_set_alt_bank(nvr_t *nvr, uint8_t *data);
+extern void    nvr_at_set_alt_bank(nvr_t *nvr, uint8_t *data);
 extern void nvr_lock_set(int base, int size, int lock, nvr_t *nvr);
 extern void nvr_irq_set(int irq, nvr_t *nvr);
 extern void nvr_at_set_pc873xx_banks(nvr_t *nvr,

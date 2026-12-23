@@ -36,6 +36,7 @@ if(BUILD_TESTING)
     add_executable(media_tests
         media_test.c
         ../../src/media.c
+        ../../src/utils/media_series.c
     )
     target_include_directories(media_tests PRIVATE
         ${PROJECT_SOURCE_DIR}/src/include
@@ -43,6 +44,17 @@ if(BUILD_TESTING)
         ${PROJECT_BINARY_DIR}/src/include
     )
     add_test(NAME Media.Dispatch COMMAND media_tests)
+
+    add_executable(media_series_tests
+        media_series_test.c
+        ../../src/utils/media_series.c
+    )
+    target_include_directories(media_series_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME Media.Series COMMAND media_series_tests)
 
     add_executable(random_tests
         random_test.cpp

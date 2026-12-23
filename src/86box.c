@@ -85,6 +85,7 @@
 #include <86box/mouse.h>
 #include <86box/gameport.h>
 #include <86box/fdd.h>
+#include <86box/media.h>
 #include <86box/fdd_audio.h>
 #include <86box/fdc_ext.h>
 #include <86box/hdd.h>
@@ -846,7 +847,8 @@ pc_show_usage(void)
             "-H or --hwnd id,hwnd\t\t- sends back the main dialog's hwnd\n"
 #endif
 #endif
-            "-I or --image d:path\t\t- load 'path' as floppy image on drive d\n"
+            "-I or --image d:path\t\t- load 'path' as floppy image on drive d;\n"
+            "\t\t\t\t  an .m3u playlist loads its first image\n"
 #ifdef USE_INSTRUMENT
             "-J or --instrument name\t- set 'name' to be the profiling instrument\n"
 #endif
@@ -920,7 +922,6 @@ pc_init(int argc, char *argv[])
     int              win_rem_set_w = 0;
     int              win_rem_set_h = 0;
     char             drive = 0;
-    char            *temp2 = NULL;
     char            *what;
     const struct tm *info;
     time_t           now;
@@ -1085,12 +1086,13 @@ usage:
             if ((c + 1) == argc)
                 goto usage;
 
-            temp2 = (char *) calloc(2048, 1);
-            if (sscanf(argv[++c], "%c:%2047s", &drive, temp2) != 2) {
+            /* The path is everything after the colon, spaces included. */
+            const char *image = argv[++c];
+            if ((image[0] == '\0') || (image[1] != ':') || (image[2] == '\0')) {
                 fprintf(stderr, "Invalid input format for --image option.\n");
-                free(temp2);
                 goto usage;
             }
+            drive = image[0];
             const char old_drive = drive;
             drive = (char) (drive & 0x1f);
             if (old_drive > 0x40)
@@ -1099,11 +1101,9 @@ usage:
                 drive = 0;
             if (drive >= FDD_NUM)
                 drive = FDD_NUM - 1;
-            fn[(int) drive] = (char *) calloc(2048, 1);
-            strcpy(fn[(int) drive], temp2);
+            free(fn[(int) drive]);
+            fn[(int) drive] = strdup(&image[2]);
             pclog("Drive %c: %s\n", drive + 0x41, fn[(int) drive]);
-            free(temp2);
-            temp2 = NULL;
         } else if (!strcasecmp(argv[c], "--vmname") || !strcasecmp(argv[c], "-V")) {
             if ((c + 1) == argc)
                 goto usage;
@@ -1572,8 +1572,10 @@ usage:
         for (uint8_t i = 0; i < FDD_NUM; i++) {
             fdd_drive_t *drv = &drives[i];
             if (fn[i] != NULL) {
-                if (strlen(fn[i]) <= 511)
-                    strncpy(drv->image_path, fn[i], 511);
+                /* An image or a playlist. If it can't be used, the drive keeps the configured image. */
+                if ((strlen(fn[i]) > 511) ||
+                    !media_prepare(MEDIA_FLOPPY, i, fn[i], drv->image_path, sizeof(drv->image_path)))
+                    pclog("Drive %c: can't use %s\n", i + 0x41, fn[i]);
                 free(fn[i]);
                 fn[i] = NULL;
             }
@@ -1675,44 +1677,48 @@ pc_init_modules(void)
 
     /* Load the ROMs for the selected machine. */
     if (!machine_available(machine)) {
+        int fallback = -1;
+
         snprintf(temp, sizeof(temp), plat_get_string(STRING_HW_NOT_AVAILABLE_MACHINE), machine_getname(machine));
-        c       = 0;
-        machine = -1;
-        while (machine_get_internal_name_ex(c) != NULL) {
+        for (c = 0; machine_get_internal_name_ex(c) != NULL; c++) {
             if (machine_available(c)) {
-                ui_msgbox_header(MBX_WARNING, plat_get_string(STRING_HW_NOT_AVAILABLE_TITLE), temp);
-                machine = c;
-                config_save();
+                fallback = c;
                 break;
             }
-            c++;
         }
-        if (machine == -1) {
+        if (fallback == -1) {
             fatal("No available machines\n");
             exit(-1);
         }
+        if (ui_msgbox_header(MBX_WARNING | MBX_QUESTION_YN,
+                             plat_get_string(STRING_HW_NOT_AVAILABLE_TITLE), temp) != 1)
+            return 0;
+        machine = fallback;
+        config_save();
     }
 
     /* Make sure we have a usable video card. */
     if (!video_card_available(gfxcard[0])) {
+        int fallback = -1;
+
         memset(tempc, 0, sizeof(tempc));
         device_get_name(video_card_getdevice(gfxcard[0]), 0, tempc);
         snprintf(temp, sizeof(temp), plat_get_string(STRING_HW_NOT_AVAILABLE_VIDEO), tempc);
-        c = 0;
-        while (video_get_internal_name(c) != NULL) {
-            gfxcard[0] = -1;
+        for (c = 0; video_get_internal_name(c) != NULL; c++) {
             if (video_card_available(c)) {
-                ui_msgbox_header(MBX_WARNING, plat_get_string(STRING_HW_NOT_AVAILABLE_TITLE), temp);
-                gfxcard[0] = c;
-                config_save();
+                fallback = c;
                 break;
             }
-            c++;
         }
-        if (gfxcard[0] == -1) {
+        if (fallback == -1) {
             fatal("No available video cards\n");
             exit(-1);
         }
+        if (ui_msgbox_header(MBX_WARNING | MBX_QUESTION_YN,
+                             plat_get_string(STRING_HW_NOT_AVAILABLE_TITLE), temp) != 1)
+            return 0;
+        gfxcard[0] = fallback;
+        config_save();
     }
 
     for (int i = 1; i < GFXCARD_MAX; i++) {
@@ -1720,7 +1726,9 @@ pc_init_modules(void)
             memset(tempc, 0, sizeof(tempc));
             device_get_name(video_card_getdevice(gfxcard[i]), 0, tempc);
             snprintf(temp, sizeof_w(temp), plat_get_string(STRING_HW_NOT_AVAILABLE_DEVICE), tempc);
-            ui_msgbox_header(MBX_WARNING, plat_get_string(STRING_HW_NOT_AVAILABLE_TITLE), temp);
+            if (ui_msgbox_header(MBX_WARNING | MBX_QUESTION_YN,
+                                 plat_get_string(STRING_HW_NOT_AVAILABLE_TITLE), temp) != 1)
+                return 0;
             gfxcard[i] = VID_NONE;
         }
     }
@@ -1751,6 +1759,7 @@ pc_init_modules(void)
 
     keyboard_init();
     joystick_init();
+    joystick_apply_default_axis_mapping();
 
     video_init();
 
@@ -2299,6 +2308,8 @@ pc_run(void)
        runs here, between blocks and outside the blit lock, because a device
        that finds no free port is named in a message box. */
     usb_hotplug_process();
+
+    cpu_turbo_button_process();
 
     /* Update the guest-CPU independent timer for devices with independent clock speed */
     rivatimer_update_all();

@@ -6,7 +6,7 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          Implementation of the IBM ThinkPad 380D (2635), in development.
+ *          Implementation of the IBM ThinkPad 380D (2635).
  *
  *          The real machine has an Intel 430MX (82437MX MTSC + 82438MX
  *          MTDP), an 82371MX MPIIX, a NeoMagic NM2093 on PCI device 3, a
@@ -105,7 +105,7 @@ tp380d_log(const char *fmt, ...)
    its "safe to turn off" screen, because it expects APM to do the job.
  */
 #define TP380D_EC_POWER_OFF 0x4a
-#define TP380D_EC_MAXLEN 32 /* Longest SMBus transfer accepted here [I]. */
+#define TP380D_EC_MAXLEN    32 /* Longest SMBus transfer accepted here [I]. */
 
 /*
    Events the microcontroller sends unasked, found by feeding every code to the BIOS and
@@ -193,56 +193,95 @@ typedef struct tp380d_ec_cmd_t {
 
 static const tp380d_ec_cmd_t tp380d_ec_cmds[] = {
     { 0x1d, 0, 2, { 40 } },
-    { 0x21, 2, 0 }, { 0x2b, 2, 0 }, { 0x2d, 1, 0 }, { 0x2f, 2, 0 },
-    { 0x30, 0, 1 }, { 0x34, 0, 3 }, { 0x35, 0, 1 }, { 0x3b, 0, 2 }, { 0x3e, 0, 1 },
+    { 0x21, 2, 0 },
+    { 0x2b, 2, 0 },
+    { 0x2d, 1, 0 },
+    { 0x2f, 2, 0 },
+    { 0x30, 0, 1 },
+    { 0x34, 0, 3 },
+    { 0x35, 0, 1 },
+    { 0x3b, 0, 2 },
+    { 0x3e, 0, 1 },
     { 0x3f, 1, 1 },
     { 0x41, 0, 2 },
     { 0x42, 0, 2, { 0x00, 0x01 } },
-    { 0x43, 0, 0 }, { 0x44, 0, 0 }, { 0x45, 0, 0 }, { 0x48, 0, 0 }, { 0x49, 0, 0 },
-    { 0x4a, 0, 0 }, { 0x4c, 0, 0 }, { 0x4e, 0, 0 },
-    { 0x50, 0, 0 }, { 0x51, 0, 0 }, { 0x52, 0, 0 }, { 0x53, 0, 0 }, { 0x54, 0, 0 },
-    { 0x55, 0, 0 }, { 0x56, 0, 0 }, { 0x57, 0, 0 },
-    { 0x61, 0, 0 }, { 0x63, 1, 0 }, { 0x64, 2, 0 }, { 0x65, 2, 0 }, { 0x66, 4, 0 },
-    { 0x67, 3, 0 }, { 0x6b, 1, 0 }, { 0x6f, 1, 0 },
-    { 0x71, 0, 2 }, { 0x72, 0, 2 }, { 0x7b, 0, 1 }, { 0x7c, 1, 0 },
-    { 0x82, 0, 0 }, { 0x83, 0, 0 }, { 0x84, 0, 0 }, { 0x85, 0, 0 }, { 0x87, 0, 0 },
+    { 0x43, 0, 0 },
+    { 0x44, 0, 0 },
+    { 0x45, 0, 0 },
+    { 0x48, 0, 0 },
+    { 0x49, 0, 0 },
+    { 0x4a, 0, 0 },
+    { 0x4c, 0, 0 },
+    { 0x4e, 0, 0 },
+    { 0x50, 0, 0 },
+    { 0x51, 0, 0 },
+    { 0x52, 0, 0 },
+    { 0x53, 0, 0 },
+    { 0x54, 0, 0 },
+    { 0x55, 0, 0 },
+    { 0x56, 0, 0 },
+    { 0x57, 0, 0 },
+    { 0x61, 0, 0 },
+    { 0x63, 1, 0 },
+    { 0x64, 2, 0 },
+    { 0x65, 2, 0 },
+    { 0x66, 4, 0 },
+    { 0x67, 3, 0 },
+    { 0x6b, 1, 0 },
+    { 0x6f, 1, 0 },
+    { 0x71, 0, 2 },
+    { 0x72, 0, 2 },
+    { 0x7b, 0, 1 },
+    { 0x7c, 1, 0 },
+    { 0x82, 0, 0 },
+    { 0x83, 0, 0 },
+    { 0x84, 0, 0 },
+    { 0x85, 0, 0 },
+    { 0x87, 0, 0 },
     { 0x88, 0, 0 },
     { 0x91, 0, 0 },
-    { 0xd0, 0, 1 }, { 0xd1, 1, 1 }, { 0xd3, 1, 1 }, { 0xd4, 1, 1 }, { 0xd5, 1, 2 },
-    { 0xd6, 1, 2 }, { 0xd7, 1, 2 }, { 0xd8, 1, 2 }, { 0xdf, 1, 2 },
-    { 0xe0, 1, 1 }, { 0xe3, 0, 4 }
+    { 0xd0, 0, 1 },
+    { 0xd1, 1, 1 },
+    { 0xd3, 1, 1 },
+    { 0xd4, 1, 1 },
+    { 0xd5, 1, 2 },
+    { 0xd6, 1, 2 },
+    { 0xd7, 1, 2 },
+    { 0xd8, 1, 2 },
+    { 0xdf, 1, 2 },
+    { 0xe0, 1, 1 },
+    { 0xe3, 0, 4 }
 };
 
 typedef struct tp380d_ec_t {
     const tp380d_ec_cmd_t *info; /* The table entry of the command taking parameters. */
-    uint8_t cmd;
-    uint8_t nparam;
-    uint8_t param[3 + TP380D_EC_MAXLEN];
-    uint8_t out[64];
-    uint8_t out_head;
-    uint8_t out_count;
-    uint8_t events[16]; /* Event codes the BIOS has not read yet. */
-    uint8_t event_count;
-    uint8_t screen_off; /* Fn+F3 was handled; the next key press ends it. */
-    uint8_t last;
-    uint8_t spd_ptr;
-    uint8_t spd_present;
-    uint8_t spd[SPD_DATA_SIZE];
+    uint8_t                cmd;
+    uint8_t                nparam;
+    uint8_t                param[3 + TP380D_EC_MAXLEN];
+    uint8_t                out[64];
+    uint8_t                out_head;
+    uint8_t                out_count;
+    uint8_t                events[16]; /* Event codes the BIOS has not read yet. */
+    uint8_t                event_count;
+    uint8_t                screen_off; /* Fn+F3 was handled; the next key press ends it. */
+    uint8_t                last;
+    uint8_t                spd_ptr;
+    uint8_t                spd_present;
+    uint8_t                spd[SPD_DATA_SIZE];
 } tp380d_ec_t;
-
 
 /* The IBM ASIC behind the MPIIX PCSC decode at 15E8h-15EFh. */
 typedef struct tp380d_asic_t {
-    uint8_t regs[8];
-    uint8_t idx[256]; /* Data behind the 15EEh index / 15EFh data pair. */
-    uint8_t batt[16]; /* Battery gauge bytes behind the 15ECh index / 15EDh data pair. */
+    uint8_t    regs[8];
+    uint8_t    idx[256]; /* Data behind the 15EEh index / 15EFh data pair. */
+    uint8_t    batt[16]; /* Battery gauge bytes behind the 15ECh index / 15EDh data pair. */
     void      *flash;
     void      *mpiix; /* For SRBTN#, which tells the BIOS an event is waiting. */
-    int        fn_keys;  /* Machine option: Win + F1-F12 stand in for Fn + F1-F12. */
+    int        fn_keys; /* Machine option: Win + F1-F12 stand in for Fn + F1-F12. */
     pc_timer_t tick;    /* Drives the 256 Hz counter at ASIC indexes 0Bh/0Ch. */
     uint16_t   counter;
-    uint16_t base; /* Where the MPIIX's PCSC decode puts it; 0 = not decoded. */
-    uint16_t size;
+    uint16_t   base; /* Where the MPIIX's PCSC decode puts it; 0 = not decoded. */
+    uint16_t   size;
     /* Second 128-byte CMOS bank behind ports 70h/71h while MPIIX SMOUT (0CEh)
        bit 3 is set. [M] 380D probe (private/380d-caps/cmos-smout-result.txt):
        static, no RTC bytes, 00h-6Fh sum to 00h (BIOS check, E000:4D33), content
@@ -676,15 +715,15 @@ tp380d_asic_reset(void *priv)
     dev->batt[6] = 0xff;
     memset(&dev->batt[8], 0xff, 8);
 
-    dev->ec.info      = NULL;
-    dev->ec.cmd       = 0x00;
-    dev->ec.nparam    = 0;
+    dev->ec.info        = NULL;
+    dev->ec.cmd         = 0x00;
+    dev->ec.nparam      = 0;
     dev->ec.out_count   = 0;
     dev->ec.event_count = 0;
     tp380d_suspend(0);
     atomic_store(&tp380d_fn_events, 0);
     dev->ec.screen_off  = 0;
-    dev->ec.spd_ptr   = 0;
+    dev->ec.spd_ptr     = 0;
 }
 
 static void *
@@ -717,7 +756,7 @@ tp380d_asic_init(UNUSED(const device_t *info))
 static void
 tp380d_asic_close(void *priv)
 {
-    tp380d_asic_t *dev = (tp380d_asic_t *) priv;
+    tp380d_asic_t *dev  = (tp380d_asic_t *) priv;
     char           fn[] = "tp380d_cmos2.nvr";
     char           md[] = "wb";
     FILE          *fp   = nvr_fopen(fn, md);
@@ -821,7 +860,8 @@ tp380d_vpd_generate(void)
         rom[TP380D_VPD_DATA + i] = tp380d_vpd_char(unit_fmt[i] == 'L');
     for (int i = 0; i < 11; i++)
         rom[TP380D_VPD_DATA + 7 + i] = tp380d_vpd_char(board_fmt[i] == 'L');
-    memcpy(&rom[TP380D_VPD_DATA + 18], "26353AU", 7);
+    memcpy(&rom[TP380D_VPD_DATA + 18],
+           (cpu_s->rspeed == 166666666) ? "26356AU" : "26353AU", 7);
 
     for (uint32_t i = TP380D_VPD_ID; i < TP380D_VPD_SUM; i++)
         sum += rom[i];
@@ -846,7 +886,7 @@ machine_at_tp380d_init(const machine_t *model)
 
     machine_at_common_init(model);
 
-    tp380d_log("TP380D: in development; a generic KBC stands in "
+    tp380d_log("TP380D: a generic KBC stands in "
                "for the IBM keyboard controller\n");
 
     /* The two devices behind the bridge take the normal slots in this order:
@@ -854,8 +894,8 @@ machine_at_tp380d_init(const machine_t *model)
     pci_init(PCI_CONFIG_TYPE_1);
     pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
     pci_register_slot(0x01, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
-    pci_register_slot(0x03, PCI_CARD_NORMAL,      1, 0, 0, 0);
-    pci_register_slot(0x13, PCI_CARD_NORMAL,      2, 0, 0, 0);
+    pci_register_slot(0x03, PCI_CARD_NORMAL, 1, 0, 0, 0);
+    pci_register_slot(0x13, PCI_CARD_NORMAL, 2, 0, 0, 0);
 
     if (gfxcard[0] == VID_INTERNAL)
         device_add(machine_get_vid_device(machine));
@@ -870,7 +910,7 @@ machine_at_tp380d_init(const machine_t *model)
     device_add(&i430mx_device);
     mpiix = device_add(&mpiix_device);
     device_add_params(&pc873xx_device, (void *) (PC87338 | PCX730X_02E));
-    asic = device_add(&tp380d_asic_device);
+    asic                            = device_add(&tp380d_asic_device);
     ((tp380d_asic_t *) asic)->mpiix = mpiix;
     device_context(model->device);
     ((tp380d_asic_t *) asic)->fn_keys = machine_get_config_int("fn_keys");

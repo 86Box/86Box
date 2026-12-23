@@ -1342,6 +1342,31 @@ cdrom_interface_available(const int cdinterface)
 {
     return (device_available(controllers[cdinterface].device));
 }
+
+int
+cdrom_interface_hidden(const int cdinterface)
+{
+    if (cdinterface <= 0)
+        return 0;
+    const device_t *dev = cdrom_interface_get_device(cdinterface);
+    /* These two controllers model circuitry embedded in Sound Blaster
+       cards.  Keep them loadable for old configurations, but do not offer
+       them as separate add-in controllers in the UI. */
+    return (dev == &mke_cdrom_device) || (dev == &sony_creative_device);
+}
+
+int
+cdrom_interface_has_owner(const int i)
+{
+    return (i >= 0 && i < CDROM_NUM && cdrom[i].interface_owner != NULL);
+}
+
+void
+cdrom_interface_owner_get(const int i, const void **device, int *instance)
+{
+    *device   = (i >= 0 && i < CDROM_NUM) ? (const void *) cdrom[i].interface_owner : NULL;
+    *instance = (i >= 0 && i < CDROM_NUM) ? cdrom[i].interface_owner_instance : 0;
+}
 #endif
 
 char *
@@ -1395,6 +1420,12 @@ int
 cdrom_is_early(const int type)
 {
     return (cdrom_drive_types[type].scsi_std == 1);
+}
+
+int
+cdrom_is_legacy_atapi(const int type)
+{
+    return cdrom_drive_types[type].legacy_atapi;
 }
 
 /**
@@ -1874,7 +1905,7 @@ cdrom_dpm_get(const cdrom_t *dev, const uint32_t sector, double *angle, double *
 
 /* Emulated time in us. */
 static double
-cdrom_dpm_now_us(void)
+cdrom_now_us(void)
 {
     return ((double) tsc * 4294967296.0) / (double) TIMER_USEC;
 }
@@ -1897,7 +1928,7 @@ cdrom_dpm_period(cdrom_t *dev, const int num)
     if (cdrom_dpm_get(dev, (uint32_t) seek_lba, &to, &density) <= 0)
         return -1.0;
 
-    const double now  = cdrom_dpm_now_us();
+    const double now  = cdrom_now_us();
     double       turn_us_1x;
 
     if ((dev->cd_status == CD_STATUS_HDDVD) || (dev->cd_status == CD_STATUS_BLURAY))
@@ -2464,11 +2495,36 @@ cdrom_get_current_status(const cdrom_t *dev)
     return ret;
 }
 
+/* Policenauts waits for the relative Q time to decrease after the logo jingle.
+   In MAME's CDR-52 emulation the firmware repeatedly jumps the pickup back
+   one turn (about 18 frames at this position). The early NEC 260 behavior
+   is inferred from the game and this trace. Real hardware may differ. */
+static void
+cdrom_audio_hold_position(subchannel_t *q, const uint8_t frames)
+{
+    if (!frames || (q->attr & 0x04) || (q->index != 1))
+        return;
+
+    const uint32_t absolute = MSF_TO_FRAMES(q->abs_m, q->abs_s, q->abs_f);
+    const uint32_t relative = MSF_TO_FRAMES(q->rel_m, q->rel_s, q->rel_f);
+
+    /* Keep the whole turn within the current track and the program area. */
+    if ((relative + 1 < frames) || (absolute + 1 < 150u + frames))
+        return;
+
+    const uint64_t ticks = (uint64_t) (cdrom_now_us() * CD_FPS / 1000000.0);
+    const uint32_t back  = frames - 1 - (ticks % frames);
+
+    FRAMES_TO_MSF(absolute - back, &q->abs_m, &q->abs_s, &q->abs_f);
+    FRAMES_TO_MSF(relative - back, &q->rel_m, &q->rel_s, &q->rel_f);
+}
+
 void
 cdrom_get_current_subchannel(cdrom_t *dev, uint8_t *b, const int msf)
 {
     const uint8_t       format    = b[0];
     const subchannel_t *subc      = &dev->cached_subc;
+    subchannel_t        position;
     int                 base      = 0;
     int                 diff      = 4;
 
@@ -2476,6 +2532,13 @@ cdrom_get_current_subchannel(cdrom_t *dev, uint8_t *b, const int msf)
         cdrom_get_subchannel(dev, dev->seek_pos, 1);
     else
         cdrom_get_subchannel(dev, dev->cached_sector, 1);
+
+    if ((format == 0x01) && (dev->bus_type == CDROM_BUS_ATAPI) &&
+        (dev->cd_status == CD_STATUS_PLAYING_COMPLETED) && dev->audio_read && (dev->seek_pos == dev->cd_end)) {
+        position = *subc;
+        cdrom_audio_hold_position(&position, cdrom_drive_types[dev->type].audio_hold_frames);
+        subc = &position;
+    }
 
     cdrom_log(dev->log, "Returned subchannel absolute at %02i:%02i.%02i, "
               "relative at %02i:%02i.%02i, seek pos = %08x, cd_end = %08x.\n",
@@ -2760,9 +2823,7 @@ cdrom_read_pma(const cdrom_t *dev, uint8_t *b, const int max_len)
 int
 cdrom_read_atip(const cdrom_t *dev, uint8_t *b, const int max_len)
 {
-    if (max_len < 28)
-        return -1;
-
+    /* The length is that of the whole ATIP, even if not all of it is transferred. */
     b[ 0] = 0x00; /* ATIP Data Length (MSB) */
     b[ 1] = 0x1a; /* ATIP Data Length (LSB) */
     b[ 2] = 0x00; /* Reserved */
@@ -2770,7 +2831,8 @@ cdrom_read_atip(const cdrom_t *dev, uint8_t *b, const int max_len)
     // Special Information 1
     b[ 4] = 0xd0; /* Indicative Target Writing Power, Reference Speed */
     b[ 5] = 0x00; /* URU */
-    b[ 6] = (dev->blank_media == CD_BLANK_CDRW) ? 0xd8 : 0x98; /* 1, Disc Type, Disc Sub-Type, A1 Valid, A2 Valid, A3 Valid*/
+    /* The sub-type of a CD-RW is its speed class. Any recorder takes the standard one. */
+    b[ 6] = (dev->blank_media == CD_BLANK_CDRW) ? 0xc0 : 0x98; /* 1, Disc Type, Disc Sub-Type, A1 Valid, A2 Valid, A3 Valid*/
     b[ 7] = 0x00; /* Reserved*/
     // Special Information 2
     b[ 8] = 0x61; /* ATIP Start Time of Lead-in (Min) */
@@ -2798,7 +2860,7 @@ cdrom_read_atip(const cdrom_t *dev, uint8_t *b, const int max_len)
     b[26] = 0x80; /* A3 Values */
     b[27] = 0x00; /* Reserved */
 
-    return 28;
+    return MIN(28, max_len);
 }
 
 int
@@ -2822,12 +2884,11 @@ cdrom_read_toc(const cdrom_t *dev, uint8_t *b, const int type,
             return 0;
     }
 
-    len = MIN(len, max_len);
-
+    /* The length is that of the whole TOC, even if not all of it is transferred. */
     b[0] = (uint8_t) (((len - 2) >> 8) & 0xff);
     b[1] = (uint8_t) ((len - 2) & 0xff);
 
-    return len;
+    return MIN(len, max_len);
 }
 
 int
@@ -4156,6 +4217,10 @@ cdrom_insert_blank(cdrom_t *dev, const char *fn, const int type)
             cdrom_insert(dev->id);
     }
 
+#ifndef IS_TEST
+    /* Not mounted through media.c, so it would go on with the set of the disc before. */
+    media_reset_series(MEDIA_CDROM, dev->id);
+#endif
     cdrom_media_changed(dev->id);
 
     return ret;
@@ -4317,6 +4382,10 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
             cdrom_insert(dev->id);
     }
 
+    /* Everything is set up, so the backend may report changes from here on. */
+    if ((dev->local != NULL) && (dev->ops != NULL) && (dev->ops->activate != NULL))
+        dev->ops->activate(dev->local);
+
     return ret;
 }
 
@@ -4355,15 +4424,11 @@ cdrom_hard_reset(void)
             }
         }
         if (!mitsumi_bus_found) {
-            bool mitsumi_bus_enabled = false;
-            for (uint8_t i = 0; i < CDROM_NUM; i++) {
-                if (!cdrom[i].bus_type) {
-                    mitsumi_bus_enabled = true;
-                    cdrom[i].bus_type = CDROM_BUS_MITSUMI;
-                    break;
-                }
-            }
-            if (!mitsumi_bus_enabled) {
+            uint8_t slot = 0;
+            while ((slot < CDROM_NUM) && cdrom[slot].bus_type)
+                slot++;
+            if (slot == CDROM_NUM) {
+                slot = 0;
                 cdrom[0].priv        = NULL;
                 cdrom[0].ops         = NULL;
                 cdrom[0].local       = NULL;
@@ -4371,11 +4436,11 @@ cdrom_hard_reset(void)
                 cdrom[0].close       = NULL;
                 cdrom[0].get_volume  = NULL;
                 cdrom[0].get_channel = NULL;
-                cdrom[0].bus_type    = CDROM_BUS_MITSUMI;
                 cdrom[0].res         = 0;
-                cdrom[0].speed       = 2;
-                cdrom[0].type        = 0;
             }
+            cdrom[slot].bus_type = CDROM_BUS_MITSUMI;
+            cdrom[slot].type     = cdrom_get_from_internal_name(CDROM_MITSUMI_DEFAULT);
+            cdrom[slot].speed    = cdrom_get_speed(cdrom[slot].type);
         }
     }
 #endif

@@ -35,6 +35,7 @@ extern const device_t ali1541_rowdecode_device;
 #define ALI1543_SIO_370 0x10000ULL
 
 extern const device_t ali1543_device;
+extern const device_t ali1543_nooffset_device;
 extern const device_t ali1543c_device;
 extern const device_t ali1621_device;
 extern const device_t ali6117d_device;
@@ -99,10 +100,10 @@ extern const device_t i430fx_old_device;
 extern const device_t i430fx_rev02_device;
 extern const device_t i430mx_device;
 extern const device_t mpiix_device;
-extern void mpiix_set_smout_handler(void *priv, void (*cb)(uint8_t val, void *cb_priv), void *cb_priv);
-extern void mpiix_srbtn(void *priv);
-extern void mpiix_set_suspend_handler(void *priv, void (*cb)(int suspended));
-extern void mpiix_set_pcs_handler(void *priv, void (*cb)(uint16_t base, uint16_t size, int enable, void *cb_priv), void *cb_priv);
+extern void           mpiix_set_smout_handler(void *priv, void (*cb)(uint8_t val, void *cb_priv), void *cb_priv);
+extern void           mpiix_srbtn(void *priv);
+extern void           mpiix_set_suspend_handler(void *priv, void (*cb)(int suspended));
+extern void           mpiix_set_pcs_handler(void *priv, void (*cb)(uint16_t base, uint16_t size, int enable, void *cb_priv), void *cb_priv);
 extern const device_t i430hx_device;
 extern const device_t i430vx_device;
 extern const device_t i430tx_device;
@@ -442,6 +443,7 @@ extern const device_t acerv10_device;
 extern const device_t nec_mate_unk_device;
 extern const device_t pc9821_cache_device;
 extern const device_t pc9801bx4_cache_device;
+extern const device_t pc9821an_cache_device;
 extern const device_t nec_bx4_pci_device;
 
 extern const device_t phoenix_486_jumper_device;

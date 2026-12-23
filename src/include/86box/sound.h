@@ -98,6 +98,7 @@ extern void            sound_source_set_rate(void *src, double rate);
 extern void            sound_source_set_rate_by_clock(const int *clock, double rate);
 extern int             sound_source_get_rate(void *src);
 extern int             sound_source_class_pending(uint8_t stream);
+extern void            sound_source_speed_changed(void);
 extern uint64_t        sound_source_offset_delay(pc_timer_t *timer, uint64_t latch);
 extern uint64_t        sound_source_phase_delay(void *src, pc_timer_t *timer, uint64_t latch);
 
@@ -345,6 +346,7 @@ extern const device_t sb_pro_v2_device;
 extern const device_t sb_pro_mcv_device;
 extern const device_t sb_pro_compat_device;
 extern const device_t sb_16_device;
+extern const device_t sb_16_scsi2_device;
 extern const device_t sb_vibra16c_onboard_device;
 extern const device_t sb_vibra16c_device;
 extern const device_t sb_vibra16cl_onboard_device;
@@ -403,6 +405,21 @@ extern const device_t ess_1869_device;
 extern const device_t ess_1869_onboard_device;
 extern const device_t ess_solo1_device;
 extern const device_t ess_solo1_onboard_device;
+/* ESS Maestro-2E (and the Diamond MX400 built on it) */
+extern const device_t ess_maestro2e_device;
+extern const device_t mx400_device;
+
+/* Yamaha DS-XG */
+extern const device_t ymf724_device;
+extern const device_t ymf724f_device;
+extern const device_t ymf740_device;
+extern const device_t ymf740c_device;
+extern const device_t ymf744_device;
+extern const device_t ymf754_device;
+extern const device_t ymf_waveforce192xg_device;
+extern const device_t ymf_aw744l2_device;
+extern const device_t ymf_aw744pro2_device;
+extern const device_t ymf_se440bx2_device;
 
 /* Ensoniq AudioPCI */
 extern const device_t es1370_device;

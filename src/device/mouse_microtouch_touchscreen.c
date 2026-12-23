@@ -849,7 +849,7 @@ mtouch_init(UNUSED(const device_t *info))
         dev->baud_rate = 9600;
     timer_on_auto(&dev->host_to_serial_timer, (1000000. / dev->baud_rate) * 10);
 
-    mouse_set_buttons(2);
+    tablet_set_buttons(2);
     mouse_set_poll_ex(mtouch_poll_global, dev);
     mtouch_inst = dev;
 

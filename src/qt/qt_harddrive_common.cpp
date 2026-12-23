@@ -16,6 +16,8 @@
  */
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 
 #include "qt_settings_completer.hpp"
 #include "qt_models_common.hpp"
@@ -765,7 +767,10 @@ unitsText(const QList<int> &units)
             for (const int fdc : numbers)
                 parts.append(QObject::tr("FDC %1").arg(fdc));
         } else if (kind == KindInterface) {
-            continue;
+            /* Proprietary CD-ROM interfaces owned by a sound card all
+               share one synthetic unit; the group title identifies the
+               particular card and interface variant. */
+            parts.append(QObject::tr("CD-ROM"));
         } else {
             QStringList runs;
 
@@ -786,6 +791,74 @@ unitsText(const QList<int> &units)
     }
 
     return parts.join(", ");
+}
+
+/* The sound-card CD interfaces whose setting lives in a static board
+   profile and can therefore be previewed before devices are restarted. */
+enum {
+    SoundCDUncontrolled = 0,
+    SoundCDChoice,
+    SoundCDFlag,
+    SoundCDJazzMKE
+};
+
+static bool
+soundCDInterfaceDraft(const device_t *dev, int instance, int *bus)
+{
+    if ((dev == nullptr) || (dev->internal_name == nullptr))
+        return false;
+
+    const char *key      = nullptr;
+    int         fallback = 0;
+    int         kind     = SoundCDUncontrolled;
+
+    if (!strcmp(dev->internal_name, "sbprov2")) {
+        key = "cdrom_if"; fallback = 1; kind = SoundCDChoice;
+    } else if (!strcmp(dev->internal_name, "sb16") ||
+               !strcmp(dev->internal_name, "sbawe32")) {
+        key = "cdrom_if"; fallback = 0; kind = SoundCDChoice;
+    } else if (!strcmp(dev->internal_name, "jazz16")) {
+        key = "cdrom_if"; fallback = 1; kind = SoundCDJazzMKE;
+    } else if (!strcmp(dev->internal_name, "sbprov1") ||
+               !strcmp(dev->internal_name, "sb16_ct2720")) {
+        key = "cdrom"; fallback = 1; kind = SoundCDFlag;
+    }
+
+    if (kind == SoundCDUncontrolled)
+        return false;
+
+    /* This is the same section name DeviceConfig edits.  Do not call
+       device_set_context here: it performs migrations as a side effect. */
+    char section[2048];
+    if (instance > 0)
+        snprintf(section, sizeof(section), "%s #%i", dev->name, instance);
+    else
+        snprintf(section, sizeof(section), "%s", dev->name);
+
+    const int value = config_get_int(section, key, fallback);
+    int       draft = CDROM_BUS_DISABLED;
+
+    if (kind == SoundCDFlag) {
+        if (value != 0)
+            draft = CDROM_BUS_MKE;
+    } else if (kind == SoundCDJazzMKE) {
+        if (value == 1)
+            draft = CDROM_BUS_MKE;
+    } else {
+        switch (value) {
+            case 1: draft = CDROM_BUS_MKE; break;
+            case 2: draft = CDROM_BUS_SONY; break;
+            case 3: draft = CDROM_BUS_MITSUMI; break;
+            /* No AWE32 had the Philips/LMSI interface; a stale value
+               from old configs must preview as disabled, just as the
+               runtime ignores it. */
+            case 4: draft = strcmp(dev->internal_name, "sbawe32") ? CDROM_BUS_PHILIPS : CDROM_BUS_DISABLED; break;
+            default: break;
+        }
+    }
+
+    *bus = draft;
+    return true;
 }
 
 Harddrives::ControllerGroups::ControllerGroups()
@@ -815,6 +888,51 @@ Harddrives::ControllerGroups::ControllerGroups()
     owned = scsiPlan(owners);
     for (int scsiBus = 0; scsiBus < owned; scsiBus++)
         addOwner(owners[scsiBus], busUnit(HDD_BUS_SCSI, scsiBus << 4));
+
+    /* With the dialog open, static sound-card interfaces follow the draft
+       selections and board profiles.  Other cards keep their runtime owner. */
+    if (Settings::settings != nullptr) {
+        for (int i = 0; i < SOUND_CARD_MAX; i++) {
+            const int       card = Settings::settings->currentSoundCard(i);
+            const device_t *dev  = sound_card_getdevice(card);
+            int             bus;
+
+            if (soundCDInterfaceDraft(dev, i + 1, &bus) && (bus != CDROM_BUS_DISABLED)) {
+                bus_owner_t owner = {};
+                owner.device     = dev;
+                owner.instance   = i + 1;
+                owner.onboard    = 0;
+                addOwner(owner, busUnit(bus, 0));
+            }
+        }
+    }
+
+    /* Private CD-ROM interfaces register their actual owner while initializing. */
+    for (int i = 0; i < CDROM_NUM; i++) {
+        if (cdrom[i].interface_owner == nullptr)
+            continue;
+
+        if (Settings::settings != nullptr) {
+            int  unused;
+            const bool controlled = soundCDInterfaceDraft(cdrom[i].interface_owner,
+                                                          cdrom[i].interface_owner_instance, &unused);
+            if (controlled)
+                continue; /* the draft above replaces the saved/runtime setting */
+
+            /* A card without a static profile (Mozart) still owns its interface,
+               but only while that same card is selected in its slot. */
+            const int slot = cdrom[i].interface_owner_instance - 1;
+            if ((slot < 0) || (slot >= SOUND_CARD_MAX) ||
+                (sound_card_getdevice(Settings::settings->currentSoundCard(slot)) != cdrom[i].interface_owner))
+                continue;
+        }
+
+        bus_owner_t owner = {};
+        owner.device     = cdrom[i].interface_owner;
+        owner.instance   = cdrom[i].interface_owner_instance;
+        owner.onboard    = 0;
+        addOwner(owner, busUnit(cdrom[i].bus_type, 0));
+    }
 }
 
 /**
@@ -891,7 +1009,7 @@ Harddrives::ControllerGroups::noneGroup()
 }
 
 int
-Harddrives::ControllerGroups::groupOf(int bus, int channel, int device)
+Harddrives::ControllerGroups::groupOf(int bus, int channel, int device, int slot)
 {
     const int kind = busKind(bus);
     const int unit = (channel != CHANNEL_NONE) ? busUnit(bus, channel) : -1;
@@ -946,6 +1064,37 @@ Harddrives::ControllerGroups::groupOf(int bus, int channel, int device)
         }
 
         case KindInterface:
+            if (Settings::settings != nullptr) {
+                /* The constructor added the owners predicted from the draft
+                   profile(s), plus live owners for cards without one. */
+                for (int i = 0; i < groups.size(); i++) {
+                    if ((groups[i].type == GroupOwner) && groups[i].units.contains(unit))
+                        return i;
+                }
+                /* A runtime sound-card owner is not the draft owner any more
+                   (or its interface no longer matches this drive's bus). */
+                if ((slot >= 0) && (slot < CDROM_NUM) && (cdrom[slot].interface_owner != nullptr))
+                    return noneGroup();
+            } else if ((slot >= 0) && (slot < CDROM_NUM) && (cdrom[slot].interface_owner != nullptr)) {
+                for (int i = 0; i < groups.size(); i++) {
+                    if ((groups[i].type == GroupOwner) &&
+                        (groups[i].device == cdrom[slot].interface_owner) &&
+                        (groups[i].instance == cdrom[slot].interface_owner_instance) &&
+                        groups[i].units.contains(unit))
+                        return i;
+                }
+            }
+            /* No interface controller actually attached this drive.  This is
+               different from a standalone ISA interface card that a drive
+               has been attached to: those set cdrom.priv in the backend. */
+            if ((slot >= 0) && (slot < CDROM_NUM) && (cdrom[slot].priv == nullptr))
+                return noneGroup();
+            if (Settings::settings == nullptr) {
+                for (int i = 0; i < groups.size(); i++) {
+                    if ((groups[i].type == GroupOwner) && groups[i].units.contains(unit))
+                        return i;
+                }
+            }
             for (int i = 0; i < groups.size(); i++) {
                 if ((groups[i].type == GroupInterface) && (groups[i].bus == bus))
                     return i;

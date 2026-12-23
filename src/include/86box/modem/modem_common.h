@@ -84,7 +84,7 @@ enum modem_register_index_t {
 #define MODEM_DEFAULT_S10 14
 #define MODEM_DEFAULT_S11 90
 #define MODEM_DEFAULT_X   4
-#define MODEM_DEFAULT_W   0
+#define MODEM_DEFAULT_W   2
 
 enum modem_telnet_side_t {
     TEL_CLIENT = 0,
@@ -93,7 +93,6 @@ enum modem_telnet_side_t {
 
 #define MODEM_COMMAND_BUFFER_SIZE 512
 #define MODEM_NUMBER_BUFFER_SIZE  128
-#define MODEM_LOCAL_DIAL_SOUND_NUMBER "+18007160023"
 #define MODEM_LOCAL_DIAL_CONNECT_DELAY_MS 100
 #define MODEM_CALLBACK_MAX_RINGS 10 /* the server gives up if a callback is not answered */
 #define MODEM_PHONEBOOK_SIZE 256

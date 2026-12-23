@@ -253,6 +253,7 @@ i387cw_to_softfloat_status_word(uint16_t control_word)
     status.softfloat_exceptionFlags             = 0; // clear exceptions before execution
     status.softfloat_roundingMode               = (control_word & FPU_CW_RC) >> 10;
     status.softfloat_flush_underflow_to_zero    = 0;
+    status.softfloat_underflow_when_exact       = (fpu_type == FPU_8087);
     status.softfloat_suppressException          = 0;
     status.softfloat_exceptionMasks             = control_word & FPU_CW_Exceptions_Mask;
     status.softfloat_denormals_are_zeros        = 0;

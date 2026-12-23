@@ -1997,7 +1997,6 @@ usb_attach_search(usb_dev_t *udev, int quiet)
         return 0;
 
     snprintf(msg, sizeof(msg), plat_get_string(wired ? STRING_USB_NO_PORT : STRING_USB_NO_CONTROLLER), udev->name);
-    pclog("USB: %s\n", msg);
     ui_msgbox_header(MBX_WARNING, NULL, msg);
 
     return 0;
@@ -2108,7 +2107,8 @@ typedef struct usb_slot_t {
 } usb_slot_t;
 
 static const char *const usb_slot_names[USB_SLOTS] = {
-    "usb_hub_4port", "usb_mouse", "usb_tablet", "usb_keyboard", "usb_speaker", "usb_msd"
+    "usb_hub_4port", "usb_mouse", "usb_tablet", "usb_keyboard", "usb_speaker", "usb_msd",
+    "usb_gamepad", "usb_gamepad_2"
 };
 
 static usb_slot_t usb_slots[USB_SLOTS];
@@ -2292,10 +2292,27 @@ static usb_port_info_t     usb_port_snap[USB_PORTS_MAX];
 static int                 usb_port_snap_n;
 static _Atomic(mutex_t *)  usb_port_mutex;
 
+/* The order the GUI lists the ports in: each root port, then the ports of
+   the hub on it. Root port k is labeled k + 1. */
+static void
+usb_ports_order(const usb_port_ref_t *refs, int n, int *order)
+{
+    int c = 0;
+
+    for (int r = 0; (r < n) && (refs[r].where != USB_PORT_ON_HUB); r++) {
+        order[c++] = r;
+        for (int k = r + 1; k < n; k++) {
+            if ((refs[k].where == USB_PORT_ON_HUB) && (atoi(refs[k].label) == (r + 1)))
+                order[c++] = k;
+        }
+    }
+}
+
 static void
 usb_ports_publish(void)
 {
     usb_port_ref_t   refs[USB_PORTS_MAX];
+    int              order[USB_PORTS_MAX];
     usb_port_info_t *p;
     mutex_t         *m = atomic_load(&usb_port_mutex);
     int              n = usb_ports_enum(refs);
@@ -2305,11 +2322,14 @@ usb_ports_publish(void)
         atomic_store(&usb_port_mutex, m);
     }
 
+    usb_ports_order(refs, n, order);
+
     thread_wait_mutex(m);
-    for (int k = 0; k < n; k++) {
+    for (int o = 0; o < n; o++) {
+        const int        k   = order[o];
         const usb_dev_t *dev = usb_port_ref_dev(&refs[k]);
 
-        p = &usb_port_snap[k];
+        p = &usb_port_snap[o];
         memset(p, 0x00, sizeof(usb_port_info_t));
         memcpy(p->label, refs[k].label, USB_PORT_LABEL);
         p->where = refs[k].where;

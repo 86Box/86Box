@@ -43,9 +43,9 @@ enum {
 
 #define MODE_MASK              1
 
+#define FLAG_3BTN         0x1000  /* Standard three-button mouse */
 #define FLAG_HWHL          0x800  /* Report horizontal wheel movements. */
 #define FLAG_EXPLORER_HWHL 0x400  /* Has tilt-wheel/horizontal scroll wheel */
-#define FLAG_3BTN          0x400  /* reports a middle button without IntelliMouse ID negotiation */
 #define FLAG_EXPLORER      0x200  /* Has 5 buttons */
 #define FLAG_5BTN          0x100  /* using Intellimouse Optical mode */
 #define FLAG_INTELLI        0x80  /* device is IntelliMouse */
@@ -182,7 +182,7 @@ ps2_report_coordinates(atkbc_dev_t *dev, int main)
 
     buff[0] |= (overflow_y << 7) | (overflow_x << 6) |
               ((delta_y & 0x0100) >> 3) | ((delta_x & 0x0100) >> 4) |
-              (b & ((dev->flags & (FLAG_INTELLI | FLAG_3BTN)) ? 0x07 : 0x03));
+              (b & ((dev->flags & (FLAG_3BTN | FLAG_INTMODE)) ? 0x07 : 0x03));
     buff[1] = (delta_x & 0x00ff);
     buff[2] = (delta_y & 0x00ff);
 
@@ -225,8 +225,8 @@ ps2_set_defaults(atkbc_dev_t *dev)
     dev->rate = 100;
     mouse_set_sample_rate(100.0);
     dev->resolution = 2;
-    dev->flags &= (FLAG_HWHL | FLAG_EXPLORER_HWHL | FLAG_EXPLORER | FLAG_5BTN |
-                   FLAG_INTELLI | FLAG_3BTN | FLAG_INTMODE | FLAG_CTRLDAT);
+    dev->flags &= (FLAG_3BTN | FLAG_HWHL | FLAG_EXPLORER_HWHL | FLAG_EXPLORER |
+                   FLAG_5BTN | FLAG_INTELLI | FLAG_INTMODE | FLAG_CTRLDAT);
     mouse_scan = 0;
 }
 
@@ -500,7 +500,7 @@ ps2_write(void *priv)
                     temp |= 4;
                 if (b & 2)
                     temp |= 1;
-                if ((b & 4) && (dev->flags & (FLAG_INTELLI | FLAG_3BTN)))
+                if ((b & 4) && (dev->flags & (FLAG_3BTN | FLAG_INTMODE)))
                     temp |= 2;
                 kbc_at_dev_queue_add(dev, temp, 0);
                 kbc_at_dev_queue_add(dev, dev->resolution, 0);
@@ -631,9 +631,9 @@ mouse_ps2_init(const device_t *info)
     if ((info->local & MOUSE_TYPE_TRACKPOINT) || tp_hw)
         mouse_ps2_tp_reset();
     i         = device_get_config_int("buttons");
-    if ((i > 2) && (info->local & MOUSE_TYPE_TRACKPOINT))
-        dev->flags |= FLAG_3BTN; /* a real TrackPoint has a middle button but no wheel ID [M: 380D] */
-    else if (i > 2)
+    if (i == 3)
+        dev->flags |= FLAG_3BTN;
+    if (i > 3)
         dev->flags |= FLAG_INTELLI;
     if (i > 4)
         dev->flags |= FLAG_EXPLORER;
@@ -714,7 +714,7 @@ const device_t mouse_ps2_device = {
 };
 
 static const device_config_t trackpoint_config[] = {
-  // clang-format off
+    // clang-format off
     {
         .name           = "buttons",
         .description    = "Buttons",
@@ -733,7 +733,7 @@ static const device_config_t trackpoint_config[] = {
     {
         .name = "", .description = "", .type = CONFIG_END
     }
-  // clang-format on
+    // clang-format on
 };
 
 const device_t mouse_trackpoint_device = {

@@ -54,6 +54,8 @@ add_library(hdd OBJECT
     pc98_hdi_import.c
     hdc_pc98_sasi.c
     hdc_ide_pc9821ap.c
+    # Mindset hard disk module
+    hdc_mindset_sasi.c
 )
 
 # QCOW2 compressed clusters use deflate or zstd. Both libraries are already

@@ -27,6 +27,7 @@ add_library(utils OBJECT
     ini.c
     log.c
     media_archive.c
+    media_series.c
     random.c
 )
 

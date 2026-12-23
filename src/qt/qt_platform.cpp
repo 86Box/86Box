@@ -538,8 +538,7 @@ plat_getcwd(char *bufp, int max)
 char *
 path_get_basename(const char *path)
 {
-    QFileInfo fi(path);
-    return fi.fileName().toUtf8().data();
+    return path_get_filename((char *) path);
 }
 
 void
@@ -977,7 +976,15 @@ plat_ui_language(char *outbuf, int len)
 {
     QString code = Preferences::languageIdToCode(lang_id);
     if (code == "system")
-        code = QLocale::system().uiLanguages().value(0, QLocale::system().name());
+        plat_system_language(outbuf, len);
+    else
+        qstrncpy(outbuf, code.toUtf8().constData(), len);
+}
+
+void
+plat_system_language(char *outbuf, int len)
+{
+    QString code = QLocale::system().uiLanguages().value(0, QLocale::system().name());
     qstrncpy(outbuf, code.toUtf8().constData(), len);
 }
 
@@ -1173,6 +1180,8 @@ Preferences::reloadStrings()
     translatedstrings[STRING_CDROM_LOAD_AARU_ERROR]     = QCoreApplication::translate("", "Unable to load image \"%s\": %1 is missing, which is required for Aaru format image support.").arg(LIB_NAME_AARU).toUtf8();
     translatedstrings[STRING_CDROM_DVD_IN_CD_DRIVE]     = QCoreApplication::translate("", "The DVD image \"%s\" has been inserted into a drive that does not support DVD media and will be ignored.").toUtf8();
     translatedstrings[STRING_CDROM_IMAGE_TOO_LARGE]     = QCoreApplication::translate("", "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored.").toUtf8();
+    translatedstrings[STRING_CDROM_HOST_IN_USE]         = QCoreApplication::translate("", "The drive is in use by another application. Close it and select the drive again.").toUtf8();
+    translatedstrings[STRING_CDROM_HOST_ERROR]          = QCoreApplication::translate("", "The drive cannot be opened. See the log for more information.").toUtf8();
     translatedstrings[STRING_CHARDEV_CONNECT_ERROR]     = QCoreApplication::translate("", "%s: Could not connect to %s: %s").toUtf8();
     translatedstrings[STRING_CHARDEV_CREATE_ERROR]      = QCoreApplication::translate("", "%s: Could not create %s: %s").toUtf8();
     translatedstrings[STRING_CHARDEV_ATTACHED]          = QCoreApplication::translate("", "%s: Attached to %s").toUtf8();

@@ -264,6 +264,9 @@ imageFormat(const QString &path, const QString &dataFile, const QString &parent)
         case HDD_IMAGE_HDI: return QStringLiteral("HDI");
         case HDD_IMAGE_HDX: return QStringLiteral("HDX");
         case HDD_IMAGE_NHD: return QStringLiteral("NHD");
+        case HDD_IMAGE_THD: return QStringLiteral("THD");
+        case HDD_IMAGE_SLH: return QStringLiteral("SLH");
+        case HDD_IMAGE_V98: return QStringLiteral("Virtual98");
         case HDD_IMAGE_VHD: return QStringLiteral("VHD");
         default:            return {};
     }
@@ -370,7 +373,7 @@ SettingsHarddisks::addRow(void *priv, int slot)
         hdd_image_info_t info = {};
         if (hdd_image_probe(hd->fn, &info) == HDD_IMAGE_OK && info.sector_size)
             sector_size = info.sector_size;
-        else if (image_is_hdi(hd->fn) || image_is_nhd(hd->fn, 0))
+        else if (image_is_hdi(hd->fn) || image_is_nhd(hd->fn, 0) || image_is_thd(hd->fn))
             sector_size = 256u;
     }
     const uint64_t bytes    = static_cast<uint64_t>(hd->tracks) * hd->hpc * hd->spt * sector_size;

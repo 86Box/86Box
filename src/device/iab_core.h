@@ -303,6 +303,8 @@ static void iab_core_reset(iab_core_t *c)
         for (uint32_t a = fill_lo; a < fill_hi; a += IAB_PAGE) {
             uint32_t seg = a >> 4;
             int blk = iab_blk(seg), pos = (int) ((seg >> 10) & 3);
+            if (blk < 0)
+                continue;
             uint8_t v = (seg < 0x8000) ? (uint8_t) (0x90 + ((seg - 0x4000) >> 10))
                                        : (uint8_t) (0x80 + ((seg - 0x8000) >> 10));
             c->preg[0][blk][pos] = v;

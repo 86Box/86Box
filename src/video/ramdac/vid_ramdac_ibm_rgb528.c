@@ -13,6 +13,7 @@
  *
  *          Copyright 2020 Miran Grca.
  */
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -34,21 +35,6 @@ typedef union ibm_rgb528_pixel8_t {
         uint8_t r : 2;
     };
 } ibm_rgb528_pixel8_t;
-
-typedef union ibm_rgb528_pixel16_t {
-    uint16_t pixel;
-    struct {
-        uint16_t b_ : 5;
-        uint16_t g_ : 6;
-        uint16_t r_ : 5;
-    };
-    struct {
-        uint16_t b : 5;
-        uint16_t g : 5;
-        uint16_t r : 5;
-        uint16_t c : 1;
-    };
-} ibm_rgb528_pixel16_t;
 
 typedef union ibm_rgb528_pixel32_t {
     uint32_t pixel;
@@ -92,458 +78,492 @@ typedef struct ibm_rgb528_ramdac_t {
     uint8_t              port_sel_only;
 } ibm_rgb528_ramdac_t;
 
-void
-ibm_rgb528_render_4bpp(svga_t *svga)
+/* Pixels converted at a time: whole groups of the port at every format. */
+#define RGB528_CHUNK 256
+
+/* How a line gets from display memory to the screen. */
+typedef struct ibm_rgb528_line_t {
+    const ibm_rgb528_ramdac_t *ramdac;
+    int                        bpp;   /* in display memory, 16 for 15 as well */
+    int                        group; /* bytes the port reads at a time */
+    int                        step;  /* bytes the address moves by after a group, 0 if it stays */
+    int                        no_port; /* nothing is read: all pixels are 0 */
+    int                        swap_word;
+    int                        swap_rb;  /* 15 and 16 tell 5:5:5 from 5:6:5 */
+    uint32_t                   invert; /* colour bits with the other polarity */
+    uint32_t                   expand; /* 0x030303 to fill up 6-bit colours */
+    uint32_t                   lut[3][256];
+    void (*convert)(const struct ibm_rgb528_line_t *line, uint32_t *restrict p, const uint8_t *restrict src, int count);
+} ibm_rgb528_line_t;
+
+static inline uint32_t
+ibm_rgb528_expand(const ibm_rgb528_line_t *line, uint32_t val)
 {
-    uint32_t                  *p;
-    ibm_rgb528_pixel32_t       dat_out;
-    uint8_t                    dat;
-    uint32_t                   dat32     = 0x00000000;
-    uint64_t                   dat64     = 0x0000000000000000ULL;
-    uint64_t                   dat642    = 0x0000000000000000ULL;
-    const ibm_rgb528_ramdac_t *ramdac    = (ibm_rgb528_ramdac_t *) svga->ramdac;
-    uint8_t                    partition = (ramdac->indexed_data[0x07] & 0x0f) << 4;
-    uint8_t                    swap_word = ramdac->indexed_data[0x72] & 0x10;
-    uint8_t                    swap_nib  = ramdac->indexed_data[0x72] & 0x21;
-    uint8_t                    vram_size = ramdac->indexed_data[0x70] & 0x03;
+    return val | ((val >> 6) & line->expand);
+}
+
+/* A colour through the palette, each component on its own. */
+static inline uint32_t
+ibm_rgb528_look_up(const ibm_rgb528_line_t *line, uint32_t val)
+{
+    const ibm_rgb528_ramdac_t *ramdac = line->ramdac;
+
+    return ibm_rgb528_expand(line, (ramdac->palettes[0][(val >> 16) & 0xff] << 16) | (ramdac->palettes[1][(val >> 8) & 0xff] << 8) | ramdac->palettes[2][val & 0xff]);
+}
+
+static inline uint16_t
+ibm_rgb528_read16(const uint8_t *src)
+{
+    uint16_t dat;
+
+    memcpy(&dat, src, sizeof(dat));
+    return dat;
+}
+
+static inline uint32_t
+ibm_rgb528_read32(const uint8_t *src)
+{
+    uint32_t dat;
+
+    memcpy(&dat, src, sizeof(dat));
+    return dat;
+}
+
+static void
+ibm_rgb528_convert_4bpp(const ibm_rgb528_line_t *line, uint32_t *restrict p, const uint8_t *restrict src, int count)
+{
+    for (int i = 0; i < count; i++)
+        p[i] = line->lut[0][(i & 1) ? (src[i >> 1] & 0x0f) : (src[i >> 1] >> 4)];
+}
+
+static void
+ibm_rgb528_convert_4bpp_swapped(const ibm_rgb528_line_t *line, uint32_t *restrict p, const uint8_t *restrict src, int count)
+{
+    for (int i = 0; i < count; i++)
+        p[i] = line->lut[0][(i & 1) ? (src[i >> 1] >> 4) : (src[i >> 1] & 0x0f)];
+}
+
+static void
+ibm_rgb528_convert_8bpp(const ibm_rgb528_line_t *line, uint32_t *restrict p, const uint8_t *restrict src, int count)
+{
+    for (int i = 0; i < count; i++)
+        p[i] = line->lut[0][src[i]];
+}
+
+static void
+ibm_rgb528_convert_8bpp_direct(UNUSED(const ibm_rgb528_line_t *line), uint32_t *restrict p, const uint8_t *restrict src, int count)
+{
+    for (int i = 0; i < count; i++)
+        p[i] = src[i] * 0x010101;
+}
+
+static void
+ibm_rgb528_convert_15bpp(const ibm_rgb528_line_t *line, uint32_t *restrict p, const uint8_t *restrict src, int count)
+{
+    for (int i = 0; i < count; i++) {
+        const uint16_t dat = ibm_rgb528_read16(&src[i * 2]);
+
+        p[i] = line->lut[0][(dat >> 10) & 0x1f] | line->lut[1][(dat >> 5) & 0x1f] | line->lut[2][dat & 0x1f];
+    }
+}
+
+static void
+ibm_rgb528_convert_15bpp_direct(UNUSED(const ibm_rgb528_line_t *line), uint32_t *restrict p, const uint8_t *restrict src, int count)
+{
+    const uint32_t *restrict table = video_15to32;
+
+    for (int i = 0; i < count; i++)
+        p[i] = table[ibm_rgb528_read16(&src[i * 2]) & 0x7fff] & 0xffffff;
+}
+
+/* Bit 15 selects between the palette and direct colour. */
+static void
+ibm_rgb528_convert_15bpp_mixed(const ibm_rgb528_line_t *line, uint32_t *restrict p, const uint8_t *restrict src, int count)
+{
+    for (int i = 0; i < count; i++) {
+        const uint16_t dat = ibm_rgb528_read16(&src[i * 2]) ^ line->invert;
+
+        if (dat & 0x8000)
+            p[i] = video_15to32[dat & 0x7fff] & 0xffffff;
+        else
+            p[i] = line->lut[0][(dat >> 10) & 0x1f] | line->lut[1][(dat >> 5) & 0x1f] | line->lut[2][dat & 0x1f];
+    }
+}
+
+static void
+ibm_rgb528_convert_16bpp(const ibm_rgb528_line_t *line, uint32_t *restrict p, const uint8_t *restrict src, int count)
+{
+    for (int i = 0; i < count; i++) {
+        const uint16_t dat = ibm_rgb528_read16(&src[i * 2]);
+
+        p[i] = line->lut[0][dat >> 11] | line->lut[1][(dat >> 5) & 0x3f] | line->lut[2][dat & 0x1f];
+    }
+}
+
+static void
+ibm_rgb528_convert_16bpp_direct(UNUSED(const ibm_rgb528_line_t *line), uint32_t *restrict p, const uint8_t *restrict src, int count)
+{
+    const uint32_t *restrict table = video_16to32;
+
+    for (int i = 0; i < count; i++)
+        p[i] = table[ibm_rgb528_read16(&src[i * 2])] & 0xffffff;
+}
+
+static void
+ibm_rgb528_convert_24bpp(const ibm_rgb528_line_t *line, uint32_t *restrict p, const uint8_t *restrict src, int count)
+{
+    for (int i = 0; i < count; i++)
+        p[i] = ibm_rgb528_look_up(line, ibm_rgb528_read32(&src[i * 3]));
+}
+
+static void
+ibm_rgb528_convert_24bpp_direct(UNUSED(const ibm_rgb528_line_t *line), uint32_t *restrict p, const uint8_t *restrict src, int count)
+{
+    for (int i = 0; i < count; i++)
+        p[i] = ibm_rgb528_read32(&src[i * 3]) & 0xffffff;
+}
+
+static void
+ibm_rgb528_convert_32bpp(const ibm_rgb528_line_t *line, uint32_t *restrict p, const uint8_t *restrict src, int count)
+{
+    for (int i = 0; i < count; i++)
+        p[i] = ibm_rgb528_look_up(line, ibm_rgb528_read32(&src[i * 4]));
+}
+
+static void
+ibm_rgb528_convert_32bpp_direct(UNUSED(const ibm_rgb528_line_t *line), uint32_t *restrict p, const uint8_t *restrict src, int count)
+{
+    for (int i = 0; i < count; i++)
+        p[i] = ibm_rgb528_read32(&src[i * 4]) & 0xffffff;
+}
+
+/* Bit 24 selects between the palette and direct colour. */
+static void
+ibm_rgb528_convert_32bpp_mixed(const ibm_rgb528_line_t *line, uint32_t *restrict p, const uint8_t *restrict src, int count)
+{
+    for (int i = 0; i < count; i++) {
+        const uint32_t dat = ibm_rgb528_read32(&src[i * 4]) ^ line->invert;
+
+        p[i] = (dat & 0x01000000) ? (dat & 0xffffff) : ibm_rgb528_look_up(line, dat);
+    }
+}
+
+/* Reads the groups that hold the next count pixels and moves the address past
+   those that are used up. The address wraps between groups, not within one,
+   except at 24bpp, where a group is made of three reads. */
+static void
+ibm_rgb528_fetch(svga_t *svga, const ibm_rgb528_line_t *line, uint8_t *restrict buf, int count)
+{
+    const uint32_t mask   = svga->vram_display_mask;
+    const int      pixels = (line->group * 8) / line->bpp; /* in a group */
+    const int      groups = (count + pixels - 1) / pixels;
+    const int      done   = count / pixels;
+    const uint32_t bytes  = groups * line->group;
+
+    if ((line->step == line->group) && !(mask & (mask + 1)) && (svga->memaddr <= mask) && ((mask - svga->memaddr) >= (bytes - 1))) {
+        memcpy(buf, &svga->vram[svga->memaddr], bytes);
+        svga->memaddr = (svga->memaddr + (done * line->group)) & mask;
+        return;
+    }
+
+    for (int i = 0; i < groups; i++, buf += line->group) {
+        if (line->bpp == 24) {
+            for (int j = 0; j < 24; j += 8)
+                memcpy(&buf[j], &svga->vram[(svga->memaddr + j) & mask], 8);
+        } else
+            memcpy(buf, &svga->vram[svga->memaddr], line->group);
+        if ((i < done) && line->step)
+            svga->memaddr = (svga->memaddr + line->step) & mask;
+    }
+}
+
+/* Exchanges the halves of every 64 bits. */
+static void
+ibm_rgb528_swap_words(uint8_t *buf, int bytes)
+{
+    for (int i = 0; i < bytes; i += 8) {
+        uint64_t dat;
+
+        memcpy(&dat, &buf[i], sizeof(dat));
+        dat = (dat << 32) | (dat >> 32);
+        memcpy(&buf[i], &dat, sizeof(dat));
+    }
+}
+
+static void
+ibm_rgb528_swap_red_blue(uint8_t *buf, const ibm_rgb528_line_t *line, int count)
+{
+    switch (line->bpp) {
+        case 16:
+            for (int i = 0; i < count; i++) {
+                uint16_t dat = ibm_rgb528_read16(&buf[i * 2]);
+
+                if (line->swap_rb == 16)
+                    dat = (dat >> 11) | (dat & 0x07e0) | (dat << 11);
+                else
+                    dat = ((dat >> 10) & 0x001f) | (dat & 0x83e0) | ((dat & 0x001f) << 10);
+                memcpy(&buf[i * 2], &dat, sizeof(dat));
+            }
+            break;
+        case 24:
+            for (int i = 0; i < count; i++) {
+                const uint8_t temp = buf[i * 3];
+
+                buf[i * 3]       = buf[(i * 3) + 2];
+                buf[(i * 3) + 2] = temp;
+            }
+            break;
+        case 32:
+            for (int i = 0; i < count; i++) {
+                uint32_t dat = ibm_rgb528_read32(&buf[i * 4]);
+
+                dat = (dat & 0xff00ff00) | ((dat >> 16) & 0xff) | ((dat & 0xff) << 16);
+                memcpy(&buf[i * 4], &dat, sizeof(dat));
+            }
+            break;
+
+        default:
+            break;
+    }
+}
+
+/* Where to draw the current line; NULL if there is nowhere to, or if nothing
+   on it has changed. */
+static uint32_t *
+ibm_rgb528_start_line(svga_t *svga)
+{
+    const uint8_t *changed = &svga->changedvram[svga->memaddr >> 12];
 
     if (((svga->displine + svga->y_add) < 0) ||
         (svga->monitor->target_buffer == NULL) ||
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
+        return NULL;
+
+    if (!(changed[0] || changed[1] || changed[2] || svga->fullchange))
+        return NULL;
+
+    if (svga->firstline_draw == 2000)
+        svga->firstline_draw = svga->displine;
+    svga->lastline_draw = svga->displine;
+
+    return &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
+}
+
+static void
+ibm_rgb528_draw_line(svga_t *svga, uint32_t *p, const ibm_rgb528_line_t *line)
+{
+    /* As 64-bit words only for the alignment; 24bpp reads a byte past the last pixel. */
+    uint64_t  words[(RGB528_CHUNK / 2) + 1];
+    uint8_t  *buf = (uint8_t *) words;
+    uint32_t  pixels[RGB528_CHUNK];
+    const int total = svga->hdisp + svga->scrollcache + 1;
+
+    for (int x = 0; x < total; x += RGB528_CHUNK) {
+        const int count = ((total - x) < RGB528_CHUNK) ? (total - x) : RGB528_CHUNK;
+
+        if (line->no_port)
+            memset(buf, 0, sizeof(words));
+        else
+            ibm_rgb528_fetch(svga, line, buf, count);
+        if (line->swap_word)
+            ibm_rgb528_swap_words(buf, ((count * line->bpp) + 7) >> 3);
+        if (line->swap_rb)
+            ibm_rgb528_swap_red_blue(buf, line, count);
+
+        if (svga->lowres) {
+            line->convert(line, pixels, buf, count);
+            for (int i = 0; i < count; i++)
+                p[(x + i) * 2] = p[((x + i) * 2) + 1] = pixels[i];
+        } else
+            line->convert(line, &p[x], buf, count);
+    }
+}
+
+/* Width of the VRAM port in bytes. 128 bits draw the same as 64 but for where
+   the address wraps. */
+static int
+ibm_rgb528_port_bytes(const ibm_rgb528_ramdac_t *ramdac)
+{
+    switch (ramdac->indexed_data[0x70] & 0x03) {
+        case 0x01:
+            return 8;
+        case 0x03:
+            return 16;
+
+        default:
+            return 4;
+    }
+}
+
+static void
+ibm_rgb528_init_line(ibm_rgb528_line_t *line, const svga_t *svga, int bpp, int group)
+{
+    const ibm_rgb528_ramdac_t *ramdac = (ibm_rgb528_ramdac_t *) svga->ramdac;
+
+    line->ramdac    = ramdac;
+    line->bpp       = bpp;
+    line->group     = group;
+    line->step      = group;
+    line->swap_word = (group >= 8) && (ramdac->indexed_data[0x72] & 0x10);
+    line->no_port   = 0;
+    line->swap_rb   = 0;
+    line->invert    = 0;
+    line->expand    = ((svga->ramdac_type != RAMDAC_8BIT) && !(ramdac->indexed_data[0x07] & 0x80)) ? 0x030303 : 0x000000;
+}
+
+/* The first count palette entries from base, as whole colours. */
+static void
+ibm_rgb528_load_palette(ibm_rgb528_line_t *line, int base, int count)
+{
+    const uint8_t *restrict r = &line->ramdac->palettes[0][base];
+    const uint8_t *restrict g = &line->ramdac->palettes[1][base];
+    const uint8_t *restrict b = &line->ramdac->palettes[2][base];
+
+    for (int i = 0; i < count; i++)
+        line->lut[0][i] = (r[i] << 16) | (g[i] << 8) | b[i];
+}
+
+void
+ibm_rgb528_render_4bpp(svga_t *svga)
+{
+    const ibm_rgb528_ramdac_t *ramdac = (ibm_rgb528_ramdac_t *) svga->ramdac;
+    uint32_t                  *p      = ibm_rgb528_start_line(svga);
+    ibm_rgb528_line_t          line;
+
+    if (p == NULL)
         return;
 
-    if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->changedvram[(svga->memaddr >> 12) + 2] || svga->fullchange) {
-        p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
+    ibm_rgb528_init_line(&line, svga, 4, ibm_rgb528_port_bytes(ramdac));
+    if ((ramdac->indexed_data[0x70] & 0x03) == 0x02)
+        line.step = 0; /* no such port width */
 
-        if (svga->firstline_draw == 2000)
-            svga->firstline_draw = svga->displine;
-        svga->lastline_draw = svga->displine;
+    /* 4 BPP always goes through the palette. */
+    ibm_rgb528_load_palette(&line, (ramdac->indexed_data[0x07] & 0x0f) << 4, 16);
+    line.convert = (ramdac->indexed_data[0x72] & 0x21) ? ibm_rgb528_convert_4bpp_swapped : ibm_rgb528_convert_4bpp;
 
-        for (int x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-            if (vram_size == 3) {
-                if (!(x & 31)) {
-                    dat64  = *(uint64_t *) (&svga->vram[svga->memaddr]);
-                    dat642 = *(uint64_t *) (&svga->vram[svga->memaddr + 8]);
-                    if (swap_word) {
-                        dat64  = (dat64 << 32ULL) | (dat64 >> 32ULL);
-                        dat642 = (dat642 << 32ULL) | (dat642 >> 32ULL);
-                    }
-                }
-                if (swap_nib)
-                    dat = (((x & 16) ? dat642 : dat64) >> ((x & 15) << 2)) & 0xf;
-                else
-                    dat = (((x & 16) ? dat642 : dat64) >> (((x & 15) << 2) ^ 4)) & 0xf;
-            } else if (vram_size == 1) {
-                if (!(x & 15)) {
-                    dat64 = *(uint64_t *) (&svga->vram[svga->memaddr]);
-                    if (swap_word)
-                        dat64 = (dat64 << 32ULL) | (dat64 >> 32ULL);
-                }
-                if (swap_nib)
-                    dat = (dat64 >> ((x & 15) << 2)) & 0xf;
-                else
-                    dat = (dat64 >> (((x & 15) << 2) ^ 4)) & 0xf;
-            } else {
-                if (!(x & 7))
-                    dat32 = *(uint32_t *) (&svga->vram[svga->memaddr]);
-                if (swap_nib)
-                    dat = (dat32 >> ((x & 7) << 2)) & 0xf;
-                else
-                    dat = (dat32 >> (((x & 7) << 2) ^ 4)) & 0xf;
-            }
-            /* 4 BPP always goes through the palette. */
-            dat_out.a = 0x00;
-            dat_out.r = ramdac->palettes[0][partition | dat];
-            dat_out.g = ramdac->palettes[1][partition | dat];
-            dat_out.b = ramdac->palettes[2][partition | dat];
-            if (svga->lowres) {
-                p[x << 1] = p[(x << 1) + 1] = dat_out.pixel & 0xffffff;
-            } else
-                p[x] = dat_out.pixel & 0xffffff;
-
-            if ((vram_size == 3) && ((x & 31) == 31))
-                svga->memaddr = (svga->memaddr + 16) & svga->vram_display_mask;
-            if ((vram_size == 1) && ((x & 15) == 15))
-                svga->memaddr = (svga->memaddr + 8) & svga->vram_display_mask;
-            else if ((!vram_size) && ((x & 7) == 7))
-                svga->memaddr = (svga->memaddr + 4) & svga->vram_display_mask;
-        }
-    }
+    ibm_rgb528_draw_line(svga, p, &line);
 }
 
 void
 ibm_rgb528_render_8bpp(svga_t *svga)
 {
-    uint32_t                  *p;
-    ibm_rgb528_pixel32_t       dat_out;
-    uint8_t                    dat;
-    uint32_t                   dat32     = 0x00000000;
-    uint64_t                   dat64     = 0x0000000000000000ULL;
-    uint64_t                   dat642    = 0x0000000000000000ULL;
-    const ibm_rgb528_ramdac_t *ramdac    = (ibm_rgb528_ramdac_t *) svga->ramdac;
-    uint8_t                    b8_dcol   = ramdac->indexed_data[0x0b] & 0x01;
-    uint8_t                    swap_word = ramdac->indexed_data[0x72] & 0x10;
-    uint8_t                    vram_size = ramdac->indexed_data[0x70] & 0x03;
+    const ibm_rgb528_ramdac_t *ramdac = (ibm_rgb528_ramdac_t *) svga->ramdac;
+    uint32_t                  *p      = ibm_rgb528_start_line(svga);
+    ibm_rgb528_line_t          line;
 
-    if (((svga->displine + svga->y_add) < 0) ||
-        (svga->monitor->target_buffer == NULL) ||
-        (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
+    if (p == NULL)
         return;
 
-    if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->changedvram[(svga->memaddr >> 12) + 2] || svga->fullchange) {
-        p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
+    ibm_rgb528_init_line(&line, svga, 8, ibm_rgb528_port_bytes(ramdac));
+    if ((ramdac->indexed_data[0x70] & 0x03) == 0x02)
+        line.step = 0; /* no such port width */
 
-        if (svga->firstline_draw == 2000)
-            svga->firstline_draw = svga->displine;
-        svga->lastline_draw = svga->displine;
-
-        for (int x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-            if (vram_size == 3) {
-                if (!(x & 15)) {
-                    dat64  = *(uint64_t *) (&svga->vram[svga->memaddr]);
-                    dat642 = *(uint64_t *) (&svga->vram[svga->memaddr + 8]);
-                    if (swap_word) {
-                        dat64  = (dat64 << 32ULL) | (dat64 >> 32ULL);
-                        dat642 = (dat642 << 32ULL) | (dat642 >> 32ULL);
-                    }
-                }
-                dat = (((x & 8) ? dat642 : dat64) >> ((x & 7) << 3)) & 0xff;
-            } else if (vram_size == 1) {
-                if (!(x & 7)) {
-                    dat64 = *(uint64_t *) (&svga->vram[svga->memaddr]);
-                    if (swap_word)
-                        dat64 = (dat64 << 32ULL) | (dat64 >> 32ULL);
-                }
-                dat = (dat64 >> ((x & 7) << 3)) & 0xff;
-            } else {
-                if (!(x & 3))
-                    dat32 = *(uint32_t *) (&svga->vram[svga->memaddr]);
-                dat = (dat32 >> ((x & 3) << 3)) & 0xff;
-            }
-            if (b8_dcol == 0x00) {
-                dat_out.a = 0x00;
-                dat_out.r = ramdac->palettes[0][dat];
-                dat_out.g = ramdac->palettes[1][dat];
-                dat_out.b = ramdac->palettes[2][dat];
-            } else {
-                /* Palette bypass: the same value goes to all three DACs. */
-                dat_out.a = 0x00;
-                dat_out.r = dat_out.g = dat_out.b = dat;
-            }
-            if (svga->lowres) {
-                p[x << 1] = p[(x << 1) + 1] = dat_out.pixel & 0xffffff;
-            } else
-                p[x] = dat_out.pixel & 0xffffff;
-
-            if ((vram_size == 3) && ((x & 15) == 15))
-                svga->memaddr = (svga->memaddr + 16) & svga->vram_display_mask;
-            else if ((vram_size == 1) && ((x & 7) == 7))
-                svga->memaddr = (svga->memaddr + 8) & svga->vram_display_mask;
-            else if ((!vram_size) && ((x & 3) == 3))
-                svga->memaddr = (svga->memaddr + 4) & svga->vram_display_mask;
-        }
+    if (ramdac->indexed_data[0x0b] & 0x01) {
+        /* Palette bypass: the same value goes to all three DACs. */
+        line.convert = ibm_rgb528_convert_8bpp_direct;
+    } else {
+        ibm_rgb528_load_palette(&line, 0, 256);
+        line.convert = ibm_rgb528_convert_8bpp;
     }
+
+    ibm_rgb528_draw_line(svga, p, &line);
 }
 
 void
 ibm_rgb528_render_15_16bpp(svga_t *svga)
 {
-    uint32_t                  *p;
-    ibm_rgb528_pixel16_t      *dat_ex;
-    ibm_rgb528_pixel32_t       dat_out;
-    uint16_t                   dat;
-    uint32_t                   dat32     = 0x00000000;
-    uint64_t                   dat64     = 0x0000000000000000ULL;
-    uint64_t                   dat642    = 0x0000000000000000ULL;
-    const ibm_rgb528_ramdac_t *ramdac    = (ibm_rgb528_ramdac_t *) svga->ramdac;
-    uint8_t                    b16_dcol  = (ramdac->indexed_data[0x0c] & 0xc0) >> 6;
-    uint8_t                    by16_pol  = ramdac->indexed_data[0x0c] & 0x20;
-    uint8_t                    b555_565  = ramdac->indexed_data[0x0c] & 0x02;
-    uint8_t                    bspr_cnt  = ramdac->indexed_data[0x0c] & 0x01;
-    uint8_t                    partition = (ramdac->indexed_data[0x07] & 0x0e) << 4;
-    uint8_t                    b6bit_lin = ramdac->indexed_data[0x07] & 0x80;
-    uint8_t                    swaprb    = ramdac->indexed_data[0x72] & 0x80;
-    uint8_t                    swap_word = ramdac->indexed_data[0x72] & 0x10;
-    uint8_t                    vram_size = ramdac->indexed_data[0x70] & 0x01;
-    uint8_t                    temp;
+    const ibm_rgb528_ramdac_t *ramdac   = (ibm_rgb528_ramdac_t *) svga->ramdac;
+    const uint8_t              b16_dcol = ramdac->indexed_data[0x0c] >> 6;
+    const bool                 is_565   = (ramdac->indexed_data[0x0c] & 0x02) && (b16_dcol != 0x01);
+    uint32_t                  *p        = ibm_rgb528_start_line(svga);
+    ibm_rgb528_line_t          line;
 
-    if (((svga->displine + svga->y_add) < 0) ||
-        (svga->monitor->target_buffer == NULL) ||
-        (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
+    if (p == NULL)
         return;
 
-    if (b555_565 && (b16_dcol != 0x01))
-        partition &= 0xc0;
+    ibm_rgb528_init_line(&line, svga, 16, (ramdac->indexed_data[0x70] & 0x01) ? 8 : 4);
+    if (ramdac->indexed_data[0x72] & 0x80)
+        line.swap_rb = is_565 ? 16 : 15;
+    if (ramdac->indexed_data[0x0c] & 0x20)
+        line.invert = 0x8000;
 
-    if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->changedvram[(svga->memaddr >> 12) + 2] || svga->fullchange) {
-        p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
+    if (b16_dcol >= 0x02)
+        line.convert = is_565 ? ibm_rgb528_convert_16bpp_direct : ibm_rgb528_convert_15bpp_direct;
+    else {
+        /* Each component indexes the palette on its own, either within a
+           partition or spread over all of it. */
+        const bool    sparse    = !(ramdac->indexed_data[0x0c] & 0x01);
+        const uint8_t partition = (ramdac->indexed_data[0x07] & (is_565 ? 0x0c : 0x0e)) << 4;
 
-        if (svga->firstline_draw == 2000)
-            svga->firstline_draw = svga->displine;
-        svga->lastline_draw = svga->displine;
+        for (int i = 0; i < 32; i++) {
+            const int index = sparse ? (i << 3) : (partition | i);
 
-        for (int x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-            if (vram_size == 2) {
-                if (!(x & 7)) {
-                    dat64  = *(uint64_t *) (&svga->vram[svga->memaddr]);
-                    dat642 = *(uint64_t *) (&svga->vram[svga->memaddr + 8]);
-                    if (swap_word) {
-                        dat64  = (dat64 << 32ULL) | (dat64 >> 32ULL);
-                        dat642 = (dat64 << 32ULL) | (dat642 >> 32ULL);
-                    }
-                }
-                dat = (((x & 4) ? dat642 : dat64) >> ((x & 3) << 4)) & 0xffff;
-            } else if (vram_size == 1) {
-                if (!(x & 3)) {
-                    dat64 = *(uint64_t *) (&svga->vram[svga->memaddr]);
-                    if (swap_word)
-                        dat64 = (dat64 << 32ULL) | (dat64 >> 32ULL);
-                }
-                dat = (dat64 >> ((x & 3) << 4)) & 0xffff;
-            } else {
-                if (!(x & 1))
-                    dat32 = *(uint32_t *) (&svga->vram[svga->memaddr]);
-                dat = (dat32 >> ((x & 1) << 4)) & 0xffff;
-            }
-            dat_ex = (ibm_rgb528_pixel16_t *) &dat;
-            if (b555_565 && (b16_dcol != 0x01)) {
-                if (swaprb) {
-                    temp       = dat_ex->r_;
-                    dat_ex->r_ = dat_ex->b_;
-                    dat_ex->b_ = temp;
-                }
-                if (b16_dcol == 0x00) {
-                    dat_out.a = 0x00;
-                    if (bspr_cnt) {
-                        dat_out.r = ramdac->palettes[0][partition | dat_ex->r_];
-                        dat_out.g = ramdac->palettes[1][partition | dat_ex->g_];
-                        dat_out.b = ramdac->palettes[2][partition | dat_ex->b_];
-                    } else {
-                        dat_out.r = ramdac->palettes[0][dat_ex->r_ << 3];
-                        dat_out.g = ramdac->palettes[1][dat_ex->g_ << 2];
-                        dat_out.b = ramdac->palettes[2][dat_ex->b_ << 3];
-                    }
-                    if ((svga->ramdac_type != RAMDAC_8BIT) && !b6bit_lin) {
-                        dat_out.r |= ((dat_out.r & 0xc0) >> 6);
-                        dat_out.g |= ((dat_out.g & 0xc0) >> 6);
-                        dat_out.b |= ((dat_out.b & 0xc0) >> 6);
-                    }
-                } else
-                    dat_out.pixel = video_16to32[dat_ex->pixel];
-            } else {
-                if (swaprb) {
-                    temp      = dat_ex->r;
-                    dat_ex->r = dat_ex->b;
-                    dat_ex->b = temp;
-                }
-                if (by16_pol)
-                    dat ^= 0x8000;
-                if ((b16_dcol == 0x00) || ((b16_dcol == 0x01) && !(dat & 0x8000))) {
-                    dat_out.a = 0x00;
-                    if (bspr_cnt) {
-                        dat_out.r = ramdac->palettes[0][partition | dat_ex->r];
-                        dat_out.g = ramdac->palettes[1][partition | dat_ex->g];
-                        dat_out.b = ramdac->palettes[2][partition | dat_ex->b];
-                    } else {
-                        dat_out.r = ramdac->palettes[0][dat_ex->r << 3];
-                        dat_out.g = ramdac->palettes[1][dat_ex->g << 3];
-                        dat_out.b = ramdac->palettes[2][dat_ex->b << 3];
-                    }
-                    if ((svga->ramdac_type != RAMDAC_8BIT) && !b6bit_lin) {
-                        dat_out.r |= ((dat_out.r & 0xc0) >> 6);
-                        dat_out.g |= ((dat_out.g & 0xc0) >> 6);
-                        dat_out.b |= ((dat_out.b & 0xc0) >> 6);
-                    }
-                } else
-                    dat_out.pixel = video_15to32[dat_ex->pixel & 0x7fff];
-            }
-            if (svga->lowres) {
-                p[x << 1] = p[(x << 1) + 1] = dat_out.pixel & 0xffffff;
-            } else
-                p[x] = dat_out.pixel & 0xffffff;
-
-            if ((vram_size == 3) && ((x & 7) == 7))
-                svga->memaddr = (svga->memaddr + 16) & svga->vram_display_mask;
-            else if ((vram_size == 1) && ((x & 3) == 3))
-                svga->memaddr = (svga->memaddr + 8) & svga->vram_display_mask;
-            else if (!vram_size && ((x & 1) == 1))
-                svga->memaddr = (svga->memaddr + 4) & svga->vram_display_mask;
+            line.lut[0][i] = ibm_rgb528_expand(&line, ramdac->palettes[0][index] << 16);
+            line.lut[2][i] = ibm_rgb528_expand(&line, ramdac->palettes[2][index]);
         }
+        for (int i = 0; i < (is_565 ? 64 : 32); i++) {
+            const int index = sparse ? (i << (is_565 ? 2 : 3)) : (partition | i);
+
+            line.lut[1][i] = ibm_rgb528_expand(&line, ramdac->palettes[1][index] << 8);
+        }
+
+        if (is_565)
+            line.convert = ibm_rgb528_convert_16bpp;
+        else
+            line.convert = (b16_dcol == 0x01) ? ibm_rgb528_convert_15bpp_mixed : ibm_rgb528_convert_15bpp;
     }
+
+    ibm_rgb528_draw_line(svga, p, &line);
 }
 
 void
 ibm_rgb528_render_24bpp(svga_t *svga)
 {
-    uint32_t                  *p;
-    ibm_rgb528_pixel32_t      *dat_ex;
-    uint32_t                   dat;
-    uint64_t                   dat64[6];
-    uint8_t                   *dat8      = (uint8_t *) dat64;
-    const ibm_rgb528_ramdac_t *ramdac    = (ibm_rgb528_ramdac_t *) svga->ramdac;
-    uint8_t                    b24_dcol  = ramdac->indexed_data[0x0d] & 0x01;
-    uint8_t                    swaprb    = ramdac->indexed_data[0x72] & 0x80;
-    uint8_t                    swap_word = ramdac->indexed_data[0x72] & 0x10;
-    uint8_t                    vram_size = ramdac->indexed_data[0x70] & 0x01;
-    uint8_t                    b6bit_lin = ramdac->indexed_data[0x07] & 0x80;
-    uint8_t                    temp;
+    const ibm_rgb528_ramdac_t *ramdac = (ibm_rgb528_ramdac_t *) svga->ramdac;
+    uint32_t                  *p      = ibm_rgb528_start_line(svga);
+    ibm_rgb528_line_t          line;
 
-    if (((svga->displine + svga->y_add) < 0) ||
-        (svga->monitor->target_buffer == NULL) ||
-        (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
+    if (p == NULL)
         return;
 
-    if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->changedvram[(svga->memaddr >> 12) + 2] || svga->fullchange) {
-        p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
+    ibm_rgb528_init_line(&line, svga, 24, 24);
+    /* Packed 24 bpp needs a 64 or 128-bit VRAM port, and reads 0 without one. */
+    line.no_port = !(ramdac->indexed_data[0x70] & 0x01);
+    line.swap_rb = ramdac->indexed_data[0x72] & 0x80;
+    line.convert = (ramdac->indexed_data[0x0d] & 0x01) ? ibm_rgb528_convert_24bpp_direct : ibm_rgb528_convert_24bpp;
 
-        if (svga->firstline_draw == 2000)
-            svga->firstline_draw = svga->displine;
-        svga->lastline_draw = svga->displine;
-
-        for (int x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-            dat_ex = (ibm_rgb528_pixel32_t *) &dat;
-            if (vram_size == 3) {
-                if ((x & 15) == 0) {
-                    dat64[0] = *(uint64_t *) (&svga->vram[svga->memaddr & svga->vram_display_mask]);
-                    dat64[1] = *(uint64_t *) (&svga->vram[(svga->memaddr + 8) & svga->vram_display_mask]);
-                    dat64[2] = *(uint64_t *) (&svga->vram[(svga->memaddr + 16) & svga->vram_display_mask]);
-                    dat64[3] = *(uint64_t *) (&svga->vram[(svga->memaddr + 24) & svga->vram_display_mask]);
-                    dat64[4] = *(uint64_t *) (&svga->vram[(svga->memaddr + 32) & svga->vram_display_mask]);
-                    dat64[5] = *(uint64_t *) (&svga->vram[(svga->memaddr + 40) & svga->vram_display_mask]);
-                    if (swap_word) {
-                        dat64[0] = (dat64[0] << 32ULL) | (dat64[0] >> 32ULL);
-                        dat64[1] = (dat64[1] << 32ULL) | (dat64[1] >> 32ULL);
-                        dat64[2] = (dat64[2] << 32ULL) | (dat64[2] >> 32ULL);
-                        dat64[3] = (dat64[3] << 32ULL) | (dat64[3] >> 32ULL);
-                        dat64[4] = (dat64[4] << 32ULL) | (dat64[4] >> 32ULL);
-                        dat64[5] = (dat64[5] << 32ULL) | (dat64[5] >> 32ULL);
-                    }
-                }
-                dat_ex = (ibm_rgb528_pixel32_t *) &(dat8[(x & 15) * 3]);
-            } else if (vram_size == 1) {
-                if ((x & 7) == 0) {
-                    dat64[0] = *(uint64_t *) (&svga->vram[svga->memaddr & svga->vram_display_mask]);
-                    dat64[1] = *(uint64_t *) (&svga->vram[(svga->memaddr + 8) & svga->vram_display_mask]);
-                    dat64[2] = *(uint64_t *) (&svga->vram[(svga->memaddr + 16) & svga->vram_display_mask]);
-                    if (swap_word) {
-                        dat64[0] = (dat64[0] << 32ULL) | (dat64[0] >> 32ULL);
-                        dat64[1] = (dat64[1] << 32ULL) | (dat64[1] >> 32ULL);
-                        dat64[2] = (dat64[2] << 32ULL) | (dat64[2] >> 32ULL);
-                    }
-                }
-                dat_ex = (ibm_rgb528_pixel32_t *) &(dat8[(x & 7) * 3]);
-            } else
-                dat = 0x00000000;
-            if (swaprb) {
-                temp      = dat_ex->r;
-                dat_ex->r = dat_ex->b;
-                dat_ex->b = temp;
-            }
-            if (b24_dcol == 0x00) {
-                dat_ex->a = 0x00;
-                dat_ex->r = ramdac->palettes[0][dat_ex->r];
-                dat_ex->g = ramdac->palettes[1][dat_ex->g];
-                dat_ex->b = ramdac->palettes[2][dat_ex->b];
-                if ((svga->ramdac_type != RAMDAC_8BIT) && !b6bit_lin) {
-                    dat_ex->r |= ((dat_ex->r & 0xc0) >> 6);
-                    dat_ex->g |= ((dat_ex->g & 0xc0) >> 6);
-                    dat_ex->b |= ((dat_ex->b & 0xc0) >> 6);
-                }
-            }
-            if (svga->lowres) {
-                p[x << 1] = p[(x << 1) + 1] = dat_ex->pixel & 0xffffff;
-            } else
-                p[x] = dat_ex->pixel & 0xffffff;
-
-            if ((vram_size == 3) && ((x & 15) == 15))
-                svga->memaddr = (svga->memaddr + 48) & svga->vram_display_mask;
-            else if ((vram_size == 1) && ((x & 7) == 7))
-                svga->memaddr = (svga->memaddr + 24) & svga->vram_display_mask;
-        }
-    }
+    ibm_rgb528_draw_line(svga, p, &line);
 }
 
 void
 ibm_rgb528_render_32bpp(svga_t *svga)
 {
-    uint32_t                  *p;
-    ibm_rgb528_pixel32_t      *dat_ex;
-    uint32_t                   dat       = 0x00000000;
-    uint64_t                   dat64     = 0x0000000000000000ULL;
-    uint64_t                   dat642    = 0x0000000000000000ULL;
-    const ibm_rgb528_ramdac_t *ramdac    = (ibm_rgb528_ramdac_t *) svga->ramdac;
-    uint8_t                    b32_dcol  = ramdac->indexed_data[0x0e] & 0x03;
-    uint8_t                    by32_pol  = ramdac->indexed_data[0x0e] & 0x04;
-    uint8_t                    swaprb    = ramdac->indexed_data[0x72] & 0x80;
-    uint8_t                    swap_word = ramdac->indexed_data[0x72] & 0x10;
-    uint8_t                    vram_size = ramdac->indexed_data[0x70] & 0x01;
-    uint8_t                    b6bit_lin = ramdac->indexed_data[0x07] & 0x80;
-    uint8_t                    temp;
+    const ibm_rgb528_ramdac_t *ramdac = (ibm_rgb528_ramdac_t *) svga->ramdac;
+    uint32_t                  *p      = ibm_rgb528_start_line(svga);
+    ibm_rgb528_line_t          line;
 
-    if (((svga->displine + svga->y_add) < 0) ||
-        (svga->monitor->target_buffer == NULL) ||
-        (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
+    if (p == NULL)
         return;
 
-    if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->changedvram[(svga->memaddr >> 12) + 2] || svga->fullchange) {
-        p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
+    ibm_rgb528_init_line(&line, svga, 32, (ramdac->indexed_data[0x70] & 0x01) ? 8 : 4);
+    line.swap_rb = ramdac->indexed_data[0x72] & 0x80;
+    if (ramdac->indexed_data[0x0e] & 0x04)
+        line.invert = 0x01000000;
 
-        if (svga->firstline_draw == 2000)
-            svga->firstline_draw = svga->displine;
-        svga->lastline_draw = svga->displine;
+    switch (ramdac->indexed_data[0x0e] & 0x03) {
+        case 0x00:
+            line.convert = ibm_rgb528_convert_32bpp;
+            break;
+        case 0x01:
+            line.convert = ibm_rgb528_convert_32bpp_mixed;
+            break;
 
-        for (int x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-            if (vram_size == 3) {
-                if (!(x & 3)) {
-                    dat64  = *(uint64_t *) (&svga->vram[svga->memaddr]);
-                    dat642 = *(uint64_t *) (&svga->vram[svga->memaddr + 8]);
-                    if (swap_word) {
-                        dat64  = (dat64 << 32ULL) | (dat64 >> 32ULL);
-                        dat642 = (dat642 << 32ULL) | (dat642 >> 32ULL);
-                    }
-                }
-                dat = (((x & 2) ? dat642 : dat64) >> ((x & 1ULL) << 5ULL)) & 0xffffffff;
-            } else if (vram_size == 1) {
-                if (!(x & 1)) {
-                    dat64 = *(uint64_t *) (&svga->vram[svga->memaddr]);
-                    if (swap_word)
-                        dat64 = (dat64 << 32ULL) | (dat64 >> 32ULL);
-                }
-                dat = (dat64 >> ((x & 1ULL) << 5ULL)) & 0xffffffff;
-            } else
-                dat = *(uint32_t *) (&svga->vram[svga->memaddr]);
-            dat_ex = (ibm_rgb528_pixel32_t *) &dat;
-            if (swaprb) {
-                temp      = dat_ex->r;
-                dat_ex->r = dat_ex->b;
-                dat_ex->b = temp;
-            }
-            if ((b32_dcol < 0x03) && by32_pol)
-                dat ^= 0x01000000;
-            if ((b32_dcol == 0x00) || ((b32_dcol == 0x01) && !(dat & 0x01000000))) {
-                dat_ex->a = 0x00;
-                dat_ex->r = ramdac->palettes[0][dat_ex->r];
-                dat_ex->g = ramdac->palettes[1][dat_ex->g];
-                dat_ex->b = ramdac->palettes[2][dat_ex->b];
-                if ((svga->ramdac_type != RAMDAC_8BIT) && !b6bit_lin) {
-                    dat_ex->r |= ((dat_ex->r & 0xc0) >> 6);
-                    dat_ex->g |= ((dat_ex->g & 0xc0) >> 6);
-                    dat_ex->b |= ((dat_ex->b & 0xc0) >> 6);
-                }
-            }
-            if (svga->lowres) {
-                p[x << 1] = p[(x << 1) + 1] = dat_ex->pixel & 0xffffff;
-            } else
-                p[x] = dat_ex->pixel & 0xffffff;
-
-            if ((vram_size == 3) && ((x & 3) == 3))
-                svga->memaddr = (svga->memaddr + 16) & svga->vram_display_mask;
-            else if ((vram_size == 1) && ((x & 1) == 1))
-                svga->memaddr = (svga->memaddr + 8) & svga->vram_display_mask;
-            else if (!vram_size)
-                svga->memaddr = (svga->memaddr + 4) & svga->vram_display_mask;
-        }
+        default:
+            line.convert = ibm_rgb528_convert_32bpp_direct;
+            break;
     }
+
+    ibm_rgb528_draw_line(svga, p, &line);
 }
 
 /* Bits per pixel of the VRAM pixel port format, 0 when the VGA port is selected. */

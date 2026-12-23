@@ -234,6 +234,7 @@ typedef struct athena_dwg_t {
     uint32_t sgn;
     uint32_t len;
     int32_t  ar[7];
+    uint32_t spage; /* AR3 bits 26:24, source address bits 26:24 */
     uint32_t pitch;
     uint32_t ydst;
     int32_t  ydst_lin;
@@ -1653,7 +1654,11 @@ athena_draw_bitblt(athena_t *athena)
                 switch (bltmod) {
                     case DWG_BMONO:
                         {
-                            uint32_t s   = (uint32_t) src & 0xffffff;
+                            /* A 27-bit bit address: spage supplies bits 26:24,
+                               which a 4 MB board needs above 2 MB (the text
+                               cache at 1024x768 32bpp). ALU updates of AR3
+                               leave spage alone. */
+                            uint32_t s   = ((uint32_t) src & 0xffffff) | (dw->spage << 24);
                             int      bit = (athena->svga.vram[(s >> 3) & athena->vram_mask] >> (s & 7)) & 1;
 
                             if (bit || !transc)
@@ -2024,20 +2029,23 @@ athena_start(athena_t *athena)
     }
 }
 
-/* YDST holds a line number: the chip scales it by the PITCH and adds the
-   YDSTORG in force when the engine starts, so a PITCH or YDSTORG written
-   after YDST still applies. The NT 3.5x/4.0 MGA.DLL relies on this when it
-   loads a colour brush into its off-screen cache: it writes YDST with the
-   cache line (in units of a 32-pixel pitch) and only then PITCH = 32 with
-   GO to start the ILOAD. */
+/* YDST holds a 24-bit signed coordinate (ydst<23:0>); XYSTRT sign-extends
+   a 16-bit y into it. The chip scales YDST by the PITCH and adds the YDSTORG
+   in force when the engine starts, so a PITCH or YDSTORG written after YDST
+   still applies. The NT 3.5x/4.0 MGA.DLL relies on both when it loads a
+   colour brush into its off-screen cache: it writes YDST with the cache line
+   in units of a 32-pixel pitch (0xA000..0xFFF8 at 1280x1024 on a 2 MB card)
+   and only then PITCH = 32 with GO (without ylin at 8bpp) to start the
+   ILOAD. Treating YDST as 16-bit signed turns 0xA000 into -24576 and clips
+   the write out against CYTOP. */
 static void
 athena_relin_ydst(athena_dwg_t *dw)
 {
     if (dw->pitch & 0x8000)
         /* Linear format: Y x pitch >> 5. */
-        dw->ydst_lin = (sext24(dw->ydst) << 5) + dw->ydstorg;
+        dw->ydst_lin = (int32_t) ((uint32_t) sext24(dw->ydst) << 5) + (int32_t) dw->ydstorg;
     else
-        dw->ydst_lin = (int32_t) (int16_t) dw->ydst * (int32_t) (dw->pitch & 0x1fe0) + dw->ydstorg;
+        dw->ydst_lin = (int32_t) ((uint32_t) sext24(dw->ydst) * (uint32_t) (dw->pitch & 0x1fe0)) + (int32_t) dw->ydstorg;
 }
 
 static void
@@ -2127,6 +2135,7 @@ athena_dwg_write(athena_t *athena, uint32_t addr, uint32_t val)
         case REG_AR3:
             dw->ar[3] = sext24(val);
             dw->ar[1] = dw->ar[3];
+            dw->spage = (val >> 24) & 7;
             break;
         case REG_AR4:
             dw->ar[4] = sext18(val);

@@ -456,7 +456,7 @@ sasi_attach_drives(pc98_sasi_dev_t *dev)
 
         const uint8_t  id                    = (uint8_t) dev->unit_hdd[u];
         const uint8_t  img_type              = hdd_image_get_type(id);
-        const int      native                = (img_type == HDD_IMAGE_HDI || img_type == HDD_IMAGE_NHD);
+        const int      native                = HDD_IMAGE_IS_PC98_NATIVE(img_type);
         const unsigned container_sector_size = hdd_image_get_sector_size(id);
         const unsigned image_spt             = hdd[id].spt;
         const unsigned image_heads           = hdd[id].hpc;
@@ -476,7 +476,7 @@ sasi_attach_drives(pc98_sasi_dev_t *dev)
             sasi_log("[PC98] SASI unit %u: %s, %u-byte sectors, "
                   "%u cyl / %u heads / %u sec, %u blocks%s\n",
                   u,
-                  img_type == HDD_IMAGE_NHD ? "NHD" : "HDI",
+                  (img_type == HDD_IMAGE_NHD) ? "NHD" : (img_type == HDD_IMAGE_THD) ? "THD" : (img_type == HDD_IMAGE_SLH) ? "SLH" : (img_type == HDD_IMAGE_V98) ? "Virtual98" : "HDI",
                   container_sector_size,
                   image_cylinders, image_heads, image_spt,
                   (unsigned) (hdd_image_get_last_sector(id) + 1u),

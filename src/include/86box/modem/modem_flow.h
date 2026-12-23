@@ -12,8 +12,10 @@
 
 #define MODEM_FLOW_XON  0x11
 #define MODEM_FLOW_XOFF 0x13
+/* Default queue size to stop the input at. It starts again at two thirds of it. */
 #define MODEM_FLOW_HIGH_WATER 0xc000
-#define MODEM_FLOW_LOW_WATER  0x8000
+#define MODEM_FLOW_LOW(high)  ((high) / 3 * 2)
+#define MODEM_FLOW_LOW_WATER  MODEM_FLOW_LOW(MODEM_FLOW_HIGH_WATER)
 
 enum {
     MODEM_FLOW_NONE = 0,
@@ -29,7 +31,7 @@ typedef struct modem_flow_t {
 } modem_flow_t;
 
 bool modem_flow_set_mode(modem_flow_t *flow, int mode);
-void modem_flow_update(modem_flow_t *flow, bool active, uint32_t queued);
+void modem_flow_update(modem_flow_t *flow, bool active, uint32_t queued, uint32_t high);
 bool modem_flow_receive(modem_flow_t *flow, uint8_t byte);
 bool modem_flow_can_send(const modem_flow_t *flow, bool rts);
 bool modem_flow_cts(const modem_flow_t *flow);

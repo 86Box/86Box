@@ -115,6 +115,32 @@ TEST_F(HddImage, NewRawImageHasConfiguredCapacityAndZeroFilledContents)
     EXPECT_TRUE(std::all_of(actual.begin(), actual.end(), [](uint8_t b) { return b == 0; }));
 }
 
+TEST_F(HddImage, DvdRamSlotAbove255DoesNotAliasFirstDisk)
+{
+    constexpr int slot = HDD_DVDRAM_SLOT(80);
+    const auto filename = (directory / "disc.dvdram").string();
+    ASSERT_LT(filename.size(), sizeof(hdd[slot].fn));
+    std::memcpy(hdd[slot].fn, filename.c_str(), filename.size() + 1);
+    hdd[slot].spt = 4;
+    hdd[slot].hpc = 1;
+    hdd[slot].tracks = 8;
+
+    ASSERT_EQ(hdd_image_load(0), 1);
+    ASSERT_EQ(hdd_image_load(slot), 1);
+    EXPECT_EQ(hdd_image_get_last_sector(slot), 31u);
+    auto data = pattern(2048);
+    std::vector<uint8_t> buffer(data.size());
+    EXPECT_EQ(hdd_image_write(slot, 0, 4, data.data()), 0);
+    EXPECT_EQ(hdd_image_read(slot, 0, 4, buffer.data()), 0);
+    EXPECT_EQ(buffer, data);
+    hdd_image_close(slot);
+
+    EXPECT_TRUE(hdd_image_is_loaded(0));
+    EXPECT_EQ(hdd_image_get_last_sector(0), 4 * 4 * 17 - 1u);
+    EXPECT_EQ(hdd_image_read(0, 0, 4, buffer.data()), 0);
+    EXPECT_TRUE(std::all_of(buffer.begin(), buffer.end(), [](uint8_t b) { return b == 0; }));
+}
+
 // Every allocation mode gives the full size with a zero-filled data area
 // after the header; a sparse image on Windows carries the sparse attribute.
 static void
@@ -657,4 +683,156 @@ fatal(const char *format, ...)
     va_end(args);
     std::abort();
 }
+}
+
+namespace {
+
+// Write a PC-98 container: header bytes, then data_bytes of patterned data.
+void
+write_pc98_image(const std::filesystem::path &path, const std::vector<uint8_t> &header, size_t data_bytes)
+{
+    std::ofstream out(path, std::ios::binary);
+    out.write(reinterpret_cast<const char *>(header.data()), static_cast<std::streamsize>(header.size()));
+    for (size_t i = 0; i < data_bytes; ++i)
+        out.put(static_cast<char>((i / 256) & 0xff));
+}
+
+void
+put16(std::vector<uint8_t> &h, size_t off, uint32_t v)
+{
+    h[off]     = static_cast<uint8_t>(v);
+    h[off + 1] = static_cast<uint8_t>(v >> 8);
+}
+
+void
+put32(std::vector<uint8_t> &h, size_t off, uint32_t v)
+{
+    put16(h, off, v & 0xffff);
+    put16(h, off + 2, v >> 16);
+}
+
+} // namespace
+
+TEST_F(HddImage, ThdProbeAndSasiLoad)
+{
+    const auto path = directory / "disk.thd";
+    const auto str  = path.string();
+
+    std::vector<uint8_t> hdr(0x100, 0);
+    put16(hdr, 0, 153); // 5 MB: 153 cylinders, 8 heads fixed, 33 x 256
+    write_pc98_image(path, hdr, 153u * 8u * 33u * 256u);
+
+    hdd_image_info_t info = {};
+    ASSERT_EQ(hdd_image_probe(str.c_str(), &info), HDD_IMAGE_OK);
+    EXPECT_EQ(info.type, HDD_IMAGE_THD);
+    EXPECT_EQ(info.base, 0x100u);
+    EXPECT_EQ(info.sector_size, 256u);
+    EXPECT_EQ(info.cylinders, 153u);
+    EXPECT_EQ(info.heads, 8u);
+    EXPECT_EQ(info.spt, 33u);
+
+    std::memcpy(hdd[0].fn, str.c_str(), str.size() + 1);
+    hdd[0].bus_type = HDD_BUS_SASI;
+    ASSERT_EQ(hdd_image_load(0), 1);
+    EXPECT_EQ(hdd_image_get_type(0), HDD_IMAGE_THD);
+    EXPECT_EQ(hdd_image_get_last_sector(0), 153u * 8u * 33u - 1u);
+
+    std::vector<uint8_t> buf(256, 0);
+    ASSERT_EQ(hdd_image_read(0, 5, 1, buf.data()), 0);
+    EXPECT_EQ(buf[0], 5u); // sector 5 starts right after the header
+
+    std::vector<uint8_t> wr(256, 0xa5);
+    ASSERT_EQ(hdd_image_write(0, 7, 1, wr.data()), 0);
+    ASSERT_EQ(hdd_image_read(0, 7, 1, buf.data()), 0);
+    EXPECT_EQ(buf, wr);
+    hdd_image_close(0);
+
+    // A truncated image is refused.
+    std::filesystem::resize_file(path, 0x100 + 1000);
+    EXPECT_EQ(hdd_image_probe(str.c_str(), &info), HDD_IMAGE_ERR_TRUNCATED);
+}
+
+TEST_F(HddImage, SlhProbe)
+{
+    const auto path = directory / "disk.slh";
+    const auto str  = path.string();
+
+    std::vector<uint8_t> hdr(0x200, 0);
+    std::memcpy(hdr.data(), "HDIM", 4);
+    put32(hdr, 0x0c, 512); // sector size
+    put32(hdr, 0x10, 20);  // cylinders
+    put32(hdr, 0x14, 4);   // heads
+    put32(hdr, 0x18, 17);  // sectors
+    write_pc98_image(path, hdr, 20u * 4u * 17u * 512u);
+
+    hdd_image_info_t info = {};
+    ASSERT_EQ(hdd_image_probe(str.c_str(), &info), HDD_IMAGE_OK);
+    EXPECT_EQ(info.type, HDD_IMAGE_SLH);
+    EXPECT_EQ(info.base, 0x200u);
+    EXPECT_EQ(info.sector_size, 512u);
+    EXPECT_EQ(info.cylinders, 20u);
+    EXPECT_EQ(info.heads, 4u);
+    EXPECT_EQ(info.spt, 17u);
+
+    std::memcpy(hdd[0].fn, str.c_str(), str.size() + 1);
+    hdd[0].bus_type = HDD_BUS_IDE;
+    ASSERT_EQ(hdd_image_load(0), 1);
+    EXPECT_EQ(hdd_image_get_type(0), HDD_IMAGE_SLH);
+    std::vector<uint8_t> buf(512, 0);
+    ASSERT_EQ(hdd_image_read(0, 1, 1, buf.data()), 0);
+    EXPECT_EQ(buf[0], 2u); // second 512-byte sector = 256-byte block 2
+    hdd_image_close(0);
+
+    hdr[0] = 'X';
+    write_pc98_image(path, hdr, 20u * 4u * 17u * 512u);
+    EXPECT_EQ(hdd_image_probe(str.c_str(), &info), HDD_IMAGE_ERR_UNSUPPORTED);
+}
+
+TEST_F(HddImage, Virtual98ProbeAndRawHddFallback)
+{
+    const auto path = directory / "disk.hdd";
+    const auto str  = path.string();
+
+    std::vector<uint8_t> hdr(0xdc, 0);
+    std::memcpy(hdr.data(), "VHD1.00", 7);
+    put16(hdr, 0x8e, 512); // sector size
+    hdr[0x90] = 32;        // sectors
+    hdr[0x91] = 8;         // heads
+    put16(hdr, 0x92, 10);  // cylinders
+    put32(hdr, 0x94, 10u * 8u * 32u);
+    write_pc98_image(path, hdr, 10u * 8u * 32u * 512u);
+
+    hdd_image_info_t info = {};
+    ASSERT_EQ(hdd_image_probe(str.c_str(), &info), HDD_IMAGE_OK);
+    EXPECT_EQ(info.type, HDD_IMAGE_V98);
+    EXPECT_EQ(info.base, 0xdcu);
+    EXPECT_EQ(info.sector_size, 512u);
+    EXPECT_EQ(info.cylinders, 10u);
+    EXPECT_EQ(info.heads, 8u);
+    EXPECT_EQ(info.spt, 32u);
+    EXPECT_EQ(info.size_bytes, 10ull * 8 * 32 * 512);
+
+    std::memcpy(hdd[0].fn, str.c_str(), str.size() + 1);
+    hdd[0].bus_type = HDD_BUS_SCSI;
+    ASSERT_EQ(hdd_image_load(0), 1);
+    EXPECT_EQ(hdd_image_get_type(0), HDD_IMAGE_V98);
+    EXPECT_EQ(hdd_image_get_last_sector(0), 10u * 8u * 32u - 1u);
+    hdd_image_close(0);
+
+    // A shorter total-sector count than the geometry ends the image there.
+    put32(hdr, 0x94, 2000);
+    write_pc98_image(path, hdr, 2000u * 512u);
+    ASSERT_EQ(hdd_image_probe(str.c_str(), &info), HDD_IMAGE_OK);
+    EXPECT_EQ(info.size_bytes, 2000ull * 512);
+
+    // Without the signature, .hdd stays a raw image.
+    const auto raw_path = directory / "raw.hdd";
+    const auto raw_str  = raw_path.string();
+    {
+        std::ofstream out(raw_path, std::ios::binary);
+        std::vector<char> zeros(4 * 17 * 512 * 4, 0);
+        out.write(zeros.data(), static_cast<std::streamsize>(zeros.size()));
+    }
+    ASSERT_EQ(hdd_image_probe(raw_str.c_str(), &info), HDD_IMAGE_OK);
+    EXPECT_EQ(info.type, HDD_IMAGE_RAW);
 }

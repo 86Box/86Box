@@ -49,8 +49,9 @@ extern int             usb_msd_get_from_internal_name(const char *s);
 extern void            usb_msd_hard_reset(void);
 /* USB ports, as the status bar shows them: the root ports of every
    controller the chipset has wired up, numbered "1", "2", ... in
-   controller order, then the ports of a hub, "<its root port>.<n>". The
-   GUI reads a copy, which the emulation thread keeps current. */
+   controller order, each followed by the ports of the hub on it,
+   "<its root port>.<n>". The GUI reads a copy, which the emulation thread
+   keeps current. */
 #define USB_PORTS_MAX     24
 /* Room for "%i.%i" with any two ints, so the compiler can see that a
    label always fits; the labels in use are much shorter. */
@@ -164,12 +165,13 @@ extern int             usb_card_has_bus(int mch);
 extern void            usb_card_reset(void);
 
 /* Hot plug. Each USB device kind the machine can have (hub, mouse, tablet,
-   keyboard, speaker, mass storage) has one slot. The user plugs and
-   unplugs a device from the GUI thread with usb_slot_want(); the change is
-   made on the emulation thread by usb_hotplug_process(), which runs
-   between CPU slices, so no controller or device state is ever touched
-   from the GUI. What the user wants is kept in the config. */
-#define USB_SLOTS 6
+   keyboard, speaker, mass storage) has one slot, and each game pad has its
+   own slot, since a second real pad would go in a port of its own. The user
+   plugs and unplugs a device from the GUI thread with usb_slot_want(); the
+   change is made on the emulation thread by usb_hotplug_process(), which
+   runs between CPU slices, so no controller or device state is ever
+   touched from the GUI. What the user wants is kept in the config. */
+#define USB_SLOTS 8
 
 extern const char     *usb_slot_internal_name(int slot);
 /* The device that holds the slot, NULL when the machine has none. */

@@ -67,12 +67,10 @@
 #define PC98_118_ROM_SIZE 0x4000
 #define PC98_118_ROM_ADDR 0x000cc000u
 
-/* Fixed non-PnP port window.  With a PC-9801-86 in the same machine the
- * board moves its Sound ID to B460h and its OPN window to 288h, exactly as
- * the real hardware's strapping does. */
+/* Power-up port assignments for the non-PnP board.  Relocation is done by
+ * guest software through the WSS configuration registers or through PnP. */
 #define PC98_118_WSS_BASE  0x0f40u
 #define PC98_118_ID_BASE   0x00a460u
-#define PC98_118_ID86_BASE 0x00b460u
 #define PC98_118_FW_SIZE   0x10000u
 
 static const char *const pc98_118_rom_sound_bios[] = {
@@ -933,7 +931,9 @@ pc98_118_init(UNUSED(const device_t *info))
     dev->dma_channels = dev->group == 5 ? device_get_config_int("dma_channels") : 2;
     dev->irq     = pc98_118_fm_irq_table[device_get_config_int("fm_irq") & 3];
     dev->initial_irq = dev->irq;
-    dev->pcm_irq = pc98_118_pcm_irq[device_get_config_int("pcm_irq") & 3];
+    /* With PnP enabled, the legacy jumpers are ignored and the guest
+     * selects the codec interrupt through the real resource ROM. */
+    dev->pcm_irq = dev->pnp ? 0 : pc98_118_pcm_irq[device_get_config_int("pcm_irq") & 3];
     dev->dma     = 0; /* Reconfigured by the guest through F40h. */
 
     dev->midi_irq_sel  = 0; /* Reconfigured through 148Eh index 21h. */
@@ -944,11 +944,12 @@ pc98_118_init(UNUSED(const device_t *info))
     dev->midi_change_allowed = 1;
     dev->receive_input = device_get_config_int("receive_input");
     dev->midi_irq_enabled = device_get_config_int("midi_irq_enable");
-    dev->id_port       = device_get_config_int("shared86") ? PC98_118_ID86_BASE : PC98_118_ID_BASE;
-    dev->opn_base      = device_get_config_int("shared86") ? 0x0288u : 0x0188u;
+    const uint16_t resources[8] = { 0x480, 0x1480, 0x0188, PC98_118_ID_BASE,
+                                  0xc24, 0xc2b, 0xc2d, 0xf40 };
+    /* PnP installs the resources assigned by the guest from the option ROM. */
+    dev->id_port       = PC98_118_ID_BASE;
+    dev->opn_base      = 0x0188u;
 
-    const uint16_t resources[8] = { 0x480, 0x1480, dev->opn_base,
-                                  dev->id_port, 0xc24, 0xc2b, 0xc2d, 0xf40 };
     memcpy(dev->resource, resources, sizeof(resources));
     memcpy(dev->initial_resource, resources, sizeof(resources));
     dev->opl_base = 0x1488;
@@ -1203,7 +1204,7 @@ static const device_config_t pc98_118_config[] = {
         .type = CONFIG_BINARY, .default_int = 0
     },
     {
-        .name = "host_group", .description = "Host machine group (SW2/SW3/SW11)",
+        .name = "host_group", .description = "Machine group (SW2/SW3/SW11)",
         .type = CONFIG_SELECTION, .default_int = 5,
         .selection = {
             { .description = "Group 1 (built-in FM and WSS)", .value = 1 },
@@ -1265,7 +1266,7 @@ static const device_config_t pc98_118_config[] = {
         .name           = "receive_input",
         .description    = "Receive MIDI input",
         .type           = CONFIG_BINARY,
-        .default_int    = 0
+        .default_int    = 1
     },
     {
         .name           = "gameport",
@@ -1273,17 +1274,6 @@ static const device_config_t pc98_118_config[] = {
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 1,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "shared86",
-        .description    = "Coexist with a PC-9801-86 (Sound ID B460h, OPN 288h)",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = { { 0 } },

@@ -30,7 +30,7 @@ int                   frames;
 static int            vx_roms, da_roms, bx4_roms, ap2_roms, font_roms = 1;
 static unsigned       vrtc_raises;
 static int            timer_patch_option;
-static int            continuous_vrtc_option;
+static int            onboard_sound = 1;
 static unsigned       timer_patch_errors;
 static int            wab_option, wab_selected;
 static int            internal_sound_enabled;
@@ -106,8 +106,8 @@ device_get_config_int(const char *name)
 int
 machine_get_config_int(char *name)
 {
-    if (!strcmp(name, "continuous_vrtc"))
-        return continuous_vrtc_option;
+    if (!strcmp(name, "onboard_sound"))
+        return onboard_sound;
     return !strcmp(name, "skip_timer_checks") && timer_patch_option;
 }
 int
@@ -354,6 +354,7 @@ test_model(const device_t *dev, unsigned aliases, unsigned seed)
     pc98_86box_t *d = open_video(dev);
     if (!d)
         return;
+    CHECK(bus_readb(0xa3fee) == (dev == &pc9801da_video_device ? 0x08 : 0x00));
     const unsigned initial_vrtc = vrtc_raises;
     pc98_begin_vsync(d);
     CHECK(vrtc_raises == initial_vrtc + 1); /* One request after power-on. */
@@ -710,6 +711,54 @@ test_gdc_clock_domains(void)
 }
 
 static void
+test_gdc_pram_burst(void)
+{
+    pc98_86box_t  *d         = new_video_core();
+    const uint64_t saved_tsc = tsc, saved_usec = TIMER_USEC;
+    TIMER_USEC = 21ULL << 32;
+    tsc        = 0;
+    setup_clock_test(d);
+
+    /* Policenauts ends a screen shake with two sets of indexed PRAM writes.
+     * Both repeat the last byte. Losing the second SAD low byte leaves 0040h. */
+    static const uint8_t scroll[][8] = {
+        { 0x40, 0x01, 0x80, 0x18, 0, 0, 0x80, 0 },
+        { 0x00, 0x00, 0x00, 0x19, 0, 0, 0x00, 0 }
+    };
+    for (unsigned i = 0; i < 2; i++) {
+        for (unsigned j = 0; j < 9; j++) {
+            unsigned addr = j < 8 ? j : 7;
+            pc98_outb(0xa2, 0x70 + addr, d);
+            tsc += 30;
+            pc98_outb(0xa0, scroll[i][addr], d);
+            tsc += 30;
+        }
+    }
+    tsc += 2000;
+    pc98_gdc_sync(d);
+    upd7220_partition_t area;
+    upd7220_get_graphics_partition(&d->core.graph_gdc, 0, &area);
+    CHECK(area.sad == 0 && area.len == 400);
+
+    /* The two chips can accept commands independently. Their data ports
+     * share the respective command port's recovery time. */
+    uint64_t start = tsc;
+    uint64_t text  = pc98_gdc_deadline(d, 0, 4);
+    uint64_t graph = pc98_gdc_deadline(d, 1, 4);
+    pc98_outb(0xa2, 0x70, d);
+    pc98_outb(0x62, 0x70, d);
+    CHECK(tsc == start);
+    pc98_outb(0x60, 0, d);
+    CHECK(tsc == start + text);
+    pc98_outb(0xa0, 0, d);
+    CHECK(tsc == start + graph);
+
+    free_video_core(d);
+    tsc        = saved_tsc;
+    TIMER_USEC = saved_usec;
+}
+
+static void
 test_gdc_vertical_blank_status(void)
 {
     pc98_86box_t *d     = new_video_core();
@@ -749,6 +798,23 @@ test_gdc_vertical_blank_status(void)
     d->raster_line  = 9;
     d->raster_phase = 4;
     pc98_scan_tick(d); /* Back porch keeps blanking after VSYNC falls. */
+    CHECK((pc98_video_in8(&d->core, 0x60) & status_bits) == UPD7220_SR_HBLANK);
+
+    /* Zero vertical fields give 64 + 1024 + 64 + 32 raster lines. */
+    const uint8_t maximum[] = { 0x20, 0x4e, 0x07, 0x1c, 0x09, 0x80, 0, 0 };
+    pc98_video_out8(&d->core, 0x62, 0x0e);
+    for (unsigned i = 0; i < sizeof(maximum); i++)
+        pc98_video_out8(&d->core, 0x60, maximum[i]);
+    upd7220_advance(&d->core.text_gdc, 64);
+    pc98_update_layout(d);
+    d->raster_line  = 1151;
+    d->raster_phase = 4;
+    pc98_scan_tick(d);
+    CHECK((pc98_video_in8(&d->core, 0x60) & status_bits) == status_bits);
+    d->raster_line  = 1183;
+    d->raster_phase = 4;
+    pc98_scan_tick(d);
+    CHECK(d->raster_line == 0);
     CHECK((pc98_video_in8(&d->core, 0x60) & status_bits) == UPD7220_SR_HBLANK);
 
     pc98_active = saved;
@@ -793,6 +859,7 @@ test_vram_stock_waits_and_upgrades(void)
         selected.cpu_type      = variants[n].type;
         selected.rspeed        = variants[n].mhz * 1000000u;
         machine                = variants[n].model;
+        cpu_pc98_hooks_update();
         const int expect_waits = variants[n].waits;
         is286                  = 1;
         TIMER_USEC             = (uint64_t) variants[n].mhz << 32;
@@ -881,6 +948,7 @@ test_vram_stock_waits_and_upgrades(void)
     selected.cpu_type = CPU_286;
     selected.rspeed   = 8000000;
     machine           = 0;
+    cpu_pc98_hooks_update();
     TIMER_USEC        = 8ULL << 32;
     tsc               = 1000;
     pc98_reset(d);
@@ -900,29 +968,10 @@ test_vram_stock_waits_and_upgrades(void)
     cpu_s      = saved_cpu;
     cpu_f      = saved_family;
     machine    = saved_machine;
+    cpu_pc98_hooks_update();
     is286      = 0;
     tsc        = saved_tsc;
     TIMER_USEC = saved_usec;
-}
-
-static void
-test_continuous_vrtc(void)
-{
-    pc98_86box_t *d = open_video(&pc9801_video_device);
-    if (!d)
-        return;
-
-    pc9801_video_device.reset(d);
-    const unsigned initial_vrtc = vrtc_raises;
-    for (unsigned frame = 1; frame <= 3; frame++) {
-        pc98_begin_vsync(d);
-        CHECK(vrtc_raises == initial_vrtc + frame);
-        CHECK(pic.irr & (1u << 2));
-        pic.interrupt = 2;
-        pic_acknowledge(&pic);
-        pic_write(0, 0x20, &pic); /* No write to 64h. */
-    }
-    pc9801_video_device.close(d);
 }
 
 static void
@@ -1006,6 +1055,13 @@ test_ap2_sound_bios(void)
     pc98_86box_t *d = open_video(&pc9821ap2_video_device);
     if (!d)
         return;
+
+    CHECK(bus_readb(0xa3fee) == 0x08);
+    io_out(0x68, 0x0d);
+    bus_writeb(0xa3fee, 0x00);
+    io_out(0x68, 0x0c);
+    pc9821ap2_video_device.reset(d);
+    CHECK(bus_readb(0xa3fee) == 0x00);
 
     /* SETUP writes the inverted sound setting at CG 5620h, line 4. */
     CHECK(!internal_sound_enabled && !mapping_at(0xcc000));
@@ -1246,6 +1302,13 @@ main(void)
     is386        = 1;
     cpu_16bitbus = 0;
     test_model(&pc9801da_video_device, 3, 3);
+    onboard_sound = 0;
+    pc98_86box_t *da = open_video(&pc9801da_video_device);
+    if (da) {
+        CHECK(bus_readb(0xa3fee) == 0x00);
+        pc9801da_video_device.close(da);
+    }
+    onboard_sound = 1;
     timer_patch_option = 1;
     video_bus_reset();
     CHECK(pc9801da_video_device.init(&pc9801da_video_device) == NULL);
@@ -1255,16 +1318,14 @@ main(void)
     is386        = 0;
     bx4_roms = 1;
     CHECK(pc9801bx4_video_device.available());
-    continuous_vrtc_option = 1;
     test_model(&pc9801bx4_video_device, 3, 14);
     CHECK(timer_patch_errors == 1); /* The DA timer patch does not affect the BX4. */
     timer_patch_option = 0;
-    test_continuous_vrtc();
-    continuous_vrtc_option = 0;
     test_text_partitions();
     test_raster_page_switch();
     test_pic_special_fully_nested_mode();
     test_gdc_clock_domains();
+    test_gdc_pram_burst();
     test_gdc_vertical_blank_status();
     test_vram_stock_waits_and_upgrades();
     test_ap2_backup_ram();

@@ -258,6 +258,13 @@ Preferences::languageIdToCode(int id)
     return languages[id].first;
 }
 
+QString
+Preferences::labelColon()
+{
+    const QString code = languageIdToCode(lang_id);
+    return (code == "system" ? sys_lang : code).startsWith("fr") ? " :" : ":";
+}
+
 void
 Preferences::getSysLang(QObject *parent)
 {

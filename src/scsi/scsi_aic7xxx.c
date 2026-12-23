@@ -901,6 +901,7 @@ typedef struct aic_cell_t {
     uint8_t simode1;
     uint8_t selid;
     uint8_t scsitest;
+    uint8_t phase_miss;
 } aic_cell_t;
 
 typedef struct aic7xxx_t {
@@ -953,6 +954,7 @@ typedef struct aic7xxx_t {
     uint32_t stcnt;
     uint8_t  sstat0; /* latched: SELDO SELDI SELINGO */
     uint8_t  sstat1; /* latched: SELTO SCSIRSTI BUSFREE PHASECHG */
+    uint8_t  phase_miss; /* SCSISIGO's phase differs from the bus's, for PHASECHG's edge */
     uint8_t  simode0;
     uint8_t  simode1;
     uint32_t shaddr;
@@ -1605,6 +1607,7 @@ aic_cell_swap(aic7xxx_t *dev, uint8_t ch)
     out->simode1  = dev->simode1;
     out->selid    = dev->selid;
     out->scsitest = dev->scsitest;
+    out->phase_miss = dev->phase_miss;
 
     dev->scsiseq  = in->scsiseq;
     dev->sxfrctl0 = in->sxfrctl0;
@@ -1618,6 +1621,7 @@ aic_cell_swap(aic7xxx_t *dev, uint8_t ch)
     dev->simode1  = in->simode1;
     dev->selid    = in->selid;
     dev->scsitest = in->scsitest;
+    dev->phase_miss = in->phase_miss;
 
     dev->cell_live = ch;
 
@@ -1761,6 +1765,7 @@ static void
 aic_bus_changed(aic7xxx_t *dev)
 {
     uint8_t phase;
+    uint8_t miss;
     /* Only from the channel it is on. The other cell has its own REQ and
        its own phase, and while the file is switched away from this
        connection none of it is readable. */
@@ -1775,6 +1780,23 @@ aic_bus_changed(aic7xxx_t *dev)
         dev->sstat1 |= REQINIT;
     else if (!req)
         dev->sstat1 &= ~REQINIT;
+
+    /* PHASECHG is the same comparison without REQ: it latches when the
+       phase on the bus stops being the one SCSISIGO expects, whether or
+       not a target is asking for anything. PHASEMIS, below, is the one
+       that waits for REQ. Adaptec's v3.03 AIC78U2.SYS depends on that
+       difference. With the bus free it writes SCSISIGO 00h and then 40h,
+       an I/O phase nothing is driving, and spins on SSTAT1 until PHASECHG
+       comes up. The loop has no way out, so a PHASECHG that also needed
+       REQ hung Windows NT 4.0 at its boot screen. Only the edge latches,
+       or CLRPHASECHG would be undone by the mismatch still standing. A
+       channel with no bus behind it shows its strapped pins, not a phase,
+       and is left out. */
+    phase = (dev->bus_state == BUS_BUSY) ? dev->tgt_phase : 0;
+    miss  = !aic_strap_pins(dev, dev->cell_live) && ((dev->scsisigo & PHASE_MASK) != phase);
+    if (miss && !dev->phase_miss)
+        aic_set_sstat1(dev, PHASECHG);
+    dev->phase_miss = miss;
 
     if (dev->sstat1 & REQINIT) {
         phase = dev->tgt_phase;
@@ -1829,7 +1851,8 @@ aic_bus_free(aic7xxx_t *dev)
         dev->scsisigo = 0;
         dev->sstat0 &= ~(SELDO | SELDI);
     } else {
-        dev->cell_save[dev->cur_ch].scsisigo = 0;
+        dev->cell_save[dev->cur_ch].scsisigo   = 0;
+        dev->cell_save[dev->cur_ch].phase_miss = 0;
         dev->cell_save[dev->cur_ch].sstat0 &= (uint8_t) ~(SELDO | SELDI);
     }
     dev->msgin_len = dev->msgin_pos = 0;
@@ -5833,6 +5856,7 @@ aic_chip_reset(aic7xxx_t *dev)
 
     dev->scsiseq = dev->sxfrctl0 = dev->sxfrctl1 = 0;
     dev->scsisigo = dev->scsirate = 0;
+    dev->phase_miss                = 0;
     if (dev->chip->ultra2) {
         /* SCSIID at 05h is the sync offset here, and the target ID and
            our own moved to 0Fh. */
