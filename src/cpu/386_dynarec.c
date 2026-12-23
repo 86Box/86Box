@@ -783,8 +783,8 @@ exec386_dynarec_dyn(const int dbg)
 {
     uint32_t start_pc  = 0;
     uint32_t phys_addr = get_phys(cs + cpu_state.pc);
-    int      hash      = HASH(phys_addr);
-    codeblock_t *block = &codeblock[codeblock_hash[hash]];
+    int      hash;
+    codeblock_t *block;
     int valid_block = 0;
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     /* Only a path that ends in compiled code sets it again. */
@@ -810,6 +810,9 @@ exec386_dynarec_dyn(const int dbg)
     uint16_t fpu_status = ((cpu_state.npxc & 0x300) ? 0 : CPU_STATUS_FPU_PC24) | ((cpu_state.npxc & 0xc00) ? CPU_STATUS_FPU_RC_NZ : 0);
     if ((cpu_cur_status & (CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ)) != fpu_status)
         cpu_cur_status = (cpu_cur_status & ~(CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ)) | fpu_status;
+
+    hash  = BLOCK_HASH(phys_addr, cpu_cur_status);
+    block = &codeblock[codeblock_hash[hash]];
 
     if (!cpu_state.abrt)
     {
