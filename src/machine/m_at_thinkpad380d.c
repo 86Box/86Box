@@ -860,7 +860,8 @@ tp380d_vpd_generate(void)
         rom[TP380D_VPD_DATA + i] = tp380d_vpd_char(unit_fmt[i] == 'L');
     for (int i = 0; i < 11; i++)
         rom[TP380D_VPD_DATA + 7 + i] = tp380d_vpd_char(board_fmt[i] == 'L');
-    memcpy(&rom[TP380D_VPD_DATA + 18], "26353AU", 7);
+    memcpy(&rom[TP380D_VPD_DATA + 18],
+           (cpu_s->rspeed == 166666666) ? "26356AU" : "26353AU", 7);
 
     for (uint32_t i = TP380D_VPD_ID; i < TP380D_VPD_SUM; i++)
         sum += rom[i];

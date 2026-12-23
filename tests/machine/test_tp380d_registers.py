@@ -64,12 +64,14 @@ mouse_type = trackpoint
 class Machine:
     """One held tp380d process and its automation socket."""
 
-    def __init__(self, *, fn_keys=False, mouse="trackpoint", reuse=None):
+    def __init__(self, *, fn_keys=False, mouse="trackpoint", cpu_speed=150000000, reuse=None):
         os.makedirs(WORK, exist_ok=True)
         self.dir = reuse or tempfile.mkdtemp(prefix="tp380d-test-", dir=WORK)
         if reuse is None:
+            cfg = CONFIG.replace("mouse_type = trackpoint", "mouse_type = " + mouse)
+            cfg = cfg.replace("cpu_speed = 150000000", "cpu_speed = %d" % cpu_speed)
             with open(os.path.join(self.dir, "86box.cfg"), "w") as f:
-                f.write(CONFIG.replace("mouse_type = trackpoint", "mouse_type = " + mouse))
+                f.write(cfg)
                 if fn_keys:
                     f.write("\n[IBM ThinkPad 380D]\nfn_keys = 1\n")
         sock = os.path.join(self.dir, "control.sock")
@@ -664,6 +666,18 @@ class VitalProductData(unittest.TestCase):
         self.assertRegex(unit.decode(), r"^[0-9]{2}[A-Z]{2}[0-9]{3}$")
         self.assertRegex(board.decode(), r"^[0-9][A-Z]{4}[0-9]{4}[A-Z]{2}$")
         self.assertEqual(model, b"26353AU")
+        self.assertEqual(sum(rec[0x0D:0x30]) & 0xFF, 0)
+
+    def test_380ed_model_at_166mhz(self):
+        m = Machine(cpu_speed=166666666)
+        self.addCleanup(m.close)
+        rec = self.vpd(m)
+        self.assertEqual(rec[0x02:0x0D], b"VPD0RESERVE")
+        self.assertEqual(rec[0x0D:0x15], b"I1ET49WW")
+        unit, board, model = rec[0x16:0x1D], rec[0x1D:0x28], rec[0x28:0x2F]
+        self.assertRegex(unit.decode(), r"^[0-9]{2}[A-Z]{2}[0-9]{3}$")
+        self.assertRegex(board.decode(), r"^[0-9][A-Z]{4}[0-9]{4}[A-Z]{2}$")
+        self.assertEqual(model, b"26356AU")
         self.assertEqual(sum(rec[0x0D:0x30]) & 0xFF, 0)
 
     def test_each_vm_has_its_own_numbers(self):
