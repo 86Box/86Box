@@ -48,6 +48,7 @@ typedef struct pc98_dma_t    pc98_dma_t;
 typedef struct pc98_fdc_t    pc98_fdc_t;
 typedef struct pc98_kbd_t    pc98_kbd_t;
 typedef struct pc98_lpt_t    pc98_lpt_t;
+typedef struct pc98_mbcfg_t  pc98_mbcfg_t;
 typedef struct pc98_mouse_t  pc98_mouse_t;
 typedef struct pc98_pit_t    pc98_pit_t;
 typedef struct pc98_rtc_t    pc98_rtc_t;
@@ -85,6 +86,7 @@ extern const device_t mouse_pc98_device;
 extern const device_t pc98_artic_device;
 extern const device_t pc98_dma_device;
 extern const device_t pc98_fdc_interface_device;
+extern const device_t pc98_mbcfg_device;
 extern const device_t pc98_pit_device;
 extern const device_t pc98_rtc_device;
 extern const device_t serial_pc98_device;
@@ -107,6 +109,10 @@ void     pc98_pit_set_serial(pc98_pit_t *pit, pc98_serial_t *serial);
  * calendar interrupt enable (B1h bit 0), on at reset. */
 uint8_t pc98_rtc_data_out(const pc98_rtc_t *rtc);
 void    pc98_rtc_set_cal_enabled(pc98_rtc_t *rtc, int enabled);
+
+/* The devices the motherboard configurator switches on and off, besides the 2nd
+ * CCU, which it adds itself. */
+void pc98_mbcfg_attach(pc98_mbcfg_t *mbcfg, pc98_fdc_t *fdc, pc98_serial_t *serial, pc98_rtc_t *rtc);
 
 /* SW3-1 and SW3-2 (bits 0 and 1 of dsw3), and the motherboard configurator's
  * enable (21h bit 0), on at reset. */

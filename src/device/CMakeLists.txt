@@ -95,6 +95,7 @@ add_library(dev OBJECT
     pc98_board.c
     pc98_bx4_xe10.c
     pc98_dma.c
+    pc98_mbcfg.c
     pc98_ppi.c
     pc98_ppi8255.c
     pc98_rtc.c

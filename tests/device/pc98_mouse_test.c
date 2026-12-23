@@ -3,6 +3,7 @@
 #include "../../src/device/pc98_bx4_xe10.c"
 #include <86box/dma.h>
 #include <86box/lpt.h>
+#include "../../src/device/pc98_mbcfg.c"
 #include "../../src/device/serial_pc98.c"
 #include "../../src/device/pc98_timer.c"
 #include "../../src/device/keyboard_pc98x1.c"
@@ -82,9 +83,32 @@ timer_stop(pc_timer_t *timer)
     timer_disable(timer);
 }
 
+/* The configurator's 2nd CCU, of which only the mapping matters here. */
+const device_t  ns16550_device = { .name = "Test UART" };
+static serial_t ccu2_uart;
+static uint16_t ccu2_addr;
+static uint8_t  ccu2_irq;
+
 void
-serial_setup(UNUSED(serial_t *dev), UNUSED(uint16_t addr), UNUSED(uint8_t irq))
+serial_setup(serial_t *dev, uint16_t addr, uint8_t irq)
 {
+    if (dev == &ccu2_uart) {
+        ccu2_addr = addr;
+        ccu2_irq  = irq;
+    }
+}
+
+void
+serial_set_next_inst(UNUSED(int ni))
+{
+}
+
+static int fdc_connected = -1;
+
+void
+pc98_fdc_set_connected(UNUSED(pc98_fdc_t *fdc), int connected)
+{
+    fdc_connected = connected;
 }
 
 int
@@ -189,6 +213,8 @@ device_add_inst(const device_t *device, int instance)
 {
     if ((device == &lpt_port_native_device) && (instance == 1))
         return native_lpt = device->init(device);
+    if ((device == &ns16550_device) && (instance == 4))
+        return &ccu2_uart;
     return NULL;
 }
 static void
@@ -996,8 +1022,14 @@ main(void)
     CHECK(io_in(0x0032) == 0xffu && !(pic.irr & (1u << 4)));
     io_out(0x0434, 0x00u);
     CHECK(io_in(0x0032) != 0xffu);
-    pc98_mbcfg_out(0x0411, 0x81u, &bx4);
-    pc98_mbcfg_out(0x0413, 0x00u, &bx4);
+    device_t mbcfg_device = pc98_mbcfg_device;
+    mbcfg_device.local    = PC98_MODEL_BX4;
+    pc98_mbcfg_t *mbcfg   = mbcfg_device.init(&mbcfg_device);
+    pc98_mbcfg_attach(mbcfg, NULL, bx4.serial, NULL);
+    CHECK(mbcfg->ccu2 == NULL);
+    io_out(0x0411, 0x81u);
+    CHECK(io_in(0x0413) == 0x01u);
+    io_out(0x0413, 0x00u);
     CHECK(io_in(0x0032) == 0xffu && !(pic.irr & (1u << 4)));
     CHECK(io_in(0x0034) == 0xffu && io_in(0x0138) == 0xffu);
     io_out(0x0434, 0x40u);
@@ -1008,6 +1040,35 @@ main(void)
     CHECK(io_in(0x0032) != 0xffu && io_in(0x0434) == 0x00u);
     CHECK(io_in(0x0138) == 0x00u && io_in(0x013a) == 0x00u && !(io_in(0x0034) & 0xb8u));
     close_serial(bx4.serial);
+    io_out(0x0411, 0x21u);
+    io_out(0x0413, 0x00u);
+    CHECK(fdc_connected == 0);
+    pc98_mbcfg_device.reset(mbcfg);
+    CHECK(io_in(0x0411) == 0x00u);
+    io_out(0x0411, 0x21u);
+    CHECK(io_in(0x0413) == 0x01u);
+    pc98_mbcfg_device.close(mbcfg);
+
+    /* The Xe10 with COM4 enabled has the 2nd CCU at 238h on IRQ 5, which 91h
+     * bit 0 switches and a reset brings back; bit 3 reads back as 0. */
+    io_bus_reset();
+    com_ports[3].enabled = 1;
+    mbcfg_device.local   = PC98_MODEL_XE10;
+    mbcfg                = mbcfg_device.init(&mbcfg_device);
+    CHECK(ccu2_addr == 0x238 && ccu2_irq == 5);
+    io_out(0x0411, 0x91u);
+    CHECK(io_in(0x0413) == 0x01u);
+    io_out(0x0413, 0x08u);
+    CHECK(io_in(0x0413) == 0x00u && ccu2_addr == 0 && ccu2_irq == 0xff);
+    pc98_mbcfg_device.reset(mbcfg);
+    CHECK(ccu2_addr == 0x238 && ccu2_irq == 5);
+    pc98_mbcfg_device.close(mbcfg);
+    io_bus_reset();
+    com_ports[3].enabled = 0;
+    ccu2_addr            = 0;
+    mbcfg                = mbcfg_device.init(&mbcfg_device);
+    CHECK(mbcfg->ccu2 == NULL && ccu2_addr == 0);
+    pc98_mbcfg_device.close(mbcfg);
 
     /* Without COM1 only the 0434h latch is left. */
     com_ports[0].enabled = 0;

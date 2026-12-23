@@ -48,37 +48,33 @@ typedef struct pc98_mb_t {
     pc98_dma_t    *dma;
     pc98_fdc_t    *fdc;
 
-    nec_pc98_t   *chipset;
-    void         *video_dev;
+    nec_pc98_t  *chipset;
+    void        *video_dev;
     pc98_video_t *video;
-    pc98_model_t  model;
-    uint8_t       sdip[24];
-    uint8_t       sdip_bank;
-    uint8_t       display_frequency;
-    uint8_t       vx_f0_mode; /* 00F0h readback bits 1 and 2 */
-    uint8_t       bx4_clock_ctrl[2]; /* [0] 9894h, [1] 9892h */
-    uint8_t       bx4_cpu_mode; /* 0534h, see pc98_bx4_cpu_mode_out() */
-    uint8_t       bx4_cpu_mode_reset; /* bit 0 changed: CLI/HLT resets the CPU */
-    uint8_t       bx4_063f;     /* 063Fh latch, see pc98_bx4_063x_in() */
+    pc98_model_t model;
+    uint8_t      sdip[24];
+    uint8_t      sdip_bank;
+    uint8_t      display_frequency;
+    uint8_t      vx_f0_mode; /* 00F0h readback bits 1 and 2 */
+    uint8_t      bx4_clock_ctrl[2]; /* [0] 9894h, [1] 9892h */
+    uint8_t      bx4_cpu_mode; /* 0534h, see pc98_bx4_cpu_mode_out() */
+    uint8_t      bx4_cpu_mode_reset; /* bit 0 changed: CLI/HLT resets the CPU */
+    uint8_t      bx4_063f; /* 063Fh latch, see pc98_bx4_063x_in() */
     /* 18F0h index / 18F2h data, see pc98_bx4_cfg_out(). */
-    uint8_t       bx4_cfg_index;
-    uint16_t      bx4_cfg[256];
-    uint8_t    dsw3;
-    uint8_t    nmi_ff;
-    uint8_t    ide_f1_phase;       /* 00F1h/00F0h two-read IDE presence F/F */
-    uint8_t    mbcfg_index;        /* 0411h: motherboard configurator index */
-    uint8_t    mbcfg_id_seq;       /* 0413h[00h]: 4-step probe sequence */
-    uint8_t    mbcfg_regs[256];    /* 0413h: motherboard configurator data */
-    serial_t  *ccu2;               /* Xe10: the 2nd CCU (COM4), or NULL */
-    uint16_t   b00_index;          /* 0B00h: board config index */
-    uint8_t    b00_regs[256];      /* 0B02h: board config data */
-    uint8_t    dsw1;
-    uint8_t    dsw2;
+    uint8_t      bx4_cfg_index;
+    uint16_t     bx4_cfg[256];
+    uint8_t      dsw3;
+    uint8_t      nmi_ff;
+    uint8_t      ide_f1_phase; /* 00F1h/00F0h two-read IDE presence F/F */
+    uint16_t     b00_index; /* 0B00h: board config index */
+    uint8_t      b00_regs[256]; /* 0B02h: board config data */
+    uint8_t      dsw1;
+    uint8_t      dsw2;
     /* System PPI port C output latch.  It lives on the board rather than
      * inside the 8255 - the firmware only ever drives it with bit set/reset
      * commands to 37h - so it is tracked from the raw port writes and is
      * unaffected by 8255 mode words and by an 80286 software reset. */
-    uint8_t sys_port_c;
+    uint8_t      sys_port_c;
 } pc98_mb_t;
 
 /* pc98_board.c */

@@ -51,17 +51,6 @@ pc98_mb_init(const device_t *info)
     if ((serial_board == &pc9861k_device) && device_is_valid(serial_board, machine))
         device_add(&pc9861k_device);
 
-    /* The PC-9821Xe10's 2nd CCU, on the COM4 slot: a 16550 at 238h-23Fh on
-     * INT1 (IRQ 5).  Its ITF programs that UART (F800:42BB: LCR 80h, divisor
-     * 0060h, LCR, MCR, IER), and SETUP refuses the 2nd CCU while the built-in
-     * sound uses INT1 (MiSTer PC-9821 core, docs/bios-setup.md, BANK3@206Fh).
-     * The BX4's strap hides it, so the BX4 has none, and so does the Xe10's
-     * when COM4 is disabled (pc98_bx4_strap_in()). */
-    if (pc98_has(d->model, PC98_FEAT_MBCFG) && pc98_has_ccu2(d->model)) {
-        serial_set_next_inst(3); /* the COM4 slot, not the 8251's COM1 */
-        d->ccu2 = device_add_inst(&ns16550_device, 4); /* pc98_mb_reset() maps it */
-    }
-
     /* PC-98 interrupt/DMA decoders. The Xe10 reads FFh at 04h, 06h, 0Ch
      * and 0Eh (MiSTer_PC9821 docs/probes/PORTS.TXT). Assume the same
      * read behavior on the BX4. */
@@ -74,6 +63,10 @@ pc98_mb_init(const device_t *info)
     pc98_pit_set_serial(d->pit, d->serial);
     d->fdc = (pc98_fdc_t *) device_add_params(&pc98_fdc_interface_device, (void *) (uintptr_t) d->model);
     d->mouse = (pc98_mouse_t *) device_add_params(&mouse_pc98_device, (void *) (uintptr_t) d->model);
+    if (pc98_has(d->model, PC98_FEAT_MBCFG)) {
+        pc98_mbcfg_t *mbcfg = (pc98_mbcfg_t *) device_add_params(&pc98_mbcfg_device, (void *) (uintptr_t) d->model);
+        pc98_mbcfg_attach(mbcfg, d->fdc, d->serial, d->rtc);
+    }
     pc98_switches_changed(d);
 
     pc98_install_io(d);

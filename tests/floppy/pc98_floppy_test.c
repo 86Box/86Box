@@ -578,6 +578,9 @@ device_add(const device_t *device)
     return test_pit_add(device);
 }
 
+/* Nor a 2nd CCU: COM4 is off. */
+const device_t ns16550_device = { 0 };
+
 /* No host printer. */
 const device_t lpt_port_native_device = { 0 };
 void *
@@ -673,6 +676,9 @@ static const device_t *const onboard_devices[] = {
 #define ONBOARD_DEVICES (sizeof(onboard_devices) / sizeof(onboard_devices[0]))
 static void *onboard[ONBOARD_DEVICES];
 
+/* Only on models that have it, and after the devices it switches. */
+static pc98_mbcfg_t *onboard_mbcfg;
+
 /* setup() builds the floppy interface around its own 765, so it is the board's
  * and not in onboard[].  test_floppy_interface() adds the device itself. */
 static pc98_fdc_t floppy_interface;
@@ -686,6 +692,9 @@ onboard_device(const pc98_mb_t *board, unsigned i)
 static void
 remove_onboard(void)
 {
+    if (onboard_mbcfg)
+        pc98_mbcfg_device.close(onboard_mbcfg);
+    onboard_mbcfg = NULL;
     for (unsigned i = ONBOARD_DEVICES; i-- > 0;) {
         if (onboard[i])
             onboard_devices[i]->close(onboard[i]);
@@ -717,6 +726,12 @@ install_board_io(pc98_mb_t *board)
     board->lpt    = onboard[1];
     board->serial = onboard[2];
     board->mouse  = onboard[7];
+    if (pc98_has(board->model, PC98_FEAT_MBCFG)) {
+        device_t dev  = pc98_mbcfg_device;
+        dev.local     = board->model;
+        onboard_mbcfg = dev.init(&dev);
+        pc98_mbcfg_attach(onboard_mbcfg, board->fdc, board->serial, board->rtc);
+    }
     pc98_switches_changed(board);
 }
 
@@ -729,6 +744,8 @@ board_reset(pc98_mb_t *board)
         if (onboard_device(board, i))
             onboard_devices[i]->reset(onboard_device(board, i));
     }
+    if (onboard_mbcfg)
+        pc98_mbcfg_device.reset(onboard_mbcfg);
 }
 
 static void
