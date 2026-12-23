@@ -340,8 +340,13 @@ typedef struct hdd_image_info_t {
     uint64_t size_bytes;
 } hdd_image_info_t;
 
+enum {
+    HDD_LOAD_PC98_IDE_256B = 1 /* Allow 256-byte PC-98 images on IDE, addressed as 512-byte sectors */
+};
+
 extern void     hdd_image_init(void);
 extern int      hdd_image_load(int id);
+extern int      hdd_image_load_ex(int id, uint32_t flags);
 extern int      hdd_image_load_with_preset(int id);
 extern int      hdd_image_seek(int id, uint32_t sector);
 extern int      hdd_image_read(int id, uint32_t sector, uint32_t count, uint8_t *buffer);

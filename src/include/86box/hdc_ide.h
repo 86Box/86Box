@@ -215,9 +215,13 @@ extern void   ide_atapi_attach(ide_t *dev);
 extern int    ide_ata_removable_attach(int ch, int hdd_num);
 #endif
 
+enum {
+    IDE_PC98_256B_MODE = 1 /* Onboard IDE BIOS supports 256-byte sector mode (SW1-7) */
+};
+
 extern void *ide_xtide_init(void);
 extern void  ide_xtide_close(void);
-extern void *ide_pc98_init(int board);
+extern void *ide_pc98_init(int board, uint32_t flags);
 extern void  ide_pc98_reset(int board);
 extern void  ide_pc98_close(int board);
 extern void *ide_lpt_init(int port);
