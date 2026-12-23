@@ -566,8 +566,9 @@ Harddrives::scsiPlan(bus_owner_t *owners)
         scsi[i] = scsi_card_current[i];
     for (int i = 0; i < NET_CARD_MAX; i++)
         net[i] = net_cards_conf[i].device_num;
+    /* A socket no controller has gets no card, so no bus (pcmcia.c). */
     for (int s = 0; s < PCMCIA_SOCKETS; s++)
-        pccard[s] = pcmcia_enabled ? pcmcia_card_type[s] : 0;
+        pccard[s] = (pcmcia_enabled && (s < pcmcia_socket_count())) ? pcmcia_card_type[s] : 0;
 
     if (Settings::settings != nullptr) {
         mach = Settings::settings->currentMachine();
@@ -579,7 +580,7 @@ Harddrives::scsiPlan(bus_owner_t *owners)
             net[i] = Settings::settings->currentNetCard(i);
         msd = Settings::settings->currentUsbMsd();
         for (int s = 0; s < PCMCIA_SOCKETS; s++)
-            pccard[s] = Settings::settings->currentPcmciaCard(s);
+            pccard[s] = (s < pcmcia_socket_count()) ? Settings::settings->currentPcmciaCard(s) : 0;
     }
 
     return scsi_plan(owners, mach, snd, net, scsi, msd, pccard);

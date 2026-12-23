@@ -58,10 +58,14 @@ const char *device_get_internal_name(const device_t *dev) { return dev->internal
 /* The controller: pcmcia_controller_add() makes the chosen one, once. */
 static int  controllers;
 int         pcmcia_controller_present(void) { return controllers > 0; }
+/* The sockets the controllers have: 4 with a second one (a docking station's). */
+static int  sockets = 2;
+int         pcmcia_socket_count(void) { return sockets; }
 static void *controller_init(UNUSED(const device_t *info)) { controllers++; return &controllers; }
 const device_t pcic_pd6722_device = { .name = "PD6722", .internal_name = "pcic_pd6722", .init = controller_init };
 const device_t pcic_vg469_device  = { .name = "VG-469", .internal_name = "pcic_vg469", .init = controller_init };
 const device_t pcic_pd6729_device = { .name = "PD6729", .internal_name = "pcic_pd6729", .init = controller_init };
+const device_t pcic_pci1131_device = { .name = "PCI1131", .internal_name = "pcic_pci1131", .init = controller_init };
 
 uint8_t scsi_get_bus(void) { return 2; }
 mutex_t *thread_create_mutex(void) { return NULL; }
@@ -115,6 +119,7 @@ FAKE(threec589d_device, 1);
 FAKE(te100pc16_device, 2);
 FAKE(apa1460_device, 3);
 FAKE(pccard_cf_device, 4);
+FAKE(rtl8139c_plus_cardbus_device, 5);
 
 static void
 poll(int n)
@@ -212,6 +217,23 @@ main(void)
     CHECK(!live[0] && !pcmcia_cf_get_image(0, image, sizeof(image), NULL), "removal clears the socket image");
     CHECK(pcmcia_cf_history_get(0, image, sizeof(image)) && !strcmp(image, "other.img"),
           "the removed image stays in recent images");
+
+    /* Sockets C and D are a second controller's.  Without it, a card set
+       for C stays out and the setting is kept for when C is there. */
+    pcmcia_card_type[2] = 2;
+    pcmcia_reset();
+    CHECK(!live[2] && !opened[2], "no controller has C: its card stays out");
+    pcmcia_request_card(2, 1);
+    poll(SWAP_POLLS + 1);
+    CHECK(!live[2] && !opened[2] && (pcmcia_card_type[2] == 1), "a request for C: kept, nothing goes in");
+
+    sockets = 4;   /* the hard reset after docking */
+    pcmcia_reset();
+    CHECK((live[2] == 1) && (opened[2] == 1), "with C there: its card is in at the reset (live %d)", live[2]);
+    CHECK(!live[3] && !opened[3], "D is empty");
+    pcmcia_request_card(3, 2);
+    poll(1);
+    CHECK((live[3] == 2) && (opened[3] == 1), "a card into D goes in at once");
 
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

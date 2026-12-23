@@ -59,6 +59,7 @@
 #include <86box/random.h>
 #include <86box/flash.h>
 #include <86box/timer.h>
+#include <86box/pit.h>
 #include <86box/nvr.h>
 #include <86box/sio.h>
 #include <86box/video.h>
@@ -726,6 +727,8 @@ tp380d_asic_reset(void *priv)
     dev->ec.spd_ptr     = 0;
 }
 
+static void tp380d_soft_reset(void *priv);
+
 static void *
 tp380d_asic_init(UNUSED(const device_t *info))
 {
@@ -736,6 +739,9 @@ tp380d_asic_init(UNUSED(const device_t *info))
     tp380d_asic_reset(dev);
     timer_add(&dev->tick, tp380d_asic_tick, dev, 0);
     timer_on_auto(&dev->tick, 1000000.0 / 256.0);
+
+    soft_reset_hook      = tp380d_soft_reset;
+    soft_reset_hook_priv = dev;
 
     dev->nvr = device_get_priv(&nvr_at_device);
     {
@@ -753,10 +759,30 @@ tp380d_asic_init(UNUSED(const device_t *info))
     return dev;
 }
 
+/* The BIOS's IRQ0 test (E000:49B8) sets PIT channel 0 to mode 0 and unmasks IRQ0
+   without reprogramming it first, and fails with error 103 if a request is
+   already waiting. A channel DOS or Windows left free-running latches one
+   while IRQ0 is masked, so a warm restart (KBC reset pulse) halted there. The
+   real laptop restarts from Windows [M], so its channel 0 is quiet after the
+   reset. How the real chipset does that is unmeasured [I]; this puts channel 0
+   in mode 0 awaiting a count, the state a reset leaves, through the control
+   port so the board's wiring is kept. */
+static void
+tp380d_soft_reset(void *priv)
+{
+    tp380d_asic_t *dev = (tp380d_asic_t *) priv;
+    /* POST resets the processor itself to leave protected mode, with a shutdown
+       code in CMOS 0Fh; that is not a restart and the BIOS has set the timer up. */
+    if ((dev->nvr->regs[0x0f] == 0x00) && (pit_devs[0].data != NULL))
+        pit_devs[0].write(0x43, 0x30, pit_devs[0].data);
+}
+
 static void
 tp380d_asic_close(void *priv)
 {
     tp380d_asic_t *dev  = (tp380d_asic_t *) priv;
+    if (soft_reset_hook == tp380d_soft_reset)
+        soft_reset_hook = NULL;
     char           fn[] = "tp380d_cmos2.nvr";
     char           md[] = "wb";
     FILE          *fp   = nvr_fopen(fn, md);
@@ -790,6 +816,17 @@ static const device_config_t tp380d_config[] = {
     {
         .name           = "fn_keys",
         .description    = "Win + F1-F12 act as Fn + F1-F12",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "epr",
+        .description    = "Docked in an Enhanced Port Replicator",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
@@ -872,6 +909,7 @@ int
 machine_at_tp380d_init(const machine_t *model)
 {
     int   ret;
+    int   epr;
     void *mpiix;
     void *asic;
 
@@ -897,6 +935,14 @@ machine_at_tp380d_init(const machine_t *model)
     pci_register_slot(0x03, PCI_CARD_NORMAL, 1, 0, 0, 0);
     pci_register_slot(0x13, PCI_CARD_NORMAL, 2, 0, 0, 0);
 
+    /* The Enhanced Port Replicator's TI PCI1131 is device 07h, both functions on PIRQB [B: POST
+       E000:6DC9 looks for it there, the B10Eh routing table]. Docking is read at power-on only. */
+    device_context(model->device);
+    epr = machine_get_config_int("epr");
+    device_context_restore();
+    if (epr)
+        pci_register_slot(0x07, PCI_CARD_NORMAL, 2, 2, 0, 0);
+
     if (gfxcard[0] == VID_INTERNAL)
         device_add(machine_get_vid_device(machine));
     /* The onboard Crystal CS4236 [PSREF]; the BIOS configures it through SLAM at POST [B]. */
@@ -905,6 +951,13 @@ machine_at_tp380d_init(const machine_t *model)
     /* Here, not in pcmcia_reset(), so that it takes slot 13h whatever else is fitted. */
     if (pcmcia_enabled && pcmcia_controller_is_internal(pcmcia_controller_type))
         device_add(machine_get_pcmcia_device(machine));
+    /* After the PD6729, so that it takes slot 07h and sockets C and D. */
+    if (epr) {
+        if (pcmcia_enabled && pcmcia_controller_is_internal(pcmcia_controller_type))
+            device_add(&pcic_pci1131_device);
+        else
+            tp380d_log("TP380D: the dock's PCI1131 needs the internal PC Card controller\n");
+    }
 
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
     device_add(&i430mx_device);

@@ -22,7 +22,11 @@
  *               socket_b_cf_wp = 1           optional write protection
  *
  *             and each card's own settings in its device section, one
- *             instance per socket ("... #1" for A, "#2" for B).
+ *             instance per socket ("... #1" for A, "#2" for B, and so on).
+ *
+ *             Sockets C and D are a second controller's, a docking station's
+ *             on a ThinkPad 380D.  A socket no controller has gets no card;
+ *             its settings are kept for when it is there again.
  *
  *             A network card links through the NET_CARD_MAX + socket entry of
  *             net_cards_conf, after the four of the Network settings, so it
@@ -78,8 +82,10 @@ extern const device_t te100pc16_device;
 extern const device_t threec589d_device;
 extern const device_t apa1460_device;
 extern const device_t pccard_cf_device;
+extern const device_t rtl8139c_plus_cardbus_device;
 extern const device_t pcic_pd6722_device;
 extern const device_t pcic_pd6729_device;
+extern const device_t pcic_pci1131_device;
 extern const device_t pcic_vg469_device;
 
 int pcmcia_controller_type;
@@ -92,6 +98,7 @@ static const struct {
     { &pcic_pd6722_device, 0 },
     { &pcic_vg469_device,  0 },
     { &pcic_pd6729_device, 1 },
+    { &pcic_pci1131_device, 1 },
     { &device_internal,    0 }, /* the machine's own: machine_t.pcmcia_device */
     { NULL,                0 }
     // clang-format on
@@ -106,6 +113,7 @@ static const struct {
     const device_t *dev;
     int             network;
     int             scsi;    /* a SCSI host adapter: takes its socket's bus */
+    int             cardbus; /* a 32-bit card: only a CardBus controller's sockets take it */
 } cards[] = {
     // clang-format off
     { &device_none,             0, 0 },
@@ -113,12 +121,14 @@ static const struct {
     { &te100pc16_device,        1, 0 },
     { &apa1460_device,          0, 1 },
     { &pccard_cf_device,        0, 0 },
+    { &rtl8139c_plus_cardbus_device, 1, 0, 1 },
     { NULL,                     0, 0 }
     // clang-format on
 };
 
 /* The cards in the sockets now: their device, and what its init gave. */
 static int           slots_running;
+static int           slots_sockets;   /* the sockets there are, from the hard reset */
 static int           live_type[PCMCIA_SOCKETS];
 static void         *live_priv[PCMCIA_SOCKETS];
 static int           want_pending[PCMCIA_SOCKETS];
@@ -259,19 +269,26 @@ card_open(int s, int type)
 static void *
 slots_init(UNUSED(const device_t *info))
 {
+    /* The controllers are made by now: the machine's own in its init, the
+       settings' just before this. */
+    slots_sockets = pcmcia_socket_count();
     slots_running = 1;
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
         scsi_bus[s] = 0xff;
-        if (pcmcia_card_is_scsi(pcmcia_card_type[s]))
+        if ((s < slots_sockets) && pcmcia_card_is_scsi(pcmcia_card_type[s]))
             pcmcia_scsi_bus(s);
     }
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
+        /* A saved CardBus card for a socket that cannot take one (the dock was taken off): empty. */
+        if ((s < slots_sockets) && !pcmcia_card_fits_socket(pcmcia_card_type[s], s))
+            pcmcia_card_type[s] = 0;
         want_pending[s] = 0;
         target_type[s]  = pcmcia_card_type[s];
         pcmcia_cf_get_image(s, target_image[s], sizeof(target_image[s]), &target_wp[s]);
         want_again[s]   = 0;
         swap_wait[s]    = 0;
-        card_open(s, pcmcia_card_type[s]);
+        if (s < slots_sockets)
+            card_open(s, pcmcia_card_type[s]);
     }
     return &slots_running;
 }
@@ -385,6 +402,8 @@ pcmcia_request_card(int s, int type)
 {
     if ((s < 0) || (s >= PCMCIA_SOCKETS) || (type < 0) || (type >= pcmcia_card_count()))
         return;
+    if (!pcmcia_card_fits_socket(type, s))
+        return;   /* a CardBus card in a socket that is 16-bit only: not there */
     thread_wait_mutex(slots_mutex);
     if (!pcmcia_card_is_cf(type)) {
         cf_image[s][0] = '\0';
@@ -422,7 +441,7 @@ pcmcia_slots_poll(void)
     if (!slots_running)
         return;
     thread_wait_mutex(slots_mutex);
-    for (int s = 0; s < PCMCIA_SOCKETS; s++) {
+    for (int s = 0; s < slots_sockets; s++) {
         if (want_pending[s]) {
             target_type[s]  = pcmcia_card_type[s];
             memcpy(target_image[s], cf_image[s], sizeof(target_image[s]));
@@ -496,6 +515,18 @@ int
 pcmcia_card_is_scsi(int card)
 {
     return (card > 0) && (card < pcmcia_card_count()) && cards[card].scsi;
+}
+
+int
+pcmcia_card_is_cardbus(int card)
+{
+    return (card > 0) && (card < pcmcia_card_count()) && cards[card].cardbus;
+}
+
+int
+pcmcia_card_fits_socket(int card, int socket)
+{
+    return !pcmcia_card_is_cardbus(card) || pcmcia_socket_is_cardbus(socket);
 }
 
 int

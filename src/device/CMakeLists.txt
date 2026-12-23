@@ -119,6 +119,7 @@ add_library(dev OBJECT
     ../pcmcia/pcic_exca.c
     ../pcmcia/pcic_pd6722.c
     ../pcmcia/pcic_pd6729.c
+    ../pcmcia/pcic_pci1131.c
     ../pcmcia/pcic_vg469.c
     ../pcmcia/net_te100pc16.c
     ../pcmcia/pccard_cis.c

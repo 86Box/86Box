@@ -125,6 +125,9 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
             /* A CompactFlash card is inserted with its image from the status bar. */
             if (pcmcia_card_is_cf(card.id) && (card.id != pcmcia_card_type[s]))
                 continue;
+            /* A CardBus card goes only in a socket a CardBus controller owns. */
+            if (!pcmcia_card_fits_socket(card.id, s) && (card.id != pcmcia_card_type[s]))
+                continue;
             k.card->addItem(card.name, card.id);
         }
         k.card->setCurrentIndex(k.card->findData(pcmcia_card_type[s]));
@@ -151,6 +154,10 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
         form->addRow(QString(), k.slirpFwd);
 
         layout->addWidget(k.group);
+        /* Sockets C and D only on a machine with a second controller (a
+           docking station's): shown after the hard reset that makes it.
+           Hidden, a socket keeps its setting. */
+        k.group->setVisible(s < pcmcia_socket_count());
 
         connect(k.card, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, s](int) {
             sock[s].cfgChanged = 0;
@@ -185,6 +192,9 @@ SettingsPcmcia::onCurrentMachineChanged(int machineId)
 
     this->machineId = machineId;
     if (changedMachine && (machine_get_pcmcia_device(machineId) != nullptr)) {
+        /* The "Internal device" item is only listed for a machine that has
+           one, so it has to be there before it can be chosen. */
+        updateInternalItem(machineId);
         for (int i = 0; i < controller->count(); i++) {
             const int c = controller->itemData(i).toInt();
             if ((c >= 0) && pcmcia_controller_is_internal(c)) {
