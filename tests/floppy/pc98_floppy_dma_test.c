@@ -1,7 +1,9 @@
 /* The native board, 765, image decoder and real 8237 run together. Only
  * physical host RAM, timers, interrupt observation and UI are adapted. */
 #define PC98_REAL_DMA
+#define main pc98_floppy_base_main
 #include "pc98_floppy_test.c"
+#undef main
 
 int             is286 = 1, is_nec, is386;
 bool

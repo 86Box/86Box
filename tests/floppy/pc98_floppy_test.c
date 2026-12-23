@@ -592,6 +592,15 @@ fire(pc_timer_t *t)
     t->callback(t->priv);
 }
 
+static int
+pc98_floppy_type(void)
+{
+    const int type = fdd_get_from_internal_name("35_2hd_3mode");
+    if (!type)
+        fatal("PC-98 three-mode floppy drive type not found\n");
+    return type;
+}
+
 static void
 setup(pc98_mb_t *board, fdc_t *fdc)
 {
@@ -619,7 +628,7 @@ setup(pc98_mb_t *board, fdc_t *fdc)
     timer_add(&board->seek_irq_timer[0], pc98_seek_irq_640_tick, board, 0);
     timer_add(&board->seek_irq_timer[1], pc98_seek_irq_1mb_tick, board, 0);
     timer_add(&board->rtc_tp_timer, pc98_rtc_tp_tick, board, 0);
-    fdd_set_type(&drives[0], fdd_get_from_internal_name("35_2hd_nec"));
+    fdd_set_type(&drives[0], pc98_floppy_type());
     fdc_reset(fdc);
     pc98_mb_reset(board);
     fdd_reset(); /* Actual startup ordering: media timers come after the board. */
@@ -666,7 +675,7 @@ test_drive_presence(void)
     CHECK(result(&b, 1, res) == 1);
     CHECK((res[0] & 0x38) == 0); /* No READY, TRACK0 or two-sided input. */
     CHECK(!drives[1].motoron);
-    fdd_set_type(&drives[1], fdd_get_from_internal_name("35_2hd_nec"));
+    fdd_set_type(&drives[1], pc98_floppy_type());
     fdc_out(0x4be, 0x30, &b);
     CHECK(fdc_in(0x4be, &b) == 0xfe); /* An installed empty drive still identifies. */
     CHECK(!fdd_is_ready(&drives[1]));
@@ -693,8 +702,8 @@ test_bios_floppy_equipment(void)
         fdc_t     f;
         uint16_t  equipment = 0;
         setup(&b, &f);
-        fdd_set_type(&drives[0], installed ? fdd_get_from_internal_name("35_2hd_nec") : 0);
-        fdd_set_type(&drives[1], installed == 2 ? fdd_get_from_internal_name("35_2hd_nec") : 0);
+        fdd_set_type(&drives[0], installed ? pc98_floppy_type() : 0);
+        fdd_set_type(&drives[1], installed == 2 ? pc98_floppy_type() : 0);
         for (unsigned bank = 0; bank < 2; bank++) {
             select_bank(&b, bank);
             uint8_t res[7];
@@ -766,7 +775,7 @@ test_port_exchange(void)
     fdd_set_type(&drives[0], fdd_get_from_internal_name("35_2dd"));
     pc98_mb_reset(&b);
     CHECK((fdc_in(0xbe, &b) & 0x0f) == 0);
-    fdd_set_type(&drives[1], fdd_get_from_internal_name("35_2hd_nec"));
+    fdd_set_type(&drives[1], pc98_floppy_type());
     pc98_mb_reset(&b);
     CHECK((fdc_in(0xbe, &b) & 0x0f) == 0x08);
     fifo_close(f.fifo_p);
@@ -837,7 +846,7 @@ test_selected_drive_ready(void)
     pc98_mb_t b;
     fdc_t     f;
     setup(&b, &f);
-    fdd_set_type(&drives[1], fdd_get_from_internal_name("35_2hd_nec"));
+    fdd_set_type(&drives[1], pc98_floppy_type());
     fdc_out(0xbe, 0, &b);
     fdc_out(0xcc, 0x18, &b);
     drives[0].empty        = 0;
@@ -1153,7 +1162,7 @@ test_reset_ready_units(void)
         fdc_t f;
         setup(&b, &f);
         select_bank(&b, 1);
-        fdd_set_type(&drives[1], fdd_get_from_internal_name("35_2hd_nec"));
+        fdd_set_type(&drives[1], pc98_floppy_type());
         fdc_out(0x94, 0x80, &b);
         for (unsigned unit = 0; unit < 2; unit++) {
             drives[unit].empty = !(mask & (1u << unit));
@@ -1305,7 +1314,7 @@ test_recalibrate_after_reset(void)
             fdc_t     f;
             setup(&b, &f);
             select_bank(&b, bank);
-            fdd_set_type(&drives[unit], fdd_get_from_internal_name("35_2hd_nec"));
+            fdd_set_type(&drives[unit], pc98_floppy_type());
             /* RESET clears the controller's position counters, while a real
              * mechanism stays where its head last stepped. RECALIBRATE must
              * therefore find TRACK0 without using the now-zero PCN. */
@@ -2476,7 +2485,6 @@ test_bx4_simm_and_ports(void)
     fifo_close(f.fifo_p);
 }
 
-#ifndef PC98_REAL_DMA
 int
 main(void)
 {
@@ -2516,4 +2524,3 @@ main(void)
     printf("PC-98 floppy: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }
-#endif
