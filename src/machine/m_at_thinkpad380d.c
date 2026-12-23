@@ -59,6 +59,7 @@
 #include <86box/random.h>
 #include <86box/flash.h>
 #include <86box/timer.h>
+#include <86box/pit.h>
 #include <86box/nvr.h>
 #include <86box/sio.h>
 #include <86box/video.h>
@@ -726,6 +727,8 @@ tp380d_asic_reset(void *priv)
     dev->ec.spd_ptr     = 0;
 }
 
+static void tp380d_soft_reset(void *priv);
+
 static void *
 tp380d_asic_init(UNUSED(const device_t *info))
 {
@@ -736,6 +739,9 @@ tp380d_asic_init(UNUSED(const device_t *info))
     tp380d_asic_reset(dev);
     timer_add(&dev->tick, tp380d_asic_tick, dev, 0);
     timer_on_auto(&dev->tick, 1000000.0 / 256.0);
+
+    soft_reset_hook      = tp380d_soft_reset;
+    soft_reset_hook_priv = dev;
 
     dev->nvr = device_get_priv(&nvr_at_device);
     {
@@ -753,10 +759,30 @@ tp380d_asic_init(UNUSED(const device_t *info))
     return dev;
 }
 
+/* The BIOS's IRQ0 test (E000:49B8) sets PIT channel 0 to mode 0 and unmasks IRQ0
+   without reprogramming it first, and fails with error 103 if a request is
+   already waiting. A channel DOS or Windows left free-running latches one
+   while IRQ0 is masked, so a warm restart (KBC reset pulse) halted there. The
+   real laptop restarts from Windows [M], so its channel 0 is quiet after the
+   reset. How the real chipset does that is unmeasured [I]; this puts channel 0
+   in mode 0 awaiting a count, the state a reset leaves, through the control
+   port so the board's wiring is kept. */
+static void
+tp380d_soft_reset(void *priv)
+{
+    tp380d_asic_t *dev = (tp380d_asic_t *) priv;
+    /* POST resets the processor itself to leave protected mode, with a shutdown
+       code in CMOS 0Fh; that is not a restart and the BIOS has set the timer up. */
+    if ((dev->nvr->regs[0x0f] == 0x00) && (pit_devs[0].data != NULL))
+        pit_devs[0].write(0x43, 0x30, pit_devs[0].data);
+}
+
 static void
 tp380d_asic_close(void *priv)
 {
     tp380d_asic_t *dev  = (tp380d_asic_t *) priv;
+    if (soft_reset_hook == tp380d_soft_reset)
+        soft_reset_hook = NULL;
     char           fn[] = "tp380d_cmos2.nvr";
     char           md[] = "wb";
     FILE          *fp   = nvr_fopen(fn, md);
