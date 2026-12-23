@@ -413,6 +413,34 @@ TEST_F(MediaTest, NecAtapiRead10PhaseSize)
     }
 }
 
+TEST_F(MediaTest, NecScsiInquiryVersion)
+{
+    const uint8_t cdb[12] = { 0x12, 0, 0, 0, 36 };
+    const struct {
+        const char *drive;
+        int         version;
+    } cases[] = {
+        /* SCSI-1, 0 according to the -75 and -77 manuals. */
+        { "nec_25", 0 },
+        { "nec_75", 0 },
+        { "nec_77", 0 },
+        /* SCSI-2. */
+        { "nec_38", 2 },
+        { "nec_211", 2 },
+        { "nec_464", 2 },
+        { "nec_900", 2 },
+    };
+
+    for (const auto &c : cases) {
+        SCOPED_TRACE(c.drive);
+        attach(c.drive);
+        scsi_devices[0][0].buffer_length = -1;
+        scsi_devices[0][0].command(reinterpret_cast<scsi_common_t *>(dev), cdb);
+        ASSERT_EQ(dev->packet_status, PHASE_DATA_IN_DMA);
+        EXPECT_EQ(dev->buffer[2], c.version);
+    }
+}
+
 /* Sets up the raw TOC of the disc below: { session, point, start frame }. */
 struct TocEntry {
     int      session;
