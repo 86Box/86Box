@@ -98,6 +98,12 @@ VF_SET_01(void)
     return VF_SET() ? 1 : 0;
 }
 
+int
+codegen_flags_is_read_01(const void *p)
+{
+    return (p == (const void *) NF_SET_01) || (p == (const void *) VF_SET_01);
+}
+
 static int
 ropJO_common(UNUSED(codeblock_t *block), ir_data_t *ir, uint32_t dest_addr, UNUSED(uint32_t next_pc))
 {

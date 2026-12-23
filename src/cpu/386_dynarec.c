@@ -837,6 +837,7 @@ exec386_dynarec_dyn(const int dbg)
                 if (valid_block) {
                     block = new_block;
                     codeblock_hash[hash] = get_block_nr(block);
+                    codegen_link_epoch_move();
                 }
             }
         }
@@ -996,6 +997,9 @@ exec386_dynarec_dyn(const int dbg)
            (RDTSC, RDMSR, OUT) must see only a reset raised by this one. */
         x86_was_reset = 0;
         inrecomp = 1;
+#    ifdef CODEGEN_BACKEND_HAS_LINK_SHORT
+        cpu_state.link_short = 0;
+#    endif
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
         /* A block compiled without links returns nothing. */
         if (link)
