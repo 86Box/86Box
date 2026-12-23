@@ -328,6 +328,15 @@ With the supplied banks, on the P90 and the WinChip 2 240:
 * The PC-9821Ap2 and PC-9801BX4 still reach their boot prompts, the BX4 with
   the same counts (16 MiB `640KB +14336KB`, 64 MiB `640KB + 63488KB`).
 
+## Printer port
+
+The An has the 36-pin IEEE 1284 port at 0140h-014Eh with ECP mode
+(UNDOCUMENTED 9801/9821, `io_prn.txt`), and its BIOS drives it from bank 6.
+The ITF announces it in 0:0458h bit 1 and 0:05B3h bit 7 (4:34E3), from which
+Windows 98 installs "36pin Parallel Interface" (`*nEC1401`); with the ports
+missing it reports Code 24. The Ap2's ITF does the same (`itf.rom` 1825h).
+The registers are described in pc98-bx4-experimental.md.
+
 ## Not modelled
 
 * **0138h, 0434h, 0435h, 0436h, 063Fh, 0535h.** Their functions on the An are

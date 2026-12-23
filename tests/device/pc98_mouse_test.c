@@ -339,6 +339,65 @@ close_serial(pc98_serial_t *serial)
     serial_pc98_device.close(serial);
 }
 
+/* The 36-pin printer port of the later machines, 0140h-014Eh. */
+static void
+test_ieee1284(void)
+{
+    static const struct {
+        pc98_model_t model;
+        int          port;
+        int          ecp;
+    } expected[] = {
+        { PC98_MODEL_VX,   0, 0 },
+        { PC98_MODEL_DA,   0, 0 },
+        { PC98_MODEL_AP2,  1, 0 },
+        { PC98_MODEL_AN,   1, 1 },
+        { PC98_MODEL_BX4,  1, 1 },
+        { PC98_MODEL_XE10, 1, 1 }
+    };
+
+    for (unsigned i = 0; i < sizeof(expected) / sizeof(expected[0]); i++) {
+        device_t dev = lpt_pc98_device;
+
+        io_bus_reset();
+        lpt_set_next_inst(0);
+        dev.local       = expected[i].model;
+        pc98_lpt_t *lpt = dev.init(&dev);
+        lpt_devices_init();
+        CHECK((io_slots[0x140].in != NULL) == expected[i].port);
+        CHECK((io_slots[0x14e].in != NULL) == expected[i].port);
+        if (expected[i].port) {
+            /* Only the mode register answers until bit 4 selects the port. */
+            CHECK(io_in(0x149) == 0x00 && io_in(0x140) == 0xff && io_in(0x14e) == 0xff);
+            io_out(0x149, 0x10);
+            CHECK(io_in(0x149) == 0x10 && io_in(0x14e) == 0x01);
+
+            /* A byte goes out on STROBE. */
+            const unsigned before = printed;
+            io_out(0x142, 0x04);
+            io_out(0x140, 'P');
+            CHECK(io_in(0x140) == 'P' && printed == before);
+            io_out(0x142, 0x05);
+            io_out(0x142, 0x04);
+            CHECK(printed == before + 1 && printed_bytes[before] == 'P');
+
+            /* Without ECP, selecting it keeps the mode and takes the rest. */
+            io_out(0x14e, 0x34);
+            CHECK(io_in(0x14e) == 0x35);
+            io_out(0x14e, 0x70);
+            CHECK(io_in(0x14e) == (expected[i].ecp ? 0x71 : 0x31));
+            io_out(0x14e, 0xc0);
+            CHECK(io_in(0x14e) == 0xc1);
+
+            lpt_pc98_device.reset(lpt);
+            CHECK(io_in(0x149) == 0x00 && io_in(0x140) == 0xff);
+        }
+        lpt_devices_close(0);
+        lpt_pc98_device.close(lpt);
+        lpt_port_native_device.close(native_lpt);
+    }
+}
+
 static pc98_mouse_t *
 add_mouse(pc98_model_t model)
 {
@@ -985,7 +1044,10 @@ main(void)
     pc98_pit_device.close(board.pit);
     lpt_pc98_device.close(board.lpt);
     close_serial(board.serial);
+    lpt_devices_close(0);
     lpt_port_native_device.close(native_lpt);
+
+    test_ieee1284();
 
     /* BX4 98D7h mouse IRQ select & enable, plus extended RS-232C (0034h, 0130h-013Ah, 0434h). */
     pc98_mb_t bx4 = { 0 };

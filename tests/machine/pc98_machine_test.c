@@ -428,7 +428,9 @@ test_features(void)
         { PC98_FEAT_BIOS_SHADOW,    M(BX4) | M(XE10)                  },
         { PC98_FEAT_KBD_119,        M(BX4) | M(XE10)                  },
         { PC98_FEAT_SIMM,           M(AN) | M(BX4) | M(XE10)          },
-        { PC98_FEAT_BX4_XE10_BOARD, M(BX4) | M(XE10)                  }
+        { PC98_FEAT_BX4_XE10_BOARD, M(BX4) | M(XE10)                  },
+        { PC98_FEAT_IEEE1284,       M(AP2) | M(AN) | M(BX4) | M(XE10) },
+        { PC98_FEAT_ECP,            M(AN) | M(BX4) | M(XE10)          }
 #undef M
     };
 

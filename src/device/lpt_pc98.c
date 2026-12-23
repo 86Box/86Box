@@ -30,7 +30,7 @@ struct pc98_lpt_t {
     uint8_t      quiet; /* suppress pin callbacks during reset */
     uint8_t      dsw1;
     uint8_t      strobe_masked; /* PSTM, system PPI port C bit 6 */
-    /* BX4-family extended printer interface, see pc98_xprn_in(). */
+    /* IEEE 1284 printer interface, see pc98_xprn_in(). */
     uint8_t      xprn_mode;   /* 0149h */
     uint8_t      xprn_ecp[3]; /* 014Bh, 014Dh, 014Eh */
 };
@@ -60,7 +60,7 @@ pc98_lpt_set_switches(pc98_lpt_t *d, uint8_t dsw1)
     d->dsw1 = dsw1;
 }
 
-/* BX4-family extended printer interface, 0140h-014Eh.  The same printer
+/* IEEE 1284 printer interface, 0140h-014Eh.  The same printer
  * connector as the 8255 port at 40h-46h, with IEEE 1284 registers: 140h data,
  * 141h status and 142h control as on an IBM parallel port, and 14Bh-14Eh
  * ECP-style registers.  149h bit 4 selects the extended mode ("Undocumented
@@ -68,11 +68,16 @@ pc98_lpt_set_switches(pc98_lpt_t *d, uint8_t dsw1)
  * it has switched to it (0:0458h bit 2): 149h <- 10h, 14Eh <- 00h,
  * 142h <- 04h (bank 6 offsets 5D07h-5D19h), then data to 140h, STROBE through
  * 142h (05h, 04h) and BUSY from 141h (offsets 5C5Bh, bank 7 offset 5F1Ah);
- * the ITF announces the interface with 0:0458h bit 1 (F800:1AF8).  On a real
+ * the ITF announces the interface with 0:0458h bit 1 and 0:05B3h bit 7
+ * (F800:1AF8; Ap2 ITF 1825h, An bank 4 34E3h).  Windows 98 installs its
+ * "36pin Parallel Interface" from the latter.  All offsets but the last two
+ * are the BX4's.  On a real
  * PC-9821Xe10 at the DOS prompt the MiSTer PC-9821 core read 149h = 00h and
  * 140h-14Bh = FFh (docs/probes/PORTS.TXT): until bit 4 is set the other
  * registers do not answer.  The ECP registers are kept, with 14Eh bits 1-0
- * reading 01b (FIFO empty) as NP2kai has them; the ECP FIFO is not modelled. */
+ * reading 01b (FIFO empty) as NP2kai has them; the ECP FIFO is not modelled.
+ * UNDOCUMENTED 9801/9821 (io_prn.txt) lists the Ap2 among the machines without
+ * ECP mode, where selecting it (011b) leaves 14Eh bits 7-5 unchanged. */
 static uint8_t
 pc98_xprn_in(uint16_t port, void *priv)
 {
@@ -122,6 +127,8 @@ pc98_xprn_out(uint16_t port, uint8_t val, void *priv)
             d->xprn_ecp[1] = val;
             break;
         case 0x014e:
+            if (((val & 0xe0u) == 0x60u) && !pc98_has(d->model, PC98_FEAT_ECP))
+                val = (uint8_t) ((d->xprn_ecp[2] & 0xe0u) | (val & 0x1fu));
             d->xprn_ecp[2] = val;
             break;
         default:
@@ -240,7 +247,7 @@ pc98_lpt_init(const device_t *info)
     /* Printer PPI even. */
     for (uint16_t p = 0x40; p <= 0x46; p += 2)
         io_sethandler(p, 1, pc98_lpt_ppi_in, NULL, NULL, pc98_lpt_ppi_out, NULL, NULL, d);
-    if (pc98_has(d->model, PC98_FEAT_MBCFG))
+    if (pc98_has(d->model, PC98_FEAT_IEEE1284))
         io_sethandler(0x0140, 15, pc98_xprn_in, NULL, NULL, pc98_xprn_out, NULL, NULL, d);
 
     pc98_lpt_reset(d);
