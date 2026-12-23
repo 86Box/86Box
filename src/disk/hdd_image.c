@@ -1342,6 +1342,42 @@ sasi_detect_padded_512(FILE *fp, uint32_t base, uint32_t spt, uint32_t sector_si
     return native_table || !physical_table;
 }
 
+/* Address a 256-byte PC-98 native image as 512-byte sectors for the
+ * PC-9821Ap2/An onboard IDE BIOS (which maps 256-byte logical LBAs
+ * linearly via LBA >> 1 and classifies drives by total 512-byte sectors >> 16):
+ *   < 32 MiB (65536 sectors): 4 heads x 17 SPT
+ *  >= 32 MiB                : 8 heads x 17 SPT. */
+static int
+pc98_ide_256b_geometry(hdd_image_info_t *info)
+{
+    enum {
+        PC98_IDE_256B_PHYS_SPT     = 17,
+        PC98_IDE_256B_SMALL_HEADS  = 4,
+        PC98_IDE_256B_LARGE_HEADS  = 8,
+        PC98_IDE_256B_LARGE_THRESH = 65536
+    };
+
+    const uint64_t sectors_512 = info->size_bytes / 512u;
+    const uint32_t phys_heads  = (sectors_512 < PC98_IDE_256B_LARGE_THRESH)
+        ? PC98_IDE_256B_SMALL_HEADS
+        : PC98_IDE_256B_LARGE_HEADS;
+    const uint32_t phys_track  = PC98_IDE_256B_PHYS_SPT * phys_heads;
+    uint64_t       phys_cyls   = sectors_512 / phys_track;
+
+    if ((sectors_512 >= PC98_IDE_256B_LARGE_THRESH) && ((phys_cyls * phys_track) < PC98_IDE_256B_LARGE_THRESH))
+        phys_cyls++;
+
+    if ((phys_cyls == 0u) || (phys_cyls > UINT32_MAX))
+        return 0;
+
+    info->sector_size = 512u;
+    info->spt         = PC98_IDE_256B_PHYS_SPT;
+    info->heads       = phys_heads;
+    info->cylinders   = (uint32_t) phys_cyls;
+    info->size_bytes  = sectors_512 * 512u;
+    return 1;
+}
+
 static void
 hdd_image_close_backend(int id)
 {
@@ -1442,7 +1478,7 @@ hdd_image_init(void)
 }
 
 int
-hdd_image_load(int id)
+hdd_image_load_ex(int id, uint32_t flags)
 {
     uint64_t full_size = 0;
     int      ret;
@@ -1646,10 +1682,19 @@ hdd_image_load(int id)
         }
 
         if (hdd[id].bus_type != HDD_BUS_SASI && info.sector_size != 512u) {
-            hdd_image_log("PC-98 image: Sector size is not 512\n");
-            fclose(hdd_images[id].file);
-            hdd_images[id].file = NULL;
-            goto fail_image_path;
+            if ((hdd[id].bus_type == HDD_BUS_IDE) && (flags & HDD_LOAD_PC98_IDE_256B) && (info.sector_size == 256u)) {
+                if (!pc98_ide_256b_geometry(&info)) {
+                    hdd_image_log("PC-98 image: 256-byte IDE image geometry out of range\n");
+                    fclose(hdd_images[id].file);
+                    hdd_images[id].file = NULL;
+                    goto fail_image_path;
+                }
+            } else {
+                hdd_image_log("PC-98 image: Sector size is not 512\n");
+                fclose(hdd_images[id].file);
+                hdd_images[id].file = NULL;
+                goto fail_image_path;
+            }
         }
 
         if (hdd[id].bus_type == HDD_BUS_SASI && info.sector_size != 256u && info.sector_size != 512u) {
@@ -1763,6 +1808,12 @@ fail_raw:
     hdd_images[id].sector_size = 512u;
     hdd_images[id].last_sector = (uint32_t) (((uint64_t) hdd[id].spt) * ((uint64_t) hdd[id].hpc) * ((uint64_t) hdd[id].tracks)) - 1;
     return 1;
+}
+
+int
+hdd_image_load(int id)
+{
+    return hdd_image_load_ex(id, 0);
 }
 
 int

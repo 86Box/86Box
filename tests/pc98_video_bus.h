@@ -2,40 +2,16 @@
 #ifndef TEST_PC98_VIDEO_BUS_H
 #define TEST_PC98_VIDEO_BUS_H
 
-static unsigned checks, failures;
-#define CHECK(expr)                                                    \
-    do {                                                               \
-        checks++;                                                      \
-        if (!(expr)) {                                                 \
-            fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expr); \
-            failures++;                                                \
-        }                                                              \
-    } while (0)
+#include "pc98_io.h"
 
-typedef struct {
-    uint8_t (*in)(uint16_t, void *);
-    void (*out)(uint16_t, uint8_t, void *);
-    void (*outw)(uint16_t, uint16_t, void *);
-    void *priv;
-    uint16_t (*inw)(uint16_t, void *);
-} io_slot_t;
-static io_slot_t      io_slots[0x10000];
-static mem_mapping_t *maps[32];
+static mem_mapping_t *maps[320]; /* the BX4 maps each MiB of its DRAM rows */
 static unsigned       map_count;
 
 static void
 video_bus_reset(void)
 {
-    memset(io_slots, 0, sizeof(io_slots));
+    io_bus_reset();
     map_count = 0;
-}
-
-/* An unregistered read must not pass a check for a device returning FFh. */
-static void
-missing_handler(const char *op, uint32_t addr)
-{
-    fprintf(stderr, "No handler for %s at 0x%08x\n", op, (unsigned) addr);
-    failures++;
 }
 
 void
@@ -44,67 +20,7 @@ io_sethandler(uint16_t base, uint16_t size, uint8_t (*ib)(uint16_t, void *), uin
               void (*ow)(uint16_t, uint16_t, void *), void (*ol)(uint16_t, uint32_t, void *), void *priv)
 {
     (void) il, (void) ol;
-    if ((uint32_t) base + size > 0x10000)
-        abort();
-    for (uint32_t p = base; p < (uint32_t) base + size; p++) {
-        io_slot_t *s = &io_slots[p];
-        if (s->in || s->out || s->outw) {
-            fprintf(stderr, "Duplicate I/O registration at 0x%04x\n", (unsigned) p);
-            failures++;
-        }
-        *s = (io_slot_t) { ib, ob, ow, priv, iw };
-    }
-}
-
-void
-io_removehandler(uint16_t base, uint16_t size, uint8_t (*ib)(uint16_t, void *), uint16_t (*iw)(uint16_t, void *),
-                 uint32_t (*il)(uint16_t, void *), void (*ob)(uint16_t, uint8_t, void *),
-                 void (*ow)(uint16_t, uint16_t, void *), void (*ol)(uint16_t, uint32_t, void *), void *priv)
-{
-    (void) iw, (void) il, (void) ol;
-    if ((uint32_t) base + size > 0x10000)
-        abort();
-    for (uint32_t p = base; p < (uint32_t) base + size; p++) {
-        io_slot_t *s = &io_slots[p];
-        if (s->in == ib && s->out == ob && s->outw == ow && s->priv == priv)
-            *s = (io_slot_t) { 0 };
-    }
-}
-
-static uint8_t
-io_in(uint16_t port)
-{
-    if (io_slots[port].in)
-        return io_slots[port].in(port, io_slots[port].priv);
-    missing_handler("inb", port);
-    return 0xff;
-}
-
-static inline uint16_t
-io_inw(uint16_t port)
-{
-    if (io_slots[port].inw)
-        return io_slots[port].inw(port, io_slots[port].priv);
-    missing_handler("inw", port);
-    return 0xffff;
-}
-
-static void
-io_out(uint16_t port, uint8_t val)
-{
-    if (io_slots[port].out)
-        io_slots[port].out(port, val, io_slots[port].priv);
-    else
-        missing_handler("outb", port);
-}
-
-static void
-io_outw(uint16_t port, uint16_t val)
-{
-    if (io_slots[port].outw)
-        io_slots[port].outw(port, val, io_slots[port].priv);
-    else
-        missing_handler("outw", port);
+    record_io(base, size, ib, iw, ob, ow, priv);
 }
 
 void

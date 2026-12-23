@@ -119,6 +119,11 @@ extern codeblock_t *codeblock;
 
 extern uint32_t *codeblock_hash;
 
+/*A block's entry in codeblock_hash[]. The FPU rounding and precision bits of
+  the status are part of it: the same code compiled under two control words
+  gets two entries, instead of the two replacing each other*/
+#define BLOCK_HASH(phys, status) (HASH(phys) ^ (((status) & (CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ)) << 10))
+
 extern uint8_t *block_write_data;
 
 extern int     codegen_timing_peek;

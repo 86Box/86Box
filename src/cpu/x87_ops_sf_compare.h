@@ -18,7 +18,7 @@
             if (is_IA_masked()) /* unmasked #IA: flags kept */ setcc(FPU_SW_C0 | FPU_SW_C2 | FPU_SW_C3);                                           \
             goto next_ins;                                                                                                                         \
         }                                                                                                                                          \
-        status = i387cw_to_softfloat_status_word(i387_get_control_word());                                                                         \
+        status = i387cw_to_sf_status(i387_get_control_word());                                                                         \
         a      = FPU_read_regi(0);                                                                                                                 \
         if (is_nan) {                                                                                                                              \
             rc = softfloat_relation_unordered;                                                                                                     \
@@ -56,7 +56,7 @@ next_ins:                                                                       
                                                                                                                                                    \
             goto next_ins;                                                                                                                         \
         }                                                                                                                                          \
-        status = i387cw_to_softfloat_status_word(i387_get_control_word());                                                                         \
+        status = i387cw_to_sf_status(i387_get_control_word());                                                                         \
         a      = FPU_read_regi(0);                                                                                                                 \
         if (is_nan) {                                                                                                                              \
             rc = softfloat_relation_unordered;                                                                                                     \
@@ -111,7 +111,7 @@ sf_FCOM_sti(uint32_t fetchdat)
         if (is_IA_masked()) /* unmasked #IA: flags kept */ setcc(FPU_SW_C0 | FPU_SW_C2 | FPU_SW_C3);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     rc     = extF80_compare_normal(a, b, &status);
@@ -144,7 +144,7 @@ sf_FCOMP_sti(uint32_t fetchdat)
         }
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     rc     = extF80_compare_normal(a, b, &status);
@@ -180,7 +180,7 @@ sf_FCOMPP(uint32_t fetchdat)
         }
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(1);
     rc     = extF80_compare_normal(a, b, &status);
@@ -218,7 +218,7 @@ sf_FUCOMPP(uint32_t fetchdat)
         }
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(1);
     rc     = extF80_compare_quiet(a, b, &status);
@@ -255,7 +255,7 @@ sf_FCOMI_st0_stj(uint32_t fetchdat)
             FPU_write_eflags_fpu_compare(softfloat_relation_unordered);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     rc     = extF80_compare_normal(a, b, &status);
@@ -291,7 +291,7 @@ sf_FCOMIP_st0_stj(uint32_t fetchdat)
         }
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     rc     = extF80_compare_normal(a, b, &status);
@@ -325,7 +325,7 @@ sf_FUCOM_sti(uint32_t fetchdat)
         if (is_IA_masked()) /* unmasked #IA: flags kept */ setcc(FPU_SW_C0 | FPU_SW_C2 | FPU_SW_C3);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     rc     = extF80_compare_quiet(a, b, &status);
@@ -358,7 +358,7 @@ sf_FUCOMP_sti(uint32_t fetchdat)
 
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     rc     = extF80_compare_quiet(a, b, &status);
@@ -393,7 +393,7 @@ sf_FUCOMI_st0_stj(uint32_t fetchdat)
             FPU_write_eflags_fpu_compare(softfloat_relation_unordered);
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     rc     = extF80_compare_quiet(a, b, &status);
@@ -429,7 +429,7 @@ sf_FUCOMIP_st0_stj(uint32_t fetchdat)
 
         goto next_ins;
     }
-    status = i387cw_to_softfloat_status_word(i387_get_control_word());
+    status = i387cw_to_sf_status(i387_get_control_word());
     a      = FPU_read_regi(0);
     b      = FPU_read_regi(fetchdat & 7);
     rc     = extF80_compare_quiet(a, b, &status);
@@ -463,7 +463,7 @@ sf_FTST(uint32_t fetchdat)
            unlike FCOM */
         setcc(FPU_SW_C0 | FPU_SW_C2 | FPU_SW_C3);
     } else {
-        status = i387cw_to_softfloat_status_word(i387_get_control_word());
+        status = i387cw_to_sf_status(i387_get_control_word());
         rc     = extF80_compare_normal(FPU_read_regi(0), Const_Z, &status);
         setcc(FPU_status_word_flags_fpu_compare(rc)); /* unordered for a NaN, #IA masked or not */
         FPU_exception(fetchdat, status.softfloat_exceptionFlags, 0);
@@ -491,7 +491,7 @@ sf_FTSTP(uint32_t fetchdat)
            unlike FCOM */
         setcc(FPU_SW_C0 | FPU_SW_C2 | FPU_SW_C3);
     } else {
-        status = i387cw_to_softfloat_status_word(i387_get_control_word());
+        status = i387cw_to_sf_status(i387_get_control_word());
         rc     = extF80_compare_normal(FPU_read_regi(0), Const_Z, &status);
         setcc(FPU_status_word_flags_fpu_compare(rc)); /* unordered for a NaN, #IA masked or not */
         FPU_exception(fetchdat, status.softfloat_exceptionFlags, 0);

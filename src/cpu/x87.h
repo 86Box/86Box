@@ -238,13 +238,64 @@ is_IA_masked(void)
 }
 
 struct softfloat_status_t i387cw_to_softfloat_status_word(uint16_t control_word);
-uint16_t              FPU_exception(uint32_t fetchdat, uint16_t exceptions, int store);
+/* i387cw_to_softfloat_status_word inline, for the handlers: the same
+   status, built where it is used */
+static __inline struct softfloat_status_t
+i387cw_to_sf_status(uint16_t control_word)
+{
+    struct softfloat_status_t status;
+
+    /* 01b, reserved, runs as 11b (80 bits) on a real CPU */
+    switch (control_word & FPU_CW_PC) {
+        case FPU_PR_32_BITS:
+            status.extF80_roundingPrecision = 32;
+            break;
+        case FPU_PR_64_BITS:
+            status.extF80_roundingPrecision = 64;
+            break;
+        default:
+            status.extF80_roundingPrecision = 80;
+            break;
+    }
+    status.softfloat_exceptionFlags          = 0;
+    status.softfloat_roundingMode            = (control_word & FPU_CW_RC) >> 10;
+    status.softfloat_flush_underflow_to_zero = 0;
+    status.softfloat_suppressException       = 0;
+    status.softfloat_exceptionMasks          = control_word & FPU_CW_Exceptions_Mask;
+    status.softfloat_denormals_are_zeros     = 0;
+    return status;
+}
+
+uint16_t              FPU_exception_raise(uint32_t fetchdat, uint16_t exceptions, int store);
 int                   FPU_status_word_flags_fpu_compare(int float_relation);
 void                  FPU_write_eflags_fpu_compare(int float_relation);
 void                  FPU_stack_overflow(uint32_t fetchdat);
 void                  FPU_stack_underflow(uint32_t fetchdat, int stnr, int pop_stack);
 int                   FPU_handle_NaN32(extFloat80_t a, float32 b, extFloat80_t *r, struct softfloat_status_t *status);
 int                   FPU_handle_NaN64(extFloat80_t a, float64 b, extFloat80_t *r, struct softfloat_status_t *status);
+
+/* FPU_handle_NaN32 and FPU_handle_NaN64, called only when there is
+   something for them: a an unsupported encoding (a nonzero exponent
+   without the integer bit) or a NaN, b a NaN; answering 0 otherwise, as
+   they do */
+static __inline int
+FPU_handle_NaN32_pre(extFloat80_t a, float32 b, extFloat80_t *r, struct softfloat_status_t *status)
+{
+    const uint16_t exp = a.signExp & 0x7FFF;
+
+    if ((exp != 0x7FFF) && (!exp || (a.signif >> 63)) && (((b >> 23) & 0xFF) != 0xFF))
+        return 0;
+    return FPU_handle_NaN32(a, b, r, status);
+}
+static __inline int
+FPU_handle_NaN64_pre(extFloat80_t a, float64 b, extFloat80_t *r, struct softfloat_status_t *status)
+{
+    const uint16_t exp = a.signExp & 0x7FFF;
+
+    if ((exp != 0x7FFF) && (!exp || (a.signif >> 63)) && (((b >> 52) & 0x7FF) != 0x7FF))
+        return 0;
+    return FPU_handle_NaN64(a, b, r, status);
+}
 int                   FPU_tagof(const extFloat80_t reg);
 uint8_t               pack_FPU_TW(uint16_t twd);
 uint16_t              unpack_FPU_TW(uint16_t tag_byte);
@@ -321,6 +372,28 @@ FPU_save_regi_tag(extFloat80_t reg, int tag, int stnr)
     fpu_state.st_space[(stnr + fpu_state.tos) & 7] = reg;
     x87_sf_written |= 1 << ((stnr + fpu_state.tos) & 7);
     FPU_settagi(tag, stnr);
+}
+
+/* The exceptions a softfloat operation left. Nearly every instruction
+   raises nothing, or only exceptions the control word masks (an inexact
+   result, mostly): with neither IE nor ZE, FPU_exception_raise would only
+   set the flags, clear C1 for a precision loss rounded down, drop a held
+   store exception and return 0. That much is done here, in the handler. */
+void x87_ferr_store_hold(int was_es, uint16_t unmasked);
+
+static __inline uint16_t
+FPU_exception(uint32_t fetchdat, uint16_t exceptions, int store)
+{
+    if (!(exceptions & (FPU_EX_Invalid | FPU_EX_Zero_Div)) &&
+        !(exceptions & ~fpu_state.cwd & FPU_CW_Exceptions_Mask)) {
+        exceptions &= FPU_SW_Exceptions_Mask;
+        fpu_state.swd |= exceptions;
+        if ((exceptions & (FPU_EX_Precision | FPU_SW_C1)) == FPU_EX_Precision)
+            fpu_state.swd &= ~FPU_SW_C1;
+        x87_ferr_store_hold(0, 0);
+        return 0;
+    }
+    return FPU_exception_raise(fetchdat, exceptions, store);
 }
 
 #ifdef FPU_8087

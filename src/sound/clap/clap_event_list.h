@@ -54,11 +54,13 @@ void clap_event_list_clear(clap_event_list_t *el);
 
 void clap_event_list_add_midi(clap_event_list_t *el,
                               const uint8_t *msg, int msg_len,
-                              uint32_t sample_offset);
+                              uint32_t sample_offset,
+                              uint16_t port_index);
 
 void clap_event_list_add_sysex(clap_event_list_t *el,
                                const uint8_t *data, uint32_t len,
-                               uint32_t sample_offset);
+                               uint32_t sample_offset,
+                               uint16_t port_index);
 
 uint32_t               clap_event_list_size(const clap_event_list_t *el);
 const clap_event_header_t *clap_event_list_get(const clap_event_list_t *el, uint32_t index);

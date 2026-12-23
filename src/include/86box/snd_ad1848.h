@@ -157,6 +157,7 @@ extern void ad1848_filter_cd_audio(int channel, double *buffer, void *priv);
 extern void ad1848_filter_channel(void* priv, int channel, double* out_l, double* out_r);
 extern void ad1848_update_cd_vol(ad1848_t *ad1848);
 extern void ad1848_get_input_gain(const ad1848_t *ad1848, int channel, double *l, double *r);
+extern void ad1848_set_fm_volume(ad1848_t *ad1848, int channel, uint8_t val, int internal);
 extern void ad1848_line_gain(void *priv, double *l, double *r);
 extern void ad1848_set_source(ad1848_t *ad1848, void *src);
 

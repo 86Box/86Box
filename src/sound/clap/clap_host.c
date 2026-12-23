@@ -30,6 +30,9 @@
 #    include <dlfcn.h>
 #    include <dirent.h>
 #    include <sys/stat.h>
+#    if defined(__APPLE__)
+#        include <CoreFoundation/CoreFoundation.h>
+#    endif
 #endif
 
 #include <86box/86box.h>
@@ -68,6 +71,91 @@ dynlib_close(dynlib_handle_t h)
     dlclose(h);
 #endif
 }
+
+#if defined(__APPLE__)
+/*
+ * Resolve a macOS .clap bundle's executable from CFBundleExecutable in its
+ * Info.plist. Returns 1 on success, 0 if bundle_path is not a directory, or
+ * -1 if the bundle has no valid CFBundleExecutable or the path overflows out.
+ */
+static int
+clap_bundle_exec_path(const char *bundle_path, char *out, size_t out_size)
+{
+    struct stat     st;
+    CFURLRef        bundle_url;
+    CFDictionaryRef info;
+    CFTypeRef       exec_val;
+    char            exec_name[1024];
+    int             n;
+
+    if (stat(bundle_path, &st) != 0 || !S_ISDIR(st.st_mode))
+        return 0;
+
+    bundle_url = CFURLCreateFromFileSystemRepresentation(
+        kCFAllocatorDefault, (const UInt8 *) bundle_path,
+        (CFIndex) strlen(bundle_path), true);
+    if (!bundle_url)
+        return -1;
+
+    info = CFBundleCopyInfoDictionaryInDirectory(bundle_url);
+    CFRelease(bundle_url);
+    if (!info)
+        return -1;
+
+    exec_val = CFDictionaryGetValue(info, kCFBundleExecutableKey);
+    if (!exec_val || (CFGetTypeID(exec_val) != CFStringGetTypeID()) ||
+        !CFStringGetCString((CFStringRef) exec_val, exec_name, (CFIndex) sizeof(exec_name),
+                            kCFStringEncodingUTF8) ||
+        (exec_name[0] == '\0') || (strchr(exec_name, '/') != NULL) ||
+        !strcmp(exec_name, ".") || !strcmp(exec_name, "..")) {
+        CFRelease(info);
+        return -1;
+    }
+
+    CFRelease(info);
+
+    n = snprintf(out, out_size, "%s/Contents/MacOS/%s", bundle_path, exec_name);
+    if (n < 0 || (size_t) n >= out_size)
+        return -1;
+
+    return 1;
+}
+
+static dynlib_handle_t
+dynlib_open_clap(const char *path, int log_errors)
+{
+    char            exec_path[2048];
+    const char     *open_path = path;
+    dynlib_handle_t lib;
+    int             rc;
+
+    rc = clap_bundle_exec_path(path, exec_path, sizeof(exec_path));
+    if (rc < 0) {
+        if (log_errors)
+            pclog("CLAP: Bundle '%s' has no valid CFBundleExecutable in Info.plist\n", path);
+        return NULL;
+    }
+    if (rc > 0)
+        open_path = exec_path;
+
+    lib = dynlib_open(open_path);
+    if (!lib && log_errors) {
+        const char *err = dlerror();
+        pclog("CLAP: Failed to load '%s': %s\n", open_path, err ? err : "unknown error");
+    }
+
+    return lib;
+}
+#else
+static dynlib_handle_t
+dynlib_open_clap(const char *path, int log_errors)
+{
+    dynlib_handle_t lib = dynlib_open(path);
+    if (!lib && log_errors)
+        pclog("CLAP: Failed to load '%s'\n", path);
+    return lib;
+}
+#endif
 
 /* ------------------------------------------------------------------ */
 /*  CLAP host descriptor (presented to the plugin)                    */
@@ -138,6 +226,7 @@ struct clap_host_instance_t {
     const clap_plugin_t       *plugin;
     int                        active;
     int                        processing;
+    uint32_t                   note_input_ports;
 
     /* process()-related state */
     clap_audio_buffer_t  audio_in;
@@ -149,14 +238,18 @@ struct clap_host_instance_t {
 /*  Validation helpers (match DOSBox's validate_note_ports etc.)      */
 /* ------------------------------------------------------------------ */
 static int
-validate_note_ports(const clap_plugin_t *plugin)
+validate_note_ports(const clap_plugin_t *plugin, uint32_t *out_input_ports)
 {
+    uint32_t in_count;
     const clap_plugin_note_ports_t *np =
         (const clap_plugin_note_ports_t *)plugin->get_extension(plugin, CLAP_EXT_NOTE_PORTS);
     if (!np)
         return 0;
 
-    if (np->count(plugin, 1 /* input */) != 1)
+    /* Multi-port synths (e.g. SC-88 / SC-88Pro / SC-8850) expose multiple MIDI input ports;
+       86Box defaults to port 0 and switches ports via Roland 0xF5 <port> messages. */
+    in_count = np->count(plugin, 1 /* input */);
+    if (in_count < 1)
         return 0;
     if (np->count(plugin, 0 /* output */) != 0)
         return 0;
@@ -168,6 +261,7 @@ validate_note_ports(const clap_plugin_t *plugin)
     if (!(info.supported_dialects & CLAP_NOTE_DIALECT_MIDI))
         return 0;
 
+    *out_input_ports = in_count;
     return 1;
 }
 
@@ -291,32 +385,18 @@ scan_dir_for_claps(const char *dir, clap_plugin_info_t **infos, int *count)
         const clap_plugin_entry_t *entry;
         const clap_plugin_factory_t *factory;
         uint32_t i, n;
+        int path_len;
 
-#if defined(__APPLE__)
-        char path2[1024];
-
-        snprintf(path2, sizeof(path2), "%s/%s/Contents/MacOS/Nuked-SC55", dir, ent->d_name);
-        lib = dynlib_open(path2);
-
-        if (!lib) {
-            if (!has_clap_extension(ent->d_name))
-                continue;
-
-            snprintf(path, sizeof(path), "%s/%s", dir, ent->d_name);
-            lib = dynlib_open(path);
-            if (!lib)
-                continue;
-        } else
-            snprintf(path, sizeof(path), "%s/%s", dir, ent->d_name);
-#else
         if (!has_clap_extension(ent->d_name))
             continue;
 
-        snprintf(path, sizeof(path), "%s/%s", dir, ent->d_name);
-        lib = dynlib_open(path);
+        path_len = snprintf(path, sizeof(path), "%s/%s", dir, ent->d_name);
+        if (path_len < 0 || (size_t) path_len >= sizeof(path))
+            continue;
+
+        lib = dynlib_open_clap(path, 0);
         if (!lib)
             continue;
-#endif
 
         entry = (const clap_plugin_entry_t *)dynlib_symbol(lib, "clap_entry");
         if (!entry) {
@@ -450,27 +530,9 @@ clap_host_load_plugin(const char *library_path, const char *plugin_id)
 
     host_last_error[0] = '\0';
 
-#if defined(__APPLE__)
-    char path[2048] = { 0 };
-    strncpy(path, library_path, strlen(library_path));
-    strcat(path, "/Contents/MacOS/Nuked-SC55");
-
-    lib = dynlib_open(path);
-    if (!lib) {
-        pclog("CLAP: Failed to load '%s', falling back to '%s'\n", path, library_path);
-        lib = dynlib_open(library_path);
-        if (!lib) {
-            pclog("CLAP: Failed to load '%s'\n", library_path);
-            return NULL;
-        }
-    }
-#else
-    lib = dynlib_open(library_path);
-    if (!lib) {
-        pclog("CLAP: Failed to load '%s'\n", library_path);
+    lib = dynlib_open_clap(library_path, 1);
+    if (!lib)
         return NULL;
-    }
-#endif
 
     entry = (const clap_plugin_entry_t *)dynlib_symbol(lib, "clap_entry");
     if (!entry) {
@@ -505,7 +567,9 @@ clap_host_load_plugin(const char *library_path, const char *plugin_id)
         return NULL;
     }
 
-    if (!validate_note_ports(plugin)) {
+    uint32_t note_input_ports = 0;
+
+    if (!validate_note_ports(plugin, &note_input_ports)) {
         pclog("CLAP: Plugin '%s' has unsupported note port configuration\n", plugin_id);
         plugin->destroy(plugin);
         entry->deinit();
@@ -522,9 +586,10 @@ clap_host_load_plugin(const char *library_path, const char *plugin_id)
     }
 
     inst = (clap_host_instance_t *)calloc(1, sizeof(*inst));
-    inst->lib    = lib;
-    inst->entry  = entry;
-    inst->plugin = plugin;
+    inst->lib              = lib;
+    inst->entry            = entry;
+    inst->plugin           = plugin;
+    inst->note_input_ports = note_input_ports;
 
     /* Set up audio buffer descriptors */
     inst->audio_in.channel_count  = 0;
@@ -612,6 +677,12 @@ clap_host_get_extension(clap_host_instance_t *inst, const char *id,
 
     *plugin = inst->plugin;
     return inst->plugin->get_extension(inst->plugin, id);
+}
+
+uint32_t
+clap_host_note_input_port_count(const clap_host_instance_t *inst)
+{
+    return inst ? inst->note_input_ports : 0;
 }
 
 /* ------------------------------------------------------------------ */

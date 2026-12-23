@@ -932,12 +932,20 @@ run_rgb_scaler_test(mach64_t *mach64)
 static int
 run_yuyv_scaler_test(mach64_t *mach64)
 {
-    static const int expected_u[4] = { 0, 32, 64, 64 };
-    int              wrong         = 0;
+    static const int      expected_u[4] = { 0, 32, 64, 64 };
+    static const uint32_t expected_r2[4] = { 0x005e5e5eu, 0x005e529eu, 0x005e45deu, 0x005e45deu };
+    int                   rage2         = mach64_rage2_family(mach64);
+    int                   wrong         = 0;
 
     memset(mach64->svga.vram, 0, 64u * 4u);
-    write_yuyv_pair(mach64, SOURCE_OFFSET + 0, 100, 128, 100, 128);
-    write_yuyv_pair(mach64, SOURCE_OFFSET + 4, 100, 192, 100, 128);
+    if (rage2) {
+        /* Format 11 is U, Y0, V, Y1 on real Rage II+DVD and PCI IIC. */
+        write_yuyv_pair(mach64, SOURCE_OFFSET + 0, 128, 100, 128, 100);
+        write_yuyv_pair(mach64, SOURCE_OFFSET + 4, 192, 100, 128, 100);
+    } else {
+        write_yuyv_pair(mach64, SOURCE_OFFSET + 0, 100, 128, 100, 128);
+        write_yuyv_pair(mach64, SOURCE_OFFSET + 4, 100, 192, 100, 128);
+    }
 
     mach64->dp_pix_width  = 0xb0000606u; /* SCALE=YUYV, DST=ARGB8888 */
     mach64->dst_y_x       = 0;
@@ -963,7 +971,7 @@ run_yuyv_scaler_test(mach64_t *mach64)
     }
 
     for (int x = 0; x < 4; x++) {
-        uint32_t expected = argb_from_centered_yuv(100, expected_u[x], 0);
+        uint32_t expected = rage2 ? expected_r2[x] : argb_from_centered_yuv(100, expected_u[x], 0);
         uint32_t actual   = *pixel32(mach64, (uint32_t) x * 4u);
 
         if (actual != expected) {
@@ -979,12 +987,18 @@ run_yuyv_scaler_test(mach64_t *mach64)
 static int
 run_apple_yuv_test(mach64_t *mach64)
 {
+    int            rage2    = mach64_rage2_family(mach64);
     int            wrong    = 0;
-    const uint32_t expected = argb_from_centered_yuv(100, 0, 0);
+    const uint32_t expected = rage2 ? 0x005e5e5eu : argb_from_centered_yuv(100, 0, 0);
 
     memset(mach64->svga.vram, 0, 64u * 4u);
-    write_yuyv_pair(mach64, SOURCE_OFFSET + 0, 100, 0, 100, 0);
-    write_yuyv_pair(mach64, SOURCE_OFFSET + 4, 100, 0, 100, 0);
+    if (rage2) {
+        write_yuyv_pair(mach64, SOURCE_OFFSET + 0, 0, 100, 0, 100);
+        write_yuyv_pair(mach64, SOURCE_OFFSET + 4, 0, 100, 0, 100);
+    } else {
+        write_yuyv_pair(mach64, SOURCE_OFFSET + 0, 100, 0, 100, 0);
+        write_yuyv_pair(mach64, SOURCE_OFFSET + 4, 100, 0, 100, 0);
+    }
 
     wrong += write_scaler_register(mach64, 0x1f8, 0);
     wrong += write_scaler_register(mach64, 0x3c8, 0);
@@ -1466,10 +1480,20 @@ ragepro_palette_upload_tests(void)
     mach64_3d_write(m, S_X_INC2, 7, FIFO_WRITE_DWORD);
     CHECK(mach64_3d_read(m, S_X_INC2, &value));
     expect_u32("older chip keeps S_X_INC2 at 0x340", value, 7);
-    /* A Rage II's TEX_PALETTE loads the DAC's entries, which CL8 texels
-       read, all 8 bits in either DAC mode (a real II+DVD). */
+    /* A Rage II's TEX_PALETTE loads the DAC's entries only while DAC_CNTL
+       bits 10 and 11 are both set, reads back 0, and CL8 texels read all 8
+       bits in either DAC mode (real II+DVD and PCI IIC). */
     m->svga.ramdac_type = RAMDAC_8BIT;
+    m->dac_cntl         = 0x0400u; /* bit 10 only: ignored */
     mach64_3d_write(m, TEX_PALETTE, 0x9a123456, FIFO_WRITE_DWORD);
+    expect_u32("TEX_PALETTE ignored without bit 11", m->svga.vgapal[0x9a].r, 0);
+    m->dac_cntl         = 0x0800u; /* bit 11 only: ignored */
+    mach64_3d_write(m, TEX_PALETTE, 0x9a123456, FIFO_WRITE_DWORD);
+    expect_u32("TEX_PALETTE ignored without bit 10", m->svga.vgapal[0x9a].r, 0);
+    m->dac_cntl         = 0x0c00u;
+    mach64_3d_write(m, TEX_PALETTE, 0x9a123456, FIFO_WRITE_DWORD);
+    CHECK(mach64_3d_read(m, TEX_PALETTE, &value));
+    expect_u32("TEX_PALETTE reads back 0 on Rage II", value, 0);
     expect_u32("TEX_PALETTE loads the DAC entry",
                (uint32_t) m->svga.vgapal[0x9a].r << 16 | m->svga.vgapal[0x9a].g << 8 | m->svga.vgapal[0x9a].b, 0x123456);
     expect_u32("the screen sees the entry", m->svga.pallook[0x9a] & 0x00ffffffu, 0x123456);
@@ -1478,7 +1502,7 @@ ragepro_palette_upload_tests(void)
     mach64_3d_write(m, TEX_PALETTE, 0x9b123456, FIFO_WRITE_DWORD);
     expect_u32("a 6-bit DAC keeps the top six bits",
                (uint32_t) m->svga.vgapal[0x9b].r << 16 | m->svga.vgapal[0x9b].g << 8 | m->svga.vgapal[0x9b].b, 0x040d15);
-    expect_u32("a CL8 texel reads a 6-bit entry shifted up", mach64_3d_texture_palette_color(ctx, 0x9b), 0xff103454u);
+    expect_u32("a CL8 texel reads all 8 bits even in 6-bit DAC mode", mach64_3d_texture_palette_color(ctx, 0x9b), 0xff123456u);
     /* The 3D Rage keeps a palette of its own. */
     m->type = MACH64_GT;
     mach64_3d_write(m, TEX_PALETTE, 0x9a654321, FIFO_WRITE_DWORD);
@@ -3480,14 +3504,15 @@ written(const mach64_t *m, uint32_t color)
     return mach64_rage2_family(m) ? (color & 0x00ffffffu) : color;
 }
 
-/* A blend product on the Rage II family, from the table read off a real
-   II+DVD (vid_ati_mach64_blend.h): (x (f + 1)) >> 8 or one below. */
+/* A blend product on the Rage II family, measured on real II+DVD and PCI IIC
+   cards: with F = f + 1, ((x * (F >> 4) >> 3) + (x * (F & 15) >> 7)) >> 1. */
 static unsigned
 rage2_product(unsigned x, unsigned f)
 {
-    unsigned base = (x * (f + 1)) >> 8;
+    unsigned big = (f & 255u) + 1u;
 
-    return base - ((mach64_rage2_blend_below[x & 255][(f & 255) >> 5] >> (f & 31)) & 1);
+    x &= 255u;
+    return (((x * (big >> 4)) >> 3) + ((x * (big & 15u)) >> 7)) >> 1;
 }
 
 /* A 16 bpp pixel a Rage II blend leaves unchanged, written again: each
@@ -3612,14 +3637,23 @@ walked_from(const mach64_t *m, const int *c, int initial, int slope, int n, int 
         x_inc += c[3];
         y_inc += c[5];
     }
+    int     late  = !!(m->dst_cntl & DST_X_DIR) == !!(m->dst_cntl & TRAP_FILL_DIR);
+
     for (int r = 0; r < row; r++) {
-        value += y_inc & ~(int64_t) 31;
-        y_inc += c[4];
-        x_inc += c[5];
+        if (!late) {
+            value += y_inc & ~(int64_t) 31;
+            y_inc += c[4];
+            x_inc += c[5];
+        }
         for (int k = 0; k < slope; k++) {
             value += x_inc & ~(int64_t) 31;
             x_inc += c[3];
             y_inc += c[5];
+        }
+        if (late) {
+            value += y_inc & ~(int64_t) 31;
+            y_inc += c[4];
+            x_inc += c[5];
         }
     }
     for (int k = initial + slope * row; k < n; k++) {
@@ -3986,8 +4020,8 @@ scissor_case(mach64_t *m, int mode, int line)
     m->sc_top_bottom = ((uint32_t) top & 0x7fffu) | ((uint32_t) bottom & 0x7fffu) << 16;
     write_reg(m, DST_Y_X_ALIAS, xy(8, 8));
     unsigned expected_status = (8 < left ? 0x10u : 0) | (8 > right ? 0x20u : 0) | (8 < top ? 0x40u : 0) | (8 > bottom ? 0x80u : 0);
-    /* A Rage II+ has the flags at bits 8-11 (a real II+DVD). */
-    case_expect("signed GUI scissor comparisons", (read_reg(m, 0x338) >> (mach64_rage2plus(m) ? 4 : 0)) & 0xf0u, expected_status);
+    /* A Rage II family chip has the flags at bits 8-11 (real II+DVD and PCI IIC). */
+    case_expect("signed GUI scissor comparisons", (read_reg(m, 0x338) >> (mach64_rage2_family(m) ? 4 : 0)) & 0xf0u, expected_status);
     if (line == 1) {
         m->dst_cntl |= DST_LAST_PEL;
         write_reg(m, DST_BRES_LNTH, 4);
@@ -4004,7 +4038,9 @@ scissor_case(mach64_t *m, int mode, int line)
         write_reg(m, 0x3c8, 0);
         write_reg(m, SCALE_3D_CNTL, 0x140);
         write_reg(m, 0x118, (4u << 16) | 2);
-        case_expect("clipped scaler still advances", read_reg(m, 0x1f8), 2u << 16);
+        /* On the Rage II family SCALE_VACC stops at the last row's fraction
+           plus 1.0 if the last step reached a new source row (height=2 -> 1.0). */
+        case_expect("clipped scaler still advances", read_reg(m, 0x1f8), mach64_rage2_family(m) ? (1u << 16) : (2u << 16));
     } else {
         write_reg(m, RED_Y_INC, 1u << 16);
         write_reg(m, Z_Y_INC, 1u << 12);
@@ -4017,11 +4053,11 @@ scissor_case(mach64_t *m, int mode, int line)
         for (int x = 0; x < SIZE; x++) {
             int      inside = x >= 8 && x < 12 && y >= 8 && y < (line == 1 ? 9 : 10) && x >= left && x <= right && y >= top && y <= bottom;
             unsigned red    = 32 + (line ? 0 : y - 8);
-            /* The scaler's alpha on the Rage II family is not measured. */
-            uint32_t color  = inside ? (line == 2 ? 0xff004060u | red << 16 : written(m, 0xff004060u | red << 16)) : BACKGROUND;
+            int      z_hit  = inside && ((line != 2) || mach64_rage2_family(m));
+            uint32_t color  = inside ? written(m, 0xff004060u | red << 16) : BACKGROUND;
             case_expect("scissor write inhibition", load_pixel(m, (y * SIZE + x) * 4, 4), color);
             case_expect("scissor Z inhibition", load_pixel(m, Z_BASE + (y * SIZE + x) * 2, 2),
-                        inside && line != 2 ? 1000u + (unsigned) (line ? 0 : y - 8) : INITIAL_Z);
+                        z_hit ? 1000u + (unsigned) (line ? 0 : y - 8) : INITIAL_Z);
         }
     }
 }
@@ -4189,6 +4225,10 @@ color_field_case(mach64_t *m, int format, int mode, int dx, int dy, int clip, in
                        0x180 on is taken as below zero. */
                     if (mach64_rage2_family(m) && (value >= 256) && (value < 384))
                         component[c] = 255;
+                }
+                if ((mode >= 1) && mach64_rage2_family(m)) {
+                    for (unsigned c = 0; c < 3; c++)
+                        component[c] = rage2_product(255, component[c]);
                 }
                 if (mode == 2) {
                     unsigned alpha = component[3];
@@ -4371,7 +4411,8 @@ pixie_profile_case(mach64_t *m, int textured, int dx, int dy, int slope, int cli
                 for (int channel = 0; channel < 3; channel++) {
                     int quantized = (pixel >> (10 - 5 * channel)) & 31;
                     if (m->type == MACH64_GTB) {
-                        unsigned rgb = dither_expected(channels[channel], x, y);
+                        int      value = (textured && mach64_rage2_family(m)) ? (int) rage2_product(255, (unsigned) channels[channel]) : channels[channel];
+                        unsigned rgb   = dither_expected(value, x, y);
                         case_expect("Rage II dithered component", quantized, (rgb >> (10 - 5 * channel)) & 31);
                     } else {
                         int lower = channels[channel] >> 3;
@@ -5025,11 +5066,15 @@ rage2_row(mach64_t *m, int x0, int y, int trail, int dir)
 }
 
 /* A blend factor by its code: zero, one, the other color, one less it, the
-   source alpha, one less it, and the two bitwise codes. */
+   source alpha, one less it, and the two bitwise codes (on the IIC, source
+   codes 6 and 7 act as 4 and 5). */
 static unsigned
-rage2_factor(unsigned code, unsigned alpha, unsigned other)
+rage2_factor(unsigned code, unsigned alpha, unsigned other, int is_source, int rage2c)
 {
-    switch (code & 7) {
+    code &= 7;
+    if (rage2c && is_source && (code >= 6))
+        code -= 2;
+    switch (code) {
         case 0:
             return 0;
         case 1:
@@ -5116,15 +5161,16 @@ rage2_diffusion_case(mach64_t *m, int x0, int dir)
 /* Two products from the measured table, added and saturated; fog is the
    blend with DP_FRGD_CLR in the destination's place. */
 static void
-rage2_blend_case(mach64_t *m, unsigned src_code, unsigned dst_code, int fog)
+rage2_blend_case(mach64_t *m, unsigned src_code, unsigned dst_code, int fog, int rage2c)
 {
     static const unsigned source[4] = { 200, 100, 50, 0x9c }; /* r, g, b, a */
     static const unsigned dest[3]   = { 0x40, 0x60, 0x80 };
     static const unsigned fog_rgb[3] = { 0x10, 0xe0, 0x30 };
     uint32_t              expected = 0;
 
-    snprintf(case_name, sizeof(case_name), "Rage II blend src=%u dst=%u fog=%d", src_code, dst_code, fog);
+    snprintf(case_name, sizeof(case_name), "Rage II blend src=%u dst=%u fog=%d iic=%d", src_code, dst_code, fog, rage2c);
     cases++;
+    m->rage2c = rage2c;
     setup(m, 6);
     write_reg(m, Z_CNTL, 0);
     m->dp_frgd_clr = fog_rgb[0] << 16 | fog_rgb[1] << 8 | fog_rgb[2];
@@ -5137,13 +5183,14 @@ rage2_blend_case(mach64_t *m, unsigned src_code, unsigned dst_code, int fog)
     rage2_row(m, 8, 8, 9, 1);
     for (int c = 0; c < 3; c++) {
         unsigned d = fog ? fog_rgb[c] : dest[c];
-        unsigned v = rage2_product(source[c], rage2_factor(src_code, source[3], d)) +
-                     rage2_product(d, rage2_factor(dst_code, source[3], source[c]));
+        unsigned v = rage2_product(source[c], rage2_factor(src_code, source[3], d, 1, rage2c)) +
+                     rage2_product(d, rage2_factor(dst_code, source[3], source[c], 0, rage2c));
 
         expected |= (v > 255 ? 255 : v) << (16 - 8 * c);
     }
     /* Fog goes on to the destination as it is, unblended. */
     case_expect("blended color, alpha 0", load_pixel(m, (8 * SIZE + 8) * 4, 4), expected);
+    m->rage2c = 0;
 }
 
 /* The rows run from the lead in the fill direction until they meet the
@@ -5201,9 +5248,9 @@ rage2_scissor_case(mach64_t *m)
     expect_u32("Rage II+ GUI_STAT scissor flags", value & 0xff0u, 0xf00u);
 
     m->rage2c = 1;
-    expect_int("IIC horizontal scissor bits", mach64_3d_sc_x_bits(m), 14);
+    expect_int("IIC horizontal scissor bits", mach64_3d_sc_x_bits(m), 13);
     CHECK(mach64_3d_read(m, GUI_STAT, &value));
-    expect_u32("IIC GUI_STAT scissor flags", value & 0xff0u, 0x0d0u);
+    expect_u32("IIC GUI_STAT scissor flags", value & 0xff0u, 0xf00u);
     m->rage2c = 0;
 }
 
@@ -5232,7 +5279,8 @@ rage2_register_case(mach64_t *m)
     case_expect("SC_TOP", read_reg(m, 0x2ac), 0x7fff);
     case_expect("SC_BOTTOM", read_reg(m, 0x2b0), 0x7fff);
     m->rage2c = 1;
-    CHECK(!mach64_3d_read(m, 0x10c, &value));
+    CHECK(mach64_3d_read(m, 0x10c, &value));
+    case_expect("IIC packed register reads 0", value, 0);
     m->rage2c = 0;
 
     write_reg(m, SCALE_3D_CNTL, 0);
@@ -5280,21 +5328,26 @@ rage2_lod_tests(void)
     lod = mach64_3d_mip_lod_rage2(texel * 1000, 0, 0, 0, 20, 6);
     expect_int("the last level", lod.nearest_lod, 6);
     for (int k = 0; k < 8; k++) {
+        unsigned w = k ? (2u * k - 1u) : 0u;
+        unsigned expected_mip = (((255u * (16u - w)) >> 3) + 1u) >> 1;
+
         lod = mach64_3d_mip_lod_rage2(4 * texel + k * texel / 2, 0, 0, 0, 20, 6);
         expect_int("an octave's level", lod.floor_lod, 2);
         expect_int("FCN 1 weight", lod.fraction, k ? 32 * k - 16 : 0);
-        expect_u32("FCN 1 white towards black", mach64_3d_lerp_texel(0xffffffffu, 0, (unsigned) lod.fraction) & 0xff, weighted[k]);
+        expect_u32("FCN 1 white towards black", expected_mip, weighted[k]);
         expect_u32("FCN 3 alpha", (256u - (unsigned) lod.fraction) & 0xff, k ? 256u - (32u * k - 16u) : 0);
     }
 
     expect_int("BILINEAR_TEX_EN filters magnified",
-               mach64_3d_texture_filter_rage2(0, 0, 1), MACH64_3D_TEXTURE_FILTER_BILINEAR);
+               mach64_3d_texture_filter(0, 0, 1), MACH64_3D_TEXTURE_FILTER_BILINEAR);
     expect_int("BILINEAR_TEX_EN point samples minified",
-               mach64_3d_texture_filter_rage2(1, 0, 1), MACH64_3D_TEXTURE_FILTER_NEAREST);
-    expect_int("FCN 2 alone point samples magnified",
-               mach64_3d_texture_filter_rage2(0, 2, 0), MACH64_3D_TEXTURE_FILTER_NEAREST);
+               mach64_3d_texture_filter(1, 0, 1), MACH64_3D_TEXTURE_FILTER_NEAREST);
+    expect_int("FCN 2 alone draws nothing magnified",
+               mach64_3d_texture_filter(0, 2, 0), MACH64_3D_TEXTURE_FILTER_NONE);
+    expect_int("FCN 3 alone draws nothing magnified",
+               mach64_3d_texture_filter(0, 3, 0), MACH64_3D_TEXTURE_FILTER_NONE);
     expect_int("FCN 2 filters minified",
-               mach64_3d_texture_filter_rage2(1, 2, 0), MACH64_3D_TEXTURE_FILTER_BILINEAR);
+               mach64_3d_texture_filter(1, 2, 0), MACH64_3D_TEXTURE_FILTER_BILINEAR);
 }
 
 /* Filtering with the alpha mask on drops a pixel by the alpha bit of the
@@ -5356,12 +5409,302 @@ rage2_scaler_case(mach64_t *m)
     m->sc_top_bottom = 0x00090000u; /* 0 to 9 */
     write_reg(m, DST_Y_X_ALIAS, xy(-2, 8));
     write_reg(m, 0x118, (4u << 16) | 0x2002u);
-    case_expect("X -2", load_pixel(m, (7 * SIZE + 62) * 4, 4), 0xff204060u);
-    case_expect("X -1", load_pixel(m, (7 * SIZE + 63) * 4, 4), 0xff204060u);
-    case_expect("X 0", load_pixel(m, (8 * SIZE + 0) * 4, 4), 0xff204060u);
-    case_expect("X 1", load_pixel(m, (8 * SIZE + 1) * 4, 4), 0xff204060u);
+    case_expect("X -2", load_pixel(m, (7 * SIZE + 62) * 4, 4), 0x00204060u);
+    case_expect("X -1", load_pixel(m, (7 * SIZE + 63) * 4, 4), 0x00204060u);
+    case_expect("X 0", load_pixel(m, (8 * SIZE + 0) * 4, 4), 0x00204060u);
+    case_expect("X 1", load_pixel(m, (8 * SIZE + 1) * 4, 4), 0x00204060u);
     case_expect("X 2", load_pixel(m, (8 * SIZE + 2) * 4, 4), BACKGROUND);
-    case_expect("a 15-bit height's second row", load_pixel(m, (9 * SIZE + 1) * 4, 4), 0xff204060u);
+    case_expect("a 15-bit height's second row", load_pixel(m, (9 * SIZE + 1) * 4, 4), 0x00204060u);
+}
+
+static unsigned
+test_between(unsigned p, unsigned q, unsigned f, unsigned n)
+{
+    unsigned shift = (n == 8) ? 2 : 3;
+
+    return (((p * (n - f)) >> shift) + ((q * f) >> shift) + 1u) >> 1;
+}
+
+static void
+rage2_bilinear_between_case(mach64_t *m)
+{
+    snprintf(case_name, sizeof(case_name), "Rage II bilinear between() and unfiltered alpha");
+    cases++;
+    setup(m, 6);
+    write_reg(m, Z_CNTL, 0);
+    write_reg(m, SCALE_3D_CNTL, TEXTURE | BILINEAR_TEX_EN);
+    /* Mid-tone 2x2 patch at (0,0)-(1,1) where V-first between() differs from
+       U-first rounded lerp. */
+    store_pixel(m, TEX_BASE + 0, 4, 0x11c935a3u);
+    store_pixel(m, TEX_BASE + 4, 4, 0x442d8fe7u);
+    store_pixel(m, TEX_BASE + 8 * 4, 4, 0x7791e34bu);
+    store_pixel(m, TEX_BASE + (8 + 1) * 4, 4, 0xaa5519cdu);
+    write_reg(m, S_START, (1u << 22) + (3u << 20)); /* 0.875: s-half = 0.375 -> fu = 3 */
+    write_reg(m, T_START, (1u << 22) + (5u << 20)); /* 1.125: t-half = 0.625 -> fv = 5 */
+    write_reg(m, S_XINC_START, 0);
+    write_reg(m, T_XINC_START, 0);
+    rage2_row(m, 8, 8, 9, 1);
+    {
+        unsigned c[4][3] = { { 0xc9, 0x35, 0xa3 }, { 0x2d, 0x8f, 0xe7 }, { 0x91, 0xe3, 0x4b }, { 0x55, 0x19, 0xcd } };
+        uint32_t expected = 0;
+
+        for (int k = 0; k < 3; k++) {
+            unsigned v0 = test_between(c[0][k], c[2][k], 5, 8);
+            unsigned v1 = test_between(c[1][k], c[3][k], 5, 8);
+
+            expected |= test_between(v0, v1, 3, 8) << (16 - 8 * k);
+        }
+        case_expect("V-first between() pixel", load_pixel(m, (8 * SIZE + 8) * 4, 4), expected);
+    }
+    /* Unfiltered alpha: point-sampled texel (0, 1) has alpha 0x77 even when
+       interpolated alpha is different; expose it through SRCALPHA/ZERO blend. */
+    store_pixel(m, (8 * SIZE + 8) * 4, 4, 0);
+    write_reg(m, SCALE_3D_CNTL, TEXTURE | BILINEAR_TEX_EN | TEX_MAP_AEN | (1u << 11) | (4u << 16));
+    rage2_row(m, 8, 8, 9, 1);
+    {
+        unsigned c[4][3] = { { 0xc9, 0x35, 0xa3 }, { 0x2d, 0x8f, 0xe7 }, { 0x91, 0xe3, 0x4b }, { 0x55, 0x19, 0xcd } };
+        uint32_t expected = 0;
+
+        for (int k = 0; k < 3; k++) {
+            unsigned v0 = test_between(c[0][k], c[2][k], 5, 8);
+            unsigned v1 = test_between(c[1][k], c[3][k], 5, 8);
+            unsigned tv = test_between(v0, v1, 3, 8);
+
+            expected |= rage2_product(tv, 0x77) << (16 - 8 * k);
+        }
+        case_expect("unfiltered point alpha", load_pixel(m, (8 * SIZE + 8) * 4, 4), expected);
+    }
+}
+
+static void
+rage2_mip_and_light_case(mach64_t *m)
+{
+    snprintf(case_name, sizeof(case_name), "Rage II mip FCN 1-3, short side, and light functions");
+    cases++;
+    setup(m, 6);
+    write_reg(m, Z_CNTL, 0);
+    /* 4x4 mip chain: level 0 (TEX_2_OFF) and level 1 (TEX_1_OFF). */
+    write_reg(m, TEX_SIZE_PITCH, 0x222);
+    write_reg(m, 0x1c0 + 2 * 4, TEX_BASE);
+    write_reg(m, 0x1c0 + 1 * 4, TEX_BASE + 0x100);
+    write_reg(m, 0x1c0 + 0 * 4, TEX_BASE + 0x200);
+    for (int i = 0; i < 16; i++)
+        store_pixel(m, TEX_BASE + i * 4, 4, 0x00ff0080u); /* alpha 0 -> mask clear */
+    for (int i = 0; i < 4; i++)
+        store_pixel(m, TEX_BASE + 0x100 + i * 4, 4, 0x0100ff40u); /* alpha 1 -> mask set */
+    /* FCN 1 in second eighth (step = 1.125 texels -> k=1, w=1): alpha & mask come from level 1. */
+    write_reg(m, SCALE_3D_CNTL, (TEXTURE & ~MIP_MAP_DISABLE) | TEX_MAP_AEN | TEX_AMASK_AEN | (1u << TEX_BLEND_FCN));
+    write_reg(m, S_XINC_START, (1u << 24) + (1u << 21));
+    rage2_row(m, 8, 8, 9, 1);
+    case_expect("FCN 1 blended pixel passes level 1 mask", load_pixel(m, (8 * SIZE + 8) * 4, 4),
+                (test_between(0xff, 0x00, 1, 16) << 16) | (test_between(0x00, 0xff, 1, 16) << 8) | test_between(0x80, 0x40, 1, 16));
+    /* FCN 2 without BILINEAR_TEX_EN draws nothing magnified. */
+    store_pixel(m, (8 * SIZE + 9) * 4, 4, BACKGROUND);
+    write_reg(m, SCALE_3D_CNTL, (TEXTURE & ~MIP_MAP_DISABLE) | (2u << TEX_BLEND_FCN));
+    write_reg(m, S_XINC_START, 1u << 23); /* 0.5 texel */
+    rage2_row(m, 9, 8, 10, 1);
+    case_expect("FCN 2 magnified without bilinear draws nothing", load_pixel(m, (8 * SIZE + 9) * 4, 4), BACKGROUND);
+    /* FCN 3 weight (16 in k=1 -> 240) overrides alpha even without TEX_MAP_AEN;
+       decal without TEX_MAP_AEN uses weight. */
+    store_pixel(m, (8 * SIZE + 10) * 4, 4, 0);
+    write_reg(m, SCALE_3D_CNTL, (TEXTURE & ~MIP_MAP_DISABLE) | (3u << TEX_BLEND_FCN) | (2u << TEX_LIGHT_FCN) | (1u << 11) | (4u << 16));
+    write_reg(m, S_XINC_START, (1u << 24) + (1u << 21));
+    rage2_row(m, 10, 8, 11, 1);
+    case_expect("FCN 3 decal no map uses weight", load_pixel(m, (8 * SIZE + 10) * 4, 4),
+                (rage2_product(rage2_product(0xff, 240), 240) << 16) | rage2_product(rage2_product(0x80, 240), 240));
+    /* FCN 3 with MIP_MAP_DISABLE has weight 0. */
+    store_pixel(m, (8 * SIZE + 11) * 4, 4, BACKGROUND);
+    write_reg(m, SCALE_3D_CNTL, TEXTURE | MIP_MAP_DISABLE | (3u << TEX_BLEND_FCN) | (1u << 11) | (4u << 16));
+    rage2_row(m, 11, 8, 12, 1);
+    case_expect("FCN 3 MIP_MAP_DISABLE weight 0", load_pixel(m, (8 * SIZE + 11) * 4, 4), 0);
+
+    /* Non-square 16x64 map past short side: pitch exp 4 - 5 = 15 -> shifts 7,9,10 (0x680), mask 0x7f. */
+    expect_int("shifts(15)", mach64_3d_rage2_shifts(15), (1 << 7) | (1 << 9) | (1 << 10));
+    expect_int("shifts(14)", mach64_3d_rage2_shifts(14), (1 << 6) | (1 << 10));
+    write_reg(m, TEX_SIZE_PITCH, 0x664); /* h=6, mx=6, w=4 (16x64) */
+    write_reg(m, 0x1c0 + 1 * 4, TEX_BASE + 0x4000);
+    store_pixel(m, TEX_BASE + 0x4000 + ((1u << 7) | (1u << 9) | (1u << 10)) * 4, 4, 0x00123456u);
+    write_reg(m, SCALE_3D_CNTL, TEXTURE & ~MIP_MAP_DISABLE);
+    write_reg(m, S_START, 0);
+    write_reg(m, T_START, 1u << 25);
+    write_reg(m, S_XINC_START, 18u << 20); /* step = 18 texels -> nearest_lod 5 (9/8*16=18, 9/8*32=36) */
+    rage2_row(m, 12, 8, 13, 1);
+    case_expect("non-square past short side", load_pixel(m, (8 * SIZE + 12) * 4, 4), 0x00123456u);
+
+    /* Light functions 1, 2, 3 and TEX_AMASK_AEN alpha rule. */
+    write_reg(m, TEX_SIZE_PITCH, 0x111);
+    write_reg(m, 0x1c0 + 1 * 4, TEX_BASE);
+    store_pixel(m, TEX_BASE, 4, 0x81c86432u); /* ta=0x81 (mask bit set) */
+    write_reg(m, RED_START, 0x80u << 16);
+    write_reg(m, GREEN_START, 0x40u << 16);
+    write_reg(m, BLUE_START, 0x20u << 16);
+    write_reg(m, ALPHA_START, 0x60u << 16);
+    write_reg(m, S_START, 0);
+    write_reg(m, T_START, 0);
+    write_reg(m, S_XINC_START, 0);
+    /* FCN 3 with TEX_MAP_AEN and TEX_AMASK_AEN uses ia (0x60), not ta (0x81). */
+    write_reg(m, SCALE_3D_CNTL, TEXTURE | TEX_MAP_AEN | TEX_AMASK_AEN | (3u << TEX_LIGHT_FCN));
+    rage2_row(m, 13, 8, 14, 1);
+    case_expect("light 3 with mask uses ia", load_pixel(m, (8 * SIZE + 13) * 4, 4),
+                (rage2_product(0xc8, 0x60) << 16) | (rage2_product(0x64, 0x60) << 8) | rage2_product(0x32, 0x60));
+    /* Decal with TEX_MAP_AEN and TEX_AMASK_AEN still weighs by ta (0x81). */
+    write_reg(m, SCALE_3D_CNTL, TEXTURE | TEX_MAP_AEN | TEX_AMASK_AEN | (2u << TEX_LIGHT_FCN));
+    rage2_row(m, 14, 8, 15, 1);
+    case_expect("decal with mask still weighs by ta", load_pixel(m, (8 * SIZE + 14) * 4, 4),
+                ((rage2_product(0xc8, 0x81) + rage2_product(0x80, 255 - 0x81)) << 16) |
+                    ((rage2_product(0x64, 0x81) + rage2_product(0x40, 255 - 0x81)) << 8) |
+                    (rage2_product(0x32, 0x81) + rage2_product(0x20, 255 - 0x81)));
+}
+
+static void
+rage2_compare_mix_and_line_case(mach64_t *m)
+{
+    snprintf(case_name, sizeof(case_name), "Rage II compare, DP_MIX, and 3D lines");
+    cases++;
+    setup(m, 6);
+    write_reg(m, Z_CNTL, 0);
+    /* DP_MIX XOR on 3D trapezoid. */
+    store_pixel(m, (8 * SIZE + 8) * 4, 4, 0x00ff00ffu);
+    m->dp_mix = 0x00050007u; /* XOR */
+    rage2_row(m, 8, 8, 9, 1);
+    case_expect("3D trapezoid DP_MIX XOR", load_pixel(m, (8 * SIZE + 8) * 4, 4), 0x00ff00ffu ^ 0x00204060u);
+    m->dp_mix = 0x00070007u;
+    /* CLR_CMP_FCN 3 always inhibits; 6/7 act as 4/5; SRC 1 checks post-dither pre-mix pixel. */
+    store_pixel(m, (8 * SIZE + 9) * 4, 4, BACKGROUND);
+    m->clr_cmp_cntl = 3;
+    rage2_row(m, 9, 8, 10, 1);
+    case_expect("CLR_CMP_FCN 3 inhibits", load_pixel(m, (8 * SIZE + 9) * 4, 4), BACKGROUND);
+    m->clr_cmp_cntl = 0x01000007u; /* src1 == 0x00204060 */
+    m->clr_cmp_clr  = 0x00204060u;
+    m->clr_cmp_mask = 0x00ffffffu;
+    rage2_row(m, 9, 8, 10, 1);
+    case_expect("CLR_CMP_SRC 1 equal inhibits", load_pixel(m, (8 * SIZE + 9) * 4, 4), BACKGROUND);
+    /* CLR_CMP_SRC 2 compares widened RGB (with alpha 255) for RGB565 and CL8 palette color. */
+    m->dp_pix_width = (m->dp_pix_width & ~(0xfu << 28)) | (4u << 28); /* RGB565 texel */
+    store_pixel(m, TEX_BASE, 2, 0xf800u); /* red -> 0xffff0000 with SCALE_PIX_EXPAND */
+    write_reg(m, SCALE_3D_CNTL, TEXTURE | SCALE_PIX_EXPAND);
+    write_reg(m, S_START, 0);
+    write_reg(m, T_START, 0);
+    m->clr_cmp_cntl = 0x02000005u;
+    m->clr_cmp_clr  = 0x00ff0000u; /* alpha 0 != widened 255 -> draws */
+    m->clr_cmp_mask = 0xffffffffu;
+    rage2_row(m, 9, 8, 10, 1);
+    case_expect("CLR_CMP_SRC 2 non-matching alpha draws", load_pixel(m, (8 * SIZE + 9) * 4, 4), 0x00ff0000u);
+    store_pixel(m, (8 * SIZE + 9) * 4, 4, BACKGROUND);
+    m->clr_cmp_clr = 0xffff0000u;
+    rage2_row(m, 9, 8, 10, 1);
+    case_expect("CLR_CMP_SRC 2 widened RGB565 inhibits", load_pixel(m, (8 * SIZE + 9) * 4, 4), BACKGROUND);
+    /* CL8 compares its palette colour, not its index. */
+    m->dp_pix_width     = (m->dp_pix_width & ~(0xfu << 28)) | (2u << 28);
+    m->dac_cntl         = 0x0c00u;
+    m->svga.ramdac_type = RAMDAC_8BIT;
+    write_reg(m, TEX_PALETTE, 0x07112233u);
+    m->svga.vram[TEX_BASE] = 0x07;
+    m->clr_cmp_clr         = 0xff000007u; /* index 7 != palette colour */
+    rage2_row(m, 9, 8, 10, 1);
+    case_expect("CLR_CMP_SRC 2 CL8 index does not inhibit", load_pixel(m, (8 * SIZE + 9) * 4, 4), 0x00112233u);
+    store_pixel(m, (8 * SIZE + 9) * 4, 4, BACKGROUND);
+    m->clr_cmp_clr = 0xff112233u;
+    rage2_row(m, 9, 8, 10, 1);
+    case_expect("CLR_CMP_SRC 2 CL8 palette colour inhibits", load_pixel(m, (8 * SIZE + 9) * 4, 4), BACKGROUND);
+    m->clr_cmp_cntl = 0x02000002u; /* FCN 2 always inhibits texel */
+    rage2_row(m, 9, 8, 10, 1);
+    case_expect("CLR_CMP_FCN 2 inhibits texel", load_pixel(m, (8 * SIZE + 9) * 4, 4), BACKGROUND);
+    /* 3D line ignores BRES_SIGN_AUTO, applies double-DEC, DP_MIX, and saves ERR + interpolators. */
+    m->clr_cmp_cntl = 0;
+    m->dp_mix       = 0x00050007u; /* XOR */
+    write_reg(m, SCALE_3D_CNTL, SHADE);
+    write_reg(m, RED_START, 0x10u << 16);
+    write_reg(m, RED_X_INC, 0x02u << 16);
+    write_reg(m, RED_Y_INC, 0x04u << 16);
+    m->dst_cntl     = DST_X_DIR | DST_Y_DIR | BRES_SIGN_AUTO; /* DST_BRES_SIGN clear */
+    m->dst_bres_err = 0;
+    m->dst_bres_inc = 4;
+    m->dst_bres_dec = (uint32_t) -2; /* err=4>0 -> minor: +(-2)=2>0 -> second dec: +(-2)=0 */
+    store_pixel(m, (8 * SIZE + 8) * 4, 4, 0x00ff0000u);
+    write_reg(m, DST_Y_X_ALIAS, xy(8, 8));
+    write_reg(m, DST_BRES_LNTH, 2); /* DST_LAST_PEL clear: pixel 0 drawn, step to pixel 1 */
+    case_expect("3D line DP_MIX XOR", load_pixel(m, (8 * SIZE + 8) * 4, 4), 0x00ff0000u ^ 0x00104060u);
+    case_expect("3D line endpoint", m->dst_y_x, xy(9, 9));
+    case_expect("3D line leaves DST_BRES_ERR after double-DEC", m->dst_bres_err, 0);
+    case_expect("3D line leaves RED_START", read_reg(m, RED_START), (0x10u + 0x02u + 0x04u) << 16);
+    m->dp_mix = 0x00070007u;
+}
+
+static void
+rage2_scaler_extra_case(mach64_t *m)
+{
+    snprintf(case_name, sizeof(case_name), "Rage II scaler alpha, mask, VACC, sh=0, and format 12");
+    cases++;
+    setup(m, 6);
+    write_reg(m, Z_CNTL, 0);
+    /* 2x2 source: pixel (0,0) alpha 0x10, (1,0) alpha 0x90, (0,1) alpha 0x30, (1,1) alpha 0xf0. */
+    store_pixel(m, TEX_BASE + 0, 4, 0x10ff0000u);
+    store_pixel(m, TEX_BASE + 4, 4, 0x9000ff00u);
+    store_pixel(m, TEX_BASE + 8, 4, 0x300000ffu);
+    store_pixel(m, TEX_BASE + 12, 4, 0xf0ffffffu);
+    write_reg(m, 0x1c0, TEX_BASE);
+    write_reg(m, 0x1dc, 2);
+    write_reg(m, 0x1e0, 2);
+    write_reg(m, 0x1ec, 2);
+    write_reg(m, 0x1f0, 0x8000u);
+    write_reg(m, 0x1f4, 0x8000u);
+    write_reg(m, 0x1f8, 0);
+    write_reg(m, 0x3c8, 0);
+    store_pixel(m, (8 * SIZE + 8) * 4, 4, 0);
+    /* TEX_MAP_AEN + SRCALPHA/ZERO with fv=0 -> alpha comes from right pixel (1,0)=0x90. */
+    write_reg(m, SCALE_3D_CNTL, 0x40u | TEX_MAP_AEN | (1u << 11) | (4u << 16));
+    write_reg(m, DST_Y_X_ALIAS, xy(8, 8));
+    write_reg(m, 0x118, (1u << 16) | 2u);
+    case_expect("scaler right-pixel alpha", load_pixel(m, (8 * SIZE + 8) * 4, 4), rage2_product(0xff, 0x90) << 16);
+    case_expect("scaler SCALE_VACC after 2 rows", read_reg(m, 0x1f8), 0x8000u);
+    /* Source height 0 acts as 1. */
+    write_reg(m, 0x1e0, 0);
+    write_reg(m, 0x1f8, 0);
+    write_reg(m, 0x3c8, 0);
+    write_reg(m, SCALE_3D_CNTL, 0x140u);
+    write_reg(m, DST_Y_X_ALIAS, xy(10, 8));
+    write_reg(m, 0x118, (1u << 16) | 1u);
+    case_expect("scaler sh=0 acts as 1", load_pixel(m, (8 * SIZE + 10) * 4, 4), 0x00ff0000u);
+    /* Format 12 repeats row 0. */
+    m->dp_pix_width = (m->dp_pix_width & ~(0xfu << 28)) | (12u << 28);
+    write_yuyv_pair(m, TEX_BASE, 128, 100, 128, 100);
+    write_yuyv_pair(m, TEX_BASE + 4, 128, 200, 128, 200);
+    write_reg(m, 0x1e0, 2);
+    write_reg(m, 0x1f4, 0x10000u);
+    write_reg(m, 0x1f8, 0x10000u);
+    write_reg(m, 0x3c8, 0);
+    write_reg(m, 0x3e0, 0);
+    write_reg(m, 0x3d8, 0x8000u);
+    write_reg(m, DST_Y_X_ALIAS, xy(11, 8));
+    write_reg(m, 0x118, (1u << 16) | 2u);
+    case_expect("format 12 repeats row 0", load_pixel(m, (9 * SIZE + 11) * 4, 4), 0x005e5e5eu);
+}
+
+/* Filling against DST_X_DIR steps S/T by X_INC2 + ~XINC (NOT, not negate),
+   and steps the row Y increment by -(XY_INC2 & ~127) per pixel for LOD. */
+static void
+rage2_reverse_st_case(mach64_t *m)
+{
+    snprintf(case_name, sizeof(case_name), "Rage II reverse span S/T NOT step");
+    cases++;
+    setup(m, 6);
+    write_reg(m, Z_CNTL, 0);
+    write_reg(m, SCALE_3D_CNTL, TEXTURE);
+    /* S_START = 1.0 texel (1<<23), T_START = 0, XINC = 0. Filled against
+       DST_X_DIR: X_INC2 + ~0 = -1, masked to ~31 gives -32, crossing below
+       1.0 texel into texel 0 and below 0 into texel 7 at pixel 1 (negating
+       to 0 would stay at (1, 0)). */
+    write_reg(m, S_START, 1u << 23);
+    write_reg(m, S_XINC_START, 0);
+    write_reg(m, S_X_INC2, 0);
+    write_reg(m, T_START, 0);
+    write_reg(m, T_XINC_START, 0);
+    m->dst_cntl = DST_X_DIR | DST_Y_DIR | TRAIL_X_DIR; /* TRAP_FILL_DIR clear != DST_X_DIR */
+    write_reg(m, DST_Y_X_ALIAS, xy(10, 8));
+    write_reg(m, DST_BRES_LNTH, LINE_DIS | (8u << 16) | DRAW_TRAP | 1); /* draws x=10, x=9 */
+    case_expect("reverse span pixel 0 at lead", load_pixel(m, (8 * SIZE + 10) * 4, 4), written(m, texture_color(1, 0)));
+    case_expect("reverse span pixel 1 crosses via NOT", load_pixel(m, (8 * SIZE + 9) * 4, 4), written(m, texture_color(0, 7)));
 }
 
 static void
@@ -5376,7 +5719,8 @@ rage2_tests(void)
     for (unsigned src = 0; src < 8; src++)
         for (unsigned dst = 0; dst < 8; dst++)
             for (int fog = 0; fog <= 1; fog++)
-                rage2_blend_case(m, src, dst, fog);
+                for (int iic = 0; iic <= 1; iic++)
+                    rage2_blend_case(m, src, dst, fog, iic);
     rage2_crossed_case(m);
     rage2_scissor_case(m);
     rage2_register_case(m);
@@ -5384,6 +5728,11 @@ rage2_tests(void)
     rage2_alpha_mask_case(m);
     rage2_argb4444_case(m);
     rage2_scaler_case(m);
+    rage2_bilinear_between_case(m);
+    rage2_mip_and_light_case(m);
+    rage2_compare_mix_and_line_case(m);
+    rage2_scaler_extra_case(m);
+    rage2_reverse_st_case(m);
     card_close(m);
 }
 

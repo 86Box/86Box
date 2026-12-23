@@ -1154,7 +1154,8 @@ pll_write(mach64_t *mach64, uint32_t addr, uint8_t val)
         case 0: /*Clock sel*/
             break;
         case 1: /*PLL_WR_EN (bit 9), PLL_ADDR (15:10)*/
-            mach64->pll_addr = (val >> 2) & 0x3f;
+            /* The Rage II/II+/II+DVD has 16 PLL registers: indexes 10h-1Fh wrap to 00h-0Fh. */
+            mach64->pll_addr = (val >> 2) & ((mach64_rage2_family(mach64) && !mach64->rage2c) ? 0x0f : 0x3f);
             break;
         case 2: /*PLL_DATA: written only with PLL_WR_EN, "read-only" otherwise (RRG-G02700 4-38)*/
             if (!(mach64->clock_cntl & 0x200))
@@ -2183,7 +2184,7 @@ mach64_ext_readb(uint32_t addr, void *priv)
                     /* DSTX/DSTY against the scissors, bits 8-11. */
                     int x  = ((int) (mach64->dst_y_x << 3)) >> 19;
                     int y  = ((int) (mach64->dst_y_x << 17)) >> 17;
-                    const int sc_shift = ((mach64->type >= MACH64_GTB) && !mach64_rage2plus(mach64)) ? 18 : 19;
+                    const int sc_shift = ((mach64->type >= MACH64_GTB) && !mach64_rage2_family(mach64)) ? 18 : 19;
                     int sl = ((int) (mach64->sc_left_right << sc_shift)) >> sc_shift;
                     int sr = ((int) ((mach64->sc_left_right >> 16) << sc_shift)) >> sc_shift;
                     int st = ((int) (mach64->sc_top_bottom << 17)) >> 17;

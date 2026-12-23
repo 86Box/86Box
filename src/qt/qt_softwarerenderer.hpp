@@ -91,7 +91,7 @@ private:
     void    scaleFrame(const QRegion &dirty, bool full);
     QRegion paintBuffer(int back, const Layout &l, const QRegion &dirty, bool full, bool relayout);
     void    presentBuffer(int back, const QRegion &painted);
-    void    takeScreenshots(int x, int y, int w, int h);
+    void    takeScreenshots();
 
     Layout currentLayout();
     void   publishLayout();

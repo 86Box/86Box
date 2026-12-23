@@ -181,6 +181,44 @@ build_load_misaligned(codeblock_t *block, int size, int is_float, uint32_t **to_
     host_arm64_RET(block, REG_X30);
 }
 
+/*Where each routine goes on past its table lookup, and where a store
+  routine takes an aligned address with no entry, for blocks that make the
+  lookup themselves and enter there (codegen_mem_routine_entry()): loads
+  with W0 = address and X1 = entry, stores with W0 = address, W1 = data,
+  W2 = page number and X3 = entry.*/
+static struct {
+    void *routine;
+    void *looked_up;
+    void *no_entry;
+} mem_routine_entries[16];
+static int nr_mem_routine_entries;
+
+static void
+mem_routine_looked_up(void *routine)
+{
+    if (nr_mem_routine_entries == 16)
+        fatal("mem_routine_looked_up - table full\n");
+    mem_routine_entries[nr_mem_routine_entries].routine     = routine;
+    mem_routine_entries[nr_mem_routine_entries++].looked_up = &block_write_data[block_pos];
+}
+
+static void
+mem_routine_no_entry(void)
+{
+    mem_routine_entries[nr_mem_routine_entries - 1].no_entry = &block_write_data[block_pos];
+}
+
+void *
+codegen_mem_routine_entry(void *routine, int no_entry)
+{
+    for (int c = 0; c < nr_mem_routine_entries; c++) {
+        if (mem_routine_entries[c].routine == routine)
+            return no_entry ? mem_routine_entries[c].no_entry : mem_routine_entries[c].looked_up;
+    }
+    fatal("codegen_mem_routine_entry - unknown routine %p\n", routine);
+    return NULL;
+}
+
 /*ea_rule: take the direct load whenever the address is aligned or at most
   0xffc into its page, as the interpreter's geteaw()/geteal() do (eal_r up
   to 0xffc, then the memory macro's test); readmemwl and readmemll charge
@@ -188,6 +226,7 @@ build_load_misaligned(codeblock_t *block, int size, int is_float, uint32_t **to_
 static void
 build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule)
 {
+    void     *routine = &block_write_data[block_pos];
     uint32_t *branch_offset;
     uint32_t *misaligned_offset = NULL;
     uint32_t *aligned_offset;
@@ -217,6 +256,7 @@ build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule)
     host_arm64_MOV_REG_LSR(block, REG_W1, REG_W0, 12);
     host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) readlookup2);
     host_arm64_LDRX_REG_LSL3(block, REG_X1, REG_X2, REG_X1);
+    mem_routine_looked_up(routine);
     if (ea_rule) {
         host_arm64_TST_IMM(block, REG_W0, size - 1);
         aligned_offset = host_arm64_BEQ_(block);
@@ -570,6 +610,7 @@ build_store_misaligned(codeblock_t *block, int size, int is_float, uint32_t *mis
 static void
 build_store_routine(codeblock_t *block, int size, int is_float)
 {
+    void     *routine = &block_write_data[block_pos];
     uint32_t *branch_offset;
     uint32_t *misaligned_offset = NULL;
     void     *c_path;
@@ -594,6 +635,7 @@ build_store_routine(codeblock_t *block, int size, int is_float)
     host_arm64_MOV_REG_LSR(block, REG_W2, REG_W0, 12);
     host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) writelookup2);
     host_arm64_LDRX_REG_LSL3(block, REG_X3, REG_X3, REG_X2);
+    mem_routine_looked_up(routine);
     if (size != 1) {
         host_arm64_TST_IMM(block, REG_W0, size - 1);
         misaligned_offset = host_arm64_BNE_(block);
@@ -614,6 +656,7 @@ build_store_routine(codeblock_t *block, int size, int is_float)
     host_arm64_RET(block, REG_X30);
 
     host_arm64_branch_set_offset(branch_offset, &block_write_data[block_pos]);
+    mem_routine_no_entry();
 #    if !defined(USE_GDBSTUB)
     if (size <= 4 && !is_float) {
         uint32_t *to_c[6];
@@ -2627,6 +2670,10 @@ codegen_backend_init(void)
     codegen_link_miss_rout = &block_write_data[block_pos];
 #    endif
     host_arm64_LDP_POSTIDX_X(block, REG_X19, REG_X20, REG_XSP, 64);
+    host_arm64_LDP_POSTIDX_D(block, REG_V8, REG_V9, REG_XSP, 16);
+    host_arm64_LDP_POSTIDX_D(block, REG_V10, REG_V11, REG_XSP, 16);
+    host_arm64_LDP_POSTIDX_D(block, REG_V12, REG_V13, REG_XSP, 16);
+    host_arm64_LDP_POSTIDX_D(block, REG_V14, REG_V15, REG_XSP, 16);
     host_arm64_LDP_POSTIDX_X(block, REG_X21, REG_X22, REG_XSP, 16);
     host_arm64_LDP_POSTIDX_X(block, REG_X23, REG_X24, REG_XSP, 16);
     host_arm64_LDP_POSTIDX_X(block, REG_X25, REG_X26, REG_XSP, 16);
@@ -2778,23 +2825,33 @@ void
 codegen_backend_prologue(codeblock_t *block)
 {
     block_pos = BLOCK_START;
+    codegen_mem_cold_reset();
 
-    /*Entry code*/
+    /*Entry code. Saves the callee-saved registers the block may use: X19-X30
+      and, as the FP registers are allocated from V8-V15, D8-D15 (AAPCS64
+      leaves their upper halves to the caller). The 64 bytes below X19/X20
+      hold the IREG temporaries and the TOP difference.*/
 
     host_arm64_STP_PREIDX_X(block, REG_X29, REG_X30, REG_XSP, -16);
     host_arm64_STP_PREIDX_X(block, REG_X27, REG_X28, REG_XSP, -16);
     host_arm64_STP_PREIDX_X(block, REG_X25, REG_X26, REG_XSP, -16);
     host_arm64_STP_PREIDX_X(block, REG_X23, REG_X24, REG_XSP, -16);
     host_arm64_STP_PREIDX_X(block, REG_X21, REG_X22, REG_XSP, -16);
+    host_arm64_STP_PREIDX_D(block, REG_V14, REG_V15, REG_XSP, -16);
+    host_arm64_STP_PREIDX_D(block, REG_V12, REG_V13, REG_XSP, -16);
+    host_arm64_STP_PREIDX_D(block, REG_V10, REG_V11, REG_XSP, -16);
+    host_arm64_STP_PREIDX_D(block, REG_V8, REG_V9, REG_XSP, -16);
     host_arm64_STP_PREIDX_X(block, REG_X19, REG_X20, REG_XSP, -64);
 
-    host_arm64_MOVX_IMM(block, REG_CPUSTATE, (uint64_t) &cpu_state);
-
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    if (block_pos != BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET)
+        fatal("codegen_backend_prologue - link entry at %i\n", block_pos);
     link_site     = 0;
     link_short_ok = 1;
     link_exit_nr  = 0;
 #    endif
+    host_arm64_MOVX_IMM(block, REG_CPUSTATE, (uint64_t) &cpu_state);
+
 #    ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
     if (codegen_entry_check.nr)
         entry_check_emit(block);
@@ -2832,6 +2889,7 @@ codegen_backend_epilogue(codeblock_t *block)
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     if (codegen_block_link) {
         codegen_link_exit(block);
+        codegen_mem_cold_emit(block);
         codegen_lazy_stubs_emit(block);
         /*Nothing in the whole block rules out the short way*/
         for (int c = 0; (link_short_ok > 0) && (c < link_exit_nr); c++)
@@ -2842,6 +2900,10 @@ codegen_backend_epilogue(codeblock_t *block)
     }
 #    endif
     host_arm64_LDP_POSTIDX_X(block, REG_X19, REG_X20, REG_XSP, 64);
+    host_arm64_LDP_POSTIDX_D(block, REG_V8, REG_V9, REG_XSP, 16);
+    host_arm64_LDP_POSTIDX_D(block, REG_V10, REG_V11, REG_XSP, 16);
+    host_arm64_LDP_POSTIDX_D(block, REG_V12, REG_V13, REG_XSP, 16);
+    host_arm64_LDP_POSTIDX_D(block, REG_V14, REG_V15, REG_XSP, 16);
     host_arm64_LDP_POSTIDX_X(block, REG_X21, REG_X22, REG_XSP, 16);
     host_arm64_LDP_POSTIDX_X(block, REG_X23, REG_X24, REG_XSP, 16);
     host_arm64_LDP_POSTIDX_X(block, REG_X25, REG_X26, REG_XSP, 16);
@@ -2849,6 +2911,7 @@ codegen_backend_epilogue(codeblock_t *block)
     host_arm64_LDP_POSTIDX_X(block, REG_X29, REG_X30, REG_XSP, 16);
     host_arm64_RET(block, REG_X30);
 
+    codegen_mem_cold_emit(block);
     codegen_lazy_stubs_emit(block);
     codegen_allocator_written(block_write_data, block_pos);
     codegen_allocator_clean_blocks(block->head_mem_block);

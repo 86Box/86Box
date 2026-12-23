@@ -378,48 +378,15 @@ pc9821ap2_banks_load(void)
     return banks ? banks : flash;
 }
 
-/* Build the banked IPL layout from the flash image as the BX4 does, or else
- * from a separate ITF and BIOS (which leaves the other banks unreachable). */
-uint8_t *
-pc9821ap2_ipl_load(void)
-{
-    uint8_t *ipl = (uint8_t *) malloc(PC98_IPL_REGION_SIZE);
-    uint8_t *banks;
-    if (!ipl)
-        return NULL;
-    memset(ipl, 0xff, PC98_IPL_REGION_SIZE);
-
-    banks = pc9821ap2_banks_load();
-    if (banks) {
-        memcpy(ipl + 0x10000u, banks + 4u * PC98_BX4_BANK_SIZE, PC98_BX4_BANK_SIZE);
-        memcpy(ipl + 0x18000u, banks + 5u * PC98_BX4_BANK_SIZE, 3u * PC98_BX4_BANK_SIZE);
-        free(banks);
-        return ipl;
-    }
-
-    if ((pc98_board_variant != PC98_VARIANT_AN) && pc98_rom_has_size(PC9821AP2_ITF_PATH, 0x8000u) && pc98_rom_has_size(PC9821AP2_BIOS_PATH, PC98_IPL_WINDOW_SIZE)) {
-        if (!pc98_rom_read_exact(PC9821AP2_ITF_PATH, ipl + 0x10000u, 0x8000u) || !pc98_rom_read_exact(PC9821AP2_BIOS_PATH, ipl + 0x18000u, PC98_IPL_WINDOW_SIZE)) {
-            free(ipl);
-            return NULL;
-        }
-        return ipl;
-    }
-
-    free(ipl);
-    return NULL;
-}
-
 int
 pc9821an_ipl_available(void)
 {
     return pc98_getitf98_banks_available(PC9821AN_ROM_DIR);
 }
 
-int
+static int
 pc9821ap2_ipl_available(void)
 {
-    if (pc98_board_variant == PC98_VARIANT_AN)
-        return pc9821an_ipl_available();
     return pc98_rom_has_size(PC9821AP2_FLASH_PATH, PC9821AP2_FLASH_SIZE) || (pc98_rom_has_size(PC9821AP2_ITF_PATH, 0x8000u) && pc98_rom_has_size(PC9821AP2_BIOS_PATH, PC98_IPL_WINDOW_SIZE));
 }
 
@@ -504,28 +471,36 @@ pc98_bx4_banks_load(void)
 }
 
 uint8_t *
-pc98_ipl_load_for_model(pc98_model_t model)
+pc98_ipl_load_for_model(pc98_model_t model, uint8_t **firmware_banks)
 {
+    *firmware_banks = NULL;
     if (model == PC98_MODEL_VX)
         return pc98_ipl_load();
-    if (model == PC98_MODEL_AP2)
-        return pc9821ap2_ipl_load();
     if (model == PC98_MODEL_DA)
         return pc98_da_ipl_load();
-    if (model != PC98_MODEL_BX4)
+    if (!PC98_MODEL_IS_486(model))
         return NULL;
-    uint8_t *banks = pc98_bx4_banks_load();
-    if (!banks)
-        return NULL;
+
     uint8_t *ipl = malloc(PC98_IPL_REGION_SIZE);
-    if (ipl) {
-        memset(ipl, 0xff, PC98_IPL_REGION_SIZE);
-        /* getitf98 uses logical bank numbering, including on flash boards:
-         * bank 4 = ITF, 5 = BASIC at E8000h, 6/7 = BIOS at F0000h/F8000h.
-         * Do not interpret these files as physical flash-chip ordering. */
-        memcpy(ipl + 0x10000u, banks + 4u * PC98_BX4_BANK_SIZE, PC98_BX4_BANK_SIZE);
-        memcpy(ipl + 0x18000u, banks + 5u * PC98_BX4_BANK_SIZE, 3u * PC98_BX4_BANK_SIZE);
+    if (!ipl)
+        return NULL;
+    memset(ipl, 0xff, PC98_IPL_REGION_SIZE);
+
+    uint8_t *banks = (model == PC98_MODEL_AP2) ? pc9821ap2_banks_load() : pc98_bx4_banks_load();
+    if (banks) {
+        /* Logical banks 4-7 hold ITF, BASIC and the system BIOS. Keep the
+         * original banks for 043Fh and the expansion ROM windows. */
+        memcpy(ipl + 0x10000u, banks + 4u * PC98_BX4_BANK_SIZE, 4u * PC98_BX4_BANK_SIZE);
+        *firmware_banks = banks;
+        return ipl;
     }
-    free(banks);
-    return ipl;
+
+    /* Only the Ap2 also accepts separate ITF and BIOS images. */
+    if ((model == PC98_MODEL_AP2) && (pc98_board_variant != PC98_VARIANT_AN) &&
+        pc98_rom_read_exact(PC9821AP2_ITF_PATH, ipl + 0x10000u, 0x8000u) &&
+        pc98_rom_read_exact(PC9821AP2_BIOS_PATH, ipl + 0x18000u, PC98_IPL_WINDOW_SIZE))
+        return ipl;
+
+    free(ipl);
+    return NULL;
 }

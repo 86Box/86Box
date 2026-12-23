@@ -435,8 +435,11 @@ codegen_fp_pending(void)
    sf_FDIV_sti_st0, sf_FDIV/sf_FDIVR of the sf_FPU forms), on the legacy
    registers as x87_denormal_sf hands them over, so a compiled FDIV and an
    interpreted one agree. The memory operand is the double the block loaded,
-   from a single (kind 1), a double (2) or an integer (0). An empty register
-   operand is left to x87_legacy_divide's stack fault. */
+   from a single (kind 1), a double (2) or an integer (0). A single that
+   reads as a NaN is read again, from the address the block read it at: the
+   double has a signaling NaN quiet already, and its invalid operation would
+   be lost. An empty register operand is left to x87_legacy_divide's stack
+   fault. */
 static int
 x87_dyn_fdiv_denormal(uint32_t imm)
 {
@@ -464,8 +467,21 @@ x87_dyn_fdiv_denormal(uint32_t imm)
         float              f;
 
         if (kind == 1) {
-            f = (float) m;
-            memcpy(&m32, &f, sizeof(m32));
+            if (isnan(m)) {
+                /* The segment register's number from bit 14 (ES CS SS DS
+                   FS GS); the block has just read these four bytes, so
+                   this cannot fault, and has paid for them */
+                x86seg *const segs[6] = { &cpu_state.seg_es, &cpu_state.seg_cs, &cpu_state.seg_ss,
+                                          &cpu_state.seg_ds, &cpu_state.seg_fs, &cpu_state.seg_gs };
+                const uint32_t base    = segs[((imm >> 14) & 7) % 6]->base;
+                const int      cycs    = cycles;
+
+                m32    = readmeml(base, cpu_state.eaaddr);
+                cycles = cycs;
+            } else {
+                f = (float) m;
+                memcpy(&m32, &f, sizeof(m32));
+            }
             is_nan = FPU_handle_NaN32(r, m32, &result, &status);
             if (!is_nan)
                 mem = f32_to_extF80(m32, &status);
@@ -497,7 +513,8 @@ x87_dyn_fdiv_denormal(uint32_t imm)
    the destination, 3-5 the numerator, 6-8 the denominator (ST indices);
    bit 9: the numerator is the memory operand (cpu_state.x87_operand), bit
    10: the denominator is; bits 11-12: the memory operand was a single (1)
-   or a double (2), for its denormal check. Answers 1 on an unmasked
+   or a double (2), for its denormal check; bits 14-16: a single's segment
+   register (x87_dyn_fdiv_denormal). Answers 1 on an unmasked
    exception that suppresses the result, which leaves the destination, its
    tag and TOP alone: the block ends there, its PC past the instruction. An
    unmasked precision exception alone stores and tags the rounded result
@@ -766,8 +783,8 @@ exec386_dynarec_dyn(const int dbg)
 {
     uint32_t start_pc  = 0;
     uint32_t phys_addr = get_phys(cs + cpu_state.pc);
-    int      hash      = HASH(phys_addr);
-    codeblock_t *block = &codeblock[codeblock_hash[hash]];
+    int      hash;
+    codeblock_t *block;
     int valid_block = 0;
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     /* Only a path that ends in compiled code sets it again. */
@@ -793,6 +810,9 @@ exec386_dynarec_dyn(const int dbg)
     uint16_t fpu_status = ((cpu_state.npxc & 0x300) ? 0 : CPU_STATUS_FPU_PC24) | ((cpu_state.npxc & 0xc00) ? CPU_STATUS_FPU_RC_NZ : 0);
     if ((cpu_cur_status & (CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ)) != fpu_status)
         cpu_cur_status = (cpu_cur_status & ~(CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ)) | fpu_status;
+
+    hash  = BLOCK_HASH(phys_addr, cpu_cur_status);
+    block = &codeblock[codeblock_hash[hash]];
 
     if (!cpu_state.abrt)
     {

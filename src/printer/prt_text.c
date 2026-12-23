@@ -247,7 +247,7 @@ reset_printer(prnt_t *dev)
 static int
 process_char(prnt_t *dev, uint8_t ch)
 {
-    uint8_t i;
+    uint16_t i;
 
     switch (ch) {
         case 0x07: /* Beeper (BEL) */
@@ -261,13 +261,21 @@ process_char(prnt_t *dev, uint8_t ch)
 
         case 0x09: /* Tab horizontally (HT) */
             /* Find tab right to current pos. */
-            i                                                    = dev->curr_x;
-            dev->page->chars[(dev->curr_y * dev->page->w) + i++] = ' ';
-            while ((i < dev->max_chars) && ((i % 8) != 0)) {
+            i = dev->curr_x;
+            while (i < dev->max_chars) {
                 dev->page->chars[(dev->curr_y * dev->page->w) + i] = ' ';
+                dev->page->dirty                                   = 1;
                 i++;
+                if ((i % 8) == 0)
+                    break;
             }
-            dev->curr_x = i;
+            if (i >= dev->max_chars) {
+                dev->curr_x = 0;
+                if (++dev->curr_y >= dev->max_lines)
+                    new_page(dev);
+            } else {
+                dev->curr_x = (uint8_t) i;
+            }
             return 1;
 
         case 0x0b: /* Tab vertically (VT) */
