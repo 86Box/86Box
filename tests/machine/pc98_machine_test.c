@@ -33,7 +33,7 @@ const device_t pc9801_video_device    = { 0 };
 const device_t pc9801bx4_video_device = { 0 };
 const device_t pc9821xe10_video_device = { 0 };
 const device_t pc9821ap2_video_device = { 0 };
-const device_t ide_pc9821ap_device   = { 0 };
+const device_t ide_pc9821ap2_device  = { 0 };
 const device_t ide_pc9801bx4_device  = { 0 };
 const device_t pc98_86_internal_device = { 0 };
 const device_t pc98_pcm_internal_device = { 0 };
@@ -335,7 +335,7 @@ test_ap2_profile(void)
     CHECK(ap2->fdc_device == &fdc_pc98_device);
     CHECK(ap2->flags & MACHINE_VIDEO_FIXED);
     CHECK(ap2->bus_flags == MACHINE_PC98);
-    CHECK(ap2->ide_device == &ide_pc9821ap_device);
+    CHECK(ap2->ide_device == &ide_pc9821ap2_device);
     CHECK(ap2->flags & MACHINE_IDE);
     CHECK((ap2->flags & (MACHINE_SOUND | MACHINE_SOUND_FIXED)) == (MACHINE_SOUND | MACHINE_SOUND_FIXED));
     CHECK(ap2->snd_device == &pc98_86_internal_device);

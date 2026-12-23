@@ -189,6 +189,7 @@ typedef struct ide_board_t {
     int        force_ata3;
     int        pdc20262_quirk;
     int        turbo_mapped;
+    uint32_t   hdd_load_flags;
 
     /* Optional controller-local PIO data-port wait, in nanoseconds per 16-bit word. */
     double     pio_wait_ns;
@@ -1764,7 +1765,10 @@ ide_next_sector(ide_t *ide)
 static void
 loadhd(ide_t *ide, int d, UNUSED(const char *fn))
 {
-    if (!hdd_image_load(d)) {
+    const ide_board_t *board      = ide_drive_board(ide);
+    const uint32_t     load_flags = board ? board->hdd_load_flags : 0;
+
+    if (!hdd_image_load_ex(d, load_flags)) {
         ide->type = IDE_NONE;
         return;
     }
@@ -4798,7 +4802,7 @@ ide_board_setup(const int board)
 }
 
 static void
-ide_board_init(int board, int irq, int base_main, int side_main, int type, int bus)
+ide_board_init_ex(int board, int irq, int base_main, int side_main, int type, int bus, uint32_t hdd_load_flags)
 {
     ide_log("ide_board_init(%i, %i, %04X, %04X, %i, %i)\n", board, irq, base_main, side_main, type, bus);
 
@@ -4810,8 +4814,9 @@ ide_board_init(int board, int irq, int base_main, int side_main, int type, int b
     if (ide_boards[board] == NULL)
         ide_boards[board] = (ide_board_t *) calloc(1, sizeof(ide_board_t));
 
-    ide_boards[board]->irq     = irq;
-    ide_boards[board]->cur_dev = board << 1;
+    ide_boards[board]->irq            = irq;
+    ide_boards[board]->cur_dev        = board << 1;
+    ide_boards[board]->hdd_load_flags = hdd_load_flags;
     if (type & 6)
         ide_boards[board]->bit32 = 1;
     ide_boards[board]->base[0] = base_main;
@@ -4825,6 +4830,12 @@ ide_board_init(int board, int irq, int base_main, int side_main, int type, int b
     ide_board_setup(board);
 
     ide_boards[board]->inited = 1;
+}
+
+static void
+ide_board_init(int board, int irq, int base_main, int side_main, int type, int bus)
+{
+    ide_board_init_ex(board, irq, base_main, side_main, type, bus, 0);
 }
 
 /* Needed for ESS ES1688/968 PnP. */
@@ -5036,25 +5047,27 @@ ide_xtide_close(void)
     ide_board_close(0);
 }
 
-/* A board of the NEC PC-98 onboard IDE interface (hdc_ide_pc9821ap.c): no I/O
+/* A board of the NEC PC-98 onboard IDE interface (hdc_ide_pc98.c): no I/O
    ports of its own (the interface decodes its banked task file and calls
    ide_readb() and the others) and no IRQ of its own (both banks share one
    line, which the interface drives from ide_board_set_intrq_callback()). The
    interface is PIO only, so force_ata3 only makes sure nothing reports DMA. */
 void *
-ide_pc98_init(int board)
+ide_pc98_init(int board, uint32_t flags)
 {
     if ((board < 0) || (board >= 2) || ide_board_claimed(board))
         return NULL;
 
-    ide_board_init(board, -1, 0, 0, 0, 0);
+    const uint32_t hdd_load_flags = (flags & IDE_PC98_256B_MODE) ? HDD_LOAD_PC98_IDE_256B : 0;
+
+    ide_board_init_ex(board, -1, 0, 0, 0, 0, hdd_load_flags);
     ide_board_set_force_ata3(board, 1);
 
     return ide_boards[board];
 }
 
 /* A hardware reset of a PC-98 onboard IDE bank's drives, at power-on or on a
-   restart (hdc_ide_pc9821ap.c): beyond ide_board_reset(), the drives post the
+   restart (hdc_ide_pc98.c): beyond ide_board_reset(), the drives post the
    power-on diagnostic code (error register 01h), which the IDE BIOS checks
    before it takes a drive, and drop the geometry and READ/WRITE MULTIPLE
    block size the last program set. */

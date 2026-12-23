@@ -135,7 +135,7 @@ keyboard_update_states(uint8_t cl, uint8_t nl, uint8_t sl, uint8_t kl)
 }
 
 void
-pc9821ap_ide_restart(void)
+pc98_ide_restart(void)
 {
 }
 

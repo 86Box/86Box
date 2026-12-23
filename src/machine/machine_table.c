@@ -13051,7 +13051,7 @@ const machine_t machines[] = {
         .vid_device               = &pc9821ap2_video_device,
         .snd_device               = &pc98_86_internal_device,
         .net_device               = NULL,
-        .ide_device               = &ide_pc9821ap_device,
+        .ide_device               = &ide_pc9821ap2_device,
         .aliases                  = { "PC-9821AP2", "PC98AP2", "" }
     },
     /* Supplied getitf98 BX4 firmware.  Onboard CL-GD5430 window accelerator
