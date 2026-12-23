@@ -75,7 +75,15 @@ typedef struct pc98_rtc_t {
 #define PC98_SIMM_SIZED_ROWS 6u /* rows the ITF probes for DRAM */
 #define PC98_SIMM_EXEC_MAPS 255u
 
+typedef struct pc98_ppi_ctx_t {
+    struct pc98_mb_t *mb;
+    uint8_t           which;
+} pc98_ppi_ctx_t;
+
 typedef struct pc98_mb_t {
+    pc98_ppi_ctx_t ppi_ctx_sys;
+    pc98_ppi_ctx_t ppi_ctx_prn;
+    pc98_ppi_ctx_t ppi_ctx_mouse;
     i8255_t        ppi_sys;
     i8255_t        ppi_prn;
     i8255_t        ppi_mouse;

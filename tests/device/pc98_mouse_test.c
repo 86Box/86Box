@@ -657,10 +657,10 @@ main(void)
     memset(&board, 0, sizeof(board));
     board.dsw3 = 0x7c; /* VX power-on DIP setting: internal RAM connected. */
     logibus_counter_reset(&board.mouse, LOGIBUS_IRQ_OFF);
-    ppi_ctx_mouse.mb    = &board;
-    ppi_ctx_mouse.which = 2;
-    pc98_ppi_setup(&board.ppi_mouse, &ppi_ctx_mouse);
-    i8255_reset(&board.ppi_mouse);
+    pc98_ppi_init(&board);
+    pc98_mb_t other = { 0 };
+    pc98_ppi_init(&other);
+    CHECK(ppi_mouse_in(0x7fdb, &other) == 0x00);
     CHECK(ppi_mouse_in(0x7fd9, &board) == 0xe0);
     CHECK(ppi_mouse_in(0x7fdb, &board) == 0x40);
     CHECK(ppi_mouse_in(0x7fdd, &board) == 0x08);
@@ -812,10 +812,6 @@ main(void)
     CHECK(board.printer != NULL && board.printer->addr == 0xffff);
     CHECK(io_installs == 0 && board.printer->irq == 0xff);
     lpt_devices_init();
-    ppi_ctx_prn.mb    = &board;
-    ppi_ctx_prn.which = 1;
-    pc98_ppi_setup(&board.ppi_prn, &ppi_ctx_prn);
-    i8255_reset(&board.ppi_prn);
     board.sys_port_c = PC98_SYS_C_PSTM;
     ppi_prn_out(0x40, 'X', &board); /* reset PPI directions are inputs */
     CHECK(printed == 0 && board.printer->dat == 0);
