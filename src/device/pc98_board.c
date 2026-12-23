@@ -19,9 +19,7 @@
 #include <86box/io.h>
 #include <86box/keyboard.h>
 #include <86box/machine.h>
-#include <86box/mouse.h>
 #include <86box/pic.h>
-#include <86box/snd_speaker.h>
 #include <86box/plat.h>
 #include <86box/plat_unused.h>
 
@@ -141,7 +139,7 @@ pc98_a20_enabled(void)
 static int
 a20_has_f6(const pc98_model_t model)
 {
-    return PC98_MODEL_IS_486(model) || (model == PC98_MODEL_DA);
+    return pc98_has(model, PC98_FEAT_EXT_IO) || (model == PC98_MODEL_DA);
 }
 
 static uint8_t
@@ -297,12 +295,8 @@ pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv)
      * orphaned a live DMA request and its media callback on a CPU-only reset. */
 
 #if PC98_LOG_ENABLED
-    /* F0h starts a new firmware pass without rebuilding the motherboard.
-     * Reset the bounded trace counters so a warm boot still captures the
-     * command and result phases which follow the reset. */
-    d->fdc_logged              = 0;
-    d->dma_logged              = 0;
-    d->firmware_memsize_logged = 0;
+    pc98_dma_restart_trace(d->dma);
+    pc98_fdc_restart_trace(d->fdc);
 #endif
 
     /* F0h resets the CPU and returns the PC-98 address bus to its reset
@@ -366,8 +360,8 @@ pc98_cpu_itf_in(uint16_t port, void *priv)
      * secondary IDE presence in bit 5.  The MiSTer PC-9821 core measured the
      * PC-9821Xe10's byte as 89h with both banks fitted, A9h, C9h and E9h
      * without the first, the second or either. */
-    if (d->model == PC98_MODEL_BX4) {
-        uint8_t val = (pc98_board_variant == PC98_VARIANT_XE10) ? 0x89 : 0x00;
+    if (pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD)) {
+        uint8_t val = (d->model == PC98_MODEL_XE10) ? 0x89 : 0x00;
         if (!pc98_onboard_ide_present(0))
             val |= 0x20;
         if (!pc98_onboard_ide_present(1))
@@ -383,8 +377,7 @@ pc98_cpu_itf_in(uint16_t port, void *priv)
 
     /* The An ITF (F800:1D6B, 332A) tests bit 5 before copying and
      * enabling the IDE BIOS. It only probes the primary bank. */
-    if ((d->model == PC98_MODEL_AP2) && (pc98_board_variant == PC98_VARIANT_AN) &&
-        !pc98_onboard_ide_present(0))
+    if ((d->model == PC98_MODEL_AN) && !pc98_onboard_ide_present(0))
         return 0x60;
 
     return 0x40;
@@ -394,44 +387,23 @@ void
 pc98_install_io(pc98_mb_t *d)
 {
     pc98_system_ppi_install_io(d);
-    pc98_serial_install_io(d);
-    pc98_printer_install_io(d);
-    pc98_rtc_install_io(d);
-    pc98_dma_install_io(d);
     for (uint16_t p = 0x50; p <= 0x56; p += 2)
         io_sethandler(p, 1, NULL, NULL, NULL, nmi_ff_out, NULL, NULL, d);
 
-    pc98_artic_install_io(d);
     io_sethandler(0x64, 1, NULL, NULL, NULL, vrtc_clear_out, NULL, NULL, d);
-
-    pc98_pit_install_io(d);
-    pc98_fdc_install_io(d);
 
     io_sethandler(0xf0, 1, pc98_cpu_itf_in, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
 
     io_sethandler(0xf2, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
-    if (d->model != PC98_MODEL_VX)
-        io_sethandler(0xf4, 1, pc98_dma_speed_in, NULL, NULL, pc98_dma_speed_out, NULL, NULL, d);
     if (a20_has_f6(d->model))
         io_sethandler(0xf6, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
     /* The BX4 decodes 0534h as a latch of its own (pc98_bx4_cpu_mode_out());
      * a second handler would AND its 00h into every read. */
-    if (d->model == PC98_MODEL_AP2) {
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO) && !pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD))
         io_sethandler(0x0534, 1, pc98_i486_cpu_mode_in, NULL, NULL, NULL, NULL, NULL, d);
-    }
     pc98_sdip_install_io(d);
-    if (d->model == PC98_MODEL_BX4)
+    if (pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD))
         pc98_bx4_install_io(d);
-    pc98_dma_install_access_io(d);
-    if (PC98_MODEL_IS_486(d->model)) {
-        io_sethandler(0x045f, 1, pc98_wait_5f_in, NULL, NULL,
-                      pc98_wait_5f_out, NULL, NULL, d);
-        io_sethandler(0x98d7, 1, pc98_mouse_irq_in, NULL, NULL,
-                      pc98_mouse_irq_out, NULL, NULL, d);
-        pc98_dma_install_ext_io(d);
-    }
-
-    pc98_mouse_install_io(d);
 }
 
 void
@@ -442,39 +414,17 @@ pc98_mb_reset(void *priv)
     d->sdip_bank = d->display_frequency = 0;
     if (d->model == PC98_MODEL_VX)
         d->vx_f0_mode = (cpu_s && (cpu_s->cpu_type < CPU_286)) ? 0x06 : 0x00;
-    d->dma_speed_ctrl = 0x04;
-    d->wait_5f_ctrl   = 0x29;
-    d->mouse_irq_ctrl = 0x0d; /* INT6 (IRQ 13), enabled */
     pc98_bx4_reset(d);
     nec_pc98_reset_board(d->chipset);
     pc9801_video_set_display_freq(d->video_dev, 0);
 
-    pc98_fdc_reset_route(d);
     d->nmi_ff = 0;
-    picintc((1u << 0) | (1u << 1) | (1u << 2) | (1u << 4) | (1u << 10) | (1u << 11));
+    picintc(1u << 2);
     /* Power-on state: both shutdown flags inactive, so the reset entry point
      * takes the cold-boot path instead of trying to resume through a stack
      * that does not exist yet. */
     d->sys_port_c = PC98_SYS_C_RESET;
-    pc98_rtc_reset_board(d);
-    pc98_serial_reset(d);
-    pc98_kbd_reset(d->kbd);
-    pc98_dma_reset(d);
-    pc98_pit_reset(d);
-
-    pc98_fdc_reset_controller(d);
     pc98_ppi_reset(d);
-    /* Both USARTs are device_t instances and reset through the framework,
-     * coming up with CTS asserted. */
-}
-
-void
-pc98_mb_speed_changed(void *priv)
-{
-    pc98_mb_t *d = (pc98_mb_t *) priv;
-    pc98_pit_reclock(d);
-
-    pc98_artic_reclock(d);
 }
 
 void
@@ -482,8 +432,7 @@ pc98_mb_close(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     pc98_bx4_close(d);
-    speaker_set_pc98_state(0, 0);
-    if (PC98_MODEL_IS_486(d->model) || (d->model == PC98_MODEL_DA))
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO) || (d->model == PC98_MODEL_DA))
         pc98_sdip_save(d);
     pc98_log("[PC98-SHUTDOWN-CPU] CS:IP=%04X:%04X AX=%04X BX=%04X CX=%04X DX=%04X SP=%04X BP=%04X SI=%04X DI=%04X DS=%04X ES=%04X SS=%04X\n",
           CS, (uint16_t) cpu_state.pc, AX, BX, CX, DX, SP, BP, SI, DI, DS, ES, SS);
@@ -492,14 +441,6 @@ pc98_mb_close(void *priv)
     if (ram != NULL && phys_ip < (uint32_t) mem_size * 1024u)
         pc98_hexdump("CS:IP bytes", phys_ip, 16u);
 #endif
-    timer_disable(&d->seek_irq_timer[0]);
-    timer_disable(&d->seek_irq_timer[1]);
-    timer_disable(&d->ready_poll_timer);
-    timer_disable(&d->mouse_timer);
-    timer_disable(&d->rtc_tp_timer);
-    if (mouse_type == MOUSE_TYPE_INTERNAL)
-        mouse_set_poll(NULL, NULL);
-    pc98_pit_close();
     free(d);
 }
 

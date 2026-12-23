@@ -143,7 +143,7 @@ static const device_t pc9801vx_motherboard_device = {
     .close         = pc98_mb_close,
     .reset         = pc98_mb_reset,
     .available     = NULL,
-    .speed_changed = pc98_mb_speed_changed,
+    .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = NULL
 };
@@ -226,7 +226,7 @@ static const device_t pc9801da_motherboard_device = {
     .close         = pc98_mb_close,
     .reset         = pc98_mb_reset,
     .available     = NULL,
-    .speed_changed = pc98_mb_speed_changed,
+    .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = NULL
 };
@@ -317,7 +317,7 @@ static const device_t pc9801bx4_motherboard_device = {
     .close         = pc98_mb_close,
     .reset         = pc98_mb_reset,
     .available     = NULL,
-    .speed_changed = pc98_mb_speed_changed,
+    .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = NULL
 };
@@ -332,8 +332,6 @@ machine_pc9801bx4_init(const machine_t *model)
         return 0;
     if (bios_only)
         return 1;
-
-    pc98_board_variant = PC98_VARIANT_BX4;
 
     /* The chipset's ROM windows go below the video and onboard IDE mappings. */
     nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9801bx4_chipset_device);
@@ -382,7 +380,7 @@ static const device_t pc9821xe10_motherboard_device = {
     .close         = pc98_mb_close,
     .reset         = pc98_mb_reset,
     .available     = NULL,
-    .speed_changed = pc98_mb_speed_changed,
+    .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = NULL
 };
@@ -410,12 +408,10 @@ machine_pc9821xe10_init(const machine_t *model)
     if (!bios_only)
         pclog("[PC98] Xe10: running supplied Xe10 firmware; PMC is not "
               "implemented\n");
-    if (!pc9801_video_firmware_available_for_model(PC98_MODEL_BX4))
+    if (!pc9801_video_firmware_available_for_model(PC98_MODEL_XE10))
         return 0;
     if (bios_only)
         return 1;
-
-    pc98_board_variant = PC98_VARIANT_XE10;
 
     /* The chipset's ROM windows go below the video and onboard IDE mappings. */
     nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9821xe10_chipset_device);

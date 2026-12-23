@@ -11,6 +11,8 @@
 #ifndef EMU_NEC_PC98_H
 #define EMU_NEC_PC98_H
 
+#include <86box/pc98_rom.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -19,6 +21,7 @@ typedef struct nec_pc98_t nec_pc98_t;
 
 void nec_pc98_attach_video(nec_pc98_t *d, void *video);
 void *nec_pc98_get_video(const nec_pc98_t *d);
+pc98_model_t nec_pc98_get_model(const nec_pc98_t *d);
 void nec_pc98_reset_board(nec_pc98_t *d);
 void nec_pc98_update_sound_switch(nec_pc98_t *d);
 /* DA 861Eh bit 5: open leaves 80000h-9FFFFh without RAM (512 KB base). */

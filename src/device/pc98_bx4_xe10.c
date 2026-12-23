@@ -126,19 +126,20 @@ pc98_bx4_063x_out(uint16_t port, uint8_t val, void *priv)
 
 /* The PC-9821Xe10's 2nd CCU is the COM4 slot. */
 int
-pc98_has_ccu2(void)
+pc98_has_ccu2(pc98_model_t model)
 {
-    return (pc98_board_variant == PC98_VARIANT_XE10) && com_ports[3].enabled;
+    return (model == PC98_MODEL_XE10) && com_ports[3].enabled;
 }
 
 static uint8_t
 pc98_bx4_strap_in(uint16_t port, void *priv)
 {
+    const pc98_mb_t *d = (const pc98_mb_t *) priv;
+
     (void) port;
-    (void) priv;
-    if (pc98_board_variant != PC98_VARIANT_XE10)
+    if (d->model != PC98_MODEL_XE10)
         return PC98_BX4_STRAP;
-    return pc98_has_ccu2() ? PC98_XE10_STRAP : (PC98_XE10_STRAP & (uint8_t) ~PC98_STRAP_CCU2);
+    return pc98_has_ccu2(d->model) ? PC98_XE10_STRAP : (PC98_XE10_STRAP & (uint8_t) ~PC98_STRAP_CCU2);
 }
 
 /* BX4 18F0h (index) / 18F2h (data), 16-bit registers.  There is no NEC
@@ -211,54 +212,6 @@ pc98_bx4_cfg_out(uint16_t port, uint8_t val, void *priv)
     pc98_bx4_cfg_outw(base, cur, priv);
 }
 
-/* Register 91h bit 0 enables the PC-9821Xe10's 2nd CCU, as bit 0 of 81h does
- * the RS-232C.  The ITF clears it (F800:4A00) when the setup program's "2nd
- * CCU" item is set to not use it (CG 5620h line 0Ch bit 3); the UART then
- * answers no port and drives no interrupt.  F800:0E91h still reports the CCU
- * as fitted: the ITF takes that from the 063Dh strap alone. */
-static void
-pc98_ccu2_update(pc98_mb_t *d)
-{
-    if (d->ccu2 == NULL)
-        return;
-    if (d->mbcfg_regs[0x91] & 1u)
-        serial_setup(d->ccu2, 0x0238, 5);
-    else
-        serial_setup(d->ccu2, 0x0000, 0xff);
-}
-
-static uint8_t
-pc98_mbcfg_in(uint16_t port, void *priv)
-{
-    pc98_mb_t *d = (pc98_mb_t *) priv;
-
-    if (port == 0x0411)
-        return d->mbcfg_index;
-    if (d->mbcfg_index == 0x00u)
-        return (uint8_t) (0x10u | ((d->mbcfg_id_seq++ & 3u) << 6));
-    return d->mbcfg_regs[d->mbcfg_index];
-}
-
-static void
-pc98_mbcfg_out(uint16_t port, uint8_t val, void *priv)
-{
-    pc98_mb_t *d = (pc98_mb_t *) priv;
-
-    if (port == 0x0411) {
-        d->mbcfg_index = val;
-        if (val == 0x00u)
-            d->mbcfg_id_seq = 0;
-        return;
-    }
-    if (d->mbcfg_index == 0x91u)
-        val &= (uint8_t) ~0x08u; /* bit 3: self-clearing 2nd CCU reset */
-    d->mbcfg_regs[d->mbcfg_index] = val;
-    if (d->mbcfg_index == 0x81u)
-        pc98_rs_recalc_irq(d);
-    else if (d->mbcfg_index == 0x91u)
-        pc98_ccu2_update(d);
-}
-
 static uint8_t
 pc98_b00_inb(uint16_t port, void *priv)
 {
@@ -317,9 +270,6 @@ void
 pc98_bx4_install_io(pc98_mb_t *d)
 {
     io_sethandler(0x00f1, 1, NULL, NULL, NULL, pc98_ide_f1_out, NULL, NULL, d);
-    io_sethandler(0x0411, 1, pc98_mbcfg_in, NULL, NULL, pc98_mbcfg_out, NULL, NULL, d);
-    io_sethandler(0x0413, 1, pc98_mbcfg_in, NULL, NULL, pc98_mbcfg_out, NULL, NULL, d);
-    io_sethandler(0x0434, 1, pc98_rs_ext_ctrl_in, NULL, NULL, pc98_rs_ext_ctrl_out, NULL, NULL, d);
     io_sethandler(0x0b00, 2, pc98_b00_inb, pc98_b00_inw, NULL, pc98_b00_outb, pc98_b00_outw, NULL, d);
     io_sethandler(0x0b02, 1, pc98_b00_inb, NULL, NULL, pc98_b00_outb, NULL, NULL, d);
     io_sethandler(0x9892, 1, pc98_bx4_clock_ctrl_in, NULL, NULL,
@@ -346,24 +296,10 @@ pc98_bx4_reset(pc98_mb_t *d)
     d->bx4_cfg_index      = 0;
     memset(d->bx4_cfg, 0, sizeof(d->bx4_cfg));
     d->ide_f1_phase = 0;
-    d->mbcfg_index  = 0;
-    d->mbcfg_id_seq = 0;
-    memset(d->mbcfg_regs, 0, sizeof(d->mbcfg_regs));
-    d->mbcfg_regs[0x21] = 0x01;
-    d->mbcfg_regs[0x31] = 0x01;
-    d->mbcfg_regs[0x81] = 0x01;
-    d->mbcfg_regs[0x82] = 0x01;
-    d->mbcfg_regs[0x91] = (pc98_board_variant == PC98_VARIANT_XE10) ? 0x01u : 0x00u;
-    d->mbcfg_regs[0x92] = 0x02;
-    d->mbcfg_regs[0xa1] = 0x01;
-    d->mbcfg_regs[0xa2] = 0x01;
-    d->mbcfg_regs[0xb1] = 0x01;
-    d->mbcfg_regs[0xb2] = 0x01;
-    pc98_ccu2_update(d);
-    d->b00_index = 0;
+    d->b00_index    = 0;
     memset(d->b00_regs, 0, sizeof(d->b00_regs));
     d->b00_regs[0x69] = (sound_card_current[0] == SOUND_INTERNAL) ? 0x30u : 0x38u;
-    if (d->model == PC98_MODEL_BX4)
+    if (pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD))
         pc98_bx4_cfg_apply(d);
 }
 

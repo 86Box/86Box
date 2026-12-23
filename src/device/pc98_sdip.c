@@ -5,6 +5,7 @@
 #include "pc98_board.h"
 #include <86box/io.h>
 #include <86box/machine.h>
+#include <86box/nvr.h>
 #include <86box/sound.h>
 #include <86box/plat_unused.h>
 
@@ -17,11 +18,26 @@ static char *
 pc98_sdip_filename(pc98_model_t model)
 {
     switch (model) {
-        case PC98_MODEL_BX4: return (pc98_board_variant == PC98_VARIANT_XE10) ? "pc9821xe10.sdip" : "pc9801bx4.sdip";
-        case PC98_MODEL_DA:  return "pc9801da.sdip";
-        case PC98_MODEL_AP2: return (pc98_board_variant == PC98_VARIANT_AN) ? "pc9821an.sdip" : "pc9821ap2.sdip";
-        default:            return "pc9801vx.sdip";
+        case PC98_MODEL_DA:   return "pc9801da.sdip";
+        case PC98_MODEL_AP2:  return "pc9821ap2.sdip";
+        case PC98_MODEL_AN:   return "pc9821an.sdip";
+        case PC98_MODEL_BX4:  return "pc9801bx4.sdip";
+        case PC98_MODEL_XE10: return "pc9821xe10.sdip";
+        default:              return "pc9801vx.sdip";
     }
+}
+
+/* Pass the switches on to the devices that report them.  The software DIP is
+ * loaded before they exist, so pc98_mb_init() calls this again at its end. */
+void
+pc98_switches_changed(pc98_mb_t *d)
+{
+    if (d->fdc)
+        pc98_fdc_set_switches(d->fdc, d->dsw3);
+    if (d->lpt)
+        pc98_lpt_set_switches(d->lpt, d->dsw1);
+    if (d->mouse)
+        pc98_mouse_set_switches(d->mouse, d->dsw1, d->dsw3);
 }
 
 /* DA software DIP and strap bytes.
@@ -47,8 +63,6 @@ pc98_sdip_filename(pc98_model_t model)
 static void
 pc98_sdip_translate(pc98_mb_t *d)
 {
-    const unsigned old_bank = pc98_fdc_selected_bank(d);
-
     if (d->model == PC98_MODEL_DA) {
         /* The DA decodes 841Eh/851Eh/861Eh as its three software-DIP
          * bytes and stores 881Eh/8B1Eh as two more.  It has no bank latch.
@@ -71,14 +85,11 @@ pc98_sdip_translate(pc98_mb_t *d)
          * function in A3FEAh on every cold boot, so Setup's
          * "use no sound" choice cannot survive a reboot.  Keep 871Eh
          * itself untouched; only the derived strap is held low. */
-        if (d->model != PC98_MODEL_AP2)
+        if (!pc98_has(d->model, PC98_FEAT_ONBOARD_86))
             d->dsw2 |= (uint8_t) ((d->sdip[3] & 0x20u) >> 1);
         d->dsw3 = ((d->sdip[2] & 3u) ^ 1u) | (d->sdip[2] & 0x7cu);
     }
-    if (pc98_fdc_selected_bank(d) != old_bank) {
-        pc98_fdc_apply_core_route(d);
-        pc98_fdc_apply_dma_gate(d);
-    }
+    pc98_switches_changed(d);
     if (d->video) {
         /* The DA setup table is explicit: SW2-8 ON = GDC 5 MHz, and the
          * factory byte 851Eh=8Ah has bit 7 set while the setup screen shows
@@ -88,7 +99,7 @@ pc98_sdip_translate(pc98_mb_t *d)
         else
             d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
         /* Front-bank SDIP 8E1Eh bit 2 maps the CG backup RAM over 56xx/57xx. */
-        if ((d->model == PC98_MODEL_AP2) &&
+        if (pc98_has(d->model, PC98_FEAT_SDIP_CG) &&
             pc9801_video_set_cg_backup(d->video_dev, (d->sdip[10] & 0x04u) != 0))
             nec_pc98_update_sound_switch(d->chipset);
     }
@@ -267,7 +278,7 @@ pc98_sdip_install_io(pc98_mb_t *d)
         io_sethandler(0x861e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
         io_sethandler(0x881e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
         io_sethandler(0x8b1e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
-    } else if (PC98_MODEL_IS_486(d->model)) {
+    } else if (pc98_has(d->model, PC98_FEAT_EXT_IO)) {
         for (uint16_t p = 0x841e; p <= 0x8f1e; p += 0x100)
             io_sethandler(p, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
 
@@ -298,8 +309,7 @@ pc98_switches_init(pc98_mb_t *d)
     if (d->model == PC98_MODEL_VX) {
         if (machine_get_config_int("floppy_fixed_ports"))
             d->dsw3 |= 1u;
-        d->floppy_startup_density = machine_get_config_int("floppy_startup_density");
-    } else if (PC98_MODEL_IS_486(d->model)) {
+    } else if (pc98_has(d->model, PC98_FEAT_EXT_IO)) {
         if (!pc98_sdip_load(d))
             pc98_sdip_translate(d);
     } else if (d->model == PC98_MODEL_DA) {

@@ -124,7 +124,7 @@ static void
 read_with_dma(pc98_mb_t *board, uint16_t address, uint8_t page)
 {
     select_bank(board, 1);
-    fdc_out(0x94, 0, board);
+    fdc_out(0x94, 0, board->fdc);
     for (unsigned i = 0; i < 1000000 && !fdd_is_ready(&drives[0]); i++)
         if (!tick(board))
             break;
@@ -138,7 +138,7 @@ read_with_dma(pc98_mb_t *board, uint16_t address, uint8_t page)
     command(board, 1, specify, sizeof(specify));
     const uint8_t read[] = { 0x46, 0, 0, 0, 1, 3, 1, 0x1b, 0xff };
     command(board, 1, read, sizeof(read));
-    for (unsigned i = 0; i < 200000 && (fdc_in(0x90, board) & 0xf0) != 0xd0; i++)
+    for (unsigned i = 0; i < 200000 && (fdc_in(0x90, board->fdc) & 0xf0) != 0xd0; i++)
         if (!tick(board))
             break;
     uint8_t bytes[7] = { 0xff };
@@ -169,7 +169,7 @@ reset_during_dma(pc98_mb_t *board)
     /* Assert reset through the other identity while channel 2 is active.
      * No old transfer may reach RAM after its route has changed. */
     select_bank(board, 0);
-    fdc_out(0xcc, 0x80, board);
+    fdc_out(0xcc, 0x80, board->fdc);
     CHECK(!dma_get_drq(2) && !dma_get_drq(3));
     const unsigned before = memory_writes;
     for (unsigned i = 0; i < 10000; i++)
@@ -177,9 +177,9 @@ reset_during_dma(pc98_mb_t *board)
             break;
     CHECK(memory_writes == before);
     select_bank(board, 1);
-    fdc_out(0x94, 0, board);
-    fire(&board->fdc->timer);
-    CHECK((fdc_in(0x90, board) & 0xf0) == 0x80);
+    fdc_out(0x94, 0, board->fdc);
+    fire(&board->fdc->fdc->timer);
+    CHECK((fdc_in(0x90, board->fdc) & 0xf0) == 0x80);
     read_with_dma(board, 0x8000, 0);
 }
 
@@ -214,7 +214,7 @@ main(void)
         const uint8_t seek[] = { 0x0f, 0, 16 };
         command(&board, 1, seek, sizeof(seek));
         CHECK(drives[0].track == 16);
-        pc98_mb_reset(&board);
+        board_reset(&board);
         fdc_reset(&controller);
         dma_reset();
         fdd_reset();

@@ -60,7 +60,7 @@ static const device_t pc9821ap2_motherboard_device = {
     .close         = pc98_mb_close,
     .reset         = pc98_mb_reset,
     .available     = NULL,
-    .speed_changed = pc98_mb_speed_changed,
+    .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = NULL
 };
@@ -72,8 +72,6 @@ machine_pc9821ap2_init(const machine_t *model)
         return 0;
     if (bios_only)
         return 1;
-
-    pc98_board_variant = PC98_VARIANT_AP2;
 
     /* The chipset's ROM windows go below the video and onboard IDE mappings. */
     nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9821ap2_chipset_device);
@@ -95,8 +93,8 @@ machine_pc9821ap2_init(const machine_t *model)
 
 /* PC-9821An (98MATE A, May 1994): the Ap2's board in the same case with a
  * Pentium 90 (60 MHz x 1.5, i82497 cache controller, 256 KiB write-back L2)
- * and no PCI.  It runs as an A-Mate (PC98_MODEL_AP2) board with its own
- * firmware, NVR and SDIP files.  Its getitf98 banks follow the Ap2's logical
+ * and no PCI.  It differs from the Ap2 in pc98_features() only by its DRAM
+ * decoding, and has its own firmware, NVR and SDIP files.  Its getitf98 banks follow the Ap2's logical
  * layout, with the IDE BIOS in bank 3; that IDE BIOS uses the Ap2's ports and
  * differs only by 32-bit sector arithmetic (drives up to 4.56 GB).  Not
  * modelled: the 82497 and its L2 beyond the ITF's cache test, and ITF
@@ -145,7 +143,7 @@ static const device_t pc9821an_motherboard_device = {
     .close         = pc98_mb_close,
     .reset         = pc98_mb_reset,
     .available     = NULL,
-    .speed_changed = pc98_mb_speed_changed,
+    .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = NULL
 };
@@ -184,8 +182,6 @@ machine_pc9821an_init(const machine_t *model)
         return 0;
     if (bios_only)
         return 1;
-
-    pc98_board_variant = PC98_VARIANT_AN;
 
     pclog("[PC98] An: Ap2 board model with the An's firmware\n");
 

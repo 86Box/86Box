@@ -804,9 +804,12 @@ pc98_kbd_out(uint16_t port, uint8_t val, void *priv)
     i8251_write_ctl(d->usart_kbd, (port >> 1) & 1, val);
 }
 
-void
-pc98_kbd_reset(pc98_kbd_t *d)
+static void
+pc98_kbd_reset(void *priv)
 {
+    pc98_kbd_t *d = (pc98_kbd_t *) priv;
+
+    picintc(1u << 1);
     d->kbd_leds = 0;
     pc98_kbd_update_leds(d);
     if (pc98_help_at_reset) {
@@ -867,6 +870,8 @@ pc98_kbd_dev_init(const device_t *info)
 
     keyboard_scan = 1;
     keyboard_set_input_handler(pc98_keyboard_host, d);
+
+    pc98_kbd_reset(d);
     return d;
 }
 
@@ -922,7 +927,7 @@ const device_t keyboard_pc98_device = {
     .local         = 0,
     .init          = pc98_kbd_dev_init,
     .close         = pc98_kbd_dev_close,
-    .reset         = NULL,
+    .reset         = pc98_kbd_reset,
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,

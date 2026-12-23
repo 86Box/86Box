@@ -124,7 +124,7 @@ tvram_write_lane(uint32_t addr, uint8_t val, pc98_86box_t *d)
     if (off >= 0x3fe2u) {
         if (!(off & 1u) && d->core.video_ff[6]) {
             const unsigned index = (off >> 1) & 0x0fu;
-            if ((d->core.model == PC98_MODEL_AP2) && (d->core.memsw[index] != val))
+            if (pc98_has(d->core.model, PC98_FEAT_MEMSW_NVR) && (d->core.memsw[index] != val))
                 d->memsw_dirty = 1;
             d->core.memsw[index] = val;
         }
@@ -964,38 +964,34 @@ pc9821ap2_available(void)
 static int
 pc9821an_available(void)
 {
-    return pc9821an_ipl_available() && pc98_rom_has_size(PC98_FONT_PATH, PC98_FONT_DUMP_SIZE) && pc98_rom_has_size(PC98_KANJI_X01_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X02_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X03_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X04_PATH, 0x8000u);
+    return pc9801_video_firmware_available_for_model(PC98_MODEL_AN);
 }
 
-/* The A-Mate family's memory-switch NVR file. */
+/* The memory-switch file of a machine with PC98_FEAT_MEMSW_NVR. */
 static const char *
-pc98_ap2_memsw_file(void)
+pc98_own_memsw_file(pc98_model_t model)
 {
-    return (pc98_board_variant == PC98_VARIANT_AN) ? PC9821AN_MEMSW_FILE : PC9821AP2_MEMSW_FILE;
-}
-
-static int
-pc98_fonts_available(void)
-{
-    return pc98_rom_has_size(PC98_FONT_PATH, PC98_FONT_DUMP_SIZE) && pc98_rom_has_size(PC98_KANJI_X01_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X02_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X03_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X04_PATH, 0x8000u);
+    return (model == PC98_MODEL_AN) ? PC9821AN_MEMSW_FILE : PC9821AP2_MEMSW_FILE;
 }
 
 /* The BX4 and the Xe10 share one ROM set. */
 static int
 pc98_bx4_available(void)
 {
-    return pc98_bx4_banks_available() && pc98_fonts_available();
+    return pc9801_video_firmware_available_for_model(PC98_MODEL_BX4);
 }
 
 /* The NVR file of a model's battery-backed CG backup RAM, or NULL. */
 static const char *
 pc98_backup_ram_file(pc98_model_t model)
 {
-    if (model == PC98_MODEL_AP2)
-        return (pc98_board_variant == PC98_VARIANT_AN) ? PC9821AN_BACKUP_RAM_FILE : PC9821AP2_BACKUP_RAM_FILE;
-    if (model == PC98_MODEL_BX4)
-        return (pc98_board_variant == PC98_VARIANT_XE10) ? PC9821XE10_BACKUP_RAM_FILE : PC9801BX4_BACKUP_RAM_FILE;
-    return NULL;
+    switch (model) {
+        case PC98_MODEL_AP2:  return PC9821AP2_BACKUP_RAM_FILE;
+        case PC98_MODEL_AN:   return PC9821AN_BACKUP_RAM_FILE;
+        case PC98_MODEL_BX4:  return PC9801BX4_BACKUP_RAM_FILE;
+        case PC98_MODEL_XE10: return PC9821XE10_BACKUP_RAM_FILE;
+        default:              return NULL;
+    }
 }
 
 static void
@@ -1047,14 +1043,14 @@ pc98_memsw_load(pc98_86box_t *d)
 {
     /* MSW4 bit 3 (A3FEEh) defaults on for built-in FM sound. A saved
      * switch image takes precedence, even when the guest cleared it. */
-    if ((d->core.model == PC98_MODEL_AP2) ||
+    if (pc98_has(d->core.model, PC98_FEAT_ONBOARD_86) ||
         ((d->core.model == PC98_MODEL_DA) && machine_get_config_int("onboard_sound")))
         d->core.memsw[7] |= 0x08u;
 
     d->memsw_dirty = 0;
-    if (d->core.model == PC98_MODEL_AP2) {
+    if (pc98_has(d->core.model, PC98_FEAT_MEMSW_NVR)) {
         uint8_t memsw[sizeof(d->core.memsw)];
-        FILE   *f = nvr_fopen((char *) pc98_ap2_memsw_file(), "rb");
+        FILE   *f = nvr_fopen((char *) pc98_own_memsw_file(d->core.model), "rb");
 
         if (!f)
             return;
@@ -1076,8 +1072,8 @@ pc98_memsw_load(pc98_86box_t *d)
 static int
 pc98_memsw_save(pc98_86box_t *d)
 {
-    if (d->core.model == PC98_MODEL_AP2) {
-        FILE *f = nvr_fopen((char *) pc98_ap2_memsw_file(), "wb");
+    if (pc98_has(d->core.model, PC98_FEAT_MEMSW_NVR)) {
+        FILE *f = nvr_fopen((char *) pc98_own_memsw_file(d->core.model), "wb");
 
         if (!f)
             return 0;
@@ -1100,7 +1096,7 @@ pc9801_video_memsw_commit(void *priv)
 {
     pc98_86box_t *d = (pc98_86box_t *) priv;
 
-    if (!d || (d->core.model != PC98_MODEL_AP2) || !d->memsw_dirty)
+    if (!d || !pc98_has(d->core.model, PC98_FEAT_MEMSW_NVR) || !d->memsw_dirty)
         return 0;
 
     if (pc98_memsw_save(d))
@@ -1135,7 +1131,7 @@ pc98_init(const device_t *info)
      * 21h), sets E0102h = 1 and tests 512 KiB of linear VRAM at F00000h
      * (F800:1416, EXTENDED GVRAM ERROR if absent), and its BIOS switches to
      * 256 colours itself (bank 6 offsets 6231h and 7D4Fh, BDA 054Dh bit 7). */
-    d->core.has_pegc = (d->core.model == PC98_MODEL_AP2) || (d->core.model == PC98_MODEL_BX4);
+    d->core.has_pegc = pc98_has(d->core.model, PC98_FEAT_PEGC);
 
     d->odd_line_level = (uint16_t) ((machine_get_config_int("odd_line_brightness") * 256) / 100);
     if (device_get_config_int("linear_line_doubling")) {
@@ -1149,7 +1145,7 @@ pc98_init(const device_t *info)
     }
 
     /* The Ap2 maps its CG backup RAM with SDIP 8E1Eh bit 2 (pc98_sdip.c), the
-     * BX4 with 18F2h index 17h bit 0 (pc98_bx4.c). */
+     * BX4 with 18F2h index 17h bit 0 (pc98_bx4_xe10.c). */
     if (pc98_backup_ram_file(d->core.model)) {
         FILE *f = nvr_fopen((char *) pc98_backup_ram_file(d->core.model), "rb");
         if (!f || fread(d->backup_ram, 1, sizeof(d->backup_ram), f) != sizeof(d->backup_ram))
@@ -1206,7 +1202,7 @@ pc98_init(const device_t *info)
             io_sethandler(0x09a2, 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
             io_sethandler(0x0eaa, 1, vram_detach_in, NULL, NULL, vram_detach_out, NULL, NULL, d);
         }
-        if (d->core.model == PC98_MODEL_BX4)
+        if (pc98_has(d->core.model, PC98_FEAT_GD5430))
             io_sethandler(0x0fac, 1, display_relay_in, NULL, NULL, display_relay_out, NULL, NULL, d);
     }
 
@@ -1223,11 +1219,11 @@ pc98_init(const device_t *info)
 
     /* The BX4 and Xe10's GD5430 sits on the FAAh/FABh registers too, so a C-Bus WAB
      * replaces it rather than sharing those ports. */
-    if ((d->core.model == PC98_MODEL_BX4) && !pc98_wab_enabled &&
+    if (pc98_has(d->core.model, PC98_FEAT_GD5430) && !pc98_wab_enabled &&
         device_get_config_int("onboard_gd5430"))
         device_add(&pc98_gd5430_onboard_device);
 
-    if (d->core.model == PC98_MODEL_AP2 && !pc98_wab_enabled && device_get_config_int("onboard_s3")) {
+    if (pc98_has(d->core.model, PC98_FEAT_S3) && !pc98_wab_enabled && device_get_config_int("onboard_s3")) {
         d->wab_gpu = device_add(&s3_pc9821ap2_device);
         if (d->wab_gpu) {
             s3_pc98_init_window(d->wab_gpu, &d->wab_map);
@@ -1291,7 +1287,7 @@ pc98_close(void *priv)
     }
     /* The frame timer lives inside this allocation and is linked into 86Box's
      * timer list, so it has to be taken out before the memory goes away. */
-    if (d->core.model == PC98_MODEL_AP2)
+    if (pc98_has(d->core.model, PC98_FEAT_MEMSW_NVR))
         pc9801_video_memsw_commit(d);
     else
         (void) pc98_memsw_save(d);
@@ -1314,12 +1310,6 @@ pc98_video_t *
 pc9801_video_get_core(void *priv)
 {
     return priv ? &((pc98_86box_t *) priv)->core : NULL;
-}
-
-pc98_model_t
-pc9801_video_get_model(void *priv)
-{
-    return priv ? ((pc98_86box_t *) priv)->core.model : PC98_MODEL_VX;
 }
 
 static const device_config_t pc98_video_config[] = {
@@ -1378,7 +1368,7 @@ const device_t pc9821an_video_device = {
     .name          = "NEC PC-9821 dual GDC + GRCG/EGC/PEGC",
     .internal_name = "pc9821an_video",
     .flags         = DEVICE_ONBOARD,
-    .local         = PC98_MODEL_AP2,
+    .local         = PC98_MODEL_AN,
     .init          = pc98_init,
     .close         = pc98_close,
     .reset         = pc98_reset,
@@ -1420,7 +1410,7 @@ const device_t pc9821xe10_video_device = {
     .name          = "NEC PC-9821Xe10 graphics",
     .internal_name = "pc9821xe10_video",
     .flags         = DEVICE_ONBOARD,
-    .local         = PC98_MODEL_BX4,
+    .local         = PC98_MODEL_XE10,
     .init          = pc98_init,
     .close         = pc98_close,
     .reset         = pc98_reset,

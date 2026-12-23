@@ -17,9 +17,9 @@ The supplied BX4 banks are also the PC-9821Xe10's firmware. The
 a real Xe10, cites the same code at the same offsets: the setup program in
 bank 3 2000h-7FFFh called from bank 4 254Ch, the sound POST at bank 4 293Bh,
 the 8F1Eh/043Bh code at bank 4 148Ah and 244Eh, and the CG accessor at bank 3
-2322h, all byte-for-byte as here. In 86Box both machines are the BX4 board
-family (`PC98_MODEL_BX4`) with a board variant that each machine's init selects
-(`pc98_board_variant`). The firmware tells the boards apart by the 063Dh strap
+2322h, all byte-for-byte as here. In 86Box each machine has its own ID
+(`PC98_MODEL_BX4`, `PC98_MODEL_XE10`) with the same row of hardware features
+(`pc98_features()` in `pc98_rom.h`). The firmware tells the boards apart by the 063Dh strap
 (below). What differs:
 
 | | PC-9801BX4 | PC-9821Xe10 |

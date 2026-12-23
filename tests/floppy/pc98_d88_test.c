@@ -65,7 +65,7 @@ read_id(pc98_mb_t *b, unsigned c, unsigned h, int first_valid_sector)
     CHECK(result(b, 1, res) == 2);
     const uint8_t id[] = { 0x4a, (uint8_t) (h << 2) };
     command(b, 1, id, sizeof(id));
-    for (unsigned i = 0; i < 2000000 && (fdc_in(0x90, b) & 0xf0) != 0xd0; i++)
+    for (unsigned i = 0; i < 2000000 && (fdc_in(0x90, b->fdc) & 0xf0) != 0xd0; i++)
         if (!tick(b))
             break;
     CHECK(result(b, 1, res) == 7);
@@ -92,7 +92,7 @@ read_crc_sector(pc98_mb_t *board, unsigned head, uint8_t expected_st2, unsigned 
     dma_length          = 1024;
     dma_count           = 0;
     command(board, 1, read, sizeof(read));
-    for (unsigned i = 0; i < 200000 && (fdc_in(0x90, board) & 0xf0) != 0xd0; i++)
+    for (unsigned i = 0; i < 200000 && (fdc_in(0x90, board->fdc) & 0xf0) != 0xd0; i++)
         if (!tick(board))
             break;
     CHECK(result(board, 1, res) == 7);
@@ -115,7 +115,7 @@ exercise(const char *filename, int turbo, unsigned last, int generated)
     CHECK(drives[0].local != NULL && drives[0].writeprot);
     drives[0].empty = 0;
     select_bank(&b, 1);
-    fdc_out(0x94, 0, &b);
+    fdc_out(0x94, 0, b.fdc);
     for (unsigned i = 0; i < 1000000 && !fdd_is_ready(&drives[0]); i++)
         if (!tick(&b))
             break;
@@ -136,7 +136,7 @@ exercise(const char *filename, int turbo, unsigned last, int generated)
     dma_length           = 1024;
     dma_count            = 0;
     command(&b, 1, read, sizeof(read));
-    for (unsigned i = 0; i < 200000 && (fdc_in(0x90, &b) & 0xf0) != 0xd0; i++)
+    for (unsigned i = 0; i < 200000 && (fdc_in(0x90, b.fdc) & 0xf0) != 0xd0; i++)
         if (!tick(&b))
             break;
     uint8_t res[7];

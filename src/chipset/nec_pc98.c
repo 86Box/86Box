@@ -209,7 +209,7 @@ ram_bios_out(uint16_t port, uint8_t val, void *priv)
     /* On the An, the ITF sets bit 4 to copy the IDE BIOS (F800:1D71)
      * and again for the option ROM scan (F800:332A). Approximate the
      * D8000h window with the ROM itself until shadow RAM is modelled. */
-    if ((d->model == PC98_MODEL_AP2) && ((val ^ d->ram_bios_ctrl) & PC98_RAM_BIOS_D8000)) {
+    if ((d->model == PC98_MODEL_AN) && ((val ^ d->ram_bios_ctrl) & PC98_RAM_BIOS_D8000)) {
         if (val & PC98_RAM_BIOS_D8000)
             mem_mapping_enable(&d->ide_bios_map);
         else
@@ -284,10 +284,9 @@ pc98_ide_bios_find(const nec_pc98_t *d)
     const uint8_t *bios;
     uint8_t        sum = 0;
 
-    /* The BX4's bank 3 is the same kind of image (55h AAh at offset 9,
-     * 8 KiB summing to 00h). */
-    if (!d->firmware_banks ||
-        ((d->model != PC98_MODEL_AP2) && (d->model != PC98_MODEL_BX4)))
+    /* The BX4's bank 3 is the same kind of image as the Ap2's (55h AAh at
+     * offset 9, 8 KiB summing to 00h). */
+    if (!d->firmware_banks)
         return NULL;
 
     bios = d->firmware_banks + 3u * PC98_BX4_BANK_SIZE;
@@ -329,7 +328,7 @@ pc98_install_ide_bios(nec_pc98_t *d)
                     ide_bios_rb, ide_bios_rw, ide_bios_rl, NULL, NULL, NULL,
                     NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
 
-    if ((d->model == PC98_MODEL_AP2) && (pc98_board_variant == PC98_VARIANT_AN)) {
+    if (d->model == PC98_MODEL_AN) {
         mem_mapping_disable(&d->ide_bios_map);
         io_sethandler(0x053d, 1, ram_bios_in, NULL, NULL, ram_bios_out, NULL, NULL, d);
     }
@@ -456,7 +455,7 @@ pc98_flash_bank_out(uint16_t port, uint8_t val, void *priv)
 void
 nec_pc98_update_sound_switch(nec_pc98_t *d)
 {
-    if (!d || !d->video || (d->model != PC98_MODEL_AP2))
+    if (!d || !d->video || !pc98_has(d->model, PC98_FEAT_ONBOARD_86))
         return;
 
     /* SETUP stores inverted sound bits at CG 5620h, line 4 (RAM 409h):
@@ -479,7 +478,7 @@ pc98_configure_ram_map(pc98_model_t model)
      * window_bank_out()) and reports installed memory less 1 MiB as extended; its
      * ITF sizes the DRAM by address wrap-around (see pc98_simm_*), which a
      * 384 KiB block remapped above the DRAM would break. */
-    if ((model == PC98_MODEL_BX4) || ((model == PC98_MODEL_AP2) && (pc98_board_variant == PC98_VARIANT_AN)))
+    if (pc98_has(model, PC98_FEAT_SIMM))
         return;
 
     /* 86Box already models the conventional A0000h-FFFFFh hole.  PC-98
@@ -571,12 +570,6 @@ pc98_simm_pow2_floor(const nec_pc98_t *d, uint32_t v)
     return p;
 }
 
-static int
-pc98_simm_is_an(const nec_pc98_t *d)
-{
-    return (d->model == PC98_MODEL_AP2) && (pc98_board_variant == PC98_VARIANT_AN);
-}
-
 static void
 pc98_simm_layout(nec_pc98_t *d)
 {
@@ -584,7 +577,7 @@ pc98_simm_layout(nec_pc98_t *d)
     uint32_t       base;
     uint32_t       left;
 
-    if (pc98_simm_is_an(d)) {
+    if (d->model == PC98_MODEL_AN) {
         d->simm->rows       = 4u;
         d->simm->sized_rows = 4u;
         d->simm->max_bank   = 0x02000000u;
@@ -602,7 +595,7 @@ pc98_simm_layout(nec_pc98_t *d)
     base          = d->simm->fixed;
     left          = total - d->simm->fixed;
     d->simm->banks = 0;
-    while ((left >= (pc98_simm_is_an(d) ? 0x00400000u : 0x00100000u)) && (d->simm->banks < d->simm->rows)) {
+    while ((left >= ((d->model == PC98_MODEL_AN) ? 0x00400000u : 0x00100000u)) && (d->simm->banks < d->simm->rows)) {
         const uint32_t size = pc98_simm_pow2_floor(d, left);
 
         d->simm->bank_base[d->simm->banks] = base;
@@ -725,7 +718,7 @@ pc98_simm_check_saved(nec_pc98_t *d)
     if (!ok) {
         pc98_log("[PC98] saved DRAM rows do not match %d KB, requesting sizing\n", mem_size);
         bram[pc98_simm_cg57_index(d->simm->flag_lo, d->simm->flag_a5)] = 0x00u;
-        if (!pc98_simm_is_an(d))
+        if (d->model != PC98_MODEL_AN)
             pc98_escd_empty(d); /* it lists the memory ranges too */
     }
 }
@@ -762,7 +755,7 @@ pc98_escd_check_saved(nec_pc98_t *d)
     if (bram == NULL)
         return;
 
-    if ((pc98_board_variant == PC98_VARIANT_XE10) && !pc98_has_ccu2() &&
+    if ((d->model == PC98_MODEL_XE10) && !pc98_has_ccu2(d->model) &&
         (bram[PC98_CG5620_LINE_0C] != 0xffu) && (bram[PC98_CG5620_LINE_0C] & 0x08u)) {
         bram[PC98_CG5620_LINE_0C] &= (uint8_t) ~0x08u;
         d->video->backup_ram_dirty = true;
@@ -961,7 +954,7 @@ pc98_simm_reset(nec_pc98_t *d)
 {
     if (!d->simm)
         return;
-    if (d->model == PC98_MODEL_BX4) {
+    if (d->model != PC98_MODEL_AN) {
         /* Power-on: only the fixed DRAM answers, wrapping above itself,
          * until the ITF writes the first row register. */
         d->simm->index = 0;
@@ -991,7 +984,7 @@ pc98_simm_init(nec_pc98_t *d)
     simm_base = (d->simm->fixed > 0x00100000u) ? d->simm->fixed : 0x00100000u;
     pc98_simm_set_flat(d);
     pc98_simm_check_saved(d);
-    if (d->model == PC98_MODEL_BX4)
+    if (d->model != PC98_MODEL_AN)
         pc98_escd_check_saved(d);
     d->simm->decoding = -1;
     mem_mapping_add(&d->simm->map, simm_base, PC98_SIMM_TOP - simm_base,
@@ -1143,7 +1136,7 @@ nec_pc98_attach_video(nec_pc98_t *d, void *video)
 
     pc98_configure_ram_map(d->model);
     io_sethandler(0x0567, 1, pc98_protect_mem_in, NULL, NULL, pc98_protect_mem_out, NULL, NULL, d);
-    if (PC98_MODEL_IS_486(d->model))
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO))
         io_sethandler(0x043b, 1, pc98_hole_15m_in, NULL, NULL,
                       pc98_hole_15m_out, NULL, NULL, d);
     if (d->model == PC98_MODEL_DA) {
@@ -1153,7 +1146,7 @@ nec_pc98_attach_video(nec_pc98_t *d, void *video)
                         NULL, MEM_MAPPING_INTERNAL, d);
         mem_mapping_disable(&d->da_ram_hole);
     }
-    if ((d->model == PC98_MODEL_BX4) || pc98_simm_is_an(d))
+    if (pc98_has(d->model, PC98_FEAT_SIMM))
         pc98_simm_init(d);
 }
 
@@ -1163,13 +1156,19 @@ nec_pc98_get_video(const nec_pc98_t *d)
     return d->video_dev;
 }
 
+pc98_model_t
+nec_pc98_get_model(const nec_pc98_t *d)
+{
+    return d->model;
+}
+
 /* Called from the board's reset, once its registers are back to their
  * power-on values. */
 void
 nec_pc98_reset_board(nec_pc98_t *d)
 {
     pc98_simm_reset(d);
-    if (PC98_MODEL_IS_486(d->model)) {
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO)) {
         d->hole_15m_ctrl = 0x00;
         pc98_apply_15m_hole(d);
     }
@@ -1184,11 +1183,11 @@ nec_pc98_reset(void *priv)
     nec_pc98_update_sound_switch(d);
     d->ipl_bank   = 0;
     d->flash_bank = 0xffu;
-    if ((d->model == PC98_MODEL_BX4) && d->firmware_banks) {
+    if (pc98_has(d->model, PC98_FEAT_BIOS_SHADOW) && d->firmware_banks) {
         d->flash_window = PC98_FLASH_WINDOW_INIT;
         flash_window_update(d);
     }
-    if ((d->model == PC98_MODEL_AP2) && (d->ram_bios_ctrl & PC98_RAM_BIOS_D8000))
+    if ((d->model == PC98_MODEL_AN) && (d->ram_bios_ctrl & PC98_RAM_BIOS_D8000))
         mem_mapping_disable(&d->ide_bios_map);
     d->ram_bios_ctrl = 0;
     if (d->shadow_ram) {
@@ -1253,12 +1252,12 @@ nec_pc98_init(const device_t *info)
                     ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
                     NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
     /* 32-bit upgrades fetch the reset vector at FFFFFFF0h. */
-    if (PC98_MODEL_IS_486(d->model) || (is386 && !cpu_16bitbus))
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO) || (is386 && !cpu_16bitbus))
         mem_mapping_add(&d->ipl_reset_map, 0xfffe8000u, PC98_IPL_WINDOW_SIZE,
                         ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
                         NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
 
-    if (d->model == PC98_MODEL_BX4) {
+    if (pc98_has(d->model, PC98_FEAT_BIOS_SHADOW)) {
         d->shadow_ram = (uint8_t *) calloc(1, PC98_SHADOW_SIZE);
         if (d->shadow_ram) {
             d->window_bank = PC98_WINDOW_IDENTITY;
@@ -1272,12 +1271,12 @@ nec_pc98_init(const device_t *info)
         }
     }
     d->window_a_bank = 0x0au;
-    io_sethandler(0x0463, 1, (d->model == PC98_MODEL_BX4) ? window_a_bank_in : NULL, NULL, NULL,
+    io_sethandler(0x0463, 1, pc98_has(d->model, PC98_FEAT_BIOS_SHADOW) ? window_a_bank_in : NULL, NULL, NULL,
                   window_a_bank_out, NULL, NULL, d);
 
     pc98_install_ide_bios(d);
 
-    if ((d->model == PC98_MODEL_BX4) && d->firmware_banks) {
+    if (pc98_has(d->model, PC98_FEAT_BIOS_SHADOW) && d->firmware_banks) {
         /* Added before the onboard IDE device (machine init order), so the
          * IDE BIOS work RAM, when its gate is open, takes priority. */
         mem_mapping_add(&d->pci_bios_map, PC98_FLASH_WINDOW_BASE, PC98_FLASH_WINDOW_SIZE,
@@ -1290,10 +1289,10 @@ nec_pc98_init(const device_t *info)
 
     io_sethandler(0x043d, 1, NULL, NULL, NULL, ipl_bank_out, NULL, NULL, d);
     /* The DA's 043Fh only selects its EMS window, in vid_pc98.c. */
-    if (PC98_MODEL_IS_486(d->model))
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO))
         io_sethandler(0x043f, 1, NULL, NULL, NULL, pc98_flash_bank_out, NULL, NULL, d);
 
-    if ((d->model == PC98_MODEL_AP2) && d->firmware_banks)
+    if (pc98_has(d->model, PC98_FEAT_ONBOARD_86) && d->firmware_banks)
         rom_init_data(&d->sound_bios, d->firmware_banks + 0x0c000u,
                       0xcc000u, 0x4000, 0x3fff, MEM_MAPPING_EXTERNAL);
 
@@ -1346,7 +1345,7 @@ const device_t pc9821xe10_chipset_device = {
     .name          = "NEC PC-9821Xe10 memory controller",
     .internal_name = "pc9821xe10_chipset",
     .flags         = 0,
-    .local         = PC98_MODEL_BX4,
+    .local         = PC98_MODEL_XE10,
     .init          = nec_pc98_init,
     .close         = nec_pc98_close,
     .reset         = nec_pc98_reset,
@@ -1374,7 +1373,7 @@ const device_t pc9821an_chipset_device = {
     .name          = "NEC PC-9821An memory controller",
     .internal_name = "pc9821an_chipset",
     .flags         = 0,
-    .local         = PC98_MODEL_AP2,
+    .local         = PC98_MODEL_AN,
     .init          = nec_pc98_init,
     .close         = nec_pc98_close,
     .reset         = nec_pc98_reset,
