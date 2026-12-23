@@ -48,7 +48,7 @@ pc98_rs_active(const pc98_mb_t *d)
 {
     if (!d->rs_enabled || (d->usart_rs == NULL))
         return 0;
-    if ((d->model == PC98_MODEL_BX4) && (!(d->mbcfg_regs[0x81] & 1u) || (d->rs_ext_ctrl & 1u)))
+    if (pc98_has(d->model, PC98_FEAT_MBCFG) && (!(d->mbcfg_regs[0x81] & 1u) || (d->rs_ext_ctrl & 1u)))
         return 0;
     return 1;
 }
@@ -261,7 +261,7 @@ pc98_serial_install_io(pc98_mb_t *d)
     if (d->rs_enabled) {
         io_sethandler(0x30, 1, usart_rs_in, NULL, NULL, usart_rs_out, NULL, NULL, d);
         io_sethandler(0x32, 1, usart_rs_in, NULL, NULL, usart_rs_out, NULL, NULL, d);
-        if (d->model == PC98_MODEL_BX4) {
+        if (pc98_has(d->model, PC98_FEAT_MBCFG)) {
             io_sethandler(0x34, 1, pc98_rs_ext_irq_in, NULL, NULL, pc98_rs_ext_irq_out, NULL, NULL, d);
             for (uint16_t p = 0x0130; p <= 0x013a; p += 2)
                 io_sethandler(p, 1, pc98_rs_fifo_in, NULL, NULL, pc98_rs_fifo_out, NULL, NULL, d);

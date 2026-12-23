@@ -94,12 +94,12 @@ pc98_pitf_speaker(int new_out, int old_out, void *priv)
     speaker_set_pc98_state(!(d->sys_port_c & PC98_SYS_C_BUZ), new_out);
 }
 
-/* The PC-9821Ap2 and PC-9801BX4 clock the 8253 at 2.4576 MHz; the older
+/* The Ap2, An, BX4 and Xe10 clock the 8253 at 2.4576 MHz; the older
  * boards follow the 8/10 MHz system clock position. */
 uint32_t
 pc98_pit_timer_clock(const pc98_mb_t *d)
 {
-    if ((d->model == PC98_MODEL_AP2) || (d->model == PC98_MODEL_BX4))
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO))
         return PC98_PIT_CLOCK_10M;
 
     return pc98_pit_clock();
@@ -185,7 +185,7 @@ pc98_artic_wait(uint16_t port, uint8_t val, void *priv)
     (void) val;
     /* cpu_pc98_io_wait() supplies the baseline ~1.2 us C-BUS I/O wait on 486
      * boards; add extra clocks if the guest programs a longer 045Fh wait. */
-    if (d && PC98_MODEL_IS_486(d->model) && (d->wait_5f_ctrl & 1u)) {
+    if (d && pc98_has(d->model, PC98_FEAT_EXT_IO) && (d->wait_5f_ctrl & 1u)) {
         const unsigned clocks = (unsigned) (d->wait_5f_ctrl >> 1);
         if (clocks > 20u)
             cpu_bus_stall((int) (clocks - 20u));

@@ -839,7 +839,7 @@ static uint8_t
 fdc_in(uint16_t port, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
-    if ((d->model == PC98_MODEL_BX4) && !(d->mbcfg_regs[0x21] & 1u))
+    if (pc98_has(d->model, PC98_FEAT_MBCFG) && !(d->mbcfg_regs[0x21] & 1u))
         return 0xff;
     if (!pc98_fdc_port_selected(d, port))
         return 0xff;
@@ -938,7 +938,7 @@ static void
 fdc_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
-    if ((d->model == PC98_MODEL_BX4) && !(d->mbcfg_regs[0x21] & 1u))
+    if (pc98_has(d->model, PC98_FEAT_MBCFG) && !(d->mbcfg_regs[0x21] & 1u))
         return;
     if (!pc98_fdc_port_selected(d, port))
         return;

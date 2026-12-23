@@ -48,8 +48,8 @@ pc98_mb_init(const device_t *info)
     pc98_ppi_init(d);
 
     const uintptr_t kbd_params =
-        (PC98_MODEL_IS_486(d->model) ? PC98_KBD_CFG_486 : 0u) |
-        ((d->model == PC98_MODEL_BX4) ? PC98_KBD_CFG_119 : 0u);
+        (pc98_has(d->model, PC98_FEAT_EXT_IO) ? PC98_KBD_CFG_486 : 0u) |
+        (pc98_has(d->model, PC98_FEAT_KBD_119) ? PC98_KBD_CFG_119 : 0u);
     d->kbd = (pc98_kbd_t *) device_add_params(&keyboard_pc98_device, (void *) kbd_params);
     pc98_serial_init(d);
 
@@ -71,7 +71,7 @@ pc98_mb_init(const device_t *info)
      * sound uses INT1 (MiSTer PC-9821 core, docs/bios-setup.md, BANK3@206Fh).
      * The BX4's strap hides it, so the BX4 has none, and so does the Xe10's
      * when COM4 is disabled (pc98_bx4_strap_in()). */
-    if ((d->model == PC98_MODEL_BX4) && pc98_has_ccu2()) {
+    if (pc98_has(d->model, PC98_FEAT_MBCFG) && pc98_has_ccu2()) {
         serial_set_next_inst(3); /* the COM4 slot, not the 8251's COM1 */
         d->ccu2 = device_add_inst(&ns16550_device, 4); /* pc98_mb_reset() maps it */
     }
@@ -79,7 +79,7 @@ pc98_mb_init(const device_t *info)
     /* PC-98 interrupt/DMA decoders. The Xe10 reads FFh at 04h, 06h, 0Ch
      * and 0Eh (MiSTer_PC9821 docs/probes/PORTS.TXT). Assume the same
      * read behavior on the BX4. */
-    pic_init_pc98(d->model != PC98_MODEL_BX4);
+    pic_init_pc98(!pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD));
     dma_init_pc98();
 
     pc98_pit_init(d);

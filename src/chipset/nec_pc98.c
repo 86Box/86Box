@@ -284,10 +284,9 @@ pc98_ide_bios_find(const nec_pc98_t *d)
     const uint8_t *bios;
     uint8_t        sum = 0;
 
-    /* The BX4's bank 3 is the same kind of image (55h AAh at offset 9,
-     * 8 KiB summing to 00h). */
-    if (!d->firmware_banks ||
-        ((d->model != PC98_MODEL_AP2) && (d->model != PC98_MODEL_BX4)))
+    /* The BX4's bank 3 is the same kind of image as the Ap2's (55h AAh at
+     * offset 9, 8 KiB summing to 00h). */
+    if (!d->firmware_banks)
         return NULL;
 
     bios = d->firmware_banks + 3u * PC98_BX4_BANK_SIZE;
@@ -456,7 +455,7 @@ pc98_flash_bank_out(uint16_t port, uint8_t val, void *priv)
 void
 nec_pc98_update_sound_switch(nec_pc98_t *d)
 {
-    if (!d || !d->video || (d->model != PC98_MODEL_AP2))
+    if (!d || !d->video || !pc98_has(d->model, PC98_FEAT_ONBOARD_86))
         return;
 
     /* SETUP stores inverted sound bits at CG 5620h, line 4 (RAM 409h):
@@ -1143,7 +1142,7 @@ nec_pc98_attach_video(nec_pc98_t *d, void *video)
 
     pc98_configure_ram_map(d->model);
     io_sethandler(0x0567, 1, pc98_protect_mem_in, NULL, NULL, pc98_protect_mem_out, NULL, NULL, d);
-    if (PC98_MODEL_IS_486(d->model))
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO))
         io_sethandler(0x043b, 1, pc98_hole_15m_in, NULL, NULL,
                       pc98_hole_15m_out, NULL, NULL, d);
     if (d->model == PC98_MODEL_DA) {
@@ -1169,7 +1168,7 @@ void
 nec_pc98_reset_board(nec_pc98_t *d)
 {
     pc98_simm_reset(d);
-    if (PC98_MODEL_IS_486(d->model)) {
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO)) {
         d->hole_15m_ctrl = 0x00;
         pc98_apply_15m_hole(d);
     }
@@ -1184,7 +1183,7 @@ nec_pc98_reset(void *priv)
     nec_pc98_update_sound_switch(d);
     d->ipl_bank   = 0;
     d->flash_bank = 0xffu;
-    if ((d->model == PC98_MODEL_BX4) && d->firmware_banks) {
+    if (pc98_has(d->model, PC98_FEAT_BIOS_SHADOW) && d->firmware_banks) {
         d->flash_window = PC98_FLASH_WINDOW_INIT;
         flash_window_update(d);
     }
@@ -1253,12 +1252,12 @@ nec_pc98_init(const device_t *info)
                     ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
                     NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
     /* 32-bit upgrades fetch the reset vector at FFFFFFF0h. */
-    if (PC98_MODEL_IS_486(d->model) || (is386 && !cpu_16bitbus))
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO) || (is386 && !cpu_16bitbus))
         mem_mapping_add(&d->ipl_reset_map, 0xfffe8000u, PC98_IPL_WINDOW_SIZE,
                         ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
                         NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
 
-    if (d->model == PC98_MODEL_BX4) {
+    if (pc98_has(d->model, PC98_FEAT_BIOS_SHADOW)) {
         d->shadow_ram = (uint8_t *) calloc(1, PC98_SHADOW_SIZE);
         if (d->shadow_ram) {
             d->window_bank = PC98_WINDOW_IDENTITY;
@@ -1272,12 +1271,12 @@ nec_pc98_init(const device_t *info)
         }
     }
     d->window_a_bank = 0x0au;
-    io_sethandler(0x0463, 1, (d->model == PC98_MODEL_BX4) ? window_a_bank_in : NULL, NULL, NULL,
+    io_sethandler(0x0463, 1, pc98_has(d->model, PC98_FEAT_BIOS_SHADOW) ? window_a_bank_in : NULL, NULL, NULL,
                   window_a_bank_out, NULL, NULL, d);
 
     pc98_install_ide_bios(d);
 
-    if ((d->model == PC98_MODEL_BX4) && d->firmware_banks) {
+    if (pc98_has(d->model, PC98_FEAT_BIOS_SHADOW) && d->firmware_banks) {
         /* Added before the onboard IDE device (machine init order), so the
          * IDE BIOS work RAM, when its gate is open, takes priority. */
         mem_mapping_add(&d->pci_bios_map, PC98_FLASH_WINDOW_BASE, PC98_FLASH_WINDOW_SIZE,
@@ -1290,10 +1289,10 @@ nec_pc98_init(const device_t *info)
 
     io_sethandler(0x043d, 1, NULL, NULL, NULL, ipl_bank_out, NULL, NULL, d);
     /* The DA's 043Fh only selects its EMS window, in vid_pc98.c. */
-    if (PC98_MODEL_IS_486(d->model))
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO))
         io_sethandler(0x043f, 1, NULL, NULL, NULL, pc98_flash_bank_out, NULL, NULL, d);
 
-    if ((d->model == PC98_MODEL_AP2) && d->firmware_banks)
+    if (pc98_has(d->model, PC98_FEAT_ONBOARD_86) && d->firmware_banks)
         rom_init_data(&d->sound_bios, d->firmware_banks + 0x0c000u,
                       0xcc000u, 0x4000, 0x3fff, MEM_MAPPING_EXTERNAL);
 

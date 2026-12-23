@@ -302,7 +302,7 @@ cal_irq_in(uint16_t port, void *priv)
 {
     const pc98_mb_t *d = (const pc98_mb_t *) priv;
     (void) port;
-    if ((d->model == PC98_MODEL_BX4) && !(d->mbcfg_regs[0xb1] & 1u))
+    if (pc98_has(d->model, PC98_FEAT_MBCFG) && !(d->mbcfg_regs[0xb1] & 1u))
         return 0xff;
     picintc(1u << 15);
     return d->cal_irq_ctrl;
@@ -313,7 +313,7 @@ cal_irq_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     (void) port;
-    if ((d->model == PC98_MODEL_BX4) && !(d->mbcfg_regs[0xb1] & 1u))
+    if (pc98_has(d->model, PC98_FEAT_MBCFG) && !(d->mbcfg_regs[0xb1] & 1u))
         return;
     d->cal_irq_ctrl = val;
     if (!(val & 1u))
@@ -324,7 +324,7 @@ void
 pc98_rtc_install_io(pc98_mb_t *d)
 {
     io_sethandler(0x20, 1, NULL, NULL, NULL, rtc_out, NULL, NULL, d);
-    if (PC98_MODEL_IS_486(d->model)) {
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO)) {
         io_sethandler(0x22, 1, rtc_ext_mode_in, NULL, NULL, rtc_ext_mode_out, NULL, NULL, d);
         io_sethandler(0x0128, 1, cal_irq_in, NULL, NULL, cal_irq_out, NULL, NULL, d);
     }

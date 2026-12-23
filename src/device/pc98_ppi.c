@@ -387,7 +387,7 @@ static uint8_t
 pc98_mouse_irq_num(const pc98_mb_t *d)
 {
     static const uint8_t vec_to_irq[7] = { 3, 5, 6, 9, 10, 12, 13 };
-    if (!PC98_MODEL_IS_486(d->model))
+    if (!pc98_has(d->model, PC98_FEAT_EXT_IO))
         return 13u;
     const unsigned vec = (d->mouse_irq_ctrl >> 1) & 0x0fu;
 
@@ -418,7 +418,7 @@ pc98_mouse_tick(void *priv)
     /* INT6 belongs to slave IR5. It is a periodic hardware clock, including
      * when no motion occurs: some games also use it for animation timing. */
     timer_advance_u64(&d->mouse_timer, pc98_mouse_period(d));
-    if (!(d->mouse.control & 0x10) && (!PC98_MODEL_IS_486(d->model) || (d->mouse_irq_ctrl & 1u)))
+    if (!(d->mouse.control & 0x10) && (!pc98_has(d->model, PC98_FEAT_EXT_IO) || (d->mouse_irq_ctrl & 1u)))
         picint(1u << pc98_mouse_irq_num(d));
 }
 
@@ -445,7 +445,7 @@ pc98_printer_install_io(pc98_mb_t *d)
     /* Printer PPI even. */
     for (uint16_t p = 0x40; p <= 0x46; p += 2)
         io_sethandler(p, 1, ppi_prn_in, NULL, NULL, ppi_prn_out, NULL, NULL, d);
-    if (d->model == PC98_MODEL_BX4)
+    if (pc98_has(d->model, PC98_FEAT_MBCFG))
         io_sethandler(0x0140, 15, pc98_xprn_in, NULL, NULL, pc98_xprn_out, NULL, NULL, d);
 }
 

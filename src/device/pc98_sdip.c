@@ -71,7 +71,7 @@ pc98_sdip_translate(pc98_mb_t *d)
          * function in A3FEAh on every cold boot, so Setup's
          * "use no sound" choice cannot survive a reboot.  Keep 871Eh
          * itself untouched; only the derived strap is held low. */
-        if (d->model != PC98_MODEL_AP2)
+        if (!pc98_has(d->model, PC98_FEAT_ONBOARD_86))
             d->dsw2 |= (uint8_t) ((d->sdip[3] & 0x20u) >> 1);
         d->dsw3 = ((d->sdip[2] & 3u) ^ 1u) | (d->sdip[2] & 0x7cu);
     }
@@ -88,7 +88,7 @@ pc98_sdip_translate(pc98_mb_t *d)
         else
             d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
         /* Front-bank SDIP 8E1Eh bit 2 maps the CG backup RAM over 56xx/57xx. */
-        if ((d->model == PC98_MODEL_AP2) &&
+        if (pc98_has(d->model, PC98_FEAT_SDIP_CG) &&
             pc9801_video_set_cg_backup(d->video_dev, (d->sdip[10] & 0x04u) != 0))
             nec_pc98_update_sound_switch(d->chipset);
     }
@@ -267,7 +267,7 @@ pc98_sdip_install_io(pc98_mb_t *d)
         io_sethandler(0x861e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
         io_sethandler(0x881e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
         io_sethandler(0x8b1e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
-    } else if (PC98_MODEL_IS_486(d->model)) {
+    } else if (pc98_has(d->model, PC98_FEAT_EXT_IO)) {
         for (uint16_t p = 0x841e; p <= 0x8f1e; p += 0x100)
             io_sethandler(p, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
 
@@ -299,7 +299,7 @@ pc98_switches_init(pc98_mb_t *d)
         if (machine_get_config_int("floppy_fixed_ports"))
             d->dsw3 |= 1u;
         d->floppy_startup_density = machine_get_config_int("floppy_startup_density");
-    } else if (PC98_MODEL_IS_486(d->model)) {
+    } else if (pc98_has(d->model, PC98_FEAT_EXT_IO)) {
         if (!pc98_sdip_load(d))
             pc98_sdip_translate(d);
     } else if (d->model == PC98_MODEL_DA) {

@@ -478,7 +478,7 @@ pc98_ipl_load_for_model(pc98_model_t model, uint8_t **firmware_banks)
         return pc98_ipl_load();
     if (model == PC98_MODEL_DA)
         return pc98_da_ipl_load();
-    if (!PC98_MODEL_IS_486(model))
+    if ((model != PC98_MODEL_AP2) && (model != PC98_MODEL_BX4))
         return NULL;
 
     uint8_t *ipl = malloc(PC98_IPL_REGION_SIZE);

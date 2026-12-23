@@ -19,7 +19,7 @@ pc98_dma_effective_page(const pc98_mb_t *d, unsigned ch)
      * NP2kai's dmac_oe05.  0E0Fh does not gate it: the Ap2 BIOS leaves 0E0Fh
      * at 00h and Windows NT 4.0 never writes it, yet NT's disk drivers use
      * 0E05h for buffers above 16 MiB. */
-    if (PC98_MODEL_IS_486(d->model))
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO))
         page_addr |= (uint32_t) dma[ch].page_h << 24;
 
     return page_addr;
@@ -78,7 +78,7 @@ dma_access_ctrl_out(uint16_t port, uint8_t val, void *priv)
     (void) port;
     d->dma_access_ctrl = val;
     dma_set_mask((val & 0x04u) ? 0x000fffffu
-                               : (PC98_MODEL_IS_486(d->model) ? 0xffffffffu : 0x00ffffffu));
+                               : (pc98_has(d->model, PC98_FEAT_EXT_IO) ? 0xffffffffu : 0x00ffffffu));
 
     /* dma_set_mask() can only AND the combined addresses, so a 20->24/32-bit
      * transition cannot recover the high bits by itself.  The real board's
@@ -194,7 +194,7 @@ pc98_dma_reset(pc98_mb_t *d)
         dma[ch].page_h = 0;
         dma_set_pc98_autoinc(ch, 0);
         /* 486 boards carry 64 KiB wraps into the 0E05h-0E0Bh high bank. */
-        dma_set_pc98_ext_ctrl(ch, PC98_MODEL_IS_486(d->model));
+        dma_set_pc98_ext_ctrl(ch, pc98_has(d->model, PC98_FEAT_EXT_IO));
     }
     d->dma_ext_ctrl = 0;
     d->dma_ext_0e00 = 0;
@@ -213,7 +213,7 @@ pc98_dma_reset(pc98_mb_t *d)
      * instead of the CG RAM, so HELP never reaches the setup menu, and the
      * memory switches are read from the hi-res text RAM.  The ITF has set
      * MSK again before the first DMA transfer. */
-    d->dma_access_ctrl = (d->model == PC98_MODEL_BX4) ? 0x00 : 0x04;
+    d->dma_access_ctrl = pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD) ? 0x00 : 0x04;
     dma_set_mask(d->dma_access_ctrl ? 0x000fffffu : 0xffffffffu);
 }
 

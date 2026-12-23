@@ -363,7 +363,7 @@ pc98_bx4_reset(pc98_mb_t *d)
     d->b00_index = 0;
     memset(d->b00_regs, 0, sizeof(d->b00_regs));
     d->b00_regs[0x69] = (sound_card_current[0] == SOUND_INTERNAL) ? 0x30u : 0x38u;
-    if (d->model == PC98_MODEL_BX4)
+    if (pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD))
         pc98_bx4_cfg_apply(d);
 }
 

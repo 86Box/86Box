@@ -141,7 +141,7 @@ pc98_a20_enabled(void)
 static int
 a20_has_f6(const pc98_model_t model)
 {
-    return PC98_MODEL_IS_486(model) || (model == PC98_MODEL_DA);
+    return pc98_has(model, PC98_FEAT_EXT_IO) || (model == PC98_MODEL_DA);
 }
 
 static uint8_t
@@ -366,7 +366,7 @@ pc98_cpu_itf_in(uint16_t port, void *priv)
      * secondary IDE presence in bit 5.  The MiSTer PC-9821 core measured the
      * PC-9821Xe10's byte as 89h with both banks fitted, A9h, C9h and E9h
      * without the first, the second or either. */
-    if (d->model == PC98_MODEL_BX4) {
+    if (pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD)) {
         uint8_t val = (pc98_board_variant == PC98_VARIANT_XE10) ? 0x89 : 0x00;
         if (!pc98_onboard_ide_present(0))
             val |= 0x20;
@@ -416,14 +416,13 @@ pc98_install_io(pc98_mb_t *d)
         io_sethandler(0xf6, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
     /* The BX4 decodes 0534h as a latch of its own (pc98_bx4_cpu_mode_out());
      * a second handler would AND its 00h into every read. */
-    if (d->model == PC98_MODEL_AP2) {
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO) && !pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD))
         io_sethandler(0x0534, 1, pc98_i486_cpu_mode_in, NULL, NULL, NULL, NULL, NULL, d);
-    }
     pc98_sdip_install_io(d);
-    if (d->model == PC98_MODEL_BX4)
+    if (pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD))
         pc98_bx4_install_io(d);
     pc98_dma_install_access_io(d);
-    if (PC98_MODEL_IS_486(d->model)) {
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO)) {
         io_sethandler(0x045f, 1, pc98_wait_5f_in, NULL, NULL,
                       pc98_wait_5f_out, NULL, NULL, d);
         io_sethandler(0x98d7, 1, pc98_mouse_irq_in, NULL, NULL,
@@ -483,7 +482,7 @@ pc98_mb_close(void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     pc98_bx4_close(d);
     speaker_set_pc98_state(0, 0);
-    if (PC98_MODEL_IS_486(d->model) || (d->model == PC98_MODEL_DA))
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO) || (d->model == PC98_MODEL_DA))
         pc98_sdip_save(d);
     pc98_log("[PC98-SHUTDOWN-CPU] CS:IP=%04X:%04X AX=%04X BX=%04X CX=%04X DX=%04X SP=%04X BP=%04X SI=%04X DI=%04X DS=%04X ES=%04X SS=%04X\n",
           CS, (uint16_t) cpu_state.pc, AX, BX, CX, DX, SP, BP, SI, DI, DS, ES, SS);

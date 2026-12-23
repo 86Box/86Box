@@ -124,7 +124,7 @@ tvram_write_lane(uint32_t addr, uint8_t val, pc98_86box_t *d)
     if (off >= 0x3fe2u) {
         if (!(off & 1u) && d->core.video_ff[6]) {
             const unsigned index = (off >> 1) & 0x0fu;
-            if ((d->core.model == PC98_MODEL_AP2) && (d->core.memsw[index] != val))
+            if (pc98_has(d->core.model, PC98_FEAT_MEMSW_NVR) && (d->core.memsw[index] != val))
                 d->memsw_dirty = 1;
             d->core.memsw[index] = val;
         }
@@ -1047,12 +1047,12 @@ pc98_memsw_load(pc98_86box_t *d)
 {
     /* MSW4 bit 3 (A3FEEh) defaults on for built-in FM sound. A saved
      * switch image takes precedence, even when the guest cleared it. */
-    if ((d->core.model == PC98_MODEL_AP2) ||
+    if (pc98_has(d->core.model, PC98_FEAT_ONBOARD_86) ||
         ((d->core.model == PC98_MODEL_DA) && machine_get_config_int("onboard_sound")))
         d->core.memsw[7] |= 0x08u;
 
     d->memsw_dirty = 0;
-    if (d->core.model == PC98_MODEL_AP2) {
+    if (pc98_has(d->core.model, PC98_FEAT_MEMSW_NVR)) {
         uint8_t memsw[sizeof(d->core.memsw)];
         FILE   *f = nvr_fopen((char *) pc98_ap2_memsw_file(), "rb");
 
@@ -1076,7 +1076,7 @@ pc98_memsw_load(pc98_86box_t *d)
 static int
 pc98_memsw_save(pc98_86box_t *d)
 {
-    if (d->core.model == PC98_MODEL_AP2) {
+    if (pc98_has(d->core.model, PC98_FEAT_MEMSW_NVR)) {
         FILE *f = nvr_fopen((char *) pc98_ap2_memsw_file(), "wb");
 
         if (!f)
@@ -1100,7 +1100,7 @@ pc9801_video_memsw_commit(void *priv)
 {
     pc98_86box_t *d = (pc98_86box_t *) priv;
 
-    if (!d || (d->core.model != PC98_MODEL_AP2) || !d->memsw_dirty)
+    if (!d || !pc98_has(d->core.model, PC98_FEAT_MEMSW_NVR) || !d->memsw_dirty)
         return 0;
 
     if (pc98_memsw_save(d))
@@ -1135,7 +1135,7 @@ pc98_init(const device_t *info)
      * 21h), sets E0102h = 1 and tests 512 KiB of linear VRAM at F00000h
      * (F800:1416, EXTENDED GVRAM ERROR if absent), and its BIOS switches to
      * 256 colours itself (bank 6 offsets 6231h and 7D4Fh, BDA 054Dh bit 7). */
-    d->core.has_pegc = (d->core.model == PC98_MODEL_AP2) || (d->core.model == PC98_MODEL_BX4);
+    d->core.has_pegc = pc98_has(d->core.model, PC98_FEAT_PEGC);
 
     d->odd_line_level = (uint16_t) ((machine_get_config_int("odd_line_brightness") * 256) / 100);
     if (device_get_config_int("linear_line_doubling")) {
@@ -1206,7 +1206,7 @@ pc98_init(const device_t *info)
             io_sethandler(0x09a2, 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
             io_sethandler(0x0eaa, 1, vram_detach_in, NULL, NULL, vram_detach_out, NULL, NULL, d);
         }
-        if (d->core.model == PC98_MODEL_BX4)
+        if (pc98_has(d->core.model, PC98_FEAT_GD5430))
             io_sethandler(0x0fac, 1, display_relay_in, NULL, NULL, display_relay_out, NULL, NULL, d);
     }
 
@@ -1223,11 +1223,11 @@ pc98_init(const device_t *info)
 
     /* The BX4 and Xe10's GD5430 sits on the FAAh/FABh registers too, so a C-Bus WAB
      * replaces it rather than sharing those ports. */
-    if ((d->core.model == PC98_MODEL_BX4) && !pc98_wab_enabled &&
+    if (pc98_has(d->core.model, PC98_FEAT_GD5430) && !pc98_wab_enabled &&
         device_get_config_int("onboard_gd5430"))
         device_add(&pc98_gd5430_onboard_device);
 
-    if (d->core.model == PC98_MODEL_AP2 && !pc98_wab_enabled && device_get_config_int("onboard_s3")) {
+    if (pc98_has(d->core.model, PC98_FEAT_S3) && !pc98_wab_enabled && device_get_config_int("onboard_s3")) {
         d->wab_gpu = device_add(&s3_pc9821ap2_device);
         if (d->wab_gpu) {
             s3_pc98_init_window(d->wab_gpu, &d->wab_map);
@@ -1291,7 +1291,7 @@ pc98_close(void *priv)
     }
     /* The frame timer lives inside this allocation and is linked into 86Box's
      * timer list, so it has to be taken out before the memory goes away. */
-    if (d->core.model == PC98_MODEL_AP2)
+    if (pc98_has(d->core.model, PC98_FEAT_MEMSW_NVR))
         pc9801_video_memsw_commit(d);
     else
         (void) pc98_memsw_save(d);
