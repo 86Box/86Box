@@ -142,6 +142,23 @@ kbc_mindset_t1_in(void *priv)
             (dev->hooks->fdc_done != NULL)) ? dev->hooks->fdc_done() : 0;
 }
 
+/* P1 is the controller's input port. Its bit 7 is the GCP interrupt line,
+   open-collector and pulled low while the GCP requests service. The BIOS's
+   INT 0Fh handler reads register 0 (P1) to tell a GCP interrupt from the
+   controller's own sources: bit 7 clear means the GCP raised the shared
+   INT3 line and the handler must acknowledge it at port 8340h. */
+static uint8_t
+kbc_mindset_p1_in(void *priv)
+{
+    kbc_mindset_t *dev = priv;
+
+    if ((dev != NULL) && (dev->hooks != NULL) && (dev->hooks->gcp_irq != NULL) &&
+        dev->hooks->gcp_irq())
+        return 0x7f;
+
+    return 0xff;
+}
+
 /* The controller's INT3 output is P2.7, active low: the firmware clears it
    when a byte is waiting for the host and sets it again once the host has
    acknowledged. */
@@ -192,7 +209,7 @@ kbc_mindset_port_out(void *priv, int port, uint8_t val)
 static const upi42_hooks kbc_mindset_upi42_hooks = {
     .t0_in    = kbc_mindset_t0_in, /* held low: external interrupts are mailbox ones */
     .t1_in    = kbc_mindset_t1_in, /* the board's floppy-completion latch */
-    .p1_in    = NULL,
+    .p1_in    = kbc_mindset_p1_in, /* bit 7 reflects the GCP interrupt line */
     .p2_in    = NULL,
     .port_out = kbc_mindset_port_out,
     .irq_out  = kbc_mindset_irq_out

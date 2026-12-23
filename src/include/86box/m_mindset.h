@@ -24,6 +24,7 @@ typedef struct {
     void (*kbd_poll)(void);
     int  (*fdc_done)(void);
     void (*fdc_ack)(void);
+    int  (*gcp_irq)(void);
     void (*irq_out)(int level);
     void (*display_device)(int tv);
     void (*module_window_id)(int on);
