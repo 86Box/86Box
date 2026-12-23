@@ -214,7 +214,7 @@ main(void)
         const uint8_t seek[] = { 0x0f, 0, 16 };
         command(&board, 1, seek, sizeof(seek));
         CHECK(drives[0].track == 16);
-        pc98_mb_reset(&board);
+        board_reset(&board);
         fdc_reset(&controller);
         dma_reset();
         fdd_reset();

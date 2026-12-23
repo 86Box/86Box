@@ -303,6 +303,7 @@ pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv)
     d->fdc_logged              = 0;
     d->dma_logged              = 0;
     d->firmware_memsize_logged = 0;
+    pc98_dma_restart_trace(d->dma);
 #endif
 
     /* F0h resets the CPU and returns the PC-98 address bus to its reset
@@ -396,7 +397,6 @@ pc98_install_io(pc98_mb_t *d)
     pc98_serial_install_io(d);
     pc98_printer_install_io(d);
     pc98_rtc_install_io(d);
-    pc98_dma_install_io(d);
     for (uint16_t p = 0x50; p <= 0x56; p += 2)
         io_sethandler(p, 1, NULL, NULL, NULL, nmi_ff_out, NULL, NULL, d);
 
@@ -409,8 +409,6 @@ pc98_install_io(pc98_mb_t *d)
     io_sethandler(0xf0, 1, pc98_cpu_itf_in, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
 
     io_sethandler(0xf2, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
-    if (d->model != PC98_MODEL_VX)
-        io_sethandler(0xf4, 1, pc98_dma_speed_in, NULL, NULL, pc98_dma_speed_out, NULL, NULL, d);
     if (a20_has_f6(d->model))
         io_sethandler(0xf6, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
     /* The BX4 decodes 0534h as a latch of its own (pc98_bx4_cpu_mode_out());
@@ -420,13 +418,11 @@ pc98_install_io(pc98_mb_t *d)
     pc98_sdip_install_io(d);
     if (pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD))
         pc98_bx4_install_io(d);
-    pc98_dma_install_access_io(d);
     if (pc98_has(d->model, PC98_FEAT_EXT_IO)) {
         io_sethandler(0x045f, 1, pc98_wait_5f_in, NULL, NULL,
                       pc98_wait_5f_out, NULL, NULL, d);
         io_sethandler(0x98d7, 1, pc98_mouse_irq_in, NULL, NULL,
                       pc98_mouse_irq_out, NULL, NULL, d);
-        pc98_dma_install_ext_io(d);
     }
 
     pc98_mouse_install_io(d);
@@ -440,7 +436,6 @@ pc98_mb_reset(void *priv)
     d->sdip_bank = d->display_frequency = 0;
     if (d->model == PC98_MODEL_VX)
         d->vx_f0_mode = (cpu_s && (cpu_s->cpu_type < CPU_286)) ? 0x06 : 0x00;
-    d->dma_speed_ctrl = 0x04;
     d->wait_5f_ctrl   = 0x29;
     d->mouse_irq_ctrl = 0x0d; /* INT6 (IRQ 13), enabled */
     pc98_bx4_reset(d);
@@ -456,7 +451,6 @@ pc98_mb_reset(void *priv)
     d->sys_port_c = PC98_SYS_C_RESET;
     pc98_rtc_reset_board(d);
     pc98_serial_reset(d);
-    pc98_dma_reset(d);
     pc98_pit_reset(d);
 
     pc98_fdc_reset_controller(d);

@@ -48,13 +48,6 @@ record_io(uint16_t base, uint16_t size, uint8_t (*ib)(uint16_t, void *), uint16_
         abort();
     for (uint32_t p = base; p < (uint32_t) base + size; p++) {
         io_slot_t *s = &io_slots[p];
-#ifdef PC98_BOARD_SOURCE
-        /* The pre-split board registered the ARTIC byte read at 5Fh twice. */
-        if (p == 0x5f && s->priv == priv && s->in && s->in == ib && !iw && !s->out && ob && !ow) {
-            s->out = ob;
-            continue;
-        }
-#endif
         if (s->in || s->inw || s->out || s->outw) {
             fprintf(stderr, "Duplicate I/O registration at 0x%04x\n", (unsigned) p);
             failures++;

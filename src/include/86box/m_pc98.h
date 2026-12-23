@@ -13,6 +13,7 @@
 
 #include <stdint.h>
 #include <86box/device.h>
+#include <86box/pc98_log.h>
 #include <86box/pc98_rom.h>
 
 enum {
@@ -43,6 +44,7 @@ typedef struct pc98_kbd_state_t {
     uint8_t  host_down[128]; /* non-zero if scancode is held by host / non-soft source */
 } pc98_kbd_state_t;
 
+typedef struct pc98_dma_t pc98_dma_t;
 typedef struct pc98_kbd_t pc98_kbd_t;
 
 #define PC98_KBD_CFG_486 0x01u
@@ -59,6 +61,13 @@ void    pc98_mb_close(void *priv);
 void    pc98_mb_reset(void *priv);
 void    pc98_mb_speed_changed(void *priv);
 uint8_t pc98_mb_sdip(const void *priv, unsigned index);
+
+/* The onboard devices take their pc98_model_t as the device parameter. */
+extern const device_t pc98_dma_device;
+
+#if PC98_LOG_ENABLED
+void pc98_dma_restart_trace(pc98_dma_t *dma);
+#endif
 
 void pc98_kbd_set_help_at_reset(void);
 

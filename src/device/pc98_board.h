@@ -78,6 +78,7 @@ typedef struct pc98_ppi_ctx_t {
 } pc98_ppi_ctx_t;
 
 typedef struct pc98_mb_t {
+    pc98_dma_t *dma;
     pc98_ppi_ctx_t ppi_ctx_sys;
     pc98_ppi_ctx_t ppi_ctx_prn;
     pc98_ppi_ctx_t ppi_ctx_mouse;
@@ -112,10 +113,6 @@ typedef struct pc98_mb_t {
     /* 18F0h index / 18F2h data, see pc98_bx4_cfg_out(). */
     uint8_t       bx4_cfg_index;
     uint16_t      bx4_cfg[256];
-    uint8_t dma_access_ctrl;
-    uint8_t dma_ext_ctrl;
-    uint16_t dma_ext_0e00;
-    uint16_t dma_ext_0e02;
     uint8_t fdc_ctrl_1mb;
     uint8_t fdc_ctrl_640;
     uint8_t fry_640; /* 640KB interface FRY latch */
@@ -198,7 +195,6 @@ typedef struct pc98_mb_t {
     uint8_t    rs_msr_delta;       /* 0134h: latched modem delta bits */
     uint8_t    rs_sig_irq_latched; /* 0034h: edge-triggered modem IRQ */
     int        rs_pit_count;       /* last PIT ch2 divider */
-    uint8_t    dma_speed_ctrl;     /* 00F4h: DMA clock/speed select */
     uint8_t    wait_5f_ctrl;       /* 045Fh: OUT 5Fh wait length */
     uint8_t    ide_f1_phase;       /* 00F1h/00F0h two-read IDE presence F/F */
     uint8_t    mouse_irq_ctrl;     /* 98D7h: mouse interrupt vector & enable */
@@ -231,14 +227,6 @@ void     pc98_install_io(pc98_mb_t *d);
 void     pc98_bx4_install_io(pc98_mb_t *d);
 void     pc98_bx4_reset(pc98_mb_t *d);
 void     pc98_bx4_close(const pc98_mb_t *d);
-
-/* pc98_dma.c */
-uint8_t  pc98_dma_speed_in(uint16_t port, void *priv);
-void     pc98_dma_speed_out(uint16_t port, uint8_t val, void *priv);
-void     pc98_dma_install_io(pc98_mb_t *d);
-void     pc98_dma_reset(pc98_mb_t *d);
-void     pc98_dma_install_access_io(pc98_mb_t *d);
-void     pc98_dma_install_ext_io(pc98_mb_t *d);
 
 /* pc98_fdc.c */
 unsigned pc98_fdc_selected_bank(const pc98_mb_t *d);

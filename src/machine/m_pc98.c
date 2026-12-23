@@ -81,6 +81,7 @@ pc98_mb_init(const device_t *info)
      * read behavior on the BX4. */
     pic_init_pc98(!pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD));
     dma_init_pc98();
+    d->dma = (pc98_dma_t *) device_add_params(&pc98_dma_device, (void *) (uintptr_t) d->model);
 
     pc98_pit_init(d);
     pc98_fdc_init(d);
