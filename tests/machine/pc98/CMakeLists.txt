@@ -66,7 +66,7 @@ if(NOT host_keyboard_layout)
     message(FATAL_ERROR "Cannot find PC-9801VX host keyboard layout values")
 endif()
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_config.inc"
-    "${floppy_density}\n${host_keyboard_layout}\n${vx_config}\n${vx_device}\n${bx4_config}\n${bx4_device}\n${xe10_device}\n${ap2_config}\n${ap2_device}\n")
+    "#ifndef EMU_M_PC98_H\n${floppy_density}\n${host_keyboard_layout}\n#endif\n${vx_config}\n${vx_device}\n${bx4_config}\n${bx4_device}\n${xe10_device}\n${ap2_config}\n${ap2_device}\n")
 
 add_executable(pc98_machine_tests
     ../pc98_machine_test.c

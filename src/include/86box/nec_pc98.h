@@ -19,7 +19,10 @@ typedef struct nec_pc98_t nec_pc98_t;
 
 void nec_pc98_attach_video(nec_pc98_t *d, void *video);
 void *nec_pc98_get_video(const nec_pc98_t *d);
+void nec_pc98_reset_board(nec_pc98_t *d);
 void nec_pc98_update_sound_switch(nec_pc98_t *d);
+/* DA 861Eh bit 5: open leaves 80000h-9FFFFh without RAM (512 KB base). */
+void nec_pc98_set_da_ram_hole(nec_pc98_t *d, int open);
 
 #ifdef __cplusplus
 }

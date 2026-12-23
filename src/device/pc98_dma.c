@@ -1,4 +1,4 @@
-/* NEC PC-98 DMA page registers, address masking and memory hole. */
+/* NEC PC-98 DMA page registers and address masking. */
 
 #include "pc98_board.h"
 #include "cpu.h"
@@ -60,50 +60,6 @@ dma_page_out(uint16_t port, uint8_t val, void *priv)
         pc98_log("[PC98] DMA port 29h write: %02X (ch %u mode %u)\n", val, val & 3u, (val >> 2) & 3u);
         dma_set_pc98_autoinc((uint8_t) (val & 3u), (uint8_t) ((val >> 2) & 3u));
     }
-}
-
-/* PC-9821 15-16 MB memory hole control, port 043Bh.
- * Bit 2 (0x04) = 1 maps RAM at 00F00000h-00FFFFFFh; 0 opens the hole to
- * external devices (PEGC linear VRAM and high IPL). */
-static void
-pc98_apply_15m_hole(const pc98_mb_t *d)
-{
-    const uint32_t ram_top = ((uint32_t) mem_size << 10) +
-                             (ram_remapped_mapping.enable ? ram_remapped_mapping.size : 0u);
-
-    if (d->hole_15m_ctrl & 0x04u) {
-        if (ram_top > 0x00f00000u) {
-            const uint32_t ram_end = (ram_top < 0x01000000u) ? ram_top : 0x01000000u;
-            mem_set_mem_state(0x00f00000u, ram_end - 0x00f00000u,
-                              MEM_READ_INTERNAL | MEM_WRITE_INTERNAL);
-            if (ram_end < 0x01000000u)
-                mem_set_mem_state(ram_end, 0x01000000u - ram_end,
-                                  MEM_READ_EXTERNAL | MEM_WRITE_EXTERNAL);
-        } else {
-            mem_set_mem_state(0x00f00000u, 0x00100000u,
-                              MEM_READ_EXTERNAL | MEM_WRITE_EXTERNAL);
-        }
-    } else {
-        mem_set_mem_state(0x00f00000u, 0x00100000u,
-                          MEM_READ_EXTERNAL | MEM_WRITE_EXTERNAL);
-    }
-    flushmmucache();
-}
-
-static uint8_t
-pc98_hole_15m_in(uint16_t port, void *priv)
-{
-    (void) port;
-    return ((const pc98_mb_t *) priv)->hole_15m_ctrl & 0x04u;
-}
-
-static void
-pc98_hole_15m_out(uint16_t port, uint8_t val, void *priv)
-{
-    pc98_mb_t *d = (pc98_mb_t *) priv;
-    (void) port;
-    d->hole_15m_ctrl = val & 0x04u;
-    pc98_apply_15m_hole(d);
 }
 
 /* 286-class PC-98 DMA access control, port 439h.  Bit 2 selects the
@@ -259,10 +215,6 @@ pc98_dma_reset(pc98_mb_t *d)
      * MSK again before the first DMA transfer. */
     d->dma_access_ctrl = (d->model == PC98_MODEL_BX4) ? 0x00 : 0x04;
     dma_set_mask(d->dma_access_ctrl ? 0x000fffffu : 0xffffffffu);
-    if (PC98_MODEL_IS_486(d->model)) {
-        d->hole_15m_ctrl = 0x00;
-        pc98_apply_15m_hole(d);
-    }
 }
 
 void
@@ -270,10 +222,6 @@ pc98_dma_install_access_io(pc98_mb_t *d)
 {
     io_sethandler(0x0439, 1, dma_access_ctrl_in, NULL, NULL,
                   dma_access_ctrl_out, NULL, NULL, d);
-    if (PC98_MODEL_IS_486(d->model)) {
-        io_sethandler(0x043b, 1, pc98_hole_15m_in, NULL, NULL,
-                      pc98_hole_15m_out, NULL, NULL, d);
-    }
 }
 
 void

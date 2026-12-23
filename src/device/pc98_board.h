@@ -72,10 +72,6 @@ typedef struct pc98_rtc_t {
     uint64_t tp_period_ns; /* timing pulse period, 0 = none */
 } pc98_rtc_t;
 
-#define PC98_SIMM_ROWS 10u
-#define PC98_SIMM_SIZED_ROWS 6u /* rows the ITF probes for DRAM */
-#define PC98_SIMM_EXEC_MAPS 255u
-
 typedef struct pc98_ppi_ctx_t {
     struct pc98_mb_t *mb;
     uint8_t           which;
@@ -117,29 +113,10 @@ typedef struct pc98_mb_t {
     /* 18F0h index / 18F2h data, see pc98_bx4_cfg_out(). */
     uint8_t       bx4_cfg_index;
     uint16_t      bx4_cfg[256];
-    /* BX4 DRAM row controller (0530h index, 0531h data); see pc98_simm_*. */
-    uint8_t       simm_index;
-    uint8_t       simm_start[PC98_SIMM_ROWS];
-    uint8_t       simm_end[PC98_SIMM_ROWS];
-    uint32_t      simm_bank_size[PC98_SIMM_ROWS];
-    uint32_t      simm_bank_base[PC98_SIMM_ROWS];
-    unsigned      simm_banks;
-    uint32_t      simm_fixed; /* DRAM below the rows, decoded flat */
-    unsigned      simm_rows;       /* row registers: BX4 10, An 4 */
-    unsigned      simm_sized_rows; /* rows the ITF probes for DRAM */
-    uint32_t      simm_max_bank;   /* largest DRAM bank a row holds */
-    uint8_t       simm_flag_lo;    /* CG 57xxh cell and line of the byte */
-    uint8_t       simm_flag_a5;    /* that is 0 when the ITF should size */
-    int           simm_decoding;
-    int           simm_reset; /* no row written since power-on */
-    mem_mapping_t simm_map;
-    mem_mapping_t simm_exec[PC98_SIMM_EXEC_MAPS];
-
     uint8_t dma_access_ctrl;
     uint8_t dma_ext_ctrl;
     uint16_t dma_ext_0e00;
     uint16_t dma_ext_0e02;
-    uint8_t hole_15m_ctrl;
     uint8_t fdc_ctrl_1mb;
     uint8_t fdc_ctrl_640;
     uint8_t fry_640; /* 640KB interface FRY latch */
@@ -202,7 +179,6 @@ typedef struct pc98_mb_t {
     uint8_t    fdc_3mode_144[2];
     uint8_t    dsw3;
     uint8_t    floppy_startup_density;
-    mem_mapping_t da_ram_hole;  /* 80000h-9FFFFh when 861Eh bit5=0 */
     uint8_t    nmi_ff;
     uint8_t    rtc_ctrl;
     uint8_t    rtc_ext_mode; /* 0022h: uPD4993 extended-mode switch (bit 4) */
@@ -225,7 +201,6 @@ typedef struct pc98_mb_t {
     int        rs_pit_count;       /* last PIT ch2 divider */
     uint8_t    dma_speed_ctrl;     /* 00F4h: DMA clock/speed select */
     uint8_t    wait_5f_ctrl;       /* 045Fh: OUT 5Fh wait length */
-    uint8_t    protect_mem_reg;    /* 0567h: protect-memory registration */
     uint8_t    ide_f1_phase;       /* 00F1h/00F0h two-read IDE presence F/F */
     uint8_t    mouse_irq_ctrl;     /* 98D7h: mouse interrupt vector & enable */
     uint8_t    mbcfg_index;        /* 0411h: motherboard configurator index */
@@ -250,8 +225,6 @@ void pc98_hexdump(const char *tag, uint32_t addr, unsigned count);
 #endif
 
 /* pc98_board.c */
-int      pc98_has_ccu2(void);
-int      pc98_onboard_ide_present(unsigned bank);
 void     pc98_install_io(pc98_mb_t *d);
 
 /* pc98_dma.c */
@@ -271,12 +244,6 @@ void     pc98_fdc_reset_route(pc98_mb_t *d);
 void     pc98_fdc_reset_controller(pc98_mb_t *d);
 void     pc98_fdc_init_timers(pc98_mb_t *d);
 void     pc98_fdc_init(pc98_mb_t *d);
-
-/* pc98_memory.c */
-uint8_t  pc98_simm_in(uint16_t port, void *priv);
-void     pc98_simm_out(uint16_t port, uint8_t val, void *priv);
-void     pc98_simm_reset(pc98_mb_t *d);
-void     pc98_memory_init(pc98_mb_t *d);
 
 /* pc98_ppi.c */
 void     pc98_speaker_update(pc98_mb_t *d);

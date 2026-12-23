@@ -296,6 +296,42 @@ set_screen_size_monitor(int x, int y, monitor_t *monitor)
     resize_count++;
 }
 
+uint32_t      mem_size = 8192;
+uint8_t      *ram;
+mem_mapping_t ram_high_mapping, ram_remapped_mapping;
+int           sound_card_current[SOUND_CARD_MAX];
+static int    ram_remaps;
+static int    hole_15m_access;
+
+void
+mem_remap_top_extended(int kb)
+{
+    CHECK(kb == 384);
+    ram_remaps++;
+}
+
+void
+mem_set_access(uint8_t bitmap, int mode, uint32_t base, uint32_t size, uint16_t access)
+{
+    (void) bitmap;
+    (void) mode;
+    CHECK(base == 0x00f00000 && size == 0x00100000);
+    hole_15m_access = access;
+}
+
+int
+pc98_has_ccu2(void)
+{
+    return 0;
+}
+
+int
+pc98_onboard_ide_present(unsigned bank)
+{
+    (void) bank;
+    return 0;
+}
+
 static nec_pc98_t     *chipset;
 static const device_t *chipset_device;
 
@@ -1409,6 +1445,126 @@ test_undocumented_video_ports(void)
     close_video(&pc9801bx4_video_device, d);
 }
 
+static unsigned
+map_index(const mem_mapping_t *m)
+{
+    for (unsigned i = 0; i < map_count; i++) {
+        if (maps[i] == m)
+            return i;
+    }
+    CHECK(!"mapping is registered");
+    return 0;
+}
+
+static void
+simm_row(uint8_t row, uint8_t start, uint8_t end)
+{
+    io_out(0x0530, row);
+    io_out(0x0531, start);
+    io_out(0x0530, 0x80 | row);
+    io_out(0x0531, end);
+}
+
+/* BX4 DRAM rows, 0530h/0531h: cold sizing writes the last MiB of a row, and
+ * the restore from CG backup RAM on the next boot the MiB after it. */
+static void
+test_bx4_simm(void)
+{
+    const uint32_t saved_mem_size = mem_size;
+
+    mem_size        = 32768;
+    ram             = calloc(1, (size_t) mem_size << 10);
+    pc98_86box_t *d = open_video(&pc9801bx4_video_device);
+    if (!d || !ram)
+        return;
+    const mem_mapping_t *map = &chipset->simm->map;
+
+    CHECK(!ram_remaps && !map->enable);
+    /* Both the rows and their direct pointers go above the PEGC frame buffer
+     * and the ROM windows. */
+    CHECK(map_index(&d->gvram_map[4]) < map_index(map) && map_index(&d->gvram_map[5]) < map_index(map));
+    CHECK(map_index(&chipset->ipl_high_map) < map_index(map));
+    CHECK(map_index(map) < map_index(&chipset->simm->exec[0]));
+    CHECK(map->base == chipset->simm->fixed && map->base + map->size == PC98_SIMM_TOP);
+
+    /* Power-on: the fixed 16 MiB wraps above itself until a row is written. */
+    nec_pc98_reset_board(chipset);
+    CHECK(map->enable && ram_high_mapping.size == 0x00f00000);
+    ram[0x1234] = 0x5a;
+    CHECK(map->read_b(0x01001234, map->priv) == 0x5a);
+    CHECK(chipset->simm->exec[15].enable && chipset->simm->exec[15].exec == ram);
+
+    simm_row(0, 0x10, 0x1f);
+    CHECK(pc98_simm_is_flat(chipset) && !map->enable && !chipset->simm->exec[15].enable);
+    CHECK(ram_high_mapping.enable && ram_high_mapping.base == 0x00100000 &&
+          ram_high_mapping.size == (32u << 20) - 0x00100000);
+
+    simm_row(0, 0x10, 0x20);
+    simm_row(1, 0x20, 0x20);
+    CHECK(pc98_simm_is_flat(chipset) && !map->enable);
+
+    /* Rows saved for 16 MiB with 32 MiB fitted: the fixed DRAM stays mapped
+     * for paging and execution. */
+    simm_row(0, 0x10, 0x10);
+    CHECK(!pc98_simm_is_flat(chipset) && map->enable);
+    CHECK(ram_high_mapping.enable && ram_high_mapping.base == 0x00100000 &&
+          ram_high_mapping.size == chipset->simm->fixed - 0x00100000);
+    ram[0x01000010] = 0xa5;
+    CHECK(map->read_b(0x01000010, map->priv) == 0xa5);
+    CHECK(map->read_b(0x01100000, map->priv) == 0xff); /* no row decodes it */
+    close_video(&pc9801bx4_video_device, d);
+
+    mem_size = 16384;
+    d        = open_video(&pc9801bx4_video_device);
+    if (d) {
+        nec_pc98_reset_board(chipset);
+        simm_row(0, 0x10, 0x10);
+        CHECK(pc98_simm_is_flat(chipset));
+        close_video(&pc9801bx4_video_device, d);
+    }
+    free(ram);
+    ram      = NULL;
+    mem_size = saved_mem_size;
+}
+
+static void
+test_board_memory_ports(void)
+{
+    pc98_86box_t *d = open_video(&pc9801da_video_device);
+    if (!d)
+        return;
+
+    /* DA: 861Eh bit 5 removes 80000h-9FFFFh; there is no row controller. */
+    CHECK(ram_remaps == 1 && !chipset->simm && !io_slots[0x530].in && !io_slots[0x43b].in);
+    CHECK(!mapping_at(0x80000));
+    nec_pc98_set_da_ram_hole(chipset, 1);
+    CHECK(mapped(0x80000, 0x20000) && bus_readb(0x80000) == 0xff);
+    bus_writeb(0x80000, 0x00);
+    CHECK(bus_readb(0x80000) == 0xff);
+    nec_pc98_set_da_ram_hole(chipset, 0);
+    CHECK(!mapping_at(0x80000));
+    io_out(0x0567, 0x5a);
+    CHECK(io_in(0x0567) == 0x5a);
+    nec_pc98_reset_board(chipset);
+    CHECK(io_in(0x0567) == 0x00);
+    close_video(&pc9801da_video_device, d);
+
+    d = open_video(&pc9821ap2_video_device);
+    if (!d)
+        return;
+    const uint32_t saved_mem_size = mem_size;
+    mem_size                      = 32768;
+    CHECK(ram_remaps == 2 && !chipset->simm);
+    nec_pc98_reset_board(chipset);
+    CHECK(io_in(0x043b) == 0x00 && hole_15m_access == (MEM_READ_EXTERNAL | MEM_WRITE_EXTERNAL));
+    io_out(0x043b, 0xff);
+    CHECK(io_in(0x043b) == 0x04 && hole_15m_access == (MEM_READ_INTERNAL | MEM_WRITE_INTERNAL));
+    nec_pc98_set_da_ram_hole(chipset, 1); /* DA only */
+    CHECK(!mapping_at(0x80000));
+    close_video(&pc9821ap2_video_device, d);
+    mem_size = saved_mem_size;
+}
+
 int
 main(void)
 {
@@ -1467,6 +1623,9 @@ main(void)
     test_ap2_pegc_mapping();
     test_ap2_wab();
     test_undocumented_video_ports();
+    ram_remaps = 0;
+    test_bx4_simm();
+    test_board_memory_ports();
     printf("PC-98 video mappings and rendering: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }

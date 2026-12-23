@@ -21,7 +21,6 @@ double fdd_audio_get_seek_time(void *priv, int tracks, int direction);
 #else
 #    include "../../src/device/pc98_board.h"
 #    include "../../src/device/pc98_fdc.c"
-#    include "../../src/device/pc98_memory.c"
 #    include "../../src/device/pc98_sdip.c"
 #endif
 #include <86box/hdd.h>
@@ -379,6 +378,17 @@ void
 nec_pc98_update_sound_switch(nec_pc98_t *d)
 {
     (void) d;
+}
+void
+nec_pc98_reset_board(nec_pc98_t *d)
+{
+    (void) d;
+}
+void
+nec_pc98_set_da_ram_hole(nec_pc98_t *d, int open)
+{
+    (void) d;
+    (void) open;
 }
 void
 pc9801_video_set_display_freq(void *priv, uint8_t freq)
@@ -2405,11 +2415,10 @@ test_model_cpu_ports(void)
 }
 
 static void
-test_bx4_simm_and_ports(void)
+test_bx4_ports(void)
 {
-    const uint32_t saved_mem_size = mem_size;
-    pc98_mb_t      b;
-    fdc_t          f;
+    pc98_mb_t b;
+    fdc_t     f;
 
     setup(&b, &f);
     b.model = PC98_MODEL_BX4;
@@ -2429,51 +2438,6 @@ test_bx4_simm_and_ports(void)
     io_out(0x0b02, 0xa5u);
     CHECK(io_in(0x0b00) == 0x12u && io_in(0x0b02) == 0xa5u);
 
-    /* SIMM decoding: cold sizing (last_mib), boot #2 CG backup restore (last_mib + 1),
-     * 16 MiB boot #2, and mismatched SRAM keeping ram_high_mapping over simm_fixed. */
-    mem_size = 32768;
-    pc98_simm_layout(&b);
-    pc98_simm_set_flat(&b);
-    b.simm_decoding = -1;
-    b.simm_map.base = b.simm_fixed;
-    b.simm_map.size = PC98_SIMM_TOP - b.simm_fixed;
-    io_out(0x0530, 0x00);
-    io_out(0x0531, 0x10);
-    io_out(0x0530, 0x80);
-    io_out(0x0531, 0x1f);
-    CHECK(pc98_simm_is_flat(&b));
-    CHECK(ram_high_mapping.enable && ram_high_mapping.base == 0x00100000u &&
-          ram_high_mapping.size == (32u << 20) - 0x00100000u && !b.simm_map.enable);
-
-    /* Boot #2 restore: 0x10/0x20 for populated bank 0, 0x20/0x20 for unused bank 1. */
-    io_out(0x0530, 0x80);
-    io_out(0x0531, 0x20);
-    io_out(0x0530, 0x01);
-    io_out(0x0531, 0x20);
-    io_out(0x0530, 0x81);
-    io_out(0x0531, 0x20);
-    CHECK(pc98_simm_is_flat(&b));
-    CHECK(ram_high_mapping.enable && ram_high_mapping.size == (32u << 20) - 0x00100000u && !b.simm_map.enable);
-
-    /* Mismatched SRAM (16 MiB end with 32 MiB installed) still keeps ram_high_mapping
-     * enabled over simm_fixed (1..16 MiB) for CPU paging/EXEC. */
-    io_out(0x0530, 0x80);
-    io_out(0x0531, 0x10);
-    CHECK(!pc98_simm_is_flat(&b));
-    CHECK(ram_high_mapping.enable && ram_high_mapping.base == 0x00100000u &&
-          ram_high_mapping.size == b.simm_fixed - 0x00100000u && b.simm_map.enable);
-
-    mem_size = 16384;
-    pc98_simm_layout(&b);
-    pc98_simm_set_flat(&b);
-    b.simm_decoding = -1;
-    io_out(0x0530, 0x00);
-    io_out(0x0531, 0x10);
-    io_out(0x0530, 0x80);
-    io_out(0x0531, 0x10);
-    CHECK(pc98_simm_is_flat(&b));
-    mem_size = saved_mem_size;
-
     /* 00F1h/00F0h two-read IDE presence F/F and direct 00F0h reads. */
     pc98_mb_reset(&b);
     CHECK(io_in(0x00f0) == 0x60u);
@@ -2486,7 +2450,7 @@ test_bx4_simm_and_ports(void)
     CHECK(io_in(0x00f0) == 0x40u); /* Normal direct 00F0h resumes */
     memset(hdd, 0, sizeof(hdd));
 
-    /* 00F4h DMA speed, 045Fh wait length, 0567h protect-memory reg. */
+    /* 00F4h DMA speed, 045Fh wait length. */
     CHECK(io_in(0x00f4) == 0x04u);
     io_out(0x00f4, 0x06u);
     CHECK(io_in(0x00f4) == 0x06u);
@@ -2508,9 +2472,6 @@ test_bx4_simm_and_ports(void)
     io_out(0x045f, 0x41u); /* clocks = 32 -> 12 extra clocks */
     io_out(0x005f, 0x00);
     CHECK(last_bus_stall == 12);
-
-    io_out(0x0567, 0x5au);
-    CHECK(io_in(0x0567) == 0x5au);
 
     /* 0411h/0413h motherboard configurator: 4-read ID sequence + FDD/calendar gating. */
     io_out(0x0411, 0x00u);
@@ -2602,7 +2563,7 @@ main(void)
     test_kbd_commands();
     test_bx4_reset_latches();
     test_bx4_sdip();
-    test_bx4_simm_and_ports();
+    test_bx4_ports();
     printf("PC-98 floppy: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }

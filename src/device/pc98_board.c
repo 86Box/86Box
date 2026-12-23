@@ -107,20 +107,6 @@ pc98_find_walk_descriptors(void)
 }
 #endif
 
-static uint8_t
-pc98_protect_mem_in(uint16_t port, void *priv)
-{
-    (void) port;
-    return ((const pc98_mb_t *) priv)->protect_mem_reg;
-}
-
-static void
-pc98_protect_mem_out(uint16_t port, uint8_t val, void *priv)
-{
-    (void) port;
-    ((pc98_mb_t *) priv)->protect_mem_reg = val;
-}
-
 static void
 vrtc_clear_out(uint16_t port, uint8_t val, void *priv)
 {
@@ -809,7 +795,6 @@ pc98_install_io(pc98_mb_t *d)
         io_sethandler(0xf4, 1, pc98_dma_speed_in, NULL, NULL, pc98_dma_speed_out, NULL, NULL, d);
     if (a20_has_f6(d->model))
         io_sethandler(0xf6, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
-    io_sethandler(0x0567, 1, pc98_protect_mem_in, NULL, NULL, pc98_protect_mem_out, NULL, NULL, d);
     /* The BX4 decodes 0534h as a latch of its own (pc98_bx4_cpu_mode_out());
      * a second handler would AND its 00h into every read. */
     if (d->model == PC98_MODEL_AP2) {
@@ -822,8 +807,6 @@ pc98_install_io(pc98_mb_t *d)
         io_sethandler(0x0434, 1, pc98_rs_ext_ctrl_in, NULL, NULL, pc98_rs_ext_ctrl_out, NULL, NULL, d);
         io_sethandler(0x0b00, 2, pc98_b00_inb, pc98_b00_inw, NULL, pc98_b00_outb, pc98_b00_outw, NULL, d);
         io_sethandler(0x0b02, 1, pc98_b00_inb, NULL, NULL, pc98_b00_outb, NULL, NULL, d);
-        io_sethandler(0x0530, 2, pc98_simm_in, NULL, NULL,
-                      pc98_simm_out, NULL, NULL, d);
         io_sethandler(0x9892, 1, pc98_bx4_clock_ctrl_in, NULL, NULL,
                       pc98_bx4_clock_ctrl_out, NULL, NULL, d);
         io_sethandler(0x9894, 1, pc98_bx4_clock_ctrl_in, NULL, NULL,
@@ -837,9 +820,6 @@ pc98_install_io(pc98_mb_t *d)
         io_sethandler(0x0140, 15, pc98_xprn_in, NULL, NULL, pc98_xprn_out, NULL, NULL, d);
         io_sethandler(0x18f0, 4, pc98_bx4_cfg_in, pc98_bx4_cfg_inw, NULL,
                       pc98_bx4_cfg_out, pc98_bx4_cfg_outw, NULL, d);
-    }
-    if ((d->model == PC98_MODEL_AP2) && (pc98_board_variant == PC98_VARIANT_AN)) {
-        io_sethandler(0x0530, 2, pc98_simm_in, NULL, NULL, pc98_simm_out, NULL, NULL, d);
     }
     pc98_dma_install_access_io(d);
     if (PC98_MODEL_IS_486(d->model)) {
@@ -874,7 +854,6 @@ pc98_mb_reset(void *priv)
     d->ide_f1_phase    = 0;
     d->dma_speed_ctrl  = 0x04;
     d->wait_5f_ctrl    = 0x29;
-    d->protect_mem_reg = 0x00;
     d->mouse_irq_ctrl  = 0x0d; /* INT6 (IRQ 13), enabled */
     d->mbcfg_index     = 0;
     d->mbcfg_id_seq    = 0;
@@ -895,7 +874,7 @@ pc98_mb_reset(void *priv)
     d->b00_regs[0x69] = (sound_card_current[0] == SOUND_INTERNAL) ? 0x30u : 0x38u;
     if (d->model == PC98_MODEL_BX4)
         pc98_bx4_cfg_apply(d);
-    pc98_simm_reset(d);
+    nec_pc98_reset_board(d->chipset);
     pc9801_video_set_display_freq(d->video_dev, 0);
 
     pc98_fdc_reset_route(d);

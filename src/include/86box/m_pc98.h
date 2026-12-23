@@ -51,6 +51,10 @@ typedef struct pc98_kbd_t pc98_kbd_t;
 /* The parameters of a motherboard device are its chipset, a nec_pc98_t with the
  * video device already attached. */
 void   *pc98_mb_init(const device_t *info);
+/* Whether the configuration fits the Xe10's 2nd CCU, and a drive on bank 0 or
+ * 1 of the onboard IDE. */
+int     pc98_has_ccu2(void);
+int     pc98_onboard_ide_present(unsigned bank);
 void    pc98_mb_close(void *priv);
 void    pc98_mb_reset(void *priv);
 void    pc98_mb_speed_changed(void *priv);

@@ -266,6 +266,17 @@ nec_pc98_update_sound_switch(nec_pc98_t *d)
 {
     (void) d;
 }
+void
+nec_pc98_reset_board(nec_pc98_t *d)
+{
+    (void) d;
+}
+void
+nec_pc98_set_da_ram_hole(nec_pc98_t *d, int open)
+{
+    (void) d;
+    (void) open;
+}
 
 static uint8_t
 read_nibble(uint8_t select)
