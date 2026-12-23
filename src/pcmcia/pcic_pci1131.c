@@ -544,9 +544,18 @@ pci1131_reg_write(exca_t *exca, int s, int r, uint8_t val)
         /* The same switch Socket Control's Vcc field works. */
         pci1131_fn_t *f = &dev->fn[s];
 
+        /* Bits 4-3 are the Vcc request: 10 = 5 V, 11 = 3.3 V, 00 and 01 off
+           [D30].  Windows 95 sets 3.3 V for a CardBus card through here as
+           well as through Socket Control, and a 3.3 V-only card must not be
+           given 5 V by it. */
+        const int req = (val >> 3) & 3;
+
         f->control &= ~(7 << CTL_VCC_SHIFT);
-        if (val & EXCA_POWER_VCC)
+        if (req == 2)
             f->control |= CTL_VCC_5V << CTL_VCC_SHIFT;
+        else if (req == 3)
+            f->control |= CTL_VCC_3V << CTL_VCC_SHIFT;
+        pci1131_cb_update(dev, s);
     }
     return val;
 }
@@ -631,8 +640,9 @@ pci1131_sock_write(pci1131_t *dev, int s, uint32_t off, uint32_t val, uint32_t m
                 pci1131_log("PCI1131: socket %c Vcc %d, Vpp %d\n", SOCK_LETTER(dev, s), vcc, f->control & 7);
                 f->event |= EV_PWRCYCLE;
                 dev->in_ctl = 1;
+                /* The same request in ExCA 02h: bits 4-3 = 10 for 5 V, 11 for 3.3 V. */
                 exca_reg_write(&dev->exca, s, EXCA_POWER,
-                               (dev->exca.reg[s][EXCA_POWER] & ~EXCA_POWER_VCC) | (on ? EXCA_POWER_VCC : 0));
+                               (dev->exca.reg[s][EXCA_POWER] & ~0x18) | (on ? ((vcc == CTL_VCC_3V) ? 0x18 : 0x10) : 0));
                 dev->in_ctl = 0;
                 pci1131_cb_update(dev, s);
             }
