@@ -1829,6 +1829,8 @@ piix_init(const device_t *info)
     piix_ext = dev;
     
     dev->type = info->local & 0x0f;
+    /* The PIIX family's 8259 cores drop a request whose input goes inactive before INTA. */
+    pic_set_drop_masked_edge(1);
     if (dev->type < 4)
         pic_set_irq_callback(piix_irq, dev);
     /* If (dev->type == 4) and (dev->rev & 0x08), then this is PIIX4E. */

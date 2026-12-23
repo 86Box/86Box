@@ -90,6 +90,8 @@ extern void pic_init(void);
 extern void    pic_init_pc98(int mirror_reads);
 extern void pic_init_pcjr(void);
 extern void pic_init_ibm5140(void (*wake)(void));
+extern void pic_set_drop_masked_edge(int drop);
+extern int  pic_keeps_masked_edge(void);
 extern uint8_t pic_ibm5140_diag_read(uint8_t selector);
 extern void pic_ibm5140_diag_write(uint8_t value);
 extern void pic_ibm5140_diag_enable(int enabled);
@@ -120,6 +122,9 @@ extern int     picinterrupt(void);
 #define PIC_FREEZE                      0x02
 #define PIC_MASTER_CLEAR                0x04
 #define PIC_IBM5140                 0x08
+/* The IRR follows the input: a request is dropped when its line goes inactive
+   before INTA, even if the IRQ is masked (the Intel PIIX family's cores). */
+#define PIC_DROP_MASKED_EDGE        0x10
 
 /* Legacy defines. */
 #define picint(num)                     picint_common(num, PIC_IRQ_EDGE,  1, NULL)

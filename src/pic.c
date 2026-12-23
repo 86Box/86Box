@@ -432,7 +432,7 @@ pic_reset(void)
     is_at         = is_at || (machines[machine].init == machine_xt_xi8088_init);
     const int     is_pc98     = machine_has_bus(machine, MACHINE_BUS_CBUS);
     const int     is_dual     = is_at || is_pc98;
-    const uint8_t board_flags    = pic.flags & PIC_IBM5140;
+    const uint8_t board_flags    = pic.flags & (PIC_IBM5140 | PIC_DROP_MASKED_EDGE);
     void (*out_cb)(void *, int)  = pic.out_cb;
     void (*out_cb2)(void *, int) = pic2.out_cb;
     void *out_priv               = pic.out_priv;
@@ -955,7 +955,7 @@ static void
 pic_reset_hard(void)
 {
     /* Full machine initialization must not inherit the previous board type. */
-    pic.flags &= ~PIC_IBM5140;
+    pic.flags &= ~(PIC_IBM5140 | PIC_DROP_MASKED_EDGE);
     ibm5140_wake = NULL;
     pic_reset();
 
@@ -1056,6 +1056,26 @@ pic_init(void)
     cascade = 1;
     pic_reset_hard();
     io_sethandler(0x0020, 0x0002, pic_read, NULL, NULL, pic_write, NULL, NULL, &pic);
+}
+
+/* Chipsets whose 8259 cores need a request input to stay active until INTA
+   (the PIIX family: "If the IRQ input goes inactive before this time, a
+   default IRQ7 occurs", 82371FB/SB 3.8.2) set this. The IRR then follows
+   the input, so a tick that came and went while its IRQ was masked is not
+   waiting when the IRQ is unmasked. Any other controller keeps such an edge. */
+void
+pic_set_drop_masked_edge(int drop)
+{
+    if (drop)
+        pic.flags |= PIC_DROP_MASKED_EDGE;
+    else
+        pic.flags &= ~PIC_DROP_MASKED_EDGE;
+}
+
+int
+pic_keeps_masked_edge(void)
+{
+    return !(pic.flags & PIC_DROP_MASKED_EDGE);
 }
 
 /* The Convertible implements a single-controller subset and exposes its
