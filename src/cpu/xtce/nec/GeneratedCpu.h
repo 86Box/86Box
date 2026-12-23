@@ -309,11 +309,14 @@ public:
     }
 
     void writeSegment(unsigned index, uint16_t value, bool from_operand = false) {
-        r[index & 3] = value;
+        // Model delayed update to CS.
+        // Observable in prefetch addresses during V30's EA JMP FAR
         if (index == CS) {
+            previous_cs_ = r[CS];
             cs_clock_ = clocks;
             cs_transfer_pending_ = from_operand;
         }
+        r[index & 3] = value;
     }
 
     // Return the byte-swapped value of AX
@@ -596,6 +599,12 @@ public:
             if (!operand_sync && (!end || boundaryHasInterrupt())) {
                 return true;
             }
+            // Jcc reads PC on SUSP. An idle BIU can clear the queue two clocks
+            // later while SIGMA still needs one clock for the target address.
+            // LOOP and short JMP read PC one clock later and miss this window.
+            if (end && !operand_sync && suspend_delay_ == 1 && bus_idle_clocks_ >= 2 && clocks - pc_read_clock_ == 2) {
+                return true;
+            }
             if (!suspend_delay_ && (!prefetch_suspended_ || t_state_ == TState::TIdle || !bus_prefetch_)) {
                 return true;
             }
@@ -626,13 +635,14 @@ public:
                 flush_delay_ = suspend_delay_;
             }
             else {
-                // An idle BIU can acknowledge a posted FLUSH on the next clock,
-                // while the target fetch still waits for arbitration.
-                flush_wait_ = posted && bus_idle_clocks_ ? FlushWait::PostedIdle : FlushWait::Arbitration;
+                // An idle BIU can clear the queue early. If a microinstruction
+                // loads PC from the ALU result and asserts E, the BIU can also
+                // flush the queue during an operand transfer. Any outstanding
+                // prefetch must finish writing to the queue first.
+                const bool early_reset = (!from_operand && bus_idle_clocks_) ||
+                                         (end_asserted && from_alu && !fetching && !pending_prefetch_bytes_);
+                flush_wait_ = early_reset ? FlushWait::EarlyReset : FlushWait::Arbitration;
                 flush_delay_ = end_asserted ? 2 : 3;
-                if (end_asserted && from_alu) {
-                    --flush_delay_;
-                }
             }
             flush_ip_ = r[IP];
             flush_from_operand_ = from_operand;
@@ -696,16 +706,19 @@ public:
 
     bool aluLess() const { return bool(alu_flags_ & SF) != bool(alu_flags_ & OF); }
 
-    void captureArithmeticSign() { result_negative_ = absolute_negative_ != bool(r[TB] & (wordSize ? 0x8000 : 0x80)); }
+    // JPOS/NZ4S tests for like signs in MUL/DIV or any nonzero byte in a decimal string.
+    void captureArithmeticSign() { jpos_nz4s_ = absolute_negative_ == bool(r[TB] & (wordSize ? 0x8000 : 0x80)); }
 
     void beginDecimalString() {
         r[FLAGS] &= ~CF;
-        result_negative_ = true;
+        jpos_nz4s_ = false;
     }
 
-    void accumulateDecimalZero() { result_negative_ = result_negative_ && aluZero(); }
+    // 0F 24 skips the decimal ALU steps. BCD_ZERO still samples FLAGS.ZF,
+    // even when the last ALU result came from incrementing SI.
+    void accumulateDecimalZero() { jpos_nz4s_ |= (r[FLAGS] & ZF) == 0; }
 
-    bool nonnegativeResult() const { return !result_negative_; }
+    bool nonnegativeResult() const { return jpos_nz4s_; }
 
     bool decrementLoopCounter() { return --r[LC] != 0; }
 
@@ -737,6 +750,12 @@ public:
         return true;
     }
 
+    // Byte shifts operate on both halves of the temporary independently.
+    // After IMUL, 0F 21 exposes both shifted bytes in the SI/DI adjustment.
+    static uint32_t shiftRight(uint32_t value, bool wide) {
+        return (value >> 1) & (wide ? 0x7fff : 0x7f7f);
+    }
+
     template <bool alu_repeat, bool writeFlags = false>
     MARTY_NEC_NOINLINE void setupMul(Reg temporary) {
         if constexpr (alu_repeat) {
@@ -744,12 +763,10 @@ public:
             // that sum or the unmodified partial product before B:A shifts.
             const uint32_t mask = wordSize ? 0xffff : 0xff;
             const uint32_t high = (r[TA] & 1) ? (r[TB] & mask) | (aluCarry() ? mask + 1 : 0) : alu_old_tmp_b_ & mask;
-            // Working model for V20WIDTH's physical V20 captures: byte MUL
-            // shifts both bytes of A independently, feeding B bit 0 into
-            // bits 7 and 15. Do not discard A's upper byte on each step.
-            const uint32_t shift_mask = wordSize ? 0x7fff : 0x7f7f;
+            // Byte MUL shifts each byte of A right independently.
+            // Bit 0 of B shifts into both bit 7 and bit 15 of A.
             const uint32_t incoming_mask = wordSize ? 0x8000 : 0x8080;
-            r[TA] = uint16_t(((r[TA] >> 1) & shift_mask) | ((high & 1) ? incoming_mask : 0));
+            r[TA] = uint16_t(shiftRight(r[TA], wordSize) | ((high & 1) ? incoming_mask : 0));
             r[TB] = uint16_t(high >> 1);
         }
         setupAlu<alu_repeat, writeFlags>(Alu::Mul, temporary);
@@ -760,10 +777,14 @@ public:
         const uint32_t mask = wordSize ? 0xffff : 0xff;
         const uint32_t sign = wordSize ? 0x8000 : 0x80;
         division_negative_ = aluCarry();
+        uint16_t quotient_bit = division_negative_ ? 0 : 1;
 
         if constexpr (alu_repeat) {
             if (alu_operation_ == Alu::Pass) {
+                // BINS uses DIV to shift B:A left. The first step after PASS shifts in zero.
+                // For 0F 30 C1 with CL=8, that bit reaches the output byte on the ninth step.
                 r[TB] = alu_old_tmp_b_;
+                quotient_bit = 0;
             }
 
             const int32_t partial = int32_t(r[TB] & mask) - (division_negative_ ? int32_t(mask + 1) : 0);
@@ -775,7 +796,7 @@ public:
             r[TB] = uint16_t((r[TB] + r[temporary]) & mask);
         }
 
-        r[TA] = uint16_t(((r[TA] << 1) | (division_negative_ ? 0 : 1)) & mask);
+        r[TA] = uint16_t(((r[TA] << 1) | quotient_bit) & mask);
         setupAlu<alu_repeat, writeFlags>(Alu::Div, temporary);
     }
 
@@ -913,7 +934,7 @@ public:
                 break;
             case Alu::Shr:
                 carry = (operand & 1) != 0;
-                result = (operand & mask) >> 1;
+                result = shiftRight(operand, wide);
                 overflow = (operand & sign) != 0;
                 break;
             case Alu::Sar:
@@ -1128,23 +1149,38 @@ private:
         const bool acknowledging = request_pending_ && active_request_.inta;
         if (flush_wait_ != FlushWait::None) {
             sampleFlushInterrupt(endRequested);
+            const bool arbitrate = flush_wait_ != FlushWait::Suspend;
+            const bool fetching = bus_prefetch_ && t_state_ != TState::TIdle;
+
+            // A final prefetch can start after E. Interrupt entry can overlap it
+            // through T1, or through T2 for NMI. tickBiu has advanced to the next state.
+            const bool overlap_window =
+                t_state_ == TState::T2 || (t_state_ == TState::T3 && boundary_interrupt_ == InterruptEntry::Nmi);
+            if (arbitrate && endRequested && !flush_from_operand_ && fetching && overlap_window &&
+                boundaryHasInterrupt()) {
+                flush_overlaps_interrupt_ = true;
+                if (loader_ == Loader::Finish) {
+                    eu_suspended_ = false;
+                }
+            }
+
             if (flush_delay_) {
                 --flush_delay_;
             }
-            // INTA overlapping the old fetch holds FLUSH through both idle clocks
-            // after T4. MW only needs the wait if it missed the adjacent transfer.
-            const bool arbitrate = flush_wait_ != FlushWait::Suspend;
-            const bool idle_reset = flush_wait_ == FlushWait::PostedIdle && bus_idle_clocks_;
-            const bool wait_for_bus = acknowledging ? bus_idle_clocks_ < 2
+            // INTA can follow the last fetch directly **if its request is ready at T4**.
+            // Missing that slot holds FLUSH through both idle clocks.
+            const bool adjacent_inta = bus_prefetch_ && !bus_idle_clocks_ && !request_delay_;
+            const bool wait_for_bus = acknowledging ? !adjacent_inta && bus_idle_clocks_ < 2
                                                     : arbitrate && request_pending_ && bus_idle_clocks_ == 1;
-            if ((!flush_delay_ || idle_reset) && !(t_state_ != TState::TIdle && bus_prefetch_) && !wait_for_bus) {
+            if ((!flush_delay_ || flush_wait_ == FlushWait::EarlyReset) && !fetching && !wait_for_bus) {
                 flush_wait_ = FlushWait::None;
                 completePrefetchFlush(flush_ip_, flush_from_operand_, flush_from_alu_);
                 if (arbitrate) {
-                    // Keep the remaining arbitration clocks after an early queue reset.
-                    // A SIGMA target also needs at least one clock before fetch.
-                    prefetch_start_delay_ =
-                        std::max<unsigned>({prefetch_start_delay_, flush_delay_, flush_from_alu_ ? 1u : 0u});
+                    // The FLUSH delay counts down while an outstanding prefetch
+                    // completes. If the delay has expired, the BIU can begin
+                    // refetching the interrupted REP instruction before the
+                    // interrupt microcode suspends prefetching (SUSP).
+                    prefetch_start_delay_ = std::max<unsigned>(prefetch_start_delay_, flush_delay_);
                 }
             }
         }
@@ -1185,6 +1221,7 @@ private:
     std::optional<uint64_t> halt_bus_earliest_, halt_wake_clock_;
     TState halt_phase_ = TState::TIdle;
     unsigned halt_fetch_clocks_ = 0, halt_refill_delay_ = 0;
+    bool halt_nmi_wait_ = false;
     uint64_t instruction_count_ = 0;
     uint16_t instruction_start_ip_ = 0, instruction_start_cs_ = 0xffff;
     bool segment_shadow_ = false;
@@ -1305,7 +1342,7 @@ private:
     int32_t division_high_ = 0;
     uint16_t alu_flags_ = 0, alu_flag_mask_ = 0;
     uint16_t alu_old_tmp_b_ = 0;
-    bool absolute_negative_ = false, result_negative_ = false;
+    bool absolute_negative_ = false, jpos_nz4s_ = false;
 
     // Prefetch queue
     std::array<uint8_t, 6> prefetch_queue_{};
@@ -1318,7 +1355,8 @@ private:
     uint8_t bus_idle_clocks_ = 0;
     uint64_t index_write_clock_ = 0;
     uint64_t opr_clock_ = 0;
-    uint64_t cs_clock_ = 0;
+    uint16_t previous_cs_ = 0;
+    uint64_t cs_clock_ = uint64_t(-3);
     uint64_t pc_read_clock_ = uint64_t(-3);
     bool cs_transfer_pending_ = false;
     // Flushing stuff
@@ -1326,7 +1364,7 @@ private:
     {
         None,
         Arbitration,
-        PostedIdle,
+        EarlyReset,
         Suspend
     };
     FlushWait flush_wait_ = FlushWait::None;
@@ -1401,6 +1439,12 @@ private:
         microAddress = decode_info_->entry;
 
         if (decode_info_->isGroup(InstructionGroup::ModrmEntry)) {
+            // FE CALL, JMP and PUSH read the entire parent register. For example,
+            // FE E7 selects BH but jumps to BX. Stack transfers remain byte-wide.
+            if (opcode == 0xfe && operation >= 2 && op1.kind == Operand::Kind::Byte) {
+                op1 = {Operand::Kind::Word, uint8_t(modrm & 3)};
+            }
+
             microAddress = uint16_t((opcode & 8 ? 0x3000 : 0x2000) | (uint16_t(modrm) << 4));
             // These groups select their microcode entry from ModR/M through
             // an additional decode stage, rather than just selecting XI.
@@ -1587,6 +1631,9 @@ private:
 
     void sampleHaltWake(bool nmi_at_decode) {
         if (intr_line_ && !halt_refill_delay_) {
+            // Remember whether a new NMI edge coincided with a masked INTR.
+            halt_nmi_wait_ = nmi_pending_ && !nmi_sampled_ && !(r[FLAGS] & IF) && !trap_pending_;
+
             // INTR restarts BIU arbitration even with IF clear or NMI pending.
             // A wake sampled during the data phase or transfer handoff delays
             // the next fetch relative to a wake sampled on an idle bus.
@@ -1623,7 +1670,20 @@ private:
             halt_fetch_clocks_ = 0;
             if (prefetch_suspended_) {
                 prefetch_suspended_ = false;
-                prefetch_start_delay_ = std::max(prefetch_start_delay_, halt_refill_delay_);
+                // During a pending queue write, prefetch can restart one clock
+                // earlier if the incoming bytes leave fewer than three queued.
+                unsigned delay = halt_refill_delay_;
+                if (delay > 1 && pending_prefetch_bytes_ && prefetch_count_ + pending_prefetch_bytes_ < 3) {
+                    --delay;
+                }
+                prefetch_start_delay_ = std::max(prefetch_start_delay_, delay);
+            }
+            // When a masked INTR and an NMI arrive together, INTR wakes the BIU.
+            // If no opcode byte is ready at that point, the EU waits one more
+            // clock before it begins servicing the NMI.
+            if (halt_nmi_wait_ && !microcodePrefetchBytes()) {
+                halt_nmi_wait_ = false;
+                return false;
             }
         }
         return true;
@@ -1648,6 +1708,9 @@ private:
         index_pending_ = false;
         read_count_ = read_head_ = 0;
         decodedAluOperation = Alu::Pass;
+        // 0F 21 enters the decimal epilogue directly. It sees NZ4S clear
+        // even after a nonzero ADD4S result or a positive IMUL product.
+        jpos_nz4s_ = false;
         // XLAT consumes the default ADD tmpA setup without an ALU micro-op.
         alu_operation_ = Alu::Add;
         alu_temporary_ = TA;
@@ -1869,8 +1932,9 @@ private:
 
                     if (!displacement_bytes_) {
                         if (decode_info_->readEa || decode_info_->writeEa) {
-                            // Initial operand transfers include BIU request setup.
-                            ea_delay_ = 4;
+                            // ModR/M on the clock after a fetch overlaps EA setup with
+                            // the pending queue write, even if another fetch enters T1.
+                            ea_delay_ = prefetch_publish_delay_ == 1 ? 3 : 4;
                             loader_ = Loader::EaDelay;
                         }
                         else {
@@ -2106,16 +2170,17 @@ private:
     }
 
     bool eaReservesBus() const {
-        // Initial operand transfers reserve the final two EA-delay clocks.
-        if (loader_ != Loader::EaDelay || ea_delay_ > 2) {
+        if (loader_ != Loader::EaDelay) {
             return false;
         }
         if (!decode_info_->readEa && !decode_info_->writeEa) {
             return false;
         }
 
-        // A byte displacement read without a refill wait permits prefetch.
-        return displacement_bytes_ != 1 || displacement_stalled_;
+        // Initial transfers normally reserve the last two EA clocks. An unstalled
+        // disp8 allows a prefetch on the first of those clocks only.
+        const bool unstalled_disp8 = displacement_bytes_ == 1 && !displacement_stalled_;
+        return ea_delay_ <= (unstalled_disp8 ? 1 : 2);
     }
 
     // Tick the Bus Interface Unit (BIU) for one clock cycle.
@@ -2301,7 +2366,9 @@ private:
             // Prefetch qualified, initiate prefetch bus cycle
             bus_prefetch_ = true;
             bus_write_ = bus_io_ = bus_inta_ = false;
-            bus_address_ = ((uint32_t(r[CS]) << 4) + pfp_) & 0xfffff;
+            // A fetch entering T1 one clock after a CS write still uses the old segment.
+            const auto fetch_cs = clocks - cs_clock_ == 1 ? previous_cs_ : r[CS];
+            bus_address_ = ((uint32_t(fetch_cs) << 4) + pfp_) & 0xfffff;
             bus_bytes_ = transferWidth(pfp_);
             bus_segment_ = CS;
             bus_generation_ = fetch_generation_;
@@ -2329,6 +2396,18 @@ private:
         pins.io = bus_io_ ? strobe : 0;
     }
 
+    // FE /2 through /5 expose both bytes of OPR after a byte memory read.
+    uint16_t byteMemoryOperand() const {
+        if (!isV30()) {
+            return uint16_t(0xff00 | bus_value_);
+        }
+
+        // The inactive V30 lane retains its address bits. For odd addresses
+        // the BIU swaps the lanes to put the addressed byte in OPR's low half.
+        const uint16_t lanes = uint16_t(multiplexed_);
+        return (bus_address_ & 1) ? uint16_t((lanes << 8) | (lanes >> 8)) : lanes;
+    }
+
     void completeBusCycle() {
         eu_suspended_ = false;
         if (bus_prefetch_) {
@@ -2341,7 +2420,12 @@ private:
         }
         else {
             if (!bus_write_) {
-                request_read_data_ |= uint16_t(bus_value_ << (request_bytes_completed_ * 8));
+                if (active_request_.bytes == 1 && !bus_io_ && !bus_inta_) {
+                    request_read_data_ = byteMemoryOperand();
+                }
+                else {
+                    request_read_data_ |= uint16_t(bus_value_ << (request_bytes_completed_ * 8));
+                }
             }
 
             request_bytes_completed_ += bus_bytes_;
