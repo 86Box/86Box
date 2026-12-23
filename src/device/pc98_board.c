@@ -400,7 +400,6 @@ pc98_install_io(pc98_mb_t *d)
     for (uint16_t p = 0x50; p <= 0x56; p += 2)
         io_sethandler(p, 1, NULL, NULL, NULL, nmi_ff_out, NULL, NULL, d);
 
-    pc98_artic_install_io(d);
     io_sethandler(0x64, 1, NULL, NULL, NULL, vrtc_clear_out, NULL, NULL, d);
 
     pc98_pit_install_io(d);
@@ -419,8 +418,6 @@ pc98_install_io(pc98_mb_t *d)
     if (pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD))
         pc98_bx4_install_io(d);
     if (pc98_has(d->model, PC98_FEAT_EXT_IO)) {
-        io_sethandler(0x045f, 1, pc98_wait_5f_in, NULL, NULL,
-                      pc98_wait_5f_out, NULL, NULL, d);
         io_sethandler(0x98d7, 1, pc98_mouse_irq_in, NULL, NULL,
                       pc98_mouse_irq_out, NULL, NULL, d);
     }
@@ -436,7 +433,6 @@ pc98_mb_reset(void *priv)
     d->sdip_bank = d->display_frequency = 0;
     if (d->model == PC98_MODEL_VX)
         d->vx_f0_mode = (cpu_s && (cpu_s->cpu_type < CPU_286)) ? 0x06 : 0x00;
-    d->wait_5f_ctrl   = 0x29;
     d->mouse_irq_ctrl = 0x0d; /* INT6 (IRQ 13), enabled */
     pc98_bx4_reset(d);
     nec_pc98_reset_board(d->chipset);
@@ -464,8 +460,6 @@ pc98_mb_speed_changed(void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     pc98_pit_reclock(d);
-
-    pc98_artic_reclock(d);
 }
 
 void

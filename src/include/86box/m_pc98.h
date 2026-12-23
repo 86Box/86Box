@@ -63,6 +63,7 @@ void    pc98_mb_speed_changed(void *priv);
 uint8_t pc98_mb_sdip(const void *priv, unsigned index);
 
 /* The onboard devices take their pc98_model_t as the device parameter. */
+extern const device_t pc98_artic_device;
 extern const device_t pc98_dma_device;
 
 #if PC98_LOG_ENABLED

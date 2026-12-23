@@ -602,7 +602,7 @@ io_sethandler(uint16_t base, uint16_t size,
 }
 
 /* The onboard devices pc98_mb_init() adds, in the same order. */
-static const device_t *const onboard_devices[] = { &pc98_dma_device };
+static const device_t *const onboard_devices[] = { &pc98_dma_device, &pc98_artic_device };
 #define ONBOARD_DEVICES (sizeof(onboard_devices) / sizeof(onboard_devices[0]))
 static void *onboard[ONBOARD_DEVICES];
 
@@ -2493,6 +2493,8 @@ test_bx4_ports(void)
     io_out(0x045f, 0x41u); /* clocks = 32 -> 12 extra clocks */
     io_out(0x005f, 0x00);
     CHECK(last_bus_stall == 12);
+    board_reset(&b);
+    CHECK(io_in(0x045f) == 0x29u);
 
     /* 0411h/0413h motherboard configurator: 4-read ID sequence + FDD/calendar gating. */
     io_out(0x0411, 0x00u);

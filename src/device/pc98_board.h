@@ -195,7 +195,6 @@ typedef struct pc98_mb_t {
     uint8_t    rs_msr_delta;       /* 0134h: latched modem delta bits */
     uint8_t    rs_sig_irq_latched; /* 0034h: edge-triggered modem IRQ */
     int        rs_pit_count;       /* last PIT ch2 divider */
-    uint8_t    wait_5f_ctrl;       /* 045Fh: OUT 5Fh wait length */
     uint8_t    ide_f1_phase;       /* 00F1h/00F0h two-read IDE presence F/F */
     uint8_t    mouse_irq_ctrl;     /* 98D7h: mouse interrupt vector & enable */
     uint8_t    mbcfg_index;        /* 0411h: motherboard configurator index */
@@ -211,8 +210,6 @@ typedef struct pc98_mb_t {
      * commands to 37h - so it is tracked from the raw port writes and is
      * unaffected by 8255 mode words and by an 80286 software reset. */
     uint8_t sys_port_c;
-
-    double   artic_ratio; /* ARTIC counts per CPU clock */
 } pc98_mb_t;
 
 #if PC98_LOG_ENABLED
@@ -275,10 +272,6 @@ void     pc98_serial_init(pc98_mb_t *d);
 uint32_t pc98_pit_timer_clock(const pc98_mb_t *d);
 void     pc98_pit_reclock(pc98_mb_t *d);
 void     pc98_pit_reset(pc98_mb_t *d);
-void     pc98_artic_reclock(pc98_mb_t *d);
-uint8_t  pc98_wait_5f_in(uint16_t port, void *priv);
-void     pc98_wait_5f_out(uint16_t port, uint8_t val, void *priv);
-void     pc98_artic_install_io(pc98_mb_t *d);
 void     pc98_pit_install_io(pc98_mb_t *d);
 void     pc98_pit_init(pc98_mb_t *d);
 void     pc98_pit_close(void);

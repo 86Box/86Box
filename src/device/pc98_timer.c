@@ -1,5 +1,7 @@
 /* NEC PC-98 PIT, serial baud generator and ARTIC counter. */
 
+#include <stdlib.h>
+
 #include "pc98_board.h"
 #include "cpu.h"
 #include <86box/io.h>
@@ -151,68 +153,112 @@ pc98_pit_reset(pc98_mb_t *d)
  * 5Fh reads bits 23:16 (UNDOCUMENTED 9801/9821, io_tstmp.txt). */
 #define PC98_ARTIC_HZ 307200.0
 
-void
-pc98_artic_reclock(pc98_mb_t *d)
-{
-    d->artic_ratio = PC98_ARTIC_HZ / cpuclock;
-}
+typedef struct pc98_artic_t {
+    pc98_model_t model;
+    uint8_t      wait_ctrl; /* 045Fh: OUT 5Fh wait length */
+    double       ratio;     /* ARTIC counts per CPU clock */
+} pc98_artic_t;
 
 static uint32_t
-pc98_artic_count(const pc98_mb_t *d)
+pc98_artic_count(const pc98_artic_t *d)
 {
-    return (uint32_t) (tsc * d->artic_ratio) & 0x00ffffffu;
+    return (uint32_t) (tsc * d->ratio) & 0x00ffffffu;
 }
 
 static uint8_t
 pc98_artic_inb(uint16_t port, void *priv)
 {
     static const uint8_t sh[4] = { 0u, 8u, 8u, 16u };
-    return (uint8_t) (pc98_artic_count((const pc98_mb_t *) priv) >> sh[(port - 0x5cu) & 3u]);
+    return (uint8_t) (pc98_artic_count((const pc98_artic_t *) priv) >> sh[(port - 0x5cu) & 3u]);
 }
 
 static uint16_t
 pc98_artic_inw(uint16_t port, void *priv)
 {
     const unsigned off = (unsigned) ((port - 0x5cu) >> 1);
-    return (uint16_t) (pc98_artic_count((const pc98_mb_t *) priv) >> (off * 8u));
+    return (uint16_t) (pc98_artic_count((const pc98_artic_t *) priv) >> (off * 8u));
 }
 
 static void
 pc98_artic_wait(uint16_t port, uint8_t val, void *priv)
 {
-    const pc98_mb_t *d = (const pc98_mb_t *) priv;
+    const pc98_artic_t *d = (const pc98_artic_t *) priv;
     (void) port;
     (void) val;
     /* cpu_pc98_io_wait() supplies the baseline ~1.2 us C-BUS I/O wait on 486
      * boards; add extra clocks if the guest programs a longer 045Fh wait. */
-    if (d && pc98_has(d->model, PC98_FEAT_EXT_IO) && (d->wait_5f_ctrl & 1u)) {
-        const unsigned clocks = (unsigned) (d->wait_5f_ctrl >> 1);
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO) && (d->wait_ctrl & 1u)) {
+        const unsigned clocks = (unsigned) (d->wait_ctrl >> 1);
         if (clocks > 20u)
             cpu_bus_stall((int) (clocks - 20u));
     }
 }
 
-uint8_t
-pc98_wait_5f_in(uint16_t port, void *priv)
+static uint8_t
+pc98_artic_wait_ctrl_in(uint16_t port, void *priv)
 {
     (void) port;
-    return ((const pc98_mb_t *) priv)->wait_5f_ctrl;
+    return ((const pc98_artic_t *) priv)->wait_ctrl;
 }
 
-void
-pc98_wait_5f_out(uint16_t port, uint8_t val, void *priv)
+static void
+pc98_artic_wait_ctrl_out(uint16_t port, uint8_t val, void *priv)
 {
     (void) port;
-    ((pc98_mb_t *) priv)->wait_5f_ctrl = val;
+    ((pc98_artic_t *) priv)->wait_ctrl = val;
 }
 
-void
-pc98_artic_install_io(pc98_mb_t *d)
+static void
+pc98_artic_speed_changed(void *priv)
 {
-    pc98_artic_reclock(d);
+    ((pc98_artic_t *) priv)->ratio = PC98_ARTIC_HZ / cpuclock;
+}
+
+static void
+pc98_artic_reset(void *priv)
+{
+    ((pc98_artic_t *) priv)->wait_ctrl = 0x29;
+}
+
+static void
+pc98_artic_close(void *priv)
+{
+    free(priv);
+}
+
+static void *
+pc98_artic_init(const device_t *info)
+{
+    pc98_artic_t *d = (pc98_artic_t *) calloc(1, sizeof(pc98_artic_t));
+
+    if (!d)
+        return NULL;
+    d->model = (pc98_model_t) info->local;
+
     io_sethandler(0x5c, 3, pc98_artic_inb, pc98_artic_inw, NULL, NULL, NULL, NULL, d);
     io_sethandler(0x5f, 1, pc98_artic_inb, pc98_artic_inw, NULL, pc98_artic_wait, NULL, NULL, d);
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO))
+        io_sethandler(0x045f, 1, pc98_artic_wait_ctrl_in, NULL, NULL,
+                      pc98_artic_wait_ctrl_out, NULL, NULL, d);
+
+    pc98_artic_speed_changed(d);
+    pc98_artic_reset(d);
+    return d;
 }
+
+const device_t pc98_artic_device = {
+    .name          = "NEC PC-98 ARTIC counter",
+    .internal_name = "pc98_artic",
+    .flags         = 0,
+    .local         = 0, /* pc98_model_t */
+    .init          = pc98_artic_init,
+    .close         = pc98_artic_close,
+    .reset         = pc98_artic_reset,
+    .available     = NULL,
+    .speed_changed = pc98_artic_speed_changed,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
 
 void
 pc98_pit_install_io(pc98_mb_t *d)
