@@ -10,10 +10,13 @@
  *
  *          Mindset Computer is an MS-DOS-compatible machine built around
  *          an 80186: a 32 KB BIOS made of two 16 KB EPROMs on a 16-bit bus,
- *          64 to 256 KB of RAM in 32 KB banks and 32 KB of display RAM driven
- *          by a graphics coprocessor. Two 8042s (system and sound controllers)
- *          and an 8749 keyboard scanner share the board with the CPU, and the
- *          CPU reaches them through mailbox ports rather than chip registers.
+ *          64 to 512 KB of RAM in 32 KB banks (supported by the Mindset
+ *          128K Memory Module 100509-001 / PWA 100466 and the Mindset II
+ *          rear 512 KB memory module; BIOS v1.07 probes up to 512 KB) and
+ *          32 KB of display RAM driven by a graphics coprocessor. Two 8042s
+ *          (system and sound controllers) and an 8749 keyboard scanner share
+ *          the board with the CPU, and the CPU reaches them through mailbox
+ *          ports rather than chip registers.
  *
  * Authors: WNT50, <wnt2195@gmail.com>
  *
