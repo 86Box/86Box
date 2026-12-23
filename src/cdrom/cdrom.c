@@ -3371,19 +3371,36 @@ cdrom_read_disc_info_toc(cdrom_t *dev, uint8_t *b,
         case 3:
             if (dev->is_nec) { /* Undocumented on NEC CD-ROM's, from information based on sr_vendor.c from the Linux kernel */
                 if ((track == 0xa0) || (track == 0xb0)) { /*TOC type session */
-                    b[14] = 0x00;
+                    int last = -1;
 
-                    if (num > 0)
+                    if (num > 0) {
                         first = find_track(trti, num, 1);
+                        last  = find_track(trti, num, 0);
+                    }
 
                     if (first == -1)
                         ret = 0;
                     else {
-                        temp  = MSFtoLBA(trti[first].pm, trti[first].ps, trti[first].pf) - 150;
+                        const int multi = (trti[last].session != trti[first].session);
+
+                        /* The first track of the last session. */
+                        while ((trti[first].session != trti[last].session) ||
+                               (trti[first].point < 1) || (trti[first].point > 99))
+                            first++;
+
                         b[2]  = (trti[first].adr_ctl >> 4) | (trti[first].adr_ctl << 4);
-                        b[15] = bin2bcd(temp >> 24);
-                        b[16] = bin2bcd(temp >> 16);
-                        b[17] = bin2bcd(temp >> 8);
+
+                        /*
+                           B0h and the start of the last session, in BCD M:S:F without the
+                           2-second offset, or zeroes if there is only one session. Both
+                           sr_vendor.c and the PC-98 Windows 98 SCSI1HLP.VXD read it so.
+                         */
+                        temp  = multi ? (MSFtoLBA(trti[first].pm, trti[first].ps,
+                                                  trti[first].pf) - 150) : 0;
+                        b[14] = multi ? 0xb0 : 0x00;
+                        b[15] = bin2bcd(temp / 4500);
+                        b[16] = bin2bcd((temp / 75) % 60);
+                        b[17] = bin2bcd(temp % 75);
                     }
                 } else {
                     if (num != 0) {

@@ -3050,10 +3050,10 @@ scsi_cdrom_command_nec(void *sc, const uint8_t *cdb, int32_t *BufLen)
                 len = 22;
 
             scsi_cdrom_buf_alloc(dev, len);
+            memset(dev->buffer, 0x00, len);
 
             if (dev->drv->ops == NULL) {
                 /* No disc: report an empty TOC instead of failing, the PC-98 driver probes with this. */
-                memset(dev->buffer, 0x00, len);
                 len = 4;
                 scsi_cdrom_set_buf_len(dev, BufLen, &len);
                 scsi_cdrom_data_command_finish(dev, len, len, len, 0);
@@ -5679,8 +5679,11 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                 dev->buffer[1] = 0x80;    /* Removable */
 
                 if (dev->drv->bus_type == CDROM_BUS_SCSI) {
-                    dev->buffer[2] = (dev->ven_cmd == scsi_cdrom_command_nec) ?
-                                     0x00 : cdrom_get_scsi_std(dev->drv->type);
+                    dev->buffer[2] = cdrom_get_scsi_std(dev->drv->type);
+
+                    /* The NEC -75 and -77 manuals give the version of these SCSI-1 drives as 0. */
+                    if ((dev->ven_cmd == scsi_cdrom_command_nec) && (dev->buffer[2] < 0x02))
+                        dev->buffer[2] = 0x00;
 
                     if (dev->drv->is_toshiba)
                         /* Linked Command and Relative Addressing supported */
