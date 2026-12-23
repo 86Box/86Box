@@ -210,8 +210,8 @@ void
 pc98_artic_install_io(pc98_mb_t *d)
 {
     pc98_artic_reclock(d);
-    io_sethandler(0x5c, 4, pc98_artic_inb, pc98_artic_inw, NULL, NULL, NULL, NULL, d);
-    io_sethandler(0x5f, 1, pc98_artic_inb, NULL, NULL, pc98_artic_wait, NULL, NULL, d);
+    io_sethandler(0x5c, 3, pc98_artic_inb, pc98_artic_inw, NULL, NULL, NULL, NULL, d);
+    io_sethandler(0x5f, 1, pc98_artic_inb, pc98_artic_inw, NULL, pc98_artic_wait, NULL, NULL, d);
 }
 
 void

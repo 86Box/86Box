@@ -107,7 +107,7 @@ ibm5140_clock_wake(void)
 }
 
 static void
-program_dma(pc98_mb_t *board, unsigned channel, uint16_t address, uint8_t page)
+program_dma(unsigned channel, uint16_t address, uint8_t page)
 {
     dma_pc98_write(0x15, 4 | channel, NULL);
     dma_pc98_write(0x19, 0, NULL);
@@ -116,7 +116,7 @@ program_dma(pc98_mb_t *board, unsigned channel, uint16_t address, uint8_t page)
     dma_pc98_write(channel * 4 + 3, 0xff, NULL);
     dma_pc98_write(channel * 4 + 3, 3, NULL);
     dma_pc98_write(0x17, 0x44 | channel, NULL);
-    dma_page_out(0x21 + 2 * ((channel + 3) & 3), page, board);
+    io_out(0x21 + 2 * ((channel + 3) & 3), page);
     dma_pc98_write(0x15, channel, NULL);
 }
 
@@ -129,7 +129,7 @@ read_with_dma(pc98_mb_t *board, uint16_t address, uint8_t page)
         if (!tick(board))
             break;
     CHECK(fdd_is_ready(&drives[0]));
-    program_dma(board, 2, address, page);
+    program_dma(2, address, page);
     const uint32_t destination    = ((uint32_t) page << 16 & dma_mask) | address;
     unsigned       stalled_before = dma_stall_clocks;
     memset(transfer_ram, 0xcc, sizeof(transfer_ram));
@@ -158,7 +158,7 @@ read_with_dma(pc98_mb_t *board, uint16_t address, uint8_t page)
 static void
 reset_during_dma(pc98_mb_t *board)
 {
-    program_dma(board, 2, 0x4000, 0);
+    program_dma(2, 0x4000, 0);
     memory_writes        = 0;
     const uint8_t read[] = { 0x46, 0, 0, 0, 1, 3, 1, 0x1b, 0xff };
     command(board, 1, read, sizeof(read));
@@ -202,6 +202,7 @@ main(void)
     fdc_t     controller;
     dma_init_pc98();
     setup(&board, &controller);
+    install_board_io(&board);
     fdd_set_check_bpb(&drives[0], 0);
     d86f_setup(&drives[0]);
     img_load(&drives[0], filename);

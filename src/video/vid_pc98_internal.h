@@ -100,7 +100,7 @@ struct pc98_86box_t {
 #endif
     uint8_t         *ipl;
     uint8_t         *firmware_banks;
-    rom_t           *sound_bios;
+    rom_t            sound_bios;
     const uint8_t   *ide_bios;
     uint8_t          ipl_bank;
     uint8_t          flash_bank;
@@ -117,7 +117,6 @@ struct pc98_86box_t {
      * BIOS or the ACFG ROM (bank 0); see flash_window_out(). */
     uint8_t          flash_window;
     mem_mapping_t    pci_bios_map;
-    void            *onboard_gd5430;
     pc98_plane_map_t plane_map[6];
     /* BX4 BIOS shadow: the RAM hidden under C0000h-FFFFFh, reached through
      * the 80000h-9FFFFh window (0461h) and shown at E8000h-FFFFFh by 053Dh. */

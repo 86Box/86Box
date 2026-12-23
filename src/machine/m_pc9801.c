@@ -316,7 +316,6 @@ static const device_t pc9801bx4_motherboard_device = {
 int
 machine_pc9801bx4_init(const machine_t *model)
 {
-    pc98_board_variant = PC98_VARIANT_BX4;
     if (!bios_only)
         pclog("[PC98] BX4: running supplied BX4 firmware; PMC is not "
               "implemented; onboard IDE uses the Ap2 model\n");
@@ -324,6 +323,8 @@ machine_pc9801bx4_init(const machine_t *model)
         return 0;
     if (bios_only)
         return 1;
+
+    pc98_board_variant = PC98_VARIANT_BX4;
 
     /* Internal PCI bus (no slots): mechanism #1 at CF8h/CFCh for the bank-0
      * PCI BIOS, with the host bridge and the onboard GD5430 as its only
@@ -404,7 +405,6 @@ machine_pc98_has_setup_menu(int m)
 int
 machine_pc9821xe10_init(const machine_t *model)
 {
-    pc98_board_variant = PC98_VARIANT_XE10;
     if (!bios_only)
         pclog("[PC98] Xe10: running supplied Xe10 firmware; PMC is not "
               "implemented\n");
@@ -412,6 +412,8 @@ machine_pc9821xe10_init(const machine_t *model)
         return 0;
     if (bios_only)
         return 1;
+
+    pc98_board_variant = PC98_VARIANT_XE10;
 
     /* No PCI bus: 0CF8h-0CFFh float, and the BIOS then takes its non-PCI IDE
      * path (the MiSTer core removed a host bridge for that reason). */

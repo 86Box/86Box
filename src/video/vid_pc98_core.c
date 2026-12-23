@@ -1,6 +1,5 @@
 /* NEC PC-98 video core, dual uPD7220 and display I/O ports. */
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "vid_pc98_core.h"
@@ -75,67 +74,11 @@ pc98_video_reset(pc98_video_t *v)
 void
 pc98_video_destroy(pc98_video_t *v)
 {
-    if (v->owns_ipl)
-        free(v->ipl_rom);
     if (v->owns_font)
         free(v->font_rom);
-    v->ipl_rom = v->font_rom = NULL;
-    v->ipl_size = v->font_dump_size = 0;
-    v->owns_ipl = v->owns_font = 0;
-}
-
-static int
-read_exact_file(const char *path, uint8_t *dst, size_t expected)
-{
-    FILE *f = fopen(path, "rb");
-    if (!f)
-        return -1;
-    if (fseek(f, 0, SEEK_END) != 0) {
-        fclose(f);
-        return -1;
-    }
-    long size = ftell(f);
-    if (size < 0 || (size_t) size != expected) {
-        fclose(f);
-        return -2;
-    }
-    rewind(f);
-    size_t got = fread(dst, 1, expected, f);
-    fclose(f);
-    return got == expected ? 0 : -3;
-}
-
-int
-pc98_video_load_ipl(pc98_video_t *v, const char *path)
-{
-    uint8_t *buf = (uint8_t *) malloc(PC98_IPL_REGION_SIZE);
-    if (!buf)
-        return -4;
-    int r = read_exact_file(path, buf, PC98_IPL_REGION_SIZE);
-    if (r) {
-        free(buf);
-        return r;
-    }
-    if (v->owns_ipl)
-        free(v->ipl_rom);
-    v->ipl_rom  = buf;
-    v->ipl_size = PC98_IPL_REGION_SIZE;
-    v->owns_ipl = 1;
-    return 0;
-}
-
-int
-pc98_video_load_font(pc98_video_t *v, const char *path)
-{
-    uint8_t *dump = (uint8_t *) malloc(PC98_FONT_DUMP_SIZE);
-    if (!dump)
-        return -4;
-
-    int r = read_exact_file(path, dump, PC98_FONT_DUMP_SIZE);
-    if (!r)
-        r = pc98_video_install_font_dump(v, dump, PC98_FONT_DUMP_SIZE);
-    free(dump);
-    return r;
+    v->font_rom       = NULL;
+    v->font_dump_size = 0;
+    v->owns_font      = 0;
 }
 
 static void

@@ -14,13 +14,14 @@
 #define PC98_FDC_IRQ   11 /* slave 8259 IR3 */
 #define PC98_FDC_DMA   2
 
+/* Both control ports drive the same active-high uPD765 reset line. */
+#define PC98_FDC_RST 0x80u
+
 /* 1MB (2HD) interface control register, written at 94h.  Only two bits exist:
  * everything else reads back from the separate switch register. */
-#define PC98_FDC_1MB_RST 0x80u /* uPD765 reset, asserted HIGH */
 #define PC98_FDC_1MB_RDY 0x40u /* force READY */
 
 /* 640KB (2DD) interface control register, written at CCh. */
-#define PC98_FDC_640_RST  0x80u
 #define PC98_FDC_640_FRY  0x40u /* force READY, latched only while AIE is set */
 #define PC98_FDC_640_AIE  0x20u /* attention interrupt enable: FRY write enable */
 #define PC98_FDC_640_DMAE 0x10u /* 0: DMA inhibited */
@@ -288,7 +289,7 @@ static void
 pc98_fdc_apply_ctrl(pc98_mb_t *d, uint8_t val,
                     int port_640)
 {
-    const int in_reset = !!(val & PC98_FDC_1MB_RST);
+    const int in_reset = !!(val & PC98_FDC_RST);
     /* Both address identities drive one physical RESET input. Firmware may
      * assert it through one address, exchange the interface, then release it
      * through the other. Per-port write history is not the old pin level. */

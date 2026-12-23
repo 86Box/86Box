@@ -21,15 +21,6 @@
 #define PC98_PRN_B_BSY   0x04u /* printer BUSY input, active low */
 #define PC98_PRN_B_ACPU  0x02u /* 1 on V30 machines only */
 
-/* PPI callbacks are bound to a tiny context so one callback implementation can
- * describe system, printer and mouse PPIs without globals. */
-typedef struct pc98_ppi_ctx_t {
-    pc98_mb_t *mb;
-    uint8_t    which;
-} pc98_ppi_ctx_t;
-
-static pc98_ppi_ctx_t ppi_ctx_sys, ppi_ctx_prn, ppi_ctx_mouse;
-
 /* System PPI port B bits 7-5 are the RS-232C CI, CS and CD receivers, all
  * active low.  With the port disabled nothing drives them and they read
  * inactive. */
@@ -87,10 +78,10 @@ pc98_ppi_read_cb(void *opaque, unsigned port)
              * not busy.  ACPU reflects the CPU the board is switched to,
              * so an 8086-class selection reports itself as such. */
             if (port == 1)
-                return (uint8_t) (0x80u |
+                return (uint8_t) (PC98_PRN_B_FIXED |
                                   ((pc98_pit_timer_clock(d) == PC98_PIT_CLOCK_8M) ? PC98_PRN_B_MOD : 0u) |
                                   ((cpu_s && (cpu_s->cpu_type < CPU_286)) ? PC98_PRN_B_ACPU : 0u) |
-                                  (d->printer ? ((lpt_read_status(d->printer) & 0x80u) >> 5) : 0x04u) |
+                                  ((!d->printer || (lpt_read_status(d->printer) & 0x80u)) ? PC98_PRN_B_BSY : 0u) |
                                   ((d->dsw1 & PC98_SW1_3) ? PC98_PRN_B_SW13 : 0u) |
                                   ((d->dsw1 & PC98_SW1_8) ? PC98_PRN_B_SW18 : 0u));
             return 0xff;
@@ -196,8 +187,10 @@ static void    ppi_out_b(uint8_t v, void *p) { pc98_ppi_write_cb(p, 1, v); }
 static void    ppi_out_c(uint8_t v, void *p) { pc98_ppi_write_cb(p, 2, v); }
 
 static void
-pc98_ppi_setup(i8255_t *ppi, pc98_ppi_ctx_t *ctx)
+pc98_ppi_setup(i8255_t *ppi, pc98_ppi_ctx_t *ctx, pc98_mb_t *d, uint8_t which)
 {
+    ctx->mb    = d;
+    ctx->which = which;
     i8255_set_priv(ppi, ctx);
     i8255_set_in(ppi, I8255_PORT_A, ppi_in_a);
     i8255_set_in(ppi, I8255_PORT_B, ppi_in_b);
@@ -394,14 +387,20 @@ pc98_mouse_install_io(pc98_mb_t *d)
     io_sethandler(0xbfdb, 1, NULL, NULL, NULL, pc98_mouse_rate_out, NULL, NULL, d);
 }
 
-void
-pc98_ppi_reset(pc98_mb_t *d)
+static void
+pc98_ppi_reset_chips(pc98_mb_t *d)
 {
     d->ppi_quiet = 1;
     i8255_reset(&d->ppi_sys);
     i8255_reset(&d->ppi_prn);
     i8255_reset(&d->ppi_mouse);
     d->ppi_quiet = 0;
+}
+
+void
+pc98_ppi_reset(pc98_mb_t *d)
+{
+    pc98_ppi_reset_chips(d);
     pc98_printer_control(d);
     d->ppi_mouse.output[0] = d->ppi_mouse.output[1] = 0;
     d->ppi_mouse.output[2] = 0x10; /* INT# inhibited until the driver clears it */
@@ -414,19 +413,9 @@ pc98_ppi_reset(pc98_mb_t *d)
 void
 pc98_ppi_init(pc98_mb_t *d)
 {
-    ppi_ctx_sys.mb      = d;
-    ppi_ctx_sys.which   = 0;
-    ppi_ctx_prn.mb      = d;
-    ppi_ctx_prn.which   = 1;
-    ppi_ctx_mouse.mb    = d;
-    ppi_ctx_mouse.which = 2;
-    pc98_ppi_setup(&d->ppi_sys, &ppi_ctx_sys);
-    pc98_ppi_setup(&d->ppi_prn, &ppi_ctx_prn);
-    pc98_ppi_setup(&d->ppi_mouse, &ppi_ctx_mouse);
-    d->ppi_quiet = 1;
-    i8255_reset(&d->ppi_sys);
-    i8255_reset(&d->ppi_prn);
-    i8255_reset(&d->ppi_mouse);
-    d->ppi_quiet = 0;
+    pc98_ppi_setup(&d->ppi_sys, &d->ppi_ctx_sys, d, 0);
+    pc98_ppi_setup(&d->ppi_prn, &d->ppi_ctx_prn, d, 1);
+    pc98_ppi_setup(&d->ppi_mouse, &d->ppi_ctx_mouse, d, 2);
+    pc98_ppi_reset_chips(d);
     d->ppi_mouse.output[2] = 0x10;
 }
