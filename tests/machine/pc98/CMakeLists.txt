@@ -92,7 +92,11 @@ add_executable(pc98_video_mapping_tests ../pc98_video_mapping_test.c
     ../../../src/mem/pc98_rom.c
     ../../../src/mem/pc98_bios_patch.c
     ../../../src/video/vid_cga.c
-    ../../../src/video/vid_pc98_core.c ../../../src/video/vid_upd7220.c)
+    ../../../src/video/vid_pc98_core.c
+    ../../../src/video/vid_pc98_cg.c
+    ../../../src/video/vid_egc.c
+    ../../../src/video/vid_pegc.c
+    ../../../src/video/vid_upd7220.c)
 target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/include)
 target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/cpu "${CMAKE_CURRENT_BINARY_DIR}")
 enable_test_ipo(pc98_video_mapping_tests)
