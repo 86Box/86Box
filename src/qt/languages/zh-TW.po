@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-23 03:04+0000\n"
+"PO-Revision-Date: 2026-12-23 04:35+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -1581,7 +1581,7 @@ msgid "Do not touch unless you know what you're doing."
 msgstr "請勿更動，除非你明瞭自己在做什麼。"
 
 msgid "Clear a switch to use the corresponding datasheet behavior."
-msgstr "清除選項以使用規格書對應的行為。"
+msgstr "清除開關以使用規格書對應的行為。"
 
 msgid "I know what I'm doing"
 msgstr "我明瞭我正在做什麼"
@@ -2313,7 +2313,7 @@ msgid "Power &off"
 msgstr "關閉電源(&O)"
 
 msgid "Suspen&d"
-msgstr "暫停(&D)"
+msgstr "待機(&D)"
 
 msgid "Suspend"
 msgstr "待機"
@@ -5998,13 +5998,13 @@ msgid "Suppressed"
 msgstr "抑制模式"
 
 msgid "Switch stream"
-msgstr "切換串流模式"
+msgstr "開關串流模式"
 
 msgid "Stream"
 msgstr "串流模式"
 
 msgid "Remote request"
-msgstr "遠端要求"
+msgstr "遠端要求模式"
 
 msgid "Origin type (DS1-6)"
 msgstr "連線發起類型 (DS1-6)"
