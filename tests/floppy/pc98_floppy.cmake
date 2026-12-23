@@ -9,6 +9,7 @@ function(add_pc98_floppy_test name source)
         ../../../src/utils/crc.c
         ../../../src/ppi.c
         ../../../src/device/serial_i8251.c
+        ../../../src/device/lpt_pc98.c
         ../../../src/device/mouse_logibus.c
         ../../../src/device/mouse_pc98.c
         ../../../src/device/pc98_board.c

@@ -32,6 +32,8 @@ pc98_sdip_filename(pc98_model_t model)
 void
 pc98_switches_changed(pc98_mb_t *d)
 {
+    if (d->lpt)
+        pc98_lpt_set_switches(d->lpt, d->dsw1);
     if (d->mouse)
         pc98_mouse_set_switches(d->mouse, d->dsw1, d->dsw3);
 }

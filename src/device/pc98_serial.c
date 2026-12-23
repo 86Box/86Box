@@ -102,7 +102,7 @@ pc98_rs_update_clock(pc98_mb_t *d)
     }
 
     if (d->rs_pit_count > 0) {
-        double hz = (double) pc98_pit_timer_clock(d) / (double) d->rs_pit_count;
+        double hz = (double) pc98_pit_clock(d->model) / (double) d->rs_pit_count;
         if (d->rs_ext_ctrl & 0x40u)
             hz *= 4.0;
         i8251_set_clock(d->usart_rs, hz);

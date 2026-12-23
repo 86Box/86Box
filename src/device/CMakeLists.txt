@@ -68,6 +68,7 @@ add_library(dev OBJECT
     lpt.c
     lpt_bpck.c
     lpt_bpck_link.c
+    lpt_pc98.c
     lpt_bpfdd.c
     lpt_on26.c
     lpt_epia.c

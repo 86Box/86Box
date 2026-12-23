@@ -8,7 +8,6 @@
 #include <86box/device.h>
 #include <86box/timer.h>
 #include <86box/fdc.h>
-#include <86box/lpt.h>
 #include <86box/m_pc98.h>
 #include <86box/mem.h>
 #include <86box/nec_pc98.h>
@@ -16,9 +15,6 @@
 #include <86box/vid_pc98.h>
 #include <86box/ppi.h>
 #include <86box/pc98_log.h>
-
-#define PC98_PIT_CLOCK_8M  1996800u /* X1 / 16, 8 MHz position */
-#define PC98_PIT_CLOCK_10M 2457600u /* X1 / 13, 10 MHz position */
 
 /* System 8255 port C (35h), read/write, per the PC-9801 I/O map:
  *
@@ -46,19 +42,11 @@
  * hardware can have outstanding, plus headroom for the post-reset reports. */
 #define PC98_FDC_SIS_QUEUE 8
 
-typedef struct pc98_ppi_ctx_t {
-    struct pc98_mb_t *mb;
-    uint8_t           which;
-} pc98_ppi_ctx_t;
-
 typedef struct pc98_mb_t {
-    pc98_dma_t *dma;
-    pc98_ppi_ctx_t ppi_ctx_sys;
-    pc98_ppi_ctx_t ppi_ctx_prn;
+    pc98_dma_t    *dma;
     i8255_t        ppi_sys;
-    i8255_t        ppi_prn;
     uint8_t        ppi_quiet; /* suppress pin callbacks during reset */
-    lpt_t         *printer;
+    pc98_lpt_t    *lpt;
     pc98_rtc_t    *rtc;
     pc98_mouse_t  *mouse;
     void          *usart_rs; /* RS-232C 8251, a device_t instance of the shared core */
@@ -78,9 +66,6 @@ typedef struct pc98_mb_t {
     uint8_t       bx4_cpu_mode; /* 0534h, see pc98_bx4_cpu_mode_out() */
     uint8_t       bx4_cpu_mode_reset; /* bit 0 changed: CLI/HLT resets the CPU */
     uint8_t       bx4_063f;     /* 063Fh latch, see pc98_bx4_063x_in() */
-    /* BX4-family extended printer interface, see pc98_xprn_in(). */
-    uint8_t       xprn_mode;    /* 0149h */
-    uint8_t       xprn_ecp[3];  /* 014Bh, 014Dh, 014Eh */
     /* 18F0h index / 18F2h data, see pc98_bx4_cfg_out(). */
     uint8_t       bx4_cfg_index;
     uint16_t      bx4_cfg[256];
@@ -201,7 +186,6 @@ void     pc98_fdc_init(pc98_mb_t *d);
 /* pc98_ppi.c */
 void     pc98_speaker_update(pc98_mb_t *d);
 void     pc98_system_ppi_install_io(pc98_mb_t *d);
-void     pc98_printer_install_io(pc98_mb_t *d);
 void     pc98_ppi_reset(pc98_mb_t *d);
 void     pc98_ppi_init(pc98_mb_t *d);
 
@@ -221,7 +205,6 @@ void     pc98_serial_reset(pc98_mb_t *d);
 void     pc98_serial_init(pc98_mb_t *d);
 
 /* pc98_timer.c */
-uint32_t pc98_pit_timer_clock(const pc98_mb_t *d);
 void     pc98_pit_reclock(pc98_mb_t *d);
 void     pc98_pit_reset(pc98_mb_t *d);
 void     pc98_pit_install_io(pc98_mb_t *d);

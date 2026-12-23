@@ -21,10 +21,15 @@ static pc98_mb_t *pc98_baud_mb;
 /* MOD (port 42h bit 5) and BDA 0501h bit 7 select the system clock family.
  * The 8 MHz position clocks the 8253 at X1/16 = 1.9968 MHz and the 10 MHz
  * position at X1/13 = 2.4576 MHz.  Only the 286/V30 stock speeds select
- * a family; anything else keeps the 8 MHz default. */
-static uint32_t
-pc98_pit_clock(void)
+ * a family; anything else keeps the 8 MHz default.
+ *
+ * The Ap2, An, BX4 and Xe10 always clock the 8253 at 2.4576 MHz. */
+uint32_t
+pc98_pit_clock(pc98_model_t model)
 {
+    if (pc98_has(model, PC98_FEAT_EXT_IO))
+        return PC98_PIT_CLOCK_10M;
+
     uint32_t rspeed = (cpu_s && (cpu_s->cpu_type <= CPU_286)) ? cpu_s->rspeed : 0u;
 
     switch (rspeed) {
@@ -96,17 +101,6 @@ pc98_pitf_speaker(int new_out, int old_out, void *priv)
     speaker_set_pc98_state(!(d->sys_port_c & PC98_SYS_C_BUZ), new_out);
 }
 
-/* The Ap2, An, BX4 and Xe10 clock the 8253 at 2.4576 MHz; the older
- * boards follow the 8/10 MHz system clock position. */
-uint32_t
-pc98_pit_timer_clock(const pc98_mb_t *d)
-{
-    if (pc98_has(d->model, PC98_FEAT_EXT_IO))
-        return PC98_PIT_CLOCK_10M;
-
-    return pc98_pit_clock();
-}
-
 /* PC-9801VX drives all three 8253 CLK inputs from the same source, with
  * the GATE inputs tied active: X1/16 = 1.9968 MHz in the 8 MHz position and
  * X1/13 = 2.4576 MHz in the 10 MHz one.  86Box's pit_set_clock() changes the
@@ -118,7 +112,7 @@ pc98_pit_reclock(pc98_mb_t *d)
     if (!d || !d->pit)
         return;
 
-    const uint32_t pit_clock = pc98_pit_timer_clock(d);
+    const uint32_t pit_clock = pc98_pit_clock(d->model);
     const uint64_t pit_const = (uint64_t) ((cpuclock / (double) pit_clock) * (double) (1ULL << 32));
 
     pit_devs[0].set_pit_const(d->pit, pit_const);

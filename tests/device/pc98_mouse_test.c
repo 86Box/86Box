@@ -2,6 +2,7 @@
 #include "../../src/device/pc98_board.c"
 #include "../../src/device/pc98_bx4_xe10.c"
 #include <86box/dma.h>
+#include <86box/lpt.h>
 #include "../../src/device/pc98_serial.c"
 #include "../../src/device/pc98_timer.c"
 #include "../../src/device/keyboard_pc98x1.c"
@@ -183,11 +184,12 @@ char_update_status(char_port_t *port)
 {
     (void) port;
 }
+static lpt_t *native_lpt;
 void *
 device_add_inst(const device_t *device, int instance)
 {
-    (void) device;
-    (void) instance;
+    if ((device == &lpt_port_native_device) && (instance == 1))
+        return native_lpt = device->init(device);
     return NULL;
 }
 static void
@@ -825,15 +827,24 @@ main(void)
     lpt_ports[0].device  = 1;
     io_installs = 0;
     lpt_set_next_inst(0);
-    board.printer = lpt_port_native_device.init(&lpt_port_native_device);
-    CHECK(board.printer != NULL && board.printer->addr == 0xffff);
-    CHECK(io_installs == 0 && board.printer->irq == 0xff);
+    device_t printer_device = lpt_pc98_device;
+    printer_device.local    = PC98_MODEL_VX;
+    board.lpt               = printer_device.init(&printer_device);
+    CHECK(native_lpt != NULL && native_lpt->addr == 0xffff);
+    CHECK(io_installs == 4 && native_lpt->irq == 0xff); /* 40h-46h only */
+    CHECK(io_slots[0x149].in == NULL);
     lpt_devices_init();
     pc98_system_ppi_install_io(&board);
-    pc98_printer_install_io(&board);
     io_out(0x37, 13); /* Set system PC6 to inhibit the printer strobe. */
+    /* The firmware leaves port C an input, so its pins float high: the RS-232C
+     * interrupt mask must come from the output latch. */
+    CHECK(io_in(0x37) == 0x9b && board.rs_irq_mask == 0);
+    io_out(0x37, 5);
+    CHECK(board.rs_irq_mask == 4);
+    io_out(0x37, 4);
+    CHECK(board.rs_irq_mask == 0);
     io_out(0x40, 'X'); /* reset PPI directions are inputs */
-    CHECK(printed == 0 && board.printer->dat == 0);
+    CHECK(printed == 0 && native_lpt->dat == 0);
     io_out(0x46, 0x82); /* printer A/C output, B input */
     io_out(0x46, 15);   /* PC7 high: idle */
     io_out(0x37, 12);
@@ -861,7 +872,21 @@ main(void)
     CHECK(identity & 4);
     printer_busy = 1;
     CHECK(io_in(0x42) == (identity & ~4u));
-    lpt_port_native_device.close(board.printer);
+    /* SW1-3 and SW1-8 read back beside BUSY, and a reset lifts the mask. */
+    CHECK(!(identity & 0x18));
+    pc98_lpt_set_switches(board.lpt, PC98_SW1_3 | PC98_SW1_8);
+    CHECK((io_in(0x42) & 0x18) == 0x18);
+    io_out(0x37, 13);
+    lpt_pc98_device.reset(board.lpt);
+    io_out(0x46, 0x82);
+    io_out(0x46, 15);
+    const unsigned before = printed;
+    io_out(0x40, 'D');
+    io_out(0x46, 14);
+    io_out(0x46, 15);
+    CHECK(printed == before + 1 && printed_bytes[before] == 'D');
+    lpt_pc98_device.close(board.lpt);
+    lpt_port_native_device.close(native_lpt);
 
     /* BX4 98D7h mouse IRQ select & enable, plus extended RS-232C (0034h, 0130h-013Ah, 0434h). */
     pc98_mb_t bx4 = { 0 };

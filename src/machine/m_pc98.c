@@ -23,15 +23,8 @@ pc98_mb_init(const device_t *info)
 
     /* The devices added here reset after the board, in this order. */
     d->rtc = (pc98_rtc_t *) device_add_params(&pc98_rtc_device, (void *) (uintptr_t) d->model);
+    d->lpt = (pc98_lpt_t *) device_add_params(&lpt_pc98_device, (void *) (uintptr_t) d->model);
 
-    /* Claim the host LPT slots without installing IBM 378h/278h/3BCh ports.
-     * LPT1 is the native printer; further backends have no guest decoder. */
-    for (int i = 0; i < PARALLEL_MAX; i++) {
-        lpt_t *backend = device_add_inst(&lpt_port_native_device, i + 1);
-        if (i == 0)
-            d->printer = backend;
-    }
-    lpt_set_next_inst(PARALLEL_MAX);
     /* RS-232C belongs to the native 8251 at 30h/32h (COM1) and the PC-9861K
      * board's 8251s (COM2/COM3).  Don't create unrelated 8250 ports in the
      * later generic serial setup pass: they would install AT decoders. */

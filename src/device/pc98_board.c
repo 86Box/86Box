@@ -394,7 +394,6 @@ pc98_install_io(pc98_mb_t *d)
 {
     pc98_system_ppi_install_io(d);
     pc98_serial_install_io(d);
-    pc98_printer_install_io(d);
     for (uint16_t p = 0x50; p <= 0x56; p += 2)
         io_sethandler(p, 1, NULL, NULL, NULL, nmi_ff_out, NULL, NULL, d);
 

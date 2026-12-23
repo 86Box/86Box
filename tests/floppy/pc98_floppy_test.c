@@ -21,6 +21,7 @@ double fdd_audio_get_seek_time(void *priv, int tracks, int direction);
 #include "../../src/device/pc98_sdip.c"
 #include "../../src/device/pc98_rtc.c"
 #include <86box/hdd.h>
+#include <86box/lpt.h>
 #include <86box/hdc.h>
 #include <86box/cdrom.h>
 #include <86box/mouse.h>
@@ -559,6 +560,19 @@ nvr_path(char *p)
 /* The BX4 calendar ports share the motherboard's NVR clock. */
 int              nvr_dosave;
 
+/* No host printer. */
+const device_t lpt_port_native_device = { 0 };
+void *
+device_add_inst(UNUSED(const device_t *device), UNUSED(int inst))
+{
+    return NULL;
+}
+
+void
+lpt_set_next_inst(UNUSED(int inst))
+{
+}
+
 int time_sync;
 int time_keep_date;
 void
@@ -635,7 +649,7 @@ io_sethandler(uint16_t base, uint16_t size,
 
 /* The onboard devices pc98_mb_init() adds, in the same order. */
 static const device_t *const onboard_devices[] = {
-    &pc98_rtc_device, &pc98_dma_device, &pc98_artic_device, &mouse_pc98_device
+    &pc98_rtc_device, &lpt_pc98_device, &pc98_dma_device, &pc98_artic_device, &mouse_pc98_device
 };
 #define ONBOARD_DEVICES (sizeof(onboard_devices) / sizeof(onboard_devices[0]))
 static void *onboard[ONBOARD_DEVICES];
@@ -664,7 +678,8 @@ install_board_io(pc98_mb_t *board)
         onboard[i]   = dev.init(&dev);
     }
     board->rtc   = onboard[0];
-    board->mouse = onboard[3];
+    board->lpt   = onboard[1];
+    board->mouse = onboard[4];
     pc98_switches_changed(board);
 }
 
