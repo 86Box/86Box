@@ -111,8 +111,9 @@ typedef struct {
     upi42_t *mcu;
     uint8_t  rom[MIND_SND_ROM_SIZE];
     uint64_t tsc_base;   /* emulated time at machine cycle 0 */
+    uint32_t smp_frac;   /* fractional part of the next sample time */
+    uint64_t smp_tsc;    /* next audio sample time, integer tsc ticks */
     uint64_t acc;        /* fractional machine cycles device is owed */
-    uint64_t smp_q32;    /* next audio sample time in tsc 32.32 fixed point */
     uint64_t cyc_now;    /* firmware machine cycles run since tsc_base */
     int32_t  cyc_left;   /* signed cycle budget left over from the last run */
     int32_t  dac_hold;   /* converter level currently being held */
@@ -284,6 +285,8 @@ static void
 mind_snd_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     mindset_snd_t *snd  = (mindset_snd_t *) priv;
+    uint32_t       step_frac;
+    uint64_t       step_int;
     uint64_t       step_q32;
     uint32_t       rd;
     int32_t        held_level;
@@ -296,7 +299,9 @@ mind_snd_get_buffer(int32_t *buffer, uint16_t len, void *priv)
     mind_snd_advance(snd, tsc);
 
     /* One sample period in tsc ticks in 32.32 fixed point. */
-    step_q32 = (uint64_t) (((uint128_t) 1000000u * TIMER_USEC) / (uint32_t) rate);
+    step_q32  = (uint64_t) (((uint128_t) 1000000u * TIMER_USEC) / (uint32_t) rate);
+    step_frac = (uint32_t) step_q32;
+    step_int  = step_q32 >> 32;
 
     rd         = snd->log_rd;
     held_level = snd->dac_hold;
@@ -310,13 +315,16 @@ mind_snd_get_buffer(int32_t *buffer, uint16_t len, void *priv)
     }
 
     for (uint16_t c = 0; c < len; c++) {
-        uint64_t t_lo = snd->smp_q32 >> 32;
+        uint64_t t_lo = snd->smp_tsc;
         uint64_t seg_t = t_lo, t_hi;
-        double   area = 0.0;
+        uint64_t carry;
         double   sample;
+        double   area = 0.0;
 
-        snd->smp_q32 += step_q32;
-        t_hi = snd->smp_q32 >> 32;
+        carry = (uint64_t) snd->smp_frac + step_frac;
+        snd->smp_tsc += step_int + (carry >> 32);
+        snd->smp_frac = (uint32_t) carry;
+        t_hi = snd->smp_tsc;
 
         while ((int32_t) (snd->log_wr - rd) > 0) {
             const mind_snd_dac_ev_t *ev = &snd->dac_log[rd & MIND_SND_LOG_MASK];
@@ -435,11 +443,12 @@ static const device_t mindset_snd_module_device;
 static void
 mind_snd_reset_state(mindset_snd_t *snd)
 {
-    snd->acc      = 0;
     snd->tsc_base = tsc;
+    snd->acc      = 0;
     snd->cyc_now  = 0;
     snd->cyc_left = 0;
-    snd->smp_q32  = tsc << 32;
+    snd->smp_frac = 0;
+    snd->smp_tsc  = tsc;
     snd->p1       = 0x80; /* the converter idles at mid scale */
     snd->p2       = 0x00; /* and the board comes up silent */
     snd->pend     = 0x80;
