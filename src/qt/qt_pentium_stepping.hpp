@@ -35,6 +35,8 @@ inline void populate(QComboBox *box,QWidget *label,const cpu_family_t &family,in
     }
     const auto row=box->findData(preferred);
     box->setCurrentIndex(row<0 ? 0 : row);
+    if (box->count()>1)
+        box->setItemData(0,tr("F00F erratum"),Qt::ToolTipRole);
     box->setVisible(box->count()>1);
     label->setVisible(box->count()>1);
 }

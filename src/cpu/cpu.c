@@ -449,7 +449,10 @@ cpu_select_clock(void)
 
     const pentium_step_t *step = pentium_step_for(cpu_f, base, cpu_stepping);
     cpu_has_fdiv_bug = step && step->fdiv;
-    cpu_has_f00f_bug = step != NULL;
+    /* Intel erratum 81 also affects default and OverDrive parts.
+       Mobile Pentium MMX myB2 (0582h) fixed it. */
+    cpu_has_f00f_bug = (base->cpu_type == CPU_P24T) || (base->cpu_type == CPU_PENTIUM) ||
+                       ((base->cpu_type == CPU_PENTIUMMMX) && (base->cpuid_model != 0x582));
     if (speed == base->rspeed && !step)
         cpu_s = (CPU *) base;
     else {

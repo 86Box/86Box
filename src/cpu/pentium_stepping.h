@@ -11,7 +11,7 @@
 
 /* Intel 242480-024, identification tables and errata 20 / 23.
    S-spec selects a real package as well as a revision. The index is
-   internal only. Configs store the S-spec and zero keeps legacy behaviour. */
+   internal only. Configs store the S-spec and zero uses the model defaults. */
 typedef struct {
     const char *spec;
     const char *revision;
