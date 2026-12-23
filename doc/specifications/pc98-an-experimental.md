@@ -337,17 +337,29 @@ Windows 98 installs "36pin Parallel Interface" (`*nEC1401`); with the ports
 missing it reports Code 24. The Ap2's ITF does the same (`itf.rom` 1825h).
 The registers are described in pc98-bx4-experimental.md.
 
+## RS-232C FIFO
+
+The An has the 16-byte FIFOs at 0130h-0138h, as an early one. UNDOCUMENTED
+9801/9821 (`io_rs.txt`) gives them to the An "except some lots", and its
+co-author Terumasa Kodaka wrote in PC Watch (1997-09-26,
+<https://pc.watch.impress.co.jp/docs/article/970926/98now5.htm>) that they can
+be used on early lots and apparently not on later ones. No reading from a real
+An is known: 0136h bit 6 alternates between reads if the FIFOs are there. The
+ITF's writes to 0138h prove nothing, because the Ap2's ITF makes them too.
+013Ah (V-FAST) came later, with the Xa10.
+
 ## Not modelled
 
-* **0138h, 0434h, 0435h, 0436h, 063Fh, 0535h.** Their functions on the An are
+* **0434h, 0435h, 0436h, 063Fh, 0535h.** Their functions on the An are
   unknown, so they are left undecoded: writes go nowhere and reads return
   FFh. The firmware only ever reads 0435h, 0436h and 063Fh to modify and
   write them back (every reference in all eight banks); none is compared
   against an expected value. Undecoded, 063Fh reads bit 7 set, so the ITF
   always takes its extra 043Dh check after the L2 test, which passes. On the
-  BX4, 0138h and 0434h are the extended RS-232C FIFO control and clock/detach
-  registers and 0435h is IDE HDD presence; that the An programs the first two
-  suggests the same faster serial hardware (inference, not modelled).
+  BX4, 0434h is the extended RS-232C clock/detach register and 0435h is IDE
+  HDD presence. The An's ITF writes 40h to 0434h where the BX4's writes 00h,
+  and `io_rs.txt` gives bit 6 the opposite sense on the two, so the BX4's
+  register must not be reused for the An.
 * **The i82497 and its L2** beyond the 043Dh test latch: no cache timing.
 * **CPU clock.** 045Fh keeps the value the ITF writes and lengthens `OUT 5Fh`
   accordingly; it does not change the emulated CPU speed, and the ITF reports

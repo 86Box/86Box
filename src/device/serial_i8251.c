@@ -634,6 +634,14 @@ i8251_set_clock(void *priv, double hz)
     i8251_update_backend(dev);
 }
 
+double
+i8251_get_char_period(void *priv)
+{
+    const i8251_t *dev = (const i8251_t *) priv;
+
+    return i8251_bit_period(dev) * (double) i8251_char_bits(dev);
+}
+
 void
 i8251_set_status_callbacks(void *priv, void *opaque, i8251_line_cb rxrdy_cb,
                            i8251_line_cb txrdy_cb, i8251_line_cb txempty_cb)

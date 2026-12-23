@@ -331,7 +331,7 @@ The ITF's BIOS shadow, cache test and DRAM sizing as modelled:
     reports active-low built-in PCM sound presence in bit 3 (`30h` with
     `SOUND_INTERNAL`, `38h` otherwise).
   * **0434h / 0130h–013Ah / 0034h**: extended RS-232C control (clock scaling
-    and port detach), FIFO / LSR / MSR / IIR (bit-6 FIFO-ID toggle) / FCR /
+    and port detach), 16-byte FIFOs / LSR / MSR / IIR (bit-6 FIFO-ID toggle) / FCR /
     V-FAST divider, and signal-change IRQ4 control.
   * **0435h / 00F1h / 074Eh**: IDE HDD presence bit 1, two-read `00F1h`/`00F0h`
     presence sequence (alongside direct `00F0h` reads), and IDE Digital Input
