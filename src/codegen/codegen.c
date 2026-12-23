@@ -21,7 +21,7 @@
 #include "codegen_ir.h"
 #include "codegen_ops.h"
 #include "codegen_ops_helpers.h"
-
+// DONTMERGETHIS
 static struct {
     uint32_t pc;
     int      op_ssegs;
