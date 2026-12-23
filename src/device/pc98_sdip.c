@@ -151,8 +151,9 @@ pc98_sdip_translate(pc98_mb_t *d)
         else
             d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
         /* Front-bank SDIP 8E1Eh bit 2 maps the CG backup RAM over 56xx/57xx. */
-        if (d->model == PC98_MODEL_AP2)
-            pc9801_video_set_cg_backup(d->video_dev, (d->sdip[10] & 0x04u) != 0);
+        if ((d->model == PC98_MODEL_AP2) &&
+            pc9801_video_set_cg_backup(d->video_dev, (d->sdip[10] & 0x04u) != 0))
+            nec_pc98_update_sound_switch(d->chipset);
     }
 }
 

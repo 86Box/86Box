@@ -369,10 +369,16 @@ pc98_26k_set_internal_bios(int enable)
 {
     (void) enable;
 }
-void
+int
 pc9801_video_memsw_commit(void *priv)
 {
     (void) priv;
+    return 0;
+}
+void
+nec_pc98_update_sound_switch(nec_pc98_t *d)
+{
+    (void) d;
 }
 void
 pc9801_video_set_display_freq(void *priv, uint8_t freq)
@@ -384,11 +390,12 @@ pc98_board_variant_t pc98_board_variant = PC98_VARIANT_BX4;
 hard_disk_t          hdd[HDD_SLOTS];   /* no disks or drives configured */
 cdrom_t              cdrom[CDROM_NUM];
 static int cg_backup_line = -1;
-void
+int
 pc9801_video_set_cg_backup(void *priv, int select)
 {
     (void) priv;
     cg_backup_line = select;
+    return 0;
 }
 void
 ui_sb_update_icon(int a, int b)

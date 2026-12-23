@@ -14,7 +14,7 @@ static void
 pc98_configure_ram_map(pc98_model_t model)
 {
     /* The BX4 keeps the RAM under A0000h-FFFFFh for its BIOS shadow (see
-     * vid_pc98.c) and reports installed memory less 1 MiB as extended; its
+     * nec_pc98.c) and reports installed memory less 1 MiB as extended; its
      * ITF sizes the DRAM by address wrap-around (see pc98_simm_*), which a
      * 384 KiB block remapped above the DRAM would break. */
     if ((model == PC98_MODEL_BX4) || ((model == PC98_MODEL_AP2) && (pc98_board_variant == PC98_VARIANT_AN)))

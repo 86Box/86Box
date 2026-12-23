@@ -1,5 +1,6 @@
-/* Initialize the actual video wrapper with synthetic ROMs and inspect the
-   registered bus handlers. Host presentation and clocks are passive adapters. */
+/* Initialize the actual chipset and video wrapper with synthetic ROMs and
+   inspect the registered bus handlers. Host presentation and clocks are passive adapters. */
+#include "../../src/chipset/nec_pc98.c"
 #include "../../src/video/vid_pc98.c"
 #include "../../src/video/vid_pc98_render.c"
 #include <86box/pit.h>
@@ -295,6 +296,23 @@ set_screen_size_monitor(int x, int y, monitor_t *monitor)
     resize_count++;
 }
 
+static nec_pc98_t     *chipset;
+static const device_t *chipset_device;
+
+static const device_t *
+chipset_for(const device_t *dev)
+{
+    if (dev == &pc9801da_video_device)
+        return &pc9801da_chipset_device;
+    if (dev == &pc9801bx4_video_device)
+        return &pc9801bx4_chipset_device;
+    if (dev == &pc9821ap2_video_device)
+        return &pc9821ap2_chipset_device;
+    if (dev == &pc9821an_video_device)
+        return &pc9821an_chipset_device;
+    return &pc9801vx_chipset_device;
+}
+
 static pc98_86box_t *
 open_video(const device_t *dev)
 {
@@ -304,14 +322,35 @@ open_video(const device_t *dev)
     bx4_roms = dev == &pc9801bx4_video_device;
     ap2_roms = dev == &pc9821ap2_video_device;
     an_roms  = dev == &pc9821an_video_device;
-    bank_opens = 0;
+    bank_opens     = 0;
+    chipset_device = chipset_for(dev);
+    chipset        = chipset_device->init(chipset_device);
+    CHECK(chipset != NULL);
     pc98_86box_t *d = dev->init(dev);
     CHECK(d != NULL);
+    if (chipset && d)
+        nec_pc98_attach_video(chipset, d);
     if (ap2_roms)
         CHECK(bank_opens == 1);
     if (bx4_roms || an_roms)
         CHECK(bank_opens == 8);
     return d;
+}
+
+/* Reset and close in the order device.c does. */
+static void
+reset_video(const device_t *dev, pc98_86box_t *d)
+{
+    chipset_device->reset(chipset);
+    dev->reset(d);
+}
+
+static void
+close_video(const device_t *dev, pc98_86box_t *d)
+{
+    dev->close(d);
+    chipset_device->close(chipset);
+    chipset = NULL;
 }
 
 /* Raster and clock tests need the core without ROMs or bus registration. */
@@ -344,8 +383,10 @@ test_ide_bios_window(void)
     bios[11] = 0x01;
 
     const pc98_board_variant_t saved = pc98_board_variant;
-    pc98_86box_t *d = new_video_core();
-    d->core.model = PC98_MODEL_AP2;
+    nec_pc98_t *d = calloc(1, sizeof(*d));
+    if (!d)
+        abort();
+    d->model          = PC98_MODEL_AP2;
     d->firmware_banks = banks;
 
     video_bus_reset();
@@ -361,7 +402,7 @@ test_ide_bios_window(void)
     io_out(0x053d, 0x96);
     CHECK(io_in(0x053d) == 0x96);
     CHECK(bus_readw(0xd8009) == 0xaa55);
-    pc98_reset(d);
+    nec_pc98_reset(d);
     CHECK(io_in(0x053d) == 0 && !mapping_at(0xd8000));
 
     video_bus_reset();
@@ -371,7 +412,7 @@ test_ide_bios_window(void)
     CHECK(bus_readw(0xd8009) == 0xaa55);
     pc98_board_variant = saved;
     video_bus_reset();
-    free_video_core(d);
+    free(d);
 }
 
 static bitmap_t *
@@ -428,7 +469,7 @@ test_model(const device_t *dev, unsigned aliases, unsigned seed)
     CHECK(vrtc_raises == initial_vrtc + 2);
     pc98_begin_vsync(d);
     CHECK(vrtc_raises == initial_vrtc + 2);
-    dev->reset(d);
+    reset_video(dev, d);
     CHECK(!(pic.irr & (1u << 2)));
     pc98_begin_vsync(d);
     pc98_begin_vsync(d);
@@ -455,7 +496,7 @@ test_model(const device_t *dev, unsigned aliases, unsigned seed)
         CHECK(bus_readb(reset) == bios);
         io_out(0x43d, 0xff); /* reserved writes do not change the bank */
         CHECK(bus_readb(reset) == bios);
-        dev->reset(d);
+        reset_video(dev, d);
         CHECK(bus_readb(reset) == (uint8_t) (seed * 31 + reset_off + 0xf0));
         if (bx4) {
             for (unsigned bank = 0; bank < 8; bank++) {
@@ -467,10 +508,10 @@ test_model(const device_t *dev, unsigned aliases, unsigned seed)
             CHECK(bus_readb(reset) == (uint8_t) (10 * 31 + 0x7f + 0xf0));
             io_out(0x43d, 2);
             CHECK(bus_readb(reset) == bios);
-            dev->reset(d);
+            reset_video(dev, d);
         }
     }
-    dev->close(d);
+    close_video(dev, d);
 }
 
 static upd7220_t *
@@ -1016,7 +1057,7 @@ test_vram_stock_waits_and_upgrades(void)
     vram_stall_clocks = 0;
     bus_readw(0xa8000);
     CHECK(tsc == 1000 && !vram_stall_clocks);
-    pc9801_video_device.close(d);
+    close_video(&pc9801_video_device, d);
     cpu_s      = saved_cpu;
     cpu_f      = saved_family;
     machine    = saved_machine;
@@ -1040,8 +1081,8 @@ test_amate_firmware(void)
 
     pc98_86box_t *d = open_video(&pc9821an_video_device);
     if (d) {
-        CHECK(d->ipl[0x10000] == (uint8_t) (14 * 31));
-        pc9821an_video_device.close(d);
+        CHECK(chipset->ipl[0x10000] == (uint8_t) (14 * 31));
+        close_video(&pc9821an_video_device, d);
     }
     pc98_board_variant = PC98_VARIANT_AP2;
     CHECK(!pc9821ap2_video_device.available());
@@ -1108,7 +1149,7 @@ test_ap2_backup_ram(void)
     io_out(0xa3, 0x57);
     io_out(0xa5, 0x23);
     CHECK(io_in(0xa9) == 0x97);
-    pc9821ap2_video_device.close(d);
+    close_video(&pc9821ap2_video_device, d);
 }
 
 static void
@@ -1122,7 +1163,7 @@ test_ap2_sound_bios(void)
     io_out(0x68, 0x0d);
     bus_writeb(0xa3fee, 0x00);
     io_out(0x68, 0x0c);
-    pc9821ap2_video_device.reset(d);
+    reset_video(&pc9821ap2_video_device, d);
     CHECK(bus_readb(0xa3fee) == 0x00);
 
     /* SETUP writes the inverted sound setting at CG 5620h, line 4. */
@@ -1132,15 +1173,43 @@ test_ap2_sound_bios(void)
     io_out(0xa3, 0x56);
     io_out(0xa5, 0x04);
     io_out(0xa9, 0xfc);
-    pc9801_video_set_cg_backup(d, 0);
+    CHECK(pc9801_video_set_cg_backup(d, 0) == 1);
+    CHECK(pc9801_video_set_cg_backup(d, 0) == 0); /* only a release reports one */
+    nec_pc98_update_sound_switch(chipset);
     CHECK(internal_sound_enabled && mapped(0xcc000, 0x4000));
     CHECK(bus_readb(0xcc000) == 0xc0); /* Synthetic flash at offset C000h. */
 
     pc9801_video_set_cg_backup(d, 1);
     io_out(0xa9, 0xfd);
-    pc9801_video_set_cg_backup(d, 0);
+    CHECK(pc9801_video_set_cg_backup(d, 0) == 1);
+    CHECK(pc9801_video_set_cg_backup(d, 0) == 0); /* only a release reports one */
+    nec_pc98_update_sound_switch(chipset);
     CHECK(internal_sound_enabled && !mapping_at(0xcc000));
-    pc9821ap2_video_device.close(d);
+    close_video(&pc9821ap2_video_device, d);
+}
+
+/* 043Fh selects flash banks and the EMS window through one register. */
+static void
+test_ap2_ems_select(void)
+{
+    pc98_86box_t *d = open_video(&pc9821ap2_video_device);
+    if (!d)
+        return;
+
+    bus_writeb(0xb0000, 0x5a);
+    io_out(0x43f, 0x22);
+    CHECK(d->core.ems_selected == 1 && bus_readb(0xb0000) == 0x00);
+    bus_writeb(0xb0000, 0xa5);
+    CHECK(d->ems[0] == 0xa5 && bus_readb(0xb0000) == 0xa5);
+    io_out(0x43f, 0xe0); /* A flash bank leaves the EMS window alone. */
+    CHECK(d->core.ems_selected == 1 && chipset->flash_bank == 0);
+    io_out(0x43f, 0x20);
+    CHECK(d->core.ems_selected == 0 && chipset->flash_bank == 0);
+    CHECK(bus_readb(0xb0000) == 0x5a && d->ems[0] == 0xa5);
+    io_out(0x43f, 0x22);
+    reset_video(&pc9821ap2_video_device, d);
+    CHECK(d->core.ems_selected == 0);
+    close_video(&pc9821ap2_video_device, d);
 }
 
 static void
@@ -1205,13 +1274,13 @@ test_ap2_pegc_mapping(void)
     CHECK(!mapping_at(0x00f00000) && !mapping_at(0xfff00000));
     bus_writeb(0xe0102, 1);
     CHECK(mapping_at(0x00f00000) && mapping_at(0xfff00000));
-    pc9821ap2_video_device.reset(d);
+    reset_video(&pc9821ap2_video_device, d);
     CHECK(!mapping_at(0x00f00000) && !mapping_at(0xfff00000));
     io_out(0x09a0, 0x0a);
     CHECK(!(io_in(0x09a0) & 1));
     CHECK(gfx_mode == 0);
     io_out(0x6a, 0x21);
-    pc9821ap2_video_device.close(d);
+    close_video(&pc9821ap2_video_device, d);
     CHECK(gfx_mode == 0);
 }
 
@@ -1286,11 +1355,11 @@ test_ap2_wab(void)
     io_out(0xfaa, 2);
     io_out(0xfab, 0xf8);
     CHECK(wab_prefix == 0xf8000000 && mapped(0xf8f88000, 0x1000));
-    pc9821ap2_video_device.reset(d);
+    reset_video(&pc9821ap2_video_device, d);
     CHECK(!wab_selected && !mapping_at(0xf8f88000) && !wab_window_enabled && !wab_prefix);
     CHECK(io_in(0xfab) == 0x12);
     detach_screen();
-    pc9821ap2_video_device.close(d);
+    close_video(&pc9821ap2_video_device, d);
     CHECK(!io_slots[0xfaa].in && !io_slots[0xfaa].out && !io_slots[0xfab].in && !io_slots[0xfab].out);
 }
 
@@ -1337,7 +1406,7 @@ test_undocumented_video_ports(void)
     io_out(0x09a2, 0x00u);
 
     detach_screen();
-    pc9801bx4_video_device.close(d);
+    close_video(&pc9801bx4_video_device, d);
 }
 
 int
@@ -1349,7 +1418,7 @@ main(void)
     pic_set_irq_callback(irq_notification, NULL);
     CHECK(!pc9801_video_device.available());
     CHECK(!pc9801bx4_video_device.available());
-    CHECK(pc9801_video_device.init(&pc9801_video_device) == NULL);
+    CHECK(pc9801vx_chipset_device.init(&pc9801vx_chipset_device) == NULL);
     vx_roms = 1;
     CHECK(pc9801_video_device.available());
     CHECK(!pc9801bx4_video_device.available()); /* VX ROMs cannot satisfy BX4. */
@@ -1368,12 +1437,12 @@ main(void)
     pc98_86box_t *da = open_video(&pc9801da_video_device);
     if (da) {
         CHECK(bus_readb(0xa3fee) == 0x00);
-        pc9801da_video_device.close(da);
+        close_video(&pc9801da_video_device, da);
     }
     onboard_sound = 1;
     timer_patch_option = 1;
     video_bus_reset();
-    CHECK(pc9801da_video_device.init(&pc9801da_video_device) == NULL);
+    CHECK(pc9801da_chipset_device.init(&pc9801da_chipset_device) == NULL);
     CHECK(timer_patch_errors == 1); /* Unknown fixture ROM is not patched. */
     CHECK(map_count == 0);          /* Reject before installing partial firmware maps. */
     cpu_16bitbus = 1;
@@ -1394,6 +1463,7 @@ main(void)
     test_amate_firmware();
     test_ap2_backup_ram();
     test_ap2_sound_bios();
+    test_ap2_ems_select();
     test_ap2_pegc_mapping();
     test_ap2_wab();
     test_undocumented_video_ports();

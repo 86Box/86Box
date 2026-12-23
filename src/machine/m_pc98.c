@@ -40,7 +40,8 @@ pc98_mb_init(const device_t *info)
         mouse_set_poll(pc98_mouse_poll, d);
     }
 
-    d->video_dev = (void *) info->local;
+    d->chipset   = (nec_pc98_t *) info->local;
+    d->video_dev = nec_pc98_get_video(d->chipset);
     d->video     = pc9801_video_get_core(d->video_dev);
     d->model     = pc9801_video_get_model(d->video_dev);
     pc98_memory_init(d);

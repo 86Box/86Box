@@ -60,7 +60,7 @@
  *
  *          The IDE BIOS itself (D8000h..D9FFFh) is part of each machine's own
  *          firmware and is mapped by the machine, not this device (see
- *          pc98_ide_bios_find() in vid_pc98.c).
+ *          pc98_ide_bios_find() in nec_pc98.c).
  */
 #include <stdarg.h>
 #include <stdint.h>

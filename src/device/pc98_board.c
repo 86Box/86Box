@@ -509,7 +509,8 @@ pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv)
     if (d->model == PC98_MODEL_VX)
         d->vx_f0_mode = (uint8_t) (((val & 1u) << 1) | (val & 4u));
 
-    pc9801_video_memsw_commit(d->video_dev);
+    if (pc9801_video_memsw_commit(d->video_dev))
+        nec_pc98_update_sound_switch(d->chipset);
     d->bx4_cpu_mode_reset = 0;
 
     pc98_log("[PC98] CPU reset via F0h (SHUT0=%u SHUT1=%u)\n",

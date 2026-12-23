@@ -10,7 +10,7 @@
  *
  *          The BX4 has no PCI slots, but its firmware carries a PCI BIOS
  *          (logical flash bank 0, shown at D8000h by port 063Ch, see
- *          vid_pc98.c) that accesses configuration space through mechanism
+ *          nec_pc98.c) that accesses configuration space through mechanism
  *          #1 at CF8h/CFCh and serves INT AH=B1h, the NEC AH=CCh functions
  *          and a BIOS32 service directory.  POST itself makes no
  *          configuration cycles; the bus is there for the PCI BIOS clients

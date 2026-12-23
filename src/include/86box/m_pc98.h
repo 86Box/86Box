@@ -48,6 +48,8 @@ typedef struct pc98_kbd_t pc98_kbd_t;
 #define PC98_KBD_CFG_486 0x01u
 #define PC98_KBD_CFG_119 0x02u
 
+/* The parameters of a motherboard device are its chipset, a nec_pc98_t with the
+ * video device already attached. */
 void   *pc98_mb_init(const device_t *info);
 void    pc98_mb_close(void *priv);
 void    pc98_mb_reset(void *priv);

@@ -57,6 +57,9 @@ typedef enum pc98_board_variant_t {
 
 extern pc98_board_variant_t pc98_board_variant;
 
+#define PC98_IPL_WINDOW_SIZE 0x18000u
+#define PC98_IPL_REGION_SIZE 0x30000u
+
 #define PC98_BX4_BANK_SIZE  0x8000u
 #define PC98_BX4_BANKS_SIZE (8u * PC98_BX4_BANK_SIZE)
 int      pc98_ipl_available_for_model(pc98_model_t model);

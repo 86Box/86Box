@@ -12,6 +12,7 @@
 #include <86box/lpt.h>
 #include <86box/m_pc98.h>
 #include <86box/mem.h>
+#include <86box/nec_pc98.h>
 #include <86box/nvr.h>
 #include <86box/serial.h>
 #include <86box/vid_pc98.h>
@@ -98,6 +99,7 @@ typedef struct pc98_mb_t {
     void         *pit;
     int           pit_fast;
     fdc_t        *fdc;
+    nec_pc98_t   *chipset;
     void         *video_dev;
     pc98_video_t *video;
     pc98_model_t  model;

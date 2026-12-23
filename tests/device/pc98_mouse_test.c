@@ -254,11 +254,17 @@ mem_mapping_set_addr(mem_mapping_t *map, uint32_t base, uint32_t size)
     map->base   = base;
     map->size   = size;
 }
-void
+int
 pc9801_video_set_cg_backup(void *priv, int select)
 {
     (void) priv;
     (void) select;
+    return 0;
+}
+void
+nec_pc98_update_sound_switch(nec_pc98_t *d)
+{
+    (void) d;
 }
 
 static uint8_t
