@@ -90,6 +90,8 @@ typedef struct lpt_t {
     uint8_t       char_pti_readout;
     uint32_t      char_control;
     unsigned int  char_spin_count;
+    uint64_t      char_spin_tsc;
+    uint64_t      char_spin_ns;
     lpt_device_t *dt;
 #ifdef FIFO_H
     fifo16_t *    fifo;
