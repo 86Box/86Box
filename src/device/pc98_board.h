@@ -195,7 +195,7 @@ void     pc98_sdip_install_io(pc98_mb_t *d);
 void     pc98_switches_init(pc98_mb_t *d);
 void     pc98_switches_changed(pc98_mb_t *d);
 
-/* pc98_serial.c */
+/* serial_pc98.c */
 void     pc98_rs_recalc_irq(pc98_mb_t *d);
 void     pc98_rs_update_clock(pc98_mb_t *d);
 uint8_t  pc98_rs_ext_ctrl_in(uint16_t port, void *priv);

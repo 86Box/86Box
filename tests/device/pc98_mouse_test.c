@@ -3,7 +3,7 @@
 #include "../../src/device/pc98_bx4_xe10.c"
 #include <86box/dma.h>
 #include <86box/lpt.h>
-#include "../../src/device/pc98_serial.c"
+#include "../../src/device/serial_pc98.c"
 #include "../../src/device/pc98_timer.c"
 #include "../../src/device/keyboard_pc98x1.c"
 #include "../../src/device/mouse_pc98.c"

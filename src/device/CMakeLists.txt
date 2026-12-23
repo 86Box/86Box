@@ -100,7 +100,6 @@ add_library(dev OBJECT
     pc98_ppi8255.c
     pc98_rtc.c
     pc98_sdip.c
-    pc98_serial.c
     pc98_timer.c
     pci_bridge.c
     postcard.c
@@ -111,6 +110,7 @@ add_library(dev OBJECT
     serial_board_generic.c
     serial_board_ibm.c
     serial_board_pc98.c
+    serial_pc98.c
     serial_board_table.c
     serial_host.c
     serial_i8251.c
