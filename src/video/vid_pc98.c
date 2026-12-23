@@ -1287,16 +1287,10 @@ pc9801_video_firmware_available_for_model(pc98_model_t model)
     return have_ipl && pc98_rom_has_size(PC98_FONT_PATH, PC98_FONT_DUMP_SIZE) && pc98_rom_has_size(PC98_KANJI_X01_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X02_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X03_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X04_PATH, 0x8000u);
 }
 
-int
-pc9801_video_firmware_available(void)
-{
-    return pc9801_video_firmware_available_for_model(PC98_MODEL_VX);
-}
-
 static int
 pc98_available(void)
 {
-    return pc9801_video_firmware_available();
+    return pc9801_video_firmware_available_for_model(PC98_MODEL_VX);
 }
 
 static int
@@ -1538,10 +1532,6 @@ pc98_init(const device_t *info)
         pc98_log(" %02X", d->ipl[0x17ff0u + i]);
     pc98_log("\n");
 #endif
-    d->core.ipl_rom  = d->ipl;
-    d->core.ipl_size = PC98_IPL_REGION_SIZE;
-    d->core.owns_ipl = 0;
-
     /* The Ap2 maps its CG backup RAM with SDIP 8E1Eh bit 2, the BX4 with
      * 18F2h index 17h bit 0 (both in pc98_board.c). */
     if (pc98_backup_ram_file(d->core.model)) {
@@ -1670,7 +1660,7 @@ pc98_init(const device_t *info)
      * replaces it rather than sharing those ports. */
     if ((d->core.model == PC98_MODEL_BX4) && (pc98_board_variant == PC98_VARIANT_BX4) && !pc98_wab_enabled &&
         device_get_config_int("onboard_gd5430"))
-        d->onboard_gd5430 = device_add(&pc98_gd5430_onboard_device);
+        device_add(&pc98_gd5430_onboard_device);
 
     if (d->core.model == PC98_MODEL_AP2 && !pc98_wab_enabled && device_get_config_int("onboard_s3")) {
         d->wab_gpu = device_add(&s3_pc9821ap2_device);
@@ -1788,8 +1778,6 @@ pc98_close(void *priv)
     free(d->firmware_banks);
     free(d->shadow_ram);
     free(d->linear_graphics);
-    d->ipl          = NULL;
-    d->core.ipl_rom = NULL;
     pc98_video_destroy(&d->core);
     free(d);
 }

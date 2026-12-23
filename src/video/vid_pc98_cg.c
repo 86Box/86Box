@@ -138,12 +138,6 @@ pc98_video_install_font_set(pc98_video_t *v, const uint8_t *dump, size_t size,
     return 0;
 }
 
-int
-pc98_video_install_font_dump(pc98_video_t *v, const uint8_t *dump, size_t size)
-{
-    return pc98_video_install_font_set(v, dump, size, NULL, 0);
-}
-
 /*
  * One decoder for both CG windows.
  *
