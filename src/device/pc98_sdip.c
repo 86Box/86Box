@@ -32,6 +32,8 @@ pc98_sdip_filename(pc98_model_t model)
 void
 pc98_switches_changed(pc98_mb_t *d)
 {
+    if (d->fdc)
+        pc98_fdc_set_switches(d->fdc, d->dsw3);
     if (d->lpt)
         pc98_lpt_set_switches(d->lpt, d->dsw1);
     if (d->mouse)
@@ -61,8 +63,6 @@ pc98_switches_changed(pc98_mb_t *d)
 static void
 pc98_sdip_translate(pc98_mb_t *d)
 {
-    const unsigned old_bank = pc98_fdc_selected_bank(d);
-
     if (d->model == PC98_MODEL_DA) {
         /* The DA decodes 841Eh/851Eh/861Eh as its three software-DIP
          * bytes and stores 881Eh/8B1Eh as two more.  It has no bank latch.
@@ -90,10 +90,6 @@ pc98_sdip_translate(pc98_mb_t *d)
         d->dsw3 = ((d->sdip[2] & 3u) ^ 1u) | (d->sdip[2] & 0x7cu);
     }
     pc98_switches_changed(d);
-    if (pc98_fdc_selected_bank(d) != old_bank) {
-        pc98_fdc_apply_core_route(d);
-        pc98_fdc_apply_dma_gate(d);
-    }
     if (d->video) {
         /* The DA setup table is explicit: SW2-8 ON = GDC 5 MHz, and the
          * factory byte 851Eh=8Ah has bit 7 set while the setup screen shows
@@ -313,7 +309,6 @@ pc98_switches_init(pc98_mb_t *d)
     if (d->model == PC98_MODEL_VX) {
         if (machine_get_config_int("floppy_fixed_ports"))
             d->dsw3 |= 1u;
-        d->floppy_startup_density = machine_get_config_int("floppy_startup_density");
     } else if (pc98_has(d->model, PC98_FEAT_EXT_IO)) {
         if (!pc98_sdip_load(d))
             pc98_sdip_translate(d);

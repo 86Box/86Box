@@ -20,7 +20,7 @@ lifecycle_insert(pc98_mb_t *b)
     drives[0].empty       = 0;
     fdd_do_seek(&drives[0], 0);
     select_bank(b, 1);
-    fdc_out(0x94, 0, b);
+    fdc_out(0x94, 0, b->fdc);
     for (unsigned i = 0; i < 1000000 && !fdd_is_ready(&drives[0]); i++)
         if (!tick(b))
             break;
@@ -39,10 +39,10 @@ lifecycle_begin(pc98_mb_t *b, uint8_t op)
     dma_count              = 0;
     command(b, 1, op == 0x4d ? format : rw, op == 0x4d ? sizeof(format) : sizeof(rw));
     /* Let the actual deferred command dispatch run, before decoder completion. */
-    for (unsigned i = 0; i < 1000 && timer_is_enabled(&b->fdc->timer); i++)
+    for (unsigned i = 0; i < 1000 && timer_is_enabled(&b->fdc->fdc->timer); i++)
         if (!tick(b))
             break;
-    CHECK((b->fdc->stat & 0xf0) != 0xd0);
+    CHECK((b->fdc->fdc->stat & 0xf0) != 0xd0);
 }
 
 static void
@@ -127,14 +127,14 @@ test_mid_execution_reset(void)
         setup(&b, f);
         lifecycle_insert(&b);
         lifecycle_begin(&b, ops[op]);
-        fdc_out(0x94, 0x80, &b);
+        fdc_out(0x94, 0x80, b.fdc);
         CHECK(f->stat == 0 && !drq[2] && !drq[3]);
         CHECK(!timer_is_enabled(&f->timer));
         CHECK(!drives[0].pending.pending && !drives[0].seek_in_progress);
         for (unsigned i = 0; i < 100; i++)
             tick(&b);
         CHECK(f->stat == 0 && !drq[2]);
-        fdc_out(0x94, 0, &b);
+        fdc_out(0x94, 0, b.fdc);
         fire(&f->timer);
         read_sector(&b);
         fdd_close(&drives[0]);
@@ -154,8 +154,8 @@ test_eject_boundaries(void)
     const uint8_t before = f->stat;
     fdd_close(&drives[0]);
     CHECK(f->stat == before && f->pnum == 1 && f->paramstogo == 0);
-    fdc_out(0x94, 0x80, &b);
-    fdc_out(0x94, 0, &b);
+    fdc_out(0x94, 0x80, b.fdc);
+    fdc_out(0x94, 0, b.fdc);
     fire(&f->timer);
     lifecycle_insert(&b);
     const uint8_t sense[] = { 0x04, 0 };
@@ -249,11 +249,11 @@ test_seek_reset(void)
         for (unsigned i = 0; i < (op ? 2 : 3); i++)
             fdc_write(5, seek[i], f);
         CHECK(drives[0].seek_in_progress);
-        fdc_out(0x94, 0x80, &b);
+        fdc_out(0x94, 0x80, b.fdc);
         CHECK(!timer_is_enabled(&drives[0].seek_timer));
         CHECK(!drives[0].seek_in_progress && !drives[0].pending.pending);
         CHECK(f->stat == 0);
-        fdc_out(0x94, 0, &b);
+        fdc_out(0x94, 0, b.fdc);
         fire(&f->timer);
         /* Reset cancels electronics, not the mechanism's head position. */
         drives[0].track = 0;

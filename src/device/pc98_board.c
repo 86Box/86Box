@@ -295,13 +295,8 @@ pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv)
      * orphaned a live DMA request and its media callback on a CPU-only reset. */
 
 #if PC98_LOG_ENABLED
-    /* F0h starts a new firmware pass without rebuilding the motherboard.
-     * Reset the bounded trace counters so a warm boot still captures the
-     * command and result phases which follow the reset. */
-    d->fdc_logged              = 0;
-    d->dma_logged              = 0;
-    d->firmware_memsize_logged = 0;
     pc98_dma_restart_trace(d->dma);
+    pc98_fdc_restart_trace(d->fdc);
 #endif
 
     /* F0h resets the CPU and returns the PC-98 address bus to its reset
@@ -397,8 +392,6 @@ pc98_install_io(pc98_mb_t *d)
 
     io_sethandler(0x64, 1, NULL, NULL, NULL, vrtc_clear_out, NULL, NULL, d);
 
-    pc98_fdc_install_io(d);
-
     io_sethandler(0xf0, 1, pc98_cpu_itf_in, NULL, NULL, pc98_cpu_reset_out, NULL, NULL, d);
 
     io_sethandler(0xf2, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
@@ -425,15 +418,12 @@ pc98_mb_reset(void *priv)
     nec_pc98_reset_board(d->chipset);
     pc9801_video_set_display_freq(d->video_dev, 0);
 
-    pc98_fdc_reset_route(d);
     d->nmi_ff = 0;
-    picintc((1u << 2) | (1u << 10) | (1u << 11));
+    picintc(1u << 2);
     /* Power-on state: both shutdown flags inactive, so the reset entry point
      * takes the cold-boot path instead of trying to resume through a stack
      * that does not exist yet. */
     d->sys_port_c = PC98_SYS_C_RESET;
-
-    pc98_fdc_reset_controller(d);
     pc98_ppi_reset(d);
 }
 
@@ -451,9 +441,6 @@ pc98_mb_close(void *priv)
     if (ram != NULL && phys_ip < (uint32_t) mem_size * 1024u)
         pc98_hexdump("CS:IP bytes", phys_ip, 16u);
 #endif
-    timer_disable(&d->seek_irq_timer[0]);
-    timer_disable(&d->seek_irq_timer[1]);
-    timer_disable(&d->ready_poll_timer);
     free(d);
 }
 

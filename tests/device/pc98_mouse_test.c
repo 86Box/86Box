@@ -87,16 +87,6 @@ serial_setup(UNUSED(serial_t *dev), UNUSED(uint16_t addr), UNUSED(uint8_t irq))
 {
 }
 
-void
-fdc_set_irq(UNUSED(fdc_t *fdc), UNUSED(int irq))
-{
-}
-
-void
-fdc_set_dma_ch(UNUSED(fdc_t *fdc), UNUSED(int dma_ch))
-{
-}
-
 int
 device_get_instance(void)
 {

@@ -30,8 +30,6 @@ pc98_mb_init(const device_t *info)
      * later generic serial setup pass: they would install AT decoders. */
     serial_set_next_inst(SERIAL_MAX);
 
-    pc98_fdc_init_timers(d);
-
     pc98_switches_init(d);
     pc98_ppi_init(d);
 
@@ -74,7 +72,7 @@ pc98_mb_init(const device_t *info)
 
     d->pit = (pc98_pit_t *) device_add_params(&pc98_pit_device, (void *) (uintptr_t) d->model);
     pc98_pit_set_serial(d->pit, d->serial);
-    pc98_fdc_init(d);
+    d->fdc = (pc98_fdc_t *) device_add_params(&pc98_fdc_interface_device, (void *) (uintptr_t) d->model);
     d->mouse = (pc98_mouse_t *) device_add_params(&mouse_pc98_device, (void *) (uintptr_t) d->model);
     pc98_switches_changed(d);
 

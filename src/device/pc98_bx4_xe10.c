@@ -254,7 +254,9 @@ pc98_mbcfg_out(uint16_t port, uint8_t val, void *priv)
     if (d->mbcfg_index == 0x91u)
         val &= (uint8_t) ~0x08u; /* bit 3: self-clearing 2nd CCU reset */
     d->mbcfg_regs[d->mbcfg_index] = val;
-    if (d->mbcfg_index == 0x81u)
+    if (d->mbcfg_index == 0x21u)
+        pc98_fdc_set_connected(d->fdc, val & 1u);
+    else if (d->mbcfg_index == 0x81u)
         pc98_serial_set_connected(d->serial, val & 1u);
     else if (d->mbcfg_index == 0x91u)
         pc98_ccu2_update(d);

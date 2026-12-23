@@ -7,7 +7,6 @@
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/timer.h>
-#include <86box/fdc.h>
 #include <86box/m_pc98.h>
 #include <86box/mem.h>
 #include <86box/nec_pc98.h>
@@ -38,12 +37,7 @@
 /* Power-on latch: both shutdown flags inactive, buzzer stopped. */
 #define PC98_SYS_C_RESET (PC98_SYS_C_SHUT0 | PC98_SYS_C_SHUT1 | PC98_SYS_C_BUZ)
 
-/* Depth of the buffered sense-interrupt queue: one entry per drive is what the
- * hardware can have outstanding, plus headroom for the post-reset reports. */
-#define PC98_FDC_SIS_QUEUE 8
-
 typedef struct pc98_mb_t {
-    pc98_dma_t    *dma;
     i8255_t        ppi_sys;
     uint8_t        ppi_quiet; /* suppress pin callbacks during reset */
     pc98_lpt_t    *lpt;
@@ -51,8 +45,9 @@ typedef struct pc98_mb_t {
     pc98_mouse_t  *mouse;
     pc98_serial_t *serial;
     pc98_pit_t    *pit;
+    pc98_dma_t    *dma;
+    pc98_fdc_t    *fdc;
 
-    fdc_t        *fdc;
     nec_pc98_t   *chipset;
     void         *video_dev;
     pc98_video_t *video;
@@ -68,68 +63,7 @@ typedef struct pc98_mb_t {
     /* 18F0h index / 18F2h data, see pc98_bx4_cfg_out(). */
     uint8_t       bx4_cfg_index;
     uint16_t      bx4_cfg[256];
-    uint8_t fdc_ctrl_1mb;
-    uint8_t fdc_ctrl_640;
-    uint8_t fry_640; /* 640KB interface FRY latch */
-    uint8_t fdc_mode;
-    uint8_t motor_1mb;
-    uint8_t motor_640;
-    uint8_t motor_on;
-    /* The generic 86Box uPD765 has one mutable IRQ/DMA route, while a PC-98
-     * exposes that one controller through two identities.  Media commands are
-     * asynchronous, so once one identity starts such a command its physical
-     * route must stay pinned until the result phase is drained.  Otherwise a
-     * later BEh/control/probe access through the other identity can move an
-     * in-flight CAh transfer from DMA3/IRQ10 to DMA2/IRQ11 (or vice versa). */
-    uint8_t  fdc_route_lock;
-    uint8_t  fdc_route_lock_bank; /* 0=640KB/CAh, 1=1MB/92h */
-    uint8_t  dmae_640;
-#if PC98_LOG_ENABLED
-    unsigned fdc_logged;
-    unsigned dma_logged;
-    int      firmware_memsize_logged;
-    uint8_t  fdc_xfer_ch;
-    uint8_t  fdc_xfer_pending;
-    uint32_t fdc_xfer_addr;
-#endif
-    /* The VM/VX exposes one physical uPD765 through two I/O identities, but
-     * the two identities terminate on different PIC inputs.  SEEK/RECALIBRATE
-     * completions therefore have to remember which bank issued them; a single
-     * shared queue/timer lets a later CAh command steal a 92h completion.
-     *
-     * Index 0 = 640KB (C8h/CAh/CCh, IRQ10)
-     * Index 1 = 1MB   (90h/92h/94h, IRQ11) */
-    uint8_t sis_q[2][PC98_FDC_SIS_QUEUE][2];
-    uint8_t sis_q_n[2];
-    uint8_t sis_res[2][2];
-    uint8_t sis_res_n[2];
-    uint8_t sis_res_i[2];
-
-    pc_timer_t seek_irq_timer[2];
-
-    uint8_t    ready_seen; /* READY per unit at the last poll */
-    pc_timer_t ready_poll_timer;
-
-    /* SEEK and RECALIBRATE are completed by the PC-98 board wrapper rather
-     * than by the generic 86Box FDC.  The generic core has only one pending
-     * seek interrupt slot; real uPD765 hardware can have one seek outstanding
-     * per drive.  Keeping the commands out of that single slot also prevents
-     * an asynchronous 92h seek completion from being delivered later on IRQ10
-     * after firmware has switched to the CAh identity. */
-    uint8_t    wrapper_seek_cmd;
-    uint8_t    wrapper_seek_need;
-    uint8_t    fdc_in_params;
-    uint8_t    fdc_cmd;
-    uint8_t    trace_cmd[10];
-    uint8_t    trace_cmd_n;
-#if PC98_LOG_ENABLED
-    uint8_t    trace_res[8];
-    uint8_t    trace_res_n;
-#endif
-    uint8_t    fdc_3mode_dev_sel;
-    uint8_t    fdc_3mode_144[2];
     uint8_t    dsw3;
-    uint8_t    floppy_startup_density;
     uint8_t    nmi_ff;
     uint8_t    ide_f1_phase;       /* 00F1h/00F0h two-read IDE presence F/F */
     uint8_t    mbcfg_index;        /* 0411h: motherboard configurator index */
@@ -147,10 +81,6 @@ typedef struct pc98_mb_t {
     uint8_t sys_port_c;
 } pc98_mb_t;
 
-#if PC98_LOG_ENABLED
-void pc98_hexdump(const char *tag, uint32_t addr, unsigned count);
-#endif
-
 /* pc98_board.c */
 void     pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv);
 void     pc98_install_io(pc98_mb_t *d);
@@ -159,16 +89,6 @@ void     pc98_install_io(pc98_mb_t *d);
 void     pc98_bx4_install_io(pc98_mb_t *d);
 void     pc98_bx4_reset(pc98_mb_t *d);
 void     pc98_bx4_close(const pc98_mb_t *d);
-
-/* fdc_pc98.c */
-unsigned pc98_fdc_selected_bank(const pc98_mb_t *d);
-void     pc98_fdc_apply_core_route(pc98_mb_t *d);
-void     pc98_fdc_apply_dma_gate(pc98_mb_t *d);
-void     pc98_fdc_install_io(pc98_mb_t *d);
-void     pc98_fdc_reset_route(pc98_mb_t *d);
-void     pc98_fdc_reset_controller(pc98_mb_t *d);
-void     pc98_fdc_init_timers(pc98_mb_t *d);
-void     pc98_fdc_init(pc98_mb_t *d);
 
 /* pc98_ppi.c */
 void     pc98_system_ppi_install_io(pc98_mb_t *d);
