@@ -1312,12 +1312,6 @@ pc9801_video_get_core(void *priv)
     return priv ? &((pc98_86box_t *) priv)->core : NULL;
 }
 
-pc98_model_t
-pc9801_video_get_model(void *priv)
-{
-    return priv ? ((pc98_86box_t *) priv)->core.model : PC98_MODEL_VX;
-}
-
 static const device_config_t pc98_video_config[] = {
     { .name        = "linear_line_doubling",
       .description = "Linear interpolation (200-line graphics)",

@@ -1156,6 +1156,12 @@ nec_pc98_get_video(const nec_pc98_t *d)
     return d->video_dev;
 }
 
+pc98_model_t
+nec_pc98_get_model(const nec_pc98_t *d)
+{
+    return d->model;
+}
+
 /* Called from the board's reset, once its registers are back to their
  * power-on values. */
 void

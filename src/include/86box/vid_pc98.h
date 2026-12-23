@@ -213,7 +213,6 @@ extern const device_t pc9801da_video_device;
 extern uint8_t       *pc9801_video_load_font_rom(void);
 extern int            pc9801_video_firmware_available_for_model(pc98_model_t model);
 pc98_video_t         *pc9801_video_get_core(void *priv);
-pc98_model_t          pc9801_video_get_model(void *priv);
 /* Save changed Ap2 memory switches after SETUP/reset. Returns 1 if there were
  * any, 0 if there was nothing to save. */
 int  pc9801_video_memsw_commit(void *priv);

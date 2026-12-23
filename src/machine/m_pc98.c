@@ -43,7 +43,7 @@ pc98_mb_init(const device_t *info)
     d->chipset   = (nec_pc98_t *) info->local;
     d->video_dev = nec_pc98_get_video(d->chipset);
     d->video     = pc9801_video_get_core(d->video_dev);
-    d->model     = pc9801_video_get_model(d->video_dev);
+    d->model     = nec_pc98_get_model(d->chipset);
     pc98_switches_init(d);
     pc98_ppi_init(d);
 
