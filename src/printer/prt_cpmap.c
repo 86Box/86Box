@@ -303,7 +303,7 @@ static const struct {
     { 864, cp864Map },
     { 865, cp865Map },
     { 866, cp866Map },
-    { -1,  NULL     }
+    { 0,   NULL     }
   // clang-format on
 };
 

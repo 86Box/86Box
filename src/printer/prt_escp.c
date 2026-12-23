@@ -304,7 +304,7 @@ typedef struct escp_t {
 } escp_t;
 
 /* Codepage table, needed for ESC t ( */
-static const uint16_t codepages[15] = {
+static const uint16_t codepages[] = {
     0, 437, 932, 850, 851, 853, 855, 860,
     863, 865, 852, 857, 862, 864, 866
 };
@@ -1459,7 +1459,7 @@ process_char(escp_t *dev, uint8_t ch)
                     dev->esc_pending = 0x101;
                     break;
                 }
-            case 0x0228: // Assign character table (ESC (t)
+            case 0x0274: // Assign character table (ESC (t)
                 dev->esc_parms_req = 5;
                 break;
 
@@ -2026,9 +2026,8 @@ process_char(escp_t *dev, uint8_t ch)
                 break;
 
             /* Extended ESC ( <x> commands */
-            case 0x0228: /* assign character table (ESC (t) */
-            case 0x0274:
-                if (dev->esc_parms[2] < 4 && dev->esc_parms[3] < 16) {
+            case 0x0274: /* assign character table (ESC (t) */
+                if (dev->esc_parms[2] < 4 && dev->esc_parms[3] < (sizeof(codepages) / sizeof(codepages[0]))) {
                     dev->char_tables[dev->esc_parms[2]] = codepages[dev->esc_parms[3]];
                     if (dev->esc_parms[2] == dev->curr_char_table)
                         init_codepage(dev, dev->char_tables[dev->curr_char_table]);
