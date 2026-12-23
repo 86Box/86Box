@@ -3,7 +3,7 @@
  *
  * This file carries the per-machine configuration tables, the public device
  * descriptors and the machine entry points. The shared motherboard
- * implementation lives in m_pc98.c.
+ * initialization lives in m_pc98.c.
  */
 #include <stdint.h>
 #include <86box/86box.h>
@@ -385,7 +385,7 @@ static const device_t pc9821xe10_motherboard_device = {
 };
 
 /* Whether PC-98 machine m has a keyboard with host-driven NUM, CAPS and
- * KANA LEDs: only the 486 boards answer the 9Dh LED command (m_pc98.c). */
+ * KANA LEDs: only the 486 boards answer the 9Dh LED command (keyboard_pc98x1.c). */
 int
 machine_pc98_has_kbd_leds(int m)
 {
@@ -394,7 +394,7 @@ machine_pc98_has_kbd_leds(int m)
 }
 
 /* Whether PC-98 machine m keeps its DIP switches in software, set in a setup
- * menu that the firmware enters when HELP is held at power-on (m_pc98.c). */
+ * menu that the firmware enters when HELP is held at power-on (pc98_board.c). */
 int
 machine_pc98_has_setup_menu(int m)
 {

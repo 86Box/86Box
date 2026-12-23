@@ -26,8 +26,7 @@ target_compile_features(${target} PRIVATE c_std_11)
 if(NOT WIN32)
     target_link_libraries(${target} PRIVATE m)
 endif()
-# The harness includes the production motherboard, which also contains machine
-# registration. Eliminate its unused host/device setup before linking adapters.
+# Discard unused device setup before linking the host adapters.
 enable_test_ipo(${target})
 target_compile_definitions(${target} PRIVATE DISABLE_FDD_AUDIO
     "$<$<CONFIG:Release>:RELEASE_BUILD>")

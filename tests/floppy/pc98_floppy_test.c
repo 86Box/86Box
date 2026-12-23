@@ -7,7 +7,7 @@
 #    define PC98_FDD_SOURCE "../../src/floppy/fdd.c"
 #endif
 #ifndef PC98_BOARD_SOURCE
-#    define PC98_BOARD_SOURCE "../../src/machine/m_pc98.c"
+#    define PC98_BOARD_SOURCE "../pc98_board_test.h"
 #endif
 #include <stdint.h>
 #include <fcntl.h>

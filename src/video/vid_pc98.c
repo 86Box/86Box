@@ -1543,7 +1543,7 @@ pc98_init(const device_t *info)
     d->core.owns_ipl = 0;
 
     /* The Ap2 maps its CG backup RAM with SDIP 8E1Eh bit 2, the BX4 with
-     * 18F2h index 17h bit 0 (both in m_pc98.c). */
+     * 18F2h index 17h bit 0 (both in pc98_board.c). */
     if (pc98_backup_ram_file(d->core.model)) {
         FILE *f = nvr_fopen((char *) pc98_backup_ram_file(d->core.model), "rb");
         if (!f || fread(d->backup_ram, 1, sizeof(d->backup_ram), f) != sizeof(d->backup_ram))
