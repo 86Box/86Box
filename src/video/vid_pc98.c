@@ -964,38 +964,34 @@ pc9821ap2_available(void)
 static int
 pc9821an_available(void)
 {
-    return pc9821an_ipl_available() && pc98_rom_has_size(PC98_FONT_PATH, PC98_FONT_DUMP_SIZE) && pc98_rom_has_size(PC98_KANJI_X01_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X02_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X03_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X04_PATH, 0x8000u);
+    return pc9801_video_firmware_available_for_model(PC98_MODEL_AN);
 }
 
-/* The A-Mate family's memory-switch NVR file. */
+/* The memory-switch file of a machine with PC98_FEAT_MEMSW_NVR. */
 static const char *
-pc98_ap2_memsw_file(void)
+pc98_own_memsw_file(pc98_model_t model)
 {
-    return (pc98_board_variant == PC98_VARIANT_AN) ? PC9821AN_MEMSW_FILE : PC9821AP2_MEMSW_FILE;
-}
-
-static int
-pc98_fonts_available(void)
-{
-    return pc98_rom_has_size(PC98_FONT_PATH, PC98_FONT_DUMP_SIZE) && pc98_rom_has_size(PC98_KANJI_X01_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X02_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X03_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X04_PATH, 0x8000u);
+    return (model == PC98_MODEL_AN) ? PC9821AN_MEMSW_FILE : PC9821AP2_MEMSW_FILE;
 }
 
 /* The BX4 and the Xe10 share one ROM set. */
 static int
 pc98_bx4_available(void)
 {
-    return pc98_bx4_banks_available() && pc98_fonts_available();
+    return pc9801_video_firmware_available_for_model(PC98_MODEL_BX4);
 }
 
 /* The NVR file of a model's battery-backed CG backup RAM, or NULL. */
 static const char *
 pc98_backup_ram_file(pc98_model_t model)
 {
-    if (model == PC98_MODEL_AP2)
-        return (pc98_board_variant == PC98_VARIANT_AN) ? PC9821AN_BACKUP_RAM_FILE : PC9821AP2_BACKUP_RAM_FILE;
-    if (model == PC98_MODEL_BX4)
-        return (pc98_board_variant == PC98_VARIANT_XE10) ? PC9821XE10_BACKUP_RAM_FILE : PC9801BX4_BACKUP_RAM_FILE;
-    return NULL;
+    switch (model) {
+        case PC98_MODEL_AP2:  return PC9821AP2_BACKUP_RAM_FILE;
+        case PC98_MODEL_AN:   return PC9821AN_BACKUP_RAM_FILE;
+        case PC98_MODEL_BX4:  return PC9801BX4_BACKUP_RAM_FILE;
+        case PC98_MODEL_XE10: return PC9821XE10_BACKUP_RAM_FILE;
+        default:              return NULL;
+    }
 }
 
 static void
@@ -1054,7 +1050,7 @@ pc98_memsw_load(pc98_86box_t *d)
     d->memsw_dirty = 0;
     if (pc98_has(d->core.model, PC98_FEAT_MEMSW_NVR)) {
         uint8_t memsw[sizeof(d->core.memsw)];
-        FILE   *f = nvr_fopen((char *) pc98_ap2_memsw_file(), "rb");
+        FILE   *f = nvr_fopen((char *) pc98_own_memsw_file(d->core.model), "rb");
 
         if (!f)
             return;
@@ -1077,7 +1073,7 @@ static int
 pc98_memsw_save(pc98_86box_t *d)
 {
     if (pc98_has(d->core.model, PC98_FEAT_MEMSW_NVR)) {
-        FILE *f = nvr_fopen((char *) pc98_ap2_memsw_file(), "wb");
+        FILE *f = nvr_fopen((char *) pc98_own_memsw_file(d->core.model), "wb");
 
         if (!f)
             return 0;
@@ -1378,7 +1374,7 @@ const device_t pc9821an_video_device = {
     .name          = "NEC PC-9821 dual GDC + GRCG/EGC/PEGC",
     .internal_name = "pc9821an_video",
     .flags         = DEVICE_ONBOARD,
-    .local         = PC98_MODEL_AP2,
+    .local         = PC98_MODEL_AN,
     .init          = pc98_init,
     .close         = pc98_close,
     .reset         = pc98_reset,
@@ -1420,7 +1416,7 @@ const device_t pc9821xe10_video_device = {
     .name          = "NEC PC-9821Xe10 graphics",
     .internal_name = "pc9821xe10_video",
     .flags         = DEVICE_ONBOARD,
-    .local         = PC98_MODEL_BX4,
+    .local         = PC98_MODEL_XE10,
     .init          = pc98_init,
     .close         = pc98_close,
     .reset         = pc98_reset,

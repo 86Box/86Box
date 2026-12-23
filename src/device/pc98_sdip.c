@@ -17,10 +17,12 @@ static char *
 pc98_sdip_filename(pc98_model_t model)
 {
     switch (model) {
-        case PC98_MODEL_BX4: return (pc98_board_variant == PC98_VARIANT_XE10) ? "pc9821xe10.sdip" : "pc9801bx4.sdip";
-        case PC98_MODEL_DA:  return "pc9801da.sdip";
-        case PC98_MODEL_AP2: return (pc98_board_variant == PC98_VARIANT_AN) ? "pc9821an.sdip" : "pc9821ap2.sdip";
-        default:            return "pc9801vx.sdip";
+        case PC98_MODEL_DA:   return "pc9801da.sdip";
+        case PC98_MODEL_AP2:  return "pc9821ap2.sdip";
+        case PC98_MODEL_AN:   return "pc9821an.sdip";
+        case PC98_MODEL_BX4:  return "pc9801bx4.sdip";
+        case PC98_MODEL_XE10: return "pc9821xe10.sdip";
+        default:              return "pc9801vx.sdip";
     }
 }
 

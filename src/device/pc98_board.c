@@ -367,7 +367,7 @@ pc98_cpu_itf_in(uint16_t port, void *priv)
      * PC-9821Xe10's byte as 89h with both banks fitted, A9h, C9h and E9h
      * without the first, the second or either. */
     if (pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD)) {
-        uint8_t val = (pc98_board_variant == PC98_VARIANT_XE10) ? 0x89 : 0x00;
+        uint8_t val = (d->model == PC98_MODEL_XE10) ? 0x89 : 0x00;
         if (!pc98_onboard_ide_present(0))
             val |= 0x20;
         if (!pc98_onboard_ide_present(1))
@@ -383,8 +383,7 @@ pc98_cpu_itf_in(uint16_t port, void *priv)
 
     /* The An ITF (F800:1D6B, 332A) tests bit 5 before copying and
      * enabling the IDE BIOS. It only probes the primary bank. */
-    if ((d->model == PC98_MODEL_AP2) && (pc98_board_variant == PC98_VARIANT_AN) &&
-        !pc98_onboard_ide_present(0))
+    if ((d->model == PC98_MODEL_AN) && !pc98_onboard_ide_present(0))
         return 0x60;
 
     return 0x40;

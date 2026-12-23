@@ -396,7 +396,6 @@ pc9801_video_set_display_freq(void *priv, uint8_t freq)
     (void) priv;
     (void) freq;
 }
-pc98_board_variant_t pc98_board_variant = PC98_VARIANT_BX4;
 hard_disk_t          hdd[HDD_SLOTS];   /* no disks or drives configured */
 cdrom_t              cdrom[CDROM_NUM];
 static int cg_backup_line = -1;
@@ -2076,13 +2075,13 @@ test_bx4_reset_latches(void)
      * the Xe10 values are the MiSTer core's measurements. */
     CHECK(io_in(0xf0) == 0x60);
     CHECK(io_in(0x63d) == 0xbd);
-    pc98_board_variant = PC98_VARIANT_XE10;
+    b.model = PC98_MODEL_XE10;
     CHECK(io_in(0xf0) == 0xe9);
     com_ports[3].enabled = 1;
     CHECK(io_in(0x63d) == 0xec);
     com_ports[3].enabled = 0;
     CHECK(io_in(0x63d) == 0xac); /* CCU2 absent: bit 6 clear. */
-    pc98_board_variant = PC98_VARIANT_BX4;
+    b.model = PC98_MODEL_BX4;
 
     /* 063Fh latches from the measured 6Ch; 063Eh reads FEh. */
     CHECK(io_in(0x63f) == 0x6c && io_in(0x63e) == 0xfe);
@@ -2375,8 +2374,11 @@ test_model_cpu_ports(void)
     b.model = PC98_MODEL_AP2;
     install_board_io(&b);
     CHECK(io_in(0xf0) == 0x40);
+    b.model = PC98_MODEL_AN;
+    install_board_io(&b);
+    CHECK(io_in(0xf0) == 0x60); /* No drive on the primary IDE bank. */
 
-    for (unsigned model = PC98_MODEL_VX; model <= PC98_MODEL_DA; model++) {
+    for (unsigned model = PC98_MODEL_VX; model <= PC98_MODEL_XE10; model++) {
         b.model = model;
         install_board_io(&b);
         CHECK((io_slots[0xf6].in != NULL) == (model != PC98_MODEL_VX));

@@ -2,10 +2,10 @@
 
 The `pc9821an` profile runs NEC's PC-9821An firmware from the user's supplied
 ROM banks. It is an experimental development target, not complete emulation
-of the machine. In 86Box the An is a member of the A-Mate board family
-(`PC98_MODEL_AP2`) with its own board variant (`PC98_VARIANT_AN`), which its
-machine init selects before the board is built: it shares the PC-9821Ap2's
-board model and differs where the An's firmware or hardware is known to.
+of the machine. In 86Box the An has its own ID (`PC98_MODEL_AN`) and shares
+the PC-9821Ap2's hardware features (`pc98_features()` in `pc98_rom.h`), plus
+the DRAM decoding of the BX4 and Xe10. It differs further where its firmware
+or hardware is known to.
 
 This document records everything found about the An while bringing it up,
 including what is not modelled and why. Where a statement is an inference
@@ -206,7 +206,7 @@ matter for emulation.
 | | |
 |---|---|
 | Machine | `pc9821an`, "[C-BUS] NEC PC-9821An", `MACHINE_TYPE_SOCKET5`, 4-128 MiB in 4 MiB steps |
-| Board | Ap2 model (`PC98_MODEL_AP2`, `PC98_VARIANT_AN`), own motherboard, video and cache devices |
+| Board | `PC98_MODEL_AN` (the Ap2's features plus DRAM decoding), own motherboard, video and cache devices |
 | ROM files | `roms/machines/pc9821an/PC98BANK0-7.BIN` (getitf98 V3.26 writes them as `BANK0-7.BIN`; rename them), each exactly 32,768 bytes; all eight required, no fallback to Ap2 firmware |
 | NVR files | `pc9821an.sdip`, `pc9821an_sram.nvr`, `pc9821an_memsw.nvr` |
 | CPUs | Pentium (P54C) 90, 120 and 150, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90, PR120 and PR150, Cyrix 6x86 PR150+; re-clocked to 60 MHz: Pentium 200, WinChip 2A 233, Cyrix MII PR300, AMD K6-2 333/66 (`cpu_is_eligible()`, `machine_pc98_cpu_board_speed()`) |

@@ -324,8 +324,9 @@ mem_set_access(uint8_t bitmap, int mode, uint32_t base, uint32_t size, uint16_t 
 }
 
 int
-pc98_has_ccu2(void)
+pc98_has_ccu2(pc98_model_t model)
 {
+    (void) model;
     return 0;
 }
 
@@ -424,15 +425,13 @@ test_ide_bios_window(void)
     bios[10] = 0xaa;
     bios[11] = 0x01;
 
-    const pc98_board_variant_t saved = pc98_board_variant;
     nec_pc98_t *d = calloc(1, sizeof(*d));
     if (!d)
         abort();
-    d->model          = PC98_MODEL_AP2;
+    d->model          = PC98_MODEL_AN;
     d->firmware_banks = banks;
 
     video_bus_reset();
-    pc98_board_variant = PC98_VARIANT_AN;
     pc98_install_ide_bios(d);
     CHECK(!mapping_at(0xd8000));
     io_out(0x053d, 0x10); /* Copy the ROM during POST. */
@@ -448,11 +447,10 @@ test_ide_bios_window(void)
     CHECK(io_in(0x053d) == 0 && !mapping_at(0xd8000));
 
     video_bus_reset();
-    pc98_board_variant = PC98_VARIANT_AP2;
+    d->model = PC98_MODEL_AP2;
     pc98_install_ide_bios(d);
     CHECK(!io_slots[0x053d].out);
     CHECK(bus_readw(0xd8009) == 0xaa55);
-    pc98_board_variant = saved;
     video_bus_reset();
     free(d);
 }
@@ -1112,7 +1110,6 @@ test_vram_stock_waits_and_upgrades(void)
 static void
 test_amate_firmware(void)
 {
-    pc98_board_variant = PC98_VARIANT_AN;
     ap2_roms = 1;
     CHECK(pc9821ap2_video_device.available());
     CHECK(!pc9821an_video_device.available());
@@ -1126,7 +1123,6 @@ test_amate_firmware(void)
         CHECK(chipset->ipl[0x10000] == (uint8_t) (14 * 31));
         close_video(&pc9821an_video_device, d);
     }
-    pc98_board_variant = PC98_VARIANT_AP2;
     CHECK(!pc9821ap2_video_device.available());
     CHECK(pc9821an_video_device.available());
 }
@@ -1576,30 +1572,22 @@ test_board_memory_ports(void)
 static void
 test_onboard_gd5430(void)
 {
-    static const struct {
-        const device_t      *video;
-        pc98_board_variant_t variant;
-    } boards[] = {
-        { &pc9801bx4_video_device,  PC98_VARIANT_BX4  },
-        { &pc9821xe10_video_device, PC98_VARIANT_XE10 }
-    };
+    static const device_t *const boards[] = { &pc9801bx4_video_device, &pc9821xe10_video_device };
 
     for (unsigned b = 0; b < 2; b++) {
         for (unsigned n = 0; n < 4; n++) {
-            pc98_board_variant = boards[b].variant;
-            gd5430_option      = n & 1;
-            pc98_wab_enabled   = n >> 1;
-            gd5430_added       = 0;
-            pc98_86box_t *d = open_video(boards[b].video);
+            gd5430_option    = n & 1;
+            pc98_wab_enabled = n >> 1;
+            gd5430_added     = 0;
+            pc98_86box_t *d = open_video(boards[b]);
             CHECK(gd5430_added == (n == 1));
             if (d)
-                close_video(boards[b].video, d);
+                close_video(boards[b], d);
         }
-        CHECK(boards[b].video->config == pc9801bx4_video_device.config);
+        CHECK(boards[b]->config == pc9801bx4_video_device.config);
     }
-    pc98_board_variant = PC98_VARIANT_BX4;
-    gd5430_option      = 0;
-    pc98_wab_enabled   = 0;
+    gd5430_option    = 0;
+    pc98_wab_enabled = 0;
 }
 
 int

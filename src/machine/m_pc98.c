@@ -71,7 +71,7 @@ pc98_mb_init(const device_t *info)
      * sound uses INT1 (MiSTer PC-9821 core, docs/bios-setup.md, BANK3@206Fh).
      * The BX4's strap hides it, so the BX4 has none, and so does the Xe10's
      * when COM4 is disabled (pc98_bx4_strap_in()). */
-    if (pc98_has(d->model, PC98_FEAT_MBCFG) && pc98_has_ccu2()) {
+    if (pc98_has(d->model, PC98_FEAT_MBCFG) && pc98_has_ccu2(d->model)) {
         serial_set_next_inst(3); /* the COM4 slot, not the 8251's COM1 */
         d->ccu2 = device_add_inst(&ns16550_device, 4); /* pc98_mb_reset() maps it */
     }

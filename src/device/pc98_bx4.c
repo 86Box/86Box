@@ -126,19 +126,20 @@ pc98_bx4_063x_out(uint16_t port, uint8_t val, void *priv)
 
 /* The PC-9821Xe10's 2nd CCU is the COM4 slot. */
 int
-pc98_has_ccu2(void)
+pc98_has_ccu2(pc98_model_t model)
 {
-    return (pc98_board_variant == PC98_VARIANT_XE10) && com_ports[3].enabled;
+    return (model == PC98_MODEL_XE10) && com_ports[3].enabled;
 }
 
 static uint8_t
 pc98_bx4_strap_in(uint16_t port, void *priv)
 {
+    const pc98_mb_t *d = (const pc98_mb_t *) priv;
+
     (void) port;
-    (void) priv;
-    if (pc98_board_variant != PC98_VARIANT_XE10)
+    if (d->model != PC98_MODEL_XE10)
         return PC98_BX4_STRAP;
-    return pc98_has_ccu2() ? PC98_XE10_STRAP : (PC98_XE10_STRAP & (uint8_t) ~PC98_STRAP_CCU2);
+    return pc98_has_ccu2(d->model) ? PC98_XE10_STRAP : (PC98_XE10_STRAP & (uint8_t) ~PC98_STRAP_CCU2);
 }
 
 /* BX4 18F0h (index) / 18F2h (data), 16-bit registers.  There is no NEC
@@ -353,7 +354,7 @@ pc98_bx4_reset(pc98_mb_t *d)
     d->mbcfg_regs[0x31] = 0x01;
     d->mbcfg_regs[0x81] = 0x01;
     d->mbcfg_regs[0x82] = 0x01;
-    d->mbcfg_regs[0x91] = (pc98_board_variant == PC98_VARIANT_XE10) ? 0x01u : 0x00u;
+    d->mbcfg_regs[0x91] = (d->model == PC98_MODEL_XE10) ? 0x01u : 0x00u;
     d->mbcfg_regs[0x92] = 0x02;
     d->mbcfg_regs[0xa1] = 0x01;
     d->mbcfg_regs[0xa2] = 0x01;

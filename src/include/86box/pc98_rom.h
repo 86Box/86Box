@@ -34,10 +34,12 @@ extern "C" {
 #define PC98_ROM_PATH_MAX 512
 
 typedef enum pc98_model_t {
-    PC98_MODEL_VX  = 0,
-    PC98_MODEL_BX4 = 1,
-    PC98_MODEL_DA  = 2,
-    PC98_MODEL_AP2 = 3
+    PC98_MODEL_VX   = 0,
+    PC98_MODEL_BX4  = 1,
+    PC98_MODEL_DA   = 2,
+    PC98_MODEL_AP2  = 3,
+    PC98_MODEL_AN   = 4,
+    PC98_MODEL_XE10 = 5
 } pc98_model_t;
 
 /* What a machine's board has.  Ask about the hardware with pc98_has(), and
@@ -57,7 +59,8 @@ enum {
                                          * RS-232C and printer ports that it lists */
     PC98_FEAT_BIOS_SHADOW    = 1 << 8,  /* BIOS shadow RAM and flash windows, 0461h/063Ch */
     PC98_FEAT_KBD_119        = 1 << 9,  /* PC-9801-119 keyboard */
-    PC98_FEAT_BX4_XE10_BOARD = 1 << 10  /* registers seen only on the PC-9801BX4 and PC-9821Xe10
+    PC98_FEAT_SIMM           = 1 << 10, /* DRAM row registers, sized by the ITF */
+    PC98_FEAT_BX4_XE10_BOARD = 1 << 11  /* registers seen only on the PC-9801BX4 and PC-9821Xe10
                                          * board (pc98_bx4.c), and its power-on values */
 };
 
@@ -68,9 +71,14 @@ pc98_features(pc98_model_t model)
         case PC98_MODEL_AP2:
             return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_ONBOARD_86 | PC98_FEAT_S3 |
                    PC98_FEAT_SDIP_CG | PC98_FEAT_MEMSW_NVR;
+        case PC98_MODEL_AN:
+            return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_ONBOARD_86 | PC98_FEAT_S3 |
+                   PC98_FEAT_SDIP_CG | PC98_FEAT_MEMSW_NVR | PC98_FEAT_SIMM;
         case PC98_MODEL_BX4:
+        case PC98_MODEL_XE10:
             return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_GD5430 | PC98_FEAT_MBCFG |
-                   PC98_FEAT_BIOS_SHADOW | PC98_FEAT_KBD_119 | PC98_FEAT_BX4_XE10_BOARD;
+                   PC98_FEAT_BIOS_SHADOW | PC98_FEAT_KBD_119 | PC98_FEAT_SIMM |
+                   PC98_FEAT_BX4_XE10_BOARD;
         default:
             return 0;
     }
@@ -81,20 +89,6 @@ pc98_has(pc98_model_t model, int feature)
 {
     return (pc98_features(model) & feature) != 0;
 }
-
-/* The machine within a board family, which every machine's init selects
- * before the board is built.  PC98_MODEL_BX4 is the board family of the
- * PC-9801BX4 firmware, which NEC also used on the PC-9821Xe10; both load the
- * same ROM set.  PC98_MODEL_AP2 is the A-Mate family: the PC-9821Ap2 and the
- * PC-9821An, which load their own flash images. */
-typedef enum pc98_board_variant_t {
-    PC98_VARIANT_BX4  = 0,
-    PC98_VARIANT_XE10 = 1,
-    PC98_VARIANT_AP2  = 2,
-    PC98_VARIANT_AN   = 3
-} pc98_board_variant_t;
-
-extern pc98_board_variant_t pc98_board_variant;
 
 #define PC98_IPL_WINDOW_SIZE 0x18000u
 #define PC98_IPL_REGION_SIZE 0x30000u
@@ -118,11 +112,8 @@ int      pc98_rom_has_size(const char *path, size_t bytes);
 int      pc98_ipl_available(void);
 uint8_t *pc98_ipl_load(void);
 uint32_t pc98_ipl_window_offset(uint32_t addr);
-/* Logical banks 0-7 of the Ap2's 512 KiB phd0104.rom, as for the BX4, or of
- * the An's getitf98 set when pc98_board_variant is PC98_VARIANT_AN. */
+/* Logical banks 0-7 of the Ap2's 512 KiB phd0104.rom, as for the BX4. */
 uint8_t *pc9821ap2_banks_load(void);
-/* Whether the An's firmware is present, whatever machine is selected. */
-int      pc9821an_ipl_available(void);
 
 /*
  * candidates is a NULL-terminated list of relative paths, most preferred
