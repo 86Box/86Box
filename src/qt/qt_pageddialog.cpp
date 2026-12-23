@@ -153,7 +153,7 @@ PagedDialog::showEvent(QShowEvent *event)
 {
     if (!sized) {
         updatePageSizes();
-        resize(minimumSizeHint().expandedTo(defaultSize));
+        setFixedSize(minimumSizeHint().expandedTo(defaultSize));
         sized = true;
     }
     QDialog::showEvent(event);
@@ -176,5 +176,5 @@ PagedDialog::growToFitPages()
     }
     layout()->invalidate();
     layout()->activate();
-    resize(size().expandedTo(minimumSizeHint()));
+    setFixedSize(size().expandedTo(minimumSizeHint()));
 }

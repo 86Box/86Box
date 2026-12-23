@@ -24,8 +24,7 @@ public:
     };
 
 protected:
-    /* The dialog opens at the size its pages need, but no smaller than the
-       size given, and can be resized. */
+    /* Fixed size: fits every page, at least defaultSize. */
     PagedDialog(const QString &title, const QSize &defaultSize, const QVector<Page> &pages,
                 QWidget *parent = nullptr);
     ~PagedDialog() override;
