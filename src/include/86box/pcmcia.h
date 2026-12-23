@@ -143,6 +143,12 @@ extern int         pcmcia_card_get_from_internal_name(const char *s);
 extern int         pcmcia_card_has_config(int card);
 extern int         pcmcia_card_is_network(int card);
 extern int         pcmcia_card_is_scsi(int card);
+extern int         pcmcia_card_is_cardbus(int card);   /* a 32-bit card */
+/* Socket s can take a CardBus card: a CardBus controller (the PCI1131) owns it.
+   The 16-bit-only controllers' sockets cannot. */
+extern int         pcmcia_socket_is_cardbus(int socket);
+/* Card type `card` can go in socket s: any card in a CardBus socket, 16-bit cards only elsewhere. */
+extern int         pcmcia_card_fits_socket(int card, int socket);
 extern int         pcmcia_card_is_cf(int card);
 
 /* CompactFlash media settings and hot-plug requests. */

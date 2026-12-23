@@ -113,6 +113,7 @@ static const struct {
     const device_t *dev;
     int             network;
     int             scsi;    /* a SCSI host adapter: takes its socket's bus */
+    int             cardbus; /* a 32-bit card: only a CardBus controller's sockets take it */
 } cards[] = {
     // clang-format off
     { &device_none,             0, 0 },
@@ -120,7 +121,7 @@ static const struct {
     { &te100pc16_device,        1, 0 },
     { &apa1460_device,          0, 1 },
     { &pccard_cf_device,        0, 0 },
-    { &rtl8139c_plus_cardbus_device, 1, 0 },
+    { &rtl8139c_plus_cardbus_device, 1, 0, 1 },
     { NULL,                     0, 0 }
     // clang-format on
 };
@@ -278,6 +279,9 @@ slots_init(UNUSED(const device_t *info))
             pcmcia_scsi_bus(s);
     }
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
+        /* A saved CardBus card for a socket that cannot take one (the dock was taken off): empty. */
+        if ((s < slots_sockets) && !pcmcia_card_fits_socket(pcmcia_card_type[s], s))
+            pcmcia_card_type[s] = 0;
         want_pending[s] = 0;
         target_type[s]  = pcmcia_card_type[s];
         pcmcia_cf_get_image(s, target_image[s], sizeof(target_image[s]), &target_wp[s]);
@@ -398,6 +402,8 @@ pcmcia_request_card(int s, int type)
 {
     if ((s < 0) || (s >= PCMCIA_SOCKETS) || (type < 0) || (type >= pcmcia_card_count()))
         return;
+    if (!pcmcia_card_fits_socket(type, s))
+        return;   /* a CardBus card in a socket that is 16-bit only: not there */
     thread_wait_mutex(slots_mutex);
     if (!pcmcia_card_is_cf(type)) {
         cf_image[s][0] = '\0';
@@ -509,6 +515,18 @@ int
 pcmcia_card_is_scsi(int card)
 {
     return (card > 0) && (card < pcmcia_card_count()) && cards[card].scsi;
+}
+
+int
+pcmcia_card_is_cardbus(int card)
+{
+    return (card > 0) && (card < pcmcia_card_count()) && cards[card].cardbus;
+}
+
+int
+pcmcia_card_fits_socket(int card, int socket)
+{
+    return !pcmcia_card_is_cardbus(card) || pcmcia_socket_is_cardbus(socket);
 }
 
 int

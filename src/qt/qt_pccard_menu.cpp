@@ -83,7 +83,7 @@ PcCardMenu::buildMenu()
         auto         *grp = new QActionGroup(sub);
 
         for (int t = 0; t < pcmcia_card_count(); t++) {
-            if (pcmcia_card_is_cf(t))
+            if (pcmcia_card_is_cf(t) || !pcmcia_card_fits_socket(t, s))
                 continue;
             QAction *a = sub->addAction((t == 0) ? tr("Empty (take the card out)") : QString::fromUtf8(pcmcia_card_get_name(t)));
             a->setCheckable(true);

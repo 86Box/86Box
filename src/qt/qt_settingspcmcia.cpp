@@ -125,6 +125,9 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
             /* A CompactFlash card is inserted with its image from the status bar. */
             if (pcmcia_card_is_cf(card.id) && (card.id != pcmcia_card_type[s]))
                 continue;
+            /* A CardBus card goes only in a socket a CardBus controller owns. */
+            if (!pcmcia_card_fits_socket(card.id, s) && (card.id != pcmcia_card_type[s]))
+                continue;
             k.card->addItem(card.name, card.id);
         }
         k.card->setCurrentIndex(k.card->findData(pcmcia_card_type[s]));

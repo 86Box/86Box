@@ -423,6 +423,14 @@ cardbus_insert(int socket, const cardbus_card_t *card)
         pci1131_cb_set(dev, s);
 }
 
+int
+pcmcia_socket_is_cardbus(int socket)
+{
+    int s;
+
+    return pci1131_owner(socket, &s) != NULL;
+}
+
 void
 cardbus_card_irq(int socket, int level)
 {

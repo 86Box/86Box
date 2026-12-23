@@ -3414,6 +3414,8 @@ handle_request(char *line)
             const int type = pcmcia_card_get_from_internal_name(argv[3]);
             if (type <= 0)
                 respond_error("unknown card");
+            else if (!pcmcia_card_fits_socket(type, s))
+                respond_error("a CardBus card needs a CardBus socket (c or d, docked)");
             else {
                 pcmcia_request_card(s, type);
                 respond_ok_time();
