@@ -64,14 +64,18 @@ mouse_type = trackpoint
 class Machine:
     """One held tp380d process and its automation socket."""
 
-    def __init__(self, *, fn_keys=False, mouse="trackpoint", reuse=None):
+    def __init__(self, *, fn_keys=False, mouse="trackpoint", reuse=None, epr=False):
         os.makedirs(WORK, exist_ok=True)
         self.dir = reuse or tempfile.mkdtemp(prefix="tp380d-test-", dir=WORK)
         if reuse is None:
             with open(os.path.join(self.dir, "86box.cfg"), "w") as f:
                 f.write(CONFIG.replace("mouse_type = trackpoint", "mouse_type = " + mouse))
-                if fn_keys:
-                    f.write("\n[IBM ThinkPad 380D]\nfn_keys = 1\n")
+                if fn_keys or epr:
+                    f.write("\n[IBM ThinkPad 380D]\n")
+                    if fn_keys:
+                        f.write("fn_keys = 1\n")
+                    if epr:
+                        f.write("epr = 1\n")
         sock = os.path.join(self.dir, "control.sock")
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", SDL_AUDIODRIVER="dummy")
         self.proc = subprocess.Popen(
@@ -687,6 +691,99 @@ class VitalProductData(unittest.TestCase):
         again = Machine(reuse=m.dir)
         self.addCleanup(again.close)
         self.assertEqual(self.vpd(again)[0x16:0x28], first[0x16:0x28])
+
+
+@needs_machine
+class EnhancedPortReplicator(unittest.TestCase):
+    """G2: the docked 380D has the replicator's TI PCI1131 at 00:07.0/.1 [B] and keeps all else.
+
+    The option is read at power-on, defaults off and is independent of the Win-as-Fn option.
+    Both runs are held before POST, so the values are the models' reset values.
+    """
+
+    TI = 0x104C
+    PD = 0x1013
+
+    def ids(self, m, dev, func=0):
+        return m.cfg(dev, 0, 2) if m.present(dev, func) else None
+
+    def test_undocked_has_no_dock_controller(self):
+        m = Machine()
+        self.addCleanup(m.close)
+        self.assertFalse(m.present(7, 0))
+        self.assertFalse(m.present(7, 1))
+        self.assertEqual(self.ids(m, 0x13), self.PD)
+
+    def test_docked_adds_two_functions_and_keeps_the_internal_controller(self):
+        m = Machine(epr=True)
+        self.addCleanup(m.close)
+        self.assertEqual(self.ids(m, 7, 0), self.TI)
+        self.assertEqual(self.ids(m, 7, 1), self.TI)
+        self.assertEqual(m.cfg(7, 2, 2), 0xAC15)  # PCI1131
+        self.assertEqual(self.ids(m, 0x13), self.PD)
+        # The PCI core routes any function to the slot's card; function 2 reads as empty.
+        self.assertEqual(m.req("pcir 0 7 2 0 2")["data"], "ffff")
+        # Everything else on bus 0 is as undocked.
+        for dev in (0, 1, 3):
+            self.assertTrue(m.present(dev, 0))
+
+    def test_dock_is_independent_of_win_as_fn(self):
+        for fn in (False, True):
+            m = Machine(epr=True, fn_keys=fn)
+            try:
+                self.assertTrue(m.present(7, 0))
+                m.req("step 500")
+                m.cfg_w(1, 0xC2, 0)
+                m.cfg_w(1, 0x92, 0x15E0, 2)
+                m.cfg_w(1, 0x9A, 15)
+                m.cfg_w(1, 0x90, 1)
+                m.req("key down 347 61")  # Left Win + F3
+                m.req("step 10")
+                self.assertEqual(m.inb(0x15E8), 0x81 if fn else 0)
+            finally:
+                m.close()
+
+    def test_sockets_c_and_d_exist_only_when_docked(self):
+        m = Machine()
+        self.addCleanup(m.close)
+        with self.assertRaises(RuntimeError):
+            m.req("pccard c eject")
+        d = Machine(epr=True)
+        self.addCleanup(d.close)
+        d.req("pccard c eject")
+        d.req("pccard d eject")
+        with self.assertRaises(RuntimeError):
+            d.req("pccard e eject")
+
+    def test_nvr_survives_a_dock_cycle(self):
+        """Undocked -> docked -> undocked from one VM directory keeps the flash (VPD) and the CMOS file."""
+        def vpd(m):
+            m.req("step 300")
+            return bytes.fromhex(m.req("memr %d 48" % 0xFFFA0)["data"])[0x16:0x28]
+
+        def power_off(m):
+            m.f.write(b"quit\n")
+            m.proc.wait(timeout=30)
+            m.f.close()
+            m.sock.close()
+
+        cfg = None
+        m = Machine()
+        first = vpd(m)
+        power_off(m)
+        cfg = os.path.join(m.dir, "86box.cfg")
+        with open(cfg) as f:
+            base = f.read()
+        try:
+            for docked in (True, False):
+                with open(cfg, "w") as f:
+                    f.write(base + ("\n[IBM ThinkPad 380D]\nepr = 1\n" if docked else ""))
+                m = Machine(reuse=m.dir)
+                self.assertEqual(m.present(7, 0), docked)
+                self.assertEqual(vpd(m), first)
+                power_off(m)
+        finally:
+            shutil.rmtree(m.dir, ignore_errors=True)
 
 
 if __name__ == "__main__":
