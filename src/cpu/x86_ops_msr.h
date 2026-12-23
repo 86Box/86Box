@@ -25,8 +25,9 @@ opRDTSC(UNUSED(uint32_t fetchdat))
             return 1;
     }
 #endif
-    EAX = tsc & 0xffffffff;
-    EDX = tsc >> 32;
+    EAX            = tsc & 0xffffffff;
+    EDX            = tsc >> 32;
+    mem_idle_dirty = 1;
     CLOCK_CYCLES(1);
     return 0;
 }
@@ -60,6 +61,7 @@ opRDPMC(UNUSED(uint32_t fetchdat))
         EAX = msr.pmc[ECX] & 0xffffffff;
         EDX = (msr.pmc[ECX] >> 32) & 0xff;
     }
+    mem_idle_dirty = 1;
     CLOCK_CYCLES(1);
     return 0;
 }

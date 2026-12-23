@@ -326,6 +326,18 @@ typedef struct {
        part is what the displacement's bytes on that page add to eaaddr */
     uint32_t handover_walk;
     uint32_t handover_walk_part;
+
+    /* The carry out a family instruction of a CODEBLOCK_ALU_FAMILY block
+       in carry mode left, for an ADC or SBB right after it (codegen.h) */
+    uint32_t alu_family_cf;
+    /* Nonzero once compiled code has called C through a memory access's slow
+       path since the link routine last checked the pending events
+       (codegen_link.h, two_page bit 2) */
+    uint8_t link_c_ran;
+    /* Nonzero once a write changed a byte of code (one in a code_present
+       chunk or byte_code_present byte) since the C loop last ran a block: a
+       byte-mask block leaves after a store that did (codegen.c) */
+    uint8_t code_written;
 #endif
 } cpu_state_t;
 
