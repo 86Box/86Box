@@ -1230,6 +1230,18 @@ msgstr "Nettverk"
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr ""
 
+msgid "Subnet:"
+msgstr ""
+
+msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
+msgstr ""
+
+msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
+msgstr ""
+
+msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
+msgstr ""
+
 msgid "Ports (COM & LPT)"
 msgstr "Porter (COM & LPT)"
 
@@ -5282,6 +5294,12 @@ msgstr ""
 msgid "Telephone Tone Region"
 msgstr ""
 
+msgid "Automatic (system language)"
+msgstr ""
+
+msgid "Automatic (emulator language)"
+msgstr ""
+
 msgid "North America"
 msgstr ""
 
@@ -5289,6 +5307,42 @@ msgid "United Kingdom"
 msgstr ""
 
 msgid "Continental Europe"
+msgstr ""
+
+msgid "Italy"
+msgstr ""
+
+msgid "Greece / former Yugoslavia"
+msgstr ""
+
+msgid "Czech Republic / Slovakia"
+msgstr ""
+
+msgid "Nordic / Latin America"
+msgstr ""
+
+msgid "France / francophone Africa"
+msgstr ""
+
+msgid "Russia / CIS"
+msgstr ""
+
+msgid "China"
+msgstr ""
+
+msgid "Hong Kong"
+msgstr ""
+
+msgid "Korea"
+msgstr ""
+
+msgid "Australia / Southeast Asia"
+msgstr ""
+
+msgid "New Zealand / Pacific"
+msgstr ""
+
+msgid "Southern Africa / India"
 msgstr ""
 
 msgid "Japan"

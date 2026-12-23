@@ -477,6 +477,23 @@ const cpu_family_t cpu_families[] = {
                 .cache_write_cycles = 0,
                 .atclk_div          = 1
             },
+            {
+                .name               = "4.92",
+                .cpu_type           = CPU_8086_MAZOVIA,
+                .fpus               = fpus_8088,
+                .rspeed             = 4915200,
+                .multi              = 1,
+                .voltage            = 5000,
+                .edx_reset          = 0,
+                .cpuid_model        = 0,
+                .cyrix_id           = 0,
+                .cpu_flags          = 0,
+                .mem_read_cycles    = 0,
+                .mem_write_cycles   = 0,
+                .cache_read_cycles  = 0,
+                .cache_write_cycles = 0,
+                .atclk_div          = 1
+            },
             { .name = "", 0 }
         }
     },
@@ -4219,8 +4236,8 @@ const cpu_family_t cpu_families[] = {
                 .cpuid_model        = 0x544,
                 .cyrix_id           = 0,
                 .cpu_flags          = CPU_SUPPORTS_DYNAREC | CPU_REQUIRES_DYNAREC,
-                .mem_read_cycles    = 15,
-                .mem_write_cycles   = 15,
+                .mem_read_cycles    = 17, /* ~102 ns at 66.67 MHz (7 bus clocks, matching 150/60's 100 ns) [I] */
+                .mem_write_cycles   = 17,
                 .cache_read_cycles  = 7,
                 .cache_write_cycles = 7,
                 .atclk_div          = 20

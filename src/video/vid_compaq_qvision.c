@@ -73,6 +73,14 @@ qvision_packed(qvision_t *s)
     return s->svga.gdcreg[0x40] & 1;
 }
 
+/* Modes 29h and 2Eh are the older AVGA's: with a pixel size of 0 in 63CAh the picture goes
+   through the VGA's 8-bit port, not the packed pixel port, even with packed memory on. */
+static bool
+qvision_pixel_port(qvision_t *s)
+{
+    return qvision_packed(s) && (s->registers[0x63ca] & 7);
+}
+
 static void
 qvision_dirty(qvision_t *s, uint32_t start, uint32_t size)
 {
@@ -93,7 +101,7 @@ qvision_update_map(qvision_t *s)
 {
     uint32_t base = ((uint32_t) s->svga.gdcreg[0x48] << 20) | ((uint32_t) (s->svga.gdcreg[0x49] & 15) << 28);
     /* VGA output uses the RAMDAC's separate 8-bit input port. */
-    bt48x_set_port_select(s->svga.ramdac, qvision_packed(s), &s->svga);
+    bt48x_set_port_select(s->svga.ramdac, qvision_pixel_port(s), &s->svga);
     mem_mapping_disable(&s->highmap);
     s->high_base = base;
     if (s->board_control & 1)
@@ -141,6 +149,12 @@ qvision_recalctimings(svga_t *svga)
             svga->rowoffset = 0x100;
         svga->split  = 0x7fff;
         svga->lowres = 0;
+        if (!qvision_pixel_port(s)) {
+            /* Mode 2Eh: 640x480 in 256 colours through the VGA port, two dots a pixel. */
+            svga->hdisp >>= 1;
+            svga->render = svga_render_8bpp_highres;
+            return;
+        }
         switch (svga->bpp) {
             case 4:
                 svga->render = qvision_render_4bpp;
@@ -203,6 +217,8 @@ qvision_pixel_write(qvision_t *s, uint32_t address, uint8_t value, bool packed4)
         s->svga.vram[offset] = (s->svga.vram[offset] & ~(15 << shift)) | ((value & 15) << shift);
     } else
         s->svga.vram[offset] = value;
+    /* Only what the engine writes is drawn again, not the whole screen. */
+    qvision_dirty(s, offset, 1);
 }
 
 static bool
@@ -280,7 +296,6 @@ qvision_legacy_blt(qvision_t *s, uint8_t command)
         s->registers[0x23c1] = next >> 8;
         s->registers[0x23c5] = (s->registers[0x23c5] & 0x3f) | ((next >> 10) & 0xc0);
     }
-    qvision_dirty(s, 0, svga->vram_max);
     s->registers[0x33ce] &= ~1;
     return true;
 }
@@ -346,7 +361,6 @@ qvision_pattern_blt(qvision_t *s, uint8_t command)
             qvision_pixel_write(s, offset, (dest & ~mask) | (value & mask), packed4);
         }
     }
-    qvision_dirty(s, 0, vga->vram_max);
     s->registers[0x33ce] &= ~1;
     return true;
 }
@@ -402,7 +416,6 @@ qvision_screen_blt(qvision_t *s, uint8_t command)
             qvision_pixel_write(s, dst, (old & ~mask) | (color & mask), packed4);
         }
     }
-    qvision_dirty(s, 0, vga->vram_max);
     s->registers[0x33ce] &= ~1;
     return true;
 }
@@ -444,7 +457,6 @@ qvision_screen_mono_blt(qvision_t *s, uint8_t command)
             qvision_pixel_write(s, address, (old & ~mask) | (color & mask), false);
         }
     }
-    qvision_dirty(s, 0, vga->vram_max);
     s->registers[0x33ce] &= ~1;
     return true;
 }
@@ -516,7 +528,6 @@ qvision_host_pixel(qvision_t *s, uint8_t color, bool primary)
         color = qvision_rop(host->rop, color, dest);
     }
     qvision_pixel_write(s, offset, (dest & ~host->mask) | (color & host->mask), host->packed4);
-    qvision_dirty(s, host->packed4 ? offset >> 1 : offset, 1);
 }
 
 static void
@@ -662,6 +673,7 @@ qvision_out(uint16_t port, uint8_t value, void *priv)
     svga_t    *svga  = &s->svga;
     unsigned   index = svga->gdcaddr;
     int        rs    = qvision_dac_register(port);
+    uint8_t    old_63ca;
     if (port == 0x83c4) {
         s->select = value & 15;
         qvision_update_map(s);
@@ -715,6 +727,10 @@ qvision_out(uint16_t port, uint8_t value, void *priv)
         qvision_host_stop(s);
         svga->gdcreg[0x40] &= ~1;
         svga->gdcreg[0x48] = svga->gdcreg[0x49] = 0;
+        /* The BIOS writes these only for the modes from 32h on, and sets mode 2Eh
+           after any of them without touching them: the reset clears them too. */
+        svga->gdcreg[0x42] = svga->gdcreg[0x51] = 0;
+        s->registers[0x63ca] = 0;
         qvision_update_map(s);
     }
     if (port >= 0x3b0 && port <= 0x3df) {
@@ -735,6 +751,7 @@ qvision_out(uint16_t port, uint8_t value, void *priv)
         svga_out(port, value, svga);
         return;
     }
+    old_63ca           = s->registers[0x63ca];
     s->registers[port] = value;
     if (port >= 0x33ca && port <= 0x33cd) {
         if (s->pattern_count == 8 || port != 0x33ca + (s->pattern_count & 3))
@@ -745,6 +762,11 @@ qvision_out(uint16_t port, uint8_t value, void *priv)
     }
     if (port == 0x63ca) {
         s->registers[port] &= ~0xc0;
+        /* A pixel size of 0 switches between the packed pixel port and the VGA port. */
+        if (!(value & 7) != !(old_63ca & 7)) {
+            qvision_update_map(s);
+            svga_recalctimings(svga);
+        }
         return;
     }
     if (port == 0x33ce) {

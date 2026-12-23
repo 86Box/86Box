@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-20 14:24+0000\n"
+"PO-Revision-Date: 2026-12-21 11:34+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -1268,6 +1268,25 @@ msgstr "Δίκτυο"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr "Λήψη IPv4 και ARP ως 802.3 LLC/SNAP"
+
+msgid "Subnet:"
+msgstr "Υποδίκτυο:"
+
+msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
+msgstr ""
+"Προσαρμοσμένο υποδίκτυο /24 για αυτόν τον SLiRP, εδώ καθορίζονται μόνο οι "
+"τρεις πρώτες οκτάδες. Αφήστε το κενό για το προεπιλεγμένο."
+
+msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
+msgstr ""
+"Τα προθέματα βρόχου επιστροφής (127.0.0.0/8), κλάσης D/E (224.0.0.0/3) και "
+"τρέχοντος δικτύου (0.0.0.0/24) δεν επιτρέπονται."
+
+msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
+msgstr ""
+"Αυτό το πρόθεμα βρίσκεται εκτός των ιδιωτικών περιοχών διευθύνσεων (10.0.0.0/"
+"8, 172.16.0.0/12, 192.168.0.0/16).  Η πρόσβαση στο διαδίκτυο ενδέχεται να "
+"επηρεαστεί."
 
 msgid "Ports (COM & LPT)"
 msgstr "Θύρες (COM & LPT)"
@@ -5536,6 +5555,12 @@ msgstr "Ενισχυμένο μόντεμ (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "Περιοχή Τόνου Τηλεφώνου"
 
+msgid "Automatic (system language)"
+msgstr "Αυτόματη (γλώσσα συστήματος)"
+
+msgid "Automatic (emulator language)"
+msgstr "Αυτόματη (γλώσσα εξομοιωτή)"
+
 msgid "North America"
 msgstr "Βόρεια Αμερική"
 
@@ -5544,6 +5569,42 @@ msgstr "Ηνωμένο Βασίλειο"
 
 msgid "Continental Europe"
 msgstr "Ηπειρωτική Ευρώπη"
+
+msgid "Italy"
+msgstr "Ιταλία"
+
+msgid "Greece / former Yugoslavia"
+msgstr "Ελλάδα / πρώην Γιουγκοσλαβία"
+
+msgid "Czech Republic / Slovakia"
+msgstr "Τσεχική Δημοκρατία / Σλοβακία"
+
+msgid "Nordic / Latin America"
+msgstr "Σκανδιναβία / Λατινική Αμερική"
+
+msgid "France / francophone Africa"
+msgstr "Γαλλία / Γαλλόφωνη Αφρική"
+
+msgid "Russia / CIS"
+msgstr "Ρωσία / ΚΑΚ"
+
+msgid "China"
+msgstr "Κίνα"
+
+msgid "Hong Kong"
+msgstr "Χονγκ Κονγκ"
+
+msgid "Korea"
+msgstr "Κορέα"
+
+msgid "Australia / Southeast Asia"
+msgstr "Αυστραλία / Νοτιοανατολική Ασία"
+
+msgid "New Zealand / Pacific"
+msgstr "Νέα Ζηλανδία / Ειρηνικός"
+
+msgid "Southern Africa / India"
+msgstr "Νότια Αφρική / Ινδία"
 
 msgid "Japan"
 msgstr "Ιαπωνία"
@@ -7245,10 +7306,10 @@ msgstr ""
 "Δεν είναι δυνατή η ανάγνωση της γονικής εικόνας αυτής της εικόνας δίσκου."
 
 msgid "SB IRQ"
-msgstr ""
+msgstr "SB IRQ"
 
 msgid "SCSI address"
-msgstr ""
+msgstr "Διεύθυνση SCSI"
 
 msgid "SCSI IRQ"
-msgstr ""
+msgstr "SCSI IRQ"

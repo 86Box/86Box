@@ -129,10 +129,10 @@ private:
     vma86box::VmaAllocation blit_src_allocation = nullptr;
 
     // Host memory that the picture is copied to for the video recorder.
-    VkBuffer      record_buffer     = nullptr;
-    VmaAllocation record_allocation = nullptr;
-    void         *record_mapped     = nullptr;
-    VkDeviceSize  record_size       = 0;
+    VkBuffer                record_buffer     = nullptr;
+    vma86box::VmaAllocation record_allocation = nullptr;
+    void                   *record_mapped     = nullptr;
+    VkDeviceSize            record_size       = 0;
 
     bool prepareRecordBuffer(const QSize &size);
     void destroyRecordBuffer();

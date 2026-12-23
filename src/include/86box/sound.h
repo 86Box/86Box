@@ -98,6 +98,7 @@ extern void            sound_source_set_rate(void *src, double rate);
 extern void            sound_source_set_rate_by_clock(const int *clock, double rate);
 extern int             sound_source_get_rate(void *src);
 extern int             sound_source_class_pending(uint8_t stream);
+extern void            sound_source_speed_changed(void);
 extern uint64_t        sound_source_offset_delay(pc_timer_t *timer, uint64_t latch);
 extern uint64_t        sound_source_phase_delay(void *src, pc_timer_t *timer, uint64_t latch);
 

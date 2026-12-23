@@ -21,6 +21,12 @@ extern int osd_handle(SDL_Event event);
 // draw the osd interface, if it's open
 extern void osd_present(int output_w, int output_h);
 
+// is it drawing right now? then its context must not be destroyed
+extern int osd_in_frame(void);
+
+// forget held keys and buttons before the next frame: their release went elsewhere
+extern void osd_reset_input(void);
+
 #ifdef __cplusplus
 }
 #endif

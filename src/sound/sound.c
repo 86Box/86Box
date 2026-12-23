@@ -1359,6 +1359,7 @@ sound_speed_changed(void)
 
     sound_in_poll_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) sound_sample_rate));
 
+    sound_source_speed_changed();
 }
 
 void
@@ -1384,6 +1385,8 @@ sound_reset(void)
     sound_in_started_input = 0;
     memset(sound_in_handlers, 0x00, NUM_SOUND_IN_HANDLERS * sizeof(sound_in_handler_t));
     sound_backend_input_close();
+
+    ac97_codec_reset_controllers();
 
     filter_cd_audio   = NULL;
     filter_cd_audio_p = NULL;

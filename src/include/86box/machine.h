@@ -2031,6 +2031,12 @@ extern int             machine_xt_iskra3104_init(const machine_t *);
 extern int             machine_xt_lxt3_init(const machine_t *);
 extern int             machine_xt_compaq_deskpro_init(const machine_t *);
 
+/* m_xt_ec1834.c */
+#ifdef EMU_DEVICE_H
+extern const device_t  ec1834_device;
+#endif
+extern int             machine_xt_ec1834_init(const machine_t *);
+
 /* m_xt_ibm5550.c */
 #ifdef EMU_DEVICE_H
 extern const device_t  ibm5550_device;

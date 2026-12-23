@@ -440,6 +440,13 @@ img_is_pcjx_360(void *priv, const img_t *dev)
            (dev->sector_size == 2);
 }
 
+/* A disk with 40 tracks in a drive with 80. */
+static int
+img_is_doublestep(fdd_drive_t *drv, const img_t *dev)
+{
+    return !dev->track_width && fdd_is_525(drv) && fdd_doublestep_40(drv);
+}
+
 static void
 write_back(void *priv)
 {
@@ -577,6 +584,14 @@ format_track(void *priv, const int side, const d86f_format_id_t *ids,
         (dev->track < 0) || (dev->track >= dev->tracks) || (dev->track >= 256))
         return 0;
 
+    /* A 96 tpi drive has an extra track between two tracks of a 48 tpi disk.
+       Some BIOSes format it as well, to erase what an 80-track format left
+       there. The image has no place for it: keep the track before it. */
+    if (img_is_doublestep(drv, dev) && (dev->physical_track & 1)) {
+        img_seek(drv, dev->physical_track);
+        return 1;
+    }
+
     if ((count != dev->sectors) && (count != (dev->sectors + 1)))
         /* If count is 3, return OK - HD-COPY's data rate test format. */
         return (count == 3) ? 1 : 0;
@@ -649,7 +664,7 @@ img_seek(void *priv, int track)
     dev->physical_track = track;
     if (pcjx_360)
         track = ((track >= 0) && (track <= 78) && !(track & 1)) ? track / 2 : -1;
-    else if ((track >= 0) && !dev->track_width && fdd_is_525(drv) && fdd_doublestep_40(drv))
+    else if ((track >= 0) && img_is_doublestep(drv, dev))
         track /= 2;
 
     dev->track = track;

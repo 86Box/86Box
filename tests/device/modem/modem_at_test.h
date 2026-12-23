@@ -83,6 +83,45 @@ test_modem_ati_commands(modem_t *modem)
 }
 
 static int
+test_modem_quick_connect(modem_t *modem)
+{
+    /* Quick Connect follows a full connection to the same number. */
+    modem_set_last_number(modem, "0.0.0.0", "5550100");
+    if (modem->quick_connect)
+        return 1;
+    modem_enter_connected_state(modem);
+    modem_enter_idle_state(modem);
+    if (!modem->quick_connect)
+        return 1;
+    modem_set_last_number(modem, modem->lastnumber, "5550100");
+    if (!modem->quick_connect || strcmp(modem->lastnumber, "0.0.0.0"))
+        return 1;
+
+    /* Another number goes through a full connection, even if it maps to the same address. */
+    modem_set_last_number(modem, "0.0.0.0", "5550199");
+    if (modem->quick_connect)
+        return 1;
+
+    /* So does any number after ATZ. */
+    modem_enter_connected_state(modem);
+    if (!modem->quick_connect)
+        return 1;
+    modem_reset_profile(modem);
+    if (modem->quick_connect || modem->lastdialed[0])
+        return 1;
+
+    /* Voice and fax calls do not train the data mode. */
+    modem->voice_class = 8;
+    modem_enter_connected_state(modem);
+    modem->voice_class = 0;
+    if (modem->quick_connect)
+        return 1;
+    modem_enter_idle_state(modem);
+    fifo8_reset(&modem->data_pending);
+    return 0;
+}
+
+static int
 test_modem_results_and_timers(modem_t *modem)
 {
     fifo8_reset(&modem->data_pending);
@@ -103,7 +142,7 @@ test_modem_results_and_timers(modem_t *modem)
         return 1;
     modem->connect_report = 1;
     modem_send_res(modem, ResCONNECT);
-    if (test_modem_output(modem, "\r\nCARRIER 9600\r\n\r\nPROTOCOL: NONE\r\n"
+    if (test_modem_output(modem, "\r\nCARRIER 33600\r\n\r\nPROTOCOL: NONE\r\n"
                                  "\r\nCOMPRESSION: NONE\r\n\r\nCONNECT 9600\r\n"))
         return 1;
     if (modem->dte_baudrate != 9615)
@@ -115,6 +154,10 @@ test_modem_results_and_timers(modem_t *modem)
     modem->numericresponse = false;
     modem->connect_report = 2;
     modem->dte_baudrate = 38461;
+    modem_send_res(modem, ResCONNECT);
+    if (test_modem_output(modem, "\r\nCONNECT 33600\r\n"))
+        return 1;
+    modem->connect_report = 0;
     modem_send_res(modem, ResCONNECT);
     if (test_modem_output(modem, "\r\nCONNECT 38400\r\n"))
         return 1;
@@ -178,9 +221,64 @@ test_modem_results_and_timers(modem_t *modem)
     if (!modem->call_progress_active)
         return 1;
     modem->answer_side = false;
+    modem->call_answer_sound_started = true;
     modem_carrier_wait_tick(modem);
     if (modem->call_progress_active || test_modem_output(modem, "\r\nNO CARRIER\r\n"))
         return 1;
+
+    /* S7 runs out while the far end is still ringing: NO ANSWER, NO CARRIER below X4. */
+    for (int x = 4; x >= 3; x--) {
+        modem->result_mode = x;
+        modem->call_progress_active = true;
+        modem->call_answer_sound_started = false;
+        modem->call_progress_elapsed_ms = 1100;
+        modem_carrier_wait_tick(modem);
+        if (modem->call_progress_active
+            || test_modem_output(modem, (x == 4) ? "\r\nNO ANSWER\r\n" : "\r\nNO CARRIER\r\n"))
+            return 1;
+    }
+    modem->result_mode = MODEM_DEFAULT_X;
+
+    /* Or during the busy tone: BUSY. */
+    modem->call_progress_active = true;
+    modem->call_progress_elapsed_ms = 1100;
+    modem->call_busy_end_ms = 5000;
+    modem_carrier_wait_tick(modem);
+    if (modem->call_progress_active || modem->call_busy_end_ms
+        || test_modem_output(modem, "\r\nBUSY\r\n"))
+        return 1;
+
+    /* A call that fails while dialing is over after the dialing and the busy tone. */
+    modem->reg[MREG_CARRIER_WAIT] = MODEM_DEFAULT_S7;
+    modem->call_progress_active = true;
+    modem->call_dial_end_ms = 1000;
+    modem->call_progress_elapsed_ms = 10;
+    modem_call_failed(modem);
+    modem->call_progress_elapsed_ms = 3999;
+    modem_call_busy_tick(modem);
+    if (!modem->call_progress_active || fifo8_num_used(&modem->data_pending))
+        return 1;
+    modem->call_progress_elapsed_ms = 4000;
+    modem_call_busy_tick(modem);
+    if (modem->call_progress_active || modem->call_busy_end_ms
+        || test_modem_output(modem, "\r\nBUSY\r\n"))
+        return 1;
+
+    /* One that fails later is over after the busy tone, NO CARRIER without busy detection. */
+    modem->result_mode = 0;
+    modem->call_progress_active = true;
+    modem->call_dial_end_ms = 1000;
+    modem->call_progress_elapsed_ms = 5000;
+    modem_call_failed(modem);
+    modem->call_progress_elapsed_ms = 7999;
+    modem_call_busy_tick(modem);
+    if (!modem->call_progress_active || fifo8_num_used(&modem->data_pending))
+        return 1;
+    modem->call_progress_elapsed_ms = 8000;
+    modem_call_busy_tick(modem);
+    if (modem->call_progress_active || test_modem_output(modem, "\r\nNO CARRIER\r\n"))
+        return 1;
+    modem->result_mode = MODEM_DEFAULT_X;
 
     modem->connected = true;
     modem->tcpIpMode = true;

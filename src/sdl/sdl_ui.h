@@ -7,9 +7,11 @@
  *          This file is part of the 86Box distribution.
  *
  *          ImGui UI layer of the SDL frontend: its own ImGui context, the
- *          bars around the emulator image and redrawing them when no guest
- *          frame is coming. Built with the SDL_UI option (USE_SDL_IMGUI_UI).
- *          What the status bar shows is set through sdl_ui_sbar.h.
+ *          bars around the emulator image, the modal windows over it and
+ *          redrawing them when no guest frame is coming. Built with the
+ *          SDL_UI option (USE_SDL_IMGUI_UI).
+ *          What the status bar shows is set through sdl_ui_sbar.h; message
+ *          boxes are asked for through sdl_ui_modal.h.
  *
  * Authors: David Hrdlička, <hrdlickadavid@outlook.com>
  *
@@ -29,6 +31,11 @@ extern "C" {
 extern void sdl_ui_init(void);
 extern void sdl_ui_deinit(void);
 
+/* Is there a context to draw with? Is it in the middle of a frame? Event
+ * thread only. */
+extern int sdl_ui_ready(void);
+extern int sdl_ui_in_frame(void);
+
 /* The bars are only shown in windowed mode. */
 extern void sdl_ui_set_fullscreen(int fullscreen);
 
@@ -37,8 +44,13 @@ extern void sdl_ui_set_fullscreen(int fullscreen);
 extern int sdl_ui_status_bar_height(void);
 
 /* Look at an event before the emulator does. Returns 1 when the UI consumed
- * it. With the OSD open the UI takes no input. Event thread only. */
+ * it. With the OSD open only a modal window takes input. Event thread only. */
 extern int sdl_ui_handle_event(const SDL_Event *event, int osd_open);
+
+/* Hand the context an event, or drop all input it has seen so far. Event
+ * thread only. */
+extern void sdl_ui_feed_event(const SDL_Event *event);
+extern void sdl_ui_reset_input(void);
 
 /* Draw the UI over the whole window, after the emulator image and before
  * the OSD. Event thread only. */

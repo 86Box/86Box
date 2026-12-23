@@ -162,7 +162,6 @@ option(ENABLE_VSERVER_NETBEUI "Enable NetBEUI access to the virtual server over 
 option(ENABLE_VSERVER_IPX "Enable IPX access to the virtual server over PPP and Ethernet (implies ENABLE_VSERVER_SMB)" OFF)
 option(ENABLE_VSERVER_PPTP "Enable the virtual server's PPTP VPN endpoint (implies ENABLE_VSERVER_SMB)" OFF)
 option(ENABLE_VSERVER_FTP "Enable the read-only FTP server in the virtual network server" OFF)
-option(ENABLE_VSERVER_TFTP "Enable the read-only TFTP server in the virtual network server" OFF)
 option(ENABLE_VSERVER_RARP "Enable RARP replies for the SLiRP guest network adapter" OFF)
 option(ENABLE_VSERVER_BOOTP "Enable legacy BOOTP client compatibility in SLiRP DHCP" OFF)
 option(ENABLE_MODEM_RAW_CAPTURE "Log raw modem serial traffic and probe state (requires ENABLE_MODEM_LOG)" OFF)

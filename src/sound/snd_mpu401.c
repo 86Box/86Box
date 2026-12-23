@@ -1738,10 +1738,16 @@ mpu401_init(mpu_t *mpu, uint16_t addr, int irq, int mode, int receive_input)
         io_sethandler(0x2A20, 16,
                       NULL, NULL, NULL, imf_write, NULL, NULL, mpu);
 
-    /* Model a shift register and a holding register for guest writes.
-       Intelligent mode can generate whole tracks or a SysEx thru burst
-       internally without polling the host status register. */
-    mpu->tx_limit = 2;
+    /* Roland's MPU-401 firmware (1.5A) takes each host byte from its input
+       latch as soon as its main loop sees it and puts it into a 256-entry
+       transmit ring at 0800h, which holds 255 bytes; the SCI interrupt
+       sends them out. It leaves a byte in the latch, with the PC's
+       Output Not Ready bit set, only while that ring is full. With the
+       6801's transmit data and shift registers and the latch, 258 bytes
+       can be waiting before the PC sees Output Not Ready. Intelligent mode
+       can generate whole tracks or a SysEx thru burst internally without
+       polling the host status register. */
+    mpu->tx_limit = 258;
     midi_tx_init(&mpu->tx, mpu->tx_fifo, sizeof(mpu->tx_fifo), NULL, NULL);
     timer_add(&mpu->mpu401_event_callback, MPU401_Event, mpu, 0);
     timer_add(&mpu->mpu401_eoi_callback, MPU401_EOIHandler, mpu, 0);

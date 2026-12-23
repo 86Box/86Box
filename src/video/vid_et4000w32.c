@@ -568,6 +568,8 @@ et4000w32p_recalctimings(svga_t *svga)
         svga->vsyncstart >>= shift;
         svga->vblankstart >>= shift;
         svga->dispend >>= shift;
+        /* svga->split already has the +1 of the line compare */
+        svga->split = ((svga->split - 1) >> shift) + 1;
     }
 
     et4000->adjust_cursor = 0;

@@ -25,6 +25,8 @@
 #include <86box/mem.h>
 #include <86box/rom.h>
 #include <86box/device.h>
+#include <86box/ec1834.h>
+#include <86box/pcmcia.h>
 #include <86box/mouse.h>
 #include <86box/chipset.h>
 #include <86box/cyrix_gxm.h>
@@ -3378,6 +3380,52 @@ const machine_t machines[] = {
         .kbd_device               = &keyboard_pc_xt_device,
         .fdc_device               = NULL,
         .vid_device               = NULL,
+        .snd_device               = NULL,
+        .net_device               = NULL,
+        .aliases                  = { "" }
+    },
+    {
+        .name              = "[8086] Robotron EC 1834",
+        .internal_name     = "ec1834",
+        .type              = MACHINE_TYPE_8086,
+        .chipset           = MACHINE_CHIPSET_DISCRETE,
+        .init              = machine_xt_ec1834_init,
+        .p1_handler        = NULL,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_8086_MAZOVIA,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 4915200,
+            .max_bus     = 4915200,
+            .min_voltage = 0,
+            .max_voltage = 0,
+            .min_multi   = 0,
+            .max_multi   = 0
+        },
+        .bus_flags = MACHINE_PC,
+        .flags     = MACHINE_VIDEO | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_SOFTFLOAT_ONLY,
+        .ram       = {
+            .min  = 256,
+            .max  = 640,
+            .step = 384
+        },
+        .nvrmask                  = 0,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = &kbc_ec1834_device,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0xff,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &ec1834_device,
+        .kbd_device               = &keyboard_k7673_device,
+        .fdc_device               = &fdc_ec1834_device,
+        .vid_device               = &ec1834_col_device,
         .snd_device               = NULL,
         .net_device               = NULL,
         .aliases                  = { "" }
@@ -19467,7 +19515,7 @@ const machine_t machines[] = {
             .min_multi   = 1.5,
             .max_multi   = 3.0
         },
-        .bus_flags = MACHINE_PS2_PCI, /* No USB: the panel has no USB connector and the BIOS no USB option, although the PIIX3 has the controller. */
+        .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_PCMCIA, /* No USB: the panel has no USB connector and the BIOS no USB option, although the PIIX3 has the controller. */
         .flags     = MACHINE_IDE_DUAL | MACHINE_APM, /* Machine has internal video: C&T F65548 (not yet implemented) */
         .ram       = {
             .min  = 8192,
@@ -19492,6 +19540,7 @@ const machine_t machines[] = {
         .vid_device               = NULL,
         .snd_device               = NULL,
         .net_device               = NULL,
+        .pcmcia_device            = &pcic_vg469_onboard_device,
         .aliases                  = { "" }
     },
 
@@ -27796,7 +27845,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_NIC | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_NIC | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,
@@ -27846,7 +27895,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,
@@ -27946,7 +27995,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,
@@ -29127,7 +29176,7 @@ const machine_t machines[] = {
     /* 430MX, MPIIX and PC87338; a generic KBC stands in
        for IBM's keyboard controller. */
     {
-        .name              = "[i430MX] IBM ThinkPad 380D",
+        .name              = "[i430MX] IBM ThinkPad 380D/380ED",
         .internal_name     = "tp380d",
         .type              = MACHINE_TYPE_MISC,
         .chipset           = MACHINE_CHIPSET_INTEL_430FX,
@@ -29138,10 +29187,10 @@ const machine_t machines[] = {
         .gpio_acpi_handler = NULL,
         .cpu               = {
             .package     = CPU_PKG_SOCKET5_7,
-            .block       = CPU_BLOCK_NONE,
+            .block       = CPU_BLOCK(CPU_K6, CPU_K6_2, CPU_K6_2P, CPU_K6_3, CPU_K6_3P),
             .min_bus     = 60000000,
-            .max_bus     = 60000000,
-            .min_voltage = 2665,
+            .max_bus     = 66666667,
+            .min_voltage = 1935,
             .max_voltage = 2665,
             .min_multi   = 2.5,
             .max_multi   = 2.5
@@ -29172,7 +29221,7 @@ const machine_t machines[] = {
         .snd_device               = &cs4236b_tp380d_device, /* CS4236B: control index 1 reads CBh [M]; power-on mixer state as measured */
         .net_device               = NULL,
         .pcmcia_device            = &pcic_pd6729_onboard_device,
-        .aliases                  = { "IBM 2635", "" }
+        .aliases                  = { "IBM 2635", "IBM ThinkPad 380D", "IBM ThinkPad 380ED", "" }
     },
 
     {

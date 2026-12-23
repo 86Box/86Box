@@ -510,26 +510,16 @@ net_slirp_send_packet(const void *qp, size_t pkt_len, void *opaque)
         return -1;
 
     memcpy(slirp->pkt.data, (uint8_t *) qp, pkt_len);
-#if defined(ENABLE_VSERVER_WINS) || defined(ENABLE_VSERVER_TFTP)
+#ifdef ENABLE_VSERVER_WINS
     if (slirp->vserver)
-        net_slirp_dhcp_add_vserver_options(slirp->pkt.data, &frame_len, NET_MAX_FRAME, slirp->vserver_ip,
-#    ifdef ENABLE_VSERVER_WINS
-                                           true,
-#    else
-                                           false,
-#    endif
-#    ifdef ENABLE_VSERVER_TFTP
-                                           true, VSERVER_TFTP_BOOT_FILE_NAME);
-#    else
-                                           false, NULL);
-#    endif
+        net_slirp_dhcp_add_wins_options(slirp->pkt.data, &frame_len, NET_MAX_FRAME, slirp->vserver_ip);
 #endif
     slirp_log_packet_summary("from SLiRP", slirp->pkt.data, frame_len);
     if (slirp->use_8023_rx)
         frame_len = net_slirp_encapsulate_frame(slirp->pkt.data, frame_len);
     slirp->pkt.len = frame_len;
 
-    if (!(net_cards_conf[slirp->card->card_num].link_state & NET_LINK_DOWN)) {
+    if (net_slirp_link_up(slirp->card)) {
         if (slirp->during_tx || slirp->recv_on_tx) {
             network_rx_on_tx_put_pkt(slirp->card, &slirp->pkt);
             slirp->recv_on_tx = 1;
@@ -816,7 +806,7 @@ net_slirp_rx_deferred_packets(net_slirp_t *slirp)
     if (!slirp->recv_on_tx)
         return;
 
-    if (net_cards_conf[slirp->card->card_num].link_state & NET_LINK_DOWN) {
+    if (!net_slirp_link_up(slirp->card)) {
         int packets;
 
         do {
@@ -962,9 +952,11 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
     net_slirp_t *slirp = calloc(1, sizeof(net_slirp_t));
     memcpy(slirp->mac_addr, mac_addr, sizeof(slirp->mac_addr));
     slirp->card = (netcard_t *) card;
-    const char *nic_name = network_card_get_internal_name(net_cards_conf[card->card_num].device_num);
+    const char *nic_name = card->internal_modem
+                         ? "modem"
+                         : network_card_get_internal_name(net_cards_conf[card->card_num].device_num);
     slirp->use_8023_rx = net_cards_conf[card->card_num].slirp_8023_rx && !card->internal_modem
-                      && nic_name && strcmp(nic_name, "modem") && strcmp(nic_name, "plip");
+                      && nic_name && strcmp(nic_name, "plip");
 
     slirp->pfd_size = 16;
     slirp->pfd      = calloc(slirp->pfd_size, sizeof(*slirp->pfd));
@@ -1003,7 +995,7 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
        libslirp then answers router solicitations with a router advertisement for this
        prefix, so the guest can configure an address on its own. Other cards stay IPv4-only. */
 #ifdef ENABLE_MODEM_IPV6
-    const int modem_v6 = card->internal_modem || (nic_name && !strcmp(nic_name, "modem"));
+    const int modem_v6 = card->internal_modem;
 #else
     const int   modem_v6    = 0;
 #endif
@@ -1020,8 +1012,8 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
     /* The built-in TFTP server is only offered to Ethernet cards, and only
        when a host folder has been configured. */
     const netcard_conf_t *conf = &net_cards_conf[card->card_num];
-    const int   tftp_on    = !card->internal_modem && nic_name && strcmp(nic_name, "modem")
-                          && strcmp(nic_name, "plip") && conf->slirp_tftp_path[0] != '\0';
+    const int   tftp_on    = !card->internal_modem && nic_name && strcmp(nic_name, "plip")
+                          && conf->slirp_tftp_path[0] != '\0';
     const char *tftp_path  = tftp_on ? conf->slirp_tftp_path : NULL;
     const char *bootfile   = (tftp_on && conf->slirp_bootfile[0] != '\0') ? conf->slirp_bootfile : NULL;
 
@@ -1084,34 +1076,36 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
     ((netcard_t *) card)->slirp_dhcp_ip = ntohl(dhcp.s_addr);
     ((netcard_t *) card)->slirp_dns_ip = ntohl(dns.s_addr);
 
-    /* Set up port forwarding. */
-    int  udp;
-    int  i = 0;
-    int  external;
-    int  internal;
-    char category[32];
-    snprintf(category, sizeof(category), NET_SLIRP_FWD_SECTION, card->card_num + 1);
-    char key[20];
-    while (1) {
-        sprintf(key, "%d_protocol", i);
-        udp = strcmp(config_get_string(category, key, "tcp"), "udp") == 0;
-        sprintf(key, "%d_external", i);
-        external = config_get_int(category, key, 0);
-        sprintf(key, "%d_internal", i);
-        internal = config_get_int(category, key, 0);
-        if ((external <= 0) && (internal <= 0))
-            break;
-        else if (internal <= 0)
-            internal = external;
-        else if (external <= 0)
-            external = internal;
+    /* Set up port forwarding (only for configured NIC slots, not internal modems). */
+    if (!card->internal_modem) {
+        int  udp;
+        int  i = 0;
+        int  external;
+        int  internal;
+        char category[32];
+        snprintf(category, sizeof(category), NET_SLIRP_FWD_SECTION, card->card_num + 1);
+        char key[24];
+        while (1) {
+            snprintf(key, sizeof(key), "%d_protocol", i);
+            udp = strcmp(config_get_string(category, key, "tcp"), "udp") == 0;
+            snprintf(key, sizeof(key), "%d_external", i);
+            external = config_get_int(category, key, 0);
+            snprintf(key, sizeof(key), "%d_internal", i);
+            internal = config_get_int(category, key, 0);
+            if ((external <= 0) && (internal <= 0))
+                break;
+            else if (internal <= 0)
+                internal = external;
+            else if (external <= 0)
+                external = internal;
 
-        if (slirp_add_hostfwd(slirp->slirp, udp, bind, external, dhcp, internal) == 0)
-            pclog("SLiRP: Forwarded %s port external:%d to internal:%d\n", udp ? "UDP" : "TCP", external, internal);
-        else
-            pclog("SLiRP: Failed to forward %s port external:%d to internal:%d\n", udp ? "UDP" : "TCP", external, internal);
+            if (slirp_add_hostfwd(slirp->slirp, udp, bind, external, dhcp, internal) == 0)
+                pclog("SLiRP: Forwarded %s port external:%d to internal:%d\n", udp ? "UDP" : "TCP", external, internal);
+            else
+                pclog("SLiRP: Failed to forward %s port external:%d to internal:%d\n", udp ? "UDP" : "TCP", external, internal);
 
-        i++;
+            i++;
+        }
     }
 
     for (int i = 0; i < SLIRP_PKT_BATCH; i++) {
@@ -1125,8 +1119,7 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
     slirp->sock_event = CreateEvent(NULL, FALSE, FALSE, NULL);
 #endif
 
-    if (card->internal_modem
-        || (nic_name && (!strcmp(nic_name, "modem") || !strcmp(nic_name, "plip")))) {
+    if (card->internal_modem || (nic_name && !strcmp(nic_name, "plip"))) {
         /* Send a gratuitous ARP here to make SLiRP work properly with SLIP/PLIP connections. */
         struct arphdr_local arphdr;
         /* ARP part. */
@@ -1164,11 +1157,6 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
                                           false,
 #    endif
 #    ifdef ENABLE_VSERVER_FTP
-                                          true,
-#    else
-                                          false,
-#    endif
-#    ifdef ENABLE_VSERVER_TFTP
                                           true,
 #    else
                                           false,
