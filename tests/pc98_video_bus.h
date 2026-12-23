@@ -4,7 +4,7 @@
 
 #include "pc98_io.h"
 
-static mem_mapping_t *maps[32];
+static mem_mapping_t *maps[320]; /* the BX4 maps each MiB of its DRAM rows */
 static unsigned       map_count;
 
 static void

@@ -135,6 +135,75 @@ pc98_printer_control(pc98_mb_t *d)
     lpt_write(2, control, d->printer);
 }
 
+/* BX4-family extended printer interface, 0140h-014Eh.  The same printer
+ * connector as the 8255 port at 40h-46h, with IEEE 1284 registers: 140h data,
+ * 141h status and 142h control as on an IBM parallel port, and 14Bh-14Eh
+ * ECP-style registers.  149h bit 4 selects the extended mode ("Undocumented
+ * PC-9801", as NP2kai's io/printif.c cites it).  The BIOS uses it only once
+ * it has switched to it (0:0458h bit 2): 149h <- 10h, 14Eh <- 00h,
+ * 142h <- 04h (bank 6 offsets 5D07h-5D19h), then data to 140h, STROBE through
+ * 142h (05h, 04h) and BUSY from 141h (offsets 5C5Bh, bank 7 offset 5F1Ah);
+ * the ITF announces the interface with 0:0458h bit 1 (F800:1AF8).  On a real
+ * PC-9821Xe10 at the DOS prompt the MiSTer PC-9821 core read 149h = 00h and
+ * 140h-14Bh = FFh (docs/probes/PORTS.TXT): until bit 4 is set the other
+ * registers do not answer.  The ECP registers are kept, with 14Eh bits 1-0
+ * reading 01b (FIFO empty) as NP2kai has them; the ECP FIFO is not modelled. */
+static uint8_t
+pc98_xprn_in(uint16_t port, void *priv)
+{
+    const pc98_mb_t *d = (const pc98_mb_t *) priv;
+
+    if (port == 0x0149)
+        return d->xprn_mode;
+    if (!(d->xprn_mode & 0x10u))
+        return 0xff;
+    switch (port) {
+        case 0x0140:
+        case 0x0141:
+        case 0x0142:
+            return d->printer ? lpt_read(port - 0x0140, d->printer) : 0xff;
+        case 0x014b:
+            return d->xprn_ecp[0];
+        case 0x014d:
+            return d->xprn_ecp[1];
+        case 0x014e:
+            return (uint8_t) ((d->xprn_ecp[2] & 0xfcu) | 0x01u);
+        default:
+            return 0xff;
+    }
+}
+
+static void
+pc98_xprn_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_mb_t *d = (pc98_mb_t *) priv;
+
+    if (port == 0x0149) {
+        d->xprn_mode = val;
+        return;
+    }
+    if (!(d->xprn_mode & 0x10u))
+        return;
+    switch (port) {
+        case 0x0140:
+        case 0x0142:
+            if (d->printer)
+                lpt_write(port - 0x0140, val, d->printer);
+            break;
+        case 0x014b:
+            d->xprn_ecp[0] = val;
+            break;
+        case 0x014d:
+            d->xprn_ecp[1] = val;
+            break;
+        case 0x014e:
+            d->xprn_ecp[2] = val;
+            break;
+        default:
+            break;
+    }
+}
+
 static uint64_t
 pc98_mouse_period(const pc98_mb_t *d)
 {
@@ -376,6 +445,8 @@ pc98_printer_install_io(pc98_mb_t *d)
     /* Printer PPI even. */
     for (uint16_t p = 0x40; p <= 0x46; p += 2)
         io_sethandler(p, 1, ppi_prn_in, NULL, NULL, ppi_prn_out, NULL, NULL, d);
+    if (d->model == PC98_MODEL_BX4)
+        io_sethandler(0x0140, 15, pc98_xprn_in, NULL, NULL, pc98_xprn_out, NULL, NULL, d);
 }
 
 void
@@ -402,6 +473,10 @@ pc98_ppi_reset(pc98_mb_t *d)
 {
     pc98_ppi_reset_chips(d);
     pc98_printer_control(d);
+    d->xprn_mode   = 0x00;
+    d->xprn_ecp[0] = 0xff;
+    d->xprn_ecp[1] = 0x00;
+    d->xprn_ecp[2] = 0x01;
     d->ppi_mouse.output[0] = d->ppi_mouse.output[1] = 0;
     d->ppi_mouse.output[2] = 0x10; /* INT# inhibited until the driver clears it */
     logibus_counter_reset(&d->mouse, LOGIBUS_IRQ_OFF); /* INT# inhibited until firmware configures the PPI */

@@ -250,6 +250,7 @@ test_bx4_cpus(void)
 {
     CHECK(machines[1].init == machine_pc9801bx4_init);
     CHECK(machines[1].vid_device == &pc9801bx4_video_device);
+    CHECK(!(machines[1].flags & MACHINE_PCI_INTERNAL));
     CHECK(machines[1].flags & MACHINE_MOUSE);
     CHECK(machines[1].flags & MACHINE_LPT_PRI);
     CHECK(machines[1].ram.min == 2048 && machines[1].ram.max == 65536);

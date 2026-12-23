@@ -15,10 +15,6 @@ extern "C" {
 #define PC98_GVRAM_PAGES     2u
 #define PC98_GVRAM_PLANES    4u
 #define PC98_GVRAM_WORDS     0x4000u
-#define PC98_IPL_WINDOW_SIZE 0x18000u
-#define PC98_IPL_REGION_SIZE 0x30000u
-/* Backward source compatibility: the visible CPU IPL window is 96 KiB. */
-#define PC98_IPL_ROM_SIZE      PC98_IPL_WINDOW_SIZE
 #define PC98_FONT_DUMP_SIZE    0x46800u
 #define PC98_RAW_KANJI_SIZE    0x80000u
 #define PC98_FONT_ADDRESS_SIZE 0x100000u
@@ -218,13 +214,17 @@ extern uint8_t       *pc9801_video_load_font_rom(void);
 extern int            pc9801_video_firmware_available_for_model(pc98_model_t model);
 pc98_video_t         *pc9801_video_get_core(void *priv);
 pc98_model_t          pc9801_video_get_model(void *priv);
-/* Persist and apply Ap2 memory-switch changes after SETUP/reset. */
-void pc9801_video_memsw_commit(void *priv);
+/* Save changed Ap2 memory switches after SETUP/reset. Returns 1 if there were
+ * any, 0 if there was nothing to save. */
+int  pc9801_video_memsw_commit(void *priv);
 /* Any write at motherboard port 64h rearms the next CRTV interrupt. */
 void pc9801_video_vrtc_reset(void *priv);
 /* Port 09A8h scan-rate select: bit 0 set for 31.47 kHz, clear for 24.83 kHz. */
 void pc9801_video_set_display_freq(void *priv, uint8_t freq);
-void pc9801_video_set_cg_backup(void *priv, int select);
+/* Returns 1 if this released the CG backup RAM, 0 if it did not. */
+int  pc9801_video_set_cg_backup(void *priv, int select);
+/* The 64 KiB EMS window over the B0000h-BFFFFh graphics planes. */
+void pc9801_video_set_ems(void *priv, int select);
 #endif
 
 #ifdef __cplusplus

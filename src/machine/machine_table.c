@@ -13054,9 +13054,8 @@ const machine_t machines[] = {
         .ide_device               = &ide_pc9821ap2_device,
         .aliases                  = { "PC-9821AP2", "PC98AP2", "" }
     },
-    /* Supplied getitf98 BX4 firmware.  Onboard CL-GD5430 window accelerator
-       on an internal PCI bus (no slots) served by the bank-0 PCI BIOS; the
-       PMC is not implemented. */
+    /* Supplied getitf98 BX4 firmware.  Onboard CL-GD5430 window accelerator on
+       the local bus.  The PMC is not implemented. */
     {
         .name              = "[C-BUS] NEC PC-9801BX4",
         .internal_name     = "pc9801bx4",
@@ -13078,7 +13077,7 @@ const machine_t machines[] = {
             .max_multi = 3
         },
         .bus_flags = MACHINE_PC98,
-        .flags = MACHINE_PCI_INTERNAL | MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_UART_PRI,
+        .flags = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_UART_PRI,
         .ram       = {
             .min  = 2048,
             .max  = 65536,
@@ -13108,9 +13107,9 @@ const machine_t machines[] = {
         .ide_device               = &ide_pc9801bx4_device,
         .aliases = { "PC-9801BX4", "PC98BX4", "" }
     },
-    /* The BX4's firmware on the PC-9821Xe10 board: no PCI bus, no onboard
-       GD5430, the 063Dh strap set, a 2nd CCU (COM4).  Built-in sound is the
-       BX4's CS4231 (pc98_pcm_internal); the PMC is not implemented. */
+    /* The BX4's board and firmware with the 063Dh strap set and a 2nd CCU
+       (COM4).  Built-in sound is the BX4's CS4231 (pc98_pcm_internal); the PMC
+       is not implemented. */
     {
         .name              = "[C-BUS] NEC PC-9821Xe10",
         .internal_name     = "pc9821xe10",

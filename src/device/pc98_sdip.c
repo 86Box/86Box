@@ -24,69 +24,6 @@ pc98_sdip_filename(pc98_model_t model)
     }
 }
 
-/* DA 861Eh bit5=0 removes the 128KB at 80000h-9FFFFh: the real machine
- * reads/writes it as absent (DAMAP LOW 0/32), while bit5=1 maps it as the
- * top 128KB of the 640KB base (32/32).  Reads return open-bus FFh and writes
- * are discarded, which is how the 86Box memory core exposes an absent range. */
-static uint8_t
-pc98_da_ram_hole_read_b(uint32_t addr, void *priv)
-{
-    (void) addr;
-    (void) priv;
-    return 0xffu;
-}
-
-static uint16_t
-pc98_da_ram_hole_read_w(uint32_t addr, void *priv)
-{
-    (void) addr;
-    (void) priv;
-    return 0xffffu;
-}
-
-static uint32_t
-pc98_da_ram_hole_read_l(uint32_t addr, void *priv)
-{
-    (void) addr;
-    (void) priv;
-    return 0xffffffffu;
-}
-
-static void
-pc98_da_ram_hole_write_b(uint32_t addr, uint8_t val, void *priv)
-{
-    (void) addr;
-    (void) val;
-    (void) priv;
-}
-
-static void
-pc98_da_ram_hole_write_w(uint32_t addr, uint16_t val, void *priv)
-{
-    (void) addr;
-    (void) val;
-    (void) priv;
-}
-
-static void
-pc98_da_ram_hole_write_l(uint32_t addr, uint32_t val, void *priv)
-{
-    (void) addr;
-    (void) val;
-    (void) priv;
-}
-
-static void
-pc98_da_ram_hole_update(pc98_mb_t *d)
-{
-    if (d->model != PC98_MODEL_DA || d->da_ram_hole.size == 0)
-        return;
-    if (d->sdip[2] & 0x20u)
-        mem_mapping_disable(&d->da_ram_hole);
-    else
-        mem_mapping_enable(&d->da_ram_hole);
-}
-
 /* DA software DIP and strap bytes.
  *
  * 841Eh bit 0, 851Eh bit 4 and 861Eh bit 7 are odd-parity bits.  The
@@ -124,7 +61,7 @@ pc98_sdip_translate(pc98_mb_t *d)
         d->dsw1 = (uint8_t) ((d->sdip[0] & 0xfeu) | 1u);
         d->dsw2 = (uint8_t) (d->sdip[1] & 0xefu);
         d->dsw3 = (uint8_t) (((~d->sdip[2]) & 0x23u) | (d->sdip[2] & 0x1cu));
-        pc98_da_ram_hole_update(d);
+        nec_pc98_set_da_ram_hole(d->chipset, !(d->sdip[2] & 0x20u));
     } else {
         d->dsw1 = d->sdip[0] | 1u;
         d->dsw2 = (uint8_t) (d->sdip[1] & 0xefu);
@@ -151,8 +88,9 @@ pc98_sdip_translate(pc98_mb_t *d)
         else
             d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
         /* Front-bank SDIP 8E1Eh bit 2 maps the CG backup RAM over 56xx/57xx. */
-        if (d->model == PC98_MODEL_AP2)
-            pc9801_video_set_cg_backup(d->video_dev, (d->sdip[10] & 0x04u) != 0);
+        if ((d->model == PC98_MODEL_AP2) &&
+            pc9801_video_set_cg_backup(d->video_dev, (d->sdip[10] & 0x04u) != 0))
+            nec_pc98_update_sound_switch(d->chipset);
     }
 }
 
@@ -384,11 +322,5 @@ pc98_switches_init(pc98_mb_t *d)
             d->sdip[4] = 0xf2u; /* real DA hard-wires 8B1Eh; see pc98_sdip_in */
             pc98_sdip_translate(d);
         }
-        mem_mapping_add(&d->da_ram_hole, 0x80000u, 0x20000u,
-                        pc98_da_ram_hole_read_b, pc98_da_ram_hole_read_w, pc98_da_ram_hole_read_l,
-                        pc98_da_ram_hole_write_b, pc98_da_ram_hole_write_w, pc98_da_ram_hole_write_l,
-                        NULL, MEM_MAPPING_INTERNAL, d);
-        pc98_da_ram_hole_update(d);
-
     }
 }

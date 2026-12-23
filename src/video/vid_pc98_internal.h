@@ -98,35 +98,14 @@ struct pc98_86box_t {
     uint8_t          display_on; /* last presented state of video FF 7 */
     uint8_t          logged_state;
 #endif
-    uint8_t         *ipl;
-    uint8_t         *firmware_banks;
-    rom_t            sound_bios;
-    const uint8_t   *ide_bios;
-    uint8_t          ipl_bank;
-    uint8_t          flash_bank;
     uint8_t          ems[0x10000];
     uint8_t          backup_ram[PC98_BACKUP_RAM_SIZE];
-    mem_mapping_t    ipl_low_map;
     mem_mapping_t    tvram_map;
     mem_mapping_t    cg_map;
     mem_mapping_t    gvram_map[6];
-    mem_mapping_t    ipl_high_map;
-    mem_mapping_t    ipl_reset_map;
-    mem_mapping_t    ide_bios_map;
-    /* BX4 063Ch flash window at D8000h: the IDE BIOS (bank 3), the PCI
-     * BIOS or the ACFG ROM (bank 0); see flash_window_out(). */
-    uint8_t          flash_window;
-    mem_mapping_t    pci_bios_map;
     pc98_plane_map_t plane_map[6];
-    /* BX4 BIOS shadow: the RAM hidden under C0000h-FFFFFh, reached through
-     * the 80000h-9FFFFh window (0461h) and shown at E8000h-FFFFFh by 053Dh. */
-    uint8_t         *shadow_ram;
-    uint8_t          window_bank;
-    uint8_t          window_a_bank; /* 0463h: A0000h-BFFFFh RAM window bank */
-    uint8_t          ram_bios_ctrl;
     uint8_t          vram_detach;   /* 0EAAh: detach planar/text VRAM from CPU bus */
     uint8_t          display_relay; /* 0FACh: display output relay */
-    mem_mapping_t    window_map;
 };
 
 static inline unsigned

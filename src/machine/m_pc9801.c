@@ -10,9 +10,8 @@
 #include <86box/device.h>
 #include <86box/chipset.h>
 #include <86box/m_pc98.h>
+#include <86box/nec_pc98.h>
 #include <86box/machine.h>
-#include <86box/pci.h>
-#include <86box/pic.h>
 #include <86box/pc98_log.h>
 #include <86box/pc98_rom.h>
 #include <86box/vid_pc98.h>
@@ -157,10 +156,15 @@ machine_pc9801vx_init(const machine_t *model)
     if (bios_only)
         return 1;
 
+    /* The chipset's ROM windows go below the video and onboard IDE mappings. */
+    nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9801vx_chipset_device);
+    if (!chipset)
+        return 0;
     void *video = device_add(model->vid_device);
     if (!video)
         return 0;
-    device_add_params(&pc9801vx_motherboard_device, video);
+    nec_pc98_attach_video(chipset, video);
+    device_add_params(&pc9801vx_motherboard_device, chipset);
     if (model->ide_device)
         device_add(model->ide_device);
     if ((sound_card_current[0] == SOUND_INTERNAL) && (machine_get_snd_device(machine) != NULL))
@@ -235,10 +239,15 @@ machine_pc9801da_init(const machine_t *model)
     if (bios_only)
         return 1;
 
+    /* The chipset's ROM windows go below the video and onboard IDE mappings. */
+    nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9801da_chipset_device);
+    if (!chipset)
+        return 0;
     void *video = device_add(model->vid_device);
     if (!video)
         return 0;
-    void *motherboard = device_add_params(&pc9801da_motherboard_device, video);
+    nec_pc98_attach_video(chipset, video);
+    void *motherboard = device_add_params(&pc9801da_motherboard_device, chipset);
     if (model->ide_device)
         device_add(model->ide_device);
 
@@ -326,22 +335,15 @@ machine_pc9801bx4_init(const machine_t *model)
 
     pc98_board_variant = PC98_VARIANT_BX4;
 
-    /* Internal PCI bus (no slots): mechanism #1 at CF8h/CFCh for the bank-0
-     * PCI BIOS, with the host bridge and the onboard GD5430 as its only
-     * devices.  It must exist before the video device adds the GD5430.  The
-     * device numbers are not known; the PCI BIOS scans every one. */
-    pci_init(PCI_CONFIG_TYPE_1 | PCI_NO_IRQ_STEERING);
-    /* pci_init() marks the PIC as PCI-attached, which rejects ICW1 values with
-     * bits 7-5 set; the PC-98 BIOS's PIC programming predates that rule. */
-    pic_set_pci_flag(0);
-    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
-    pci_register_slot(0x0a, PCI_CARD_VIDEO, 1, 2, 3, 4);
-    device_add(&nec_bx4_pci_device);
-
+    /* The chipset's ROM windows go below the video and onboard IDE mappings. */
+    nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9801bx4_chipset_device);
+    if (!chipset)
+        return 0;
     void *video = device_add(model->vid_device);
     if (!video)
         return 0;
-    device_add_params(&pc9801bx4_motherboard_device, video);
+    nec_pc98_attach_video(chipset, video);
+    device_add_params(&pc9801bx4_motherboard_device, chipset);
     device_add(&pc9801bx4_cache_device);
     if (model->ide_device)
         device_add(model->ide_device);
@@ -351,12 +353,12 @@ machine_pc9801bx4_init(const machine_t *model)
     return 1;
 }
 
-/* PC-9821Xe10: the BX4's firmware (the same eight flash banks) on a board
- * without a PCI bus or onboard GD5430, an Am486DX4 that resets with the DX2
- * signature 0432h, the 063Dh strap that makes the ITF call it a DX4, and a
- * 2nd CCU.  Measured on a real machine by the MiSTer PC-9821 core
- * (github.com/doublej472/MiSTer_PC9821, docs/user/hardware.md,
- * docs/pc9821-port-status.md, docs/probes/PORTS.TXT). */
+/* PC-9821Xe10: the BX4's board and firmware (the same eight flash banks) with
+ * an Am486DX4 that resets with the DX2 signature 0432h, the 063Dh strap that
+ * makes the ITF call it a DX4, and a 2nd CCU.  Measured on a real machine by
+ * the MiSTer PC-9821 core (github.com/doublej472/MiSTer_PC9821,
+ * docs/user/hardware.md, docs/dev/pc9821-port-status.md,
+ * docs/probes/PORTS.TXT). */
 const device_t pc9821xe10_device = {
     .name          = "NEC PC-9821Xe10",
     .internal_name = "pc9821xe10",
@@ -415,12 +417,15 @@ machine_pc9821xe10_init(const machine_t *model)
 
     pc98_board_variant = PC98_VARIANT_XE10;
 
-    /* No PCI bus: 0CF8h-0CFFh float, and the BIOS then takes its non-PCI IDE
-     * path (the MiSTer core removed a host bridge for that reason). */
+    /* The chipset's ROM windows go below the video and onboard IDE mappings. */
+    nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9821xe10_chipset_device);
+    if (!chipset)
+        return 0;
     void *video = device_add(model->vid_device);
     if (!video)
         return 0;
-    device_add_params(&pc9821xe10_motherboard_device, video);
+    nec_pc98_attach_video(chipset, video);
+    device_add_params(&pc9821xe10_motherboard_device, chipset);
     device_add(&pc9801bx4_cache_device);
     if (model->ide_device)
         device_add(model->ide_device);

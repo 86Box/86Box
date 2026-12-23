@@ -1,5 +1,6 @@
 /* Exercise production PC-98 keyboard, mouse, PIC and printer with host services mocked. */
 #include "../../src/device/pc98_board.c"
+#include "../../src/device/pc98_bx4.c"
 #include <86box/dma.h>
 #include "../../src/device/pc98_serial.c"
 #include "../../src/device/pc98_timer.c"
@@ -99,7 +100,7 @@ device_get_instance(void)
     return 1;
 }
 int
-machine_has_bus(int index, uint64_t bus)
+machine_has_bus(int index, uintptr_t bus)
 {
     (void) index;
     (void) bus;
@@ -254,11 +255,28 @@ mem_mapping_set_addr(mem_mapping_t *map, uint32_t base, uint32_t size)
     map->base   = base;
     map->size   = size;
 }
-void
+int
 pc9801_video_set_cg_backup(void *priv, int select)
 {
     (void) priv;
     (void) select;
+    return 0;
+}
+void
+nec_pc98_update_sound_switch(nec_pc98_t *d)
+{
+    (void) d;
+}
+void
+nec_pc98_reset_board(nec_pc98_t *d)
+{
+    (void) d;
+}
+void
+nec_pc98_set_da_ram_hole(nec_pc98_t *d, int open)
+{
+    (void) d;
+    (void) open;
 }
 
 static uint8_t
