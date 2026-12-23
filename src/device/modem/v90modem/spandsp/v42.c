@@ -2396,8 +2396,12 @@ SPAN_DECLARE(void) v42_require_peer_confirmation(v42_state_t *s)
 
 SPAN_DECLARE(void) v42_restart(v42_state_t *s)
 {
+    /* 86Box: begin with three octets, not four. The PCTel driver in Windows XP
+       takes this parameter to be three octets long whatever its length says,
+       and any more in a command makes it loop forever on the parameters after
+       it. Four octets are still tried if there is no response. */
     s->lapm.xid_optional_functions_octets = s->config.xid_optional_functions_octets
-                                           ? s->config.xid_optional_functions_octets : 4;
+                                           ? s->config.xid_optional_functions_octets : 3;
     memset(&s->negotiated, 0, sizeof(s->negotiated));
     s->suspended = false;
     s->suspended_timer_active = false;

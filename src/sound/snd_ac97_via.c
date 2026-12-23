@@ -216,6 +216,10 @@ ac97_via_update_irqs(ac97_via_t *dev)
             pending[i >= 0x40] = 1;
     }
 
+    /* Check modem codec GPI change interrupts. */
+    if (AS_U16(dev->sgd_regs[0x8a]) & AS_U16(dev->sgd_regs[0x8e]))
+        pending[1] = 1;
+
     if (dev->irq_hook) {
         dev->irq_hook(dev->irq_hook_priv, 0, pending[0]);
         dev->irq_hook(dev->irq_hook_priv, 1, pending[1]);
@@ -225,6 +229,15 @@ ac97_via_update_irqs(ac97_via_t *dev)
         pci_set_irq(dev->pci_slot, dev->irq_pin, &dev->irq_state);
     else
         pci_clear_irq(dev->pci_slot, dev->irq_pin, &dev->irq_state);
+}
+
+static void
+ac97_via_gpi_change(void *priv, uint16_t changed)
+{
+    ac97_via_t *dev = (ac97_via_t *) priv;
+
+    AS_U16(dev->sgd_regs[0x8a]) |= changed;
+    ac97_via_update_irqs(dev);
 }
 
 static void
@@ -463,7 +476,9 @@ ac97_via_sgd_write(uint16_t addr, uint8_t val, void *priv)
                     /* Set audio and modem codecs according to type. */
                     if (codec->regs[0x3c >> 1]) {
                         if (!dev->modem_codec) {
-                            dev->modem_codec = codec;
+                            dev->modem_codec       = codec;
+                            codec->gpi_change      = ac97_via_gpi_change;
+                            codec->gpi_change_priv = dev;
                             ac97_via_update_codec(dev);
                         }
                         /* Start synchronous modem TX/RX poller. */
@@ -519,10 +534,19 @@ ac97_via_sgd_write(uint16_t addr, uint8_t val, void *priv)
 
             case 0x8a ... 0x8b:
                 /* Clear RWC status bits. */
-                val = dev->sgd_regs[addr] & ~val;
-                break;
+                dev->sgd_regs[addr] &= ~val;
+
+                /* Update GPI change interrupts. */
+                ac97_via_update_irqs(dev);
+                return;
 
             case 0x8c ... 0x8d:
+                return;
+
+            case 0x8e ... 0x8f:
+                /* Update GPI change interrupts. */
+                dev->sgd_regs[addr] = val;
+                ac97_via_update_irqs(dev);
                 return;
 
             default:
