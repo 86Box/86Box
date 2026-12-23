@@ -119,6 +119,11 @@ extern codeblock_t *codeblock;
 
 extern uint32_t *codeblock_hash;
 
+/*A block's entry in codeblock_hash[]. The FPU rounding and precision bits of
+  the status are part of it: the same code compiled under two control words
+  gets two entries, instead of the two replacing each other*/
+#define BLOCK_HASH(phys, status) (HASH(phys) ^ (((status) & (CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ)) << 10))
+
 extern uint8_t *block_write_data;
 
 extern int     codegen_timing_peek;
@@ -627,5 +632,11 @@ extern int  dynarec_mov_drx(uint32_t op);
 extern int      codegen_mov_ss_pair_valid;
 extern uint32_t codegen_mov_ss_pair_pc;
 extern int      codegen_instruction_room(void);
+
+/*Whether p is any flags helper compiled code calls: the rebuilds, which write
+  only flags and flags_op, and the reads of one flag, which write nothing*/
+extern int codegen_flags_is_helper(const void *p);
+/*The part of that in codegen_ops_branch.c*/
+extern int codegen_flags_is_read_01(const void *p);
 
 #endif

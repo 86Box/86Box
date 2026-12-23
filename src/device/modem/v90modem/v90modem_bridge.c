@@ -248,7 +248,7 @@ v90m_set_v8bis(bool enabled)
 }
 
 void
-v90m_start_call(int law, const char *mode)
+v90m_start_call(int law, const char *mode, bool originate)
 {
     if (!g_engine_inited)
         return;
@@ -275,7 +275,12 @@ v90m_start_call(int law, const char *mode)
     else
         me_reset_modulation_offer();
 
-    /* Answering digital modem (ISP/server side). */
+    /* Digital modem (ISP/server side), answering unless a dial comes first. */
+    if (originate)
+        me_dial("guest");
+    /* PCTel's MC'97 driver ignores rate renegotiations on the calls it answers, and
+       the retrain that follows ends up slower than the rate we wanted to improve. */
+    me_set_v34_fall_forward(!originate);
     me_on_sip_connected();
     g_ring_cap    = me_put_space();
     g_call_active = true;

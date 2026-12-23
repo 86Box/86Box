@@ -97,7 +97,7 @@ struct upi42 {
 
     uint8_t pend_data; /* latched master write */
     uint8_t pend_cmd;  /* 0 = none, 1 = data, 2 = command */
-    uint32_t credit;   /* cycles a previous upi42_run() could not fit an instruction into */
+    int32_t credit;    /* cycles left over from upi42_run() (negative: core ran past budget) */
 
     upi42_hooks hooks; /* external signal callbacks */
     void       *hpriv; /* callback private data */
@@ -1066,27 +1066,21 @@ upi42_step(upi42_t *upi42)
 void
 upi42_run(upi42_t *upi42, uint32_t cycles)
 {
-    /* What the last call left over belongs to this one, so that short and
-       frequent calls do not lose a share of the clock. */
-    cycles += upi42->credit;
-    upi42->credit = 0;
+    int64_t left = (int64_t) upi42->credit + cycles;
 
-    while (cycles > 0) {
+    /* Carry the signed remainder (negative when the last instruction ran past
+       the budget) so frequent calls neither drop nor repeat instructions. */
+    while (left > 0) {
         int cost = upi42_step(upi42);
 
         /* A suspended core does not consume any cycles. */
         if (cost <= 0)
             break;
 
-        /* The next instruction is more than the budget that is left: keep the
-           remainder for the next call instead of dropping it. */
-        if ((uint32_t) cost > cycles) {
-            upi42->credit = cycles;
-            break;
-        }
-
-        cycles -= (uint32_t) cost;
+        left -= cost;
     }
+
+    upi42->credit = (int32_t) left;
 }
 
 uint8_t

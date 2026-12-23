@@ -267,6 +267,46 @@ filter_get_coefs(const int kind, const int c)
     return f;
 }
 
+typedef struct tone_shelf_t {
+    double rate;
+    double db;
+    double a[2];
+    double b;
+    double z;
+} tone_shelf_t;
+
+/* Bass or treble control: a 1st order shelf, (s + g) / (s + 1 / g) with g the
+   square root of the gain (treble: mirrored), so the gain at the corner is half
+   the shelf's dB, there is no ripple, and a cut mirrors the boost. */
+static inline double
+tone_shelf_iir(const int treble, const int c, const int i, const double db, const double NewSample)
+{
+    static tone_shelf_t shelves[2][FILTER_USERS][2];
+    tone_shelf_t       *f = &shelves[treble][c][i];
+    double              out;
+
+    if ((f->rate != filter_user_rate[c]) || (f->db != db)) {
+        const double fc = fmin(treble ? 3500.0 : 350.0, 0.45 * filter_user_rate[c]);
+        const double k  = tan(3.14159265358979323846 * fc / filter_user_rate[c]);
+        const double g  = pow(10.0, db / 40.0);
+        const double n0 = treble ? (k + g) : (1.0 + (k * g));
+        const double n1 = treble ? (k - g) : ((k * g) - 1.0);
+        const double d0 = treble ? (k + (1.0 / g)) : (1.0 + (k / g));
+        const double d1 = treble ? (k - (1.0 / g)) : ((k / g) - 1.0);
+
+        f->a[0] = n0 / d0;
+        f->a[1] = n1 / d0;
+        f->b    = d1 / d0;
+        f->rate = filter_user_rate[c];
+        f->db   = db;
+    }
+
+    out  = (f->a[0] * NewSample) + f->z;
+    f->z = filter_flush((f->a[1] * NewSample) - (f->b * out));
+
+    return out;
+}
+
 #undef NCoef
 #define NCoef 2
 

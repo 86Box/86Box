@@ -59,6 +59,27 @@ extern int x87_dyn_ftst_nan(uint32_t imm);
 #define FDIV_KIND(k)       ((k) << 11)
 #define FDIV_PC24          0x2000
 
+/* The kind of a memory operand: a single (with its segment register, ES CS
+   SS DS FS GS from bit 14, for x87_dyn_fdiv_denormal, which reads a single
+   that loaded as a NaN again for its own bits) or a double */
+static uint32_t
+fdiv_kind(char size, const x86seg *seg)
+{
+    if (size != 's')
+        return FDIV_KIND(2);
+    if (seg == &cpu_state.seg_es)
+        return FDIV_KIND(1) | (0 << 14);
+    if (seg == &cpu_state.seg_cs)
+        return FDIV_KIND(1) | (1 << 14);
+    if (seg == &cpu_state.seg_ss)
+        return FDIV_KIND(1) | (2 << 14);
+    if (seg == &cpu_state.seg_fs)
+        return FDIV_KIND(1) | (4 << 14);
+    if (seg == &cpu_state.seg_gs)
+        return FDIV_KIND(1) | (5 << 14);
+    return FDIV_KIND(1) | (3 << 14);
+}
+
 static void
 fdiv_call(ir_data_t *ir, uint32_t next_pc, uint32_t imm)
 {
@@ -601,7 +622,7 @@ ropFUCOMPP(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t f
         CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, (size) - 1);                      \
         load_uop(ir, IREG_temp0_D, ireg_seg_base(target_seg), IREG_eaaddr);                    \
         uop_MOV(ir, IREG_x87_operand, IREG_temp0_D);                                           \
-        fdiv_divide(ir, op_pc + 1, FDIV_MEM_DEN | FDIV_KIND((#name[0] == 's') ? 1 : 2));       \
+        fdiv_divide(ir, op_pc + 1, FDIV_MEM_DEN | fdiv_kind(#name[0], target_seg));            \
                                                                                                \
         return op_pc + 1;                                                                      \
     }                                                                                          \
@@ -620,7 +641,7 @@ ropFUCOMPP(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t f
         CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, (size) - 1);                      \
         load_uop(ir, IREG_temp0_D, ireg_seg_base(target_seg), IREG_eaaddr);                    \
         uop_MOV(ir, IREG_x87_operand, IREG_temp0_D);                                           \
-        fdiv_divide(ir, op_pc + 1, FDIV_MEM_NUM | FDIV_KIND((#name[0] == 's') ? 1 : 2));       \
+        fdiv_divide(ir, op_pc + 1, FDIV_MEM_NUM | fdiv_kind(#name[0], target_seg));            \
                                                                                                \
         return op_pc + 1;                                                                      \
     }                                                                                          \

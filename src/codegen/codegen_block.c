@@ -461,12 +461,34 @@ codegen_link_reset(void)
 #    endif
 }
 
+#    if defined(__aarch64__) || defined(_M_ARM64)
+uint32_t codegen_link_epoch[2] __attribute__((aligned(8))) = { 1, 0 };
+
+/*It is 0 now: no slot may hold a value it takes again*/
+void
+codegen_link_epoch_wrap(void)
+{
+    codegen_link_epoch[0] = 1;
+    codegen_link_reset();
+}
+
+void
+codegen_link_epoch_move(void)
+{
+    if (is_cpu_thread)
+        codegen_link_epoch_move_cpu();
+    else
+        __atomic_store_n(&codegen_link_epoch[1], 1, __ATOMIC_RELEASE);
+}
+#    endif
+
 void
 codegen_link_block_changed(codeblock_t *block)
 {
     if (!codegen_block_link)
         return;
 
+    codegen_link_epoch_move_cpu();
     link_gen_last++;
     if (!link_gen_last) {
         /*Wrapped. Empty every slot and renumber every block, so no value
@@ -501,10 +523,17 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     uintptr_t            xlat_val = 0;
     codegen_link_slot_t *slot;
 
+#    if defined(__aarch64__) || defined(_M_ARM64)
+    if (__atomic_load_n(&codegen_link_epoch[1], __ATOMIC_RELAXED)) {
+        (void) __atomic_exchange_n(&codegen_link_epoch[1], 0, __ATOMIC_ACQUIRE);
+        codegen_link_epoch_move_cpu();
+    }
+#    endif
+
     /*Only a compiled block the hash already points to.*/
     if ((block->flags & (CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST)) != CODEBLOCK_WAS_RECOMPILED)
         return;
-    if (codeblock_hash[HASH(phys)] != get_block_nr(block))
+    if (codeblock_hash[BLOCK_HASH(phys, block->status)] != get_block_nr(block))
         return;
     if (cr0 >> 31) {
         /*The routine can only redo the translation from readlookup2.*/
@@ -544,13 +573,13 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     slot->status     = cpu_cur_status;
     slot->npxc       = npxc;
     slot->cr0_bits   = cr0_bits;
-    slot->virt       = virt;
+    slot->epoch      = 0;
     slot->phys_page  = page;
     slot->rammask    = rammask;
     slot->xlat       = xlat;
     slot->xlat_val   = xlat_val;
     slot->mem_exec   = &_mem_exec[phys >> MEM_GRANULARITY_BITS];
-    slot->hash       = &codeblock_hash[HASH(phys)];
+    slot->hash       = &codeblock_hash[BLOCK_HASH(phys, block->status)];
     slot->block_nr   = get_block_nr(block);
     slot->top_mask   = (block->flags & CODEBLOCK_STATIC_TOP) ? 7 : 0;
     slot->top        = (block->flags & CODEBLOCK_STATIC_TOP) ? block->TOP : 0;
@@ -1188,8 +1217,8 @@ delete_block(codeblock_t *block)
 {
     uint32_t old_pc = block->pc;
 
-    if (block == &codeblock[codeblock_hash[HASH(block->phys)]])
-        codeblock_hash[HASH(block->phys)] = BLOCK_INVALID;
+    if (block == &codeblock[codeblock_hash[BLOCK_HASH(block->phys, block->status)]])
+        codeblock_hash[BLOCK_HASH(block->phys, block->status)] = BLOCK_INVALID;
 
 #ifndef RELEASE_BUILD
     if (!block->valid)
@@ -1211,8 +1240,8 @@ delete_block(codeblock_t *block)
 static void
 delete_dirty_block(codeblock_t *block)
 {
-    if (block == &codeblock[codeblock_hash[HASH(block->phys)]])
-        codeblock_hash[HASH(block->phys)] = BLOCK_INVALID;
+    if (block == &codeblock[codeblock_hash[BLOCK_HASH(block->phys, block->status)]])
+        codeblock_hash[BLOCK_HASH(block->phys, block->status)] = BLOCK_INVALID;
 
 #ifndef RELEASE_BUILD
     if (!block->valid)
@@ -1464,7 +1493,7 @@ codegen_block_init(uint32_t phys_addr)
 #endif
     block_current = get_block_nr(block);
 
-    block_num                 = HASH(phys_addr);
+    block_num                 = BLOCK_HASH(phys_addr, cpu_cur_status);
     codeblock_hash[block_num] = block_current;
 #ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
     if (block == block_checked_cooldown_block)
@@ -1510,7 +1539,7 @@ codegen_block_start_recompile(codeblock_t *block)
     if (!page->block)
         mem_flush_write_page(block->phys, cs + cpu_state.pc);
 
-    block_num     = HASH(block->phys);
+    block_num     = BLOCK_HASH(block->phys, block->status);
     block_current = get_block_nr(block); // block->pnt;
 
 #ifndef RELEASE_BUILD

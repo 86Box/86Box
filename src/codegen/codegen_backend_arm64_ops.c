@@ -83,9 +83,11 @@
 #    define OPCODE_LDP_IMM_W          (0x0a5 << 22)
 #    define OPCODE_LDP_IMM_X          (0x2a5 << 22)
 #    define OPCODE_LDP_POSTIDX_X      (0x2a3 << 22)
+#    define OPCODE_LDP_POSTIDX_D      (0x1b3 << 22)
 #    define OPCODE_SBFX               (0x04c << 22)
 #    define OPCODE_STP_IMM_X          (0x2a4 << 22)
 #    define OPCODE_STP_PREIDX_X       (0x2a6 << 22)
+#    define OPCODE_STP_PREIDX_D       (0x1b6 << 22)
 #    define OPCODE_STP_POSTIDX_X      (0x2a2 << 22)
 #    define OPCODE_STR_IMM_W          (0x2e4 << 22)
 #    define OPCODE_STR_IMM_Q          (0x3e4 << 22)
@@ -1059,6 +1061,14 @@ host_arm64_CCMN_IMM_CS(codeblock_t *block, int src_n_reg, uint32_t imm_data, int
         fatal("CCMN_IMM_CS %08x\n", imm_data);
     codegen_addlong(block, OPCODE_CCMN_IMM | (imm_data << 16) | CSEL_COND(COND_CS) | Rn(src_n_reg) | nzcv);
 }
+/*64-bit CCMN: the flags of src_n_reg + imm_data when EQ holds, else nzcv*/
+void
+host_arm64_CCMNX_IMM_EQ(codeblock_t *block, int src_n_reg, uint32_t imm_data, int nzcv)
+{
+    if (imm_data > 0x1f)
+        fatal("CCMNX_IMM_EQ %08x\n", imm_data);
+    codegen_addlong(block, OPCODE_CCMN_IMM | (1u << 31) | (imm_data << 16) | CSEL_COND(COND_EQ) | Rn(src_n_reg) | nzcv);
+}
 /*64-bit CCMP: the flags of src_n_reg compared with src_m_reg when EQ holds, else nzcv*/
 void
 host_arm64_CCMPX_REG_EQ(codeblock_t *block, int src_n_reg, int src_m_reg, int nzcv)
@@ -1445,6 +1455,14 @@ host_arm64_LDP_POSTIDX_X(codeblock_t *block, int src_reg1, int src_reg2, int bas
     if (!in_range7_x(offset))
         fatal("host_arm64_LDP_POSTIDX out of range7 %i\n", offset);
     codegen_addlong(block, OPCODE_LDP_POSTIDX_X | IMM7_X(offset) | Rn(base_reg) | Rt(src_reg1) | Rt2(src_reg2));
+}
+
+void
+host_arm64_LDP_POSTIDX_D(codeblock_t *block, int src_reg1, int src_reg2, int base_reg, int offset)
+{
+    if (!in_range7_x(offset))
+        fatal("host_arm64_LDP_POSTIDX_D out of range7 %i\n", offset);
+    codegen_addlong(block, OPCODE_LDP_POSTIDX_D | IMM7_X(offset) | Rn(base_reg) | Rt(src_reg1) | Rt2(src_reg2));
 }
 
 void
@@ -1877,6 +1895,13 @@ host_arm64_STP_PREIDX_X(codeblock_t *block, int src_reg1, int src_reg2, int base
     codegen_addlong(block, OPCODE_STP_PREIDX_X | IMM7_X(offset) | Rn(base_reg) | Rt(src_reg1) | Rt2(src_reg2));
 }
 void
+host_arm64_STP_PREIDX_D(codeblock_t *block, int src_reg1, int src_reg2, int base_reg, int offset)
+{
+    if (!in_range7_x(offset))
+        fatal("host_arm64_STP_PREIDX_D out of range7 %i\n", offset);
+    codegen_addlong(block, OPCODE_STP_PREIDX_D | IMM7_X(offset) | Rn(base_reg) | Rt(src_reg1) | Rt2(src_reg2));
+}
+void
 host_arm64_STP_POSTIDX_X(codeblock_t *block, int src_reg1, int src_reg2, int base_reg, int offset)
 {
     if (!in_range7_x(offset))
@@ -1887,6 +1912,8 @@ host_arm64_STP_POSTIDX_X(codeblock_t *block, int src_reg1, int src_reg2, int bas
 void
 host_arm64_STR_IMM_W(codeblock_t *block, int dest_reg, int base_reg, int offset)
 {
+    if (base_reg == REG_CPUSTATE)
+        codegen_link_store(offset, 4);
     if (!in_range12_w(offset))
         fatal("host_arm64_STR_IMM_W out of range12 %i\n", offset);
     codegen_addlong(block, OPCODE_STR_IMM_W | OFFSET12_W(offset) | Rn(base_reg) | Rt(dest_reg));
@@ -1894,6 +1921,8 @@ host_arm64_STR_IMM_W(codeblock_t *block, int dest_reg, int base_reg, int offset)
 void
 host_arm64_STR_IMM_Q(codeblock_t *block, int dest_reg, int base_reg, int offset)
 {
+    if (base_reg == REG_CPUSTATE)
+        codegen_link_store(offset, 8);
     if (!in_range12_q(offset))
         fatal("host_arm64_STR_IMM_W out of range12 %i\n", offset);
     codegen_addlong(block, OPCODE_STR_IMM_Q | OFFSET12_Q(offset) | Rn(base_reg) | Rt(dest_reg));
@@ -1912,6 +1941,8 @@ host_arm64_STR_REG_F32(codeblock_t *block, int src_reg, int base_reg, int offset
 void
 host_arm64_STR_IMM_F64(codeblock_t *block, int src_reg, int base_reg, int offset)
 {
+    if (base_reg == REG_CPUSTATE)
+        codegen_link_store(offset, 8);
     codegen_addlong(block, OPCODE_STR_IMM_F64 | OFFSET12_Q(offset) | Rn(base_reg) | Rt(src_reg));
 }
 void
@@ -1928,6 +1959,8 @@ host_arm64_STR_REG_F64_S(codeblock_t *block, int src_reg, int base_reg, int offs
 void
 host_arm64_STRB_IMM(codeblock_t *block, int dest_reg, int base_reg, int offset)
 {
+    if (base_reg == REG_CPUSTATE)
+        codegen_link_store(offset, 1);
     if (!in_range12_b(offset))
         fatal("host_arm64_STRB_IMM out of range12 %i\n", offset);
     codegen_addlong(block, OPCODE_STRB_IMM | OFFSET12_B(offset) | Rn(base_reg) | Rt(dest_reg));
@@ -1941,6 +1974,8 @@ host_arm64_STRB_REG(codeblock_t *block, int src_reg, int base_reg, int offset_re
 void
 host_arm64_STRH_IMM(codeblock_t *block, int dest_reg, int base_reg, int offset)
 {
+    if (base_reg == REG_CPUSTATE)
+        codegen_link_store(offset, 2);
     if (!in_range12_h(offset))
         fatal("host_arm64_STRH_IMM out of range12 %i\n", offset);
     codegen_addlong(block, OPCODE_STRH_IMM | OFFSET12_H(offset) | Rn(base_reg) | Rt(dest_reg));
@@ -2162,6 +2197,9 @@ host_arm64_call(codeblock_t *block, void *dst_addr)
 
     /* Prefer direct BL whenever the target is within imm26 range; otherwise
        preserve the absolute MOVX+BLR fallback for correctness. */
+#    ifdef CODEGEN_BACKEND_HAS_LINK_SHORT
+    codegen_link_call(block, dst_addr, codegen_allocator_contains_host_ptr(dst_addr));
+#    endif
     codegen_alloc(block, 4);
     branch_src = &block_write_data[block_pos];
     if (codegen_allocator_can_branch_imm26(branch_src, dst_addr)) {
@@ -2182,6 +2220,10 @@ host_arm64_jump(codeblock_t *block, uintptr_t dst_addr)
 
     /* Prefer direct B whenever the target is within imm26 range; otherwise
        preserve the absolute MOVX+BR fallback for correctness. */
+#    ifdef CODEGEN_BACKEND_HAS_LINK_SHORT
+    if (!codegen_allocator_contains_host_ptr(dst_ptr))
+        codegen_link_call(block, dst_ptr, 0);
+#    endif
     codegen_alloc(block, 4);
     branch_src = &block_write_data[block_pos];
     if (codegen_allocator_can_branch_imm26(branch_src, dst_ptr)) {

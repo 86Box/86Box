@@ -1,18 +1,18 @@
 /* Exercise production PC-98 keyboard, mouse, PIC and printer with host services mocked. */
-#include "../../src/machine/m_pc98.c"
+#include "../../src/device/pc98_board.c"
+#include "../../src/device/pc98_bx4_xe10.c"
+#include <86box/dma.h>
+#include <86box/lpt.h>
+#include "../../src/device/pc98_mbcfg.c"
+#include "../../src/device/serial_pc98.c"
+#include "../../src/device/pc98_timer.c"
 #include "../../src/device/keyboard_pc98x1.c"
+#include "../../src/device/mouse_pc98.c"
 #include "../../src/pic.c"
 #include "../pc98_pic_stubs.h"
 
-static unsigned checks, failures;
-#define CHECK(expr)                                                    \
-    do {                                                               \
-        checks++;                                                      \
-        if (!(expr)) {                                                 \
-            fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expr); \
-            failures++;                                                \
-        }                                                              \
-    } while (0)
+#include "../pc98_io.h"
+#include "../pc98_pit_stubs.h"
 
 uint64_t              TIMER_USEC = 1ULL << 32, tsc, timer_target;
 double                cpuclock;
@@ -83,19 +83,32 @@ timer_stop(pc_timer_t *timer)
     timer_disable(timer);
 }
 
+/* The configurator's 2nd CCU, of which only the mapping matters here. */
+const device_t  ns16550_device = { .name = "Test UART" };
+static serial_t ccu2_uart;
+static uint16_t ccu2_addr;
+static uint8_t  ccu2_irq;
+
 void
-serial_setup(UNUSED(serial_t *dev), UNUSED(uint16_t addr), UNUSED(uint8_t irq))
+serial_setup(serial_t *dev, uint16_t addr, uint8_t irq)
 {
+    if (dev == &ccu2_uart) {
+        ccu2_addr = addr;
+        ccu2_irq  = irq;
+    }
 }
 
 void
-fdc_set_irq(UNUSED(fdc_t *fdc), UNUSED(int irq))
+serial_set_next_inst(UNUSED(int ni))
 {
 }
 
+static int fdc_connected = -1;
+
 void
-fdc_set_dma_ch(UNUSED(fdc_t *fdc), UNUSED(int dma_ch))
+pc98_fdc_set_connected(UNUSED(pc98_fdc_t *fdc), int connected)
 {
+    fdc_connected = connected;
 }
 
 int
@@ -104,7 +117,7 @@ device_get_instance(void)
     return 1;
 }
 int
-machine_has_bus(int index, uint64_t bus)
+machine_has_bus(int index, uintptr_t bus)
 {
     (void) index;
     (void) bus;
@@ -118,34 +131,26 @@ io_sethandler(uint16_t base, uint16_t size, uint8_t (*inb)(uint16_t, void *),
               void (*outw)(uint16_t, uint16_t, void *),
               void (*outl)(uint16_t, uint32_t, void *), void *priv)
 {
-    (void) base;
-    (void) size;
-    (void) inb;
-    (void) inw;
-    (void) inl;
-    (void) outb;
-    (void) outw;
-    (void) outl;
-    (void) priv;
+    (void) inl, (void) outl;
+    record_io(base, size, inb, inw, outb, outw, priv);
     io_installs++;
 }
+
+static int speaker_enabled, speaker_output;
+
 void
-io_removehandler(uint16_t base, uint16_t size, uint8_t (*inb)(uint16_t, void *),
-                 uint16_t (*inw)(uint16_t, void *), uint32_t (*inl)(uint16_t, void *),
-                 void (*outb)(uint16_t, uint8_t, void *),
-                 void (*outw)(uint16_t, uint16_t, void *),
-                 void (*outl)(uint16_t, uint32_t, void *), void *priv)
+speaker_set_pc98_state(int enabled, int output)
 {
-    (void) base;
-    (void) size;
-    (void) inb;
-    (void) inw;
-    (void) inl;
-    (void) outb;
-    (void) outw;
-    (void) outl;
-    (void) priv;
+    speaker_enabled = enabled;
+    speaker_output  = output;
 }
+
+void *
+device_add(const device_t *device)
+{
+    return test_pit_add(device);
+}
+
 void
 dma_set_drq(int ch, int state)
 {
@@ -202,11 +207,14 @@ char_update_status(char_port_t *port)
 {
     (void) port;
 }
+static lpt_t *native_lpt;
 void *
 device_add_inst(const device_t *device, int instance)
 {
-    (void) device;
-    (void) instance;
+    if ((device == &lpt_port_native_device) && (instance == 1))
+        return native_lpt = device->init(device);
+    if ((device == &ns16550_device) && (instance == 4))
+        return &ccu2_uart;
     return NULL;
 }
 static void
@@ -275,18 +283,76 @@ mem_mapping_set_addr(mem_mapping_t *map, uint32_t base, uint32_t size)
     map->base   = base;
     map->size   = size;
 }
-void
+int
 pc9801_video_set_cg_backup(void *priv, int select)
 {
     (void) priv;
     (void) select;
+    return 0;
+}
+void
+nec_pc98_update_sound_switch(nec_pc98_t *d)
+{
+    (void) d;
+}
+void
+nec_pc98_reset_board(nec_pc98_t *d)
+{
+    (void) d;
+}
+void
+nec_pc98_set_da_ram_hole(nec_pc98_t *d, int open)
+{
+    (void) d;
+    (void) open;
+}
+
+void
+mouse_set_buttons(UNUSED(int buttons))
+{
+}
+
+void
+mouse_set_poll(UNUSED(int (*poll)(void *)), UNUSED(void *priv))
+{
+}
+
+void *
+device_add_params(const device_t *device, void *params)
+{
+    device_t dev = *device;
+
+    dev.local |= (uintptr_t) params;
+    return dev.init(&dev);
+}
+
+static pc98_serial_t *
+add_serial(pc98_model_t model)
+{
+    return device_add_params(&serial_pc98_device, (void *) (uintptr_t) model);
+}
+
+static void
+close_serial(pc98_serial_t *serial)
+{
+    i8251_device.close(serial->usart);
+    serial_pc98_device.close(serial);
+}
+
+static pc98_mouse_t *
+add_mouse(pc98_model_t model)
+{
+    device_t dev = mouse_pc98_device;
+
+    dev.local = model;
+    return dev.init(&dev);
 }
 
 static uint8_t
-read_nibble(pc98_mb_t *d, uint8_t select)
+read_nibble(uint8_t select)
 {
-    ppi_mouse_out(0x7fdd, select, d);
-    return ppi_mouse_in(0x7fd9, d);
+    io_out(0x7fdd, select);
+    return io_in(0x7fd9);
 }
 
 static void
@@ -350,6 +416,12 @@ test_keyboard(void)
     check_keyboard_byte(&board, 0x9c);
     advance_keyboard(&board, 1);
     CHECK(!(pc98_kbd_in(0x43, &board) & I8251_ST_RXRDY));
+
+    /* The device's own reset withdraws IRQ1 and turns the LEDs off. */
+    board.kbd_leds = 0x04;
+    picint(1u << 1);
+    keyboard_pc98_device.reset(&board);
+    CHECK(!(pic.irr & 2) && !board.kbd_leds && !board.kbd_count);
 
     pc98_keyboard_host(0x14b, 1, &board);
     pc98_keyboard_host(0x14b, 1, &board); /* Host repeat must not toggle the VX BIOS bitmap. */
@@ -655,103 +727,91 @@ main(void)
 
     pc98_mb_t board;
     memset(&board, 0, sizeof(board));
-    board.dsw3 = 0x7c; /* VX power-on DIP setting: internal RAM connected. */
-    logibus_counter_reset(&board.mouse, LOGIBUS_IRQ_OFF);
-    ppi_ctx_mouse.mb    = &board;
-    ppi_ctx_mouse.which = 2;
-    pc98_ppi_setup(&board.ppi_mouse, &ppi_ctx_mouse);
-    i8255_reset(&board.ppi_mouse);
-    CHECK(ppi_mouse_in(0x7fd9, &board) == 0xe0);
-    CHECK(ppi_mouse_in(0x7fdb, &board) == 0x40);
-    CHECK(ppi_mouse_in(0x7fdd, &board) == 0x08);
-    /* BX4 SDIP's conventional-RAM setting must reach the legacy input pin.
-     * Keep the high-speed clock pin low and the CPU mode on port C intact. */
-    board.model   = PC98_MODEL_BX4;
-    board.sdip[0] = 0xff;
-    board.sdip[2] = 0xdf; /* SW3-6 off. */
-    pc98_sdip_translate(&board);
-    CHECK(ppi_mouse_in(0x7fdb, &board) == 0x00);
-    CHECK(ppi_mouse_in(0x7fdd, &board) == 0x0b);
-    board.sdip[2] = 0xff; /* SW3-6 on. */
-    pc98_sdip_translate(&board);
-    CHECK(ppi_mouse_in(0x7fdb, &board) == 0x40);
-    CHECK(ppi_mouse_in(0x7fdd, &board) == 0x0b);
-    board.model = PC98_MODEL_VX;
-    board.dsw1  = 0;
-    board.dsw3  = 0x7c;
+    pc98_ppi_init(&board);
+    pc98_mouse_t *other = add_mouse(PC98_MODEL_VX);
+    CHECK(io_in(0x7fdb) == 0x00);
+    io_bus_reset();
+    pc98_mouse_t *mouse = add_mouse(PC98_MODEL_VX);
+    mouse_pc98_device.close(other);
+    CHECK(io_slots[0x98d7].in == NULL && io_slots[0x98d7].out == NULL);
+    /* VX power-on DIP setting: internal RAM connected. */
+    pc98_mouse_set_switches(mouse, 0, 0x7c);
+    CHECK(io_in(0x7fd9) == 0xe0);
+    CHECK(io_in(0x7fdb) == 0x40);
+    CHECK(io_in(0x7fdd) == 0x08);
     /* SW1-5/6 and CPU mode pins must still be readable beside mouse control. */
-    board.dsw1 = PC98_SW1_5 | PC98_SW1_6;
-    CHECK(ppi_mouse_in(0x7fdd, &board) == 0x0b);
-    board.dsw3 = 0x80;
-    CHECK(ppi_mouse_in(0x7fdd, &board) == 0x0f);
-    board.dsw3 = 0;
+    pc98_mouse_set_switches(mouse, PC98_SW1_5 | PC98_SW1_6, 0x7c);
+    CHECK(io_in(0x7fdd) == 0x0b);
+    pc98_mouse_set_switches(mouse, PC98_SW1_5 | PC98_SW1_6, 0x80);
+    CHECK(io_in(0x7fdd) == 0x0f);
+    pc98_mouse_set_switches(mouse, PC98_SW1_5 | PC98_SW1_6, 0);
 
-    ppi_mouse_out(0x7fdd, 0, &board); /* input direction cannot enable IRQ */
-    pc98_mouse_tick(&board);
+    io_out(0x7fdd, 0); /* input direction cannot enable IRQ */
+    pc98_mouse_tick(mouse);
     CHECK(irqs == 0);
-    ppi_mouse_out(0x7fdf, 0x93, &board); /* A/B input, C upper output */
-    CHECK(ppi_mouse_in(0x7fdf, &board) == 0x93);
+    io_out(0x7fdf, 0x93); /* A/B input, C upper output */
+    CHECK(io_in(0x7fdf) == 0x93);
 
     /* Firmware inhibits IRQs, then the Windows 95 bus mouse driver
      * reconfigures the PPI. Mode set clears the output latch and enables IRQs. */
-    ppi_mouse_out(0x7fdf, 0x09, &board);
-    ppi_mouse_out(0x7fdd, 0xff, &board);
-    CHECK(board.mouse.control & LOGIBUS_IRQ_OFF);
-    ppi_mouse_out(0x7fdf, 0x91, &board);
-    ppi_mouse_out(0x7fdb, 0xa5, &board);
-    ppi_mouse_out(0x7fdf, 0x11, &board);
-    CHECK(!(board.mouse.control & LOGIBUS_IRQ_OFF));
-    ppi_mouse_out(0x7fdf, 0x93, &board);
+    io_out(0x7fdf, 0x09);
+    io_out(0x7fdd, 0xff);
+    CHECK(mouse->counter.control & LOGIBUS_IRQ_OFF);
+    io_out(0x7fdf, 0x91);
+    io_out(0x7fdb, 0xa5);
+    io_out(0x7fdf, 0x11);
+    CHECK(!(mouse->counter.control & LOGIBUS_IRQ_OFF));
+    io_out(0x7fdf, 0x93);
 
     host_x = 0x3c;
     host_y = -37;
-    pc98_mouse_poll(&board);
-    ppi_mouse_out(0x7fdd, 0x90, &board); /* latch & clear; IRQ inhibited */
-    CHECK(board.mouse.x == 0 && board.mouse.y == 0);
-    CHECK(read_nibble(&board, 0x90) == 0xec);
-    CHECK(read_nibble(&board, 0xb0) == 0xe3);
-    CHECK(read_nibble(&board, 0xd0) == 0xeb);
-    CHECK(read_nibble(&board, 0xf0) == 0xed);
-    CHECK(read_nibble(&board, 0xf0) == 0xed); /* reads don't destroy snapshot */
+    pc98_mouse_poll(mouse);
+    io_out(0x7fdd, 0x90); /* latch & clear; IRQ inhibited */
+    CHECK(mouse->counter.x == 0 && mouse->counter.y == 0);
+    CHECK(read_nibble(0x90) == 0xec);
+    CHECK(read_nibble(0xb0) == 0xe3);
+    CHECK(read_nibble(0xd0) == 0xeb);
+    CHECK(read_nibble(0xf0) == 0xed);
+    CHECK(read_nibble(0xf0) == 0xed); /* reads don't destroy snapshot */
     host_x       = 9;
     host_y       = 7;
     host_buttons = 1;
-    pc98_mouse_poll(&board);
-    CHECK(read_nibble(&board, 0x90) == 0x6c);        /* left button active low, old X */
-    CHECK(board.mouse.x == 9 && board.mouse.y == 7); /* still accumulating */
-    CHECK(read_nibble(&board, 0x10) == 0x69);        /* live counter */
-    ppi_mouse_out(0x7fdf, 0x0f, &board);             /* BSR: PC7 rising edge */
-    CHECK(ppi_mouse_in(0x7fd9, &board) == 0x69);
-    CHECK(board.mouse.x == 0 && board.mouse.y == 0);
-    ppi_mouse_out(0x7fdf, 0x0d, &board); /* BSR: PC6 select Y */
-    CHECK(ppi_mouse_in(0x7fd9, &board) == 0x67);
+    pc98_mouse_poll(mouse);
+    CHECK(read_nibble(0x90) == 0x6c);        /* left button active low, old X */
+    CHECK(mouse->counter.x == 9 && mouse->counter.y == 7); /* still accumulating */
+    CHECK(read_nibble(0x10) == 0x69);        /* live counter */
+    io_out(0x7fdf, 0x0f);             /* BSR: PC7 rising edge */
+    CHECK(io_in(0x7fd9) == 0x69);
+    CHECK(mouse->counter.x == 0 && mouse->counter.y == 0);
+    io_out(0x7fdf, 0x0d); /* BSR: PC6 select Y */
+    CHECK(io_in(0x7fd9) == 0x67);
     host_buttons = 2;
-    pc98_mouse_poll(&board);
-    CHECK(ppi_mouse_in(0x7fd9, &board) == 0xc7);
+    pc98_mouse_poll(mouse);
+    CHECK(io_in(0x7fd9) == 0xc7);
     host_buttons = 3;
-    pc98_mouse_poll(&board);
-    CHECK(ppi_mouse_in(0x7fd9, &board) == 0x47);
+    pc98_mouse_poll(mouse);
+    CHECK(io_in(0x7fd9) == 0x47);
     host_buttons = 4;
-    pc98_mouse_poll(&board); /* two-button guest */
-    CHECK(ppi_mouse_in(0x7fd9, &board) == 0xe7);
+    pc98_mouse_poll(mouse); /* two-button guest */
+    CHECK(io_in(0x7fd9) == 0xe7);
 
-    ppi_mouse_out(0x7fdf, 0x0e, &board); /* release hold */
+    io_out(0x7fdf, 0x0e); /* release hold */
     host_x = 250;
-    pc98_mouse_poll(&board);
+    pc98_mouse_poll(mouse);
     host_x = 12;
-    pc98_mouse_poll(&board);
-    CHECK(board.mouse.x == 6); /* physical eight-bit wrap */
+    pc98_mouse_poll(mouse);
+    CHECK(mouse->counter.x == 6); /* physical eight-bit wrap */
 
     /* A disabled mouse cannot cancel a peer card's pending IRQ13. Neither a
      * PPI write nor a disabled clock tick may clear the PIC's latched edge. */
     picint(1u << 13); /* Stand in for a SCSI card asserting the physical input. */
     CHECK(pic2.irr & 0x20);
-    ppi_mouse_out(0x7fdf, 0x09, &board);
+    io_out(0x7fdf, 0x09);
     CHECK(pic2.irr & 0x20);
-    ppi_mouse_out(0x7fdd, 0x10, &board);
+    io_out(0x7fdd, 0x10);
     CHECK(pic2.irr & 0x20);
     unsigned previous_irqs = irqs;
-    pc98_mouse_tick(&board);
+    pc98_mouse_tick(mouse);
     CHECK(irqs == previous_irqs && (pic2.irr & 0x20));
     pic2.interrupt = 5;
     pic_acknowledge(&pic2); /* Only actual PIC acknowledgement consumes it. */
@@ -761,132 +821,266 @@ main(void)
     /* Stationary mouse must still generate interrupts. Inhibit stops future
      * pulses while preserving the current edge and any unrelated slave IRQ. */
     irqs = 0;
-    pc98_mouse_tick(&board);
+    pc98_mouse_tick(mouse);
     CHECK(irqs == 0);
-    ppi_mouse_out(0x7fdf, 0x08, &board); /* BSR: clear IRQ inhibit */
-    pc98_mouse_tick(&board);
-    pc98_mouse_tick(&board);
+    io_out(0x7fdf, 0x08); /* BSR: clear IRQ inhibit */
+    pc98_mouse_tick(mouse);
+    pc98_mouse_tick(mouse);
     CHECK(irqs == 2 && (pic2.irr & 0x20));
     picint(1u << 12);
     CHECK(pic2.irr == 0x30);
     unsigned previous_withdrawals = irq_withdrawals;
-    pc98_mouse_tick(&board);
+    pc98_mouse_tick(mouse);
     CHECK(irqs == 3 && pic2.irr == 0x30);
     CHECK(irq_withdrawals == previous_withdrawals);
-    ppi_mouse_out(0x7fdf, 0x09, &board);
+    io_out(0x7fdf, 0x09);
     CHECK(pic2.irr == 0x30);
-    pc98_mouse_tick(&board);
+    pc98_mouse_tick(mouse);
     CHECK(irqs == 3 && pic2.irr == 0x30);
     for (unsigned divider = 0; divider < 4; divider++) {
         tsc = 0;
-        pc98_mouse_rate_out(0xbfdb, (uint8_t) (0xfc | divider), &board);
-        uint64_t period = (board.mouse_timer.ts_integer << 32) | board.mouse_timer.ts_frac;
-        CHECK(board.mouse_divider == divider);
+        io_out(0xbfdb, (uint8_t) (0xfc | divider));
+        uint64_t period = (mouse->timer.ts_integer << 32) | mouse->timer.ts_frac;
+        CHECK(mouse->divider == divider);
         CHECK(period == (uint64_t) ((1000000.0 / (120u >> divider)) * TIMER_USEC));
     }
 
     mouse_capture = 0;
     host_x        = 4;
     int polls     = coord_polls;
-    pc98_mouse_tick(&board);
+    pc98_mouse_tick(mouse);
     CHECK(coord_polls == polls && host_x == 4);
     video_fullscreen = 1;
-    pc98_mouse_tick(&board);
+    pc98_mouse_tick(mouse);
     CHECK(host_x == 0);
     mouse_type = MOUSE_TYPE_NONE;
     host_x     = 5;
-    pc98_mouse_tick(&board);
+    pc98_mouse_tick(mouse);
     CHECK(host_x == 5);
 
-    logibus_counter_reset(&board.mouse, LOGIBUS_IRQ_OFF);
-    CHECK(board.mouse.control == LOGIBUS_IRQ_OFF);
-    CHECK(board.mouse.x == 0 && board.mouse.latched_x == 0);
-    CHECK(logibus_counter_data(&board.mouse) == 0xe0);
+    picint(1u << 13);
+    mouse_pc98_device.reset(mouse);
+    CHECK(!(pic2.irr & 0x20) && mouse->divider == 0);
+    CHECK(io_in(0x7fdf) == 0x9b); /* every port an input again */
+    CHECK(mouse->counter.control == LOGIBUS_IRQ_OFF);
+    CHECK(mouse->counter.x == 0 && mouse->counter.latched_x == 0);
+    CHECK(logibus_counter_data(&mouse->counter) == 0xe0);
+
+    mouse_pc98_device.close(mouse);
 
     /* Native printer owns the PPI ports and uses the real common LPT/char
      * strobe pipeline. The host endpoint alone is mocked, just like a file. */
     lpt_ports[0].enabled = 1;
     lpt_ports[0].device  = 1;
+    io_installs = 0;
     lpt_set_next_inst(0);
-    board.printer = lpt_port_native_device.init(&lpt_port_native_device);
-    CHECK(board.printer != NULL && board.printer->addr == 0xffff);
-    CHECK(io_installs == 0 && board.printer->irq == 0xff);
+    device_t printer_device = lpt_pc98_device;
+    printer_device.local    = PC98_MODEL_VX;
+    board.lpt               = printer_device.init(&printer_device);
+    CHECK(native_lpt != NULL && native_lpt->addr == 0xffff);
+    CHECK(io_installs == 4 && native_lpt->irq == 0xff); /* 40h-46h only */
+    CHECK(io_slots[0x149].in == NULL);
     lpt_devices_init();
-    ppi_ctx_prn.mb    = &board;
-    ppi_ctx_prn.which = 1;
-    pc98_ppi_setup(&board.ppi_prn, &ppi_ctx_prn);
-    i8255_reset(&board.ppi_prn);
-    board.sys_port_c = PC98_SYS_C_PSTM;
-    ppi_prn_out(0x40, 'X', &board); /* reset PPI directions are inputs */
-    CHECK(printed == 0 && board.printer->dat == 0);
-    ppi_prn_out(0x46, 0x82, &board); /* printer A/C output, B input */
-    ppi_prn_out(0x46, 15, &board);   /* PC7 high: idle */
-    board.sys_port_c = 0;
-    pc98_printer_control(&board);
-    ppi_prn_out(0x40, 'A', &board);
+    com_ports[0].enabled = 1;
+    board.serial         = add_serial(PC98_MODEL_VX);
+    CHECK(io_slots[0x34].in == NULL && io_slots[0x434].in == NULL);
+
+    /* The classic PIT on a VX: its eight ports, IRQ 0, the buzzer and the
+     * RS-232C clock hooked up, all three gates open. */
+    cpuclock  = PC98_PIT_CLOCK_8M;
+    pit_mode  = 0;
+    board.pit = device_add_params(&pc98_pit_device, (void *) (uintptr_t) PC98_MODEL_VX);
+    CHECK(!board.pit->fast && board.pit->pit == &test_pit && test_pit.dev_priv == board.pit);
+    CHECK(pit_devs[0].data == &test_pit && pc98_baud_pit == board.pit);
+    CHECK(pit_resets == 1 && pit_gates == 7 && pit_out_funcs == 3 && pit_load_funcs == 4);
+    CHECK(pit_const_set == 4294967296.0);
+    for (unsigned i = 0; i < 4; i++)
+        CHECK(io_in(0x71 + (i << 1)) == (0xa0 | i) && io_in(0x3fd9 + (i << 1)) == (0xa0 | i));
+    pc98_pit_device.close(board.pit);
+    CHECK(pc98_baud_pit == NULL);
+    for (unsigned p = 0; p < 8; p += 2)
+        io_slots[0x71 + p] = io_slots[0x3fd9 + p] = (io_slot_t) { 0 };
+
+    /* The fast one, which the rest of this test uses. */
+    pit_mode  = 1;
+    board.pit = device_add_params(&pc98_pit_device, (void *) (uintptr_t) PC98_MODEL_VX);
+    CHECK(board.pit->fast && board.pit->pit == &test_pitf && test_pitf.dev_priv == board.pit);
+    pc98_system_ppi_install_io(&board);
+
+    /* A reset takes back IRQ 0, opens the three gates and silences the buzzer. */
+    pit_out1   = 1;
+    pit_resets = pit_gates = 0;
+    pit_const_set          = 0.0;
+    board.pit->buzzer_on   = 1;
+    picint(1u << 0);
+    pc98_pit_device.reset(board.pit);
+    CHECK(!(pic.irr & (1u << 0)) && pit_resets == 1 && pit_gates == 7);
+    CHECK(pit_const_set == 4294967296.0);
+    CHECK(!speaker_enabled && speaker_output == 1);
+    /* Port C bit 3 is active low and gates channel 1's output. */
+    io_out(0x37, 6);
+    CHECK(speaker_enabled && speaker_output == 1);
+    pc98_pitf_speaker(0, 1, &test_pitf);
+    CHECK(speaker_enabled && speaker_output == 0);
+    io_out(0x37, 7);
+    CHECK(!speaker_enabled);
+    /* Channel 2 clocks the RS-232C port. */
+    pc98_pit_set_serial(board.pit, board.serial);
+    pc98_rs_baud_load(0, 13);
+    CHECK(board.serial->pit_count == 13);
+
+    io_out(0x37, 13); /* Set system PC6 to inhibit the printer strobe. */
+    /* The firmware leaves port C an input, so its pins float high: the RS-232C
+     * interrupt mask must come from the output latch. */
+    CHECK(io_in(0x37) == 0x9b && board.serial->irq_mask == 0);
+    CHECK(!(pic.irr & (1u << 4)));
+    io_out(0x37, 5); /* TXEMPTY, true of an idle 8251 */
+    CHECK(board.serial->irq_mask == 4 && (pic.irr & (1u << 4)));
+    io_out(0x37, 4);
+    CHECK(board.serial->irq_mask == 0 && !(pic.irr & (1u << 4)));
+    /* With nothing attached CS and CD float on (low) and CI is off. */
+    CHECK((pc98_serial_modem_in(board.serial) & 0xe0) == 0x80);
+    io_out(0x40, 'X'); /* reset PPI directions are inputs */
+    CHECK(printed == 0 && native_lpt->dat == 0);
+    io_out(0x46, 0x82); /* printer A/C output, B input */
+    io_out(0x46, 15);   /* PC7 high: idle */
+    io_out(0x37, 12);
+    io_out(0x40, 'A');
     CHECK(printed == 0);
-    ppi_prn_out(0x46, 14, &board);
+    io_out(0x46, 14);
     CHECK(printed == 0);
-    ppi_prn_out(0x46, 15, &board);
+    io_out(0x46, 15);
     CHECK(printed == 1 && printed_bytes[0] == 'A');
-    ppi_prn_out(0x46, 15, &board);
+    io_out(0x46, 15);
     CHECK(printed == 1);
-    ppi_prn_out(0x40, 'B', &board);
-    ppi_prn_out(0x44, 0x00, &board);
-    ppi_prn_out(0x44, 0x80, &board);
+    io_out(0x40, 'B');
+    io_out(0x44, 0x00);
+    io_out(0x44, 0x80);
     CHECK(printed == 2 && printed_bytes[1] == 'B');
     /* PSTBM must suppress the raw strobe even when the printer PPI toggles. */
-    board.sys_port_c = PC98_SYS_C_PSTM;
-    pc98_printer_control(&board);
-    ppi_prn_out(0x40, 'C', &board);
-    ppi_prn_out(0x46, 14, &board);
-    ppi_prn_out(0x46, 15, &board);
+    io_out(0x37, 13);
+    io_out(0x40, 'C');
+    io_out(0x46, 14);
+    io_out(0x46, 15);
     CHECK(printed == 2);
-    board.sys_port_c = 0;
-    pc98_printer_control(&board);
+    io_out(0x37, 12);
     printer_busy     = 0;
-    uint8_t identity = ppi_prn_in(0x42, &board);
+    uint8_t identity = io_in(0x42);
     CHECK(identity & 4);
     printer_busy = 1;
-    CHECK(ppi_prn_in(0x42, &board) == (identity & ~4u));
-    lpt_port_native_device.close(board.printer);
+    CHECK(io_in(0x42) == (identity & ~4u));
+    /* SW1-3 and SW1-8 read back beside BUSY, and a reset lifts the mask. */
+    CHECK(!(identity & 0x18));
+    pc98_lpt_set_switches(board.lpt, PC98_SW1_3 | PC98_SW1_8);
+    CHECK((io_in(0x42) & 0x18) == 0x18);
+    io_out(0x37, 13);
+    lpt_pc98_device.reset(board.lpt);
+    io_out(0x46, 0x82);
+    io_out(0x46, 15);
+    const unsigned before = printed;
+    io_out(0x40, 'D');
+    io_out(0x46, 14);
+    io_out(0x46, 15);
+    CHECK(printed == before + 1 && printed_bytes[before] == 'D');
+    pc98_pit_device.close(board.pit);
+    lpt_pc98_device.close(board.lpt);
+    close_serial(board.serial);
+    lpt_port_native_device.close(native_lpt);
 
     /* BX4 98D7h mouse IRQ select & enable, plus extended RS-232C (0034h, 0130h-013Ah, 0434h). */
     pc98_mb_t bx4 = { 0 };
     bx4.model             = PC98_MODEL_BX4;
-    bx4.mbcfg_regs[0x81]  = 0x01u;
     pic2.irr              = 0;
-    pc98_mouse_irq_out(0x98d7, 0x09u, &bx4); /* vec 4 -> IRQ 10 (pic2 bit 2), enabled */
-    pc98_mouse_tick(&bx4);
+    io_bus_reset();
+    mouse = add_mouse(PC98_MODEL_BX4);
+    CHECK(io_in(0x98d7) == 0x0d); /* INT6, enabled */
+    io_out(0x7fdf, 0x93);
+    io_out(0x7fdf, 0x08);   /* clear IRQ inhibit */
+    io_out(0x98d7, 0x09u); /* vec 4 -> IRQ 10 (pic2 bit 2), enabled */
+    pc98_mouse_tick(mouse);
     CHECK(pic2.irr & (1u << 2));
     pic2.irr = 0;
-    pc98_mouse_irq_out(0x98d7, 0x08u, &bx4); /* disabled */
-    pc98_mouse_tick(&bx4);
+    io_out(0x98d7, 0x08u); /* disabled */
+    pc98_mouse_tick(mouse);
     CHECK(!(pic2.irr & (1u << 2)));
+    mouse_pc98_device.reset(mouse);
+    CHECK(io_in(0x98d7) == 0x0d);
+    mouse_pc98_device.close(mouse);
 
-    device_t rs_uart = i8251_device;
-    rs_uart.local    = 0xff;
-    bx4.usart_rs     = rs_uart.init(&rs_uart);
-    bx4.rs_enabled   = 1;
-    i8251_set_status_callbacks(bx4.usart_rs, &bx4, pc98_rs_line, pc98_rs_line, NULL);
-    CHECK(usart_rs_in(0x0032, &bx4) != 0xffu);
-    pc98_rs_fifo_out(0x013a, 0xffu, &bx4);
-    CHECK(pc98_rs_fifo_in(0x013a, &bx4) == 0x8fu);
-    const uint8_t iir1 = pc98_rs_fifo_in(0x0136, &bx4);
-    const uint8_t iir2 = pc98_rs_fifo_in(0x0136, &bx4);
+    bx4.serial = add_serial(PC98_MODEL_BX4);
+    CHECK(io_in(0x0032) != 0xffu);
+    io_out(0x013a, 0xffu);
+    CHECK(io_in(0x013a) == 0x8fu);
+    const uint8_t iir1 = io_in(0x0136);
+    const uint8_t iir2 = io_in(0x0136);
     CHECK(((iir1 ^ iir2) & 0x40u) == 0x40u);
-    pc98_rs_fifo_out(0x0138, 0x01u, &bx4);
-    CHECK(pc98_rs_fifo_in(0x0138, &bx4) == 0x01u);
-    pc98_rs_ext_irq_out(0x0034, 0xb8u, &bx4);
-    CHECK((pc98_rs_ext_irq_in(0x0034, &bx4) & 0xb8u) == 0xb8u);
-    pc98_rs_ext_ctrl_out(0x0434, 0x01u, &bx4);
-    CHECK(usart_rs_in(0x0032, &bx4) == 0xffu && !(pic.irr & (1u << 4)));
-    pc98_rs_ext_ctrl_out(0x0434, 0x00u, &bx4);
-    CHECK(usart_rs_in(0x0032, &bx4) != 0xffu);
-    pc98_mbcfg_out(0x0411, 0x81u, &bx4);
-    pc98_mbcfg_out(0x0413, 0x00u, &bx4);
-    CHECK(usart_rs_in(0x0032, &bx4) == 0xffu && !(pic.irr & (1u << 4)));
-    rs_uart.close(bx4.usart_rs);
+    io_out(0x0138, 0x01u);
+    CHECK(io_in(0x0138) == 0x01u);
+    io_out(0x0034, 0xb8u);
+    CHECK((io_in(0x0034) & 0xb8u) == 0xb8u);
+    io_out(0x0434, 0x01u);
+    CHECK(io_in(0x0032) == 0xffu && !(pic.irr & (1u << 4)));
+    io_out(0x0434, 0x00u);
+    CHECK(io_in(0x0032) != 0xffu);
+    device_t mbcfg_device = pc98_mbcfg_device;
+    mbcfg_device.local    = PC98_MODEL_BX4;
+    pc98_mbcfg_t *mbcfg   = mbcfg_device.init(&mbcfg_device);
+    pc98_mbcfg_attach(mbcfg, NULL, bx4.serial, NULL);
+    CHECK(mbcfg->ccu2 == NULL);
+    io_out(0x0411, 0x81u);
+    CHECK(io_in(0x0413) == 0x01u);
+    io_out(0x0413, 0x00u);
+    CHECK(io_in(0x0032) == 0xffu && !(pic.irr & (1u << 4)));
+    CHECK(io_in(0x0034) == 0xffu && io_in(0x0138) == 0xffu);
+    io_out(0x0434, 0x40u);
+    /* A reset connects it again and clears the extended registers. */
+    picint(1u << 4);
+    serial_pc98_device.reset(bx4.serial);
+    CHECK(!(pic.irr & (1u << 4)));
+    CHECK(io_in(0x0032) != 0xffu && io_in(0x0434) == 0x00u);
+    CHECK(io_in(0x0138) == 0x00u && io_in(0x013a) == 0x00u && !(io_in(0x0034) & 0xb8u));
+    close_serial(bx4.serial);
+    io_out(0x0411, 0x21u);
+    io_out(0x0413, 0x00u);
+    CHECK(fdc_connected == 0);
+    pc98_mbcfg_device.reset(mbcfg);
+    CHECK(io_in(0x0411) == 0x00u);
+    io_out(0x0411, 0x21u);
+    CHECK(io_in(0x0413) == 0x01u);
+    pc98_mbcfg_device.close(mbcfg);
+
+    /* The Xe10 with COM4 enabled has the 2nd CCU at 238h on IRQ 5, which 91h
+     * bit 0 switches and a reset brings back; bit 3 reads back as 0. */
+    io_bus_reset();
+    com_ports[3].enabled = 1;
+    mbcfg_device.local   = PC98_MODEL_XE10;
+    mbcfg                = mbcfg_device.init(&mbcfg_device);
+    CHECK(ccu2_addr == 0x238 && ccu2_irq == 5);
+    io_out(0x0411, 0x91u);
+    CHECK(io_in(0x0413) == 0x01u);
+    io_out(0x0413, 0x08u);
+    CHECK(io_in(0x0413) == 0x00u && ccu2_addr == 0 && ccu2_irq == 0xff);
+    pc98_mbcfg_device.reset(mbcfg);
+    CHECK(ccu2_addr == 0x238 && ccu2_irq == 5);
+    pc98_mbcfg_device.close(mbcfg);
+    io_bus_reset();
+    com_ports[3].enabled = 0;
+    ccu2_addr            = 0;
+    mbcfg                = mbcfg_device.init(&mbcfg_device);
+    CHECK(mbcfg->ccu2 == NULL && ccu2_addr == 0);
+    pc98_mbcfg_device.close(mbcfg);
+
+    /* Without COM1 only the 0434h latch is left. */
+    com_ports[0].enabled = 0;
+    io_bus_reset();
+    bx4.serial = add_serial(PC98_MODEL_BX4);
+    CHECK(io_slots[0x30].in == NULL && io_slots[0x34].in == NULL && io_slots[0x130].in == NULL);
+    io_out(0x0434, 0xffu);
+    CHECK(io_in(0x0434) == 0x41u);
+    CHECK((pc98_serial_modem_in(bx4.serial) & 0xe0u) == 0xe0u);
+    pc98_serial_set_irq_mask(bx4.serial, 7);
+    CHECK(!(pic.irr & (1u << 4)));
+    close_serial(bx4.serial);
 
     printf("PC98 keyboard/mouse/printer: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;

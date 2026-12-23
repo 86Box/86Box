@@ -432,7 +432,7 @@ pic_reset(void)
     is_at         = is_at || (machines[machine].init == machine_xt_xi8088_init);
     const int     is_pc98     = machine_has_bus(machine, MACHINE_BUS_CBUS);
     const int     is_dual     = is_at || is_pc98;
-    const uint8_t board_flags    = pic.flags & PIC_IBM5140;
+    const uint8_t board_flags    = pic.flags & (PIC_IBM5140 | PIC_KEEP_MASKED_EDGE);
     void (*out_cb)(void *, int)  = pic.out_cb;
     void (*out_cb2)(void *, int) = pic2.out_cb;
     void *out_priv               = pic.out_priv;
@@ -955,7 +955,7 @@ static void
 pic_reset_hard(void)
 {
     /* Full machine initialization must not inherit the previous board type. */
-    pic.flags &= ~PIC_IBM5140;
+    pic.flags &= ~(PIC_IBM5140 | PIC_KEEP_MASKED_EDGE);
     ibm5140_wake = NULL;
     pic_reset();
 
@@ -1056,6 +1056,26 @@ pic_init(void)
     cascade = 1;
     pic_reset_hard();
     io_sethandler(0x0020, 0x0002, pic_read, NULL, NULL, pic_write, NULL, NULL, &pic);
+}
+
+/* Most 8259s follow their input: a request whose line goes inactive before INTA
+   is dropped, so an edge that came and went while its IRQ was masked is gone when
+   it is unmasked (Intel 82371FB/SB manual, 290550-001, 3.8.2: the input must stay
+   active until INTA, else a default IRQ7 results). Boards that hold such an edge
+   in the IRR set this. Only IRQ0 from the PIT looks at it for now. */
+void
+pic_set_keep_masked_edge(int keep)
+{
+    if (keep)
+        pic.flags |= PIC_KEEP_MASKED_EDGE;
+    else
+        pic.flags &= ~PIC_KEEP_MASKED_EDGE;
+}
+
+int
+pic_keeps_masked_edge(void)
+{
+    return !!(pic.flags & PIC_KEEP_MASKED_EDGE);
 }
 
 /* The Convertible implements a single-controller subset and exposes its

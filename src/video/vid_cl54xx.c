@@ -2949,16 +2949,12 @@ gd543x_recalc_mapping(gd54xx_t *gd54xx)
         mem_mapping_disable(&gd54xx->mmio_mapping);
         mem_mapping_disable(&gd54xx->aperture2_mapping);
 
-        /* A built-in GD5430 also decodes a 4 MB linear aperture: at the 16 MB
-           boundary FAAh/FABh register 2 selects, or else where the PCI BIOS
-           placed BAR0. The B3 board exposes only the banked C-Bus window. */
+        /* A built-in GD5430 also decodes a 4 MB linear aperture at the 16 MB
+           boundary FAAh/FABh register 2 selects. The B3 board exposes only the
+           banked C-Bus window. */
         base = 0;
-        if (gd54xx->pc98.builtin) {
-            if ((gd54xx->pc98.linear != 0x00) && (gd54xx->pc98.linear != 0xff))
-                base = (uint32_t) gd54xx->pc98.linear << 24;
-            else if (gd54xx->pci && (gd54xx->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM))
-                base = gd54xx->lfb_base;
-        }
+        if (gd54xx->pc98.builtin && (gd54xx->pc98.linear != 0x00) && (gd54xx->pc98.linear != 0xff))
+            base = (uint32_t) gd54xx->pc98.linear << 24;
         if (base) {
             gd54xx->linear_mask = 0x003fffff;
             mem_mapping_set_addr(&gd54xx->linear_mapping, base, 4 * 1024 * 1024);
@@ -6223,7 +6219,7 @@ cl_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void *pri
             gd54xx->pci_regs[PCI_REG_COMMAND] = val & 0x23;
             mem_mapping_disable(&gd54xx->vgablt_mapping);
             io_removehandler(0x03a0, 0x0040, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
-            if ((val & PCI_COMMAND_IO) && !gd54xx->pc98.present) {
+            if (val & PCI_COMMAND_IO) {
                 if (!(gd54xx->svga.miscout & 0x01))
                     io_sethandler(0x03a0, 0x0020, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
                 io_sethandler(0x03c0, 0x0020, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
@@ -6480,10 +6476,12 @@ gd54xx_init(const device_t *info)
 
     gd54xx->id = id;
 
-    if (gd54xx->vlb && ((gd54xx->id == CIRRUS_ID_CLGD5430) ||
-                        (gd54xx->id == CIRRUS_ID_CLGD5434) ||
-                        (gd54xx->id == CIRRUS_ID_CLGD5434_4) ||
-                        (gd54xx->id == CIRRUS_ID_CLGD5440)))
+    /* The PC-98 onboard GD5430 places its aperture through FAAh/FABh. */
+    if (gd54xx->vlb && !gd54xx->pc98.present &&
+        ((gd54xx->id == CIRRUS_ID_CLGD5430) ||
+         (gd54xx->id == CIRRUS_ID_CLGD5434) ||
+         (gd54xx->id == CIRRUS_ID_CLGD5434_4) ||
+         (gd54xx->id == CIRRUS_ID_CLGD5440)))
         gd54xx->vlb_lfb_base = device_get_config_int("lfb_base") << 20;
 
     switch (id) {
@@ -7031,11 +7029,10 @@ pc98_wab_init(const device_t *info)
     return gd54xx;
 }
 
-/* GD5430 built into a PC-98 motherboard (PC-9801BX4). The BX4's ITF drives
-   it on the built-in ports: VGA at CA0h-CAFh, CRTC at BA4h/DA4h and the
-   board registers at FA2h/FAAh. It is also a device on the BX4's internal PCI
-   bus, so the bank-0 PCI BIOS and PCI display drivers can find it; its PC VGA
-   ports are never decoded. */
+/* GD5430 built into a PC-98 motherboard (PC-9801BX4 and PC-9821Xe10). The ITF
+   drives it on the built-in ports: VGA at CA0h-CAFh, CRTC at BA4h/DA4h and the
+   board registers at FA2h/FAAh. Its PC VGA ports are never decoded. NEC's
+   PC-9801BX4 specification gives it as a local bus connection. */
 static void *
 pc98_gd5430_onboard_init(const device_t *info)
 {
@@ -8597,9 +8594,10 @@ const device_t pc98_iodata_ga98nb4_device = {
 };
 
 const device_t pc98_gd5430_onboard_device = {
+    /* Also on the Xe10. The name is the configuration section, so keep it. */
     .name          = "NEC PC-9801BX4 onboard Cirrus Logic GD5430",
     .internal_name = "pc98_gd5430_onboard",
-    .flags         = DEVICE_PCI,
+    .flags         = DEVICE_VLB,
     .local         = CIRRUS_ID_CLGD5430 | 0x200 | CIRRUS_PC98_BUILTIN,
     .init          = pc98_gd5430_onboard_init,
     .close         = gd54xx_close,

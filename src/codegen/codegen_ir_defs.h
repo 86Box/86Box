@@ -90,9 +90,12 @@
 #define UOP_MOVSX (UOP_TYPE_PARAMS_REGS | 0x24)
 /*UOP_MOV_DOUBLE_INT - dest_reg = (double)src_reg_a*/
 #define UOP_MOV_DOUBLE_INT (UOP_TYPE_PARAMS_REGS | 0x25)
-/*UOP_MOV_INT_DOUBLE - dest_reg = (int)src_reg_a. New rounding control in src_reg_b, old rounding control in src_reg_c*/
+/*UOP_MOV_INT_DOUBLE - dest_reg = (int)src_reg_a, rounded as the x87 RC says (new_fp_control). imm_data is the
+  RC the instruction had when compiled: the backend may convert in that mode directly while new_fp_control
+  still says it*/
 #define UOP_MOV_INT_DOUBLE (UOP_TYPE_PARAMS_REGS | 0x26)
-/*UOP_MOV_INT_DOUBLE_64 - dest_reg = (int)src_reg_a. New rounding control in src_reg_b, old rounding control in src_reg_c*/
+/*UOP_MOV_INT_DOUBLE_64 - dest_reg = (int64)src_reg_a, or src_reg_b if tag src_reg_c says TAG_UINT64. Rounded
+  as UOP_MOV_INT_DOUBLE, imm_data the same*/
 #define UOP_MOV_INT_DOUBLE_64 (UOP_TYPE_PARAMS_REGS | 0x27)
 /*UOP_MOV_REG_PTR - dest_reg = *p*/
 #define UOP_MOV_REG_PTR (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_POINTER | 0x28)
@@ -1202,8 +1205,8 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_MOVSX(ir, dst_reg, src_reg)                                  uop_gen_reg_dst_src1(UOP_MOVSX, ir, dst_reg, src_reg)
 #define uop_MOVZX(ir, dst_reg, src_reg)                                  uop_gen_reg_dst_src1(UOP_MOVZX, ir, dst_reg, src_reg)
 #define uop_MOV_DOUBLE_INT(ir, dst_reg, src_reg)                         uop_gen_reg_dst_src1(UOP_MOV_DOUBLE_INT, ir, dst_reg, src_reg)
-#define uop_MOV_INT_DOUBLE(ir, dst_reg, src_reg /*, nrc, orc*/)          uop_gen_reg_dst_src1(UOP_MOV_INT_DOUBLE, ir, dst_reg, src_reg /*, nrc, orc*/)
-#define uop_MOV_INT_DOUBLE_64(ir, dst_reg, src_reg_d, src_reg_q, tag)    uop_gen_reg_dst_src3(UOP_MOV_INT_DOUBLE_64, ir, dst_reg, src_reg_d, src_reg_q, tag)
+#define uop_MOV_INT_DOUBLE(ir, dst_reg, src_reg, rc)                     uop_gen_reg_dst_src1_imm(UOP_MOV_INT_DOUBLE, ir, dst_reg, src_reg, rc)
+#define uop_MOV_INT_DOUBLE_64(ir, dst_reg, src_reg_d, src_reg_q, tag, rc) uop_gen_reg_dst_src3_imm(UOP_MOV_INT_DOUBLE_64, ir, dst_reg, src_reg_d, src_reg_q, tag, rc)
 
 #define uop_NOP_BARRIER(ir)                                              uop_gen(UOP_NOP_BARRIER, ir)
 

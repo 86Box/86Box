@@ -57,6 +57,14 @@
    back before each of those uops. */
 #define CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
 void codegen_lazy_stubs_emit(codeblock_t *block);
+/* The slow paths of the loads and stores the block makes in place, emitted
+   after its last exit and before the lazy stubs (codegen_mem_cold_emit). */
+void codegen_mem_cold_reset(void);
+void codegen_mem_cold_emit(codeblock_t *block);
+/* A memory routine's entry past its table lookup, or (no_entry) where a
+   store routine takes an aligned address with no entry
+   (codegen_backend_arm64.c). */
+void *codegen_mem_routine_entry(void *routine, int no_entry);
 /* CMP_IMM_JZ_DEST_COLD, TEST_IMM_JZ_DEST_COLD and FCMP_JWITHIN_DEST_COLD, the
    branches over a cold region (UOP_TYPE_COLD). A backend without them writes
    back before those branches (CMP_IMM_JZ_DEST, FCMP_JWITHIN_DEST), and makes
@@ -81,6 +89,15 @@ void codegen_lazy_stubs_emit(codeblock_t *block);
 void codegen_link_exit(codeblock_t *block);
 /* 0: blocks end with the plain return and the loop never links them. */
 extern int codegen_block_link;
+/* The emitters report every call and every store to cpu_state: what a block
+   does decides whether its exits can take the link routine's short way
+   (build_link_routine()). */
+#    define CODEGEN_BACKEND_HAS_LINK_SHORT
+void codegen_link_call(codeblock_t *block, const void *dest, int is_local);
+void codegen_link_store(int offset, int size);
+#else
+#    define codegen_link_call(block, dest, is_local) ((void) 0)
+#    define codegen_link_store(offset, size)         ((void) 0)
 #endif
 
 void host_arm64_BLR(codeblock_t *block, int addr_reg);

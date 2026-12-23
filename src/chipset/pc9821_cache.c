@@ -15,7 +15,7 @@
  *
  *            - 043Dh (W): IPL/System ROM bank select (00h/10h = ITF bank at
  *              F8000h, 02h/12h = System BIOS bank at E8000h..FFFFFh, owned by
- *              vid_pc98.c).  Switching to System BIOS disarms monitoring.
+ *              nec_pc98.c).  Switching to System BIOS disarms monitoring.
  *            - 043Dh (R): Bit 2 latches 1 on an external DRAM read (L1 miss)
  *              and clears on read.  ITF reads 8 KB at 00008000h..00009FFFh in
  *              4-byte steps after enabling CR0 cache, expecting bit 2 = 1 on
@@ -112,7 +112,7 @@ pc9821_cache_status_in(UNUSED(uint16_t port), void *priv)
 static void
 pc9821_cache_bank_watch_out(UNUSED(uint16_t port), uint8_t val, void *priv)
 {
-    /* 043Dh <- 02h/12h leaves the ITF bank for the system BIOS (vid_pc98.c). */
+    /* 043Dh <- 02h/12h leaves the ITF bank for the system BIOS (nec_pc98.c). */
     if ((val & 0xefu) == 0x02u)
         pc9821_cache_set_mon((pc9821_cache_t *) priv, 0);
 }

@@ -36,6 +36,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <stdint.h>
 #include "internals.h"
 #include "primitives.h"
+#include "s_roundPackToExtF80_fast.h"
 
 extFloat80_t softfloat_normRoundPackToExtF80(bool sign, int32_t exp,
      uint64_t sig,
@@ -58,5 +59,5 @@ extFloat80_t softfloat_normRoundPackToExtF80(bool sign, int32_t exp,
         sig = sig128.v64;
         sigExtra = sig128.v0;
     }
-    return softfloat_roundPackToExtF80(sign, exp, sig, sigExtra, roundingPrecision, status);
+    return softfloat_roundPackToExtF80_fast(sign, exp, sig, sigExtra, roundingPrecision, status);
 }

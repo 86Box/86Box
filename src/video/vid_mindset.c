@@ -49,6 +49,19 @@
 #define MIND_XSIZE       640
 #define MIND_YSIZE       400
 
+/* The Software Developer's Guide (Display Interrupt Control and VBLANK
+   Operations) puts the frame at 16.7 ms with a VBLANK of about 4 ms, so
+   the visible picture's 200 lines fill the other 12.7 ms: one line is 63.3 us.
+   The display interrupt names one of those lines, 0-199. The default line 199
+   ends at early VBLANK, and late VBLANK (INT1) starts about 1 ms later, the
+   bottom border, holding through the remaining 3 ms of blanking. */
+#define MIND_FRAME_US        (1000000.0 / 60.0)
+#define MIND_VBLANK_US       4000.0
+#define MIND_VISIBLE_LINES   200
+#define MIND_SCAN_LINE_US    ((MIND_FRAME_US - MIND_VBLANK_US) / MIND_VISIBLE_LINES)
+#define MIND_VBLANK_START_US (MIND_VISIBLE_LINES * MIND_SCAN_LINE_US + 1000.0)
+#define MIND_VBLANK_HOLD_US  3000.0
+
 /* The GCP's command block, as the BIOS lays it out in system RAM. */
 #define MIND_GCP_STATUS  0xbfd74
 #define MIND_GCP_MODE    0xbfd76
@@ -60,6 +73,7 @@ typedef struct {
 
     uint32_t    intaddr;
     uint16_t    dispctrl;
+    uint8_t     scanline;   /* display interrupt scan line, 0-199 (register 2) */
     uint16_t    screenpos;
     uint8_t     borderidx;
     uint32_t    palette[16];
@@ -71,8 +85,10 @@ typedef struct {
     pc_timer_t    timer;
     pc_timer_t    scan_timer;
     pc_timer_t    vblank_timer;
+    pc_timer_t    vblank_end_timer;
     void        (*irq)(void *priv, int line, int level);
     void         *irq_priv;
+    int           gcp_irq; /* the GCP interrupt output, on INT3 with the MCU */
 } mindset_vid_t;
 
 static mindset_vid_t *mindset_vid;
@@ -251,13 +267,48 @@ static uint16_t (*const mind_blend[8])(uint16_t, uint16_t) = {
     mind_blend_4, mind_blend_5, mind_blend_6, mind_blend_7
 };
 
+/* The BIOS stores the collision pattern and its compare mask in the
+   packet's last word: BL is the pixel pattern and BH the compare mask, which
+   the byte-swapped word read back as mask-high, pattern-low. A bit set in the
+   mask means the bit must match; an all-clear mask matches every pixel. The
+   destination pixel is tested before the transfer writes it. */
+static int
+mind_gcp_collides(uint16_t mode, uint16_t kmask, uint16_t dst, uint16_t changed)
+{
+    int      pw     = 1 << ((mode >> 11) & 3); /* pixel width in bits */
+    uint16_t pbits  = (uint16_t) ((1u << pw) - 1u);
+    uint16_t pattern = (uint16_t) (kmask & pbits);
+    uint16_t mask    = (uint16_t) (((kmask >> 8) & 0xff) & pbits);
+    int      invert  = (mode & 0x0400) ? 1 : 0;
+
+    for (int shift = 0; shift < 16; shift += pw) {
+        uint16_t bits = (uint16_t) (pbits << shift);
+        uint16_t pix;
+        int      hit;
+
+        if ((changed & bits) == 0)
+            continue;
+
+        pix = (uint16_t) ((dst >> shift) & pbits);
+        hit = (((pix ^ pattern) & mask) == 0);
+        if (invert)
+            hit = !hit;
+        if (hit)
+            return 1;
+    }
+
+    return 0;
+}
+
 /* One 14-word packet: a word copy for the plain cases, otherwise a masked,
    shifted, blended transfer. The mode word is -f-w wnpi ktxm mm--
    with f=fast, w=pixel width, n=invert collision, p=pattern fill,
    i=increment source, k=collision detect, t=transparent, x=right-to-left
-   and m the blending mode. Collision detect and right-to-left are not
-   modelled, matching the hardware documentation. */
-static void
+   and m the blending mode. Right-to-left is not modelled. A collision is
+   reported when the old destination pixel, at a position the transfer
+   writes, matches the pattern selected by kmask; fast mode suspends
+   collision testing as the hardware does. */
+static int
 mind_gcp_blit(uint16_t packet_seg, uint16_t packet_adr)
 {
     uint32_t base        = (uint32_t) packet_seg << 4;
@@ -277,8 +328,8 @@ mind_gcp_blit(uint16_t packet_seg, uint16_t packet_adr)
     uint16_t kmask       = mind_gcp_read16(base + ((packet_adr + 26) & 0xffff));
     uint32_t src_base    = (uint32_t) src_seg << 4;
     uint32_t dst_base    = (uint32_t) dst_seg << 4;
-
-    (void) kmask;
+    int      collide_en  = ((mode & 0x0080) && !(mode & 0x4000));
+    int      collision   = 0;
 
     if (mode & 0x0200) {
         /* Pattern fill: one word repeated across the destination run. */
@@ -286,11 +337,15 @@ mind_gcp_blit(uint16_t packet_seg, uint16_t packet_adr)
         uint16_t cnt = (uint16_t) (width >> 1);
 
         for (uint16_t w = 0; w < cnt; w++) {
+            if (collide_en &&
+                mind_gcp_collides(mode, kmask, mind_gcp_read16_le(dst_base + dst_adr), 0xffff))
+                collision = 1;
             mind_gcp_write16_le(dst_base + dst_adr, src);
             dst_adr += 2;
         }
     } else if (mode & 0x4000) {
-        /* Fast mode: plain word copy, two bytes at a time. */
+        /* Fast mode: plain word copy, two bytes at a time;
+           collision detection is suspended in this mode. */
         uint32_t nw = (uint32_t) ((width + 15) >> 4);
 
         for (uint32_t y = 0; y < height; y++) {
@@ -400,6 +455,9 @@ mind_gcp_blit(uint16_t packet_seg, uint16_t packet_adr)
 
                 res = (uint16_t) ((dst & ~cmask) | (res & cmask));
 
+                if (collide_en && mind_gcp_collides(mode, kmask, dst, cmask))
+                    collision = 1;
+
                 mind_gcp_write16(dst_base + dst_cadr, res);
 
                 dst_cadr += 2;
@@ -413,28 +471,64 @@ mind_gcp_blit(uint16_t packet_seg, uint16_t packet_adr)
             dst_adr = (uint16_t) (dst_adr + dy);
         }
     }
+
+    return collision;
+}
+
+static void
+mind_gcp_set_irq(mindset_vid_t *vid, int level)
+{
+    level = !!level;
+    if (vid->gcp_irq == level)
+        return;
+
+    vid->gcp_irq = level;
+    if (vid->irq != NULL)
+        vid->irq(vid->irq_priv, 3, level);
 }
 
 /* A kick reads the command block the BIOS leaves in RAM, runs the transfer
-   and posts the completion bits the firmware polls for. */
+   and posts the completion bits the firmware polls for. The done-interrupt
+   enable is bit 1 of the byte-swapped global mode word (the BIOS toggles
+   bit 9 of the little-endian word at BFD76), while collision detection is
+   bit 7 of the packet's mode word (bit 15 of the little-endian word). */
 static void
 mind_gcp_kick(UNUSED(uint16_t port), UNUSED(uint16_t val), void *priv)
 {
-    uint16_t packet_seg  = mind_gcp_read16(MIND_GCP_SEGMENT);
-    uint16_t packet_adr  = mind_gcp_read16(MIND_GCP_PACKET);
-    uint16_t global_mode = mind_gcp_read16(MIND_GCP_MODE);
+    mindset_vid_t *vid         = (mindset_vid_t *) priv;
+    uint16_t       packet_seg  = mind_gcp_read16(MIND_GCP_SEGMENT);
+    uint16_t       packet_adr  = mind_gcp_read16(MIND_GCP_PACKET);
+    uint16_t       global_mode = mind_gcp_read16(MIND_GCP_MODE);
+    uint16_t       status;
+    int            collision = 0;
+    int            done_irq  = (global_mode & 0x0002) ? 1 : 0;
 
-    switch (global_mode) {
+    switch (global_mode & ~0x0002u) {
         case 0x0005:
         case 0x0101:
-            mind_gcp_blit(packet_seg, packet_adr);
+            collision = mind_gcp_blit(packet_seg, packet_adr);
             break;
 
         default:
             break;
     }
 
-    mem_writew_phys(MIND_GCP_STATUS, (uint16_t) (mem_readw_phys(MIND_GCP_STATUS) | 0x0700));
+    status = (uint16_t) ((mem_readw_phys(MIND_GCP_STATUS) & ~0x0400u) | 0x0300u);
+    if (collision)
+        status |= 0x0400;
+    mem_writew_phys(MIND_GCP_STATUS, status);
+
+    if (collision || done_irq)
+        mind_gcp_set_irq(vid, 1);
+}
+
+/* 8340h acknowledges and clears the GCP interrupt; the BIOS writes zero here
+   in its INT 0Fh handler before dispatching the collision/done routine. */
+static void
+mind_gcp_irq_ack_write(UNUSED(uint16_t port), uint8_t val, void *priv)
+{
+    if (val == 0)
+        mind_gcp_set_irq((mindset_vid_t *) priv, 0);
 }
 
 /* Reading a display register picks one of eight views, selected by the low
@@ -536,7 +630,8 @@ mind_dispreg_write(mindset_vid_t *vid, uint16_t val)
             vid->borderidx = (val >> 8) & 0xf;
             break;
 
-        case 2: /* interrupt position: remember the display address it maps to */
+        case 2: /* interrupt position: remember the display address it maps to
+                   and the scan line the display interrupt fires on */
             {
                 int  intx = (159 - ((val >> 8) & 255)) * ((vid->dispctrl & 0x100) ? 2 : 4);
                 int  inty = 199 - (val & 255);
@@ -544,6 +639,8 @@ mind_dispreg_write(mindset_vid_t *vid, uint16_t val)
                 int  ibm  = (vid->dispctrl & 0x2000) ? 1 : 0;
                 int  ppb  = (vid->dispctrl & 0x0600) >> 9;
                 int  big  = (vid->dispctrl & 0x0100) ? 1 : 0;
+
+                vid->scanline = (uint8_t) ((inty < 0) ? 0 : ((inty > 199) ? 199 : inty));
 
                 if (ibm)
                     vid->intaddr = (uint32_t) ((inty & 1) * 0x2000 + (inty >> 1) * 80 +
@@ -635,8 +732,20 @@ mind_dispctrl_write8(uint16_t port, uint8_t val, void *priv)
 }
 
 /* Two separate interrupt lines leave the display: the scan-line compare pulls
-   INT2 for a moment late in the frame, while vertical blank holds INT1 as a
-   level for the whole blanking period. */
+   INT2 for a moment on its programmed line, while late VBLANK raises INT1 at
+   the start of the vertical flyback and holds it through the rest of the
+   blanking period. */
+static void
+mind_vblank_start(void *priv)
+{
+    mindset_vid_t *vid = (mindset_vid_t *) priv;
+
+    if (vid->irq != NULL) {
+        vid->irq(vid->irq_priv, 1, 1);
+        timer_set_delay_u64(&vid->vblank_end_timer, (uint64_t) (TIMER_USEC * MIND_VBLANK_HOLD_US));
+    }
+}
+
 static void
 mind_vblank_end(void *priv)
 {
@@ -887,7 +996,7 @@ mind_poll(void *priv)
 {
     mindset_vid_t *vid = (mindset_vid_t *) priv;
 
-    timer_advance_u64(&vid->timer, (uint64_t) (TIMER_USEC * (1000000.0 / 60.0)));
+    timer_advance_u64(&vid->timer, (uint64_t) (TIMER_USEC * MIND_FRAME_US));
 
     if (video_force_resize_get_monitor(vid->monitor) ||
         (vid->monitor->mon_xsize != MIND_XSIZE) ||
@@ -913,12 +1022,13 @@ mind_poll(void *priv)
        then the board has not enabled the raster, and a stray request would
        arrive before the guest has any handler installed. */
     if ((vid->irq != NULL) && (vid->dispctrl != 0x0000)) {
-        /* vertical blank: a level that lasts the blanking period */
-        vid->irq(vid->irq_priv, 1, 1);
-        timer_set_delay_u64(&vid->vblank_timer, (uint64_t) (TIMER_USEC * 1400.0));
+        /* late VBLANK: starts after the last visible line and its bottom
+           border, and holds through the remaining blanking period. */
+        timer_set_delay_u64(&vid->vblank_timer, (uint64_t) (TIMER_USEC * MIND_VBLANK_START_US));
+        vid->vblank_timer.callback = mind_vblank_start;
 
-        /* the scan-line compare: a short pulse, a little before the next frame */
-        timer_set_delay_u64(&vid->scan_timer, (uint64_t) (TIMER_USEC * 13800.0));
+        /* the scan-line compare: a short pulse on the line the display interrupt register names. */
+        timer_set_delay_u64(&vid->scan_timer, (uint64_t) (TIMER_USEC * ((double) vid->scanline * MIND_SCAN_LINE_US)));
         vid->scan_timer.callback = mind_scan_raise;
     }
 
@@ -945,7 +1055,8 @@ mind_vid_init(UNUSED(const device_t *info))
     }
 
     mindset_vid = vid;
-    vid->tv_mode = 1;
+    vid->tv_mode  = 1;
+    vid->scanline = 199; /* the display interrupt starts on the last line */
 
     /* Until the guest uploads a palette the display shows the mono ramp the
        board powers up with; the BIOS only sends colours once it believes
@@ -975,11 +1086,15 @@ mind_vid_init(UNUSED(const device_t *info))
     io_sethandler(0x8322, 0x0002,
                   mind_dispctrl_read8, mind_dispctrl_read16, NULL,
                   mind_dispctrl_write8, mind_dispctrl_write16, NULL, vid);
+    io_sethandler(0x8340, 0x0001,
+                  NULL, NULL, NULL,
+                  mind_gcp_irq_ack_write, NULL, NULL, vid);
 
-    timer_add(&vid->vblank_timer, mind_vblank_end, vid, 0);
+    timer_add(&vid->vblank_timer, mind_vblank_start, vid, 0);
+    timer_add(&vid->vblank_end_timer, mind_vblank_end, vid, 0);
     timer_add(&vid->scan_timer, mind_scan_raise, vid, 0);
     timer_add(&vid->timer, mind_poll, vid, 1);
-    timer_set_delay_u64(&vid->timer, (uint64_t) (TIMER_USEC * (1000000.0 / 60.0)));
+    timer_set_delay_u64(&vid->timer, (uint64_t) (TIMER_USEC * MIND_FRAME_US));
 
     mind_vid_log("[MIND] display: 32 KB vram at %05X, GCP ports 8300/8320/8322\n",
           MIND_VRAM_BASE);
