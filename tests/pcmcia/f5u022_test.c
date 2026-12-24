@@ -231,7 +231,9 @@ main(void)
     /* Configuration space: the data book's defaults. */
     CHECK(cfg32(0x00) == 0xc8611045, "1045h:C861h (%08x)", cfg32(0x00));
     CHECK((cfg32(0x08) >> 8) == 0x0c0310, "class 0C0310h (%06x)", cfg32(0x08) >> 8);
-    CHECK(cfg32(0x28) == 0, "CIS pointer as the data book gives it: 0 (%08x)", cfg32(0x28));
+    CHECK(cfg32(0x28) == 0, "no CIS: pointer 0, as the card has it (%08x)", cfg32(0x28));
+    CHECK(cfg32(0x2c) == 0xc8611045, "subsystem 1045:C861 (%08x)", cfg32(0x2c));
+    CHECK(cfg(0x42) == 0x0f, "42h = 0Fh (%02x)", cfg(0x42));
     CHECK(cfg(0x3d) == 0x01, "interrupt pin INTA#");
     CHECK(cfg(0x51) == 0x01, "51h routes the OHCI interrupt to INTA# by default");
     CHECK(card->pci_read(1, 0x00, 1, card->priv) == 0xff, "no function 1");
@@ -243,6 +245,7 @@ main(void)
     CHECK(!rd(BASE + HCREV, 4, &v), "Memory Access off: master abort");
     cfgw(0x04, 0x06);
     CHECK(rd(BASE + HCREV, 4, &v) && ((v & 0xff) == 0x10), "HcRevision 10h (%08x)", v);
+    CHECK(rd(BASE + 0x44, 4, &v) && (v == 0x628), "HcLSThreshold 0628h, as measured (%08x)", v);
     CHECK(rd(BASE + HCRHDA, 1, &v) && (v == 2), "two root ports (NDP %u)", v);
     CHECK(!rd(BASE - 4, 4, &v) && !rd(BASE + 0x1000, 1, &v), "outside BAR0: master abort");
     CHECK(!rd(BASE + 0xffe, 4, &v), "a dword running past the window is not claimed");

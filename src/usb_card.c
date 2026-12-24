@@ -112,6 +112,16 @@ opti861_conf_reset(opti861_t *dev)
     dev->conf[0x55] = 0x33;
     dev->conf[0x56] = 0x33;
     dev->conf[0x57] = 0x33;
+
+    /* Where the Belkin F5U022 differs from the data book, as read from the
+       card with no driver bound (2026-12-24).  It has no CIS. */
+    if (dev->cardbus) {
+        dev->conf[0x2c] = 0x45; /* subsystem 1045:C861 */
+        dev->conf[0x2d] = 0x10;
+        dev->conf[0x2e] = 0x61;
+        dev->conf[0x2f] = 0xc8;
+        dev->conf[0x42] = 0x0f;
+    }
 }
 
 static uint8_t
@@ -298,15 +308,15 @@ opti861_init(const device_t *info)
        nothing on a card. HcControl RWC is hardwired to 0 (p. 23 / PDF 31),
        HcLSThreshold resets to 0 and HcRhDescriptorA POTPGT is a read/write
        byte (p. 27 / PDF 35). */
-    ohci_set_chip_flags(dev->usb, OHCI_CHIP_POTPGT_RW);
+    /* The card's HcLSThreshold powers on at 0628h, unlike the data book's 0. */
+    ohci_set_chip_flags(dev->usb, OHCI_CHIP_POTPGT_RW | (dev->cardbus ? OHCI_CHIP_LST_0628H : 0));
     ohci_set_irq_handler(dev->usb, opti861_irq, dev);
 
     opti861_conf_reset(dev);
     if (dev->cardbus) {
         /* 3.3 V only, as every CardBus card (PC Card Standard, Electrical
-           Specification); the card's CVS1/CVS2 straps are still to be
-           measured. Configuration space is the data book's: its CardBus CIS
-           pointer (28h) reads 0, the Belkin card's CIS is not known yet. */
+           Specification) and as the socket reported for the real one.  Its
+           CIS pointer (28h) reads 0: it has no CIS. */
         dev->card = (cardbus_card_t) {
             .name      = info->name,
             .voltages  = CARDBUS_3V,
