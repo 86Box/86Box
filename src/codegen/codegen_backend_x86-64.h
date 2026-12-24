@@ -82,4 +82,13 @@ void codegen_lazy_stubs_emit(codeblock_t *block);
 void codegen_link_exit(codeblock_t *block);
 /* 0: blocks end with the plain return and the loop never links them. */
 extern int codegen_block_link;
+/* The emitters report every call and every store to cpu_state: before those
+   that can change what the link routine's short way leaves out, the code
+   clears cpu_state.link_short (build_link_routine()). */
+#    define CODEGEN_BACKEND_HAS_LINK_SHORT
+void codegen_link_call(codeblock_t *block, const void *dest, int is_local);
+void codegen_link_store(codeblock_t *block, const void *p, int size);
+#else
+#    define codegen_link_call(block, dest, is_local) ((void) 0)
+#    define codegen_link_store(block, p, size)       ((void) 0)
 #endif
