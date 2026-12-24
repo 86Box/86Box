@@ -1178,7 +1178,8 @@ sf_JIT_STORE(FSTs, float32, uint32_t)
 sf_JIT_STORE(FSTd, float64, uint64_t)
 // clang-format on
 
-/* The loads and stores among the instructions sf_jit_lookup hands out */
+/* The loads, stores and compares among the instructions sf_jit_lookup hands
+   out */
 static const sf_jit_op_t *
 sf_jit_lookup_ldst(int (*handler)(uint32_t fetchdat))
 {
@@ -1214,6 +1215,28 @@ sf_jit_lookup_ldst(int (*handler)(uint32_t fetchdat))
         { sf_FSTd_a32, { sf_jit_FSTd, 8, SF_JIT_STORE, 1 } },
         { sf_FSTPd_a16, { sf_jit_FSTd, 8, SF_JIT_STORE_POP, 1 } },
         { sf_FSTPd_a32, { sf_jit_FSTd, 8, SF_JIT_STORE_POP, 1 } },
+        { sf_FCOMs_a16, { sf_jit_FCOMs, 4 } },
+        { sf_FCOMs_a32, { sf_jit_FCOMs, 4 } },
+        { sf_FCOMPs_a16, { sf_jit_FCOMPs, 4 } },
+        { sf_FCOMPs_a32, { sf_jit_FCOMPs, 4 } },
+        { sf_FCOMd_a16, { sf_jit_FCOMd, 8 } },
+        { sf_FCOMd_a32, { sf_jit_FCOMd, 8 } },
+        { sf_FCOMPd_a16, { sf_jit_FCOMPd, 8 } },
+        { sf_FCOMPd_a32, { sf_jit_FCOMPd, 8 } },
+        { sf_FCOMiw_a16, { sf_jit_FCOMiw, 2 } },
+        { sf_FCOMiw_a32, { sf_jit_FCOMiw, 2 } },
+        { sf_FCOMPiw_a16, { sf_jit_FCOMPiw, 2 } },
+        { sf_FCOMPiw_a32, { sf_jit_FCOMPiw, 2 } },
+        { sf_FCOMil_a16, { sf_jit_FCOMil, 4 } },
+        { sf_FCOMil_a32, { sf_jit_FCOMil, 4 } },
+        { sf_FCOMPil_a16, { sf_jit_FCOMPil, 4 } },
+        { sf_FCOMPil_a32, { sf_jit_FCOMPil, 4 } },
+        { sf_FCOM_sti, { sf_jit_FCOM_sti, 0 } },
+        { sf_FCOMP_sti, { sf_jit_FCOMP_sti, 0 } },
+        { sf_FCOMPP, { sf_jit_FCOMPP, 0 } },
+        { sf_FUCOM_sti, { sf_jit_FUCOM_sti, 0 } },
+        { sf_FUCOMP_sti, { sf_jit_FUCOMP_sti, 0 } },
+        { sf_FUCOMPP, { sf_jit_FUCOMPP, 0 } },
     };
 
     for (size_t i = 0; i < sizeof(ops) / sizeof(ops[0]); i++) {

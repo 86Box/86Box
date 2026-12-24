@@ -251,6 +251,22 @@ sf_sign(ir_data_t *ir, int chs)
     uop_STORE_PTR_IDX(ir, SF_SIGNEXP, IREG_temp3, IREG_temp1, 2);
 }
 
+/* FNSTSW AX: sf_FNSTSW_AX (i387_get_status_word). EAX is written whole: a
+   host can't forward a store of 2 bytes to the load of 4 that reads it next */
+static void
+sf_fnstsw_ax(ir_data_t *ir)
+{
+    uop_MOVZX_REG_PTR_16(ir, IREG_temp1, &fpu_state.swd);
+    uop_AND_IMM(ir, IREG_temp1, IREG_temp1, ~FPU_SW_Top & 0xffff);
+    uop_MOVZX_REG_PTR_8(ir, IREG_temp0, &fpu_state.tos);
+    uop_SHL_IMM(ir, IREG_temp0, IREG_temp0, 11);
+    uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp0);
+    uop_MOV_REG_PTR(ir, IREG_temp0, &EAX);
+    uop_AND_IMM(ir, IREG_temp0, IREG_temp0, 0xffff0000);
+    uop_OR(ir, IREG_temp0, IREG_temp0, IREG_temp1);
+    uop_STORE_PTR_REG(ir, &EAX, IREG_temp0, 4);
+}
+
 /* A word or doubleword operand at an address off its alignment goes to the
    handler too, ORed into temp3: the handler reads one within a page through
    the page's pointer (fetch_ea's eal_r), which charges no misaligned access,
@@ -537,10 +553,10 @@ sf_fst_fast(ir_data_t *ir, uint32_t fetchdat, const sf_jit_op_t *op)
     uop_MOV_REG_PTR(ir, IREG_temp2, &sf_jit_store_sw);
 }
 
-/* An arithmetic instruction, load or store: its handler's core called from the
-   block (sf_jit_lookup). A memory operand goes through sf_jit_operand; the
-   block makes the segment checks, the fetch and a store's write, in the
-   handler's order */
+/* An arithmetic instruction, compare, load or store: its handler's core called
+   from the block (sf_jit_lookup). A memory operand goes through
+   sf_jit_operand; the block makes the segment checks, the fetch and a store's
+   write, in the handler's order */
 static void
 sf_core_call(codeblock_t *block, ir_data_t *ir, const sf_jit_op_t *op, int fast, uint32_t fetchdat, x86seg *target_seg)
 {
@@ -578,8 +594,8 @@ sf_core_call(codeblock_t *block, ir_data_t *ir, const sf_jit_op_t *op, int fast,
     uop_CALL_FUNC(ir, op->fn);
 }
 
-/* The register move the escape's low three bits and ModR/M (x87_op) name,
-   by its first encoding, or 0 */
+/* The register move or FNSTSW AX the escape's low three bits and ModR/M
+   (x87_op) name, by its first encoding, or 0 */
 static int
 sf_move_form(uint16_t escape)
 {
@@ -597,6 +613,7 @@ sf_move_form(uint16_t escape)
         case 0x1e1: /* FABS */
         case 0x1e8: /* FLD1 */
         case 0x1ee: /* FLDZ */
+        case 0x7e0: /* FNSTSW AX */
             return escape;
         default:
             return 0;
@@ -642,7 +659,7 @@ codegen_fpu_sf(codeblock_t *block, ir_data_t *ir, int (*handler)(uint32_t fetchd
 
     codegen_reg_in_place = 1;
     sf_guard(ir);
-    if (move) {
+    if (move && (move != 0x7e0)) {
         uop_MOVZX_REG_PTR_8(ir, IREG_temp0, &fpu_state.tos);
         uop_MOVZX_REG_PTR_16(ir, IREG_temp1, &fpu_state.tag);
         if (move == 0x1c8) {
@@ -654,7 +671,7 @@ codegen_fpu_sf(codeblock_t *block, ir_data_t *ir, int (*handler)(uint32_t fetchd
             if ((move == 0x1c0) || (move == 0x1e8) || (move == 0x1ee))
                 sf_guard_tag(ir, -1, SF_TAG_EMPTY);
         }
-    } else if ((op->size == 2) || (op->size == 4))
+    } else if (op && ((op->size == 2) || (op->size == 4)))
         sf_guard_aligned(ir, target_seg, op->size);
     jump_fast = uop_CMP_IMM_JZ_DEST(ir, IREG_temp3, 0);
     uop_CALL_INSTRUCTION_FUNC(ir, handler, fetchdat);
@@ -678,6 +695,9 @@ codegen_fpu_sf(codeblock_t *block, ir_data_t *ir, int (*handler)(uint32_t fetchd
         case 0x5d0:
         case 0x5d8:
             sf_fst_sti(ir, i, move == 0x5d8);
+            break;
+        case 0x7e0:
+            sf_fnstsw_ax(ir);
             break;
         case 0x1e8:
         case 0x1ee:
