@@ -781,6 +781,15 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
             return 0;
     }
 
+    /* Limit the 60 and 66.7 MHz Am5x86 bus profiles to the tested Award BIOS. */
+    const int shuttle_am5x86_oc = (cpu_s->multi == 3.0) &&
+                                 ((cpu_s->rspeed == 180000000) || (cpu_s->rspeed == 200000000)) &&
+                                 !strcmp(cpu_family->internal_name, "am5x86");
+    if (shuttle_am5x86_oc &&
+        ((machine_s->init != machine_at_hot433a_init) ||
+         strcmp(config_get_string(machine_s->device->name, "bios", "hot433a"), "hot433a_v451pg")))
+        return 0;
+
     /* Full override. */
     if (allow_override && cpu_override > 1)
         return 1;
@@ -834,7 +843,7 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
         return 0;
 
     /* Maximum bus speed with ~0.84 MHz (for 8086) tolerance. */
-    if (machine_s->cpu.max_bus && (bus_speed > (machine_s->cpu.max_bus + 840907)))
+    if (!shuttle_am5x86_oc && machine_s->cpu.max_bus && (bus_speed > (machine_s->cpu.max_bus + 840907)))
         return 0;
 
     /* Minimum voltage with 0.1V tolerance. */
