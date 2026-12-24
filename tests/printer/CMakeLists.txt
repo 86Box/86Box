@@ -27,3 +27,8 @@ if(NOT MSVC)
     target_link_libraries(prt_kanji_tests PRIVATE m)
 endif()
 add_test(NAME prt_kanji COMMAND prt_kanji_tests)
+
+add_executable(prt_text_tests prt_text_test.c)
+target_include_directories(prt_text_tests PRIVATE ../../src/include ../../src/cpu)
+target_compile_features(prt_text_tests PRIVATE c_std_11)
+add_test(NAME prt_text COMMAND prt_text_tests)
