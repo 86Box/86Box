@@ -824,6 +824,11 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
 
     bus_speed = cpu_s->rspeed / cpu_s->multi;
 
+    /* Require a documented bus limit for overclocked Pentium OverDrive profiles. */
+    if ((cpu_s->cpu_type == CPU_P24T) && (cpu_s->rspeed > 83333333) &&
+        (bus_speed > machine_s->cpu.max_bus))
+        return 0;
+
     /* Minimum bus speed with ~0.84 MHz (for 8086) tolerance. */
     if (machine_s->cpu.min_bus && (bus_speed < (machine_s->cpu.min_bus - 840907)))
         return 0;
