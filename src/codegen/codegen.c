@@ -1197,9 +1197,9 @@ codegen_fpu_rc_nearest(ir_data_t *ir)
    nothing a guest can see, and keeps a game that renders with RC set to
    chop or up (Quake) out of the interpreter. Never returns 0.
    With RC other than nearest its check holds both classes to what they
-   are now, PC24 and RC_NZ, so an RC-dependent instruction after it in the
-   block (FADD m32, FDIV...), which compiles only for RC nearest, still
-   cannot run under RC_NZ: the block's key keeps it out. */
+   are now, PC24 and RC_NZ, not which of the directed modes it is: an
+   RC-dependent instruction after it in the block (FADD m32, FDIV...) reads
+   that when it runs. */
 int
 codegen_fpu_rc_any(ir_data_t *ir)
 {
