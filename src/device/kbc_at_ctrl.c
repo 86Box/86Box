@@ -115,6 +115,7 @@ typedef struct atkbc_t {
     uint8_t irq_state;
     uint8_t do_irq;
     uint8_t aux_delay;
+    uint8_t io_recovery_clocks;
     uint8_t is_asic;
     uint8_t is_green;
     uint8_t kblock_switch;
@@ -2798,12 +2799,29 @@ kbc_at_process_cmd(void *priv)
     }
 }
 
+/* Convert the bridge's ISA BCLK recovery setting to guest CPU cycles. */
+static void
+kbc_at_io_recovery(const atkbc_t *dev)
+{
+    if (dev->io_recovery_clocks && (cpu_isa_speed > 0))
+        cycles -= (int) (((uint64_t) dev->io_recovery_clocks * cpu_s->rspeed + cpu_isa_speed - 1) / cpu_isa_speed);
+}
+
+void
+kbc_at_set_io_recovery(void *priv, uint8_t clocks)
+{
+    atkbc_t *dev = (atkbc_t *) priv;
+    dev->io_recovery_clocks = clocks;
+}
+
 static void
 kbc_at_port_1_write(uint16_t port, uint8_t val, void *priv)
 {
     atkbc_t *dev = (atkbc_t *) priv;
     uint8_t kbc_ven = dev->flags & KBC_VEN_MASK;
     uint8_t fast_a20 = (kbc_ven != KBC_VEN_SIEMENS);
+
+    kbc_at_io_recovery(dev);
 
     kbc_at_log("ATkbc: [%04X:%08X] write(%04X) = %02X\n", CS, cpu_state.pc, port, val);
 
@@ -2841,6 +2859,8 @@ kbc_at_port_2_write(uint16_t port, uint8_t val, void *priv)
     atkbc_t *dev = (atkbc_t *) priv;
     uint8_t kbc_ven = dev->flags & KBC_VEN_MASK;
     uint8_t fast_a20 = (kbc_ven != KBC_VEN_SIEMENS);
+
+    kbc_at_io_recovery(dev);
 
     kbc_at_log("ATkbc: [%04X:%08X] write(%04X) = %02X\n", CS, cpu_state.pc, port, val);
 
@@ -2912,6 +2932,8 @@ kbc_at_port_1_read(uint16_t port, void *priv)
     atkbc_t *dev     = (atkbc_t *) priv;
     uint8_t  ret     = 0xff;
 
+    kbc_at_io_recovery(dev);
+
     if (machine_has_flags_ex(MACHINE_PS2_KBC))
         cycles -= ISA_CYCLES(8);
 
@@ -2937,6 +2959,8 @@ kbc_at_port_2_read(uint16_t port, void *priv)
 {
     atkbc_t *dev     = (atkbc_t *) priv;
     uint8_t  ret     = 0xff;
+
+    kbc_at_io_recovery(dev);
 
     if (machine_has_flags_ex(MACHINE_PS2_KBC))
         cycles -= ISA_CYCLES(8);

@@ -1763,7 +1763,8 @@ machine_at_m91934_init(const machine_t *model)
     pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2);
 
     device_add(&umc_hb4_device);
-    device_add(&umc_8886bf_device);
+    device_add_params(&umc_8886bf_device,
+                      (void *) (uintptr_t) (umc_8886bf_device.local | UMC_8886_KBC_IO_RECOVERY));
     device_add_params(&um866x_device, (void *) UM8663BF);
     device_add(&sst_flash_29ee010_device);
 

@@ -118,7 +118,16 @@ typedef struct umc_8886_t {
     uint16_t ide_id;              /* IDE Revision */
 
     int      has_ide;             /* Check if Southbridge Revision is F, AF, or BF */
+    void    *timed_kbc;
 } umc_8886_t;
+
+static void
+umc_8886_kbc_recovery(umc_8886_t *dev)
+{
+    static const uint8_t bclks[4] = { 2, 4, 8, 12 };
+    if (dev->timed_kbc)
+        kbc_at_set_io_recovery(dev->timed_kbc, bclks[dev->pci_conf_sb[0][0x57] & 3]);
+}
 
 static void
 umc_8886_ide_handler(umc_8886_t *dev)
@@ -203,7 +212,6 @@ umc_8886_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                     case 0x40 ... 0x42:
                     case 0x45:
                     case 0x50 ... 0x55:
-                    case 0x57:
                     case 0x70 ... 0x76:
                     case 0x80 ... 0x83:
                     case 0x90 ... 0x92:
@@ -223,6 +231,11 @@ umc_8886_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                         /* Bit 6 seems to be the IRQ/SMI# toggle, 1 = IRQ, 0 = SMI#. */
                         dev->pci_conf_sb[func][addr] = val;
                         umc_8886_irq_recalc(dev);
+                        break;
+
+                    case 0x57:
+                        dev->pci_conf_sb[func][addr] = val;
+                        umc_8886_kbc_recovery(dev);
                         break;
 
                     case 0x56:
@@ -380,6 +393,7 @@ umc_8886_reset(void *priv)
         pci_set_irq_routing(i, PCI_IRQ_DISABLED);
 
     umc_8886_bus_recalc(dev);
+    umc_8886_kbc_recovery(dev);
 }
 
 static void
@@ -402,7 +416,7 @@ umc_8886_init(const device_t *info)
     dev->sb_id = info->local & 0xffff;
 
     /* IDE Revision */
-    dev->ide_id = info->local >> 16;
+    dev->ide_id = (info->local & ~UMC_8886_KBC_IO_RECOVERY) >> 16;
 
     dev->has_ide = (dev->ide_id != 0x0000);
 
@@ -418,8 +432,11 @@ umc_8886_init(const device_t *info)
         device_add(&ide_um8673f_device);
     }
 
-    if (machine_get_kbc_device(machine) == NULL)
-        device_add_params(&kbc_at_device, (void *) KBC_VEN_UMC);
+    if (machine_get_kbc_device(machine) == NULL) {
+        void *kbc = device_add_params(&kbc_at_device, (void *) KBC_VEN_UMC);
+        if (info->local & UMC_8886_KBC_IO_RECOVERY)
+            dev->timed_kbc = kbc;
+    }
 
     umc_8886_reset(dev);
 
