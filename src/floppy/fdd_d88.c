@@ -575,6 +575,10 @@ d88_write_data(void *priv, int side, uint16_t pos, uint8_t data)
 
     if ((dev == NULL) || !dev->writable || drv->writeprot || (side < 0) || (side > 1))
         return;
+    /* FORMAT supplies IDs incrementally. Commit its data only after the
+     * complete layout has been checked by d88_format_track(). */
+    if ((drv->xfer.command & 0x1f) == 0x0d)
+        return;
     sec = dev->current_sector[side];
     if ((sec == NULL) || (pos >= sec->data_size))
         return;
@@ -598,21 +602,82 @@ d88_writeback(void *priv)
     }
 }
 
-static int
-d88_format_track(UNUSED(void *priv), UNUSED(int side),
-                 UNUSED(const d86f_format_id_t *ids), UNUSED(uint16_t count),
-                 UNUSED(uint8_t fill))
+/* Only an existing, uniformly sized track at its original encoding can be
+ * formatted in place. Structural changes still require rewriting offsets. */
+static d88_track_t *
+d88_format_layout(fdd_drive_t *drv, int side)
 {
-    /* D88 formatting can resize a track and all following offsets.  Refuse
-     * FORMAT TRACK until that structural rewrite is implemented; normal
-     * reads and in-place sector writes remain fully supported. */
-    return 0;
+    d88_t       *dev = drv->local;
+    d88_track_t *trk;
+    uint16_t     raw_len[D88_MAX_SECTORS];
+
+    if ((dev == NULL) || !dev->writable || drv->writeprot ||
+        (side < 0) || (side >= dev->sides) ||
+        (dev->track < 0) || (dev->track >= (D88_TRACKS / 2)) ||
+        drv->ctrl->get_swwp(drv->ctrl_priv) || drv->ctrl->get_diswr(drv->ctrl_priv) ||
+        (drv->xfer.format_n > 7) || !d86f_valid_bit_rate(drv))
+        return NULL;
+
+    trk = &dev->tracks[dev->track * 2 + side];
+    if (!trk->present || !trk->count || (drv->xfer.format_sectors != trk->count))
+        return NULL;
+
+    const uint16_t size    = 128u << drv->xfer.format_n;
+    const uint8_t  density = drv->ctrl->is_mfm(drv->ctrl_priv) ? 0 : 0x40;
+    d88_raw_lengths(drv, side, trk, dev->current_side_flags[side], raw_len);
+    for (uint16_t i = 0; i < trk->count; i++) {
+        const d88_sector_t *sec = &trk->sectors[i];
+        if ((sec->n != drv->xfer.format_n) || (sec->data_size != size) ||
+            (sec->track_sectors != trk->count) ||
+            ((sec->density & 0x40) != density) || (raw_len[i] != size))
+            return NULL;
+    }
+    return trk;
 }
 
 static int
-d88_format_conditions(UNUSED(void *priv))
+d88_format_track(void *priv, int side, const d86f_format_id_t *ids,
+                 uint16_t count, uint8_t fill)
 {
-    return 0;
+    fdd_drive_t *drv = priv;
+    d88_t       *dev = drv->local;
+    d88_track_t *trk = d88_format_layout(drv, side);
+    int          ok  = trk && ids && (count == trk->count);
+
+    /* Check every ID, in order, before changing any payload or metadata. */
+    for (uint16_t i = 0; ok && (i < count); i++) {
+        const d88_sector_t *sec = &trk->sectors[i];
+        ok = (ids[i][0] == sec->c) && (ids[i][1] == sec->h) &&
+             (ids[i][2] == sec->r) && (ids[i][3] == sec->n);
+    }
+    if (ok) {
+        for (uint16_t i = 0; i < count; i++) {
+            d88_sector_t *sec = &trk->sectors[i];
+            memset(sec->data, fill, sec->data_size);
+            sec->deleted                     = 0;
+            sec->status                      = 0;
+            dev->image[sec->header_offset + 7] = 0;
+            dev->image[sec->header_offset + 8] = 0;
+        }
+        dev->dirty = 1;
+    }
+
+    /* Normal-speed formatting has already changed the synthesized track.
+     * Rebuild it even on rejection; turbo also needs its sector list refreshed.
+     * Only this side is rebuilt, and the container's offsets never change. */
+    if (dev && (side >= 0) && (side < dev->sides) &&
+        (dev->track >= 0) && (dev->track < (D88_TRACKS / 2))) {
+        dev->current_sector[side] = NULL;
+        d88_build_side(drv, side);
+    }
+    return ok;
+}
+
+static int
+d88_format_conditions(void *priv)
+{
+    fdd_drive_t *drv = priv;
+    return d88_format_layout(drv, fdd_get_head(drv)) != NULL;
 }
 
 static uint32_t
