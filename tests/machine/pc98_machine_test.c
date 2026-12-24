@@ -114,6 +114,15 @@ machine_at_vect486n_init(const machine_t *m)
     (void) m;
     return 0;
 }
+
+/* The HOT-433A CPU eligibility check only compares this address. */
+int
+machine_at_hot433a_init(const machine_t *m)
+{
+    (void) m;
+    return 0;
+}
+
 #include "pc98_config.inc"
 #include "pc98_profiles.inc"
 static ini_t test_ini;
