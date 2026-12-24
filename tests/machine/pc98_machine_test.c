@@ -114,6 +114,22 @@ machine_at_vect486n_init(const machine_t *m)
     (void) m;
     return 0;
 }
+
+/* CPU eligibility compares these addresses for the Cyrix overclock profiles. */
+int
+machine_at_hot433a_init(const machine_t *m)
+{
+    (void) m;
+    return 0;
+}
+
+int
+machine_at_84xxuuda_init(const machine_t *m)
+{
+    (void) m;
+    return 0;
+}
+
 #include "pc98_config.inc"
 #include "pc98_profiles.inc"
 static ini_t test_ini;
