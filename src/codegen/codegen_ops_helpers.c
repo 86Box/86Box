@@ -1138,6 +1138,11 @@ codegen_can_unroll_full(codeblock_t *block, ir_data_t *ir, UNUSED(uint32_t next_
           it under the new word unchecked*/
         if ((ir->uops[c].type & UOP_MASK) == (UOP_FP_CONTROL_SET & UOP_MASK))
             return 0;
+        /*Nor across FADD of memory under a directed RC, as across the
+          interpreter's call it replaces: the loop still leaves the block on
+          every pass, where interrupts are taken*/
+        if ((ir->uops[c].type & UOP_MASK) == (UOP_FADD_RC_S & UOP_MASK))
+            return 0;
         /*Nor across the second page's fetch walk, made where the interpreter
           first fetches from that page: its later passes stay on the page and
           walk no more, which a copy would*/

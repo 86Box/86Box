@@ -1103,7 +1103,8 @@ static void
 init_pegc(void)
 {
     pc98_video_init(&v);
-    v.has_pegc = true;
+    v.has_pegc        = true;
+    v.has_pegc_planar = true;
 }
 
 static void
@@ -1255,6 +1256,55 @@ pegc_mmio_and_vram(void)
     pc98_video_destroy(&v);
 }
 
+/* The PC-9821Xe10's PEGC, as MiSTer_PC9821 docs/probes/XAUTO2-XE10-PEGCR.TXT
+ * measured it: E0100h and E0104h-E019Fh read 0 after every write. */
+static void
+pegc_packed_only(void)
+{
+    static const uint8_t values[] = { 0x00, 0x01, 0xff, 0x80 };
+
+    init_pegc();
+    v.has_pegc_planar = false;
+    pc98_video_out8(&v, 0x6a, 0x21);
+
+    for (unsigned i = 0; i < sizeof(values); i++) {
+        pc98_pegc_mmio_write8(&v, 0x0100u, values[i]);
+        CHECK(pc98_pegc_mmio_read8(&v, 0x0100u) == 0u);
+        CHECK(pc98_pegc_mmio_read16(&v, 0x0100u) == 0u);
+        CHECK(pc98_pegc_mmio_read32(&v, 0x0100u) == 0u);
+        pc98_pegc_mmio_write8(&v, 0x0102u, values[i]);
+        CHECK(pc98_pegc_mmio_read8(&v, 0x0102u) == (values[i] & 1u));
+        pc98_pegc_mmio_write8(&v, 0x0102u, 0u);
+    }
+
+    /* The probe's passes: bytes 5A, A5 and the offset, then words and dwords. */
+    for (unsigned pass = 0; pass < 5; pass++) {
+        const unsigned step = (pass < 3) ? 1u : ((pass == 3) ? 2u : 4u);
+        for (uint32_t off = 0x0104u; off < 0x01a0u; off += step) {
+            if (pass < 3)
+                pc98_pegc_mmio_write8(&v, off, (pass == 0) ? 0x5au : ((pass == 1) ? 0xa5u : (uint8_t) off));
+            else if (pass == 3)
+                pc98_pegc_mmio_write16(&v, off, (uint16_t) (0x1234u ^ off));
+            else
+                pc98_pegc_mmio_write32(&v, off, 0x89abcdefu ^ off);
+        }
+        for (uint32_t off = 0x0104u; off < 0x01a0u; off++)
+            CHECK(pc98_pegc_mmio_read8(&v, off) == 0u);
+    }
+
+    /* Asking for planar mode leaves VRAM packed. */
+    pc98_pegc_mmio_write16(&v, 0x0100u, 1u);
+    pc98_pegc_mmio_write8(&v, 0x0004u, 0x03u);
+    pc98_pegc_vram_write16(&v, 0x00000u, 0x5678u);
+    CHECK(v.ext_gvram[0x18000u] == 0x78u && v.ext_gvram[0x18001u] == 0x56u);
+    CHECK(pc98_pegc_vram_read16(&v, 0x00000u) == 0x5678u);
+    pc98_pegc_vram_write32(&v, 0x00004u, 0x12345678u);
+    CHECK(v.ext_gvram[0x18004u] == 0x78u && v.ext_gvram[0x18007u] == 0x12u);
+    CHECK(pc98_pegc_vram_read32(&v, 0x00004u) == 0x12345678u);
+
+    pc98_video_destroy(&v);
+}
+
 static void
 undocumented_display_ports(void)
 {
@@ -1362,6 +1412,7 @@ main(void)
     odd_raster_flip_flop();
     pegc_mmio_and_vram();
     pegc_planar_shifts();
+    pegc_packed_only();
     undocumented_display_ports();
     printf("PC-98 graphics: %u checks, %u failures\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;

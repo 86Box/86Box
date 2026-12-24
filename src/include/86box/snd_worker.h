@@ -45,7 +45,7 @@ extern void          snd_worker_close(snd_worker_t *w);
 extern void snd_worker_write(snd_worker_t *w, int pos, uint32_t addr, uint8_t val);
 /* Render up to pos, then apply the access with its data (copied). */
 extern void snd_worker_write_data(snd_worker_t *w, int pos, uint32_t addr, const void *data, uint32_t len);
-/* Render up to pos, without waiting. */
+/* Render up to pos, without waiting. The worker may leave it for a later call. */
 extern void snd_worker_advance(snd_worker_t *w, int pos);
 /* Render up to pos and wait until everything queued is done, so that the
    emulation thread can read the rendered samples and the rendering

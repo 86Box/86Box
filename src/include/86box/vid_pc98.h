@@ -75,6 +75,7 @@ typedef struct pc98_video_t {
     uint8_t pegc_palette_index;
     uint8_t pegc_palette[256][3]; /* indexed RGB, 8 bits per component */
     bool    has_pegc;
+    bool    has_pegc_planar;
     bool    pegc_palette_active;
     bool    pegc_packed_mode;
     bool    pegc_linear_enabled;

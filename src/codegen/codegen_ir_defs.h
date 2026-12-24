@@ -460,7 +460,12 @@
   has it (CODEGEN_BACKEND_HAS_SWAP16)*/
 #define UOP_SWAP_PTR_IDX16 (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_POINTER | 0xda)
 
-#define UOP_MAX     0xdb
+/*UOP_FADD_RC_S - dest_reg = (double)(float)(src_reg_a + src_reg_b), the sum
+  rounded to 53 bits as the x87 RC (new_fp_control) says: FADD of memory with
+  RC other than nearest and 24-bit precision (x87_add_rc.h)*/
+#define UOP_FADD_RC_S (UOP_TYPE_PARAMS_REGS | 0xdb)
+
+#define UOP_MAX     0xdc
 
 #define UOP_INVALID 0xff
 
@@ -1105,6 +1110,7 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_CMP_JZ_DEST(ir, src_reg_a, src_reg_b)                uop_gen_reg_src2(UOP_CMP_JZ_DEST, ir, src_reg_a, src_reg_b)
 
 #define uop_FADD(ir, dst_reg, src_reg_a, src_reg_b)              uop_gen_reg_dst_src2(UOP_FADD, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_FADD_RC_S(ir, dst_reg, src_reg_a, src_reg_b)         uop_gen_reg_dst_src2(UOP_FADD_RC_S, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_FCOM(ir, dst_reg, src_reg_a, src_reg_b)              uop_gen_reg_dst_src2(UOP_FCOM, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_FCOM_SIGNED_ZERO(ir, dst_reg, src_reg_a, src_reg_b)  uop_gen_reg_dst_src2(UOP_FCOM_SIGNED_ZERO, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_FCOM_CHKCOP(ir, dst_reg, src_reg_a, src_reg_b, signed_zero) uop_gen_reg_dst_src2_imm(UOP_FCOM_CHKCOP, ir, dst_reg, src_reg_a, src_reg_b, signed_zero)
