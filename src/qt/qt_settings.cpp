@@ -144,6 +144,17 @@ Settings::aboutToShowPage(int index)
 
 /* A page takes the place of its placeholder in the stack. */
 void
+Settings::refreshUsbPages(int id)
+{
+    if (input != nullptr)
+        input->onCurrentMachineChanged(id);
+    if (sound != nullptr)
+        sound->onCurrentMachineChanged(id);
+    if (storageControllers != nullptr)
+        storageControllers->onCurrentMachineChanged(id);
+}
+
+void
 Settings::placePage(int index, QWidget *page)
 {
     QWidget *placeholder = pageStack()->widget(index);
@@ -213,14 +224,7 @@ Settings::ensurePage(int index)
                         &SettingsPorts::onCurrentMachineChanged);
                 /* A USB card gives the machine a USB bus, so a change of card
                    refreshes the pages that list USB devices. */
-                connect(ports, &SettingsPorts::usbBusChanged, this, [this](int id) {
-                    if (input != nullptr)
-                        input->onCurrentMachineChanged(id);
-                    if (sound != nullptr)
-                        sound->onCurrentMachineChanged(id);
-                    if (storageControllers != nullptr)
-                        storageControllers->onCurrentMachineChanged(id);
-                });
+                connect(ports, &SettingsPorts::usbBusChanged, this, &Settings::refreshUsbPages);
                 connect(ports, &SettingsPorts::drivePageRequested, this, [this](SettingsPorts::DrivePage page) {
                     switch (page) {
                         case SettingsPorts::DrivePage::HardDisks:
@@ -344,6 +348,13 @@ Settings::ensurePage(int index)
                 placePage(PAGE_OTHER, otherPeripherals);
                 connect(machine, &SettingsMachine::currentMachineChanged, otherPeripherals,
                         &SettingsOtherPeripherals::onCurrentMachineChanged);
+                /* A CardBus USB card gives the machine a USB bus too, and the
+                   Ports page lists USB devices as well. */
+                connect(otherPeripherals, &SettingsOtherPeripherals::usbBusChanged, this, [this](int id) {
+                    refreshUsbPages(id);
+                    if (ports != nullptr)
+                        ports->refreshUsbLists();
+                });
                 if (machineId != ::machine)
                     otherPeripherals->onCurrentMachineChanged(machineId);
             }

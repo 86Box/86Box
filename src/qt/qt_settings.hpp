@@ -58,6 +58,9 @@ private:
 
     void aboutToShowPage(int index) override;
     void placePage(int index, QWidget *page);
+    /* A USB card gives the machine a USB bus, so a change of card
+       refreshes the pages that list USB devices. */
+    void refreshUsbPages(int id);
     void ensurePage(int index);
     void ensureAllPages();
 

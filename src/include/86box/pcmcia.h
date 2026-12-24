@@ -144,6 +144,15 @@ extern int         pcmcia_card_has_config(int card);
 extern int         pcmcia_card_is_network(int card);
 extern int         pcmcia_card_is_scsi(int card);
 extern int         pcmcia_card_is_cardbus(int card);   /* a 32-bit card */
+extern int         pcmcia_card_is_usb(int card);       /* a USB host controller card */
+/* A USB card is saved for a socket, with the controller fitted. */
+extern int         pcmcia_usb_card_set(void);
+/* Whether the machine gets a USB bus from the slots, as device_is_valid()
+   judges it: by the Settings dialog's choice while it is open
+   (pcmcia_usb_card_pending, -1 when closed), else by the saved settings,
+   as usb_card_pending does for a PCI USB card. */
+extern int         pcmcia_usb_card_pending;
+extern int         pcmcia_usb_bus_offered(void);
 /* Socket s can take a CardBus card: a CardBus controller (the PCI1131) owns it.
    The 16-bit-only controllers' sockets cannot. */
 extern int         pcmcia_socket_is_cardbus(int socket);
