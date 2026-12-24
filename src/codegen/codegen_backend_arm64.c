@@ -90,13 +90,6 @@ static int link_site;
 /*Each way's branch to the set lookup, and where that comes back to*/
 static uint32_t *link_set_branch[2];
 static uint8_t  *link_set_return[2];
-/*While a block is compiled, whether its exits can take the short way: 1 until
-  something it does rules that out. -1 while the shared routines are built*/
-static int link_short_ok;
-/*The block's branches to the link routine*/
-#        define LINK_MAX_EXITS 32
-static uint32_t *link_exit_branch[LINK_MAX_EXITS];
-static int       link_exit_nr;
 #    endif
 
 host_reg_def_t codegen_host_reg_list[CODEGEN_HOST_REGS] = {
@@ -2017,8 +2010,10 @@ _Static_assert(BLOCK_SIZE <= 0x10000, "block numbers and codeblock_hash entries 
   is the one the slot recorded (codegen_link.h).
 
   is_short also skips what only C changes: events, NMI, the TSC base and the
-  status. It serves blocks that call no C, while cpu_state.link_short is set;
-  C clears it. Interrupt requests are checked on every link.*/
+  status. Every exit enters there, and goes on to the routine with every check
+  unless cpu_state.link_short is set: the code clears it before C runs, and a
+  link with every check sets it. Interrupt requests are checked on every
+  link.*/
 static void
 build_link_routine(codeblock_t *block, int is_short)
 {
@@ -2447,28 +2442,27 @@ link_short_routine(const void *dest)
     return 0;
 }
 
-/*A call to dest, or a jump to C from a shared routine, is about to be
-  emitted*/
+static void
+link_short_clear(codeblock_t *block)
+{
+    host_arm64_STR_IMM_W(block, REG_WZR, REG_CPUSTATE, rep_state_offset(&cpu_state.link_short));
+}
+
+/*A call to dest, or a jump to C, is about to be emitted*/
 void
 codegen_link_call(codeblock_t *block, const void *dest, int is_local)
 {
-    if (!is_local && codegen_flags_is_helper(dest))
-        return;
-    if (link_short_ok >= 0) {
-        if (!is_local || !link_short_routine(dest))
-            link_short_ok = 0;
-    } else if (!is_local)
-        host_arm64_STR_IMM_W(block, REG_WZR, REG_CPUSTATE, rep_state_offset(&cpu_state.link_short));
+    if (is_local ? !link_short_routine(dest) : !codegen_flags_is_helper(dest))
+        link_short_clear(block);
 }
 
 /*A store of size bytes to cpu_state is about to be emitted*/
 void
-codegen_link_store(int offset, int size)
+codegen_link_store(codeblock_t *block, int offset, int size)
 {
 #        define LINK_IN(first, last) ((offset + size > rep_state_offset(&cpu_state.first)) && (offset < rep_state_offset(&cpu_state.last + 1)))
-    if ((link_short_ok > 0)
-        && (LINK_IN(seg_cs, seg_gs) || LINK_IN(npxc, npxc) || LINK_IN(eflags, eflags) || LINK_IN(CR0, CR0) || LINK_IN(abrt, _smi_line)))
-        link_short_ok = 0;
+    if (LINK_IN(seg_cs, seg_gs) || LINK_IN(npxc, npxc) || LINK_IN(eflags, eflags) || LINK_IN(CR0, CR0) || LINK_IN(abrt, _smi_line))
+        link_short_clear(block);
 #        undef LINK_IN
 }
 
@@ -2663,9 +2657,6 @@ codegen_backend_init(void)
     block->head_mem_block = codegen_allocator_allocate(NULL, block_current);
     block->data           = codeblock_allocator_get_ptr(block->head_mem_block);
     block_write_data      = block->data;
-#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-    link_short_ok = -1;
-#    endif
     build_loadstore_routines(block);
 
     codegen_fp_round = &block_write_data[block_pos];
@@ -2862,9 +2853,7 @@ codegen_backend_prologue(codeblock_t *block)
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     if (block_pos != BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET)
         fatal("codegen_backend_prologue - link entry at %i\n", block_pos);
-    link_site     = 0;
-    link_short_ok = 1;
-    link_exit_nr  = 0;
+    link_site = 0;
 #    endif
     host_arm64_MOVX_IMM(block, REG_CPUSTATE, (uint64_t) &cpu_state);
 
@@ -2893,9 +2882,7 @@ codegen_link_exit(codeblock_t *block)
 
     codegen_alloc(block, 20);
     host_arm64_MOVX_IMM(block, REG_X0, (uint64_t) (uintptr_t) slot);
-    if (link_exit_nr < LINK_MAX_EXITS)
-        link_exit_branch[link_exit_nr++] = (uint32_t *) &block_write_data[block_pos];
-    host_arm64_B(block, codegen_link_rout[0]);
+    host_arm64_B(block, codegen_link_rout[1]);
 }
 #    endif
 
@@ -2907,9 +2894,6 @@ codegen_backend_epilogue(codeblock_t *block)
         codegen_link_exit(block);
         codegen_mem_cold_emit(block);
         codegen_lazy_stubs_emit(block);
-        /*Nothing in the whole block rules out the short way*/
-        for (int c = 0; (link_short_ok > 0) && (c < link_exit_nr); c++)
-            host_arm64_branch_set_offset(link_exit_branch[c], codegen_link_rout[1]);
         codegen_allocator_written(block_write_data, block_pos);
         codegen_allocator_clean_blocks(block->head_mem_block);
         return;
