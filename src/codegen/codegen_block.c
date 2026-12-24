@@ -520,6 +520,9 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     const uint32_t       cr0_bits = cr0 & 0xc0000000;
     const uint32_t       page     = phys & ~0xfff;
     const uint16_t       npxc     = cpu_state.npxc & 0x0f00;
+    /*The two bits npxc decides are always the same, so status and npxc
+      together are never 0*/
+    const uint16_t       status   = (cpu_cur_status & ~CPU_STATUS_FPU_RC_NZ) | CPU_STATUS_FPU_PC24;
     uintptr_t           *xlat     = NULL;
     uintptr_t            xlat_val = 0;
     codegen_link_slot_t *slot;
@@ -557,7 +560,7 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
        event checks. The block generation covers the target's compiled state;
        current CPU and translation guards still have to match the record. */
     if (slot->entry && slot->exit_pc == cpu_state.pc && slot->exit_cs == cs &&
-        slot->block == block && slot->gen == block->link_gen && slot->status == cpu_cur_status &&
+        slot->block == block && slot->gen == block->link_gen && slot->status == status &&
         slot->npxc == npxc && slot->cr0_bits == cr0_bits && slot->phys_page == page &&
         slot->rammask == rammask && slot->xlat == xlat && slot->xlat_val == xlat_val)
         return;
@@ -571,7 +574,7 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     slot->exit_cs    = cs;
     slot->block      = block;
     slot->gen        = block->link_gen;
-    slot->status     = cpu_cur_status;
+    slot->status     = status;
     slot->npxc       = npxc;
     slot->cr0_bits   = cr0_bits;
     slot->epoch      = 0;

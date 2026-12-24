@@ -1835,20 +1835,10 @@ rdisk_load(const rdisk_t *dev, const char *fn, const int skip_insert)
                            "the file\n");
 
              if (dev->drv->image_path != (fn - offs)) {
-                 const int len = MIN(strlen(fn - offs), (strlen(dev->drv->image_path) - 1));
-                 strncpy(dev->drv->image_path, fn - offs, len);
+                 const size_t len = MIN(strlen(fn - offs), sizeof(dev->drv->image_path) - 1);
+                 memcpy(dev->drv->image_path, fn - offs, len);
+                 dev->drv->image_path[len] = '\0';
              }
-             /*
-                After using strncpy, dev->drv->image_path needs to be explicitly null
-                terminated to make gcc happy.
-                In the event strlen(dev->drv->image_path) == sizeof(dev->drv->image_path)
-                (no null terminator) it is placed at the very end. Otherwise, it is placed
-                right after the string.
-              */
-             const size_t term = strlen(dev->drv->image_path) ==
-                 sizeof(dev->drv->image_path) ? sizeof(dev->drv->image_path) - 1 :
-                                                strlen(dev->drv->image_path);
-             dev->drv->image_path[term] = '\0';
         }
     }
 

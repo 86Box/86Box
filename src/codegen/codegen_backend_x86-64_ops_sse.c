@@ -170,6 +170,7 @@ host_x86_MOVQ_ABS_XREG(codeblock_t *block, void *p, int src_reg)
 
     if (src_reg & 8)
         fatal("host_x86_MOVQ_ABS_REG reg & 8\n");
+    codegen_link_store(block, p, 8);
 
     if (offset >= -128 && offset <= 127) {
         codegen_alloc_bytes(block, 5);
