@@ -28,9 +28,20 @@ enum {
     FPU_287,
     FPU_287XL,
     FPU_387,
+    FPU_CX83D87,
+    FPU_CXEMC87,
+    FPU_US83C87,
+    FPU_IIT3C87,
+    FPU_IIT4C87DLC,
     FPU_487SX,
     FPU_INTERNAL
 };
+
+static inline int
+fpu_is_387_class(int type)
+{
+    return (type >= FPU_387) && (type < FPU_487SX);
+}
 
 enum {
     CPU_8088 = 1, /* 808x class CPUs */

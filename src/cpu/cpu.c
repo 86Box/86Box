@@ -2764,6 +2764,63 @@ cpu_set(void)
             x87_timings = x87_timings_387;
             break;
 
+        /* Representative 386DX timings measured with 87TIMES. The core has
+           one timing per family, so operand-dependent latencies are approximate.
+           https://groups.google.com/g/comp.sys.intel/c/PY2WuePxu0U */
+        case FPU_CXEMC87: /* Standard x87 interface only, with the same timing as the 83D87. */
+        case FPU_CX83D87:
+            x87_timings = x87_timings_387;
+            x87_timings.fadd    = 19;
+            x87_timings.fadd_32 = 25;
+            x87_timings.fadd_64 = 32;
+            x87_timings.fmul    = 19;
+            x87_timings.fmul_32 = 27;
+            x87_timings.fmul_64 = 32;
+            x87_timings.fdiv    = 36;
+            x87_timings.fdiv_32 = 45;
+            x87_timings.fdiv_64 = 50;
+            x87_timings.fsqrt   = 36;
+            x87_timings.fld_z1  = 14;
+            x87_timings.fld     = 14;
+            x87_timings.fcom    = 15;
+            break;
+
+        case FPU_US83C87:
+            x87_timings = x87_timings_387;
+            x87_timings.fadd    = 18;
+            x87_timings.fadd_32 = 23;
+            x87_timings.fadd_64 = 27;
+            x87_timings.fmul    = 24;
+            x87_timings.fmul_32 = 28;
+            x87_timings.fmul_64 = 32;
+            x87_timings.fdiv    = 54;
+            x87_timings.fdiv_32 = 56;
+            x87_timings.fdiv_64 = 60;
+            x87_timings.fsqrt   = 89;
+            x87_timings.fld_z1  = 18;
+            x87_timings.fld     = 14;
+            x87_timings.fcom    = 25;
+            break;
+
+        /* The 4C87DLC uses the 3C87 approximation pending instruction-level measurements. */
+        case FPU_IIT4C87DLC:
+        case FPU_IIT3C87:
+            x87_timings = x87_timings_387;
+            x87_timings.fadd    = 24;
+            x87_timings.fadd_32 = 23;
+            x87_timings.fadd_64 = 27;
+            x87_timings.fmul    = 29;
+            x87_timings.fmul_32 = 29;
+            x87_timings.fmul_64 = 33;
+            x87_timings.fdiv    = 54;
+            x87_timings.fdiv_32 = 59;
+            x87_timings.fdiv_64 = 63;
+            x87_timings.fsqrt   = 59;
+            x87_timings.fld_z1  = 24;
+            x87_timings.fld     = 24;
+            x87_timings.fcom    = 19;
+            break;
+
         case FPU_487SX:
         default:
             x87_timings     = x87_timings_486;

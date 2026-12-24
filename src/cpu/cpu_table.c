@@ -59,13 +59,28 @@ FPU fpus_80286_80386[] = {
     { .name = "None",  .internal_name = "none",  .type = FPU_NONE  },
     { .name = "287",   .internal_name = "287",   .type = FPU_287   },
     { .name = "287XL", .internal_name = "287xl", .type = FPU_287XL },
-    { .name = "387",   .internal_name = "387",   .type = FPU_387   },
+    { .name = "Intel 387DX", .internal_name = "387", .type = FPU_387   },
     { .name = NULL,    .internal_name = NULL,    .type = 0         }
 };
 FPU fpus_80386[] = {
     { .name = "None", .internal_name = "none", .type = FPU_NONE },
     { .name = "387",  .internal_name = "387",  .type = FPU_387  },
     { .name = NULL,   .internal_name = NULL,   .type = 0        }
+};
+static const FPU fpus_80386sx[] = {
+    { .name = "None",         .internal_name = "none", .type = FPU_NONE },
+    { .name = "Intel 387SX",  .internal_name = "387",  .type = FPU_387  },
+    { .name = NULL,           .internal_name = NULL,   .type = 0        }
+};
+static const FPU fpus_80386dx[] = {
+    { .name = "None",                    .internal_name = "none",       .type = FPU_NONE      },
+    { .name = "Intel 387DX",             .internal_name = "387",        .type = FPU_387       },
+    { .name = "Cyrix FasMath 83D87",     .internal_name = "cx83d87",    .type = FPU_CX83D87   },
+    { .name = "Cyrix EMC87",             .internal_name = "cxemc87",    .type = FPU_CXEMC87   },
+    { .name = "ULSI MathCo US83C87",     .internal_name = "us83c87",    .type = FPU_US83C87   },
+    { .name = "IIT 3C87",                .internal_name = "iit3c87",    .type = FPU_IIT3C87   },
+    { .name = "IIT 4C87DLC",             .internal_name = "iit4c87dlc", .type = FPU_IIT4C87DLC },
+    { .name = NULL,                      .internal_name = NULL,         .type = 0             }
 };
 FPU fpus_486sx[] = {
     { .name = "None",  .internal_name = "none",  .type = FPU_NONE  },
@@ -1223,7 +1238,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "16",
                 .cpu_type           = CPU_386SX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386sx,
                 .rspeed             = 16000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1240,7 +1255,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "20",
                 .cpu_type           = CPU_386SX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386sx,
                 .rspeed             = 20000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1257,7 +1272,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "25",
                 .cpu_type           = CPU_386SX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386sx,
                 .rspeed             = 25000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1274,7 +1289,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "33",
                 .cpu_type           = CPU_386SX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386sx,
                 .rspeed             = 33333333,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1291,7 +1306,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "40",
                 .cpu_type           = CPU_386SX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386sx,
                 .rspeed             = 40000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1317,7 +1332,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "16",
                 .cpu_type           = CPU_386SX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386sx,
                 .rspeed             = 16000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1334,7 +1349,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "20",
                 .cpu_type           = CPU_386SX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386sx,
                 .rspeed             = 20000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1351,7 +1366,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "25",
                 .cpu_type           = CPU_386SX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386sx,
                 .rspeed             = 25000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1368,7 +1383,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "33",
                 .cpu_type           = CPU_386SX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386sx,
                 .rspeed             = 33333333,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1385,7 +1400,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "40",
                 .cpu_type           = CPU_386SX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386sx,
                 .rspeed             = 40000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1411,7 +1426,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "16",
                 .cpu_type           = CPU_386DX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386dx,
                 .rspeed             = 16000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1428,7 +1443,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "20",
                 .cpu_type           = CPU_386DX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386dx,
                 .rspeed             = 20000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1445,7 +1460,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "25",
                 .cpu_type           = CPU_386DX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386dx,
                 .rspeed             = 25000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1462,7 +1477,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "33",
                 .cpu_type           = CPU_386DX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386dx,
                 .rspeed             = 33333333,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1479,7 +1494,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "40",
                 .cpu_type           = CPU_386DX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386dx,
                 .rspeed             = 40000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1522,7 +1537,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "20",
                 .cpu_type           = CPU_386DX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386dx,
                 .rspeed             = 20000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1539,7 +1554,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "25",
                 .cpu_type           = CPU_386DX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386dx,
                 .rspeed             = 25000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1711,7 +1726,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "25",
                 .cpu_type           = CPU_386DX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386dx,
                 .rspeed             = 25000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1728,7 +1743,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "33",
                 .cpu_type           = CPU_386DX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386dx,
                 .rspeed             = 33333333,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1745,7 +1760,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "40",
                 .cpu_type           = CPU_386DX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386dx,
                 .rspeed             = 40000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1814,7 +1829,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "25",
                 .cpu_type           = CPU_386SX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386sx,
                 .rspeed             = 25000000,
                 .multi              = 1,
                 .voltage            = 5000,
@@ -1831,7 +1846,7 @@ const cpu_family_t cpu_families[] = {
             {
                 .name               = "33",
                 .cpu_type           = CPU_386SX,
-                .fpus               = fpus_80386,
+                .fpus               = fpus_80386sx,
                 .rspeed             = 33333333,
                 .multi              = 1,
                 .voltage            = 5000,

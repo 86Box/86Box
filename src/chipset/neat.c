@@ -1090,7 +1090,7 @@ neat_init(UNUSED(const device_t *info))
     for (uint8_t i = REG_RA0; i <= REG_RB12; i++) {
         dev->indx = i;
         uint8_t def = defaults[dev->sx][i & REG_MASK];
-        if ((i == REG_RA2) && (fpu_type == FPU_387))
+        if ((i == REG_RA2) && (fpu_is_387_class(fpu_type)))
             def |= RA2_387SX;
         neat_write(0x0023, def, dev);
     }
