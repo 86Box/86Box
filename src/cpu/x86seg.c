@@ -2849,7 +2849,7 @@ pmodeiret(int is32)
         cpu_state.seg_cs.ar_high = 0x10;
         cpu_state.seg_cs.checked = 1;
         CS                       = seg;
-        cpu_state.flags          = (cpu_state.flags & 0x3000) | (tempflags & 0xcfd5) | 2;
+        cpu_state.flags          = (cpu_state.flags & 0x3000) | (tempflags & 0x4fd5) | 2;
         /* IRETD in V86 mode loads all but VM, IOPL, VIP and VIF */
         if (is32)
             cpu_state.eflags = (cpu_state.eflags & (VM_FLAG | VIF_FLAG | VIP_FLAG)) |
@@ -2957,7 +2957,7 @@ pmodeiret(int is32)
             cpu_update_64k_status();
             use32 = 0;
             cpu_cur_status &= ~CPU_STATUS_USE32;
-            cpu_state.flags = (tempflags & 0xffd5) | 2;
+            cpu_state.flags = (tempflags & 0x7fd5) | 2;
             cycles -= timing_iret_v86;
             return;
         }
@@ -3144,7 +3144,7 @@ pmodeiret(int is32)
         cycles -= timing_iret_pm_outer;
     }
     cpu_state.pc    = newpc;
-    cpu_state.flags = (cpu_state.flags & ~flagmask) | (tempflags & flagmask & 0xffd5) | 2;
+    cpu_state.flags = (cpu_state.flags & ~flagmask) | (tempflags & flagmask & 0x7fd5) | 2;
     if (is32)
         cpu_state.eflags = (cpu_state.eflags & (uint16_t) ~eflagmask) |
                            ((tempflags >> 16) & eflagmask);
