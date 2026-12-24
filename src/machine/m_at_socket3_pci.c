@@ -260,6 +260,33 @@ machine_at_ms4145_init(const machine_t *model)
 }
 
 int
+machine_at_m918i_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/m918i/Dx93s.rom",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x03, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x04, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x05, PCI_CARD_NORMAL,      3, 4, 1, 2);
+
+    device_add(&ali1489_device);
+    device_add_params(&um866x_device, (void *) UM8663BF);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+    device_add(&sst_flash_29ee010_device);
+
+    return ret;
+}
+
+int
 machine_at_win486pci_init(const machine_t *model)
 {
     int ret;
@@ -1035,6 +1062,30 @@ machine_at_486sp3c_init(const machine_t *model)
 }
 
 int
+machine_at_gxa486spm_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/gxa486spm/gxa486spm.bin",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+    machine_at_sis_85c496_common_init(model);
+
+    device_add(&sis_85c496_device);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL, 1, 2, 3, 4);
+    pci_register_slot(0x0B, PCI_CARD_NORMAL, 2, 3, 4, 1);
+    pci_register_slot(0x0A, PCI_CARD_NORMAL, 3, 4, 1, 2);
+
+    device_add_params(&fdc37c6xx_device, (void *) FDC37C665);
+
+    return ret;
+}
+
+int
 machine_at_ls486e_init(const machine_t *model)
 {
     int ret;
@@ -1437,6 +1488,35 @@ machine_at_84xxuuda_init(const machine_t *model)
 }
 
 int
+machine_at_ch880c_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/ch880c/ch880c.bin",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x10, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x12, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    /* Award BIOS PCI slot list and INT# routing table. */
+    pci_register_slot(0x14, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x15, PCI_CARD_NORMAL,      2, 3, 1, 4);
+    pci_register_slot(0x13, PCI_CARD_NORMAL,      3, 1, 2, 4);
+
+    device_add(&umc_hb4_device);
+    device_add(&umc_8886af_device);
+    device_add_params(&fdc37c6xx_device, (void *) FDC37C665);
+    device_add(&sst_flash_29ee010_device);
+
+    return ret;
+}
+
+int
 machine_at_pl4600c_init(const machine_t *model)
 {
     int ret;
@@ -1599,6 +1679,91 @@ machine_at_m919_init(const machine_t *model)
 
     device_add(&umc_hb4_device);
     device_add(&umc_8886af_device); /* AF is correct - the BIOS does IDE writes to ports 108h and 109h. */
+    device_add_params(&um866x_device, (void *) UM8663BF);
+    device_add(&sst_flash_29ee010_device);
+
+    return ret;
+}
+
+static const device_config_t m91934_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "m9190506",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "PC Chips M919 - 05/06/1996",
+                .internal_name = "m9190506",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/m91934/9190506.bin", "" }
+            },
+            {
+                .name          = "Amptron DX-9700 - 10/16/1996S",
+                .internal_name = "dx9700",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/m91934/DX97S.ROM", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t m91934_device = {
+    .name          = "PC Chips M919 rev. 3.4B/F / Amptron DX-9700",
+    .internal_name = "m91934",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = m91934_config
+};
+
+int
+machine_at_m91934_init(const machine_t *model)
+{
+    const char *fn;
+    int         ret;
+
+    if (!device_available(model->device))
+        return 0;
+
+    device_context(model->device);
+    fn  = device_get_bios_file(model->device, device_get_config_bios("bios"), 0);
+    ret = fn ? bios_load_linear(fn, 0x000e0000, 131072, 0) : 0;
+    device_context_restore();
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x10, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x12, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2);
+
+    device_add(&umc_hb4_device);
+    device_add(&umc_8886bf_device);
     device_add_params(&um866x_device, (void *) UM8663BF);
     device_add(&sst_flash_29ee010_device);
 
