@@ -3509,6 +3509,90 @@ const cpu_family_t cpu_families[] = {
         }
     },
     {
+        /* Regulated upgrade kit; voltage is its input, not the CPU core voltage.
+           Classic R requires the kit's write-back jumper disabled (WT mode). */
+        .package       = CPU_PKG_SOCKET3,
+        .manufacturer  = "AMD",
+        .name          = "Am5x86 (Spirit of Performance kit)",
+        .internal_name = "am5x86_sop",
+        .cpus          = (const CPU[]) {
+            {
+                .name               = "133 (P75, WT)",
+                .cpu_type           = CPU_ENH_Am486DX,
+                .fpus               = fpus_internal,
+                .rspeed             = 133333333,
+                .multi              = 4.0,
+                .voltage            = 5000,
+                .edx_reset          = 0x4e0,
+                .cpuid_model        = 0x4e0,
+                .cyrix_id           = 0,
+                .cpu_flags          = CPU_SUPPORTS_DYNAREC,
+                .mem_read_cycles    = 24,
+                .mem_write_cycles   = 24,
+                .cache_read_cycles  = 12,
+                .cache_write_cycles = 12,
+                .atclk_div          = 16
+            },
+            { .name = "", 0 }
+        }
+    },
+    {
+        /* Kingston regulated upgrade; voltage is the kit input, not CPU Vcc.
+           The Chaintech SiS 401 configuration uses write-through cache. */
+        .package       = CPU_PKG_SOCKET1,
+        .manufacturer  = "AMD",
+        .name          = "Am5x86 (Kingston TurboChip 133)",
+        .internal_name = "am5x86_tc133",
+        .cpus          = (const CPU[]) {
+            {
+                .name               = "133 (P75, WT)",
+                .cpu_type           = CPU_ENH_Am486DX,
+                .fpus               = fpus_internal,
+                .rspeed             = 133333333,
+                .multi              = 4.0,
+                .voltage            = 5000,
+                .edx_reset          = 0x4e0,
+                .cpuid_model        = 0x4e0,
+                .cyrix_id           = 0,
+                .cpu_flags          = CPU_SUPPORTS_DYNAREC | CPU_FIXED_MULTIPLIER,
+                .mem_read_cycles    = 24,
+                .mem_write_cycles   = 24,
+                .cache_read_cycles  = 12,
+                .cache_write_cycles = 12,
+                .atclk_div          = 16
+            },
+            { .name = "", 0 }
+        }
+    },
+    {
+        /* Regulated module: 5 V is its input, not the Am5x86 core voltage.
+           Conservative WT configuration, limited to the documented PB410 upgrade. */
+        .package       = CPU_PKG_SOCKET3,
+        .manufacturer  = "AMD",
+        .name          = "Am5x86 (Trinity PowerStacker 133)",
+        .internal_name = "am5x86_powerstacker",
+        .cpus          = (const CPU[]) {
+            {
+                .name               = "133 (P75, WT)",
+                .cpu_type           = CPU_ENH_Am486DX,
+                .fpus               = fpus_internal,
+                .rspeed             = 133333333,
+                .multi              = 4.0,
+                .voltage            = 5000,
+                .edx_reset          = 0x4e0,
+                .cpuid_model        = 0x4e0,
+                .cyrix_id           = 0,
+                .cpu_flags          = CPU_SUPPORTS_DYNAREC | CPU_FIXED_MULTIPLIER,
+                .mem_read_cycles    = 24,
+                .mem_write_cycles   = 24,
+                .cache_read_cycles  = 12,
+                .cache_write_cycles = 12,
+                .atclk_div          = 16
+            },
+            { .name = "", 0 }
+        }
+    },
+    {
         .package       = CPU_PKG_SOCKET1,
         .manufacturer  = "Cyrix",
         .name          = "Cx486S",

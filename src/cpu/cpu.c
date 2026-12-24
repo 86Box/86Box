@@ -822,6 +822,16 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
         }
     }
 
+    /* Regulated Am5x86 upgrades documented on these boards. The module's
+       catalogue voltage is its 5 V input, rather than the CPU core supply. */
+    if ((!strcmp(cpu_family->internal_name, "am5x86_sop") &&
+         (machine_s->init != machine_at_monsoon_init)) ||
+        (!strcmp(cpu_family->internal_name, "am5x86_tc133") &&
+         (machine_s->init != machine_at_sis401_init)) ||
+        (!strcmp(cpu_family->internal_name, "am5x86_powerstacker") &&
+         (machine_s->init != machine_at_pb410a_init)))
+        return 0;
+
     bus_speed = cpu_s->rspeed / cpu_s->multi;
 
     /* Require a documented bus limit for overclocked Pentium OverDrive profiles. */
