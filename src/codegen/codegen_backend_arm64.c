@@ -2168,23 +2168,29 @@ build_link_routine(codeblock_t *block, int is_short)
         host_arm64_STR_IMM_W(block, REG_W3, REG_CPUSTATE, rep_state_offset(&cpu_state.link_short));
     }
 
-    /*The TSC. If it moved, update_tsc() ran inside the block and the C loop
-      does the rest of that arithmetic. X11 = new tsc; the registers that
-      address tsc, tsc_old and cycles_old are kept for the stores*/
+    /*The TSC. Where it moved, update_tsc() ran inside the block and counted
+      a part of these cycles: the new value is still tsc_old plus all of
+      them, and as in the C loop there must be some left to count. X11 = new
+      tsc, X8 = tsc; the registers that address tsc, tsc_old and cycles_old
+      are kept for the stores*/
     base_tsc        = link_base(block, REG_X3, &tsc, &off_tsc);
     base_tsc_old    = link_base(block, REG_X4, &tsc_old, &off_tsc_old);
     base_cycles_old = link_base(block, REG_X5, &cycles_old, &off_cycles_old);
-    host_arm64_LDR_IMM_X(block, REG_X11, base_tsc, off_tsc);
-    if (!is_short) {
-        host_arm64_LDR_IMM_X(block, REG_X7, base_tsc_old, off_tsc_old);
-        host_arm64_CMPX_REG(block, REG_X11, REG_X7);
-        miss[nr_miss++] = host_arm64_BNE_SHORT_(block);
+    if (is_short)
+        host_arm64_LDR_IMM_X(block, REG_X11, base_tsc, off_tsc);
+    else {
+        host_arm64_LDR_IMM_X(block, REG_X8, base_tsc, off_tsc);
+        host_arm64_LDR_IMM_X(block, REG_X11, base_tsc_old, off_tsc_old);
     }
     host_arm64_LDR_IMM_W(block, REG_W7, base_cycles_old, off_cycles_old);
     host_arm64_SUB_REG(block, REG_W7, REG_W7, REG_W14, 0);
     host_arm64_CMP_IMM(block, REG_W7, 0);
     miss[nr_miss++] = host_arm64_BLE_SHORT_(block);
     host_arm64_ADDX_REG_UXTW(block, REG_X11, REG_X11, REG_W7);
+    if (!is_short) {
+        host_arm64_CMPX_REG(block, REG_X11, REG_X8);
+        miss[nr_miss++] = host_arm64_BLE_SHORT_(block);
+    }
     /*No timer due at the new TSC*/
     base = link_base(block, REG_X6, &timer_target, &offset);
     host_arm64_LDR_IMM_X(block, REG_X7, base, offset);
