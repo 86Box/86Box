@@ -5,9 +5,11 @@
  * video input is the one station, on the RF channel set in the VM's video input
  * settings (video_input_rf_channel). The tuner receives the station nearest its
  * PLL frequency and switches its card's video input consumer to it.
- * The FI1216 receives B/G/H and the FM1236 M/N. The FI1236 MK2 (1996-03-19)
- * receives M/N with the FM1236's TV programming: the same address byte, divider
- * (N = 16 * (fRF + fIF), picture IF 45.75 MHz), control byte, band ports P7, P5
+ * The FI1216 receives B/G/H and the FM1236 M/N. On the Voodoo3 3500 PAL,
+ * its 3dfxV3TV WDM driver also tunes PAL-D/K with a 40.125 MHz picture IF.
+ * The FI1236 MK2 (1996-03-19) receives M/N with the FM1236's TV programming:
+ * the same address byte, divider (N = 16 * (fRF + fIF), picture IF
+ * 45.75 MHz), control byte, band ports P7, P5
  * and P4 and status byte (FI1236MK2 datasheet, pp. 2, 12-14). It has no FM
  * radio and no power-down port: P0-P2 are plain outputs, read back as I0-I2.
  * The Bt8xx boards' generic tuner (PHILIPS_TUNER_AUTO) stands for the region's
@@ -114,7 +116,7 @@ philips_tuner_receives(const philips_tuner_t *tuner, const philips_tuner_station
 {
     switch (tuner->model) {
         case PHILIPS_TUNER_FI1216:
-            return station->system == TUNER_SYSTEM_BG;
+            return station->system == TUNER_SYSTEM_BG || station->system == TUNER_SYSTEM_DK;
         case PHILIPS_TUNER_FM1236:
         case PHILIPS_TUNER_FI1236:
             return station->system == TUNER_SYSTEM_MN;
@@ -128,6 +130,13 @@ philips_tuner_receives(const philips_tuner_t *tuner, const philips_tuner_station
 static int
 philips_tuner_picture_if(const philips_tuner_t *tuner, const philips_tuner_station_t *station)
 {
+    /* The Voodoo3 3500 PAL's AmigaSport 3.0 3dfxV3TV WDM driver programs
+       PAL-D/K as fLO = fChannel + 40.125 MHz, then quantizes to 62.5 kHz.
+       On Windows XP with the China table, DS-1 (49.5 MHz saved) writes
+       divider 059Ah and DS-13 (471.25 MHz) writes 1FF6h. Keep the FI1216's
+       European IF for B/G/H. */
+    if (tuner->model == PHILIPS_TUNER_FI1216 && station->system == TUNER_SYSTEM_DK)
+        return 40125000;
     switch (station->system) {
         case TUNER_SYSTEM_MN:
             if (tuner->model == PHILIPS_TUNER_AUTO && station->japan)
