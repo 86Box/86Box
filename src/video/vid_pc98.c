@@ -209,6 +209,17 @@ gvram_ems_offset(const pc98_plane_map_t *m, uint32_t addr)
     return ((m->plane == PC98_PLANE_G) ? 0x8000u : 0u) + (addr & 0x7fffu);
 }
 
+/* The fourth plane is on the CPU bus only in 16-color mode (6Ah 00h/01h): its
+ * buffer is not enabled in 8-color mode (PC-9800 Series Technical Data Book,
+ * HARDWARE, 1993, p. 178, note 2).  A PC-9821Xe10 then reads E0000h-E7FFFh as
+ * FFh whatever was written.  256-color mode puts the PEGC registers there and
+ * is handled first. */
+static bool
+gvram_e_plane_off(const pc98_plane_map_t *m)
+{
+    return (m->plane == 3) && !m->dev->core.ex_video_ff[0x00];
+}
+
 static void
 pc98_pegc_sync_linear_map(pc98_86box_t *d)
 {
@@ -238,6 +249,9 @@ gvram_rb(uint32_t addr, void *priv)
             return pc98_pegc_mmio_read8(&m->dev->core, addr & 0x7fffu);
         return pc98_pegc_vram_read8(&m->dev->core, addr - 0xa8000u);
     }
+
+    if (gvram_e_plane_off(m))
+        return 0xff;
 
     pc98_vram_begin(m->dev, 1, 0);
     uint16_t off   = (uint16_t) (addr & 0x7fffu);
@@ -272,6 +286,9 @@ gvram_rw(uint32_t addr, void *priv)
         uint8_t hi = mem_readb_phys(addr + 1u);
         return (uint16_t) (lo | ((uint16_t) hi << 8));
     }
+    if (gvram_e_plane_off(m))
+        return 0xffff;
+
     pc98_vram_begin(m->dev, 1, 0);
     uint16_t off   = (uint16_t) ((addr & 0x7fffu) >> 1);
     uint16_t value = pc98_gvram_read16(&m->dev->core, m->plane, off, 0xffff);
@@ -315,6 +332,9 @@ gvram_wb(uint32_t addr, uint8_t val, void *priv)
         return;
     }
 
+    if (gvram_e_plane_off(m))
+        return;
+
     pc98_vram_begin(m->dev, 1, 1);
     uint16_t off = (uint16_t) (addr & 0x7fffu);
     pc98_graph_write(m, off >> 1, (off & 1) ? (uint16_t) val << 8 : val,
@@ -352,6 +372,9 @@ gvram_ww(uint32_t addr, uint16_t val, void *priv)
         mem_writeb_phys(addr + 1u, (uint8_t) (val >> 8));
         return;
     }
+    if (gvram_e_plane_off(m))
+        return;
+
     pc98_vram_begin(m->dev, 1, 1);
     uint16_t off = (uint16_t) ((addr & 0x7fffu) >> 1);
     pc98_graph_write(m, off, val, 0xffff);
