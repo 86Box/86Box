@@ -160,12 +160,14 @@ dump_page(prnt_t *dev)
     if (ftell(fp) != 0)
         fputc('\014', fp);
 
-    for (uint16_t y = 0; y < dev->curr_y; y++) {
+    /* The current line is part of the page too, but it has not ended yet. */
+    for (uint16_t y = 0; (y <= dev->curr_y) && (y < dev->page->h); y++) {
         for (uint16_t x = 0; x < dev->page->w; x++) {
             const uint8_t ch = dev->page->chars[(y * dev->page->w) + x];
             if (ch == 0x00) {
                 /* End of line marker. */
-                fputc('\n', fp);
+                if (y < dev->curr_y)
+                    fputc('\n', fp);
                 break;
             } else {
                 fputc(ch, fp);
@@ -186,6 +188,7 @@ new_page(prnt_t *dev)
 
     /* Clear page. */
     memset(dev->page->chars, 0x00, dev->page->h * dev->page->w);
+    dev->curr_x      = 0;
     dev->curr_y      = 0;
     dev->page->dirty = 0;
 }
@@ -234,8 +237,10 @@ reset_printer(prnt_t *dev)
 
     dev->curr_x = dev->curr_y = 0;
 
-    if (dev->page != NULL)
+    if (dev->page != NULL) {
+        memset(dev->page->chars, 0x00, dev->page->h * dev->page->w);
         dev->page->dirty = 0;
+    }
 
     /* Create a file for this page. */
     plat_tempfile(dev->filename, NULL, ".txt");
