@@ -74,6 +74,30 @@ if(BUILD_TESTING)
     )
     add_test(NAME Pcmcia.slots COMMAND pcmcia_slots_tests)
 
+    # The Belkin F5U022 CardBus USB card on the OHCI core: configuration
+    # space, the registers through the bridge's windows, CINT#, CRST#, and
+    # the card out and back in with a device on its port.
+    add_executable(pcmcia_f5u022_tests
+        f5u022_test.c
+        ../../src/usb_card.c
+        ../../src/usb.c
+        ../../src/usb_dev.c
+    )
+    target_include_directories(pcmcia_f5u022_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_compile_options(pcmcia_f5u022_tests PRIVATE
+        $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffunction-sections;-fdata-sections>
+    )
+    target_link_options(pcmcia_f5u022_tests PRIVATE
+        $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
+        $<$<AND:$<NOT:$<PLATFORM_ID:Darwin>>,$<C_COMPILER_ID:GNU,Clang>>:-Wl,--gc-sections>
+    )
+    target_link_libraries(pcmcia_f5u022_tests PRIVATE m)
+    add_test(NAME Pcmcia.f5u022 COMMAND pcmcia_f5u022_tests)
+
     add_executable(pcmcia_cf_tests
         cf_test.c
         cf_ide_stubs.c

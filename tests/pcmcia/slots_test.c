@@ -122,6 +122,7 @@ FAKE(te100pc16_device, 2);
 FAKE(apa1460_device, 3);
 FAKE(pccard_cf_device, 4);
 FAKE(rtl8139c_plus_cardbus_device, 5);
+FAKE(usb_belkin_f5u022_device, 6);
 
 static void
 poll(int n)
@@ -250,6 +251,23 @@ main(void)
     pcmcia_card_type[1] = 5;   /* a saved setting from a machine that had the dock */
     pcmcia_reset();
     CHECK((pcmcia_card_type[1] == 0) && (live[1] != 5), "a saved CardBus card for B is dropped at the reset (type %d)", pcmcia_card_type[1]);
+
+    /* The CardBus USB card (type 6): a CardBus card, the one that brings a
+       USB bus; only while saved for a socket, with the controller fitted. */
+    CHECK(pcmcia_card_is_cardbus(6) && pcmcia_card_is_usb(6) && !pcmcia_card_is_network(6), "the Belkin F5U022 is a CardBus USB card");
+    CHECK(!pcmcia_card_is_usb(5) && !pcmcia_card_is_usb(0) && !pcmcia_card_is_usb(99), "no other card is a USB card");
+    CHECK(!pcmcia_usb_card_set(), "no USB card saved: no USB bus from the slots");
+    CHECK(!pcmcia_card_fits_socket(6, 1) && pcmcia_card_fits_socket(6, 2), "the USB card only fits a CardBus socket");
+    pcmcia_request_card(2, 6);
+    poll(SWAP_POLLS + 2);
+    CHECK((pcmcia_card_type[2] == 6) && (live[2] == 6), "the USB card goes into C (type %d, live %d)", pcmcia_card_type[2], live[2]);
+    CHECK(pcmcia_usb_card_set(), "saved for C: the machine has a USB bus");
+    pcmcia_enabled = 0;
+    CHECK(!pcmcia_usb_card_set(), "with no controller fitted, none");
+    pcmcia_enabled = 1;
+    pcmcia_request_card(2, 0);
+    poll(1);
+    CHECK(!live[2] && !pcmcia_usb_card_set(), "taken out: no USB bus");
 
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

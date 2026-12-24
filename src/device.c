@@ -56,6 +56,7 @@
 #include <86box/sound.h>
 #include <86box/ui.h>
 #include <86box/usb.h>
+#include <86box/pcmcia.h>
 
 #define DEVICE_MAX 512 /* max # of devices */
 
@@ -1320,9 +1321,10 @@ device_is_valid(const device_t *device, int mch)
         else
             ret = machine_has_bus(mch, device->flags & DEVICE_BUS);
 
-        /* A PCI USB card brings a USB bus to a board without one. */
+        /* A PCI USB card brings a USB bus to a board without one, and so
+           does a CardBus USB card in a PC Card socket. */
         if (!ret && (device->flags & DEVICE_USB))
-            ret = usb_card_has_bus(mch);
+            ret = usb_card_has_bus(mch) || pcmcia_usb_card_set();
     }
 
     return ret;

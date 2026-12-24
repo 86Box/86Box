@@ -83,6 +83,7 @@ extern const device_t threec589d_device;
 extern const device_t apa1460_device;
 extern const device_t pccard_cf_device;
 extern const device_t rtl8139c_plus_cardbus_device;
+extern const device_t usb_belkin_f5u022_device;
 extern const device_t pcic_pd6722_device;
 extern const device_t pcic_pd6729_device;
 extern const device_t pcic_pci1131_device;
@@ -114,6 +115,7 @@ static const struct {
     int             network;
     int             scsi;    /* a SCSI host adapter: takes its socket's bus */
     int             cardbus; /* a 32-bit card: only a CardBus controller's sockets take it */
+    int             usb;     /* a USB host controller: the machine's USB devices can use it */
 } cards[] = {
     // clang-format off
     { &device_none,             0, 0 },
@@ -122,6 +124,7 @@ static const struct {
     { &apa1460_device,          0, 1 },
     { &pccard_cf_device,        0, 0 },
     { &rtl8139c_plus_cardbus_device, 1, 0, 1 },
+    { &usb_belkin_f5u022_device,     0, 0, 1, 1 },
     { NULL,                     0, 0 }
     // clang-format on
 };
@@ -503,6 +506,27 @@ int
 pcmcia_card_has_config(int card)
 {
     return (card > 0) && (card < pcmcia_card_count()) && device_has_config(cards[card].dev);
+}
+
+int
+pcmcia_card_is_usb(int card)
+{
+    return (card > 0) && (card < pcmcia_card_count()) && cards[card].usb;
+}
+
+/* A USB card is saved for one of the sockets of the fitted controller:
+   the machine has a USB bus once the card is in. The slots take a card
+   out of a socket that cannot hold it at the next hard reset. */
+int
+pcmcia_usb_card_set(void)
+{
+    if (!pcmcia_enabled)
+        return 0;
+    for (int s = 0; s < PCMCIA_SOCKETS; s++) {
+        if (pcmcia_card_is_usb(pcmcia_card_type[s]))
+            return 1;
+    }
+    return 0;
 }
 
 int

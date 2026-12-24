@@ -2054,7 +2054,9 @@ pc_reset_hard_init(void)
      */
 
     /* The PCI USB card, then the USB hub, so that both exist before any
-       other USB device attaches. */
+       other USB device attaches. With a CardBus USB card set, the devices
+       wait to be plugged in until pcmcia_reset() has put the card in. */
+    usb_attach_defer(pcmcia_usb_card_set());
     usb_card_reset();
     usb_hub_reset();
 
@@ -2133,6 +2135,7 @@ pc_reset_hard_init(void)
 
     /* The PC Card controller and its cards, if fitted. */
     pcmcia_reset();
+    usb_attach_defer(0);
 
     /* Initialize the Voodoo cards here inorder to minimize
        the chances of the SCSI controller ending up on the bridge. */
