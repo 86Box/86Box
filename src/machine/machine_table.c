@@ -29662,6 +29662,8 @@ machine_has_jumpered_ecp_dma(int m, int dma)
 {
     if (dma == DMA_ANY)
         return !!(machines[m].jumpered_ecp_dma & MACHINE_DMA_JUMPERS_MASK);
+    else if (dma & MACHINE_DMA_EXT_CONFIG) /* flag rather than a channel number */
+        return !!(machines[m].jumpered_ecp_dma & dma);
     else
         return !!(machines[m].jumpered_ecp_dma & (1 << dma));
 }
