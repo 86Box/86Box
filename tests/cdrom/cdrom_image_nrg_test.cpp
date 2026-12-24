@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 extern "C" {
 #include <86box/86box.h>
@@ -517,6 +518,82 @@ TEST_F(NrgTest, CueIndexAboveOneKeepsTrackEnd)
     ASSERT_NE(dev.local, nullptr);
     EXPECT_EQ(track_end(1), track_pos(2));
     EXPECT_EQ(q_index(80), 2);
+}
+
+TEST_F(NrgTest, CueTracksOfDifferentSectorSizesInOneFile)
+{
+    /* The times in the cue sheet count sectors, whatever their size in the file. */
+    Bytes bin;
+    for (const auto &[size, sectors] : { std::pair{ 2048, 300 }, { 2352, 250 }, { 2048, 200 } }) {
+        image.clear();
+        add_sectors(size, sectors);
+        bin.insert(bin.end(), image.begin(), image.end());
+    }
+    {
+        std::ofstream out(dir / "disc.bin", std::ios::binary);
+        out.write(reinterpret_cast<const char *>(bin.data()), bin.size());
+        std::ofstream cue(dir / "disc.cue");
+        cue << "FILE \"disc.bin\" BINARY\n"
+               "  TRACK 01 MODE1/2048\n"
+               "    INDEX 01 00:00:00\n"
+               "  TRACK 02 AUDIO\n"
+               "    INDEX 00 00:04:00\n"
+               "    INDEX 01 00:06:00\n"
+               "  TRACK 03 MODE1/2048\n"
+               "    INDEX 01 00:07:25\n";
+    }
+    dev.local = image_open(&dev, (dir / "disc.cue").string().c_str());
+    ASSERT_NE(dev.local, nullptr);
+    EXPECT_EQ(track_pos(2), kPregap + 450);
+    EXPECT_EQ(track_pos(3), kPregap + 550);
+    EXPECT_EQ(lead_out(), kPregap + 750);
+    EXPECT_EQ(file_sector(0), 0u);
+    EXPECT_EQ(file_sector(299), 299u);
+    EXPECT_EQ(file_sector(300, 0), 0u);
+    EXPECT_EQ(file_sector(450, 0), 150u);
+    EXPECT_EQ(file_sector(549, 0), 249u);
+    EXPECT_EQ(file_sector(550), 0u);
+    EXPECT_EQ(file_sector(749), 199u);
+}
+
+TEST_F(NrgTest, CueLeadOutAfterTracksOfDifferentSectorSizes)
+{
+    /* The first file holds 50 more sectors after the start of the lead-out, if the cue sheet has one. */
+    Bytes bin;
+    add_sectors(2048, 300);
+    bin.swap(image);
+    add_sectors(2352, 150);
+    bin.insert(bin.end(), image.begin(), image.end());
+    {
+        std::ofstream out(dir / "disc.bin", std::ios::binary);
+        out.write(reinterpret_cast<const char *>(bin.data()), bin.size());
+        std::ofstream out2(dir / "session2.bin", std::ios::binary);
+        out2.write(reinterpret_cast<const char *>(image.data()), image.size());
+    }
+    for (const bool has_lead_out : { true, false }) {
+        close();
+        {
+            std::ofstream cue(dir / "disc.cue");
+            cue << "REM SESSION 01\n"
+                   "FILE \"disc.bin\" BINARY\n"
+                   "  TRACK 01 MODE1/2048\n"
+                   "    INDEX 01 00:00:00\n"
+                   "  TRACK 02 AUDIO\n"
+                   "    INDEX 01 00:04:00\n"
+                << (has_lead_out ? "REM LEAD-OUT 00:05:25\n" : "")
+                << "REM SESSION 02\n"
+                   "FILE \"session2.bin\" BINARY\n"
+                   "  TRACK 03 MODE2/2352\n"
+                   "    INDEX 01 00:00:00\n";
+        }
+        dev.local = image_open(&dev, (dir / "disc.cue").string().c_str());
+        ASSERT_NE(dev.local, nullptr);
+        EXPECT_EQ(lead_out(1), kPregap + (has_lead_out ? 400 : 450));
+        /* Without a LEAD-OUT command, the gap between the sessions is 2:30:00. */
+        EXPECT_EQ(track_pos(3), kPregap + 450 + (has_lead_out ? 0 : 11250) + 150);
+        EXPECT_EQ(file_sector(300, 0), 0u);
+        EXPECT_EQ(file_sector(399, 0), 99u);
+    }
 }
 
 TEST_F(NrgTest, CueSecondSessionWithoutIndexZero)
