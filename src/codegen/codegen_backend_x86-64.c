@@ -2303,19 +2303,21 @@ build_link_routine(codeblock_t *block, int is_short)
         rx_rm(block, 0, 0, 0x89, REG_R9, REG_RBP, rx_state(&cpu_state.link_short));
     }
 
-    /*The TSC. If it moved, update_tsc() ran inside the block and the C loop
-      does the rest of that arithmetic. R10 = new tsc, R14D = cycles*/
-    lx_abs(block, 0, 1, 0x8b, REG_R10, &tsc);
-    if (!is_short) {
-        lx_abs(block, 0, 1, 0x3b, REG_R10, &tsc_old);
-        miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
-    }
+    /*The TSC. Where it moved, update_tsc() ran inside the block and counted
+      a part of these cycles: the new value is still tsc_old plus all of
+      them, and as in the C loop there must be some left to count. R10 = new
+      tsc, R14D = cycles*/
+    lx_abs(block, 0, 1, 0x8b, REG_R10, is_short ? &tsc : &tsc_old);
     rx_rm(block, 0, 0, 0x8b, REG_R14, REG_RBP, rx_state(&cpu_state._cycles));
     lx_abs(block, 0, 0, 0x8b, REG_R9, &cycles_old);
     rx_rr(block, 0, 0, 0x29, REG_R14, REG_R9); /*SUB R9D, R14D*/
     rx_rr(block, 0, 0, 0x85, REG_R9, REG_R9);
     miss[nr_miss++] = rx_jcc(block, LX_CC_LE);
     rx_rr(block, 0, 1, 0x01, REG_R9, REG_R10); /*ADD R10, R9: R9 is positive and zero-extended*/
+    if (!is_short) {
+        lx_abs(block, 0, 1, 0x3b, REG_R10, &tsc);
+        miss[nr_miss++] = rx_jcc(block, LX_CC_LE);
+    }
     /*No timer due at the new TSC*/
     lx_abs(block, 0, 1, 0x8b, REG_R9, &timer_target);
     rx_rr(block, 0, 1, 0x29, REG_R10, REG_R9); /*SUB R9, R10*/
