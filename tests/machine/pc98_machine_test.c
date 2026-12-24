@@ -114,6 +114,29 @@ machine_at_vect486n_init(const machine_t *m)
     (void) m;
     return 0;
 }
+
+/* The Am5x86 upgrade eligibility checks only compare these addresses. */
+int
+machine_at_monsoon_init(const machine_t *m)
+{
+    (void) m;
+    return 0;
+}
+
+int
+machine_at_sis401_init(const machine_t *m)
+{
+    (void) m;
+    return 0;
+}
+
+int
+machine_at_pb410a_init(const machine_t *m)
+{
+    (void) m;
+    return 0;
+}
+
 #include "pc98_config.inc"
 #include "pc98_profiles.inc"
 static ini_t test_ini;
