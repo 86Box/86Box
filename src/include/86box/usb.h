@@ -171,7 +171,7 @@ extern void            usb_card_reset(void);
    change is made on the emulation thread by usb_hotplug_process(), which
    runs between CPU slices, so no controller or device state is ever
    touched from the GUI. What the user wants is kept in the config. */
-#define USB_SLOTS 8
+#define USB_SLOTS 10
 
 extern const char     *usb_slot_internal_name(int slot);
 /* The device that holds the slot, NULL when the machine has none. */
