@@ -104,6 +104,15 @@ extern const uint8_t codegen_link_set_mtf[6][4];
   set.*/
 #    define CODEGEN_LINK_SET_ONE 0xffff
 extern uint16_t codegen_link_site_set[BLOCK_SIZE * CODEGEN_LINK_SLOTS];
+
+/*Records shared by every exit whose target changes, by the target's address.
+  After a miss in the set the routine takes the record here if its key
+  matches, with the same checks, and leaves slot and set as they are. Meant
+  for returns and calls through a register with more targets than a set
+  holds.*/
+#    define CODEGEN_LINK_TARGETS       4096
+#    define CODEGEN_LINK_TARGET(virt) (((virt) ^ ((virt) >> 12)) & (CODEGEN_LINK_TARGETS - 1))
+extern codegen_link_slot_t codegen_link_targets[CODEGEN_LINK_TARGETS];
 #endif
 
 /*Byte offset of the link entry from &block->data[BLOCK_START]: the first
