@@ -581,6 +581,10 @@ extern uint32_t mem_view_read(int view, uint32_t addr, int width);
 extern void     mem_view_write(int view, uint32_t addr, uint32_t val, int width);
 extern uint32_t mem_write_phys_block(const void *src, uint32_t addr, uint32_t len);
 
+extern void mem_set_experimental_ram_timing(void (*access)(uint32_t, unsigned, int, int, void *),
+                                            void (*invalidate)(void *), void *priv);
+extern void mem_invalidate_experimental_ram_timing(void);
+
 extern uint8_t  mem_read_ram(uint32_t addr, void *priv);
 extern uint16_t mem_read_ramw(uint32_t addr, void *priv);
 extern uint32_t mem_read_raml(uint32_t addr, void *priv);

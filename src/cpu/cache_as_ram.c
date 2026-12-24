@@ -267,6 +267,8 @@ cpu_car_update(void)
 void
 cpu_car_invalidate(void)
 {
+    mem_invalidate_experimental_ram_timing();
+
     if (!car.enabled)
         return;
 

@@ -107,6 +107,7 @@
 #include <86box/86box.h>
 #include "cpu.h"
 #include "x86.h"
+#include <inttypes.h>
 #include <86box/timer.h>
 #include <86box/io.h>
 #include <86box/device.h>
@@ -116,6 +117,7 @@
 #include <86box/port_92.h>
 #include <86box/smram.h>
 #include <86box/chipset.h>
+#include <86box/machine.h>
 
 #ifdef ENABLE_HB4_LOG
 int hb4_do_log = ENABLE_HB4_LOG;
@@ -135,6 +137,29 @@ hb4_log(const char *fmt, ...)
 #    define hb4_log(fmt, ...)
 #endif
 
+enum {
+    HB4_L2_LINE_SHIFT = 4,
+    HB4_L2_INDEX_MASK = 0xffff,
+    HB4_L2_TAG_SHIFT  = 20,
+    HB4_L2_VALID      = 0x100,
+    HB4_L2_DIRTY      = 0x200,
+    HB4_L2_MAX_MIB    = 256
+};
+
+typedef struct hb4_l2_bucket_t {
+    uint64_t read_hit, read_miss, read_bypass;
+    uint64_t write_hit, write_miss, write_bypass;
+} hb4_l2_bucket_t;
+
+typedef struct hb4_l2_t {
+    uint16_t line[HB4_L2_INDEX_MASK + 1];
+    hb4_l2_bucket_t bucket[HB4_L2_MAX_MIB];
+    hb4_l2_bucket_t paged[HB4_L2_MAX_MIB];
+    hb4_l2_bucket_t user[HB4_L2_MAX_MIB];
+    uint64_t uncached_leaf[HB4_L2_MAX_MIB];
+    int report;
+} hb4_l2_t;
+
 typedef struct hb4_t {
     uint8_t idx;
     uint8_t access_data;
@@ -148,7 +173,144 @@ typedef struct hb4_t {
     uint32_t smram_base;
 
     smram_t *smram;         /* SMRAM Handler */
+    hb4_l2_t *l2;
 } hb4_t;
+
+/* Data always stays in the normal RAM mapping. This model accounts for
+   direct-mapped SRAM tags and an approximate additional DRAM latency. */
+static void
+hb4_l2_invalidate(void *priv)
+{
+    hb4_t *dev = (hb4_t *) priv;
+    memset(dev->l2->line, 0, sizeof(dev->l2->line));
+}
+
+typedef enum {
+    HB4_L2_HIT,
+    HB4_L2_MISS,
+    HB4_L2_BYPASS
+} hb4_l2_result_t;
+
+static inline void
+hb4_l2_count(hb4_l2_bucket_t *stats, hb4_l2_result_t result, int write)
+{
+    if (result == HB4_L2_HIT) {
+        if (write)
+            stats->write_hit++;
+        else
+            stats->read_hit++;
+    } else if (result == HB4_L2_MISS) {
+        if (write)
+            stats->write_miss++;
+        else
+            stats->read_miss++;
+    } else {
+        if (write)
+            stats->write_bypass++;
+        else
+            stats->read_bypass++;
+    }
+}
+
+static void
+hb4_l2_access(uint32_t addr, unsigned width, int write, int uncached, void *priv)
+{
+    hb4_t *dev = (hb4_t *) priv;
+    hb4_l2_t *l2 = dev->l2;
+    const unsigned tag_bits = (dev->pci_conf[0x51] & 1) ? 8 : 7;
+    const int write_back = !!(dev->pci_conf[0x50] & 0x40);
+    const uint32_t first = addr >> HB4_L2_LINE_SHIFT;
+    const uint32_t last = (addr + width - 1) >> HB4_L2_LINE_SHIFT;
+    /* A fixed three-bus-clock surcharge is a local timing assumption. */
+    const int dram_extra = (int) (3.0 * cpu_dmulti + 0.999999);
+
+    for (uint32_t line = first; line <= last; line++) {
+        unsigned tag = line >> (HB4_L2_TAG_SHIFT - HB4_L2_LINE_SHIFT);
+        uint16_t *entry = &l2->line[line & HB4_L2_INDEX_MASK];
+        hb4_l2_result_t result;
+
+        if (uncached || !(dev->pci_conf[0x50] & 0x80) || tag >= (1U << tag_bits)) {
+            cycles -= dram_extra;
+            result = HB4_L2_BYPASS;
+        } else if ((*entry & 0x1ff) == (HB4_L2_VALID | tag)) {
+            result = HB4_L2_HIT;
+            if (write) {
+                if (!write_back)
+                    cycles -= dram_extra;
+                else if (tag_bits == 7)
+                    *entry |= HB4_L2_DIRTY;
+            }
+        } else {
+            /* A write miss goes through to DRAM. Only reads fill a line. */
+            result = HB4_L2_MISS;
+            cycles -= dram_extra;
+            if (!write) {
+                if (*entry & HB4_L2_DIRTY)
+                    cycles -= dram_extra;
+                *entry = HB4_L2_VALID | tag;
+                /* CH-880C write-back assumes the alter bit for 8+0 tags. */
+                if (write_back && tag_bits == 8)
+                    *entry |= HB4_L2_DIRTY;
+            }
+        }
+
+        if (l2->report && tag < HB4_L2_MAX_MIB) {
+            hb4_l2_count(&l2->bucket[tag], result, write);
+            if (cr0 & 0x80000000) {
+                hb4_l2_count(&l2->paged[tag], result, write);
+                if (CPL == 3)
+                    hb4_l2_count(&l2->user[tag], result, write);
+                if (uncached)
+                    l2->uncached_leaf[tag]++;
+            }
+        }
+    }
+}
+
+static void
+hb4_l2_clear_counts(hb4_l2_t *l2)
+{
+    memset(l2->bucket, 0, sizeof(l2->bucket));
+    memset(l2->paged, 0, sizeof(l2->paged));
+    memset(l2->user, 0, sizeof(l2->user));
+    memset(l2->uncached_leaf, 0, sizeof(l2->uncached_leaf));
+}
+
+static void
+hb4_l2_sync(hb4_t *dev, uint8_t old, uint8_t addr)
+{
+    const uint8_t mask = (addr == 0x51) ? 0x01 : 0xc0;
+    if (dev->l2 && ((old ^ dev->pci_conf[addr]) & mask)) {
+        hb4_l2_invalidate(dev);
+        if (dev->l2->report)
+            hb4_l2_clear_counts(dev->l2);
+    }
+}
+
+static void
+hb4_l2_report(hb4_t *dev)
+{
+    if (!dev->l2->report)
+        return;
+
+    pclog("HB4L2 control %02x %02x\n", dev->pci_conf[0x50], dev->pci_conf[0x51]);
+    for (unsigned mib = 0; mib < HB4_L2_MAX_MIB; mib++) {
+        const char *subset[] = { "bucket", "paged", "user" };
+        const hb4_l2_bucket_t *rows[] = {
+            &dev->l2->bucket[mib], &dev->l2->paged[mib], &dev->l2->user[mib]
+        };
+        for (unsigned which = 0; which < sizeof(rows) / sizeof(rows[0]); which++) {
+            const hb4_l2_bucket_t *s = rows[which];
+            if (s->read_hit || s->read_miss || s->read_bypass || s->write_hit || s->write_miss || s->write_bypass)
+                pclog("HB4L2 %s %u %" PRIu64 " %" PRIu64 " %" PRIu64
+                      " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n", subset[which], mib,
+                      s->read_hit, s->read_miss, s->read_bypass,
+                      s->write_hit, s->write_miss, s->write_bypass);
+        }
+        if (dev->l2->uncached_leaf[mib])
+            pclog("HB4L2 uc %u %" PRIu64 "\n", mib, dev->l2->uncached_leaf[mib]);
+    }
+}
 
 static int shadow_bios[4]  = { (MEM_READ_EXTANY | MEM_WRITE_INTERNAL), (MEM_READ_EXTANY | MEM_WRITE_EXTANY),
                                (MEM_READ_INTERNAL | MEM_WRITE_INTERNAL), (MEM_READ_INTERNAL | MEM_WRITE_EXTANY) };
@@ -292,13 +454,24 @@ hb4_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void *priv)
             dev->pci_conf[addr] = val;
             break;
 
-        case 0x50:
-            dev->pci_conf[addr]   = ((val & 0xf8) | 4); /* Hardcode Cache Size to 512KB */
-            cpu_cache_ext_enabled = !!(val & 0x80);     /* Fixes freezing issues on the HOT-433A*/
+        case 0x50: {
+            const uint8_t old = dev->pci_conf[addr];
+            /* Fitted SRAM geometry on the experimental CH-880C. */
+            dev->pci_conf[addr] = dev->l2 ? ((val & 0xf0) | 0x0d) : ((val & 0xf8) | 4);
+            hb4_l2_sync(dev, old, addr);
+            cpu_cache_ext_enabled = !!(val & 0x80);
             cpu_update_waitstates();
             break;
+        }
 
-        case 0x51 ... 0x53:
+        case 0x51: {
+            const uint8_t old = dev->pci_conf[addr];
+            dev->pci_conf[addr] = val;
+            hb4_l2_sync(dev, old, addr);
+            break;
+        }
+
+        case 0x52 ... 0x53:
             dev->pci_conf[addr] = val;
             break;
 
@@ -358,8 +531,8 @@ hb4_reset(void *priv)
     dev->pci_conf[0x09] = 0x00;
     dev->pci_conf[0x0a] = 0x00;
     dev->pci_conf[0x0b] = 0x06;
-    dev->pci_conf[0x50] = 0x00;
-    dev->pci_conf[0x51] = 0x00;
+    dev->pci_conf[0x50] = dev->l2 ? 0x0d : 0;
+    dev->pci_conf[0x51] = dev->l2 ? 1 : 0;
     dev->pci_conf[0x52] = 0x01;
     dev->pci_conf[0x53] = 0x00;
     dev->pci_conf[0x54] = 0x00;
@@ -381,6 +554,10 @@ hb4_reset(void *priv)
     hb4_shadow(dev);
     hb4_smram(dev);
 
+    if (dev->l2) {
+        hb4_l2_invalidate(dev);
+        hb4_l2_clear_counts(dev->l2);
+    }
     cpu_cache_ext_enabled = 0;
     cpu_update_waitstates();
 
@@ -392,6 +569,11 @@ hb4_close(void *priv)
 {
     hb4_t *dev = (hb4_t *) priv;
 
+    if (dev->l2) {
+        hb4_l2_report(dev);
+        mem_set_experimental_ram_timing(NULL, NULL, NULL);
+        free(dev->l2);
+    }
     smram_del(dev->smram);
     free(dev);
 }
@@ -410,7 +592,15 @@ hb4_init(UNUSED(const device_t *info))
     dev->smram = smram_add();
 
     dev->smram_base = 0x000a0000;
+    if (!strcmp(machine_get_internal_name(), "ch880c")) {
+        dev->l2 = calloc(1, sizeof(*dev->l2));
+        if (!dev->l2)
+            fatal("CH-880C: failed to allocate experimental L2 tags\n");
+        dev->l2->report = getenv("86BOX_HB4_L2_REPORT") != NULL;
+    }
     hb4_reset(dev);
+    if (dev->l2)
+        mem_set_experimental_ram_timing(hb4_l2_access, hb4_l2_invalidate, dev);
 
     return dev;
 }

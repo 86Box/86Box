@@ -403,6 +403,32 @@ mmu_walk_denies(uint32_t virt, uint32_t need)
 }
 
 #define MMU_WALK_WP_EXEMPT 8
+#define MMU_WALK_L2_PCD    0x10
+
+/* PCD comes from the leaf entry, including a large-page PDE. The PCD in a
+   non-leaf entry describes accesses to the next-level table, not to data. */
+static inline unsigned
+mmu_walk_l2_pcd(uint64_t leaf)
+{
+    return leaf & MMU_WALK_L2_PCD;
+}
+
+static inline int
+mmu_walk_l2_uncached(uint32_t virt, uint32_t phys)
+{
+    const uint32_t page  = virt >> 12;
+    const uint64_t frame = phys & ~0xfffU;
+
+    if (!(cr0 & 0x80000000))
+        return 0;
+    if (mmu_walk_page == page && mmu_walk_frame == frame)
+        return !!(mmu_walk_flags & MMU_WALK_L2_PCD);
+    if (mmu_walk_prev_page == page && mmu_walk_prev_frame == frame)
+        return !!(mmu_walk_prev_flags & MMU_WALK_L2_PCD);
+
+    /* A RAM path without a matching leaf walk must not allocate a tag. */
+    return 1;
+}
 
 /* MMU_WALK_WP_EXEMPT for a walk of a write that passes with R/W clear
    while CR0.WP is set, which only an exempt cpl_override kind gets past. */
@@ -1042,7 +1068,7 @@ mmutranslatereal_normal(uint32_t addr, int rw)
         mmu_walk_prev_flags = mmu_walk_flags;
         mmu_walk_prev_frame = mmu_walk_frame;
         mmu_walk_page  = addr >> 12;
-        mmu_walk_flags = (temp & 6) | mmu_walk_wp_exempt(rw, temp);
+        mmu_walk_flags = (temp & 6) | mmu_walk_wp_exempt(rw, temp) | mmu_walk_l2_pcd(temp);
 
         uint64_t page = temp & ~0x3fffff;
         if (cpu_features & CPU_FEATURE_PSE36)
@@ -1071,7 +1097,7 @@ mmutranslatereal_normal(uint32_t addr, int rw)
     mmu_walk_prev_flags = mmu_walk_flags;
     mmu_walk_prev_frame = mmu_walk_frame;
     mmu_walk_page  = addr >> 12;
-    mmu_walk_flags = (temp3 & 6) | mmu_walk_wp_exempt(rw, temp3);
+    mmu_walk_flags = (temp3 & 6) | mmu_walk_wp_exempt(rw, temp3) | mmu_walk_l2_pcd(temp);
     mmu_walk_frame = temp & ~0xfff;
 
     return (uint64_t) ((temp & ~0xfff) + (addr & 0xfff));
@@ -1138,7 +1164,7 @@ mmutranslatereal_pae(uint32_t addr, int rw)
         mmu_walk_prev_flags = mmu_walk_flags;
         mmu_walk_prev_frame = mmu_walk_frame;
         mmu_walk_page  = addr >> 12;
-        mmu_walk_flags = (uint32_t) (temp & 6) | mmu_walk_wp_exempt(rw, temp);
+        mmu_walk_flags = (uint32_t) (temp & 6) | mmu_walk_wp_exempt(rw, temp) | mmu_walk_l2_pcd(temp);
         mmu_walk_frame = ((temp & ~0x1fffffULL) + (addr & 0x1ff000ULL)) & 0x000000ffffffffffULL;
 
         return ((temp & ~0x1fffffULL) + (addr & 0x1fffffULL)) & 0x000000ffffffffffULL;
@@ -1165,7 +1191,7 @@ mmutranslatereal_pae(uint32_t addr, int rw)
     mmu_walk_prev_flags = mmu_walk_flags;
     mmu_walk_prev_frame = mmu_walk_frame;
     mmu_walk_page  = addr >> 12;
-    mmu_walk_flags = (uint32_t) (temp3 & 6) | mmu_walk_wp_exempt(rw, temp3);
+    mmu_walk_flags = (uint32_t) (temp3 & 6) | mmu_walk_wp_exempt(rw, temp3) | mmu_walk_l2_pcd(temp);
     mmu_walk_frame = temp & ~0xfffULL;
 
     return ((temp & ~0xfffULL) + ((uint64_t) (addr & 0xfff))) & 0x000000ffffffffffULL;
@@ -1310,6 +1336,46 @@ mem_addr_translate(uint32_t addr, uint32_t chunk_start, uint32_t len)
     return chunk_start + (addr & mask);
 }
 
+/* Optional timings for ordinary CPU data in physical DRAM. Keep the
+   direct data lookup paths cold so both interpreter and dynarec observe it. */
+static void (*ram_timing)(uint32_t, unsigned, int, int, void *);
+static void (*ram_timing_invalidate)(void *);
+static void *ram_timing_priv;
+
+void
+mem_set_experimental_ram_timing(void (*access)(uint32_t, unsigned, int, int, void *),
+                                void (*invalidate)(void *), void *priv)
+{
+    flushmmucache_nopc();
+    ram_timing = access;
+    ram_timing_invalidate = invalidate;
+    ram_timing_priv = priv;
+}
+
+void
+mem_invalidate_experimental_ram_timing(void)
+{
+    if (ram_timing_invalidate)
+        ram_timing_invalidate(ram_timing_priv);
+}
+
+static inline int
+mem_use_experimental_ram_timing(uint32_t virt, uint32_t phys)
+{
+    return ram_timing && is_cpu_thread && (virt != UINT32_MAX) &&
+           !in_smm &&
+           (phys < ((uint32_t) mem_size << 10)) &&
+           (phys < 0xa0000 || phys >= 0x100000);
+}
+
+static inline void
+mem_apply_experimental_ram_timing(uint32_t addr, unsigned width, int write)
+{
+    if (mem_use_experimental_ram_timing(mem_logical_addr, addr))
+        ram_timing(addr, width, write,
+                   mmu_walk_l2_uncached(mem_logical_addr, addr), ram_timing_priv);
+}
+
 /* For RAM the processor sees at bus address phys but which is stored at
    ram[ram_addr], as addwritelookup_remapped(). */
 void
@@ -1329,6 +1395,8 @@ addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
        mem_logical_addr then holds the CPU thread's current one, and the
        table is the CPU thread's alone. */
     if (!is_cpu_thread || (virt == 0xffffffff) || cpu_dr_armed)
+        return;
+    if ((phys == ram_addr) && mem_use_experimental_ram_timing(virt, phys))
         return;
 
     if (GDBSTUB_WATCHED(virt))
@@ -1427,6 +1495,8 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
        The RAM write handlers mark code pages dirty themselves, so
        page_lookup is not needed for that meanwhile. */
     if (!is_cpu_thread || (virt == 0xffffffff) || cpu_dr_armed)
+        return;
+    if ((phys == ram_addr) && mem_use_experimental_ram_timing(virt, phys))
         return;
 
     if (GDBSTUB_WATCHED(virt))
@@ -3722,6 +3792,8 @@ mem_write_phys_block(const void *src, uint32_t addr, uint32_t len)
 uint8_t
 mem_read_ram(uint32_t addr, UNUSED(void *priv))
 {
+    mem_apply_experimental_ram_timing(addr, 1, 0);
+
 #ifdef ENABLE_MEM_LOG
     if ((addr >= 0xa0000) && (addr <= 0xbffff))
         mem_log("Read  B       %02X from %08X\n", ram[addr], addr);
@@ -3739,6 +3811,8 @@ mem_read_ram(uint32_t addr, UNUSED(void *priv))
 uint16_t
 mem_read_ramw(uint32_t addr, UNUSED(void *priv))
 {
+    mem_apply_experimental_ram_timing(addr, 2, 0);
+
 #ifdef ENABLE_MEM_LOG
     if ((addr >= 0xa0000) && (addr <= 0xbffff))
         mem_log("Read  W     %04X from %08X\n", *(uint16_t *) &ram[addr], addr);
@@ -3753,6 +3827,8 @@ mem_read_ramw(uint32_t addr, UNUSED(void *priv))
 uint32_t
 mem_read_raml(uint32_t addr, UNUSED(void *priv))
 {
+    mem_apply_experimental_ram_timing(addr, 4, 0);
+
 #ifdef ENABLE_MEM_LOG
     if ((addr >= 0xa0000) && (addr <= 0xbffff))
         mem_log("Read  L %08X from %08X\n", *(uint32_t *) &ram[addr], addr);
@@ -3976,6 +4052,8 @@ mem_phys_has_code(uint32_t addr, uint32_t len)
 void
 mem_write_ram(uint32_t addr, uint8_t val, UNUSED(void *priv))
 {
+    mem_apply_experimental_ram_timing(addr, 1, 1);
+
 #ifdef ENABLE_MEM_LOG
     if ((addr >= 0xa0000) && (addr <= 0xbffff))
         mem_log("Write B       %02X to   %08X\n", val, addr);
@@ -3993,6 +4071,8 @@ mem_write_ram(uint32_t addr, uint8_t val, UNUSED(void *priv))
 void
 mem_write_ramw(uint32_t addr, uint16_t val, UNUSED(void *priv))
 {
+    mem_apply_experimental_ram_timing(addr, 2, 1);
+
 #ifdef ENABLE_MEM_LOG
     if ((addr >= 0xa0000) && (addr <= 0xbffff))
         mem_log("Write W     %04X to   %08X\n", val, addr);
@@ -4007,6 +4087,8 @@ mem_write_ramw(uint32_t addr, uint16_t val, UNUSED(void *priv))
 void
 mem_write_raml(uint32_t addr, uint32_t val, UNUSED(void *priv))
 {
+    mem_apply_experimental_ram_timing(addr, 4, 1);
+
 #ifdef ENABLE_MEM_LOG
     if ((addr >= 0xa0000) && (addr <= 0xbffff))
         mem_log("Write L %08X to   %08X\n", val, addr);
