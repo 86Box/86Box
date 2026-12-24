@@ -2004,9 +2004,10 @@ _Static_assert(offsetof(x86seg, seg) == offsetof(x86seg, access) + 2 && !(offset
 _Static_assert(T_FLAG == (1 << 8) && I_FLAG == (1 << 9) && CODEBLOCK_BYTE_MASK == (1 << 5), "flag bits tested by number");
 _Static_assert(BLOCK_SIZE <= 0x10000, "block numbers and codeblock_hash entries are compared as 16 bits");
 
-/*Entered from the end of a block, X0 = its slot pair, X29 = &cpu_state. Does
-  what the C loop does between two blocks. If any check fails it returns to C
-  before any store. The target's own checks are skipped while the link epoch
+/*Called from the end of a block, X0 = its slot pair, X29 = &cpu_state. Does
+  what the C loop does between two blocks, and returns the next block's link
+  entry in X15. If any check fails that is the way back to C, before any
+  store. The target's own checks are skipped while the link epoch
   is the one the slot recorded (codegen_link.h).
 
   is_short also skips what only C changes: events, NMI, the TSC base and the
@@ -2305,12 +2306,13 @@ build_link_routine(codeblock_t *block, int is_short)
     host_arm64_LDRH_IMM(block, REG_W4, REG_X16, offsetof(codeblock_t, used));
     host_arm64_CMP_IMM(block, REG_W4, 1);
     used_set = host_arm64_BNE_SHORT_(block);
-    host_arm64_BR(block, REG_X15);
+    host_arm64_RET(block, REG_X30);
 
     /*Miss: the block's own epilogue, X0 still the slots. codegen_exit_rout
       past its X0 = 0 is that epilogue.*/
     miss_dest = &block_write_data[block_pos];
-    host_arm64_B(block, codegen_link_miss_rout);
+    host_arm64_MOVX_IMM(block, REG_X15, (uint64_t) (uintptr_t) codegen_link_miss_rout);
+    host_arm64_RET(block, REG_X30);
 
     /*Key mismatch: the slot's set (build_link_set_routine), in another
       allocator block*/
@@ -2344,7 +2346,7 @@ build_link_routine(codeblock_t *block, int is_short)
     host_arm64_LDRB_IMM_W(block, REG_W4, REG_X16, offsetof(codeblock_t, runs_left));
     host_arm64_MOV_REG_LSR(block, REG_W4, REG_W4, 1);
     host_arm64_STRB_IMM(block, REG_W4, REG_X16, offsetof(codeblock_t, runs_left));
-    host_arm64_BR(block, REG_X15);
+    host_arm64_RET(block, REG_X30);
 
     /*get_phys() cache miss: it would store the full address in
       get_phys_virt, and translate through readlookup2[] with paging on or
@@ -2588,7 +2590,8 @@ build_link_set_routine(codeblock_t *block, int is_short)
     host_arm64_B(block, link_set_return[is_short]);
 
     host_arm64_short_branch_set_offset(no_target, &block_write_data[block_pos]);
-    host_arm64_B(block, codegen_link_miss_rout);
+    host_arm64_MOVX_IMM(block, REG_X15, (uint64_t) (uintptr_t) codegen_link_miss_rout);
+    host_arm64_RET(block, REG_X30);
 
     if (link_pool_nr)
         link_pool_emit();
@@ -2871,8 +2874,9 @@ codegen_backend_prologue(codeblock_t *block)
 
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
 /*Leave the block with every register written back and cpu_state.pc set, as
-  at its end. The link routine returns through the same register restores on
-  a miss. Each exit has a slot of its own, so the block's end and its taken
+  at its end. The link routine returns where to go in X15: the next block,
+  or the register restores on a miss. Every exit jumps there itself, so each
+  has a branch prediction of its own. Each exit has a slot of its own, so the block's end and its taken
   branches do not take turns filling the same one; a block with more exits
   than slots shares them from the first again.*/
 void
@@ -2880,9 +2884,10 @@ codegen_link_exit(codeblock_t *block)
 {
     codegen_link_slot_t *slot = &codegen_link_slots[get_block_nr(block)][link_site++ % CODEGEN_LINK_SLOTS];
 
-    codegen_alloc(block, 20);
+    codegen_alloc(block, 24);
     host_arm64_MOVX_IMM(block, REG_X0, (uint64_t) (uintptr_t) slot);
-    host_arm64_B(block, codegen_link_rout[1]);
+    host_arm64_BL(block, codegen_link_rout[1]);
+    host_arm64_BR(block, REG_X15);
 }
 #    endif
 
