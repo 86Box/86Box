@@ -114,6 +114,8 @@ typedef struct track_t {
     uint8_t       form;
     uint8_t       subch_type;
     uint64_t      skip;
+    /* Correction in bytes for earlier tracks in the same file with another sector size. */
+    int64_t       file_offset;
     uint8_t       max_index;
     uint32_t      sector_size;
     track_index_t idx[100];
@@ -1094,7 +1096,7 @@ image_process(cd_image_t *img)
                 if ((ci->file != NULL) && (ci->file != tf)) {
                     tf     = ci->file;
                     if (tf != NULL) {
-                        tf_len = tf->get_length(tf) / ct->sector_size;
+                        tf_len = (tf->get_length(tf) - ct->file_offset) / ct->sector_size;
                         image_log(img->log, "    [FILE    ] File length: %016"
                                   PRIX64 " sectors\n", tf_len);
                     }
@@ -1286,8 +1288,8 @@ image_process(cd_image_t *img)
                               cit[ct->idx[1].type + 2]);
 
                     /* Override the loaded modes with that we determine here. */
-                    int can_read_pvd = image_can_read_pvd(ci->file,
-                                                          ci->file_start * ct->sector_size,
+                    const uint64_t start = (ci->file_start * ct->sector_size) + ct->file_offset;
+                    int can_read_pvd = image_can_read_pvd(ci->file, start,
                                                           ct->sector_size, 0);
                     ct->skip         = 0;
                     if (can_read_pvd) {
@@ -1297,8 +1299,7 @@ image_process(cd_image_t *img)
                             (ct->form >= 1))
                             ct->skip = 8;
                     } else if (ct->sector_size >= 2332) {
-                        can_read_pvd = image_can_read_pvd(ci->file,
-                                                          ci->file_start * ct->sector_size,
+                        can_read_pvd = image_can_read_pvd(ci->file, start,
                                                           ct->sector_size, 1);
                         if (can_read_pvd) {
                             ct->mode = can_read_pvd >> 4;
@@ -2661,7 +2662,7 @@ typedef struct toc_track_t {
     uint8_t  flags;
 } toc_track_t;
 
-static int image_load_cue_fp(cd_image_t *img, const char *cuefile, FILE *fp);
+static int image_load_cue_fp(cd_image_t *img, const char *cuefile, FILE *fp, const int is_toc);
 
 /* Convert a cdrdao length or position to frames.  MM:SS:FF is already in
    frames; a bare number counts units of unit_size bytes (4-byte samples for
@@ -2841,19 +2842,22 @@ image_load_toc(cd_image_t *img, const char *tocfile)
                 index / 4500, (index / 75) % 60, index % 75);
     }
     rewind(cue);
-    const int ret = success ? image_load_cue_fp(img, tocfile, cue) : 0;
+    const int ret = success ? image_load_cue_fp(img, tocfile, cue, 1) : 0;
     fclose(cue);
     return ret;
 }
 
 static int
-image_load_cue_fp(cd_image_t *img, const char *cuefile, FILE *fp)
+image_load_cue_fp(cd_image_t *img, const char *cuefile, FILE *fp, const int is_toc)
 {
     track_t       *ct                            = NULL;
     track_index_t *ci                            = NULL;
     track_file_t  *tf                            = NULL;
     uint64_t       frame                         = 0ULL;
     uint64_t       last                          = 0ULL;
+    track_file_t  *offset_tf                     = NULL;
+    uint32_t       offset_size                   = 0;
+    int64_t        offset                        = 0LL;
     uint8_t        session                       = 1;
     int            last_t                        = -1;
     int            is_viso                       = 0;
@@ -3060,6 +3064,19 @@ image_load_cue_fp(cd_image_t *img, const char *cuefile, FILE *fp)
             success          = image_cue_get_frame(&frame, &line);
             ci->file_start   = frame;
 
+            /*
+               The time counts the sectors before the index in the file, each in
+               the size of its own track. The TOC loader already converted them
+               all to the size of this track.
+             */
+            if (tf != offset_tf)
+                offset       = 0LL;
+            else if (!is_toc)
+                offset      += (int64_t) frame * ((int64_t) offset_size - ct->sector_size);
+            offset_tf        = tf;
+            offset_size      = ct->sector_size;
+            ct->file_offset  = offset;
+
             image_log(img->log, "    [INDEX   ] %02X (%8s): Initialization %s\n",
                       t, cit[ci->type + 2], success ? "successful" : "failed");
         } else if (!strcmp(command, "PREGAP")) {
@@ -3118,6 +3135,7 @@ image_load_cue_fp(cd_image_t *img, const char *cuefile, FILE *fp)
                         ci->file             = tf;
                         success              = image_cue_get_frame(&frame, &space);
                         ci->file_start       = frame;
+                        ct->file_offset      = offset;
 
                         image_log(img->log, "    [LEAD-OUT] Initialization %s\n",
                                   success ? "successful" : "failed");
@@ -3139,6 +3157,7 @@ image_load_cue_fp(cd_image_t *img, const char *cuefile, FILE *fp)
                                 ci->file_start       = 0;
                                 ci->file_length      = 0;
                                 ci->length           = (2 * 60 * 75) + (30 * 75);
+                                ct->file_offset      = offset;
 
                                 image_log(img->log, "    [LEAD-OUT] Initialization successful\n");
                             }
@@ -3295,7 +3314,7 @@ image_load_cue(cd_image_t *img, const char *cuefile)
     if (fp == NULL)
         return 0;
 
-    const int ret = image_load_cue_fp(img, cuefile, fp);
+    const int ret = image_load_cue_fp(img, cuefile, fp, 0);
     fclose(fp);
     return ret;
 }
@@ -4742,7 +4761,7 @@ image_read_sector(const void *local, uint8_t *buffer,
     const int            track_is_raw = ((trk->sector_size == RAW_SECTOR_SIZE) ||
                                          (trk->sector_size == 2448));
     const uint64_t       seek         = ((((sect + 150) - idx->start) + idx->file_start) *
-                                         trk->sector_size) + trk->skip;
+                                         trk->sector_size) + trk->file_offset + trk->skip;
 
     if (track >= 0) {
         /* Signal CIRC error to the guest if sector is bad. */
