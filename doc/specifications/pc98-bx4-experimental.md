@@ -136,8 +136,9 @@ differs), with 0C24h DCh and A460h 73h, as here. The codec's interrupt reaches
 INT5. The semantics follow NP2kai's cbus/cs4231io.c ("Mate-X PCM"). On the
 real Xe10 the built-in sound being on also takes A460h over from a fitted
 PC-9801-86 board and makes the board's OPNA read FFh. The emulated Xe10
-leaves A460h reads to the built-in sound while it claims that port and also
-gates the add-in board's OPNA at 188h. A460h writes still reach the -86 board.
+leaves A460h reads to the built-in sound while it claims that port. A460h
+writes still reach the -86 board, so the POST's 73h sets the board's OPNA mask
+(bit 1) and cuts its OPNA ports off.
 
 ### CG backup RAM (18F0h/18F2h)
 
@@ -364,9 +365,9 @@ None of these stops POST or booting.
   they select, and the MiSTer core (built from a real Xe10) does not slow its
   CPU for the setting either. 86Box keeps the configured speed; the latches,
   the 0534h reset and the BIOS data area behave as on the machine.
-* The Xe10 OPNA gate at 188h is based on observed port behaviour. Its
-  physical implementation and whether a board at 288h behaves the same are
-  unverified, as is the equivalent behaviour on the BX4.
+* That A460h bit 1 is what cuts a PC-9801-86 board's OPNA off on the Xe10 is
+  inferred. Boards at 288h and the BX4 follow the same rule here but have not
+  been measured.
 * The IDE BIOS uses a fixed 8-head, 17-sector logical geometry; an image laid
   out with another geometry, such as a 4-head SASI-style HDI, loads the wrong
   sectors after the IPL. This is the firmware's own limit.
