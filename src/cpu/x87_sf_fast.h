@@ -116,8 +116,8 @@ sf_fast_compare(extFloat80_t a, extFloat80_t b)
     /* The magnitudes, then the signs: two zeros are equal whatever theirs */
     equal = (expA == expB) & (a.signif == b.signif);
     less  = (expA < expB) | ((expA == expB) & (a.signif < b.signif));
-    equal &= same | !expA;
-    less = (signA ^ (less & same)) & !equal;
+    equal &= same | (expA == 0);
+    less = (signA ^ (less & same)) & (equal == 0);
     return (less << 8) | (equal << 14); /* C0, C3 */
 }
 
