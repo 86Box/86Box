@@ -1026,7 +1026,11 @@ test_vram_stock_waits_and_upgrades(void)
         CHECK(bus_readw(0xa8000) == 0xffff);
         CHECK(bus_readw(0xb0000) == 0xffff);
         CHECK(bus_readw(0xb8000) == 0xffff);
+        io_out(0x6a, 1); /* The fourth plane needs 16-color mode. */
         CHECK(bus_readw(0xe0000) == 0xffff);
+        bus_writew(0xe0000, 0x1234);
+        CHECK(bus_readw(0xe0000) == 0x1234);
+        io_out(0x6a, 0);
         io_out(0x7c, 0xc0); /* GRCG RMW retains its functional mask. */
         for (unsigned i = 0; i < 4; i++)
             io_out(0x7e, 0);
@@ -1248,6 +1252,36 @@ test_ap2_ems_select(void)
     reset_video(&pc9821ap2_video_device, d);
     CHECK(d->core.ems_selected == 0);
     close_video(&pc9821ap2_video_device, d);
+}
+
+/* In 8-color mode E0000h-E7FFFh reads FFh and keeps nothing (MiSTer_PC9821
+ * docs/probes/VRAM2.TXT and DMAROUTE-XE10.TXT, real PC-9821Xe10). */
+static void
+test_e_plane_window(const device_t *dev)
+{
+    pc98_86box_t *d = open_video(dev);
+    if (!d)
+        return;
+
+    CHECK(mapped(0xe0000, 0x8000));
+    CHECK(bus_readb(0xe0000) == 0xff && bus_readl(0xe7ffc) == 0xffffffffu);
+
+    io_out(0x6a, 1);
+    CHECK(bus_readl(0xe0000) == 0); /* the plane itself is clear */
+    bus_writel(0xe0000, 0x44332211u);
+    CHECK(bus_readl(0xe0000) == 0x44332211u && bus_readw(0xe0001) == 0x3322);
+
+    io_out(0x6a, 0);
+    bus_writeb(0xe0000, 0);
+    bus_writew(0xe0001, 0);
+    bus_writel(0xe0000, 0);
+    CHECK(bus_readl(0xe0000) == 0xffffffffu && bus_readw(0xe0001) == 0xffff);
+    bus_writew(0xb8000, 0x5aa5); /* the other planes stay */
+    CHECK(bus_readw(0xb8000) == 0x5aa5);
+
+    io_out(0x6a, 1);
+    CHECK(bus_readl(0xe0000) == 0x44332211u);
+    close_video(dev, d);
 }
 
 static void
@@ -1633,6 +1667,10 @@ main(void)
     test_model(&pc9801bx4_video_device, 3, 14);
     CHECK(timer_patch_errors == 1); /* The DA timer patch does not affect the BX4. */
     timer_patch_option = 0;
+    test_e_plane_window(&pc9801_video_device);
+    test_e_plane_window(&pc9801da_video_device);
+    test_e_plane_window(&pc9821ap2_video_device);
+    test_e_plane_window(&pc9801bx4_video_device);
     test_ide_bios_window();
     test_text_partitions();
     test_raster_page_switch();
