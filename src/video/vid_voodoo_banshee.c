@@ -3485,8 +3485,7 @@ banshee_overlay_put_line(const svga_t *svga, uint32_t *restrict p, const uint32_
 }
 
 /* Bilinear filter with horizontal scaling. The four pixels to mix are collected
-   first, so that the compiler can vectorize the rest. The first coefficient
-   wraps to 0 if x_coeff and y_coeff are both 0. */
+   first, so that the compiler can vectorize the rest. */
 static void
 banshee_overlay_bilinear(uint32_t *restrict dst, const uint32_t *line0, const uint32_t *line1, const int count, const uint32_t dudx, const unsigned int y_coeff)
 {
@@ -3521,6 +3520,13 @@ banshee_overlay_bilinear(uint32_t *restrict dst, const uint32_t *line0, const ui
                 pixel |= (sum >> 16) << shift;
             }
             dst[x + i] = pixel;
+        }
+        /* Exactly on a source pixel its coefficient, 0x10000, has wrapped to 0. */
+        if (y_coeff == 0) {
+            for (int i = 0; i < run; i++) {
+                if ((((src_x + i * dudx) & 0xfffff) >> 4) == 0)
+                    dst[x + i] = top[i][0] & 0xffffff;
+            }
         }
         src_x += 64 * dudx;
     }
