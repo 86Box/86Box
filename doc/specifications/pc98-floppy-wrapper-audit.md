@@ -37,13 +37,13 @@ coverage therefore independently exercises the core READY check. Eject and
 controller-lifetime changes are described in
 [the lifecycle audit](pc98-floppy-lifecycle-audit.md).
 
-External mechanisms remain incomplete. NEC's hardware manual describes two
+NEC's hardware manual describes two
 internal dual-mode mechanisms plus two external 1 MB mechanisms on the VX;
 BX/BA external mechanisms instead require the PC-9801-87 adapter. The current
-wrapper's motor reconciliation and density polarity handle only physical
-units zero and one. Configuring units two or three may yield seek/equipment
-identification, but does not provide reliable media access. This audit does
-not claim working external-drive support. [NEC / ASCII, PC-9800 Technical Data
+wrapper now supports the VX's external 1 MB pair at physical units two and
+three; its motor, density, READY and regression contract is documented in
+[PC-9801VX external floppy support](pc98-vx-external-floppy.md). This does not
+extend external-drive support to other motherboard models. [NEC / ASCII, PC-9800 Technical Data
 Book, Hardware (1993), printed pp.213–214 and 219](https://vtda.org/docs/computing/NEC/PC-9800TechnicalDataBookHARDWARE%2BOCR_1993.pdf).
 
 Later-model motor control and inactive-interface decode also need a separate

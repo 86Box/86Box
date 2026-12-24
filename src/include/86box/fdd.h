@@ -54,6 +54,7 @@ extern int  fdd_can_read_medium(void *priv);
 extern int  fdd_doublestep_40(void *priv);
 extern int  fdd_is_pcjx_360(void *priv);
 extern int  fdd_type_is_525(int type);
+extern int  fdd_type_invert_densel(int type);
 extern int  fdd_is_525(void *priv);
 extern int  fdd_is_dd(void *priv);
 extern int  fdd_is_hd(void *priv);

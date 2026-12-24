@@ -598,7 +598,7 @@ fdd_current_track(void *priv)
     return drv->track;
 }
 
-static int
+int
 fdd_type_invert_densel(int type)
 {
     int ret;
