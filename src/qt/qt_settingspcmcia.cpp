@@ -298,6 +298,33 @@ SettingsPcmcia::updateSocket(int s)
     k.hostLabel->setVisible(cap);
     k.host->setVisible(cap);
     k.slirpFwd->setVisible(slirp);
+    updateUsbBus();
+}
+
+/* A USB card in a socket the controller has, with the controller chosen:
+   the pages that list USB devices offer them from now on. */
+void
+SettingsPcmcia::updateUsbBus()
+{
+    int usb = 0;
+
+    if (controllerOn()) {
+        for (int s = 0; s < pcmcia_socket_count(); s++)
+            usb |= pcmcia_card_is_usb(sock[s].card->currentData().toInt());
+    }
+    if (usb == pcmcia_usb_card_pending)
+        return;
+
+    pcmcia_usb_card_pending = usb;
+    if (machineId >= 0)
+        emit usbBusChanged(machineId);
+}
+
+/* The choice no longer applies once the dialog closes; the saved settings
+   decide again. */
+SettingsPcmcia::~SettingsPcmcia()
+{
+    pcmcia_usb_card_pending = -1;
 }
 
 int

@@ -1324,7 +1324,7 @@ device_is_valid(const device_t *device, int mch)
         /* A PCI USB card brings a USB bus to a board without one, and so
            does a CardBus USB card in a PC Card socket. */
         if (!ret && (device->flags & DEVICE_USB))
-            ret = usb_card_has_bus(mch) || pcmcia_usb_card_set();
+            ret = usb_card_has_bus(mch) || pcmcia_usb_bus_offered();
     }
 
     return ret;

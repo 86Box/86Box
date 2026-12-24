@@ -529,6 +529,16 @@ pcmcia_usb_card_set(void)
     return 0;
 }
 
+/* The Settings dialog's choice while it is open: 1 or 0 for a USB card in
+   one of its sockets or none, -1 when it is closed. */
+int pcmcia_usb_card_pending = -1;
+
+int
+pcmcia_usb_bus_offered(void)
+{
+    return (pcmcia_usb_card_pending >= 0) ? pcmcia_usb_card_pending : pcmcia_usb_card_set();
+}
+
 int
 pcmcia_card_is_network(int card)
 {

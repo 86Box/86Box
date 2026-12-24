@@ -206,6 +206,7 @@ SettingsOtherPeripherals::SettingsOtherPeripherals(QWidget *parent)
     /* The PC Card controller and its sockets, a tab of its own. */
     pcmcia = new SettingsPcmcia(this);
     ui->tabWidgetSound->addTab(pcmcia, QIcon(":/settings/qt/icons/pcmcia.ico"), tr("PCMCIA"));
+    connect(pcmcia, &SettingsPcmcia::usbBusChanged, this, &SettingsOtherPeripherals::usbBusChanged);
 
     /* Memory expansion cards: one shared set of four slots, fed from the
        ISA board list (isamem) on ISA machines and from the MCA board list
