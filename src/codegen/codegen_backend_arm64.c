@@ -2475,19 +2475,20 @@ _Static_assert(offsetof(codegen_link_slot_t, set) == 86 && offsetof(codegen_link
   X1 = the slot, W2 = cs + pc and X4 = pc | cs << 32. If an entry of the
   slot's set holds that key, it becomes the set's most recently used, its
   record and the slot's trade places, and the routine goes on with its
-  checks on the slot as if the slot had matched. Otherwise, the block's own
-  epilogue, as for any miss.
+  checks on the slot as if the slot had matched. Otherwise it goes on with
+  the record of codegen_link_targets, X1, if that has the key, or else with
+  the block's own epilogue, as for any miss.
 
   The new slot record is stored in pairs where the routine loads pairs, so
   each of the routine's loads reads from one store.*/
 static void
 build_link_set_routine(codeblock_t *block, int is_short)
 {
-    static const void *const set_globals[] = { codegen_link_sets, codegen_link_set_mtf };
+    static const void *const set_globals[] = { codegen_link_sets, codegen_link_set_mtf, codegen_link_targets };
     uint8_t                 *start_data;
     uint32_t                *no_set;
     uint32_t                *no_entry;
-    uint8_t                 *miss_dest;
+    uint32_t                *no_target;
     uint8_t                 *rout;
 
     codegen_alloc(block, BLOCK_MAX - 4);
@@ -2571,7 +2572,22 @@ build_link_set_routine(codeblock_t *block, int is_short)
     host_arm64_MOVX_REG(block, REG_X1, REG_X0, 0);
     host_arm64_B(block, link_set_return[is_short]);
 
-    miss_dest = &block_write_data[block_pos];
+    /*X1 = the target's record in codegen_link_targets, X15 = its entry*/
+    host_arm64_short_branch_set_offset(no_set, &block_write_data[block_pos]);
+    host_arm64_short_branch_set_offset(no_entry, &block_write_data[block_pos]);
+    link_addr_exact(block, REG_X5, codegen_link_targets);
+    host_arm64_UBFX(block, REG_W3, REG_W2, 12, 12);
+    host_arm64_EOR_REG(block, REG_W3, REG_W3, REG_W2, 0);
+    host_arm64_AND_IMM(block, REG_W3, REG_W3, CODEGEN_LINK_TARGETS - 1);
+    host_arm64_MOVZ_IMM(block, REG_W6, sizeof(codegen_link_slot_t));
+    host_arm64_MUL_W(block, REG_W3, REG_W3, REG_W6);
+    host_arm64_ADDX_REG_UXTW(block, REG_X1, REG_X5, REG_W3);
+    host_arm64_LDP_IMM_X(block, REG_X6, REG_X15, REG_X1, LINK_SLOT(exit_pc));
+    host_arm64_CMPX_REG(block, REG_X6, REG_X4);
+    no_target = host_arm64_BNE_SHORT_(block);
+    host_arm64_B(block, link_set_return[is_short]);
+
+    host_arm64_short_branch_set_offset(no_target, &block_write_data[block_pos]);
     host_arm64_B(block, codegen_link_miss_rout);
 
     if (link_pool_nr)
@@ -2579,8 +2595,6 @@ build_link_set_routine(codeblock_t *block, int is_short)
 
     if (block_write_data != start_data)
         fatal("build_link_set_routine - routine does not fit in one allocator block\n");
-    host_arm64_short_branch_set_offset(no_set, miss_dest);
-    host_arm64_short_branch_set_offset(no_entry, miss_dest);
     host_arm64_branch_set_offset(link_set_branch[is_short], rout);
 }
 #    endif
