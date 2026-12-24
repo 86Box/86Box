@@ -27,6 +27,7 @@
 #include <86box/device.h>
 #include <86box/gameport.h>
 #include <86box/io.h>
+#include <86box/machine.h>
 #include <86box/mem.h>
 #include <86box/pic.h>
 #include <86box/plat_unused.h>
@@ -131,6 +132,7 @@ typedef struct pc98_86_t {
     rom_t      *bios;
     int         has_rom;
     int         enabled;
+    int         xe10_pcm_opna_conflict;
 
     uint8_t *adpcm_rom;
 
@@ -517,12 +519,21 @@ pc98_86_joystick_alias_out(uint16_t port, uint8_t val, void *priv)
     }
 }
 
+static int
+pc98_86_opna_enabled(const pc98_86_t *dev)
+{
+    /* On a measured Xe10 the add-in board at 188h stops answering while
+     * the built-in PCM decoder owns A460h. Leave its OPNA state intact so
+     * it can answer again when the decoder is disabled. */
+    return dev->enabled && !(dev->xe10_pcm_opna_conflict && pc98_pcm_internal_claims_port(0xa460u));
+}
+
 static uint8_t
 pc98_86_opna_in(uint16_t port, void *priv)
 {
     pc98_86_t     *dev   = (pc98_86_t *) priv;
     uint8_t        val   = 0xFF;
-    if (!dev->enabled)
+    if (!pc98_86_opna_enabled(dev))
         return 0xffu;
     const uint32_t index = (uint32_t) ((port - dev->base) >> 1);
     if (port & 1u)
@@ -551,7 +562,7 @@ pc98_86_opna_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_86_t     *dev   = (pc98_86_t *) priv;
     const uint32_t index = (uint32_t) ((port - dev->base) >> 1);
-    if (!dev->enabled)
+    if (!pc98_86_opna_enabled(dev))
         return;
     if (port & 1u)
         return;
@@ -864,6 +875,8 @@ pc98_86_init(const device_t *info)
 
     /* A-Mate onboard sound uses 188h and INT5. */
     dev->base    = (!onboard && device_get_config_int("base")) ? 0x0288u : 0x0188u;
+    dev->xe10_pcm_opna_conflict = !onboard && dev->base == 0x0188u &&
+                                  !strcmp(machine_get_internal_name(), "pc9821xe10");
     dev->irq_sel = onboard ? 0 : (device_get_config_int("irq") & 3);
     dev->irq     = pc98_86_int_irq[dev->irq_sel];
     dev->opn     = pc98_opn_create(PC98_OPN_YM2608, PC98_86_CLOCK, pc98_86_fm_irq,
