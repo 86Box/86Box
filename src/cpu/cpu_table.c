@@ -2940,7 +2940,7 @@ const cpu_family_t cpu_families[] = {
                 .atclk_div          = 10
             },
             {
-                .name               = "100 (40 MHz bus, OC)",
+                .name               = "100",
                 .cpu_type           = CPU_P24T,
                 .fpus               = fpus_internal,
                 .rspeed             = 100000000,
@@ -2949,7 +2949,7 @@ const cpu_family_t cpu_families[] = {
                 .edx_reset          = 0x1532,
                 .cpuid_model        = 0x1532,
                 .cyrix_id           = 0x0000,
-                .cpu_flags          = CPU_SUPPORTS_DYNAREC | CPU_REQUIRES_DYNAREC,
+                .cpu_flags          = CPU_SUPPORTS_DYNAREC | CPU_REQUIRES_DYNAREC | CPU_OVERCLOCK,
                 .mem_read_cycles    = 15,
                 .mem_write_cycles   = 15,
                 .cache_read_cycles  = 8,
@@ -2957,7 +2957,7 @@ const cpu_family_t cpu_families[] = {
                 .atclk_div          = 12
             },
             {
-                .name               = "125 (50 MHz bus, experimental OC)",
+                .name               = "125",
                 .cpu_type           = CPU_P24T,
                 .fpus               = fpus_internal,
                 .rspeed             = 125000000,
@@ -2966,7 +2966,7 @@ const cpu_family_t cpu_families[] = {
                 .edx_reset          = 0x1532,
                 .cpuid_model        = 0x1532,
                 .cyrix_id           = 0x0000,
-                .cpu_flags          = CPU_SUPPORTS_DYNAREC | CPU_REQUIRES_DYNAREC,
+                .cpu_flags          = CPU_SUPPORTS_DYNAREC | CPU_REQUIRES_DYNAREC | CPU_OVERCLOCK,
                 .mem_read_cycles    = 15,
                 .mem_write_cycles   = 15,
                 .cache_read_cycles  = 8,
@@ -3504,6 +3504,23 @@ const cpu_family_t cpu_families[] = {
                 .cache_read_cycles  = 12,
                 .cache_write_cycles = 12,
                 .atclk_div          = 20
+            },
+            { /* Experimental overclock: 50 MHz x 4. P100 is an approximate emulation label. */
+                .name               = "200 (P100)",
+                .cpu_type           = CPU_ENH_Am486DX,
+                .fpus               = fpus_internal,
+                .rspeed             = 200000000,
+                .multi              = 4.0,
+                .voltage            = 3450,
+                .edx_reset          = 0x4e0,
+                .cpuid_model        = 0x4e0,
+                .cyrix_id           = 0,
+                .cpu_flags          = CPU_SUPPORTS_DYNAREC | CPU_OVERCLOCK,
+                .mem_read_cycles    = 36,
+                .mem_write_cycles   = 36,
+                .cache_read_cycles  = 12,
+                .cache_write_cycles = 12,
+                .atclk_div          = 24
             },
             { .name = "", 0 }
         }

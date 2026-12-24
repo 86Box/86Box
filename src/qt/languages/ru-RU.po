@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-23 14:36+0000\n"
-"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
+"PO-Revision-Date: 2026-12-24 05:56+0000\n"
+"Last-Translator: lcpmd <sandstormtt@icloud.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -478,10 +478,10 @@ msgid "Mount &folder…"
 msgstr "Смонтировать &папку…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Смонтировать папку (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Смонтировать папку (только &UDF)…"
 
 msgid "Preferences"
 msgstr "Параметры"
@@ -799,13 +799,13 @@ msgid "Program"
 msgstr ""
 
 msgid "Stereo"
-msgstr ""
+msgstr "Стерео"
 
 msgid "Stereo Sound Module"
 msgstr ""
 
 msgid "&Add"
-msgstr ""
+msgstr "&Добавить"
 
 msgid "Audio file"
 msgstr ""
@@ -947,7 +947,7 @@ msgid "Add &existing…"
 msgstr "&Выбрать…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "&Добавить…"
 
 msgid "&Remove"
 msgstr "&Удалить"
@@ -971,10 +971,10 @@ msgid "Onboard %1"
 msgstr ""
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Встроенный контроллер"
 
 msgid "No controller"
-msgstr ""
+msgstr "Нет контроллера"
 
 msgid "Size"
 msgstr "Размер"
@@ -6436,7 +6436,7 @@ msgid "Hardware Monitor"
 msgstr ""
 
 msgid "Generic"
-msgstr ""
+msgstr "Стандартный"
 
 msgid "RS-MIDI Sound Module"
 msgstr ""
