@@ -1131,7 +1131,8 @@ pc98_init(const device_t *info)
      * 21h), sets E0102h = 1 and tests 512 KiB of linear VRAM at F00000h
      * (F800:1416, EXTENDED GVRAM ERROR if absent), and its BIOS switches to
      * 256 colours itself (bank 6 offsets 6231h and 7D4Fh, BDA 054Dh bit 7). */
-    d->core.has_pegc = pc98_has(d->core.model, PC98_FEAT_PEGC);
+    d->core.has_pegc        = pc98_has(d->core.model, PC98_FEAT_PEGC);
+    d->core.has_pegc_planar = pc98_has(d->core.model, PC98_FEAT_PEGC_PLANAR);
 
     d->odd_line_level = (uint16_t) ((machine_get_config_int("odd_line_brightness") * 256) / 100);
     if (device_get_config_int("linear_line_doubling")) {
