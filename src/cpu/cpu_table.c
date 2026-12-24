@@ -3471,6 +3471,23 @@ const cpu_family_t cpu_families[] = {
                 .cache_write_cycles = 12,
                 .atclk_div          = 20
             },
+            { /* Experimental overclock: 50 MHz x 4. P100 is an approximate emulation label. */
+                .name               = "200 (P100)",
+                .cpu_type           = CPU_ENH_Am486DX,
+                .fpus               = fpus_internal,
+                .rspeed             = 200000000,
+                .multi              = 4.0,
+                .voltage            = 3450,
+                .edx_reset          = 0x4e0,
+                .cpuid_model        = 0x4e0,
+                .cyrix_id           = 0,
+                .cpu_flags          = CPU_SUPPORTS_DYNAREC,
+                .mem_read_cycles    = 36,
+                .mem_write_cycles   = 36,
+                .cache_read_cycles  = 12,
+                .cache_write_cycles = 12,
+                .atclk_div          = 24
+            },
             { .name = "", 0 }
         }
     },
