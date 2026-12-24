@@ -802,7 +802,7 @@ test_bank_readback(void)
     check_bank(0x25, "readback fallback");
 }
 
-/* Vision964/968 use CR6A bits 6-0. Vision864/868 and the Trios use bits 5-0;
+/* Visionx64/x68 use CR6A bits 6-0. The Trios use bits 5-0;
    a bit outside that field does not take priority over the old bank fields. */
 static void
 test_bank_masks(void)
@@ -812,7 +812,7 @@ test_bank_masks(void)
     if (cur_chip->chip < S3_VISION964)
         return;
 
-    wide = (cur_chip->chip == S3_VISION964) || (cur_chip->chip == S3_VISION968);
+    wide = (cur_chip->chip == S3_VISION864) || (cur_chip->chip == S3_VISION868) || (cur_chip->chip == S3_VISION964) || (cur_chip->chip == S3_VISION968);
     bank_setup(0);
     crtc_w(0x35, 0x05);
     crtc_w(0x51, 0x00);

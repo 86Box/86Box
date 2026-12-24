@@ -689,7 +689,7 @@ cs423x_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
     const int denom    = (cap_rate > 0) ? cap_rate : SOUND_FREQ;
     int rate = 0;
     if (cs423x->ad1848.regs[9] & 0x02)
-        rate = cs423x->ad1848.freq;
+        rate = (cs423x->ad1848.rec_freq > 0) ? cs423x->ad1848.rec_freq : cs423x->ad1848.freq;
     else
         rate = cs423x->sb->dsp.sb_freq;
 

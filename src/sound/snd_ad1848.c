@@ -282,41 +282,64 @@ ad1848_get_default_rec_freq(ad1848_t *ad1848)
     return freq;
 }
 
+/* CS4236B+ independent sample rate select (X12 capture, X13 playback). */
+static double
+ad1848_cs4236b_freq(uint8_t sel)
+{
+    double freq = 16934400.0;
+
+    switch (sel) {
+        default:
+            freq /= 16.0 * MAX(sel, 21);
+            break;
+        case 1:
+            freq /= 353.0;
+            break;
+        case 2:
+            freq /= 529.0;
+            break;
+        case 3:
+            freq /= 617.0;
+            break;
+        case 4:
+            freq /= 1058.0;
+            break;
+        case 5:
+            freq /= 1764.0;
+            break;
+        case 6:
+            freq /= 2117.0;
+            break;
+        case 7:
+            freq /= 2558.0;
+            break;
+    }
+
+    return freq;
+}
+
+/* Timer period for capture: its own rate on an InterWave in Mode 3 and on a
+   CS4236B+ with independent sample rates enabled, else the playback rate's. */
+static uint64_t
+ad1848_rec_latch(const ad1848_t *ad1848)
+{
+    if (ad1848->iw_mode3 || ((ad1848->type >= AD1848_TYPE_CS4232) && (ad1848->xregs[11] & 0x20)))
+        return ad1848->rec_timer_latch;
+
+    return ad1848->timer_latch;
+}
+
 static void
 ad1848_updatefreq(ad1848_t *ad1848)
 {
     double  freq;
-    double  rec_freq = 0; /* InterWave Mode3 record frequency */
+    double  rec_freq = 0; /* separate capture rate, 0 when capture follows playback */
 
     if (ad1848->type >= AD1848_TYPE_CS4232) {
         if (ad1848->xregs[11] & 0x20) { /* CS4236B+ only */
-            freq = 16934400.0;
-            switch (ad1848->xregs[13]) {
-                default:
-                    freq /= 16.0 * MAX(ad1848->xregs[13], 21);
-                    break;
-                case 1:
-                    freq /= 353.0;
-                    break;
-                case 2:
-                    freq /= 529.0;
-                    break;
-                case 3:
-                    freq /= 617.0;
-                    break;
-                case 4:
-                    freq /= 1058.0;
-                    break;
-                case 5:
-                    freq /= 1764.0;
-                    break;
-                case 6:
-                    freq /= 2117.0;
-                    break;
-                case 7:
-                    freq /= 2558.0;
-                    break;
-            }
+            freq = ad1848_cs4236b_freq(ad1848->xregs[13]);
+            /* X12 sets the capture rate on its own; its dividers stop at 192. */
+            rec_freq = ad1848_cs4236b_freq(MIN(ad1848->xregs[12], 192));
 
             recalc_ad1848_filter(freq, ad1848);
             ad1848_log("AD1848: Frequency %f through CS4236B+ path\n", freq);
@@ -356,10 +379,8 @@ ad1848_updatefreq(ad1848_t *ad1848)
 
     ad1848->freq        = (int) trunc(freq);
     ad1848->timer_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) ad1848->freq));
-    if (ad1848->type == AD1848_TYPE_INTERWAVE && ad1848->iw_mode3) {
-        ad1848->rec_freq        = (int) trunc(rec_freq);
-        ad1848->rec_timer_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) ad1848->rec_freq));
-    }
+    ad1848->rec_freq        = (int) trunc(rec_freq);
+    ad1848->rec_timer_latch = ad1848->rec_freq ? (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) ad1848->rec_freq)) : 0;
 
     /* Drivers set the rate before they start playback, so that the source
        runs at it from the first sample on. */
@@ -530,17 +551,10 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
                         ad1848->adpcm_step_index[0] = ad1848->adpcm_step_index[1] = 0;
                         ad1848->rec_dma_ff = 0;
                         memset(ad1848->record_buffer, 0, sizeof(ad1848->record_buffer));
-                        if (!ad1848->iw_mode3) {
-                            if (ad1848->timer_latch)
-                                timer_set_delay_u64(&ad1848->rec_timer_count, ad1848->timer_latch);
-                            else
-                                timer_set_delay_u64(&ad1848->rec_timer_count, TIMER_USEC);
-                        } else {
-                            if (ad1848->rec_timer_latch)
-                                timer_set_delay_u64(&ad1848->rec_timer_count, ad1848->rec_timer_latch);
-                            else
-                                timer_set_delay_u64(&ad1848->rec_timer_count, TIMER_USEC);
-                        }
+                        if (ad1848_rec_latch(ad1848))
+                            timer_set_delay_u64(&ad1848->rec_timer_count, ad1848_rec_latch(ad1848));
+                        else
+                            timer_set_delay_u64(&ad1848->rec_timer_count, TIMER_USEC);
                     }
                     ad1848->rec_enable = ((val & 0x82) == 0x02);
                     if (!ad1848->enable) {
@@ -696,8 +710,7 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
                                 }
                                 break;
 
-                            case 11:
-                            case 13:
+                            case 11 ... 13:
                                 updatefreq = 1;
                                 break;
 
@@ -830,7 +843,7 @@ void
 ad1848_speed_changed(ad1848_t *ad1848)
 {
     ad1848->timer_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) ad1848->freq));
-    if (ad1848->type == AD1848_TYPE_INTERWAVE && ad1848->iw_mode3)
+    if (ad1848->rec_freq)
         ad1848->rec_timer_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) ad1848->rec_freq));
 }
 
@@ -1000,17 +1013,10 @@ ad1848_input_poll(void *priv)
     uint8_t channel    = fullduplex ? ad1848->dma2 : ad1848->dma;
     uint8_t rec_format = mode2_en ? (ad1848->regs[28] & ad1848->fmt_mask) : (ad1848->regs[8] & ad1848->fmt_mask);
 
-    if (!ad1848->iw_mode3) {
-        if (ad1848->timer_latch)
-            timer_advance_u64(&ad1848->rec_timer_count, ad1848->timer_latch);
-        else
-            timer_advance_u64(&ad1848->rec_timer_count, TIMER_USEC * 1000);
-    } else {
-        if (ad1848->rec_timer_latch)
-            timer_advance_u64(&ad1848->rec_timer_count, ad1848->rec_timer_latch);
-        else
-            timer_advance_u64(&ad1848->rec_timer_count, TIMER_USEC * 1000);
-    }
+    if (ad1848_rec_latch(ad1848))
+        timer_advance_u64(&ad1848->rec_timer_count, ad1848_rec_latch(ad1848));
+    else
+        timer_advance_u64(&ad1848->rec_timer_count, TIMER_USEC * 1000);
 
     if (ad1848->rec_enable) {
         const int diff = (int) (int16_t) (ad1848->record_pos_write_mic - ad1848->record_pos_read);

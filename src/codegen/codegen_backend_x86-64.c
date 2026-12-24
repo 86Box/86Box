@@ -2207,6 +2207,8 @@ build_link_routine(codeblock_t *block, int is_short)
     void    *xlat_2_done;
     void    *miss_dest;
     int32_t *key_miss[2];
+    int32_t *no_set;
+    int32_t *no_entry;
     void    *key_done;
 
     /*Start in a fresh chunk, so the hit path has no chunk-linking jumps*/
@@ -2301,19 +2303,21 @@ build_link_routine(codeblock_t *block, int is_short)
         rx_rm(block, 0, 0, 0x89, REG_R9, REG_RBP, rx_state(&cpu_state.link_short));
     }
 
-    /*The TSC. If it moved, update_tsc() ran inside the block and the C loop
-      does the rest of that arithmetic. R10 = new tsc, R14D = cycles*/
-    lx_abs(block, 0, 1, 0x8b, REG_R10, &tsc);
-    if (!is_short) {
-        lx_abs(block, 0, 1, 0x3b, REG_R10, &tsc_old);
-        miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
-    }
+    /*The TSC. Where it moved, update_tsc() ran inside the block and counted
+      a part of these cycles: the new value is still tsc_old plus all of
+      them, and as in the C loop there must be some left to count. R10 = new
+      tsc, R14D = cycles*/
+    lx_abs(block, 0, 1, 0x8b, REG_R10, is_short ? &tsc : &tsc_old);
     rx_rm(block, 0, 0, 0x8b, REG_R14, REG_RBP, rx_state(&cpu_state._cycles));
     lx_abs(block, 0, 0, 0x8b, REG_R9, &cycles_old);
     rx_rr(block, 0, 0, 0x29, REG_R14, REG_R9); /*SUB R9D, R14D*/
     rx_rr(block, 0, 0, 0x85, REG_R9, REG_R9);
     miss[nr_miss++] = rx_jcc(block, LX_CC_LE);
     rx_rr(block, 0, 1, 0x01, REG_R9, REG_R10); /*ADD R10, R9: R9 is positive and zero-extended*/
+    if (!is_short) {
+        lx_abs(block, 0, 1, 0x3b, REG_R10, &tsc);
+        miss[nr_miss++] = rx_jcc(block, LX_CC_LE);
+    }
     /*No timer due at the new TSC*/
     lx_abs(block, 0, 1, 0x8b, REG_R9, &timer_target);
     rx_rr(block, 0, 1, 0x29, REG_R10, REG_R9); /*SUB R9, R10*/
@@ -2526,7 +2530,9 @@ build_link_routine(codeblock_t *block, int is_short)
     /*Key mismatch, with ECX = pc and EDX = the CS base: if an entry of the
       slot's set holds the key, it becomes the set's most recently used, its
       record and the slot's trade places, and the checks go on with the slot
-      as if its key had matched. Otherwise a miss, before any store.
+      as if its key had matched. Otherwise they go on with the record of
+      codegen_link_targets, RBX, if that has the key; else a miss, before any
+      store.
 
       The slot's site is its offset / 104, which is exact, so (offset / 4)
       times the inverse of 13 is 2 * site. The records are copied as words at
@@ -2550,7 +2556,7 @@ build_link_routine(codeblock_t *block, int is_short)
     rx_rr(block, 0, 0, 0x89, REG_R9, REG_R10); /*MOV R10D, R9D*/
     rx_alu_ri(block, 0, 5, REG_R10, 1);
     rx_alu_ri(block, 0, 7, REG_R10, CODEGEN_LINK_SETS - 2);
-    miss[nr_miss++] = rx_jcc(block, RX_CC_A);
+    no_set = rx_jcc(block, RX_CC_A);
     /*RDI = the set*/
     rx_mov_ri(block, REG_R10, sizeof(codegen_link_set_t));
     rx_rr(block, 0, 0, 0x0faf, REG_R9, REG_R10); /*IMUL R9D, R10D*/
@@ -2568,7 +2574,7 @@ build_link_routine(codeblock_t *block, int is_short)
     rx_rm(block, 0, 1, 0x3b, REG_R8, REG_RDI, LINK_SET_E(2) + LINK_SLOT(exit_pc));
     rx_rr(block, 0, 0, 0x0f44, REG_RCX, REG_R14); /*CMOVE ECX, R14D*/
     rx_alu_ri(block, 0, 7, REG_RCX, 3);
-    miss[nr_miss++] = rx_jcc(block, RX_CC_Z);
+    no_entry = rx_jcc(block, RX_CC_Z);
     /*order = codegen_link_set_mtf[order][ECX]*/
     rx_rm(block, 0, 0, 0x0fb6, REG_RDX, REG_RDI, offsetof(codegen_link_set_t, order));
     rx_shift_ri(block, 4, REG_RDX, 2);
@@ -2596,6 +2602,22 @@ build_link_routine(codeblock_t *block, int is_short)
             rx_rm(block, 0, 1, 0x89, slot_regs[c], REG_R12, LINK_SET_E(0) + k + c * 8);
     }
     rx_rr(block, 0, 1, 0x89, REG_RBX, REG_RAX); /*MOV RAX, RBX*/
+    rx_patch(rx_jmp(block), key_done);
+
+    /*R9 = the target's record in codegen_link_targets*/
+    rx_patch(no_set, rx_here());
+    rx_patch(no_entry, rx_here());
+    rx_rr(block, 0, 0, 0x89, REG_RSI, REG_R9); /*MOV R9D, ESI*/
+    rx_shift_ri(block, 5, REG_R9, 12);
+    rx_rr(block, 0, 0, 0x31, REG_RSI, REG_R9); /*XOR R9D, ESI*/
+    rx_alu_ri(block, 0, 4, REG_R9, CODEGEN_LINK_TARGETS - 1);
+    rx_mov_ri(block, REG_R10, sizeof(codegen_link_slot_t));
+    rx_rr(block, 0, 0, 0x0faf, REG_R9, REG_R10); /*IMUL R9D, R10D*/
+    rx_mov_ri64(block, REG_R11, (uint64_t) (uintptr_t) codegen_link_targets);
+    rx_rr(block, 0, 1, 0x01, REG_R11, REG_R9); /*ADD R9, R11*/
+    rx_rm(block, 0, 1, 0x3b, REG_R8, REG_R9, LINK_SLOT(exit_pc));
+    miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
+    rx_rr(block, 0, 1, 0x89, REG_R9, REG_RBX); /*MOV RBX, R9*/
     rx_patch(rx_jmp(block), key_done);
 
     if (nr_miss > LINK_MAX_MISS)

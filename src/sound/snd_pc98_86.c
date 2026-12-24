@@ -517,12 +517,23 @@ pc98_86_joystick_alias_out(uint16_t port, uint8_t val, void *priv)
     }
 }
 
+static int
+pc98_86_opna_enabled(const pc98_86_t *dev)
+{
+    /* A460h bit 1 cuts the OPNA's ports off. With its built-in sound on, the
+     * Xe10's firmware sets it by writing 73h to A460h, and a real one then
+     * reads FFh from the board's ports; that the bit is the cause is inferred.
+     * The chip runs on: FM and SSG play at the same level on a real Xe10 with
+     * the bit set. The timers and the interrupt are assumed to do the same. */
+    return dev->enabled && !(dev->id_mask & 2u);
+}
+
 static uint8_t
 pc98_86_opna_in(uint16_t port, void *priv)
 {
     pc98_86_t     *dev   = (pc98_86_t *) priv;
     uint8_t        val   = 0xFF;
-    if (!dev->enabled)
+    if (!pc98_86_opna_enabled(dev))
         return 0xffu;
     const uint32_t index = (uint32_t) ((port - dev->base) >> 1);
     if (port & 1u)
@@ -551,7 +562,7 @@ pc98_86_opna_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_86_t     *dev   = (pc98_86_t *) priv;
     const uint32_t index = (uint32_t) ((port - dev->base) >> 1);
-    if (!dev->enabled)
+    if (!pc98_86_opna_enabled(dev))
         return;
     if (port & 1u)
         return;
@@ -629,8 +640,6 @@ pc98_86_pcm_out(uint16_t port, uint8_t val, void *priv)
         case 0xa460u:
             if ((dev->id_mask ^ val) & 1u)
                 pc98_opn_set_extended(dev->opn, val & 1u);
-            if ((dev->id_mask ^ val) & 2u)
-                pc98_opn_set_output_enabled(dev->opn, !(val & 2u));
             dev->id_mask = (uint8_t) (val & 3u);
             break;
 

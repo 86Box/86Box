@@ -943,6 +943,12 @@ joystick_get_axis(int joystick_nr, int mapping, int absent)
 {
     if (mapping == JOY_MAP_NONE)
         return absent;
+    if (mapping == JOY_MAP_TRIGGERS) {
+        int value = absent;
+
+        joystick_get_host_triggers(&plat_joystick_state[joystick_nr], &value);
+        return value;
+    }
     if ((mapping & (POV_X | POV_Y)) && ((mapping & 3) >= plat_joystick_state[joystick_nr].nr_povs))
         return absent;
 
@@ -972,6 +978,10 @@ joystick_process(uint8_t gp)
         return;
 
     for (int js = 0; js < joystick_get_max_joysticks(joystick_type[gp]); js++) {
+        /* Slots driven by the automation virtual joystick keep their own state. */
+        if (joystick_state[gp][js].automation_present)
+            continue;
+
         /* A host joystick named in the configuration but not connected has
            no device in its slot, so it reads as no joystick at all: its slot
            would give POV 0, which is the hat held up. */

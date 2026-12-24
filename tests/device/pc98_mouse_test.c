@@ -35,6 +35,14 @@ fatal(const char *fmt, ...)
     abort();
 }
 
+/* Keep the host clock deterministic and independent of the emulated timers. */
+uint64_t
+plat_get_ns(void)
+{
+    static uint64_t host_us;
+    return ++host_us * 1000;
+}
+
 /* This fixture drives host events and device ticks on the same thread. */
 int
 thread_wait_mutex(UNUSED(mutex_t *mutex))

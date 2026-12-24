@@ -1335,7 +1335,7 @@ msgstr ""
 msgid "PC Card bridge:"
 msgstr ""
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
 
 msgid "Network:"
@@ -2582,6 +2582,9 @@ msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in 
 msgstr ""
 
 msgid "Device"
+msgstr ""
+
+msgid "Triggers (combined)"
 msgstr ""
 
 msgid "%1 (X axis)"
