@@ -1382,6 +1382,77 @@ machine_at_ap53_init(const machine_t *model)
     return ret;
 }
 
+static const device_config_t s1562s_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "s1562s",
+        .bios           = {
+            {
+                .name          = "AwardBIOS v4.51PG - Revision 3.02",
+                .internal_name = "s1562s",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .size          = 131072,
+                .files         = { "roms/machines/s1562s/s56aw302.bin", "" }
+            },
+            {
+                .name          = "AwardBIOS v4.51PG - Revision 2.22",
+                .internal_name = "s1562s_222",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .size          = 131072,
+                .files         = { "roms/machines/s1562s/tomcat15.bin", "" }
+            },
+            { .files_no = 0 }
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t s1562s_device = {
+    .name          = "Tyan Tomcat I (S1562S)",
+    .internal_name = "s1562s",
+    .config        = s1562s_config
+};
+
+int
+machine_at_s1562s_init(const machine_t *model)
+{
+    if (!device_available(model->device))
+        return 0;
+
+    device_context(model->device);
+    const char *fn = device_get_bios_file(model->device, device_get_config_bios("bios"), 0);
+    int ret = bios_load_linear(fn, 0x000e0000, 131072, 0);
+    device_context_restore();
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    /* Award assigns devices 14h through 11h to PIRQ A through D. */
+    pci_register_slot(0x14, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x13, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x12, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x11, PCI_CARD_NORMAL,      4, 1, 2, 3);
+
+    device_add(&i430hx_device);
+    device_add(&piix3_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+    device_add_params(&fdc37c6xx_device, (void *) FDC37C665);
+    device_add(&intel_flash_bxt_device);
+
+    return ret;
+}
+
 int
 machine_at_8500tuc_init(const machine_t *model)
 {

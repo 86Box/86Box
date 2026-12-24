@@ -1251,8 +1251,10 @@ extern int             machine_at_ap53_init(const machine_t *);
 extern int             machine_at_8500tuc_init(const machine_t *);
 #ifdef EMU_DEVICE_H
 extern const device_t  d943_device;
+extern const device_t  s1562s_device;
 #endif
 extern int             machine_at_d943_init(const machine_t *);
+extern int             machine_at_s1562s_init(const machine_t *);
 extern int             machine_at_op47_init(const machine_t *);
 
 /* i430VX */
