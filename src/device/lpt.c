@@ -1088,6 +1088,12 @@ lpt_irq(void *priv, const int raise)
 {
     lpt_t *dev = (lpt_t *) priv;
 
+    /* The ECP service interrupt shares this line. Don't let a device's nAck pulse
+       take it down before the CPU gets to see it. */
+    if (dev->ecp && ((dev->ecr & 0xc0) == 0x40) && !(dev->ecr & 0x04) &&
+        ((dev->fifo_stat | dev->dma_stat) & 0x04))
+        return;
+
     if (dev->enable_irq) {
         if (dev->irq != 0xff) {
             if (dev->ext || dev->epp) {
