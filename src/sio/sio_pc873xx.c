@@ -54,12 +54,8 @@ lpt_handler(pc873xx_t *dev)
     int      temp;
     uint16_t lpt_port = LPT1_ADDR;
     uint8_t  lpt_irq = LPT2_IRQ;
-    uint8_t  lpt_dma = ((dev->regs[0x18] & 0x06) >> 1);
 
     lpt_port_remove(dev->lpt);
-
-    if (lpt_dma == 0x00)
-        lpt_dma = 0xff;
 
     temp  = dev->regs[0x01] & 0x03;
 
@@ -89,10 +85,9 @@ lpt_handler(pc873xx_t *dev)
     lpt_set_ext(dev->lpt, !!(dev->regs[0x02] & 0x80));
 
     if (dev->is_332) {
+        /* The ECP DMA channel is up to the board, there's no register for it. */
         lpt_set_epp(dev->lpt, !!(dev->regs[0x04] & 0x01));
         lpt_set_ecp(dev->lpt, !!(dev->regs[0x04] & 0x04));
-
-        lpt_port_dma(dev->lpt, lpt_dma);
     }
 
     if (lpt_port)

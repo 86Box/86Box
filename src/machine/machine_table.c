@@ -3831,7 +3831,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_SASI,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_MOUSE | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_SASI,
         .ram       = {
             .min  = 64, /* Mindset DOS 2.11 can't boot with 32KB of RAM */
             .max  = 512, /* Schematics decode 00000h-7FFFFh and BIOS v1.07 probes up to 512 KB;
@@ -29662,6 +29662,8 @@ machine_has_jumpered_ecp_dma(int m, int dma)
 {
     if (dma == DMA_ANY)
         return !!(machines[m].jumpered_ecp_dma & MACHINE_DMA_JUMPERS_MASK);
+    else if (dma & MACHINE_DMA_EXT_CONFIG) /* flag rather than a channel number */
+        return !!(machines[m].jumpered_ecp_dma & dma);
     else
         return !!(machines[m].jumpered_ecp_dma & (1 << dma));
 }

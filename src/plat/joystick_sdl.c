@@ -385,6 +385,12 @@ joystick_get_axis(int joystick_nr, int mapping, int absent)
 {
     if (mapping == JOY_MAP_NONE)
         return absent;
+    if (mapping == JOY_MAP_TRIGGERS) {
+        int value = absent;
+
+        joystick_get_host_triggers(&plat_joystick_state[joystick_nr], &value);
+        return value;
+    }
     if ((mapping & (POV_X | POV_Y)) && ((mapping & 3) >= plat_joystick_state[joystick_nr].nr_povs))
         return absent;
 
@@ -465,6 +471,10 @@ joystick_process(uint8_t gp)
     }
 
     for (int js = 0; js < joystick_get_max_joysticks(joystick_type[gp]); js++) {
+        /* Slots driven by the automation virtual joystick keep their own state. */
+        if (joystick_state[gp][js].automation_present)
+            continue;
+
         int plat_nr = joystick_state[gp][js].plat_joystick_nr;
 
         /* A configured host pad that is not open (gone since start, or never

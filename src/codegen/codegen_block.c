@@ -393,6 +393,8 @@ const uint8_t codegen_link_set_mtf[6][4] = {
 /*The least recently used entry of each order*/
 static const uint8_t link_set_lru[6] = { 2, 1, 2, 0, 1, 0 };
 
+codegen_link_slot_t codegen_link_targets[CODEGEN_LINK_TARGETS];
+
 uint16_t        codegen_link_site_set[BLOCK_SIZE * CODEGEN_LINK_SLOTS];
 static uint16_t link_set_free[CODEGEN_LINK_SETS];
 static int      link_set_free_nr;
@@ -401,6 +403,7 @@ static void
 link_sets_reset(void)
 {
     memset(codegen_link_site_set, 0, sizeof(codegen_link_site_set));
+    memset(codegen_link_targets, 0, sizeof(codegen_link_targets));
     link_set_free_nr = 0;
     for (int c = CODEGEN_LINK_SETS - 1; c > 0; c--)
         link_set_free[link_set_free_nr++] = c;
@@ -526,6 +529,9 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     uintptr_t           *xlat     = NULL;
     uintptr_t            xlat_val = 0;
     codegen_link_slot_t *slot;
+#    ifdef CODEGEN_BACKEND_HAS_LINK_SETS
+    bool                 other_target;
+#    endif
 
 #    if defined(__aarch64__) || defined(_M_ARM64)
     if (__atomic_load_n(&codegen_link_epoch[1], __ATOMIC_RELAXED)) {
@@ -565,7 +571,8 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
         slot->rammask == rammask && slot->xlat == xlat && slot->xlat_val == xlat_val)
         return;
 #    ifdef CODEGEN_BACKEND_HAS_LINK_SETS
-    if (slot->entry && ((slot->exit_pc != cpu_state.pc) || (slot->exit_cs != cs)))
+    other_target = slot->entry && ((slot->exit_pc != cpu_state.pc) || (slot->exit_cs != cs));
+    if (other_target)
         link_set_keep(slot);
 #    endif
 
@@ -591,6 +598,10 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     slot->page_mask  = block->page_mask;
     slot->dirty_mask = block->dirty_mask;
     slot->entry      = &block->data[BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET];
+#    ifdef CODEGEN_BACKEND_HAS_LINK_SETS
+    if (other_target)
+        codegen_link_targets[CODEGEN_LINK_TARGET(virt)] = *slot;
+#    endif
 }
 #else
 const int codegen_has_block_link = 0;
