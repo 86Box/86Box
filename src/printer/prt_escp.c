@@ -97,6 +97,7 @@ enum {
 #define COLOR_BLACK  7 << 5
 #define PAGE_CPI     10.0 /* standard 10 cpi */
 #define PAGE_LPI     6.0  /* standard 6 lpi */
+#define LEFT_EDGE    (1.0 / 36.0) /* first printable column (inch) */
 
 /* FreeType library handles - global so they can be shared. */
 FT_Library ft_lib = NULL;
@@ -590,6 +591,17 @@ update_font(escp_t *dev)
     }
 }
 
+/* The width of a column in the current pitch, for margins and tabs. In
+   proportional mode it is that of 10 cpi. */
+static double
+column_width(const escp_t *dev)
+{
+    if (dev->font_style & STYLE_PROP)
+        return 1.0 / PAGE_CPI;
+
+    return ((dev->hmi > 0.0) ? dev->hmi : (1.0 / dev->actual_cpi)) + dev->extra_intra_space;
+}
+
 /* Select a ASCII->Unicode mapping by CP number */
 static void
 init_codepage(escp_t *dev, uint16_t num)
@@ -602,7 +614,8 @@ init_codepage(escp_t *dev, uint16_t num)
 static void
 reset_settings(escp_t *dev)
 {
-    dev->top_margin = dev->left_margin = 1.0 / 36.0;
+    dev->top_margin           = 1.0 / 36.0;
+    dev->left_margin          = LEFT_EDGE;
     dev->right_margin         = dev->page_width;
     switch (dev->paper_size) {
         case PAPER_A4:
@@ -1498,11 +1511,11 @@ process_char(escp_t *dev, uint8_t ch)
     /* Collect horizontal tabs. */
     if (dev->esc_pending == 'D') {
         /* check if we're done... */
-        if ((ch == 0) || (dev->num_horizontal_tabs > 0 && dev->horizontal_tabs[dev->num_horizontal_tabs - 1] > (double) ch * (1.0 / dev->cpi))) {
+        if ((ch == 0) || (dev->num_horizontal_tabs > 0 && dev->horizontal_tabs[dev->num_horizontal_tabs - 1] > (double) ch * column_width(dev))) {
             dev->esc_pending = 0;
         } else {
             if (dev->num_horizontal_tabs < 32)
-                dev->horizontal_tabs[dev->num_horizontal_tabs++] = (double) ch * (1.0 / dev->cpi);
+                dev->horizontal_tabs[dev->num_horizontal_tabs++] = (double) ch * column_width(dev);
         }
         return 1;
     }
@@ -1774,7 +1787,7 @@ process_char(escp_t *dev, uint8_t ch)
                 break;
 
             case 'Q': /* set right margin */
-                dev->right_margin = ((double) dev->esc_parms[0] - 1.0) / dev->cpi;
+                dev->right_margin = LEFT_EDGE + (double) dev->esc_parms[0] * column_width(dev);
                 break;
 
             case 'R': /* select an intl character set */
@@ -1950,7 +1963,7 @@ process_char(escp_t *dev, uint8_t ch)
                 break;
 
             case 'l': /* set left margin */
-                dev->left_margin = ((double) dev->esc_parms[0] - 1.0) / dev->cpi;
+                dev->left_margin = LEFT_EDGE + (double) dev->esc_parms[0] * column_width(dev);
                 if (dev->curr_x < dev->left_margin)
                     dev->curr_x = dev->left_margin;
                 break;
@@ -2523,6 +2536,23 @@ handle_char(escp_t *dev, uint8_t ch)
         FT_Render_Glyph(dev->fontface->glyph, FT_RENDER_MODE_NORMAL);
     }
 
+    if (dev->font_style & STYLE_PROP)
+        x_advance = dev->fontface->glyph->advance.x / (dev->dpi * 64.0);
+    else {
+        if (dev->hmi < 0)
+            x_advance = 1.0 / dev->actual_cpi;
+        else
+            x_advance = dev->hmi;
+    }
+
+    x_advance += dev->extra_intra_space;
+
+    /* Only a character that does not fit starts a new line, as a full line may
+       be followed by its own line end. */
+    if ((dev->curr_x > (dev->left_margin + 0.0005)) &&
+        ((dev->curr_x + x_advance) > (dev->right_margin + 0.0005)))
+        line_feed(dev);
+
     pen_x = PIXX + fmax(0.0, dev->fontface->glyph->bitmap_left);
     pen_y = (uint16_t) (PIXY + fmax(0.0, -dev->fontface->glyph->bitmap_top + dev->fontface->size->metrics.ascender / 64));
 
@@ -2552,16 +2582,6 @@ handle_char(escp_t *dev, uint8_t ch)
 
     line_start = PIXX;
 
-    if (dev->font_style & STYLE_PROP)
-        x_advance = dev->fontface->glyph->advance.x / (dev->dpi * 64.0);
-    else {
-        if (dev->hmi < 0)
-            x_advance = 1.0 / dev->actual_cpi;
-        else
-            x_advance = dev->hmi;
-    }
-
-    x_advance += dev->extra_intra_space;
     dev->curr_x += x_advance;
 
     /* Line printing (underline etc.) */
@@ -2580,13 +2600,6 @@ handle_char(escp_t *dev, uint8_t ch)
 
         if (dev->font_score == SCORE_DOUBLE || dev->font_score == SCORE_DOUBLEBROKEN)
             draw_hline(dev, line_start, PIXX, line_y + 5, dev->font_score == SCORE_SINGLEBROKEN || dev->font_score == SCORE_DOUBLEBROKEN);
-    }
-
-    if ((dev->curr_x + x_advance) > dev->right_margin) {
-        dev->curr_x = dev->left_margin;
-        dev->curr_y += dev->linespacing;
-        if (dev->curr_y > dev->bottom_margin)
-            new_page(dev, 1, 0);
     }
 }
 
