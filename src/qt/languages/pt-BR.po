@@ -5255,8 +5255,11 @@ msgstr "Tempo limite de envio TCP"
 msgid "Card:"
 msgstr "Placa:"
 
-msgid "Hub:"
-msgstr "Hub:"
+msgid "Hub 1:"
+msgstr "Hub 1:"
+
+msgid "Hub 2:"
+msgstr "Hub 2:"
 
 msgid "Mass storage:"
 msgstr "Armazenamento em massa:"

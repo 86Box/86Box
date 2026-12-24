@@ -5428,7 +5428,10 @@ msgstr "Χρονικό όριο αποστολής TCP"
 msgid "Card:"
 msgstr "Κάρτα:"
 
-msgid "Hub:"
+msgid "Hub 1:"
+msgstr "Διανομέας:"
+
+msgid "Hub 2:"
 msgstr "Διανομέας:"
 
 msgid "Mass storage:"

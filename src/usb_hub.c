@@ -102,7 +102,7 @@ typedef struct usb_hub_t {
     usb_hub_port_t port[HUB_PORTS];
 } usb_hub_t;
 
-int usb_hub_type = 0;
+int usb_hub_type[USB_HUB_MAX] = { 0 };
 
 /* Device and configuration descriptors. The hub class fixes the class
    codes, the single Status Change endpoint (interrupt IN) and its bInterval
@@ -755,12 +755,12 @@ usb_hub_get_from_internal_name(const char *s)
     return 0;
 }
 
-/* Called on hard reset before any other USB device attaches, so the hub
-   takes a root port and later devices go to its ports once the root ports
-   are full. */
+/* Add the hubs before other USB devices, preserving their slot instances. */
 void
 usb_hub_reset(void)
 {
-    if (usb_hub_type != 0)
-        device_add(usb_hub_devices[usb_hub_type]);
+    for (int i = 0; i < USB_HUB_MAX; i++) {
+        if (usb_hub_type[i] != 0)
+            device_add_inst(usb_hub_devices[usb_hub_type[i]], i + 1);
+    }
 }

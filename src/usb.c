@@ -1863,6 +1863,7 @@ static usb_t *usb_hcs[USB_MAX_HC];
 
 static void ohci_port_attach(ohci_port_t *p, usb_dev_t *udev);
 static void ohci_port_detach(ohci_port_t *p);
+static int usb_hub_root_available(const usb_dev_t *udev, const void *port);
 
 /* Only a controller the chipset has wired up, that is one whose interrupt
    it routes, and has not turned off, takes devices. */
@@ -1887,7 +1888,7 @@ uhci_port_attach(uhci_t *hc, int i, usb_dev_t *udev)
 static int
 usb_attach_home(usb_dev_t *udev)
 {
-    if (udev->home_parent != NULL)
+    if ((udev->home_parent != NULL) && (udev->ops->n_ports == NULL))
         return udev->home_parent->ops->attach(udev->home_parent, udev);
 
     if (udev->home_port == NULL)
@@ -1898,14 +1899,16 @@ usb_attach_home(usb_dev_t *udev)
         ohci_t *oc = (usb_hcs[h] != NULL) ? usb_hcs[h]->ohci : NULL;
 
         for (int i = 0; uhci_wired(hc) && (i < UHCI_PORTS); i++) {
-            if ((udev->home_port == &hc->port[i]) && (hc->port[i].usb == NULL)) {
+            if ((udev->home_port == &hc->port[i]) && (hc->port[i].usb == NULL) &&
+                usb_hub_root_available(udev, &hc->port[i])) {
                 uhci_port_attach(hc, i, udev);
                 return 1;
             }
         }
 
         for (int i = 0; (oc != NULL) && (oc->set_irq != NULL) && (i < oc->ports); i++) {
-            if ((udev->home_port == &oc->port[i]) && (oc->port[i].usb == NULL)) {
+            if ((udev->home_port == &oc->port[i]) && (oc->port[i].usb == NULL) &&
+                usb_hub_root_available(udev, &oc->port[i])) {
                 ohci_port_attach(&oc->port[i], udev);
                 return 1;
             }
@@ -1938,7 +1941,7 @@ usb_attach_search(usb_dev_t *udev, int quiet)
         if (uhci_wired(hc)) {
             wired = 1;
             for (int i = 0; i < UHCI_PORTS; i++) {
-                if (hc->port[i].usb == NULL) {
+                if ((hc->port[i].usb == NULL) && usb_hub_root_available(udev, &hc->port[i])) {
                     uhci_port_attach(hc, i, udev);
                     return 1;
                 }
@@ -1948,7 +1951,7 @@ usb_attach_search(usb_dev_t *udev, int quiet)
         if ((oc != NULL) && (oc->set_irq != NULL)) {
             wired = 1;
             for (int i = 0; i < oc->ndp; i++) {
-                if (oc->port[i].usb == NULL) {
+                if ((oc->port[i].usb == NULL) && usb_hub_root_available(udev, &oc->port[i])) {
                     ohci_port_attach(&oc->port[i], udev);
                     return 1;
                 }
@@ -1956,8 +1959,8 @@ usb_attach_search(usb_dev_t *udev, int quiet)
         }
     }
 
-    /* Root ports full: a hub on one of them takes the device. */
-    for (int h = 0; h < USB_MAX_HC; h++) {
+    /* Root ports full: a hub on one of them takes a non-hub device. */
+    for (int h = 0; (udev->ops->n_ports == NULL) && (h < USB_MAX_HC); h++) {
         uhci_t *hc = (usb_hcs[h] != NULL) ? usb_hcs[h]->uhci : NULL;
         ohci_t *oc = (usb_hcs[h] != NULL) ? usb_hcs[h]->ohci : NULL;
 
@@ -1984,11 +1987,11 @@ usb_attach_search(usb_dev_t *udev, int quiet)
         for (int i = (oc != NULL) ? oc->ndp : 0; (oc != NULL) && (oc->set_irq != NULL) && (i < oc->ports); i++) {
             usb_dev_t *on = oc->port[i].usb;
 
-            if (on == NULL) {
+            if ((on == NULL) && usb_hub_root_available(udev, &oc->port[i])) {
                 ohci_port_attach(&oc->port[i], udev);
                 return 1;
             }
-            if ((on->ops->attach != NULL) && on->ops->attach(on, udev))
+            if ((on != NULL) && (udev->ops->n_ports == NULL) && (on->ops->attach != NULL) && on->ops->attach(on, udev))
                 return 1;
         }
     }
@@ -2106,14 +2109,13 @@ typedef struct usb_slot_t {
     char                      dest[USB_PORT_LABEL];
 } usb_slot_t;
 
-static const char *const usb_slot_names[USB_SLOTS] = {
-    "usb_hub_4port", "usb_mouse", "usb_tablet", "usb_keyboard", "usb_speaker", "usb_msd",
+static const char *const usb_slot_names[] = {
+    "usb_mouse", "usb_tablet", "usb_keyboard", "usb_speaker", "usb_msd",
     "usb_gamepad", "usb_gamepad_2", "usb_gamepad_3", "usb_gamepad_4"
 };
 
 static usb_slot_t usb_slots[USB_SLOTS];
-/* One bit per slot: the user unplugged that device. */
-static atomic_int usb_slot_unplugged;
+static atomic_int usb_slot_unplugged[USB_SLOTS];
 static atomic_int usb_hotplug_pending;
 
 /* The port the user put each device in ("" for the first free one), and a
@@ -2144,7 +2146,21 @@ usb_slot_lock(void)
 const char *
 usb_slot_internal_name(int slot)
 {
-    return ((slot >= 0) && (slot < USB_SLOTS)) ? usb_slot_names[slot] : NULL;
+    static char hub_names[USB_HUB_MAX][32];
+    mutex_t *m;
+
+    if ((slot < 0) || (slot >= USB_SLOTS))
+        return NULL;
+    if (slot >= USB_HUB_MAX)
+        return usb_slot_names[slot - USB_HUB_MAX];
+    if (slot == 0)
+        return "usb_hub_4port";
+
+    m = usb_slot_lock();
+    if (hub_names[slot][0] == '\0')
+        snprintf(hub_names[slot], sizeof(hub_names[slot]), "usb_hub_4port_%d", slot + 1);
+    thread_release_mutex(m);
+    return hub_names[slot];
 }
 
 const device_t *
@@ -2407,6 +2423,10 @@ usb_port_attach(usb_dev_t *udev, const char *label)
 
         if (strcmp(r->label, label) != 0)
             continue;
+        if ((r->hub != NULL) && (udev->ops->n_ports != NULL))
+            return 0;
+        if ((r->hub == NULL) && !usb_hub_root_available(udev, r->port))
+            return 0;
         /* A port of a hub that is unplugged is not working, but a device
            can still sit in it and wait for the hub, as when the hub is
            unplugged with the device in it. */
@@ -2462,7 +2482,8 @@ usb_attach_unclaimed(usb_dev_t *udev)
     for (int k = 0; k < n; k++) {
         usb_port_ref_t *r = &refs[k];
 
-        if (!r->on || (usb_port_ref_dev(r) != NULL) || usb_port_claimed(udev, r->label))
+        if (!r->on || (usb_port_ref_dev(r) != NULL) || usb_port_claimed(udev, r->label) ||
+            ((r->hub != NULL) && (udev->ops->n_ports != NULL)))
             continue;
         if (r->hub != NULL) {
             if (!r->hub->ops->attach_port(r->hub, udev, r->i))
@@ -2552,7 +2573,7 @@ uhci_set_present(usb_t *dev, int present)
 int
 usb_slot_wanted(int slot)
 {
-    return ((slot >= 0) && (slot < USB_SLOTS)) ? !(atomic_load(&usb_slot_unplugged) & (1 << slot)) : 0;
+    return ((slot >= 0) && (slot < USB_SLOTS)) ? !atomic_load(&usb_slot_unplugged[slot]) : 0;
 }
 
 static void usb_slots_keep_layout(int only);
@@ -2564,7 +2585,7 @@ usb_slot_want(int slot, int connected)
         return;
 
     if (connected)
-        atomic_fetch_and(&usb_slot_unplugged, ~(1 << slot));
+        atomic_store(&usb_slot_unplugged[slot], 0);
     else {
         /* The ports of a hub are numbered after the port the hub is in,
            and the devices and flash drives left in them are saved under
@@ -2577,7 +2598,7 @@ usb_slot_want(int slot, int connected)
            port first. */
         if (usb_slot_is_hub(slot))
             usb_slots_keep_layout(slot);
-        atomic_fetch_or(&usb_slot_unplugged, 1 << slot);
+        atomic_store(&usb_slot_unplugged[slot], 1);
     }
     atomic_store(&usb_hotplug_pending, 1);
 }
@@ -2624,13 +2645,50 @@ usb_slot_set_port(int slot, const char *label)
 int
 usb_slot_is_hub(int slot)
 {
-    return (slot >= 0) && (slot < USB_SLOTS) && !strncmp(usb_slot_names[slot], "usb_hub", 7);
+    return (slot >= 0) && (slot < USB_HUB_MAX);
 }
 
-/* The root port the hub's ports are numbered under ("1" for "1.1" to
-   "1.4"), from the ports the GUI last saw; 0 when there is no hub. */
+int
+usb_hub_port_reserved(int slot, const char *label)
+{
+    char saved[USB_PORT_LABEL];
+
+    for (int i = 0; i < USB_HUB_MAX; i++) {
+        if ((i == slot) || (usb_hub_type[i] == 0))
+            continue;
+        usb_slot_port(i, saved);
+        if ((saved[0] != '\0') && !strcmp(saved, label))
+            return 1;
+    }
+    return 0;
+}
+
 static int
-usb_hub_root_label(char *root)
+usb_hub_root_available(const usb_dev_t *udev, const void *port)
+{
+    usb_port_ref_t refs[USB_PORTS_MAX];
+    int            slot = -1;
+    int            n;
+
+    if (udev->ops->n_ports == NULL)
+        return 1;
+    for (int i = 0; i < USB_HUB_MAX; i++) {
+        if (usb_slots[i].dev == udev) {
+            slot = i;
+            break;
+        }
+    }
+    n = usb_ports_enum(refs);
+    for (int i = 0; i < n; i++) {
+        if ((refs[i].hub == NULL) && (refs[i].port == port))
+            return !usb_hub_port_reserved(slot, refs[i].label);
+    }
+    return 0;
+}
+
+/* Find this hub's root port in the most recently published layout. */
+static int
+usb_hub_root_label(int slot, char *root)
 {
     mutex_t *m     = atomic_load(&usb_port_mutex);
     int      found = 0;
@@ -2640,10 +2698,9 @@ usb_hub_root_label(char *root)
 
     thread_wait_mutex(m);
     for (int k = 0; (k < usb_port_snap_n) && !found; k++) {
-        const char *dot = strchr(usb_port_snap[k].label, '.');
-
-        if ((usb_port_snap[k].where == USB_PORT_ON_HUB) && (dot != NULL)) {
-            snprintf(root, USB_PORT_LABEL, "%.*s", (int) (dot - usb_port_snap[k].label), usb_port_snap[k].label);
+        if ((usb_port_snap[k].where != USB_PORT_ON_HUB) &&
+            (usb_port_snap[k].state == USB_PORT_DEVICE) && (usb_port_snap[k].slot == slot)) {
+            snprintf(root, USB_PORT_LABEL, "%s", usb_port_snap[k].label);
             found = 1;
         }
     }
@@ -2721,6 +2778,10 @@ usb_slot_move(int slot, const char *label)
 
     if ((slot < 0) || (slot >= USB_SLOTS) || (label == NULL))
         return;
+    if (usb_slot_is_hub(slot) && usb_hub_port_reserved(slot, label)) {
+        warning("USB: hub port %s is reserved by another hub\n", label);
+        return;
+    }
 
     usb_slots_keep_layout(-1);
 
@@ -2737,7 +2798,7 @@ usb_slot_move(int slot, const char *label)
         memcpy(saved, usb_slot_ports[slot], USB_PORT_LABEL);
         thread_release_mutex(m);
 
-        if (!pending && usb_hub_root_label(from))
+        if (!pending && usb_hub_root_label(slot, from))
             usb_slots_rehome(from, label);
         else if (saved[0] != '\0')
             usb_slots_rehome(saved, label);
@@ -2748,7 +2809,7 @@ usb_slot_move(int slot, const char *label)
     snprintf(usb_slot_moves[slot], USB_PORT_LABEL, "%s", label);
     thread_release_mutex(m);
 
-    atomic_fetch_and(&usb_slot_unplugged, ~(1 << slot));
+    atomic_store(&usb_slot_unplugged[slot], 0);
     atomic_store(&usb_hotplug_pending, 1);
 }
 
@@ -2886,8 +2947,15 @@ usb_dev_add(usb_dev_t *dev, const device_t *info)
 {
     int slot = -1;
 
-    for (int i = 0; i < USB_SLOTS; i++) {
-        if ((info != NULL) && (usb_slots[i].dev == NULL) && !strcmp(info->internal_name, usb_slot_names[i])) {
+    if ((info != NULL) && (dev->ops->n_ports != NULL)) {
+        int instance = device_get_instance();
+
+        if ((instance >= 1) && (instance <= USB_HUB_MAX))
+            slot = instance - 1;
+    }
+
+    for (int i = USB_HUB_MAX; (slot < 0) && (i < USB_SLOTS); i++) {
+        if ((info != NULL) && (usb_slots[i].dev == NULL) && !strcmp(info->internal_name, usb_slot_internal_name(i))) {
             slot = i;
             break;
         }

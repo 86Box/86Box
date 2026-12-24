@@ -5380,7 +5380,10 @@ msgstr "Таймаут відправлення TCP"
 msgid "Card:"
 msgstr "Карта:"
 
-msgid "Hub:"
+msgid "Hub 1:"
+msgstr "Хаб:"
+
+msgid "Hub 2:"
 msgstr "Хаб:"
 
 msgid "Mass storage:"
