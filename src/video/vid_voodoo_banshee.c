@@ -22,6 +22,9 @@
 #include <stddef.h>
 #include <wchar.h>
 #include <math.h>
+#ifdef __aarch64__
+#    include <arm_neon.h>
+#endif
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include "cpu.h"
@@ -1183,6 +1186,38 @@ banshee_565_lut(uint32_t *lut, const uint32_t *pal, const bool swap_rb)
     return diff ? lut : NULL;
 }
 
+#ifdef __aarch64__
+/* The loop with a table below, 16 pixels at a time. Returns the pixels done. */
+static int
+banshee_565_to_32_neon(uint32_t *dst, const uint8_t *src, const int count, const uint32_t *lut, const uint32_t alpha)
+{
+    uint8x16x2_t blue;
+    uint8x16x4_t green;
+    uint8x16x2_t red;
+    uint8x16x4_t out;
+    int          x;
+
+    for (int i = 0; i < 2; i++) {
+        blue.val[i] = vld4q_u8((const uint8_t *) &lut[i * 16]).val[0];
+        red.val[i]  = vld4q_u8((const uint8_t *) &lut[96 + (i * 16)]).val[2];
+    }
+    for (int i = 0; i < 4; i++)
+        green.val[i] = vld4q_u8((const uint8_t *) &lut[32 + (i * 16)]).val[1];
+    out.val[3] = vdupq_n_u8(alpha >> 24);
+
+    for (x = 0; (x + 16) <= count; x += 16) {
+        const uint8x16x2_t c = vld2q_u8(&src[x * 2]);
+
+        out.val[0] = vqtbl2q_u8(blue, vandq_u8(c.val[0], vdupq_n_u8(0x1f)));
+        out.val[1] = vqtbl4q_u8(green, vandq_u8(vsliq_n_u8(vshrq_n_u8(c.val[0], 5), c.val[1], 3), vdupq_n_u8(0x3f)));
+        out.val[2] = vqtbl2q_u8(red, vshrq_n_u8(c.val[1], 3));
+        vst4q_u8((uint8_t *) &dst[x], out);
+    }
+
+    return x;
+}
+#endif
+
 /* Without a table the compiler can vectorize the loop. */
 static void
 banshee_565_to_32(uint32_t *restrict dst, const uint8_t *restrict src, const int count, const uint32_t *restrict lut, const uint32_t alpha)
@@ -1190,7 +1225,12 @@ banshee_565_to_32(uint32_t *restrict dst, const uint8_t *restrict src, const int
     uint16_t c;
 
     if (lut) {
-        for (int x = 0; x < count; x++) {
+        int x = 0;
+
+#ifdef __aarch64__
+        x = banshee_565_to_32_neon(dst, src, count, lut, alpha);
+#endif
+        for (; x < count; x++) {
             memcpy(&c, &src[x * 2], 2);
             dst[x] = lut[c & 0x1f] | lut[32 + ((c >> 5) & 0x3f)] | lut[96 + (c >> 11)] | alpha;
         }
