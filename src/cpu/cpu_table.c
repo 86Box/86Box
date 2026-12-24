@@ -2940,7 +2940,7 @@ const cpu_family_t cpu_families[] = {
                 .atclk_div          = 10
             },
             {
-                .name               = "100 (40 MHz bus, OC)",
+                .name               = "100",
                 .cpu_type           = CPU_P24T,
                 .fpus               = fpus_internal,
                 .rspeed             = 100000000,
@@ -2949,7 +2949,7 @@ const cpu_family_t cpu_families[] = {
                 .edx_reset          = 0x1532,
                 .cpuid_model        = 0x1532,
                 .cyrix_id           = 0x0000,
-                .cpu_flags          = CPU_SUPPORTS_DYNAREC | CPU_REQUIRES_DYNAREC,
+                .cpu_flags          = CPU_SUPPORTS_DYNAREC | CPU_REQUIRES_DYNAREC | CPU_OVERCLOCK,
                 .mem_read_cycles    = 15,
                 .mem_write_cycles   = 15,
                 .cache_read_cycles  = 8,
@@ -2957,7 +2957,7 @@ const cpu_family_t cpu_families[] = {
                 .atclk_div          = 12
             },
             {
-                .name               = "125 (50 MHz bus, experimental OC)",
+                .name               = "125",
                 .cpu_type           = CPU_P24T,
                 .fpus               = fpus_internal,
                 .rspeed             = 125000000,
@@ -2966,7 +2966,7 @@ const cpu_family_t cpu_families[] = {
                 .edx_reset          = 0x1532,
                 .cpuid_model        = 0x1532,
                 .cyrix_id           = 0x0000,
-                .cpu_flags          = CPU_SUPPORTS_DYNAREC | CPU_REQUIRES_DYNAREC,
+                .cpu_flags          = CPU_SUPPORTS_DYNAREC | CPU_REQUIRES_DYNAREC | CPU_OVERCLOCK,
                 .mem_read_cycles    = 15,
                 .mem_write_cycles   = 15,
                 .cache_read_cycles  = 8,
