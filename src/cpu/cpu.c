@@ -2131,9 +2131,9 @@ cpu_set(void)
 
         case CPU_Cx5x86:
 #ifdef USE_DYNAREC
-            x86_setopcodes(ops_386, ops_cx5x86_0f(), dynarec_ops_386, dynarec_ops_cx5x86_0f());
+            x86_setopcodes(ops_386, ops_cx5x86_0f, dynarec_ops_386, dynarec_ops_cx5x86_0f);
 #else
-            x86_setopcodes(ops_386, ops_cx5x86_0f());
+            x86_setopcodes(ops_386, ops_cx5x86_0f);
 #endif /* USE_DYNAREC */
 
             timing_rr  = 1; /* register dest - register src */
