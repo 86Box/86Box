@@ -35,7 +35,8 @@ typedef struct codegen_link_slot_t {
     uint8_t     *entry;       /*Link entry of the target; NULL = empty slot*/
     codeblock_t *block;       /*Target block*/
     uint32_t     gen;         /*block->link_gen when the slot was filled*/
-    uint16_t     status;      /*cpu_cur_status after the FPU refresh*/
+    uint16_t     status;      /*cpu_cur_status, with FPU_PC24 set and FPU_RC_NZ clear:
+                                npxc says what they are*/
     uint16_t     npxc;        /*cpu_state.npxc & 0x0f00*/
     uint32_t     cr0_bits;    /*cr0 & 0xc0000000 (CD can only be clear here)*/
     uint32_t     epoch;       /*codegen_link_epoch[0] when the target last passed

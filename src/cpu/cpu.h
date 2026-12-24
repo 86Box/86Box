@@ -327,8 +327,8 @@ typedef struct {
     uint32_t handover_walk;
     uint32_t handover_walk_part;
 
-#    if defined(__aarch64__) || defined(_M_ARM64)
-    /* 0 once C may have run since the ARM64 link routine last made every
+#    if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64)
+    /* 0 once C may have run since the block link routine last made every
        check, else what lets it take its short way (build_link_routine()). */
     uint32_t link_short;
 #    endif
