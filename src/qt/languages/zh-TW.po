@@ -1360,11 +1360,8 @@ msgstr "PCMCIA"
 msgid "PC Card bridge:"
 msgstr "PC 卡橋接器:"
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
-"帶有兩個插槽的英特爾 82365SL 相容 PC (PCMCIA) 卡控制器，常見於膝上型電腦及 "
-"PC 卡轉接卡。\n"
-"DOS 的 PC 卡服務常式、Windows 95/98 及 Linux 驅動程式可驅動。"
 
 msgid "Network:"
 msgstr "網路:"
