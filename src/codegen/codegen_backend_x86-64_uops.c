@@ -1391,6 +1391,71 @@ codegen_FADD(codeblock_t *block, uop_t *uop)
 #    endif
     return 0;
 }
+/*The sum rounded to nearest, s, is at most one unit from the directed one, so
+  both give the same single unless s is a single's midpoint or next to one.
+  Those are added by the RC, as is an s of zero (its sign is the RC's) or
+  below the single's normal range (its midpoints are elsewhere): LDMXCSR,
+  slow and left out for a midpoint that is exact, one sum in ten in Quake.
+  The larger operand taken from s leaves no rounding, so s is exact when
+  s - a is b and s - b is a.*/
+static int
+codegen_FADD_RC_S(codeblock_t *block, uop_t *uop)
+{
+    int       dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int       src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int       src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int       dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int       src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int       src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+    uint32_t *near_mid;
+    uint32_t *tiny;
+    uint32_t *inexact;
+    uint32_t *exact;
+    uint32_t *done;
+
+    if (REG_IS_D(dest_size) && REG_IS_D(src_size_a) && REG_IS_D(src_size_b)) {
+        host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, src_reg_a);
+        host_x86_ADDSD_XREG_XREG(block, REG_XMM_TEMP, src_reg_b);
+        /*fraction bits 28..0 = 0x0fffffff to 0x10000002*/
+        host_x86_MOVQ_REG_XREG(block, REG_RCX, REG_XMM_TEMP);
+        host_x86_LEA_REG_IMM(block, REG_ESI, REG_ECX, 1);
+        host_x86_AND32_REG_IMM(block, REG_ESI, 0x1ffffffc);
+        host_x86_CMP32_REG_IMM(block, REG_ESI, 0x10000000);
+        near_mid = host_x86_JZ_long(block);
+        host_x86_SHR64_IMM(block, REG_RCX, 52);
+        host_x86_AND32_REG_IMM(block, REG_ECX, 0x7ff);
+        host_x86_CMP32_REG_IMM(block, REG_ECX, 1023 - 126);
+        done = host_x86_JNB_long(block);
+        tiny = host_x86_JMP_long(block);
+
+        *near_mid = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) near_mid + 4);
+        host_x86_SUBSD_XREG_XREG(block, REG_XMM_TEMP, src_reg_a);
+        host_x86_COMISD_XREG_XREG(block, REG_XMM_TEMP, src_reg_b);
+        inexact = host_x86_JNZ_long(block);
+        host_x86_MOVQ_XREG_REG(block, REG_XMM_TEMP, REG_RCX);
+        host_x86_SUBSD_XREG_XREG(block, REG_XMM_TEMP, src_reg_b);
+        host_x86_COMISD_XREG_XREG(block, REG_XMM_TEMP, src_reg_a);
+        host_x86_MOVQ_XREG_REG(block, REG_XMM_TEMP, REG_RCX);
+        exact = host_x86_JZ_long(block);
+
+        *tiny    = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) tiny + 4);
+        *inexact = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) inexact + 4);
+        host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
+        host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, src_reg_a);
+        host_x86_ADDSD_XREG_XREG(block, REG_XMM_TEMP, src_reg_b);
+        host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
+
+        *exact = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) exact + 4);
+        *done  = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) done + 4);
+        host_x86_CVTSD2SS_XREG_XREG(block, REG_XMM_TEMP, REG_XMM_TEMP);
+        host_x86_CVTSS2SD_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("codegen_FADD_RC_S %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+#    endif
+    return 0;
+}
 static int
 codegen_FCOM(codeblock_t *block, uop_t *uop)
 {
@@ -4552,6 +4617,9 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_FADD &
         UOP_MASK]
     = codegen_FADD,
+    [UOP_FADD_RC_S &
+        UOP_MASK]
+    = codegen_FADD_RC_S,
     [UOP_FCOM &
         UOP_MASK]
     = codegen_FCOM,

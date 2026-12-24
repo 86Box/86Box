@@ -327,8 +327,8 @@ typedef struct {
     uint32_t handover_walk;
     uint32_t handover_walk_part;
 
-#    if defined(__aarch64__) || defined(_M_ARM64)
-    /* 0 once C may have run since the ARM64 link routine last made every
+#    if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64)
+    /* 0 once C may have run since the block link routine last made every
        check, else what lets it take its short way (build_link_routine()). */
     uint32_t link_short;
 #    endif
@@ -354,9 +354,9 @@ typedef struct {
    ADD/SUB/MUL/DIV/SQRT results to single, so such blocks are compiled
    with a round-to-single uop after each of those ops. */
 #define CPU_STATUS_FPU_PC24 (1 << 5)
-/* x87 rounding control != nearest: only FADD's memory-operand form
-   bails to the interpreter for it (other FPU arith always rounds to
-   nearest); such blocks must not be reused once RC changes. */
+/* x87 rounding control != nearest: FADD's memory-operand form and the
+   FDIV family compile differently for it (other FPU arith always rounds
+   to nearest); such blocks must not be reused once RC is nearest. */
 #define CPU_STATUS_FPU_RC_NZ (1 << 6)
 #define CPU_STATUS_FLAGS 0xff
 

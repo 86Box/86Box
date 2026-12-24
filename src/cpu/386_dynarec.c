@@ -540,6 +540,19 @@ x87_dyn_fdiv(uint32_t imm)
     return 0;
 }
 
+/* x87_dyn_fdiv under a directed RC, as the interpreter's instruction: the
+   pop of bit 17 made here, and 0 answered after a suppressed result too, so
+   the block goes on to where it did when the interpreter did it all. */
+int
+x87_dyn_fdiv_rc(uint32_t imm)
+{
+    if (!x87_dyn_fdiv(imm) && (imm & 0x20000)) {
+        cpu_state.tag[cpu_state.TOP & 7] &= TAG_DENORMAL;
+        cpu_state.TOP++;
+    }
+    return 0;
+}
+
 /* The compiled FTST of the legacy FPU found ST(0) unordered (a NaN): the
    invalid operation the interpreter raises with it ("#IA ... operand is a
    NaN", SDM 1999, FTST), ES with it when unmasked */
