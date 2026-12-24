@@ -18,6 +18,7 @@
 
 add_library(char OBJECT
     char.c
+    char_courier.c
     char_file.c
     char_fujinet.c
     char_loopback.c

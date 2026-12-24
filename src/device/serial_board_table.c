@@ -35,6 +35,7 @@ static const struct {
     { &isa_serial_16550_device    },
     { &pc9861k_device             },
     { &robotron_ask_device        },
+    { &courier_isa_device         },
     { NULL                        }
     // clang-format on
 };
@@ -78,7 +79,7 @@ serial_board_get_uart(int board)
 
     dev = serial_board_devices[board].dev;
     /* These boards carry their own chips. */
-    if ((dev == &pc9861k_device) || (dev == &robotron_ask_device))
+    if ((dev == &pc9861k_device) || (dev == &robotron_ask_device) || (dev == &courier_isa_device))
         return NULL;
 
     switch (dev->local) {
