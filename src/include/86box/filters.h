@@ -287,6 +287,19 @@ tone_shelf_gain2(const int treble, const double fc, const double g2, const doubl
     return treble ? (((w2 * g2) + 1.0) / ((w2 / g2) + 1.0)) : ((w2 + g2) / (w2 + (1.0 / g2)));
 }
 
+/* The shelf gain in dB with which tone_shelf_iir()'s shelf with corner fc has
+   the gain db at frequency f: for controls whose data sheet gives the gain of
+   a setting at one frequency (40 Hz, 15 kHz), short of the end of the shelf. */
+static inline double
+tone_shelf_db_at(const int treble, const double fc, const double f, const double db)
+{
+    const double w2 = treble ? ((fc / f) * (fc / f)) : ((f / fc) * (f / fc));
+    const double n2 = pow(10.0, db / 10.0);
+    const double b  = w2 * (1.0 - n2);
+
+    return 20.0 * log10((sqrt((b * b) + (4.0 * n2)) - b) / 2.0);
+}
+
 /* Bass or treble control: a 1st order shelf without ripple, whose cut mirrors
    the boost. The digital filter has the analog shelf's gain at 0 Hz, at the
    corner (or a quarter of the rate, if that is lower) and at half the rate, so

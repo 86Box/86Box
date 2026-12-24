@@ -60,6 +60,13 @@
 #define GUS_COMPAQ_N  "roms/sound/gravis/COMPNEW.ROM" /* Compaq/STB UltraSound 32 ROM */
 #define IW_SAMPLE_ROM "roms/sound/gravis/IWROM.BIN" /* 1MB InterWave sample ROM */
 
+/* Corners of the TEA6330T's bass and treble shelves (the frequency where the
+   gain is half the shelf's, in dB), from the curves in its data sheet (fig. 6
+   and 7). They follow from the capacitors at the chip: the board's are assumed
+   to be those of the data sheet's circuit. */
+#define TEA6330T_BASS_HZ       260.0
+#define TEA6330T_TREBLE_HZ     5000.0
+
 #define GUS_REC_SAFEFTY_MARGIN 4096
 #define GUS_REC_MAX_MARGIN (GUS_REC_SAFEFTY_MARGIN * 2)
 
@@ -364,7 +371,7 @@ typedef struct gus_t {
     uint8_t  tea6330t_data[8];
     uint8_t  tval;
     uint8_t  bval;
-    double   tea6330t_bass[16];
+    double   tea6330t_bass[16]; /* shelf gains in dB per code */
     double   tea6330t_treble[16];
 
     void *   log; /* New logging system */
@@ -3118,26 +3125,13 @@ gus_iw_output(const gus_t *gus, const int f, double *l, double *r)
     else
         *r *= (iw_vols_5bits_master_gain[gus->ad1848.regs[27] & 0x1f]) / 16384.0; /* R master vol */
     if (gus->cur_tea6330_addr) {
-        /* Shelves with gain a below (bass) or above (treble) the corner and
-           1 on the other side: a boost adds (a - 1) of the band, a cut mixes
-           a of the signal with (1 - a) of the rest of the band. */
-        const double bass   = gus->tea6330t_bass[gus->bval];
-        const double treble = gus->tea6330t_treble[gus->tval];
+        const double bass   = gus->tea6330t_bass[gus->bval & 0x0f];
+        const double treble = gus->tea6330t_treble[gus->tval & 0x0f];
 
-        if (gus->bval >= 8) {
-            *l += (low_iir(f, 0, *l)) * (bass - 1.0);
-            *r += (low_iir(f, 1, *r)) * (bass - 1.0);
-        } else if (gus->bval <= 6) {
-            *l = (*l * bass) + (low_cut_iir(f, 0, *l) * (1.0 - bass));
-            *r = (*r * bass) + (low_cut_iir(f, 1, *r) * (1.0 - bass));
-        }
-        if (gus->tval >= 8) {
-            *l += (high_iir(f, 0, *l)) * (treble - 1.0);
-            *r += (high_iir(f, 1, *r)) * (treble - 1.0);
-        } else if (gus->tval <= 6) {
-            *l = (*l * treble) + (high_cut_iir(f, 0, *l) * (1.0 - treble));
-            *r = (*r * treble) + (high_cut_iir(f, 1, *r) * (1.0 - treble));
-        }
+        *l = tone_shelf_iir(0, f, 0, TEA6330T_BASS_HZ, bass, *l);
+        *r = tone_shelf_iir(0, f, 1, TEA6330T_BASS_HZ, bass, *r);
+        *l = tone_shelf_iir(1, f, 0, TEA6330T_TREBLE_HZ, treble, *l);
+        *r = tone_shelf_iir(1, f, 1, TEA6330T_TREBLE_HZ, treble, *r);
         *l *= 2;
         *r *= 2;
     }
@@ -4299,10 +4293,11 @@ gus_pnp_init(const device_t *info)
     int8_t bass[16] = {-12, -12, -12, -12, -9, -6, -3, 0, 3, 6, 9, 12, 15, 15, 15, 15};
     int8_t treble[16] = {-12, -12, -12, -12, -9, -6, -3, 0, 3, 6, 9, 12, 12, 12, 12, 12};
 
-    /* Shelf gain per code as an amplitude factor (TEA6330T data sheet, tables 3 and 4) */
+    /* Gain per code (TEA6330T data sheet, tables 3 and 4), which the data
+       sheet specifies at 40 Hz and 15 kHz: the shelf gain that gives it there. */
     for (c = 0; c < 16; c++) {
-        gus->tea6330t_bass[c]   = pow(10.0, bass[c] / 20.0);
-        gus->tea6330t_treble[c] = pow(10.0, treble[c] / 20.0);
+        gus->tea6330t_bass[c]   = tone_shelf_db_at(0, TEA6330T_BASS_HZ, 40.0, bass[c]);
+        gus->tea6330t_treble[c] = tone_shelf_db_at(1, TEA6330T_TREBLE_HZ, 15000.0, treble[c]);
     }
 
     return gus;
