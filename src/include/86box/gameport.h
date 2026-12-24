@@ -51,6 +51,11 @@
    value from 0 up to it is a host button. */
 #define JOY_MAP_BUTTON_AXIS 0x100
 
+/* A guest axis or hat direction mapped to both host triggers as one axis (see
+   joystick_get_host_triggers()). It is above every host axis number and has
+   neither POV bit set. */
+#define JOY_MAP_TRIGGERS    0x200
+
 #define AXIS_NOT_PRESENT    -99999
 
 /* What a pad axis is for, where a joystick type or a host backend knows it.
@@ -212,6 +217,7 @@ extern int         joystick_get_pov_count(int js);
 extern const char *joystick_get_axis_name(int js, int id);
 extern int         joystick_get_axis_rest(int js, int axis);
 extern int         joystick_get_host_button(const plat_joystick_state_t *host, int mapping);
+extern int         joystick_get_host_triggers(const plat_joystick_state_t *host, int *value);
 extern int         joystick_default_axis(int type, int plat_nr, int axis_nr);
 extern void        joystick_apply_default_axis_mapping(void);
 extern const char *joystick_get_button_name(int js, int id);
