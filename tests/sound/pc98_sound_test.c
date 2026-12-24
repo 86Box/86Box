@@ -42,6 +42,7 @@ joystick_state_t   joystick_state[GAMEPORT_MAX][MAX_JOYSTICKS];
 int                joystick_type[GAMEPORT_MAX];
 enum { TEST_DUAL_JOYSTICK = 100, TEST_PADDLE };
 static int         config_base = 1, config_irq = 3;
+static const char *test_machine_name = "pc9801bx4";
 static int         config_switches = 8, config_music_rom;
 static rom_t      *mapped_music_rom;
 static uint16_t    irq_lines;
@@ -63,6 +64,12 @@ machine_get_snd_device(int m)
 {
     (void) m;
     return &pc98_pcm_internal_device;
+}
+
+const char *
+machine_get_internal_name(void)
+{
+    return test_machine_name;
 }
 
 int
@@ -958,6 +965,49 @@ test_pcm_internal_86_id(void)
 }
 
 static void
+test_xe10_opna_pcm_gate(void)
+{
+    const char *const names[] = { "pc9821xe10", "pc9821xe10", "pc9801bx4" };
+    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        const uint16_t base = i == 1 ? 0x288 : 0x188;
+        const int masked = i == 0;
+        config_base = i == 1;
+        test_machine_name = names[i];
+        void *board = pc98_86_device.init(&pc98_86_device);
+        const port_t id = ports[0xa460];
+        ports[0xa460] = (port_t) { 0 };
+        void *pcm = pc98_pcm_internal_device.init(&pc98_pcm_internal_device);
+        CHECK(board != NULL && pcm != NULL);
+        if (board && pcm) {
+            id.write(0xa460, 1, board); /* Enable the extended OPNA ports. */
+            outb(base, 0);
+            outb(base + 2, 0x35);
+            CHECK(inb(base + 2) == 0x35);
+            outb(0x0c24, 0xc0);
+            CHECK(inb(0xa460) == 0x73 && inb(0x0f48) == 0xa2);
+            if (masked)
+                for (unsigned offset = 0; offset < 8; offset += 2)
+                    CHECK(inb(base + offset) == 0xff);
+            outb(base, 0);
+            outb(base + 2, 0x59);
+            CHECK(inb(base + 2) == (masked ? 0xff : 0x59));
+            outb(0x0c24, 0x40);
+            CHECK(inb(0x0f48) == 0xff);
+            outb(base, 0);
+            CHECK(inb(base + 2) == (masked ? 0x35 : 0x59));
+            outb(base + 2, 0x27);
+            CHECK(inb(base + 2) == 0x27);
+        }
+        if (pcm)
+            pc98_pcm_internal_device.close(pcm);
+        ports[0xa460] = id;
+        if (board)
+            pc98_86_device.close(board);
+    }
+    test_machine_name = "pc9801bx4";
+}
+
+static void
 test_wsn_internal_pcm_id(void)
 {
     sound_card_current[0] = SOUND_INTERNAL;
@@ -1726,6 +1776,7 @@ main(void)
     test_86_pcm_reset_hold();
     test_86_internal();
     test_pcm_internal_86_id();
+    test_xe10_opna_pcm_gate();
     test_wsn_internal_pcm_id();
     test_86_joystick(0, 0x188);
     test_86_joystick(1, 0x288);
