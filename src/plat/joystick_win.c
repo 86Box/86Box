@@ -972,6 +972,10 @@ joystick_process(uint8_t gp)
         return;
 
     for (int js = 0; js < joystick_get_max_joysticks(joystick_type[gp]); js++) {
+        /* Slots driven by the automation virtual joystick keep their own state. */
+        if (joystick_state[gp][js].automation_present)
+            continue;
+
         /* A host joystick named in the configuration but not connected has
            no device in its slot, so it reads as no joystick at all: its slot
            would give POV 0, which is the hat held up. */

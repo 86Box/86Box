@@ -465,6 +465,10 @@ joystick_process(uint8_t gp)
     }
 
     for (int js = 0; js < joystick_get_max_joysticks(joystick_type[gp]); js++) {
+        /* Slots driven by the automation virtual joystick keep their own state. */
+        if (joystick_state[gp][js].automation_present)
+            continue;
+
         int plat_nr = joystick_state[gp][js].plat_joystick_nr;
 
         /* A configured host pad that is not open (gone since start, or never

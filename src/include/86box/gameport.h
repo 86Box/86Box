@@ -64,7 +64,8 @@
 #define JOY_AXIS_ROLE_LEFT_TRIGGER  5
 #define JOY_AXIS_ROLE_RIGHT_TRIGGER 6
 
-#define JOYSTICK_PRESENT(gp, js) (joystick_state[gp][js].plat_joystick_nr != 0)
+#define JOYSTICK_PRESENT(gp, js) \
+    ((joystick_state[gp][js].plat_joystick_nr != 0) || joystick_state[gp][js].automation_present)
 
 #define CREATIVE_PAD_COBRA     0
 #define CREATIVE_PAD_GAMEPAD_I 1
@@ -144,6 +145,7 @@ typedef struct joystick_state_t {
 
     int plat_joystick_nr;
     int creative_pad_model;
+    int automation_present; /* slot driven by the automation socket */
     int axis_mapping[MAX_JOY_AXES];
     /* Bit n: axis_mapping[n] was not in the configuration. It holds axis n
        until joystick_apply_default_axis_mapping() picks one by role. */
