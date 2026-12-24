@@ -638,12 +638,15 @@ SettingsMachine::on_pushButtonConfigure_clicked()
         }
     }
     const bool skipTimerChecks = config_get_int(device->name, "skip_timer_checks", 0) != 0;
+    const bool shuttle = !strcmp(machine_get_internal_name_ex(machineId), "hot433a");
+    const QByteArray oldBios = shuttle ? config_get_string(device->name, "bios", nullptr) : nullptr;
     if (!DeviceConfig::ConfigureDevice(device))
         return;
 
     if (remember)
         originalMachineConfig.insert(device, original);
-    if (skipTimerChecks != (config_get_int(device->name, "skip_timer_checks", 0) != 0))
+    if (skipTimerChecks != (config_get_int(device->name, "skip_timer_checks", 0) != 0) ||
+        (shuttle && oldBios != QByteArray(config_get_string(device->name, "bios", nullptr))))
         updateCpuChoices(machineId);
 
     /* The PB810 BIOS choice affects video and the IBM 5140's optional

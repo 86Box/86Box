@@ -3788,6 +3788,40 @@ const cpu_family_t cpu_families[] = {
                 .cache_write_cycles = 12,
                 .atclk_div          = 16
             },
+            { /* Experimental 3x50 MHz profile. */
+                .name               = "150",
+                .cpu_type           = CPU_Cx5x86,
+                .fpus               = fpus_internal,
+                .rspeed             = 150000000,
+                .multi              = 3.0,
+                .voltage            = 3450,
+                .edx_reset          = 0x480,
+                .cpuid_model        = 0,
+                .cyrix_id           = 0x002f,
+                .cpu_flags          = CPU_SUPPORTS_DYNAREC | CPU_OVERCLOCK,
+                .mem_read_cycles    = 27,
+                .mem_write_cycles   = 27,
+                .cache_read_cycles  = 12,
+                .cache_write_cycles = 12,
+                .atclk_div          = 19
+            },
+            { /* Experimental 4x40 MHz profile. */
+                .name               = "160",
+                .cpu_type           = CPU_Cx5x86,
+                .fpus               = fpus_internal,
+                .rspeed             = 160000000,
+                .multi              = 4.0,
+                .voltage            = 3450,
+                .edx_reset          = 0x480,
+                .cpuid_model        = 0,
+                .cyrix_id           = 0x002f,
+                .cpu_flags          = CPU_SUPPORTS_DYNAREC | CPU_OVERCLOCK,
+                .mem_read_cycles    = 28,
+                .mem_write_cycles   = 28,
+                .cache_read_cycles  = 12,
+                .cache_write_cycles = 12,
+                .atclk_div          = 20
+            },
             { .name = "", 0 }
         }
     },

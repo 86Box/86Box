@@ -781,6 +781,19 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
             return 0;
     }
 
+    /* Limit the experimental Cyrix 3x50 MHz profile to the Shuttle Award BIOS. */
+    if (cpu_s->cpu_type == CPU_Cx5x86 && cpu_s->rspeed == 150000000 && cpu_s->multi == 3.0 &&
+        (machine_s->init != machine_at_hot433a_init ||
+         strcmp(config_get_string(machine_s->device->name, "bios", "hot433a"), "hot433a_v451pg")))
+        return 0;
+
+    /* Limit the Cyrix 4x40 MHz trial to the Biostar and Shuttle Award BIOSes. */
+    if (cpu_s->cpu_type == CPU_Cx5x86 && cpu_s->rspeed == 160000000 && cpu_s->multi == 4.0 &&
+        machine_s->init != machine_at_84xxuuda_init &&
+        (machine_s->init != machine_at_hot433a_init ||
+         strcmp(config_get_string(machine_s->device->name, "bios", "hot433a"), "hot433a_v451pg")))
+        return 0;
+
     /* Full override. */
     if (allow_override && cpu_override > 1)
         return 1;
