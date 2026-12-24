@@ -44,6 +44,20 @@
 #include <86box/machine.h>
 #include <86box/sound.h>
 
+int
+machine_at_alseariver386sx_init(const machine_t *model)
+{
+    const int ret = bios_load_linear("roms/machines/alseariver386sx/SARC_RC2016-Award-4.50.bin",
+                                     0x000e0000, 131072, 0);
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_ps2_init(model);
+    device_add(&sarc_rc2016a_device);
+
+    return ret;
+}
+
 /* ISA */
 /*
  * Current bugs:

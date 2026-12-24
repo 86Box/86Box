@@ -84,6 +84,7 @@ add_library(chipset OBJECT
     opti55x.c
     philips.c
     sanyo.c
+    sarc_rc2016.c
     scamp.c
     scat.c
     sis_85c310.c

@@ -669,6 +669,7 @@ extern int             machine_at_vaxmate_init(const machine_t *);
 /* ISA */
 extern int             machine_at_pc916sx_init(const machine_t *);
 extern int             machine_at_quadt386sx_init(const machine_t *);
+extern int             machine_at_alseariver386sx_init(const machine_t *);
 
 /* ACC 2036 */
 #ifdef EMU_DEVICE_H
