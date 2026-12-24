@@ -943,6 +943,12 @@ joystick_get_axis(int joystick_nr, int mapping, int absent)
 {
     if (mapping == JOY_MAP_NONE)
         return absent;
+    if (mapping == JOY_MAP_TRIGGERS) {
+        int value = absent;
+
+        joystick_get_host_triggers(&plat_joystick_state[joystick_nr], &value);
+        return value;
+    }
     if ((mapping & (POV_X | POV_Y)) && ((mapping & 3) >= plat_joystick_state[joystick_nr].nr_povs))
         return absent;
 
