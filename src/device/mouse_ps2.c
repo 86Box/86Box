@@ -68,6 +68,12 @@ enum {
 #define TP_SUB_RECALIBRATE 0x51
 #define TP_SUB_POR         0x7f
 #define TP_SUB_SMM_ACK     0x41 /* sent by the 380D's SMM on suspend; it only waits for the ack [B] */
+/* Soft transparent mode, set and cancel: bytes pass to the external device
+   behind the stick. OS/2 Warp 4.52's MOUSE.SYS sets it when the firmware ID is
+   below 0Ah. With that port empty, every byte sent in the mode, E2h B9h
+   included, is answered FEh, and commands answer again afterwards [M: 380D]. */
+#define TP_SUB_SOFT_TRANS  0x4e
+#define TP_SUB_SOFT_CANCEL 0xb9
 
 enum {
     TP_STAGE_IDLE,
@@ -82,6 +88,8 @@ enum {
 typedef struct tp_t {
     uint8_t stage;
     uint8_t addr;
+    uint8_t soft_trans;
+    uint8_t trans_prefix; /* E2h was the last byte passed through. */
     uint8_t ram[256];
 } tp_t;
 
@@ -307,6 +315,15 @@ ps2_write(void *priv)
         return;
     }
 
+    /* Reset is not passed through here, so it stays a way out [I]. */
+    if (tp.soft_trans && (val != 0xff)) {
+        if (tp.trans_prefix && (val == TP_SUB_SOFT_CANCEL))
+            tp.soft_trans = 0;
+        tp.trans_prefix = (val == TP_PREFIX);
+        kbc_at_dev_queue_add(dev, 0xfe, 0);
+        return;
+    }
+
     if (dev->flags & FLAG_CTRLDAT) {
         dev->flags &= ~FLAG_CTRLDAT;
 
@@ -351,6 +368,13 @@ ps2_write(void *priv)
                                 tp.stage = TP_STAGE_TOGGLE_ADDR;
                                 dev->flags |= FLAG_CTRLDAT;
                                 dev->state = DEV_STATE_MAIN_WANT_IN;
+                                kbc_at_dev_queue_add(dev, 0xfa, 0);
+                                break;
+
+                            case TP_SUB_SOFT_TRANS:
+                            case TP_SUB_SOFT_CANCEL:
+                                tp.soft_trans   = (val == TP_SUB_SOFT_TRANS);
+                                tp.trans_prefix = 0;
                                 kbc_at_dev_queue_add(dev, 0xfa, 0);
                                 break;
 
@@ -580,6 +604,7 @@ ps2_write(void *priv)
 
             case 0xff: /* reset */
                 mouse_ps2_log("%s: Reset\n", dev->name);
+                tp.soft_trans = 0;
                 kbc_at_dev_reset(dev, 1);
                 break;
 

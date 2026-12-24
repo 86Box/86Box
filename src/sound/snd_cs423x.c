@@ -879,8 +879,11 @@ cs423x_pnp_enable(cs423x_t *dev, uint8_t update_rom, uint8_t update_hwconfig)
         if (update_rom)
             isapnp_update_card_rom(dev->pnp_card, &dev->ram_data[dev->pnp_offset], dev->pnp_size);
 
-        /* Disable PnP key if the PKD bit is set, or if it was disabled by command 0x55. */
-        isapnp_enable_card(dev->pnp_card, ((dev->ram_data[0x4002] & 0x20) || !dev->pnp_enable) ? ISAPNP_CARD_NO_KEY : ISAPNP_CARD_ENABLE);
+        /* Disable PnP key if the PKD bit is set, or if it was disabled by command 0x55.
+           The 380D's chip does not answer isolation after its BIOS, which sets it up
+           with the Crystal key and leaves PKD clear [M]; why is not known. */
+        const int no_key = dev->tp380d || (dev->ram_data[0x4002] & 0x20) || !dev->pnp_enable;
+        isapnp_enable_card(dev->pnp_card, no_key ? ISAPNP_CARD_NO_KEY : ISAPNP_CARD_ENABLE);
     }
 
     /* Update some register bits based on the config data in RAM if requested. */
