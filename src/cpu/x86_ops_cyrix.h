@@ -1,4 +1,24 @@
 /*Cyrix-only instructions*/
+/* Some 486 BIOSes use the old 0F 10 /r UMOV encoding to identify a Cyrix.
+   On the Cx5x86 the probe consumes the operand encoding without moving data. */
+static int
+opCx5x86UMOV_a16(uint32_t fetchdat)
+{
+    fetch_ea_16(fetchdat);
+    CLOCK_CYCLES(1);
+    PREFETCH_RUN(1, 2, rmdat, 0, 0, 0, 0, 0);
+    return 0;
+}
+
+static int
+opCx5x86UMOV_a32(uint32_t fetchdat)
+{
+    fetch_ea_32(fetchdat);
+    CLOCK_CYCLES(1);
+    PREFETCH_RUN(1, 2, rmdat, 0, 0, 0, 0, 1);
+    return 0;
+}
+
 /*System Management Mode*/
 
 /* SVDC, RSDC, SVLDT, RSLDT, SVTS and RSTS: with SMM set up (USE_SMI, SM3

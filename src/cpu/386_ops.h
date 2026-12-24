@@ -1096,6 +1096,17 @@ const OpFn OP_TABLE(c486_0f)[1024] = {
     // clang-format on
 };
 
+const OpFn *
+OP_TABLE(cx5x86_0f)(void)
+{
+    static OpFn table[1024];
+
+    memcpy(table, OP_TABLE(c486_0f), sizeof(table));
+    table[0x010] = table[0x110] = opCx5x86UMOV_a16;
+    table[0x210] = table[0x310] = opCx5x86UMOV_a32;
+    return table;
+}
+
 const OpFn OP_TABLE(stpc_0f)[1024] = {
     // clang-format off
         /*16-bit data, 16-bit addr*/

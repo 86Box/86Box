@@ -742,6 +742,8 @@ debugger_opcode_kind(int map, uint8_t op, int opsize)
     if (!map)
         return ((op == 0xf1) && !is386) ? DEBUGGER_OP_LOCK : DEBUGGER_OP_NORMAL;
 
+    const int cyrix486 = (t == ops_c486_0f) || (cpu_s->cpu_type == CPU_Cx5x86);
+
     /* These are only in the tables of the processors that have them; where
        one opcode is different things on different processors, which table
        this is tells. */
@@ -749,7 +751,7 @@ debugger_opcode_kind(int map, uint8_t op, int opsize)
         case 0x05:
             return ((t == ops_286_0f) || (t == ops_2386_286_0f)) ? DEBUGGER_OP_LOADALL : DEBUGGER_OP_NORMAL;
         case 0x07:
-            return ((t == ops_386_0f) || (t == ops_486_0f) || (t == ops_c486_0f) || (t == ops_stpc_0f) || (t == ops_ibm486_0f) ||
+            return ((t == ops_386_0f) || (t == ops_486_0f) || cyrix486 || (t == ops_stpc_0f) || (t == ops_ibm486_0f) ||
                     (t == ops_2386_386_0f) || (t == ops_2386_486_0f) || (t == ops_2386_ibm486_0f)) ?
                        DEBUGGER_OP_LOADALL386 : DEBUGGER_OP_NORMAL;
         case 0x0d:
@@ -779,7 +781,7 @@ debugger_opcode_kind(int map, uint8_t op, int opsize)
         case 0x78 ... 0x7d:
             return DEBUGGER_OP_SVDC + (op - 0x78);
         case 0x7e:
-            return ((t == ops_c486_0f) || (t == ops_stpc_0f) || (t == ops_c6x86_0f) || (t == ops_c6x86l_0f)) ? DEBUGGER_OP_SMINT :
+            return (cyrix486 || (t == ops_stpc_0f) || (t == ops_c6x86_0f) || (t == ops_c6x86l_0f)) ? DEBUGGER_OP_SMINT :
                                                                                                              DEBUGGER_OP_NORMAL;
         default:
             return DEBUGGER_OP_NORMAL;
