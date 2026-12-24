@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-24 05:08+0000\n"
-"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
+"Last-Translator: OBattler <oubattler@gmail.com>\n"
 "Language-Team: Japanese <https://weblate.86box.net/projects/86box/86box/ja/>"
 "\n"
 "Language: ja-JP\n"
@@ -2393,14 +2393,16 @@ msgid "Unable to read device"
 msgstr "デバイスを読み取れません"
 
 msgid "Could not determine block device size. Make sure you have permission to access this device."
-msgstr "ブロックデバイスのサイズを特定できませんでした。このデバイスにアクセスする権"
+msgstr ""
+"ブロックデバイスのサイズを特定できませんでした。このデバイスにアクセスする権"
 "限があることを確認してください。"
 
 msgid "Device too large"
 msgstr "デバイスが大きすぎます"
 
 msgid "Block device is too large to be used as a hard disk."
-msgstr "ブロックデバイスのサイズが大きすぎるため、ハードディスクとして使用できません"
+msgstr ""
+"ブロックデバイスのサイズが大きすぎるため、ハードディスクとして使用できません"
 "。"
 
 msgid "Block device detected"
@@ -4436,7 +4438,8 @@ msgstr ""
 "りません。"
 
 msgid "The DVD image \"%s\" has been inserted into a drive that does not support DVD media and will be ignored."
-msgstr "DVDイメージ「%s」は、DVDメディアに対応していないドライブに挿入されたため、無"
+msgstr ""
+"DVDイメージ「%s」は、DVDメディアに対応していないドライブに挿入されたため、無"
 "視されます。"
 
 msgid "%s: Could not connect to %s: %s"
