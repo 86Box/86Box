@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-24 05:56+0000\n"
-"Last-Translator: lcpmd <sandstormtt@icloud.com>\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -947,7 +947,7 @@ msgid "Add &existing…"
 msgstr "&Выбрать…"
 
 msgid "&Add…"
-msgstr "&Добавить"
+msgstr "&Добавить…"
 
 msgid "&Remove"
 msgstr "&Удалить"
