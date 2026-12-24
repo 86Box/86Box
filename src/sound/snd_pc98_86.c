@@ -27,7 +27,6 @@
 #include <86box/device.h>
 #include <86box/gameport.h>
 #include <86box/io.h>
-#include <86box/machine.h>
 #include <86box/mem.h>
 #include <86box/pic.h>
 #include <86box/plat_unused.h>
@@ -132,7 +131,6 @@ typedef struct pc98_86_t {
     rom_t      *bios;
     int         has_rom;
     int         enabled;
-    int         xe10_pcm_opna_conflict;
 
     uint8_t *adpcm_rom;
 
@@ -522,10 +520,12 @@ pc98_86_joystick_alias_out(uint16_t port, uint8_t val, void *priv)
 static int
 pc98_86_opna_enabled(const pc98_86_t *dev)
 {
-    /* On a measured Xe10 the add-in board at 188h stops answering while
-     * the built-in PCM decoder owns A460h. Leave its OPNA state intact so
-     * it can answer again when the decoder is disabled. */
-    return dev->enabled && !(dev->xe10_pcm_opna_conflict && pc98_pcm_internal_claims_port(0xa460u));
+    /* A460h bit 1 cuts the OPNA's ports off. With its built-in sound on, the
+     * Xe10's firmware sets it by writing 73h to A460h, and a real one then
+     * reads FFh from the board's ports; that the bit is the cause is inferred.
+     * The chip runs on: FM and SSG play at the same level on a real Xe10 with
+     * the bit set. The timers and the interrupt are assumed to do the same. */
+    return dev->enabled && !(dev->id_mask & 2u);
 }
 
 static uint8_t
@@ -640,8 +640,6 @@ pc98_86_pcm_out(uint16_t port, uint8_t val, void *priv)
         case 0xa460u:
             if ((dev->id_mask ^ val) & 1u)
                 pc98_opn_set_extended(dev->opn, val & 1u);
-            if ((dev->id_mask ^ val) & 2u)
-                pc98_opn_set_output_enabled(dev->opn, !(val & 2u));
             dev->id_mask = (uint8_t) (val & 3u);
             break;
 
@@ -875,8 +873,6 @@ pc98_86_init(const device_t *info)
 
     /* A-Mate onboard sound uses 188h and INT5. */
     dev->base    = (!onboard && device_get_config_int("base")) ? 0x0288u : 0x0188u;
-    dev->xe10_pcm_opna_conflict = !onboard && dev->base == 0x0188u &&
-                                  !strcmp(machine_get_internal_name(), "pc9821xe10");
     dev->irq_sel = onboard ? 0 : (device_get_config_int("irq") & 3);
     dev->irq     = pc98_86_int_irq[dev->irq_sel];
     dev->opn     = pc98_opn_create(PC98_OPN_YM2608, PC98_86_CLOCK, pc98_86_fm_irq,

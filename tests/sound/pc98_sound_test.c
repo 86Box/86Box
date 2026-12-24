@@ -42,8 +42,8 @@ joystick_state_t   joystick_state[GAMEPORT_MAX][MAX_JOYSTICKS];
 int                joystick_type[GAMEPORT_MAX];
 enum { TEST_DUAL_JOYSTICK = 100, TEST_PADDLE };
 static int         config_base = 1, config_irq = 3;
-static const char *test_machine_name = "pc9801bx4";
 static int         config_switches = 8, config_music_rom;
+static void (*first_mix)(int32_t *, uint16_t, void *); /* An -86's OPNA stream. */
 static rom_t      *mapped_music_rom;
 static uint16_t    irq_lines;
 static pc_timer_t *active_timers[16];
@@ -64,12 +64,6 @@ machine_get_snd_device(int m)
 {
     (void) m;
     return &pc98_pcm_internal_device;
-}
-
-const char *
-machine_get_internal_name(void)
-{
-    return test_machine_name;
 }
 
 int
@@ -107,6 +101,8 @@ void *
 sound_source_add_stream(uint8_t stream, void (*fn)(int32_t *, uint16_t, void *), void *priv)
 {
     (void) stream;
+    if (!mix)
+        first_mix = fn;
     mix      = fn;
     mix_priv = priv;
     return priv;
@@ -965,46 +961,109 @@ test_pcm_internal_86_id(void)
 }
 
 static void
-test_xe10_opna_pcm_gate(void)
+test_86_opna_mask(void)
 {
-    const char *const names[] = { "pc9821xe10", "pc9821xe10", "pc9801bx4" };
-    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-        const uint16_t base = i == 1 ? 0x288 : 0x188;
-        const int masked = i == 0;
-        config_base = i == 1;
-        test_machine_name = names[i];
-        void *board = pc98_86_device.init(&pc98_86_device);
-        const port_t id = ports[0xa460];
-        ports[0xa460] = (port_t) { 0 };
-        void *pcm = pc98_pcm_internal_device.init(&pc98_pcm_internal_device);
-        CHECK(board != NULL && pcm != NULL);
-        if (board && pcm) {
-            id.write(0xa460, 1, board); /* Enable the extended OPNA ports. */
-            outb(base, 0);
-            outb(base + 2, 0x35);
-            CHECK(inb(base + 2) == 0x35);
-            outb(0x0c24, 0xc0);
-            CHECK(inb(0xa460) == 0x73 && inb(0x0f48) == 0xa2);
-            if (masked)
-                for (unsigned offset = 0; offset < 8; offset += 2)
-                    CHECK(inb(base + offset) == 0xff);
-            outb(base, 0);
-            outb(base + 2, 0x59);
-            CHECK(inb(base + 2) == (masked ? 0xff : 0x59));
-            outb(0x0c24, 0x40);
-            CHECK(inb(0x0f48) == 0xff);
-            outb(base, 0);
-            CHECK(inb(base + 2) == (masked ? 0x35 : 0x59));
-            outb(base + 2, 0x27);
-            CHECK(inb(base + 2) == 0x27);
+    /* A460h bit 1 cuts off the OPNA's ports and nothing else. */
+    for (unsigned i = 0; i < 2; i++) {
+        const uint16_t base = i ? 0x288 : 0x188;
+        config_base         = (int) i;
+        config_irq          = 0; /* INT5 */
+        void *dev           = pc98_86_device.init(&pc98_86_device);
+        CHECK(dev != NULL);
+        if (!dev)
+            continue;
+
+        /* An SSG tone, and timer A due while the ports are cut off. */
+        outb(0xa460, 1);
+        reg(base, 0, 0x00, 0x40);
+        reg(base, 0, 0x01, 0x00);
+        reg(base, 0, 0x07, 0x3e);
+        reg(base, 0, 0x08, 0x0f);
+        reg(base, 0, 0x24, 0xff);
+        reg(base, 0, 0x25, 0x03);
+        reg(base, 0, 0x27, 0x05);
+        reg(base, 0, 0x02, 0x35);
+        for (unsigned bits = 2; bits < 4; bits++) {
+            outb(0xa460, (uint8_t) (0x40 | bits));
+            CHECK((inb(0xa460) & 3) == bits);
+            for (unsigned offset = 0; offset < 8; offset += 2)
+                CHECK(inb(base + offset) == 0xff);
+            outb(base, 0x02);
+            outb(base + 2, 0x59); /* Dropped. */
+            CHECK(inb(0xa466) != 0xff && inb(0xa468) != 0xff && inb(0xa46a) != 0xff);
         }
-        if (pcm)
-            pc98_pcm_internal_device.close(pcm);
-        ports[0xa460] = id;
-        if (board)
-            pc98_86_device.close(board);
+
+        /* The chip runs on: the interrupt arrives and the tone still plays. */
+        advance(1000);
+        CHECK(irq_lines == (1u << 12));
+        int32_t buffer[512 * 2] = { 0 };
+        sound_pos_global        = 512;
+        first_mix(buffer, 512, mix_priv);
+        CHECK(stereo_peak(buffer, 0, 512, 0) > 100);
+        sound_pos_global = 0;
+
+        /* A flag reset does not get through either. */
+        outb(base, 0x27);
+        outb(base + 2, 0x10);
+        CHECK(irq_lines == (1u << 12));
+
+        outb(0xa460, 1);
+        CHECK(inb(base) & 1);
+        CHECK(read_reg(base, 0, 0x02) == 0x35);
+        reg(base, 0, 0x27, 0x10);
+        CHECK(irq_lines == 0 && !(inb(base) & 1));
+
+        outb(0xa460, 2);
+        pc98_86_device.reset(dev);
+        CHECK((inb(0xa460) & 3) == 0 && inb(base) != 0xff);
+        pc98_86_device.close(dev);
+        CHECK(active_count == 0);
     }
-    test_machine_name = "pc9801bx4";
+    config_base = 0;
+    config_irq  = 3;
+}
+
+static void
+test_86_opna_with_internal_pcm(void)
+{
+    /* The Xe10 firmware writes 73h to A460h with the built-in sound on, and
+     * a real one then reads FFh from an -86 board's OPNA. The board's own bit
+     * decides that, not who answers A460h. The harness holds one handler per
+     * port, so the board's A460h handler is called directly. */
+    config_base            = 0;
+    void        *board     = pc98_86_device.init(&pc98_86_device);
+    const port_t id        = ports[0xa460];
+    const uint16_t base    = 0x188;
+    ports[0xa460]          = (port_t) { 0 };
+    void *pcm              = pc98_pcm_internal_device.init(&pc98_pcm_internal_device);
+    CHECK(board != NULL && pcm != NULL);
+    if (board && pcm) {
+        outb(0x0c24, 0xc0);
+        outb(0xa460, 0x73);
+        id.write(0xa460, 0x73, board);
+        CHECK(inb(0xa460) == 0x73);
+        for (unsigned offset = 0; offset < 8; offset += 2)
+            CHECK(inb(base + offset) == 0xff);
+
+        /* Turning the built-in sound off does not bring the OPNA back. */
+        outb(0x0c24, 0x40);
+        CHECK(id.read(0xa460, board) == 0x43 && inb(base) == 0xff);
+
+        /* Clearing the bit does, with the built-in sound still on. */
+        outb(0x0c24, 0xc0);
+        id.write(0xa460, 0x70, board);
+        CHECK(pc98_pcm_internal_claims_port(0xa460));
+        CHECK(read_reg(base, 0, 0xff) == 0x01);
+        CHECK(inb(base + 4) == 0xff && inb(base + 6) == 0xff);
+        id.write(0xa460, 0x71, board);
+        CHECK(inb(base + 4) != 0xff);
+    }
+    if (pcm)
+        pc98_pcm_internal_device.close(pcm);
+    ports[0xa460] = id;
+    if (board)
+        pc98_86_device.close(board);
+    CHECK(active_count == 0);
 }
 
 static void
@@ -1776,7 +1835,8 @@ main(void)
     test_86_pcm_reset_hold();
     test_86_internal();
     test_pcm_internal_86_id();
-    test_xe10_opna_pcm_gate();
+    test_86_opna_mask();
+    test_86_opna_with_internal_pcm();
     test_wsn_internal_pcm_id();
     test_86_joystick(0, 0x188);
     test_86_joystick(1, 0x288);

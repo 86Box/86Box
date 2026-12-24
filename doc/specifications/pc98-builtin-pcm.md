@@ -119,11 +119,13 @@ board's own.
 ## Limits
 
 * With the built-in sound on, the real Xe10 takes A460h over from a fitted
-  PC-9801-86 board and the board's OPNA reads FFh at 188h–18Eh. The emulated
-  Xe10 leaves this OPNA interface idle while the PCM decoder claims A460h.
-  The physical gating circuit is unknown. A460h writes and the add-in
-  board's own PCM registers retain their existing behaviour. No equivalent
-  OPNA gate is inferred for 288h or other machine models.
+  PC-9801-86 board and the board's OPNA reads FFh at 188h–18Eh. This is
+  modelled as the board's own OPNA mask: the POST's 73h write to A460h also
+  reaches the board, and bit 1 cuts its OPNA ports off until software clears
+  it. Bit 1 was not captured on its own with 188h read back, so that the bit
+  is the cause is inferred from the capture, the undocumented I/O list
+  (`io_sound.txt`) and period software. The chip's timers and interrupt are
+  assumed to run on while it is cut off; its output was measured to.
 * 0B00h/0B02h, the board configuration index/data pair whose index 5Ch bit 7
   the POST writes unless INT5 is chosen, is plain storage on the motherboard:
   that bit has no modelled effect, and nothing in the firmware reads it back.
@@ -146,9 +148,8 @@ board's own.
   with the CS4231 calls stubbed and check the decoder's enable bit, moving the
   ID slot, the interrupt and DMA routing, and a PC-9801-86 board's A460h with
   the decoder on (FFh, so the bus reads 73h) and off (the board's own 4xh ID).
-  On the Xe10 with the add-in board at 188h, it also checks that OPNA writes
-  are ignored while the decoder is on and that the previous register value
-  is available when it is off again.
+  They also check that the POST's 73h write cuts the board's OPNA off, and
+  that clearing A460h bit 1 brings it back with the decoder still on.
 
 ## References
 
