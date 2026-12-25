@@ -200,12 +200,12 @@ null_data_seg(x86seg *s)
     s->base    = -1;
     s->checked = 0;
     if (s == &cpu_state.seg_ds)
-        cpu_cur_status |= CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS;
+        cpu_cur_status |= CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS;
     if (s == &cpu_state.seg_es)
         cpu_cur_status |= CPU_STATUS_NOTFLATES;
 }
 
-#define INT_STACK_STATUS (CPU_STATUS_STACK32 | CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS | CPU_STATUS_NOT64K)
+#define INT_STACK_STATUS (CPU_STATUS_STACK32 | CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS | CPU_STATUS_NOT64K)
 
 /* A push of an inner-level interrupt frame faulted. A fault restores the
    state from before the faulting instruction, so the stack goes back to the
@@ -521,7 +521,7 @@ loadseg(uint16_t seg, x86seg *s)
             s->base    = -1;
             s->checked = 0;
             if (s == &cpu_state.seg_ds)
-                cpu_cur_status |= CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS;
+                cpu_cur_status |= CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS;
             if (s == &cpu_state.seg_es)
                 cpu_cur_status |= CPU_STATUS_NOTFLATES;
             return 0;
@@ -689,10 +689,11 @@ seg_load_cache_flush(void)
 static void
 seg_load_cache_fill(uint16_t seg, const x86seg *dt, uint32_t addr, uint32_t lo, uint32_t hi, const x86seg *s)
 {
-    seg_load_cache_t *e    = &seg_load_cache[(seg >> 2) & (SEG_LOAD_CACHE_SIZE - 1)];
-    const int         flat = (s->base == 0) && (s->limit_low == 0) && (s->limit_high == 0xffffffff);
-    const int         wide = (s->limit_high == 0xffffffff) && ((s->access & 0x0a) == 0x02) && (s->base != 0xffffffff);
-    const uint16_t    n64  = (s->limit_low || (s->limit_high != 0xffff)) ? CPU_STATUS_NOT64K : 0;
+    seg_load_cache_t *e     = &seg_load_cache[(seg >> 2) & (SEG_LOAD_CACHE_SIZE - 1)];
+    const int         flat  = (s->base == 0) && (s->limit_low == 0) && (s->limit_high == 0xffffffff);
+    const int         wide  = (s->limit_high == 0xffffffff) && ((s->access & 0x0a) == 0x02) && (s->base != 0xffffffff);
+    const int         wide0 = wide && (s->base == 0) && (s->limit_low <= CPU_WIDE0_LOW_MAX);
+    const uint16_t    n64   = (s->limit_low || (s->limit_high != 0xffff)) ? CPU_STATUS_NOT64K : 0;
 
     e->tag       = seg | (CPL << 16) | SEG_LOAD_CACHE_VALID;
     e->addr      = addr;
@@ -702,7 +703,7 @@ seg_load_cache_fill(uint16_t seg, const x86seg *dt, uint32_t addr, uint32_t lo, 
     e->lookup    = &readlookup2[addr >> 12];
     e->desc      = lo | ((uint64_t) hi << 32);
     memcpy(e->image, s, sizeof(e->image));
-    e->status_ds = (flat ? 0 : CPU_STATUS_NOTFLATDS) | (wide ? 0 : CPU_STATUS_NOTWIDEDS) | n64;
+    e->status_ds = (flat ? 0 : CPU_STATUS_NOTFLATDS) | (wide ? 0 : CPU_STATUS_NOTWIDEDS) | (wide0 ? 0 : CPU_STATUS_NOTWIDE0DS) | n64;
     e->status_es = (flat ? 0 : CPU_STATUS_NOTFLATES) | n64;
 }
 
@@ -2914,7 +2915,7 @@ pmodeiret(int is32)
             do_seg_v86_init(&cpu_state.seg_es);
             op_loadseg(segs[1], &cpu_state.seg_ds);
             do_seg_v86_init(&cpu_state.seg_ds);
-            cpu_cur_status |= CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTFLATES | CPU_STATUS_NOTWIDEDS;
+            cpu_cur_status |= CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTFLATES | CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS;
             op_loadseg(segs[2], &cpu_state.seg_fs);
             do_seg_v86_init(&cpu_state.seg_fs);
             op_loadseg(segs[3], &cpu_state.seg_gs);
@@ -2937,7 +2938,7 @@ pmodeiret(int is32)
             ESP = newsp;
             op_loadseg(newss, &cpu_state.seg_ss);
             do_seg_v86_init(&cpu_state.seg_ss);
-            cpu_cur_status |= CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS;
+            cpu_cur_status |= CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS;
             cpu_update_64k_status();
             use32 = 0;
             cpu_cur_status &= ~CPU_STATUS_USE32;

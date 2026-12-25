@@ -17,7 +17,7 @@
 #    include "codegen_backend.h"
 #    include "codegen_backend_arm64_defs.h"
 #    include "codegen_backend_arm64_ops.h"
-#    include "codegen_ir_defs.h"
+#    include "codegen_ir.h"
 
 #    define OFFSET19(offset)  (((offset >> 2) << 5) & 0x00ffffe0)
 
@@ -1603,6 +1603,7 @@ typedef struct mem_cold_t {
     uint32_t            *branch;
     void                *ret;
     void                *rout;
+    void                *late; /*codegen_mem_late_rout, or NULL*/
     codegen_lazy_list_t *lazy;
     int                  add;
     int                  kind;
@@ -1732,7 +1733,7 @@ mem_cold_body(codeblock_t *block, const mem_cold_t *cold)
 {
     if (cold->store)
         mem_cold_store_data(block, cold);
-    host_arm64_call(block, codegen_mem_routine_entry(cold->rout, 0));
+    host_arm64_call(block, cold->late ? cold->late : codegen_mem_routine_entry(cold->rout, 0));
     mem_cold_abort_exit(block, cold);
     if (!cold->store)
         mem_cold_load_result(block, cold, 0);
@@ -1760,7 +1761,7 @@ mem_cold_store(codeblock_t *block, const mem_cold_t *cold)
     if (misaligned) {
         codegen_alloc(block, 4);
         host_arm64_branch_set_offset(misaligned, &block_write_data[block_pos]);
-        host_arm64_call(block, codegen_mem_routine_entry(cold->rout, 0));
+        host_arm64_call(block, cold->late ? cold->late : codegen_mem_routine_entry(cold->rout, 0));
         host_arm64_jump(block, (uintptr_t) join);
     }
 }
@@ -1799,7 +1800,7 @@ mem_cold_load(codeblock_t *block, const mem_cold_t *cold)
     if (misaligned) {
         codegen_alloc(block, 4);
         host_arm64_branch_set_offset(misaligned, &block_write_data[block_pos]);
-        host_arm64_call(block, codegen_mem_routine_entry(cold->rout, 0));
+        host_arm64_call(block, cold->late ? cold->late : codegen_mem_routine_entry(cold->rout, 0));
         if (cold->kind == MEM_INL_SINGLE)
             host_arm64_FMOV_W_S(block, REG_W0, REG_V_TEMP);
         else if (size == 8)
@@ -1818,6 +1819,7 @@ mem_cold_add(codeblock_t *block, uop_t *uop, uint32_t *branch, int kind, int sto
 
     cold->branch = branch;
     cold->rout   = rout;
+    cold->late   = codegen_mem_late_rout(rout, uop);
     cold->lazy   = codegen_lazy_site;
     cold->add    = uop->imm_data2;
     cold->kind   = kind;

@@ -59,6 +59,9 @@
    the block (codegen_lazy_stubs_emit). A backend without it writes them
    back before each of those uops. */
 #define CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
+/* A push or pop can make the 4 GB half of its limit test on its slow path
+   (uop_t's late_limit). A backend without it makes it before the access. */
+#define CODEGEN_BACKEND_HAS_LATE_LIMITS
 void codegen_lazy_stubs_emit(codeblock_t *block);
 /* The slow paths of the loads and stores the block makes in place, emitted
    after its last exit and before the lazy stubs (codegen_mem_cold_emit). */

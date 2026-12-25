@@ -1660,8 +1660,9 @@ codegen_block_start_recompile(codeblock_t *block)
     codegen_flat_ds = !(block->status & CPU_STATUS_NOTFLATDS);
     codegen_flat_ss = !(block->status & CPU_STATUS_NOTFLATSS);
     codegen_flat_es = !(block->status & CPU_STATUS_NOTFLATES);
-    codegen_wide_ds = !(block->status & CPU_STATUS_NOTWIDEDS);
-    codegen_wide_ss = !(block->status & CPU_STATUS_NOTWIDESS);
+    /*2: wide0 as well*/
+    codegen_wide_ds = (block->status & CPU_STATUS_NOTWIDEDS) ? 0 : ((block->status & CPU_STATUS_NOTWIDE0DS) ? 1 : 2);
+    codegen_wide_ss = (block->status & CPU_STATUS_NOTWIDESS) ? 0 : ((block->status & CPU_STATUS_NOTWIDE0SS) ? 1 : 2);
     codegen_v86_64k = (block->status & CPU_STATUS_V86) && !(block->status & CPU_STATUS_NOT64K);
 
     if (block->flags & CODEBLOCK_BYTE_MASK) {

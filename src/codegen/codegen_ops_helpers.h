@@ -147,11 +147,13 @@ CHECK_STACK_LIMITS(codeblock_t *block, ir_data_t *ir, int addr_reg, int n, int t
     }
 #ifdef CODEGEN_BACKEND_HAS_STACK_LIMIT_UOPS
     (void) temp_reg;
-    if (codegen_flat_ss && !(cpu_cur_status & CPU_STATUS_NOTFLATSS))
+    if (codegen_flat_ss && !(cpu_cur_status & CPU_STATUS_NOTFLATSS)) {
         uop_CMN_IMM_JC(ir, addr_reg, n - 1, codegen_ss_rout);
-    else if (codegen_wide_ss && !(cpu_cur_status & CPU_STATUS_NOTWIDESS))
+        ir->uops[ir->wr_pos - 1].late_limit = 1;
+    } else if (codegen_wide_ss && !(cpu_cur_status & CPU_STATUS_NOTWIDESS)) {
         uop_CMP_JNWITHIN_TOP(ir, addr_reg, ireg_seg_limit_low(&cpu_state.seg_ss), n - 1, codegen_ss_rout);
-    else {
+        ir->uops[ir->wr_pos - 1].late_limit = (codegen_wide_ss == 2) && !(cpu_cur_status & CPU_STATUS_NOTWIDE0SS);
+    } else {
         /*A 32-bit end that wrapped passes the high limit test*/
         CHECK_SEG_LIMITS(block, ir, &cpu_state.seg_ss, addr_reg, n - 1);
         uop_CMN_IMM_JC(ir, addr_reg, n - 1, codegen_ss_rout);

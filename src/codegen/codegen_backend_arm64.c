@@ -14,7 +14,7 @@
 #    include "codegen_backend.h"
 #    include "codegen_backend_arm64_defs.h"
 #    include "codegen_backend_arm64_ops.h"
-#    include "codegen_ir_defs.h"
+#    include "codegen_ir.h"
 #    include "codegen_link.h"
 #    include "codegen_ops_rep.h"
 #    include "codegen_reg.h"
@@ -211,6 +211,30 @@ codegen_mem_routine_entry(void *routine, int no_entry)
     }
     fatal("codegen_mem_routine_entry - unknown routine %p\n", routine);
     return NULL;
+}
+
+/*In, out - as routine, whose lookup it leaves to it*/
+void *
+codegen_build_late_routine(codeblock_t *block, void *routine, int size)
+{
+    uint32_t *fault;
+    void     *entry;
+
+    codegen_alloc(block, 80);
+    entry = &block_write_data[block_pos];
+    host_arm64_ADD_IMM(block, REG_W2, REG_W0, size - 1);
+    host_arm64_CMP_REG(block, REG_W0, REG_W2);
+    fault = host_arm64_BHI_SHORT_(block);
+    host_arm64_jump(block, (uintptr_t) routine);
+    host_arm64_short_branch_set_offset(fault, &block_write_data[block_pos]);
+    host_arm64_STP_PREIDX_X(block, REG_X29, REG_X30, REG_XSP, -16);
+    host_arm64_mov_imm(block, REG_ARG0, 0);
+    host_arm64_mov_imm(block, REG_ARG1, 0);
+    host_arm64_call(block, (void *) x86ss);
+    codegen_direct_read_8(block, REG_W1, &cpu_state.abrt);
+    host_arm64_LDP_POSTIDX_X(block, REG_X29, REG_X30, REG_XSP, 16);
+    host_arm64_RET(block, REG_X30);
+    return entry;
 }
 
 /*ea_rule: take the direct load whenever the address is aligned or at most
@@ -711,6 +735,11 @@ build_loadstore_routines(codeblock_t *block)
     codegen_mem_store_quad   = build_store_routine(block, 8, 0);
     codegen_mem_store_single = build_store_routine(block, 4, 1);
     codegen_mem_store_double = build_store_routine(block, 8, 1);
+    void *const late[LATE_ROUTINES] = {
+        codegen_mem_load_word, codegen_mem_load_long, codegen_mem_store_word, codegen_mem_store_long
+    };
+
+    codegen_late_routines_init(block, late);
 }
 
 static void
@@ -1407,15 +1436,19 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
     host_arm64_LDRH_IMM(block, REG_W7, REG_X6, 0);
     if (seg == &cpu_state.seg_ss) {
         /*NOTFLATSS from the entry's NOTFLATES, NOT64K, NOTWIDESS from
-          limit_high, then set_stack32() from the B bit*/
+          limit_high, NOTWIDE0SS from NOTWIDE0DS (an SS is writable data),
+          then set_stack32() from the B bit*/
         host_arm64_LDRH_IMM(block, REG_W8, REG_X1, LOAD_SEG_ENTRY(status_es));
-        host_arm64_AND_IMM(block, REG_W7, REG_W7, 0xffff & ~(CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS | CPU_STATUS_STACK32));
+        host_arm64_AND_IMM(block, REG_W7, REG_W7, 0xffff & ~(CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS | CPU_STATUS_STACK32));
         host_arm64_UBFX(block, REG_W5, REG_W8, 10, 1);
         host_arm64_ORR_REG(block, REG_W7, REG_W7, REG_W5, 9);
         host_arm64_LDR_IMM_W(block, REG_W5, REG_X1, LOAD_SEG_ENTRY(image) + (int) offsetof(x86seg, limit_high));
         host_arm64_CMN_IMM(block, REG_W5, 1);
         host_arm64_CSET_NE(block, REG_W5);
         host_arm64_ORR_REG(block, REG_W7, REG_W7, REG_W5, 12);
+        host_arm64_LDRH_IMM(block, REG_W5, REG_X1, LOAD_SEG_ENTRY(status_ds));
+        host_arm64_UBFX(block, REG_W5, REG_W5, 14, 1);
+        host_arm64_ORR_REG(block, REG_W7, REG_W7, REG_W5, 15);
         host_arm64_LDR_IMM_W(block, REG_W5, REG_X1, LOAD_SEG_ENTRY(desc) + 4);
         host_arm64_UBFX(block, REG_W5, REG_W5, 22, 1);
         host_arm64_MOVX_IMM(block, REG_X4, (uint64_t) &stack32);
@@ -1424,7 +1457,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
         host_arm64_AND_IMM(block, REG_W8, REG_W8, CPU_STATUS_NOT64K);
     } else if (seg == &cpu_state.seg_ds) {
         host_arm64_LDRH_IMM(block, REG_W8, REG_X1, LOAD_SEG_ENTRY(status_ds));
-        host_arm64_AND_IMM(block, REG_W7, REG_W7, 0xffff & ~(CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS));
+        host_arm64_AND_IMM(block, REG_W7, REG_W7, 0xffff & ~(CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS));
     } else {
         host_arm64_LDRH_IMM(block, REG_W8, REG_X1, LOAD_SEG_ENTRY(status_es));
         if (seg == &cpu_state.seg_es)
@@ -1471,7 +1504,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
             host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &cpu_cur_status);
             host_arm64_LDRH_IMM(block, REG_W7, REG_X6, 0);
             host_arm64_ORR_IMM(block, REG_W7, REG_W7,
-                               (seg == &cpu_state.seg_ds) ? (CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS) : CPU_STATUS_NOTFLATES);
+                               (seg == &cpu_state.seg_ds) ? (CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS) : CPU_STATUS_NOTFLATES);
             host_arm64_STRH_IMM(block, REG_W7, REG_X6, 0);
         }
         host_arm64_MOVZ_IMM(block, REG_W0, 0);
@@ -2524,6 +2557,8 @@ link_short_routine(const void *dest)
         if (dest == routines[c])
             return 1;
     }
+    if (codegen_is_late_routine(dest))
+        return 1;
     for (int c = 0; c < 12; c++) {
         if (dest == codegen_rep_rout[c / 6][(c / 2) % 3][c & 1])
             return 1;

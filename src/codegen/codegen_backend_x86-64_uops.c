@@ -17,7 +17,7 @@
 #    include "codegen_backend_x86-64_defs.h"
 #    include "codegen_backend_x86-64_ops.h"
 #    include "codegen_backend_x86-64_ops_sse.h"
-#    include "codegen_ir_defs.h"
+#    include "codegen_ir.h"
 
 #    define STACK_ARG0        (0)
 #    define STACK_ARG1        (4)
@@ -1892,6 +1892,7 @@ typedef struct mem_slow_t {
     uint32_t            *miss_p;
     void                *ret;
     void                *rout;
+    void                *late; /*codegen_mem_late_rout, or NULL*/
     codegen_lazy_list_t *lazy;
     int                  kind;
     int                  dest_reg;
@@ -1910,7 +1911,9 @@ codegen_mem_slow(codeblock_t *block, const mem_slow_t *slow)
     jump_here(slow->miss_p);
     /*A byte, word or long store goes straight to its routine's entry behind
       the writelookup2 test, which the block has just done*/
-    if (slow->store && (slow->rout == codegen_mem_store_byte) && codegen_mem_store_byte_tracked)
+    if (slow->late)
+        host_x86_CALL(block, slow->late);
+    else if (slow->store && (slow->rout == codegen_mem_store_byte) && codegen_mem_store_byte_tracked)
         host_x86_CALL(block, codegen_mem_store_byte_tracked);
     else if (slow->store && (slow->rout == codegen_mem_store_word) && codegen_mem_store_word_tracked)
         host_x86_CALL(block, codegen_mem_store_word_tracked);
@@ -1952,6 +1955,7 @@ codegen_mem_slow_add(codeblock_t *block, uop_t *uop, uint32_t *misaligned_p, uin
     slow->misaligned_p = misaligned_p;
     slow->miss_p       = miss_p;
     slow->rout         = rout;
+    slow->late         = codegen_mem_late_rout(rout, uop);
     slow->lazy         = codegen_lazy_site;
     slow->kind         = kind;
     slow->dest_reg     = dest_reg;

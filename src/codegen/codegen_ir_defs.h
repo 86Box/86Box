@@ -508,6 +508,10 @@ typedef struct uop_t {
     ir_host_reg_t dest_reg_a_real;
     ir_host_reg_t src_reg_a_real, src_reg_b_real, src_reg_c_real;
     int           is_a16;
+    /*On a limit test, that the push or pop it is made for may make the 4 GB
+      half of it on its slow path, the stack having base 0; on an access,
+      that it does (codegen_late_limits_pass)*/
+    int           late_limit;
     int           jump_dest_uop;
     int           jump_list_next;
     void         *jump_dest;
@@ -600,6 +604,7 @@ uop_alloc(ir_data_t *ir, uint32_t uop_type)
         ir->jump_uops[ir->nr_jump_uops++] = ir->wr_pos - 1;
 
     uop->is_a16     = 0;
+    uop->late_limit = 0;
     if (uop_type_can_fault(uop_type)) {
         uop->imm_data2 = codegen_exit_cycles(EXIT_FAULT_HELD);
         codegen_record_exit(ir->wr_pos - 1, EXIT_FAULT_HELD);
@@ -635,6 +640,7 @@ uop_alloc_unroll(ir_data_t *ir, uint32_t uop_type)
         ir->jump_uops[ir->nr_jump_uops++] = ir->wr_pos - 1;
 
     uop->is_a16     = 0;
+    uop->late_limit = 0;
 
     uop->dest_reg_a = invalid_ir_reg;
     uop->src_reg_a  = invalid_ir_reg;
