@@ -683,23 +683,8 @@ banshee_vmi_build_synth_frame(banshee_t *banshee, const video_input_frame_t *rea
             }
 
             /* Untuned RF static: 2-pixel UYVY snow with a drifting horizontal hum bar. */
-            const unsigned bar_dist = (y + height - banshee->vmi_snow_bar_y) % height;
-            const int      hum_bias = (bar_dist < 18u) ? -28 : 0;
-            for (unsigned p = 0; p < pairs; ++p) {
-                const uint32_t r  = banshee_vmi_rng(banshee);
-                int            y0 = 36 + (int) (r & 0xbfu) + hum_bias;
-                int            y1 = 36 + (int) ((r >> 8) & 0xbfu) + hum_bias;
-                if (y0 < 16) y0 = 16;
-                if (y0 > 235) y0 = 235;
-                if (y1 < 16) y1 = 16;
-                if (y1 > 235) y1 = 235;
-                const int u = 128 + (((int) ((r >> 16) & 0x1fu)) - 16);
-                const int v = 128 + (((int) ((r >> 24) & 0x1fu)) - 16);
-                dst[p * 4u + 0] = (uint8_t) u;
-                dst[p * 4u + 1] = (uint8_t) y0;
-                dst[p * 4u + 2] = (uint8_t) v;
-                dst[p * 4u + 3] = (uint8_t) y1;
-            }
+            video_input_fill_snow_line(&banshee->vmi_noise_rng, dst, width, y, height,
+                                       banshee->vmi_snow_bar_y, 18u, false);
         }
     } else {
         /* Channel-switch / input-switch lock-in trouble over a live signal:

@@ -209,6 +209,10 @@ void                    video_input_field_reset(video_input_field_t *field);
 bool                    video_input_field_next(video_input_field_t *field);
 bool                    video_input_field_yuyv_line(const video_input_field_t *field, unsigned line,
                                                     uint8_t *out, unsigned width);
+uint32_t                video_input_snow_rng(uint32_t *rng);
+void                    video_input_fill_snow_line(uint32_t *rng, uint8_t *dst, unsigned width,
+                                                   unsigned line_y, unsigned field_h,
+                                                   unsigned bar_y, unsigned bar_h, bool yfirst);
 
 /* Sources. A consumer receives the VM's video input unless its card tunes
  * it to something else: a TV station's programme (vid_tv_station.c), or
