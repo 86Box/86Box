@@ -272,7 +272,7 @@ nvr_set_ven_save(void (*ven_save)(void))
 /*
    For a machine whose BIOS does not set up a blank NVR the way the board
    ships: if there was no saved NVR, load the contents from fn in the ROM set
-   instead, as if they had been saved. Returns whether it did.
+   instead. It is still a new NVR, as is_new says. Returns whether it did.
  */
 int
 nvr_load_default(nvr_t *nvr, const char *fn)
@@ -297,8 +297,9 @@ nvr_load_default(nvr_t *nvr, const char *fn)
 
     nvr_log("NVR: loading the default from '%s'\n", fn);
     memcpy(nvr->regs, regs, nvr->size);
-    nvr->is_new = 0;
 
+    /* This is still a new NVR, so start() seeds the century with the rest of
+       the time: the image's is from whenever the image was made. */
     if (nvr->start != NULL)
         nvr->start(nvr);
 
