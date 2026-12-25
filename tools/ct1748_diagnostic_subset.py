@@ -196,7 +196,12 @@ class ObservedSubset:
                 scaled_result = right_full - shifted
                 carry = (right << 16) >= (shifted & 0xffffffff)
             raw = scaled_result >> 16
-            if code == 1 and -0x80000000 <= scaled_result <= 0x7fffffff:
+            if code == 1 and word & 0x00400000:
+                saved = scaled_result
+                if self.sat:
+                    saved = max(-0x80000000, min(0x7fffffff, saved))
+                self.alu_full = saved & 0xffffffff
+            elif code == 1 and -0x80000000 <= scaled_result <= 0x7fffffff:
                 self.alu_full = scaled_result & 0xffffffff
             elif word & 0x00400000:
                 self.fail(word, 'accumulator feedback range is outside measured scope')

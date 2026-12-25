@@ -72,7 +72,7 @@ def configure(lib: ctypes.CDLL) -> None:
     ]
     lib.ct1748_alu_execute.restype = ctypes.c_int
     lib.ct1748_alu_add_accumulator.argtypes = [
-        ctypes.POINTER(State), ctypes.c_uint16, ctypes.c_uint32,
+        ctypes.POINTER(State), ctypes.c_uint16, ctypes.c_uint32, ctypes.c_int,
         ctypes.POINTER(ctypes.c_uint32),
     ]
     lib.ct1748_alu_add_accumulator.restype = ctypes.c_int
@@ -228,30 +228,54 @@ def accumulator_cases(lib, failures):
     for bsc in (-1, *range(32), 32, 63, 64, 127):
         for left in (0, 1, 0x7fff, 0x8000, 0xffff):
             for right in (0, 1, 0x8000, 0x10000, 0x7fffffff, 0x80000000, 0xffff8000, 0xffffffff):
-                state = State(0x5a5a, 0xa5a5, 0x1234, bsc, 1)
-                before = bytes(state)
-                output = ctypes.c_uint32(0xa55aa55a)
-                status = lib.ct1748_alu_add_accumulator(ctypes.byref(state), left, right, ctypes.byref(output))
                 left_signed = left - 0x10000 if left & 0x8000 else left
                 right_signed = right - 0x100000000 if right & 0x80000000 else right
-                expected = right_signed + ((left_signed << 16) >> max(bsc, 0))
-                accepted = bsc >= 0 and -0x80000000 <= expected <= 0x7fffffff
-                correct = status == int(accepted)
-                if accepted:
-                    correct = correct and output.value == expected & 0xffffffff
-                    correct = correct and state.d == (expected >> 16) & 0xffff
-                    correct = correct and (state.bsc, state.sat) == (bsc, 1)
-                else:
-                    correct = correct and bytes(state) == before and output.value == 0xa55aa55a
-                if not correct:
-                    failures.append(f'accumulator bsc={bsc} left={left:04x} right={right:08x} status={status} output={output.value:08x}')
-                total += 1
+                shifted = (left_signed << 16) >> max(bsc, 0)
+                intermediate = right_signed + shifted
+                raw = intermediate >> 16
+                for sat in (0, 1):
+                    for feedback in (0, 1):
+                        state = State(0x5a5a, 0xa5a5, 0x1234, bsc, sat)
+                        before = bytes(state)
+                        output = ctypes.c_uint32(0xa55aa55a)
+                        status = lib.ct1748_alu_add_accumulator(ctypes.byref(state), left, right, feedback, ctypes.byref(output))
+                        in_range = -0x80000000 <= intermediate <= 0x7fffffff
+                        accepted = bsc >= 0 and (feedback or in_range)
+                        expected = max(-0x80000000, min(0x7fffffff, intermediate)) if feedback and sat else intermediate
+                        raw = intermediate >> 16
+                        visible = raw & 0xffff
+                        if sat and (raw < -32768 or raw > 32767):
+                            visible = 0x7fff if raw > 32767 else 0x8000
+                        ccr = 0x5a5a & 0x5380
+                        known = 0xa5a5 & 0x5380 | 0xac00
+                        if visible & 0x8000:
+                            ccr |= 0x8000
+                        if intermediate == 0:
+                            ccr |= 0x0800
+                        if right + (shifted & 0xffffffff) > 0xffffffff:
+                            ccr |= 0x2000
+                        if raw < -32768 or raw > 32767:
+                            ccr |= 0x0600
+                            known |= 0x0200
+                        if (raw >> 14 ^ raw >> 15) & 1:
+                            ccr |= 0x0100
+                            known |= 0x0100
+                        correct = status == int(accepted)
+                        if accepted:
+                            correct = correct and output.value == expected & 0xffffffff
+                            correct = correct and (state.d, state.ccr, state.ccr_known) == (visible, ccr, known)
+                            correct = correct and (state.bsc, state.sat) == (bsc, sat)
+                        else:
+                            correct = correct and bytes(state) == before and output.value == 0xa55aa55a
+                        if not correct:
+                            failures.append(f'accumulator bsc={bsc} sat={sat} feedback={feedback} left={left:04x} right={right:08x} status={status} output={output.value:08x}')
+                        total += 1
     state = State(0x5a5a, 0xa5a5, 0x1234, 1, 1)
     before = bytes(state)
     output = ctypes.c_uint32(0xa55aa55a)
-    if lib.ct1748_alu_add_accumulator(None, 1, 0, ctypes.byref(output)) or output.value != 0xa55aa55a:
+    if lib.ct1748_alu_add_accumulator(None, 1, 0, 1, ctypes.byref(output)) or output.value != 0xa55aa55a:
         failures.append('accumulator null state accepted or changed output')
-    if lib.ct1748_alu_add_accumulator(ctypes.byref(state), 1, 0, None) or bytes(state) != before:
+    if lib.ct1748_alu_add_accumulator(ctypes.byref(state), 1, 0, 1, None) or bytes(state) != before:
         failures.append('accumulator null output accepted or changed state')
     return total + 2
 

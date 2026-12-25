@@ -16,7 +16,8 @@ return-order programs, followed by sixteen pending-command programs, bring the
 reference to 1011 programs. Sixteen command-return programs extend the combined
 reference to 1027 programs. Twelve signed fractional-feedback controls bring
 the combined reference to 1039 programs. Sixteen feedback condition-code programs
-bring the total to 1055 programs and their physical output bytes. Capture and
+and forty-eight overflow and reversal programs bring the total to 1103 programs
+and their physical output bytes. Capture and
 native-source hashes identify each group. The second group preserves an
 unsuccessful immediate restoration; a separate follow-up restored and compared
 all 2048 bytes successfully. Subsequent groups record their successful
@@ -26,7 +27,7 @@ the later probes.
 
 A separate [peripheral timing fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-peripheral-timing.json)
 contains 20 host-timed counter observations. They are not additional passes
-of the untimed evaluator and do not increase its 1055-program comparison count.
+of the untimed evaluator and do not increase its 1103-program comparison count.
 
 ## Instruction sources and limits
 
@@ -174,9 +175,10 @@ without extended-transfer candidates are in the
 
 The evaluator retains the signed 16.16 A value after measured ADDS operations
 and known immediate/clear writes. It accepts the measured 74430000h feedback
-form while the result stays in the signed 32-bit range. Other SR forms, feedback
-after an unmeasured precision-producing instruction, and overflowing feedback
-stop evaluation. Feedback multiplier-input side effects remain unknown.
+form, including the overflow writeback measured below. Other SR forms and
+feedback after an unmeasured precision-producing instruction stop evaluation.
+Full-width results from overflowing non-feedback writes and feedback
+multiplier-input side effects remain unknown.
 The stable-state comparison includes fractional A bits so an unchanged visible
 high word cannot hide a changing accumulator.
 
@@ -203,8 +205,35 @@ keeps Z clear despite a zero visible high word. Initial FF80h followed by
 cancellation reads 7BFFh, while initial 5380h with a negative remainder reads
 D3FFh. The evaluator uses the full intermediate for Z and carry and retains
 the prior 5380h fields and their known-bit mask. Unknown retained fields
-continue to prevent a complete CCR read. Overflowing feedback remains outside
-the supported signed result range.
+continue to prevent a complete CCR read.
+
+### Feedback overflow and full-width saturation
+
+Six register-only batches add forty-eight programs and 192 host reads. They
+sample both result and CCR bytes with BSC=0, 1 and 16 and eight NOPs around
+each 74430000h. The [overflow reference](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-accumulator-overflow-reference.json)
+preserves the uploaded words, original competing predictions, physical reads
+and capture hashes. Every batch read back its complete upload and restored all
+2048 program-RAM bytes on the first attempt. CSP, EMU8000 and mixer restoration
+were verified. These programs use registers throughout.
+
+With A=7FFF0000h and an increment of 00010000h, SAT clear produces a visible
+8000h and CCR=877Fh. SAT set produces 7FFFh and CCR=077Fh. With A=80000000h
+and an increment of FFFF0000h, the corresponding pairs are 7FFFh/277Fh and
+8000h/A77Fh. Reversing the increment then gives 7FFFh/277Fh and 8000h/877Fh
+with SAT clear, establishing wrapped 32-bit feedback in these controls.
+
+With SAT set, reversing the increment gives 7FFEh/237Fh and 8001h/837Fh.
+The fractional follow-up distinguishes the stored low bits. A positive
+overflow from A=7FFF8000h followed by a BSC=16 decrement of one low bit
+still reads 7FFFh. Clearing the fractional bits on saturation would read
+7FFEh. A negative fractional overflow followed by the same decrement with
+SAT clear reads 7FFFh, which excludes retaining the overflowing fraction.
+Together these controls support saturation to 7FFFFFFFh or 80000000h.
+The first positive case rejects the zero-fraction prediction recorded before
+native execution. Flags use the full pre-writeback sum, the visible saturated
+sign and the retained 5380h fields. The evaluator applies this writeback to the
+measured A-feedback form.
 
 ## FIFO and narrow control fields
 

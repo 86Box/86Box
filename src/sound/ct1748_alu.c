@@ -86,7 +86,7 @@ alu_result(ct1748_alu_state_t *state, unsigned code, int64_t raw, int64_t scaled
 
 int
 ct1748_alu_add_accumulator(ct1748_alu_state_t *state, uint16_t left, uint32_t right,
-                          uint32_t *result)
+                          int feedback, uint32_t *result)
 {
     int64_t right_signed;
     int64_t shifted;
@@ -100,10 +100,17 @@ ct1748_alu_add_accumulator(ct1748_alu_state_t *state, uint16_t left, uint32_t ri
         right_signed -= 0x100000000LL;
     shifted = alu_floor_shr((int64_t)alu_sign16(left) * 65536, (unsigned)state->bsc);
     scaled = right_signed + shifted;
-    if (scaled < -2147483648LL || scaled > 2147483647LL)
+    if (!feedback && (scaled < -2147483648LL || scaled > 2147483647LL))
         return 0;
     carry = (uint64_t)right + (uint32_t)shifted > 0xffffffffULL;
     alu_result(state, 1u, alu_floor_shr(scaled, 16), scaled, 1, carry);
+    /* Flags sample the full sum before the measured 32-bit SAT writeback. */
+    if (feedback && state->sat) {
+        if (scaled > 2147483647LL)
+            scaled = 2147483647LL;
+        else if (scaled < -2147483648LL)
+            scaled = -2147483648LL;
+    }
     *result = (uint32_t)(uint64_t)scaled;
     return 1;
 }

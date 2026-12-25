@@ -50,9 +50,11 @@ int ct1748_alu_execute(ct1748_alu_state_t *state, unsigned code, uint16_t left, 
                        uint16_t *result, int *has_result);
 
 /* Measured signed ADDS feedback. right/result use a 16.16 fixed-point view.
- * A result outside the signed 32-bit range is rejected without state changes.
- * Flags use the measured full intermediate and retain prior 5380h fields. */
+ * Overflow wraps to 32 bits with SAT clear and clamps to 7FFFFFFFh or
+ * 80000000h with SAT set. Flags sample the full intermediate before this
+ * writeback and retain prior 5380h fields. Unknown BSC rejects the call
+ * without changing the state or result. */
 int ct1748_alu_add_accumulator(ct1748_alu_state_t *state, uint16_t left, uint32_t right,
-                              uint32_t *result);
+                              int feedback, uint32_t *result);
 
 #endif

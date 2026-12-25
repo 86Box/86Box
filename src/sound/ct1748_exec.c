@@ -300,7 +300,7 @@ exec_alu(ct1748_exec_t *cpu, unsigned code, uint16_t left, uint16_t right, int f
     cpu->has_alu_full = 0;
     if (code == 1u)
         cpu->has_alu_full = ct1748_alu_add_accumulator(&st, left,
-            feedback ? cpu->a_full : (uint32_t)right << 16, &cpu->alu_full);
+            feedback ? cpu->a_full : (uint32_t)right << 16, feedback, &cpu->alu_full);
     if (cpu->has_alu_full) {
         *result = st.d;
         *has_result = 1;

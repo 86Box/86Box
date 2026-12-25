@@ -219,9 +219,13 @@ def build_cases():
     add('accumulator_feedback_without_shift', 'known A and T with no BSC initialization',
         [0x742b0001, 0x04002001, 0x74430000], 'uninitialized shift control')
     for name, value in (('positive', 0x7fff), ('negative', 0x8000)):
-        add(f'accumulator_feedback_{name}_overflow', 'feedback sum outside the measured signed range',
-            [0x742b0000, 0x63020000, 0x742b0000 | value, 0x04002001, 0x74430000],
-            'accumulator feedback range is outside measured scope')
+        words = [0x742b0000, 0x63020000, 0x742b0000 | value, 0x04002001, 0x74430000]
+        words.append(0x88000000 | (len(words) << 6))
+        add(f'accumulator_feedback_{name}_overflow', 'measured signed feedback overflow',
+            words, expect=False, reject_at=None)
+    add('accumulator_after_unmeasured_immediate_overflow', 'overflowing non-feedback write has unmeasured low precision',
+        [0x742b0000, 0x63020000, 0x742b7fff, 0x04002001, 0x74030001, 0x74430000],
+        'uninitialized or unmeasured accumulator precision')
     accumulator = json.loads((FIXTURES / 'ct3990-csp-accumulator-reference.json').read_text(encoding='utf-8'))
     feedback_words = [int(word, 16) for word in accumulator['groups'][0]['cases'][3]['words']]
     output = feedback_words.index(0x62808088)
