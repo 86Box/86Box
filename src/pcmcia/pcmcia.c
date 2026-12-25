@@ -171,11 +171,12 @@ int
 pcmcia_cf_get_image(int s, char *fn, int n, int *wp)
 {
     thread_wait_mutex(slots_mutex);
-    snprintf(fn, n, "%s", cf_image[s]);
+    if (n > 0)
+        snprintf(fn, (size_t) n, "%.*s", n - 1, cf_image[s]);
     if (wp)
         *wp = cf_wp[s];
     thread_release_mutex(slots_mutex);
-    return fn[0] != '\0';
+    return (n > 0) && (fn[0] != '\0');
 }
 
 const char *
@@ -189,9 +190,10 @@ int
 pcmcia_cf_history_get(int i, char *fn, int n)
 {
     thread_wait_mutex(slots_mutex);
-    snprintf(fn, n, "%s", cf_history[i]);
+    if (n > 0)
+        snprintf(fn, (size_t) n, "%.*s", n - 1, cf_history[i]);
     thread_release_mutex(slots_mutex);
-    return fn[0] != '\0';
+    return (n > 0) && (fn[0] != '\0');
 }
 
 void
@@ -598,7 +600,8 @@ pcmcia_network_attach(int socket, void *card_drv, uint8_t *mac, NETRXCB rx, NETS
     memset(conf, 0, sizeof(netcard_conf_t));
     conf->link_state = link;
     conf->net_type   = pcmcia_net_type[socket];
-    snprintf(conf->host_dev_name, sizeof(conf->host_dev_name), "%s", pcmcia_net_host[socket]);
+    snprintf(conf->host_dev_name, sizeof(conf->host_dev_name), "%.*s",
+             (int) (sizeof(conf->host_dev_name) - 1), pcmcia_net_host[socket]);
 
     net_card_current = slot;
     card             = network_attach(card_drv, mac, rx, set_link_state);

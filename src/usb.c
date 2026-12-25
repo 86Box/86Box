@@ -2527,7 +2527,7 @@ usb_slot_park(const usb_dev_t *udev, const char *label)
 {
     for (int i = 0; i < USB_SLOTS; i++) {
         if (usb_slots[i].dev == udev)
-            snprintf(usb_slot_parked[i], USB_PORT_LABEL, "%s", label);
+            snprintf(usb_slot_parked[i], USB_PORT_LABEL, "%.*s", USB_PORT_LABEL - 1, label);
     }
 }
 
