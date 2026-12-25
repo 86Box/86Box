@@ -12,18 +12,25 @@
   Anything else returns to C as before, still returning the slots
   (codegen_exit_rout returns NULL).
 
+  An exit tries a direct routine first (codegen_link_kind_t), which makes
+  most of those checks with one compare: the slot holds the state it was
+  filled for and the epoch at which every check of its target last passed,
+  cpu_state.link_short and link_epoch the ones now. No timer due and the
+  slice not used up are one compare too, with cpu_state.link_floor.
+
   A slot never needs cutting to stay correct: it is checked on every use,
   and link_gen changes whenever the target block is freed, recompiled or has
   any field below changed.*/
 
-/*codegen_link_epoch (ARM64 only) moves after every change that can make a
-  check of the target fail: the block itself, its codeblock_hash[] entry,
-  _mem_exec[], readlookup2[], rammask, or a dirty bit that gets set. A target
-  that passed at one epoch passes for as long as it stays.
+/*cpu_state.link_epoch moves after every change that can make a check of the
+  target fail: the block itself, its codeblock_hash[] entry, _mem_exec[],
+  readlookup2[], rammask, or a dirty bit that gets set. The eviction sweep,
+  which clears used, moves it by the block it ends up deleting. A target that
+  passed at one epoch passes for as long as it stays.
 
-  [0] is the epoch, moved by the CPU thread only, never 0. Other threads set
-  [1], which stops every match until codegen_link_patch() turns it into a
-  move.*/
+  It is moved by the CPU thread only and never 0. Other threads set
+  cpu_events.link_stop, which stops every link until codegen_link_patch()
+  turns it into a move.*/
 
 /*Three per block, one each for its end and two mid-block exits; a fourth
   exit shares the first.*/
@@ -32,17 +39,16 @@
 typedef struct codegen_link_slot_t {
     uint32_t     exit_pc;     /*cpu_state.pc at the exit*/
     uint32_t     exit_cs;     /*CS base at the exit*/
+    uint32_t     state;       /*CODEGEN_LINK_STATE(), never 0 in a filled slot*/
+    uint32_t     epoch;       /*cpu_state.link_epoch when the target last passed
+                                every check, 0 = not yet*/
     uint8_t     *entry;       /*Link entry of the target; NULL = empty slot*/
     codeblock_t *block;       /*Target block*/
     uint32_t     gen;         /*block->link_gen when the slot was filled*/
-    uint16_t     status;      /*cpu_cur_status, with FPU_PC24 set and FPU_RC_NZ clear:
-                                npxc says what they are*/
-    uint16_t     npxc;        /*cpu_state.npxc & 0x0f00*/
-    uint32_t     cr0_bits;    /*cr0 & 0xc0000000 (CD can only be clear here)*/
-    uint32_t     epoch;       /*codegen_link_epoch[0] when the target last passed
-                                its own checks, 0 = not yet (arm64 only)*/
     uint32_t     phys_page;   /*get_phys(virt) & ~0xfff*/
     uint32_t     rammask;     /*rammask, compared when paging is off*/
+    uint32_t     fixed;       /*1 if the exit always leaves with exit_pc and
+                                exit_cs, which it is given as it is compiled*/
     uintptr_t   *xlat;        /*&readlookup2[virt >> 12], compared when paging is on*/
     uintptr_t    xlat_val;    /*readlookup2[virt >> 12], never (int)-1*/
     uint8_t    **mem_exec;    /*&_mem_exec[phys >> MEM_GRANULARITY_BITS]*/
@@ -69,9 +75,22 @@ typedef struct codegen_link_slot_t {
     uint64_t    *dirty_mask;  /*block->dirty_mask*/
 } codegen_link_slot_t;
 
-/*Loop-top state of exec386_dynarec(), stored by the link routine.*/
-extern int32_t  cycles_old;
-extern uint64_t tsc_old;
+/*What cpu_state.link_short and a slot's state hold: cpu_cur_status, with
+  FPU_PC24 set and FPU_RC_NZ clear as npxc says what they are, the rounding
+  and precision fields of npxc above it, and PG and CD of CR0*/
+#define CODEGEN_LINK_STATE(status, npxc, cr0)                                    \
+    ((((status) | CPU_STATUS_FPU_PC24) & ~CPU_STATUS_FPU_RC_NZ & 0xffff)       \
+     | ((uint32_t) ((npxc) & 0x0f00) << 16) | ((cr0) & 0xc0000000))
+
+/*The direct routines. All but ANY are for an exit whose slot is fixed: with
+  nothing changed by C since, it leaves where the slot says, without a look.*/
+typedef enum codegen_link_kind_t {
+    CODEGEN_LINK_SAME_PAGE = 0, /*to the page its own block starts on, whose
+                                  translation get_phys() still holds*/
+    CODEGEN_LINK_OTHER_PAGE,
+    CODEGEN_LINK_ANY,
+    CODEGEN_LINK_KINDS
+} codegen_link_kind_t;
 
 /*Indexed by the number of the block whose exit uses them.*/
 extern codegen_link_slot_t codegen_link_slots[BLOCK_SIZE][CODEGEN_LINK_SLOTS];
@@ -132,6 +151,14 @@ extern codegen_link_slot_t codegen_link_targets[CODEGEN_LINK_TARGETS];
   to run at cs:pc from physical address phys. Does nothing if the block or
   the state does not qualify.*/
 extern void codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys);
+/*The slot of a block's exit number site, as the exit is compiled, and the
+  routine it tries first*/
+extern codegen_link_slot_t *codegen_link_exit_slot(codeblock_t *block, int site, codegen_link_kind_t *kind);
+/*Set by codegen_ir_compile(): how many exits the block has, and for the one
+  about to be compiled whether cpu_state.pc is always codegen_link_pc there*/
+extern int      codegen_link_exits;
+extern int      codegen_link_pc_known;
+extern uint32_t codegen_link_pc;
 /*Give a block a new link_gen, so no slot links to it any more.*/
 extern void codegen_link_block_changed(codeblock_t *block);
 /*Empty every slot.*/
