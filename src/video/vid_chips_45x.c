@@ -331,6 +331,13 @@ chips_45x_update_enable(chips_45x_t *chips)
         mem_mapping_disable(&chips->svga.mapping);
 }
 
+/* 3BFh bit 1 opens the second Hercules page at B8000h to the CPU. */
+static int
+chips_45x_herc_64k(const chips_45x_t *chips)
+{
+    return (chips_45x_emu_mode(chips) == EMU_HERC) && (chips->herc_config & 0x02);
+}
+
 static uint32_t
 chips_45x_decode(chips_45x_t *chips, uint32_t addr)
 {
@@ -351,7 +358,7 @@ chips_45x_decode(chips_45x_t *chips, uint32_t addr)
             break;
         case 2:
             addr -= 0x10000;
-            if (addr >= 0x8000)
+            if (addr >= (chips_45x_herc_64k(chips) ? 0x10000 : 0x8000))
                 return 0xffffffff;
             half = 0;
             break;
@@ -378,7 +385,7 @@ chips_45x_write(uint32_t addr, uint8_t val, void *priv)
 {
     chips_45x_t *chips = (chips_45x_t *) priv;
 
-    if (!chips->ext_map) {
+    if (!chips->ext_map && !chips_45x_herc_64k(chips)) {
         svga_write(addr, val, &chips->svga);
         return;
     }
@@ -393,7 +400,7 @@ chips_45x_writew(uint32_t addr, uint16_t val, void *priv)
 {
     chips_45x_t *chips = (chips_45x_t *) priv;
 
-    if (!chips->ext_map) {
+    if (!chips->ext_map && !chips_45x_herc_64k(chips)) {
         svga_writew(addr, val, &chips->svga);
         return;
     }
@@ -408,7 +415,7 @@ chips_45x_writel(uint32_t addr, uint32_t val, void *priv)
 {
     chips_45x_t *chips = (chips_45x_t *) priv;
 
-    if (!chips->ext_map) {
+    if (!chips->ext_map && !chips_45x_herc_64k(chips)) {
         svga_writel(addr, val, &chips->svga);
         return;
     }
@@ -423,7 +430,7 @@ chips_45x_read(uint32_t addr, void *priv)
 {
     chips_45x_t *chips = (chips_45x_t *) priv;
 
-    if (!chips->ext_map)
+    if (!chips->ext_map && !chips_45x_herc_64k(chips))
         return svga_read(addr, &chips->svga);
 
     addr = chips_45x_decode(chips, addr);
@@ -438,7 +445,7 @@ chips_45x_readw(uint32_t addr, void *priv)
 {
     chips_45x_t *chips = (chips_45x_t *) priv;
 
-    if (!chips->ext_map)
+    if (!chips->ext_map && !chips_45x_herc_64k(chips))
         return svga_readw(addr, &chips->svga);
 
     addr = chips_45x_decode(chips, addr);
@@ -453,7 +460,7 @@ chips_45x_readl(uint32_t addr, void *priv)
 {
     chips_45x_t *chips = (chips_45x_t *) priv;
 
-    if (!chips->ext_map)
+    if (!chips->ext_map && !chips_45x_herc_64k(chips))
         return svga_readl(addr, &chips->svga);
 
     addr = chips_45x_decode(chips, addr);
@@ -1079,6 +1086,7 @@ chips_45x_render_1bpp(svga_t *svga)
     const chips_45x_t *chips = (chips_45x_t *) svga->priv;
     uint32_t          *p;
     uint32_t           addr;
+    uint32_t           page = 0;
     uint32_t           fg;
     uint32_t           bg;
     uint8_t            dat;
@@ -1088,7 +1096,11 @@ chips_45x_render_1bpp(svga_t *svga)
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
         return;
 
-    addr = svga->remap_func(svga, svga->memaddr) & svga->vram_display_mask;
+    /* The second Hercules page is 32K on; word mode addressing drops this bit from the start address. */
+    if ((chips_45x_emu_mode(chips) == EMU_HERC) && (chips->herc_mode & 0x80) && (chips->herc_config & 0x02))
+        page = 0x20000;
+
+    addr = (svga->remap_func(svga, svga->memaddr) | page) & svga->vram_display_mask;
     if (!(svga->changedvram[addr >> 12] || svga->changedvram[(addr >> 12) + 1] || svga->fullchange))
         return;
 
@@ -1102,7 +1114,7 @@ chips_45x_render_1bpp(svga_t *svga)
     fg = svga->pallook[svga->egapal[(chips_45x_emu_mode(chips) == EMU_HERC) ? 7 : 1] & svga->dac_mask];
 
     for (int x = 0; x < svga->hdisp; x += 16) {
-        addr = svga->remap_func(svga, svga->memaddr) & svga->vram_display_mask;
+        addr = (svga->remap_func(svga, svga->memaddr) | page) & svga->vram_display_mask;
 
         for (int b = 0; b < 2; b++) {
             dat = svga->vram[addr | b];
@@ -1214,6 +1226,18 @@ chips_45x_recalctimings(svga_t *svga)
         if (emu == EMU_CGA)
             svga->dots_per_clock = 16;
         svga->render = chips_45x_render_1bpp;
+    }
+
+    /* The chip shows two lines less than programmed in Hercules graphics (348 instead of 350). */
+    if ((emu == EMU_HERC) && graphics)
+        svga->dispend -= 2;
+
+    /* 3BFh bit 1 opens the second Hercules page at B8000h to the CPU. */
+    if (((svga->gdcreg[6] & 0x0c) == 0x08) && chips_45x_vga_enabled(chips)) {
+        const uint32_t size = chips_45x_herc_64k(chips) ? 0x10000 : 0x8000;
+
+        if (svga->mapping.size != size)
+            mem_mapping_set_addr(&svga->mapping, 0xb0000, size);
     }
 
     /* Hercules page 1 starts 32K into the emulated buffer. */
