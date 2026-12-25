@@ -2645,6 +2645,9 @@ msgstr ""
 msgid "Device"
 msgstr "Устройство"
 
+msgid "Triggers (combined)"
+msgstr "Триггеры (совмещённые)"
+
 msgid "%1 (X axis)"
 msgstr "%1 (ось X)"
 

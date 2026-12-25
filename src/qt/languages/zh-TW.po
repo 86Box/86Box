@@ -2654,6 +2654,9 @@ msgstr "插槽 %1 中的 GamePad-I 之後不能串接其他控制器。插槽 %2
 msgid "Device"
 msgstr "裝置"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "%1 (X 軸)"
 

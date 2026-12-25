@@ -2649,6 +2649,9 @@ msgstr ""
 msgid "Device"
 msgstr "Dispositiu"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "%1 (eix X)"
 

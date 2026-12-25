@@ -2702,6 +2702,9 @@ msgstr ""
 msgid "Device"
 msgstr "Aygıt"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "1 (X ekseni)"
 

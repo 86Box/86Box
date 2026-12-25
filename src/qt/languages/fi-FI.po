@@ -2606,6 +2606,9 @@ msgstr ""
 msgid "Device"
 msgstr "Laite"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "%1 (X-akseli)"
 

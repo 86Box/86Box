@@ -2660,6 +2660,9 @@ msgstr ""
 msgid "Device"
 msgstr "장치"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "1(X 축)"
 

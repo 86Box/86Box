@@ -2614,6 +2614,9 @@ msgstr ""
 msgid "Device"
 msgstr "Naprava"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "%1 (os X)"
 

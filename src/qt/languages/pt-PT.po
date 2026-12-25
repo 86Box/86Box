@@ -2611,6 +2611,9 @@ msgstr ""
 msgid "Device"
 msgstr "Dispositivo"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "%1 (eixo X)"
 

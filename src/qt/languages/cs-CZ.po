@@ -2703,6 +2703,9 @@ msgstr ""
 msgid "Device"
 msgstr "Zařízení"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "%1 (osa X)"
 
