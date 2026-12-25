@@ -472,8 +472,12 @@ Build `gus_tests` with `BUILD_TESTING=ON`, then run
 `ctest --test-dir build -R '^gus$' --output-on-failure`.
 It sets voices up through the card's ports and checks what the card plays:
 a 16-bit sample with a low byte of 0 is as loud as the 8-bit sample of its
-high byte, and its low byte counts. The rest of the emulator is stubbed; it
-does not boot a machine.
+high byte, and its low byte counts. It also compares what the card plays
+(samples of 8 and 16 bits, address fractions, volumes, pan positions,
+fourteen voices at once) with the words the GF1 sends to its DAC. Those come
+from nukeykt's `gf1.v` (LPC-GUS), a model of the chip traced from a die shot,
+run under Verilator (`tests/sound/snd_gus_gf1_vectors.h`). The rest of the
+emulator is stubbed; it does not boot a machine.
 
 ## Networking and modems
 

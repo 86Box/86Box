@@ -7,7 +7,9 @@
  *          This file is part of the 86Box distribution.
  *
  *          The Gravis UltraSound's voices: they are set up through the
- *          card's ports and what the card plays is checked.
+ *          card's ports and what the card plays is checked, also
+ *          against the words the GF1 sends to its DAC
+ *          (snd_gus_gf1_vectors.h).
  *
  *          The rest of the emulator is stubbed: only the timers are
  *          real. The Linux linker drops what the test does not reach
@@ -18,6 +20,8 @@
  *          Copyright 2026 Andreas Zdziarstek.
  */
 #include "../../src/sound/snd_gus.c"
+
+#include "snd_gus_gf1_vectors.h"
 
 #define TEST_BASE 0x240
 
@@ -374,6 +378,10 @@ card_reset(void)
         reg8(0x00, 0x03);
         reg8(0x0d, 0x03);
         reg16(0x09, 0);
+        reg16(0x01, 0);
+        address(0x02, 0, 0);
+        address(0x04, 0xfffff, 0x1e0);
+        address(0x0a, 0, 0);
     }
     /* DAC on */
     reg8(0x4c, 0x03);
@@ -570,6 +578,79 @@ more_voices(void)
     CHECK(frames_as_made());
 }
 
+/* One voice that stands on a pair of samples (its rate is 0): the sample
+   between the two, at every kind of volume and pan position, is the word
+   the GF1 sends to its DAC. */
+static void
+single_voices(void)
+{
+    const int count = sizeof(gus_gf1_voice_vectors) / sizeof(gus_gf1_voice_vectors[0]);
+
+    card_reset();
+    voice(10);
+    for (int i = 0; i < count; i++) {
+        const gus_gf1_voice_vector_t *vec  = &gus_gf1_voice_vectors[i];
+        const uint32_t                addr = 0x1000 + (4 * i);
+        int32_t                       l;
+        int32_t                       r;
+
+        if (vec->wide) {
+            /* low byte first; the voice counts in words */
+            poke(addr, vec->s0 & 0xff);
+            poke(addr + 1, vec->s0 >> 8);
+            poke(addr + 2, vec->s1 & 0xff);
+            poke(addr + 3, vec->s1 >> 8);
+            address(0x0a, addr / 2, vec->frac);
+        } else {
+            poke(addr, vec->s0);
+            poke(addr + 1, vec->s1);
+            address(0x0a, addr, vec->frac);
+        }
+        reg16(0x09, vec->vol << 4);
+        reg8(0x0c, vec->pan);
+        reg8(0x00, vec->wide ? 0x04 : 0x00);
+        run_frames(2);
+        playing(&l, &r);
+        CHECK(l == vec->l);
+        CHECK(r == vec->r);
+        if ((l != vec->l || r != vec->r) && failures <= 20)
+            fprintf(stderr, "   voice vector %d: %d %d, the chip %d %d\n", i, l, r, vec->l, vec->r);
+    }
+}
+
+/* Fourteen voices at once: the sum, and where it stops at 16 bits. */
+static void
+mixes(void)
+{
+    const int count = sizeof(gus_gf1_mix_vectors) / sizeof(gus_gf1_mix_vectors[0]);
+
+    card_reset();
+    for (int v = 0; v < 14; v++) {
+        poke(0x8000 + (4 * v), gus_gf1_mix_samples[v]);
+        poke(0x8001 + (4 * v), gus_gf1_mix_samples[v]);
+        voice(v);
+        address(0x0a, 0x8000 + (4 * v), 0);
+        reg8(0x00, 0x00);
+    }
+    for (int i = 0; i < count; i++) {
+        const gus_gf1_mix_vector_t *vec = &gus_gf1_mix_vectors[i];
+        int32_t                     l;
+        int32_t                     r;
+
+        for (int v = 0; v < 14; v++) {
+            voice(v);
+            reg16(0x09, vec->vol[v] << 4);
+            reg8(0x0c, vec->pan[v]);
+        }
+        run_frames(2);
+        playing(&l, &r);
+        CHECK(l == vec->l);
+        CHECK(r == vec->r);
+        if ((l != vec->l || r != vec->r) && failures <= 20)
+            fprintf(stderr, "   mix vector %d: %d %d, the chip %d %d\n", i, l, r, vec->l, vec->r);
+    }
+}
+
 int
 main(void)
 {
@@ -587,6 +668,8 @@ main(void)
     wide_as_narrow();
     low_byte_counts();
     more_voices();
+    single_voices();
+    mixes();
 
     printf("%u checks, %u failures\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
