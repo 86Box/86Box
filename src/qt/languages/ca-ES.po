@@ -4471,7 +4471,7 @@ msgstr "Canal dret"
 msgid "Allow Flash BIOS Updates"
 msgstr "Permetre actualitzacions del BIOS mitjançant Flash"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Puerto paral·lel"
 
 msgid "Paper Size"
@@ -6646,9 +6646,6 @@ msgid "No drives"
 msgstr ""
 
 msgid "No free channels"
-msgstr ""
-
-msgid "Parallel port"
 msgstr ""
 
 msgid "Mitsumi interface (hosted)"

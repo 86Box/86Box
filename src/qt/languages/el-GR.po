@@ -4565,8 +4565,8 @@ msgstr "Δεξί κανάλι"
 msgid "Allow Flash BIOS Updates"
 msgstr "Να επιτρέπονται οι ενημερώσεις Flash BIOS"
 
-msgid "Parallel Port"
-msgstr "Παράλληλη Πόρτα"
+msgid "Parallel port"
+msgstr "Παράλληλη πόρτα"
 
 msgid "Paper Size"
 msgstr "Μέγεθος Χαρτιού"
@@ -6916,9 +6916,6 @@ msgstr "Καμία μονάδα"
 
 msgid "No free channels"
 msgstr "Κανένα ελεύθερο κανάλι"
-
-msgid "Parallel port"
-msgstr "Παράλληλη θύρα"
 
 msgid "Mitsumi interface (hosted)"
 msgstr "Διεπαφή Mitsumi (φιλοξενούμενη)"

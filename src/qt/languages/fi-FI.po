@@ -4507,7 +4507,7 @@ msgstr "Oikea kanava"
 msgid "Allow Flash BIOS Updates"
 msgstr "Salli BIOS-päivitykset"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Rinnakkaisportti"
 
 msgid "Paper Size"
@@ -6850,9 +6850,6 @@ msgstr "Ei asemia"
 
 msgid "No free channels"
 msgstr "Ei vapaita kanavia"
-
-msgid "Parallel port"
-msgstr "Rinnakkaisportti"
 
 msgid "Mitsumi interface (hosted)"
 msgstr "Mitsumi-liitäntä (toisen laitteen kautta)"

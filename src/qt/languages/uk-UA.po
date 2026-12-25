@@ -4536,7 +4536,7 @@ msgstr "Правий канал"
 msgid "Allow Flash BIOS Updates"
 msgstr "Увімкнути оновлення BIOS"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Паралельний порт"
 
 msgid "Paper Size"
@@ -6865,9 +6865,6 @@ msgstr "Дисків немає"
 
 msgid "No free channels"
 msgstr "Немає вільних каналів"
-
-msgid "Parallel port"
-msgstr "Паралельний порт"
 
 msgid "Mitsumi interface (hosted)"
 msgstr "Інтерфейс Mitsumi (хостований)"

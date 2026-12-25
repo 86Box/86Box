@@ -4543,8 +4543,8 @@ msgstr "Sağ Kanal"
 msgid "Allow Flash BIOS Updates"
 msgstr "Flash BIOS güncellemelerine izin ver"
 
-msgid "Parallel Port"
-msgstr "Paralel Bağlantı Noktası"
+msgid "Parallel port"
+msgstr "Paralel bağlantı noktası"
 
 msgid "Paper Size"
 msgstr "Kağıt Boyutu"
@@ -6721,9 +6721,6 @@ msgid "No drives"
 msgstr ""
 
 msgid "No free channels"
-msgstr ""
-
-msgid "Parallel port"
 msgstr ""
 
 msgid "Mitsumi interface (hosted)"

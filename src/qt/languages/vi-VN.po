@@ -4445,7 +4445,7 @@ msgstr "Kênh phải"
 msgid "Allow Flash BIOS Updates"
 msgstr "Cho phép flash cập nhật BIOS"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Cổng song song"
 
 msgid "Paper Size"
@@ -6634,9 +6634,6 @@ msgid "No drives"
 msgstr ""
 
 msgid "No free channels"
-msgstr ""
-
-msgid "Parallel port"
 msgstr ""
 
 msgid "Mitsumi interface (hosted)"

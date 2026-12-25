@@ -4521,7 +4521,7 @@ msgstr "Rechterkanaal"
 msgid "Allow Flash BIOS Updates"
 msgstr "Flash-BIOS-updates toestaan"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Parallelaansluiting"
 
 msgid "Paper Size"
@@ -6854,9 +6854,6 @@ msgstr "Geen stations"
 
 msgid "No free channels"
 msgstr "Geen vrije kanalen"
-
-msgid "Parallel port"
-msgstr "Parellelle poort"
 
 msgid "Mitsumi interface (hosted)"
 msgstr "Mitsumi-interface (via hostsysteem)"

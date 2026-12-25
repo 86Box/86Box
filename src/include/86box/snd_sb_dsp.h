@@ -178,7 +178,6 @@ typedef struct sb_dsp_t {
     int busy_count;
 
     int     record_pos_read;
-    int     record_pos_write;
     int     record_pos_write_mic;
     int     record_phase_mic;
     int     record_denom_mic;

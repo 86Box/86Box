@@ -4436,7 +4436,7 @@ msgstr "Desni kanal"
 msgid "Allow Flash BIOS Updates"
 msgstr "Omogoući ažiriranje BIOS-a kroz Flash"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Paralelna vrata"
 
 msgid "Paper Size"
@@ -6617,9 +6617,6 @@ msgid "No drives"
 msgstr ""
 
 msgid "No free channels"
-msgstr ""
-
-msgid "Parallel port"
 msgstr ""
 
 msgid "Mitsumi interface (hosted)"

@@ -4430,7 +4430,7 @@ msgstr "Rechter Kanal"
 msgid "Allow Flash BIOS Updates"
 msgstr "Flash-BIOS-Updates zulassen"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Parallelanschluss"
 
 msgid "Paper Size"
@@ -6645,9 +6645,6 @@ msgid "No drives"
 msgstr ""
 
 msgid "No free channels"
-msgstr ""
-
-msgid "Parallel port"
 msgstr ""
 
 msgid "Mitsumi interface (hosted)"
