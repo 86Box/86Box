@@ -138,10 +138,20 @@ sb_init_cdrom_interface(sb_t *sb, const device_t *owner, int owner_instance, uin
 }
 
 /* The AIC-6360 is a complete second function on CT1770/CT1779, with its own
-   I/O and IRQ settings.  It is not another CD-ROM bus selection. */
+   I/O and IRQ settings.  It is not another CD-ROM bus selection.  Both
+   settings have to be selected: clearing either one disables the function. */
+static int
+sb16_scsi2_scsi_enabled(uint16_t base, uint8_t irq)
+{
+    return ((base == 0x140) || (base == 0x340)) && (irq >= 9) && (irq <= 12);
+}
+
 static uint32_t
 sb16_scsi2_scsi_buses(UNUSED(const device_t *info))
 {
+    /* Keep the embedded controller's SCSI bus number reserved even when its
+       second function is disabled, so the PCI SCSI adapters keep their IDs
+       and existing disk/CD-ROM bus attachments remain valid. */
     return 1;
 }
 
@@ -5825,9 +5835,16 @@ sb_16_init(const device_t *info)
         sb_init_cdrom_interface(sb, info, device_get_instance(), addr, device_get_config_int("cdrom_if"));
 
     if (!strcmp(info->internal_name, "sb16_scsi2")) {
+        const uint16_t scsi_base = device_get_config_hex16("scsi_base");
+        const uint8_t  scsi_irq  = (uint8_t) device_get_config_int("scsi_irq");
+
+        /* Consume the bus number even when the second function is disabled:
+           it has no controller or handlers then, but later cards and existing
+           disk/CD-ROM bus attachments must retain their configured numbers. */
         const uint8_t scsi_bus = scsi_get_bus();
-        sb->aic6360 = aic6360_sb16_scsi_init(scsi_bus, device_get_config_hex16("scsi_base"),
-                                           (uint8_t) device_get_config_int("scsi_irq"));
+
+        if (sb16_scsi2_scsi_enabled(scsi_base, scsi_irq))
+            sb->aic6360 = aic6360_sb16_scsi_init(scsi_bus, scsi_base, scsi_irq);
     }
 
     return sb;
@@ -9201,6 +9218,32 @@ static const device_config_t sb_16_scsi2_config[] = {
         .bios           = { { 0 } }
     },
     {
+        .name           = "scsi_base",
+        .description    = "SCSI address",
+        .type           = CONFIG_HEX16,
+        .default_int    = 0x340,
+        .selection      = {
+            { .description = "Disabled", .value = 0     },
+            { .description = "0x140",    .value = 0x140 },
+            { .description = "0x340",    .value = 0x340 },
+            { .description = "",         .value = 0     }
+        }
+    },
+    {
+        .name           = "scsi_irq",
+        .description    = "SCSI IRQ",
+        .type           = CONFIG_SELECTION,
+        .default_int    = 11,
+        .selection      = {
+            { .description = "Disabled", .value = 0  },
+            { .description = "IRQ 9",    .value = 9  },
+            { .description = "IRQ 10",   .value = 10 },
+            { .description = "IRQ 11",   .value = 11 },
+            { .description = "IRQ 12",   .value = 12 },
+            { .description = "",         .value = 0  }
+        }
+    },
+    {
         .name           = "dma",
         .description    = "Low DMA",
         .type           = CONFIG_SELECTION,
@@ -9215,30 +9258,6 @@ static const device_config_t sb_16_scsi2_config[] = {
             { .description = ""                  }
         },
         .bios           = { { 0 } }
-    },
-    {
-        .name           = "scsi_base",
-        .description    = "SCSI address",
-        .type           = CONFIG_HEX16,
-        .default_int    = 0x340,
-        .selection      = {
-            { .description = "0x140", .value = 0x140 },
-            { .description = "0x340", .value = 0x340 },
-            { .description = "",      .value = 0     }
-        }
-    },
-    {
-        .name           = "scsi_irq",
-        .description    = "SCSI IRQ",
-        .type           = CONFIG_SELECTION,
-        .default_int    = 11,
-        .selection      = {
-            { .description = "IRQ 9",  .value = 9  },
-            { .description = "IRQ 10", .value = 10 },
-            { .description = "IRQ 11", .value = 11 },
-            { .description = "IRQ 12", .value = 12 },
-            { .description = "",       .value = 0  }
-        }
     },
     {
         .name           = "dma16",
