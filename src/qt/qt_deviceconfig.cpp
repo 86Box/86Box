@@ -741,12 +741,16 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         dc.ui->formLayout->insertRow(row + 1, tr("Stored settings").append(Preferences::labelColon()), button);
 
         /* Which of the options count depends on who runs the modem. */
-        auto      *link   = dc.findChild<QComboBox *>("link");
-        auto      *line   = dc.findChild<QComboBox *>("line");
-        const auto update = [&dc, link, line, button] {
+        auto      *link     = dc.findChild<QComboBox *>("link");
+        auto      *line     = dc.findChild<QComboBox *>("line"); /* The rule above the buttons has this name too. */
+        auto      *firmware = dc.findChild<QComboBox *>("firmware"); /* Not there without its files. */
+        const auto update   = [&dc, link, line, firmware, button] {
             const bool here = link->currentData().toInt() == 0;
             button->setEnabled(here);
-            for (const char *name : { "line", "direct", "number", "sw_dtr" })
+            line->setEnabled(here);
+            if (firmware)
+                firmware->setEnabled(here && (firmware->count() > 1));
+            for (const char *name : { "direct", "number", "sw_dtr" })
                 if (auto *widget = dc.findChild<QWidget *>(name))
                     (strcmp(name, "sw_dtr") ? widget : widget->parentWidget())->setEnabled(here);
             if (auto *others = dc.findChild<QWidget *>("other_hosts"))
