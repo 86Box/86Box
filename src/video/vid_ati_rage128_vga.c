@@ -343,25 +343,14 @@ rage128_dac_data_write(rage128_t *dev, uint8_t val)
     }
 }
 
-/* Port 3C2 read, Input Status 0: SENSE_SWITCH [4] is the monitor sense
-   and CRT_INTR [7] the pending vertical interrupt (RRG: GENS0, p. 3-17 /
-   PDF 35). The sense is the svga core's test, which compares palette
-   entry 0 with levels given in 6-bit units; the palette RAM here holds 8
-   bits, so the entry is shifted down first. */
+/* Port 3C2 read, Input Status 0: SENSE_SWITCH [4] is "Mirror of
+   DAC_CMP_OUTPUT", the monitor-sense comparator, and CRT_INTR [7] the
+   pending vertical interrupt (RRG: GENS0, p. 3-17 / PDF 35). */
 static uint8_t
-rage128_input_status0(const rage128_t *dev)
+rage128_input_status0(rage128_t *dev)
 {
-    const svga_t *svga = &dev->svga;
-    const int     r    = svga->vgapal[0].r >> 2;
-    const int     g    = svga->vgapal[0].g >> 2;
-    const int     b    = svga->vgapal[0].b >> 2;
-    uint8_t       ret  = 0x10;
-
-    if (((r + g + b) >= 0x4e) || (r >= 0x26) || (g >= 0x26) || (b >= 0x26))
-        ret = 0;
-    if (svga->vert_int)
-        ret |= 0x80;
-    return ret;
+    return (rage128_dac_compare(dev) ? 0x10 : 0x00)
+        | (dev->svga.vert_int ? 0x80 : 0x00);
 }
 
 /* VGA_VSTATUS, bit 3 of Input Status 1 (RRG: GENS1, p. 3-17 / PDF 35).

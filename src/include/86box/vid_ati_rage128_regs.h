@@ -459,6 +459,7 @@
 #define RAGE128_CRTC_EXT_CNTL_DEFAULT 0x00200000 /* DFIFO_EXTSENSE = 1 */
 #define RAGE128_CRTC_XCRT_CNT_EN      (1 << 6)   /* VGA_XCRT_CNT_EN: extended CRTC address
                                                     counter */
+#define RAGE128_CRTC_VGA_XOVERSCAN    (1 << 0)   /* OVR_* borders in VGA modes */
 #define RAGE128_CRTC_VGA_ATI_LINEAR   (1 << 3)
 #define RAGE128_VGA_BLINK_RATE_SHIFT  1          /* [2:1] frames per VGA blink */
 #define RAGE128_CRTC_HSYNC_DIS        (1 << 8)

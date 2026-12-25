@@ -13943,6 +13943,224 @@ vectors_crt22_latch(rage128_t *dev)
     svga->miscout    = misc;
 }
 
+/* DAC_CMP_OUTPUT as DAC_CNTL [7] reads it, with the 3C2 bit 4 mirror
+   checked against it on every look. */
+static uint32_t
+dac_cmp(rage128_t *dev)
+{
+    uint32_t v = (rd(dev, RAGE128_DAC_CNTL) >> 7) & 1;
+
+    check32("dac cmp: 3C2 bit 4 mirrors DAC_CMP_OUTPUT",
+            (uint32_t) (rage128_vga_in(0x3c2, dev) >> 4) & 1, v);
+    return v;
+}
+
+/* The comparator with the line timer ticks into its present phase, which
+   is 1000 ticks long here. */
+static uint32_t
+dac_cmp_at(rage128_t *dev, uint32_t ticks)
+{
+    pc_timer_t *t    = &dev->svga.timer;
+    pc_timer_t  save = *t;
+    uint32_t    v;
+
+    t->flags |= TIMER_ENABLED;
+    t->ts_integer = (uint32_t) tsc + 1000 - ticks;
+    t->ts_frac    = 0;
+    v  = dac_cmp(dev);
+    *t = save;
+    return v;
+}
+
+/* Force one value on the gun(s) sel names, with or without the blank held
+   off, and return the comparator. */
+static uint32_t
+dac_cmp_forced(rage128_t *dev, uint32_t sel, uint32_t v, int blank_off)
+{
+    wr(dev, RAGE128_DAC_EXT_CNTL,
+       RAGE128_DAC_FORCE_DATA_EN | (blank_off ? RAGE128_DAC_FORCE_BLANK_OFF_EN : 0)
+           | (sel << RAGE128_DAC_FORCE_DATA_SEL_SHIFT) | (v << RAGE128_DAC_FORCE_DATA_SHIFT));
+    return dac_cmp(dev);
+}
+
+/* The monitor-sense comparator: 0 while any gun is above about 0.373 V, 1
+   while all three are below, terminated lines (RRG: DAC_CNTL, p. 3-123 /
+   PDF 141). The line timer is not running here, so the horizontal sample
+   sits at the right edge of the line; the rows are filled whole. */
+static void
+vectors_dac_compare(rage128_t *dev)
+{
+    svga_t   *svga      = &dev->svga;
+    uint32_t  gen_save  = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t  ext_save  = rd(dev, RAGE128_CRTC_EXT_CNTL);
+    uint32_t  dac_save  = rd(dev, RAGE128_DAC_CNTL);
+    uint32_t  pal11     = svga->pallook[0x05];
+    uint32_t  pal0      = svga->pallook[0x00];
+    uint8_t   crt1      = svga->crtc[1];
+    int       hs[5]     = { svga->hblankstart, svga->htotal, svga->dots_per_clock,
+                            svga->left_overscan, svga->doubling_swapped };
+    uint8_t   ar11      = svga->attrregs[0x11];
+    uint8_t   ape       = svga->attr_palette_enable;
+    uint8_t   scrblank  = svga->scrblank;
+    uint8_t   vert_int  = svga->vert_int;
+    int       sv[10]    = { svga->vc, svga->vtotal, svga->dispend, svga->vblankstart,
+                            svga->vblankend, svga->displine, svga->hdisp, svga->linepos,
+                            svga->dispon, svga->interlace };
+    int       xy[2]     = { svga->x_add, svga->y_add };
+    bitmap_t *bm;
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    bm                        = target_alloc(svga, 2048, 16);
+    svga->attr_palette_enable = 0x20;
+    svga->scrblank            = 0;
+    svga->interlace           = 0;
+    svga->vtotal              = 449;
+    svga->dispend             = 400;
+    svga->vblankstart         = 407;
+    svga->vblankend           = 441;
+    svga->hdisp               = 640;
+    svga->x_add = svga->y_add = 0;
+    svga->vc = svga->displine = 5;
+    svga->linepos             = 0;
+    svga->dispon              = 1;
+    for (int x = 0; x < 2048; x++) {
+        bm->line[3][x] = makecol32(0xff, 0xff, 0xff);
+        bm->line[4][x] = makecol32(0xfc, 0xfc, 0xfc);
+        bm->line[5][x] = makecol32(0, 0, 0);
+        bm->line[6][x] = makecol32(0, 0x87, 0);
+        bm->line[7][x] = makecol32(0, 0, 0x88);
+    }
+
+    /* What the DAC converts in the active picture. */
+    check32("dac cmp: a white line reads 0", dac_cmp(dev), 0);
+    svga->vc = svga->displine = 6;
+    check32("dac cmp: a black line reads 1", dac_cmp(dev), 1);
+    svga->vc = svga->displine = 7;
+    check32("dac cmp: 87h is below the level", dac_cmp(dev), 1);
+    svga->vc = svga->displine = 8;
+    check32("dac cmp: 88h on one gun is above it", dac_cmp(dev), 0);
+    svga->vc = svga->displine = 5;
+    /* Past the displayed characters, the line timer placed by hand: 80
+       displayed of 105 characters, a VGA border of 1 on each side. */
+    svga->linepos          = 1;
+    svga->crtc[1]          = 79;
+    svga->hblankstart      = 80;
+    svga->htotal           = 105;
+    svga->dots_per_clock   = 8;
+    svga->left_overscan    = 8;
+    svga->doubling_swapped = 0;
+    svga->attrregs[0x11]   = 0x05;
+    svga->pallook[0x05]    = makecol32(0xa8, 0, 0);
+    check32("dac cmp: the right VGA border", dac_cmp_at(dev, 0), 0);
+    check32("dac cmp: horizontal blank reads 1", dac_cmp_at(dev, 500), 1);
+    check32("dac cmp: the left VGA border", dac_cmp_at(dev, 999), 0);
+    svga->pallook[0x00] = makecol32(0, 0, 0);
+    svga->dac_mask      = 0;
+    check32("dac cmp: DAC_MASK 0 gives the border palette entry 0", dac_cmp_at(dev, 0), 1);
+    svga->dac_mask = 0xff;
+    svga->linepos  = 0;
+    svga->scrblank = 0x20;
+    check32("dac cmp: a screen turned off reads 1", dac_cmp(dev), 1);
+    svga->scrblank = 0;
+    svga->override = 1;
+    check32("dac cmp: a chip off the connector reads 1", dac_cmp(dev), 1);
+    svga->override = 0;
+
+    /* The VGA border: in the whole picture with the palette turned over
+       to the host, and around it until vertical blank. */
+    svga->attrregs[0x11]      = 0x05;
+    svga->pallook[0x05]       = makecol32(0xa8, 0, 0);
+    svga->vc = svga->displine = 6;
+    svga->attr_palette_enable = 0;
+    check32("dac cmp: ATTRX bit 5 clear shows the border color", dac_cmp(dev), 0);
+    svga->attr_palette_enable = 0x20;
+    svga->dispon              = 0;
+    svga->vc                  = 403;
+    check32("dac cmp: the lower VGA border", dac_cmp(dev), 0);
+    svga->vc = 420;
+    check32("dac cmp: vertical blank reads 1", dac_cmp(dev), 1);
+    svga->vc = 441;
+    check32("dac cmp: the last line of vertical blank reads 1", dac_cmp(dev), 1);
+    svga->vc = 442;
+    check32("dac cmp: the upper VGA border starts after it", dac_cmp(dev), 0);
+    svga->vc = 445;
+    check32("dac cmp: the upper VGA border", dac_cmp(dev), 0);
+
+    /* The sense of the Windows 2000 miniport, in the third line of the
+       lower OVR border of a VGA mode; and the same line lit. */
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save | 1u); /* CRTC_VGA_XOVERSCAN */
+    wr(dev, RAGE128_OVR_WID_TOP_BOTTOM, 3);
+    svga->attr_palette_enable = 0x20;
+    svga->scrblank            = 0;
+    svga->vtotal              = 449;
+    svga->dispend             = 400;
+    svga->vblankstart         = 407;
+    svga->vblankend           = 441;
+    svga->dispon              = 0;
+    svga->vc                  = 402;
+    wr(dev, RAGE128_OVR_CLR, 0x54545400);
+    check32("dac cmp: OVR_CLR 545400 in the lower border reads 1", dac_cmp(dev), 1);
+    wr(dev, RAGE128_OVR_CLR, 0x00ffffff);
+    check32("dac cmp: a white OVR border reads 0", dac_cmp(dev), 0);
+    svga->vc = 403;
+    check32("dac cmp: the line after the OVR border is blank", dac_cmp(dev), 1);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save);
+
+    /* Forced data, in vertical blank. The video BIOS drives 58h on green,
+       blue and red in turn and takes 1 as a terminated gun; the Windows
+       2000 and XP miniports drive 5Ah on red. */
+    svga->vc     = 420;
+    svga->dispon = 0;
+    check32("dac cmp: 58h forced on green, blank off", dac_cmp_forced(dev, 1, 0x58, 1), 1);
+    check32("dac cmp: 58h forced on blue, blank off", dac_cmp_forced(dev, 2, 0x58, 1), 1);
+    check32("dac cmp: 58h forced on red, blank off", dac_cmp_forced(dev, 0, 0x58, 1), 1);
+    check32("dac cmp: 5Ah forced on red, blank off", dac_cmp_forced(dev, 0, 0x5a, 1), 1);
+    check32("dac cmp: B4h forced on red, blank off", dac_cmp_forced(dev, 0, 0xb4, 1), 0);
+    check32("dac cmp: forced data does not show through blank",
+            dac_cmp_forced(dev, 3, 0xff, 0), 1);
+    dac_cmp_forced(dev, 3, 0xff, 1);
+    wr(dev, RAGE128_DAC_CNTL, dac_save | RAGE128_DAC_PDWN);
+    check32("dac cmp: a powered-down DAC reads 1", dac_cmp(dev), 1);
+    wr(dev, RAGE128_DAC_CNTL, dac_save);
+    wr(dev, RAGE128_DAC_EXT_CNTL, 0);
+
+    /* CRT_INTR shares the port. */
+    svga->vert_int = 1;
+    check32("dac cmp: 3C2 bit 7 is the vertical interrupt",
+            rage128_vga_in(0x3c2, dev), 0x90);
+    svga->vert_int = 0;
+    check32("dac cmp: 3C2 reads 10h without it", rage128_vga_in(0x3c2, dev), 0x10);
+
+    target_free(svga, bm);
+    wr(dev, RAGE128_OVR_WID_TOP_BOTTOM, 0);
+    wr(dev, RAGE128_OVR_CLR, 0);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    svga->pallook[0x05]       = pal11;
+    svga->pallook[0x00]       = pal0;
+    svga->crtc[1]             = crt1;
+    svga->hblankstart         = hs[0];
+    svga->htotal              = hs[1];
+    svga->dots_per_clock      = hs[2];
+    svga->left_overscan       = hs[3];
+    svga->doubling_swapped    = hs[4];
+    svga->attrregs[0x11]      = ar11;
+    svga->attr_palette_enable = ape;
+    svga->scrblank            = scrblank;
+    svga->vert_int            = vert_int;
+    svga->vc                  = sv[0];
+    svga->vtotal              = sv[1];
+    svga->dispend             = sv[2];
+    svga->vblankstart         = sv[3];
+    svga->vblankend           = sv[4];
+    svga->displine            = sv[5];
+    svga->hdisp               = sv[6];
+    svga->linepos             = sv[7];
+    svga->dispon              = sv[8];
+    svga->interlace           = sv[9];
+    svga->x_add               = xy[0];
+    svga->y_add               = xy[1];
+}
+
 /* ------------------------------------------------------------------ */
 /* part 1: DAC_VGA_ADR_EN decodes the palette at the  */
 /* VGA I/O DAC addresses. Clear in an extended mode, 3C6-3C9 belong to   */
@@ -15837,6 +16055,7 @@ run_agp_32mb(void)
     vectors_palette_width(dev);
     vectors_vga_vstatus(dev);
     vectors_crt22_latch(dev);
+    vectors_dac_compare(dev);
     vectors_dac_output(dev);
     vectors_dac_pmi(dev);
     vectors_dac_crc(dev);
