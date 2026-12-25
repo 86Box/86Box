@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-24 05:56+0000\n"
-"Last-Translator: lcpmd <sandstormtt@icloud.com>\n"
+"PO-Revision-Date: 2026-12-25 10:15+0000\n"
+"Last-Translator: lcpmd <141961472+lcpmd@users.noreply.github.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -5068,7 +5068,7 @@ msgid "The range ends before it starts."
 msgstr ""
 
 msgid "Serial Plug and Play"
-msgstr ""
+msgstr "Поддержка Plug and Play"
 
 msgid "Standard 9600 bps modem (PNPC100)"
 msgstr "Стандартный модем 9600 бит/с (PNPC100)"
@@ -5095,13 +5095,13 @@ msgid "Enhanced modem (PNPC107)"
 msgstr "Улучшенный модем (PNPC107)"
 
 msgid "Telephone Tone Region"
-msgstr ""
+msgstr "Регион телефонных сигналов"
 
 msgid "Automatic (system language)"
-msgstr ""
+msgstr "Автоматически (язык системы)"
 
 msgid "Automatic (emulator language)"
-msgstr ""
+msgstr "Автоматически (язык эмулятора)"
 
 msgid "North America"
 msgstr "Сев. Америка"
@@ -5113,49 +5113,49 @@ msgid "Continental Europe"
 msgstr "Конт. Европа"
 
 msgid "Italy"
-msgstr ""
+msgstr "Италия"
 
 msgid "Greece / former Yugoslavia"
-msgstr ""
+msgstr "Греция / бывш. Югославия"
 
 msgid "Czech Republic / Slovakia"
-msgstr ""
+msgstr "Чехия / Словакия"
 
 msgid "Nordic / Latin America"
-msgstr ""
+msgstr "Скандинавия / Лат. Америка"
 
 msgid "France / francophone Africa"
-msgstr ""
+msgstr "Франция / франкояз. Африка"
 
 msgid "Russia / CIS"
-msgstr ""
+msgstr "Россия / СНГ"
 
 msgid "China"
-msgstr ""
+msgstr "Китай"
 
 msgid "Hong Kong"
-msgstr ""
+msgstr "Гонконг"
 
 msgid "Korea"
-msgstr ""
+msgstr "Корея"
 
 msgid "Australia / Southeast Asia"
-msgstr ""
+msgstr "Австралия / Юго-Вост. Азия"
 
 msgid "New Zealand / Pacific"
-msgstr ""
+msgstr "Нов. Зеландия / Тихоокеан. регион"
 
 msgid "Southern Africa / India"
-msgstr ""
+msgstr "Юж. Африка / Индия"
 
 msgid "Japan"
 msgstr "Япония"
 
 msgid "Handshake Modem Standard"
-msgstr ""
+msgstr "Стандарт модуляции модема"
 
 msgid "Automatic (from DTE speed)"
-msgstr ""
+msgstr "Автоматически (по скорости DTE)"
 
 msgid "Connection Type"
 msgstr "Тип подключения"
@@ -5176,10 +5176,10 @@ msgid "Require MPPE"
 msgstr "Требовать MPPE"
 
 msgid "PPP Multilink Group (same on each link)"
-msgstr ""
+msgstr "Группа объединения каналов PPP (одинаковая для всех каналов)"
 
 msgid "PPP Primary DNS Server"
-msgstr ""
+msgstr "Основной DNS-сервер PPP"
 
 msgid "PPP Secondary DNS Server"
 msgstr ""
