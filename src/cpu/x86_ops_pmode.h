@@ -22,7 +22,7 @@ opARPL_a16(uint32_t fetchdat)
         cpu_state.flags &= ~Z_FLAG;
 
     CLOCK_CYCLES(is486 ? 9 : 20);
-    PREFETCH_RUN(is486 ? 9 : 20, 2, rmdat, 1, 0, 1, 0, 0);
+    PREFETCH_RUN(is486 ? 9 : 20, 2, fetchdat, 1, 0, 1, 0, 0);
     return 0;
 }
 static int
@@ -49,7 +49,7 @@ opARPL_a32(uint32_t fetchdat)
         cpu_state.flags &= ~Z_FLAG;
 
     CLOCK_CYCLES(is486 ? 9 : 20);
-    PREFETCH_RUN(is486 ? 9 : 20, 2, rmdat, 1, 0, 1, 0, 1);
+    PREFETCH_RUN(is486 ? 9 : 20, 2, fetchdat, 1, 0, 1, 0, 1);
     return 0;
 }
 
@@ -108,7 +108,7 @@ opARPL_a32(uint32_t fetchdat)
         } else                                                                                                          \
             cpu_state.flags &= ~Z_FLAG;                                                                                 \
         CLOCK_CYCLES(11);                                                                                               \
-        PREFETCH_RUN(11, 2, rmdat, 2, 0, 0, 0, ea32);                                                                   \
+        PREFETCH_RUN(11, 2, fetchdat, 2, 0, 0, 0, ea32);                                                                   \
         return cpu_state.abrt;                                                                                          \
     }
 
@@ -179,7 +179,7 @@ opLAR(w_a16, fetch_ea_16, 0, 0)
         } else                                                                                                              \
             cpu_state.flags &= ~Z_FLAG;                                                                                     \
         CLOCK_CYCLES(10);                                                                                                   \
-        PREFETCH_RUN(10, 2, rmdat, 4, 0, 0, 0, ea32);                                                                       \
+        PREFETCH_RUN(10, 2, fetchdat, 4, 0, 0, 0, ea32);                                                                       \
         return cpu_state.abrt;                                                                                              \
     }
 
@@ -201,20 +201,20 @@ static int op0F00_common(uint32_t fetchdat, UNUSED(int ea32))
     uint8_t  access;
     uint8_t  ar_high;
 
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*SLDT*/
             if (cpu_mod != 3)
                 SEG_CHECK_WRITE(cpu_state.ea_seg);
             seteaw(ldt.seg);
             CLOCK_CYCLES(4);
-            PREFETCH_RUN(4, 2, rmdat, 0, 0, (cpu_mod == 3) ? 0 : 1, 0, ea32);
+            PREFETCH_RUN(4, 2, fetchdat, 0, 0, (cpu_mod == 3) ? 0 : 1, 0, ea32);
             break;
         case 0x08: /*STR*/
             if (cpu_mod != 3)
                 SEG_CHECK_WRITE(cpu_state.ea_seg);
             seteaw(cpu_tr.seg);
             CLOCK_CYCLES(4);
-            PREFETCH_RUN(4, 2, rmdat, 0, 0, (cpu_mod == 3) ? 0 : 1, 0, ea32);
+            PREFETCH_RUN(4, 2, fetchdat, 0, 0, (cpu_mod == 3) ? 0 : 1, 0, ea32);
             break;
         case 0x10: /*LLDT*/
             if ((CPL || cpu_state.eflags & VM_FLAG) && (cr0 & 1)) {
@@ -234,7 +234,7 @@ static int op0F00_common(uint32_t fetchdat, UNUSED(int ea32))
                 ldt.access  = 0;
                 ldt.ar_high = 0;
                 CLOCK_CYCLES(20);
-                PREFETCH_RUN(20, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 2, 0, 0, ea32);
+                PREFETCH_RUN(20, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 2, 0, 0, ea32);
                 break;
             }
             if ((sel & 4) || ((sel | 7) > gdt.limit)) {
@@ -274,7 +274,7 @@ static int op0F00_common(uint32_t fetchdat, UNUSED(int ea32))
             ldt.base = base;
             ldt.seg  = sel;
             CLOCK_CYCLES(20);
-            PREFETCH_RUN(20, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 2, 0, 0, ea32);
+            PREFETCH_RUN(20, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 2, 0, 0, ea32);
             break;
         case 0x18: /*LTR*/
             if ((CPL || cpu_state.eflags & VM_FLAG) && (cr0 & 1)) {
@@ -344,7 +344,7 @@ static int op0F00_common(uint32_t fetchdat, UNUSED(int ea32))
             }
             cpu_tr.base = base;
             CLOCK_CYCLES(20);
-            PREFETCH_RUN(20, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 2, 0, 0, ea32);
+            PREFETCH_RUN(20, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 2, 0, 0, ea32);
             break;
         case 0x20: /*VERR*/
             if (cpu_mod != 3)
@@ -362,7 +362,7 @@ static int op0F00_common(uint32_t fetchdat, UNUSED(int ea32))
                 /* Past the table limit: ZF=0, no descriptor read */
                 cpu_state.flags &= ~Z_FLAG;
                 CLOCK_CYCLES(20);
-                PREFETCH_RUN(20, 2, rmdat, (cpu_mod == 3) ? 1 : 2, 0, 0, 0, ea32);
+                PREFETCH_RUN(20, 2, fetchdat, (cpu_mod == 3) ? 1 : 2, 0, 0, 0, ea32);
                 break;
             }
             cpl_override = 1;
@@ -385,7 +385,7 @@ static int op0F00_common(uint32_t fetchdat, UNUSED(int ea32))
             else
                 cpu_state.flags &= ~Z_FLAG;
             CLOCK_CYCLES(20);
-            PREFETCH_RUN(20, 2, rmdat, (cpu_mod == 3) ? 1 : 2, 0, 0, 0, ea32);
+            PREFETCH_RUN(20, 2, fetchdat, (cpu_mod == 3) ? 1 : 2, 0, 0, 0, ea32);
             break;
         case 0x28: /*VERW*/
             if (cpu_mod != 3)
@@ -403,7 +403,7 @@ static int op0F00_common(uint32_t fetchdat, UNUSED(int ea32))
                 /* Past the table limit: ZF=0, no descriptor read */
                 cpu_state.flags &= ~Z_FLAG;
                 CLOCK_CYCLES(20);
-                PREFETCH_RUN(20, 2, rmdat, (cpu_mod == 3) ? 1 : 2, 0, 0, 0, ea32);
+                PREFETCH_RUN(20, 2, fetchdat, (cpu_mod == 3) ? 1 : 2, 0, 0, 0, ea32);
                 break;
             }
             cpl_override = 1;
@@ -425,7 +425,7 @@ static int op0F00_common(uint32_t fetchdat, UNUSED(int ea32))
             else
                 cpu_state.flags &= ~Z_FLAG;
             CLOCK_CYCLES(20);
-            PREFETCH_RUN(20, 2, rmdat, (cpu_mod == 3) ? 1 : 2, 0, 0, 0, ea32);
+            PREFETCH_RUN(20, 2, fetchdat, (cpu_mod == 3) ? 1 : 2, 0, 0, 0, ea32);
             break;
 
         default:
@@ -462,7 +462,7 @@ op0F01_common(UNUSED(uint32_t fetchdat), int is32, int op_is286, UNUSED(int ea32
     uint16_t limit;
     uint16_t tempw;
 
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*SGDT*/
             ILLEGAL_ON(cpu_mod == 3);
             SEG_CHECK_WRITE(cpu_state.ea_seg);
@@ -473,7 +473,7 @@ op0F01_common(UNUSED(uint32_t fetchdat), int is32, int op_is286, UNUSED(int ea32
                 base |= 0xff000000;
             writememl(easeg, cpu_state.eaaddr + 2, base);
             CLOCK_CYCLES(7);
-            PREFETCH_RUN(7, 2, rmdat, 0, 0, 1, 1, ea32);
+            PREFETCH_RUN(7, 2, fetchdat, 0, 0, 1, 1, ea32);
             break;
         case 0x08: /*SIDT*/
             ILLEGAL_ON(cpu_mod == 3);
@@ -485,7 +485,7 @@ op0F01_common(UNUSED(uint32_t fetchdat), int is32, int op_is286, UNUSED(int ea32
                 base |= 0xff000000;
             writememl(easeg, cpu_state.eaaddr + 2, base);
             CLOCK_CYCLES(7);
-            PREFETCH_RUN(7, 2, rmdat, 0, 0, 1, 1, ea32);
+            PREFETCH_RUN(7, 2, fetchdat, 0, 0, 1, 1, ea32);
             break;
         case 0x10: /*LGDT*/
             ILLEGAL_ON(cpu_mod == 3);
@@ -504,7 +504,7 @@ op0F01_common(UNUSED(uint32_t fetchdat), int is32, int op_is286, UNUSED(int ea32
             if (!is32)
                 gdt.base &= 0xffffff;
             CLOCK_CYCLES(11);
-            PREFETCH_RUN(11, 2, rmdat, 1, 1, 0, 0, ea32);
+            PREFETCH_RUN(11, 2, fetchdat, 1, 1, 0, 0, ea32);
             break;
         case 0x18: /*LIDT*/
             ILLEGAL_ON(cpu_mod == 3);
@@ -523,7 +523,7 @@ op0F01_common(UNUSED(uint32_t fetchdat), int is32, int op_is286, UNUSED(int ea32
             if (!is32)
                 idt.base &= 0xffffff;
             CLOCK_CYCLES(11);
-            PREFETCH_RUN(11, 2, rmdat, 1, 1, 0, 0, ea32);
+            PREFETCH_RUN(11, 2, fetchdat, 1, 1, 0, 0, ea32);
             break;
 
         case 0x20: /*SMSW*/
@@ -547,7 +547,7 @@ op0F01_common(UNUSED(uint32_t fetchdat), int is32, int op_is286, UNUSED(int ea32
                     seteaw(msw | 0xFFF0);
             }
             CLOCK_CYCLES(2);
-            PREFETCH_RUN(2, 2, rmdat, 0, 0, (cpu_mod == 3) ? 0 : 1, 0, ea32);
+            PREFETCH_RUN(2, 2, fetchdat, 0, 0, (cpu_mod == 3) ? 0 : 1, 0, ea32);
             break;
         case 0x30: /*LMSW*/
             if ((CPL || cpu_state.eflags & VM_FLAG) && (msw & 1)) {
@@ -568,7 +568,7 @@ op0F01_common(UNUSED(uint32_t fetchdat), int is32, int op_is286, UNUSED(int ea32
                 cpu_cur_status |= CPU_STATUS_PMODE;
             else
                 cpu_cur_status &= ~CPU_STATUS_PMODE;
-            PREFETCH_RUN(2, 2, rmdat, 0, 0, (cpu_mod == 3) ? 0 : 1, 0, ea32);
+            PREFETCH_RUN(2, 2, fetchdat, 0, 0, (cpu_mod == 3) ? 0 : 1, 0, ea32);
             break;
 
         case 0x38: /*INVLPG*/
@@ -586,7 +586,7 @@ op0F01_common(UNUSED(uint32_t fetchdat), int is32, int op_is286, UNUSED(int ea32
                 flushmmucache_pc();
                 flushmmucache_nopc();
                 CLOCK_CYCLES(12);
-                PREFETCH_RUN(12, 2, rmdat, 0, 0, 0, 0, ea32);
+                PREFETCH_RUN(12, 2, fetchdat, 0, 0, 0, 0, ea32);
                 break;
             }
 

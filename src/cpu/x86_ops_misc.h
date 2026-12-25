@@ -69,7 +69,7 @@ opF6_a16(uint32_t fetchdat)
     dst = geteab();
     if (cpu_state.abrt)
         return 1;
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*TEST b,#8*/
         case 0x08:
             src = readmemb_fetch(cs, cpu_state.pc);
@@ -82,7 +82,7 @@ opF6_a16(uint32_t fetchdat)
             } else {
                 CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
             }
-            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 3, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 3, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
             break;
         case 0x10: /*NOT b*/
             if (cpu_mod != 3)
@@ -91,7 +91,7 @@ opF6_a16(uint32_t fetchdat)
             if (cpu_state.abrt)
                 return 1;
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mm);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
             break;
         case 0x18: /*NEG b*/
             if (cpu_mod != 3)
@@ -101,7 +101,7 @@ opF6_a16(uint32_t fetchdat)
                 return 1;
             setsub8(0, dst);
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mm);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
             break;
         case 0x20: /*MUL AL,b*/
             AX = AL * dst;
@@ -111,7 +111,7 @@ opF6_a16(uint32_t fetchdat)
             else
                 cpu_state.flags &= ~(C_FLAG | V_FLAG);
             CLOCK_CYCLES(13);
-            PREFETCH_RUN(13, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+            PREFETCH_RUN(13, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
             break;
         case 0x28: /*IMUL AL,b*/
             tempws = (int) ((int8_t) AL) * (int) ((int8_t) dst);
@@ -122,7 +122,7 @@ opF6_a16(uint32_t fetchdat)
             else
                 cpu_state.flags &= ~(C_FLAG | V_FLAG);
             CLOCK_CYCLES(14);
-            PREFETCH_RUN(14, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+            PREFETCH_RUN(14, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
             break;
         case 0x30: /*DIV AL,b*/
             src16 = AX;
@@ -141,7 +141,7 @@ opF6_a16(uint32_t fetchdat)
                 return 1;
             }
             CLOCK_CYCLES((is486 && !cpu_iscyrix) ? 16 : 14);
-            PREFETCH_RUN((is486 && !cpu_iscyrix) ? 16 : 14, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+            PREFETCH_RUN((is486 && !cpu_iscyrix) ? 16 : 14, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
             break;
         case 0x38: /*IDIV AL,b*/
             tempws = (int) (int16_t) AX;
@@ -161,7 +161,7 @@ opF6_a16(uint32_t fetchdat)
                 return 1;
             }
             CLOCK_CYCLES(19);
-            PREFETCH_RUN(19, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+            PREFETCH_RUN(19, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
             break;
 
         default:
@@ -187,7 +187,7 @@ opF6_a32(uint32_t fetchdat)
     dst = geteab();
     if (cpu_state.abrt)
         return 1;
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*TEST b,#8*/
         case 0x08:
             src = readmemb_fetch(cs, cpu_state.pc);
@@ -200,7 +200,7 @@ opF6_a32(uint32_t fetchdat)
             } else {
                 CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
             }
-            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 3, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 3, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
             break;
         case 0x10: /*NOT b*/
             if (cpu_mod != 3)
@@ -209,7 +209,7 @@ opF6_a32(uint32_t fetchdat)
             if (cpu_state.abrt)
                 return 1;
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mm);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
             break;
         case 0x18: /*NEG b*/
             if (cpu_mod != 3)
@@ -219,7 +219,7 @@ opF6_a32(uint32_t fetchdat)
                 return 1;
             setsub8(0, dst);
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mm);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
             break;
         case 0x20: /*MUL AL,b*/
             AX = AL * dst;
@@ -229,7 +229,7 @@ opF6_a32(uint32_t fetchdat)
             else
                 cpu_state.flags &= ~(C_FLAG | V_FLAG);
             CLOCK_CYCLES(13);
-            PREFETCH_RUN(13, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+            PREFETCH_RUN(13, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
             break;
         case 0x28: /*IMUL AL,b*/
             tempws = (int) ((int8_t) AL) * (int) ((int8_t) dst);
@@ -240,7 +240,7 @@ opF6_a32(uint32_t fetchdat)
             else
                 cpu_state.flags &= ~(C_FLAG | V_FLAG);
             CLOCK_CYCLES(14);
-            PREFETCH_RUN(14, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+            PREFETCH_RUN(14, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
             break;
         case 0x30: /*DIV AL,b*/
             src16 = AX;
@@ -259,7 +259,7 @@ opF6_a32(uint32_t fetchdat)
                 return 1;
             }
             CLOCK_CYCLES((is486 && !cpu_iscyrix) ? 16 : 14);
-            PREFETCH_RUN((is486 && !cpu_iscyrix) ? 16 : 14, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+            PREFETCH_RUN((is486 && !cpu_iscyrix) ? 16 : 14, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
             break;
         case 0x38: /*IDIV AL,b*/
             tempws = (int) (int16_t) AX;
@@ -279,7 +279,7 @@ opF6_a32(uint32_t fetchdat)
                 return 1;
             }
             CLOCK_CYCLES(19);
-            PREFETCH_RUN(19, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+            PREFETCH_RUN(19, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
             break;
 
         default:
@@ -305,7 +305,7 @@ opF7_w_a16(uint32_t fetchdat)
     dst = geteaw();
     if (cpu_state.abrt)
         return 1;
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*TEST w*/
         case 0x08:
             src = getword();
@@ -317,7 +317,7 @@ opF7_w_a16(uint32_t fetchdat)
             } else {
                 CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
             }
-            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 4, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 4, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
             break;
         case 0x10: /*NOT w*/
             if (cpu_mod != 3)
@@ -326,7 +326,7 @@ opF7_w_a16(uint32_t fetchdat)
             if (cpu_state.abrt)
                 return 1;
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mm);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
             break;
         case 0x18: /*NEG w*/
             if (cpu_mod != 3)
@@ -336,7 +336,7 @@ opF7_w_a16(uint32_t fetchdat)
                 return 1;
             setsub16(0, dst);
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mm);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
             break;
         case 0x20: /*MUL AX,w*/
             templ = AX * dst;
@@ -348,7 +348,7 @@ opF7_w_a16(uint32_t fetchdat)
             else
                 cpu_state.flags &= ~(C_FLAG | V_FLAG);
             CLOCK_CYCLES(21);
-            PREFETCH_RUN(21, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+            PREFETCH_RUN(21, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
             break;
         case 0x28: /*IMUL AX,w*/
             templ = (int) ((int16_t) AX) * (int) ((int16_t) dst);
@@ -360,7 +360,7 @@ opF7_w_a16(uint32_t fetchdat)
             else
                 cpu_state.flags &= ~(C_FLAG | V_FLAG);
             CLOCK_CYCLES(22);
-            PREFETCH_RUN(22, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+            PREFETCH_RUN(22, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
             break;
         case 0x30: /*DIV AX,w*/
             templ = ((uint32_t) DX << 16) | AX;
@@ -376,7 +376,7 @@ opF7_w_a16(uint32_t fetchdat)
                 return 1;
             }
             CLOCK_CYCLES((is486 && !cpu_iscyrix) ? 24 : 22);
-            PREFETCH_RUN((is486 && !cpu_iscyrix) ? 24 : 22, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+            PREFETCH_RUN((is486 && !cpu_iscyrix) ? 24 : 22, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
             break;
         case 0x38: /*IDIV AX,w*/
             tempws = (int32_t) (((uint32_t) DX << 16) | AX);
@@ -394,7 +394,7 @@ opF7_w_a16(uint32_t fetchdat)
                 return 1;
             }
             CLOCK_CYCLES(27);
-            PREFETCH_RUN(27, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+            PREFETCH_RUN(27, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
             break;
 
         default:
@@ -419,7 +419,7 @@ opF7_w_a32(uint32_t fetchdat)
     dst = geteaw();
     if (cpu_state.abrt)
         return 1;
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*TEST w*/
         case 0x08:
             src = getword();
@@ -431,7 +431,7 @@ opF7_w_a32(uint32_t fetchdat)
             } else {
                 CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
             }
-            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 4, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 4, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
             break;
         case 0x10: /*NOT w*/
             if (cpu_mod != 3)
@@ -440,7 +440,7 @@ opF7_w_a32(uint32_t fetchdat)
             if (cpu_state.abrt)
                 return 1;
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mm);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
             break;
         case 0x18: /*NEG w*/
             if (cpu_mod != 3)
@@ -450,7 +450,7 @@ opF7_w_a32(uint32_t fetchdat)
                 return 1;
             setsub16(0, dst);
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mm);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
             break;
         case 0x20: /*MUL AX,w*/
             templ = AX * dst;
@@ -462,7 +462,7 @@ opF7_w_a32(uint32_t fetchdat)
             else
                 cpu_state.flags &= ~(C_FLAG | V_FLAG);
             CLOCK_CYCLES(21);
-            PREFETCH_RUN(21, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+            PREFETCH_RUN(21, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
             break;
         case 0x28: /*IMUL AX,w*/
             templ = (int) ((int16_t) AX) * (int) ((int16_t) dst);
@@ -474,7 +474,7 @@ opF7_w_a32(uint32_t fetchdat)
             else
                 cpu_state.flags &= ~(C_FLAG | V_FLAG);
             CLOCK_CYCLES(22);
-            PREFETCH_RUN(22, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+            PREFETCH_RUN(22, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
             break;
         case 0x30: /*DIV AX,w*/
             templ = ((uint32_t) DX << 16) | AX;
@@ -491,7 +491,7 @@ opF7_w_a32(uint32_t fetchdat)
                 return 1;
             }
             CLOCK_CYCLES((is486 && !cpu_iscyrix) ? 24 : 22);
-            PREFETCH_RUN((is486 && !cpu_iscyrix) ? 24 : 22, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+            PREFETCH_RUN((is486 && !cpu_iscyrix) ? 24 : 22, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
             break;
         case 0x38: /*IDIV AX,w*/
             tempws = (int32_t) (((uint32_t) DX << 16) | AX);
@@ -509,7 +509,7 @@ opF7_w_a32(uint32_t fetchdat)
                 return 1;
             }
             CLOCK_CYCLES(27);
-            PREFETCH_RUN(27, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+            PREFETCH_RUN(27, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
             break;
 
         default:
@@ -533,7 +533,7 @@ opF7_l_a16(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
 
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*TEST l*/
         case 0x08:
             src = getlong();
@@ -545,7 +545,7 @@ opF7_l_a16(uint32_t fetchdat)
             } else {
                 CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
             }
-            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 5, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 5, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
             break;
         case 0x10: /*NOT l*/
             if (cpu_mod != 3)
@@ -554,7 +554,7 @@ opF7_l_a16(uint32_t fetchdat)
             if (cpu_state.abrt)
                 return 1;
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mml);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
             break;
         case 0x18: /*NEG l*/
             if (cpu_mod != 3)
@@ -564,7 +564,7 @@ opF7_l_a16(uint32_t fetchdat)
                 return 1;
             setsub32(0, dst);
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mml);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
             break;
         case 0x20: /*MUL EAX,l*/
             temp64 = (uint64_t) EAX * (uint64_t) dst;
@@ -576,7 +576,7 @@ opF7_l_a16(uint32_t fetchdat)
             else
                 cpu_state.flags &= ~(C_FLAG | V_FLAG);
             CLOCK_CYCLES(21);
-            PREFETCH_RUN(21, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
+            PREFETCH_RUN(21, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
             break;
         case 0x28: /*IMUL EAX,l*/
             temp64 = (int64_t) (int32_t) EAX * (int64_t) (int32_t) dst;
@@ -588,7 +588,7 @@ opF7_l_a16(uint32_t fetchdat)
             else
                 cpu_state.flags &= ~(C_FLAG | V_FLAG);
             CLOCK_CYCLES(38);
-            PREFETCH_RUN(38, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
+            PREFETCH_RUN(38, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
             break;
         case 0x30: /*DIV EAX,l*/
             if (divl(dst))
@@ -596,7 +596,7 @@ opF7_l_a16(uint32_t fetchdat)
             if (!cpu_iscyrix && !is6117)
                 setznp32(EAX); /*Not a Cyrix*/
             CLOCK_CYCLES((is486) ? 40 : 38);
-            PREFETCH_RUN(is486 ? 40 : 38, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
+            PREFETCH_RUN(is486 ? 40 : 38, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
             break;
         case 0x38: /*IDIV EAX,l*/
             if (idivl((int32_t) dst))
@@ -604,7 +604,7 @@ opF7_l_a16(uint32_t fetchdat)
             if (!cpu_iscyrix && !is6117)
                 setznp32(EAX); /*Not a Cyrix*/
             CLOCK_CYCLES(43);
-            PREFETCH_RUN(43, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
+            PREFETCH_RUN(43, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
             break;
 
         default:
@@ -627,7 +627,7 @@ opF7_l_a32(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
 
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*TEST l*/
         case 0x08:
             src = getlong();
@@ -639,7 +639,7 @@ opF7_l_a32(uint32_t fetchdat)
             } else {
                 CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
             }
-            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 5, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 5, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
             break;
         case 0x10: /*NOT l*/
             if (cpu_mod != 3)
@@ -648,7 +648,7 @@ opF7_l_a32(uint32_t fetchdat)
             if (cpu_state.abrt)
                 return 1;
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mml);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
             break;
         case 0x18: /*NEG l*/
             if (cpu_mod != 3)
@@ -658,7 +658,7 @@ opF7_l_a32(uint32_t fetchdat)
                 return 1;
             setsub32(0, dst);
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mml);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
             break;
         case 0x20: /*MUL EAX,l*/
             temp64 = (uint64_t) EAX * (uint64_t) dst;
@@ -670,7 +670,7 @@ opF7_l_a32(uint32_t fetchdat)
             else
                 cpu_state.flags &= ~(C_FLAG | V_FLAG);
             CLOCK_CYCLES(21);
-            PREFETCH_RUN(21, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
+            PREFETCH_RUN(21, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
             break;
         case 0x28: /*IMUL EAX,l*/
             temp64 = (int64_t) (int32_t) EAX * (int64_t) (int32_t) dst;
@@ -682,7 +682,7 @@ opF7_l_a32(uint32_t fetchdat)
             else
                 cpu_state.flags &= ~(C_FLAG | V_FLAG);
             CLOCK_CYCLES(38);
-            PREFETCH_RUN(38, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
+            PREFETCH_RUN(38, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
             break;
         case 0x30: /*DIV EAX,l*/
             if (divl(dst))
@@ -690,7 +690,7 @@ opF7_l_a32(uint32_t fetchdat)
             if (!cpu_iscyrix && !is6117)
                 setznp32(EAX); /*Not a Cyrix*/
             CLOCK_CYCLES((is486) ? 40 : 38);
-            PREFETCH_RUN(is486 ? 40 : 38, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
+            PREFETCH_RUN(is486 ? 40 : 38, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
             break;
         case 0x38: /*IDIV EAX,l*/
             if (idivl((int32_t) dst))
@@ -698,7 +698,7 @@ opF7_l_a32(uint32_t fetchdat)
             if (!cpu_iscyrix && !is6117)
                 setznp32(EAX); /*Not a Cyrix*/
             CLOCK_CYCLES(43);
-            PREFETCH_RUN(43, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
+            PREFETCH_RUN(43, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
             break;
 
         default:
@@ -830,7 +830,7 @@ opBOUND_w_a16(uint32_t fetchdat)
     }
 
     CLOCK_CYCLES(is486 ? 7 : 10);
-    PREFETCH_RUN(is486 ? 7 : 10, 2, rmdat, 2, 0, 0, 0, 0);
+    PREFETCH_RUN(is486 ? 7 : 10, 2, fetchdat, 2, 0, 0, 0, 0);
     return 0;
 }
 static int
@@ -854,7 +854,7 @@ opBOUND_w_a32(uint32_t fetchdat)
     }
 
     CLOCK_CYCLES(is486 ? 7 : 10);
-    PREFETCH_RUN(is486 ? 7 : 10, 2, rmdat, 2, 0, 0, 0, 1);
+    PREFETCH_RUN(is486 ? 7 : 10, 2, fetchdat, 2, 0, 0, 0, 1);
     return 0;
 }
 
@@ -879,7 +879,7 @@ opBOUND_l_a16(uint32_t fetchdat)
     }
 
     CLOCK_CYCLES(is486 ? 7 : 10);
-    PREFETCH_RUN(is486 ? 7 : 10, 2, rmdat, 1, 1, 0, 0, 0);
+    PREFETCH_RUN(is486 ? 7 : 10, 2, fetchdat, 1, 1, 0, 0, 0);
     return 0;
 }
 static int
@@ -903,7 +903,7 @@ opBOUND_l_a32(uint32_t fetchdat)
     }
 
     CLOCK_CYCLES(is486 ? 7 : 10);
-    PREFETCH_RUN(is486 ? 7 : 10, 2, rmdat, 1, 1, 0, 0, 1);
+    PREFETCH_RUN(is486 ? 7 : 10, 2, fetchdat, 1, 1, 0, 0, 1);
     return 0;
 }
 

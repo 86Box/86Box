@@ -12,7 +12,7 @@
             setflags##8 flagops;                                                                            \
             setr8(cpu_rm, operation);                                                                       \
             CLOCK_CYCLES(timing_rr);                                                                        \
-            PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 0);                                               \
+            PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 0);                                               \
         } else {                                                                                            \
             SEG_CHECK_WRITE(cpu_state.ea_seg);                                                              \
             dst = geteab();                                                                                 \
@@ -24,7 +24,7 @@
                 return 1;                                                                                   \
             setflags##8 flagops;                                                                            \
             CLOCK_CYCLES(timing_mr);                                                                        \
-            PREFETCH_RUN(timing_mr, 2, rmdat, 1, 0, 1, 0, 0);                                               \
+            PREFETCH_RUN(timing_mr, 2, fetchdat, 1, 0, 1, 0, 0);                                               \
         }                                                                                                   \
         return 0;                                                                                           \
     }                                                                                                       \
@@ -41,7 +41,7 @@
             setflags##8 flagops;                                                                            \
             setr8(cpu_rm, operation);                                                                       \
             CLOCK_CYCLES(timing_rr);                                                                        \
-            PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 1);                                               \
+            PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 1);                                               \
         } else {                                                                                            \
             SEG_CHECK_WRITE(cpu_state.ea_seg);                                                              \
             dst = geteab();                                                                                 \
@@ -53,7 +53,7 @@
                 return 1;                                                                                   \
             setflags##8 flagops;                                                                            \
             CLOCK_CYCLES(timing_mr);                                                                        \
-            PREFETCH_RUN(timing_mr, 2, rmdat, 1, 0, 1, 0, 1);                                               \
+            PREFETCH_RUN(timing_mr, 2, fetchdat, 1, 0, 1, 0, 1);                                               \
         }                                                                                                   \
         return 0;                                                                                           \
     }                                                                                                       \
@@ -71,7 +71,7 @@
             setflags##16 flagops;                                                                           \
             cpu_state.regs[cpu_rm].w = operation;                                                           \
             CLOCK_CYCLES(timing_rr);                                                                        \
-            PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 0);                                               \
+            PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 0);                                               \
         } else {                                                                                            \
             SEG_CHECK_WRITE(cpu_state.ea_seg);                                                              \
             dst = geteaw();                                                                                 \
@@ -83,7 +83,7 @@
                 return 1;                                                                                   \
             setflags##16 flagops;                                                                           \
             CLOCK_CYCLES(timing_mr);                                                                        \
-            PREFETCH_RUN(timing_rr, 2, rmdat, 1, 0, 1, 0, 0);                                               \
+            PREFETCH_RUN(timing_rr, 2, fetchdat, 1, 0, 1, 0, 0);                                               \
         }                                                                                                   \
         return 0;                                                                                           \
     }                                                                                                       \
@@ -100,7 +100,7 @@
             setflags##16 flagops;                                                                           \
             cpu_state.regs[cpu_rm].w = operation;                                                           \
             CLOCK_CYCLES(timing_rr);                                                                        \
-            PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 1);                                               \
+            PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 1);                                               \
         } else {                                                                                            \
             SEG_CHECK_WRITE(cpu_state.ea_seg);                                                              \
             dst = geteaw();                                                                                 \
@@ -112,7 +112,7 @@
                 return 1;                                                                                   \
             setflags##16 flagops;                                                                           \
             CLOCK_CYCLES(timing_mr);                                                                        \
-            PREFETCH_RUN(timing_rr, 2, rmdat, 1, 0, 1, 0, 1);                                               \
+            PREFETCH_RUN(timing_rr, 2, fetchdat, 1, 0, 1, 0, 1);                                               \
         }                                                                                                   \
         return 0;                                                                                           \
     }                                                                                                       \
@@ -130,7 +130,7 @@
             setflags##32 flagops;                                                                           \
             cpu_state.regs[cpu_rm].l = operation;                                                           \
             CLOCK_CYCLES(timing_rr);                                                                        \
-            PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 0);                                               \
+            PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 0);                                               \
         } else {                                                                                            \
             SEG_CHECK_WRITE(cpu_state.ea_seg);                                                              \
             dst = geteal();                                                                                 \
@@ -142,7 +142,7 @@
                 return 1;                                                                                   \
             setflags##32 flagops;                                                                           \
             CLOCK_CYCLES(timing_mr);                                                                        \
-            PREFETCH_RUN(timing_rr, 2, rmdat, 0, 1, 0, 1, 0);                                               \
+            PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 1, 0, 1, 0);                                               \
         }                                                                                                   \
         return 0;                                                                                           \
     }                                                                                                       \
@@ -159,7 +159,7 @@
             setflags##32 flagops;                                                                           \
             cpu_state.regs[cpu_rm].l = operation;                                                           \
             CLOCK_CYCLES(timing_rr);                                                                        \
-            PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 1);                                               \
+            PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 1);                                               \
         } else {                                                                                            \
             SEG_CHECK_WRITE(cpu_state.ea_seg);                                                              \
             dst = geteal();                                                                                 \
@@ -171,7 +171,7 @@
                 return 1;                                                                                   \
             setflags##32 flagops;                                                                           \
             CLOCK_CYCLES(timing_mr);                                                                        \
-            PREFETCH_RUN(timing_rr, 2, rmdat, 0, 1, 0, 1, 1);                                               \
+            PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 1, 0, 1, 1);                                               \
         }                                                                                                   \
         return 0;                                                                                           \
     }                                                                                                       \
@@ -191,7 +191,7 @@
         setflags##8 flagops;                                                                                \
         setr8(cpu_reg, operation);                                                                          \
         CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_rm);                                               \
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0); \
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0); \
         return 0;                                                                                           \
     }                                                                                                       \
     static int op##name##_b_rm_a32(uint32_t fetchdat)                                                       \
@@ -209,7 +209,7 @@
         setflags##8 flagops;                                                                                \
         setr8(cpu_reg, operation);                                                                          \
         CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_rm);                                               \
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1); \
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1); \
         return 0;                                                                                           \
     }                                                                                                       \
                                                                                                             \
@@ -228,7 +228,7 @@
         setflags##16 flagops;                                                                               \
         cpu_state.regs[cpu_reg].w = operation;                                                              \
         CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_rm);                                               \
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0); \
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0); \
         return 0;                                                                                           \
     }                                                                                                       \
     static int op##name##_w_rm_a32(uint32_t fetchdat)                                                       \
@@ -246,7 +246,7 @@
         setflags##16 flagops;                                                                               \
         cpu_state.regs[cpu_reg].w = operation;                                                              \
         CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_rm);                                               \
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1); \
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1); \
         return 0;                                                                                           \
     }                                                                                                       \
                                                                                                             \
@@ -265,7 +265,7 @@
         setflags##32 flagops;                                                                               \
         cpu_state.regs[cpu_reg].l = operation;                                                              \
         CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_rml);                                              \
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0); \
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0); \
         return 0;                                                                                           \
     }                                                                                                       \
     static int op##name##_l_rm_a32(uint32_t fetchdat)                                                       \
@@ -283,7 +283,7 @@
         setflags##32 flagops;                                                                               \
         cpu_state.regs[cpu_reg].l = operation;                                                              \
         CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_rml);                                              \
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1); \
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1); \
         return 0;                                                                                           \
     }                                                                                                       \
                                                                                                             \
@@ -353,7 +353,7 @@ opCMP_b_rmw_a16(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
     return 0;
 }
 static int
@@ -373,7 +373,7 @@ opCMP_b_rmw_a32(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
     return 0;
 }
 
@@ -394,7 +394,7 @@ opCMP_w_rmw_a16(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
     return 0;
 }
 static int
@@ -414,7 +414,7 @@ opCMP_w_rmw_a32(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
     return 0;
 }
 
@@ -435,7 +435,7 @@ opCMP_l_rmw_a16(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
     return 0;
 }
 static int
@@ -455,7 +455,7 @@ opCMP_l_rmw_a32(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
     return 0;
 }
 
@@ -472,7 +472,7 @@ opCMP_b_rm_a16(uint32_t fetchdat)
         return 1;
     setsub8(getr8(cpu_reg), src);
     CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_rm);
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
     return 0;
 }
 static int
@@ -488,7 +488,7 @@ opCMP_b_rm_a32(uint32_t fetchdat)
         return 1;
     setsub8(getr8(cpu_reg), src);
     CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_rm);
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
     return 0;
 }
 
@@ -505,7 +505,7 @@ opCMP_w_rm_a16(uint32_t fetchdat)
         return 1;
     setsub16(cpu_state.regs[cpu_reg].w, src);
     CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_rm);
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
     return 0;
 }
 static int
@@ -521,7 +521,7 @@ opCMP_w_rm_a32(uint32_t fetchdat)
         return 1;
     setsub16(cpu_state.regs[cpu_reg].w, src);
     CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_rm);
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
     return 0;
 }
 
@@ -538,7 +538,7 @@ opCMP_l_rm_a16(uint32_t fetchdat)
         return 1;
     setsub32(cpu_state.regs[cpu_reg].l, src);
     CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_rml);
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
     return 0;
 }
 static int
@@ -554,7 +554,7 @@ opCMP_l_rm_a32(uint32_t fetchdat)
         return 1;
     setsub32(cpu_state.regs[cpu_reg].l, src);
     CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_rml);
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
     return 0;
 }
 
@@ -612,7 +612,7 @@ opTEST_b_a16(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
     return 0;
 }
 static int
@@ -634,7 +634,7 @@ opTEST_b_a32(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
     return 0;
 }
 
@@ -657,7 +657,7 @@ opTEST_w_a16(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
     return 0;
 }
 static int
@@ -679,7 +679,7 @@ opTEST_w_a32(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
     return 0;
 }
 
@@ -702,7 +702,7 @@ opTEST_l_a16(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
     return 0;
 }
 static int
@@ -724,7 +724,7 @@ opTEST_l_a32(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
     return 0;
 }
 
@@ -762,7 +762,7 @@ opTEST_EAX(UNUSED(uint32_t fetchdat))
     dst = getea##ea_width();                                      \
     if (cpu_state.abrt)                                           \
         return 1;                                                 \
-    switch (rmdat & 0x38) {                                       \
+    switch (fetchdat & 0x38) {                                       \
         case 0x00: /*ADD ea, #*/                                  \
             setea##ea_width(dst + src);                           \
             if (cpu_state.abrt)                                   \
@@ -835,7 +835,7 @@ op80_a16(uint32_t fetchdat)
 
     fetch_ea_16(fetchdat);
     if (cpu_mod != 3) {
-        if ((rmdat & 0x38) == 0x38) /*CMP only reads*/
+        if ((fetchdat & 0x38) == 0x38) /*CMP only reads*/
             SEG_CHECK_READ(cpu_state.ea_seg);
         else
             SEG_CHECK_WRITE(cpu_state.ea_seg);
@@ -844,10 +844,10 @@ op80_a16(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
     ARITH_MULTI(b, 8);
-    if ((rmdat & 0x38) == 0x38) {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 3, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+    if ((fetchdat & 0x38) == 0x38) {
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 3, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
     } else {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 3, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 3, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
     }
 
     return 0;
@@ -860,7 +860,7 @@ op80_a32(uint32_t fetchdat)
 
     fetch_ea_32(fetchdat);
     if (cpu_mod != 3) {
-        if ((rmdat & 0x38) == 0x38) /*CMP only reads*/
+        if ((fetchdat & 0x38) == 0x38) /*CMP only reads*/
             SEG_CHECK_READ(cpu_state.ea_seg);
         else
             SEG_CHECK_WRITE(cpu_state.ea_seg);
@@ -869,10 +869,10 @@ op80_a32(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
     ARITH_MULTI(b, 8);
-    if ((rmdat & 0x38) == 0x38) {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 3, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+    if ((fetchdat & 0x38) == 0x38) {
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 3, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
     } else {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 3, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 3, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
     }
 
     return 0;
@@ -885,7 +885,7 @@ op81_w_a16(uint32_t fetchdat)
 
     fetch_ea_16(fetchdat);
     if (cpu_mod != 3) {
-        if ((rmdat & 0x38) == 0x38) /*CMP only reads*/
+        if ((fetchdat & 0x38) == 0x38) /*CMP only reads*/
             SEG_CHECK_READ(cpu_state.ea_seg);
         else
             SEG_CHECK_WRITE(cpu_state.ea_seg);
@@ -894,10 +894,10 @@ op81_w_a16(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
     ARITH_MULTI(w, 16);
-    if ((rmdat & 0x38) == 0x38) {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 4, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+    if ((fetchdat & 0x38) == 0x38) {
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 4, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
     } else {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 4, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 4, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
     }
 
     return 0;
@@ -910,7 +910,7 @@ op81_w_a32(uint32_t fetchdat)
 
     fetch_ea_32(fetchdat);
     if (cpu_mod != 3) {
-        if ((rmdat & 0x38) == 0x38) /*CMP only reads*/
+        if ((fetchdat & 0x38) == 0x38) /*CMP only reads*/
             SEG_CHECK_READ(cpu_state.ea_seg);
         else
             SEG_CHECK_WRITE(cpu_state.ea_seg);
@@ -919,10 +919,10 @@ op81_w_a32(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
     ARITH_MULTI(w, 16);
-    if ((rmdat & 0x38) == 0x38) {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 4, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+    if ((fetchdat & 0x38) == 0x38) {
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 4, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
     } else {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 4, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 4, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
     }
 
     return 0;
@@ -935,7 +935,7 @@ op81_l_a16(uint32_t fetchdat)
 
     fetch_ea_16(fetchdat);
     if (cpu_mod != 3) {
-        if ((rmdat & 0x38) == 0x38) /*CMP only reads*/
+        if ((fetchdat & 0x38) == 0x38) /*CMP only reads*/
             SEG_CHECK_READ(cpu_state.ea_seg);
         else
             SEG_CHECK_WRITE(cpu_state.ea_seg);
@@ -944,10 +944,10 @@ op81_l_a16(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
     ARITH_MULTI(l, 32);
-    if ((rmdat & 0x38) == 0x38) {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 6, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
+    if ((fetchdat & 0x38) == 0x38) {
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 6, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
     } else {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 6, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 6, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
     }
 
     return 0;
@@ -960,7 +960,7 @@ op81_l_a32(uint32_t fetchdat)
 
     fetch_ea_32(fetchdat);
     if (cpu_mod != 3) {
-        if ((rmdat & 0x38) == 0x38) /*CMP only reads*/
+        if ((fetchdat & 0x38) == 0x38) /*CMP only reads*/
             SEG_CHECK_READ(cpu_state.ea_seg);
         else
             SEG_CHECK_WRITE(cpu_state.ea_seg);
@@ -969,10 +969,10 @@ op81_l_a32(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
     ARITH_MULTI(l, 32);
-    if ((rmdat & 0x38) == 0x38) {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 6, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
+    if ((fetchdat & 0x38) == 0x38) {
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 6, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
     } else {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 6, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 6, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
     }
 
     return 0;
@@ -986,7 +986,7 @@ op83_w_a16(uint32_t fetchdat)
 
     fetch_ea_16(fetchdat);
     if (cpu_mod != 3) {
-        if ((rmdat & 0x38) == 0x38) /*CMP only reads*/
+        if ((fetchdat & 0x38) == 0x38) /*CMP only reads*/
             SEG_CHECK_READ(cpu_state.ea_seg);
         else
             SEG_CHECK_WRITE(cpu_state.ea_seg);
@@ -997,10 +997,10 @@ op83_w_a16(uint32_t fetchdat)
     if (src & 0x80)
         src |= 0xff00;
     ARITH_MULTI(w, 16);
-    if ((rmdat & 0x38) == 0x38) {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 3, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+    if ((fetchdat & 0x38) == 0x38) {
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 3, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
     } else {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 3, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 3, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
     }
 
     return 0;
@@ -1013,7 +1013,7 @@ op83_w_a32(uint32_t fetchdat)
 
     fetch_ea_32(fetchdat);
     if (cpu_mod != 3) {
-        if ((rmdat & 0x38) == 0x38) /*CMP only reads*/
+        if ((fetchdat & 0x38) == 0x38) /*CMP only reads*/
             SEG_CHECK_READ(cpu_state.ea_seg);
         else
             SEG_CHECK_WRITE(cpu_state.ea_seg);
@@ -1024,10 +1024,10 @@ op83_w_a32(uint32_t fetchdat)
     if (src & 0x80)
         src |= 0xff00;
     ARITH_MULTI(w, 16);
-    if ((rmdat & 0x38) == 0x38) {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 3, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+    if ((fetchdat & 0x38) == 0x38) {
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 3, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
     } else {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 3, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 3, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
     }
 
     return 0;
@@ -1041,7 +1041,7 @@ op83_l_a16(uint32_t fetchdat)
 
     fetch_ea_16(fetchdat);
     if (cpu_mod != 3) {
-        if ((rmdat & 0x38) == 0x38) /*CMP only reads*/
+        if ((fetchdat & 0x38) == 0x38) /*CMP only reads*/
             SEG_CHECK_READ(cpu_state.ea_seg);
         else
             SEG_CHECK_WRITE(cpu_state.ea_seg);
@@ -1052,10 +1052,10 @@ op83_l_a16(uint32_t fetchdat)
     if (src & 0x80)
         src |= 0xffffff00;
     ARITH_MULTI(l, 32);
-    if ((rmdat & 0x38) == 0x38) {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 3, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
+    if ((fetchdat & 0x38) == 0x38) {
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 3, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
     } else {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 3, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 3, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
     }
 
     return 0;
@@ -1068,7 +1068,7 @@ op83_l_a32(uint32_t fetchdat)
 
     fetch_ea_32(fetchdat);
     if (cpu_mod != 3) {
-        if ((rmdat & 0x38) == 0x38) /*CMP only reads*/
+        if ((fetchdat & 0x38) == 0x38) /*CMP only reads*/
             SEG_CHECK_READ(cpu_state.ea_seg);
         else
             SEG_CHECK_WRITE(cpu_state.ea_seg);
@@ -1079,10 +1079,10 @@ op83_l_a32(uint32_t fetchdat)
     if (src & 0x80)
         src |= 0xffffff00;
     ARITH_MULTI(l, 32);
-    if ((rmdat & 0x38) == 0x38) {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 3, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
+    if ((fetchdat & 0x38) == 0x38) {
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mr, 3, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
     } else {
-        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 3, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
+        PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_rm, 3, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
     }
 
     return 0;

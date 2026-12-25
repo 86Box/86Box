@@ -290,7 +290,6 @@ static void     seteal(x86_cpu_t *cpu, uint32_t val);
 static void     seteaq(x86_cpu_t *cpu, uint64_t val);
 
 /* Trampolines for x87_ops.h (compiled with cpu_cur as the active CPU). */
-static __inline uint8_t  x87_readmemb(uint32_t s, uint32_t a) { return readmemb(cpu_cur, s, a); }
 static __inline uint16_t x87_readmemw(uint32_t s, uint16_t a) { return readmemw(cpu_cur, s, a); }
 static __inline uint32_t x87_readmeml(uint32_t s, uint16_t a) { return readmeml(cpu_cur, s, a); }
 static __inline uint64_t x87_readmemq(uint32_t s, uint16_t a) { return readmemq(cpu_cur, s, a); }
@@ -298,11 +297,9 @@ static __inline void     x87_writememb(uint32_t s, uint32_t a, uint8_t v) { writ
 static __inline void     x87_writememw(uint32_t s, uint32_t a, uint16_t v) { writememw(cpu_cur, s, a, v); }
 static __inline void     x87_writememl(uint32_t s, uint32_t a, uint32_t v) { writememl(cpu_cur, s, a, v); }
 static __inline void     x87_writememq(uint32_t s, uint32_t a, uint64_t v) { writememq(cpu_cur, s, a, v); }
-static __inline uint8_t  x87_geteab(void) { return geteab(cpu_cur); }
 static __inline uint16_t x87_geteaw(void) { return geteaw(cpu_cur); }
 static __inline uint32_t x87_geteal(void) { return geteal(cpu_cur); }
 static __inline uint64_t x87_geteaq(void) { return geteaq(cpu_cur); }
-static __inline void     x87_seteab(uint8_t val) { seteab(cpu_cur, val); }
 static __inline void     x87_seteaw(uint16_t val) { seteaw(cpu_cur, val); }
 static __inline void     x87_seteal(uint32_t val) { seteal(cpu_cur, val); }
 static __inline void     x87_seteaq(uint64_t val) { seteaq(cpu_cur, val); }
@@ -311,7 +308,6 @@ static __inline void     x87_seteaq(uint64_t val) { seteaq(cpu_cur, val); }
 #undef readmemw
 #undef readmeml
 #undef readmemq
-#define readmemb(s, a)     x87_readmemb(s, a)
 #define readmemw(s, a)     x87_readmemw(s, a)
 #define readmeml(s, a)     x87_readmeml(s, a)
 #define readmemq(s, a)     x87_readmemq(s, a)
@@ -319,11 +315,9 @@ static __inline void     x87_seteaq(uint64_t val) { seteaq(cpu_cur, val); }
 #define writememw(s, a, v) x87_writememw(s, a, v)
 #define writememl(s, a, v) x87_writememl(s, a, v)
 #define writememq(s, a, v) x87_writememq(s, a, v)
-#define geteab()           x87_geteab()
 #define geteaw()           x87_geteaw()
 #define geteal()           x87_geteal()
 #define geteaq()           x87_geteaq()
-#define seteab(v)          x87_seteab(v)
 #define seteaw(v)          x87_seteaw(v)
 #define seteal(v)          x87_seteal(v)
 #define seteaq(v)          x87_seteaq(v)

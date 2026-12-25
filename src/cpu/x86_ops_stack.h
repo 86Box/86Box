@@ -324,7 +324,7 @@ opPOPW_a16(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 4 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, rmdat, 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, fetchdat, 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
     return cpu_state.abrt;
 }
 static int
@@ -357,7 +357,7 @@ opPOPW_a32(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 4 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, rmdat, 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, fetchdat, 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
     return cpu_state.abrt;
 }
 
@@ -391,7 +391,7 @@ opPOPL_a16(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 4 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, rmdat, 0, 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, fetchdat, 0, 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
     return cpu_state.abrt;
 }
 static int
@@ -424,7 +424,7 @@ opPOPL_a32(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 4 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, rmdat, 0, 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, fetchdat, 0, 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
     return cpu_state.abrt;
 }
 

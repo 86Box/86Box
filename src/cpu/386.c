@@ -67,16 +67,16 @@ x386_log(const char *fmt, ...)
 #define CPU_BLOCK_END()
 
 #define getbytef()          \
-    ((uint8_t) (rmdat)); \
+    ((uint8_t) (fetchdat)); \
     cpu_state.pc++
 #define getwordf()           \
-    ((uint16_t) (rmdat)); \
+    ((uint16_t) (fetchdat)); \
     cpu_state.pc += 2
 #define getbyte2f()              \
-    ((uint8_t) (rmdat >> 8)); \
+    ((uint8_t) (fetchdat >> 8)); \
     cpu_state.pc++
 #define getword2f()               \
-    ((uint16_t) (rmdat >> 8)); \
+    ((uint16_t) (fetchdat >> 8)); \
     cpu_state.pc += 2
 
 static __inline void

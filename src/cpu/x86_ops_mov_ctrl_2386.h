@@ -37,7 +37,7 @@ opMOV_r_CRx_a16(uint32_t fetchdat)
             break;
     }
     CLOCK_CYCLES(6);
-    PREFETCH_RUN(6, 2, rmdat, 0, 0, 0, 0, 0);
+    PREFETCH_RUN(6, 2, fetchdat, 0, 0, 0, 0, 0);
     return 0;
 }
 static int
@@ -79,7 +79,7 @@ opMOV_r_CRx_a32(uint32_t fetchdat)
             break;
     }
     CLOCK_CYCLES(6);
-    PREFETCH_RUN(6, 2, rmdat, 0, 0, 0, 0, 1);
+    PREFETCH_RUN(6, 2, fetchdat, 0, 0, 0, 0, 1);
     return 0;
 }
 
@@ -124,7 +124,7 @@ opMOV_r_DRx_a16(uint32_t fetchdat)
             return 1;
     }
     CLOCK_CYCLES(6);
-    PREFETCH_RUN(6, 2, rmdat, 0, 0, 0, 0, 0);
+    PREFETCH_RUN(6, 2, fetchdat, 0, 0, 0, 0, 0);
     return 0;
 }
 static int
@@ -168,7 +168,7 @@ opMOV_r_DRx_a32(uint32_t fetchdat)
             return 1;
     }
     CLOCK_CYCLES(6);
-    PREFETCH_RUN(6, 2, rmdat, 0, 0, 0, 0, 1);
+    PREFETCH_RUN(6, 2, fetchdat, 0, 0, 0, 0, 1);
     return 0;
 }
 
@@ -241,7 +241,7 @@ opMOV_CRx_r_a16(uint32_t fetchdat)
             break;
     }
     CLOCK_CYCLES(10);
-    PREFETCH_RUN(10, 2, rmdat, 0, 0, 0, 0, 0);
+    PREFETCH_RUN(10, 2, fetchdat, 0, 0, 0, 0, 0);
     return 0;
 }
 static int
@@ -313,7 +313,7 @@ opMOV_CRx_r_a32(uint32_t fetchdat)
             break;
     }
     CLOCK_CYCLES(10);
-    PREFETCH_RUN(10, 2, rmdat, 0, 0, 0, 0, 1);
+    PREFETCH_RUN(10, 2, fetchdat, 0, 0, 0, 0, 1);
     return 0;
 }
 
@@ -359,7 +359,7 @@ opMOV_DRx_r_a16(uint32_t fetchdat)
             return 1;
     }
     CLOCK_CYCLES(6);
-    PREFETCH_RUN(6, 2, rmdat, 0, 0, 0, 0, 0);
+    PREFETCH_RUN(6, 2, fetchdat, 0, 0, 0, 0, 0);
     CPU_BLOCK_END();
     return 0;
 }
@@ -405,7 +405,7 @@ opMOV_DRx_r_a32(uint32_t fetchdat)
             return 1;
     }
     CLOCK_CYCLES(6);
-    PREFETCH_RUN(6, 2, rmdat, 0, 0, 0, 0, 1);
+    PREFETCH_RUN(6, 2, fetchdat, 0, 0, 0, 0, 1);
     CPU_BLOCK_END();
     return 0;
 }
@@ -425,7 +425,7 @@ opMOV_r_TRx_a16(uint32_t fetchdat)
     }
     fetch_ea_16(fetchdat);
     opMOV_r_TRx();
-    PREFETCH_RUN(6, 2, rmdat, 0, 0, 0, 0, 0);
+    PREFETCH_RUN(6, 2, fetchdat, 0, 0, 0, 0, 0);
     return 0;
 }
 static int
@@ -437,7 +437,7 @@ opMOV_r_TRx_a32(uint32_t fetchdat)
     }
     fetch_ea_32(fetchdat);
     opMOV_r_TRx();
-    PREFETCH_RUN(6, 2, rmdat, 0, 0, 0, 0, 1);
+    PREFETCH_RUN(6, 2, fetchdat, 0, 0, 0, 0, 1);
     return 0;
 }
 
@@ -456,7 +456,7 @@ opMOV_TRx_r_a16(uint32_t fetchdat)
     }
     fetch_ea_16(fetchdat);
     opMOV_TRx_r();
-    PREFETCH_RUN(6, 2, rmdat, 0, 0, 0, 0, 0);
+    PREFETCH_RUN(6, 2, fetchdat, 0, 0, 0, 0, 0);
     return 0;
 }
 static int
@@ -468,6 +468,6 @@ opMOV_TRx_r_a32(uint32_t fetchdat)
     }
     fetch_ea_32(fetchdat);
     opMOV_TRx_r();
-    PREFETCH_RUN(6, 2, rmdat, 0, 0, 0, 0, 1);
+    PREFETCH_RUN(6, 2, fetchdat, 0, 0, 0, 0, 1);
     return 0;
 }

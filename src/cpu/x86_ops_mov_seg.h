@@ -2,11 +2,11 @@ static int
 opMOV_w_seg_a16(uint32_t fetchdat)
 {
     fetch_ea_16(fetchdat);
-    ILLEGAL_ON((rmdat & 0x38) >= (is386 ? 0x30 : 0x20)); /* no segment register 6 or 7, nor FS and GS before the 386 */
+    ILLEGAL_ON((fetchdat & 0x38) >= (is386 ? 0x30 : 0x20)); /* no segment register 6 or 7, nor FS and GS before the 386 */
     if (cpu_mod != 3)
         SEG_CHECK_WRITE(cpu_state.ea_seg);
 
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*ES*/
             seteaw(ES);
             break;
@@ -28,18 +28,18 @@ opMOV_w_seg_a16(uint32_t fetchdat)
     }
 
     CLOCK_CYCLES((cpu_mod == 3) ? 2 : 3);
-    PREFETCH_RUN((cpu_mod == 3) ? 2 : 3, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? 2 : 3, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
     return cpu_state.abrt;
 }
 static int
 opMOV_w_seg_a32(uint32_t fetchdat)
 {
     fetch_ea_32(fetchdat);
-    ILLEGAL_ON((rmdat & 0x38) >= (is386 ? 0x30 : 0x20)); /* no segment register 6 or 7, nor FS and GS before the 386 */
+    ILLEGAL_ON((fetchdat & 0x38) >= (is386 ? 0x30 : 0x20)); /* no segment register 6 or 7, nor FS and GS before the 386 */
     if (cpu_mod != 3)
         SEG_CHECK_WRITE(cpu_state.ea_seg);
 
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*ES*/
             seteaw(ES);
             break;
@@ -61,7 +61,7 @@ opMOV_w_seg_a32(uint32_t fetchdat)
     }
 
     CLOCK_CYCLES((cpu_mod == 3) ? 2 : 3);
-    PREFETCH_RUN((cpu_mod == 3) ? 2 : 3, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? 2 : 3, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
     return cpu_state.abrt;
 }
 
@@ -69,11 +69,11 @@ static int
 opMOV_l_seg_a16(uint32_t fetchdat)
 {
     fetch_ea_16(fetchdat);
-    ILLEGAL_ON((rmdat & 0x38) >= (is386 ? 0x30 : 0x20)); /* no segment register 6 or 7, nor FS and GS before the 386 */
+    ILLEGAL_ON((fetchdat & 0x38) >= (is386 ? 0x30 : 0x20)); /* no segment register 6 or 7, nor FS and GS before the 386 */
     if (cpu_mod != 3)
         SEG_CHECK_WRITE(cpu_state.ea_seg);
 
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*ES*/
             if (cpu_mod == 3)
                 cpu_state.regs[cpu_rm].l = ES;
@@ -113,18 +113,18 @@ opMOV_l_seg_a16(uint32_t fetchdat)
     }
 
     CLOCK_CYCLES((cpu_mod == 3) ? 2 : 3);
-    PREFETCH_RUN((cpu_mod == 3) ? 2 : 3, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? 2 : 3, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
     return cpu_state.abrt;
 }
 static int
 opMOV_l_seg_a32(uint32_t fetchdat)
 {
     fetch_ea_32(fetchdat);
-    ILLEGAL_ON((rmdat & 0x38) >= (is386 ? 0x30 : 0x20)); /* no segment register 6 or 7, nor FS and GS before the 386 */
+    ILLEGAL_ON((fetchdat & 0x38) >= (is386 ? 0x30 : 0x20)); /* no segment register 6 or 7, nor FS and GS before the 386 */
     if (cpu_mod != 3)
         SEG_CHECK_WRITE(cpu_state.ea_seg);
 
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*ES*/
             if (cpu_mod == 3)
                 cpu_state.regs[cpu_rm].l = ES;
@@ -164,7 +164,7 @@ opMOV_l_seg_a32(uint32_t fetchdat)
     }
 
     CLOCK_CYCLES((cpu_mod == 3) ? 2 : 3);
-    PREFETCH_RUN((cpu_mod == 3) ? 2 : 3, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? 2 : 3, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
     return cpu_state.abrt;
 }
 
@@ -174,14 +174,14 @@ opMOV_seg_w_a16(uint32_t fetchdat)
     uint16_t new_seg;
 
     fetch_ea_16(fetchdat);
-    ILLEGAL_ON(((rmdat & 0x38) == 0x08) || ((rmdat & 0x38) >= (is386 ? 0x30 : 0x20))); /* not CS, no register 6 or 7, nor FS and GS before the 386 */
+    ILLEGAL_ON(((fetchdat & 0x38) == 0x08) || ((fetchdat & 0x38) >= (is386 ? 0x30 : 0x20))); /* not CS, no register 6 or 7, nor FS and GS before the 386 */
     if (cpu_mod != 3)
         SEG_CHECK_READ(cpu_state.ea_seg);
     new_seg = geteaw();
     if (cpu_state.abrt)
         return 1;
 
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*ES*/
             op_loadseg(new_seg, &cpu_state.seg_es);
             break;
@@ -229,7 +229,7 @@ opMOV_seg_w_a16(uint32_t fetchdat)
     }
 
     CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
-    PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
     return cpu_state.abrt;
 }
 static int
@@ -238,14 +238,14 @@ opMOV_seg_w_a32(uint32_t fetchdat)
     uint16_t new_seg;
 
     fetch_ea_32(fetchdat);
-    ILLEGAL_ON(((rmdat & 0x38) == 0x08) || ((rmdat & 0x38) >= (is386 ? 0x30 : 0x20))); /* not CS, no register 6 or 7, nor FS and GS before the 386 */
+    ILLEGAL_ON(((fetchdat & 0x38) == 0x08) || ((fetchdat & 0x38) >= (is386 ? 0x30 : 0x20))); /* not CS, no register 6 or 7, nor FS and GS before the 386 */
     if (cpu_mod != 3)
         SEG_CHECK_READ(cpu_state.ea_seg);
     new_seg = geteaw();
     if (cpu_state.abrt)
         return 1;
 
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*ES*/
             op_loadseg(new_seg, &cpu_state.seg_es);
             break;
@@ -293,7 +293,7 @@ opMOV_seg_w_a32(uint32_t fetchdat)
     }
 
     CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
-    PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
     return cpu_state.abrt;
 }
 
@@ -319,7 +319,7 @@ opLDS_w_a16(uint32_t fetchdat)
     cpu_state.regs[cpu_reg].w = addr;
 
     CLOCK_CYCLES(7);
-    PREFETCH_RUN(7, 2, rmdat, 2, 0, 0, 0, 0);
+    PREFETCH_RUN(7, 2, fetchdat, 2, 0, 0, 0, 0);
     return 0;
 }
 static int
@@ -342,7 +342,7 @@ opLDS_w_a32(uint32_t fetchdat)
     cpu_state.regs[cpu_reg].w = addr;
 
     CLOCK_CYCLES(7);
-    PREFETCH_RUN(7, 2, rmdat, 2, 0, 0, 0, 1);
+    PREFETCH_RUN(7, 2, fetchdat, 2, 0, 0, 0, 1);
     return 0;
 }
 static int
@@ -367,7 +367,7 @@ opLDS_l_a16(uint32_t fetchdat)
     cpu_state.regs[cpu_reg].l = addr;
 
     CLOCK_CYCLES(7);
-    PREFETCH_RUN(7, 2, rmdat, 1, 1, 0, 0, 0);
+    PREFETCH_RUN(7, 2, fetchdat, 1, 1, 0, 0, 0);
     return 0;
 }
 static int
@@ -390,7 +390,7 @@ opLDS_l_a32(uint32_t fetchdat)
     cpu_state.regs[cpu_reg].l = addr;
 
     CLOCK_CYCLES(7);
-    PREFETCH_RUN(7, 2, rmdat, 1, 1, 0, 0, 1);
+    PREFETCH_RUN(7, 2, fetchdat, 1, 1, 0, 0, 1);
     return 0;
 }
 
@@ -416,7 +416,7 @@ opLSS_w_a16(uint32_t fetchdat)
     cpu_state.regs[cpu_reg].w = addr;
 
     CLOCK_CYCLES(7);
-    PREFETCH_RUN(7, 2, rmdat, 2, 0, 0, 0, 0);
+    PREFETCH_RUN(7, 2, fetchdat, 2, 0, 0, 0, 0);
     return 1;
 }
 static int
@@ -439,7 +439,7 @@ opLSS_w_a32(uint32_t fetchdat)
     cpu_state.regs[cpu_reg].w = addr;
 
     CLOCK_CYCLES(7);
-    PREFETCH_RUN(7, 2, rmdat, 2, 0, 0, 0, 1);
+    PREFETCH_RUN(7, 2, fetchdat, 2, 0, 0, 0, 1);
     return 1;
 }
 static int
@@ -464,7 +464,7 @@ opLSS_l_a16(uint32_t fetchdat)
     cpu_state.regs[cpu_reg].l = addr;
 
     CLOCK_CYCLES(7);
-    PREFETCH_RUN(7, 2, rmdat, 2, 0, 0, 0, 0);
+    PREFETCH_RUN(7, 2, fetchdat, 2, 0, 0, 0, 0);
     return 1;
 }
 static int
@@ -487,7 +487,7 @@ opLSS_l_a32(uint32_t fetchdat)
     cpu_state.regs[cpu_reg].l = addr;
 
     CLOCK_CYCLES(7);
-    PREFETCH_RUN(7, 2, rmdat, 2, 0, 0, 0, 1);
+    PREFETCH_RUN(7, 2, fetchdat, 2, 0, 0, 0, 1);
     return 1;
 }
 
@@ -512,7 +512,7 @@ opLSS_l_a32(uint32_t fetchdat)
         cpu_state.regs[cpu_reg].w = addr;                                     \
                                                                               \
         CLOCK_CYCLES(7);                                                      \
-        PREFETCH_RUN(7, 2, rmdat, 2, 0, 0, 0, 0);                             \
+        PREFETCH_RUN(7, 2, fetchdat, 2, 0, 0, 0, 0);                             \
         return 0;                                                             \
     }                                                                         \
                                                                               \
@@ -534,7 +534,7 @@ opLSS_l_a32(uint32_t fetchdat)
         cpu_state.regs[cpu_reg].w = addr;                                     \
                                                                               \
         CLOCK_CYCLES(7);                                                      \
-        PREFETCH_RUN(7, 2, rmdat, 2, 0, 0, 0, 1);                             \
+        PREFETCH_RUN(7, 2, fetchdat, 2, 0, 0, 0, 1);                             \
         return 0;                                                             \
     }                                                                         \
                                                                               \
@@ -559,7 +559,7 @@ opLSS_l_a32(uint32_t fetchdat)
         cpu_state.regs[cpu_reg].l = addr;                                     \
                                                                               \
         CLOCK_CYCLES(7);                                                      \
-        PREFETCH_RUN(7, 2, rmdat, 1, 1, 0, 0, 0);                             \
+        PREFETCH_RUN(7, 2, fetchdat, 1, 1, 0, 0, 0);                             \
         return 0;                                                             \
     }                                                                         \
                                                                               \
@@ -582,7 +582,7 @@ opLSS_l_a32(uint32_t fetchdat)
         cpu_state.regs[cpu_reg].l = addr;                                     \
                                                                               \
         CLOCK_CYCLES(7);                                                      \
-        PREFETCH_RUN(7, 2, rmdat, 1, 1, 0, 0, 1);                             \
+        PREFETCH_RUN(7, 2, fetchdat, 1, 1, 0, 0, 1);                             \
         return 0;                                                             \
     }
 

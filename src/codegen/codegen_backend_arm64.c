@@ -1577,7 +1577,7 @@ build_far_cs_load(codeblock_t *block, int cpl_reg)
     host_arm64_ORR_REG(block, REG_W7, REG_W7, REG_W8, 0);
     host_arm64_STRH_IMM(block, REG_W7, REG_X6, 0);
 
-    host_arm64_LDRH_IMM(block, REG_W8, REG_X2, FAR_ENTRY(cpu_use32));
+    host_arm64_LDRH_IMM(block, REG_W8, REG_X2, FAR_ENTRY(use32));
     arm64_load_addr(block, REG_X6, &cpu_use32);
     host_arm64_STR_IMM_W(block, REG_W8, REG_X6, 0);
     arm64_load_addr(block, REG_X6, &oldcpl);
@@ -2197,8 +2197,8 @@ build_link_routine(codeblock_t *block, int is_short)
       tsc, X8 = tsc; the registers that address tsc, tsc_old and cycles_old
       are kept for the stores*/
     base_tsc        = link_base(block, REG_X3, &tsc, &off_tsc);
-    base_tsc_old    = link_base(block, REG_X4, &tsc_old, &off_tsc_old);
-    base_cycles_old = link_base(block, REG_X5, &cycles_old, &off_cycles_old);
+    base_tsc_old    = link_base(block, REG_X4, &cpu_cur->_tsc_old, &off_tsc_old);
+    base_cycles_old = link_base(block, REG_X5, &cpu_cur->_cycles_old, &off_cycles_old);
     if (is_short)
         host_arm64_LDR_IMM_X(block, REG_X11, base_tsc, off_tsc);
     else {
