@@ -91,7 +91,7 @@ svga_render_overscan_left(svga_t *svga)
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
         return;
 
-    if (svga->scrblank || (svga->hdisp <= 0))
+    if (SVGA_SCREEN_OFF(svga) || (svga->hdisp <= 0))
         return;
 
     uint32_t *line_ptr = svga->monitor->target_buffer->line[svga->displine + svga->y_add];
@@ -110,7 +110,7 @@ svga_render_overscan_right(svga_t *svga)
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
         return;
 
-    if (svga->scrblank || (svga->hdisp <= 0))
+    if (SVGA_SCREEN_OFF(svga) || (svga->hdisp <= 0))
         return;
 
     uint32_t *line_ptr = svga->monitor->target_buffer->line[svga->displine + svga->y_add];
