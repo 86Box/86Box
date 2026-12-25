@@ -1,0 +1,289 @@
+# SPDX-License-Identifier: BSD-3-Clause
+'''Negative regressions: ObservedSubset against the native ct1748_exec_* core.
+
+Usage: python test_ct1748_c_rejections.py LIBRARY
+
+LIBRARY is the DLL/SO of the independent C diagnostic core. It is loaded
+through the ExecutorAPI declared by test_ct1748_c_core.py so both scripts
+share one description of the ct1748_exec_* boundary. Every case runs twice:
+
+1. Python: tools/ct1748_diagnostic_subset.ObservedSubset must reject with the
+   expected reason at the expected call, or - for the accepted control - reach
+   a stable state; its stop PC is recorded.
+2. C: ct1748_exec_run / ct1748_exec_host_read must return a nonzero status for
+   a rejection (zero for the control), must carry a nonempty error string while
+   rejecting, and ct1748_exec_pc must equal the Python stop PC.
+
+Instruction words come only from the real failures already exercised by
+test_ct1748_diagnostic_subset.py (its multiplier and output-interrupt fixture
+mutations) or from encodings the Python model itself defines; this file
+invents no semantics. Exit status: 0 only when every case agrees on both
+sides, 1 when any case disagrees, 2 when the library cannot be loaded.
+'''
+from __future__ import annotations
+
+import argparse
+import contextlib
+import ctypes
+import importlib.util
+import json
+import struct
+import sys
+from pathlib import Path
+from typing import Optional, Sequence
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+FIXTURES = HERE / 'fixtures'
+
+SPEC = importlib.util.spec_from_file_location(
+    'ct1748_subset', ROOT / 'tools' / 'ct1748_diagnostic_subset.py')
+subset = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(subset)
+
+sys.path.insert(0, str(HERE))
+try:
+    from test_ct1748_c_core import loaded_executor
+except Exception as error:  # reported below as exit status 2
+    print(f'ERROR: cannot import test_ct1748_c_core: {error}', file=sys.stderr)
+    raise SystemExit(2)
+
+RUN_LIMIT = 10_000
+
+
+def packet(words):
+    '''Encode words with the measured input-wire permutation plus checksum.'''
+    raw = bytes(subset.unwire(byte) for word in words
+                for byte in word.to_bytes(4, 'little'))
+    return raw + struct.pack('<HH', sum(raw) & 65535, 0)
+
+
+def _multiply_words():
+    fixture = json.loads(
+        (FIXTURES / 'ct3990-csp-multiplier-reference.json').read_text(encoding='utf-8'))
+    case = next(group for group in fixture['groups']
+                if group['name'] == 'multiply')['cases'][0]
+    return [int(word, 16) for word in case['words']]
+
+
+def _output_words():
+    fixture = json.loads(
+        (FIXTURES / 'ct3990-csp-output-interrupt-reference.json').read_text(encoding='utf-8'))
+    return [int(word, 16) for word in fixture['groups'][0]['cases'][0]['words']]
+
+
+def build_cases():
+    '''Every rejection below is already defined by the Python model.'''
+    cases = []
+
+    def add(name, note, words, reason=None, limit=RUN_LIMIT,
+            reject_at='run', expect=True):
+        cases.append({'name': name, 'note': note, 'words': list(words),
+                      'reason': reason, 'limit': limit,
+                      'reject_at': reject_at, 'expect': expect})
+
+    # doc/hardware/ct1748-isa.md: the original mu-law/A-law packet stops at
+    # word address 00Bh on instruction 63900000h.
+    add('extended_63900000', '63900000h extended transfer instruction',
+        [0] * 11 + [0x63900000], 'extended transfer fields')
+
+    # X0 = 0, then an LDN that reads X RAM before anything was stored there.
+    add('uninitialized_data_ram', 'read of never-written data RAM',
+        [0xF8000000, 0x00000400], 'uninitialized data RAM')
+
+    # An L-form load from the T register before T was ever written.
+    add('uninitialized_t_register', 'load from never-initialized T register',
+        [0x04000800], 'uninitialized T register')
+
+    multiply = _multiply_words()
+
+    words = list(multiply)
+    words[words.index(0x04000c00)] &= ~0x800
+    add('uninitialized_multiplier_input', 'M input never marked initialized',
+        words, 'uninitialized multiplier input')
+
+    words = list(multiply)
+    position = next(i for i, word in enumerate(words) if word >> 16 == 0x6821)
+    words[position] ^= 0x400
+    add('unmeasured_multiplier_control', 'control bit outside the measured set',
+        words, 'unmeasured multiplier control combination')
+
+    words = list(multiply)
+    words[words.index(0x74a90000) - 1] = 0x742b0000
+    add('short_product_pipeline', 'OPIM immediately before the product read',
+        words, 'multiplier pipeline separation')
+
+    words = _output_words()
+    words[words.index(0x688e80ff)] = 0x688e10ff
+    add('peripheral_interrupt_not_modeled', 'enabled peripheral interrupt source',
+        words, 'peripheral/external interrupt')
+
+    add('rti_without_interrupt_context',
+        'RTI with no mailbox interrupt to return from',
+        [0xA8080000], 'RTI without a supported mailbox exchange')
+
+    # B = 0, B -> output latch, mask 80h with every source known, enable, then
+    # a stable self-branch; the host read then vectors to 5 inside a 5-word
+    # program, so the handler address lies outside the uploaded code.
+    add('interrupt_vector_outside_code', 'vector-5 host read beyond the program',
+        [0x00278000, 0x63808088, 0x688E80FF, 0x68830000, 0x88000100],
+        'outside uploaded code', reject_at='host_read')
+
+    # Control: one instruction that jumps to itself is a stable repeated
+    # state, so neither side may reject it.
+    add('repeated_state_loop_accepted', 'minimal repeated-state loop',
+        [0x88000000], expect=False, reject_at=None)
+
+    # A = 0; loop: T = A; A = T + 1; branch back. The PC repeats every lap
+    # while a register keeps changing, so stability must not be judged on the
+    # PC alone, and a short budget must still end in the step-limit rejection.
+    changing = [0x00270000, 0x00002001, 0x74050001, 0x88000040]
+    add('step_limit_exceeded', 'finite step budget too small',
+        changing, 'instruction limit exceeded', limit=10)
+    add('changing_state_same_pc_not_stable',
+        'same PC, register state changes every lap',
+        changing, 'instruction limit exceeded', limit=200)
+    return cases
+
+
+def python_eval(case):
+    '''Run one case through ObservedSubset: (status, pc, detail, call).'''
+    cpu = subset.ObservedSubset(packet(case['words']))
+    call = 'run'
+    try:
+        cpu.run(case['limit'])
+        if case['reject_at'] == 'host_read':
+            call = 'host_read'
+            cpu.host_read()
+    except subset.Unsupported as error:
+        return 'reject', cpu.pc, str(error), call
+    except Exception as error:
+        return 'error', cpu.pc, f'{type(error).__name__}: {error}', call
+    return 'accept', cpu.pc, '', call
+
+
+def native_eval(api, case):
+    '''Run one case through the C core: (status, pc, detail, call).'''
+    words = (ctypes.c_uint32 * len(case['words']))(*case['words'])
+    handle = api.create(words, len(case['words']), 0, 0, 0)
+    if not handle:
+        return 'error', None, 'ct1748_exec_create returned NULL', 'run'
+    try:
+        call = 'run'
+        status = api.run(handle, case['limit'])
+        if status == 0 and case['reject_at'] == 'host_read':
+            call = 'host_read'
+            value = ctypes.c_uint8()
+            status = api.host_read(handle, ctypes.byref(value), case['limit'])
+        raw = api.error(handle)
+        detail = raw.decode('utf-8', 'replace') if isinstance(raw, bytes) else (raw or '')
+        detail = ' '.join(detail.split())
+        return ('reject' if status else 'accept'), int(api.pc(handle)), detail, call
+    finally:
+        api.destroy(handle)
+
+
+def compare(case, py, native):
+    '''Return the list of ways this case failed to agree.'''
+    problems = []
+    expected_call = case['reject_at']
+    reason = case['reason']
+    p_status, p_pc, p_detail, p_call = py
+    if case['expect']:
+        if p_status != 'reject':
+            problems.append(
+                f'Python {p_status} instead of rejecting (pc=0x{p_pc:03x})')
+        else:
+            if p_call != expected_call:
+                problems.append(
+                    f'Python rejected at {p_call}, expected {expected_call}')
+            if reason not in p_detail:
+                problems.append(f'Python reason {p_detail!r} lacks {reason!r}')
+    elif p_status != 'accept':
+        problems.append(f'Python rejected the stable control: {p_detail}')
+
+    if native is None:
+        return problems
+    n_status, n_pc, n_detail, n_call = native
+    if n_status == 'error' or n_pc is None:
+        problems.append(f'C error: {n_detail}')
+        return problems
+    want = 'reject' if case['expect'] else 'accept'
+    if n_status != want:
+        problems.append(f'C {n_status} instead of {want}: {n_detail}')
+        return problems
+    if n_status == 'reject':
+        if n_call != expected_call:
+            problems.append(f'C rejected at {n_call}, expected {expected_call}')
+        if not n_detail:
+            problems.append('C rejection carried no error text')
+        elif reason not in n_detail:
+            problems.append(f'C reason {n_detail!r} lacks {reason!r}')
+    if n_pc != p_pc:
+        problems.append(f'PC mismatch: python=0x{p_pc:03x} c=0x{n_pc:03x}')
+    return problems
+
+
+def describe(py, native):
+    p_status, p_pc, p_detail, p_call = py
+    text = f'python={p_status}@{p_call} pc=0x{p_pc:03x}'
+    if native is None:
+        return text + ' c=unavailable'
+    n_status, n_pc, n_detail, n_call = native
+    pc = 'pc=?' if n_pc is None else f'pc=0x{n_pc:03x}'
+    return f'{text} c={n_status}@{n_call} {pc}'
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('library', type=Path,
+                        help='path to the native ct1748_exec_* DLL/SO')
+    args = parser.parse_args(argv)
+
+    api = None
+    load_error = None
+    stack = contextlib.ExitStack()
+    try:
+        if not args.library.is_file():
+            raise FileNotFoundError(f'native executor not found: {args.library}')
+        api = stack.enter_context(loaded_executor(args.library))
+    except Exception as error:
+        load_error = error
+
+    cases = build_cases()
+    failed = 0
+    try:
+        for case in cases:
+            py = python_eval(case)
+            native = native_eval(api, case) if api is not None else None
+            problems = compare(case, py, native)
+            verdict = 'FAIL' if problems else 'PASS'
+            if problems:
+                failed += 1
+            name = case['name']
+            note = case['note']
+            line = f'{verdict} {name}: {describe(py, native)}'
+            if py[2] and case['expect']:
+                line += f' :: {py[2]}'
+            print(line)
+            for problem in problems:
+                print(f'     - {problem}')
+            if note:
+                print(f'     ({note})')
+    finally:
+        stack.close()
+
+    print(f'TOTAL: cases={len(cases)} failed={failed}')
+    if load_error is not None:
+        print(f'ERROR: C side not executed: {load_error}', file=sys.stderr)
+    if failed:
+        return 1
+    if load_error is not None:
+        return 2
+    print('All cases agree: Python and C reject/accept at the same PC.')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
