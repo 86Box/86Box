@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-25 15:24+0000\n"
+"PO-Revision-Date: 2026-12-25 15:31+0000\n"
 "Last-Translator: Daniel Gurney <daniel@gurney.dev>\n"
 "Language-Team: Finnish <https://weblate.86box.net/projects/86box/86box/fi/>\n"
 "Language: fi-FI\n"
@@ -2734,7 +2734,7 @@ msgid "Expansion bus devices"
 msgstr "Laajennusväylälaitteet"
 
 msgid "&Expansion bus devices…"
-msgstr "Laaj%ennusväylälaitteet…"
+msgstr "Laaj&ennusväylälaitteet…"
 
 msgid "Download file"
 msgstr "Lataa tiedosto"
@@ -4641,96 +4641,136 @@ msgstr "Äänisisääntulon näytteenottotaajuus:"
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr ""
+"Isäntäkoneen äänitulon näytteenottotaajuus.\n"
+"\n"
+"44 100 Hz on jaollinen SB16- ja AWE32-äänikorttien käyttämillä "
+"näytteenottotaajuuksilla (44,1 kHz, 22,05 kHz ja 11,025 kHz)."
 
 msgid "CGA lightpen"
-msgstr ""
+msgstr "CGA-valokynä"
 
 msgid "Luminance threshold (%)"
-msgstr ""
+msgstr "Luminanssin kynnysarvo (%)"
 
 msgid "VFIO: Could not open /dev/vfio/vfio: %s. Make sure the vfio-pci module is loaded."
 msgstr ""
+"VFIO: Tiedostoa /dev/vfio/vfio ei voitu avata: %s. Varmista, että vfio-pci-"
+"moduuli on ladattu."
 
 msgid "VFIO %s: Invalid device location."
-msgstr ""
+msgstr "VFIO %s: Virheellinen laitteen sijainti."
 
 msgid "VFIO %s: Device not found."
-msgstr ""
+msgstr "VFIO %s: Laitetta ei löytynyt."
 
 msgid "VFIO %s: Device has no IOMMU group. Make sure VT-d or IOMMU is enabled on your system."
 msgstr ""
+"VFIO %s: Laite ei kuulu mihinkään IOMMU-ryhmään. Varmista, että VT-d tai "
+"IOMMU on käytössä järjestelmässäsi."
 
 msgid "VFIO %s: Device is not bound to vfio-pci."
-msgstr ""
+msgstr "VFIO %s: Laitetta ei ole liitetty vfio-pci-ajuriin."
 
 msgid "VFIO %s: Could not open IOMMU group %d: %s"
-msgstr ""
+msgstr "VFIO %s: IOMMU-ryhmää %d ei voitu avata: %s"
 
 msgid "VFIO %s: IOMMU group %d is not viable. All devices in the group must be bound to vfio-pci."
 msgstr ""
+"VFIO %s: IOMMU-ryhmää %d ei voi käyttää. Kaikki ryhmän laitteet on "
+"liitettävä vfio-pci-ajuriin."
 
 msgid "VFIO: Could not map guest memory for DMA: %s. The locked memory limit (ulimit -l) may be too low."
 msgstr ""
+"VFIO: Emuloidun tietokoneen muistia ei voitu liittää DMA-osoiteavaruuteen: "
+"%s. Lukittavan muistin enimmäismäärä (ulimit -l) saattaa olla liian pieni."
 
 msgid "VFIO %s: Could not read ROM file \"%s\"; using the device's own ROM."
 msgstr ""
+"VFIO %s: ROM-tiedostoa \"%s\" ei voitu lukea. Käytetään laitteen omaa ROM-"
+"muistia."
 
 msgid "VFIO %s: Could not read ROM file \"%s\"; the ROM is disabled."
 msgstr ""
+"VFIO %s: ROM-tiedostoa \"%s\" ei voitu lukea. ROM-muisti on poistettu "
+"käytöstä."
 
 msgid "VFIO %s: The ROM looks invalid. A custom ROM can be loaded through the VFIO settings."
 msgstr ""
+"VFIO %s: ROM-muistin sisältö vaikuttaa virheelliseltä. Voit ladata "
+"mukautetun ROM-tiedoston VFIO-asetuksista."
 
 msgid "VFIO: These devices must be bound to vfio-pci, which requires administrator rights:\n\n%s\nBind them now?"
 msgstr ""
+"VFIO: Seuraavat laitteet on liitettävä vfio-pci-ajuriin. Tämä edellyttää "
+"järjestelmänvalvojan oikeuksia.\n"
+"\n"
+"%s\n"
+"Liitetäänkö laitteet nyt?"
 
 msgid "VFIO: Administrator rights are required to give 86Box access to the passed-through devices. Continue?"
 msgstr ""
+"VFIO: Järjestelmänvalvojan oikeuksia tarvitaan, jotta 86Box voi käyttää "
+"läpivietyjä laitteita. Jatketaanko?"
 
 msgid "These devices were not selected, but share an IOMMU group with a selected device, so they will be bound as well:"
 msgstr ""
+"Myös seuraavat laitteet liitetään vfio-pci-ajuriin, vaikka niitä ei valittu, "
+"sillä ne kuuluvat samaan IOMMU-ryhmään valitun laitteen kanssa:"
 
 msgid "VFIO %s: IOMMU group %d also contains %s, which the host needs. The group will not be bound to vfio-pci."
 msgstr ""
+"VFIO %s: IOMMU-ryhmään %d kuuluu myös isäntäkoneen tarvitsema laite %s. "
+"Ryhmää ei liitetä vfio-pci-ajuriin."
 
 msgid "VFIO: Could not prepare the devices for passthrough:\n%s"
 msgstr ""
+"VFIO: Laitteiden valmistelu läpivientiä varten epäonnistui:\n"
+"%s"
 
 msgid "VFIO: Administrator rights could not be requested. To prepare the devices for passthrough, run this command, then hard reset:\n\n%s"
 msgstr ""
+"VFIO: Järjestelmänvalvojan oikeuksia ei voitu pyytää. Valmistele laitteet "
+"läpivientiä varten suorittamalla seuraava komento ja käynnistä sitten "
+"emuloitu tietokone kylmänä uudelleen:\n"
+"\n"
+"%s"
 
 msgid "Prepare PCI devices for VFIO passthrough"
-msgstr ""
+msgstr "Valmistele PCI-laitteet VFIO-läpivientiä varten"
 
 msgid "Authentication is required to prepare PCI devices for passthrough to 86Box."
 msgstr ""
+"PCI-laitteiden valmistelu 86Boxin läpivientiä varten edellyttää "
+"tunnistautumista."
 
 msgid "Disabled"
-msgstr ""
+msgstr "Ei käytössä"
 
 msgid "Unlimited capacity"
-msgstr ""
+msgstr "Rajoittamaton kapasiteetti"
 
 msgid "CD speed:"
-msgstr ""
+msgstr "CD-nopeus:"
 
 msgid "DVD speed:"
-msgstr ""
+msgstr "DVD-nopeus:"
 
 msgid "HD/BD speed:"
-msgstr ""
+msgstr "HD/BD-nopeus:"
 
 msgid "Software-initiated poweroff device (IBM 5140)"
-msgstr ""
+msgstr "Ohjelmisto-ohjattu virrankatkaisin (IBM 5140)"
 
 msgid "Memory &viewer"
-msgstr ""
+msgstr "Muistin &tarkastelu"
 
 msgid "The emulator is busy; the memory view was not updated."
-msgstr ""
+msgstr "Emulaattori on varattu, joten muistinäkymää ei päivitetty."
 
 msgid "The match is not on mapped memory; the selection and the view did not move."
 msgstr ""
+"Osuma on muistikartan ulkopuolella, joten valinta ja näkymä säilyivät "
+"ennallaan."
 
 msgid "Only RAM and video memory can be written."
 msgstr ""
