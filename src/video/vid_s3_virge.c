@@ -7441,8 +7441,7 @@ s3_virge_init(const device_t *info)
 
     for (const device_config_t *c = info->config; c && (c->type != CONFIG_END); c++) {
         if (!strcmp(c->name, "scenic_mx2")) {
-            const int mx2_irq = device_get_config_int("scenic_mx2");
-            if (mx2_irq) {
+            if (device_get_config_int("scenic_mx2") > 0) {
                 const scenic_mx2_host_t host = {
                     .priv        = virge,
                     .set_pci_irq = s3_virge_mx2_set_irq,
@@ -7450,7 +7449,8 @@ s3_virge_init(const device_t *info)
                     .i2c_bus     = i2c_gpio_get_bus(virge->i2c),
                     .video_in    = s3_virge_mx2_video_in
                 };
-                virge->mx2 = scenic_mx2_init(&host, mx2_irq, digitizer);
+                /* PCI shares INTA with the video card. */
+                virge->mx2 = scenic_mx2_init(&host, 0, digitizer);
             }
             break;
         }
@@ -7613,22 +7613,12 @@ static const device_config_t s3_virge_config[] = {
     {
         .name           = "scenic_mx2",
         .description    = "S3 Scenic/MX2 MPEG decoder",
-        .type           = CONFIG_SELECTION,
+        .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
         .file_filter    = NULL,
         .spinner        = { 0 },
-        .selection      = {
-            { .description = "None",   .value =  0 },
-            { .description = "IRQ 5",  .value =  5 },
-            { .description = "IRQ 7",  .value =  7 },
-            { .description = "IRQ 9",  .value =  9 },
-            { .description = "IRQ 10", .value = 10 },
-            { .description = "IRQ 11", .value = 11 },
-            { .description = "IRQ 12", .value = 12 },
-            { .description = "IRQ 15", .value = 15 },
-            { .description = ""                    }
-        },
+        .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
     S3_VIRGE_MX2_VIDEO_INPUT_CONFIG,
@@ -7729,22 +7719,12 @@ static const device_config_t s3_virge_pci_config[] = {
     {
         .name           = "scenic_mx2",
         .description    = "S3 Scenic/MX2 MPEG decoder",
-        .type           = CONFIG_SELECTION,
+        .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
         .file_filter    = NULL,
         .spinner        = { 0 },
-        .selection      = {
-            { .description = "None",   .value =  0 },
-            { .description = "IRQ 5",  .value =  5 },
-            { .description = "IRQ 7",  .value =  7 },
-            { .description = "IRQ 9",  .value =  9 },
-            { .description = "IRQ 10", .value = 10 },
-            { .description = "IRQ 11", .value = 11 },
-            { .description = "IRQ 12", .value = 12 },
-            { .description = "IRQ 15", .value = 15 },
-            { .description = ""                    }
-        },
+        .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
     S3_VIRGE_MX2_VIDEO_INPUT_CONFIG,
@@ -7885,22 +7865,12 @@ static const device_config_t s3_virge_vx_pci_config[] = {
     {
         .name           = "scenic_mx2",
         .description    = "S3 Scenic/MX2 MPEG decoder",
-        .type           = CONFIG_SELECTION,
+        .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
         .file_filter    = NULL,
         .spinner        = { 0 },
-        .selection      = {
-            { .description = "None",   .value =  0 },
-            { .description = "IRQ 5",  .value =  5 },
-            { .description = "IRQ 7",  .value =  7 },
-            { .description = "IRQ 9",  .value =  9 },
-            { .description = "IRQ 10", .value = 10 },
-            { .description = "IRQ 11", .value = 11 },
-            { .description = "IRQ 12", .value = 12 },
-            { .description = "IRQ 15", .value = 15 },
-            { .description = ""                    }
-        },
+        .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
     S3_VIRGE_MX2_VIDEO_INPUT_CONFIG,
@@ -7991,22 +7961,12 @@ static const device_config_t s3_virge_dx_pci_config[] = {
     {
         .name           = "scenic_mx2",
         .description    = "S3 Scenic/MX2 MPEG decoder",
-        .type           = CONFIG_SELECTION,
+        .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
         .file_filter    = NULL,
         .spinner        = { 0 },
-        .selection      = {
-            { .description = "None",   .value =  0 },
-            { .description = "IRQ 5",  .value =  5 },
-            { .description = "IRQ 7",  .value =  7 },
-            { .description = "IRQ 9",  .value =  9 },
-            { .description = "IRQ 10", .value = 10 },
-            { .description = "IRQ 11", .value = 11 },
-            { .description = "IRQ 12", .value = 12 },
-            { .description = "IRQ 15", .value = 15 },
-            { .description = ""                    }
-        },
+        .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
     S3_VIRGE_MX2_VIDEO_INPUT_CONFIG,
