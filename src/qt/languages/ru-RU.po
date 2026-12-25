@@ -5380,16 +5380,19 @@ msgid "now in port %1"
 msgstr ""
 
 msgid "Accurate"
-msgstr ""
+msgstr "Точный"
 
 msgid "Accuracy"
-msgstr ""
+msgstr "Точность"
 
 msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
 msgstr ""
+"Эти настройки требуются только программам, которые зависят от крайне "
+"специфического поведения оборудования. Они могут существенно снизить "
+"производительность."
 
 msgid "Track FPU instruction and data pointers"
-msgstr ""
+msgstr "Отслеживать инструкции FPU и указатели данных"
 
 msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
 msgstr ""
