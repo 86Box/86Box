@@ -109,9 +109,7 @@ class ObservedSubset:
         return self.fifo.pop(0)[0]
 
     def load_multiplier(self, register, value):
-        if self.irq_vector == 5:
-            value = None
-        elif self.return_pc is not None:
+        if self.return_pc is not None:
             if not self.mul_control_known & 1:
                 value = None
             elif not self.mul_control & 1:
@@ -531,9 +529,6 @@ class ObservedSubset:
         if self.irq_enabled and self.irq_mask & 0x80:
             self.return_pc = self.pc
             self.irq_vector = 5
-            # Input gating/retention was measured for vector 4 only. Do not
-            # extend it to this source until a product diagnostic isolates it.
-            self.m = self.n = None
             self.pc = 5
             self.run()
         else:

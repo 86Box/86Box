@@ -28,6 +28,8 @@ class DiagnosticSubsetTests(unittest.TestCase):
         cls.irq_groups = {group['name']: group['cases'] for group in irq['groups']}
         output = json.loads((FIXTURES / 'ct3990-csp-output-interrupt-reference.json').read_text())
         cls.output_cases = output['groups'][0]['cases']
+        output_mul = json.loads((FIXTURES / 'ct3990-csp-output-multiplier-reference.json').read_text())
+        cls.output_mul_cases = output_mul['groups'][0]['cases']
 
     def words(self):
         return [int(word, 16) for word in self.case['words']]
@@ -38,11 +40,103 @@ class DiagnosticSubsetTests(unittest.TestCase):
 
     def test_native_captures(self):
         for name in ('ct3990-csp-isa-reference.json', 'ct3990-csp-multiplier-reference.json',
-                     'ct3990-csp-interrupt-reference.json', 'ct3990-csp-output-interrupt-reference.json'):
+                     'ct3990-csp-interrupt-reference.json', 'ct3990-csp-output-interrupt-reference.json',
+                     'ct3990-csp-output-multiplier-reference.json'):
             with self.subTest(fixture=name):
                 compared = subset.compare_reference(FIXTURES / name)
                 self.assertTrue(compared)
                 self.assertTrue(all(row['status'] == 'matched' for row in compared))
+
+    def test_paired_interrupt_timing_fixture(self):
+        fixture = json.loads((FIXTURES / 'ct3990-csp-paired-irq-timing.json').read_text(encoding='utf-8'))
+        self.assertEqual(fixture['format'], 'ct1748-native-paired-irq-timing-1')
+        self.assertEqual(fixture['pm_timer_hz'], 3579545)
+        self.assertEqual(len(fixture['groups']), 3)
+        for group in fixture['groups']:
+            with self.subTest(group=group['name']):
+                self.assertEqual(group['cleanup'], {'restored_program_ram': True, 'restore_attempts': 1,
+                                                     'final_reset': 0, 'native_error': 0})
+                self.assertEqual({row['mask'] for row in group['cases']}, {0, 0x10, 0x20, 0x30})
+                for row in group['cases']:
+                    for label in ('sample_program', 'readback_program'):
+                        program = row[label]
+                        encoded = packet([int(word, 16) for word in program['words']])
+                        self.assertEqual(int.from_bytes(encoded[-4:-2], 'little'), program['encoded_checksum'])
+                    sample, readback = row['observed_sample'], row['observed_readback']
+                    self.assertTrue(sample['program_readback'] and readback['program_readback'])
+                    self.assertEqual(sample['timed_ticks'], row['pm_ticks'])
+                    self.assertEqual([entry['command'] for entry in readback['commands']], [0x80, 0x81, 0x80, 0x81])
+                    replies = [entry['reply'] for entry in readback['commands']]
+                    self.assertEqual(row['vector_counts'], [replies[0] | replies[1] << 8,
+                                                            replies[2] | replies[3] << 8])
+                    for count, bit in zip(row['vector_counts'], (0x10, 0x20)):
+                        self.assertEqual(count != 0, bool(row['mask'] & bit))
+
+    def test_interrupt_order_fixture(self):
+        fixture = json.loads((FIXTURES / 'ct3990-csp-irq-order.json').read_text(encoding='utf-8'))
+        self.assertEqual(fixture['format'], 'ct1748-native-irq-order-1')
+        self.assertEqual(len(fixture['groups']), 2)
+        for group in fixture['groups']:
+            with self.subTest(group=group['name']):
+                self.assertEqual(group['cleanup'], {'restored_program_ram': True, 'restore_attempts': 1,
+                                                     'final_reset': 0, 'native_error': 0})
+                self.assertEqual({row['mask'] for row in group['cases']}, {0, 0x10, 0x20, 0x30})
+                for row in group['cases']:
+                    for label in ('sample_program', 'readback_program'):
+                        program = row[label]
+                        encoded = packet([int(word, 16) for word in program['words']])
+                        self.assertEqual(int.from_bytes(encoded[-4:-2], 'little'), program['encoded_checksum'])
+                    sampled, readback = row['observed_sample'], row['observed_readback']
+                    self.assertTrue(sampled['program_readback'] and readback['program_readback'])
+                    replies = [item['reply'] for item in readback['commands']]
+                    self.assertEqual([item['command'] for item in readback['commands']], [0x80, 0x81] * 17)
+                    words = [replies[i] | replies[i + 1] << 8 for i in range(0, len(replies), 2)]
+                    self.assertEqual(words, [row['pointer'], *row['entries']])
+                    expected = {0: [0xdead] * 16, 0x10: [2] * 16, 0x20: [3] * 16, 0x30: [2, 3] * 8}
+                    self.assertEqual(row['entries'], expected[row['mask']])
+
+    def test_transfer_ram_fixture(self):
+        fixture = json.loads((FIXTURES / 'ct3990-csp-transfer-ram.json').read_text(encoding='utf-8'))
+        self.assertEqual(fixture['format'], 'ct1748-native-transfer-ram-1')
+        self.assertEqual(len(fixture['groups']), 2)
+        baseline = [0x1100, 0x1101, 0x1102, 0x1103, 0x2200, 0x2201, 0x2202, 0x2203, 0xcafe]
+        writers = {
+            'baseline_sample': 0x04000000,
+            'b_6390_addr0_sample': 0x63900000,
+            'b_6380_addr0_sample': 0x63800000,
+            'b_6390_addr1_sample': 0x63900010,
+            'b_6390_addr2_sample': 0x63900020,
+            'a_6290_addr0_sample': 0x62900000,
+            'positive_x0_sample': 0x6380000c,
+            'positive_y0_sample': 0x63800004,
+        }
+        cases = [case for group in fixture['groups'] for case in group['cases']]
+        self.assertEqual(len(cases), len(writers))
+        self.assertEqual({case['name'] for case in cases}, set(writers))
+        for group in fixture['groups']:
+            with self.subTest(group=group['name']):
+                self.assertEqual(group['cleanup'], {'restored_program_ram': True, 'restore_attempts': 1,
+                                                     'final_reset': 0, 'native_error': 0})
+                self.assertEqual(len(group['cases']), 4)
+                for row in group['cases']:
+                    self.assertEqual(row['writer'], writers[row['name']])
+                    self.assertIn(row['writer'], [int(word, 16) for word in row['sample_program']['words']])
+                    for label in ('sample_program', 'readback_program'):
+                        program = row[label]
+                        encoded = packet([int(word, 16) for word in program['words']])
+                        self.assertEqual(int.from_bytes(encoded[-4:-2], 'little'), program['encoded_checksum'])
+                    sampled, readback = row['observed_sample'], row['observed_readback']
+                    self.assertTrue(sampled['program_readback'] and readback['program_readback'])
+                    self.assertEqual([item['command'] for item in readback['commands']], [0x80, 0x81] * 9)
+                    replies = [item['reply'] for item in readback['commands']]
+                    self.assertEqual(row['values'], [replies[i] | replies[i + 1] << 8
+                                                     for i in range(0, len(replies), 2)])
+                    expected = baseline.copy()
+                    if row['name'] == 'positive_x0_sample':
+                        expected[0] = 0x5aa5
+                    elif row['name'] == 'positive_y0_sample':
+                        expected[4] = 0x5aa5
+                    self.assertEqual(row['values'], expected)
 
     def test_checksum_rejected(self):
         raw = bytearray(packet(self.words()))
@@ -117,16 +211,24 @@ class DiagnosticSubsetTests(unittest.TestCase):
         with self.assertRaisesRegex(subset.Unsupported, 'pending-event unmasking'):
             cpu.step()
 
-    def test_output_irq_invalidates_unmeasured_multiplier_inputs(self):
-        case = self.output_cases[0]
-        cpu = subset.ObservedSubset(packet([int(word, 16) for word in case['words']]))
-        cpu.run()
-        cpu.m = cpu.n = 0x4000
-        cpu.bsc = cpu.mul_delay = 0
-        self.assertEqual(cpu.product(0x04a90000), 0x20000000)
-        cpu.host_read()
-        with self.assertRaisesRegex(subset.Unsupported, 'uninitialized multiplier input'):
-            cpu.product(0x04a90000)
+    def test_output_irq_multiplier_gate_and_return_retention(self):
+        for control, inputs in ((0xd8, (0x4000, 0x4000)), (0xd9, (0x2002, 0x3004))):
+            name = f'vector5_control_{control:02x}_inside_latch_enable_68830000_gate_none_low'
+            case = next(row for row in self.output_mul_cases if row['name'] == name)
+            with self.subTest(control=control):
+                cpu = subset.ObservedSubset(packet([int(word, 16) for word in case['words']]))
+                cpu.run()
+                self.assertEqual(cpu.host_read(), 0xaa)
+                self.assertEqual((cpu.m, cpu.n), inputs)
+                self.assertIsNone(cpu.return_pc)
+                self.assertEqual(cpu.host_read(), case['observed']['reads'][1])
+
+    def test_output_irq_preserves_unknown_multiplier_input_boundary(self):
+        cpu = subset.ObservedSubset(packet([0x88000000]))
+        cpu.return_pc = 0
+        cpu.irq_vector = 5
+        cpu.load_multiplier('m', 0x2002)
+        self.assertIsNone(cpu.m)
 
     def test_other_peripheral_sources_still_rejected(self):
         words = [int(word, 16) for word in self.output_cases[0]['words']]

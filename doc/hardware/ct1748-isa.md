@@ -10,7 +10,8 @@ contains 256 diagnostic programs. The subsequent
 [multiplier/control fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-multiplier-reference.json)
 adds 430. The [interrupt fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-interrupt-reference.json)
 adds 223. The [output-interrupt fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-interrupt-reference.json)
-adds six, for a total of 915 programs and their physical output bytes. These are
+adds six. The [output-multiplier fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-multiplier-reference.json)
+adds forty, for a total of 955 programs and their physical output bytes. These are
 sampled observations, not complete instruction-set coverage. Capture and
 native-source hashes identify each group. The second group preserves an
 unsuccessful immediate restoration; a separate follow-up restored and compared
@@ -21,7 +22,7 @@ the later probes.
 
 A separate [peripheral timing fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-peripheral-timing.json)
 contains 20 host-timed counter observations. They are not additional passes
-of the untimed evaluator and do not increase its 915-program comparison count.
+of the untimed evaluator and do not increase its 955-program comparison count.
 
 ## Instruction sources and limits
 
@@ -104,7 +105,7 @@ interrupt behavior or multiple pending writes during service.
 Run the optional standard-library-only tool separately from the emulator:
 
 ```sh
-python tools/ct1748_diagnostic_subset.py tests/sound/sb_dsp_lle/fixtures/ct3990-csp-isa-reference.json tests/sound/sb_dsp_lle/fixtures/ct3990-csp-multiplier-reference.json tests/sound/sb_dsp_lle/fixtures/ct3990-csp-interrupt-reference.json tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-interrupt-reference.json
+python tools/ct1748_diagnostic_subset.py tests/sound/sb_dsp_lle/fixtures/ct3990-csp-isa-reference.json tests/sound/sb_dsp_lle/fixtures/ct3990-csp-multiplier-reference.json tests/sound/sb_dsp_lle/fixtures/ct3990-csp-interrupt-reference.json tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-interrupt-reference.json tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-multiplier-reference.json
 python tests/sound/sb_dsp_lle/test_ct1748_diagnostic_subset.py
 ```
 
@@ -308,10 +309,22 @@ nesting and pending-read unmasking remain unsupported. The evaluator now
 models settled host output reads explicitly instead of sampling a constant
 latch four times.
 
-Multiplier gating and retention were measured for vector 4 only. Entry to
-vector 5 invalidates tracked M/N, and loads inside it remain unknown. A later
-product requires newly established foreground inputs; read-interrupt support
-does not silently generalize the vector-4 multiplier observations.
+Forty additional programs measured multiplier input gating at vector 5 on
+2026-12-24. With M=N=4000h, D8h retains 2000h when the handler attempts
+M=2002h and N=3004h. D9h permits those loads and produces 0C01h inside
+the handler and after RTI. Gate changes before and after the loads distinguish
+input inhibition from automatic restoration. Separate foreground M/N reloads
+produce 1802h/1001h after the enabled handler. Eight new operand-pair holdouts
+matched predictions saved before their hardware run.
+
+The [output-multiplier fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-multiplier-reference.json)
+retains all forty programs, four read bytes per program, source/capture hashes
+and cleanup results. The combined untimed reference contains 955 programs.
+The evaluator now applies the measured bit-0 gate to both mailbox interrupt
+vectors and retains M/N across vector-5 entry and return. Unknown inputs,
+short product separation and unsupported peripheral sources still stop
+evaluation. Complete code readback and first-attempt restoration of all
+2048 program-RAM bytes succeeded in each of the five groups.
 
 Single-source probes with 10h and 20h entered vectors 2 and 3. Their timing,
 cause and acknowledgement are not established; the evaluator still rejects
@@ -368,6 +381,40 @@ acknowledgement semantics remain undetermined. No ST18933/40 serial-port
 map or ADC/DAC direction is substituted from this frequency alone.
 Default evaluator execution therefore still rejects these enabled sources.
 
+On 2026-12-24, separate vector-2 and vector-3 handlers incremented X RAM[0]
+and X RAM[1] during the same stopped-after-measurement interval. With both
+sources masked, each counter stayed zero. At approximately 32.0 ms, either
+source alone produced 1413 entries and both together produced 1413 entries
+each. Reversing the order of the four measurements produced the same counts.
+At approximately 602.1 ms, the two enabled together produced 26554 entries
+each, while the isolated sources produced 26555 and 26554 entries. Using the
+short and long dual-source intervals, each counter advances at approximately
+44101.8 entries/s after differencing the host PM-timer measurements.
+
+The [paired timing fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-paired-irq-timing.json)
+retains all 24 uploaded and read-back programs, individual counts, PM ticks,
+source hashes and program-RAM restoration results. These idle-card observations
+show that both sampled handlers receive service when enabled together. They do
+not determine event priority, nesting, relative phase or active-audio behavior.
+The difference from the previous single-source estimate includes measurement
+boundaries and does not establish a change in source frequency.
+
+A separate bounded event-log probe recorded the first 16 interrupt-handler
+entries in X RAM. With both sources enabled, the recorded sequence was
+2, 3 repeated eight times. With only one source enabled, every entry was its
+corresponding vector. With both masked, the initialized log stayed intact.
+The dual-source sequence was the same when the vector-3 handler appeared
+earlier in program RAM and the host measured the configurations in reverse
+order. Both complete groups and the individual uploaded programs are in the
+[vector-order fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-irq-order.json).
+The event log establishes this observed service order, while simultaneous-arrival
+priority, nested interrupt rules and the physical signal phase remain unresolved.
+
+An intermediate swapped-layout attempt stopped during upload verification of
+its third sampling program. Its program RAM was restored on the first attempt
+and the card returned to its idle state. The incomplete attempt is retained in
+the research capture and excluded from the complete fixture.
+
 Further idle probes did not identify 63900000h. They compared numeric
 register readbacks, sampled external conditions, mixer IRQ status and
 secondary DMA request status, including original SET/CLR preparations and
@@ -378,6 +425,18 @@ SET B followed by 63900000h, an immediate FFFFh transfer to B followed by
 the recurring-source frequency or the sampled foreground execution rate.
 This does not exclude effects in an active audio/DMA or other processor
 state. The instruction remains unsupported, not a NOP.
+
+A separate 2026-12-24 idle-card experiment initialized X and Y RAM words
+0 through 3 to distinct values, loaded B with 5AA5h, executed the candidate
+instruction and copied the eight locations to a separate X RAM readback
+window. The baseline, 63900000h with direct fields 0, 1 and 2, 63800000h,
+and 62900000h retained every sampled X/Y value. Known writes of B to X[0] and
+Y[0] changed only the targeted word to 5AA5h, validating both readback paths.
+The [transfer RAM fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-transfer-ram.json)
+preserves the 16 uploaded programs, observations and restoration evidence.
+These samples do not identify the destination or behavior of the extended bit.
+The tested programs modified internal data RAM. Its prior contents were not
+saved, and program-RAM restoration does not restore those data words.
 
 Two incomplete attempts (a missing command reply and an initialization
 failure before rate commands) were recovered and excluded from the timing
