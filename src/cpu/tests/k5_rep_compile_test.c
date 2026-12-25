@@ -42,6 +42,7 @@ int            is486;
 int            is_k5;
 int            cpu_block_end;
 int            max_version_refcount;
+int            codegen_reg_in_place;
 x86seg        *op_ea_seg;
 void          *codegen_rep_rout[2][3][2];
 uint64_t       dirty_ir_regs[2];
