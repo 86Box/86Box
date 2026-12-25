@@ -1102,6 +1102,12 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
                 if (svga->packed_4bpp) {
                     uint32_t  p0;
                     uint32_t  p1;
+                    if (svga->packed_4bpp == 2) {
+                        const uint32_t left = c1;
+
+                        c1 = c0;
+                        c0 = left;
+                    }
                     if (svga->half_pixel) {
                         col                 &= 0xf0;
                         col                 |= (c0 >> 4) & 0xff;
