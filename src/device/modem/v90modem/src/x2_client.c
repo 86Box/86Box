@@ -417,7 +417,8 @@ static void main_frame(x2_client_t *c)
      * data banks on the next frame, keeping parity and scrambler history
      * (x2_session.c FINAL_TRAINING, Ie030002 A891/A8F1). A record's first
      * frame is never all ones: it holds the zero after the 17-one sync. */
-    if(c->e_sent && ones==1 && start>=d->record_start && (start-d->record_start)%96==0) {
+    if(c->e_sent && ones==1 && start>=d->record_start
+       && (start-d->record_start)%x2_record_length(&c->training)==0) {
         c->final_seen=1;c->dn=X2C_DN_DATA;c->data_sample=c->dn_samples;
     }
 }
@@ -482,7 +483,8 @@ static void rr_record_frame(x2_client_t *c, unsigned k)
      * our acknowledged MP, before our E is out (x2-client-imodem-rr8,
      * 28 Oct). A record always starts 17 ones and a zero, so only the final
      * frame is all ones on a record boundary. */
-    if(c->record_valid && ones==1 && start>=d->record_start && (start-d->record_start)%96==0) {
+    if(c->record_valid && ones==1 && start>=d->record_start
+       && (start-d->record_start)%x2_record_length(&c->rr_config[k])==0) {
         c->final_seen=1;c->main=*d;c->data=c->rr_next;c->dn=X2C_DN_DATA;c->rr=0;
         c->data_sample=c->dn_samples;c->drop_frames=DATA_STARTUP_CODEWORDS/6;
         c->loss_score=0;

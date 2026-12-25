@@ -177,8 +177,8 @@ static int record_bit(void *context)
 {
     x2_session_t *s=context;
     if(s->record_position==0 && s->reneg && s->record_ack_built!=s->reneg_ack)build_record(s);
-    unsigned bit=s->record_bits[s->record_position++];
-    if(s->record_position==sizeof(s->record_bits))s->record_position=0;
+    unsigned bit=s->record_position<X2_RECORD_BITS?s->record_bits[s->record_position]:0;
+    if(++s->record_position>=x2_record_length(&s->training_mapper.config))s->record_position=0;
     return (int)bit;
 }
 static int payload_bit(void *context)
@@ -225,7 +225,8 @@ static void stage(x2_session_t *s, x2_session_stage_t next)
          * unlike the Courier's four-word upstream MP. CBB5's data-bank
          * rebuild is not executed in the successful native startup.
          * C9F8 resets source/parity before the 54-sample alignment word.
-         * The 85 protected/framing bits occupy four 24-bit mapper frames;
+         * The 85 protected/framing bits occupy whole mapper frames, four
+         * of 24 bits at MD=5 (x2_record_length);
          * B58B supplies zero fill until the next record starts. Retain the
          * native ACK/expanded/64-state flags; N2 is the upstream rate,
          * independently from the PCM index. Courier B06E tests bit 13 for

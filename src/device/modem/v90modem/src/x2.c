@@ -29,6 +29,15 @@ unsigned x2_pcm_frame_bits(const x2_pcm_config_t *c)
 {
     return c ? (unsigned)c->amplitude_bits + c->independent_signs : 0;
 }
+/* A Courier works out the zeros the same way (7.2.1, DSP EAE4..EB0A: B+MD
+ * less the remainder of 85) and only a frame of ones straight after them is
+ * the order to change banks. 96 at MD=5, but 88 at MD=3, which 7.2.0 and
+ * 7.2.1 ask for: with 96 there they missed it, and retrained 2 s later. */
+unsigned x2_record_length(const x2_pcm_config_t *c)
+{
+    unsigned frame = x2_pcm_frame_bits(c);
+    return frame ? (X2_RECORD_BITS + frame - 1) / frame * frame : 0;
+}
 /* QF060003 C5DF..C6E4; Draft 0.33 payload clauses. Equal level keys
  * rank earlier positions first; independent signs are assigned in emission
  * order, not rank order. MD=6 bypasses the shaping search entirely.

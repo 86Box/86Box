@@ -73,7 +73,7 @@ typedef struct {
     uint16_t upstream_rate_mask;
     uint16_t downstream_rate_mask;
     unsigned record_position;
-    uint8_t record_bits[96];
+    uint8_t record_bits[X2_RECORD_BITS];
     /* In-data fall forward (V.90 9.6.2.1 shape, x2 server response):
        the Courier sends S for 128T then S-bar/SCR/MP/E; we answer with the
        RECORD_ALIGN sign pattern and the rate record in the current data
