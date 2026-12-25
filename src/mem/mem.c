@@ -997,47 +997,77 @@ mmu_ring3_may_use(uint32_t virt, uint32_t need)
     return !(cr0 & 0x80000000) || ((mmu_walk_page == (virt >> 12)) && ((mmu_walk_flags & need) == need));
 }
 
+/* Raise the page fault for a walk. `present` is the P bit of the entry that
+   stopped the walk, as the error code reports a protection fault apart from
+   a missing page. The faulting walk is rare, so it stays out of line. */
+static __attribute__((noinline, cold)) uint64_t
+mmu_walk_fault(uint32_t addr, int rw, uint32_t present)
+{
+    uint32_t error = present & 1;
+
+    cr2 = addr;
+    if (CPL == 3)
+        error |= 4;
+    if (rw)
+        error |= 2;
+    cpu_state.abrt = ABRT_PF;
+    abrt_error     = error;
+    return 0xffffffffffffffffULL;
+}
+
+/* Set the accessed/dirty bits of a table entry; an entry that already has
+   them is left alone so the walk does not dirty its cache line again. */
+static __inline void
+mmu_walk_mark32(uint32_t *entry, uint32_t bits)
+{
+    if ((*entry & bits) != bits)
+        *entry |= bits;
+}
+
+static __inline void
+mmu_walk_mark64(uint64_t *entry, uint64_t bits)
+{
+    if ((*entry & bits) != bits)
+        *entry |= bits;
+}
+
+/* Whether the entry flags `f` refuse the access. `user` is a ring 3 access
+   without an override, `wp` whether supervisor writes honour read only. */
+static __inline int
+mmu_walk_denied(uint64_t f, int rw, int user, int wp)
+{
+    if (user && !(f & 4))
+        return 1;
+    return rw && !(f & 2) && !(cpl_override & cpl_override_wp_exempt) && (user || wp);
+}
+
 static __inline uint64_t
 mmutranslatereal_normal(uint32_t addr, int rw)
 {
-    uint32_t temp;
-    uint32_t temp2;
-    uint32_t temp3;
-    uint32_t addr2;
+    uint32_t  temp;
+    uint32_t  temp2;
+    uint32_t  temp3;
+    uint32_t  addr2;
+    uint32_t *pde;
+    uint32_t *pte;
+    const int user = (CPL == 3) && !cpl_override;
+    const int wp   = (is486 || isibm486) && (cr0 & WP_FLAG);
 
     if (cpu_state.abrt)
         return 0xffffffffffffffffULL;
 
     addr2 = ((cr3 & ~0xfff) + ((addr >> 20) & 0xffc));
-    temp = temp2 = rammap(addr2);
-    if (!(temp & 1)) {
-        cr2 = addr;
-        temp &= 1;
-        if (CPL == 3)
-            temp |= 4;
-        if (rw)
-            temp |= 2;
-        cpu_state.abrt = ABRT_PF;
-        abrt_error     = temp;
-        return 0xffffffffffffffffULL;
-    }
+    pde   = &rammap(addr2);
+    temp = temp2 = *pde;
+    if (!(temp & 1))
+        return mmu_walk_fault(addr, rw, 0);
 
     if ((temp & 0x80) && (cr4 & CR4_PSE)) {
         /*4MB page*/
-        if (((CPL == 3) && !(temp & 4) && !cpl_override) || (rw && !(cpl_override & cpl_override_wp_exempt) && !(temp & 2) && (((CPL == 3) && !cpl_override) || ((is486 || isibm486) && (cr0 & WP_FLAG))))) {
-            cr2 = addr;
-            temp &= 1;
-            if (CPL == 3)
-                temp |= 4;
-            if (rw)
-                temp |= 2;
-            cpu_state.abrt = ABRT_PF;
-            abrt_error     = temp;
+        if (mmu_walk_denied(temp, rw, user, wp))
+            return mmu_walk_fault(addr, rw, 1);
 
-            return 0xffffffffffffffffULL;
-        }
-
-        rammap(addr2) |= (rw ? 0x60 : 0x20);
+        mmu_walk_mark32(pde, rw ? 0x60 : 0x20);
         mmu_walk_prev_page  = mmu_walk_page;
         mmu_walk_prev_flags = mmu_walk_flags;
         mmu_walk_prev_frame = mmu_walk_frame;
@@ -1051,22 +1081,17 @@ mmutranslatereal_normal(uint32_t addr, int rw)
         return page + (addr & 0x3fffff);
     }
 
-    temp  = rammap((temp & ~0xfff) + ((addr >> 10) & 0xffc));
+    addr2 = (temp & ~0xfff) + ((addr >> 10) & 0xffc);
+    pte   = &rammap(addr2);
+    temp  = *pte;
     temp3 = temp & temp2;
-    if (!(temp & 1) || ((CPL == 3) && !(temp3 & 4) && !cpl_override) || (rw && !(cpl_override & cpl_override_wp_exempt) && !(temp3 & 2) && (((CPL == 3) && !cpl_override) || ((is486 || isibm486) && (cr0 & WP_FLAG))))) {
-        cr2 = addr;
-        temp &= 1;
-        if (CPL == 3)
-            temp |= 4;
-        if (rw)
-            temp |= 2;
-        cpu_state.abrt = ABRT_PF;
-        abrt_error     = temp;
-        return 0xffffffffffffffffULL;
-    }
+    if (!(temp & 1))
+        return mmu_walk_fault(addr, rw, 0);
+    if (mmu_walk_denied(temp3, rw, user, wp))
+        return mmu_walk_fault(addr, rw, 1);
 
-    rammap(addr2) |= 0x20;
-    rammap((temp2 & ~0xfff) + ((addr >> 10) & 0xffc)) |= (rw ? 0x60 : 0x20);
+    mmu_walk_mark32(pde, 0x20);
+    mmu_walk_mark32(pte, rw ? 0x60 : 0x20);
     mmu_walk_prev_page  = mmu_walk_page;
     mmu_walk_prev_flags = mmu_walk_flags;
     mmu_walk_prev_frame = mmu_walk_frame;
@@ -1081,59 +1106,37 @@ mmutranslatereal_normal(uint32_t addr, int rw)
 static __attribute__((noinline)) uint64_t
 mmutranslatereal_pae(uint32_t addr, int rw)
 {
-    uint64_t temp;
-    uint64_t temp2;
-    uint64_t temp3;
-    uint64_t temp4;
-    uint64_t addr3;
-    uint64_t addr4;
+    uint64_t  temp;
+    uint64_t  temp2;
+    uint64_t  temp3;
+    uint64_t  temp4;
+    uint64_t  addr3;
+    uint64_t  addr4;
+    uint64_t *pde;
+    uint64_t *pte;
+    const int user = (CPL == 3) && !cpl_override;
+    const int wp   = !!(cr0 & WP_FLAG);
 
     if (cpu_state.abrt)
         return 0xffffffffffffffffULL;
 
     temp = temp2 = pae_pdpte[(addr >> 30) & 3] & 0x000000ffffffffffULL;
-    if (!(temp & 1)) {
-        cr2 = addr;
-        temp &= 1;
-        if (CPL == 3)
-            temp |= 4;
-        if (rw)
-            temp |= 2;
-        cpu_state.abrt = ABRT_PF;
-        abrt_error     = temp;
-        return 0xffffffffffffffffULL;
-    }
+    if (!(temp & 1))
+        return mmu_walk_fault(addr, rw, 0);
 
     addr3 = (temp & ~0xfffULL) + ((addr >> 18) & 0xff8);
-    temp = temp4 = rammap64(addr3) & 0x000000ffffffffffULL;
+    pde   = &rammap64(addr3);
+    temp = temp4 = *pde & 0x000000ffffffffffULL;
     temp3        = temp & temp2;
-    if (!(temp & 1)) {
-        cr2 = addr;
-        temp &= 1;
-        if (CPL == 3)
-            temp |= 4;
-        if (rw)
-            temp |= 2;
-        cpu_state.abrt = ABRT_PF;
-        abrt_error     = temp;
-        return 0xffffffffffffffffULL;
-    }
+    if (!(temp & 1))
+        return mmu_walk_fault(addr, rw, 0);
 
     if (temp & 0x80) {
         /*2MB page*/
-        if (((CPL == 3) && !(temp & 4) && !cpl_override) || (rw && !(cpl_override & cpl_override_wp_exempt) && !(temp & 2) && (((CPL == 3) && !cpl_override) || (cr0 & WP_FLAG)))) {
-            cr2 = addr;
-            temp &= 1;
-            if (CPL == 3)
-                temp |= 4;
-            if (rw)
-                temp |= 2;
-            cpu_state.abrt = ABRT_PF;
-            abrt_error     = temp;
+        if (mmu_walk_denied(temp, rw, user, wp))
+            return mmu_walk_fault(addr, rw, 1);
 
-            return 0xffffffffffffffffULL;
-        }
-        rammap64(addr3) |= (rw ? 0x60 : 0x20);
+        mmu_walk_mark64(pde, rw ? 0x60 : 0x20);
         mmu_walk_prev_page  = mmu_walk_page;
         mmu_walk_prev_flags = mmu_walk_flags;
         mmu_walk_prev_frame = mmu_walk_frame;
@@ -1145,22 +1148,16 @@ mmutranslatereal_pae(uint32_t addr, int rw)
     }
 
     addr4 = (temp & ~0xfffULL) + ((addr >> 9) & 0xff8);
-    temp  = rammap64(addr4) & 0x000000ffffffffffULL;
+    pte   = &rammap64(addr4);
+    temp  = *pte & 0x000000ffffffffffULL;
     temp3 = temp & temp4;
-    if (!(temp & 1) || ((CPL == 3) && !(temp3 & 4) && !cpl_override) || (rw && !(cpl_override & cpl_override_wp_exempt) && !(temp3 & 2) && (((CPL == 3) && !cpl_override) || (cr0 & WP_FLAG)))) {
-        cr2 = addr;
-        temp &= 1;
-        if (CPL == 3)
-            temp |= 4;
-        if (rw)
-            temp |= 2;
-        cpu_state.abrt = ABRT_PF;
-        abrt_error     = temp;
-        return 0xffffffffffffffffULL;
-    }
+    if (!(temp & 1))
+        return mmu_walk_fault(addr, rw, 0);
+    if (mmu_walk_denied(temp3, rw, user, wp))
+        return mmu_walk_fault(addr, rw, 1);
 
-    rammap64(addr3) |= 0x20;
-    rammap64(addr4) |= (rw ? 0x60 : 0x20);
+    mmu_walk_mark64(pde, 0x20);
+    mmu_walk_mark64(pte, rw ? 0x60 : 0x20);
     mmu_walk_prev_page  = mmu_walk_page;
     mmu_walk_prev_flags = mmu_walk_flags;
     mmu_walk_prev_frame = mmu_walk_frame;

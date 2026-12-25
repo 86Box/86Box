@@ -1002,15 +1002,6 @@ pic_clear_output_callback(void)
     pic.out_priv = pic2.out_priv = NULL;
 }
 
-uint8_t
-pic_any_pending(void)
-{
-    if (!cascade && i8018x_pcb_cascade)
-        return 0;
-
-    return pic.int_pending || (!cascade && pic2.int_pending);
-}
-
 /* In the PC-98 low I/O window, CPU A4 must be clear for either 8259.
  * A3 selects the slave and A1 selects the register. Writes ignore A2. */
 static uint8_t
