@@ -43,6 +43,10 @@
 
 #define POSTSCRIPT_BUFFER_LENGTH 65536
 
+/* Universal exit language sequence */
+#define UEL        "\x1b%-12345X"
+#define UEL_LENGTH (sizeof(UEL) - 1)
+
 enum {
     LANG_RAW    = 0,
     LANG_PS,
@@ -65,6 +69,8 @@ typedef struct ps_t {
     bool        pending;
     bool        pjl;
     bool        pjl_command;
+    bool        ctrl_a;
+    bool        tbcp;
 
     uint8_t     data;
 
@@ -75,6 +81,7 @@ typedef struct ps_t {
 
     uint8_t     ctrl;
     uint8_t     pcl_escape;
+    uint8_t     uel_pos;
 
     uint16_t    pjl_command_start;
 
@@ -221,6 +228,14 @@ convert_to_pdf(ps_t *dev)
 }
 
 static void
+reset_tbcp(ps_t *dev)
+{
+    dev->ctrl_a  = false;
+    dev->tbcp    = false;
+    dev->uel_pos = 0;
+}
+
+static void
 reset_ps(ps_t *dev)
 {
     dev->ack = false;
@@ -240,6 +255,7 @@ reset_ps(ps_t *dev)
     dev->pjl               = false;
     dev->pjl_command       = false;
     dev->pjl_command_start = 0;
+    reset_tbcp(dev);
 
     timer_disable(&dev->pulse_timer);
     timer_stop(&dev->timeout_timer);
@@ -263,7 +279,7 @@ write_buffer(ps_t *dev, bool finish)
             plat_tempfile(dev->filename, NULL, ".ps");
     }
 
-    fp = path_join(path, sizeof(path), dev->printer_path, dev->filename) ? plat_fopen(path, dev->pcl ? "ab" : "a") : NULL;
+    fp = path_join(path, sizeof(path), dev->printer_path, dev->filename) ? plat_fopen(path, "ab") : NULL;
     if (fp == NULL) {
         dev->buffer[0]         = 0;
         dev->buffer_pos        = 0;
@@ -274,11 +290,7 @@ write_buffer(ps_t *dev, bool finish)
 
     fseek(fp, 0, SEEK_END);
 
-    if (dev->pcl) {
-        size_t len = (dev->buffer_pos < POSTSCRIPT_BUFFER_LENGTH) ? dev->buffer_pos : (POSTSCRIPT_BUFFER_LENGTH - 1);
-        fwrite(dev->buffer, 1, len, fp);
-    } else
-        fprintf(fp, "%.*s", POSTSCRIPT_BUFFER_LENGTH, (const char *) dev->buffer);
+    fwrite(dev->buffer, 1, dev->buffer_pos, fp);
 
     fclose(fp);
 
@@ -313,6 +325,8 @@ timeout_timer(void *priv)
 
         dev->pending     = false;
     }
+
+    reset_tbcp(dev);
 
     timer_stop(&dev->timeout_timer);
 }
@@ -391,6 +405,61 @@ process_escape(ps_t *dev, int do_pjl)
 }
 
 static void
+process_tbcp(ps_t *dev)
+{
+    /* The universal exit code ends the document and leaves TBCP. */
+    if (dev->data == UEL[dev->uel_pos]) {
+        if (++dev->uel_pos == UEL_LENGTH) {
+            write_buffer(dev, true);
+            reset_tbcp(dev);
+        }
+        return;
+    }
+
+    /* Not the universal exit code after all, output what was held back. */
+    for (uint8_t i = 0; i < dev->uel_pos; i++)
+        append_buffer(dev, UEL[i]);
+    dev->uel_pos = 0;
+
+    if (dev->ctrl_a) {
+        /* Quoted characters have bit 6 inverted. */
+        dev->ctrl_a = false;
+        append_buffer(dev, dev->data ^ 0x40);
+        return;
+    }
+
+    switch (dev->data) {
+        /* Ctrl+A (0x01) quotes the next character */
+        case 0x01:
+            dev->ctrl_a = true;
+            break;
+
+        /* Ctrl+D (0x04) marks the end of the document */
+        case 0x04:
+            write_buffer(dev, true);
+            reset_tbcp(dev);
+            break;
+
+        /* The other control characters of the protocol are not data */
+        case 0x03:
+        case 0x05:
+        case 0x11:
+        case 0x13:
+        case 0x14:
+        case 0x1c:
+            break;
+
+        case 0x1b:
+            dev->uel_pos = 1;
+            break;
+
+        default:
+            append_buffer(dev, dev->data);
+            break;
+    }
+}
+
+static void
 process_data(ps_t *dev)
 {
     if (dev->lang == LANG_RAW) {
@@ -441,7 +510,17 @@ process_data(ps_t *dev)
                 if (process_escape(dev, 1))
                     return;
             }
+        } else if (dev->tbcp) {
+            process_tbcp(dev);
+            return;
+        } else if (dev->ctrl_a && (dev->data == 'M')) {
+            /* Ctrl+A M enters the Tagged Binary Communications Protocol. */
+            dev->ctrl_a = false;
+            dev->tbcp   = true;
+            return;
         } else if ((dev->data < 0x20) || (dev->data == 0x7f)) {
+            dev->ctrl_a = (dev->data == 0x01);
+
             /* On PostScript, check for non-printable characters. */
             switch (dev->data) {
                 /* The following characters are considered white-space
@@ -466,7 +545,8 @@ process_data(ps_t *dev)
                 default:
                     return;
             }
-        }
+        } else
+            dev->ctrl_a = false;
     }
 
     append_buffer(dev, dev->data);
@@ -678,7 +758,7 @@ ps_close(void *priv)
     if (dev == NULL)
         return;
 
-    if (dev->buffer[0] != 0)
+    if (dev->buffer_pos != 0)
         write_buffer(dev, true);
 
     if (ghostscript_handle != NULL) {
