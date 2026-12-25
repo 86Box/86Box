@@ -298,13 +298,17 @@ public:
             look(at);
         }
         if (sent_at_ <= now) {
-            // TI comes with the stop bit; the line is free a bit later.
+            // TI and an empty shift register come with the stop bit; the line is
+            // free a bit later. The firmware takes TI without TXE to mean that
+            // another TI is to come, and sends nothing more if none does.
             const uint64_t at = sent_at_;
             if (!stopping_) {
                 status_ |= TI;
                 events |= SENT;
                 stopping_ = true;
+                loaded_ = false;
                 sent_at_ = at + bit();
+                begin(at);
             } else {
                 sending_ = stopping_ = false;
                 sent_at_ = NEVER;
@@ -319,7 +323,7 @@ public:
         case 0x62: return count_;
         case 0x64: return control_;
         case 0x66: {
-            const uint16_t v = uint16_t(status_ | (cts_ ? CTS : 0) | (sending_ || held_ ? 0 : TXE));
+            const uint16_t v = uint16_t(status_ | (cts_ ? CTS : 0) | (loaded_ || held_ ? 0 : TXE));
             status_ = 0;
             return v;
         }
@@ -353,7 +357,8 @@ private:
     uint16_t control_ = 0, status_ = 0, compare_ = 0, count_ = 0;
     uint8_t buffer_ = 0, transmit_ = 0;
     bool high_ = true, cts_ = false, unread_ = false, waiting_for_idle_ = false;
-    bool sending_ = false, stopping_ = false, held_ = false;
+    bool sending_ = false, stopping_ = false;
+    bool loaded_ = false, held_ = false; // the shift register and its buffer
     unsigned shift_ = 0;
     int sample_ = 0;
     uint64_t sample_at_ = NEVER, sent_at_ = NEVER;
@@ -366,8 +371,8 @@ private:
         sample_at_ = now + bit() / 2;
     }
     void begin(uint64_t now) {
-        if (sending_ || !held_ || !(compare_ & 0x8000) || ((control_ & CEN) && !cts_)) return;
-        held_ = false;
+        if (held_ && !loaded_) { held_ = false; loaded_ = true; }
+        if (sending_ || !loaded_ || !(compare_ & 0x8000) || ((control_ & CEN) && !cts_)) return;
         sending_ = true;
         stopping_ = false;
         sent_at_ = now + uint64_t(frame_bits() - 1) * bit();
