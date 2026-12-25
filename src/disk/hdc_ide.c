@@ -4474,6 +4474,9 @@ ide_board_close(int board)
 
     ide_log("IDE: Closing board %i...\n", board);
 
+    /* The ports must not reach the board after it is freed. */
+    ide_handlers(board, 0);
+
     if (ide_boards[board]->inited) {
         timer_stop(&ide_boards[board]->timer);
 
