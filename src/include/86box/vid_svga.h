@@ -138,7 +138,7 @@ typedef struct svga_t {
     int hblank_end_len;
     int hblank_end_mask;
     int hblank_sub;
-    int packed_4bpp;
+    int packed_4bpp; /* 1 = left pixel in the high nibble, 2 = in the low one */
     int ps_bit_bug;
     int ati_4color;
     int vblankend;

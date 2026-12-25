@@ -512,7 +512,7 @@ ati28800_recalctimings(svga_t *svga)
 
     if (ati28800->regs[0xb0] & 0x20) {
         if ((ati28800->regs[0xb6] & 0x18) >= 0x10)
-            svga->packed_4bpp = 1;
+            svga->packed_4bpp = 2;
         else
             svga->packed_4bpp = 0;
     } else
