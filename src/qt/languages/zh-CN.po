@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-25 02:36+0000\n"
+"PO-Revision-Date: 2026-12-25 12:49+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -5272,10 +5272,10 @@ msgid "Card:"
 msgstr "扩展卡:"
 
 msgid "Hub 1:"
-msgstr "集线器:"
+msgstr "集线器 1:"
 
 msgid "Hub 2:"
-msgstr "集线器:"
+msgstr "集线器 2:"
 
 msgid "Mass storage:"
 msgstr "大容量存储设备:"
