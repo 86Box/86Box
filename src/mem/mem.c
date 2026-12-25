@@ -3423,14 +3423,10 @@ static void mem_phys_written_range(uint32_t addr, uint32_t len);
 static __inline void
 mem_mark_dirty(uint64_t *word, uint64_t bits)
 {
-#if defined(__aarch64__) || defined(_M_ARM64)
     if (bits & ~*word) {
         *word |= bits;
         codegen_link_epoch_move();
     }
-#else
-    *word |= bits;
-#endif
 }
 
 /* A write of 1 to 4 bytes inside one 64-byte chunk, the device writes that
