@@ -41,13 +41,18 @@
 
 #define MIND_VRAM_BASE   0x000b8000
 #define MIND_VRAM_SIZE   0x00008000
-/* The window shows the active picture alone: 640 by 400, the largest mode the
-   GCP offers (Table 4-1 of the Software Developer's Guide). The board puts
-   that picture inside a border on the raster and the SET SCREEN POSITION
-   command slides it around, but the border carries no picture data, so the
-   window is cropped to the picture and the position has nothing to move. */
-#define MIND_XSIZE       640
-#define MIND_YSIZE       400
+/* The active picture is 640 by 400, the largest mode the GCP offers (Table
+   4-1 of the Software Developer's Guide). The board puts that picture inside
+   a 15 px border on each axis (655x415 window) and SET SCREEN POSITION slides
+   it in one-pixel steps from the border's upper-left origin; the 4-bit X/Y
+   values 0-15 therefore map directly to 0-15 px. enable_overscan decides
+   whether the border is shown. */
+#define MIND_XSIZE        640
+#define MIND_YSIZE        400
+#define MIND_OVERSCAN_X   15
+#define MIND_OVERSCAN_Y   15
+#define MIND_WINDOW_XSIZE (MIND_XSIZE + MIND_OVERSCAN_X)
+#define MIND_WINDOW_YSIZE (MIND_YSIZE + MIND_OVERSCAN_Y)
 
 /* The Software Developer's Guide (Display Interrupt Control and VBLANK
    Operations) puts the frame at 16.7 ms with a VBLANK of about 4 ms, so
@@ -78,6 +83,7 @@ typedef struct {
     uint8_t     borderidx;
     uint32_t    palette[16];
     uint16_t    palraw[16]; /* palette words as the CPU wrote them */
+    int         overscan;   /* last enable_overscan state used for geometry */
     int         tv_mode;    /* the display device: 1 = television, 0 = RGB monitor */
 
     mem_mapping_t vram_map;
@@ -621,8 +627,8 @@ static void
 mind_dispreg_write(mindset_vid_t *vid, uint16_t val)
 {
     switch (vid->dispctrl & 7) {
-        case 0: /* screen position within the border: latched, no effect on a
-                   window that is cropped to the picture */
+        case 0: /* screen position within the border: bits 8-11 move in X,
+                   bits 12-15 move in Y */
             vid->screenpos = val;
             break;
 
@@ -786,16 +792,38 @@ mindset_video_set_irq(void (*cb)(void *priv, int line, int level), void *priv)
     mindset_vid->irq_priv = priv;
 }
 
+static int
+mind_overscan_shift(int nibble, int overscan)
+{
+    if (nibble < 0)
+        nibble = 0;
+    if (nibble > 15)
+        nibble = 15;
+    if (overscan <= 0)
+        return 0;
+    return (nibble * overscan) / 15;
+}
+
+static void
+mind_screenpos_offsets(uint16_t screenpos, int *ox, int *oy)
+{
+    *ox = mind_overscan_shift((int) ((screenpos >> 8) & 15), MIND_OVERSCAN_X);
+    *oy = mind_overscan_shift((int) ((screenpos >> 12) & 15), MIND_OVERSCAN_Y);
+}
+
 static void
 mind_render(mindset_vid_t *vid)
 {
+    int      ox, oy;
     bitmap_t *bitmap = vid->monitor->target_buffer;
     uint32_t  border = vid->palette[vid->borderidx];
 
-    for (int y = 0; y < MIND_YSIZE; y++) {
+    mind_screenpos_offsets(vid->screenpos, &ox, &oy);
+
+    for (int y = 0; y < MIND_WINDOW_YSIZE; y++) {
         uint32_t *p = bitmap->line[y];
 
-        for (int x = 0; x < MIND_XSIZE; x++)
+        for (int x = 0; x < MIND_WINDOW_XSIZE; x++)
             p[x] = border;
     }
 
@@ -825,8 +853,8 @@ mind_render(mindset_vid_t *vid)
 
                 for (int line = 0; line < 8; line++) {
                     uint8_t   bits = font[(line * 0x100) + cell];
-                    uint32_t *p0   = &bitmap->line[2 * ((row * 8) + line)][col * 16];
-                    uint32_t *p1   = &bitmap->line[2 * ((row * 8) + line) + 1][col * 16];
+                    uint32_t *p0   = &bitmap->line[oy + 2 * ((row * 8) + line)][ox + col * 16];
+                    uint32_t *p1   = &bitmap->line[oy + 2 * ((row * 8) + line) + 1][ox + col * 16];
 
                     for (int b = 0; b < 8; b++) {
                         uint32_t colour = vid->palette[(bits >> (7 - b)) & 1];
@@ -873,8 +901,8 @@ mind_render(mindset_vid_t *vid)
 
         for (int row = 0; row < lines; row++) {
             const uint8_t *word = src;
-            uint32_t      *p0   = bitmap->line[inter ? row : (2 * row)];
-            uint32_t      *p1   = bitmap->line[inter ? row : ((2 * row) + 1)];
+            uint32_t      *p0   = &bitmap->line[oy + (inter ? row : (2 * row))][ox];
+            uint32_t      *p1   = &bitmap->line[oy + (inter ? row : ((2 * row) + 1))][ox];
 
             for (int x = 0; x < width; x += per_word) {
                 uint16_t sv = sw16((uint16_t) (word[0] | (word[1] << 8)));
@@ -942,7 +970,7 @@ mind_render(mindset_vid_t *vid)
                 const uint8_t *src = base + (yy * 8192);
 
                 for (uint32_t y = yy; y < 200; y += 2) {
-                    uint32_t *dest = bitmap->line[2 * y + field];
+                    uint32_t *dest = &bitmap->line[oy + 2 * y + field][ox];
 
                     for (uint32_t x = 0; x < 320; x += 8) {
                         uint16_t sv = sw16((uint16_t) (src[0] | (src[1] << 8)));
@@ -972,7 +1000,7 @@ mind_render(mindset_vid_t *vid)
                 const uint8_t *src = base + (yy * 8192);
 
                 for (uint32_t y = yy; y < 200; y += 2) {
-                    uint32_t *dest = bitmap->line[2 * y + field];
+                    uint32_t *dest = &bitmap->line[oy + 2 * y + field][ox];
 
                     for (uint32_t x = 0; x < 640; x += 16) {
                         uint16_t sv = sw16((uint16_t) (src[0] | (src[1] << 8)));
@@ -994,17 +1022,22 @@ mind_render(mindset_vid_t *vid)
 static void
 mind_poll(void *priv)
 {
-    mindset_vid_t *vid = (mindset_vid_t *) priv;
+    mindset_vid_t *vid   = (mindset_vid_t *) priv;
+    int            x_add = enable_overscan ? MIND_OVERSCAN_X : 0;
+    int            y_add = enable_overscan ? MIND_OVERSCAN_Y : 0;
+    int            ox, oy;
 
     timer_advance_u64(&vid->timer, (uint64_t) (TIMER_USEC * MIND_FRAME_US));
 
     if (video_force_resize_get_monitor(vid->monitor) ||
         (vid->monitor->mon_xsize != MIND_XSIZE) ||
-        (vid->monitor->mon_ysize != MIND_YSIZE)) {
+        (vid->monitor->mon_ysize != MIND_YSIZE) ||
+        (vid->overscan != (enable_overscan ? 1 : 0))) {
         vid->monitor->mon_xsize = MIND_XSIZE;
         vid->monitor->mon_ysize = MIND_YSIZE;
-        set_screen_size_monitor(vid->monitor->mon_xsize,
-                                vid->monitor->mon_ysize,
+        vid->overscan           = enable_overscan ? 1 : 0;
+        set_screen_size_monitor(MIND_XSIZE + x_add,
+                                MIND_YSIZE + y_add,
                                 vid->monitor);
 
         if (video_force_resize_get_monitor(vid->monitor))
@@ -1015,8 +1048,14 @@ mind_poll(void *priv)
 
     mind_render(vid);
 
-    video_blit_memtoscreen_monitor(0, 0, vid->monitor->mon_xsize,
-                                   vid->monitor->mon_ysize, vid->monitor);
+    mind_screenpos_offsets(vid->screenpos, &ox, &oy);
+
+    if (enable_overscan)
+        video_blit_memtoscreen_monitor(0, 0, MIND_WINDOW_XSIZE,
+                                       MIND_WINDOW_YSIZE, vid->monitor);
+    else
+        video_blit_memtoscreen_monitor(ox, oy, MIND_XSIZE,
+                                       MIND_YSIZE, vid->monitor);
 
     /* Nothing is signalled until the BIOS has programmed the display: until
        then the board has not enabled the raster, and a stray request would
@@ -1068,7 +1107,8 @@ mind_vid_init(UNUSED(const device_t *info))
 
     video_inform_card(NULL, &timing_mindset, VIDEO_FLAG_TYPE_SPECIAL, vid->monitor);
 
-    vid->monitor->mon_overscan_x = vid->monitor->mon_overscan_y = 0;
+    vid->monitor->mon_overscan_x = MIND_OVERSCAN_X;
+    vid->monitor->mon_overscan_y = MIND_OVERSCAN_Y;
 
     /* The display RAM window: the CPU and the blitter both come through here,
        so the device that owns the memory owns the mapping too. */
