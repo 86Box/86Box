@@ -37,6 +37,7 @@
 #include <QRegularExpression>
 #include <QScreen>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSet>
 #include <QStandardItemModel>
@@ -800,8 +801,11 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         const int border = 2 * dc.style()->pixelMetric(QStyle::PM_DefaultFrameWidth, nullptr, &dc);
         const int caption = dc.style()->pixelMetric(QStyle::PM_TitleBarHeight, nullptr, &dc);
         const QSize workArea = util::screenOfWidget(&dc)->availableGeometry().size();
-        const QSize contentSize = tabs ? preferredSize.expandedTo(dc.sizeHint()) : preferredSize;
-        dc.resize(contentSize.boundedTo(workArea - QSize(border, border + caption)));
+        const QSize available = workArea - QSize(border, border + caption);
+        QSize contentSize = tabs ? preferredSize.expandedTo(dc.sizeHint()) : preferredSize;
+        if (contentSize.height() > available.height()) /* room for the scroll bar beside the page */
+            contentSize.rwidth() += scroll->verticalScrollBar()->sizeHint().width();
+        dc.resize(contentSize.boundedTo(available));
     } else {
         const auto device_label = new QLabel(DeviceName(device, device->internal_name, -1));
         device_label->setAlignment(Qt::AlignCenter);
