@@ -225,8 +225,7 @@ build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule)
     */
     host_x86_MOV32_REG_REG(block, REG_ECX, REG_ESI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
-    host_x86_MOV64_REG_ABS(block, REG_RDI, &cpu_cur->_readlookup2);
-    host_x86_MOV64_REG_BASE_INDEX_SHIFT(block, REG_RSI, REG_RDI, REG_RSI, 3);
+    host_x86_MOV64_REG_CPU_TABLE_INDEX(block, REG_RSI, REG_RDI, offsetof(x86_cpu_t, _readlookup2), REG_RSI);
     if (ea_rule) {
         host_x86_TEST32_REG_IMM(block, REG_ECX, size - 1);
         aligned_offset = host_x86_JZ_short(block);
@@ -569,8 +568,7 @@ build_store_misaligned(codeblock_t *block, int size, int is_float, uint8_t *c_pa
     to_c[0] = host_x86_JNBE_long(block);
     host_x86_MOV32_REG_REG(block, REG_ESI, REG_EDI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
-    host_x86_MOV64_REG_ABS(block, REG_R8, &cpu_cur->_writelookup2);
-    host_x86_MOV64_REG_BASE_INDEX_SHIFT(block, REG_RSI, REG_R8, REG_RSI, 3);
+    host_x86_MOV64_REG_CPU_TABLE_INDEX(block, REG_RSI, REG_R8, offsetof(x86_cpu_t, _writelookup2), REG_RSI);
     host_x86_CMP64_REG_IMM(block, REG_RSI, (uint32_t) -1);
     to_c[1] = host_x86_JZ_long(block);
 
@@ -647,8 +645,7 @@ build_store_routine(codeblock_t *block, int size, int is_float)
     */
     host_x86_MOV32_REG_REG(block, REG_EDI, REG_ESI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
-    host_x86_MOV64_REG_ABS(block, REG_R8, &cpu_cur->_writelookup2);
-    host_x86_MOV64_REG_BASE_INDEX_SHIFT(block, REG_RSI, REG_R8, REG_RSI, 3);
+    host_x86_MOV64_REG_CPU_TABLE_INDEX(block, REG_RSI, REG_R8, offsetof(x86_cpu_t, _writelookup2), REG_RSI);
     if (size != 1) {
         host_x86_TEST32_REG_IMM(block, REG_EDI, size - 1);
 #    if !defined(USE_GDBSTUB)
@@ -1220,6 +1217,18 @@ rx_lea_cpu(codeblock_t *block, int reg, const void *p)
 static void
 rx_load_cpu_ptr(codeblock_t *block, int reg, const void *field)
 {
+    if (cpu_count <= 1) {
+        void *target = *(void *const *) field;
+        if (target != NULL) {
+            intptr_t disp = (intptr_t) target - ((intptr_t) cpu_cur + 128);
+            if (disp == (int32_t) disp) {
+                rx_rm(block, 0, 1, 0x8d, reg, REG_RBP, (int32_t) disp);
+                return;
+            }
+            rx_mov_ri64(block, reg, (uint64_t) (uintptr_t) target);
+            return;
+        }
+    }
     int32_t disp = (int32_t) ((intptr_t) field - ((intptr_t) cpu_cur + 128));
 
     rx_rm(block, 0, 1, 0x8b, reg, REG_RBP, disp);
@@ -2167,7 +2176,7 @@ lx_abs(codeblock_t *block, int p66, int w, uint16_t op, int reg, void *p)
 {
     intptr_t disp = (intptr_t) p - ((intptr_t) &cpu_state + 128);
 
-    if (is_in_cpu_ctx(p) && disp == (int32_t) disp)
+    if (can_use_rbp_disp(p) && disp == (int32_t) disp)
         rx_rm(block, p66, w, op, reg, REG_RBP, (int32_t) disp);
     else {
         rx_mov_ri64(block, REG_R11, (uint64_t) (uintptr_t) p);
@@ -2722,30 +2731,19 @@ codegen_exit_dest(void *route, int add)
     return NULL;
 }
 
-void
-codegen_backend_init(void)
+static struct mem_block_t *routine_mem_block;
+
+static void
+codegen_backend_build_routines(void)
 {
     codeblock_t *block;
-    int          c;
-    uint8_t      large_block = 0;
-    uint8_t      large_hash = 0;
-
-    codeblock      = plat_mmap(BLOCK_SIZE * sizeof(codeblock_t), 0, &large_block);
-    codeblock_hash = plat_mmap(HASH_SIZE * sizeof(codeblock_t *), 0, &large_hash);
-
-    if (large_block)
-        pclog("Allocated %llu bytes of large pages for codeblock pointers\n", (unsigned long long) (BLOCK_SIZE * sizeof(codeblock_t)));
-    if (large_hash)
-        pclog("Allocated %llu bytes of large pages for codeblock hashes\n", (unsigned long long) (HASH_SIZE * sizeof(codeblock_t *)));
-
-    for (c = 0; c < BLOCK_SIZE; c++)
-        codeblock[c].valid = 0;
 
     block_current                           = 0;
     block_pos                               = 0;
     block                                   = &codeblock[block_current];
-    codeblock[block_current].head_mem_block = codegen_allocator_allocate(NULL, block_current);
-    codeblock[block_current].data           = codeblock_allocator_get_ptr(codeblock[block_current].head_mem_block);
+    routine_mem_block                       = codegen_allocator_allocate(NULL, block_current);
+    codeblock[block_current].head_mem_block = routine_mem_block;
+    codeblock[block_current].data           = codeblock_allocator_get_ptr(routine_mem_block);
     block_write_data                        = codeblock[block_current].data;
     build_loadstore_routines(&codeblock[block_current]);
 
@@ -2833,11 +2831,43 @@ codegen_backend_init(void)
 #    endif
 
     block_write_data = NULL;
+}
+
+void
+codegen_backend_init(void)
+{
+    uint8_t large_block = 0;
+    uint8_t large_hash  = 0;
+
+    codeblock      = plat_mmap(BLOCK_SIZE * sizeof(codeblock_t), 0, &large_block);
+    codeblock_hash = plat_mmap(HASH_SIZE * sizeof(codeblock_t *), 0, &large_hash);
+
+    if (large_block)
+        pclog("Allocated %llu bytes of large pages for codeblock pointers\n", (unsigned long long) (BLOCK_SIZE * sizeof(codeblock_t)));
+    if (large_hash)
+        pclog("Allocated %llu bytes of large pages for codeblock hashes\n", (unsigned long long) (HASH_SIZE * sizeof(codeblock_t *)));
+
+    for (int c = 0; c < BLOCK_SIZE; c++)
+        codeblock[c].valid = 0;
+
+    codegen_backend_build_routines();
 
     asm(
         "stmxcsr %0\n"
         : "=m"(cpu_state.old_fp_control));
     cpu_state.trunc_fp_control = cpu_state.old_fp_control | 0x6000;
+}
+
+void
+codegen_backend_rebuild_routines(void)
+{
+    if (codeblock == NULL)
+        return;
+    if (routine_mem_block != NULL) {
+        codegen_allocator_free(routine_mem_block);
+        routine_mem_block = NULL;
+    }
+    codegen_backend_build_routines();
 }
 
 void
@@ -2906,8 +2936,11 @@ codegen_backend_prologue(codeblock_t *block)
 #else
     host_x86_SUB64_REG_IMM(block, REG_RSP, 0x48);
 #endif
-    host_x86_MOV64_REG_IMM(block, REG_RBP, (uint64_t) (uintptr_t) &cpu_cur_rbp);
-    host_x86_MOV64_REG_DEREF(block, REG_RBP, REG_RBP);
+#ifdef _WIN64
+    host_x86_MOV64_REG_REG(block, REG_RBP, REG_RCX);
+#else
+    host_x86_MOV64_REG_REG(block, REG_RBP, REG_RDI);
+#endif
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     if (block_pos != BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET)
         fatal("codegen_backend_prologue - link entry at %i\n", block_pos);

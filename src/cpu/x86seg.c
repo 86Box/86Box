@@ -724,10 +724,17 @@ seg_load_cache_fill(uint16_t seg, const x86seg *dt, uint32_t addr, uint32_t lo, 
    table, writes no memory and charges no cycles, and this leaves the same
    state it does. Any other load goes to loadseg() before anything is
    written. */
+static __inline x86_cpu_t *
+x86seg_cpu_cur(void)
+{
+    return cpu_cur;
+}
+
 int
 loadseg_pm_fast(uint16_t seg, x86seg *s)
 {
-    const x86seg *dt   = (seg & 0x0004) ? &ldt : &gdt;
+    x86_cpu_t * const cpu_cur = x86seg_cpu_cur();
+    const x86seg     *dt      = (seg & 0x0004) ? &ldt : &gdt;
     uint32_t      addr = seg & 0xfff8;
     uintptr_t     lookup;
     uint32_t      lo;

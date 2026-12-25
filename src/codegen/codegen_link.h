@@ -112,16 +112,16 @@ extern codegen_link_slot_t codegen_link_targets[CODEGEN_LINK_TARGETS];
 #endif
 
 /*Byte offset of the link entry from &block->data[BLOCK_START]: the first
-  instruction after the prologue's register saves (and dynamic cpu_cur load).*/
+  instruction after the prologue's register saves and CPU context argument move.*/
 #if defined(__aarch64__) || defined(_M_ARM64)
-/*Ten register pair stores + MOVX_IMM (16) + LDR_IMM_X (4)*/
-#    define CODEGEN_LINK_ENTRY_OFFSET 60
+/*Ten register pair stores + MOV REG_CPUSTATE, X0 (4)*/
+#    define CODEGEN_LINK_ENTRY_OFFSET 44
 #elif defined(_WIN64)
-/*Eight pushes, the frame, XMM6/XMM7 saves + MOV RBP, imm64 (10) + MOV RBP, [RBP] (4)*/
-#    define CODEGEN_LINK_ENTRY_OFFSET 42
+/*Eight pushes, the frame, XMM6/XMM7 saves + MOV RBP, RCX (3)*/
+#    define CODEGEN_LINK_ENTRY_OFFSET 31
 #else
-/*Six pushes, the frame + MOV RBP, imm64 (10) + MOV RBP, [RBP] (4)*/
-#    define CODEGEN_LINK_ENTRY_OFFSET 28
+/*Six pushes, the frame + MOV RBP, RDI (3)*/
+#    define CODEGEN_LINK_ENTRY_OFFSET 17
 #endif
 
 /*Fill a slot of the pair the previous block returned, for the block about

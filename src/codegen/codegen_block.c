@@ -872,6 +872,14 @@ codegen_reset(void)
     codegen_link_reset();
     codegen_block_link = cpu_dyn_block_link;
 #endif
+    {
+        static int codegen_routines_smp = 0;
+
+        if ((cpu_count > 1) && !codegen_routines_smp) {
+            codegen_routines_smp = 1;
+            codegen_backend_rebuild_routines();
+        }
+    }
 }
 
 void

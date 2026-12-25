@@ -962,10 +962,16 @@ exec386_dynarec_dyn(const int dbg)
         }
     }
 
+#if defined(__x86_64__) || defined(_M_X64)
+#    define CODEGEN_CPU_ARG(c) ((uintptr_t) (c) + 128)
+#else
+#    define CODEGEN_CPU_ARG(c) ((uintptr_t) (c))
+#endif
+
     if (valid_block && (block->flags & CODEBLOCK_WAS_RECOMPILED))
     {
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-        codegen_link_slot_t *(*code)(void) = (void *) &block->data[BLOCK_START];
+        codegen_link_slot_t *(*code)(uintptr_t) = (void *) &block->data[BLOCK_START];
         /* Only codegen_init() and codegen_reset() change it. */
         const int link = codegen_block_link;
 
@@ -973,7 +979,7 @@ exec386_dynarec_dyn(const int dbg)
         if ((from != NULL) && link)
             codegen_link_patch(from, block, phys_addr);
 #    else
-        void (*code)(void) = (void *) &block->data[BLOCK_START];
+        void (*code)(uintptr_t) = (void *) &block->data[BLOCK_START];
 #    endif
 
         block->used   = 1; /* run: the eviction sweep passes it over once */
@@ -989,11 +995,11 @@ exec386_dynarec_dyn(const int dbg)
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
         /* A block compiled without links returns nothing. */
         if (link)
-            link_from = code();
+            link_from = code(CODEGEN_CPU_ARG(cpu_cur));
         else
-            code();
+            code(CODEGEN_CPU_ARG(cpu_cur));
 #    else
-        code();
+        code(CODEGEN_CPU_ARG(cpu_cur));
 #    endif
         inrecomp = 0;
         /* Only a reset raised inside the block defers, and it sets
@@ -1347,10 +1353,17 @@ cpu_irq_drain(void)
 
 /* As exec386_dynarec_int_common(): dbg is cpu_debug_regs_486, a constant, and
    the copy without it carries no debug register test per block. */
+static __inline x86_cpu_t *
+dynarec_cpu_cur(void)
+{
+    return cpu_cur;
+}
+
 __attribute__((always_inline)) static inline void
 exec386_dynarec_common(int32_t cycs, const int dbg)
 {
-    int      vector;
+    x86_cpu_t * const cpu_cur = dynarec_cpu_cur();
+    int               vector;
     int      tempi;
     int32_t  cycdiff;
     int32_t  oldcyc;

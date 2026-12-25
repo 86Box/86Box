@@ -802,6 +802,8 @@ extern int        cpu_count;
 /* Core state macros */
 #define cpu_state (cpu_cur->_state)
 #define fpu_state (cpu_cur->_fpu)
+#undef cpu_events
+#define cpu_events (cpu_cur->_events)
 
 /* Segment selector / base macros */
 #define CS     cpu_state.seg_cs.seg

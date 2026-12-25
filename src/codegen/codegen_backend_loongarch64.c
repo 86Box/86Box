@@ -437,8 +437,7 @@ codegen_backend_prologue(codeblock_t *block)
     for (int freg = REG_F24; freg <= REG_F31; freg++)
         host_loong64_FST_D_IMM(block, freg, REG_R3, LOONG64_STACKOFF_FP(freg));
 
-    host_loong64_mov_imm(block, REG_CPUSTATE, (uint64_t) (uintptr_t) &cpu_cur);
-    host_loong64_LDRX_IMM(block, REG_CPUSTATE, REG_CPUSTATE, 0);
+    host_loong64_MOV_REG(block, REG_CPUSTATE, REG_A0);
 
     if (block->flags & CODEBLOCK_HAS_FPU) {
         host_loong64_LDR_W_IMM(block, REG_TEMP, REG_CPUSTATE, (uintptr_t) &cpu_state.TOP - (uintptr_t) &cpu_state);
@@ -455,6 +454,11 @@ codegen_backend_epilogue(codeblock_t *block)
     host_loong64_RET(block);
 
     codegen_allocator_clean_blocks(block->head_mem_block);
+}
+
+void
+codegen_backend_rebuild_routines(void)
+{
 }
 
 #endif

@@ -217,39 +217,7 @@ typedef struct cs_load_cache_t {
 #endif
 
 struct cpu_mmu_t {
-    uintptr_t _readlookup2[2097152];
-    uintptr_t _writelookup2[1048576];
-    page_t   *_page_lookup[1048576];
-    uint8_t   _readlookup_flags[1048576];
-
-    int       readlookup[512];
-    int       readlnext[2];
-    int       readl_used[2];
-    uintptr_t old_rl2;
-    int       writelookup[256];
-    int       writelnext;
-    int       writel_used;
-    int       readlnum;
-    int       writelnum;
-    int       mmuflush;
-
-    uint16_t  readlookup_held[2097152];
-    uint16_t  writelookup_held[1048576];
-    uint8_t   readlookup_held_slot[512];
-    uint8_t   writelookup_held_slot[256];
-    uintptr_t readlookup_held_ptr[512];
-    uintptr_t writelookup_held_ptr[256];
-    page_t   *writelookup_held_page[256];
-    uint16_t  mem_held_list[64];
-    int       mem_held_list_num;
-
-    uint8_t   readlookup_ring3[512];
-    uint8_t   writelookup_ring3[256];
-    uint16_t  readlookup_ring0[512];
-    int       readlookup_ring0_num;
-    uint8_t   writelookup_ring0[256];
-    int       writelookup_ring0_num;
-
+    /* Small hot fields first so they share the same cache lines / TLB pages. */
     uint32_t  mmu_walk_page;
     uint32_t  mmu_walk_flags;
     uint32_t  mmu_walk_prev_page;
@@ -262,6 +230,33 @@ struct cpu_mmu_t {
     mem_hp_entry_t mem_hp[2][MEM_HP_ENTRIES];
     int            mem_hp_used;
 
+    int       readlnext[2];
+    int       readl_used[2];
+    uintptr_t old_rl2;
+    int       writelnext;
+    int       writel_used;
+    int       readlnum;
+    int       writelnum;
+    int       mmuflush;
+
+    int       readlookup[512];
+    int       writelookup[256];
+
+    uint8_t   readlookup_ring3[512];
+    uint8_t   writelookup_ring3[256];
+    uint16_t  readlookup_ring0[512];
+    int       readlookup_ring0_num;
+    uint8_t   writelookup_ring0[256];
+    int       writelookup_ring0_num;
+
+    uint8_t   readlookup_held_slot[512];
+    uint8_t   writelookup_held_slot[256];
+    uintptr_t readlookup_held_ptr[512];
+    uintptr_t writelookup_held_ptr[256];
+    page_t   *writelookup_held_page[256];
+    uint16_t  mem_held_list[64];
+    int       mem_held_list_num;
+
 #ifdef _MSC_VER
     __declspec(align(64)) seg_load_cache_t _seg_load_cache[SEG_LOAD_CACHE_SIZE];
     __declspec(align(64)) cs_load_cache_t  _cs_load_cache[CS_LOAD_CACHE_SIZE];
@@ -269,6 +264,14 @@ struct cpu_mmu_t {
     seg_load_cache_t _seg_load_cache[SEG_LOAD_CACHE_SIZE] __attribute__((aligned(64)));
     cs_load_cache_t  _cs_load_cache[CS_LOAD_CACHE_SIZE] __attribute__((aligned(64)));
 #endif
+
+    /* Large multi-megabyte tables last. */
+    uintptr_t _readlookup2[2097152];
+    uintptr_t _writelookup2[1048576];
+    page_t   *_page_lookup[1048576];
+    uint8_t   _readlookup_flags[1048576];
+    uint16_t  readlookup_held[2097152];
+    uint16_t  writelookup_held[1048576];
 };
 
 static cpu_mmu_t bsp_mmu = {
@@ -1301,9 +1304,16 @@ mmutranslatereal_pae(uint32_t addr, int rw)
     return ((temp & ~0xfffULL) + ((uint64_t) (addr & 0xfff))) & 0x000000ffffffffffULL;
 }
 
+static __inline x86_cpu_t *
+mem_cpu_cur(void)
+{
+    return cpu_cur;
+}
+
 uint64_t
 mmutranslatereal(uint32_t addr, int rw)
 {
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
     /* Fast path to return invalid without any call if an exception has occurred beforehand. */
     if (cpu_state.abrt)
         return 0xffffffffffffffffULL;
@@ -1913,7 +1923,8 @@ write_mem_w(uint32_t addr, uint16_t val)
 uint8_t
 readmembl(uint32_t addr)
 {
-    mem_mapping_t *map;
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
+    mem_mapping_t    *map;
     uint64_t       a;
 
     const mem_hp_entry_t *hp;
@@ -1960,7 +1971,8 @@ readmembl(uint32_t addr)
 void
 writemembl(uint32_t addr, uint8_t val)
 {
-    mem_mapping_t *map;
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
+    mem_mapping_t    *map;
     uint64_t       a;
 
     const mem_hp_entry_t *hp;
@@ -2179,7 +2191,8 @@ writemembl_no_mmut(uint32_t addr, uint32_t a64, uint8_t val)
 uint16_t
 readmemwl(uint32_t addr)
 {
-    mem_mapping_t *map;
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
+    mem_mapping_t    *map;
     uint64_t       a;
     uint32_t       va;
 
@@ -2275,7 +2288,8 @@ readmemwl(uint32_t addr)
 void
 writememwl(uint32_t addr, uint16_t val)
 {
-    mem_mapping_t *map;
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
+    mem_mapping_t    *map;
     uint64_t       a;
     uint32_t       va;
 
@@ -2525,7 +2539,8 @@ writememwl_no_mmut(uint32_t addr, uint32_t *a64, uint16_t val)
 uint32_t
 readmemll(uint32_t addr)
 {
-    mem_mapping_t *map;
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
+    mem_mapping_t    *map;
     int            i;
     uint64_t       a = 0x0000000000000000ULL;
 
@@ -2621,7 +2636,8 @@ readmemll(uint32_t addr)
 void
 writememll(uint32_t addr, uint32_t val)
 {
-    mem_mapping_t *map;
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
+    mem_mapping_t    *map;
     int            i;
     uint64_t       a = 0x0000000000000000ULL;
     uint32_t       va;
@@ -2897,7 +2913,8 @@ writememll_no_mmut(uint32_t addr, uint32_t *a64, uint32_t val)
 uint64_t
 readmemql(uint32_t addr)
 {
-    mem_mapping_t *map;
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
+    mem_mapping_t    *map;
     int            i;
     uint64_t       a = 0x0000000000000000ULL;
 
@@ -3003,7 +3020,8 @@ readmemql(uint32_t addr)
 void
 writememql(uint32_t addr, uint64_t val)
 {
-    mem_mapping_t *map;
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
+    mem_mapping_t    *map;
     int            i;
     uint64_t       a = 0x0000000000000000ULL;
     uint32_t       va;

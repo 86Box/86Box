@@ -172,11 +172,11 @@ host_x86_MOVQ_ABS_XREG(codeblock_t *block, void *p, int src_reg)
         fatal("host_x86_MOVQ_ABS_REG reg & 8\n");
     codegen_link_store(block, p, 8);
 
-    if (is_in_cpu_ctx(p) && offset >= -128 && offset <= 127) {
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127) {
         codegen_alloc_bytes(block, 5);
         codegen_addbyte4(block, 0x66, 0x0f, 0xd6, 0x45 | (src_reg << 3)); /*MOVQ offset[EBP], src_reg*/
         codegen_addbyte(block, offset);
-    } else if (is_in_cpu_ctx(p) && offset >= INT32_MIN && offset <= INT32_MAX) {
+    } else if (can_use_rbp_disp(p) && offset >= INT32_MIN && offset <= INT32_MAX) {
         /* CPU state and temporaries can lie outside the short displacement. */
         codegen_alloc_bytes(block, 8);
         codegen_addbyte4(block, 0x66, 0x0f, 0xd6, 0x85 | (src_reg << 3));
@@ -234,11 +234,11 @@ host_x86_MOVQ_XREG_ABS(codeblock_t *block, int dst_reg, void *p)
     if (dst_reg & 8)
         fatal("host_x86_MOVQ_REG_ABS reg & 8\n");
 
-    if (is_in_cpu_ctx(p) && offset >= -128 && offset <= 127) {
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127) {
         codegen_alloc_bytes(block, 5);
         codegen_addbyte4(block, 0xf3, 0x0f, 0x7e, 0x45 | (dst_reg << 3)); /*MOVQ offset[EBP], src_reg*/
         codegen_addbyte(block, offset);
-    } else if (is_in_cpu_ctx(p) && offset >= INT32_MIN && offset <= INT32_MAX) {
+    } else if (can_use_rbp_disp(p) && offset >= INT32_MIN && offset <= INT32_MAX) {
         /* CPU state and temporaries can lie outside the short displacement. */
         codegen_alloc_bytes(block, 8);
         codegen_addbyte4(block, 0xf3, 0x0f, 0x7e, 0x85 | (dst_reg << 3));

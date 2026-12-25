@@ -2879,21 +2879,7 @@ codegen_backend_prologue(codeblock_t *block)
     host_arm64_STP_PREIDX_D(block, REG_V8, REG_V9, REG_XSP, -16);
     host_arm64_STP_PREIDX_X(block, REG_X19, REG_X20, REG_XSP, -64);
 
-    /* Fixed 4-insn MOVZ+3xMOVK + LDR Xd, [Xd, #0] = exact 20 bytes so
-       CODEGEN_LINK_ENTRY_OFFSET (60) is constant across ASLR addresses. */
-    {
-        uint64_t addr = (uint64_t) (uintptr_t) &cpu_cur;
-        codegen_alloc(block, 20);
-        *(uint32_t *) &block_write_data[block_pos] = 0xd2800000u | (uint32_t) ((addr & 0xffffu) << 5) | REG_CPUSTATE;
-        block_pos += 4;
-        *(uint32_t *) &block_write_data[block_pos] = 0xf2a00000u | (uint32_t) (((addr >> 16) & 0xffffu) << 5) | REG_CPUSTATE;
-        block_pos += 4;
-        *(uint32_t *) &block_write_data[block_pos] = 0xf2c00000u | (uint32_t) (((addr >> 32) & 0xffffu) << 5) | REG_CPUSTATE;
-        block_pos += 4;
-        *(uint32_t *) &block_write_data[block_pos] = 0xf2e00000u | (uint32_t) (((addr >> 48) & 0xffffu) << 5) | REG_CPUSTATE;
-        block_pos += 4;
-        host_arm64_LDR_IMM_X(block, REG_CPUSTATE, REG_CPUSTATE, 0);
-    }
+    host_arm64_MOVX_REG(block, REG_CPUSTATE, REG_X0, 0);
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     if (block_pos != BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET)
         fatal("codegen_backend_prologue - link entry at %i\n", block_pos);
@@ -2958,6 +2944,11 @@ codegen_backend_epilogue(codeblock_t *block)
     codegen_lazy_stubs_emit(block);
     codegen_allocator_written(block_write_data, block_pos);
     codegen_allocator_clean_blocks(block->head_mem_block);
+}
+
+void
+codegen_backend_rebuild_routines(void)
+{
 }
 
 #endif
