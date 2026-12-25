@@ -14042,6 +14042,52 @@ vectors_crt22_latch(rage128_t *dev)
     svga->miscout    = misc;
 }
 
+/* ATTR_PAL_RW_ENB, bit 5 of the 3C0 index: the 16 palette registers load
+   only while it is 0, the other attribute registers always (RRG: ATTRX,
+   p. 3-56 / PDF 74). */
+static void
+vectors_attr_palette_lock(rage128_t *dev)
+{
+    svga_t *svga    = &dev->svga;
+    uint8_t misc    = svga->miscout;
+    uint8_t attr0   = svga->attrregs[0x00];
+    uint8_t attrf   = svga->attrregs[0x0f];
+    uint8_t attr13  = svga->attrregs[0x13];
+    uint8_t addr    = svga->attraddr;
+    uint8_t enable  = svga->attr_palette_enable;
+    int     ff      = svga->attrff;
+
+    svga->miscout |= 1;
+    svga->attrff = 0;
+    rage128_vga_out(0x3c0, 0x00, dev);
+    rage128_vga_out(0x3c0, 0x15, dev);
+    check32("attr: bit 5 clear loads palette register 0", svga->attrregs[0x00], 0x15);
+    rage128_vga_out(0x3c0, 0x0f, dev);
+    rage128_vga_out(0x3c0, 0x2a, dev);
+    check32("attr: and palette register 0Fh", svga->attrregs[0x0f], 0x2a);
+
+    rage128_vga_out(0x3c0, 0x20, dev);
+    rage128_vga_out(0x3c0, 0x20, dev);
+    check32("attr: bit 5 set keeps palette register 0", svga->attrregs[0x00], 0x15);
+    check32("attr: the dropped byte still moves the flip-flop", (uint32_t) svga->attrff, 0);
+    rage128_vga_out(0x3c0, 0x2f, dev);
+    rage128_vga_out(0x3c0, 0x01, dev);
+    check32("attr: bit 5 set keeps palette register 0Fh", svga->attrregs[0x0f], 0x2a);
+    rage128_vga_out(0x3c0, 0x33, dev);
+    rage128_vga_out(0x3c0, attr13 ^ 0x01, dev);
+    check32("attr: bit 5 set still loads the panning", svga->attrregs[0x13], attr13 ^ 0x01u);
+
+    rage128_vga_out(0x3c0, 0x13, dev);
+    rage128_vga_out(0x3c0, attr13, dev);
+    rage128_vga_out(0x3c0, 0x0f, dev);
+    rage128_vga_out(0x3c0, attrf, dev);
+    rage128_vga_out(0x3c0, 0x00, dev);
+    rage128_vga_out(0x3c0, attr0, dev);
+    rage128_vga_out(0x3c0, addr | enable, dev);
+    svga->attrff  = ff;
+    svga->miscout = misc;
+}
+
 /* VGA_XCRT_CNT_EN: the scanout address of a VGA mode wraps at 256 KB while
    the bit is clear and reaches all of memory while it is set. Extended
    modes reach all of memory either way (RRG: CRTC_EXT_CNTL, p. 3-64 /
@@ -16346,6 +16392,7 @@ run_agp_32mb(void)
     vectors_vga_start_load(dev);
     vectors_crt22_latch(dev);
     vectors_xcrt_cnt(dev);
+    vectors_attr_palette_lock(dev);
     vectors_dac_compare(dev);
     vectors_vga_xoverscan(dev);
     vectors_dac_output(dev);

@@ -451,6 +451,24 @@ rage128_vga_port_write(uint16_t addr, uint8_t val, void *priv)
         return;
 
     switch (addr) {
+        case 0x3c0:
+        case 0x3c1:
+            /* The processor loads the 16 palette registers while
+               ATTR_PAL_RW_ENB, bit 5 of the last index written, is 0;
+               with it set the display addresses them (RRG: ATTRX, p. 3-56
+               / PDF 74). The guide does not say what a data write does
+               then. It is modeled as dropped, and it still moves the
+               flip-flop back to the index. The X server for this card
+               depends on that: its first palette call reads the wrong
+               status port, so the flip-flop stays in the data state and
+               the 20h meant as an index arrives as data for register 0
+               (RE: libvgahw.a stdDisablePalette @0x330). */
+            if (svga->attrff && svga->attr_palette_enable && (svga->attraddr < 0x10)) {
+                svga->attrff ^= 1;
+                return;
+            }
+            svga_out(addr, val, svga);
+            return;
         case 0x3c6:
             /* The VGA DAC mask and DAC_CNTL [31:24] are one register: the
                guide calls the field "a mirror of the VGA DAC_MASK
