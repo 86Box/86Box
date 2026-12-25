@@ -142,6 +142,41 @@ class DiagnosticSubsetTests(unittest.TestCase):
                         expected[4] = 0x5aa5
                     self.assertEqual(row['values'], expected)
 
+    def test_transfer_pending_fixture(self):
+        fixture = json.loads((FIXTURES / 'ct3990-csp-transfer-pending.json').read_text(encoding='utf-8'))
+        self.assertEqual(fixture['format'], 'ct1748-native-transfer-pending-1')
+        self.assertFalse(fixture['writes_xy_data_ram'])
+        self.assertEqual(fixture['cleanup'], {'restored_program_ram': True, 'restore_attempts': 1,
+                                            'final_reset': 0, 'native_error': 0})
+        self.assertEqual(len(fixture['cases']), 8)
+        interactions = 0
+        for event, source_bit in (('read', 0x80), ('command', 0x40)):
+            cases = [row for row in fixture['cases'] if row['event'] == event]
+            self.assertEqual(len(cases), 4)
+            self.assertEqual({(row['candidate'], row['source_b']) for row in cases},
+                             {(False, 0xffff), (True, 0xffff), (True, 0), (True, source_bit)})
+            expected_reads = [0x20] * 4 + [0x21, 0x22, 0x23] if event == 'read' else [0x20, 0x21, 0x20]
+            expected_ops = ['read'] * 4 + ['exchange'] + ['read'] * 3 if event == 'read' else ['exchange'] * 4 + ['read'] * 3
+            for row in cases:
+                with self.subTest(case=row['name']):
+                    words = [int(word, 16) for word in row['words']]
+                    encoded = packet(words)
+                    self.assertEqual(int.from_bytes(encoded[-4:-2], 'little'), row['encoded_checksum'])
+                    self.assertEqual(words.count(0x63900000), int(row['candidate']))
+                    observed = row['observed']
+                    self.assertTrue(observed['program_readback'])
+                    operations = observed['host_sequence']
+                    self.assertEqual([item['kind'] for item in operations], expected_ops)
+                    replies = [item['value'] for item in operations if item['kind'] == 'read']
+                    self.assertEqual(replies, expected_reads)
+                    self.assertEqual(replies, row['prediction']['retained_event_read_values'])
+                    self.assertNotEqual(replies, row['prediction']['cleared_event_read_values'])
+                    interactions += len(operations)
+        self.assertEqual(interactions, fixture['host_interactions'])
+        self.assertEqual(interactions, 60)
+        self.rejects([0x04398000, 0x63900000], 'extended transfer fields')
+        self.rejects([0x04278000, 0x63900000], 'extended transfer fields')
+
     def test_checksum_rejected(self):
         raw = bytearray(packet(self.words()))
         raw[0] ^= 1

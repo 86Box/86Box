@@ -544,6 +544,23 @@ the recurring-source frequency or the sampled foreground execution rate.
 This does not exclude effects in an active audio/DMA or other processor
 state. The instruction remains unsupported, not a NOP.
 
+Eight register-only programs on 2026-12-25 test 63900000h while a mailbox event
+is pending. Four masked output reads coalesce before vector 4 executes the
+candidate and releases source 80h. SET B, CLR B and B=0080h produce the same
+read sequence as the control, 20h four times followed by 21h, 22h and 23h.
+Four masked command writes likewise coalesce before vector 5 executes the
+candidate and releases source 40h. SET B, CLR B and B=0040h preserve the
+control sequence 20h, 21h, 20h. Each releasing handler restores B to 0020h
+before enabling service. The sampled pending event survives every candidate.
+
+The [pending-event transfer fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-transfer-pending.json)
+records all eight programs and 60 host operations with pre-execution predictions
+and capture/source hashes. Every program passed code readback. All 2048 program-RAM
+bytes were restored on the first attempt, followed by CSP 1.0, EMU8000 and mixer
+restoration. The 1027-program evaluator comparison count stays unchanged. The
+destination and complete semantics of 63900000h remain unresolved, and both
+diagnostic implementations continue to stop at that instruction.
+
 A separate 2026-12-24 idle-card experiment initialized X and Y RAM words
 0 through 3 to distinct values, loaded B with 5AA5h, executed the candidate
 instruction and copied the eight locations to a separate X RAM readback
