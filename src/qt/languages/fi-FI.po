@@ -1,14 +1,14 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-05-29 21:41+0000\n"
-"Last-Translator: OBattler <oubattler@gmail.com>\n"
+"PO-Revision-Date: 2026-12-25 15:24+0000\n"
+"Last-Translator: Daniel Gurney <daniel@gurney.dev>\n"
 "Language-Team: Finnish <https://weblate.86box.net/projects/86box/86box/fi/>\n"
 "Language: fi-FI\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: fi_FI\n"
 "X-Source-Language: en_US\n"
 
@@ -25,10 +25,12 @@ msgid "&Hard reset"
 msgstr "&Uudelleenkäynnistys (kylmä)"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "Kylmä uudelleenkäynnistys &asetusvalikkoon (HELP painettuna)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
 msgstr ""
+"86Box pitää HELP-näppäimen painettuna kylmän uudelleenkäynnistyksen aikana, "
+"jotta asetusvalikko avautuu"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -55,7 +57,7 @@ msgid "&Hide status bar"
 msgstr "&Piilota tilapalkki"
 
 msgid "Show US&B activity"
-msgstr ""
+msgstr "Näytä US&B-toiminta"
 
 msgid "Hide &toolbar"
 msgstr "Piilota &työkalupalkki"
@@ -91,7 +93,7 @@ msgid "Force &4:3 display ratio"
 msgstr "Pakota &4:3-kuvasuhde"
 
 msgid "Force &machine display ratio"
-msgstr ""
+msgstr "Pakota &tietokoneen näytön kuvasuhde"
 
 msgid "Force &%1:%2 display ratio"
 msgstr "Pakota &%1:%2-kuvasuhde"
@@ -136,16 +138,16 @@ msgid "&Integer scale"
 msgstr "&Kokonaislukuskaalaus"
 
 msgid "4:&3 Integer scale"
-msgstr "4:&3 Kokonaislukuskaalaus"
+msgstr "4:&3-kokonaislukuskaalaus"
 
 msgid "&Center"
-msgstr ""
+msgstr "K&eskitä"
 
 msgid "4:3 Cen&ter"
-msgstr ""
+msgstr "Ke&skitä (4:3)"
 
 msgid "4:3 Integer scale (&vertical)"
-msgstr ""
+msgstr "4:3-kokonaislukuskaalaus (&pystysuunnassa)"
 
 msgid "Inverted VGA monitor"
 msgstr "VGA-näyttö käänteisillä väreillä"
@@ -187,133 +189,152 @@ msgid "Change contrast for monochrome display"
 msgstr "Muuta harmaavärinäytön kontrastia"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "Estä kuvapisteiden ja kuvarivien kahdennus"
 
 msgid "Video capture card:"
-msgstr ""
+msgstr "Videokaappauskortti:"
 
 msgid "Video input"
-msgstr ""
+msgstr "Videosisääntulo"
 
 msgid "Source:"
-msgstr ""
+msgstr "Lähde:"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "TV-standardi:"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "Lähetyskanava:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
+"Jos TV-asemia ei ole määritetty, TV-virittimet vastaanottavat videosignaalin "
+"tältä kanavalta. 86Box jäljittelee valitun TV-standardin käyttöalueelle "
+"tarkoitettua RF-modulaattoria."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Kuvasuhde:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
 msgstr ""
+"Määrittää, säilytetäänkö alkuperäinen kuvasuhde vai venytetäänkö kuva 4:3- "
+"tai 16:9-kuvasuhteeseen."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Säilytä alkuperäinen kuvasuhde"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Venytä 4:3-kuvasuhteeseen"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "Venytä 16:9-kuvasuhteeseen (mustat palkit ylhäällä ja alhaalla)"
 
 msgid "Image file:"
-msgstr ""
+msgstr "Kuvatiedosto:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Videotiedosto:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "Suoratoiston URL:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "TV-asemat:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "TV-asemat…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Testikuva"
 
 msgid "Image"
-msgstr ""
+msgstr "Kuva"
 
 msgid "Local video"
-msgstr ""
+msgstr "Paikallinen video"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Raaka YUYV-tiedosto"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "Japanilainen NTSC (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 puolikuvaa/s)"
 
 msgid "Images"
-msgstr ""
+msgstr "Kuvat"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"Näiden virtuaalisten TV-asemien lähetyksiä voi vastaanottaa esimerkiksi\n"
+"3dfx Voodoo3 3500 TV- ja Bt848-korttien emuloiduilla TV-virittimillä."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Raaka YUYV-video"
 
 msgid "Video files"
-msgstr ""
+msgstr "Videotiedostot"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Kanava %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Kaapeli %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "TV-asemat"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
+"Määritä TV-asemat tämän tietokoneen emuloituja TV-virittimiä varten. "
+"Videotulon asetuksissa valittu TV-standardi määrää käytettävissä olevat "
+"lähetyskanavat. Videotiedostot ja verkkolähetykset puretaan FFmpegillä. Jos "
+"TV-asemia ei ole määritetty, videotulon signaali lähetetään sille valitulla "
+"lähetyskanavalla."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (ei kuulu valittuun TV-standardiin)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Videotiedosto"
 
 msgid "Image file"
-msgstr ""
+msgstr "Kuvatiedosto"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Väripalkit (oletus) tai tasaväri (#RRGGBB)"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "Näyttöasetuksissa asetettu videosisääntulo"
 
 msgid "Select image"
-msgstr ""
+msgstr "Valitse kuva"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Valitse videotiedosto"
 
 msgid "Two stations are on %1. Give each station its own channel."
 msgstr ""
+"%1 on valittu kahdelle TV-asemalle. Valitse kullekin asemalle oma "
+"lähetyskanava."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
 msgstr ""
+"%1 ja %2 käyttävät samaa taajuutta. Valitse kullekin asemalle oma taajuus."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr ""
+"TV-asemalle (%1) ei ole valittu lähetettävää sisältöä. Valitse "
+"videotiedosto, verkkolähetys tai kuva."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
 msgstr ""
+"Anna testikuvan (%1) väri muodossa #RRGGBB tai jätä kenttä tyhjäksi, jos "
+"haluat käyttää väripalkkeja."
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "TV-asema (%1): %2"
 
 msgid "&Media"
 msgstr "&Media"
@@ -364,13 +385,13 @@ msgid "Sound &gain…"
 msgstr "&Äänitasot…"
 
 msgid "M&IDI output device"
-msgstr ""
+msgstr "M&IDI-ulostulolaite"
 
 msgid "Restart &device"
-msgstr ""
+msgstr "Käynnistä laite uu&delleen"
 
 msgid "Send MIDI &command"
-msgstr ""
+msgstr "Lähetä MIDI-&komento"
 
 msgid "&GM System On"
 msgstr ""
@@ -388,16 +409,16 @@ msgid "All &notes off"
 msgstr ""
 
 msgid "Show MIDI &LCD"
-msgstr ""
+msgstr "Näytä MIDI-&LCD"
 
 msgid "MIDI LCD"
-msgstr ""
+msgstr "MIDI-LCD"
 
 msgid "Always on &top"
-msgstr ""
+msgstr "Aina &päällimmäisenä"
 
 msgid "&Close"
-msgstr ""
+msgstr "&Sulje"
 
 msgid "Begin trace"
 msgstr "Aloita jäljitys"
@@ -445,16 +466,16 @@ msgid "E&xport to 86F…"
 msgstr "&Vie 86F-tiedostoon…"
 
 msgid "Nex&t disk"
-msgstr ""
+msgstr "Seuraava &levyke"
 
 msgid "Nex&t disc"
-msgstr ""
+msgstr "Seuraava &levy"
 
 msgid "Pre&vious disk"
-msgstr ""
+msgstr "Edellinen le&vyke"
 
 msgid "Pre&vious disc"
-msgstr ""
+msgstr "Edellinen le&vy"
 
 msgid "&Mute"
 msgstr "&Mykistä"
@@ -466,10 +487,10 @@ msgid "Mount &folder…"
 msgstr "Liitä &kansio…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Liitä kansio (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Liitä kansio (vain &UDF)…"
 
 msgid "Preferences"
 msgstr "Sovellusasetukset"
@@ -481,10 +502,10 @@ msgid "New Image"
 msgstr "Uusi levykuva"
 
 msgid "Removable disk type:"
-msgstr ""
+msgstr "Irrotettavan levyn tyyppi:"
 
 msgid "MO type:"
-msgstr ""
+msgstr "MO-tyyppi:"
 
 msgid "Settings"
 msgstr "Asetukset"
@@ -556,10 +577,10 @@ msgid "Frequency:"
 msgstr "Taajuus:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "Alikellotettu"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "Ylikellotettu"
 
 msgid "Engineering Sample"
 msgstr ""
@@ -571,10 +592,12 @@ msgid "FPU:"
 msgstr "Apusuoritin:"
 
 msgid "Weitek WTL 3167/4167 coprocessor"
-msgstr ""
+msgstr "Weitek WTL 3167/4167-apuprosessori"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
 msgstr ""
+"Yhteensopivat 386- ja 486-ohjelmat ohjaavat liukulukusuoritinta osoitteesta "
+"C0000000h alkavan muistialueen kautta."
 
 msgid "Internal"
 msgstr "Sisäinen"
@@ -586,46 +609,46 @@ msgid "MB"
 msgstr "Mt"
 
 msgid "GB"
-msgstr ""
+msgstr "GT"
 
 msgid "%1 MB"
-msgstr ""
+msgstr "%1 MT"
 
 msgid "%1 GB"
-msgstr ""
+msgstr "%1 GT"
 
 msgid "Memory:"
 msgstr "Muisti:"
 
 msgid "Synchronize with host clock"
-msgstr ""
+msgstr "Käytä isäntäkoneen aikaa"
 
 msgid "Time zone:"
-msgstr ""
+msgstr "Aikavyöhyke:"
 
 msgid "Local"
-msgstr ""
+msgstr "Paikallinen"
 
 msgid "UTC"
 msgstr ""
 
 msgid "Date:"
-msgstr ""
+msgstr "Päivämäärä:"
 
 msgid "Match the host"
-msgstr ""
+msgstr "Käytä isäntäkoneen päivämäärää"
 
 msgid "Offset the year by:"
-msgstr ""
+msgstr "Aikaero vuosina:"
 
 msgid "(currently %1)"
-msgstr ""
+msgstr "(nyt %1)"
 
 msgid "Always use the year:"
-msgstr ""
+msgstr "Käytä aina vuotta:"
 
 msgid "Do not synchronize the date"
-msgstr ""
+msgstr "Älä synkronoi päivämäärää"
 
 msgid "Use the 486 interpreter for 286 and 386 processors"
 msgstr "Käytä 486-tulkintaa 286- ja 386-prosessoreille"
@@ -634,13 +657,13 @@ msgid "Dynamic recompiler"
 msgstr "Dynaaminen uudelleenkääntäjä"
 
 msgid "Dynamic recompiler is active"
-msgstr ""
+msgstr "Dynaaminen uudelleenkääntäjä on päällä"
 
 msgid "Dynamic recompiler is inactive"
-msgstr ""
+msgstr "Dynaaminen uudelleenkääntäjä ei ole päällä"
 
 msgid "Debug registers on 486 and later processors"
-msgstr ""
+msgstr "Virheenjäljitysrekisterit 486-prosessorista alkaen"
 
 msgid "Video:"
 msgstr "Näytönohjain:"
@@ -649,10 +672,10 @@ msgid "Video #2:"
 msgstr "Toinen näytönohjain:"
 
 msgid "Video #3:"
-msgstr ""
+msgstr "Video #3:"
 
 msgid "Video #4:"
-msgstr ""
+msgstr "Video #4:"
 
 msgid "Monitor"
 msgstr "Näyttö"
@@ -670,7 +693,7 @@ msgid "IBM PS/55 Display Adapter Graphics"
 msgstr "IBM PS/55-näyttöadapteri"
 
 msgid "PowerVR PCX1/PCX2 Graphics"
-msgstr ""
+msgstr "PowerVR PCX1/PCX2 -grafiikkasuoritin"
 
 msgid "SCSI:"
 msgstr "SCSI:"
@@ -682,13 +705,15 @@ msgid "Keyboard:"
 msgstr "Näppäimistö:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Näppäintoisto:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
 msgstr ""
+"Määrittää, noudattaako näppäintoisto emuloidun tietokoneen vai isäntäkoneen "
+"ajoitusta."
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "Emuloitu näppäimistö"
 
 msgid "Keyboard"
 msgstr "Näppäimistö"
@@ -703,16 +728,16 @@ msgid "&Mouse"
 msgstr "&Hiiri"
 
 msgid "Tablet:"
-msgstr ""
+msgstr "Piirtopöytä:"
 
 msgid "Tablet"
-msgstr ""
+msgstr "Piirtopöytä"
 
 msgid "&Tablet"
-msgstr ""
+msgstr "Piir&topöytä"
 
 msgid "Tablet (&Crosshair)"
-msgstr ""
+msgstr "Piirtopöytä (&ristikohdistin)"
 
 msgid "Joystick:"
 msgstr "Peliohjain:"
@@ -760,7 +785,7 @@ msgid "FM synth driver:"
 msgstr "FM-syntetisaattoriohjain:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "C/MS-syntetisaattoriajuri:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (tarkempi)"
@@ -769,76 +794,84 @@ msgid "YMFM (faster)"
 msgstr "YMFM (nopeampi)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (tarkempi)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Vanha"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "FM-radioasemat"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
 msgstr ""
+"Määritä radioasemat tämän tietokoneen emuloituja FM-virittimiä varten. "
+"Äänitiedostot ja verkkolähetykset puretaan videotulon asetuksissa "
+"määritetyllä FFmpegillä."
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "Taajuus (MHz)"
 
 msgid "Program"
-msgstr ""
+msgstr "Ohjelma"
 
 msgid "Stereo"
 msgstr ""
 
 msgid "Stereo Sound Module"
-msgstr ""
+msgstr "Stereoäänimoduuli"
 
 msgid "&Add"
-msgstr ""
+msgstr "&Lisää"
 
 msgid "Audio file"
-msgstr ""
+msgstr "Äänitiedosto"
 
 msgid "Audio and video files"
-msgstr ""
+msgstr "Ääni- ja videotiedostot"
 
 msgid "Network stream"
-msgstr ""
+msgstr "Verkkosuoratoisto"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "Videon sisääntuloääni"
 
 msgid "Test tone"
-msgstr ""
+msgstr "Testiääni"
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "Ääni- tai videotiedosto"
 
 msgid "Stream URL (http://, https://, rtp://…)"
-msgstr ""
+msgstr "Suoratoiston URL (http://, https://, rtp://…)"
 
 msgid "Audio of the video input set in the display settings"
-msgstr ""
+msgstr "Näyttöasetuksissa määritetyn videosisääntulon ääni"
 
 msgid "Tone frequency in Hz (1000 if empty)"
-msgstr ""
+msgstr "Äänen taajuus hertseinä (1000 jos tyhjä)"
 
 msgid "Select audio file"
-msgstr ""
+msgstr "Valitse äänitiedosto"
 
 msgid "Two stations are on %1 MHz. Give each station its own frequency."
 msgstr ""
+"Kaksi radioasemaa käyttää taajuutta %1 MHz. Valitse kummallekin oma taajuus."
 
 msgid "The station on %1 MHz has no file or stream to play."
 msgstr ""
+"Radioasemalle (%1 MHz) ei ole valittu äänitiedostoa tai verkkolähetystä."
 
 msgid "FM radio stations:"
-msgstr ""
+msgstr "FM-radioasemat:"
 
 msgid "FM Radio…"
-msgstr ""
+msgstr "FM-radio…"
 
 msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
 msgstr ""
+"Näiden virtuaalisten FM-radioasemien lähetyksiä voi vastaanottaa "
+"esimerkiksi\n"
+"3dfx Voodoo3 3500 TV (NTSC) -kortin emuloidulla FM-virittimellä."
 
 msgid "Internal LPT ECP DMA:"
 msgstr "Sisäisen LPT:n ECP DMA:"
@@ -916,10 +949,12 @@ msgid "Cassette"
 msgstr "Kasettiasema"
 
 msgid "Turbo IDE"
-msgstr ""
+msgstr "Turbo-IDE"
 
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
 msgstr ""
+"Poistaa IDE-siirtotilan asettaman nopeusrajoituksen. Kiintolevyjen ja CD-ROM-"
+"asemien ajoitukset vaikuttavat edelleen siirtonopeuteen."
 
 msgid "DSP Version"
 msgstr "DSP:n versio"
@@ -933,7 +968,7 @@ msgid "Add &existing…"
 msgstr "&Olemassaoleva…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "&Lisää…"
 
 msgid "&Remove"
 msgstr "&Poista"
@@ -945,40 +980,42 @@ msgid "Channel:"
 msgstr "Kanava:"
 
 msgid "%1 (Onboard)"
-msgstr ""
+msgstr "%1 (integroito)"
 
 msgid "(none)"
-msgstr ""
+msgstr "(ei nimeä)"
 
 msgid "Onboard"
-msgstr ""
+msgstr "Integroitu"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "Integroitu %1"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Integroitu ohjain"
 
 msgid "No controller"
-msgstr ""
+msgstr "Ei ohjainta"
 
 msgid "Size"
 msgstr "Koko"
 
 msgid "%1: no free channels"
-msgstr ""
+msgstr "%1: ei vapaita kanavia"
 
 msgid "%1: channels %2 in use"
-msgstr ""
+msgstr "%1 – varatut kanavat: %2"
 
 msgid "IDE Conflict"
-msgstr ""
+msgstr "IDE-konflikti"
 
 msgid "These IDE controllers need channels that another device already has, and will not work:"
 msgstr ""
+"Seuraavat IDE-ohjaimet eivät toimi, koska niiden tarvitsemat kanavat ovat jo "
+"käytössä:"
 
 msgid "Do you want to save the configuration anyway?"
-msgstr ""
+msgstr "Haluatko silti tallentaa määritykset?"
 
 msgid "Sectors:"
 msgstr "Sektorit:"
@@ -999,10 +1036,10 @@ msgid "Image Format:"
 msgstr "Tiedostomuoto:"
 
 msgid "Allocation:"
-msgstr ""
+msgstr "Levytilan varaus:"
 
 msgid "Cluster size:"
-msgstr ""
+msgstr "Varausyksikön koko:"
 
 msgid "Block Size:"
 msgstr "Lohkon koko:"
@@ -1059,7 +1096,7 @@ msgid "MO drives"
 msgstr "Magneettisoptiset asemat (MO)"
 
 msgid "MD DATA drives"
-msgstr ""
+msgstr "MD DATA-asemat"
 
 msgid "MO:"
 msgstr "MO:"
@@ -1101,25 +1138,25 @@ msgid "Generic ISA ROM Board"
 msgstr "Yleinen ISA ROM-kortti"
 
 msgid "No devices found. Make sure VT-d or IOMMU is enabled on your system."
-msgstr ""
+msgstr "Mitään laitteita ei löytynyt. Varmista että VT-d tai IOMMU ovat päällä."
 
 msgid "Custom ROM:"
-msgstr ""
+msgstr "Mukautettu ROM-tiedosto:"
 
 msgid "Group"
-msgstr ""
+msgstr "Ryhmä"
 
 msgid "Location"
-msgstr ""
+msgstr "Sijainti"
 
 msgid "Name"
-msgstr ""
+msgstr "Nimi"
 
 msgid "ROM images"
-msgstr ""
+msgstr "ROM-kuvat"
 
 msgid "Unknown device"
-msgstr ""
+msgstr "Tuntematon laite"
 
 msgid "Generic Dual ISA ROM Board"
 msgstr "Yleinen Dual ISA ROM-kortti"
@@ -1173,7 +1210,7 @@ msgid "(empty)"
 msgstr "(tyhjä)"
 
 msgid "(not available)"
-msgstr ""
+msgstr "(ei saatavilla)"
 
 msgid "All files"
 msgstr "Kaikki tiedostot"
@@ -1215,37 +1252,45 @@ msgid "Input devices"
 msgstr "Syöttölaitteet"
 
 msgid "Input &device"
-msgstr ""
+msgstr "Syöttö&laite"
 
 msgid "Sound"
 msgstr "Ääni"
 
 msgid "%1 (not detected)"
-msgstr ""
+msgstr "%1 (ei havaittu)"
 
 msgid "Network"
 msgstr "Verkko"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
-msgstr ""
+msgstr "Vastaanota IPv4- ja ARP-paketit 802.3 LLC/SNAP -kehyksissä"
 
 msgid "Subnet:"
-msgstr ""
+msgstr "Aliverkko:"
 
 msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
 msgstr ""
+"Määritä tälle SLiRP-verkkosovittimelle oma /24-aliverkko antamalla verkko-"
+"osoitteen kolme ensimmäistä oktettia. Käytä oletusarvoa jättämällä kenttä "
+"tyhjäksi."
 
 msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
 msgstr ""
+"Osoitealueita 127.0.0.0/8 (loopback), 224.0.0.0/3 (D- ja E-luokat) ja "
+"0.0.0.0/24 ei voi käyttää."
 
 msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
 msgstr ""
+"Määritetty aliverkko on yksityisten osoitealueiden (10.0.0.0/8, 172.16.0.0/"
+"12 ja 192.168.0.0/16) ulkopuolella. Internet-yhteydessä voi esiintyä "
+"häiriöitä."
 
 msgid "Ports (COM & LPT)"
 msgstr "Portit (COM & LPT)"
 
 msgid "Port"
-msgstr ""
+msgstr "Portti"
 
 msgid "Ports"
 msgstr "Portit"
@@ -1311,67 +1356,69 @@ msgid "Other peripherals"
 msgstr "Muut oheislaitteet"
 
 msgid "CompactFlash: %1 (write-protected)"
-msgstr ""
+msgstr "CompactFlash: %1 (kirjoitussuojattu)"
 
 msgid "CompactFlash: %1"
 msgstr ""
 
 msgid "Empty (take the card out)"
-msgstr ""
+msgstr "Tyhjä (poista kortti)"
 
 msgid "CompactFlash"
 msgstr ""
 
 msgid "&New CompactFlash card…"
-msgstr ""
+msgstr "&Uusi CompactFlash-muistikortti…"
 
 msgid "New CompactFlash card"
-msgstr ""
+msgstr "Uusi CompactFlash-muistikortti"
 
 msgid "Insert CompactFlash card"
-msgstr ""
+msgstr "Aseta CompactFlash-kortti"
 
 msgid "&Remove CompactFlash card"
-msgstr ""
+msgstr "&Poista CompactFlash-muistikortti"
 
 msgid "Could not use %1 as a CompactFlash image."
-msgstr ""
+msgstr "Tiedostoa %1 ei voitu käyttää CompactFlash-levykuvana."
 
 msgid "PCMCIA"
 msgstr ""
 
 msgid "PC Card bridge:"
-msgstr ""
+msgstr "PC Card-silta:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Intel 82365SL -yhteensopivat PC Card -ohjaimet, joita käytetään "
+"kannettavissa tietokoneissa ja PC Card -sovitinkorteissa."
 
 msgid "Network:"
-msgstr ""
+msgstr "Verkko:"
 
 msgid "Socket %1"
-msgstr ""
+msgstr "Korttipaikka %1"
 
 msgid "Socket %1: %2"
-msgstr ""
+msgstr "Korttipaikka %1: %2"
 
 msgid "PC Cards"
-msgstr ""
+msgstr "PCMCIA-kortit"
 
 msgid "PC Card &%1 (%2) %3"
-msgstr ""
+msgstr "PCMCIA-kortti &%1 (%2) %3"
 
 msgid "PC Card %1 (%2) %3"
-msgstr ""
+msgstr "PCMCIA-kortti %1 (%2) %3"
 
 msgid "Interrupt wiring"
-msgstr ""
+msgstr "Keskeytyslinjojen kytkentä"
 
 msgid "ISA IRQs (laptop)"
-msgstr ""
+msgstr "ISA-keskeytykset (kannettava tietokone)"
 
 msgid "PCI INTA# (add-in card)"
-msgstr ""
+msgstr "PCI INTA# (laajennuskortti)"
 
 msgid "Other devices"
 msgstr "Muut laitteet"
@@ -1380,19 +1427,19 @@ msgid "Click to capture mouse"
 msgstr "Kaappaa hiiri klikkaamalla"
 
 msgid "Click to capture input"
-msgstr ""
+msgstr "Klikkaa kaapataksesi syöte"
 
 msgid "Press %1 to release mouse"
 msgstr "Paina %1 vapauttaaksesi hiiren"
 
 msgid "Press %1 to release input"
-msgstr ""
+msgstr "Paina %1 vapauttaaksesi syöte"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Paina %1 tai keskipainiketta vapauttaaksesi hiiren"
 
 msgid "Press %1 or side button to release mouse"
-msgstr ""
+msgstr "Paina %1 tai sivupainiketta vapauttaaksesi hiiri"
 
 msgid "File"
 msgstr "Tiedosto"
@@ -1544,7 +1591,7 @@ msgid "MO images"
 msgstr "MO-levykuvat"
 
 msgid "MD DATA images"
-msgstr ""
+msgstr "MD DATA-levykuvat"
 
 msgid "&MD DATA %1 (%2): %3"
 msgstr ""
@@ -1559,25 +1606,27 @@ msgid "Internal device"
 msgstr "Sisäinen laite"
 
 msgid "Do not touch unless you know what you're doing."
-msgstr ""
+msgstr "Älä koske ellet tiedä mitä olet tekemässä."
 
 msgid "Clear a switch to use the corresponding datasheet behavior."
 msgstr ""
+"Kun poistat valinnan, 86Box noudattaa kyseisen toiminnon osalta valmistajan "
+"määrityksiä."
 
 msgid "I know what I'm doing"
-msgstr ""
+msgstr "Tiedän mitä olen tekemässä"
 
 msgid "Driver compatibility"
-msgstr ""
+msgstr "Ajuriyhteensopivuus"
 
 msgid "Advanced settings differ from their defaults."
-msgstr ""
+msgstr "Lisäasetukset poikkeavat oletusarvoista."
 
 msgid "NEC PC-9872 mouse"
-msgstr ""
+msgstr "NEC PC-9872-hiiri"
 
 msgid "External"
-msgstr ""
+msgstr "Ulkoinen"
 
 msgid "&File"
 msgstr "&Tiedosto"
@@ -1601,94 +1650,107 @@ msgid "No ROMs found"
 msgstr "ROM-tiedostoja ei löytynyt"
 
 msgid "Unsupported Hardware"
-msgstr ""
+msgstr "Laitteistoa ei tueta"
 
 msgid "Hardware in this machine profile is not supported by this current build of 86Box."
 msgstr ""
+"Käytössä oleva 86Boxin koontiversio ei tue kaikkia koneprofiilissa "
+"määritettyjä laitteita."
 
 msgid "(and %i others)"
-msgstr ""
+msgstr "(ja %i muuta)"
 
 msgid "Loading the configuration anyway will replace the machine and overwrite the existing configuration."
 msgstr ""
+"Jos lataat määrityksen tästä huolimatta, 86Box vaihtaa emuloitavan "
+"tietokoneen ja korvaa nykyisen määrityksen."
 
 msgid "Loading the configuration anyway will remove these components and overwrite the existing configuration."
 msgstr ""
+"Jos lataat määrityksen tästä huolimatta, 86Box poistaa nämä komponentit ja "
+"korvaa nykyisen määrityksen."
 
 msgid "Loading the configuration anyway will replace the machine, remove the other components and overwrite the existing configuration."
 msgstr ""
+"Jos lataat määrityksen tästä huolimatta, 86Box vaihtaa emuloitavan "
+"tietokoneen, poistaa muut komponentit ja korvaa nykyisen määrityksen."
 
 msgid "Do you want to continue?"
-msgstr ""
+msgstr "Haluatko jatkaa?"
 
 msgid "Machine type \"%s\""
-msgstr ""
+msgstr "Konetyyppi \"%s\""
 
 msgid "Video card \"%s\""
-msgstr ""
+msgstr "Näytönohjain \"%s\""
 
 msgid "Keyboard \"%s\""
-msgstr ""
+msgstr "Näppäimisto \"%s\""
 
 msgid "Mouse \"%s\""
-msgstr ""
+msgstr "Hiiri \"%s\""
 
 msgid "Tablet \"%s\""
-msgstr ""
+msgstr "Piirtopöytä \"%s\""
 
 msgid "Joystick \"%s\""
-msgstr ""
+msgstr "Peliohjain \"%s\""
 
 msgid "Sound card \"%s\""
-msgstr ""
+msgstr "Äänikortti \"%s\""
 
 msgid "MIDI output device \"%s\""
-msgstr ""
+msgstr "MIDI-ulostulolaite \"%s\""
 
 msgid "MIDI input device \"%s\""
-msgstr ""
+msgstr "MIDI-sisääntulolaite \"%s\""
 
 msgid "Network card \"%s\""
-msgstr ""
+msgstr "Verkkokortti \"%s\""
 
 msgid "Serial port device \"%s\""
-msgstr ""
+msgstr "Sarjaporttilaite \"%s\""
 
 msgid "Parallel port device \"%s\""
-msgstr ""
+msgstr "Rinnakkaisporttilaite \"%s\""
 
 msgid "Game port \"%s\""
-msgstr ""
+msgstr "Peliportti \"%s\""
 
 msgid "SCSI card \"%s\""
-msgstr ""
+msgstr "SCSI-kortti \"%s\""
 
 msgid "Floppy controller \"%s\""
-msgstr ""
+msgstr "Levykeasemaohjain \"%s\""
 
 msgid "Disk controller \"%s\""
-msgstr ""
+msgstr "Levyohjain \"%s\""
 
 msgid "CD-ROM interface \"%s\""
-msgstr ""
+msgstr "CD-ROM-liitäntä \"%s\""
 
 msgid "Memory expansion card \"%s\""
-msgstr ""
+msgstr "Muistilaajennuskortti \"%s\""
 
 msgid "ROM expansion card \"%s\""
-msgstr ""
+msgstr "ROM-laajennuskortti \"%s\""
 
 msgid "RTC card \"%s\""
-msgstr ""
+msgstr "RTC-kortti \"%s\""
 
 msgid "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored."
 msgstr ""
+"Levykuva \"%s\" ylittää aseman enimmäiskapasiteetin, joten se ohitetaan."
 
 msgid "%s was not connected: every USB port of this machine is in use."
 msgstr ""
+"Laitetta %s ei voitu liittää, koska tämän tietokoneen kaikki USB-portit ovat "
+"käytössä."
 
 msgid "%s was not connected: this machine has no USB controller that can take devices."
 msgstr ""
+"Laitetta %s ei voitu liittää, koska tässä tietokoneessa ei ole USB-ohjainta, "
+"johon voisi liittää laitteita."
 
 msgid "Do you want to save the settings?"
 msgstr "Tallennetaanko asetukset?"
@@ -1715,193 +1777,197 @@ msgid "CD-ROM images"
 msgstr "CD-ROM-levykuvat"
 
 msgid "DVD-RAM images"
-msgstr ""
+msgstr "DVD-RAM-levykuvat"
 
 msgid "DVD-RAM image"
-msgstr ""
+msgstr "DVD-RAM-levykuva"
 
 msgid "ISO DVD-RAM images"
-msgstr ""
+msgstr "DVD-RAM-levykuvat (ISO)"
 
 msgid "Raw DVD-RAM images"
-msgstr ""
+msgstr "Raa'at DVD-RAM-levykuvat"
 
 msgid "PD cartridge image"
-msgstr ""
+msgstr "PD-levykuva"
 
 msgid "PD cartridge images"
-msgstr ""
+msgstr "PD-levykuvat"
 
 msgid "&New CD-R image…"
-msgstr ""
+msgstr "%Uusi CD-R-levykuva…"
 
 msgid "New CD-R&W image…"
-msgstr ""
+msgstr "Uusi CD-R&W-levykuva…"
 
 msgid "New &DVD-RAM image…"
-msgstr ""
+msgstr "Uusi &DVD-RAM-levykuva…"
 
 msgid "New &PD cartridge image…"
-msgstr ""
+msgstr "Uusi &PD-levykuva…"
 
 msgid "CD-RW image"
-msgstr ""
+msgstr "CD-RW-levykuva"
 
 msgid "CD-R image"
-msgstr ""
+msgstr "CD-R-levykuva"
 
 msgid "Aaru images"
-msgstr ""
+msgstr "Aaru-levykuvat"
 
 msgid "Unable to create image"
-msgstr ""
+msgstr "Levykuvaa ei voitu luoda"
 
 msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
+"DVD-RAM-levykuvaa ei voitu luoda:\n"
+"%1"
 
 msgid "The PD cartridge image could not be created:\n%1"
 msgstr ""
+"PD-levykuvaa ei voitu luoda:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "%1 - Laitteen määritykset"
 
 msgid "Advanced"
-msgstr ""
+msgstr "Lisäasetukset"
 
 msgid "Compatibility"
-msgstr ""
+msgstr "Yhteensopivuus"
 
 msgid "Host keyboard mapping"
-msgstr ""
+msgstr "Isäntäkoneen näppäinvastaavuudet"
 
 msgid "PC-98 key positions"
-msgstr ""
+msgstr "PC-98:n fyysinen näppäinasettelu"
 
 msgid "US ANSI symbols (PC-98 keymap)"
-msgstr ""
+msgstr "US ANSI-symbolit (PC-98-näppäinkartta)"
 
 msgid "US ANSI symbols (Plamo Linux)"
-msgstr ""
+msgstr "US ANSI-symbolit (Plamo Linux)"
 
 msgid "Initialize memory switch on boot (SW3)"
-msgstr ""
+msgstr "Palauta ohjelmallisten DIP-kytkinten oletusarvot käynnistettäessä (SW3)"
 
 msgid "Onboard FM sound (SW7)"
-msgstr ""
+msgstr "Sisäänrakennettu FM-ääni (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
-msgstr ""
+msgstr "Levykeohjaimen porttien vaihto (SW3-1)"
 
 msgid "Automatic port exchange"
-msgstr ""
+msgstr "Automaattinen porttien vaihto"
 
 msgid "Fixed port range"
-msgstr ""
+msgstr "Kiinteä porttialue"
 
 msgid "Floppy density preference (SW3-2)"
-msgstr ""
+msgstr "Levykkeen oletustiheys (SW3-2)"
 
 msgid "From configured drives"
-msgstr ""
+msgstr "Levykeasemien asetusten mukaan"
 
 msgid "1 MB (2HD)"
-msgstr ""
+msgstr "1 Mt (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr ""
+msgstr "640 kt (2DD)"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr ""
+msgstr "Ohita BIOS-ajastintarkistukset (prosessoripäivitykset)"
 
 msgid "NEC PC-9801-27 SASI interface"
-msgstr ""
+msgstr "NEC PC-9801-27 -SASI-liitäntäkortti"
 
 msgid "I/O base"
-msgstr ""
+msgstr "I/O-perusosoite"
 
 msgid "FreeDOS(98) boot compatibility"
-msgstr ""
+msgstr "FreeDOS(98)-käynnistysyhteensopivuus"
 
 msgid "Unit 0 drive type switches"
-msgstr ""
+msgstr "Aseman 0 tyypin valintakytkimet"
 
 msgid "Automatic from image"
-msgstr ""
+msgstr "Automaattisesti levykuvan perusteella"
 
 msgid "Disconnected"
-msgstr ""
+msgstr "Ei kytketty"
 
 msgid "Unit 1 drive type switches"
-msgstr ""
+msgstr "Aseman 1 tyypin valintakytkimet"
 
 msgid "BIOS ROM address switches"
-msgstr ""
+msgstr "BIOS-ROM-osoitteen valintakytkimet"
 
 msgid "IRQ 13 (PC-98 mouse clock)"
-msgstr ""
+msgstr "IRQ 13 (PC-98:n hiiriajastin)"
 
 msgid "Host SCSI ID"
-msgstr ""
+msgstr "SCSI-ohjaimen tunnus"
 
 msgid "DMA channel"
-msgstr ""
+msgstr "DMA-kanava"
 
 msgid "Channel 0"
-msgstr ""
+msgstr "Kanava 0"
 
 msgid "Channel 2"
-msgstr ""
+msgstr "Kanava 2"
 
 msgid "Channel 3"
-msgstr ""
+msgstr "Kanava 3"
 
 msgid "Port base (JP6A4)"
-msgstr ""
+msgstr "Portin perusosoite (JP6A4)"
 
 msgid "Interrupt level (JP6A1/JP6A3)"
-msgstr ""
+msgstr "Keskeytystaso (JP6A1/JP6A3)"
 
 msgid "Sound BIOS address (JP6A2)"
-msgstr ""
+msgstr "Äänikortin BIOSin osoite (JP6A2)"
 
 msgid "Port base (SW1)"
-msgstr ""
+msgstr "Portin perusosoite (SW1)"
 
 msgid "Interrupt level (SW3/SW4)"
-msgstr ""
+msgstr "Keskeytystaso (SW3/SW4)"
 
 msgid "Chibi-oto ADPCM memory (256 KiB)"
-msgstr ""
+msgstr "Chibi-oto-muistilaajennus (256 KiB ADPCM-muistia)"
 
 msgid "Sound BIOS at CC000H (SW2)"
-msgstr ""
+msgstr "Äänikortin BIOS osoitteessa CC000H (SW2)"
 
 msgid "Port base"
-msgstr ""
+msgstr "Portin perusosoite"
 
 msgid "Interrupt level"
-msgstr ""
+msgstr "Keskeytystaso"
 
 msgid "20 MB (8-head)"
-msgstr ""
+msgstr "20 Mt (8 lukupäätä)"
 
 msgid "20 MB (4-head)"
-msgstr ""
+msgstr "20 Mt (4 lukupäätä)"
 
 msgid "Graphics GDC clock (SW2-8)"
-msgstr ""
+msgstr "Grafiikkaohjaimen kellotaajuus (SW2-8)"
 
 msgid "2.5 MHz"
-msgstr ""
+msgstr "2,5 MHz"
 
 msgid "5 MHz"
-msgstr ""
+msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
 msgstr "Näyttö lepotilassa"
 
 msgid "No signal"
-msgstr ""
+msgstr "Ei signaalia"
 
 msgid "GLSL shaders"
 msgstr "GLSL-varjostinohjelmat"
@@ -2021,36 +2087,38 @@ msgid "Use regular expressions in search box"
 msgstr "Käytä säännöllisiä lausekkeita (regex) hakukentässä"
 
 msgid "Delete virtual machines to Recycle Bin"
-msgstr ""
+msgstr "Siirrä poistetut virtuaalikoneet Roskakoriin"
 
 msgid "Discord"
 msgstr ""
 
 msgid "Show running machines in my Discord status"
-msgstr ""
+msgstr "Näytä käynnissä olevat virtuaalikoneet Discord-tilassani"
 
 msgid "Details shown:"
-msgstr ""
+msgstr "Näytettävät tiedot:"
 
 msgid "Machine name and hardware"
-msgstr ""
+msgstr "Tietokoneen nimi ja laitteisto"
 
 msgid "Hardware only"
-msgstr ""
+msgstr "Vain laitteisto"
 
 msgid "No details"
-msgstr ""
+msgstr "Ei lisätietoja"
 
 msgid "Using %1"
-msgstr ""
+msgstr "%1 käytössä"
 
 msgid "%n machine(s) active"
 msgid_plural "%n machines active"
-msgstr[0] ""
+msgstr[0] "%n kone aktiivisena"
+msgstr[1] "%n konetta aktiivisina"
 
 msgid " (+%n more)"
 msgid_plural " (+%n more)"
-msgstr[0] ""
+msgstr[0] " (+%n muu)"
+msgstr[1] " (+%n muuta)"
 
 msgid "%n machine(s) are currently active. Are you sure you want to exit the VM manager anyway?"
 msgid_plural "%n machines are currently active. Are you sure you want to exit the VM manager anyway?"
@@ -2155,10 +2223,10 @@ msgid "Select an icon"
 msgstr "Valitse kuvake"
 
 msgid "Use a custom icon:"
-msgstr ""
+msgstr "Käytä mukautettua kuvaketta:"
 
 msgid "Could not open the icon file."
-msgstr ""
+msgstr "Kuvaketiedostoa ei voitu avata."
 
 msgid "C&lone…"
 msgstr "K&loonaa…"
@@ -2269,28 +2337,30 @@ msgid "&ACPI shutdown"
 msgstr "&ACPI-sammutus"
 
 msgid "Power off"
-msgstr ""
+msgstr "Katkaise virta"
 
 msgid "Power &off"
-msgstr ""
+msgstr "&Katkaise virta"
 
 msgid "Suspen&d"
-msgstr ""
+msgstr "Lepo&tila"
 
 msgid "Suspend"
-msgstr ""
+msgstr "Lepotila"
 
 msgid "Powering off the emulated machine may cause data loss. Are you sure you want to continue?"
 msgstr ""
+"Jos katkaiset emuloidun tietokoneen virran, saatat menettää tietoja. "
+"Haluatko varmasti jatkaa?"
 
 msgid "Hard disk (%1)"
 msgstr "Kiintolevy (%1)"
 
 msgid "Board LED"
-msgstr ""
+msgstr "Emolevyn merkkivalo"
 
 msgid "Board LED %1"
-msgstr ""
+msgstr "Emolevyn merkkivalo %1"
 
 msgid "Custom…"
 msgstr "Mukautettu…"
@@ -2385,7 +2455,7 @@ msgid "HDX image"
 msgstr "HDX-levykuva"
 
 msgid "Dynamic VHD images"
-msgstr ""
+msgstr "Dynaamiset VHD-levykuvat"
 
 msgid "Fixed-size VHD"
 msgstr "Kiinteä VHD"
@@ -2397,13 +2467,13 @@ msgid "Differencing VHD"
 msgstr "Differentiaalinen VHD"
 
 msgid "QCOW2 image"
-msgstr ""
+msgstr "QCOW2-levykuva"
 
 msgid "QCOW2 images"
-msgstr ""
+msgstr "QCOW2-levykuvat"
 
 msgid "Differencing QCOW2 image"
-msgstr ""
+msgstr "Differentiaalinen QCOW2-levykuva"
 
 msgid "(N/A)"
 msgstr "(Ei mikään)"
@@ -2427,16 +2497,21 @@ msgid "Differencing VHD (.vhd)"
 msgstr "Differentiaalinen VHD (.vhd)"
 
 msgid "QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "QCOW2-levykuva (.qcow2)"
 
 msgid "Differencing QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "Differentiaalinen QCOW2-levykuva (.qcow2)"
 
 msgid "Safe writes (QCOW2): order every write on the host disk; slower"
 msgstr ""
+"Turvallinen kirjoitus (QCOW2) – varmistaa oikean kirjoitusjärjestyksen "
+"isäntäkoneen levyllä (hitaampi)"
 
 msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
 msgstr ""
+"Levykuva säilyy eheänä, vaikka isäntäkone kaatuisi tai siitä katkeaisi "
+"virta. Emuloidun tietokoneen levyvälimuistin tyhjennys valmistuu vasta, kun "
+"tiedot on kirjoitettu isäntäkoneen levylle."
 
 msgid "Large blocks (2 MB)"
 msgstr "Suuret lohkot (2 Mt)"
@@ -2571,7 +2646,7 @@ msgid "Auto-pause on focus loss"
 msgstr "Automaattinen tauko tarkennuksen hävitessä"
 
 msgid "Auto-pause on dialog boxes"
-msgstr ""
+msgstr "Automaattinen tauko valintaikkunan avautuessa"
 
 msgid "WinBox is no longer supported"
 msgstr "WinBoxia ei enää tueta"
@@ -2592,22 +2667,26 @@ msgid "Joystick configuration"
 msgstr "Peliohjaimen määritys"
 
 msgid "GamePad model"
-msgstr ""
+msgstr "GamePad-malli"
 
 msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
 msgstr ""
+"Ohjain 3 kytketään ohjaimeen 1 ja ohjain 4 ohjaimeen 2. GamePad-I-ohjaimeen "
+"ei voi kytkeä toista ohjainta."
 
 msgid "GamePad configuration"
-msgstr ""
+msgstr "GamePad-määritys"
 
 msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
 msgstr ""
+"Paikan %1 GamePad-I-ohjaimeen ei voi kytkeä toista ohjainta. Paikan %2 "
+"ohjain ei siksi ole käytettävissä."
 
 msgid "Device"
 msgstr "Laite"
 
 msgid "Triggers (combined)"
-msgstr ""
+msgstr "Liipaisimet (yhteinen akseli)"
 
 msgid "%1 (X axis)"
 msgstr "%1 (X-akseli)"
@@ -2616,25 +2695,25 @@ msgid "%1 (Y axis)"
 msgstr "%1 (Y-akseli)"
 
 msgid "No devices."
-msgstr ""
+msgstr "Ei laitteita."
 
 msgid "Expansion bus devices"
-msgstr ""
+msgstr "Laajennusväylälaitteet"
 
 msgid "&Expansion bus devices…"
-msgstr ""
+msgstr "Laaj%ennusväylälaitteet…"
 
 msgid "Download file"
-msgstr ""
+msgstr "Lataa tiedosto"
 
 msgid "Main window monitor"
-msgstr ""
+msgstr "Pääikkunan näyttö"
 
 msgid "Show non-&primary monitors"
 msgstr "Näytä muut kuin ensisijaiset näytöt"
 
 msgid "Non-primary monitors"
-msgstr ""
+msgstr "Toissijaiset näytöt"
 
 msgid "Open screenshots &folder…"
 msgstr "Avaa kuvakaappaukset-kansio…"
@@ -2664,10 +2743,10 @@ msgid "Host CD/DVD Drive (%1)"
 msgstr "Isännän CD/DVD-asema (%1)"
 
 msgid "The drive is in use by another application. Close it and select the drive again."
-msgstr ""
+msgstr "Toinen sovellus käyttää asemaa. Sulje se ja valitse asema uudelleen."
 
 msgid "The drive cannot be opened. See the log for more information."
-msgstr ""
+msgstr "Asemaa ei voitu avata. Lokissa on lisätietoja."
 
 msgid "Unknown Bus"
 msgstr "Tuntematon väylä"
@@ -2799,7 +2878,7 @@ msgid "PS/55 Keyboard"
 msgstr "PS/55-näppäimistö"
 
 msgid "USB Keyboard"
-msgstr ""
+msgstr "USB-näppäimistö"
 
 msgid "Keys"
 msgstr "Näppäimet"
@@ -2832,13 +2911,13 @@ msgid "PS/2 QuickPort Mouse"
 msgstr "PS/2 QuickPort-hiiri"
 
 msgid "USB Mouse"
-msgstr ""
+msgstr "USB-hiiri"
 
 msgid "3M MicroTouch (Serial)"
 msgstr "3M MicroTouch (sarja)"
 
 msgid "USB Tablet"
-msgstr ""
+msgstr "USB-piirtopöytä"
 
 msgid "Default Baud rate"
 msgstr "Oletussiirtonopeus"
@@ -2865,13 +2944,13 @@ msgid "System MIDI"
 msgstr "Järjestelmän MIDI"
 
 msgid "USB Speaker"
-msgstr ""
+msgstr "USB-kaiutin"
 
 msgid "MIDI Input Device"
 msgstr "MIDI-syöttölaite"
 
 msgid "Emulate MIDI cable delay"
-msgstr ""
+msgstr "Emuloi MIDI-kaapelin viive"
 
 msgid "BIOS file"
 msgstr "BIOS-tiedosto"
@@ -3018,7 +3097,7 @@ msgid "Output Gain"
 msgstr "Lähtötaso"
 
 msgid "ROM folder"
-msgstr ""
+msgstr "ROM-kansio"
 
 msgid "Chorus"
 msgstr "Chorus"
@@ -3126,7 +3205,7 @@ msgid "Host ID"
 msgstr "Isännän ID"
 
 msgid "Host"
-msgstr ""
+msgstr "Isäntä"
 
 msgid "FDC Address"
 msgstr "FDC-osoite"
@@ -3162,25 +3241,25 @@ msgid "SB Address"
 msgstr "SB-osoite"
 
 msgid "SB Address (SW1-3)"
-msgstr ""
+msgstr "SB-osoite (SW1-3)"
 
 msgid "SB IRQ (SW4-5)"
-msgstr ""
+msgstr "SB-keskeytyspyyntö (SW4-5)"
 
 msgid "Initial DMA"
-msgstr ""
+msgstr "DMA-kanava käynnistettäessä"
 
 msgid "Enable OPN (SW6, JP4/JP5)"
-msgstr ""
+msgstr "Ota OPN käyttöön (SW6, JP4/JP5)"
 
 msgid "OPN Address (SW7)"
-msgstr ""
+msgstr "OPN-osoite (SW7)"
 
 msgid "OPN IRQ (SW8-9)"
-msgstr ""
+msgstr "OPN-keskeytyspyyntö (SW8-9)"
 
 msgid "Enable ASP (JP2/JP3)"
-msgstr ""
+msgstr "Ota ASP käyttöön (JP2/JP3)"
 
 msgid "Adlib Address"
 msgstr "Adlib-osoite"
@@ -3222,7 +3301,7 @@ msgid "Control PC speaker"
 msgstr "Ohjaa PC-kaiutinta"
 
 msgid "Control MIDI volume"
-msgstr ""
+msgstr "Säädä MIDI-toiston äänenvoimakkuutta"
 
 msgid "Memory size"
 msgstr "Muistin koko"
@@ -3234,10 +3313,10 @@ msgid "Codec"
 msgstr "Koodekki"
 
 msgid "Enable legacy audio at power-on"
-msgstr ""
+msgstr "Ota äänikortin yhteensopivuustila käyttöön käynnistettäessä"
 
 msgid "Connect SB-Link cable with supported boards"
-msgstr ""
+msgstr "Kytke SB-Link-kaapeli, jos emolevy tukee sitä"
 
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Salli 0x04-komento \"Sulje 86Box\""
@@ -3315,7 +3394,7 @@ msgid "Start Address"
 msgstr "Aloitusosoite"
 
 msgid "Allow RAM up to the system ROM"
-msgstr ""
+msgstr "Salli RAM-muistin käyttö järjestelmän ROM-alueen alkuun asti"
 
 msgid "Contiguous Size"
 msgstr "Vierekkäinen koko"
@@ -3348,106 +3427,106 @@ msgid "EMS 2 Memory Size"
 msgstr "EMS 2-muistin koko"
 
 msgid "Range 1 start address (KB)"
-msgstr ""
+msgstr "Alueen 1 alkuosoite (kt)"
 
 msgid "Range 1 size (KB, 0 = none)"
-msgstr ""
+msgstr "Alueen 1 koko (kt, 0 = ei käytössä)"
 
 msgid "Range 2 start address (KB)"
-msgstr ""
+msgstr "Alueen 2 alkuosoite (kt)"
 
 msgid "Range 2 size (KB, 0 = none)"
-msgstr ""
+msgstr "Alueen 2 koko (kt, 0 = ei käytössä)"
 
 msgid "EMS Fast Mode (16-bit EMS)"
-msgstr ""
+msgstr "Nopea EMS-tila (16-bittinen EMS)"
 
 msgid "Off (8-bit)"
-msgstr ""
+msgstr "Pois (8-bittinen)"
 
 msgid "On (16-bit)"
-msgstr ""
+msgstr "Päällä (16-bittinen)"
 
 msgid "Dual Page Mode"
-msgstr ""
+msgstr "Kahden sivun tila"
 
 msgid "Conventional Memory Starting Address"
-msgstr ""
+msgstr "Perusmuistin alkuosoite"
 
 msgid "Memory used for Base 640K"
-msgstr ""
+msgstr "Kortin osuus 640 kt:n perusmuistista"
 
 msgid "Up to 256K"
-msgstr ""
+msgstr "Enintään 256 kt"
 
 msgid "Up to 512K"
-msgstr ""
+msgstr "Enintään 512 kt"
 
 msgid "Up to 768K"
-msgstr ""
+msgstr "Enintään 768 kt"
 
 msgid "Conventional Memory"
-msgstr ""
+msgstr "Perusmuisti"
 
 msgid "260H (default)"
-msgstr ""
+msgstr "260H (oletus)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr ""
+msgstr "Perusmuistin täydennyksen alkuosoite (kt, 0 = ei käytössä)"
 
 msgid "Extended memory start (KB)"
-msgstr ""
+msgstr "Jatkomuistin alkuosoite (kt)"
 
 msgid "Extended memory size (KB)"
-msgstr ""
+msgstr "Jatkomuistin koko (kt)"
 
 msgid "EMS transfer width"
-msgstr ""
+msgstr "EMS-siirtojen bittileveys"
 
 msgid "Board control address"
-msgstr ""
+msgstr "Kortin ohjausporttien perusosoite"
 
 msgid "I/O address (switches)"
-msgstr ""
+msgstr "I/O-osoite (valintakytkimet)"
 
 msgid "I/O address (new EEPROM)"
-msgstr ""
+msgstr "I/O-osoite (uusi EEPROM)"
 
 msgid "268H (factory)"
-msgstr ""
+msgstr "268H (tehdasasetus)"
 
 msgid "Bus (PC selection plug)"
-msgstr ""
+msgstr "Väylä (PC-tilan valintapistoke)"
 
 msgid "8-bit (plug fitted)"
-msgstr ""
+msgstr "8-bittinen (pistoke paikallaan)"
 
 msgid "16-bit (no plug)"
-msgstr ""
+msgstr "16-bittinen (ilman pistoketta)"
 
 msgid "Conventional fill (new EEPROM)"
-msgstr ""
+msgstr "Perusmuistin täyttö (uusi EEPROM)"
 
 msgid "Extended memory start KB (new EEPROM, 0 = none)"
-msgstr ""
+msgstr "Jatkomuistin alkuosoite (kt, uusi EEPROM, 0 = ei käytössä)"
 
 msgid "Extended memory size KB (new EEPROM)"
-msgstr ""
+msgstr "Jatkomuistin koko (kt, uusi EEPROM)"
 
 msgid "ASIC revision"
-msgstr ""
+msgstr "ASIC-versio"
 
 msgid "Rev 1 (512K extended granularity)"
-msgstr ""
+msgstr "Versio 1 (jatkomuisti 512 kt:n tarkkuudella)"
 
 msgid "Rev 2 (128K extended granularity)"
-msgstr ""
+msgstr "Versio 2 (jatkomuisti 128 kt:n tarkkuudella)"
 
 msgid "6MB Piggyback Option"
-msgstr ""
+msgstr "6 Mt:n muistilaajennus (tytärkortti)"
 
 msgid "Board number (jumper E9-E12)"
-msgstr ""
+msgstr "Kortin numero (jumpperi E9–E12)"
 
 msgid "Address for > 2 MB"
 msgstr "> 2 Mt-osoite"
@@ -3943,7 +4022,7 @@ msgid "Ask for confirmation before quitting"
 msgstr "Kysy varmistusta ennen lopettamista"
 
 msgid "Precache CHD files into memory"
-msgstr ""
+msgstr "Lataa CHD-tiedostot muistiin etukäteen"
 
 msgid "Options"
 msgstr "Asetukset"
@@ -3955,34 +4034,35 @@ msgid "Model:"
 msgstr "Malli:"
 
 msgid "Brand:"
-msgstr ""
+msgstr "Merkki:"
 
 msgid "Revision:"
-msgstr ""
+msgstr "Versio:"
 
 msgid "[Generic HDD] Device Configuration"
-msgstr ""
+msgstr "[Yleinen kiintolevy] - Laitteen määritykset"
 
 msgid "Failed to initialize Vulkan renderer."
 msgstr "Vulkan-rendereriä ei voitu alustaa."
 
 msgid "Failed to create Vulkan 1.3 instance."
-msgstr ""
+msgstr "Vulkan 1.3 -instanssia ei voitu luoda."
 
 msgid "No usable Vulkan physical devices found."
-msgstr ""
+msgstr "Käyttökelpoisia fyysisiä Vulkan-laitteita ei löytynyt."
 
 msgid "No Vulkan-capable physical devices found."
-msgstr ""
+msgstr "Vulkania tukevia fyysisiä laitteita ei löytynyt."
 
 msgid "librashader not found. Shaders will not be available."
 msgstr ""
+"librashader-kirjastoa ei löytynyt. Varjostinohjelmat eivät ole käytettävissä."
 
 msgid "Vulkan device lost."
-msgstr ""
+msgstr "Yhteys Vulkan-laitteeseen katkesi."
 
 msgid "Vulkan surface lost."
-msgstr ""
+msgstr "Vulkan-piirtopinta ei ole enää käytettävissä."
 
 msgid "GLSL Error"
 msgstr "GLSL-virhe"
@@ -4006,7 +4086,7 @@ msgid "Shader Configuration"
 msgstr "Varjostinasetukset"
 
 msgid "GPU:"
-msgstr ""
+msgstr "Grafiikkasuoritin:"
 
 msgid "Add"
 msgstr "Lisää"
@@ -4030,7 +4110,7 @@ msgid "Key bindings"
 msgstr "Pikanäppäimet"
 
 msgid "VM Manager"
-msgstr ""
+msgstr "VM-hallintaohjema"
 
 msgid "Action"
 msgstr "Toiminto"
@@ -4078,10 +4158,10 @@ msgid "Toggle mute"
 msgstr "Mykistä"
 
 msgid "Toggle on-screen display"
-msgstr ""
+msgstr "Näytä tai piilota kuvaruutuvalikko"
 
 msgid "Toggle &on-screen display"
-msgstr ""
+msgstr "Näytä tai piilota &kuvaruutuvalikko"
 
 msgid "Text files"
 msgstr "Tekstitiedostot"
@@ -4239,7 +4319,7 @@ msgid "Monitor EDID"
 msgstr "Näytön EDID"
 
 msgid "VGA Interrupt"
-msgstr ""
+msgstr "VGA-keskeytys"
 
 msgid "Export…"
 msgstr "Vie…"
@@ -4248,7 +4328,7 @@ msgid "Export EDID"
 msgstr "Vie EDID"
 
 msgid "EDID file \"%s\" is invalid."
-msgstr ""
+msgstr "EDID-tiedosto \"%s\" ei kelpaa."
 
 msgid "EDID file \"%s\" is too large."
 msgstr "EDID-tiedosto \"%s\" on liian suuri."
@@ -4269,13 +4349,13 @@ msgid "Dark"
 msgstr "Tumma"
 
 msgid "Style:"
-msgstr ""
+msgstr "Käyttöliittymän tyyli:"
 
 msgid "Windows Native"
-msgstr ""
+msgstr "Natiivi Windows"
 
 msgid "Windows Classic"
-msgstr ""
+msgstr "Klassinen Windows"
 
 msgid "Force interpretation"
 msgstr "Pakota tulkinta"
@@ -4296,10 +4376,10 @@ msgid "Fast forward"
 msgstr "Pikakelaus"
 
 msgid "&Non-maskable interrupt"
-msgstr ""
+msgstr "&NMI-keskeytys"
 
 msgid "Non-maskable interrupt"
-msgstr ""
+msgstr "NMI-keskeytys"
 
 msgid "To change the system directory, stop all running machines."
 msgstr "Järjestelmähakemiston muuttamiseksi pysäytä kaikki käynnissä olevat koneet."
@@ -4317,13 +4397,13 @@ msgid "System Default"
 msgstr "Järjestelmän oletus"
 
 msgid "Resampler:"
-msgstr ""
+msgstr "Uudelleennäytteistys:"
 
 msgid "fastest, lowest quality"
-msgstr ""
+msgstr "nopein, huonoin laatu"
 
 msgid "slowest, best quality"
-msgstr ""
+msgstr "hitain, paras laatu"
 
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Levykuvaa tai kansiota \"%s\" ei voitu avata."
@@ -4344,6 +4424,8 @@ msgstr ""
 
 msgid "Unable to load image \"%s\": %1 is missing, which is required for Aaru format image support."
 msgstr ""
+"Levykuvaa \"%s\" ei voitu ladata, koska Aaru-levykuvien käsittelyyn "
+"tarvittava %1 puuttuu."
 
 msgid "The DVD image \"%s\" has been inserted into a drive that does not support DVD media and will be ignored."
 msgstr ""
@@ -4399,13 +4481,13 @@ msgid "B4 (sideways)"
 msgstr "B4 (sivuttain)"
 
 msgid "A4 (sideways)"
-msgstr ""
+msgstr "A4 (sivuttain)"
 
 msgid "Continuous, 10 x 11 inches"
-msgstr ""
+msgstr "Jatkolomake, 10 × 11 tuumaa"
 
 msgid "Continuous, 15 x 11 inches"
-msgstr ""
+msgstr "Jatkolomake, 15 × 11 tuumaa"
 
 msgid "Quality"
 msgstr "Laatu"
@@ -4420,13 +4502,13 @@ msgid "Auto LF"
 msgstr "Automaattinen LF"
 
 msgid "Mincho font"
-msgstr ""
+msgstr "Mincho-fontti"
 
 msgid "Gothic font"
-msgstr ""
+msgstr "Gothic-fontti"
 
 msgid "ESC/P (Japanese)"
-msgstr ""
+msgstr "ESC/P (japanilainen)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Tandy PSSJ-klooni"
@@ -4504,13 +4586,13 @@ msgid "938 (Traditional Chinese)"
 msgstr "938 (perinteinen kiina)"
 
 msgid "Enable audio input (mic/line-in)"
-msgstr ""
+msgstr "Ota äänisisääntulo käyttöön (mikrofoni tai linjatulo)"
 
 msgid "Audio input device:"
-msgstr ""
+msgstr "Äänisisääntulolaite:"
 
 msgid "Audio input sample rate:"
-msgstr ""
+msgstr "Äänisisääntulon näytteenottotaajuus:"
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr ""

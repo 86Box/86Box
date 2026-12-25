@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-25 02:36+0000\n"
+"PO-Revision-Date: 2026-12-25 15:24+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -1359,7 +1359,7 @@ msgid "PC Card bridge:"
 msgstr "PC 卡桥接器:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
-msgstr "兼容 Intel 82365SL 的双插槽 PC 卡控制器，常见于笔记本电脑和 PC 卡转接卡。"
+msgstr "兼容 Intel 82365SL 的 PC 卡控制器，常见于笔记本电脑和 PC 卡转接卡。"
 
 msgid "Network:"
 msgstr "网络:"
@@ -2647,7 +2647,7 @@ msgid "Device"
 msgstr "设备"
 
 msgid "Triggers (combined)"
-msgstr ""
+msgstr "左右扳机 (合并轴)"
 
 msgid "%1 (X axis)"
 msgstr "%1 (X 轴)"
@@ -5272,10 +5272,10 @@ msgid "Card:"
 msgstr "扩展卡:"
 
 msgid "Hub 1:"
-msgstr "集线器:"
+msgstr "集线器 1:"
 
 msgid "Hub 2:"
-msgstr "集线器:"
+msgstr "集线器 2:"
 
 msgid "Mass storage:"
 msgstr "大容量存储设备:"

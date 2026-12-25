@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-25 02:36+0000\n"
+"PO-Revision-Date: 2026-12-25 15:24+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -1361,9 +1361,7 @@ msgid "PC Card bridge:"
 msgstr "PC 卡橋接器:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
-msgstr ""
-"帶有兩個插槽的英特爾 82365SL 相容 PC (PCMCIA) 卡控制器，常見於膝上型電腦及 "
-"PC 卡轉接卡。"
+msgstr "英特爾 82365SL 相容 PC (PCMCIA) 卡控制器，常見於膝上型電腦及 PC 卡轉接卡。"
 
 msgid "Network:"
 msgstr "網路:"
@@ -5272,10 +5270,10 @@ msgid "Card:"
 msgstr "介面卡:"
 
 msgid "Hub 1:"
-msgstr "集線器:"
+msgstr "集線器 1:"
 
 msgid "Hub 2:"
-msgstr "集線器:"
+msgstr "集線器 2:"
 
 msgid "Mass storage:"
 msgstr "大容量儲存裝置:"
