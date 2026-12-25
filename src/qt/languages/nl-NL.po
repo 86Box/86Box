@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-23 07:22+0000\n"
+"PO-Revision-Date: 2026-12-25 11:01+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -1387,6 +1387,8 @@ msgstr "PC Card-brug:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Intel 82365SL-compatibele PC Card-controllers, zoals die in laptops en op PC "
+"Card-adapterkaarten worden aangetroffen."
 
 msgid "Network:"
 msgstr "Netwerk:"
@@ -2690,7 +2692,7 @@ msgid "Device"
 msgstr "Apparaat"
 
 msgid "Triggers (combined)"
-msgstr ""
+msgstr "Triggers (gecombineerd)"
 
 msgid "%1 (X axis)"
 msgstr "%1 (X-as)"
