@@ -470,7 +470,26 @@ via_apollo_host_bridge_write(int func, int addr, UNUSED(int len), uint8_t val, v
 
             dev->pci_conf[0x63] = val;
             smram_disable_all();
-            if (dev->id >= VIA_691)
+            if ((dev->id == VIA_693A) || (dev->id == VIA_694))
+                /* Not the VT82C691's encoding (VT82C693A and VT82C694X datasheets,
+                   Device 0 Offset 63). */
+                switch (val & 0x03) {
+                    default:
+                    case 0x00:
+                        apollo_smram_map(dev, 1, 0x000a0000, 0x00020000, 1); /* SMM: Code DRAM, Data DRAM */
+                        apollo_smram_map(dev, 0, 0x000a0000, 0x00020000, 0); /* Non-SMM: Code PCI, Data PCI */
+                        break;
+                    case 0x02:
+                        apollo_smram_map(dev, 1, 0x000a0000, 0x00020000, 2); /* SMM: Code DRAM, Data PCI */
+                        apollo_smram_map(dev, 0, 0x000a0000, 0x00020000, 0); /* Non-SMM: Code PCI, Data PCI */
+                        break;
+                    case 0x01:
+                    case 0x03:
+                        apollo_smram_map(dev, 1, 0x000a0000, 0x00020000, 1); /* SMM: Code DRAM, Data DRAM */
+                        apollo_smram_map(dev, 0, 0x000a0000, 0x00020000, 1); /* Non-SMM: Code DRAM, Data DRAM */
+                        break;
+                }
+            else if (dev->id >= VIA_691)
                 switch (val & 0x03) {
                     default:
                     case 0x00:
