@@ -51,6 +51,8 @@ public:
     /* As many samples each way, with G.711's full scale. Waits for the far end's,
        which keeps to its own clock, but not long if there are none. */
     void exchange(const int16_t *from, int16_t *to, size_t len);
+    /* COURIER_ACCOUNT_*, at any time. */
+    int registration() const;
     /* No more of that. */
     void quit();
 

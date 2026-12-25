@@ -41,6 +41,17 @@ enum {
 #define COURIER_LAMPS_ONLINE 0x8000
 #define COURIER_LAMPS_LINK   0x10000
 
+/* And from this bit up, how its account with a SIP server is. */
+#define COURIER_LAMPS_ACCOUNT 20
+enum {
+    COURIER_ACCOUNT_NONE = 0, /* or it does not register */
+    COURIER_ACCOUNT_TRYING,
+    COURIER_ACCOUNT_REGISTERED,
+    COURIER_ACCOUNT_REFUSED,
+    COURIER_ACCOUNT_NO_ANSWER,
+    COURIER_ACCOUNT_NO_ADDRESS /* for the server's name */
+};
+
 /* The NVR file with the settings of the built-in modem on a COM port, counting
    from 1, or of the internal one for 0. */
 #define COURIER_NVR_NAME(str, port)                             \

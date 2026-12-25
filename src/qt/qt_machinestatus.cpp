@@ -618,6 +618,26 @@ struct MachineStatus::States {
         QString tip = (port == (SERIAL_MAX - 1)) ? tr("Courier modem (ISA)") : tr("Courier modem (COM%1)").arg(port + 1);
         if (!(lamps & COURIER_LAMPS_ONLINE))
             tip += QStringLiteral("\n") + ((lamps & COURIER_LAMPS_LINK) ? tr("CourierEmu is not running") : tr("The modem's ROM files are missing"));
+        else
+            switch ((lamps >> COURIER_LAMPS_ACCOUNT) & 7) {
+                case COURIER_ACCOUNT_TRYING:
+                    tip += QStringLiteral("\n") + tr("SIP: registering");
+                    break;
+                case COURIER_ACCOUNT_REGISTERED:
+                    tip += QStringLiteral("\n") + tr("SIP: registered");
+                    break;
+                case COURIER_ACCOUNT_REFUSED:
+                    tip += QStringLiteral("\n") + tr("SIP: the server refused the user name or password");
+                    break;
+                case COURIER_ACCOUNT_NO_ANSWER:
+                    tip += QStringLiteral("\n") + tr("SIP: the server does not answer");
+                    break;
+                case COURIER_ACCOUNT_NO_ADDRESS:
+                    tip += QStringLiteral("\n") + tr("SIP: there is no server of that name");
+                    break;
+                default:
+                    break;
+            }
         label->setToolTip(tip);
     }
 };

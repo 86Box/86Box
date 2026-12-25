@@ -51,6 +51,7 @@ extern "C" {
 #include <86box/plat_netsocket.h>
 #include <86box/rom.h>
 }
+#include <86box/char_courier.h>
 #include <86box/char_courier_board.h>
 #include <86box/modem/modem_softmodem.h>
 
@@ -628,13 +629,17 @@ private:
             if ((what != 'H') || (len < 4) || memcmp(data, "CL1", 3))
                 return false;
             const std::string number(data + 4, data + len);
+            bool busy = false;
             trunk.done = true;
             for (Line &other : lines) {
                 if (!other.linked || other.number.empty() || (other.number != number))
                     continue;
+                /* The one that asks, if this machine is among its own hosts. */
+                if ((other.state == Line::ASKING) && (other.dialed == number))
+                    continue;
                 if ((other.state != Line::ON_HOOK) || rung(other)) {
-                    trunk.say('B');
-                    return true;
+                    busy = true;
+                    continue;
                 }
                 trunk.done = false;
                 trunk.line = &other;
@@ -642,7 +647,7 @@ private:
                 trunk.say('R', &other.direct, 1);
                 return true;
             }
-            trunk.say('N');
+            trunk.say(busy ? 'B' : 'N');
             return true;
         }
         if (!trunk.linked) {
@@ -742,7 +747,9 @@ private:
     /* No machine has the number dialed. */
     static void not_here(Line &line)
     {
-        if (line.sip) {
+        if (line.dialed == line.number)
+            line.enter(Line::BUSY);
+        else if (line.sip) {
             line.enter(Line::SERVICE);
             line.sip->call(line.dialed);
         } else if (line.outside)
@@ -881,20 +888,24 @@ private:
             return;
         line.dialed += digit;
         line.last = line.time;
+        /* If the user left all numbers as they were, the number of this line is that
+           of another as well. */
+        bool found = false;
         for (Line &other : lines) {
-            if (other.number.empty() || (other.number != line.dialed))
+            if ((&other == &line) || other.number.empty() || (other.number != line.dialed))
                 continue;
-            if ((other.state != Line::ON_HOOK) || rung(other)) /* itself included */
-                line.enter(Line::BUSY);
-            else {
+            found = true;
+            if ((other.state == Line::ON_HOOK) && !rung(other)) {
                 line.peer  = &other;
                 other.peer = &line;
                 line.enter(Line::CALLING);
                 other.enter(Line::RINGING);
+                return;
             }
-            return;
         }
-        if (line.outside && (line.dialed == line.internet))
+        if (found)
+            line.enter(Line::BUSY);
+        else if (line.outside && (line.dialed == line.internet))
             go_outside(line);
     }
 };
@@ -943,6 +954,7 @@ struct courier_board_t {
     std::string             path; /* of the settings */
     std::vector<uint8_t>    saved;
     int                     unsaved = 0; /* ms since the settings changed */
+    bool                    lost    = false; /* they could not be written */
     std::thread             thread;
     std::mutex              mutex;
     std::condition_variable changed;
@@ -1024,11 +1036,19 @@ struct courier_board_t {
         /* The firmware writes the EEPROM a word at a time. */
         if (!now && (++unsaved < 250))
             return;
-        unsaved = 0;
-        if (FILE *fp = plat_fopen(path.c_str(), "wb")) {
-            fwrite(courier_settings(modem), 1, saved.size(), fp);
-            fclose(fp);
+        FILE *fp      = plat_fopen(path.c_str(), "wb");
+        bool  written = fp && (fwrite(courier_settings(modem), 1, saved.size(), fp) == saved.size());
+        if (fp)
+            written = !fclose(fp) && written;
+        if (!written) {
+            if (!lost)
+                pclog("Courier: the settings could not be written to %s\n", path.c_str());
+            lost    = true;
+            unsaved = -10000; /* later once more */
+            return;
         }
+        lost    = false;
+        unsaved = 0;
         std::copy_n(courier_settings(modem), saved.size(), saved.begin());
     }
 
@@ -1333,6 +1353,12 @@ courier_board_send(courier_board_t *board, const uint8_t *records, size_t len)
     std::lock_guard<std::mutex> lock(board->mutex);
 
     board->in.insert(board->in.end(), records, records + len);
+}
+
+int
+courier_board_account(const courier_board_t *board)
+{
+    return (board->line && board->line->sip) ? board->line->sip->registration() : COURIER_ACCOUNT_NONE;
 }
 
 size_t

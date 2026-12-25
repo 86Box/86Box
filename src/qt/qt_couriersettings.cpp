@@ -31,6 +31,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
+#include <QSaveFile>
 #include <QStringBuilder>
 #include <QTableWidget>
 #include <QTabWidget>
@@ -93,9 +94,9 @@ CourierSettings::load(int port)
 bool
 CourierSettings::save(int port, const QByteArray &image)
 {
-    QFile file(fileName(port));
+    QSaveFile file(fileName(port));
 
-    return file.open(QIODevice::WriteOnly) && (file.write(image) == image.size());
+    return file.open(QIODevice::WriteOnly) && (file.write(image) == image.size()) && file.commit();
 }
 
 int

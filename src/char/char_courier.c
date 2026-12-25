@@ -111,6 +111,7 @@ typedef struct {
     /* A modem run here has the first two of these, the other the rest. */
     courier_board_t *board;
     pc_timer_t       timer;
+    int              account; /* as the lamps show it */
 
     char     host[256];
     int      tcp_port;
@@ -343,6 +344,14 @@ courier_poll(char_courier_t *dev)
 {
     uint8_t buf[8192];
 
+    if (dev->board != NULL) {
+        const int account = courier_board_account(dev->board);
+        if (account != dev->account) {
+            lamps_set(dev, 7 << COURIER_LAMPS_ACCOUNT, 0);
+            lamps_set(dev, account << COURIER_LAMPS_ACCOUNT, 1);
+            dev->account = account;
+        }
+    }
     courier_poll_connect(dev);
     courier_flush(dev);
     if (dev->state != COURIER_CONNECTED)

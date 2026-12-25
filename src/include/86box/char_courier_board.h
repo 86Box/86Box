@@ -65,6 +65,9 @@ extern void             courier_board_close(courier_board_t *board);
    has a thread of its own, is too far behind. */
 extern void courier_board_tick(courier_board_t *board);
 
+/* How its account with the SIP server is, COURIER_ACCOUNT_* of char_courier.h. */
+extern int courier_board_account(const courier_board_t *board);
+
 /* The records of char_courier.c, in whole pairs. */
 extern void   courier_board_send(courier_board_t *board, const uint8_t *records, size_t len);
 extern size_t courier_board_receive(courier_board_t *board, uint8_t *records, size_t len);

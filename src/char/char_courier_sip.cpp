@@ -51,6 +51,7 @@
 extern "C" {
 #include <86box/86box.h>
 }
+#include <86box/char_courier.h>
 #include <86box/modem/modem_crypto.h>
 
 #include "char_courier_sip.hpp"
@@ -430,7 +431,9 @@ struct SipLine::Work {
     Dialog      registration;
     bool        registered = false;
     bool        complained = false;
+    bool        unreached  = false; /* so the way to the server may be another one now */
     Time        renew;
+    std::atomic<int> standing { COURIER_ACCOUNT_NONE };
     unsigned    expires = 300;
     Time        rang;
 
@@ -503,6 +506,18 @@ struct SipLine::Work {
         here                      = own + ":" + std::to_string(ntohs(address.sin_port));
         media_port                = ntohs(own_address(rtp).sin_port);
         return true;
+    }
+
+    /* Whether this computer has another address now, as after a change of network. */
+    bool moved() const
+    {
+        SOCKET probe = open_socket(0);
+        bool   is    = false;
+
+        if ((probe != NONE) && (connect(probe, reinterpret_cast<const sockaddr *>(&server), sizeof(server)) == 0))
+            is = text(own_address(probe).sin_addr) != own;
+        close_socket(probe);
+        return is;
     }
 
     /* Requests. */
@@ -838,6 +853,7 @@ struct SipLine::Work {
                 pclog("Courier: SIP registered\n");
             registered = true;
             complained = false;
+            standing   = COURIER_ACCOUNT_REGISTERED;
             renew      = Clock::now() + std::chrono::seconds(std::clamp(lifetime, 20u, 3600u) * 4 / 5);
             return;
         }
@@ -845,6 +861,7 @@ struct SipLine::Work {
             pclog("Courier: SIP registration refused, %d\n", m.status);
         complained = true;
         registered = false;
+        standing   = COURIER_ACCOUNT_REFUSED;
         renew      = Clock::now() + std::chrono::seconds(60);
     }
 
@@ -1101,8 +1118,9 @@ struct SipLine::Work {
                 registration.waiting = false;
                 if (!complained)
                     pclog("Courier: no answer from the SIP server\n");
-                complained = true;
+                complained = unreached = true;
                 registered = false;
+                standing   = COURIER_ACCOUNT_NO_ANSWER;
                 renew      = now + std::chrono::seconds(30);
             }
             if (!registration.waiting && (now >= renew)) {
@@ -1153,23 +1171,46 @@ struct SipLine::Work {
         registration.id     = token();
         registration.local  = identity() + ";tag=" + tag;
         registration.remote = identity();
+        if (!account.user.empty())
+            standing = COURIER_ACCOUNT_TRYING;
+        do {
+            find_server();
+            serve();
+        } while (!stop);
+    }
+
+    void find_server()
+    {
         while (!stop) {
             sockaddr_in address {};
             if (resolve(host, port, address)) {
                 std::lock_guard<std::mutex> lock(mutex);
                 server = address;
-                if (connect_server())
+                if (connect_server()) {
+                    if (standing == COURIER_ACCOUNT_NO_ADDRESS)
+                        standing = COURIER_ACCOUNT_TRYING;
                     break;
+                }
                 close_socket(sip);
                 close_socket(rtp);
-            } else if (!complained) {
+            } else {
+                if (!complained)
+                    pclog("Courier: no address for the SIP server\n");
                 complained = true;
-                pclog("Courier: no address for the SIP server\n");
+                if (!account.user.empty())
+                    standing = COURIER_ACCOUNT_NO_ADDRESS;
             }
             for (int i = 0; (i < 300) && !stop; i++)
                 std::this_thread::sleep_for(Ms(100));
         }
-        Time last = Clock::now();
+    }
+
+    /* Until it is stopped, or the server has to be found again. */
+    void serve()
+    {
+        Time last  = Clock::now();
+        Time check = last + std::chrono::seconds(10);
+
         while (sip != NONE) {
             bool busy;
             {
@@ -1190,6 +1231,21 @@ struct SipLine::Work {
                         break;
                 } else
                     last = now;
+                if (!stop && calls.empty() && (now >= check)) {
+                    check = now + std::chrono::seconds(10);
+                    if (moved()) {
+                        pclog("Courier: this computer's address has changed\n");
+                        registration.waiting = registered = false;
+                        renew                = now;
+                        unreached            = true;
+                    }
+                    if (unreached) {
+                        unreached = false;
+                        close_socket(sip); /* no call from here can begin on it */
+                        close_socket(rtp);
+                        break;
+                    }
+                }
                 timers(now);
                 send_sound(now);
                 busy = stop || (current != nullptr);
@@ -1218,6 +1274,12 @@ SipLine::~SipLine()
 {
     quit();
     work->thread.join();
+}
+
+int
+SipLine::registration() const
+{
+    return work->standing;
 }
 
 void
