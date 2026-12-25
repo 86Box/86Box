@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Replay the five CT1748 physical-capture fixtures through a native executor.
+"""Replay CT1748 physical-capture fixtures through a native executor.
 
 Usage: python test_ct1748_c_core.py LIBRARY [FIXTURE ...]
 
 LIBRARY is a DLL/so exposing the ct1748_exec_* C API. With no FIXTURE arguments,
-the five fixed CT3990 reference fixtures are read from the fixtures directory.
+the fixed CT3990 reference fixtures are read from the fixtures directory.
 A FIXTURE may be a path or a filename in that directory. Each case builds its
 encoded bytes using the measured input-wire permutation, checks the declared
 checksum, and then replays the original words and observed host traffic through
@@ -44,6 +44,7 @@ DEFAULT_FIXTURES = (
     "ct3990-csp-interrupt-reference.json",
     "ct3990-csp-output-interrupt-reference.json",
     "ct3990-csp-output-multiplier-reference.json",
+    "ct3990-csp-mask-order-reference.json",
 )
 
 
@@ -375,7 +376,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("library", type=Path, help="path to the native executor DLL/so")
     parser.add_argument("fixtures", nargs="*",
-                        help="fixture path/filename; default: the five CT3990 references")
+                        help="fixture path/filename; default: the fixed CT3990 references")
     args = parser.parse_args(argv)
 
     library = args.library

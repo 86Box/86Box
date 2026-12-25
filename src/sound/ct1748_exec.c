@@ -678,6 +678,7 @@ exec_step(ct1748_exec_t *cpu)
             FAIL("pending-read unmasking is not modeled");
         cpu->irq_mask = updated;
         cpu->irq_mask_known |= mask;
+        cpu->irq_enabled = 0;
     } else if (word == 0x68830000u) {
         if (cpu->masked_command ||
             (cpu->masked_read && (cpu->irq_mask & 0x80u) != 0u))

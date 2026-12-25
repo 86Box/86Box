@@ -41,7 +41,7 @@ class DiagnosticSubsetTests(unittest.TestCase):
     def test_native_captures(self):
         for name in ('ct3990-csp-isa-reference.json', 'ct3990-csp-multiplier-reference.json',
                      'ct3990-csp-interrupt-reference.json', 'ct3990-csp-output-interrupt-reference.json',
-                     'ct3990-csp-output-multiplier-reference.json'):
+                     'ct3990-csp-output-multiplier-reference.json', 'ct3990-csp-mask-order-reference.json'):
             with self.subTest(fixture=name):
                 compared = subset.compare_reference(FIXTURES / name)
                 self.assertTrue(compared)

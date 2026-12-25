@@ -436,6 +436,7 @@ class ObservedSubset:
                 self.fail(word, 'pending-read unmasking is not modeled')
             self.irq_mask = updated
             self.irq_mask_known |= mask
+            self.irq_enabled = False
         elif word == 0x68830000:
             if self.masked_command or (self.masked_read and self.irq_mask & 0x80):
                 self.fail(word, 'pending-event unmasking is not modeled')

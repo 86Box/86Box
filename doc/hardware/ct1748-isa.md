@@ -256,6 +256,19 @@ The observed global status bit remains set during the sampled mailbox ISR.
 Pending-event unmasking, nesting and peripheral interrupt delivery are still
 not modeled.
 
+Eight further CT3990 programs measured source-mask writes on 2026-12-25.
+Writing 688Exxxxh clears the global interrupt-enable flag, including a write
+with a zero field mask. Same-value, partial-mask and zero-mask writes inside
+vector 4 leave the counter at its first increment. Writing 68830000h after
+the mask update restores successive command delivery. Reversing those two
+instructions leaves delivery disabled. Legacy status bit 0 reads zero after
+the mask update and one after the subsequent enable. No data RAM is written
+by these programs. Their uploaded code was read back before execution, and
+the full program RAM window was restored and verified afterward.
+
+The [mask-order fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-mask-order-reference.json)
+preserves those programs, the raw-capture hashes and their observations.
+
 Numeric bit 0 in 6821xxxxh controls multiplier input loading during the
 measured interrupt. With D9h and M=N=4000h, the ISR loads M=2002h and
 N=3004h and produces 0C01h. D8h suppresses these loads and retains 2000h,
