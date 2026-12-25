@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-25 10:15+0000\n"
-"Last-Translator: lcpmd <141961472+lcpmd@users.noreply.github.com>\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -5179,10 +5179,10 @@ msgid "PPP Multilink Group (same on each link)"
 msgstr "Группа объединения каналов PPP (одинаковая для всех каналов)"
 
 msgid "PPP Primary DNS Server"
-msgstr "Основной DNS-сервер PPP"
+msgstr "Первичный DNS-сервер PPP"
 
 msgid "PPP Secondary DNS Server"
-msgstr "Дополнительный DNS-сервер PPP"
+msgstr "Вторичный DNS-сервер PPP"
 
 msgid "CCP Directional Negotiation"
 msgstr ""
@@ -5392,7 +5392,7 @@ msgstr ""
 "производительность."
 
 msgid "Track FPU instruction and data pointers"
-msgstr "Отслеживать инструкции FPU и указатели данных"
+msgstr "Отслеживать указатели инструкций и данных FPU"
 
 msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
 msgstr ""
