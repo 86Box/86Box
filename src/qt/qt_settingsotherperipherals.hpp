@@ -33,6 +33,9 @@ public:
     void restore();
     void save(int soft);
 
+signals:
+    void usbBusChanged(int machineId); /* from the PCMCIA tab */
+
 public slots:
     void onCurrentMachineChanged(int machineId);
 

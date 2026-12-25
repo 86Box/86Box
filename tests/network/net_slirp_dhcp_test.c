@@ -269,6 +269,102 @@ test_capacity_and_malformed_options(void)
     assert(memcmp(frame, copy, sizeof(frame)) == 0);
 }
 
+static size_t
+make_client_request(uint8_t *frame, bool udp_checksum, const char *id, uint8_t id_length)
+{
+    static const uint8_t mac[6] = { 0x00, 0x0C, 0x87, 0xAD, 0x51, 0xAC };
+    uint8_t             *ip     = frame + ETHERNET_HEADER_LENGTH;
+    uint8_t             *udp    = ip + IPV4_HEADER_LENGTH;
+    uint8_t             *bootp  = udp + UDP_HEADER_LENGTH;
+    size_t               length = make_bootp_request(frame, 300, false);
+
+    memcpy(frame + 6, mac, 6);
+    memcpy(bootp + 28, mac, 6);
+    memcpy(bootp + 236, "\x63\x82\x53\x63\x35\x01\x01\x3D", 8);
+    bootp[244] = id_length;
+    memcpy(bootp + 245, id, id_length);
+    bootp[245 + id_length] = 255;
+    if (udp_checksum)
+        put_be16(udp + 6, checksum(pseudo_header_sum(ip, 308), udp, 308));
+    return length;
+}
+
+static void
+test_ras_clients_get_aliases(bool udp_checksum)
+{
+    uint8_t  frame[512];
+    uint8_t  original[512];
+    uint8_t  alias[3][6];
+    uint8_t  mac[6];
+    uint8_t *ip    = frame + ETHERNET_HEADER_LENGTH;
+    uint8_t *udp   = ip + IPV4_HEADER_LENGTH;
+    uint8_t *bootp = udp + UDP_HEADER_LENGTH;
+    size_t   length;
+
+    /* As sent by Windows XP for its first two addresses, then the first one again. */
+    for (int i = 0; i < 3; i++) {
+        char id[] = "\x01RAS \x00\x0C\x87\xAD\x51\xAC\x00\x00\x00\x00\x00";
+
+        id[13] = (char) (i & 1);
+        length = make_client_request(frame, udp_checksum, id, 17);
+        memcpy(original, frame, sizeof(frame));
+        assert(net_slirp_dhcp_alias_ras_client(frame, length, alias[i], mac));
+        assert(!memcmp(mac, "\x00\x0C\x87\xAD\x51\xAC", 6));
+        assert(!memcmp(bootp + 28, alias[i], 6));
+        assert((alias[i][0] & 3) == 2);
+        assert(checksum(0, ip, IPV4_HEADER_LENGTH) == 0);
+        assert(udp_checksum ? (checksum(pseudo_header_sum(ip, 308), udp, 308) == 0) : (get_be16(udp + 6) == 0));
+
+        /* Nothing but the hardware address and checksum changes. */
+        memcpy(bootp + 28, mac, 6);
+        memcpy(udp + 6, original + ETHERNET_HEADER_LENGTH + IPV4_HEADER_LENGTH + 6, 2);
+        assert(!memcmp(frame, original, sizeof(frame)));
+    }
+    assert(memcmp(alias[0], alias[1], 6));
+    assert(!memcmp(alias[0], alias[2], 6));
+
+    /* The reply goes back with the real address. */
+    length = make_reply(frame, 2, 2, udp_checksum, 0);
+    memcpy(bootp + 28, alias[0], 6);
+    memset(frame, 0xFF, 6);
+    if (udp_checksum) {
+        put_be16(udp + 6, 0);
+        put_be16(udp + 6, checksum(pseudo_header_sum(ip, get_be16(udp + 4)), udp, get_be16(udp + 4)));
+    }
+    assert(!net_slirp_dhcp_restore_ras_client(frame, length, alias[1], mac));
+    assert(net_slirp_dhcp_restore_ras_client(frame, length, alias[0], mac));
+    assert(!memcmp(bootp + 28, mac, 6) && frame[0] == 0xFF);
+    if (udp_checksum)
+        assert(checksum(pseudo_header_sum(ip, get_be16(udp + 4)), udp, get_be16(udp + 4)) == 0);
+
+    /* So does anything else sent to the alias. */
+    memset(frame, 0, sizeof(frame));
+    memcpy(frame, alias[1], 6);
+    assert(net_slirp_dhcp_restore_ras_client(frame, 60, alias[1], mac));
+    assert(!memcmp(frame, mac, 6));
+}
+
+static void
+test_other_clients_have_no_alias(void)
+{
+    uint8_t frame[512];
+    uint8_t copy[512];
+    uint8_t alias[6];
+    uint8_t mac[6];
+    size_t  length = make_client_request(frame, true, "\x01\x00\x0C\x87\xAD\x51\xAC", 7);
+
+    memcpy(copy, frame, sizeof(frame));
+    assert(!net_slirp_dhcp_alias_ras_client(frame, length, alias, mac));
+    for (size_t i = 0; i < length; i++)
+        assert(!net_slirp_dhcp_alias_ras_client(frame, i, alias, mac));
+    assert(!memcmp(frame, copy, sizeof(frame)));
+
+    /* An identifier that runs past the end. */
+    length = make_client_request(frame, false, "\x01RAS ", 5);
+    frame[ETHERNET_HEADER_LENGTH + IPV4_HEADER_LENGTH + UDP_HEADER_LENGTH + 244] = 200;
+    assert(!net_slirp_dhcp_alias_ras_client(frame, length, alias, mac));
+}
+
 int
 main(void)
 {
@@ -280,5 +376,8 @@ main(void)
     test_adds_only_missing_option();
     test_bootp_requests_are_forwarded_as_dhcp_discover();
     test_capacity_and_malformed_options();
+    test_ras_clients_get_aliases(false);
+    test_ras_clients_get_aliases(true);
+    test_other_clients_have_no_alias();
     return 0;
 }

@@ -46,7 +46,9 @@
  * them together (exca_irq_refresh()).
  *
  * Index 0x00-0x3F is socket A, 0x40-0x7F socket B; there is no socket C or D,
- * and those indexes read 0xFF, which is how the drivers tell.
+ * and those indexes read 0xFF, which is how the drivers tell.  A machine with
+ * two controllers (a ThinkPad 380D in its port replicator) numbers the second
+ * one's sockets C and D: its socket A is the machine's socket C.
  *
  * Cards are hot-pluggable (the PC Card status bar icon, pcmcia.c): a request
  * from the UI thread is carried out by the controller's poll on the
@@ -87,10 +89,18 @@
 
 #define POLL_US      10000.0   /* hot-plug requests, every 10 ms */
 
-/* One controller per machine; the cards in its sockets, whether the
+#if (PCMCIA_SOCKETS % EXCA_SOCKETS) != 0
+#    error "the machine's sockets come two to a controller"
+#endif
+
+/* The machine's sockets: the controller that has each, two to a controller
+   in the order they are made, and the cards in them, whether their
    controller exists yet or not. */
-static exca_t         *exca_inst;
-static const pccard_t *exca_fitted[EXCA_SOCKETS];
+static exca_t         *exca_owner[PCMCIA_SOCKETS];
+static const pccard_t *exca_fitted[PCMCIA_SOCKETS];
+
+/* Socket s's letter, as the machine names it. */
+#define SOCK_LETTER(dev, s) ('A' + (((dev)->first < 0) ? 0 : (dev)->first) + (s))
 
 #ifdef ENABLE_PCIC_LOG
 int pcic_do_log = ENABLE_PCIC_LOG;
@@ -199,7 +209,7 @@ exca_card_power_update(exca_t *dev, int s)
                          (dev->reg[s][EXCA_INTCTL] & EXCA_INTCTL_NRESET);
 
     if (live != sock->live) {
-        pcic_log("PCIC: socket %c card %s\n", 'A' + s, live ? "live" : "off / in reset");
+        pcic_log("PCIC: socket %c card %s\n", SOCK_LETTER(dev, s), live ? "live" : "off / in reset");
         sock->live = live;
         if (sock->card && sock->card->reset)
             sock->card->reset(sock->card->priv);
@@ -296,7 +306,7 @@ exca_io_remap(exca_t *dev, int s, int w)
         sock->io_len[w]  = stop - start + 1;
         io_sethandler(sock->io_base[w], sock->io_len[w],
                       exca_io_readb, exca_io_readw, NULL, exca_io_writeb, exca_io_writew, NULL, &sock->io_win[w]);
-        pcic_log("PCIC: socket %c I/O window %d = %04X-%04X\n", 'A' + s, w, start, stop);
+        pcic_log("PCIC: socket %c I/O window %d = %04X-%04X\n", SOCK_LETTER(dev, s), w, start, stop);
     }
 }
 
@@ -404,13 +414,13 @@ exca_mem_remap(exca_t *dev, int s, int w)
     uint32_t       start = (r[0] | ((r[1] & 0x0f) << 8)) << 12;
     uint32_t       stop  = ((r[2] | ((r[3] & 0x0f) << 8)) << 12) | 0xfff;
 
-    if (dev->chip->flags & EXCA_MEM_UPPER) {
+    if (dev->chip->flags & (EXCA_MEM_UPPER | EXCA_MEM_PAGE_REG)) {
         start |= (uint32_t) sock->mem_upper[w] << 24;
         stop |= (uint32_t) sock->mem_upper[w] << 24;
     }
     if (sock->card && dev->mem_on && (dev->reg[s][EXCA_WINEN] & (1 << w)) && (stop > start)) {
         mem_mapping_set_addr(&sock->mem[w], start, stop - start + 1);
-        pcic_log("PCIC: socket %c memory window %d = %08X-%08X, %s memory\n", 'A' + s, w, start, stop,
+        pcic_log("PCIC: socket %c memory window %d = %08X-%08X, %s memory\n", SOCK_LETTER(dev, s), w, start, stop,
                  (r[5] & 0x40) ? "attribute" : "common");
     } else
         mem_mapping_disable(&sock->mem[w]);
@@ -438,7 +448,7 @@ exca_set_decode(exca_t *dev, int io_on, int mem_on)
 
 /* --- Registers ------------------------------------------------------------ */
 
-static uint8_t
+uint8_t
 exca_reg_read(exca_t *dev, int s, int r)
 {
     const exca_socket_t *sock = &dev->sock[s];
@@ -453,7 +463,7 @@ exca_reg_read(exca_t *dev, int s, int r)
 
     switch (r) {
         case EXCA_IDENT:
-            return dev->chip->ident;
+            return (dev->chip->flags & EXCA_IDENT_RW) ? dev->reg[s][r] : dev->chip->ident;
 
         case EXCA_STATUS:
             /* No card: both card-detect bits clear, no power, not ready. */
@@ -474,6 +484,8 @@ exca_reg_read(exca_t *dev, int s, int r)
             return ret;
 
         case EXCA_CHIP_INFO:
+            if (dev->chip->flags & EXCA_NO_INFO)
+                return dev->reg[s][r];
             ret = (dev->info_toggle ? 0x00 : 0xc0) | dev->chip->chip_info;
             dev->info_toggle ^= 1;
             return ret;
@@ -488,7 +500,7 @@ exca_reg_read(exca_t *dev, int s, int r)
     }
 }
 
-static void
+void
 exca_reg_write(exca_t *dev, int s, int r, uint8_t val)
 {
     if (dev->chip->reg_write)
@@ -496,8 +508,23 @@ exca_reg_write(exca_t *dev, int s, int r, uint8_t val)
 
     switch (r) {
         case EXCA_IDENT:
+            if (dev->chip->flags & EXCA_IDENT_RW)
+                dev->reg[s][r] = val;
+            break;
+
         case EXCA_STATUS:
         case EXCA_CSC:
+            break;
+
+        case EXCA_MEM_PAGE:
+            /* One page byte, A31-A24, for all of the socket's memory windows.
+               On a chip without it, a plain register (Cirrus: Recovery Timing 0). */
+            dev->reg[s][r] = val;
+            if (dev->chip->flags & EXCA_MEM_PAGE_REG) {
+                for (int w = 0; w < EXCA_MEMWIN; w++)
+                    dev->sock[s].mem_upper[w] = val;
+                exca_remap_all(dev, s);
+            }
             break;
 
         case EXCA_CHIP_INFO:
@@ -518,21 +545,21 @@ exca_reg_write(exca_t *dev, int s, int r, uint8_t val)
                 val &= ~MISC1_SW_IRQ;
                 dev->reg[s][EXCA_CSC] |= EXCA_CSC_DETECT;
                 dev->sock[s].sw_irq = 1;
-                pcic_log("PCIC: socket %c software interrupt on IRQ %d\n", 'A' + s, dev->reg[s][EXCA_CSCINT] >> 4);
+                pcic_log("PCIC: socket %c software interrupt on IRQ %d\n", SOCK_LETTER(dev, s), dev->reg[s][EXCA_CSCINT] >> 4);
             }
             dev->reg[s][r] = val;
             exca_irq_refresh(dev);
             break;
 
         case EXCA_CSCINT:
-            pcic_log("PCIC: socket %c status change IRQ %d, events %X\n", 'A' + s, val >> 4, val & EXCA_CSC_EVENTS);
+            pcic_log("PCIC: socket %c status change IRQ %d, events %X\n", SOCK_LETTER(dev, s), val >> 4, val & EXCA_CSC_EVENTS);
             dev->reg[s][r] = val;
             exca_irq_refresh(dev);
             break;
 
         case EXCA_POWER:
         case EXCA_INTCTL:
-            pcic_log("PCIC: socket %c %s = %02X\n", 'A' + s, (r == EXCA_POWER) ? "power" : "interrupt control", val);
+            pcic_log("PCIC: socket %c %s = %02X\n", SOCK_LETTER(dev, s), (r == EXCA_POWER) ? "power" : "interrupt control", val);
             dev->reg[s][r] = val;
             exca_card_power_update(dev, s);
             break;
@@ -581,11 +608,11 @@ static void
 exca_socket_set(exca_t *dev, int s)
 {
     exca_socket_t  *sock = &dev->sock[s];
-    const pccard_t *card = exca_fitted[s];
+    const pccard_t *card = exca_fitted[dev->first + s];
 
     if (sock->card == card)
         return;
-    pcic_log("PCIC: socket %c %s\n", 'A' + s, card ? "card inserted" : "card removed");
+    pcic_log("PCIC: socket %c %s\n", SOCK_LETTER(dev, s), card ? "card inserted" : "card removed");
     if (sock->live && sock->card && sock->card->reset)
         sock->card->reset(sock->card->priv);   /* power gone from the old one */
     sock->card = card;
@@ -599,31 +626,47 @@ exca_socket_set(exca_t *dev, int s)
         exca_status_change(dev, s, EXCA_CSC_DETECT);
 }
 
+exca_t *
+exca_socket_owner(int socket, int *s)
+{
+    exca_t *dev;
+
+    if ((socket < 0) || (socket >= PCMCIA_SOCKETS) || !(dev = exca_owner[socket]))
+        return NULL;
+    if (s)
+        *s = socket - dev->first;
+    return dev;
+}
+
 void
 pcmcia_insert(int socket, const pccard_t *card)
 {
-    if ((socket < 0) || (socket >= EXCA_SOCKETS))
+    exca_t *dev;
+    int     s;
+
+    if ((socket < 0) || (socket >= PCMCIA_SOCKETS))
         return;
     exca_fitted[socket] = card;
-    if (exca_inst)
-        exca_socket_set(exca_inst, socket);
+    if ((dev = exca_socket_owner(socket, &s)))
+        exca_socket_set(dev, s);
 }
 
 void
 pcmcia_card_irq(int socket, int level)
 {
-    exca_t *dev = exca_inst;
+    int     s;
+    exca_t *dev = exca_socket_owner(socket, &s);
 
-    if (!dev || (socket < 0) || (socket >= EXCA_SOCKETS))
+    if (!dev)
         return;
-    dev->sock[socket].ireq = !!level;
+    dev->sock[s].ireq = !!level;
     exca_irq_refresh(dev);
 }
 
 const char *
 pcmcia_socket_card_name(int socket)
 {
-    if ((socket < 0) || (socket >= EXCA_SOCKETS) || !exca_fitted[socket])
+    if ((socket < 0) || (socket >= PCMCIA_SOCKETS) || !exca_fitted[socket])
         return NULL;
     return exca_fitted[socket]->name ? exca_fitted[socket]->name : "PC Card";
 }
@@ -631,7 +674,21 @@ pcmcia_socket_card_name(int socket)
 int
 pcmcia_controller_present(void)
 {
-    return exca_inst != NULL;
+    for (int i = 0; i < PCMCIA_SOCKETS; i++)
+        if (exca_owner[i])
+            return 1;
+    return 0;
+}
+
+int
+pcmcia_socket_count(void)
+{
+    int n = EXCA_SOCKETS;
+
+    for (int i = 0; i < PCMCIA_SOCKETS; i++)
+        if (exca_owner[i])
+            n = (i + 1 > n) ? i + 1 : n;
+    return n;
 }
 
 /* --- The controller ------------------------------------------------------- */
@@ -644,7 +701,15 @@ exca_poll(void *priv)
 
     timer_on_auto(&dev->poll_timer, POLL_US);
     dev->running = 1;
-    pcmcia_slots_poll();
+    /* One poll for all the sockets: the first controller's.  A second one
+       would halve the time a socket is seen empty between two cards. */
+    for (int i = 0; i < PCMCIA_SOCKETS; i++) {
+        if (exca_owner[i]) {
+            if (exca_owner[i] == dev)
+                pcmcia_slots_poll();
+            break;
+        }
+    }
 }
 
 void
@@ -654,6 +719,10 @@ exca_reset(exca_t *dev)
     memset(dev->ext, 0, sizeof(dev->ext));
     dev->index       = 0;
     dev->info_toggle = 0;
+    if (dev->chip->flags & EXCA_IDENT_RW) {
+        for (int s = 0; s < EXCA_SOCKETS; s++)
+            dev->reg[s][EXCA_IDENT] = dev->chip->ident;
+    }
 
     /* Power off, RESET asserted, every window closed, nothing pending. */
     for (int s = 0; s < EXCA_SOCKETS; s++) {
@@ -674,9 +743,22 @@ exca_init(exca_t *dev, const exca_chip_t *chip, void *host)
     dev->io_on  = 1;
     dev->mem_on = 1;
 
+    /* The next two of the machine's sockets. */
+    dev->first = -1;
+    for (int i = 0; i + EXCA_SOCKETS <= PCMCIA_SOCKETS; i += EXCA_SOCKETS) {
+        if (!exca_owner[i]) {
+            dev->first = i;
+            for (int s = 0; s < EXCA_SOCKETS; s++)
+                exca_owner[i + s] = dev;
+            break;
+        }
+    }
+    if (dev->first < 0)
+        pclog("PCIC: %s: no sockets left, its own stay empty\n", chip->name);
+
     for (int s = 0; s < EXCA_SOCKETS; s++) {
         /* A card fitted at power-on is simply there: no change to report. */
-        dev->sock[s].card = exca_fitted[s];
+        dev->sock[s].card = (dev->first < 0) ? NULL : exca_fitted[dev->first + s];
         for (int w = 0; w < EXCA_IOWIN; w++)
             dev->sock[s].io_win[w] = (exca_win_t) { .dev = dev, .socket = s, .win = w };
         for (int w = 0; w < EXCA_MEMWIN; w++) {
@@ -694,7 +776,6 @@ exca_init(exca_t *dev, const exca_chip_t *chip, void *host)
 
     timer_add(&dev->poll_timer, exca_poll, dev, 1);
     timer_on_auto(&dev->poll_timer, POLL_US);
-    exca_inst = dev;
 }
 
 void
@@ -709,6 +790,7 @@ exca_close(exca_t *dev)
         exca_remap_all(dev, s);
     }
     exca_irq_refresh(dev);   /* every line down */
-    if (exca_inst == dev)
-        exca_inst = NULL;
+    for (int i = 0; i < PCMCIA_SOCKETS; i++)
+        if (exca_owner[i] == dev)
+            exca_owner[i] = NULL;
 }

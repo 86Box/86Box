@@ -7,6 +7,11 @@
 extern "C" {
 #endif
 
+/* Pick the OpenGL ES library. Call before initializing SDL. */
+void sdl_shader_set_hints(void);
+/* Request an OpenGL ES 2.0 context. Call after initializing SDL, but before
+   creating the window: SDL sets the window up for the requested context. */
+void sdl_shader_set_attributes(void);
 int  sdl_shader_init(SDL_Window *win, const char *shader_path);
 int  sdl_shader_init_passthrough(SDL_Window *win);
 void sdl_shader_blit(SDL_Window *win, const void *pixels,

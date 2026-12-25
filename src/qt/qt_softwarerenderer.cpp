@@ -17,10 +17,8 @@
  *          Copyright 2021-2022 Teemu Korhonen
  */
 #include "qt_softwarerenderer.hpp"
-#include <QApplication>
 #include <QPainter>
 #include <QResizeEvent>
-#include <QScreen>
 #include <QThread>
 #include <QTimer>
 #include <algorithm>
@@ -33,6 +31,7 @@ extern "C" {
 #include <86box/path.h>
 #include <86box/plat.h>
 #include <86box/video.h>
+#include <86box/video_record.h>
 }
 
 SoftwareRenderer::SoftwareRenderer(QWidget *parent, monitor_t *monitor)
@@ -134,7 +133,8 @@ SoftwareRenderer::onBlit(int buf_idx, int x, int y, int w, int h)
     QRect origSource = wsource;
     int   prev_image = cur_image;
 
-    cur_image = buf_idx;
+    cur_image  = buf_idx;
+    draw_stamp = buf_stamp[buf_idx];
     wsource.setRect(x, y, w, h);
 
     /* Only repaint the rows that changed since the last frame, which the other
@@ -172,10 +172,11 @@ SoftwareRenderer::onBlit(int buf_idx, int x, int y, int w, int h)
         int dtop    = dest.y() + ((top * dest.height()) / h) - 1;
         int dbottom = dest.y() + (((bottom * dest.height()) + h - 1) / h) + 1;
         scaleFrame(QRegion(dest.x(), dtop, dest.width(), dbottom - dtop), false);
-    }
+    } else if (video_record_wants_output(r_monitor) == 2)
+        recordFront(currentLayout());
 
     if (r_monitor->mon_screenshots || r_monitor->mon_screenshots_clipboard)
-        QMetaObject::invokeMethod(this, [this, x, y, w, h] { takeScreenshots(x, y, w, h); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, &SoftwareRenderer::takeScreenshots, Qt::QueuedConnection);
 }
 
 void
@@ -195,6 +196,8 @@ SoftwareRenderer::scaleFrame(const QRegion &dirty, bool full)
     const int     back    = (frontBuffer() == 0) ? 1 : 0;
     const QRegion painted = paintBuffer(back, l, dirty, full, relayout);
     presentBuffer(back, painted);
+    if (video_record_wants_output(r_monitor))
+        recordFront(l);
 
     const QRect r     = painted.boundingRect();
     const qreal ratio = l.ratio;
@@ -248,6 +251,21 @@ SoftwareRenderer::presentBuffer(int back, const QRegion &painted)
     stale[back ^ 1] |= painted;
 }
 
+/* On the worker thread, which only writes to the other buffer. */
+void
+SoftwareRenderer::recordFront(const Layout &l)
+{
+    const int shown = frontBuffer();
+    if (shown == -1)
+        return;
+
+    const QImage &img  = scaled[shown];
+    const QRect   rect = l.dest.intersected(img.rect());
+    if ((img.size() != l.size) || rect.isEmpty())
+        return;
+    recordOutput(img.constScanLine(rect.y()) + (rect.x() * 4), rect.width(), rect.height(), img.bytesPerLine());
+}
+
 SoftwareRenderer::Layout
 SoftwareRenderer::currentLayout()
 {
@@ -263,8 +281,19 @@ SoftwareRenderer::frontBuffer()
 }
 
 void
-SoftwareRenderer::takeScreenshots(int x, int y, int w, int h)
+SoftwareRenderer::takeScreenshots()
 {
+    if (!r_monitor->mon_screenshots && !r_monitor->mon_screenshots_clipboard)
+        return;
+
+    /* Render directly at device resolution. In an unscaled window the
+       picture can be a pixel or two smaller than the rounded widget. */
+    QImage image(unscaled ? destination.size() : output_size, QImage::Format_RGB32);
+    image.setDevicePixelRatio(pixelRatio);
+    image.fill(Qt::black);
+    RendererCommon::parentWidget->render(&image);
+    image.setDevicePixelRatio(1.0);
+
     if (r_monitor->mon_screenshots) {
         char path[1024];
         char fn[256];
@@ -284,30 +313,10 @@ SoftwareRenderer::takeScreenshots(int x, int y, int w, int h)
         plat_tempfile(fn, NULL, (char *) ".png");
         strcat(path, fn);
 
-        qreal win_scale = util::screenOfWidget(this)->devicePixelRatio();
-        QSize qs = RendererCommon::parentWidget->size();
-        QPixmap pixmap(RendererCommon::parentWidget->size());
-        RendererCommon::parentWidget->render(&pixmap);
-        QImage image;
-        if (win_scale == 1.0)
-            image = pixmap.toImage();
-        else
-            image = pixmap.toImage().scaled(qs * win_scale, Qt::IgnoreAspectRatio,
-                                            Qt::SmoothTransformation);
         image.save(path, "png");
         r_monitor->mon_screenshots--;
     }
     if (r_monitor->mon_screenshots_clipboard) {
-        qreal win_scale = util::screenOfWidget(this)->devicePixelRatio();
-        QSize qs = RendererCommon::parentWidget->size();
-        QPixmap pixmap(RendererCommon::parentWidget->size());
-        RendererCommon::parentWidget->render(&pixmap);
-        QImage image;
-        if (win_scale == 1.0)
-            image = pixmap.toImage();
-        else
-            image = pixmap.toImage().scaled(qs * win_scale, Qt::IgnoreAspectRatio,
-                                            Qt::SmoothTransformation);
         util::copyImageToClipboard(image);
         r_monitor->mon_screenshots_clipboard--;
     }

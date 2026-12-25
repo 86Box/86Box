@@ -36,6 +36,7 @@
 
 #ifndef _WIN32
 #    include <pwd.h>
+#    include <signal.h>
 #endif
 #ifdef __APPLE__
 #    include <string.h>
@@ -66,6 +67,7 @@
 #include <86box/weitek.h>
 #include <86box/bugger.h>
 #include <86box/postcard.h>
+#include <86box/virtio.h>
 #include <86box/unittester.h>
 #include <86box/softpower.h>
 #include <86box/ibm5140_power.h>
@@ -115,6 +117,7 @@
 #include <86box/gdbstub.h>
 #include <86box/debugger.h>
 #include <86box/automation.h>
+#include <86box/video_record.h>
 #include <86box/pc_block.h>
 #ifdef USE_AUTOMATION
 #    define AUTOMATION_ACTIVE (automation_path[0] != '\0')
@@ -194,6 +197,8 @@ int      video_vk_device                        = 0;              /* (C) video *
 int      bugger_enabled                         = 0;              /* (C) enable ISAbugger */
 int      novell_keycard_enabled                 = 0;              /* (C) enable Novell NetWare 2.x key card emulation. */
 int      postcard_enabled                       = 0;              /* (C) enable POST card */
+int      virtio_rng_enabled                     = 0;              /* (C) enable the VirtIO entropy source */
+int      virtio_balloon_enabled                 = 0;              /* (C) enable the VirtIO memory balloon */
 int      unittester_enabled                     = 0;              /* (C) enable unit tester device */
 int      softpower_enabled                      = 0;              /* (C) enable PC Convertible-style soft power card */
 int      gameport_type[GAMEPORT_MAX]            = { 0, 0 };       /* (C) enable gameports */
@@ -927,6 +932,12 @@ pc_init(int argc, char *argv[])
     int              c;
     int              lvmp = 0;
     int lang_init = 0;
+
+#ifndef _WIN32
+    /* Writing to a pipe or socket closed by its other end raises SIGPIPE, whose
+       default action kills the emulator. Let those writes fail instead. */
+    signal(SIGPIPE, SIG_IGN);
+#endif
 
     /* Grab the executable's full path. */
     plat_get_exe_name(exe_path, sizeof(exe_path) - 1);
@@ -2053,7 +2064,9 @@ pc_reset_hard_init(void)
      */
 
     /* The PCI USB card, then the USB hub, so that both exist before any
-       other USB device attaches. */
+       other USB device attaches. With a CardBus USB card set, the devices
+       wait to be plugged in until pcmcia_reset() has put the card in. */
+    usb_attach_defer(pcmcia_usb_card_set());
     usb_card_reset();
     usb_hub_reset();
 
@@ -2132,6 +2145,7 @@ pc_reset_hard_init(void)
 
     /* The PC Card controller and its cards, if fitted. */
     pcmcia_reset();
+    usb_attach_defer(0);
 
     /* Initialize the Voodoo cards here inorder to minimize
        the chances of the SCSI controller ending up on the bridge. */
@@ -2160,6 +2174,10 @@ pc_reset_hard_init(void)
         device_add(&bugger_device);
     if (postcard_enabled)
         device_add(&postcard_device);
+    if (virtio_rng_enabled)
+        device_add(&virtio_rng_device);
+    if (virtio_balloon_enabled)
+        device_add(&virtio_balloon_device);
     if (unittester_enabled)
         device_add(&unittester_device);
     if (softpower_enabled && (machines[machine].init != machine_ibm5140_init))
@@ -2221,6 +2239,9 @@ pc_reset_hard(void)
 void
 pc_close(UNUSED(thread_t *ptr))
 {
+    /* Finish the file while everything it shows is still there. */
+    video_record_stop(1);
+
     /* Wait a while so things can shut down. */
     plat_delay_ms(200);
 
@@ -2320,6 +2341,7 @@ pc_run(void)
     else
         debugger_cpu_exec(pc_block_cycles(&pc_block, cpu_s->rspeed, force_10ms ? 100 : 1000));
     runctl_thread_quantum_done(force_10ms ? 10000 : 1000);
+    video_record_tick();
     /* Start or stop the emulated keyboard's repeat for keys the UI thread
        pressed or released during the block. */
     keyboard_repeat_poll();

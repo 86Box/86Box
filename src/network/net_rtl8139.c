@@ -43,6 +43,7 @@
 #include <86box/device.h>
 #include <86box/thread.h>
 #include <86box/network.h>
+#include <86box/pcmcia.h>
 #include <86box/nmc93cxx.h>
 #include <86box/nvr.h>
 #include "cpu.h"
@@ -429,6 +430,7 @@ struct RTL8139State {
 
     uint8_t TxThresh;
     uint8_t pci_latency;
+    int     io_mapped; /* I/O base the register handlers are installed at, or -1 */
 
     netcard_t *nic;
 
@@ -464,13 +466,19 @@ struct RTL8139State {
     /* PCI interrupt timer */
     pc_timer_t timer;
 
-    mem_mapping_t bar_mem;
+    mem_mapping_t *bar_mem;
 
     /* Support migration to/from old versions */
     int rtl8139_mmio_io_addr_dummy;
 
     nmc93cxx_eeprom_t *eeprom;
-    uint8_t            eeprom_data[128];
+    uint8_t            eeprom_data[256]; /* 93C46 (desktop) or 93C56 (CardBus) */
+
+    /* The CardBus variant and its socket. */
+    int      cardbus;
+    int      socket;
+    uint8_t  cis[128];
+    cardbus_card_t card;
 };
 
 /* Writes tally counters to memory via DMA */
@@ -488,7 +496,9 @@ rtl8139_update_irq(RTL8139State *s)
     rtl8139_log("Set IRQ to %d (%04x %04x)\n", isr ? 1 : 0, s->IntrStatus,
                 s->IntrMask);
 
-    if (isr != 0)
+    if (s->cardbus)
+        cardbus_card_irq(s->socket, isr != 0);   /* CINT# to the bridge */
+    else if (isr != 0)
         pci_set_irq(d, PCI_INTA, &s->irq_state);
     else
         pci_clear_irq(d, PCI_INTA, &s->irq_state);
@@ -1167,7 +1177,10 @@ rtl8139_reset(void *priv)
 //    s->TxConfig |= HW_REVID(1, 0, 0, 0, 0, 0, 0); // RTL-8139  HasHltClk
     s->clock_enabled = 0;
 #else
-    s->TxConfig |= HW_REVID(1, 1, 1, 0, 1, 1, 0); // RTL-8139C+ HasLWake
+    if (s->cardbus)
+        s->TxConfig |= HW_REVID(1, 1, 1, 0, 1, 0, 0); // RTL-8139C, as measured
+    else
+        s->TxConfig |= HW_REVID(1, 1, 1, 0, 1, 1, 0); // RTL-8139C+ HasLWake
     s->clock_enabled = 1;
 #endif
 
@@ -1178,6 +1191,13 @@ rtl8139_reset(void *priv)
     s->Config1 = 0xC; /* IO mapped and MEM mapped registers available */
     s->Config3 = 0x1; /* fast back-to-back compatible */
     s->Config5 = 0x0;
+    if (s->cardbus) {
+        /* Loaded from the card's EEPROM. */
+        s->Config0 = 0x10;
+        s->Config1 = 0x0d;
+        s->Config3 = 0xed; /* CardB_En, not FuncRegEn */
+        s->Config4 = 0x89;
+    }
 
     s->CpCmd         = 0x0; /* reset C+ mode */
     s->cplus_enabled = 0;
@@ -1294,6 +1314,9 @@ rtl8139_ChipCmd_read(RTL8139State *s)
 static void
 rtl8139_CpCmd_write(RTL8139State *s, uint32_t val)
 {
+    if (s->cardbus) /* the RTL8139C has no C+ mode */
+        return;
+
     val &= 0xffff;
 
     rtl8139_log("C+ command register write(w) val=0x%04x\n", val);
@@ -3122,13 +3145,44 @@ rtl8139_io_writeb_ioport(uint16_t addr, uint8_t val, void *priv)
     rtl8139_io_writeb(addr, val, priv);
 }
 
+/*
+ * The CardBus variant is the TRENDnet TE100-PCBUSR (H/W 2.2R), an RTL8139C,
+ * modelled on one probed on 2026-12-24.  Its 200h-byte memory BAR has the
+ * registers at 00h-FFh and the CIS at 100h-1FFh: the upper 128 bytes of its
+ * 93C56 EEPROM, seen twice.  Its EEPROM leaves Config3 FuncRegEn clear, so
+ * there are no CardBus function registers at F0h-FFh.
+ */
+#define RTL8139_CIS_OFF      0x100
+#define RTL8139_CIS_LEN      0x80
+#define RTL8139_CB_MEM_SIZE  0x200
+
+static int
+rtl8139_cb_range(const RTL8139State *s, uint32_t addr, uint32_t len)
+{
+    const uint32_t off = addr - s->mem_base;
+
+    return s->cardbus && (addr >= s->mem_base) && (off >= RTL8139_CIS_OFF) && ((off + len) <= RTL8139_CB_MEM_SIZE);
+}
+
+static uint8_t
+rtl8139_cb_readb(RTL8139State *s, uint32_t addr)
+{
+    const uint32_t off  = (addr - s->mem_base) & (RTL8139_CIS_LEN - 1);
+    const uint16_t word = nmc93cxx_eeprom_data(s->eeprom)[(RTL8139_CIS_LEN + off) >> 1];
+
+    return word >> ((off & 1) * 8);
+}
+
 static uint32_t
 rtl8139_io_readl_mem(uint32_t addr, void *priv)
 {
     RTL8139State *s = (RTL8139State *) priv;
     uint32_t ret = 0xffffffff;
 
-    if ((addr >= s->mem_base) && (addr < (s->mem_base + 0x100)))
+    if (rtl8139_cb_range(s, addr, 4))
+        ret = rtl8139_cb_readb(s, addr) | (rtl8139_cb_readb(s, addr + 1) << 8) | (rtl8139_cb_readb(s, addr + 2) << 16)
+              | ((uint32_t) rtl8139_cb_readb(s, addr + 3) << 24);
+    else if ((addr >= s->mem_base) && (addr < (s->mem_base + 0x100)))
         ret = rtl8139_io_readl(addr, priv);
 
     rtl8139_log("[%04X:%08X] [RLM] %08X = %08X\n", CS, cpu_state.pc, addr, ret);
@@ -3142,7 +3196,9 @@ rtl8139_io_readw_mem(uint32_t addr, void *priv)
     RTL8139State *s = (RTL8139State *) priv;
     uint16_t ret = 0xffff;
 
-    if ((addr >= s->mem_base) && (addr < (s->mem_base + 0x100)))
+    if (rtl8139_cb_range(s, addr, 2))
+        ret = rtl8139_cb_readb(s, addr) | (rtl8139_cb_readb(s, addr + 1) << 8);
+    else if ((addr >= s->mem_base) && (addr < (s->mem_base + 0x100)))
         ret = rtl8139_io_readw(addr, priv);
 
     rtl8139_log("[%04X:%08X] [RWM] %08X = %04X\n", CS, cpu_state.pc, addr, ret);
@@ -3156,7 +3212,9 @@ rtl8139_io_readb_mem(uint32_t addr, void *priv)
     RTL8139State *s = (RTL8139State *) priv;
     uint8_t ret = 0xff;
 
-    if ((addr >= s->mem_base) && (addr < (s->mem_base + 0x100)))
+    if (rtl8139_cb_range(s, addr, 1))
+        ret = rtl8139_cb_readb(s, addr);
+    else if ((addr >= s->mem_base) && (addr < (s->mem_base + 0x100)))
         ret = rtl8139_io_readb(addr, priv);
 
     rtl8139_log("[%04X:%08X] [RBM] %08X = %02X\n", CS, cpu_state.pc, addr, ret);
@@ -3171,7 +3229,8 @@ rtl8139_io_writel_mem(uint32_t addr, uint32_t val, void *priv)
 
     rtl8139_log("[%04X:%08X] [WLM] %08X = %08X\n", CS, cpu_state.pc, addr, val);
 
-    if ((addr >= s->mem_base) && (addr < (s->mem_base + 0x100)))
+    /* the CIS is read only */
+    if (!rtl8139_cb_range(s, addr, 4) && (addr >= s->mem_base) && (addr < (s->mem_base + 0x100)))
         rtl8139_io_writel(addr, val, priv);
 }
 
@@ -3182,7 +3241,8 @@ rtl8139_io_writew_mem(uint32_t addr, uint16_t val, void *priv)
 
     rtl8139_log("[%04X:%08X] [WWM] %08X = %04X\n", CS, cpu_state.pc, addr, val);
 
-    if ((addr >= s->mem_base) && (addr < (s->mem_base + 0x100)))
+    /* the CIS is read only */
+    if (!rtl8139_cb_range(s, addr, 2) && (addr >= s->mem_base) && (addr < (s->mem_base + 0x100)))
         rtl8139_io_writew(addr, val, priv);
 }
 
@@ -3193,7 +3253,8 @@ rtl8139_io_writeb_mem(uint32_t addr, uint8_t val, void *priv)
 
     rtl8139_log("[%04X:%08X] [WBM] %08X = %02X\n", CS, cpu_state.pc, addr, val);
 
-    if ((addr >= s->mem_base) && (addr < (s->mem_base + 0x100)))
+    /* the CIS is read only */
+    if (!rtl8139_cb_range(s, addr, 1) && (addr >= s->mem_base) && (addr < (s->mem_base + 0x100)))
         rtl8139_io_writeb(addr, val, priv);
 }
 
@@ -3226,6 +3287,36 @@ static uint8_t
 rtl8139_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
 {
     const RTL8139State *s = (RTL8139State *) priv;
+
+    /* Where the CardBus card differs from the desktop chip, as measured. */
+    if (s->cardbus) {
+        switch (addr) {
+            case 0x06:
+                return 0x90; /* fast back-to-back, capabilities list */
+            case 0x15:
+                return s->pci_conf[0x15] & 0xfe; /* a 200h-byte memory BAR */
+            case 0x28:
+                return 0x02; /* CIS pointer: the memory BAR, */
+            case 0x29:
+                return RTL8139_CIS_OFF >> 8; /* offset 100h */
+            case 0x2e:
+                return 0x38; /* subsystem 10EC:8138 */
+            case 0x34:
+                return 0x50; /* capabilities pointer */
+            case 0x3e:
+                return 0x20; /* MinGnt */
+            case 0x3f:
+                return 0x40; /* MaxLat */
+            case 0x50:
+                return 0x01; /* power management, the last capability */
+            case 0x52:
+                return 0x02; /* PMC 7602h */
+            case 0x53:
+                return 0x76;
+            default:
+                break; /* 54h-55h: PMCSR as written */
+        }
+    }
 
     switch (addr) {
         default:
@@ -3264,6 +3355,11 @@ rtl8139_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
 #else
             return s->pci_conf[addr & 0xFF] & 0xf0;
 #endif
+        case 0x28:
+        case 0x29:
+        case 0x2a:
+        case 0x2b:
+            return 0; /* the desktop variants have no CIS */
         case 0x2c:
             return 0xEC;
         case 0x2d:
@@ -3288,24 +3384,145 @@ rtl8139_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
 static void
 rtl8139_mem_update(RTL8139State *s)
 {
-    mem_mapping_disable(&s->bar_mem);
+    if (!s->cardbus)
+        mem_mapping_disable(s->bar_mem);
 
 #ifdef USE_256_BYTE_BAR
     s->mem_base = (s->pci_conf[0x15] << 8) | (s->pci_conf[0x16] << 16) |
                   (s->pci_conf[0x17] << 24);
 #else
-    s->mem_base = ((s->pci_conf[0x15] & 0xf0) << 8) | (s->pci_conf[0x16] << 16) |
+    s->mem_base = ((s->pci_conf[0x15] & (s->cardbus ? 0xfe : 0xf0)) << 8) | (s->pci_conf[0x16] << 16) |
                   (s->pci_conf[0x17] << 24);
 #endif
 
     rtl8139_log("Memory BAR: base %08X, command %02X\n", s->mem_base, s->pci_conf[0x04]);
 
+    /* A CardBus card is reached through its bridge's windows (rtl8139_cb_mem_read). */
+    if (s->cardbus)
+        return;
     if ((s->pci_conf[0x04] & PCI_COMMAND_MEM) && (s->mem_base != 0x00000000))
 #ifdef USE_256_BYTE_BAR
-        mem_mapping_set_addr(&s->bar_mem, s->mem_base, 256);
+        mem_mapping_set_addr(s->bar_mem, s->mem_base, 256);
 #else
-        mem_mapping_set_addr(&s->bar_mem, s->mem_base, 4096);
+        mem_mapping_set_addr(s->bar_mem, s->mem_base, 4096);
 #endif
+}
+
+/*
+ * (Re)install the 256-byte I/O register window.  IOAR bits 31:8 are read/write
+ * (RTL8139C(L) datasheet Rev 1.4, IOAR); the chip decodes all 32 address bits,
+ * and x86 port cycles drive A31:16 low, so the window only answers while bits
+ * 31:16 are 0 and I/O space is enabled.
+ */
+static void
+rtl8139_io_update(RTL8139State *s)
+{
+    void    *priv = s;
+    uint32_t base = (s->pci_conf[0x11] << 8) | (s->pci_conf[0x12] << 16) | ((uint32_t) s->pci_conf[0x13] << 24);
+
+    if (s->io_mapped >= 0)
+        io_removehandler(s->io_mapped, 256,
+                         rtl8139_io_readb_ioport, rtl8139_io_readw_ioport, rtl8139_io_readl_ioport,
+                         rtl8139_io_writeb_ioport, rtl8139_io_writew_ioport, rtl8139_io_writel_ioport,
+                         priv);
+    s->io_mapped = -1;
+    if (!s->cardbus && (s->pci_conf[0x04] & PCI_COMMAND_IO) && !(base & 0xffff0000)) {
+        io_sethandler(base, 256,
+                      rtl8139_io_readb_ioport, rtl8139_io_readw_ioport, rtl8139_io_readl_ioport,
+                      rtl8139_io_writeb_ioport, rtl8139_io_writew_ioport, rtl8139_io_writel_ioport,
+                      priv);
+        s->io_mapped = base;
+    }
+}
+
+/*
+ * The CardBus card's decoding of the cycles its bridge forwards from its windows
+ * (pcmcia.h): the I/O register window at IOAR (all 32 bits compared) and the
+ * memory BAR, each while its Command bit is set.  Returns 0 for a cycle the card
+ * does not claim.
+ */
+static int
+rtl8139_cb_io_decode(const RTL8139State *s, uint32_t addr)
+{
+    const uint32_t base = (s->pci_conf[0x11] << 8) | (s->pci_conf[0x12] << 16) | ((uint32_t) s->pci_conf[0x13] << 24);
+
+    return (s->pci_conf[0x04] & PCI_COMMAND_IO) && ((addr & ~0xffu) == base);
+}
+
+static int
+rtl8139_cb_mem_decode(const RTL8139State *s, uint32_t addr)
+{
+#ifdef USE_256_BYTE_BAR
+    const uint32_t size = 256;
+#else
+    const uint32_t size = RTL8139_CB_MEM_SIZE;
+#endif
+
+    return (s->pci_conf[0x04] & PCI_COMMAND_MEM) && (s->mem_base != 0) && ((addr - s->mem_base) < size);
+}
+
+static int
+rtl8139_cb_io_read(uint32_t addr, int len, uint32_t *val, void *priv)
+{
+    RTL8139State *s = (RTL8139State *) priv;
+
+    if (!rtl8139_cb_io_decode(s, addr))
+        return 0;
+    if (len == 4)
+        *val = rtl8139_io_readl_ioport(addr, s);
+    else if (len == 2)
+        *val = rtl8139_io_readw_ioport(addr, s);
+    else
+        *val = rtl8139_io_readb_ioport(addr, s);
+    return 1;
+}
+
+static int
+rtl8139_cb_io_write(uint32_t addr, int len, uint32_t val, void *priv)
+{
+    RTL8139State *s = (RTL8139State *) priv;
+
+    if (!rtl8139_cb_io_decode(s, addr))
+        return 0;
+    if (len == 4)
+        rtl8139_io_writel_ioport(addr, val, s);
+    else if (len == 2)
+        rtl8139_io_writew_ioport(addr, val, s);
+    else
+        rtl8139_io_writeb_ioport(addr, val, s);
+    return 1;
+}
+
+static int
+rtl8139_cb_mem_read(uint32_t addr, int len, uint32_t *val, void *priv)
+{
+    RTL8139State *s = (RTL8139State *) priv;
+
+    if (!rtl8139_cb_mem_decode(s, addr))
+        return 0;
+    if (len == 4)
+        *val = rtl8139_io_readl_mem(addr, s);
+    else if (len == 2)
+        *val = rtl8139_io_readw_mem(addr, s);
+    else
+        *val = rtl8139_io_readb_mem(addr, s);
+    return 1;
+}
+
+static int
+rtl8139_cb_mem_write(uint32_t addr, int len, uint32_t val, void *priv)
+{
+    RTL8139State *s = (RTL8139State *) priv;
+
+    if (!rtl8139_cb_mem_decode(s, addr))
+        return 0;
+    if (len == 4)
+        rtl8139_io_writel_mem(addr, val, s);
+    else if (len == 2)
+        rtl8139_io_writew_mem(addr, val, s);
+    else
+        rtl8139_io_writeb_mem(addr, val, s);
+    return 1;
 }
 
 static void
@@ -3315,16 +3532,8 @@ rtl8139_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void
 
     switch (addr) {
         case 0x04:
-            io_removehandler((s->pci_conf[0x11] << 8), 256,
-                             rtl8139_io_readb_ioport, rtl8139_io_readw_ioport, rtl8139_io_readl_ioport,
-                             rtl8139_io_writeb_ioport, rtl8139_io_writew_ioport, rtl8139_io_writel_ioport,
-                             priv);
             s->pci_conf[addr & 0xFF] = val;
-            if (val & PCI_COMMAND_IO)
-                io_sethandler((s->pci_conf[0x11] << 8), 256,
-                              rtl8139_io_readb_ioport, rtl8139_io_readw_ioport, rtl8139_io_readl_ioport,
-                              rtl8139_io_writeb_ioport, rtl8139_io_writew_ioport, rtl8139_io_writel_ioport,
-                              priv);
+            rtl8139_io_update(s);
             rtl8139_mem_update(s);
             break;
         case 0x05:
@@ -3337,18 +3546,13 @@ rtl8139_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void
             s->pci_latency = val;
             break;
         case 0x10:
+            break; /* IOIN and bits 7:1: read only */
         case 0x11:
-            io_removehandler((s->pci_conf[0x11] << 8), 256,
-                             rtl8139_io_readb_ioport, rtl8139_io_readw_ioport, rtl8139_io_readl_ioport,
-                             rtl8139_io_writeb_ioport, rtl8139_io_writew_ioport, rtl8139_io_writel_ioport,
-                             priv);
+        case 0x12:
+        case 0x13:
             s->pci_conf[addr & 0xFF] = val;
-            rtl8139_log("New I/O base: %04X\n", s->pci_conf[0x11] << 8);
-            if (s->pci_conf[0x4] & PCI_COMMAND_IO)
-                io_sethandler((s->pci_conf[0x11] << 8), 256,
-                              rtl8139_io_readb_ioport, rtl8139_io_readw_ioport, rtl8139_io_readl_ioport,
-                              rtl8139_io_writeb_ioport, rtl8139_io_writew_ioport, rtl8139_io_writel_ioport,
-                              priv);
+            rtl8139_log("New I/O base: %02X%02X%02X00\n", s->pci_conf[0x13], s->pci_conf[0x12], s->pci_conf[0x11]);
+            rtl8139_io_update(s);
             break;
 #ifndef USE_256_BYTE_BAR
         case 0x14:
@@ -3361,6 +3565,14 @@ rtl8139_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void
             break;
         case 0x3c:
             s->pci_conf[addr & 0xFF] = val;
+            break;
+        case 0x54: /* PMCSR: the power state */
+            if (s->cardbus)
+                s->pci_conf[0x54] = val & 0x03;
+            break;
+        case 0x55: /* and PME_En */
+            if (s->cardbus)
+                s->pci_conf[0x55] = val & 0x01;
             break;
     }
 }
@@ -3383,6 +3595,8 @@ rtl8139_pci_reset(void *priv)
     for (int i = 0x10; i <= 0x17; i++)
         rtl8139_pci_write(0, i, 1, 0x00, priv);
     rtl8139_pci_write(0, 0x3c, 1, 0x00, priv);
+    rtl8139_pci_write(0, 0x54, 1, 0x00, priv);
+    rtl8139_pci_write(0, 0x55, 1, 0x00, priv);
 
     nmc93cxx_eeprom_write(s->eeprom, 0, 0, 0);
     s->Cfg9346 = 0x00;
@@ -3390,6 +3604,30 @@ rtl8139_pci_reset(void *priv)
 
     rtl8139_reset(priv);
 }
+
+/* The TRENDnet card's EEPROM as read from it, words 00h-7Fh.  Words 07h-09h
+   are the node ID, patched with this card's own.  The CIS (words 40h on)
+   carries Realtek's generic node ID, as the real one does. */
+static const uint16_t rtl8139_cardbus_eeprom[128] = {
+    // clang-format off
+    0x8129, 0x10ec, 0x8139, 0x10ec, 0x8138, 0x4020, 0xed12, 0x0000,
+    0x0000, 0x0000, 0x0d10, 0xf7c2, 0x8901, 0x43b9, 0xb0f2, 0x071a,
+    0xdf43, 0x8a36, 0xdf43, 0x8a36, 0x43b9, 0xb0f2, 0x1111, 0x1111,
+    0x0102, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0313, 0x4943, 0x2053, 0x0004, 0x4c00, 0x2102, 0x0602, 0x2200,
+    0x0102, 0x2202, 0x0205, 0x9680, 0x0098, 0x0522, 0x0002, 0xf5e1,
+    0x2205, 0x0408, 0x0006, 0x4ce0, 0x0039, 0x1c10, 0x0202, 0x07ff,
+    0x1106, 0x8000, 0x0001, 0x0700, 0x8206, 0x8000, 0x0001, 0x0400,
+    0x0306, 0x1002, 0x0000, 0x0500, 0x0109, 0x04b8, 0xbcb0, 0x0a8e,
+    0x04fb, 0x1415, 0x0005, 0x6552, 0x6c61, 0x6574, 0x006b, 0x7452,
+    0x386c, 0x3331, 0x0039, 0x00ff, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000
+    // clang-format on
+};
 
 static void *
 nic_init(const device_t *info)
@@ -3401,12 +3639,20 @@ nic_init(const device_t *info)
     uint16_t     *eep_data;
     uint32_t      mac;
 
-    mem_mapping_add(&s->bar_mem, 0, 0,
-                    rtl8139_io_readb_mem, rtl8139_io_readw_mem, rtl8139_io_readl_mem,
-                    rtl8139_io_writeb_mem, rtl8139_io_writew_mem, rtl8139_io_writel_mem,
-                    NULL, MEM_MAPPING_EXTERNAL, s);
-    pci_add_card(info->local ? PCI_ADD_NETWORK : PCI_ADD_NORMAL, rtl8139_pci_read, rtl8139_pci_write, s, &s->pci_slot);
-    s->inst = device_get_instance();
+    s->io_mapped = -1;
+    s->cardbus   = (info->local == 2);
+    s->inst      = device_get_instance();
+    if (s->cardbus)
+        s->socket = s->inst - 1; /* a PC Card device is made in its socket's context */
+    else {
+        /* A CardBus card has no mapping of its own: its bridge forwards to it. */
+        s->bar_mem = calloc(1, sizeof(mem_mapping_t));
+        mem_mapping_add(s->bar_mem, 0, 0,
+                        rtl8139_io_readb_mem, rtl8139_io_readw_mem, rtl8139_io_readl_mem,
+                        rtl8139_io_writeb_mem, rtl8139_io_writew_mem, rtl8139_io_writel_mem,
+                        NULL, MEM_MAPPING_EXTERNAL, s);
+        pci_add_card(info->local ? PCI_ADD_NETWORK : PCI_ADD_NORMAL, rtl8139_pci_read, rtl8139_pci_write, s, &s->pci_slot);
+    }
 
     eep_data = (uint16_t *) s->eeprom_data;
 
@@ -3423,6 +3669,13 @@ nic_init(const device_t *info)
     eep_data[9] = 0x1413;
 
     mac_bytes = (uint8_t *) &(eep_data[7]);
+
+    if (s->cardbus) {
+        memcpy(eep_data, rtl8139_cardbus_eeprom, sizeof(rtl8139_cardbus_eeprom));
+        mac_bytes[0] = 0x00; /* TRENDnet, 00:14:D1 */
+        mac_bytes[1] = 0x14;
+        mac_bytes[2] = 0xd1;
+    }
 
     /* See if we have a local MAC address configured. */
     mac = device_get_config_mac("mac", -1);
@@ -3446,13 +3699,16 @@ nic_init(const device_t *info)
     for (uint32_t i = 0; i < 6; i++)
         s->phys[MAC0 + i] = mac_bytes[i];
 
-    params.type            = NMC_93C46_x16_64;
+    params.type            = s->cardbus ? NMC_93C56_x16_128 : NMC_93C46_x16_64;
     params.default_content = s->eeprom_data;
     params.filename        = filename;
     snprintf(filename, sizeof(filename), "nmc93cxx_eeprom_%s_%d.nvr", info->internal_name, s->inst);
     s->eeprom = device_add_inst_params(&nmc93cxx_device, s->inst, &params);
 
-    s->nic = network_attach(s, (uint8_t *) &s->phys[MAC0], rtl8139_do_receive, rtl8139_set_link_status);
+    if (s->cardbus)
+        s->nic = pcmcia_network_attach(s->socket, s, (uint8_t *) &s->phys[MAC0], rtl8139_do_receive, rtl8139_set_link_status);
+    else
+        s->nic = network_attach(s, (uint8_t *) &s->phys[MAC0], rtl8139_do_receive, rtl8139_set_link_status);
     s->nic->byte_period = NET_PERIOD_100M;
     timer_add(&s->timer, rtl8139_timer, s, 0);
     rtl8139_speed_changed(s);
@@ -3461,6 +3717,23 @@ nic_init(const device_t *info)
     s->cplus_txbuffer_len    = 0;
     s->cplus_txbuffer_offset = 0;
 
+    if (s->cardbus) {
+        rtl8139_reset(s);   /* the CardBus configuration registers */
+        s->card = (cardbus_card_t) {
+            .name     = "TRENDnet TE100-PCBUSR",
+            .voltages = CARDBUS_3V,
+            .pci_read = rtl8139_pci_read,
+            .pci_write = rtl8139_pci_write,
+            .reset    = rtl8139_pci_reset,
+            .io_read  = rtl8139_cb_io_read,
+            .io_write = rtl8139_cb_io_write,
+            .mem_read = rtl8139_cb_mem_read,
+            .mem_write = rtl8139_cb_mem_write,
+            .priv     = s,
+        };
+        cardbus_insert(s->socket, &s->card);
+    }
+
     return s;
 }
 
@@ -3468,6 +3741,17 @@ static void
 nic_close(void *priv)
 {
     RTL8139State *s = (RTL8139State *) priv;
+
+    if (s->cardbus)
+        cardbus_insert(s->socket, NULL);
+
+    timer_disable(&s->timer);
+    if (!s->cardbus) {
+        s->pci_conf[0x04] &= ~PCI_COMMAND_IO;
+        rtl8139_io_update(s);
+        mem_mapping_disable(s->bar_mem);
+        free(s->bar_mem);
+    }
 
     netcard_close(s->nic);
     free(s->cplus_txbuffer);
@@ -3515,6 +3799,22 @@ const device_t rtl8139c_plus_onboard_device = {
     .init          = nic_init,
     .close         = nic_close,
     .reset         = rtl8139_pci_reset,
+    .available     = NULL,
+    .speed_changed = rtl8139_speed_changed,
+    .force_redraw  = NULL,
+    .config        = rtl8139c_config
+};
+
+/* A CardBus card (a PC Card bridge's socket): 3.3 V, its CIS at BAR 2 + 100h.
+   The internal name predates the probe of the card, an RTL8139C. */
+const device_t rtl8139c_plus_cardbus_device = {
+    .name          = "TRENDnet TE100-PCBUSR Fast Ethernet",
+    .internal_name = "rtl8139c+_cardbus",
+    .flags         = DEVICE_PCI,
+    .local         = 2,
+    .init          = nic_init,
+    .close         = nic_close,
+    .reset         = NULL,
     .available     = NULL,
     .speed_changed = rtl8139_speed_changed,
     .force_redraw  = NULL,

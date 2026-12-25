@@ -1741,25 +1741,6 @@ load_network(void)
     }
 }
 
-/* Whether a COM port is enabled when the config doesn't say.  COM1 and COM2
- * are, except on a PC-98, where COM2 is a channel of an optional PC-9861K
- * expansion board and stays off until it is enabled.  On the PC-9821Xe10,
- * COM4 is the 2nd CCU on the mainboard, so it is on unless switched off;
- * switching it off also clears the board strap its firmware reports it from
- * (m_pc98.c). */
-static int
-serial_default_enabled(int c)
-{
-    if (c == 0)
-        return 1;
-    if (c == 1)
-        return !machine_has_bus(machine, MACHINE_PC98);
-    if (c == 3)
-        return machine_has_bus(machine, MACHINE_PC98) && machine_pc98_com_available(machine, 3);
-
-    return 0;
-}
-
 /* Load "Ports" section. */
 static void
 load_ports(void)
@@ -1781,18 +1762,14 @@ load_ports(void)
         ini_section_delete_var(cat, "jumpered_internal_ecp_dma");
     }
 
-    int has_serial_board = 0;
-
-    p = ini_section_get_string(cat, "serial_board", NULL);
-    if (p != NULL) {
-        serial_board_type = serial_board_get_from_internal_name(p);
-        has_serial_board   = 1;
-    } else
-        serial_board_type = 0;
+    const int defaults = serial_default_ports(machine);
+    int       enabled  = 0;
 
     for (int c = 0; c < (SERIAL_MAX - 1); c++) {
         sprintf(temp, "serial%d_enabled", c + 1);
-        com_ports[c].enabled = !!ini_section_get_int(cat, temp, serial_default_enabled(c));
+        com_ports[c].enabled = !!ini_section_get_int(cat, temp, (defaults >> c) & 1);
+        if (com_ports[c].enabled)
+            enabled |= 1 << c;
 
         /* Get old serial passthrough enable. */
         sprintf(temp, "serial%d_passthrough_enabled", c + 1);
@@ -1850,34 +1827,8 @@ load_ports(void)
         com_ports[c].device = config_known(char_get_from_internal_name(p, DEVICE_COM), STRING_UNSUPPORTED_SERIAL, p);
     }
 
-    /* PC-98 configurations from before the Serial Board option fitted the
-       PC-9861K whenever COM2 or COM3 was enabled. */
-    if (machine_has_bus(machine, MACHINE_PC98)) {
-        const device_t *machine_dev = machine_get_device(machine);
-
-        if (!has_serial_board && (com_ports[1].enabled || com_ports[2].enabled))
-            serial_board_type = serial_board_get_from_internal_name("pc9861k");
-
-        if (machine_dev != NULL) {
-            static const char *const old_keys[] = {
-                "pc9861k_ch2_irq", "pc9861k_ch2_baud",
-                "pc9861k_ch3_irq", "pc9861k_ch3_baud"
-            };
-            static const char *const new_keys[] = {
-                "ch2_irq", "ch2_baud", "ch3_irq", "ch3_baud"
-            };
-
-            for (int i = 0; i < 4; i++) {
-                const int val = config_get_int((char *) machine_dev->name, (char *) old_keys[i], -1);
-
-                if (val >= 0) {
-                    if (config_get_string((char *) pc9861k_device.name, (char *) new_keys[i], NULL) == NULL)
-                        config_set_int((char *) pc9861k_device.name, (char *) new_keys[i], val);
-                    config_delete_var((char *) machine_dev->name, (char *) old_keys[i]);
-                }
-            }
-        }
-    }
+    p                 = ini_section_get_string(cat, "serial_board", NULL);
+    serial_board_type = p ? serial_board_get_from_internal_name(p) : serial_board_get_default(machine, enabled);
 
     for (int c = 0; c < PARALLEL_MAX; c++) {
         sprintf(temp, "lpt%d_enabled", c + 1);
@@ -2413,6 +2364,7 @@ load_hard_disks(void)
 
             case HDD_BUS_SCSI:
             case HDD_BUS_ATAPI:
+            case HDD_BUS_VIRTIO:
                 max_spt    = 255;
                 max_hpc    = 255;
                 max_tracks = 266305;
@@ -2439,6 +2391,7 @@ load_hard_disks(void)
             case HDD_BUS_ESDI:
             case HDD_BUS_ATAPI:
             case HDD_BUS_SCSI:
+            case HDD_BUS_VIRTIO:
             case HDD_BUS_LPT:
                 sprintf(tmp2, "1997_5400rpm");
                 break;
@@ -2480,6 +2433,17 @@ load_hard_disks(void)
         if (hdd[c].bus_type == HDD_BUS_ESDI)
             hdd[c].esdi_channel = !!ini_section_get_int(cat, temp, c & 1);
         else
+            ini_section_delete_var(cat, temp);
+
+        /* VirtIO */
+        sprintf(temp, "hdd_%02i_virtio_unit", c + 1);
+        if (hdd[c].bus_type == HDD_BUS_VIRTIO) {
+            int unit = ini_section_get_int(cat, temp, c % HDD_VIRTIO_UNITS);
+
+            if (unit >= HDD_VIRTIO_UNITS)
+                unit = HDD_VIRTIO_UNITS - 1;
+            hdd[c].channel = (uint8_t) unit;
+        } else
             ini_section_delete_var(cat, temp);
 
         /* IDE */
@@ -2596,6 +2560,9 @@ load_hard_disks(void)
             ini_section_delete_var(cat, temp);
 
             sprintf(temp, "hdd_%02i_esdi_channel", c + 1);
+            ini_section_delete_var(cat, temp);
+
+            sprintf(temp, "hdd_%02i_virtio_unit", c + 1);
             ini_section_delete_var(cat, temp);
 
             sprintf(temp, "hdd_%02i_ide_channel", c + 1);
@@ -3522,6 +3489,8 @@ load_other_peripherals(void)
 
     bugger_enabled         = !!ini_section_get_int(cat, "bugger_enabled", 0);
     postcard_enabled       = !!ini_section_get_int(cat, "postcard_enabled", 0);
+    virtio_rng_enabled     = !!ini_section_get_int(cat, "virtio_rng_enabled", 0);
+    virtio_balloon_enabled = !!ini_section_get_int(cat, "virtio_balloon_enabled", 0);
     unittester_enabled     = !!ini_section_get_int(cat, "unittester_enabled", 0);
     novell_keycard_enabled = !!ini_section_get_int(cat, "novell_keycard_enabled", 0);
     softpower_enabled      = !!ini_section_get_int(cat, "softpower_enabled", 0);
@@ -3531,6 +3500,12 @@ load_other_peripherals(void)
 
     if (!postcard_enabled)
         ini_section_delete_var(cat, "postcard_enabled");
+
+    if (!virtio_rng_enabled)
+        ini_section_delete_var(cat, "virtio_rng_enabled");
+
+    if (!virtio_balloon_enabled)
+        ini_section_delete_var(cat, "virtio_balloon_enabled");
 
     if (!unittester_enabled)
         ini_section_delete_var(cat, "unittester_enabled");
@@ -3891,12 +3866,11 @@ config_load(void)
             hdc_current[i]         = hdc_get_from_internal_name("none");
 
         jumpered_internal_ecp_dma = -1;
-        serial_board_type         = 0;
 
-        com_ports[0].enabled = 1;
-        com_ports[1].enabled = 1;
-        for (i = 2; i < (SERIAL_MAX - 1); i++)
-            com_ports[i].enabled = 0;
+        const int defaults = serial_default_ports(machine);
+        serial_board_type  = serial_board_get_default(machine, defaults);
+        for (i = 0; i < (SERIAL_MAX - 1); i++)
+            com_ports[i].enabled = (defaults >> i) & 1;
 
         lpt_ports[0].enabled = 1;
 
@@ -5044,15 +5018,14 @@ save_ports(void)
 
     if ((serial_board_type > 0) && (serial_board_type < serial_board_get_ndev()))
         ini_section_set_string(cat, "serial_board", serial_board_get_internal_name(serial_board_type));
-    else if (machine_has_bus(machine, MACHINE_PC98) && (com_ports[1].enabled || com_ports[2].enabled))
-        /* A missing key would make load_ports() fit a PC-9861K on the next boot. */
-        ini_section_set_string(cat, "serial_board", "none");
     else
-        ini_section_delete_var(cat, "serial_board");
+        ini_section_set_string(cat, "serial_board", "none");
+
+    const int defaults = serial_default_ports(machine);
 
     for (int c = 0; c < (SERIAL_MAX - 1); c++) {
         sprintf(temp, "serial%d_enabled", c + 1);
-        if (com_ports[c].enabled == serial_default_enabled(c))
+        if (com_ports[c].enabled == ((defaults >> c) & 1))
             ini_section_delete_var(cat, temp);
         else
             ini_section_set_int(cat, temp, com_ports[c].enabled);
@@ -5455,6 +5428,16 @@ save_other_peripherals(void)
     else
         ini_section_set_int(cat, "postcard_enabled", postcard_enabled);
 
+    if (virtio_rng_enabled == 0)
+        ini_section_delete_var(cat, "virtio_rng_enabled");
+    else
+        ini_section_set_int(cat, "virtio_rng_enabled", virtio_rng_enabled);
+
+    if (virtio_balloon_enabled == 0)
+        ini_section_delete_var(cat, "virtio_balloon_enabled");
+    else
+        ini_section_set_int(cat, "virtio_balloon_enabled", virtio_balloon_enabled);
+
     if (unittester_enabled == 0)
         ini_section_delete_var(cat, "unittester_enabled");
     else
@@ -5704,6 +5687,12 @@ save_hard_disks(void)
         else
             ini_section_delete_var(cat, temp);
 
+        sprintf(temp, "hdd_%02i_virtio_unit", c + 1);
+        if (hdd_is_valid(c) && (hdd[c].bus_type == HDD_BUS_VIRTIO))
+            ini_section_set_int(cat, temp, hdd[c].channel);
+        else
+            ini_section_delete_var(cat, temp);
+
         sprintf(temp, "hdd_%02i_ide_channel", c + 1);
         if (!hdd_is_valid(c) || ((hdd[c].bus_type != HDD_BUS_IDE) &&
             (hdd[c].bus_type != HDD_BUS_ATAPI)))
@@ -5780,7 +5769,7 @@ save_hard_disks(void)
             ((hdd[c].bus_type != HDD_BUS_MFM) && (hdd[c].bus_type != HDD_BUS_XTA) &&
              (hdd[c].bus_type != HDD_BUS_ESDI) && (hdd[c].bus_type != HDD_BUS_IDE) &&
              (hdd[c].bus_type != HDD_BUS_SCSI) && (hdd[c].bus_type != HDD_BUS_ATAPI) &&
-             (hdd[c].bus_type != HDD_BUS_LPT)))
+             (hdd[c].bus_type != HDD_BUS_VIRTIO) && (hdd[c].bus_type != HDD_BUS_LPT)))
             ini_section_delete_var(cat, temp);
         else
             ini_section_set_string(cat, temp, hdd_preset_get_internal_name(hdd[c].speed_preset));

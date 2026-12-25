@@ -25,6 +25,7 @@ add_library(fdd OBJECT
     fdc_ec1834.c
     fdc_magitronic.c
     fdc_monster.c
+    fdc_pc98.c
     fdc_qd6500.c
     fdc_pii15xb.c
     fdd.c

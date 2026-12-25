@@ -10,7 +10,7 @@ struct fm_radio_receiver_t;
 
 typedef enum philips_tuner_model_t {
     PHILIPS_TUNER_AUTO, /* Generic capture cards follow the VM's video standard. */
-    PHILIPS_TUNER_FI1216,
+    PHILIPS_TUNER_FI1216, /* Voodoo3 3500 PAL: B/G at 38.9 MHz IF, D/K at 40.125. */
     PHILIPS_TUNER_FM1236,
     PHILIPS_TUNER_FI1236 /* FI1236 MK2: M/N TV only, no FM */
 } philips_tuner_model_t;

@@ -71,6 +71,7 @@
 #include <86box/net_wd8003.h>
 #include <86box/net_smc_epic100.h>
 #include <86box/net_dp83815.h>
+#include <86box/virtio.h>
 
 #ifdef _WIN32
 #    define WIN32_LEAN_AND_MEAN
@@ -158,6 +159,7 @@ static const NETWORK_CARD net_cards[] = {
     { &via_vt6102_device          },
     { &via_vt6105_device          },
     { &via_vt6105m_device         },
+    { &virtio_net_device          },
     /* C-BUS */
     { &lgy98_device               },
     { NULL                        }

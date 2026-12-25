@@ -267,6 +267,71 @@ filter_get_coefs(const int kind, const int c)
     return f;
 }
 
+typedef struct tone_shelf_t {
+    double rate;
+    double fc;
+    double db;
+    double a[2];
+    double b;
+    double z;
+} tone_shelf_t;
+
+/* Squared gain at frequency f of the analog 1st order shelf (s + g) / (s + 1 / g)
+   (treble: mirrored), with g2 the shelf's gain and fc its corner, where the
+   gain is half the shelf's dB. */
+static inline double
+tone_shelf_gain2(const int treble, const double fc, const double g2, const double f)
+{
+    const double w2 = (f / fc) * (f / fc);
+
+    return treble ? (((w2 * g2) + 1.0) / ((w2 / g2) + 1.0)) : ((w2 + g2) / (w2 + (1.0 / g2)));
+}
+
+/* Bass or treble control: a 1st order shelf without ripple, whose cut mirrors
+   the boost. The digital filter has the analog shelf's gain at 0 Hz, at the
+   corner (or a quarter of the rate, if that is lower) and at half the rate, so
+   it follows the analog curve at low sample rates too, where a treble shelf is
+   cut off before it levels out. */
+static inline double
+tone_shelf_iir(const int treble, const int c, const int i, const double fc, const double db,
+               const double NewSample)
+{
+    static tone_shelf_t shelves[2][FILTER_USERS][2];
+    tone_shelf_t       *f = &shelves[treble][c][i];
+    double              out;
+
+    if ((f->rate != filter_user_rate[c]) || (f->fc != fc) || (f->db != db)) {
+        const double rate = filter_user_rate[c];
+
+        if (db == 0.0) {
+            f->a[0] = 1.0;
+            f->a[1] = 0.0;
+            f->b    = 0.0;
+        } else {
+            const double fm = fmin(fc, 0.25 * rate);
+            const double g2 = pow(10.0, db / 20.0);
+            const double m0 = tone_shelf_gain2(treble, fc, g2, 0.0);
+            const double mm = tone_shelf_gain2(treble, fc, g2, fm);
+            const double m1 = tone_shelf_gain2(treble, fc, g2, 0.5 * rate);
+            /* (g1 * s + g0 * p) / (s + p) through the bilinear transform has
+               the gains g0 at 0 Hz and g1 at half the rate; p sets the third. */
+            const double p = tan(3.14159265358979323846 * fm / rate) * sqrt((m1 - mm) / (mm - m0));
+
+            f->a[0] = (sqrt(m1) + (sqrt(m0) * p)) / (1.0 + p);
+            f->a[1] = ((sqrt(m0) * p) - sqrt(m1)) / (1.0 + p);
+            f->b    = (p - 1.0) / (1.0 + p);
+        }
+        f->rate = rate;
+        f->fc   = fc;
+        f->db   = db;
+    }
+
+    out  = (f->a[0] * NewSample) + f->z;
+    f->z = filter_flush((f->a[1] * NewSample) - (f->b * out));
+
+    return out;
+}
+
 #undef NCoef
 #define NCoef 2
 

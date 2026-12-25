@@ -58,6 +58,7 @@ extern "C" {
 #include <86box/plat.h>
 #include <86box/ui.h>
 #include <86box/video.h>
+#include <86box/video_record.h>
 #include <86box/path.h>
 #include <86box/ini.h>
 #include <86box/config.h>
@@ -1216,6 +1217,7 @@ OpenGLRenderer::onBlit(int buf_idx, int x, int y, int w, int h)
     glw.glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glw.glBindTexture(GL_TEXTURE_2D, 0);
 
+    draw_stamp = buf_stamp[buf_idx];
     buf_usage[buf_idx].clear();
     source.setRect(x, y, w, h);
     this->pixelRatio = devicePixelRatio();
@@ -1494,6 +1496,22 @@ OpenGLRenderer::sceneRenderRect() const
     standalone_scale(rect, source.width(), source.height(), rect, video_gl_input_scale_mode);
 
     return rect;
+}
+
+/* The rectangle is measured from the bottom of the window, as GL does. */
+void
+OpenGLRenderer::record_picture(const QRect &rect)
+{
+    const int width  = rect.width();
+    const int height = rect.height();
+
+    if (rect.isEmpty())
+        return;
+
+    record_buffer.resize((size_t) width * height);
+    glw.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glw.glReadPixels(rect.x(), rect.y(), width, height, (GLenum) QOpenGLTexture::BGRA, (GLenum) QOpenGLTexture::UInt32_RGBA8_Rev, record_buffer.data());
+    recordOutput(&record_buffer[(size_t) width * (height - 1)], width, height, -width * 4);
 }
 
 void
@@ -1812,6 +1830,9 @@ OpenGLRenderer::render()
 
     /* Screenshots only cover the part of the image that is inside the window. */
     const QRect read_rect = QRect(window_rect.x, window_rect.y, window_rect.w, window_rect.h).intersected(QRect(QPoint(0, 0), output_size));
+
+    if (video_record_wants_output(r_monitor))
+        record_picture(read_rect);
 
     if (r_monitor->mon_screenshots) {
         int  width = read_rect.width(), height = read_rect.height();

@@ -51,6 +51,10 @@ int        acpi_rtc_status     = 0;
 atomic_int acpi_pwrbut_pressed = 0;
 int        acpi_enabled        = 0;
 int        acpi_sleeping       = 0;
+/* Set while a chipset without ACPI is suspended (acpi_sleep_external()). */
+static int (*acpi_ext_poll)(void *priv) = NULL;
+static void *acpi_ext_priv              = NULL;
+int          acpi_external_resume       = 0;
 
 /* The machine's ACPI device, for the global power button, sleep and GPE
    calls; a hold request from another thread. */
@@ -3057,11 +3061,34 @@ acpi_wake_now(acpi_t *dev)
     acpi_smi_edge(dev, 0);
 }
 
+/* A chipset without ACPI that can stop the CPU (the MPIIX's suspend) sleeps
+   through here too: only the timers run until its poll() says it has woken
+   the machine. A NULL poll() ends the sleep. */
+void
+acpi_sleep_external(int (*poll)(void *priv), void *priv)
+{
+    acpi_ext_poll = poll;
+    acpi_ext_priv = priv;
+    acpi_sleeping = (poll != NULL);
+}
+
 void
 acpi_sleep_run(int32_t cycs)
 {
     acpi_t        *dev = acpi_active;
     const uint64_t end = tsc + (uint64_t) ((cycs > 0) ? cycs : 0);
+
+    if (acpi_ext_poll != NULL) {
+        while (TIMER_VAL_LESS_THAN_VAL(timer_target, end)) {
+            if (!TIMER_VAL_LESS_THAN_VAL(timer_target, tsc))
+                tsc = timer_target;
+            timer_process();
+        }
+        tsc = end;
+        if (acpi_ext_poll(acpi_ext_priv))
+            acpi_sleep_external(NULL, NULL);
+        return;
+    }
 
     /* The CPU is stopped: time passes for the timers alone. */
     while ((dev != NULL) && dev->sleeping) {

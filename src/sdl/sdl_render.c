@@ -25,6 +25,7 @@
 #include "sdl_shader.h"
 #ifdef USE_SDL_IMGUI_UI
 #    include "sdl_ui.h"
+#    include "sdl_ui_modal.h"
 #    include "sdl_ui_sbar.h"
 #endif
 #include "cpu.h"
@@ -213,6 +214,15 @@ sdl_blit_shim(int x, int y, int w, int h, monitor_t *monitor)
 
 void ui_window_title_real(void);
 
+/* Resizing, going fullscreen and a device reset recreate the renderer and the
+   ImGui contexts. They have to wait while a message box raised by the OSD
+   as it was drawing is up, as the OSD goes on with its frame afterwards. */
+int
+sdl_can_reinit(void)
+{
+    return !osd_in_frame();
+}
+
 /* Height in output pixels of the bars below the emulator image. */
 static int
 sdl_ui_reserved_height(int output_h)
@@ -244,6 +254,12 @@ sdl_present_overlays(int image_w, int image_h, int bar_px)
 {
 #ifdef USE_SDL_IMGUI_UI
     sdl_ui_present();
+    /* A modal window may be on top of the OSD, or in the middle of its frame:
+       leave the OSD out until it closes. */
+    if (sdl_ui_modal_active()) {
+        osd_reset_input();
+        return;
+    }
 #endif
     osd_present(image_w, image_h + bar_px);
 }
@@ -325,7 +341,7 @@ sdl_blit(int x, int y, int w, int h)
 
     SDL_LockMutex(sdl_mutex);
 
-    if (resize_pending) {
+    if (resize_pending && sdl_can_reinit()) {
         if (!video_fullscreen)
             sdl_resize(resize_w, resize_h);
         resize_pending = 0;
@@ -385,7 +401,7 @@ sdl_redraw(int x, int y, int w, int h)
     SDL_LockMutex(sdl_mutex);
 
     /* The window gets its size, bars included, from the first resize. */
-    if (resize_pending) {
+    if (resize_pending && sdl_can_reinit()) {
         if (!video_fullscreen)
             sdl_resize(resize_w, resize_h);
         resize_pending = 0;
@@ -447,6 +463,7 @@ sdl_close(void)
     video_setblit(NULL);
 
 #ifdef USE_SDL_IMGUI_UI
+    sdl_ui_modal_shutdown();
     sdl_ui_deinit();
 #endif
     osd_deinit();
@@ -646,6 +663,10 @@ sdl_init_common(int flags)
     SDLCompat_GetVersion(&ver_major, &ver_minor, &ver_patch);
     fprintf(stderr, "SDL: version %d.%d.%d\n", ver_major, ver_minor, ver_patch);
 
+#ifdef USE_SDL_SHADER_PIPELINE
+    sdl_shader_set_hints();
+#endif
+
     /* Initialize the SDL system. */
     if (!SDLCompat_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL: initialization failed (%s)\n", SDL_GetError());
@@ -667,6 +688,10 @@ sdl_init_common(int flags)
 
     /* Wayland doesn't let clients place their windows. */
     use_window_pos = (strncasecmp(SDL_GetCurrentVideoDriver(), "wayland", 7) != 0) && window_remember;
+
+#ifdef USE_SDL_SHADER_PIPELINE
+    sdl_shader_set_attributes();
+#endif
 
     sdl_mutex = SDL_CreateMutex();
     sdl_win   = SDLCompat_CreateWindow("86Box",

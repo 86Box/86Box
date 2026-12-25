@@ -19,6 +19,7 @@
 #include <86box/nvr.h>
 #include <86box/version.h>
 #include <86box/video.h>
+#include <86box/video_record.h>
 #include <86box/ui.h>
 
 #include "sdl_monitor.h"
@@ -26,6 +27,7 @@
 #include "sdl_osd.h"
 #ifdef USE_SDL_IMGUI_UI
 #    include "sdl_ui.h"
+#    include "sdl_ui_modal.h"
 #endif
 
 extern SDL_Window         *sdl_win;
@@ -212,10 +214,16 @@ do_stop(void)
         exit_event = 1;
         return;
     }
+#ifdef USE_SDL_IMGUI_UI
+    /* A thread waiting for a message box's answer may hold the blit mutex. */
+    const int waiting = sdl_ui_modal_shutdown();
+#endif
     if (blitreq) {
         blitreq = 0;
         video_blit_complete_monitor(video_primary_monitor);
     }
+
+    video_record_stop(0);
 
     while (!SDLCompat_TryLockMutex(blitmtx)) {
         if (blitreq) {
@@ -226,6 +234,14 @@ do_stop(void)
     startblit();
 
     is_quit = 1;
+
+#ifdef USE_SDL_IMGUI_UI
+    /* The CPU thread may just have been let go in the middle of setting up
+       the machine: give it a moment to get out of it before that goes away. */
+    for (int i = 0; waiting && (i < 2000) && (runctl_state() != RUN_STOPPED); i++)
+        SDL_Delay(1);
+#endif
+
     sdl_close();
 
     pc_close(NULL);
@@ -282,6 +298,93 @@ sdl_mouse_buttonmask(uint8_t button)
     return ret;
 }
 
+static int mouse_inside          = 0;
+static int osd_first_key_pressed = 0;
+#ifdef USE_SDL_IMGUI_UI
+static int reinit_pending        = 0; /* a device reset came while sdl_can_reinit() said no */
+#endif
+
+/* Present a new guest frame, or a changed UI. */
+static void
+sdl_update_window(void)
+{
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_modal_update();
+    /* The OSD's first key may be released while the box has the keyboard. */
+    if (sdl_ui_modal_active())
+        osd_first_key_pressed = 0;
+    if (reinit_pending && sdl_can_reinit()) {
+        extern void sdl_reinit_texture(void);
+
+        reinit_pending = 0;
+        sdl_reinit_texture();
+    }
+#endif
+    if (blitreq)
+        sdl_blit(params.x, params.y, params.w, params.h);
+#ifdef USE_SDL_IMGUI_UI
+    /* No guest frame is coming while paused, maybe not even a first
+       one: present again so the UI stays current. */
+    else if (sdl_ui_redraw_due())
+        sdl_redraw(params.x, params.y, params.w, params.h);
+#endif
+}
+
+static void
+sdl_update_fullscreen(void)
+{
+    if (title_set) {
+        ui_window_title_real();
+    }
+    if (!sdl_can_reinit())
+        return;
+    if (video_fullscreen && keyboard_isfsexit()) {
+        sdl_set_fs(0);
+        video_fullscreen = 0;
+    }
+    if (fullscreen_pending) {
+        sdl_set_fs(video_fullscreen);
+        fullscreen_pending = 0;
+    }
+}
+
+#ifdef USE_SDL_IMGUI_UI
+/* The event loop while a modal window asked for on this thread is open. The
+   window takes all input, and quitting is left to main(). */
+void
+sdl_modal_loop_pass(void)
+{
+    SDL_Event event;
+
+    if (SDL_WaitEventTimeout(&event, 1)) {
+        do {
+            if (sdl_ui_handle_event(&event, 0))
+                continue;
+            switch (SDLCompat_GetEventType(&event)) {
+                case SDL_EVENT_QUIT:
+                    exit_event = 1;
+                    break;
+                case SDL_EVENT_RENDER_DEVICE_RESET:
+                case SDL_EVENT_RENDER_TARGETS_RESET:
+                    reinit_pending = 1;
+                    break;
+                case SDL_EVENT_WINDOW_MOUSE_ENTER:
+                    mouse_inside = 1;
+                    break;
+                case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+                    mouse_inside = 0;
+                    break;
+                default:
+                    break;
+            }
+        } while (SDL_PollEvent(&event));
+    }
+
+    sdl_update_window();
+    sdl_update_fullscreen();
+}
+#endif
+
 extern int gfxcard[GFXCARD_MAX];
 int
 main(int argc, char **argv)
@@ -333,8 +436,6 @@ main(int argc, char **argv)
     SDLCompat_AddTimer(RUNCTL_SPEED_TICK_MS, timer_speed_tick, NULL);
     while (!is_quit)
     {
-        static int mouse_inside = 0;
-        static int osd_first_key_pressed = 0;
         static int flag_osd_open = 0;
 
         if (!SDL_WaitEventTimeout(&event, 1))
@@ -539,31 +640,12 @@ main(int argc, char **argv)
         } while (SDL_PollEvent(&event));
 
 check_flags:
-        if (blitreq) {
-            extern void sdl_blit(int x, int y, int w, int h);
-            sdl_blit(params.x, params.y, params.w, params.h);
-        }
-#ifdef USE_SDL_IMGUI_UI
-        /* No guest frame is coming while paused, maybe not even a first
-           one: present again so the UI stays current. */
-        else if (sdl_ui_redraw_due())
-            sdl_redraw(params.x, params.y, params.w, params.h);
-#endif
+        sdl_update_window();
         /* Drawing the OSD can ask it to close -- posting a message does -- so
          * finish that here instead of waiting for the next input event. */
         if (flag_osd_open && osd_take_pending_close())
             flag_osd_open = 0;
-        if (title_set) {
-            ui_window_title_real();
-        }
-        if (video_fullscreen && keyboard_isfsexit()) {
-            sdl_set_fs(0);
-            video_fullscreen = 0;
-        }
-        if (fullscreen_pending) {
-            sdl_set_fs(video_fullscreen);
-            fullscreen_pending = 0;
-        }
+        sdl_update_fullscreen();
         if (exit_event) {
             do_stop();
             break;

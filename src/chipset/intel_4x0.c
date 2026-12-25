@@ -39,6 +39,7 @@ enum {
     INTEL_430LX,
     INTEL_430NX,
     INTEL_430FX,
+    INTEL_430MX,
     INTEL_430HX,
     INTEL_430VX,
     INTEL_430TX,
@@ -426,6 +427,7 @@ i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                         regs[0x04] = (regs[0x04] & ~0x42) | (val & 0x42);
                         break;
                     case INTEL_430FX:
+                    case INTEL_430MX:
                     case INTEL_430HX:
                     case INTEL_430VX:
                     case INTEL_430TX:
@@ -476,6 +478,7 @@ i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                         regs[0x07] &= ~(val & 0x70);
                         break;
                     case INTEL_430FX:
+                    case INTEL_430MX:
                     case INTEL_430VX:
                     case INTEL_430TX:
                         regs[0x07] &= ~(val & 0x30);
@@ -508,8 +511,11 @@ i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                 }
                 break;
             case 0x0f:
+                if (dev->type == INTEL_430MX)
+                    break; /* The MTSC's BIST register is hardwired to 0 [D]. */
                 switch (dev->type) {
                     case INTEL_430FX:
+                    case INTEL_430MX:
                     case INTEL_430HX:
                     case INTEL_430VX:
                     case INTEL_430TX:
@@ -592,6 +598,7 @@ i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                         regs[0x50] = (val & 0xe7);
                         break;
                     case INTEL_430FX:
+                    case INTEL_430MX:
                         regs[0x50] = (val & 0xef);
                         break;
                     case INTEL_430HX:
@@ -684,6 +691,7 @@ i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                         cpu_update_waitstates();
                         break;
                     case INTEL_430FX:
+                    case INTEL_430MX:
                     case INTEL_430VX:
                     case INTEL_430TX:
                         regs[0x52] = (regs[0x52] & 0x04) | (val & 0xfb);
@@ -824,11 +832,13 @@ i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                         regs[0x57] = val;
                         break;
                     case INTEL_430FX:
+                    case INTEL_430MX:
                     case INTEL_430HX:
                     case INTEL_430VX:
                         {
                             uint8_t old_dramc = regs[0x57];
-                            regs[0x57]        = val & 0xcf;
+                            /* MTSC: bit 4 (SRT) is also writable [D]. */
+                            regs[0x57] = val & ((dev->type == INTEL_430MX) ? 0xdf : 0xcf);
                             i4x0_dram_hole(old_dramc, regs[0x57]);
                             break;
                         }
@@ -867,6 +877,11 @@ i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                     case INTEL_440BX:
                     case INTEL_440ZX:
                         regs[0x58] = val & 0x03;
+                        break;
+                    case INTEL_430MX:
+                        /* MTSC: DRAMT bit 7 (MA[11:2] buffer strength) is writable [D]. */
+                        regs[0x58] = val;
+                        i430_dram_timing(regs);
                         break;
                     case INTEL_430FX:
                         regs[0x58] = val & 0x7f;
@@ -974,6 +989,10 @@ i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                         regs[addr] = val;
                         break;
                     case INTEL_430FX:
+                    case INTEL_430MX:
+                        if (dev->type != INTEL_430MX) /* The MTSC's 64h is reserved. */
+                            regs[addr] = val & 0x3f;
+                        break;
                     case INTEL_430VX:
                         regs[addr] = val & 0x3f;
                         break;
@@ -1087,7 +1106,8 @@ i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                         regs[0x68] = val;
                         break;
                     case INTEL_430FX:
-                        regs[0x68] = val & 0x1f;
+                    case INTEL_430MX:
+                        regs[0x68] = val & ((dev->type == INTEL_430MX) ? 0x0f : 0x1f);
                         break;
                     case INTEL_440FX:
                     case INTEL_440LX:
@@ -1777,7 +1797,7 @@ i4x0_reset(void *priv)
     if ((dev->type == INTEL_440LX) || (dev->type == INTEL_440BX) || (dev->type == INTEL_440ZX))
         memset(dev->regs_locked, 0x00, 256 * sizeof(uint8_t));
 
-    if ((dev->type == INTEL_430FX) || (dev->type == INTEL_430TX))
+    if ((dev->type == INTEL_430FX) || (dev->type == INTEL_430MX) || (dev->type == INTEL_430TX))
         i4x0_write(0, 0x58, 1, 0x00, priv);
 
     if (dev->type >= INTEL_430FX)
@@ -1841,6 +1861,7 @@ i4x0_init(const device_t *info)
 {
     i4x0_t  *dev = (i4x0_t *) calloc(1, sizeof(i4x0_t));
     uint8_t *regs;
+    uint8_t  mx;
 
     dev->smram_low  = smram_add();
     dev->smram_high = smram_add();
@@ -1940,21 +1961,32 @@ i4x0_init(const device_t *info)
             dev->write_drbs = spd_write_drbs_with_ext;
             break;
         case INTEL_430FX:
-            regs[0x02] = 0x2d;
-            regs[0x03] = 0x12; /* SB82437FX-66 */
+        case INTEL_430MX:
+            mx         = (dev->type == INTEL_430MX);
+            regs[0x02] = mx ? 0x35 : 0x2d;
+            regs[0x03] = 0x12; /* SB82437FX-66; 82437MX */
             regs[0x08] = (info->local >> 8) & 0xff;
             regs[0x52] = 0xb2; /* 512 kB PLB cache, set to 0x42 for 256 kB */
-            if (cpu_busspeed <= 50000000)
+            if (mx) {
+                /* PCON resets to 40h and the DRAM refresh period field in
+                   DRAMC[2:0] to 0 (it is not a bus speed code) [D]. The L2
+                   straps are unknown; the BIOS's write to CC shows what it
+                   expects [I]. */
+                regs[0x50] = 0x40;
+                regs[0x52] = 0x42;
+            } else if (cpu_busspeed <= 50000000)
                 regs[0x57] |= 0x01;
             else if ((cpu_busspeed > 50000000) && (cpu_busspeed <= 60000000))
                 regs[0x57] |= 0x02;
             else if ((cpu_busspeed > 60000000) && (cpu_busspeed <= 66666667))
                 regs[0x57] |= 0x03;
-            regs[0x60] = regs[0x61] = regs[0x62] = regs[0x63] = regs[0x64] = 0x02;
-            regs[0x72]                                                     = 0x02;
-            dev->max_drb                                                   = 4;
-            dev->drb_unit                                                  = 4;
-            dev->drb_default                                               = 0x02;
+            regs[0x60] = regs[0x61] = regs[0x62] = regs[0x63] = 0x02;
+            if (!mx)
+                regs[0x64] = 0x02; /* The MTSC has 4 rows. */
+            regs[0x72]       = 0x02;
+            dev->max_drb     = mx ? 3 : 4;
+            dev->drb_unit    = 4;
+            dev->drb_default = 0x02;
             break;
         case INTEL_430HX:
             regs[0x02] = 0x50;
@@ -2261,6 +2293,20 @@ const device_t i430fx_device = {
     .internal_name = "i430fx",
     .flags         = DEVICE_PCI,
     .local         = INTEL_430FX,
+    .init          = i4x0_init,
+    .close         = i4x0_close,
+    .reset         = i4x0_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t i430mx_device = {
+    .name          = "Intel 82437MX",
+    .internal_name = "i430mx",
+    .flags         = DEVICE_PCI,
+    .local         = 0x0200 | INTEL_430MX,
     .init          = i4x0_init,
     .close         = i4x0_close,
     .reset         = i4x0_reset,

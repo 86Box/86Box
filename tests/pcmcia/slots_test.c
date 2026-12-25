@@ -58,10 +58,16 @@ const char *device_get_internal_name(const device_t *dev) { return dev->internal
 /* The controller: pcmcia_controller_add() makes the chosen one, once. */
 static int  controllers;
 int         pcmcia_controller_present(void) { return controllers > 0; }
+/* The sockets the controllers have: 4 with a second one (a docking station's). */
+static int  sockets = 2;
+/* A CardBus controller owns the second pair only (the docked 380D's PCI1131). */
+int         pcmcia_socket_is_cardbus(int socket) { return (socket >= 2) && (sockets > 2); }
+int         pcmcia_socket_count(void) { return sockets; }
 static void *controller_init(UNUSED(const device_t *info)) { controllers++; return &controllers; }
 const device_t pcic_pd6722_device = { .name = "PD6722", .internal_name = "pcic_pd6722", .init = controller_init };
 const device_t pcic_vg469_device  = { .name = "VG-469", .internal_name = "pcic_vg469", .init = controller_init };
 const device_t pcic_pd6729_device = { .name = "PD6729", .internal_name = "pcic_pd6729", .init = controller_init };
+const device_t pcic_pci1131_device = { .name = "PCI1131", .internal_name = "pcic_pci1131", .init = controller_init };
 
 uint8_t scsi_get_bus(void) { return 2; }
 mutex_t *thread_create_mutex(void) { return NULL; }
@@ -115,6 +121,8 @@ FAKE(threec589d_device, 1);
 FAKE(te100pc16_device, 2);
 FAKE(apa1460_device, 3);
 FAKE(pccard_cf_device, 4);
+FAKE(rtl8139c_plus_cardbus_device, 5);
+FAKE(usb_belkin_f5u022_device, 6);
 
 static void
 poll(int n)
@@ -212,6 +220,54 @@ main(void)
     CHECK(!live[0] && !pcmcia_cf_get_image(0, image, sizeof(image), NULL), "removal clears the socket image");
     CHECK(pcmcia_cf_history_get(0, image, sizeof(image)) && !strcmp(image, "other.img"),
           "the removed image stays in recent images");
+
+    /* Sockets C and D are a second controller's.  Without it, a card set
+       for C stays out and the setting is kept for when C is there. */
+    pcmcia_card_type[2] = 2;
+    pcmcia_reset();
+    CHECK(!live[2] && !opened[2], "no controller has C: its card stays out");
+    pcmcia_request_card(2, 1);
+    poll(SWAP_POLLS + 1);
+    CHECK(!live[2] && !opened[2] && (pcmcia_card_type[2] == 1), "a request for C: kept, nothing goes in");
+
+    sockets = 4;   /* the hard reset after docking */
+    pcmcia_reset();
+    CHECK((live[2] == 1) && (opened[2] == 1), "with C there: its card is in at the reset (live %d)", live[2]);
+    CHECK(!live[3] && !opened[3], "D is empty");
+    pcmcia_request_card(3, 2);
+    poll(1);
+    CHECK((live[3] == 2) && (opened[3] == 1), "a card into D goes in at once");
+
+    /* A CardBus card (type 5) only in a socket a CardBus controller owns. */
+    const int b_card = pcmcia_card_type[1];
+    pcmcia_request_card(1, 5);
+    poll(SWAP_POLLS + 2);
+    CHECK((pcmcia_card_type[1] == b_card) && (live[1] != 5), "a CardBus card is refused in B (type %d, live %d)", pcmcia_card_type[1], live[1]);
+    pcmcia_request_card(2, 5);
+    poll(SWAP_POLLS + 2);
+    CHECK((pcmcia_card_type[2] == 5) && (live[2] == 5), "and accepted in C (type %d, live %d)", pcmcia_card_type[2], live[2]);
+    pcmcia_request_card(2, 0);
+    poll(1);
+    pcmcia_card_type[1] = 5;   /* a saved setting from a machine that had the dock */
+    pcmcia_reset();
+    CHECK((pcmcia_card_type[1] == 0) && (live[1] != 5), "a saved CardBus card for B is dropped at the reset (type %d)", pcmcia_card_type[1]);
+
+    /* The CardBus USB card (type 6): a CardBus card, the one that brings a
+       USB bus; only while saved for a socket, with the controller fitted. */
+    CHECK(pcmcia_card_is_cardbus(6) && pcmcia_card_is_usb(6) && !pcmcia_card_is_network(6), "the Belkin F5U022 is a CardBus USB card");
+    CHECK(!pcmcia_card_is_usb(5) && !pcmcia_card_is_usb(0) && !pcmcia_card_is_usb(99), "no other card is a USB card");
+    CHECK(!pcmcia_usb_card_set(), "no USB card saved: no USB bus from the slots");
+    CHECK(!pcmcia_card_fits_socket(6, 1) && pcmcia_card_fits_socket(6, 2), "the USB card only fits a CardBus socket");
+    pcmcia_request_card(2, 6);
+    poll(SWAP_POLLS + 2);
+    CHECK((pcmcia_card_type[2] == 6) && (live[2] == 6), "the USB card goes into C (type %d, live %d)", pcmcia_card_type[2], live[2]);
+    CHECK(pcmcia_usb_card_set(), "saved for C: the machine has a USB bus");
+    pcmcia_enabled = 0;
+    CHECK(!pcmcia_usb_card_set(), "with no controller fitted, none");
+    pcmcia_enabled = 1;
+    pcmcia_request_card(2, 0);
+    poll(1);
+    CHECK(!live[2] && !pcmcia_usb_card_set(), "taken out: no USB bus");
 
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

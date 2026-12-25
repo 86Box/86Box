@@ -228,7 +228,7 @@ int          mem_a20_reset_line;
 int          mem_a20_reset_line_fetch;
 
 void     codegen_set_rounding_mode(UNUSED(int mode)) { }
-uint16_t FPU_exception(UNUSED(uint32_t fetchdat), UNUSED(uint16_t exceptions), UNUSED(int store)) { return 0; }
+uint16_t FPU_exception_raise(UNUSED(uint32_t fetchdat), UNUSED(uint16_t exceptions), UNUSED(int store)) { return 0; }
 int      FPU_handle_NaN32(UNUSED(extFloat80_t a), UNUSED(float32 b), UNUSED(extFloat80_t *r), UNUSED(struct softfloat_status_t *status)) { return 0; }
 int      FPU_handle_NaN64(UNUSED(extFloat80_t a), UNUSED(float64 b), UNUSED(extFloat80_t *r), UNUSED(struct softfloat_status_t *status)) { return 0; }
 void     fpu_int_set(UNUSED(int level)) { }
@@ -264,6 +264,9 @@ void     x87_ferr_assert(void) { }
 void     x87_ferr_clear(void) { }
 void     x87_ferr_raised(UNUSED(int was_es), UNUSED(uint16_t unmasked), UNUSED(uint16_t op)) { }
 void     x87_ferr_store_done(void) { }
+void     x87_ferr_store_hold(UNUSED(int was_es), UNUSED(uint16_t unmasked)) { }
+uint16_t x87_ferr_store_unmasked;
+int      x87_ferr_store_was_es;
 uint16_t x87_gettag(void) { return 0xffff; }
 uint16_t x87_initial_control_word(void) { return 0x037f; }
 int      x87_legacy_divide(UNUSED(double *dest), UNUSED(double numerator), UNUSED(double denominator), UNUSED(int empty)) { return 0; }

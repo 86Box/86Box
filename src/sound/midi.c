@@ -566,7 +566,10 @@ midi_stream_write(midi_t *stream, uint8_t val)
     if (val & 0x80) {
         stream->midi_status  = val;
         stream->midi_cmd_pos = 0;
-        stream->midi_cmd_len = MIDI_evt_len[val];
+        if ((val == 0xf5) && midi_out->m_out_device->port_select)
+            stream->midi_cmd_len = 2;
+        else
+            stream->midi_cmd_len = MIDI_evt_len[val];
         if (stream->midi_status == 0xf0) {
             stream->midi_sysex_data[0] = 0xf0;
             stream->midi_pos           = 1;
@@ -577,7 +580,13 @@ midi_stream_write(midi_t *stream, uint8_t val)
         stream->midi_cmd_buf[stream->midi_cmd_pos++] = val;
         if (stream->midi_cmd_pos >= stream->midi_cmd_len) {
             midi_out_submit(stream->midi_cmd_buf, stream->midi_cmd_len, NULL, 0, 0.0);
-            stream->midi_cmd_pos = 1;
+            if (stream->midi_status == 0xf5) {
+                /* System Common messages have no running status. */
+                stream->midi_status  = 0;
+                stream->midi_cmd_pos = 0;
+                stream->midi_cmd_len = 0;
+            } else
+                stream->midi_cmd_pos = 1;
         }
     }
 }

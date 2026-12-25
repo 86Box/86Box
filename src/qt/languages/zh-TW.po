@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-22 03:57+0000\n"
-"Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
+"PO-Revision-Date: 2026-12-25 02:36+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
 "Language: zh-TW\n"
@@ -1360,11 +1360,10 @@ msgstr "PCMCIA"
 msgid "PC Card bridge:"
 msgstr "PC 卡橋接器:"
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
 "帶有兩個插槽的英特爾 82365SL 相容 PC (PCMCIA) 卡控制器，常見於膝上型電腦及 "
-"PC 卡轉接卡。\n"
-"DOS 的 PC 卡服務常式、Windows 95/98 及 Linux 驅動程式可驅動。"
+"PC 卡轉接卡。"
 
 msgid "Network:"
 msgstr "網路:"
@@ -1581,7 +1580,7 @@ msgid "Do not touch unless you know what you're doing."
 msgstr "請勿更動，除非你明瞭自己在做什麼。"
 
 msgid "Clear a switch to use the corresponding datasheet behavior."
-msgstr "清除選項以使用規格書對應的行為。"
+msgstr "清除開關以使用規格書對應的行為。"
 
 msgid "I know what I'm doing"
 msgstr "我明瞭我正在做什麼"
@@ -1787,7 +1786,7 @@ msgid "Aaru images"
 msgstr "Aaru 映像"
 
 msgid "Unable to create image"
-msgstr "無法創建映像"
+msgstr "無法建立映像"
 
 msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
@@ -2023,18 +2022,18 @@ msgstr "關閉電源"
 
 msgid "%n running"
 msgid_plural "%n running"
-msgstr[0] "%n 執行中"
+msgstr[0] "%n 部執行中"
 
 msgid "%n paused"
 msgid_plural "%n paused"
-msgstr[0] "%n 已暫停"
+msgstr[0] "%n 部已暫停"
 
 msgid "%n waiting"
 msgid_plural "%n waiting"
-msgstr[0] "%n 等待中"
+msgstr[0] "%n 部等待中"
 
 msgid "%1 total"
-msgstr "%1 總計"
+msgstr "總計 %1 部"
 
 msgid "VMs: %1"
 msgstr "虛擬機器: %1"
@@ -2313,7 +2312,7 @@ msgid "Power &off"
 msgstr "關閉電源(&O)"
 
 msgid "Suspen&d"
-msgstr "暫停(&D)"
+msgstr "待機(&D)"
 
 msgid "Suspend"
 msgstr "待機"
@@ -2361,7 +2360,7 @@ msgid "Disk image file already exists"
 msgstr "磁碟映像檔案已存在"
 
 msgid "Disk image created"
-msgstr "已創建磁碟映像"
+msgstr "已建立磁碟映像"
 
 msgid "Make sure the file exists and is readable."
 msgstr "請確定此檔案已存在並可讀取。"
@@ -2373,7 +2372,7 @@ msgid "Disk image too large"
 msgstr "磁碟映像太大"
 
 msgid "Remember to partition and format the newly-created drive."
-msgstr "請記得為新創建的磁碟機建立分割區並格式化。"
+msgstr "請記得為新建立的磁碟機建立分割區並格式化。"
 
 msgid "The selected file will be overwritten. Are you sure you want to use it?"
 msgstr "選定的檔案將被覆蓋。確定繼續使用此檔案嗎？"
@@ -2409,7 +2408,7 @@ msgid "Failed to read the disk image."
 msgstr "讀取磁碟映像失敗。"
 
 msgid "The disk image has been successfully created."
-msgstr "成功創建磁碟映像。"
+msgstr "成功建立磁碟映像。"
 
 msgid "Raw image"
 msgstr "原始映像"
@@ -2489,7 +2488,13 @@ msgid "Select the parent VHD"
 msgstr "選取父 VHD 檔案"
 
 msgid "Parent and child disk timestamps do not match. This could mean that the parent image was modified after the differencing image was created.\n\nIt can also happen if the image files were moved or copied, or by a bug in the program that created this disk.\n\nDo you want to fix the timestamps?"
-msgstr "父碟與子碟的時間戳不匹配。父映像可能在創建差異映像後被修改。\n\n如果映像檔案被移動或複製，或創建此磁碟的程式中存在錯誤，也可能發生這種情況。\n\n是否需要修復時間戳？"
+msgstr ""
+"父碟與子碟的時間戳不匹配。父映像可能在建立差異映像後被修改。\n"
+"\n"
+"如果映像檔案被移動或複製，或建立此磁碟的程式中存在錯誤，也可能發生這種情況"
+"。\n"
+"\n"
+"是否需要修復時間戳？"
 
 msgid "Parent and child disk timestamps do not match"
 msgstr "父碟與子碟的時間戳不匹配"
@@ -2662,7 +2667,7 @@ msgid "Expansion bus devices"
 msgstr "擴充匯流排裝置"
 
 msgid "&Expansion bus devices…"
-msgstr "擴充匯流排裝置 (&E)…"
+msgstr "擴充匯流排裝置(&E)…"
 
 msgid "Download file"
 msgstr "下載檔案"
@@ -2678,6 +2683,279 @@ msgstr "非主監視器"
 
 msgid "Open screenshots &folder…"
 msgstr "開啟螢幕畫面擷取資料夾(&F)…"
+
+msgid "Record &video…"
+msgstr ""
+
+msgid "Stop video recor&ding"
+msgstr ""
+
+msgid "Open recordin&gs folder…"
+msgstr ""
+
+msgid "FFV1 / FLAC (MKV, lossless)"
+msgstr ""
+
+msgid "Record Video"
+msgstr ""
+
+msgid "WebM (built-in)"
+msgstr ""
+
+msgid "Encoder:"
+msgstr ""
+
+msgid "Monitor:"
+msgstr ""
+
+msgid "Raw display"
+msgstr ""
+
+msgid "Renderer output (with shaders)"
+msgstr ""
+
+msgid "Renderer output includes window scaling, aspect ratio, filter, and shaders (excluding OSD). Vulkan pauses capture while minimized."
+msgstr ""
+
+msgid "Video"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Stop"
+msgstr ""
+
+msgid "Custom"
+msgstr ""
+
+msgid "Resolution:"
+msgstr ""
+
+msgid "Width"
+msgstr ""
+
+msgid "Height"
+msgstr ""
+
+msgid "Fit resolution to aspect ratio"
+msgstr ""
+
+msgid "Shrinks output resolution to match aspect ratio, avoiding black bars."
+msgstr ""
+
+msgid "Match window"
+msgstr ""
+
+msgid "Square pixels"
+msgstr ""
+
+msgid "Auto uses 4:3 (or the machine's display ratio) for modes below 640 × 480 and 720-pixel VGA modes, and square pixels otherwise."
+msgstr ""
+
+msgid "Horizontal aspect ratio"
+msgstr ""
+
+msgid "Vertical aspect ratio"
+msgstr ""
+
+msgid "Custom ratio:"
+msgstr ""
+
+msgid "Keep aspect ratio"
+msgstr ""
+
+msgid "Integer scale"
+msgstr ""
+
+msgid "Stretch to fill"
+msgstr ""
+
+msgid "Stretch mode:"
+msgstr ""
+
+msgid "Sharp"
+msgstr ""
+
+msgid "Nearest"
+msgstr ""
+
+msgid "Filter method:"
+msgstr ""
+
+msgid "Input:"
+msgstr ""
+
+msgid "Output resolution is fixed when recording starts."
+msgstr ""
+
+msgid "Output:"
+msgstr ""
+
+msgid "Variable (all frames)"
+msgstr ""
+
+msgid "Variable (max)"
+msgstr ""
+
+msgid "Constant"
+msgstr ""
+
+msgid "Frame rate:"
+msgstr ""
+
+msgid "4:2:0 (compatible)"
+msgstr ""
+
+msgid "4:4:4 (full color)"
+msgstr ""
+
+msgid "Color format:"
+msgstr ""
+
+msgid "Drop frames"
+msgstr ""
+
+msgid "Slow down machine"
+msgstr ""
+
+msgid "When behind:"
+msgstr ""
+
+msgid "Codec:"
+msgstr ""
+
+msgid "Constant quality"
+msgstr ""
+
+msgid "Bitrate"
+msgstr ""
+
+msgid "Rate control:"
+msgstr ""
+
+msgid "0 = best quality, 63 = smallest file."
+msgstr ""
+
+msgid "Quantizer:"
+msgstr ""
+
+msgid " kbps"
+msgstr ""
+
+msgid "Bitrate:"
+msgstr ""
+
+msgid "0 = slowest, 9 = fastest. Values below 4 may not keep up."
+msgstr ""
+
+msgid "Encoder speed:"
+msgstr ""
+
+msgid "Threads:"
+msgstr ""
+
+msgid " s"
+msgstr ""
+
+msgid "Keyframe interval:"
+msgstr ""
+
+msgid "Preset:"
+msgstr ""
+
+msgid "FFmpeg options"
+msgstr ""
+
+msgid "Options:"
+msgstr ""
+
+msgid "Record sound"
+msgstr ""
+
+msgid "Records emulated audio. Host MIDI output devices are not included."
+msgstr ""
+
+msgid "Apply sound gain and mute"
+msgstr ""
+
+msgid "Opus bitrate:"
+msgstr ""
+
+msgid "All monitors"
+msgstr ""
+
+msgid "Window size (%1x)"
+msgstr ""
+
+msgid "Native (%1x)"
+msgstr ""
+
+msgid "Each monitor is saved to a separate file (_monitor1, _monitor2, etc.)."
+msgstr ""
+
+msgid "WebM files"
+msgstr ""
+
+msgid "Please specify an output file."
+msgstr ""
+
+msgid "%1 already exists. Overwrite it?"
+msgstr ""
+
+msgid "%1 output files already exist. Overwrite them?"
+msgstr ""
+
+msgid "Could not create directory %1."
+msgstr ""
+
+msgid "Recording: %1, %2"
+msgstr ""
+
+msgid "Finalizing…"
+msgstr ""
+
+msgid "(%1 monitors, %2 frames)"
+msgstr ""
+
+msgid "(%1 × %2, %3 frames)"
+msgstr ""
+
+msgid "%1 frames dropped."
+msgstr ""
+
+msgid "Recorded %1 (%2 monitors, %3) to %4."
+msgstr ""
+
+msgid "Recorded %1 to %2 (%3)."
+msgstr ""
+
+msgid "Recording failed."
+msgstr ""
+
+msgid "This recording format is not supported in this build."
+msgstr ""
+
+msgid "Could not write to output file."
+msgstr ""
+
+msgid "Video encoder error."
+msgstr ""
+
+msgid "Audio encoder error."
+msgstr ""
+
+msgid "Audio loopback is not supported by this OpenAL library. Disable sound recording or use OpenAL Soft."
+msgstr ""
+
+msgid "Could not start FFmpeg."
+msgstr ""
+
+msgid "FFmpeg exited with an error."
+msgstr ""
+
+msgid "No video frames were captured from the monitor."
+msgstr ""
 
 msgid "Appl&y fullscreen stretch mode when maximized"
 msgstr "最大化時套用全螢幕延展模式(&Y)"
@@ -4014,7 +4292,7 @@ msgid "Failed to initialize Vulkan renderer."
 msgstr "初始化 Vulkan 渲染器失敗。"
 
 msgid "Failed to create Vulkan 1.3 instance."
-msgstr "Vulkan 1.3 執行體創建失敗。"
+msgstr "Vulkan 1.3 執行體建立失敗。"
 
 msgid "No usable Vulkan physical devices found."
 msgstr "未發現可用的 Vulkan 實體裝置。"
@@ -4401,7 +4679,7 @@ msgid "%s: Could not connect to %s: %s"
 msgstr "%s: 無法連接到 %s: %s"
 
 msgid "%s: Could not create %s: %s"
-msgstr "%s: 無法創建 %s: %s"
+msgstr "%s: 無法建立 %s: %s"
 
 msgid "%s: Attached to %s"
 msgstr "%s: 附加到 %s"
@@ -4410,7 +4688,7 @@ msgid "%s: Virtual console already in use by %s"
 msgstr "%s: 虛擬控制台已被 %s 使用中"
 
 msgid "%s: Could not create terminal: %s"
-msgstr "%s: 無法創建終端機: %s"
+msgstr "%s: 無法建立終端機: %s"
 
 msgid "Auto-detect"
 msgstr "自動偵測"
@@ -5234,7 +5512,7 @@ msgid "Off (only with +VDR=1)"
 msgstr "關閉 (僅與 +VDR=1)"
 
 msgid "Caller ID between emulator instances (enable on both)"
-msgstr "模擬器實例間呼叫者識別 (雙方皆啟用)"
+msgstr "模擬器執行體間呼叫者識別 (雙方皆啟用)"
 
 msgid "Caller ID sent when dialing (number,name)"
 msgstr "撥號時傳送呼叫者識別 (門號,名稱)"
@@ -5363,7 +5641,7 @@ msgid "Format:"
 msgstr "格式:"
 
 msgid "Could not create %1."
-msgstr "無法創建 %1。"
+msgstr "無法建立 %1。"
 
 msgid "%1 already exists. Replace it?"
 msgstr "%1 已存在。要取代嗎？"
@@ -5809,13 +6087,13 @@ msgid "PPP payload compression"
 msgstr "PPP 負載壓縮"
 
 msgid "Prefer Stac LZS Extended to MPPC"
-msgstr "Stac LZS 擴展優先於 MPPC"
+msgstr "Stac LZS 延伸優先於 MPPC"
 
 msgid "Prefer MPPC to Stac LZS Extended"
-msgstr "MPPC 優先於 Stac LZS 擴展"
+msgstr "MPPC 優先於 Stac LZS 延伸"
 
 msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
-msgstr "Predictor Type 1 優先於 Stac LZS 擴展 / MPPC"
+msgstr "Predictor Type 1 優先於 Stac LZS 延伸 / MPPC"
 
 msgid "CCP negotiation mode"
 msgstr "CCP 協商模式"
@@ -5992,13 +6270,13 @@ msgid "Suppressed"
 msgstr "抑制模式"
 
 msgid "Switch stream"
-msgstr "切換串流模式"
+msgstr "開關串流模式"
 
 msgid "Stream"
 msgstr "串流模式"
 
 msgid "Remote request"
-msgstr "遠端要求"
+msgstr "遠端要求模式"
 
 msgid "Origin type (DS1-6)"
 msgstr "連線發起類型 (DS1-6)"
@@ -6676,7 +6954,7 @@ msgid "Packet RAM"
 msgstr "封包記憶體"
 
 msgid "When \"None\" is selected, the network card will not be used."
-msgstr "當 \"無\" 被選取時，不使用讓網路卡。"
+msgstr "當 \"無\" 被選定時，不使用此網路卡。"
 
 msgid "ECC"
 msgstr "ECC"

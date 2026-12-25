@@ -56,6 +56,7 @@
 #include <86box/sound.h>
 #include <86box/ui.h>
 #include <86box/usb.h>
+#include <86box/pcmcia.h>
 
 #define DEVICE_MAX 512 /* max # of devices */
 
@@ -279,7 +280,6 @@ device_set_context(device_context_t *ctx, const device_t *dev, int inst)
         { .old = "PC/AT XTIDE (Primary Only)", .new = "PC/AT XTIDE (primary only)" },
         { .old = "CMD PCI-0648 (Tertiary and Quaternary)", .new = "CMD PCI-0648 (tertiary and quaternary)" },
         { .old = "CMD PCI-0649 (Tertiary and Quaternary)", .new = "CMD PCI-0649 (tertiary and quaternary)" },
-        { .old = "NEC PC-9861K", .new = "NEC PC-9861K RS-232C Expansion Board" },
         { .old = "NEC PC-9801-92 SCSI (WD33C93)", .new = "NEC PC-9801-92 SCSI (WD33C93B)" },
         { .old = "Pro Audio Spectrum", .new = "Media Vision Pro Audio Spectrum" },
         { .old = "Pro Audio Spectrum Plus", .new = "Media Vision Pro Audio Spectrum Plus" },
@@ -1320,9 +1320,10 @@ device_is_valid(const device_t *device, int mch)
         else
             ret = machine_has_bus(mch, device->flags & DEVICE_BUS);
 
-        /* A PCI USB card brings a USB bus to a board without one. */
+        /* A PCI USB card brings a USB bus to a board without one, and so
+           does a CardBus USB card in a PC Card socket. */
         if (!ret && (device->flags & DEVICE_USB))
-            ret = usb_card_has_bus(mch);
+            ret = usb_card_has_bus(mch) || pcmcia_usb_bus_offered();
     }
 
     return ret;

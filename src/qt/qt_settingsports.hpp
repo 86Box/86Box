@@ -35,6 +35,9 @@ public:
 
 public slots:
     void onCurrentMachineChanged(int machineId);
+    /* The USB bus came or went elsewhere (a CardBus USB card): the hub and
+       mass storage lists again. */
+    void refreshUsbLists();
 
 signals:
     /* The USB card choice changed which USB devices the machine can take. */
@@ -75,14 +78,12 @@ private slots:
     void on_comboBoxCom4_currentIndexChanged(int index);
     void on_pushButtonConfigureCom4_clicked();
 
-    void on_checkBoxSerial1_stateChanged(int state);
-    void on_checkBoxSerial2_stateChanged(int state);
-    void on_checkBoxSerial3_stateChanged(int state);
-    void on_checkBoxSerial4_stateChanged(int state);
-
 private:
     Ui::SettingsPorts *ui;
-    int                machineId = 0;
+    int                machineId             = 0;
+    int                preferredSerialBoard  = -1;
+    int                requestedComPorts     = 0;
+    int                comPortsUsingDefaults = 0;
 
     void updateLptPortTracking(int i);
     void updateLptPortControls(int i);

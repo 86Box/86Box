@@ -326,6 +326,12 @@ typedef struct {
        part is what the displacement's bytes on that page add to eaaddr */
     uint32_t handover_walk;
     uint32_t handover_walk_part;
+
+#    if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64)
+    /* 0 once C may have run since the block link routine last made every
+       check, else what lets it take its short way (build_link_routine()). */
+    uint32_t link_short;
+#    endif
 #endif
 } cpu_state_t;
 
@@ -348,9 +354,9 @@ typedef struct {
    ADD/SUB/MUL/DIV/SQRT results to single, so such blocks are compiled
    with a round-to-single uop after each of those ops. */
 #define CPU_STATUS_FPU_PC24 (1 << 5)
-/* x87 rounding control != nearest: only FADD's memory-operand form
-   bails to the interpreter for it (other FPU arith always rounds to
-   nearest); such blocks must not be reused once RC changes. */
+/* x87 rounding control != nearest: FADD's memory-operand form and the
+   FDIV family compile differently for it (other FPU arith always rounds
+   to nearest); such blocks must not be reused once RC is nearest. */
 #define CPU_STATUS_FPU_RC_NZ (1 << 6)
 #define CPU_STATUS_FLAGS 0xff
 
@@ -593,6 +599,8 @@ cpu_set_v86_status(void)
 extern uint64_t cpu_CR4_mask;
 extern uint64_t cpu_CR4_ignore;
 extern uint64_t tsc;
+extern unsigned int cpu_bus_timestamp_users;
+extern uint64_t     cpu_bus_timestamp(void);
 extern msr_t    msr;
 extern uint8_t  opcode;
 extern int      cpl_override;
@@ -928,6 +936,8 @@ extern int hlt_reset_pending;
 /* Called when HLT stops the CPU, for boards that act on the halt cycle. */
 extern void (*hlt_hook)(void *priv);
 extern void  *hlt_hook_priv;
+extern void (*soft_reset_hook)(void *priv);
+extern void  *soft_reset_hook_priv;
 
 extern cyrix_t cyrix;
 

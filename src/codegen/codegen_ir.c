@@ -165,21 +165,10 @@ duplicate_flags_read(ir_data_t *ir, uop_t *uop, const codegen_flags_read_t *rd)
 static int
 codegen_uop_is_lazy(const uop_t *uop)
 {
-    switch (uop->type & UOP_MASK) {
-        case UOP_MEM_LOAD_ABS & UOP_MASK:
-        case UOP_MEM_LOAD_REG & UOP_MASK:
-        case UOP_MEM_LOAD_REG_EA & UOP_MASK:
-        case UOP_MEM_LOAD_SINGLE & UOP_MASK:
-        case UOP_MEM_LOAD_DOUBLE & UOP_MASK:
-        case UOP_MEM_STORE_ABS & UOP_MASK:
-        case UOP_MEM_STORE_REG & UOP_MASK:
-        case UOP_MEM_STORE_IMM_8 & UOP_MASK:
-        case UOP_MEM_STORE_IMM_16 & UOP_MASK:
-        case UOP_MEM_STORE_IMM_32 & UOP_MASK:
-        case UOP_MEM_STORE_SINGLE & UOP_MASK:
-        case UOP_MEM_STORE_DOUBLE & UOP_MASK:
-            return 1;
+    if (uop_type_is_memory_access(uop->type))
+        return 1;
 
+    switch (uop->type & UOP_MASK) {
         case UOP_CMP_JNWITHIN & UOP_MASK:
         case UOP_CMP_IMM_JZ & UOP_MASK:
         case UOP_CMP_JB & UOP_MASK:

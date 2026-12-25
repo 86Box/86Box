@@ -56,6 +56,71 @@ enum {
 
 #define FIFO_SIZE      16
 
+/* IBM TrackPoint extended commands, reached through the E2h prefix. The
+   BIOS of the ThinkPad 380D uses E2h 7Fh (power-on reset) [B]; the other
+   sub-commands and the RAM map follow the documented TrackPoint protocol as
+   implemented by the Linux psmouse driver [I]. */
+#define TP_PREFIX          0xe2
+#define TP_READ_ID         0xe1
+#define TP_SUB_READ_RAM    0x80
+#define TP_SUB_WRITE_RAM   0x81
+#define TP_SUB_TOGGLE      0x47
+#define TP_SUB_RECALIBRATE 0x51
+#define TP_SUB_POR         0x7f
+#define TP_SUB_SMM_ACK     0x41 /* sent by the 380D's SMM on suspend; it only waits for the ack [B] */
+/* Soft transparent mode, set and cancel: bytes pass to the external device
+   behind the stick. OS/2 Warp 4.52's MOUSE.SYS sets it when the firmware ID is
+   below 0Ah. With that port empty, every byte sent in the mode, E2h B9h
+   included, is answered FEh, and commands answer again afterwards [M: 380D]. */
+#define TP_SUB_SOFT_TRANS  0x4e
+#define TP_SUB_SOFT_CANCEL 0xb9
+
+enum {
+    TP_STAGE_IDLE,
+    TP_STAGE_SUBCMD,
+    TP_STAGE_READ_ADDR,
+    TP_STAGE_WRITE_ADDR,
+    TP_STAGE_WRITE_DATA,
+    TP_STAGE_TOGGLE_ADDR,
+    TP_STAGE_TOGGLE_MASK
+};
+
+typedef struct tp_t {
+    uint8_t stage;
+    uint8_t addr;
+    uint8_t soft_trans;
+    uint8_t trans_prefix; /* E2h was the last byte passed through. */
+    uint8_t ram[256];
+} tp_t;
+
+static tp_t tp;
+
+/* A machine with a TrackPoint soldered onto the AUX channel (the ThinkPad 380D)
+   registers it here. The pointing stick and the external mouse port share the
+   one channel [M: private/380d-caps/tpmouse-setup2.txt]. While the machine
+   has the stick connected, whichever PS/2 mouse the user selected answers the
+   TrackPoint E1h/E2h commands. With it disconnected (the BIOS's saved
+   ThinkPad Features setting) the channel is a plain mouse [M: setups 3 and 4]. */
+static int tp_hw        = 0;
+static int tp_connected = 1;
+
+void
+mouse_ps2_trackpoint_wire(int present, int connected)
+{
+    tp_hw        = present;
+    tp_connected = connected;
+}
+
+/* Does this device answer the TrackPoint commands right now? */
+static int
+tp_active(const atkbc_dev_t *dev)
+{
+    if (tp_hw)
+        return tp_connected;
+
+    return !!(dev->type & MOUSE_TYPE_TRACKPOINT);
+}
+
 int mouse_scan = 0;
 
 #ifdef ENABLE_MOUSE_PS2_LOG
@@ -75,6 +140,24 @@ mouse_ps2_log(const char *fmt, ...)
 #else
 #    define mouse_ps2_log(fmt, ...)
 #endif
+
+static void
+mouse_ps2_tp_reset(void)
+{
+    memset(&tp, 0x00, sizeof(tp));
+    /* Power-on defaults of the documented tunables [I]. */
+    tp.ram[0x4a] = 0x00; /* sensitivity [M: 380D] */
+    tp.ram[0x4d] = 0x00; /* inertia [M: 380D] */
+    tp.ram[0x57] = 0x0a; /* press-to-select reach */
+    tp.ram[0x58] = 0xff; /* drag hysteresis */
+    tp.ram[0x59] = 0x14; /* minimum drag */
+    tp.ram[0x5a] = 0xff; /* up threshold */
+    tp.ram[0x5c] = 0x08; /* press-to-select threshold */
+    tp.ram[0x5d] = 0x05; /* Jenks curvature */
+    tp.ram[0x5e] = 0x26; /* press-to-select time */
+    tp.ram[0x5f] = 0x05; /* drift time */
+    tp.ram[0x60] = 0x61; /* speed */
+}
 
 void
 mouse_clear_data(void *priv)
@@ -232,6 +315,15 @@ ps2_write(void *priv)
         return;
     }
 
+    /* Reset is not passed through here, so it stays a way out [I]. */
+    if (tp.soft_trans && (val != 0xff)) {
+        if (tp.trans_prefix && (val == TP_SUB_SOFT_CANCEL))
+            tp.soft_trans = 0;
+        tp.trans_prefix = (val == TP_PREFIX);
+        kbc_at_dev_queue_add(dev, 0xfe, 0);
+        return;
+    }
+
     if (dev->flags & FLAG_CTRLDAT) {
         dev->flags &= ~FLAG_CTRLDAT;
 
@@ -244,6 +336,109 @@ ps2_write(void *priv)
                 }
                 dev->resolution = val;
                 kbc_at_dev_queue_add(dev, 0xfa, 0);
+                break;
+
+            case TP_PREFIX: /* TrackPoint extended command, following bytes */
+                switch (tp.stage) {
+                    case TP_STAGE_SUBCMD:
+                        switch (val) {
+                            case TP_SUB_POR:
+                                mouse_ps2_log("%s: TrackPoint power-on reset\n", dev->name);
+                                mouse_ps2_tp_reset();
+                                kbc_at_dev_queue_add(dev, 0xfa, 0);
+                                kbc_at_dev_queue_add(dev, 0xaa, 0);
+                                kbc_at_dev_queue_add(dev, 0x00, 0);
+                                break;
+
+                            case TP_SUB_READ_RAM:
+                                tp.stage = TP_STAGE_READ_ADDR;
+                                dev->flags |= FLAG_CTRLDAT;
+                                dev->state = DEV_STATE_MAIN_WANT_IN;
+                                kbc_at_dev_queue_add(dev, 0xfa, 0);
+                                break;
+
+                            case TP_SUB_WRITE_RAM:
+                                tp.stage = TP_STAGE_WRITE_ADDR;
+                                dev->flags |= FLAG_CTRLDAT;
+                                dev->state = DEV_STATE_MAIN_WANT_IN;
+                                kbc_at_dev_queue_add(dev, 0xfa, 0);
+                                break;
+
+                            case TP_SUB_TOGGLE:
+                                tp.stage = TP_STAGE_TOGGLE_ADDR;
+                                dev->flags |= FLAG_CTRLDAT;
+                                dev->state = DEV_STATE_MAIN_WANT_IN;
+                                kbc_at_dev_queue_add(dev, 0xfa, 0);
+                                break;
+
+                            case TP_SUB_SOFT_TRANS:
+                            case TP_SUB_SOFT_CANCEL:
+                                tp.soft_trans   = (val == TP_SUB_SOFT_TRANS);
+                                tp.trans_prefix = 0;
+                                kbc_at_dev_queue_add(dev, 0xfa, 0);
+                                break;
+
+                            case TP_SUB_SMM_ACK:
+                                kbc_at_dev_queue_add(dev, 0xfa, 0);
+                                break;
+
+                            case TP_SUB_RECALIBRATE:
+                                mouse_ps2_log("%s: TrackPoint recalibrate\n", dev->name);
+                                kbc_at_dev_queue_add(dev, 0xfa, 0);
+                                break;
+
+                            default:
+                                mouse_ps2_log("%s: Unsupported TrackPoint extended command E2 %02X\n",
+                                              dev->name, val);
+                                kbc_at_dev_queue_add(dev, 0xfe, 0);
+                                break;
+                        }
+                        if (!(dev->flags & FLAG_CTRLDAT))
+                            tp.stage = TP_STAGE_IDLE;
+                        break;
+
+                    case TP_STAGE_READ_ADDR:
+                        mouse_ps2_log("%s: TrackPoint read RAM [%02X] = %02X\n", dev->name, val, tp.ram[val]);
+                        kbc_at_dev_queue_add(dev, 0xfa, 0);
+                        kbc_at_dev_queue_add(dev, tp.ram[val], 0);
+                        tp.stage = TP_STAGE_IDLE;
+                        break;
+
+                    case TP_STAGE_WRITE_ADDR:
+                        tp.addr  = val;
+                        tp.stage = TP_STAGE_WRITE_DATA;
+                        dev->flags |= FLAG_CTRLDAT;
+                        dev->state = DEV_STATE_MAIN_WANT_IN;
+                        kbc_at_dev_queue_add(dev, 0xfa, 0);
+                        break;
+
+                    case TP_STAGE_WRITE_DATA:
+                        mouse_ps2_log("%s: TrackPoint write RAM [%02X] = %02X\n", dev->name, tp.addr, val);
+                        tp.ram[tp.addr] = val;
+                        kbc_at_dev_queue_add(dev, 0xfa, 0);
+                        tp.stage = TP_STAGE_IDLE;
+                        break;
+
+                    case TP_STAGE_TOGGLE_ADDR:
+                        tp.addr  = val;
+                        tp.stage = TP_STAGE_TOGGLE_MASK;
+                        dev->flags |= FLAG_CTRLDAT;
+                        dev->state = DEV_STATE_MAIN_WANT_IN;
+                        kbc_at_dev_queue_add(dev, 0xfa, 0);
+                        break;
+
+                    case TP_STAGE_TOGGLE_MASK:
+                        mouse_ps2_log("%s: TrackPoint toggle RAM [%02X] ^= %02X\n", dev->name, tp.addr, val);
+                        tp.ram[tp.addr] ^= val;
+                        kbc_at_dev_queue_add(dev, 0xfa, 0);
+                        tp.stage = TP_STAGE_IDLE;
+                        break;
+
+                    default:
+                        kbc_at_dev_queue_add(dev, 0xfc, 0);
+                        tp.stage = TP_STAGE_IDLE;
+                        break;
+                }
                 break;
 
             case 0xf3: /* set sample rate */
@@ -272,6 +467,31 @@ ps2_write(void *priv)
             dev->mouse_negotiation = NEGOTIATION_IDLE;
 
         switch (dev->command) {
+            case TP_PREFIX: /* TrackPoint extended command prefix */
+                if (!tp_active(dev)) {
+                    mouse_ps2_log("%s: Bad command: %02X\n", dev->name, val);
+                    kbc_at_dev_queue_add(dev, 0xfe, 0);
+                    break;
+                }
+                mouse_ps2_log("%s: TrackPoint extended command\n", dev->name);
+                tp.stage = TP_STAGE_SUBCMD;
+                dev->flags |= FLAG_CTRLDAT;
+                dev->state = DEV_STATE_MAIN_WANT_IN;
+                kbc_at_dev_queue_add(dev, 0xfa, 0);
+                break;
+
+            case TP_READ_ID: /* TrackPoint read ID: ident byte, firmware ID */
+                if (!tp_active(dev)) {
+                    mouse_ps2_log("%s: Bad command: %02X\n", dev->name, val);
+                    kbc_at_dev_queue_add(dev, 0xfe, 0);
+                    break;
+                }
+                mouse_ps2_log("%s: TrackPoint read ID\n", dev->name);
+                kbc_at_dev_queue_add(dev, 0xfa, 0);
+                kbc_at_dev_queue_add(dev, 0x01, 0);
+                kbc_at_dev_queue_add(dev, 0x06, 0); /* [M: 380D] */
+                break;
+
             case 0xe6: /* set scaling to 1:1 */
                 mouse_ps2_log("%s: Set scaling to 1:1\n", dev->name);
                 dev->flags &= ~FLAG_SCALED;
@@ -384,6 +604,7 @@ ps2_write(void *priv)
 
             case 0xff: /* reset */
                 mouse_ps2_log("%s: Reset\n", dev->name);
+                tp.soft_trans = 0;
                 kbc_at_dev_reset(dev, 1);
                 break;
 
@@ -404,6 +625,8 @@ ps2_poll(void *priv)
 
     int cond = (mouse_capture || mouse_automation || (video_fullscreen && !fullscreen_ui_visible)) && mouse_scan &&
                 ((dev->mode & MODE_MASK) == MODE_STREAM) && mouse_state_changed() &&
+                /* A selected TrackPoint that the BIOS has disconnected sends nothing. */
+                !((dev->type & MOUSE_TYPE_TRACKPOINT) && tp_hw && !tp_connected) &&
                 (kbc_at_dev_queue_pos(dev, 1) < (FIFO_SIZE - packet_size));
 
     if (cond)
@@ -430,6 +653,8 @@ mouse_ps2_init(const device_t *info)
     dev->type = info->local;
 
     dev->mode = MODE_STREAM;
+    if ((info->local & MOUSE_TYPE_TRACKPOINT) || tp_hw)
+        mouse_ps2_tp_reset();
     i         = device_get_config_int("buttons");
     if (i == 3)
         dev->flags |= FLAG_3BTN;
@@ -511,4 +736,41 @@ const device_t mouse_ps2_device = {
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = ps2_config
+};
+
+static const device_config_t trackpoint_config[] = {
+    // clang-format off
+    {
+        .name           = "buttons",
+        .description    = "Buttons",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 3,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Two",   .value = 2 },
+            { .description = "Three", .value = 3 },
+            { .description = ""                    }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name = "", .description = "", .type = CONFIG_END
+    }
+    // clang-format on
+};
+
+const device_t mouse_trackpoint_device = {
+    .name          = "IBM TrackPoint (PS/2)",
+    .internal_name = "trackpoint",
+    .flags         = DEVICE_PS2_KBC,
+    .local         = MOUSE_TYPE_PS2 | MOUSE_TYPE_TRACKPOINT,
+    .init          = mouse_ps2_init,
+    .close         = ps2_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = trackpoint_config
 };

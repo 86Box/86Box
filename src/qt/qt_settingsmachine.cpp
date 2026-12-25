@@ -646,9 +646,9 @@ SettingsMachine::on_pushButtonConfigure_clicked()
     if (skipTimerChecks != (config_get_int(device->name, "skip_timer_checks", 0) != 0))
         updateCpuChoices(machineId);
 
-    /* The UniCORE PB810 BIOS removes onboard video: refresh Display choices
-       when the BIOS is changed via the Machine Configure dialog. */
-    if (!strcmp(machine_get_internal_name_ex(machineId), "pb810"))
+    /* The PB810 BIOS choice affects video and the IBM 5140's optional
+       serial/parallel adapter determines whether COM1 is present. */
+    if (!strcmp(machine_get_internal_name_ex(machineId), "pb810") || (machines[machineId].init == machine_ibm5140_init))
         emit currentMachineChanged(machineId);
 }
 

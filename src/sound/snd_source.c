@@ -22,6 +22,7 @@
 #include <86box/sound.h>
 #include <86box/timer.h>
 #include <86box/automation.h>
+#include <86box/video_record.h>
 #include <86box/ini.h>
 #include <86box/config.h>
 #include <stdio.h>
@@ -613,6 +614,7 @@ sound_source_block(sound_source_t *src, const int frames)
         src->buf16[c] = (int16_t) v;
     }
 
+    video_record_audio(src, src->buf16, frames, src->sample_rate, 0);
     sound_source_give_buffer(src, src->buf16, frames);
 }
 

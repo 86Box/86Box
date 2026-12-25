@@ -116,9 +116,13 @@ enum {
     HDD_BUS_SCSI     = 9,
     HDD_BUS_USB      = 10,
     HDD_BUS_SASI     = 16, /* Shared storage UI IDs 12..15 belong to CD-ROM buses. */
-    HDD_BUS_MAX      = HDD_BUS_SASI + 1
+    HDD_BUS_VIRTIO   = 17, /* No shared UI ID left: a bus of its own. */
+    HDD_BUS_MAX      = HDD_BUS_VIRTIO + 1
 };
 #endif
+
+/* The disks a VirtIO block adapter carries, one PCI function each. */
+#define HDD_VIRTIO_UNITS 4
 
 /* The bridge of a hard disk on bus LPT. */
 enum {
@@ -340,8 +344,13 @@ typedef struct hdd_image_info_t {
     uint64_t size_bytes;
 } hdd_image_info_t;
 
+enum {
+    HDD_LOAD_PC98_IDE_256B = 1 /* Allow 256-byte PC-98 images on IDE, addressed as 512-byte sectors */
+};
+
 extern void     hdd_image_init(void);
 extern int      hdd_image_load(int id);
+extern int      hdd_image_load_ex(int id, uint32_t flags);
 extern int      hdd_image_load_with_preset(int id);
 extern int      hdd_image_seek(int id, uint32_t sector);
 extern int      hdd_image_read(int id, uint32_t sector, uint32_t count, uint8_t *buffer);

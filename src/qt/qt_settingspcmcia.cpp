@@ -68,9 +68,8 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
     controller          = new QComboBox;
     controllerConfigure = new QPushButton(tr("Configure"));
     controller->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    controller->setToolTip(tr("An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, "
-                              "as found in laptops and on PC Card adapter cards.\n"
-                              "DOS card and socket services, Windows 95/98 and Linux find it."));
+    controller->setToolTip(tr("Intel 82365SL-compatible PC Card controllers, "
+                              "as found in laptops and on PC Card adapter cards."));
     controller->addItem(tr("None"), -1);
     for (int c = 0; c < pcmcia_controller_count(); c++) {
         if (pcmcia_controller_is_internal(c))
@@ -125,6 +124,9 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
             /* A CompactFlash card is inserted with its image from the status bar. */
             if (pcmcia_card_is_cf(card.id) && (card.id != pcmcia_card_type[s]))
                 continue;
+            /* A CardBus card goes only in a socket a CardBus controller owns. */
+            if (!pcmcia_card_fits_socket(card.id, s) && (card.id != pcmcia_card_type[s]))
+                continue;
             k.card->addItem(card.name, card.id);
         }
         k.card->setCurrentIndex(k.card->findData(pcmcia_card_type[s]));
@@ -151,6 +153,10 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
         form->addRow(QString(), k.slirpFwd);
 
         layout->addWidget(k.group);
+        /* Sockets C and D only on a machine with a second controller (a
+           docking station's): shown after the hard reset that makes it.
+           Hidden, a socket keeps its setting. */
+        k.group->setVisible(s < pcmcia_socket_count());
 
         connect(k.card, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, s](int) {
             sock[s].cfgChanged = 0;
@@ -185,6 +191,9 @@ SettingsPcmcia::onCurrentMachineChanged(int machineId)
 
     this->machineId = machineId;
     if (changedMachine && (machine_get_pcmcia_device(machineId) != nullptr)) {
+        /* The "Internal device" item is only listed for a machine that has
+           one, so it has to be there before it can be chosen. */
+        updateInternalItem(machineId);
         for (int i = 0; i < controller->count(); i++) {
             const int c = controller->itemData(i).toInt();
             if ((c >= 0) && pcmcia_controller_is_internal(c)) {
@@ -288,6 +297,33 @@ SettingsPcmcia::updateSocket(int s)
     k.hostLabel->setVisible(cap);
     k.host->setVisible(cap);
     k.slirpFwd->setVisible(slirp);
+    updateUsbBus();
+}
+
+/* A USB card in a socket the controller has, with the controller chosen:
+   the pages that list USB devices offer them from now on. */
+void
+SettingsPcmcia::updateUsbBus()
+{
+    int usb = 0;
+
+    if (controllerOn()) {
+        for (int s = 0; s < pcmcia_socket_count(); s++)
+            usb |= pcmcia_card_is_usb(sock[s].card->currentData().toInt());
+    }
+    if (usb == pcmcia_usb_card_pending)
+        return;
+
+    pcmcia_usb_card_pending = usb;
+    if (machineId >= 0)
+        emit usbBusChanged(machineId);
+}
+
+/* The choice no longer applies once the dialog closes; the saved settings
+   decide again. */
+SettingsPcmcia::~SettingsPcmcia()
+{
+    pcmcia_usb_card_pending = -1;
 }
 
 int

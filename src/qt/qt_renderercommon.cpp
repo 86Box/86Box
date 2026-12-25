@@ -31,6 +31,7 @@ extern "C" {
 #include <86box/86box.h>
 #include <86box/plat.h>
 #include <86box/video.h>
+#include <86box/video_record.h>
 }
 
 RendererCommon::RendererCommon(monitor_t *monitor)
@@ -141,10 +142,10 @@ RendererCommon::onResize(int width, int height)
     /* A window sized to the picture without HiDPI scaling can't always be made exactly
        that many device pixels large, so show the picture at its own size instead of
        stretching it by a pixel. */
-    const int  slack    = static_cast<int>(std::ceil(pixelRatio));
-    const bool unscaled = !apply_scale && !dpi_scale && (vid_resize == 0) &&
-                          (width >= monitor.mon_scrnsz_x) && (width - monitor.mon_scrnsz_x) <= slack &&
-                          (height >= monitor.mon_scrnsz_y) && (height - monitor.mon_scrnsz_y) <= slack;
+    const int slack = static_cast<int>(std::ceil(pixelRatio));
+    unscaled = !apply_scale && !dpi_scale && (vid_resize == 0) &&
+               (width >= monitor.mon_scrnsz_x) && (width - monitor.mon_scrnsz_x) <= slack &&
+               (height >= monitor.mon_scrnsz_y) && (height - monitor.mon_scrnsz_y) <= slack;
     if (unscaled)
         destination.setRect(0, 0, monitor.mon_scrnsz_x, monitor.mon_scrnsz_y);
     else if (!force_43 && force_device_aspect && monitor.mon_device_aspect_x > 0 && monitor.mon_device_aspect_y > 0) {
@@ -286,6 +287,19 @@ RendererCommon::visibleRects(int out_w, int out_h, QRect &visible_source, QRect 
     const int y1 = source.y() + (int) std::lround((visible_destination.top() + visible_destination.height() - destination.top()) * sy);
 
     visible_source.setRect(x0, y0, x1 - x0, y1 - y0);
+}
+
+QSize
+RendererCommon::pictureSize() const
+{
+    return destination.intersected(QRect(QPoint(0, 0), output_size)).size();
+}
+
+void
+RendererCommon::recordOutput(const void *pixels, int w, int h, int stride)
+{
+    video_record_output(r_monitor, pixels, w, h, stride, draw_stamp);
+    draw_stamp = 0;
 }
 
 float

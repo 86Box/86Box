@@ -110,13 +110,9 @@ Settings::Settings(QWidget *parent)
     : PagedDialog(tr("Settings"), QSize(720, 472), settingsPages, parent)
 {
     Settings::settings = this;
-    setFitCurrentPage(true);
 
     Harddrives::busTrackClass = new SettingsBusTracking;
 
-    /* Only the Machine page is built now. The others are built when first
-       shown, or all at once on OK, so opening the dialog does not build
-       every device list of every page. */
     machine            = new SettingsMachine(this);
     display            = nullptr;
     input              = nullptr;
@@ -133,6 +129,9 @@ Settings::Settings(QWidget *parent)
     for (int i = PAGE_DISPLAY; i < PAGE_COUNT; i++)
         pageStack()->addWidget(new QWidget(this));
 
+    /* All pages are built before the dialog is shown, so that it opens at a
+       size that fits every one of them and does not change it between pages. */
+    ensureAllPages();
     showFirstPage();
 }
 
@@ -143,6 +142,17 @@ Settings::aboutToShowPage(int index)
 }
 
 /* A page takes the place of its placeholder in the stack. */
+void
+Settings::refreshUsbPages(int id)
+{
+    if (input != nullptr)
+        input->onCurrentMachineChanged(id);
+    if (sound != nullptr)
+        sound->onCurrentMachineChanged(id);
+    if (storageControllers != nullptr)
+        storageControllers->onCurrentMachineChanged(id);
+}
+
 void
 Settings::placePage(int index, QWidget *page)
 {
@@ -213,14 +223,7 @@ Settings::ensurePage(int index)
                         &SettingsPorts::onCurrentMachineChanged);
                 /* A USB card gives the machine a USB bus, so a change of card
                    refreshes the pages that list USB devices. */
-                connect(ports, &SettingsPorts::usbBusChanged, this, [this](int id) {
-                    if (input != nullptr)
-                        input->onCurrentMachineChanged(id);
-                    if (sound != nullptr)
-                        sound->onCurrentMachineChanged(id);
-                    if (storageControllers != nullptr)
-                        storageControllers->onCurrentMachineChanged(id);
-                });
+                connect(ports, &SettingsPorts::usbBusChanged, this, &Settings::refreshUsbPages);
                 connect(ports, &SettingsPorts::drivePageRequested, this, [this](SettingsPorts::DrivePage page) {
                     switch (page) {
                         case SettingsPorts::DrivePage::HardDisks:
@@ -344,6 +347,13 @@ Settings::ensurePage(int index)
                 placePage(PAGE_OTHER, otherPeripherals);
                 connect(machine, &SettingsMachine::currentMachineChanged, otherPeripherals,
                         &SettingsOtherPeripherals::onCurrentMachineChanged);
+                /* A CardBus USB card gives the machine a USB bus too, and the
+                   Ports page lists USB devices as well. */
+                connect(otherPeripherals, &SettingsOtherPeripherals::usbBusChanged, this, [this](int id) {
+                    refreshUsbPages(id);
+                    if (ports != nullptr)
+                        ports->refreshUsbLists();
+                });
                 if (machineId != ::machine)
                     otherPeripherals->onCurrentMachineChanged(machineId);
             }
@@ -354,10 +364,6 @@ Settings::ensurePage(int index)
     }
 }
 
-/* OK builds every page not built yet before anything is checked or saved,
-   as when all were built on opening: each page sees the selected machine
-   and drops from its selection what that machine cannot take, and whatever
-   else it corrects in the saved configuration. */
 void
 Settings::ensureAllPages()
 {
@@ -436,7 +442,7 @@ Settings::currentPcmciaCard(int s) const
 void
 Settings::save(int soft)
 {
-    ensureAllPages();
+    sound->listMidiDevices();
 
     machine->save(soft);
     display->save(soft);
@@ -456,7 +462,7 @@ Settings::accept()
 {
     int changed = 0;
 
-    ensureAllPages();
+    sound->listMidiDevices();
     /* A controller that cannot have the IDE channels it needs (two cards
        that can only use the legacy ports, say) will not work: ask. */
     ide_owner_t    owners[IDE_BUS_MAX];

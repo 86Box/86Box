@@ -16,6 +16,15 @@
   and link_gen changes whenever the target block is freed, recompiled or has
   any field below changed.*/
 
+/*codegen_link_epoch (ARM64 only) moves after every change that can make a
+  check of the target fail: the block itself, its codeblock_hash[] entry,
+  _mem_exec[], readlookup2[], rammask, or a dirty bit that gets set. A target
+  that passed at one epoch passes for as long as it stays.
+
+  [0] is the epoch, moved by the CPU thread only, never 0. Other threads set
+  [1], which stops every match until codegen_link_patch() turns it into a
+  move.*/
+
 /*Three per block, one each for its end and two mid-block exits; a fourth
   exit shares the first.*/
 #define CODEGEN_LINK_SLOTS 3
@@ -26,16 +35,18 @@ typedef struct codegen_link_slot_t {
     uint8_t     *entry;       /*Link entry of the target; NULL = empty slot*/
     codeblock_t *block;       /*Target block*/
     uint32_t     gen;         /*block->link_gen when the slot was filled*/
-    uint16_t     status;      /*cpu_cur_status after the FPU refresh*/
+    uint16_t     status;      /*cpu_cur_status, with FPU_PC24 set and FPU_RC_NZ clear:
+                                npxc says what they are*/
     uint16_t     npxc;        /*cpu_state.npxc & 0x0f00*/
     uint32_t     cr0_bits;    /*cr0 & 0xc0000000 (CD can only be clear here)*/
-    uint32_t     virt;        /*exit_cs + exit_pc*/
+    uint32_t     epoch;       /*codegen_link_epoch[0] when the target last passed
+                                its own checks, 0 = not yet (arm64 only)*/
     uint32_t     phys_page;   /*get_phys(virt) & ~0xfff*/
     uint32_t     rammask;     /*rammask, compared when paging is off*/
     uintptr_t   *xlat;        /*&readlookup2[virt >> 12], compared when paging is on*/
     uintptr_t    xlat_val;    /*readlookup2[virt >> 12], never (int)-1*/
     uint8_t    **mem_exec;    /*&_mem_exec[phys >> MEM_GRANULARITY_BITS]*/
-    uint32_t    *hash;        /*&codeblock_hash[HASH(phys)]*/
+    uint32_t    *hash;        /*&codeblock_hash[BLOCK_HASH(phys, status)]*/
 #if defined(__aarch64__) || defined(_M_ARM64)
     /*Fits 16 bits there (BLOCK_SIZE 0x10000); the arm64 routine loads it with
       the three fields after it as one word*/
@@ -93,12 +104,22 @@ extern const uint8_t codegen_link_set_mtf[6][4];
   set.*/
 #    define CODEGEN_LINK_SET_ONE 0xffff
 extern uint16_t codegen_link_site_set[BLOCK_SIZE * CODEGEN_LINK_SLOTS];
+
+/*Records shared by every exit whose target changes, by the target's address.
+  After a miss in the set the routine takes the record here if its key
+  matches, with the same checks, and leaves slot and set as they are. Meant
+  for returns and calls through a register with more targets than a set
+  holds.*/
+#    define CODEGEN_LINK_TARGETS       4096
+#    define CODEGEN_LINK_TARGET(virt) (((virt) ^ ((virt) >> 12)) & (CODEGEN_LINK_TARGETS - 1))
+extern codegen_link_slot_t codegen_link_targets[CODEGEN_LINK_TARGETS];
 #endif
 
 /*Byte offset of the link entry from &block->data[BLOCK_START]: the first
   instruction after the prologue's register saves.*/
 #if defined(__aarch64__) || defined(_M_ARM64)
-#    define CODEGEN_LINK_ENTRY_OFFSET 24
+/*Ten register pair stores*/
+#    define CODEGEN_LINK_ENTRY_OFFSET 40
 #elif defined(_WIN64)
 /*Eight pushes, the frame and the XMM6/XMM7 saves*/
 #    define CODEGEN_LINK_ENTRY_OFFSET 28

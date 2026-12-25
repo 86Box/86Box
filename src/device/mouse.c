@@ -140,6 +140,7 @@ static mouse_t mouse_devices[] = {
     { &mouse_msserial_ballpoint_device },
     { &mouse_ltserial_device           },
     { &mouse_ps2_device                },
+    { &mouse_trackpoint_device         },
     { &mouse_upc_standalone_device     },
     { &mouse_usb_device                },
     { NULL                             }

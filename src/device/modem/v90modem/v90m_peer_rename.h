@@ -50,6 +50,7 @@
 #define me_set_analogue_network_access V90M_ME(set_analogue_network_access)
 #define me_set_v8bis                  V90M_ME(set_v8bis)
 #define me_set_v8_ci                  V90M_ME(set_v8_ci)
+#define me_set_v34_fall_forward       V90M_ME(set_v34_fall_forward)
 #define me_set_v90_analogue_role      V90M_ME(set_v90_analogue_role)
 #define me_set_verbose                V90M_ME(set_verbose)
 #define me_on_sip_disconnected        V90M_ME(on_sip_disconnected)

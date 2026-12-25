@@ -169,6 +169,10 @@ static const char *xinput_button_names[JOYSTICK_XINPUT_BUTTONS] = {
 static const char *xinput_axis_names[JOYSTICK_XINPUT_AXES] = {
     "X", "Y", "RX", "RY", "Left trigger", "Right trigger"
 };
+static const int xinput_axis_roles[JOYSTICK_XINPUT_AXES] = {
+    JOY_AXIS_ROLE_LEFT_X, JOY_AXIS_ROLE_LEFT_Y, JOY_AXIS_ROLE_RIGHT_X, JOY_AXIS_ROLE_RIGHT_Y,
+    JOY_AXIS_ROLE_LEFT_TRIGGER, JOY_AXIS_ROLE_RIGHT_TRIGGER
+};
 
 /* We only use the first 32 buttons reported, from Usage ID 1-128 */
 void
@@ -552,7 +556,8 @@ joystick_xinput_scan(void)
             joy->nr_axes = JOYSTICK_XINPUT_AXES;
             for (int axis_nr = 0; axis_nr < JOYSTICK_XINPUT_AXES; axis_nr++) {
                 snprintf(joy->axis[axis_nr].name, sizeof(joy->axis[axis_nr].name), "%s", xinput_axis_names[axis_nr]);
-                joy->axis[axis_nr].id = axis_nr;
+                joy->axis[axis_nr].id   = axis_nr;
+                joy->axis[axis_nr].role = xinput_axis_roles[axis_nr];
             }
             joy->nr_buttons = JOYSTICK_XINPUT_BUTTONS;
             for (int button_nr = 0; button_nr < JOYSTICK_XINPUT_BUTTONS; button_nr++)
@@ -925,16 +930,28 @@ win_joystick_handle(PRAWINPUT raw)
 }
 
 /* The value of host axis or hat direction `mapping` on host pad `joystick_nr`.
-   A saved mapping can name an axis the pad does not have (a configuration made
-   with another pad, or a joystick type with more axes than the pad). Only the
-   first nr_axes entries of axis[] are filled in, so such a mapping returns
-   `absent`, the caller's value for "no host axis", instead of reading a
-   leftover entry. The caller passes the same value the no-pad path writes, so
-   a missing axis reads the same as a missing pad. A negative mapping has bit 31
-   set and is taken by the POV_X test, so only the upper bound is checked. */
+   A saved mapping can name an axis or hat the pad does not have (a
+   configuration made with another pad, or a joystick type with more axes than
+   the pad). Only the first nr_axes entries of axis[] and nr_povs entries of p[]
+   are filled in, so such a mapping returns `absent`, the caller's value for "no
+   host axis", instead of reading a leftover entry, and so does JOY_MAP_NONE.
+   The caller passes the same value the no-pad path writes, so a missing axis
+   reads the same as a missing pad. Any other negative mapping has bit 31 set
+   and is taken by the POV_X test, so only the upper bound is checked. */
 static int
 joystick_get_axis(int joystick_nr, int mapping, int absent)
 {
+    if (mapping == JOY_MAP_NONE)
+        return absent;
+    if (mapping == JOY_MAP_TRIGGERS) {
+        int value = absent;
+
+        joystick_get_host_triggers(&plat_joystick_state[joystick_nr], &value);
+        return value;
+    }
+    if ((mapping & (POV_X | POV_Y)) && ((mapping & 3) >= plat_joystick_state[joystick_nr].nr_povs))
+        return absent;
+
     if (mapping & POV_X) {
         int pov = plat_joystick_state[joystick_nr].p[mapping & 3];
         if (LOWORD(pov) == 0xFFFF)
@@ -961,6 +978,10 @@ joystick_process(uint8_t gp)
         return;
 
     for (int js = 0; js < joystick_get_max_joysticks(joystick_type[gp]); js++) {
+        /* Slots driven by the automation virtual joystick keep their own state. */
+        if (joystick_state[gp][js].automation_present)
+            continue;
+
         /* A host joystick named in the configuration but not connected has
            no device in its slot, so it reads as no joystick at all: its slot
            would give POV 0, which is the hat held up. */
@@ -991,7 +1012,8 @@ joystick_process(uint8_t gp)
                                                                          joystick_get_axis_rest(joystick_type[gp], axis_nr));
 
             for (int button_nr = 0; button_nr < joystick_get_button_count(joystick_type[gp]); button_nr++)
-                joystick_state[gp][js].button[button_nr] = plat_joystick_state[joystick_nr].b[joystick_state[gp][js].button_mapping[button_nr]];
+                joystick_state[gp][js].button[button_nr] = joystick_get_host_button(&plat_joystick_state[joystick_nr],
+                                                                                joystick_state[gp][js].button_mapping[button_nr]);
 
             for (int pov_nr = 0; pov_nr < joystick_get_pov_count(joystick_type[gp]); pov_nr++) {
                 int    x         = joystick_get_axis(joystick_nr, joystick_state[gp][js].pov_mapping[pov_nr][0], 0);

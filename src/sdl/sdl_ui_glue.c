@@ -10,6 +10,7 @@
 
 #include "sdl_osd.h"
 #ifdef USE_SDL_IMGUI_UI
+#    include "sdl_ui_modal.h"
 #    include "sdl_ui_sbar.h"
 #endif
 
@@ -40,6 +41,14 @@ ui_msgbox_header(int flags, char *header, char *message)
         else
             header = EMU_NAME;
     }
+
+#ifdef USE_SDL_IMGUI_UI
+    /* A native box is for when the UI can't show one: before it is set up,
+       after it is gone, and for a fatal error. */
+    int result = 0;
+    if (sdl_ui_modal_msgbox(flags, header, message, &result))
+        return result;
+#endif
 
     SDLCompat_SetMessageBoxButtonID(&msgbtn, 1);
     msgbtn.text     = "OK";

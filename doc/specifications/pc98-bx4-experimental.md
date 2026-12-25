@@ -17,9 +17,9 @@ The supplied BX4 banks are also the PC-9821Xe10's firmware. The
 a real Xe10, cites the same code at the same offsets: the setup program in
 bank 3 2000h-7FFFh called from bank 4 254Ch, the sound POST at bank 4 293Bh,
 the 8F1Eh/043Bh code at bank 4 148Ah and 244Eh, and the CG accessor at bank 3
-2322h, all byte-for-byte as here. In 86Box both machines are the BX4 board
-family (`PC98_MODEL_BX4`) with a board variant that each machine's init selects
-(`pc98_board_variant`). The firmware tells the boards apart by the 063Dh strap
+2322h, all byte-for-byte as here. In 86Box each machine has its own ID
+(`PC98_MODEL_BX4`, `PC98_MODEL_XE10`) with the same row of hardware features
+(`pc98_features()` in `pc98_rom.h`). The firmware tells the boards apart by the 063Dh strap
 (below). What differs:
 
 | | PC-9801BX4 | PC-9821Xe10 |
@@ -27,7 +27,6 @@ family (`PC98_MODEL_BX4`) with a board variant that each machine's init selects
 | CPU | i486DX2-66 (Intel DX4-100 OverDrive offered) | Am486DX4-100 (resets with 0432h, no CPUID) |
 | 063Dh strap | BDh: bit 6 clear | ECh (measured): bit 6 set |
 | F0h | drive-present bits 5/6 only | 89h strap with the drive-present bits (measured) |
-| PCI bus, onboard GD5430 | internal PCI bus with the GD5430 window accelerator | none (0CF8h-0CFFh float, measured) |
 | 2nd CCU | none (setup hides it) | 16550 at 238h-23Fh on INT1 (IRQ 5), COM4 slot |
 | ROM files | `roms/machines/pc9801bx4/PC98BANK0-7.BIN` | the same set |
 | NVR files | `pc9801bx4.sdip`, `pc9801bx4_sram.nvr` | `pc9821xe10.sdip`, `pc9821xe10_sram.nvr` |
@@ -64,20 +63,22 @@ for the PEGC's 640x480 mode; the ITF programs the board's clock generator
 through bits 0-1 (F800:52C8-5326) and leaves the bit at the configured mode.
 The MiSTer core measured the Xe10's 31 kHz oscillator at 25.168 MHz.
 
-### PCI bus and onboard GD5430 (BX4 only)
+### Onboard GD5430
 
-The onboard Cirrus Logic GD5430 (1 MiB VRAM by default, 2 MiB optional) is
-emulated as an internal PCI function (device 0Ah, 1013:00A0) and as NP2kai's
-built-in window accelerator: CA0h-CAFh mirror 3C0h-3CFh, BA4h/BA5h, BAAh,
-DA4h/DA5h and DAAh are decoded, FA2h/FA3h and FAAh/FABh are the control
-registers (ID 5Bh) and FF82h is the display relay. It is enabled by the
-"Onboard Cirrus Logic GD5430 window accelerator" option of the BX4 video
-device, and is skipped when a C-bus window accelerator is configured. The BX4
-has an internal PCI bus (configuration mechanism #1 at CF8h/CFCh) without
-slots. A host bridge at device 00h reports 1033:0001; that ID is NP2kai's and
-is not confirmed from hardware. The Xe10 has neither: the MiSTer core measured
-0CF8h-0CFFh floating, and notes that answering as a host bridge diverts the
-BIOS's IDE path.
+Both machines have a Cirrus Logic GD5430 (1 MiB VRAM by default, 2 MiB
+optional) as standard; NEC's specification sheet lists it for the
+PC-9821Xe10/S15. It is emulated as NP2kai's built-in window accelerator:
+CA0h-CAFh mirror 3C0h-3CFh, BA4h/BA5h, BAAh, DA4h/DA5h and DAAh are decoded,
+FA2h/FA3h and FAAh/FABh are the control registers (ID 5Bh) and FF82h is the
+display relay. It is enabled by the "Onboard Cirrus Logic GD5430 window
+accelerator" option of the video device, and is skipped when a C-bus window
+accelerator is configured.
+
+The GD5430 is on the local bus. NEC's PC-9801BX4 specification sheet (July
+1995) lists it as "ローカルバス接続" (local bus connection), and the pc-9800.net
+database says the same of the Xe10. SR17 bits 5-3 therefore report a local bus,
+and the VESA local bus timings are used. Neither has been checked against a
+real machine.
 
 ### Flash window, PCI BIOS and ACFG (063Ch)
 
@@ -134,10 +135,10 @@ After POST with the factory setting the emulated block reads
 differs), with 0C24h DCh and A460h 73h, as here. The codec's interrupt reaches
 INT5. The semantics follow NP2kai's cbus/cs4231io.c ("Mate-X PCM"). On the
 real Xe10 the built-in sound being on also takes A460h over from a fitted
-PC-9801-86 board and makes the board's OPNA read FFh. The A460h part is
-modelled (the -86 board leaves A460h reads to the built-in sound while it
-claims the port, so A460h reads 73h); the OPNA part is not, and A460h writes
-still reach the -86 board.
+PC-9801-86 board and makes the board's OPNA read FFh. The emulated Xe10
+leaves A460h reads to the built-in sound while it claims that port. A460h
+writes still reach the -86 board, so the POST's 73h sets the board's OPNA mask
+(bit 1) and cuts its OPNA ports off.
 
 ### CG backup RAM (18F0h/18F2h)
 
@@ -238,8 +239,8 @@ either machine. No firmware bytes are committed to this repository.
 
 The standalone machine tests use the production machine registrations, CPU
 catalogue and ROM loader. They verify the allowed CPUs of both machines (BX4:
-DX2-66 and DX4-100; Xe10: Am486DX4-100), the Xe10's registration (no internal
-PCI, its video and IDE devices), the one ROM set both boards load, all exact
+DX2-66 and DX4-100; Xe10: Am486DX4-100), the Xe10's registration (its video
+and IDE devices), the one ROM set both boards load, all exact
 bank lengths, ITF/BIOS normalization, the 32-bit reset alias and preservation
 of VX's 16-bit alias. The video harness exercises actual memory handlers for
 reset/normal bank selection and every logical flash bank at low, 16-bit and
@@ -266,7 +267,7 @@ the automation socket):
   while BDA 04B0h is free, bank 3 offset 071Eh).
 * The Xe10 reads 063Dh ECh, F0h E9h/C9h/89h (no drive, disk on bank 0, disks
   or disk and ATAPI CD-ROM on both banks; the MiSTer core's measured values),
-  floats 0CF8h-0CFFh, shows `DX4`, `100MHz`, offers the 2nd CCU in setup, and
+  shows `DX4`, `100MHz`, offers the 2nd CCU in setup, and
   its 16550 at 238h answers with COM4 enabled.
 * With LPT1 on the text printer, bytes written to 140h with STROBE pulses on
   142h after 149h <- 10h reach the printer output; before it, 140h-142h read
@@ -311,15 +312,15 @@ The ITF's BIOS shadow, cache test and DRAM sizing as modelled:
   (with direct `exec` backing required for 386/486 paging such as `EMM386`)
   stays active across reboots. Even when SRAM/row registers mismatch the
   configured RAM size, `ram_high_mapping` remains enabled over the fixed
-  bottom DRAM (`0x00100000` to `simm_fixed`), while `simm_map` covers only
-  `simm_fixed` to 256 MiB. The installed RAM is laid out as power-of-two banks
+  bottom DRAM (`0x00100000` to `simm->fixed`), while `simm->map` covers only
+  `simm->fixed` to 256 MiB. The installed RAM is laid out as power-of-two banks
   of up to 16 MiB, because the configuration does not describe the SIMMs. The
   A0000h-FFFFFh RAM is not remapped to the top, so POST reports installed
   memory less 1 MiB (`640KB + 7168KB` with 8 MiB), and from 16 MiB up less a
   further 1 MiB for the 15-16 MiB system space (`640KB +14336KB` with 16 MiB,
   `640KB + 63488KB` with 64 MiB). The ITF's alias test writes at a row's start
   + 2, 4, 8 and 16 MiB while the row ends at FEh, so the decoding mapping
-  covers `simm_fixed` to 256 MiB; with 64 MiB the top row starts at 48 MiB
+  covers `simm->fixed` to 256 MiB; with 64 MiB the top row starts at 48 MiB
   and its 16 MiB probe lands at 64 MiB.
 * Newly wired BX4/Xe10 and shared 486 ports:
   * **0411h/0413h** (motherboard configurator): index `00h` emits the 4-step
@@ -330,7 +331,7 @@ The ITF's BIOS shadow, cache test and DRAM sizing as modelled:
     reports active-low built-in PCM sound presence in bit 3 (`30h` with
     `SOUND_INTERNAL`, `38h` otherwise).
   * **0434h / 0130h–013Ah / 0034h**: extended RS-232C control (clock scaling
-    and port detach), FIFO / LSR / MSR / IIR (bit-6 FIFO-ID toggle) / FCR /
+    and port detach), 16-byte FIFOs / LSR / MSR / IIR (bit-6 FIFO-ID toggle) / FCR /
     V-FAST divider, and signal-change IRQ4 control.
   * **0435h / 00F1h / 074Eh**: IDE HDD presence bit 1, two-read `00F1h`/`00F0h`
     presence sequence (alongside direct `00F0h` reads), and IDE Digital Input
@@ -364,8 +365,9 @@ None of these stops POST or booting.
   they select, and the MiSTer core (built from a real Xe10) does not slow its
   CPU for the setting either. 86Box keeps the configured speed; the latches,
   the 0534h reset and the BIOS data area behave as on the machine.
-* A fitted PC-9801-86 board's OPNA keeps answering while the built-in PCM is
-  on (see above); only its A460h reads give way.
+* That A460h bit 1 is what cuts a PC-9801-86 board's OPNA off on the Xe10 is
+  inferred. Boards at 288h and the BX4 follow the same rule here but have not
+  been measured.
 * The IDE BIOS uses a fixed 8-head, 17-sector logical geometry; an image laid
   out with another geometry, such as a 4-head SASI-style HDI, loads the wrong
   sectors after the IPL. This is the firmware's own limit.

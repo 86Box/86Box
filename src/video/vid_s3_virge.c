@@ -271,8 +271,6 @@ typedef struct virge_t {
 
     uint8_t bank;
     uint8_t ma_ext;
-    uint8_t override;
-    uint8_t mon_det;
 
     uint8_t virge_id;
     uint8_t virge_id_high;
@@ -767,6 +765,23 @@ s3_virge_serialport_ddc_read(virge_t *virge, uint8_t reg)
     return temp;
 }
 
+/* A non-zero CR6A selects the CPU bank and overrides the older CR35 bits 3-0 and
+   CR51 bits 3-2 fields. With CR6A at zero, the older fields are in effect. */
+static void
+s3_virge_update_bank(virge_t *virge, int chain4)
+{
+    svga_t *svga = &virge->svga;
+
+    virge->bank = svga->crtc[0x6a] & 0x7f;
+    if (!virge->bank)
+        virge->bank = (svga->crtc[0x35] & 0x0f) | ((svga->crtc[0x51] & 0x0c) << 2);
+
+    if (chain4)
+        svga->write_bank = svga->read_bank = virge->bank << 16;
+    else
+        svga->write_bank = svga->read_bank = virge->bank << 14;
+}
+
 static void
 s3_virge_out(uint16_t addr, uint8_t val, void *priv)
 {
@@ -786,10 +801,7 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
                 return;
             }
             if (svga->seqaddr == 4) { /*Chain-4 - update banking*/
-                if (val & 8)
-                    svga->write_bank = svga->read_bank = virge->bank << 16;
-                else
-                    svga->write_bank = svga->read_bank = virge->bank << 14;
+                s3_virge_update_bank(virge, val & 8);
             } else if (svga->seqaddr == 0x08) {
                 svga->seqregs[svga->seqaddr] = val & 0x0f;
                 return;
@@ -841,27 +853,12 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
                     virge->ma_ext = val & 0x1f;
                     break;
 
-                case 0x35:
-                    virge->bank = (virge->bank & 0x70) | (val & 0xf);
-                    if (svga->chain4)
-                        svga->write_bank = svga->read_bank = virge->bank << 16;
-                    else
-                        svga->write_bank = svga->read_bank = virge->bank << 14;
-                    break;
                 case 0x51:
-                    virge->bank = (virge->bank & 0x4f) | ((val & 0xc) << 2);
-                    if (svga->chain4)
-                        svga->write_bank = svga->read_bank = virge->bank << 16;
-                    else
-                        svga->write_bank = svga->read_bank = virge->bank << 14;
                     virge->ma_ext = (virge->ma_ext & ~0xc) | ((val & 3) << 2);
-                    break;
+                    fallthrough;
+                case 0x35:
                 case 0x6a:
-                    virge->bank = val;
-                    if (svga->chain4)
-                        svga->write_bank = svga->read_bank = virge->bank << 16;
-                    else
-                        svga->write_bank = svga->read_bank = virge->bank << 14;
+                    s3_virge_update_bank(virge, svga->chain4);
                     break;
 
                 case 0x3a:
@@ -1024,15 +1021,10 @@ s3_virge_in(uint16_t addr, void *priv)
             break;
 
         case 0x3c2:
-            if (virge->override) {
-                ret = virge->mon_det;
-                virge->mon_det ^= 0x10;
-            } else {
-                if ((svga->vgapal[0].r + svga->vgapal[0].g + svga->vgapal[0].b) >= 0x4e)
-                    ret = 0;
-                else
-                    ret = 0x10;
-            }
+            if ((svga->vgapal[0].r + svga->vgapal[0].g + svga->vgapal[0].b) >= 0x4e)
+                ret = 0;
+            else
+                ret = 0x10;
             if (svga->vert_int)
                 ret |= 0x80;
             break;
@@ -1070,15 +1062,12 @@ s3_virge_in(uint16_t addr, void *priv)
                 case 0x33:
                     ret = (svga->crtc[0x33] | 0x04);
                     break;
-                case 0x35:
-                    ret = (svga->crtc[0x35] & 0xf0) | (virge->bank & 0xf);
-                    break;
                 case 0x45:
                     virge->hwc_col_stack_pos = 0;
                     ret                      = svga->crtc[0x45];
                     break;
                 case 0x51:
-                    ret = (svga->crtc[0x51] & 0xf0) | ((virge->bank >> 2) & 0xc) | ((virge->ma_ext >> 2) & 3);
+                    ret = (svga->crtc[0x51] & 0xfc) | ((virge->ma_ext >> 2) & 3);
                     break;
                 case 0x5c: /* General Output Port Register */
                     ret = svga->crtc[svga->crtcreg] & 0xa0;
@@ -1095,9 +1084,6 @@ s3_virge_in(uint16_t addr, void *priv)
                     break;
                 case 0x69:
                     ret = virge->ma_ext;
-                    break;
-                case 0x6a:
-                    ret = virge->bank;
                     break;
 
                 case 0xaa: /* DDC */
@@ -1119,6 +1105,16 @@ s3_virge_in(uint16_t addr, void *priv)
         case 0xe8:
         case 0xe9:
             ret = s3_virge_serialport_ddc_read(virge, virge->serialport);
+            break;
+
+        case 0x3da:
+            /* The STB BIOS gives up on waiting for vertical retrace after 65536 reads of this
+               port. That must take longer than one frame, or it skips the first half of its
+               monitor test and detects a monochrome one. 20 PCI clocks (0.6 us) is an estimate
+               from other PCI and AGP devices. */
+            if (virge->type == S3_STB_VELOCITY_3D)
+                cycles -= (int) (pci_timing * 20.0);
+            ret = svga_in(addr, svga);
             break;
 
         default:
@@ -7205,7 +7201,6 @@ s3_virge_init(const device_t *info)
                 bios_fn = ROM_DIAMOND_STEALTH3D_3000;
                 break;
             case S3_STB_VELOCITY_3D:
-                virge->override = 1;
                 bios_fn = ROM_STB_VELOCITY_3D;
                 break;
             case S3_ELSA_WINNER_2000AVI_3D:

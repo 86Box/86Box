@@ -139,19 +139,22 @@ sb_init_cdrom_interface(sb_t *sb, const device_t *owner, int owner_instance, uin
 }
 
 /* The AIC-6360 is a complete second function on CT1770/CT1779, with its own
-   I/O and IRQ settings.  It is not another CD-ROM bus selection. */
+   I/O and IRQ settings.  It is not another CD-ROM bus selection.  Both
+   settings have to be selected: clearing either one disables the function. */
+static int
+sb16_scsi2_scsi_enabled(uint16_t base, uint8_t irq)
+{
+    return ((base == 0x140) || (base == 0x340)) && (irq >= 9) && (irq <= 12);
+}
+
 static uint32_t
 sb16_scsi2_scsi_buses(UNUSED(const device_t *info))
 {
+    /* Keep the embedded controller's SCSI bus number reserved even when its
+       second function is disabled, so the PCI SCSI adapters keep their IDs
+       and existing disk/CD-ROM bus attachments remain valid. */
     return 1;
 }
-
-/* 0 to 7 -> -14dB to 0dB i 2dB steps. 8 to 15 -> 0 to +14dB in 2dB steps.
-   Note that for positive dB values, this is not amplitude, it is amplitude - 1. */
-static const double sb_bass_treble_4bits[] = {
-    0.199526231, 0.25, 0.316227766, 0.398107170, 0.5, 0.63095734, 0.794328234, 1,
-    0, 0.25892541, 0.584893192, 1, 1.511886431, 2.16227766, 3, 4.011872336
-};
 
 /* Attenuation tables for the mixer. Max volume = 32767 in order to give 6dB of
  * headroom and avoid integer overflow */
@@ -169,6 +172,11 @@ static const double sb_att_4dbstep_3bits[] = {
 
 static const double sb_att_7dbstep_2bits[] = {
       164.0,  6537.0, 14637.0, 32767.0
+};
+
+/* CT1745 PC speaker volume: -18 dB to 0 dB. */
+static const double sb_att_6dbstep_2bits[] = {
+     4125.0,  8230.0, 16422.0, 32767.0
 };
 
 /* Attenuation table for ESS 4-bit microphone volume.
@@ -299,18 +307,19 @@ sb_log(const char *fmt, ...)
 #endif
 
 /* SB 1, 1.5, MCV, and 2 do not have a mixer, so signal is hardwired. */
-/* The bass/treble filters are designed for the rate the source runs at. */
+/* The bass/treble filters are designed for the rate their source runs at. Only
+   the DSP's follows the guest's sample rate. */
 static void
 sb_set_filter_rate(const sb_t *sb)
 {
-    const double rate = (double) sound_source_get_rate(sb->src_snd);
-
-    for (int c = 0; c < FILTER_USERS; c++)
-        filters_set_rate(c, rate);
-
-    /* The wavetable (user 4) runs on its own stream, at its own rate. */
+    filters_set_rate(0, (double) sound_source_get_rate(sb->src_snd));
+    if (sb->src_music != NULL)
+        filters_set_rate(1, (double) sound_source_get_rate(sb->src_music));
+    filters_set_rate(2, (double) sound_stream_rate(I_CD));
+    filters_set_rate(3, (double) sound_stream_rate(I_NORMAL)); /* PC speaker */
     if (sb->src_wt != NULL)
         filters_set_rate(4, (double) sound_source_get_rate(sb->src_wt));
+    filters_set_rate(5, (double) sound_stream_rate(I_MIDI));
 }
 
 static void
@@ -331,9 +340,9 @@ sb_get_buffer_sb2(int32_t *buffer, uint16_t len, void *priv)
                  It is unclear from the docs if it has a filter, but it probably does. */
         /* TODO: Recording: Mic and line In with AGC. */
         if (sb->mixer_enabled)
-            out_mono = (sb_iir(0, 0, (double) sb->dsp.buffer[c]) * mixer->voice) / 3.9;
+            out_mono = (sb_iir(0, 0, (double) sb->dsp.buffer[c]) * mixer->voice) / 3.0;
         else
-            out_mono = (((sb_iir(0, 0, (double) sb->dsp.buffer[c]) / 1.3) * 65536.0) / 3.0) / 65536.0;
+            out_mono = sb_iir(0, 0, (double) sb->dsp.buffer[c]) / 3.0;
         out_l += out_mono;
         out_r += out_mono;
 
@@ -420,19 +429,21 @@ sb_get_music_buffer_sb2(int32_t *buffer, uint16_t len, void *priv)
     sb->opl.reset_buffer(sb->opl.priv);
 }
 
+/* The CT1335 of the SB 2.0's CD interface is a mono mixer without filters.
+   Without that interface the CD audio doesn't pass the card. */
 static void
-sb2_filter_cd_audio(UNUSED(int channel), double *buffer, void *priv)
+sb2_filter_cd_audio(int channel, double *buffer, void *priv)
 {
     const sb_t              *sb    = (sb_t *) priv;
     const sb_ct1335_mixer_t *mixer = &sb->mixer_sb2;
-    double                   c;
 
-    if (sb->mixer_enabled) {
-        c       = ((sb_iir(2, 0, *buffer) / 1.3) * mixer->cd) / 3.0;
-        *buffer = c * mixer->master;
-    } else {
-        c       = (((sb_iir(2, 0, (*buffer)) / 1.3) * 65536) / 3.0) / 65536.0;
-        *buffer = c;
+    if (!sb->mixer_enabled)
+        *buffer /= 3.0;
+    else if (channel == 0) {
+        /* The left channel comes first, with the right one next to it. */
+        const double mono = (buffer[0] + buffer[1]) / 2.0;
+
+        buffer[0] = buffer[1] = ((mono * mixer->cd) / 3.0) * mixer->master;
     }
 }
 
@@ -454,8 +465,8 @@ sb_get_buffer_sbpro(int32_t *buffer, const uint16_t len, void *priv)
             out_l += (crystal_dac_iir(sb->crystal_dac_z[0], (double) sb->dsp.buffer[c]) * mixer->voice_l) / 3.0;
             out_r += (crystal_dac_iir(sb->crystal_dac_z[1], (double) sb->dsp.buffer[c + 1]) * mixer->voice_r) / 3.0;
         } else if (mixer->output_filter) {
-            out_l += (sb_iir(0, 0, (double) sb->dsp.buffer[c]) * mixer->voice_l) / 3.9;
-            out_r += (sb_iir(0, 1, (double) sb->dsp.buffer[c + 1]) * mixer->voice_r) / 3.9;
+            out_l += (sb_iir(0, 0, (double) sb->dsp.buffer[c]) * mixer->voice_l) / 3.0;
+            out_r += (sb_iir(0, 1, (double) sb->dsp.buffer[c + 1]) * mixer->voice_r) / 3.0;
         } else {
             out_l += (sb->dsp.buffer[c] * mixer->voice_l) / 3.0;
             out_r += (sb->dsp.buffer[c + 1] * mixer->voice_r) / 3.0;
@@ -552,13 +563,42 @@ sbpro_filter_cd_audio(int channel, double *buffer, void *priv)
     *buffer = c;
 }
 
+/* 0 to 7 -> -14 dB to 0 dB, 8 to 15 -> 0 dB to +14 dB, in 2 dB steps. */
+static double
+sb_ct1745_tone_db(const int val)
+{
+    return 2.0 * (double) (val - ((val < 8) ? 7 : 8));
+}
+
+/* The CT1745's bass and treble controls for a filter user's channel. Creative
+   documents their gain, but not their corners or slope. Measured by mika-sc on
+   a Sound Blaster AWE32 PnP, line out to line in, at both ends of both
+   controls: 1st order shelves (within 0.12 dB) with half their gain at 203 to
+   210 Hz and 5.0 to 5.2 kHz (left and right channel), reaching 13.6 to 13.9 dB.
+   The steps in between are not measured and follow the same model. */
+#define SB_CT1745_BASS_HZ   206.0
+#define SB_CT1745_TREBLE_HZ 5100.0
+
+static double
+sb_ct1745_tone(const sb_ct1745_mixer_t *mixer, const int user, const int channel, double out)
+{
+    const double bass   = sb_ct1745_tone_db(channel ? mixer->bass_r : mixer->bass_l);
+    const double treble = sb_ct1745_tone_db(channel ? mixer->treble_r : mixer->treble_l);
+
+    if (bass != 0.0)
+        out = tone_shelf_iir(0, user, channel, SB_CT1745_BASS_HZ, bass, out);
+    if (treble != 0.0)
+        out = tone_shelf_iir(1, user, channel, SB_CT1745_TREBLE_HZ, treble, out);
+
+    return out;
+}
+
 static void
 sb_get_buffer_sb16_awe32(int32_t *buffer, uint16_t len, void *priv)
 {
     sb_set_filter_rate((sb_t *) priv);
     sb_t                    *sb    = (sb_t *) priv;
     const sb_ct1745_mixer_t *mixer = &sb->mixer_sb16;
-    double                   bass_treble;
 
     sb_dsp_update(&sb->dsp);
 
@@ -573,43 +613,8 @@ sb_get_buffer_sb16_awe32(int32_t *buffer, uint16_t len, void *priv)
         out_l *= mixer->master_l;
         out_r *= mixer->master_r;
 
-        /* This is not exactly how one does bass/treble controls, but the end result is like it.
-           A better implementation would reduce the CPU usage. */
-        if (mixer->bass_l != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->bass_l];
-
-            if (mixer->bass_l > 8)
-                out_l += (low_iir(0, 0, out_l) * bass_treble);
-            else
-                out_l = (out_l *bass_treble + low_cut_iir(0, 0, out_l) * (1.0 - bass_treble));
-        }
-
-        if (mixer->bass_r != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->bass_r];
-
-            if (mixer->bass_r > 8)
-                out_r += (low_iir(0, 1, out_r) * bass_treble);
-            else
-                out_r = (out_r *bass_treble + low_cut_iir(0, 1, out_r) * (1.0 - bass_treble));
-        }
-
-        if (mixer->treble_l != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->treble_l];
-
-            if (mixer->treble_l > 8)
-                out_l += (high_iir(0, 0, out_l) * bass_treble);
-            else
-                out_l = (out_l *bass_treble + high_cut_iir(0, 0, out_l) * (1.0 - bass_treble));
-        }
-
-        if (mixer->treble_r != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->treble_r];
-
-            if (mixer->treble_r > 8)
-                out_r += (high_iir(0, 1, out_r) * bass_treble);
-            else
-                out_r = (out_r *bass_treble + high_cut_iir(0, 1, out_r) * (1.0 - bass_treble));
-        }
+        out_l = sb_ct1745_tone(mixer, 0, 0, out_l);
+        out_r = sb_ct1745_tone(mixer, 0, 1, out_r);
 
         buffer[c] += (int32_t) (out_l * mixer->output_gain_L);
         buffer[c + 1] += (int32_t) (out_r * mixer->output_gain_R);
@@ -652,6 +657,39 @@ sb_record_aa_step(sb_dsp_t *dsp, int ch, double x)
     dsp->record_aa_z1_mic[ch] = (dsp->record_aa_b1_mic * x) - (dsp->record_aa_a1_mic * y)
                                 + dsp->record_aa_z2_mic[ch];
     dsp->record_aa_z2_mic[ch] = (dsp->record_aa_b2_mic * x) - (dsp->record_aa_a2_mic * y);
+
+    return y;
+}
+
+/* The CT1345's input low pass, 2nd order Butterworth like the output one. */
+static void
+sb_input_lp_design(sb_t *sb, int freq, int rate)
+{
+    const double fc    = fmin((double) freq, 0.45 * (double) rate);
+    const double w0    = (2.0 * M_PI * fc) / ((double) rate);
+    const double cw    = cos(w0);
+    const double alpha = sin(w0) / (2.0 * 0.70710678118654752);
+    const double a0    = 1.0 + alpha;
+
+    sb->input_lp_b[0] = ((1.0 - cw) / 2.0) / a0;
+    sb->input_lp_b[1] = (1.0 - cw) / a0;
+    sb->input_lp_b[2] = sb->input_lp_b[0];
+    sb->input_lp_a[0] = (-2.0 * cw) / a0;
+    sb->input_lp_a[1] = (1.0 - alpha) / a0;
+
+    sb->input_lp_freq = freq;
+    sb->input_lp_rate = rate;
+    memset(sb->input_lp_z, 0, sizeof(sb->input_lp_z));
+}
+
+static double
+sb_input_lp_step(sb_t *sb, int ch, double x)
+{
+    double      *z = sb->input_lp_z[ch];
+    const double y = (sb->input_lp_b[0] * x) + z[0];
+
+    z[0] = filter_flush((sb->input_lp_b[1] * x) - (sb->input_lp_a[0] * y) + z[1]);
+    z[1] = filter_flush((sb->input_lp_b[2] * x) - (sb->input_lp_a[1] * y));
 
     return y;
 }
@@ -998,6 +1036,7 @@ sb_put_buffer_sbpro(int16_t *host, int16_t *line, int len, void *priv)
     int sel_mic, sel_line;
     int interp;
     int filt;
+    int input_lp;
 
     /* sb_freq is 0 until the guest programs a rate  */
     if (rate <= 0)
@@ -1032,6 +1071,10 @@ sb_put_buffer_sbpro(int16_t *host, int16_t *line, int len, void *priv)
     sel_mic   = (mixer->input_selector == INPUT_MIC) != 0;
     sel_line  = (mixer->input_selector & INPUT_LINE_L) != 0;
 
+    input_lp = sb->creative_mixer && mixer->input_filter;
+    if (input_lp && ((mixer->in_filter_freq != sb->input_lp_freq) || (denom != sb->input_lp_rate)))
+        sb_input_lp_design(sb, mixer->in_filter_freq, denom);
+
     for (c = 0; c < len * 2; c += 2) {
         const int32_t cap_l = (int32_t) line[c];
         const int32_t cap_r = (int32_t) line[c + 1];
@@ -1043,6 +1086,12 @@ sb_put_buffer_sbpro(int16_t *host, int16_t *line, int len, void *priv)
         int32_t mix_r = (mic * sel_mic) + (cap_r * sel_line);
         int32_t in_l;
         int32_t in_r;
+
+        /* the card's own filter, ahead of the ADC */
+        if (input_lp) {
+            mix_l = (int32_t) lrint(sb_input_lp_step(sb, 0, (double) mix_l));
+            mix_r = (int32_t) lrint(sb_input_lp_step(sb, 1, (double) mix_r));
+        }
 
         /* run on every input frame*/
         if (filt) {
@@ -1123,6 +1172,10 @@ sb_put_buffer_sb16_awe32(int16_t *host, int16_t *line, int len, void *priv)
     int interp;
     int filt;
 
+    double vol_mic   = 1.0;
+    double vol_linel = 1.0;
+    double vol_liner = 1.0;
+
     /* sb_freq is 0 until the guest programs a rate  */
     if (rate <= 0)
         return;
@@ -1164,12 +1217,21 @@ sb_put_buffer_sb16_awe32(int16_t *host, int16_t *line, int len, void *priv)
     sel_r_linel = (mixer->input_selector_right & INPUT_LINE_L) != 0;
     sel_r_liner = (mixer->input_selector_right & INPUT_LINE_R) != 0;
 
+    /* The CT1745 records the sources after their volumes, but not through the
+       output switches that line_l and line_r include. The microphone's AGC
+       (43h) is not emulated. */
+    if (sb->creative_mixer) {
+        vol_mic   = mixer->mic;
+        vol_linel = sb_att_2dbstep_5bits[mixer->regs[0x38] >> 3] / 32768.0;
+        vol_liner = sb_att_2dbstep_5bits[mixer->regs[0x39] >> 3] / 32768.0;
+    }
+
     for (c = 0; c < len * 2; c += 2) {
-        const int32_t cap_l = (int32_t) line[c];
-        const int32_t cap_r = (int32_t) line[c + 1];
+        const int32_t cap_l = (int32_t) lrint(line[c] * vol_linel);
+        const int32_t cap_r = (int32_t) lrint(line[c + 1] * vol_liner);
 
         /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
-        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
+        const int32_t mic = (int32_t) lrint((((int32_t) host[c] + (int32_t) host[c + 1]) / 2) * vol_mic);
 
         int32_t mix_l = (mic * sel_l_mic) + (cap_l * sel_l_linel) + (cap_r * sel_l_liner);
         int32_t mix_r = (mic * sel_r_mic) + (cap_l * sel_r_linel) + (cap_r * sel_r_liner);
@@ -1230,7 +1292,6 @@ sb_get_music_buffer_sb16_awe32(int32_t *buffer, const uint16_t len, void *priv)
     sb_t                    *sb          = (sb_t *) priv;
     const sb_ct1745_mixer_t *mixer       = &sb->mixer_sb16;
     const int                dsp_rec_pos = sb->dsp.record_pos_write;
-    double                   bass_treble;
     const int32_t           *opl_buf     = NULL;
 
     if (sb->opl_enabled)
@@ -1260,43 +1321,8 @@ sb_get_music_buffer_sb16_awe32(int32_t *buffer, const uint16_t len, void *priv)
         out_l *= mixer->master_l;
         out_r *= mixer->master_r;
 
-        /* This is not exactly how one does bass/treble controls, but the end result is like it.
-           A better implementation would reduce the CPU usage. */
-        if (mixer->bass_l != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->bass_l];
-
-            if (mixer->bass_l > 8)
-                out_l += (low_iir(1, 0, out_l) * bass_treble);
-            else
-                out_l = (out_l *bass_treble + low_cut_iir(1, 0, out_l) * (1.0 - bass_treble));
-        }
-
-        if (mixer->bass_r != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->bass_r];
-
-            if (mixer->bass_r > 8)
-                out_r += (low_iir(1, 1, out_r) * bass_treble);
-            else
-                out_r = (out_r *bass_treble + low_cut_iir(1, 1, out_r) * (1.0 - bass_treble));
-        }
-
-        if (mixer->treble_l != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->treble_l];
-
-            if (mixer->treble_l > 8)
-                out_l += (high_iir(1, 0, out_l) * bass_treble);
-            else
-                out_l = (out_l *bass_treble + high_cut_iir(1, 0, out_l) * (1.0 - bass_treble));
-        }
-
-        if (mixer->treble_r != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->treble_r];
-
-            if (mixer->treble_r > 8)
-                out_r += (high_iir(1, 1, out_r) * bass_treble);
-            else
-                out_r = (out_r *bass_treble + high_cut_iir(1, 1, out_r) * (1.0 - bass_treble));
-        }
+        out_l = sb_ct1745_tone(mixer, 1, 0, out_l);
+        out_r = sb_ct1745_tone(mixer, 1, 1, out_r);
 
         if (sb->dsp.sb_enable_i || sb->dsp.lle) {
             const int c_record = dsp_rec_pos + ((c * sb->dsp.sb_freq) / MUSIC_FREQ);
@@ -1360,7 +1386,6 @@ sb_get_wavetable_buffer_sb16_awe32(int32_t *buffer, const uint16_t len, void *pr
 {
     sb_t                    *sb    = (sb_t *) priv;
     const sb_ct1745_mixer_t *mixer = &sb->mixer_sb16;
-    double                   bass_treble;
 
     emu8k_update(&sb->emu8k);
 
@@ -1374,43 +1399,8 @@ sb_get_wavetable_buffer_sb16_awe32(int32_t *buffer, const uint16_t len, void *pr
         out_l *= mixer->master_l;
         out_r *= mixer->master_r;
 
-        /* This is not exactly how one does bass/treble controls, but the end result is like it.
-           A better implementation would reduce the CPU usage. */
-        if (mixer->bass_l != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->bass_l];
-
-            if (mixer->bass_l > 8)
-                out_l += (low_iir(4, 0, out_l) * bass_treble);
-            else
-                out_l = (out_l *bass_treble + low_cut_iir(4, 0, out_l) * (1.0 - bass_treble));
-        }
-
-        if (mixer->bass_r != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->bass_r];
-
-            if (mixer->bass_r > 8)
-                out_r += (low_iir(4, 1, out_r) * bass_treble);
-            else
-                out_r = (out_r *bass_treble + low_cut_iir(4, 1, out_r) * (1.0 - bass_treble));
-        }
-
-        if (mixer->treble_l != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->treble_l];
-
-            if (mixer->treble_l > 8)
-                out_l += (high_iir(4, 0, out_l) * bass_treble);
-            else
-                out_l = (out_l *bass_treble + high_cut_iir(4, 0, out_l) * (1.0 - bass_treble));
-        }
-
-        if (mixer->treble_r != 8) {
-            bass_treble = sb_bass_treble_4bits[mixer->treble_r];
-
-            if (mixer->treble_r > 8)
-                out_r += (high_iir(4, 1, out_r) * bass_treble);
-            else
-                out_r = (out_r *bass_treble + high_cut_iir(4, 1, out_r) * (1.0 - bass_treble));
-        }
+        out_l = sb_ct1745_tone(mixer, 4, 0, out_l);
+        out_r = sb_ct1745_tone(mixer, 4, 1, out_r);
 
         buffer[c] += (int32_t) (out_l * mixer->output_gain_L);
         buffer[c + 1] += (int32_t) (out_r * mixer->output_gain_R);
@@ -1426,33 +1416,10 @@ sb16_awe32_filter_cd_audio(int channel, double *buffer, void *priv)
     const sb_ct1745_mixer_t *mixer       = &sb->mixer_sb16;
     const double             cd          = channel ? mixer->cd_r : mixer->cd_l /* / 3.0 */;
     const double             master      = channel ? mixer->master_r : mixer->master_l;
-    const int32_t            bass        = channel ? mixer->bass_r : mixer->bass_l;
-    const int32_t            treble      = channel ? mixer->treble_r : mixer->treble_l;
     const double             output_gain = (channel ? mixer->output_gain_R : mixer->output_gain_L);
-    double                   bass_treble;
-    double                   c           = (((*buffer) * cd) / 3.0) * master;
+    const double             c           = (((*buffer) * cd) / 3.0) * master;
 
-    /* This is not exactly how one does bass/treble controls, but the end result is like it.
-       A better implementation would reduce the CPU usage. */
-    if (bass != 8) {
-        bass_treble = sb_bass_treble_4bits[bass];
-
-        if (bass > 8)
-            c += (low_iir(2, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + low_cut_iir(2, channel, c) * (1.0 - bass_treble));
-    }
-
-    if (treble != 8) {
-        bass_treble = sb_bass_treble_4bits[treble];
-
-        if (treble > 8)
-            c += (high_iir(2, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + high_cut_iir(2, channel, c) * (1.0 - bass_treble));
-    }
-
-    *buffer = c * output_gain;
+    *buffer = sb_ct1745_tone(mixer, 2, channel, c) * output_gain;
 }
 
 void
@@ -1462,33 +1429,10 @@ sb16_awe32_filter_pc_speaker(int channel, double *buffer, void *priv)
     const sb_ct1745_mixer_t *mixer       = &sb->mixer_sb16;
     const double             spk         = mixer->speaker;
     const double             master      = channel ? mixer->master_r : mixer->master_l;
-    const int32_t            bass        = channel ? mixer->bass_r : mixer->bass_l;
-    const int32_t            treble      = channel ? mixer->treble_r : mixer->treble_l;
     const double             output_gain = (channel ? mixer->output_gain_R : mixer->output_gain_L);
-    double                   c           = (((*buffer) * spk) / 3.0) * master;
-    double                   bass_treble;
+    const double             c           = (((*buffer) * spk) / 3.0) * master;
 
-    /* This is not exactly how one does bass/treble controls, but the end result is like it.
-       A better implementation would reduce the CPU usage. */
-    if (bass != 8) {
-        bass_treble = sb_bass_treble_4bits[bass];
-
-        if (bass > 8)
-            c += (low_iir(3, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + low_cut_iir(3, channel, c) * (1.0 - bass_treble));
-    }
-
-    if (treble != 8) {
-        bass_treble = sb_bass_treble_4bits[treble];
-
-        if (treble > 8)
-            c += (high_iir(3, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + high_cut_iir(3, channel, c) * (1.0 - bass_treble));
-    }
-
-    *buffer = c * output_gain;
+    *buffer = sb_ct1745_tone(mixer, 3, channel, c) * output_gain;
 }
 
 void
@@ -1498,33 +1442,10 @@ sb16_awe32_filter_midi(int channel, double *buffer, void *priv)
     const sb_ct1745_mixer_t *mixer       = &sb->mixer_sb16;
     const double             fm          = channel ? mixer->fm_r : mixer->fm_l /* / 3.0 */;
     const double             master      = channel ? mixer->master_r : mixer->master_l;
-    const int32_t            bass        = channel ? mixer->bass_r : mixer->bass_l;
-    const int32_t            treble      = channel ? mixer->treble_r : mixer->treble_l;
     const double             output_gain = (channel ? mixer->output_gain_R : mixer->output_gain_L);
-    double                   bass_treble;
-    double                   c           = (((*buffer) * fm) / 3.0) * master;
+    const double             c           = (((*buffer) * fm) / 3.0) * master;
 
-    /* This is not exactly how one does bass/treble controls, but the end result is like it.
-       A better implementation would reduce the CPU usage. */
-    if (bass != 8) {
-        bass_treble = sb_bass_treble_4bits[bass];
-
-        if (bass > 8)
-            c += (low_iir(5, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + low_cut_iir(5, channel, c) * (1.0 - bass_treble));
-    }
-
-    if (treble != 8) {
-        bass_treble = sb_bass_treble_4bits[treble];
-
-        if (treble > 8)
-            c += (high_iir(5, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + high_cut_iir(5, channel, c) * (1.0 - bass_treble));
-    }
-
-    *buffer = c * output_gain;
+    *buffer = sb_ct1745_tone(mixer, 5, channel, c) * output_gain;
 }
 
 void ess_dac2_update(void *priv);
@@ -1710,11 +1631,9 @@ sb_ct1335_mixer_write(uint16_t addr, uint8_t val, void *priv)
         mixer->regs[0x01] = val;
     } else {
         if (mixer->index == 0) {
-            /* Reset */
+            /* Reset: master and MIDI at level 4 (-11 dB), CD and voice at 0 (-46 dB) */
             mixer->regs[0x02] = mixer->regs[0x06] = 0x08;
-            mixer->regs[0x08]                     = 0x00;
-            /* Changed default from -46dB to 0dB*/
-            mixer->regs[0x0a] = 0x06;
+            mixer->regs[0x08] = mixer->regs[0x0a] = 0x00;
         } else {
             mixer->regs[mixer->index] = val;
             switch (mixer->index) {
@@ -1786,10 +1705,18 @@ sb_ct1345_mixer_write(uint16_t addr, uint8_t val, void *priv)
             /* Reset */
             mixer->regs[0x0a] = mixer->regs[0x0c] = 0x00;
             mixer->regs[0x0e]                     = 0x00;
-            /* Changed default from -11dB to 0dB */
-            mixer->regs[0x04] = mixer->regs[0x22] = 0xee;
-            mixer->regs[0x26] = mixer->regs[0x28] = 0xee;
-            mixer->regs[0x2e]                     = 0x00;
+            if (sb->creative_mixer) {
+                /* Voice, master and MIDI at level 4 (-11 dB), CD and line in
+                   at 0 (-46 dB), unused bits set. */
+                mixer->regs[0x04] = mixer->regs[0x22] = 0x99;
+                mixer->regs[0x26]                     = 0x99;
+                mixer->regs[0x28] = mixer->regs[0x2e] = 0x11;
+            } else {
+                /* The compatible chips' defaults are often not documented: 0 dB. */
+                mixer->regs[0x04] = mixer->regs[0x22] = 0xee;
+                mixer->regs[0x26] = mixer->regs[0x28] = 0xee;
+                mixer->regs[0x2e]                     = 0x00;
+            }
             sb_dsp_set_stereo(&sb->dsp, mixer->regs[0x0e] & 2);
         } else if (sb->dsp.sb_subtype == SB_SUBTYPE_CLONE_AZTPR16_0X09) {
             mixer->regs[mixer->index] = val;
@@ -2053,21 +1980,35 @@ sb_ct1745_mixer_write(uint16_t addr, uint8_t val, void *priv)
         sb_log("CT1745: [W] %02X = %02X\n", mixer->index, val);
 
         if (mixer->index == 0) {
-            /* Reset: Changed defaults from -14dB to 0dB */
+            /* Reset */
+            if (sb->creative_mixer) {
+                /* Master, voice and MIDI at level 24 (-14 dB), CD, line in and
+                   microphone at 0 (-62 dB), PC speaker at 0 (-18 dB). */
+                mixer->regs[0x30] = mixer->regs[0x31] = 0xc0;
+                mixer->regs[0x32] = mixer->regs[0x33] = 0xc0;
+                mixer->regs[0x34] = mixer->regs[0x35] = 0xc0;
+                mixer->regs[0x36] = mixer->regs[0x37] = 0x00;
+                mixer->regs[0x3b]                     = 0x00;
 
-            mixer->regs[0x30] = mixer->regs[0x31] = 0xf8;
-            mixer->regs[0x32] = mixer->regs[0x33] = 0xf8;
-            mixer->regs[0x34] = mixer->regs[0x35] = 0xf8;
-            mixer->regs[0x36] = mixer->regs[0x37] = 0xf8;
+                mixer->regs[0x3d] = (INPUT_MIC | INPUT_CD_L | INPUT_LINE_L);
+                mixer->regs[0x3e] = (INPUT_MIC | INPUT_CD_R | INPUT_LINE_R);
+            } else {
+                /* The compatible chips' defaults are not documented: 0 dB. */
+                mixer->regs[0x30] = mixer->regs[0x31] = 0xf8;
+                mixer->regs[0x32] = mixer->regs[0x33] = 0xf8;
+                mixer->regs[0x34] = mixer->regs[0x35] = 0xf8;
+                mixer->regs[0x36] = mixer->regs[0x37] = 0xf8;
+                /* Speaker control - it appears to be in steps of 64. */
+                mixer->regs[0x3b] = 0x80;
+
+                mixer->regs[0x3d] = (INPUT_MIC | INPUT_CD_L | INPUT_LINE_L | INPUT_MIDI_L);
+                mixer->regs[0x3e] = (INPUT_MIC | INPUT_CD_R | INPUT_LINE_R | INPUT_MIDI_R);
+            }
             mixer->regs[0x38] = mixer->regs[0x39] = 0x00;
 
             mixer->regs[0x3a] = 0x00;
-            /* Speaker control - it appears to be in steps of 64. */
-            mixer->regs[0x3b] = 0x80;
 
             mixer->regs[0x3c] = (OUTPUT_MIC | OUTPUT_CD_R | OUTPUT_CD_L | OUTPUT_LINE_R | OUTPUT_LINE_L);
-            mixer->regs[0x3d] = (INPUT_MIC | INPUT_CD_L | INPUT_LINE_L | INPUT_MIDI_L);
-            mixer->regs[0x3e] = (INPUT_MIC | INPUT_CD_R | INPUT_LINE_R | INPUT_MIDI_R);
 
             mixer->regs[0x3f] = mixer->regs[0x40] = 0x00;
             mixer->regs[0x41] = mixer->regs[0x42] = 0x00;
@@ -2250,7 +2191,7 @@ sb_ct1745_mixer_write(uint16_t addr, uint8_t val, void *priv)
         mixer->line_r   = (mixer->output_selector & OUTPUT_LINE_R) ? (sb_att_2dbstep_5bits[mixer->regs[0x39] >> 3] / 32768.0) : 0.0;
 
         mixer->mic     = sb_att_2dbstep_5bits[mixer->regs[0x3a] >> 3] / 32768.0;
-        mixer->speaker = sb_att_7dbstep_2bits[(mixer->regs[0x3b] >> 6) & 0x3] / 32768.0;
+        mixer->speaker = sb_att_6dbstep_2bits[(mixer->regs[0x3b] >> 6) & 0x3] / 32768.0;
 
         mixer->input_gain_L  = (mixer->regs[0x3f] >> 6);
         mixer->input_gain_R  = (mixer->regs[0x40] >> 6);
@@ -5410,7 +5351,7 @@ sb_init(UNUSED(const device_t *info))
         case SB_2:
             dspver          = device_get_config_int("dspver");
             sb->cms_enabled = device_get_config_int("cms");
-            mixer_addr      = device_get_config_int("mixaddr");
+            mixer_addr      = device_get_config_hex16("mixaddr");
             break;
 
         case THUNDERBOARD:
@@ -5631,6 +5572,7 @@ sb_pro_v1_init(const device_t *info)
     sb_dsp_setaddr(&sb->dsp, addr);
     sb_dsp_setirq(&sb->dsp, device_get_config_int("irq"));
     sb_dsp_setdma8(&sb->dsp, device_get_config_int("dma"));
+    sb->creative_mixer = 1;
     sb_ct1345_mixer_reset(sb);
     /* DSP I/O handler is activated in sb_dsp_setaddr */
     if (sb->opl_enabled) {
@@ -5700,6 +5642,7 @@ sb_pro_v2_init(const device_t *info)
     sb_dsp_setaddr(&sb->dsp, addr);
     sb_dsp_setirq(&sb->dsp, device_get_config_int("irq"));
     sb_dsp_setdma8(&sb->dsp, device_get_config_int("dma"));
+    sb->creative_mixer = 1;
     sb_ct1345_mixer_reset(sb);
     /* DSP I/O handler is activated in sb_dsp_setaddr */
     if (sb->opl_enabled) {
@@ -5757,6 +5700,7 @@ sb_pro_mcv_init(UNUSED(const device_t *info))
 
     sb_dsp_set_real_opl(&sb->dsp, 1);
     sb_dsp_init(&sb->dsp, SBPRO_DSP_302, SB_SUBTYPE_DEFAULT, sb);
+    sb->creative_mixer = 1;
     sb_ct1345_mixer_reset(sb);
 
     sb->mixer_enabled = 1;
@@ -5840,6 +5784,7 @@ sb_16_init(const device_t *info)
     sb_dsp_setdma16(&sb->dsp, device_get_config_int("dma16"));
     sb_dsp_setdma16_supported(&sb->dsp, 1);
     sb_dsp_setdma16_enabled(&sb->dsp, 1);
+    sb->creative_mixer = 1;
     sb_ct1745_mixer_reset(sb);
 
     if (sb->opl_enabled) {
@@ -5901,9 +5846,16 @@ sb_16_init(const device_t *info)
         sb_init_cdrom_interface(sb, info, device_get_instance(), addr, device_get_config_int("cdrom_if"));
 
     if (!strcmp(info->internal_name, "sb16_scsi2")) {
+        const uint16_t scsi_base = device_get_config_hex16("scsi_base");
+        const uint8_t  scsi_irq  = (uint8_t) device_get_config_int("scsi_irq");
+
+        /* Consume the bus number even when the second function is disabled:
+           it has no controller or handlers then, but later cards and existing
+           disk/CD-ROM bus attachments must retain their configured numbers. */
         const uint8_t scsi_bus = scsi_get_bus();
-        sb->aic6360 = aic6360_sb16_scsi_init(scsi_bus, device_get_config_hex16("scsi_base"),
-                                           (uint8_t) device_get_config_int("scsi_irq"));
+
+        if (sb16_scsi2_scsi_enabled(scsi_base, scsi_irq))
+            sb->aic6360 = aic6360_sb16_scsi_init(scsi_bus, scsi_base, scsi_irq);
     }
 
     return sb;
@@ -6220,6 +6172,7 @@ sb_ct2720_init(const device_t *info)
     fm_driver_get_cs(FM_YMF262, &sb->opl);
     sb_dsp_init_creative(&sb->dsp, device_get_config_int("dspver"), sb);
     sb_dsp_set_real_opl(&sb->dsp, 1);
+    sb->creative_mixer   = 1;
     sb->dsp.asp_disabled = !device_get_config_int("asp");
     sb_dsp_irq_attach(&sb->dsp, sb_ct2720_sb_irq, dev);
     sb_dsp_dma_attach(&sb->dsp, sb_ct2720_dma_readb, sb_ct2720_dma_readw,
@@ -6313,6 +6266,7 @@ sb_16_reply_mca_init(UNUSED(const device_t *info))
     sb_dsp_init_creative(&sb->dsp, SB16_DSP_405, sb);
     sb_dsp_setdma16_supported(&sb->dsp, 1);
     sb_dsp_setdma16_enabled(&sb->dsp, 1);
+    sb->creative_mixer = 1;
     sb_ct1745_mixer_reset(sb);
 
     sb->mixer_enabled            = 1;
@@ -6374,6 +6328,7 @@ sb_16_pnp_init(UNUSED(const device_t *info))
     sb_dsp_set_real_opl(&sb->dsp, 1);
     sb_dsp_init_creative(&sb->dsp, dspver, sb);
     sb_dsp_setdma16_supported(&sb->dsp, 1);
+    sb->creative_mixer = 1;
     sb_ct1745_mixer_reset(sb);
 
     sb->mixer_enabled            = 1;
@@ -6483,6 +6438,7 @@ sb_vibra16_pnp_init(UNUSED(const device_t *info))
     sb_dsp_init_creative(&sb->dsp, sb_dsp_lle_type(info, 0), sb);
     /* The ViBRA 16XV does 16-bit DMA through 8-bit DMA. */
     sb_dsp_setdma16_supported(&sb->dsp, info->local != SB_VIBRA16XV);
+    sb->creative_mixer = 1;
     sb_ct1745_mixer_reset(sb);
 
     sb->mixer_enabled            = 1;
@@ -6680,6 +6636,7 @@ sb_awe32_init(const device_t *info)
     sb_dsp_setdma16(&sb->dsp, device_get_config_int("dma16"));
     sb_dsp_setdma16_supported(&sb->dsp, 1);
     sb_dsp_setdma16_enabled(&sb->dsp, 1);
+    sb->creative_mixer = 1;
     sb_ct1745_mixer_reset(sb);
 
     if (sb->opl_enabled) {
@@ -6808,6 +6765,7 @@ sb_awe32_pnp_init(const device_t *info)
 
     sb_dsp_init_creative(&sb->dsp, sb_dsp_lle_type(info, 0), sb);
     sb_dsp_setdma16_supported(&sb->dsp, 1);
+    sb->creative_mixer = 1;
     sb_ct1745_mixer_reset(sb);
 
     sb_dsp_set_real_opl(&sb->dsp, 1);
@@ -9310,6 +9268,32 @@ static const device_config_t sb_16_scsi2_config[] = {
         .bios           = { { 0 } }
     },
     {
+        .name           = "scsi_base",
+        .description    = "SCSI address",
+        .type           = CONFIG_HEX16,
+        .default_int    = 0x340,
+        .selection      = {
+            { .description = "Disabled", .value = 0     },
+            { .description = "0x140",    .value = 0x140 },
+            { .description = "0x340",    .value = 0x340 },
+            { .description = "",         .value = 0     }
+        }
+    },
+    {
+        .name           = "scsi_irq",
+        .description    = "SCSI IRQ",
+        .type           = CONFIG_SELECTION,
+        .default_int    = 11,
+        .selection      = {
+            { .description = "Disabled", .value = 0  },
+            { .description = "IRQ 9",    .value = 9  },
+            { .description = "IRQ 10",   .value = 10 },
+            { .description = "IRQ 11",   .value = 11 },
+            { .description = "IRQ 12",   .value = 12 },
+            { .description = "",         .value = 0  }
+        }
+    },
+    {
         .name           = "dma",
         .description    = "Low DMA",
         .type           = CONFIG_SELECTION,
@@ -9324,30 +9308,6 @@ static const device_config_t sb_16_scsi2_config[] = {
             { .description = ""                  }
         },
         .bios           = { { 0 } }
-    },
-    {
-        .name           = "scsi_base",
-        .description    = "SCSI address",
-        .type           = CONFIG_HEX16,
-        .default_int    = 0x340,
-        .selection      = {
-            { .description = "0x140", .value = 0x140 },
-            { .description = "0x340", .value = 0x340 },
-            { .description = "",      .value = 0     }
-        }
-    },
-    {
-        .name           = "scsi_irq",
-        .description    = "SCSI IRQ",
-        .type           = CONFIG_SELECTION,
-        .default_int    = 11,
-        .selection      = {
-            { .description = "IRQ 9",  .value = 9  },
-            { .description = "IRQ 10", .value = 10 },
-            { .description = "IRQ 11", .value = 11 },
-            { .description = "IRQ 12", .value = 12 },
-            { .description = "",       .value = 0  }
-        }
     },
     {
         .name           = "dma16",
@@ -11569,6 +11529,7 @@ sb_emu8008_legacy_init(UNUSED(const device_t *info))
     sb_dsp_set_real_opl(&sb->dsp, 1);
     sb_dsp_init(&sb->dsp, SBAWE64_DSP_416, SB_SUBTYPE_DEFAULT, sb);
     sb_dsp_setdma16_supported(&sb->dsp, 1);
+    sb->creative_mixer = 1;
     sb_ct1745_mixer_reset(sb);
 
     sb->mixer_enabled            = 1;

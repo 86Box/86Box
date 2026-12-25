@@ -293,6 +293,8 @@ add_library(ui STATIC
     qt_util.cpp
     qt_video_input.hpp
     qt_video_input.cpp
+    qt_videorecorddialog.hpp
+    qt_videorecorddialog.cpp
 
     qt_unixmanagerfilter.cpp
     qt_unixmanagerfilter.hpp

@@ -34,6 +34,7 @@ class SettingsPcmcia : public QWidget {
 
 public:
     explicit SettingsPcmcia(QWidget *parent = nullptr);
+    ~SettingsPcmcia() override;
 
     int  changed();
     void save(int soft);
@@ -41,6 +42,11 @@ public:
 
 public slots:
     void onCurrentMachineChanged(int machineId);
+
+signals:
+    /* A USB card chosen for a socket, or no longer: the machine's USB bus
+       comes or goes, as with a PCI USB card on the Ports page. */
+    void usbBusChanged(int machineId);
 
 private:
     struct Socket {
@@ -57,10 +63,11 @@ private:
 
     /* SLiRP port forwarding rules accepted from the dialog, written to
        the configuration only when the settings are saved. */
-    bool                              fwdChanged[PCMCIA_SOCKETS] = { false, false };
+    bool                              fwdChanged[PCMCIA_SOCKETS] = {};
     std::vector<SlirpForwardingDialog::Rule> fwdNew[PCMCIA_SOCKETS];
 
     void updateSocket(int s);
+    void updateUsbBus();
     void updateState();
     int  hostIndex(int s) const;
     bool cardSettingsChanged(int s) const;

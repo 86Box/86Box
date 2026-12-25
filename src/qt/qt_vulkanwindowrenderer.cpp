@@ -53,6 +53,7 @@ extern "C" {
 #    include <86box/plat.h>
 #    include <86box/ui.h>
 #    include <86box/video.h>
+#    include <86box/video_record.h>
 }
 
 extern MainWindow *main_window;
@@ -634,6 +635,7 @@ VulkanWindowRenderer::finalize()
 clean_up_rest:
 #endif
 #endif
+    destroyRecordBuffer();
     vmaDestroyImage(allocator, src_image, img_allocation);
     if (blit_src_image) {
         vmaDestroyImage(allocator, blit_src_image, blit_src_allocation);
@@ -653,6 +655,91 @@ clean_up_rest:
     m_devFuncs = nullptr;
     isFinalized = true;
     isInitialized = false;
+}
+
+void
+VulkanWindowRenderer::destroyRecordBuffer()
+{
+    if (record_buffer)
+        vmaDestroyBuffer(allocator, record_buffer, record_allocation);
+    record_buffer     = nullptr;
+    record_allocation = nullptr;
+    record_mapped     = nullptr;
+    record_size       = 0;
+}
+
+/* Nothing is using the buffer between frames: the copy into it is waited for. */
+bool
+VulkanWindowRenderer::prepareRecordBuffer(const QSize &size)
+{
+    const VkDeviceSize needed = (VkDeviceSize) size.width() * size.height() * 4;
+
+    if (needed == 0)
+        return false;
+    if (record_buffer && (record_size >= needed))
+        return true;
+    destroyRecordBuffer();
+
+    VkBufferCreateInfo buffer_info { };
+    buffer_info.sType       = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    buffer_info.size        = needed;
+    buffer_info.usage       = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VmaAllocationCreateInfo alloc_info { };
+    VmaAllocationInfo       alloc_result { };
+    alloc_info.usage = VMA_MEMORY_USAGE_AUTO;
+    alloc_info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+
+    if (vmaCreateBuffer(allocator, &buffer_info, &alloc_info, &record_buffer, &record_allocation, &alloc_result) != VK_SUCCESS) {
+        record_buffer     = nullptr;
+        record_allocation = nullptr;
+        return false;
+    }
+    record_mapped = alloc_result.pMappedData;
+    record_size   = needed;
+    return true;
+}
+
+/* Copies a part of the swapchain image, which is and stays a color attachment. */
+void
+VulkanWindowRenderer::copyForRecording(VkCommandBuffer cmd, const QRect &rect)
+{
+    VkImageMemoryBarrier barrier { };
+    barrier.sType                       = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.srcAccessMask               = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask               = VK_ACCESS_TRANSFER_READ_BIT;
+    barrier.oldLayout                   = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    barrier.newLayout                   = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    barrier.srcQueueFamilyIndex         = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex         = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image                       = swapchainImages[swapchain_image_index];
+    barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    barrier.subresourceRange.levelCount = 1;
+    barrier.subresourceRange.layerCount = 1;
+    m_devFuncs->vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+
+    VkBufferImageCopy region { };
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1;
+    region.imageOffset                 = { rect.x(), rect.y(), 0 };
+    region.imageExtent                 = { (uint32_t) rect.width(), (uint32_t) rect.height(), 1 };
+    m_devFuncs->vkCmdCopyImageToBuffer(cmd, swapchainImages[swapchain_image_index], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, record_buffer, 1, &region);
+
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    barrier.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    barrier.newLayout     = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+    VkBufferMemoryBarrier host_barrier { };
+    host_barrier.sType               = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+    host_barrier.srcAccessMask       = VK_ACCESS_TRANSFER_WRITE_BIT;
+    host_barrier.dstAccessMask       = VK_ACCESS_HOST_READ_BIT;
+    host_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    host_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    host_barrier.buffer              = record_buffer;
+    host_barrier.size                = VK_WHOLE_SIZE;
+    m_devFuncs->vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &host_barrier, 1, &barrier);
 }
 
 void
@@ -1070,6 +1157,11 @@ VulkanWindowRenderer::render()
     info.viewMask = 0;
     info.layerCount = 1;
 
+    /* Before the OSD, which is not part of the picture. */
+    const bool record = video_record_wants_output(r_monitor) && prepareRecordBuffer(vis_destination.size());
+    if (record)
+        copyForRecording(cmdBufs, vis_destination);
+
     /* Even an empty pass loads and stores the whole swapchain image on tiling GPUs. */
     if (qt_osd_needs_render()) {
         fn_vkCmdBeginRendering(cmdBufs, &info);
@@ -1213,6 +1305,11 @@ VulkanWindowRenderer::render()
         QMessageBox::critical(main_window, tr("Error"), Vulkan_GetResultString(submit_res));
         finalize();
         return;
+    }
+
+    if (record && (m_devFuncs->vkWaitForFences(logi_device, 1, &presentFences[current_frame], VK_TRUE, UINT64_MAX) == VK_SUCCESS)) {
+        vmaInvalidateAllocation(allocator, record_allocation, 0, VK_WHOLE_SIZE);
+        recordOutput(record_mapped, vis_destination.width(), vis_destination.height(), vis_destination.width() * 4);
     }
 
     if (r_monitor->mon_screenshots || r_monitor->mon_screenshots_clipboard) {
@@ -1836,6 +1933,7 @@ VulkanWindowRenderer::onBlit(int buf_idx, int x, int y, int w, int h)
     auto origSource = source;
     if (!isInitialized || isFinalized)
         return;
+    draw_stamp = buf_stamp[buf_idx];
     if (w == 0)
         w = 256;
     if (h == 0)
