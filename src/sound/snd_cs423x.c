@@ -1376,7 +1376,7 @@ cs423x_init(const device_t *info)
     dev->pnp_card = isapnp_add_card(NULL, 0, cs423x_pnp_config_changed, NULL, NULL, NULL, dev);
 
     /* Initialize SBPro codec. The WSS codec is initialized later by cs423x_reset */
-    dev->sb = device_add_inst(&sb_pro_compat_device, 1);
+    dev->sb = device_add_inst(&sb_pro_compat_device, -1); /* The next free instance: a second card with an SB Pro core got NULL. */
     /* MPU-401 transmit FIFO: 64 bytes on the CS4232, 16 on the later parts. */
     dev->sb->mpu->tx_limit = (dev->type == CRYSTAL_CS4232) ? 64 : 16;
     dev->sb->crystal_dac   = 1;  /* SBPro audio plays through the codec's DAC */
