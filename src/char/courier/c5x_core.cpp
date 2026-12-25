@@ -2135,19 +2135,32 @@ inline __attribute__((always_inline)) void C5xCore::step_inline()
 // and dispatches the next one itself, so every opcode has a dispatch branch of
 // its own to predict instead of all of them sharing the one in the loop. It
 // hands back to the loop for anything step_inline would not do on its fast
-// path, and wherever the loop would stop or look at IDLE.
+// path, and wherever the loop would stop or look at IDLE. A compiler that does
+// not promise the tail call, such as GCC before 15, would use up the stack in a
+// build without optimisation, so there each step goes back to the loop.
+#if __has_cpp_attribute(clang::musttail)
+#define C5X_MUSTTAIL [[clang::musttail]]
+#elif __has_cpp_attribute(gnu::musttail)
+#define C5X_MUSTTAIL [[gnu::musttail]]
+#endif
+
 template <void (C5xCore::*F)()>
 void C5xCore::threaded(C5xCore *core)
 {
-    [[clang::always_inline]] (core->*F)();
+#ifdef __clang__
+    [[clang::always_inline]]
+#endif
+    (core->*F)();
     core->step_repeat_edge();
     core->step_retire();
     if (core->m_cycles >= core->m_run_target
         || (core->m_run_yield && core->m_g711_tx.size() != core->m_run_pcm_size)
         || core->step_is_rare())
         return;
+#ifdef C5X_MUSTTAIL
     core->step_begin();
-    [[clang::musttail]] return s_opcode_table[core->m_op >> 8].threaded(core);
+    C5X_MUSTTAIL return s_opcode_table[core->m_op >> 8].threaded(core);
+#endif
 }
 
 // The frame-rate events: the codec's receive and secondary words and the
