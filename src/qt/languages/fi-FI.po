@@ -879,8 +879,20 @@ msgstr "Sisäisen LPT:n ECP DMA:"
 msgid "Floppy disk controller:"
 msgstr "Levykeohjain:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "CD-ohjain:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Mitsumi-liitäntä"
@@ -990,6 +1002,15 @@ msgstr "Integroitu"
 
 msgid "Onboard %1"
 msgstr "Integroitu %1"
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
 
 msgid "Onboard controller"
 msgstr "Integroitu ohjain"
@@ -1300,6 +1321,18 @@ msgstr "Sarjaportit"
 
 msgid "Serial ports:"
 msgstr "Sarjaportit:"
+
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -3270,6 +3303,9 @@ msgstr "Käytä EEPROM-asetusta"
 msgid "RTC IRQ"
 msgstr "RTC:n IRQ"
 
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
 msgid "RTC Port Address"
 msgstr "RTC-portin osoite"
 
@@ -3473,6 +3509,15 @@ msgstr "260H (oletus)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "Perusmuistin täydennyksen alkuosoite (kt, 0 = ei käytössä)"
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
+msgstr ""
 
 msgid "Extended memory start (KB)"
 msgstr "Jatkomuistin alkuosoite (kt)"
@@ -5166,6 +5211,12 @@ msgstr ""
 msgid "Handshake Modem Standard"
 msgstr ""
 
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
+
 msgid "Automatic (from DTE speed)"
 msgstr ""
 
@@ -5284,6 +5335,9 @@ msgid "4-port USB 1.1 hub"
 msgstr ""
 
 msgid "USB Mass Storage"
+msgstr ""
+
+msgid "USB Hub"
 msgstr ""
 
 msgid "Mount folder as a temporary floppy"

@@ -857,8 +857,20 @@ msgstr "内部 LPT 的 ECP DMA:"
 msgid "Floppy disk controller:"
 msgstr "软盘控制器:"
 
+msgid "Floppy disk controller"
+msgstr "软盘控制器"
+
 msgid "CD-ROM controller:"
 msgstr "CD-ROM 控制器:"
+
+msgid "CD-ROM interface"
+msgstr "CD-ROM 接口"
+
+msgid "CD-ROM interface address"
+msgstr "CD-ROM 接口地址"
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr "启用 Creative CD-ROM 接口 (MKE)"
 
 msgid "Mitsumi interface"
 msgstr "三美 (Mitsumi) 接口"
@@ -964,6 +976,15 @@ msgstr "板载"
 
 msgid "Onboard %1"
 msgstr "板载 %1"
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr "板载 S3 86C928 (1 MB, An/U8W)"
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr "WSN-V MPEG 解码板 (MELCO MBO-D, S3 Scenic/MX2)"
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr "WSN-V FM 音源板 (MELCO SRO-F, YMF288)"
 
 msgid "Onboard controller"
 msgstr "板载控制器"
@@ -1270,6 +1291,18 @@ msgstr "串口"
 
 msgid "Serial ports:"
 msgstr "串口:"
+
+msgid "Adapters"
+msgstr "适配器"
+
+msgid "Primary (COM1, COM2)"
+msgstr "主适配器 (COM1, COM2)"
+
+msgid "Secondary (COM3, COM4)"
+msgstr "次适配器 (COM3, COM4)"
+
+msgid "Both"
+msgstr "两者均启用"
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -3234,6 +3267,9 @@ msgstr "使用 EEPROM 设置"
 msgid "RTC IRQ"
 msgstr "实时时钟的 IRQ"
 
+msgid "GLaTICK BIOS extension"
+msgstr "GLaTICK BIOS 扩展"
+
 msgid "RTC Port Address"
 msgstr "实时时钟的端口地址"
 
@@ -3437,6 +3473,15 @@ msgstr "260H (默认)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "基本内存填充起始地址 (KB，0 表示不填充)"
+
+msgid "Fill base memory from (KB)"
+msgstr "基本内存填充起始地址 (KB)"
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr "常规内存起始地址 (KB，640 表示禁用)"
+
+msgid "Conventional fill"
+msgstr "常规内存填充"
 
 msgid "Extended memory start (KB)"
 msgstr "扩展内存起始地址 (KB)"
@@ -5178,6 +5223,12 @@ msgstr "日本"
 msgid "Handshake Modem Standard"
 msgstr "调制解调器握手标准"
 
+msgid "Modem Standard"
+msgstr "调制解调器标准"
+
+msgid "V.8bis negotiation"
+msgstr "V.8bis 协商"
+
 msgid "Automatic (from DTE speed)"
 msgstr "自动 (根据 DTE 速度)"
 
@@ -5300,6 +5351,9 @@ msgstr "四口 USB 1.1 集线器"
 
 msgid "USB Mass Storage"
 msgstr "USB 大容量存储设备"
+
+msgid "USB Hub"
+msgstr "USB 集线器"
 
 msgid "Mount folder as a temporary floppy"
 msgstr "将文件夹挂载为临时软盘"
