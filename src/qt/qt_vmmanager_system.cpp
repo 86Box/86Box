@@ -1313,7 +1313,7 @@ VMManagerSystem::setupVars()
         const char     *pcmcia_internal_name = pcmcia_controller_get_internal_name(pcmcia_int);
         auto            pcmcia_name          = DeviceConfig::DeviceName(pcmcia_dev, pcmcia_internal_name, 1);
 
-        if ((ci != -1) && (pcmcia_controller_is_internal(pcmcia_int))) {
+        if ((ci != -1) && (pcmcia_int == PCMCIA_CONTROLLER_INTERNAL)) {
             auto internal_device = machine_get_pcmcia_device(ci);
             if (internal_device)
                 pcmcia_name.append(QString(" (%1)").arg(DeviceConfig::DeviceName(internal_device, internal_device->internal_name, 0)));
