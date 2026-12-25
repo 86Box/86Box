@@ -1,7 +1,7 @@
-/* Exercise the margins and columns of the ESC/P printer. The printer is the
- * production code, included here; FreeType, the parallel port, timers and
- * files are stubs, and a page is inspected instead of being written as a PNG
- * file.
+/* Exercise the margins, columns and character tables of the ESC/P printer. The
+ * printer is the production code, included here; FreeType, the parallel port,
+ * timers and files are stubs, and a page is inspected instead of being written
+ * as a PNG file.
  *
  * Every character is a small solid block at the left of its column, so that
  * the characters of a line can be counted and located. */
@@ -34,6 +34,8 @@ static int      page_count;
 static int      last_w;
 static int      last_h;
 static uint8_t *last_page;
+static uint16_t last_codepage;
+static int      slanted;
 
 void        pclog(UNUSED(const char *fmt), ...) { }
 void        fatal(UNUSED(const char *fmt), ...) { abort(); }
@@ -56,7 +58,13 @@ int         plat_dir_create(UNUSED(char *p)) { return 0; }
 void        plat_tempfile(char *d, UNUSED(char *p), char *s) { strcpy(d, s); }
 char       *plat_get_string(UNUSED(int id)) { return ""; }
 int         ui_msgbox(UNUSED(int flags), UNUSED(char *message)) { return 0; }
-void        select_codepage(UNUSED(uint16_t num), uint16_t *map) { map['A'] = 'A'; }
+
+void
+select_codepage(uint16_t num, uint16_t *map)
+{
+    last_codepage = num;
+    map['A']      = 'A';
+}
 
 uint8_t *
 pc9801_video_load_font_rom(void)
@@ -111,7 +119,8 @@ FT_Init_FreeType(FT_Library *library)
 FT_Error
 FT_New_Face(UNUSED(FT_Library library), UNUSED(const char *path), UNUSED(FT_Long index), FT_Face *face)
 {
-    *face = &block_face;
+    *face   = &block_face;
+    slanted = 0;
     return 0;
 }
 
@@ -125,7 +134,7 @@ FT_Load_Glyph(UNUSED(FT_Face face), FT_UInt index, UNUSED(FT_Int32 flags))
 FT_UInt  FT_Get_Char_Index(UNUSED(FT_Face face), FT_ULong code) { return code == 'A'; }
 FT_Error FT_Done_Face(UNUSED(FT_Face face)) { return 0; }
 FT_Error FT_Set_Char_Size(UNUSED(FT_Face face), UNUSED(FT_F26Dot6 w), UNUSED(FT_F26Dot6 h), UNUSED(FT_UInt x), UNUSED(FT_UInt y)) { return 0; }
-void     FT_Set_Transform(UNUSED(FT_Face face), UNUSED(FT_Matrix *matrix), UNUSED(FT_Vector *delta)) { }
+void     FT_Set_Transform(UNUSED(FT_Face face), FT_Matrix *matrix, UNUSED(FT_Vector *delta)) { slanted = !!matrix->xy; }
 FT_Error FT_Render_Glyph(UNUSED(FT_GlyphSlot slot), UNUSED(FT_Render_Mode mode)) { return 0; }
 FT_Error FT_Select_Charmap(UNUSED(FT_Face face), UNUSED(FT_Encoding encoding)) { return 0; }
 void     FT_Outline_Transform(UNUSED(const FT_Outline *outline), UNUSED(const FT_Matrix *matrix)) { }
@@ -308,6 +317,52 @@ test_japanese(void)
     lpt_prt_escp_device.close(dev);
 }
 
+static void
+test_character_tables(void)
+{
+    static const struct {
+        uint8_t  d1;
+        uint8_t  d2;
+        uint8_t  d3;
+        uint16_t codepage;
+    } tables[] = {
+        { 1,   1,  0,  437 },
+        { 1,   1,  16, 737 },
+        { 1,   3,  0,  850 },
+        { 1,   14, 0,  866 },
+        { 1,   14, 32, 866 }, /* no map of its own */
+        { 1,   24, 0,  861 },
+        { '1', 14, 0,  866 },
+        { 1,   34, 0,  437 }, /* not supported */
+        { 2,   14, 0,  437 }, /* not the active table */
+        { 4,   14, 0,  437 }  /* does not exist */
+    };
+    void *dev = open_escp(LANG_ESCP2);
+
+    for (size_t i = 0; i < (sizeof(tables) / sizeof(tables[0])); i++) {
+        const char assign[] = { 0x1b, '(', 't', 3, 0, (char) tables[i].d1, (char) tables[i].d2, (char) tables[i].d3 };
+
+        PUT(dev, "\x1b@");
+        put(dev, assign, sizeof(assign));
+        CHECK(last_codepage == tables[i].codepage);
+    }
+
+    PUT(dev, "\x1b@\x1b(t\x03\x00" "3\x0e\x00");
+    CHECK(last_codepage == 437);
+    PUT(dev, "\x1bt3");
+    CHECK(last_codepage == 866);
+
+    /* The italic table is slanted, also when it replaces the active one. */
+    PUT(dev, "\x1b@\x1bx1");
+    CHECK(!slanted);
+    PUT(dev, "\x1b(t\x03\x00\x01\x00\x00");
+    CHECK(slanted);
+    PUT(dev, "\x1b(t\x03\x00\x01\x01\x00");
+    CHECK(!slanted);
+
+    lpt_prt_escp_device.close(dev);
+}
+
 int
 main(void)
 {
@@ -315,6 +370,7 @@ main(void)
     test_left_margin();
     test_tabs();
     test_japanese();
+    test_character_tables();
     free(last_page);
     printf("ESC/P printer: %u checks, %u failures\n", checks, failures);
     return failures != 0;
