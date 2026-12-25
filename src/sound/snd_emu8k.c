@@ -5,6 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#ifndef _WIN32
+#    include <fcntl.h>
+#    include <unistd.h>
+#endif
 #define _USE_MATH_DEFINES
 #include <math.h>
 #define HAVE_STDARG_H
@@ -3083,7 +3087,20 @@ emu8k_state_dump_open(emu8k_t *emu8k)
     const char *step = getenv("EMU8K_STATE_STEP");
     emu8k->state_frame = 0;
     emu8k->state_step  = (step && atoi(step) > 0) ? atoi(step) : 4410;
-    emu8k->state_dump  = (path && *path) ? fopen(path, "w") : NULL;
+    emu8k->state_dump  = NULL;
+    if (!path || !*path)
+        return;
+
+#ifdef _WIN32
+    emu8k->state_dump = fopen(path, "w");
+#else
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd >= 0) {
+        emu8k->state_dump = fdopen(fd, "w");
+        if (!emu8k->state_dump)
+            close(fd);
+    }
+#endif
 }
 
 static void
