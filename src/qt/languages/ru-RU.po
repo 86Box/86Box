@@ -1093,11 +1093,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Магнитооптические дисководы"
 
+msgid "MO:"
+msgstr "Дисководы MO:"
+
 msgid "MD DATA drives"
 msgstr "MD DATA дисководы"
 
-msgid "MO:"
-msgstr "Дисководы MO:"
+msgid "MD DATA:"
+msgstr "Дисководы MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Дисководы съёмных дисков"
@@ -1384,8 +1387,8 @@ msgstr ""
 msgid "Could not use %1 as a CompactFlash image."
 msgstr ""
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr ""
@@ -6317,6 +6320,9 @@ msgstr ""
 
 msgid "Video capture"
 msgstr "Карта видеозахвата"
+
+msgid "Video capture:"
+msgstr ""
 
 msgid "Direct V-Port input"
 msgstr ""

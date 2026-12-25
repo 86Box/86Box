@@ -1081,11 +1081,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Unità magneto-ottiche"
 
+msgid "MO:"
+msgstr "Magneto-ottiche:"
+
 msgid "MD DATA drives"
 msgstr "Unità MiniDisc Data"
 
-msgid "MO:"
-msgstr "Magneto-ottiche:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Unità disco rimovibili"
@@ -1378,8 +1381,8 @@ msgstr "&Rimuovi scheda CompactFlash"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Impossibile utilizzare %1 come immagine CompactFlash."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr ""
@@ -6418,6 +6421,9 @@ msgid "Off (CPU renderer)"
 msgstr ""
 
 msgid "Video capture"
+msgstr ""
+
+msgid "Video capture:"
 msgstr ""
 
 msgid "Direct V-Port input"
