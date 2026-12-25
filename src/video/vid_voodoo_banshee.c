@@ -1155,9 +1155,9 @@ banshee_conv_16to32(svga_t* svga, uint16_t color, UNUSED(uint8_t bpp))
     }
 
     if (svga->lut_map) {
-        uint8_t b = getcolr(svga->pallook[src_b]);
+        uint8_t b = getcolb(svga->pallook[src_b]);
         uint8_t g = getcolg(svga->pallook[src_g]);
-        uint8_t r = getcolb(svga->pallook[src_r]);
+        uint8_t r = getcolr(svga->pallook[src_r]);
         ret = (video_16to32[color] & 0xFF000000) | makecol(r, g, b);
     } else
         ret = video_16to32[color];
@@ -1169,15 +1169,15 @@ banshee_conv_16to32(svga_t* svga, uint16_t color, UNUSED(uint8_t bpp))
    32 for blue, 64 for green, 32 for red. NULL if the palette is linear, as each
    entry is then just the bits that select it. */
 static const uint32_t *
-banshee_565_lut(uint32_t *lut, const uint32_t *pal, const bool swap_rb)
+banshee_565_lut(uint32_t *lut, const uint32_t *pal)
 {
     uint32_t diff = 0;
 
     for (uint32_t i = 0; i < 32; i++) {
         const uint32_t color = pal[i << 3];
 
-        lut[i]      = swap_rb ? getcolr(color) : getcolb(color);
-        lut[96 + i] = (swap_rb ? getcolb(color) : getcolr(color)) << 16;
+        lut[i]      = getcolb(color);
+        lut[96 + i] = getcolr(color) << 16;
         diff |= (lut[i] ^ (i << 3)) | (lut[96 + i] ^ (i << 19));
     }
     for (uint32_t i = 0; i < 64; i++) {
@@ -1275,7 +1275,7 @@ banshee_render_16bpp_tiled(svga_t *svga)
 
             if (svga->lut_map) {
                 if (!drawn)
-                    lut = banshee_565_lut(lut_buf, &svga->pallook[(banshee->vidProcCfg & VIDPROCCFG_DESKTOP_CLUT_SEL) ? 256 : 0], true);
+                    lut = banshee_565_lut(lut_buf, &svga->pallook[(banshee->vidProcCfg & VIDPROCCFG_DESKTOP_CLUT_SEL) ? 256 : 0]);
                 banshee_565_to_32(p, vram_p, 64, lut, 0xff000000);
             } else {
                 for (uint8_t xx = 0; xx < 64; xx++)
@@ -3152,7 +3152,7 @@ banshee_overlay_line_565(const svga_t *svga, uint32_t *buf, const uint8_t *src, 
     const uint32_t  *lut = NULL;
 
     if (!(banshee->vidProcCfg & VIDPROCCFG_OVERLAY_CLUT_BYPASS))
-        lut = banshee_565_lut(lut_buf, &svga->pallook[(banshee->vidProcCfg & VIDPROCCFG_OVERLAY_CLUT_SEL) ? 256 : 0], false);
+        lut = banshee_565_lut(lut_buf, &svga->pallook[(banshee->vidProcCfg & VIDPROCCFG_OVERLAY_CLUT_SEL) ? 256 : 0]);
 
     if (!(banshee->vidProcCfg & VIDPROCCFG_OVERLAY_TILE)) {
         banshee_565_to_32(buf, src, count, lut, 0);
