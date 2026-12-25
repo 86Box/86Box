@@ -111,7 +111,7 @@ courier_isa_close(void *priv)
 }
 
 static void *
-courier_isa_init(UNUSED(const device_t *info))
+courier_isa_init(const device_t *info)
 {
     /* Some machines have a UART of their own in this slot. */
     if (com_ports[COURIER_SLOT].serial != NULL)
@@ -121,7 +121,7 @@ courier_isa_init(UNUSED(const device_t *info))
     const uint16_t model = device_get_config_hex16("model");
 
     snprintf(dev->port.name, sizeof(dev->port.name), "ISA");
-    dev->link = courier_internal_open(&dev->port, COURIER_SLOT);
+    dev->link = courier_internal_open(info, &dev->port, COURIER_SLOT);
 
     com_ports[COURIER_SLOT].enabled = 1;
     serial_set_next_inst(COURIER_SLOT);

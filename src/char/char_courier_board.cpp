@@ -1264,9 +1264,9 @@ outside_inputs(void *priv, uint16_t inputs)
 } // namespace
 
 courier_board_t *
-courier_board_open(const char *nvr_name, int internal, unsigned switches, const courier_line_t *line)
+courier_board_open(const char *firmware, const char *nvr_name, int internal, unsigned switches, const courier_line_t *line)
 {
-    const auto rom      = load(rom_fopen(COURIER_ROM_FIRMWARE, const_cast<char *>("rb")), COURIER_ROM_SIZE);
+    const auto rom      = load(rom_fopen(firmware, const_cast<char *>("rb")), COURIER_ROM_SIZE);
     const auto dsp      = load(rom_fopen(COURIER_ROM_DSP, const_cast<char *>("rb")), COURIER_DSP_ROM_SIZE);
     auto       settings = load(nvr_fopen(const_cast<char *>(nvr_name), const_cast<char *>("rb")), COURIER_SETTINGS_SIZE);
 

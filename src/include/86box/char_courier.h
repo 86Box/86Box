@@ -17,6 +17,9 @@
 
 #include <stdint.h>
 
+/* The ROM inside its signal processor. */
+#define COURIER_ROM_DSP "roms/modem/courier/tms320c5x.bin"
+
 #define COURIER_DEFAULT_HOST "127.0.0.1"
 #define COURIER_DEFAULT_PORT 3368
 
@@ -74,7 +77,7 @@ extern int courier_lamps_take(int port);
 #ifdef EMU_CHAR_H
 /* Plugs the internal modem, configured by the current device, into a port that
    is not one of the user's COM ports. The port must outlive the modem. */
-extern void *courier_internal_open(char_port_t *port, int instance);
+extern void *courier_internal_open(const device_t *info, char_port_t *port, int instance);
 extern void  courier_close(void *priv);
 #endif
 
@@ -94,11 +97,29 @@ enum {
 #define COURIER_CHECK(id, text) \
     { .name = id, .description = text, .type = CONFIG_BINARY, .default_int = 0 }
 
+/* The versions of its firmware. The list has those whose files are there. It is not the
+   first of the settings, as a device whose first is this needs its files to be had, and
+   a modem that CourierEmu runs does not. */
+#define COURIER_FIRMWARE(text, id, file)                                                       \
+    { .name = text, .internal_name = id, .bios_type = BIOS_NORMAL, .files_no = 2,              \
+      .size = 524288, .files = { "roms/modem/courier/" file, COURIER_ROM_DSP, "" } }
+
 #define COURIER_CONFIG(own_number)                                                             \
     { .name = "link", .description = "Run by", .type = CONFIG_SELECTION, .default_int = 0,     \
       .selection = { { .description = "86Box", .value = 0 },                                   \
                      { .description = "CourierEmu, over a network", .value = 1 },              \
                      { .description = "" } } },                                                \
+    { .name = "firmware", .description = "Firmware", .type = CONFIG_BIOS,                      \
+      .default_string = "v403",                                                                \
+      .bios = { COURIER_FIRMWARE("ID_SDL 4.03 (7.4.16), V.90 and x2, 2000", "v403", "courier403.bin"),\
+                COURIER_FIRMWARE("7.6.7, V.90 and x2, December 1998", "v767", "courier767.bin"),\
+                COURIER_FIRMWARE("7.4.16, V.90 and x2, April 1998", "v7416", "courier7416.bin"),\
+                COURIER_FIRMWARE("7.3.14, V.90 and x2, March 1998", "v7314", "courier7314.bin"),\
+                COURIER_FIRMWARE("7.2.1, x2, July 1997", "v721", "courier721.bin"),            \
+                COURIER_FIRMWARE("7.2.0, x2, June 1997", "v720", "courier720.bin"),            \
+                COURIER_FIRMWARE("7.1.4, x2, February 1997", "v714", "courier714.bin"),        \
+                COURIER_FIRMWARE("6.5.4, V.34, September 1996", "v654", "courier654.bin"),     \
+                { .files_no = 0 } } },                                                         \
     { .name = "line", .description = "Telephone line", .type = CONFIG_SELECTION, .default_int = COURIER_LINE_LOCAL, \
       .selection = { { .description = "Not connected", .value = COURIER_LINE_NONE },           \
                      { .description = "Local exchange", .value = COURIER_LINE_LOCAL },         \

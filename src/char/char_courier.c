@@ -110,6 +110,7 @@ typedef struct {
 
     /* A modem run here has the first two of these, the other the rest. */
     courier_board_t *board;
+    const char      *firmware; /* its file */
     pc_timer_t       timer;
     int              account; /* as the lamps show it */
 
@@ -545,7 +546,7 @@ courier_switches(void)
 
 /* com_port counts from 1, and is 0 for the internal modem. */
 static char_courier_t *
-courier_create(int instance, int com_port)
+courier_create(const device_t *info, int instance, int com_port)
 {
     char_courier_t *dev = (char_courier_t *) calloc(1, sizeof(char_courier_t));
 
@@ -573,8 +574,9 @@ courier_create(int instance, int com_port)
             .sip_port     = device_get_config_int("sip_port"),
             .sip_alaw     = device_get_config_int("sip_law")
         };
-        dev->board = courier_board_open(nvr_name, com_port == 0, courier_switches(),
-                                        (line != COURIER_LINE_NONE) ? &settings : NULL);
+        dev->firmware = device_get_bios_file(info, device_get_config_bios("firmware"), 0);
+        dev->board    = courier_board_open(dev->firmware, nvr_name, com_port == 0, courier_switches(),
+                                           (line != COURIER_LINE_NONE) ? &settings : NULL);
     }
 
     atomic_store(&lamps_lit[instance], (dev->tcp_port != 0) ? COURIER_LAMPS_LINK : 0);
@@ -596,7 +598,7 @@ courier_start(char_courier_t *dev)
         timer_add(&dev->timer, courier_board_timer, dev, 0);
         timer_on_auto(&dev->timer, 1000.0);
     } else if (dev->tcp_port == 0)
-        pclog("Courier: %s or %s is missing, or not what it should be\n", COURIER_ROM_FIRMWARE, COURIER_ROM_DSP);
+        pclog("Courier: %s or %s is missing, or not what it should be\n", dev->firmware, COURIER_ROM_DSP);
 }
 
 void
@@ -617,9 +619,9 @@ courier_close(void *priv)
 }
 
 void *
-courier_internal_open(char_port_t *port, int instance)
+courier_internal_open(const device_t *info, char_port_t *port, int instance)
 {
-    char_courier_t *dev = courier_create(instance, 0);
+    char_courier_t *dev = courier_create(info, instance, 0);
 
     port->type                = CHAR_PORT_COM;
     port->attached            = 1;
@@ -637,9 +639,9 @@ courier_internal_open(char_port_t *port, int instance)
 }
 
 static void *
-char_courier_init(UNUSED(const device_t *info))
+char_courier_init(const device_t *info)
 {
-    char_courier_t *dev = courier_create(device_get_instance() - 1, device_get_instance());
+    char_courier_t *dev = courier_create(info, device_get_instance() - 1, device_get_instance());
 
     dev->port = char_attach(0, char_courier_read, char_courier_write, char_courier_status,
                             char_courier_control, char_courier_port_config, dev);

@@ -18,10 +18,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The modem's flash, and the ROM inside its signal processor. */
-#define COURIER_ROM_FIRMWARE "roms/modem/courier/courier403.bin"
-#define COURIER_ROM_DSP      "roms/modem/courier/tms320c5x.bin"
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -55,10 +51,10 @@ enum {
     COURIER_OTHERS_NETWORK /* on hosts too, and any that know this one */
 };
 
-/* Starts a modem. Its settings are kept in the NVR file nvr_name. line is NULL if it
+/* Starts a modem. firmware is the file with its flash. Its settings are kept in the NVR file nvr_name. line is NULL if it
    has none. NULL if the ROMs are not there. */
-extern courier_board_t *courier_board_open(const char *nvr_name, int internal, unsigned switches,
-                                           const courier_line_t *line);
+extern courier_board_t *courier_board_open(const char *firmware, const char *nvr_name, int internal,
+                                           unsigned switches, const courier_line_t *line);
 extern void             courier_board_close(courier_board_t *board);
 
 /* A millisecond of the machine's time has passed. Waits if the modem, which
