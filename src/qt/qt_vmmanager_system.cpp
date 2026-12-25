@@ -1137,10 +1137,17 @@ VMManagerSystem::setupVars()
 
     // Input (Tablet)
     if (input_config.contains("tablet_type")) {
-        auto tablet_internal_name                       = input_config["tablet_type"];
-        auto tablet_dev                                 = tablet_get_from_internal_name(tablet_internal_name.toUtf8().data());
-        auto tablet_dev_name                            = DeviceConfig::DeviceName(tablet_get_device(tablet_dev), tablet_get_internal_name(tablet_dev), 0);
-        display_table[VMManager::Display::Name::Tablet] = tablet_dev_name;
+        auto tablet_internal_name = input_config["tablet_type"];
+        auto tablet_dev           = tablet_get_from_internal_name(tablet_internal_name.toUtf8().data());
+        auto tablet_dev_name      = DeviceConfig::DeviceName(tablet_get_device(tablet_dev), tablet_get_internal_name(tablet_dev), 0);
+
+        if ((ci != -1) && (tablet_dev == TABLET_TYPE_INTERNAL)) {
+            auto internal_device = machine_get_tablet_device(ci);
+            if (internal_device)
+                tablet_dev_name.append(QString(" (%1)").arg(DeviceConfig::DeviceName(internal_device, internal_device->internal_name, 0)));
+        }
+        if (tablet_dev != MOUSE_TYPE_NONE)
+            display_table[VMManager::Display::Name::Tablet] = tablet_dev_name;
     }
 
     // Input (joystick)
