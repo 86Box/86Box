@@ -1249,6 +1249,9 @@ extern int             machine_at_fmb_init(const machine_t *);
 extern int             machine_at_sjptm_init(const machine_t *);
 
 /* i430HX */
+#ifdef EMU_DEVICE_H
+extern const device_t  acerv35n_device;
+#endif
 extern int             machine_at_acerv35n_init(const machine_t *);
 extern int             machine_at_ap53_init(const machine_t *);
 extern int             machine_at_8500tuc_init(const machine_t *);
