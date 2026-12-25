@@ -211,7 +211,7 @@ ati28800_out(uint16_t addr, uint8_t val, void *priv)
                         svga->write_bank = ((ati28800->regs[0xb2] & 0x1e) >> 1) * 0x10000;
                     }
                     if (ati28800->index == 0xbe) {
-                        if ((old ^ val) & 0x10)
+                        if ((old ^ val) & 0x12) /* Clock select, interlace */
                             svga_recalctimings(svga);
                     }
                     break;
@@ -268,11 +268,10 @@ ati28800_out(uint16_t addr, uint8_t val, void *priv)
                 if (svga->crtcreg < 0xe || svga->crtcreg > 0x10) {
                     if ((svga->crtcreg == 0xc) || (svga->crtcreg == 0xd)) {
                         svga->fullchange = 3;
-                        svga->memaddr_latch   = ((svga->crtc[0xc] << 8) | svga->crtc[0xd]) + ((svga->crtc[8] & 0x60) >> 5);
-                    } else {
+                    } else
                         svga->fullchange = svga->monitor->mon_changeframecount;
-                        svga_recalctimings(svga);
-                    }
+                    /* The start address too: its upper bits and its unit depend on the mode. */
+                    svga_recalctimings(svga);
                 }
             }
             break;
