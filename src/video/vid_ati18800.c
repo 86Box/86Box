@@ -81,7 +81,7 @@ ati18800_out(uint16_t addr, uint8_t val, void *priv)
                         svga_recalctimings(svga);
                     break;
                 case 0xb0:
-                    if ((old ^ val) & 0xe0)
+                    if ((old ^ val) & 0xf6)
                         svga_recalctimings(svga);
                     break;
                 case 0xb2:
@@ -290,7 +290,8 @@ ati18800_recalctimings(svga_t *svga)
                     svga->render = svga_render_8bpp_lowres;
                 else {
                     svga->render = svga_render_8bpp_highres;
-                    if (!svga->packed_4bpp) {
+                    /* B0h bit 4: 512 KB, addresses in units of eight bytes instead of four. */
+                    if (!svga->packed_4bpp && (ati18800->regs[0xb0] & 0x10)) {
                         svga->memaddr_latch <<= 1;
                         svga->rowoffset <<= 1;
                     }
