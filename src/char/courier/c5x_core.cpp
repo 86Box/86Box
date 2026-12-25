@@ -239,7 +239,7 @@ void C5xCore::schedule_call_overlay(uint16_t origin, const uint16_t *words,
         m_pending_call_registers.begin());
     m_pending_call_selector = selector;
     m_line_frame_entry = entry;
-    m_ff.entry = entry >= 0;
+    m_ff.entry = true;
 }
 
 void C5xCore::load_data(const uint16_t *words, std::size_t count, uint16_t origin)

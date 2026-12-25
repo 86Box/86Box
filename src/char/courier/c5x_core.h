@@ -533,7 +533,8 @@ private:
     std::array<uint64_t, 6> m_data_busy_writes{};
     std::array<uint16_t, 0x4000> m_rom{};
     const uint16_t m_rom_words, m_saram_program_first, m_saram_words;
-    std::array<uint16_t, 0x0c00> m_saram{};
+    // 0x0c00 words. The rest is so that a mask keeps every index in it.
+    std::array<uint16_t, 0x1000> m_saram{};
     bool m_separate_global_memory = false;
     bool m_rom_present = false;
     // PMST.MPMC is preserved by this firmware's reset code rather than
@@ -969,7 +970,7 @@ inline __attribute__((always_inline)) uint16_t &C5xCore::data_cell(uint8_t kind,
 {
     switch ((kind >> 3) & 3) {
     case 0: return m_data[address];
-    case 1: return m_saram[address - C5X_SARAM_DATA_FIRST];
+    case 1: return m_saram[(address - C5X_SARAM_DATA_FIRST) & 0x0fff];
     case 2: return m_global_data[address];
     default: return m_program[address];
     }
