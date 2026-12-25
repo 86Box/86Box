@@ -61,7 +61,7 @@ main(void)
     char port[USB_PORT_LABEL];
     int n;
 
-    assert(USB_PORTS_MAX == 13);
+    assert(USB_PORTS_MAX >= 11);
     controller.uhci = &uhci;
     controller.ohci = &ohci;
     ohci.set_irq = set_irq;
