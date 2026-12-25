@@ -2615,6 +2615,9 @@ et4000w32p_hwcursor_draw(svga_t *svga, int displine)
 
     offset = svga->hwcursor_latch.xoff;
 
+    if (svga->interlace && svga->hwcursor_oddeven)
+        svga->hwcursor_latch.addr += pitch;
+
     if ((et4000->rev == ET4000W32) && (pitch == 32)) {
         switch (svga->bpp) {
             case 8:
@@ -2677,6 +2680,9 @@ et4000w32p_hwcursor_draw(svga_t *svga, int displine)
     }
 
     svga->hwcursor_latch.addr += pitch;
+
+    if (svga->interlace && !svga->hwcursor_oddeven)
+        svga->hwcursor_latch.addr += pitch;
 }
 
 static void
