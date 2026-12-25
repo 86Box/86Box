@@ -850,6 +850,9 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
                     break;
 
                 case 0x69:
+                    /* CR31 and CR51 write the same address bits, so an unchanged CR69 can still move the start. */
+                    if (virge->ma_ext != (val & 0x1f))
+                        old = ~val;
                     virge->ma_ext = val & 0x1f;
                     break;
 
