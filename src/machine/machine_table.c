@@ -3472,6 +3472,7 @@ const machine_t machines[] = {
         .kbd_device               = NULL,
         .fdc_device               = NULL,
         .vid_device               = &ogc_m24_device,
+        .mouse_device             = &m24_kbd_device,
         .snd_device               = NULL,
         .net_device               = NULL,
         .aliases                  = { "Olivetti M21", "Olivetti M24SP", "AT&T PC 6300", "" }
@@ -29490,6 +29491,15 @@ machine_get_vid_device(int m)
 
     if (machines[m].vid_device)
         return (machines[m].vid_device);
+
+    return (NULL);
+}
+
+const device_t *
+machine_get_mouse_device(int m)
+{
+    if (machines[m].mouse_device)
+        return (machines[m].mouse_device);
 
     return (NULL);
 }
