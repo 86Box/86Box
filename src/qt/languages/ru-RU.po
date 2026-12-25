@@ -5182,7 +5182,7 @@ msgid "PPP Primary DNS Server"
 msgstr "Основной DNS-сервер PPP"
 
 msgid "PPP Secondary DNS Server"
-msgstr ""
+msgstr "Дополнительный DNS-сервер PPP"
 
 msgid "CCP Directional Negotiation"
 msgstr ""
