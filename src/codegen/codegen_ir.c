@@ -113,7 +113,7 @@ duplicate_uop(ir_data_t *ir, uop_t *uop, int offset)
 #if defined __ARM_EABI__ || defined _ARM_ || defined _M_ARM || defined __aarch64__ || defined _M_ARM64 || defined __loongarch_lp64
     new_uop->is_a16   = uop->is_a16;
 #endif
-    new_uop->late_limit = uop->late_limit;
+    new_uop->late_limits = uop->late_limits;
 
     if (uop->jump_dest_uop != -1) {
         new_uop->jump_dest_uop = uop->jump_dest_uop + offset;
@@ -759,26 +759,32 @@ codegen_flags_dead_pass(ir_data_t *ir, int unroll_start, int unroll_end)
 #ifdef CODEGEN_BACKEND_HAS_LATE_LIMITS
 static struct {
     void *routine;
-    void *late;
+    void *late[LATE_NR];
 } late_routines[LATE_ROUTINES];
 
 void
 codegen_late_routines_init(codeblock_t *block, void *const routines[LATE_ROUTINES])
 {
     for (int c = 0; c < LATE_ROUTINES; c++) {
-        late_routines[c].routine = routines[c];
-        late_routines[c].late    = codegen_build_late_routine(block, routines[c], (c & 1) ? 4 : 2);
+        const int size = ((c % 6) == 1) ? 2 : 4;
+
+        late_routines[c].routine           = routines[c];
+        late_routines[c].late[LATE_DS]     = codegen_build_late_routine(block, routines[c], LATE_DS, size);
+        late_routines[c].late[LATE_SS]     = codegen_build_late_routine(block, routines[c], LATE_SS, size);
+        late_routines[c].late[LATE_SS_TOP] = codegen_build_late_routine(block, routines[c], LATE_SS_TOP, size);
     }
 }
 
 void *
 codegen_mem_late_rout(void *routine, const uop_t *uop)
 {
-    if (!uop->late_limit)
+    const int kind = (uop->src_reg_a.reg == IREG_DS_base) ? LATE_DS : ((uop->late_limits & LATE_LIMIT_TOP) ? LATE_SS_TOP : LATE_SS);
+
+    if (!uop->late_limits)
         return NULL;
     for (int c = 0; c < LATE_ROUTINES; c++) {
         if (late_routines[c].routine == routine)
-            return late_routines[c].late;
+            return late_routines[c].late[kind];
     }
     fatal("codegen_mem_late_rout - unknown routine %p\n", routine);
     return NULL;
@@ -787,60 +793,68 @@ codegen_mem_late_rout(void *routine, const uop_t *uop)
 int
 codegen_is_late_routine(const void *p)
 {
-    for (int c = 0; c < LATE_ROUTINES; c++) {
-        if (late_routines[c].late == p)
+    for (int c = 0; c < LATE_ROUTINES * LATE_NR; c++) {
+        if (late_routines[c / LATE_NR].late[c % LATE_NR] == p)
             return 1;
     }
     return 0;
 }
 
-/*Whether the access is the push or pop the test was made for, leaving with
-  the same cycles*/
+/*Whether the access can make test's limit test on its slow path: the
+  operand the test was made for, leaving with the same cycles*/
 static int
 codegen_limits_fit(const uop_t *test, const uop_t *access)
 {
-    const int size   = (test->imm_data == 3) ? IREG_SIZE_L : IREG_SIZE_W;
-    uint32_t  offset = access->imm_data;
+    uint32_t offset = access->imm_data;
+    int      size;
 
     switch (access->type & UOP_MASK) {
         case UOP_MEM_LOAD_REG & UOP_MASK:
-            if (IREG_GET_SIZE(access->dest_reg_a.reg) != size)
-                return 0;
+        case UOP_MEM_LOAD_SINGLE & UOP_MASK:
+        case UOP_MEM_LOAD_DOUBLE & UOP_MASK:
+            size = IREG_GET_SIZE(access->dest_reg_a.reg);
             break;
         case UOP_MEM_STORE_REG & UOP_MASK:
-            if (IREG_GET_SIZE(access->src_reg_c.reg) != size)
-                return 0;
+        case UOP_MEM_STORE_SINGLE & UOP_MASK:
+        case UOP_MEM_STORE_DOUBLE & UOP_MASK:
+            size = IREG_GET_SIZE(access->src_reg_c.reg);
+            break;
+        case UOP_MEM_STORE_IMM_8 & UOP_MASK:
+            size   = IREG_SIZE_B;
+            offset = 0;
             break;
         case UOP_MEM_STORE_IMM_16 & UOP_MASK:
-            if (size != IREG_SIZE_W)
-                return 0;
+            size   = IREG_SIZE_W;
             offset = 0;
             break;
         case UOP_MEM_STORE_IMM_32 & UOP_MASK:
-            if (size != IREG_SIZE_L)
-                return 0;
+            size   = IREG_SIZE_L;
             offset = 0;
             break;
         default:
             return 0;
     }
-    return !offset && !access->is_a16 && (access->src_reg_a.reg == IREG_SS_base) &&
+    /*A push or pop of a word or a dword: imm is its size - 1*/
+    if ((test->late_limits & LATE_LIMIT_TOP) && (size != ((test->imm_data == 3) ? IREG_SIZE_L : IREG_SIZE_W)))
+        return 0;
+    return !offset && !access->is_a16 && (access->src_reg_a.reg == ((test->p == codegen_ss_rout) ? IREG_SS_base : IREG_DS_base)) &&
            (access->src_reg_b.reg == test->src_reg_a.reg) && (access->src_reg_b.version == test->src_reg_a.version) &&
            (access->imm_data2 == test->imm_data2);
 }
 
-/*The 4 GB half of the stack's limit tests, left out: a push or pop past 4 GB
-  is misaligned, as the base is 0, and makes the test on the slow path it
-  takes then (codegen_mem_late_rout). Done once the block is generated, as
-  the timing model and the unrolling count uops. What comes between the two
-  only makes temporaries*/
+/*Limit tests that need not be made before their access, left out: the
+  access makes them on its slow path (codegen_mem_late_rout), which every
+  operand they fail for takes. One past 4 GB is misaligned, as the base is 0;
+  one below the low limit is on a page the _hi tables never hold. Done once
+  the block is generated, as the timing model and the unrolling count uops.
+  What comes between the two only makes temporaries*/
 static void
 codegen_late_limits_pass(ir_data_t *ir)
 {
     for (int c = 0; c < ir->wr_pos; c++) {
         uop_t *test = &ir->uops[c];
 
-        if (!test->late_limit)
+        if (!test->late_limits)
             continue;
         for (int d = c + 1; (d < ir->wr_pos) && !flags_jump_dest[d]; d++) {
             uop_t *uop = &ir->uops[d];
@@ -848,14 +862,13 @@ codegen_late_limits_pass(ir_data_t *ir)
             if ((uop->type & UOP_MASK) == UOP_INVALID)
                 continue;
             if (codegen_limits_fit(test, uop)) {
-                uop->late_limit = 1;
-                if (test->type == UOP_CMP_JNWITHIN_TOP)
-                    test->type = UOP_CMP_JB;
-                else {
-                    flags_dead_unread(test->src_reg_a);
-                    test->type = UOP_INVALID;
-                }
-                c = d;
+                uop->late_limits = test->late_limits;
+                if (uop->late_limits & LATE_LIMIT_LOW)
+                    mem_lookup_hi_start();
+                flags_dead_unread(test->src_reg_a);
+                flags_dead_unread(test->src_reg_b);
+                test->type = UOP_INVALID;
+                c          = d;
                 break;
             }
             if ((uop->type & (UOP_TYPE_BARRIER | UOP_TYPE_ORDER_BARRIER | UOP_TYPE_JUMP)) || ir_reg_is_invalid(uop->dest_reg_a) || !codegen_reg_is_temp(uop->dest_reg_a.reg))

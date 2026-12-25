@@ -401,8 +401,8 @@ seg_load_fields(x86seg *s, uint16_t word0, uint16_t word1, uint16_t word2, uint1
     }
 }
 
-/* status with the NOTFLAT, NOTWIDE and NOT64K bits of a segment register
-   whose hidden part was just loaded */
+/* status with the NOTFLAT, NOTWIDE, NOTWIDE0 and NOT64K bits of a segment
+   register whose hidden part was just loaded */
 __attribute__((always_inline)) static inline uint16_t
 seg_load_status(const x86seg *s, uint16_t status)
 {
@@ -771,8 +771,8 @@ loadseg_pm_fast(uint16_t seg, x86seg *s)
     cpl_override = 0;
     s->seg       = seg;
     /* do_seg_load(), built from the same two helpers; its NOTFLATDS,
-       NOTFLATES and NOTWIDEDS are what the end of loadseg() recomputes
-       from the same fields */
+       NOTFLATES, NOTWIDEDS and NOTWIDE0DS are what the end of loadseg()
+       recomputes from the same fields */
     seg_load_fields(s, lo & 0xffff, lo >> 16, hi & 0xffff, hi >> 16);
     cpu_cur_status = seg_load_status(s, cpu_cur_status);
     if (s == &cpu_state.seg_ds)

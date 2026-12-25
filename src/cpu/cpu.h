@@ -391,8 +391,9 @@ typedef struct {
    the value from before the switch. */
 #define CPU_STATUS_NOT64K    (1 << 13)
 /* DS (SS) not "wide0": wide, with base 0 and a limit_low of at most
-   CPU_WIDE0_LOW_MAX. An offset is then the linear address, so an access that
-   passes 4 GB is misaligned and can be tested for on its slow path. */
+   CPU_WIDE0_LOW_MAX. An offset below the low limit is then on one of the
+   pages readlookup2_hi and writelookup2_hi never hold (mem.h), so an access
+   through those tests it on its slow path only. */
 #define CPU_STATUS_NOTWIDE0DS (1 << 14)
 #define CPU_STATUS_NOTWIDE0SS (1 << 15)
 #define CPU_STATUS_MASK      0xff00

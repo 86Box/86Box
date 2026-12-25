@@ -826,7 +826,9 @@ build_loadstore_routines(codeblock_t *block)
     codegen_mem_store_double = routine_start(block, 0xf0);
     build_store_routine(block, 8, 1);
     void *const late[LATE_ROUTINES] = {
-        codegen_mem_load_word, codegen_mem_load_long, codegen_mem_store_word, codegen_mem_store_long
+        codegen_mem_load_byte, codegen_mem_load_word, codegen_mem_load_long, codegen_mem_load_quad,
+        codegen_mem_load_single, codegen_mem_load_double, codegen_mem_store_byte, codegen_mem_store_word,
+        codegen_mem_store_long, codegen_mem_store_quad, codegen_mem_store_single, codegen_mem_store_double
     };
 
     codegen_late_routines_init(block, late);
@@ -1002,6 +1004,7 @@ rx_pop(codeblock_t *block, int reg)
 }
 
 #    define RX_CC_B  0x2
+#    define RX_CC_NB 0x3
 #    define RX_CC_Z  0x4
 #    define RX_CC_NZ 0x5
 #    define RX_CC_A  0x7
@@ -1061,25 +1064,41 @@ rx_state(void *p)
        now, a store's data as for routine
   Out - as routine*/
 void *
-codegen_build_late_routine(codeblock_t *block, void *routine, int size)
+codegen_build_late_routine(codeblock_t *block, void *routine, int kind, int size)
 {
-    const int is_load = (routine == codegen_mem_load_word) || (routine == codegen_mem_load_long);
-    void     *tracked = (routine == codegen_mem_store_word) ? codegen_mem_store_word_tracked : codegen_mem_store_long_tracked;
-    int32_t  *fault;
-    void     *entry;
+    const x86seg *seg      = (kind == LATE_DS) ? &cpu_state.seg_ds : &cpu_state.seg_ss;
+    int           addr_reg = REG_EDI;
+    void         *tracked  = NULL;
+    int32_t      *fault[2];
+    void         *entry;
 
-    entry = routine_start(block, 0x80);
-    rx_alu_ri(block, 0, 7, is_load ? REG_ECX : REG_EDI, ~(size - 1));
-    fault = rx_jcc(block, RX_CC_A);
-    /*A store goes on behind the lookup, which the block has just done*/
-    if (!is_load && tracked)
-        host_x86_JMP(block, tracked);
-    else {
-        host_x86_MOV32_REG_REG(block, REG_ESI, is_load ? REG_ECX : REG_EDI);
-        host_x86_JMP(block, routine);
+    if (routine == codegen_mem_store_byte)
+        tracked = codegen_mem_store_byte_tracked;
+    else if (routine == codegen_mem_store_word)
+        tracked = codegen_mem_store_word_tracked;
+    else if (routine == codegen_mem_store_long)
+        tracked = codegen_mem_store_long_tracked;
+    else if ((routine != codegen_mem_store_quad) && (routine != codegen_mem_store_single) && (routine != codegen_mem_store_double))
+        addr_reg = REG_ECX;
+
+    entry = routine_start(block, 0xa0);
+    rx_rm(block, 0, 0, 0x3b, addr_reg, REG_RBP, rx_state((void *) &seg->limit_low));
+    fault[0] = rx_jcc(block, RX_CC_B);
+    if (kind == LATE_SS_TOP) {
+        rx_alu_ri(block, 0, 7, addr_reg, ~(size - 1));
+        fault[1] = rx_jcc(block, RX_CC_A);
     }
+    if (tracked) {
+        /*Above the pages the _hi table never holds the block's lookup was
+          the routine's own*/
+        rx_alu_ri(block, 0, 7, addr_reg, LOOKUP_HI_FIRST << 12);
+        rx_patch(rx_jcc(block, RX_CC_NB), tracked);
+    }
+    host_x86_MOV32_REG_REG(block, REG_ESI, addr_reg);
+    host_x86_JMP(block, routine);
 
-    rx_patch(fault, rx_here());
+    for (int c = 0; c < ((kind == LATE_SS_TOP) ? 2 : 1); c++)
+        rx_patch(fault[c], rx_here());
     host_x86_PUSH(block, REG_RAX);
     host_x86_PUSH(block, REG_RDX);
 #    if _WIN64
@@ -1091,7 +1110,7 @@ codegen_build_late_routine(codeblock_t *block, void *routine, int size)
     host_x86_XOR32_REG_REG(block, REG_EDI, REG_EDI);
     host_x86_XOR32_REG_REG(block, REG_ESI, REG_ESI);
 #    endif
-    host_x86_CALL(block, (void *) x86ss);
+    host_x86_CALL(block, (kind == LATE_DS) ? (void *) x86gpf : (void *) x86ss);
 #    if _WIN64
     host_x86_ADD64_REG_IMM(block, REG_RSP, 0x28);
 #    else
