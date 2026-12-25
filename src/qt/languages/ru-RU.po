@@ -4467,7 +4467,7 @@ msgstr "Правый канал"
 msgid "Allow Flash BIOS Updates"
 msgstr "Разрешить обновления BIOS"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Параллельный порт"
 
 msgid "Paper Size"
@@ -6676,9 +6676,6 @@ msgid "No drives"
 msgstr ""
 
 msgid "No free channels"
-msgstr ""
-
-msgid "Parallel port"
 msgstr ""
 
 msgid "Mitsumi interface (hosted)"

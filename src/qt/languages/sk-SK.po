@@ -4431,7 +4431,7 @@ msgstr "Pravý kanál"
 msgid "Allow Flash BIOS Updates"
 msgstr "Povoliť aktualizácie Flash BIOS"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Paralelný port"
 
 msgid "Paper Size"
@@ -6607,9 +6607,6 @@ msgid "No drives"
 msgstr ""
 
 msgid "No free channels"
-msgstr ""
-
-msgid "Parallel port"
 msgstr ""
 
 msgid "Mitsumi interface (hosted)"

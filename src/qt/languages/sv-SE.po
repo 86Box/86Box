@@ -4456,7 +4456,7 @@ msgstr "Högra kanalen"
 msgid "Allow Flash BIOS Updates"
 msgstr "Tillåt flashning av BIOS-uppdateringar"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Parallellport"
 
 msgid "Paper Size"
@@ -6693,9 +6693,6 @@ msgid "No drives"
 msgstr ""
 
 msgid "No free channels"
-msgstr ""
-
-msgid "Parallel port"
 msgstr ""
 
 msgid "Mitsumi interface (hosted)"

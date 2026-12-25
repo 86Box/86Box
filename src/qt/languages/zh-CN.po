@@ -4481,7 +4481,7 @@ msgstr "右声道"
 msgid "Allow Flash BIOS Updates"
 msgstr "允许刷写 BIOS 更新"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "并行端口"
 
 msgid "Paper Size"
@@ -6715,9 +6715,6 @@ msgstr "无驱动器"
 
 msgid "No free channels"
 msgstr "无空闲通道"
-
-msgid "Parallel port"
-msgstr "并口"
 
 msgid "Mitsumi interface (hosted)"
 msgstr "三美 (Mitsumi) 接口 (转接式)"

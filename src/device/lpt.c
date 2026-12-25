@@ -1618,7 +1618,7 @@ lpt_ports_reset(void)
 }
 
 const device_t lpt_port_device = {
-    .name          = "Parallel Port",
+    .name          = "Parallel port",
     .internal_name = "lpt",
     .flags         = 0,
     .local         = 0,
