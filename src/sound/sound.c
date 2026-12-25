@@ -737,13 +737,10 @@ sound_stream_load_gains(void)
         sound_stream_gain[sound_extra_streams[i].stream] = config_get_int("Sound gains", (char *) sound_extra_streams[i].key, 0);
 }
 
-
 static void
 sound_give_block(const void *buf, const uint8_t src, const int size, const int to_host)
 {
     const void *out = buf;
-
-    automation_audio(src, buf, size);
 
     if ((src >= I_MAX) || (sound_streams[src] == NULL))
         return;
