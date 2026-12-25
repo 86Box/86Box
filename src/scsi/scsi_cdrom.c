@@ -1371,15 +1371,13 @@ scsi_cdrom_illegal_mode(scsi_cdrom_t *dev)
 static void
 scsi_cdrom_dump(scsi_cdrom_t *dev, const char *what, const uint8_t *buf, const int len)
 {
-    char line[128 + 1];
+    char line[16 * 3 + 1];
 
     scsi_cdrom_log(dev->log, "%s (%i bytes):\n", what, len);
 
     for (int i = 0; i < len; i += 16) {
-        int pos = 0;
-
-        for (int j = i; (j < (i + 16)) && (j < len); j++)
-            pos += snprintf(&(line[pos]), sizeof(line) - pos, "%02X ", buf[j]);
+        for (int j = 0; (j < 16) && (j < len - i); j++)
+            snprintf(&line[3 * j], 4, "%02X ", buf[i + j]);
 
         scsi_cdrom_log(dev->log, "    %04X: %s\n", i, line);
     }
@@ -4980,11 +4978,11 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                     alloc_length += 4;
                     b += 4;
 
-                    for (uint8_t i = 0; i < max_profiles; i++) {
+                    for (int i = 0; i < max_profiles; i++) {
                         b[0] = (local_profiles[i] >> 8) & 0xff;
                         b[1] = local_profiles[i] & 0xff;
 
-                        if (ret == (int)i)
+                        if (ret == i)
                             b[2] |= 1;
 
                         alloc_length += 4;
