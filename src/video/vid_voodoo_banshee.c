@@ -67,7 +67,9 @@
 #define ROM_VOODOO3_2000            "roms/video/voodoo/2k11sd.rom"
 #define ROM_VOODOO3_3000            "roms/video/voodoo/3k12sd.rom"
 #define ROM_VOODOO3_3500_AGP_NTSC   "roms/video/voodoo/35k05n.rom"
-#define ROM_VOODOO3_3500_AGP_PAL    "roms/video/voodoo/35k05p.rom"
+/* The 3500 TV PAL needs a PAL-identifying (0061h) BIOS.  35k05p.rom is a
+   2.15.05 community edit that still identifies as NTSC (0060h). */
+#define ROM_VOODOO3_3500_AGP_PAL    "roms/video/voodoo/V3_3500_AGP_SD_2.15.07_PAL_3500TV-SI.rom"
 #define ROM_VOODOO3_3500_AGP_COMPAQ "roms/video/voodoo/V3_3500_AGP_SD_2.15.05_Compaq.rom"
 #define ROM_VOODOO3_3500_SE_AGP     "roms/video/voodoo/V3_3500_AGP_SD_2.15.06_NTSC_Falcon_Northwest.rom"
 #define ROM_VOODOO3_3500_SI_AGP     "roms/video/voodoo/V3_3500_AGP_SD_2.15.07_PAL_3500TV-SI.rom"
@@ -4407,11 +4409,14 @@ banshee_init_common(const device_t *info, const char *fn, const int has_sgram,
             break;
 
         case TYPE_V3_3500:
+        {
+            const char *bios = device_get_config_bios("bios");
             banshee->pci_regs[0x2c] = 0x1a;
             banshee->pci_regs[0x2d] = 0x12;
-            banshee->pci_regs[0x2e] = 0x60;
+            banshee->pci_regs[0x2e] = (bios && !strcmp(bios, "voodoo3_3500_agp_pal")) ? 0x61 : 0x60;
             banshee->pci_regs[0x2f] = 0x00;
             break;
+        }
 
         case TYPE_V3_3500_COMPAQ:
             banshee->pci_regs[0x2c] = 0x1a;

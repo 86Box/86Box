@@ -116,9 +116,8 @@ void pc98_video_init(pc98_video_t *v);
 void pc98_video_destroy(pc98_video_t *v);
 void pc98_video_reset(pc98_video_t *v);
 
-/* Install FONT.ROM together with MAME's assembled 0x80000-byte raw Kanji
- * region (24256c-x01.bin through x04).  The raw ROMs provide JIS symbol,
- * hiragana and katakana rows that are not present in FONT.ROM alone. */
+/* The VX/DA use the assembled 24256C ROMs for CG rows 01h-07h.
+ * Pass NULL for a complete PC-9821 font dump. */
 int pc98_video_install_font_set(pc98_video_t *v, const uint8_t *dump, size_t size,
                                 const uint8_t *raw_kanji, size_t raw_size);
 
