@@ -740,37 +740,36 @@ sound_stream_load_gains(void)
 static void
 sound_give_block(const void *buf, const uint8_t src, const int size, const int to_host)
 {
-    const void *out = buf;
+    automation_audio(src, buf, size);
 
-    if ((src >= I_MAX) || (sound_streams[src] == NULL))
-        return;
+    if ((src < I_MAX) && (sound_streams[src] != NULL) && to_host) {
+        const int gain = sound_stream_gain[src];
 
-    if (sound_stream_gain[src] != 0) {
-        /* Each of these streams is fed from a single thread. */
-        if (sound_stream_scratch_len[src] < size) {
-            free(sound_stream_scratch[src]);
-            sound_stream_scratch[src]     = (int16_t *) malloc(size * sizeof(int16_t));
-            sound_stream_scratch_len[src] = (sound_stream_scratch[src] != NULL) ? size : 0;
-        }
-
-        if (sound_stream_scratch[src] != NULL) {
-            const double   factor = pow(10.0, (double) sound_stream_gain[src] / 20.0);
-            const int16_t *in     = (const int16_t *) buf;
-
-            for (int c = 0; c < size; c++) {
-                double v = (double) in[c] * factor;
-
-                sound_stream_scratch[src][c] = (int16_t) ((v > 32767.0) ? 32767.0 : ((v < -32768.0) ? -32768.0 : v));
+        if (gain != 0) {
+            /* Each of these streams is fed from a single thread. */
+            if (sound_stream_scratch_len[src] < size) {
+                free(sound_stream_scratch[src]);
+                sound_stream_scratch[src]     = (int16_t *) malloc(size * sizeof(int16_t));
+                sound_stream_scratch_len[src] = (sound_stream_scratch[src] != NULL) ? size : 0;
             }
 
-            out = sound_stream_scratch[src];
+            if (sound_stream_scratch[src] != NULL) {
+                const double   factor = pow(10.0, (double) gain / 20.0);
+                const int16_t *in     = (const int16_t *) buf;
+
+                for (int c = 0; c < size; c++) {
+                    double v = (double) in[c] * factor;
+
+                    sound_stream_scratch[src][c] = (int16_t) ((v > 32767.0) ? 32767.0 : ((v < -32768.0) ? -32768.0 : v));
+                }
+
+                sound_backend_give_buffer(sound_streams[src], sound_stream_scratch[src], size, 0);
+                return;
+            }
         }
+
+        sound_backend_give_buffer(sound_streams[src], buf, size, 0);
     }
-
-    video_record_audio(&sound_streams[src], (const int16_t *) out, size / 2, (int) src_freqs[src], 1);
-
-    if (runctl_mode() != RUN_MODE_FAST)
-        sound_backend_give_buffer(sound_streams[src], out, size, 0);
 }
 
 void
