@@ -77,10 +77,11 @@ def build_cases():
     cases = []
 
     def add(name, note, words, reason=None, limit=RUN_LIMIT,
-            reject_at='run', expect=True):
+            reject_at='run', expect=True, prime_command=False):
         cases.append({'name': name, 'note': note, 'words': list(words),
                       'reason': reason, 'limit': limit,
-                      'reject_at': reject_at, 'expect': expect})
+                      'reject_at': reject_at, 'expect': expect,
+                      'prime_command': prime_command})
 
     # doc/hardware/ct1748-isa.md: the original mu-law/A-law packet stops at
     # word address 00Bh on instruction 63900000h.
@@ -155,6 +156,24 @@ def build_cases():
         add(name, 'pending-read continuation outside the measured straight-line return',
             words, 'pending-read enable outside measured', reject_at='host_exchange')
 
+    command = json.loads((FIXTURES / 'ct3990-csp-pending-command-reference.json').read_text(encoding='utf-8'))
+    command_words = [int(word, 16) for word in command['groups'][0]['cases'][1]['words']]
+    mask = command_words.index(0x688ec0ff)
+    for name, position, replacement, reason in (
+        ('pending_command_mask_outside_sequence', mask, 0x688e40ff,
+         'pending-command mask write outside measured'),
+        ('pending_command_extra_instruction', mask + 2, 0,
+         'pending-command enable outside measured'),
+        ('pending_command_branch_before_return', mask + 2, 0x88000000,
+         'pending-command enable outside measured'),
+        ('pending_command_legacy_enable', mask + 1, 0xeb630000,
+         'pending-event unmasking is not modeled'),
+    ):
+        words = list(command_words)
+        words[position] = replacement
+        add(name, 'pending command outside the measured vector-5 return sequence',
+            words, reason, reject_at='host_read', prime_command=True)
+
     # Control: one instruction that jumps to itself is a stable repeated
     # state, so neither side may reject it.
     add('repeated_state_loop_accepted', 'minimal repeated-state loop',
@@ -178,6 +197,9 @@ def python_eval(case):
     call = 'run'
     try:
         cpu.run(case['limit'])
+        if case['prime_command']:
+            call = 'host_exchange'
+            cpu.host_exchange(1, 0x23)
         if case['reject_at'] == 'host_read':
             call = 'host_read'
             cpu.host_read()
@@ -202,6 +224,9 @@ def native_eval(api, case):
     try:
         call = 'run'
         status = api.run(handle, case['limit'])
+        if status == 0 and case['prime_command']:
+            call = 'host_exchange'
+            status = api.host_exchange(handle, 1, 0x23, case['limit'])
         if status == 0 and case['reject_at'] == 'host_read':
             call = 'host_read'
             value = ctypes.c_uint8()

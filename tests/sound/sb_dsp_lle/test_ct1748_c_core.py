@@ -49,6 +49,8 @@ DEFAULT_FIXTURES = (
     "ct3990-csp-pending-read-rearm-reference.json",
     "ct3990-csp-pending-entry-reference.json",
     "ct3990-csp-pending-entry-control-reference.json",
+    "ct3990-csp-pending-command-reference.json",
+    "ct3990-csp-pending-command-rearm-reference.json",
 )
 
 

@@ -31,7 +31,9 @@ int ct1748_exec_run(void *exec, unsigned limit);
 
 /* Inject one host data/command exchange at a stable boundary.  If the
  * command interrupt is enabled and unmasked, vector 4 is serviced and its
- * handler run is bounded by limit. */
+ * handler run is bounded by limit.  Masked writes coalesce into one pending
+ * event while retaining the latest data and command bytes.  The measured
+ * vector-5 return sequence can consume that event. */
 int ct1748_exec_host_exchange(void *exec, uint8_t data, uint8_t command,
                               unsigned limit);
 

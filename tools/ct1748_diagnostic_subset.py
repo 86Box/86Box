@@ -447,8 +447,8 @@ class ObservedSubset:
             if mask & 0x80:
                 self.sat = bool(value & 0x80)
         elif word >> 16 == 0x688e:
-            if self.masked_command:
-                self.fail(word, 'pending-event mask updates are not modeled')
+            if self.masked_command and (self.irq_vector != 5 or word != 0x688ec0ff):
+                self.fail(word, 'pending-command mask write outside measured vector-5 sequence')
             mask = word & 255
             value = word >> 8 & 255
             updated = self.irq_mask & ~mask | value & mask
@@ -456,8 +456,11 @@ class ObservedSubset:
             self.irq_mask_known |= mask
             self.irq_enabled = False
         elif word == 0x68830000:
-            if self.masked_command:
-                self.fail(word, 'pending-event unmasking is not modeled')
+            if self.masked_command and self.irq_mask & 0x40:
+                offset = next_pc * 4
+                tail = bytes(unwire(b) for b in self.code[offset:offset + 4])
+                if self.irq_vector != 5 or tail != bytes.fromhex('000008a8'):
+                    self.fail(word, 'pending-command enable outside measured immediate vector-5 return')
             if self.masked_read and self.irq_mask & 0x80:
                 if not self.measured_pending_return(next_pc):
                     self.fail(word, 'pending-read enable outside measured vector-4 return sequence')
@@ -465,7 +468,11 @@ class ObservedSubset:
         elif word == 0xa8080000:
             if self.return_pc is None:
                 self.fail(word, 'RTI without a supported mailbox exchange')
-            if self.masked_read and self.irq_enabled and self.irq_mask & 0x80:
+            if self.masked_command and self.irq_enabled and self.irq_mask & 0x40:
+                self.masked_command = False
+                self.irq_vector = 4
+                next_pc = 4
+            elif self.masked_read and self.irq_enabled and self.irq_mask & 0x80:
                 self.masked_read = False
                 self.irq_vector = 5
                 next_pc = 5
@@ -513,7 +520,7 @@ class ObservedSubset:
                      self.m, self.n, self.mul_control, self.mul_control_known, self.mul_delay,
                      tuple(self.xram), tuple(self.yram), tuple(self.fifo), self.sat, self.ccr, self.ccr_known,
                      self.output, self.irq_mask, self.irq_mask_known, self.irq_enabled, self.return_pc, self.irq_vector,
-                     self.masked_read)
+                     self.masked_command, self.masked_read)
             if state in seen:
                 if self.return_pc is not None:
                     raise Unsupported('repeating state inside an interrupt handler')
@@ -528,9 +535,9 @@ class ObservedSubset:
     def host_exchange(self, data, command):
         """Evaluate one host exchange injected at a stable instruction boundary.
 
-        This does not model clock/ack latency, concurrent host writes, nested
-        interrupts or pending command events. A measured vector-4 return
-        sequence can settle one coalesced host-read event.
+        Measured vector-4 and vector-5 return sequences settle one coalesced
+        event for the other host source. Clock/ack latency, concurrent host
+        writes and general nested interrupts remain outside this evaluator.
         """
         if self.return_pc is not None:
             raise Unsupported('nested host exchange')

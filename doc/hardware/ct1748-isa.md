@@ -12,7 +12,8 @@ adds 430. The [interrupt fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-c
 adds 223. The [output-interrupt fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-interrupt-reference.json)
 adds six. The [output-multiplier fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-multiplier-reference.json)
 adds forty. Eight source-mask programs, sixteen pending-read programs and sixteen
-return-order programs bring the combined reference to 995 programs and their physical output bytes. Capture and
+return-order programs, followed by sixteen pending-command programs, bring the
+combined reference to 1011 programs and their physical output bytes. Capture and
 native-source hashes identify each group. The second group preserves an
 unsuccessful immediate restoration; a separate follow-up restored and compared
 all 2048 bytes successfully. Subsequent groups record their successful
@@ -22,7 +23,7 @@ the later probes.
 
 A separate [peripheral timing fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-peripheral-timing.json)
 contains 20 host-timed counter observations. They are not additional passes
-of the untimed evaluator and do not increase its 995-program comparison count.
+of the untimed evaluator and do not increase its 1011-program comparison count.
 
 ## Instruction sources and limits
 
@@ -254,7 +255,8 @@ These tests include D1FFh and D9FFh control initialization.
 Treating the two words as identical initialization would lose this difference.
 The observed global status bit remains set during the sampled mailbox ISR.
 Pending host-read delivery is covered by the settled sequence described below.
-Pending command delivery, nesting and peripheral interrupts remain unresolved.
+Pending command delivery is covered by the separate vector-5 sequence below.
+General nesting and peripheral interrupts require further measurements.
 
 Eight further CT3990 programs measured source-mask writes on 2026-12-25.
 Writing 688Exxxxh clears the global interrupt-enable flag, including a write
@@ -364,6 +366,34 @@ disable forms before RTI. The enable guard requires vector 4 and this bounded
 return sequence. Branches, memory operations and additional enables in that tail
 remain outside its measured scope. Exact interrupt entry cycles and general nested
 service order require further measurements.
+
+## Masked host commands and mailbox retention
+
+Sixteen programs measured masked commands on 2026-12-25. With only source
+80h enabled, one, four or seven command writes leave one pending command.
+Vector 5 writes 688EC0FFh, enables globally with 68830000h and immediately
+returns. The next output read observes one vector-4 counter increment.
+Initially enabled controls count every command. Four distinguishable data
+and command bytes establish that the handler sees the most recent mailbox
+contents when it consumes the coalesced event.
+
+The second batch alternates mask and enable rounds. An already consumed event
+stays cleared when no new command is written. A new masked command rearms it,
+and several masked commands still coalesce. Mixed enabled and masked writes,
+step-three wraparound and three step-seven rounds match predictions saved
+before native execution. All sixteen uploaded programs passed full readback.
+Each batch restored all 2048 program-RAM bytes on the first attempt and
+restored the CSP, EMU8000 and mixer state. These probes use registers and
+mailboxes without writing X/Y data RAM.
+
+The [command fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-pending-command-reference.json)
+and [command-rearming fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-pending-command-rearm-reference.json)
+preserve the complete host sequence, predictions and source/capture hashes.
+The evaluator consumes one pending command through vector 4 at the measured
+vector-5 return boundary and retains the original foreground return address.
+Its command-enable guard accepts the sampled immediate return. Extra handler
+instructions, branches and the legacy INI enable form need separate evidence.
+Exact command-entry cycles and simultaneous-source arbitration remain open.
 
 Forty additional programs measured multiplier input gating at vector 5 on
 2026-12-24. With M=N=4000h, D8h retains 2000h when the handler attempts
