@@ -1,6 +1,7 @@
 static int
 opRDTSC(UNUSED(uint32_t fetchdat))
 {
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
     if (!cpu_has_feature(CPU_FEATURE_RDTSC)) {
         cpu_state.pc = cpu_state.oldpc;
         x86illegal();

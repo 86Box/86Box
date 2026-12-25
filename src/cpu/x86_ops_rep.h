@@ -526,6 +526,7 @@
                                                                                                                   \
     static int opREP_LODSB_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
+        x86_cpu_t * const cpu_cur = cpu_cur_inline();                                                             \
         int reads = 0, total_cycles = 0;                                                                          \
         int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
         if (cpu_trap)                                                                                                 \
@@ -533,7 +534,7 @@
         while (CNT_REG > 0) {                                                                                     \
             SEG_CHECK_READ_REP(cpu_state.ea_seg);                                                                 \
             CHECK_READ_REP(cpu_state.ea_seg, SRC_REG, SRC_REG);                                                   \
-            uint8_t new_AL = readmemb(cpu_state.ea_seg->base, SRC_REG);                                           \
+            uint8_t new_AL = readmemb_cpu(cpu_cur, cpu_state.ea_seg->base, SRC_REG);                              \
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
@@ -560,6 +561,7 @@
     }                                                                                                             \
     static int opREP_LODSW_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
+        x86_cpu_t * const cpu_cur = cpu_cur_inline();                                                             \
         int reads = 0, total_cycles = 0;                                                                          \
         int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
         if (cpu_trap)                                                                                                 \
@@ -567,7 +569,7 @@
         while (CNT_REG > 0) {                                                                                     \
             SEG_CHECK_READ_REP(cpu_state.ea_seg);                                                                 \
             CHECK_READ_REP(cpu_state.ea_seg, SRC_REG, SRC_REG + 1UL);                                             \
-            uint16_t new_AX = readmemw(cpu_state.ea_seg->base, SRC_REG);                                          \
+            uint16_t new_AX = readmemw_cpu(cpu_cur, cpu_state.ea_seg->base, SRC_REG);                             \
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
@@ -594,6 +596,7 @@
     }                                                                                                             \
     static int opREP_LODSL_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
+        x86_cpu_t * const cpu_cur = cpu_cur_inline();                                                             \
         int reads = 0, total_cycles = 0;                                                                          \
         int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
         if (cpu_trap)                                                                                                 \
@@ -601,7 +604,7 @@
         while (CNT_REG > 0) {                                                                                     \
             SEG_CHECK_READ_REP(cpu_state.ea_seg);                                                                 \
             CHECK_READ_REP(cpu_state.ea_seg, SRC_REG, SRC_REG + 3UL);                                             \
-            uint32_t new_EAX = readmeml(cpu_state.ea_seg->base, SRC_REG);                                         \
+            uint32_t new_EAX = readmeml_cpu(cpu_cur, cpu_state.ea_seg->base, SRC_REG);                            \
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
@@ -630,6 +633,7 @@
 #define REP_OPS_CMPS_SCAS(size, CNT_REG, SRC_REG, DEST_REG, FV)                                                   \
     static int opREP_CMPSB_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
+        x86_cpu_t * const cpu_cur = cpu_cur_inline();                                                             \
         int reads = 0, total_cycles = 0, tempz;                                                                   \
         cpu_addr64 = cpu_addr64_2 = 0x00000000;                                                                           \
                                                                                                                   \
@@ -682,6 +686,7 @@
     }                                                                                                             \
     static int opREP_CMPSW_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
+        x86_cpu_t * const cpu_cur = cpu_cur_inline();                                                             \
         int reads = 0, total_cycles = 0, tempz;                                                                   \
         cpu_addr64a[0] = cpu_addr64a[1] = 0x00000000;                                                                     \
         cpu_addr64a_2[0] = cpu_addr64a_2[1] = 0x00000000;                                                                 \
@@ -735,6 +740,7 @@
     }                                                                                                             \
     static int opREP_CMPSL_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
+        x86_cpu_t * const cpu_cur = cpu_cur_inline();                                                             \
         int reads = 0, total_cycles = 0, tempz;                                                                   \
         cpu_addr64a[0] = cpu_addr64a[1] = cpu_addr64a[2] = cpu_addr64a[3] = 0x00000000;                                           \
         cpu_addr64a_2[0] = cpu_addr64a_2[1] = cpu_addr64a_2[2] = cpu_addr64a_2[3] = 0x00000000;                                   \
@@ -789,6 +795,7 @@
                                                                                                                   \
     static int opREP_SCASB_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
+        x86_cpu_t * const cpu_cur = cpu_cur_inline();                                                             \
         int reads = 0, total_cycles = 0, tempz;                                                                   \
         int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
         if (cpu_trap)                                                                                                 \
@@ -797,7 +804,7 @@
         while ((CNT_REG > 0) && (FV == tempz)) {                                                                  \
             SEG_CHECK_READ_REP(&cpu_state.seg_es);                                                                \
             CHECK_READ_REP(&cpu_state.seg_es, DEST_REG, DEST_REG);                                                \
-            uint8_t temp = readmemb(es, DEST_REG);                                                                \
+            uint8_t temp = readmemb_cpu(cpu_cur, es, DEST_REG);                                                   \
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
@@ -824,6 +831,7 @@
     }                                                                                                             \
     static int opREP_SCASW_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
+        x86_cpu_t * const cpu_cur = cpu_cur_inline();                                                             \
         int reads = 0, total_cycles = 0, tempz;                                                                   \
         int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
         if (cpu_trap)                                                                                                 \
@@ -832,7 +840,7 @@
         while ((CNT_REG > 0) && (FV == tempz)) {                                                                  \
             SEG_CHECK_READ_REP(&cpu_state.seg_es);                                                                \
             CHECK_READ_REP(&cpu_state.seg_es, DEST_REG, DEST_REG + 1UL);                                          \
-            uint16_t temp = readmemw(es, DEST_REG);                                                               \
+            uint16_t temp = readmemw_cpu(cpu_cur, es, DEST_REG);                                                  \
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
@@ -859,6 +867,7 @@
     }                                                                                                             \
     static int opREP_SCASL_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
+        x86_cpu_t * const cpu_cur = cpu_cur_inline();                                                             \
         int reads = 0, total_cycles = 0, tempz;                                                                   \
         int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
         if (cpu_trap)                                                                                                 \
@@ -867,7 +876,7 @@
         while ((CNT_REG > 0) && (FV == tempz)) {                                                                  \
             SEG_CHECK_READ_REP(&cpu_state.seg_es);                                                                \
             CHECK_READ_REP(&cpu_state.seg_es, DEST_REG, DEST_REG + 3UL);                                          \
-            uint32_t temp = readmeml(es, DEST_REG);                                                               \
+            uint32_t temp = readmeml_cpu(cpu_cur, es, DEST_REG);                                                  \
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \

@@ -780,6 +780,12 @@ extern int        cpu_count;
 }
 #endif
 
+static __inline x86_cpu_t *
+cpu_cur_inline(void)
+{
+    return cpu_cur;
+}
+
 /* Helper for standalone unit tests that do not link cpu.c. */
 #define CPU_DEFINE_TEST_STUB()                                 \
     x86_cpu_t           cpu_bsp;                               \

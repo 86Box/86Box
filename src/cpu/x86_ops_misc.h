@@ -836,7 +836,8 @@ opBOUND_w_a16(uint32_t fetchdat)
 static int
 opBOUND_w_a32(uint32_t fetchdat)
 {
-    int16_t low;
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    int16_t           low;
     int16_t high;
 
     fetch_ea_32(fetchdat);
@@ -885,7 +886,8 @@ opBOUND_l_a16(uint32_t fetchdat)
 static int
 opBOUND_l_a32(uint32_t fetchdat)
 {
-    int32_t low;
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    int32_t           low;
     int32_t high;
 
     fetch_ea_32(fetchdat);
@@ -1153,6 +1155,7 @@ opLOADALL386(UNUSED(uint32_t fetchdat))
 static int
 opCPUID(UNUSED(uint32_t fetchdat))
 {
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
     if (CPUID) {
         cpu_CPUID();
         CLOCK_CYCLES(9);
