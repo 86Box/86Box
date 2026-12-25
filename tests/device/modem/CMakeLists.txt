@@ -182,6 +182,17 @@ if(BUILD_TESTING)
         target_link_libraries(modem_voice_tests PRIVATE m)
     endif()
 
+    add_modem_test(courier_tests courier_test.cpp
+        ../../../src/char/courier/settings.cpp
+    )
+    if(NOT WIN32)
+        find_package(Threads REQUIRED)
+        add_modem_test(char_courier_sip_tests char_courier_sip_test.cpp
+            ../../../src/char/char_courier_sip.cpp
+        )
+        target_link_libraries(char_courier_sip_tests PRIVATE modem_test_crypto Threads::Threads)
+    endif()
+
     # LTO and section GC discard unrelated emulator code from the included modem.
     if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
         foreach(config IN ITEMS normal advanced)
