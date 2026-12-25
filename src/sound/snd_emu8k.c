@@ -1,3 +1,4 @@
+#include <fcntl.h>
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -5,8 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
-#ifndef _WIN32
-#    include <fcntl.h>
+#ifdef _WIN32
+#    include <io.h>
+#else
 #    include <unistd.h>
 #endif
 #define _USE_MATH_DEFINES
@@ -3091,16 +3093,13 @@ emu8k_state_dump_open(emu8k_t *emu8k)
     if (!path || !*path)
         return;
 
-#ifdef _WIN32
-    emu8k->state_dump = fopen(path, "w");
-#else
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-    if (fd >= 0) {
-        emu8k->state_dump = fdopen(fd, "w");
-        if (!emu8k->state_dump)
-            close(fd);
-    }
-#endif
+    if (fd < 0)
+        return;
+
+    emu8k->state_dump = fdopen(fd, "w");
+    if (!emu8k->state_dump)
+        close(fd);
 }
 
 static void
