@@ -13908,6 +13908,41 @@ vectors_vga_vstatus(rage128_t *dev)
     svga->dispon     = dispon;
 }
 
+/* CRT22 reads the CPU data latch byte that GRA04 [1:0] selects (RRG:
+   CRT22, p. 3-39 / PDF 57) and takes no write. */
+static void
+vectors_crt22_latch(rage128_t *dev)
+{
+    svga_t  *svga = &dev->svga;
+    uint8_t  misc = svga->miscout;
+    uint8_t  gra4 = svga->gdcreg[4];
+    uint8_t  idx  = svga->crtcreg;
+    uint32_t lat  = svga->latch.d[0];
+
+    svga->miscout |= 1;
+    for (int i = 0; i < 4; i++)
+        svga->latch.b[i] = (uint8_t) (0x11 * (i + 1));
+    rage128_vga_out(0x3d4, 0x22, dev);
+    for (int i = 0; i < 4; i++) {
+        svga->gdcreg[4] = (uint8_t) i;
+        check32("crt22: the latch byte GRA04 selects", rage128_vga_in(0x3d5, dev),
+                0x11u * (uint32_t) (i + 1));
+    }
+    svga->gdcreg[4] = 0xfe;
+    check32("crt22: only GRA04 bits 1:0 select", rage128_vga_in(0x3d5, dev), 0x33);
+    rage128_vga_out(0x3d5, 0x5a, dev);
+    check32("crt22: a write is dropped", rage128_vga_in(0x3d5, dev), 0x33);
+    rage128_vga_out(0x3d4, 0xe2, dev);
+    check32("crt22: the index has 6 bits", rage128_vga_in(0x3d5, dev), 0x33);
+    rage128_vga_out(0x3d4, 0x23, dev);
+    check32("crt22: the next index is not the latch", rage128_vga_in(0x3d5, dev), 0xff);
+
+    svga->latch.d[0] = lat;
+    svga->gdcreg[4]  = gra4;
+    svga->crtcreg    = idx;
+    svga->miscout    = misc;
+}
+
 /* ------------------------------------------------------------------ */
 /* part 1: DAC_VGA_ADR_EN decodes the palette at the  */
 /* VGA I/O DAC addresses. Clear in an extended mode, 3C6-3C9 belong to   */
@@ -15801,6 +15836,7 @@ run_agp_32mb(void)
     vectors_dac_vga_adr_en(dev);
     vectors_palette_width(dev);
     vectors_vga_vstatus(dev);
+    vectors_crt22_latch(dev);
     vectors_dac_output(dev);
     vectors_dac_pmi(dev);
     vectors_dac_crc(dev);

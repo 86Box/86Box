@@ -425,6 +425,12 @@ rage128_vga_in(uint16_t addr, void *priv)
         case 0x3d4:
             return svga->crtcreg;
         case 0x3d5:
+            /* CRT22 reads the graphics controller's CPU data latch, the
+               byte of the plane that Read Map Select, GRA04 [1:0], picks
+               (RRG: CRT22, p. 3-39 / PDF 57). It is read-only: a write
+               falls under the index limit in rage128_vga_out. */
+            if (svga->crtcreg == 0x22)
+                return svga->latch.b[svga->gdcreg[4] & 3];
             if (svga->crtcreg > 0x20)
                 return 0xff;
             return svga->crtc[svga->crtcreg];
