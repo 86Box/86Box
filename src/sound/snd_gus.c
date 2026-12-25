@@ -3111,6 +3111,22 @@ iw_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
     }
 }
 
+/* Filter users: the sources that go through the TEA6330T, each at its rate. */
+enum {
+    GUS_TONE_GF1 = 0,
+    GUS_TONE_CODEC,
+    GUS_TONE_CD
+};
+
+/* The TEA6330T's bass and treble for one channel, with filter user f. */
+static double
+gus_tea6330t_tone(const gus_t *gus, const int f, const int channel, double x)
+{
+    x = tone_shelf_iir(0, f, channel, TEA6330T_BASS_HZ, gus->tea6330t_bass[gus->bval & 0x0f], x);
+
+    return tone_shelf_iir(1, f, channel, TEA6330T_TREBLE_HZ, gus->tea6330t_treble[gus->tval & 0x0f], x);
+}
+
 /* The InterWave's output stage, for the GF1 and the codec sources alike: the
    master volume and the TEA6330T's bass and treble, with filter user f. */
 static void
@@ -3125,15 +3141,8 @@ gus_iw_output(const gus_t *gus, const int f, double *l, double *r)
     else
         *r *= (iw_vols_5bits_master_gain[gus->ad1848.regs[27] & 0x1f]) / 16384.0; /* R master vol */
     if (gus->cur_tea6330_addr) {
-        const double bass   = gus->tea6330t_bass[gus->bval & 0x0f];
-        const double treble = gus->tea6330t_treble[gus->tval & 0x0f];
-
-        *l = tone_shelf_iir(0, f, 0, TEA6330T_BASS_HZ, bass, *l);
-        *r = tone_shelf_iir(0, f, 1, TEA6330T_BASS_HZ, bass, *r);
-        *l = tone_shelf_iir(1, f, 0, TEA6330T_TREBLE_HZ, treble, *l);
-        *r = tone_shelf_iir(1, f, 1, TEA6330T_TREBLE_HZ, treble, *r);
-        *l *= 2;
-        *r *= 2;
+        *l = gus_tea6330t_tone(gus, f, 0, *l) * 2;
+        *r = gus_tea6330t_tone(gus, f, 1, *r) * 2;
     }
 }
 
@@ -3143,7 +3152,8 @@ gus_get_buffer(int32_t *buffer, uint16_t len, void *priv)
     gus_t *gus = (gus_t *) priv;
     uint8_t gf1_mute = (gus->latch_enable & 0x02) ? 1 : 0;
 
-    filters_set_rate(0, (double) sound_source_get_rate(gus->src_snd));
+    filters_set_rate(GUS_TONE_GF1, (double) sound_source_get_rate(gus->src_snd));
+    filters_set_rate(GUS_TONE_CD, (double) sound_stream_rate(I_CD));
 
     gus_update(gus);
     for (uint16_t c = 0; c < len * 2; c += 2) {
@@ -3164,7 +3174,7 @@ gus_get_buffer(int32_t *buffer, uint16_t len, void *priv)
             temp_l = (double) gus->buffer[0][c >> 1];
             temp_r = (double) gus->buffer[1][c >> 1];
             ad1848_filter_channel(&gus->ad1848, AD1848_AUX1, &temp_l, &temp_r);
-            gus_iw_output(gus, 0, &temp_l, &temp_r);
+            gus_iw_output(gus, GUS_TONE_GF1, &temp_l, &temp_r);
             /* Mixer Control bit 1 controls audio ouput for all sources on InterWave */
             if (gf1_mute)
                 temp_l = temp_r = 0;
@@ -3191,7 +3201,7 @@ gus_get_codec_buffer(int32_t *buffer, uint16_t len, void *priv)
     if (!(((gus->type == GUS_MAX) && (gus->max_ctrl)) || gus->type == GUS_INTERWAVE || gus->daughter))
         return;
 
-    filters_set_rate(1, (double) sound_source_get_rate(gus->src_codec));
+    filters_set_rate(GUS_TONE_CODEC, (double) sound_source_get_rate(gus->src_codec));
 
     ad1848_update(&gus->ad1848);
     for (int c = 0; c < len * 2; c += 2) {
@@ -3199,7 +3209,7 @@ gus_get_codec_buffer(int32_t *buffer, uint16_t len, void *priv)
             double temp_l = (low_fir_ad1848(0, (double) (gus->ad1848.buffer[c]))) / 16;
             double temp_r = (low_fir_ad1848(1, (double) (gus->ad1848.buffer[c + 1]))) / 16;
 
-            gus_iw_output(gus, 1, &temp_l, &temp_r);
+            gus_iw_output(gus, GUS_TONE_CODEC, &temp_l, &temp_r);
             if (gf1_mute)
                 temp_l = temp_r = 0;
             buffer[c]     += (int32_t) temp_l;
@@ -3259,6 +3269,11 @@ gus_pnp_filter_cd_audio(int channel, double *buffer, void *priv)
     const double cd_vol = channel ? gus->ad1848.cd_vol_r : gus->ad1848.cd_vol_l;
     double       master = channel ? iw_vols_5bits_master_gain[gus->ad1848.regs[27] & 0x1f] : iw_vols_5bits_master_gain[gus->ad1848.regs[25] & 0x1f];
     double       c      = ((*buffer * cd_vol) * (master / 131072.0)) / 131072.0;
+
+    /* CD audio comes in at the codec's AUX2 and leaves through its line
+       output, as all sources do: the tone control is after that. */
+    if (gus->cur_tea6330_addr)
+        c = gus_tea6330t_tone(gus, GUS_TONE_CD, channel, c);
 
     *buffer = c;
 }
