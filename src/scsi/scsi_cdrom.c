@@ -1741,6 +1741,23 @@ scsi_cdrom_swap_in_progress(const scsi_cdrom_t *dev)
     return ((tsc - dev->transition_start) < (((TIMER_USEC >> 16) * SCSI_CDROM_SWAP_US) >> 16));
 }
 
+/*
+   A disc swapped for another is reported as a drive without a disc first,
+   then as the UNIT ATTENTION condition, so that a host polling the drive
+   (Windows does for AutoPlay, every 4 seconds on 2000) sees the old disc go.
+   A host which doesn't poll would find the new disc already there. Drivers
+   which only look at the drive when it's accessed (XDVD2) take a drive
+   without a disc at that point as a read error, so go straight to the
+   UNIT ATTENTION condition if nothing was heard from the host for this long.
+ */
+#define SCSI_CDROM_POLL_US 5000000ULL
+
+static int
+scsi_cdrom_host_silent(const uint64_t since)
+{
+    return ((tsc - since) >= (((TIMER_USEC >> 16) * SCSI_CDROM_POLL_US) >> 16));
+}
+
 static void
 scsi_cdrom_insert(void *priv)
 {
@@ -1770,6 +1787,7 @@ scsi_cdrom_insert(void *priv)
         dev->drv->cd_status |= CD_STATUS_TRANSITION;
         dev->transition_start = tsc;
         dev->swap_hold        = dev->drv->swapped;
+        dev->host_silent      = scsi_cdrom_host_silent(dev->last_command);
         dev->drv->swapped     = 0;
         scsi_cdrom_log(dev->log, "Media transition\n");
     }
@@ -1817,6 +1835,8 @@ scsi_cdrom_pre_execution_check(scsi_cdrom_t *dev, const uint8_t *cdb)
 {
     int       ready;
 
+    dev->last_command = tsc;
+
     if ((dev->pd == NULL) && (cdb[0] != GPCMD_REQUEST_SENSE) &&
         (dev->cur_lun == SCSI_LUN_USE_CDB) && (cdb[1] & 0xe0)) {
         scsi_cdrom_log(dev->log, "Attempting to execute a unknown command targeted "
@@ -1854,6 +1874,10 @@ scsi_cdrom_pre_execution_check(scsi_cdrom_t *dev, const uint8_t *cdb)
         ready = 1;
         goto skip_ready_check;
     }
+
+    if ((dev->drv->cd_status & CD_STATUS_TRANSITION) && !scsi_cdrom_swap_in_progress(dev) &&
+        (dev->host_silent || scsi_cdrom_host_silent(dev->transition_start)))
+        scsi_cdrom_insert((void *) dev);
 
     if (dev->drv->cd_status & CD_STATUS_TRANSITION) {
         if ((cdb[0] == GPCMD_TEST_UNIT_READY) || (cdb[0] == GPCMD_REQUEST_SENSE) ||
