@@ -154,7 +154,15 @@ Harddrives::populateSpeeds(QAbstractItemModel *model, SettingsCompleter *sc, int
 
     for (int r = 0; r < presets.size(); r++) {
         const int presetIdx = presets[r];
-        model->setData(model->index(r, 0), QObject::tr(hdd_preset_getname(presetIdx)));
+
+        QString presetCHS = QString();
+        if (!hdd_preset_is_generic(presetIdx)) {
+            const int presetTracks = hdd_preset_get_tracks(presetIdx);
+            const int presetHpc = hdd_preset_get_hpc(presetIdx);
+            const int presetSpt = hdd_preset_get_spt(presetIdx);
+            presetCHS = QObject::tr(" (%1 MB, CHS: %2, %3, %4)").arg((int64_t) (presetTracks * presetHpc * presetSpt) >> 11LL).arg(presetTracks).arg(presetHpc).arg(presetSpt);
+        }
+        model->setData(model->index(r, 0), QObject::tr(hdd_preset_getname(presetIdx)).append(presetCHS));
         model->setData(model->index(r, 0), presetIdx, Qt::UserRole);
 
         sc->addDevice(nullptr, QObject::tr(hdd_preset_getname(presetIdx)));
