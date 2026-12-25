@@ -408,7 +408,7 @@ dvdram_read_dvd_structure(const void *local, const uint8_t layer, const uint8_t 
 
     if ((layer != 0) && (format < 0xc0)) {
         *info = layer;
-        return -(SENSE_ILLEGAL_REQUEST << 16) | (ASC_INV_FIELD_IN_CMD_PACKET << 8);
+        return CDROM_DVD_STRUCTURE_ERROR(SENSE_ILLEGAL_REQUEST, ASC_INV_FIELD_IN_CMD_PACKET);
     }
 
     switch (format) {

@@ -86,6 +86,9 @@ struct _device_;
 
 #define DVD_LAYER_0_SECTORS      0x00210558ULL
 
+/* What ops->read_dvd_structure() returns to end the command with an error. */
+#define CDROM_DVD_STRUCTURE_ERROR(key, asc) (-0x1000000 + ((key) << 16) + ((asc) << 8))
+
 #define RAW_SECTOR_SIZE          2352
 #define COOKED_SECTOR_SIZE       2048
 
