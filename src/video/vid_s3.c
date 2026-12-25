@@ -2804,6 +2804,11 @@ s3_serialport_ddc_read(s3_t *s3, uint8_t reg)
 static uint32_t
 s3_hwcursor_convert_addr(s3_t *s3, svga_t *svga)
 {
+    /* CR45 bit 4 came with the 80x and the 928: Diamond's 1280x1024 driver for the 924 sets it
+       and has its pattern in one piece. */
+    if (s3->chip <= S3_86C924)
+        return svga->hwcursor_latch.addr;
+
     if ((svga->bpp >= 8) && (((svga->gdcreg[5] & 0x60) == 0x20) || (svga->crtc[0x3a] & 0x10) || s3_accel_packed4(s3)) && (svga->crtc[0x45] & 0x10)) {
         if (svga->crtc[0x3a] & 0x10)
             return ((svga->hwcursor_latch.addr & 0xfffff1ff) | ((svga->hwcursor_latch.addr & 0x200) << 2)) | 0x600;
