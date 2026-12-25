@@ -504,6 +504,9 @@ rampage_xt_base_readback(uint16_t base)
  * means all board memory is EMS. AST EMM 4.10 takes the code from bits 7:1
  * (2B4Bh: shr al,1) - the earlier layout in bits 6:0 made it read half the
  * start address and report "Memory size is overallocated".
+ * A code below 5 is a conventional start (code * 128 KB). From 5 up it is
+ * an extended start of (code + 3) * 128 KB: the drivers add back the 384 KB
+ * between 640 KB and 1 MB (REMM 4.70 3B5E-3B92).
  */
 static uint8_t
 rampage_at_sw2_readback(uint16_t start_kb, uint16_t linear_kb)
@@ -512,8 +515,13 @@ rampage_at_sw2_readback(uint16_t start_kb, uint16_t linear_kb)
 
     if ((linear_kb == 0) || (start_kb >= 15360))
         rd = 0xfe; /* all EMS, parity on */
-    else
-        rd = (uint8_t) (((start_kb / 128U) & 0x7fU) << 1);
+    else {
+        uint16_t code = start_kb / 128U;
+
+        if (start_kb >= 1024)
+            code -= 3;
+        rd = (uint8_t) ((code & 0x7fU) << 1);
+    }
 
     return (uint8_t) ~rd;
 }
