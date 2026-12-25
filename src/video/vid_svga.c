@@ -958,7 +958,7 @@ svga_recalctimings(svga_t *svga)
                     } else {
                         svga->map8 = svga->pallook;
                         svga_log("Map8.\n");
-                        if (svga->lowres) { /*Low res (320)*/
+                        if (svga->lowres || (svga->seqregs[1] & 8)) { /*Low res (320)*/
                             svga->render = svga_render_8bpp_lowres;
                             svga_log("8 bpp low res.\n");
                         } else
@@ -1502,14 +1502,17 @@ svga_recalctimings(svga_t *svga)
         else if (svga->render == bt481_render_24bpp_lowres)
             highres = bt481_render_24bpp_highres;
 
-        /* The lowres renderers emit each pixel twice, so the horizontal geometry is halved. */
+        /* The lowres renderers emit each pixel twice, so the horizontal geometry is halved.
+           8bpp lowres with SR1 bit 3 emits each pixel four times, so halve once more. */
         if (highres != NULL) {
+            int shift = ((svga->render == svga_render_8bpp_lowres) && svga->lowres && (svga->dots_per_clock == 16)) ? 2 : 1;
+
             svga->render = highres;
             svga->doubling_swapped = 1;
-            svga->hdisp >>= 1;
-            svga->x_add >>= 1;
-            svga->left_overscan >>= 1;
-            svga->monitor->mon_overscan_x >>= 1;
+            svga->hdisp >>= shift;
+            svga->x_add >>= shift;
+            svga->left_overscan >>= shift;
+            svga->monitor->mon_overscan_x >>= shift;
             svga->force_shifter_bypass = 0;
         }
     }
@@ -1570,14 +1573,14 @@ svga_do_render(svga_t *svga)
        the timings and the frame size as they are. */
     if (!svga->override && (svga->crtc[0x17] & 0x80)) {
         svga->render_line_offset = svga->start_retrace_latch - svga->crtc[0x4];
-        if (svga->scrblank)
+        if (SVGA_SCREEN_OFF(svga))
             svga_render_blank(svga);
         else
             svga->render(svga);
     }
 
     if (svga->overlay_on) {
-        if (!svga->override && !svga->scrblank && svga->overlay_draw)
+        if (!svga->override && !SVGA_SCREEN_OFF(svga) && svga->overlay_draw)
             svga->overlay_draw(svga, svga->displine + svga->y_add);
         svga->overlay_on--;
         if (svga->overlay_on && svga->interlace)
@@ -1585,7 +1588,7 @@ svga_do_render(svga_t *svga)
     }
 
     if (svga->dac_hwcursor_on) {
-        if (!svga->override && !svga->scrblank && svga->dac_hwcursor_draw)
+        if (!svga->override && !SVGA_SCREEN_OFF(svga) && svga->dac_hwcursor_draw)
             svga->dac_hwcursor_draw(svga, (svga->displine + svga->y_add + ((svga->dac_hwcursor_latch.y >= 0) ? 0 : svga->dac_hwcursor_latch.y)) & 2047);
         svga->dac_hwcursor_on--;
         if (svga->dac_hwcursor_on && svga->interlace)
@@ -1593,7 +1596,7 @@ svga_do_render(svga_t *svga)
     }
 
     if (svga->hwcursor_on) {
-        if (!svga->override && !svga->scrblank && svga->hwcursor_draw)
+        if (!svga->override && !SVGA_SCREEN_OFF(svga) && svga->hwcursor_draw)
             svga->hwcursor_draw(svga, (svga->displine + svga->y_add + ((svga->hwcursor_latch.y >= 0) ? 0 : svga->hwcursor_latch.y)) & 2047);
 
         svga->hwcursor_on--;
@@ -1644,7 +1647,7 @@ svga_latch_panning(svga_t *svga)
             svga->scrollcache = (svga->scrollcache & 0x06) >> 1;
         }
 
-        if (!svga->doubling_swapped && ((svga->seqregs[1] & 8) || (svga->render == svga_render_8bpp_lowres)))
+        if (!svga->doubling_swapped && ((svga->dots_per_clock >= 16) || (svga->render == svga_render_8bpp_lowres)))
             svga->scrollcache <<= 1;
 
         svga->x_add = svga->left_overscan - svga->scrollcache;

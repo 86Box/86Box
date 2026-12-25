@@ -11,6 +11,9 @@
 #include "codegen_ir.h"
 #include "codegen_accumulate.h"
 #include "codegen_reg.h"
+#ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+#    include "codegen_link.h"
+#endif
 #include "x86.h"
 #include "x86_flags.h"
 #include "x86seg_common.h"
@@ -817,6 +820,23 @@ codegen_cold_drop_written(ir_data_t *ir, codeblock_t *block, int c)
 }
 #endif
 
+#ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+/*Whether cpu_state.pc is a constant after this uop: only as the last thing
+  that may write it was a constant, on the one path that comes here*/
+static void
+link_pc_track(const uop_t *uop)
+{
+    if (uop->type & UOP_TYPE_BARRIER)
+        codegen_link_pc_known = 0;
+    if ((uop->type & UOP_TYPE_PARAMS_REGS) && !ir_reg_is_invalid(uop->dest_reg_a) && (IREG_GET_REG(uop->dest_reg_a.reg) == IREG_pc)) {
+        codegen_link_pc_known = ((uop->type & UOP_MASK) == (UOP_MOV_IMM & UOP_MASK)) && (uop->dest_reg_a.reg == IREG_pc);
+        codegen_link_pc       = uop->imm_data;
+    }
+    if ((uop->type & UOP_TYPE_PARAMS_IMM) && !(uop->type & UOP_TYPE_PARAMS_REGS) && (uop->p == &cpu_state.pc))
+        codegen_link_pc_known = 0;
+}
+#endif
+
 void
 codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
 {
@@ -891,6 +911,12 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
     codegen_flags_dead_pass(ir, codegen_unroll_count ? codegen_unroll_start : 0, unroll_end);
     block_write_data = codeblock_allocator_get_ptr(block->head_mem_block);
     block_pos        = 0;
+#ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    codegen_link_pc_known = 0;
+    codegen_link_exits    = 1;
+    for (c = 0; c < ir->wr_pos; c++)
+        codegen_link_exits += ((ir->uops[c].type & UOP_MASK) == (UOP_JMP & UOP_MASK)) && (ir->uops[c].p == codegen_exit_rout);
+#endif
     codegen_backend_prologue(block);
 #if defined(CODEGEN_BACKEND_HAS_COLD_REGION) && !defined(RELEASE_BUILD)
     memset(cold_mark, 0, ir->wr_pos + 1);
@@ -953,6 +979,11 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                 codegen_set_jump_dest(block, uop_dest->p);
             }
         }
+
+#ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+        if (uop->type & UOP_TYPE_JUMP_DEST)
+            codegen_link_pc_known = 0;
+#endif
 
         if ((uop->type & UOP_MASK) == UOP_INVALID)
             continue;
@@ -1055,6 +1086,10 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
 #endif
         }
 
+#ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+        link_pc_track(uop);
+#endif
+
         if (uop->type & UOP_TYPE_JUMP) {
             if (uop->jump_dest_uop == ir->wr_pos) {
                 if (jump_target_at_end == -1)
@@ -1084,6 +1119,9 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
     if (jump_target_at_end != -1) {
         uop_t *uop_dest = &ir->uops[jump_target_at_end];
 
+#ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+        codegen_link_pc_known = 0;
+#endif
         while (1) {
             codegen_set_jump_dest(block, uop_dest->p);
             if (uop_dest->jump_list_next == -1)

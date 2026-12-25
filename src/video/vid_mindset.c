@@ -41,13 +41,41 @@
 
 #define MIND_VRAM_BASE   0x000b8000
 #define MIND_VRAM_SIZE   0x00008000
-/* The window shows the active picture alone: 640 by 400, the largest mode the
-   GCP offers (Table 4-1 of the Software Developer's Guide). The board puts
-   that picture inside a border on the raster and the SET SCREEN POSITION
-   command slides it around, but the border carries no picture data, so the
-   window is cropped to the picture and the position has nothing to move. */
-#define MIND_XSIZE       640
-#define MIND_YSIZE       400
+/* The active picture is 640 by 400, the largest mode the GCP offers (Table
+   4-1 of the Software Developer's Guide). The board puts that picture inside
+   a 15 px border on each axis (655x415 window) and SET SCREEN POSITION slides
+   it in one-pixel steps from the border's upper-left origin; the 4-bit X/Y
+   values 0-15 therefore map directly to 0-15 px. enable_overscan decides
+   whether the border is shown. */
+#define MIND_XSIZE        640
+#define MIND_YSIZE        400
+#define MIND_OVERSCAN_X   15
+#define MIND_OVERSCAN_Y   15
+#define MIND_WINDOW_XSIZE (MIND_XSIZE + MIND_OVERSCAN_X)
+#define MIND_WINDOW_YSIZE (MIND_YSIZE + MIND_OVERSCAN_Y)
+
+/* NTSC-M composite path. Like the CGA composite model, each scan line
+   is filtered on its own: the 14.318181 MHz pixel clock is four times the
+   3.579545 MHz colour subcarrier, so the phase advances 90 degrees per pixel
+   from the same starting phase on every line, without a line-to-line 180
+   degree flip or a vertical comb. The line filters below are 17-tap
+   Blackman-windowed sinc low-passes at that sample rate, scaled to sum
+   to 4096; their cutoffs are the NTSC-M initial values (luma 4.2 MHz,
+   I 1.3 MHz, Q 0.4 MHz) and are not verified against the board's
+   actual encoder and receiver. */
+#define MIND_TV_PHASE0       0 /* subcarrier phase at the window's left edge */
+#define MIND_TV_FILTER_HALF  8
+#define MIND_TV_FILTER_TAPS  (2 * MIND_TV_FILTER_HALF + 1)
+#define MIND_TV_FILTER_SHIFT 12
+#define MIND_TV_FILTER_SCALE (1 << MIND_TV_FILTER_SHIFT)
+#define MIND_TV_LINE_PAD     (2 * MIND_TV_FILTER_HALF)
+#define MIND_TV_LINE_S_LEN   (MIND_WINDOW_XSIZE + (2 * MIND_TV_LINE_PAD))
+#define MIND_TV_LINE_IQ_LEN  (MIND_WINDOW_XSIZE + (2 * MIND_TV_FILTER_HALF))
+/* Chroma amplitude relative to the ideal YIQ matrix, Q8 (0.40 here).
+   Real composite output through the LM1886/LM1889 path and a TV loses
+   chroma amplitude; the value is calibrated approximately from a Vyper
+   composite capture and is unverified on other palettes. */
+#define MIND_TV_CHROMA_GAIN  102
 
 /* The Software Developer's Guide (Display Interrupt Control and VBLANK
    Operations) puts the frame at 16.7 ms with a VBLANK of about 4 ms, so
@@ -74,11 +102,22 @@ typedef struct {
     uint32_t    intaddr;
     uint16_t    dispctrl;
     uint8_t     scanline;   /* display interrupt scan line, 0-199 (register 2) */
-    uint16_t    screenpos;
+    uint8_t     *indices;   /* palette-index frame, MIND_WINDOW_XSIZE wide */
     uint8_t     borderidx;
+    uint16_t    screenpos;
     uint32_t    palette[16];
     uint16_t    palraw[16]; /* palette words as the CPU wrote them */
+    int         tv_y[16];   /* TV palette Y/I/Q, 8 fractional bits */
+    int         tv_i[16];
+    int         tv_q[16];
+    int         tv_s[16][4]; /* composite sample per palette index and phase */
+    int         overscan;   /* last enable_overscan state used for geometry */
     int         tv_mode;    /* the display device: 1 = television, 0 = RGB monitor */
+
+    int         tv_line_s[MIND_TV_LINE_S_LEN];
+    int         tv_line_i[MIND_TV_LINE_IQ_LEN];
+    int         tv_line_q[MIND_TV_LINE_IQ_LEN];
+    int         tv_line_c[MIND_TV_LINE_IQ_LEN];
 
     mem_mapping_t vram_map;
     monitor_t     *monitor;
@@ -577,6 +616,9 @@ mind_dispreg_read(mindset_vid_t *vid)
    and an RGB monitor together and one of them decodes a palette word that
    was encoded for the other. A single window stands in for the attached
    device, which is why the decode follows the setting. */
+static const int mind_tv_cos[4] = { 1, 0, -1, 0 };
+static const int mind_tv_sin[4] = { 0, 1, 0, -1 };
+
 static void
 mind_palette_update_entry(mindset_vid_t *vid, int idx)
 {
@@ -587,6 +629,21 @@ mind_palette_update_entry(mindset_vid_t *vid, int idx)
         r = (uint8_t) ((0x49 * (d & 7)) >> 1);
         g = (uint8_t) ((0x49 * ((d & 0x38) >> 3)) >> 1);
         b = (uint8_t) ((0x49 * ((d & 0x1c0) >> 6)) >> 1);
+
+        /* Encode the 3-bit levels into Y/I/Q held with 8 fractional bits
+           (the composite line filter works in this fixed-point form). The
+           1024-scaled matrices are rounded so white has zero I and Q. */
+        vid->tv_y[idx] = (306 * r + 601 * g + 117 * b + 2) / 4;
+        vid->tv_i[idx] = (610 * r - 281 * g - 329 * b) / 4;
+        vid->tv_q[idx] = (216 * r - 536 * g + 320 * b) / 4;
+
+        int vi = (vid->tv_i[idx] * MIND_TV_CHROMA_GAIN + 128) >> 8;
+        int vq = (vid->tv_q[idx] * MIND_TV_CHROMA_GAIN + 128) >> 8;
+
+        for (int p = 0; p < 4; p++)
+            vid->tv_s[idx][p] = vid->tv_y[idx] +
+                                (vi * mind_tv_cos[p]) +
+                                (vq * mind_tv_sin[p]);
     } else {
         /* An on gun is full, an off gun lights up halfway under intensity. */
         static const uint8_t level[2][2] = { { 0x00, 0xaa }, { 0x55, 0xff } };
@@ -621,8 +678,8 @@ static void
 mind_dispreg_write(mindset_vid_t *vid, uint16_t val)
 {
     switch (vid->dispctrl & 7) {
-        case 0: /* screen position within the border: latched, no effect on a
-                   window that is cropped to the picture */
+        case 0: /* screen position within the border: bits 8-11 move in X,
+                   bits 12-15 move in Y */
             vid->screenpos = val;
             break;
 
@@ -786,18 +843,165 @@ mindset_video_set_irq(void (*cb)(void *priv, int line, int level), void *priv)
     mindset_vid->irq_priv = priv;
 }
 
+static int
+mind_overscan_shift(int nibble, int overscan)
+{
+    if (nibble < 0)
+        nibble = 0;
+    if (nibble > 15)
+        nibble = 15;
+    if (overscan <= 0)
+        return 0;
+    return (nibble * overscan) / 15;
+}
+
+static void
+mind_screenpos_offsets(uint16_t screenpos, int *ox, int *oy)
+{
+    *ox = mind_overscan_shift((int) ((screenpos >> 8) & 15), MIND_OVERSCAN_X);
+    *oy = mind_overscan_shift((int) ((screenpos >> 12) & 15), MIND_OVERSCAN_Y);
+}
+
+/* 17-tap Blackman-windowed sinc low-pass filters, coefficients scaled to
+   sum to 4096: luma 4.2 MHz, I 1.3 MHz and Q 0.4 MHz at 14.318181 MHz. */
+static const int mind_tv_luma_fir[MIND_TV_FILTER_TAPS] = {
+    0, 1, -14, 9, 98, -165, -261, 1179, 2402,
+    1179, -261, -165, 98, 9, -14, 1, 0
+};
+static const int mind_tv_i_fir[MIND_TV_FILTER_TAPS] = {
+    0, -2, -5, 14, 94, 269, 516, 743, 838,
+    743, 516, 269, 94, 14, -5, -2, 0
+};
+static const int mind_tv_q_fir[MIND_TV_FILTER_TAPS] = {
+    0, 7, 35, 95, 197, 334, 477, 588, 630,
+    588, 477, 334, 197, 95, 35, 7, 0
+};
+
+/* Build one extended composite line from the palette-index frame. The pad
+   is a multiple of four pixels, so the phase at the start of the extended
+   line equals the phase at window column zero; the border colour fills the
+   context outside the window on both sides. */
+static void
+mind_tv_build_s(const mindset_vid_t *vid, const uint8_t *row, int border,
+                int *s)
+{
+    int phase_base = MIND_TV_PHASE0 & 3;
+    int x;
+
+    for (x = 0; x < MIND_TV_LINE_S_LEN; x++) {
+        int xo  = x - MIND_TV_LINE_PAD;
+        int p   = (phase_base + x) & 3;
+        int idx = ((xo < 0) || (xo >= MIND_WINDOW_XSIZE)) ? border : row[xo];
+
+        s[x] = vid->tv_s[idx][p];
+    }
+}
+
+/* Turn one row of palette indices into composite video samples, demodulate
+   I and Q, remove the reconstructed chroma from the luma path and convert
+   back to RGB. Like the CGA composite model, the phase starts at the same
+   value on every line: there is no line-to-line 180 degree flip and no
+   vertical comb, so a row never depends on its neighbours. */
+static void
+mind_tv_filter_line(mindset_vid_t *vid, int y, uint32_t *dest)
+{
+    const uint8_t *row        = vid->indices + (y * MIND_WINDOW_XSIZE);
+    int            pad        = MIND_TV_LINE_PAD;
+    int            border     = vid->borderidx;
+    int            phase_base = MIND_TV_PHASE0 & 3;
+    int           *ibuf       = vid->tv_line_i;
+    int           *qbuf       = vid->tv_line_q;
+    int           *cbuf       = vid->tv_line_c;
+    int           *s          = vid->tv_line_s;
+    int            x;
+    int            k;
+
+    mind_tv_build_s(vid, row, border, s);
+
+    for (x = 0; x < MIND_TV_LINE_IQ_LEN; x++) {
+        int xe    = MIND_TV_FILTER_HALF + x;
+        int sum_i = 0;
+        int sum_q = 0;
+        int i_q8;
+        int q_q8;
+        int p;
+
+        for (k = 0; k < MIND_TV_FILTER_TAPS; k++) {
+            int idx = xe - MIND_TV_FILTER_HALF + k;
+
+            p = (phase_base + idx) & 3;
+            if (mind_tv_cos[p] != 0)
+                sum_i += s[idx] * mind_tv_cos[p] * mind_tv_i_fir[k];
+            if (mind_tv_sin[p] != 0)
+                sum_q += s[idx] * mind_tv_sin[p] * mind_tv_q_fir[k];
+        }
+
+        /* FIR gain is 1 at baseband; the product with the carrier leaves
+           half the demodulated amplitude, hence the factor of two. */
+        i_q8    = ((sum_i * 2) + (MIND_TV_FILTER_SCALE / 2)) >> MIND_TV_FILTER_SHIFT;
+        q_q8    = ((sum_q * 2) + (MIND_TV_FILTER_SCALE / 2)) >> MIND_TV_FILTER_SHIFT;
+        p       = (phase_base + xe) & 3;
+        ibuf[x] = i_q8;
+        qbuf[x] = q_q8;
+        cbuf[x] = (i_q8 * mind_tv_cos[p]) + (q_q8 * mind_tv_sin[p]);
+    }
+
+    for (x = 0; x < MIND_WINDOW_XSIZE; x++) {
+        int sum_y = 0;
+        int y_q8;
+        int i_q8 = ibuf[x + MIND_TV_FILTER_HALF];
+        int q_q8 = qbuf[x + MIND_TV_FILTER_HALF];
+        int r_q8;
+        int g_q8;
+        int b_q8;
+        int r;
+        int g;
+        int b;
+
+        for (k = 0; k < MIND_TV_FILTER_TAPS; k++) {
+            int xo = x - MIND_TV_FILTER_HALF + k;
+
+            sum_y += (s[xo + pad] - cbuf[xo + MIND_TV_FILTER_HALF]) *
+                     mind_tv_luma_fir[k];
+        }
+        y_q8 = (sum_y + (MIND_TV_FILTER_SCALE / 2)) >> MIND_TV_FILTER_SHIFT;
+
+        /* NTSC YIQ inverse matrix, scaled by 256. */
+        r_q8 = y_q8 + ((245 * i_q8 + 159 * q_q8 + 128) >> 8);
+        g_q8 = y_q8 + ((-70 * i_q8 - 166 * q_q8 + 128) >> 8);
+        b_q8 = y_q8 + ((-283 * i_q8 + 436 * q_q8 + 128) >> 8);
+
+        r = (r_q8 + 128) >> 8;
+        g = (g_q8 + 128) >> 8;
+        b = (b_q8 + 128) >> 8;
+
+        if (r < 0)
+            r = 0;
+        else if (r > 255)
+            r = 255;
+        if (g < 0)
+            g = 0;
+        else if (g > 255)
+            g = 255;
+        if (b < 0)
+            b = 0;
+        else if (b > 255)
+            b = 255;
+
+        dest[x] = ((uint32_t) r << 16) | ((uint32_t) g << 8) | (uint32_t) b;
+    }
+}
+
 static void
 mind_render(mindset_vid_t *vid)
 {
+    int      ox, oy;
+    uint8_t  *frame  = vid->indices;
     bitmap_t *bitmap = vid->monitor->target_buffer;
-    uint32_t  border = vid->palette[vid->borderidx];
 
-    for (int y = 0; y < MIND_YSIZE; y++) {
-        uint32_t *p = bitmap->line[y];
+    mind_screenpos_offsets(vid->screenpos, &ox, &oy);
 
-        for (int x = 0; x < MIND_XSIZE; x++)
-            p[x] = border;
-    }
+    memset(frame, vid->borderidx, MIND_WINDOW_XSIZE * MIND_WINDOW_YSIZE);
 
     /* Text mode: 40x25 cells of character|attribute in the first plane and a
        de-interleaved font at 2000h, one 256-character strip per glyph row.
@@ -824,23 +1028,23 @@ mind_render(mindset_vid_t *vid)
                 uint8_t cell = vid->vram[((row * 40) + col) * 2];
 
                 for (int line = 0; line < 8; line++) {
-                    uint8_t   bits = font[(line * 0x100) + cell];
-                    uint32_t *p0   = &bitmap->line[2 * ((row * 8) + line)][col * 16];
-                    uint32_t *p1   = &bitmap->line[2 * ((row * 8) + line) + 1][col * 16];
+                    uint8_t  bits = font[(line * 0x100) + cell];
+                    uint8_t *p0   = &frame[(oy + 2 * ((row * 8) + line)) * MIND_WINDOW_XSIZE + ox + (col * 16)];
+                    uint8_t *p1   = &frame[(oy + 2 * ((row * 8) + line) + 1) * MIND_WINDOW_XSIZE + ox + (col * 16)];
 
                     for (int b = 0; b < 8; b++) {
-                        uint32_t colour = vid->palette[(bits >> (7 - b)) & 1];
+                        uint8_t index = (bits >> (7 - b)) & 1;
 
-                        p0[(2 * b)]     = colour;
-                        p0[(2 * b) + 1] = colour;
-                        p1[(2 * b)]     = colour;
-                        p1[(2 * b) + 1] = colour;
+                        p0[(2 * b)]     = index;
+                        p0[(2 * b) + 1] = index;
+                        p1[(2 * b)]     = index;
+                        p1[(2 * b) + 1] = index;
                     }
                 }
             }
         }
 
-        return;
+        goto output;
     }
 
     if (!(vid->dispctrl & 0x2000)) {
@@ -873,8 +1077,8 @@ mind_render(mindset_vid_t *vid)
 
         for (int row = 0; row < lines; row++) {
             const uint8_t *word = src;
-            uint32_t      *p0   = bitmap->line[inter ? row : (2 * row)];
-            uint32_t      *p1   = bitmap->line[inter ? row : ((2 * row) + 1)];
+            uint8_t       *p0   = &frame[(oy + (inter ? row : (2 * row))) * MIND_WINDOW_XSIZE + ox];
+            uint8_t       *p1   = &frame[(oy + (inter ? row : ((2 * row) + 1))) * MIND_WINDOW_XSIZE + ox];
 
             for (int x = 0; x < width; x += per_word) {
                 uint16_t sv = sw16((uint16_t) (word[0] | (word[1] << 8)));
@@ -882,9 +1086,8 @@ mind_render(mindset_vid_t *vid)
                 word += 2;
 
                 for (int i = 0; i < per_word; i++) {
-                    int      index;
-                    uint32_t colour;
-                    int      at;
+                    int index;
+                    int at;
 
                     if (bpp == 4)
                         index = (sv >> (12 - (4 * i))) & 15;
@@ -901,24 +1104,22 @@ mind_render(mindset_vid_t *vid)
                                                         : pal_one[(sv >> (15 - i)) & 1];
                     }
 
-                    colour = vid->palette[index];
                     /* A doubled source pixel covers two on screen, so the run
                        the word writes is twice its pixel count: the address
                        has to scale the whole position, not just the pixel
                        inside the word, or consecutive words overwrite half
                        of each other and the picture comes out half width. */
-                    at     = (x + i) * (doubled ? 2 : 1);
-
-                    p0[at] = colour;
+                    at = (x + i) * (doubled ? 2 : 1);
+                    p0[at] = (uint8_t) index;
 
                     if (doubled)
-                        p0[at + 1] = colour;
+                        p0[at + 1] = (uint8_t) index;
 
                     if (!inter) {
-                        p1[at] = colour;
+                        p1[at] = (uint8_t) index;
 
                         if (doubled)
-                            p1[at + 1] = colour;
+                            p1[at + 1] = (uint8_t) index;
                     }
                 }
             }
@@ -926,7 +1127,7 @@ mind_render(mindset_vid_t *vid)
             src = word;
         }
 
-        return;
+        goto output;
     }
 
     /* IBM-compatible formats: the display word is fetched as a 16-bit value
@@ -942,7 +1143,7 @@ mind_render(mindset_vid_t *vid)
                 const uint8_t *src = base + (yy * 8192);
 
                 for (uint32_t y = yy; y < 200; y += 2) {
-                    uint32_t *dest = bitmap->line[2 * y + field];
+                    uint8_t *dest = &frame[(oy + 2 * y + field) * MIND_WINDOW_XSIZE + ox];
 
                     for (uint32_t x = 0; x < 320; x += 8) {
                         uint16_t sv = sw16((uint16_t) (src[0] | (src[1] << 8)));
@@ -950,18 +1151,17 @@ mind_render(mindset_vid_t *vid)
                         src += 2;
 
                         for (uint32_t xx = 0; xx < 8; xx++) {
-                            uint32_t colour =
-                                vid->palette[palind[(sv >> (14 - 2 * xx)) & 3]];
+                            uint8_t index = (uint8_t) palind[(sv >> (14 - 2 * xx)) & 3];
 
-                            *dest++ = colour;
-                            *dest++ = colour;
+                            *dest++ = index;
+                            *dest++ = index;
                         }
                     }
                 }
             }
         }
 
-        return;
+        goto output;
     }
 
     {
@@ -972,7 +1172,7 @@ mind_render(mindset_vid_t *vid)
                 const uint8_t *src = base + (yy * 8192);
 
                 for (uint32_t y = yy; y < 200; y += 2) {
-                    uint32_t *dest = bitmap->line[2 * y + field];
+                    uint8_t *dest = &frame[(oy + 2 * y + field) * MIND_WINDOW_XSIZE + ox];
 
                     for (uint32_t x = 0; x < 640; x += 16) {
                         uint16_t sv = sw16((uint16_t) (src[0] | (src[1] << 8)));
@@ -980,13 +1180,25 @@ mind_render(mindset_vid_t *vid)
                         src += 2;
 
                         for (uint32_t xx = 0; xx < 16; xx++) {
-                            uint32_t colour = vid->palette[palind[(sv >> (15 - xx)) & 1]];
-
-                            *dest++ = colour;
+                            *dest++ = (uint8_t) palind[(sv >> (15 - xx)) & 1];
                         }
                     }
                 }
             }
+        }
+    }
+
+output:
+    if (vid->tv_mode) {
+        for (int y = 0; y < MIND_WINDOW_YSIZE; y++)
+            mind_tv_filter_line(vid, y, bitmap->line[y]);
+    } else {
+        for (int y = 0; y < MIND_WINDOW_YSIZE; y++) {
+            uint32_t      *dest = bitmap->line[y];
+            const uint8_t *row  = frame + (y * MIND_WINDOW_XSIZE);
+
+            for (int x = 0; x < MIND_WINDOW_XSIZE; x++)
+                dest[x] = vid->palette[row[x]];
         }
     }
 }
@@ -994,17 +1206,22 @@ mind_render(mindset_vid_t *vid)
 static void
 mind_poll(void *priv)
 {
-    mindset_vid_t *vid = (mindset_vid_t *) priv;
+    mindset_vid_t *vid   = (mindset_vid_t *) priv;
+    int            x_add = enable_overscan ? MIND_OVERSCAN_X : 0;
+    int            y_add = enable_overscan ? MIND_OVERSCAN_Y : 0;
+    int            ox, oy;
 
     timer_advance_u64(&vid->timer, (uint64_t) (TIMER_USEC * MIND_FRAME_US));
 
     if (video_force_resize_get_monitor(vid->monitor) ||
         (vid->monitor->mon_xsize != MIND_XSIZE) ||
-        (vid->monitor->mon_ysize != MIND_YSIZE)) {
+        (vid->monitor->mon_ysize != MIND_YSIZE) ||
+        (vid->overscan != (enable_overscan ? 1 : 0))) {
         vid->monitor->mon_xsize = MIND_XSIZE;
         vid->monitor->mon_ysize = MIND_YSIZE;
-        set_screen_size_monitor(vid->monitor->mon_xsize,
-                                vid->monitor->mon_ysize,
+        vid->overscan           = enable_overscan ? 1 : 0;
+        set_screen_size_monitor(MIND_XSIZE + x_add,
+                                MIND_YSIZE + y_add,
                                 vid->monitor);
 
         if (video_force_resize_get_monitor(vid->monitor))
@@ -1015,8 +1232,14 @@ mind_poll(void *priv)
 
     mind_render(vid);
 
-    video_blit_memtoscreen_monitor(0, 0, vid->monitor->mon_xsize,
-                                   vid->monitor->mon_ysize, vid->monitor);
+    mind_screenpos_offsets(vid->screenpos, &ox, &oy);
+
+    if (enable_overscan)
+        video_blit_memtoscreen_monitor(0, 0, MIND_WINDOW_XSIZE,
+                                       MIND_WINDOW_YSIZE, vid->monitor);
+    else
+        video_blit_memtoscreen_monitor(ox, oy, MIND_XSIZE,
+                                       MIND_YSIZE, vid->monitor);
 
     /* Nothing is signalled until the BIOS has programmed the display: until
        then the board has not enabled the raster, and a stray request would
@@ -1054,21 +1277,31 @@ mind_vid_init(UNUSED(const device_t *info))
         return NULL;
     }
 
+    vid->indices = (uint8_t *) calloc(MIND_WINDOW_XSIZE * MIND_WINDOW_YSIZE, 1);
+
+    if (vid->indices == NULL) {
+        free(vid);
+        return NULL;
+    }
+
     mindset_vid = vid;
     vid->tv_mode  = 1;
     vid->scanline = 199; /* the display interrupt starts on the last line */
 
     /* Until the guest uploads a palette the display shows the mono ramp the
-       board powers up with; the BIOS only sends colours once it believes
-       the display processor passed its self-test. */
-    for (int i = 0; i < 16; i++) {
-        vid->palraw[i]  = 0;
-        vid->palette[i] = (i == 0) ? 0x000000 : 0xffffff;
-    }
+       board powers up with; the BIOS only sends colours once it believes the
+       display processor passed its self-test. All non-zero entries are TV
+       white (3-bit R/G/B all set), which the RGB decoding also sees as a
+       white nibble. */
+    for (int i = 0; i < 16; i++)
+        vid->palraw[i] = (i == 0) ? 0 : sw16(0x01ff);
+    for (int i = 0; i < 16; i++)
+        mind_palette_update_entry(vid, i);
 
     video_inform_card(NULL, &timing_mindset, VIDEO_FLAG_TYPE_SPECIAL, vid->monitor);
 
-    vid->monitor->mon_overscan_x = vid->monitor->mon_overscan_y = 0;
+    vid->monitor->mon_overscan_x = MIND_OVERSCAN_X;
+    vid->monitor->mon_overscan_y = MIND_OVERSCAN_Y;
 
     /* The display RAM window: the CPU and the blitter both come through here,
        so the device that owns the memory owns the mapping too. */
@@ -1107,6 +1340,7 @@ mind_vid_close(void *priv)
 {
     mindset_vid_t *vid = (mindset_vid_t *) priv;
 
+    free(vid->indices);
     free(vid);
     mindset_vid = NULL;
 }

@@ -71,6 +71,7 @@ extern "C" {
 #include "qt_settingsfloppycdrom.hpp"
 #include "qt_settingsotherremovable.hpp"
 #include "qt_settingsotherperipherals.hpp"
+#include "qt_settingspcmcia.hpp"
 
 #include "qt_preferences.hpp"
 
@@ -102,6 +103,7 @@ static const QVector<PagedDialog::Page> settingsPages = {
     { "Floppy & CD-ROM drives",  "floppy_and_cdrom_drives" },
     { "Other removable devices", "other_removable_devices" },
     { "Other peripherals",       "other_peripherals"       },
+    { "PCMCIA",                  "pcmcia"                  },
 };
 
 Settings *Settings::settings = nullptr;
@@ -124,6 +126,7 @@ Settings::Settings(QWidget *parent)
     floppyCdrom        = nullptr;
     otherRemovable     = nullptr;
     otherPeripherals   = nullptr;
+    pcmcia             = nullptr;
 
     pageStack()->addWidget(machine);
     for (int i = PAGE_DISPLAY; i < PAGE_COUNT; i++)
@@ -348,6 +351,17 @@ Settings::ensurePage(int index)
             }
             break;
 
+        case PAGE_PCMCIA:
+            if (pcmcia == nullptr) {
+                pcmcia = new SettingsPcmcia(this);
+                placePage(PAGE_PCMCIA, pcmcia);
+                connect(machine, &SettingsMachine::currentMachineChanged, pcmcia,
+                        &SettingsPcmcia::onCurrentMachineChanged);
+                if (machineId != ::machine)
+                    pcmcia->onCurrentMachineChanged(machineId);
+            }
+            break;
+
         default:
             break;
     }
@@ -423,9 +437,9 @@ Settings::currentLptEnabled(int port) const
 int
 Settings::currentPcmciaCard(int s) const
 {
-    if (otherPeripherals != nullptr)
-        return otherPeripherals->pcmciaCard(s);
-    return pcmcia_enabled ? pcmcia_card_type[s] : 0;
+    if (pcmcia != nullptr)
+        return pcmcia->socketCard(s);
+    return (pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) ? pcmcia_card_type[s] : 0;
 }
 
 void
@@ -444,6 +458,7 @@ Settings::save(int soft)
     floppyCdrom->save(soft);
     otherRemovable->save(soft);
     otherPeripherals->save(soft);
+    pcmcia->save(soft);
 }
 
 void
@@ -485,6 +500,7 @@ Settings::accept()
     changed |= floppyCdrom->changed();
     changed |= otherRemovable->changed();
     changed |= otherPeripherals->changed();
+    changed |= pcmcia->changed();
 
     if ((changed & SETTINGS_REQUIRE_HARD_RESET) && confirm_save && !settings_only) {
         QMessageBox questionbox(QMessageBox::Icon::Question, "86Box",

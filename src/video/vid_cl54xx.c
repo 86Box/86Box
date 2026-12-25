@@ -3112,6 +3112,14 @@ gd54xx_recalctimings(svga_t *svga)
     } else
         svga->hoverride = 1;
 
+    /* The GD5401's BIOS ends the horizontal blanking where the character counter
+       wraps in its 800-dot modes (total 128, blanking end 0). The blanking is over
+       by the line's first character then, which svga.c would count as blanked and
+       take off the display: 792 dots instead of 800. */
+    if ((svga->crtc[0x27] == CIRRUS_ID_CLGD5401) && ((svga->hblank_end_val & 0x3f) == (svga->htotal & 0x3f)) &&
+        (svga->hblankstart < svga->htotal))
+        svga->hblank_end_val = (svga->htotal - 1) & 0x3f;
+
     svga->rowoffset = (svga->crtc[0x13]) | (((int) (uint32_t) (svga->crtc[0x1b] & 0x10)) << 4);
 
     svga->interlace = (svga->crtc[0x1a] & 0x01);

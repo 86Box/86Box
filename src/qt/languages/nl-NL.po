@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-23 07:22+0000\n"
+"PO-Revision-Date: 2026-12-25 11:01+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -874,8 +874,20 @@ msgstr "Interne LPT ECP DMA:"
 msgid "Floppy disk controller:"
 msgstr "Diskettecontroller:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "Cd-rom controller:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Mitsumi-interface"
@@ -984,6 +996,15 @@ msgstr "Geïntegreerd"
 
 msgid "Onboard %1"
 msgstr "Geïntegreerde %1"
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
 
 msgid "Onboard controller"
 msgstr "Geïntegreerde controller"
@@ -1298,6 +1319,18 @@ msgstr "Seriële poorten"
 msgid "Serial ports:"
 msgstr "Seriële poorten:"
 
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
+
 msgid "COM1:"
 msgstr "COM1:"
 
@@ -1387,6 +1420,8 @@ msgstr "PC Card-brug:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Intel 82365SL-compatibele PC Card-controllers, zoals die in laptops en op PC "
+"Card-adapterkaarten worden aangetroffen."
 
 msgid "Network:"
 msgstr "Netwerk:"
@@ -1551,6 +1586,9 @@ msgstr "Geen"
 
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS: %2, %3, %4)"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
 
 msgid "Floppy %1 (%2): %3"
 msgstr "Diskette %1 (%2): %3"
@@ -2689,6 +2727,9 @@ msgstr ""
 msgid "Device"
 msgstr "Apparaat"
 
+msgid "Triggers (combined)"
+msgstr "Triggers (gecombineerd)"
+
 msgid "%1 (X axis)"
 msgstr "%1 (X-as)"
 
@@ -3275,6 +3316,9 @@ msgstr "Gebruik EEPROM-instelling"
 msgid "RTC IRQ"
 msgstr "IRQ van de RTC"
 
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
 msgid "RTC Port Address"
 msgstr "Poortadres van de RTC"
 
@@ -3478,6 +3522,15 @@ msgstr "260H (standaard)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "Basisgeheugen vullen vanaf (kB, 0 = niet vullen)"
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
+msgstr ""
 
 msgid "Extended memory start (KB)"
 msgstr "Startadres uitgebreid geheugen (kB)"
@@ -4471,7 +4524,7 @@ msgstr "Rechterkanaal"
 msgid "Allow Flash BIOS Updates"
 msgstr "Flash-BIOS-updates toestaan"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Parallelaansluiting"
 
 msgid "Paper Size"
@@ -5281,6 +5334,12 @@ msgstr "Japan"
 msgid "Handshake Modem Standard"
 msgstr "Modemstandaard voor handshakes"
 
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
+
 msgid "Automatic (from DTE speed)"
 msgstr "Automatisch (op basis van de DTE-snelheid)"
 
@@ -5374,8 +5433,11 @@ msgstr "TCP-timeout voor verzenden"
 msgid "Card:"
 msgstr "Kaart:"
 
-msgid "Hub:"
-msgstr "Hub:"
+msgid "Hub 1:"
+msgstr "Hub 1:"
+
+msgid "Hub 2:"
+msgstr "Hub 2:"
 
 msgid "Mass storage:"
 msgstr "Massaopslag:"
@@ -5401,6 +5463,9 @@ msgstr "4-poorts USB 1.1-hub"
 
 msgid "USB Mass Storage"
 msgstr "USB-massaopslag"
+
+msgid "USB Hub"
+msgstr ""
 
 msgid "Mount folder as a temporary floppy"
 msgstr "Map als tijdelijke diskette koppelen"
@@ -6792,9 +6857,6 @@ msgstr "Geen stations"
 
 msgid "No free channels"
 msgstr "Geen vrije kanalen"
-
-msgid "Parallel port"
-msgstr "Parellelle poort"
 
 msgid "Mitsumi interface (hosted)"
 msgstr "Mitsumi-interface (via hostsysteem)"

@@ -328,11 +328,22 @@ typedef struct {
     uint32_t handover_walk_part;
 
 #    if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64)
-    /* 0 once C may have run since the block link routine last made every
-       check, else what lets it take its short way (build_link_routine()). */
+    /* For the block link routines (codegen_link.h). link_short is 0 once C
+       may have run since they last made every check, else the state they
+       found, and link_floor then is how many cycles must be left for no
+       timer to be due. link_epoch is moved by codegen_link_epoch_move(),
+       and compared with link_short as one 64-bit word. */
     uint32_t link_short;
+    uint32_t link_epoch;
+    int32_t  link_floor;
 #    endif
 #endif
+
+    /* The start of the block that runs: the cycles left there, and the TSC
+       at which they run out (the TSC there plus them), which a linked block
+       does not change. */
+    int32_t  block_cycles;
+    uint64_t tsc_end;
 } cpu_state_t;
 
 #define in_smm   cpu_state._in_smm

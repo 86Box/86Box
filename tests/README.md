@@ -24,6 +24,15 @@ With GCC and `BUILD_TESTING=ON`, build `ega_secondary_tests` and run
 It checks secondary switch-sense values and monochrome EGA port isolation;
 it does not boot a machine or test POST.
 
+# Gravis UltraSound voices
+
+Build `gus_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^gus$' --output-on-failure`.
+It sets voices up through the card's ports and checks what the card plays:
+a 16-bit sample with a low byte of 0 is as loud as the 8-bit sample of its
+high byte, and its low byte counts. The rest of the emulator is stubbed; it
+does not boot a machine.
+
 # Everex ISA memory
 
 Build `isamem_everex_tests` with `BUILD_TESTING=ON`, then run

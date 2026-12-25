@@ -879,7 +879,7 @@ tx_command(eepro100_t *s)
         uint8_t tbd_count = 0;
         uint32_t tx_buffer_address;
         uint16_t tx_buffer_size;
-        uint16_t tx_buffer_el;
+        uint16_t tx_buffer_el = 0;
 
         if (s->has_extended_tcb_support && !(s->configuration[6] & BIT(4))) {
             for (; (tbd_count < 2) && (tbd_count < s->tx.tbd_count); tbd_count++) {
@@ -899,7 +899,8 @@ tx_command(eepro100_t *s)
             }
         }
         tbd_address = tbd_array;
-        for (; tbd_count < s->tx.tbd_count; tbd_count++) {
+        /* Nothing of the array is read after an end of list in the TCB itself. */
+        for (; !(tx_buffer_el & 0x8000) && (tbd_count < s->tx.tbd_count); tbd_count++) {
             tx_buffer_address = ldl_le_pci_dma(s, tbd_address);
             tx_buffer_el      = lduw_le_pci_dma(s, tbd_address + 4);
             tx_buffer_size    = tx_buffer_el & 0x7fff;

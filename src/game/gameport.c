@@ -480,7 +480,9 @@ joystick_get_pov_name(int js, int id)
 const device_t *
 joystick_get_usb_device(int js)
 {
-    return joysticks[js].joystick->usb_device[0];
+    if ((js >= 0) && (js < (int) (sizeof(joysticks) / sizeof(joysticks[0]))))
+        return joysticks[js].joystick->usb_device[0];
+    return NULL;
 }
 
 static void

@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-21 11:34+0000\n"
-"Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
+"PO-Revision-Date: 2026-12-25 13:50+0000\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
 "MIME-Version: 1.0\n"
@@ -882,8 +882,20 @@ msgstr "Εσωτερικό LPT ECP DMA:"
 msgid "Floppy disk controller:"
 msgstr "Ελεγκτής δισκέτας:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "Ελεγκτής CD-ROM:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Διεπαφή Mitsumi"
@@ -991,6 +1003,15 @@ msgstr "Ενσωματωμένο"
 
 msgid "Onboard %1"
 msgstr "Ενσωματωμένο %1"
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
 
 msgid "Onboard controller"
 msgstr "Ενσωματωμένος ελεγκτής"
@@ -1303,6 +1324,18 @@ msgstr "Σειριακές θύρες"
 msgid "Serial ports:"
 msgstr "Σειριακές θύρες:"
 
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
+
 msgid "COM1:"
 msgstr "COM1:"
 
@@ -1556,6 +1589,9 @@ msgstr "Κανένα"
 
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS: %2, %3, %4)"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
 
 msgid "Floppy %1 (%2): %3"
 msgstr "Δισκέτα %1 (%2): %3"
@@ -2707,6 +2743,9 @@ msgstr ""
 msgid "Device"
 msgstr "Συσκευή"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "%1 (άξονας X)"
 
@@ -3301,6 +3340,9 @@ msgstr "Χρήση ρύθμισης EEPROM"
 msgid "RTC IRQ"
 msgstr "RTC IRQ"
 
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
 msgid "RTC Port Address"
 msgstr "Διεύθυνση Θύρας RTC"
 
@@ -3504,6 +3546,15 @@ msgstr "260H (προεπιλογή)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "Συμπλήρωση βασικής μνήμης από (KB, 0 = χωρίς συμπλήρωση)"
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
+msgstr ""
 
 msgid "Extended memory start (KB)"
 msgstr "Έναρξη εκτεταμένης μνήμης (KB)"
@@ -4517,8 +4568,8 @@ msgstr "Δεξί κανάλι"
 msgid "Allow Flash BIOS Updates"
 msgstr "Να επιτρέπονται οι ενημερώσεις Flash BIOS"
 
-msgid "Parallel Port"
-msgstr "Παράλληλη Πόρτα"
+msgid "Parallel port"
+msgstr "Παράλληλη πόρτα"
 
 msgid "Paper Size"
 msgstr "Μέγεθος Χαρτιού"
@@ -5334,6 +5385,12 @@ msgstr "Ιαπωνία"
 msgid "Handshake Modem Standard"
 msgstr "Πρότυπο συγχρονισμού μόντεμ"
 
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
+
 msgid "Automatic (from DTE speed)"
 msgstr "Αυτόματο (από την ταχύτητα DTE)"
 
@@ -5428,8 +5485,11 @@ msgstr "Χρονικό όριο αποστολής TCP"
 msgid "Card:"
 msgstr "Κάρτα:"
 
-msgid "Hub:"
-msgstr "Διανομέας:"
+msgid "Hub 1:"
+msgstr "Διανομέας 1:"
+
+msgid "Hub 2:"
+msgstr "Διανομέας 2:"
 
 msgid "Mass storage:"
 msgstr "Μαζική αποθήκευση:"
@@ -5455,6 +5515,9 @@ msgstr "Διανομέας USB 1.1 4 θυρών"
 
 msgid "USB Mass Storage"
 msgstr "Μαζική αποθήκευση USB"
+
+msgid "USB Hub"
+msgstr ""
 
 msgid "Mount folder as a temporary floppy"
 msgstr "Προσάρτηση φακέλου ως προσωρινή δισκέτα"
@@ -6856,9 +6919,6 @@ msgstr "Καμία μονάδα"
 
 msgid "No free channels"
 msgstr "Κανένα ελεύθερο κανάλι"
-
-msgid "Parallel port"
-msgstr "Παράλληλη θύρα"
 
 msgid "Mitsumi interface (hosted)"
 msgstr "Διεπαφή Mitsumi (φιλοξενούμενη)"

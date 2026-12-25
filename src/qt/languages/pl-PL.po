@@ -870,8 +870,20 @@ msgstr "Wewnętrzne DMA LPT ECP:"
 msgid "Floppy disk controller:"
 msgstr "Kontroler dyskietek:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "Kontroler CD-ROM:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Interfejs Mitsumi"
@@ -980,6 +992,15 @@ msgid "Onboard"
 msgstr "Wbudowany"
 
 msgid "Onboard %1"
+msgstr ""
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
 msgstr ""
 
 msgid "Onboard controller"
@@ -1286,6 +1307,18 @@ msgstr "Porty szeregowe"
 msgid "Serial ports:"
 msgstr "Porty szeregowe:"
 
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
+
 msgid "COM1:"
 msgstr "COM1:"
 
@@ -1540,6 +1573,9 @@ msgstr "Żaden"
 
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS: %2, %3, %4)"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
 
 msgid "Floppy %1 (%2): %3"
 msgstr "Dyskietka %1 (%2): %3"
@@ -2674,6 +2710,9 @@ msgstr ""
 msgid "Device"
 msgstr "Urządzenie"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "%1 (oś X)"
 
@@ -3256,6 +3295,9 @@ msgstr "Użyj ustawień z EEPROM"
 msgid "RTC IRQ"
 msgstr "IRQ RTC"
 
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
 msgid "RTC Port Address"
 msgstr "Adres portu RTC"
 
@@ -3458,6 +3500,15 @@ msgid "260H (default)"
 msgstr ""
 
 msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr ""
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
 msgstr ""
 
 msgid "Extended memory start (KB)"
@@ -4450,7 +4501,7 @@ msgstr "Prawy kanał"
 msgid "Allow Flash BIOS Updates"
 msgstr "Zezwól na aktualizację flashu BIOS"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Port równoległy"
 
 msgid "Paper Size"
@@ -5260,6 +5311,12 @@ msgstr "Japonia"
 msgid "Handshake Modem Standard"
 msgstr "Procedura nawiązywania połączenia"
 
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
+
 msgid "Automatic (from DTE speed)"
 msgstr "Automatyczna (wg prędkości DTE)"
 
@@ -5353,8 +5410,11 @@ msgstr ""
 msgid "Card:"
 msgstr "Karta:"
 
-msgid "Hub:"
-msgstr "Hub:"
+msgid "Hub 1:"
+msgstr "Hub 1:"
+
+msgid "Hub 2:"
+msgstr "Hub 2:"
 
 msgid "Mass storage:"
 msgstr "Pamięć masowa:"
@@ -5380,6 +5440,9 @@ msgstr "4-portowy hub USB 1.1"
 
 msgid "USB Mass Storage"
 msgstr "Pamięć masowa USB"
+
+msgid "USB Hub"
+msgstr ""
 
 msgid "Mount folder as a temporary floppy"
 msgstr "Zamontuj folder jako tymczasową dyskietkę"
@@ -6734,9 +6797,6 @@ msgid "No drives"
 msgstr ""
 
 msgid "No free channels"
-msgstr ""
-
-msgid "Parallel port"
 msgstr ""
 
 msgid "Mitsumi interface (hosted)"

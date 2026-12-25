@@ -68,7 +68,7 @@ typedef struct ps_t {
 
     uint8_t     data;
 
-    char        printer_path[260];
+    char        printer_path[sizeof(usr_path) + sizeof("printer/")];
     char        filename[260];
 
     uint8_t     buffer[POSTSCRIPT_BUFFER_LENGTH];
@@ -130,8 +130,8 @@ convert_to_pdf(ps_t *dev)
 {
     volatile int code, arg = 0;
     void        *instance = NULL;
-    char         input_fn[1024];
-    char         output_fn[1024];
+    char         input_fn[sizeof(dev->printer_path) + sizeof(dev->filename)];
+    char         output_fn[sizeof(input_fn) + 1];
     char        *gsargv[13];
 #ifdef __APPLE__ // adds the macOS-specific GhostScript variables for loading the gsbase, includes and ICC profiles
     char         gs_base[2048];
@@ -139,12 +139,14 @@ convert_to_pdf(ps_t *dev)
     char         gs_icc[2200];
 #endif
 
-    strcpy(input_fn, dev->printer_path);
-    path_slash(input_fn);
-    strcat(input_fn, dev->filename);
+    const size_t ext_len = dev->pcl ? 4 : 3;
+    if ((strlen(dev->filename) < ext_len) ||
+        !path_join(input_fn, sizeof(input_fn), dev->printer_path, dev->filename))
+        return -1;
 
-    strcpy(output_fn, input_fn);
-    strcpy(output_fn + strlen(output_fn) - (dev->pcl ? 4 : 3), ".pdf");
+    const size_t stem_len = strlen(input_fn) - ext_len;
+    memcpy(output_fn, input_fn, stem_len);
+    memcpy(output_fn + stem_len, ".pdf", sizeof(".pdf"));
 
     gsargv[arg++] = "";
     gsargv[arg++] = "-dNOPAUSE";
@@ -246,7 +248,7 @@ reset_ps(ps_t *dev)
 static void
 write_buffer(ps_t *dev, bool finish)
 {
-    char  path[1024];
+    char  path[sizeof(dev->printer_path) + sizeof(dev->filename)];
     FILE *fp;
 
     if (dev->buffer_pos == 0)
@@ -261,11 +263,7 @@ write_buffer(ps_t *dev, bool finish)
             plat_tempfile(dev->filename, NULL, ".ps");
     }
 
-    strcpy(path, dev->printer_path);
-    path_slash(path);
-    strcat(path, dev->filename);
-
-    fp = plat_fopen(path, dev->pcl ? "ab" : "a");
+    fp = path_join(path, sizeof(path), dev->printer_path, dev->filename) ? plat_fopen(path, dev->pcl ? "ab" : "a") : NULL;
     if (fp == NULL) {
         dev->buffer[0]         = 0;
         dev->buffer_pos        = 0;
@@ -596,11 +594,9 @@ ps_init(const device_t *info)
     }
 
     /* Cache print folder path. */
-    memset(dev->printer_path, 0x00, sizeof(dev->printer_path));
-    path_append_filename(dev->printer_path, usr_path, "printer");
+    path_join(dev->printer_path, sizeof(dev->printer_path), usr_path, "printer");
     if (!plat_dir_check(dev->printer_path))
         plat_dir_create(dev->printer_path);
-    path_slash(dev->printer_path);
 
     timer_add(&dev->pulse_timer, pulse_timer, dev, 0);
     timer_add(&dev->timeout_timer, timeout_timer, dev, 0);
@@ -662,11 +658,9 @@ pcl_init(const device_t *info)
     }
 
     /* Cache print folder path. */
-    memset(dev->printer_path, 0x00, sizeof(dev->printer_path));
-    path_append_filename(dev->printer_path, usr_path, "printer");
+    path_join(dev->printer_path, sizeof(dev->printer_path), usr_path, "printer");
     if (!plat_dir_check(dev->printer_path))
         plat_dir_create(dev->printer_path);
-    path_slash(dev->printer_path);
 
     timer_add(&dev->pulse_timer, pulse_timer, dev, 0);
     timer_add(&dev->timeout_timer, timeout_timer, dev, 0);

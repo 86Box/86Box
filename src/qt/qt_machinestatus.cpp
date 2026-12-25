@@ -450,7 +450,7 @@ struct MachineStatus::States {
            drive shows a stick (the mass storage adapter has its own disk
            icon), an empty USB port a socket. */
         for (int i = 0; i < USB_SLOTS; i++)
-            pixmaps.usb[i].load(QIcon(QString(":/settings/qt/icons/%1.ico").arg(usb_slot_internal_name(i))));
+            pixmaps.usb[i].load(QIcon(QString(":/settings/qt/icons/%1.ico").arg(usb_slot_is_hub(i) ? "usb_hub_4port" : usb_slot_internal_name(i))));
         pixmaps.usb_flash.load(QIcon(":/settings/qt/icons/usb_flash.ico"));
         pixmaps.usb_port.load(QIcon(":/settings/qt/icons/usb_port.ico"));
         pixmaps.usb_active.load(QIcon(":/settings/qt/icons/usb_port.ico"));
@@ -730,7 +730,7 @@ MachineStatus::hasAnySCSI()
 bool
 MachineStatus::pcmciaHasSCSI()
 {
-    if (!pcmcia_enabled)
+    if (pcmcia_controller_type == PCMCIA_CONTROLLER_NONE)
         return false;
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
         if (pcmcia_card_is_scsi(pcmcia_card_type[s]))
@@ -861,7 +861,7 @@ MachineStatus::iterateNIC(const std::function<void(int)> &cb)
     }
     /* A PC network card: its socket's link, after the Network settings' four. */
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
-        if (pcmcia_enabled && pcmcia_card_is_network(pcmcia_card_type[s]))
+        if ((pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) && pcmcia_card_is_network(pcmcia_card_type[s]))
             cb(NET_CARD_MAX + s);
     }
 }
@@ -1510,7 +1510,7 @@ MachineStatus::refresh(QStatusBar *sbar)
     /* The PC Card icon, while a PC Card controller is fitted: a click opens
        the sockets' menu. */
     d->pccard.reset();
-    if (pcmcia_enabled && pcCardMenu) {
+    if ((pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) && pcCardMenu) {
         d->pccard = std::make_unique<ClickableLabel>();
         connect(d->pccard.get(), &ClickableLabel::clicked, this, [this](QPoint pos) {
             QMenu *m = this->pcCardMenu->menu();

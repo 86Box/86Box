@@ -232,7 +232,8 @@ SettingsPorts::changed()
     has_changed |= (serial_board_type != ui->comboBoxSerialBoard->currentData().toInt());
     has_changed |= (jumpered_internal_ecp_dma != ui->comboBoxLptECPDMA->currentData().toInt());
     has_changed |= (usb_card_type != ui->comboBoxUsbCard->currentData().toInt());
-    has_changed |= (usb_hub_type != ui->comboBoxUsbHub->currentData().toInt());
+    for (int i = 0; i < USB_HUB_MAX; i++)
+        has_changed |= (usb_hub_type[i] != findChild<QComboBox *>(QString("comboBoxUsbHub%1").arg(i + 1))->currentData().toInt());
     has_changed |= (usb_msd_type != ui->comboBoxUsbMsd->currentData().toInt());
 
     for (int i = 0; i < PARALLEL_MAX; i++) {
@@ -305,8 +306,9 @@ SettingsPorts::save(int soft)
     jumpered_internal_ecp_dma = ui->comboBoxLptECPDMA->currentData().toInt();
     serial_board_type         = ui->comboBoxSerialBoard->currentData().toInt();
     usb_card_type             = ui->comboBoxUsbCard->currentData().toInt();
-    usb_hub_type              = ui->comboBoxUsbHub->currentData().toInt();
     usb_msd_type              = ui->comboBoxUsbMsd->currentData().toInt();
+    for (int i = 0; i < USB_HUB_MAX; i++)
+        usb_hub_type[i] = findChild<QComboBox *>(QString("comboBoxUsbHub%1").arg(i + 1))->currentData().toInt();
 }
 
 int
@@ -508,25 +510,28 @@ SettingsPorts::onCurrentMachineChanged(int machineId)
 void
 SettingsPorts::updateUsbHubList()
 {
-    auto *usbHubModel   = ui->comboBoxUsbHub->model();
-    auto  removeRowsHub = usbHubModel->rowCount();
-    int   curHub        = (removeRowsHub > 0) ? ui->comboBoxUsbHub->currentData().toInt() : usb_hub_type;
-    int   selectedRow   = 0;
+    for (int i = 0; i < USB_HUB_MAX; i++) {
+        auto *combo         = findChild<QComboBox *>(QString("comboBoxUsbHub%1").arg(i + 1));
+        auto *usbHubModel   = combo->model();
+        auto  removeRowsHub = usbHubModel->rowCount();
+        int   curHub        = (removeRowsHub > 0) ? combo->currentData().toInt() : usb_hub_type[i];
+        int   selectedRow   = 0;
 
-    Models::Batch usbHubRows(usbHubModel);
-    for (const auto &hub : Models::Devices(usb_hub_get_device, usb_hub_get_internal_name, nullptr, 0)) {
-        if (device_is_valid(hub.dev, machineId) == 0)
-            continue;
+        Models::Batch usbHubRows(usbHubModel);
+        for (const auto &hub : Models::Devices(usb_hub_get_device, usb_hub_get_internal_name, nullptr, 0)) {
+            if (device_is_valid(hub.dev, machineId) == 0)
+                continue;
 
-        int row = usbHubRows.add(hub.name, hub.id);
-        if (hub.id == curHub)
-            selectedRow = row - removeRowsHub;
+            int row = usbHubRows.add(hub.name, hub.id);
+            if (hub.id == curHub)
+                selectedRow = row - removeRowsHub;
+        }
+        usbHubRows.commit();
+        usbHubModel->removeRows(0, removeRowsHub);
+        combo->setEnabled(usbHubModel->rowCount() > 1);
+        combo->setCurrentIndex(-1);
+        combo->setCurrentIndex(selectedRow);
     }
-    usbHubRows.commit();
-    usbHubModel->removeRows(0, removeRowsHub);
-    ui->comboBoxUsbHub->setEnabled(usbHubModel->rowCount() > 1);
-    ui->comboBoxUsbHub->setCurrentIndex(-1);
-    ui->comboBoxUsbHub->setCurrentIndex(selectedRow);
 }
 
 void
