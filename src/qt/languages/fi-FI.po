@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-25 13:52+0000\n"
+"PO-Revision-Date: 2026-12-25 13:59+0000\n"
 "Last-Translator: Daniel Gurney <daniel@gurney.dev>\n"
 "Language-Team: Finnish <https://weblate.86box.net/projects/86box/86box/fi/>\n"
 "Language: fi-FI\n"
@@ -487,10 +487,10 @@ msgid "Mount &folder…"
 msgstr "Liitä &kansio…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Liitä kansio (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Liitä kansio (vain &UDF)…"
 
 msgid "Preferences"
 msgstr "Sovellusasetukset"
@@ -502,10 +502,10 @@ msgid "New Image"
 msgstr "Uusi levykuva"
 
 msgid "Removable disk type:"
-msgstr ""
+msgstr "Irrotettavan levyn tyyppi:"
 
 msgid "MO type:"
-msgstr ""
+msgstr "MO-tyyppi:"
 
 msgid "Settings"
 msgstr "Asetukset"
@@ -577,10 +577,10 @@ msgid "Frequency:"
 msgstr "Taajuus:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "Alikellotettu"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "Ylikellotettu"
 
 msgid "Engineering Sample"
 msgstr ""
@@ -592,10 +592,12 @@ msgid "FPU:"
 msgstr "Apusuoritin:"
 
 msgid "Weitek WTL 3167/4167 coprocessor"
-msgstr ""
+msgstr "Weitek WTL 3167/4167-apuprosessori"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
 msgstr ""
+"Yhteensopivat 386- ja 486-ohjelmat ohjaavat liukulukusuoritinta osoitteesta "
+"C0000000h alkavan muistialueen kautta."
 
 msgid "Internal"
 msgstr "Sisäinen"
@@ -607,43 +609,43 @@ msgid "MB"
 msgstr "Mt"
 
 msgid "GB"
-msgstr ""
+msgstr "GT"
 
 msgid "%1 MB"
-msgstr ""
+msgstr "%1 MT"
 
 msgid "%1 GB"
-msgstr ""
+msgstr "%1 GT"
 
 msgid "Memory:"
 msgstr "Muisti:"
 
 msgid "Synchronize with host clock"
-msgstr ""
+msgstr "Käytä isäntäkoneen aikaa"
 
 msgid "Time zone:"
-msgstr ""
+msgstr "Aikavyöhyke:"
 
 msgid "Local"
-msgstr ""
+msgstr "Paikallinen"
 
 msgid "UTC"
 msgstr ""
 
 msgid "Date:"
-msgstr ""
+msgstr "Päivämäärä:"
 
 msgid "Match the host"
-msgstr ""
+msgstr "Käytä isäntäkoneen päivämäärää"
 
 msgid "Offset the year by:"
-msgstr ""
+msgstr "Aikaero vuosina:"
 
 msgid "(currently %1)"
-msgstr ""
+msgstr "(nyt %1)"
 
 msgid "Always use the year:"
-msgstr ""
+msgstr "Käytä aina vuotta:"
 
 msgid "Do not synchronize the date"
 msgstr ""
