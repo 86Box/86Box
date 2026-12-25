@@ -13,6 +13,15 @@ add_library(sb_dsp_mcu_test_core STATIC
 target_include_directories(sb_dsp_mcu_test_core PUBLIC "${SB_DSP_ROOT}/src/sound")
 target_compile_features(sb_dsp_mcu_test_core PUBLIC c_std_11)
 
+# ctypes tests load the measured CSP diagnostic subset from this shared library.
+
+add_library(ct1748_diag_core SHARED
+    "${SB_DSP_ROOT}/src/sound/ct1748_alu.c"
+    "${SB_DSP_ROOT}/src/sound/ct1748_exec.c")
+target_include_directories(ct1748_diag_core PUBLIC "${SB_DSP_ROOT}/src/sound")
+target_compile_features(ct1748_diag_core PUBLIC c_std_11)
+set_target_properties(ct1748_diag_core PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+
 add_executable(mcs51_core_tests "${SB_DSP_ROOT}/tools/test_mcs51.c")
 target_link_libraries(mcs51_core_tests PRIVATE sb_dsp_mcu_test_core)
 add_test(NAME mcs51_core COMMAND mcs51_core_tests)
@@ -20,6 +29,23 @@ add_test(NAME mcs51_core COMMAND mcs51_core_tests)
 add_executable(ct1748_tests ct1748_test.c)
 target_link_libraries(ct1748_tests PRIVATE sb_dsp_mcu_test_core)
 add_test(NAME ct1748_memory COMMAND ct1748_tests)
+
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME ct1748_alu_py COMMAND ${Python3_EXECUTABLE}
+        "${CMAKE_CURRENT_LIST_DIR}/test_ct1748_alu.py" $<TARGET_FILE:ct1748_diag_core>)
+    add_test(NAME ct1748_c_core_py COMMAND ${Python3_EXECUTABLE}
+        "${CMAKE_CURRENT_LIST_DIR}/test_ct1748_c_core.py" $<TARGET_FILE:ct1748_diag_core>)
+    add_test(NAME ct1748_c_limits_py COMMAND ${Python3_EXECUTABLE}
+        "${CMAKE_CURRENT_LIST_DIR}/test_ct1748_c_limits.py" $<TARGET_FILE:ct1748_diag_core>)
+    add_test(NAME ct1748_c_rejections_py COMMAND ${Python3_EXECUTABLE}
+        "${CMAKE_CURRENT_LIST_DIR}/test_ct1748_c_rejections.py" $<TARGET_FILE:ct1748_diag_core>)
+    set_tests_properties(ct1748_alu_py PROPERTIES TIMEOUT 120)
+    set_tests_properties(ct1748_c_core_py ct1748_c_limits_py ct1748_c_rejections_py
+        PROPERTIES TIMEOUT 60)
+else()
+    message(STATUS "CT1748 diagnostic Python tests skipped: Python 3 not found")
+endif()
 
 add_executable(sb_dsp_firmware_tests "${SB_DSP_ROOT}/tools/test_sb_dsp_lle.c")
 target_link_libraries(sb_dsp_firmware_tests PRIVATE sb_dsp_mcu_test_core)
