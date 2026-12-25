@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-25 10:15+0000\n"
-"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
+"Last-Translator: lcpmd <141961472+lcpmd@users.noreply.github.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -1935,7 +1935,7 @@ msgid "2.5 MHz"
 msgstr ""
 
 msgid "5 MHz"
-msgstr ""
+msgstr "5 МГц"
 
 msgid "Monitor in sleep mode"
 msgstr "Монитор в спящем режиме"
@@ -2199,10 +2199,10 @@ msgid "Select an icon"
 msgstr "Выберите значок"
 
 msgid "Use a custom icon:"
-msgstr ""
+msgstr "Использовать пользовательский значок:"
 
 msgid "Could not open the icon file."
-msgstr ""
+msgstr "Не удалось открыть файл значка."
 
 msgid "C&lone…"
 msgstr "К&лонировать…"
@@ -2655,7 +2655,7 @@ msgid "%1 (Y axis)"
 msgstr "%1 (ось Y)"
 
 msgid "No devices."
-msgstr ""
+msgstr "Нет устройств."
 
 msgid "Expansion bus devices"
 msgstr ""
@@ -5398,7 +5398,7 @@ msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the 
 msgstr ""
 
 msgid "Use the legacy 8088/8086/V20/V30 cores"
-msgstr ""
+msgstr "Использовать устаревшие ядра 8088/8086/V20/V30"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr ""
@@ -5467,7 +5467,7 @@ msgid "USB controller"
 msgstr ""
 
 msgid "HID version"
-msgstr ""
+msgstr "Версия HID"
 
 msgid "Keyboard type"
 msgstr ""
