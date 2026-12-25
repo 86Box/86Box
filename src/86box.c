@@ -67,6 +67,7 @@
 #include <86box/weitek.h>
 #include <86box/bugger.h>
 #include <86box/postcard.h>
+#include <86box/virtio.h>
 #include <86box/unittester.h>
 #include <86box/softpower.h>
 #include <86box/ibm5140_power.h>
@@ -196,6 +197,8 @@ int      video_vk_device                        = 0;              /* (C) video *
 int      bugger_enabled                         = 0;              /* (C) enable ISAbugger */
 int      novell_keycard_enabled                 = 0;              /* (C) enable Novell NetWare 2.x key card emulation. */
 int      postcard_enabled                       = 0;              /* (C) enable POST card */
+int      virtio_rng_enabled                     = 0;              /* (C) enable the VirtIO entropy source */
+int      virtio_balloon_enabled                 = 0;              /* (C) enable the VirtIO memory balloon */
 int      unittester_enabled                     = 0;              /* (C) enable unit tester device */
 int      softpower_enabled                      = 0;              /* (C) enable PC Convertible-style soft power card */
 int      gameport_type[GAMEPORT_MAX]            = { 0, 0 };       /* (C) enable gameports */
@@ -2171,6 +2174,10 @@ pc_reset_hard_init(void)
         device_add(&bugger_device);
     if (postcard_enabled)
         device_add(&postcard_device);
+    if (virtio_rng_enabled)
+        device_add(&virtio_rng_device);
+    if (virtio_balloon_enabled)
+        device_add(&virtio_balloon_device);
     if (unittester_enabled)
         device_add(&unittester_device);
     if (softpower_enabled && (machines[machine].init != machine_ibm5140_init))

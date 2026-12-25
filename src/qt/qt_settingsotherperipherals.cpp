@@ -228,6 +228,8 @@ SettingsOtherPeripherals::SettingsOtherPeripherals(QWidget *parent)
 
     ui->checkBoxISABugger->setChecked(bugger_enabled > 0);
     ui->checkBoxPOSTCard->setChecked(postcard_enabled > 0);
+    ui->checkBoxVirtioRng->setChecked(virtio_rng_enabled > 0);
+    ui->checkBoxVirtioBalloon->setChecked(virtio_balloon_enabled > 0);
     ui->checkBoxUnitTester->setChecked(unittester_enabled > 0);
     ui->pushButtonConfigureUT->setEnabled(ui->checkBoxUnitTester->isChecked());
     ui->checkBoxKeyCard->setChecked(novell_keycard_enabled > 0);
@@ -347,10 +349,13 @@ SettingsOtherPeripherals::onCurrentMachineChanged(int machineId)
 
     bool machineHasIsa          = (machine_has_bus(machineId, MACHINE_BUS_ISA) > 0);
     bool machineHasIsaOrSidecar = hasIsaOrSidecarBus(machineId);
+    bool machineHasPci          = (machine_has_bus(machineId, MACHINE_BUS_PCI) > 0);
     const bool nativeSoftPower = machines[machineId].init == machine_ibm5140_init;
 
     ui->comboBoxRTC->setEnabled(machineHasIsaOrSidecar);
     ui->checkBoxISABugger->setEnabled(machineHasIsa);
+    ui->checkBoxVirtioRng->setEnabled(machineHasPci);
+    ui->checkBoxVirtioBalloon->setEnabled(machineHasPci);
     ui->checkBoxKeyCard->setEnabled(machineHasIsa);
     ui->pushButtonConfigureKeyCard->setEnabled(machineHasIsa && ui->checkBoxKeyCard->isChecked());
     ui->checkBoxSoftPower->setEnabled(machineHasIsa && !nativeSoftPower);
@@ -359,6 +364,10 @@ SettingsOtherPeripherals::onCurrentMachineChanged(int machineId)
     if (!machineHasIsa) {
         ui->checkBoxISABugger->setChecked(false);
         ui->checkBoxKeyCard->setChecked(false);
+    }
+    if (!machineHasPci) {
+        ui->checkBoxVirtioRng->setChecked(false);
+        ui->checkBoxVirtioBalloon->setChecked(false);
     }
     /* Native power hardware must not overwrite the optional card preference. */
     ui->checkBoxSoftPower->setChecked(nativeSoftPower || (machineHasIsa && softpower_card_enabled));
@@ -486,6 +495,8 @@ SettingsOtherPeripherals::changed()
     has_changed |= isartc_cfg_changed;
     has_changed |= (bugger_enabled         != (ui->checkBoxISABugger->isChecked() ? 1 : 0));
     has_changed |= (postcard_enabled       != (ui->checkBoxPOSTCard->isChecked() ? 1 : 0));
+    has_changed |= (virtio_rng_enabled     != (ui->checkBoxVirtioRng->isChecked() ? 1 : 0));
+    has_changed |= (virtio_balloon_enabled != (ui->checkBoxVirtioBalloon->isChecked() ? 1 : 0));
     has_changed |= (unittester_enabled     != (ui->checkBoxUnitTester->isChecked() ? 1 : 0));
     has_changed |= unittester_cfg_changed;
     has_changed |= (softpower_enabled      != (softpower_card_enabled ? 1 : 0));
@@ -543,6 +554,8 @@ SettingsOtherPeripherals::save(int soft)
     isartc_type            = ui->comboBoxRTC->currentData().toInt();
     bugger_enabled         = ui->checkBoxISABugger->isChecked() ? 1 : 0;
     postcard_enabled       = ui->checkBoxPOSTCard->isChecked() ? 1 : 0;
+    virtio_rng_enabled     = ui->checkBoxVirtioRng->isChecked() ? 1 : 0;
+    virtio_balloon_enabled = ui->checkBoxVirtioBalloon->isChecked() ? 1 : 0;
     unittester_enabled     = ui->checkBoxUnitTester->isChecked() ? 1 : 0;
     softpower_enabled      = softpower_card_enabled ? 1 : 0;
     novell_keycard_enabled = ui->checkBoxKeyCard->isChecked() ? 1 : 0;

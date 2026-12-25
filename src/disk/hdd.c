@@ -76,6 +76,9 @@ hdd_string_to_bus(char *str, int cdrom)
     if (!strcmp(str, "scsi"))
         return HDD_BUS_SCSI;
 
+    if (!strcmp(str, "virtio") && !cdrom)
+        return HDD_BUS_VIRTIO;
+
     if (!strcmp(str, "mitsumi") && cdrom)
         return CDROM_BUS_MITSUMI;
 
@@ -143,6 +146,11 @@ hdd_bus_to_string(int bus, int cdrom)
 
         case HDD_BUS_SCSI:
             s = "scsi";
+            break;
+
+        case HDD_BUS_VIRTIO:
+            if (!cdrom)
+                s = "virtio";
             break;
 
         case CDROM_BUS_MITSUMI:
