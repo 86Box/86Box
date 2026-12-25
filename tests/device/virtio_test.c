@@ -220,12 +220,12 @@ hdd_image_load(UNUSED(int id))
 }
 
 void
-hdd_image_close(UNUSED(uint8_t id))
+hdd_image_close(UNUSED(int id))
 {
 }
 
 int
-hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+hdd_image_read(int id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
     (void) id;
 
@@ -239,7 +239,7 @@ hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 }
 
 int
-hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+hdd_image_write(int id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
     (void) id;
 
@@ -253,7 +253,7 @@ hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 }
 
 int
-hdd_image_flush(UNUSED(uint8_t id))
+hdd_image_flush(UNUSED(int id))
 {
     disk_flushes++;
 
@@ -261,7 +261,7 @@ hdd_image_flush(UNUSED(uint8_t id))
 }
 
 uint32_t
-hdd_image_get_last_sector(UNUSED(uint8_t id))
+hdd_image_get_last_sector(UNUSED(int id))
 {
     return 2047;
 }
