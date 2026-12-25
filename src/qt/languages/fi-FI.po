@@ -1654,9 +1654,11 @@ msgstr "Laitteistoa ei tueta"
 
 msgid "Hardware in this machine profile is not supported by this current build of 86Box."
 msgstr ""
+"Käytössä oleva 86Boxin koontiversio ei tue kaikkia koneprofiilissa "
+"määritettyjä laitteita."
 
 msgid "(and %i others)"
-msgstr ""
+msgstr "(ja %i muuta)"
 
 msgid "Loading the configuration anyway will replace the machine and overwrite the existing configuration."
 msgstr ""
