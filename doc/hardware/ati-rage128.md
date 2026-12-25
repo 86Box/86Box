@@ -105,7 +105,8 @@ emulator's SVGA core, so the video BIOS POSTs and INT 10h text and
 graphics modes render. The two 32 KB halves of the window are paged
 independently from the chip's VGA page-select registers, and the chip's
 own registers reach into the VGA core only where the guide says they do.
-Extended overscan in VGA modes is not modeled.
+While CRTC_EXT_CNTL.CRTC_VGA_XOVERSCAN is set, the overscan registers
+replace the border of a VGA mode.
 
 `vid_ati_rage128_display.c` is the display block: the PLL register file
 and clocks (the reference oscillator and dividers come from the PLL
@@ -492,8 +493,10 @@ Known limits:
 - The CCE microcode RAM is not modeled; packets run as C code.
 - Setup driven by CPU writes of the 3D vertex registers is not modeled.
 - The overlay's programmable color conversion matrix is not modeled.
-- The video input port is not emulated, and extended overscan in VGA
-  modes and memory checkerboarding are not modeled.
+- The video input port is not emulated, and memory checkerboarding is
+  not modeled.
+- With extended overscan in a VGA mode with 9-dot characters, the side
+  borders are not drawn, because the guide does not give their unit.
 - The 16-bit pseudocolor texture type samples as opaque white.
 - The MAXX connector logic and raster lock are modeled from the Windows
   98 driver's use of the pads; the chip documents do not describe them.

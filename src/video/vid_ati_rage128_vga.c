@@ -437,8 +437,8 @@ rage128_vga_in(uint16_t addr, void *priv)
     }
 }
 
-void
-rage128_vga_out(uint16_t addr, uint8_t val, void *priv)
+static void
+rage128_vga_port_write(uint16_t addr, uint8_t val, void *priv)
 {
     rage128_t *dev  = (rage128_t *) priv;
     svga_t    *svga = &dev->svga;
@@ -530,4 +530,14 @@ rage128_vga_out(uint16_t addr, uint8_t val, void *priv)
             svga_out(addr, val, svga);
             return;
     }
+}
+
+/* A write to any of these ports can make the core recalculate its timings
+   or reload the border color, so a border that belongs to the OVR_*
+   registers is put back after each. */
+void
+rage128_vga_out(uint16_t addr, uint8_t val, void *priv)
+{
+    rage128_vga_port_write(addr, val, priv);
+    rage128_vga_border_apply((rage128_t *) priv);
 }

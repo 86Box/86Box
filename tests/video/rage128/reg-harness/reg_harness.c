@@ -14161,6 +14161,124 @@ vectors_dac_compare(rage128_t *dev)
     svga->y_add               = xy[1];
 }
 
+/* CRTC_EXT_CNTL bit 0, CRTC_VGA_XOVERSCAN (RRG: CRTC_EXT_CNTL, p. 3-63 /
+   PDF 81; RRG: Overscan, p. 3-79 / PDF 97): in a VGA mode the OVR_*
+   registers set the border and OVR_CLR its color. svga_recalctimings is a
+   stub here that keeps the VGA geometry the vector sets and runs the
+   device hook, so the core's own VGA border does not appear. */
+static void
+vectors_vga_xoverscan(rage128_t *dev)
+{
+    svga_t   *svga     = &dev->svga;
+    uint32_t  gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t  ext_save = rd(dev, RAGE128_CRTC_EXT_CNTL);
+    uint32_t  pal1     = svga->pallook[1];
+    uint8_t   ar11     = svga->attrregs[0x11];
+    uint8_t   attraddr = svga->attraddr;
+    int       sv[4]    = { svga->hdisp, svga->dispend, svga->dots_per_clock, svga->pan_latched };
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    svga->pallook[1]       = makecol32(0, 0, 0xa8);
+    svga->attrregs[0x11]   = 0x01;
+    svga->hdisp            = 640;
+    svga->dispend          = 480;
+    svga->dots_per_clock   = 8;
+    svga->doubling_swapped = 0;
+
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save & ~1u);
+    svga->overscan_color          = svga->pallook[1];
+    svga->monitor->mon_overscan_x = 16;
+    svga->monitor->mon_overscan_y = 16;
+    wr(dev, RAGE128_OVR_CLR, 0x00123456);
+    wr(dev, RAGE128_OVR_WID_LEFT_RIGHT, 0x00020003);
+    wr(dev, RAGE128_OVR_WID_TOP_BOTTOM, 0x0004000a);
+    check32("xovr: bit 0 clear keeps the VGA border color", svga->overscan_color, svga->pallook[1]);
+    check32("xovr: bit 0 clear keeps the VGA border width",
+            (uint32_t) svga->monitor->mon_overscan_x, 16);
+    check32("xovr: bit 0 clear leaves the border to the core", (uint32_t) svga->hoverride, 0);
+
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save | 1u);
+    check32("xovr: the color is OVR_CLR", svga->overscan_color, makecol32(0x12, 0x34, 0x56));
+    check32("xovr: sides are 2 + 3 units of 8 dots",
+            (uint32_t) svga->monitor->mon_overscan_x, 40);
+    check32("xovr: top and bottom are 4 + 10 lines",
+            (uint32_t) svga->monitor->mon_overscan_y, 14);
+    svga->pan_latched = 0;
+    svga->vsync_callback(svga);
+    check32("xovr: the left edge is 2 units", (uint32_t) svga->left_overscan, 16);
+    check32("xovr: the top edge is 4 lines", (uint32_t) svga->y_add, 4);
+    check32("xovr: the panning survives the total", (uint32_t) svga->pan_latched, 1);
+    svga->doubling_swapped = 1;
+    svga->vsync_callback(svga);
+    check32("xovr: the left edge is halved with the geometry", (uint32_t) svga->left_overscan, 8);
+    svga->doubling_swapped = 0;
+
+    /* What the core does on an ATTR11 write, then the device's part. */
+    svga->attraddr       = 0x11;
+    svga->overscan_color = svga->pallook[1];
+    rage128_vga_out(0x3c0, 0x01, dev);
+    check32("xovr: an ATTR11 write does not take the border back",
+            svga->overscan_color, makecol32(0x12, 0x34, 0x56));
+
+    svga->dots_per_clock = 16;
+    wr(dev, RAGE128_OVR_WID_LEFT_RIGHT, 0x00020003);
+    check32("xovr: a half-rate character clock gives 16-dot units",
+            (uint32_t) svga->monitor->mon_overscan_x, 80);
+    svga->dots_per_clock = 9;
+    wr(dev, RAGE128_OVR_WID_LEFT_RIGHT, 0x00020003);
+    check32("xovr: 9-dot text has only the panning margin at the sides",
+            (uint32_t) svga->monitor->mon_overscan_x, 9);
+    check32("xovr: 9-dot text keeps top and bottom",
+            (uint32_t) svga->monitor->mon_overscan_y, 14);
+    svga->dots_per_clock = 8;
+    wr(dev, RAGE128_OVR_WID_LEFT_RIGHT, 0);
+    wr(dev, RAGE128_OVR_WID_TOP_BOTTOM, 0);
+    check32("xovr: widths of 0 leave only the panning margin",
+            (uint32_t) svga->monitor->mon_overscan_x, 8);
+    check32("xovr: widths of 0 leave no top or bottom",
+            (uint32_t) svga->monitor->mon_overscan_y, 0);
+
+    /* A recalculation that changes nothing resizes nothing, though the
+       core has its own totals in the monitor state by then; and the left
+       edge and the panning in x_add are right at once, not at vsync. */
+    svga->scrollcache             = 3;
+    svga->x_add                   = svga->left_overscan - 3;
+    svga->monitor->mon_overscan_x = 17;
+    video_force_resize_set_monitor(0, svga->monitor);
+    wr(dev, RAGE128_OVR_WID_LEFT_RIGHT, 0);
+    check32("xovr: an unchanged border forces no resize",
+            (uint32_t) video_force_resize_get_monitor(svga->monitor), 0);
+    check32("xovr: the left edge is in place after a recalculation",
+            (uint32_t) svga->left_overscan, 8);
+    svga->left_overscan = 4;
+    svga->x_add         = 4 - 3;
+    rage128_vga_out(0x3c4, 0x01, dev);
+    check32("xovr: a port write puts the left edge back", (uint32_t) svga->left_overscan, 8);
+    check32("xovr: and moves the panned start with it", (uint32_t) svga->x_add, 5);
+    svga->scrollcache = 0;
+    wr(dev, RAGE128_OVR_WID_TOP_BOTTOM, 1);
+    check32("xovr: a changed border forces a resize",
+            (uint32_t) video_force_resize_get_monitor(svga->monitor), 1);
+    wr(dev, RAGE128_OVR_WID_TOP_BOTTOM, 0);
+
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save & ~1u);
+    check32("xovr: clearing bit 0 brings the ATTR11 color back",
+            svga->overscan_color, svga->pallook[1]);
+    check32("xovr: and gives the border back to the core", (uint32_t) svga->hoverride, 0);
+
+    wr(dev, RAGE128_OVR_CLR, 0);
+    svga->pallook[1]     = pal1;
+    svga->attrregs[0x11] = ar11;
+    svga->attraddr       = attraddr;
+    svga->hdisp          = sv[0];
+    svga->dispend        = sv[1];
+    svga->dots_per_clock = sv[2];
+    svga->pan_latched    = sv[3];
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    video_force_resize_set_monitor(0, svga->monitor);
+}
+
 /* ------------------------------------------------------------------ */
 /* part 1: DAC_VGA_ADR_EN decodes the palette at the  */
 /* VGA I/O DAC addresses. Clear in an extended mode, 3C6-3C9 belong to   */
@@ -16056,6 +16174,7 @@ run_agp_32mb(void)
     vectors_vga_vstatus(dev);
     vectors_crt22_latch(dev);
     vectors_dac_compare(dev);
+    vectors_vga_xoverscan(dev);
     vectors_dac_output(dev);
     vectors_dac_pmi(dev);
     vectors_dac_crc(dev);

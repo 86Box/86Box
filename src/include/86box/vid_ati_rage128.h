@@ -537,6 +537,9 @@ typedef struct rage128_t {
                           evenly between the two sides, while the
                           card programs each edge on its own, so
                           these are set again at each vsync.    */
+    /* Border totals set for a VGA mode under CRTC_VGA_XOVERSCAN, high half
+       lines and low half dots; all ones while the core owns the border. */
+    uint32_t vga_ovr_total;
     uint32_t dac_ext_cntl;
     /* Last stage, the analog DAC. While dac_const_on is set the composed
        output is replaced by dac_const_color (black for DAC_PDWN, the
@@ -2460,6 +2463,7 @@ extern int      rage128_display_reg_write(rage128_t *dev, uint32_t off, uint32_t
 extern void     rage128_display_reset(rage128_t *dev);
 extern void     rage128_recalctimings(svga_t *svga);
 extern void     rage128_dac_mask_apply(rage128_t *dev);
+extern void     rage128_vga_border_apply(rage128_t *dev);
 extern int      rage128_dac_compare(rage128_t *dev);
 extern void     rage128_palette_store(rage128_t *dev, uint8_t idx, uint8_t r, uint8_t g, uint8_t b);
 extern void     rage128_dac_power_state_written(rage128_t *dev, uint8_t old_pmcsr);
