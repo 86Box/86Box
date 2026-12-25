@@ -260,7 +260,7 @@ void     x86gpf(UNUSED(char *s), UNUSED(uint16_t error)) { cpu_state.abrt = 1; }
 void     x86illegal(void) { cpu_state.abrt = 1; }
 void     x86np(UNUSED(char *s), UNUSED(uint16_t error)) { cpu_state.abrt = 1; }
 void     x86ss(UNUSED(char *s), UNUSED(uint16_t error)) { cpu_state.abrt = 1; }
-void     x87_ferr_assert(void) { }
+void     x87_ferr_wait(void) { }
 void     x87_ferr_clear(void) { }
 void     x87_ferr_raised(UNUSED(int was_es), UNUSED(uint16_t unmasked), UNUSED(uint16_t op)) { }
 void     x87_ferr_store_done(void) { }
