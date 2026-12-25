@@ -13810,6 +13810,104 @@ vectors_palette_width(rage128_t *dev)
     wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
 }
 
+/* Lines of one frame on which 3DA bit 3 reads 1, and the first of them.
+   svga_poll is a stub here, so the line counter is stepped by hand from 0
+   to the total, the way svga_poll steps it. */
+static uint32_t
+vstatus_lines(rage128_t *dev, uint32_t *first)
+{
+    svga_t  *svga = &dev->svga;
+    uint32_t n    = 0;
+
+    *first = 0xffffffff;
+    for (svga->vc = 0; svga->vc < svga->vtotal; svga->vc++) {
+        svga->dispon = (svga->vc < svga->dispend);
+        if (rage128_vga_in(0x3da, dev) & 0x08) {
+            if (!n)
+                *first = (uint32_t) svga->vc;
+            n++;
+        }
+    }
+    svga->vc = 0;
+    return n;
+}
+
+/* VGA_VSTATUS (3DA bit 3) runs from the start of vertical sync to
+   vcount = vtotal, or to the end of vertical blank with CRTC_GEN_CNTL
+   bit 17 set (RRG: CRTC_GEN_CNTL, p. 3-62 / PDF 80). The numbers are the
+   standard 80x25 text mode: CRT06 BF, CRT07 1F, CRT10 9C, CRT12 8F,
+   CRT15 96, CRT16 B9, in the form the svga core derives from them. */
+static void
+vectors_vga_vstatus(rage128_t *dev)
+{
+    svga_t   *svga     = &dev->svga;
+    uint32_t  gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint8_t   misc     = svga->miscout;
+    uint8_t   fcr      = svga->fcr;
+    int       dispon   = svga->dispon;
+    uint32_t  vga      = gen_save & ~(RAGE128_CRTC_EXT_DISP_EN | (1u << 17));
+    uint32_t  first;
+    int       tim[5]   = { svga->vtotal, svga->dispend, svga->vsyncstart,
+                           svga->vblankend, svga->vc };
+
+    svga->miscout |= 1;
+    svga->fcr = 0;
+    wr(dev, RAGE128_CRTC_GEN_CNTL, vga);
+    svga->vtotal     = 449;
+    svga->dispend    = 400;
+    svga->vsyncstart = 413;
+    svga->vblankend  = 441;
+    check32("vstatus: 37 of 449 lines in 80x25 text", vstatus_lines(dev, &first), 37);
+    check32("vstatus: it starts on the CRT10 line", first, 412);
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, vga | (1u << 17));
+    svga->vtotal     = 449;
+    svga->dispend    = 400;
+    svga->vsyncstart = 413;
+    svga->vblankend  = 441;
+    check32("vstatus: with bit 17 it ends with vertical blank",
+            vstatus_lines(dev, &first), 30);
+    check32("vstatus: and still starts with vertical sync", first, 412);
+    svga->vblankend = 412;
+    check32("vstatus: a blank ending on the sync line gives one line",
+            vstatus_lines(dev, &first), 1);
+    svga->vblankend = 460;
+    check32("vstatus: a blank past the total ends at the total",
+            vstatus_lines(dev, &first), 37);
+    svga->vblankend = 410;
+    check32("vstatus: a blank that ended before sync leaves the total as the end",
+            vstatus_lines(dev, &first), 37);
+
+    /* GENFC_WT bit 3 ORs display enable into the status. */
+    svga->fcr = 0x08;
+    check32("vstatus: VSYNC_SEL adds the displayed lines",
+            vstatus_lines(dev, &first), 437);
+    svga->fcr = 0;
+
+    /* Extended mode: 1024x768 at 60 Hz, sync start line 771, total 806.
+       Its blank lasts to the total, so bit 17 changes nothing. */
+    for (int b17 = 0; b17 < 2; b17++) {
+        wr(dev, RAGE128_CRTC_GEN_CNTL, vga | RAGE128_CRTC_EXT_DISP_EN | ((uint32_t) b17 << 17));
+        svga->vtotal     = 806;
+        svga->dispend    = 768;
+        svga->vsyncstart = 771;
+        svga->vblankend  = 780;
+        check32("vstatus: extended mode, sync start to the total",
+                vstatus_lines(dev, &first), 35);
+        check32("vstatus: extended mode starts on the sync line", first, 771);
+    }
+
+    svga->miscout = misc;
+    svga->fcr     = fcr;
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    svga->vtotal     = tim[0];
+    svga->dispend    = tim[1];
+    svga->vsyncstart = tim[2];
+    svga->vblankend  = tim[3];
+    svga->vc         = tim[4];
+    svga->dispon     = dispon;
+}
+
 /* ------------------------------------------------------------------ */
 /* part 1: DAC_VGA_ADR_EN decodes the palette at the  */
 /* VGA I/O DAC addresses. Clear in an extended mode, 3C6-3C9 belong to   */
@@ -15702,6 +15800,7 @@ run_agp_32mb(void)
     vectors_overscan(dev);
     vectors_dac_vga_adr_en(dev);
     vectors_palette_width(dev);
+    vectors_vga_vstatus(dev);
     vectors_dac_output(dev);
     vectors_dac_pmi(dev);
     vectors_dac_crc(dev);
