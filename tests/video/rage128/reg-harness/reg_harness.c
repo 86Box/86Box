@@ -6187,7 +6187,8 @@ vectors_cce_display(rage128_t *dev)
     check32("cce display: the recalculated line is 31 character clocks",
             (uint32_t) svga->htotal, 31);
 
-    /* DAC_CNTL: the RAMDAC width goes to the svga core. */
+    /* DAC_CNTL: DAC_8BIT_EN changes the host's view of the palette only,
+       so the svga core is not told. */
     calls0 = harness_svga_ramdac_calls;
     pkt[0] = RAGE128_DAC_CNTL >> 2;
     pkt[1] = dac_save ^ RAGE128_DAC_8BIT_EN;
@@ -6196,8 +6197,8 @@ vectors_cce_display(rage128_t *dev)
     check32("cce display: a packet write of DAC_CNTL lands",
             rd(dev, RAGE128_DAC_CNTL) & RAGE128_DAC_8BIT_EN,
             (dac_save ^ RAGE128_DAC_8BIT_EN) & RAGE128_DAC_8BIT_EN);
-    check32("cce display: the RAMDAC width is set on the CPU thread by the next register read",
-            (uint32_t) (harness_svga_ramdac_calls - calls0), 1);
+    check32("cce display: a DAC_8BIT_EN change leaves the svga core's RAMDAC alone",
+            (uint32_t) (harness_svga_ramdac_calls - calls0), 0);
 
     /* MANUAL_SNAPSHOT_NOW from a packet: the capture is taken on the CPU
        thread, at the raster position set here. */
@@ -13703,6 +13704,112 @@ vectors_overscan(rage128_t *dev)
     video_force_resize_set_monitor(0, svga->monitor);
 }
 
+/* What the svga core does with a write to port 3C7 or 3C8 (its svga_out
+   is a stub here): select the entry and restart at red. */
+static void
+dac_port_index(rage128_t *dev, uint16_t port, uint8_t idx)
+{
+    dev->svga.dac_pos    = 0;
+    dev->svga.dac_status = port & 0x03;
+    dev->svga.dac_addr   = (idx + (port & 0x01)) & 0xff;
+}
+
+static void
+dac_port_write(rage128_t *dev, uint8_t idx, uint8_t r, uint8_t g, uint8_t b)
+{
+    dac_port_index(dev, 0x3c8, idx);
+    rage128_vga_out(0x3c9, r, dev);
+    rage128_vga_out(0x3c9, g, dev);
+    rage128_vga_out(0x3c9, b, dev);
+}
+
+static uint32_t
+dac_port_read(rage128_t *dev, uint8_t idx)
+{
+    uint32_t v;
+
+    dac_port_index(dev, 0x3c7, idx);
+    v = (uint32_t) rage128_vga_in(0x3c9, dev) << 16;
+    v |= (uint32_t) rage128_vga_in(0x3c9, dev) << 8;
+    return v | rage128_vga_in(0x3c9, dev);
+}
+
+static uint32_t
+dac_mmio_read(rage128_t *dev, uint8_t idx)
+{
+    wr(dev, RAGE128_PALETTE_INDEX, (uint32_t) idx << 16);
+    return rd(dev, RAGE128_PALETTE_DATA);
+}
+
+/* The palette RAM is 8 bits per gun. With DAC_8BIT_EN clear, port 3C9
+   and PALETTE_DATA both shift writes left by 2 and reads right by 2
+   (RRG: DAC_CNTL, p. 3-124 / PDF 142), so the two ports agree and a
+   width change alters no stored entry and no displayed color. */
+static void
+vectors_palette_width(rage128_t *dev)
+{
+    svga_t   *svga     = &dev->svga;
+    uint32_t  gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t  dac_save = rd(dev, RAGE128_DAC_CNTL);
+    uint32_t  six      = dac_save & ~RAGE128_DAC_8BIT_EN;
+    uint32_t  eight    = dac_save | RAGE128_DAC_8BIT_EN;
+    uint32_t  p0       = dac_mmio_read(dev, 0);
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    wr(dev, RAGE128_DAC_CNTL, six);
+    dac_port_write(dev, 0x40, 0x3f, 0x20, 0x01);
+    check32("palette: a 6-bit 3C9 entry reads back unchanged at 6 bits",
+            dac_port_read(dev, 0x40), 0x3f2001);
+    check32("palette: PALETTE_DATA reads the 3C9 entry in the same 6-bit units",
+            dac_mmio_read(dev, 0x40), 0x3f2001);
+    check32("palette: a 6-bit 3C9 entry is displayed shifted left by 2",
+            svga->pallook[0x40], makecol32(0xfc, 0x80, 0x04));
+    wr(dev, RAGE128_DAC_CNTL, eight);
+    check32("palette: the 6-bit 3C9 entry reads FC 80 04 at 8 bits",
+            dac_port_read(dev, 0x40), 0xfc8004);
+    check32("palette: a width change leaves the displayed color",
+            svga->pallook[0x40], makecol32(0xfc, 0x80, 0x04));
+    check32("palette: PALETTE_DATA reads FC 80 04 at 8 bits",
+            dac_mmio_read(dev, 0x40), 0xfc8004);
+
+    /* 8-bit writes keep every bit; a 6-bit read gives the high six. */
+    dac_port_write(dev, 0x41, 0xff, 0x81, 0x03);
+    check32("palette: an 8-bit 3C9 entry keeps all bits",
+            dac_port_read(dev, 0x41), 0xff8103);
+    wr(dev, RAGE128_DAC_CNTL, six);
+    check32("palette: a 6-bit read of it gives the high six bits",
+            dac_port_read(dev, 0x41), 0x3f2000);
+
+    /* The other direction, and bits 7:6 of a 6-bit write are dropped. */
+    wr(dev, RAGE128_PALETTE_INDEX, 0x42);
+    wr(dev, RAGE128_PALETTE_DATA, 0x003f2a15);
+    check32("palette: 3C9 reads a PALETTE_DATA entry in the same units",
+            dac_port_read(dev, 0x42), 0x3f2a15);
+    dac_port_write(dev, 0x43, 0xc1, 0x80, 0x7f);
+    check32("palette: a 6-bit write drops bits 7:6",
+            dac_port_read(dev, 0x43), 0x01003f);
+
+    /* Both ports step to the next entry, and wrap after the last. */
+    dac_port_write(dev, 0xff, 1, 2, 3);
+    rage128_vga_out(0x3c9, 4, dev);
+    rage128_vga_out(0x3c9, 5, dev);
+    rage128_vga_out(0x3c9, 6, dev);
+    check32("palette: 3C9 writes step past entry FF to entry 0",
+            dac_port_read(dev, 0x00), 0x040506);
+    dac_port_index(dev, 0x3c7, 0xff);
+    for (int i = 0; i < 3; i++)
+        rage128_vga_in(0x3c9, dev);
+    check32("palette: 3C9 reads step past entry FF to entry 0",
+            rage128_vga_in(0x3c9, dev), 0x04);
+    dev->svga.dac_pos = 0;
+
+    wr(dev, RAGE128_DAC_CNTL, eight);
+    wr(dev, RAGE128_PALETTE_INDEX, 0);
+    wr(dev, RAGE128_PALETTE_DATA, (dac_save & RAGE128_DAC_8BIT_EN) ? p0 : (p0 << 2));
+    wr(dev, RAGE128_DAC_CNTL, dac_save);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+}
+
 /* ------------------------------------------------------------------ */
 /* part 1: DAC_VGA_ADR_EN decodes the palette at the  */
 /* VGA I/O DAC addresses. Clear in an extended mode, 3C6-3C9 belong to   */
@@ -13731,8 +13838,9 @@ vectors_dac_vga_adr_en(rage128_t *dev)
     check32("dac: gated 3C6 read is undriven",
             rage128_vga_in(0x3c6, dev), 0xff);
     dev->lut_dirty = 0;
-    rage128_vga_out(0x3c8, 0x10, dev);
-    rage128_vga_out(0x3c9, 0x3f, dev);
+    dac_port_index(dev, 0x3c8, 0x10);
+    for (int i = 0; i < 3; i++)
+        rage128_vga_out(0x3c9, 0x3f, dev);
     check32("dac: gated palette write never reaches the DAC",
             (uint32_t) dev->lut_dirty, 0);
     /* One port past the end of the range stays on its own decode. */
@@ -13755,7 +13863,9 @@ vectors_dac_vga_adr_en(rage128_t *dev)
     check32("dac: DAC_VGA_ADR_EN restores the 3C6 read",
             rage128_vga_in(0x3c6, dev), 0x12);
     dev->lut_dirty = 0;
-    rage128_vga_out(0x3c9, 0x3f, dev);
+    dac_port_index(dev, 0x3c8, 0x10);
+    for (int i = 0; i < 3; i++)
+        rage128_vga_out(0x3c9, 0x3f, dev);
     check_true("dac: ungated palette write reaches the DAC",
                dev->lut_dirty != 0);
 
@@ -15591,6 +15701,7 @@ run_agp_32mb(void)
     vectors_4bpp_ext(dev);
     vectors_overscan(dev);
     vectors_dac_vga_adr_en(dev);
+    vectors_palette_width(dev);
     vectors_dac_output(dev);
     vectors_dac_pmi(dev);
     vectors_dac_crc(dev);

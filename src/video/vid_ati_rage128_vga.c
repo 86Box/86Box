@@ -286,6 +286,84 @@ rage128_dac_io_gated(const rage128_t *dev, uint16_t addr)
         && !(dev->dac_cntl & RAGE128_DAC_VGA_ADR_EN);
 }
 
+/* Port 3C9 read: red, green, blue of the entry 3C7 selected, then the
+   next entry. The core's dac_addr runs one entry ahead in read mode, as
+   its 3C7 write sets it. The palette RAM holds 8 bits per gun, and with
+   DAC_8BIT_EN clear a read returns the 6 high ones (RRG: DAC_CNTL,
+   p. 3-124 / PDF 142). */
+static uint8_t
+rage128_dac_data_read(rage128_t *dev)
+{
+    svga_t *svga = &dev->svga;
+    uint8_t idx  = (uint8_t) (svga->dac_addr - 1);
+    uint8_t ret;
+
+    switch (svga->dac_pos) {
+        case 0:
+            ret = svga->vgapal[idx].r;
+            svga->dac_pos++;
+            break;
+        case 1:
+            ret = svga->vgapal[idx].g;
+            svga->dac_pos++;
+            break;
+        default:
+            ret            = svga->vgapal[idx].b;
+            svga->dac_pos  = 0;
+            svga->dac_addr = (svga->dac_addr + 1) & 0xff;
+            break;
+    }
+    return (dev->dac_cntl & RAGE128_DAC_8BIT_EN) ? ret : (ret >> 2);
+}
+
+/* Port 3C9 write: red and green wait in the core's latches, and blue
+   stores the entry and moves to the next one. rage128_palette_store
+   applies the 6-bit shift. */
+static void
+rage128_dac_data_write(rage128_t *dev, uint8_t val)
+{
+    svga_t *svga = &dev->svga;
+
+    switch (svga->dac_pos) {
+        case 0:
+            svga->dac_r = val;
+            svga->dac_pos++;
+            break;
+        case 1:
+            svga->dac_g = val;
+            svga->dac_pos++;
+            break;
+        default:
+            svga->dac_b = val;
+            rage128_palette_store(dev, (uint8_t) svga->dac_addr, svga->dac_r,
+                                  svga->dac_g, svga->dac_b);
+            svga->dac_pos  = 0;
+            svga->dac_addr = (svga->dac_addr + 1) & 0xff;
+            break;
+    }
+}
+
+/* Port 3C2 read, Input Status 0: SENSE_SWITCH [4] is the monitor sense
+   and CRT_INTR [7] the pending vertical interrupt (RRG: GENS0, p. 3-17 /
+   PDF 35). The sense is the svga core's test, which compares palette
+   entry 0 with levels given in 6-bit units; the palette RAM here holds 8
+   bits, so the entry is shifted down first. */
+static uint8_t
+rage128_input_status0(const rage128_t *dev)
+{
+    const svga_t *svga = &dev->svga;
+    const int     r    = svga->vgapal[0].r >> 2;
+    const int     g    = svga->vgapal[0].g >> 2;
+    const int     b    = svga->vgapal[0].b >> 2;
+    uint8_t       ret  = 0x10;
+
+    if (((r + g + b) >= 0x4e) || (r >= 0x26) || (g >= 0x26) || (b >= 0x26))
+        ret = 0;
+    if (svga->vert_int)
+        ret |= 0x80;
+    return ret;
+}
+
 uint8_t
 rage128_vga_in(uint16_t addr, void *priv)
 {
@@ -299,11 +377,15 @@ rage128_vga_in(uint16_t addr, void *priv)
         return 0xff;
 
     switch (addr) {
+        case 0x3c2:
+            return rage128_input_status0(dev);
         case 0x3c6:
             /* svga->dac_mask is the effective mask, which the extended
                display path forces fully open (rage128_dac_mask_apply);
                3C6 must still read back what software programmed. */
             return dev->dac_mask_prog;
+        case 0x3c9:
+            return rage128_dac_data_read(dev);
         case 0x3d4:
             return svga->crtcreg;
         case 0x3d5:
@@ -340,13 +422,7 @@ rage128_vga_out(uint16_t addr, uint8_t val, void *priv)
             rage128_dac_mask_apply(dev);
             return;
         case 0x3c9:
-            /* A legacy DAC data write changes the svga core's palette
-               lookup inside svga_out: drop the renderer's cached palette
-               (lut_dirty) and the conversion worker's frame (conv_stale),
-               both rebuilt from the new entries. */
-            dev->lut_dirty = 1;
-            atomic_store(&dev->conv_stale, 1);
-            svga_out(addr, val, svga);
+            rage128_dac_data_write(dev, val);
             return;
         case 0x3cf:
             /* Graphics controller register 6 moves or resizes the legacy

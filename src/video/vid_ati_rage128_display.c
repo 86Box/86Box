@@ -535,20 +535,9 @@ rage128_dac_off(uint32_t dac_cntl, uint8_t pmcsr)
 }
 
 /* Display work that a packet on the CCE thread asks for and the CPU
-   thread runs: the timing recalculation, the RAMDAC width, and a manual
-   snapshot. */
+   thread runs: the timing recalculation and a manual snapshot. */
 #define RAGE128_DISP_DEFER_RECALC   (1u << 0)
-#define RAGE128_DISP_DEFER_RAMDAC   (1u << 1)
-#define RAGE128_DISP_DEFER_SNAPSHOT (1u << 2)
-
-/* DAC_CNTL.DAC_8BIT_EN selects the RAMDAC width, 8 or 6 bits per gun
-   (RRG: DAC_CNTL, p. 3-124 / PDF 142). CPU thread only. */
-static void
-rage128_ramdac_apply(rage128_t *dev)
-{
-    svga_set_ramdac_type(&dev->svga,
-                         (dev->dac_cntl & RAGE128_DAC_8BIT_EN) ? RAMDAC_8BIT : RAMDAC_6BIT);
-}
+#define RAGE128_DISP_DEFER_SNAPSHOT (1u << 1)
 
 static void
 rage128_pll_write(rage128_t *dev, uint32_t val, uint32_t mask)
@@ -639,16 +628,45 @@ rage128_pll_write(rage128_t *dev, uint32_t val, uint32_t mask)
 /* ------------------------------------------------------------------ */
 /* Palette through PALETTE_INDEX and PALETTE_DATA, one 24-bit entry per
    dword (RRG: PALETTE_INDEX, p. 3-199 / PDF 217; RRG: PALETTE_DATA,
-   p. 3-200 / PDF 218). The legacy byte path at ports 3C6-3C9 stays in
-   the svga core. Both reach the same palette RAM, the core's vgapal
-   and pallook tables.                                                  */
+   p. 3-200 / PDF 218), and the store both palette ports share.          */
 /* ------------------------------------------------------------------ */
+
+/* Store one palette entry. The palette RAM is always 8 bits per gun.
+   DAC_8BIT_EN changes only the host's view of it: when it is clear, a
+   write through DAC_DATA (port 3C9) or PALETTE_DATA shifts its 6 bits
+   left by 2, and a read shifts the stored 8 bits right by 2 (RRG:
+   DAC_CNTL, p. 3-124 / PDF 142). The core's vgapal holds the RAM and
+   pallook the same colors for the renderers, so a change of DAC_8BIT_EN
+   changes neither an entry nor the picture. The core's own RAMDAC width
+   stays unused, because its 6-bit form keeps raw 6-bit values in vgapal
+   and spreads them over 0-255 for display, which this DAC does not do:
+   its brightest 6-bit level is FCh. */
+void
+rage128_palette_store(rage128_t *dev, uint8_t idx, uint8_t r, uint8_t g, uint8_t b)
+{
+    svga_t *svga = &dev->svga;
+
+    if (!(dev->dac_cntl & RAGE128_DAC_8BIT_EN)) {
+        r = (r & 0x3f) << 2;
+        g = (g & 0x3f) << 2;
+        b = (b & 0x3f) << 2;
+    }
+    svga->vgapal[idx].r = r;
+    svga->vgapal[idx].g = g;
+    svga->vgapal[idx].b = b;
+    svga->pallook[idx]  = makecol32(r, g, b);
+    /* The renderer's cached palette (lut_dirty) and the conversion
+       worker's frame (conv_stale) are rebuilt from the new entry. */
+    svga->fullchange = svga->monitor->mon_changeframecount;
+    dev->lut_dirty   = 1;
+    atomic_store(&dev->conv_stale, 1);
+}
+
 static void
 rage128_palette_data_write(rage128_t *dev, uint32_t val, uint32_t mask)
 {
     svga_t  *svga = &dev->svga;
     int      idx  = dev->palette_index & 0xff;
-    uint8_t  r, g, b;
     uint32_t cur, merged;
 
     /* Build the current entry as the register would read it, so a write
@@ -662,23 +680,8 @@ rage128_palette_data_write(rage128_t *dev, uint32_t val, uint32_t mask)
             | ((uint32_t) (svga->vgapal[idx].r >> 2) << 16);
     merged = (cur & ~mask) | (val & mask);
 
-    b = merged & 0xff;
-    g = (merged >> 8) & 0xff;
-    r = (merged >> 16) & 0xff;
-    if (!(dev->dac_cntl & RAGE128_DAC_8BIT_EN)) {
-        /* With DAC_8BIT_EN clear, a write shifts each 6-bit value left by
-           2 into the palette RAM (RRG: DAC_CNTL, p. 3-124 / PDF 142). */
-        b = (b & 0x3f) << 2;
-        g = (g & 0x3f) << 2;
-        r = (r & 0x3f) << 2;
-    }
-    svga->vgapal[idx].r = r;
-    svga->vgapal[idx].g = g;
-    svga->vgapal[idx].b = b;
-    svga->pallook[idx]  = makecol32(r, g, b);
-    svga->fullchange    = svga->monitor->mon_changeframecount;
-    dev->lut_dirty      = 1;
-    atomic_store(&dev->conv_stale, 1);
+    rage128_palette_store(dev, (uint8_t) idx, (merged >> 16) & 0xff,
+                          (merged >> 8) & 0xff, merged & 0xff);
 
     /* PALETTE_W_INDEX advances by one on each write (RRG: PALETTE_INDEX,
        p. 3-199 / PDF 217). */
@@ -2317,8 +2320,6 @@ rage128_display_sync(rage128_t *dev)
     d = atomic_exchange(&dev->disp_defer, 0);
     if (d & RAGE128_DISP_DEFER_RECALC)
         rage128_recalctimings_apply(dev);
-    if (d & RAGE128_DISP_DEFER_RAMDAC)
-        rage128_ramdac_apply(dev);
     if (d & RAGE128_DISP_DEFER_SNAPSHOT)
         rage128_snapshot_take(dev);
 }
@@ -3030,12 +3031,6 @@ rage128_display_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t m
                                                     | ((val >> 24) & m));
                     rage128_dac_mask_apply(dev);
                 }
-                /* The RAMDAC width is svga core state, set on the CPU
-                   thread only (see the timing recalculation). */
-                if (rage128_on_cce_thread)
-                    atomic_fetch_or(&dev->disp_defer, RAGE128_DISP_DEFER_RAMDAC);
-                else
-                    rage128_ramdac_apply(dev);
                 return 1;
             }
         case RAGE128_CRTC_STATUS:
