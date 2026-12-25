@@ -12903,6 +12903,9 @@ s3_init(const device_t *info)
             svga->ramdac    = device_add(&sc11483_ramdac_device);
             s3->ramdac_type = SC1148X;
             if (s3->card_type == S3_ORCHID_86C911) {
+                /* The board's monitor switches: its BIOS reads them in CR37 bits 5-6 and offers
+                   1280x960 with types 0 and 1 only. */
+                svga->crtc[0x37] = 1 | (4 << 5);
                 svga->clock_gen = device_add(&ch9204_device);
                 svga->getclock  = ch9204_getclock;
             } else {
