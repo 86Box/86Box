@@ -1139,6 +1139,16 @@ mystique_recalctimings(svga_t *svga)
     }
 
     svga->fb_only       = svga->packed_chain4;
+
+    /* svga->fast is only recomputed on graphics controller writes (svga_out),
+       but the extended mode switch above changes packed_chain4 and fb_only,
+       which it depends on. If the VBIOS sets up the graphics controller before
+       enabling the MGA mode, the flag stays stale and every banked dword write
+       takes the slow byte-by-byte path. */
+    svga->fast = (svga->gdcreg[8] == 0xff && !(svga->gdcreg[3] & 0x18) && !svga->gdcreg[1]) &&
+                 ((svga->chain4 && (svga->packed_chain4 || svga->force_old_addr)) || svga->fb_only) &&
+                 !(svga->adv_flags & FLAG_ADDR_BY8);
+
     svga->disable_blink = (svga->bpp > 4);
     video_force_resize_set_monitor(1, svga->monitor);
 #if 0

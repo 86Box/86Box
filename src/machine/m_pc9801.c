@@ -3,16 +3,15 @@
  *
  * This file carries the per-machine configuration tables, the public device
  * descriptors and the machine entry points. The shared motherboard
- * implementation lives in m_pc98.c.
+ * initialization lives in m_pc98.c.
  */
 #include <stdint.h>
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/chipset.h>
 #include <86box/m_pc98.h>
+#include <86box/nec_pc98.h>
 #include <86box/machine.h>
-#include <86box/pci.h>
-#include <86box/pic.h>
 #include <86box/pc98_log.h>
 #include <86box/pc98_rom.h>
 #include <86box/vid_pc98.h>
@@ -144,7 +143,7 @@ static const device_t pc9801vx_motherboard_device = {
     .close         = pc98_mb_close,
     .reset         = pc98_mb_reset,
     .available     = NULL,
-    .speed_changed = pc98_mb_speed_changed,
+    .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = NULL
 };
@@ -157,10 +156,15 @@ machine_pc9801vx_init(const machine_t *model)
     if (bios_only)
         return 1;
 
+    /* The chipset's ROM windows go below the video and onboard IDE mappings. */
+    nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9801vx_chipset_device);
+    if (!chipset)
+        return 0;
     void *video = device_add(model->vid_device);
     if (!video)
         return 0;
-    device_add_params(&pc9801vx_motherboard_device, video);
+    nec_pc98_attach_video(chipset, video);
+    device_add_params(&pc9801vx_motherboard_device, chipset);
     if (model->ide_device)
         device_add(model->ide_device);
     if ((sound_card_current[0] == SOUND_INTERNAL) && (machine_get_snd_device(machine) != NULL))
@@ -222,7 +226,7 @@ static const device_t pc9801da_motherboard_device = {
     .close         = pc98_mb_close,
     .reset         = pc98_mb_reset,
     .available     = NULL,
-    .speed_changed = pc98_mb_speed_changed,
+    .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = NULL
 };
@@ -235,10 +239,15 @@ machine_pc9801da_init(const machine_t *model)
     if (bios_only)
         return 1;
 
+    /* The chipset's ROM windows go below the video and onboard IDE mappings. */
+    nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9801da_chipset_device);
+    if (!chipset)
+        return 0;
     void *video = device_add(model->vid_device);
     if (!video)
         return 0;
-    void *motherboard = device_add_params(&pc9801da_motherboard_device, video);
+    nec_pc98_attach_video(chipset, video);
+    void *motherboard = device_add_params(&pc9801da_motherboard_device, chipset);
     if (model->ide_device)
         device_add(model->ide_device);
 
@@ -308,7 +317,7 @@ static const device_t pc9801bx4_motherboard_device = {
     .close         = pc98_mb_close,
     .reset         = pc98_mb_reset,
     .available     = NULL,
-    .speed_changed = pc98_mb_speed_changed,
+    .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = NULL
 };
@@ -316,7 +325,6 @@ static const device_t pc9801bx4_motherboard_device = {
 int
 machine_pc9801bx4_init(const machine_t *model)
 {
-    pc98_board_variant = PC98_VARIANT_BX4;
     if (!bios_only)
         pclog("[PC98] BX4: running supplied BX4 firmware; PMC is not "
               "implemented; onboard IDE uses the Ap2 model\n");
@@ -325,22 +333,15 @@ machine_pc9801bx4_init(const machine_t *model)
     if (bios_only)
         return 1;
 
-    /* Internal PCI bus (no slots): mechanism #1 at CF8h/CFCh for the bank-0
-     * PCI BIOS, with the host bridge and the onboard GD5430 as its only
-     * devices.  It must exist before the video device adds the GD5430.  The
-     * device numbers are not known; the PCI BIOS scans every one. */
-    pci_init(PCI_CONFIG_TYPE_1 | PCI_NO_IRQ_STEERING);
-    /* pci_init() marks the PIC as PCI-attached, which rejects ICW1 values with
-     * bits 7-5 set; the PC-98 BIOS's PIC programming predates that rule. */
-    pic_set_pci_flag(0);
-    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
-    pci_register_slot(0x0a, PCI_CARD_VIDEO, 1, 2, 3, 4);
-    device_add(&nec_bx4_pci_device);
-
+    /* The chipset's ROM windows go below the video and onboard IDE mappings. */
+    nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9801bx4_chipset_device);
+    if (!chipset)
+        return 0;
     void *video = device_add(model->vid_device);
     if (!video)
         return 0;
-    device_add_params(&pc9801bx4_motherboard_device, video);
+    nec_pc98_attach_video(chipset, video);
+    device_add_params(&pc9801bx4_motherboard_device, chipset);
     device_add(&pc9801bx4_cache_device);
     if (model->ide_device)
         device_add(model->ide_device);
@@ -350,12 +351,12 @@ machine_pc9801bx4_init(const machine_t *model)
     return 1;
 }
 
-/* PC-9821Xe10: the BX4's firmware (the same eight flash banks) on a board
- * without a PCI bus or onboard GD5430, an Am486DX4 that resets with the DX2
- * signature 0432h, the 063Dh strap that makes the ITF call it a DX4, and a
- * 2nd CCU.  Measured on a real machine by the MiSTer PC-9821 core
- * (github.com/doublej472/MiSTer_PC9821, docs/user/hardware.md,
- * docs/pc9821-port-status.md, docs/probes/PORTS.TXT). */
+/* PC-9821Xe10: the BX4's board and firmware (the same eight flash banks) with
+ * an Am486DX4 that resets with the DX2 signature 0432h, the 063Dh strap that
+ * makes the ITF call it a DX4, and a 2nd CCU.  Measured on a real machine by
+ * the MiSTer PC-9821 core (github.com/doublej472/MiSTer_PC9821,
+ * docs/user/hardware.md, docs/dev/pc9821-port-status.md,
+ * docs/probes/PORTS.TXT). */
 const device_t pc9821xe10_device = {
     .name          = "NEC PC-9821Xe10",
     .internal_name = "pc9821xe10",
@@ -379,25 +380,13 @@ static const device_t pc9821xe10_motherboard_device = {
     .close         = pc98_mb_close,
     .reset         = pc98_mb_reset,
     .available     = NULL,
-    .speed_changed = pc98_mb_speed_changed,
+    .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = NULL
 };
 
-/* Whether COM slot port (0-based) has a serial port behind it on PC-98
- * machine m: COM1 is the built-in 8251, COM2 and COM3 the two channels of a
- * PC-9861K board, and COM4 the PC-9821Xe10's 2nd CCU (m_pc98.c), which no
- * other board has.  The Ports settings grey out the rest. */
-int
-machine_pc98_com_available(int m, int port)
-{
-    if ((port >= 0) && (port < 3))
-        return 1;
-    return (port == 3) && (machines[m].init == machine_pc9821xe10_init);
-}
-
 /* Whether PC-98 machine m has a keyboard with host-driven NUM, CAPS and
- * KANA LEDs: only the 486 boards answer the 9Dh LED command (m_pc98.c). */
+ * KANA LEDs: only the 486 boards answer the 9Dh LED command (keyboard_pc98x1.c). */
 int
 machine_pc98_has_kbd_leds(int m)
 {
@@ -406,7 +395,7 @@ machine_pc98_has_kbd_leds(int m)
 }
 
 /* Whether PC-98 machine m keeps its DIP switches in software, set in a setup
- * menu that the firmware enters when HELP is held at power-on (m_pc98.c). */
+ * menu that the firmware enters when HELP is held at power-on (pc98_board.c). */
 int
 machine_pc98_has_setup_menu(int m)
 {
@@ -416,21 +405,23 @@ machine_pc98_has_setup_menu(int m)
 int
 machine_pc9821xe10_init(const machine_t *model)
 {
-    pc98_board_variant = PC98_VARIANT_XE10;
     if (!bios_only)
         pclog("[PC98] Xe10: running supplied Xe10 firmware; PMC is not "
               "implemented\n");
-    if (!pc9801_video_firmware_available_for_model(PC98_MODEL_BX4))
+    if (!pc9801_video_firmware_available_for_model(PC98_MODEL_XE10))
         return 0;
     if (bios_only)
         return 1;
 
-    /* No PCI bus: 0CF8h-0CFFh float, and the BIOS then takes its non-PCI IDE
-     * path (the MiSTer core removed a host bridge for that reason). */
+    /* The chipset's ROM windows go below the video and onboard IDE mappings. */
+    nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9821xe10_chipset_device);
+    if (!chipset)
+        return 0;
     void *video = device_add(model->vid_device);
     if (!video)
         return 0;
-    device_add_params(&pc9821xe10_motherboard_device, video);
+    nec_pc98_attach_video(chipset, video);
+    device_add_params(&pc9821xe10_motherboard_device, chipset);
     device_add(&pc9801bx4_cache_device);
     if (model->ide_device)
         device_add(model->ide_device);

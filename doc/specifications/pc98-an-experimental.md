@@ -2,10 +2,10 @@
 
 The `pc9821an` profile runs NEC's PC-9821An firmware from the user's supplied
 ROM banks. It is an experimental development target, not complete emulation
-of the machine. In 86Box the An is a member of the A-Mate board family
-(`PC98_MODEL_AP2`) with its own board variant (`PC98_VARIANT_AN`), which its
-machine init selects before the board is built: it shares the PC-9821Ap2's
-board model and differs where the An's firmware or hardware is known to.
+of the machine. In 86Box the An has its own ID (`PC98_MODEL_AN`) and shares
+the PC-9821Ap2's hardware features (`pc98_features()` in `pc98_rom.h`), plus
+the DRAM decoding of the BX4 and Xe10. It differs further where its firmware
+or hardware is known to.
 
 This document records everything found about the An while bringing it up,
 including what is not modelled and why. Where a statement is an inference
@@ -206,7 +206,7 @@ matter for emulation.
 | | |
 |---|---|
 | Machine | `pc9821an`, "[C-BUS] NEC PC-9821An", `MACHINE_TYPE_SOCKET5`, 4-128 MiB in 4 MiB steps |
-| Board | Ap2 model (`PC98_MODEL_AP2`, `PC98_VARIANT_AN`), own motherboard, video and cache devices |
+| Board | `PC98_MODEL_AN` (the Ap2's features plus DRAM decoding), own motherboard, video and cache devices |
 | ROM files | `roms/machines/pc9821an/PC98BANK0-7.BIN` (getitf98 V3.26 writes them as `BANK0-7.BIN`; rename them), each exactly 32,768 bytes; all eight required, no fallback to Ap2 firmware |
 | NVR files | `pc9821an.sdip`, `pc9821an_sram.nvr`, `pc9821an_memsw.nvr` |
 | CPUs | Pentium (P54C) 90, 120 and 150, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90, PR120 and PR150, Cyrix 6x86 PR150+; re-clocked to 60 MHz: Pentium 200, WinChip 2A 233, Cyrix MII PR300, AMD K6-2 333/66 (`cpu_is_eligible()`, `machine_pc98_cpu_board_speed()`) |
@@ -328,17 +328,38 @@ With the supplied banks, on the P90 and the WinChip 2 240:
 * The PC-9821Ap2 and PC-9801BX4 still reach their boot prompts, the BX4 with
   the same counts (16 MiB `640KB +14336KB`, 64 MiB `640KB + 63488KB`).
 
+## Printer port
+
+The An has the 36-pin IEEE 1284 port at 0140h-014Eh with ECP mode
+(UNDOCUMENTED 9801/9821, `io_prn.txt`), and its BIOS drives it from bank 6.
+The ITF announces it in 0:0458h bit 1 and 0:05B3h bit 7 (4:34E3), from which
+Windows 98 installs "36pin Parallel Interface" (`*nEC1401`); with the ports
+missing it reports Code 24. The Ap2's ITF does the same (`itf.rom` 1825h).
+The registers are described in pc98-bx4-experimental.md.
+
+## RS-232C FIFO
+
+The An has the 16-byte FIFOs at 0130h-0138h, as an early one. UNDOCUMENTED
+9801/9821 (`io_rs.txt`) gives them to the An "except some lots", and its
+co-author Terumasa Kodaka wrote in PC Watch (1997-09-26,
+<https://pc.watch.impress.co.jp/docs/article/970926/98now5.htm>) that they can
+be used on early lots and apparently not on later ones. No reading from a real
+An is known: 0136h bit 6 alternates between reads if the FIFOs are there. The
+ITF's writes to 0138h prove nothing, because the Ap2's ITF makes them too.
+013Ah (V-FAST) came later, with the Xa10.
+
 ## Not modelled
 
-* **0138h, 0434h, 0435h, 0436h, 063Fh, 0535h.** Their functions on the An are
+* **0434h, 0435h, 0436h, 063Fh, 0535h.** Their functions on the An are
   unknown, so they are left undecoded: writes go nowhere and reads return
   FFh. The firmware only ever reads 0435h, 0436h and 063Fh to modify and
   write them back (every reference in all eight banks); none is compared
   against an expected value. Undecoded, 063Fh reads bit 7 set, so the ITF
   always takes its extra 043Dh check after the L2 test, which passes. On the
-  BX4, 0138h and 0434h are the extended RS-232C FIFO control and clock/detach
-  registers and 0435h is IDE HDD presence; that the An programs the first two
-  suggests the same faster serial hardware (inference, not modelled).
+  BX4, 0434h is the extended RS-232C clock/detach register and 0435h is IDE
+  HDD presence. The An's ITF writes 40h to 0434h where the BX4's writes 00h,
+  and `io_rs.txt` gives bit 6 the opposite sense on the two, so the BX4's
+  register must not be reused for the An.
 * **The i82497 and its L2** beyond the 043Dh test latch: no cache timing.
 * **CPU clock.** 045Fh keeps the value the ITF writes and lengthens `OUT 5Fh`
   accordingly; it does not change the emulated CPU speed, and the ITF reports

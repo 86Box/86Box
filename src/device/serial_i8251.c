@@ -68,6 +68,7 @@ typedef struct i8251_t {
     int rx_ready;
     int txrdy;
     int txe;
+    int tx_shifting; /* the shift register holds a character */
 
     int pe; /* error flags, cleared by the ER command bit */
     int oe;
@@ -315,6 +316,7 @@ i8251_reset_state(i8251_t *dev)
     dev->rx_ready    = 0;
     dev->txrdy       = 1;
     dev->txe         = 1;
+    dev->tx_shifting = 0;
     dev->cts         = 1;
     dev->pe          = 0;
     dev->oe          = 0;
@@ -327,13 +329,38 @@ i8251_reset_state(i8251_t *dev)
     i8251_publish(dev, old_rx_ready, old_txrdy, old_txe);
 }
 
+/* The byte moves to the shift register, so the buffer is free again.  A status
+   callback may refill it at once, so the byte goes out first. */
+static void
+i8251_tx_shift(i8251_t *dev)
+{
+    int old_txrdy = dev->txrdy;
+
+    dev->tx_shifting = 1;
+    dev->txrdy       = 1;
+    if ((dev->ep.be != NULL) && (dev->ep.be->write_byte != NULL))
+        dev->ep.be->write_byte(dev->ep.be->priv, dev->tx_data);
+
+    i8251_update_irq(dev);
+    i8251_publish(dev, dev->rx_ready, old_txrdy, dev->txe);
+}
+
 static void
 i8251_tx_done(void *priv)
 {
     i8251_t *dev = (i8251_t *) priv;
     int      old_txe = dev->txe;
 
-    dev->txe = 1;
+    if (!dev->txrdy) {
+        /* Another byte is waiting, and follows without a gap. */
+        timer_advance_u64(&dev->tx_done_timer,
+                          (uint64_t) ((double) i8251_char_bits(dev) * i8251_bit_period(dev) * TIMER_USEC));
+        i8251_tx_shift(dev);
+        return;
+    }
+
+    dev->tx_shifting = 0;
+    dev->txe         = 1;
     i8251_update_irq(dev);
     i8251_publish(dev, dev->rx_ready, dev->txrdy, old_txe);
 }
@@ -341,35 +368,40 @@ i8251_tx_done(void *priv)
 static void
 i8251_tx_start(void *priv)
 {
-    i8251_t *dev = (i8251_t *) priv;
-    int      old_txrdy = dev->txrdy;
+    i8251_t *dev  = (i8251_t *) priv;
     int      bits = i8251_char_bits(dev) - 1;
-
-    /* The byte has moved to the shift register, so the buffer is free again. */
-    dev->txrdy = 1;
-    i8251_update_irq(dev);
-    i8251_publish(dev, dev->rx_ready, old_txrdy, dev->txe);
-
-    if ((dev->ep.be != NULL) && (dev->ep.be->write_byte != NULL))
-        dev->ep.be->write_byte(dev->ep.be->priv, dev->tx_data);
 
     if (bits < 1)
         bits = 1;
     timer_set_delay_u64(&dev->tx_done_timer,
                         (uint64_t) ((double) bits * i8251_bit_period(dev) * TIMER_USEC));
+    i8251_tx_shift(dev);
 }
+
+/* The backend is polled once per bit, as the 16550 does, and after a character
+   once the line could have carried the next one.  With nothing to read from, or
+   the receiver off, once per ms is enough; the limits keep odd clock settings
+   from flooding the timers or stopping the poll. */
+#define I8251_RX_PERIOD_IDLE 1000.0
+#define I8251_RX_PERIOD_MIN  8.0
+#define I8251_RX_PERIOD_MAX  1000000.0
 
 static void
 i8251_rx_poll(void *priv)
 {
-    i8251_t *dev = (i8251_t *) priv;
+    i8251_t *dev    = (i8251_t *) priv;
+    double   period = I8251_RX_PERIOD_IDLE;
 
-    if (!dev->rx_ready && (dev->command & 0x04) && (dev->ep.be != NULL) && (dev->ep.be->read_byte != NULL)) {
-        int byte = dev->ep.be->read_byte(dev->ep.be->priv);
+    if ((dev->command & 0x04) && (dev->ep.be != NULL) && (dev->ep.be->read_byte != NULL)) {
+        int byte = dev->rx_ready ? -1 : dev->ep.be->read_byte(dev->ep.be->priv);
+
+        if (i8251_bit_period(dev) < period)
+            period = i8251_bit_period(dev);
 
         if (byte >= 0) {
             int old_rx_ready = dev->rx_ready;
 
+            period        = i8251_bit_period(dev) * (double) i8251_char_bits(dev);
             dev->rx_data  = (uint8_t) byte;
             dev->rx_ready = 1;
             i8251_update_irq(dev);
@@ -377,7 +409,11 @@ i8251_rx_poll(void *priv)
         }
     }
 
-    timer_advance_u64(&dev->rx_timer, 1000 * TIMER_USEC);
+    if (period < I8251_RX_PERIOD_MIN)
+        period = I8251_RX_PERIOD_MIN;
+    else if (period > I8251_RX_PERIOD_MAX)
+        period = I8251_RX_PERIOD_MAX;
+    timer_advance_u64(&dev->rx_timer, (uint64_t) (period * (double) TIMER_USEC));
 }
 
 /* Compose the status byte; no side effects, also used by i8251_get_status(). */
@@ -461,7 +497,9 @@ i8251_write_ctl(void *priv, int control, uint8_t val)
         dev->tx_data = val;
         i8251_update_irq(dev);
         i8251_publish(dev, dev->rx_ready, old_txrdy, old_txe);
-        timer_set_delay_u64(&dev->tx_timer, (uint64_t) (i8251_bit_period(dev) * TIMER_USEC));
+        /* While a character is being sent, tx_done takes this one. */
+        if (!dev->tx_shifting)
+            timer_set_delay_u64(&dev->tx_timer, (uint64_t) (i8251_bit_period(dev) * TIMER_USEC));
         return;
     }
 
@@ -594,6 +632,14 @@ i8251_set_clock(void *priv, double hz)
 
     dev->clock = hz;
     i8251_update_backend(dev);
+}
+
+double
+i8251_get_char_period(void *priv)
+{
+    const i8251_t *dev = (const i8251_t *) priv;
+
+    return i8251_bit_period(dev) * (double) i8251_char_bits(dev);
 }
 
 void

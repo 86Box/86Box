@@ -8449,6 +8449,8 @@ static int g_v34_fb_to_n = 0;                  /* fall-back in flight, 0 = none 
 static int g_v34_b1_up_n = 0;                  /* B1 says this rate, 0 = none */
 static int64_t g_v34_bundle_reneg_ms = 0;      /* last bundle-loss 11.6 */
 
+static bool g_v34_ff_allowed = true;           /* me_set_v34_fall_forward() */
+
 static int me_v34_ff_param(const char *name, int fallback)
 {
     return parse_env_int(name, fallback);
@@ -8462,7 +8464,7 @@ static bool me_v34_ff_enabled(void)
         cached = me_v34_ff_param("ME_V34_FALL_FORWARD", 1) ? 1 : 0;
     /* A peer that let one of our 11.6s run into the 11.6.2 timeout gets no
        more of them this call: each one would cost a retrain. */
-    return cached && me_v34_reneg_enabled() && !g_v34_peer_ignores_reneg;
+    return cached && g_v34_ff_allowed && me_v34_reneg_enabled() && !g_v34_peer_ignores_reneg;
 }
 
 static float me_v34_ff_margin_db(void)
@@ -26119,6 +26121,13 @@ void me_set_v8_ci(bool enabled)
 {
     pthread_mutex_lock(&g_state_mtx);
     g_v8_send_ci = enabled;
+    pthread_mutex_unlock(&g_state_mtx);
+}
+
+void me_set_v34_fall_forward(bool enabled)
+{
+    pthread_mutex_lock(&g_state_mtx);
+    g_v34_ff_allowed = enabled;
     pthread_mutex_unlock(&g_state_mtx);
 }
 

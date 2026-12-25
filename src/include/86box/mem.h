@@ -381,6 +381,25 @@ mem_page_lookup(uint32_t page)
 extern uint32_t get_phys_virt;
 extern uint32_t get_phys_phys;
 
+/* Called from any thread after a change to something the ARM64 block link
+   routine reads about the block it links to (codegen_link.h). */
+#if defined(USE_DYNAREC) && !defined(USE_GDBSTUB) && (defined(__aarch64__) || defined(_M_ARM64))
+extern void     codegen_link_epoch_move(void);
+extern void     codegen_link_epoch_wrap(void);
+extern uint32_t codegen_link_epoch[2];
+
+/* The same where only the CPU thread comes. */
+static __inline void
+codegen_link_epoch_move_cpu(void)
+{
+    if (!++codegen_link_epoch[0])
+        codegen_link_epoch_wrap();
+}
+#else
+#    define codegen_link_epoch_move()     ((void) 0)
+#    define codegen_link_epoch_move_cpu() ((void) 0)
+#endif
+
 extern int shadowbios;
 extern int shadowbios_write;
 extern int readlnum;

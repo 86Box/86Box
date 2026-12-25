@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-21 11:34+0000\n"
+"PO-Revision-Date: 2026-12-25 02:36+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -1358,10 +1358,8 @@ msgstr "PCMCIA"
 msgid "PC Card bridge:"
 msgstr "PC 卡桥接器:"
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
-msgstr ""
-"兼容 Intel 82365SL 的双插槽 PC 卡 (PCMCIA) 控制器，常见于笔记本电脑和 PC 卡转接卡。\n"
-"DOS 的 Card Services 和 Socket Services、Windows 95/98 以及 Linux 均可识别此控制器。"
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
+msgstr "兼容 Intel 82365SL 的双插槽 PC 卡控制器，常见于笔记本电脑和 PC 卡转接卡。"
 
 msgid "Network:"
 msgstr "网络:"
@@ -2014,18 +2012,18 @@ msgstr "已关机"
 
 msgid "%n running"
 msgid_plural "%n running"
-msgstr[0] "%n 正在运行"
+msgstr[0] "%n 台正在运行"
 
 msgid "%n paused"
 msgid_plural "%n paused"
-msgstr[0] "%n 已暂停"
+msgstr[0] "%n 台已暂停"
 
 msgid "%n waiting"
 msgid_plural "%n waiting"
-msgstr[0] "%n 等待中"
+msgstr[0] "%n 台等待中"
 
 msgid "%1 total"
-msgstr "%1 总计"
+msgstr "共 %1 台"
 
 msgid "VMs: %1"
 msgstr "虚拟机: %1"

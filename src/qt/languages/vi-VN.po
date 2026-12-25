@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-22 06:55+0000\n"
+"PO-Revision-Date: 2026-12-24 07:11+0000\n"
 "Last-Translator: nguyen <barnacl437@disroot.org>\n"
 "Language-Team: Vietnamese <https://weblate.86box.net/projects/86box/86box/"
 "vi/>\n"
@@ -590,6 +590,8 @@ msgstr "Đồng vi xử lý Weitek WTL 3167/4167"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
 msgstr ""
+"Đồng vi xử lý dấu phẩy động được ánh xạ bộ nhớ ở C0000000h cho các phần mềm "
+"386/486 có tương thích."
 
 msgid "Internal"
 msgstr "Tích hợp"
@@ -601,7 +603,7 @@ msgid "MB"
 msgstr "MB"
 
 msgid "GB"
-msgstr ""
+msgstr "GB"
 
 msgid "%1 MB"
 msgstr "%1 MB"
@@ -801,64 +803,66 @@ msgstr ""
 "hiệu hình)."
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "Tần số (MHz)"
 
 msgid "Program"
-msgstr ""
+msgstr "Chương trình"
 
 msgid "Stereo"
-msgstr ""
+msgstr "Âm thanh nổi"
 
 msgid "Stereo Sound Module"
-msgstr ""
+msgstr "Module âm thanh nổi"
 
 msgid "&Add"
-msgstr ""
+msgstr "&Thêm"
 
 msgid "Audio file"
-msgstr ""
+msgstr "Tập tin âm thanh"
 
 msgid "Audio and video files"
-msgstr ""
+msgstr "Tập tin âm thanh và video"
 
 msgid "Network stream"
-msgstr ""
+msgstr "Luồng phát mạng"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "Âm thanh đầu vào tín hiệu hình"
 
 msgid "Test tone"
-msgstr ""
+msgstr "Tiếng thử"
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "Tập tin âm thanh hoặc video"
 
 msgid "Stream URL (http://, https://, rtp://…)"
-msgstr ""
+msgstr "URL luồng phát (http://, https://, rtp://…)"
 
 msgid "Audio of the video input set in the display settings"
 msgstr "Âm thanh của đầu vào tín hiệu hình được cài đặt trong cài đặt hiển thị"
 
 msgid "Tone frequency in Hz (1000 if empty)"
-msgstr ""
+msgstr "Tần số tiếng bằng Hz (để trống giá trị bằng 1000)"
 
 msgid "Select audio file"
-msgstr ""
+msgstr "Chọn tập tin âm thanh"
 
 msgid "Two stations are on %1 MHz. Give each station its own frequency."
-msgstr ""
+msgstr "Hai đài phát đều đang trên tần số %1 MHz. Hãy cho mỗi đài tần số riêng."
 
 msgid "The station on %1 MHz has no file or stream to play."
-msgstr ""
+msgstr "Đài phát trên %1 MHz không có tập tin hoặc luồng phát nào đang chạy."
 
 msgid "FM radio stations:"
-msgstr ""
+msgstr "Đài phát thanh FM:"
 
 msgid "FM Radio…"
-msgstr ""
+msgstr "Phát thanh FM…"
 
 msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
 msgstr ""
+"Đài phát thanh FM ảo được các bộ dò FM giả lập thu lại,\n"
+" như bộ dò của 3dfx Voodoo3 3500 TV (NTSC)."
 
 msgid "Internal LPT ECP DMA:"
 msgstr "LPT ECP DMA nội bộ:"
@@ -946,16 +950,14 @@ msgstr ""
 msgid "DSP Version"
 msgstr "Phiên bản DSP"
 
-#, fuzzy
 msgid "&Add new…"
 msgstr "Tạ&o mới…"
 
-#, fuzzy
 msgid "Add &existing…"
 msgstr "&Có sẵn…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "&Thêm…"
 
 msgid "&Remove"
 msgstr "Loạ&i bỏ"
@@ -1365,7 +1367,7 @@ msgstr ""
 msgid "PC Card bridge:"
 msgstr ""
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
 
 msgid "Network:"

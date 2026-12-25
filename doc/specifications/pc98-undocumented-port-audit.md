@@ -59,8 +59,9 @@ All ports listed in the audit for PC-9801VX, PC-9801DA, PC-9821Ap2, PC-9801BX4, 
 | Port | Function | Machines | State |
 |------|----------|----------|-------|
 | 0034h | Signal-change interrupts | BX4, Xe10 | Implemented (R/W bits 7,5–3 + live CD/DSR/CTS readback and edge-triggered IRQ 4) |
-| 0130h–013Ah | 16-byte FIFO mode, 115200 bps "V-FAST" divider | BX4, Xe10 | Implemented (`0130h` RX/TX, `0132h` LSR, `0134h` MSR+delta, `0136h` IIR with bit-6 FIFO-ID toggle, `0138h` FCR, `013Ah` V-FAST divider) |
-| 0434h | Extended RS-232C control (clock ÷4 / ×4, port detach) | BX4, Xe10 | Implemented (bit 6 scales 8251 baud clock ×4, bit 0 detaches `0030h`/`0032h`/`0034h`/`0130h–013Ah` and withdraws IRQ 4) |
+| 0130h–0138h | 16-byte FIFO mode | An, BX4, Xe10 | Implemented (16-byte receive and transmit FIFOs, `0130h` RX/TX, `0132h` LSR, `0134h` MSR+delta, `0136h` IIR with bit-6 FIFO-ID toggle, `0138h` FCR; the trigger level in FCR bits 7–6 and the modem interrupt enable in bit 4 are read out of Windows 98's `ser8251f.vxd`) |
+| 013Ah | 115200 bps "V-FAST" divider | BX4, Xe10 | Implemented |
+| 0434h | Extended RS-232C control (clock ÷4 / ×4, port detach) | BX4, Xe10 | Implemented (bit 6 scales 8251 baud clock ×4, bit 0 detaches `0030h`/`0032h`/`0034h`/`0130h–013Ah` and withdraws IRQ 4; unused bits read 1) |
 
 ### Calendar
 

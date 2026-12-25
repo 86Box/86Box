@@ -75,6 +75,7 @@ protected:
     QWidget *parentWidget { nullptr };
 
     double pixelRatio = 1.0;
+    bool   unscaled   = false;
 
     std::vector<std::atomic_flag> buf_usage;
 };

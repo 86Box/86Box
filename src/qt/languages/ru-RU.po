@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 04:47+0000\n"
-"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
+"PO-Revision-Date: 2026-12-24 05:56+0000\n"
+"Last-Translator: lcpmd <sandstormtt@icloud.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -9,7 +9,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: ru_RU\n"
 "X-Source-Language: en_US\n"
 
@@ -478,10 +478,10 @@ msgid "Mount &folder…"
 msgstr "Смонтировать &папку…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Смонтировать папку (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Смонтировать папку (только &UDF)…"
 
 msgid "Preferences"
 msgstr "Параметры"
@@ -799,13 +799,13 @@ msgid "Program"
 msgstr ""
 
 msgid "Stereo"
-msgstr ""
+msgstr "Стерео"
 
 msgid "Stereo Sound Module"
 msgstr ""
 
 msgid "&Add"
-msgstr ""
+msgstr "&Добавить"
 
 msgid "Audio file"
 msgstr ""
@@ -947,7 +947,7 @@ msgid "Add &existing…"
 msgstr "&Выбрать…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "&Добавить…"
 
 msgid "&Remove"
 msgstr "&Удалить"
@@ -971,10 +971,10 @@ msgid "Onboard %1"
 msgstr ""
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Встроенный контроллер"
 
 msgid "No controller"
-msgstr ""
+msgstr "Нет контроллера"
 
 msgid "Size"
 msgstr "Размер"
@@ -1357,7 +1357,7 @@ msgstr "PCMCIA"
 msgid "PC Card bridge:"
 msgstr ""
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
 
 msgid "Network:"
@@ -4169,9 +4169,8 @@ msgstr "И&звлечь %1"
 msgid "&Unmute"
 msgstr "В&ключить звук"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "Softfloat FPU"
+msgstr "Точная 80-битная арифметика FPU (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Стандартный] RAM-диск (макс. скорость)"
@@ -5708,7 +5707,7 @@ msgid "Tape type:"
 msgstr ""
 
 msgid "FFmpeg executable:"
-msgstr ""
+msgstr "Исполняемый файл FFmpeg:"
 
 msgid "Leave blank to find FFmpeg on the system PATH."
 msgstr ""
@@ -6710,7 +6709,7 @@ msgid "Hardware Monitor"
 msgstr ""
 
 msgid "Generic"
-msgstr ""
+msgstr "Стандартный"
 
 msgid "RS-MIDI Sound Module"
 msgstr ""

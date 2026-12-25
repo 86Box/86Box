@@ -95,6 +95,7 @@ enum modem_telnet_side_t {
 #define MODEM_NUMBER_BUFFER_SIZE  128
 #define MODEM_LOCAL_DIAL_CONNECT_DELAY_MS 100
 #define MODEM_CALLBACK_MAX_RINGS 10 /* the server gives up if a callback is not answered */
+#define MODEM_CALLBACK_HANGUP_MS 5000 /* for the guest to hang up before a callback */
 #define MODEM_PHONEBOOK_SIZE 256
 #define MODEM_REGS 100
 #define MODEM_DATA_FIFO_SIZE 0x40000

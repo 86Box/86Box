@@ -21,6 +21,8 @@
 
 extern "C" {
 #include <86box/86box.h>
+#include <86box/ini.h>
+#include <86box/config.h>
 #include <86box/timer.h>
 #include <86box/device.h>
 #include <86box/machine.h>
@@ -106,11 +108,31 @@ SettingsPorts::SettingsPorts(QWidget *parent)
             checkBox->setChecked(lpt_ports[i].enabled > 0);
     }
 
+    /* Follow the selected machine's defaults in the new VM dialog until
+       the user picks a board (including None) or toggles a port. */
+    if (config_get_string("Machine", "machine", nullptr) ||
+        config_get_string("Ports (COM & LPT)", "serial_board", nullptr))
+        preferredSerialBoard = serial_board_type;
+    else
+        comPortsUsingDefaults = (1 << SERIAL_MAX_UI) - 1;
+    connect(ui->comboBoxSerialBoard, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
+        preferredSerialBoard = ui->comboBoxSerialBoard->currentData().toInt();
+    });
+
     for (int i = 0; i < SERIAL_MAX_UI; i++) {
         scCom[i]                  = new SettingsCompleter(findChild<QComboBox *>(QString("comboBoxCom%1").arg(i + 1)), nullptr);
         com_device_cfg_changed[i] = 0;
+        if (com_ports[i].enabled)
+            requestedComPorts |= 1 << i;
         if (auto *checkBox = findChild<QCheckBox *>(QString("checkBoxSerial%1").arg(i + 1)))
-            checkBox->setChecked(com_ports[i].enabled > 0);
+            connect(checkBox, &QCheckBox::toggled, this, [this, i](bool checked) {
+                comPortsUsingDefaults &= ~(1 << i);
+                if (checked)
+                    requestedComPorts |= 1 << i;
+                else
+                    requestedComPorts &= ~(1 << i);
+                updateComPortControls(i);
+            });
     }
 
     onCurrentMachineChanged(machine);
@@ -184,19 +206,13 @@ SettingsPorts::updateComPortControls(int i)
     if (!checkBox || !comboBox)
         return;
 
-    const bool enabled = checkBox->isChecked();
-    const bool pc98    = machine_has_bus(machineId, MACHINE_PC98);
-    /* On a PC-98, COM1 is the native 8251 at 30h/32h, COM2/COM3 are the
-     * two channels of the PC-9861K board selected with the Serial Board
-     * option, and COM4 is the PC-9821Xe10's 2nd CCU. */
-    bool available = !pc98 || machine_pc98_com_available(machineId, i);
-    if (pc98 && ((i == 1) || (i == 2))) {
-        const QVariant boardData = ui->comboBoxSerialBoard->currentData();
-        const int      board     = boardData.isValid() ? boardData.toInt() : 0;
+    const int  board     = ui->comboBoxSerialBoard->currentData().toInt();
+    const bool available = serial_board_get_ports(machineId, board) & (1 << i);
+    const bool enabled   = requestedComPorts & (1 << i);
 
-        available = (board > 0) && (board < serial_board_get_ndev()) &&
-                    (serial_board_get_device(board) == &pc9861k_device);
-    }
+    /* Keep the user's choice when switching to a board without this port. */
+    const QSignalBlocker blocker(checkBox);
+    checkBox->setChecked(available && enabled);
     checkBox->setEnabled(available);
     comboBox->setEnabled(available && enabled && comboBox->model()->rowCount() > 1
                          && !port_used_by_network_or_mouse(false, i));
@@ -239,9 +255,7 @@ SettingsPorts::changed()
     }
 
     for (int i = 0; i < SERIAL_MAX_UI; i++) {
-        auto *checkBox = findChild<QCheckBox *>(QString("checkBoxSerial%1").arg(i + 1));
-        if (checkBox != NULL)
-            has_changed |= (com_ports[i].enabled != (checkBox->isChecked() ? 1 : 0));
+        has_changed |= (com_ports[i].enabled != ((requestedComPorts >> i) & 1));
 
         int device_changed = com_device_cfg_changed[i];
     	auto *comboBox = findChild<QComboBox *>(QString("comboBoxCom%1").arg(i + 1));
@@ -280,11 +294,9 @@ SettingsPorts::save(int soft)
 
     for (int i = 0; i < SERIAL_MAX_UI; i++) {
         auto *cbox     = findChild<QComboBox *>(QString("comboBoxCom%1").arg(i + 1));
-        auto *checkBox = findChild<QCheckBox *>(QString("checkBoxSerial%1").arg(i + 1));
         if (cbox != NULL)
             com_ports[i].device = cbox->currentData().toInt();
-        if (checkBox != NULL)
-            com_ports[i].enabled = checkBox->isChecked() ? 1 : 0;
+        com_ports[i].enabled = (requestedComPorts >> i) & 1;
     }
 
     if (soft)
@@ -361,15 +373,17 @@ SettingsPorts::onCurrentMachineChanged(int machineId)
     ui->comboBoxLptECPDMA->setCurrentIndex(selectedRow);
     ui->comboBoxLptECPDMA->setEnabled(has_jumpers && lptEcpDmaModel->rowCount() > 1);
 
-    auto *serialBoardModel   = ui->comboBoxSerialBoard->model();
-    auto  removeRowsBoard    = serialBoardModel->rowCount();
-    const QVariant currentBoard = ui->comboBoxSerialBoard->currentData();
-    const int preferredBoard = currentBoard.isValid() ? currentBoard.toInt() : serial_board_type;
+    requestedComPorts = (requestedComPorts & ~comPortsUsingDefaults) |
+                        (serial_default_ports(machineId) & comPortsUsingDefaults);
+    auto     *serialBoardModel = ui->comboBoxSerialBoard->model();
+    const int removeRowsBoard  = serialBoardModel->rowCount();
+    const int preferredBoard   = (preferredSerialBoard < 0) ? serial_board_get_default(machineId, requestedComPorts)
+                                                           : preferredSerialBoard;
     selectedRow = 0;
 
     Models::Batch serialBoardRows(serialBoardModel);
     for (const auto &board : Models::Devices(serial_board_get_device, serial_board_get_internal_name, nullptr, 0)) {
-        if (device_is_valid(board.dev, machineId) == 0)
+        if (!serial_board_is_valid(machineId, board.id))
             continue;
 
         int row = serialBoardRows.add(board.name, board.id);
@@ -538,7 +552,11 @@ SettingsPorts::on_pushButtonConfigureSerialBoard_clicked()
     if (device == NULL)
         return;
 
-    serial_board_cfg_changed = DeviceConfig::ConfigureDevice(device);
+    if (DeviceConfig::ConfigureDevice(device)) {
+        serial_board_cfg_changed = 1;
+        for (int i = 0; i < SERIAL_MAX_UI; i++)
+            updateComPortControls(i);
+    }
 }
 
 void
@@ -797,36 +815,4 @@ SettingsPorts::on_pushButtonConfigureCom4_clicked()
     auto *device    = char_get_device(comDevice);
 
     com_device_cfg_changed[3] = DeviceConfig::ConfigureDevice(device, 4);
-}
-
-void
-SettingsPorts::on_checkBoxSerial1_stateChanged(int state)
-{
-    (void) state;
-    updateComPortControls(0);
-    on_comboBoxCom1_currentIndexChanged(0);
-}
-
-void
-SettingsPorts::on_checkBoxSerial2_stateChanged(int state)
-{
-    (void) state;
-    updateComPortControls(1);
-    on_comboBoxCom2_currentIndexChanged(0);
-}
-
-void
-SettingsPorts::on_checkBoxSerial3_stateChanged(int state)
-{
-    (void) state;
-    updateComPortControls(2);
-    on_comboBoxCom3_currentIndexChanged(0);
-}
-
-void
-SettingsPorts::on_checkBoxSerial4_stateChanged(int state)
-{
-    (void) state;
-    updateComPortControls(3);
-    on_comboBoxCom4_currentIndexChanged(0);
 }

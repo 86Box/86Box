@@ -20,67 +20,10 @@
 
 #include <QAbstractListModel>
 #include <QApplication>
+#include <QComboBox>
 #include <QFontMetrics>
 #include <QIcon>
 #include <QLayout>
-
-PagedDialogStack::PagedDialogStack(QWidget *parent)
-    : QStackedWidget(parent)
-{
-    connect(this, &QStackedWidget::currentChanged, this, [this]() { updateGeometry(); });
-}
-
-void
-PagedDialogStack::setFitCurrentPage(bool enabled)
-{
-    fitCurrentPage = enabled;
-    updateGeometry();
-}
-
-QSize
-PagedDialogStack::sizeHint() const
-{
-    const QWidget *page = currentWidget();
-    if (!fitCurrentPage || page == nullptr)
-        return QStackedWidget::sizeHint();
-
-    const QMargins margins = contentsMargins();
-    return page->sizeHint() + QSize(margins.left() + margins.right(), margins.top() + margins.bottom());
-}
-
-QSize
-PagedDialogStack::minimumSizeHint() const
-{
-    const QWidget *page = currentWidget();
-    if (!fitCurrentPage || page == nullptr)
-        return QStackedWidget::minimumSizeHint();
-
-    const QMargins margins = contentsMargins();
-    return page->minimumSizeHint().expandedTo(page->minimumSize()) +
-           QSize(margins.left() + margins.right(), margins.top() + margins.bottom());
-}
-
-bool
-PagedDialogStack::hasHeightForWidth() const
-{
-    if (!fitCurrentPage)
-        return QStackedWidget::hasHeightForWidth();
-
-    return currentWidget() != nullptr && currentWidget()->hasHeightForWidth();
-}
-
-int
-PagedDialogStack::heightForWidth(int width) const
-{
-    const QWidget *page = currentWidget();
-    if (!fitCurrentPage)
-        return QStackedWidget::heightForWidth(width);
-    if (page == nullptr || !page->hasHeightForWidth())
-        return -1;
-
-    const QMargins margins = contentsMargins();
-    return page->heightForWidth(qMax(0, width - margins.left() - margins.right())) + margins.top() + margins.bottom();
-}
 
 class PageListModel : public QAbstractListModel {
 public:
@@ -160,12 +103,6 @@ PagedDialog::pageStack() const
 }
 
 void
-PagedDialog::setFitCurrentPage(bool enabled)
-{
-    ui->stackedWidget->setFitCurrentPage(enabled);
-}
-
-void
 PagedDialog::showFirstPage()
 {
     showPage(0);
@@ -183,13 +120,40 @@ PagedDialog::aboutToShowPage(int index)
     (void) index;
 }
 
-/* Take the initial size on the first show, when the pages are in place,
-   using the stack's sizing policy and the text of the language in use. */
+/* Hidden pages do not report a change of size, and a combo box takes the
+   width of its items only when first shown. Bring all of it up to date, from
+   the innermost widgets out. */
+void
+PagedDialog::updatePageSizes()
+{
+    for (auto *box : ui->stackedWidget->findChildren<QComboBox *>()) {
+        if (box->sizeAdjustPolicy() == QComboBox::AdjustToContentsOnFirstShow) {
+            box->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+            box->setSizeAdjustPolicy(QComboBox::AdjustToContentsOnFirstShow);
+        }
+    }
+
+    const auto widgets = findChildren<QWidget *>();
+    for (auto it = widgets.crbegin(); it != widgets.crend(); ++it) {
+        if ((*it)->layout() != nullptr) {
+            (*it)->layout()->invalidate();
+            (*it)->layout()->activate();
+        }
+        (*it)->updateGeometry();
+    }
+    layout()->invalidate();
+    layout()->activate();
+}
+
+/* The size is taken once, on the first show, when the pages are in place:
+   the page stack needs as much room as its largest page, so the dialog fits
+   all of them, with the text of the language in use. */
 void
 PagedDialog::showEvent(QShowEvent *event)
 {
     if (!sized) {
-        resize(minimumSizeHint().expandedTo(defaultSize));
+        updatePageSizes();
+        setFixedSize(minimumSizeHint().expandedTo(defaultSize));
         sized = true;
     }
     QDialog::showEvent(event);
@@ -212,5 +176,5 @@ PagedDialog::growToFitPages()
     }
     layout()->invalidate();
     layout()->activate();
-    resize(size().expandedTo(minimumSizeHint()));
+    setFixedSize(size().expandedTo(minimumSizeHint()));
 }

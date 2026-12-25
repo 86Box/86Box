@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-20 11:47+0000\n"
+"PO-Revision-Date: 2026-12-23 07:22+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -1266,16 +1266,22 @@ msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr "IPv4 en ARP ontvangen als 802.3 LLC/SNAP-frames"
 
 msgid "Subnet:"
-msgstr ""
+msgstr "Subnet:"
 
 msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
 msgstr ""
+"Aangepast /24-subnet voor deze SLiRP-adapter. Geef hier alleen de eerste "
+"drie octetten op. Laat leeg om de standaardinstelling te gebruiken."
 
 msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
 msgstr ""
+"De prefixen voor loopback (127.0.0.0/8), klasse D/E (224.0.0.0/3) en dit "
+"netwerk (0.0.0.0/24) zijn niet toegestaan."
 
 msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
 msgstr ""
+"Deze prefix valt buiten de privéadresbereiken (10.0.0.0/8, 172.16.0.0/12, "
+"192.168.0.0/16).  Internettoegang werkt mogelijk niet goed."
 
 msgid "Ports (COM & LPT)"
 msgstr "Poorten (COM & LPT)"
@@ -1379,12 +1385,8 @@ msgstr "PCMCIA"
 msgid "PC Card bridge:"
 msgstr "PC Card-brug:"
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
-"Een Intel 82365SL-compatibele PC Card-controller (PCMCIA) met twee sleuven, "
-"zoals aangetroffen in laptops en op PC Card-adapterkaarten.\n"
-"DOS Card and Socket Services, Windows 95/98 en Linux herkennen deze "
-"controller."
 
 msgid "Network:"
 msgstr "Netwerk:"
@@ -5496,10 +5498,10 @@ msgid "Telephone Tone Region"
 msgstr "Telefoontoonregio"
 
 msgid "Automatic (system language)"
-msgstr ""
+msgstr "Automatisch (systeemtaal)"
 
 msgid "Automatic (emulator language)"
-msgstr ""
+msgstr "Automatisch (emulatortaal)"
 
 msgid "North America"
 msgstr "Noord America"
@@ -5511,40 +5513,40 @@ msgid "Continental Europe"
 msgstr "Continentaal Europa"
 
 msgid "Italy"
-msgstr ""
+msgstr "Italië"
 
 msgid "Greece / former Yugoslavia"
-msgstr ""
+msgstr "Griekenland / voormalig Joegoslavië"
 
 msgid "Czech Republic / Slovakia"
-msgstr ""
+msgstr "Tsjechië / Slowakije"
 
 msgid "Nordic / Latin America"
-msgstr ""
+msgstr "Scandinavië / Latijns-Amerika"
 
 msgid "France / francophone Africa"
-msgstr ""
+msgstr "Frankrijk / Franstalig Afrika"
 
 msgid "Russia / CIS"
-msgstr ""
+msgstr "Rusland / GOS"
 
 msgid "China"
-msgstr ""
+msgstr "China"
 
 msgid "Hong Kong"
-msgstr ""
+msgstr "Hong Kong"
 
 msgid "Korea"
-msgstr ""
+msgstr "Korea"
 
 msgid "Australia / Southeast Asia"
-msgstr ""
+msgstr "Australië / Zuidoost-Azië"
 
 msgid "New Zealand / Pacific"
-msgstr ""
+msgstr "Nieuw Zeeland / Stille Oceaan"
 
 msgid "Southern Africa / India"
-msgstr ""
+msgstr "Zuidelijk Afrika / India"
 
 msgid "Japan"
 msgstr "Japan"
@@ -7236,10 +7238,10 @@ msgstr ""
 "De bovenliggende schijfkopie van deze schijfkopie kan niet worden gelezen."
 
 msgid "SB IRQ"
-msgstr ""
+msgstr "SB IRQ"
 
 msgid "SCSI address"
-msgstr ""
+msgstr "SCSI-adres"
 
 msgid "SCSI IRQ"
-msgstr ""
+msgstr "SCSI-IRQ"

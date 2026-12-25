@@ -154,7 +154,6 @@ typedef struct cs423x_t {
     uint8_t  eeprom_data[2048];
     uint8_t  ram_data[65536];
     uint8_t  ram_dl : 2;
-    uint8_t  opl_wss : 1;
     char    *nvr_path;
 
     uint8_t                 pnp_enable : 1;
@@ -185,6 +184,19 @@ cs423x_nvram(cs423x_t *dev, uint8_t save)
     } else {
         cs423x_log("CS423x: EEPROM data %s failed\n", save ? "save" : "load");
     }
+}
+
+static void
+cs423x_codec_reset(cs423x_t *dev)
+{
+    ad1848_init(&dev->ad1848, dev->ad1848_type);
+    ad1848_set_cd_audio_channel(&dev->ad1848, AD1848_AUX2);
+
+    /* The FM comes in muted: the external OPL3 on the LINE input (I18/I19
+       reset to 88h), the CS4236B-38B's internal FM through X6/X7 (reset to
+       80h). The CS4235's FM follows the hardware configuration instead. */
+    if (dev->type < CRYSTAL_CS4235)
+        dev->ad1848.fm_vol_l = dev->ad1848.fm_vol_r = 0;
 }
 
 static uint8_t
@@ -297,10 +309,8 @@ cs423x_write(uint16_t addr, uint8_t val, void *priv)
             }
             switch (dev->regs[3] & 0x0f) {
                 case 0: /* WSS Master Control */
-                    if ((dev->type < CRYSTAL_CS4235) && (val & 0x80)) {
-                        ad1848_init(&dev->ad1848, dev->ad1848_type);
-                        ad1848_set_cd_audio_channel(&dev->ad1848, AD1848_AUX2);
-                    }
+                    if ((dev->type < CRYSTAL_CS4235) && (val & 0x80))
+                        cs423x_codec_reset(dev);
                     val &= 0x07;
                     break;
 
@@ -595,16 +605,23 @@ cs423x_slam_enable(cs423x_t *dev, uint8_t enable)
     }
 }
 
+/* Whether the FM synthesizer is there: the external OPL3 of the CS4232 and
+   CS4236 always, the internal FM of the CS4236B and later when enabled. */
+static int
+cs423x_fm_present(const cs423x_t *dev)
+{
+    /* CS4232/4236 (non-B) doesn't have an IFM bit, always enable the OPL on these chips */
+    if (dev->type <= CRYSTAL_CS4236)
+        return 1;
+
+    return !!(dev->ad1848.xregs[4] & 0x10); /* CS4236B+: IFM */
+}
+
 static void
 cs423x_ctxswitch_write(uint16_t addr, UNUSED(uint8_t val), void *priv)
 {
-    cs423x_t *dev        = (cs423x_t *) priv;
-    uint8_t   ctx        = (dev->regs[7] & 0x80);
-    uint8_t   enable_opl = (dev->ad1848.xregs[4] & 0x10) && !(dev->indirect_regs[2] & 0x85); /* CS4236B+ */
-
-    /* CS4232/4236 (non-B) doesn't have an IFM bit, always enable the OPL on these chips */
-    if (dev->type <= CRYSTAL_CS4236)
-        enable_opl = 1;
+    cs423x_t *dev = (cs423x_t *) priv;
+    uint8_t   ctx = (dev->regs[7] & 0x80);
 
     /* Check if a context switch (WSS=1 <-> SBPro=0) occurred through the address being written. */
     if ((dev->regs[7] & 0x80) ? ((addr & 0xfff0) == dev->sb_base) : ((addr & 0xfffc) == dev->wss_base)) {
@@ -627,11 +644,6 @@ cs423x_ctxswitch_write(uint16_t addr, UNUSED(uint8_t val), void *priv)
             picint(1 << dev->ad1848.irq); /* control device shares IRQ with WSS and SBPro */
         }
     }
-
-    /* Update OPL ownership and state regardless of context switch,
-       to trap writes to other registers which may disable the OPL. */
-    dev->sb->opl_enabled = !ctx && enable_opl;
-    dev->opl_wss         = ctx && enable_opl;
 }
 
 #define CS423X_RECORD_CLAMP(x) (((x) < -32768) ? -32768 : (((x) > 32767) ? 32767 : (x)))
@@ -682,7 +694,7 @@ cs423x_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
     const int denom    = (cap_rate > 0) ? cap_rate : SOUND_FREQ;
     int rate = 0;
     if (cs423x->ad1848.regs[9] & 0x02)
-        rate = cs423x->ad1848.freq;
+        rate = (cs423x->ad1848.rec_freq > 0) ? cs423x->ad1848.rec_freq : cs423x->ad1848.freq;
     else
         rate = cs423x->sb->dsp.sb_freq;
 
@@ -743,11 +755,12 @@ cs423x_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
         sel_r_mic   = (((cs423x->ad1848.xregs[2] & 0x80) == 0x80) ? 0 : 1);
         sel_r_liner = (((cs423x->ad1848.regs[3] & 0x40) == 0x40) ? 0 : 1);
     } else {
+        /* The line in jack is on AUX1 (select 01), LINE (00) carries the FM. */
         sel_l_mic   = (((cs423x->ad1848.regs[0] & 0xc0) == 0x80) ? 1 : 0);
-        sel_l_linel = (((cs423x->ad1848.regs[0] & 0xc0) == 0x00) ? 1 : 0);
+        sel_l_linel = (((cs423x->ad1848.regs[0] & 0xc0) == 0x40) ? 1 : 0);
 
         sel_r_mic   = (((cs423x->ad1848.regs[1] & 0xc0) == 0x80) ? 1 : 0);
-        sel_r_liner = (((cs423x->ad1848.regs[1] & 0xc0) == 0x00) ? 1 : 0);
+        sel_r_liner = (((cs423x->ad1848.regs[1] & 0xc0) == 0x40) ? 1 : 0);
     }
 
     for (c = 0; c < len * 2; c += 2) {
@@ -833,9 +846,9 @@ cs423x_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 }
 
 /* Line In into the output mix, following the mixer CD audio follows: the
-   codec's line input (I18/I19; CD audio has AUX2, the synth AUX1) in the
-   WSS context, the SB Pro mixer's line volume (2Eh) and master in the SB
-   context. */
+   codec's AUX1 input (I2/I3), where the line in jack is wired (data sheet
+   figure 3; the FM comes in on LINE, CD audio on AUX2), in the WSS context,
+   the SB Pro mixer's line volume (2Eh) and master in the SB context. */
 static void
 cs423x_line_gain(void *priv, double *l, double *r)
 {
@@ -850,22 +863,113 @@ cs423x_line_gain(void *priv, double *l, double *r)
 static void
 cs423x_get_music_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
+    cs423x_t      *dev     = (cs423x_t *) priv;
+    const int32_t *opl_buf = dev->sb->opl.update(dev->sb->opl.priv);
+
+    /* The FM synthesizer always plays through the codec, in both contexts:
+       the external OPL3 into the LINE input (I18/I19, data sheet figure 3),
+       the internal FM through X6/X7. The SBPro mixer's FM volume reaches it
+       through the codec (cs423x_sb_mixer_write). Don't output anything if
+       the analog section, DAC (DAC2 instead on CS4235+) or FM synth is
+       powered down. */
+    uint8_t bpd_mask = (dev->type >= CRYSTAL_CS4235) ? 0xb1 : 0xb5;
+    if (cs423x_fm_present(dev) && !(dev->regs[2] & bpd_mask) && !(dev->indirect_regs[9] & 0x06)) {
+        for (int c = 0; c < (len * 2); c += 2) {
+            buffer[c] += (int32_t) (((int64_t) opl_buf[c] * dev->ad1848.fm_vol_l) >> 16);
+            buffer[c + 1] += (int32_t) (((int64_t) opl_buf[c + 1] * dev->ad1848.fm_vol_r) >> 16);
+        }
+    }
+
+    dev->sb->opl.reset_buffer(dev->sb->opl.priv);
+}
+
+/* An SBPro mixer level in dB, as the SBPro mixer's own table has it:
+   level 0 is -46 dB, then 4 dB steps up to 0 dB at level 7. */
+static double
+cs423x_sb_level_db(const uint8_t level)
+{
+    return level ? (-4.0 * (7 - level)) : -46.0;
+}
+
+/* The SBPro mixer registers are shadowed into the codec mixer (data sheet,
+   "Sound Blaster Mixer Registers" and figure 3): the FM volume (26h) sets
+   the codec's FM volume. The codec has no master volume, so the SBPro master
+   (22h) adds to it. SIMPLIFICATION: the data sheets don't give the
+   conversion from the SBPro's eight levels to the codec's 1.5 dB steps; this
+   takes the codec step nearest to their dB. On the CS4236B to CS4238B, whose
+   FM is internal, it sets the internal FM volume (X6/X7) directly, and on the
+   CS4235, whose internal FM goes into DAC2, the DAC2 volume (I18/I19); both
+   are assumptions too. */
+static void
+cs423x_sb_fm_shadow(cs423x_t *dev)
+{
+    const uint8_t *sbregs   = dev->sb->mixer_sbpro.regs;
+    const int      internal = (dev->type >= CRYSTAL_CS4236B) && (dev->type < CRYSTAL_CS4235);
+    const long     max      = internal ? 63 : ((dev->type >= CRYSTAL_CS4235) ? 30 : 31); /* 31 mutes DAC2 */
+
+    for (int channel = 0; channel < 2; channel++) {
+        const int    shift = channel ? 1 : 5;
+        const double db    = cs423x_sb_level_db((sbregs[0x26] >> shift) & 7) + cs423x_sb_level_db((sbregs[0x22] >> shift) & 7);
+        long         code;
+
+        if (internal) /* X6/X7: 0 dB at 0, 1.5 dB of attenuation per step */
+            code = lrint(-db / 1.5);
+        else /* I18/I19: +12 dB at 0, 0 dB at 8, 1.5 dB per step */
+            code = lrint((12.0 - db) / 1.5);
+        if (code < 0)
+            code = 0;
+        if (code > max)
+            code = max;
+
+        ad1848_set_fm_volume(&dev->ad1848, channel, (uint8_t) code, internal);
+    }
+}
+
+/* The SBPro mixer's reset values on the Crystal chips (CS4232, CS4236B and
+   CS4235 data sheets, Sound Blaster mixer registers), in place of the ones
+   86Box's SBPro mixer resets to. */
+static void
+cs423x_sb_mixer_defaults(cs423x_t *dev)
+{
+    static const uint8_t defaults[][2] = {
+        { 0x04, 0x99 }, /* voice */
+        { 0x0a, 0x01 }, /* microphone */
+        { 0x22, 0x99 }, /* master */
+        { 0x26, 0x99 }, /* FM */
+        { 0x28, 0x01 }, /* CD */
+        { 0x2e, 0x01 }  /* line in */
+    };
+    const uint8_t index = dev->sb->mixer_sbpro.index;
+
+    for (uint8_t i = 0; i < (sizeof(defaults) / sizeof(defaults[0])); i++) {
+        sb_ct1345_mixer_write(4, defaults[i][0], dev->sb);
+        sb_ct1345_mixer_write(5, defaults[i][1], dev->sb);
+    }
+    sb_ct1345_mixer_write(4, index, dev->sb);
+}
+
+static uint8_t
+cs423x_sb_mixer_read(uint16_t addr, void *priv)
+{
+    const cs423x_t *dev = (const cs423x_t *) priv;
+
+    return sb_ct1345_mixer_read(addr, dev->sb);
+}
+
+static void
+cs423x_sb_mixer_write(uint16_t addr, uint8_t val, void *priv)
+{
     cs423x_t *dev = (cs423x_t *) priv;
 
-    /* Output audio from the OPL if we're in charge of it. */
-    if (dev->opl_wss) {
-        const int32_t *opl_buf = dev->sb->opl.update(dev->sb->opl.priv);
+    sb_ct1345_mixer_write(addr, val, dev->sb);
 
-        /* Don't output anything if the analog section, DAC (DAC2 instead on CS4235+) or FM synth is powered down. */
-        uint8_t bpd_mask = (dev->type >= CRYSTAL_CS4235) ? 0xb1 : 0xb5;
-        if (!(dev->regs[2] & bpd_mask) && !(dev->indirect_regs[9] & 0x06)) {
-            for (uint16_t c = 0; c < len * 2; c += 2) {
-                buffer[c] += (opl_buf[c] * dev->ad1848.fm_vol_l) >> 16;
-                buffer[c + 1] += (opl_buf[c + 1] * dev->ad1848.fm_vol_r) >> 16;
-            }
-        }
-
-        dev->sb->opl.reset_buffer(dev->sb->opl.priv);
+    /* Data writes to the reset, master and FM volume registers reach the codec. */
+    if (addr & 1) {
+        const uint8_t index = dev->sb->mixer_sbpro.index;
+        if (index == 0x00)
+            cs423x_sb_mixer_defaults(dev);
+        if ((index == 0x00) || (index == 0x22) || (index == 0x26))
+            cs423x_sb_fm_shadow(dev);
     }
 }
 
@@ -911,6 +1015,10 @@ cs423x_pnp_enable(cs423x_t *dev, uint8_t update_rom, uint8_t update_hwconfig)
         else
             dev->ad1848.xregs[4] &= ~0x10;
 
+        /* The CS4235's FM mutes (X6/X7) default to the inverse of IFM. */
+        if (dev->type >= CRYSTAL_CS4235)
+            dev->ad1848.xregs[6] = dev->ad1848.xregs[7] = (dev->ad1848.xregs[4] & 0x10) ? 0x00 : 0x80;
+
         if (dev->type == CRYSTAL_CS4236) {
             /* Update VCEN. */
             if (dev->ram_data[0x4002] & 0x04)
@@ -952,7 +1060,7 @@ cs423x_pnp_config_changed(uint8_t ld, isapnp_device_config_t *config, void *priv
                 sb_dsp_setaddr(&dev->sb->dsp, 0);
                 io_removehandler(dev->sb_base, 4, dev->sb->opl.read, NULL, NULL, dev->sb->opl.write, NULL, NULL, dev->sb->opl.priv);
                 io_removehandler(dev->sb_base + 8, 2, dev->sb->opl.read, NULL, NULL, dev->sb->opl.write, NULL, NULL, dev->sb->opl.priv);
-                io_removehandler(dev->sb_base + 4, 2, sb_ct1345_mixer_read, NULL, NULL, sb_ct1345_mixer_write, NULL, NULL, dev->sb);
+                io_removehandler(dev->sb_base + 4, 2, cs423x_sb_mixer_read, NULL, NULL, cs423x_sb_mixer_write, NULL, NULL, dev);
                 io_removehandler(dev->sb_base, 16, NULL, NULL, NULL, cs423x_ctxswitch_write, NULL, NULL, dev);
                 dev->sb_base = 0;
             }
@@ -981,7 +1089,7 @@ cs423x_pnp_config_changed(uint8_t ld, isapnp_device_config_t *config, void *priv
                     sb_dsp_setaddr(&dev->sb->dsp, dev->sb_base);
                     io_sethandler(dev->sb_base, 4, dev->sb->opl.read, NULL, NULL, dev->sb->opl.write, NULL, NULL, dev->sb->opl.priv);
                     io_sethandler(dev->sb_base + 8, 2, dev->sb->opl.read, NULL, NULL, dev->sb->opl.write, NULL, NULL, dev->sb->opl.priv);
-                    io_sethandler(dev->sb_base + 4, 2, sb_ct1345_mixer_read, NULL, NULL, sb_ct1345_mixer_write, NULL, NULL, dev->sb);
+                    io_sethandler(dev->sb_base + 4, 2, cs423x_sb_mixer_read, NULL, NULL, cs423x_sb_mixer_write, NULL, NULL, dev);
                     io_sethandler(dev->sb_base, 16, NULL, NULL, NULL, cs423x_ctxswitch_write, NULL, NULL, dev);
                 }
 
@@ -1117,8 +1225,12 @@ cs423x_reset(void *priv)
         dev->indirect_regs[2] = 0x20;
 
     /* Reset WSS codec. */
-    ad1848_init(&dev->ad1848, dev->ad1848_type);
-    ad1848_set_cd_audio_channel(&dev->ad1848, AD1848_AUX2);
+    cs423x_codec_reset(dev);
+
+    /* Reset the SBPro mixer to the Crystal chips' values. The codec keeps its
+       own reset values: the mixer reaches it only on writes. */
+    if (dev->sb)
+        cs423x_sb_mixer_defaults(dev);
 
     /* The 380D's chip, read from a cold boot with D2 before any driver ran [M]: the
        DAC outputs are unmuted at 0 dB, the line/aux gains are not the 80h reset values,
@@ -1331,10 +1443,6 @@ cs423x_init(const device_t *info)
     dev->sb->mpu->tx_limit = (dev->type == CRYSTAL_CS4232) ? 64 : 16;
     dev->sb->crystal_dac   = 1;  /* SBPro audio plays through the codec's DAC */
     sound_set_cd_audio_filter(sbpro_filter_cd_audio, dev->sb); /* CD audio filter for the default context */
-    /* Init the SBPro OPL3 since sb_pro_compat_init does not */
-    dev->sb->src_music = sound_source_add_stream(I_MUSIC, sb_get_music_buffer_sbpro, dev->sb);
-    if (dev->sb->opl.set_clock != NULL)
-        dev->sb->opl.set_clock(dev->sb->opl.priv, sound_source_get_pos_ptr(dev->sb->src_music));
 
     /* Initialize RAM, registers and WSS codec. */
     cs423x_reset(dev);
@@ -1342,7 +1450,11 @@ cs423x_init(const device_t *info)
     sound_source_set_label(dev->src_snd, "WSS");
     dev->ad1848.clock = sound_source_get_pos_ptr(dev->src_snd);
     ad1848_set_source(&dev->ad1848, dev->src_snd);
+    /* The OPL3 plays through the codec in both contexts, on this one stream
+       (the SBPro device's own music stream is not used). */
     dev->src_music    = sound_source_add_stream(I_MUSIC, cs423x_get_music_buffer, dev);
+    if (dev->sb->opl.set_clock != NULL)
+        dev->sb->opl.set_clock(dev->sb->opl.priv, sound_source_get_pos_ptr(dev->src_music));
     /* The codec's ADC records for both contexts: cs423x_put_buffer fills the
        SBPro record buffer too, so the SBPro device must not fill it as well. */
     sound_in_remove_split_handler(sb_put_buffer_sbpro, dev->sb);
@@ -1350,7 +1462,7 @@ cs423x_init(const device_t *info)
     sound_in_start_input();
 
     /* One monitor for both contexts, in place of the SB Pro's own. */
-    dev->ad1848.line_reg = AD1848_LINE_IN;
+    dev->ad1848.line_reg = AD1848_AUX1;
     sound_line_monitor_remove(dev->sb->line_mon);
     dev->sb->line_mon = NULL;
     dev->line_mon     = sound_line_monitor_add(cs423x_line_gain, dev);

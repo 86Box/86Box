@@ -46,31 +46,105 @@ cdrom_t cdrom[CDROM_NUM];
 rdisk_drive_t rdisk_drives[RDISK_NUM];
 lpt_port_t lpt_ports[PARALLEL_MAX];
 
-static pc_timer_t *pending_timer;
-static uint8_t fixed_sector[512];
+uint64_t TIMER_USEC = 1ULL << 32;
+
+static pc_timer_t *pending_timers;
+static uint8_t    fixed_sector[512];
+
+void
+timer_disable(pc_timer_t *timer)
+{
+    if (!(timer->flags & TIMER_ENABLED))
+        return;
+
+    if (timer->prev != NULL)
+        timer->prev->next = timer->next;
+    else
+        pending_timers = timer->next;
+
+    if (timer->next != NULL)
+        timer->next->prev = timer->prev;
+
+    timer->prev  = NULL;
+    timer->next  = NULL;
+    timer->flags &= ~TIMER_ENABLED;
+}
+
+static void
+timer_queue_add(pc_timer_t *timer)
+{
+    pc_timer_t *tail;
+
+    if (timer->flags & TIMER_ENABLED)
+        timer_disable(timer);
+
+    timer->flags |= TIMER_ENABLED;
+    timer->prev   = NULL;
+    timer->next   = NULL;
+
+    if (pending_timers == NULL) {
+        pending_timers = timer;
+        return;
+    }
+
+    for (tail = pending_timers; tail->next != NULL; tail = tail->next)
+        ;
+
+    tail->next = timer;
+    timer->prev = tail;
+}
+
+void
+timer_enable(pc_timer_t *timer)
+{
+    /* The CompactFlash test does not model elapsed time, so a fixed-point
+       delay armed by timer_set_delay_u64() fires immediately. */
+    timer_disable(timer);
+    if (timer->callback != NULL)
+        timer->callback(timer->priv);
+}
+
+void
+timer_stop(pc_timer_t *timer)
+{
+    timer_disable(timer);
+}
 
 void
 ide_test_run_timer(void)
 {
-    pc_timer_t *timer = pending_timer;
+    pc_timer_t *timer = pending_timers;
     if (!timer)
         abort();
-    pending_timer = NULL;
+
+    timer_disable(timer);
     timer->callback(timer->priv);
 }
 
 void
 timer_add(pc_timer_t *timer, void (*callback)(void *), void *priv, UNUSED(int start))
 {
-    timer->callback = callback;
-    timer->priv = priv;
+    timer->callback    = callback;
+    timer->priv        = priv;
+    timer->flags       = 0;
+    timer->in_callback = 0;
+    timer->period      = 0.0;
+    timer->prev        = NULL;
+    timer->next        = NULL;
 }
 
-void timer_on_auto(pc_timer_t *timer, UNUSED(double period)) { pending_timer = timer; }
-void timer_stop(pc_timer_t *timer) { if (pending_timer == timer) pending_timer = NULL; }
+void
+timer_on_auto(pc_timer_t *timer, double period)
+{
+    if (period > 0.0)
+        timer_queue_add(timer);
+    else
+        timer_stop(timer);
+}
 
 int hdd_image_flush(int id) { return id == 0; }
 int hdd_image_load(int id) { return id == 0; }
+int hdd_image_load_ex(int id, UNUSED(uint32_t flags)) { return hdd_image_load(id); }
 void hdd_image_close(int id) { if (id != 0) abort(); }
 uint32_t hdd_image_get_last_sector(int id) { if (id != 0) abort(); return 15; }
 

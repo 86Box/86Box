@@ -2534,10 +2534,122 @@ svga_read_common(uint32_t addr, uint8_t linear, void *priv)
     return svga->vram[addr | readplane];
 }
 
+/* The bus charge of a word/dword access on the slow (planar, latched or
+   raster-op) path. On an ISA or MCA card it crosses the bus once at the
+   card's word/dword timing even though the card splits it into byte
+   operations (a 32-bit write to a 16-bit card is two 16-bit bus cycles, not
+   four byte ones). On the other buses a card's word/dword timing can be
+   below its byte timing (Rage 128 and Banshee: write_b 2, write_l 1), where
+   a single charge would make a dword cheaper than one byte, so the slow
+   path keeps one byte charge per byte. */
+static __inline int
+svga_slow_charge(const svga_t *svga, int timing, int timing_b, int nbytes)
+{
+    const video_timings_t *t = svga->timing.desc;
+
+    if (t && ((t->type == VIDEO_ISA) || (t->type == VIDEO_MCA)))
+        return timing;
+
+    return timing_b * nbytes;
+}
+
+/* VRAM at an address svga_write_plain() worked out, marked as changed, or
+   NULL if the card has no memory there. */
+static __inline uint8_t *
+svga_plain_vram(svga_t *svga, uint32_t addr)
+{
+    addr &= svga->decode_mask;
+    if (addr >= svga->vram_max)
+        return NULL;
+
+    addr &= svga->vram_mask;
+    svga->changedvram[addr >> 12] = svga->monitor->mon_changeframecount;
+
+    return &svga->vram[addr];
+}
+
+/* The short way for a write to A0000-AFFFF in mode 13h, Mode X and the like,
+   where only the plane mask stands between the value and the planes. Does
+   what one svga_write_common() call per byte does, with the bus charge of
+   the access; or returns 0 with nothing done if the write is of another
+   kind. The cards change these registers in many places, so they are looked
+   at each time instead of keeping a state that could be out of date. */
+static inline __attribute__((always_inline)) int
+svga_write_plain(svga_t *svga, uint32_t addr, uint32_t val, const int nbytes)
+{
+    const video_timing_t *timing = &svga->timing;
+    uint8_t               planes = svga->writemask;
+    uint8_t              *vram;
+
+    /* Write mode 0, set/reset off, no rotation or operation, bit mask FFh,
+       the 64 KiB window in a graphics mode, RAM enabled. */
+    if (svga->writemode | svga->gdcreg[1] | (svga->gdcreg[3] & 0x1f) | (svga->gdcreg[8] ^ 0xff) |
+        ((svga->gdcreg[6] & 0x0d) ^ 0x05) | (~svga->miscout & 0x02) | svga->chain2_write |
+        (svga->adv_flags & (FLAG_ADDR_BY8 | FLAG_LATCH8)) | xga_active)
+        return 0;
+
+    if (svga->translate_address || (timing->generation != video_timing_generation))
+        return 0;
+
+    addr &= 0x1ffff;
+    if (addr > (0x10000U - nbytes))
+        return 0;
+    addr += svga->write_bank;
+    if (addr > (0xffffffffU - nbytes))
+        return 0;
+
+    if (svga->chain4 || svga->fb_only) {
+        const int     plane = addr & 3;
+        const uint8_t all   = (1 << nbytes) - 1;
+
+        if ((plane + nbytes) > 4)
+            return 0;
+
+        addr &= ~3;
+        if (!svga->packed_chain4 && !svga->force_old_addr && !svga->fb_only)
+            addr = ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
+
+        planes = (planes >> plane) & all;
+        if (planes && ((vram = svga_plain_vram(svga, addr)) != NULL)) {
+            vram += plane;
+            if (planes == all)
+                memcpy(vram, &val, nbytes);
+            else {
+                for (int i = 0; i < nbytes; i++) {
+                    if (planes & (1 << i))
+                        vram[i] = (uint8_t) (val >> (i << 3));
+                }
+            }
+        }
+    } else if (planes) {
+        planes &= 0x0f;
+        for (int i = 0; i < nbytes; i++, val >>= 8) {
+            if ((vram = svga_plain_vram(svga, (addr + i) << 2)) == NULL)
+                continue;
+            if (planes == 0x0f)
+                memset(vram, (uint8_t) val, 4);
+            else {
+                for (int plane = 0; plane < 4; plane++) {
+                    if (planes & (1 << plane))
+                        vram[plane] = (uint8_t) val;
+                }
+            }
+        }
+    }
+
+    if (nbytes == 1)
+        cycles -= timing->write_b;
+    else
+        cycles -= svga_slow_charge(svga, (nbytes == 2) ? timing->write_w : timing->write_l, timing->write_b, nbytes);
+
+    return 1;
+}
+
 void
 svga_write(uint32_t addr, uint8_t val, void *priv)
 {
-    svga_write_common(addr, val, 0, priv);
+    if (!svga_write_plain((svga_t *) priv, addr, val, 1))
+        svga_write_common(addr, val, 0, priv);
 }
 
 void
@@ -2768,25 +2880,6 @@ svga_writeb_linear(uint32_t addr, uint8_t val, void *priv)
     svga->vram[addr]              = val;
 }
 
-/* The bus charge of a word/dword access on the slow (planar, latched or
-   raster-op) path. On an ISA or MCA card it crosses the bus once at the
-   card's word/dword timing even though the card splits it into byte
-   operations (a 32-bit write to a 16-bit card is two 16-bit bus cycles, not
-   four byte ones). On the other buses a card's word/dword timing can be
-   below its byte timing (Rage 128 and Banshee: write_b 2, write_l 1), where
-   a single charge would make a dword cheaper than one byte, so the slow
-   path keeps one byte charge per byte. */
-static __inline int
-svga_slow_charge(const svga_t *svga, int timing, int timing_b, int nbytes)
-{
-    const video_timings_t *t = svga->timing.desc;
-
-    if (t && ((t->type == VIDEO_ISA) || (t->type == VIDEO_MCA)))
-        return timing;
-
-    return timing_b * nbytes;
-}
-
 /* A word or dword in write modes 0-3 with the standard four-plane
    addressing: the same VRAM, changedvram and fullchange results as one
    svga_write_common() call per byte, lowest byte first, with the register
@@ -2864,6 +2957,9 @@ svga_writew_common(uint32_t addr, uint16_t val, uint8_t linear, void *priv)
     svga_t *svga = (svga_t *) priv;
 
     if (!svga->fast) {
+        if (!linear && svga_write_plain(svga, addr, val, 2))
+            return;
+
         int bus_cycles = cycles - svga_slow_charge(svga, video_timing_get(&svga->timing)->write_w, video_timing_get(&svga->timing)->write_b, 2);
         if ((svga->writemode < 4) && !(svga->adv_flags & (FLAG_ADDR_BY8 | FLAG_ADDR_BY16 | FLAG_LATCH8 | FLAG_EXT_WRITE)))
             svga_write_planar(svga, addr, val, 2, linear);
@@ -2926,6 +3022,9 @@ svga_writel_common(uint32_t addr, uint32_t val, uint8_t linear, void *priv)
     svga_t *svga = (svga_t *) priv;
 
     if (!svga->fast) {
+        if (!linear && svga_write_plain(svga, addr, val, 4))
+            return;
+
         int bus_cycles = cycles - svga_slow_charge(svga, video_timing_get(&svga->timing)->write_l, video_timing_get(&svga->timing)->write_b, 4);
         if ((svga->writemode < 4) && !(svga->adv_flags & (FLAG_ADDR_BY8 | FLAG_ADDR_BY16 | FLAG_LATCH8 | FLAG_EXT_WRITE)))
             svga_write_planar(svga, addr, val, 4, linear);

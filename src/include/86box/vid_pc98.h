@@ -15,10 +15,6 @@ extern "C" {
 #define PC98_GVRAM_PAGES     2u
 #define PC98_GVRAM_PLANES    4u
 #define PC98_GVRAM_WORDS     0x4000u
-#define PC98_IPL_WINDOW_SIZE 0x18000u
-#define PC98_IPL_REGION_SIZE 0x30000u
-/* Backward source compatibility: the visible CPU IPL window is 96 KiB. */
-#define PC98_IPL_ROM_SIZE      PC98_IPL_WINDOW_SIZE
 #define PC98_FONT_DUMP_SIZE    0x46800u
 #define PC98_RAW_KANJI_SIZE    0x80000u
 #define PC98_FONT_ADDRESS_SIZE 0x100000u
@@ -79,6 +75,7 @@ typedef struct pc98_video_t {
     uint8_t pegc_palette_index;
     uint8_t pegc_palette[256][3]; /* indexed RGB, 8 bits per component */
     bool    has_pegc;
+    bool    has_pegc_planar;
     bool    pegc_palette_active;
     bool    pegc_packed_mode;
     bool    pegc_linear_enabled;
@@ -98,21 +95,17 @@ typedef struct pc98_video_t {
     uint8_t memsw[16]; /* A3FE2-A3FFF memory-switch bytes */
     uint8_t video_ff[8];
     uint8_t ex_video_ff[0x80];
-    uint8_t gfx_ff;
     uint8_t border_color;     /* 006Ch border/overscan color */
     uint8_t mon_freq_6e;      /* 006Eh 15/24 kHz select (VX/DA) */
     uint8_t ext_attr_ff[0x20];/* 006Eh extended attribute F/Fs (Ap2/BX4/Xe10) */
     uint8_t ruled_line_color; /* 00A7h ruled-line color (Ap2/BX4/Xe10) */
     uint8_t dpms_ctrl;        /* 09A2h DPMS HSYNC/VSYNC mask (Ap2/BX4/Xe10) */
 
-    uint8_t *ipl_rom; /* optional, owned by caller unless load helper used */
-    size_t   ipl_size;
     uint8_t *font_rom; /* allocated as 0x100000 Kanji/CG address space */
     size_t   font_dump_size;
     uint8_t *backup_ram; /* Optional battery-backed CG banks, owned by the board. */
     bool     backup_ram_dirty;
     bool     cg_backup_select; /* Board line: 56xx/57xx host accesses reach backup_ram. */
-    uint8_t  owns_ipl;
     uint8_t  owns_font;
     int      ems_selected;
 
@@ -123,15 +116,8 @@ void pc98_video_init(pc98_video_t *v);
 void pc98_video_destroy(pc98_video_t *v);
 void pc98_video_reset(pc98_video_t *v);
 
-/* ROM hooks. These load user-supplied dumps; no ROM images are embedded. */
-int pc98_video_load_ipl(pc98_video_t *v, const char *path);
-int pc98_video_load_font(pc98_video_t *v, const char *path);
-/* Install a T98Tools-style 0x46800-byte FONT.ROM dump into the native
- * 1 MiB PC-98 Kanji/CG address space used by the A4000h window. */
-int pc98_video_install_font_dump(pc98_video_t *v, const uint8_t *dump, size_t size);
-/* Install FONT.ROM together with MAME's assembled 0x80000-byte raw Kanji
- * region (24256c-x01.bin through x04).  The raw ROMs provide JIS symbol,
- * hiragana and katakana rows that are not present in FONT.ROM alone. */
+/* The VX/DA use the assembled 24256C ROMs for CG rows 01h-07h.
+ * Pass NULL for a complete PC-9821 font dump. */
 int pc98_video_install_font_set(pc98_video_t *v, const uint8_t *dump, size_t size,
                                 const uint8_t *raw_kanji, size_t raw_size);
 
@@ -222,20 +208,22 @@ extern const device_t pc9821an_video_device;
 extern const device_t pc9801bx4_video_device;
 extern const device_t pc9821xe10_video_device;
 extern const device_t pc9801da_video_device;
-extern int            pc9801_video_firmware_available(void);
 /* The character generator as the PC-98 addresses it, for devices that print
    its characters, or NULL if its ROMs are not there. The caller frees it. */
 extern uint8_t       *pc9801_video_load_font_rom(void);
 extern int            pc9801_video_firmware_available_for_model(pc98_model_t model);
 pc98_video_t         *pc9801_video_get_core(void *priv);
-pc98_model_t          pc9801_video_get_model(void *priv);
-/* Persist and apply Ap2 memory-switch changes after SETUP/reset. */
-void pc9801_video_memsw_commit(void *priv);
+/* Save changed Ap2 memory switches after SETUP/reset. Returns 1 if there were
+ * any, 0 if there was nothing to save. */
+int  pc9801_video_memsw_commit(void *priv);
 /* Any write at motherboard port 64h rearms the next CRTV interrupt. */
 void pc9801_video_vrtc_reset(void *priv);
 /* Port 09A8h scan-rate select: bit 0 set for 31.47 kHz, clear for 24.83 kHz. */
 void pc9801_video_set_display_freq(void *priv, uint8_t freq);
-void pc9801_video_set_cg_backup(void *priv, int select);
+/* Returns 1 if this released the CG backup RAM, 0 if it did not. */
+int  pc9801_video_set_cg_backup(void *priv, int select);
+/* The 64 KiB EMS window over the B0000h-BFFFFh graphics planes. */
+void pc9801_video_set_ems(void *priv, int select);
 #endif
 
 #ifdef __cplusplus

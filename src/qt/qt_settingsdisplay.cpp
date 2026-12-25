@@ -147,6 +147,7 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
         { tr("PAL-H"), VIDEO_INPUT_PAL_H },
         { tr("PAL-I"), VIDEO_INPUT_PAL_I },
         { tr("PAL-D"), VIDEO_INPUT_PAL_D },
+        { tr("PAL-D/K"), VIDEO_INPUT_PAL_DK },
         { tr("PAL-M"), VIDEO_INPUT_PAL_M },
         { tr("PAL-N"), VIDEO_INPUT_PAL_N },
         { tr("PAL-Nc"), VIDEO_INPUT_PAL_NC },

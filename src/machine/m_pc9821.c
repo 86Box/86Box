@@ -3,7 +3,7 @@
  *
  * This file carries the machine configuration table, the public device
  * descriptor and the machine entry point. The shared PC-9801 motherboard
- * implementation lives in m_pc98.c.
+ * initialization lives in m_pc98.c.
  */
 #include <stdint.h>
 #include <string.h>
@@ -11,6 +11,7 @@
 #include <86box/device.h>
 #include <86box/chipset.h>
 #include <86box/m_pc98.h>
+#include <86box/nec_pc98.h>
 #include <86box/machine.h>
 #include <86box/pc98_rom.h>
 #include <86box/vid_pc98.h>
@@ -59,7 +60,7 @@ static const device_t pc9821ap2_motherboard_device = {
     .close         = pc98_mb_close,
     .reset         = pc98_mb_reset,
     .available     = NULL,
-    .speed_changed = pc98_mb_speed_changed,
+    .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = NULL
 };
@@ -67,16 +68,20 @@ static const device_t pc9821ap2_motherboard_device = {
 int
 machine_pc9821ap2_init(const machine_t *model)
 {
-    pc98_board_variant = PC98_VARIANT_AP2;
-    if (!pc9801_video_firmware_available_for_model(PC98_MODEL_AP2))
+    if (!device_available(model->vid_device))
         return 0;
     if (bios_only)
         return 1;
 
+    /* The chipset's ROM windows go below the video and onboard IDE mappings. */
+    nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9821ap2_chipset_device);
+    if (!chipset)
+        return 0;
     void *video = device_add(model->vid_device);
     if (!video)
         return 0;
-    device_add_params(&pc9821ap2_motherboard_device, video);
+    nec_pc98_attach_video(chipset, video);
+    device_add_params(&pc9821ap2_motherboard_device, chipset);
     device_add(&pc9821_cache_device);
     if (model->ide_device)
         device_add(model->ide_device);
@@ -88,8 +93,8 @@ machine_pc9821ap2_init(const machine_t *model)
 
 /* PC-9821An (98MATE A, May 1994): the Ap2's board in the same case with a
  * Pentium 90 (60 MHz x 1.5, i82497 cache controller, 256 KiB write-back L2)
- * and no PCI.  It runs as an A-Mate (PC98_MODEL_AP2) board with its own
- * firmware, NVR and SDIP files.  Its getitf98 banks follow the Ap2's logical
+ * and no PCI.  It differs from the Ap2 in pc98_features() only by its DRAM
+ * decoding, and has its own firmware, NVR and SDIP files.  Its getitf98 banks follow the Ap2's logical
  * layout, with the IDE BIOS in bank 3; that IDE BIOS uses the Ap2's ports and
  * differs only by 32-bit sector arithmetic (drives up to 4.56 GB).  Not
  * modelled: the 82497 and its L2 beyond the ITF's cache test, and ITF
@@ -138,7 +143,7 @@ static const device_t pc9821an_motherboard_device = {
     .close         = pc98_mb_close,
     .reset         = pc98_mb_reset,
     .available     = NULL,
-    .speed_changed = pc98_mb_speed_changed,
+    .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = NULL
 };
@@ -173,18 +178,22 @@ machine_pc98_cpu_board_speed(int m, const char *family, uint32_t rspeed, double 
 int
 machine_pc9821an_init(const machine_t *model)
 {
-    pc98_board_variant = PC98_VARIANT_AN;
-    if (!pc9801_video_firmware_available_for_model(PC98_MODEL_AP2))
+    if (!device_available(model->vid_device))
         return 0;
     if (bios_only)
         return 1;
 
     pclog("[PC98] An: Ap2 board model with the An's firmware\n");
 
+    /* The chipset's ROM windows go below the video and onboard IDE mappings. */
+    nec_pc98_t *chipset = (nec_pc98_t *) device_add(&pc9821an_chipset_device);
+    if (!chipset)
+        return 0;
     void *video = device_add(model->vid_device);
     if (!video)
         return 0;
-    device_add_params(&pc9821an_motherboard_device, video);
+    nec_pc98_attach_video(chipset, video);
+    device_add_params(&pc9821an_motherboard_device, chipset);
     device_add(&pc9821an_cache_device);
     if (model->ide_device)
         device_add(model->ide_device);

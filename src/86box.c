@@ -36,6 +36,7 @@
 
 #ifndef _WIN32
 #    include <pwd.h>
+#    include <signal.h>
 #endif
 #ifdef __APPLE__
 #    include <string.h>
@@ -928,6 +929,12 @@ pc_init(int argc, char *argv[])
     int              c;
     int              lvmp = 0;
     int lang_init = 0;
+
+#ifndef _WIN32
+    /* Writing to a pipe or socket closed by its other end raises SIGPIPE, whose
+       default action kills the emulator. Let those writes fail instead. */
+    signal(SIGPIPE, SIG_IGN);
+#endif
 
     /* Grab the executable's full path. */
     plat_get_exe_name(exe_path, sizeof(exe_path) - 1);

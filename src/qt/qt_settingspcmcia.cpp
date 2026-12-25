@@ -68,9 +68,8 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
     controller          = new QComboBox;
     controllerConfigure = new QPushButton(tr("Configure"));
     controller->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    controller->setToolTip(tr("An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, "
-                              "as found in laptops and on PC Card adapter cards.\n"
-                              "DOS card and socket services, Windows 95/98 and Linux find it."));
+    controller->setToolTip(tr("Intel 82365SL-compatible PC Card controllers, "
+                              "as found in laptops and on PC Card adapter cards."));
     controller->addItem(tr("None"), -1);
     for (int c = 0; c < pcmcia_controller_count(); c++) {
         if (pcmcia_controller_is_internal(c))

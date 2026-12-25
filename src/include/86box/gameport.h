@@ -43,6 +43,19 @@
 #define POV_X               0x80000000
 #define POV_Y               0x40000000
 
+/* A guest axis, button or hat direction mapped to nothing. As a number it has
+   the POV bits set, so it is compared for before those are tested. */
+#define JOY_MAP_NONE        (-1)
+
+/* A guest button mapped to host axis n, for a trigger, holds this plus n; a
+   value from 0 up to it is a host button. */
+#define JOY_MAP_BUTTON_AXIS 0x100
+
+/* A guest axis or hat direction mapped to both host triggers as one axis (see
+   joystick_get_host_triggers()). It is above every host axis number and has
+   neither POV bit set. */
+#define JOY_MAP_TRIGGERS    0x200
+
 #define AXIS_NOT_PRESENT    -99999
 
 /* What a pad axis is for, where a joystick type or a host backend knows it.
@@ -56,7 +69,8 @@
 #define JOY_AXIS_ROLE_LEFT_TRIGGER  5
 #define JOY_AXIS_ROLE_RIGHT_TRIGGER 6
 
-#define JOYSTICK_PRESENT(gp, js) (joystick_state[gp][js].plat_joystick_nr != 0)
+#define JOYSTICK_PRESENT(gp, js) \
+    ((joystick_state[gp][js].plat_joystick_nr != 0) || joystick_state[gp][js].automation_present)
 
 #define CREATIVE_PAD_COBRA     0
 #define CREATIVE_PAD_GAMEPAD_I 1
@@ -136,6 +150,7 @@ typedef struct joystick_state_t {
 
     int plat_joystick_nr;
     int creative_pad_model;
+    int automation_present; /* slot driven by the automation socket */
     int axis_mapping[MAX_JOY_AXES];
     /* Bit n: axis_mapping[n] was not in the configuration. It holds axis n
        until joystick_apply_default_axis_mapping() picks one by role. */
@@ -201,6 +216,8 @@ extern int         joystick_get_button_count(int js);
 extern int         joystick_get_pov_count(int js);
 extern const char *joystick_get_axis_name(int js, int id);
 extern int         joystick_get_axis_rest(int js, int axis);
+extern int         joystick_get_host_button(const plat_joystick_state_t *host, int mapping);
+extern int         joystick_get_host_triggers(const plat_joystick_state_t *host, int *value);
 extern int         joystick_default_axis(int type, int plat_nr, int axis_nr);
 extern void        joystick_apply_default_axis_mapping(void);
 extern const char *joystick_get_button_name(int js, int id);

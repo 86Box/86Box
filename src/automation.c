@@ -79,6 +79,7 @@ typedef int sock_t;
 #include <86box/mem.h>
 #include <86box/usb.h>
 #include <86box/mouse.h>
+#include <86box/gameport.h>
 #include <86box/path.h>
 #include <86box/pci.h>
 #include <86box/plat.h>
@@ -201,6 +202,23 @@ static struct {
 static int      key_head;
 static int      key_count;
 static uint64_t key_next_ms; /* emulated ms at which the next key event is due */
+
+/* Virtual joystick on gameport 0, slot 0, driven by the joystick command. */
+static int      automation_joy_active;
+static int      automation_joy_x;
+static int      automation_joy_y;
+static uint32_t automation_joy_buttons;
+
+/* Virtual paddles on gameport 0, driven by the paddle command. Knob index
+   0..3 is the user-facing paddle order; generic_paddle's axis and button
+   callbacks use slots 0, 2, 1, 3 for those four knobs. */
+static const uint8_t paddle_slot_map[4] = { 0, 2, 1, 3 };
+static uint8_t automation_paddle_owns[4];
+static int     automation_paddle_x[4];
+static uint8_t automation_paddle_btn[4];
+
+static void automation_joy_release(void);
+static void automation_paddle_release_all(void);
 
 /* Resets seen by the CPU, including ones the guest triggers itself. */
 static uint32_t hard_resets;
@@ -2118,8 +2136,9 @@ release(void)
     }
 }
 
-/* The client went away: abort what it left running. A held machine stays
-   held, with the controls still claimed, for the next client. */
+/* The client went away: abort what it left running. A held machine stays held
+   for the next client; the virtual joystick and paddles are released so a
+   departed client cannot keep inputs held against the host devices. */
 static void
 disconnected(UNUSED(void *priv))
 {
@@ -2131,6 +2150,8 @@ disconnected(UNUSED(void *priv))
         if (aud_wait)
             aud_wait_end();
     }
+    automation_joy_release();
+    automation_paddle_release_all();
     atomic_store(&disconnect_pending, 0);
 }
 
@@ -2766,6 +2787,130 @@ cmd_inttrace(int argc, char **argv)
                       "read [<from> [<max>]] | counts");
 }
 
+/* Reapply the automation joystick after each quantum. joystick_process()
+   skips slots with automation_present set, so this is a safety net against
+   anything else touching slot state, never a fight over every frame. */
+static void
+automation_joy_apply(void)
+{
+    joystick_state_t *state;
+    int               type = joystick_type[0];
+
+    if (!automation_joy_active || (type == JS_TYPE_NONE) || (joystick_get_axis_count(type) < 2))
+        return;
+
+    state                     = &joystick_state[0][0];
+    state->automation_present = 1;
+
+    for (int i = 0; i < joystick_get_axis_count(type); i++)
+        state->axis[i] = joystick_get_axis_rest(type, i);
+    state->axis[0] = automation_joy_x;
+    state->axis[1] = automation_joy_y;
+
+    for (int i = 0; i < joystick_get_button_count(type); i++)
+        state->button[i] = (int) ((automation_joy_buttons >> i) & 1u);
+
+    for (int i = 0; i < joystick_get_pov_count(type); i++)
+        state->pov[i] = -1;
+}
+
+static void
+automation_joy_release(void)
+{
+    if (!automation_joy_active && !joystick_state[0][0].automation_present)
+        return;
+
+    int type = joystick_type[0];
+
+    automation_joy_active                   = 0;
+    joystick_state[0][0].automation_present = 0;
+
+    if (type != JS_TYPE_NONE) {
+        for (int i = 0; i < joystick_get_axis_count(type); i++)
+            joystick_state[0][0].axis[i] = joystick_get_axis_rest(type, i);
+        for (int i = 0; i < joystick_get_button_count(type); i++)
+            joystick_state[0][0].button[i] = 0;
+        for (int i = 0; i < joystick_get_pov_count(type); i++)
+            joystick_state[0][0].pov[i] = -1;
+    }
+}
+
+static void
+automation_paddle_apply_knob(int n)
+{
+    const int         s    = paddle_slot_map[n];
+    const int         type = joystick_type[0];
+    joystick_state_t *state;
+
+    if (!automation_paddle_owns[n] || (type == JS_TYPE_NONE))
+        return;
+
+    state                     = &joystick_state[0][s];
+    state->automation_present = 1;
+
+    for (int i = 0; i < joystick_get_axis_count(type); i++)
+        state->axis[i] = joystick_get_axis_rest(type, i);
+    state->axis[0] = automation_paddle_x[n];
+
+    for (int i = 0; i < joystick_get_button_count(type); i++)
+        state->button[i] = 0;
+    state->button[0] = (int) automation_paddle_btn[n];
+
+    for (int i = 0; i < joystick_get_pov_count(type); i++)
+        state->pov[i] = -1;
+}
+
+static void
+automation_paddle_apply(void)
+{
+    for (int n = 0; n < 4; n++)
+        automation_paddle_apply_knob(n);
+}
+
+static void
+automation_paddle_clear(int n)
+{
+    const int s    = paddle_slot_map[n];
+    const int type = joystick_type[0];
+
+    if (!automation_paddle_owns[n])
+        return;
+
+    automation_paddle_owns[n] = 0;
+    if ((s != 0) || !automation_joy_active)
+        joystick_state[0][s].automation_present = 0;
+
+    if (type != JS_TYPE_NONE) {
+        for (int i = 0; i < joystick_get_axis_count(type); i++)
+            joystick_state[0][s].axis[i] = joystick_get_axis_rest(type, i);
+        for (int i = 0; i < joystick_get_button_count(type); i++)
+            joystick_state[0][s].button[i] = 0;
+        for (int i = 0; i < joystick_get_pov_count(type); i++)
+            joystick_state[0][s].pov[i] = -1;
+    }
+}
+
+static void
+automation_paddle_release_all(void)
+{
+    for (int n = 0; n < 4; n++)
+        automation_paddle_clear(n);
+}
+
+static int
+joy_parse_range(const char *s, long lo, long hi, long *out)
+{
+    char *end;
+    long  v;
+
+    errno = 0;
+    v     = strtol(s, &end, 0);
+    if ((end == s) || *end || (errno != 0) || (v < lo) || (v > hi))
+        return 0;
+    *out = v;
+    return 1;
+}
+
 static void
 handle_request(char *line)
 {
@@ -2935,6 +3080,86 @@ handle_request(char *line)
         mouse_scale(atoi(argv[1]), atoi(argv[2]));
         mouse_set_buttons_ex(atoi(argv[3]));
         respond_ok_time();
+    } else if (!strcmp(argv[0], "joystick") && (argc == 2) && !strcmp(argv[1], "release")) {
+        automation_joy_release();
+        respond_ok_time();
+    } else if (!strcmp(argv[0], "joystick") && (argc == 4)) {
+        /* joystick <x> <y> <buttons>: gameport 0, slot 0. Axes are
+           signed 16-bit values (0 centred); buttons is a bitmask starting
+           at button 1. Like tablet, requires a joystick already configured
+           in the configuration file and never changes joystick_type.
+           While active, joystick_process() leaves slot 0 alone. */
+        char         *end;
+        long          x;
+        long          y;
+        int           ok      = 1;
+        unsigned long buttons = 0;
+
+        errno = 0;
+        x     = strtol(argv[1], &end, 0);
+        if ((end == argv[1]) || *end || (errno != 0) || (x < -32768) || (x > 32767))
+            ok = 0;
+        errno = 0;
+        y     = strtol(argv[2], &end, 0);
+        if ((end == argv[2]) || *end || (errno != 0) || (y < -32768) || (y > 32767))
+            ok = 0;
+        if (argv[3][0] == '-')
+            ok = 0;
+        else {
+            errno   = 0;
+            buttons = strtoul(argv[3], &end, 0);
+            if ((end == argv[3]) || *end || (errno != 0) || (buttons > 0xffffffffUL))
+                ok = 0;
+        }
+        if (!ok)
+            respond_error("joystick takes x, y in -32768..32767 and a button bitmask");
+        else if (joystick_type[0] == JS_TYPE_NONE)
+            respond_error("no joystick configured");
+        else if (joystick_get_axis_count(joystick_type[0]) < 2)
+            respond_error("no two-axis joystick configured");
+        else if (automation_paddle_owns[0])
+            respond_error("virtual paddle 0 is driving gameport 0 slot 0");
+        else {
+            automation_joy_x       = (int) x;
+            automation_joy_y       = (int) y;
+            automation_joy_buttons = (uint32_t) buttons;
+            automation_joy_active  = 1;
+            automation_joy_apply();
+            respond_ok_time();
+        }
+    } else if (!strcmp(argv[0], "paddle") && (argc == 2) && !strcmp(argv[1], "release")) {
+        automation_paddle_release_all();
+        respond_ok_time();
+    } else if (!strcmp(argv[0], "paddle") && (argc == 3) && !strcmp(argv[1], "release")) {
+        long n;
+        if (!joy_parse_range(argv[2], 0, 3, &n))
+            respond_error("paddle release takes an index in 0..3");
+        else {
+            automation_paddle_clear((int) n);
+            respond_ok_time();
+        }
+    } else if (!strcmp(argv[0], "paddle") && (argc == 4)) {
+        /* paddle <n> <axis> <button>: gameport 0, virtual paddle n (0..3 in
+           knob order, mapped to slots 0, 2, 1, 3). Requires generic_paddle
+           configured in config; never changes joystick_type. */
+        long n, x, b;
+
+        if (!joy_parse_range(argv[1], 0, 3, &n) || !joy_parse_range(argv[2], -32768, 32767, &x) ||
+            !joy_parse_range(argv[3], 0, 1, &b))
+            respond_error("paddle takes index 0..3, axis -32768..32767 and button 0 or 1");
+        else if (joystick_type[0] == JS_TYPE_NONE || strcmp(joystick_get_internal_name(joystick_type[0]), "generic_paddle") != 0)
+            respond_error("no paddle configured");
+        else if ((paddle_slot_map[n] == 0) && automation_joy_active)
+            respond_error("virtual joystick is driving gameport 0 slot 0");
+        else if (paddle_slot_map[n] >= joystick_get_max_joysticks(joystick_type[0]))
+            respond_error("paddle slot is outside the configured joystick count");
+        else {
+            automation_paddle_x[n]    = (int) x;
+            automation_paddle_btn[n]  = (uint8_t) b;
+            automation_paddle_owns[n] = 1;
+            automation_paddle_apply_knob((int) n);
+            respond_ok_time();
+        }
     } else if (!strcmp(argv[0], "tablet") && ((argc == 4) || ((argc == 2) && !strcmp(argv[1], "out")))) {
         /* tablet <x> <y> <buttons>: the pen (or finger) at pixel x,y of the
            last frame, as screenshots have it; tablet out: lifted away. For
@@ -3476,6 +3701,9 @@ automation_quantum(void)
     if (!enabled)
         return;
 
+    automation_joy_apply();
+    automation_paddle_apply();
+
 #ifdef USE_GDBSTUB
     /* While the GDB stub has the CPU stopped, no emulated time passes. A timed
        command would never finish, so it ends here. */
@@ -3944,6 +4172,8 @@ automation_close(void)
 #endif
     if (use_tcp)
         remove(automation_token_file);
+    automation_joy_release();
+    automation_paddle_release_all();
 }
 
 void

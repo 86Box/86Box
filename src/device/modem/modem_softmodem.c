@@ -86,10 +86,12 @@
 #define SM_RS_TAPS            (2 * SM_RS_HALF + 1)
 #define SM_RS_MAX_PHASES      64
 #define SM_RX_RING_SIZE       2048
+#define SM_RX_HIST_SIZE       640   /* 80 ms at 8000 Hz */
 #define SM_V90_TX_WATERMARK   4096  /* keep ~0.6s in v90modem ring to prevent bufferbloat */
 #define SM_RX_BACKPRESSURE    8192  /* pause SLiRP delivery when downstream FIFO >= 8 KB */
 #define SM_DIAL_TIMEOUT_MS    1500
 #define SM_TCP_TX_BUF_SIZE    65536
+#define SM_EARLY_RX_BUF_SIZE  4096
 #define SM_GPIO_LINE1_OH      0x0001
 #define SM_GPIO_LINE1_RI      0x0002
 #define SM_GPIO_LINE1_LCS     0x0008
@@ -233,6 +235,8 @@ struct modem_softmodem_t {
     int16_t        rx_codec_ring[SM_RX_RING_SIZE];
     uint32_t       rx_ring_rd;
     uint32_t       rx_ring_wr;
+    int16_t        rx_8k_hist[SM_RX_HIST_SIZE]; /* the last received line samples */
+    int            rx_8k_hist_pos;
 
     /* Data layer (shared with serial modem infrastructure) */
     uint8_t            mac[6];
@@ -249,6 +253,8 @@ struct modem_softmodem_t {
     sm_telnet_t        telnet;
     uint8_t            tcp_tx_buf[SM_TCP_TX_BUF_SIZE];
     int                tcp_tx_count;
+    uint8_t            early_rx_buf[SM_EARLY_RX_BUF_SIZE]; /* sent by an incoming caller before we answered */
+    int                early_rx_count;
     Fifo8              rx_data; /* downstream bytes -> v90modem -> guest */
     uint8_t            slip_tx_buf[0x10000];
     int                slip_tx_count;
@@ -527,9 +533,8 @@ sm_init_resamplers(modem_softmodem_t *sm)
     if (rate != SM_LINE_RATE) {
         double up_cut;
 
-        down_cut = (double) rate * 0.45;
-        if (down_cut > 3700.0)
-            down_cut = 3700.0;
+        /* Keep the whole band: V.34 goes up to 3674 Hz at 3429 baud. */
+        down_cut = (rate > SM_LINE_RATE) ? ((double) SM_LINE_RATE * 0.5) : ((double) rate * 0.5);
         sm_rs_init(&sm->rs_down, rate, SM_LINE_RATE, down_cut);
         /* Exact Nyquist-I (wc = 1.0) interpolation when upsampling 8 kHz V.90
            PCM to codec_rate (> 8 kHz) so h(k) = delta[k] (zero inter-symbol
@@ -538,6 +543,69 @@ sm_init_resamplers(modem_softmodem_t *sm)
         sm_rs_init(&sm->rs_up, SM_LINE_RATE, rate, up_cut);
     }
     sm_rx_ring_reset(sm);
+}
+
+/* Drivers change the codec's sample rate in the middle of a call, right after sending the last
+   message before a new modulation. Whatever is on its way in either direction must survive that. */
+static void
+sm_change_rate(modem_softmodem_t *sm, uint32_t rate)
+{
+    uint32_t old_rate = sm->codec_rate;
+    int      pending  = (int) (sm->rx_ring_wr - sm->rx_ring_rd);
+    int      tx_count = sm->tx_8k_count;
+    int      flushed  = 0;
+    int      total;
+    int      keep;
+    int64_t  target;
+
+    /* Let the samples still inside the transmit filter out to the line. */
+    if (old_rate != SM_LINE_RATE) {
+        for (int i = 0; i < SM_RS_HALF; i++) {
+            int16_t out[4];
+            int     n = sm_rs_push(&sm->rs_down, 0.0f, out, 4);
+
+            for (int j = 0; j < n && tx_count < (SM_BLOCK_8K * 2); j++) {
+                sm->tx_8k_buf[tx_count++] = out[j];
+                flushed++;
+            }
+        }
+    }
+
+    sm->codec_rate = rate;
+    sm_init_resamplers(sm);
+
+    /* Those samples came early, so the new filter starts as many samples later. */
+    sm->tx_8k_count = tx_count;
+    if (rate != SM_LINE_RATE)
+        sm->rs_down.out_count = flushed;
+
+    /* Convert what the codec has not received yet again, now to the new rate. There must be
+       no less of it than before, or the codec would run out ahead of the next block. */
+    target = ((int64_t) pending * SM_LINE_RATE) / old_rate;
+    if (rate == SM_LINE_RATE)
+        target += SM_RS_HALF; /* what was still inside the receive filter */
+    keep = (int) ((target * rate) / SM_LINE_RATE);
+    if (keep > SM_RX_RING_SIZE)
+        keep = SM_RX_RING_SIZE;
+
+    sm->rx_ring_rd = sm->rx_ring_wr = 0;
+    total          = 0;
+    for (int i = 0; i < SM_RX_HIST_SIZE; i++) {
+        int16_t sample = sm->rx_8k_hist[(sm->rx_8k_hist_pos + i) % SM_RX_HIST_SIZE];
+
+        if (rate == SM_LINE_RATE) {
+            sm_rx_ring_push(sm, &sample, 1);
+            total++;
+        } else {
+            int16_t out[4];
+            int     n = sm_rs_push(&sm->rs_up, (float) sample, out, 4);
+
+            sm_rx_ring_push(sm, out, n);
+            total += n;
+        }
+    }
+    if (keep < total)
+        sm->rx_ring_rd = sm->rx_ring_wr - keep;
 }
 
 /* ---- Data layer (PPP / SLIP / CSLIP / RAS / TCP + Telnet) ---- */
@@ -867,6 +935,7 @@ sm_teardown_data(modem_softmodem_t *sm)
     sm->tx_stall_ms    = 0;
     sm->tcp_tx_count   = 0;
     sm->slip_tx_count  = 0;
+    sm->early_rx_count = 0;
 
     if (sm->ppp_ctx) {
         ppp_close(sm->ppp_ctx);
@@ -1242,19 +1311,37 @@ sm_standard_mode(int standard)
 }
 
 static void
-sm_start_v90_answer(modem_softmodem_t *sm)
+sm_start_v90_call(modem_softmodem_t *sm, bool originate)
 {
     const char *mode = sm_standard_mode(sm->standard);
+
+    /* A caller to a modem on an analog line has one as well, which leaves V.34 as
+       the fastest standard, as the PCM ones need a digital end. This matters, as
+       C-Media's PCTel driver never gets data through if it answers a V.90 call. */
+    if (originate) {
+        switch (sm->standard) {
+            case MODEM_SOUND_STD_K56FLEX:
+            case MODEM_SOUND_STD_X2:
+            case MODEM_SOUND_STD_V90:
+            case MODEM_SOUND_STD_V92:
+                mode = sm_standard_mode(MODEM_SOUND_STD_V34);
+                break;
+
+            default:
+                break;
+        }
+    }
 
     modem_line_tone_set_state(&sm->line_tone, MODEM_LINE_TONE_SILENCE);
     sm->state = SM_STATE_V90_TRAINING;
     sm->law   = modem_sound_region_law(sm->region);
-    pclog("Softmodem: Answering call with v90modem (%s, mode=%s, V.8bis %s)\n",
+    pclog("Softmodem: %s with v90modem (%s, mode=%s, V.8bis %s)\n",
+          originate ? "Calling" : "Answering call",
           sm->law == V90M_LAW_ALAW ? "A-law" : "u-law",
           mode,
           sm->v8bis ? "on" : "off");
     v90m_set_v8bis(sm->v8bis);
-    v90m_start_call(sm->law, mode);
+    v90m_start_call(sm->law, mode, originate);
 }
 
 static void
@@ -1405,7 +1492,7 @@ sm_process_block_8k(modem_softmodem_t *sm, const int16_t *tx_8k, int16_t *rx_8k)
                 rx_8k[i] = modem_line_tone_sample(&sm->line_tone);
             sm->ring_elapsed_ms += 20;
             if (sm->ring_elapsed_ms >= sm->ring_answer_ms && (sm->is_local_ip || sm->tcp_connected))
-                sm_start_v90_answer(sm);
+                sm_start_v90_call(sm, false);
             break;
 
         case SM_STATE_BUSY:
@@ -1450,6 +1537,25 @@ sm_process_block_8k(modem_softmodem_t *sm, const int16_t *tx_8k, int16_t *rx_8k)
             memset(rx_8k, 0, SM_BLOCK_8K * sizeof(int16_t));
             break;
     }
+}
+
+/* Whether an incoming caller is still there. A disconnection only shows up once everything sent
+   before it has been read, so that is kept for when the call gets through. */
+static bool
+sm_caller_waiting(modem_softmodem_t *sm)
+{
+    int wouldblock = 0;
+    int want       = SM_EARLY_RX_BUF_SIZE - sm->early_rx_count;
+    int res;
+
+    if (want <= 0)
+        return true;
+
+    res = plat_netsocket_receive(sm->waitingclientsocket, &sm->early_rx_buf[sm->early_rx_count],
+                                 (unsigned int) want, &wouldblock);
+    if (res > 0)
+        sm->early_rx_count += res;
+    return res > 0 || (res < 0 && wouldblock);
 }
 
 /* 1 ms periodic timer for PPP/SLIP/VServer/TCP socket polling and incoming ring. */
@@ -1541,6 +1647,14 @@ sm_tick_1ms(void *priv)
             }
         }
 
+        if (sm->early_rx_count > 0) {
+            if (sm->telnet_mode)
+                sm_process_telnet(sm, sm->early_rx_buf, sm->early_rx_count);
+            else
+                sm_push_downstream(sm, sm->early_rx_buf, sm->early_rx_count);
+            sm->early_rx_count = 0;
+        }
+
         if (sm->clientsocket != (SOCKET) -1) {
             uint8_t buf[1024];
             int     wouldblock = 0;
@@ -1571,8 +1685,17 @@ sm_tick_1ms(void *priv)
             if (sm->waitingclientsocket != (SOCKET) -1) {
                 sm->incoming_ringing = true;
                 sm->incoming_ring_ms = 0;
+                sm->early_rx_count   = 0;
                 sm_log(sm->log, "Softmodem: Incoming TCP call -> RING\n");
             }
+        }
+        if (sm->incoming_ringing && !sm_caller_waiting(sm)) {
+            sm_log(sm->log, "Softmodem: Caller hung up before the call was answered\n");
+            plat_netsocket_close(sm->waitingclientsocket);
+            sm->waitingclientsocket = (SOCKET) -1;
+            sm->incoming_ringing    = false;
+            sm->early_rx_count      = 0;
+            sm_update_gpi(sm, sm->gpi_state & ~SM_GPIO_LINE1_RI);
         }
         if (sm->incoming_ringing) {
             int      ri_on = modem_line_tone_ring_on(sm->region, sm->incoming_ring_ms);
@@ -1595,9 +1718,13 @@ softmodem_set_rate(modem_softmodem_t *sm, uint32_t rate)
     if (!sm || rate < 7200 || rate > 48000)
         return;
     if (sm->codec_rate != rate) {
-        sm->codec_rate = rate;
         sm_log(sm->log, "Softmodem: Codec sample rate set to %u Hz\n", rate);
-        sm_init_resamplers(sm);
+        if (sm->off_hook) {
+            sm_change_rate(sm, rate);
+        } else {
+            sm->codec_rate = rate;
+            sm_init_resamplers(sm);
+        }
     }
 }
 
@@ -1617,6 +1744,7 @@ softmodem_set_gpo(modem_softmodem_t *sm, uint16_t gpo)
     if (new_oh) {
         sm_log(sm->log, "Softmodem: OFF-HOOK\n");
         sm_init_resamplers(sm);
+        memset(sm->rx_8k_hist, 0, sizeof(sm->rx_8k_hist));
         v90m_dtmf_reset(sm->dtmf);
         sm->dial_len        = 0;
         sm->dial_buf[0]     = '\0';
@@ -1630,7 +1758,7 @@ softmodem_set_gpo(modem_softmodem_t *sm, uint16_t gpo)
             sm->waitingclientsocket = (SOCKET) -1;
             sm->is_local_ip         = false;
             sm->tcp_connected       = true;
-            sm_start_v90_answer(sm);
+            sm_start_v90_call(sm, true); /* the guest is the one answering */
         } else {
             sm->state = SM_STATE_DIAL_TONE;
             modem_line_tone_set_state(&sm->line_tone, MODEM_LINE_TONE_DIAL);
@@ -1668,6 +1796,8 @@ softmodem_sample(modem_softmodem_t *sm, int16_t tx_sample,
 
         sm_process_block_8k(sm, sm->tx_8k_buf, rx_8k);
         sm_update_speaker(sm);
+        memcpy(&sm->rx_8k_hist[sm->rx_8k_hist_pos], rx_8k, sizeof(rx_8k)); /* a whole number of blocks */
+        sm->rx_8k_hist_pos = (sm->rx_8k_hist_pos + SM_BLOCK_8K) % SM_RX_HIST_SIZE;
         sm->tx_8k_count -= SM_BLOCK_8K;
         if (sm->tx_8k_count > 0)
             memmove(sm->tx_8k_buf, &sm->tx_8k_buf[SM_BLOCK_8K],
@@ -1697,16 +1827,18 @@ softmodem_sample(modem_softmodem_t *sm, int16_t tx_sample,
 void
 softmodem_reset(modem_softmodem_t *sm)
 {
+    int early_rx_count;
+
     if (!sm)
         return;
     sm->off_hook  = false;
     sm->gpo_state = 0;
+
+    /* A caller who is still ringing stays on the line. Drivers reset the
+       modem when Windows opens it, which can be in the middle of a ring. */
+    early_rx_count = sm->incoming_ringing ? sm->early_rx_count : 0;
     sm_hangup(sm);
-    if (sm->waitingclientsocket != (SOCKET) -1) {
-        plat_netsocket_close(sm->waitingclientsocket);
-        sm->waitingclientsocket = (SOCKET) -1;
-    }
-    sm->incoming_ringing = false;
+    sm->early_rx_count = early_rx_count;
     sm_init_resamplers(sm);
 }
 

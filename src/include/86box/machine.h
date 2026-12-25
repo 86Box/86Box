@@ -127,11 +127,11 @@
 #define MACHINE_JAPANESE          0x0000001000000000ULL /* sys is Japanese: its DOS uses code page 932 */
 /* Combined flags. */
 #define MACHINE_LPT               (MACHINE_LPT_PRI | MACHINE_LPT_SEC | MACHINE_LPT_TER)
-#define MACHINE_UART              (MACHINE_UART_PRI | MACHINE_UART_SEC | \
-                                   MACHINE_UART_TER | MACHINE_UART_QUA)
+#define MACHINE_UART_DUAL         (MACHINE_UART_PRI | MACHINE_UART_SEC)
+#define MACHINE_UART              (MACHINE_UART_DUAL | MACHINE_UART_TER | MACHINE_UART_QUA)
 #define MACHINE_VIDEO_FIXED       (MACHINE_VIDEO | MACHINE_VIDEO_ONLY) /* sys has fixed int video */
 #define MACHINE_VIDEO_PANEL       (MACHINE_VIDEO_FIXED | MACHINE_VIDEO_EXT) /* sys can drive ext display */
-#define MACHINE_SUPER_IO          (MACHINE_FDC | MACHINE_LPT_PRI | MACHINE_UART_PRI | MACHINE_UART_SEC)
+#define MACHINE_SUPER_IO          (MACHINE_FDC | MACHINE_LPT_PRI | MACHINE_UART_DUAL)
 #define MACHINE_SUPER_IO_GAME     (MACHINE_SUPER_IO | MACHINE_GAMEPORT)
 #define MACHINE_SUPER_IO_DUAL     (MACHINE_SUPER_IO | MACHINE_LPT_SEC | \
                                    MACHINE_UART_TER | MACHINE_UART_QUA)
@@ -534,7 +534,6 @@ extern void            machine_common_init(const machine_t *);
 extern int             machine_pc9801vx_init(const machine_t *);
 extern int             machine_pc9801bx4_init(const machine_t *);
 extern int             machine_pc9821xe10_init(const machine_t *);
-extern int             machine_pc98_com_available(int m, int port);
 extern int             machine_pc98_has_kbd_leds(int m);
 extern int             machine_pc98_has_setup_menu(int m);
 extern uint32_t        machine_pc98_cpu_board_speed(int m, const char *family, uint32_t rspeed, double multi);
@@ -792,6 +791,9 @@ extern int             machine_at_asus386siq_init(const machine_t *);
 
 /* m_at_386dx_486.c */
 /* ALi M1429G */
+#ifdef EMU_DEVICE_H
+extern const device_t  exp4349_device;
+#endif
 extern int             machine_at_exp4349_init(const machine_t *);
 
 /* OPTi 495SX */

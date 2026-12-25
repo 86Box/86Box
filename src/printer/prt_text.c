@@ -160,12 +160,14 @@ dump_page(prnt_t *dev)
     if (ftell(fp) != 0)
         fputc('\014', fp);
 
-    for (uint16_t y = 0; y < dev->curr_y; y++) {
+    /* The current line is part of the page too, but it has not ended yet. */
+    for (uint16_t y = 0; (y <= dev->curr_y) && (y < dev->page->h); y++) {
         for (uint16_t x = 0; x < dev->page->w; x++) {
             const uint8_t ch = dev->page->chars[(y * dev->page->w) + x];
             if (ch == 0x00) {
                 /* End of line marker. */
-                fputc('\n', fp);
+                if (y < dev->curr_y)
+                    fputc('\n', fp);
                 break;
             } else {
                 fputc(ch, fp);
@@ -186,6 +188,7 @@ new_page(prnt_t *dev)
 
     /* Clear page. */
     memset(dev->page->chars, 0x00, dev->page->h * dev->page->w);
+    dev->curr_x      = 0;
     dev->curr_y      = 0;
     dev->page->dirty = 0;
 }
@@ -234,8 +237,10 @@ reset_printer(prnt_t *dev)
 
     dev->curr_x = dev->curr_y = 0;
 
-    if (dev->page != NULL)
+    if (dev->page != NULL) {
+        memset(dev->page->chars, 0x00, dev->page->h * dev->page->w);
         dev->page->dirty = 0;
+    }
 
     /* Create a file for this page. */
     plat_tempfile(dev->filename, NULL, ".txt");
@@ -247,7 +252,7 @@ reset_printer(prnt_t *dev)
 static int
 process_char(prnt_t *dev, uint8_t ch)
 {
-    uint8_t i;
+    uint16_t i;
 
     switch (ch) {
         case 0x07: /* Beeper (BEL) */
@@ -261,13 +266,21 @@ process_char(prnt_t *dev, uint8_t ch)
 
         case 0x09: /* Tab horizontally (HT) */
             /* Find tab right to current pos. */
-            i                                                    = dev->curr_x;
-            dev->page->chars[(dev->curr_y * dev->page->w) + i++] = ' ';
-            while ((i < dev->max_chars) && ((i % 8) != 0)) {
+            i = dev->curr_x;
+            while (i < dev->max_chars) {
                 dev->page->chars[(dev->curr_y * dev->page->w) + i] = ' ';
+                dev->page->dirty                                   = 1;
                 i++;
+                if ((i % 8) == 0)
+                    break;
             }
-            dev->curr_x = i;
+            if (i >= dev->max_chars) {
+                dev->curr_x = 0;
+                if (++dev->curr_y >= dev->max_lines)
+                    new_page(dev);
+            } else {
+                dev->curr_x = (uint8_t) i;
+            }
             return 1;
 
         case 0x0b: /* Tab vertically (VT) */

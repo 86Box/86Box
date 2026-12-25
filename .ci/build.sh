@@ -994,9 +994,11 @@ then
 	fi
 fi
 
-# Build mdsx library.
+# Build mdsx from the official repository, including on forks.
+mdsx_repo="https://github.com/86Box/mdsx.git"
 prefix="$cache_dir/mdsx"
-if [ -e "$prefix/src/Makefile" ]
+if [ -e "$prefix/src/Makefile" ] &&
+   [ "$(git -C "$prefix" config --local --get remote.origin.url 2>/dev/null)" = "$mdsx_repo" ]
 then
 	if ! check_buildtag mdsx
 	then
@@ -1014,7 +1016,7 @@ else
 	for retry in 0 5 10 20 40
 	do
 		sleep $retry
-		git clone --depth 1 "$(dirname "$git_repo")/mdsx.git" "$prefix" && break
+		git clone --depth 1 "$mdsx_repo" "$prefix" && break
 	done
 fi
 [ "$cmake_build_type" = "Debug" ] && debug_args=DEBUG=y || debug_args=

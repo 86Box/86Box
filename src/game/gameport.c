@@ -301,6 +301,60 @@ joystick_get_axis_rest(int js, int axis)
     return (joysticks[js].joystick->axis_rest_min & (1u << axis)) ? -32768 : 0;
 }
 
+/* How far past its center a host axis presses a button mapped to it, the same
+   distance the backends ask of an axis mapped to a hat direction. A trigger
+   rests at -32768, so this is three quarters of its pull. It has to be past
+   the center: with SDL and Raw Input a trigger can read 0 until its first
+   input, and a stick, offered too on a pad whose backend cannot tell the
+   triggers apart, rests near 0. */
+#define JOY_AXIS_PRESSED 16384
+
+/* Whether button mapping `mapping` is pressed on host pad `host`: nonzero when
+   it is. A mapping can be JOY_MAP_NONE, or name a button or axis the pad does
+   not have (a joystick type with more buttons than the pad, or a configuration
+   made with another pad); both read released. */
+int
+joystick_get_host_button(const plat_joystick_state_t *host, int mapping)
+{
+    if ((mapping >= JOY_MAP_BUTTON_AXIS) && (mapping < (JOY_MAP_BUTTON_AXIS + host->nr_axes)))
+        return host->a[host->axis[mapping - JOY_MAP_BUTTON_AXIS].id] > JOY_AXIS_PRESSED;
+
+    if ((mapping < 0) || (mapping >= host->nr_buttons))
+        return 0;
+
+    return host->b[mapping];
+}
+
+/* The two triggers of host pad `host` as one axis, for JOY_MAP_TRIGGERS: the
+   center with neither or both pulled, the maximum with the left one fully
+   pulled and the minimum with the right one. Windows gives an Xbox pad's
+   triggers to programs that do not use XInput this way, as the Z axis. On a
+   guest's Y axis the right trigger is then up, which driving games take as the
+   accelerator, and the left one is down, the brake.
+
+   Returns 0, and leaves `value` alone, when the backend does not report which
+   axes are the pad's two triggers. */
+int
+joystick_get_host_triggers(const plat_joystick_state_t *host, int *value)
+{
+    int left  = -1;
+    int right = -1;
+
+    for (int d = 0; d < host->nr_axes; d++) {
+        if (host->axis[d].role == JOY_AXIS_ROLE_LEFT_TRIGGER)
+            left = host->axis[d].id;
+        else if (host->axis[d].role == JOY_AXIS_ROLE_RIGHT_TRIGGER)
+            right = host->axis[d].id;
+    }
+    if ((left < 0) || (right < 0))
+        return 0;
+
+    /* Each trigger spans the whole axis range, so half their difference
+       spans it once. */
+    *value = (host->a[left] - host->a[right]) / 2;
+    return 1;
+}
+
 /* The host axis each guest axis of joystick type `type` takes by default
    on host pad `plat_nr` (1-based). A guest axis with a role takes the host
    axis the backend reports with that role, so a pad whose backend lists its

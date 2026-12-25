@@ -15,7 +15,7 @@ set.
 | I-O DATA GA-98NBI/C, II, IV | CL-GD5434, 1 / 2 / 4 MB | C-bus | `vid_cl54xx.c` |
 
 Built-in accelerators are machine options instead: the Ap2's S3
-(`vid_pc98.c`) and the BX4's GD5430 (`vid_cl54xx.c`).
+(`vid_pc98.c`) and the BX4 and Xe10's GD5430 (`vid_cl54xx.c`).
 
 ## NEC boards (FA2h/FA3h)
 

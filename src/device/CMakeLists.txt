@@ -68,6 +68,7 @@ add_library(dev OBJECT
     lpt.c
     lpt_bpck.c
     lpt_bpck_link.c
+    lpt_pc98.c
     lpt_bpfdd.c
     lpt_on26.c
     lpt_epia.c
@@ -80,6 +81,7 @@ add_library(dev OBJECT
     mouse_bus.c
     mouse_ibm7690_tablet.c
     mouse_microtouch_touchscreen.c
+    mouse_pc98.c
     mouse_elo_touchscreen.c
     mouse_ps2.c
     mouse_upc.c
@@ -90,7 +92,15 @@ add_library(dev OBJECT
     mouse_vaxmate.c
     novell_cardkey.c
     nec_mate_unk.c
+    pc98_board.c
+    pc98_bx4_xe10.c
+    pc98_dma.c
+    pc98_mbcfg.c
+    pc98_ppi.c
     pc98_ppi8255.c
+    pc98_rtc.c
+    pc98_sdip.c
+    pc98_timer.c
     pci_bridge.c
     postcard.c
     phoenix_486_jumper.c
@@ -100,6 +110,7 @@ add_library(dev OBJECT
     serial_board_generic.c
     serial_board_ibm.c
     serial_board_pc98.c
+    serial_pc98.c
     serial_board_table.c
     serial_host.c
     serial_i8251.c

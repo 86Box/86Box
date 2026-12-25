@@ -79,6 +79,18 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(isamem_iab_tests isamem_iab_test.c)
+    add_test(NAME isamem_iab COMMAND isamem_iab_tests)
+    add_executable(isamem_iab_glue_tests isamem_iab_glue_test.c)
+    target_include_directories(isamem_iab_glue_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME isamem_iab_glue COMMAND isamem_iab_glue_tests)
+endif()
+
+if(BUILD_TESTING)
     add_executable(isamem_ec1834_tests isamem_ec1834_test.c)
     target_include_directories(isamem_ec1834_tests PRIVATE
         ${PROJECT_SOURCE_DIR}/src/include

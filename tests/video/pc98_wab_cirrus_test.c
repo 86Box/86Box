@@ -395,9 +395,14 @@ test_onboard_gd5430_linear_mmio(void)
     io_out(0x0faa, 0x02);
     io_out(0x0fab, 0xf0); /* 4 MB linear aperture at F0000000h */
     CHECK(mapped(0xf0000000u, 0x400000u));
+    io_out(0x0fab, 0x00); /* Without it there is no aperture. */
+    CHECK(!mapped(0xf0000000u, 0x400000u));
+    io_out(0x0fab, 0xf0);
 
     io_out(0x0ca4, 0x06);
     io_out(0x0ca5, 0x12);
+    io_out(0x0ca4, 0x17); /* SR17 bits 5-3: on the local bus. */
+    CHECK(((io_in(0x0ca5) >> 3) & 7) == CL_GD543X_SYSTEM_BUS_VESA);
     io_out(0x0ca4, 0x07);
     io_out(0x0ca5, 0x13); /* SVGA 16-bpp */
     io_out(0x0ca4, 0x17);

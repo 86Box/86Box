@@ -404,11 +404,9 @@ everex_init(const device_t *info)
     dev->pages    = dev->ram_size / EV_PG;
 
     /* Conventional fill from the configured start up to 640 KB, then
-       extended memory; both come from the start of board RAM. The EMS
-       page numbering covers all board RAM, so the driver's start page
-       (or the EV-178 switches) keeps EMS clear of them. */
-    conv_kb = (uint32_t) device_get_config_int("conv_start");
-    conv_kb = (conv_kb && (conv_kb < 640)) ? (640 - conv_kb) : 0;
+       extended memory; both come from the start of board RAM. */
+    int conv_start = device_get_config_int("conv_start");
+    conv_kb = (conv_start >= 0 && (conv_start < 640)) ? (640 - (uint32_t) conv_start) : 0;
     ext_kb  = is286 ? (uint32_t) device_get_config_int("ext_size") : 0;
     if (((conv_kb + ext_kb) << 10) > dev->ram_size)
         ext_kb = (dev->ram_size >> 10) > conv_kb ? (dev->ram_size >> 10) - conv_kb : 0;
@@ -443,18 +441,19 @@ everex_init(const device_t *info)
     if (dev->type == EV_158A) {
         uint16_t base  = (uint16_t) device_get_config_hex16("base");
         int      first = 0;
-        uint32_t ems_kb = (dev->ram_size - used) >> 10;
+        uint32_t ems_pages;
 
         for (int i = 0; i < 7; i++)
             if (ev_ports[i] == base)
                 first = i;
 
-        /* Whole 2 MB blocks assigned to linear memory precede EMS port 1.
-           The driver skips any remainder using its port,page argument. */
-        dev->ems_page_offset = (used / (2048u << 10)) * 128;
-        dev->nsets = ems_kb ? (int) (((dev->ram_size - dev->ems_page_offset * EV_PG) +
-                                      (2048u << 10) - 1) / (2048u << 10)) : 0;
-        if (ems_kb > 8192)
+        /* EMS page zero follows the memory used for linear mappings. */
+        dev->ems_page_offset = (used + EV_PG - 1) / EV_PG;
+        if (dev->ems_page_offset > dev->pages)
+            dev->ems_page_offset = dev->pages;
+        ems_pages = dev->pages - dev->ems_page_offset;
+        dev->nsets = (int) ((ems_pages + 127) / 128);
+        if (ems_pages > EV158_SETS * 128)
             log_warning(dev->log, "EV-158A: at most 8192 KB can be assigned to EMS\n");
         if (dev->nsets > EV158_SETS)
             dev->nsets = EV158_SETS;
@@ -570,28 +569,6 @@ everex_close(void *priv)
 }
 
 // clang-format off
-#define EV_CFG_BASE                                              \
-    {                                                            \
-        .name           = "base",                                \
-        .description    = "Address",                             \
-        .type           = CONFIG_HEX16,                          \
-        .default_string = NULL,                                  \
-        .default_int    = 0x0258,                                \
-        .file_filter    = NULL,                                  \
-        .spinner        = { 0 },                                 \
-        .selection      = {                                      \
-            { .description = "208H", .value = 0x0208 },          \
-            { .description = "218H", .value = 0x0218 },          \
-            { .description = "258H", .value = 0x0258 },          \
-            { .description = "268H", .value = 0x0268 },          \
-            { .description = "2A8H", .value = 0x02A8 },          \
-            { .description = "2B8H", .value = 0x02B8 },          \
-            { .description = "2E8H", .value = 0x02E8 },          \
-            { .description = ""                      }           \
-        },                                                       \
-        .bios           = { { 0 } }                              \
-    }
-
 #define EV_CFG_SIZE(def, maxkb)                                  \
     {                                                            \
         .name           = "size",                                \
@@ -608,13 +585,21 @@ everex_close(void *priv)
 #define EV_CFG_COMMON                                            \
     {                                                            \
         .name           = "conv_start",                          \
-        .description    = "Fill base memory from (KB, 0 = no fill)", \
-        .type           = CONFIG_SPINNER,                        \
+        .description    = "Fill base memory from (KB)",          \
+        .type           = CONFIG_SELECTION,                      \
         .default_string = NULL,                                  \
-        .default_int    = 0,                                     \
+        .default_int    = -1,                                    \
         .file_filter    = NULL,                                  \
-        .spinner        = { .min = 0, .max = 512, .step = 128 }, \
-        .selection      = { { 0 } },                             \
+        .spinner        = { 0 },                                 \
+        .selection      = {                                      \
+            { .description = "0 KB",       .value = 0 },         \
+            { .description = "128 KB",     .value = 128 },       \
+            { .description = "256 KB",     .value = 256 },       \
+            { .description = "384 KB",     .value = 384 },       \
+            { .description = "512 KB",     .value = 512 },       \
+            { .description = "Disabled",   .value = -1 },        \
+            { .description = "" }                                \
+        },                                                       \
         .bios           = { { 0 } }                              \
     },                                                           \
     {                                                            \
@@ -657,7 +642,26 @@ everex_close(void *priv)
 
 static const device_config_t ev158a_config[] = {
     EV_CFG_SIZE(2048, 10240),
-    EV_CFG_BASE,
+    {
+        .name           = "base",
+        .description    = "Address",
+        .type           = CONFIG_HEX16,
+        .default_string = NULL,
+        .default_int    = 0x0258,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "208H", .value = 0x0208 },
+            { .description = "218H", .value = 0x0218 },
+            { .description = "258H", .value = 0x0258 },
+            { .description = "268H", .value = 0x0268 },
+            { .description = "2A8H", .value = 0x02A8 },
+            { .description = "2B8H", .value = 0x02B8 },
+            { .description = "2E8H", .value = 0x02E8 },
+            { .description = ""                      }
+        },
+        .bios           = { { 0 } }
+    },
     EV_CFG_COMMON,
     { .name = "", .description = "", .type = CONFIG_END }
 };
@@ -681,7 +685,7 @@ static const device_config_t ev178_config[] = {
             { .description = "3DA0H", .value = 0x3da0 },
             { .description = "3EA0H", .value = 0x3ea0 },
             { .description = "3FA0H", .value = 0x3fa0 },
-            { .description = "" }
+            { .description = ""                       }
         }
     },
     EV_CFG_COMMON,
