@@ -1051,6 +1051,67 @@ cg_window_halves(void)
 }
 
 static void
+pc9821_cg_window(void)
+{
+    pc98_video_init(&v);
+    v.model    = PC98_MODEL_AP2;
+    v.font_rom = font;
+    font[0x0821 * 32] = font[0x0821 * 32 + 1] = 0;
+    pc98_video_out8(&v, 0xa1, 0x21);
+    pc98_video_out8(&v, 0xa3, 0x08);
+    pc98_video_out8(&v, 0xa5, 0);
+    CHECK(pc98_cg_window_read(&v, 0) == 0xff);
+    CHECK(pc98_cg_window_read(&v, 1) == 0);
+    CHECK(pc98_video_in8(&v, 0xa9) == 0);
+
+    /* CGDUMP reads both halves at odd addresses through A5h.
+     * A9h takes its line from A5h, the memory window from the address. */
+    const unsigned rows[] = { 0x09, 0x0a, 0x0b, 0x0d, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x5b, 0x5c };
+    for (unsigned i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        const unsigned off = ((rows[i] << 8) | 0x21) * 32;
+        font[off + 2] = 0x11;
+        font[off + 3] = 0x22;
+        font[off + 6] = 0x33;
+        font[off + 7] = 0x44;
+        pc98_video_out8(&v, 0xa3, rows[i]);
+        pc98_video_out8(&v, 0xa5, 0x21);
+        CHECK(pc98_cg_window_read(&v, 7) == 0x33);
+        CHECK(pc98_video_in8(&v, 0xa9) == 0x11);
+        pc98_video_out8(&v, 0xa5, 0x01);
+        CHECK(pc98_cg_window_read(&v, 7) == 0x44);
+        CHECK(pc98_video_in8(&v, 0xa9) == 0x22);
+        if (rows[i] <= 0x0b || rows[i] >= 0x58)
+            CHECK(pc98_cg_window_read(&v, 6) == 0x33);
+    }
+
+    /* Ordinary kanji use byte lanes. A3h=08h also selects ANK code 08h
+     * when A1h is zero. */
+    pc98_video_out8(&v, 0xa3, 0x10);
+    font[0x1021 * 32]     = 0x55;
+    font[0x1021 * 32 + 1] = 0xaa;
+    CHECK(pc98_cg_window_read(&v, 0) == 0x55);
+    pc98_video_out8(&v, 0xa5, 0x20);
+    CHECK(pc98_cg_window_read(&v, 1) == 0xaa);
+    v.font_dump_size = PC98_FONT_DUMP_SIZE;
+    pc98_video_out8(&v, 0xa1, 0);
+    pc98_video_out8(&v, 0xa3, 8);
+    font[8 * 8] = 0x5a;
+    CHECK(pc98_cg_window_read(&v, 0) == 0x5a);
+
+    /* The VX mirrors the left half of row 09h and uses byte lanes at 59h. */
+    v.model = PC98_MODEL_VX;
+    pc98_video_out8(&v, 0xa1, 0x21);
+    pc98_video_out8(&v, 0xa3, 0x09);
+    pc98_video_out8(&v, 0xa5, 0x01);
+    CHECK(pc98_cg_window_read(&v, 7) == 0x33);
+    CHECK(pc98_video_in8(&v, 0xa9) == 0x11);
+    pc98_video_out8(&v, 0xa3, 0x59);
+    pc98_video_out8(&v, 0xa5, 0x21);
+    CHECK(pc98_cg_window_read(&v, 7) == 0x44);
+    pc98_video_destroy(&v);
+}
+
+static void
 text_glyph_rows(void)
 {
     pc98_video_init(&v);
@@ -1406,6 +1467,7 @@ main(void)
     dma_ack_preserves_command_clocks();
     external_memory_ownership();
     cg_window_halves();
+    pc9821_cg_window();
     text_glyph_rows();
     digital_palette_lookup();
     pegc_palette_isolation();

@@ -432,7 +432,8 @@ test_features(void)
         { PC98_FEAT_IEEE1284,       M(AP2) | M(AN) | M(BX4) | M(XE10) },
         { PC98_FEAT_ECP,            M(AN) | M(BX4) | M(XE10)          },
         { PC98_FEAT_RS_FIFO,        M(AN) | M(BX4) | M(XE10)          },
-        { PC98_FEAT_PEGC_PLANAR,    M(AP2) | M(AN)                    }
+        { PC98_FEAT_PEGC_PLANAR,    M(AP2) | M(AN)                    },
+        { PC98_FEAT_9821_CG,        M(AP2) | M(AN) | M(BX4) | M(XE10) }
 #undef M
     };
 
