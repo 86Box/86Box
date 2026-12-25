@@ -11,6 +11,9 @@ if(BUILD_TESTING)
     add_executable(mindset_overscan_tests mindset_overscan_test.c)
     add_test(NAME Mindset.Overscan COMMAND mindset_overscan_tests)
 
+    add_executable(mindset_tv_mode_tests mindset_tv_mode_test.c)
+    add_test(NAME Mindset.TV COMMAND mindset_tv_mode_tests)
+
     # The COL adapter is included as C.
     add_executable(vid_ec1834_col_tests
         vid_ec1834_col_test.c
