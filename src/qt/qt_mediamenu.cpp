@@ -2020,8 +2020,10 @@ MediaMenu::usbUpdateMenu(int slot)
 
     /* The name the port titles use, so the hub is "USB Hub" everywhere. */
     const char   *own  = usb_slot_name(slot);
-    const QString name = (own != nullptr) ? QString::fromUtf8(own) : DeviceConfig::DeviceName(dev, dev->internal_name, 0);
-    menu->setIcon(QIcon(QStringLiteral(":/settings/qt/icons/%1.ico").arg(usb_slot_internal_name(slot))));
+    QString name = (own != nullptr) ? QString::fromUtf8(own) : DeviceConfig::DeviceName(dev, dev->internal_name, 0);
+    if (usb_slot_is_hub(slot))
+        name = tr("%1 %2").arg(name).arg(slot + 1);
+    menu->setIcon(QIcon(QStringLiteral(":/settings/qt/icons/%1.ico").arg(usb_slot_is_hub(slot) ? "usb_hub_4port" : usb_slot_internal_name(slot))));
     menu->setTitle(name);
     menu->setToolTip(name);
 }
@@ -2134,7 +2136,7 @@ MediaMenu::usbPortUpdateMenu(int port)
                 usb_slot_move(slot, to.toUtf8().constData());
                 config_save();
             });
-            t->setEnabled(q.state == USB_PORT_EMPTY);
+            t->setEnabled((q.state == USB_PORT_EMPTY) && (!hub || !usb_hub_port_reserved(slot, q.label)));
         }
         return;
     }
@@ -2167,11 +2169,14 @@ MediaMenu::usbPortUpdateMenu(int port)
                     now = tr("now in port %1").arg(QString::fromUtf8(ports[k].label));
             }
             const char   *own  = usb_slot_name(slot);
-            const QString name = (own != nullptr) ? QString::fromUtf8(own) : DeviceConfig::DeviceName(dev, dev->internal_name, 0);
-            menu->addAction(tr("Plug in %1 (%2)").arg(name, now), [slot, label] {
+            QString name = (own != nullptr) ? QString::fromUtf8(own) : DeviceConfig::DeviceName(dev, dev->internal_name, 0);
+            if (usb_slot_is_hub(slot))
+                name = tr("%1 %2").arg(name).arg(slot + 1);
+            auto *action = menu->addAction(tr("Plug in %1 (%2)").arg(name, now), [slot, label] {
                 usb_slot_move(slot, label.toUtf8().constData());
                 config_save();
             });
+            action->setEnabled(!usb_slot_is_hub(slot) || !usb_hub_port_reserved(slot, p.label));
             any = true;
         }
         if (any)

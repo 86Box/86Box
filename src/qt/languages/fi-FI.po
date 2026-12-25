@@ -2606,6 +2606,9 @@ msgstr ""
 msgid "Device"
 msgstr "Laite"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "%1 (X-akseli)"
 
@@ -5174,7 +5177,10 @@ msgstr ""
 msgid "Card:"
 msgstr ""
 
-msgid "Hub:"
+msgid "Hub 1:"
+msgstr ""
+
+msgid "Hub 2:"
 msgstr ""
 
 msgid "Mass storage:"

@@ -712,12 +712,14 @@ VMManagerSystem::setupVars()
         video_int           = video_get_video_from_internal_name(video_config["gfxcard"].toUtf8().data()); 
         video_dev           = video_card_getdevice(video_int);
         video_internal_name = video_get_internal_name(video_int);
-    } else
+    } else {
         video_internal_name = video_dev->internal_name;
+        video_int           = video_get_video_from_internal_name((char *) video_internal_name);
+    }
 
     display_table[VMManager::Display::Name::Video] = DeviceConfig::DeviceName(video_dev, video_internal_name, 1);
 
-    if ((ci != -1) && (QString(video_internal_name) == "internal")) {
+    if ((ci != -1) && (video_int == VID_INTERNAL)) {
         auto internal_device = machine_get_vid_device(ci);
         if (internal_device && device_available(internal_device))
             display_table[VMManager::Display::Name::Video].append(QString(" (%1)").arg(DeviceConfig::DeviceName(internal_device, internal_device->internal_name, 0)));
@@ -962,7 +964,7 @@ VMManagerSystem::setupVars()
             auto scsi_id            = scsi_card_get_from_internal_name(scsi_internal_name.toUtf8().data());
             auto scsi_device        = scsi_card_getdevice(scsi_id);
             auto scsi_name          = DeviceConfig::DeviceName(scsi_device, scsi_card_get_internal_name(scsi_id), 1);
-            if ((ci != -1) && (scsi_internal_name == "internal")) {
+            if ((ci != -1) && (scsi_id == SCSI_CARD_INTERNAL)) {
                 auto internal_device = machine_get_scsi_device(ci);
                 if (internal_device)
                     scsi_name.append(QString(" (%1)").arg(DeviceConfig::DeviceName(internal_device, internal_device->internal_name, 0)));
@@ -986,12 +988,14 @@ VMManagerSystem::setupVars()
             else // futureproofing
                 device_number = key.split("_").at(1);
             auto fdc_internal_name = QString(storage_config[key]);
-            if (!fdc_internal_name.isEmpty() && (fdc_internal_name != "none") && (fdc_internal_name != "internal")) {
-                auto fdc_id     = fdc_card_get_from_internal_name(fdc_internal_name.toUtf8().data());
-                auto fdc_device = fdc_card_getdevice(fdc_id);
-                auto fdc_name   = DeviceConfig::DeviceName(fdc_device, fdc_card_get_internal_name(fdc_id), 1);
-                if (!fdc_name.isEmpty())
-                    storageControllers.append(fdc_name);
+            if (!fdc_internal_name.isEmpty()) {
+                auto fdc_id = fdc_card_get_from_internal_name(fdc_internal_name.toUtf8().data());
+                if ((fdc_id != FDC_NONE) && (fdc_id != FDC_INTERNAL)) {
+                    auto fdc_device = fdc_card_getdevice(fdc_id);
+                    auto fdc_name   = DeviceConfig::DeviceName(fdc_device, fdc_card_get_internal_name(fdc_id), 1);
+                    if (!fdc_name.isEmpty())
+                        storageControllers.append(fdc_name);
+                }
             }
         }
         if (key.contains(hdc_match)) {
@@ -1001,12 +1005,14 @@ VMManagerSystem::setupVars()
             else
                 device_number = key.split("_").at(1);
             auto hdc_internal_name = QString(storage_config[key]);
-            if (!hdc_internal_name.isEmpty() && (hdc_internal_name != "none") && (hdc_internal_name != "internal")) {
+            if (!hdc_internal_name.isEmpty()) {
                 auto hdc_id     = hdc_get_from_internal_name(hdc_internal_name.toUtf8().data());
-                auto hdc_device = hdc_get_device(hdc_id);
-                auto hdc_name   = DeviceConfig::DeviceName(hdc_device, hdc_get_internal_name(hdc_id), 1);
-                if (!hdc_name.isEmpty())
-                    storageControllers.append(hdc_name);
+                if ((hdc_id != HDC_NONE) && (hdc_id != HDC_INTERNAL)) {
+                    auto hdc_device = hdc_get_device(hdc_id);
+                    auto hdc_name   = DeviceConfig::DeviceName(hdc_device, hdc_get_internal_name(hdc_id), 1);
+                    if (!hdc_name.isEmpty())
+                        storageControllers.append(hdc_name);
+                }
             }
         }
     }
@@ -1014,10 +1020,12 @@ VMManagerSystem::setupVars()
     // CD-ROM controller
     if (storage_config.contains("cdrom_interface")) {
         auto cdrom_intf_internal_name = storage_config["cdrom_interface"];
-        if (!cdrom_intf_internal_name.isEmpty() && (cdrom_intf_internal_name != "none") && (cdrom_intf_internal_name != "internal")) {
-            auto cdrom_intf_dev      = cdrom_interface_get_from_internal_name(cdrom_intf_internal_name.toUtf8().data());
-            auto cdrom_intf_dev_name = DeviceConfig::DeviceName(cdrom_interface_get_device(cdrom_intf_dev), cdrom_interface_get_internal_name(cdrom_intf_dev), 1);
-            storageControllers.append(cdrom_intf_dev_name);
+        if (!cdrom_intf_internal_name.isEmpty()) {
+            auto cdrom_intf_dev = cdrom_interface_get_from_internal_name(cdrom_intf_internal_name.toUtf8().data());
+            if (cdrom_intf_dev != CDROM_INTERFACE_NONE) {
+                auto cdrom_intf_dev_name = DeviceConfig::DeviceName(cdrom_interface_get_device(cdrom_intf_dev), cdrom_interface_get_internal_name(cdrom_intf_dev), 1);
+                storageControllers.append(cdrom_intf_dev_name);
+            }
         }
     }
 
@@ -1043,7 +1051,7 @@ VMManagerSystem::setupVars()
             auto audio_id            = sound_card_get_from_internal_name(audio_internal_name.toUtf8().data());
             auto audio_device        = sound_card_getdevice(audio_id);
             auto audio_name          = DeviceConfig::DeviceName(audio_device, sound_card_get_internal_name(audio_id), 1);
-            if ((ci != -1) && (QString(audio_internal_name) == "internal")) {
+            if ((ci != -1) && (audio_id == SOUND_INTERNAL)) {
                 auto internal_device = machine_get_snd_device(ci);
                 if (internal_device)
                     audio_name.append(QString(" (%1)").arg(DeviceConfig::DeviceName(internal_device, internal_device->internal_name, 0)));
@@ -1085,7 +1093,7 @@ VMManagerSystem::setupVars()
             auto nic_id            = network_card_get_from_internal_name(nic_internal_name.toUtf8().data());
             auto nic               = network_card_getdevice(nic_id);
             auto nic_name          = DeviceConfig::DeviceName(nic, network_card_get_internal_name(nic_id), 1);
-            if ((ci != -1) && (QString(nic_internal_name) == "internal")) {
+            if ((ci != -1) && (nic_id == NET_INTERNAL)) {
                 auto internal_device = machine_get_net_device(ci);
                 if (internal_device)
                     nic_name.append(QString(" (%1)").arg(DeviceConfig::DeviceName(internal_device, internal_device->internal_name, 0)));
@@ -1129,10 +1137,17 @@ VMManagerSystem::setupVars()
 
     // Input (Tablet)
     if (input_config.contains("tablet_type")) {
-        auto tablet_internal_name                       = input_config["tablet_type"];
-        auto tablet_dev                                 = tablet_get_from_internal_name(tablet_internal_name.toUtf8().data());
-        auto tablet_dev_name                            = DeviceConfig::DeviceName(tablet_get_device(tablet_dev), tablet_get_internal_name(tablet_dev), 0);
-        display_table[VMManager::Display::Name::Tablet] = tablet_dev_name;
+        auto tablet_internal_name = input_config["tablet_type"];
+        auto tablet_dev           = tablet_get_from_internal_name(tablet_internal_name.toUtf8().data());
+        auto tablet_dev_name      = DeviceConfig::DeviceName(tablet_get_device(tablet_dev), tablet_get_internal_name(tablet_dev), 0);
+
+        if ((ci != -1) && (tablet_dev == TABLET_TYPE_INTERNAL)) {
+            auto internal_device = machine_get_tablet_device(ci);
+            if (internal_device)
+                tablet_dev_name.append(QString(" (%1)").arg(DeviceConfig::DeviceName(internal_device, internal_device->internal_name, 0)));
+        }
+        if (tablet_dev != MOUSE_TYPE_NONE)
+            display_table[VMManager::Display::Name::Tablet] = tablet_dev_name;
     }
 
     // Input (joystick)

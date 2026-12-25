@@ -2707,6 +2707,9 @@ msgstr ""
 msgid "Device"
 msgstr "Συσκευή"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "%1 (άξονας X)"
 
@@ -5428,7 +5431,10 @@ msgstr "Χρονικό όριο αποστολής TCP"
 msgid "Card:"
 msgstr "Κάρτα:"
 
-msgid "Hub:"
+msgid "Hub 1:"
+msgstr "Διανομέας:"
+
+msgid "Hub 2:"
 msgstr "Διανομέας:"
 
 msgid "Mass storage:"

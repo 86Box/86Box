@@ -141,12 +141,12 @@ dump_page(prnt_t *dev)
     FILE    *fp;
 
     /* Create the full path for this file. */
-    memset(path, 0x00, sizeof(path));
-    path_append_filename(path, usr_path, "printer");
+    if (!path_join(path, sizeof(path), usr_path, "printer"))
+        return;
     if (!plat_dir_check(path))
         plat_dir_create(path);
-    path_slash(path);
-    strcat(path, dev->filename);
+    if (!path_join(path, sizeof(path), path, dev->filename))
+        return;
 
     /* Create the file. */
     fp = plat_fopen(path, "a");

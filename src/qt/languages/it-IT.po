@@ -2689,6 +2689,9 @@ msgstr ""
 msgid "Device"
 msgstr "Dispositivo"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "%1 (asse X)"
 
@@ -5349,8 +5352,11 @@ msgstr "Tempo limite di invio TCP"
 msgid "Card:"
 msgstr "Scheda:"
 
-msgid "Hub:"
-msgstr "Hub:"
+msgid "Hub 1:"
+msgstr "Hub 1:"
+
+msgid "Hub 2:"
+msgstr "Hub 2:"
 
 msgid "Mass storage:"
 msgstr "Memoria di massa:"

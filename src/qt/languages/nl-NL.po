@@ -2689,6 +2689,9 @@ msgstr ""
 msgid "Device"
 msgstr "Apparaat"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "%1 (X-as)"
 
@@ -5374,8 +5377,11 @@ msgstr "TCP-timeout voor verzenden"
 msgid "Card:"
 msgstr "Kaart:"
 
-msgid "Hub:"
-msgstr "Hub:"
+msgid "Hub 1:"
+msgstr "Hub 1:"
+
+msgid "Hub 2:"
+msgstr "Hub 2:"
 
 msgid "Mass storage:"
 msgstr "Massaopslag:"

@@ -47,6 +47,9 @@ extern const device_t *usb_msd_get_device(int msd);
 extern const char     *usb_msd_get_internal_name(int msd);
 extern int             usb_msd_get_from_internal_name(const char *s);
 extern void            usb_msd_hard_reset(void);
+
+#define USB_HUB_MAX        2
+
 /* USB ports, as the status bar shows them: the root ports of every
    controller the chipset has wired up, numbered "1", "2", ... in
    controller order, each followed by the ports of the hub on it,
@@ -140,9 +143,9 @@ extern int  usb_flash_fs_default(uint64_t bytes);
 extern const device_t usb_speaker_device;
 /* The VIA VT83C572 PCI to USB controller on an add-in card. */
 extern const device_t usb_via_vt83c572_device;
-/* USB hubs, listed on the Ports page; usb_hub_type 0 is none. */
+/* USB hubs, listed on the Ports page; type 0 is none. */
 extern const device_t usb_hub_4port_device;
-extern int            usb_hub_type;
+extern int            usb_hub_type[USB_HUB_MAX];
 
 extern int             usb_hub_get_ndev(void);
 extern const device_t *usb_hub_get_device(int hub);
@@ -164,14 +167,13 @@ extern int             usb_card_get_from_internal_name(const char *s);
 extern int             usb_card_has_bus(int mch);
 extern void            usb_card_reset(void);
 
-/* Hot plug. Each USB device kind the machine can have (hub, mouse, tablet,
-   keyboard, speaker, mass storage) has one slot, and each game pad has its
-   own slot, since a second real pad would go in a port of its own. The user
+/* Hot plug. Each hub and game pad has its own slot; other USB device kinds
+   have one slot each. The user
    plugs and unplugs a device from the GUI thread with usb_slot_want(); the
    change is made on the emulation thread by usb_hotplug_process(), which
    runs between CPU slices, so no controller or device state is ever
    touched from the GUI. What the user wants is kept in the config. */
-#define USB_SLOTS 8
+#define USB_SLOTS (9 + USB_HUB_MAX)
 
 extern const char     *usb_slot_internal_name(int slot);
 /* The device that holds the slot, NULL when the machine has none. */
@@ -193,6 +195,8 @@ extern int             usb_slot_requested(int slot);
 extern void            usb_slot_port(int slot, char *label);
 extern void            usb_slot_set_port(int slot, const char *label);
 extern int             usb_slot_is_hub(int slot);
+/* Whether another hub has saved this root port. */
+extern int             usb_hub_port_reserved(int slot, const char *label);
 /* GUI thread: move the slot's device to port label, plugging it in if it
    was unplugged, and keep that port for the next start. Moving the hub
    takes the devices on it along, with the same hub port numbers. */

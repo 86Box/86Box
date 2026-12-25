@@ -331,7 +331,7 @@ sb_get_buffer_sb2(int32_t *buffer, uint16_t len, void *priv)
 
     sb_dsp_update(&sb->dsp);
 
-    for (uint16_t c = 0; c < len * 2; c += 2) {
+    for (int c = 0; c < len * 2; c += 2) {
         double out_l = 0.0;
         double out_r = 0.0;
 
@@ -366,7 +366,7 @@ sb_get_cms_buffer_sb2(int32_t *buffer, uint16_t len, void *priv)
     if (sb->cms_enabled)
         cms_update(&sb->cms);
 
-    for (uint16_t c = 0; c < len * 2; c += 2) {
+    for (int c = 0; c < len * 2; c += 2) {
         double out_l = 0.0;
         double out_r = 0.0;
 
@@ -402,7 +402,7 @@ sb_get_music_buffer_sb2(int32_t *buffer, uint16_t len, void *priv)
 
     opl_buf = sb->opl.update(sb->opl.priv);
 
-    for (uint16_t c = 0; c < len * 2; c += 2) {
+    for (int c = 0; c < len * 2; c += 2) {
         double out_l = 0.0;
         double out_r = 0.0;
 
@@ -455,7 +455,7 @@ sb_get_buffer_sbpro(int32_t *buffer, const uint16_t len, void *priv)
 
     sb_dsp_update(&sb->dsp);
 
-    for (uint16_t c = 0; c < len * 2; c += 2) {
+    for (int c = 0; c < len * 2; c += 2) {
         double out_l = 0.0;
         double out_r = 0.0;
 
@@ -508,7 +508,7 @@ sb_get_music_buffer_sbpro(int32_t *buffer, uint16_t len, void *priv)
 
     sb_dsp_update(&sb->dsp);
 
-    for (uint16_t c = 0; c < len * 2; c += 2) {
+    for (int c = 0; c < len * 2; c += 2) {
         out_l = 0.0;
         out_r = 0.0;
 
@@ -601,7 +601,7 @@ sb_get_buffer_sb16_awe32(int32_t *buffer, uint16_t len, void *priv)
 
     sb_dsp_update(&sb->dsp);
 
-    for (uint16_t c = 0; c < len * 2; c += 2) {
+    for (int c = 0; c < len * 2; c += 2) {
         double out_l = 0.0;
         double out_r = 0.0;
 
@@ -1356,7 +1356,7 @@ sb_get_wavetable_buffer_goldfinch(int32_t *buffer, const uint16_t len, void *pri
 
     emu8k_update(&goldfinch->emu8k);
 
-    for (uint16_t c = 0; c < len * 2; c += 2) {
+    for (int c = 0; c < len * 2; c += 2) {
         double out_l = 0.0;
         double out_r = 0.0;
 
@@ -1378,7 +1378,7 @@ sb_get_wavetable_buffer_sb16_awe32(int32_t *buffer, const uint16_t len, void *pr
 
     emu8k_update(&sb->emu8k);
 
-    for (uint16_t c = 0; c < len * 2; c += 2) {
+    for (int c = 0; c < len * 2; c += 2) {
         double out_l = 0.0;
         double out_r = 0.0;
 
@@ -1469,7 +1469,7 @@ sb_get_music_buffer_ess488(int32_t *buffer, uint16_t len, void *priv)
 
     opl_buf = ess->opl.update(ess->opl.priv);
 
-    for (uint16_t c = 0; c < len * 2; c += 2) {
+    for (int c = 0; c < len * 2; c += 2) {
         double out_l = 0.0;
         double out_r = 0.0;
 
@@ -1548,7 +1548,7 @@ sb_get_music_buffer_ess(int32_t *buffer, uint16_t len, void *priv)
 
     opl_buf = ess->opl.update(ess->opl.priv);
 
-    for (uint16_t c = 0; c < len * 2; c += 2) {
+    for (int c = 0; c < len * 2; c += 2) {
         out_l = 0.0;
         out_r = 0.0;
 

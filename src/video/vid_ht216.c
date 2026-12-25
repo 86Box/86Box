@@ -199,6 +199,17 @@ ht216_set_start_address(ht216_t *ht216)
     svga->memaddr_latch += ((ht216->ht_regs[0xf6] & 0x30) << 12);
 }
 
+static void
+ht216_update_hwcursor_addr(ht216_t *ht216)
+{
+    svga_t *svga = &ht216->svga;
+
+    svga->hwcursor.addr = ((ht216->ht_regs[0x94] << 6) | 0xc000 | ((ht216->ht_regs[0xff] & 0x60) << 11)) << 2;
+    if (svga->crtc[0x17] == 0xeb) /*Looks like that 1024x768 mono mode expects 512K of video memory*/
+        svga->hwcursor.addr += 0x40000;
+    svga->hwcursor.addr &= svga->vram_mask;
+}
+
 void
 ht216_out(uint16_t addr, uint8_t val, void *priv)
 {
@@ -326,10 +337,7 @@ ht216_out(uint16_t addr, uint8_t val, void *priv)
 
                     case 0x94:
                     case 0xff:
-                        svga->hwcursor.addr = ((ht216->ht_regs[0x94] << 6) | 0xc000 | ((ht216->ht_regs[0xff] & 0x60) << 11)) << 2;
-                        svga->hwcursor.addr &= svga->vram_mask;
-                        if (svga->crtc[0x17] == 0xeb) /*Looks like that 1024x768 mono mode expects 512K of video memory*/
-                            svga->hwcursor.addr += 0x40000;
+                        ht216_update_hwcursor_addr(ht216);
                         break;
                     case 0x9c:
                     case 0x9d:
@@ -1018,6 +1026,7 @@ ht216_recalctimings(svga_t *svga)
     }
 
     ht216_set_start_address(ht216);
+    ht216_update_hwcursor_addr(ht216);
 
     /* F6h bit 6 clear keeps the display address within 256 KB; that is the
        bank of bits 5-4, which the mask cannot hold, so it stays unmasked then. */
@@ -1033,6 +1042,8 @@ ht216_hwcursor_draw(svga_t *svga, int displine)
     const ht216_t *ht216 = (ht216_t *) svga->priv;
     int            shift = (ht216->adjust_cursor ? 2 : 1);
     uint32_t       dat[2];
+    uint32_t       addr;
+    uint32_t       mask  = svga->vram_mask;
     int            offset = svga->hwcursor_latch.x + svga->hwcursor_latch.xoff;
     int            width  = (ht216->adjust_cursor ? 16 : 32);
 
@@ -1042,8 +1053,15 @@ ht216_hwcursor_draw(svga_t *svga, int displine)
     if (svga->interlace && svga->hwcursor_oddeven)
         svga->hwcursor_latch.addr += 4;
 
-    dat[0] = (svga->vram[svga->hwcursor_latch.addr] << 24) | (svga->vram[svga->hwcursor_latch.addr + 1] << 16) | (svga->vram[svga->hwcursor_latch.addr + 2] << 8) | svga->vram[svga->hwcursor_latch.addr + 3];
-    dat[1] = (svga->vram[svga->hwcursor_latch.addr + 128] << 24) | (svga->vram[svga->hwcursor_latch.addr + 128 + 1] << 16) | (svga->vram[svga->hwcursor_latch.addr + 128 + 2] << 8) | svga->vram[svga->hwcursor_latch.addr + 128 + 3];
+    addr   = svga->hwcursor_latch.addr;
+    dat[0] = (svga->vram[addr & mask] << 24) |
+             (svga->vram[(addr + 1) & mask] << 16) |
+             (svga->vram[(addr + 2) & mask] << 8) |
+             svga->vram[(addr + 3) & mask];
+    dat[1] = (svga->vram[(addr + 128) & mask] << 24) |
+             (svga->vram[(addr + 129) & mask] << 16) |
+             (svga->vram[(addr + 130) & mask] << 8) |
+             svga->vram[(addr + 131) & mask];
 
     for (int x = 0; x < width; x++) {
         if (!(dat[0] & 0x80000000))
@@ -2054,6 +2072,7 @@ ht216_init(const device_t *info, uint32_t mem_size, int has_rom)
     /* Initialize the cursor pointer towards the end of its segment, needed for ht256sf.drv to work correctly
        when Windows 3.1 is started after boot. */
     ht216->ht_regs[0x94] = 0xff;
+    ht216_update_hwcursor_addr(ht216);
 
     svga->adv_flags = 0;
 
