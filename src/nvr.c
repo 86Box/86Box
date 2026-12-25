@@ -196,19 +196,15 @@ char *
 nvr_path(char *str)
 {
     static char temp[1024];
+    char        dir[sizeof(usr_path) + sizeof(NVR_PATH) + 1];
 
-    /* Get the full prefix in place. */
-    memset(temp, 0x00, sizeof(temp));
-    strcpy(temp, usr_path);
-    strcat(temp, NVR_PATH);
+    if (!path_join(dir, sizeof(dir), usr_path, NVR_PATH) || !path_join(temp, sizeof(temp), dir, str)) {
+        temp[0] = '\0';
+        return temp;
+    }
 
-    /* Create the directory if needed. */
-    if (!plat_dir_check(temp))
-        plat_dir_create(temp);
-
-    /* Now append the actual filename. */
-    path_slash(temp);
-    strcat(temp, str);
+    if (!plat_dir_check(dir))
+        plat_dir_create(dir);
 
     return temp;
 }

@@ -11,6 +11,10 @@ if(BUILD_TESTING)
     )
     target_link_libraries(ini_tests PRIVATE GTest::gtest_main)
 
+    add_executable(path_tests path_test.cpp)
+    target_include_directories(path_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/include)
+    target_link_libraries(path_tests PRIVATE GTest::gtest_main)
+
     add_executable(pc_block_tests
         pc_block_test.cpp
     )
@@ -68,6 +72,7 @@ if(BUILD_TESTING)
 
     include(GoogleTest)
     gtest_discover_tests(ini_tests)
+    gtest_discover_tests(path_tests)
     gtest_discover_tests(pc_block_tests)
     gtest_discover_tests(random_tests)
 endif()
