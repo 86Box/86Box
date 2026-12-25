@@ -59,6 +59,7 @@ typedef struct {
     int       has_irq_vector;
     unsigned  irq_vector;
     int       masked_command, masked_read;
+    unsigned  command_tail_steps;
     int       failed;
     char      error[ERROR_MAX];
 } ct1748_exec_t;
@@ -346,14 +347,15 @@ exec_legacy_status(const ct1748_exec_t *cpu, uint16_t *out, const char **reason)
 /* --- instruction step -------------------------------------------------- */
 
 static int
-exec_measured_pending_return(const ct1748_exec_t *cpu, unsigned pc)
+exec_measured_pending_return(const ct1748_exec_t *cpu, unsigned pc, unsigned vector, int allow_immediate)
 {
     unsigned nops = 0;
+    uint32_t masked_source = vector == 4u ? 0x688e40ffu : 0x688e80ffu;
 
-    if (!cpu->has_irq_vector || cpu->irq_vector != 4u)
+    if (!cpu->has_irq_vector || cpu->irq_vector != vector)
         return 0;
     if (pc < cpu->code_words && cpu->code[pc] == 0xa8080000u)
-        return 1;
+        return allow_immediate;
     while (pc < cpu->code_words && cpu->code[pc] == 0u && nops < 256u) {
         pc++;
         nops++;
@@ -366,7 +368,7 @@ exec_measured_pending_return(const ct1748_exec_t *cpu, unsigned pc)
         pc++;
         if (pc < cpu->code_words &&
             (cpu->code[pc] == 0xeb620000u || cpu->code[pc] == 0x688ec0ffu ||
-             cpu->code[pc] == 0x688e40ffu))
+             cpu->code[pc] == masked_source))
             pc++;
     }
     return pc < cpu->code_words && cpu->code[pc] == 0xa8080000u;
@@ -418,9 +420,14 @@ exec_step(ct1748_exec_t *cpu)
             cpu->fifo_count = 0;
         } else if (jdst == 5u && kdst == 3u && k == 0u &&
                    (j == 0x20u || j == 0x30u)) {
-            if (cpu->masked_command ||
-                (j == 0x30u && cpu->masked_read && (cpu->irq_mask & 0x80u) != 0u))
-                FAIL("pending-event unmasking is not modeled");
+            if (j == 0x30u) {
+                if (cpu->masked_command || (cpu->masked_read && (cpu->irq_mask & 0x80u) != 0u))
+                    FAIL("pending-event unmasking is not modeled");
+            } else if (cpu->masked_command &&
+                       (cpu->command_tail_steps < 2u || cpu->pc < 2u ||
+                        !exec_measured_pending_return(cpu, cpu->pc - 2u, 5u, 0))) {
+                FAIL("pending-command disable outside measured vector-5 return sequence");
+            }
             cpu->irq_enabled = (j == 0x30u);
         } else {
             FAIL("unimplemented initialization target");
@@ -696,8 +703,13 @@ exec_step(ct1748_exec_t *cpu)
     } else if ((word >> 16) == 0x688eu) {
         uint8_t mask, value;
         uint8_t updated;
-        if (cpu->masked_command && (!cpu->has_irq_vector || cpu->irq_vector != 5u || word != 0x688ec0ffu))
-            FAIL("pending-command mask write outside measured vector-5 sequence");
+        if (cpu->masked_command) {
+            int measured_mask = cpu->has_irq_vector && cpu->irq_vector == 5u && word == 0x688ec0ffu;
+            if (word == 0x688e80ffu && cpu->pc >= 2u && cpu->command_tail_steps >= 2u)
+                measured_mask = exec_measured_pending_return(cpu, cpu->pc - 2u, 5u, 0);
+            if (!measured_mask)
+                FAIL("pending-command mask write outside measured vector-5 sequence");
+        }
         mask = (uint8_t)(word & 0xffu);
         value = (uint8_t)((word >> 8) & 0xffu);
         updated = (uint8_t)((cpu->irq_mask & (uint8_t)~mask) | (value & mask));
@@ -706,12 +718,11 @@ exec_step(ct1748_exec_t *cpu)
         cpu->irq_enabled = 0;
     } else if (word == 0x68830000u) {
         if (cpu->masked_command && (cpu->irq_mask & 0x40u) != 0u) {
-            if (!cpu->has_irq_vector || cpu->irq_vector != 5u ||
-                next_pc >= cpu->code_words || cpu->code[next_pc] != 0xa8080000u)
-                FAIL("pending-command enable outside measured immediate vector-5 return");
+            if (!exec_measured_pending_return(cpu, next_pc, 5u, 1))
+                FAIL("pending-command enable outside measured vector-5 return sequence");
         }
         if (cpu->masked_read && (cpu->irq_mask & 0x80u) != 0u) {
-            if (!exec_measured_pending_return(cpu, next_pc))
+            if (!exec_measured_pending_return(cpu, next_pc, 4u, 1))
                 FAIL("pending-read enable outside measured vector-4 return sequence");
         }
         cpu->irq_enabled = 1;
@@ -761,6 +772,14 @@ exec_step(ct1748_exec_t *cpu)
         FAIL("unassigned/extended instruction");
     }
 
+    /* The marker and output must have executed consecutively before a return control. */
+    if (cpu->masked_command && cpu->has_irq_vector && cpu->irq_vector == 5u &&
+        word != 0xa8080000u && next_pc == cpu->pc + 1u) {
+        if (cpu->command_tail_steps < 2u)
+            cpu->command_tail_steps++;
+    } else {
+        cpu->command_tail_steps = 0;
+    }
     cpu->pc = next_pc;
     return 1;
 }
@@ -783,7 +802,7 @@ typedef struct {
     size_t   index_plus_one;
 } seen_slot_t;
 
-#define STATE_WORDS (1u + 10u + 3u + XRAM_SIZE + YRAM_SIZE + 1u + FIFO_DEPTH * 2u + 11u)
+#define STATE_WORDS (1u + 10u + 3u + XRAM_SIZE + YRAM_SIZE + 1u + FIFO_DEPTH * 2u + 12u)
 
 /* Serialize the same state fields that the Python evaluator uses for its
  * stability check. Unknown values have a distinct representation, and stale
@@ -828,6 +847,7 @@ exec_state_snapshot(const ct1748_exec_t *cpu, uint32_t state[STATE_WORDS])
     state[index++] = cpu->has_irq_vector ? cpu->irq_vector : UINT32_MAX;
     state[index++] = (uint32_t)cpu->masked_command;
     state[index++] = (uint32_t)cpu->masked_read;
+    state[index++] = cpu->command_tail_steps;
 }
 
 static uint64_t

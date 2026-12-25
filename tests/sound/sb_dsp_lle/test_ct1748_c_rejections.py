@@ -168,11 +168,46 @@ def build_cases():
          'pending-command enable outside measured'),
         ('pending_command_legacy_enable', mask + 1, 0xeb630000,
          'pending-event unmasking is not modeled'),
+        ('pending_command_disable_without_marker', mask + 1, 0xeb620000,
+         'pending-command disable outside measured'),
     ):
         words = list(command_words)
         words[position] = replacement
         add(name, 'pending command outside the measured vector-5 return sequence',
             words, reason, reject_at='host_read', prime_command=True)
+
+    command_entry = json.loads((FIXTURES / 'ct3990-csp-command-entry-reference.json').read_text(encoding='utf-8'))
+    command_entry_words = [int(word, 16) for word in command_entry['groups'][0]['cases'][0]['words']]
+    enable = command_entry_words.index(0x688ec0ff) + 1
+    for name, continuation in (
+        ('pending_command_return_branch', [0x88000000]),
+        ('pending_command_return_memory', [0xf8000000]),
+        ('pending_command_return_second_enable', [0x68830000]),
+        ('pending_command_return_missing_rti', []),
+        ('pending_command_return_beyond_measured_gap', [0] * 257 + [0x04278000, 0xa8080000]),
+        ('pending_command_return_wrong_source_mask', [0x04278000, 0x63808088, 0x688e40ff, 0xa8080000]),
+    ):
+        words = command_entry_words[:enable + 1] + continuation
+        add(name, 'pending-command continuation outside the measured straight-line return',
+            words, 'pending-command enable outside measured', reject_at='host_read', prime_command=True)
+    words = list(command_words)
+    words[mask] = 0x688e80ff
+    add('pending_command_remask_without_marker',
+        'command-source remask outside the measured marker/output/return tail',
+        words, 'pending-command mask write outside measured', reject_at='host_read', prime_command=True)
+
+    for suffix, target_offset in (('marker_and_output', 3), ('marker', 2)):
+        for name, instruction, reason in (
+            ('disable', 0xeb620000, 'pending-command disable outside measured'),
+            ('remask', 0x688e80ff, 'pending-command mask write outside measured'),
+        ):
+            words = command_entry_words[:enable]
+            target = len(words) + target_offset
+            words += [0x88000000 | (target << 6),
+                      0x04278000, 0x63808088, instruction, 0xa8080000]
+            add(f'pending_command_{name}_skipped_{suffix}',
+                'branch bypasses the marker/output instructions before the return control',
+                words, reason, reject_at='host_read', prime_command=True)
 
     # Control: one instruction that jumps to itself is a stable repeated
     # state, so neither side may reject it.

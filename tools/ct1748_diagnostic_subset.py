@@ -55,6 +55,7 @@ class ObservedSubset:
         self.inactive_sources = inactive_sources
         self.masked_command = False
         self.masked_read = False
+        self.command_tail_steps = 0
 
     def fail(self, word, reason):
         raise Unsupported(f'PC={self.pc:03x}, instruction={word:08x}: {reason}')
@@ -252,14 +253,14 @@ class ObservedSubset:
         self.output = value & 255
         self.writes.append(self.output)
 
-    def measured_pending_return(self, pc):
-        """Accept the measured straight-line vector-4 return sequences."""
-        if self.irq_vector != 4:
+    def measured_pending_return(self, pc, vector, allow_immediate=True):
+        """Accept the measured straight-line return for one host source."""
+        if self.irq_vector != vector:
             return False
         tail = [int.from_bytes(bytes(unwire(b) for b in self.code[offset:offset + 4]), 'little')
                 for offset in range(pc * 4, min(len(self.code), (pc + 260) * 4), 4)]
         if tail and tail[0] == 0xa8080000:
-            return True
+            return allow_immediate
         index = 0
         while index < len(tail) and tail[index] == 0 and index < 256:
             index += 1
@@ -268,7 +269,8 @@ class ObservedSubset:
         index += 1
         if index < len(tail) and tail[index] == 0x63808088:
             index += 1
-            if index < len(tail) and tail[index] in (0xeb620000, 0x688ec0ff, 0x688e40ff):
+            masked_source = 0x688e40ff if vector == 4 else 0x688e80ff
+            if index < len(tail) and tail[index] in (0xeb620000, 0x688ec0ff, masked_source):
                 index += 1
         return index < len(tail) and tail[index] == 0xa8080000
 
@@ -299,8 +301,11 @@ class ObservedSubset:
             elif jdst == 6 and kdst == 3 and j == 0 and k == 0:
                 self.fifo.clear()
             elif jdst == 5 and kdst == 3 and (k == 0) and (j in (0x20, 0x30)):
-                if self.masked_command or (j == 0x30 and self.masked_read and self.irq_mask & 0x80):
-                    self.fail(word, 'pending-event unmasking is not modeled')
+                if j == 0x30:
+                    if self.masked_command or (self.masked_read and self.irq_mask & 0x80):
+                        self.fail(word, 'pending-event unmasking is not modeled')
+                elif self.masked_command and (self.command_tail_steps < 2 or self.pc < 2 or not self.measured_pending_return(self.pc - 2, 5, False)):
+                    self.fail(word, 'pending-command disable outside measured vector-5 return sequence')
                 self.irq_enabled = j == 0x30
             else:
                 self.fail(word, 'unimplemented initialization target')
@@ -447,8 +452,12 @@ class ObservedSubset:
             if mask & 0x80:
                 self.sat = bool(value & 0x80)
         elif word >> 16 == 0x688e:
-            if self.masked_command and (self.irq_vector != 5 or word != 0x688ec0ff):
-                self.fail(word, 'pending-command mask write outside measured vector-5 sequence')
+            if self.masked_command:
+                measured_mask = self.irq_vector == 5 and word == 0x688ec0ff
+                if word == 0x688e80ff and self.pc >= 2 and self.command_tail_steps >= 2:
+                    measured_mask = self.measured_pending_return(self.pc - 2, 5, False)
+                if not measured_mask:
+                    self.fail(word, 'pending-command mask write outside measured vector-5 sequence')
             mask = word & 255
             value = word >> 8 & 255
             updated = self.irq_mask & ~mask | value & mask
@@ -457,12 +466,10 @@ class ObservedSubset:
             self.irq_enabled = False
         elif word == 0x68830000:
             if self.masked_command and self.irq_mask & 0x40:
-                offset = next_pc * 4
-                tail = bytes(unwire(b) for b in self.code[offset:offset + 4])
-                if self.irq_vector != 5 or tail != bytes.fromhex('000008a8'):
-                    self.fail(word, 'pending-command enable outside measured immediate vector-5 return')
+                if not self.measured_pending_return(next_pc, 5):
+                    self.fail(word, 'pending-command enable outside measured vector-5 return sequence')
             if self.masked_read and self.irq_mask & 0x80:
-                if not self.measured_pending_return(next_pc):
+                if not self.measured_pending_return(next_pc, 4):
                     self.fail(word, 'pending-read enable outside measured vector-4 return sequence')
             self.irq_enabled = True
         elif word == 0xa8080000:
@@ -503,6 +510,11 @@ class ObservedSubset:
                     return False
         else:
             self.fail(word, 'unassigned/extended instruction')
+        if (self.masked_command and self.irq_vector == 5 and
+                word != 0xa8080000 and next_pc == self.pc + 1):
+            self.command_tail_steps = min(2, self.command_tail_steps + 1)
+        else:
+            self.command_tail_steps = 0
         self.pc = next_pc
         return True
 
@@ -520,7 +532,7 @@ class ObservedSubset:
                      self.m, self.n, self.mul_control, self.mul_control_known, self.mul_delay,
                      tuple(self.xram), tuple(self.yram), tuple(self.fifo), self.sat, self.ccr, self.ccr_known,
                      self.output, self.irq_mask, self.irq_mask_known, self.irq_enabled, self.return_pc, self.irq_vector,
-                     self.masked_command, self.masked_read)
+                     self.masked_command, self.masked_read, self.command_tail_steps)
             if state in seen:
                 if self.return_pc is not None:
                     raise Unsupported('repeating state inside an interrupt handler')

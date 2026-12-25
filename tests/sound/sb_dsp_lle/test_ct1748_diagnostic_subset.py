@@ -44,7 +44,8 @@ class DiagnosticSubsetTests(unittest.TestCase):
                      'ct3990-csp-output-multiplier-reference.json', 'ct3990-csp-mask-order-reference.json',
                      'ct3990-csp-pending-read-reference.json', 'ct3990-csp-pending-read-rearm-reference.json',
                      'ct3990-csp-pending-entry-reference.json', 'ct3990-csp-pending-entry-control-reference.json',
-                     'ct3990-csp-pending-command-reference.json', 'ct3990-csp-pending-command-rearm-reference.json'):
+                     'ct3990-csp-pending-command-reference.json', 'ct3990-csp-pending-command-rearm-reference.json',
+                     'ct3990-csp-command-entry-reference.json', 'ct3990-csp-command-entry-control-reference.json'):
             with self.subTest(fixture=name):
                 compared = subset.compare_reference(FIXTURES / name)
                 self.assertTrue(compared)

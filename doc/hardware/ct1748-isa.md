@@ -13,7 +13,8 @@ adds 223. The [output-interrupt fixture](../../tests/sound/sb_dsp_lle/fixtures/c
 adds six. The [output-multiplier fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-multiplier-reference.json)
 adds forty. Eight source-mask programs, sixteen pending-read programs and sixteen
 return-order programs, followed by sixteen pending-command programs, bring the
-combined reference to 1011 programs and their physical output bytes. Capture and
+reference to 1011 programs. Sixteen command-return programs extend the combined
+reference to 1027 programs and their physical output bytes. Capture and
 native-source hashes identify each group. The second group preserves an
 unsuccessful immediate restoration; a separate follow-up restored and compared
 all 2048 bytes successfully. Subsequent groups record their successful
@@ -23,7 +24,7 @@ the later probes.
 
 A separate [peripheral timing fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-peripheral-timing.json)
 contains 20 host-timed counter observations. They are not additional passes
-of the untimed evaluator and do not increase its 1011-program comparison count.
+of the untimed evaluator and do not increase its 1027-program comparison count.
 
 ## Instruction sources and limits
 
@@ -391,9 +392,40 @@ and [command-rearming fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-
 preserve the complete host sequence, predictions and source/capture hashes.
 The evaluator consumes one pending command through vector 4 at the measured
 vector-5 return boundary and retains the original foreground return address.
-Its command-enable guard accepts the sampled immediate return. Extra handler
-instructions, branches and the legacy INI enable form need separate evidence.
+Its command-enable guard accepts the sampled immediate return and the bounded
+marker sequences below. Branches and the legacy INI enable form need separate evidence.
 Exact command-entry cycles and simultaneous-source arbitration remain open.
+
+Sixteen further programs distinguish command service from marker execution in
+vector 5. With a masked command pending, 68830000h followed by CLR B after
+zero, one, four or sixteen NOPs yields a later output of 1. SET B yields 0
+after the increment wraps its low byte. A CLR-before-enable control with a
+step of three yields 3, the empty-pending control retains its output, and a
+step-seven control yields 7. The first read returns the previous output latch.
+Subsequent reads enter vector 5 again, so the fixtures preserve all three reads.
+
+The control batch extends the gap to 64 and 256 NOPs and publishes B before
+returning. CLR/output/RTI yields read bytes 20h, 01h, 00h. SET with a step of
+three yields 20h, 02h, FFh. Inserting EB620000h, a same-mask 688EC0FFh write
+or a 688E80FFh command-source mask before RTI suppresses the observed increment.
+The same-mask write also clears global enable. These results support settling
+the sampled pending command at the enabled return boundary in the untimed model.
+They do not identify the exact hardware entry cycle or general nesting rules.
+
+The [command-return fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-command-entry-reference.json)
+and [return-control fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-command-entry-control-reference.json)
+record 16 programs and 107 complete host operations. Every program passed full
+code readback, and both batches restored all 2048 program-RAM bytes on the first
+attempt before restoring CSP 1.0, EMU8000 and the saved mixer. The first batch
+was repeated with complete local capture after its initial local log was incomplete.
+Recovered remote result bytes match that repeat. Only the complete repeat and
+control batch contribute to the 16-program comparison count. These programs
+write registers and mailboxes without writing X/Y data RAM.
+
+The return guard accepts up to 256 NOPs followed by CLR/SET B, an optional
+output and the sampled disable forms before RTI. The command-source remask and
+INI disable require the measured marker/output/return tail. Unmeasured branches,
+memory operations, additional enables and longer gaps still stop evaluation.
 
 Forty additional programs measured multiplier input gating at vector 5 on
 2026-12-24. With M=N=4000h, D8h retains 2000h when the handler attempts
