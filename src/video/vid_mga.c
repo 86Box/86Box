@@ -2748,6 +2748,12 @@ mystique_ctrl_write_l(uint32_t addr, uint32_t val, void *priv)
                 mystique->dma.state     = MGA_DMA_STATE_PRI;
                 //mystique->dma.pri_state = 0;
                 wake_fifo_thread(mystique);
+            } else if (mystique->dma.state == MGA_DMA_STATE_PRI && (mystique->dma.primaddress & DMA_ADDR_MASK) == (mystique->dma.primend & DMA_ADDR_MASK)) {
+                /* The list has been taken back before any of it was fetched: it is finished. */
+                mystique->dma.state          = MGA_DMA_STATE_IDLE;
+                mystique->dma.pri_state      = 0;
+                mystique->dma.words_expected = 0;
+                mystique->endprdmasts_pending = 1;
             }
             /* HACK: For DirectX 9.0b Direct3D testing on Windows 98 SE.
 
