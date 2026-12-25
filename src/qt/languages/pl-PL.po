@@ -1107,11 +1107,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Napędy MO"
 
+msgid "MO:"
+msgstr "MO:"
+
 msgid "MD DATA drives"
 msgstr "Napędy MD DATA"
 
-msgid "MO:"
-msgstr "MO:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Stacje dysków wymiennych"
@@ -1400,8 +1403,8 @@ msgstr "&Wysuń kartę CompactFlash"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Nie udało się użyć pliku %1 jako obrazu karty CompactFlash."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr ""
@@ -6438,6 +6441,9 @@ msgstr ""
 
 msgid "Video capture"
 msgstr "Przechwytywanie wideo"
+
+msgid "Video capture:"
+msgstr "Przechwytywanie wideo:"
 
 msgid "Direct V-Port input"
 msgstr ""

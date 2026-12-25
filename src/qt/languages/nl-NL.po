@@ -1110,11 +1110,14 @@ msgstr "Cd-rom:"
 msgid "MO drives"
 msgstr "MO-stations"
 
+msgid "MO:"
+msgstr "MO:"
+
 msgid "MD DATA drives"
 msgstr "MD DATA-stations"
 
-msgid "MO:"
-msgstr "MO:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Verwisselbare schijfstations"
@@ -1412,8 +1415,8 @@ msgstr "Ve&rwijder CompactFlash-kaart"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Kan %1 niet gebruiken als CompactFlash-schijfkopie."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr "PC Card-brug:"
@@ -6495,6 +6498,9 @@ msgstr "Uit (CPU-renderer)"
 
 msgid "Video capture"
 msgstr "Video-opname"
+
+msgid "Video capture:"
+msgstr "Video-opname:"
 
 msgid "Direct V-Port input"
 msgstr "Directe V-Port-invoer"

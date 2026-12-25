@@ -1082,11 +1082,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Unidades magneto-ópticas"
 
+msgid "MO:"
+msgstr "Magneto-ópticos:"
+
 msgid "MD DATA drives"
 msgstr ""
 
-msgid "MO:"
-msgstr "Magneto-ópticos:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Unidades de disco amovível"
@@ -1373,8 +1376,8 @@ msgstr ""
 msgid "Could not use %1 as a CompactFlash image."
 msgstr ""
 
-msgid "PCMCIA"
-msgstr ""
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr ""
@@ -6255,6 +6258,9 @@ msgid "Off (CPU renderer)"
 msgstr ""
 
 msgid "Video capture"
+msgstr ""
+
+msgid "Video capture:"
 msgstr ""
 
 msgid "Direct V-Port input"

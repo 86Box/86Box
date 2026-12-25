@@ -1071,10 +1071,13 @@ msgstr ""
 msgid "MO drives"
 msgstr ""
 
+msgid "MO:"
+msgstr ""
+
 msgid "MD DATA drives"
 msgstr ""
 
-msgid "MO:"
+msgid "MD DATA:"
 msgstr ""
 
 msgid "Removable disk drives"
@@ -1362,7 +1365,7 @@ msgstr ""
 msgid "Could not use %1 as a CompactFlash image."
 msgstr ""
 
-msgid "PCMCIA"
+msgid "PCMCIA:"
 msgstr ""
 
 msgid "PC Card bridge:"
@@ -6217,6 +6220,9 @@ msgid "Off (CPU renderer)"
 msgstr ""
 
 msgid "Video capture"
+msgstr ""
+
+msgid "Video capture:"
 msgstr ""
 
 msgid "Direct V-Port input"

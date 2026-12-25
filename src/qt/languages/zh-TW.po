@@ -1087,11 +1087,14 @@ msgstr "光碟:"
 msgid "MO drives"
 msgstr "磁光碟機"
 
+msgid "MO:"
+msgstr "磁光碟:"
+
 msgid "MD DATA drives"
 msgstr "MD DATA 磁光碟機"
 
-msgid "MO:"
-msgstr "磁光碟:"
+msgid "MD DATA drives:"
+msgstr ""
 
 msgid "Removable disk drives"
 msgstr "抽取式磁碟機"
@@ -1387,8 +1390,8 @@ msgstr "移除 CompactFlash 卡(&R)"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "%1 無法做為 CompactFlash 映像使用。"
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr "PC 卡橋接器:"
@@ -6356,6 +6359,9 @@ msgstr "關閉 (CPU 渲染器)"
 
 msgid "Video capture"
 msgstr "視訊擷取"
+
+msgid "Video capture:"
+msgstr "視訊擷取:"
 
 msgid "Direct V-Port input"
 msgstr "直接 V-Port 輸入"

@@ -1084,11 +1084,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "MO-enheter"
 
+msgid "MO:"
+msgstr "MO:"
+
 msgid "MD DATA drives"
 msgstr "MD DATA-enheter"
 
-msgid "MO:"
-msgstr "MO:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Enheter för flyttbara diskar"
@@ -1377,8 +1380,8 @@ msgstr "&Ta ut CompactFlash-kort"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Kunde inte använda %1 som en CompactFlash-avbildning."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr ""
@@ -6336,6 +6339,9 @@ msgid "Off (CPU renderer)"
 msgstr ""
 
 msgid "Video capture"
+msgstr ""
+
+msgid "Video capture:"
 msgstr ""
 
 msgid "Direct V-Port input"

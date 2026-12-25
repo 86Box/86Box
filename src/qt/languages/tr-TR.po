@@ -1104,11 +1104,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "MO sürücüleri"
 
+msgid "MO:"
+msgstr "MO:"
+
 msgid "MD DATA drives"
 msgstr "MD DATA sürücüleri"
 
-msgid "MO:"
-msgstr "MO:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Çıkarılabilir disk sürücüleri"
@@ -1402,8 +1405,8 @@ msgstr "CompactFlash kartını &çıkar"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "%1 bir CompactFlash görüntüsü olarak kullanılamıyor."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr ""
@@ -6364,6 +6367,9 @@ msgid "Off (CPU renderer)"
 msgstr ""
 
 msgid "Video capture"
+msgstr ""
+
+msgid "Video capture:"
 msgstr ""
 
 msgid "Direct V-Port input"

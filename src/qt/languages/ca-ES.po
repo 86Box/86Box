@@ -1114,11 +1114,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Unitats MO"
 
+msgid "MO:"
+msgstr "MO:"
+
 msgid "MD DATA drives"
 msgstr "Unitats MiniDisc Data"
 
-msgid "MO:"
-msgstr "MO:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Unitats de disc extraïble"
@@ -1407,8 +1410,8 @@ msgstr "&Trair la targeta CompactFlash"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "No es va poder utilitzar %1 com a imatge CompactFlash."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr ""
@@ -6289,6 +6292,9 @@ msgid "Off (CPU renderer)"
 msgstr ""
 
 msgid "Video capture"
+msgstr ""
+
+msgid "Video capture:"
 msgstr ""
 
 msgid "Direct V-Port input"

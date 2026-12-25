@@ -1114,11 +1114,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Магнітооптичні дисководи"
 
+msgid "MO:"
+msgstr "Дисководи MO:"
+
 msgid "MD DATA drives"
 msgstr "Дисководи MD DATA"
 
-msgid "MO:"
-msgstr "Дисководи MO:"
+msgid "MD DATA:"
+msgstr "Дисководи MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Дисководи знімних дисків"
@@ -1423,8 +1426,8 @@ msgstr "&Вийняти картку CompactFlash"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Не вдалося використати %1 як образ картки CompactFlash."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr "Міст PC Card:"
@@ -6507,6 +6510,9 @@ msgstr "Вимкнено (ЦП-рендерер)"
 
 msgid "Video capture"
 msgstr "Відеозахоплення"
+
+msgid "Video capture:"
+msgstr "Відеозахоплення:"
 
 msgid "Direct V-Port input"
 msgstr "Прямий вхід V-Port"
