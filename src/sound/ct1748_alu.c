@@ -63,6 +63,51 @@ alu_flags(ct1748_alu_state_t *state, uint16_t result, uint16_t raw, int overflow
     }
 }
 
+static uint16_t
+alu_result(ct1748_alu_state_t *state, unsigned code, int64_t raw, int64_t scaled,
+           int scaled_valid, int carry)
+{
+    int arithmetic = code == 1u || code == 2u || code == 4u || code == 6u || code == 29u;
+    int overflow = arithmetic && (raw < -32768 || raw > 32767);
+    uint16_t value = (uint16_t)raw;
+
+    if (overflow && state->sat)
+        value = raw > 32767 ? 0x7fffu : 0x8000u;
+    alu_flags(state, value, (uint16_t)raw, overflow, carry);
+    if (scaled_valid)
+        state->ccr = (uint16_t)((state->ccr & 0xf7ffu) | (scaled == 0 ? 0x0800u : 0u));
+    if (code == 19u) {
+        state->ccr = (uint16_t)(state->ccr & 0xaeffu);
+        state->ccr_known = (uint16_t)(state->ccr_known | 0x5100u);
+    }
+    state->d = value;
+    return value;
+}
+
+int
+ct1748_alu_add_accumulator(ct1748_alu_state_t *state, uint16_t left, uint32_t right,
+                          uint32_t *result)
+{
+    int64_t right_signed;
+    int64_t shifted;
+    int64_t scaled;
+    int carry;
+
+    if (state == NULL || result == NULL || state->bsc < 0)
+        return 0;
+    right_signed = right;
+    if (right & 0x80000000u)
+        right_signed -= 0x100000000LL;
+    shifted = alu_floor_shr((int64_t)alu_sign16(left) * 65536, (unsigned)state->bsc);
+    scaled = right_signed + shifted;
+    if (scaled < -2147483648LL || scaled > 2147483647LL)
+        return 0;
+    carry = (uint64_t)right + (uint32_t)shifted > 0xffffffffULL;
+    alu_result(state, 1u, alu_floor_shr(scaled, 16), scaled, 1, carry);
+    *result = (uint32_t)(uint64_t)scaled;
+    return 1;
+}
+
 int
 ct1748_alu_execute(ct1748_alu_state_t *state, unsigned code, uint16_t left, uint16_t right,
                    uint16_t *result, int *has_result)
@@ -71,9 +116,6 @@ ct1748_alu_execute(ct1748_alu_state_t *state, unsigned code, uint16_t left, uint
     int64_t  scaled = 0;
     int      scaled_valid = 0;
     int      carry = 0;
-    int      overflow;
-    int      arithmetic;
-    uint16_t value;
 
     if (has_result != NULL)
         *has_result = 0;
@@ -153,26 +195,7 @@ ct1748_alu_execute(ct1748_alu_state_t *state, unsigned code, uint16_t left, uint
             return 0; /* unimplemented ALU code: no state change */
     }
 
-    arithmetic = ((code == 1u) || (code == 2u) || (code == 4u) || (code == 6u) || (code == 29u));
-    overflow = arithmetic && ((raw < -32768) || (raw > 32767));
-    value = (uint16_t)raw; /* Python: raw & 65535, defined for any int64 */
-    if (overflow && (state->sat != 0))
-        value = (raw > 32767) ? 0x7fffu : 0x8000u;
-
-    alu_flags(state, value, (uint16_t)raw, overflow, carry);
-
-    if (scaled_valid) {
-        /* The measured Z flag sees the full-width intermediate value, not
-           the 16-bit value that is visible on the result bus. */
-        state->ccr = (uint16_t)((state->ccr & 0xf7ffu) | ((scaled == 0) ? 0x0800u : 0u));
-    }
-    if (code == 19u) {
-        state->ccr = (uint16_t)(state->ccr & 0xaeffu); /* &= ~0x5100 */
-        state->ccr_known = (uint16_t)(state->ccr_known | 0x5100u);
-    }
-
-    state->d = value;
-    *result = value;
+    *result = alu_result(state, code, raw, scaled, scaled_valid, carry);
     *has_result = 1;
     return 1;
 }

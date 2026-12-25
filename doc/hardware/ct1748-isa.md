@@ -14,7 +14,8 @@ adds six. The [output-multiplier fixture](../../tests/sound/sb_dsp_lle/fixtures/
 adds forty. Eight source-mask programs, sixteen pending-read programs and sixteen
 return-order programs, followed by sixteen pending-command programs, bring the
 reference to 1011 programs. Sixteen command-return programs extend the combined
-reference to 1027 programs and their physical output bytes. Capture and
+reference to 1027 programs. Twelve signed fractional-feedback controls bring
+the combined reference to 1039 programs and their physical output bytes. Capture and
 native-source hashes identify each group. The second group preserves an
 unsuccessful immediate restoration; a separate follow-up restored and compared
 all 2048 bytes successfully. Subsequent groups record their successful
@@ -24,7 +25,7 @@ the later probes.
 
 A separate [peripheral timing fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-peripheral-timing.json)
 contains 20 host-timed counter observations. They are not additional passes
-of the untimed evaluator and do not increase its 1027-program comparison count.
+of the untimed evaluator and do not increase its 1039-program comparison count.
 
 ## Instruction sources and limits
 
@@ -116,11 +117,11 @@ fixture. It retains encoded input bytes, applies the wiring at fetch, tracks
 uninitialized register/flag fields and stops at unsupported instructions.
 No successful codec reply is synthesized by matching a program ID or checksum.
 
-This is an **untimed, 16-bit-visible diagnostic evaluator**, not the production
-ST18932 core. Full accumulator feedback/precision, complex and
+The **untimed diagnostic evaluator** includes visible 16-bit results and the
+measured signed 16.16 A-feedback addition described below. Complex and
 double-precision modes, circular/external memories, loop control, precise FIFO
-and interrupt timing, ADC/DAC and DMA remain outside its scope. It is not connected to the
-86Box runtime, whose unsupported CSP execution path still reports failure.
+and interrupt timing, ADC/DAC and DMA remain outside its scope. The production
+86Box CSP execution path continues to report unsupported execution.
 
 Original mu-law/A-law packets stop at word address 00Bh, instruction 63900000h;
 the original IMA initializer now passes 0FFh, instruction 68830000h, and reaches
@@ -155,7 +156,35 @@ L=1, R=0 and BSC=16 has visible output 0000h but CCR=007Fh: Z is clear.
 With BSC=31 the same input gives CCR=087Fh: Z is set. SUBS with L=1,
 R=1 and BSC=16 also has visible output 0000h with Z clear (CCR=207Fh).
 Truncating to a 16-bit intermediate before evaluating Z would lose these
-observed distinctions. This does not establish full accumulator feedback.
+observed distinctions. The separate feedback measurements below extend this
+to selected A-accumulator additions.
+
+### Signed fractional A feedback
+
+Sixteen register-only programs on 2026-12-25 compare full fractional feedback
+with truncation after each operation. With BSC=1, an initial A=+0.5 and the
+measured word 74430000h adding -0.5 produce zero. Clearing SR gives FFFFh.
+The follow-up observes four positive quarters summing to 1 and four negative
+quarters summing to FFFFh, cancellation at BSC=2, 4 and 16, repeated additions,
+and the same quarter sum with eight NOPs between additions. All 64 host reads
+match the predictions saved before native execution. The twelve programs
+without extended-transfer candidates are in the
+[feedback reference](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-accumulator-reference.json).
+
+The evaluator retains the signed 16.16 A value after measured ADDS operations
+and known immediate/clear writes. It accepts the measured 74430000h feedback
+form while the result stays in the signed 32-bit range. Other SR forms, feedback
+after an unmeasured precision-producing instruction, and overflowing feedback
+stop evaluation. Feedback flag and multiplier-input side effects remain unknown.
+The stable-state comparison includes fractional A bits so an unchanged visible
+high word cannot hide a changing accumulator.
+
+The separate [transfer observations](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-transfer-accumulator.json)
+preserve all eight first-batch programs, including four with 63900000h or
+62900000h inserted around the fractional value. These four retain the observed
+cancellation result. Their extended-transfer destination and complete semantics
+remain unresolved. Each batch records complete upload readback, first-attempt
+2048-byte program-RAM restoration, and restored CSP, EMU8000 and mixer state.
 
 ## FIFO and narrow control fields
 
@@ -303,7 +332,8 @@ L=0 and L=1 both have visible output zero, but their CCR high bytes are
 08h and 00h respectively. Z therefore cannot be derived from the visible
 16-bit result. Correcting this also reproduces successive legacy-status
 reads inside the mailbox ISR without inventing CCR save/restore behavior.
-Full accumulator and T fractional feedback remain outside the subset.
+LSRB-produced accumulator precision and T fractional feedback remain outside
+the measured feedback subset.
 
 ## Host-output read interrupt and initializer readback
 
@@ -557,7 +587,7 @@ The [pending-event transfer fixture](../../tests/sound/sb_dsp_lle/fixtures/ct399
 records all eight programs and 60 host operations with pre-execution predictions
 and capture/source hashes. Every program passed code readback. All 2048 program-RAM
 bytes were restored on the first attempt, followed by CSP 1.0, EMU8000 and mixer
-restoration. The 1027-program evaluator comparison count stays unchanged. The
+restoration. These observations are separate from the evaluator comparison count. The
 destination and complete semantics of 63900000h remain unresolved, and both
 diagnostic implementations continue to stop at that instruction.
 

@@ -7,10 +7,9 @@
 /* Measured 16-bit-visible arithmetic, flag and saturation subset of the
  * CT1748 signal processor, ported from the untimed reference evaluator
  * tools/ct1748_diagnostic_subset.py (class ObservedSubset, methods flags()
- * and alu()). This is a partial-execution core that is not wired into the
- * device yet: it is not a complete ST18932 core and models no accumulator
- * precision beyond 16 bits, no pipeline timing, no X/Y RAM, no FIFO, no
- * multiplier and no interrupts. Unknown code fields simply stop execution.
+ * and alu()). The separate ADDS entry also accepts a signed 16.16 feedback
+ * operand. Pipeline timing, X/Y RAM, FIFO, multiplier and interrupt behavior
+ * belong to the enclosing diagnostic executor. Unknown code fields stop execution.
  *
  * Covered ALU codes: 0, 1, 2, 4, 6, 9, 12, 13, 14, 19, 20, 21, 26, 28, 29.
  *
@@ -49,5 +48,11 @@ typedef struct {
 
 int ct1748_alu_execute(ct1748_alu_state_t *state, unsigned code, uint16_t left, uint16_t right,
                        uint16_t *result, int *has_result);
+
+/* Measured signed ADDS feedback. right/result use a 16.16 fixed-point view.
+ * A result outside the signed 32-bit range is rejected without state changes.
+ * The executor invalidates feedback flag knowledge pending native flag tests. */
+int ct1748_alu_add_accumulator(ct1748_alu_state_t *state, uint16_t left, uint32_t right,
+                              uint32_t *result);
 
 #endif

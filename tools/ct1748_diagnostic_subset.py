@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Untimed evaluator of the measured 16-bit-visible ST18 diagnostic subset.
+"""Untimed evaluator of the measured ST18 diagnostic subset.
 
-This is not an ST18932 execution core: it has no full accumulator precision,
-full pipeline timing, circular/external memory, real-time interrupts or audio.
+The arithmetic view includes measured signed 16.16 A-feedback additions.
+Pipeline timing, circular/external memory, real-time interrupts and audio
+remain outside this diagnostic evaluator.
 It evaluates only operations exercised by the independent native diagnostics. Unknown
 instructions/fields stop evaluation. No original program is modified.
 """
@@ -32,6 +33,8 @@ class ObservedSubset:
         self.code = packet[:-4]
         self.pc = 0
         self.a = self.b = self.d = self.t = None
+        self.a_full = None
+        self.alu_full = None
         self.e1 = None
         self.bsc = None
         self.m = self.n = None
@@ -172,6 +175,7 @@ class ObservedSubset:
     def alu(self, code, left, right, word):
         carry = 0
         scaled_result = None
+        self.alu_full = None
         if code == 0:
             return None
         if code == 9:
@@ -183,13 +187,19 @@ class ObservedSubset:
                 self.fail(word, 'uninitialized shift control')
             shifted = (sign16(left) << 16) >> self.bsc
             right_full = sign16(right) << 16
+            if word & 0x00400000:
+                right_full = self.a_full - 0x100000000 if self.a_full & 0x80000000 else self.a_full
             if code == 1:
                 scaled_result = right_full + shifted
-                carry = (right << 16) + (shifted & 0xffffffff) > 0xffffffff
+                carry = (right_full & 0xffffffff) + (shifted & 0xffffffff) > 0xffffffff
             else:
                 scaled_result = right_full - shifted
                 carry = (right << 16) >= (shifted & 0xffffffff)
             raw = scaled_result >> 16
+            if code == 1 and -0x80000000 <= scaled_result <= 0x7fffffff:
+                self.alu_full = scaled_result & 0xffffffff
+            elif word & 0x00400000:
+                self.fail(word, 'accumulator feedback range is outside measured scope')
         elif code == 21:
             raw = sign16(right)
         elif code == 20:
@@ -226,11 +236,15 @@ class ObservedSubset:
         self.flags(result, raw & 65535, overflow, carry)
         if scaled_result is not None:
             # The measured Z flag sees low intermediate bits that are not
-            # visible on the 16-bit Z bus. No accumulator feedback is modeled.
+            # visible on the 16-bit Z bus.
             self.ccr = self.ccr & ~0x0800 | (0x0800 if scaled_result == 0 else 0)
         if code == 19:
             self.ccr &= ~0x5100
             self.ccr_known |= 0x5100
+        if code in (19, 21):
+            self.alu_full = result << 16
+        if word & 0x00400000:
+            self.ccr_known = 0  # Feedback flag semantics have not been sampled.
         self.d = result
         return result
 
@@ -314,7 +328,10 @@ class ObservedSubset:
             source = word >> 24 & 7
             code = word >> 17 & 31
             if word & 0x00400000:
-                self.fail(word, 'accumulator ALU input selection')
+                if word != 0x74430000:
+                    self.fail(word, 'accumulator ALU input selection')
+                if self.a_full is None:
+                    self.fail(word, 'uninitialized or unmeasured accumulator precision')
             if word & 0x00800000:
                 if code != 20:
                     self.fail(word, 'unimplemented product ALU operation')
@@ -325,11 +342,12 @@ class ObservedSubset:
             if value is not None:
                 if word & 1 << 16:
                     self.a = value
+                    self.a_full = self.alu_full
                 else:
                     self.push_fifo(value, word)
             # The sampled OPIM forms clock both multiplier inputs. SL=1 and
             # other L sources have not isolated that side effect.
-            observed = source == 4 and not word & 0x00800000
+            observed = source == 4 and not word & 0x00c00000
             if observed:
                 self.load_multiplier('m', self.t)
                 self.load_multiplier('n', word & 65535)
@@ -337,6 +355,7 @@ class ObservedSubset:
                 self.m = self.n = None
         elif word == 0x04a90000:
             self.a = self.transfer_product(word)
+            self.a_full = None
         elif word >> 30 == 0:
             code = word >> 17 & 31
             source = word >> 24 & 7
@@ -364,6 +383,7 @@ class ObservedSubset:
                 dest = word >> 15 & 3
                 if dest == 2:
                     self.a = value
+                    self.a_full = self.alu_full
                 elif dest == 3:
                     self.b = value
                 elif dest != 0:
@@ -402,6 +422,7 @@ class ObservedSubset:
                 self.fail(word, 'unimplemented direct calculation source')
             left = self.read_ram(self.xram if source == 0 else self.yram, address, word)
             self.a = self.alu(code, left, 0, word)
+            self.a_full = self.alu_full
             # OPDI multiplier-input behavior has not been measured.
             self.m = self.n = None
         elif word == 0x63400001:
@@ -528,7 +549,7 @@ class ObservedSubset:
                 raise Unsupported('enabled peripheral/external interrupt source is not modeled')
             if self.irq_enabled and self.mul_control & self.mul_control_known & 0x24:
                 raise Unsupported('extended interrupt control fields are outside measured subset')
-            state = (self.pc, self.a, self.b, self.d, self.t, self.e1, self.bsc, self.x0, self.y0,
+            state = (self.pc, self.a, self.a_full, self.b, self.d, self.t, self.e1, self.bsc, self.x0, self.y0,
                      self.m, self.n, self.mul_control, self.mul_control_known, self.mul_delay,
                      tuple(self.xram), tuple(self.yram), tuple(self.fifo), self.sat, self.ccr, self.ccr_known,
                      self.output, self.irq_mask, self.irq_mask_known, self.irq_enabled, self.return_pc, self.irq_vector,

@@ -45,7 +45,8 @@ class DiagnosticSubsetTests(unittest.TestCase):
                      'ct3990-csp-pending-read-reference.json', 'ct3990-csp-pending-read-rearm-reference.json',
                      'ct3990-csp-pending-entry-reference.json', 'ct3990-csp-pending-entry-control-reference.json',
                      'ct3990-csp-pending-command-reference.json', 'ct3990-csp-pending-command-rearm-reference.json',
-                     'ct3990-csp-command-entry-reference.json', 'ct3990-csp-command-entry-control-reference.json'):
+                     'ct3990-csp-command-entry-reference.json', 'ct3990-csp-command-entry-control-reference.json',
+                     'ct3990-csp-accumulator-reference.json'):
             with self.subTest(fixture=name):
                 compared = subset.compare_reference(FIXTURES / name)
                 self.assertTrue(compared)
@@ -176,6 +177,28 @@ class DiagnosticSubsetTests(unittest.TestCase):
         self.assertEqual(interactions, 60)
         self.rejects([0x04398000, 0x63900000], 'extended transfer fields')
         self.rejects([0x04278000, 0x63900000], 'extended transfer fields')
+
+    def test_transfer_accumulator_fixture(self):
+        fixture = json.loads((FIXTURES / 'ct3990-csp-transfer-accumulator.json').read_text(encoding='utf-8'))
+        self.assertEqual(fixture['format'], 'ct1748-native-transfer-accumulator-1')
+        self.assertFalse(fixture['writes_xy_data_ram'])
+        self.assertEqual(fixture['cleanup'], {'restored_program_ram': True, 'restore_attempts': 1,
+                                            'final_reset': 0, 'native_error': 0})
+        self.assertEqual(len(fixture['cases']), 8)
+        candidates = 0
+        for row in fixture['cases']:
+            with self.subTest(case=row['name']):
+                words = [int(word, 16) for word in row['words']]
+                self.assertTrue(row['observed']['program_readback'])
+                self.assertEqual(row['observed']['reads'], row['prediction']['full_precision_reads'])
+                self.assertEqual(len(row['observed']['reads']), 4)
+                encoded = packet(words)
+                self.assertEqual(int.from_bytes(encoded[-4:-2], 'little'), row['encoded_checksum'])
+                if row['settings']['candidate'] is not None:
+                    candidates += 1
+                    self.assertEqual(sum(word in (0x63900000, 0x62900000) for word in words), 1)
+                    self.rejects(words, 'extended transfer fields')
+        self.assertEqual(candidates, 4)
 
     def test_checksum_rejected(self):
         raw = bytearray(packet(self.words()))

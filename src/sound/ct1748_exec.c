@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: BSD-3-Clause
  * Standalone untimed executor for the measured CT1748/CT3990 diagnostic
  * subset.  Ported field-for-field from tools/ct1748_diagnostic_subset.py
- * (class ObservedSubset).  This is a partial-execution core, not a complete
- * ST18932: no pipeline timing, no accumulator precision beyond the measured
- * 16-bit view, no circular/external memory, no real-time interrupts or audio.
+ * (class ObservedSubset). Its arithmetic view includes measured signed
+ * 16.16 A-feedback additions. Pipeline timing, circular/external memory,
+ * real-time interrupts and audio remain outside this diagnostic executor.
  * Unmeasured instructions or fields stop evaluation with a sticky error.
  */
 #include <limits.h>
@@ -31,6 +31,11 @@ typedef struct {
     unsigned  pc;
     int       has_a, has_b, has_d, has_t;
     uint16_t  a, b, d, t;
+    int       has_a_full;
+    uint32_t  a_full;
+    /* Current ALU result, copied into A only by the same instruction. */
+    int       has_alu_full;
+    uint32_t  alu_full;
     int       has_e1;
     uint16_t  e1;
     int       has_bsc_reg;
@@ -279,7 +284,7 @@ exec_product(ct1748_exec_t *cpu, uint32_t *out, const char **reason)
 }
 
 static int
-exec_alu(ct1748_exec_t *cpu, unsigned code, uint16_t left, uint16_t right,
+exec_alu(ct1748_exec_t *cpu, unsigned code, uint16_t left, uint16_t right, int feedback,
          int *has_result, uint16_t *result)
 {
     ct1748_alu_state_t st;
@@ -292,13 +297,29 @@ exec_alu(ct1748_exec_t *cpu, unsigned code, uint16_t left, uint16_t right,
     st.sat = cpu->sat;
     *has_result = 0;
     *result = 0;
-    ok = ct1748_alu_execute(&st, code, left, right, result, has_result);
+    cpu->has_alu_full = 0;
+    if (code == 1u)
+        cpu->has_alu_full = ct1748_alu_add_accumulator(&st, left,
+            feedback ? cpu->a_full : (uint32_t)right << 16, &cpu->alu_full);
+    if (cpu->has_alu_full) {
+        *result = st.d;
+        *has_result = 1;
+        ok = 1;
+    } else if (feedback) {
+        return 0;
+    } else {
+        ok = ct1748_alu_execute(&st, code, left, right, result, has_result);
+        if (ok && *has_result && (code == 19u || code == 21u)) {
+            cpu->alu_full = (uint32_t)*result << 16;
+            cpu->has_alu_full = 1;
+        }
+    }
     if (!ok) {
         /* The ALU module leaves state untouched on rejection. */
         return 0;
     }
     cpu->ccr = st.ccr;
-    cpu->ccr_known = st.ccr_known;
+    cpu->ccr_known = feedback ? 0u : st.ccr_known;
     if (*has_result) {
         cpu->d = st.d;
         cpu->has_d = 1;
@@ -315,7 +336,7 @@ exec_transfer_product(ct1748_exec_t *cpu, uint16_t *out, const char **reason)
 
     if (!exec_product(cpu, &value, reason))
         return 0;
-    if (!exec_alu(cpu, 20u, (uint16_t)(value >> 16), 0u, &has_result, &result)) {
+    if (!exec_alu(cpu, 20u, (uint16_t)(value >> 16), 0u, 0, &has_result, &result)) {
         *reason = "unimplemented ALU code";
         return 0;
     }
@@ -439,8 +460,12 @@ exec_step(ct1748_exec_t *cpu)
         uint16_t left = 0, result = 0;
         int has_result = 0;
 
-        if ((word & 0x00400000u) != 0u)
-            FAIL("accumulator ALU input selection");
+        if ((word & 0x00400000u) != 0u) {
+            if (word != 0x74430000u)
+                FAIL("accumulator ALU input selection");
+            if (!cpu->has_a_full)
+                FAIL("uninitialized or unmeasured accumulator precision");
+        }
         if ((word & 0x00800000u) != 0u) {
             if (code != 20u)
                 FAIL("unimplemented product ALU operation");
@@ -452,9 +477,12 @@ exec_step(ct1748_exec_t *cpu)
                 if (!exec_left(cpu, source, &left, &reason))
                     FAIL(reason);
             }
-            if (!exec_alu(cpu, code, left, (uint16_t)(word & 0xffffu), &has_result, &result)) {
+            if (!exec_alu(cpu, code, left, (uint16_t)(word & 0xffffu),
+                          (word & 0x00400000u) != 0u, &has_result, &result)) {
                 if ((code == 1u || code == 29u) && !cpu->has_bsc_reg)
                     FAIL("uninitialized shift control");
+                if ((word & 0x00400000u) != 0u)
+                    FAIL("accumulator feedback range is outside measured scope");
                 FAIL("unimplemented ALU code");
             }
         }
@@ -462,13 +490,15 @@ exec_step(ct1748_exec_t *cpu)
             if ((word & (1u << 16)) != 0u) {
                 cpu->a = result;
                 cpu->has_a = 1;
+                cpu->a_full = cpu->alu_full;
+                cpu->has_a_full = cpu->has_alu_full;
             } else {
                 if (!exec_push_fifo(cpu, result, &reason))
                     FAIL(reason);
             }
         }
         /* Measured OPIM forms clock both multiplier inputs. */
-        if (source == 4u && (word & 0x00800000u) == 0u) {
+        if (source == 4u && (word & 0x00c00000u) == 0u) {
             exec_load_multiplier(cpu, 1, cpu->has_t, cpu->t);
             exec_load_multiplier(cpu, 0, 1, (uint16_t)(word & 0xffffu));
         } else {
@@ -481,6 +511,7 @@ exec_step(ct1748_exec_t *cpu)
             FAIL(reason);
         cpu->a = result;
         cpu->has_a = 1;
+        cpu->has_a_full = 0;
     } else if ((word >> 30) == 0u) {
         unsigned code = (word >> 17) & 31u;
         unsigned source = (word >> 24) & 7u;
@@ -523,13 +554,15 @@ exec_step(ct1748_exec_t *cpu)
         if (code != 0u && code != 9u && code != 19u && code != 20u &&
             code != 26u && code != 28u)
             FAIL("unimplemented indirect ALU operation");
-        if (!exec_alu(cpu, code, left, 0u, &has_result, &result))
+        if (!exec_alu(cpu, code, left, 0u, 0, &has_result, &result))
             FAIL("unimplemented ALU code");
         if (has_result) {
             dest = (word >> 15) & 3u;
             if (dest == 2u) {
                 cpu->a = result;
                 cpu->has_a = 1;
+                cpu->a_full = cpu->alu_full;
+                cpu->has_a_full = cpu->has_alu_full;
             } else if (dest == 3u) {
                 cpu->b = result;
                 cpu->has_b = 1;
@@ -613,10 +646,12 @@ exec_step(ct1748_exec_t *cpu)
             if (!read_ram(cpu->yram, cpu->yram_valid, 1, address, YRAM_SIZE, &left, &reason))
                 FAIL(reason);
         }
-        if (!exec_alu(cpu, code, left, 0u, &has_result, &result))
+        if (!exec_alu(cpu, code, left, 0u, 0, &has_result, &result))
             FAIL("unimplemented ALU code");
         cpu->a = result;
         cpu->has_a = 1;
+        cpu->a_full = cpu->alu_full;
+        cpu->has_a_full = cpu->has_alu_full;
         /* OPDI multiplier-input behavior has not been measured. */
         cpu->has_m = 0;
         cpu->has_n = 0;
@@ -802,7 +837,7 @@ typedef struct {
     size_t   index_plus_one;
 } seen_slot_t;
 
-#define STATE_WORDS (1u + 10u + 3u + XRAM_SIZE + YRAM_SIZE + 1u + FIFO_DEPTH * 2u + 12u)
+#define STATE_WORDS (1u + 12u + 3u + XRAM_SIZE + YRAM_SIZE + 1u + FIFO_DEPTH * 2u + 12u)
 
 /* Serialize the same state fields that the Python evaluator uses for its
  * stability check. Unknown values have a distinct representation, and stale
@@ -815,6 +850,8 @@ exec_state_snapshot(const ct1748_exec_t *cpu, uint32_t state[STATE_WORDS])
 
     state[index++] = cpu->pc;
     state[index++] = cpu->has_a ? cpu->a : UINT32_MAX;
+    state[index++] = (uint32_t)cpu->has_a_full;
+    state[index++] = cpu->has_a_full ? cpu->a_full : 0u;
     state[index++] = cpu->has_b ? cpu->b : UINT32_MAX;
     state[index++] = cpu->has_d ? cpu->d : UINT32_MAX;
     state[index++] = cpu->has_t ? cpu->t : UINT32_MAX;

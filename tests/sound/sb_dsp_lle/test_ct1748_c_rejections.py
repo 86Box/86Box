@@ -209,6 +209,30 @@ def build_cases():
                 'branch bypasses the marker/output instructions before the return control',
                 words, reason, reject_at='host_read', prime_command=True)
 
+    add('accumulator_precision_uninitialized', 'A feedback before a known full-width write',
+        [0x74430000], 'uninitialized or unmeasured accumulator precision')
+    add('accumulator_feedback_other_immediate', 'SR form with an unmeasured immediate field',
+        [0x74430001], 'accumulator ALU input selection')
+    add('accumulator_feedback_after_unmeasured_load', '16-bit L transfer has unmeasured low precision',
+        [0x742b0001, 0x04002001, 0x04290000, 0x74430000],
+        'uninitialized or unmeasured accumulator precision')
+    add('accumulator_feedback_without_shift', 'known A and T with no BSC initialization',
+        [0x742b0001, 0x04002001, 0x74430000], 'uninitialized shift control')
+    for name, value in (('positive', 0x7fff), ('negative', 0x8000)):
+        add(f'accumulator_feedback_{name}_overflow', 'feedback sum outside the measured signed range',
+            [0x742b0000, 0x63020000, 0x742b0000 | value, 0x04002001, 0x74430000],
+            'accumulator feedback range is outside measured scope')
+    accumulator = json.loads((FIXTURES / 'ct3990-csp-accumulator-reference.json').read_text(encoding='utf-8'))
+    feedback_words = [int(word, 16) for word in accumulator['groups'][0]['cases'][3]['words']]
+    output = feedback_words.index(0x62808088)
+    add('accumulator_feedback_flags_unknown', 'feedback flags require independent hardware sampling',
+        feedback_words[:output] + [0x8c000000], 'uninitialized Z flag')
+    add('accumulator_feedback_multiplier_unknown', 'SR operand multiplier side effects remain unmeasured',
+        feedback_words[:output] + [0x74a90000], 'uninitialized multiplier input/control fields')
+    add('changing_fractional_state_same_pc_not_stable', 'fraction changes while the visible A high word stays zero',
+        [0x742b0010, 0x63020000, 0x742b0001, 0x04002001, 0x742b0000, 0x74430000, 0x88000140],
+        'instruction limit exceeded', limit=200)
+
     # Control: one instruction that jumps to itself is a stable repeated
     # state, so neither side may reject it.
     add('repeated_state_loop_accepted', 'minimal repeated-state loop',
