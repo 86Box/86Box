@@ -52,6 +52,7 @@ device_add(const device_t *d)
 static int context_inst;
 void device_context_inst(UNUSED(const device_t *dev), int inst) { context_inst = inst; }
 void device_context_restore(void) { context_inst = 0; }
+int  device_available(UNUSED(const device_t *dev)) { return 1; }
 int  device_has_config(const device_t *dev) { return dev->config != NULL; }
 const char *device_get_internal_name(const device_t *dev) { return dev->internal_name; }
 
@@ -130,9 +131,9 @@ main(void)
 {
     pcmcia_cf_config_init();
     /* A hard reset: a 3C589D in A, B empty. */
-    pcmcia_enabled      = 1;
-    pcmcia_card_type[0] = 1;
-    pcmcia_card_type[1] = 0;
+    pcmcia_controller_type = pcmcia_controller_get_from_internal_name("pcic_pd6722");
+    pcmcia_card_type[0]    = 1;
+    pcmcia_card_type[1]    = 0;
     pcmcia_reset();
     pcmcia_controller_add();   /* an I/O board asking for it too */
     CHECK(controllers == 1, "one controller (%d)", controllers);
