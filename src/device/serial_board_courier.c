@@ -10,8 +10,8 @@
  *          modem.
  *
  *          The card is a TI TL16PNP550A, a 16550 with Plug and Play logic,
- *          in front of the same modem as the external Courier, which
- *          CourierEmu runs (see char_courier.c). The IDs are those of the
+ *          in front of the same modem as the external Courier (see
+ *          char_courier.c). The IDs are those of the
  *          drivers' MDMIDSDL.INF. The resource data has not been read from
  *          a card's EEPROM: it offers the standard COM port assignments, as
  *          the Courier I-Modem's does.
@@ -30,6 +30,8 @@
 #include <86box/isapnp.h>
 #include <86box/char.h>
 #include <86box/char_courier.h>
+#include <86box/modem/modem_common.h>
+#include <86box/modem/modem_sound.h>
 #include <86box/plat_unused.h>
 #include <86box/serial.h>
 
@@ -101,7 +103,7 @@ courier_isa_close(void *priv)
 {
     courier_isa_t *dev = (courier_isa_t *) priv;
 
-    courier_link_close(dev->link);
+    courier_close(dev->link);
     com_ports[COURIER_SLOT].enabled   = 0;
     com_ports[COURIER_SLOT].hotunplug = CHAR_PORT_DETACHED;
 
@@ -119,8 +121,7 @@ courier_isa_init(UNUSED(const device_t *info))
     const uint16_t model = device_get_config_hex16("model");
 
     snprintf(dev->port.name, sizeof(dev->port.name), "ISA");
-    dev->link = courier_link_open(&dev->port, COURIER_SLOT, device_get_config_string("host"),
-                                  device_get_config_int("port"));
+    dev->link = courier_internal_open(&dev->port, COURIER_SLOT);
 
     com_ports[COURIER_SLOT].enabled = 1;
     serial_set_next_inst(COURIER_SLOT);
@@ -156,33 +157,12 @@ static const device_config_t courier_isa_config[] = {
         },
         .bios           = { { 0 } }
     },
-    {
-        .name           = "host",
-        .description    = "Host",
-        .type           = CONFIG_STRING,
-        .default_string = COURIER_DEFAULT_HOST,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    {
-        .name        = "port",
-        .description = "Port",
-        .type        = CONFIG_SPINNER,
-        .default_int = COURIER_DEFAULT_PORT,
-        .file_filter = NULL,
-        .spinner     = { .min = 1, .max = 32767, .step = 1 },
-        .selection   = { { 0 } },
-        .bios        = { { 0 } }
-    },
-    { .name = "", .description = "", .type = CONFIG_END }
+    COURIER_CONFIG("5550100")
 };
 // clang-format on
 
 const device_t courier_isa_device = {
-    .name          = "USRobotics Courier V.Everything Internal (CourierEmu)",
+    .name          = "USRobotics Courier V.Everything Internal",
     .internal_name = "courier_isa",
     .flags         = DEVICE_ISA,
     .local         = 0,

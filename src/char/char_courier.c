@@ -6,15 +6,17 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          USRobotics Courier modem, run by CourierEmu.
+ *          USRobotics Courier modem.
  *
- *          CourierEmu runs the modem's own firmware on emulated copies of
- *          its processors and listens on a TCP port. This is the cable to
+ *          The modem's own firmware runs on emulated copies of its
+ *          processors, either here (see char_courier_board.cpp) or in
+ *          CourierEmu, which listens on a TCP port. This is the cable to
  *          it: unlike a plain byte pipe it carries the modem control lines
  *          and the line format, which the firmware's serial Plug and Play,
  *          DTR handling and flow control depend on.
  *
- *          The stream is made of pairs of bytes, a tag and a value:
+ *          It is the same for both, a stream made of pairs of bytes, a tag
+ *          and a value:
  *            0    a data byte
  *            1    to the modem, CHAR_COM_DTR/RTS/BREAK;
  *                 from the modem, CHAR_COM_CTS/DSR/RI/DCD
@@ -41,11 +43,15 @@
 #include <86box/device.h>
 #include <86box/char.h>
 #include <86box/char_courier.h>
+#include <86box/char_courier_board.h>
 #include <86box/log.h>
+#include <86box/modem/modem_common.h>
+#include <86box/modem/modem_sound.h>
 #include <86box/plat.h>
 #include <86box/plat_netsocket.h>
 #include <86box/plat_unused.h>
 #include <86box/sound.h>
+#include <86box/timer.h>
 
 #define TAG_DATA        0
 #define TAG_LINES       1
@@ -101,6 +107,10 @@ typedef struct {
     void        *log;
     char_port_t *port;
     int          instance;
+
+    /* A modem run here has the first two of these, the other the rest. */
+    courier_board_t *board;
+    pc_timer_t       timer;
 
     char     host[256];
     int      tcp_port;
@@ -193,7 +203,7 @@ courier_disconnect(char_courier_t *dev)
     dev->tx_len       = 0;
     dev->speaker_out  = dev->speaker_in;
     /* Received bytes stay: the modem sent them before it went away. */
-    atomic_store(&lamps_lit[dev->instance], 0);
+    atomic_store(&lamps_lit[dev->instance], COURIER_LAMPS_LINK);
     char_update_status(dev->port);
 }
 
@@ -202,6 +212,12 @@ courier_flush(char_courier_t *dev)
 {
     if ((dev->state != COURIER_CONNECTED) || (dev->tx_len == 0))
         return;
+
+    if (dev->board != NULL) {
+        courier_board_send(dev->board, dev->tx, dev->tx_len);
+        dev->tx_len = 0;
+        return;
+    }
 
     int wouldblock = 0;
     int ret        = plat_netsocket_send(dev->sock, dev->tx, (unsigned int) dev->tx_len, &wouldblock);
@@ -257,6 +273,9 @@ courier_connected(char_courier_t *dev)
 static void
 courier_poll_connect(char_courier_t *dev)
 {
+    if (dev->tcp_port == 0) /* run here */
+        return;
+
     if (dev->state == COURIER_DISCONNECTED) {
         if (dev->tried && ((plat_get_ticks() - dev->last_attempt) < CHAR_RECONNECT_MS))
             return;
@@ -338,9 +357,15 @@ courier_poll(char_courier_t *dev)
         return;
 
     int wouldblock = 0;
-    int ret        = plat_netsocket_receive(dev->sock, buf, sizeof(buf), &wouldblock);
+    int ret;
 
-    if ((ret == 0) || ((ret < 0) && !wouldblock)) {
+    if (dev->board != NULL) {
+        ret        = (int) courier_board_receive(dev->board, buf, sizeof(buf));
+        wouldblock = 1;
+    } else
+        ret = plat_netsocket_receive(dev->sock, buf, sizeof(buf), &wouldblock);
+
+    if (((ret == 0) && (dev->board == NULL)) || ((ret < 0) && !wouldblock)) {
         char_courier_log(dev->log, "Modem gone\n");
         courier_disconnect(dev);
         return;
@@ -476,18 +501,74 @@ courier_speaker(int32_t *buffer, uint16_t len, void *priv)
     }
 }
 
+static void
+courier_board_timer(void *priv)
+{
+    char_courier_t *dev = (char_courier_t *) priv;
+
+    timer_on_auto(&dev->timer, 1000.0);
+    courier_board_tick(dev->board);
+}
+
+/* What the user has set, as the mask courier_board_open() takes. */
+static unsigned
+courier_switches(void)
+{
+    static const struct {
+        const char *name;
+        unsigned    mask;
+    } switches[] = {
+        { "sw_dtr",         0x100 },
+        { "sw_noanswer",    0x004 },
+        { "sw_noecho",      0x008 },
+        { "sw_numeric",     0x002 },
+        { "sw_quietanswer", 0x010 },
+        { "sw_factory",     0x080 }
+    };
+    unsigned mask = device_get_config_int("sw_quiet") ? 0x000 : 0x001;
+
+    for (size_t i = 0; i < (sizeof(switches) / sizeof(switches[0])); i++)
+        if (device_get_config_int(switches[i].name))
+            mask |= switches[i].mask;
+
+    return mask;
+}
+
+/* com_port counts from 1, and is 0 for the internal modem. */
 static char_courier_t *
-courier_create(int instance, const char *host, int tcp_port)
+courier_create(int instance, int com_port)
 {
     char_courier_t *dev = (char_courier_t *) calloc(1, sizeof(char_courier_t));
 
     dev->instance = instance;
     dev->sock     = (SOCKET) -1;
     dev->tag      = -1;
-    dev->tcp_port = tcp_port;
-    snprintf(dev->host, sizeof(dev->host), "%s", host);
 
-    atomic_store(&lamps_lit[instance], 0);
+    if (device_get_config_int("link")) {
+        dev->tcp_port = device_get_config_int("port");
+        snprintf(dev->host, sizeof(dev->host), "%s", device_get_config_string("host"));
+    } else {
+        const int line = device_get_config_int("line");
+        char      nvr_name[32];
+
+        COURIER_NVR_NAME(nvr_name, com_port);
+        const courier_line_t settings = {
+            .number   = device_get_config_string("number"),
+            .internet = (line == COURIER_LINE_OUTSIDE) ? device_get_config_string("internet_number") : NULL,
+            .direct   = device_get_config_int("direct"),
+            .others   = device_get_config_int("others"),
+            .hosts    = device_get_config_string("other_hosts"),
+            .sip_server   = (line == COURIER_LINE_SIP) ? device_get_config_string("sip_server") : NULL,
+            .sip_user     = device_get_config_string("sip_user"),
+            .sip_password = device_get_config_string("sip_password"),
+            .sip_port     = device_get_config_int("sip_port"),
+            .sip_alaw     = device_get_config_int("sip_law")
+        };
+        dev->board = courier_board_open(nvr_name, com_port == 0, courier_switches(),
+                                        (line != COURIER_LINE_NONE) ? &settings : NULL);
+    }
+
+    atomic_store(&lamps_lit[instance], (dev->tcp_port != 0) ? COURIER_LAMPS_LINK : 0);
     atomic_store(&lamps_fitted[instance], 1);
 
     dev->speaker = sound_source_add_stream(I_NORMAL, courier_speaker, dev);
@@ -495,13 +576,31 @@ courier_create(int instance, const char *host, int tcp_port)
     return dev;
 }
 
+/* The modem is on its port. */
+static void
+courier_start(char_courier_t *dev)
+{
+    dev->log = char_log_open(dev->port, "Courier");
+
+    if (dev->board != NULL) {
+        courier_connected(dev);
+        timer_add(&dev->timer, courier_board_timer, dev, 0);
+        timer_on_auto(&dev->timer, 1000.0);
+    } else if (dev->tcp_port == 0)
+        pclog("Courier: %s and %s are needed to run it\n", COURIER_ROM_FIRMWARE, COURIER_ROM_DSP);
+}
+
 void
-courier_link_close(void *priv)
+courier_close(void *priv)
 {
     char_courier_t *dev = (char_courier_t *) priv;
 
     atomic_store(&lamps_fitted[dev->instance], 0);
     sound_source_remove(dev->speaker);
+    if (dev->board != NULL) {
+        timer_stop(&dev->timer);
+        courier_board_close(dev->board);
+    }
     if (CHAR_FD_VALID(dev->sock))
         plat_netsocket_close(dev->sock);
     log_close(dev->log);
@@ -509,9 +608,9 @@ courier_link_close(void *priv)
 }
 
 void *
-courier_link_open(char_port_t *port, int instance, const char *host, int tcp_port)
+courier_internal_open(char_port_t *port, int instance)
 {
-    char_courier_t *dev = courier_create(instance, host, tcp_port);
+    char_courier_t *dev = courier_create(instance, 0);
 
     port->type                = CHAR_PORT_COM;
     port->attached            = 1;
@@ -523,7 +622,7 @@ courier_link_open(char_port_t *port, int instance, const char *host, int tcp_por
     port->chardev.priv        = dev;
 
     dev->port = port;
-    dev->log  = char_log_open(port, "Courier");
+    courier_start(dev);
 
     return dev;
 }
@@ -531,50 +630,28 @@ courier_link_open(char_port_t *port, int instance, const char *host, int tcp_por
 static void *
 char_courier_init(UNUSED(const device_t *info))
 {
-    char_courier_t *dev = courier_create(device_get_instance() - 1, device_get_config_string("host"),
-                                         device_get_config_int("port"));
+    char_courier_t *dev = courier_create(device_get_instance() - 1, device_get_instance());
 
     dev->port = char_attach(0, char_courier_read, char_courier_write, char_courier_status,
                             char_courier_control, char_courier_port_config, dev);
-    dev->log  = char_log_open(dev->port, "Courier");
+    courier_start(dev);
 
     return dev;
 }
 
 // clang-format off
 static const device_config_t char_courier_config[] = {
-    {
-        .name           = "host",
-        .description    = "Host",
-        .type           = CONFIG_STRING,
-        .default_string = COURIER_DEFAULT_HOST,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    {
-        .name        = "port",
-        .description = "Port",
-        .type        = CONFIG_SPINNER,
-        .default_int = COURIER_DEFAULT_PORT,
-        .file_filter = NULL,
-        .spinner     = { .min = 1, .max = 32767, .step = 1 },
-        .selection   = { { 0 } },
-        .bios        = { { 0 } }
-    },
-    { .name = "", .description = "", .type = CONFIG_END }
+    COURIER_CONFIG("5550101")
 };
 // clang-format on
 
 const device_t char_courier_com_device = {
-    .name          = "USRobotics Courier (CourierEmu)",
+    .name          = "USRobotics Courier V.Everything",
     .internal_name = "courier",
     .flags         = DEVICE_COM | DEVICE_HOTPLUG,
     .local         = 0,
     .init          = char_courier_init,
-    .close         = courier_link_close,
+    .close         = courier_close,
     .reset         = NULL,
     .available     = NULL,
     .speed_changed = NULL,

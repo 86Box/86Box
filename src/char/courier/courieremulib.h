@@ -1,0 +1,124 @@
+/* courieremulib - a USRobotics Courier, running its own firmware.
+ *
+ * The library is the modem's board and nothing else: no threads, no files, no
+ * clock of its own. The host gives it a ROM and settings, moves the serial
+ * cable's signals in and out, and calls courier_run() to let time pass. */
+#ifndef COURIEREMULIB_H
+#define COURIEREMULIB_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct courier_modem courier_t;
+
+#define COURIER_ROM_SIZE      0x80000u
+#define COURIER_DSP_ROM_SIZE  0x4000u
+#define COURIER_SETTINGS_SIZE 512u
+
+/* The four-bit board strap. */
+#define COURIER_BOARD_INTERNAL 2
+#define COURIER_BOARD_EXTERNAL 7
+
+/* Signals from the computer. */
+#define COURIER_DTR 0x01
+#define COURIER_RTS 0x02
+
+/* Front-panel lamps, as courier_lamps() reports them. CS and CD follow the
+ * cable's CTS and carrier detect: hold back data while CS is out. */
+#define COURIER_LAMP_AA  0x01
+#define COURIER_LAMP_CD  0x02
+#define COURIER_LAMP_OH  0x04
+#define COURIER_LAMP_MR  0x08
+#define COURIER_LAMP_CS  0x10
+#define COURIER_LAMP_SYN 0x20
+#define COURIER_LAMP_ARQ 0x40
+
+/* `rom` is the whole 512 KiB flash; `settings` the 512-byte EEPROM, or NULL
+ * for a new modem's. `dsp_rom` is the 16 KiB ROM inside the signal processor,
+ * low byte first; without it, NULL, the modem answers commands but cannot use
+ * the line. All are copied. NULL if the ROM is not a Courier's. */
+courier_t *courier_new(const uint8_t *rom, size_t rom_size,
+                       const uint8_t *dsp_rom, size_t dsp_rom_size,
+                       const uint8_t *settings, int board_id);
+void       courier_free(courier_t *modem);
+void       courier_reset(courier_t *modem);
+
+/* Option switches, as a mask of those that are closed. The firmware reads them
+ * when it starts, so set them and then reset. */
+#define COURIER_SWITCH_RESULT_CODES   0x01 /* ATQ0; ATQ1 when open */
+#define COURIER_SWITCH_NUMERIC        0x02 /* ATV0 */
+#define COURIER_SWITCH_NO_AUTO_ANSWER 0x04 /* ATS0=0, whatever is stored */
+#define COURIER_SWITCH_NO_ECHO        0x08 /* ATE0 */
+#define COURIER_SWITCH_QUIET_ANSWER   0x10 /* ATQ2 */
+#define COURIER_SWITCH_DTR_OVERRIDE   0x100 /* AT&D0 */
+#define COURIER_SWITCH_FACTORY        0x80 /* start from AT&F0, not what is stored */
+#define COURIER_SWITCHES_DEFAULT      COURIER_SWITCH_RESULT_CODES
+void courier_set_switches(courier_t *modem, unsigned switches);
+
+/* Let this much of the modem's time pass. */
+void courier_run(courier_t *modem, uint32_t microseconds);
+
+/* The serial cable. The modem finds the speed and format from the line itself,
+ * so what it hears is the computer's real speed. */
+void courier_set_line(courier_t *modem, uint32_t baud, int data_bits,
+                      int parity /* 'N', 'E', 'O' */, int stop_bits);
+void courier_set_signals(courier_t *modem, unsigned mask);
+/* Signals to the computer. DSR is inferred from the firmware, not traced on a
+ * board. */
+#define COURIER_CTS 0x10
+#define COURIER_DSR 0x20
+#define COURIER_DCD 0x80
+unsigned courier_status(const courier_t *modem);
+/* Both return how many bytes were taken or given. */
+size_t courier_write(courier_t *modem, const uint8_t *data, size_t size);
+size_t courier_read(courier_t *modem, uint8_t *data, size_t size);
+
+/* The telephone line and the speaker, as 16-bit samples at 8000 Hz. Each
+ * millisecond of courier_run() takes eight samples from the line, silence if
+ * there are none, and gives eight to each output. About a second is kept. */
+#define COURIER_LINE_RATE 8000
+size_t courier_line_write(courier_t *modem, const int16_t *samples, size_t count);
+size_t courier_line_read(courier_t *modem, int16_t *samples, size_t count);
+size_t courier_speaker_read(courier_t *modem, int16_t *samples, size_t count);
+int    courier_off_hook(const courier_t *modem);
+void   courier_set_ring(courier_t *modem, int ringing);
+
+unsigned courier_lamps(const courier_t *modem);
+
+/* The settings EEPROM as it is now; the host decides when to save it. */
+const uint8_t *courier_settings(const courier_t *modem);
+
+/* Reading and changing a settings image without running the modem. `name` is an
+ * AT command that AT&W saves: B F L M X &A &B &G &H &I &K &L &M &N &P &R &S &T
+ * &U &Y (&T is 4 or 5), an S register as S0, or P for pulse dialling, 0 or 1.
+ * They return -1 for a name that is not stored or a value that does not fit.
+ * E, Q, V and &D are not stored: the option switches set them. */
+void courier_settings_factory(uint8_t *settings);
+int  courier_settings_valid(const uint8_t *settings);
+int  courier_settings_get(const uint8_t *settings, const char *name);
+int  courier_settings_set(uint8_t *settings, const char *name, int value);
+/* The stored telephone numbers, AT&Z0 to AT&Z5: digits and * # , ; ! @ - ( ) /
+ * P R T W. Setting fails, with -1, on anything else or if it is too long. */
+#define COURIER_PHONES       6
+#define COURIER_PHONE_LENGTH 36
+void courier_settings_get_phone(const uint8_t *settings, int slot, char number[COURIER_PHONE_LENGTH + 1]);
+int  courier_settings_set_phone(uint8_t *settings, int slot, const char *number);
+
+/* For tests and debugging. */
+typedef struct {
+    uint64_t cycles, instructions, interrupts[32], faults;
+    uint32_t cs, ip;
+    uint32_t dsp_pc, codec_rate;
+    uint64_t dsp_instructions;
+} courier_stats_t;
+void courier_stats(const courier_t *modem, courier_stats_t *stats);
+uint8_t courier_peek(const courier_t *modem, uint32_t address);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
