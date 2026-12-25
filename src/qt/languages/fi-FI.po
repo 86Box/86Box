@@ -880,19 +880,19 @@ msgid "Floppy disk controller:"
 msgstr "Levykeohjain:"
 
 msgid "Floppy disk controller"
-msgstr ""
+msgstr "Levykeohjain"
 
 msgid "CD-ROM controller:"
 msgstr "CD-ohjain:"
 
 msgid "CD-ROM interface"
-msgstr ""
+msgstr "CD-ROM-liitäntä"
 
 msgid "CD-ROM interface address"
-msgstr ""
+msgstr "CD-ROM-liitännän osoite"
 
 msgid "Enable Creative CD-ROM interface (MKE)"
-msgstr ""
+msgstr "Ota Creativen CD-ROM-liitäntä käyttöön (MKE)"
 
 msgid "Mitsumi interface"
 msgstr "Mitsumi-liitäntä"
@@ -971,13 +971,11 @@ msgstr ""
 msgid "DSP Version"
 msgstr "DSP:n versio"
 
-#, fuzzy
 msgid "&Add new…"
-msgstr "&Uusi…"
+msgstr "Lisää &uusi…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "&Olemassaoleva…"
+msgstr "Lisää o&lemassa oleva…"
 
 msgid "&Add…"
 msgstr "&Lisää…"
@@ -1004,13 +1002,13 @@ msgid "Onboard %1"
 msgstr "Integroitu %1"
 
 msgid "Onboard S3 86C928 (1 MB, An/U8W)"
-msgstr ""
+msgstr "Emolevyn S3 86C928 (1 Mt, An/U8W)"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
-msgstr ""
+msgstr "WSN-V:n MPEG-kortti (MELCO MBO-D, S3 Scenic/MX2)"
 
 msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
-msgstr ""
+msgstr "WSN-V:n FM-äänikortti (MELCO SRO-F, YMF288)"
 
 msgid "Onboard controller"
 msgstr "Integroitu ohjain"
@@ -1323,16 +1321,16 @@ msgid "Serial ports:"
 msgstr "Sarjaportit:"
 
 msgid "Adapters"
-msgstr ""
+msgstr "Sovittimet"
 
 msgid "Primary (COM1, COM2)"
-msgstr ""
+msgstr "Ensisijainen (COM1, COM2)"
 
 msgid "Secondary (COM3, COM4)"
-msgstr ""
+msgstr "Toissijainen (COM3, COM4)"
 
 msgid "Both"
-msgstr ""
+msgstr "Molemmat"
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -3304,7 +3302,7 @@ msgid "RTC IRQ"
 msgstr "RTC:n IRQ"
 
 msgid "GLaTICK BIOS extension"
-msgstr ""
+msgstr "GLaTICKin BIOS-laajennus"
 
 msgid "RTC Port Address"
 msgstr "RTC-portin osoite"
@@ -3511,13 +3509,13 @@ msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "Perusmuistin täydennyksen alkuosoite (kt, 0 = ei käytössä)"
 
 msgid "Fill base memory from (KB)"
-msgstr ""
+msgstr "Perusmuistin täydennyksen alkuosoite (kt)"
 
 msgid "Conventional memory start KB (640 = none)"
-msgstr ""
+msgstr "Perusmuistin täydennyksen alkuosoite (kt, 640 = ei käytössä)"
 
 msgid "Conventional fill"
-msgstr ""
+msgstr "Perusmuistin täyttö"
 
 msgid "Extended memory start (KB)"
 msgstr "Jatkomuistin alkuosoite (kt)"
@@ -3984,9 +3982,8 @@ msgstr "&Poista %1"
 msgid "&Unmute"
 msgstr "&Poista mykistys"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "Softfloat-FPU"
+msgstr "Tarkka 80-bittinen liukulukulaskenta (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Yleinen] RAM-levy (maksiminopeus)"
@@ -4773,2124 +4770,2262 @@ msgstr ""
 "ennallaan."
 
 msgid "Only RAM and video memory can be written."
-msgstr ""
+msgstr "Vain RAM- ja näyttömuistiin voi kirjoittaa."
 
 msgid "not written (not writable RAM or video memory, or the emulator is busy)."
 msgstr ""
+"Kirjoitus epäonnistui. Emulaattori on varattu tai osoitteessa ei ole "
+"kirjoituskelpoista RAM- tai näyttömuistia."
 
 msgid "The emulator is busy; try again."
-msgstr ""
+msgstr "Emulaattori on varattu. Yritä uudelleen."
 
 msgid "Copied %1 bytes from %2 to the clipboard"
-msgstr ""
+msgstr "Leikepöydälle kopioitiin %1 tavun alue osoitteesta %2 alkaen"
 
 msgid " (%1 could not be read)"
-msgstr ""
+msgstr " (lukematta jäi %1)"
 
 msgid " of a %1 byte selection"
-msgstr ""
+msgstr " – koko valinnan pituus oli %1 tavua"
 
 msgid "There is no mapped memory to search."
-msgstr ""
+msgstr "Muistikartta on tyhjä, joten haettavaa ei ole."
 
 msgid "There is no mapped memory in the requested range."
-msgstr ""
+msgstr "Annettu osoiteväli on kokonaan muistikartan ulkopuolella."
 
 msgid "The search is limited to %1 bytes."
-msgstr ""
+msgstr "Hakuehdon enimmäispituus on %1 tavua."
 
 msgid "Searching memory…"
-msgstr ""
+msgstr "Haetaan muistista…"
 
 msgid "The search was cancelled. The selection did not move."
-msgstr ""
+msgstr "Haku peruutettiin. Valinta säilyi ennallaan."
 
 msgid "Found at %1."
-msgstr ""
+msgstr "Osuma osoitteessa %1."
 
 msgid "Not found. The selection did not move."
-msgstr ""
+msgstr "Ei osumia. Valinta säilyi ennallaan."
 
 msgid "Fill selection"
-msgstr ""
+msgstr "Täytä valinta"
 
 msgid "Fill %1 bytes from %2 with (hex):"
-msgstr ""
+msgstr "Anna täyttöarvo heksalukuna (alkuosoite %2, tavumäärä %1):"
 
 msgid "Enter a hex byte from 00 to FF."
-msgstr ""
+msgstr "Anna tavun arvo heksalukuna väliltä 00–FF."
 
 msgid "Filled %1 of %2 bytes with %3 (%4 were not writable RAM or video memory)."
 msgstr ""
+"Arvolla %3 täytettyjä tavuja: %1/%2. Täyttämättä jäi %4 (vain RAM- ja "
+"näyttömuistiin voi kirjoittaa)"
 
 msgid " Selected: %1 bytes (%2 were skipped)."
-msgstr ""
+msgstr " – koko valinnan pituus oli %1 tavua, joista %2 ohitettiin"
 
 msgid "Edit byte"
-msgstr ""
+msgstr "Muokkaa tavua"
 
 msgid "Copy selection (hex)"
-msgstr ""
+msgstr "Kopioi valinta heksalukuina"
 
 msgid "Copy selection (ASCII)"
-msgstr ""
+msgstr "Kopioi valinta ASCII-tekstinä"
 
 msgid "Fill selection…"
-msgstr ""
+msgstr "Täytä valinta…"
 
 msgid "Copy address"
-msgstr ""
+msgstr "Kopioi osoite"
 
 msgid "Disassemble here"
-msgstr ""
+msgstr "Pura konekoodi tästä alkaen"
 
 msgid "Dump memory from here…"
-msgstr ""
+msgstr "Tallenna muisti tästä alkaen…"
 
 msgid "Memory viewer"
-msgstr ""
+msgstr "Muistin tarkastelu"
 
 msgid "Pause / Resume"
-msgstr ""
+msgstr "Pysäytä suoritus tai jatka sitä"
 
 msgid "Step"
-msgstr ""
+msgstr "Suorita askel"
 
 msgid "Run the given number of instructions (F11)"
-msgstr ""
+msgstr "Suorita annettu määrä käskyjä (F11)"
 
 msgid "Instructions per step"
-msgstr ""
+msgstr "Käskyjä askelta kohti"
 
 msgid "Physical"
-msgstr ""
+msgstr "Fyysinen"
 
 msgid "Address, register or seg:off"
-msgstr ""
+msgstr "Osoite, rekisteri tai segmentti:siirtymä"
 
 msgid "Go"
-msgstr ""
+msgstr "Siirry"
 
 msgid "Live update"
-msgstr ""
+msgstr "Reaaliaikainen päivitys"
 
 msgid "Dump…"
-msgstr ""
+msgstr "Tallenna muisti…"
 
 msgid "Commands"
-msgstr ""
+msgstr "Komennot"
 
 msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr ""
+msgstr "Näytä tai piilota virheenjäljityskomennot (Ctrl+D)"
 
 msgid "Hex bytes"
-msgstr ""
+msgstr "Tavut heksalukuina"
 
 msgid "ASCII text"
-msgstr ""
+msgstr "ASCII-teksti"
 
 msgid "Value, byte"
-msgstr ""
+msgstr "Arvo (tavu)"
 
 msgid "Value, word"
-msgstr ""
+msgstr "Arvo (sana)"
 
 msgid "Value, dword"
-msgstr ""
+msgstr "Arvo (kaksoissana)"
 
 msgid "What to look for: raw hex bytes, text, or a hex value stored little-endian, as in the hex view."
 msgstr ""
+"Voit hakea heksalukuina annettua tavujonoa, tekstiä tai yksittäistä "
+"heksalukua. Lukua haetaan muistista vähiten merkitsevä tavu ensin, kuten "
+"heksanäkymässä."
 
 msgid "Memory search"
-msgstr ""
+msgstr "Haku muistista"
 
 msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
 msgstr ""
+"Ctrl+F siirtää kohdistimen tähän kenttään. Enter tai F3 hakee seuraavan "
+"osuman ja Vaihto+F3 edellisen."
 
 msgid "Find previous"
-msgstr ""
+msgstr "Etsi edellinen"
 
 msgid "Search upwards from the selection (Shift+F3)"
-msgstr ""
+msgstr "Hae valinnasta ylöspäin (Vaihto+F3)"
 
 msgid "Find next"
-msgstr ""
+msgstr "Etsi seuraava"
 
 msgid "Search downwards from the selection (F3)"
-msgstr ""
+msgstr "Hae valinnasta alaspäin (F3)"
 
 msgid "Range…"
-msgstr ""
+msgstr "Hakualue…"
 
 msgid "Search within an address range instead of all memory"
-msgstr ""
+msgstr "Rajaa haku tietylle osoitevälille"
 
 msgid "From"
-msgstr ""
+msgstr "Alkuosoite"
 
 msgid "Where the search starts (hex, register or seg:off; empty means the first mapped byte; . means the selection start)."
 msgstr ""
+"Haun alkuosoite (heksaluku, rekisteri tai segmentti:siirtymä). Tyhjä kenttä "
+"tarkoittaa muistikartan ensimmäistä osoitetta ja piste (.) valinnan "
+"alkuosoitetta."
 
 msgid "To (inclusive)"
-msgstr ""
+msgstr "Loppuosoite (mukaan lukien)"
 
 msgid "Where the search ends, that address included (hex, register or seg:off; empty means the last mapped byte; . means the selection end)."
 msgstr ""
+"Haun viimeinen osoite (heksaluku, rekisteri tai segmentti:siirtymä). Tyhjä "
+"kenttä tarkoittaa muistikartan viimeistä osoitetta ja piste (.) valinnan "
+"loppuosoitetta."
 
 msgid "Range from"
-msgstr ""
+msgstr "Alue"
 
 msgid "to"
-msgstr ""
+msgstr "–"
 
 msgid "RAM"
-msgstr ""
+msgstr "RAM-muisti"
 
 msgid "Mapped, not RAM"
-msgstr ""
+msgstr "Muu muistikarttaan kuuluva alue"
 
 msgid "Unmapped"
-msgstr ""
+msgstr "Muistikartan ulkopuolella"
 
 msgid "Inaccessible"
-msgstr ""
+msgstr "Ei luettavissa"
 
 msgid "Inaccessible: only device handlers answer there (reading would have side effects), or the linear page is not present."
 msgstr ""
+"Ei luettavissa: alueen lukeminen laitteiden käsittelyrutiinien kautta "
+"vaikuttaisi laitteiden toimintaan tai lineaarista osoitetta vastaava sivu "
+"puuttuu muistista."
 
 msgid "Linear address, register or seg:off"
-msgstr ""
+msgstr "Lineaarinen osoite, rekisteri tai segmentti:siirtymä"
 
 msgid "Follow CS:IP"
-msgstr ""
+msgstr "Seuraa CS:IP-osoitetta"
 
 msgid "Bytes"
-msgstr ""
+msgstr "Tavut"
 
 msgid "Instruction"
-msgstr ""
+msgstr "Käsky"
 
 msgid "Note"
-msgstr ""
+msgstr "Huomautus"
 
 msgid "Double-click a line to set or clear a breakpoint there"
-msgstr ""
+msgstr "Aseta tai poista keskeytyskohta kaksoisnapsauttamalla riviä"
 
 msgid "Disassembly"
-msgstr ""
+msgstr "Purettu konekoodi"
 
 msgid "Disassembly (not available in this build)"
-msgstr ""
+msgstr "Purettu konekoodi (ei käytettävissä tässä koontiversiossa)"
 
 msgid "Viewer message"
-msgstr ""
+msgstr "Muistinäkymän viesti"
 
 msgid "Selected range"
-msgstr ""
+msgstr "Valittu alue"
 
 msgid "Debugger commands"
-msgstr ""
+msgstr "Virheenjäljityskomennot"
 
 msgid "Debugger command output"
-msgstr ""
+msgstr "Virheenjäljityskomentojen tuloste"
 
 msgid "Debugger command"
-msgstr ""
+msgstr "Virheenjäljityskomento"
 
 msgid "help — commands; Up/Down — history; . — selected address"
 msgstr ""
+"help – komennot, ylä- ja alanuoli – komentohistoria, piste (.) – valittu "
+"osoite"
 
 msgid "Commands share the memory viewer's address space and selection. Type help for commands."
 msgstr ""
+"Komennot käyttävät samaa osoiteavaruutta ja valintaa kuin muistinäkymä. "
+"Saat komentoluettelon kirjoittamalla help."
 
 msgid "Let the processor run (F5)"
-msgstr ""
+msgstr "Jatka suoritusta (F5)"
 
 msgid "Stop the processor at the next instruction (F5)"
-msgstr ""
+msgstr "Pysäytä suoritin seuraavan käskyn kohdalla (F5)"
 
 msgid "Too many breakpoints."
-msgstr ""
+msgstr "Liian monta keskeytyskohtaa."
 
 msgid "Stopped: %1"
-msgstr ""
+msgstr "%1"
 
 msgid "The emulator is busy; the view was not updated."
-msgstr ""
+msgstr "Emulaattori on varattu, joten näkymää ei päivitetty."
 
 msgid "Stopped at a breakpoint."
-msgstr ""
+msgstr "Suoritus pysähtyi keskeytyskohtaan."
 
 msgid "Stopped after stepping."
-msgstr ""
+msgstr "Suoritus pysähtyi askeleen jälkeen."
 
 msgid "Stopped."
-msgstr ""
+msgstr "Suoritus pysähtyi."
 
 msgid "Stepping…"
-msgstr ""
+msgstr "Suoritustapa: askel kerrallaan."
 
 msgid "Running."
-msgstr ""
+msgstr "Suoritustapa: jatkuva."
 
 msgid "The emulator is paused; resume it to run or step."
 msgstr ""
+"Emulaattori on tauolla. Jatka emulointia, jotta voit suorittaa ohjelmaa tai "
+"edetä askel kerrallaan."
 
 msgid "The dynamic recompiler is off while this window is open."
 msgstr ""
+"Dynaaminen uudelleenkääntäjä on pois käytöstä, kun tämä ikkuna on auki."
 
 msgid "Enter an address."
-msgstr ""
+msgstr "Anna osoite."
 
 msgid "The selector cannot be looked up."
-msgstr ""
+msgstr "Valitsimen tietoja ei voitu hakea."
 
 msgid "Unknown segment \"%1\"."
-msgstr ""
+msgstr "Tuntematon segmentti ”%1”."
 
 msgid "Unknown offset \"%1\"."
-msgstr ""
+msgstr "Tuntematon siirtymä ”%1”."
 
 msgid "The linear address is not mapped to physical memory."
-msgstr ""
+msgstr "Lineaarista osoitetta ei ole liitetty fyysiseen muistiin."
 
 msgid "\"%1\" is not an address or a register."
-msgstr ""
+msgstr "”%1” ei ole osoite eikä rekisteri."
 
 msgid "Usage: %1"
-msgstr ""
+msgstr "Käyttö: %1"
 
 msgid "The selection is physical; use a linear address or switch to linear space."
 msgstr ""
+"Valinta on fyysisessä osoiteavaruudessa. Anna lineaarinen osoite tai vaihda "
+"lineaariseen osoiteavaruuteen."
 
 msgid "r name [hex-value]: read or edit a register supported by the current processor.\nEAX ECX EDX EBX ESP EBP ESI EDI; AX CX DX BX SP BP SI DI; AL CL DL BL AH CH DH BH\nIP EIP FLAGS EFLAGS; CS SS DS ES FS GS; MSW CR0 CR2 CR3 CR4; DR0..DR7\nGDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\nCS/SS/DS/ES/FS/GS/LDTR/TR: .base .limit .access .flags (hidden descriptor cache)\nSelectors load descriptors without executing guest instructions; cache fields are literal edits.\nWrites require pause at a complete instruction boundary. NEC 8080-mode register edits are unavailable."
 msgstr ""
+"r nimi [heksaluku] – lue rekisterin arvo tai muuta sitä. Käytettävissä "
+"olevat rekisterit riippuvat suorittimesta.\n"
+"EAX ECX EDX EBX ESP EBP ESI EDI; AX CX DX BX SP BP SI DI; AL CL DL BL AH CH "
+"DH BH\n"
+"IP EIP FLAGS EFLAGS; CS SS DS ES FS GS; MSW CR0 CR2 CR3 CR4; DR0..DR7\n"
+"GDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\n"
+"CS/SS/DS/ES/FS/GS/LDTR/TR: .base .limit .access .flags (piilotettu "
+"kuvaajavälimuisti)\n"
+"Kun asetat valitsimen, 86Box lataa kuvaajan suorittamatta emuloidun "
+"tietokoneen käskyjä. Voit muokata välimuistin kenttiä suoraan.\n"
+"Pysäytä suoritin käskyjen välissä, ennen kuin muutat rekisterien arvoja. "
+"Rekistereitä ei voi muokata NEC:n 8080-tilassa."
 
 msgid "Numbers are hexadecimal; step counts are decimal. Addresses accept registers and seg:off.\n. means the hex selection; omitted memory addresses use it.\nhelp | clear | refresh | regs\nrun | pause | step [count]\nspace physical|linear | goto address | db [address [length]] (max 1000 hex bytes)\nwrite address byte [byte ...] | dump (opens selection export)\ndbio [address [length]] | writeio address byte [byte ...] (device side effects; requires pause)\nu address (linear disassembly) | follow on|off\nbp address | bc address|all | bl (linear breakpoints)\nr [register [value]] (read/set; values are hex); help registers lists names\npeek port [b|w|d] | poke port value [b|w|d]\nRegister/memory writes and I/O require pause. I/O invokes device handlers, including read side effects."
 msgstr ""
+"Anna step-komennon käskymäärä desimaalilukuna ja muut luvut heksalukuina. "
+"Osoitteeksi käy myös rekisteri tai segmentti:siirtymä.\n"
+"Piste (.) tarkoittaa heksanäkymän valintaa. Sitä käytetään myös, jos "
+"muistiosoitetta ei anneta.\n"
+"help | clear | refresh | regs\n"
+"run | pause | step [käskymäärä]\n"
+"space physical|linear | goto osoite | db [osoite [pituus]] (enintään 0x1000 "
+"tavua)\n"
+"write osoite tavu [tavu ...] | dump (avaa valinnan tallennusikkunan)\n"
+"dbio [osoite [pituus]] | writeio osoite tavu [tavu ...] (pysäytä ensin "
+"suoritin, sillä komennot voivat vaikuttaa laitteiden toimintaan)\n"
+"u osoite (konekoodin purku lineaarisesta osoitteesta) | follow on|off\n"
+"bp osoite | bc osoite|all | bl (keskeytyskohdat lineaarisissa osoitteissa)\n"
+"r [rekisteri [arvo]] (lue tai aseta arvo heksalukuna). Komento help "
+"registers luettelee rekisterit.\n"
+"peek portti [b|w|d] | poke portti arvo [b|w|d]\n"
+"Voit kirjoittaa rekistereihin ja muistiin sekä käyttää I/O-portteja vain, "
+"kun suoritin on pysäytetty. I/O-toiminnot kutsuvat laitteiden "
+"käsittelyrutiineja, joten myös lukemisella voi olla sivuvaikutuksia."
 
 msgid "Register unavailable, value invalid, or processor not paused at a complete instruction boundary."
 msgstr ""
+"Rekisteri ei ole käytettävissä, arvo on virheellinen tai suoritinta ei ole "
+"pysäytetty käskyjen välissä."
 
 msgid "Pause the processor before side-effecting memory access."
 msgstr ""
+"Pysäytä suoritin ensin, sillä tämä muistitoiminto voi vaikuttaa laitteiden "
+"toimintaan."
 
 msgid "Write exceeds 4096 bytes or wraps the address space."
 msgstr ""
+"Kirjoitettavia tavuja on yli 4 096 tai kirjoitus jatkuisi osoiteavaruuden "
+"lopusta alkuun."
 
 msgid "Pause the processor before writing memory."
-msgstr ""
+msgstr "Pysäytä suoritin ennen muistiin kirjoittamista."
 
 msgid "Issued %1 of %2 byte writes; devices may ignore writes. Untranslated addresses are skipped."
 msgstr ""
+"Lähetettyjä kirjoituspyyntöjä: %1/%2 (yksi pyyntö tavua kohti). Laitteet "
+"voivat jättää pyynnöt huomiotta. Jos osoitteen muunnos epäonnistuu, tavu "
+"ohitetaan."
 
 msgid "Wrote %1 of %2 bytes; read-only or inaccessible bytes are skipped."
 msgstr ""
+"Kirjoitettuja tavuja: %1/%2. Jos tavu on kirjoitussuojattu tai siihen ei "
+"pääse käsiksi, se ohitetaan."
 
 msgid "Disassembly is not available in this build."
-msgstr ""
+msgstr "Konekoodin purku ei ole käytettävissä tässä koontiversiossa."
 
 msgid "Breakpoint %1 at %2."
-msgstr ""
+msgstr "Keskeytyskohta %1 (osoite %2)."
 
 msgid "set"
-msgstr ""
+msgstr "asetettiin"
 
 msgid "cleared"
-msgstr ""
+msgstr "poistettiin"
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "%n keskeytyskohta, lineaarinen osoite:"
+msgstr[1] "%n keskeytyskohtaa, lineaariset osoitteet:"
 
 msgid "Pause the processor before accessing I/O ports."
-msgstr ""
+msgstr "Pysäytä suoritin ennen I/O-porttien käyttöä."
 
 msgid "Unknown command or invalid arguments. Type help for syntax."
 msgstr ""
+"Tuntematon komento tai virheelliset argumentit. Saat käyttöohjeet "
+"kirjoittamalla help."
 
 msgid "Dump memory"
-msgstr ""
+msgstr "Tallenna muistin sisältö"
 
 msgid "Start (hex, register or seg:off):"
-msgstr ""
+msgstr "Alkuosoite (heksaluku, rekisteri tai segmentti:siirtymä):"
 
 msgid "Address space:"
-msgstr ""
+msgstr "Osoiteavaruus:"
 
 msgid "Fill byte for memory that cannot be read:"
-msgstr ""
+msgstr "Täyttötavu, jos muistia ei voi lukea:"
 
 msgid "File:"
-msgstr ""
+msgstr "Tiedosto:"
 
 msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessible bytes are not read; the fill byte is written in their place."
 msgstr ""
+"86Box lukee vain RAM-muistia ja muuta suoraan osoiteavaruuteen liitettyä "
+"muistia. Jos osoite puuttuu muistikartasta tai tavua ei voi lukea, sen "
+"tilalle kirjoitetaan täyttötavu."
 
 msgid "Binary files"
-msgstr ""
+msgstr "Binääritiedostot"
 
 msgid "The fill byte must be a hex number from 00 to FF."
-msgstr ""
+msgstr "Täyttötavun on oltava heksaluku väliltä 00–FF."
 
 msgid "Could not open %1 for writing."
-msgstr ""
+msgstr "Tiedostoa %1 ei voitu avata kirjoittamista varten."
 
 msgid "Dumping memory…"
-msgstr ""
+msgstr "Tallennetaan muistin sisältöä…"
 
 msgid "Could not write to %1."
-msgstr ""
+msgstr "Tiedostoon %1 ei voitu kirjoittaa."
 
 msgid "Dumped %1 bytes from %2 to %3 (%4 bytes could not be read and were filled)."
 msgstr ""
+"Tiedostoon %3 tallennettiin %1 tavun alue osoitteesta %2 alkaen. Lukematta "
+"jääneitä tavuja: %4 (korvattu täyttötavulla)."
 
 msgid "Enter hex bytes in pairs, e.g. \"8B 44 24 08\"."
-msgstr ""
+msgstr "Anna kukin tavu kahdella heksanumerolla, esimerkiksi ”8B 44 24 08”."
 
 msgid "\"%1\" is not made of hex bytes."
-msgstr ""
+msgstr "”%1” sisältää virheellisiä merkkejä. Käytä heksanumeroita 0–9 ja A–F."
 
 msgid "Enter a hex value from 0 to %1."
-msgstr ""
+msgstr "Anna heksaluku väliltä 0–%1."
 
 msgid "The value is too large for %1 bytes."
-msgstr ""
+msgstr "Arvo ei mahdu %1 tavuun."
 
 msgid "Enter something to search for."
-msgstr ""
+msgstr "Anna hakuehto."
 
 msgid "The range ends before it starts."
-msgstr ""
+msgstr "Hakualueen loppuosoite on pienempi kuin alkuosoite."
 
 msgid "Serial Plug and Play"
-msgstr ""
+msgstr "Sarjaportin Plug and Play"
 
 msgid "Standard 9600 bps modem (PNPC100)"
-msgstr ""
+msgstr "Tavallinen modeemi, 9 600 bit/s (PNPC100)"
 
 msgid "Standard 14400 bps modem (PNPC101)"
-msgstr ""
+msgstr "Tavallinen modeemi, 14 400 bit/s (PNPC101)"
 
 msgid "Standard 28800 bps modem (PNPC102)"
-msgstr ""
+msgstr "Tavallinen modeemi, 28 800 bit/s (PNPC102)"
 
 msgid "Standard modem (PNPC103)"
-msgstr ""
+msgstr "Tavallinen modeemi (PNPC103)"
 
 msgid "Enhanced 9600 bps modem (PNPC104)"
-msgstr ""
+msgstr "Laajennettu modeemi, 9 600 bit/s (PNPC104)"
 
 msgid "Enhanced 14400 bps modem (PNPC105)"
-msgstr ""
+msgstr "Laajennettu modeemi, 14 400 bit/s (PNPC105)"
 
 msgid "Enhanced 28800 bps modem (PNPC106)"
-msgstr ""
+msgstr "Laajennettu modeemi, 28 800 bit/s (PNPC106)"
 
 msgid "Enhanced modem (PNPC107)"
-msgstr ""
+msgstr "Laajennettu modeemi (PNPC107)"
 
 msgid "Telephone Tone Region"
-msgstr ""
+msgstr "Puhelinverkon merkkiäänet (alue)"
 
 msgid "Automatic (system language)"
-msgstr ""
+msgstr "Automaattinen (järjestelmän kielen mukaan)"
 
 msgid "Automatic (emulator language)"
-msgstr ""
+msgstr "Automaattinen (emulaattorin kielen mukaan)"
 
 msgid "North America"
-msgstr ""
+msgstr "Pohjois-Amerikka"
 
 msgid "United Kingdom"
-msgstr ""
+msgstr "Yhdistynyt kuningaskunta"
 
 msgid "Continental Europe"
-msgstr ""
+msgstr "Manner-Eurooppa"
 
 msgid "Italy"
-msgstr ""
+msgstr "Italia"
 
 msgid "Greece / former Yugoslavia"
-msgstr ""
+msgstr "Kreikka ja entinen Jugoslavia"
 
 msgid "Czech Republic / Slovakia"
-msgstr ""
+msgstr "Tšekki ja Slovakia"
 
 msgid "Nordic / Latin America"
-msgstr ""
+msgstr "Pohjoismaat ja Latinalainen Amerikka"
 
 msgid "France / francophone Africa"
-msgstr ""
+msgstr "Ranska ja ranskankielinen Afrikka"
 
 msgid "Russia / CIS"
-msgstr ""
+msgstr "Venäjä ja IVY-maat"
 
 msgid "China"
-msgstr ""
+msgstr "Kiina"
 
 msgid "Hong Kong"
-msgstr ""
+msgstr "Hongkong"
 
 msgid "Korea"
-msgstr ""
+msgstr "Korea"
 
 msgid "Australia / Southeast Asia"
-msgstr ""
+msgstr "Australia ja Kaakkois-Aasia"
 
 msgid "New Zealand / Pacific"
-msgstr ""
+msgstr "Uusi-Seelanti ja Tyynenmeren alue"
 
 msgid "Southern Africa / India"
-msgstr ""
+msgstr "Eteläinen Afrikka ja Intia"
 
 msgid "Japan"
-msgstr ""
+msgstr "Japani"
 
 msgid "Handshake Modem Standard"
-msgstr ""
+msgstr "Kättelyssä käytettävä modeemistandardi"
 
 msgid "Modem Standard"
-msgstr ""
+msgstr "Modeemistandardi"
 
 msgid "V.8bis negotiation"
-msgstr ""
+msgstr "V.8bis-neuvottelu"
 
 msgid "Automatic (from DTE speed)"
-msgstr ""
+msgstr "Automaattinen (päätelaitteen nopeuden mukaan)"
 
 msgid "Connection Type"
-msgstr ""
+msgstr "Yhteystyyppi"
 
 msgid "Username"
-msgstr ""
+msgstr "Käyttäjätunnus"
 
 msgid "Password"
-msgstr ""
+msgstr "Salasana"
 
 msgid "PPP Compression and Encryption"
-msgstr ""
+msgstr "PPP-yhteyden pakkaus ja salaus"
 
 msgid "Automatic"
-msgstr ""
+msgstr "Automaattinen"
 
 msgid "Require MPPE"
-msgstr ""
+msgstr "Vaadi MPPE-salaus"
 
 msgid "PPP Multilink Group (same on each link)"
-msgstr ""
+msgstr "PPP-monilinkkiryhmä (anna sama tunnus kaikille ryhmän yhteyksille)"
 
 msgid "PPP Primary DNS Server"
-msgstr ""
+msgstr "PPP-yhteyden ensisijainen DNS-palvelin"
 
 msgid "PPP Secondary DNS Server"
-msgstr ""
+msgstr "PPP-yhteyden toissijainen DNS-palvelin"
 
 msgid "CCP Directional Negotiation"
-msgstr ""
+msgstr "CCP-neuvottelun suunta"
 
 msgid "Bidirectional"
-msgstr ""
+msgstr "Molempiin suuntiin"
 
 msgid "Transmit-Only"
-msgstr ""
+msgstr "Vain lähetys"
 
 msgid "Receive-Only"
-msgstr ""
+msgstr "Vain vastaanotto"
 
 msgid "Asymmetric Preferred"
-msgstr ""
+msgstr "Yksi suunta riittää, ellei MPPE ole pakollinen"
 
 msgid "PPP Callback (Microsoft CBCP)"
-msgstr ""
+msgstr "PPP-takaisinsoitto (Microsoft CBCP)"
 
 msgid "Offered (caller may decline)"
-msgstr ""
+msgstr "Valinnainen (soittaja voi kieltäytyä)"
 
 msgid "Required (caller must accept)"
-msgstr ""
+msgstr "Pakollinen (soittajan on hyväksyttävä)"
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
-msgstr ""
+msgstr "PPP-yhteyden ylläpitoviestien väli (sekunteina, 0 = ei käytössä)"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
-msgstr ""
+msgstr "Ilmoita vastaanotetut DTMF-äänet emuloidulle tietokoneelle (<DLE>merkki)"
 
 msgid "Off (only with +VDR=1)"
-msgstr ""
+msgstr "Pois (ilmoita vain, jos +VDR=1)"
 
 msgid "Caller ID between emulator instances (enable on both)"
-msgstr ""
+msgstr "Soittajan tunnistus 86Box-istuntojen välillä (ota käyttöön molemmissa)"
 
 msgid "Caller ID sent when dialing (number,name)"
-msgstr ""
+msgstr "Soittajan tiedot lähtevissä puheluissa (numero,nimi)"
 
 msgid "Network to guest queue limit (back-pressure)"
-msgstr ""
+msgstr "Emuloidun tietokoneen vastaanottojonon enimmäispituus"
 
 msgid "Unlimited (legacy)"
-msgstr ""
+msgstr "Rajoittamaton (vanha toimintatapa)"
 
 msgid "250 ms of line time"
-msgstr ""
+msgstr "250 ms:n tiedonsiirtoa vastaava määrä"
 
 msgid "500 ms of line time"
-msgstr ""
+msgstr "500 ms:n tiedonsiirtoa vastaava määrä"
 
 msgid "1 s of line time"
-msgstr ""
+msgstr "1 s:n tiedonsiirtoa vastaava määrä"
 
 msgid "2 s of line time"
-msgstr ""
+msgstr "2 s:n tiedonsiirtoa vastaava määrä"
 
 msgid "TCP send timeout"
-msgstr ""
+msgstr "TCP-lähetyksen aikakatkaisu"
 
 msgid "Card:"
-msgstr ""
+msgstr "Kortti:"
 
 msgid "Hub 1:"
-msgstr ""
+msgstr "Keskitin 1:"
 
 msgid "Hub 2:"
-msgstr ""
+msgstr "Keskitin 2:"
 
 msgid "Mass storage:"
-msgstr ""
+msgstr "Massamuisti:"
 
 msgid "Its drives are hard disks, CD-ROM drives and other removable devices set up on their own pages, on bus SCSI, in the channels named \"USB Mass Storage\". Each drive is one logical unit, in channel order."
 msgstr ""
+"Määritä kiintolevyt, CD-ROM-asemat ja muut irrotettavat laitteet niiden "
+"omilla asetussivuilla. Valitse SCSI-väylä ja jokin ”USB Mass Storage” "
+"-kanavista. Asemat näkyvät erillisinä loogisina yksikköinä "
+"kanavajärjestyksessä."
 
 msgid "Hard disks…"
-msgstr ""
+msgstr "Kiintolevyt…"
 
 msgid "CD-ROM drives…"
-msgstr ""
+msgstr "CD-ROM-asemat…"
 
 msgid "Other removable devices…"
-msgstr ""
+msgstr "Muut irrotettavat laitteet…"
 
 msgid "4-port USB 1.1 hub"
-msgstr ""
+msgstr "4-porttinen USB 1.1 -keskitin"
 
 msgid "USB Mass Storage"
-msgstr ""
+msgstr "USB-massamuisti"
 
 msgid "USB Hub"
-msgstr ""
+msgstr "USB-keskitin"
 
 msgid "Mount folder as a temporary floppy"
-msgstr ""
+msgstr "Liitä kansio väliaikaiseksi levykkeeksi"
 
 msgid "The selected drive does not support folder mounting."
-msgstr ""
+msgstr "Valittu asema ei tue kansioiden liittämistä."
 
 msgid "The contents exceed the capacity of the configured floppy drive."
-msgstr ""
+msgstr "Koko sisältö ei mahdu valitun aseman levykkeelle."
 
 msgid "Mount folder as a temporary removable disk"
-msgstr ""
+msgstr "Liitä kansio väliaikaiseksi irrotettavaksi levyksi"
 
 msgid "Unable to mount folder or archive"
-msgstr ""
+msgstr "Kansiota tai arkistoa ei voitu liittää"
 
 msgid "The contents don't fit on any medium the drive takes, or a file is 4 GB or larger."
 msgstr ""
+"Kaikki tiedostot eivät mahdu levylle tai jokin niistä on vähintään 4 Gt:n "
+"kokoinen."
 
 msgid "There are too many files in the top folder for the root directory of the medium."
 msgstr ""
+"Ylimmässä kansiossa on enemmän tiedostoja kuin levyn juurihakemistoon mahtuu."
 
 msgid "The temporary image could not be written."
-msgstr ""
+msgstr "Väliaikaista levykuvaa ei voitu kirjoittaa."
 
 msgid "There is not enough memory to build the image."
-msgstr ""
+msgstr "Muisti ei riitä levykuvan luomiseen."
 
 msgid "The folder or archive could not be read."
-msgstr ""
+msgstr "Kansiota tai arkistoa ei voitu lukea."
 
 msgid "Archives"
-msgstr ""
+msgstr "Arkistot"
 
 msgid "Playlists"
-msgstr ""
+msgstr "Soittolistat"
 
 msgid "The playlist could not be read, or it lists no images."
-msgstr ""
+msgstr "Soittolistaa ei voitu lukea tai siinä ei ole levykuvia."
 
 msgid "New USB flash drive"
-msgstr ""
+msgstr "Uusi USB-muistitikku"
 
 msgid "&New USB flash drive…"
-msgstr ""
+msgstr "&Uusi USB-muistitikku…"
 
 msgid "unplugged"
-msgstr ""
+msgstr "irrotettu"
 
 msgid "&Unplug"
-msgstr ""
+msgstr "&Irrota"
 
 msgid "&Unplug %1"
-msgstr ""
+msgstr "&Irrota %1"
 
 msgid "Plug in %1 (%2)"
-msgstr ""
+msgstr "Liitä %1 (%2)"
 
 msgid "&Move %1 to"
-msgstr ""
+msgstr "&Siirrä %1 toiseen porttiin"
 
 msgid "Size:"
-msgstr ""
+msgstr "Koko:"
 
 msgid "Custom size:"
-msgstr ""
+msgstr "Mukautettu koko:"
 
 msgid "None (blank)"
-msgstr ""
+msgstr "Ei alustusta (tyhjä)"
 
 msgid "Format:"
-msgstr ""
+msgstr "Alustus:"
 
 msgid "Could not create %1."
-msgstr ""
+msgstr "Tiedostoa %1 ei voitu luoda."
 
 msgid "%1 already exists. Replace it?"
-msgstr ""
+msgstr "%1 on jo olemassa. Korvataanko se?"
 
 msgid "USB port %1 (%2)"
-msgstr ""
+msgstr "USB-portti %1 (%2)"
 
 msgid "USB port"
-msgstr ""
+msgstr "USB-portti"
 
 msgid "%1 (write-protected)"
-msgstr ""
+msgstr "%1 (kirjoitussuojattu)"
 
 msgid "USB flash drive"
-msgstr ""
+msgstr "USB-muistitikku"
 
 msgid "%1 is not a disk image."
-msgstr ""
+msgstr "%1 ei ole levykuva."
 
 msgid "Flash drive images"
-msgstr ""
+msgstr "USB-muistitikkujen levykuvat"
 
 msgid "PCI card"
-msgstr ""
+msgstr "PCI-kortti"
 
 msgid "hub"
-msgstr ""
+msgstr "keskitin"
 
 msgid "board"
-msgstr ""
+msgstr "emolevy"
 
 msgid "now in port %1"
-msgstr ""
+msgstr "nyt portissa %1"
 
 msgid "Accurate"
-msgstr ""
+msgstr "Tarkka"
 
 msgid "Accuracy"
-msgstr ""
+msgstr "Tarkkuus"
 
 msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
 msgstr ""
+"Käytä näitä asetuksia vain, jos ohjelma vaatii erittäin tarkkaa laitteiston "
+"emulointia. Asetukset voivat hidastaa emulointia huomattavasti."
 
 msgid "Track FPU instruction and data pointers"
-msgstr ""
+msgstr "Seuraa liukulukusuorittimen käsky- ja dataosoittimia"
 
 msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
 msgstr ""
+"Emuloi 8088-, 8086-, V20- ja V30-suorittimia 86Boxin vanhoilla ytimillä. Ne "
+"ovat nopeampia mutta epätarkempia kuin XTCE-ytimet, jotka jäljittelevät "
+"jokaista kellojaksoa."
 
 msgid "Use the legacy 8088/8086/V20/V30 cores"
-msgstr ""
+msgstr "Käytä vanhoja 8088-, 8086-, V20- ja V30-ytimiä"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr ""
+"Emuloidun ohjelmoitavan ajastimen (PIT) toimintatapa.\n"
+"Jotkin ohjelmat lukevat ajastimen laskureita tarkkaa ajoitusta varten.\n"
+"\n"
+"Automaattinen: Valitsee tietokoneelle suositellun tilan.\n"
+"Tarkka: Päivittää laskurit jokaisella kellojaksolla aidon piirin tavoin. "
+"Tämä on hitaampaa.\n"
+"Nopea: Päivittää laskurit vain tarvittaessa. Tarkasta ajoituksesta "
+"riippuvat ohjelmat eivät välttämättä toimi oikein."
 
 msgid "Translates guest code into host code in blocks instead of interpreting it one instruction at a time. Much faster, and required by the fastest processors."
 msgstr ""
+"Kääntää emuloitavan ohjelman käskyt lohkoittain isäntäkoneen konekoodiksi. "
+"Tämä on paljon nopeampaa kuin käskyjen tulkitseminen yksitellen. Nopeimpien "
+"suorittimien emulointi edellyttää tätä asetusta."
 
 msgid "Runs these processors on the faster interpreter used for the 486 instead of their own, more accurate one. Has no effect while the dynamic recompiler is on."
 msgstr ""
+"Emuloi näitä suorittimia 486-suorittimen tulkilla. Se on nopeampi mutta "
+"epätarkempi kuin suorittimien omat tulkit. Asetuksella ei ole vaikutusta, "
+"kun dynaaminen uudelleenkääntäjä on käytössä."
 
 msgid "Emulates the FPU's 80-bit arithmetic, rounding and exceptions exactly, instead of the faster but less precise 64-bit approximation."
 msgstr ""
+"Jäljittelee tarkasti liukulukusuorittimen 80-bittistä laskentaa, "
+"pyöristyksiä ja poikkeuksia. Laskenta on hitaampaa kuin 64-bittisillä "
+"likiarvoilla."
 
 msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTENV and FNSAVE, up to date in recompiled code. Some FPU exception handlers and diagnostics need them."
 msgstr ""
+"Pitää liukulukusuorittimen käsky- ja dataosoittimet ajan tasalla myös "
+"uudelleenkäännetyssä koodissa. FNSTENV- ja FNSAVE-käskyt tallentavat "
+"viimeisimmän käskyn ja operandin osoitteet. Jotkin liukulukupoikkeusten "
+"käsittelijät ja diagnostiikkaohjelmat tarvitsevat näitä tietoja."
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
 msgstr ""
+"Ottaa virheenjäljitysrekistereihin (DR0–DR7) asetetut keskeytyskohdat "
+"käyttöön 486-prosessorista alkaen. Asetusta tarvitsevat vain "
+"virheenjäljittimet ja muut näitä keskeytyskohtia käyttävät ohjelmat."
 
 msgid "Invalid disk image header or unsupported sector size."
-msgstr ""
+msgstr "Levykuvan otsake on virheellinen tai sektorikokoa ei tueta."
 
 msgid "&Use Host Floppy Drive"
-msgstr ""
+msgstr "Käytä i&säntäkoneen levykeasemaa"
 
 msgid "Drive not empty"
-msgstr ""
+msgstr "Asema ei ole tyhjä"
 
 msgid "The drive must be empty to add a blank disc."
-msgstr ""
+msgstr "Poista nykyinen levy asemasta, ennen kuin lisäät tyhjän levyn."
 
 msgid "Length (hex bytes, up to 4 GiB):"
-msgstr ""
+msgstr "Pituus tavuina (heksaluku, enintään 4 GiB):"
 
 msgid "The length must be a hex number from 1 to 100000000."
-msgstr ""
+msgstr "Pituuden on oltava heksaluku väliltä 1–100000000."
 
 msgid "Tape type:"
-msgstr ""
+msgstr "Nauhan tyyppi:"
 
 msgid "FFmpeg executable:"
-msgstr ""
+msgstr "FFmpeg-ohjelmatiedosto:"
 
 msgid "Leave blank to find FFmpeg on the system PATH."
 msgstr ""
+"Jos jätät kentän tyhjäksi, 86Box etsii FFmpegin järjestelmän hakupolusta "
+"(PATH)."
 
 msgid "Executables"
-msgstr ""
+msgstr "Ohjelmatiedostot"
 
 msgid "Host bridge"
-msgstr ""
+msgstr "Isäntäsilta"
 
 msgid "Second host bridge"
-msgstr ""
+msgstr "Toinen isäntäsilta"
 
 msgid "AGP bridge"
-msgstr ""
+msgstr "AGP-silta"
 
 msgid "ISA/LPC bridge"
-msgstr ""
+msgstr "ISA/LPC-silta"
 
 msgid "Power management"
-msgstr ""
+msgstr "Virranhallinta"
 
 msgid "USB controller"
-msgstr ""
+msgstr "USB-ohjain"
 
 msgid "HID version"
-msgstr ""
+msgstr "HID-versio"
 
 msgid "Keyboard type"
-msgstr ""
+msgstr "Näppäimistön tyyppi"
 
 msgid "AGP card"
-msgstr ""
+msgstr "AGP-kortti"
 
 msgid "Add-in card"
-msgstr ""
+msgstr "Laajennuskortti"
 
 msgid "Video card"
-msgstr ""
+msgstr "Näytönohjain"
 
 msgid "Hangul card"
-msgstr ""
+msgstr "Hangul-kortti"
 
 msgid "IDE card"
-msgstr ""
+msgstr "IDE-kortti"
 
 msgid "SCSI card"
-msgstr ""
+msgstr "SCSI-kortti"
 
 msgid "Sound card"
-msgstr ""
+msgstr "Äänikortti"
 
 msgid "Modem"
-msgstr ""
+msgstr "Modeemi"
 
 msgid "Network card"
-msgstr ""
+msgstr "Verkkokortti"
 
 msgid "Serial card"
-msgstr ""
+msgstr "Sarjaporttikortti"
 
 msgid "USB card"
-msgstr ""
+msgstr "USB-kortti"
 
 msgid "PCI bridge"
-msgstr ""
+msgstr "PCI-silta"
 
 msgid "Unknown"
-msgstr ""
+msgstr "Tuntematon"
 
 msgid "Select an image file."
-msgstr ""
+msgstr "Valitse kuvatiedosto."
 
 msgid "Image file was not found."
-msgstr ""
+msgstr "Kuvatiedostoa ei löytynyt."
 
 msgid "Cannot decode image: %1"
-msgstr ""
+msgstr "Kuvaa ei voitu purkaa: %1"
 
 msgid "FFmpeg executable was not found. Set its path in Preferences under Emulator."
 msgstr ""
+"FFmpegiä ei löytynyt. Anna ohjelmatiedoston polku sovellusasetusten "
+"Emulaattori-kohdassa."
 
 msgid "Enter a valid stream URL."
-msgstr ""
+msgstr "Anna kelvollinen suoratoisto-osoite."
 
 msgid "Video file was not found."
-msgstr ""
+msgstr "Videotiedostoa ei löytynyt."
 
 msgid "Unsupported video input mode."
-msgstr ""
+msgstr "Videotulon tilaa ei tueta."
 
 msgid "Port Forwarding…"
-msgstr ""
+msgstr "Porttiohjaukset…"
 
 msgid "SLiRP Port Forwarding (Adapter %1)"
-msgstr ""
+msgstr "SLiRP-porttiohjaukset (sovitin %1)"
 
 msgid "Protocol"
-msgstr ""
+msgstr "Protokolla"
 
 msgid "External port"
-msgstr ""
+msgstr "Ulkoinen portti"
 
 msgid "Internal port"
-msgstr ""
+msgstr "Sisäinen portti"
 
 msgid "Master"
-msgstr ""
+msgstr "Päävoimakkuus"
 
 msgid "&Continue"
-msgstr ""
+msgstr "&Jatka"
 
 msgid "Slang shaders"
-msgstr ""
+msgstr "Slang-varjostinohjelmat"
 
 msgid "Slang Error"
-msgstr ""
+msgstr "Slang-virhe"
 
 msgid "Vérité Debug"
-msgstr ""
+msgstr "Véritén virheenjäljitys"
 
 msgid "Dynarec Settings…"
-msgstr ""
+msgstr "Dynaamisen uudelleenkääntäjän asetukset…"
 
 msgid "Vérité Dynarec Settings"
-msgstr ""
+msgstr "Véritén dynaamisen uudelleenkääntäjän asetukset"
 
 msgid "Force interpreter"
-msgstr ""
+msgstr "Pakota tulkin käyttö"
 
 msgid "Direct block chaining"
-msgstr ""
+msgstr "Lohkojen suora ketjutus"
 
 msgid "Compile self-loops"
-msgstr ""
+msgstr "Käännä itseensä palaavat ohjelmalohkot"
 
 msgid "Optimize intermediate code"
-msgstr ""
+msgstr "Optimoi välikoodi"
 
 msgid "Maximum instructions per block"
-msgstr ""
+msgstr "Käskyjen enimmäismäärä lohkossa"
 
 msgid "Allow one depth step in multipass blending"
-msgstr ""
+msgstr "Salli yhden syvyysaskeleen ero monivaiheisessa värien yhdistämisessä"
 
 msgid "Clock Overrides…"
-msgstr ""
+msgstr "Mukautetut kellotaajuudet…"
 
 msgid "Vérité Clock Overrides"
-msgstr ""
+msgstr "Véritén mukautetut kellotaajuudet"
 
 msgid "Guest PLL"
-msgstr ""
+msgstr "Emuloidun tietokoneen PLL"
 
 msgid "RISC clock (SClk)"
-msgstr ""
+msgstr "RISC-suorittimen kellotaajuus (SClk)"
 
 msgid "Memory clock (MClk)"
-msgstr ""
+msgstr "Muistin kellotaajuus (MClk)"
 
 msgid "Native pixel clock (PClk)"
-msgstr ""
+msgstr "Natiivitilan pikselikellon taajuus (PClk)"
 
 msgid "Log Dynarec Statistics"
-msgstr ""
+msgstr "Kirjaa dynaamisen uudelleenkääntäjän tilastot lokiin"
 
 msgid "Disable APIC"
-msgstr ""
+msgstr "Poista APIC käytöstä"
 
 msgid "Base memory"
-msgstr ""
+msgstr "Perusmuisti"
 
 msgid "Clock 1"
-msgstr ""
+msgstr "Kello 1"
 
 msgid "Clock 2"
-msgstr ""
+msgstr "Kello 2"
 
 msgid "Chain address"
-msgstr ""
+msgstr "Osoite ketjussa"
 
 msgid "Unit 0"
-msgstr ""
+msgstr "Laite 0"
 
 msgid "Unit 1"
-msgstr ""
+msgstr "Laite 1"
 
 msgid "Unit 2"
-msgstr ""
+msgstr "Laite 2"
 
 msgid "Unit 3"
-msgstr ""
+msgstr "Laite 3"
 
 msgid "Power-off delay (ms)"
-msgstr ""
+msgstr "Virrankatkaisun viive (ms)"
 
 msgid "Raise system suspend NMI when enabled"
 msgstr ""
+"Lähetä lepotilan NMI-keskeytys virtaa katkaistaessa, jos keskeytys on "
+"sallittu"
 
 msgid "Plug and Play"
-msgstr ""
+msgstr "Plug and Play"
 
 msgid "ISA Plug and Play"
-msgstr ""
+msgstr "ISA Plug and Play"
 
 msgid "Default/legacy address"
-msgstr ""
+msgstr "Oletusosoite (kiinteä ilman PnP:tä)"
 
 msgid "Default/legacy IRQ"
-msgstr ""
+msgstr "Oletus-IRQ (kiinteä ilman PnP:tä)"
 
 msgid "IRQ (jumper)"
-msgstr ""
+msgstr "IRQ (jumpperi)"
 
 msgid "Address (jumper)"
-msgstr ""
+msgstr "Osoite (jumpperi)"
 
 msgid "DMA (jumper)"
-msgstr ""
+msgstr "DMA (jumpperi)"
 
 msgid "Chipset register address (JP3)"
-msgstr ""
+msgstr "Piirisarjan rekisterin osoite (JP3)"
 
 msgid "IDE channel (JP4)"
-msgstr ""
+msgstr "IDE-kanava (JP4)"
 
 msgid "Primary"
-msgstr ""
+msgstr "Ensisijainen"
 
 msgid "Secondary"
-msgstr ""
+msgstr "Toissijainen"
 
 msgid "Channel IRQ (JP15)"
-msgstr ""
+msgstr "Kanavan IRQ (JP15)"
 
 msgid "Enable secondary controller"
-msgstr ""
+msgstr "Ota toissijainen ohjain käyttöön"
 
 msgid "Secondary controller IRQ"
-msgstr ""
+msgstr "Toissijaisen ohjaimen IRQ"
 
 msgid "Secondary controller DMA"
-msgstr ""
+msgstr "Toissijaisen ohjaimen DMA-kanava"
 
 msgid "Floppy controller enabled (jumper)"
-msgstr ""
+msgstr "Levykeohjain käytössä (jumpperi)"
 
 msgid "DMA 2 (Fixed IRQ 6)"
-msgstr ""
+msgstr "DMA 2 (kiinteä IRQ 6)"
 
 msgid "1.2MB Spindle Speed"
-msgstr ""
+msgstr "1,2 Mt:n levykeaseman pyörimisnopeus"
 
 msgid "Single Speed"
-msgstr ""
+msgstr "Yksi nopeus"
 
 msgid "Dual Speed"
-msgstr ""
+msgstr "Kaksi nopeutta"
 
 msgid "Drive Position 0 Type"
-msgstr ""
+msgstr "Aseman 0 tyyppi"
 
 msgid "No Drive / Other (720KB, 8 inch)"
-msgstr ""
+msgstr "Ei asemaa tai muu asema (esim. 720 kt tai 8 tuumaa)"
 
 msgid "360KB or 1.2MB"
-msgstr ""
+msgstr "360 kt tai 1,2 Mt"
 
 msgid "Drive Position 1 Type"
-msgstr ""
+msgstr "Aseman 1 tyyppi"
 
 msgid "Drive Position 2 Type"
-msgstr ""
+msgstr "Aseman 2 tyyppi"
 
 msgid "Drive Position 3 Type"
-msgstr ""
+msgstr "Aseman 3 tyyppi"
 
 msgid "Zero wait state"
-msgstr ""
+msgstr "Ei odotustiloja"
 
 msgid "Write to the file immediately"
-msgstr ""
+msgstr "Kirjoita tiedostoon heti"
 
 msgid "Connection handshake sounds"
-msgstr ""
+msgstr "Modeemin kättelyäänet"
 
 msgid "Simple"
-msgstr ""
+msgstr "Yksinkertaiset"
 
 msgid "Full (answer tone, negotiation and training)"
-msgstr ""
+msgstr "Kaikki (vastausääni, neuvottelu ja linjan sovitus)"
 
 msgid "Fax and voice AT class support"
-msgstr ""
+msgstr "Faksi- ja puhetilojen AT-komentoluokat"
 
 msgid "Class 0"
-msgstr ""
+msgstr "Luokka 0"
 
 msgid "Class 1"
-msgstr ""
+msgstr "Luokka 1"
 
 msgid "Class 0 + Class 1"
-msgstr ""
+msgstr "Luokat 0 ja 1"
 
 msgid "Class 8 (voice)"
-msgstr ""
+msgstr "Luokka 8 (puhe)"
 
 msgid "Class 0 + Class 8"
-msgstr ""
+msgstr "Luokat 0 ja 8"
 
 msgid "Class 0 + Class 1 + Class 8"
-msgstr ""
+msgstr "Luokat 0, 1 ja 8"
 
 msgid "PPP authentication"
-msgstr ""
+msgstr "PPP-todennus"
 
 msgid "MPPE key strength policy"
-msgstr ""
+msgstr "MPPE-avaimen vahvuus"
 
 msgid "Required (strongest offered)"
-msgstr ""
+msgstr "Pakollinen (vahvin tarjottu)"
 
 msgid "40+56-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40 tai 56 bittiä (vähintään 40 bittiä)"
 
 msgid "40+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40 tai 128 bittiä (vähintään 40 bittiä)"
 
 msgid "56+128-Bit (require 56-Bit)"
-msgstr ""
+msgstr "56 tai 128 bittiä (vähintään 56 bittiä)"
 
 msgid "40+56+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40, 56 tai 128 bittiä (vähintään 40 bittiä)"
 
 msgid "PPP payload compression"
-msgstr ""
+msgstr "PPP-datan pakkaus"
 
 msgid "Prefer Stac LZS Extended to MPPC"
-msgstr ""
+msgstr "Ensisijaisesti Stac LZS Extended, sitten MPPC"
 
 msgid "Prefer MPPC to Stac LZS Extended"
-msgstr ""
+msgstr "Ensisijaisesti MPPC, sitten Stac LZS Extended"
 
 msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
-msgstr ""
+msgstr "Ensisijaisesti Predictor Type 1, sitten Stac LZS Extended tai MPPC"
 
 msgid "CCP negotiation mode"
-msgstr ""
+msgstr "CCP-neuvottelutila"
 
 msgid "Disabled (skip CCP phase entirely)"
-msgstr ""
+msgstr "Ei käytössä (ohita CCP-vaihe kokonaan)"
 
 msgid "Passive (respond to peer requests only)"
-msgstr ""
+msgstr "Passiivinen (vastaa vain vastapuolen pyyntöihin)"
 
 msgid "IPCP header compression"
-msgstr ""
+msgstr "TCP/IP-otsakkeiden pakkaus (IPCP)"
 
 msgid "Allow VJ TCP/IP header compression (slot IDs compression allowed)"
-msgstr ""
+msgstr "Salli TCP/IP-otsakkeiden VJ-pakkaus (myös yhteystunnukset saa pakata)"
 
 msgid "Require VJ TCP/IP header compression (compress slot IDs disabled)"
-msgstr ""
+msgstr "Vaadi TCP/IP-otsakkeiden VJ-pakkaus (yhteystunnuksia ei pakata)"
 
 msgid "MPPE key state mode"
-msgstr ""
+msgstr "MPPE-salauksen toimintatapa"
 
 msgid "Offer stateless"
-msgstr ""
+msgstr "Tarjoa tilatonta salausta"
 
 msgid "Offer stateful"
-msgstr ""
+msgstr "Tarjoa tilallista salausta"
 
 msgid "Require stateless"
-msgstr ""
+msgstr "Vaadi tilaton salaus"
 
 msgid "Require stateful"
-msgstr ""
+msgstr "Vaadi tilallinen salaus"
 
 msgid "Auto-negotiate (stateless preferred, stateful fallback)"
-msgstr ""
+msgstr "Automaattinen (ensisijaisesti tilaton, tarvittaessa tilallinen salaus)"
 
 msgid "Auto-negotiate (stateful preferred, stateless fallback)"
-msgstr ""
+msgstr "Automaattinen (ensisijaisesti tilallinen, tarvittaessa tilaton salaus)"
 
 msgid "MPPE specification format"
-msgstr ""
+msgstr "MPPE-määrityksen versio"
 
 msgid "Standard MS-MPPE (RFC 3078 / Type 18)"
-msgstr ""
+msgstr "Standardin mukainen MS-MPPE (RFC 3078, tyyppi 18)"
 
 msgid "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)"
-msgstr ""
+msgstr "Vanha MPPE-luonnos (vain 40 ja 128 bittiä, sallii vanhentuneen D-bitin)"
 
 msgid "LCP address/control field compression (ACFC)"
-msgstr ""
+msgstr "PPP-kehyksen osoite- ja ohjauskenttien pakkaus (LCP, ACFC)"
 
 msgid "Disabled (always send 2-byte header 0xFF03)"
-msgstr ""
+msgstr "Ei käytössä (lähetä aina kaksitavuinen otsake 0xFF03)"
 
 msgid "Offer ACFC"
-msgstr ""
+msgstr "Tarjoa ACFC-pakkausta"
 
 msgid "Require ACFC"
-msgstr ""
+msgstr "Vaadi ACFC-pakkaus"
 
 msgid "LCP protocol field compression (PFC)"
-msgstr ""
+msgstr "PPP-kehyksen protokollakentän pakkaus (LCP, PFC)"
 
 msgid "Disabled (always send 2-byte protocol ID)"
-msgstr ""
+msgstr "Ei käytössä (lähetä aina kaksitavuinen protokollatunnus)"
 
 msgid "Offer PFC (compress 0x0021 to 0x21)"
-msgstr ""
+msgstr "Tarjoa PFC-pakkausta (pakkaa 0x0021 muotoon 0x21)"
 
 msgid "Require PFC"
-msgstr ""
+msgstr "Vaadi PFC-pakkaus"
 
 msgid "IPCP DNS/WINS information delivery"
-msgstr ""
+msgstr "DNS- ja WINS-tietojen välitys IPCP:llä"
 
 msgid "Don't supply name servers"
-msgstr ""
+msgstr "Älä ilmoita nimipalvelimia"
 
 msgid "Offer primary/secondary DNS & WINS"
-msgstr ""
+msgstr "Tarjoa ensisijaiset ja toissijaiset DNS- ja WINS-palvelimet"
 
 msgid "Require client to accept primary/secondary DNS & WINS"
 msgstr ""
+"Vaadi asiakasta hyväksymään ensisijaiset ja toissijaiset DNS- ja "
+"WINS-palvelimet"
 
 msgid "PPP Numbered-Mode (RFC 1663 reliable link)"
-msgstr ""
+msgstr "PPP-kehysten numerointi (RFC 1663, luotettava yhteys)"
 
 msgid "Automatic (when the peer asks)"
-msgstr ""
+msgstr "Automaattinen (vastapuolen pyynnöstä)"
 
 msgid "Enabled (request and accept)"
-msgstr ""
+msgstr "Käytössä (pyydä ja hyväksy)"
 
 msgid "PPP Numbered-Mode window"
-msgstr ""
+msgstr "Numeroitujen PPP-kehysten ikkunan koko"
 
 msgid "1 frame (modulo 8)"
-msgstr ""
+msgstr "1 kehys (modulo 8)"
 
 msgid "3 frames (modulo 8)"
-msgstr ""
+msgstr "3 kehystä (modulo 8)"
 
 msgid "7 frames (modulo 8)"
-msgstr ""
+msgstr "7 kehystä (modulo 8)"
 
 msgid "PPP Self-Describing-Pad (RFC 1570)"
-msgstr ""
+msgstr "Pituutensa ilmoittava PPP-täyte (RFC 1570)"
 
 msgid "Pad when the peer asks"
-msgstr ""
+msgstr "Lisää täytettä vastapuolen pyynnöstä"
 
 msgid "Request and pad when asked"
-msgstr ""
+msgstr "Pyydä täytettä ja lisää sitä vastapuolen pyynnöstä"
 
 msgid "PPP Callback delay"
-msgstr ""
+msgstr "PPP-takaisinsoiton viive"
 
 msgid "2 seconds"
-msgstr ""
+msgstr "2 sekuntia"
 
 msgid "5 seconds"
-msgstr ""
+msgstr "5 sekuntia"
 
 msgid "PPP Link Quality Monitoring (RFC 1989)"
-msgstr ""
+msgstr "PPP-yhteyden laadun seuranta (RFC 1989)"
 
 msgid "Report when the peer asks"
-msgstr ""
+msgstr "Raportoi vastapuolen pyynnöstä"
 
 msgid "Request and report"
-msgstr ""
+msgstr "Pyydä raportteja ja raportoi"
 
 msgid "PPP FCS-Alternatives (32-bit FCS)"
-msgstr ""
+msgstr "PPP:n vaihtoehtoiset tarkistussummat (32-bittinen FCS)"
 
 msgid "Disabled (16-bit FCS)"
-msgstr ""
+msgstr "Ei käytössä (16-bittinen FCS)"
 
 msgid "Accept when the peer asks"
-msgstr ""
+msgstr "Hyväksy vastapuolen pyynnöstä"
 
 msgid "Offer 32-bit FCS"
-msgstr ""
+msgstr "Tarjoa 32-bittistä FCS-tarkistussummaa"
 
 msgid "PPP Compound-Frames (RFC 1570, receive)"
-msgstr ""
+msgstr "Yhdistettyjen PPP-kehysten vastaanotto (RFC 1570)"
 
 msgid "Accept (also enables Self-Describing-Pad)"
-msgstr ""
+msgstr "Hyväksy (ottaa käyttöön myös pituutensa ilmoittavan täytteen)"
 
 msgid "Raw SPP with handshaking"
-msgstr ""
+msgstr "Raaka SPP-siirto kättelyllä"
 
 msgid "Command set (DS1-1,2)"
-msgstr ""
+msgstr "Komentojoukko (DS1-1,2)"
 
 msgid "Data format (DS1-3)"
-msgstr ""
+msgstr "Tietomuoto (DS1-3)"
 
 msgid "Command set default"
-msgstr ""
+msgstr "Komentojoukon oletusasetus"
 
 msgid "Binary"
-msgstr ""
+msgstr "Binäärimuoto"
 
 msgid "Operation mode (DS1-4,5)"
-msgstr ""
+msgstr "Toimintatila (DS1-4,5)"
 
 msgid "Point"
-msgstr ""
+msgstr "Yksi piste painallusta kohti"
 
 msgid "Suppressed"
-msgstr ""
+msgstr "Vain muutokset"
 
 msgid "Switch stream"
-msgstr ""
+msgstr "Jatkuva lähetys painike painettuna"
 
 msgid "Stream"
-msgstr ""
+msgstr "Jatkuva lähetys"
 
 msgid "Remote request"
-msgstr ""
+msgstr "Lähetys vain pyynnöstä"
 
 msgid "Origin type (DS1-6)"
-msgstr ""
+msgstr "Koordinaattien ilmoitustapa (DS1-6)"
 
 msgid "Absolute"
-msgstr ""
+msgstr "Absoluuttinen"
 
 msgid "Relative"
-msgstr ""
+msgstr "Suhteellinen"
 
 msgid "Unit of measure (DS1-7)"
-msgstr ""
+msgstr "Mittayksikkö (DS1-7)"
 
 msgid "Inches"
-msgstr ""
+msgstr "Tuumat"
 
 msgid "Millimeters"
-msgstr ""
+msgstr "Millimetrit"
 
 msgid "Always transmit (DS1-8)"
-msgstr ""
+msgstr "Lähetä tietoja myös tunnistusalueen ulkopuolella (DS1-8)"
 
 msgid "Baud rate (DS2-1..3)"
-msgstr ""
+msgstr "Baudinopeus (DS2-1..3)"
 
 msgid "Parity (DS2-4,5)"
-msgstr ""
+msgstr "Pariteetti (DS2-4,5)"
 
 msgid "Odd"
-msgstr ""
+msgstr "Pariton"
 
 msgid "Even"
-msgstr ""
+msgstr "Parillinen"
 
 msgid "Stop bits (DS2-6)"
-msgstr ""
+msgstr "Pysäytysbitit (DS2-6)"
 
 msgid "DSR monitor (DS2-7)"
-msgstr ""
+msgstr "DSR-signaalin seuranta (DS2-7)"
 
 msgid "Data length (DS2-8)"
-msgstr ""
+msgstr "Databittien määrä (DS2-8)"
 
 msgid "7 bits"
-msgstr ""
+msgstr "7 bittiä"
 
 msgid "8 bits"
-msgstr ""
+msgstr "8 bittiä"
 
 msgid "Transfer rate (DS3-1..3)"
-msgstr ""
+msgstr "Pisteitä sekunnissa (DS3-1..3)"
 
 msgid "Maximum"
-msgstr ""
+msgstr "Enimmäisnopeus"
 
 msgid "Origin location (DS3-4)"
-msgstr ""
+msgstr "Koordinaatiston nollapiste (DS3-4)"
 
 msgid "Upper left"
-msgstr ""
+msgstr "Vasen yläkulma"
 
 msgid "Lower left"
-msgstr ""
+msgstr "Vasen alakulma"
 
 msgid "Data terminator (DS3-6,7)"
-msgstr ""
+msgstr "Rivinloppu (DS3-6,7)"
 
 msgid "Resolution (Bit Pad Two / MM)"
-msgstr ""
+msgstr "Tarkkuus (Bit Pad Two / MM)"
 
 msgid "Cursor output code (Bit Pad Two)"
-msgstr ""
+msgstr "Kiekon painikekoodi (Bit Pad Two)"
 
 msgid "Output A"
-msgstr ""
+msgstr "Koodi A"
 
 msgid "Output B"
-msgstr ""
+msgstr "Koodi B"
 
 msgid "JP1: Manufacturing mode"
-msgstr ""
+msgstr "JP1: tehdastila"
 
 msgid "JP2: Redirect console to COM2"
-msgstr ""
+msgstr "JP2: ohjaa konsoli COM2-porttiin"
 
 msgid "JP3: Enable flash write"
-msgstr ""
+msgstr "JP3: salli kirjoittaminen flash-muistiin"
 
 msgid "JP4: Reduced clock rate"
-msgstr ""
+msgstr "JP4: alennettu kellotaajuus"
 
 msgid "JP5: User jumper"
-msgstr ""
+msgstr "JP5: käyttäjän jumpperi"
 
 msgid "Initialize EISA configuration store"
-msgstr ""
+msgstr "Alusta EISA-asetusmuisti"
 
 msgid "External cache"
-msgstr ""
+msgstr "Ulkoinen välimuisti"
 
 msgid "Boot logo"
-msgstr ""
+msgstr "Käynnistyslogo"
 
 msgid "Logo 2"
-msgstr ""
+msgstr "Logo 2"
 
 msgid "Logo 3"
-msgstr ""
+msgstr "Logo 3"
 
 msgid "Memory card inserted"
-msgstr ""
+msgstr "Muistikortti paikallaan"
 
 msgid "Backlit LCD"
-msgstr ""
+msgstr "Taustavalaistu LCD-näyttö"
 
 msgid "Improved-contrast LCD"
-msgstr ""
+msgstr "LCD-näyttö (parannettu kontrasti)"
 
 msgid "IBM 5144 monochrome CRT"
-msgstr ""
+msgstr "IBM 5144 (yksivärinen kuvaputkinäyttö)"
 
 msgid "IBM 5145 color CRT"
-msgstr ""
+msgstr "IBM 5145 (värikuvaputkinäyttö)"
 
 msgid "TV connector 8285989 (composite)"
-msgstr ""
+msgstr "TV-liitin 8285989 (komposiitti)"
 
 msgid "Composite model"
-msgstr ""
+msgstr "Komposiittisignaalin malli"
 
 msgid "Old CGA"
-msgstr ""
+msgstr "Vanha CGA"
 
 msgid "New CGA"
-msgstr ""
+msgstr "Uusi CGA"
 
 msgid "Serial/parallel adapter"
-msgstr ""
+msgstr "Sarja- ja rinnakkaisporttikortti"
 
 msgid "Clock option"
-msgstr ""
+msgstr "Reaaliaikakello"
 
 msgid "Japanese (Font 16)"
-msgstr ""
+msgstr "Japani (fontti 16)"
 
 msgid "Japanese (Font 24)"
-msgstr ""
+msgstr "Japani (fontti 24)"
 
 msgid "Japanese (5250 Emulation)"
-msgstr ""
+msgstr "Japani (5250-emulointi)"
 
 msgid "Simplified Chinese (Font 24)"
-msgstr ""
+msgstr "Yksinkertaistettu kiina (fontti 24)"
 
 msgid "A (Font 16)"
-msgstr ""
+msgstr "A (fontti 16)"
 
 msgid "B (Font 24)"
-msgstr ""
+msgstr "B (fontti 24)"
 
 msgid "EISA slot"
-msgstr ""
+msgstr "EISA-korttipaikka"
 
 msgid "EISA configuration ID type"
-msgstr ""
+msgstr "EISA-kokoonpanotunnuksen tyyppi"
 
 msgid "Slot 1"
-msgstr ""
+msgstr "Korttipaikka 1"
 
 msgid "Slot 2"
-msgstr ""
+msgstr "Korttipaikka 2"
 
 msgid "Slot 3"
-msgstr ""
+msgstr "Korttipaikka 3"
 
 msgid "Slot 4"
-msgstr ""
+msgstr "Korttipaikka 4"
 
 msgid "Boot ROM"
-msgstr ""
+msgstr "Käynnistys-ROM"
 
 msgid "Memory Address"
-msgstr ""
+msgstr "Muistiosoite"
 
 msgid "Remote boot (SW6)"
-msgstr ""
+msgstr "Etäkäynnistys (SW6)"
 
 msgid "Remote boot timeout (SW7)"
-msgstr ""
+msgstr "Etäkäynnistyksen aikakatkaisu (SW7)"
 
 msgid "30 seconds"
-msgstr ""
+msgstr "30 sekuntia"
 
 msgid "150 seconds"
-msgstr ""
+msgstr "150 sekuntia"
 
 msgid "Boot ROM image"
-msgstr ""
+msgstr "Käynnistys-ROM-kuva"
 
 msgid "Duplex (EEPROM)"
-msgstr ""
+msgstr "Liikennöintitapa (EEPROM)"
 
 msgid "Half duplex"
-msgstr ""
+msgstr "Lähetys ja vastaanotto vuorotellen"
 
 msgid "Full duplex (10BASE-T)"
-msgstr ""
+msgstr "Lähetys ja vastaanotto yhtä aikaa (10BASE-T)"
 
 msgid "Full duplex (10BASE-T and AUI)"
-msgstr ""
+msgstr "Lähetys ja vastaanotto yhtä aikaa (10BASE-T ja AUI)"
 
 msgid "Enable SCSI BIOS"
-msgstr ""
+msgstr "Ota SCSI-BIOS käyttöön"
 
 msgid "Daughter card address"
-msgstr ""
+msgstr "Tytärkortin osoite"
 
 msgid "Daughter card IRQ"
-msgstr ""
+msgstr "Tytärkortin IRQ"
 
 msgid "Daughter card DMA"
-msgstr ""
+msgstr "Tytärkortin DMA-kanava"
 
 msgid "Enable IDE (secondary channel)"
-msgstr ""
+msgstr "Ota IDE käyttöön (toissijainen kanava)"
 
 msgid "Enable MPU-401"
-msgstr ""
+msgstr "Ota MPU-401 käyttöön"
 
 msgid "Chip revision"
-msgstr ""
+msgstr "Piirin versio"
 
 msgid "Pass MIDI to external output"
-msgstr ""
+msgstr "Ohjaa MIDI ulkoiseen lähtöön"
 
 msgid "Enable SCSI"
-msgstr ""
+msgstr "Ota SCSI käyttöön"
 
 msgid "Wave port"
-msgstr ""
+msgstr "Wave-portti"
 
 msgid "Mix rear channels into the stereo output"
-msgstr ""
+msgstr "Miksaa takakanavat stereolähtöön"
 
 msgid "Game port"
-msgstr ""
+msgstr "Peliportti"
 
 msgid "Write diagnostic log"
-msgstr ""
+msgstr "Kirjoita diagnostiikkaloki"
 
 msgid "Write register trace (Warning: Very large!)"
 msgstr ""
+"Kirjaa rekisterien käyttö lokiin (lokitiedostosta tulee erittäin suuri!)"
 
 msgid "16-bit recording daughter card"
-msgstr ""
+msgstr "Tytärkortti 16-bittiseen äänitykseen"
 
 msgid "IBM 5272 color"
-msgstr ""
+msgstr "IBM 5272 -värinäyttö"
 
 msgid "IBM 5151 monochrome"
-msgstr ""
+msgstr "IBM 5151 -yksivärinäyttö"
 
 msgid "Monochrome display type"
-msgstr ""
+msgstr "Yksivärinäytön tyyppi"
 
 msgid "White"
-msgstr ""
+msgstr "Valkoinen"
 
 msgid "All Points Addressable board"
-msgstr ""
+msgstr "All Points Addressable -kortti"
 
 msgid "Bus width"
-msgstr ""
+msgstr "Väylän leveys"
 
 msgid "Assigned by the BIOS"
-msgstr ""
+msgstr "BIOS määrittää"
 
 msgid "Coprocessor bus I/O width (JU1)"
-msgstr ""
+msgstr "Apusuorittimen I/O-väylän leveys (JU1)"
 
 msgid "8-bit (top pins closed - required for XT-class 8-bit slots)"
 msgstr ""
+"8-bittinen (ylänastat yhdistetty, pakollinen 8-bittisissä XT-korttipaikoissa)"
 
 msgid "GPU raster backend (uses 1 render thread)"
-msgstr ""
+msgstr "Rasterointi näytönohjaimella (käyttää yhtä renderöintisäiettä)"
 
 msgid "Off (CPU renderer)"
-msgstr ""
+msgstr "Pois (suoritin renderöi)"
 
 msgid "Video capture"
-msgstr ""
+msgstr "Videokaappaus"
 
 msgid "Direct V-Port input"
-msgstr ""
+msgstr "Suora V-Port-tulo"
 
 msgid "Memory option"
-msgstr ""
+msgstr "Lisämuisti"
 
 msgid "None (GB1024)"
-msgstr ""
+msgstr "Ei lisämuistia (GB1024)"
 
 msgid "Onboard LCD bus"
-msgstr ""
+msgstr "Emolevyn LCD-väylä"
 
 msgid "Wiring"
-msgstr ""
+msgstr "Kytkentä"
 
 msgid "4-bit"
-msgstr ""
+msgstr "4-bittinen"
 
 msgid "Columns"
-msgstr ""
+msgstr "Sarakkeita"
 
 msgid "Rows"
-msgstr ""
+msgstr "Rivejä"
 
 msgid "Blue"
-msgstr ""
+msgstr "Sininen"
 
 msgid "Dot spacing"
-msgstr ""
+msgstr "Pisteväli"
 
 msgid "Panel"
-msgstr ""
+msgstr "Paneeli"
 
 msgid "Dark background, bright text"
-msgstr ""
+msgstr "Tumma tausta, vaalea teksti"
 
 msgid "Bright background, dark text"
-msgstr ""
+msgstr "Vaalea tausta, tumma teksti"
 
 msgid "Power Graphic window"
-msgstr ""
+msgstr "Power Graphic -muisti-ikkuna"
 
 msgid "PCB revision"
-msgstr ""
+msgstr "Piirilevyn versio"
 
 msgid "Product ID low bits strap"
-msgstr ""
+msgstr "Tuotetunnuksen alimpien bittien kytkentä"
 
 msgid "Diagnostic log"
-msgstr ""
+msgstr "Diagnostiikkaloki"
 
 msgid "Summary"
-msgstr ""
+msgstr "Yhteenveto"
 
 msgid "Registers"
-msgstr ""
+msgstr "Rekisterit"
 
 msgid "Everything (slow)"
-msgstr ""
+msgstr "Kaikki (hidastaa emulointia)"
 
 msgid "Video BIOS"
-msgstr ""
+msgstr "Näytönohjaimen BIOS"
 
 msgid "Board"
-msgstr ""
+msgstr "Kortti"
 
 msgid "Chip"
-msgstr ""
+msgstr "Piiri"
 
 msgid "PCX2 REVISION register"
-msgstr ""
+msgstr "PCX2:n REVISION-rekisteri"
 
 msgid "PCI revision ID"
-msgstr ""
+msgstr "PCI-versiotunnus"
 
 msgid "Subsystem vendor ID"
-msgstr ""
+msgstr "Alijärjestelmän valmistajan tunnus"
 
 msgid "Subsystem ID"
-msgstr ""
+msgstr "Alijärjestelmän tunnus"
 
 msgid "Interrupt acknowledge"
-msgstr ""
+msgstr "Keskeytyksen kuittaus"
 
 msgid "Reading INTSTATUS clears it (measured)"
-msgstr ""
+msgstr "INTSTATUS-rekisterin luku kuittaa keskeytyksen (todettu mittaamalla)"
 
 msgid "Writing 1 to INTSTATUS"
 msgstr ""
+"Keskeytys kuitataan kirjoittamalla 1 sitä vastaavaan INTSTATUS-rekisterin "
+"bittiin"
 
 msgid "SOFTRESET clears it"
-msgstr ""
+msgstr "SOFTRESET kuittaa keskeytyksen"
 
 msgid "Render time (microseconds)"
-msgstr ""
+msgstr "Renderöintiaika (mikrosekunteina)"
 
 msgid "Debug: draw a marker tile at the frame origin"
-msgstr ""
+msgstr "Virheenjäljitys: piirrä värillinen neliö kuvan vasempaan yläkulmaan"
 
 msgid "Logging"
-msgstr ""
+msgstr "Lokikirjaus"
 
 msgid "Summary and speed every 100 frames"
-msgstr ""
+msgstr "Yhteenveto ja nopeus 100 kuvan välein"
 
 msgid "Every render and interrupt"
-msgstr ""
+msgstr "Jokainen renderöinti ja keskeytys"
 
 msgid "Every register access"
-msgstr ""
+msgstr "Kaikki rekisterien luku- ja kirjoituskerrat"
 
 msgid "Dump N frames to powervr_dumps"
-msgstr ""
+msgstr "Tallennettavien kuvien määrä (powervr_dumps)"
 
 msgid "Start dumping at frame"
-msgstr ""
+msgstr "Aloita tallennus kuvasta"
 
 msgid "S3 Scenic/MX2 MPEG decoder"
-msgstr ""
+msgstr "S3 Scenic/MX2 -MPEG-dekooderi"
 
 msgid "Scenic/MX2 video digitizer"
-msgstr ""
+msgstr "Scenic/MX2-videodigitoija"
 
 msgid "Direct LPB input"
-msgstr ""
+msgstr "Suora LPB-tulo"
 
 msgid "Video input digitizer"
-msgstr ""
+msgstr "Videotulon digitoija"
 
 msgid "Graphics Card"
-msgstr ""
+msgstr "Näytönohjain"
 
 msgid "Graphics Adapter"
-msgstr ""
+msgstr "Yksivärinäytön ohjain"
 
 msgid "Color Graphics Option"
-msgstr ""
+msgstr "Värinäytön ohjain"
 
 msgid "Video input decoder"
-msgstr ""
+msgstr "Videotulon dekooderi"
 
 msgid "Model shared VRAM timing"
-msgstr ""
+msgstr "Mallinna jaetun näyttömuistin ajoitukset"
 
 msgid "Model native RISC cache timing"
-msgstr ""
+msgstr "Mallinna RISC-suorittimen oman välimuistin ajoitukset"
 
 msgid "Keep DMA enabled across card soft reset"
-msgstr ""
+msgstr "Pidä DMA käytössä, kun kortti nollataan ohjelmallisesti"
 
 msgid "Allow packed RGB palette reads"
-msgstr ""
+msgstr "Salli RGB-paletin luku pakatussa muodossa"
 
 msgid "Enable VPX 3225D video pixel decoder"
-msgstr ""
+msgstr "Ota VPX 3225D -videodekooderi käyttöön"
 
 msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
 msgstr ""
+"16-bittinen (alanastat yhdistetty, vain 16-bittisiin AT-korttipaikkoihin)"
 
 msgid "A00 (Japanese)"
-msgstr ""
+msgstr "A00 (japanilainen)"
 
 msgid "A02 (European)"
-msgstr ""
+msgstr "A02 (eurooppalainen)"
 
 msgid "FM radio"
-msgstr ""
+msgstr "FM-radio"
 
 msgid "Odd raster brightness (200-line mode)"
-msgstr ""
+msgstr "Parittomien kuvarivien kirkkaus (200 rivin tila)"
 
 msgid "Linear interpolation (200-line graphics)"
-msgstr ""
+msgstr "Lineaarinen interpolointi (200 rivin grafiikkatila)"
 
 msgid "0% (black)"
-msgstr ""
+msgstr "0 % (musta)"
 
 msgid "Hardware Monitor"
-msgstr ""
+msgstr "Laitteiston valvonta"
 
 msgid "Generic"
-msgstr ""
+msgstr "Yleinen"
 
 msgid "RS-MIDI Sound Module"
-msgstr ""
+msgstr "RS-MIDI-äänimoduuli"
 
 msgid "Computer interface"
-msgstr ""
+msgstr "Tietokoneliitäntä"
 
 msgid "Any bit rate"
-msgstr ""
+msgstr "Mikä tahansa bittinopeus"
 
 msgid "PC-1 (31250 bps, NEC PC-9800)"
-msgstr ""
+msgstr "PC-1 (31 250 bit/s, NEC PC-9800)"
 
 msgid "PC-2 (38400 bps, IBM PC/AT)"
-msgstr ""
+msgstr "PC-2 (38 400 bit/s, IBM PC/AT)"
 
 msgid "NEC PC-9861K RS-232C Expansion Board"
-msgstr ""
+msgstr "NEC PC-9861K -sarjaporttikortti (RS-232C)"
 
 msgid "Channel 2 (COM2) interrupt"
-msgstr ""
+msgstr "Kanavan 2 (COM2) keskeytys"
 
 msgid "Channel 2 (COM2) bit rate (bps)"
-msgstr ""
+msgstr "Kanavan 2 (COM2) bittinopeus (bit/s)"
 
 msgid "Channel 3 (COM3) interrupt"
-msgstr ""
+msgstr "Kanavan 3 (COM3) keskeytys"
 
 msgid "Channel 3 (COM3) bit rate (bps)"
-msgstr ""
+msgstr "Kanavan 3 (COM3) bittinopeus (bit/s)"
 
 msgid "PC-98 Window Accelerator Board"
-msgstr ""
+msgstr "PC-98:n grafiikkakiihdytin"
 
 msgid "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
-msgstr ""
+msgstr "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
 
 msgid "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
 msgstr ""
+"[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
 
 msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
 msgstr ""
+"[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
-msgstr ""
+msgstr "B3:n näyttömuisti-ikkunan osoite (SW1-1, SW1-2)"
 
 msgid "TFTP folder:"
-msgstr ""
+msgstr "TFTP-kansio:"
 
 msgid "Boot file:"
-msgstr ""
+msgstr "Käynnistystiedosto:"
 
 msgid "Select TFTP folder"
-msgstr ""
+msgstr "Valitse TFTP-kansio"
 
 msgid "Select boot file"
-msgstr ""
+msgstr "Valitse käynnistystiedosto"
 
 msgid "Display output"
-msgstr ""
+msgstr "Näyttölähtö"
 
 msgid "VGA passthrough"
-msgstr ""
+msgstr "VGA-läpivienti"
 
 msgid "Separate monitor"
-msgstr ""
+msgstr "Erillinen näyttö"
 
 msgid "Send &underscore"
-msgstr ""
+msgstr "Lähetä alav&iiva"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr ""
+msgstr "Kirjoita alaviiva (Vaihto+RO)"
 
 msgid "%1x"
-msgstr ""
+msgstr "%1x"
 
 msgid "&Properties"
-msgstr ""
+msgstr "&Ominaisuudet"
 
 msgid "Data file: %1"
-msgstr ""
+msgstr "Datatiedosto: %1"
 
 msgid "Parent: %1"
-msgstr ""
+msgstr "Ylätason levykuva: %1"
 
 msgid "Host disk"
-msgstr ""
+msgstr "Isäntäkoneen levy"
 
 msgid "%1 RPM"
-msgstr ""
+msgstr "%1 RPM"
 
 msgid "File path: %1"
-msgstr ""
+msgstr "Tiedostopolku: %1"
 
 msgid "Model: %1"
-msgstr ""
+msgstr "Malli: %1"
 
 msgid "Speed: %1"
-msgstr ""
+msgstr "Nopeus: %1"
 
 msgid "Image format: %1"
-msgstr ""
+msgstr "Levykuvan muoto: %1"
 
 msgid "Media"
-msgstr ""
+msgstr "Tuetut levytyypit"
 
 msgid "unlimited read"
-msgstr ""
+msgstr "rajoittamaton lukunopeus"
 
 msgid "read"
-msgstr ""
+msgstr "luku"
 
 msgid "%1x read"
-msgstr ""
+msgstr "luku %1x"
 
 msgid "%1x write"
-msgstr ""
+msgstr "kirjoitus %1x"
 
 msgid "write"
-msgstr ""
+msgstr "kirjoitus"
 
 msgid "read/write"
-msgstr ""
+msgstr "luku ja kirjoitus"
 
 msgid "unlimited read/write"
-msgstr ""
+msgstr "rajoittamaton luku- ja kirjoitusnopeus"
 
 msgid "%1x read/write"
-msgstr ""
+msgstr "luku ja kirjoitus %1x"
 
 msgid "CD-ROM drive properties"
-msgstr ""
+msgstr "CD-ROM-aseman ominaisuudet"
 
 msgid "Floppy drive properties"
-msgstr ""
+msgstr "Levykeaseman ominaisuudet"
 
 msgid "Hard disk properties"
-msgstr ""
+msgstr "Kiintolevyn ominaisuudet"
 
 msgid "MD DATA drive properties"
-msgstr ""
+msgstr "MD DATA -aseman ominaisuudet"
 
 msgid "Magneto-optical drive properties"
-msgstr ""
+msgstr "Magneettisoptisen aseman ominaisuudet"
 
 msgid "Removable disk drive properties"
-msgstr ""
+msgstr "Irrotettavan levyaseman ominaisuudet"
 
 msgid "Tape drive properties"
-msgstr ""
+msgstr "Nauha-aseman ominaisuudet"
 
 msgid "FDC %1"
-msgstr ""
+msgstr "Levykeohjain %1"
 
 msgid "Add a new CD-ROM drive"
-msgstr ""
+msgstr "Lisää uusi CD-ROM-asema"
 
 msgid "Add a new MD DATA drive"
-msgstr ""
+msgstr "Lisää uusi MD DATA -asema"
 
 msgid "Add a new floppy drive"
-msgstr ""
+msgstr "Lisää uusi levykeasema"
 
 msgid "Add a new magneto-optical drive"
-msgstr ""
+msgstr "Lisää uusi magneettisoptinen asema"
 
 msgid "Add a new removable disk drive"
-msgstr ""
+msgstr "Lisää uusi irrotettava levyasema"
 
 msgid "Add a new tape drive"
-msgstr ""
+msgstr "Lisää uusi nauha-asema"
 
 msgid "No drives"
-msgstr ""
+msgstr "Ei asemia"
 
 msgid "No free channels"
-msgstr ""
+msgstr "Ei vapaita kanavia"
 
 msgid "Parallel port"
-msgstr ""
+msgstr "Rinnakkaisportti"
 
 msgid "Mitsumi interface (hosted)"
-msgstr ""
+msgstr "Mitsumi-liitäntä (toisen laitteen kautta)"
 
 msgid "Mitsumi interface (Tandy VIS)"
-msgstr ""
+msgstr "Mitsumi-liitäntä (Tandy VIS)"
 
 msgid "SONY CDU31A interface"
-msgstr ""
+msgstr "SONY CDU31A -liitäntä"
 
 msgid "SONY/Creative interface"
-msgstr ""
+msgstr "SONY/Creative-liitäntä"
 
 msgid "TEAC CD-55A interface (8-bit)"
-msgstr ""
+msgstr "TEAC CD-55A -liitäntä (8-bittinen)"
 
 msgid "TEAC CD-55A interface (16-bit)"
-msgstr ""
+msgstr "TEAC CD-55A -liitäntä (16-bittinen)"
 
 msgid "Packet RAM"
-msgstr ""
+msgstr "Pakettipuskurin koko"
 
 msgid "When \"None\" is selected, the network card will not be used."
-msgstr ""
+msgstr "Valinta ”Ei mikään” poistaa verkkokortin käytöstä."
 
 msgid "ECC"
-msgstr ""
+msgstr "ECC"
 
 msgid "Correctable error rate:"
-msgstr ""
+msgstr "Korjattavissa olevia virheitä:"
 
 msgid " per hour"
-msgstr ""
+msgstr " tunnissa"
 
 msgid "Reported by the chipset; memory contents are not changed."
-msgstr ""
+msgstr "Piirisarja ilmoittaa virheistä, mutta muistin sisältö ei muutu."
 
 msgid "Software &keyboard"
-msgstr ""
+msgstr "&Näyttönäppäimistö"
 
 msgid "Software Keyboard"
-msgstr ""
+msgstr "Näyttönäppäimistö"
 
 msgid "Layout:"
-msgstr ""
+msgstr "Näppäinasettelu:"
 
 msgid "Auto (match machine)"
-msgstr ""
+msgstr "Automaattinen (tietokoneen mukaan)"
 
 msgid "Release All"
-msgstr ""
+msgstr "Vapauta kaikki"
 
 msgid "Hold \"%1\" down"
-msgstr ""
+msgstr "Pidä ”%1” painettuna"
 
 msgid "&Layout"
-msgstr ""
+msgstr "&Näppäinasettelu"
 
 msgid "&Release all held keys"
-msgstr ""
+msgstr "&Vapauta kaikki pohjassa olevat näppäimet"
 
 msgid "PC-9801 (Classic / Katakana)"
-msgstr ""
+msgstr "PC-9801 (perinteinen, katakana)"
 
 msgid "PC-9801-119 (Extended / Hiragana)"
-msgstr ""
+msgstr "PC-9801-119 (laajennettu, hiragana)"
 
 msgid "Plug and Play (SW1)"
-msgstr ""
+msgstr "Plug and Play (SW1)"
 
 msgid "Machine group (SW2/SW3/SW11)"
-msgstr ""
+msgstr "Koneryhmä (SW2/SW3/SW11)"
 
 msgid "Group 1 (built-in FM and WSS)"
-msgstr ""
+msgstr "Ryhmä 1 (sisäänrakennettu FM- ja WSS-ääni)"
 
 msgid "Group 3 (built-in WSS)"
-msgstr ""
+msgstr "Ryhmä 3 (sisäänrakennettu WSS-ääni)"
 
 msgid "Groups 2/4/5 (use all board functions)"
-msgstr ""
+msgstr "Ryhmät 2, 4 ja 5 (kaikki kortin toiminnot käytössä)"
 
 msgid "PnP DMA channels (SW7)"
-msgstr ""
+msgstr "PnP:n DMA-kanavat (SW7)"
 
 msgid "One channel"
-msgstr ""
+msgstr "Yksi kanava"
 
 msgid "Two channels"
-msgstr ""
+msgstr "Kaksi kanavaa"
 
 msgid "FM interrupt (SW5/SW6)"
-msgstr ""
+msgstr "FM-keskeytys (SW5/SW6)"
 
 msgid "PCM interrupt (SW8/SW9)"
-msgstr ""
+msgstr "PCM-keskeytys (SW8/SW9)"
 
 msgid "Enable MIDI interrupt (SW10 off)"
-msgstr ""
+msgstr "Ota MIDI-keskeytys käyttöön (SW10 pois päältä)"
 
 msgid "Joystick port at 1480h"
-msgstr ""
+msgstr "Peliportti osoitteessa 1480h"
 
 msgid "Sound BIOS at CC000H (SW4 off)"
-msgstr ""
+msgstr "Äänikortin BIOS osoitteessa CC000H (SW4 pois päältä)"
 
 msgid "PnP assigned"
-msgstr ""
+msgstr "PnP määrittää"
 
 msgid "Not applicable (PnP off)"
-msgstr ""
+msgstr "Ei käytettävissä (PnP pois käytöstä)"
 
 msgid "Not applicable (machine group)"
-msgstr ""
+msgstr "Ei käytettävissä tässä koneryhmässä"
 
 msgid "Sparse"
-msgstr ""
+msgstr "Tarpeen mukaan"
 
 msgid "Preallocated"
-msgstr ""
+msgstr "Etukäteen"
 
 msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
 msgstr ""
+"Levykuva luodaan heti. Se vie levytilaa vasta, kun siihen kirjoitetaan "
+"tietoja. Tiedostojärjestelmän on voitava jättää tiedoston tyhjät alueet "
+"varaamatta."
 
 msgid "Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."
 msgstr ""
+"Levykuvan tarvitsema tila varataan heti kirjoittamatta levylle tietoja. Jos "
+"tiedostojärjestelmä ei tue tätä, levykuva täytetään nollilla."
 
 msgid "Write the whole image with zeros."
-msgstr ""
+msgstr "Koko levykuva täytetään nollilla."
 
 msgid "Parent image not found"
-msgstr ""
+msgstr "Ylätason levykuvaa ei löytynyt"
 
 msgid "Select the parent image"
-msgstr ""
+msgstr "Valitse ylätason levykuva"
 
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
 msgstr ""
+"QCOW2-levykuvan ylätason levykuvaa ei löytynyt:\n"
+"%1\n"
+"\n"
+"Haluatko etsiä sen?"
 
 msgid "Could not change the parent image."
-msgstr ""
+msgstr "Ylätason levykuvaa ei voitu vaihtaa."
 
 msgid "QCOW2, VHD and raw images"
-msgstr ""
+msgstr "QCOW2- ja VHD-levykuvat sekä raa'at levykuvat"
 
 msgid "Unsupported parent image"
-msgstr ""
+msgstr "Ylätason levykuvan muotoa ei tueta"
 
 msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
 msgstr ""
+"Differentiaalinen QCOW2-levykuva tarvitsee ylätason levykuvan. Tuetut "
+"muodot ovat QCOW2, VHD ja raaka levykuva."
 
 msgid "Failed to read the parent image."
-msgstr ""
+msgstr "Ylätason levykuvaa ei voitu lukea."
 
 msgid "The parent image of this disk image cannot be read."
-msgstr ""
+msgstr "Ylätason levykuvaa ei voi lukea."
 
 msgid "SB IRQ"
-msgstr ""
+msgstr "SB-keskeytyspyyntö"
 
 msgid "SCSI address"
-msgstr ""
+msgstr "SCSI-osoite"
 
 msgid "SCSI IRQ"
-msgstr ""
+msgstr "SCSI-keskeytyspyyntö"
