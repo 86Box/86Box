@@ -577,6 +577,13 @@ static int prefetch_bytes = 0;
   - Data reads and writes use the same bus, so they queue behind code reads.
   - Execution is overlapped with the fetch: an instruction completes when its
     last byte has arrived, or when it has executed, whichever is later.
+  With the L2 off (memory timings in force), measured on a 380XD (Tillamook
+  233, 430TX with CC 82h, as during its POST timer test):
+  - An 8-byte code read costs one memory read, not 1.5.
+  - Data reads cost one memory read as well, but every switch between code and
+    data accesses costs one more memory read on the access after the switch
+    (probably a DRAM page change; the probe could not tell). With the L2 on
+    there is no such cost.
   Times here are in CPU cycles on a private clock that advances with `cycles`. */
 static int64_t pf_clk       = 0;  /* private clock */
 static int     pf_last      = 0;  /* `cycles` at the previous call */
@@ -586,16 +593,21 @@ static int64_t pf_arrive[2] = { 0, 0 }; /* arrival of the two 8-byte chunks of p
 static uint32_t pf_block    = 0;  /* 16-byte block last requested */
 static uint32_t pf_next     = 0;  /* address of the next instruction if sequential */
 static int      pf_valid    = 0;  /* pf_block/pf_next describe the current stream */
+static int      pf_data     = 0;  /* the last bus access was a data access */
 
 static void
 prefetch_run_uncached(int instr_cycles, int len, int reads, int reads_l, int writes, int writes_l)
 {
     /* From the read/write times in force, memory or L2 (cpu_update_waitstates()).
        Measured on a 380D with its L2 on (cpu_cycles_read 7): code read about 11,
-       data read about 9, data write about 7.5 CPU cycles. */
-    int      r      = (cpu_cycles_read * 3 + 1) / 2; /* 8-byte code read */
-    int      rd     = (cpu_cycles_read * 4) / 3;     /* data read */
-    int      wr     = cpu_cycles_write;              /* data write */
+       data read about 9, data write about 7.5 CPU cycles. Measured on a 380XD
+       with its L2 off (cpu_cycles_read 21): code read about 21.4, data read
+       21.4, and about 21 more after each switch between code and data. */
+    int      l2     = cpu_cache_ext_enabled;
+    int      r      = l2 ? ((cpu_cycles_read * 3 + 1) / 2) : cpu_cycles_read; /* 8-byte code read */
+    int      rd     = l2 ? ((cpu_cycles_read * 4) / 3) : cpu_cycles_read;     /* data read */
+    int      wr     = cpu_cycles_write;                                       /* data write */
+    int      sw     = l2 ? 0 : cpu_cycles_read;                               /* code <-> data switch */
     int      data   = reads + reads_l + writes + writes_l;
     uint32_t start  = cs + cpu_state.oldpc;
     uint32_t last   = start + len - 1;
@@ -614,6 +626,9 @@ prefetch_run_uncached(int instr_cycles, int len, int reads, int reads_l, int wri
         int      c0  = (start >> 3) & 1;
 
         req = (pf_bus_idle > pf_prev_done) ? pf_bus_idle : pf_prev_done;
+        if (pf_data)
+            req += sw;
+        pf_data      = 0;
         pf_arrive[0] = pf_arrive[1] = 0;
         for (int c = c0; c < 2; c++) {
             req += r;
@@ -627,6 +642,9 @@ prefetch_run_uncached(int instr_cycles, int len, int reads, int reads_l, int wri
     /* Bytes beyond the requested block: request whole blocks as they are reached */
     while ((last & ~0xfU) != pf_block && ((last & ~0xfU) - pf_block) < 0x80000000U) {
         req = (pf_bus_idle > pf_prev_done) ? pf_bus_idle : pf_prev_done;
+        if (pf_data)
+            req += sw;
+        pf_data = 0;
         for (int c = 0; c < 2; c++) {
             req += r;
             pf_arrive[c] = req;
@@ -642,6 +660,9 @@ prefetch_run_uncached(int instr_cycles, int len, int reads, int reads_l, int wri
     /* Data accesses queue behind whatever the bus is doing */
     if (data) {
         int64_t d = ((t0 > pf_bus_idle) ? t0 : pf_bus_idle) + (int64_t) (reads + reads_l) * rd + (int64_t) (writes + writes_l) * wr;
+        if (!pf_data)
+            d += sw;
+        pf_data     = 1;
         pf_bus_idle = d;
         if (d > ready)
             ready = d;
