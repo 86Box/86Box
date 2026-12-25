@@ -53,6 +53,7 @@ uint16_t       reg_dead_list;
 ir_reg_t       invalid_ir_reg;
 uint8_t        codegen_fpu_tag_valid;
 uint8_t        codegen_fpu_tag_empty;
+uint8_t        codegen_fpu_tag_no_i64;
 
 int
 reg_is_native_size(ir_reg_t ir_reg)

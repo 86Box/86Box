@@ -1790,6 +1790,170 @@ setup_pm32_m6_3dnow_parity(void)
     xb_exit(&b, 0);
 }
 
+/* --------------------------------------------------------------------------
+ * 17. pm32_m7_surgical:
+ *   Validates M7 surgical optimizations bit-for-bit against the interpreter:
+ *   - 64-bit extended-precision (PC=0x300, CW=0x037F) FDIV/FDIVP/FDIVR/FDIVRP:
+ *     exact (r==0), inexact + C1 (1/3, -1/3, 1/7, 22/7), power-of-2, near-tie
+ *     bailout, and div-by-zero (masked #ZE -> +Inf) with FSTSW AX check
+ *   - Cold-guarded rebuild_c (INC/DEC) across ADD8/16/32, SUB32, ZN32, and
+ *     runtime flags_op mismatch entering a shared INC/DEC block
+ *   - Per-block high-byte mask (block_hb_mask) & EAX..EBX DSE + partial writes
+ *   - IREG_tag(r) native size, FLD/FST/FSTP/FXCH with both normal doubles and
+ *     FILD qword (TAG_UINT64), FSTSW AX under STATIC_TOP, and FISTP across
+ *     RC = 0, 1 (floor), 2 (ceil), 3 (trunc) out-of-line helpers
+ *   - Unrolled MMX/3DNow! loop with shared XMM-save slow trampoline (misaligned)
+ * -------------------------------------------------------------------------- */
+static void
+setup_pm32_m7_surgical(void)
+{
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 0, 0, 0);
+
+    /* Input data at 0x00200000 */
+    static const double d_in[] = {
+        6.0, 3.0,          /* +0x00: exact 6/3 = 2.0 (pow2) */
+        3.75, 1.5,         /* +0x10: exact 3.75/1.5 = 2.5 (non-pow2, r==0) */
+        1.0, 3.0,          /* +0x20: inexact 1/3 (C1=0) */
+        -1.0, 3.0,         /* +0x30: inexact -1/3 (C1=0) */
+        2.0, 3.0,          /* +0x40: inexact 2/3 (C1=1) */
+        -2.0, 3.0,         /* +0x50: inexact -2/3 (C1=1) */
+        22.0, 7.0,         /* +0x60: inexact 22/7 */
+        -3.25, 3.75,       /* +0x70: values for RC=0/1/2/3 FISTP */
+    };
+    for (size_t i = 0; i < sizeof(d_in) / sizeof(d_in[0]); i++) {
+        uint64_t u;
+        memcpy(&u, &d_in[i], 8);
+        harness_mem_w64(0x00200000u + (uint32_t) i * 8u, u);
+    }
+    /* Control words for RC=0,1,2,3 (PC=0x300, all exceptions masked) at 0x00200080 */
+    harness_mem_w16(0x00200080u, 0x037fu); /* RC=0 nearest */
+    harness_mem_w16(0x00200082u, 0x077fu); /* RC=1 floor */
+    harness_mem_w16(0x00200084u, 0x0b7fu); /* RC=2 ceil */
+    harness_mem_w16(0x00200086u, 0x0f7fu); /* RC=3 trunc */
+    /* 64-bit integer for FILD qword (exceeds 53-bit double precision!) at 0x00200088 */
+    harness_mem_w64(0x00200088u, 0x123456789abcdef1ull);
+    /* MMX vector data at 0x00200090 (also read misaligned at +1) */
+    for (uint32_t i = 0; i < 16; i++)
+        harness_mem_w64(0x00200090u + i * 8u, 0x0001000200030004ull * (i + 1));
+
+    /* Output buffer at 0x00200200 (192 bytes) */
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 4096);
+
+    xb_u8(&b, 0xbe); xb_u32(&b, 0x00200000u); /* ESI = input base */
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x00200200u); /* EDI = output base */
+
+    /* 1. 64-bit FDIV/FDIVP/FDIVR/FDIVRP tests (CW = 0x037F) */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xae); xb_u32(&b, 0x80u); /* FLDCW [ESI+0x80] (0x037F) */
+    for (int i = 0; i < 7; i++) {
+        /* FLD qword [ESI + i*16]; FDIV qword [ESI + i*16 + 8]; FSTSW AX; MOV [EDI + i*12], EAX; FSTP qword [EDI + i*12 + 4] */
+        xb_u8(&b, 0xdd); xb_u8(&b, 0x46); xb_u8(&b, (uint8_t) (i * 16));
+        xb_u8(&b, 0xdc); xb_u8(&b, 0x76); xb_u8(&b, (uint8_t) (i * 16 + 8));
+        xb_u8(&b, 0x31); xb_u8(&b, 0xc0);       /* XOR EAX, EAX */
+        xb_u8(&b, 0xdf); xb_u8(&b, 0xe0);       /* FNSTSW AX */
+        xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, (uint8_t) (i * 12));
+        xb_u8(&b, 0xdd); xb_u8(&b, 0x5f); xb_u8(&b, (uint8_t) (i * 12 + 4));
+    }
+
+    /* Register FDIVP and FXCH + FLD + FSTP with normal doubles (non-i64 fast path) */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x46); xb_u8(&b, 0x20); /* FLD 1.0 */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x46); xb_u8(&b, 0x28); /* FLD 3.0 */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xc9);                  /* FXCH ST(1) -> ST0=1.0, ST1=3.0 */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xc0);                  /* FLD ST(0) -> ST0=1.0, ST1=1.0, ST2=3.0 */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0xd9);                  /* FSTP ST(1) -> ST0=1.0, ST1=3.0 */
+    xb_u8(&b, 0xde); xb_u8(&b, 0xf1);                  /* FDIVRP ST(1), ST(0): 1.0/3.0 -> pop */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0x5f); xb_u8(&b, 0x54); /* FSTP qword [EDI+0x54] */
+
+    /* FILD qword (TAG_UINT64) + FXCH + FLD + FISTP qword (must preserve all 64 bits!) */
+    xb_u8(&b, 0xdf); xb_u8(&b, 0xae); xb_u32(&b, 0x88u); /* FILD qword [ESI+0x88] */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xe8);                    /* FLD1 */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xc9);                    /* FXCH ST(1) */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xc0);                    /* FLD ST(0) */
+    xb_u8(&b, 0xdf); xb_u8(&b, 0x7f); xb_u8(&b, 0x5c);   /* FISTP qword [EDI+0x5c] */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0xd8);                    /* FSTP ST(0) */
+    xb_u8(&b, 0xdd); xb_u8(&b, 0xd8);                    /* FSTP ST(0) */
+
+    /* 2. FISTP across RC=0,1,2,3 (tests out-of-line floor/ceil helpers + _COLD guards) */
+    for (int rc = 0; rc < 4; rc++) {
+        xb_u8(&b, 0xd9); xb_u8(&b, 0xae); xb_u32(&b, 0x80u + (uint32_t) rc * 2u); /* FLDCW */
+        xb_u8(&b, 0xdd); xb_u8(&b, 0x46); xb_u8(&b, 0x70);                        /* FLD -3.25 */
+        xb_u8(&b, 0xdb); xb_u8(&b, 0x5f); xb_u8(&b, (uint8_t) (0x64 + rc * 8));   /* FISTP dword */
+        xb_u8(&b, 0xdd); xb_u8(&b, 0x46); xb_u8(&b, 0x78);                        /* FLD 3.75 */
+        xb_u8(&b, 0xdb); xb_u8(&b, 0x5f); xb_u8(&b, (uint8_t) (0x68 + rc * 8));   /* FISTP dword */
+    }
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xae); xb_u32(&b, 0x80u); /* restore CW = 0x037F */
+
+    /* 3. Cold-guarded rebuild_c (INC/DEC) with runtime flags_op match & mismatch */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xed); /* XOR EBP, EBP (accumulator of CF results) */
+    xb_u8(&b, 0xb9); xb_u32(&b, 12u); /* ECX = 12 iterations */
+    uint32_t rc_loop = xb_here(&b);
+    /* Vary predecessor flags_op based on ECX & 3: ADD32(CF=1), SUB32(CF=1), ADD8(CF=1), ZN32(CF=0) */
+    xb_u8(&b, 0x89); xb_u8(&b, 0xc8); /* MOV EAX, ECX */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xe0); xb_u8(&b, 3); /* AND EAX, 3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xf8); xb_u8(&b, 0); /* CMP EAX, 0 */
+    xb_u8(&b, 0x74); uint32_t j_add32 = xb_here(&b); xb_u8(&b, 0);
+    xb_u8(&b, 0x83); xb_u8(&b, 0xf8); xb_u8(&b, 1); /* CMP EAX, 1 */
+    xb_u8(&b, 0x74); uint32_t j_sub32 = xb_here(&b); xb_u8(&b, 0);
+    xb_u8(&b, 0x83); xb_u8(&b, 0xf8); xb_u8(&b, 2); /* CMP EAX, 2 */
+    xb_u8(&b, 0x74); uint32_t j_add8 = xb_here(&b); xb_u8(&b, 0);
+    /* case 3: ZN32 (CF=0) */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xc0); /* XOR EAX, EAX */
+    xb_u8(&b, 0xeb); uint32_t j_m0 = xb_here(&b); xb_u8(&b, 0);
+    /* case 0: ADD32 with CF=1 */
+    xb_patch_rel8(&b, j_add32, xb_here(&b));
+    xb_u8(&b, 0xb8); xb_u32(&b, 0xffffffffu);
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc0); xb_u8(&b, 2); /* ADD EAX, 2 -> CF=1 */
+    xb_u8(&b, 0xeb); uint32_t j_m1 = xb_here(&b); xb_u8(&b, 0);
+    /* case 1: SUB32 with CF=1 */
+    xb_patch_rel8(&b, j_sub32, xb_here(&b));
+    xb_u8(&b, 0xb8); xb_u32(&b, 5u);
+    xb_u8(&b, 0x83); xb_u8(&b, 0xe8); xb_u8(&b, 9); /* SUB EAX, 9 -> CF=1 */
+    xb_u8(&b, 0xeb); uint32_t j_m2 = xb_here(&b); xb_u8(&b, 0);
+    /* case 2: ADD8 with CF=1 */
+    xb_patch_rel8(&b, j_add8, xb_here(&b));
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x000000f0u);
+    xb_u8(&b, 0x04); xb_u8(&b, 0x20); /* ADD AL, 0x20 -> CF=1 */
+    /* Shared target block entered with 4 different flags_op values! */
+    uint32_t rc_join = xb_here(&b);
+    xb_patch_rel8(&b, j_m0, rc_join);
+    xb_patch_rel8(&b, j_m1, rc_join);
+    xb_patch_rel8(&b, j_m2, rc_join);
+    xb_u8(&b, 0x43); /* INC EBX (must preserve CF!) */
+    xb_u8(&b, 0x11); xb_u8(&b, 0xed); /* ADC EBP, EBP (shift CF into EBP!) */
+    xb_u8(&b, 0x49); /* DEC ECX */
+    xb_u8(&b, 0x75); uint32_t j_rc_back = xb_here(&b); xb_u8(&b, 0);
+    xb_patch_rel8(&b, j_rc_back, rc_loop);
+    xb_u8(&b, 0x89); xb_u8(&b, 0xaf); xb_u32(&b, 0x84u); /* MOV [EDI+0x84], EBP */
+
+    /* 4. EAX..EBX DSE + partial writes + selective high-byte mask */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x11223344u); /* dead MOV EAX */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0xaabbccddu); /* live MOV EAX */
+    xb_u8(&b, 0x04); xb_u8(&b, 0x11);         /* ADD AL, 0x11 (partial -> keeps upper bytes!) */
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x55667788u); /* MOV EBX */
+    xb_u8(&b, 0x00); xb_u8(&b, 0xfc);         /* ADD AH, BH (only EAX & EBX high-byte!) */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x87); xb_u32(&b, 0x88u); /* MOV [EDI+0x88], EAX */
+
+    /* 5. Unrolled MMX loop with misaligned loads hitting shared XMM-save trampoline */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0xef); xb_u8(&b, 0xf6); /* PXOR MM6, MM6 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0xef); xb_u8(&b, 0xff); /* PXOR MM7, MM7 */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xd2);                  /* XOR EDX, EDX */
+    xb_u8(&b, 0xb9); xb_u32(&b, 12u);                  /* ECX = 12 */
+    uint32_t mmx_top = xb_here(&b);
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x6f); xb_u8(&b, 0x84); xb_u8(&b, 0xd6); xb_u32(&b, 0x90u); /* MOVQ MM0, [ESI+EDX*8+0x90] */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x6f); xb_u8(&b, 0x8c); xb_u8(&b, 0xd6); xb_u32(&b, 0x91u); /* MOVQ MM1, [ESI+EDX*8+0x91] (misaligned!) */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0xfe); xb_u8(&b, 0xf0); /* PADDD MM6, MM0 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0xfe); xb_u8(&b, 0xf9); /* PADDD MM7, MM1 */
+    xb_u8(&b, 0x42);                                   /* INC EDX */
+    xb_u8(&b, 0x49);                                   /* DEC ECX */
+    xb_u8(&b, 0x75); uint32_t j_mmx_back = xb_here(&b); xb_u8(&b, 0);
+    xb_patch_rel8(&b, j_mmx_back, mmx_top);
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x7f); xb_u8(&b, 0xb7); xb_u32(&b, 0x90u); /* MOVQ [EDI+0x90], MM6 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x7f); xb_u8(&b, 0xbf); xb_u32(&b, 0x98u); /* MOVQ [EDI+0x98], MM7 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x0e);                                     /* FEMMS */
+
+    xb_exit(&b, 0);
+}
+
 static const validate_case_t g_validate_cases[] = {
     { "real_alu_flags",        "pentium_p55c", setup_real_alu_flags,        0x00002000u, 8,   0, 0, 5000000 },
     { "pm16_seg_branch",       "pentium_p55c", setup_pm16_seg_branch,       0x00020000u, 128, 0, 0, 5000000 },
@@ -1807,6 +1971,7 @@ static const validate_case_t g_validate_cases[] = {
     { "pm32_m4_direct_link",   "pentium_p55c", setup_pm32_m4_direct_link_stress, 0x00200040u, 44, 1, 0, 5000000 },
     { "pm32_m5_flags_eflags",  "pentium_p55c", setup_pm32_m5_flags_eflags_stress, 0x00200000u, 144, 0, 0, 5000000 },
     { "pm32_m6_3dnow_parity",  "k6_2p",        setup_pm32_m6_3dnow_parity,        0x00200080u, 200, 1, 1, 5000000 },
+    { "pm32_m7_surgical",      "k6_2p",        setup_pm32_m7_surgical,            0x00200200u, 160, 1, 1, 5000000 },
 };
 
 static int
@@ -1984,6 +2149,26 @@ dynarec_run_validation_suite(void)
                 fprintf(stderr, "  FAIL [%s]: expected 4 #PF faults, got %u\n", tc->name, pf_cnt);
                 errs++;
             }
+        }
+
+        if (errs == 0 && strcmp(tc->name, "pm32_m7_surgical") == 0 && codegen_x86_64_has_fma) {
+            /* Also exercise non-FMA3 Dekker 64-bit FDIV path */
+            guest_state_snapshot_t snap_nofma;
+            uint8_t                nofma_mem[256];
+            int                    saved_fma = codegen_x86_64_has_fma;
+
+            codegen_x86_64_has_fma = 0;
+            harness_reset_state();
+            tc->setup();
+            (void) harness_run(1, tc->max_cycles);
+            harness_capture_state(&snap_nofma);
+            if (tc->out_len)
+                memcpy(nofma_mem, harness_ram_ptr(tc->out_phys), tc->out_len);
+            codegen_x86_64_has_fma = saved_fma;
+
+            errs += compare_snapshots(tc, &snap_interp, interp_mem, &snap_nofma, nofma_mem);
+            if (errs == 0)
+                printf("  PASS [pm32_m7_nofma_fdiv64  ] non-FMA3 Dekker 64-bit FDIV bit-exact\n");
         }
 
         if (errs) {

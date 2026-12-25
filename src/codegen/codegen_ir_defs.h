@@ -277,7 +277,7 @@
 #define UOP_FROUND_S (UOP_TYPE_PARAMS_REGS | 0x8a)
 
 /*UOP_MMX_ENTER - must be called before any MMX registers accessed*/
-#define UOP_MMX_ENTER (UOP_TYPE_PARAMS_IMM | 0x90 | UOP_TYPE_BARRIER)
+#define UOP_MMX_ENTER (UOP_TYPE_PARAMS_IMM | 0x90 | UOP_TYPE_ORDER_BARRIER)
 /*UOP_PADDB - (packed byte) dest_reg = src_reg_a + src_reg_b*/
 #define UOP_PADDB (UOP_TYPE_PARAMS_REGS | 0x91)
 /*UOP_PADDW - (packed word) dest_reg = src_reg_a + src_reg_b*/
@@ -459,8 +459,17 @@
 #define UOP_CMP_IMM_SET       (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xe2)
 #define UOP_TEST_REG_SET      (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xe3)
 #define UOP_TEST_IMM_SET      (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xe4)
+/*UOP_FDIV_FLAGS_JOK_DEST_COLD - combined FDIV window + remainder/flags check
+  (24/53/64-bit PC) jumping over a cold fdiv_call region when OK.*/
+#define UOP_FDIV_FLAGS_JOK_DEST_COLD (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xe5 | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+/*UOP_REBUILD_C_JOK_DEST_COLD - inline CF rebuild for expected flags_op
+  (FLAGS_ZN*, FLAGS_ADD*, FLAGS_SUB*), jumping over a cold jit_flags_rebuild_c
+  call when flags_op matches.*/
+#define UOP_REBUILD_C_JOK_DEST_COLD  (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xe6 | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_CMP_IMM_JNZ_DEST_COLD    (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xe7 | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_TEST_IMM_JNZ_DEST_COLD   (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xe8 | UOP_TYPE_COLD | UOP_TYPE_JUMP)
 
-#define UOP_MAX     0xe5
+#define UOP_MAX     0xe9
 
 #define UOP_INVALID 0xff
 
@@ -714,10 +723,13 @@ uop_gen_reg_dst_imm(uint32_t uop_type, ir_data_t *ir, int dest_reg, uint32_t imm
       TAG_EMPTY (0) (x87.h). No constant has TAG_DENORMAL, which a valid one
       must not (codegen_fpu_guard_stack)*/
     if (((uop_type & UOP_MASK) == (UOP_MOV_IMM & UOP_MASK)) && ((unsigned) (IREG_GET_REG(dest_reg) - IREG_tag0) < 8)) {
+        const uint8_t bit = (uint8_t) (1u << (IREG_GET_REG(dest_reg) - IREG_tag0));
         if (imm & 1)
-            codegen_fpu_tag_valid |= 1 << (IREG_GET_REG(dest_reg) - IREG_tag0);
+            codegen_fpu_tag_valid |= bit;
         else if (!imm)
-            codegen_fpu_tag_empty |= 1 << (IREG_GET_REG(dest_reg) - IREG_tag0);
+            codegen_fpu_tag_empty |= bit;
+        if (!(imm & 0x80))
+            codegen_fpu_tag_no_i64 |= bit;
     }
 }
 
@@ -739,19 +751,22 @@ uop_gen_reg_dst_src1(uint32_t uop_type, ir_data_t *ir, int dest_reg, int src_reg
     const int dest_tag = IREG_GET_REG(dest_reg) - IREG_tag0;
     int       valid    = 0;
     int       empty    = 0;
+    int       no_i64   = 0;
 
     /*A tag copied from another keeps what is known of it, read before the
       write forgets the destination's (the two can be one)*/
     if (((uop_type & UOP_MASK) == (UOP_MOV & UOP_MASK)) && ((unsigned) src_tag < 8)) {
-        valid = (codegen_fpu_tag_valid >> src_tag) & 1;
-        empty = (codegen_fpu_tag_empty >> src_tag) & 1;
+        valid  = (codegen_fpu_tag_valid >> src_tag) & 1;
+        empty  = (codegen_fpu_tag_empty >> src_tag) & 1;
+        no_i64 = (codegen_fpu_tag_no_i64 >> src_tag) & 1;
     }
     uop->type       = uop_type;
     uop->src_reg_a  = codegen_reg_read(src_reg);
     uop->dest_reg_a = codegen_reg_write(dest_reg, ir->wr_pos - 1);
     if ((unsigned) dest_tag < 8) {
-        codegen_fpu_tag_valid |= valid << dest_tag;
-        codegen_fpu_tag_empty |= empty << dest_tag;
+        codegen_fpu_tag_valid  |= valid << dest_tag;
+        codegen_fpu_tag_empty  |= empty << dest_tag;
+        codegen_fpu_tag_no_i64 |= no_i64 << dest_tag;
     }
 }
 
@@ -764,6 +779,19 @@ uop_gen_reg_dst_src1_imm(uint32_t uop_type, ir_data_t *ir, int dest_reg, int src
     uop->src_reg_a  = codegen_reg_read(src_reg_a);
     uop->dest_reg_a = codegen_reg_write(dest_reg, ir->wr_pos - 1);
     uop->imm_data   = imm;
+}
+
+static inline int
+uop_gen_reg_dst_src1_imm_ret(uint32_t uop_type, ir_data_t *ir, int dest_reg, int src_reg_a, uint32_t imm)
+{
+    uop_t *uop = uop_alloc(ir, uop_type);
+
+    uop->type       = uop_type;
+    uop->src_reg_a  = codegen_reg_read(src_reg_a);
+    uop->dest_reg_a = codegen_reg_write(dest_reg, ir->wr_pos - 1);
+    uop->imm_data   = imm;
+
+    return ir->wr_pos - 1;
 }
 
 static inline void
@@ -1069,7 +1097,9 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_CMP_IMM_JNZ_DEST(ir, src_reg, imm)                   uop_gen_reg_src1_imm(UOP_CMP_IMM_JNZ_DEST, ir, src_reg, imm)
 #define uop_CMP_IMM_JZ_DEST(ir, src_reg, imm)                    uop_gen_reg_src1_imm(UOP_CMP_IMM_JZ_DEST, ir, src_reg, imm)
 #define uop_CMP_IMM_JZ_DEST_COLD(ir, src_reg, imm)               uop_gen_reg_src1_imm(UOP_CMP_IMM_JZ_DEST_COLD, ir, src_reg, imm)
+#define uop_CMP_IMM_JNZ_DEST_COLD(ir, src_reg, imm)              uop_gen_reg_src1_imm(UOP_CMP_IMM_JNZ_DEST_COLD, ir, src_reg, imm)
 #define uop_TEST_IMM_JZ_DEST_COLD(ir, src_reg, imm)              uop_gen_reg_src1_imm(UOP_TEST_IMM_JZ_DEST_COLD, ir, src_reg, imm)
+#define uop_TEST_IMM_JNZ_DEST_COLD(ir, src_reg, imm)             uop_gen_reg_src1_imm(UOP_TEST_IMM_JNZ_DEST_COLD, ir, src_reg, imm)
 
 #define uop_CMP_JB(ir, src_reg_a, src_reg_b, p)                  uop_gen_reg_src2_pointer(UOP_CMP_JB, ir, src_reg_a, src_reg_b, p)
 #define uop_CMP_JNBE(ir, src_reg_a, src_reg_b, p)                uop_gen_reg_src2_pointer(UOP_CMP_JNBE, ir, src_reg_a, src_reg_b, p)
@@ -1082,6 +1112,9 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_FP_CONTROL_SET(ir, src_reg)                         uop_gen_reg_src1(UOP_FP_CONTROL_SET, ir, src_reg)
 #define uop_FDIV_JSLOW_DEST(ir, num_reg, den_reg, q_reg, imm)   uop_gen_reg_src3_imm(UOP_FDIV_JSLOW_DEST, ir, num_reg, den_reg, q_reg, imm)
 #define uop_FDIV_FLAGS_JSLOW_DEST(ir, dst_reg, q_reg, num_reg, den_reg, imm) uop_gen_reg_dst_src3_imm(UOP_FDIV_FLAGS_JSLOW_DEST, ir, dst_reg, q_reg, num_reg, den_reg, imm)
+#define uop_FDIV_FLAGS_JOK_DEST_COLD(ir, dst_reg, q_reg, num_reg, den_reg, imm) uop_gen_reg_dst_src3_imm(UOP_FDIV_FLAGS_JOK_DEST_COLD, ir, dst_reg, q_reg, num_reg, den_reg, imm)
+#define uop_REBUILD_C_JOK_DEST_COLD(ir, dst_reg, src_a, src_b, src_c, imm)      uop_gen_reg_dst_src3_imm(UOP_REBUILD_C_JOK_DEST_COLD, ir, dst_reg, src_a, src_b, src_c, imm)
+#define uop_REBUILD_C_ZN_JOK_DEST_COLD(ir, dst_reg, src_a, imm)                 uop_gen_reg_dst_src1_imm_ret(UOP_REBUILD_C_JOK_DEST_COLD, ir, dst_reg, src_a, imm)
 #define uop_CMP_JNB_DEST(ir, src_reg_a, src_reg_b)               uop_gen_reg_src2(UOP_CMP_JNB_DEST, ir, src_reg_a, src_reg_b)
 #define uop_CMP_JNBE_DEST(ir, src_reg_a, src_reg_b)              uop_gen_reg_src2(UOP_CMP_JNBE_DEST, ir, src_reg_a, src_reg_b)
 #define uop_CMP_JNL_DEST(ir, src_reg_a, src_reg_b)               uop_gen_reg_src2(UOP_CMP_JNL_DEST, ir, src_reg_a, src_reg_b)

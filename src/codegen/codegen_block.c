@@ -41,8 +41,9 @@ int      codegen_flags_changed = 0;
 int      codegen_fpu_entered   = 0;
 int      codegen_fpu_es_check  = 0;
 int      codegen_mmx_entered   = 0;
-uint8_t  codegen_fpu_tag_valid = 0;
-uint8_t  codegen_fpu_tag_empty = 0;
+uint8_t  codegen_fpu_tag_valid  = 0;
+uint8_t  codegen_fpu_tag_empty  = 0;
+uint8_t  codegen_fpu_tag_no_i64 = 0;
 int      codegen_fpu_loaded_iq[8];
 x86seg  *op_ea_seg;
 int      op_ssegs;
@@ -692,102 +693,97 @@ direct_version_restore_edges(codeblock_t *src, const block_version_t *v)
 static void
 codegen_direct_try_patch(codeblock_t *src, uint8_t slot_idx, int site, codeblock_t *target)
 {
-    uint32_t               match_id = 0;
-    codegen_direct_edge_t *e        = NULL;
+    const uint16_t cur_npxc = cpu_state.npxc & 0x0f00;
 
     for (uint32_t id = src->direct_out_head; id; id = codegen_direct_edges[id].src_next) {
-        codegen_direct_edge_t *cand = &codegen_direct_edges[id];
-        if (cand->flags & DIRECT_EDGE_INDIRECT_MRU) {
-            if (cand->slot_idx == slot_idx) {
-                match_id = id;
-                e        = cand;
-                break;
-            }
-        } else if (cand->target_pc == cpu_state.pc) {
-            match_id = id;
-            e        = cand;
-            break;
+        codegen_direct_edge_t *e = &codegen_direct_edges[id];
+
+        if (e->flags & DIRECT_EDGE_FALLBACK)
+            continue;
+
+        const int is_mru = (e->flags & DIRECT_EDGE_INDIRECT_MRU) != 0;
+        if (is_mru) {
+            if (e->slot_idx != slot_idx)
+                continue;
+        } else if (e->target_pc != cpu_state.pc) {
+            continue;
         }
-    }
-    if (!e || (e->flags & DIRECT_EDGE_FALLBACK))
-        return;
 
-    const uint16_t cur_npxc   = cpu_state.npxc & 0x0f00;
-    const int      check_npxc = (e->flags & DIRECT_EDGE_CHECK_NPXC) != 0;
+        const int check_npxc = (e->flags & DIRECT_EDGE_CHECK_NPXC) != 0;
 
-    if (e->flags & DIRECT_EDGE_PATCHED) {
-        /* If a CHECK_NPXC direct edge saw a different runtime rounding/precision
-           control word than the patched target's, fall back to codegen_link_rout. */
-        if (check_npxc && (cur_npxc != e->expected_npxc) && e->fallback_stub)
-            direct_edge_unpatch(match_id, 1);
-        return;
-    }
+        if (e->flags & DIRECT_EDGE_PATCHED) {
+            /* If a CHECK_NPXC direct edge saw a different runtime rounding/precision
+               control word than the patched target's, fall back to codegen_link_rout. */
+            if (check_npxc && (cur_npxc != e->expected_npxc) && e->fallback_stub && (e->slot_idx == slot_idx))
+                direct_edge_unpatch(id, 1);
+            continue;
+        }
 
-    const int is_mru = (e->flags & DIRECT_EDGE_INDIRECT_MRU) != 0;
-    if (is_mru && codegen_link_site_set[site])
-        return;
+        if (is_mru && codegen_link_site_set[site])
+            continue;
 
-    const uint32_t page_nr = target->phys >> 12;
-    page_t        *page    = &pages[page_nr];
+        const uint32_t page_nr = target->phys >> 12;
+        page_t        *page    = &pages[page_nr];
 #        ifdef CODEGEN_PROFILE
-    uint8_t *target_entry = target->direct_entry;
+        uint8_t *target_entry = target->direct_entry;
 #        else
-    uint8_t *target_entry = &target->data[BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET];
+        uint8_t *target_entry = &target->data[BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET];
 #        endif
-    const intptr_t disp = (intptr_t) target_entry - ((intptr_t) e->patch_jmp + 4);
+        const intptr_t disp = (intptr_t) target_entry - ((intptr_t) e->patch_jmp + 4);
 
-    /* When check_npxc is set, the inline (cpu_state.npxc & 0x0f00) == target_npxc
-       compare decides the FPU_PC24/FPU_RC_NZ status bits, just as codegen_link_rout
-       does, allowing direct links across FLDCW rounding-mode transitions (_ftol). */
-    const uint16_t status_flags_mask = check_npxc
-        ? (uint16_t) (CPU_STATUS_FLAGS & ~(CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ))
-        : (uint16_t) CPU_STATUS_FLAGS;
+        /* When check_npxc is set, the inline (cpu_state.npxc & 0x0f00) == target_npxc
+           compare decides the FPU_PC24/FPU_RC_NZ status bits, just as codegen_link_rout
+           does, allowing direct links across FLDCW rounding-mode transitions (_ftol). */
+        const uint16_t status_flags_mask = check_npxc
+            ? (uint16_t) (CPU_STATUS_FLAGS & ~(CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ))
+            : (uint16_t) CPU_STATUS_FLAGS;
 
-    /* Permanent ineligibility checks: if a static direct exit targets an
-       incompatible or two-page block, patch it to cold_link_fallback so it
-       uses codegen_link_rout instead of returning to C every time. */
-    const int is_checked = (target->chk_dirty != NULL);
-    const int perm_bad   = !page_nr ||
-                           (src->_cs != target->_cs) ||
-                           (target->pc != (src->_cs + cpu_state.pc)) ||
-                           (((src->status ^ target->status) & status_flags_mask) != 0) ||
-                           ((src->status & ~target->status & CPU_STATUS_MASK) != 0) ||
-                           !page->byte_masks_own ||
-                           (!is_checked && (target->page_mask2 != 0)) ||
-                           (is_checked && ((target->pc & 0xfff) >= 0xfc0)) ||
-                           (disp != (intptr_t) (int32_t) disp);
-    if (perm_bad) {
-        if (!is_mru && e->fallback_stub)
-            direct_edge_unpatch(match_id, 1);
-        return;
+        /* Permanent ineligibility checks: if a static direct exit targets an
+           incompatible or two-page block, patch it to cold_link_fallback so it
+           uses codegen_link_rout instead of returning to C every time. */
+        const int is_checked = (target->chk_dirty != NULL);
+        const int perm_bad   = !page_nr ||
+                               (src->_cs != target->_cs) ||
+                               (target->pc != (src->_cs + cpu_state.pc)) ||
+                               (((src->status ^ target->status) & status_flags_mask) != 0) ||
+                               ((src->status & ~target->status & CPU_STATUS_MASK) != 0) ||
+                               !page->byte_masks_own ||
+                               (!is_checked && (target->page_mask2 != 0)) ||
+                               (is_checked && ((target->pc & 0xfff) >= 0xfc0)) ||
+                               (disp != (intptr_t) (int32_t) disp);
+        if (perm_bad) {
+            if (!is_mru && e->fallback_stub)
+                direct_edge_unpatch(id, 1);
+            continue;
+        }
+
+        /* Transient eligibility checks: wait until target has warmed up (runs_left == 0)
+           and its page is clean and off the evict list. */
+        if (target->runs_left)
+            continue;
+        if (is_checked) {
+            if ((target->chk_dirty[0] & target->page_mask) ||
+                (target->page_mask2 && (target->chk_dirty[1] & target->page_mask2)))
+                continue;
+        } else {
+            if (page_in_evict_list(page) || (*target->dirty_mask & target->page_mask))
+                continue;
+        }
+
+        /* Eligible: attach to target's incoming list (and cross-page list if needed)
+           and patch the exit site. */
+        direct_dst_add(id, target);
+        if ((src->pc ^ target->pc) & ~0xfffu)
+            direct_xpage_add(id);
+        if (is_mru && e->patch_imm)
+            direct_patch_imm32(e->patch_imm, cpu_state.pc);
+        else if (check_npxc && e->patch_imm) {
+            e->expected_npxc = cur_npxc;
+            direct_patch_imm32(e->patch_imm, cur_npxc);
+        }
+        direct_patch_rel32(e->patch_jmp, target_entry);
+        e->flags |= DIRECT_EDGE_PATCHED;
     }
-
-    /* Transient eligibility checks: wait until target has warmed up (runs_left == 0)
-       and its page is clean and off the evict list. */
-    if (target->runs_left)
-        return;
-    if (is_checked) {
-        if ((target->chk_dirty[0] & target->page_mask) ||
-            (target->page_mask2 && (target->chk_dirty[1] & target->page_mask2)))
-            return;
-    } else {
-        if (page_in_evict_list(page) || (*target->dirty_mask & target->page_mask))
-            return;
-    }
-
-    /* Eligible: attach to target's incoming list (and cross-page list if needed)
-       and patch the exit site. */
-    direct_dst_add(match_id, target);
-    if ((src->pc ^ target->pc) & ~0xfffu)
-        direct_xpage_add(match_id);
-    if (is_mru && e->patch_imm)
-        direct_patch_imm32(e->patch_imm, cpu_state.pc);
-    else if (check_npxc && e->patch_imm) {
-        e->expected_npxc = cur_npxc;
-        direct_patch_imm32(e->patch_imm, cur_npxc);
-    }
-    direct_patch_rel32(e->patch_jmp, target_entry);
-    e->flags |= DIRECT_EDGE_PATCHED;
 }
 #    endif
 

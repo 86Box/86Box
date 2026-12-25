@@ -10,4 +10,6 @@ void codegen_ir_compile(ir_data_t *ir, codeblock_t *block);
 void codegen_ir_set_uncounted(int c);
 /*How many of the uops from start on are*/
 int codegen_ir_uncounted_since(ir_data_t *ir, int start);
+/*Set while compiling a UOP_TYPE_COLD uop that fell back to cold_plain*/
+extern int codegen_ir_cold_plain;
 #endif

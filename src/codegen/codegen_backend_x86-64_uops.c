@@ -7,6 +7,7 @@
 #    include <86box/plat_unused.h>
 
 #    include "x86.h"
+#    include "x86_flags.h"
 #    include "x86seg_common.h"
 #    include "x86seg.h"
 #    include "x87_sf.h"
@@ -17,6 +18,7 @@
 #    include "codegen_backend_x86-64_defs.h"
 #    include "codegen_backend_x86-64_ops.h"
 #    include "codegen_backend_x86-64_ops_sse.h"
+#    include "codegen_ir.h"
 #    include "codegen_ir_defs.h"
 
 #    define STACK_ARG0        (0)
@@ -670,6 +672,24 @@ codegen_TEST_IMM_JZ_DEST(codeblock_t *block, uop_t *uop)
 }
 
 static int
+codegen_TEST_IMM_JNZ_DEST(codeblock_t *block, uop_t *uop)
+{
+    int src_reg  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_size = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_L(src_size))
+        host_x86_TEST32_REG_IMM(block, src_reg, uop->imm_data);
+    else if (REG_IS_W(src_size))
+        host_x86_TEST32_REG_IMM(block, src_reg, uop->imm_data & 0xffff);
+    else
+        fatal("TEST_IMM_JNZ_DEST %02x\n", uop->src_reg_a_real);
+
+    uop->p = host_x86_JNZ_long(block);
+
+    return 0;
+}
+
+static int
 codegen_CMP_JB(codeblock_t *block, uop_t *uop)
 {
     int       src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
@@ -1033,6 +1053,374 @@ codegen_FDIV_FLAGS_JSLOW_DEST(codeblock_t *block, uop_t *uop)
     *fail_pe = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) fail_pe + 4);
     uop->p   = host_x86_JMP_long(block);
     *ok      = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) ok + 4);
+
+    return 0;
+}
+
+static int
+codegen_FDIV_FLAGS_JOK_DEST_COLD(codeblock_t *block, uop_t *uop)
+{
+    int       dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int       q_reg     = HOST_REG_GET(uop->src_reg_a_real);
+    int       num_reg   = HOST_REG_GET(uop->src_reg_b_real);
+    int       den_reg   = HOST_REG_GET(uop->src_reg_c_real);
+    int       dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int       q_size    = IREG_GET_SIZE(uop->src_reg_a_real);
+    int       num_size  = IREG_GET_SIZE(uop->src_reg_b_real);
+    int       den_size  = IREG_GET_SIZE(uop->src_reg_c_real);
+    int       kind      = (uop->imm_data >> 11) & 3;
+    int       lo_num    = ((uop->imm_data & 0x200) && (kind == 1)) ? 897 : 553;
+    int       lo_den    = ((uop->imm_data & 0x400) && (kind == 1)) ? 897 : 553;
+    int       pc24      = (uop->imm_data & 0x2000) != 0;
+    int       pc64      = (uop->imm_data & 0x4000) != 0;
+    int       npxc_host = codegen_reg_find_loaded_host_reg(IREG_NPXCx);
+    uint32_t *fail_pc   = NULL;
+    uint32_t *fail_num;
+    uint32_t *fail_den;
+    uint32_t *fail_q;
+    uint32_t *fail_mid  = NULL;
+    uint32_t *fail_sub  = NULL;
+    uint32_t *fail_n    = NULL;
+    uint32_t *fail_d    = NULL;
+    uint32_t *fail_pe;
+    uint32_t *r_zero    = NULL;
+
+    if (!(REG_IS_L(dest_size) && REG_IS_D(q_size) && REG_IS_D(num_size) && REG_IS_D(den_size)))
+        fatal("FDIV_FLAGS_JOK_DEST_COLD %02x %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real, uop->src_reg_c_real);
+
+    if (!pc24) {
+        if (npxc_host >= 0)
+            host_x86_MOVZX_REG_32_16(block, REG_ECX, npxc_host);
+        else
+            host_x86_MOVZX_REG_ABS_32_16(block, REG_ECX, &cpu_state.npxc);
+        host_x86_AND32_REG_IMM(block, REG_ECX, 0x300);
+        host_x86_CMP32_REG_IMM(block, REG_ECX, pc64 ? 0x300 : 0x200);
+        fail_pc = host_x86_JNZ_long(block);
+    }
+
+    /* Exponent-window and power-of-two checks (x87_divide_fast). */
+    host_x86_MOVQ_REG_XREG(block, REG_RCX, num_reg);
+    host_x86_SHR64_IMM(block, REG_RCX, 52);
+    host_x86_AND32_REG_IMM(block, REG_ECX, 0x7ff);
+    host_x86_SUB32_REG_IMM(block, REG_ECX, lo_num);
+    host_x86_CMP32_REG_IMM(block, REG_ECX, 1493 - lo_num);
+    fail_num = host_x86_JNBE_long(block);
+
+    host_x86_MOVQ_REG_XREG(block, REG_RCX, den_reg);
+    host_x86_SHR64_IMM(block, REG_RCX, 52);
+    host_x86_AND32_REG_IMM(block, REG_ECX, 0x7ff);
+    host_x86_SUB32_REG_IMM(block, REG_ECX, lo_den);
+    host_x86_CMP32_REG_IMM(block, REG_ECX, 1493 - lo_den);
+    fail_den = host_x86_JNBE_long(block);
+
+    host_x86_MOVQ_REG_XREG(block, REG_RCX, q_reg);
+    host_x86_MOV64_REG_IMM(block, REG_RSI, 0x000fffffffffffffull);
+    host_x86_TEST64_REG(block, REG_RSI, REG_RCX);
+    fail_q = host_x86_JZ_long(block);
+
+    /* Exact remainder r = num - q * den -> REG_RCX (and REG_XMM_TEMP on FMA). */
+    if (codegen_x86_64_has_fma) {
+        host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, q_reg);
+        host_x86_VFNMADD213SD_XREG_XREG_XREG(block, REG_XMM_TEMP, den_reg, num_reg);
+        host_x86_MOVQ_REG_XREG(block, REG_RCX, REG_XMM_TEMP);
+    } else {
+        static const int spill_gprs[4] = { REG_R11, REG_R8, REG_R9, REG_R10 };
+        uint16_t         live_fp       = codegen_reg_live_fp_host_mask() | (1u << q_reg) | (1u << num_reg) | (1u << den_reg);
+        int              w[5];
+        int              nr_w     = 1;
+        int              saved_w[4];
+        int              nr_saved = 0;
+
+        w[0] = REG_XMM_TEMP;
+        for (int c = REG_XMM1; (c <= REG_XMM15) && (nr_w < 5); c++) {
+            if (!(live_fp & (1u << c)))
+                w[nr_w++] = c;
+        }
+        for (int c = REG_XMM1; (c <= REG_XMM15) && (nr_w < 5); c++) {
+            if ((c != q_reg) && (c != num_reg) && (c != den_reg) && (live_fp & (1u << c))) {
+                w[nr_w++]           = c;
+                saved_w[nr_saved++] = c;
+            }
+        }
+        for (int c = 1; c < nr_saved; c++)
+            host_x86_PUSH(block, spill_gprs[c]);
+        for (int c = 0; c < nr_saved; c++)
+            host_x86_MOVQ_REG_XREG(block, spill_gprs[c], saved_w[c]);
+
+        host_x86_MOV64_REG_IMM(block, REG_RCX, 0x41a0000002000000ull);
+        host_x86_MOVQ_XREG_REG(block, w[0], REG_RCX);
+        host_x86_MOVQ_XREG_XREG(block, w[1], q_reg);
+        host_x86_MULSD_XREG_XREG(block, w[1], w[0]);
+        host_x86_MOVQ_XREG_XREG(block, w[2], w[1]);
+        host_x86_SUBSD_XREG_XREG(block, w[2], q_reg);
+        host_x86_SUBSD_XREG_XREG(block, w[1], w[2]);
+        host_x86_MOVQ_XREG_XREG(block, w[2], q_reg);
+        host_x86_SUBSD_XREG_XREG(block, w[2], w[1]);
+        host_x86_MOVQ_XREG_XREG(block, w[3], den_reg);
+        host_x86_MULSD_XREG_XREG(block, w[3], w[0]);
+        host_x86_MOVQ_XREG_XREG(block, w[4], w[3]);
+        host_x86_SUBSD_XREG_XREG(block, w[4], den_reg);
+        host_x86_SUBSD_XREG_XREG(block, w[3], w[4]);
+        host_x86_MOVQ_XREG_XREG(block, w[0], den_reg);
+        host_x86_SUBSD_XREG_XREG(block, w[0], w[3]);
+        host_x86_MOVQ_XREG_XREG(block, w[4], q_reg);
+        host_x86_MULSD_XREG_XREG(block, w[4], den_reg);
+        host_x86_MOVQ_REG_XREG(block, REG_RSI, w[0]);
+        host_x86_MOVQ_XREG_XREG(block, w[0], w[1]);
+        host_x86_MULSD_XREG_XREG(block, w[0], w[3]);
+        host_x86_SUBSD_XREG_XREG(block, w[0], w[4]);
+        host_x86_MOVQ_REG_XREG(block, REG_RDI, w[4]);
+        host_x86_MOVQ_XREG_REG(block, w[4], REG_RSI);
+        host_x86_MULSD_XREG_XREG(block, w[1], w[4]);
+        host_x86_ADDSD_XREG_XREG(block, w[0], w[1]);
+        host_x86_MULSD_XREG_XREG(block, w[3], w[2]);
+        host_x86_ADDSD_XREG_XREG(block, w[0], w[3]);
+        host_x86_MULSD_XREG_XREG(block, w[2], w[4]);
+        host_x86_ADDSD_XREG_XREG(block, w[0], w[2]);
+        host_x86_MOVQ_XREG_REG(block, w[3], REG_RDI);
+        host_x86_MOVQ_XREG_XREG(block, w[1], num_reg);
+        host_x86_SUBSD_XREG_XREG(block, w[1], w[3]);
+        host_x86_SUBSD_XREG_XREG(block, w[1], w[0]);
+        host_x86_MOVQ_REG_XREG(block, REG_RCX, w[1]);
+        for (int c = 0; c < nr_saved; c++)
+            host_x86_MOVQ_XREG_REG(block, saved_w[c], spill_gprs[c]);
+        for (int c = nr_saved - 1; c >= 1; c--)
+            host_x86_POP(block, spill_gprs[c]);
+    }
+
+    if (pc64) {
+        /* 64-bit extended precision (PC == 0x300, default x87 CW 0x037F):
+           exact residual/grid check matching x87_divide_fast(). */
+        host_x86_MOV32_REG_IMM(block, dest_reg, 0);
+        host_x86_MOV64_REG_IMM(block, REG_RSI, 0x7fffffffffffffffull);
+        host_x86_TEST64_REG(block, REG_RSI, REG_RCX);
+        r_zero = host_x86_JZ_long(block);
+
+        if (!codegen_x86_64_has_fma)
+            host_x86_MOVQ_XREG_REG(block, REG_XMM_TEMP, REG_RCX);
+
+        uint16_t live_fp  = codegen_reg_live_fp_host_mask() | (1u << q_reg) | (1u << num_reg) | (1u << den_reg);
+        int      w1       = -1;
+        int      w1_saved = -1;
+        for (int c = REG_XMM1; c <= REG_XMM15; c++) {
+            if (!(live_fp & (1u << c))) {
+                w1 = c;
+                break;
+            }
+        }
+        if (w1 < 0) {
+            for (int c = REG_XMM1; c <= REG_XMM15; c++) {
+                if ((c != q_reg) && (c != num_reg) && (c != den_reg)) {
+                    w1       = c;
+                    w1_saved = c;
+                    break;
+                }
+            }
+            host_x86_MOVQ_REG_XREG(block, REG_R11, w1_saved);
+        }
+
+        /* inv_ulp = 1.0 / ulp = 2^(63 - (q_exp - 1023)) = (2109<<52) - (q & exp_mask) */
+        host_x86_MOVQ_REG_XREG(block, REG_RCX, q_reg);
+        host_x86_MOV64_REG_IMM(block, REG_RSI, 0x7ff0000000000000ull);
+        host_x86_AND64_REG_REG(block, REG_RCX, REG_RSI);
+        host_x86_MOV64_REG_IMM(block, REG_RSI, 0x83d0000000000000ull);
+        host_x86_SUB64_REG_REG(block, REG_RSI, REG_RCX);
+        host_x86_MOVQ_XREG_REG(block, w1, REG_RSI);
+
+        /* t = (r / den) / ulp; n = nearbyint(t); diff = t - n */
+        host_x86_DIVSD_XREG_XREG(block, REG_XMM_TEMP, den_reg);
+        host_x86_MULSD_XREG_XREG(block, REG_XMM_TEMP, w1);
+        host_x86_ROUNDSD_XREG_XREG_IMM(block, w1, REG_XMM_TEMP, 0x08);
+        host_x86_MOVQ_REG_XREG(block, REG_RCX, w1);
+        host_x86_SUBSD_XREG_XREG(block, REG_XMM_TEMP, w1);
+        if (w1_saved >= 0)
+            host_x86_MOVQ_XREG_REG(block, w1_saved, REG_R11);
+
+        /* Bail if fabs(n) >= 1024.0 (0x40900000_00000000) or NaN/Inf. */
+        host_x86_SHR64_IMM(block, REG_RCX, 32);
+        host_x86_AND32_REG_IMM(block, REG_ECX, 0x7fffffff);
+        host_x86_CMP32_REG_IMM(block, REG_ECX, 0x40900000);
+        fail_n = host_x86_JNB_long(block);
+
+        /* Bail if d < 2^-20 (0x3eb0000000000000) or d > 0.5 - 2^-20 (0x3fdffffc00000000). */
+        host_x86_MOVQ_REG_XREG(block, REG_RCX, REG_XMM_TEMP);
+        host_x86_MOV64_REG_REG(block, REG_RDI, REG_RCX);
+        host_x86_MOV64_REG_IMM(block, REG_RSI, 0x7fffffffffffffffull);
+        host_x86_AND64_REG_REG(block, REG_RCX, REG_RSI);
+        host_x86_MOV64_REG_IMM(block, REG_RSI, 0x3eb0000000000000ull);
+        host_x86_SUB64_REG_REG(block, REG_RCX, REG_RSI);
+        host_x86_MOV64_REG_IMM(block, REG_RSI, 0x012ffffc00000000ull);
+        host_x86_CMP64_REG_REG(block, REG_RCX, REG_RSI);
+        fail_d = host_x86_JNBE_long(block);
+
+        /* up = (signbit(t - n) != signbit(q.d)); dest_reg = PE | (up ? C1 : 0) */
+        host_x86_MOVQ_REG_XREG(block, REG_RSI, q_reg);
+        host_x86_XOR64_REG_REG(block, REG_RDI, REG_RSI);
+        host_x86_SHR64_IMM(block, REG_RDI, 63);
+        host_x86_SHL32_IMM(block, REG_EDI, 9);
+        host_x86_OR32_REG_IMM(block, REG_EDI, FPU_SW_Precision);
+        host_x86_MOV32_REG_REG(block, dest_reg, REG_EDI);
+    } else {
+        uint32_t *same;
+        uint32_t *below;
+
+        host_x86_MOVQ_REG_XREG(block, REG_RSI, num_reg);
+        host_x86_SHR64_IMM(block, REG_RSI, 63);
+        host_x86_MOV64_REG_REG(block, REG_RDI, REG_RCX);
+        host_x86_SHR64_IMM(block, REG_RDI, 63);
+        host_x86_XOR32_REG_REG(block, REG_EDI, REG_ESI);
+        host_x86_SHL32_IMM(block, REG_EDI, 9);
+        host_x86_OR32_REG_IMM(block, REG_EDI, FPU_SW_Precision);
+        host_x86_MOV64_REG_IMM(block, REG_RSI, 0x7fffffffffffffffull);
+        host_x86_MOV32_REG_IMM(block, dest_reg, 0);
+        host_x86_TEST64_REG(block, REG_RSI, REG_RCX);
+        host_x86_CMOVNZ32_REG_REG(block, dest_reg, REG_EDI);
+        if (pc24) {
+            host_x86_MOVD_REG_XREG(block, REG_R11, q_reg);
+            host_x86_AND32_REG_IMM(block, REG_R11, 0x1fffffff);
+            host_x86_XOR32_REG_IMM(block, REG_R11, 0x10000000);
+            host_x86_MOV32_REG_IMM(block, REG_ESI, 1);
+            host_x86_TEST32_REG(block, dest_reg, dest_reg);
+            host_x86_CMOVNZ32_REG_REG(block, REG_ESI, REG_R11);
+            host_x86_TEST32_REG(block, REG_ESI, REG_ESI);
+            fail_mid = host_x86_JZ_long(block);
+            host_x86_CVTSD2SS_XREG_XREG(block, REG_XMM_TEMP, q_reg);
+            host_x86_MOVD_REG_XREG(block, REG_ECX, REG_XMM_TEMP);
+            host_x86_SHR32_IMM(block, REG_ECX, 23);
+            host_x86_AND32_REG_IMM(block, REG_ECX, 0xff);
+            host_x86_SUB32_REG_IMM(block, REG_ECX, 1);
+            host_x86_CMP32_REG_IMM(block, REG_ECX, 253);
+            fail_sub = host_x86_JNBE_long(block);
+            host_x86_CVTSS2SD_XREG_XREG(block, REG_XMM_TEMP, REG_XMM_TEMP);
+            host_x86_MOVQ_REG_XREG(block, REG_RSI, q_reg);
+            host_x86_SHR64_IMM(block, REG_RSI, 63);
+            host_x86_COMISD_XREG_XREG(block, REG_XMM_TEMP, q_reg);
+            same = host_x86_JZ_long(block);
+            host_x86_MOV32_REG_IMM(block, dest_reg, FPU_SW_Precision);
+            below = host_x86_JB_long(block);
+            host_x86_XOR32_REG_IMM(block, REG_ESI, 1);
+            *below = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) below + 4);
+            host_x86_SHL32_IMM(block, REG_ESI, 9);
+            host_x86_OR32_REG_REG(block, dest_reg, REG_ESI);
+            *same = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) same + 4);
+        }
+    }
+
+    if (npxc_host >= 0)
+        host_x86_MOVZX_REG_32_16(block, REG_ECX, npxc_host);
+    else
+        host_x86_MOVZX_REG_ABS_32_16(block, REG_ECX, &cpu_state.npxc);
+    host_x86_XOR32_REG_IMM(block, REG_ECX, FPU_SW_Precision);
+    host_x86_AND32_REG_REG(block, REG_ECX, dest_reg);
+    host_x86_AND32_REG_IMM(block, REG_ECX, FPU_SW_Precision);
+    fail_pe = host_x86_JNZ_long(block);
+
+    if (r_zero)
+        *r_zero = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) r_zero + 4);
+    /* Fast path OK: jump over cold fdiv_cold_call region to hot continuation. */
+    uop->p = host_x86_JMP_long(block);
+
+    /* Any bailout lands here and falls straight into fdiv_cold_call. */
+    if (fail_pc)
+        *fail_pc = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) fail_pc + 4);
+    *fail_num = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) fail_num + 4);
+    *fail_den = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) fail_den + 4);
+    *fail_q   = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) fail_q + 4);
+    if (fail_mid)
+        *fail_mid = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) fail_mid + 4);
+    if (fail_sub)
+        *fail_sub = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) fail_sub + 4);
+    if (fail_n)
+        *fail_n = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) fail_n + 4);
+    if (fail_d)
+        *fail_d = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) fail_d + 4);
+    *fail_pe = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) fail_pe + 4);
+
+    return 0;
+}
+
+static int
+codegen_REBUILD_C_JOK_DEST_COLD(codeblock_t *block, uop_t *uop)
+{
+    int            dest_reg    = HOST_REG_GET(uop->dest_reg_a_real);
+    int            src_a       = HOST_REG_GET(uop->src_reg_a_real);
+    const uint32_t expected_op = uop->imm_data;
+    uint32_t       imm_op      = 0;
+    uint32_t      *mismatch    = NULL;
+    int            const_match = 0;
+
+    if (dest_reg != src_a)
+        host_x86_MOV16_REG_REG(block, dest_reg, src_a);
+
+    if (codegen_reg_find_lazy_imm(IREG_flags_op, &imm_op)) {
+        if (imm_op != expected_op) {
+            /* Guaranteed mismatch: jump past the dead uop->p slot straight into
+               the cold jit_flags_rebuild_c() call. */
+            mismatch  = host_x86_JMP_long(block);
+            uop->p    = host_x86_JMP_long(block);
+            *mismatch = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) mismatch + 4);
+            return 0;
+        }
+        const_match = 1;
+    }
+
+    if (!const_match) {
+        int op_host = codegen_reg_find_loaded_host_reg(IREG_flags_op);
+        if (op_host >= 0) {
+            host_x86_CMP32_REG_IMM(block, op_host, expected_op);
+        } else {
+            host_x86_MOV32_REG_ABS(block, REG_ECX, &cpu_state.flags_op);
+            host_x86_CMP32_REG_IMM(block, REG_ECX, expected_op);
+        }
+        mismatch = host_x86_JNZ_long(block);
+    }
+
+    switch (expected_op) {
+        case FLAGS_ZN8:
+        case FLAGS_ZN16:
+        case FLAGS_ZN32:
+            host_x86_AND16_REG_IMM(block, dest_reg, ~C_FLAG);
+            break;
+
+        case FLAGS_ADD8:
+        case FLAGS_ADD16: {
+            int src_b = HOST_REG_GET(uop->src_reg_b_real);
+            int src_c = HOST_REG_GET(uop->src_reg_c_real);
+            host_x86_MOV32_REG_REG(block, REG_ECX, src_b);
+            host_x86_ADD32_REG_REG(block, REG_ECX, src_c);
+            host_x86_SHR32_IMM(block, REG_ECX, (expected_op == FLAGS_ADD8) ? 8 : 16);
+            host_x86_AND32_REG_IMM(block, REG_ECX, 1);
+            host_x86_AND16_REG_IMM(block, dest_reg, ~C_FLAG);
+            host_x86_OR16_REG_REG(block, dest_reg, REG_ECX);
+            break;
+        }
+
+        case FLAGS_ADD32:
+        case FLAGS_SUB8:
+        case FLAGS_SUB16:
+        case FLAGS_SUB32: {
+            int src_b = HOST_REG_GET(uop->src_reg_b_real);
+            int src_c = HOST_REG_GET(uop->src_reg_c_real);
+            host_x86_CMP32_REG_REG(block, src_b, src_c);
+            host_x86_SETcc_REG(block, UOP_CC_B, REG_ECX);
+            host_x86_MOVZX_REG_32_8(block, REG_ECX, REG_ECX);
+            host_x86_AND16_REG_IMM(block, dest_reg, ~C_FLAG);
+            host_x86_OR16_REG_REG(block, dest_reg, REG_ECX);
+            break;
+        }
+
+        default:
+            fatal("REBUILD_C_JOK_DEST_COLD unexpected op %u\n", expected_op);
+    }
+
+    if (codegen_ir_cold_plain)
+        host_x86_MOV16_ABS_REG(block, &cpu_state.flags, dest_reg);
+
+    /* Fast path OK: jump over cold jit_flags_rebuild_c() call. */
+    uop->p = host_x86_JMP_long(block);
+
+    if (mismatch)
+        *mismatch = (uintptr_t) &block_write_data[block_pos] - ((uintptr_t) mismatch + 4);
 
     return 0;
 }
@@ -1476,8 +1864,15 @@ codegen_FADD(codeblock_t *block, uop_t *uop)
     int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
     int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
 
-    if (REG_IS_D(dest_size) && REG_IS_D(src_size_a) && REG_IS_D(src_size_b) && dest_reg == src_reg_a) {
-        host_x86_ADDSD_XREG_XREG(block, dest_reg, src_reg_b);
+    if (REG_IS_D(dest_size) && REG_IS_D(src_size_a) && REG_IS_D(src_size_b)) {
+        if (dest_reg == src_reg_a) {
+            host_x86_ADDSD_XREG_XREG(block, dest_reg, src_reg_b);
+        } else if (dest_reg == src_reg_b) {
+            host_x86_ADDSD_XREG_XREG(block, dest_reg, src_reg_a);
+        } else {
+            host_x86_MOVQ_XREG_XREG(block, dest_reg, src_reg_a);
+            host_x86_ADDSD_XREG_XREG(block, dest_reg, src_reg_b);
+        }
     }
 #    ifdef RECOMPILER_DEBUG
     else
@@ -1537,12 +1932,15 @@ codegen_FMUL(codeblock_t *block, uop_t *uop)
     int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
     int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
 
-    if (REG_IS_D(dest_size) && REG_IS_D(src_size_a) && REG_IS_D(src_size_b) && dest_reg == src_reg_a) {
-        host_x86_MULSD_XREG_XREG(block, dest_reg, src_reg_b);
-    } else if (REG_IS_D(dest_size) && REG_IS_D(src_size_a) && REG_IS_D(src_size_b)) {
-        host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, src_reg_a);
-        host_x86_MULSD_XREG_XREG(block, REG_XMM_TEMP, src_reg_b);
-        host_x86_MOVQ_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+    if (REG_IS_D(dest_size) && REG_IS_D(src_size_a) && REG_IS_D(src_size_b)) {
+        if (dest_reg == src_reg_a) {
+            host_x86_MULSD_XREG_XREG(block, dest_reg, src_reg_b);
+        } else if (dest_reg == src_reg_b) {
+            host_x86_MULSD_XREG_XREG(block, dest_reg, src_reg_a);
+        } else {
+            host_x86_MOVQ_XREG_XREG(block, dest_reg, src_reg_a);
+            host_x86_MULSD_XREG_XREG(block, dest_reg, src_reg_b);
+        }
     }
 #    ifdef RECOMPILER_DEBUG
     else
@@ -1646,8 +2044,14 @@ codegen_JMP(codeblock_t *block, uop_t *uop)
       paths reach codegen_exit_rout by conditional branches or direct jumps
       instead.*/
     if (codegen_block_link && (uop->p == codegen_exit_rout)) {
-        if (uop->imm_data2)
-            codegen_exit_add(block, uop->imm_data2);
+        if (uop->imm_data2) {
+            if (codegen_cycles_host_reg >= 0) {
+                host_x86_ADD32_REG_IMM(block, codegen_cycles_host_reg, uop->imm_data2);
+                host_x86_MOV32_ABS_REG(block, &cpu_state._cycles, codegen_cycles_host_reg);
+            } else {
+                codegen_exit_add(block, uop->imm_data2);
+            }
+        }
 #        ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
         if (codegen_block_direct_ok && codegen_exit_pc_is_const)
             codegen_link_direct_exit(block, codegen_exit_pc_const);
@@ -1927,9 +2331,7 @@ static int        nr_mem_slow;
 static void
 codegen_mem_slow(codeblock_t *block, const mem_slow_t *slow)
 {
-    int saved_fp[16];
-    int nr_fp    = 0;
-    int fp_frame = 0;
+    void *target_rout;
 
     if (slow->misaligned_p)
         jump_here(slow->misaligned_p);
@@ -1957,30 +2359,23 @@ codegen_mem_slow(codeblock_t *block, const mem_slow_t *slow)
                 break;
         }
     }
-    for (uint16_t m = slow->live_fp; m; m &= (uint16_t) (m - 1))
-        saved_fp[nr_fp++] = __builtin_ctz(m);
-    if (nr_fp) {
-        fp_frame = ((nr_fp * 8) + 15) & ~15;
-        host_x86_SUB64_REG_IMM(block, REG_RSP, fp_frame);
-        for (int i = 0; i < nr_fp; i++)
-            host_x86_MOVQ_BASE_OFFSET_XREG(block, REG_RSP, i * 8, saved_fp[i]);
-    }
     /*A byte, word or long store goes straight to its routine's entry behind
       the writelookup2 test, which the block has just done*/
     if (slow->store && (slow->rout == codegen_mem_store_byte) && codegen_mem_store_byte_tracked)
-        host_x86_CALL(block, codegen_mem_store_byte_tracked);
+        target_rout = codegen_mem_store_byte_tracked;
     else if (slow->store && (slow->rout == codegen_mem_store_word) && codegen_mem_store_word_tracked)
-        host_x86_CALL(block, codegen_mem_store_word_tracked);
+        target_rout = codegen_mem_store_word_tracked;
     else if (slow->store && (slow->rout == codegen_mem_store_long) && codegen_mem_store_long_tracked)
-        host_x86_CALL(block, codegen_mem_store_long_tracked);
+        target_rout = codegen_mem_store_long_tracked;
     else {
         host_x86_MOV32_REG_REG(block, REG_ESI, slow->store ? REG_EDI : REG_ECX);
-        host_x86_CALL(block, slow->rout);
+        target_rout = slow->rout;
     }
-    if (nr_fp) {
-        for (int i = 0; i < nr_fp; i++)
-            host_x86_MOVQ_XREG_BASE_OFFSET(block, saved_fp[i], REG_RSP, i * 8);
-        host_x86_ADD64_REG_IMM(block, REG_RSP, fp_frame);
+    if (slow->live_fp) {
+        host_x86_MOV64_REG_ADDR(block, REG_R11, target_rout);
+        host_x86_CALL(block, codegen_mem_call_save_xmm);
+    } else {
+        host_x86_CALL(block, target_rout);
     }
     host_x86_TEST32_REG(block, REG_ESI, REG_ESI);
     codegen_exit_Jcc_add(block, slow->add, codegen_exit_rout, host_x86_JNZ_long, host_x86_JZ_long);
@@ -2605,35 +3000,13 @@ emit_cvtsd2si_rounded(codeblock_t *block, int dest_reg, int src_reg, int is_64)
     done_nearest = host_x86_JMP_long(block);
 
     jump_here(not_nearest);
-    if (codegen_x86_64_has_sse41) {
-        uint32_t *not_floor, *done_floor;
-
-        host_x86_CMP32_REG_IMM(block, REG_ESI, 0x2000);
-        not_floor = host_x86_JNZ_long(block);
-        /* RC == 1 (floor, -inf): ROUNDSD imm=0x09 + CVTSD2SI, zero LDMXCSR */
-        host_x86_ROUNDSD_XREG_XREG_IMM(block, REG_XMM_TEMP, src_reg, 0x09);
-        if (is_64)
-            host_x86_CVTSD2SI_REG64_XREG(block, dest_reg, REG_XMM_TEMP);
-        else
-            host_x86_CVTSD2SI_REG_XREG(block, dest_reg, REG_XMM_TEMP);
-        done_floor = host_x86_JMP_long(block);
-
-        jump_here(not_floor);
-        /* RC == 2 (ceil, +inf): ROUNDSD imm=0x0A + CVTSD2SI, zero LDMXCSR */
-        host_x86_ROUNDSD_XREG_XREG_IMM(block, REG_XMM_TEMP, src_reg, 0x0a);
-        if (is_64)
-            host_x86_CVTSD2SI_REG64_XREG(block, dest_reg, REG_XMM_TEMP);
-        else
-            host_x86_CVTSD2SI_REG_XREG(block, dest_reg, REG_XMM_TEMP);
-        jump_here(done_floor);
-    } else {
-        host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
-        if (is_64)
-            host_x86_CVTSD2SI_REG64_XREG(block, dest_reg, src_reg);
-        else
-            host_x86_CVTSD2SI_REG_XREG(block, dest_reg, src_reg);
-        host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
-    }
+    /* Rare RC == 1 (floor) / RC == 2 (ceil) handled out-of-line in shared helper. */
+    host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, src_reg);
+    host_x86_CALL(block, is_64 ? codegen_cvtsd2si_rc12_64 : codegen_cvtsd2si_rc12_32);
+    if (is_64)
+        host_x86_MOV64_REG_REG(block, dest_reg, REG_RSI);
+    else
+        host_x86_MOV32_REG_REG(block, dest_reg, REG_ESI);
     jump_here(done_trunc);
     jump_here(done_nearest);
 }
@@ -5263,9 +5636,15 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_CMP_IMM_JZ_DEST_COLD &
         UOP_MASK]
     = codegen_CMP_IMM_JZ_DEST,
+    [UOP_CMP_IMM_JNZ_DEST_COLD &
+        UOP_MASK]
+    = codegen_CMP_IMM_JNZ_DEST,
     [UOP_TEST_IMM_JZ_DEST_COLD &
         UOP_MASK]
     = codegen_TEST_IMM_JZ_DEST,
+    [UOP_TEST_IMM_JNZ_DEST_COLD &
+        UOP_MASK]
+    = codegen_TEST_IMM_JNZ_DEST,
 
     [UOP_TEST_JNS_DEST &
         UOP_MASK]
@@ -5377,6 +5756,12 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_FDIV_FLAGS_JSLOW_DEST &
         UOP_MASK]
     = codegen_FDIV_FLAGS_JSLOW_DEST,
+    [UOP_FDIV_FLAGS_JOK_DEST_COLD &
+        UOP_MASK]
+    = codegen_FDIV_FLAGS_JOK_DEST_COLD,
+    [UOP_REBUILD_C_JOK_DEST_COLD &
+        UOP_MASK]
+    = codegen_REBUILD_C_JOK_DEST_COLD,
     [UOP_FMUL &
         UOP_MASK]
     = codegen_FMUL,

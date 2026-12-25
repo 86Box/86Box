@@ -236,7 +236,7 @@ enum {
 
 #define IREG_ST(r)                 (IREG_ST0 + ((cpu_state.TOP + (r)) & 7) + IREG_SIZE_D)
 #define IREG_ST_i64(r)             (IREG_ST0_i64 + ((cpu_state.TOP + (r)) & 7) + IREG_SIZE_Q)
-#define IREG_tag(r)                (IREG_tag0 + ((cpu_state.TOP + (r)) & 7))
+#define IREG_tag(r)                (IREG_tag0 + ((cpu_state.TOP + (r)) & 7) + IREG_SIZE_B)
 #define IREG_tag_B(r)              (IREG_tag0 + ((cpu_state.TOP + (r)) & 7) + IREG_SIZE_B)
 
 #define IREG_MM(reg)               ((reg) + IREG_MM0)
@@ -421,6 +421,7 @@ codegen_reg_read_uncounted(int reg)
 
 int reg_is_native_size(ir_reg_t ir_reg);
 int ireg_is_high_byte_accessed(int ireg);
+void codegen_reg_set_high_byte_mask(uint8_t mask);
 
 /*The x87 tags the block's code so far has left valid and empty, one bit per
   IREG_tag0 + n: what holds on every path through it that is still in the
@@ -428,6 +429,7 @@ int ireg_is_high_byte_accessed(int ireg);
   (codegen_generate_call), and a tag's bits whenever any uop writes it.*/
 extern uint8_t codegen_fpu_tag_valid;
 extern uint8_t codegen_fpu_tag_empty;
+extern uint8_t codegen_fpu_tag_no_i64;
 
 static inline ir_reg_t
 codegen_reg_write(int reg, int uop_nr)
@@ -438,20 +440,21 @@ codegen_reg_write(int reg, int uop_nr)
 
     reg_touched[IREG_GET_REG(reg) >> 6] |= 1ull << (IREG_GET_REG(reg) & 0x3f);
     if ((unsigned) (IREG_GET_REG(reg) - IREG_tag0) < 8) {
-        codegen_fpu_tag_valid &= ~(1 << (IREG_GET_REG(reg) - IREG_tag0));
-        codegen_fpu_tag_empty &= ~(1 << (IREG_GET_REG(reg) - IREG_tag0));
+        codegen_fpu_tag_valid  &= ~(1 << (IREG_GET_REG(reg) - IREG_tag0));
+        codegen_fpu_tag_empty  &= ~(1 << (IREG_GET_REG(reg) - IREG_tag0));
+        codegen_fpu_tag_no_i64 &= ~(1 << (IREG_GET_REG(reg) - IREG_tag0));
     }
 
     if (dirty_ir_regs[(IREG_GET_REG(reg) >> 6) & 3] & (1ull << ((uint64_t)IREG_GET_REG(reg) & 0x3full))) {
         dirty_ir_regs[(IREG_GET_REG(reg) >> 6) & 3] &= ~(1ull << ((uint64_t)IREG_GET_REG(reg) & 0x3full));
-        if ((IREG_GET_REG(reg) > IREG_EBX && ireg_is_permanent(IREG_GET_REG(reg))) && last_version > 0) {
+        if (ireg_is_permanent(IREG_GET_REG(reg)) && last_version > 0) {
             reg_version[IREG_GET_REG(reg)][last_version].flags |= REG_FLAGS_REQUIRED;
         }
     }
     ireg.reg     = reg;
     ireg.version = last_version + 1;
 
-    if (IREG_GET_REG(reg) > IREG_EBX && last_version && !reg_version[IREG_GET_REG(reg)][last_version].refcount && !(reg_version[IREG_GET_REG(reg)][last_version].flags & REG_FLAGS_REQUIRED)) {
+    if (last_version && !reg_version[IREG_GET_REG(reg)][last_version].refcount && !(reg_version[IREG_GET_REG(reg)][last_version].flags & REG_FLAGS_REQUIRED)) {
         if (reg_is_native_size(ireg)) /*Non-native size registers have an implicit dependency on the previous version, so don't add to dead list*/
             add_to_dead_list(&reg_version[IREG_GET_REG(reg)][last_version], IREG_GET_REG(reg), last_version);
     }
@@ -487,6 +490,14 @@ void codegen_reg_reset(void);
 void codegen_reg_disable_host_reg(int host_reg);
 /*Bitmask of host integer register numbers (1 << reg) currently holding a valid IR register*/
 uint16_t codegen_reg_live_host_mask(void);
+/*Return host integer register number holding ireg, or -1 if not currently loaded*/
+int codegen_reg_find_loaded_host_reg(int ireg);
+/*Return 1 and store deferred immediate if ireg is currently pending in lazy_pending[]*/
+int codegen_reg_find_lazy_imm(int ireg, uint32_t *imm_out);
+/*Invalidate x87 tag/TOP/ST host slots overlapped by UOP_MMX_ENTER (keeps GPRs and MM0..7)*/
+void codegen_reg_invalidate_x87_for_mmx(void);
+/*Host GPR still holding cpu_state._cycles immediately after codegen_reg_flush_invalidate(), or -1*/
+extern int codegen_cycles_host_reg;
 /*Bitmask of host FP register numbers (1 << reg) currently holding a valid IR register*/
 uint16_t codegen_reg_live_fp_host_mask(void);
 /*Bitmask of host FP register numbers (1 << reg) currently live and HOST_REG_FLAG_CALL_VOLATILE*/
@@ -506,6 +517,7 @@ void codegen_reg_alloc_register(ir_reg_t dest_reg_a, ir_reg_t src_reg_a, ir_reg_
 #ifdef CODEGEN_BACKEND_HAS_MOV_IMM
 int  codegen_reg_is_loaded(ir_reg_t ir_reg);
 void codegen_reg_write_imm(codeblock_t *block, ir_reg_t ir_reg, uint32_t imm_data);
+int  codegen_reg_can_write_imm(const codeblock_t *block, ir_reg_t ir_reg);
 #endif
 
 #ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK

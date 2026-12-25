@@ -330,21 +330,22 @@ codegen_reg_mark_as_required(void)
     dirty_ir_regs[0] = dirty_ir_regs[1] = 0;
 }
 
-/*IR registers that may be accessed via AH-BH high-byte subregisters: only
-  guest EAX, ECX, EDX and EBX ever carry IREG_SIZE_BH.*/
+/*Per-block bitmask of guest EAX..EBX (bits 0..3) actually read or written via
+  IREG_SIZE_BH (AH/CH/DH/BH). Computed after unrolling over all live & sunk uops.*/
+static uint8_t block_hb_mask = 0x0f;
+
+void
+codegen_reg_set_high_byte_mask(uint8_t mask)
+{
+    block_hb_mask = mask & 0x0fu;
+}
+
 int
 ireg_is_high_byte_accessed(int ireg)
 {
-    switch (ireg) {
-        case IREG_EAX:
-        case IREG_ECX:
-        case IREG_EDX:
-        case IREG_EBX:
-            return 1;
-
-        default:
-            return 0;
-    }
+    if ((unsigned) ireg <= IREG_EBX)
+        return (block_hb_mask >> ireg) & 1;
+    return 0;
 }
 
 static inline int
@@ -373,7 +374,7 @@ codegen_check_regs(void)
     for (i = 0; i < IREG_COUNT; i++) {
         if (ireg_data[i].is_volatile == REG_PERMANENT)
             ireg_permanent_mask[i >> 6] |= 1ull << (i & 0x3f);
-        ireg_mark_bytes[i] = ((i >= IREG_ESP) && (ireg_data[i].is_volatile == REG_PERMANENT)) ? 0xff : 0;
+        ireg_mark_bytes[i] = (ireg_data[i].is_volatile == REG_PERMANENT) ? 0xff : 0;
     }
 #ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
     codegen_reg_lazy_init();
@@ -410,6 +411,56 @@ codegen_reg_live_host_mask(void)
             mask |= (uint16_t) (1u << host_reg_set.reg_list[c].reg);
     }
     return mask;
+}
+
+int
+codegen_reg_find_loaded_host_reg(int ireg)
+{
+    for (int c = 0; c < host_reg_set.nr_regs; c++) {
+        if (!ir_reg_is_invalid(host_reg_set.regs[c]) && (IREG_GET_REG(host_reg_set.regs[c].reg) == ireg))
+            return host_reg_set.reg_list[c].reg;
+    }
+    return -1;
+}
+
+int
+codegen_reg_find_lazy_imm(int ireg, uint32_t *imm_out)
+{
+#ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
+    for (int i = 0; i < nr_lazy_pending; i++) {
+        if ((lazy_pending[i].kind == LAZY_KIND_IMM) && (lazy_pending[i].ireg == ireg)) {
+            *imm_out = lazy_pending[i].imm;
+            return 1;
+        }
+    }
+#else
+    (void) ireg;
+    (void) imm_out;
+#endif
+    return 0;
+}
+
+void
+codegen_reg_invalidate_x87_for_mmx(void)
+{
+    for (int c = 0; c < host_reg_set.nr_regs; c++) {
+        if (ir_reg_is_invalid(host_reg_set.regs[c]))
+            continue;
+        int r = IREG_GET_REG(host_reg_set.regs[c].reg);
+        if ((r == IREG_FPU_TOP) || ((unsigned) (r - IREG_tag0) < 8)) {
+            host_reg_assign(&host_reg_set, c, invalid_ir_reg);
+            host_reg_set.dirty[c] = 0;
+        }
+    }
+    for (int c = 0; c < host_fp_reg_set.nr_regs; c++) {
+        if (ir_reg_is_invalid(host_fp_reg_set.regs[c]))
+            continue;
+        int r = IREG_GET_REG(host_fp_reg_set.regs[c].reg);
+        if (((unsigned) (r - IREG_ST0) < 8) || ((unsigned) (r - IREG_ST0_i64) < 8)) {
+            host_reg_assign(&host_fp_reg_set, c, invalid_ir_reg);
+            host_fp_reg_set.dirty[c] = 0;
+        }
+    }
 }
 
 uint16_t
@@ -477,6 +528,8 @@ codegen_reg_reset(void)
     host_fp_reg_set.nr_regs  = CODEGEN_HOST_FP_REGS;
 
     dirty_ir_regs[0] = dirty_ir_regs[1] = 0;
+    block_hb_mask           = 0x0f;
+    codegen_cycles_host_reg = -1;
 
     for (int w = 0; w < (int) (sizeof(reg_touched) / sizeof(reg_touched[0])); w++) {
         uint64_t touched = reg_touched[w];
@@ -826,14 +879,35 @@ codegen_reg_write_imm(codeblock_t *block, ir_reg_t ir_reg, uint32_t imm_data)
                 codegen_direct_write_32_imm(block, p, imm_data);
             break;
 
+        case REG_FPU_ST_BYTE:
+            if (block->flags & CODEBLOCK_STATIC_TOP)
+                codegen_direct_write_8_imm(block, &cpu_state.tag[reg_idx & 7], imm_data);
+            else
+                fatal("codegen_reg_write_imm - dynamic TOP REG_FPU_ST_BYTE\n");
+            break;
+
         case REG_POINTER:
         case REG_QWORD:
         case REG_DOUBLE:
-        case REG_FPU_ST_BYTE:
         case REG_FPU_ST_QWORD:
         case REG_FPU_ST_DOUBLE:
         default:
             fatal("codegen_reg_write_imm - native_size=%i\n", ireg_data[reg_idx].native_size);
+    }
+}
+
+int
+codegen_reg_can_write_imm(const codeblock_t *block, ir_reg_t ir_reg)
+{
+    switch (ireg_data[IREG_GET_REG(ir_reg.reg)].native_size) {
+        case REG_BYTE:
+        case REG_WORD:
+        case REG_DWORD:
+            return 1;
+        case REG_FPU_ST_BYTE:
+            return (block->flags & CODEBLOCK_STATIC_TOP) != 0;
+        default:
+            return 0;
     }
 }
 #endif
@@ -896,6 +970,7 @@ codegen_reg_lazy_init(void)
                 case REG_POINTER:
                 case REG_QWORD:
                 case REG_DOUBLE:
+                case REG_FPU_ST_BYTE:
                 case REG_FPU_ST_QWORD:
                 case REG_FPU_ST_DOUBLE:
                     ireg_lazy_deferrable[i] = (uintptr_t) ireg_data[i].p >= 256;
@@ -1209,6 +1284,12 @@ lazy_store_host(codeblock_t *block, int ireg, int host_reg, int copy_size)
             break;
         case REG_DOUBLE:
             codegen_direct_write_double(block, p, host_reg);
+            break;
+        case REG_FPU_ST_BYTE:
+            if (block->flags & CODEBLOCK_STATIC_TOP)
+                codegen_direct_write_8(block, &cpu_state.tag[ireg & 7], host_reg);
+            else
+                codegen_direct_write_st_8(block, &cpu_state.tag[0], ireg & 7, host_reg);
             break;
         case REG_FPU_ST_QWORD:
             if (block->flags & CODEBLOCK_STATIC_TOP)
@@ -1955,17 +2036,25 @@ codegen_reg_cold_rejoin(codeblock_t *block)
 
 #endif
 
+int codegen_cycles_host_reg = -1;
+
 void
 codegen_reg_flush_invalidate(UNUSED(ir_data_t *ir), codeblock_t *block)
 {
     host_reg_set_t *reg_set;
     int             c;
+    int             cycles_reg = -1;
+    int             cycles_cnt = 0;
 
 #ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
     lazy_pending_store_all(block);
 #endif
     reg_set = &host_reg_set;
     for (c = 0; c < reg_set->nr_regs; c++) {
+        if (!ir_reg_is_invalid(reg_set->regs[c]) && (IREG_GET_REG(reg_set->regs[c].reg) == IREG_cycles)) {
+            cycles_reg = reg_set->reg_list[c].reg;
+            cycles_cnt++;
+        }
         if (host_reg_needs_writeback(reg_set, c)) {
 #ifdef CODEGEN_PROFILE
             codegen_profile.gpr_flushes++;
@@ -1975,6 +2064,7 @@ codegen_reg_flush_invalidate(UNUSED(ir_data_t *ir), codeblock_t *block)
         host_reg_assign(reg_set, c, invalid_ir_reg);
         reg_set->dirty[c] = 0;
     }
+    codegen_cycles_host_reg = (cycles_cnt == 1) ? cycles_reg : -1;
 
     reg_set = &host_fp_reg_set;
     for (c = 0; c < reg_set->nr_regs; c++) {
@@ -1993,6 +2083,32 @@ codegen_reg_flush_invalidate(UNUSED(ir_data_t *ir), codeblock_t *block)
     }
 }
 
+static void
+dead_list_try_push_src(ir_data_t *ir, ir_reg_t src)
+{
+    if (src.reg == IREG_INVALID)
+        return;
+    int            r    = IREG_GET_REG(src.reg);
+    int            v    = src.version;
+    reg_version_t *regv = &reg_version[r][v];
+
+    if (regv->refcount)
+        regv->refcount--;
+    if (regv->refcount || !v || (regv->flags & (REG_FLAGS_REQUIRED | REG_FLAGS_DEAD)))
+        return;
+    /* Do not kill version v if the next live version of r is a partial
+       (non-native-size) write that implicitly preserves bits of v. */
+    int last = reg_last_version[r];
+    for (int nv = v + 1; nv <= last; nv++) {
+        if (reg_version[r][nv].flags & REG_FLAGS_DEAD)
+            continue;
+        if (!reg_is_native_size(ir->uops[reg_version[r][nv].parent_uop].dest_reg_a))
+            return;
+        break;
+    }
+    add_to_dead_list(regv, r, v);
+}
+
 /*Process dead register list, and optimise out register versions and uOPs where
   possible*/
 void
@@ -2002,34 +2118,22 @@ codegen_reg_process_dead_list(ir_data_t *ir)
         int            version = reg_dead_list & 0xff;
         int            reg     = reg_dead_list >> 8;
         reg_version_t *regv    = &reg_version[reg][version];
-        uop_t         *uop     = &ir->uops[regv->parent_uop];
-
-        /*Barrier uOPs should be preserved*/
-        if (!(uop->type & (UOP_TYPE_BARRIER | UOP_TYPE_ORDER_BARRIER))) {
-            uop->type = UOP_INVALID;
-            /*Adjust refcounts on source registers. If these drop to
-              zero then those registers can be considered for removal*/
-            if (uop->src_reg_a.reg != IREG_INVALID) {
-                reg_version_t *src_regv = &reg_version[IREG_GET_REG(uop->src_reg_a.reg)][uop->src_reg_a.version];
-                src_regv->refcount--;
-                if (!src_regv->refcount)
-                    add_to_dead_list(src_regv, IREG_GET_REG(uop->src_reg_a.reg), uop->src_reg_a.version);
-            }
-            if (uop->src_reg_b.reg != IREG_INVALID) {
-                reg_version_t *src_regv = &reg_version[IREG_GET_REG(uop->src_reg_b.reg)][uop->src_reg_b.version];
-                src_regv->refcount--;
-                if (!src_regv->refcount)
-                    add_to_dead_list(src_regv, IREG_GET_REG(uop->src_reg_b.reg), uop->src_reg_b.version);
-            }
-            if (uop->src_reg_c.reg != IREG_INVALID) {
-                reg_version_t *src_regv = &reg_version[IREG_GET_REG(uop->src_reg_c.reg)][uop->src_reg_c.version];
-                src_regv->refcount--;
-                if (!src_regv->refcount)
-                    add_to_dead_list(src_regv, IREG_GET_REG(uop->src_reg_c.reg), uop->src_reg_c.version);
-            }
-            regv->flags |= REG_FLAGS_DEAD;
-        }
 
         reg_dead_list = regv->next;
+        if (!version || regv->refcount || (regv->flags & (REG_FLAGS_REQUIRED | REG_FLAGS_DEAD)))
+            continue;
+
+        uop_t *uop = &ir->uops[regv->parent_uop];
+
+        /*Barrier, cold-branch, and jump uOPs must be preserved*/
+        if (!(uop->type & (UOP_TYPE_BARRIER | UOP_TYPE_ORDER_BARRIER | UOP_TYPE_COLD | UOP_TYPE_JUMP))) {
+            uop->type = UOP_INVALID;
+            regv->flags |= REG_FLAGS_DEAD;
+            /*Adjust refcounts on source registers. If these drop to
+              zero then those registers can be considered for removal*/
+            dead_list_try_push_src(ir, uop->src_reg_a);
+            dead_list_try_push_src(ir, uop->src_reg_b);
+            dead_list_try_push_src(ir, uop->src_reg_c);
+        }
     }
 }

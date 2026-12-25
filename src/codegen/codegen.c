@@ -108,6 +108,7 @@ static struct {
     int      mmx_entered;  /*codegen_mmx_entered as the instruction was compiled*/
     uint8_t  tag_valid;    /*codegen_fpu_tag_valid as the instruction was compiled*/
     uint8_t  tag_empty;    /*codegen_fpu_tag_empty as the instruction was compiled*/
+    uint8_t  tag_no_i64;   /*codegen_fpu_tag_no_i64 as the instruction was compiled*/
 } codegen_instructions[MAX_INSTRUCTION_COUNT];
 
 int
@@ -138,10 +139,11 @@ codegen_get_instruction_entered(int ins, int *fpu_entered, int *fpu_es_check, in
 /*The x87 tags known valid and empty as instruction number ins of the block
   was compiled*/
 void
-codegen_get_instruction_tags(int ins, uint8_t *tag_valid, uint8_t *tag_empty)
+codegen_get_instruction_tags(int ins, uint8_t *tag_valid, uint8_t *tag_empty, uint8_t *tag_no_i64)
 {
-    *tag_valid = codegen_instructions[ins].tag_valid;
-    *tag_empty = codegen_instructions[ins].tag_empty;
+    *tag_valid  = codegen_instructions[ins].tag_valid;
+    *tag_empty  = codegen_instructions[ins].tag_empty;
+    *tag_no_i64 = codegen_instructions[ins].tag_no_i64;
 }
 
 /*Set with the address of a MOV SS whose handler compiled it as the first of
@@ -799,9 +801,13 @@ codegen_fp_pending_check(ir_data_t *ir)
     if (fpu_softfloat)
         return;
 
+#ifdef CODEGEN_BACKEND_HAS_COLD_REGION
+    jump_uop = uop_TEST_IMM_JZ_DEST_COLD(ir, IREG_NPXS, 0x80);
+#else
     uop_MOVZX(ir, IREG_temp0, IREG_NPXS);
     uop_AND_IMM(ir, IREG_temp0, IREG_temp0, 0x80);
     jump_uop = uop_CMP_IMM_JZ_DEST(ir, IREG_temp0, 0);
+#endif
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
     uop_CALL_FUNC_RESULT(ir, IREG_temp0, codegen_fp_pending);
     codegen_exit_on_one(ir, IREG_temp0);
@@ -1109,11 +1115,19 @@ codegen_fpu_guard_int_indefinite(ir_data_t *ir, uint32_t fetchdat, uint32_t op_3
     int jump_uop;
 
     codegen_accumulate_flush(ir);
+#ifdef CODEGEN_BACKEND_HAS_COLD_REGION
+    if (indefinite == 0x8000) {
+        uop_MOVZX(ir, IREG_temp1, src_reg);
+        jump_uop = uop_CMP_IMM_JNZ_DEST_COLD(ir, IREG_temp1, indefinite);
+    } else
+        jump_uop = uop_CMP_IMM_JNZ_DEST_COLD(ir, src_reg, indefinite);
+#else
     if (indefinite == 0x8000) {
         uop_MOVZX(ir, IREG_temp1, src_reg);
         jump_uop = uop_CMP_IMM_JNZ_DEST(ir, IREG_temp1, indefinite);
     } else
         jump_uop = uop_CMP_IMM_JNZ_DEST(ir, src_reg, indefinite);
+#endif
     codegen_fpu_handover(ir, fetchdat, op_32, interp_pc, target_seg);
     uop_set_jump_dest(ir, jump_uop);
 }
@@ -1148,7 +1162,7 @@ codegen_fpu_guard_cw_unmasks(ir_data_t *ir, uint32_t next_pc, int cw_reg)
     uop_MOVZX(ir, IREG_temp2, IREG_NPXS);
     uop_AND(ir, IREG_temp1, IREG_temp1, IREG_temp2);
     uop_AND_IMM(ir, IREG_temp1, IREG_temp1, 0x3f);
-    jump_uop = uop_CMP_IMM_JZ_DEST(ir, IREG_temp1, 0);
+    jump_uop = uop_GUARD_JZ_DEST(ir, IREG_temp1, 0);
     uop_MOV_IMM(ir, IREG_pc, next_pc);
     uop_LOAD_FUNC_ARG_REG(ir, 0, cw_reg);
     uop_CALL_FUNC(ir, codegen_fldcw_unmasks);
@@ -1181,6 +1195,26 @@ codegen_fpu_rc_nearest(ir_data_t *ir)
         return 1;
     codegen_fpu_class_dirty = 0;
     codegen_accumulate_flush(ir);
+#ifdef CODEGEN_BACKEND_HAS_COLD_REGION
+    if (!(cpu_state.npxc & 0x300)) {
+        jump_uop = uop_TEST_IMM_JZ_DEST_COLD(ir, IREG_NPXC, 0xf00);
+        uop_MOV_IMM(ir, IREG_pc, codegen_instr_pc);
+        uop_JMP(ir, codegen_exit_rout);
+        codegen_exit_stamp(ir, EXIT_FAULT_HELD);
+        uop_set_jump_dest(ir, jump_uop);
+    } else {
+        jump_uop = uop_TEST_IMM_JZ_DEST_COLD(ir, IREG_NPXC, 0xc00);
+        uop_MOV_IMM(ir, IREG_pc, codegen_instr_pc);
+        uop_JMP(ir, codegen_exit_rout);
+        codegen_exit_stamp(ir, EXIT_FAULT_HELD);
+        uop_set_jump_dest(ir, jump_uop);
+        jump_uop = uop_TEST_IMM_JNZ_DEST_COLD(ir, IREG_NPXC, 0x300);
+        uop_MOV_IMM(ir, IREG_pc, codegen_instr_pc);
+        uop_JMP(ir, codegen_exit_rout);
+        codegen_exit_stamp(ir, EXIT_FAULT_HELD);
+        uop_set_jump_dest(ir, jump_uop);
+    }
+#else
     uop_MOV_IMM(ir, IREG_pc, codegen_instr_pc);
     uop_MOVZX(ir, IREG_temp0, IREG_NPXC);
     if (!(cpu_state.npxc & 0x300)) {
@@ -1198,6 +1232,7 @@ codegen_fpu_rc_nearest(ir_data_t *ir)
         uop_AND_IMM(ir, IREG_temp1, IREG_temp0, 0x300);
         uop_CMP_IMM_JZ(ir, IREG_temp1, 0, codegen_exit_rout);
     }
+#endif
     return 1;
 }
 
@@ -1742,14 +1777,16 @@ generate_call:
     /*Whatever cleared the entry (the block's start, an MMX instruction, an
       interpreted one, LMSW) may have changed the tags behind the IR*/
     if (!codegen_fpu_entered) {
-        codegen_fpu_tag_valid = 0;
-        codegen_fpu_tag_empty = 0;
+        codegen_fpu_tag_valid  = 0;
+        codegen_fpu_tag_empty  = 0;
+        codegen_fpu_tag_no_i64 = 0;
     }
     codegen_instructions[block->ins].fpu_entered  = codegen_fpu_entered;
     codegen_instructions[block->ins].fpu_es_check = codegen_fpu_es_check;
     codegen_instructions[block->ins].mmx_entered  = codegen_mmx_entered;
     codegen_instructions[block->ins].tag_valid    = codegen_fpu_tag_valid;
     codegen_instructions[block->ins].tag_empty    = codegen_fpu_tag_empty;
+    codegen_instructions[block->ins].tag_no_i64   = codegen_fpu_tag_no_i64;
 
     /*An instruction behind a LOCK it can't take is a hand-over, which no
       unrolled copy repeats, so its event is not replayed*/
@@ -2093,8 +2130,9 @@ codegen_skip:
     }
     /*Nor are the tags known after any interpreted instruction: an x87 one
       can load them, and any can reach a reset through its I/O*/
-    codegen_fpu_tag_valid = 0;
-    codegen_fpu_tag_empty = 0;
+    codegen_fpu_tag_valid  = 0;
+    codegen_fpu_tag_empty  = 0;
+    codegen_fpu_tag_no_i64 = 0;
     /*An interpreted x87 or 0F instruction can undo what the block took as
       done (FNINIT, FRSTOR, FXRSTOR and FEMMS empty the tags and leave MMX
       mode, CLTS changes CR0): the next compiled FPU or MMX instruction

@@ -536,6 +536,10 @@ x87_dyn_fdiv(uint32_t imm)
     if (!(cpu_state.npxc & 0x300))
         *dst = (double) (float) *dst;
     cpu_state.tag[(cpu_state.TOP + dest) & 7] = TAG_VALID;
+    if (imm & 0x8000) {
+        cpu_state.tag[cpu_state.TOP & 7] &= TAG_DENORMAL;
+        cpu_state.TOP = (cpu_state.TOP + 1) & 7;
+    }
     return 0;
 }
 

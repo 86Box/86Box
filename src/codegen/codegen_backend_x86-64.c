@@ -63,6 +63,9 @@ void *codegen_rep_rout[2][3][2];
 void *codegen_load_seg_rout[5];
 void *codegen_retf_rout[2][2];
 void *codegen_call_far_rout[2][2];
+void *codegen_mem_call_save_xmm;
+void *codegen_cvtsd2si_rc12_32;
+void *codegen_cvtsd2si_rc12_64;
 int   codegen_x86_64_has_sse41 = 0;
 int   codegen_x86_64_has_fma   = 0;
 
@@ -2361,10 +2364,11 @@ build_link_routine(codeblock_t *block)
 
     /*Consolidated slice, timer_target, and update_tsc() guard: direct_limit is
       computed before entering compiled code and set to INT32_MAX by update_tsc(),
-      timer_target changes, or any async event.*/
+      timer_target changes, or any async event. Slot already matched, so return
+      NULL via codegen_exit_rout instead of invoking codegen_link_patch().*/
     rx_rm(block, 0, 0, 0x8b, REG_R14, REG_RBP, rx_state(&cpu_state._cycles));
     lx_abs(block, 0, 0, 0x3b, REG_R14, (void *) &cpu_events.direct_limit);
-    miss[nr_miss++] = rx_jcc(block, LX_CC_LE);
+    rx_patch(rx_jcc(block, LX_CC_LE), codegen_exit_rout);
 
     /*Paging and cache-disable bits as when the slot was filled. R9D = them
       from here on, R12D = phys_page*/
@@ -2738,13 +2742,6 @@ codegen_backend_init(void)
     build_link_routine(block);
 #    endif
 
-    block_write_data = NULL;
-
-    asm(
-        "stmxcsr %0\n"
-        : "=m"(cpu_state.old_fp_control));
-    cpu_state.trunc_fp_control = cpu_state.old_fp_control | 0x6000;
-
     {
         uint32_t eax = 1, ebx = 0, ecx = 0, edx = 0;
 #    ifdef _MSC_VER
@@ -2771,6 +2768,78 @@ codegen_backend_init(void)
                 codegen_x86_64_has_fma = 1;
         }
     }
+
+    /* Shared cold trampoline saving call-volatile XMMs around a memory slow-path
+       routine call (target in R11). Stack enters 8 mod 16 from caller CALL;
+       SUB RSP, frame (120 on SysV = 15*8, 40 on Win64 = 5*8) leaves RSP 0 mod 16
+       so CALL R11 enters the memory routine with RSP 8 mod 16, matching a direct
+       CALL from the block body. */
+    codegen_mem_call_save_xmm = routine_start(block, 0x140);
+    {
+#    ifdef _WIN64
+        const int max_xmm = REG_XMM5;
+        const int frame   = 5 * 8;
+#    else
+        const int max_xmm = REG_XMM15;
+        const int frame   = 15 * 8;
+#    endif
+        static const uint8_t call_r11[3] = { 0x41, 0xff, 0xd3 }; /* CALL R11 */
+
+        host_x86_SUB64_REG_IMM(block, REG_RSP, frame);
+        for (int r = REG_XMM1; r <= max_xmm; r++)
+            host_x86_MOVQ_BASE_OFFSET_XREG(block, REG_RSP, (r - REG_XMM1) * 8, r);
+        rx_bytes(block, call_r11, 3);
+        for (int r = REG_XMM1; r <= max_xmm; r++)
+            host_x86_MOVQ_XREG_BASE_OFFSET(block, r, REG_RSP, (r - REG_XMM1) * 8);
+        host_x86_ADD64_REG_IMM(block, REG_RSP, frame);
+        host_x86_RET(block);
+    }
+
+    /* Out-of-line floor (RC=1) / ceil (RC=2) double-to-int conversion helpers:
+       input XMM0 = value, ESI = new_fp_control & 0x6000; output ESI/RSI. */
+    for (int is_64 = 0; is_64 < 2; is_64++) {
+        void *entry = routine_start(block, 0x60);
+        if (is_64)
+            codegen_cvtsd2si_rc12_64 = entry;
+        else
+            codegen_cvtsd2si_rc12_32 = entry;
+
+        if (codegen_x86_64_has_sse41) {
+            uint32_t *not_floor;
+
+            host_x86_CMP32_REG_IMM(block, REG_ESI, 0x2000);
+            not_floor = host_x86_JNZ_long(block);
+            host_x86_ROUNDSD_XREG_XREG_IMM(block, REG_XMM_TEMP, REG_XMM_TEMP, 0x09);
+            if (is_64)
+                host_x86_CVTSD2SI_REG64_XREG(block, REG_RSI, REG_XMM_TEMP);
+            else
+                host_x86_CVTSD2SI_REG_XREG(block, REG_ESI, REG_XMM_TEMP);
+            host_x86_RET(block);
+
+            *not_floor = (uint32_t) ((uintptr_t) &block_write_data[block_pos] - ((uintptr_t) not_floor + 4));
+            host_x86_ROUNDSD_XREG_XREG_IMM(block, REG_XMM_TEMP, REG_XMM_TEMP, 0x0a);
+            if (is_64)
+                host_x86_CVTSD2SI_REG64_XREG(block, REG_RSI, REG_XMM_TEMP);
+            else
+                host_x86_CVTSD2SI_REG_XREG(block, REG_ESI, REG_XMM_TEMP);
+            host_x86_RET(block);
+        } else {
+            host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
+            if (is_64)
+                host_x86_CVTSD2SI_REG64_XREG(block, REG_RSI, REG_XMM_TEMP);
+            else
+                host_x86_CVTSD2SI_REG_XREG(block, REG_ESI, REG_XMM_TEMP);
+            host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
+            host_x86_RET(block);
+        }
+    }
+
+    block_write_data = NULL;
+
+    asm(
+        "stmxcsr %0\n"
+        : "=m"(cpu_state.old_fp_control));
+    cpu_state.trunc_fp_control = cpu_state.old_fp_control | 0x6000;
 }
 
 void
@@ -2928,8 +2997,14 @@ codegen_link_direct_exit(codeblock_t *block, uint32_t target_pc)
     /* Keep all exit instructions in one chunk so patch_jmp never splits. */
     codegen_alloc(block, check_npxc ? 64 : 36);
 
-    host_x86_MOV32_REG_ABS(block, REG_EAX, &cpu_state._cycles);
-    lx_abs(block, 0, 0, 0x3b, REG_RAX, (void *) &cpu_events.direct_limit);
+    const int cyc_reg = codegen_cycles_host_reg;
+    codegen_cycles_host_reg = -1;
+    if (cyc_reg >= 0) {
+        lx_abs(block, 0, 0, 0x3b, cyc_reg, (void *) &cpu_events.direct_limit);
+    } else {
+        host_x86_MOV32_REG_ABS(block, REG_EAX, &cpu_state._cycles);
+        lx_abs(block, 0, 0, 0x3b, REG_RAX, (void *) &cpu_events.direct_limit);
+    }
     rx_patch(rx_jcc(block, LX_CC_LE), codegen_exit_rout);
 
     if (check_npxc) {
@@ -2967,8 +3042,14 @@ codegen_link_mru_exit(codeblock_t *block)
     const int32_t pc_disp  = rx_state(&cpu_state.pc);
 
     codegen_alloc(block, 48);
-    host_x86_MOV32_REG_ABS(block, REG_EAX, &cpu_state._cycles);
-    lx_abs(block, 0, 0, 0x3b, REG_RAX, (void *) &cpu_events.direct_limit);
+    const int cyc_reg = codegen_cycles_host_reg;
+    codegen_cycles_host_reg = -1;
+    if (cyc_reg >= 0) {
+        lx_abs(block, 0, 0, 0x3b, cyc_reg, (void *) &cpu_events.direct_limit);
+    } else {
+        host_x86_MOV32_REG_ABS(block, REG_EAX, &cpu_state._cycles);
+        lx_abs(block, 0, 0, 0x3b, REG_RAX, (void *) &cpu_events.direct_limit);
+    }
     rx_patch(rx_jcc(block, LX_CC_LE), codegen_exit_rout);
     /* CMP dword ptr [RBP + disp8(cpu_state.pc)], imm32(0xffffffff) */
     uint8_t cmp_pc[7] = { 0x81, 0x7d, (uint8_t) (int8_t) pc_disp, 0xff, 0xff, 0xff, 0xff };

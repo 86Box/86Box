@@ -104,4 +104,7 @@ extern uint16_t codegen_block_entry_npxc;
 extern int      codegen_ir_end_is_direct;
 extern int      codegen_exit_pc_is_const;
 extern uint32_t codegen_exit_pc_const;
+extern void    *codegen_mem_call_save_xmm;
+extern void    *codegen_cvtsd2si_rc12_32;
+extern void    *codegen_cvtsd2si_rc12_64;
 #endif

@@ -354,6 +354,86 @@ codegen_flags_is_rebuild_c(const void *p)
     return 0;
 }
 
+void
+codegen_flags_rebuild_c(ir_data_t *ir)
+{
+    int needs_rebuild = 1;
+
+    if (codegen_flags_changed) {
+        switch (cpu_state.flags_op) {
+            case FLAGS_INC8:
+            case FLAGS_INC16:
+            case FLAGS_INC32:
+            case FLAGS_DEC8:
+            case FLAGS_DEC16:
+            case FLAGS_DEC32:
+                /*CF is already in the flags register: a copy of this
+                  instruction after another flags op would read it stale*/
+                codegen_flags_known_use(ir, 1);
+                needs_rebuild = 0;
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    if (needs_rebuild && !codegen_flags_rebuild_known(ir, 1)) {
+#if defined __amd64__ || defined _M_X64
+        const uint32_t expected_op = cpu_state.flags_op;
+        int            jump_ok     = -1;
+
+        switch (expected_op) {
+            case FLAGS_UNKNOWN:
+            case FLAGS_INC8:
+            case FLAGS_INC16:
+            case FLAGS_INC32:
+            case FLAGS_DEC8:
+            case FLAGS_DEC16:
+            case FLAGS_DEC32:
+                jump_ok = uop_CMP_IMM_JZ_DEST_COLD(ir, IREG_flags_op, expected_op);
+                break;
+
+            case FLAGS_ZN8:
+            case FLAGS_ZN16:
+            case FLAGS_ZN32:
+                jump_ok = uop_REBUILD_C_ZN_JOK_DEST_COLD(ir, IREG_flags, IREG_flags, expected_op);
+                break;
+
+            case FLAGS_ADD8:
+            case FLAGS_ADD16:
+            case FLAGS_SUB8:
+            case FLAGS_SUB16:
+            case FLAGS_SUB32:
+                jump_ok = uop_REBUILD_C_JOK_DEST_COLD(ir, IREG_flags, IREG_flags, IREG_flags_op1, IREG_flags_op2, expected_op);
+                break;
+
+            case FLAGS_ADD32:
+                jump_ok = uop_REBUILD_C_JOK_DEST_COLD(ir, IREG_flags, IREG_flags, IREG_flags_res, IREG_flags_op1, expected_op);
+                break;
+
+            default:
+                break;
+        }
+        if (jump_ok >= 0) {
+            uop_CALL_FUNC(ir, jit_flags_rebuild_c);
+            uop_set_jump_dest(ir, jump_ok);
+        } else {
+            uop_CALL_FUNC_ORDERED(ir, jit_flags_rebuild_c_op[expected_op]);
+            uop_MOVZX_REG_PTR_16(ir, IREG_flags, &cpu_state.flags);
+        }
+#elif defined __aarch64__ || defined _M_ARM64
+        /*flags_rebuild_c() writes only flags, so the cached registers are
+          written back but left loaded, and flags is reloaded after it. The
+          wrapper is the one for the op this pass runs after*/
+        uop_CALL_FUNC_ORDERED(ir, jit_flags_rebuild_c_op[cpu_state.flags_op]);
+        uop_MOVZX_REG_PTR_16(ir, IREG_flags, &cpu_state.flags);
+#else
+        uop_CALL_FUNC(ir, jit_flags_rebuild_c_op[cpu_state.flags_op]);
+#endif
+    }
+}
+
 JIT_WRAPPER int
 jit_CF_SET(void)
 {
@@ -1094,6 +1174,7 @@ codegen_can_unroll_full(codeblock_t *block, ir_data_t *ir, UNUSED(uint32_t next_
     int head_mmx_entered;
     uint8_t head_tag_valid;
     uint8_t head_tag_empty;
+    uint8_t head_tag_no_i64;
 
     /*Check that dest instruction was actually compiled into block*/
     start = codegen_get_instruction_uop(block, dest_addr, &first_instruction, &TOP);
@@ -1131,8 +1212,9 @@ codegen_can_unroll_full(codeblock_t *block, ir_data_t *ir, UNUSED(uint32_t next_
     /*A stack check left out because a tag was known valid or empty when the
       loop's first instruction was compiled is left out of the copies too:
       what was known there must still be known at the branch*/
-    codegen_get_instruction_tags(first_instruction, &head_tag_valid, &head_tag_empty);
-    if ((head_tag_valid & ~codegen_fpu_tag_valid) || (head_tag_empty & ~codegen_fpu_tag_empty))
+    codegen_get_instruction_tags(first_instruction, &head_tag_valid, &head_tag_empty, &head_tag_no_i64);
+    if ((head_tag_valid & ~codegen_fpu_tag_valid) || (head_tag_empty & ~codegen_fpu_tag_empty) ||
+        (head_tag_no_i64 & ~codegen_fpu_tag_no_i64))
         return 0;
 
     /*Not across a flags rebuild or flag reader worked out from a flags op

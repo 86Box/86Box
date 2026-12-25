@@ -37,6 +37,7 @@ extern int codegen_get_loop_timing(int first_instruction);
   uncounted_end as a block starts*/
 static uint8_t codegen_uop_uncounted[UOP_NR_MAX];
 static int     uncounted_end;
+int            codegen_ir_cold_plain = 0;
 
 void
 codegen_ir_set_uncounted(int c)
@@ -376,6 +377,8 @@ flags_site_is_dead(ir_data_t *ir, int s)
           the call: passed over, as the bare call was*/
         if (codegen_uop_uncounted[c])
             continue;
+        if ((uop->type & UOP_TYPE_COLD) && (flags_site_of[c] > 0) && (flags_site[flags_site_of[c] - 1].kind == FLAGS_SITE_CALL_C))
+            continue;
 #endif
         if (flags_site_of[c]) {
             int      s2   = flags_site_of[c] - 1;
@@ -595,6 +598,7 @@ flags_site_remove(ir_data_t *ir, int s)
             uop->src_reg_a.version = before;
             uop->src_reg_b         = invalid_ir_reg;
             uop->src_reg_c         = invalid_ir_reg;
+            uop->jump_dest_uop     = -1;
             reg_version[IREG_GET_REG(IREG_flags)][before].refcount++;
         } else
             uop->type = UOP_INVALID;
@@ -684,6 +688,14 @@ codegen_flags_dead_pass(ir_data_t *ir, int unroll_start, int unroll_end)
             flags_site_add(c, end, kind,
                            (kind == FLAGS_SITE_CALL_FULL) ? 0x8d5 : (kind == FLAGS_SITE_CALL_C) ? C_FLAG : (0x8d5 & ~(C_FLAG | V_FLAG)));
             c = end - 1;
+        } else if (((t == (UOP_CMP_IMM_JZ_DEST_COLD & UOP_MASK)) && ir_reg_is(uop->src_reg_a, IREG_flags_op)) ||
+                   (t == (UOP_REBUILD_C_JOK_DEST_COLD & UOP_MASK))) {
+            if (((c + 1) < ir->wr_pos) && (uop->jump_dest_uop == (c + 2)) &&
+                ((ir->uops[c + 1].type & UOP_MASK) == (UOP_CALL_FUNC & UOP_MASK)) &&
+                (ir->uops[c + 1].p == (void *) jit_flags_rebuild_c)) {
+                flags_site_add(c, c + 2, FLAGS_SITE_CALL_C, C_FLAG);
+                c++;
+            }
         } else if ((t == (UOP_CALL_FUNC_RESULT & UOP_MASK)) || (t == (UOP_CALL_FUNC_RESULT_ORDERED & UOP_MASK))) {
             uint16_t bit;
 
@@ -736,6 +748,8 @@ codegen_flags_dead_pass(ir_data_t *ir, int unroll_start, int unroll_end)
           allocator is as it was at the branch there): passed over, as the
           bare call was*/
         if (codegen_uop_uncounted[c])
+            continue;
+        if ((uop->type & UOP_TYPE_COLD) && (flags_site_of[c] > 0) && (flags_site[flags_site_of[c] - 1].kind == FLAGS_SITE_CALL_C))
             continue;
 #endif
         if ((uop->type & UOP_TYPE_JUMP) && (uop->jump_dest_uop >= 0)) {
@@ -1578,6 +1592,82 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
         unroll_end = ir->wr_pos;
         taken_cycles = codegen_accumulate_unroll(ir, codegen_get_loop_timing(codegen_unroll_first_instruction), codegen_unroll_start, codegen_unroll_branch);
 
+        /* Identify loop-entry guards established by iteration 0 that are
+           redundant on unrolled iterations 1..N-1. Skipped uops emit
+           UOP_INVALID placeholders so jump_dest_uop offsets and
+           flags_unroll_off[] stay exact. */
+        uint8_t unroll_skip[UOP_NR_MAX];
+        if (unroll_end > codegen_unroll_start)
+            memset(&unroll_skip[codegen_unroll_start], 0, (size_t) (unroll_end - codegen_unroll_start));
+        {
+            int in_cold_end          = -1;
+            int loop_has_noncold_call = 0;
+            int loop_has_fp_enter     = 0;
+            int loop_has_mmx_enter    = 0;
+            int first_flags_op_write  = unroll_end;
+
+            for (c = codegen_unroll_start; c < unroll_end; c++) {
+                const uop_t   *u  = &ir->uops[c];
+                const uint32_t op = u->type & UOP_MASK;
+
+                if (c < in_cold_end)
+                    continue;
+                if ((u->type & UOP_TYPE_COLD) && (u->jump_dest_uop <= unroll_end)) {
+                    in_cold_end = u->jump_dest_uop;
+                    continue;
+                }
+                if ((op == (UOP_CALL_FUNC & UOP_MASK)) ||
+                    (op == (UOP_CALL_FUNC_RESULT & UOP_MASK)) ||
+                    (op == (UOP_CALL_INSTRUCTION_FUNC & UOP_MASK)) ||
+                    (op == (UOP_CALL_FUNC_ORDERED & UOP_MASK)) ||
+                    (op == (UOP_CALL_FUNC_RESULT_ORDERED & UOP_MASK)))
+                    loop_has_noncold_call = 1;
+                if ((op == (UOP_FP_ENTER & UOP_MASK)) || (op == (UOP_FP_ENTER_ORDERED & UOP_MASK)))
+                    loop_has_fp_enter = 1;
+                if (op == (UOP_MMX_ENTER & UOP_MASK))
+                    loop_has_mmx_enter = 1;
+                if ((first_flags_op_write == unroll_end) && !ir_reg_is_invalid(u->dest_reg_a) &&
+                    (IREG_GET_REG(u->dest_reg_a.reg) == IREG_flags_op))
+                    first_flags_op_write = c;
+            }
+
+            const int skip_mmx = codegen_mmx_entered && !loop_has_fp_enter && !loop_has_noncold_call;
+            const int skip_fp  = codegen_fpu_entered && !codegen_fpu_es_check && !loop_has_mmx_enter && !loop_has_noncold_call;
+            const int skip_rc  = codegen_flags_changed && !loop_has_noncold_call &&
+                                 (cpu_state.flags_op >= FLAGS_INC8) && (cpu_state.flags_op <= FLAGS_DEC32);
+
+            for (c = codegen_unroll_start; c < unroll_end; c++) {
+                const uop_t   *u  = &ir->uops[c];
+                const uint32_t op = u->type & UOP_MASK;
+
+                if (skip_mmx) {
+                    if (op == (UOP_MMX_ENTER & UOP_MASK))
+                        unroll_skip[c] = 1;
+                    else if ((op == (UOP_TEST_IMM_JZ_DEST_COLD & UOP_MASK)) &&
+                             ir_reg_is(u->src_reg_a, IREG_NPXS) && (u->imm_data == 0x80) &&
+                             (u->jump_dest_uop == (c + 4)) && ((c + 3) < unroll_end) &&
+                             (ir->uops[c + 2].p == (void *) codegen_fp_pending)) {
+                        unroll_skip[c]     = 1;
+                        unroll_skip[c + 1] = 1;
+                        unroll_skip[c + 2] = 1;
+                        unroll_skip[c + 3] = 1;
+                        c += 3;
+                        continue;
+                    }
+                }
+                if (skip_fp && ((op == (UOP_FP_ENTER_ORDERED & UOP_MASK)) || (op == (UOP_FP_ENTER & UOP_MASK))))
+                    unroll_skip[c] = 1;
+                if (skip_rc && (c < first_flags_op_write) && ((c + 1) < unroll_end) &&
+                    (u->type & UOP_TYPE_COLD) && (u->jump_dest_uop == (c + 2)) &&
+                    ((ir->uops[c + 1].type & UOP_MASK) == (UOP_CALL_FUNC & UOP_MASK)) &&
+                    (ir->uops[c + 1].p == (void *) jit_flags_rebuild_c)) {
+                    unroll_skip[c]     = 1;
+                    unroll_skip[c + 1] = 1;
+                    c++;
+                }
+            }
+        }
+
         for (int unroll_count = 1; unroll_count < codegen_unroll_count; unroll_count++) {
             int offset   = ir->wr_pos - codegen_unroll_start;
             int rd       = 0;
@@ -1590,6 +1680,11 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                 //                                pclog(" Duplicate uop %i\n", c);
                 while ((rd < nr_rd) && (rd_sites[rd].uop < c))
                     rd++;
+                if (unroll_skip[c]) {
+                    uop_t *nop_uop = uop_alloc_unroll(ir, UOP_INVALID);
+                    nop_uop->type  = UOP_INVALID;
+                    continue;
+                }
                 if (pair_reg >= 0) {
                     uop_t test = ir->uops[c];
 
@@ -1626,6 +1721,33 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
     codegen_flags_liveness_pass(ir);
     codegen_ir_fuse_alu_and_sink(ir);
 #endif
+    {
+        /* Pre-scan all live and cold-sunk uops to compute the exact 4-bit
+           high-byte (AH/CH/DH/BH) access mask for EAX..EBX in this block. */
+        uint8_t hb_mask = 0;
+
+        for (c = 0; c < ir->wr_pos; c++) {
+            const uop_t *u = &ir->uops[c];
+            int          active = ((u->type & UOP_MASK) != UOP_INVALID);
+#ifdef CODEGEN_BACKEND_HAS_HOST_EFLAGS
+            if (!active) {
+                /* Keep scanning sunk cold uops as well; checking every uop is cheap. */
+                active = 1;
+            }
+#endif
+            if (!active)
+                continue;
+            const ir_reg_t regs[4] = { u->dest_reg_a, u->src_reg_a, u->src_reg_b, u->src_reg_c };
+            for (int ri = 0; ri < 4; ri++) {
+                if ((regs[ri].reg != IREG_INVALID) && (IREG_GET_SIZE(regs[ri].reg) == IREG_SIZE_BH)) {
+                    int r = IREG_GET_REG(regs[ri].reg);
+                    if ((unsigned) r <= IREG_EBX)
+                        hb_mask |= (uint8_t) (1u << r);
+                }
+            }
+        }
+        codegen_reg_set_high_byte_mask(hb_mask);
+    }
     block_write_data = codeblock_allocator_get_ptr(block->head_mem_block);
     block_pos        = 0;
 #ifdef CODEGEN_PROFILE
@@ -1756,6 +1878,7 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                 uop_dest = &ir->uops[uop_dest->jump_list_next];
                 codegen_set_jump_dest(block, uop_dest->p);
             }
+            codegen_cycles_host_reg = -1;
 #ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
             pc_is_const = 0;
 #endif
@@ -1773,6 +1896,7 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
 
 #ifdef CODEGEN_BACKEND_HAS_MOV_IMM
         if ((uop->type & UOP_MASK) == (UOP_MOV_IMM & UOP_MASK) && reg_is_native_size(uop->dest_reg_a) &&
+            codegen_reg_can_write_imm(block, uop->dest_reg_a) &&
             reg_version[IREG_GET_REG(uop->dest_reg_a.reg)][uop->dest_reg_a.version].refcount <= 0 &&
 #    ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
             (codegen_reg_drop_and_defer_imm(block, uop->dest_reg_a, uop->imm_data) ||
@@ -1826,6 +1950,8 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                 if (((uop->type & UOP_MASK) == (UOP_CALL_FUNC_ORDERED & UOP_MASK)) ||
                     ((uop->type & UOP_MASK) == (UOP_CALL_FUNC_RESULT_ORDERED & UOP_MASK)))
                     codegen_reg_invalidate_call_volatile_fp();
+                if ((uop->type & UOP_MASK) == (UOP_MMX_ENTER & UOP_MASK))
+                    codegen_reg_invalidate_x87_for_mmx();
             }
 #ifdef CODEGEN_BACKEND_HAS_COLD_REGION
             if (uop->type & UOP_TYPE_COLD) {
@@ -1839,6 +1965,9 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                 }
                 if (cold_plain)
                     codegen_reg_flush(ir, block);
+                codegen_ir_cold_plain = cold_plain;
+            } else {
+                codegen_ir_cold_plain = 0;
             }
 #endif
 
@@ -1956,6 +2085,7 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                 break;
             uop_dest = &ir->uops[uop_dest->jump_list_next];
         }
+        codegen_cycles_host_reg = -1;
 #ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
         pc_is_const = 0;
 #endif

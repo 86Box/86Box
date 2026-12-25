@@ -71,6 +71,7 @@ int            codegen_wide_ds;
 int            codegen_wide_ss;
 int            codegen_v86_64k;
 uint8_t        codegen_fpu_tag_empty;
+uint8_t        codegen_fpu_tag_no_i64;
 uint8_t        codegen_fpu_tag_valid;
 void          *codegen_gpf_rout;
 void          *codegen_ss_rout;

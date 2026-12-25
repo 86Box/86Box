@@ -54,6 +54,8 @@ extern int x87_dyn_ftst_nan(uint32_t imm);
 #define FDIV_MEM_DEN       0x400
 #define FDIV_KIND(k)       ((k) << 11)
 #define FDIV_PC24          0x2000
+#define FDIV_PC64          0x4000
+#define FDIV_POP           0x8000
 
 static void
 fdiv_call(ir_data_t *ir, uint32_t next_pc, uint32_t imm)
@@ -72,24 +74,133 @@ fdiv_call(ir_data_t *ir, uint32_t next_pc, uint32_t imm)
        the slot it writes may be any, so no tag is known empty after it, and
        the destination's is not known valid, on either arm of the join (this
        call comes after the fast arm's tag write) */
-    codegen_fpu_tag_valid &= ~(1 << ((cpu_state.TOP + (imm & 7)) & 7));
-    codegen_fpu_tag_empty = 0;
+    codegen_fpu_tag_valid  &= ~(1 << ((cpu_state.TOP + (imm & 7)) & 7));
+    codegen_fpu_tag_empty   = 0;
+    codegen_fpu_tag_no_i64 &= ~(1 << ((cpu_state.TOP + (imm & 7)) & 7));
 }
 
-/* The divide itself. On arm64 and x86-64 the common case runs in the block, as
-   x87_divide_fast finishes it: both operands loaded, the precision 24 bits
-   (the block's class) or 53 bits (checked here: 64 bits keeps the software
-   divide's double rounding), the host quotient inside the window and not a
-   power of two (UOP_FDIV_JSLOW_DEST), its PE and C1 formed from the exact
-   remainder and PE masked (UOP_FDIV_FLAGS_JSLOW_DEST); the status word and
-   the tag are set as x87_dyn_fdiv sets them, and each path records the
-   FPU pointers itself. Anything else goes to the call, which joins the
-   block after the fast path's writes have been written back (the jumps are
-   order barriers). */
+#if defined __amd64__ || defined _M_X64
+/* Cold non-rejoining fallback for FDIV: invokes x87_dyn_fdiv (which also pops
+   when FDIV_POP is set) and leaves the block at next_pc, preserving the hot
+   path's compile-time tag & ES tracking. */
 static void
-fdiv_divide(ir_data_t *ir, uint32_t next_pc, uint32_t imm)
+fdiv_cold_call(ir_data_t *ir, uint32_t next_pc, uint32_t imm)
 {
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+    const uint8_t saved_valid  = codegen_fpu_tag_valid;
+    const uint8_t saved_empty  = codegen_fpu_tag_empty;
+    const uint8_t saved_no_i64 = codegen_fpu_tag_no_i64;
+    const int     saved_es     = codegen_fpu_es_check;
+
+    uop_MOV_IMM(ir, IREG_pc, next_pc);
+    codegen_fpu_record_pointers(ir);
+    uop_CALL_INSTRUCTION_FUNC(ir, x87_dyn_fdiv, imm);
+    if (cpu_debug_regs_486)
+        uop_CALL_FUNC(ir, dynarec_rf_after_op);
+    uop_JMP(ir, codegen_exit_rout);
+    codegen_exit_stamp(ir, 1);
+
+    codegen_fpu_tag_valid  = saved_valid;
+    codegen_fpu_tag_empty  = saved_empty;
+    codegen_fpu_tag_no_i64 = saved_no_i64;
+    codegen_fpu_es_check   = saved_es;
+}
+#endif
+
+/* The pop after a divide, whose ST(0) operand no guard kept from being an
+   extended denormal (the call takes one): tagged empty, it keeps
+   TAG_DENORMAL with its value (80387 PRM 1987, 4.3.3; x87.h) */
+static void
+fdiv_pop(codeblock_t *block, ir_data_t *ir)
+{
+    uop_MOV(ir, IREG_temp0_B, IREG_tag(0));
+    uop_AND_IMM(ir, IREG_temp0_B, IREG_temp0_B, TAG_DENORMAL);
+    uop_MOV(ir, IREG_tag(0), IREG_temp0_B);
+    if (block->flags & CODEBLOCK_STATIC_TOP)
+        uop_MOV_IMM(ir, IREG_FPU_TOP, cpu_state.TOP + 1);
+    else
+        uop_ADD_IMM(ir, IREG_FPU_TOP, IREG_FPU_TOP, 1);
+}
+
+/* The divide itself. On x86-64 and arm64 the common case runs in the block, as
+   x87_divide_fast finishes it: both operands loaded, the precision 24 bits
+   (the block's class), 53 bits, or (on x86-64 with SSE4.1) 64 bits, the host
+   quotient inside the window and not a power of two, its PE and C1 formed from
+   the exact remainder and PE masked; the status word and the tag are set as
+   x87_dyn_fdiv sets them, and each path records the FPU pointers itself. */
+static void
+fdiv_divide(codeblock_t *block, ir_data_t *ir, uint32_t next_pc, uint32_t imm)
+{
+#if defined __amd64__ || defined _M_X64
+    const uint32_t pc_bits  = cpu_state.npxc & 0x300;
+    uint32_t       pc_flag;
+
+    if (pc_bits == 0x000)
+        pc_flag = FDIV_PC24;
+    else if (pc_bits == 0x200)
+        pc_flag = 0;
+    else if ((pc_bits == 0x300) && codegen_x86_64_has_sse41)
+        pc_flag = FDIV_PC64;
+    else {
+        fdiv_call(ir, next_pc, imm & ~FDIV_POP);
+        if (imm & FDIV_POP)
+            fdiv_pop(block, ir);
+        return;
+    }
+
+    const int dest     = imm & 7;
+    const int num_idx  = (imm >> 3) & 7;
+    const int den_idx  = (imm >> 6) & 7;
+    const int num_slot = (cpu_state.TOP + num_idx) & 7;
+    const int den_slot = (cpu_state.TOP + den_idx) & 7;
+    const int num      = (imm & FDIV_MEM_NUM) ? IREG_x87_operand : IREG_ST(num_idx);
+    const int den      = (imm & FDIV_MEM_DEN) ? IREG_x87_operand : IREG_ST(den_idx);
+    const int chk_num  = !(imm & FDIV_MEM_NUM) && !(codegen_fpu_tag_valid & (1 << num_slot));
+    const int chk_den  = !(imm & FDIV_MEM_DEN) && !(codegen_fpu_tag_valid & (1 << den_slot)) && (!chk_num || (num_idx != den_idx));
+
+    codegen_accumulate_flush(ir);
+    if (chk_num || chk_den) {
+        int have = 0;
+        if (chk_num) {
+            uop_MOVZX(ir, IREG_temp2, IREG_tag_B(num_idx));
+            uop_XOR_IMM(ir, IREG_temp2, IREG_temp2, TAG_VALID);
+            have = 1;
+        }
+        if (chk_den) {
+            uop_MOVZX(ir, have ? IREG_temp1 : IREG_temp2, IREG_tag_B(den_idx));
+            uop_XOR_IMM(ir, have ? IREG_temp1 : IREG_temp2, have ? IREG_temp1 : IREG_temp2, TAG_VALID);
+            if (have)
+                uop_OR(ir, IREG_temp2, IREG_temp2, IREG_temp1);
+        }
+        uop_AND_IMM(ir, IREG_temp2, IREG_temp2, TAG_VALID | TAG_DENORMAL);
+        const int jump_tags = uop_CMP_IMM_JZ_DEST_COLD(ir, IREG_temp2, 0);
+        fdiv_cold_call(ir, next_pc, imm);
+        uop_set_jump_dest(ir, jump_tags);
+    }
+    if (!(imm & FDIV_MEM_NUM)) {
+        codegen_fpu_tag_valid |= 1 << num_slot;
+        codegen_fpu_tag_empty &= ~(1 << num_slot);
+    }
+    if (!(imm & FDIV_MEM_DEN)) {
+        codegen_fpu_tag_valid |= 1 << den_slot;
+        codegen_fpu_tag_empty &= ~(1 << den_slot);
+    }
+
+    uop_FDIV(ir, IREG_temp0_D, num, den);
+    const int jump_ok = uop_FDIV_FLAGS_JOK_DEST_COLD(ir, IREG_temp1, IREG_temp0_D, num, den, (imm & ~FDIV_POP) | pc_flag);
+    fdiv_cold_call(ir, next_pc, imm);
+    uop_set_jump_dest(ir, jump_ok);
+
+    uop_FROUND_PC(ir, IREG_temp0_D);
+    uop_MOV(ir, IREG_ST(dest), IREG_temp0_D);
+    uop_AND_IMM(ir, IREG_NPXS, IREG_NPXS, ~FPU_SW_C1);
+    uop_OR(ir, IREG_NPXS, IREG_NPXS, IREG_temp1_W);
+    uop_MOV_IMM(ir, IREG_tag(dest), TAG_VALID);
+    codegen_fpu_tag_valid |= 1 << ((cpu_state.TOP + dest) & 7);
+    codegen_fpu_tag_empty &= ~(1 << ((cpu_state.TOP + dest) & 7));
+    codegen_fpu_record_pointers(ir);
+    if (imm & FDIV_POP)
+        fpu_POP(block, ir);
+#elif defined __aarch64__ || defined _M_ARM64
     const int dest       = imm & 7;
     const int num        = (imm & FDIV_MEM_NUM) ? IREG_x87_operand : IREG_ST((imm >> 3) & 7);
     const int den        = (imm & FDIV_MEM_DEN) ? IREG_x87_operand : IREG_ST((imm >> 6) & 7);
@@ -119,8 +230,8 @@ fdiv_divide(ir_data_t *ir, uint32_t next_pc, uint32_t imm)
         jump_den = uop_CMP_IMM_JNZ_DEST(ir, IREG_temp2, TAG_VALID);
     }
     uop_FDIV(ir, IREG_temp0_D, num, den);
-    jump_slow  = uop_FDIV_JSLOW_DEST(ir, num, den, IREG_temp0_D, imm);
-    jump_flags = uop_FDIV_FLAGS_JSLOW_DEST(ir, IREG_temp1, IREG_temp0_D, num, den, imm | ((cpu_state.npxc & 0x300) ? 0 : FDIV_PC24));
+    jump_slow  = uop_FDIV_JSLOW_DEST(ir, num, den, IREG_temp0_D, imm & ~FDIV_POP);
+    jump_flags = uop_FDIV_FLAGS_JSLOW_DEST(ir, IREG_temp1, IREG_temp0_D, num, den, (imm & ~FDIV_POP) | ((cpu_state.npxc & 0x300) ? 0 : FDIV_PC24));
     uop_FROUND_PC(ir, IREG_temp0_D);
     uop_MOV(ir, IREG_ST(dest), IREG_temp0_D);
     uop_AND_IMM(ir, IREG_NPXS, IREG_NPXS, ~FPU_SW_C1);
@@ -137,10 +248,14 @@ fdiv_divide(ir_data_t *ir, uint32_t next_pc, uint32_t imm)
         uop_set_jump_dest(ir, jump_den);
     uop_set_jump_dest(ir, jump_slow);
     uop_set_jump_dest(ir, jump_flags);
-    fdiv_call(ir, next_pc, imm);
+    fdiv_call(ir, next_pc, imm & ~FDIV_POP);
     uop_set_jump_dest(ir, jump_end);
+    if (imm & FDIV_POP)
+        fdiv_pop(block, ir);
 #else
-    fdiv_call(ir, next_pc, imm);
+    fdiv_call(ir, next_pc, imm & ~FDIV_POP);
+    if (imm & FDIV_POP)
+        fdiv_pop(block, ir);
 #endif
 }
 
@@ -247,66 +362,52 @@ ropFCOMPP(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fe
 }
 
 uint32_t
-ropFDIV(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, UNUSED(uint32_t op_32), uint32_t op_pc)
+ropFDIV(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, UNUSED(uint32_t op_32), uint32_t op_pc)
 {
     int src_reg = fetchdat & 7;
 
     if (!codegen_fpu_rc_nearest(ir))
         return 0;
     uop_FP_ENTER(ir);
-    fdiv_divide(ir, op_pc, FDIV_REGS(0, 0, src_reg));
+    fdiv_divide(block, ir, op_pc, FDIV_REGS(0, 0, src_reg));
 
     return op_pc;
 }
 uint32_t
-ropFDIVR(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, UNUSED(uint32_t op_32), uint32_t op_pc)
+ropFDIVR(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, UNUSED(uint32_t op_32), uint32_t op_pc)
 {
     int src_reg = fetchdat & 7;
 
     if (!codegen_fpu_rc_nearest(ir))
         return 0;
     uop_FP_ENTER(ir);
-    fdiv_divide(ir, op_pc, FDIV_REGS(0, src_reg, 0));
+    fdiv_divide(block, ir, op_pc, FDIV_REGS(0, src_reg, 0));
 
     return op_pc;
 }
 uint32_t
-ropFDIVr(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, UNUSED(uint32_t op_32), uint32_t op_pc)
+ropFDIVr(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, UNUSED(uint32_t op_32), uint32_t op_pc)
 {
     int dest_reg = fetchdat & 7;
 
     if (!codegen_fpu_rc_nearest(ir))
         return 0;
     uop_FP_ENTER(ir);
-    fdiv_divide(ir, op_pc, FDIV_REGS(dest_reg, dest_reg, 0));
+    fdiv_divide(block, ir, op_pc, FDIV_REGS(dest_reg, dest_reg, 0));
 
     return op_pc;
 }
 uint32_t
-ropFDIVRr(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, UNUSED(uint32_t op_32), uint32_t op_pc)
+ropFDIVRr(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, UNUSED(uint32_t op_32), uint32_t op_pc)
 {
     int dest_reg = fetchdat & 7;
 
     if (!codegen_fpu_rc_nearest(ir))
         return 0;
     uop_FP_ENTER(ir);
-    fdiv_divide(ir, op_pc, FDIV_REGS(dest_reg, 0, dest_reg));
+    fdiv_divide(block, ir, op_pc, FDIV_REGS(dest_reg, 0, dest_reg));
 
     return op_pc;
-}
-/* The pop after a divide, whose ST(0) operand no guard kept from being an
-   extended denormal (the call takes one): tagged empty, it keeps
-   TAG_DENORMAL with its value (80387 PRM 1987, 4.3.3; x87.h) */
-static void
-fdiv_pop(codeblock_t *block, ir_data_t *ir)
-{
-    uop_MOV(ir, IREG_temp0, IREG_tag(0));
-    uop_AND_IMM(ir, IREG_temp0, IREG_temp0, TAG_DENORMAL);
-    uop_MOV(ir, IREG_tag(0), IREG_temp0);
-    if (block->flags & CODEBLOCK_STATIC_TOP)
-        uop_MOV_IMM(ir, IREG_FPU_TOP, cpu_state.TOP + 1);
-    else
-        uop_ADD_IMM(ir, IREG_FPU_TOP, IREG_FPU_TOP, 1);
 }
 uint32_t
 ropFDIVP(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, UNUSED(uint32_t op_32), uint32_t op_pc)
@@ -316,8 +417,7 @@ ropFDIVP(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
     if (!codegen_fpu_rc_nearest(ir))
         return 0;
     uop_FP_ENTER(ir);
-    fdiv_divide(ir, op_pc, FDIV_REGS(dest_reg, dest_reg, 0));
-    fdiv_pop(block, ir);
+    fdiv_divide(block, ir, op_pc, FDIV_REGS(dest_reg, dest_reg, 0) | FDIV_POP);
 
     return op_pc;
 }
@@ -329,8 +429,7 @@ ropFDIVRP(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fe
     if (!codegen_fpu_rc_nearest(ir))
         return 0;
     uop_FP_ENTER(ir);
-    fdiv_divide(ir, op_pc, FDIV_REGS(dest_reg, 0, dest_reg));
-    fdiv_pop(block, ir);
+    fdiv_divide(block, ir, op_pc, FDIV_REGS(dest_reg, 0, dest_reg) | FDIV_POP);
 
     return op_pc;
 }
@@ -597,7 +696,7 @@ ropFUCOMPP(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t f
         CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, (size) - 1);                      \
         load_uop(ir, IREG_temp0_D, ireg_seg_base(target_seg), IREG_eaaddr);                    \
         uop_MOV(ir, IREG_x87_operand, IREG_temp0_D);                                           \
-        fdiv_divide(ir, op_pc + 1, FDIV_MEM_DEN | FDIV_KIND((#name[0] == 's') ? 1 : 2));       \
+        fdiv_divide(block, ir, op_pc + 1, FDIV_MEM_DEN | FDIV_KIND((#name[0] == 's') ? 1 : 2));       \
                                                                                                \
         return op_pc + 1;                                                                      \
     }                                                                                          \
@@ -616,7 +715,7 @@ ropFUCOMPP(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t f
         CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, (size) - 1);                      \
         load_uop(ir, IREG_temp0_D, ireg_seg_base(target_seg), IREG_eaaddr);                    \
         uop_MOV(ir, IREG_x87_operand, IREG_temp0_D);                                           \
-        fdiv_divide(ir, op_pc + 1, FDIV_MEM_NUM | FDIV_KIND((#name[0] == 's') ? 1 : 2));       \
+        fdiv_divide(block, ir, op_pc + 1, FDIV_MEM_NUM | FDIV_KIND((#name[0] == 's') ? 1 : 2));       \
                                                                                                \
         return op_pc + 1;                                                                      \
     }                                                                                          \
