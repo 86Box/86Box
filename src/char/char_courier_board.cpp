@@ -960,6 +960,7 @@ struct courier_board_t {
     std::condition_variable changed;
     std::atomic<bool>       quit { false };
     int                     due = 0;
+    bool                    failed = false; /* the signal processor, at least once */
     std::vector<uint8_t>    in;
     std::deque<uint8_t>     out;
 
@@ -1153,6 +1154,13 @@ struct courier_board_t {
         courier_line_write(modem, heard, BLOCK);
         courier_set_ring(modem, ringing);
         courier_run(modem, 1000);
+        if (!failed) {
+            courier_stats_t stats;
+            courier_stats(modem, &stats);
+            failed = stats.dsp_faults != 0;
+            if (failed)
+                pclog("Courier: the signal processor stopped at an unknown instruction, near %04X\n", stats.dsp_pc);
+        }
         courier_line_read(modem, said, BLOCK);
         const size_t samples = courier_speaker_read(modem, sound, BLOCK);
         const size_t bytes   = courier_read(modem, data, sizeof(data));

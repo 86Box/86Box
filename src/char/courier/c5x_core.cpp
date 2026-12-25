@@ -103,6 +103,7 @@ void C5xCore::reset()
     std::fill(std::begin(m_ar), std::end(m_ar), 0);
     m_rptc = 0;
     m_repeat_active = false;
+    m_in_delay_slot = false;             // set still if an opcode threw in one
     m_bmar = 0; m_brcr = 0; m_paer = m_pasr = 0;
     m_greg = 0;
     m_indx = m_dbmr = m_arcr = 0;

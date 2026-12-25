@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <deque>
+#include <exception>
 #include <memory>
 #include <vector>
 
@@ -144,11 +145,18 @@ public:
         const uint64_t falls = core_.xf_falling_edges();
         while (now_ < target) {
             const uint64_t stop = std::min(target, next_line_);
-            if (reset_) now_ = stop;
+            if (reset_ || stopped_) now_ = stop;
             else if (stop > now_) {
                 // Runs whole instructions, so it can end a little late.
-                core_.run_cycles(stop - now_);
-                now_ = origin_ + core_.cycle_count();
+                try {
+                    core_.run_cycles(stop - now_);
+                } catch (const std::exception &) {
+                    // An opcode that does not exist. What the part does then is
+                    // not documented; here it stops until the 80186 resets it.
+                    stopped_ = true;
+                    ++faults_;
+                }
+                now_ = std::max(now_, origin_ + core_.cycle_count());
                 collect();
             }
             while (now_ >= next_line_) line_sample();
@@ -158,6 +166,7 @@ public:
 
     uint32_t sample_rate() const { return uint32_t(core_.codec_sample_rate_millihz() / 1000); }
     const courier::C5xCore &core() const { return core_; }
+    uint64_t faults() const { return faults_; }
 
 private:
     // INT 5 is the serial port's; FFFF leaves the vector to the DSP's own ROM.
@@ -173,10 +182,12 @@ private:
     // takes exactly eight.
     uint64_t next_line_ = CYCLES_PER_LINE_SAMPLE / 2;
     double spacing_ = courier::AC01_POWERUP_FRAME_PERIOD_CYCLES;
-    bool reset_ = true, nmi_ = false, int1_ = false;
+    bool reset_ = true, nmi_ = false, int1_ = false, stopped_ = false;
+    uint64_t faults_ = 0;
 
     void restart() {
         core_.reset();
+        stopped_ = false;
         core_.configure_line_frame_interrupt(FRAME_INTERRUPT, 0xffff);
         core_.set_line_input_rate(LINE_RATE, 4, false);
         core_.clear_line_tx();
@@ -206,7 +217,7 @@ private:
         push(speaker_out, int16_t(heard * speaker_gain));
         int16_t in = 0;
         if (!line_in.empty()) { in = line_in.front(); line_in.pop_front(); }
-        if (reset_) return;
+        if (reset_ || stopped_) return;
         // On hook the transmitter comes straight back to the receiver, which
         // is what the self test listens for. Off hook the line takes most of
         // it; the 20 dB is CourierEmu's assumption, not a measurement.

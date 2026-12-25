@@ -1383,7 +1383,13 @@ void C5xCore::op_intr()
 
 void C5xCore::op_nmi()
 {
-	fatalerror("TMS320C5x: unimplemented op nmi at %08X\n", m_pc-1);
+	// The same as the pin, but not held off by a block repeat: it is one of the
+	// block's own instructions. No context is saved (SPRU056D 6-179).
+	PUSH_STACK(m_pc);
+	m_st0.intm = 1;
+	CHANGE_PC(uint16_t((m_pmst.iptr << 11) | 0x0024));
+	m_ff.idle = false;
+	CYCLES(4);
 }
 
 void C5xCore::op_retc()
@@ -1439,7 +1445,10 @@ void C5xCore::op_reti()
 
 void C5xCore::op_trap()
 {
-	fatalerror("TMS320C5x: unimplemented op trap at %08X\n", m_pc-1);
+	// Unlike INTR and NMI, it leaves INTM as it was (SPRU056D 6-277).
+	PUSH_STACK(m_pc);
+	CHANGE_PC(uint16_t((m_pmst.iptr << 11) | 0x0022));
+	CYCLES(4);
 }
 
 void C5xCore::op_xc()

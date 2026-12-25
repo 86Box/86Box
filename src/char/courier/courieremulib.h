@@ -40,7 +40,8 @@ typedef struct courier_modem courier_t;
 /* `rom` is the whole 512 KiB flash; `settings` the 512-byte EEPROM, or NULL
  * for a new modem's. `dsp_rom` is the 16 KiB ROM inside the signal processor,
  * low byte first; without it, NULL, the modem answers commands but cannot use
- * the line. All are copied. NULL if the ROM is not a Courier's. */
+ * the line. All are copied. NULL if the ROM is not a Courier's,
+ * or the other is not one of these, as when its bytes are the wrong way round. */
 courier_t *courier_new(const uint8_t *rom, size_t rom_size,
                        const uint8_t *dsp_rom, size_t dsp_rom_size,
                        const uint8_t *settings, int board_id);
@@ -114,6 +115,7 @@ typedef struct {
     uint32_t cs, ip;
     uint32_t dsp_pc, codec_rate;
     uint64_t dsp_instructions;
+    uint64_t dsp_faults; /* opcodes that do not exist: it stops until it is reset */
 } courier_stats_t;
 void courier_stats(const courier_t *modem, courier_stats_t *stats);
 uint8_t courier_peek(const courier_t *modem, uint32_t address);

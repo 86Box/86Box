@@ -265,7 +265,9 @@ courier_t *courier_new(const uint8_t *rom, size_t size, const uint8_t *dsp_rom, 
     if (!rom || size != COURIER_ROM_SIZE || std::memcmp(rom + size - 16, "\xfa\xba\xa4\xff", 4) ||
         std::search(rom, rom + size, name, name + sizeof name - 1) == rom + size)
         return nullptr;
-    if (dsp_rom && dsp_size != COURIER_DSP_ROM_SIZE) return nullptr;
+    // The DSP's starts with a branch, 7980, low byte first: this catches a dump
+    // with its bytes swapped, which is otherwise a modem without a dial tone.
+    if (dsp_rom && (dsp_size != COURIER_DSP_ROM_SIZE || dsp_rom[0] != 0x80 || dsp_rom[1] != 0x79)) return nullptr;
     auto modem = std::make_unique<courier_modem>(board_id & 15);
     std::memcpy(modem->memory.data() + ROM_BASE, rom, size);
     if (dsp_rom) modem->dsp = std::make_unique<SignalProcessor>(dsp_rom);
@@ -334,11 +336,12 @@ void courier_stats(const courier_t *m, courier_stats_t *s) {
     s->cs = m->cpu.s[m->cpu.CS];
     s->ip = m->cpu.ip;
     s->dsp_pc = s->codec_rate = 0;
-    s->dsp_instructions = 0;
+    s->dsp_instructions = s->dsp_faults = 0;
     if (m->dsp) {
         s->dsp_pc = m->dsp->core().program_counter();
         s->codec_rate = m->dsp->sample_rate();
         s->dsp_instructions = m->dsp->core().instruction_count();
+        s->dsp_faults = m->dsp->faults();
     }
 }
 uint8_t courier_peek(const courier_t *m, uint32_t a) { return m->memory[a & 0xfffff]; }

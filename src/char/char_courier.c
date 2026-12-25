@@ -596,7 +596,7 @@ courier_start(char_courier_t *dev)
         timer_add(&dev->timer, courier_board_timer, dev, 0);
         timer_on_auto(&dev->timer, 1000.0);
     } else if (dev->tcp_port == 0)
-        pclog("Courier: %s and %s are needed to run it\n", COURIER_ROM_FIRMWARE, COURIER_ROM_DSP);
+        pclog("Courier: %s or %s is missing, or not what it should be\n", COURIER_ROM_FIRMWARE, COURIER_ROM_DSP);
 }
 
 void
