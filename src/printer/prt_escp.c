@@ -304,10 +304,32 @@ typedef struct escp_t {
     double      baseline;       /* how far tall characters move this line's */
 } escp_t;
 
-/* Codepage table, needed for ESC t ( */
-static const uint16_t codepages[] = {
-    0, 437, 932, 850, 851, 853, 855, 860,
-    863, 865, 852, 857, 862, 864, 866
+/* The registered character tables of ESC ( t. The first match is used, and an
+   entry with d3 = 0 also stands for the variants that are not listed. */
+static const struct {
+    uint8_t  d2;
+    uint8_t  d3;
+    uint16_t codepage;
+} char_table_ids[] = {
+  // clang-format off
+    { 0,  0,  0   }, /* italics */
+    { 1,  16, 737 }, /* PC437 Greek, four symbols differ */
+    { 1,  0,  437 },
+    { 2,  0,  932 },
+    { 3,  0,  850 },
+    { 4,  0,  851 },
+    { 5,  0,  853 },
+    { 6,  0,  855 },
+    { 7,  0,  860 },
+    { 8,  0,  863 },
+    { 9,  0,  865 },
+    { 10, 0,  852 },
+    { 11, 0,  857 },
+    { 12, 0,  862 },
+    { 13, 0,  864 },
+    { 14, 0,  866 },
+    { 24, 0,  861 }
+  // clang-format on
 };
 
 /* "patches" to the codepage for the international charsets
@@ -608,6 +630,27 @@ init_codepage(escp_t *dev, uint16_t num)
 {
     /* Get the codepage map for this number. */
     select_codepage(num, dev->curr_cpmap);
+}
+
+/* Assign a registered character table to one of the four for ESC t */
+static void
+assign_char_table(escp_t *dev, uint8_t d1, uint8_t d2, uint8_t d3)
+{
+    if ((d1 >= '0') && (d1 <= '3'))
+        d1 -= '0';
+    if (d1 >= 4)
+        return;
+
+    for (uint8_t i = 0; i < (sizeof(char_table_ids) / sizeof(char_table_ids[0])); i++) {
+        if ((char_table_ids[i].d2 == d2) && ((char_table_ids[i].d3 == d3) || (char_table_ids[i].d3 == 0))) {
+            dev->char_tables[d1] = char_table_ids[i].codepage;
+            if (d1 == dev->curr_char_table) {
+                init_codepage(dev, dev->char_tables[d1]);
+                update_font(dev);
+            }
+            return;
+        }
+    }
 }
 
 /* Everything but the paper. */
@@ -2040,11 +2083,7 @@ process_char(escp_t *dev, uint8_t ch)
 
             /* Extended ESC ( <x> commands */
             case 0x0274: /* assign character table (ESC (t) */
-                if (dev->esc_parms[2] < 4 && dev->esc_parms[3] < (sizeof(codepages) / sizeof(codepages[0]))) {
-                    dev->char_tables[dev->esc_parms[2]] = codepages[dev->esc_parms[3]];
-                    if (dev->esc_parms[2] == dev->curr_char_table)
-                        init_codepage(dev, dev->char_tables[dev->curr_char_table]);
-                }
+                assign_char_table(dev, dev->esc_parms[2], dev->esc_parms[3], dev->esc_parms[4]);
                 break;
 
             case 0x022d: /* select line/score (ESC (-)  */
