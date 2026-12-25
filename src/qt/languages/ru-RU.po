@@ -4308,7 +4308,7 @@ msgid "Dark"
 msgstr "Тёмная"
 
 msgid "Style:"
-msgstr ""
+msgstr "Стиль:"
 
 msgid "Windows Native"
 msgstr ""
