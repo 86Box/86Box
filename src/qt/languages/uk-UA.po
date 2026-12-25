@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-21 17:25+0000\n"
+"PO-Revision-Date: 2026-12-25 07:27+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -1398,6 +1398,8 @@ msgstr "Міст PC Card:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Контролери PC Card, сумісні з Intel 82365SL; такі контролери зустрічаються в "
+"ноутбуках, а також на адаптерних платах PC Card."
 
 msgid "Network:"
 msgstr "Мережа:"
