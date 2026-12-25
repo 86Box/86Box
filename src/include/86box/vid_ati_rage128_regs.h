@@ -452,6 +452,8 @@
 #define RAGE128_CRTC_CUR_EN           (1 << 16)
 #define RAGE128_CRTC_VSTATUS_VBLANK   (1 << 17)  /* 1 = VGA_VSTATUS ends with vertical
                                                     blank, 0 = at vcount = vtotal */
+#define RAGE128_CRTC_ADDR_AT_VSYNC    (1 << 18)  /* DISP_ADDR loads: 1 = at vsync start,
+                                                    0 = at vcount = vtotal */
 #define RAGE128_CRTC_EXT_DISP_EN      (1 << 24)  /* 0 = VGA, 1 = extended display */
 #define RAGE128_CRTC_EN               (1 << 25)  /* 0 = CRTC held in reset */
 #define RAGE128_CRTC_DISP_REQ_EN_B    (1 << 26)  /* active low: 1 = display requests disabled */

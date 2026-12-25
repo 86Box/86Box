@@ -13908,6 +13908,105 @@ vectors_vga_vstatus(rage128_t *dev)
     svga->dispon     = dispon;
 }
 
+/* When a VGA start address reaches the scan. CRTC_GEN_CNTL bit 18 clear:
+   a write before vcount = vtotal counts for the next frame. Bit 18 set: a
+   write before the line count reaches CRT10 does, a later one waits for
+   the frame after (RRG: CRTC_GEN_CNTL, p. 3-62 / PDF 80). svga_poll is a
+   stub here, so one frame's line counts are stepped by hand. The core
+   keeps CRT10 plus one in vsyncstart. The second geometry is the video
+   BIOS's 800x600 16-color mode, where CRT10 is the last displayed row, 599. */
+static uint32_t
+vga_start_after(rage128_t *dev, int write_line)
+{
+    svga_t *svga = &dev->svga;
+
+    svga->memaddr_latch  = 0x1000;
+    svga->crtc[0x0e]     = 0x10;
+    svga->crtc[0x0f]     = 0x00;
+    svga->memaddr        = 0x100;
+    svga->memaddr_backup = 0x100;
+    svga->cursoraddr     = 0x100;
+    for (svga->vc = 1; svga->vc <= svga->vtotal; svga->vc++) {
+        if (svga->vc == svga->vtotal)
+            check32("start: the running frame keeps its address", svga->memaddr, 0x100);
+        svga->line_callback(svga);
+        if (svga->vc == write_line) {
+            svga->memaddr_latch = 0x1234;
+            svga->crtc[0x0e]    = 0x12;
+            svga->crtc[0x0f]    = 0x34;
+        }
+    }
+    check32("start: both scan addresses agree", svga->memaddr_backup, svga->memaddr);
+    check32("start: a cursor address written with it loads with it", svga->cursoraddr, svga->memaddr);
+    return svga->memaddr;
+}
+
+static void
+vectors_vga_start_load(rage128_t *dev)
+{
+    static const int geom[2][3] = { { 449, 400, 413 }, { 628, 600, 600 } };
+    svga_t   *svga     = &dev->svga;
+    uint32_t  gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t  vga      = gen_save & ~(uint32_t) (RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_ADDR_AT_VSYNC);
+    uint32_t  latch    = svga->memaddr_latch;
+    uint32_t  ma       = svga->memaddr;
+    uint32_t  mb       = svga->memaddr_backup;
+    uint32_t  noted    = dev->vga_sync_start;
+    uint32_t  notedcur = dev->vga_sync_cursor;
+    uint32_t  cursor   = svga->cursoraddr;
+    int       ca_adj   = svga->ca_adj;
+    uint8_t   crt[3]   = { svga->crtc[0x0b], svga->crtc[0x0e], svga->crtc[0x0f] };
+    int       tim[5]   = { svga->vtotal, svga->dispend, svga->vsyncstart, svga->hblank_sub, svga->vc };
+
+    svga->ca_adj     = 0;
+    svga->crtc[0x0b] = 0;
+    for (int g = 0; g < 2; g++) {
+        const int crt10 = geom[g][2] - 1;
+
+        for (int b18 = 0; b18 < 2; b18++) {
+            wr(dev, RAGE128_CRTC_GEN_CNTL, vga | (b18 ? RAGE128_CRTC_ADDR_AT_VSYNC : 0));
+            svga->vtotal     = geom[g][0];
+            svga->dispend    = geom[g][1];
+            svga->vsyncstart = geom[g][2];
+            svga->hblank_sub = 0;
+            check32("start: a write above the CRT10 line counts", vga_start_after(dev, crt10 - 1), 0x48d0);
+            check32(b18 ? "start: bit 18 set, a write on the CRT10 line waits"
+                        : "start: bit 18 clear, a write on the CRT10 line counts",
+                    vga_start_after(dev, crt10), b18 ? 0x4000 : 0x48d0);
+            check32(b18 ? "start: bit 18 set, a write on the last line waits"
+                        : "start: bit 18 clear, a write on the last line counts",
+                    vga_start_after(dev, geom[g][0] - 1), b18 ? 0x4000 : 0x48d0);
+        }
+    }
+
+    /* CRT10 = 0: vertical sync starts where the count goes back to 0. */
+    svga->vsyncstart = 1;
+    check32("start: CRT10 0 with bit 18 set takes the address at the total",
+            vga_start_after(dev, svga->vtotal - 1), 0x48d0);
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, vga | RAGE128_CRTC_EXT_DISP_EN);
+    svga->vtotal     = 449;
+    svga->vsyncstart = 413;
+    check32("start: an extended mode is left alone", vga_start_after(dev, 100), 0x100);
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    svga->memaddr_latch  = latch;
+    svga->memaddr        = ma;
+    svga->memaddr_backup = mb;
+    svga->cursoraddr     = cursor;
+    svga->ca_adj         = ca_adj;
+    svga->crtc[0x0b]     = crt[0];
+    svga->crtc[0x0e]     = crt[1];
+    svga->crtc[0x0f]     = crt[2];
+    dev->vga_sync_start  = noted;
+    dev->vga_sync_cursor = notedcur;
+    svga->vtotal         = tim[0];
+    svga->dispend        = tim[1];
+    svga->vsyncstart     = tim[2];
+    svga->hblank_sub     = tim[3];
+    svga->vc             = tim[4];
+}
+
 /* CRT22 reads the CPU data latch byte that GRA04 [1:0] selects (RRG:
    CRT22, p. 3-39 / PDF 57) and takes no write. */
 static void
@@ -16172,6 +16271,7 @@ run_agp_32mb(void)
     vectors_dac_vga_adr_en(dev);
     vectors_palette_width(dev);
     vectors_vga_vstatus(dev);
+    vectors_vga_start_load(dev);
     vectors_crt22_latch(dev);
     vectors_dac_compare(dev);
     vectors_vga_xoverscan(dev);

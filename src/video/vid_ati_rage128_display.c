@@ -2262,6 +2262,54 @@ rage128_dac_power_state_written(rage128_t *dev, uint8_t old_pmcsr)
     }
 }
 
+/* Runs at the end of every line, after the line count has stepped and
+   before the core compares it with the split line and the total. In a VGA
+   mode the next frame takes the start address as it is at vcount = vtotal
+   while CRTC_GEN_CNTL bit 18 is clear, and as it was when vertical sync
+   started while it is set (RRG: CRTC_GEN_CNTL, p. 3-62 / PDF 80, listed
+   under CRTC_CUR_MODE [19:17] as the time DISP_ADDR loads; that this also
+   means the CRT0C and CRT0D start address is modeled).
+
+   Vertical sync starts on the line in CRT10 (RRG: CRT10, p. 3-34 /
+   PDF 52). The core starts it one line later, takes the address there and
+   presents the frame. That line stays, because the video BIOS puts CRT10
+   on the last displayed row of its 800x600 16-color mode and the core
+   would present the frame without that row. The address is noted here on
+   the CRT10 line instead, and put in place at the total, where the count
+   goes back to line 0.
+
+   The text cursor address moves with it, so that a scroll and a cursor
+   move written together reach the screen in the same frame (modeled: the
+   guide gives CRT0E and CRT0F no load time). */
+void
+rage128_line_callback(svga_t *svga)
+{
+    rage128_t *dev  = (rage128_t *) svga->priv;
+    const int  end  = (svga->vc == svga->vtotal);
+    const int  line = end ? 0 : svga->vc;
+    uint32_t   start;
+    uint32_t   cursor;
+
+    if (dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN)
+        return;
+    start  = svga->memaddr_latch + svga->hblank_sub;
+    cursor = ((svga->crtc[0x0e] << 8) | svga->crtc[0x0f])
+        + ((svga->crtc[0x0b] & 0x60) >> 5) + svga->ca_adj;
+    if (line == (svga->vsyncstart - 1)) {
+        dev->vga_sync_start  = start;
+        dev->vga_sync_cursor = cursor;
+    }
+    if (end) {
+        if (dev->crtc_gen_cntl & RAGE128_CRTC_ADDR_AT_VSYNC) {
+            start  = dev->vga_sync_start;
+            cursor = dev->vga_sync_cursor;
+        }
+        svga->memaddr_backup = start << 2;
+        svga->memaddr        = svga->memaddr_backup;
+        svga->cursoraddr     = cursor << 2;
+    }
+}
+
 void
 rage128_vsync_callback(svga_t *svga)
 {

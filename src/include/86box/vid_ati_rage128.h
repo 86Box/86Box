@@ -540,6 +540,10 @@ typedef struct rage128_t {
     /* Border totals set for a VGA mode under CRTC_VGA_XOVERSCAN, high half
        lines and low half dots; all ones while the core owns the border. */
     uint32_t vga_ovr_total;
+    /* VGA start and text cursor addresses, in dwords, as they were when
+       vertical sync last started (rage128_line_callback). */
+    uint32_t vga_sync_start;
+    uint32_t vga_sync_cursor;
     uint32_t dac_ext_cntl;
     /* Last stage, the analog DAC. While dac_const_on is set the composed
        output is replaced by dac_const_color (black for DAC_PDWN, the
@@ -2473,6 +2477,7 @@ extern uint32_t rage128_conv_16to32(svga_t *svga, uint16_t color, uint8_t bpp);
 extern void     rage128_update_banking(rage128_t *dev);
 extern void     rage128_updatemapping(rage128_t *dev);
 extern void     rage128_vsync_callback(svga_t *svga);
+extern void     rage128_line_callback(svga_t *svga);
 extern void     rage128_crtc_offset_hblank_tick(rage128_t *dev);
 extern void     rage128_gui_trig_vline_tick(rage128_t *dev);
 extern void     rage128_conv_close(rage128_t *dev);
