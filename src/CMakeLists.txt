@@ -224,10 +224,8 @@ else()
     include_directories(cpu)
 endif()
 
-add_subdirectory(cdrom)
-add_subdirectory(char)
-add_subdirectory(chipset)
-
+# Ninja starts equally deep objects in directory order. Keep the directories with
+# the slowest files first, so that none of those hold up the end of the build.
 add_subdirectory(cpu)
 if(DYNAREC)
     add_subdirectory(codegen)
@@ -238,6 +236,10 @@ if(MINITRACE)
     add_library(minitrace OBJECT minitrace/minitrace.c)
     target_link_libraries(86Box minitrace)
 endif()
+
+add_subdirectory(video)
+add_subdirectory(osd)
+add_subdirectory(sound)
 
 if(WIN32 OR (APPLE AND CMAKE_MACOSX_BUNDLE))
     # Copy the binary to the root of the install prefix on Windows and macOS
@@ -362,6 +364,9 @@ elseif(WIN32)
 endif()
 
 
+add_subdirectory(cdrom)
+add_subdirectory(char)
+add_subdirectory(chipset)
 add_subdirectory(device)
 add_subdirectory(disk)
 add_subdirectory(floppy)
@@ -372,15 +377,12 @@ add_subdirectory(network)
 add_subdirectory(printer)
 add_subdirectory(sio)
 add_subdirectory(scsi)
-add_subdirectory(sound)
 add_subdirectory(utils)
-add_subdirectory(video)
 
 if (APPLE)
     add_subdirectory(mac)
 endif()
 
-add_subdirectory(osd)
 add_subdirectory(plat)
 
 if (QT)

@@ -1034,21 +1034,8 @@ bt_noise_rng(bt848_t *dev)
 static void
 bt_fill_snow_line(bt848_t *dev, uint8_t *dst, unsigned line_y, unsigned field_h)
 {
-    const unsigned bar_dist = (line_y + field_h - dev->snow_bar_y) % field_h;
-    const int      hum_bias = (bar_dist < 9u) ? -28 : 0;
-
-    for (unsigned p = 0; p < (VIDEO_INPUT_RAW_WIDTH / 2u); p++) {
-        const uint32_t r  = bt_noise_rng(dev);
-        const int      y0 = 36 + (int) (r & 0xbfu) + hum_bias;
-        const int      y1 = 36 + (int) ((r >> 8) & 0xbfu) + hum_bias;
-        const int      u  = 128 + (((int) ((r >> 16) & 0x1fu)) - 16);
-        const int      v  = 128 + (((int) ((r >> 24) & 0x1fu)) - 16);
-
-        dst[p * 4u + 0] = (uint8_t) bt_clamp(y0, 16, 235);
-        dst[p * 4u + 1] = (uint8_t) u;
-        dst[p * 4u + 2] = (uint8_t) bt_clamp(y1, 16, 235);
-        dst[p * 4u + 3] = (uint8_t) v;
-    }
+    video_input_fill_snow_line(&dev->noise_rng, dst, VIDEO_INPUT_RAW_WIDTH,
+                               line_y, field_h, dev->snow_bar_y, 9u, true);
 }
 
 /* Lock-in disturbance on a live YUYV line: sync bar, horizontal AFC jitter,

@@ -1537,6 +1537,9 @@ msgstr ""
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr ""
 
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr ""
+
 msgid "Floppy %1 (%2): %3"
 msgstr ""
 

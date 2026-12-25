@@ -1954,7 +1954,7 @@ MediaMenu::nicUpdateMenu(int i)
     const int  socket = i - NET_CARD_MAX;
 
     QString netType;
-    switch (pccard ? pcmcia_net_type[socket] : net_cards_conf[i].net_type) {
+    switch (net_cards_conf[i].net_type) {
         default:
             netType = tr("Null Driver");
             break;

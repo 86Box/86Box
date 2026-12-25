@@ -666,6 +666,9 @@ MainWindow::MainWindow(QWidget *parent)
                 ui->stackedWidget->setFixedSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
             resizableonce = true;
         }
+        /* Queued by the emulation thread before the switch to full screen. */
+        if (video_fullscreen)
+            return;
         if (!hide_status_bar) {
             statusBar()->hide();
             statusBar()->show();
