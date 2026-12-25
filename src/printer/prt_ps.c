@@ -263,7 +263,7 @@ write_buffer(ps_t *dev, bool finish)
             plat_tempfile(dev->filename, NULL, ".ps");
     }
 
-    fp = path_join(path, sizeof(path), dev->printer_path, dev->filename) ? plat_fopen(path, dev->pcl ? "ab" : "a") : NULL;
+    fp = path_join(path, sizeof(path), dev->printer_path, dev->filename) ? plat_fopen(path, "ab") : NULL;
     if (fp == NULL) {
         dev->buffer[0]         = 0;
         dev->buffer_pos        = 0;
@@ -274,11 +274,7 @@ write_buffer(ps_t *dev, bool finish)
 
     fseek(fp, 0, SEEK_END);
 
-    if (dev->pcl) {
-        size_t len = (dev->buffer_pos < POSTSCRIPT_BUFFER_LENGTH) ? dev->buffer_pos : (POSTSCRIPT_BUFFER_LENGTH - 1);
-        fwrite(dev->buffer, 1, len, fp);
-    } else
-        fprintf(fp, "%.*s", POSTSCRIPT_BUFFER_LENGTH, (const char *) dev->buffer);
+    fwrite(dev->buffer, 1, dev->buffer_pos, fp);
 
     fclose(fp);
 
@@ -678,7 +674,7 @@ ps_close(void *priv)
     if (dev == NULL)
         return;
 
-    if (dev->buffer[0] != 0)
+    if (dev->buffer_pos != 0)
         write_buffer(dev, true);
 
     if (ghostscript_handle != NULL) {
