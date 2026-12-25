@@ -15,7 +15,7 @@
 #    include "codegen_backend_x86-64_ops.h"
 #    include "codegen_backend_x86-64_ops_helpers.h"
 #    include "codegen_backend_x86-64_ops_sse.h"
-#    include "codegen_ir_defs.h"
+#    include "codegen_ir.h"
 #    include "codegen_link.h"
 #    include "codegen_ops_rep.h"
 #    include "codegen_reg.h"
@@ -825,6 +825,13 @@ build_loadstore_routines(codeblock_t *block)
     build_store_routine(block, 4, 1);
     codegen_mem_store_double = routine_start(block, 0xf0);
     build_store_routine(block, 8, 1);
+    void *const late[LATE_ROUTINES] = {
+        codegen_mem_load_byte, codegen_mem_load_word, codegen_mem_load_long, codegen_mem_load_quad,
+        codegen_mem_load_single, codegen_mem_load_double, codegen_mem_store_byte, codegen_mem_store_word,
+        codegen_mem_store_long, codegen_mem_store_quad, codegen_mem_store_single, codegen_mem_store_double
+    };
+
+    codegen_late_routines_init(block, late);
 }
 
 /*The REP routines need most of the host registers, R8-R15 included, which
@@ -997,6 +1004,7 @@ rx_pop(codeblock_t *block, int reg)
 }
 
 #    define RX_CC_B  0x2
+#    define RX_CC_NB 0x3
 #    define RX_CC_Z  0x4
 #    define RX_CC_NZ 0x5
 #    define RX_CC_A  0x7
@@ -1050,6 +1058,69 @@ static int32_t
 rx_state(void *p)
 {
     return (int32_t) ((uintptr_t) p - (uintptr_t) &cpu_state) - 128;
+}
+
+/*In - the address in ECX (loads) or EDI (stores), where a block has it by
+       now, a store's data as for routine
+  Out - as routine*/
+void *
+codegen_build_late_routine(codeblock_t *block, void *routine, int kind, int size)
+{
+    const x86seg *seg      = (kind == LATE_DS) ? &cpu_state.seg_ds : &cpu_state.seg_ss;
+    int           addr_reg = REG_EDI;
+    void         *tracked  = NULL;
+    int32_t      *fault[2];
+    void         *entry;
+
+    if (routine == codegen_mem_store_byte)
+        tracked = codegen_mem_store_byte_tracked;
+    else if (routine == codegen_mem_store_word)
+        tracked = codegen_mem_store_word_tracked;
+    else if (routine == codegen_mem_store_long)
+        tracked = codegen_mem_store_long_tracked;
+    else if ((routine != codegen_mem_store_quad) && (routine != codegen_mem_store_single) && (routine != codegen_mem_store_double))
+        addr_reg = REG_ECX;
+
+    entry = routine_start(block, 0xa0);
+    rx_rm(block, 0, 0, 0x3b, addr_reg, REG_RBP, rx_state((void *) &seg->limit_low));
+    fault[0] = rx_jcc(block, RX_CC_B);
+    if (kind == LATE_SS_TOP) {
+        rx_alu_ri(block, 0, 7, addr_reg, ~(size - 1));
+        fault[1] = rx_jcc(block, RX_CC_A);
+    }
+    if (tracked) {
+        /*Above the pages the _hi table never holds the block's lookup was
+          the routine's own*/
+        rx_alu_ri(block, 0, 7, addr_reg, LOOKUP_HI_FIRST << 12);
+        rx_patch(rx_jcc(block, RX_CC_NB), tracked);
+    }
+    host_x86_MOV32_REG_REG(block, REG_ESI, addr_reg);
+    host_x86_JMP(block, routine);
+
+    for (int c = 0; c < ((kind == LATE_SS_TOP) ? 2 : 1); c++)
+        rx_patch(fault[c], rx_here());
+    host_x86_PUSH(block, REG_RAX);
+    host_x86_PUSH(block, REG_RDX);
+#    if _WIN64
+    host_x86_SUB64_REG_IMM(block, REG_RSP, 0x28);
+    host_x86_XOR32_REG_REG(block, REG_ECX, REG_ECX);
+    host_x86_XOR32_REG_REG(block, REG_EDX, REG_EDX);
+#    else
+    host_x86_SUB64_REG_IMM(block, REG_RSP, 0x8);
+    host_x86_XOR32_REG_REG(block, REG_EDI, REG_EDI);
+    host_x86_XOR32_REG_REG(block, REG_ESI, REG_ESI);
+#    endif
+    host_x86_CALL(block, (kind == LATE_DS) ? (void *) x86gpf : (void *) x86ss);
+#    if _WIN64
+    host_x86_ADD64_REG_IMM(block, REG_RSP, 0x28);
+#    else
+    host_x86_ADD64_REG_IMM(block, REG_RSP, 0x8);
+#    endif
+    host_x86_POP(block, REG_RDX);
+    host_x86_POP(block, REG_RAX);
+    host_x86_MOVZX_REG_ABS_32_8(block, REG_ESI, &cpu_state.abrt);
+    host_x86_RET(block);
+    return entry;
 }
 
 static void
@@ -1670,8 +1741,9 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
         int32_t *wide;
 
         /*NOTFLATSS from the entry's NOTFLATES, NOTWIDESS from limit_high,
-          then set_stack32() from the B bit; NOT64K below*/
-        rx_alu_ri(block, 0, 4, REG_R10, 0xffff & ~(CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS | CPU_STATUS_STACK32));
+          NOTWIDE0SS from NOTWIDE0DS (an SS is writable data), then
+          set_stack32() from the B bit; NOT64K below*/
+        rx_alu_ri(block, 0, 4, REG_R10, 0xffff & ~(CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS | CPU_STATUS_STACK32));
         rx_rm(block, 0, 0, 0x0fb7, REG_R11, REG_R8, LOAD_SEG_ENTRY(status_es));
         rx_rr(block, 0, 0, 0x89, REG_R11, REG_RAX);
         rx_alu_ri(block, 0, 4, REG_RAX, CPU_STATUS_NOTFLATES);
@@ -1683,6 +1755,10 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
         wide = rx_jcc(block, RX_CC_Z);
         rx_alu_ri(block, 0, 1, REG_R10, CPU_STATUS_NOTWIDESS);
         rx_patch(wide, rx_here());
+        rx_rm(block, 0, 0, 0x0fb7, REG_RAX, REG_R8, LOAD_SEG_ENTRY(status_ds));
+        rx_alu_ri(block, 0, 4, REG_RAX, CPU_STATUS_NOTWIDE0DS);
+        rx_shift_ri(block, 4, REG_RAX, 1);
+        rx_rr(block, 0, 0, 0x09, REG_RAX, REG_R10); /*OR R10D, EAX*/
         rx_rm(block, 0, 0, 0x8b, REG_RAX, REG_R8, LOAD_SEG_ENTRY(desc) + 4);
         rx_shift_ri(block, 5, REG_RAX, 22);
         rx_alu_ri(block, 0, 4, REG_RAX, 1);
@@ -1692,7 +1768,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
         rx_rr(block, 0, 0, 0x09, REG_RAX, REG_R10); /*OR R10D, EAX*/
     } else if (seg == &cpu_state.seg_ds) {
         rx_rm(block, 0, 0, 0x0fb7, REG_R11, REG_R8, LOAD_SEG_ENTRY(status_ds));
-        rx_alu_ri(block, 0, 4, REG_R10, 0xffff & ~(CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS));
+        rx_alu_ri(block, 0, 4, REG_R10, 0xffff & ~(CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS));
     } else {
         rx_rm(block, 0, 0, 0x0fb7, REG_R11, REG_R8, LOAD_SEG_ENTRY(status_es));
         if (seg == &cpu_state.seg_es)
@@ -1740,7 +1816,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
         if ((seg == &cpu_state.seg_ds) || (seg == &cpu_state.seg_es)) {
             rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &cpu_cur_status);
             rx_rm(block, 0, 0, 0x0fb7, REG_R10, REG_R9, 0);
-            rx_alu_ri(block, 0, 1, REG_R10, (seg == &cpu_state.seg_ds) ? (CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS) : CPU_STATUS_NOTFLATES);
+            rx_alu_ri(block, 0, 1, REG_R10, (seg == &cpu_state.seg_ds) ? (CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS) : CPU_STATUS_NOTFLATES);
             rx_rm(block, 1, 0, 0x89, REG_R10, REG_R9, 0);
         }
         rx_bytes(block, &ret, 1);
@@ -2777,6 +2853,8 @@ link_short_routine(const void *dest)
         if (dest == routines[c])
             return 1;
     }
+    if (codegen_is_late_routine(dest))
+        return 1;
     for (int c = 0; c < 12; c++) {
         if (dest == codegen_rep_rout[c / 6][(c / 2) % 3][c & 1])
             return 1;
