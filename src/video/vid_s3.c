@@ -6587,6 +6587,7 @@ s3_accel_out(uint16_t port, uint8_t val, void *priv)
             case 0x4149:
             case 0x42e9:
                 s3->accel.subsys_cntl = (s3->accel.subsys_cntl & 0xff) | (val << 8);
+                s3->subsys_cntl       = val; /* The same register as MM8505: bits 8-11 enable the interrupts. */
                 if ((val & 0xc0) == 0x80) /* bits 15-14 = 10b: graphics engine reset */
                     s3_ge_reset(s3);
                 s3_update_irqs(s3);
@@ -7886,7 +7887,8 @@ s3_accel_write(uint32_t addr, uint8_t val, void *priv)
                     s3_update_irqs(s3);
                     break;
                 case 0x8505:
-                    s3->subsys_cntl = val;
+                    s3->subsys_cntl       = val;
+                    s3->accel.subsys_cntl = (s3->accel.subsys_cntl & 0xff) | (val << 8);
                     if ((val & 0xc0) == 0x80) /* bits 15-14 = 10b: graphics engine reset */
                         s3_ge_reset(s3);
                     s3_update_irqs(s3);
@@ -8114,7 +8116,8 @@ s3_accel_write_l(uint32_t addr, uint32_t val, void *priv)
 
                 case 0x8504:
                     s3->subsys_stat &= ~(val & 0xff);
-                    s3->subsys_cntl = (val >> 8);
+                    s3->subsys_cntl       = (val >> 8);
+                    s3->accel.subsys_cntl = val;
                     if ((val & 0xc000) == 0x8000) /* bits 15-14 = 10b: graphics engine reset */
                         s3_ge_reset(s3);
                     s3_update_irqs(s3);
