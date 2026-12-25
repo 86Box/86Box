@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-25 13:49+0000\n"
-"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
+"PO-Revision-Date: 2026-12-25 15:24+0000\n"
+"Last-Translator: lcpmd <141961472+lcpmd@users.noreply.github.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -793,10 +793,10 @@ msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files
 msgstr ""
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "Частота (МГц)"
 
 msgid "Program"
-msgstr ""
+msgstr "Программа"
 
 msgid "Stereo"
 msgstr "Стерео"
@@ -808,25 +808,25 @@ msgid "&Add"
 msgstr "&Добавить"
 
 msgid "Audio file"
-msgstr ""
+msgstr "Аудиофайл"
 
 msgid "Audio and video files"
 msgstr ""
 
 msgid "Network stream"
-msgstr ""
+msgstr "Видеопоток из сети"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "Аудио из видеовхода"
 
 msgid "Test tone"
 msgstr ""
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "Аудио или видеофайл"
 
 msgid "Stream URL (http://, https://, rtp://…)"
-msgstr ""
+msgstr "URL потока (http://, https://, rtp://…)"
 
 msgid "Audio of the video input set in the display settings"
 msgstr ""
@@ -980,7 +980,7 @@ msgid "Size"
 msgstr "Размер"
 
 msgid "%1: no free channels"
-msgstr ""
+msgstr "%1: нет свободных каналов"
 
 msgid "%1: channels %2 in use"
 msgstr ""
@@ -1244,7 +1244,7 @@ msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr ""
 
 msgid "Subnet:"
-msgstr ""
+msgstr "Подсеть:"
 
 msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
 msgstr ""
@@ -1325,22 +1325,22 @@ msgid "Other peripherals"
 msgstr "Другая периферия"
 
 msgid "CompactFlash: %1 (write-protected)"
-msgstr ""
+msgstr "CompactFlash: %1 (защищено от записи)"
 
 msgid "CompactFlash: %1"
-msgstr ""
+msgstr "CompactFlash: %1"
 
 msgid "Empty (take the card out)"
 msgstr ""
 
 msgid "CompactFlash"
-msgstr ""
+msgstr "CompactFlash"
 
 msgid "&New CompactFlash card…"
-msgstr ""
+msgstr "&Новая карта CompactFlash…"
 
 msgid "New CompactFlash card"
-msgstr ""
+msgstr "Новая карта CompactFlash"
 
 msgid "Insert CompactFlash card"
 msgstr ""
@@ -4438,7 +4438,7 @@ msgid "B4 (sideways)"
 msgstr "B4 (горизонтально)"
 
 msgid "A4 (sideways)"
-msgstr ""
+msgstr "A4 (горизонтально)"
 
 msgid "Continuous, 10 x 11 inches"
 msgstr ""
@@ -4465,7 +4465,7 @@ msgid "Gothic font"
 msgstr ""
 
 msgid "ESC/P (Japanese)"
-msgstr ""
+msgstr "ESC/P (Японский)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Клон Tandy PSSJ"
@@ -6172,16 +6172,16 @@ msgid "Boot ROM image"
 msgstr ""
 
 msgid "Duplex (EEPROM)"
-msgstr ""
+msgstr "Дуплекс (EEPROM)"
 
 msgid "Half duplex"
-msgstr ""
+msgstr "Полудуплекс"
 
 msgid "Full duplex (10BASE-T)"
-msgstr ""
+msgstr "Полный дуплекс (10BASE-T)"
 
 msgid "Full duplex (10BASE-T and AUI)"
-msgstr ""
+msgstr "Полный дуплекс (10BASE-T и AUI)"
 
 msgid "Enable SCSI BIOS"
 msgstr ""
@@ -6262,7 +6262,7 @@ msgid "Off (CPU renderer)"
 msgstr ""
 
 msgid "Video capture"
-msgstr ""
+msgstr "Карта видеозахвата"
 
 msgid "Direct V-Port input"
 msgstr ""
@@ -6271,7 +6271,7 @@ msgid "Memory option"
 msgstr ""
 
 msgid "None (GB1024)"
-msgstr ""
+msgstr "Нет (GB1024)"
 
 msgid "Onboard LCD bus"
 msgstr ""
@@ -6328,7 +6328,7 @@ msgid "Video BIOS"
 msgstr ""
 
 msgid "Board"
-msgstr ""
+msgstr "Плата"
 
 msgid "Chip"
 msgstr ""
@@ -6430,7 +6430,7 @@ msgid "A02 (European)"
 msgstr ""
 
 msgid "FM radio"
-msgstr ""
+msgstr "FM-радио"
 
 msgid "Odd raster brightness (200-line mode)"
 msgstr ""
