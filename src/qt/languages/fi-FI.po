@@ -4822,10 +4822,10 @@ msgstr "Anna tavun arvo heksalukuna väliltä 00–FF."
 msgid "Filled %1 of %2 bytes with %3 (%4 were not writable RAM or video memory)."
 msgstr ""
 "Arvolla %3 täytettyjä tavuja: %1/%2. Täyttämättä jäi %4 (vain RAM- ja "
-"näyttömuistiin voi kirjoittaa)"
+"näyttömuistiin voi kirjoittaa)."
 
 msgid " Selected: %1 bytes (%2 were skipped)."
-msgstr " – koko valinnan pituus oli %1 tavua, joista %2 ohitettiin"
+msgstr " Koko valinnan pituus oli %1 tavua, joista %2 ohitettiin."
 
 msgid "Edit byte"
 msgstr "Muokkaa tavua"
@@ -5047,7 +5047,7 @@ msgid "Stopped."
 msgstr "Suoritus pysähtyi."
 
 msgid "Stepping…"
-msgstr "Suoritustapa: askel kerrallaan."
+msgstr "Askelletaan…"
 
 msgid "Running."
 msgstr "Suoritustapa: jatkuva."
