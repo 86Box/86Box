@@ -1836,7 +1836,9 @@ banshee_status(banshee_t *banshee)
     int           fifo_entries = FIFO_ENTRIES;
     int           swap_count   = voodoo->swap_count;
     int           written      = voodoo->cmd_written + voodoo->cmd_written_fifo;
-    int           busy         = (written - voodoo->cmd_read) || (voodoo->cmdfifo_depth_rd != voodoo->cmdfifo_depth_wr) || (voodoo->cmdfifo_depth_rd_2 != voodoo->cmdfifo_depth_wr_2) || RENDER_VOODOO_BUSY(voodoo, 0) || RENDER_VOODOO_BUSY(voodoo, 1) || RENDER_VOODOO_BUSY(voodoo, 2) || RENDER_VOODOO_BUSY(voodoo, 3) || voodoo->voodoo_busy;
+    /* What waits in the register FIFO counts too: until its thread wakes up,
+       voodoo_busy is still 0 and a queued 2D command would read as done. */
+    int           busy         = (written - voodoo->cmd_read) || !FIFO_EMPTY || (voodoo->cmdfifo_depth_rd != voodoo->cmdfifo_depth_wr) || (voodoo->cmdfifo_depth_rd_2 != voodoo->cmdfifo_depth_wr_2) || RENDER_VOODOO_BUSY(voodoo, 0) || RENDER_VOODOO_BUSY(voodoo, 1) || RENDER_VOODOO_BUSY(voodoo, 2) || RENDER_VOODOO_BUSY(voodoo, 3) || voodoo->voodoo_busy;
     uint32_t      ret          = 0;
 
     if (fifo_entries < 0x20)
@@ -2734,11 +2736,28 @@ banshee_reg_writel(uint32_t addr, uint32_t val, void *priv)
     }
 }
 
+/* A linear frame buffer read gets no data until the card is done with what it
+   was given (voodoo_wait_for_fifo_idle()). The command FIFO's own memory is
+   left out: drivers read it back while they fill it. */
+static void
+banshee_read_wait(voodoo_t *voodoo, uint32_t addr)
+{
+    if (FIFO_EMPTY && (voodoo->cmdfifo_depth_rd == voodoo->cmdfifo_depth_wr) &&
+        (voodoo->cmdfifo_depth_rd_2 == voodoo->cmdfifo_depth_wr_2) && !voodoo->voodoo_busy &&
+        !RENDER_VOODOO_BUSY(voodoo, 0) && !RENDER_VOODOO_BUSY(voodoo, 1) &&
+        !RENDER_VOODOO_BUSY(voodoo, 2) && !RENDER_VOODOO_BUSY(voodoo, 3))
+        return;
+    if ((voodoo->cmdfifo_enabled && (addr >= voodoo->cmdfifo_base) && (addr < voodoo->cmdfifo_end)) ||
+        (voodoo->cmdfifo_enabled_2 && (addr >= voodoo->cmdfifo_base_2) && (addr < voodoo->cmdfifo_end_2)))
+        return;
+    voodoo_wait_for_fifo_idle(voodoo);
+}
+
 static uint8_t
 banshee_read_linear(uint32_t addr, void *priv)
 {
     banshee_t      *banshee = (banshee_t *) priv;
-    const voodoo_t *voodoo  = banshee->voodoo;
+    voodoo_t       *voodoo  = banshee->voodoo;
     const svga_t   *svga    = &banshee->svga;
 
     cycles -= voodoo->read_time;
@@ -2747,6 +2766,7 @@ banshee_read_linear(uint32_t addr, void *priv)
         return rom_read(addr & (banshee->bios_rom.sz - 1), &banshee->bios_rom);
     }
     addr &= svga->decode_mask;
+    banshee_read_wait(voodoo, addr);
     if (addr >= voodoo->tile_base) {
         int x;
         int y;
@@ -2776,7 +2796,7 @@ static uint16_t
 banshee_read_linear_w(uint32_t addr, void *priv)
 {
     banshee_t      *banshee = (banshee_t *) priv;
-    const voodoo_t *voodoo  = banshee->voodoo;
+    voodoo_t       *voodoo  = banshee->voodoo;
     svga_t         *svga    = &banshee->svga;
 
     if (addr & 1)
@@ -2787,6 +2807,7 @@ banshee_read_linear_w(uint32_t addr, void *priv)
         return rom_readw(addr & (banshee->bios_rom.sz - 1), &banshee->bios_rom);
     }
     addr &= svga->decode_mask;
+    banshee_read_wait(voodoo, addr);
     if (addr >= voodoo->tile_base) {
         int x;
         int y;
@@ -2816,7 +2837,7 @@ static uint32_t
 banshee_read_linear_l(uint32_t addr, void *priv)
 {
     banshee_t      *banshee = (banshee_t *) priv;
-    const voodoo_t *voodoo  = banshee->voodoo;
+    voodoo_t       *voodoo  = banshee->voodoo;
     svga_t         *svga    = &banshee->svga;
 
     if (addr & 3)
@@ -2828,6 +2849,7 @@ banshee_read_linear_l(uint32_t addr, void *priv)
         return rom_readl(addr & (banshee->bios_rom.sz - 1), &banshee->bios_rom);
     }
     addr &= svga->decode_mask;
+    banshee_read_wait(voodoo, addr);
     if (addr >= voodoo->tile_base) {
         int x;
         int y;
