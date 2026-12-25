@@ -1161,6 +1161,8 @@ mystique_recalc_mapping(mystique_t *mystique)
 {
     svga_t *svga = &mystique->svga;
     xga_t  *xga  = (xga_t *) svga->xga;
+    /* 16 MB of address space from the 2164W on, 8 MB before. */
+    const uint8_t page_mask = (mystique->type >= MGA_2164W) ? 0xff : 0x7f;
 
     io_removehandler(0x03a0, 0x0040, mystique_in, NULL, NULL, mystique_out, NULL, NULL, mystique);
     if ((mystique->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_IO) && (mystique->pci_regs[0x41] & 1)) {
@@ -1220,12 +1222,12 @@ mystique_recalc_mapping(mystique_t *mystique)
         }
         if (svga->gdcreg[6] & 0xc) {
             /*64k banks*/
-            svga->read_bank  = (mystique->crtcext_regs[4] & 0x7f) << 16;
-            svga->write_bank = (mystique->crtcext_regs[4] & 0x7f) << 16;
+            svga->read_bank  = (mystique->crtcext_regs[4] & page_mask) << 16;
+            svga->write_bank = (mystique->crtcext_regs[4] & page_mask) << 16;
         } else {
             /*128k banks*/
-            svga->read_bank  = (mystique->crtcext_regs[4] & 0x7e) << 16;
-            svga->write_bank = (mystique->crtcext_regs[4] & 0x7e) << 16;
+            svga->read_bank  = (mystique->crtcext_regs[4] & page_mask & ~1) << 16;
+            svga->write_bank = (mystique->crtcext_regs[4] & page_mask & ~1) << 16;
         }
     } else
         mem_mapping_disable(&svga->mapping);
@@ -3003,6 +3005,105 @@ mystique_writel_linear(uint32_t addr, uint32_t val, void *priv)
     addr &= svga->vram_mask;
     svga->changedvram[addr >> 12]   = svga->monitor->mon_changeframecount;
     *(uint32_t *) &svga->vram[addr] = val;
+}
+
+/* The VGA window. In Power Graphic mode it is a plain view of the frame
+   buffer: the graphics controller's bit mask, set/reset and write modes
+   only work on it in VGA mode. */
+static uint8_t
+mystique_readb(uint32_t addr, void *priv)
+{
+    svga_t           *svga     = (svga_t *) priv;
+    const mystique_t *mystique = (mystique_t *) svga->priv;
+
+    if (!(mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE))
+        return svga_read(addr, svga);
+
+    addr = svga_decode_addr(svga, addr, 0);
+    if (addr == 0xffffffff)
+        return 0xff;
+
+    return mystique_readb_linear(addr, svga);
+}
+
+static uint16_t
+mystique_readw(uint32_t addr, void *priv)
+{
+    svga_t           *svga     = (svga_t *) priv;
+    const mystique_t *mystique = (mystique_t *) svga->priv;
+
+    if (!(mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE))
+        return svga_readw(addr, svga);
+
+    addr = svga_decode_addr(svga, addr, 0);
+    if (addr == 0xffffffff)
+        return 0xffff;
+
+    return mystique_readw_linear(addr, svga);
+}
+
+static uint32_t
+mystique_readl(uint32_t addr, void *priv)
+{
+    svga_t           *svga     = (svga_t *) priv;
+    const mystique_t *mystique = (mystique_t *) svga->priv;
+
+    if (!(mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE))
+        return svga_readl(addr, svga);
+
+    addr = svga_decode_addr(svga, addr, 0);
+    if (addr == 0xffffffff)
+        return 0xffffffff;
+
+    return mystique_readl_linear(addr, svga);
+}
+
+static void
+mystique_writeb(uint32_t addr, uint8_t val, void *priv)
+{
+    svga_t           *svga     = (svga_t *) priv;
+    const mystique_t *mystique = (mystique_t *) svga->priv;
+
+    if (!(mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE)) {
+        svga_write(addr, val, svga);
+        return;
+    }
+
+    addr = svga_decode_addr(svga, addr, 1);
+    if (addr != 0xffffffff)
+        mystique_writeb_linear(addr, val, svga);
+}
+
+static void
+mystique_writew(uint32_t addr, uint16_t val, void *priv)
+{
+    svga_t           *svga     = (svga_t *) priv;
+    const mystique_t *mystique = (mystique_t *) svga->priv;
+
+    if (!(mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE)) {
+        svga_writew(addr, val, svga);
+        return;
+    }
+
+    addr = svga_decode_addr(svga, addr, 1);
+    if (addr != 0xffffffff)
+        mystique_writew_linear(addr, val, svga);
+}
+
+static void
+mystique_writel(uint32_t addr, uint32_t val, void *priv)
+{
+    svga_t           *svga     = (svga_t *) priv;
+    const mystique_t *mystique = (mystique_t *) svga->priv;
+
+    if (!(mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE)) {
+        svga_writel(addr, val, svga);
+        return;
+    }
+
+    addr = svga_decode_addr(svga, addr, 1);
+    if (addr != 0xffffffff)
+        mystique_writel_linear(addr, val, svga);
 }
 
 static void
@@ -7160,6 +7261,16 @@ mystique_init(const device_t *info)
         if (mystique->type == MGA_G100)
             mystique->svga.decode_mask = 0xffffff;
     }
+
+    mystique->svga.read   = mystique_readb;
+    mystique->svga.readw  = mystique_readw;
+    mystique->svga.readl  = mystique_readl;
+    mystique->svga.write  = mystique_writeb;
+    mystique->svga.writew = mystique_writew;
+    mystique->svga.writel = mystique_writel;
+    mem_mapping_set_handler(&mystique->svga.mapping,
+                            mystique->svga.read, mystique->svga.readw, mystique->svga.readl,
+                            mystique->svga.write, mystique->svga.writew, mystique->svga.writel);
 
     io_sethandler(0x03a0, 0x0040, mystique_in, NULL, NULL, mystique_out, NULL, NULL, mystique);
     mem_mapping_add(&mystique->ctrl_mapping, 0, 0,
