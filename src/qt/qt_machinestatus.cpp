@@ -410,7 +410,7 @@ struct MachineStatus::States {
            drive shows a stick (the mass storage adapter has its own disk
            icon), an empty USB port a socket. */
         for (int i = 0; i < USB_SLOTS; i++)
-            pixmaps.usb[i].load(QIcon(QString(":/settings/qt/icons/%1.ico").arg(usb_slot_internal_name(i))));
+            pixmaps.usb[i].load(QIcon(QString(":/settings/qt/icons/%1.ico").arg(usb_slot_is_hub(i) ? "usb_hub_4port" : usb_slot_internal_name(i))));
         pixmaps.usb_flash.load(QIcon(":/settings/qt/icons/usb_flash.ico"));
         pixmaps.usb_port.load(QIcon(":/settings/qt/icons/usb_port.ico"));
         pixmaps.usb_active.load(QIcon(":/settings/qt/icons/usb_port.ico"));

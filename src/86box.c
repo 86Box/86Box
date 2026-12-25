@@ -1966,7 +1966,7 @@ pc_reset_hard_init(void)
      * that will be a call to device_reset_all() later !
      */
 
-    /* The PCI USB card, then the USB hub, so that both exist before any
+    /* The PCI USB card, then the USB hubs, so they exist before any
        other USB device attaches. */
     usb_card_reset();
     usb_hub_reset();

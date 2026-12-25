@@ -5271,7 +5271,10 @@ msgstr "TCP 发送超时"
 msgid "Card:"
 msgstr "扩展卡:"
 
-msgid "Hub:"
+msgid "Hub 1:"
+msgstr "集线器:"
+
+msgid "Hub 2:"
 msgstr "集线器:"
 
 msgid "Mass storage:"

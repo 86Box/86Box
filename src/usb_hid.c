@@ -3272,9 +3272,9 @@ hid_pad_close(void *priv)
     free(dev);
 }
 
-/* Each model has two devices, one for the first pad and one for the second,
-   so that a second pad gets its own hot-plug slot. Only one joystick type is
-   in use at a time, so all models share the two slots. */
+/* Each model has four devices, one each for the first, second,
+   third, and fourth pads, so that additional pads get their own hot-plug slots.
+   Only one joystick type is in use at a time, so all models share the four slots. */
 #define HID_PAD_DEVICES(var, model, pad_name)                  \
     const device_t var##_device = {                            \
         .name          = pad_name,                             \
@@ -3301,7 +3301,33 @@ hid_pad_close(void *priv)
         .speed_changed = NULL,                                 \
         .force_redraw  = NULL,                                 \
         .config        = NULL                                  \
-    }
+    };                                                         \
+    const device_t var##_3_device = {                          \
+        .name          = pad_name " (third pad)",              \
+        .internal_name = "usb_gamepad_3",                      \
+        .flags         = DEVICE_USB,                           \
+        .local         = HID_PAD_LOCAL(model, 2),              \
+        .init          = hid_pad_init,                         \
+        .close         = hid_pad_close,                        \
+        .reset         = NULL,                                 \
+        .available     = NULL,                                 \
+        .speed_changed = NULL,                                 \
+        .force_redraw  = NULL,                                 \
+        .config        = NULL                                  \
+    };                                                         \
+    const device_t var##_4_device = {                          \
+        .name          = pad_name " (fourth pad)",             \
+        .internal_name = "usb_gamepad_4",                      \
+        .flags         = DEVICE_USB,                           \
+        .local         = HID_PAD_LOCAL(model, 3),              \
+        .init          = hid_pad_init,                         \
+        .close         = hid_pad_close,                        \
+        .reset         = NULL,                                 \
+        .available     = NULL,                                 \
+        .speed_changed = NULL,                                 \
+        .force_redraw  = NULL,                                 \
+        .config        = NULL                                  \
+    };
 
 HID_PAD_DEVICES(gamepad_cobra2_usb, HID_PAD_COBRA2, "Creative USB Game Pad II");
 HID_PAD_DEVICES(gamepad_usb, HID_PAD_GAMEPAD, "USB Gamepad");
