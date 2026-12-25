@@ -18,21 +18,6 @@
 #define EMU_X87_SF_H
 
 #include "softfloat3e/softfloat.h"
-
-typedef struct {
-    uint16_t      cwd;
-    uint16_t      swd;
-    uint16_t      tag;
-    uint16_t      foo;
-    uint32_t      fip;
-    uint32_t      fdp;
-    uint16_t      fcs;
-    uint16_t      fds;
-    floatx80      st_space[8];
-    unsigned char tos;
-    unsigned char align1;
-    unsigned char align2;
-    unsigned char align3;
-} fpu_state_t;
+#include "x87_sf_state.h"
 
 #endif /*EMU_X87_SF_H*/

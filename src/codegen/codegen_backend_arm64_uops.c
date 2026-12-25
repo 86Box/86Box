@@ -1634,18 +1634,6 @@ typedef struct mem_cold_t {
 static mem_cold_t mem_cold[MEM_COLD_MAX];
 static int        nr_mem_cold;
 
-/*X<reg> = table, from the PC when it is in ADRP's reach*/
-static void
-mem_inl_table(codeblock_t *block, int reg, const uintptr_t *table)
-{
-    codegen_alloc(block, 8);
-    if (host_arm64_ADRP_in_range((uintptr_t) table)) {
-        host_arm64_ADRP(block, reg, (uintptr_t) table);
-        host_arm64_ADDX_IMM(block, reg, reg, (uintptr_t) table & 0xfff);
-    } else
-        host_arm64_MOVX_IMM(block, reg, (uint64_t) (uintptr_t) table);
-}
-
 /*The entry for W0 from readlookup2 (loads: X1, the page number in W1) or
   writelookup2 (stores: X3, the page number in W2), in the registers the
   routine has them in past its own lookup, where the cold path enters it; and

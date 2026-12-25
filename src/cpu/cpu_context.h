@@ -17,7 +17,7 @@
 #include <stdbool.h>
 
 #include "i8080.h"
-#include "x87_sf.h"
+#include "x87_sf_state.h"
 
 #define CPU_MAX_CPUS 16
 
