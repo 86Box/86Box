@@ -980,7 +980,7 @@ mystique_recalctimings(svga_t *svga)
         svga->htotal += 0x100;
     svga->htotal += 5;
 
-    uint32_t hblankstart = (((mystique->crtcext_regs[1] & 0x02) >> 2) << 8) + svga->crtc[2];
+    uint32_t hblankstart = (((mystique->crtcext_regs[1] & 0x02) >> 1) << 8) + svga->crtc[2];
     svga->hblankstart    = (int) hblankstart;
 
     if (mystique->crtcext_regs[2] & CRTCX_R2_VTOTAL10)
@@ -1468,7 +1468,11 @@ mystique_write_xreg(mystique_t *mystique, int reg, uint8_t val)
             break;
 
         case XREG_XMULCTRL:
-            mystique->xmulctrl = val;
+            if (mystique->xmulctrl != val) {
+                mystique->xmulctrl = val;
+                svga->fullchange   = svga->monitor->mon_changeframecount;
+                svga_recalctimings(svga);
+            }
             break;
 
         case XREG_XMISCCTRL:
