@@ -141,7 +141,7 @@ text(const in_addr &address)
 uint32_t
 chance()
 {
-    static std::random_device device;
+    std::random_device device;
     return device();
 }
 
@@ -264,12 +264,16 @@ struct Message {
 
     static std::string full(const std::string &name)
     {
-        static const std::map<std::string, std::string> compact {
+        /* No object that is destroyed at exit, when this thread can still be running. */
+        static const char *const compact[][2] = {
             { "i", "call-id" }, { "m", "contact" }, { "l", "content-length" }, { "c", "content-type" },
             { "f", "from" }, { "t", "to" }, { "v", "via" }
         };
-        const auto found = compact.find(name);
-        return (found == compact.end()) ? name : found->second;
+
+        for (const auto &form : compact)
+            if (name == form[0])
+                return form[1];
+        return name;
     }
 
     std::string get(const std::string &name) const
