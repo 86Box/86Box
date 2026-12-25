@@ -737,8 +737,9 @@ sound_stream_load_gains(void)
         sound_stream_gain[sound_extra_streams[i].stream] = config_get_int("Sound gains", (char *) sound_extra_streams[i].key, 0);
 }
 
-void
-sound_give(const void *buf, const uint8_t src, const int size)
+
+static void
+sound_give_block(const void *buf, const uint8_t src, const int size, const int to_host)
 {
     const void *out = buf;
 
@@ -773,6 +774,12 @@ sound_give(const void *buf, const uint8_t src, const int size)
 
     if (runctl_mode() != RUN_MODE_FAST)
         sound_backend_give_buffer(sound_streams[src], out, size, 0);
+}
+
+void
+sound_give(const void *buf, const uint8_t src, const int size)
+{
+    sound_give_block(buf, src, size, runctl_mode() != RUN_MODE_FAST);
 }
 
 /* Frames a stream has ticked since its last block: the start of its next
