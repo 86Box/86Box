@@ -319,7 +319,7 @@ exec_alu(ct1748_exec_t *cpu, unsigned code, uint16_t left, uint16_t right, int f
         return 0;
     }
     cpu->ccr = st.ccr;
-    cpu->ccr_known = feedback ? 0u : st.ccr_known;
+    cpu->ccr_known = st.ccr_known;
     if (*has_result) {
         cpu->d = st.d;
         cpu->has_d = 1;

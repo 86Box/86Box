@@ -51,7 +51,7 @@ int ct1748_alu_execute(ct1748_alu_state_t *state, unsigned code, uint16_t left, 
 
 /* Measured signed ADDS feedback. right/result use a 16.16 fixed-point view.
  * A result outside the signed 32-bit range is rejected without state changes.
- * The executor invalidates feedback flag knowledge pending native flag tests. */
+ * Flags use the measured full intermediate and retain prior 5380h fields. */
 int ct1748_alu_add_accumulator(ct1748_alu_state_t *state, uint16_t left, uint32_t right,
                               uint32_t *result);
 

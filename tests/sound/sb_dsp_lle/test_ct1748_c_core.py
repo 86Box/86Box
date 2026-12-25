@@ -54,6 +54,7 @@ DEFAULT_FIXTURES = (
     "ct3990-csp-command-entry-reference.json",
     "ct3990-csp-command-entry-control-reference.json",
     "ct3990-csp-accumulator-reference.json",
+    "ct3990-csp-accumulator-flags-reference.json",
 )
 
 

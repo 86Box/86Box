@@ -225,8 +225,12 @@ def build_cases():
     accumulator = json.loads((FIXTURES / 'ct3990-csp-accumulator-reference.json').read_text(encoding='utf-8'))
     feedback_words = [int(word, 16) for word in accumulator['groups'][0]['cases'][3]['words']]
     output = feedback_words.index(0x62808088)
-    add('accumulator_feedback_flags_unknown', 'feedback flags require independent hardware sampling',
-        feedback_words[:output] + [0x8c000000], 'uninitialized Z flag')
+    add('accumulator_feedback_zero_branch', 'measured cancellation sets Z before the branch',
+        feedback_words[:output] + [0x8c000000 | (output << 6), 0xffffffff],
+        expect=False, reject_at=None)
+    add('accumulator_feedback_retained_flags_unknown', 'feedback preserves knowledge of prior CCR fields',
+        [0x742b0000, 0x63020000, 0x742b0001, 0x04002001, 0x74430000, 0x04005001],
+        'uninitialized CCR fields')
     add('accumulator_feedback_multiplier_unknown', 'SR operand multiplier side effects remain unmeasured',
         feedback_words[:output] + [0x74a90000], 'uninitialized multiplier input/control fields')
     add('changing_fractional_state_same_pc_not_stable', 'fraction changes while the visible A high word stays zero',

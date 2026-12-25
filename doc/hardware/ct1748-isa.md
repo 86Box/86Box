@@ -15,7 +15,8 @@ adds forty. Eight source-mask programs, sixteen pending-read programs and sixtee
 return-order programs, followed by sixteen pending-command programs, bring the
 reference to 1011 programs. Sixteen command-return programs extend the combined
 reference to 1027 programs. Twelve signed fractional-feedback controls bring
-the combined reference to 1039 programs and their physical output bytes. Capture and
+the combined reference to 1039 programs. Sixteen feedback condition-code programs
+bring the total to 1055 programs and their physical output bytes. Capture and
 native-source hashes identify each group. The second group preserves an
 unsuccessful immediate restoration; a separate follow-up restored and compared
 all 2048 bytes successfully. Subsequent groups record their successful
@@ -25,7 +26,7 @@ the later probes.
 
 A separate [peripheral timing fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-peripheral-timing.json)
 contains 20 host-timed counter observations. They are not additional passes
-of the untimed evaluator and do not increase its 1039-program comparison count.
+of the untimed evaluator and do not increase its 1055-program comparison count.
 
 ## Instruction sources and limits
 
@@ -175,7 +176,7 @@ The evaluator retains the signed 16.16 A value after measured ADDS operations
 and known immediate/clear writes. It accepts the measured 74430000h feedback
 form while the result stays in the signed 32-bit range. Other SR forms, feedback
 after an unmeasured precision-producing instruction, and overflowing feedback
-stop evaluation. Feedback flag and multiplier-input side effects remain unknown.
+stop evaluation. Feedback multiplier-input side effects remain unknown.
 The stable-state comparison includes fractional A bits so an unchanged visible
 high word cannot hide a changing accumulator.
 
@@ -185,6 +186,25 @@ preserve all eight first-batch programs, including four with 63900000h or
 cancellation result. Their extended-transfer destination and complete semantics
 remain unresolved. Each batch records complete upload readback, first-attempt
 2048-byte program-RAM restoration, and restored CSP, EMU8000 and mixer state.
+
+### Fractional-feedback condition codes
+
+Sixteen further register programs sample both CCR bytes after 74430000h.
+All 64 reads match predictions saved before native execution. Initial CCR values
+0000h, FF80h and 5380h exercise flag updates and retained fields. Sampling
+immediately or after eight NOPs agrees at BSC=1, 2 and 16. The
+[condition-code reference](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-accumulator-flags-reference.json)
+preserves both native batches and their upload and restoration hashes.
+
+With an initial zero CCR, cancellation gives 287Fh, a positive fractional
+remainder with carry gives 207Fh, a negative remainder gives 807Fh, and a
+positive remainder without carry gives 007Fh. At BSC=16 a residual low bit
+keeps Z clear despite a zero visible high word. Initial FF80h followed by
+cancellation reads 7BFFh, while initial 5380h with a negative remainder reads
+D3FFh. The evaluator uses the full intermediate for Z and carry and retains
+the prior 5380h fields and their known-bit mask. Unknown retained fields
+continue to prevent a complete CCR read. Overflowing feedback remains outside
+the supported signed result range.
 
 ## FIFO and narrow control fields
 

@@ -243,8 +243,6 @@ class ObservedSubset:
             self.ccr_known |= 0x5100
         if code in (19, 21):
             self.alu_full = result << 16
-        if word & 0x00400000:
-            self.ccr_known = 0  # Feedback flag semantics have not been sampled.
         self.d = result
         return result
 
