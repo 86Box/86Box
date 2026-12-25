@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-25 13:50+0000\n"
+"PO-Revision-Date: 2026-12-25 13:52+0000\n"
 "Last-Translator: Daniel Gurney <daniel@gurney.dev>\n"
 "Language-Team: Finnish <https://weblate.86box.net/projects/86box/86box/fi/>\n"
 "Language: fi-FI\n"
@@ -409,16 +409,16 @@ msgid "All &notes off"
 msgstr ""
 
 msgid "Show MIDI &LCD"
-msgstr ""
+msgstr "Näytä MIDI-&LCD"
 
 msgid "MIDI LCD"
-msgstr ""
+msgstr "MIDI-LCD"
 
 msgid "Always on &top"
-msgstr ""
+msgstr "Aina &päällimmäisenä"
 
 msgid "&Close"
-msgstr ""
+msgstr "&Sulje"
 
 msgid "Begin trace"
 msgstr "Aloita jäljitys"
@@ -466,16 +466,16 @@ msgid "E&xport to 86F…"
 msgstr "&Vie 86F-tiedostoon…"
 
 msgid "Nex&t disk"
-msgstr ""
+msgstr "Seuraava &levyke"
 
 msgid "Nex&t disc"
-msgstr ""
+msgstr "Seuraava &levy"
 
 msgid "Pre&vious disk"
-msgstr ""
+msgstr "Edellinen le&vyke"
 
 msgid "Pre&vious disc"
-msgstr ""
+msgstr "Edellinen le&vy"
 
 msgid "&Mute"
 msgstr "&Mykistä"
