@@ -47,6 +47,8 @@ DEFAULT_FIXTURES = (
     "ct3990-csp-mask-order-reference.json",
     "ct3990-csp-pending-read-reference.json",
     "ct3990-csp-pending-read-rearm-reference.json",
+    "ct3990-csp-pending-entry-reference.json",
+    "ct3990-csp-pending-entry-control-reference.json",
 )
 
 

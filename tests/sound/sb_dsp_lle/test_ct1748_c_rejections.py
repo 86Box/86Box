@@ -134,12 +134,26 @@ def build_cases():
     enable = words.index(0x688ec0ff) + 1
     words[enable + 1] = 0
     add('pending_read_enable_before_extra_instruction',
-        'pending read enable followed by an instruction before vector-4 return',
+        'pending read enable followed by an unmeasured handler continuation',
         words, 'pending-read enable outside measured', reject_at='host_exchange')
     words = [int(word, 16) for word in pending['groups'][0]['cases'][0]['words']]
     words[enable] = 0xeb630000
     add('pending_read_legacy_enable', 'pending read enabled through the unmeasured INI form',
         words, 'pending-event unmasking is not modeled', reject_at='host_exchange')
+
+    entry = json.loads((FIXTURES / 'ct3990-csp-pending-entry-reference.json').read_text(encoding='utf-8'))
+    entry_words = [int(word, 16) for word in entry['groups'][0]['cases'][0]['words']]
+    enable = entry_words.index(0x688ec0ff) + 1
+    for name, continuation in (
+        ('pending_return_branch', [0x88000000]),
+        ('pending_return_memory', [0xf8000000]),
+        ('pending_return_second_enable', [0x68830000]),
+        ('pending_return_missing_rti', []),
+        ('pending_return_beyond_measured_gap', [0] * 257 + [0x04278000, 0xa8080000]),
+    ):
+        words = entry_words[:enable + 1] + continuation
+        add(name, 'pending-read continuation outside the measured straight-line return',
+            words, 'pending-read enable outside measured', reject_at='host_exchange')
 
     # Control: one instruction that jumps to itself is a stable repeated
     # state, so neither side may reject it.

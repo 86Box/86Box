@@ -252,6 +252,26 @@ class ObservedSubset:
         self.output = value & 255
         self.writes.append(self.output)
 
+    def measured_pending_return(self, pc):
+        """Accept the measured straight-line vector-4 return sequences."""
+        if self.irq_vector != 4:
+            return False
+        tail = [int.from_bytes(bytes(unwire(b) for b in self.code[offset:offset + 4]), 'little')
+                for offset in range(pc * 4, min(len(self.code), (pc + 260) * 4), 4)]
+        if tail and tail[0] == 0xa8080000:
+            return True
+        index = 0
+        while index < len(tail) and tail[index] == 0 and index < 256:
+            index += 1
+        if index >= len(tail) or tail[index] not in (0x04278000, 0x04398000):
+            return False
+        index += 1
+        if index < len(tail) and tail[index] == 0x63808088:
+            index += 1
+            if index < len(tail) and tail[index] in (0xeb620000, 0x688ec0ff, 0x688e40ff):
+                index += 1
+        return index < len(tail) and tail[index] == 0xa8080000
+
     def step(self):
         self.fifo = [(value, max(0, delay - 1)) for value, delay in self.fifo]
         self.mul_delay = max(0, self.mul_delay - 1)
@@ -439,10 +459,8 @@ class ObservedSubset:
             if self.masked_command:
                 self.fail(word, 'pending-event unmasking is not modeled')
             if self.masked_read and self.irq_mask & 0x80:
-                following = self.code[next_pc * 4:next_pc * 4 + 4]
-                following_word = int.from_bytes(bytes(unwire(b) for b in following), 'little')
-                if self.irq_vector != 4 or following_word != 0xa8080000:
-                    self.fail(word, 'pending-read enable outside measured immediate vector-4 return')
+                if not self.measured_pending_return(next_pc):
+                    self.fail(word, 'pending-read enable outside measured vector-4 return sequence')
             self.irq_enabled = True
         elif word == 0xa8080000:
             if self.return_pc is None:
@@ -511,8 +529,8 @@ class ObservedSubset:
         """Evaluate one host exchange injected at a stable instruction boundary.
 
         This does not model clock/ack latency, concurrent host writes, nested
-        interrupts or pending command events. A measured vector-4 immediate
-        enable/return sequence can settle one coalesced host-read event.
+        interrupts or pending command events. A measured vector-4 return
+        sequence can settle one coalesced host-read event.
         """
         if self.return_pc is not None:
             raise Unsupported('nested host exchange')

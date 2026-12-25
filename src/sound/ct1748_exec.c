@@ -346,6 +346,33 @@ exec_legacy_status(const ct1748_exec_t *cpu, uint16_t *out, const char **reason)
 /* --- instruction step -------------------------------------------------- */
 
 static int
+exec_measured_pending_return(const ct1748_exec_t *cpu, unsigned pc)
+{
+    unsigned nops = 0;
+
+    if (!cpu->has_irq_vector || cpu->irq_vector != 4u)
+        return 0;
+    if (pc < cpu->code_words && cpu->code[pc] == 0xa8080000u)
+        return 1;
+    while (pc < cpu->code_words && cpu->code[pc] == 0u && nops < 256u) {
+        pc++;
+        nops++;
+    }
+    if (pc >= cpu->code_words ||
+        (cpu->code[pc] != 0x04278000u && cpu->code[pc] != 0x04398000u))
+        return 0;
+    pc++;
+    if (pc < cpu->code_words && cpu->code[pc] == 0x63808088u) {
+        pc++;
+        if (pc < cpu->code_words &&
+            (cpu->code[pc] == 0xeb620000u || cpu->code[pc] == 0x688ec0ffu ||
+             cpu->code[pc] == 0x688e40ffu))
+            pc++;
+    }
+    return pc < cpu->code_words && cpu->code[pc] == 0xa8080000u;
+}
+
+static int
 exec_step(ct1748_exec_t *cpu)
 {
     uint32_t word;
@@ -681,15 +708,14 @@ exec_step(ct1748_exec_t *cpu)
         if (cpu->masked_command)
             FAIL("pending-event unmasking is not modeled");
         if (cpu->masked_read && (cpu->irq_mask & 0x80u) != 0u) {
-            if (!cpu->has_irq_vector || cpu->irq_vector != 4u ||
-                next_pc >= cpu->code_words || cpu->code[next_pc] != 0xa8080000u)
-                FAIL("pending-read enable outside measured immediate vector-4 return");
+            if (!exec_measured_pending_return(cpu, next_pc))
+                FAIL("pending-read enable outside measured vector-4 return sequence");
         }
         cpu->irq_enabled = 1;
     } else if (word == 0xa8080000u) {
         if (!cpu->has_return_pc)
             FAIL("RTI without a supported mailbox exchange");
-        /* The measured immediate vector-4 return settles one pending read.
+        /* The measured vector-4 return settles one pending read.
          * Keep the caller's return address while vector 5 consumes the event. */
         if (cpu->masked_read && cpu->irq_enabled && (cpu->irq_mask & 0x80u) != 0u) {
             cpu->masked_read = 0;

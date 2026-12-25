@@ -11,8 +11,8 @@ contains 256 diagnostic programs. The subsequent
 adds 430. The [interrupt fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-interrupt-reference.json)
 adds 223. The [output-interrupt fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-interrupt-reference.json)
 adds six. The [output-multiplier fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-multiplier-reference.json)
-adds forty. Eight source-mask programs and sixteen pending-read programs bring
-the combined reference to 979 programs and their physical output bytes. Capture and
+adds forty. Eight source-mask programs, sixteen pending-read programs and sixteen
+return-order programs bring the combined reference to 995 programs and their physical output bytes. Capture and
 native-source hashes identify each group. The second group preserves an
 unsuccessful immediate restoration; a separate follow-up restored and compared
 all 2048 bytes successfully. Subsequent groups record their successful
@@ -22,7 +22,7 @@ the later probes.
 
 A separate [peripheral timing fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-peripheral-timing.json)
 contains 20 host-timed counter observations. They are not additional passes
-of the untimed evaluator and do not increase its 979-program comparison count.
+of the untimed evaluator and do not increase its 995-program comparison count.
 
 ## Instruction sources and limits
 
@@ -341,11 +341,29 @@ registers without writing X/Y data RAM.
 The [pending-read fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-pending-read-reference.json)
 and [rearming fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-pending-read-rearm-reference.json)
 preserve all reads and command writes in order, together with source and capture
-hashes. The untimed evaluator settles this measured immediate enable/return
+hashes. The untimed evaluator settles the measured vector-4 return
 path by consuming one pending bit through vector 5 and retaining the original
-foreground return address. Its enable guard requires the measured vector-4
-context and an immediately following RTI. Exact interrupt entry timing and
-nested service order require further measurements.
+foreground return address.
+
+Sixteen further programs compare CLR B or SET B markers around global enable in vector 4.
+The sampled NOP gaps are 0, 1, 4, 16, 64 and 256 instructions. The later counter
+values retain these marker writes before consuming the pending read. A direct-output
+follow-up also disables global service or writes the source mask after the marker
+and before RTI. Its output remains at the marker value. Enabled controls publish
+the pending increment followed by another increment on the next host read, including
+SET B wraparound. All sixteen uploaded programs were read back, and all 2048
+program-RAM bytes were restored on the first attempt. The probes use registers
+without writing X/Y data RAM.
+
+The [marker-order fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-pending-entry-reference.json)
+and [return-control fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-pending-entry-control-reference.json)
+preserve the complete host sequences and predictions saved before execution.
+The evaluator admits straight-line NOP padding through the largest sampled gap
+of 256 instructions, a CLR B or SET B marker, optional B output and the sampled
+disable forms before RTI. The enable guard requires vector 4 and this bounded
+return sequence. Branches, memory operations and additional enables in that tail
+remain outside its measured scope. Exact interrupt entry cycles and general nested
+service order require further measurements.
 
 Forty additional programs measured multiplier input gating at vector 5 on
 2026-12-24. With M=N=4000h, D8h retains 2000h when the handler attempts
