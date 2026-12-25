@@ -85,6 +85,7 @@ static void task_eip_check(void);
 static void
 x86seg_set_accessed(uint32_t addr, uint16_t word4)
 {
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
     /* A 486 or later skips the write when the bit is already set; a 386
        (and the RapidCAD) writes the descriptor back regardless. */
     if ((word4 & 0x0100) && is486 && !israpidcad)
@@ -99,6 +100,9 @@ x86seg_set_accessed(uint32_t addr, uint16_t word4)
 static void
 x86seg_set_accessed_pair(uint32_t addr1, uint16_t word4_1, uint32_t addr2, uint16_t word4_2)
 {
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    if (((word4_1 & word4_2) & 0x0100) && is486 && !israpidcad)
+        return;
     cpl_override = 1;
     x86seg_set_accessed(addr1, word4_1);
     if (!cpu_state.abrt)
@@ -190,7 +194,7 @@ x86seg_log(const char *fmt, ...)
 #endif
 
 /* A data segment register loaded with a null selector */
-static void
+static __attribute__((always_inline)) inline void
 null_data_seg(x86seg *s)
 {
     s->seg     = 0;
@@ -328,7 +332,7 @@ x86_fault_in_delivery(int first, int second)
 
 /* The D and B bits come from the descriptor's last word, which the 80286
    reserves: its code and stacks are always 16-bit */
-static inline void
+static __attribute__((always_inline)) inline void
 set_stack32(int s)
 {
     cpu_stack32 = is386 && s;
@@ -339,7 +343,7 @@ set_stack32(int s)
         cpu_cur_status &= ~CPU_STATUS_STACK32;
 }
 
-static inline void
+static __attribute__((always_inline)) inline void
 set_use32(int u)
 {
     u     = is386 && u;
@@ -421,6 +425,7 @@ seg_load_status(const x86seg *s, uint16_t status)
 void
 do_seg_load(x86seg *s, uint16_t *segdat)
 {
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
     seg_load_fields(s, segdat[0], segdat[1], segdat[2], segdat[3]);
     cpu_cur_status = seg_load_status(s, cpu_cur_status);
 }
@@ -440,7 +445,8 @@ do_seg_v86_init(x86seg *s)
 static void
 check_seg_valid(x86seg *s)
 {
-    int           dpl   = (s->access >> 5) & 3;
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    int               dpl     = (s->access >> 5) & 3;
     int           valid = 1;
     const x86seg *dt    = (s->seg & 0x0004) ? &ldt : &gdt;
 
@@ -480,6 +486,18 @@ check_seg_valid(x86seg *s)
 static void
 read_descriptor(uint32_t addr, uint16_t *segdat, uint32_t *segdat32, int override)
 {
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+#ifndef OPS_286_386
+    if (!cpu_16bitbus && ((addr & 7) == 0)) {
+        const uintptr_t e = cpu_cur->_readlookup2[addr >> 12];
+        if (e != (uintptr_t) LOOKUP_INV) {
+            const uint32_t *p = (const uint32_t *) (e + (uintptr_t) addr);
+            segdat32[0]       = p[0];
+            segdat32[1]       = p[1];
+            return;
+        }
+    }
+#endif
     if (override)
         cpl_override = 1;
     if (cpu_16bitbus) {
@@ -959,6 +977,7 @@ loadcsjmp(uint16_t seg, uint32_t old_pc)
     uint32_t      newpc;
     uint32_t     *segdat32 = (uint32_t *) segdat;
     const x86seg *dt;
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
 
     if ((msw & 1) && !(cpu_state.eflags & VM_FLAG)) {
         if (!(seg & 0xfffc)) {
@@ -1151,6 +1170,7 @@ loadcsjmp(uint16_t seg, uint32_t old_pc)
 static inline void
 PUSHW(uint16_t v)
 {
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
     if (cpu_stack32) {
         writememw(ss, ESP - 2, v);
         if (cpu_state.abrt)
@@ -1167,6 +1187,7 @@ PUSHW(uint16_t v)
 static inline void
 PUSHL(uint32_t v)
 {
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
     if (cpu_16bitbus) {
         PUSHW(v >> 16);
         PUSHW(v & 0xffff);
@@ -1188,6 +1209,7 @@ PUSHL(uint32_t v)
 static inline void
 PUSHL_SEL(uint32_t v)
 {
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
     if (cpu_16bitbus) {
         PUSHW(v >> 16);
         PUSHW(v & 0xffff);
@@ -1209,7 +1231,8 @@ PUSHL_SEL(uint32_t v)
 static inline uint16_t
 POPW(void)
 {
-    uint16_t tempw;
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    uint16_t          tempw;
     if (cpu_stack32) {
         tempw = readmemw(ss, ESP);
         if (cpu_state.abrt)
@@ -1227,7 +1250,8 @@ POPW(void)
 static inline uint32_t
 POPL(void)
 {
-    uint32_t templ;
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    uint32_t          templ;
 
     if (cpu_16bitbus) {
         templ = POPW();
@@ -1339,6 +1363,7 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
     uint32_t      oldsp2;
     uint32_t      oldss_limit_high = cpu_state.seg_ss.limit_high;
     const x86seg *dt;
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
 
     if ((msw & 1) && !(cpu_state.eflags & VM_FLAG)) {
         x86seg_log("Protected mode CS load! %04X\n", seg);
@@ -1766,6 +1791,7 @@ pmoderetf(int is32, uint16_t off)
     uint32_t      newsp;
     uint32_t      addr;
     uint32_t      oaddr;
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
     uint32_t      oldsp     = ESP;
     uint32_t     *segdat32  = (uint32_t *) segdat;
     uint32_t     *segdat232 = (uint32_t *) segdat2;
@@ -2080,7 +2106,7 @@ pmoderetf(int is32, uint16_t off)
    3-611, JMP pp. 3-336, 3-337; the 1997 one and the Pentium Pro's say the
    same); those have a 32-bit bus and skip the Accessed bit write when the
    bit is set. */
-static inline int
+static __attribute__((always_inline)) inline int
 far_pm_fast_ok(void)
 {
     return (msw & 1) && !(cpu_state.eflags & VM_FLAG) && !cpu_state.abrt && (far_load_order == FAR_LOAD_ORDER_IA) &&
@@ -2090,7 +2116,7 @@ far_pm_fast_ok(void)
 /* The descriptor seg selects, by read_descriptor()'s readmeml() hits on the
    table or on an entry held, with its linear address: 0 when the selector
    is null or past the table limit, or the read would take the memory call */
-static inline int
+static __attribute__((always_inline)) inline int
 far_pm_fast_desc(uint16_t seg, uint32_t *addr, uint16_t *segdat)
 {
     const x86seg *dt = (seg & 0x0004) ? &ldt : &gdt;
@@ -2124,7 +2150,7 @@ far_pm_fast_desc(uint16_t seg, uint32_t *addr, uint16_t *segdat)
    without a change of privilege, by loadcscall()'s and loadcsjmp()'s tests
    (and pmoderetf()'s, whose RPL is the CPL here); and a CPL whose reload
    leaves the held lookup entries and the ring 3 lookup alone */
-static inline int
+static __attribute__((always_inline)) inline int
 far_pm_fast_code(uint16_t seg, const uint16_t *segdat)
 {
     const int cpl = CPL;
@@ -2142,7 +2168,7 @@ far_pm_fast_code(uint16_t seg, const uint16_t *segdat)
 }
 
 /* CS as the three routines load it on this path: RPL and DPL are the CPL */
-static inline void
+static __attribute__((always_inline)) inline void
 far_pm_fast_load_cs(uint16_t seg, const uint16_t *segdat)
 {
     const int cpl = CPL;
@@ -2260,7 +2286,8 @@ far_pm_fast_push_tracked(uint32_t a, uint32_t width)
 int
 call_far_pm_fast(uint16_t seg, uint32_t new_pc, uint32_t ret_pc, int is32)
 {
-    const uint32_t width = is32 ? 4 : 2;
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    const uint32_t    width   = is32 ? 4 : 2;
     uint16_t       segdat[4];
     uint32_t       addr;
     uint32_t       sp1;
@@ -2332,7 +2359,8 @@ call_far_pm_fast(uint16_t seg, uint32_t new_pc, uint32_t ret_pc, int is32)
 void
 pmoderetf_pm_fast(int is32, uint16_t off)
 {
-    const uint32_t width = is32 ? 4 : 2;
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    const uint32_t    width   = is32 ? 4 : 2;
     uint16_t       segdat[4];
     uint32_t       addr;
     uint32_t       a1;
@@ -2382,7 +2410,8 @@ pmoderetf_pm_fast(int is32, uint16_t off)
 void
 loadcsjmp_pm_fast(uint16_t seg, uint32_t old_pc)
 {
-    uint16_t segdat[4];
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    uint16_t          segdat[4];
     uint32_t addr;
 
     if (!far_pm_fast_ok() || !far_pm_fast_desc(seg, &addr, segdat) || !far_pm_fast_code(seg, segdat) ||
@@ -2424,6 +2453,7 @@ pmodeint(int num, int soft)
     int           old_stack32;
     uint16_t      old_status;
     int           load_order;
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
 
     if ((cpu_state.eflags & VM_FLAG) && (IOPL != 3) && soft && !x86_int_sw_iopl_exempt) {
         x86seg_log("V86 banned int\n");
@@ -2820,6 +2850,7 @@ pmodeiret(int is32)
     uint32_t      newsp;
     uint32_t      addr;
     uint32_t      oaddr;
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
     uint32_t      oldsp     = ESP;
     uint32_t     *segdat32  = (uint32_t *) segdat;
     uint32_t     *segdat232 = (uint32_t *) segdat2;

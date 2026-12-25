@@ -31,7 +31,8 @@
 #define sf_FILD_CORE(name, optype, conv, timing)                                                                                \
     static int sf_core_##name(uint32_t fetchdat, optype temp)                                                                  \
     {                                                                                                                           \
-        floatx80 result;                                                                                                        \
+        x86_cpu_t * const cpu_cur = cpu_cur_inline();                                                                           \
+        floatx80          result;                                                                                               \
                                                                                                                                 \
         clear_C1();                                                                                                             \
         if (!IS_TAG_EMPTY(-1)) {                                                                                                \
@@ -49,6 +50,7 @@
 #define sf_FLD_CORE(name, optype, conv, timing)                                                                                 \
     static int sf_core_##name(uint32_t fetchdat, optype load_reg)                                                              \
     {                                                                                                                           \
+        x86_cpu_t * const         cpu_cur = cpu_cur_inline();                                                                   \
         struct softfloat_status_t status;                                                                                       \
         floatx80                  result;                                                                                       \
         unsigned                  unmasked;                                                                                     \
@@ -381,8 +383,11 @@ sf_FLDe_a16(uint32_t fetchdat)
     if (!IS_TAG_EMPTY(-1)) {
         FPU_stack_overflow(fetchdat);
     } else {
-        FPU_push();
-        FPU_save_regi(result, 0);
+        const int regnr = (fpu_state.tos - 1) & 7;
+        fpu_state.tos             = regnr;
+        fpu_state.st_space[regnr] = result;
+        x87_sf_written           |= 1 << regnr;
+        fpu_state.tag            &= ~(3 << (regnr * 2));
     }
     CLOCK_CYCLES_FPU((fpu_type >= FPU_487SX) ? (x87_timings.fld_80) : (x87_timings.fld_80 * cpu_multi));
     CONCURRENCY_CYCLES((fpu_type >= FPU_487SX) ? (x87_concurrency.fld_80) : (x87_concurrency.fld_80 * cpu_multi));
@@ -402,12 +407,9 @@ sf_FLDe_a32(uint32_t fetchdat)
     CHECK_READ_EA(10);
 #ifndef OPS_286_386
     {
-        const uint32_t  lin = easeg + cpu_state.eaaddr;
-        const uintptr_t e   = (easeg != 0xFFFFFFFF && ((lin & 7) == 0) && ((lin & 0xfff) <= 0xff6))
-                                  ? cpu_cur->_readlookup2[lin >> 12]
-                                  : (uintptr_t) LOOKUP_INV;
-        if (e != (uintptr_t) LOOKUP_INV) {
-            const uint8_t *p = (const uint8_t *) (e + (uintptr_t) lin);
+        const uint32_t lin = easeg + cpu_state.eaaddr;
+        if (eal_r && ((lin & 7) == 0) && ((lin & 0xfff) <= 0xff6)) {
+            const uint8_t *p = (const uint8_t *) eal_r;
             result.signif    = *(const uint64_t *) p;
             result.signExp   = *(const uint16_t *) (p + 8);
         } else {
@@ -426,8 +428,11 @@ sf_FLDe_a32(uint32_t fetchdat)
     if (!IS_TAG_EMPTY(-1)) {
         FPU_stack_overflow(fetchdat);
     } else {
-        FPU_push();
-        FPU_save_regi(result, 0);
+        const int regnr = (fpu_state.tos - 1) & 7;
+        fpu_state.tos             = regnr;
+        fpu_state.st_space[regnr] = result;
+        x87_sf_written           |= 1 << regnr;
+        fpu_state.tag            &= ~(3 << (regnr * 2));
     }
     CLOCK_CYCLES_FPU((fpu_type >= FPU_487SX) ? (x87_timings.fld_80) : (x87_timings.fld_80 * cpu_multi));
     CONCURRENCY_CYCLES((fpu_type >= FPU_487SX) ? (x87_concurrency.fld_80) : (x87_concurrency.fld_80 * cpu_multi));
@@ -1075,12 +1080,9 @@ sf_FSTPe_a32(uint32_t fetchdat)
     }
 #ifndef OPS_286_386
     {
-        const uint32_t  lin = easeg + cpu_state.eaaddr;
-        const uintptr_t e   = (easeg != 0xFFFFFFFF && ((lin & 7) == 0) && ((lin & 0xfff) <= 0xff6))
-                                  ? cpu_cur->_writelookup2[lin >> 12]
-                                  : (uintptr_t) LOOKUP_INV;
-        if (e != (uintptr_t) LOOKUP_INV) {
-            uint8_t *p            = (uint8_t *) (e + (uintptr_t) lin);
+        const uint32_t lin = easeg + cpu_state.eaaddr;
+        if (eal_w && ((lin & 7) == 0) && ((lin & 0xfff) <= 0xff6)) {
+            uint8_t *p            = (uint8_t *) eal_w;
             *(uint64_t *) p       = save_reg.signif;
             *(uint16_t *) (p + 8) = save_reg.signExp;
         } else {

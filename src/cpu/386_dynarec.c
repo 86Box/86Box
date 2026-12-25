@@ -240,7 +240,7 @@ const OpFn x86_fpu_illegal_op[2] = { FPU_ILLEGAL_a16, FPU_ILLEGAL_a32 };
    set, NMI or SMI# (ACPI 1.0 figure 4-13, p. 4-55; PIIX4 11.2.1, p. 204).  An
    interrupt it brings is then taken, or not, as from C0. */
 static __inline int
-cpu_break_event(void)
+cpu_break_event(x86_cpu_t * const cpu_cur)
 {
     return smi_line || NMI_TAKEABLE() || x86_external_interrupt_pending();
 }
@@ -248,9 +248,9 @@ cpu_break_event(void)
 /* After an instruction or a block, and while stopped: a pending break event
    ends C2/C3 and, where it does, the throttling. */
 static __inline void
-cpu_clock_control_check(void)
+cpu_clock_control_check(x86_cpu_t * const cpu_cur)
 {
-    if ((cpu_stpclk || (cpu_throttle_run && cpu_throttle_break)) && cpu_break_event()) {
+    if ((cpu_stpclk || (cpu_throttle_run && cpu_throttle_break)) && cpu_break_event(cpu_cur)) {
         cpu_stpclk = 0;
         if (cpu_throttle_break)
             cpu_throttle_run = 0;
@@ -260,7 +260,7 @@ cpu_clock_control_check(void)
 /* STPCLK# held: time passes to the next timer event (or the end of the
    slice) without an instruction. */
 static __inline void
-cpu_stpclk_idle(void)
+cpu_stpclk_idle(x86_cpu_t * const cpu_cur)
 {
     int64_t idle = (int64_t) (timer_target - (uint64_t) tsc) + 1;
 
@@ -280,7 +280,7 @@ cpu_stpclk_idle(void)
    (period - run) / run more, as the duty cycle has it.  The remainder is
    kept, so that short blocks are not rounded away. */
 static __inline void
-cpu_throttle_stall(int32_t ran)
+cpu_throttle_stall(x86_cpu_t * const cpu_cur, int32_t ran)
 {
     int64_t acc;
     int32_t stall;
@@ -595,7 +595,7 @@ update_tsc_write(uint64_t new_tsc)
    gets a copy of the loop, and with the option off the debug register
    handling is not compiled in at all. */
 __attribute__((always_inline)) static inline void
-exec386_dynarec_int_common(const int dbg)
+exec386_dynarec_int_common(x86_cpu_t * const cpu_cur, const int dbg)
 {
     cpu_block_end = 0;
     x86_was_reset = 0;
@@ -730,16 +730,16 @@ block_ended:
 static __attribute__((noinline)) void
 exec386_dynarec_int_dbg(void)
 {
-    exec386_dynarec_int_common(1);
+    exec386_dynarec_int_common(cpu_cur_inline(), 1);
 }
 
 static __inline void
-exec386_dynarec_int(void)
+exec386_dynarec_int(x86_cpu_t * const cpu_cur)
 {
     if (UNLIKELY(cpu_debug_regs_486))
         exec386_dynarec_int_dbg();
     else
-        exec386_dynarec_int_common(0);
+        exec386_dynarec_int_common(cpu_cur, 0);
 }
 
 /* pc and _cs as one 64-bit value, so a lookup compares both at once. */
@@ -765,10 +765,10 @@ static inline void __attribute__((optimize("O2")))
 /* Inlined into the dispatch loop, which now comes in two copies. */
 __attribute__((always_inline)) static inline void
 #endif
-exec386_dynarec_dyn(const int dbg)
+exec386_dynarec_dyn(x86_cpu_t * const cpu_cur, const int dbg)
 {
-    uint32_t start_pc  = 0;
-    uint32_t phys_addr = get_phys(cs + cpu_state.pc);
+    uint32_t          start_pc  = 0;
+    uint32_t          phys_addr = get_phys(cs + cpu_state.pc);
     int      hash;
     codeblock_t *block;
     int valid_block = 0;
@@ -783,7 +783,7 @@ exec386_dynarec_dyn(const int dbg)
        fetched through the device's read handlers, and nothing tracks writes
        there, so it is interpreted every time rather than kept in a block. */
     if (!cpu_state.abrt && (_mem_exec[phys_addr >> MEM_GRANULARITY_BITS] == NULL)) {
-        exec386_dynarec_int();
+        exec386_dynarec_int(cpu_cur);
         return;
     }
     cpu_fetch_device = 0;
@@ -841,7 +841,7 @@ exec386_dynarec_dyn(const int dbg)
             const int check = codegen_block_check(block);
 
             if (check < 0) {
-                exec386_dynarec_int();
+                exec386_dynarec_int(cpu_cur);
                 return;
             }
             /* Put back runs as a block put back below does, untested */
@@ -874,7 +874,7 @@ exec386_dynarec_dyn(const int dbg)
                 (((block->flags & (CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST)) != CODEBLOCK_WAS_RECOMPILED) ||
                  (block->page_mask & *block->dirty_mask) ||
                  (block->page_mask2 && (block->page_mask2 & *block->dirty_mask2)))) {
-                exec386_dynarec_int();
+                exec386_dynarec_int(cpu_cur);
                 return;
             }
 
@@ -1298,7 +1298,7 @@ _Static_assert(offsetof(cpu_events_t, ne) == offsetof(cpu_events_t, init) + 4
                "the event words are pairs of adjacent fields");
 
 static __inline int
-cpu_events_due(void)
+cpu_events_due(x86_cpu_t * const cpu_cur)
 {
     uint64_t init_ne;
     uint64_t nmi_irq;
@@ -1314,7 +1314,7 @@ cpu_events_due(void)
 /*As cpu_events_due(), and the clock control: nonzero when anything the loop
   does after a block may have work*/
 static __inline int
-cpu_after_block_due(void)
+cpu_after_block_due(x86_cpu_t * const cpu_cur)
 {
     uint64_t init_ne;
     uint64_t nmi_irq;
@@ -1331,7 +1331,7 @@ cpu_after_block_due(void)
 
 /*Any source x86_external_interrupt_pending() can answer yes from*/
 static __inline int
-cpu_irq_sources(void)
+cpu_irq_sources(x86_cpu_t * const cpu_cur)
 {
     uint8_t idx = cpu_cur->_lapic_index;
     return pic.int_pending || (!cascade && pic2.int_pending) || cpu_lapic_extint_live[idx] || (cpu_lapic_irr_live & (1u << idx));
@@ -1342,11 +1342,11 @@ cpu_irq_sources(void)
   again is a read-modify-write so that a writer's release store stays in the
   sequence the next clear's exchange synchronizes with.*/
 static __inline void
-cpu_irq_drain(void)
+cpu_irq_drain(x86_cpu_t * const cpu_cur)
 {
-    if (cpu_events.irq && !cpu_irq_sources()) {
+    if (cpu_events.irq && !cpu_irq_sources(cpu_cur)) {
         (void) __atomic_exchange_n(&cpu_events.irq, 0, __ATOMIC_ACQ_REL);
-        if (cpu_irq_sources())
+        if (cpu_irq_sources(cpu_cur))
             (void) __atomic_fetch_or(&cpu_events.irq, 1, __ATOMIC_RELAXED);
     }
 }
@@ -1382,9 +1382,9 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
         while (cycles > 0) {
             /* STPCLK# held (C2/C3), no instruction runs. */
             if (cpu_stpclk) {
-                cpu_clock_control_check();
+                cpu_clock_control_check(cpu_cur);
                 if (cpu_stpclk) {
-                    cpu_stpclk_idle();
+                    cpu_stpclk_idle(cpu_cur);
                     continue;
                 }
             }
@@ -1403,9 +1403,9 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
                 link_from = NULL;
 #    endif
-                exec386_dynarec_int();
+                exec386_dynarec_int(cpu_cur);
             } else {
-                exec386_dynarec_dyn(dbg);
+                exec386_dynarec_dyn(cpu_cur, dbg);
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
                 /* Linked blocks moved the loop-top state on; time is counted
                    from the last link. */
@@ -1432,8 +1432,8 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
 
             /* Every test below fails while none of its inputs is set, the
                clock control's included. */
-            if (cpu_after_block_due()) {
-                if (cpu_events_due()) {
+            if (cpu_after_block_due(cpu_cur)) {
+                if (cpu_events_due(cpu_cur)) {
                     if (cpu_init) {
                         cpu_init = 0;
                         resetx86();
@@ -1475,12 +1475,12 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
                    block that turned throttling on may have been entered
                    through a link. */
                 if (cpu_stpclk || cpu_throttle_run) {
-                    cpu_clock_control_check();
-                    cpu_throttle_stall(cycles_old - cycles);
+                    cpu_clock_control_check(cpu_cur);
+                    cpu_throttle_stall(cpu_cur, cycles_old - cycles);
                 }
 
                 /* Read again: the tests above can raise an event. */
-                if (cpu_events_due()) {
+                if (cpu_events_due(cpu_cur)) {
                     if (smi_line) {
                         const int before = in_smm;
 
@@ -1523,7 +1523,7 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
                         }
                     }
 
-                    cpu_irq_drain();
+                    cpu_irq_drain(cpu_cur);
                 }
             }
 
@@ -1851,9 +1851,9 @@ exec386_common(int32_t cycs, const int dbg)
 
             /* STPCLK# held (C2/C3), no instruction runs. */
             if (cpu_stpclk) {
-                cpu_clock_control_check();
+                cpu_clock_control_check(cpu_cur);
                 if (cpu_stpclk) {
-                    cpu_stpclk_idle();
+                    cpu_stpclk_idle(cpu_cur);
                     cycdiff = oldcyc - cycles;
                     continue;
                 }
@@ -1979,8 +1979,8 @@ block_ended:
 
             /* A P_LVL2/P_LVL3 read, or throttling. */
             if (cpu_stpclk || cpu_throttle_run) {
-                cpu_clock_control_check();
-                cpu_throttle_stall(ins_cycles - cycles);
+                cpu_clock_control_check(cpu_cur);
+                cpu_throttle_stall(cpu_cur, ins_cycles - cycles);
             }
 
             if (smi_line)

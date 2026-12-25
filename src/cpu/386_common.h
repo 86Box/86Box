@@ -644,15 +644,10 @@ readmemll_fetch(uint32_t a)
     return ret;
 }
 
-static __inline uint8_t
-fastreadb(uint32_t a)
+static __attribute__((noinline, unused)) uint8_t
+fastreadb_slow(uint32_t a)
 {
-    uint8_t *t;
-
-    if ((a >> 12) == pccache)
-        return *((uint8_t *) (((uintptr_t) &pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &pccache2[0] & 0xffffffff00000000ULL)));
-
-    t = getpccache(a);
+    uint8_t *t = getpccache(a);
     if (cpu_state.abrt)
         return 0;
     if (t == NULL)
@@ -663,8 +658,17 @@ fastreadb(uint32_t a)
     return *((uint8_t *) (((uintptr_t) &pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &pccache2[0] & 0xffffffff00000000ULL)));
 }
 
-static __inline uint16_t
-fastreadw(uint32_t a)
+static __attribute__((always_inline)) inline uint8_t
+fastreadb_cpu(x86_cpu_t * const cpu, uint32_t a)
+{
+    if ((a >> 12) == cpu->_pccache)
+        return *((uint8_t *) (((uintptr_t) &cpu->_pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &cpu->_pccache2[0] & 0xffffffff00000000ULL)));
+    return fastreadb_slow(a);
+}
+#define fastreadb(a) fastreadb_cpu(cpu_cur, (a))
+
+static __attribute__((noinline, unused)) uint16_t
+fastreadw_slow(uint32_t a)
 {
     uint8_t *t;
     uint16_t val;
@@ -673,9 +677,6 @@ fastreadw(uint32_t a)
         val |= (fastreadb(a + 1) << 8);
         return val;
     }
-    if ((a >> 12) == pccache)
-        return *((uint16_t *) (((uintptr_t) &pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &pccache2[0] & 0xffffffff00000000ULL)));
-
     t = getpccache(a);
     if (cpu_state.abrt)
         return 0;
@@ -688,28 +689,44 @@ fastreadw(uint32_t a)
     return *((uint16_t *) (((uintptr_t) &pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &pccache2[0] & 0xffffffff00000000ULL)));
 }
 
-static __inline uint32_t
-fastreadl(uint32_t a)
+static __attribute__((always_inline)) inline uint16_t
+fastreadw_cpu(x86_cpu_t * const cpu, uint32_t a)
+{
+    if (((a & 0xFFF) <= 0xFFE) && ((a >> 12) == cpu->_pccache))
+        return *((uint16_t *) (((uintptr_t) &cpu->_pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &cpu->_pccache2[0] & 0xffffffff00000000ULL)));
+    return fastreadw_slow(a);
+}
+#define fastreadw(a) fastreadw_cpu(cpu_cur, (a))
+
+static __attribute__((noinline, unused)) uint32_t
+fastreadl_slow(uint32_t a)
 {
     uint8_t *t;
     uint32_t val;
     if ((a & 0xFFF) < 0xFFD) {
-        if ((a >> 12) != pccache) {
-            t = getpccache(a);
-            if (cpu_state.abrt)
-                return 0;
-            if (t == NULL)
-                return readmemll_fetch(a);
-            pccache2 = t;
-            pccache  = a >> 12;
-        }
-        
+        t = getpccache(a);
+        if (cpu_state.abrt)
+            return 0;
+        if (t == NULL)
+            return readmemll_fetch(a);
+        pccache2 = t;
+        pccache  = a >> 12;
+
         return *((uint32_t *) (((uintptr_t) &pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &pccache2[0] & 0xffffffff00000000ULL)));
     }
     val = fastreadw(a);
     val |= (fastreadw(a + 2) << 16);
     return val;
 }
+
+static __attribute__((always_inline)) inline uint32_t
+fastreadl_cpu(x86_cpu_t * const cpu, uint32_t a)
+{
+    if (((a & 0xFFF) < 0xFFD) && ((a >> 12) == cpu->_pccache))
+        return *((uint32_t *) (((uintptr_t) &cpu->_pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &cpu->_pccache2[0] & 0xffffffff00000000ULL)));
+    return fastreadl_slow(a);
+}
+#define fastreadl(a) fastreadl_cpu(cpu_cur, (a))
 #endif
 
 static uint32_t get_ram_ptr_none[2];
@@ -832,12 +849,13 @@ fastreadl_fetch_slow(uint32_t a)
    the frame only a miss or a fetch at the page's end needs, and it tests the
    page again, so its path is unchanged. */
 static __attribute__((always_inline)) inline uint32_t
-fastreadl_fetch(uint32_t a)
+fastreadl_fetch_cpu(x86_cpu_t * const cpu, uint32_t a)
 {
-    if (((a & 0xFFF) < 0xFFD) && ((a >> 12) == pccache))
-        return *((uint32_t *) (((uintptr_t) &pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &pccache2[0] & 0xffffffff00000000ULL)));
+    if (((a & 0xFFF) < 0xFFD) && ((a >> 12) == cpu->_pccache))
+        return *((uint32_t *) (((uintptr_t) &cpu->_pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &cpu->_pccache2[0] & 0xffffffff00000000ULL)));
     return fastreadl_fetch_slow(a);
 }
+#define fastreadl_fetch(a) fastreadl_fetch_cpu(cpu_cur, (a))
 #endif
 
 /* A memory operand of n bytes must lie inside its segment, whatever the
@@ -845,7 +863,7 @@ fastreadl_fetch(uint32_t a)
    past the limit fault as a MOV does (243191, the exceptions of each
    instruction). Raises the fault and answers 1 when it doesn't. */
 static __inline int
-ea_outside_limit(uint32_t n)
+ea_outside_limit_cpu(x86_cpu_t * const cpu_cur, uint32_t n)
 {
     const x86seg  *s    = cpu_state.ea_seg;
     /* 64-bit so that an operand ending at or past 0xffffffff is correctly
@@ -857,6 +875,7 @@ ea_outside_limit(uint32_t n)
     SEG_LIMIT_FAULT(s);
     return 1;
 }
+#define ea_outside_limit(n) ea_outside_limit_cpu(cpu_cur, (n))
 
 #ifdef OPS_286_386
 static __inline uint8_t
@@ -1029,118 +1048,132 @@ seteaq(uint64_t v)
 #    define seteaw_mem(v) writememwl_2386(easeg + cpu_state.eaaddr, v);
 #    define seteal_mem(v) writememll_2386(easeg + cpu_state.eaaddr, v);
 #else
-static __inline uint8_t
-getbyte(void)
+static __attribute__((always_inline)) inline uint8_t
+getbyte_cpu(x86_cpu_t * const cpu_cur)
 {
     cpu_state.pc++;
-    return fastreadb(cs + (cpu_state.pc - 1));
+    return fastreadb_cpu(cpu_cur, cs + (cpu_state.pc - 1));
 }
+#define getbyte() getbyte_cpu(cpu_cur)
 
-static __inline uint16_t
-getword(void)
+static __attribute__((always_inline)) inline uint16_t
+getword_cpu(x86_cpu_t * const cpu_cur)
 {
     cpu_state.pc += 2;
-    return fastreadw(cs + (cpu_state.pc - 2));
+    return fastreadw_cpu(cpu_cur, cs + (cpu_state.pc - 2));
 }
+#define getword() getword_cpu(cpu_cur)
 
-static __inline uint32_t
-getlong(void)
+static __attribute__((always_inline)) inline uint32_t
+getlong_cpu(x86_cpu_t * const cpu_cur)
 {
     cpu_state.pc += 4;
-    return fastreadl(cs + (cpu_state.pc - 4));
+    return fastreadl_cpu(cpu_cur, cs + (cpu_state.pc - 4));
 }
+#define getlong() getlong_cpu(cpu_cur)
 
-static __inline uint64_t
-getquad(void)
+static __attribute__((always_inline)) inline uint64_t
+getquad_cpu(x86_cpu_t * const cpu_cur)
 {
     cpu_state.pc += 8;
-    return fastreadl(cs + (cpu_state.pc - 8)) | ((uint64_t) fastreadl(cs + (cpu_state.pc - 4)) << 32);
+    return fastreadl_cpu(cpu_cur, cs + (cpu_state.pc - 8)) | ((uint64_t) fastreadl_cpu(cpu_cur, cs + (cpu_state.pc - 4)) << 32);
 }
+#define getquad() getquad_cpu(cpu_cur)
 
 static __inline uint8_t
-geteab(void)
+geteab_cpu(x86_cpu_t * const cpu_cur)
 {
     if (cpu_mod == 3)
         return (cpu_rm & 4) ? cpu_state.regs[cpu_rm & 3].b.h : cpu_state.regs[cpu_rm & 3].b.l;
-    if (ea_outside_limit(1))
+    if (ea_outside_limit_cpu(cpu_cur, 1))
         return 0;
     if (eal_r)
         return *(uint8_t *) eal_r;
-    return readmemb_ea(easeg, cpu_state.eaaddr);
+    return readmemb_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr);
 }
+#define geteab() geteab_cpu(cpu_cur)
 
 static __inline uint16_t
-geteaw(void)
+geteaw_cpu(x86_cpu_t * const cpu_cur)
 {
     if (cpu_mod == 3)
         return cpu_state.regs[cpu_rm].w;
-    if (ea_outside_limit(2))
+    if (ea_outside_limit_cpu(cpu_cur, 2))
         return 0;
     if (eal_r)
         return *(uint16_t *) eal_r;
-    return readmemw_ea(easeg, cpu_state.eaaddr);
+    return readmemw_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr);
 }
+#define geteaw() geteaw_cpu(cpu_cur)
 
 static __inline uint32_t
-geteal16(void)
+geteal16_cpu(x86_cpu_t * const cpu_cur)
 {
     if (cpu_mod == 3)
         return cpu_state.regs[cpu_rm].l;
-    if (ea_outside_limit(4))
+    if (ea_outside_limit_cpu(cpu_cur, 4))
         return 0;
     if (eal_r)
         return *eal_r;
-    return readmemw_ea(easeg, cpu_state.eaaddr) |
-           (readmemw_ea(easeg, cpu_state.eaaddr + 2) << 16);
+    return readmemw_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr) |
+           (readmemw_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr + 2) << 16);
 }
+#define geteal16() geteal16_cpu(cpu_cur)
 
 static __inline uint32_t
-geteal(void)
+geteal_cpu(x86_cpu_t * const cpu_cur)
 {
     if (cpu_mod == 3)
         return cpu_state.regs[cpu_rm].l;
-    if (ea_outside_limit(4))
+    if (ea_outside_limit_cpu(cpu_cur, 4))
         return 0;
     if (eal_r)
         return *eal_r;
-    return readmeml_ea(easeg, cpu_state.eaaddr);
+    return readmeml_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr);
 }
+#define geteal() geteal_cpu(cpu_cur)
 
 static __inline uint64_t
-geteaq(void)
+geteaq_cpu(x86_cpu_t * const cpu_cur)
 {
-    if (ea_outside_limit(8))
+    if (ea_outside_limit_cpu(cpu_cur, 8))
         return 0;
-    return readmemq(easeg, cpu_state.eaaddr);
+    return readmemq_cpu(cpu_cur, easeg, cpu_state.eaaddr);
 }
+#define geteaq() geteaq_cpu(cpu_cur)
 
 static __inline uint8_t
-geteab_mem(void)
+geteab_mem_cpu(x86_cpu_t * const cpu_cur)
 {
-    if (ea_outside_limit(1))
+    if (ea_outside_limit_cpu(cpu_cur, 1))
         return 0;
     if (eal_r)
         return *(uint8_t *) eal_r;
-    return readmemb_ea(easeg, cpu_state.eaaddr);
+    return readmemb_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr);
 }
+#define geteab_mem() geteab_mem_cpu(cpu_cur)
+
 static __inline uint16_t
-geteaw_mem(void)
+geteaw_mem_cpu(x86_cpu_t * const cpu_cur)
 {
-    if (ea_outside_limit(2))
+    if (ea_outside_limit_cpu(cpu_cur, 2))
         return 0;
     if (eal_r)
         return *(uint16_t *) eal_r;
-    return readmemw_ea(easeg, cpu_state.eaaddr);
+    return readmemw_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr);
 }
+#define geteaw_mem() geteaw_mem_cpu(cpu_cur)
+
 static __inline uint32_t
-geteal_mem(void)
+geteal_mem_cpu(x86_cpu_t * const cpu_cur)
 {
-    if (ea_outside_limit(4))
+    if (ea_outside_limit_cpu(cpu_cur, 4))
         return 0;
     if (eal_r)
         return *eal_r;
-    return readmeml_ea(easeg, cpu_state.eaaddr);
+    return readmeml_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr);
 }
+#define geteal_mem() geteal_mem_cpu(cpu_cur)
 
 static __inline int
 seteaq_cwc(void)

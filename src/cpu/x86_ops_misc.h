@@ -819,8 +819,22 @@ opBOUND_w_a16(uint32_t fetchdat)
     ILLEGAL_ON(cpu_mod == 3);
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ_EA(4);
+#ifndef OPS_286_386
+    {
+        const uint32_t lin = easeg + cpu_state.eaaddr;
+        if (eal_r && ((lin & 1) == 0) && ((lin & 0xfff) <= 0xffc)) {
+            const int16_t *p = (const int16_t *) eal_r;
+            low              = p[0];
+            high             = p[1];
+        } else {
+            low  = (int16_t) readmemw(easeg, cpu_state.eaaddr);
+            high = (int16_t) readmemw(easeg, cpu_state.eaaddr + 2);
+        }
+    }
+#else
     low  = geteaw();
     high = readmemw(easeg, cpu_state.eaaddr + 2);
+#endif
     if (cpu_state.abrt)
         return 1;
 
@@ -838,14 +852,28 @@ opBOUND_w_a32(uint32_t fetchdat)
 {
     x86_cpu_t * const cpu_cur = cpu_cur_inline();
     int16_t           low;
-    int16_t high;
+    int16_t           high;
 
     fetch_ea_32(fetchdat);
     ILLEGAL_ON(cpu_mod == 3);
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ_EA(4);
+#ifndef OPS_286_386
+    {
+        const uint32_t lin = easeg + cpu_state.eaaddr;
+        if (eal_r && ((lin & 1) == 0) && ((lin & 0xfff) <= 0xffc)) {
+            const int16_t *p = (const int16_t *) eal_r;
+            low              = p[0];
+            high             = p[1];
+        } else {
+            low  = (int16_t) readmemw(easeg, cpu_state.eaaddr);
+            high = (int16_t) readmemw(easeg, cpu_state.eaaddr + 2);
+        }
+    }
+#else
     low  = geteaw();
     high = readmemw(easeg, cpu_state.eaaddr + 2);
+#endif
     if (cpu_state.abrt)
         return 1;
 
@@ -862,15 +890,29 @@ opBOUND_w_a32(uint32_t fetchdat)
 static int
 opBOUND_l_a16(uint32_t fetchdat)
 {
-    int32_t low;
-    int32_t high;
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    int32_t           low;
+    int32_t           high;
 
     fetch_ea_16(fetchdat);
     ILLEGAL_ON(cpu_mod == 3);
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ_EA(8);
+#ifndef OPS_286_386
+    {
+        const uint32_t lin = easeg + cpu_state.eaaddr;
+        if (eal_r && ((lin & 3) == 0) && ((lin & 0xfff) <= 0xff8)) {
+            low  = (int32_t) eal_r[0];
+            high = (int32_t) eal_r[1];
+        } else {
+            low  = (int32_t) readmeml(easeg, cpu_state.eaaddr);
+            high = (int32_t) readmeml(easeg, cpu_state.eaaddr + 4);
+        }
+    }
+#else
     low  = geteal();
     high = readmeml(easeg, cpu_state.eaaddr + 4);
+#endif
     if (cpu_state.abrt)
         return 1;
 
@@ -888,14 +930,27 @@ opBOUND_l_a32(uint32_t fetchdat)
 {
     x86_cpu_t * const cpu_cur = cpu_cur_inline();
     int32_t           low;
-    int32_t high;
+    int32_t           high;
 
     fetch_ea_32(fetchdat);
     ILLEGAL_ON(cpu_mod == 3);
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ_EA(8);
+#ifndef OPS_286_386
+    {
+        const uint32_t lin = easeg + cpu_state.eaaddr;
+        if (eal_r && ((lin & 3) == 0) && ((lin & 0xfff) <= 0xff8)) {
+            low  = (int32_t) eal_r[0];
+            high = (int32_t) eal_r[1];
+        } else {
+            low  = (int32_t) readmeml(easeg, cpu_state.eaaddr);
+            high = (int32_t) readmeml(easeg, cpu_state.eaaddr + 4);
+        }
+    }
+#else
     low  = geteal();
     high = readmeml(easeg, cpu_state.eaaddr + 4);
+#endif
     if (cpu_state.abrt)
         return 1;
 
