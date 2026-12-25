@@ -674,22 +674,32 @@ exec_step(ct1748_exec_t *cpu)
         mask = (uint8_t)(word & 0xffu);
         value = (uint8_t)((word >> 8) & 0xffu);
         updated = (uint8_t)((cpu->irq_mask & (uint8_t)~mask) | (value & mask));
-        if (cpu->masked_read && cpu->irq_enabled && (updated & 0x80u) != 0u)
-            FAIL("pending-read unmasking is not modeled");
         cpu->irq_mask = updated;
         cpu->irq_mask_known |= mask;
         cpu->irq_enabled = 0;
     } else if (word == 0x68830000u) {
-        if (cpu->masked_command ||
-            (cpu->masked_read && (cpu->irq_mask & 0x80u) != 0u))
+        if (cpu->masked_command)
             FAIL("pending-event unmasking is not modeled");
+        if (cpu->masked_read && (cpu->irq_mask & 0x80u) != 0u) {
+            if (!cpu->has_irq_vector || cpu->irq_vector != 4u ||
+                next_pc >= cpu->code_words || cpu->code[next_pc] != 0xa8080000u)
+                FAIL("pending-read enable outside measured immediate vector-4 return");
+        }
         cpu->irq_enabled = 1;
     } else if (word == 0xa8080000u) {
         if (!cpu->has_return_pc)
             FAIL("RTI without a supported mailbox exchange");
-        next_pc = cpu->return_pc;
-        cpu->has_return_pc = 0;
-        cpu->has_irq_vector = 0;
+        /* The measured immediate vector-4 return settles one pending read.
+         * Keep the caller's return address while vector 5 consumes the event. */
+        if (cpu->masked_read && cpu->irq_enabled && (cpu->irq_mask & 0x80u) != 0u) {
+            cpu->masked_read = 0;
+            cpu->irq_vector = 5;
+            next_pc = 5;
+        } else {
+            next_pc = cpu->return_pc;
+            cpu->has_return_pc = 0;
+            cpu->has_irq_vector = 0;
+        }
     } else if ((word >> 29) == 4u) {
         unsigned condition, truth;
         int test;
@@ -741,7 +751,7 @@ typedef struct {
     size_t   index_plus_one;
 } seen_slot_t;
 
-#define STATE_WORDS (1u + 10u + 3u + XRAM_SIZE + YRAM_SIZE + 1u + FIFO_DEPTH * 2u + 9u)
+#define STATE_WORDS (1u + 10u + 3u + XRAM_SIZE + YRAM_SIZE + 1u + FIFO_DEPTH * 2u + 10u)
 
 /* Serialize the same state fields that the Python evaluator uses for its
  * stability check. Unknown values have a distinct representation, and stale
@@ -784,6 +794,7 @@ exec_state_snapshot(const ct1748_exec_t *cpu, uint32_t state[STATE_WORDS])
     state[index++] = (uint32_t)cpu->irq_enabled;
     state[index++] = cpu->has_return_pc ? cpu->return_pc : UINT32_MAX;
     state[index++] = cpu->has_irq_vector ? cpu->irq_vector : UINT32_MAX;
+    state[index++] = (uint32_t)cpu->masked_read;
 }
 
 static uint64_t

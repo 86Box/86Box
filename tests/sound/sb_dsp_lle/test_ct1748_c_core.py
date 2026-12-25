@@ -45,6 +45,8 @@ DEFAULT_FIXTURES = (
     "ct3990-csp-output-interrupt-reference.json",
     "ct3990-csp-output-multiplier-reference.json",
     "ct3990-csp-mask-order-reference.json",
+    "ct3990-csp-pending-read-reference.json",
+    "ct3990-csp-pending-read-rearm-reference.json",
 )
 
 
@@ -312,6 +314,14 @@ def replay_case(api: ExecutorAPI, inactive_sources: int, case: dict) -> None:
             cpu.run()
             actual = cpu.host_read()
             expect_equal(cpu, f"{prefix}.reread", actual, row["reread"])
+
+        for index, row in enumerate(observed.get("host_sequence", [])):
+            if row["kind"] == "exchange":
+                cpu.host_exchange(row["data"], row["command"])
+            elif row["kind"] == "read":
+                expect_equal(cpu, f"host_sequence[{index}].value", cpu.host_read(), row["value"])
+            else:
+                raise FixtureError("unsupported host sequence operation")
     finally:
         if cpu is not None:
             cpu.close()

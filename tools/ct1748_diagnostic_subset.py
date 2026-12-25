@@ -432,21 +432,29 @@ class ObservedSubset:
             mask = word & 255
             value = word >> 8 & 255
             updated = self.irq_mask & ~mask | value & mask
-            if self.masked_read and self.irq_enabled and updated & 0x80:
-                self.fail(word, 'pending-read unmasking is not modeled')
             self.irq_mask = updated
             self.irq_mask_known |= mask
             self.irq_enabled = False
         elif word == 0x68830000:
-            if self.masked_command or (self.masked_read and self.irq_mask & 0x80):
+            if self.masked_command:
                 self.fail(word, 'pending-event unmasking is not modeled')
+            if self.masked_read and self.irq_mask & 0x80:
+                following = self.code[next_pc * 4:next_pc * 4 + 4]
+                following_word = int.from_bytes(bytes(unwire(b) for b in following), 'little')
+                if self.irq_vector != 4 or following_word != 0xa8080000:
+                    self.fail(word, 'pending-read enable outside measured immediate vector-4 return')
             self.irq_enabled = True
         elif word == 0xa8080000:
             if self.return_pc is None:
                 self.fail(word, 'RTI without a supported mailbox exchange')
-            next_pc = self.return_pc
-            self.return_pc = None
-            self.irq_vector = None
+            if self.masked_read and self.irq_enabled and self.irq_mask & 0x80:
+                self.masked_read = False
+                self.irq_vector = 5
+                next_pc = 5
+            else:
+                next_pc = self.return_pc
+                self.return_pc = None
+                self.irq_vector = None
         elif word >> 29 == 4:
             if word & 0x1040003f:
                 self.fail(word, 'return/stack/pointer branch fields')
@@ -486,7 +494,8 @@ class ObservedSubset:
             state = (self.pc, self.a, self.b, self.d, self.t, self.e1, self.bsc, self.x0, self.y0,
                      self.m, self.n, self.mul_control, self.mul_control_known, self.mul_delay,
                      tuple(self.xram), tuple(self.yram), tuple(self.fifo), self.sat, self.ccr, self.ccr_known,
-                     self.output, self.irq_mask, self.irq_mask_known, self.irq_enabled, self.return_pc, self.irq_vector)
+                     self.output, self.irq_mask, self.irq_mask_known, self.irq_enabled, self.return_pc, self.irq_vector,
+                     self.masked_read)
             if state in seen:
                 if self.return_pc is not None:
                     raise Unsupported('repeating state inside an interrupt handler')
@@ -502,7 +511,8 @@ class ObservedSubset:
         """Evaluate one host exchange injected at a stable instruction boundary.
 
         This does not model clock/ack latency, concurrent host writes, nested
-        interrupts or pending events enabled after a masked write.
+        interrupts or pending command events. A measured vector-4 immediate
+        enable/return sequence can settle one coalesced host-read event.
         """
         if self.return_pc is not None:
             raise Unsupported('nested host exchange')
@@ -520,7 +530,7 @@ class ObservedSubset:
         """Return the old output, then service its measured vector-5 event.
 
         Only a read of the host output register 80h has this effect. Timing,
-        nested reads and pending-read unmasking remain outside the subset.
+        nested reads and foreground pending-read enables remain outside the subset.
         """
         if self.return_pc is not None:
             raise Unsupported('nested host read')
@@ -569,6 +579,13 @@ def compare_cases(programs, measured, inactive_sources=0):
                 check_equal(row['after_command_write'], cpu.host_read(), (program['name'], row))
                 cpu.run()
                 check_equal(row['reread'], cpu.host_read(), (program['name'], row))
+            for row in reference.get('host_sequence', []):
+                if row['kind'] == 'exchange':
+                    cpu.host_exchange(row['data'], row['command'])
+                elif row['kind'] == 'read':
+                    check_equal(row['value'], cpu.host_read(), (program['name'], row))
+                else:
+                    raise ValueError('unsupported host sequence operation')
             result.append({'name': program['name'], 'status': 'matched'})
         except Unsupported as error:
             result.append({'name': program['name'], 'status': 'unsupported', 'reason': str(error)})

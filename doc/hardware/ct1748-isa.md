@@ -11,8 +11,8 @@ contains 256 diagnostic programs. The subsequent
 adds 430. The [interrupt fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-interrupt-reference.json)
 adds 223. The [output-interrupt fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-interrupt-reference.json)
 adds six. The [output-multiplier fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-multiplier-reference.json)
-adds forty, for a total of 955 programs and their physical output bytes. These are
-sampled observations, not complete instruction-set coverage. Capture and
+adds forty. Eight source-mask programs and sixteen pending-read programs bring
+the combined reference to 979 programs and their physical output bytes. Capture and
 native-source hashes identify each group. The second group preserves an
 unsuccessful immediate restoration; a separate follow-up restored and compared
 all 2048 bytes successfully. Subsequent groups record their successful
@@ -22,7 +22,7 @@ the later probes.
 
 A separate [peripheral timing fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-peripheral-timing.json)
 contains 20 host-timed counter observations. They are not additional passes
-of the untimed evaluator and do not increase its 955-program comparison count.
+of the untimed evaluator and do not increase its 979-program comparison count.
 
 ## Instruction sources and limits
 
@@ -253,8 +253,8 @@ These tests include D1FFh and D9FFh control initialization.
 0049h. The older INI enable EB630000h instead sets SAT, yielding 0069h.
 Treating the two words as identical initialization would lose this difference.
 The observed global status bit remains set during the sampled mailbox ISR.
-Pending-event unmasking, nesting and peripheral interrupt delivery are still
-not modeled.
+Pending host-read delivery is covered by the settled sequence described below.
+Pending command delivery, nesting and peripheral interrupts remain unresolved.
 
 Eight further CT3990 programs measured source-mask writes on 2026-12-25.
 Writing 688Exxxxh clears the global interrupt-enable flag, including a write
@@ -317,10 +317,35 @@ output: a separate vector-4 command handler reveals its counter afterward.
 Source 40h remains the command-write event, independent of the read event.
 Six new programs varied the initial counter, increment, global enable and
 which handler publishes; all 48 initial-read/command-reply bytes matched
-predictions saved before their native execution. Timing, simultaneous events,
-nesting and pending-read unmasking remain unsupported. The evaluator now
+predictions saved before their native execution. Timing, simultaneous events and
+nesting remain unresolved. The evaluator now
 models settled host output reads explicitly instead of sampling a constant
 latch four times.
+
+Sixteen programs measured masked host reads on 2026-12-25. With only source
+40h enabled, one, four or seven output reads leave one pending event. A vector-4
+handler writes 688EC0FFh, enables globally with 68830000h, then immediately
+returns. A subsequent command publishes one counter increment for those masked
+reads. Initially enabled controls count every read separately. Mixed masked
+and enabled reads preserve their combined count, including a step-three holdout.
+
+A second batch follows the complete host sequence through repeated mask and
+enable rounds. Once consumed, the old event stays cleared across another enable
+without a new read. A new masked read rearms it, and several masked reads still
+merge into one event. Step-three output wraparound and three step-seven rounds
+match predictions saved before execution. The handlers retain B across these
+settled exchanges. Every uploaded program was read back, and all 2048 program-RAM
+bytes were restored on the first attempt in both batches. These programs use
+registers without writing X/Y data RAM.
+
+The [pending-read fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-pending-read-reference.json)
+and [rearming fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-pending-read-rearm-reference.json)
+preserve all reads and command writes in order, together with source and capture
+hashes. The untimed evaluator settles this measured immediate enable/return
+path by consuming one pending bit through vector 5 and retaining the original
+foreground return address. Its enable guard requires the measured vector-4
+context and an immediately following RTI. Exact interrupt entry timing and
+nested service order require further measurements.
 
 Forty additional programs measured multiplier input gating at vector 5 on
 2026-12-24. With M=N=4000h, D8h retains 2000h when the handler attempts
@@ -332,7 +357,7 @@ matched predictions saved before their hardware run.
 
 The [output-multiplier fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-multiplier-reference.json)
 retains all forty programs, four read bytes per program, source/capture hashes
-and cleanup results. The combined untimed reference contains 955 programs.
+and cleanup results. These five original instruction fixtures contain 955 programs.
 The evaluator now applies the measured bit-0 gate to both mailbox interrupt
 vectors and retains M/N across vector-5 entry and return. Unknown inputs,
 short product separation and unsupported peripheral sources still stop

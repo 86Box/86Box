@@ -41,7 +41,8 @@ class DiagnosticSubsetTests(unittest.TestCase):
     def test_native_captures(self):
         for name in ('ct3990-csp-isa-reference.json', 'ct3990-csp-multiplier-reference.json',
                      'ct3990-csp-interrupt-reference.json', 'ct3990-csp-output-interrupt-reference.json',
-                     'ct3990-csp-output-multiplier-reference.json', 'ct3990-csp-mask-order-reference.json'):
+                     'ct3990-csp-output-multiplier-reference.json', 'ct3990-csp-mask-order-reference.json',
+                     'ct3990-csp-pending-read-reference.json', 'ct3990-csp-pending-read-rearm-reference.json'):
             with self.subTest(fixture=name):
                 compared = subset.compare_reference(FIXTURES / name)
                 self.assertTrue(compared)
@@ -203,12 +204,12 @@ class DiagnosticSubsetTests(unittest.TestCase):
         self.assertEqual(cpu.output, case['observed']['reads'][1])
         self.assertEqual(cpu.host_read(), case['observed']['reads'][1])
 
-    def test_masked_read_unmasking_rejected(self):
+    def test_foreground_pending_read_enable_rejected(self):
         cpu = subset.ObservedSubset(packet([0x742b0001, 0x62808088, 0x688e80ff, 0x68830000]))
         for _ in range(3):
             self.assertTrue(cpu.step())
         self.assertEqual(cpu.host_read(), 1)
-        with self.assertRaisesRegex(subset.Unsupported, 'pending-event unmasking'):
+        with self.assertRaisesRegex(subset.Unsupported, 'pending-read enable outside measured'):
             cpu.step()
 
     def test_output_irq_multiplier_gate_and_return_retention(self):

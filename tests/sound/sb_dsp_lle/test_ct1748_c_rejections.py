@@ -129,6 +129,18 @@ def build_cases():
         [0x00278000, 0x63808088, 0x688E80FF, 0x68830000, 0x88000100],
         'outside uploaded code', reject_at='host_read')
 
+    pending = json.loads((FIXTURES / 'ct3990-csp-pending-read-reference.json').read_text(encoding='utf-8'))
+    words = [int(word, 16) for word in pending['groups'][0]['cases'][0]['words']]
+    enable = words.index(0x688ec0ff) + 1
+    words[enable + 1] = 0
+    add('pending_read_enable_before_extra_instruction',
+        'pending read enable followed by an instruction before vector-4 return',
+        words, 'pending-read enable outside measured', reject_at='host_exchange')
+    words = [int(word, 16) for word in pending['groups'][0]['cases'][0]['words']]
+    words[enable] = 0xeb630000
+    add('pending_read_legacy_enable', 'pending read enabled through the unmeasured INI form',
+        words, 'pending-event unmasking is not modeled', reject_at='host_exchange')
+
     # Control: one instruction that jumps to itself is a stable repeated
     # state, so neither side may reject it.
     add('repeated_state_loop_accepted', 'minimal repeated-state loop',
@@ -155,6 +167,11 @@ def python_eval(case):
         if case['reject_at'] == 'host_read':
             call = 'host_read'
             cpu.host_read()
+        if case['reject_at'] == 'host_exchange':
+            call = 'host_read'
+            cpu.host_read()
+            call = 'host_exchange'
+            cpu.host_exchange(1, 0x23)
     except subset.Unsupported as error:
         return 'reject', cpu.pc, str(error), call
     except Exception as error:
@@ -175,6 +192,13 @@ def native_eval(api, case):
             call = 'host_read'
             value = ctypes.c_uint8()
             status = api.host_read(handle, ctypes.byref(value), case['limit'])
+        if status == 0 and case['reject_at'] == 'host_exchange':
+            call = 'host_read'
+            value = ctypes.c_uint8()
+            status = api.host_read(handle, ctypes.byref(value), case['limit'])
+            if status == 0:
+                call = 'host_exchange'
+                status = api.host_exchange(handle, 1, 0x23, case['limit'])
         raw = api.error(handle)
         detail = raw.decode('utf-8', 'replace') if isinstance(raw, bytes) else (raw or '')
         detail = ' '.join(detail.split())
