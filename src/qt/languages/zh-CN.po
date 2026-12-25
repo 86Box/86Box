@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-22 16:05+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"PO-Revision-Date: 2026-12-25 02:36+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -1359,7 +1359,7 @@ msgid "PC Card bridge:"
 msgstr "PC 卡桥接器:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
-msgstr ""
+msgstr "兼容 Intel 82365SL 的双插槽 PC 卡控制器，常见于笔记本电脑和 PC 卡转接卡。"
 
 msgid "Network:"
 msgstr "网络:"
