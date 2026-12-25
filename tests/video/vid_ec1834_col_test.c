@@ -54,7 +54,7 @@ static int           host_dir; /* 1 memory read, 2 memory write */
 static int           host_drq;
 
 monitor_t  *video_monitor_pending = &monitor;
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 uint64_t    tsc;
 uint64_t    TIMER_USEC;
 int         enable_overscan;

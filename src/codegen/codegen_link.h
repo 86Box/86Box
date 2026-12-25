@@ -43,7 +43,7 @@ typedef struct codegen_link_slot_t {
                                 its own checks, 0 = not yet (arm64 only)*/
     uint32_t     phys_page;   /*get_phys(virt) & ~0xfff*/
     uint32_t     rammask;     /*rammask, compared when paging is off*/
-    uintptr_t   *xlat;        /*&readlookup2[virt >> 12], compared when paging is on*/
+    uint64_t     xlat_page;   /*virt >> 12, compared when paging is on (0xffffffffffffffffULL if unused)*/
     uintptr_t    xlat_val;    /*readlookup2[virt >> 12], never (int)-1*/
     uint8_t    **mem_exec;    /*&_mem_exec[phys >> MEM_GRANULARITY_BITS]*/
     uint32_t    *hash;        /*&codeblock_hash[BLOCK_HASH(phys, status)]*/
@@ -68,10 +68,6 @@ typedef struct codegen_link_slot_t {
     uint64_t     page_mask;   /*block->page_mask*/
     uint64_t    *dirty_mask;  /*block->dirty_mask*/
 } codegen_link_slot_t;
-
-/*Loop-top state of exec386_dynarec(), stored by the link routine.*/
-extern int32_t  cycles_old;
-extern uint64_t tsc_old;
 
 /*Indexed by the number of the block whose exit uses them.*/
 extern codegen_link_slot_t codegen_link_slots[BLOCK_SIZE][CODEGEN_LINK_SLOTS];
@@ -116,16 +112,16 @@ extern codegen_link_slot_t codegen_link_targets[CODEGEN_LINK_TARGETS];
 #endif
 
 /*Byte offset of the link entry from &block->data[BLOCK_START]: the first
-  instruction after the prologue's register saves.*/
+  instruction after the prologue's register saves (and dynamic cpu_cur load).*/
 #if defined(__aarch64__) || defined(_M_ARM64)
-/*Ten register pair stores*/
-#    define CODEGEN_LINK_ENTRY_OFFSET 40
+/*Ten register pair stores + MOVX_IMM (16) + LDR_IMM_X (4)*/
+#    define CODEGEN_LINK_ENTRY_OFFSET 60
 #elif defined(_WIN64)
-/*Eight pushes, the frame and the XMM6/XMM7 saves*/
-#    define CODEGEN_LINK_ENTRY_OFFSET 28
+/*Eight pushes, the frame, XMM6/XMM7 saves + MOV RBP, imm64 (10) + MOV RBP, [RBP] (4)*/
+#    define CODEGEN_LINK_ENTRY_OFFSET 42
 #else
-/*Six pushes and the frame*/
-#    define CODEGEN_LINK_ENTRY_OFFSET 14
+/*Six pushes, the frame + MOV RBP, imm64 (10) + MOV RBP, [RBP] (4)*/
+#    define CODEGEN_LINK_ENTRY_OFFSET 28
 #endif
 
 /*Fill a slot of the pair the previous block returned, for the block about

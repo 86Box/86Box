@@ -28,9 +28,9 @@
                     if (is486)                                                                                                   \
                         CLOCK_CYCLES_ALWAYS(c);                                                                                  \
                     while (c > 0) {                                                                                              \
-                        tempc = temp2 ? 1 : 0;                                                                                   \
+                        cpu_tempc = temp2 ? 1 : 0;                                                                                   \
                         temp2 = temp & 0x80;                                                                                     \
-                        temp  = (temp << 1) | tempc;                                                                             \
+                        temp  = (temp << 1) | cpu_tempc;                                                                             \
                         c--;                                                                                                     \
                     }                                                                                                            \
                     seteab(temp);                                                                                                \
@@ -49,9 +49,9 @@
                     if (is486)                                                                                                   \
                         CLOCK_CYCLES_ALWAYS(c);                                                                                  \
                     while (c > 0) {                                                                                              \
-                        tempc = temp2 ? 0x80 : 0;                                                                                \
+                        cpu_tempc = temp2 ? 0x80 : 0;                                                                                \
                         temp2 = temp & 1;                                                                                        \
-                        temp  = (temp >> 1) | tempc;                                                                             \
+                        temp  = (temp >> 1) | cpu_tempc;                                                                             \
                         c--;                                                                                                     \
                     }                                                                                                            \
                     seteab(temp);                                                                                                \
@@ -124,9 +124,9 @@
                     if (is486)                                                                                                   \
                         CLOCK_CYCLES_ALWAYS(c);                                                                                  \
                     while (c > 0) {                                                                                              \
-                        tempc = temp2 ? 1 : 0;                                                                                   \
+                        cpu_tempc = temp2 ? 1 : 0;                                                                                   \
                         temp2 = temp & 0x8000;                                                                                   \
-                        temp  = (temp << 1) | tempc;                                                                             \
+                        temp  = (temp << 1) | cpu_tempc;                                                                             \
                         c--;                                                                                                     \
                     }                                                                                                            \
                     seteaw(temp);                                                                                                \
@@ -145,9 +145,9 @@
                     if (is486)                                                                                                   \
                         CLOCK_CYCLES_ALWAYS(c);                                                                                  \
                     while (c > 0) {                                                                                              \
-                        tempc = temp2 ? 0x8000 : 0;                                                                              \
+                        cpu_tempc = temp2 ? 0x8000 : 0;                                                                              \
                         temp2 = temp & 1;                                                                                        \
-                        temp  = (temp >> 1) | tempc;                                                                             \
+                        temp  = (temp >> 1) | cpu_tempc;                                                                             \
                         c--;                                                                                                     \
                     }                                                                                                            \
                     seteaw(temp);                                                                                                \
@@ -220,9 +220,9 @@
                     if (is486)                                                                                                   \
                         CLOCK_CYCLES_ALWAYS(c);                                                                                  \
                     while (c > 0) {                                                                                              \
-                        tempc = temp2 ? 1 : 0;                                                                                   \
+                        cpu_tempc = temp2 ? 1 : 0;                                                                                   \
                         temp2 = temp & 0x80000000;                                                                               \
-                        temp  = (temp << 1) | tempc;                                                                             \
+                        temp  = (temp << 1) | cpu_tempc;                                                                             \
                         c--;                                                                                                     \
                     }                                                                                                            \
                     seteal(temp);                                                                                                \
@@ -241,9 +241,9 @@
                     if (is486)                                                                                                   \
                         CLOCK_CYCLES_ALWAYS(c);                                                                                  \
                     while (c > 0) {                                                                                              \
-                        tempc = temp2 ? 0x80000000 : 0;                                                                          \
+                        cpu_tempc = temp2 ? 0x80000000 : 0;                                                                          \
                         temp2 = temp & 1;                                                                                        \
-                        temp  = (temp >> 1) | tempc;                                                                             \
+                        temp  = (temp >> 1) | cpu_tempc;                                                                             \
                         c--;                                                                                                     \
                     }                                                                                                            \
                     seteal(temp);                                                                                                \

@@ -32,7 +32,7 @@ char               usr_path[1024];
 uint64_t           TIMER_USEC = 1;
 uint64_t           tsc;
 uint64_t           ISACONST;
-cpu_state_t        cpu_state;
+CPU_DEFINE_TEST_STUB();
 static int         paper;
 static int         use_rom = 1;
 static int         page_count;

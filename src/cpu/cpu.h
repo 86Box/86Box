@@ -21,6 +21,7 @@
 #ifndef EMU_CPU_TABLE_H
 #define EMU_CPU_TABLE_H
 
+#include <stddef.h>
 #include "cpu_table.h"
 
 #define CCR1_USE_SMI  (1 << 1)
@@ -391,7 +392,7 @@ typedef struct {
 
 COMPILE_TIME_ASSERT(sizeof(cpu_state_t) <= 128)
 
-#define cpu_state_offset(MEMBER) ((uint8_t) ((uintptr_t) &cpu_state.MEMBER - (uintptr_t) &cpu_state - 128))
+#define cpu_state_offset(MEMBER) ((uint8_t) ((intptr_t) offsetof(cpu_state_t, MEMBER) - 128))
 
 #define EAX                      cpu_state.regs[0].l
 #define AX                       cpu_state.regs[0].w
@@ -427,29 +428,16 @@ COMPILE_TIME_ASSERT(sizeof(cpu_state_t) <= 128)
 #define cpu_mod cpu_state.rm_data.rm_mod_reg.mod
 #define cpu_reg cpu_state.rm_data.rm_mod_reg.reg
 
-/* Global variables. */
-extern cpu_state_t cpu_state;
-
-extern int    cpu_isintel;
-extern int    cpu_iscyrix;
-extern int    cpu_16bitbus;
-extern int    cpu_64bitbus;
+/* Global CPU bus / machine clock variables (shared across CPUs). */
 extern int    cpu_pci_speed;
 extern int    cpu_multi;
 extern double cpu_dmulti;
 extern double fpu_multi;
 extern double cpu_busspeed;
-extern int    cpu_cyrix_alignment; /* Cyrix 5x86/6x86 only has data misalignment
-                                      penalties when crossing 8-byte boundaries. */
-extern int    cpu_cpurst_on_sr;    /* SiS 551x and 5571: Issue CPURST on soft reset. */
 
 /* 80C88 only: board-supplied stoppable-clock control. See cpu.c. */
-extern int  cpu_clock_gated;
 extern int (*cpu_clock_stop_query)(void);
 
-extern int is8086;
-extern int is80c88;
-extern int is186;
 #define RETF_STACK_TEST_NONE        0
 #define RETF_STACK_TEST_FRAME_FIRST 1 /* outer frame before the return CS is examined */
 #define RETF_STACK_TEST_CS_FIRST    2 /* outer frame after the return CS checks */
@@ -471,34 +459,6 @@ extern int is186;
 #define CALL_FAR_TEST_PMODE     1 /* protected mode only */
 #define CALL_FAR_TEST_ALL_MODES 2 /* protected, real and virtual 8086 mode */
 
-extern int is286;
-extern int is386;
-extern int is6117;
-extern int is386ex;
-extern int retf_checks_eip_limit;
-extern int retf_stack_test;
-extern int call_far_stack_test;
-extern int call_far_checks_eip_limit;
-extern int int_frame_fault_restores;
-extern int call_gate_fault_restores;
-extern int far_load_order;
-extern int task_busy_undo;
-extern int is486;
-extern int is586;
-extern int is_am486;
-extern int is_am486dxl;
-extern int is_pentium;
-extern int is_k5;
-extern int is_k6;
-extern int is_p6;
-extern int is_cxsmm;
-extern int is_cx6x86;
-extern int hascache;
-extern int isibm486;
-extern int is_mazovia;
-extern int is_nec;
-extern int israpidcad;
-extern int hasfpu;
 #define CPU_FEATURE_RDTSC   (1 << 0)
 #define CPU_FEATURE_MSR     (1 << 1)
 #define CPU_FEATURE_MMX     (1 << 2)
@@ -510,119 +470,26 @@ extern int hasfpu;
 #define CPU_FEATURE_3DNOWE  (1 << 8)
 #define CPU_FEATURE_PSE36   (1 << 9)
 
-extern uint32_t cpu_features;
-
-extern int smi_latched;
-extern int smm_in_hlt;
-extern int smi_block;
 /* cpu_halted, cpu_init, new_ne, x86_was_reset, cpu_flush_pending,
    cpu_force_interpreter, cpu_override_dynarec and cpu_dr_armed: the flags
    the loop tests between two blocks, kept together in cpu_events */
 #include <86box/cpu_events.h>
 
-/* The chipset's ACPI clock control (acpi.c).  cpu_stpclk: STPCLK#
-   held by a P_LVL2/P_LVL3 read (C2/C3), no instruction runs until a break
-   event (an interrupt request, NMI or SMI).  cpu_throttle_run: STPCLK#
-   modulated (THT_EN), the processor running cpu_throttle_run parts of every
-   cpu_throttle_period, 0 = not throttled; cpu_throttle_break: a break event
-   ends the throttling (the PIIX4 before the PIIX4E).  cpu_stpclk and
-   cpu_throttle_run live in cpu_events. */
-extern int cpu_throttle_period;
-extern int cpu_throttle_break;
 extern int cpu_is_p5(void);
 extern int cpu_init_keeps_state(void);
 extern int cpu_soft_reset_keeps_fpu(void);
 
-extern uint16_t cpu_cur_status;
-
-/* The NOTWIDEDS/NOTWIDESS bit of a segment just loaded, set wherever its
-   NOTFLAT bit is: status with that bit updated */
-__attribute__((always_inline)) static inline uint16_t
-cpu_wide_status(const x86seg *s, uint16_t status)
-{
-    if (s == &cpu_state.seg_ds) {
-        /*A base of 0xffffffff is the null selector's mark, faulted on
-          every access (SEG_CHECK_READ/WRITE) whatever the descriptor*/
-        if ((s->limit_high == 0xffffffff) && ((s->access & 0x0a) == 0x02) && (s->base != 0xffffffff))
-            status &= ~CPU_STATUS_NOTWIDEDS;
-        else
-            status |= CPU_STATUS_NOTWIDEDS;
-    } else if (s == &cpu_state.seg_ss) {
-        if (s->limit_high == 0xffffffff)
-            status &= ~CPU_STATUS_NOTWIDESS;
-        else
-            status |= CPU_STATUS_NOTWIDESS;
-    }
-    return status;
-}
-
-static inline void
-cpu_set_wide_status(const x86seg *s)
-{
-    cpu_cur_status = cpu_wide_status(s, cpu_cur_status);
-}
-
-/* A segment's limits were just written: other than 0..0xffff, NOT64K is
-   set. Any descriptor may be passed; one that is not a segment register
-   only sets the bit when it needn't */
-__attribute__((always_inline)) static inline uint16_t
-cpu_64k_status(const x86seg *s, uint16_t status)
-{
-    if (s->limit_low || (s->limit_high != 0xffff))
-        status |= CPU_STATUS_NOT64K;
-    return status;
-}
-
-static inline void
-cpu_mark_64k_status(const x86seg *s)
-{
-    cpu_cur_status = cpu_64k_status(s, cpu_cur_status);
-}
-
-/* NOT64K from the six segment registers themselves */
-static inline void
-cpu_update_64k_status(void)
-{
-    if (cpu_state.seg_cs.limit_low || (cpu_state.seg_cs.limit_high != 0xffff) || cpu_state.seg_ds.limit_low || (cpu_state.seg_ds.limit_high != 0xffff) || cpu_state.seg_es.limit_low || (cpu_state.seg_es.limit_high != 0xffff) || cpu_state.seg_ss.limit_low || (cpu_state.seg_ss.limit_high != 0xffff) || cpu_state.seg_fs.limit_low || (cpu_state.seg_fs.limit_high != 0xffff) || cpu_state.seg_gs.limit_low || (cpu_state.seg_gs.limit_high != 0xffff))
-        cpu_cur_status |= CPU_STATUS_NOT64K;
-    else
-        cpu_cur_status &= ~CPU_STATUS_NOT64K;
-}
-
-/* The V86 status bit from EFLAGS.VM, after a write of VM */
-static inline void
-cpu_set_v86_status(void)
-{
-    cpu_cur_status = (cpu_cur_status & ~CPU_STATUS_V86) | ((cpu_state.eflags & VM_FLAG) ? CPU_STATUS_V86 : 0);
-}
-
-extern uint64_t cpu_CR4_mask;
-extern uint64_t cpu_CR4_ignore;
-extern uint64_t tsc;
+extern uint64_t     tsc;
 extern unsigned int cpu_bus_timestamp_users;
 extern uint64_t     cpu_bus_timestamp(void);
-extern msr_t    msr;
-extern uint8_t  opcode;
-extern int      cpl_override;
-extern int      cpl_override_wp_exempt;
-extern int      CPUID;
-extern uint64_t xt_cpu_multi;
-extern int      isa_cycles;
-extern int      cpu_inited;
-extern uint32_t oldds;
-extern uint32_t oldss;
-extern uint32_t olddslimit;
-extern uint32_t oldsslimit;
-extern uint32_t olddslimitw;
-extern uint32_t oldsslimitw;
-extern uint32_t pccache;
-extern uint8_t *pccache2;
+extern uint64_t     xt_cpu_multi;
+extern int          isa_cycles;
+extern int          cpu_inited;
 
 extern double   bus_timing;
 extern double   isa_timing;
 extern double   pci_timing;
 extern double   agp_timing;
-extern uint16_t temp_seg_data[4];
 extern uint16_t cs_msr;
 extern uint32_t esp_msr;
 extern uint32_t eip_msr;
@@ -631,52 +498,7 @@ extern uint32_t eip_msr;
 extern uint64_t amd_efer;
 extern uint64_t star;
 
-#define cr0                  cpu_state.CR0.l
-#define msw                  cpu_state.CR0.w
-extern uint32_t cr2;
-extern uint32_t cr3;
-extern uint32_t cr4;
-extern uint32_t dr[8];
-extern uint32_t _tr[8];
-
-/* cpu_debug_regs_486 and an enabled breakpoint in DR7: the per-access checks
-   are made only while cpu_dr_armed (cpu_events) is set, an execution or data
-   breakpoint, or cpu_dr_io_armed, an I/O breakpoint. */
-extern int  cpu_dr_io_armed;
 extern void cpu_dr7_update(void);
-
-/* For the Cyrix 6x86(MX) */
-extern uint8_t ccr0;
-extern uint8_t ccr1;
-extern uint8_t ccr2;
-extern uint8_t ccr3;
-extern uint8_t ccr4;
-extern uint8_t ccr5;
-extern uint8_t ccr6;
-extern uint8_t ccr7;
-extern uint8_t cxpmr;
-
-/*Segments -
-  _cs,_ds,_es,_ss are the segment structures
-  CS,DS,ES,SS is the 16-bit data
-  cs,ds,es,ss are defines to the bases*/
-extern x86seg gdt;
-extern x86seg ldt;
-extern x86seg idt;
-extern x86seg tr;
-extern x86seg _oldds;
-#define CS            cpu_state.seg_cs.seg
-#define DS            cpu_state.seg_ds.seg
-#define ES            cpu_state.seg_es.seg
-#define SS            cpu_state.seg_ss.seg
-#define FS            cpu_state.seg_fs.seg
-#define GS            cpu_state.seg_gs.seg
-#define cs            cpu_state.seg_cs.base
-#define ds            cpu_state.seg_ds.base
-#define es            cpu_state.seg_es.base
-#define ss            cpu_state.seg_ss.base
-#define fs_seg        cpu_state.seg_fs.base
-#define gs            cpu_state.seg_gs.base
 
 #define ISA_CYCLES(x) (x * isa_cycles)
 
@@ -695,58 +517,11 @@ extern int io_waitstates;
 extern int reg_op_waitstates;
 extern int cpu_dram_line_fill;
 extern void cpu_set_dram_burst(int clocks);
-extern int cpu_old_paging;
-extern int cpu_cache_int_enabled;
-extern int cpu_cache_ext_enabled;
 extern int cpu_isa_speed;
 extern int cpu_pci_speed;
 extern int cpu_agp_speed;
 
-extern int timing_rr;
-extern int timing_mr;
-extern int timing_mrl;
-extern int timing_rm;
-extern int timing_rml;
-extern int timing_mm;
-extern int timing_mml;
-extern int timing_bt;
-extern int timing_bnt;
-extern int timing_int;
-extern int timing_int_rm;
-extern int timing_int_v86;
-extern int timing_int_pm;
-extern int timing_int_pm_outer;
-extern int timing_iret_rm;
-extern int timing_iret_v86;
-extern int timing_iret_pm;
-extern int timing_iret_pm_outer;
-extern int timing_call_rm;
-extern int timing_call_pm;
-extern int timing_call_pm_gate;
-extern int timing_call_pm_gate_inner;
-extern int timing_retf_rm;
-extern int timing_retf_pm;
-extern int timing_retf_pm_outer;
-extern int timing_jmp_rm;
-extern int timing_jmp_pm;
-extern int timing_jmp_pm_gate;
-extern int timing_misaligned;
-extern int timing_misaligned_x87_state;
-
-extern int      in_sys;
-extern int      unmask_a20_in_smm;
-extern int      cycles_main;
-extern uint32_t old_rammask;
-
 extern int pic_pending;
-extern int is_vpc;
-extern int soft_reset_mask;
-extern int alt_access;
-extern int cpu_end_block_after_ins;
-
-extern uint16_t cpu_fast_off_count;
-extern uint16_t cpu_fast_off_val;
-extern uint32_t cpu_fast_off_flags;
 
 /* Functions. */
 extern int cpu_has_feature(int feature);
@@ -852,7 +627,6 @@ extern void softresetx86_from(int src);
 extern void x86_reset_deferred(void);
 extern void hardresetx86(void);
 extern void x86_int(int num);
-extern int  x86_int_external;
 extern void x86_int_sw(int num);
 extern int  x86_int_sw_rm(int num);
 
@@ -862,7 +636,6 @@ extern void x87_dumpregs(void);
 extern void x87_reset(void);
 #endif
 
-extern int  cpu_effective;
 extern int  cpu_alt_reset;
 extern void cpu_dynamic_switch(int new_cpu);
 
@@ -917,29 +690,17 @@ typedef struct {
    afresh, and its readers take the low 11 bits. */
 #define X87_OP_NOT_EXECUTED 0x80000000
 
-extern uint32_t addr64;
-extern uint32_t addr64_2;
-extern uint32_t addr64a[8];
-extern uint32_t addr64a_2[8];
-
-extern int soft_reset_pci;
-
 /* The sources of a soft reset, for a board whose reset logic also resets
    the 387 on them (soft_reset_387, set by its chipset) */
 #define SOFT_RESET_KBC      0x01 /* the 8042's reset pulse */
 #define SOFT_RESET_SHUTDOWN 0x02 /* a shutdown (triple fault) */
 #define SOFT_RESET_PORT92   0x04 /* port 92h's fast reset */
-extern int soft_reset_387;
 
-extern int reset_on_hlt;
-extern int hlt_reset_pending;
 /* Called when HLT stops the CPU, for boards that act on the halt cycle. */
 extern void (*hlt_hook)(void *priv);
 extern void  *hlt_hook_priv;
 extern void (*soft_reset_hook)(void *priv);
 extern void  *soft_reset_hook_priv;
-
-extern cyrix_t cyrix;
 
 /* The MediaGX's processor core extensions: the GCR, VGACTL and VGAM
    configuration registers, the scratchpad RAM carved out of the L1 cache with
@@ -990,29 +751,385 @@ typedef struct gxm_t {
     void   (*serial_packet)(uint8_t packet);
 } gxm_t;
 
-extern gxm_t gxm;
-extern int   is_gxm;
+#ifndef CALL_GATE_UNDO_T_DEFINED
+#define CALL_GATE_UNDO_T_DEFINED
+typedef struct call_gate_undo_t {
+    x86seg   stack_seg;
+    x86seg   code_seg;
+    uint32_t esp;
+    int      stack32;
+    uint32_t use32;
+    uint32_t status;
+    int      saved_oldcpl;
+    int      active;
+} call_gate_undo_t;
+#endif
+
+/* --- Per-CPU context (SMP & standalone coprocessors) --- */
+#include "cpu_context.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+extern x86_cpu_t  cpu_bsp;
+extern x86_cpu_t *cpu_cur;
+extern uintptr_t  cpu_cur_rbp;
+extern x86_cpu_t *cpu_instances[CPU_MAX_CPUS];
+extern int        cpu_count;
+#ifdef __cplusplus
+}
+#endif
+
+/* Helper for standalone unit tests that do not link cpu.c. */
+#define CPU_DEFINE_TEST_STUB()                                 \
+    x86_cpu_t           cpu_bsp;                               \
+    x86_cpu_t          *cpu_cur        = &cpu_bsp;             \
+    cpu_events_t       *cpu_events_cur = &cpu_bsp._events;     \
+    uintptr_t           cpu_cur_rbp    = (uintptr_t) &cpu_bsp + 128; \
+    x86_cpu_t          *cpu_instances[CPU_MAX_CPUS] = { &cpu_bsp }; \
+    int                 cpu_count      = 1;                    \
+    cpu_irq_notify_fn_t cpu_irq_notify_all_fn = 0
+
+#define CPU_DEFINE_TEST_STUB_INIT(...)                         \
+    x86_cpu_t           cpu_bsp = { __VA_ARGS__ };             \
+    x86_cpu_t          *cpu_cur        = &cpu_bsp;             \
+    cpu_events_t       *cpu_events_cur = &cpu_bsp._events;     \
+    uintptr_t           cpu_cur_rbp    = (uintptr_t) &cpu_bsp + 128; \
+    x86_cpu_t          *cpu_instances[CPU_MAX_CPUS] = { &cpu_bsp }; \
+    int                 cpu_count      = 1;                    \
+    cpu_irq_notify_fn_t cpu_irq_notify_all_fn = 0
+
+/* Core state macros */
+#define cpu_state (cpu_cur->_state)
+#define fpu_state (cpu_cur->_fpu)
+
+/* Segment selector / base macros */
+#define CS     cpu_state.seg_cs.seg
+#define DS     cpu_state.seg_ds.seg
+#define ES     cpu_state.seg_es.seg
+#define SS     cpu_state.seg_ss.seg
+#define FS     cpu_state.seg_fs.seg
+#define GS     cpu_state.seg_gs.seg
+#define cs     cpu_state.seg_cs.base
+#define ds     cpu_state.seg_ds.base
+#define es     cpu_state.seg_es.base
+#define ss     cpu_state.seg_ss.base
+#define fs_seg cpu_state.seg_fs.base
+#define gs     cpu_state.seg_gs.base
+
+#define cr0    cpu_state.CR0.l
+#define msw    cpu_state.CR0.w
+
+/* Non-colliding compatibility macros mapping legacy globals to cpu_cur->... */
+#define cpu_cur_status             (cpu_cur->_cur_status)
+#define cr2                        (cpu_cur->_cr2)
+#define cr3                        (cpu_cur->_cr3)
+#define cr4                        (cpu_cur->_cr4)
+#define _tr                        (cpu_cur->_tr_regs)
+#define gdt                        (cpu_cur->_gdt)
+#define ldt                        (cpu_cur->_ldt)
+#define idt                        (cpu_cur->_idt)
+#define _oldds                     (cpu_cur->_oldds_seg)
+#define cpu_use32                  (cpu_cur->_use32)
+#define oldcs                      (cpu_cur->_oldcs)
+#define oldcpl                     (cpu_cur->_oldcpl)
+#define nmi_enable                 (cpu_cur->_nmi_enable)
+#define cpl_override               (cpu_cur->_cpl_override)
+#define cpl_override_wp_exempt     (cpu_cur->_cpl_override_wp_exempt)
+#define abrt_error                 (cpu_cur->_abrt_error)
+#define optype                     (cpu_cur->_optype)
+#define inttype                    (cpu_cur->_inttype)
+#define cpu_oddeven                (cpu_cur->_oddeven)
+#define timetolive                 (cpu_cur->_timetolive)
+#define cpu_tempc                  (cpu_cur->_tempc)
+#define alt_access                 (cpu_cur->_alt_access)
+#define in_lock                    (cpu_cur->_in_lock)
+#define rf_flag_no_clear           (cpu_cur->_rf_flag_no_clear)
+#define prefetch_prefixes          (cpu_cur->_prefetch_prefixes)
+#define inrecomp                   (cpu_cur->_inrecomp)
+#define cpu_block_end              (cpu_cur->_block_end)
+#define cpu_end_block_after_ins    (cpu_cur->_end_block_after_ins)
+#define cycles_main                (cpu_cur->_cycles_main)
+#define codegen_flat_ss            (cpu_cur->_codegen_flat_ss)
+#define codegen_flat_ds            (cpu_cur->_codegen_flat_ds)
+#define codegen_wide_ss            (cpu_cur->_codegen_wide_ss)
+#define codegen_wide_ds            (cpu_cur->_codegen_wide_ds)
+#define codegen_flat_es            (cpu_cur->_codegen_flat_es)
+#define cpu_debug_regs_486         (cpu_cur->_debug_regs_486)
+#define cpu_dr_io_armed            (cpu_cur->_dr_io_armed)
+#define cpu_cyrix_alignment        (cpu_cur->_cpu_cyrix_alignment)
+#define cpu_cpurst_on_sr           (cpu_cur->_cpu_cpurst_on_sr)
+#define cpu_isintel                (cpu_cur->_cpu_isintel)
+#define cpu_iscyrix                (cpu_cur->_cpu_iscyrix)
+#define cpu_16bitbus               (cpu_cur->_cpu_16bitbus)
+#define cpu_64bitbus               (cpu_cur->_cpu_64bitbus)
+#define is8086                     (cpu_cur->_is8086)
+#define is80c88                    (cpu_cur->_is80c88)
+#define is186                      (cpu_cur->_is186)
+#define is286                      (cpu_cur->_is286)
+#define is386                      (cpu_cur->_is386)
+#define is486                      (cpu_cur->_is486)
+#define is586                      (cpu_cur->_is586)
+#define is6117                     (cpu_cur->_is6117)
+#define is386ex                    (cpu_cur->_is386ex)
+#define is_am486                   (cpu_cur->_is_am486)
+#define is_am486dxl                (cpu_cur->_is_am486dxl)
+#define is_pentium                 (cpu_cur->_is_pentium)
+#define is_k5                      (cpu_cur->_is_k5)
+#define is_k6                      (cpu_cur->_is_k6)
+#define is_p6                      (cpu_cur->_is_p6)
+#define is_cxsmm                   (cpu_cur->_is_cxsmm)
+#define is_cx6x86                  (cpu_cur->_is_cx6x86)
+#define is_gxm                     (cpu_cur->_is_gxm)
+#define isibm486                   (cpu_cur->_isibm486)
+#define is_mazovia                 (cpu_cur->_is_mazovia)
+#define cpu_is_nec                 (cpu_cur->_is_nec)
+#define israpidcad                 (cpu_cur->_israpidcad)
+#define is_vpc                     (cpu_cur->_is_vpc)
+#define hascache                   (cpu_cur->_hascache)
+#define hasfpu                     (cpu_cur->_hasfpu)
+#define cpu_features               (cpu_cur->_features)
+#define cpu_CR4_mask               (cpu_cur->_CR4_mask)
+#define cpu_CR4_ignore             (cpu_cur->_CR4_ignore)
+#define cpu_f                      (cpu_cur->_cpu_f)
+#define cpu_s                      (cpu_cur->_cpu_s)
+#define cpu_effective              (cpu_cur->_cpu_effective)
+#define CPUID                      (cpu_cur->_CPUID)
+#define cpu_exec                   (cpu_cur->_exec)
+#define cpu_use_exec               (cpu_cur->_cpu_use_exec)
+#define cpu_old_paging             (cpu_cur->_cpu_old_paging)
+#define cpu_cache_int_enabled      (cpu_cur->_cpu_cache_int_enabled)
+#define cpu_cache_ext_enabled      (cpu_cur->_cpu_cache_ext_enabled)
+#define retf_checks_eip_limit      (cpu_cur->_retf_checks_eip_limit)
+#define retf_stack_test            (cpu_cur->_retf_stack_test)
+#define call_far_stack_test        (cpu_cur->_call_far_stack_test)
+#define call_far_checks_eip_limit  (cpu_cur->_call_far_checks_eip_limit)
+#define int_frame_fault_restores   (cpu_cur->_int_frame_fault_restores)
+#define call_gate_fault_restores   (cpu_cur->_call_gate_fault_restores)
+#define far_load_order             (cpu_cur->_far_load_order)
+#define task_busy_undo             (cpu_cur->_task_busy_undo)
+#define cpu_in_sys                 (cpu_cur->_smm._in_sys)
+#define unmask_a20_in_smm          (cpu_cur->_smm._unmask_a20_in_smm)
+#define old_rammask                (cpu_cur->_smm._old_rammask)
+#define smi_latched                (cpu_cur->_smm._smi_latched)
+#define smm_in_hlt                 (cpu_cur->_smm._smm_in_hlt)
+#define smi_block                  (cpu_cur->_smm._smi_block)
+#define cpu_io_port                (cpu_cur->_smm._io_port)
+#define cpu_io_val                 (cpu_cur->_smm._io_val)
+#define cpu_io_size                (cpu_cur->_smm._io_size)
+#define cpu_io_write               (cpu_cur->_smm._io_write)
+#define cpu_io_cycle               (cpu_cur->_smm._io_cycle)
+#define cpu_io_cycle_smi           (cpu_cur->_smm._io_cycle_smi)
+#define soft_reset_mask            (cpu_cur->_ctrl._soft_reset_mask)
+#define soft_reset_pci             (cpu_cur->_ctrl._soft_reset_pci)
+#define soft_reset_387             (cpu_cur->_ctrl._soft_reset_387)
+#define reset_on_hlt               (cpu_cur->_ctrl._reset_on_hlt)
+#define hlt_reset_pending          (cpu_cur->_ctrl._hlt_reset_pending)
+#define cpu_throttle_period        (cpu_cur->_ctrl.throttle_period)
+#define cpu_throttle_break         (cpu_cur->_ctrl.throttle_break)
+#define cpu_clock_gated            (cpu_cur->_ctrl.clock_gated)
+#define cpu_fast_off_count         (cpu_cur->_ctrl.fast_off_count)
+#define cpu_fast_off_val           (cpu_cur->_ctrl.fast_off_val)
+#define cpu_fast_off_flags         (cpu_cur->_ctrl.fast_off_flags)
+#define ccr0                       (cpu_cur->_cyrix_ctx._ccr0)
+#define ccr1                       (cpu_cur->_cyrix_ctx._ccr1)
+#define ccr2                       (cpu_cur->_cyrix_ctx._ccr2)
+#define ccr3                       (cpu_cur->_cyrix_ctx._ccr3)
+#define ccr4                       (cpu_cur->_cyrix_ctx._ccr4)
+#define ccr5                       (cpu_cur->_cyrix_ctx._ccr5)
+#define ccr6                       (cpu_cur->_cyrix_ctx._ccr6)
+#define ccr7                       (cpu_cur->_cyrix_ctx._ccr7)
+#define cxpmr                      (cpu_cur->_cyrix_ctx._cxpmr)
+#define cyrix                      (cpu_cur->_cyrix_ctx.state)
+#define gxm                        (cpu_cur->_cyrix_ctx._gxm)
+#define fpu_ignne                  (cpu_cur->_fpu_ignne)
+#define fpu_ferr                   (cpu_cur->_fpu_ferr)
+#define fpu_ferr_timing            (cpu_cur->_fpu_ferr_timing)
+#define fpu_irq                    (cpu_cur->_fpu_irq)
+#define fpu_cycles                 (cpu_cur->_fpu_cycles)
+#define x87_pc_off                 (cpu_cur->_x87.pc_off)
+#define x87_op_off                 (cpu_cur->_x87.op_off)
+#define x87_pc_seg                 (cpu_cur->_x87.pc_seg)
+#define x87_op_seg                 (cpu_cur->_x87.op_seg)
+#define x87_sf_written             (cpu_cur->_x87.sf_written)
+#define MMP                        (cpu_cur->_x87.mmp)
+#define MMEP                       (cpu_cur->_x87.mmep)
+#define cpu_dhlt_events            (cpu_cur->_x808x.dhlt_events)
+#define cpu_dhlt_last_event        (cpu_cur->_x808x.dhlt_last_event)
+#define use_custom_nmi_vector      (cpu_cur->_x808x._use_custom_nmi_vector)
+#define custom_nmi_vector          (cpu_cur->_x808x._custom_nmi_vector)
+#define pfq_pos                    (cpu_cur->_x808x._pfq_pos)
+#define cpu_last_addr              (cpu_cur->_x808x._last_addr)
+#define cpu_rmdat                  (cpu_cur->_rmdat)
+#define easeg                      (cpu_cur->_easeg)
+#define oxpc                       (cpu_cur->_oxpc)
+#define opcode2                    (cpu_cur->_opcode2)
+#define rep_op                     (cpu_cur->_rep_op)
+#define is_smint                   (cpu_cur->_is_smint)
+#define do_translate               (cpu_cur->_do_translate)
+#define do_translate2              (cpu_cur->_do_translate2)
+#define oldds                      (cpu_cur->_oldds)
+#define oldss                      (cpu_cur->_oldss)
+#define olddslimit                 (cpu_cur->_olddslimit)
+#define oldsslimit                 (cpu_cur->_oldsslimit)
+#define olddslimitw                (cpu_cur->_olddslimitw)
+#define oldsslimitw                (cpu_cur->_oldsslimitw)
+#define temp_seg_data              (cpu_cur->_temp_seg_data)
+#define backupregs                 (cpu_cur->_backupregs)
+#define eal_r                      (cpu_cur->_eal_r)
+#define eal_w                      (cpu_cur->_eal_w)
+#define cpu_addr64                 (cpu_cur->_addr64)
+#define cpu_addr64_2               (cpu_cur->_addr64_2)
+#define cpu_addr64a                (cpu_cur->_addr64a)
+#define cpu_addr64a_2              (cpu_cur->_addr64a_2)
+#define mod1add                    (cpu_cur->_mod1add)
+#define mod1seg                    (cpu_cur->_mod1seg)
+#define cgate16                    (cpu_cur->_cgate16)
+#define cgate32                    (cpu_cur->_cgate32)
+#define cgate_task                 (cpu_cur->_cgate_task)
+#define intgatesize                (cpu_cur->_intgatesize)
+#define call_gate_undo             (cpu_cur->_call_gate_undo)
+#define call_far_a_pending         (cpu_cur->_call_far_a_pending)
+#define call_far_a_addr            (cpu_cur->_call_far_a_addr)
+#define call_far_a_word            (cpu_cur->_call_far_a_word)
+#define x86_int_external           (cpu_cur->_x86_int_external)
+#define seg_load_cache             (cpu_cur->_seg_load_cache)
+#define cs_load_cache              (cpu_cur->_cs_load_cache)
+#define timing_rr                  (cpu_cur->_timing_rr)
+#define timing_mr                  (cpu_cur->_timing_mr)
+#define timing_mrl                 (cpu_cur->_timing_mrl)
+#define timing_rm                  (cpu_cur->_timing_rm)
+#define timing_rml                 (cpu_cur->_timing_rml)
+#define timing_mm                  (cpu_cur->_timing_mm)
+#define timing_mml                 (cpu_cur->_timing_mml)
+#define timing_bt                  (cpu_cur->_timing_bt)
+#define timing_bnt                 (cpu_cur->_timing_bnt)
+#define timing_int                 (cpu_cur->_timing_int)
+#define timing_int_rm              (cpu_cur->_timing_int_rm)
+#define timing_int_v86             (cpu_cur->_timing_int_v86)
+#define timing_int_pm              (cpu_cur->_timing_int_pm)
+#define timing_int_pm_outer        (cpu_cur->_timing_int_pm_outer)
+#define timing_iret_rm             (cpu_cur->_timing_iret_rm)
+#define timing_iret_v86            (cpu_cur->_timing_iret_v86)
+#define timing_iret_pm             (cpu_cur->_timing_iret_pm)
+#define timing_iret_pm_outer       (cpu_cur->_timing_iret_pm_outer)
+#define timing_call_rm             (cpu_cur->_timing_call_rm)
+#define timing_call_pm             (cpu_cur->_timing_call_pm)
+#define timing_call_pm_gate        (cpu_cur->_timing_call_pm_gate)
+#define timing_call_pm_gate_inner  (cpu_cur->_timing_call_pm_gate_inner)
+#define timing_retf_rm             (cpu_cur->_timing_retf_rm)
+#define timing_retf_pm             (cpu_cur->_timing_retf_pm)
+#define timing_retf_pm_outer       (cpu_cur->_timing_retf_pm_outer)
+#define timing_jmp_rm              (cpu_cur->_timing_jmp_rm)
+#define timing_jmp_pm              (cpu_cur->_timing_jmp_pm)
+#define timing_jmp_pm_gate         (cpu_cur->_timing_jmp_pm_gate)
+#define timing_misaligned          (cpu_cur->_timing_misaligned)
+#define timing_misaligned_x87_state (cpu_cur->_timing_misaligned_x87_state)
+
+/* Explicitly prefixed names for the 6 identifiers that collide with struct
+   members in device/chipset/debugger/video code. */
+#define cpu_tr      (cpu_cur->_seg_tr)
+#define cpu_dr      (cpu_cur->_dr)
+#define cpu_msr     (cpu_cur->_msr)
+#define cpu_opcode  (cpu_cur->_opcode)
+#define cpu_stack32 (cpu_cur->_stack32)
+#define cpu_trap    (cpu_cur->_trap)
+
+/* The NOTWIDEDS/NOTWIDESS bit of a segment just loaded, set wherever its
+   NOTFLAT bit is: status with that bit updated */
+__attribute__((always_inline)) static inline uint16_t
+cpu_wide_status(const x86seg *s, uint16_t status)
+{
+    if (s == &cpu_state.seg_ds) {
+        /*A base of 0xffffffff is the null selector's mark, faulted on
+          every access (SEG_CHECK_READ/WRITE) whatever the descriptor*/
+        if ((s->limit_high == 0xffffffff) && ((s->access & 0x0a) == 0x02) && (s->base != 0xffffffff))
+            status &= ~CPU_STATUS_NOTWIDEDS;
+        else
+            status |= CPU_STATUS_NOTWIDEDS;
+    } else if (s == &cpu_state.seg_ss) {
+        if (s->limit_high == 0xffffffff)
+            status &= ~CPU_STATUS_NOTWIDESS;
+        else
+            status |= CPU_STATUS_NOTWIDESS;
+    }
+    return status;
+}
+
+static inline void
+cpu_set_wide_status(const x86seg *s)
+{
+    cpu_cur_status = cpu_wide_status(s, cpu_cur_status);
+}
+
+/* A segment's limits were just written: other than 0..0xffff, NOT64K is
+   set. Any descriptor may be passed; one that is not a segment register
+   only sets the bit when it needn't */
+__attribute__((always_inline)) static inline uint16_t
+cpu_64k_status(const x86seg *s, uint16_t status)
+{
+    if (s->limit_low || (s->limit_high != 0xffff))
+        status |= CPU_STATUS_NOT64K;
+    return status;
+}
+
+static inline void
+cpu_mark_64k_status(const x86seg *s)
+{
+    cpu_cur_status = cpu_64k_status(s, cpu_cur_status);
+}
+
+/* NOT64K from the six segment registers themselves */
+static inline void
+cpu_update_64k_status(void)
+{
+    if (cpu_state.seg_cs.limit_low || (cpu_state.seg_cs.limit_high != 0xffff) || cpu_state.seg_ds.limit_low || (cpu_state.seg_ds.limit_high != 0xffff) || cpu_state.seg_es.limit_low || (cpu_state.seg_es.limit_high != 0xffff) || cpu_state.seg_ss.limit_low || (cpu_state.seg_ss.limit_high != 0xffff) || cpu_state.seg_fs.limit_low || (cpu_state.seg_fs.limit_high != 0xffff) || cpu_state.seg_gs.limit_low || (cpu_state.seg_gs.limit_high != 0xffff))
+        cpu_cur_status |= CPU_STATUS_NOT64K;
+    else
+        cpu_cur_status &= ~CPU_STATUS_NOT64K;
+}
+
+/* The V86 status bit from EFLAGS.VM, after a write of VM */
+static inline void
+cpu_set_v86_status(void)
+{
+    cpu_cur_status = (cpu_cur_status & ~CPU_STATUS_V86) | ((cpu_state.eflags & VM_FLAG) ? CPU_STATUS_V86 : 0);
+}
+
+/* SMP context management APIs */
+extern x86_cpu_t *cpu_get_current(void);
+extern x86_cpu_t *cpu_get_instance(int index);
+extern int        cpu_get_count(void);
+extern void       cpu_switch(x86_cpu_t *target);
+extern x86_cpu_t *cpu_ap_create(int ap_index, uint8_t lapic_id);
+extern void       cpu_ap_reset(x86_cpu_t *ap, int hard);
+extern void       cpu_ap_destroy_all(void);
+extern void       cpu_notify_irq(uint8_t lapic_index);
+extern void       cpu_notify_irq_all(void);
+extern void       cpu_lapic_register_context(x86_cpu_t *cpu, uint8_t lapic_index);
+extern void       x86_init_mod1_tables(x86_cpu_t *cpu);
+extern void       mmx_init_cpu(x86_cpu_t *cpu);
+
+/* Standalone 808x / 80186 coprocessor API (e.g., DECtalk PC) */
+extern x86_cpu_t *x86_808x_create(const x86_808x_config_t *cfg, const cpu_bus_t *bus);
+extern void       x86_808x_destroy(x86_cpu_t *cpu);
+extern void       x86_808x_reset(x86_cpu_t *cpu, int hard);
+extern void       x86_808x_exec(x86_cpu_t *cpu, int32_t cycs);
+extern void       x86_808x_exec_instruction(x86_cpu_t *cpu);
+extern void       x86_808x_nmi(x86_cpu_t *cpu);
+extern void       x86_808x_set_ip(x86_cpu_t *cpu, uint16_t new_ip);
+extern uint16_t   x86_808x_get_ip(const x86_cpu_t *cpu);
+extern void       x86_808x_interrupt(x86_cpu_t *cpu, uint16_t addr);
+extern void       x86_808x_attach_i8018x_pcb(x86_cpu_t *cpu, struct i8018x_pcb_t *pcb);
+
+/* Cache-as-RAM per-CPU cleanup */
+extern void       cpu_car_close(x86_cpu_t *cpu);
 
 extern void cpu_gxm_reset(void);
 extern void cpu_gxm_smi_io(uint16_t port, int size, int write, uint32_t val);
 extern void cpu_gxm_smi_mem(uint32_t addr, int size, uint32_t val);
 extern void cpu_gxm_smi_pin_check(int was_enabled);
 extern int  cyrix_smi_enabled(void);
-
-extern int prefetch_prefixes;
-extern int cpu_use_exec;
-
-extern uint8_t  use_custom_nmi_vector;
-extern uint32_t custom_nmi_vector;
-
-/* Bumped whenever an NMI is taken or an IRET completes, which is what the
-   80186 peripheral control block turns into its DMA halt bit. */
-extern uint32_t cpu_dhlt_events;
-extern uint8_t  cpu_dhlt_last_event;
-
-extern void (*cpu_exec)(int32_t cycs);
-extern uint8_t do_translate;
-extern uint8_t do_translate2;
 
 extern void SF_FPU_reset(void);
 
@@ -1202,13 +1319,6 @@ extern void cpu_nmi_raise_core(int apic);
    APIC bus. */
 #define NMI_TAKEABLE() (nmi && nmi_enable && (nmi_mask || (nmi & 2)))
 
-extern MMX_REG  *MMP[8];
-extern uint16_t *MMEP[8];
-
-extern int  cpu_block_end;
-
-extern int  inrecomp;
-
 extern void mmx_init(void);
 extern void prefetch_flush(void);
 
@@ -1222,8 +1332,6 @@ extern int lock_legal_80[8];
 extern int lock_legal_f6[8];
 extern int lock_legal_fe[8];
 
-extern int fpu_ignne;
-
 /* When an unmasked x87 exception asserts FERR# with CR0.NE clear */
 enum {
     FPU_FERR_DEFERRED = 0, /* at the next waiting instruction */
@@ -1231,43 +1339,50 @@ enum {
     FPU_FERR_486,          /* by the instruction and the exception, the 486's lists */
     FPU_FERR_P5            /* by the instruction and the exception, the Pentium's */
 };
-extern int fpu_ferr_timing;
-/* FERR#, up from an unmasked exception until a new one begins (x87.c) */
-extern int fpu_ferr;
 
 /* Where an 8087's or 80187's error output goes: a machine whose board wires
    it to a 8259 installs this, and NULL leaves it on the CPU's NMI input. */
 extern void (*fpu_int_line)(int level);
 extern void fpu_int_set(int level);
 
-extern int fpu_irq;
-
-extern int in_lock;
-
 extern int is_lock_legal(uint32_t fetchdat);
 
-extern void     (*prefetch_queue_set_pos)(int pos);
-extern void     (*prefetch_queue_set_ip)(uint16_t ip);
-extern void     (*prefetch_queue_set_prefetching)(int p);
-extern int      (*prefetch_queue_get_pos)(void);
-extern uint16_t (*prefetch_queue_get_ip)(void);
-extern int      (*prefetch_queue_get_prefetching)(void);
-extern int      (*prefetch_queue_get_size)(void);
+extern void     prefetch_queue_set_pos(int pos);
+extern void     prefetch_queue_set_ip(uint16_t ip);
+extern void     prefetch_queue_set_prefetching(int p);
+extern int      prefetch_queue_get_pos(void);
+extern uint16_t prefetch_queue_get_ip(void);
+extern int      prefetch_queue_get_prefetching(void);
+extern int      prefetch_queue_get_size(void);
 
-extern void    i808x_hook_prefetch_queue(void     (*pf_set_pos)(int pos),
-                                         void     (*pf_set_ip)(uint16_t ip),
-                                         void     (*pf_set_prefetching)(int p),
-                                         int      (*pf_get_pos)(void),
-                                         uint16_t (*pf_get_ip)(void),
-                                         int      (*pf_get_prefetching)(void),
-                                         int      (*pf_get_size)(void),
-                                         void     (*c_wait)(int c, int bus));
+extern void    i808x_hook_prefetch_queue_cpu(x86_cpu_t *cpu,
+                                             void     (*pf_set_pos)(x86_cpu_t *cpu, int pos),
+                                             void     (*pf_set_ip)(x86_cpu_t *cpu, uint16_t ip),
+                                             void     (*pf_set_prefetching)(x86_cpu_t *cpu, int p),
+                                             int      (*pf_get_pos)(x86_cpu_t *cpu),
+                                             uint16_t (*pf_get_ip)(x86_cpu_t *cpu),
+                                             int      (*pf_get_prefetching)(x86_cpu_t *cpu),
+                                             int      (*pf_get_size)(x86_cpu_t *cpu),
+                                             void     (*c_wait)(x86_cpu_t *cpu, int c, int bus));
 
 extern void    wait_cycs(int c, int bus);
+extern void    wait_cycs_cpu(x86_cpu_t *cpu, int c, int bus);
 
 #define prefetch_queue_set_suspended(s) prefetch_queue_set_prefetching(!s)
 #define prefetch_queue_get_suspended !prefetch_queue_get_prefetching
 
 extern void    fpu_postamble(void);
+
+/* Multi-instance 808x / 80186 API (for standalone coprocessors like DECtalk PC). */
+extern x86_cpu_t *x86_808x_create(const x86_808x_config_t *cfg, const cpu_bus_t *bus);
+extern void       x86_808x_destroy(x86_cpu_t *cpu);
+extern void       x86_808x_reset(x86_cpu_t *cpu, int hard);
+extern void       x86_808x_exec(x86_cpu_t *cpu, int32_t cycs);
+extern void       x86_808x_exec_instruction(x86_cpu_t *cpu);
+extern void       x86_808x_nmi(x86_cpu_t *cpu);
+extern void       x86_808x_set_ip(x86_cpu_t *cpu, uint16_t ip);
+extern uint16_t   x86_808x_get_ip(const x86_cpu_t *cpu);
+extern void       x86_808x_interrupt(x86_cpu_t *cpu, uint16_t addr);
+extern void       x86_808x_attach_i8018x_pcb(x86_cpu_t *cpu, struct i8018x_pcb_t *pcb);
 
 #endif /*EMU_CPU_TABLE_H*/

@@ -4,7 +4,7 @@
         uint8_t dst;                                                                                        \
         uint8_t src;                                                                                        \
         if (gettempc)                                                                                       \
-            tempc = CF_SET() ? 1 : 0;                                                                       \
+            cpu_tempc = CF_SET() ? 1 : 0;                                                                       \
         fetch_ea_16(fetchdat);                                                                              \
         if (cpu_mod == 3) {                                                                                 \
             dst = getr8(cpu_rm);                                                                            \
@@ -33,7 +33,7 @@
         uint8_t dst;                                                                                        \
         uint8_t src;                                                                                        \
         if (gettempc)                                                                                       \
-            tempc = CF_SET() ? 1 : 0;                                                                       \
+            cpu_tempc = CF_SET() ? 1 : 0;                                                                       \
         fetch_ea_32(fetchdat);                                                                              \
         if (cpu_mod == 3) {                                                                                 \
             dst = getr8(cpu_rm);                                                                            \
@@ -63,7 +63,7 @@
         uint16_t dst;                                                                                       \
         uint16_t src;                                                                                       \
         if (gettempc)                                                                                       \
-            tempc = CF_SET() ? 1 : 0;                                                                       \
+            cpu_tempc = CF_SET() ? 1 : 0;                                                                       \
         fetch_ea_16(fetchdat);                                                                              \
         if (cpu_mod == 3) {                                                                                 \
             dst = cpu_state.regs[cpu_rm].w;                                                                 \
@@ -92,7 +92,7 @@
         uint16_t dst;                                                                                       \
         uint16_t src;                                                                                       \
         if (gettempc)                                                                                       \
-            tempc = CF_SET() ? 1 : 0;                                                                       \
+            cpu_tempc = CF_SET() ? 1 : 0;                                                                       \
         fetch_ea_32(fetchdat);                                                                              \
         if (cpu_mod == 3) {                                                                                 \
             dst = cpu_state.regs[cpu_rm].w;                                                                 \
@@ -122,7 +122,7 @@
         uint32_t dst;                                                                                       \
         uint32_t src;                                                                                       \
         if (gettempc)                                                                                       \
-            tempc = CF_SET() ? 1 : 0;                                                                       \
+            cpu_tempc = CF_SET() ? 1 : 0;                                                                       \
         fetch_ea_16(fetchdat);                                                                              \
         if (cpu_mod == 3) {                                                                                 \
             dst = cpu_state.regs[cpu_rm].l;                                                                 \
@@ -151,7 +151,7 @@
         uint32_t dst;                                                                                       \
         uint32_t src;                                                                                       \
         if (gettempc)                                                                                       \
-            tempc = CF_SET() ? 1 : 0;                                                                       \
+            cpu_tempc = CF_SET() ? 1 : 0;                                                                       \
         fetch_ea_32(fetchdat);                                                                              \
         if (cpu_mod == 3) {                                                                                 \
             dst = cpu_state.regs[cpu_rm].l;                                                                 \
@@ -180,7 +180,7 @@
     {                                                                                                       \
         uint8_t dst, src;                                                                                   \
         if (gettempc)                                                                                       \
-            tempc = CF_SET() ? 1 : 0;                                                                       \
+            cpu_tempc = CF_SET() ? 1 : 0;                                                                       \
         fetch_ea_16(fetchdat);                                                                              \
         if (cpu_mod != 3)                                                                                   \
             SEG_CHECK_READ(cpu_state.ea_seg);                                                               \
@@ -198,7 +198,7 @@
     {                                                                                                       \
         uint8_t dst, src;                                                                                   \
         if (gettempc)                                                                                       \
-            tempc = CF_SET() ? 1 : 0;                                                                       \
+            cpu_tempc = CF_SET() ? 1 : 0;                                                                       \
         fetch_ea_32(fetchdat);                                                                              \
         if (cpu_mod != 3)                                                                                   \
             SEG_CHECK_READ(cpu_state.ea_seg);                                                               \
@@ -217,7 +217,7 @@
     {                                                                                                       \
         uint16_t dst, src;                                                                                  \
         if (gettempc)                                                                                       \
-            tempc = CF_SET() ? 1 : 0;                                                                       \
+            cpu_tempc = CF_SET() ? 1 : 0;                                                                       \
         fetch_ea_16(fetchdat);                                                                              \
         if (cpu_mod != 3)                                                                                   \
             SEG_CHECK_READ(cpu_state.ea_seg);                                                               \
@@ -235,7 +235,7 @@
     {                                                                                                       \
         uint16_t dst, src;                                                                                  \
         if (gettempc)                                                                                       \
-            tempc = CF_SET() ? 1 : 0;                                                                       \
+            cpu_tempc = CF_SET() ? 1 : 0;                                                                       \
         fetch_ea_32(fetchdat);                                                                              \
         if (cpu_mod != 3)                                                                                   \
             SEG_CHECK_READ(cpu_state.ea_seg);                                                               \
@@ -254,7 +254,7 @@
     {                                                                                                       \
         uint32_t dst, src;                                                                                  \
         if (gettempc)                                                                                       \
-            tempc = CF_SET() ? 1 : 0;                                                                       \
+            cpu_tempc = CF_SET() ? 1 : 0;                                                                       \
         fetch_ea_16(fetchdat);                                                                              \
         if (cpu_mod != 3)                                                                                   \
             SEG_CHECK_READ(cpu_state.ea_seg);                                                               \
@@ -272,7 +272,7 @@
     {                                                                                                       \
         uint32_t dst, src;                                                                                  \
         if (gettempc)                                                                                       \
-            tempc = CF_SET() ? 1 : 0;                                                                       \
+            cpu_tempc = CF_SET() ? 1 : 0;                                                                       \
         fetch_ea_32(fetchdat);                                                                              \
         if (cpu_mod != 3)                                                                                   \
             SEG_CHECK_READ(cpu_state.ea_seg);                                                               \
@@ -292,7 +292,7 @@
         uint8_t dst = AL;                                                                                   \
         uint8_t src = getbytef();                                                                           \
         if (gettempc)                                                                                       \
-            tempc = CF_SET() ? 1 : 0;                                                                       \
+            cpu_tempc = CF_SET() ? 1 : 0;                                                                       \
         setflags##8 flagops;                                                                                \
         AL = operation;                                                                                     \
         CLOCK_CYCLES(timing_rr);                                                                            \
@@ -305,7 +305,7 @@
         uint16_t dst = AX;                                                                                  \
         uint16_t src = getwordf();                                                                          \
         if (gettempc)                                                                                       \
-            tempc = CF_SET() ? 1 : 0;                                                                       \
+            cpu_tempc = CF_SET() ? 1 : 0;                                                                       \
         setflags##16 flagops;                                                                               \
         AX = operation;                                                                                     \
         CLOCK_CYCLES(timing_rr);                                                                            \
@@ -320,7 +320,7 @@
         if (cpu_state.abrt)                                                                                 \
             return 1;                                                                                       \
         if (gettempc)                                                                                       \
-            tempc = CF_SET() ? 1 : 0;                                                                       \
+            cpu_tempc = CF_SET() ? 1 : 0;                                                                       \
         setflags##32 flagops;                                                                               \
         EAX = operation;                                                                                    \
         CLOCK_CYCLES(timing_rr);                                                                            \
@@ -329,9 +329,9 @@
     }
 
 OP_ARITH(ADD, dst + src, setadd, (dst, src), 0)
-OP_ARITH(ADC, dst + src + tempc, setadc, (dst, src), 1)
+OP_ARITH(ADC, dst + src + cpu_tempc, setadc, (dst, src), 1)
 OP_ARITH(SUB, dst - src, setsub, (dst, src), 0)
-OP_ARITH(SBB, dst - (src + tempc), setsbc, (dst, src), 1)
+OP_ARITH(SBB, dst - (src + cpu_tempc), setsbc, (dst, src), 1)
 OP_ARITH(OR, dst | src, setznp, (dst | src), 0)
 OP_ARITH(AND, dst &src, setznp, (dst & src), 0)
 OP_ARITH(XOR, dst ^ src, setznp, (dst ^ src), 0)
@@ -779,16 +779,16 @@ opTEST_EAX(UNUSED(uint32_t fetchdat))
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mr); \
             break;                                                \
         case 0x10: /*ADC ea, #*/                                  \
-            tempc = CF_SET() ? 1 : 0;                             \
-            setea##ea_width(dst + src + tempc);                   \
+            cpu_tempc = CF_SET() ? 1 : 0;                             \
+            setea##ea_width(dst + src + cpu_tempc);                   \
             if (cpu_state.abrt)                                   \
                 return 1;                                         \
             setadc##flag_width(dst, src);                         \
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mr); \
             break;                                                \
         case 0x18: /*SBB ea, #*/                                  \
-            tempc = CF_SET() ? 1 : 0;                             \
-            setea##ea_width(dst - (src + tempc));                 \
+            cpu_tempc = CF_SET() ? 1 : 0;                             \
+            setea##ea_width(dst - (src + cpu_tempc));                 \
             if (cpu_state.abrt)                                   \
                 return 1;                                         \
             setsbc##flag_width(dst, src);                         \

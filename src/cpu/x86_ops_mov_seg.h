@@ -201,7 +201,7 @@ opMOV_seg_w_a16(uint32_t fetchdat)
                 codegen_mov_ss_pair_pc = cs + cpu_state.pc;
 #endif
             cpu_state.oldpc  = cpu_state.pc;
-            cpu_state.op32   = use32;
+            cpu_state.op32   = cpu_use32;
             cpu_state.ssegs  = 0;
             cpu_state.ea_seg = &cpu_state.seg_ds;
             fetchdat         = fastreadl(cs + cpu_state.pc);
@@ -265,7 +265,7 @@ opMOV_seg_w_a32(uint32_t fetchdat)
                 codegen_mov_ss_pair_pc = cs + cpu_state.pc;
 #endif
             cpu_state.oldpc  = cpu_state.pc;
-            cpu_state.op32   = use32;
+            cpu_state.op32   = cpu_use32;
             cpu_state.ssegs  = 0;
             cpu_state.ea_seg = &cpu_state.seg_ds;
             fetchdat         = fastreadl(cs + cpu_state.pc);

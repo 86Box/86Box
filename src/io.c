@@ -375,7 +375,6 @@ io_handler_interleaved(uint8_t set, uint16_t base, uint16_t size,
     io_handler_common(set, base, size, inb, inw, inl, outb, outw, outl, priv, 2);
 }
 
-extern int trap;
 /* Set trap for I/O address breakpoints. */
 static void
 io_debug_check_addr(uint16_t port)
@@ -386,9 +385,9 @@ io_debug_check_addr(uint16_t port)
         return; /* No I/O debug trap. */
 
     for (uint8_t i = 0; i < 4; i++) {
-        uint16_t dr_addr = dr[i] & 0xFFFF;
-        uint8_t  breakpoint_enabled = !!(dr[7] & (0x3 << (2 * i)));
-        int len_type_pair = ((dr[7] >> 16) & (0xF << (4 * i))) >> (4 * i);
+        uint16_t dr_addr = cpu_dr[i] & 0xFFFF;
+        uint8_t  breakpoint_enabled = !!(cpu_dr[7] & (0x3 << (2 * i)));
+        int len_type_pair = ((cpu_dr[7] >> 16) & (0xF << (4 * i))) >> (4 * i);
         if (!breakpoint_enabled)
             continue;
         if ((len_type_pair & 3) != 2)
@@ -398,26 +397,26 @@ io_debug_check_addr(uint16_t port)
             case 0x00:
                 if (dr_addr == port) {
                     set_trap = 1;
-                    dr[6] |= (1 << i);
+                    cpu_dr[6] |= (1 << i);
                 }
                 break;
             case 0x01:
                 if ((dr_addr & ~1) == port || ((dr_addr & ~1) + 1) == (port + 1)) {
                     set_trap = 1;
-                    dr[6] |= (1 << i);
+                    cpu_dr[6] |= (1 << i);
                 }
                 break;
             case 0x03:
                 dr_addr &= ~3;
                 if (port >= dr_addr && port < (dr_addr + 4)) {
                     set_trap = 1;
-                    dr[6] |= (1 << i);
+                    cpu_dr[6] |= (1 << i);
                 }
                 break;
         }
     }
     if (set_trap)
-        trap |= 4;
+        cpu_trap |= 4;
 }
 
 /* Not inlined, so that inb() saves no register on its short path. */
@@ -435,11 +434,11 @@ inb_slow(uint16_t port)
     int     delay;
 
     cpu_pc98_io_wait(port, 1);
-    io_port = port;
-    io_cycle = 1;
-    io_cycle_smi = 0;
-    io_size = 1;
-    io_write = 0;
+    cpu_io_port = port;
+    cpu_io_cycle = 1;
+    cpu_io_cycle_smi = 0;
+    cpu_io_size = 1;
+    cpu_io_write = 0;
 
     if (cpu_dr_io_armed)
         io_debug_check_addr(port);
@@ -496,7 +495,7 @@ inb_slow(uint16_t port)
         ret = 0xfe;
 #endif
 
-    io_cycle = 0;
+    cpu_io_cycle = 0;
     io_log("[%04X:%08X] (%i, %i, %04i) in b(%04X) = %02X\n", CS, cpu_state.pc, in_smm, found, qfound, port, ret);
 
     if ((port & 0xfff8) == 0x0200)
@@ -513,11 +512,11 @@ inb(uint16_t port)
     io_t   *p;
 #endif
 
-    io_port = port;
-    io_cycle = 1;
-    io_cycle_smi = 0;
-    io_size = 1;
-    io_write = 0;
+    cpu_io_port = port;
+    cpu_io_cycle = 1;
+    cpu_io_cycle_smi = 0;
+    cpu_io_size = 1;
+    cpu_io_write = 0;
 
 #ifndef ENABLE_IO_LOG
     /* One handler and nothing else to do for this read: no I/O breakpoint
@@ -531,7 +530,7 @@ inb(uint16_t port)
         p = io[port];
         if (p && p->fast_in && !p->next) {
             ret      = p->inb(port, p->priv);
-            io_cycle = 0;
+            cpu_io_cycle = 0;
             return ret;
         }
     }
@@ -551,12 +550,12 @@ outb(uint16_t port, uint8_t val)
 #endif
 
     cpu_pc98_io_wait(port, 1);
-    io_port = port;
-    io_cycle = 1;
-    io_cycle_smi = 0;
-    io_size = 1;
-    io_write = 1;
-    io_val  = val;
+    cpu_io_port = port;
+    cpu_io_cycle = 1;
+    cpu_io_cycle_smi = 0;
+    cpu_io_size = 1;
+    cpu_io_write = 1;
+    cpu_io_val  = val;
 
     if (cpu_dr_io_armed)
         io_debug_check_addr(port);
@@ -598,7 +597,7 @@ outb(uint16_t port, uint8_t val)
 #endif
     }
 
-    io_cycle = 0;
+    cpu_io_cycle = 0;
     io_log("[%04X:%08X] (%i, %i, %04i) outb(%04X, %02X)\n", CS, cpu_state.pc, in_smm, found, qfound, port, val);
 
     if ((port & 0xfff8) == 0x0200)
@@ -618,11 +617,11 @@ inw(uint16_t port)
     uint8_t  ret8[2];
 
     cpu_pc98_io_wait(port, 2);
-    io_port = port;
-    io_cycle = 1;
-    io_cycle_smi = 0;
-    io_size = 2;
-    io_write = 0;
+    cpu_io_port = port;
+    cpu_io_cycle = 1;
+    cpu_io_cycle_smi = 0;
+    cpu_io_size = 2;
+    cpu_io_write = 0;
 
     if (cpu_dr_io_armed)
         io_debug_check_addr(port);
@@ -696,7 +695,7 @@ inw(uint16_t port)
 #endif
     }
 
-    io_cycle = 0;
+    cpu_io_cycle = 0;
     io_log("[%04X:%08X] (%i, %i, %04i) in w(%04X) = %04X\n", CS, cpu_state.pc, in_smm, found, qfound, port, ret);
 
     if ((port & 0xfff8) == 0x0200)
@@ -716,12 +715,12 @@ outw(uint16_t port, uint16_t val)
 #endif
 
     cpu_pc98_io_wait(port, 2);
-    io_port = port;
-    io_cycle = 1;
-    io_cycle_smi = 0;
-    io_size = 2;
-    io_write = 1;
-    io_val  = val;
+    cpu_io_port = port;
+    cpu_io_cycle = 1;
+    cpu_io_cycle_smi = 0;
+    cpu_io_size = 2;
+    cpu_io_write = 1;
+    cpu_io_val  = val;
 
     if (cpu_dr_io_armed)
         io_debug_check_addr(port);
@@ -780,7 +779,7 @@ outw(uint16_t port, uint16_t val)
 #endif
     }
 
-    io_cycle = 0;
+    cpu_io_cycle = 0;
     io_log("[%04X:%08X] (%i, %i, %04i) outw(%04X, %04X)\n", CS, cpu_state.pc, in_smm, found, qfound, port, val);
 
     if ((port & 0xfff8) == 0x0200)
@@ -801,11 +800,11 @@ inl(uint16_t port)
 #endif
 
     cpu_pc98_io_wait(port, 4);
-    io_port = port;
-    io_cycle = 1;
-    io_cycle_smi = 0;
-    io_size = 4;
-    io_write = 0;
+    cpu_io_port = port;
+    cpu_io_cycle = 1;
+    cpu_io_cycle_smi = 0;
+    cpu_io_size = 4;
+    cpu_io_write = 0;
 
     if (cpu_dr_io_armed)
         io_debug_check_addr(port);
@@ -905,7 +904,7 @@ inl(uint16_t port)
         (machines[machine].init == machine_xt_ibm5535_init)))
         cycles -= (io_delay * (io_delay_multi ? 4 : 1));
 
-    io_cycle = 0;
+    cpu_io_cycle = 0;
     io_log("[%04X:%08X] (%i, %i, %04i) in l(%04X) = %08X\n", CS, cpu_state.pc, in_smm, found, qfound, port, ret);
 
     if ((port & 0xfff8) == 0x0200)
@@ -925,12 +924,12 @@ outl(uint16_t port, uint32_t val)
 #endif
 
     cpu_pc98_io_wait(port, 4);
-    io_port = port;
-    io_cycle = 1;
-    io_cycle_smi = 0;
-    io_size = 4;
-    io_write = 1;
-    io_val  = val;
+    cpu_io_port = port;
+    cpu_io_cycle = 1;
+    cpu_io_cycle_smi = 0;
+    cpu_io_size = 4;
+    cpu_io_write = 1;
+    cpu_io_val  = val;
 
     if (cpu_dr_io_armed)
         io_debug_check_addr(port);
@@ -1006,7 +1005,7 @@ outl(uint16_t port, uint32_t val)
 #endif
     }
 
-    io_cycle = 0;
+    cpu_io_cycle = 0;
     io_log("[%04X:%08X] (%i, %i, %04i) outl(%04X, %08X)\n", CS, cpu_state.pc, in_smm, found, qfound, port, val);
 
     if ((port & 0xfff8) == 0x0200)

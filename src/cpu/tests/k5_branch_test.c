@@ -64,7 +64,6 @@ int codegen_block_cycles = 0;
 /* The mode the model selects its protected-mode templates on. cpu.c is not
    linked into these tests, so the emulator's own definition is not there to
    read and this stands in for it. Real mode unless a row sets it. */
-uint16_t cpu_cur_status = 0;
 
 void
 fatal(const char *fmt, ...)
@@ -168,7 +167,7 @@ read32(uint32_t addr)
 
 /* The K5 model reads an operand byte past fetchdat's bytes from the code, as
    it does in the emulator: here from the image (cs, in cpu_state, is 0). */
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 
 uint8_t
 codegen_peekb(uint32_t addr)

@@ -114,7 +114,7 @@ build_load_routine(codeblock_t *block, int size, int is_float)
     codegen_alloc(block, 140);
     host_loong64_SHR_D_IMM(block, REG_TEMP, REG_A0, 12);
     host_loong64_SHL_D_IMM(block, REG_TEMP, REG_TEMP, 3);
-    host_loong64_mov_imm(block, REG_TEMP2, (uint64_t) (uintptr_t) readlookup2);
+    host_loong64_LDRX_IMM(block, REG_TEMP2, REG_CPUSTATE, (int) offsetof(x86_cpu_t, _readlookup2));
     host_loong64_LDRX_REG(block, REG_TEMP2, REG_TEMP2, REG_TEMP);
     if (size != 1) {
         host_loong64_ANDI(block, REG_TEMP3, REG_A0, size - 1);
@@ -179,7 +179,7 @@ build_store_routine(codeblock_t *block, int size, int is_float)
     codegen_alloc(block, 96);
     host_loong64_SHR_D_IMM(block, REG_TEMP, REG_A0, 12);
     host_loong64_SHL_D_IMM(block, REG_TEMP, REG_TEMP, 3);
-    host_loong64_mov_imm(block, REG_TEMP2, (uint64_t) (uintptr_t) writelookup2);
+    host_loong64_LDRX_IMM(block, REG_TEMP2, REG_CPUSTATE, (int) offsetof(x86_cpu_t, _writelookup2));
     host_loong64_LDRX_REG(block, REG_TEMP2, REG_TEMP2, REG_TEMP);
     if (size != 1) {
         host_loong64_ANDI(block, REG_TEMP3, REG_A0, size - 1);
@@ -437,7 +437,8 @@ codegen_backend_prologue(codeblock_t *block)
     for (int freg = REG_F24; freg <= REG_F31; freg++)
         host_loong64_FST_D_IMM(block, freg, REG_R3, LOONG64_STACKOFF_FP(freg));
 
-    host_loong64_mov_imm(block, REG_CPUSTATE, (uint64_t) (uintptr_t) &cpu_state);
+    host_loong64_mov_imm(block, REG_CPUSTATE, (uint64_t) (uintptr_t) &cpu_cur);
+    host_loong64_LDRX_IMM(block, REG_CPUSTATE, REG_CPUSTATE, 0);
 
     if (block->flags & CODEBLOCK_HAS_FPU) {
         host_loong64_LDR_W_IMM(block, REG_TEMP, REG_CPUSTATE, (uintptr_t) &cpu_state.TOP - (uintptr_t) &cpu_state);

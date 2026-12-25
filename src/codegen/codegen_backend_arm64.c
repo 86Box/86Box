@@ -116,6 +116,31 @@ host_reg_def_t codegen_host_fp_reg_list[CODEGEN_HOST_FP_REGS] = {
     { REG_V15, 0}
 };
 
+static void
+arm64_load_cpu_ptr(codeblock_t *block, int reg, size_t field_off)
+{
+    host_arm64_LDR_IMM_X(block, reg, REG_CPUSTATE, (int) field_off);
+}
+
+static void
+arm64_load_addr(codeblock_t *block, int reg, const void *p)
+{
+    uintptr_t base = (uintptr_t) cpu_cur;
+    uintptr_t addr = (uintptr_t) p;
+
+    if (addr >= base && addr < base + sizeof(x86_cpu_t)) {
+        size_t off = addr - base;
+        if (off < 4096) {
+            host_arm64_ADDX_IMM(block, reg, REG_CPUSTATE, (uint64_t) off);
+            return;
+        }
+        host_arm64_MOVX_IMM(block, reg, (uint64_t) off);
+        host_arm64_ADDX_REG_UXTW(block, reg, REG_CPUSTATE, reg);
+        return;
+    }
+    host_arm64_MOVX_IMM(block, reg, (uint64_t) addr);
+}
+
 /*A misaligned load that stays inside its page and has a read lookup: what
   readmemwl(), readmemll() and readmemql() do on their in-page branch, the
   timing_misaligned charge under the same Cyrix alignment rule and the load
@@ -137,11 +162,11 @@ build_load_misaligned(codeblock_t *block, int size, int is_float, uint32_t **to_
 
     /*readmem*l() clears high_page on every call; checkio()'s I/O map read
       through readmemw_n() does not and would see a stale one*/
-    host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) &high_page);
+    arm64_load_addr(block, REG_X2, &high_page);
     host_arm64_STRB_IMM(block, REG_WZR, REG_X2, 0);
 
     if (size != 8) {
-        host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) &cpu_cyrix_alignment);
+        arm64_load_addr(block, REG_X2, &cpu_cyrix_alignment);
         host_arm64_LDR_IMM_W(block, REG_W2, REG_X2, 0);
         charge = host_arm64_CBZ_SHORT_(block, REG_W2);
         host_arm64_AND_IMM(block, REG_W2, REG_W0, 7);
@@ -154,7 +179,7 @@ build_load_misaligned(codeblock_t *block, int size, int is_float, uint32_t **to_
         }
         host_arm64_short_branch_set_offset(charge, &block_write_data[block_pos]);
     }
-    host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) &timing_misaligned);
+    arm64_load_addr(block, REG_X2, &timing_misaligned);
     host_arm64_LDR_IMM_W(block, REG_W2, REG_X2, 0);
     codegen_direct_read_32(block, REG_W3, &cpu_state._cycles);
     host_arm64_SUB_REG(block, REG_W3, REG_W3, REG_W2, 0);
@@ -248,7 +273,7 @@ build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule)
     codegen_alloc(block, has_misaligned ? 224 : (ea_rule ? 116 : 88));
     entry = &block_write_data[block_pos];
     host_arm64_MOV_REG_LSR(block, REG_W1, REG_W0, 12);
-    host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) readlookup2);
+    arm64_load_cpu_ptr(block, REG_X2, offsetof(x86_cpu_t, _readlookup2));
     host_arm64_LDRX_REG_LSL3(block, REG_X1, REG_X2, REG_X1);
     mem_routine_looked_up(entry);
     if (ea_rule) {
@@ -311,9 +336,9 @@ build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule)
 static void
 build_store_logical_addr(codeblock_t *block)
 {
-    host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &mem_logical_addr);
+    arm64_load_addr(block, REG_X6, &mem_logical_addr);
     host_arm64_STR_IMM_W(block, REG_W0, REG_X6, 0);
-    host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &high_page);
+    arm64_load_addr(block, REG_X6, &high_page);
     host_arm64_STRB_IMM(block, REG_WZR, REG_X6, 0);
 }
 
@@ -323,7 +348,7 @@ build_store_logical_addr(codeblock_t *block)
 static void
 build_store_fast_data(codeblock_t *block, int size)
 {
-    host_arm64_MOVX_IMM(block, REG_X7, (uint64_t) &high_page);
+    arm64_load_addr(block, REG_X7, &high_page);
     host_arm64_STRB_IMM(block, REG_WZR, REG_X7, 0);
     host_arm64_AND_IMM(block, REG_W6, REG_W0, 0xfff);
     if (size == 1)
@@ -376,7 +401,7 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
       cpu_dr_armed: arming a breakpoint flushes page_lookup
       (cpu_dr7_update()), and no entry is added while one is armed, so a page
       found here means none is.*/
-    host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) page_lookup);
+    arm64_load_cpu_ptr(block, REG_X3, offsetof(x86_cpu_t, _page_lookup));
     host_arm64_LDRX_REG_LSL3(block, REG_X4, REG_X3, REG_X2);
     to_c[nr_to_c++] = host_arm64_CBZ_(block, REG_X4);
 
@@ -565,11 +590,11 @@ build_store_misaligned(codeblock_t *block, int size, int is_float, uint32_t *mis
     host_arm64_CMPX_IMM(block, REG_X3, -1);
     host_arm64_branch_set_offset(host_arm64_BEQ_(block), c_path);
 
-    host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) &high_page);
+    arm64_load_addr(block, REG_X2, &high_page);
     host_arm64_STRB_IMM(block, REG_WZR, REG_X2, 0);
 
     if (size != 8) {
-        host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) &cpu_cyrix_alignment);
+        arm64_load_addr(block, REG_X2, &cpu_cyrix_alignment);
         host_arm64_LDR_IMM_W(block, REG_W2, REG_X2, 0);
         charge = host_arm64_CBZ_SHORT_(block, REG_W2);
         host_arm64_AND_IMM(block, REG_W2, REG_W0, 7);
@@ -582,7 +607,7 @@ build_store_misaligned(codeblock_t *block, int size, int is_float, uint32_t *mis
         }
         host_arm64_short_branch_set_offset(charge, &block_write_data[block_pos]);
     }
-    host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) &timing_misaligned);
+    arm64_load_addr(block, REG_X2, &timing_misaligned);
     host_arm64_LDR_IMM_W(block, REG_W2, REG_X2, 0);
     codegen_direct_read_32(block, REG_W4, &cpu_state._cycles);
     host_arm64_SUB_REG(block, REG_W4, REG_W4, REG_W2, 0);
@@ -635,7 +660,7 @@ build_store_routine(codeblock_t *block, int size, int is_float)
     codegen_alloc(block, has_tracked ? (BLOCK_MAX - 4) : ((size != 1) ? 240 : 100));
     entry = &block_write_data[block_pos];
     host_arm64_MOV_REG_LSR(block, REG_W2, REG_W0, 12);
-    host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) writelookup2);
+    arm64_load_cpu_ptr(block, REG_X3, offsetof(x86_cpu_t, _writelookup2));
     host_arm64_LDRX_REG_LSL3(block, REG_X3, REG_X3, REG_X2);
     mem_routine_looked_up(entry);
     if (size != 1) {
@@ -1013,7 +1038,7 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
     /*Cycle count at which the loop stops: one element only with the trap flag set*/
     host_arm64_SUB_REG(block, REP_END, REP_CYCLES, REG_W1, 0);
     host_arm64_ADD_IMM(block, REG_W5, REP_CYCLES, 1);
-    host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) &trap);
+    arm64_load_addr(block, REG_X2, &cpu_trap);
     host_arm64_LDR_IMM_W(block, REG_W2, REG_X2, 0);
     host_arm64_CMP_IMM(block, REG_W2, 0);
     host_arm64_CSEL_EQ(block, REP_END, REP_END, REG_W5);
@@ -1028,7 +1053,7 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
     /*Conditions that send every element down the slow path: an armed debug
       breakpoint, which the interpreter's translate check looks at, and a
       segment that would fault*/
-    host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) &cpu_dr_armed);
+    arm64_load_addr(block, REG_X2, &cpu_dr_armed);
     host_arm64_LDR_IMM_W(block, REP_SLOW, REG_X2, 0);
     host_arm64_AND_IMM(block, REP_SLOW, REP_SLOW, 0xff);
     host_arm64_LDRH_IMM(block, REG_W2, REG_CPUSTATE, rep_state_offset(&cpu_state.CR0.w));
@@ -1042,8 +1067,8 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
 
     /*Lookup tables, and the value to store*/
     if (!is_stos)
-        host_arm64_MOVX_IMM(block, REP_RL, (uint64_t) readlookup2);
-    host_arm64_MOVX_IMM(block, REP_WL, (uint64_t) writelookup2);
+        arm64_load_cpu_ptr(block, REP_RL, offsetof(x86_cpu_t, _readlookup2));
+    arm64_load_cpu_ptr(block, REP_WL, offsetof(x86_cpu_t, _writelookup2));
     if (is_stos) {
         if (size == 1) {
             host_arm64_LDRB_IMM_W(block, REG_W11, REG_CPUSTATE, rep_state_offset(&AL));
@@ -1353,7 +1378,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
     host_arm64_ORR_IMM(block, REG_W2, REG_W2, SEG_LOAD_CACHE_VALID);
 
     /*X1 = &seg_load_cache[(selector >> 2) & 255]*/
-    host_arm64_MOVX_IMM(block, REG_X1, (uint64_t) seg_load_cache);
+    arm64_load_cpu_ptr(block, REG_X1, offsetof(x86_cpu_t, _seg_load_cache));
     host_arm64_AND_IMM(block, REG_W3, REG_W0, (SEG_LOAD_CACHE_SIZE - 1) << 2);
     host_arm64_ORR_REG(block, REG_W3, REG_WZR, REG_W3, 4);
     host_arm64_ADDX_REG_UXTW(block, REG_X1, REG_X1, REG_W3);
@@ -1403,7 +1428,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
     host_arm64_STR_IMM_W(block, REG_WZR, REG_X5, (int) offsetof(x86seg, checked));
 
     /*cpu_cur_status as seg_load_status() leaves it*/
-    host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &cpu_cur_status);
+    arm64_load_addr(block, REG_X6, &cpu_cur_status);
     host_arm64_LDRH_IMM(block, REG_W7, REG_X6, 0);
     if (seg == &cpu_state.seg_ss) {
         /*NOTFLATSS from the entry's NOTFLATES, NOT64K, NOTWIDESS from
@@ -1418,7 +1443,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
         host_arm64_ORR_REG(block, REG_W7, REG_W7, REG_W5, 12);
         host_arm64_LDR_IMM_W(block, REG_W5, REG_X1, LOAD_SEG_ENTRY(desc) + 4);
         host_arm64_UBFX(block, REG_W5, REG_W5, 22, 1);
-        host_arm64_MOVX_IMM(block, REG_X4, (uint64_t) &stack32);
+        arm64_load_addr(block, REG_X4, &cpu_stack32);
         host_arm64_STR_IMM_W(block, REG_W5, REG_X4, 0);
         host_arm64_ORR_REG(block, REG_W7, REG_W7, REG_W5, 1);
         host_arm64_AND_IMM(block, REG_W8, REG_W8, CPU_STATUS_NOT64K);
@@ -1435,20 +1460,20 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
     host_arm64_ORR_REG(block, REG_W7, REG_W7, REG_W8, 0);
     host_arm64_STRH_IMM(block, REG_W7, REG_X6, 0);
 
-    host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &cpl_override);
+    arm64_load_addr(block, REG_X6, &cpl_override);
     host_arm64_STR_IMM_W(block, REG_WZR, REG_X6, 0);
     if (seg == &cpu_state.seg_ds) {
-        host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &codegen_flat_ds);
+        arm64_load_addr(block, REG_X6, &codegen_flat_ds);
         host_arm64_STR_IMM_W(block, REG_WZR, REG_X6, 0);
-        host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &codegen_wide_ds);
+        arm64_load_addr(block, REG_X6, &codegen_wide_ds);
         host_arm64_STR_IMM_W(block, REG_WZR, REG_X6, 0);
     } else if (seg == &cpu_state.seg_es) {
-        host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &codegen_flat_es);
+        arm64_load_addr(block, REG_X6, &codegen_flat_es);
         host_arm64_STR_IMM_W(block, REG_WZR, REG_X6, 0);
     } else if (seg == &cpu_state.seg_ss) {
-        host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &codegen_flat_ss);
+        arm64_load_addr(block, REG_X6, &codegen_flat_ss);
         host_arm64_STR_IMM_W(block, REG_WZR, REG_X6, 0);
-        host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &codegen_wide_ss);
+        arm64_load_addr(block, REG_X6, &codegen_wide_ss);
         host_arm64_STR_IMM_W(block, REG_WZR, REG_X6, 0);
     }
     host_arm64_MOVZ_IMM(block, REG_W0, 0);
@@ -1468,7 +1493,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
         host_arm64_STR_IMM_W(block, REG_W3, REG_X5, (int) offsetof(x86seg, base));
         host_arm64_STR_IMM_W(block, REG_WZR, REG_X5, (int) offsetof(x86seg, checked));
         if ((seg == &cpu_state.seg_ds) || (seg == &cpu_state.seg_es)) {
-            host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &cpu_cur_status);
+            arm64_load_addr(block, REG_X6, &cpu_cur_status);
             host_arm64_LDRH_IMM(block, REG_W7, REG_X6, 0);
             host_arm64_ORR_IMM(block, REG_W7, REG_W7,
                                (seg == &cpu_state.seg_ds) ? (CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS) : CPU_STATUS_NOTFLATES);
@@ -1498,7 +1523,7 @@ build_far_cs_test(codeblock_t *block, int sel_reg, int cpl_reg, uint32_t **miss,
 {
     host_arm64_ORR_REG(block, REG_W3, sel_reg, cpl_reg, 16);
     host_arm64_ORR_IMM(block, REG_W3, REG_W3, SEG_LOAD_CACHE_VALID);
-    host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) cs_load_cache);
+    arm64_load_cpu_ptr(block, REG_X2, offsetof(x86_cpu_t, _cs_load_cache));
     host_arm64_AND_IMM(block, REG_W4, sel_reg, (CS_LOAD_CACHE_SIZE - 1) << 2);
     host_arm64_ORR_REG(block, REG_W4, REG_WZR, REG_W4, 4);
     host_arm64_ADDX_REG_UXTW(block, REG_X2, REG_X2, REG_W4);
@@ -1522,9 +1547,9 @@ build_far_cs_test(codeblock_t *block, int sel_reg, int cpl_reg, uint32_t **miss,
     miss[(*nr_miss)++] = host_arm64_BNE_SHORT_(block);
 
     /*CPL 3 ? oldcpl != 3 : mem_held_num != 0*/
-    host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) &mem_held_num);
+    arm64_load_addr(block, REG_X3, &mem_held_num);
     host_arm64_LDR_IMM_W(block, REG_W3, REG_X3, 0);
-    host_arm64_MOVX_IMM(block, REG_X4, (uint64_t) &oldcpl);
+    arm64_load_addr(block, REG_X4, &oldcpl);
     host_arm64_LDR_IMM_W(block, REG_W4, REG_X4, 0);
     host_arm64_EOR_IMM(block, REG_W4, REG_W4, 3);
     host_arm64_CMP_IMM(block, cpl_reg, 3);
@@ -1545,19 +1570,19 @@ build_far_cs_load(codeblock_t *block, int cpl_reg)
     host_arm64_STR_IMM_W(block, REG_WZR, REG_X6, (int) offsetof(x86seg, checked));
 
     /*NOT64K is only ever set by a load, USE32 follows the D bit*/
-    host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &cpu_cur_status);
+    arm64_load_addr(block, REG_X6, &cpu_cur_status);
     host_arm64_LDRH_IMM(block, REG_W7, REG_X6, 0);
     host_arm64_LDRH_IMM(block, REG_W8, REG_X2, FAR_ENTRY(status));
     host_arm64_AND_IMM(block, REG_W7, REG_W7, 0xffff & ~CPU_STATUS_USE32);
     host_arm64_ORR_REG(block, REG_W7, REG_W7, REG_W8, 0);
     host_arm64_STRH_IMM(block, REG_W7, REG_X6, 0);
 
-    host_arm64_LDRH_IMM(block, REG_W8, REG_X2, FAR_ENTRY(use32));
-    host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &use32);
+    host_arm64_LDRH_IMM(block, REG_W8, REG_X2, FAR_ENTRY(cpu_use32));
+    arm64_load_addr(block, REG_X6, &cpu_use32);
     host_arm64_STR_IMM_W(block, REG_W8, REG_X6, 0);
-    host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &oldcpl);
+    arm64_load_addr(block, REG_X6, &oldcpl);
     host_arm64_STR_IMM_W(block, cpl_reg, REG_X6, 0);
-    host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &cpl_override);
+    arm64_load_addr(block, REG_X6, &cpl_override);
     host_arm64_STR_IMM_W(block, REG_WZR, REG_X6, 0);
 }
 
@@ -1594,7 +1619,7 @@ build_retf_routine(codeblock_t *block, int is32, int stack_32)
     miss[nr_miss++] = host_arm64_CBNZ_SHORT_(block, REG_W2);
     miss[nr_miss++] = host_arm64_TBZ_SHORT_(block, REG_W3, 0);
     miss[nr_miss++] = host_arm64_TBNZ_SHORT_(block, REG_W4, 1); /*VM_FLAG*/
-    host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) &stack32);
+    arm64_load_addr(block, REG_X2, &cpu_stack32);
     host_arm64_LDR_IMM_W(block, REG_W2, REG_X2, 0);
     if (stack_32)
         miss[nr_miss++] = host_arm64_CBZ_SHORT_(block, REG_W2);
@@ -1627,7 +1652,7 @@ build_retf_routine(codeblock_t *block, int is32, int stack_32)
     host_arm64_ORR_REG(block, REG_W3, REG_W6, REG_W7, 0);
     host_arm64_TST_IMM(block, REG_W3, width - 1);
     miss[nr_miss++] = host_arm64_BNE_SHORT_(block);
-    host_arm64_MOVX_IMM(block, REG_X8, (uint64_t) readlookup2);
+    arm64_load_cpu_ptr(block, REG_X8, offsetof(x86_cpu_t, _readlookup2));
     host_arm64_MOV_REG_LSR(block, REG_W3, REG_W6, 12);
     host_arm64_LDRX_REG_LSL3(block, REG_X3, REG_X8, REG_X3);
     host_arm64_CMNX_IMM(block, REG_X3, 1); /*LOOKUP_INV*/
@@ -1669,7 +1694,7 @@ build_retf_routine(codeblock_t *block, int is32, int stack_32)
     }
     host_arm64_STR_IMM_W(block, REG_W13, REG_CPUSTATE, rep_state_offset(&cpu_state.pc));
     build_far_cs_load(block, REG_W15);
-    host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &timing_retf_pm);
+    arm64_load_addr(block, REG_X6, &timing_retf_pm);
     host_arm64_LDR_IMM_W(block, REG_W7, REG_X6, 0);
     host_arm64_LDR_IMM_W(block, REG_W8, REG_CPUSTATE, rep_state_offset(&cpu_state._cycles));
     host_arm64_SUB_REG(block, REG_W8, REG_W8, REG_W7, 0);
@@ -1704,10 +1729,10 @@ build_call_far_routine(codeblock_t *block, int is32, int stack_32)
     miss[nr_miss++] = host_arm64_CBNZ_SHORT_(block, REG_W2);
     miss[nr_miss++] = host_arm64_TBZ_SHORT_(block, REG_W3, 0);
     miss[nr_miss++] = host_arm64_TBNZ_SHORT_(block, REG_W4, 1); /*VM_FLAG*/
-    host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) &cpu_debug_regs_486);
+    arm64_load_addr(block, REG_X2, &cpu_debug_regs_486);
     host_arm64_LDR_IMM_W(block, REG_W2, REG_X2, 0);
     miss[nr_miss++] = host_arm64_CBNZ_SHORT_(block, REG_W2);
-    host_arm64_MOVX_IMM(block, REG_X2, (uint64_t) &stack32);
+    arm64_load_addr(block, REG_X2, &cpu_stack32);
     host_arm64_LDR_IMM_W(block, REG_W2, REG_X2, 0);
     if (stack_32)
         miss[nr_miss++] = host_arm64_CBZ_SHORT_(block, REG_W2);
@@ -1743,7 +1768,7 @@ build_call_far_routine(codeblock_t *block, int is32, int stack_32)
     host_arm64_ORR_REG(block, REG_W3, REG_W6, REG_W7, 0);
     host_arm64_TST_IMM(block, REG_W3, width - 1);
     miss[nr_miss++] = host_arm64_BNE_SHORT_(block);
-    host_arm64_MOVX_IMM(block, REG_X8, (uint64_t) writelookup2);
+    arm64_load_cpu_ptr(block, REG_X8, offsetof(x86_cpu_t, _writelookup2));
     host_arm64_MOV_REG_LSR(block, REG_W3, REG_W6, 12);
     host_arm64_LDRX_REG_LSL3(block, REG_X14, REG_X8, REG_X3);
     host_arm64_CMNX_IMM(block, REG_X14, 1); /*LOOKUP_INV*/
@@ -1780,31 +1805,31 @@ build_call_far_routine(codeblock_t *block, int is32, int stack_32)
     }
 
     host_arm64_STR_IMM_W(block, REG_W13, REG_CPUSTATE, rep_state_offset(&cpu_state.pc));
-    host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) &optype);
+    arm64_load_addr(block, REG_X3, &optype);
     host_arm64_STR_IMM_W(block, REG_WZR, REG_X3, 0);
-    host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) &cgate16);
+    arm64_load_addr(block, REG_X3, &cgate16);
     host_arm64_STR_IMM_W(block, REG_WZR, REG_X3, 0);
-    host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) &cgate32);
+    arm64_load_addr(block, REG_X3, &cgate32);
     host_arm64_STR_IMM_W(block, REG_WZR, REG_X3, 0);
-    host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) &cgate_task);
+    arm64_load_addr(block, REG_X3, &cgate_task);
     host_arm64_STR_IMM_W(block, REG_WZR, REG_X3, 0);
-    host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) &call_gate_undo.active);
+    arm64_load_addr(block, REG_X3, &call_gate_undo.active);
     host_arm64_STR_IMM_W(block, REG_WZR, REG_X3, 0);
     host_arm64_LDR_IMM_W(block, REG_W4, REG_X2, FAR_ENTRY(addr));
-    host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) &call_far_a_addr);
+    arm64_load_addr(block, REG_X3, &call_far_a_addr);
     host_arm64_STR_IMM_W(block, REG_W4, REG_X3, 0);
     host_arm64_LDRH_IMM(block, REG_W4, REG_X2, FAR_ENTRY(desc) + 4);
-    host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) &call_far_a_word);
+    arm64_load_addr(block, REG_X3, &call_far_a_word);
     host_arm64_STRH_IMM(block, REG_W4, REG_X3, 0);
-    host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) &call_far_a_pending);
+    arm64_load_addr(block, REG_X3, &call_far_a_pending);
     host_arm64_STR_IMM_W(block, REG_WZR, REG_X3, 0);
     build_far_cs_load(block, REG_W15);
-    host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &timing_call_pm);
+    arm64_load_addr(block, REG_X6, &timing_call_pm);
     host_arm64_LDR_IMM_W(block, REG_W7, REG_X6, 0);
     host_arm64_LDR_IMM_W(block, REG_W8, REG_CPUSTATE, rep_state_offset(&cpu_state._cycles));
     host_arm64_SUB_REG(block, REG_W8, REG_W8, REG_W7, 0);
     host_arm64_STR_IMM_W(block, REG_W8, REG_CPUSTATE, rep_state_offset(&cpu_state._cycles));
-    host_arm64_MOVX_IMM(block, REG_X6, (uint64_t) &oldss);
+    arm64_load_addr(block, REG_X6, &oldss);
     host_arm64_STR_IMM_W(block, REG_W10, REG_X6, 0);
     if (stack_32) {
         host_arm64_LDR_IMM_W(block, REG_W3, REG_CPUSTATE, rep_state_offset(&ESP));
@@ -1834,9 +1859,7 @@ build_call_far_routine(codeblock_t *block, int is32, int stack_32)
   of addresses after the routine's code: one instruction each, whatever the
   address, so the routine fits its allocator block either way.*/
 static const void *const link_globals[] = {
-    &cpu_events, &nmi_enable, &nmi_mask, &cpu_cur_status, &tsc, &tsc_old, &cycles_old, &timer_target,
-    &get_phys_virt, &get_phys_phys, &oldcs, &oldcpl, &cpu_fetch_device, &rammask, readlookup2, &ram,
-    codegen_link_epoch
+    &nmi_mask, &tsc, &timer_target, &rammask, &ram, codegen_link_epoch
 };
 static int link_adrp;
 
@@ -1846,10 +1869,9 @@ static int link_adrp;
   starts with no register allocated, and a miss restores them from the
   frame. The short way uses the first LINK_SHORT_GLOBALS of them*/
 static const void *const link_hit_globals[] = {
-    &cpu_events, &tsc, &tsc_old, &cycles_old, &timer_target, &get_phys_virt, &get_phys_phys,
-    codegen_link_epoch, &cpu_cur_status, &oldcs, &oldcpl, &cpu_fetch_device
+    &tsc, &timer_target, codegen_link_epoch
 };
-#        define LINK_SHORT_GLOBALS 8
+#        define LINK_SHORT_GLOBALS 3
 static const int link_base_regs[] = { REG_X19, REG_X20, REG_X21, REG_X22, REG_X23, REG_X24, REG_X25, REG_X26, REG_X27, REG_X28 };
 #        define LINK_MAX_BASES ((int) (sizeof(link_base_regs) / sizeof(link_base_regs[0])))
 static uintptr_t link_base_key[LINK_MAX_BASES];
@@ -1950,6 +1972,12 @@ link_bases_load(codeblock_t *block, int nr)
 static int
 link_base(codeblock_t *block, int reg, const void *ptr, int *offset)
 {
+    const uintptr_t base = (uintptr_t) cpu_cur;
+    const uintptr_t addr = (uintptr_t) ptr;
+    if (addr >= base && addr < base + sizeof(x86_cpu_t) && (addr - base) < 4096) {
+        *offset = (int) (addr - base);
+        return REG_CPUSTATE;
+    }
     const uintptr_t key = link_base_of(ptr);
 
     for (int d = 0; d < link_base_nr; d++) {
@@ -1984,7 +2012,7 @@ _Static_assert(offsetof(codegen_link_slot_t, phys_page) == offsetof(codegen_link
                    && offsetof(codegen_link_slot_t, epoch) == offsetof(codegen_link_slot_t, cr0_bits) + 4
                    && !(offsetof(codegen_link_slot_t, cr0_bits) & 7),
                "cr0_bits and phys_page are the low halves of one pair, epoch the high half of the first");
-_Static_assert(offsetof(codegen_link_slot_t, xlat_val) == offsetof(codegen_link_slot_t, xlat) + 8
+_Static_assert(offsetof(codegen_link_slot_t, xlat_val) == offsetof(codegen_link_slot_t, xlat_page) + 8
                    && offsetof(codegen_link_slot_t, hash) == offsetof(codegen_link_slot_t, mem_exec) + 8
                    && offsetof(codegen_link_slot_t, dirty_mask) == offsetof(codegen_link_slot_t, page_mask) + 8,
                "pointer fields loaded as pairs");
@@ -2331,8 +2359,8 @@ build_link_routine(codeblock_t *block, int is_short)
         host_arm64_ORR_REG(block, REG_W3, REG_W3, REG_W5, 0);
         nmi_ok = host_arm64_CBZ_SHORT_(block, REG_W3);
         host_arm64_short_branch_set_offset(nmi_ok, nmi_done);
-        offset = link_addr(block, REG_X3, &nmi_enable);
-        host_arm64_LDR_IMM_W(block, REG_W3, REG_X3, offset);
+        base = link_base(block, REG_X3, &nmi_enable, &offset);
+        host_arm64_LDR_IMM_W(block, REG_W3, base, offset);
         miss[nr_miss++] = host_arm64_CBNZ_SHORT_(block, REG_W3);
         host_arm64_B(block, nmi_done);
     }
@@ -2351,8 +2379,9 @@ build_link_routine(codeblock_t *block, int is_short)
       through rammask with paging off*/
     host_arm64_short_branch_set_offset(uncached, &block_write_data[block_pos]);
     no_paging = host_arm64_TBZ_SHORT_(block, REG_W9, 31);
-    host_arm64_LDP_IMM_X(block, REG_X10, REG_X13, REG_X1, LINK_SLOT(xlat));
-    host_arm64_LDR_IMM_X(block, REG_X10, REG_X10, 0);
+    host_arm64_LDP_IMM_X(block, REG_X10, REG_X13, REG_X1, LINK_SLOT(xlat_page));
+    arm64_load_cpu_ptr(block, REG_X17, offsetof(x86_cpu_t, _readlookup2));
+    host_arm64_LDRX_REG_LSL3(block, REG_X10, REG_X17, REG_W10);
     host_arm64_CMPX_REG(block, REG_X10, REG_X13);
     miss[nr_miss++] = host_arm64_BNE_SHORT_(block);
     host_arm64_B(block, xlat_done);
@@ -2387,7 +2416,7 @@ build_link_routine(codeblock_t *block, int is_short)
     host_arm64_short_branch_set_offset(byte_mask, &block_write_data[block_pos]);
     host_arm64_LDR_IMM_W(block, REG_W13, REG_X1, LINK_SLOT(cr0_bits));
     no_paging_2 = host_arm64_TBZ_SHORT_(block, REG_W13, 31);
-    link_addr_exact(block, REG_X13, readlookup2);
+    arm64_load_cpu_ptr(block, REG_X13, offsetof(x86_cpu_t, _readlookup2));
     host_arm64_UBFX(block, REG_W17, REG_W10, 12, 20);
     host_arm64_LDRX_REG_LSL3(block, REG_X13, REG_X13, REG_X17);
     host_arm64_CMN_IMM(block, REG_W13, 1);
@@ -2850,12 +2879,26 @@ codegen_backend_prologue(codeblock_t *block)
     host_arm64_STP_PREIDX_D(block, REG_V8, REG_V9, REG_XSP, -16);
     host_arm64_STP_PREIDX_X(block, REG_X19, REG_X20, REG_XSP, -64);
 
+    /* Fixed 4-insn MOVZ+3xMOVK + LDR Xd, [Xd, #0] = exact 20 bytes so
+       CODEGEN_LINK_ENTRY_OFFSET (60) is constant across ASLR addresses. */
+    {
+        uint64_t addr = (uint64_t) (uintptr_t) &cpu_cur;
+        codegen_alloc(block, 20);
+        *(uint32_t *) &block_write_data[block_pos] = 0xd2800000u | (uint32_t) ((addr & 0xffffu) << 5) | REG_CPUSTATE;
+        block_pos += 4;
+        *(uint32_t *) &block_write_data[block_pos] = 0xf2a00000u | (uint32_t) (((addr >> 16) & 0xffffu) << 5) | REG_CPUSTATE;
+        block_pos += 4;
+        *(uint32_t *) &block_write_data[block_pos] = 0xf2c00000u | (uint32_t) (((addr >> 32) & 0xffffu) << 5) | REG_CPUSTATE;
+        block_pos += 4;
+        *(uint32_t *) &block_write_data[block_pos] = 0xf2e00000u | (uint32_t) (((addr >> 48) & 0xffffu) << 5) | REG_CPUSTATE;
+        block_pos += 4;
+        host_arm64_LDR_IMM_X(block, REG_CPUSTATE, REG_CPUSTATE, 0);
+    }
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     if (block_pos != BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET)
         fatal("codegen_backend_prologue - link entry at %i\n", block_pos);
     link_site = 0;
 #    endif
-    host_arm64_MOVX_IMM(block, REG_CPUSTATE, (uint64_t) &cpu_state);
 
 #    ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
     if (codegen_entry_check.nr)

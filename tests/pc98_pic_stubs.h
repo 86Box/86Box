@@ -8,8 +8,7 @@
 
 /* These fixtures exercise the legacy PIC without ACPI or an I/O APIC. */
 int          acpi_sleeping;
-uint32_t     cpu_fast_off_flags;
-cpu_events_t cpu_events;
+CPU_DEFINE_TEST_STUB();
 
 void
 cpu_fast_off_advance(void)

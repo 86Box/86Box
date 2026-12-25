@@ -155,7 +155,7 @@ build_load_misaligned(codeblock_t *block, int size, int is_float, uint8_t *c_pat
 
     /*The two globals are read through RDI: MOV32_REG_ABS may use R9*/
     if (size != 8) {
-        host_x86_MOV64_REG_IMM(block, REG_RDI, (uint64_t) (uintptr_t) &cpu_cyrix_alignment);
+        host_x86_MOV64_REG_ADDR(block, REG_RDI, &cpu_cyrix_alignment);
         host_x86_MOV32_REG_BASE_OFFSET(block, REG_EDI, REG_RDI, 0);
         host_x86_TEST32_REG(block, REG_EDI, REG_EDI);
         charge = host_x86_JZ_short(block);
@@ -170,7 +170,7 @@ build_load_misaligned(codeblock_t *block, int size, int is_float, uint8_t *c_pat
         }
         *charge = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) charge) - 1;
     }
-    host_x86_MOV64_REG_IMM(block, REG_RDI, (uint64_t) (uintptr_t) &timing_misaligned);
+    host_x86_MOV64_REG_ADDR(block, REG_RDI, &timing_misaligned);
     host_x86_MOV32_REG_BASE_OFFSET(block, REG_EDI, REG_RDI, 0);
     host_x86_SUB32_ABS_REG(block, &cpu_state._cycles, REG_EDI);
     if (skip)
@@ -225,7 +225,7 @@ build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule)
     */
     host_x86_MOV32_REG_REG(block, REG_ECX, REG_ESI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
-    host_x86_MOV64_REG_IMM(block, REG_RDI, (uint64_t) (uintptr_t) readlookup2);
+    host_x86_MOV64_REG_ABS(block, REG_RDI, &cpu_cur->_readlookup2);
     host_x86_MOV64_REG_BASE_INDEX_SHIFT(block, REG_RSI, REG_RDI, REG_RSI, 3);
     if (ea_rule) {
         host_x86_TEST32_REG_IMM(block, REG_ECX, size - 1);
@@ -370,7 +370,7 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
       RSI = page*/
     host_x86_MOV32_REG_REG(block, REG_ESI, REG_EDI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
-    host_x86_MOV64_REG_TABLE_INDEX(block, REG_RSI, REG_R8, page_lookup, REG_RSI);
+    host_x86_MOV64_REG_CPU_TABLE_INDEX(block, REG_RSI, REG_R8, offsetof(x86_cpu_t, _page_lookup), REG_RSI);
     host_x86_TEST64_REG(block, REG_RSI, REG_RSI);
     to_c[nr_to_c++] = host_x86_JZ_long(block);
 
@@ -569,7 +569,7 @@ build_store_misaligned(codeblock_t *block, int size, int is_float, uint8_t *c_pa
     to_c[0] = host_x86_JNBE_long(block);
     host_x86_MOV32_REG_REG(block, REG_ESI, REG_EDI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
-    host_x86_MOV64_REG_IMM(block, REG_R8, (uint64_t) (uintptr_t) writelookup2);
+    host_x86_MOV64_REG_ABS(block, REG_R8, &cpu_cur->_writelookup2);
     host_x86_MOV64_REG_BASE_INDEX_SHIFT(block, REG_RSI, REG_R8, REG_RSI, 3);
     host_x86_CMP64_REG_IMM(block, REG_RSI, (uint32_t) -1);
     to_c[1] = host_x86_JZ_long(block);
@@ -577,7 +577,7 @@ build_store_misaligned(codeblock_t *block, int size, int is_float, uint8_t *c_pa
     host_x86_MOV8_ABS_IMM(block, &high_page, 0);
 
     if (size != 8) {
-        host_x86_MOV64_REG_IMM(block, REG_R8, (uint64_t) (uintptr_t) &cpu_cyrix_alignment);
+        host_x86_MOV64_REG_ADDR(block, REG_R8, &cpu_cyrix_alignment);
         host_x86_MOV32_REG_BASE_OFFSET(block, REG_R8, REG_R8, 0);
         host_x86_TEST32_REG(block, REG_R8, REG_R8);
         charge = host_x86_JZ_short(block);
@@ -592,7 +592,7 @@ build_store_misaligned(codeblock_t *block, int size, int is_float, uint8_t *c_pa
         }
         *charge = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) charge) - 1;
     }
-    host_x86_MOV64_REG_IMM(block, REG_R8, (uint64_t) (uintptr_t) &timing_misaligned);
+    host_x86_MOV64_REG_ADDR(block, REG_R8, &timing_misaligned);
     host_x86_MOV32_REG_BASE_OFFSET(block, REG_R8, REG_R8, 0);
     host_x86_SUB32_ABS_REG(block, &cpu_state._cycles, REG_R8);
     if (skip)
@@ -647,7 +647,7 @@ build_store_routine(codeblock_t *block, int size, int is_float)
     */
     host_x86_MOV32_REG_REG(block, REG_EDI, REG_ESI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
-    host_x86_MOV64_REG_IMM(block, REG_R8, (uint64_t) (uintptr_t) writelookup2);
+    host_x86_MOV64_REG_ABS(block, REG_R8, &cpu_cur->_writelookup2);
     host_x86_MOV64_REG_BASE_INDEX_SHIFT(block, REG_RSI, REG_R8, REG_RSI, 3);
     if (size != 1) {
         host_x86_TEST32_REG_IMM(block, REG_EDI, size - 1);
@@ -1209,16 +1209,32 @@ rx_step_offset(codeblock_t *block, int off_reg, int delta_reg, int a32)
         rx_rr(block, 0, 0, 0x0fb7, off_reg, off_reg); /*MOVZX off_reg, off_reg16*/
 }
 
+static void
+rx_lea_cpu(codeblock_t *block, int reg, const void *p)
+{
+    int32_t disp = (int32_t) ((intptr_t) p - ((intptr_t) cpu_cur + 128));
+
+    rx_rm(block, 0, 1, 0x8d, reg, REG_RBP, disp);
+}
+
+static void
+rx_load_cpu_ptr(codeblock_t *block, int reg, const void *field)
+{
+    int32_t disp = (int32_t) ((intptr_t) field - ((intptr_t) cpu_cur + 128));
+
+    rx_rm(block, 0, 1, 0x8b, reg, REG_RBP, disp);
+}
+
 /*host = lookup[lin >> 12] + lin for the linear address in lin_reg (RSI or
   RDI), branching to the slow path when the entry is -1. Uses ECX and RDX.*/
 static void
-rx_lookup(codeblock_t *block, int lin_reg, uintptr_t *lookup, int32_t **slow, int *nr_slow)
+rx_lookup(codeblock_t *block, int lin_reg, void *lookup_ptr_field, int32_t **slow, int *nr_slow)
 {
     static const uint8_t load[4] = { 0x48, 0x8b, 0x14, 0xca }; /*MOV RDX, [RDX + RCX*8]*/
 
     rx_rr(block, 0, 0, 0x89, lin_reg, REG_RCX);
     rx_shift_ri(block, 5, REG_RCX, 12);
-    rx_mov_ri64(block, REG_RDX, (uint64_t) (uintptr_t) lookup);
+    rx_load_cpu_ptr(block, REG_RDX, lookup_ptr_field);
     rx_bytes(block, load, 4);
     rx_alu_ri(block, 1, 7, REG_RDX, 0xffffffff);
     slow[(*nr_slow)++] = rx_jcc(block, RX_CC_Z);
@@ -1309,7 +1325,7 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
     /*Cycle count at which the loop stops: one element only with the trap flag set*/
     rx_rr(block, 0, 0, 0x89, RX_CYCLES, RX_END);
     rx_rr(block, 0, 0, 0x29, REG_RCX, RX_END);
-    rx_mov_ri64(block, REG_RAX, (uint64_t) (uintptr_t) &trap);
+    rx_lea_cpu(block, REG_RAX, &cpu_trap);
     rx_rm(block, 0, 0, 0x8b, REG_RAX, REG_RAX, 0);
     rx_rr(block, 0, 0, 0x85, REG_RAX, REG_RAX);
     branch = rx_jcc(block, RX_CC_Z);
@@ -1328,7 +1344,7 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
     /*Conditions that send every element down the slow path: an armed debug
       breakpoint, which the interpreter's translate check looks at, and a
       segment that would fault*/
-    rx_mov_ri64(block, REG_RAX, (uint64_t) (uintptr_t) &cpu_dr_armed);
+    rx_lea_cpu(block, REG_RAX, &cpu_dr_armed);
     rx_rm(block, 0, 0, 0x8b, RX_SLOW, REG_RAX, 0);
     rx_alu_ri(block, 0, 4, RX_SLOW, 0xff);
     rx_rm(block, 0, 0, 0x0fb7, REG_RDX, REG_RBP, rx_state(&cpu_state.CR0.w));
@@ -1395,8 +1411,8 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
 
     /*Direct lookups for both pages, RSI and RDI become host pointers*/
     if (!is_stos)
-        rx_lookup(block, REG_RSI, readlookup2, slow, &nr_slow);
-    rx_lookup(block, REG_RDI, writelookup2, slow, &nr_slow);
+        rx_lookup(block, REG_RSI, &cpu_cur->_readlookup2, slow, &nr_slow);
+    rx_lookup(block, REG_RDI, &cpu_cur->_writelookup2, slow, &nr_slow);
 
     /*Limit the run to offsets that do not wrap*/
     rx_rr(block, 0, 0, 0x85, RX_STEP, RX_STEP);
@@ -1587,7 +1603,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
     rx_rr(block, 0, 0, 0x89, LOAD_SEG_ARG0, REG_R8);
     rx_alu_ri(block, 0, 4, REG_R8, (SEG_LOAD_CACHE_SIZE - 1) << 2);
     rx_shift_ri(block, 4, REG_R8, 4);
-    rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) seg_load_cache);
+    rx_load_cpu_ptr(block, REG_R9, &cpu_cur->_seg_load_cache);
     rx_rr(block, 0, 1, 0x01, REG_R9, REG_R8); /*ADD R8, R9*/
 
     rx_rm(block, 0, 0, 0x3b, REG_RAX, REG_R8, LOAD_SEG_ENTRY(tag));
@@ -1640,7 +1656,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
     rx_rm(block, 0, 0, 0x89, REG_R11, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, checked));
 
     /*cpu_cur_status as seg_load_status() leaves it*/
-    rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &cpu_cur_status);
+    rx_lea_cpu(block, REG_R9, &cpu_cur_status);
     rx_rm(block, 0, 0, 0x0fb7, REG_R10, REG_R9, 0);
     if (seg == &cpu_state.seg_ss) {
         int32_t *wide;
@@ -1662,7 +1678,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
         rx_rm(block, 0, 0, 0x8b, REG_RAX, REG_R8, LOAD_SEG_ENTRY(desc) + 4);
         rx_shift_ri(block, 5, REG_RAX, 22);
         rx_alu_ri(block, 0, 4, REG_RAX, 1);
-        rx_mov_ri64(block, LOAD_SEG_ARG1, (uint64_t) (uintptr_t) &stack32);
+        rx_lea_cpu(block, LOAD_SEG_ARG1, &cpu_stack32);
         rx_rm(block, 0, 0, 0x89, REG_RAX, LOAD_SEG_ARG1, 0);
         rx_shift_ri(block, 4, REG_RAX, 1);
         rx_rr(block, 0, 0, 0x09, REG_RAX, REG_R10); /*OR R10D, EAX*/
@@ -1680,20 +1696,20 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
     rx_rm(block, 1, 0, 0x89, REG_R10, REG_R9, 0);
 
     rx_rr(block, 0, 0, 0x31, REG_R11, REG_R11);
-    rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &cpl_override);
+    rx_lea_cpu(block, REG_R9, &cpl_override);
     rx_rm(block, 0, 0, 0x89, REG_R11, REG_R9, 0);
     if (seg == &cpu_state.seg_ds) {
-        rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_flat_ds);
+        rx_lea_cpu(block, REG_R9, &codegen_flat_ds);
         rx_rm(block, 0, 0, 0x89, REG_R11, REG_R9, 0);
-        rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_wide_ds);
+        rx_lea_cpu(block, REG_R9, &codegen_wide_ds);
         rx_rm(block, 0, 0, 0x89, REG_R11, REG_R9, 0);
     } else if (seg == &cpu_state.seg_es) {
-        rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_flat_es);
+        rx_lea_cpu(block, REG_R9, &codegen_flat_es);
         rx_rm(block, 0, 0, 0x89, REG_R11, REG_R9, 0);
     } else if (seg == &cpu_state.seg_ss) {
-        rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_flat_ss);
+        rx_lea_cpu(block, REG_R9, &codegen_flat_ss);
         rx_rm(block, 0, 0, 0x89, REG_R11, REG_R9, 0);
-        rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_wide_ss);
+        rx_lea_cpu(block, REG_R9, &codegen_wide_ss);
         rx_rm(block, 0, 0, 0x89, REG_R11, REG_R9, 0);
     }
     rx_rr(block, 0, 0, 0x31, REG_RAX, REG_RAX);
@@ -1714,7 +1730,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
         rx_rr(block, 0, 0, 0x31, REG_RAX, REG_RAX);
         rx_rm(block, 0, 0, 0x89, REG_RAX, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, checked));
         if ((seg == &cpu_state.seg_ds) || (seg == &cpu_state.seg_es)) {
-            rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &cpu_cur_status);
+            rx_lea_cpu(block, REG_R9, &cpu_cur_status);
             rx_rm(block, 0, 0, 0x0fb7, REG_R10, REG_R9, 0);
             rx_alu_ri(block, 0, 1, REG_R10, (seg == &cpu_state.seg_ds) ? (CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS) : CPU_STATUS_NOTFLATES);
             rx_rm(block, 1, 0, 0x89, REG_R10, REG_R9, 0);
@@ -1724,7 +1740,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
 
     for (int c = 0; c < nr_miss; c++)
         rx_patch(miss[c], rx_here());
-    rx_mov_ri64(block, LOAD_SEG_ARG1, (uint64_t) (uintptr_t) seg);
+    rx_lea_cpu(block, LOAD_SEG_ARG1, seg);
     host_x86_JMP(block, (void *) loadseg_pm_fast);
 }
 
@@ -1772,7 +1788,7 @@ build_far_cs_test(codeblock_t *block, int32_t **miss, int *nr_miss)
     rx_rr(block, 0, 0, 0x89, REG_R10, REG_R11);
     rx_alu_ri(block, 0, 4, REG_R11, (CS_LOAD_CACHE_SIZE - 1) << 2);
     rx_shift_ri(block, 4, REG_R11, 4);
-    rx_mov_ri64(block, LOAD_SEG_ARG0, (uint64_t) (uintptr_t) cs_load_cache);
+    rx_load_cpu_ptr(block, LOAD_SEG_ARG0, &cpu_cur->_cs_load_cache);
     rx_rr(block, 0, 1, 0x01, LOAD_SEG_ARG0, REG_R11); /*ADD R11, cs_load_cache*/
 
     rx_rm(block, 0, 0, 0x3b, REG_R8, REG_R11, FAR_ENTRY(tag));
@@ -1796,12 +1812,12 @@ build_far_cs_test(codeblock_t *block, int32_t **miss, int *nr_miss)
     /*CPL 3 ? oldcpl != 3 : mem_held_num != 0*/
     rx_alu_ri(block, 0, 7, REG_RAX, 3);
     not_cpl3 = rx_jcc(block, RX_CC_NZ);
-    rx_mov_ri64(block, REG_R8, (uint64_t) (uintptr_t) &oldcpl);
+    rx_lea_cpu(block, REG_R8, &oldcpl);
     rx_alu_mi(block, 7, REG_R8, 0, 3);
     miss[(*nr_miss)++] = rx_jcc(block, RX_CC_NZ);
     done = rx_jmp(block);
     rx_patch(not_cpl3, rx_here());
-    rx_mov_ri64(block, REG_R8, (uint64_t) (uintptr_t) &mem_held_num);
+    rx_lea_cpu(block, REG_R8, &mem_held_num);
     rx_alu_mi(block, 7, REG_R8, 0, 0);
     miss[(*nr_miss)++] = rx_jcc(block, RX_CC_NZ);
     rx_patch(done, rx_here());
@@ -1823,7 +1839,7 @@ build_far_cs_load(codeblock_t *block)
     rx_rm(block, 0, 0, 0x89, REG_R10, REG_RBP, cs_disp + (int32_t) offsetof(x86seg, checked));
 
     /*NOT64K is only ever set by a load, USE32 follows the D bit*/
-    rx_mov_ri64(block, REG_R8, (uint64_t) (uintptr_t) &cpu_cur_status);
+    rx_lea_cpu(block, REG_R8, &cpu_cur_status);
     rx_rm(block, 0, 0, 0x0fb7, REG_R9, REG_R8, 0);
     rx_alu_ri(block, 0, 4, REG_R9, 0xffff & ~CPU_STATUS_USE32);
     rx_rm(block, 0, 0, 0x0fb7, REG_R10, REG_R11, FAR_ENTRY(status));
@@ -1831,12 +1847,12 @@ build_far_cs_load(codeblock_t *block)
     rx_rm(block, 1, 0, 0x89, REG_R9, REG_R8, 0);
 
     rx_rm(block, 0, 0, 0x0fb7, REG_R10, REG_R11, FAR_ENTRY(use32));
-    rx_mov_ri64(block, REG_R8, (uint64_t) (uintptr_t) &use32);
+    rx_lea_cpu(block, REG_R8, &cpu_use32);
     rx_rm(block, 0, 0, 0x89, REG_R10, REG_R8, 0);
-    rx_mov_ri64(block, REG_R8, (uint64_t) (uintptr_t) &oldcpl);
+    rx_lea_cpu(block, REG_R8, &oldcpl);
     rx_rm(block, 0, 0, 0x89, REG_RAX, REG_R8, 0);
     rx_rr(block, 0, 0, 0x31, REG_R10, REG_R10);
-    rx_mov_ri64(block, REG_R8, (uint64_t) (uintptr_t) &cpl_override);
+    rx_lea_cpu(block, REG_R8, &cpl_override);
     rx_rm(block, 0, 0, 0x89, REG_R10, REG_R8, 0);
 }
 
@@ -1879,7 +1895,7 @@ build_retf_routine(codeblock_t *block, int is32, int stack_32)
     rx_rm(block, 0, 0, 0x0fb7, REG_RAX, REG_RBP, rx_state(&cpu_state.eflags));
     rx_test_ri(block, REG_RAX, VM_FLAG);
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
-    rx_mov_ri64(block, REG_R8, (uint64_t) (uintptr_t) &stack32);
+    rx_lea_cpu(block, REG_R8, &cpu_stack32);
     rx_alu_mi(block, 7, REG_R8, 0, 0);
     miss[nr_miss++] = rx_jcc(block, stack_32 ? RX_CC_Z : RX_CC_NZ);
 
@@ -1907,7 +1923,7 @@ build_retf_routine(codeblock_t *block, int is32, int stack_32)
     rx_rr(block, 0, 0, 0x09, REG_R10, REG_RAX); /*OR EAX, R10D*/
     rx_test_ri(block, REG_RAX, width - 1);
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
-    rx_mov_ri64(block, REG_R11, (uint64_t) (uintptr_t) readlookup2);
+    rx_load_cpu_ptr(block, REG_R11, &cpu_cur->_readlookup2);
     rx_rr(block, 0, 0, 0x89, REG_R9, REG_RAX);
     rx_shift_ri(block, 5, REG_RAX, 12);
     rx_rm_index(block, 0, 1, 0x8b, REG_RAX, REG_R11, REG_RAX, 3);
@@ -1949,7 +1965,7 @@ build_retf_routine(codeblock_t *block, int is32, int stack_32)
     }
     rx_rm(block, 0, 0, 0x89, REG_R9, REG_RBP, rx_state(&cpu_state.pc));
     build_far_cs_load(block);
-    rx_mov_ri64(block, REG_R8, (uint64_t) (uintptr_t) &timing_retf_pm);
+    rx_lea_cpu(block, REG_R8, &timing_retf_pm);
     rx_rm(block, 0, 0, 0x8b, REG_R8, REG_R8, 0);
     rx_rm(block, 0, 0, 0x29, REG_R8, REG_RBP, rx_state(&cpu_state._cycles)); /*SUB cycles, R8D*/
     rx_bytes(block, &ret, 1);
@@ -1994,10 +2010,10 @@ build_call_far_routine(codeblock_t *block, int is32, int stack_32)
     rx_rm(block, 0, 0, 0x0fb7, REG_RAX, REG_RBP, rx_state(&cpu_state.eflags));
     rx_test_ri(block, REG_RAX, VM_FLAG);
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
-    rx_mov_ri64(block, REG_R8, (uint64_t) (uintptr_t) &cpu_debug_regs_486);
+    rx_lea_cpu(block, REG_R8, &cpu_debug_regs_486);
     rx_alu_mi(block, 7, REG_R8, 0, 0);
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
-    rx_mov_ri64(block, REG_R8, (uint64_t) (uintptr_t) &stack32);
+    rx_lea_cpu(block, REG_R8, &cpu_stack32);
     rx_alu_mi(block, 7, REG_R8, 0, 0);
     miss[nr_miss++] = rx_jcc(block, stack_32 ? RX_CC_Z : RX_CC_NZ);
 
@@ -2028,7 +2044,7 @@ build_call_far_routine(codeblock_t *block, int is32, int stack_32)
     rx_rr(block, 0, 0, 0x09, REG_R9, REG_RAX); /*OR EAX, R9D*/
     rx_test_ri(block, REG_RAX, width - 1);
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
-    rx_mov_ri64(block, REG_R11, (uint64_t) (uintptr_t) writelookup2);
+    rx_load_cpu_ptr(block, REG_R11, &cpu_cur->_writelookup2);
     rx_rr(block, 0, 0, 0x89, REG_R10, REG_RAX);
     rx_shift_ri(block, 5, REG_RAX, 12);
     rx_rm_index(block, 0, 1, 0x8b, REG_RBX, REG_R11, REG_RAX, 3);
@@ -2066,30 +2082,30 @@ build_call_far_routine(codeblock_t *block, int is32, int stack_32)
 
     rx_rm(block, 0, 0, 0x89, REG_R9, REG_RBP, rx_state(&cpu_state.pc));
     rx_rr(block, 0, 0, 0x31, REG_R8, REG_R8);
-    rx_mov_ri64(block, REG_R10, (uint64_t) (uintptr_t) &optype);
+    rx_lea_cpu(block, REG_R10, &optype);
     rx_rm(block, 0, 0, 0x89, REG_R8, REG_R10, 0);
-    rx_mov_ri64(block, REG_R10, (uint64_t) (uintptr_t) &cgate16);
+    rx_lea_cpu(block, REG_R10, &cgate16);
     rx_rm(block, 0, 0, 0x89, REG_R8, REG_R10, 0);
-    rx_mov_ri64(block, REG_R10, (uint64_t) (uintptr_t) &cgate32);
+    rx_lea_cpu(block, REG_R10, &cgate32);
     rx_rm(block, 0, 0, 0x89, REG_R8, REG_R10, 0);
-    rx_mov_ri64(block, REG_R10, (uint64_t) (uintptr_t) &cgate_task);
+    rx_lea_cpu(block, REG_R10, &cgate_task);
     rx_rm(block, 0, 0, 0x89, REG_R8, REG_R10, 0);
-    rx_mov_ri64(block, REG_R10, (uint64_t) (uintptr_t) &call_gate_undo.active);
+    rx_lea_cpu(block, REG_R10, &call_gate_undo.active);
     rx_rm(block, 0, 0, 0x89, REG_R8, REG_R10, 0);
-    rx_mov_ri64(block, REG_R10, (uint64_t) (uintptr_t) &call_far_a_pending);
+    rx_lea_cpu(block, REG_R10, &call_far_a_pending);
     rx_rm(block, 0, 0, 0x89, REG_R8, REG_R10, 0);
     rx_rm(block, 0, 0, 0x8b, REG_R8, REG_R11, FAR_ENTRY(addr));
-    rx_mov_ri64(block, REG_R10, (uint64_t) (uintptr_t) &call_far_a_addr);
+    rx_lea_cpu(block, REG_R10, &call_far_a_addr);
     rx_rm(block, 0, 0, 0x89, REG_R8, REG_R10, 0);
     rx_rm(block, 0, 0, 0x0fb7, REG_R8, REG_R11, FAR_ENTRY(desc) + 4);
-    rx_mov_ri64(block, REG_R10, (uint64_t) (uintptr_t) &call_far_a_word);
+    rx_lea_cpu(block, REG_R10, &call_far_a_word);
     rx_rm(block, 1, 0, 0x89, REG_R8, REG_R10, 0);
     build_far_cs_load(block);
-    rx_mov_ri64(block, REG_R8, (uint64_t) (uintptr_t) &timing_call_pm);
+    rx_lea_cpu(block, REG_R8, &timing_call_pm);
     rx_rm(block, 0, 0, 0x8b, REG_R8, REG_R8, 0);
     rx_rm(block, 0, 0, 0x29, REG_R8, REG_RBP, rx_state(&cpu_state._cycles)); /*SUB cycles, R8D*/
     rx_rm(block, 0, 0, 0x8b, REG_R8, REG_RBP, rx_state(&cpu_state.seg_ss.base));
-    rx_mov_ri64(block, REG_R10, (uint64_t) (uintptr_t) &oldss);
+    rx_lea_cpu(block, REG_R10, &oldss);
     rx_rm(block, 0, 0, 0x89, REG_R8, REG_R10, 0);
     if (stack_32) {
         rx_rm(block, 0, 0, 0x8b, REG_R8, REG_RBP, rx_state(&ESP));
@@ -2151,7 +2167,7 @@ lx_abs(codeblock_t *block, int p66, int w, uint16_t op, int reg, void *p)
 {
     intptr_t disp = (intptr_t) p - ((intptr_t) &cpu_state + 128);
 
-    if (disp == (int32_t) disp)
+    if (is_in_cpu_ctx(p) && disp == (int32_t) disp)
         rx_rm(block, p66, w, op, reg, REG_RBP, (int32_t) disp);
     else {
         rx_mov_ri64(block, REG_R11, (uint64_t) (uintptr_t) p);
@@ -2307,9 +2323,9 @@ build_link_routine(codeblock_t *block, int is_short)
       a part of these cycles: the new value is still tsc_old plus all of
       them, and as in the C loop there must be some left to count. R10 = new
       tsc, R14D = cycles*/
-    lx_abs(block, 0, 1, 0x8b, REG_R10, is_short ? &tsc : &tsc_old);
+    lx_abs(block, 0, 1, 0x8b, REG_R10, is_short ? &tsc : &cpu_cur->_tsc_old);
     rx_rm(block, 0, 0, 0x8b, REG_R14, REG_RBP, rx_state(&cpu_state._cycles));
-    lx_abs(block, 0, 0, 0x8b, REG_R9, &cycles_old);
+    lx_abs(block, 0, 0, 0x8b, REG_R9, &cpu_cur->_cycles_old);
     rx_rr(block, 0, 0, 0x29, REG_R14, REG_R9); /*SUB R9D, R14D*/
     rx_rr(block, 0, 0, 0x85, REG_R9, REG_R9);
     miss[nr_miss++] = rx_jcc(block, LX_CC_LE);
@@ -2389,8 +2405,8 @@ build_link_routine(codeblock_t *block, int is_short)
 
     /*Every check passed: the C loop's stores, then the next block*/
     lx_abs(block, 0, 1, 0x89, REG_R10, &tsc);
-    lx_abs(block, 0, 1, 0x89, REG_R10, &tsc_old);
-    lx_abs(block, 0, 0, 0x89, REG_R14, &cycles_old);
+    lx_abs(block, 0, 1, 0x89, REG_R10, &cpu_cur->_tsc_old);
+    lx_abs(block, 0, 0, 0x89, REG_R14, &cpu_cur->_cycles_old);
     if (!is_short) {
         rx_rm(block, 0, 0, 0x0fb7, REG_RCX, REG_RBP, rx_state(&cpu_state.seg_cs.seg));
         lx_abs(block, 1, 0, 0x89, REG_RCX, &oldcs);
@@ -2473,8 +2489,9 @@ build_link_routine(codeblock_t *block, int is_short)
     rx_patch(uncached, rx_here());
     rx_rr(block, 0, 0, 0x85, REG_R9, REG_R9);
     no_paging = rx_jcc(block, RX_CC_NS);
-    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RBX, LINK_SLOT(xlat));
-    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RDX, 0);
+    rx_load_cpu_ptr(block, REG_R11, &cpu_cur->_readlookup2);
+    rx_rm(block, 0, 0, 0x8b, REG_RDX, REG_RBX, LINK_SLOT(xlat_page));
+    rx_bytes(block, load_xlat, 4);
     rx_rm(block, 0, 1, 0x3b, REG_RDX, REG_RBX, LINK_SLOT(xlat_val));
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
     rx_patch(rx_jmp(block), xlat_done);
@@ -2510,7 +2527,7 @@ build_link_routine(codeblock_t *block, int is_short)
     no_paging_2 = rx_jcc(block, RX_CC_NS);
     rx_rr(block, 0, 0, 0x89, REG_RCX, REG_RDX); /*MOV EDX, ECX*/
     rx_shift_ri(block, 5, REG_RDX, 12);
-    rx_mov_ri64(block, REG_R11, (uint64_t) (uintptr_t) readlookup2);
+    rx_load_cpu_ptr(block, REG_R11, &cpu_cur->_readlookup2);
     rx_bytes(block, load_xlat, 4);
     rx_alu_ri(block, 0, 7, REG_RDX, 0xffffffff);
     miss[nr_miss++] = rx_jcc(block, RX_CC_Z);
@@ -2889,12 +2906,13 @@ codegen_backend_prologue(codeblock_t *block)
 #else
     host_x86_SUB64_REG_IMM(block, REG_RSP, 0x48);
 #endif
+    host_x86_MOV64_REG_IMM(block, REG_RBP, (uint64_t) (uintptr_t) &cpu_cur_rbp);
+    host_x86_MOV64_REG_DEREF(block, REG_RBP, REG_RBP);
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     if (block_pos != BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET)
         fatal("codegen_backend_prologue - link entry at %i\n", block_pos);
     link_site = 0;
 #    endif
-    host_x86_MOV64_REG_IMM(block, REG_RBP, ((uintptr_t) &cpu_state) + 128);
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     /*The slot of the block's end, which the link routine reads first when
       the block is done: start loading each of its lines now, as the slots

@@ -37,7 +37,7 @@
 double      cpuclock = 233333333.0;
 uint32_t   *video_15to32, *video_16to32;
 int         xga_active;
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 
 static virge_t      virge;
 static s3d_render_t render;

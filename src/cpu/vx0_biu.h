@@ -80,6 +80,15 @@ enum {
 
 extern void        execx86_instruction(void);
 
+extern void        biu_pfq_set_pos_cpu(x86_cpu_t *cpu, int pos);
+extern void        biu_pfq_set_ip_cpu(x86_cpu_t *cpu, uint16_t ip);
+extern void        biu_pfq_set_prefetching_cpu(x86_cpu_t *cpu, int p);
+extern int         biu_pfq_get_pos_cpu(x86_cpu_t *cpu);
+extern uint16_t    biu_pfq_get_ip_cpu(x86_cpu_t *cpu);
+extern int         biu_pfq_get_prefetching_cpu(x86_cpu_t *cpu);
+extern int         biu_pfq_get_size_cpu(x86_cpu_t *cpu);
+extern void        wait_vx0_cpu(x86_cpu_t *cpu, int c, int bus);
+
 extern void        biu_pfq_set_pos(int pos);
 extern void        biu_pfq_set_ip(uint16_t ip);
 extern void        biu_pfq_set_prefetching(int p);
@@ -115,35 +124,28 @@ extern void        biu_suspend_fetch(void);
 extern void        biu_begin_eu(void);
 extern void        biu_wait_for_read_finish(void);
 
-extern uint8_t     biu_preload_byte;
+#define biu_preload_byte   (cpu_cur->_vx0.biu_preload_byte)
+#define bus_request_type   (cpu_cur->_vx0.bus_request_type)
+#define pic_data           (cpu_cur->_vx0.pic_data)
+#define biu_queue_preload  (cpu_cur->_vx0.biu_queue_preload)
 
-extern int         nx;
-extern int         oldc;
-extern int         cpu_alu_op;
-extern int         completed;
-extern int         in_rep;
-extern int         repeating;
-extern int         rep_c_flag;
-extern int         noint;
-extern int         tempc_fpu;
-extern int         clear_lock;
-extern int         is_new_biu;
+#define nx                 (cpu_cur->_vx0.nx)
+#define oldc               (cpu_cur->_x808x.oldc)
+#define cpu_alu_op         (cpu_cur->_x808x.cpu_alu_op)
+#define completed          (cpu_cur->_x808x.completed)
+#define in_rep             (cpu_cur->_x808x.in_rep)
+#define repeating          (cpu_cur->_x808x.repeating)
+#define rep_c_flag         (cpu_cur->_x808x.rep_c_flag)
+#define noint              (cpu_cur->_x808x.noint)
+#define tempc_fpu          (cpu_cur->_x808x.tempc_fpu)
+#define clear_lock         (cpu_cur->_x808x.clear_lock)
+#define is_new_biu         (cpu_cur->_x808x.is_new_biu)
 
-extern int         schedule_fetch;
-extern int         in_lock;
-extern int         bus_request_type;
-extern int         pic_data;
-extern int         biu_queue_preload;
-
-extern uint32_t    cpu_src;
-extern uint32_t    cpu_dest;
-
-extern uint32_t    cpu_data;
-
-extern uint32_t   *ovr_seg;
-
-/* Pointer tables needed for segment overrides. */
-extern uint32_t *  opseg[4];
-extern x86seg   *  _opseg[4];
+#define cpu_src            (cpu_cur->_x808x.cpu_src)
+#define cpu_dest           (cpu_cur->_x808x.cpu_dest)
+#define cpu_data           (cpu_cur->_x808x.cpu_data)
+#define ovr_seg            (cpu_cur->_x808x.ovr_seg)
+#define opseg              (cpu_cur->_x808x.opseg)
+#define _opseg             (cpu_cur->_x808x._opseg)
 
 #endif /*EMU_808X_BIU_H*/

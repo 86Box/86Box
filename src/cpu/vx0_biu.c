@@ -41,38 +41,35 @@
 #define do_cycle()           wait_vx0(1, 0)
 #define do_cycle_i()         do_cycle()
 
-uint8_t            biu_preload_byte      = 0x00;
+#define pfq_ip              (cpu_cur->_vx0.pfq_ip)
+#define pfq_in              (cpu_cur->_vx0.pfq_in)
+#define pfq_size            (cpu_cur->_vx0.pfq_size)
+#define pfq                 (cpu_cur->_vx0.pfq)
+#define biu_cycles          (cpu_cur->_vx0.biu_cycles)
+#define biu_wait            (cpu_cur->_vx0.biu_wait)
+#define biu_wait_length     (cpu_cur->_vx0.biu_wait_length)
+#define mem_data            (cpu_cur->_vx0.mem_data)
+#define mem_seg             (cpu_cur->_vx0.mem_seg)
+#define mem_addr            (cpu_cur->_vx0.mem_addr)
+#define biu_state           (cpu_cur->_vx0.biu_state)
+#define biu_next_state      (cpu_cur->_vx0.biu_next_state)
+#define biu_state_length    (cpu_cur->_vx0.biu_state_length)
+#define biu_state_total_len (cpu_cur->_vx0.biu_state_total_len)
+#define dma_state           (cpu_cur->_vx0.dma_state)
+#define dma_state_length    (cpu_cur->_vx0.dma_state_length)
+#define wait_states         (cpu_cur->_vx0.wait_states)
+#define fetch_suspended     (cpu_cur->_vx0.fetch_suspended)
+#define dma_wait_states     (cpu_cur->_vx0.dma_wait_states)
+#define bus_access_done     (cpu_cur->_vx0.bus_access_done)
 
-int                bus_request_type      = 0;
-
-int                pic_data              = -1;
-int                biu_queue_preload     = 0;
-
-/* The IP equivalent of the current prefetch queue position. */
-static uint16_t    pfq_ip                = 0x0000;
-static uint16_t    pfq_in                = 0x0000;
-
-/* Variables to aid with the prefetch queue operation. */
-static int         pfq_size              = 0;
-
-/* The prefetch queue (4 bytes for 8088, 6 bytes for 8086). */
-static uint8_t     pfq[6];
-
-static int         biu_cycles            = 0;
-static int         biu_wait              = 0;
-static int         biu_wait_length       = 0;
-static uint16_t    mem_data              = 0;
-static uint32_t    mem_seg               = 0;
-static uint16_t    mem_addr              = 0;
-static int         biu_state             = 0;
-static int         biu_next_state        = 0;
-static int         biu_state_length      = 0;
-static int         biu_state_total_len   = 0;
-static int         dma_state             = 0;
-static int         dma_state_length      = 0;
-static int         wait_states           = 0;
-static int         fetch_suspended       = 0;
-static int         dma_wait_states       = 0;
+void biu_pfq_set_pos_cpu(x86_cpu_t *cpu, int pos) { (void) cpu; biu_pfq_set_pos(pos); }
+void biu_pfq_set_ip_cpu(x86_cpu_t *cpu, uint16_t ip) { (void) cpu; biu_pfq_set_ip(ip); }
+void biu_pfq_set_prefetching_cpu(x86_cpu_t *cpu, int p) { (void) cpu; biu_pfq_set_prefetching(p); }
+int biu_pfq_get_pos_cpu(x86_cpu_t *cpu) { (void) cpu; return biu_pfq_get_pos(); }
+uint16_t biu_pfq_get_ip_cpu(x86_cpu_t *cpu) { (void) cpu; return biu_pfq_get_ip(); }
+int biu_pfq_get_prefetching_cpu(x86_cpu_t *cpu) { (void) cpu; return biu_pfq_get_prefetching(); }
+int biu_pfq_get_size_cpu(x86_cpu_t *cpu) { (void) cpu; return biu_pfq_get_size(); }
+void wait_vx0_cpu(x86_cpu_t *cpu, int c, int bus) { (void) cpu; wait_vx0(c, bus); }
 
 #define BUS_CYCLE       (biu_cycles & 3)
 #define BUS_CYCLE_T1    biu_cycles = 0
@@ -194,7 +191,7 @@ static void pfq_add(void);
 static void
 pfq_resume(int delay)
 {
-    if (is_nec)
+    if (cpu_is_nec)
        biu_state = BIU_STATE_PF;
     else {
         biu_state = BIU_STATE_RESUME;
@@ -206,7 +203,7 @@ pfq_resume(int delay)
 static void
 pfq_switch_to_pf(int delay)
 {
-    if (is_nec)
+    if (cpu_is_nec)
        biu_next_state = BIU_STATE_PF;
     else {
         biu_next_state = BIU_STATE_RESUME;
@@ -228,16 +225,16 @@ static void
 pfq_schedule(void)
 {
     if (biu_state == BIU_STATE_EU) {
-        if (!is_nec && biu_queue_delay()) {
+        if (!cpu_is_nec && biu_queue_delay()) {
             biu_next_state = BIU_STATE_DELAY;
             biu_state_length = 3;
             biu_state_total_len = 3;
-        } else if ((is_nec || !fetch_suspended) && (pfq_pos < 4))
+        } else if ((cpu_is_nec || !fetch_suspended) && (pfq_pos < 4))
             biu_next_state = BIU_STATE_PF;
         else
             biu_next_state = BIU_STATE_IDLE;
     } else {
-        if (!is_nec && biu_queue_delay()) {
+        if (!cpu_is_nec && biu_queue_delay()) {
             biu_next_state = BIU_STATE_DELAY;
             biu_state_length = 3;
             biu_state_total_len = 3;
@@ -335,7 +332,7 @@ bus_do_io(int io_type)
     int      old_cycles = cycles;
 
     if ((CS == DEBUG_SEG) && (cpu_state.pc >= DEBUG_OFF_L) && (cpu_state.pc <= DEBUG_OFF_H)) {
-        vx0_biu_log("(%02X) bus_do_io(%02X): %04X\n", opcode, io_type, cpu_state.eaaddr);
+        vx0_biu_log("(%02X) bus_do_io(%02X): %04X\n", cpu_opcode, io_type, cpu_state.eaaddr);
     }
 
     if (io_type & BUS_OUT) {
@@ -394,7 +391,7 @@ bus_do_mem(int io_type)
         if (io_type & BUS_WIDE)
             bus_writew(mem_seg, (uint32_t) mem_addr, mem_data);
         else if (io_type & BUS_HIGH) {
-            if (is186 && !is_nec)
+            if (is186 && !cpu_is_nec)
                 bus_writeb(mem_seg, ((uint32_t) mem_addr) + 1, mem_data >> 8);
             else
                 bus_writeb(mem_seg, (uint32_t) ((mem_addr + 1) & 0xffff), mem_data >> 8);
@@ -404,7 +401,7 @@ bus_do_mem(int io_type)
         if (io_type & BUS_WIDE)
             mem_data = bus_readw(mem_seg, (uint32_t) mem_addr);
         else if (io_type & BUS_HIGH) {
-            if (is186 && !is_nec)
+            if (is186 && !cpu_is_nec)
                 mem_data = (mem_data & 0x00ff) |
                            (((uint16_t) bus_readb(mem_seg, ((uint32_t) mem_addr) + 1)) << 8);
             else
@@ -532,7 +529,7 @@ do_bus_access(void)
     int io_type = (biu_state == BIU_STATE_EU) ? bus_request_type : BUS_CODE;
 
     if ((CS == DEBUG_SEG) && (cpu_state.pc >= DEBUG_OFF_L) && (cpu_state.pc <= DEBUG_OFF_H)) {
-        vx0_biu_log("[%04X:%04X] %02X bus access %02X\n", CS, cpu_state.pc, opcode, io_type);
+        vx0_biu_log("[%04X:%04X] %02X bus access %02X\n", CS, cpu_state.pc, cpu_opcode, io_type);
     }
 
     if (io_type != 0) {
@@ -567,8 +564,6 @@ biu_queue_has_room(void)
     else
         return pfq_pos < 4;
 }
-
-static int bus_access_done = 0;
 
 static void
 biu_do_cycle(void)
@@ -707,13 +702,13 @@ biu_eu_request(void)
             break;
         case BIU_STATE_RESUME:
             /* Resume it - leftover cycles. */
-            if (!is_nec)  for (uint8_t i = 0; i < (biu_state_total_len - biu_state_length); i++)
+            if (!cpu_is_nec)  for (uint8_t i = 0; i < (biu_state_total_len - biu_state_length); i++)
                 biu_cycle_idle(biu_state);
             break;
         case BIU_STATE_IDLE:
         case BIU_STATE_SUSP:
             /* Resume it - 3 cycles. */
-            if (!is_nec)  for (uint8_t i = 0; i < 3; i++)
+            if (!cpu_is_nec)  for (uint8_t i = 0; i < 3; i++)
                 biu_cycle_idle(biu_state);
             break;
         case BIU_STATE_DELAY:
@@ -738,7 +733,7 @@ biu_eu_request(void)
                        biu_cycle();
                     while (BUS_CYCLE != BUS_T1); 
                     /* The two abort cycles. */
-                    if (!is_nec)  for (uint8_t i = 0; i < 2; i++)
+                    if (!cpu_is_nec)  for (uint8_t i = 0; i < 2; i++)
                         biu_cycle_idle(BIU_STATE_IDLE);
                     break;
 
@@ -758,7 +753,7 @@ void
 wait_vx0(int c, UNUSED(int bus))
 {
     if ((CS == DEBUG_SEG) && (cpu_state.pc >= DEBUG_OFF_L) && (cpu_state.pc <= DEBUG_OFF_H)) {
-        vx0_biu_log("[%04X:%04X] %02X %i cycles\n", CS, cpu_state.pc, opcode, c);
+        vx0_biu_log("[%04X:%04X] %02X %i cycles\n", CS, cpu_state.pc, cpu_opcode, c);
     }
 
     for (uint16_t i = 0; i < c; i++)
@@ -916,7 +911,7 @@ readmemw_vx0(uint32_t s, uint16_t a)
 uint16_t
 readmem_vx0(uint32_t s)
 {
-    if (opcode & 1)
+    if (cpu_opcode & 1)
         return readmemw_vx0(s, cpu_state.eaaddr);
     else
         return (uint16_t) readmemb_vx0(s, cpu_state.eaaddr);
@@ -1048,7 +1043,7 @@ writememb_vx0(uint32_t s, uint32_t a, uint8_t v)
     bus_request_type = 0;
 
     if ((addr >= 0xf0000) && (addr <= 0xfffff))
-        last_addr = addr & 0xffff;
+        cpu_last_addr = addr & 0xffff;
 }
 
 /* Writes a word to the memory and advances the BIU. */
@@ -1084,13 +1079,13 @@ writememw_vx0(uint32_t s, uint32_t a, uint16_t v)
     bus_request_type = 0;
 
     if ((addr >= 0xf0000) && (addr <= 0xfffff))
-        last_addr = addr & 0xffff;
+        cpu_last_addr = addr & 0xffff;
 }
 
 void
 writemem_vx0(uint32_t s, uint16_t v)
 {
-    if (opcode & 1)
+    if (cpu_opcode & 1)
         writememw_vx0(s, cpu_state.eaaddr, v);
     else
         writememb_vx0(s, cpu_state.eaaddr, (uint8_t) (v & 0xff));
@@ -1148,7 +1143,7 @@ writememl_vx0(uint32_t s, uint32_t a, uint32_t v)
     bus_request_type = 0;
 
     if ((addr >= 0xf0000) && (addr <= 0xfffff))
-        last_addr = addr & 0xffff;
+        cpu_last_addr = addr & 0xffff;
 }
 
 void
@@ -1203,7 +1198,7 @@ writememq_vx0(uint32_t s, uint32_t a, uint64_t v)
     bus_request_type = 0;
 
     if ((addr >= 0xf0000) && (addr <= 0xfffff))
-        last_addr = addr & 0xffff;
+        cpu_last_addr = addr & 0xffff;
 }
 
 static void
@@ -1268,8 +1263,8 @@ void
 biu_resume_on_queue_read(void)
 {
     if ((biu_next_state == BIU_STATE_IDLE) && (pfq_pos == 3))
-        // pfq_switch_to_pf(is_nec ? 0 : ((biu_state == BIU_STATE_IDLE) ? 3 : 0));
-        pfq_switch_to_pf(is_nec ? 0 : 3);
+        // pfq_switch_to_pf(cpu_is_nec ? 0 : ((biu_state == BIU_STATE_IDLE) ? 3 : 0));
+        pfq_switch_to_pf(cpu_is_nec ? 0 : 3);
 }
 
 /* Fetches a byte from the prefetch queue, or from memory if the queue has
@@ -1338,7 +1333,7 @@ biu_pfq_fetchw(void)
 uint16_t
 biu_pfq_fetch(void)
 {
-    if (opcode & 1)
+    if (cpu_opcode & 1)
         return biu_pfq_fetchw();
     else
         return (uint16_t) biu_pfq_fetchb();
@@ -1387,7 +1382,7 @@ biu_suspend_fetch(void)
     fetch_suspended = 1;
 
     if (biu_state == BIU_STATE_PF) {
-        if (is_nec)
+        if (cpu_is_nec)
             BUS_CYCLE_T1;
         else {
             biu_bus_wait_finish();

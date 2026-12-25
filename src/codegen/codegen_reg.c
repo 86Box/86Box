@@ -120,156 +120,165 @@ enum {
 
 struct
 {
-    int   native_size;
-    void *p;
-    int   type;
-    int   is_volatile;
+    int      native_size;
+    intptr_t offset;
+    int      type;
+    int      is_volatile;
+    uint8_t  is_stack;
 } ireg_data[IREG_COUNT] = {
-    [IREG_EAX] = {REG_DWORD,          &EAX,                               REG_INTEGER, REG_PERMANENT},
-    [IREG_ECX] = { REG_DWORD,         &ECX,                               REG_INTEGER, REG_PERMANENT},
-    [IREG_EDX] = { REG_DWORD,         &EDX,                               REG_INTEGER, REG_PERMANENT},
-    [IREG_EBX] = { REG_DWORD,         &EBX,                               REG_INTEGER, REG_PERMANENT},
-    [IREG_ESP] = { REG_DWORD,         &ESP,                               REG_INTEGER, REG_PERMANENT},
-    [IREG_EBP] = { REG_DWORD,         &EBP,                               REG_INTEGER, REG_PERMANENT},
-    [IREG_ESI] = { REG_DWORD,         &ESI,                               REG_INTEGER, REG_PERMANENT},
-    [IREG_EDI] = { REG_DWORD,         &EDI,                               REG_INTEGER, REG_PERMANENT},
+    [IREG_EAX] = {REG_DWORD,          (intptr_t) offsetof(x86_cpu_t, _state.regs[0].l),                               REG_INTEGER, REG_PERMANENT},
+    [IREG_ECX] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.regs[1].l),                               REG_INTEGER, REG_PERMANENT},
+    [IREG_EDX] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.regs[2].l),                               REG_INTEGER, REG_PERMANENT},
+    [IREG_EBX] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.regs[3].l),                               REG_INTEGER, REG_PERMANENT},
+    [IREG_ESP] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.regs[4].l),                               REG_INTEGER, REG_PERMANENT},
+    [IREG_EBP] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.regs[5].l),                               REG_INTEGER, REG_PERMANENT},
+    [IREG_ESI] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.regs[6].l),                               REG_INTEGER, REG_PERMANENT},
+    [IREG_EDI] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.regs[7].l),                               REG_INTEGER, REG_PERMANENT},
 
-    [IREG_flags_op]  = { REG_DWORD,         &cpu_state.flags_op,                REG_INTEGER, REG_PERMANENT},
-    [IREG_flags_res] = { REG_DWORD,         &cpu_state.flags_res,               REG_INTEGER, REG_PERMANENT},
-    [IREG_flags_op1] = { REG_DWORD,         &cpu_state.flags_op1,               REG_INTEGER, REG_PERMANENT},
-    [IREG_flags_op2] = { REG_DWORD,         &cpu_state.flags_op2,               REG_INTEGER, REG_PERMANENT},
+    [IREG_flags_op]  = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.flags_op),                REG_INTEGER, REG_PERMANENT},
+    [IREG_flags_res] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.flags_res),               REG_INTEGER, REG_PERMANENT},
+    [IREG_flags_op1] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.flags_op1),               REG_INTEGER, REG_PERMANENT},
+    [IREG_flags_op2] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.flags_op2),               REG_INTEGER, REG_PERMANENT},
 
-    [IREG_pc]    = { REG_DWORD,         &cpu_state.pc,                      REG_INTEGER, REG_PERMANENT},
-    [IREG_oldpc] = { REG_DWORD,         &cpu_state.oldpc,                   REG_INTEGER, REG_PERMANENT},
+    [IREG_pc]    = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.pc),                      REG_INTEGER, REG_PERMANENT},
+    [IREG_oldpc] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.oldpc),                   REG_INTEGER, REG_PERMANENT},
 
-    [IREG_eaaddr] = { REG_DWORD,         &cpu_state.eaaddr,                  REG_INTEGER, REG_PERMANENT},
-    [IREG_ea_seg] = { REG_POINTER,       &cpu_state.ea_seg,                  REG_INTEGER, REG_PERMANENT},
+    [IREG_eaaddr] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.eaaddr),                  REG_INTEGER, REG_PERMANENT},
+    [IREG_ea_seg] = { REG_POINTER,       (intptr_t) offsetof(x86_cpu_t, _state.ea_seg),                  REG_INTEGER, REG_PERMANENT},
 
-    [IREG_op32]   = { REG_DWORD,         &cpu_state.op32,                    REG_INTEGER, REG_PERMANENT},
-    [IREG_ssegsx] = { REG_BYTE,          &cpu_state.ssegs,                   REG_INTEGER, REG_PERMANENT},
+    [IREG_op32]   = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.op32),                    REG_INTEGER, REG_PERMANENT},
+    [IREG_ssegsx] = { REG_BYTE,          (intptr_t) offsetof(x86_cpu_t, _state.ssegs),                   REG_INTEGER, REG_PERMANENT},
 
-    [IREG_rm_mod_reg] = { REG_DWORD,         &cpu_state.rm_data.rm_mod_reg_data, REG_INTEGER, REG_PERMANENT},
+    [IREG_rm_mod_reg] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.rm_data.rm_mod_reg_data), REG_INTEGER, REG_PERMANENT},
 
-    [IREG_cycles] = { REG_DWORD,         &cpu_state._cycles,                 REG_INTEGER, REG_PERMANENT},
+    [IREG_cycles] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state._cycles),                 REG_INTEGER, REG_PERMANENT},
 
-    [IREG_CS_base] = { REG_DWORD,         &cpu_state.seg_cs.base,             REG_INTEGER, REG_PERMANENT},
-    [IREG_DS_base] = { REG_DWORD,         &cpu_state.seg_ds.base,             REG_INTEGER, REG_PERMANENT},
-    [IREG_ES_base] = { REG_DWORD,         &cpu_state.seg_es.base,             REG_INTEGER, REG_PERMANENT},
-    [IREG_FS_base] = { REG_DWORD,         &cpu_state.seg_fs.base,             REG_INTEGER, REG_PERMANENT},
-    [IREG_GS_base] = { REG_DWORD,         &cpu_state.seg_gs.base,             REG_INTEGER, REG_PERMANENT},
-    [IREG_SS_base] = { REG_DWORD,         &cpu_state.seg_ss.base,             REG_INTEGER, REG_PERMANENT},
+    [IREG_CS_base] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_cs.base),             REG_INTEGER, REG_PERMANENT},
+    [IREG_DS_base] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_ds.base),             REG_INTEGER, REG_PERMANENT},
+    [IREG_ES_base] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_es.base),             REG_INTEGER, REG_PERMANENT},
+    [IREG_FS_base] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_fs.base),             REG_INTEGER, REG_PERMANENT},
+    [IREG_GS_base] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_gs.base),             REG_INTEGER, REG_PERMANENT},
+    [IREG_SS_base] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_ss.base),             REG_INTEGER, REG_PERMANENT},
 
-    [IREG_CS_seg] = { REG_WORD,          &cpu_state.seg_cs.seg,              REG_INTEGER, REG_PERMANENT},
-    [IREG_DS_seg] = { REG_WORD,          &cpu_state.seg_ds.seg,              REG_INTEGER, REG_PERMANENT},
-    [IREG_ES_seg] = { REG_WORD,          &cpu_state.seg_es.seg,              REG_INTEGER, REG_PERMANENT},
-    [IREG_FS_seg] = { REG_WORD,          &cpu_state.seg_fs.seg,              REG_INTEGER, REG_PERMANENT},
-    [IREG_GS_seg] = { REG_WORD,          &cpu_state.seg_gs.seg,              REG_INTEGER, REG_PERMANENT},
-    [IREG_SS_seg] = { REG_WORD,          &cpu_state.seg_ss.seg,              REG_INTEGER, REG_PERMANENT},
+    [IREG_CS_seg] = { REG_WORD,          (intptr_t) offsetof(x86_cpu_t, _state.seg_cs.seg),              REG_INTEGER, REG_PERMANENT},
+    [IREG_DS_seg] = { REG_WORD,          (intptr_t) offsetof(x86_cpu_t, _state.seg_ds.seg),              REG_INTEGER, REG_PERMANENT},
+    [IREG_ES_seg] = { REG_WORD,          (intptr_t) offsetof(x86_cpu_t, _state.seg_es.seg),              REG_INTEGER, REG_PERMANENT},
+    [IREG_FS_seg] = { REG_WORD,          (intptr_t) offsetof(x86_cpu_t, _state.seg_fs.seg),              REG_INTEGER, REG_PERMANENT},
+    [IREG_GS_seg] = { REG_WORD,          (intptr_t) offsetof(x86_cpu_t, _state.seg_gs.seg),              REG_INTEGER, REG_PERMANENT},
+    [IREG_SS_seg] = { REG_WORD,          (intptr_t) offsetof(x86_cpu_t, _state.seg_ss.seg),              REG_INTEGER, REG_PERMANENT},
 
-    [IREG_FPU_TOP] = { REG_DWORD,         &cpu_state.TOP,                     REG_INTEGER, REG_PERMANENT},
+    [IREG_FPU_TOP] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.TOP),                     REG_INTEGER, REG_PERMANENT},
 
-    [IREG_ST0] = { REG_FPU_ST_DOUBLE, &cpu_state.ST[0],                   REG_FP,      REG_PERMANENT},
-    [IREG_ST1] = { REG_FPU_ST_DOUBLE, &cpu_state.ST[0],                   REG_FP,      REG_PERMANENT},
-    [IREG_ST2] = { REG_FPU_ST_DOUBLE, &cpu_state.ST[0],                   REG_FP,      REG_PERMANENT},
-    [IREG_ST3] = { REG_FPU_ST_DOUBLE, &cpu_state.ST[0],                   REG_FP,      REG_PERMANENT},
-    [IREG_ST4] = { REG_FPU_ST_DOUBLE, &cpu_state.ST[0],                   REG_FP,      REG_PERMANENT},
-    [IREG_ST5] = { REG_FPU_ST_DOUBLE, &cpu_state.ST[0],                   REG_FP,      REG_PERMANENT},
-    [IREG_ST6] = { REG_FPU_ST_DOUBLE, &cpu_state.ST[0],                   REG_FP,      REG_PERMANENT},
-    [IREG_ST7] = { REG_FPU_ST_DOUBLE, &cpu_state.ST[0],                   REG_FP,      REG_PERMANENT},
+    [IREG_ST0] = { REG_FPU_ST_DOUBLE, (intptr_t) offsetof(x86_cpu_t, _state.ST[0]),                   REG_FP,      REG_PERMANENT},
+    [IREG_ST1] = { REG_FPU_ST_DOUBLE, (intptr_t) offsetof(x86_cpu_t, _state.ST[0]),                   REG_FP,      REG_PERMANENT},
+    [IREG_ST2] = { REG_FPU_ST_DOUBLE, (intptr_t) offsetof(x86_cpu_t, _state.ST[0]),                   REG_FP,      REG_PERMANENT},
+    [IREG_ST3] = { REG_FPU_ST_DOUBLE, (intptr_t) offsetof(x86_cpu_t, _state.ST[0]),                   REG_FP,      REG_PERMANENT},
+    [IREG_ST4] = { REG_FPU_ST_DOUBLE, (intptr_t) offsetof(x86_cpu_t, _state.ST[0]),                   REG_FP,      REG_PERMANENT},
+    [IREG_ST5] = { REG_FPU_ST_DOUBLE, (intptr_t) offsetof(x86_cpu_t, _state.ST[0]),                   REG_FP,      REG_PERMANENT},
+    [IREG_ST6] = { REG_FPU_ST_DOUBLE, (intptr_t) offsetof(x86_cpu_t, _state.ST[0]),                   REG_FP,      REG_PERMANENT},
+    [IREG_ST7] = { REG_FPU_ST_DOUBLE, (intptr_t) offsetof(x86_cpu_t, _state.ST[0]),                   REG_FP,      REG_PERMANENT},
 
-    [IREG_tag0] = { REG_FPU_ST_BYTE,   &cpu_state.tag[0],                  REG_INTEGER, REG_PERMANENT},
-    [IREG_tag1] = { REG_FPU_ST_BYTE,   &cpu_state.tag[0],                  REG_INTEGER, REG_PERMANENT},
-    [IREG_tag2] = { REG_FPU_ST_BYTE,   &cpu_state.tag[0],                  REG_INTEGER, REG_PERMANENT},
-    [IREG_tag3] = { REG_FPU_ST_BYTE,   &cpu_state.tag[0],                  REG_INTEGER, REG_PERMANENT},
-    [IREG_tag4] = { REG_FPU_ST_BYTE,   &cpu_state.tag[0],                  REG_INTEGER, REG_PERMANENT},
-    [IREG_tag5] = { REG_FPU_ST_BYTE,   &cpu_state.tag[0],                  REG_INTEGER, REG_PERMANENT},
-    [IREG_tag6] = { REG_FPU_ST_BYTE,   &cpu_state.tag[0],                  REG_INTEGER, REG_PERMANENT},
-    [IREG_tag7] = { REG_FPU_ST_BYTE,   &cpu_state.tag[0],                  REG_INTEGER, REG_PERMANENT},
+    [IREG_tag0] = { REG_FPU_ST_BYTE,   (intptr_t) offsetof(x86_cpu_t, _state.tag[0]),                  REG_INTEGER, REG_PERMANENT},
+    [IREG_tag1] = { REG_FPU_ST_BYTE,   (intptr_t) offsetof(x86_cpu_t, _state.tag[0]),                  REG_INTEGER, REG_PERMANENT},
+    [IREG_tag2] = { REG_FPU_ST_BYTE,   (intptr_t) offsetof(x86_cpu_t, _state.tag[0]),                  REG_INTEGER, REG_PERMANENT},
+    [IREG_tag3] = { REG_FPU_ST_BYTE,   (intptr_t) offsetof(x86_cpu_t, _state.tag[0]),                  REG_INTEGER, REG_PERMANENT},
+    [IREG_tag4] = { REG_FPU_ST_BYTE,   (intptr_t) offsetof(x86_cpu_t, _state.tag[0]),                  REG_INTEGER, REG_PERMANENT},
+    [IREG_tag5] = { REG_FPU_ST_BYTE,   (intptr_t) offsetof(x86_cpu_t, _state.tag[0]),                  REG_INTEGER, REG_PERMANENT},
+    [IREG_tag6] = { REG_FPU_ST_BYTE,   (intptr_t) offsetof(x86_cpu_t, _state.tag[0]),                  REG_INTEGER, REG_PERMANENT},
+    [IREG_tag7] = { REG_FPU_ST_BYTE,   (intptr_t) offsetof(x86_cpu_t, _state.tag[0]),                  REG_INTEGER, REG_PERMANENT},
 
-    [IREG_ST0_i64] = { REG_FPU_ST_QWORD,  &cpu_state.MM[0],                   REG_FP,      REG_PERMANENT},
-    [IREG_ST1_i64] = { REG_FPU_ST_QWORD,  &cpu_state.MM[0],                   REG_FP,      REG_PERMANENT},
-    [IREG_ST2_i64] = { REG_FPU_ST_QWORD,  &cpu_state.MM[0],                   REG_FP,      REG_PERMANENT},
-    [IREG_ST3_i64] = { REG_FPU_ST_QWORD,  &cpu_state.MM[0],                   REG_FP,      REG_PERMANENT},
-    [IREG_ST4_i64] = { REG_FPU_ST_QWORD,  &cpu_state.MM[0],                   REG_FP,      REG_PERMANENT},
-    [IREG_ST5_i64] = { REG_FPU_ST_QWORD,  &cpu_state.MM[0],                   REG_FP,      REG_PERMANENT},
-    [IREG_ST6_i64] = { REG_FPU_ST_QWORD,  &cpu_state.MM[0],                   REG_FP,      REG_PERMANENT},
-    [IREG_ST7_i64] = { REG_FPU_ST_QWORD,  &cpu_state.MM[0],                   REG_FP,      REG_PERMANENT},
+    [IREG_ST0_i64] = { REG_FPU_ST_QWORD,  (intptr_t) offsetof(x86_cpu_t, _state.MM[0]),                   REG_FP,      REG_PERMANENT},
+    [IREG_ST1_i64] = { REG_FPU_ST_QWORD,  (intptr_t) offsetof(x86_cpu_t, _state.MM[0]),                   REG_FP,      REG_PERMANENT},
+    [IREG_ST2_i64] = { REG_FPU_ST_QWORD,  (intptr_t) offsetof(x86_cpu_t, _state.MM[0]),                   REG_FP,      REG_PERMANENT},
+    [IREG_ST3_i64] = { REG_FPU_ST_QWORD,  (intptr_t) offsetof(x86_cpu_t, _state.MM[0]),                   REG_FP,      REG_PERMANENT},
+    [IREG_ST4_i64] = { REG_FPU_ST_QWORD,  (intptr_t) offsetof(x86_cpu_t, _state.MM[0]),                   REG_FP,      REG_PERMANENT},
+    [IREG_ST5_i64] = { REG_FPU_ST_QWORD,  (intptr_t) offsetof(x86_cpu_t, _state.MM[0]),                   REG_FP,      REG_PERMANENT},
+    [IREG_ST6_i64] = { REG_FPU_ST_QWORD,  (intptr_t) offsetof(x86_cpu_t, _state.MM[0]),                   REG_FP,      REG_PERMANENT},
+    [IREG_ST7_i64] = { REG_FPU_ST_QWORD,  (intptr_t) offsetof(x86_cpu_t, _state.MM[0]),                   REG_FP,      REG_PERMANENT},
 
-    [IREG_MM0x] = { REG_QWORD,         &cpu_state.MM[0],                   REG_FP,      REG_PERMANENT},
-    [IREG_MM1x] = { REG_QWORD,         &cpu_state.MM[1],                   REG_FP,      REG_PERMANENT},
-    [IREG_MM2x] = { REG_QWORD,         &cpu_state.MM[2],                   REG_FP,      REG_PERMANENT},
-    [IREG_MM3x] = { REG_QWORD,         &cpu_state.MM[3],                   REG_FP,      REG_PERMANENT},
-    [IREG_MM4x] = { REG_QWORD,         &cpu_state.MM[4],                   REG_FP,      REG_PERMANENT},
-    [IREG_MM5x] = { REG_QWORD,         &cpu_state.MM[5],                   REG_FP,      REG_PERMANENT},
-    [IREG_MM6x] = { REG_QWORD,         &cpu_state.MM[6],                   REG_FP,      REG_PERMANENT},
-    [IREG_MM7x] = { REG_QWORD,         &cpu_state.MM[7],                   REG_FP,      REG_PERMANENT},
+    [IREG_MM0x] = { REG_QWORD,         (intptr_t) offsetof(x86_cpu_t, _state.MM[0]),                   REG_FP,      REG_PERMANENT},
+    [IREG_MM1x] = { REG_QWORD,         (intptr_t) offsetof(x86_cpu_t, _state.MM[1]),                   REG_FP,      REG_PERMANENT},
+    [IREG_MM2x] = { REG_QWORD,         (intptr_t) offsetof(x86_cpu_t, _state.MM[2]),                   REG_FP,      REG_PERMANENT},
+    [IREG_MM3x] = { REG_QWORD,         (intptr_t) offsetof(x86_cpu_t, _state.MM[3]),                   REG_FP,      REG_PERMANENT},
+    [IREG_MM4x] = { REG_QWORD,         (intptr_t) offsetof(x86_cpu_t, _state.MM[4]),                   REG_FP,      REG_PERMANENT},
+    [IREG_MM5x] = { REG_QWORD,         (intptr_t) offsetof(x86_cpu_t, _state.MM[5]),                   REG_FP,      REG_PERMANENT},
+    [IREG_MM6x] = { REG_QWORD,         (intptr_t) offsetof(x86_cpu_t, _state.MM[6]),                   REG_FP,      REG_PERMANENT},
+    [IREG_MM7x] = { REG_QWORD,         (intptr_t) offsetof(x86_cpu_t, _state.MM[7]),                   REG_FP,      REG_PERMANENT},
 
-    [IREG_SF_MM0x] = { REG_QWORD,      &fpu_state.st_space[0].signif,      REG_FP,      REG_PERMANENT},
-    [IREG_SF_MM1x] = { REG_QWORD,      &fpu_state.st_space[1].signif,      REG_FP,      REG_PERMANENT},
-    [IREG_SF_MM2x] = { REG_QWORD,      &fpu_state.st_space[2].signif,      REG_FP,      REG_PERMANENT},
-    [IREG_SF_MM3x] = { REG_QWORD,      &fpu_state.st_space[3].signif,      REG_FP,      REG_PERMANENT},
-    [IREG_SF_MM4x] = { REG_QWORD,      &fpu_state.st_space[4].signif,      REG_FP,      REG_PERMANENT},
-    [IREG_SF_MM5x] = { REG_QWORD,      &fpu_state.st_space[5].signif,      REG_FP,      REG_PERMANENT},
-    [IREG_SF_MM6x] = { REG_QWORD,      &fpu_state.st_space[6].signif,      REG_FP,      REG_PERMANENT},
-    [IREG_SF_MM7x] = { REG_QWORD,      &fpu_state.st_space[7].signif,      REG_FP,      REG_PERMANENT},
+    [IREG_SF_MM0x] = { REG_QWORD,      (intptr_t) offsetof(x86_cpu_t, _fpu.st_space[0].signif),      REG_FP,      REG_PERMANENT},
+    [IREG_SF_MM1x] = { REG_QWORD,      (intptr_t) offsetof(x86_cpu_t, _fpu.st_space[1].signif),      REG_FP,      REG_PERMANENT},
+    [IREG_SF_MM2x] = { REG_QWORD,      (intptr_t) offsetof(x86_cpu_t, _fpu.st_space[2].signif),      REG_FP,      REG_PERMANENT},
+    [IREG_SF_MM3x] = { REG_QWORD,      (intptr_t) offsetof(x86_cpu_t, _fpu.st_space[3].signif),      REG_FP,      REG_PERMANENT},
+    [IREG_SF_MM4x] = { REG_QWORD,      (intptr_t) offsetof(x86_cpu_t, _fpu.st_space[4].signif),      REG_FP,      REG_PERMANENT},
+    [IREG_SF_MM5x] = { REG_QWORD,      (intptr_t) offsetof(x86_cpu_t, _fpu.st_space[5].signif),      REG_FP,      REG_PERMANENT},
+    [IREG_SF_MM6x] = { REG_QWORD,      (intptr_t) offsetof(x86_cpu_t, _fpu.st_space[6].signif),      REG_FP,      REG_PERMANENT},
+    [IREG_SF_MM7x] = { REG_QWORD,      (intptr_t) offsetof(x86_cpu_t, _fpu.st_space[7].signif),      REG_FP,      REG_PERMANENT},
 
-    [IREG_NPXCx] = { REG_WORD,          &cpu_state.npxc,                    REG_INTEGER, REG_PERMANENT},
-    [IREG_NPXSx] = { REG_WORD,          &cpu_state.npxs,                    REG_INTEGER, REG_PERMANENT},
+    [IREG_NPXCx] = { REG_WORD,          (intptr_t) offsetof(x86_cpu_t, _state.npxc),                    REG_INTEGER, REG_PERMANENT},
+    [IREG_NPXSx] = { REG_WORD,          (intptr_t) offsetof(x86_cpu_t, _state.npxs),                    REG_INTEGER, REG_PERMANENT},
 
-    [IREG_flagsx]  = { REG_WORD,          &cpu_state.flags,                   REG_INTEGER, REG_PERMANENT},
-    [IREG_eflagsx] = { REG_WORD,          &cpu_state.eflags,                  REG_INTEGER, REG_PERMANENT},
+    [IREG_flagsx]  = { REG_WORD,          (intptr_t) offsetof(x86_cpu_t, _state.flags),                   REG_INTEGER, REG_PERMANENT},
+    [IREG_eflagsx] = { REG_WORD,          (intptr_t) offsetof(x86_cpu_t, _state.eflags),                  REG_INTEGER, REG_PERMANENT},
 
-    [IREG_CS_limit_low] = { REG_DWORD,         &cpu_state.seg_cs.limit_low,        REG_INTEGER, REG_PERMANENT},
-    [IREG_DS_limit_low] = { REG_DWORD,         &cpu_state.seg_ds.limit_low,        REG_INTEGER, REG_PERMANENT},
-    [IREG_ES_limit_low] = { REG_DWORD,         &cpu_state.seg_es.limit_low,        REG_INTEGER, REG_PERMANENT},
-    [IREG_FS_limit_low] = { REG_DWORD,         &cpu_state.seg_fs.limit_low,        REG_INTEGER, REG_PERMANENT},
-    [IREG_GS_limit_low] = { REG_DWORD,         &cpu_state.seg_gs.limit_low,        REG_INTEGER, REG_PERMANENT},
-    [IREG_SS_limit_low] = { REG_DWORD,         &cpu_state.seg_ss.limit_low,        REG_INTEGER, REG_PERMANENT},
+    [IREG_CS_limit_low] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_cs.limit_low),        REG_INTEGER, REG_PERMANENT},
+    [IREG_DS_limit_low] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_ds.limit_low),        REG_INTEGER, REG_PERMANENT},
+    [IREG_ES_limit_low] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_es.limit_low),        REG_INTEGER, REG_PERMANENT},
+    [IREG_FS_limit_low] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_fs.limit_low),        REG_INTEGER, REG_PERMANENT},
+    [IREG_GS_limit_low] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_gs.limit_low),        REG_INTEGER, REG_PERMANENT},
+    [IREG_SS_limit_low] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_ss.limit_low),        REG_INTEGER, REG_PERMANENT},
 
-    [IREG_CS_limit_high] = { REG_DWORD,         &cpu_state.seg_cs.limit_high,       REG_INTEGER, REG_PERMANENT},
-    [IREG_DS_limit_high] = { REG_DWORD,         &cpu_state.seg_ds.limit_high,       REG_INTEGER, REG_PERMANENT},
-    [IREG_ES_limit_high] = { REG_DWORD,         &cpu_state.seg_es.limit_high,       REG_INTEGER, REG_PERMANENT},
-    [IREG_FS_limit_high] = { REG_DWORD,         &cpu_state.seg_fs.limit_high,       REG_INTEGER, REG_PERMANENT},
-    [IREG_GS_limit_high] = { REG_DWORD,         &cpu_state.seg_gs.limit_high,       REG_INTEGER, REG_PERMANENT},
-    [IREG_SS_limit_high] = { REG_DWORD,         &cpu_state.seg_ss.limit_high,       REG_INTEGER, REG_PERMANENT},
+    [IREG_CS_limit_high] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_cs.limit_high),       REG_INTEGER, REG_PERMANENT},
+    [IREG_DS_limit_high] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_ds.limit_high),       REG_INTEGER, REG_PERMANENT},
+    [IREG_ES_limit_high] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_es.limit_high),       REG_INTEGER, REG_PERMANENT},
+    [IREG_FS_limit_high] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_fs.limit_high),       REG_INTEGER, REG_PERMANENT},
+    [IREG_GS_limit_high] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_gs.limit_high),       REG_INTEGER, REG_PERMANENT},
+    [IREG_SS_limit_high] = { REG_DWORD,         (intptr_t) offsetof(x86_cpu_t, _state.seg_ss.limit_high),       REG_INTEGER, REG_PERMANENT},
 
-    [IREG_eaa16] = { REG_WORD,         &cpu_state.eaaddr,                  REG_INTEGER, REG_PERMANENT},
-    [IREG_x87_op] = { REG_DWORD,        &x87_op,                            REG_INTEGER, REG_PERMANENT},
+    [IREG_eaa16] = { REG_WORD,         (intptr_t) offsetof(x86_cpu_t, _state.eaaddr),                  REG_INTEGER, REG_PERMANENT},
+#undef x87_op
+    [IREG_x87_op] = { REG_DWORD,        (intptr_t) offsetof(x86_cpu_t, _state.x87_op),                            REG_INTEGER, REG_PERMANENT},
+#define x87_op cpu_state.x87_op
 
-    [IREG_fpu_op] = { REG_WORD,         &cpu_state.fpu_op,                            REG_INTEGER, REG_PERMANENT},
-    [IREG_fpu_CS] = { REG_WORD,         &cpu_state.fpu_CS,                            REG_INTEGER, REG_PERMANENT},
-    [IREG_fpu_cs] = { REG_DWORD,        &cpu_state.fpu_cs,                            REG_INTEGER, REG_PERMANENT},
-    [IREG_fpu_pc] = { REG_DWORD,        &cpu_state.fpu_pc,                            REG_INTEGER, REG_PERMANENT},
-    [IREG_sf_exc] = { REG_DWORD,        &cpu_state.sf_exc,                            REG_INTEGER, REG_PERMANENT},
+    [IREG_fpu_op] = { REG_WORD,         (intptr_t) offsetof(x86_cpu_t, _state.fpu_op),                            REG_INTEGER, REG_PERMANENT},
+    [IREG_fpu_CS] = { REG_WORD,         (intptr_t) offsetof(x86_cpu_t, _state.fpu_CS),                            REG_INTEGER, REG_PERMANENT},
+    [IREG_fpu_cs] = { REG_DWORD,        (intptr_t) offsetof(x86_cpu_t, _state.fpu_cs),                            REG_INTEGER, REG_PERMANENT},
+    [IREG_fpu_pc] = { REG_DWORD,        (intptr_t) offsetof(x86_cpu_t, _state.fpu_pc),                            REG_INTEGER, REG_PERMANENT},
+    [IREG_sf_exc] = { REG_DWORD,        (intptr_t) offsetof(x86_cpu_t, _state.sf_exc),                            REG_INTEGER, REG_PERMANENT},
 
-    [IREG_x87_operandx] = { REG_DOUBLE, &cpu_state.x87_operand,                       REG_FP,      REG_PERMANENT},
+    [IREG_x87_operandx] = { REG_DOUBLE, (intptr_t) offsetof(x86_cpu_t, _state.x87_operand),                       REG_FP,      REG_PERMANENT},
 
  /*Temporary registers are stored on the stack, and are not guaranteed to
   be preserved across uOPs. They will not be written back if they will
   not be read again. On Windows x64 they sit above the 32 bytes of home
   space a called function may store its arguments in.*/
-    [IREG_temp0] = { REG_DWORD,         (void *) (16 + CODEGEN_TEMP_BASE),  REG_INTEGER, REG_VOLATILE },
-    [IREG_temp1] = { REG_DWORD,         (void *) (20 + CODEGEN_TEMP_BASE),  REG_INTEGER, REG_VOLATILE },
-    [IREG_temp2] = { REG_DWORD,         (void *) (24 + CODEGEN_TEMP_BASE),  REG_INTEGER, REG_VOLATILE },
-    [IREG_temp3] = { REG_DWORD,         (void *) (28 + CODEGEN_TEMP_BASE),  REG_INTEGER, REG_VOLATILE },
+    [IREG_temp0] = { REG_DWORD,         (intptr_t) (16 + CODEGEN_TEMP_BASE), REG_INTEGER, REG_VOLATILE, 1 },
+    [IREG_temp1] = { REG_DWORD,         (intptr_t) (20 + CODEGEN_TEMP_BASE), REG_INTEGER, REG_VOLATILE, 1 },
+    [IREG_temp2] = { REG_DWORD,         (intptr_t) (24 + CODEGEN_TEMP_BASE), REG_INTEGER, REG_VOLATILE, 1 },
+    [IREG_temp3] = { REG_DWORD,         (intptr_t) (28 + CODEGEN_TEMP_BASE), REG_INTEGER, REG_VOLATILE, 1 },
 
-    [IREG_temp0d] = { REG_DOUBLE,        (void *) (40 + CODEGEN_TEMP_BASE),  REG_FP,      REG_VOLATILE },
-    [IREG_temp1d] = { REG_DOUBLE,        (void *) (48 + CODEGEN_TEMP_BASE),  REG_FP,      REG_VOLATILE },
-    [IREG_temp2d] = { REG_DOUBLE,        (void *) (56 + CODEGEN_TEMP_BASE),  REG_FP,      REG_VOLATILE },
+    [IREG_temp0d] = { REG_DOUBLE,        (intptr_t) (40 + CODEGEN_TEMP_BASE), REG_FP, REG_VOLATILE, 1 },
+    [IREG_temp1d] = { REG_DOUBLE,        (intptr_t) (48 + CODEGEN_TEMP_BASE), REG_FP, REG_VOLATILE, 1 },
+    [IREG_temp2d] = { REG_DOUBLE,        (intptr_t) (56 + CODEGEN_TEMP_BASE), REG_FP, REG_VOLATILE, 1 },
 
  /*In the same places on the stack: no temporary is live where an instruction
   compiled in place of a call starts, and none of these after it. oldpc is
   the same dword: both only ever get the instruction's own address*/
-    [IREG_in_place_temp0] = { REG_DWORD, (void *) (16 + CODEGEN_TEMP_BASE),  REG_INTEGER, REG_VOLATILE },
-    [IREG_in_place_temp1] = { REG_DWORD, (void *) (20 + CODEGEN_TEMP_BASE),  REG_INTEGER, REG_VOLATILE },
-    [IREG_in_place_temp2] = { REG_DWORD, (void *) (24 + CODEGEN_TEMP_BASE),  REG_INTEGER, REG_VOLATILE },
-    [IREG_in_place_temp3] = { REG_DWORD, (void *) (28 + CODEGEN_TEMP_BASE),  REG_INTEGER, REG_VOLATILE },
+    [IREG_in_place_temp0] = { REG_DWORD, (intptr_t) (16 + CODEGEN_TEMP_BASE), REG_INTEGER, REG_VOLATILE, 1 },
+    [IREG_in_place_temp1] = { REG_DWORD, (intptr_t) (20 + CODEGEN_TEMP_BASE), REG_INTEGER, REG_VOLATILE, 1 },
+    [IREG_in_place_temp2] = { REG_DWORD, (intptr_t) (24 + CODEGEN_TEMP_BASE), REG_INTEGER, REG_VOLATILE, 1 },
+    [IREG_in_place_temp3] = { REG_DWORD, (intptr_t) (28 + CODEGEN_TEMP_BASE), REG_INTEGER, REG_VOLATILE, 1 },
 
-    [IREG_in_place_temp0d] = { REG_DOUBLE, (void *) (40 + CODEGEN_TEMP_BASE), REG_FP,     REG_VOLATILE },
-    [IREG_in_place_temp1d] = { REG_DOUBLE, (void *) (48 + CODEGEN_TEMP_BASE), REG_FP,     REG_VOLATILE },
-    [IREG_in_place_temp2d] = { REG_DOUBLE, (void *) (56 + CODEGEN_TEMP_BASE), REG_FP,     REG_VOLATILE },
-    [IREG_in_place_oldpc]  = { REG_DWORD,  &cpu_state.oldpc,                   REG_INTEGER, REG_PERMANENT},
+    [IREG_in_place_temp0d] = { REG_DOUBLE, (intptr_t) (40 + CODEGEN_TEMP_BASE), REG_FP, REG_VOLATILE, 1 },
+    [IREG_in_place_temp1d] = { REG_DOUBLE, (intptr_t) (48 + CODEGEN_TEMP_BASE), REG_FP, REG_VOLATILE, 1 },
+    [IREG_in_place_temp2d] = { REG_DOUBLE, (intptr_t) (56 + CODEGEN_TEMP_BASE), REG_FP, REG_VOLATILE, 1 },
+    [IREG_in_place_oldpc]  = { REG_DWORD,  (intptr_t) offsetof(x86_cpu_t, _state.oldpc),                   REG_INTEGER, REG_PERMANENT},
 };
+
+static __inline void *
+ireg_ptr(int reg)
+{
+    return (uint8_t *) cpu_cur + ireg_data[reg].offset;
+}
 
 static const uint8_t native_requested_sizes[9][8] = 
 {
@@ -407,7 +416,7 @@ codegen_check_regs(void)
         if ((i >= IREG_SF_MM0x) && (i <= IREG_SF_MM7x))
             continue;
 
-        if (ireg_data[i].p && ((uintptr_t)ireg_data[i].p - (uintptr_t)&cpu_state) >= sizeof(cpu_state)) {
+        if (!ireg_data[i].is_stack && (size_t) ireg_data[i].offset >= sizeof(cpu_state_t)) {
             fatal("Register number %d outside cpu_state!\n", i);
         }
     }
@@ -497,10 +506,10 @@ codegen_reg_load(host_reg_set_t *reg_set, codeblock_t *block, int c, ir_reg_t ir
             if (ireg_data[IREG_GET_REG(ir_reg.reg)].type != REG_INTEGER)
                 fatal("codegen_reg_load - REG_WORD !REG_INTEGER\n");
 #endif
-            if ((uintptr_t) ireg_data[IREG_GET_REG(ir_reg.reg)].p < 256)
-                codegen_direct_read_16_stack(block, reg_set->reg_list[c].reg, (intptr_t) ireg_data[IREG_GET_REG(ir_reg.reg)].p);
+            if (ireg_data[IREG_GET_REG(ir_reg.reg)].is_stack)
+                codegen_direct_read_16_stack(block, reg_set->reg_list[c].reg, ireg_data[IREG_GET_REG(ir_reg.reg)].offset);
             else
-                codegen_direct_read_16(block, reg_set->reg_list[c].reg, ireg_data[IREG_GET_REG(ir_reg.reg)].p);
+                codegen_direct_read_16(block, reg_set->reg_list[c].reg, ireg_ptr(IREG_GET_REG(ir_reg.reg)));
             break;
 
         case REG_DWORD:
@@ -508,10 +517,10 @@ codegen_reg_load(host_reg_set_t *reg_set, codeblock_t *block, int c, ir_reg_t ir
             if (ireg_data[IREG_GET_REG(ir_reg.reg)].type != REG_INTEGER)
                 fatal("codegen_reg_load - REG_DWORD !REG_INTEGER\n");
 #endif
-            if ((uintptr_t) ireg_data[IREG_GET_REG(ir_reg.reg)].p < 256)
-                codegen_direct_read_32_stack(block, reg_set->reg_list[c].reg, (intptr_t) ireg_data[IREG_GET_REG(ir_reg.reg)].p);
+            if (ireg_data[IREG_GET_REG(ir_reg.reg)].is_stack)
+                codegen_direct_read_32_stack(block, reg_set->reg_list[c].reg, ireg_data[IREG_GET_REG(ir_reg.reg)].offset);
             else
-                codegen_direct_read_32(block, reg_set->reg_list[c].reg, ireg_data[IREG_GET_REG(ir_reg.reg)].p);
+                codegen_direct_read_32(block, reg_set->reg_list[c].reg, ireg_ptr(IREG_GET_REG(ir_reg.reg)));
             break;
 
         case REG_QWORD:
@@ -519,10 +528,10 @@ codegen_reg_load(host_reg_set_t *reg_set, codeblock_t *block, int c, ir_reg_t ir
             if (ireg_data[IREG_GET_REG(ir_reg.reg)].type != REG_FP)
                 fatal("codegen_reg_load - REG_QWORD !REG_FP\n");
 #endif
-            if ((uintptr_t) ireg_data[IREG_GET_REG(ir_reg.reg)].p < 256)
-                codegen_direct_read_64_stack(block, reg_set->reg_list[c].reg, (intptr_t) ireg_data[IREG_GET_REG(ir_reg.reg)].p);
+            if (ireg_data[IREG_GET_REG(ir_reg.reg)].is_stack)
+                codegen_direct_read_64_stack(block, reg_set->reg_list[c].reg, ireg_data[IREG_GET_REG(ir_reg.reg)].offset);
             else
-                codegen_direct_read_64(block, reg_set->reg_list[c].reg, ireg_data[IREG_GET_REG(ir_reg.reg)].p);
+                codegen_direct_read_64(block, reg_set->reg_list[c].reg, ireg_ptr(IREG_GET_REG(ir_reg.reg)));
             break;
 
         case REG_POINTER:
@@ -530,10 +539,10 @@ codegen_reg_load(host_reg_set_t *reg_set, codeblock_t *block, int c, ir_reg_t ir
             if (ireg_data[IREG_GET_REG(ir_reg.reg)].type != REG_INTEGER)
                 fatal("codegen_reg_load - REG_POINTER !REG_INTEGER\n");
 #endif
-            if ((uintptr_t) ireg_data[IREG_GET_REG(ir_reg.reg)].p < 256)
-                codegen_direct_read_pointer_stack(block, reg_set->reg_list[c].reg, (intptr_t) ireg_data[IREG_GET_REG(ir_reg.reg)].p);
+            if (ireg_data[IREG_GET_REG(ir_reg.reg)].is_stack)
+                codegen_direct_read_pointer_stack(block, reg_set->reg_list[c].reg, ireg_data[IREG_GET_REG(ir_reg.reg)].offset);
             else
-                codegen_direct_read_pointer(block, reg_set->reg_list[c].reg, ireg_data[IREG_GET_REG(ir_reg.reg)].p);
+                codegen_direct_read_pointer(block, reg_set->reg_list[c].reg, ireg_ptr(IREG_GET_REG(ir_reg.reg)));
             break;
 
         case REG_DOUBLE:
@@ -541,10 +550,10 @@ codegen_reg_load(host_reg_set_t *reg_set, codeblock_t *block, int c, ir_reg_t ir
             if (ireg_data[IREG_GET_REG(ir_reg.reg)].type != REG_FP)
                 fatal("codegen_reg_load - REG_DOUBLE !REG_FP\n");
 #endif
-            if ((uintptr_t) ireg_data[IREG_GET_REG(ir_reg.reg)].p < 256)
-                codegen_direct_read_double_stack(block, reg_set->reg_list[c].reg, (intptr_t) ireg_data[IREG_GET_REG(ir_reg.reg)].p);
+            if (ireg_data[IREG_GET_REG(ir_reg.reg)].is_stack)
+                codegen_direct_read_double_stack(block, reg_set->reg_list[c].reg, ireg_data[IREG_GET_REG(ir_reg.reg)].offset);
             else
-                codegen_direct_read_double(block, reg_set->reg_list[c].reg, ireg_data[IREG_GET_REG(ir_reg.reg)].p);
+                codegen_direct_read_double(block, reg_set->reg_list[c].reg, ireg_ptr(IREG_GET_REG(ir_reg.reg)));
             break;
 
         case REG_FPU_ST_BYTE:
@@ -591,7 +600,7 @@ static void
 codegen_reg_writeback(host_reg_set_t *reg_set, codeblock_t *block, int c, int invalidate)
 {
     int   ir_reg = IREG_GET_REG(reg_set->regs[c].reg);
-    void *p      = ireg_data[ir_reg].p;
+    void *p      = ireg_data[ir_reg].is_stack ? (void *) ireg_data[ir_reg].offset : ireg_ptr(ir_reg);
 
     if (!reg_version[ir_reg][reg_set->regs[c].version].refcount && ireg_data[ir_reg].is_volatile)
         return;
@@ -620,7 +629,7 @@ codegen_reg_writeback(host_reg_set_t *reg_set, codeblock_t *block, int c, int in
 #ifndef RELEASE_BUILD
             if (ireg_data[ir_reg].type != REG_INTEGER)
                 fatal("codegen_reg_writeback - REG_BYTE !REG_INTEGER\n");
-            if ((uintptr_t) p < 256)
+            if (ireg_data[ir_reg].is_stack)
                 fatal("codegen_reg_writeback - REG_BYTE %p\n", p);
 #endif
             codegen_direct_write_8(block, p, reg_set->reg_list[c].reg);
@@ -630,7 +639,7 @@ codegen_reg_writeback(host_reg_set_t *reg_set, codeblock_t *block, int c, int in
 #ifndef RELEASE_BUILD
             if (ireg_data[ir_reg].type != REG_INTEGER)
                 fatal("codegen_reg_writeback - REG_WORD !REG_INTEGER\n");
-            if ((uintptr_t) p < 256)
+            if (ireg_data[ir_reg].is_stack)
                 fatal("codegen_reg_writeback - REG_WORD %p\n", p);
 #endif
             codegen_direct_write_16(block, p, reg_set->reg_list[c].reg);
@@ -662,7 +671,7 @@ codegen_reg_writeback(host_reg_set_t *reg_set, codeblock_t *block, int c, int in
 #ifndef RELEASE_BUILD
             if (ireg_data[ir_reg].type != REG_INTEGER)
                 fatal("codegen_reg_writeback - REG_POINTER !REG_INTEGER\n");
-            if ((uintptr_t) p < 256)
+            if (ireg_data[ir_reg].is_stack)
                 fatal("codegen_reg_writeback - REG_POINTER %p\n", p);
 #endif
             codegen_direct_write_ptr(block, p, reg_set->reg_list[c].reg);
@@ -726,12 +735,12 @@ void
 codegen_reg_write_imm(codeblock_t *block, ir_reg_t ir_reg, uint32_t imm_data)
 {
     int   reg_idx = IREG_GET_REG(ir_reg.reg);
-    void *p       = ireg_data[reg_idx].p;
+    void *p       = ireg_data[reg_idx].is_stack ? (void *) ireg_data[reg_idx].offset : ireg_ptr(reg_idx);
 
     switch (ireg_data[reg_idx].native_size) {
         case REG_BYTE:
 #    ifndef RELEASE_BUILD
-            if ((uintptr_t) p < 256)
+            if (ireg_data[reg_idx].is_stack)
                 fatal("codegen_reg_write_imm - REG_BYTE %p\n", p);
 #    endif
             codegen_direct_write_8_imm(block, p, imm_data);
@@ -739,15 +748,15 @@ codegen_reg_write_imm(codeblock_t *block, ir_reg_t ir_reg, uint32_t imm_data)
 
         case REG_WORD:
 #    ifndef RELEASE_BUILD
-            if ((uintptr_t) p < 256)
+            if (ireg_data[reg_idx].is_stack)
                 fatal("codegen_reg_write_imm - REG_WORD %p\n", p);
 #    endif
             codegen_direct_write_16_imm(block, p, imm_data);
             break;
 
         case REG_DWORD:
-            if ((uintptr_t) p < 256)
-                codegen_direct_write_32_imm_stack(block, (int) ((uintptr_t) p), imm_data);
+            if (ireg_data[reg_idx].is_stack)
+                codegen_direct_write_32_imm_stack(block, (int) ireg_data[reg_idx].offset, imm_data);
             else
                 codegen_direct_write_32_imm(block, p, imm_data);
             break;
@@ -790,11 +799,10 @@ ireg_mem_size(int ireg)
 static int
 ireg_mem_overlaps(int ireg_a, int ireg_b)
 {
-    uintptr_t a = (uintptr_t) ireg_data[ireg_a].p;
-    uintptr_t b = (uintptr_t) ireg_data[ireg_b].p;
-
-    if (a < 256 || b < 256)
+    if (ireg_data[ireg_a].is_stack || ireg_data[ireg_b].is_stack)
         return 0;
+    uintptr_t a = (uintptr_t) ireg_data[ireg_a].offset;
+    uintptr_t b = (uintptr_t) ireg_data[ireg_b].offset;
     return (a < (b + ireg_mem_size(ireg_b))) && (b < (a + ireg_mem_size(ireg_a)));
 }
 
@@ -815,14 +823,14 @@ codegen_reg_lazy_init(void)
                 case REG_WORD:
                 case REG_DWORD:
                 case REG_POINTER:
-                    ireg_lazy_deferrable[i] = (uintptr_t) ireg_data[i].p >= 256;
+                    ireg_lazy_deferrable[i] = !ireg_data[i].is_stack;
                     break;
                 default:
                     break;
             }
         }
 
-        ireg_imm_direct[i] = ireg_data[i].is_volatile || ((uintptr_t) ireg_data[i].p < 256);
+        ireg_imm_direct[i] = ireg_data[i].is_volatile || ireg_data[i].is_stack;
 
         ireg_mem_overlap[i][0] = ireg_mem_overlap[i][1] = 0;
         for (int j = 0; j < IREG_COUNT; j++) {
@@ -912,7 +920,7 @@ codegen_reg_defer_imm(codeblock_t *block, ir_reg_t ir_reg, uint32_t imm_data)
 static void
 lazy_store_host(codeblock_t *block, int ireg, int host_reg)
 {
-    void *p = ireg_data[ireg].p;
+    void *p = ireg_ptr(ireg);
 
     switch (ireg_data[ireg].native_size) {
         case REG_BYTE:

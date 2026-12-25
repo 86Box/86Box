@@ -98,7 +98,7 @@ op_66(uint32_t fetchdat) /*Data size select*/
         return 1;
     cpu_state.pc++;
 
-    cpu_state.op32 = ((use32 & 0x100) ^ 0x100) | (cpu_state.op32 & 0x200);
+    cpu_state.op32 = ((cpu_use32 & 0x100) ^ 0x100) | (cpu_state.op32 & 0x200);
     CLOCK_CYCLES(2);
     PREFETCH_PREFIX();
     return x86_opcodes[(fetchdat & 0xff) | cpu_state.op32](fetchdat >> 8);
@@ -111,7 +111,7 @@ op_67(uint32_t fetchdat) /*Address size select*/
         return 1;
     cpu_state.pc++;
 
-    cpu_state.op32 = ((use32 & 0x200) ^ 0x200) | (cpu_state.op32 & 0x100);
+    cpu_state.op32 = ((cpu_use32 & 0x200) ^ 0x200) | (cpu_state.op32 & 0x100);
     CLOCK_CYCLES(2);
     PREFETCH_PREFIX();
     return x86_opcodes[(fetchdat & 0xff) | cpu_state.op32](fetchdat >> 8);
@@ -125,7 +125,7 @@ op_66_REPE(uint32_t fetchdat) /*Data size select*/
         return 1;
     cpu_state.pc++;
 
-    cpu_state.op32 = ((use32 & 0x100) ^ 0x100) | (cpu_state.op32 & 0x200);
+    cpu_state.op32 = ((cpu_use32 & 0x100) ^ 0x100) | (cpu_state.op32 & 0x200);
     CLOCK_CYCLES(2);
     PREFETCH_PREFIX();
     if (x86_opcodes_REPE[(fetchdat & 0xff) | cpu_state.op32])
@@ -140,7 +140,7 @@ op_67_REPE(uint32_t fetchdat) /*Address size select*/
         return 1;
     cpu_state.pc++;
 
-    cpu_state.op32 = ((use32 & 0x200) ^ 0x200) | (cpu_state.op32 & 0x100);
+    cpu_state.op32 = ((cpu_use32 & 0x200) ^ 0x200) | (cpu_state.op32 & 0x100);
     CLOCK_CYCLES(2);
     PREFETCH_PREFIX();
     if (x86_opcodes_REPE[(fetchdat & 0xff) | cpu_state.op32])
@@ -155,7 +155,7 @@ op_66_REPNE(uint32_t fetchdat) /*Data size select*/
         return 1;
     cpu_state.pc++;
 
-    cpu_state.op32 = ((use32 & 0x100) ^ 0x100) | (cpu_state.op32 & 0x200);
+    cpu_state.op32 = ((cpu_use32 & 0x100) ^ 0x100) | (cpu_state.op32 & 0x200);
     CLOCK_CYCLES(2);
     PREFETCH_PREFIX();
     if (x86_opcodes_REPNE[(fetchdat & 0xff) | cpu_state.op32])
@@ -170,7 +170,7 @@ op_67_REPNE(uint32_t fetchdat) /*Address size select*/
         return 1;
     cpu_state.pc++;
 
-    cpu_state.op32 = ((use32 & 0x200) ^ 0x200) | (cpu_state.op32 & 0x100);
+    cpu_state.op32 = ((cpu_use32 & 0x200) ^ 0x200) | (cpu_state.op32 & 0x100);
     CLOCK_CYCLES(2);
     PREFETCH_PREFIX();
     if (x86_opcodes_REPNE[(fetchdat & 0xff) | cpu_state.op32])

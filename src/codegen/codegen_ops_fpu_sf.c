@@ -345,7 +345,8 @@ sf_store_write(codeblock_t *block, ir_data_t *ir, const sf_jit_op_t *op, x86seg 
    it just before the join and the instruction reads it just after, on the
    CPU thread, so a static does, as sf_jit_operand does for the operand. It
    is not guest state: nothing else reads it */
-static uint32_t sf_jit_store_sw;
+/* sf_jit_store_sw lives in cpu_cur->_sf_jit_store_sw. */
+#define sf_jit_store_sw (cpu_cur->_sf_jit_store_sw)
 
 /* FLD m32 or m64 of a normal value (biased exponent 1 to FEh, or 7FEh) to
    an empty register: the block converts it itself, exactly as f32_to_extF80

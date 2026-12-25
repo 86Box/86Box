@@ -38,7 +38,7 @@
 #include "386_common.h"
 
 static __inline void
-fetch_ea_32_long(UNUSED(uint32_t rmdat))
+fetch_ea_32_long(UNUSED(uint32_t dat))
 {
     eal_r = eal_w = NULL;
     easeg         = cpu_state.ea_seg->base;
@@ -52,7 +52,7 @@ fetch_ea_32_long(UNUSED(uint32_t rmdat))
 }
 
 static __inline void
-fetch_ea_16_long(UNUSED(uint32_t rmdat))
+fetch_ea_16_long(UNUSED(uint32_t dat))
 {
     eal_r = eal_w = NULL;
     easeg         = cpu_state.ea_seg->base;
@@ -92,19 +92,19 @@ dynarec_handover_walk(int a16)
     return 1;
 }
 
-#define fetch_ea_16(rmdat)            \
+#define fetch_ea_16(dat)              \
     cpu_state.pc++;                   \
     if (cpu_mod != 3) {               \
         if (dynarec_handover_walk(1)) \
             return 1;                 \
-        fetch_ea_16_long(rmdat);      \
+        fetch_ea_16_long(dat);        \
     }
-#define fetch_ea_32(rmdat)            \
+#define fetch_ea_32(dat)              \
     cpu_state.pc++;                   \
     if (cpu_mod != 3) {               \
         if (dynarec_handover_walk(0)) \
             return 1;                 \
-        fetch_ea_32_long(rmdat);      \
+        fetch_ea_32_long(dat);        \
     }
 
 #define PREFETCH_RUN(instr_cycles, bytes, modrm, reads, read_ls, writes, write_ls, ea32)
@@ -411,9 +411,9 @@ dynarec_mov_cr4(uint32_t rm)
 int
 dynarec_mov_drx_gd(void)
 {
-    if (!(dr[7] & 0x2000))
+    if (!(cpu_dr[7] & 0x2000))
         return 0;
-    dr[6] |= 0x2000;
+    cpu_dr[6] |= 0x2000;
     x86gen();
     return 1;
 }
@@ -437,20 +437,20 @@ dynarec_mov_drx(uint32_t op)
     }
     if (op & 0x40) {
         if (dr_nr < 4)
-            dr[dr_nr] = cpu_state.regs[rm].l;
+            cpu_dr[dr_nr] = cpu_state.regs[rm].l;
         else if ((dr_nr == 4) || (dr_nr == 6))
-            dr[6] = (dr[6] & 0xffff0ff0) | (cpu_state.regs[rm].l & (is586 ? 0x0000e00f : 0x0000f00f));
+            cpu_dr[6] = (cpu_dr[6] & 0xffff0ff0) | (cpu_state.regs[rm].l & (is586 ? 0x0000e00f : 0x0000f00f));
         else {
-            dr[7] = (cpu_state.regs[rm].l | 0x00000400) & (is586 ? ~0x0000d800 : ~0);
+            cpu_dr[7] = (cpu_state.regs[rm].l | 0x00000400) & (is586 ? ~0x0000d800 : ~0);
             cpu_dr7_update();
         }
     } else {
         if (dr_nr < 4)
-            cpu_state.regs[rm].l = dr[dr_nr];
+            cpu_state.regs[rm].l = cpu_dr[dr_nr];
         else if ((dr_nr == 4) || (dr_nr == 6))
-            cpu_state.regs[rm].l = dr[6];
+            cpu_state.regs[rm].l = cpu_dr[6];
         else
-            cpu_state.regs[rm].l = dr[7];
+            cpu_state.regs[rm].l = cpu_dr[7];
     }
 
     return 0;

@@ -1,5 +1,3 @@
-extern int tempc;
-
 enum {
     FLAGS_UNKNOWN,
 
@@ -642,7 +640,7 @@ setadc8(uint8_t a, uint8_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
-    cpu_state.flags_res = (a + b + tempc) & 0xff;
+    cpu_state.flags_res = (a + b + cpu_tempc) & 0xff;
     cpu_state.flags_op  = FLAGS_ADC8;
 }
 static __inline void
@@ -650,7 +648,7 @@ setadc16(uint16_t a, uint16_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
-    cpu_state.flags_res = (a + b + tempc) & 0xffff;
+    cpu_state.flags_res = (a + b + cpu_tempc) & 0xffff;
     cpu_state.flags_op  = FLAGS_ADC16;
 }
 static __inline void
@@ -658,7 +656,7 @@ setadc32(uint32_t a, uint32_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
-    cpu_state.flags_res = a + b + tempc;
+    cpu_state.flags_res = a + b + cpu_tempc;
     cpu_state.flags_op  = FLAGS_ADC32;
 }
 
@@ -667,7 +665,7 @@ setsbc8(uint8_t a, uint8_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
-    cpu_state.flags_res = (a - (b + tempc)) & 0xff;
+    cpu_state.flags_res = (a - (b + cpu_tempc)) & 0xff;
     cpu_state.flags_op  = FLAGS_SBC8;
 }
 static __inline void
@@ -675,7 +673,7 @@ setsbc16(uint16_t a, uint16_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
-    cpu_state.flags_res = (a - (b + tempc)) & 0xffff;
+    cpu_state.flags_res = (a - (b + cpu_tempc)) & 0xffff;
     cpu_state.flags_op  = FLAGS_SBC16;
 }
 static __inline void
@@ -683,7 +681,7 @@ setsbc32(uint32_t a, uint32_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
-    cpu_state.flags_res = a - (b + tempc);
+    cpu_state.flags_res = a - (b + cpu_tempc);
     cpu_state.flags_op  = FLAGS_SBC32;
 }
 

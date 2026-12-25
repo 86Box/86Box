@@ -17,7 +17,7 @@ k5_rep_cmps_cost(void)
 #define REP_OPS(size, CNT_REG, SRC_REG, DEST_REG)                                                                 \
     static int opREP_INSB_##size(UNUSED(uint32_t fetchdat))                                                       \
     {                                                                                                             \
-        addr64 = 0x00000000;                                                                                      \
+        cpu_addr64 = 0x00000000;                                                                                      \
                                                                                                                   \
         if (CNT_REG > 0) {                                                                                        \
             uint8_t temp;                                                                                         \
@@ -27,19 +27,19 @@ k5_rep_cmps_cost(void)
             SEG_CHECK_WRITE(&cpu_state.seg_es);                                                                   \
             CHECK_WRITE(&cpu_state.seg_es, DEST_REG, DEST_REG);                                                   \
             high_page = 0;                                                                                        \
-            do_mmut_wb(es, DEST_REG, &addr64);                                                                    \
+            do_mmut_wb(es, DEST_REG, &cpu_addr64);                                                                    \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
                                                                                                                   \
-            const uint32_t dr6 = dr[6];                                                                           \
-            const int      tr  = trap;                                                                            \
+            const uint32_t dr6 = cpu_dr[6];                                                                           \
+            const int      tr  = cpu_trap;                                                                            \
             temp = inb(DX);                                                                                       \
-            writememb_n(es, DEST_REG, addr64, temp);                                                              \
+            writememb_n(es, DEST_REG, cpu_addr64, temp);                                                              \
             if (cpu_state.abrt) {                                                                                 \
                 /* The store faulted, so the instruction did not execute and its port                             \
                    read takes no I/O breakpoint trap (Intel 1999 vol. 3 p. 15-9). */                              \
-                dr[6] = dr6;                                                                                      \
-                trap  = tr;                                                                                       \
+                cpu_dr[6] = dr6;                                                                                      \
+                cpu_trap  = tr;                                                                                       \
                 return 1;                                                                                         \
             }                                                                                                     \
                                                                                                                   \
@@ -59,7 +59,7 @@ k5_rep_cmps_cost(void)
     }                                                                                                             \
     static int opREP_INSW_##size(UNUSED(uint32_t fetchdat))                                                       \
     {                                                                                                             \
-        addr64a[0] = addr64a[1] = 0x00000000;                                                                     \
+        cpu_addr64a[0] = cpu_addr64a[1] = 0x00000000;                                                                     \
                                                                                                                   \
         if (CNT_REG > 0) {                                                                                        \
             uint16_t temp;                                                                                        \
@@ -69,19 +69,19 @@ k5_rep_cmps_cost(void)
             SEG_CHECK_WRITE(&cpu_state.seg_es);                                                                   \
             CHECK_WRITE(&cpu_state.seg_es, DEST_REG, DEST_REG + 1UL);                                             \
             high_page = 0;                                                                                        \
-            do_mmut_ww(es, DEST_REG, addr64a);                                                                    \
+            do_mmut_ww(es, DEST_REG, cpu_addr64a);                                                                    \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
                                                                                                                   \
-            const uint32_t dr6 = dr[6];                                                                           \
-            const int      tr  = trap;                                                                            \
+            const uint32_t dr6 = cpu_dr[6];                                                                           \
+            const int      tr  = cpu_trap;                                                                            \
             temp = inw(DX);                                                                                       \
-            writememw_n(es, DEST_REG, addr64a, temp);                                                             \
+            writememw_n(es, DEST_REG, cpu_addr64a, temp);                                                             \
             if (cpu_state.abrt) {                                                                                 \
                 /* The store faulted, so the instruction did not execute and its port                             \
                    read takes no I/O breakpoint trap (Intel 1999 vol. 3 p. 15-9). */                              \
-                dr[6] = dr6;                                                                                      \
-                trap  = tr;                                                                                       \
+                cpu_dr[6] = dr6;                                                                                      \
+                cpu_trap  = tr;                                                                                       \
                 return 1;                                                                                         \
             }                                                                                                     \
                                                                                                                   \
@@ -101,7 +101,7 @@ k5_rep_cmps_cost(void)
     }                                                                                                             \
     static int opREP_INSL_##size(UNUSED(uint32_t fetchdat))                                                       \
     {                                                                                                             \
-        addr64a[0] = addr64a[1] = addr64a[2] = addr64a[3] = 0x00000000;                                           \
+        cpu_addr64a[0] = cpu_addr64a[1] = cpu_addr64a[2] = cpu_addr64a[3] = 0x00000000;                                           \
                                                                                                                   \
         if (CNT_REG > 0) {                                                                                        \
             uint32_t temp;                                                                                        \
@@ -111,19 +111,19 @@ k5_rep_cmps_cost(void)
             SEG_CHECK_WRITE(&cpu_state.seg_es);                                                                   \
             CHECK_WRITE(&cpu_state.seg_es, DEST_REG, DEST_REG + 3UL);                                             \
             high_page = 0;                                                                                        \
-            do_mmut_wl(es, DEST_REG, addr64a);                                                                    \
+            do_mmut_wl(es, DEST_REG, cpu_addr64a);                                                                    \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
                                                                                                                   \
-            const uint32_t dr6 = dr[6];                                                                           \
-            const int      tr  = trap;                                                                            \
+            const uint32_t dr6 = cpu_dr[6];                                                                           \
+            const int      tr  = cpu_trap;                                                                            \
             temp = inl(DX);                                                                                       \
-            writememl_n(es, DEST_REG, addr64a, temp);                                                             \
+            writememl_n(es, DEST_REG, cpu_addr64a, temp);                                                             \
             if (cpu_state.abrt) {                                                                                 \
                 /* The store faulted, so the instruction did not execute and its port                             \
                    read takes no I/O breakpoint trap (Intel 1999 vol. 3 p. 15-9). */                              \
-                dr[6] = dr6;                                                                                      \
-                trap  = tr;                                                                                       \
+                cpu_dr[6] = dr6;                                                                                      \
+                cpu_trap  = tr;                                                                                       \
                 return 1;                                                                                         \
             }                                                                                                     \
                                                                                                                   \
@@ -144,7 +144,7 @@ k5_rep_cmps_cost(void)
                                                                                                                   \
     static int opREP_OUTSB_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
-        addr64 = 0x00000000;                                                                                      \
+        cpu_addr64 = 0x00000000;                                                                                      \
                                                                                                                   \
         if (CNT_REG > 0) {                                                                                        \
             uint8_t temp;                                                                                         \
@@ -152,12 +152,12 @@ k5_rep_cmps_cost(void)
             SEG_CHECK_READ(cpu_state.ea_seg);                                                                     \
             CHECK_READ(cpu_state.ea_seg, SRC_REG, SRC_REG);                                                       \
             high_page = 0;                                                                                        \
-            do_mmut_rb(cpu_state.ea_seg->base, SRC_REG, &addr64);                                                 \
+            do_mmut_rb(cpu_state.ea_seg->base, SRC_REG, &cpu_addr64);                                                 \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
             check_io_perm(DX, 1);                                                                                 \
                                                                                                                   \
-            temp = readmemb_n(cpu_state.ea_seg->base, SRC_REG, addr64);                                           \
+            temp = readmemb_n(cpu_state.ea_seg->base, SRC_REG, cpu_addr64);                                           \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
             outb(DX, temp);                                                                                       \
@@ -178,7 +178,7 @@ k5_rep_cmps_cost(void)
     }                                                                                                             \
     static int opREP_OUTSW_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
-        addr64a[0] = addr64a[1] = 0x00000000;                                                                     \
+        cpu_addr64a[0] = cpu_addr64a[1] = 0x00000000;                                                                     \
                                                                                                                   \
         if (CNT_REG > 0) {                                                                                        \
             uint16_t temp;                                                                                        \
@@ -186,12 +186,12 @@ k5_rep_cmps_cost(void)
             SEG_CHECK_READ(cpu_state.ea_seg);                                                                     \
             CHECK_READ(cpu_state.ea_seg, SRC_REG, SRC_REG + 1UL);                                                 \
             high_page = 0;                                                                                        \
-            do_mmut_rw(cpu_state.ea_seg->base, SRC_REG, addr64a);                                                 \
+            do_mmut_rw(cpu_state.ea_seg->base, SRC_REG, cpu_addr64a);                                                 \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
             check_io_perm(DX, 2);                                                                                 \
                                                                                                                   \
-            temp = readmemw_n(cpu_state.ea_seg->base, SRC_REG, addr64a);                                          \
+            temp = readmemw_n(cpu_state.ea_seg->base, SRC_REG, cpu_addr64a);                                          \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
             outw(DX, temp);                                                                                       \
@@ -212,7 +212,7 @@ k5_rep_cmps_cost(void)
     }                                                                                                             \
     static int opREP_OUTSL_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
-        addr64a[0] = addr64a[1] = addr64a[2] = addr64a[3] = 0x00000000;                                           \
+        cpu_addr64a[0] = cpu_addr64a[1] = cpu_addr64a[2] = cpu_addr64a[3] = 0x00000000;                                           \
                                                                                                                   \
         if (CNT_REG > 0) {                                                                                        \
             uint32_t temp;                                                                                        \
@@ -220,12 +220,12 @@ k5_rep_cmps_cost(void)
             SEG_CHECK_READ(cpu_state.ea_seg);                                                                     \
             CHECK_READ(cpu_state.ea_seg, SRC_REG, SRC_REG + 3UL);                                                 \
             high_page = 0;                                                                                        \
-            do_mmut_rl(cpu_state.ea_seg->base, SRC_REG, addr64a);                                                 \
+            do_mmut_rl(cpu_state.ea_seg->base, SRC_REG, cpu_addr64a);                                                 \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
             check_io_perm(DX, 4);                                                                                 \
                                                                                                                   \
-            temp = readmeml_n(cpu_state.ea_seg->base, SRC_REG, addr64a);                                          \
+            temp = readmeml_n(cpu_state.ea_seg->base, SRC_REG, cpu_addr64a);                                          \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
             outl(DX, temp);                                                                                       \
@@ -248,8 +248,8 @@ k5_rep_cmps_cost(void)
     static int opREP_MOVSB_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
-        addr64 = addr64_2 = 0x00000000;                                                                           \
-        if (trap)                                                                                                 \
+        cpu_addr64 = cpu_addr64_2 = 0x00000000;                                                                           \
+        if (cpu_trap)                                                                                                 \
             cycles_end = cycles + 1; /*Force the instruction to end after only one iteration when trap flag set*/ \
         while (CNT_REG > 0) {                                                                                     \
             uint8_t temp;                                                                                         \
@@ -257,19 +257,19 @@ k5_rep_cmps_cost(void)
             SEG_CHECK_READ_REP(cpu_state.ea_seg);                                                                 \
             CHECK_READ_REP(cpu_state.ea_seg, SRC_REG, SRC_REG);                                                   \
             high_page = 0;                                                                                        \
-            do_mmut_rb(cpu_state.ea_seg->base, SRC_REG, &addr64);                                                 \
+            do_mmut_rb(cpu_state.ea_seg->base, SRC_REG, &cpu_addr64);                                                 \
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
             SEG_CHECK_WRITE_REP(&cpu_state.seg_es);                                                               \
             CHECK_WRITE_REP(&cpu_state.seg_es, DEST_REG, DEST_REG);                                               \
             high_page = 0;                                                                                        \
-            do_mmut_wb(es, DEST_REG, &addr64_2);                                                                  \
+            do_mmut_wb(es, DEST_REG, &cpu_addr64_2);                                                                  \
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
-            temp = readmemb_n(cpu_state.ea_seg->base, SRC_REG, addr64);                                           \
-            writememb_n(es, DEST_REG, addr64_2, temp);                                                            \
+            temp = readmemb_n(cpu_state.ea_seg->base, SRC_REG, cpu_addr64);                                           \
+            writememb_n(es, DEST_REG, cpu_addr64_2, temp);                                                            \
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
@@ -295,9 +295,9 @@ k5_rep_cmps_cost(void)
     static int opREP_MOVSW_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
-        addr64a[0] = addr64a[1] = 0x00000000;                                                                     \
-        addr64a_2[0] = addr64a_2[1] = 0x00000000;                                                                 \
-        if (trap)                                                                                                 \
+        cpu_addr64a[0] = cpu_addr64a[1] = 0x00000000;                                                                     \
+        cpu_addr64a_2[0] = cpu_addr64a_2[1] = 0x00000000;                                                                 \
+        if (cpu_trap)                                                                                                 \
             cycles_end = cycles + 1; /*Force the instruction to end after only one iteration when trap flag set*/ \
         while (CNT_REG > 0) {                                                                                     \
             uint16_t temp;                                                                                        \
@@ -305,19 +305,19 @@ k5_rep_cmps_cost(void)
             SEG_CHECK_READ_REP(cpu_state.ea_seg);                                                                 \
             CHECK_READ_REP(cpu_state.ea_seg, SRC_REG, SRC_REG + 1UL);                                             \
             high_page = 0;                                                                                        \
-            do_mmut_rw(cpu_state.ea_seg->base, SRC_REG, addr64a);                                                 \
+            do_mmut_rw(cpu_state.ea_seg->base, SRC_REG, cpu_addr64a);                                                 \
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
             SEG_CHECK_WRITE_REP(&cpu_state.seg_es);                                                               \
             CHECK_WRITE_REP(&cpu_state.seg_es, DEST_REG, DEST_REG + 1UL);                                         \
             high_page = 0;                                                                                        \
-            do_mmut_ww(es, DEST_REG, addr64a_2);                                                                  \
+            do_mmut_ww(es, DEST_REG, cpu_addr64a_2);                                                                  \
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
-            temp = readmemw_n(cpu_state.ea_seg->base, SRC_REG, addr64a);                                          \
-            writememw_n(es, DEST_REG, addr64a_2, temp);                                                           \
+            temp = readmemw_n(cpu_state.ea_seg->base, SRC_REG, cpu_addr64a);                                          \
+            writememw_n(es, DEST_REG, cpu_addr64a_2, temp);                                                           \
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
@@ -343,9 +343,9 @@ k5_rep_cmps_cost(void)
     static int opREP_MOVSL_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
-        addr64a[0] = addr64a[1] = addr64a[2] = addr64a[3] = 0x00000000;                                           \
-        addr64a_2[0] = addr64a_2[1] = addr64a_2[2] = addr64a_2[3] = 0x00000000;                                   \
-        if (trap)                                                                                                 \
+        cpu_addr64a[0] = cpu_addr64a[1] = cpu_addr64a[2] = cpu_addr64a[3] = 0x00000000;                                           \
+        cpu_addr64a_2[0] = cpu_addr64a_2[1] = cpu_addr64a_2[2] = cpu_addr64a_2[3] = 0x00000000;                                   \
+        if (cpu_trap)                                                                                                 \
             cycles_end = cycles + 1; /*Force the instruction to end after only one iteration when trap flag set*/ \
         while (CNT_REG > 0) {                                                                                     \
             uint32_t temp;                                                                                        \
@@ -353,19 +353,19 @@ k5_rep_cmps_cost(void)
             SEG_CHECK_READ_REP(cpu_state.ea_seg);                                                                 \
             CHECK_READ_REP(cpu_state.ea_seg, SRC_REG, SRC_REG + 3UL);                                             \
             high_page = 0;                                                                                        \
-            do_mmut_rl(cpu_state.ea_seg->base, SRC_REG, addr64a);                                                 \
+            do_mmut_rl(cpu_state.ea_seg->base, SRC_REG, cpu_addr64a);                                                 \
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
             SEG_CHECK_WRITE_REP(&cpu_state.seg_es);                                                               \
             CHECK_WRITE_REP(&cpu_state.seg_es, DEST_REG, DEST_REG + 3UL);                                         \
             high_page = 0;                                                                                        \
-            do_mmut_wl(es, DEST_REG, addr64a_2);                                                                  \
+            do_mmut_wl(es, DEST_REG, cpu_addr64a_2);                                                                  \
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
-            temp = readmeml_n(cpu_state.ea_seg->base, SRC_REG, addr64a);                                          \
-            writememl_n(es, DEST_REG, addr64a_2, temp);                                                           \
+            temp = readmeml_n(cpu_state.ea_seg->base, SRC_REG, cpu_addr64a);                                          \
+            writememl_n(es, DEST_REG, cpu_addr64a_2, temp);                                                           \
             if (cpu_state.abrt)                                                                                   \
                 break;                                                                                            \
                                                                                                                   \
@@ -392,7 +392,7 @@ k5_rep_cmps_cost(void)
     static int opREP_STOSB_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
-        if (trap)                                                                                                 \
+        if (cpu_trap)                                                                                                 \
             cycles_end = cycles + 1; /*Force the instruction to end after only one iteration when trap flag set*/ \
         while (CNT_REG > 0) {                                                                                     \
                                                                                                                   \
@@ -421,7 +421,7 @@ k5_rep_cmps_cost(void)
     static int opREP_STOSW_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
-        if (trap)                                                                                                 \
+        if (cpu_trap)                                                                                                 \
             cycles_end = cycles + 1; /*Force the instruction to end after only one iteration when trap flag set*/ \
         while (CNT_REG > 0) {                                                                                     \
                                                                                                                   \
@@ -450,7 +450,7 @@ k5_rep_cmps_cost(void)
     static int opREP_STOSL_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
-        if (trap)                                                                                                 \
+        if (cpu_trap)                                                                                                 \
             cycles_end = cycles + 1; /*Force the instruction to end after only one iteration when trap flag set*/ \
         while (CNT_REG > 0) {                                                                                     \
                                                                                                                   \
@@ -480,7 +480,7 @@ k5_rep_cmps_cost(void)
     static int opREP_LODSB_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
-        if (trap)                                                                                                 \
+        if (cpu_trap)                                                                                                 \
             cycles_end = cycles + 1; /*Force the instruction to end after only one iteration when trap flag set*/ \
         while (CNT_REG > 0) {                                                                                     \
             SEG_CHECK_READ_REP(cpu_state.ea_seg);                                                                 \
@@ -510,7 +510,7 @@ k5_rep_cmps_cost(void)
     static int opREP_LODSW_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
-        if (trap)                                                                                                 \
+        if (cpu_trap)                                                                                                 \
             cycles_end = cycles + 1; /*Force the instruction to end after only one iteration when trap flag set*/ \
         while (CNT_REG > 0) {                                                                                     \
             SEG_CHECK_READ_REP(cpu_state.ea_seg);                                                                 \
@@ -540,7 +540,7 @@ k5_rep_cmps_cost(void)
     static int opREP_LODSL_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
-        if (trap)                                                                                                 \
+        if (cpu_trap)                                                                                                 \
             cycles_end = cycles + 1; /*Force the instruction to end after only one iteration when trap flag set*/ \
         while (CNT_REG > 0) {                                                                                     \
             SEG_CHECK_READ_REP(cpu_state.ea_seg);                                                                 \
@@ -572,7 +572,7 @@ k5_rep_cmps_cost(void)
     static int opREP_CMPSB_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int tempz;                                                                                                \
-        addr64 = addr64_2 = 0x00000000;                                                                           \
+        cpu_addr64 = cpu_addr64_2 = 0x00000000;                                                                           \
                                                                                                                   \
         tempz = FV;                                                                                               \
         if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
@@ -581,20 +581,20 @@ k5_rep_cmps_cost(void)
             SEG_CHECK_READ(&cpu_state.seg_es);                                                                    \
             CHECK_READ(&cpu_state.seg_es, DEST_REG, DEST_REG);                                                    \
             high_page = 0;                                                                                        \
-            do_mmut_rb(es, DEST_REG, &addr64);                                                                    \
+            do_mmut_rb(es, DEST_REG, &cpu_addr64);                                                                    \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
                                                                                                                   \
             SEG_CHECK_READ(cpu_state.ea_seg);                                                                     \
             CHECK_READ(cpu_state.ea_seg, SRC_REG, SRC_REG);                                                       \
             high_page = 0;                                                                                        \
-            do_mmut_rb2(cpu_state.ea_seg->base, SRC_REG, &addr64_2);                                              \
+            do_mmut_rb2(cpu_state.ea_seg->base, SRC_REG, &cpu_addr64_2);                                              \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
                                                                                                                   \
-            temp = readmemb_n(es, DEST_REG, addr64);                                                              \
+            temp = readmemb_n(es, DEST_REG, cpu_addr64);                                                              \
             is_compare = 1;                                                                                       \
-            temp2 = readmemb_n2(cpu_state.ea_seg->base, SRC_REG, addr64_2);                                       \
+            temp2 = readmemb_n2(cpu_state.ea_seg->base, SRC_REG, cpu_addr64_2);                                       \
             is_compare = 0;                                                                                       \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
@@ -623,8 +623,8 @@ k5_rep_cmps_cost(void)
     static int opREP_CMPSW_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int tempz;                                                                                                \
-        addr64a[0] = addr64a[1] = 0x00000000;                                                                     \
-        addr64a_2[0] = addr64a_2[1] = 0x00000000;                                                                 \
+        cpu_addr64a[0] = cpu_addr64a[1] = 0x00000000;                                                                     \
+        cpu_addr64a_2[0] = cpu_addr64a_2[1] = 0x00000000;                                                                 \
                                                                                                                   \
         tempz = FV;                                                                                               \
         if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
@@ -633,20 +633,20 @@ k5_rep_cmps_cost(void)
             SEG_CHECK_READ(&cpu_state.seg_es);                                                                    \
             CHECK_READ(&cpu_state.seg_es, DEST_REG, DEST_REG + 1UL);                                              \
             high_page = 0;                                                                                        \
-            do_mmut_rw(es, DEST_REG, addr64a);                                                                    \
+            do_mmut_rw(es, DEST_REG, cpu_addr64a);                                                                    \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
                                                                                                                   \
             SEG_CHECK_READ(cpu_state.ea_seg);                                                                     \
             CHECK_READ(cpu_state.ea_seg, SRC_REG, SRC_REG + 1UL);                                                 \
             high_page = 0;                                                                                        \
-            do_mmut_rw2(cpu_state.ea_seg->base, SRC_REG, addr64a_2);                                              \
+            do_mmut_rw2(cpu_state.ea_seg->base, SRC_REG, cpu_addr64a_2);                                              \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
                                                                                                                   \
-            temp = readmemw_n(es, DEST_REG, addr64a);                                                             \
+            temp = readmemw_n(es, DEST_REG, cpu_addr64a);                                                             \
             is_compare = 1;                                                                                       \
-            temp2 = readmemw_n2(cpu_state.ea_seg->base, SRC_REG, addr64a_2);                                      \
+            temp2 = readmemw_n2(cpu_state.ea_seg->base, SRC_REG, cpu_addr64a_2);                                      \
             is_compare = 0;                                                                                       \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
@@ -675,8 +675,8 @@ k5_rep_cmps_cost(void)
     static int opREP_CMPSL_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int tempz;                                                                                                \
-        addr64a[0] = addr64a[1] = addr64a[2] = addr64a[3] = 0x00000000;                                           \
-        addr64a_2[0] = addr64a_2[1] = addr64a_2[2] = addr64a_2[3] = 0x00000000;                                   \
+        cpu_addr64a[0] = cpu_addr64a[1] = cpu_addr64a[2] = cpu_addr64a[3] = 0x00000000;                                           \
+        cpu_addr64a_2[0] = cpu_addr64a_2[1] = cpu_addr64a_2[2] = cpu_addr64a_2[3] = 0x00000000;                                   \
                                                                                                                   \
         tempz = FV;                                                                                               \
         if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
@@ -685,20 +685,20 @@ k5_rep_cmps_cost(void)
             SEG_CHECK_READ(&cpu_state.seg_es);                                                                    \
             CHECK_READ(&cpu_state.seg_es, DEST_REG, DEST_REG + 3UL);                                              \
             high_page = 0;                                                                                        \
-            do_mmut_rl(es, DEST_REG, addr64a);                                                                    \
+            do_mmut_rl(es, DEST_REG, cpu_addr64a);                                                                    \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
                                                                                                                   \
             SEG_CHECK_READ(cpu_state.ea_seg);                                                                     \
             CHECK_READ(cpu_state.ea_seg, SRC_REG, SRC_REG + 3UL);                                                 \
             high_page = 0;                                                                                        \
-            do_mmut_rl2(cpu_state.ea_seg->base, SRC_REG, addr64a_2);                                              \
+            do_mmut_rl2(cpu_state.ea_seg->base, SRC_REG, cpu_addr64a_2);                                              \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
                                                                                                                   \
-            temp = readmeml_n(es, DEST_REG, addr64a);                                                             \
+            temp = readmeml_n(es, DEST_REG, cpu_addr64a);                                                             \
             is_compare = 1;                                                                                       \
-            temp2 = readmeml_n2(cpu_state.ea_seg->base, SRC_REG, addr64a_2);                                      \
+            temp2 = readmeml_n2(cpu_state.ea_seg->base, SRC_REG, cpu_addr64a_2);                                      \
             is_compare = 0;                                                                                       \
             if (cpu_state.abrt)                                                                                   \
                 return 1;                                                                                         \
@@ -729,7 +729,7 @@ k5_rep_cmps_cost(void)
     {                                                                                                             \
         int tempz;                                                                                                \
         int cycles_end = cycles - 1000;                                                                           \
-        if (trap)                                                                                                 \
+        if (cpu_trap)                                                                                                 \
             cycles_end = cycles + 1; /*Force the instruction to end after only one iteration when trap flag set*/ \
         tempz = FV;                                                                                               \
         while ((CNT_REG > 0) && (FV == tempz)) {                                                                  \
@@ -761,7 +761,7 @@ k5_rep_cmps_cost(void)
     {                                                                                                             \
         int tempz;                                                                                                \
         int cycles_end = cycles - 1000;                                                                           \
-        if (trap)                                                                                                 \
+        if (cpu_trap)                                                                                                 \
             cycles_end = cycles + 1; /*Force the instruction to end after only one iteration when trap flag set*/ \
         tempz = FV;                                                                                               \
         while ((CNT_REG > 0) && (FV == tempz)) {                                                                  \
@@ -793,7 +793,7 @@ k5_rep_cmps_cost(void)
     {                                                                                                             \
         int tempz;                                                                                                \
         int cycles_end = cycles - 1000;                                                                           \
-        if (trap)                                                                                                 \
+        if (cpu_trap)                                                                                                 \
             cycles_end = cycles + 1; /*Force the instruction to end after only one iteration when trap flag set*/ \
         tempz = FV;                                                                                               \
         while ((CNT_REG > 0) && (FV == tempz)) {                                                                  \

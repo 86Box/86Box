@@ -34,14 +34,14 @@ debugger_segment_changed(x86seg *s)
         s->limit_high = s->limit;
     }
     if (s == &cpu_state.seg_cs) {
-        use32          = is386 && (s->ar_high & 0x40) ? 0x300 : 0;
-        cpu_cur_status = (cpu_cur_status & ~CPU_STATUS_USE32) | (use32 ? CPU_STATUS_USE32 : 0);
+        cpu_use32          = is386 && (s->ar_high & 0x40) ? 0x300 : 0;
+        cpu_cur_status = (cpu_cur_status & ~CPU_STATUS_USE32) | (cpu_use32 ? CPU_STATUS_USE32 : 0);
         if (!is286)
             flush_prefetch_808x();
     }
     if (s == &cpu_state.seg_ss) {
-        stack32        = is386 && !!(s->ar_high & 0x40);
-        cpu_cur_status = (cpu_cur_status & ~CPU_STATUS_STACK32) | (stack32 ? CPU_STATUS_STACK32 : 0);
+        cpu_stack32        = is386 && !!(s->ar_high & 0x40);
+        cpu_cur_status = (cpu_cur_status & ~CPU_STATUS_STACK32) | (cpu_stack32 ? CPU_STATUS_STACK32 : 0);
     }
     const int flat_bit = s == &cpu_state.seg_ds ? CPU_STATUS_NOTFLATDS
         : s == &cpu_state.seg_es                ? CPU_STATUS_NOTFLATES
@@ -64,7 +64,7 @@ debugger_set_segment(x86seg *s, uint16_t selector, int system)
         return 1;
     }
     if (!(selector & ~3)) {
-        if (s == &cpu_state.seg_cs || s == &cpu_state.seg_ss || s == &tr)
+        if (s == &cpu_state.seg_cs || s == &cpu_state.seg_ss || s == &cpu_tr)
             return 0;
         s->seg     = selector;
         s->base    = UINT32_MAX;
@@ -93,7 +93,7 @@ debugger_set_segment(x86seg *s, uint16_t selector, int system)
         return 0;
     if (s == &ldt && type != 2)
         return 0;
-    if (s == &tr && type != 1 && type != 3 && !(is386 && (type == 9 || type == 11)))
+    if (s == &cpu_tr && type != 1 && type != 3 && !(is386 && (type == 9 || type == 11)))
         return 0;
     s->base    = bytes[2] | (bytes[3] << 8) | (bytes[4] << 16);
     s->limit   = bytes[0] | (bytes[1] << 8);
@@ -189,7 +189,7 @@ debugger_register_access(const char *name, uint32_t *val, uint32_t *seg_base, in
                 return 0;
             cpu_state.flags = (*val & 0xffd5) | 2;
             if (!is286)
-                cpu_state.flags |= is_nec ? MD_FLAG : 0xf000;
+                cpu_state.flags |= cpu_is_nec ? MD_FLAG : 0xf000;
             if (name[0] == 'e')
                 cpu_state.eflags = *val >> 16;
             cpu_386_flags_extract();
@@ -205,8 +205,8 @@ debugger_register_access(const char *name, uint32_t *val, uint32_t *seg_base, in
 
     /* Hidden segment caches and descriptor table registers. Values are
        literal cache contents, allowing inspection/repair of unreal mode. */
-    static const char *cache_names[] = { "cs", "ss", "ds", "es", "fs", "gs", "gdtr", "idtr", "ldtr", "tr" };
-    x86seg            *caches[]      = { seg_regs[0], seg_regs[1], seg_regs[2], seg_regs[3], seg_regs[4], seg_regs[5], &gdt, &idt, &ldt, &tr };
+    static const char *cache_names[] = { "cs", "ss", "ds", "es", "fs", "gs", "gdtr", "idtr", "ldtr", "cpu_tr" };
+    x86seg            *caches[]      = { seg_regs[0], seg_regs[1], seg_regs[2], seg_regs[3], seg_regs[4], seg_regs[5], &gdt, &idt, &ldt, &cpu_tr };
     for (int i = 0; i < 10; i++) {
         if ((i >= 4 && i <= 5 && !is386) || (i >= 6 && !is286))
             continue;
@@ -302,7 +302,7 @@ debugger_register_access(const char *name, uint32_t *val, uint32_t *seg_base, in
         int index = name[2] - '0';
         if (index == 4 || index == 5)
             index += 2;
-        REG_VALUE(dr[index], UINT32_MAX);
+        REG_VALUE(cpu_dr[index], UINT32_MAX);
         if (write && index == 7)
             cpu_dr7_update();
         return 1;

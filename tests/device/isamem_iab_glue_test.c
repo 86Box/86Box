@@ -8,7 +8,7 @@
 } while (0)
 
 uint32_t mem_size = 512, isa_mem_size;
-int is286 = 1;
+CPU_DEFINE_TEST_STUB_INIT(._is286 = 1);
 static int cfg_size = 2048, cfg_conv = 512, cfg_ext_start = 1024, cfg_ext_size = 512;
 static int warnings, mappings;
 

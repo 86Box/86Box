@@ -164,7 +164,91 @@ struct i8018x_pcb_t {
     uint8_t  pic_hook;                     /* whether our 8259 line observer is in place */
     ext_ack_t ext_ack[2];                  /* cascade ack for INT0/INT1, NULL = internal */
     void     *ext_ack_priv[2];
+
+    /* Standalone coprocessor attachment (DECtalk PC etc.). */
+    struct x86_cpu_t *cpu;
+    i8018x_pcb_bus_t  bus;
+    uint8_t           standalone;
+    uint32_t          tmr_ticks_per_event;
 };
+
+static inline uint64_t
+i8018x_pcb_clock(const struct i8018x_pcb_t *dev)
+{
+    return (dev->bus.get_clock != NULL) ? dev->bus.get_clock(dev->bus.priv) : tsc;
+}
+
+static inline uint32_t
+i8018x_pcb_dhlt_events(const struct i8018x_pcb_t *dev)
+{
+    return (dev->cpu != NULL) ? dev->cpu->_x808x.dhlt_events : cpu_dhlt_events;
+}
+
+static inline uint8_t
+i8018x_pcb_dhlt_last_event(const struct i8018x_pcb_t *dev)
+{
+    return (dev->cpu != NULL) ? dev->cpu->_x808x.dhlt_last_event : cpu_dhlt_last_event;
+}
+
+static inline uint8_t
+i8018x_pcb_mem_rb(const struct i8018x_pcb_t *dev, uint32_t addr)
+{
+    return (dev->bus.mem_readb != NULL) ? dev->bus.mem_readb(addr, dev->bus.priv) : mem_readb_phys(addr);
+}
+
+static inline uint16_t
+i8018x_pcb_mem_rw(const struct i8018x_pcb_t *dev, uint32_t addr)
+{
+    return (dev->bus.mem_readw != NULL) ? dev->bus.mem_readw(addr, dev->bus.priv) : mem_readw_phys(addr);
+}
+
+static inline void
+i8018x_pcb_mem_wb(const struct i8018x_pcb_t *dev, uint32_t addr, uint8_t val)
+{
+    if (dev->bus.mem_writeb != NULL)
+        dev->bus.mem_writeb(addr, val, dev->bus.priv);
+    else
+        mem_writeb_phys(addr, val);
+}
+
+static inline void
+i8018x_pcb_mem_ww(const struct i8018x_pcb_t *dev, uint32_t addr, uint16_t val)
+{
+    if (dev->bus.mem_writew != NULL)
+        dev->bus.mem_writew(addr, val, dev->bus.priv);
+    else
+        mem_writew_phys(addr, val);
+}
+
+static inline uint8_t
+i8018x_pcb_io_rb(const struct i8018x_pcb_t *dev, uint16_t port)
+{
+    return (dev->bus.inb != NULL) ? dev->bus.inb(port, dev->bus.priv) : inb(port);
+}
+
+static inline uint16_t
+i8018x_pcb_io_rw(const struct i8018x_pcb_t *dev, uint16_t port)
+{
+    return (dev->bus.inw != NULL) ? dev->bus.inw(port, dev->bus.priv) : inw(port);
+}
+
+static inline void
+i8018x_pcb_io_wb(const struct i8018x_pcb_t *dev, uint16_t port, uint8_t val)
+{
+    if (dev->bus.outb != NULL)
+        dev->bus.outb(port, val, dev->bus.priv);
+    else
+        outb(port, val);
+}
+
+static inline void
+i8018x_pcb_io_ww(const struct i8018x_pcb_t *dev, uint16_t port, uint16_t val)
+{
+    if (dev->bus.outw != NULL)
+        dev->bus.outw(port, val, dev->bus.priv);
+    else
+        outw(port, val);
+}
 
 static uint8_t  i8018x_pcb_inb(uint16_t port, void *priv);
 static uint16_t i8018x_pcb_inw(uint16_t port, void *priv);
@@ -217,18 +301,21 @@ static uint64_t
 i8018x_pcb_tmr_events(struct i8018x_pcb_t *dev, int i)
 {
     uint64_t src;
+    uint64_t now   = i8018x_pcb_clock(dev);
+    uint32_t tpe   = dev->tmr_ticks_per_event ? dev->tmr_ticks_per_event : I8018X_TMR_TSC_PER_EVENT;
 
     if ((i != 2) && (dev->regs[I8018X_TMR_CON(i) / 2] & I8018X_TMR_CON_EXT)) {
         /* Only TIMERIN edges advance the count, and nothing moves while no
            rate is driven into the pin.  tsc advances three times per CPU
-           clock on this core, hence the factor of three. */
+           clock on the system core, hence the factor of three when using tsc. */
+        uint32_t mul = (dev->bus.get_clock != NULL) ? 1u : 3u;
         src = dev->tmr_ext_div[i]
-                  ? ((tsc - dev->tmr_base[i]) / ((uint64_t) dev->tmr_ext_div[i] * 3u))
+                  ? ((now - dev->tmr_base[i]) / ((uint64_t) dev->tmr_ext_div[i] * mul))
                   : 0u;
     } else if ((i != 2) && (dev->regs[I8018X_TMR_CON(i) / 2] & I8018X_TMR_CON_P))
         src = i8018x_pcb_tmr_events(dev, 2) / i8018x_pcb_tmr_max(dev, 2);
     else
-        src = (tsc - dev->tmr_base[i]) / I8018X_TMR_TSC_PER_EVENT;
+        src = (now - dev->tmr_base[i]) / tpe;
 
     return src - dev->tmr_src[i];
 }
@@ -237,7 +324,7 @@ i8018x_pcb_tmr_events(struct i8018x_pcb_t *dev, int i)
 static void
 i8018x_pcb_tmr_restart(struct i8018x_pcb_t *dev, int i)
 {
-    dev->tmr_base[i] = tsc;
+    dev->tmr_base[i] = i8018x_pcb_clock(dev);
     dev->tmr_src[i]  = ((i != 2) && (dev->regs[I8018X_TMR_CON(i) / 2] & I8018X_TMR_CON_P))
                            ? (i8018x_pcb_tmr_events(dev, 2) / i8018x_pcb_tmr_max(dev, 2))
                            : 0u;
@@ -402,12 +489,14 @@ i8018x_pcb_icu_requests(struct i8018x_pcb_t *dev)
 static void
 i8018x_pcb_dhlt_update(struct i8018x_pcb_t *dev)
 {
-    if (dev->icu_dhlt == cpu_dhlt_events)
+    uint32_t events = i8018x_pcb_dhlt_events(dev);
+
+    if (dev->icu_dhlt == events)
         return;
 
-    dev->icu_dhlt = cpu_dhlt_events;
+    dev->icu_dhlt = events;
 
-    if (cpu_dhlt_last_event == 1)
+    if (i8018x_pcb_dhlt_last_event(dev) == 1)
         dev->regs[I8018X_ICU_STATUS / 2] |= I8018X_ICU_DHLT;
     else
         dev->regs[I8018X_ICU_STATUS / 2] &= (uint16_t) ~I8018X_ICU_DHLT;
@@ -709,9 +798,11 @@ i8018x_pcb_write_word(struct i8018x_pcb_t *dev, uint16_t off, uint16_t val)
         /* Only the I/O-space PCB is modelled; a memory-space PCB is stored
            but left where it is. */
         if (!(val & 0x1000u) && (new_base != dev->base)) {
-            io_removehandler(dev->base, I8018X_PCB_SIZE, i8018x_pcb_inb, i8018x_pcb_inw, NULL, i8018x_pcb_outb, i8018x_pcb_outw, NULL, dev);
+            if (!dev->standalone && dev->handler_set)
+                io_removehandler(dev->base, I8018X_PCB_SIZE, i8018x_pcb_inb, i8018x_pcb_inw, NULL, i8018x_pcb_outb, i8018x_pcb_outw, NULL, dev);
             dev->base = new_base;
-            io_sethandler(dev->base, I8018X_PCB_SIZE, i8018x_pcb_inb, i8018x_pcb_inw, NULL, i8018x_pcb_outb, i8018x_pcb_outw, NULL, dev);
+            if (!dev->standalone)
+                io_sethandler(dev->base, I8018X_PCB_SIZE, i8018x_pcb_inb, i8018x_pcb_inw, NULL, i8018x_pcb_outb, i8018x_pcb_outw, NULL, dev);
         }
         return;
     }
@@ -1112,17 +1203,17 @@ i8018x_pcb_dma_freerun(struct i8018x_pcb_t *dev, int slot)
         dst = i8018x_pcb_dma_ptr(dev, slot, 1);
 
         if (ctrl & I8018X_DMA_BW) {
-            val = (ctrl & I8018X_DMA_SRC_MIO) ? mem_readw_phys(src) : inw((uint16_t) src);
+            val = (ctrl & I8018X_DMA_SRC_MIO) ? i8018x_pcb_mem_rw(dev, src) : i8018x_pcb_io_rw(dev, (uint16_t) src);
             if (ctrl & I8018X_DMA_DST_MIO)
-                mem_writew_phys(dst, val);
+                i8018x_pcb_mem_ww(dev, dst, val);
             else
-                outw((uint16_t) dst, val);
+                i8018x_pcb_io_ww(dev, (uint16_t) dst, val);
         } else {
-            val = (ctrl & I8018X_DMA_SRC_MIO) ? mem_readb_phys(src) : inb((uint16_t) src);
+            val = (ctrl & I8018X_DMA_SRC_MIO) ? i8018x_pcb_mem_rb(dev, src) : i8018x_pcb_io_rb(dev, (uint16_t) src);
             if (ctrl & I8018X_DMA_DST_MIO)
-                mem_writeb_phys(dst, (uint8_t) val);
+                i8018x_pcb_mem_wb(dev, dst, (uint8_t) val);
             else
-                outb((uint16_t) dst, (uint8_t) val);
+                i8018x_pcb_io_wb(dev, (uint16_t) dst, (uint8_t) val);
         }
 
         i8018x_pcb_dma_step_ptr(dev, slot, 0);
@@ -1217,7 +1308,7 @@ i8018x_pcb_reset(void *priv)
     dev->tmr_req = 0;
 
     /* An NMI or IRET from before the reset is not this register's business. */
-    dev->icu_dhlt = cpu_dhlt_events;
+    dev->icu_dhlt = i8018x_pcb_dhlt_events(dev);
 
     /* The 86Box channel numbers survive a reset: the controller keeps owning
        them until the device is closed. */
@@ -1225,7 +1316,7 @@ i8018x_pcb_reset(void *priv)
     memset(dev->dma_adv_pend, 0x00, sizeof(dev->dma_adv_pend));
 
     for (int i = 0; i < 3; i++) {
-        dev->tmr_base[i] = 0;
+        dev->tmr_base[i] = i8018x_pcb_clock(dev);
         dev->tmr_src[i]  = 0;
         dev->tmr_done[i] = 0;
         dev->tmr_alt[i]  = 0;
@@ -1246,8 +1337,10 @@ i8018x_pcb_reset(void *priv)
     dev->regs[I8018X_ICU_MASK / 2]      = I8018X_ICU_SRC_ALL;
     dev->regs[I8018X_ICU_PRIO_MASK / 2] = I8018X_ICU_PRM_BITS;
 
-    io_sethandler(dev->base, I8018X_PCB_SIZE, i8018x_pcb_inb, i8018x_pcb_inw, NULL, i8018x_pcb_outb, i8018x_pcb_outw, NULL, dev);
-    dev->handler_set = 1;
+    if (!dev->standalone) {
+        io_sethandler(dev->base, I8018X_PCB_SIZE, i8018x_pcb_inb, i8018x_pcb_inw, NULL, i8018x_pcb_outb, i8018x_pcb_outw, NULL, dev);
+        dev->handler_set = 1;
+    }
 }
 
 static void
@@ -1266,7 +1359,8 @@ i8018x_pcb_close(void *priv)
     if (dev->pic_hook)
         pic_set_irq_callback(NULL, NULL);
 
-    dma_set_controller(NULL, NULL);
+    if (!dev->standalone)
+        dma_set_controller(NULL, NULL);
 
     if (i8018x_pcb_current == dev) {
         i8018x_pcb_current = NULL;
@@ -1274,6 +1368,140 @@ i8018x_pcb_close(void *priv)
     }
 
     free(dev);
+}
+
+struct i8018x_pcb_t *
+i8018x_pcb_create_standalone(struct x86_cpu_t *cpu, const i8018x_pcb_bus_t *bus)
+{
+    struct i8018x_pcb_t *dev = (struct i8018x_pcb_t *) calloc(1, sizeof(struct i8018x_pcb_t));
+    if (dev == NULL)
+        return NULL;
+
+    dev->standalone = 1;
+    dev->cpu        = cpu;
+    if (bus != NULL)
+        dev->bus = *bus;
+    dev->tmr_ticks_per_event = (bus != NULL && bus->clocks_per_tick)
+                                   ? bus->clocks_per_tick
+                                   : I8018X_TMR_TSC_PER_EVENT;
+    dev->dma_ch[0] = dev->dma_ch[1] = -1;
+    for (int i = 0; i < I8018X_ICU_IRQ_MAP; i++)
+        dev->pic_irq[i] = dev->pic_line[i] = -1;
+
+    i8018x_pcb_reset(dev);
+    return dev;
+}
+
+void
+i8018x_pcb_destroy_standalone(struct i8018x_pcb_t *pcb)
+{
+    if (pcb != NULL)
+        free(pcb);
+}
+
+void
+i8018x_pcb_reset_dev(struct i8018x_pcb_t *pcb)
+{
+    if (pcb != NULL)
+        i8018x_pcb_reset(pcb);
+}
+
+uint8_t
+i8018x_pcb_read_b(struct i8018x_pcb_t *pcb, uint16_t port)
+{
+    return (pcb != NULL) ? i8018x_pcb_inb(port, pcb) : 0xff;
+}
+
+uint16_t
+i8018x_pcb_read_w(struct i8018x_pcb_t *pcb, uint16_t port)
+{
+    return (pcb != NULL) ? i8018x_pcb_inw(port, pcb) : 0xffff;
+}
+
+void
+i8018x_pcb_write_b(struct i8018x_pcb_t *pcb, uint16_t port, uint8_t val)
+{
+    if (pcb != NULL)
+        i8018x_pcb_outb(port, val, pcb);
+}
+
+void
+i8018x_pcb_write_w(struct i8018x_pcb_t *pcb, uint16_t port, uint16_t val)
+{
+    if (pcb != NULL)
+        i8018x_pcb_outw(port, val, pcb);
+}
+
+uint16_t
+i8018x_pcb_get_base(const struct i8018x_pcb_t *pcb)
+{
+    return (pcb != NULL) ? pcb->base : 0;
+}
+
+int
+i8018x_pcb_is_mem_mapped(const struct i8018x_pcb_t *pcb)
+{
+    return (pcb != NULL) ? !!(pcb->reloc & 0x1000u) : 0;
+}
+
+int
+i8018x_pcb_icu_pending_dev(struct i8018x_pcb_t *pcb)
+{
+    return (pcb != NULL) && (i8018x_pcb_icu_peek(pcb) >= 0);
+}
+
+int
+i8018x_pcb_icu_take_dev(struct i8018x_pcb_t *pcb, int *type)
+{
+    int t;
+
+    if (pcb == NULL)
+        return 0;
+
+    t = i8018x_pcb_icu_acknowledge(pcb);
+    if (t == 0)
+        return 0;
+
+    if (type != NULL)
+        *type = t;
+    return 1;
+}
+
+void
+i8018x_pcb_dma_drq(struct i8018x_pcb_t *pcb, int ch, int level)
+{
+    if ((pcb == NULL) || (ch < 0) || (ch > 1))
+        return;
+
+    pcb->dma_drq[ch] = !!level;
+    if (!level)
+        return;
+
+    uint16_t ctrl = pcb->regs[I8018X_DMA_CTRL(ch)];
+    if (!(ctrl & I8018X_DMA_ST) || !i8018x_pcb_dma_armed(pcb, ch))
+        return;
+
+    uint32_t src = i8018x_pcb_dma_ptr(pcb, ch, 0);
+    uint32_t dst = i8018x_pcb_dma_ptr(pcb, ch, 1);
+    uint16_t val;
+
+    if (ctrl & I8018X_DMA_BW) {
+        val = (ctrl & I8018X_DMA_SRC_MIO) ? i8018x_pcb_mem_rw(pcb, src) : i8018x_pcb_io_rw(pcb, (uint16_t) src);
+        if (ctrl & I8018X_DMA_DST_MIO)
+            i8018x_pcb_mem_ww(pcb, dst, val);
+        else
+            i8018x_pcb_io_ww(pcb, (uint16_t) dst, val);
+    } else {
+        val = (ctrl & I8018X_DMA_SRC_MIO) ? i8018x_pcb_mem_rb(pcb, src) : i8018x_pcb_io_rb(pcb, (uint16_t) src);
+        if (ctrl & I8018X_DMA_DST_MIO)
+            i8018x_pcb_mem_wb(pcb, dst, (uint8_t) val);
+        else
+            i8018x_pcb_io_wb(pcb, (uint16_t) dst, (uint8_t) val);
+    }
+
+    i8018x_pcb_dma_step_ptr(pcb, ch, 0);
+    i8018x_pcb_dma_step_ptr(pcb, ch, 1);
+    i8018x_pcb_dma_count_down(pcb, ch);
 }
 
 static void *

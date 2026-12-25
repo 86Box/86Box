@@ -37,6 +37,10 @@ const device_t ide_pc9821ap2_device  = { 0 };
 const device_t ide_pc9801bx4_device  = { 0 };
 const device_t pc98_86_internal_device = { 0 };
 const device_t pc98_pcm_internal_device = { 0 };
+struct cpu_mmu_t *cpu_mmu_alloc(void) { return NULL; }
+void              cpu_mmu_free(struct cpu_mmu_t *mmu) { (void) mmu; }
+void              cpu_mmu_bind(struct x86_cpu_t *cpu, struct cpu_mmu_t *mmu) { (void) cpu; (void) mmu; }
+void              cpu_mmu_init_bsp(void) { }
 int
 machine_pc9801vx_init(const machine_t *m)
 {

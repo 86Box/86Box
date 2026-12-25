@@ -221,8 +221,8 @@ opSVTS_a16(uint32_t fetchdat)
     if (ins_check) {
         fetch_ea_16(fetchdat);
         SEG_CHECK_WRITE(cpu_state.ea_seg);
-        cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &tr);
-        writememw(0, easeg + cpu_state.eaaddr + 8, tr.seg);
+        cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &cpu_tr);
+        writememw(0, easeg + cpu_state.eaaddr + 8, cpu_tr.seg);
     } else
         x86illegal();
 
@@ -238,8 +238,8 @@ opSVTS_a32(uint32_t fetchdat)
     if (ins_check) {
         fetch_ea_32(fetchdat);
         SEG_CHECK_WRITE(cpu_state.ea_seg);
-        cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &tr);
-        writememw(0, easeg + cpu_state.eaaddr + 8, tr.seg);
+        cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &cpu_tr);
+        writememw(0, easeg + cpu_state.eaaddr + 8, cpu_tr.seg);
     } else
         x86illegal();
 
@@ -256,8 +256,8 @@ opRSTS_a16(uint32_t fetchdat)
     if (ins_check) {
         fetch_ea_16(fetchdat);
         SEG_CHECK_WRITE(cpu_state.ea_seg);
-        cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &tr);
-        writememw(0, easeg + cpu_state.eaaddr + 8, tr.seg);
+        cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &cpu_tr);
+        writememw(0, easeg + cpu_state.eaaddr + 8, cpu_tr.seg);
     } else
         x86illegal();
 
@@ -273,8 +273,8 @@ opRSTS_a32(uint32_t fetchdat)
     if (ins_check) {
         fetch_ea_32(fetchdat);
         SEG_CHECK_WRITE(cpu_state.ea_seg);
-        cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &tr);
-        writememw(0, easeg + cpu_state.eaaddr + 8, tr.seg);
+        cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &cpu_tr);
+        writememw(0, easeg + cpu_state.eaaddr + 8, cpu_tr.seg);
     } else
         x86illegal();
 

@@ -65,13 +65,13 @@
    task gate delivers a hardware interrupt or an exception, "an event
    external to the program" (SDM Vol. 3, Interrupt 10, Exception Error
    Code). */
-static int task_ext;
+#define task_ext (cpu_cur->_task_ext)
 /* Set while x86_doabrt() delivers an exception that pushes an error code:
    a task gate's EIP check follows the push ("Push(error code); FI; IF EIP
    not within code segment limit THEN #GP(0)", SDM Vol. 2, INT), so the
    switch leaves it pending. */
-static int task_error_follows;
-static int task_eip_pending;
+#define task_error_follows (cpu_cur->_task_error_follows)
+#define task_eip_pending   (cpu_cur->_task_eip_pending)
 
 static void task_eip_check(void);
 
@@ -116,7 +116,7 @@ extern uint64_t mmutranslate_noabrt_2386(uint32_t addr, int rw);
 /* Where the last Busy bit set went: the translation of its byte taken just
    before the write, while the page tables are as the read found them (the
    write may change them: the byte can be part of a page table entry). */
-static uint64_t tss_busy_a64;
+#define tss_busy_a64 (cpu_cur->_tss_busy_a64)
 
 /* A TSS descriptor's Busy bit (the access byte's bit 1), set or cleared by
    a task switch (19.1.2). Answers 0 on a fault. */
@@ -187,7 +187,6 @@ x86seg_log(const char *fmt, ...)
 #endif
 
 #ifdef USE_DYNAREC
-extern int cpu_block_end;
 #endif
 
 /* A data segment register loaded with a null selector */
@@ -215,7 +214,7 @@ int_stack_restore(const x86seg *old_ss, uint32_t old_esp, int old_stack32, uint1
 {
     cpu_state.seg_ss = *old_ss;
     ESP              = old_esp;
-    stack32          = old_stack32;
+    cpu_stack32          = old_stack32;
     cpu_cur_status   = (cpu_cur_status & ~INT_STACK_STATUS) | (old_status & INT_STACK_STATUS);
     cpl_override     = 0;
 }
@@ -226,7 +225,7 @@ static void
 push_error_code(uint32_t error)
 {
     if (intgatesize == 16) {
-        if (stack32) {
+        if (cpu_stack32) {
             writememw(ss, ESP - 2, error);
             ESP -= 2;
         } else {
@@ -234,7 +233,7 @@ push_error_code(uint32_t error)
             SP -= 2;
         }
     } else {
-        if (stack32) {
+        if (cpu_stack32) {
             writememl(ss, ESP - 4, error);
             ESP -= 4;
         } else {
@@ -268,7 +267,7 @@ x86_doabrt(int x86_abrt)
         cpu_state.eflags &= ~RF_FLAG;
     } else {
         uint32_t addr = (x86_abrt << 2) + idt.base;
-        if (stack32) {
+        if (cpu_stack32) {
             writememw(ss, ESP - 2, cpu_state.flags);
             writememw(ss, ESP - 4, CS);
             writememw(ss, ESP - 6, cpu_state.pc);
@@ -332,9 +331,9 @@ x86_fault_in_delivery(int first, int second)
 static inline void
 set_stack32(int s)
 {
-    stack32 = is386 && s;
+    cpu_stack32 = is386 && s;
 
-    if (stack32)
+    if (cpu_stack32)
         cpu_cur_status |= CPU_STATUS_STACK32;
     else
         cpu_cur_status &= ~CPU_STATUS_STACK32;
@@ -344,7 +343,7 @@ static inline void
 set_use32(int u)
 {
     u     = is386 && u;
-    use32 = u ? 0x300 : 0;
+    cpu_use32 = u ? 0x300 : 0;
 
     if (u)
         cpu_cur_status |= CPU_STATUS_USE32;
@@ -669,8 +668,6 @@ loadseg(uint16_t seg, x86seg *s)
 }
 
 #if !defined(OPS_286_386) && defined(USE_DYNAREC)
-seg_load_cache_t seg_load_cache[SEG_LOAD_CACHE_SIZE] __attribute__((aligned(64)));
-
 _Static_assert(sizeof(seg_load_cache_t) == 64, "seg_load_cache_t is indexed as 64 bytes");
 _Static_assert(offsetof(x86seg, checked) == sizeof(((seg_load_cache_t *) NULL)->image), "the image ends at checked");
 _Static_assert((offsetof(x86seg, base) == 0) && (offsetof(x86seg, limit) == 4) &&
@@ -680,7 +677,17 @@ _Static_assert((offsetof(x86seg, base) == 0) && (offsetof(x86seg, limit) == 4) &
 void
 seg_load_cache_flush(void)
 {
-    memset(seg_load_cache, 0, sizeof(seg_load_cache));
+    if (seg_load_cache != NULL)
+        memset(seg_load_cache, 0, SEG_LOAD_CACHE_SIZE * sizeof(seg_load_cache_t));
+}
+
+void
+seg_load_cache_flush_all(void)
+{
+    for (int i = 0; i < cpu_count; i++) {
+        if (cpu_instances[i] != NULL && cpu_instances[i]->_seg_load_cache != NULL)
+            memset(cpu_instances[i]->_seg_load_cache, 0, SEG_LOAD_CACHE_SIZE * sizeof(seg_load_cache_t));
+    }
 }
 
 /* The entry for a load loadseg_pm_fast() has just completed into s from the
@@ -848,7 +855,7 @@ loadcs(uint16_t seg)
             set_use32(segdat[3] & 0x40);
             CS = (seg & 0xfffc) | CPL;
             do_seg_load(&cpu_state.seg_cs, segdat);
-            use32 = (segdat[3] & 0x40) ? 0x300 : 0;
+            cpu_use32 = (segdat[3] & 0x40) ? 0x300 : 0;
             mem_held_release();
             if ((CPL == 3) && (oldcpl != 3))
                 flushmmucache_ring3();
@@ -1137,7 +1144,7 @@ loadcsjmp(uint16_t seg, uint32_t old_pc)
 static inline void
 PUSHW(uint16_t v)
 {
-    if (stack32) {
+    if (cpu_stack32) {
         writememw(ss, ESP - 2, v);
         if (cpu_state.abrt)
             return;
@@ -1157,7 +1164,7 @@ PUSHL(uint32_t v)
         PUSHW(v >> 16);
         PUSHW(v & 0xffff);
     } else {
-        if (stack32) {
+        if (cpu_stack32) {
             writememl(ss, ESP - 4, v);
             if (cpu_state.abrt)
                 return;
@@ -1178,7 +1185,7 @@ PUSHL_SEL(uint32_t v)
         PUSHW(v >> 16);
         PUSHW(v & 0xffff);
     } else {
-        if (stack32) {
+        if (cpu_stack32) {
             writememw(ss, ESP - 4, v);
             if (cpu_state.abrt)
                 return;
@@ -1196,7 +1203,7 @@ static inline uint16_t
 POPW(void)
 {
     uint16_t tempw;
-    if (stack32) {
+    if (cpu_stack32) {
         tempw = readmemw(ss, ESP);
         if (cpu_state.abrt)
             return 0;
@@ -1219,7 +1226,7 @@ POPL(void)
         templ = POPW();
         templ |= (POPW() << 16);
     } else {
-        if (stack32) {
+        if (cpu_stack32) {
             templ = readmeml(ss, ESP);
             if (cpu_state.abrt)
                 return 0;
@@ -1242,7 +1249,7 @@ static int
 retf_item_in_limits(uint32_t sp, uint32_t d, int is32)
 {
     const uint32_t n = is32 ? 4 : 2;
-    const uint32_t a = stack32 ? (sp + d) : ((sp + d) & 0xffff);
+    const uint32_t a = cpu_stack32 ? (sp + d) : ((sp + d) & 0xffff);
 
     return (a >= cpu_state.seg_ss.limit_low) && (((uint64_t) a + n - 1) <= cpu_state.seg_ss.limit_high);
 }
@@ -1280,9 +1287,7 @@ call_far_rm_fault(uint32_t new_pc, int is32)
 /* The Accessed-bit write of the code segment a far CALL has loaded, held
    back for the caller where the processor's manual pushes the return
    address before it loads the descriptor. */
-int      call_far_a_pending;
-uint32_t call_far_a_addr;
-uint16_t call_far_a_word;
+#define call_far_a_pending_defined 1
 #endif
 
 /* Returns 1 when the write faults. Neither kind of CALL that holds the
@@ -1321,7 +1326,7 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
     uint32_t     *segdat232 = (uint32_t *) segdat2;
     int           count;
     int           type;
-    uint32_t      oldss;
+    uint32_t      saved_oldss;
     uint32_t      oldsp;
     uint32_t      newsp;
     uint32_t      oldsp2;
@@ -1473,19 +1478,19 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
                         case 0x1a00:
                         case 0x1b00: /* Non-conforming code */
                             if (DPL < CPL) {
-                                uint16_t oldcs = CS;
+                                uint16_t saved_oldcs = CS;
                                 oaddr = addr;
                                 /* Load new stack */
-                                oldss = SS;
+                                saved_oldss = SS;
                                 oldsp = oldsp2 = ESP;
                                 /* SS:ESP for the new level must lie inside the TSS */
-                                if ((tr.access & 8) ? ((4 + (DPL << 3) + 7) > tr.limit) : ((2 + (DPL << 2) + 3) > tr.limit)) {
-                                    x86ts("Call gate: new stack past the TSS limit", tr.seg & 0xfffc);
+                                if ((cpu_tr.access & 8) ? ((4 + (DPL << 3) + 7) > cpu_tr.limit) : ((2 + (DPL << 2) + 3) > cpu_tr.limit)) {
+                                    x86ts("Call gate: new stack past the TSS limit", cpu_tr.seg & 0xfffc);
                                     return;
                                 }
                                 cpl_override   = 1;
-                                if (tr.access & 8) {
-                                    addr  = 4 + tr.base + (DPL << 3);
+                                if (cpu_tr.access & 8) {
+                                    addr  = 4 + cpu_tr.base + (DPL << 3);
                                     newss = readmemw(0, addr + 4);
                                     if (cpu_16bitbus) {
                                         newsp = readmemw(0, addr);
@@ -1493,7 +1498,7 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
                                     } else
                                         newsp = readmeml(0, addr);
                                 } else {
-                                    addr  = 2 + tr.base + (DPL * 4);
+                                    addr  = 2 + cpu_tr.base + (DPL * 4);
                                     newss = readmemw(0, addr + 2);
                                     newsp = readmemw(0, addr);
                                 }
@@ -1539,11 +1544,11 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
                                     return;
                                 if (call_gate_fault_restores)
                                     call_gate_undo_save();
-                                if (!stack32)
+                                if (!cpu_stack32)
                                     oldsp &= 0xffff;
                                 SS = newss;
                                 set_stack32((segdat2[3] & 0x0040) ? 1 : 0);
-                                if (stack32)
+                                if (cpu_stack32)
                                     ESP = newsp;
                                 else
                                     SP = newsp;
@@ -1561,15 +1566,15 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
 
                                 x86seg_log("Type %04X\n", type);
                                 if (type == 0x0c00) {
-                                    is586 ? PUSHL(oldss) : PUSHL_SEL(oldss);
+                                    is586 ? PUSHL(saved_oldss) : PUSHL_SEL(saved_oldss);
                                     PUSHL(oldsp2);
                                     if (cpu_state.abrt) {
                                         if (call_gate_undo.active)
                                             call_gate_undo_restore();
                                         else {
-                                            SS  = oldss;
+                                            SS  = saved_oldss;
                                             ESP = oldsp2;
-                                            CS = oldcs;
+                                            CS = saved_oldcs;
                                         }
                                         return;
                                     }
@@ -1604,9 +1609,9 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
                                                 if (call_gate_undo.active)
                                                     call_gate_undo_restore();
                                                 else {
-                                                    SS  = oldss;
+                                                    SS  = saved_oldss;
                                                     ESP = oldsp2;
-                                                    CS = oldcs;
+                                                    CS = saved_oldcs;
                                                 }
                                                 return;
                                             }
@@ -1614,16 +1619,16 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
                                     }
                                 } else {
                                     x86seg_log("Stack %04X\n", SP);
-                                    PUSHW(oldss);
+                                    PUSHW(saved_oldss);
                                     x86seg_log("Write SS to %04X:%04X\n", SS, SP);
                                     PUSHW(oldsp2);
                                     if (cpu_state.abrt) {
                                         if (call_gate_undo.active)
                                             call_gate_undo_restore();
                                         else {
-                                            SS  = oldss;
+                                            SS  = saved_oldss;
                                             ESP = oldsp2;
-                                            CS = oldcs;
+                                            CS = saved_oldcs;
                                         }
                                         return;
                                     }
@@ -1648,9 +1653,9 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
                                                 if (call_gate_undo.active)
                                                     call_gate_undo_restore();
                                                 else {
-                                                    SS  = oldss;
+                                                    SS  = saved_oldss;
                                                     ESP = oldsp2;
-                                                    CS = oldcs;
+                                                    CS = saved_oldcs;
                                                 }
                                                 return;
                                             }
@@ -1772,7 +1777,7 @@ pmoderetf(int is32, uint16_t off)
     if (!ip_inside) {
         /* Not read here: its own test comes later */
         newpc = 0;
-        if (stack32)
+        if (cpu_stack32)
             ESP += width;
         else
             SP += width;
@@ -1825,7 +1830,7 @@ pmoderetf(int is32, uint16_t off)
 
     x86seg_log("CPL %i RPL %i %i\n", CPL, seg & 0x0003, is32);
 
-    if (stack32)
+    if (cpu_stack32)
         ESP += off;
     else
         SP += off;
@@ -2026,7 +2031,7 @@ pmoderetf(int is32, uint16_t off)
         }
         SS = newss;
         set_stack32((segdat2[3] & 0x0040) ? 1 : 0);
-        if (stack32)
+        if (cpu_stack32)
             ESP = newsp;
         else
             SP = newsp;
@@ -2044,7 +2049,7 @@ pmoderetf(int is32, uint16_t off)
         oldcpl = CPL;
         set_use32(segdat[3] & 0x0040);
 
-        if (stack32)
+        if (cpu_stack32)
             ESP += off;
         else
             SP += off;
@@ -2143,8 +2148,6 @@ far_pm_fast_load_cs(uint16_t seg, const uint16_t *segdat)
     cpl_override = 0;
 }
 
-cs_load_cache_t cs_load_cache[CS_LOAD_CACHE_SIZE] __attribute__((aligned(64)));
-
 _Static_assert(sizeof(cs_load_cache_t) == 64, "cs_load_cache_t is indexed as 64 bytes");
 _Static_assert((offsetof(cs_load_cache_t, dt_limit) == offsetof(cs_load_cache_t, dt_base) + 4) &&
                    (offsetof(cs_load_cache_t, desc) == offsetof(cs_load_cache_t, lookup) + 8),
@@ -2153,7 +2156,17 @@ _Static_assert((offsetof(cs_load_cache_t, dt_limit) == offsetof(cs_load_cache_t,
 void
 cs_load_cache_flush(void)
 {
-    memset(cs_load_cache, 0, sizeof(cs_load_cache));
+    if (cs_load_cache != NULL)
+        memset(cs_load_cache, 0, CS_LOAD_CACHE_SIZE * sizeof(cs_load_cache_t));
+}
+
+void
+cs_load_cache_flush_all(void)
+{
+    for (int i = 0; i < cpu_count; i++) {
+        if (cpu_instances[i] != NULL && cpu_instances[i]->_cs_load_cache != NULL)
+            memset(cpu_instances[i]->_cs_load_cache, 0, CS_LOAD_CACHE_SIZE * sizeof(cs_load_cache_t));
+    }
 }
 
 /* The entry for the CS load far_pm_fast_load_cs() has just made from the
@@ -2178,9 +2191,9 @@ cs_load_cache_fill(uint16_t seg, uint32_t addr, const uint16_t *segdat)
     e->desc     = segdat[0] | ((uint32_t) segdat[1] << 16) | ((uint64_t) segdat[2] << 32) | ((uint64_t) segdat[3] << 48);
     memcpy(e->image, &cpu_state.seg_cs, sizeof(e->image));
     e->status = cpu_64k_status(&cpu_state.seg_cs, 0);
-    if (use32)
+    if (cpu_use32)
         e->status |= CPU_STATUS_USE32;
-    e->use32 = use32;
+    e->use32 = cpu_use32;
 }
 
 /* Where the aligned push of width bytes at a goes: the writememw() /
@@ -2227,7 +2240,7 @@ static inline void
 far_pm_fast_push_tracked(uint32_t a, uint32_t width)
 {
     for (uint32_t i = 0; i < width; i++)
-        addr64a[i] = a + i;
+        cpu_addr64a[i] = a + i;
     mem_logical_addr = a;
     high_page        = 0;
 }
@@ -2255,7 +2268,7 @@ call_far_pm_fast(uint16_t seg, uint32_t new_pc, uint32_t ret_pc, int is32)
 
     if (!far_pm_fast_ok() || (ss == 0xffffffff))
         return 0;
-    if (stack32) {
+    if (cpu_stack32) {
         sp1 = ESP - width;
         sp2 = ESP - 2 * width;
     } else {
@@ -2298,7 +2311,7 @@ call_far_pm_fast(uint16_t seg, uint32_t new_pc, uint32_t ret_pc, int is32)
         *(uint32_t *) h2 = ret_pc;
     else
         *(uint16_t *) h2 = ret_pc;
-    if (stack32)
+    if (cpu_stack32)
         ESP = sp2;
     else
         SP = sp2;
@@ -2326,8 +2339,8 @@ pmoderetf_pm_fast(int is32, uint16_t off)
         pmoderetf(is32, off);
         return;
     }
-    a1 = ss + (stack32 ? ESP : SP);
-    a2 = ss + (stack32 ? (ESP + width) : ((SP + width) & 0xffff));
+    a1 = ss + (cpu_stack32 ? ESP : SP);
+    a2 = ss + (cpu_stack32 ? (ESP + width) : ((SP + width) & 0xffff));
     r1 = readlookup2[a1 >> 12];
     r2 = readlookup2[a2 >> 12];
     if ((r1 == (uintptr_t) LOOKUP_INV) || (r2 == (uintptr_t) LOOKUP_INV) || (a1 & (width - 1)) || (a2 & (width - 1))) {
@@ -2347,7 +2360,7 @@ pmoderetf_pm_fast(int is32, uint16_t off)
         return;
     }
 
-    if (stack32)
+    if (cpu_stack32)
         ESP += 2 * width + off;
     else
         SP += 2 * width + off;
@@ -2393,7 +2406,7 @@ pmodeint(int num, int soft)
     int           new_cpl;
     uint32_t      addr;
     uint32_t      oaddr;
-    uint32_t      oldss;
+    uint32_t      saved_oldss;
     uint32_t      oldsp;
     uint32_t      newsp;
     uint32_t     *segdat32  = (uint32_t *) segdat;
@@ -2503,20 +2516,20 @@ pmodeint(int num, int soft)
                             return;
                         }
                         /* Load new stack */
-                        oldss        = SS;
+                        saved_oldss        = SS;
                         oldsp        = ESP;
                         /* SS:ESP for the new level must lie inside the TSS */
-                        if ((tr.access & 8) ? ((4 + (DPL2 << 3) + 7) > tr.limit) : ((2 + (DPL2 << 2) + 3) > tr.limit)) {
-                            x86ts("pmodeint(): new stack past the TSS limit", (tr.seg & 0xfffc) + !soft);
+                        if ((cpu_tr.access & 8) ? ((4 + (DPL2 << 3) + 7) > cpu_tr.limit) : ((2 + (DPL2 << 2) + 3) > cpu_tr.limit)) {
+                            x86ts("pmodeint(): new stack past the TSS limit", (cpu_tr.seg & 0xfffc) + !soft);
                             return;
                         }
                         cpl_override = 1;
-                        if (tr.access & 8) {
-                            addr  = 4 + tr.base + (DPL2 << 3);
+                        if (cpu_tr.access & 8) {
+                            addr  = 4 + cpu_tr.base + (DPL2 << 3);
                             newss = readmemw(0, addr + 4);
                             newsp = readmeml(0, addr);
                         } else {
-                            addr  = 2 + tr.base + (DPL2 << 2);
+                            addr  = 2 + cpu_tr.base + (DPL2 << 2);
                             newss = readmemw(0, addr + 2);
                             newsp = readmemw(0, addr);
                         }
@@ -2574,11 +2587,11 @@ pmodeint(int num, int soft)
                         if (cpu_state.abrt)
                             return;
                         old_seg_ss  = cpu_state.seg_ss;
-                        old_stack32 = stack32;
+                        old_stack32 = cpu_stack32;
                         old_status  = cpu_cur_status;
                         SS = newss;
                         set_stack32((segdat3[3] & 0x0040) ? 1 : 0);
-                        if (stack32)
+                        if (cpu_stack32)
                             ESP = newsp;
                         else
                             SP = newsp;
@@ -2611,7 +2624,7 @@ pmodeint(int num, int soft)
                                     null_data_seg(&cpu_state.seg_gs);
                                 }
                             }
-                            is586 ? PUSHL(oldss) : PUSHL_SEL(oldss);
+                            is586 ? PUSHL(saved_oldss) : PUSHL_SEL(saved_oldss);
                             PUSHL(oldsp);
                             PUSHL(cpu_state.flags | (cpu_state.eflags << 16));
                             is586 ? PUSHL(CS) : PUSHL_SEL(CS);
@@ -2622,7 +2635,7 @@ pmodeint(int num, int soft)
                                 return;
                             }
                         } else {
-                            PUSHW(oldss);
+                            PUSHW(saved_oldss);
                             PUSHW(oldsp);
                             PUSHW(cpu_state.flags);
                             PUSHW(CS);
@@ -2849,7 +2862,7 @@ pmodeiret(int is32)
            SDM Documentation Changes (252046-001, item 3); Win4Lin's monitor
            runs the Windows VMM with NT set and relies on that #TS. */
         cpl_override = 1;
-        seg  = readmemw(tr.base, 0);
+        seg  = readmemw(cpu_tr.base, 0);
         cpl_override = 0;
         if (cpu_state.abrt)
             return;
@@ -2939,7 +2952,7 @@ pmodeiret(int is32)
             do_seg_v86_init(&cpu_state.seg_ss);
             cpu_cur_status |= CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS;
             cpu_update_64k_status();
-            use32 = 0;
+            cpu_use32 = 0;
             cpu_cur_status &= ~CPU_STATUS_USE32;
             cpu_state.flags = (tempflags & 0xffd5) | 2;
             cycles -= timing_iret_v86;
@@ -3102,7 +3115,7 @@ pmodeiret(int is32)
         }
         SS = newss;
         set_stack32((segdat2[3] & 0x40) ? 1 : 0);
-        if (stack32)
+        if (cpu_stack32)
             ESP = newsp;
         else
             SP = newsp;
@@ -3149,7 +3162,7 @@ task_eip_check(void)
 
 /* The dynamic part of a TSS, and the fields a task switch reads */
 typedef struct task_image_t {
-    uint32_t cr3;
+    uint32_t tss_cr3;
     uint32_t pc;
     uint32_t flags;
     uint32_t regs[8]; /* EAX, ECX, EDX, EBX, ESP, EBP, ESI, EDI */
@@ -3168,7 +3181,7 @@ task_read_image(uint32_t base, int is32, task_image_t *t)
 {
     memset(t, 0, sizeof(task_image_t));
     if (is32) {
-        t->cr3   = readmeml(base, 0x1c);
+        t->tss_cr3 = readmeml(base, 0x1c);
         t->pc    = readmeml(base, 0x20);
         t->flags = readmeml(base, 0x24);
         for (int i = 0; i < 8; i++)
@@ -3203,26 +3216,26 @@ task_save(uint32_t flags)
     const int old = cpl_override;
 
     cpl_override = CPL_OVERRIDE_TSS_WRITE;
-    if (tr.access & 8) {
-        writememl(tr.base, 0x20, cpu_state.pc);
-        writememl(tr.base, 0x24, flags);
+    if (cpu_tr.access & 8) {
+        writememl(cpu_tr.base, 0x20, cpu_state.pc);
+        writememl(cpu_tr.base, 0x24, flags);
         for (int i = 0; i < 8; i++)
-            writememl(tr.base, 0x28 + (i << 2), cpu_state.regs[i].l);
-        writememl(tr.base, 0x48, ES);
-        writememl(tr.base, 0x4c, CS);
-        writememl(tr.base, 0x50, SS);
-        writememl(tr.base, 0x54, DS);
-        writememl(tr.base, 0x58, FS);
-        writememl(tr.base, 0x5c, GS);
+            writememl(cpu_tr.base, 0x28 + (i << 2), cpu_state.regs[i].l);
+        writememl(cpu_tr.base, 0x48, ES);
+        writememl(cpu_tr.base, 0x4c, CS);
+        writememl(cpu_tr.base, 0x50, SS);
+        writememl(cpu_tr.base, 0x54, DS);
+        writememl(cpu_tr.base, 0x58, FS);
+        writememl(cpu_tr.base, 0x5c, GS);
     } else {
-        writememw(tr.base, 0x0e, cpu_state.pc);
-        writememw(tr.base, 0x10, flags);
+        writememw(cpu_tr.base, 0x0e, cpu_state.pc);
+        writememw(cpu_tr.base, 0x10, flags);
         for (int i = 0; i < 8; i++)
-            writememw(tr.base, 0x12 + (i << 1), cpu_state.regs[i].w);
-        writememw(tr.base, 0x22, ES);
-        writememw(tr.base, 0x24, CS);
-        writememw(tr.base, 0x26, SS);
-        writememw(tr.base, 0x28, DS);
+            writememw(cpu_tr.base, 0x12 + (i << 1), cpu_state.regs[i].w);
+        writememw(cpu_tr.base, 0x22, ES);
+        writememw(cpu_tr.base, 0x24, CS);
+        writememw(cpu_tr.base, 0x26, SS);
+        writememw(cpu_tr.base, 0x28, DS);
     }
     cpl_override = old;
 }
@@ -3596,7 +3609,7 @@ taskswitch286(uint16_t seg, uint16_t *segdat, int is32)
            busy first; the current TSS must hold the state saved */
         if ((optype != IRET) && !x86seg_tss_busy(gdt.base, seg, 1))
             return;
-        if (tr.limit < 41) {
+        if (cpu_tr.limit < 41) {
             x86ts("taskswitch286(): current TSS limit < 41", (seg & 0xfffc) | ext);
             return;
         }
@@ -3626,7 +3639,7 @@ taskswitch286(uint16_t seg, uint16_t *segdat, int is32)
 
     /* Busy bits (TSS descriptors live only in the GDT) and the link */
     if ((optype == JMP) || (optype == IRET)) {
-        if (!x86seg_tss_busy(gdt.base, tr.seg, 0)) {
+        if (!x86seg_tss_busy(gdt.base, cpu_tr.seg, 0)) {
             if ((optype == JMP) && task_busy_undo)
                 x86seg_tss_busy_undo(seg);
             return;
@@ -3636,7 +3649,7 @@ taskswitch286(uint16_t seg, uint16_t *segdat, int is32)
         const int old = cpl_override;
 
         cpl_override = CPL_OVERRIDE_TSS_WRITE;
-        writememw(base, 0, tr.seg);
+        writememw(base, 0, cpu_tr.seg);
         cpl_override = old;
         if (cpu_state.abrt) {
             if (task_busy_undo)
@@ -3646,11 +3659,11 @@ taskswitch286(uint16_t seg, uint16_t *segdat, int is32)
     }
 
     /* Commit: from here a fault is taken in the new task */
-    tr.seg     = seg;
-    tr.base    = base;
-    tr.limit   = limit;
-    tr.access  = (segdat[2] >> 8) | 0x02; /* now busy */
-    tr.ar_high = is386 ? (segdat[3] & 0xff) : 0;
+    cpu_tr.seg     = seg;
+    cpu_tr.base    = base;
+    cpu_tr.limit   = limit;
+    cpu_tr.access  = (segdat[2] >> 8) | 0x02; /* now busy */
+    cpu_tr.ar_high = is386 ? (segdat[3] & 0xff) : 0;
 
     if (!is386 && (limit < 43)) {
         /* The 80286 checks the new TSS's limit after loading TR */
@@ -3681,7 +3694,7 @@ taskswitch286(uint16_t seg, uint16_t *segdat, int is32)
         cpu_state.regs[i].l = is32 ? img.regs[i] : (img.regs[i] | 0xffff0000);
 
     if (cpu_debug_regs_486 || !cpu_use_exec) {
-        dr[7] &= 0xFFFFFFAA;
+        cpu_dr[7] &= 0xFFFFFFAA;
         cpu_dr7_update();
     }
 
@@ -3714,7 +3727,7 @@ taskswitch286(uint16_t seg, uint16_t *segdat, int is32)
         cpu_cur_status &= ~CPU_STATUS_V86;
 
     if (is32) {
-        cr3 = img.cr3;
+        cr3 = img.tss_cr3;
         pae_load_pdptes(); /* used only with PAE paging */
         flushmmucache();
     }
@@ -3738,9 +3751,9 @@ taskswitch286(uint16_t seg, uint16_t *segdat, int is32)
 
     if (img.t_bit) {
         if (cpu_use_exec && !cpu_debug_regs_486)
-            trap = 2;
+            cpu_trap = 2;
         else
-            trap |= 2;
+            cpu_trap |= 2;
 #ifdef USE_DYNAREC
         cpu_block_end = 1;
 #endif

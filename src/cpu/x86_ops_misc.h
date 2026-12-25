@@ -1011,7 +1011,7 @@ opLOADALL(UNUSED(uint32_t fetchdat))
     msw             = (msw & 1) | readmemw(0, 0x806);
     cpu_state.flags = (readmemw(0, 0x818) & 0x7fd5) | 2;
     flags_extract();
-    tr.seg                  = readmemw(0, 0x816);
+    cpu_tr.seg                  = readmemw(0, 0x816);
     cpu_state.pc            = readmemw(0, 0x81A);
     ldt.seg                 = readmemw(0, 0x81C);
     DS                      = readmemw(0, 0x81E);
@@ -1034,7 +1034,7 @@ opLOADALL(UNUSED(uint32_t fetchdat))
     loadall_load_segment(0x84e, &gdt);
     loadall_load_segment(0x854, &ldt);
     loadall_load_segment(0x85a, &idt);
-    loadall_load_segment(0x860, &tr);
+    loadall_load_segment(0x860, &cpu_tr);
     CLOCK_CYCLES(195);
     PREFETCH_RUN(195, 1, -1, 51, 0, 0, 0, 0);
     return 0;
@@ -1062,14 +1062,14 @@ loadall386_load_segment(uint32_t addr, x86seg *s)
 #endif
 
     if (s == &cpu_state.seg_cs)
-        use32 = (segdat3 & 0x40) ? 0x300 : 0;
+        cpu_use32 = (segdat3 & 0x40) ? 0x300 : 0;
     if (s == &cpu_state.seg_ss)
-        stack32 = (segdat3 & 0x40) ? 1 : 0;
+        cpu_stack32 = (segdat3 & 0x40) ? 1 : 0;
 
     cpu_cur_status &= ~(CPU_STATUS_USE32 | CPU_STATUS_STACK32);
-    if (use32)
+    if (cpu_use32)
         cpu_cur_status |= CPU_STATUS_USE32;
-    if (stack32)
+    if (cpu_stack32)
         cpu_cur_status |= CPU_STATUS_STACK32;
 
     set_segment_limit(s, segdat3);
@@ -1118,10 +1118,10 @@ opLOADALL386(UNUSED(uint32_t fetchdat))
     EDX          = readmeml(0, la_addr + 0x20);
     ECX          = readmeml(0, la_addr + 0x24);
     EAX          = readmeml(0, la_addr + 0x28);
-    dr[6]        = readmeml(0, la_addr + 0x2C);
-    dr[7]        = readmeml(0, la_addr + 0x30);
+    cpu_dr[6]        = readmeml(0, la_addr + 0x2C);
+    cpu_dr[7]        = readmeml(0, la_addr + 0x30);
     cpu_dr7_update();
-    tr.seg       = readmemw(0, la_addr + 0x34);
+    cpu_tr.seg       = readmemw(0, la_addr + 0x34);
     ldt.seg      = readmemw(0, la_addr + 0x38);
     GS           = readmemw(0, la_addr + 0x3C);
     FS           = readmemw(0, la_addr + 0x40);
@@ -1130,7 +1130,7 @@ opLOADALL386(UNUSED(uint32_t fetchdat))
     CS           = readmemw(0, la_addr + 0x4C);
     ES           = readmemw(0, la_addr + 0x50);
 
-    loadall386_load_segment(la_addr + 0x54, &tr);
+    loadall386_load_segment(la_addr + 0x54, &cpu_tr);
     loadall386_load_segment(la_addr + 0x60, &idt);
     loadall386_load_segment(la_addr + 0x6c, &gdt);
     loadall386_load_segment(la_addr + 0x78, &ldt);

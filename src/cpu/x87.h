@@ -5,15 +5,6 @@
 
 uint16_t x87_initial_control_word(void);
 
-extern uint32_t x87_pc_off;
-extern uint32_t x87_op_off;
-extern uint16_t x87_pc_seg;
-extern uint16_t x87_op_seg;
-/* The physical registers the softfloat core has stored to (FPU_save_regi,
-   FPU_save_regi_tag) since it was last cleared: the legacy FPU's bridge to
-   the softfloat handlers (x87_sf_to_legacy, x87_ops.h) reads it */
-extern uint8_t x87_sf_written;
-
 static __inline void
 x87_set_mmx(void)
 {
@@ -288,7 +279,7 @@ extern uint64_t    sf_jit_operand;
    instruction, and again after LMSW or an interpreted one not the FPU's;
    later ones only test it (codegen_ops_fpu_sf.c). What sets ES sets it, and
    the call of a handler from the block is followed by its update */
-extern uint32_t    sf_jit_guard;
+#define sf_jit_guard (cpu_cur->_sf_jit_guard)
 extern void        sf_jit_guard_update(void);
 
 uint16_t              FPU_exception_raise(uint32_t fetchdat, uint16_t exceptions, int store);
@@ -407,8 +398,8 @@ FPU_save_regi_tag(extFloat80_t reg, int tag, int stnr)
 void x87_ferr_store_hold(int was_es, uint16_t unmasked);
 
 /* x87_ferr_store_hold(0, 0), inline */
-extern uint16_t x87_ferr_store_unmasked;
-extern int      x87_ferr_store_was_es;
+#define x87_ferr_store_unmasked (cpu_cur->_x87.ferr_store_unmasked)
+#define x87_ferr_store_was_es   (cpu_cur->_x87.ferr_store_was_es)
 
 static __inline void
 x87_ferr_store_clear(void)

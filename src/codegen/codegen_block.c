@@ -27,14 +27,10 @@
 #include "codegen_public.h"
 #include "codegen_reg.h"
 
-extern int codegen_record_faulted; /* 386_common.c */
+#define codegen_record_faulted (cpu_cur->_codegen_record_faulted) /* 386_common.c */
 
 uint8_t *block_write_data = NULL;
 
-int      codegen_flat_ds;
-int      codegen_flat_ss;
-int      codegen_wide_ds;
-int      codegen_wide_ss;
 int      codegen_v86_64k;
 int      mmx_ebx_ecx_loaded;
 int      codegen_flags_changed = 0;
@@ -525,9 +521,9 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     const uint16_t       npxc     = cpu_state.npxc & 0x0f00;
     /*The two bits npxc decides are always the same, so status and npxc
       together are never 0*/
-    const uint16_t       status   = (cpu_cur_status & ~CPU_STATUS_FPU_RC_NZ) | CPU_STATUS_FPU_PC24;
-    uintptr_t           *xlat     = NULL;
-    uintptr_t            xlat_val = 0;
+    const uint16_t       status    = (cpu_cur_status & ~CPU_STATUS_FPU_RC_NZ) | CPU_STATUS_FPU_PC24;
+    uint64_t             xlat_page = 0xffffffffffffffffULL;
+    uintptr_t            xlat_val  = 0;
     codegen_link_slot_t *slot;
 #    ifdef CODEGEN_BACKEND_HAS_LINK_SETS
     bool                 other_target;
@@ -546,11 +542,11 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     if (codeblock_hash[BLOCK_HASH(phys, block->status)] != get_block_nr(block))
         return;
     if (cr0 >> 31) {
-        /*The routine can only redo the translation from readlookup2.*/
-        xlat = &readlookup2[virt >> 12];
-        if ((int) *xlat == -1)
+        /*The routine can only redo the translation from cpu_cur->_readlookup2.*/
+        xlat_page = (uint64_t) (virt >> 12);
+        xlat_val  = readlookup2[xlat_page];
+        if ((int) xlat_val == -1)
             return;
-        xlat_val = *xlat;
     }
     /*phys may have come from get_phys()'s one-entry cache, which can be
       stale. Only fill if a fresh translation gives the same page.*/
@@ -568,7 +564,7 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     if (slot->entry && slot->exit_pc == cpu_state.pc && slot->exit_cs == cs &&
         slot->block == block && slot->gen == block->link_gen && slot->status == status &&
         slot->npxc == npxc && slot->cr0_bits == cr0_bits && slot->phys_page == page &&
-        slot->rammask == rammask && slot->xlat == xlat && slot->xlat_val == xlat_val)
+        slot->rammask == rammask && slot->xlat_page == xlat_page && slot->xlat_val == xlat_val)
         return;
 #    ifdef CODEGEN_BACKEND_HAS_LINK_SETS
     other_target = slot->entry && ((slot->exit_pc != cpu_state.pc) || (slot->exit_cs != cs));
@@ -587,7 +583,7 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     slot->epoch      = 0;
     slot->phys_page  = page;
     slot->rammask    = rammask;
-    slot->xlat       = xlat;
+    slot->xlat_page  = xlat_page;
     slot->xlat_val   = xlat_val;
     slot->mem_exec   = &_mem_exec[phys >> MEM_GRANULARITY_BITS];
     slot->hash       = &codeblock_hash[BLOCK_HASH(phys, block->status)];

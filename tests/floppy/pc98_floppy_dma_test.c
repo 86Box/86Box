@@ -5,7 +5,6 @@
 #include "pc98_floppy_test.c"
 #undef main
 
-int             is286 = 1, is_nec, is386;
 bool
 xtce_active(void)
 {

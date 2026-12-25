@@ -34,17 +34,18 @@ x86_external_interrupt_pending(void)
     }
 
     /* Nothing from the 8259, nothing in the processor's IRR (local APIC
-       0's), no ExtINT: the full answer below would be no, whatever the
-       APIC's enable state. */
-    if (!pic_any_pending() && !cpu_lapic_extint_live[0]) {
-        if (!(cpu_lapic_irr_live & 1u))
+       for the active CPU), no ExtINT: the full answer below would be no,
+       whatever the APIC's enable state. */
+    uint8_t lapic_idx = cpu_cur->_lapic_index;
+    if (!pic_any_pending() && !cpu_lapic_extint_live[lapic_idx]) {
+        if (!(cpu_lapic_irr_live & (1u << lapic_idx)))
             return 0;
 
         /* Something is in IRR but may be held back by TPR/PPR, as it
            often is at a raised IRQL: the one scan the full path would end
            in answers it. Asking as if started can only find more, never
            less, than the full path would. */
-        if (cpu_lapic_highest_deliverable_irr_index(0, 1) < 0)
+        if (cpu_lapic_highest_deliverable_irr_index(lapic_idx, 1) < 0)
             return 0;
     }
 

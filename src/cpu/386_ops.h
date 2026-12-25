@@ -66,7 +66,7 @@ static __inline void
 PUSH_W(uint16_t val)
 {
     uint32_t new_sp;
-    if (stack32) {
+    if (cpu_stack32) {
         new_sp = ESP - 2;
         SS_LIMIT_CHECK(new_sp, 2);
         writememw(ss, new_sp, val);
@@ -87,7 +87,7 @@ static __inline void
 PUSH_L(uint32_t val)
 {
     uint32_t new_sp;
-    if (stack32) {
+    if (cpu_stack32) {
         new_sp = ESP - 4;
         SS_LIMIT_CHECK(new_sp, 4);
         writememl(ss, new_sp, val);
@@ -108,7 +108,7 @@ static __inline uint16_t
 POP_W(void)
 {
     uint16_t ret;
-    if (stack32) {
+    if (cpu_stack32) {
         if ((ESP < cpu_state.seg_ss.limit_low) || (((uint64_t) ESP + 1) > cpu_state.seg_ss.limit_high)) {
             x86ss(NULL, 0);
             return 0;
@@ -134,7 +134,7 @@ static __inline uint32_t
 POP_L(void)
 {
     uint32_t ret;
-    if (stack32) {
+    if (cpu_stack32) {
         if ((ESP < cpu_state.seg_ss.limit_low) || (((uint64_t) ESP + 3) > cpu_state.seg_ss.limit_high)) {
             x86ss(NULL, 0);
             return 0;
@@ -160,7 +160,7 @@ static __inline uint16_t
 POP_W_seg(uint32_t seg)
 {
     uint16_t ret;
-    if (stack32) {
+    if (cpu_stack32) {
         ret = readmemw(seg, ESP);
         if (cpu_state.abrt)
             return 0;
@@ -178,7 +178,7 @@ static __inline uint32_t
 POP_L_seg(uint32_t seg)
 {
     uint32_t ret;
-    if (stack32) {
+    if (cpu_stack32) {
         ret = readmeml(seg, ESP);
         if (cpu_state.abrt)
             return 0;
@@ -219,15 +219,15 @@ checkio_held(uint32_t addr, uint32_t size)
 {
 #ifndef OPS_286_386
     /* With a base of FFFFFFFFh the macros below walk whatever is cached. */
-    if (UNLIKELY(mem_held_num) && (tr.base != 0xffffffff) && !(addr & (size - 1)))
+    if (UNLIKELY(mem_held_num) && (cpu_tr.base != 0xffffffff) && !(addr & (size - 1)))
         return mem_held_read(addr);
 #endif
     return (uintptr_t) LOOKUP_INV;
 }
 
 #ifdef OPS_286_386
-#    define checkio_readw(s, a) (do_mmut_rw(s, a, addr64a_2), readmemw_n(s, a, addr64a_2))
-#    define checkio_readb(s, a) (do_mmut_rb(s, a, addr64a_2), readmemb_n(s, a, addr64a_2[0]))
+#    define checkio_readw(s, a) (do_mmut_rw(s, a, cpu_addr64a_2), readmemw_n(s, a, cpu_addr64a_2))
+#    define checkio_readb(s, a) (do_mmut_rb(s, a, cpu_addr64a_2), readmemb_n(s, a, cpu_addr64a_2[0]))
 #else
 /* One of checkio()'s reads from a single load of its lookup entry. The
    do_mmut / readmem_n pair tests the entry twice, and a flush from another
@@ -243,15 +243,15 @@ checkio_readw(uint32_t base, uint32_t off)
 
     if (base == 0xffffffff) {
         if (do_mmut_needed())
-            do_mmutranslate_nh(addr, addr64a_2, 2, 0);
-        return readmemwl_no_mmut_nh(addr, addr64a_2);
+            do_mmutranslate_nh(addr, cpu_addr64a_2, 2, 0);
+        return readmemwl_no_mmut_nh(addr, cpu_addr64a_2);
     }
     e = *(volatile uintptr_t *) &readlookup2[addr >> 12];
     if ((e != (uintptr_t) LOOKUP_INV) && !(addr & 1))
         return *(uint16_t *) (e + addr);
     if (do_mmut_needed())
-        do_mmutranslate(addr, addr64a_2, 2, 0);
-    return readmemwl_no_mmut(addr, addr64a_2);
+        do_mmutranslate(addr, cpu_addr64a_2, 2, 0);
+    return readmemwl_no_mmut(addr, cpu_addr64a_2);
 }
 
 static __inline uint8_t
@@ -262,15 +262,15 @@ checkio_readb(uint32_t base, uint32_t off)
 
     if (base == 0xffffffff) {
         if (do_mmut_needed())
-            do_mmutranslate_nh(addr, addr64a_2, 1, 0);
-        return readmembl_no_mmut_nh(addr, addr64a_2[0]);
+            do_mmutranslate_nh(addr, cpu_addr64a_2, 1, 0);
+        return readmembl_no_mmut_nh(addr, cpu_addr64a_2[0]);
     }
     e = *(volatile uintptr_t *) &readlookup2[addr >> 12];
     if (e != (uintptr_t) LOOKUP_INV)
         return *(uint8_t *) (e + addr);
     if (do_mmut_needed())
-        do_mmutranslate(addr, addr64a_2, 1, 0);
-    return readmembl_no_mmut(addr, addr64a_2[0]);
+        do_mmutranslate(addr, cpu_addr64a_2, 1, 0);
+    return readmembl_no_mmut(addr, cpu_addr64a_2[0]);
 }
 #endif
 
@@ -280,7 +280,7 @@ checkio(uint32_t port, int mask)
     uint32_t  t;
     uintptr_t held;
 
-    if (!(tr.access & 0x08)) {
+    if (!(cpu_tr.access & 0x08)) {
         if ((CPL) > (IOPL))
             return 1;
 
@@ -289,13 +289,13 @@ checkio(uint32_t port, int mask)
 
     cpl_override = 1;
 
-    addr64a_2[0] = addr64a_2[1] = 0x00000000;
+    cpu_addr64a_2[0] = cpu_addr64a_2[1] = 0x00000000;
 
-    held = checkio_held(tr.base + 0x66, 2);
+    held = checkio_held(cpu_tr.base + 0x66, 2);
     if (held != (uintptr_t) LOOKUP_INV)
-        t = *(uint16_t *) (held + (tr.base + 0x66));
+        t = *(uint16_t *) (held + (cpu_tr.base + 0x66));
     else
-        t = checkio_readw(tr.base, 0x66);
+        t = checkio_readw(cpu_tr.base, 0x66);
 
     if (UNLIKELY(cpu_state.abrt)) {
         cpl_override = 0;
@@ -313,20 +313,20 @@ checkio(uint32_t port, int mask)
 
     mask <<= (port & 7);
     if (UNLIKELY(mask & 0xff00)) {
-        if (LIKELY(t < tr.limit)) {
-            held = checkio_held(tr.base + t, 2);
+        if (LIKELY(t < cpu_tr.limit)) {
+            held = checkio_held(cpu_tr.base + t, 2);
             if (held != (uintptr_t) LOOKUP_INV)
-                mask &= *(uint16_t *) (held + (tr.base + t));
+                mask &= *(uint16_t *) (held + (cpu_tr.base + t));
             else
-                mask &= checkio_readw(tr.base, t);
+                mask &= checkio_readw(cpu_tr.base, t);
         }
     } else {
-        if (LIKELY(t <= tr.limit)) {
-            held = checkio_held(tr.base + t, 1);
+        if (LIKELY(t <= cpu_tr.limit)) {
+            held = checkio_held(cpu_tr.base + t, 1);
             if (held != (uintptr_t) LOOKUP_INV)
-                mask &= *(uint8_t *) (held + (tr.base + t));
+                mask &= *(uint8_t *) (held + (cpu_tr.base + t));
             else
-                mask &= checkio_readb(tr.base, t);
+                mask &= checkio_readb(cpu_tr.base, t);
         }
     }
     cpl_override = 0;

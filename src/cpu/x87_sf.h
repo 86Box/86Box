@@ -35,6 +35,4 @@ typedef struct {
     unsigned char align3;
 } fpu_state_t;
 
-extern fpu_state_t fpu_state;
-
 #endif /*EMU_X87_SF_H*/

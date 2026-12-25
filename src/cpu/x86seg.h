@@ -19,9 +19,6 @@
 
 extern int call_far_rm_fault(uint32_t new_pc, int is32);
 
-extern int      call_far_a_pending;
-extern uint32_t call_far_a_addr;
-extern uint16_t call_far_a_word;
 extern int      call_far_set_accessed(void);
 extern int      call_far_set_accessed_2386(void);
 
@@ -67,9 +64,13 @@ extern void loadcsjmp_pm_fast(uint16_t seg, uint32_t old_pc);
    that load is unchanged: the selector and CPL (tag), the GDTR or LDTR
    base and limit, a valid read lookup for the descriptor's page and the
    eight bytes read through it */
+#ifndef SEG_LOAD_CACHE_SIZE
 #    define SEG_LOAD_CACHE_SIZE  256
 #    define SEG_LOAD_CACHE_VALID 0x80000000
+#endif
 
+#ifndef SEG_LOAD_CACHE_T_DEFINED
+#define SEG_LOAD_CACHE_T_DEFINED
 typedef struct seg_load_cache_t {
     uint32_t      tag;       /* selector | CPL << 16 | SEG_LOAD_CACHE_VALID */
     uint32_t      addr;      /* linear address of the descriptor */
@@ -82,10 +83,10 @@ typedef struct seg_load_cache_t {
     uint16_t      status_ds; /* the NOTFLAT, NOTWIDE and NOT64K bits */
     uint16_t      status_es; /* seg_load_status() gives for DS and ES */
 } seg_load_cache_t;
-
-extern seg_load_cache_t seg_load_cache[SEG_LOAD_CACHE_SIZE];
+#endif
 
 extern void seg_load_cache_flush(void);
+extern void seg_load_cache_flush_all(void);
 
 /* A CS load that the far CALL, RETF or far JMP short path completed, which
    the recompiler's far transfer routines repeat while every input of the
@@ -93,8 +94,12 @@ extern void seg_load_cache_flush(void);
    descriptor tests as seg_load_cache. The image is CS as
    far_pm_fast_load_cs() loads it, its limit the one the target offset is
    tested against */
+#ifndef CS_LOAD_CACHE_SIZE
 #    define CS_LOAD_CACHE_SIZE 256
+#endif
 
+#ifndef CS_LOAD_CACHE_T_DEFINED
+#define CS_LOAD_CACHE_T_DEFINED
 typedef struct cs_load_cache_t {
     uint32_t      tag;      /* selector | CPL << 16 | SEG_LOAD_CACHE_VALID */
     uint32_t      addr;     /* linear address of the descriptor */
@@ -107,10 +112,10 @@ typedef struct cs_load_cache_t {
     uint16_t      status;   /* its NOT64K and USE32 bits of cpu_cur_status */
     uint16_t      use32;    /* use32 after the load */
 } cs_load_cache_t;
-
-extern cs_load_cache_t cs_load_cache[CS_LOAD_CACHE_SIZE];
+#endif
 
 extern void cs_load_cache_flush(void);
+extern void cs_load_cache_flush_all(void);
 #endif
 /* The prototype of loadcs_2386() is needed here for reset. */
 extern void loadcs_2386(uint16_t seg);

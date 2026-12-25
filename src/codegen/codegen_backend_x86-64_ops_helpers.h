@@ -104,6 +104,14 @@ is_imm8(uint32_t imm_data)
     return 0;
 }
 
+static inline int
+is_in_cpu_ctx(const void *p)
+{
+    uintptr_t base = (uintptr_t) cpu_cur;
+    uintptr_t addr = (uintptr_t) p;
+    return (addr >= base) && (addr < base + sizeof(x86_cpu_t));
+}
+
 /*Instruction encoding. Every emitter below goes through these, so any
   general purpose register, R8-R15 included, can be passed to any of them.
   Byte registers 4-7 are AH-BH; those have no encoding in an instruction

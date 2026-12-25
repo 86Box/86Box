@@ -33,14 +33,8 @@ enum {
     ABRT_DE   = 0x40 /* INT 0, but we have to distinguish it from ABRT_NONE. */
 };
 
-extern uint8_t opcode2;
-
-extern int     cgate16;
-extern int     cgate32;
-extern int     cgate_task;
-
-extern int     intgatesize;
-
+#ifndef CALL_GATE_UNDO_T_DEFINED
+#define CALL_GATE_UNDO_T_DEFINED
 typedef struct call_gate_undo_t {
     x86seg   stack_seg;
     x86seg   code_seg;
@@ -48,11 +42,10 @@ typedef struct call_gate_undo_t {
     int      stack32;
     uint32_t use32;
     uint32_t status;
-    int      oldcpl;
+    int      saved_oldcpl;
     int      active;
 } call_gate_undo_t;
-
-extern call_gate_undo_t call_gate_undo;
+#endif
 
 extern void    call_gate_undo_save(void);
 extern void    call_gate_undo_restore(void);

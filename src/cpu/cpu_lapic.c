@@ -72,13 +72,21 @@ static pc_timer_t            cpu_lapic_timer_hosts[IOAPIC_STATE_MAX_LAPICS];
 static uint64_t              cpu_apic_base_msrs[IOAPIC_STATE_MAX_LAPICS];
 
 typedef struct cpu_lapic_context_t {
-    cpu_state_t *state;
-    uint8_t      lapic_index;
+    x86_cpu_t *cpu;
+    uint8_t    lapic_index;
 } cpu_lapic_context_t;
 
-static cpu_lapic_context_t cpu_lapic_contexts[IOAPIC_STATE_MAX_LAPICS] = {
-    { &cpu_state, 0 }
-};
+static cpu_lapic_context_t cpu_lapic_contexts[IOAPIC_STATE_MAX_LAPICS];
+
+void
+cpu_lapic_register_context(x86_cpu_t *cpu, uint8_t lapic_index)
+{
+    if (lapic_index >= IOAPIC_STATE_MAX_LAPICS)
+        return;
+
+    cpu_lapic_contexts[lapic_index].cpu         = cpu;
+    cpu_lapic_contexts[lapic_index].lapic_index = lapic_index;
+}
 
 /* Constants below match the CPU-owned mirror format exposed through LAPIC MMIO. */
 #define CPU_APIC_BASE_DEFAULT   0x00000000fee00900ULL
@@ -189,11 +197,11 @@ cpu_apic_feature_enabled(void)
 static uint8_t
 cpu_current_lapic_index(void)
 {
-    /* Only registered CPU contexts map directly; clamped callers use slot 0 fallback. */
-    cpu_state_t *current = &cpu_state;
+    if (cpu_cur != NULL && cpu_cur->_lapic_index < IOAPIC_STATE_MAX_LAPICS)
+        return cpu_cur->_lapic_index;
 
     for (uint8_t i = 0; i < IOAPIC_STATE_MAX_LAPICS; i++) {
-        if (cpu_lapic_contexts[i].state == current)
+        if (cpu_lapic_contexts[i].cpu == cpu_cur)
             return cpu_lapic_contexts[i].lapic_index;
     }
 
@@ -1101,8 +1109,8 @@ cpu_lapic_irr_live_set(uint8_t lapic_index, int any)
         cpu_lapic_irr_live &= ~(1u << lapic_index);
 
     /* As pic_notify(): the source is stored before the flag. */
-    if (any && (lapic_index == 0))
-        __atomic_store_n(&cpu_events.irq, 1, __ATOMIC_RELEASE);
+    if (any)
+        cpu_notify_irq(lapic_index);
 }
 
 static void
@@ -1122,8 +1130,8 @@ cpu_lapic_extint_live_set(uint8_t lapic_index, int pending)
     if (lapic_index < IOAPIC_STATE_MAX_LAPICS)
         cpu_lapic_extint_live[lapic_index] = !!pending;
 
-    if (pending && (lapic_index == 0))
-        __atomic_store_n(&cpu_events.irq, 1, __ATOMIC_RELEASE);
+    if (pending)
+        cpu_notify_irq(lapic_index);
 }
 
 uint32_t *

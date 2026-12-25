@@ -25,8 +25,11 @@ opRDTSC(UNUSED(uint32_t fetchdat))
             return 1;
     }
 #endif
-    EAX = tsc & 0xffffffff;
-    EDX = tsc >> 32;
+    {
+        uint64_t cpu_tsc = tsc + cpu_cur->_tsc_offset;
+        EAX = cpu_tsc & 0xffffffff;
+        EDX = cpu_tsc >> 32;
+    }
     CLOCK_CYCLES(1);
     return 0;
 }
@@ -50,15 +53,15 @@ opRDPMC(UNUSED(uint32_t fetchdat))
                 return 1;
         }
 #endif
-        uint64_t v = ECX ? msr.perfctr[1] : tsc;
+        uint64_t v = ECX ? cpu_msr.perfctr[1] : (tsc + cpu_cur->_tsc_offset);
         EAX = v & 0xffffffff;
         EDX = (v >> 32) & 0xff;
     } else if (is_p6) {
-        EAX = msr.perfctr[ECX] & 0xffffffff;
-        EDX = (msr.perfctr[ECX] >> 32) & 0xff;
+        EAX = cpu_msr.perfctr[ECX] & 0xffffffff;
+        EDX = (cpu_msr.perfctr[ECX] >> 32) & 0xff;
     } else {
-        EAX = msr.pmc[ECX] & 0xffffffff;
-        EDX = (msr.pmc[ECX] >> 32) & 0xff;
+        EAX = cpu_msr.pmc[ECX] & 0xffffffff;
+        EDX = (cpu_msr.pmc[ECX] >> 32) & 0xff;
     }
     CLOCK_CYCLES(1);
     return 0;

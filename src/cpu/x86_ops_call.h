@@ -5,7 +5,7 @@
         do {                                                                                        \
             cpu_state.seg_cs = old_cs_seg;                                                          \
             mem_held_release();                                                                     \
-            use32            = old_use32;                                                           \
+            cpu_use32            = old_use32;                                                           \
             cpu_cur_status   = (cpu_cur_status & ~CPU_STATUS_USE32) | (old_status & CPU_STATUS_USE32); \
             call_far_a_pending = 0;                                                                 \
         } while (0)
@@ -31,7 +31,7 @@
 #    define CALL_FAR_w(new_seg, new_pc)  \
         old_cs       = CS;               \
         old_cs_seg   = cpu_state.seg_cs; \
-        old_use32    = use32;            \
+        old_use32    = cpu_use32;            \
         old_status   = cpu_cur_status;   \
         old_pc       = cpu_state.pc;     \
         if (((call_far_stack_test == CALL_FAR_TEST_ALL_MODES) || (call_far_checks_eip_limit == CALL_FAR_TEST_ALL_MODES)) && \
@@ -96,7 +96,7 @@
 #    define CALL_FAR_l(new_seg, new_pc)  \
         old_cs       = CS;               \
         old_cs_seg   = cpu_state.seg_cs; \
-        old_use32    = use32;            \
+        old_use32    = cpu_use32;            \
         old_status   = cpu_cur_status;   \
         old_pc       = cpu_state.pc;     \
         if (((call_far_stack_test == CALL_FAR_TEST_ALL_MODES) || (call_far_checks_eip_limit == CALL_FAR_TEST_ALL_MODES)) && \

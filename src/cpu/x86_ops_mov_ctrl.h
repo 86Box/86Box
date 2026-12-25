@@ -91,15 +91,15 @@ opMOV_r_DRx_a16(uint32_t fetchdat)
         return 1;
     }
     /* General detect: a #DB fault before the instruction, with DR6.BD set */
-    if (cpu_debug_regs_486 && (dr[7] & 0x2000)) {
-        dr[6] |= 0x2000;
+    if (cpu_debug_regs_486 && (cpu_dr[7] & 0x2000)) {
+        cpu_dr[6] |= 0x2000;
         x86gen();
         return 1;
     }
     fetch_ea_16(fetchdat);
     switch (cpu_reg) {
         case 0 ... 3:
-            cpu_state.regs[cpu_rm].l = dr[cpu_reg];
+            cpu_state.regs[cpu_rm].l = cpu_dr[cpu_reg];
             break;
         case 4:
             if (cr4 & 0x8) {
@@ -108,7 +108,7 @@ opMOV_r_DRx_a16(uint32_t fetchdat)
             }
             fallthrough;
         case 6:
-            cpu_state.regs[cpu_rm].l = dr[6];
+            cpu_state.regs[cpu_rm].l = cpu_dr[6];
             break;
         case 5:
             if (cr4 & 0x8) {
@@ -117,7 +117,7 @@ opMOV_r_DRx_a16(uint32_t fetchdat)
             }
             fallthrough;
         case 7:
-            cpu_state.regs[cpu_rm].l = dr[7];
+            cpu_state.regs[cpu_rm].l = cpu_dr[7];
             break;
         default:
             x86illegal();
@@ -135,15 +135,15 @@ opMOV_r_DRx_a32(uint32_t fetchdat)
         return 1;
     }
     /* General detect: a #DB fault before the instruction, with DR6.BD set */
-    if (cpu_debug_regs_486 && (dr[7] & 0x2000)) {
-        dr[6] |= 0x2000;
+    if (cpu_debug_regs_486 && (cpu_dr[7] & 0x2000)) {
+        cpu_dr[6] |= 0x2000;
         x86gen();
         return 1;
     }
     fetch_ea_32(fetchdat);
     switch (cpu_reg) {
         case 0 ... 3:
-            cpu_state.regs[cpu_rm].l = dr[cpu_reg];
+            cpu_state.regs[cpu_rm].l = cpu_dr[cpu_reg];
             break;
         case 4:
             if (cr4 & 0x8) {
@@ -152,7 +152,7 @@ opMOV_r_DRx_a32(uint32_t fetchdat)
             }
             fallthrough;
         case 6:
-            cpu_state.regs[cpu_rm].l = dr[6];
+            cpu_state.regs[cpu_rm].l = cpu_dr[6];
             break;
         case 5:
             if (cr4 & 0x8) {
@@ -161,7 +161,7 @@ opMOV_r_DRx_a32(uint32_t fetchdat)
             }
             fallthrough;
         case 7:
-            cpu_state.regs[cpu_rm].l = dr[7];
+            cpu_state.regs[cpu_rm].l = cpu_dr[7];
             break;
         default:
             x86illegal();
@@ -377,15 +377,15 @@ opMOV_DRx_r_a16(uint32_t fetchdat)
         return 1;
     }
     /* General detect: a #DB fault before the instruction, with DR6.BD set */
-    if (cpu_debug_regs_486 && (dr[7] & 0x2000)) {
-        dr[6] |= 0x2000;
+    if (cpu_debug_regs_486 && (cpu_dr[7] & 0x2000)) {
+        cpu_dr[6] |= 0x2000;
         x86gen();
         return 1;
     }
     fetch_ea_16(fetchdat);
     switch (cpu_reg) {
         case 0 ... 3:
-            dr[cpu_reg] = cpu_state.regs[cpu_rm].l;
+            cpu_dr[cpu_reg] = cpu_state.regs[cpu_rm].l;
             break;
         case 4:
             if (cr4 & 0x8) {
@@ -394,7 +394,7 @@ opMOV_DRx_r_a16(uint32_t fetchdat)
             }
             fallthrough;
         case 6:
-            dr[6] = (dr[6] & 0xffff0ff0) | (cpu_state.regs[cpu_rm].l & (is586 ? 0x0000e00f : 0x0000f00f)); /* bit 12 is 0 from the Pentium on */
+            cpu_dr[6] = (cpu_dr[6] & 0xffff0ff0) | (cpu_state.regs[cpu_rm].l & (is586 ? 0x0000e00f : 0x0000f00f)); /* bit 12 is 0 from the Pentium on */
             break;
         case 5:
             if (cr4 & 0x8) {
@@ -403,7 +403,7 @@ opMOV_DRx_r_a16(uint32_t fetchdat)
             }
             fallthrough;
         case 7:
-            dr[7] = (cpu_state.regs[cpu_rm].l | 0x00000400) & (is586 ? ~0x0000d800 : ~0);
+            cpu_dr[7] = (cpu_state.regs[cpu_rm].l | 0x00000400) & (is586 ? ~0x0000d800 : ~0);
             cpu_dr7_update();
             break;
         default:
@@ -424,15 +424,15 @@ opMOV_DRx_r_a32(uint32_t fetchdat)
         return 1;
     }
     /* General detect: a #DB fault before the instruction, with DR6.BD set */
-    if (cpu_debug_regs_486 && (dr[7] & 0x2000)) {
-        dr[6] |= 0x2000;
+    if (cpu_debug_regs_486 && (cpu_dr[7] & 0x2000)) {
+        cpu_dr[6] |= 0x2000;
         x86gen();
         return 1;
     }
     fetch_ea_32(fetchdat);
     switch (cpu_reg) {
         case 0 ... 3:
-            dr[cpu_reg] = cpu_state.regs[cpu_rm].l;
+            cpu_dr[cpu_reg] = cpu_state.regs[cpu_rm].l;
             break;
         case 4:
             if (cr4 & 0x8) {
@@ -441,7 +441,7 @@ opMOV_DRx_r_a32(uint32_t fetchdat)
             }
             fallthrough;
         case 6:
-            dr[6] = (dr[6] & 0xffff0ff0) | (cpu_state.regs[cpu_rm].l & (is586 ? 0x0000e00f : 0x0000f00f)); /* bit 12 is 0 from the Pentium on */
+            cpu_dr[6] = (cpu_dr[6] & 0xffff0ff0) | (cpu_state.regs[cpu_rm].l & (is586 ? 0x0000e00f : 0x0000f00f)); /* bit 12 is 0 from the Pentium on */
             break;
         case 5:
             if (cr4 & 0x8) {
@@ -450,7 +450,7 @@ opMOV_DRx_r_a32(uint32_t fetchdat)
             }
             fallthrough;
         case 7:
-            dr[7] = (cpu_state.regs[cpu_rm].l | 0x00000400) & (is586 ? ~0x0000d800 : ~0);
+            cpu_dr[7] = (cpu_state.regs[cpu_rm].l | 0x00000400) & (is586 ? ~0x0000d800 : ~0);
             cpu_dr7_update();
             break;
         default:

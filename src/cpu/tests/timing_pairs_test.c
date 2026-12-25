@@ -49,7 +49,6 @@
 int codegen_block_cycles = 0;
 
 /* Read by the K5 model; cpu.c is not linked here. Real mode. */
-uint16_t cpu_cur_status = 0;
 
 void
 fatal(const char *fmt, ...)
@@ -68,19 +67,8 @@ fatal(const char *fmt, ...)
 
 /* The 486DX2 bus figures timing_regression.c fixes, for the same reason:
    every case compares two pairs on one model, so they cancel out. */
-int timing_rr  = 1;
-int timing_rm  = 2;
-int timing_mr  = 3;
-int timing_mm  = 3;
-int timing_int = 4;
-int timing_bnt = 1;
-
-cpu_state_t cpu_state;
-uint32_t    pccache;
-uint8_t    *pccache2;
-
 static CPU  harness_cpu;
-CPU        *cpu_s = &harness_cpu;
+CPU_DEFINE_TEST_STUB_INIT(._cpu_s = &harness_cpu, ._timing_rr = 1, ._timing_rm = 2, ._timing_mr = 3, ._timing_mm = 3, ._timing_int = 4, ._timing_bnt = 1);
 
 int
 cpu_has_feature(UNUSED(int feature))
@@ -97,8 +85,6 @@ getpccache(UNUSED(uint32_t a))
 }
 
 int codegen_timing_peek      = 0;
-int mem_a20_reset_line       = 0;
-int mem_a20_reset_line_fetch = 0;
 
 uint8_t
 readmembl_nh(UNUSED(uint32_t addr))

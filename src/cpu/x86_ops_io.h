@@ -8,7 +8,7 @@
 static __inline int
 io_op_trap(void)
 {
-    return !!(trap & 4);
+    return !!(cpu_trap & 4);
 }
 
 static __inline int

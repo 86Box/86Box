@@ -96,6 +96,7 @@ void host_x86_MOV32_REG_BASE_INDEX(codeblock_t *block, int dst_reg, int base_reg
 
 void host_x86_MOV64_REG_BASE_INDEX_SHIFT(codeblock_t *block, int dst_reg, int base_reg, int index_reg, int scale);
 void host_x86_MOV64_REG_TABLE_INDEX(codeblock_t *block, int dst_reg, int tmp_reg, void *table, int index_reg);
+void host_x86_MOV64_REG_CPU_TABLE_INDEX(codeblock_t *block, int dst_reg, int tmp_reg, intptr_t ctx_field_offset, int index_reg);
 void host_x86_MOV64_REG_ADDR(codeblock_t *block, int reg, void *p);
 
 void host_x86_MOV16_REG_BASE_OFFSET(codeblock_t *block, int dst_reg, int base_reg, int offset);
