@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-21 11:34+0000\n"
-"Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
+"PO-Revision-Date: 2026-12-25 13:50+0000\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
 "MIME-Version: 1.0\n"
@@ -5432,10 +5432,10 @@ msgid "Card:"
 msgstr "Κάρτα:"
 
 msgid "Hub 1:"
-msgstr "Διανομέας:"
+msgstr "Διανομέας 1:"
 
 msgid "Hub 2:"
-msgstr "Διανομέας:"
+msgstr "Διανομέας 2:"
 
 msgid "Mass storage:"
 msgstr "Μαζική αποθήκευση:"
