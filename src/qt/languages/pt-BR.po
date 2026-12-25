@@ -853,8 +853,20 @@ msgstr "DMA ECP LPT Interna:"
 msgid "Floppy disk controller:"
 msgstr "Controlador de disquete:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "Controlador de CD-ROM:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Interface Mitsumi"
@@ -962,6 +974,15 @@ msgstr "Integrado"
 
 msgid "Onboard %1"
 msgstr "Integrado %1"
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
 
 msgid "Onboard controller"
 msgstr "Controlador integrado"
@@ -1268,6 +1289,18 @@ msgstr "Portas seriais"
 
 msgid "Serial ports:"
 msgstr "Portas seriais:"
+
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -3209,6 +3242,9 @@ msgstr "Usar configuração da EEPROM"
 msgid "RTC IRQ"
 msgstr "IRQ RTC"
 
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
 msgid "RTC Port Address"
 msgstr "Endereço Porta RTC"
 
@@ -3412,6 +3448,15 @@ msgstr "260H (padrão)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "Preencher memória base de (KB, 0 = não preencher)"
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
+msgstr ""
 
 msgid "Extended memory start (KB)"
 msgstr "Início da memória extendida (KB)"
@@ -5165,6 +5210,12 @@ msgstr "Japão"
 msgid "Handshake Modem Standard"
 msgstr "Padrão de Handshake do Modem"
 
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
+
 msgid "Automatic (from DTE speed)"
 msgstr "Automático (da velocidade DTE)"
 
@@ -5284,6 +5335,9 @@ msgstr "Hub 4-portas USB 1.1"
 
 msgid "USB Mass Storage"
 msgstr "Armazenamento em massa USB"
+
+msgid "USB Hub"
+msgstr ""
 
 msgid "Mount folder as a temporary floppy"
 msgstr "Montar pasta como um disquete temporário"

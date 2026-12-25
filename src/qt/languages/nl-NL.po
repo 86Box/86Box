@@ -874,8 +874,20 @@ msgstr "Interne LPT ECP DMA:"
 msgid "Floppy disk controller:"
 msgstr "Diskettecontroller:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "Cd-rom controller:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Mitsumi-interface"
@@ -984,6 +996,15 @@ msgstr "Geïntegreerd"
 
 msgid "Onboard %1"
 msgstr "Geïntegreerde %1"
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
 
 msgid "Onboard controller"
 msgstr "Geïntegreerde controller"
@@ -1297,6 +1318,18 @@ msgstr "Seriële poorten"
 
 msgid "Serial ports:"
 msgstr "Seriële poorten:"
+
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -3280,6 +3313,9 @@ msgstr "Gebruik EEPROM-instelling"
 msgid "RTC IRQ"
 msgstr "IRQ van de RTC"
 
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
 msgid "RTC Port Address"
 msgstr "Poortadres van de RTC"
 
@@ -3483,6 +3519,15 @@ msgstr "260H (standaard)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "Basisgeheugen vullen vanaf (kB, 0 = niet vullen)"
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
+msgstr ""
 
 msgid "Extended memory start (KB)"
 msgstr "Startadres uitgebreid geheugen (kB)"
@@ -5286,6 +5331,12 @@ msgstr "Japan"
 msgid "Handshake Modem Standard"
 msgstr "Modemstandaard voor handshakes"
 
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
+
 msgid "Automatic (from DTE speed)"
 msgstr "Automatisch (op basis van de DTE-snelheid)"
 
@@ -5409,6 +5460,9 @@ msgstr "4-poorts USB 1.1-hub"
 
 msgid "USB Mass Storage"
 msgstr "USB-massaopslag"
+
+msgid "USB Hub"
+msgstr ""
 
 msgid "Mount folder as a temporary floppy"
 msgstr "Map als tijdelijke diskette koppelen"

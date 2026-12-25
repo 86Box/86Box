@@ -856,8 +856,20 @@ msgstr "內建 LPT 埠 ECP 模式的 DMA:"
 msgid "Floppy disk controller:"
 msgstr "軟碟控制器:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "光碟機控制器:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Mitsumi 介面"
@@ -963,6 +975,15 @@ msgstr "內建"
 
 msgid "Onboard %1"
 msgstr "內建 %1"
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
 
 msgid "Onboard controller"
 msgstr "內建控制器"
@@ -1272,6 +1293,18 @@ msgstr "序列埠"
 
 msgid "Serial ports:"
 msgstr "序列埠:"
+
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -3245,6 +3278,9 @@ msgstr "使用 EEPROM 中的設定"
 msgid "RTC IRQ"
 msgstr "實時時鐘 IRQ"
 
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
 msgid "RTC Port Address"
 msgstr "實時時鐘埠位址"
 
@@ -3448,6 +3484,15 @@ msgstr "260H (預設)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "充填基本記憶體起始自 (KB，0 = 不充填)"
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
+msgstr ""
 
 msgid "Extended memory start (KB)"
 msgstr "延伸記憶體起始自 (KB)"
@@ -5178,6 +5223,12 @@ msgstr "日本"
 msgid "Handshake Modem Standard"
 msgstr "數據機交握標準"
 
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
+
 msgid "Automatic (from DTE speed)"
 msgstr "自動 (由 DTE 速率)"
 
@@ -5300,6 +5351,9 @@ msgstr "四埠 USB 1.1 集線器"
 
 msgid "USB Mass Storage"
 msgstr "USB 大容量儲存裝置"
+
+msgid "USB Hub"
+msgstr ""
 
 msgid "Mount folder as a temporary floppy"
 msgstr "將資料夾載掛成臨時軟碟機"
