@@ -14042,6 +14042,78 @@ vectors_crt22_latch(rage128_t *dev)
     svga->miscout    = misc;
 }
 
+/* VGA_XCRT_CNT_EN: the scanout address of a VGA mode wraps at 256 KB while
+   the bit is clear and reaches all of memory while it is set. Extended
+   modes reach all of memory either way (RRG: CRTC_EXT_CNTL, p. 3-64 /
+   PDF 82; the 256 KB are modeled). */
+static void
+vectors_xcrt_cnt(rage128_t *dev)
+{
+    svga_t  *svga = &dev->svga;
+    uint32_t gen  = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t ext  = rd(dev, RAGE128_CRTC_EXT_CNTL);
+    uint32_t full = dev->gpu ? (dev->vram_size * 2 - 1) : dev->vram_mask;
+    uint8_t  changed[2] = { svga->changedvram[0], svga->changedvram[0x40] };
+    int      vc         = svga->vc;
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen & ~(uint32_t) RAGE128_CRTC_EXT_DISP_EN);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext & ~(uint32_t) RAGE128_CRTC_XCRT_CNT_EN);
+    check32("xcrt: a VGA mode wraps at 256 KB", svga->vram_display_mask, 0x3ffff);
+    check32("xcrt: plane offset 10000h is offset 0", (0x10000 * 4) & svga->vram_display_mask, 0);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext | RAGE128_CRTC_XCRT_CNT_EN);
+    check32("xcrt: the bit extends the counter", svga->vram_display_mask, full);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext & ~(uint32_t) RAGE128_CRTC_XCRT_CNT_EN);
+    check32("xcrt: clearing it wraps again", svga->vram_display_mask, 0x3ffff);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen | RAGE128_CRTC_EXT_DISP_EN);
+    check32("xcrt: an extended mode does not wrap", svga->vram_display_mask, full);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen & ~(uint32_t) RAGE128_CRTC_EXT_DISP_EN);
+    check32("xcrt: back in the VGA mode it does", svga->vram_display_mask, 0x3ffff);
+
+    /* A change in page 0 also counts for the page after the wrap, which
+       the last row of the 256 KB looks at; without a wrap it does not. */
+    svga->vc = 1;
+    for (int wrap = 1; wrap >= 0; wrap--) {
+        wr(dev, RAGE128_CRTC_EXT_CNTL, wrap ? (ext & ~(uint32_t) RAGE128_CRTC_XCRT_CNT_EN)
+                                            : (ext | RAGE128_CRTC_XCRT_CNT_EN));
+        svga->changedvram[0]    = 2;
+        svga->changedvram[0x40] = 0;
+        svga->line_callback(svga);
+        check32(wrap ? "xcrt: a change at address 0 reaches a row that wraps"
+                     : "xcrt: and no other row when nothing wraps", svga->changedvram[0x40], wrap ? 2 : 0);
+    }
+    svga->changedvram[0]    = changed[0];
+    svga->changedvram[0x40] = changed[1];
+    svga->vc                = vc;
+
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen);
+}
+
+/* The GPU backend starts at the first acceleration register access and
+   doubles the memory the scan reaches. In a VGA mode that wraps at 256 KB
+   the wrap stays. Without a backend the start does nothing. */
+static void
+vectors_xcrt_late_backend(void)
+{
+    for (int ext = 0; ext < 2; ext++) {
+        rage128_t *dev = rage128_init(&ati_rage128_pro_device);
+        uint32_t   gen = rd(dev, RAGE128_CRTC_GEN_CNTL) & ~(uint32_t) RAGE128_CRTC_EXT_DISP_EN;
+        uint32_t   full;
+
+        wr(dev, RAGE128_CRTC_EXT_CNTL,
+           rd(dev, RAGE128_CRTC_EXT_CNTL) & ~(uint32_t) RAGE128_CRTC_XCRT_CNT_EN);
+        wr(dev, RAGE128_CRTC_GEN_CNTL, gen | (ext ? RAGE128_CRTC_EXT_DISP_EN : 0));
+        rage128_gpu_lazy_init(dev, RAGE128_DP_GUI_MASTER_CNTL);
+        full = dev->gpu ? (dev->vram_size * 2 - 1) : dev->vram_mask;
+        check32(ext ? "xcrt: a backend started in an extended mode widens the scan"
+                    : "xcrt: a backend started in a VGA mode keeps the wrap",
+                dev->svga.vram_display_mask, ext ? full : 0x3ffff);
+        wr(dev, RAGE128_CRTC_GEN_CNTL, gen | RAGE128_CRTC_EXT_DISP_EN);
+        check32("xcrt: the next mode set gives the full reach", dev->svga.vram_display_mask, full);
+        close_dev(dev);
+    }
+}
+
 /* DAC_CMP_OUTPUT as DAC_CNTL [7] reads it, with the 3C2 bit 4 mirror
    checked against it on every look. */
 static uint32_t
@@ -16273,6 +16345,7 @@ run_agp_32mb(void)
     vectors_vga_vstatus(dev);
     vectors_vga_start_load(dev);
     vectors_crt22_latch(dev);
+    vectors_xcrt_cnt(dev);
     vectors_dac_compare(dev);
     vectors_vga_xoverscan(dev);
     vectors_dac_output(dev);
@@ -16342,6 +16415,7 @@ run_agp_32mb(void)
     vectors_face_fn(dev);
     vectors_load_palette(dev);
     close_dev(dev);
+    vectors_xcrt_late_backend();
 }
 
 static void
@@ -25928,7 +26002,7 @@ vectors_ov0_gfx_key_32bpp(rage128_t *dev)
     uint32_t  dac_save = rd(dev, RAGE128_DAC_CNTL);
     uint32_t  gen_base = gen_save & ~((7u << RAGE128_CRTC_PIX_WIDTH_SHIFT)
                                       | RAGE128_CRTC_DISP_REQ_EN_B);
-    uint32_t  wrap_lo  = svga->vram_display_mask - 1;
+    uint32_t  wrap_lo;
     uint32_t (*remap_save)(svga_t *, uint32_t) = svga->remap_func;
     int       remap_req_save = svga->remap_required;
     bitmap_t *bm;
@@ -26000,6 +26074,7 @@ vectors_ov0_gfx_key_32bpp(rage128_t *dev)
 
     /* masked VRAM wrap: pixel 0 straddles the end of VRAM, its fourth
        byte is vram[1]; pixel 1 follows at vram[2] */
+    wrap_lo                 = svga->vram_display_mask - 1;
     svga->vram[wrap_lo]     = 0x33;
     svga->vram[wrap_lo + 1] = 0x22;
     svga->vram[0]           = 0x11;

@@ -2292,6 +2292,13 @@ rage128_line_callback(svga_t *svga)
 
     if (dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN)
         return;
+    /* A row that runs past the 256 KB end goes on at address 0. The core
+       redraws a row when its own 4 KB page or the next one has changed,
+       and for the last page the next one is beyond the end, so it is given
+       the change count of page 0. Only rows in the last page look at it. */
+    if ((svga->vram_display_mask == 0x3ffff) && (svga->changedvram[0x40] < svga->changedvram[0]))
+        svga->changedvram[0x40] = svga->changedvram[0];
+
     start  = svga->memaddr_latch + svga->hblank_sub;
     cursor = ((svga->crtc[0x0e] << 8) | svga->crtc[0x0f])
         + ((svga->crtc[0x0b] & 0x60) >> 5) + svga->ca_adj;
@@ -2645,6 +2652,25 @@ rage128_recalctimings(svga_t *svga)
     rage128_ov0_update(dev);     /* overlay is gated on CRTC_EXT_DISP_EN too */
     rage128_dac_mask_apply(dev); /* the mask is live in VGA modes only */
 
+    /* How far the scanout address counts before it wraps to 0. In a VGA
+       mode it covers the 256 KB of a standard VGA, 64 KB a plane, until
+       VGA_XCRT_CNT_EN extends the counter (RRG: CRTC_EXT_CNTL, p. 3-64 /
+       PDF 82). A game that scrolls by moving the start address relies on
+       the wrap: the CPU's 64 KB window wraps at the same place, so the
+       lower part of a page that starts near the end is stored at 0. The
+       video BIOS sets the bit for the VESA 16-color modes that need more
+       memory. The guide names the counter but gives no size for the
+       unextended one (modeled). An extended mode reaches all of memory.
+       With the GPU backend svga.vram is twice the guest's size, and
+       present snapshots are scanned from the hidden upper half; a display
+       mask of the guest size would wrap those reads into guest memory. */
+    if (!(dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN)
+        && !(dev->crtc_ext_cntl & RAGE128_CRTC_XCRT_CNT_EN))
+        svga->vram_display_mask = 0x3ffff;
+    else
+        svga->vram_display_mask = dev->gpu ? (dev->vram_size * 2 - 1)
+                                           : dev->vram_mask;
+
     /* CRTC_HSYNC_DIS and CRTC_VSYNC_DIS are the monitor power controls
        (RRG: CRTC, p. 3-61 / PDF 79; RRG: CRTC_EXT_CNTL, p. 3-64 /
        PDF 82). xf86-video-r128 r128_crtc.c r128_crtc_dpms drops HSYNC
@@ -2965,12 +2991,6 @@ rage128_recalctimings(svga_t *svga)
                         dev->crtc_gen_cntl, dev->dac_cntl, dev->dac_ext_cntl);
         }
     }
-
-    /* With the GPU backend svga.vram is twice the guest's size, and
-       present snapshots are scanned from the hidden upper half; a display
-       mask of the guest size would wrap those reads into guest memory. */
-    svga->vram_display_mask = dev->gpu ? (dev->vram_size * 2 - 1)
-                                       : dev->vram_mask;
 }
 
 /* ------------------------------------------------------------------ */
