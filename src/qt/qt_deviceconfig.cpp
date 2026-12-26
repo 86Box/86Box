@@ -740,37 +740,16 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         dc.ui->formLayout->getWidgetPosition(dc.findChild<QLineEdit *>("number"), &row, &role);
         dc.ui->formLayout->insertRow(row + 1, tr("Stored settings").append(Preferences::labelColon()), button);
 
-        /* Which of the options count depends on who runs the modem. */
-        auto      *link     = dc.findChild<QComboBox *>("link");
-        auto      *line     = dc.findChild<QComboBox *>("line"); /* The rule above the buttons has this name too. */
-        auto      *firmware = dc.findChild<QComboBox *>("firmware"); /* Not there without its files. */
-        QLabel    *missing  = nullptr;
-        if (!firmware) {
-            missing = new QLabel(tr("The modem's ROM files are missing"));
-            dc.ui->formLayout->getWidgetPosition(line, &row, &role);
-            dc.ui->formLayout->insertRow(row, tr("Firmware").append(Preferences::labelColon()), missing);
-        }
-        const auto update = [&dc, link, line, firmware, missing, button] {
-            const bool here = link->currentData().toInt() == 0;
-            button->setEnabled(here);
-            line->setEnabled(here);
-            if (firmware)
-                firmware->setEnabled(here && (firmware->count() > 1));
-            else
-                missing->setEnabled(here);
-            for (const char *name : { "direct", "number", "sw_dtr" })
-                if (auto *widget = dc.findChild<QWidget *>(name))
-                    (strcmp(name, "sw_dtr") ? widget : widget->parentWidget())->setEnabled(here);
-            if (auto *others = dc.findChild<QWidget *>("other_hosts"))
-                others->parentWidget()->setEnabled(here && (line->currentData().toInt() != COURIER_LINE_NONE));
-            if (auto *outside = dc.findChild<QWidget *>("internet_number"))
-                outside->parentWidget()->setEnabled(here && (line->currentData().toInt() == COURIER_LINE_OUTSIDE));
-            if (auto *sip = dc.findChild<QWidget *>("sip_server"))
-                sip->parentWidget()->setEnabled(here && (line->currentData().toInt() == COURIER_LINE_SIP));
-            if (auto *host = dc.findChild<QWidget *>("host"))
-                host->parentWidget()->setEnabled(!here);
+        /* Which of the options count depends on the line. */
+        auto      *line   = dc.findChild<QComboBox *>("line"); /* The rule above the buttons has this name too. */
+        const auto update = [&dc, line] {
+            const int kind = line->currentData().toInt();
+            for (const auto &option : { std::make_pair("other_hosts", kind != COURIER_LINE_NONE),
+                                        std::make_pair("internet_number", kind == COURIER_LINE_OUTSIDE),
+                                        std::make_pair("sip_server", kind == COURIER_LINE_SIP) })
+                if (auto *widget = dc.findChild<QWidget *>(option.first))
+                    widget->parentWidget()->setEnabled(option.second);
         };
-        connect(link, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc, update);
         connect(line, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc, update);
         update();
     }

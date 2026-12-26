@@ -617,7 +617,7 @@ struct MachineStatus::States {
 
         QString tip = (port == (SERIAL_MAX - 1)) ? tr("Courier modem (ISA)") : tr("Courier modem (COM%1)").arg(port + 1);
         if (!(lamps & COURIER_LAMPS_ONLINE))
-            tip += QStringLiteral("\n") + ((lamps & COURIER_LAMPS_LINK) ? tr("CourierEmu is not running") : tr("The modem's ROM files are missing"));
+            tip += QStringLiteral("\n") + tr("The modem's ROM files are missing");
         else
             switch ((lamps >> COURIER_LAMPS_ACCOUNT) & 7) {
                 case COURIER_ACCOUNT_TRYING:

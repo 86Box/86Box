@@ -101,6 +101,10 @@ serial_board_is_valid(int m, int board)
         !device_is_valid(serial_board_get_device(board), m))
         return 0;
 
+    /* Not without its ROMs; the first entry is no board at all. */
+    if ((board > 0) && !device_available(serial_board_get_device(board)))
+        return 0;
+
     /* These ISA machines call serial_set_next_inst(SERIAL_MAX - 1)
        to prevent standalone UARTs from claiming any more slots. */
     if (serial_board_get_uart(board))

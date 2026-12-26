@@ -70,7 +70,7 @@ static const uint8_t courier_isa_rom[] = {
 typedef struct {
     serial_t   *uart;
     void       *card;
-    void       *link;
+    void       *modem;
     char_port_t port;
     uint8_t     rom[sizeof(courier_isa_rom)];
 } courier_isa_t;
@@ -103,7 +103,7 @@ courier_isa_close(void *priv)
 {
     courier_isa_t *dev = (courier_isa_t *) priv;
 
-    courier_close(dev->link);
+    courier_close(dev->modem);
     com_ports[COURIER_SLOT].enabled   = 0;
     com_ports[COURIER_SLOT].hotunplug = CHAR_PORT_DETACHED;
 
@@ -121,7 +121,7 @@ courier_isa_init(const device_t *info)
     const uint16_t model = device_get_config_hex16("model");
 
     snprintf(dev->port.name, sizeof(dev->port.name), "ISA");
-    dev->link = courier_internal_open(info, &dev->port, COURIER_SLOT);
+    dev->modem = courier_internal_open(info, &dev->port, COURIER_SLOT);
 
     com_ports[COURIER_SLOT].enabled = 1;
     serial_set_next_inst(COURIER_SLOT);
@@ -142,6 +142,7 @@ courier_isa_init(const device_t *info)
 
 // clang-format off
 static const device_config_t courier_isa_config[] = {
+    COURIER_FIRMWARE_CONFIG,
     {
         .name           = "model",
         .description    = "Model",

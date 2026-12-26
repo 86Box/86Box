@@ -9,14 +9,12 @@
  *          USRobotics Courier modem.
  *
  *          The modem's own firmware runs on emulated copies of its
- *          processors, either here (see char_courier_board.cpp) or in
- *          CourierEmu, which listens on a TCP port. This is the cable to
+ *          processors (see char_courier_board.cpp). This is the cable to
  *          it: unlike a plain byte pipe it carries the modem control lines
  *          and the line format, which the firmware's serial Plug and Play,
  *          DTR handling and flow control depend on.
  *
- *          It is the same for both, a stream made of pairs of bytes, a tag
- *          and a value:
+ *          It is a stream made of pairs of bytes, a tag and a value:
  *            0    a data byte
  *            1    to the modem, CHAR_COM_DTR/RTS/BREAK;
  *                 from the modem, CHAR_COM_CTS/DSR/RI/DCD
@@ -32,24 +30,18 @@
  *
  *          Copyright 2026 Cryan209.
  */
-#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#define HAVE_STDARG_H
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/char.h>
 #include <86box/char_courier.h>
 #include <86box/char_courier_board.h>
-#include <86box/log.h>
 #include <86box/modem/modem_common.h>
 #include <86box/modem/modem_sound.h>
-#include <86box/plat.h>
-#include <86box/plat_netsocket.h>
-#include <86box/plat_unused.h>
 #include <86box/sound.h>
 #include <86box/timer.h>
 
@@ -70,7 +62,7 @@
 #define STATUS_EVENTS   64
 
 /* The UART asks for a byte once per bit time. With nothing buffered, going
-   to the socket once per character is enough. */
+   to the modem once per character is enough. */
 #define IDLE_READS      8
 
 /* The speaker is asked for sound every 20 ms, and starts a few times that
@@ -79,50 +71,16 @@
 #define SPEAKER_LAG     8
 #define SPEAKER_SIZE    4096 /* a power of 2 */
 
-#ifdef ENABLE_CHAR_COURIER_LOG
-int char_courier_do_log = ENABLE_CHAR_COURIER_LOG;
-
-static void
-char_courier_log(void *priv, const char *fmt, ...)
-{
-    va_list ap;
-
-    if (char_courier_do_log) {
-        va_start(ap, fmt);
-        log_out(priv, fmt, ap);
-        va_end(ap);
-    }
-}
-#else
-#    define char_courier_log(priv, fmt, ...)
-#endif
-
-enum {
-    COURIER_DISCONNECTED = 0,
-    COURIER_CONNECTING,
-    COURIER_CONNECTED
-};
-
 typedef struct {
-    void        *log;
     char_port_t *port;
     int          instance;
 
-    /* A modem run here has the first two of these, the other the rest. */
-    courier_board_t *board;
+    courier_board_t *board;    /* NULL if its ROMs are not there */
     const char      *firmware; /* its file */
     pc_timer_t       timer;
     int              account; /* as the lamps show it */
 
-    char     host[256];
-    int      tcp_port;
-    SOCKET   sock;
-    int      state;
-    int      tried;
-    uint32_t last_attempt;
-
-    /* The lines as the guest last set them, for a modem that shows up later. */
-    uint8_t control;
+    uint8_t control; /* the lines as the guest last set them */
 
     uint8_t tx[TX_SIZE];
     size_t  tx_len;
@@ -130,7 +88,6 @@ typedef struct {
     uint8_t rx[RX_SIZE]; /* data bytes */
     size_t  rx_pos;
     size_t  rx_len;
-    int     tag; /* of a record whose value has not arrived, or -1 */
     int     idle_reads;
 
     /* Each change is shown to the guest for one poll, so that a short pulse
@@ -172,7 +129,7 @@ courier_lamps_take(int port)
     return atomic_fetch_and(&lamps_lit[port], ~data);
 }
 
-/* The lamps the firmware drives, in the order the link carries them. */
+/* The lamps the firmware drives, in the order the cable carries them. */
 static void
 lamps_from_modem(const char_courier_t *dev, uint8_t val)
 {
@@ -192,53 +149,17 @@ lamps_from_cable(const char_courier_t *dev)
 }
 
 static void
-courier_disconnect(char_courier_t *dev)
-{
-    if (CHAR_FD_VALID(dev->sock))
-        plat_netsocket_close(dev->sock);
-    dev->sock         = (SOCKET) -1;
-    dev->state        = COURIER_DISCONNECTED;
-    dev->last_attempt = plat_get_ticks();
-    dev->tag          = -1;
-    dev->status       = 0;
-    dev->status_len   = 0;
-    dev->tx_len       = 0;
-    dev->speaker_out  = dev->speaker_in;
-    /* Received bytes stay: the modem sent them before it went away. */
-    atomic_store(&lamps_lit[dev->instance], COURIER_LAMPS_LINK);
-    char_update_status(dev->port);
-}
-
-static void
 courier_flush(char_courier_t *dev)
 {
-    if ((dev->state != COURIER_CONNECTED) || (dev->tx_len == 0))
-        return;
-
-    if (dev->board != NULL) {
+    if (dev->board != NULL)
         courier_board_send(dev->board, dev->tx, dev->tx_len);
-        dev->tx_len = 0;
-        return;
-    }
-
-    int wouldblock = 0;
-    int ret        = plat_netsocket_send(dev->sock, dev->tx, (unsigned int) dev->tx_len, &wouldblock);
-
-    if (ret > 0) {
-        dev->tx_len -= ret;
-        memmove(dev->tx, &dev->tx[ret], dev->tx_len);
-    } else if ((ret < 0) && !wouldblock) {
-        char_courier_log(dev->log, "send() error\n");
-        courier_disconnect(dev);
-    }
+    dev->tx_len = 0;
 }
 
 static int
 courier_queue(char_courier_t *dev, uint8_t tag, uint8_t val)
 {
-    if (dev->state != COURIER_CONNECTED)
-        return 0;
-    if ((dev->tx_len + 2) > TX_SIZE)
+    if ((dev->board == NULL) || ((dev->tx_len + 2) > TX_SIZE))
         return 0;
 
     dev->tx[dev->tx_len++] = tag;
@@ -259,8 +180,6 @@ courier_send_format(char_courier_t *dev)
 static void
 courier_connected(char_courier_t *dev)
 {
-    char_courier_log(dev->log, "Connected\n");
-    dev->state = COURIER_CONNECTED;
     lamps_set(dev, COURIER_LAMPS_ONLINE, 1);
     lamps_from_cable(dev);
 
@@ -269,40 +188,6 @@ courier_connected(char_courier_t *dev)
     courier_queue(dev, TAG_LINES, dev->control);
     courier_flush(dev);
     char_update_status(dev->port);
-}
-
-/* The modem can be started after the machine, or restarted under it. */
-static void
-courier_poll_connect(char_courier_t *dev)
-{
-    if (dev->tcp_port == 0) /* run here */
-        return;
-
-    if (dev->state == COURIER_DISCONNECTED) {
-        if (dev->tried && ((plat_get_ticks() - dev->last_attempt) < CHAR_RECONNECT_MS))
-            return;
-        dev->tried        = 1;
-        dev->last_attempt = plat_get_ticks();
-
-        dev->sock = plat_netsocket_create(NET_SOCKET_TCP);
-        if (!CHAR_FD_VALID(dev->sock))
-            return;
-        if (plat_netsocket_connect(dev->sock, dev->host, (unsigned short) dev->tcp_port) < 0) {
-            plat_netsocket_close(dev->sock);
-            dev->sock = (SOCKET) -1;
-            return;
-        }
-        dev->state = COURIER_CONNECTING;
-    }
-
-    if (dev->state == COURIER_CONNECTING) {
-        int ret = plat_netsocket_connected(dev->sock);
-
-        if (ret > 0)
-            courier_connected(dev);
-        else if (ret < 0)
-            courier_disconnect(dev);
-    }
 }
 
 static int16_t
@@ -345,18 +230,15 @@ courier_poll(char_courier_t *dev)
 {
     uint8_t buf[8192];
 
-    if (dev->board != NULL) {
-        const int account = courier_board_account(dev->board);
-        if (account != dev->account) {
-            lamps_set(dev, 7 << COURIER_LAMPS_ACCOUNT, 0);
-            lamps_set(dev, account << COURIER_LAMPS_ACCOUNT, 1);
-            dev->account = account;
-        }
-    }
-    courier_poll_connect(dev);
-    courier_flush(dev);
-    if (dev->state != COURIER_CONNECTED)
+    if (dev->board == NULL)
         return;
+
+    const int account = courier_board_account(dev->board);
+    if (account != dev->account) {
+        lamps_set(dev, 7 << COURIER_LAMPS_ACCOUNT, 0);
+        lamps_set(dev, account << COURIER_LAMPS_ACCOUNT, 1);
+        dev->account = account;
+    }
 
     dev->rx_len -= dev->rx_pos;
     memmove(dev->rx, &dev->rx[dev->rx_pos], dev->rx_len);
@@ -366,29 +248,10 @@ courier_poll(char_courier_t *dev)
     if ((RX_SIZE - dev->rx_len) < sizeof(buf))
         return;
 
-    int wouldblock = 0;
-    int ret;
+    const size_t len = courier_board_receive(dev->board, buf, sizeof(buf));
 
-    if (dev->board != NULL) {
-        ret        = (int) courier_board_receive(dev->board, buf, sizeof(buf));
-        wouldblock = 1;
-    } else
-        ret = plat_netsocket_receive(dev->sock, buf, sizeof(buf), &wouldblock);
-
-    if (((ret == 0) && (dev->board == NULL)) || ((ret < 0) && !wouldblock)) {
-        char_courier_log(dev->log, "Modem gone\n");
-        courier_disconnect(dev);
-        return;
-    }
-
-    for (int i = 0; i < ret; i++) {
-        if (dev->tag < 0)
-            dev->tag = buf[i];
-        else {
-            courier_record(dev, dev->tag, buf[i]);
-            dev->tag = -1;
-        }
-    }
+    for (size_t i = 0; i < len; i += 2)
+        courier_record(dev, buf[i], buf[i + 1]);
 }
 
 static size_t
@@ -410,7 +273,7 @@ char_courier_read(uint8_t *buf, size_t len, void *priv)
         dev->rx_pos += len;
         /* More may be waiting behind it. */
         dev->idle_reads = IDLE_READS;
-        lamps_set(dev, 1 << COURIER_LAMP_RD, dev->state == COURIER_CONNECTED);
+        lamps_set(dev, 1 << COURIER_LAMP_RD, 1);
     }
 
     return len;
@@ -426,7 +289,7 @@ char_courier_write(uint8_t *buf, size_t len, void *priv)
         n++;
     courier_flush(dev);
     if (n > 0)
-        lamps_set(dev, 1 << COURIER_LAMP_SD, dev->state == COURIER_CONNECTED);
+        lamps_set(dev, 1 << COURIER_LAMP_SD, 1);
 
     return n;
 }
@@ -436,9 +299,9 @@ char_courier_status(void *priv)
 {
     char_courier_t *dev = (char_courier_t *) priv;
 
-    courier_poll(dev);
-    if (dev->state != COURIER_CONNECTED)
+    if (dev->board == NULL)
         return CHAR_DISCONNECTED;
+    courier_poll(dev);
 
     if (dev->status_len > 0) {
         dev->status = dev->status_events[0];
@@ -455,16 +318,11 @@ char_courier_control(uint32_t flags, void *priv)
     char_courier_t *dev = (char_courier_t *) priv;
 
     dev->control = flags & (CHAR_COM_DTR | CHAR_COM_RTS | CHAR_COM_BREAK);
-    if (dev->state != COURIER_CONNECTED)
+    if (dev->board == NULL)
         return;
 
     lamps_from_cable(dev);
-    if (!courier_queue(dev, TAG_LINES, dev->control)) {
-        /* The modem has stopped reading; a lost edge would leave it with the
-           wrong idea of the lines, where a new connection starts afresh. */
-        courier_disconnect(dev);
-        return;
-    }
+    courier_queue(dev, TAG_LINES, dev->control);
     courier_flush(dev);
 }
 
@@ -551,35 +409,28 @@ courier_create(const device_t *info, int instance, int com_port)
     char_courier_t *dev = (char_courier_t *) calloc(1, sizeof(char_courier_t));
 
     dev->instance = instance;
-    dev->sock     = (SOCKET) -1;
-    dev->tag      = -1;
 
-    if (device_get_config_int("link")) {
-        dev->tcp_port = device_get_config_int("port");
-        snprintf(dev->host, sizeof(dev->host), "%s", device_get_config_string("host"));
-    } else {
-        const int line = device_get_config_int("line");
-        char      nvr_name[32];
+    const int line = device_get_config_int("line");
+    char      nvr_name[32];
 
-        COURIER_NVR_NAME(nvr_name, com_port);
-        const courier_line_t settings = {
-            .number   = device_get_config_string("number"),
-            .internet = (line == COURIER_LINE_OUTSIDE) ? device_get_config_string("internet_number") : NULL,
-            .direct   = device_get_config_int("direct"),
-            .others   = device_get_config_int("others"),
-            .hosts    = device_get_config_string("other_hosts"),
-            .sip_server   = (line == COURIER_LINE_SIP) ? device_get_config_string("sip_server") : NULL,
-            .sip_user     = device_get_config_string("sip_user"),
-            .sip_password = device_get_config_string("sip_password"),
-            .sip_port     = device_get_config_int("sip_port"),
-            .sip_alaw     = device_get_config_int("sip_law")
-        };
-        dev->firmware = device_get_bios_file(info, device_get_config_bios("firmware"), 0);
-        dev->board    = courier_board_open(dev->firmware, nvr_name, com_port == 0, courier_switches(),
-                                           (line != COURIER_LINE_NONE) ? &settings : NULL);
-    }
+    COURIER_NVR_NAME(nvr_name, com_port);
+    const courier_line_t settings = {
+        .number   = device_get_config_string("number"),
+        .internet = (line == COURIER_LINE_OUTSIDE) ? device_get_config_string("internet_number") : NULL,
+        .direct   = device_get_config_int("direct"),
+        .others   = device_get_config_int("others"),
+        .hosts    = device_get_config_string("other_hosts"),
+        .sip_server   = (line == COURIER_LINE_SIP) ? device_get_config_string("sip_server") : NULL,
+        .sip_user     = device_get_config_string("sip_user"),
+        .sip_password = device_get_config_string("sip_password"),
+        .sip_port     = device_get_config_int("sip_port"),
+        .sip_alaw     = device_get_config_int("sip_law")
+    };
+    dev->firmware = device_get_bios_file(info, device_get_config_bios("firmware"), 0);
+    dev->board    = courier_board_open(dev->firmware, nvr_name, com_port == 0, courier_switches(),
+                                       (line != COURIER_LINE_NONE) ? &settings : NULL);
 
-    atomic_store(&lamps_lit[instance], (dev->tcp_port != 0) ? COURIER_LAMPS_LINK : 0);
+    atomic_store(&lamps_lit[instance], 0);
     atomic_store(&lamps_fitted[instance], 1);
 
     dev->speaker = sound_source_add_stream(I_NORMAL, courier_speaker, dev);
@@ -591,13 +442,11 @@ courier_create(const device_t *info, int instance, int com_port)
 static void
 courier_start(char_courier_t *dev)
 {
-    dev->log = char_log_open(dev->port, "Courier");
-
     if (dev->board != NULL) {
         courier_connected(dev);
         timer_add(&dev->timer, courier_board_timer, dev, 0);
         timer_on_auto(&dev->timer, 1000.0);
-    } else if (dev->tcp_port == 0)
+    } else
         pclog("Courier: %s or %s is missing, or not what it should be\n", dev->firmware, COURIER_ROM_DSP);
 }
 
@@ -612,9 +461,6 @@ courier_close(void *priv)
         timer_stop(&dev->timer);
         courier_board_close(dev->board);
     }
-    if (CHAR_FD_VALID(dev->sock))
-        plat_netsocket_close(dev->sock);
-    log_close(dev->log);
     free(dev);
 }
 
@@ -652,6 +498,7 @@ char_courier_init(const device_t *info)
 
 // clang-format off
 static const device_config_t char_courier_config[] = {
+    COURIER_FIRMWARE_CONFIG,
     COURIER_CONFIG("5550101")
 };
 // clang-format on

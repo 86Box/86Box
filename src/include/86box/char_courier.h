@@ -20,9 +20,6 @@
 /* The ROM inside its signal processor. */
 #define COURIER_ROM_DSP "roms/modem/courier/tms320c5x.bin"
 
-#define COURIER_DEFAULT_HOST "127.0.0.1"
-#define COURIER_DEFAULT_PORT 3368
-
 /* The front panel, left to right. HS is left out: which output of the
    modem's board drives it is not known. */
 enum {
@@ -40,9 +37,8 @@ enum {
     COURIER_LAMP_MAX
 };
 
-/* Set while the modem is there, and for one that is run by CourierEmu. */
+/* Set while the modem is there. */
 #define COURIER_LAMPS_ONLINE 0x8000
-#define COURIER_LAMPS_LINK   0x10000
 
 /* And from this bit up, how its account with a SIP server is. */
 #define COURIER_LAMPS_ACCOUNT 20
@@ -97,18 +93,13 @@ enum {
 #define COURIER_CHECK(id, text) \
     { .name = id, .description = text, .type = CONFIG_BINARY, .default_int = 0 }
 
-/* The versions of its firmware. The list has those whose files are there. It is not the
-   first of the settings, as a device whose first is this needs its files to be had, and
-   a modem that CourierEmu runs does not. */
+/* The versions of its firmware. The list has those whose files are there. This has to be
+   the first of the settings: the modem is then only offered if there is one. */
 #define COURIER_FIRMWARE(text, id, file)                                                       \
     { .name = text, .internal_name = id, .bios_type = BIOS_NORMAL, .files_no = 2,              \
       .size = 524288, .files = { "roms/modem/courier/" file, COURIER_ROM_DSP, "" } }
 
-#define COURIER_CONFIG(own_number)                                                             \
-    { .name = "link", .description = "Run by", .type = CONFIG_SELECTION, .default_int = 0,     \
-      .selection = { { .description = "86Box", .value = 0 },                                   \
-                     { .description = "CourierEmu, over a network", .value = 1 },              \
-                     { .description = "" } } },                                                \
+#define COURIER_FIRMWARE_CONFIG                                                                \
     { .name = "firmware", .description = "Firmware", .type = CONFIG_BIOS,                      \
       .default_string = "v403",                                                                \
       .bios = { COURIER_FIRMWARE("ID_SDL 4.03 (7.4.16), V.90 and x2, 2000", "v403", "courier403.bin"),\
@@ -119,7 +110,10 @@ enum {
                 COURIER_FIRMWARE("7.2.0, x2, June 1997", "v720", "courier720.bin"),            \
                 COURIER_FIRMWARE("7.1.4, x2, February 1997", "v714", "courier714.bin"),        \
                 COURIER_FIRMWARE("6.5.4, V.34, September 1996", "v654", "courier654.bin"),     \
-                { .files_no = 0 } } },                                                         \
+                { .files_no = 0 } } }
+
+/* And what follows it. */
+#define COURIER_CONFIG(own_number)                                                             \
     { .name = "line", .description = "Telephone line", .type = CONFIG_SELECTION, .default_int = COURIER_LINE_LOCAL, \
       .selection = { { .description = "Not connected", .value = COURIER_LINE_NONE },           \
                      { .description = "Local exchange", .value = COURIER_LINE_LOCAL },         \
@@ -180,11 +174,6 @@ enum {
                      { .description = "" } } },                                                \
     { .name = "sip_port", .description = "Own UDP port (0: any)", .type = CONFIG_SPINNER,      \
       .default_int = 0, .spinner = { .min = 0, .max = 65535, .step = 1 } },                    \
-    { .name = "", .description = "CourierEmu", .type = CONFIG_GROUP },                         \
-    { .name = "host", .description = "Host", .type = CONFIG_STRING,                            \
-      .default_string = COURIER_DEFAULT_HOST },                                                \
-    { .name = "port", .description = "Port", .type = CONFIG_SPINNER,                           \
-      .default_int = COURIER_DEFAULT_PORT, .spinner = { .min = 1, .max = 32767, .step = 1 } }, \
     { .name = "", .description = "", .type = CONFIG_END }
 
 #endif /*EMU_CHAR_COURIER_H*/
