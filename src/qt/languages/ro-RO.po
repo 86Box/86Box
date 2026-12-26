@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-10-16 19:50+0000\n"
+"PO-Revision-Date: 2026-12-26 20:27+0000\n"
 "Last-Translator: MayuriNanako <gordonkoopaplays@gmail.com>\n"
 "Language-Team: Romanian <https://weblate.86box.net/projects/86box/86box/ro/>"
 "\n"
@@ -10,7 +10,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=n==1 ? 0 : (n==0 || (n%100 > 0 && n%100 < "
 "20)) ? 1 : 2;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: ro_RO\n"
 "X-Source-Language: en_US\n"
 
@@ -27,10 +27,12 @@ msgid "&Hard reset"
 msgstr "&Resetare dură"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "Resetare dură în &Configurare (ține apăsat HELP)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
 msgstr ""
+"Resetare dură ținând apăsată tasta HELP, pentru a intra în meniul de "
+"configurare"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -57,7 +59,7 @@ msgid "&Hide status bar"
 msgstr "&Ascunde bara de stare"
 
 msgid "Show US&B activity"
-msgstr ""
+msgstr "Afișează activitatea US&B"
 
 msgid "Hide &toolbar"
 msgstr "Ascunde &bara de unelte"
@@ -93,7 +95,7 @@ msgid "Force &4:3 display ratio"
 msgstr "Forțează raportul de aspect &4:3"
 
 msgid "Force &machine display ratio"
-msgstr ""
+msgstr "Forțează &raportul de afișare al mașinii"
 
 msgid "Force &%1:%2 display ratio"
 msgstr "Forțează raportul de aspect &%1:%2"
@@ -141,13 +143,13 @@ msgid "4:&3 Integer scale"
 msgstr "Scalare întreagă la &4:3"
 
 msgid "&Center"
-msgstr ""
+msgstr "&Centru"
 
 msgid "4:3 Cen&ter"
-msgstr ""
+msgstr "4:3 Cen&tru"
 
 msgid "4:3 Integer scale (&vertical)"
-msgstr ""
+msgstr "Scalare întreagă 4:3 (&verticală)"
 
 msgid "Inverted VGA monitor"
 msgstr "Monitor VGA inversat"
@@ -189,133 +191,150 @@ msgid "Change contrast for monochrome display"
 msgstr "Schimbă contrastul pentru afișajul monocrom"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "Dezactivează dublarea pixelilor și a liniilor"
 
 msgid "Video capture card:"
-msgstr ""
+msgstr "Placă de captură video:"
 
 msgid "Video input"
-msgstr ""
+msgstr "Intrare video"
 
 msgid "Source:"
-msgstr ""
+msgstr "Sursă:"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "Standard de câmp:"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "Canal RF:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
+"Canalul pe care tunerele TV recepționează intrarea video, așa cum l-ar "
+"scoate un modulator RF din regiunea standardului, atunci când nu sunt "
+"configurate posturi TV."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Raport de aspect:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
 msgstr ""
+"Cum sunt încadrate imaginile din fișiere foto, fișiere video și fluxuri în "
+"cadrul video 4:3."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Letterbox"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Întinde pe 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "Întinde pe 16:9 cu letterbox"
 
 msgid "Image file:"
-msgstr ""
+msgstr "Fișier imagine:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Fișier video:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "URL flux:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "Posturi TV:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "Posturi TV…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Mire de test"
 
 msgid "Image"
-msgstr ""
+msgstr "Imagine"
 
 msgid "Local video"
-msgstr ""
+msgstr "Video local"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Fișier YUYV brut"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japan (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 câmpuri/s)"
 
 msgid "Images"
-msgstr ""
+msgstr "Imagini"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"Posturi TV virtuale recepționate de tunerele TV emulate,\n"
+"precum cele de pe plăcile 3dfx Voodoo3 3500 TV și Bt848."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Video YUYV brut"
 
 msgid "Video files"
-msgstr ""
+msgstr "Fișiere video"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Canalul %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Cablul %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "Posturi TV"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
+"Posturile care sunt transmise către tunerele TV emulate ale acestei mașini, "
+"pe canalele standardului video setat în opțiunile de intrare video. "
+"Fișierele video și fluxurile de rețea sunt decodate cu FFmpeg. Dacă nu "
+"există posturi, intrarea video este transmisă pe canalul său RF."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (nu există în acest standard)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Fișier video"
 
 msgid "Image file"
-msgstr ""
+msgstr "Fișier imagine"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Bare de culoare sau #RRGGBB pentru o culoare simplă"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "Intrarea video setată în configurările de afișare"
 
 msgid "Select image"
-msgstr ""
+msgstr "Selectează imaginea"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Selectează fișierul video"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "Două posturi sunt pe %1. Alocă fiecărui post propriul său canal."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
 msgstr ""
+"%1 and %2 sunt pe aceeași frecvență. Alocă fiecărui post propria sa "
+"frecvență."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr ""
+"Postul pe %1 nu are nimic de transmis. Alegei-i fișierul, fluxul, sau "
+"imaginea."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
 msgstr ""
+"Mira de test de pe %1 acceptă o culoare în formatul #RRGGBB sau nimic pentru "
+"bare de culoare."
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "Postul pe %1: %2"
 
 msgid "&Media"
 msgstr "&Medii"
@@ -366,40 +385,40 @@ msgid "Sound &gain…"
 msgstr "Câș&tig sunet…"
 
 msgid "M&IDI output device"
-msgstr ""
+msgstr "Dispozitiv de ieșire M&IDI"
 
 msgid "Restart &device"
-msgstr ""
+msgstr "Repornește &dispozitivul"
 
 msgid "Send MIDI &command"
-msgstr ""
+msgstr "Trimite &comandă MIDI"
 
 msgid "&GM System On"
-msgstr ""
+msgstr "Activare sistem &GM"
 
 msgid "G&S Reset"
-msgstr ""
+msgstr "Resetare G&S"
 
 msgid "&XG System On"
-msgstr ""
+msgstr "Activare sistem &XG"
 
 msgid "&MT-32 Reset"
-msgstr ""
+msgstr "Resetare &MT-32"
 
 msgid "All &notes off"
-msgstr ""
+msgstr "Oprește toate &notele"
 
 msgid "Show MIDI &LCD"
-msgstr ""
+msgstr "Arată &LCD-ul MIDI"
 
 msgid "MIDI LCD"
-msgstr ""
+msgstr "LCD MIDI"
 
 msgid "Always on &top"
-msgstr ""
+msgstr "Mereu &deasupra"
 
 msgid "&Close"
-msgstr ""
+msgstr "În&chide"
 
 msgid "Begin trace"
 msgstr "Începe urmărirea"
@@ -447,16 +466,16 @@ msgid "E&xport to 86F…"
 msgstr "&Exportează în format 86F…"
 
 msgid "Nex&t disk"
-msgstr ""
+msgstr "Următorul &disk"
 
 msgid "Nex&t disc"
-msgstr ""
+msgstr "Următorul &disc"
 
 msgid "Pre&vious disk"
-msgstr ""
+msgstr "&Disk-ul anterior"
 
 msgid "Pre&vious disc"
-msgstr ""
+msgstr "&Disc-ul anterior"
 
 msgid "&Mute"
 msgstr "&Fără sunet"
@@ -468,10 +487,10 @@ msgid "Mount &folder…"
 msgstr "Montează &dosar…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Montează dosar (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Montează dosar (doar &UDF)…"
 
 msgid "Preferences"
 msgstr "Preferințe"
@@ -483,10 +502,10 @@ msgid "New Image"
 msgstr "Imagine nouă"
 
 msgid "Removable disk type:"
-msgstr ""
+msgstr "Tip disk amovibil:"
 
 msgid "MO type:"
-msgstr ""
+msgstr "Tip MO:"
 
 msgid "Settings"
 msgstr "Setări"
@@ -558,13 +577,13 @@ msgid "Frequency:"
 msgstr "Frecvență:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "Subtactat"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "Supratactat"
 
 msgid "Engineering Sample"
-msgstr ""
+msgstr "Eșantion de inginerie"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -573,10 +592,12 @@ msgid "FPU:"
 msgstr "FPU:"
 
 msgid "Weitek WTL 3167/4167 coprocessor"
-msgstr ""
+msgstr "Coprocesor Weitek WTL 3167/4167"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
 msgstr ""
+"Coprocesor în virgulă mobilă mapat în memorie la C0000000h pentru software "
+"386/486 compatibil."
 
 msgid "Internal"
 msgstr "Intern"
@@ -588,46 +609,46 @@ msgid "MB"
 msgstr "MB"
 
 msgid "GB"
-msgstr ""
+msgstr "GB"
 
 msgid "%1 MB"
-msgstr ""
+msgstr "%1 MB"
 
 msgid "%1 GB"
-msgstr ""
+msgstr "%1 GB"
 
 msgid "Memory:"
 msgstr "Memorie:"
 
 msgid "Synchronize with host clock"
-msgstr ""
+msgstr "Sincronizează cu ceasul gazdei"
 
 msgid "Time zone:"
-msgstr ""
+msgstr "Fus orar:"
 
 msgid "Local"
-msgstr ""
+msgstr "Local"
 
 msgid "UTC"
-msgstr ""
+msgstr "UTC"
 
 msgid "Date:"
-msgstr ""
+msgstr "Data:"
 
 msgid "Match the host"
-msgstr ""
+msgstr "Potrivește cu gazda"
 
 msgid "Offset the year by:"
-msgstr ""
+msgstr "Decalează anul cu:"
 
 msgid "(currently %1)"
-msgstr ""
+msgstr "(în prezent %1)"
 
 msgid "Always use the year:"
-msgstr ""
+msgstr "Folosește întotdeauna anul:"
 
 msgid "Do not synchronize the date"
-msgstr ""
+msgstr "Nu sincroniza data"
 
 msgid "Use the 486 interpreter for 286 and 386 processors"
 msgstr "Folosește interpretorul 486 pentru procesoarele 286 și 386"
@@ -636,13 +657,13 @@ msgid "Dynamic recompiler"
 msgstr "Recompilator dinamic"
 
 msgid "Dynamic recompiler is active"
-msgstr ""
+msgstr "Recompilatorul dinamic este activ"
 
 msgid "Dynamic recompiler is inactive"
-msgstr ""
+msgstr "Recompilatorul dinamic este inactiv"
 
 msgid "Debug registers on 486 and later processors"
-msgstr ""
+msgstr "Registre de depanare la procesoarele 486 și ulterioare"
 
 msgid "Video:"
 msgstr "Video:"
@@ -672,7 +693,7 @@ msgid "IBM PS/55 Display Adapter Graphics"
 msgstr "Grafică adaptor de afișaj IBM PS/55"
 
 msgid "PowerVR PCX1/PCX2 Graphics"
-msgstr ""
+msgstr "Grafică PowerVR PCX1/PCX2"
 
 msgid "SCSI:"
 msgstr "SCSI:"
@@ -684,13 +705,15 @@ msgid "Keyboard:"
 msgstr "Tastatură:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Repetare taste:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
 msgstr ""
+"Dacă tastele ținute apăsat se repetă așa cum le repetă tastatura emulată, "
+"după timpul emulat, sau așa cum le trimite repetarea tastelor de pe gazdă."
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "Tastatura emulată"
 
 msgid "Keyboard"
 msgstr "Tastatură"
@@ -762,7 +785,7 @@ msgid "FM synth driver:"
 msgstr "Driver de sinteză FM:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "Driver sintetizator C/MS:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (mai precis)"
@@ -771,7 +794,7 @@ msgid "YMFM (faster)"
 msgstr "YMFM (rapid)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (mai precis)"
 
 msgid "Legacy"
 msgstr ""
