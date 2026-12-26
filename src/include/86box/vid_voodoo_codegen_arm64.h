@@ -81,28 +81,25 @@
  *   x9      = aux_mem pointer      (pinned)
  *   x10-x15 = scratch (caller-saved)
  *   x16-x17 = intra-procedure scratch (IP0/IP1)
- *   x19     = logtable pointer     (callee-saved, pinned)
- *   x20     = alookup pointer      (callee-saved, pinned)
- *   x21     = aminuslookup pointer (callee-saved, pinned)
- *   x22     = neon_00_ff_w pointer  (callee-saved, pinned)
- *   x23     = i_00_ff_w pointer    (callee-saved, pinned)
- *   x24     = real_y               (callee-saved copy)
- *   x25     = bilinear_lookup ptr  (callee-saved, pinned)
- *   x26     = rgb565 table pointer  (callee-saved, pinned)
- *   x27     = STATE_x2 (loop bound, callee-saved)
- *   x28     = STATE_x  (pixel x coord, callee-saved)
- *   x29     = frame pointer        (saved/restored)
- *   x30     = link register        (saved/restored)
+ *   (x19-x28 and x30 are callee-saved, a block saves and loads only those it uses)
+ *   x19     = logtable pointer
+ *   x20     = alookup pointer
+ *   x21     = aminuslookup pointer
+ *   x22     = neon_00_ff_w pointer
+ *   x23     = i_00_ff_w pointer
+ *   x24     = real_y
+ *   x25     = bilinear_lookup ptr
+ *   x26     = rgb565 table pointer
+ *   x27     = STATE_x2 (loop bound)
+ *   x28     = STATE_x  (pixel x coord)
+ *   x29,x30 = frame pointer, link register (not touched)
  *
  * NEON (in generated code):
- *   v0-v5,v7 = scratch (caller-saved)
+ *   v0,v1,v3-v5 = scratch (caller-saved)
+ *   v2      = fogColor (packed bytes; only when fog enabled)
  *   v6      = iterated BGRA cache during color combine   (scratch, computed per-pixel)
- *   v8      = neon_01_w constant {1,1,1,1}     (callee-saved)
- *   v9      = neon_ff_w constant {0xFF,...}     (callee-saved)
- *   v10     = neon_ff_b constant {0x00FFFFFF,0,0,0} (callee-saved)
- *   v11     = hoisted fogColor (packed bytes, callee-saved; only when fog enabled)
- *   v12     = RGBA steps, state->pixel_step_rgba (callee-saved)
- *   v13     = color-before-fog copy for ACOLORBEFOREFOG (callee-saved)
+ *   v7      = TMU0's texel, then the color before fog for ACOLORBEFOREFOG
+ *   v8-v15  = not used (callee-saved)
  *   v16-v17 = scratch (caller-saved)
  *   v18     = iterated {ib,ig,ir,ia}, not in memory during the loop
  *   v19-v22 = iterated {tmu0_s,tmu0_t}, {tmu0_w,tmu1_s}, {tmu1_t,tmu1_w},
@@ -110,6 +107,9 @@
  *   v23-v26 = their steps, state->pixel_step_stw
  *   v27     = iterated z, not in memory during the loop
  *   v28     = its step
+ *   v29     = constant {1,1,1,1}
+ *   v30     = constant {0xFF,...}
+ *   v31     = RGBA steps, state->pixel_step_rgba
  * ======================================================================== */
 
 /*
@@ -682,6 +682,9 @@ arm64_codegen_check_emit_bounds(int block_pos, int emit_size)
 /* STP Qt1, Qt2, [Xn, #imm] -- SIMD store pair (128-bit NEON) */
 #define ARM64_STP_Q(t1, t2, n, imm) (0xAD000000 | ((((imm) >> 4) & 0x7F) << 15) | Rt2(t2) | Rn(n) | Rt(t1))
 
+/* ADR Xd, label */
+#define ARM64_ADR_PLACEHOLDER(d) (0x10000000 | Rd(d))
+
 /* LDP Qt1, Qt2, [Xn, #imm] -- SIMD load pair (128-bit NEON) */
 #define ARM64_LDP_Q(t1, t2, n, imm) (0xAD400000 | ((((imm) >> 4) & 0x7F) << 15) | Rt2(t2) | Rn(n) | Rt(t1))
 
@@ -967,6 +970,12 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 /* FMOV Wn, Sd */
 #define ARM64_FMOV_W_S(d, n) (0x1E260000 | Rn(n) | Rd(d))
 
+/* MOVI Vd.4H, #imm8 */
+#define ARM64_MOVI_V4H(d, imm) (0x0F008400 | (((imm) & 0xE0) << 11) | (((imm) & 0x1F) << 5) | Rd(d))
+
+/* MOVI Dd, #0x0000000000FFFFFF */
+#define ARM64_MOVI_D_RGB_MASK(d) (0x2F00E4E0 | Rd(d))
+
 /* MOVI Vd.4S, #0 */
 #define ARM64_MOVI_V4S_ZERO(d) (0x4F000400 | Rd(d))
 
@@ -1189,10 +1198,6 @@ typedef union {
     uint32_t u32[4];
     uint64_t u64[2];
 } voodoo_neon_reg_t;
-
-static voodoo_neon_reg_t neon_01_w;      /* {1,1,1,1, 0,0,0,0} */
-static voodoo_neon_reg_t neon_ff_w;      /* {0xFF,0xFF,0xFF,0xFF, 0,0,0,0} */
-static voodoo_neon_reg_t neon_ff_b;      /* {0x00FFFFFF, 0, 0, 0} in u32 -- 24-bit RGB mask for cc_invert */
 
 static voodoo_neon_reg_t alookup[257];
 static voodoo_neon_reg_t aminuslookup[256];
@@ -1612,68 +1617,56 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         return block_pos;
     }
 
-    /* Re-initialize NEON constants before every emit. These constants are
-     * read by the PROLOGUE's LDR Q instructions that load them into pinned
-     * callee-saved NEON registers (v8-v11). Because the constants are in
-     * static global storage (not in the code block), they could in theory
-     * be initialized once in voodoo_codegen_init(). They are written here
-     * for safety in case future refactoring separates init from generate. */
-    neon_01_w.u32[0]      = 0x00010001;
-    neon_01_w.u32[1]      = 0x00010001;
-    neon_01_w.u32[2]      = 0;
-    neon_01_w.u32[3]      = 0;
-    neon_ff_w.u32[0]      = 0x00ff00ff;
-    neon_ff_w.u32[1]      = 0x00ff00ff;
-    neon_ff_w.u32[2]      = 0;
-    neon_ff_w.u32[3]      = 0;
-    neon_ff_b.u32[0]      = 0x00ffffff;
-    neon_ff_b.u32[1]      = 0;
-    neon_ff_b.u32[2]      = 0;
-    neon_ff_b.u32[3]      = 0;
+    /* The tables this block looks into, with their registers. A block is called for
+     * every few pixels, so it saves and loads only what it needs. */
+    int      saved_regs[12];
+    int      saved_count = 0;
+    int      const_regs[12];
+    uint64_t const_values[12];
+    int      const_count = 0;
+    int      const_adr_pos;
+    int      frame_size;
+
+#define USE_SAVED_REG(reg) saved_regs[saved_count++] = (reg)
+#define USE_CONST(reg, value)                                      \
+    do {                                                           \
+        USE_SAVED_REG(reg);                                        \
+        const_regs[const_count]     = (reg);                       \
+        const_values[const_count++] = (uint64_t) (uintptr_t) (value); \
+    } while (0)
+
+    USE_SAVED_REG(27);
+    USE_SAVED_REG(28);
+    if (params->fbzColorPath & FBZCP_TEXTURE_ENABLED) {
+        USE_CONST(19, logtable);
+        USE_CONST(25, bilinear_lookup);
+        if ((params->textureMode[0] | params->textureMode[1]) & TEXTUREMODE_TRILINEAR) {
+            USE_CONST(22, neon_00_ff_w);
+            USE_CONST(23, i_00_ff_w);
+        }
+    }
+    if (voodoo_codegen_blend_used(params) || (params->fogMode & FOG_ENABLE))
+        USE_CONST(20, alookup);
+    if (voodoo_codegen_blend_used(params)) {
+        USE_CONST(21, aminuslookup);
+        USE_CONST(26, rgb565);
+    }
+    USE_SAVED_REG(24);
+    /* An even number: any other register the caller wants back */
+    if (saved_count & 1)
+        USE_SAVED_REG(30);
+    frame_size = saved_count * 8;
 
     /* ================================================================
      * Prologue: save callee-saved registers
      * ================================================================
      *
-     * Stack layout (offsets from new SP after pre-decrement):
-     *   [SP, #0]:   x29 (FP), x30 (LR)
-     *   [SP, #16]:  x19, x20
-     *   [SP, #32]:  x21, x22
-     *   [SP, #48]:  x23, x24
-     *   [SP, #64]:  x25, x26
-     *   [SP, #80]:  x27, x28
-     *   [SP, #96]:  d8, d9    (NEON callee-saved, lower 64 bits)
-     *   [SP, #112]: d10, d11
-     *   [SP, #128]: d12, d13
-     *   [SP, #144]: d14, d15
-     *   [SP, #160]: (padding to 176 bytes for 16-byte alignment)
-     * Total: 176 bytes (16-byte aligned)
+     * The block calls nothing, so x29 and x30 stay as they are. v8-v15 are
+     * not used.
      */
-
-    /* STP x29, x30, [SP, #-176]! */
-    addlong(ARM64_STP_PRE_X(29, 30, 31, -176));
-    /* STP x19, x20, [SP, #16] */
-    addlong(ARM64_STP_OFF_X(19, 20, 31, 16));
-    /* STP x21, x22, [SP, #32] */
-    addlong(ARM64_STP_OFF_X(21, 22, 31, 32));
-    /* STP x23, x24, [SP, #48] */
-    addlong(ARM64_STP_OFF_X(23, 24, 31, 48));
-    /* STP x25, x26, [SP, #64] */
-    addlong(ARM64_STP_OFF_X(25, 26, 31, 64));
-    /* STP x27, x28, [SP, #80] */
-    addlong(ARM64_STP_OFF_X(27, 28, 31, 80));
-    /* STP d8, d9, [SP, #96] */
-    addlong(ARM64_STP_D(8, 9, 31, 96));
-    /* STP d10, d11, [SP, #112] */
-    addlong(ARM64_STP_D(10, 11, 31, 112));
-    /* STP d12, d13, [SP, #128] */
-    addlong(ARM64_STP_D(12, 13, 31, 128));
-    /* STP d14, d15, [SP, #144] -- hoisted TMU delta registers */
-    addlong(ARM64_STP_D(14, 15, 31, 144));
-
-    /* Set up frame pointer (optional but helps with debugging) */
-    /* MOV x29, SP */
-    addlong(ARM64_MOV_REG_X(29, 31));
+    addlong(ARM64_STP_PRE_X(saved_regs[0], saved_regs[1], 31, -frame_size));
+    for (int c = 2; c < saved_count; c += 2)
+        addlong(ARM64_STP_OFF_X(saved_regs[c], saved_regs[c + 1], 31, c * 8));
 
     /* ================================================================
      * Load arguments into pinned registers
@@ -1688,98 +1681,26 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     addlong(ARM64_MOV_REG_X(24, 3));
 
     /* ================================================================
-     * Load pointer constants into callee-saved GPRs
+     * Load the table addresses
      * ================================================================
      *
-     * These are static addresses known at codegen time.
-     * Use MOVZ + MOVK sequence to load 64-bit pointers.
+     * They are static addresses known at codegen time and lie behind the code.
      */
-    {
-        /* Helper macro is #undef'd after use to avoid polluting the namespace.
-         * See the #undef immediately after the pointer loads below. */
-/* Skip zero halfwords -- MOVZ targets the first non-zero halfword
- * (which zeros everything else), then MOVK only for remaining non-zero
- * halfwords. On macOS ARM64, hw=3 is always 0 for user pointers, saving
- * 1+ MOVK per load. Typical macOS pointer saves 1-2 instructions. */
-#define EMIT_MOV_IMM64(d, ptr)                                                   \
-    do {                                                                          \
-        uint64_t _v = (uint64_t) (uintptr_t) (ptr);                              \
-        uint16_t _hw0 = (_v) & 0xFFFF;                                           \
-        uint16_t _hw1 = ((_v) >> 16) & 0xFFFF;                                   \
-        uint16_t _hw2 = ((_v) >> 32) & 0xFFFF;                                   \
-        uint16_t _hw3 = ((_v) >> 48) & 0xFFFF;                                   \
-        int _first = (_hw0) ? 0 : (_hw1) ? 1 : (_hw2) ? 2 : 3;                  \
-        uint16_t _first_val = (_first == 0) ? _hw0                               \
-                            : (_first == 1) ? _hw1                               \
-                            : (_first == 2) ? _hw2                               \
-                            : _hw3;                                               \
-        addlong(ARM64_MOVZ_X_HW((d), _first_val, _first));                       \
-        if (_first < 1 && _hw1)                                                  \
-            addlong(ARM64_MOVK_X((d), _hw1, 1));                                 \
-        if (_first < 2 && _hw2)                                                  \
-            addlong(ARM64_MOVK_X((d), _hw2, 2));                                 \
-        if (_first < 3 && _hw3)                                                  \
-            addlong(ARM64_MOVK_X((d), _hw3, 3));                                 \
-    } while (0)
-
-        EMIT_MOV_IMM64(19, &logtable);
-        EMIT_MOV_IMM64(20, &alookup);
-        EMIT_MOV_IMM64(21, &aminuslookup);
-        EMIT_MOV_IMM64(22, &neon_00_ff_w);
-        EMIT_MOV_IMM64(23, &i_00_ff_w);
-        EMIT_MOV_IMM64(25, &bilinear_lookup);
-        EMIT_MOV_IMM64(26, &rgb565);
-
-#undef EMIT_MOV_IMM64
+    const_adr_pos = block_pos;
+    if (const_count) {
+        addlong(ARM64_ADR_PLACEHOLDER(16));
+        for (int c = 0; c + 1 < const_count; c += 2)
+            addlong(ARM64_LDP_OFF_X(const_regs[c], const_regs[c + 1], 16, c * 8));
+        if (const_count & 1)
+            addlong(ARM64_LDR_X(const_regs[const_count - 1], 16, (const_count - 1) * 8));
     }
 
     /* load loop bound STATE_x2 into callee-saved w27 */
     addlong(ARM64_LDR_W(27, 0, STATE_x2));
 
-    /* ================================================================
-     * Load NEON constants into callee-saved V registers
-     * ================================================================
-     *
-     * v8 = neon_01_w  {1,1,1,1}
-     * v9 = neon_ff_w  {0xFF,0xFF,0xFF,0xFF}
-     * v10 = neon_ff_b {0x00FFFFFF,0,0,0}
-     * v11 = fogColor (hoisted below, only when fog enabled)
-     *
-     * Load via a temporary register pointing to each constant.
-     */
-    {
-        uint64_t addr;
-
-/* Same zero-halfword skip as EMIT_MOV_IMM64 for pointer into x16. */
-#define EMIT_LOAD_NEON_CONST(vreg, constaddr)                                        \
-    do {                                                                             \
-        addr = (uint64_t) (uintptr_t) (constaddr);                                  \
-        uint16_t _h0 = addr & 0xFFFF;                                               \
-        uint16_t _h1 = (addr >> 16) & 0xFFFF;                                       \
-        uint16_t _h2 = (addr >> 32) & 0xFFFF;                                       \
-        uint16_t _h3 = (addr >> 48) & 0xFFFF;                                       \
-        int _f = (_h0) ? 0 : (_h1) ? 1 : (_h2) ? 2 : 3;                            \
-        uint16_t _fv = (_f == 0) ? _h0 : (_f == 1) ? _h1                            \
-                      : (_f == 2) ? _h2 : _h3;                                      \
-        addlong(ARM64_MOVZ_X_HW(16, _fv, _f));                                      \
-        if (_f < 1 && _h1)                                                           \
-            addlong(ARM64_MOVK_X(16, _h1, 1));                                      \
-        if (_f < 2 && _h2)                                                           \
-            addlong(ARM64_MOVK_X(16, _h2, 2));                                      \
-        if (_f < 3 && _h3)                                                           \
-            addlong(ARM64_MOVK_X(16, _h3, 3));                                      \
-        addlong(ARM64_LDR_Q((vreg), 16, 0));                                        \
-    } while (0)
-
-        EMIT_LOAD_NEON_CONST(8, &neon_01_w);
-        EMIT_LOAD_NEON_CONST(9, &neon_ff_w);
-        EMIT_LOAD_NEON_CONST(10, &neon_ff_b);
-        /* v11 = fogColor, loaded below when fog is enabled */
-
-#undef EMIT_LOAD_NEON_CONST
-
-        (void) addr;
-    }
+    /* v29 = {1,1,1,1}, v30 = {0xFF,0xFF,0xFF,0xFF} */
+    addlong(ARM64_MOVI_V4H(29, 1));
+    addlong(ARM64_MOVI_V4H(30, 0xff));
 
     /* ================================================================
      * Load the iterators and their steps
@@ -1790,7 +1711,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      */
     addlong(ARM64_ADD_IMM_X(16, 0, STATE_ib));
     addlong(ARM64_LD1_V4S(18, 16));
-    addlong(ARM64_LDR_Q(12, 0, STATE_step_rgba));
+    addlong(ARM64_LDR_Q(31, 0, STATE_step_rgba));
     addlong(ARM64_LDR_S(27, 0, STATE_z));
     addlong(ARM64_LDR_S(28, 0, STATE_step_z));
     addlong(ARM64_LDP_Q(19, 20, 0, STATE_tmu0_s));
@@ -1798,12 +1719,12 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     addlong(ARM64_LDP_Q(23, 24, 0, STATE_step_stw));
     addlong(ARM64_LDP_Q(25, 26, 0, STATE_step_stw + 32));
 
-    /* v11 = fogColor (packed bytes, triangle-invariant).
-     * FOG_CONSTANT uses v11 as packed 8B.
+    /* v2 = fogColor (packed bytes, triangle-invariant).
+     * FOG_CONSTANT uses v2 as packed 8B.
      * Non-constant fog uses UXTL to widen to 8H per-pixel. */
     if (params->fogMode & FOG_ENABLE) {
         addlong(ARM64_LDR_W(16, 1, PARAMS_fogColor));
-        addlong(ARM64_FMOV_S_W(11, 16));
+        addlong(ARM64_FMOV_S_W(2, 16));
     }
 
     /* ================================================================
@@ -2303,10 +2224,10 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                     addlong(ARM64_EOR_V(0, 0, 16));
                 } else if (!tc_reverse_blend_1) {
                     /* XOR with 0xFF (invert) */
-                    addlong(ARM64_EOR_V(0, 0, 9));  /* v9 = neon_ff_w */
+                    addlong(ARM64_EOR_V(0, 0, 30));
                 }
-                /* ADD v0, v0, v8  (v8 = neon_01_w = {1,1,1,1}) */
-                addlong(ARM64_ADD_V4H(0, 0, 8));
+                /* ADD v0, v0, v29  (v29 = {1,1,1,1}) */
+                addlong(ARM64_ADD_V4H(0, 0, 29));
 
                 /* Multiply: v3 * v0 -> signed 16x16->32->shift->narrow
                  * ARM64: SMULL v16.4S, v3.4H, v0.4H
@@ -2506,10 +2427,10 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                 addlong(ARM64_LDR_Q_REG(16, 22, 5));
                 addlong(ARM64_EOR_V(4, 4, 16));
             } else if (!tc_reverse_blend) {
-                addlong(ARM64_EOR_V(4, 4, 9));
+                addlong(ARM64_EOR_V(4, 4, 30));
             }
-            /* ADD v4.4H, v4.4H, v8.4H */
-            addlong(ARM64_ADD_V4H(4, 4, 8));
+            /* ADD v4.4H, v4.4H, v29.4H */
+            addlong(ARM64_ADD_V4H(4, 4, 29));
 
             /* Extract TMU0 alpha from v7 into w13 for reuse.
              * v7 holds raw TMU0 packed BGRA; alpha is byte 3 (bits [31:24]).
@@ -2537,7 +2458,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
 
             /* tc_invert_output */
             if (tc_invert_output) {
-                addlong(ARM64_EOR_V(1, 1, 9));  /* XOR with 0xFF */
+                addlong(ARM64_EOR_V(1, 1, 30));  /* XOR with 0xFF */
             }
 
             /* Narrow v0, v3, v1 from 8H to 8B in-place for alpha processing */
@@ -3074,9 +2995,9 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
 
         /* Apply reverse blend to factor */
         if (!cc_reverse_blend) {
-            addlong(ARM64_EOR_V(3, 3, 9));     /* XOR with 0xFF (v9 = neon_ff_w) */
+            addlong(ARM64_EOR_V(3, 3, 30));     /* XOR with 0xFF */
         }
-        addlong(ARM64_ADD_V4H(3, 3, 8));       /* factor += 1 (v8 = neon_01_w) */
+        addlong(ARM64_ADD_V4H(3, 3, 29));       /* factor += 1 */
 
         /* Signed multiply: v0 * v3 -> 32-bit -> >>8 -> saturating narrow
          * SMULL v17.4S, v0.4H, v3.4H
@@ -3096,9 +3017,10 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     /* Pack to unsigned bytes (with saturation): SQXTUN v0.8B, v0.8H */
     addlong(ARM64_SQXTUN_8B_8H(0, 0));
 
-    /* cc_invert_output: XOR with 0x00FFFFFF mask (v10 = neon_ff_b) */
+    /* cc_invert_output: XOR with 0x00FFFFFF */
     if (cc_invert_output) {
-        addlong(ARM64_EOR_V(0, 0, 10));
+        addlong(ARM64_MOVI_D_RGB_MASK(16));
+        addlong(ARM64_EOR_V(0, 0, 16));
     }
 
     /* ================================================================
@@ -3106,9 +3028,9 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *   v0 = final combined color (packed BGRA in low 32 bits)
      *   w12 = final combined alpha (if alphaMode enabled)
      *
-     * Save to v13 (callee-saved) for fog stage.
+     * Save to v7 for fog stage.
      * ================================================================ */
-    addlong(ARM64_MOV_V(13, 0));
+    addlong(ARM64_MOV_V(7, 0));
 
     /* ====================================================================
      * FOG
@@ -3133,10 +3055,10 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *
      * At this point:
      *   v0  = final combined color (packed BGRA bytes in low 32 bits)
-     *   v13 = color-before-fog copy (for ACOLORBEFOREFOG dest blend)
+     *   v7  = color-before-fog copy (for ACOLORBEFOREFOG dest blend)
      *   w12 = final combined alpha (EDX in x86-64)
      *
-     * Fog modifies v0. The copy in v13 preserves pre-fog color.
+     * Fog modifies v0. The copy in v7 preserves pre-fog color.
      *
      * After fog:
      *   v0 = fogged color (packed BGRA bytes)
@@ -3145,17 +3067,17 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     if (params->fogMode & FOG_ENABLE) {
         if (params->fogMode & FOG_CONSTANT) {
             /* FOG_CONSTANT: simply add fogColor to color (saturating)
-             * v11 = fogColor (packed bytes from prologue) */
-            addlong(ARM64_UQADD_V8B(0, 0, 11));
+             * v2 = fogColor (packed bytes from prologue) */
+            addlong(ARM64_UQADD_V8B(0, 0, 2));
         } else {
             /* Non-constant fog: unpack color to 16-bit lanes for math */
             /* UXTL v0.8H, v0.8B -- unpack bytes to halfwords */
             addlong(ARM64_UXTL_8H_8B(0, 0));
 
             if (!(params->fogMode & FOG_ADD)) {
-                /* v11 = fogColor (packed bytes from prologue)
+                /* v2 = fogColor (packed bytes from prologue)
                  * Widen to 16-bit halfwords for fog math */
-                addlong(ARM64_UXTL_8H_8B(3, 11));
+                addlong(ARM64_UXTL_8H_8B(3, 2));
             } else {
                 /* FOG_ADD: fogColor = 0 */
                 addlong(ARM64_MOVI_V2D_ZERO(3));
@@ -3242,9 +3164,9 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
              * The +16 on the LDR advances one entry, loading alookup[fog_a + 1]
              * (matches the x86-64 +16 byte offset into the next alookup entry). */
             addlong(ARM64_ADD_REG_X_LSL(5, 20, 4, 3));  /* x5 = x20 + fog_a * 16 */
-            addlong(ARM64_LDR_D(5, 5, 16));             /* v5 = alookup[fog_a + 1].low64 */
+            addlong(ARM64_LDR_D(16, 5, 16));             /* v16 = alookup[fog_a + 1].low64 */
 
-            addlong(ARM64_MUL_V4H(3, 3, 5));   /* v3 *= alookup[fog_a + 1] */
+            addlong(ARM64_MUL_V4H(3, 3, 16));   /* v3 *= alookup[fog_a + 1] */
             addlong(ARM64_SSHR_V4H(3, 3, 7));  /* v3 >>= 7 (arithmetic) */
 
             if (params->fogMode & FOG_MULT) {
@@ -3420,11 +3342,11 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             case AFUNC_ASRC_ALPHA:
                 /* v4 = dst * alookup[src_alpha] >> 8 */
                 addlong(ARM64_ADD_REG_X_LSL(7, 20, 12, 3));  /* x7 = alookup + src_alpha*2*8 */
-                addlong(ARM64_LDR_D(5, 7, 0));               /* v5 = alookup[src_alpha] */
-                addlong(ARM64_MUL_V4H(4, 4, 5));
-                /* Round: add v8 (alookup[1] pinned), add (result>>8), shift >>8 */
+                addlong(ARM64_LDR_D(16, 7, 0));               /* v16 = alookup[src_alpha] */
+                addlong(ARM64_MUL_V4H(4, 4, 16));
+                /* Round: add v29, add (result>>8), shift >>8 */
                 addlong(ARM64_USHR_V4H(17, 4, 8));
-                addlong(ARM64_ADD_V4H(4, 4, 8));
+                addlong(ARM64_ADD_V4H(4, 4, 29));
                 addlong(ARM64_ADD_V4H(4, 4, 17));
                 addlong(ARM64_USHR_V4H(4, 4, 8));
                 break;
@@ -3432,7 +3354,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                 /* v4 = dst * src_color >> 8 */
                 addlong(ARM64_MUL_V4H(4, 4, 0));
                 addlong(ARM64_USHR_V4H(17, 4, 8));
-                addlong(ARM64_ADD_V4H(4, 4, 8));
+                addlong(ARM64_ADD_V4H(4, 4, 29));
                 addlong(ARM64_ADD_V4H(4, 4, 17));
                 addlong(ARM64_USHR_V4H(4, 4, 8));
                 break;
@@ -3442,7 +3364,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                 addlong(ARM64_LDR_D(16, 7, 0));
                 addlong(ARM64_MUL_V4H(4, 4, 16));
                 addlong(ARM64_USHR_V4H(17, 4, 8));
-                addlong(ARM64_ADD_V4H(4, 4, 8));
+                addlong(ARM64_ADD_V4H(4, 4, 29));
                 addlong(ARM64_ADD_V4H(4, 4, 17));
                 addlong(ARM64_USHR_V4H(4, 4, 8));
                 break;
@@ -3455,17 +3377,17 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                 addlong(ARM64_LDR_D(16, 7, 0));
                 addlong(ARM64_MUL_V4H(4, 4, 16));
                 addlong(ARM64_USHR_V4H(17, 4, 8));
-                addlong(ARM64_ADD_V4H(4, 4, 8));
+                addlong(ARM64_ADD_V4H(4, 4, 29));
                 addlong(ARM64_ADD_V4H(4, 4, 17));
                 addlong(ARM64_USHR_V4H(4, 4, 8));
                 break;
             case AFUNC_AOM_COLOR:
                 /* v4 = dst * (0xFF - src_color) >> 8 */
-                addlong(ARM64_MOV_V(16, 9));         /* v16 = 0xFF */
+                addlong(ARM64_MOV_V(16, 30));         /* v16 = 0xFF */
                 addlong(ARM64_SUB_V4H(16, 16, 0));   /* v16 = 0xFF - src */
                 addlong(ARM64_MUL_V4H(4, 4, 16));
                 addlong(ARM64_USHR_V4H(17, 4, 8));
-                addlong(ARM64_ADD_V4H(4, 4, 8));
+                addlong(ARM64_ADD_V4H(4, 4, 29));
                 addlong(ARM64_ADD_V4H(4, 4, 17));
                 addlong(ARM64_USHR_V4H(4, 4, 8));
                 break;
@@ -3475,17 +3397,17 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                 addlong(ARM64_LDR_D(16, 7, 0));
                 addlong(ARM64_MUL_V4H(4, 4, 16));
                 addlong(ARM64_USHR_V4H(17, 4, 8));
-                addlong(ARM64_ADD_V4H(4, 4, 8));
+                addlong(ARM64_ADD_V4H(4, 4, 29));
                 addlong(ARM64_ADD_V4H(4, 4, 17));
                 addlong(ARM64_USHR_V4H(4, 4, 8));
                 break;
             case AFUNC_ACOLORBEFOREFOG:
-                /* v4 = dst * color-before-fog (v13) >> 8 */
-                /* Unpack v13 to 4x16 in v16 */
-                addlong(ARM64_UXTL_8H_8B(16, 13));
+                /* v4 = dst * color-before-fog (v7) >> 8 */
+                /* Unpack v7 to 4x16 in v16 */
+                addlong(ARM64_UXTL_8H_8B(16, 7));
                 addlong(ARM64_MUL_V4H(4, 4, 16));
                 addlong(ARM64_USHR_V4H(17, 4, 8));
-                addlong(ARM64_ADD_V4H(4, 4, 8));
+                addlong(ARM64_ADD_V4H(4, 4, 29));
                 addlong(ARM64_ADD_V4H(4, 4, 17));
                 addlong(ARM64_USHR_V4H(4, 4, 8));
                 break;
@@ -3502,7 +3424,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                 addlong(ARM64_LDR_D(16, 7, 0));
                 addlong(ARM64_MUL_V4H(0, 0, 16));
                 addlong(ARM64_USHR_V4H(17, 0, 8));
-                addlong(ARM64_ADD_V4H(0, 0, 8));
+                addlong(ARM64_ADD_V4H(0, 0, 29));
                 addlong(ARM64_ADD_V4H(0, 0, 17));
                 addlong(ARM64_USHR_V4H(0, 0, 8));
                 break;
@@ -3510,7 +3432,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                 /* v0 = src * dst_color (v6) >> 8 */
                 addlong(ARM64_MUL_V4H(0, 0, 6));
                 addlong(ARM64_USHR_V4H(17, 0, 8));
-                addlong(ARM64_ADD_V4H(0, 0, 8));
+                addlong(ARM64_ADD_V4H(0, 0, 29));
                 addlong(ARM64_ADD_V4H(0, 0, 17));
                 addlong(ARM64_USHR_V4H(0, 0, 8));
                 break;
@@ -3520,7 +3442,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                 addlong(ARM64_LDR_D(16, 7, 0));
                 addlong(ARM64_MUL_V4H(0, 0, 16));
                 addlong(ARM64_USHR_V4H(17, 0, 8));
-                addlong(ARM64_ADD_V4H(0, 0, 8));
+                addlong(ARM64_ADD_V4H(0, 0, 29));
                 addlong(ARM64_ADD_V4H(0, 0, 17));
                 addlong(ARM64_USHR_V4H(0, 0, 8));
                 break;
@@ -3533,17 +3455,17 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                 addlong(ARM64_LDR_D(16, 7, 0));
                 addlong(ARM64_MUL_V4H(0, 0, 16));
                 addlong(ARM64_USHR_V4H(17, 0, 8));
-                addlong(ARM64_ADD_V4H(0, 0, 8));
+                addlong(ARM64_ADD_V4H(0, 0, 29));
                 addlong(ARM64_ADD_V4H(0, 0, 17));
                 addlong(ARM64_USHR_V4H(0, 0, 8));
                 break;
             case AFUNC_AOM_COLOR:
                 /* v0 = src * (0xFF - dst_color) >> 8 */
-                addlong(ARM64_MOV_V(16, 9));          /* v16 = 0xFF */
+                addlong(ARM64_MOV_V(16, 30));          /* v16 = 0xFF */
                 addlong(ARM64_SUB_V4H(16, 16, 6));    /* v16 = 0xFF - dst */
                 addlong(ARM64_MUL_V4H(0, 0, 16));
                 addlong(ARM64_USHR_V4H(17, 0, 8));
-                addlong(ARM64_ADD_V4H(0, 0, 8));
+                addlong(ARM64_ADD_V4H(0, 0, 29));
                 addlong(ARM64_ADD_V4H(0, 0, 17));
                 addlong(ARM64_USHR_V4H(0, 0, 8));
                 break;
@@ -3553,7 +3475,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                 addlong(ARM64_LDR_D(16, 7, 0));
                 addlong(ARM64_MUL_V4H(0, 0, 16));
                 addlong(ARM64_USHR_V4H(17, 0, 8));
-                addlong(ARM64_ADD_V4H(0, 0, 8));
+                addlong(ARM64_ADD_V4H(0, 0, 29));
                 addlong(ARM64_ADD_V4H(0, 0, 17));
                 addlong(ARM64_USHR_V4H(0, 0, 8));
                 break;
@@ -3570,7 +3492,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                 addlong(ARM64_LDR_D(16, 7, 0));
                 addlong(ARM64_MUL_V4H(0, 0, 16));
                 addlong(ARM64_USHR_V4H(17, 0, 8));
-                addlong(ARM64_ADD_V4H(0, 0, 8));
+                addlong(ARM64_ADD_V4H(0, 0, 29));
                 addlong(ARM64_ADD_V4H(0, 0, 17));
                 addlong(ARM64_USHR_V4H(0, 0, 8));
                 break;
@@ -3882,7 +3804,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     /* All of them, and the counters, are vectors in the order of
      * pixel_step_rgba and pixel_step_stw, which hold the steps for the
      * drawing direction. */
-    addlong(ARM64_ADD_V4S(18, 18, 12));
+    addlong(ARM64_ADD_V4S(18, 18, 31));
     addlong(ARM64_ADD_V2S(27, 27, 28));
     addlong(ARM64_ADD_V2D(19, 19, 23));
     addlong(ARM64_ADD_V2D(20, 20, 24));
@@ -3918,32 +3840,29 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * Epilogue: restore callee-saved registers and return
      * ================================================================ */
 
-    /* LDP d14, d15, [SP, #144] */
-    addlong(ARM64_LDP_D(14, 15, 31, 144));
-    /* LDP d12, d13, [SP, #128] */
-    addlong(ARM64_LDP_D(12, 13, 31, 128));
-    /* LDP d10, d11, [SP, #112] */
-    addlong(ARM64_LDP_D(10, 11, 31, 112));
-    /* LDP d8, d9, [SP, #96] */
-    addlong(ARM64_LDP_D(8, 9, 31, 96));
-    /* LDP x27, x28, [SP, #80] */
-    addlong(ARM64_LDP_OFF_X(27, 28, 31, 80));
-    /* LDP x25, x26, [SP, #64] */
-    addlong(ARM64_LDP_OFF_X(25, 26, 31, 64));
-    /* LDP x23, x24, [SP, #48] */
-    addlong(ARM64_LDP_OFF_X(23, 24, 31, 48));
-    /* LDP x21, x22, [SP, #32] */
-    addlong(ARM64_LDP_OFF_X(21, 22, 31, 32));
-    /* LDP x19, x20, [SP, #16] */
-    addlong(ARM64_LDP_OFF_X(19, 20, 31, 16));
-    /* LDP x29, x30, [SP], #176 */
-    addlong(ARM64_LDP_POST_X(29, 30, 31, 176));
+    for (int c = saved_count - 2; c > 0; c -= 2)
+        addlong(ARM64_LDP_OFF_X(saved_regs[c], saved_regs[c + 1], 31, c * 8));
+    addlong(ARM64_LDP_POST_X(saved_regs[0], saved_regs[1], 31, frame_size));
 
     /* RET */
     addlong(ARM64_RET);
 
     for (int tmu = 0; tmu < 2; tmu++)
         block_pos = codegen_texture_edge(code_block, state, block_pos, tmu, &edge[tmu]);
+
+    /* The values loaded at the start, aligned to 8 bytes */
+    if (const_count) {
+        if (block_pos & 7)
+            addlong(ARM64_NOP);
+        arm64_codegen_check_patch_pos(const_adr_pos);
+        *(uint32_t *) &code_block[const_adr_pos] |= OFFSET20((block_pos - const_adr_pos));
+        for (int c = 0; c < const_count; c++) {
+            addlong((uint32_t) const_values[c]);
+            addlong((uint32_t) (const_values[c] >> 32));
+        }
+    }
+#undef USE_CONST
+#undef USE_SAVED_REG
 
     return block_pos;
 }
