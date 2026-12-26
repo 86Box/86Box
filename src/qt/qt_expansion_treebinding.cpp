@@ -34,7 +34,10 @@ extern "C" {
 }
 
 #include "qt_settings.hpp"
+#include "qt_settings_completer.hpp"
 #include "qt_settingsexpansion.hpp"
+#include "qt_settingspcmcia.hpp"
+#include "qt_settingsports.hpp"
 
 using Expansion::TreeCategory;
 using namespace Expansion::Tree;
@@ -315,6 +318,21 @@ ExpansionTreeBinding::selected(int row)
     updateButtons();
 }
 
+/* A network card that is not in a slot of a board, or a modem: Routing > Network has it.
+   The port that it is on does not count. */
+bool
+ExpansionTreeBinding::onNetwork(const Other &other) const
+{
+    if (!qstrcmp(other.target, "NIC"))
+        return true;
+    if (!qstrcmp(other.target, "Pcmcia")) {
+        const auto *pcmcia = page->window()->findChild<SettingsPcmcia *>();
+        return pcmcia && other.index > 0 && !pcmcia->netCardName(other.index - 1).isEmpty(); // 0 is the controller.
+    }
+    const auto *ports = page->window()->findChild<SettingsPorts *>();
+    return other.onPort && other.plug == PlugCom && ports && ports->modemPorts().contains(other.port);
+}
+
 /* What can be done with a node. The menu of a slot is the board view's. */
 void
 ExpansionTreeBinding::showMenu(int board, int row, const QPoint &pos)
@@ -324,7 +342,7 @@ ExpansionTreeBinding::showMenu(int board, int row, const QPoint &pos)
     const bool heading = tree->currentCategoryId() != TreeCategory::Uncategorized;
     const bool drives  = addOpens.contains(node);
     QMenu      menu;
-    QAction   *adds = nullptr, *changes = nullptr, *edits = nullptr, *removes = nullptr, *pages = nullptr;
+    QAction   *adds = nullptr, *changes = nullptr, *edits = nullptr, *removes = nullptr, *pages = nullptr, *routes = nullptr;
     /* The menu of the Add button is here too, where it has one. */
     const auto addMenu = [&](const QString &name) {
         if (auto *offered = add ? add->menu() : nullptr) {
@@ -367,6 +385,8 @@ ExpansionTreeBinding::showMenu(int board, int row, const QPoint &pos)
         /* Change on a port in use opens the page already. */
         if (other.plug == PlugKeyboard || (drives && other.plug))
             pages = menu.addAction(tr("Settings page…"));
+        if (onNetwork(other))
+            routes = menu.addAction(icon("routing"), SettingsExpansion::tr("Routing…"));
         if (canRemove(board, row))
             removes = menu.addAction(tr("&Remove"));
     }
@@ -381,6 +401,8 @@ ExpansionTreeBinding::showMenu(int board, int row, const QPoint &pos)
         tree->activate(board, row);
     else if (chosen == pages)
         openPage(other);
+    else if (chosen == routes)
+        Settings::settings->openRouting(Expansion::cardStyle(Expansion::CardKind::Network).routingTab);
     else if (chosen == edits)
         editDrive(other);
     else if (chosen == removes)

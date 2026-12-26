@@ -2259,6 +2259,7 @@ void SettingsExpansion::selectRow(int row)
         const int targetPage=preview->blocks[row-preview->blockStart()].page;
         if (targetPage==Settings::PAGE_DISPLAY) routingTab=0;
         else if (targetPage==Settings::PAGE_SOUND) routingTab=1;
+        else if (targetPage==Settings::PAGE_NETWORK) routingTab=3;
     }
     routing->setVisible(routingTab>=0);
     routing->setProperty("routingTab",routingTab);

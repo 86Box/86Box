@@ -409,6 +409,7 @@ ExpansionTreeBinding::addPort(QVector<TreeEntry> &entries, const TreeEntry &port
         entry        = device;
         entry.parent = index;
         add(entry);
+        others.last().onPort = true;
     }
     return index;
 }

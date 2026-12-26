@@ -150,12 +150,14 @@ private:
         QString     name  = { };     // and its name.
         QString     list  = { };     // The list that holds the device in it.
         bool        onUsb = false;   // The device is on the USB.
+        bool        onPort = false;  // The device in a port, not the port.
     };
     QVector<Other> others;
     /* The ports that take an input device, with their icons. */
     QVector<QPair<Other, const char *>> inputPorts;
     void           open(const Other &other);
     void           openPage(const Other &other);
+    bool           onNetwork(const Other &other) const;
     /* What fits a place or port: one list, for the menu and the dialog. */
     struct Choice;
     QVector<Choice> driveChoices(int bus, int unit) const;

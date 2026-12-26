@@ -91,7 +91,7 @@ cardStyle(CardKind kind)
         case CardKind::Midi:
             return { QT_TRANSLATE_NOOP("SettingsExpansion", "MIDI"), TreeCategory::Sound, "midi", sound, 2 };
         case CardKind::Network:
-            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Network"), TreeCategory::Network, "network", QColor(27, 128, 104) };
+            return { QT_TRANSLATE_NOOP("SettingsExpansion", "Network"), TreeCategory::Network, "network", QColor(27, 128, 104), 3 };
         case CardKind::HardDisk:
             return { QT_TRANSLATE_NOOP("SettingsExpansion", "Disk controllers"), TreeCategory::Storage, "storage_controllers", other };
         case CardKind::Scsi:

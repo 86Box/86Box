@@ -22,6 +22,7 @@
 - PLIP takes SLiRP only, as `network_attach()` forces it. Another mode in the configuration is shown as SLiRP.
 - A modem is always on SLiRP, so its cable is fixed. Calls to an address or an entry of the phone book do not go through it.
 - A cable is taken off or moved by pulling on its end or on the cable, with Delete once it is clicked, or from the context menu. The other tabs work the same way. An input with several cables starts a new one, unless one of them is selected.
+- **Routing…** in the context menu of a network card or a modem in the device tree opens this tab, as it opens the tabs of video and sound cards.
 - A double-click opens the page of a card, or the settings of a modem. "TFTP boot" marks a card whose SLiRP has a TFTP folder or a boot file.
 
 ## Phone book

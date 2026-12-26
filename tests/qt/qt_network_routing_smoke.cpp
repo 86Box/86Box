@@ -17,6 +17,8 @@
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTimer>
+#include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QContextMenuEvent>
 
 #include <cstdio>
@@ -235,8 +237,66 @@ struct Smoke {
     int        type(int card) { return combo(QString("comboBoxNet%1").arg(card))->currentData().toInt(); }
     QString    intf(int card) { return combo(QString("comboBoxIntf%1").arg(card))->currentText(); }
 
+    /* Routing… in the menu of a node of the device tree. */
+    bool routes(QTreeWidget *tree, QTreeWidgetItem *item, bool choose)
+    {
+        bool   found = false;
+        QTimer chooser;
+        QObject::connect(&chooser, &QTimer::timeout, [&] {
+            auto *popup = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            if (!popup)
+                return;
+            chooser.stop();
+            for (auto *action : popup->actions())
+                if (action->text() == QStringLiteral("Routing…")) {
+                    found = true;
+                    if (choose) {
+                        popup->setActiveAction(action);
+                        QKeyEvent key(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                        QApplication::sendEvent(popup, &key);
+                        return;
+                    }
+                }
+            popup->close();
+        });
+        tree->setCurrentItem(item);
+        tree->scrollToItem(item);
+        settle();
+        chooser.start(10);
+        emit tree->customContextMenuRequested(tree->visualItemRect(item).center());
+        settle();
+        return found;
+    }
+
+    void fromTree()
+    {
+        auto *tree = dialog->findChild<QTreeWidget *>("expansionTree");
+        if (!tree)
+            fail("no device tree");
+        const auto node = [&](const QString &text) {
+            QTreeWidgetItem *last = nullptr; // The device, below its port.
+            for (QTreeWidgetItemIterator it(tree); *it; ++it)
+                if ((*it)->text(0).contains(text) || (*it)->text(1).contains(text))
+                    last = *it;
+            if (!last)
+                fail("not in the tree: " + text);
+            return last;
+        };
+        for (const QString name : { "RTL8029AS", "Parallel Line Internet Protocol", "Hayes", "TE100-PC16" }) {
+            check(routes(tree, node(name), true), name + ": Routing… in the device tree");
+            auto *tabs = dialog->findChild<QTabWidget *>("routingTypes");
+            check(tabs && tabs->isVisible() && tabs->tabText(tabs->currentIndex()) == "Network", name + ": it opens the Network tab");
+            tabs->setCurrentIndex(0);
+            tabs->window()->close();
+            settle();
+        }
+        for (const QString name : { "COM1", "COM2", "LPT1", "Socket B", "PC Card bridge" })
+            check(!routes(tree, node(name), false), name + ": no Routing…, as it is no network card or modem");
+    }
+
     void run()
     {
+        fromTree();
         open();
         auto       *status = page->findChild<QLabel *>("routingActionStatus");
         const auto  names  = qEnvironmentVariable("SMOKE_INTERFACES").split('\n');
