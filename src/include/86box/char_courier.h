@@ -136,6 +136,10 @@ enum {
                      { .description = "" } } },                                                \
     { .name = "number", .description = "Own telephone number", .type = CONFIG_STRING,          \
       .default_string = own_number },                                                          \
+    { .name = "caller_id", .description = "Caller ID", .type = CONFIG_SELECTION, .default_int = 0, \
+      .selection = { { .description = "American", .value = 0 },                                \
+                     { .description = "Russian (for firmware 4.03)", .value = 1 },             \
+                     { .description = "" } } },                                                \
     { .name = "", .description = "Option switches", .type = CONFIG_GROUP },                    \
     COURIER_CHECK("sw_dtr", "Ignore DTR"),                                                     \
     COURIER_CHECK("sw_noanswer", "Do not answer calls"),                                       \
@@ -143,7 +147,10 @@ enum {
     COURIER_CHECK("sw_numeric", "Result codes as numbers"),                                    \
     COURIER_CHECK("sw_quiet", "No result codes"),                                              \
     COURIER_CHECK("sw_quietanswer", "No result codes when answering"),                         \
+    COURIER_CHECK("sw_escape", "+++ does not hang up"),                                        \
     COURIER_CHECK("sw_factory", "Start with factory settings"),                                \
+    COURIER_CHECK("sw_dumb", "Ignore AT commands"),                                            \
+    COURIER_CHECK("sw_carrier", "Always show a carrier"),                                      \
     { .name = "", .description = "Other 86Box machines", .type = CONFIG_GROUP },               \
     { .name = "others", .description = "Calls to and from", .type = CONFIG_SELECTION, .default_int = 0, \
       .selection = { { .description = "None", .value = 0 },                                    \

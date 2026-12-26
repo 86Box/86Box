@@ -236,7 +236,8 @@ private:
         // is what the self test listens for. Off hook the line takes most of
         // it; the 20 dB is CourierEmu's assumption, not a measurement.
         core_.set_hybrid_return(off_hook ? 26 : 256, 0);
-        const uint16_t word = uint16_t(off_hook ? in : int16_t(0));
+        // On hook the line is still heard, which is how Caller ID arrives.
+        const uint16_t word = uint16_t(in);
         core_.queue_line_rx(&word, 1);
     }
     static void push(std::deque<int16_t> &q, int16_t v) {

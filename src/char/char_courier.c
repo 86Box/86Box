@@ -389,9 +389,14 @@ courier_switches(void)
         { "sw_noecho",      0x008 },
         { "sw_numeric",     0x002 },
         { "sw_quietanswer", 0x010 },
-        { "sw_factory",     0x080 }
+        { "sw_escape",      0x020 },
+        { "sw_factory",     0x080 },
+        { "sw_carrier",     0x200 }
     };
     unsigned mask = device_get_config_int("sw_quiet") ? 0x000 : 0x001;
+
+    if (!device_get_config_int("sw_dumb"))
+        mask |= 0x040;
 
     for (size_t i = 0; i < (sizeof(switches) / sizeof(switches[0])); i++)
         if (device_get_config_int(switches[i].name))
@@ -417,6 +422,7 @@ courier_create(const device_t *info, int instance, int com_port)
         .internet = (line == COURIER_LINE_OUTSIDE) ? device_get_config_string("internet_number") : NULL,
         .direct   = device_get_config_int("direct"),
         .others   = device_get_config_int("others"),
+        .russian  = device_get_config_int("caller_id"),
         .hosts    = device_get_config_string("other_hosts"),
         .sip_server   = (line == COURIER_LINE_SIP) ? device_get_config_string("sip_server") : NULL,
         .sip_user     = device_get_config_string("sip_user"),

@@ -33,9 +33,10 @@ typedef struct courier_modem courier_t;
 #define COURIER_DSP_ROM_SIZE  0x4000u
 #define COURIER_SETTINGS_SIZE 512u
 
-/* The four-bit board strap. */
+/* The four-bit board strap. The firmware calls 7 and 11 external too, but
+ * USRobotics' updates are only for 2, 9, 12 and 13. */
 #define COURIER_BOARD_INTERNAL 2
-#define COURIER_BOARD_EXTERNAL 7
+#define COURIER_BOARD_EXTERNAL 13
 
 /* Signals from the computer. */
 #define COURIER_DTR 0x01
@@ -75,9 +76,12 @@ void       courier_reset(courier_t *modem);
 #define COURIER_SWITCH_NO_AUTO_ANSWER 0x04 /* ATS0=0, whatever is stored */
 #define COURIER_SWITCH_NO_ECHO        0x08 /* ATE0 */
 #define COURIER_SWITCH_QUIET_ANSWER   0x10 /* ATQ2 */
+#define COURIER_SWITCH_ESCAPE         0x20 /* ATS14=0: +++ does not hang up */
+#define COURIER_SWITCH_COMMANDS       0x40 /* obeys AT commands; takes none when open */
 #define COURIER_SWITCH_DTR_OVERRIDE   0x100 /* AT&D0 */
 #define COURIER_SWITCH_FACTORY        0x80 /* start from AT&F0, not what is stored */
-#define COURIER_SWITCHES_DEFAULT      COURIER_SWITCH_RESULT_CODES
+#define COURIER_SWITCH_CARRIER_OVERRIDE 0x200 /* AT&C0 */
+#define COURIER_SWITCHES_DEFAULT      (COURIER_SWITCH_RESULT_CODES | COURIER_SWITCH_COMMANDS)
 void courier_set_switches(courier_t *modem, unsigned switches);
 
 /* Let this much of the modem's time pass. */
@@ -112,6 +116,12 @@ unsigned courier_lamps(const courier_t *modem);
 
 /* The settings EEPROM as it is now; the host decides when to save it. */
 const uint8_t *courier_settings(const courier_t *modem);
+
+/* The flash as it is now, of the size given to courier_new(). The modem rewrites
+ * it when it is sent new firmware. `changes`, if not NULL, gets a number that
+ * goes up when it does. Save it only when that has been still for a few seconds:
+ * until then the firmware is not all there. */
+const uint8_t *courier_rom(const courier_t *modem, uint64_t *changes);
 
 /* Reading and changing a settings image without running the modem. `name` is an
  * AT command that AT&W saves: B F L M X &A &B &G &H &I &K &L &M &N &P &R &S &T
