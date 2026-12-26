@@ -1,53 +1,31 @@
 <RCC>
     <qresource prefix="/settings">
         <file>qt/icons/bdrom.ico</file>
-        <file>qt/icons/bdrom_unmute.ico</file>
-        <file>qt/icons/bdrom_image.ico</file>
-        <file>qt/icons/bdrom_folder.ico</file>
-        <file>qt/icons/bdrom_host.ico</file>
+        <file>qt/icons/bdrom_small.ico</file>
         <file>qt/icons/cartridge.ico</file>
-        <file>qt/icons/cartridge_image.ico</file>
-        <file>qt/icons/cassette_image.ico</file>
+        <file>qt/icons/cartridge_small.ico</file>
+        <file>qt/icons/cassette_small.ico</file>
         <file>qt/icons/cassette.ico</file>
         <file>qt/icons/cdr.ico</file>
-        <file>qt/icons/cdr_unmute.ico</file>
-        <file>qt/icons/cdr_image.ico</file>
-        <file>qt/icons/cdr_folder.ico</file>
-        <file>qt/icons/cdr_host.ico</file>
+        <file>qt/icons/cdr_small.ico</file>
+        <file>qt/icons/cf_card.ico</file>
+        <file>qt/icons/cf_card_small.ico</file>
         <file>qt/icons/cdrom.ico</file>
         <file>qt/icons/cdrom_disabled.ico</file>
         <file>qt/icons/cdrom_mute.ico</file>
-        <file>qt/icons/cdrom_unmute.ico</file>
-        <file>qt/icons/cdrom_image.ico</file>
-        <file>qt/icons/cdrom_folder.ico</file>
-        <file>qt/icons/cdrom_host.ico</file>
+        <file>qt/icons/cdrom_small.ico</file>
         <file>qt/icons/cdrw.ico</file>
-        <file>qt/icons/cdrw_unmute.ico</file>
-        <file>qt/icons/cdrw_image.ico</file>
-        <file>qt/icons/cdrw_folder.ico</file>
-        <file>qt/icons/cdrw_host.ico</file>
+        <file>qt/icons/cdrw_small.ico</file>
         <file>qt/icons/display.ico</file>
         <file>qt/icons/dvdrom.ico</file>
-        <file>qt/icons/dvdrom_unmute.ico</file>
-        <file>qt/icons/dvdrom_image.ico</file>
-        <file>qt/icons/dvdrom_folder.ico</file>
-        <file>qt/icons/dvdrom_host.ico</file>
+        <file>qt/icons/dvdrom_small.ico</file>
         <file>qt/icons/dvdram.ico</file>
-        <file>qt/icons/dvdram_unmute.ico</file>
-        <file>qt/icons/dvdram_image.ico</file>
-        <file>qt/icons/dvdram_folder.ico</file>
-        <file>qt/icons/dvdram_host.ico</file>
+        <file>qt/icons/dvdram_small.ico</file>
         <file>qt/icons/fast_forward.ico</file>
         <file>qt/icons/floppy_35.ico</file>
-        <file>qt/icons/floppy_35_image.ico</file>
-        <file>qt/icons/floppy_35_folder.ico</file>
-        <file>qt/icons/floppy_35_host.ico</file>
-        <file>qt/icons/floppy_35_playlist.ico</file>
+        <file>qt/icons/floppy_35_small.ico</file>
         <file>qt/icons/floppy_525.ico</file>
-        <file>qt/icons/floppy_525_image.ico</file>
-        <file>qt/icons/floppy_525_folder.ico</file>
-        <file>qt/icons/floppy_525_host.ico</file>
-        <file>qt/icons/floppy_525_playlist.ico</file>
+        <file>qt/icons/floppy_525_small.ico</file>
         <file>qt/icons/floppy_and_cdrom_drives.ico</file>
         <file>qt/icons/floppy_disabled.ico</file>
         <file>qt/icons/floppy_tab.ico</file>
@@ -57,10 +35,7 @@
         <file>qt/icons/general_other_peripherals.ico</file>
         <file>qt/icons/hard_disk.ico</file>
         <file>qt/icons/hd_dvdrom.ico</file>
-        <file>qt/icons/hd_dvdrom_unmute.ico</file>
-        <file>qt/icons/hd_dvdrom_image.ico</file>
-        <file>qt/icons/hd_dvdrom_folder.ico</file>
-        <file>qt/icons/hd_dvdrom_host.ico</file>
+        <file>qt/icons/hd_dvdrom_small.ico</file>
         <file>qt/icons/input_devices.ico</file>
         <file>qt/icons/isa_memory.ico</file>
         <file>qt/icons/isa_rom.ico</file>
@@ -70,43 +45,44 @@
         <file>qt/icons/machine.ico</file>
         <file>qt/icons/machine_tab.ico</file>
         <file>qt/icons/md.ico</file>
-        <file>qt/icons/md_image.ico</file>
-        <file>qt/icons/md_folder.ico</file>
+        <file>qt/icons/md_small.ico</file>
         <file>qt/icons/md_disabled.ico</file>
         <file>qt/icons/midi.ico</file>
         <file>qt/icons/mo.ico</file>
-        <file>qt/icons/mo_image.ico</file>
-        <file>qt/icons/mo_folder.ico</file>
+        <file>qt/icons/mo_small.ico</file>
         <file>qt/icons/mo_disabled.ico</file>
         <file>qt/icons/monitor.ico</file>
         <file>qt/icons/network.ico</file>
         <file>qt/icons/other_peripherals.ico</file>
         <file>qt/icons/pcmcia.ico</file>
+        <file>qt/icons/pcmcia_controller.ico</file>
+        <file>qt/icons/pcmcia_socket.ico</file>
         <file>qt/icons/other_removable_devices.ico</file>
         <file>qt/icons/parallel_ports.ico</file>
+        <file>qt/icons/overlay_folder.ico</file>
+        <file>qt/icons/overlay_image.ico</file>
+        <file>qt/icons/overlay_playlist.ico</file>
+        <file>qt/icons/overlay_unmute.ico</file>
         <file>qt/icons/pd.ico</file>
-        <file>qt/icons/pd_unmute.ico</file>
-        <file>qt/icons/pd_image.ico</file>
-        <file>qt/icons/pd_folder.ico</file>
-        <file>qt/icons/pd_host.ico</file>
+        <file>qt/icons/pd_small.ico</file>
         <file>qt/icons/performance.ico</file>
         <file>qt/icons/ports.ico</file>
         <file>qt/icons/processor.ico</file>
         <file>qt/icons/scsi_controllers.ico</file>
         <file>qt/icons/serial_ports.ico</file>
         <file>qt/icons/rdisk.ico</file>
-        <file>qt/icons/rdisk_image.ico</file>
-        <file>qt/icons/rdisk_folder.ico</file>
+        <file>qt/icons/rdisk_small.ico</file>
         <file>qt/icons/rdisk_disabled.ico</file>
         <file>qt/icons/rdisk_tab.ico</file>
         <file>qt/icons/tape.ico</file>
-        <file>qt/icons/tape_image.ico</file>
+        <file>qt/icons/tape_small.ico</file>
         <file>qt/icons/tape_disabled.ico</file>
         <file>qt/icons/record.ico</file>
         <file>qt/icons/rewind.ico</file>
         <file>qt/icons/sound.ico</file>
         <file>qt/icons/storage_controllers.ico</file>
         <file>qt/icons/usb_flash.ico</file>
+        <file>qt/icons/usb_flash_small.ico</file>
         <file>qt/icons/usb_gamepad.ico</file>
         <file alias="qt/icons/usb_gamepad_2.ico">qt/icons/usb_gamepad.ico</file>
         <file>qt/icons/usb_hub_4port.ico</file>
@@ -116,9 +92,9 @@
         <file>qt/icons/usb_port.ico</file>
         <file>qt/icons/usb_speaker.ico</file>
         <file>qt/icons/usb_tablet.ico</file>
+        <file>qt/icons/video_input.ico</file>
         <file>qt/icons/zip.ico</file>
-        <file>qt/icons/zip_image.ico</file>
-        <file>qt/icons/zip_folder.ico</file>
+        <file>qt/icons/zip_small.ico</file>
         <file>qt/icons/active.ico</file>
         <file>qt/icons/browse.ico</file>
         <file>qt/icons/eject.ico</file>
@@ -140,10 +116,9 @@
         <file>qt/icons/scroll_lock_off.ico</file>
         <file>qt/icons/scroll_lock_on.ico</file>
         <file>qt/icons/jaz.ico</file>
-        <file>qt/icons/jaz_image.ico</file>
-        <file>qt/icons/jaz_folder.ico</file>
+        <file>qt/icons/jaz_small.ico</file>
         <file>qt/icons/syquest.ico</file>
-        <file>qt/icons/syquest_image.ico</file>
+        <file>qt/icons/syquest_small.ico</file>
     </qresource>
     <qresource prefix="/menuicons">
         <file>qt/icons/acpi_shutdown.ico</file>

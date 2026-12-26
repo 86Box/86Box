@@ -601,9 +601,10 @@ main(int argc, char *argv[])
         QTimer::singleShot(0, [] {
             const auto vmm_main_window = new VMManagerMainWindow();
             vmm_main_window->show();
-            QApplication::processEvents(); // let the window paint before loading the list
-            // Load cached list and start background discovery after the window is visible
-            vmm_main_window->startBackgroundDiscovery();
+            /* Load the cached list and start background discovery from the event
+               loop, once the window is visible. Processing events here, while the
+               application is still starting, leaves it not responding on macOS. */
+            QTimer::singleShot(0, vmm_main_window, &VMManagerMainWindow::startBackgroundDiscovery);
         });
         QApplication::exec();
         return 0;

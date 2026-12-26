@@ -512,9 +512,12 @@ test_capability_resolver(void)
     stub_cfg_mx2 = 0;
     assert(!video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 9, 0 }));
 
-    /* ViRGE: the legacy zero setting uses the direct port. */
+    /* ViRGE: the legacy zero setting uses the direct port, and S3 Live needs no MX2. */
     const device_t virge = { .flags = DEVICE_PCI | DEVICE_VIDEO_IN, .config = s3_digitizer_config };
     stub_cfg_mx2_vpx = SCENIC_MX2_DIGITIZER_NONE;
+    assert(video_input_device_is_capable(&virge, 1));
+    stub_cfg_mx2_vpx = S3_VIDEO_INPUT_SAA7110_TUNER;
+    stub_cfg_mx2     = 0;
     assert(video_input_device_is_capable(&virge, 1));
     stub_cfg_mx2_vpx = SCENIC_MX2_DIGITIZER_SAA7110;
     assert(!video_input_device_is_capable(&virge, 1));
@@ -678,6 +681,39 @@ test_rf_channels(void)
     assert(video_input_rf_channel_for(VIDEO_INPUT_PAL_G, 44) == 44);
     assert(video_input_rf_channel_for(VIDEO_INPUT_NTSC_M, 44) == 44);
     assert(video_input_rf_channel_for(VIDEO_INPUT_NTSC_M, 70) == 3);
+
+    /* PAL-D/K selects the China mainland DS plan; legacy PAL-D keeps OIRT. */
+    assert(video_input_rf_channel_count(VIDEO_INPUT_PAL_DK) == 68);
+    assert(video_input_rf_default_channel(VIDEO_INPUT_PAL_DK) == 1);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_DK, 0) == 0);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_DK, 69) == 0);
+    assert(video_input_rf_channel_for(VIDEO_INPUT_PAL_DK, 69) == 1);
+    for (int n = 1; n <= 68; ++n) {
+        uint32_t picture;
+        if (n <= 3)
+            picture = 49750000u + 8000000u * (uint32_t) (n - 1);
+        else if (n <= 5)
+            picture = 77250000u + 8000000u * (uint32_t) (n - 4);
+        else if (n <= 12)
+            picture = 168250000u + 8000000u * (uint32_t) (n - 6);
+        else if (n <= 24)
+            picture = 471250000u + 8000000u * (uint32_t) (n - 13);
+        else
+            picture = 607250000u + 8000000u * (uint32_t) (n - 25);
+        char name[16], expected[16];
+        assert(video_input_rf_channel_at(VIDEO_INPUT_PAL_DK, n - 1) == n);
+        assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_DK, n) == picture);
+        assert(video_input_rf_channel_name(VIDEO_INPUT_PAL_DK, n, name, sizeof(name)) == VIDEO_INPUT_RF_NAME_PREFIXED);
+        snprintf(expected, sizeof(expected), "DS-%d", n);
+        assert(strcmp(name, expected) == 0);
+    }
+    {
+        char name[16];
+        assert(video_input_rf_default_channel(VIDEO_INPUT_PAL_D) == 1);
+        assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_D, 3) == 77250000u);
+        assert(video_input_rf_channel_name(VIDEO_INPUT_PAL_D, 3, name, sizeof(name)) == VIDEO_INPUT_RF_NAME_PREFIXED);
+        assert(strcmp(name, "R3") == 0);
+    }
 
     video_input_mode       = VIDEO_INPUT_PATTERN;
     video_input_standard   = VIDEO_INPUT_PAL_G;

@@ -78,6 +78,40 @@ static const char *const pc98_86_rom_adpcm[] = {
 #define PC98_86_FIFO_MASK  0x7fffu
 #define PC98_86_COUNT_MASK 0xffffu
 
+/*
+ * The A466h attenuator, by four-bit step, in units of
+ * PC98_OPN_GAIN_UNITY. It is the mean of two boards' line-out
+ * measurements, in dB against step 0:
+ *   0.000 -0.913 -2.064 -3.500 -5.280 -7.376 -9.721 -12.317
+ *   -15.235 -18.309 -21.450 -24.691 -28.075 -36.407 -63.942 -88.653
+ * The boards differ by up to 0.3 dB through step 8 and 2.7 dB at
+ * step E. Select 101 (the PCM) and select 000 (the whole OPNA output: FM,
+ * SSG, rhythm and ADPCM-B) follow the same law. Bit 4 is ignored, and the
+ * other selects change nothing on this board. (MiSTer_PC9821
+ * docs/probes, PCMVOL, PCMVOL2, PCMVOL3 and ADPCMB2.)
+ */
+static const int32_t pc98_86_atten_gain[16] = {
+    32768, 29499, 25837, 21900, 17842, 14017, 10700, 7936,
+    5672,  3981,  2773,  1909,  1293,  496,   21,    1
+};
+
+/*
+ * The board's analog summing, against the FM: a TL-0 sine against SSG
+ * channel A at level 15 is -8.79 dB (RMS against RMS), and the PCM's
+ * full-scale sine at step 0 is +15.31 dB (amplitudes). In 86Box's default
+ * YM2608 mix these are -12.53 and +18.09 dB, so the SSG is raised by
+ * 3.74 dB and the PCM lowered by 2.78 dB. The rhythm (-5.76 against
+ * -5.88 dB) and ADPCM-B (+5.92 against +5.76 dB) are summed inside the
+ * chip and already agree. (MiSTer_PC9821 docs/probes, SNDTEST-balance,
+ * PCMVOL3 and ADPCMB2.)
+ */
+#define PC98_86_SSG_GAIN 50402
+#define PC98_86_PCM_GAIN 23798
+
+/* A466h selects, bits 7-5. */
+#define PC98_86_SEL_OPNA 0u
+#define PC98_86_SEL_PCM  5u
+
 /* PCM control register, A468h. */
 #define PC98_86_CTL_RATE 0x07u
 #define PC98_86_CTL_RST  0x08u /* FIFO reset            */
@@ -115,7 +149,7 @@ typedef struct pc98_86_t {
     int      pcm_line; /* the FIFO interrupt output, until acknowledged */
 
     uint8_t id_mask;
-    uint8_t vol[8];
+    uint8_t atten[8]; /* A466h attenuation step per select */
 
     /* PCM engine */
     pc_timer_t dac_timer;
@@ -215,9 +249,9 @@ pc98_86_pcm_update(pc98_86_t *dev, uint32_t position)
     /* Preserve the DAC output over time. The mixer runs once per output
      * buffer, whereas the FIFO can advance hundreds of times within it.
      * Flush before changing the DACs, attenuation or mute state. */
-    const int     volume = (dev->pcm_mute & 1u) ? 0 : dev->vol[5];
-    const int32_t left   = (dev->dac_l * volume) / 15;
-    const int32_t right  = (dev->dac_r * volume) / 15;
+    const int32_t gain  = (dev->pcm_mute & 1u) ? 0 : pc98_86_atten_gain[dev->atten[PC98_86_SEL_PCM]];
+    const int32_t left  = (int32_t) (((int64_t) dev->dac_l * gain * PC98_86_PCM_GAIN) / ((int64_t) PC98_OPN_GAIN_UNITY * PC98_OPN_GAIN_UNITY));
+    const int32_t right = (int32_t) (((int64_t) dev->dac_r * gain * PC98_86_PCM_GAIN) / ((int64_t) PC98_OPN_GAIN_UNITY * PC98_OPN_GAIN_UNITY));
     for (; dev->pcm_buffer_pos < position; dev->pcm_buffer_pos++) {
         dev->pcm_buffer[dev->pcm_buffer_pos * 2]     = left;
         dev->pcm_buffer[dev->pcm_buffer_pos * 2 + 1] = right;
@@ -483,12 +517,23 @@ pc98_86_joystick_alias_out(uint16_t port, uint8_t val, void *priv)
     }
 }
 
+static int
+pc98_86_opna_enabled(const pc98_86_t *dev)
+{
+    /* A460h bit 1 cuts the OPNA's ports off. With its built-in sound on, the
+     * Xe10's firmware sets it by writing 73h to A460h, and a real one then
+     * reads FFh from the board's ports; that the bit is the cause is inferred.
+     * The chip runs on: FM and SSG play at the same level on a real Xe10 with
+     * the bit set. The timers and the interrupt are assumed to do the same. */
+    return dev->enabled && !(dev->id_mask & 2u);
+}
+
 static uint8_t
 pc98_86_opna_in(uint16_t port, void *priv)
 {
     pc98_86_t     *dev   = (pc98_86_t *) priv;
     uint8_t        val   = 0xFF;
-    if (!dev->enabled)
+    if (!pc98_86_opna_enabled(dev))
         return 0xffu;
     const uint32_t index = (uint32_t) ((port - dev->base) >> 1);
     if (port & 1u)
@@ -517,7 +562,7 @@ pc98_86_opna_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_86_t     *dev   = (pc98_86_t *) priv;
     const uint32_t index = (uint32_t) ((port - dev->base) >> 1);
-    if (!dev->enabled)
+    if (!pc98_86_opna_enabled(dev))
         return;
     if (port & 1u)
         return;
@@ -595,20 +640,15 @@ pc98_86_pcm_out(uint16_t port, uint8_t val, void *priv)
         case 0xa460u:
             if ((dev->id_mask ^ val) & 1u)
                 pc98_opn_set_extended(dev->opn, val & 1u);
-            if ((dev->id_mask ^ val) & 2u)
-                pc98_opn_set_output_enabled(dev->opn, !(val & 2u));
             dev->id_mask = (uint8_t) (val & 3u);
             break;
 
         case 0xa466u:
-            /* The PCM output is mixer line 5; its four-bit level is active
-             * low. Keep the other line latches for their shared register
-             * behavior, but only line 5 affects this board's PCM DAC. */
+            /* Bits 7-5 select a line, bits 3-0 its attenuation step. */
             pc98_86_pcm_update(dev, (uint32_t) SOUND_CLOCK(dev->clock_pcm, sound_pos_global));
-            if ((val & 0xe0u) == 0xa0u)
-                dev->vol[5] = (uint8_t) ((~val) & 0x0fu);
-            else
-                dev->vol[(val >> 5) & 7u] = (uint8_t) (val & 0x0fu);
+            dev->atten[(val >> 5) & 7u] = (uint8_t) (val & 0x0fu);
+            if (((val >> 5) & 7u) == PC98_86_SEL_OPNA)
+                pc98_opn_set_output_gain(dev->opn, pc98_86_atten_gain[val & 0x0fu]);
             break;
 
         case 0xa468u:
@@ -787,7 +827,8 @@ pc98_86_reset(void *priv)
     dev->joy_alias_dir      = 0u;
     dev->joy_alias_select   = 0u;
     dev->fm_irq = dev->pcm_irq = dev->pcm_line = 0;
-    memset(dev->vol, 0x0f, sizeof(dev->vol));
+    memset(dev->atten, 0, sizeof(dev->atten));
+    pc98_opn_set_output_gain(dev->opn, PC98_OPN_GAIN_UNITY);
 
     pc98_86_update_irq(dev);
     pc98_86_set_rate(dev, 0u);
@@ -844,6 +885,7 @@ pc98_86_init(const device_t *info)
     dev->src_fm = sound_source_add_stream(I_NORMAL, pc98_86_get_buffer, dev);
     sound_source_set_label(dev->src_fm, "FM");
     pc98_opn_set_clock(dev->opn, sound_source_get_pos_ptr(dev->src_fm));
+    pc98_opn_set_ssg_gain(dev->opn, PC98_86_SSG_GAIN);
     dev->src_pcm = sound_source_add_stream(I_NORMAL, pc98_86_get_pcm_buffer, dev);
     sound_source_set_label(dev->src_pcm, "PCM");
     dev->clock_pcm = sound_source_get_pos_ptr(dev->src_pcm);

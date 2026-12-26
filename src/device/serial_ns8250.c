@@ -1329,6 +1329,12 @@ serial_standalone_init(void)
 {
     const device_t *uart = serial_board_get_uart(serial_board_type);
 
+    if ((serial_board_get_device(serial_board_type) == &robotron_ask_device) &&
+        device_is_valid(&robotron_ask_device, machine)) {
+        device_add(&robotron_ask_device);
+        return;
+    }
+
     if ((uart == NULL) || !device_is_valid(serial_board_get_device(serial_board_type), machine))
         return;
 

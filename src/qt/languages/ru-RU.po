@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 04:47+0000\n"
-"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
+"PO-Revision-Date: 2026-12-25 15:24+0000\n"
+"Last-Translator: lcpmd <141961472+lcpmd@users.noreply.github.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -9,7 +9,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: ru_RU\n"
 "X-Source-Language: en_US\n"
 
@@ -478,10 +478,10 @@ msgid "Mount &folder…"
 msgstr "Смонтировать &папку…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Смонтировать папку (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Смонтировать папку (только &UDF)…"
 
 msgid "Preferences"
 msgstr "Параметры"
@@ -793,40 +793,40 @@ msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files
 msgstr ""
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "Частота (МГц)"
 
 msgid "Program"
-msgstr ""
+msgstr "Программа"
 
 msgid "Stereo"
-msgstr ""
+msgstr "Стерео"
 
 msgid "Stereo Sound Module"
 msgstr ""
 
 msgid "&Add"
-msgstr ""
+msgstr "&Добавить"
 
 msgid "Audio file"
-msgstr ""
+msgstr "Аудиофайл"
 
 msgid "Audio and video files"
 msgstr ""
 
 msgid "Network stream"
-msgstr ""
+msgstr "Видеопоток из сети"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "Аудио из видеовхода"
 
 msgid "Test tone"
 msgstr ""
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "Аудио или видеофайл"
 
 msgid "Stream URL (http://, https://, rtp://…)"
-msgstr ""
+msgstr "URL потока (http://, https://, rtp://…)"
 
 msgid "Audio of the video input set in the display settings"
 msgstr ""
@@ -858,8 +858,20 @@ msgstr "DMA ECP встроенного LPT:"
 msgid "Floppy disk controller:"
 msgstr "Контроллер гибких дисков:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "Контроллер CD-ROM:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Интерфейс Mitsumi"
@@ -947,7 +959,7 @@ msgid "Add &existing…"
 msgstr "&Выбрать…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "&Добавить…"
 
 msgid "&Remove"
 msgstr "&Удалить"
@@ -970,17 +982,26 @@ msgstr "встроенный"
 msgid "Onboard %1"
 msgstr ""
 
-msgid "Onboard controller"
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
 msgstr ""
 
-msgid "No controller"
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
 msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
+
+msgid "Onboard controller"
+msgstr "Встроенный контроллер"
+
+msgid "No controller"
+msgstr "Нет контроллера"
 
 msgid "Size"
 msgstr "Размер"
 
 msgid "%1: no free channels"
-msgstr ""
+msgstr "%1: нет свободных каналов"
 
 msgid "%1: channels %2 in use"
 msgstr ""
@@ -1002,6 +1023,21 @@ msgstr "Головки:"
 
 msgid "Cylinders:"
 msgstr "Цилиндры:"
+
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
 
 msgid "Size (MB):"
 msgstr "Размер (МБ):"
@@ -1072,11 +1108,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Магнитооптические дисководы"
 
+msgid "MO:"
+msgstr "Дисководы MO:"
+
 msgid "MD DATA drives"
 msgstr "MD DATA дисководы"
 
-msgid "MO:"
-msgstr "Дисководы MO:"
+msgid "MD DATA:"
+msgstr "Дисководы MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Дисководы съёмных дисков"
@@ -1243,6 +1282,18 @@ msgstr "Сеть"
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr ""
 
+msgid "Subnet:"
+msgstr "Подсеть:"
+
+msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
+msgstr ""
+
+msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
+msgstr ""
+
+msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
+msgstr ""
+
 msgid "Ports (COM & LPT)"
 msgstr "Порты (COM и LPT)"
 
@@ -1257,6 +1308,18 @@ msgstr "Последовательные порты"
 
 msgid "Serial ports:"
 msgstr "Последовательные порты:"
+
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1313,22 +1376,22 @@ msgid "Other peripherals"
 msgstr "Другая периферия"
 
 msgid "CompactFlash: %1 (write-protected)"
-msgstr ""
+msgstr "CompactFlash: %1 (защищено от записи)"
 
 msgid "CompactFlash: %1"
-msgstr ""
+msgstr "CompactFlash: %1"
 
 msgid "Empty (take the card out)"
 msgstr ""
 
 msgid "CompactFlash"
-msgstr ""
+msgstr "CompactFlash"
 
 msgid "&New CompactFlash card…"
-msgstr ""
+msgstr "&Новая карта CompactFlash…"
 
 msgid "New CompactFlash card"
-msgstr ""
+msgstr "Новая карта CompactFlash"
 
 msgid "Insert CompactFlash card"
 msgstr ""
@@ -1339,13 +1402,13 @@ msgstr ""
 msgid "Could not use %1 as a CompactFlash image."
 msgstr ""
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr ""
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
 
 msgid "Network:"
@@ -1512,6 +1575,9 @@ msgstr "Нет"
 
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 МБ (CHS: %2, %3, %4)"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 МБ, CHS: %2, %3, %4)"
 
 msgid "Floppy %1 (%2): %3"
 msgstr "Дисковод %1 (%2): %3"
@@ -1923,7 +1989,7 @@ msgid "2.5 MHz"
 msgstr ""
 
 msgid "5 MHz"
-msgstr ""
+msgstr "5 МГц"
 
 msgid "Monitor in sleep mode"
 msgstr "Монитор в спящем режиме"
@@ -2187,10 +2253,10 @@ msgid "Select an icon"
 msgstr "Выберите значок"
 
 msgid "Use a custom icon:"
-msgstr ""
+msgstr "Использовать пользовательский значок:"
 
 msgid "Could not open the icon file."
-msgstr ""
+msgstr "Не удалось открыть файл значка."
 
 msgid "C&lone…"
 msgstr "К&лонировать…"
@@ -2633,6 +2699,9 @@ msgstr ""
 msgid "Device"
 msgstr "Устройство"
 
+msgid "Triggers (combined)"
+msgstr "Триггеры (совмещённые)"
+
 msgid "%1 (X axis)"
 msgstr "%1 (ось X)"
 
@@ -2640,7 +2709,7 @@ msgid "%1 (Y axis)"
 msgstr "%1 (ось Y)"
 
 msgid "No devices."
-msgstr ""
+msgstr "Нет устройств."
 
 msgid "Expansion bus devices"
 msgstr ""
@@ -3215,6 +3284,9 @@ msgstr "Использовать настройку EEPROM"
 msgid "RTC IRQ"
 msgstr "IRQ RTC"
 
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
 msgid "RTC Port Address"
 msgstr "Адрес порта RTC"
 
@@ -3417,6 +3489,15 @@ msgid "260H (default)"
 msgstr ""
 
 msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr ""
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
 msgstr ""
 
 msgid "Extended memory start (KB)"
@@ -3884,9 +3965,8 @@ msgstr "И&звлечь %1"
 msgid "&Unmute"
 msgstr "В&ключить звук"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "Softfloat FPU"
+msgstr "Точная 80-битная арифметика FPU (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Стандартный] RAM-диск (макс. скорость)"
@@ -4294,7 +4374,7 @@ msgid "Dark"
 msgstr "Тёмная"
 
 msgid "Style:"
-msgstr ""
+msgstr "Стиль:"
 
 msgid "Windows Native"
 msgstr ""
@@ -4408,7 +4488,7 @@ msgstr "Правый канал"
 msgid "Allow Flash BIOS Updates"
 msgstr "Разрешить обновления BIOS"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Параллельный порт"
 
 msgid "Paper Size"
@@ -4424,7 +4504,7 @@ msgid "B4 (sideways)"
 msgstr "B4 (горизонтально)"
 
 msgid "A4 (sideways)"
-msgstr ""
+msgstr "A4 (горизонтально)"
 
 msgid "Continuous, 10 x 11 inches"
 msgstr ""
@@ -4451,7 +4531,7 @@ msgid "Gothic font"
 msgstr ""
 
 msgid "ESC/P (Japanese)"
-msgstr ""
+msgstr "ESC/P (Японский)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Клон Tandy PSSJ"
@@ -5054,7 +5134,7 @@ msgid "The range ends before it starts."
 msgstr ""
 
 msgid "Serial Plug and Play"
-msgstr ""
+msgstr "Поддержка Plug and Play"
 
 msgid "Standard 9600 bps modem (PNPC100)"
 msgstr "Стандартный модем 9600 бит/с (PNPC100)"
@@ -5081,7 +5161,13 @@ msgid "Enhanced modem (PNPC107)"
 msgstr "Улучшенный модем (PNPC107)"
 
 msgid "Telephone Tone Region"
-msgstr ""
+msgstr "Регион телефонных сигналов"
+
+msgid "Automatic (system language)"
+msgstr "Автоматически (язык системы)"
+
+msgid "Automatic (emulator language)"
+msgstr "Автоматически (язык эмулятора)"
 
 msgid "North America"
 msgstr "Сев. Америка"
@@ -5092,14 +5178,56 @@ msgstr "Великобритания"
 msgid "Continental Europe"
 msgstr "Конт. Европа"
 
+msgid "Italy"
+msgstr "Италия"
+
+msgid "Greece / former Yugoslavia"
+msgstr "Греция / бывш. Югославия"
+
+msgid "Czech Republic / Slovakia"
+msgstr "Чехия / Словакия"
+
+msgid "Nordic / Latin America"
+msgstr "Скандинавия / Лат. Америка"
+
+msgid "France / francophone Africa"
+msgstr "Франция / франкояз. Африка"
+
+msgid "Russia / CIS"
+msgstr "Россия / СНГ"
+
+msgid "China"
+msgstr "Китай"
+
+msgid "Hong Kong"
+msgstr "Гонконг"
+
+msgid "Korea"
+msgstr "Корея"
+
+msgid "Australia / Southeast Asia"
+msgstr "Австралия / Юго-Вост. Азия"
+
+msgid "New Zealand / Pacific"
+msgstr "Нов. Зеландия / Тихоокеан. регион"
+
+msgid "Southern Africa / India"
+msgstr "Юж. Африка / Индия"
+
 msgid "Japan"
 msgstr "Япония"
 
 msgid "Handshake Modem Standard"
+msgstr "Стандарт модуляции модема"
+
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
 msgstr ""
 
 msgid "Automatic (from DTE speed)"
-msgstr ""
+msgstr "Автоматически (по скорости DTE)"
 
 msgid "Connection Type"
 msgstr "Тип подключения"
@@ -5120,13 +5248,13 @@ msgid "Require MPPE"
 msgstr "Требовать MPPE"
 
 msgid "PPP Multilink Group (same on each link)"
-msgstr ""
+msgstr "Группа объединения каналов PPP (одинаковая для всех каналов)"
 
 msgid "PPP Primary DNS Server"
-msgstr ""
+msgstr "Первичный DNS-сервер PPP"
 
 msgid "PPP Secondary DNS Server"
-msgstr ""
+msgstr "Вторичный DNS-сервер PPP"
 
 msgid "CCP Directional Negotiation"
 msgstr ""
@@ -5191,8 +5319,11 @@ msgstr ""
 msgid "Card:"
 msgstr "Карта:"
 
-msgid "Hub:"
-msgstr "Хаб:"
+msgid "Hub 1:"
+msgstr "Хаб 1:"
+
+msgid "Hub 2:"
+msgstr "Хаб 2:"
 
 msgid "Mass storage:"
 msgstr ""
@@ -5213,6 +5344,9 @@ msgid "4-port USB 1.1 hub"
 msgstr "Хаб USB 1.1 на 4 порта"
 
 msgid "USB Mass Storage"
+msgstr ""
+
+msgid "USB Hub"
 msgstr ""
 
 msgid "Mount folder as a temporary floppy"
@@ -5324,22 +5458,25 @@ msgid "now in port %1"
 msgstr ""
 
 msgid "Accurate"
-msgstr ""
+msgstr "Точный"
 
 msgid "Accuracy"
-msgstr ""
+msgstr "Точность"
 
 msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
 msgstr ""
+"Эти настройки требуются только программам, которые зависят от крайне "
+"специфического поведения оборудования. Они могут существенно снизить "
+"производительность."
 
 msgid "Track FPU instruction and data pointers"
-msgstr ""
+msgstr "Отслеживать указатели инструкций и данных FPU"
 
 msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
 msgstr ""
 
 msgid "Use the legacy 8088/8086/V20/V30 cores"
-msgstr ""
+msgstr "Использовать устаревшие ядра 8088/8086/V20/V30"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
 msgstr ""
@@ -5381,7 +5518,7 @@ msgid "Tape type:"
 msgstr ""
 
 msgid "FFmpeg executable:"
-msgstr ""
+msgstr "Исполняемый файл FFmpeg:"
 
 msgid "Leave blank to find FFmpeg on the system PATH."
 msgstr ""
@@ -5408,7 +5545,7 @@ msgid "USB controller"
 msgstr ""
 
 msgid "HID version"
-msgstr ""
+msgstr "Версия HID"
 
 msgid "Keyboard type"
 msgstr ""
@@ -6110,16 +6247,16 @@ msgid "Boot ROM image"
 msgstr ""
 
 msgid "Duplex (EEPROM)"
-msgstr ""
+msgstr "Дуплекс (EEPROM)"
 
 msgid "Half duplex"
-msgstr ""
+msgstr "Полудуплекс"
 
 msgid "Full duplex (10BASE-T)"
-msgstr ""
+msgstr "Полный дуплекс (10BASE-T)"
 
 msgid "Full duplex (10BASE-T and AUI)"
-msgstr ""
+msgstr "Полный дуплекс (10BASE-T и AUI)"
 
 msgid "Enable SCSI BIOS"
 msgstr ""
@@ -6200,6 +6337,9 @@ msgid "Off (CPU renderer)"
 msgstr ""
 
 msgid "Video capture"
+msgstr "Карта видеозахвата"
+
+msgid "Video capture:"
 msgstr ""
 
 msgid "Direct V-Port input"
@@ -6209,7 +6349,7 @@ msgid "Memory option"
 msgstr ""
 
 msgid "None (GB1024)"
-msgstr ""
+msgstr "Нет (GB1024)"
 
 msgid "Onboard LCD bus"
 msgstr ""
@@ -6266,7 +6406,7 @@ msgid "Video BIOS"
 msgstr ""
 
 msgid "Board"
-msgstr ""
+msgstr "Плата"
 
 msgid "Chip"
 msgstr ""
@@ -6368,7 +6508,7 @@ msgid "A02 (European)"
 msgstr ""
 
 msgid "FM radio"
-msgstr ""
+msgstr "FM-радио"
 
 msgid "Odd raster brightness (200-line mode)"
 msgstr ""
@@ -6383,7 +6523,7 @@ msgid "Hardware Monitor"
 msgstr ""
 
 msgid "Generic"
-msgstr ""
+msgstr "Стандартный"
 
 msgid "RS-MIDI Sound Module"
 msgstr ""
@@ -6560,9 +6700,6 @@ msgid "No drives"
 msgstr ""
 
 msgid "No free channels"
-msgstr ""
-
-msgid "Parallel port"
 msgstr ""
 
 msgid "Mitsumi interface (hosted)"

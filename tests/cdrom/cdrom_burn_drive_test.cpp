@@ -3,6 +3,7 @@
  * ways over ATAPI, into the real command handler. Skipped without libaaruformat.
  */
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -68,6 +69,9 @@ protected:
         dev = static_cast<scsi_cdrom_t *>(drv->priv);
         ASSERT_NE(dev, nullptr);
         ASSERT_TRUE(cdrom_is_writable(drv->type));
+
+        drv->real_speed = cdrom_get_speed(drv->type);
+        drv->cur_speed  = drv->real_speed;
 
         if (GetParam() == Bus::AtapiDma)
             dev->tf->features = 1;
@@ -359,6 +363,33 @@ TEST_P(DriveTest, ReportsWhatItCanWrite)
 
     const auto one = dataIn({ 0x46, 2, 0, 0x2e, 0, 0, 0, 0, 16 }, 16);
     EXPECT_EQ(one[9], 0x2e);
+}
+
+TEST_P(DriveTest, AtipLengthIgnoresAllocationLength)
+{
+    for (const int type : { CD_BLANK_CDR, CD_BLANK_CDRW }) {
+        insert(type);
+
+        /* Asking for nothing is not an error. */
+        EXPECT_TRUE(send({ 0x43, 2, 4, 0, 0, 0, 0, 0, 0 }));
+
+        for (const int len : { 4, 11, 28, 255 }) {
+            SCOPED_TRACE(std::to_string(type) + " " + std::to_string(len));
+
+            const auto b    = dataIn({ 0x43, 2, 4, 0, 0, 0, 0, 0, static_cast<uint8_t>(len) }, 28);
+            const int  sent = (GetParam() == Bus::Scsi) ? scsi_devices[0][0].buffer_length : dev->packet_len;
+
+            EXPECT_EQ(sent, std::min(len, 28));
+            EXPECT_EQ((b[0] << 8) | b[1], 26);
+            /* A standard speed CD-RW, or any CD-R. */
+            EXPECT_EQ(b[6] & 0x78, (type == CD_BLANK_CDRW) ? 0x40 : 0x18);
+        }
+
+        /* Leave the drive empty for the next disc. */
+        drv->ops->close(drv->local);
+        drv->local         = nullptr;
+        drv->image_path[0] = 0;
+    }
 }
 
 TEST_P(DriveTest, TestWriteTouchesNothing)

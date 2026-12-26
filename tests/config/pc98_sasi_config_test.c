@@ -116,6 +116,8 @@ cdrom_interface_get_from_internal_name(const char *name)
     return 0;
 }
 
+void(pclog)(const char *fmt, ...) { (void) fmt; }
+
 void
 fatal(const char *fmt, ...)
 {

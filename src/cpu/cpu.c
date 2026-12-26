@@ -712,6 +712,12 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
     if (machine_s->init == machine_pc9801vx_init && ((cpu_s->rspeed != 8000000 && cpu_s->rspeed != 10000000) || cpu_s->multi != 1.0))
         return 0;
 
+    /* The EC 1834 runs its K1810WM86 at 4.9152 MHz. The bus tolerance can't
+       tell that from the Mazovia 1016's 4.77 MHz. */
+    if ((cpu_family->package & CPU_PKG_8086_MAZOVIA) &&
+        ((machine_s->init == machine_xt_ec1834_init) != (cpu_s->rspeed == 4915200)))
+        return 0;
+
     if (machine_s->init == machine_pc9801da_init) {
         const device_t *cfg_device = machine_get_device(machine);
         const int       upgraded   = cfg_device && config_get_int(cfg_device->name, "skip_timer_checks", 0);
@@ -818,6 +824,11 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
 
     bus_speed = cpu_s->rspeed / cpu_s->multi;
 
+    /* Require a documented bus limit for overclocked Pentium OverDrive profiles. */
+    if ((cpu_s->cpu_type == CPU_P24T) && (cpu_s->rspeed > 83333333) &&
+        (bus_speed > machine_s->cpu.max_bus))
+        return 0;
+
     /* Minimum bus speed with ~0.84 MHz (for 8086) tolerance. */
     if (machine_s->cpu.min_bus && (bus_speed < (machine_s->cpu.min_bus - 840907)))
         return 0;
@@ -903,6 +914,50 @@ cpu_family_is_eligible(const cpu_family_t *cpu_family, int machine)
     }
 
     return 0;
+}
+
+static uint32_t
+cpu_machine_base_package(int machine)
+{
+    switch (machines[machine].type) {
+        case MACHINE_TYPE_8088:
+            return CPU_PKG_8088 | CPU_PKG_80C88 | CPU_PKG_8088_EUROPC | CPU_PKG_8088_VTECH;
+        case MACHINE_TYPE_8086:
+            return CPU_PKG_8086 | CPU_PKG_8086_MAZOVIA | CPU_PKG_8086_VTECH;
+        case MACHINE_TYPE_186:
+            return CPU_PKG_186 | CPU_PKG_188;
+        case MACHINE_TYPE_286:
+            return CPU_PKG_286;
+        case MACHINE_TYPE_386SX:
+            return CPU_PKG_386SX;
+        case MACHINE_TYPE_386EX:
+            return CPU_PKG_386EX;
+        case MACHINE_TYPE_M6117:
+            return CPU_PKG_M6117;
+        case MACHINE_TYPE_486SLC:
+            return CPU_PKG_486SLC_IBM | CPU_PKG_486SLC;
+        case MACHINE_TYPE_386DX:
+        case MACHINE_TYPE_386DX_486:
+            return CPU_PKG_386DX | CPU_PKG_386DX_DESKPRO386;
+        case MACHINE_TYPE_SLOT1:
+        case MACHINE_TYPE_SLOT1_2:
+        case MACHINE_TYPE_SLOT1_370:
+            return CPU_PKG_SLOT1;
+        default:
+            return machines[machine].cpu.package;
+    }
+}
+
+/* True when the family belongs to the machine's base series, which is derived
+   from its machine type. A machine may also accept later families (e.g. a V30
+   on a 286 PC-9801VX), but default selection starts from the base series. */
+uint8_t
+cpu_family_is_base(const cpu_family_t *cpu_family, int machine)
+{
+    const uint32_t packages = machines[machine].cpu.package;
+    const uint32_t base     = cpu_machine_base_package(machine);
+
+    return (cpu_family->package & packages) && (cpu_family->package & base);
 }
 
 void

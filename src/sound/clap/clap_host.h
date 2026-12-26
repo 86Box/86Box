@@ -87,6 +87,11 @@ const void *clap_host_get_extension(clap_host_instance_t *inst, const char *id,
                                     const clap_plugin_t **plugin);
 
 /*
+ * Return the number of input note ports reported by the plugin.
+ */
+uint32_t clap_host_note_input_port_count(const clap_host_instance_t *inst);
+
+/*
  * The first error the plugin reported through clap.log since the last
  * clap_host_load_plugin() call, or an empty string.
  */

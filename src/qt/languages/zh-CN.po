@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-20 10:52+0000\n"
+"PO-Revision-Date: 2026-12-25 15:24+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -857,8 +857,20 @@ msgstr "内部 LPT 的 ECP DMA:"
 msgid "Floppy disk controller:"
 msgstr "软盘控制器:"
 
+msgid "Floppy disk controller"
+msgstr "软盘控制器"
+
 msgid "CD-ROM controller:"
 msgstr "CD-ROM 控制器:"
+
+msgid "CD-ROM interface"
+msgstr "CD-ROM 接口"
+
+msgid "CD-ROM interface address"
+msgstr "CD-ROM 接口地址"
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr "启用 Creative CD-ROM 接口 (MKE)"
 
 msgid "Mitsumi interface"
 msgstr "三美 (Mitsumi) 接口"
@@ -965,6 +977,15 @@ msgstr "板载"
 msgid "Onboard %1"
 msgstr "板载 %1"
 
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr "板载 S3 86C928 (1 MB, An/U8W)"
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr "WSN-V MPEG 解码板 (MELCO MBO-D, S3 Scenic/MX2)"
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr "WSN-V FM 音源板 (MELCO SRO-F, YMF288)"
+
 msgid "Onboard controller"
 msgstr "板载控制器"
 
@@ -997,6 +1018,21 @@ msgstr "磁头(H):"
 
 msgid "Cylinders:"
 msgstr "柱面(C):"
+
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
 
 msgid "Size (MB):"
 msgstr "大小 (MB):"
@@ -1067,11 +1103,14 @@ msgstr "光盘:"
 msgid "MO drives"
 msgstr "磁光盘驱动器"
 
+msgid "MO:"
+msgstr "MO 盘 (磁光盘):"
+
 msgid "MD DATA drives"
 msgstr "MD DATA 驱动器"
 
-msgid "MO:"
-msgstr "MO 盘 (磁光盘):"
+msgid "MD DATA:"
+msgstr ""
 
 msgid "Removable disk drives"
 msgstr "可移动磁盘驱动器"
@@ -1238,6 +1277,24 @@ msgstr "网络"
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr "将 IPv4 和 ARP 作为 802.3 LLC/SNAP 接收"
 
+msgid "Subnet:"
+msgstr "子网:"
+
+msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
+msgstr ""
+"为此 SLiRP 适配器自定义 /24 子网。此处只需填写 IPv4 地址的前三段，留空则使用"
+"默认值。"
+
+msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
+msgstr ""
+"不允许使用环回地址段 (127.0.0.0/8)、D 类和 E 类地址段 (224.0.0.0/3) 以及 "
+"0.0.0.0/24 网段。"
+
+msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
+msgstr ""
+"该前缀不在私有地址范围内 (10.0.0.0/8、172.16.0.0/12、192.168.0.0/16)，可能影"
+"响互联网访问。"
+
 msgid "Ports (COM & LPT)"
 msgstr "端口 (COM 和 LPT)"
 
@@ -1252,6 +1309,18 @@ msgstr "串口"
 
 msgid "Serial ports:"
 msgstr "串口:"
+
+msgid "Adapters"
+msgstr "适配器"
+
+msgid "Primary (COM1, COM2)"
+msgstr "主适配器 (COM1, COM2)"
+
+msgid "Secondary (COM3, COM4)"
+msgstr "次适配器 (COM3, COM4)"
+
+msgid "Both"
+msgstr "两者均启用"
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1334,16 +1403,14 @@ msgstr "移除 CF 卡(&R)"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "无法将 %1 用作 CF 卡镜像。"
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr "PC 卡桥接器:"
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
-msgstr ""
-"兼容 Intel 82365SL 的双插槽 PC 卡 (PCMCIA) 控制器，常见于笔记本电脑和 PC 卡转接卡。\n"
-"DOS 的 Card Services 和 Socket Services、Windows 95/98 以及 Linux 均可识别此控制器。"
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
+msgstr "兼容 Intel 82365SL 的 PC 卡控制器，常见于笔记本电脑和 PC 卡转接卡。"
 
 msgid "Network:"
 msgstr "网络:"
@@ -1507,6 +1574,9 @@ msgstr "无"
 
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS: %2, %3, %4)"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
 
 msgid "Floppy %1 (%2): %3"
 msgstr "软盘 %1 (%2): %3"
@@ -1996,18 +2066,18 @@ msgstr "已关机"
 
 msgid "%n running"
 msgid_plural "%n running"
-msgstr[0] "%n 正在运行"
+msgstr[0] "%n 台正在运行"
 
 msgid "%n paused"
 msgid_plural "%n paused"
-msgstr[0] "%n 已暂停"
+msgstr[0] "%n 台已暂停"
 
 msgid "%n waiting"
 msgid_plural "%n waiting"
-msgstr[0] "%n 等待中"
+msgstr[0] "%n 台等待中"
 
 msgid "%1 total"
-msgstr "%1 总计"
+msgstr "共 %1 台"
 
 msgid "VMs: %1"
 msgstr "虚拟机: %1"
@@ -2630,6 +2700,9 @@ msgstr "插槽 %1 中的 GamePad-I 后面无法串接其他控制器。插槽 %2
 msgid "Device"
 msgstr "设备"
 
+msgid "Triggers (combined)"
+msgstr "左右扳机 (合并轴)"
+
 msgid "%1 (X axis)"
 msgstr "%1 (X 轴)"
 
@@ -3215,6 +3288,9 @@ msgstr "使用 EEPROM 设置"
 msgid "RTC IRQ"
 msgstr "实时时钟的 IRQ"
 
+msgid "GLaTICK BIOS extension"
+msgstr "GLaTICK BIOS 扩展"
+
 msgid "RTC Port Address"
 msgstr "实时时钟的端口地址"
 
@@ -3418,6 +3494,15 @@ msgstr "260H (默认)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "基本内存填充起始地址 (KB，0 表示不填充)"
+
+msgid "Fill base memory from (KB)"
+msgstr "基本内存填充起始地址 (KB)"
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr "常规内存起始地址 (KB，640 表示禁用)"
+
+msgid "Conventional fill"
+msgstr "常规内存填充"
 
 msgid "Extended memory start (KB)"
 msgstr "扩展内存起始地址 (KB)"
@@ -4417,7 +4502,7 @@ msgstr "右声道"
 msgid "Allow Flash BIOS Updates"
 msgstr "允许刷写 BIOS 更新"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "并行端口"
 
 msgid "Paper Size"
@@ -5102,6 +5187,12 @@ msgstr "增强调制解调器 (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "电话提示音区域"
 
+msgid "Automatic (system language)"
+msgstr "自动 (系统语言)"
+
+msgid "Automatic (emulator language)"
+msgstr "自动 (模拟器语言)"
+
 msgid "North America"
 msgstr "北美"
 
@@ -5111,11 +5202,53 @@ msgstr "英国"
 msgid "Continental Europe"
 msgstr "欧洲"
 
+msgid "Italy"
+msgstr "意大利"
+
+msgid "Greece / former Yugoslavia"
+msgstr "希腊 / 前南斯拉夫"
+
+msgid "Czech Republic / Slovakia"
+msgstr "捷克共和国 / 斯洛伐克共和国"
+
+msgid "Nordic / Latin America"
+msgstr "北欧 / 拉美"
+
+msgid "France / francophone Africa"
+msgstr "法国 / 非洲法语国家"
+
+msgid "Russia / CIS"
+msgstr "俄罗斯 / 独联体"
+
+msgid "China"
+msgstr "中国大陆"
+
+msgid "Hong Kong"
+msgstr "中国香港"
+
+msgid "Korea"
+msgstr "中国台湾 / 韩国"
+
+msgid "Australia / Southeast Asia"
+msgstr "澳大利亚 / 东南亚"
+
+msgid "New Zealand / Pacific"
+msgstr "新西兰 / 太平洋地区"
+
+msgid "Southern Africa / India"
+msgstr "南部非洲 / 印度"
+
 msgid "Japan"
 msgstr "日本"
 
 msgid "Handshake Modem Standard"
 msgstr "调制解调器握手标准"
+
+msgid "Modem Standard"
+msgstr "调制解调器标准"
+
+msgid "V.8bis negotiation"
+msgstr "V.8bis 协商"
 
 msgid "Automatic (from DTE speed)"
 msgstr "自动 (根据 DTE 速度)"
@@ -5210,8 +5343,11 @@ msgstr "TCP 发送超时"
 msgid "Card:"
 msgstr "扩展卡:"
 
-msgid "Hub:"
-msgstr "集线器:"
+msgid "Hub 1:"
+msgstr "集线器 1:"
+
+msgid "Hub 2:"
+msgstr "集线器 2:"
 
 msgid "Mass storage:"
 msgstr "大容量存储设备:"
@@ -5236,6 +5372,9 @@ msgstr "四口 USB 1.1 集线器"
 
 msgid "USB Mass Storage"
 msgstr "USB 大容量存储设备"
+
+msgid "USB Hub"
+msgstr "USB 集线器"
 
 msgid "Mount folder as a temporary floppy"
 msgstr "将文件夹挂载为临时软盘"
@@ -6238,6 +6377,9 @@ msgstr "关闭 (CPU 渲染器)"
 msgid "Video capture"
 msgstr "视频采集"
 
+msgid "Video capture:"
+msgstr "视频采集:"
+
 msgid "Direct V-Port input"
 msgstr "V-Port 直接输入"
 
@@ -6597,9 +6739,6 @@ msgstr "无驱动器"
 
 msgid "No free channels"
 msgstr "无空闲通道"
-
-msgid "Parallel port"
-msgstr "并口"
 
 msgid "Mitsumi interface (hosted)"
 msgstr "三美 (Mitsumi) 接口 (转接式)"

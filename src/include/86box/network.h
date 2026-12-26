@@ -294,9 +294,6 @@ extern const device_t pcnet_am79c975_device;
 extern const device_t pcnet_am79c973_onboard_device;
 extern const device_t pcnet_am79c974_device;
 
-/* Modem */
-extern const device_t modem_device;
-
 /* LPT */
 extern const device_t pe1_device;
 extern const device_t pe2_device;

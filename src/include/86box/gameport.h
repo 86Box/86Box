@@ -25,6 +25,7 @@
 
 #define MAX_PLAT_JOYSTICKS  8
 #define MAX_JOYSTICKS       4
+#define MAX_USB_JOYSTICKS   4
 
 #define MAX_JOY_AXES    16
 #define MAX_JOY_BUTTONS 32
@@ -43,6 +44,19 @@
 #define POV_X               0x80000000
 #define POV_Y               0x40000000
 
+/* A guest axis, button or hat direction mapped to nothing. As a number it has
+   the POV bits set, so it is compared for before those are tested. */
+#define JOY_MAP_NONE        (-1)
+
+/* A guest button mapped to host axis n, for a trigger, holds this plus n; a
+   value from 0 up to it is a host button. */
+#define JOY_MAP_BUTTON_AXIS 0x100
+
+/* A guest axis or hat direction mapped to both host triggers as one axis (see
+   joystick_get_host_triggers()). It is above every host axis number and has
+   neither POV bit set. */
+#define JOY_MAP_TRIGGERS    0x200
+
 #define AXIS_NOT_PRESENT    -99999
 
 /* What a pad axis is for, where a joystick type or a host backend knows it.
@@ -56,7 +70,8 @@
 #define JOY_AXIS_ROLE_LEFT_TRIGGER  5
 #define JOY_AXIS_ROLE_RIGHT_TRIGGER 6
 
-#define JOYSTICK_PRESENT(gp, js) (joystick_state[gp][js].plat_joystick_nr != 0)
+#define JOYSTICK_PRESENT(gp, js) \
+    ((joystick_state[gp][js].plat_joystick_nr != 0) || joystick_state[gp][js].automation_present)
 
 #define CREATIVE_PAD_COBRA     0
 #define CREATIVE_PAD_GAMEPAD_I 1
@@ -98,7 +113,7 @@ typedef struct joystick_t {
     uint8_t axis_roles[MAX_JOY_AXES];
 
     /* A USB pad: the device for each pad, added instead of using a game port. */
-    const device_t *usb_device[MAX_JOYSTICKS];
+    const device_t *usb_device[MAX_USB_JOYSTICKS];
 } joystick_t;
 
 typedef struct plat_joystick_state_t {
@@ -136,6 +151,7 @@ typedef struct joystick_state_t {
 
     int plat_joystick_nr;
     int creative_pad_model;
+    int automation_present; /* slot driven by the automation socket */
     int axis_mapping[MAX_JOY_AXES];
     /* Bit n: axis_mapping[n] was not in the configuration. It holds axis n
        until joystick_apply_default_axis_mapping() picks one by role. */
@@ -201,6 +217,8 @@ extern int         joystick_get_button_count(int js);
 extern int         joystick_get_pov_count(int js);
 extern const char *joystick_get_axis_name(int js, int id);
 extern int         joystick_get_axis_rest(int js, int axis);
+extern int         joystick_get_host_button(const plat_joystick_state_t *host, int mapping);
+extern int         joystick_get_host_triggers(const plat_joystick_state_t *host, int *value);
 extern int         joystick_default_axis(int type, int plat_nr, int axis_nr);
 extern void        joystick_apply_default_axis_mapping(void);
 extern const char *joystick_get_button_name(int js, int id);
@@ -288,79 +306,131 @@ extern const joystick_t joystick_creative_cobra2_usb;
 
 extern const device_t gamepad_cobra2_usb_device;
 extern const device_t gamepad_cobra2_usb_2_device;
+extern const device_t gamepad_cobra2_usb_3_device;
+extern const device_t gamepad_cobra2_usb_4_device;
 extern const device_t gamepad_usb_device;
 extern const device_t gamepad_usb_2_device;
+extern const device_t gamepad_usb_3_device;
+extern const device_t gamepad_usb_4_device;
 extern const device_t gamepad_usb_6axis_device;
 extern const device_t gamepad_usb_6axis_2_device;
+extern const device_t gamepad_usb_6axis_3_device;
+extern const device_t gamepad_usb_6axis_4_device;
 extern const joystick_t joystick_sidewinder_pad_usb;
 extern const device_t   gamepad_sidewinder_pad_device;
 extern const device_t   gamepad_sidewinder_pad_2_device;
+extern const device_t   gamepad_sidewinder_pad_3_device;
+extern const device_t   gamepad_sidewinder_pad_4_device;
 extern const joystick_t joystick_sidewinder_precision_pro_usb;
 extern const device_t   gamepad_sidewinder_precision_pro_device;
 extern const device_t   gamepad_sidewinder_precision_pro_2_device;
+extern const device_t   gamepad_sidewinder_precision_pro_3_device;
+extern const device_t   gamepad_sidewinder_precision_pro_4_device;
 extern const joystick_t joystick_sidewinder_freestyle_pro_usb;
 extern const device_t   gamepad_sidewinder_freestyle_pro_device;
 extern const device_t   gamepad_sidewinder_freestyle_pro_2_device;
+extern const device_t   gamepad_sidewinder_freestyle_pro_3_device;
+extern const device_t   gamepad_sidewinder_freestyle_pro_4_device;
 extern const joystick_t joystick_tm_rage3d_usb;
 extern const device_t   gamepad_tm_rage3d_device;
 extern const device_t   gamepad_tm_rage3d_2_device;
+extern const device_t   gamepad_tm_rage3d_3_device;
+extern const device_t   gamepad_tm_rage3d_4_device;
 extern const joystick_t joystick_tm_top_gun_usb;
 extern const device_t   gamepad_tm_top_gun_device;
 extern const device_t   gamepad_tm_top_gun_2_device;
+extern const device_t   gamepad_tm_top_gun_3_device;
+extern const device_t   gamepad_tm_top_gun_4_device;
 extern const joystick_t joystick_tm_top_gun_rev2_usb;
 extern const device_t   gamepad_tm_top_gun_rev2_device;
 extern const device_t   gamepad_tm_top_gun_rev2_2_device;
+extern const device_t   gamepad_tm_top_gun_rev2_3_device;
+extern const device_t   gamepad_tm_top_gun_rev2_4_device;
 extern const joystick_t joystick_nec_pk_gp201_usb;
 extern const device_t   gamepad_nec_pk_gp201_device;
 extern const device_t   gamepad_nec_pk_gp201_2_device;
+extern const device_t   gamepad_nec_pk_gp201_3_device;
+extern const device_t   gamepad_nec_pk_gp201_4_device;
 extern const joystick_t joystick_nec_pk_gp301_usb;
 extern const device_t   gamepad_nec_pk_gp301_device;
 extern const device_t   gamepad_nec_pk_gp301_2_device;
+extern const device_t   gamepad_nec_pk_gp301_3_device;
+extern const device_t   gamepad_nec_pk_gp301_4_device;
 extern const joystick_t joystick_logitech_wingman_extreme_usb;
 extern const device_t   gamepad_logitech_wingman_extreme_device;
 extern const device_t   gamepad_logitech_wingman_extreme_2_device;
+extern const device_t   gamepad_logitech_wingman_extreme_3_device;
+extern const device_t   gamepad_logitech_wingman_extreme_4_device;
 extern const joystick_t joystick_logitech_wingman_extreme_throttle_usb;
 extern const device_t   gamepad_logitech_wingman_extreme_throttle_device;
 extern const device_t   gamepad_logitech_wingman_extreme_throttle_2_device;
+extern const device_t   gamepad_logitech_wingman_extreme_throttle_3_device;
+extern const device_t   gamepad_logitech_wingman_extreme_throttle_4_device;
 extern const joystick_t joystick_genius_joystick_usb;
 extern const device_t   gamepad_genius_joystick_device;
 extern const device_t   gamepad_genius_joystick_2_device;
+extern const device_t   gamepad_genius_joystick_3_device;
+extern const device_t   gamepad_genius_joystick_4_device;
 extern const joystick_t joystick_genius_gamepad_usb;
 extern const device_t   gamepad_genius_gamepad_device;
 extern const device_t   gamepad_genius_gamepad_2_device;
+extern const device_t   gamepad_genius_gamepad_3_device;
+extern const device_t   gamepad_genius_gamepad_4_device;
 extern const joystick_t joystick_guillemot_jet_leader_usb;
 extern const device_t   gamepad_guillemot_jet_leader_device;
 extern const device_t   gamepad_guillemot_jet_leader_2_device;
+extern const device_t   gamepad_guillemot_jet_leader_3_device;
+extern const device_t   gamepad_guillemot_jet_leader_4_device;
 extern const joystick_t joystick_logitech_wingman_formula_yellow_usb;
 extern const device_t   gamepad_logitech_wingman_formula_yellow_device;
 extern const device_t   gamepad_logitech_wingman_formula_yellow_2_device;
+extern const device_t   gamepad_logitech_wingman_formula_yellow_3_device;
+extern const device_t   gamepad_logitech_wingman_formula_yellow_4_device;
 extern const joystick_t joystick_logitech_wingman_extreme_digital_3d_usb;
 extern const device_t   gamepad_logitech_wingman_extreme_digital_3d_device;
 extern const device_t   gamepad_logitech_wingman_extreme_digital_3d_2_device;
+extern const device_t   gamepad_logitech_wingman_extreme_digital_3d_3_device;
+extern const device_t   gamepad_logitech_wingman_extreme_digital_3d_4_device;
 extern const joystick_t joystick_logitech_wingman_gamepad_extreme_usb;
 extern const device_t   gamepad_logitech_wingman_gamepad_extreme_device;
 extern const device_t   gamepad_logitech_wingman_gamepad_extreme_2_device;
+extern const device_t   gamepad_logitech_wingman_gamepad_extreme_3_device;
+extern const device_t   gamepad_logitech_wingman_gamepad_extreme_4_device;
 extern const joystick_t joystick_logitech_wingman_gamepad_usb;
 extern const device_t   gamepad_logitech_wingman_gamepad_device;
 extern const device_t   gamepad_logitech_wingman_gamepad_2_device;
+extern const device_t   gamepad_logitech_wingman_gamepad_3_device;
+extern const device_t   gamepad_logitech_wingman_gamepad_4_device;
 extern const joystick_t joystick_usb_gamepad_2axis_8button;
 extern const device_t   gamepad_usb_2axis_8button_device;
 extern const device_t   gamepad_usb_2axis_8button_2_device;
+extern const device_t   gamepad_usb_2axis_8button_3_device;
+extern const device_t   gamepad_usb_2axis_8button_4_device;
 extern const joystick_t joystick_usb_gamepad_3axis_8button;
 extern const device_t   gamepad_usb_3axis_8button_device;
 extern const device_t   gamepad_usb_3axis_8button_2_device;
+extern const device_t   gamepad_usb_3axis_8button_3_device;
+extern const device_t   gamepad_usb_3axis_8button_4_device;
 extern const joystick_t joystick_usb_gamepad_4axis_8button;
 extern const device_t   gamepad_usb_4axis_8button_device;
 extern const device_t   gamepad_usb_4axis_8button_2_device;
+extern const device_t   gamepad_usb_4axis_8button_3_device;
+extern const device_t   gamepad_usb_4axis_8button_4_device;
 extern const joystick_t joystick_usb_joystick_2axis_8button;
 extern const device_t   gamepad_usb_joystick_2axis_8button_device;
 extern const device_t   gamepad_usb_joystick_2axis_8button_2_device;
+extern const device_t   gamepad_usb_joystick_2axis_8button_3_device;
+extern const device_t   gamepad_usb_joystick_2axis_8button_4_device;
 extern const joystick_t joystick_usb_joystick_3axis_8button;
 extern const device_t   gamepad_usb_joystick_3axis_8button_device;
 extern const device_t   gamepad_usb_joystick_3axis_8button_2_device;
+extern const device_t   gamepad_usb_joystick_3axis_8button_3_device;
+extern const device_t   gamepad_usb_joystick_3axis_8button_4_device;
 extern const joystick_t joystick_usb_joystick_4axis_8button;
 extern const device_t   gamepad_usb_joystick_4axis_8button_device;
 extern const device_t   gamepad_usb_joystick_4axis_8button_2_device;
+extern const device_t   gamepad_usb_joystick_4axis_8button_3_device;
+extern const device_t   gamepad_usb_joystick_4axis_8button_4_device;
 
 extern const joystick_t joystick_gravis_gamepad_pro;
 extern const joystick_t joystick_gravis_gamepad_pro_rudder;

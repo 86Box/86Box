@@ -40,21 +40,6 @@ rom_fopen(const char *fn, char *mode)
     return fopen(fn, mode);
 }
 
-// ini_strip_quotes() trims both copies of the value; ini.c only has trim_w.
-char *
-trim(char *str)
-{
-    char *start = str;
-    while (*start == ' ' || *start == '\t')
-        start++;
-    size_t len = strlen(start);
-    while (len > 0 && (start[len - 1] == ' ' || start[len - 1] == '\t'))
-        len--;
-    memmove(str, start, len);
-    str[len] = '\0';
-    return str;
-}
-
 #ifndef _WIN32
 int
 stricmp(const char *s1, const char *s2)
@@ -196,6 +181,30 @@ TEST_F(IniTest, ShortWstringValueIsCopiedExactly)
 
     EXPECT_STREQ(ini_section_get_wstring(sec, "key", nullptr), L"abc");
     EXPECT_STREQ(ini_section_get_string(sec, "key", nullptr), "abc");
+    ini_close(ini);
+}
+
+TEST_F(IniTest, CopySectionReplacesContents)
+{
+    ini_t         ini = ini_new();
+    ini_section_t src = ini_find_or_create_section(ini, "src");
+    ini_section_t dst = ini_find_or_create_section(ini, "dst");
+    ini_section_set_string(src, "key", "value");
+    ini_section_set_int(src, "number", 5);
+    ini_section_set_string(dst, "stale", "x");
+
+    ini_copy_section(dst, src);
+    ini_copy_section(src, src);
+    EXPECT_STREQ(ini_section_get_string(dst, "key", nullptr), "value");
+    EXPECT_STREQ(ini_section_get_wstring(dst, "key", nullptr), L"value");
+    EXPECT_EQ(ini_section_get_int(dst, "number", 0), 5);
+    EXPECT_FALSE(ini_has_entry(dst, "stale"));
+    EXPECT_STREQ(ini_section_get_string(src, "key", nullptr), "value");
+
+    ini_copy_section(dst, nullptr);
+    ini_delete_section_if_empty(ini, dst);
+    EXPECT_EQ(ini_find_section(ini, "dst"), nullptr);
+    EXPECT_NE(ini_find_section(ini, "src"), nullptr);
     ini_close(ini);
 }
 

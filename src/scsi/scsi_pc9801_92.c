@@ -103,6 +103,7 @@ typedef struct pc98_92_t {
     uint8_t    fifo_adjust;
     uint8_t    fifo_started;
     uint8_t    fifo_dir;
+    uint8_t    fifo_irq_armed; /* 34h bit 0 written since the FIFO last stopped */
     uint8_t   *fifo;
     uint32_t   fifo_head;
     uint32_t   fifo_count;
@@ -116,10 +117,29 @@ typedef struct pc98_92_t {
 
 static int pc98_92_missing_rom_reported;
 
+/* FIFO read interrupt, as the Win98 SCSICBUS.MPD driver uses it (not yet
+   confirmed on a real card). For a CPU-mode read the driver writes E1h to 34h
+   and starts the FIFO; its ISR drains the FIFO only when 34h bit 4 is set, and
+   otherwise stops the FIFO and handles the WD33C93B status.
+   - 34h bit 0 enables the interrupt; 34h bit 4 reports it while the FIFO runs
+     in the read direction and holds data.
+   - Once the host has set 34h bit 0, the WD33C93B interrupt is kept off the
+     line until the FIFO is stopped, so stopping it gives the WD interrupt a
+     fresh edge. The option ROM never sets bit 0 and is unaffected. */
+static int
+pc98_92_fifo_irq(const pc98_92_t *dev)
+{
+    return (dev->transfer_mode == PC98_92_TRANSFER_CPU) && (dev->fifo_guard & 0x01) &&
+           dev->fifo_started && !dev->fifo_dir && (dev->fifo_count > 0);
+}
+
 static void
 pc98_92_update_irq(pc98_92_t *dev)
 {
-    const int line = dev->irq_pending && (dev->memory_bank & PC98_92_IRQ_ENABLE);
+    const int wd   = dev->irq_pending &&
+                     !((dev->transfer_mode == PC98_92_TRANSFER_CPU) && dev->fifo_started &&
+                       dev->fifo_irq_armed);
+    const int line = (wd || pc98_92_fifo_irq(dev)) && (dev->memory_bank & PC98_92_IRQ_ENABLE);
 
     if (line && !dev->irq_line) {
         picint(1u << dev->irq);
@@ -167,6 +187,7 @@ pc98_92_fifo_push(pc98_92_t *dev, uint8_t val)
     }
     dev->fifo[(dev->fifo_head + dev->fifo_count) & (PC98_92_FIFO_SIZE - 1)] = val;
     dev->fifo_count++;
+    pc98_92_update_irq(dev);
     return 0;
 }
 
@@ -178,6 +199,7 @@ pc98_92_fifo_pop(pc98_92_t *dev, uint8_t *val)
     *val = dev->fifo[dev->fifo_head];
     dev->fifo_head = (dev->fifo_head + 1) & (PC98_92_FIFO_SIZE - 1);
     dev->fifo_count--;
+    pc98_92_update_irq(dev);
     return 0;
 }
 
@@ -343,6 +365,7 @@ pc98_92_reset(void *priv)
     dev->fifo_guard       = 0x40;
     dev->fifo_adjust      = 0;
     dev->fifo_started     = 0;
+    dev->fifo_irq_armed   = 0;
     dev->fifo_dir         = 0;
     dev->fifo_head        = 0;
     dev->fifo_count       = 0;
@@ -397,14 +420,19 @@ pc98_92_in(uint16_t port, void *priv)
                 case PC98_92_REG_FIFO_GUARD:
                     /* Real card: R34 low bit3 reads 1 while WD33C93B has an
                        interrupt pending (WD reset pending with SW2-8 OFF:
-                       R34=48h; after the option ROM clears it: 40h). The
-                       upper four bits are the written control latch; the
-                       writes in probe T34 (00/40/80/C0) confirm them. */
-                    return (uint8_t) ((dev->fifo_guard & 0xf0) | ((dev->wd.regs[WD33C93B_AUX_STATUS] & WD33C93B_ASR_INT) ? 0x08 : 0x00));
+                       R34=48h; after the option ROM clears it: 40h). Bits
+                       7-5 are the written control latch; the writes in probe
+                       T34 (00/40/80/C0) confirm bits 7-6. Bit 4 is the FIFO
+                       read interrupt (see pc98_92_fifo_irq()). */
+                    return (uint8_t) ((dev->fifo_guard & 0xe0) | (pc98_92_fifo_irq(dev) ? 0x10 : 0x00) | ((dev->wd.regs[WD33C93B_AUX_STATUS] & WD33C93B_ASR_INT) ? 0x08 : 0x00));
                 case PC98_92_REG_FIFO_ADJUST:
                     /* Real-card readback: 35h reads back mode/CW1 plus status bits
-                       0x58 (probe: write 00/40/80/A0 -> read 58/58/D8/F8). */
-                    return (uint8_t) ((dev->fifo_adjust & 0xa0) | 0x58);
+                       0x58 (probe: write 00/40/80/A0 -> read 58/58/D8/F8).
+                       Bit 4 follows the DMA/CPU transfer switch: Win98's
+                       SCSI.INF installs a DMA-mode -92 as a -55 (*nEC0551,
+                       no FIFO ports), and SCSICBUS.MPD selects FIFO transfers
+                       from this bit alone. */
+                    return (uint8_t) ((dev->fifo_adjust & 0xa0) | 0x48 | ((dev->transfer_mode == PC98_92_TRANSFER_CPU) ? 0x10 : 0x00));
                 default:
                     break;
             }
@@ -472,7 +500,11 @@ pc98_92_out(uint16_t port, uint8_t value, void *priv)
                     /* Read only. */
                     return;
                 case PC98_92_REG_FIFO_GUARD:
-                    dev->fifo_guard = value & 0xf0;
+                    dev->fifo_guard = value;
+                    if (value & 0x01)
+                        dev->fifo_irq_armed = 1;
+                    pc98_92_log("[PC98-92] FIFO guard=%02X\n", value);
+                    pc98_92_update_irq(dev);
                     return;
                 case PC98_92_REG_FIFO_ADJUST:
                     dev->fifo_adjust = value;
@@ -482,9 +514,11 @@ pc98_92_out(uint16_t port, uint8_t value, void *priv)
                         pc98_92_kick(dev);
                     } else if ((value & 0xc0) == 0x40) {
                         dev->fifo_started = 0;
+                        dev->fifo_irq_armed = 0;
                         timer_stop(&dev->timer);
                     }
                     pc98_92_log("[PC98-92] FIFO adjust=%02X started=%u dir=%u\n", value, dev->fifo_started, dev->fifo_dir);
+                    pc98_92_update_irq(dev);
                     return;
                 default:
                     break;
@@ -554,6 +588,7 @@ pc98_92_fifo_count_out(pc98_92_t *dev)
 {
     dev->fifo_head  = 0;
     dev->fifo_count = 0;
+    pc98_92_update_irq(dev);
     if ((dev->wd.state == WD33C93B_STATE_TRANSFER) && pc98_92_transfer_ready(dev))
         wd33c93b_service_dma(&dev->wd);
 }
@@ -880,7 +915,7 @@ static const device_config_t pc98_92_config[] = {
         .description    = "IRQ",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
-        .default_int    = 9,
+        .default_int    = 5,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {

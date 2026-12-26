@@ -31,6 +31,9 @@
 #    define FLAG_PRECISETIME  2048 /* Needed for Copper demo if on dynarec. */
 #    define FLAG_PANNING_ATI  4096
 #    define FLAG_EXT_AR 8192
+#    define FLAG_NO_SCRBLANK 16384 /* SR01 bit 5 does not reach the display. */
+
+#    define SVGA_SCREEN_OFF(svga) ((svga)->scrblank && !((svga)->adv_flags & FLAG_NO_SCRBLANK))
 struct monitor_t;
 
 typedef struct hwcursor_t {
@@ -138,7 +141,7 @@ typedef struct svga_t {
     int hblank_end_len;
     int hblank_end_mask;
     int hblank_sub;
-    int packed_4bpp;
+    int packed_4bpp; /* 1 = left pixel in the high nibble, 2 = in the low one */
     int ps_bit_bug;
     int ati_4color;
     int vblankend;

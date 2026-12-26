@@ -54,6 +54,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define MEDIA_MAX_DRIVES   88
+#define MEDIA_CHANGE_WORDS ((MEDIA_MAX_DRIVES + 31) / 32)
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -354,16 +357,26 @@ extern int media_is_write_protected(media_kind_t kind, int id);
  */
 extern void media_changed(media_kind_t kind, int id);
 
+typedef struct {
+    uint32_t bits[MEDIA_CHANGE_WORDS];
+} media_changes_t;
+
 /**
  * @brief Takes the drives of a kind that changed since the last call.
  *
- * For frontends, on UI_NOTIFY_MEDIA. Reads and clears in one atomic step,
- * so a change made meanwhile is announced again.
+ * For frontends, on UI_NOTIFY_MEDIA. Each word is read and cleared
+ * atomically so concurrent changes are not lost.
  *
  * @param kind Drive kind.
- * @return A mask with bit n set if drive n changed.
+ * @return The set of drives to check with media_was_changed().
  */
-extern uint32_t media_take_changed(media_kind_t kind);
+extern media_changes_t media_take_changed(media_kind_t kind);
+
+static inline int
+media_was_changed(const media_changes_t *changes, int id)
+{
+    return (id >= 0) && (id < MEDIA_MAX_DRIVES) && (changes->bits[id / 32] & (1u << (id % 32)));
+}
 
 /**
  * @brief What media.c needs from the driver of a kind of drive.

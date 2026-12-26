@@ -453,19 +453,30 @@ SettingsMachine::updateCpuChoices(int machineId)
     int   removeRows = modelCpu->rowCount();
     QSignalBlocker cpuSignals(ui->comboBoxCPU);
 
-    int i                    = 0;
-    int eligibleRows         = 0;
-    int selectedCpuFamilyRow = 0;
+    int  i                    = 0;
+    int  eligibleRows         = 0;
+    int  selectedCpuFamilyRow = 0;
+    int  baseCpuFamilyRow     = -1;
+    bool preferredFound       = false;
     Models::Batch cpuRows(modelCpu);
     while (cpu_families[i].package != 0) {
         if (cpu_family_is_eligible(&cpu_families[i], machineId)) {
             cpuRows.add(QString("%1 %2").arg(cpu_families[i].manufacturer, cpu_families[i].name), i);
-            if (&cpu_families[i] == preferredFamily)
+            if ((baseCpuFamilyRow < 0) && cpu_family_is_base(&cpu_families[i], machineId))
+                baseCpuFamilyRow = eligibleRows;
+            if (&cpu_families[i] == preferredFamily) {
                 selectedCpuFamilyRow = eligibleRows;
+                preferredFound       = true;
+            }
             ++eligibleRows;
         }
         ++i;
     }
+    /* Prefer the machine's base CPU series when the previous selection does
+       not carry over; extra families (such as V30 on a 286 machine) stay
+       available in the list without becoming the default. */
+    if (!preferredFound && (baseCpuFamilyRow >= 0))
+        selectedCpuFamilyRow = baseCpuFamilyRow;
     cpuRows.commit();
     modelCpu->removeRows(0, removeRows);
     ui->comboBoxCPU->setEnabled(eligibleRows > 1);
@@ -646,9 +657,9 @@ SettingsMachine::on_pushButtonConfigure_clicked()
     if (skipTimerChecks != (config_get_int(device->name, "skip_timer_checks", 0) != 0))
         updateCpuChoices(machineId);
 
-    /* The UniCORE PB810 BIOS removes onboard video: refresh Display choices
-       when the BIOS is changed via the Machine Configure dialog. */
-    if (!strcmp(machine_get_internal_name_ex(machineId), "pb810"))
+    /* The PB810 BIOS choice affects video and the IBM 5140's optional
+       serial/parallel adapter determines whether COM1 is present. */
+    if (!strcmp(machine_get_internal_name_ex(machineId), "pb810") || (machines[machineId].init == machine_ibm5140_init))
         emit currentMachineChanged(machineId);
 }
 

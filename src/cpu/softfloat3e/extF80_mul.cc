@@ -36,6 +36,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <stdint.h>
 #include "internals.h"
 #include "primitives.h"
+#include "s_extF80_normal.h"
 #include "specialize.h"
 #include "softfloat.h"
 
@@ -58,6 +59,17 @@ extFloat80_t extF80_mul(extFloat80_t a, extFloat80_t b, struct softfloat_status_
     struct uint128 sig128Z;
     uint16_t uiZ64;
     uint64_t uiZ0;
+
+    /* Two normal operands (exponent 1 to 7FFEh, integer bit set), nearly
+       every product: the product and its one-bit normalization
+       (softfloat_mulNormalExtF80), without the checks of the other
+       encodings, rounded inline when the result is in range */
+    if (extF80_isNormalPair(a, b)) {
+        struct softfloat_extF80_unrounded z;
+
+        softfloat_mulNormalExtF80(a, b, &z);
+        return softfloat_roundPackToExtF80_inline(z.sign, z.exp, z.sig, z.sigExtra, status);
+    }
 
     // handle unsupported extended double-precision floating encodings
     if (extF80_isUnsupported(a) || extF80_isUnsupported(b)) {
@@ -131,7 +143,7 @@ extFloat80_t extF80_mul(extFloat80_t a, extFloat80_t b, struct softfloat_status_
         sig128Z = softfloat_add128(sig128Z.v64, sig128Z.v0, sig128Z.v64, sig128Z.v0);
     }
     return
-        softfloat_roundPackToExtF80(signZ, expZ, sig128Z.v64, sig128Z.v0, softfloat_extF80_roundingPrecision(status), status);
+        softfloat_roundPackToExtF80_fast(signZ, expZ, sig128Z.v64, sig128Z.v0, softfloat_extF80_roundingPrecision(status), status);
     /*------------------------------------------------------------------------
     *------------------------------------------------------------------------*/
  propagateNaN:

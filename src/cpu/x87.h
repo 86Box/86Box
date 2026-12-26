@@ -238,13 +238,89 @@ is_IA_masked(void)
 }
 
 struct softfloat_status_t i387cw_to_softfloat_status_word(uint16_t control_word);
-uint16_t              FPU_exception(uint32_t fetchdat, uint16_t exceptions, int store);
+/* i387cw_to_softfloat_status_word inline, for the handlers: the same
+   status, built where it is used */
+static __inline struct softfloat_status_t
+i387cw_to_sf_status(uint16_t control_word)
+{
+    struct softfloat_status_t status;
+
+    /* 01b, reserved, runs as 11b (80 bits) on a real CPU */
+    switch (control_word & FPU_CW_PC) {
+        case FPU_PR_32_BITS:
+            status.extF80_roundingPrecision = 32;
+            break;
+        case FPU_PR_64_BITS:
+            status.extF80_roundingPrecision = 64;
+            break;
+        default:
+            status.extF80_roundingPrecision = 80;
+            break;
+    }
+    status.softfloat_exceptionFlags          = 0;
+    status.softfloat_roundingMode            = (control_word & FPU_CW_RC) >> 10;
+    status.softfloat_flush_underflow_to_zero = 0;
+    status.softfloat_suppressException       = 0;
+    status.softfloat_exceptionMasks          = control_word & FPU_CW_Exceptions_Mask;
+    status.softfloat_denormals_are_zeros     = 0;
+    return status;
+}
+
+/* A softfloat instruction the recompiler compiles: its function, and the
+   operand's size in bytes, 0 for a register form. Operands pass through
+   sf_jit_operand. A store answers the status word to leave after the write,
+   plus SF_JIT_STORE_FERR, or SF_JIT_STORE_SKIP to write nothing. fast: the
+   block makes the common case itself */
+#define SF_JIT_STORE      1
+#define SF_JIT_STORE_POP  2
+#define SF_JIT_STORE_SKIP (-1)
+#define SF_JIT_STORE_FERR 0x10000
+typedef struct sf_jit_op_t {
+    int (*fn)(uint32_t fetchdat);
+    int size;
+    int store;
+    int fast;
+} sf_jit_op_t;
+const sf_jit_op_t *sf_jit_lookup(int (*handler)(uint32_t fetchdat));
+extern uint64_t    sf_jit_operand;
+/* Nonzero when a softfloat instruction has to go to its handler: ES set,
+   IGNNE# asserted, EM or TS. A block works it out at its first such
+   instruction, and again after LMSW or an interpreted one not the FPU's;
+   later ones only test it (codegen_ops_fpu_sf.c). What sets ES sets it, and
+   the call of a handler from the block is followed by its update */
+extern uint32_t    sf_jit_guard;
+extern void        sf_jit_guard_update(void);
+
+uint16_t              FPU_exception_raise(uint32_t fetchdat, uint16_t exceptions, int store);
 int                   FPU_status_word_flags_fpu_compare(int float_relation);
 void                  FPU_write_eflags_fpu_compare(int float_relation);
 void                  FPU_stack_overflow(uint32_t fetchdat);
 void                  FPU_stack_underflow(uint32_t fetchdat, int stnr, int pop_stack);
 int                   FPU_handle_NaN32(extFloat80_t a, float32 b, extFloat80_t *r, struct softfloat_status_t *status);
 int                   FPU_handle_NaN64(extFloat80_t a, float64 b, extFloat80_t *r, struct softfloat_status_t *status);
+
+/* FPU_handle_NaN32 and FPU_handle_NaN64, called only when there is
+   something for them: a an unsupported encoding (a nonzero exponent
+   without the integer bit) or a NaN, b a NaN; answering 0 otherwise, as
+   they do */
+static __inline int
+FPU_handle_NaN32_pre(extFloat80_t a, float32 b, extFloat80_t *r, struct softfloat_status_t *status)
+{
+    const uint16_t exp = a.signExp & 0x7FFF;
+
+    if ((exp != 0x7FFF) && (!exp || (a.signif >> 63)) && (((b >> 23) & 0xFF) != 0xFF))
+        return 0;
+    return FPU_handle_NaN32(a, b, r, status);
+}
+static __inline int
+FPU_handle_NaN64_pre(extFloat80_t a, float64 b, extFloat80_t *r, struct softfloat_status_t *status)
+{
+    const uint16_t exp = a.signExp & 0x7FFF;
+
+    if ((exp != 0x7FFF) && (!exp || (a.signif >> 63)) && (((b >> 52) & 0x7FF) != 0x7FF))
+        return 0;
+    return FPU_handle_NaN64(a, b, r, status);
+}
 int                   FPU_tagof(const extFloat80_t reg);
 uint8_t               pack_FPU_TW(uint16_t twd);
 uint16_t              unpack_FPU_TW(uint16_t tag_byte);
@@ -323,6 +399,39 @@ FPU_save_regi_tag(extFloat80_t reg, int tag, int stnr)
     FPU_settagi(tag, stnr);
 }
 
+/* The exceptions a softfloat operation left. Nearly every instruction
+   raises nothing, or only exceptions the control word masks (an inexact
+   result, mostly): with neither IE nor ZE, FPU_exception_raise would only
+   set the flags, clear C1 for a precision loss rounded down, drop a held
+   store exception and return 0. That much is done here, in the handler. */
+void x87_ferr_store_hold(int was_es, uint16_t unmasked);
+
+/* x87_ferr_store_hold(0, 0), inline */
+extern uint16_t x87_ferr_store_unmasked;
+extern int      x87_ferr_store_was_es;
+
+static __inline void
+x87_ferr_store_clear(void)
+{
+    x87_ferr_store_unmasked = 0;
+    x87_ferr_store_was_es   = 0;
+}
+
+static __inline uint16_t
+FPU_exception(uint32_t fetchdat, uint16_t exceptions, int store)
+{
+    if (!(exceptions & (FPU_EX_Invalid | FPU_EX_Zero_Div)) &&
+        !(exceptions & ~fpu_state.cwd & FPU_CW_Exceptions_Mask)) {
+        exceptions &= FPU_SW_Exceptions_Mask;
+        fpu_state.swd |= exceptions;
+        if ((exceptions & (FPU_EX_Precision | FPU_SW_C1)) == FPU_EX_Precision)
+            fpu_state.swd &= ~FPU_SW_C1;
+        x87_ferr_store_clear();
+        return 0;
+    }
+    return FPU_exception_raise(fetchdat, exceptions, store);
+}
+
 #ifdef FPU_8087
 #define FPU_check_pending_exceptions()        \
     do {                                      \
@@ -348,7 +457,7 @@ FPU_save_regi_tag(extFloat80_t reg, int tag, int stnr)
             return 1;                          \
         } else if (!fpu_ignne) {               \
             cpu_state.pc = cpu_state.oldpc;    \
-            x87_ferr_assert();                 \
+            x87_ferr_wait();                   \
             x87_op |= X87_OP_NOT_EXECUTED;     \
             return 1;                          \
         }                                      \
@@ -370,12 +479,14 @@ int x87_legacy_pending(void);
 int x87_legacy_pending_entry(void);
 
 void x87_ferr_assert(void);
+void x87_ferr_wait(void);
 void x87_ferr_raised(int was_es, uint16_t unmasked, uint16_t op);
 void x87_ferr_nowait(uint16_t op);
 void x87_ferr_clear(void);
 void x87_ferr_loaded(int was_es, int es_now);
 void x87_ferr_store_hold(int was_es, uint16_t unmasked);
 void x87_ferr_store_done(void);
+int  x87_ferr_store_held(void);
 void x87_legacy_status_es(int was_es, uint16_t op);
 void x87_sf_status_es(int was_es, uint16_t op);
 

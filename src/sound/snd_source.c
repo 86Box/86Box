@@ -48,7 +48,10 @@ typedef struct sound_source_t {
 
     double                 req_rate;   /* Rate the card asked for, 0 for none. */
     int                    in_block;   /* get_buffer is running: a new rate waits for the block's end. */
-    int                    tapped;     /* Its share of its class's next automation block is in. */
+    double                 tpos;       /* Where its running block starts on its class's timeline, in frames. */
+    int                    tsplit;     /* After a CPU speed change, the samples of the running block before it (-1: none), */
+    double                 tstep0;     /* which each take this many frames, */
+    double                 tfix;       /* and what the sample being made at the change takes more than one at the new clock. */
 
     pc_timer_t             timer;
     uint64_t               latch;
@@ -68,29 +71,22 @@ static sound_source_t *first_sound_source = NULL;
 static sound_source_t *last_sound_source  = NULL;
 
 /* What the sources of a stream class have produced together, for automation.
-   The sources of a class run in lockstep, so a block is complete when all of
-   them have delivered theirs. */
+   The class has a timeline of frames at its stream's rate, and each source's
+   samples go on it by emulated time: a source that runs at another rate, or
+   whose blocks end at other times, is still mixed with the others at the
+   moment it was heard. A frame is handed out once every source has passed it. */
 typedef struct sound_class_mix_t {
-    int32_t *buf;
-    void *   out;
-    int      len;
-    int      done;
+    double * acc;    /* Stereo frames of the timeline from emit on. */
+    int16_t *out;
+    int      cap;    /* Frames acc holds. */
+    int      rate;
+    double   period; /* Of a frame, in timer units. */
+    int64_t  emit;   /* Timeline frame of acc[0]: all before it is handed out. */
 } sound_class_mix_t;
 
 static sound_class_mix_t class_mix[I_MAX] = { 0 };
 
 static void sound_source_identify(sound_source_t *src);
-
-static int
-sound_source_class_count(const int cls)
-{
-    int count = 0;
-
-    for (const sound_source_t *src = first_sound_source; src != NULL; src = src->next)
-        count += (src->cls == cls);
-
-    return count;
-}
 
 static sound_source_t *
 sound_source_class_first(const int cls)
@@ -103,84 +99,292 @@ sound_source_class_first(const int cls)
     return NULL;
 }
 
-/* The frames of a block of a stream class as seen by automation: the main
-   stream is always presented at the default host rate, no matter which rate
-   its sources currently run at. */
-static int
-sound_source_class_frames(const sound_source_t *src)
+/* A frame of a class's timeline in timer units: what a source running at the
+   stream's own rate takes per sample, so that such a source lands on the
+   timeline one sample per frame, unchanged. */
+static double
+sound_class_period(const int rate)
 {
-    return (src->cls == (I_NORMAL + 1)) ? (sound_sample_rate / 50) : src->buffer_size;
+    return (double) (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) rate));
+}
+
+static sound_class_mix_t *sound_class_mix_get(uint8_t stream);
+
+/* Frames of its class's timeline per sample of a source. */
+static double
+sound_source_class_step(const sound_source_t *src)
+{
+    return (double) src->latch / sound_class_mix_get((uint8_t) (src->cls - 1))->period;
+}
+
+/* Frames that the first n samples of a source's running block take, each
+   one since the last CPU speed change step frames. */
+static inline double
+sound_source_class_span_at(const sound_source_t *src, const double step, const int n)
+{
+    if ((src->tsplit < 0) || (n <= src->tsplit))
+        return (double) n * ((src->tsplit < 0) ? step : src->tstep0);
+
+    return ((double) src->tsplit * src->tstep0) + src->tfix + ((double) (n - src->tsplit) * step);
+}
+
+static double
+sound_source_class_span(const sound_source_t *src, const int n)
+{
+    return sound_source_class_span_at(src, sound_source_class_step(src), n);
+}
+
+static sound_class_mix_t *
+sound_class_mix_get(const uint8_t stream)
+{
+    sound_class_mix_t *mix  = &class_mix[stream];
+    const int          rate = sound_stream_rate(stream);
+
+    if ((mix->acc == NULL) || (mix->rate != rate)) {
+        /* The sources keep their places, in frames at the new rate. */
+        if ((mix->acc != NULL) && (mix->rate > 0)) {
+            for (sound_source_t *s = first_sound_source; s != NULL; s = s->next) {
+                if (s->cls == (stream + 1)) {
+                    s->tpos = (s->tpos - (double) mix->emit) * (double) rate / (double) mix->rate;
+                    s->tstep0 *= (double) rate / (double) mix->rate;
+                    s->tfix *= (double) rate / (double) mix->rate;
+                }
+            }
+        }
+
+        free(mix->acc);
+        free(mix->out);
+        mix->rate   = rate;
+        mix->period = sound_class_period(rate);
+        mix->cap    = (rate / 50) * 8;
+        mix->acc    = (double *) calloc(mix->cap * 2, sizeof(double));
+        mix->out    = (int16_t *) calloc(mix->cap * 2, sizeof(int16_t));
+        mix->emit   = 0;
+    }
+
+    return mix;
+}
+
+/* Hands out the first frames of the timeline, at most the frames acc holds. */
+static void
+sound_class_emit_part(const uint8_t stream, sound_class_mix_t *mix, const int frames)
+{
+    for (int c = 0; c < (frames * 2); c++) {
+        const double v = mix->acc[c];
+
+        mix->out[c] = (int16_t) ((v >= 32767.0) ? 32767 : ((v <= -32768.0) ? -32768 : lrint(v)));
+    }
+
+    automation_audio(stream, mix->out, frames * 2);
+
+    memmove(mix->acc, mix->acc + (frames * 2), (mix->cap - frames) * 2 * sizeof(double));
+    memset(mix->acc + ((mix->cap - frames) * 2), 0x00, frames * 2 * sizeof(double));
+    mix->emit += frames;
 }
 
 static void
-sound_source_class_tap(sound_source_t *src)
+sound_class_emit(const uint8_t stream, sound_class_mix_t *mix, int64_t frames)
 {
-    const uint8_t      stream = (uint8_t) (src->cls - 1);
-    sound_class_mix_t *mix    = &class_mix[stream];
-    const int          frames = sound_source_class_frames(src);
-    const int          len    = frames * 2;
+    while (frames > 0) {
+        const int n = (frames > mix->cap) ? mix->cap : (int) frames;
 
-    if (mix->len != len) {
-        free(mix->buf);
-        free(mix->out);
-        mix->buf  = (int32_t *) calloc(len, sizeof(int32_t));
-        mix->out  = calloc(len, sizeof(int16_t));
-        mix->len  = len;
-        mix->done = 0;
-    }
-
-    if (frames == src->buffer_size) {
-        for (int c = 0; c < len; c++)
-            mix->buf[c] += src->buf[c];
-    } else {
-        for (int c = 0; c < frames; c++) {
-            const int ind = (int) (((int64_t) c * src->buffer_size) / frames);
-
-            mix->buf[c * 2]     += src->buf[ind * 2];
-            mix->buf[c * 2 + 1] += src->buf[ind * 2 + 1];
-        }
-    }
-
-    src->tapped = 1;
-    if (++mix->done < sound_source_class_count(src->cls))
-        return;
-
-    {
-        int16_t *out = (int16_t *) mix->out;
-
-        for (int c = 0; c < len; c++) {
-            int32_t v = mix->buf[c];
-
-            out[c] = (int16_t) ((v > 32767) ? 32767 : ((v < -32768) ? -32768 : v));
-        }
-    }
-
-    automation_audio(stream, mix->out, len);
-
-    memset(mix->buf, 0x00, len * sizeof(int32_t));
-    mix->done = 0;
-    for (sound_source_t *s = first_sound_source; s != NULL; s = s->next) {
-        if (s->cls == src->cls)
-            s->tapped = 0;
+        sound_class_emit_part(stream, mix, n);
+        frames -= n;
     }
 }
 
-/* Samples a stream class has ticked since its last block, as its first
-   source counts them. A block is handed to automation only once every source
-   of the class has finished its share, and the sources' blocks end at
-   different times: while the first source is already into its next block,
-   waiting for the others, the block it finished counts too. */
+/* Makes room in acc for the timeline up to frame end (exclusive). acc grows
+   to hold a block that spans more frames than it does (a source slowed down by
+   a CPU clock divider); past ten seconds, the oldest frames are handed out as
+   they are, without waiting for a source that far behind. */
+static void
+sound_class_reserve(const uint8_t stream, sound_class_mix_t *mix, const int64_t end)
+{
+    const int64_t need = end - mix->emit;
+    const int     max  = mix->rate * 10;
+
+    if ((need > mix->cap) && (mix->cap < max)) {
+        const int cap = (need > max) ? max : (int) need;
+
+        mix->acc = (double *) realloc(mix->acc, (size_t) cap * 2 * sizeof(double));
+        mix->out = (int16_t *) realloc(mix->out, (size_t) cap * 2 * sizeof(int16_t));
+        memset(mix->acc + ((size_t) mix->cap * 2), 0x00, (size_t) (cap - mix->cap) * 2 * sizeof(double));
+        mix->cap = cap;
+    }
+
+    if (need > mix->cap)
+        sound_class_emit(stream, mix, need - mix->cap);
+}
+
+/* A source's finished block, onto its class's timeline. Sample k covers
+   [tpos + k * step, tpos + (k + 1) * step): each frame it overlaps gets it
+   weighted by the overlap, which for a source at the stream's rate is the
+   sample itself in one frame. */
+static void
+sound_source_class_tap(sound_source_t *src, const int frames)
+{
+    const uint8_t      stream = (uint8_t) (src->cls - 1);
+    sound_class_mix_t *mix    = sound_class_mix_get(stream);
+    const double       step   = sound_source_class_step(src);
+    const double       base   = src->tpos;
+    const double       end    = base + sound_source_class_span_at(src, step, frames);
+    double             low;
+
+    sound_class_reserve(stream, mix, (int64_t) ceil(end));
+
+    for (int k = 0; k < frames; k++) {
+        double       a = base + sound_source_class_span_at(src, step, k);
+        const double b = base + sound_source_class_span_at(src, step, k + 1);
+        const double l = (double) src->buf[k * 2];
+        const double r = (double) src->buf[k * 2 + 1];
+        int64_t      j;
+
+        if (b <= (double) mix->emit)
+            continue;
+        if (a < (double) mix->emit)
+            a = (double) mix->emit;
+
+        j = (int64_t) floor(a);
+        while (a < b) {
+            const double e = ((double) (j + 1) < b) ? (double) (j + 1) : b;
+            double      *d = &mix->acc[(j - mix->emit) * 2];
+
+            d[0] += l * (e - a);
+            d[1] += r * (e - a);
+            a = e;
+            j++;
+        }
+    }
+
+    src->tpos = end;
+
+    /* A block cut short before the sample being made at a speed change: that
+       sample is the next block's first. */
+    if ((src->tsplit >= 0) && (frames == src->tsplit)) {
+        src->tsplit = 0;
+        src->tstep0 = 0.0;
+    } else {
+        src->tsplit = -1;
+        src->tfix   = 0.0;
+    }
+
+    low = end;
+    for (const sound_source_t *s = first_sound_source; s != NULL; s = s->next) {
+        if ((s->cls == src->cls) && (s->tpos < low))
+            low = s->tpos;
+    }
+
+    if ((int64_t) floor(low) > mix->emit)
+        sound_class_emit(stream, mix, (int64_t) floor(low) - mix->emit);
+}
+
+/* Timer units from a source's last sample to now. Its timer is due one period
+   after that sample, or already overdue, if the CPU has run past it. It fires
+   once the TSC reaches the whole cycle it is due in, so now can also be a
+   fraction of a cycle short of it: the count is then less than one period, or
+   below zero right after a sample, and the next one starts that much sooner. */
+static double
+sound_source_since_last(const sound_source_t *src)
+{
+    /* Modulo 2^64 cycles, as TIMER_LESS_THAN_VAL does: the TSC can wrap. */
+    const int64_t cycles = (int64_t) ((uint64_t) tsc - src->timer.ts_integer);
+
+    return ((double) cycles * 4294967296.0) - (double) src->timer.ts_frac + (double) src->latch;
+}
+
+/* Frames of its class's timeline from the start of a source's running block
+   to now: its samples so far, and the part of the one being made. */
+static double
+sound_source_class_now(sound_source_t *src)
+{
+    const double period = sound_class_mix_get((uint8_t) (src->cls - 1))->period;
+    double       frames = sound_source_class_span(src, src->pos);
+
+    if (timer_is_enabled(&src->timer))
+        frames += sound_source_since_last(src) / period;
+    if (src->tsplit == src->pos)
+        frames += src->tfix;
+
+    return frames;
+}
+
+/* The CPU clock has changed, and with it the timer units: each source's
+   period is worked out again, and the sample being made keeps the time it has
+   left, at the new clock. What the running blocks have so far keeps the length
+   it took at the old clock on the timelines. */
+void
+sound_source_speed_changed(void)
+{
+    for (sound_source_t *src = first_sound_source; src != NULL; src = src->next) {
+        const double   rate    = (src->req_rate > 0.0) ? src->req_rate : (double) src->sample_rate;
+        const uint64_t old     = src->latch;
+        const uint64_t latch   = (rate > 0.0) ? (uint64_t) ((double) TIMER_USEC * (1000000.0 / rate)) : old;
+        const int      running = timer_is_enabled(&src->timer);
+        double         left    = 0.0; /* Timer units to the next sample, at the old clock; < 0 if overdue. */
+        double         left_new = 0.0;
+
+        if ((latch == old) || (old == 0))
+            continue;
+
+        if (running) {
+            left     = (double) old - sound_source_since_last(src);
+            left_new = (double) llrint(left * ((double) latch / (double) old));
+            timer_advance_u64(&src->timer, (uint64_t) (int64_t) (left_new - left));
+        }
+
+        if (src->cls != 0) {
+            const sound_class_mix_t *mix  = sound_class_mix_get((uint8_t) (src->cls - 1));
+            const double             p_old = mix->period;
+            const double             p_new = sound_class_period(mix->rate);
+            /* The sample being made: the part before the change, as it went at
+               the old clock, and the rest at the new one. */
+            const double             made  = ((double) old - left) / p_old;
+            const double             fix   = running ? (made + (left_new / p_new) - ((double) latch / p_new)) : 0.0;
+
+            if (src->tsplit == src->pos)
+                /* Still the sample being made at the last change. */
+                src->tfix += fix;
+            else {
+                /* The samples before the change share what they took. */
+                const double span = sound_source_class_span(src, src->pos);
+
+                src->tstep0 = (src->pos > 0) ? (span / (double) src->pos) : 0.0;
+                src->tsplit = src->pos;
+                src->tfix   = fix;
+            }
+        }
+
+        src->latch = latch;
+    }
+
+    for (int i = 0; i < I_MAX; i++) {
+        if (class_mix[i].acc != NULL)
+            class_mix[i].period = sound_class_period(class_mix[i].rate);
+    }
+}
+
+/* Frames of a stream class's timeline up to now, as its first source counts
+   them, that have not been handed out yet. */
 int
 sound_source_class_pending(const uint8_t stream)
 {
-    const sound_source_t *src = sound_source_class_first(stream + 1);
-    int                   frames;
+    const sound_source_t    *src;
+    const sound_class_mix_t *mix;
+    double                   span;
+    int64_t                  frames;
 
-    if (src == NULL)
+    if (stream >= I_MAX)
         return 0;
 
-    frames = sound_source_class_frames(src);
-    return (src->tapped ? frames : 0) + (int) (((int64_t) src->pos * frames) / src->buffer_size);
+    src = sound_source_class_first(stream + 1);
+    mix = &class_mix[stream];
+    if ((src == NULL) || (mix->acc == NULL))
+        return 0;
+
+    /* First, as it can move the timeline. */
+    span   = sound_source_class_span(src, src->pos);
+    frames = (int64_t) floor(src->tpos + span) - mix->emit;
+    return (frames < 0) ? 0 : ((frames > INT32_MAX) ? INT32_MAX : (int) frames);
 }
 
 /* See sound_poll_offset_delay(): the phase of the main stream's sources. */
@@ -273,6 +477,9 @@ void
 sound_source_set_sample_rate(void *priv)
 {
     sound_source_t *src = (sound_source_t *) priv;
+    /* The running block is dropped: its time is silence, and the first new
+       sample starts now. */
+    const double    now = (src->cls != 0) ? (src->tpos + sound_source_class_now(src)) : 0.0;
 
     sound_source_do_close(src);
     sound_source_dealloc_buffers(src);
@@ -284,6 +491,9 @@ sound_source_set_sample_rate(void *priv)
     sound_source_do_init(src);
 
     timer_set_delay_u64(&src->timer, src->latch);
+    src->tsplit = -1;
+    src->tfix   = 0.0;
+    src->tpos   = now;
 }
 
 static void sound_source_switch_rate(sound_source_t *src);
@@ -349,7 +559,17 @@ sound_source_apply_rate(sound_source_t *src)
 
     if (rate == src->sample_rate) {
         /* Same host rate: only follow the exact period, to stay in step with the card. */
-        src->latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / src->req_rate));
+        const uint64_t latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / src->req_rate));
+
+        /* The next sample is due one old period on: it takes the difference
+           more on the timeline. */
+        if ((src->cls != 0) && (latch != src->latch)) {
+            src->tsplit = 0;
+            src->tstep0 = 0.0;
+            src->tfix   = ((double) src->latch - (double) latch) / sound_class_mix_get((uint8_t) (src->cls - 1))->period;
+        }
+
+        src->latch = latch;
         return;
     }
 
@@ -374,10 +594,8 @@ sound_source_block(sound_source_t *src, const int frames)
         src->in_block = 0;
     }
 
-    /* A block cut short by a rate change stays out of the automation tap,
-       which mixes the sources of a class whole block by whole block. */
-    if ((src->cls != 0) && (frames == src->buffer_size))
-        sound_source_class_tap(src);
+    if ((src->cls != 0) && (frames > 0))
+        sound_source_class_tap(src, frames);
 
     const int    gained = (src->gain != 0);
     const double factor = gained ? sound_source_gain_factor(src->gain) : 1.0;
@@ -403,7 +621,10 @@ sound_source_block(sound_source_t *src, const int frames)
 static void
 sound_source_switch_rate(sound_source_t *src)
 {
-    void *old;
+    void *       old;
+    /* The first sample at the new rate is one new period from now: the time
+       since the last one at the old rate is in neither. */
+    const double now = (src->cls != 0) ? (src->tpos + sound_source_class_now(src)) : 0.0;
 
     if (src->pos > 0)
         sound_source_block(src, src->pos);
@@ -424,8 +645,12 @@ sound_source_switch_rate(sound_source_t *src)
     src->src = sound_backend_replace_source(old, src->sample_rate, src->buffer_size * 2);
 
     /* The next sample at the new rate is one new period away. */
-    if (timer_is_enabled(&src->timer))
+    if (timer_is_enabled(&src->timer)) {
         timer_set_delay_u64(&src->timer, src->latch);
+        src->tsplit = -1;
+        src->tfix   = 0.0;
+        src->tpos   = now;
+    }
 }
 
 void
@@ -531,6 +756,7 @@ sound_source_init(const device_t *info)
     sound_source_t *src     = (sound_source_t *) calloc(1, sizeof(sound_source_t));
 
     src->sample_rate        = info->local;
+    src->tsplit             = -1;
     src->buffer_size        = src->sample_rate / 50;
     src->latch              = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) src->sample_rate));
 
@@ -624,6 +850,7 @@ sound_source_add_unmerged(const int sample_rate, const int frames,
 
     src->sample_rate = sample_rate;
     src->buffer_size = frames;
+    src->tsplit      = -1;
     src->latch       = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) sample_rate));
     src->get_buffer  = get_buffer;
     src->priv        = priv;
@@ -665,10 +892,27 @@ sound_source_add_stream(const uint8_t stream,
     if (src != NULL) {
         src->cls = stream + 1;
 
-        /* Join the phase of the class, so that its blocks complete together. */
+        /* Join the phase of the class, so that its blocks complete together.
+           Its next sample is due with the peer's, which places it on the
+           timeline. */
         if ((peer != NULL) && (peer != src) && timer_is_enabled(&peer->timer)) {
-            src->pos = (int) (((int64_t) peer->pos * src->buffer_size) / peer->buffer_size);
+            /* Due with the peer's next sample, or now if that is overdue. */
+            const double next = sound_source_class_span(peer, peer->pos + 1);
+            const double now  = sound_source_class_now(peer);
+
+            src->pos  = (int) (((int64_t) peer->pos * src->buffer_size) / peer->buffer_size);
             timer_set_delay_u64(&src->timer, timer_get_remaining_u64(&peer->timer));
+            src->tpos = peer->tpos + ((now > next) ? now : next) - ((double) (src->pos + 1) * sound_source_class_step(src));
+        } else if ((peer != NULL) && (peer != src)) {
+            const double now = sound_source_class_now(peer);
+
+            src->tpos = peer->tpos + now;
+        } else {
+            /* The first of its class: what the last ones left is gone. */
+            sound_class_mix_t *mix = sound_class_mix_get(stream);
+
+            memset(mix->acc, 0x00, mix->cap * 2 * sizeof(double));
+            src->tpos = (double) mix->emit;
         }
     }
 

@@ -43,6 +43,7 @@ int                joystick_type[GAMEPORT_MAX];
 enum { TEST_DUAL_JOYSTICK = 100, TEST_PADDLE };
 static int         config_base = 1, config_irq = 3;
 static int         config_switches = 8, config_music_rom;
+static void (*first_mix)(int32_t *, uint16_t, void *); /* An -86's OPNA stream. */
 static rom_t      *mapped_music_rom;
 static uint16_t    irq_lines;
 static pc_timer_t *active_timers[16];
@@ -100,6 +101,8 @@ void *
 sound_source_add_stream(uint8_t stream, void (*fn)(int32_t *, uint16_t, void *), void *priv)
 {
     (void) stream;
+    if (!mix)
+        first_mix = fn;
     mix      = fn;
     mix_priv = priv;
     return priv;
@@ -304,6 +307,53 @@ timer_on_auto(pc_timer_t *t, double us)
     timer_disable(t);
     timer_set_delay_u64(t, (uint64_t) (us * TIMER_USEC));
 }
+/*
+ * When track_sound is set, advance() also moves sound_pos_global with
+ * emulated time and retires each full buffer through the mixer, as
+ * sound_poll() does, so chip generation runs inside timer callbacks.
+ */
+#define TRACK_MAX_FRAMES (48000u / 2u)
+static bool     track_sound;
+static uint64_t track_buf_start;
+static int32_t  track_out[TRACK_MAX_FRAMES * 2];
+static unsigned track_frames;
+static void
+track_sound_start(void)
+{
+    track_sound      = true;
+    track_buf_start  = tsc;
+    track_frames     = 0;
+    sound_pos_global = 0;
+}
+static void
+track_sound_stop(void)
+{
+    track_sound      = false;
+    sound_pos_global = 0;
+}
+static void
+track_sound_sync(void)
+{
+    if (!track_sound || !mix)
+        return;
+    for (;;) {
+        const uint64_t frames = (tsc - track_buf_start) * 48000u / 1000000u;
+        if (frames < SOUNDBUFLEN) {
+            sound_pos_global = (int) frames;
+            return;
+        }
+        int32_t buffer[SOUNDBUFLEN * 2];
+        memset(buffer, 0, sizeof(buffer));
+        sound_pos_global = SOUNDBUFLEN;
+        mix(buffer, SOUNDBUFLEN, mix_priv);
+        sound_pos_global = 0;
+        track_buf_start += SOUNDBUFLEN * 1000000u / 48000u;
+        for (unsigned i = 0; i < SOUNDBUFLEN && track_frames < TRACK_MAX_FRAMES; i++, track_frames++) {
+            track_out[track_frames * 2]     = buffer[i * 2];
+            track_out[track_frames * 2 + 1] = buffer[i * 2 + 1];
+        }
+    }
+}
 static void
 advance(unsigned us)
 {
@@ -316,10 +366,12 @@ advance(unsigned us)
         if (!next)
             break;
         tsc = next->ts_integer;
+        track_sound_sync();
         timer_disable(next);
         next->callback(next->priv);
     }
     tsc = end;
+    track_sound_sync();
 }
 static void
 reg(uint16_t base, unsigned bank, uint8_t addr, uint8_t value)
@@ -353,6 +405,7 @@ test_adpcm_end(uint16_t base)
     }
     reg(base, 1, 8, 0xee); /* A write after EOS must not overwrite data. */
     reg(base, 1, 0, 0x20);
+    reg(base, 1, 0x10, 0x80); /* Acknowledge EOS before reading back. */
     (void) read_reg(base, 1, 8);
     (void) read_reg(base, 1, 8);
     for (unsigned n = 0; n < 32; n++) {
@@ -908,6 +961,112 @@ test_pcm_internal_86_id(void)
 }
 
 static void
+test_86_opna_mask(void)
+{
+    /* A460h bit 1 cuts off the OPNA's ports and nothing else. */
+    for (unsigned i = 0; i < 2; i++) {
+        const uint16_t base = i ? 0x288 : 0x188;
+        config_base         = (int) i;
+        config_irq          = 0; /* INT5 */
+        void *dev           = pc98_86_device.init(&pc98_86_device);
+        CHECK(dev != NULL);
+        if (!dev)
+            continue;
+
+        /* An SSG tone, and timer A due while the ports are cut off. */
+        outb(0xa460, 1);
+        reg(base, 0, 0x00, 0x40);
+        reg(base, 0, 0x01, 0x00);
+        reg(base, 0, 0x07, 0x3e);
+        reg(base, 0, 0x08, 0x0f);
+        reg(base, 0, 0x24, 0xff);
+        reg(base, 0, 0x25, 0x03);
+        reg(base, 0, 0x27, 0x05);
+        reg(base, 0, 0x02, 0x35);
+        for (unsigned bits = 2; bits < 4; bits++) {
+            outb(0xa460, (uint8_t) (0x40 | bits));
+            CHECK((inb(0xa460) & 3) == bits);
+            for (unsigned offset = 0; offset < 8; offset += 2)
+                CHECK(inb(base + offset) == 0xff);
+            outb(base, 0x02);
+            outb(base + 2, 0x59); /* Dropped. */
+            CHECK(inb(0xa466) != 0xff && inb(0xa468) != 0xff && inb(0xa46a) != 0xff);
+        }
+
+        /* The chip runs on: the interrupt arrives and the tone still plays. */
+        advance(1000);
+        CHECK(irq_lines == (1u << 12));
+        int32_t buffer[512 * 2] = { 0 };
+        sound_pos_global        = 512;
+        first_mix(buffer, 512, mix_priv);
+        CHECK(stereo_peak(buffer, 0, 512, 0) > 100);
+        sound_pos_global = 0;
+
+        /* A flag reset does not get through either. */
+        outb(base, 0x27);
+        outb(base + 2, 0x10);
+        CHECK(irq_lines == (1u << 12));
+
+        outb(0xa460, 1);
+        CHECK(inb(base) & 1);
+        CHECK(read_reg(base, 0, 0x02) == 0x35);
+        reg(base, 0, 0x27, 0x10);
+        CHECK(irq_lines == 0 && !(inb(base) & 1));
+
+        outb(0xa460, 2);
+        pc98_86_device.reset(dev);
+        CHECK((inb(0xa460) & 3) == 0 && inb(base) != 0xff);
+        pc98_86_device.close(dev);
+        CHECK(active_count == 0);
+    }
+    config_base = 0;
+    config_irq  = 3;
+}
+
+static void
+test_86_opna_with_internal_pcm(void)
+{
+    /* The Xe10 firmware writes 73h to A460h with the built-in sound on, and
+     * a real one then reads FFh from an -86 board's OPNA. The board's own bit
+     * decides that, not who answers A460h. The harness holds one handler per
+     * port, so the board's A460h handler is called directly. */
+    config_base            = 0;
+    void        *board     = pc98_86_device.init(&pc98_86_device);
+    const port_t id        = ports[0xa460];
+    const uint16_t base    = 0x188;
+    ports[0xa460]          = (port_t) { 0 };
+    void *pcm              = pc98_pcm_internal_device.init(&pc98_pcm_internal_device);
+    CHECK(board != NULL && pcm != NULL);
+    if (board && pcm) {
+        outb(0x0c24, 0xc0);
+        outb(0xa460, 0x73);
+        id.write(0xa460, 0x73, board);
+        CHECK(inb(0xa460) == 0x73);
+        for (unsigned offset = 0; offset < 8; offset += 2)
+            CHECK(inb(base + offset) == 0xff);
+
+        /* Turning the built-in sound off does not bring the OPNA back. */
+        outb(0x0c24, 0x40);
+        CHECK(id.read(0xa460, board) == 0x43 && inb(base) == 0xff);
+
+        /* Clearing the bit does, with the built-in sound still on. */
+        outb(0x0c24, 0xc0);
+        id.write(0xa460, 0x70, board);
+        CHECK(pc98_pcm_internal_claims_port(0xa460));
+        CHECK(read_reg(base, 0, 0xff) == 0x01);
+        CHECK(inb(base + 4) == 0xff && inb(base + 6) == 0xff);
+        id.write(0xa460, 0x71, board);
+        CHECK(inb(base + 4) != 0xff);
+    }
+    if (pcm)
+        pc98_pcm_internal_device.close(pcm);
+    ports[0xa460] = id;
+    if (board)
+        pc98_86_device.close(board);
+    CHECK(active_count == 0);
+}
+
+static void
 test_wsn_internal_pcm_id(void)
 {
     sound_card_current[0] = SOUND_INTERNAL;
@@ -943,6 +1102,724 @@ test_wsn_internal_pcm_id(void)
     sound_card_current[0] = SOUND_NONE;
 }
 
+static void
+render_audio(int32_t *buffer, unsigned frames)
+{
+    memset(buffer, 0, (size_t) frames * 2u * sizeof(*buffer));
+    mix(buffer, (uint16_t) frames, mix_priv);
+}
+
+static bool
+range_in(const int32_t *buffer, unsigned start, unsigned end, unsigned channel, int32_t lo, int32_t hi)
+{
+    for (unsigned i = start; i < end; i++) {
+        const int32_t v = buffer[2 * i + channel];
+        if (v < lo || v > hi)
+            return false;
+    }
+    return true;
+}
+
+static void
+test_opna_direct_dac(void)
+{
+    config_base         = 1;
+    config_irq          = 3;
+    const uint16_t base = 0x188;
+    void          *dev  = pc98_speakboard_device.init(&pc98_speakboard_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+
+    int32_t buffer[512 * 2];
+
+    /* Start an audible FM tone on channel 4 (bank 1). */
+    for (unsigned op = 0; op < 4; op++) {
+        reg(base, 1, 0x30 + op * 4, 1);
+        reg(base, 1, 0x40 + op * 4, 0);
+        reg(base, 1, 0x50 + op * 4, 0x1f);
+        reg(base, 1, 0x80 + op * 4, 0x0f);
+    }
+    reg(base, 1, 0xb0, 7);
+    reg(base, 1, 0xb4, 0xc0);
+    reg(base, 1, 0xa4, 0x22);
+    reg(base, 1, 0xa0, 0x69);
+    reg(base, 0, 0x28, 0xf4);
+    render_audio(buffer, 512);
+    CHECK(stereo_peak(buffer, 0, 512, 0) > 100);
+    CHECK(stereo_peak(buffer, 0, 512, 1) > 100);
+
+    /* Key off FM to isolate Direct DAC enable/scaling/panning checks. */
+    reg(base, 0, 0x28, 0x04);
+    reg(base, 0, 0x08, 0x00);
+    render_audio(buffer, 512);
+
+    /* Direct DAC must stay inactive unless both SAMPLE and DA/AD are set. */
+    reg(base, 1, 0x0b, 0x00); /* LEVEL = 0 must not attenuate Direct DAC. */
+    reg(base, 1, 0x0e, 0x40);
+    reg(base, 1, 0x01, 0xc4); /* DA/AD=1, SAMPLE=0 */
+    render_audio(buffer, 512);
+    CHECK(range_in(buffer, 16, 512, 0, 0, 0));
+    CHECK(range_in(buffer, 16, 512, 1, 0, 0));
+
+    reg(base, 1, 0x01, 0xc8); /* SAMPLE=1, DA/AD=0 (A/D mode) */
+    render_audio(buffer, 512);
+    CHECK(range_in(buffer, 16, 512, 0, 0, 0));
+    CHECK(range_in(buffer, 16, 512, 1, 0, 0));
+    CHECK(read_reg(base, 1, 0x0f) == 0x00);
+
+    /* Direct DAC active: signed 8-bit two's complement scaling & sign. */
+    reg(base, 1, 0x01, 0xcc); /* SAMPLE=1, DA/AD=1, L+R */
+    reg(base, 1, 0x0e, 0x40); /* +64 -> ~+16384 */
+    render_audio(buffer, 512);
+    CHECK(range_in(buffer, 16, 512, 0, 16384 - 512, 16384 + 512));
+    CHECK(range_in(buffer, 16, 512, 1, 16384 - 512, 16384 + 512));
+
+    reg(base, 1, 0x0e, 0xc0); /* -64 -> ~-16384 */
+    render_audio(buffer, 512);
+    CHECK(range_in(buffer, 16, 512, 0, -16384 - 512, -16384 + 512));
+    CHECK(range_in(buffer, 16, 512, 1, -16384 - 512, -16384 + 512));
+
+    reg(base, 1, 0x0e, 0x00); /* 0 -> 0 */
+    render_audio(buffer, 512);
+    CHECK(range_in(buffer, 16, 512, 0, 0, 0));
+    CHECK(range_in(buffer, 16, 512, 1, 0, 0));
+
+    /* Left-only and right-only panning. */
+    reg(base, 1, 0x0e, 0x40);
+    reg(base, 1, 0x01, 0x8c); /* Left only */
+    render_audio(buffer, 512);
+    CHECK(range_in(buffer, 16, 512, 0, 16384 - 512, 16384 + 512));
+    CHECK(range_in(buffer, 16, 512, 1, 0, 0));
+
+    reg(base, 1, 0x01, 0x4c); /* Right only */
+    render_audio(buffer, 512);
+    CHECK(range_in(buffer, 16, 512, 0, 0, 0));
+    CHECK(range_in(buffer, 16, 512, 1, 16384 - 512, 16384 + 512));
+
+    /* SPOFF=1 ($100=0x08), RESET=1 ($100=0x01) and $10F writes must not
+     * mute or alter Direct DAC output. */
+    reg(base, 1, 0x01, 0xcc);
+    reg(base, 1, 0x00, 0x08);
+    render_audio(buffer, 512);
+    CHECK(range_in(buffer, 16, 512, 0, 16384 - 512, 16384 + 512));
+    CHECK(range_in(buffer, 16, 512, 1, 16384 - 512, 16384 + 512));
+
+    reg(base, 1, 0x00, 0x01);
+    render_audio(buffer, 512);
+    CHECK(range_in(buffer, 16, 512, 0, 16384 - 512, 16384 + 512));
+    CHECK(range_in(buffer, 16, 512, 1, 16384 - 512, 16384 + 512));
+
+    reg(base, 1, 0x0f, 0xa5);
+    render_audio(buffer, 512);
+    CHECK(range_in(buffer, 16, 512, 0, 16384 - 512, 16384 + 512));
+    CHECK(range_in(buffer, 16, 512, 1, 16384 - 512, 16384 + 512));
+
+    reg(base, 1, 0x00, 0x00);
+    reg(base, 1, 0x01, 0xc0);
+
+    /* YM3016 output mux replacement + SSG independence. */
+    reg(base, 0, 0x28, 0xf4); /* Re-key FM ch 4. */
+    render_audio(buffer, 512);
+    CHECK(stereo_peak(buffer, 16, 512, 0) > 100);
+    CHECK(stereo_peak(buffer, 16, 512, 1) > 100);
+
+    reg(base, 1, 0x0e, 0x00);
+    reg(base, 1, 0x01, 0xcc); /* Direct DAC replaces FM with 0. */
+    render_audio(buffer, 512);
+    CHECK(stereo_peak(buffer, 16, 512, 0) == 0);
+    CHECK(stereo_peak(buffer, 16, 512, 1) == 0);
+
+    reg(base, 1, 0x01, 0xc8); /* A/D mode also mutes FM. */
+    render_audio(buffer, 512);
+    CHECK(stereo_peak(buffer, 16, 512, 0) == 0);
+    CHECK(stereo_peak(buffer, 16, 512, 1) == 0);
+    CHECK(read_reg(base, 1, 0x0f) == 0x00);
+
+    /* SSG tone remains audible while Direct DAC replaces FM. */
+    reg(base, 1, 0x01, 0xcc);
+    reg(base, 0, 0x00, 0xfe);
+    reg(base, 0, 0x01, 0x00);
+    reg(base, 0, 0x07, 0x3e);
+    reg(base, 0, 0x08, 0x0f);
+    render_audio(buffer, 512);
+    CHECK(stereo_peak(buffer, 16, 512, 0) > 50);
+    CHECK(stereo_peak(buffer, 16, 512, 1) > 50);
+
+    /* Clear Direct DAC and mute SSG: FM immediately resumes. */
+    reg(base, 0, 0x08, 0x00);
+    reg(base, 1, 0x01, 0xc0);
+    render_audio(buffer, 512);
+    CHECK(stereo_peak(buffer, 16, 512, 0) > 100);
+    CHECK(stereo_peak(buffer, 16, 512, 1) > 100);
+
+    pc98_speakboard_device.close(dev);
+    CHECK(active_count == 0);
+    CHECK(!ports[base].priv);
+    CHECK(irq_lines == 0);
+}
+
+static void
+test_opna_prescaler_eos(void)
+{
+    config_base         = 1;
+    config_irq          = 3;
+    const uint16_t base = 0x188;
+    const uint16_t irq  = 1u << 12;
+    void          *dev  = pc98_speakboard_device.init(&pc98_speakboard_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+
+    /* P < 199 must never fire EOS even with EOS unmasked and IRQ enabled. */
+    reg(base, 1, 0x10, 0x00);
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 0, 0x29, 0x84);
+    reg(base, 1, 0x06, 100);
+    reg(base, 1, 0x07, 0);
+    reg(base, 1, 0x01, 0xcc);
+    advance(500);
+    CHECK(!(inb(base + 4) & 0x04));
+    CHECK(irq_lines == 0);
+
+    /* P = 498 -> 2 * (498 + 2) = 1000 MCLKs ~ 125.2 us at 7.9872 MHz.
+     * Mask everything except EOS ($110 = 0x1B). */
+    reg(base, 1, 0x01, 0xc0);
+    reg(base, 1, 0x10, 0x1b);
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 0, 0x29, 0x84);
+    reg(base, 1, 0x06, 0xf2);
+    reg(base, 1, 0x07, 0x01);
+    reg(base, 1, 0x01, 0xcc);
+
+    advance(100);
+    CHECK(!(inb(base + 4) & 0x04));
+    CHECK(irq_lines == 0);
+
+    advance(40);
+    CHECK(inb(base + 4) & 0x04);
+    CHECK(!(inb(base + 4) & 0x08));
+    CHECK(irq_lines == irq);
+
+    /* Ack via $110 = 0x80 clears EOS/IRQ while preserving mask 0x1B. */
+    reg(base, 1, 0x10, 0x80);
+    CHECK(!(inb(base + 4) & 0x04));
+    CHECK(irq_lines == 0);
+
+    advance(135);
+    CHECK(inb(base + 4) & 0x04);
+    CHECK(irq_lines == irq);
+    reg(base, 1, 0x10, 0x80);
+    CHECK(irq_lines == 0);
+
+    /* Confirm Timer A remained masked after $110 = 0x80. */
+    reg(base, 0, 0x24, 0xff);
+    reg(base, 0, 0x25, 0x03);
+    reg(base, 0, 0x27, 0x05);
+    advance(200);
+    CHECK(!(inb(base + 4) & 0x01));
+    reg(base, 0, 0x27, 0x10);
+
+    /* Under $2F (/2 FM prescaler), $106-$107 period must remain ~125 us. */
+    reg(base, 1, 0x01, 0xc0);
+    reg(base, 0, 0x2f, 0x00);
+    reg(base, 1, 0x10, 0x1b);
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 0, 0x29, 0x84);
+    reg(base, 1, 0x06, 0xf2);
+    reg(base, 1, 0x07, 0x01);
+    reg(base, 1, 0x01, 0xcc);
+
+    advance(100);
+    CHECK(!(inb(base + 4) & 0x04));
+    CHECK(irq_lines == 0);
+    advance(40);
+    CHECK(inb(base + 4) & 0x04);
+    CHECK(irq_lines == irq);
+
+    reg(base, 0, 0x2d, 0x00);
+    reg(base, 1, 0x01, 0xc0);
+    reg(base, 1, 0x10, 0x80);
+    pc98_speakboard_device.close(dev);
+    CHECK(active_count == 0);
+    CHECK(!ports[base].priv);
+    CHECK(irq_lines == 0);
+}
+
+static void
+test_opna_cpu_bitbang(void)
+{
+    config_base         = 1;
+    config_irq          = 3;
+    const uint16_t base = 0x188;
+    const uint16_t irq  = 1u << 12;
+    void          *dev  = pc98_speakboard_device.init(&pc98_speakboard_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+
+    int32_t buffer[512 * 2];
+
+    reg(base, 1, 0x10, 0x13); /* Unmask BRDY & EOS only. */
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 0, 0x29, 0x88); /* SCH=1, enable BRDY IRQ. */
+    reg(base, 1, 0x0b, 0xff);
+    reg(base, 1, 0x01, 0xc0); /* Pan L+R, MEMDATA=0 via $100. */
+    reg(base, 1, 0x09, 0x00); /* delta_n = 0x8000 (~36 us/nibble, ~72 us/byte). */
+    reg(base, 1, 0x0a, 0x80);
+
+    /* Writing $108 before START=1 must not start DSP or decode bogus nibbles. */
+    reg(base, 1, 0x08, 0x77);
+    reg(base, 1, 0x00, 0x80);
+    CHECK((inb(base + 4) & 0x28) == 0x28); /* PCMBUSY + BRDY */
+    render_audio(buffer, 512);
+    CHECK(stereo_peak(buffer, 0, 512, 0) == 0);
+    CHECK(stereo_peak(buffer, 0, 512, 1) == 0);
+
+    /* Clean restart to test Byte 0 / Byte 1 preload and BRDY IRQ timing. */
+    reg(base, 1, 0x00, 0x01);
+    reg(base, 1, 0x00, 0x00);
+    reg(base, 1, 0x10, 0x13);
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 0, 0x29, 0x88);
+    reg(base, 1, 0x0b, 0xff);
+    reg(base, 1, 0x01, 0xc0);
+    reg(base, 1, 0x09, 0x00);
+    reg(base, 1, 0x0a, 0x80);
+    reg(base, 1, 0x00, 0x80);
+    CHECK((inb(base + 4) & 0x28) == 0x28);
+
+    /* Byte 0 transfers immediately into l4, so BRDY remains 1 for Byte 1. */
+    reg(base, 1, 0x08, 0x77);
+    reg(base, 1, 0x10, 0x80);
+    CHECK(inb(base + 4) & 0x08);
+
+    /* Byte 1 fills l3: BRDY drops to 0 and IRQ deasserts. */
+    reg(base, 1, 0x08, 0x77);
+    reg(base, 1, 0x10, 0x80);
+    CHECK(!(inb(base + 4) & 0x08));
+    CHECK(irq_lines == 0);
+
+    /* Advance past Nibble 0 into Nibble 1: BRDY latches and /IRQ asserts. */
+    advance(100);
+    CHECK(inb(base + 4) & 0x08);
+    CHECK(irq_lines == irq);
+
+    render_audio(buffer, 512);
+    CHECK(stereo_peak(buffer, 0, 512, 0) > 100);
+    CHECK(stereo_peak(buffer, 0, 512, 1) > 100);
+
+    /* Stopping with $100 = 0x00 clears PCMBUSY and latches EOS. */
+    reg(base, 1, 0x00, 0x00);
+    CHECK(!(inb(base + 4) & 0x20));
+    CHECK(inb(base + 4) & 0x04);
+
+    pc98_speakboard_device.close(dev);
+    CHECK(active_count == 0);
+    CHECK(!ports[base].priv);
+    CHECK(irq_lines == 0);
+}
+
+static void
+test_opna_status_and_ram_playback(void)
+{
+    /* Part A: stock RAM-less PC-9801-86 (Port 0 at 0x188 vs Port 2 at 0x18c). */
+    config_base         = 0;
+    config_irq          = 0;
+    const uint16_t base = 0x188;
+    const uint16_t irq  = 1u << 12;
+    void          *dev  = pc98_86_device.init(&pc98_86_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+
+    outb(0xa460, 0x01); /* Enable extended OPNA ports. */
+
+    /* $110 bit 0 holds TIMERA at 0 on both Port 0 and Port 2; stopping Timer A
+     * then unmasking $110 = 0x1C must not resurrect a stale flag or IRQ. */
+    reg(base, 1, 0x10, 0x1d);
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 0, 0x24, 0xff);
+    reg(base, 0, 0x25, 0x03);
+    reg(base, 0, 0x27, 0x05);
+    advance(200);
+    CHECK(!(inb(0x188) & 0x01));
+    CHECK(!(inb(0x18c) & 0x01));
+    CHECK(irq_lines == 0);
+    reg(base, 0, 0x27, 0x00);
+    reg(base, 1, 0x10, 0x1c);
+    CHECK(!(inb(0x188) & 0x01));
+    CHECK(!(inb(0x18c) & 0x01));
+    CHECK(irq_lines == 0);
+
+    /* $29 = 0x80 suppresses /IRQ while TIMERA and BRDY status bits still read 1. */
+    reg(base, 1, 0x10, 0x14);
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 0, 0x29, 0x80);
+    reg(base, 0, 0x24, 0xff);
+    reg(base, 0, 0x25, 0x03);
+    reg(base, 0, 0x27, 0x05);
+    advance(200);
+    CHECK(inb(0x188) & 0x01);
+    CHECK(inb(0x18c) & 0x01);
+    CHECK(irq_lines == 0);
+    reg(base, 0, 0x27, 0x10);
+    reg(base, 1, 0x10, 0x80);
+
+    reg(base, 1, 0x09, 0x00);
+    reg(base, 1, 0x0a, 0x80);
+    reg(base, 1, 0x01, 0xc0);
+    reg(base, 1, 0x00, 0x80);
+    CHECK(inb(0x18c) & 0x08);
+    CHECK(irq_lines == 0);
+    reg(base, 1, 0x00, 0x00);
+    reg(base, 1, 0x10, 0x80);
+
+    /* Direct DAC prescaler EOS IRQ works on stock RAM-less PC-9801-86. */
+    reg(base, 1, 0x10, 0x1b);
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 0, 0x29, 0x84);
+    reg(base, 1, 0x06, 0xf2);
+    reg(base, 1, 0x07, 0x01);
+    reg(base, 1, 0x01, 0xcc);
+    advance(140);
+    CHECK(inb(0x18c) & 0x04);
+    CHECK(irq_lines == irq);
+    reg(base, 1, 0x01, 0xc0);
+    reg(base, 1, 0x10, 0x80);
+    CHECK(irq_lines == 0);
+
+    /* CPU-driven $108 BRDY status & IRQ work on stock RAM-less PC-9801-86. */
+    reg(base, 1, 0x10, 0x13);
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 0, 0x29, 0x88);
+    reg(base, 1, 0x09, 0x00);
+    reg(base, 1, 0x0a, 0x80);
+    reg(base, 1, 0x01, 0xc0);
+    reg(base, 1, 0x00, 0x80);
+    CHECK((inb(0x18c) & 0x28) == 0x28);
+    CHECK(irq_lines == irq);
+    reg(base, 1, 0x08, 0x77);
+    reg(base, 1, 0x10, 0x80);
+    CHECK(inb(0x18c) & 0x08);
+    reg(base, 1, 0x08, 0x77);
+    reg(base, 1, 0x10, 0x80);
+    CHECK(!(inb(0x18c) & 0x08));
+    CHECK(irq_lines == 0);
+    advance(100);
+    CHECK(inb(0x18c) & 0x08);
+    CHECK(irq_lines == irq);
+    reg(base, 1, 0x00, 0x00);
+    CHECK(!(inb(0x18c) & 0x20));
+    CHECK(inb(0x18c) & 0x04);
+
+    pc98_86_device.close(dev);
+    CHECK(active_count == 0);
+    CHECK(!ports[0x188].priv && !ports[0xa460].priv);
+    CHECK(irq_lines == 0);
+
+    /* Part B: Speak Board (256 KiB ADPCM-B RAM) PCMBUSY after EOS, RESET
+     * preserving EOS, and REPEAT=1 firing EOS on consecutive loops. */
+    config_base = 1;
+    config_irq  = 3;
+    dev         = pc98_speakboard_device.init(&pc98_speakboard_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+
+    /* Load one 32-byte block (start=0, end=0, limit=0x1fff). */
+    reg(base, 1, 0x10, 0x1b);
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 1, 0x01, 0x02);
+    reg(base, 1, 0x02, 0x00);
+    reg(base, 1, 0x03, 0x00);
+    reg(base, 1, 0x04, 0x00);
+    reg(base, 1, 0x05, 0x00);
+    reg(base, 1, 0x0c, 0xff);
+    reg(base, 1, 0x0d, 0x1f);
+    reg(base, 1, 0x00, 0x60);
+    for (unsigned n = 0; n < 32; n++)
+        reg(base, 1, 0x08, 0x77);
+
+    /* REPEAT=0 playback ($100 = 0xA0), delta_n = 0x8000 (~2.31 ms/block). */
+    reg(base, 1, 0x00, 0x00);
+    reg(base, 1, 0x10, 0x1b);
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 0, 0x29, 0x84);
+    reg(base, 1, 0x01, 0xc2);
+    reg(base, 1, 0x02, 0x00);
+    reg(base, 1, 0x03, 0x00);
+    reg(base, 1, 0x04, 0x00);
+    reg(base, 1, 0x05, 0x00);
+    reg(base, 1, 0x0c, 0xff);
+    reg(base, 1, 0x0d, 0x1f);
+    reg(base, 1, 0x09, 0x00);
+    reg(base, 1, 0x0a, 0x80);
+    reg(base, 1, 0x0b, 0xff);
+    reg(base, 1, 0x00, 0xa0);
+
+    advance(3000);
+    CHECK(inb(base + 4) & 0x04);
+    CHECK(inb(base + 4) & 0x20); /* PCMBUSY remains 1 until $100 clears bit 7. */
+    CHECK(irq_lines == irq);
+
+    reg(base, 1, 0x00, 0x20); /* Clear bit 7 without RESET. */
+    CHECK(!(inb(base + 4) & 0x20));
+    CHECK(inb(base + 4) & 0x04);
+
+    reg(base, 1, 0x00, 0x01); /* RESET must not clear EOS. */
+    CHECK(inb(base + 4) & 0x04);
+
+    reg(base, 1, 0x10, 0x80); /* $110 IRQ Reset clears EOS. */
+    CHECK(!(inb(base + 4) & 0x04));
+    CHECK(irq_lines == 0);
+
+    /* REPEAT=1 playback ($100 = 0xB0): EOS fires at end of Loop 1 and Loop 2. */
+    reg(base, 1, 0x00, 0x00);
+    reg(base, 1, 0x10, 0x1b);
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 0, 0x29, 0x84);
+    reg(base, 1, 0x00, 0xb0);
+
+    advance(3000);
+    CHECK(inb(base + 4) & 0x04);
+    CHECK(inb(base + 4) & 0x20);
+    CHECK(irq_lines == irq);
+
+    reg(base, 1, 0x10, 0x80);
+    CHECK(!(inb(base + 4) & 0x04));
+    CHECK(irq_lines == 0);
+
+    advance(3000);
+    CHECK(inb(base + 4) & 0x04);
+    CHECK(irq_lines == irq);
+
+    reg(base, 1, 0x00, 0x00);
+    reg(base, 1, 0x10, 0x80);
+    pc98_speakboard_device.close(dev);
+    CHECK(active_count == 0);
+    CHECK(!ports[base].priv);
+    CHECK(irq_lines == 0);
+}
+
+/* Speak Board with one 32-byte block of 0x77 in ADPCM-B RAM at block 0. */
+static void *
+opna_load_block(uint16_t base)
+{
+    config_base = 1;
+    config_irq  = 3;
+    void *dev   = pc98_speakboard_device.init(&pc98_speakboard_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return NULL;
+    reg(base, 1, 0x10, 0x1b);
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 1, 0x01, 0x02);
+    reg(base, 1, 0x02, 0x00);
+    reg(base, 1, 0x03, 0x00);
+    reg(base, 1, 0x04, 0x00);
+    reg(base, 1, 0x05, 0x00);
+    reg(base, 1, 0x0c, 0xff);
+    reg(base, 1, 0x0d, 0x1f);
+    reg(base, 1, 0x00, 0x60);
+    for (unsigned n = 0; n < 32; n++)
+        reg(base, 1, 0x08, 0x77);
+    reg(base, 1, 0x00, 0x00);
+    reg(base, 1, 0x10, 0x80);
+    return dev;
+}
+
+/*
+ * ADPCM-B RAM playback must be decoded sample by sample while the mixer
+ * runs. A Timer 2 callback whose own update_to() reached the event used to
+ * consume the freshly armed interval as well, jumping a whole loop at once,
+ * so about half of the loop restarts never reached the output.
+ */
+static void
+test_opna_adpcm_timer2_generate(void)
+{
+    const uint16_t base = 0x188;
+    void          *dev  = opna_load_block(base);
+    if (!dev)
+        return;
+
+    track_sound_start();
+    reg(base, 1, 0x01, 0xc2);
+    reg(base, 1, 0x09, 0x00); /* delta_n = 0x8000: 2.308 ms per 32-byte loop. */
+    reg(base, 1, 0x0a, 0x80);
+    reg(base, 1, 0x0b, 0xff);
+    reg(base, 1, 0x00, 0xb0); /* REPEAT=1 RAM playback. */
+
+    const uint64_t t0     = tsc;
+    unsigned       events = 0;
+    uint64_t       last = tsc, min_period = ~0ull, max_period = 0;
+    while (tsc - t0 < 500000u) {
+        advance(7);
+        if (inb(base + 4) & 0x04) {
+            if (events) {
+                const uint64_t period = tsc - last;
+                if (period < min_period)
+                    min_period = period;
+                if (period > max_period)
+                    max_period = period;
+            }
+            last = tsc;
+            events++;
+            reg(base, 1, 0x10, 0x80);
+        }
+    }
+    reg(base, 1, 0x00, 0x00);
+    track_sound_stop();
+
+    /* EOS latches as generate() decodes, which can lead or trail emulated
+     * time by up to one 48 kHz host sample (20.8 us). */
+    CHECK(events >= 214 && events <= 218);
+    CHECK(min_period >= 2280 && max_period <= 2336);
+
+    /* Each loop restarts the decoder from zero, so the left channel must
+     * fall from near its peak to near zero once per loop. */
+    int32_t peak = 0;
+    for (unsigned i = 0; i < track_frames; i++)
+        if (track_out[i * 2] > peak)
+            peak = track_out[i * 2];
+    CHECK(peak > 1000);
+    unsigned restarts = 0;
+    bool     high     = false;
+    for (unsigned i = 0; i < track_frames; i++) {
+        const int32_t v = track_out[i * 2];
+        if (v > (peak * 3) / 4)
+            high = true;
+        else if (high && v < peak / 4) {
+            high = false;
+            restarts++;
+        }
+    }
+    const unsigned expected = (unsigned) ((uint64_t) track_frames * 1000000u / 48000u / 2308u);
+    CHECK(restarts + 3 >= expected && restarts <= expected + 3);
+
+    pc98_speakboard_device.close(dev);
+    CHECK(active_count == 0);
+    CHECK(irq_lines == 0);
+}
+
+/* ZERO counts only while the A/D input is outside -8..7; with no input
+ * attached the A/D buffer reads 0 and ZERO must never set. */
+static void
+test_opna_zero_flag_quiet(void)
+{
+    config_base         = 1;
+    config_irq          = 3;
+    const uint16_t base = 0x188;
+    void          *dev  = pc98_speakboard_device.init(&pc98_speakboard_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+
+    reg(base, 1, 0x10, 0x0f); /* Unmask ZERO only. */
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 0, 0x29, 0x90);
+    reg(base, 1, 0x06, 0xf2);
+    reg(base, 1, 0x07, 0x01);
+    reg(base, 1, 0x01, 0xc8); /* SAMPLE=1, A/D direction. */
+    advance(700000);          /* > 2 x 16384 FM frames. */
+    CHECK(!(inb(base + 4) & 0x10));
+    CHECK(irq_lines == 0);
+
+    reg(base, 1, 0x00, 0xc0); /* CPU-driven record also runs the ZERO counter. */
+    reg(base, 1, 0x01, 0xc0);
+    advance(700000);
+    CHECK(!(inb(base + 4) & 0x10));
+    CHECK(irq_lines == 0);
+
+    reg(base, 1, 0x00, 0x00);
+    reg(base, 1, 0x10, 0x80);
+    pc98_speakboard_device.close(dev);
+    CHECK(active_count == 0);
+    CHECK(irq_lines == 0);
+}
+
+/* The SAR completes for $106-$107 >= 199 (YM2608-LLE); P = 198 never does. */
+static void
+test_opna_sar_threshold(void)
+{
+    config_base         = 1;
+    config_irq          = 3;
+    const uint16_t base = 0x188;
+    void          *dev  = pc98_speakboard_device.init(&pc98_speakboard_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+
+    reg(base, 1, 0x10, 0x1b);
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 1, 0x06, 198);
+    reg(base, 1, 0x07, 0);
+    reg(base, 1, 0x01, 0xcc);
+    advance(1000);
+    CHECK(!(inb(base + 4) & 0x04));
+
+    reg(base, 1, 0x01, 0xc0);
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 1, 0x06, 199); /* 2 * (199 + 2) = 402 MCLKs ~ 50.3 us. */
+    reg(base, 1, 0x01, 0xcc);
+    advance(45);
+    CHECK(!(inb(base + 4) & 0x04));
+    advance(10);
+    CHECK(inb(base + 4) & 0x04);
+
+    reg(base, 1, 0x01, 0xc0);
+    reg(base, 1, 0x10, 0x80);
+    pc98_speakboard_device.close(dev);
+    CHECK(active_count == 0);
+}
+
+/* Clearing START sets EOS when $100 MEMDATA ends up 0 (YM2608-LLE), whatever
+ * the previous mode or the RESET bit; keeping MEMDATA set does not. */
+static void
+test_opna_eos_on_stop(void)
+{
+    static const struct {
+        uint8_t start, stop;
+        bool    eos;
+    } cases[] = {
+        { 0x80, 0x00, true  }, /* CPU playback */
+        { 0x80, 0x01, true  }, /* CPU playback, stopped with RESET */
+        { 0xc0, 0x00, true  }, /* CPU record */
+        { 0xa0, 0x00, true  }, /* RAM playback */
+        { 0xa0, 0x01, true  }, /* RAM playback, stopped with RESET */
+        { 0xe0, 0x00, true  }, /* RAM record */
+        { 0xa0, 0x20, false }, /* RAM playback, MEMDATA kept */
+        { 0xe0, 0x60, false }, /* RAM record, MEMDATA kept */
+        { 0x20, 0x00, false }, /* Idle */
+    };
+    const uint16_t base = 0x188;
+    void          *dev  = opna_load_block(base);
+    if (!dev)
+        return;
+
+    reg(base, 1, 0x01, 0xc2);
+    reg(base, 1, 0x04, 0xff); /* Far end address: no EOS from the data. */
+    reg(base, 1, 0x05, 0x1f);
+    reg(base, 1, 0x06, 0x00);
+    reg(base, 1, 0x07, 0x01);
+    reg(base, 1, 0x09, 0x00);
+    reg(base, 1, 0x0a, 0x10);
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        reg(base, 1, 0x00, cases[i].start);
+        advance(500);
+        reg(base, 1, 0x10, 0x80);
+        CHECK(!(inb(base + 4) & 0x04));
+        reg(base, 1, 0x00, cases[i].stop);
+        advance(10);
+        CHECK(!!(inb(base + 4) & 0x04) == cases[i].eos);
+        reg(base, 1, 0x00, 0x00);
+        reg(base, 1, 0x10, 0x80);
+    }
+
+    pc98_speakboard_device.close(dev);
+    CHECK(active_count == 0);
+}
+
 int
 main(void)
 {
@@ -958,10 +1835,20 @@ main(void)
     test_86_pcm_reset_hold();
     test_86_internal();
     test_pcm_internal_86_id();
+    test_86_opna_mask();
+    test_86_opna_with_internal_pcm();
     test_wsn_internal_pcm_id();
     test_86_joystick(0, 0x188);
     test_86_joystick(1, 0x288);
     test_86_joystick(1, 0x188); /* Fixed joystick alias at the default base. */
+    test_opna_direct_dac();
+    test_opna_prescaler_eos();
+    test_opna_cpu_bitbang();
+    test_opna_status_and_ram_playback();
+    test_opna_adpcm_timer2_generate();
+    test_opna_zero_flag_quiet();
+    test_opna_sar_threshold();
+    test_opna_eos_on_stop();
     printf("PC-98 sound: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }

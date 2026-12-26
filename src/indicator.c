@@ -161,15 +161,15 @@ indicator_take(indicator_kind_t kind, int index, uint32_t flags)
 }
 
 /* Compatibility with the SB_* tags (ui.h): the category is in the high bits,
-   the index in the low 4. Each call only reaches the kinds it always has. */
+   the index in the low byte. Each call only reaches the kinds it always has. */
 static int
 decode(int tag, uint32_t flag, int *index)
 {
-    const unsigned category = (unsigned) tag & 0xfffffff0;
+    const unsigned category = (unsigned) tag & ~SB_INDEX_MASK;
     uint32_t       allowed;
     int            kind;
 
-    *index = tag & 0xf;
+    *index = tag & SB_INDEX_MASK;
     switch (category) {
         case SB_CASSETTE:
             *index  = 0;

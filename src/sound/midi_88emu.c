@@ -94,6 +94,8 @@ static const emu88_model_t emu88_models[] = {
 typedef struct emu88_t {
     clap_host_instance_t *clap_inst;
     clap_event_list_t     events;
+    uint32_t              port_count;
+    uint16_t              midi_port;
 
     float   *buf_left;
     float   *buf_right;
@@ -237,13 +239,21 @@ emu88_thread(void *param)
 void
 emu88_msg(uint8_t *msg)
 {
-    uint8_t len = MIDI_evt_len[msg[0]];
+    uint8_t len;
 
+    /* Roland serial port select (F5 NN, 1-based: 1 = Port A, 2 = Port B, ...). */
+    if (msg[0] == 0xf5) {
+        if ((msg[1] >= 1) && (msg[1] <= emu88dev.port_count))
+            emu88dev.midi_port = (uint16_t) (msg[1] - 1);
+        return;
+    }
+
+    len = MIDI_evt_len[msg[0]];
     if (!len)
         return;
 
     thread_wait_mutex(emu88dev.midi_mutex);
-    clap_event_list_add_midi(&emu88dev.events, msg, len, 0);
+    clap_event_list_add_midi(&emu88dev.events, msg, len, 0, emu88dev.midi_port);
     thread_release_mutex(emu88dev.midi_mutex);
 }
 
@@ -251,7 +261,7 @@ void
 emu88_sysex(uint8_t *buf, unsigned int len)
 {
     thread_wait_mutex(emu88dev.midi_mutex);
-    clap_event_list_add_sysex(&emu88dev.events, buf, len, 0);
+    clap_event_list_add_sysex(&emu88dev.events, buf, len, 0, emu88dev.midi_port);
     thread_release_mutex(emu88dev.midi_mutex);
 }
 
@@ -305,7 +315,9 @@ emu88_init(UNUSED(const device_t *info))
         return NULL;
     }
 
-    data->vol_ctrl = device_get_config_int("output_gain") / 100.0f;
+    data->port_count = clap_host_note_input_port_count(data->clap_inst);
+    data->midi_port  = 0;
+    data->vol_ctrl   = device_get_config_int("output_gain") / 100.0f;
 
     clap_event_list_init(&data->events);
 
@@ -317,13 +329,14 @@ emu88_init(UNUSED(const device_t *info))
 
     al_set_midi(EMU88_SAMPLE_RATE, data->buf_size);
 
-    dev             = (midi_device_t *) calloc(1, sizeof(midi_device_t));
-    dev->play_msg   = emu88_msg;
-    dev->play_sysex = emu88_sysex;
-    dev->poll       = emu88_poll;
+    dev              = (midi_device_t *) calloc(1, sizeof(midi_device_t));
+    dev->play_msg    = emu88_msg;
+    dev->play_sysex  = emu88_sysex;
+    dev->poll        = emu88_poll;
     /* The plugin runs the real firmware, which needs the SysEx spacing a
        real module does. */
-    dev->pace_sysex = 1;
+    dev->pace_sysex  = 1;
+    dev->port_select = 1;
 
     midi_out_init(dev);
 

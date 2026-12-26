@@ -8,7 +8,9 @@ openal-soft
 rtmidi
 vulkan-headers
 MoltenVK
-qt5
+qt64-qtbase
+qt64-qttools
+qt64-qttranslations
 wget
 fluidsynth
 ghostscript

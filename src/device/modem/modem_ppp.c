@@ -55,7 +55,8 @@
 #define PPP_LQR_LENGTH            48
 #define PPP_CBCP_TIMEOUT_MS     3000
 #define PPP_CBCP_MAX_RETRIES    3
-#define PPP_CBCP_HOLD_MS        500
+#define PPP_CBCP_HOLD_MS        5000 /* for the caller to end the link itself */
+#define PPP_CBCP_TERMINATE_MS   500
 #define CBCP_CODE_REQUEST       1
 #define CBCP_CODE_RESPONSE      2
 #define CBCP_CODE_ACK           3
@@ -964,7 +965,8 @@ ppp_send_frame_uncounted(ppp_ctx_t *ctx, uint16_t protocol, const uint8_t *data,
         return;
     }
 
-    if (wire_len + (compress_protocol ? 1 : 2) > ctx->peer_mru) {
+    /* RFC 1661: the MRU does not include the Protocol field. */
+    if (wire_len > ctx->peer_mru) {
         ppp_log(ctx->log, "PPP: Dropping frame larger than peer MRU\n");
         return;
     }
@@ -1602,7 +1604,6 @@ ppp_cbcp_process(ppp_ctx_t *ctx, const uint8_t *pkt, int pkt_len)
             ctx->callback_delay_s = delay;
             ctx->cbcp_phase       = PPP_CBCP_HOLD;
             ctx->cbcp_hold_ms     = 0;
-            ppp_cbcp_terminate_link(ctx);
             break;
         }
 
@@ -1626,8 +1627,11 @@ ppp_cbcp_tick(ppp_ctx_t *ctx)
             }
         }
     } else if (ctx->cbcp_phase == PPP_CBCP_HOLD) {
-        /* Give the Terminate-Request time to reach the caller before the line drops. */
-        if (++ctx->cbcp_hold_ms >= PPP_CBCP_HOLD_MS)
+        /* The caller ends the link to wait for the callback. Windows 2000 gives up on the
+           callback if we do that first, so only step in if nothing happens. */
+        if (++ctx->cbcp_hold_ms == PPP_CBCP_HOLD_MS)
+            ppp_cbcp_terminate_link(ctx);
+        else if (ctx->cbcp_hold_ms >= PPP_CBCP_HOLD_MS + PPP_CBCP_TERMINATE_MS)
             ctx->state = PPP_STATE_DEAD;
     }
 }
@@ -3124,8 +3128,7 @@ ppp_process_one(ppp_ctx_t *ctx, const uint8_t *frame, int frame_len, bool reasse
         return;
     }
 
-    if (frame_len - data_offset
-        > (reassembled ? ctx->multilink_our_mrru_value : ctx->our_mru))
+    if (reassembled && frame_len - data_offset > ctx->multilink_our_mrru_value)
         return;
 
     if (data_offset >= frame_len)
@@ -3142,12 +3145,15 @@ ppp_process_one(ppp_ctx_t *ctx, const uint8_t *frame, int frame_len, bool reasse
         data_offset += 2;
     }
 
-    if (protocol == PPP_PROTO_LCP && !ac_present)
+    if (protocol == PPP_PROTO_LCP && !ac_present && (!compression_active || !ctx->our_acfc))
         return;
     const uint8_t *data     = frame + data_offset;
     int            data_len = frame_len - data_offset;
     uint16_t       wire_protocol = protocol;
     int            wire_data_len = data_len;
+
+    if (!reassembled && data_len > ctx->our_mru)
+        return;
 #if defined(ENABLE_MODEM_LOG) && defined(ENABLE_MODEM_DEBUG)
     const char    *decode_method = "none";
 #endif

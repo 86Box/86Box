@@ -2464,9 +2464,7 @@ cs5530_init(UNUSED(const device_t *info))
     io_sethandler(0x121c, 4, cs5530_acpi_port_read, NULL, cs5530_acpi_port_readl, NULL, NULL, NULL, dev);
 
     /* The codec on the AC-link. */
-    ac97_codec       = &dev->codec;
-    ac97_codec_count = 1;
-    ac97_codec_id    = 0;
+    ac97_codec_attach(&dev->codec, 1);
     device_add(ac97_codec_get(AC97_CODEC_AD1881));
 
     timer_add(&dev->ms_timer, cs5530_ms_timer, dev, 0);

@@ -117,11 +117,22 @@ oti_ext_reg_present(const oti_t *oti, uint8_t idx)
 
 /*
    The display start address, with its bits 16 and 17 from the extended
-   overflow registers. In the packed 256-colour modes (index 0Dh bits 2-3 set,
-   bit 4 clear), the CRT controller counts in units twice as large, so the start
+   overflow registers. In the packed 256-colour modes (index 0Dh bits 4-3 =
+   01b), the CRT controller counts in units twice as large, so the start
    address is doubled along with the offset: UniVBE's display pages there are
    4000h apart for 128 kB.
  */
+/*
+   Index 0Dh bits 4-3 select the display mode, 01b being packed 256 colours.
+   Bit 2 is not part of it: the BIOSes set it in the 16-colour modes of the
+   256 kB boards (mode 52h), which then showed every other line twice.
+ */
+static int
+oti_packed_mode(const oti_t *oti)
+{
+    return (oti->regs[0x0d] & 0x18) == 0x08;
+}
+
 static void
 oti_set_start_address(svga_t *svga, const oti_t *oti)
 {
@@ -134,7 +145,7 @@ oti_set_start_address(svga_t *svga, const oti_t *oti)
             svga->memaddr_latch |= 0x20000;
     }
 
-    if ((oti->regs[0x0d] & 0x0c) && !(oti->regs[0x0d] & 0x10))
+    if (oti_packed_mode(oti))
         svga->memaddr_latch <<= 1;
 }
 
@@ -520,7 +531,7 @@ oti_recalctimings(svga_t *svga)
         }
     }
 
-    if ((oti->regs[0x0d] & 0x0c) && !(oti->regs[0x0d] & 0x10))
+    if (oti_packed_mode(oti))
         svga->rowoffset <<= 1;
 
     if (svga->bpp == 16) {

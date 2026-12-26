@@ -17,7 +17,15 @@
    <item>
     <layout class="QHBoxLayout" name="contentLayout">
      <item>
-      <layout class="QHBoxLayout" name="masterLayout"/>
+      <widget class="QWidget" name="masterWidget">
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Fixed" vsizetype="Preferred">
+         <horstretch>0</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
+       </property>
+       <layout class="QHBoxLayout" name="masterLayout"/>
+      </widget>
      </item>
      <item>
       <widget class="QFrame" name="separator">
@@ -31,19 +39,19 @@
      </item>
      <item>
       <widget class="QScrollArea" name="scrollArea">
-     <property name="horizontalScrollBarPolicy">
-      <enum>Qt::ScrollBarAsNeeded</enum>
-     </property>
-     <property name="verticalScrollBarPolicy">
-      <enum>Qt::ScrollBarAlwaysOff</enum>
-     </property>
-     <property name="widgetResizable">
-      <bool>true</bool>
-     </property>
-     <widget class="QWidget" name="scrollAreaWidgetContents">
-      <layout class="QHBoxLayout" name="slidersLayout"/>
-     </widget>
-    </widget>
+       <property name="horizontalScrollBarPolicy">
+        <enum>Qt::ScrollBarAsNeeded</enum>
+       </property>
+       <property name="verticalScrollBarPolicy">
+        <enum>Qt::ScrollBarAlwaysOff</enum>
+       </property>
+       <property name="widgetResizable">
+        <bool>true</bool>
+       </property>
+       <widget class="QWidget" name="scrollAreaWidgetContents">
+        <layout class="QHBoxLayout" name="slidersLayout"/>
+       </widget>
+      </widget>
      </item>
     </layout>
    </item>

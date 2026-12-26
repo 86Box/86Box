@@ -38,6 +38,7 @@
             uop_##func(ir, IREG_MM(dest_reg), IREG_MM(dest_reg), IREG_temp0_Q);                    \
         }                                                                                          \
                                                                                                    \
+        codegen_mmx_written(ir, dest_reg);                                                         \
         return op_pc + 1;                                                                          \
     }
 
@@ -65,6 +66,7 @@
             uop_##func(ir, IREG_MM(dest_reg), IREG_MM(dest_reg), IREG_temp0_Q);                    \
         }                                                                                          \
                                                                                                    \
+        codegen_mmx_written(ir, dest_reg);                                                         \
         return op_pc + 1;                                                                          \
     }
 

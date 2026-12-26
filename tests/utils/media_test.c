@@ -27,13 +27,13 @@ typedef struct {
     char prev[MAX_IMAGE_PATH_LEN];
 } fake_t;
 
-static fake_t fake[MEDIA_KIND_MAX][FAKE_NUM];
+static fake_t fake[MEDIA_KIND_MAX][MEDIA_MAX_DRIVES];
 
 /* What the stubs saw. */
 static int      mounts, ejects, reloads, saves, notifies;
 static char     last_path[MAX_IMAGE_PATH_LEN];
 static int      last_wp;
-static uint32_t ind[IND_KIND_MAX][32];
+static uint32_t ind[IND_KIND_MAX][MEDIA_MAX_DRIVES];
 
 /* How a fake mount behaves. */
 static int stub_result;   /* returned FAT_IMAGE_* */
@@ -242,7 +242,7 @@ fake_reload(media_kind_t kind, int id)
 FAKE_DRIVER(cassette, MEDIA_CASSETTE, 1)
 FAKE_DRIVER(cartridge, MEDIA_CARTRIDGE, 2)
 FAKE_DRIVER(fdd, MEDIA_FLOPPY, FAKE_NUM)
-FAKE_DRIVER(cdrom, MEDIA_CDROM, FAKE_NUM)
+FAKE_DRIVER(cdrom, MEDIA_CDROM, MEDIA_MAX_DRIVES)
 FAKE_DRIVER(rdisk, MEDIA_RDISK, FAKE_NUM)
 FAKE_DRIVER(mo, MEDIA_MO, FAKE_NUM)
 FAKE_DRIVER(tape, MEDIA_TAPE, FAKE_NUM)
@@ -266,7 +266,7 @@ reset(void)
     memset(ind, 0, sizeof(ind));
     memset(fake, 0, sizeof(fake));
     for (int k = 0; k < MEDIA_KIND_MAX; k++) {
-        for (int i = 0; i < FAKE_NUM; i++) {
+        for (int i = 0; i < media_drive_count((media_kind_t) k); i++) {
             fake[k][i].present = 1;
             media_reset_series((media_kind_t) k, i);
         }
@@ -285,12 +285,43 @@ test_invalid(void)
     CHECK(media_mount(MEDIA_RDISK, -1, "x.img", 0, NULL) == MEDIA_ERR_INVALID);
     CHECK(media_mount(MEDIA_RDISK, FAKE_NUM, "x.img", 0, NULL) == MEDIA_ERR_INVALID);
     CHECK(media_eject(MEDIA_CASSETTE, 1) == MEDIA_ERR_INVALID);
-    CHECK(media_reload(MEDIA_CDROM, FAKE_NUM) == MEDIA_ERR_INVALID);
+    CHECK(media_reload(MEDIA_CDROM, MEDIA_MAX_DRIVES) == MEDIA_ERR_INVALID);
     media_changed(MEDIA_FLOPPY, FAKE_NUM);
     CHECK((mounts | ejects | reloads | saves | notifies) == 0);
-    CHECK(media_take_changed(MEDIA_FLOPPY) == 0);
-    CHECK(media_take_changed(MEDIA_KIND_MAX) == 0);
+    CHECK(media_take_changed(MEDIA_FLOPPY).bits[0] == 0);
+    CHECK(media_take_changed(MEDIA_KIND_MAX).bits[0] == 0);
     CHECK(media_is_empty(MEDIA_KIND_MAX, 0) && !media_is_present(MEDIA_RDISK, FAKE_NUM));
+}
+
+static void
+test_high_drives(void)
+{
+    const int ids[] = { 15, 16, 31, 32, 63, 64, MEDIA_MAX_DRIVES - 1 };
+    int       expected[MEDIA_MAX_DRIVES] = { 0 };
+    char      path[32], buf[32];
+
+    reset();
+    CHECK(media_drive_count(MEDIA_CDROM) == MEDIA_MAX_DRIVES);
+    for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
+        const int id = ids[i];
+        snprintf(path, sizeof(path), "disc%d.iso", id);
+        CHECK(media_mount(MEDIA_CDROM, id, path, 0, NULL) == MEDIA_OK);
+        expected[id] = 1;
+    }
+
+    media_changes_t changes = media_take_changed(MEDIA_CDROM);
+    for (int id = 0; id < MEDIA_MAX_DRIVES; id++) {
+        CHECK(media_was_changed(&changes, id) == expected[id]);
+        CHECK(((SB_CDROM | id) & ~SB_INDEX_MASK) == SB_CDROM);
+        CHECK(((SB_CDROM | id) & SB_INDEX_MASK) == id);
+        if (expected[id]) {
+            snprintf(path, sizeof(path), "disc%d.iso", id);
+            CHECK(!strcmp(media_get_source(MEDIA_CDROM, id, buf, sizeof(buf)), path));
+        }
+    }
+    changes = media_take_changed(MEDIA_CDROM);
+    for (int id = 0; id < MEDIA_MAX_DRIVES; id++)
+        CHECK(!media_was_changed(&changes, id));
 }
 
 static void
@@ -322,8 +353,8 @@ test_mount(void)
     CHECK(!(ind[IND_RDISK][1] & IND_EMPTY));
     CHECK(ind[IND_RDISK][1] & IND_WRITE_PROTECT);
     CHECK((saves == 1) && (notifies == 1));
-    CHECK(media_take_changed(MEDIA_RDISK) == (1u << 1));
-    CHECK(media_take_changed(MEDIA_RDISK) == 0);
+    CHECK(media_take_changed(MEDIA_RDISK).bits[0] == (1u << 1));
+    CHECK(media_take_changed(MEDIA_RDISK).bits[0] == 0);
     CHECK(!strcmp(media_get_path(MEDIA_RDISK, 1, buf, sizeof(buf)), "wp://a.img"));
     CHECK(!media_is_empty(MEDIA_RDISK, 1) && media_is_write_protected(MEDIA_RDISK, 1));
 
@@ -332,7 +363,7 @@ test_mount(void)
     CHECK(ejects == 1);
     CHECK(ind[IND_RDISK][1] & IND_EMPTY);
     CHECK(!(ind[IND_RDISK][1] & IND_WRITE_PROTECT));
-    CHECK(media_take_changed(MEDIA_RDISK) == (1u << 1));
+    CHECK(media_take_changed(MEDIA_RDISK).bits[0] == (1u << 1));
     CHECK(media_is_empty(MEDIA_RDISK, 1) && !media_is_write_protected(MEDIA_RDISK, 1));
 
     /* A kind without write protection never shows it. */
@@ -374,7 +405,7 @@ test_driver_reports(void)
     CHECK(media_mount(MEDIA_RDISK, 3, "bad.img", 0, NULL) == MEDIA_ERR_LOAD);
     CHECK((mounts == 1) && (ejects == 1));
     CHECK(ind[IND_RDISK][3] & IND_EMPTY);
-    CHECK(media_take_changed(MEDIA_RDISK) == (1u << 3));
+    CHECK(media_take_changed(MEDIA_RDISK).bits[0] == (1u << 3));
 
     /* A guest eject: the driver changes its state, then reports it. */
     reset();
@@ -388,8 +419,8 @@ test_driver_reports(void)
     /* Changes pile up until the frontend takes them. */
     media_changed(MEDIA_CDROM, 1);
     media_changed(MEDIA_CDROM, 3);
-    CHECK(media_take_changed(MEDIA_RDISK) == (1u << 3));
-    CHECK(media_take_changed(MEDIA_CDROM) == ((1u << 1) | (1u << 3)));
+    CHECK(media_take_changed(MEDIA_RDISK).bits[0] == (1u << 3));
+    CHECK(media_take_changed(MEDIA_CDROM).bits[0] == ((1u << 1) | (1u << 3)));
 }
 
 static void
@@ -507,7 +538,7 @@ test_series_refresh(void)
     dir_files = five_disks;
     media_refresh_series(MEDIA_FLOPPY, 0);
     CHECK(adjacent("dir/d2.img", "dir/d4.img"));
-    CHECK((mounts == 0) && (notifies == 0) && (saves == 0) && !media_take_changed(MEDIA_CDROM));
+    CHECK((mounts == 0) && (notifies == 0) && (saves == 0) && !media_take_changed(MEDIA_CDROM).bits[0]);
     /* So does a step on its own. */
     dir_files = three_disks;
     media_refresh_series(MEDIA_FLOPPY, 0);
@@ -1028,6 +1059,7 @@ int
 main(void)
 {
     test_invalid();
+    test_high_drives();
     test_no_device();
     test_mount();
     test_mount_failures();

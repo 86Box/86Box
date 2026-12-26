@@ -283,7 +283,9 @@ host_clock(void *priv)
 {
     const vortex2_t *dev = (vortex2_t *) priv;
     uint64_t         dt  = tsc - dev->block_tsc;
-    uint64_t         sub = (dt * 12288ull) / (TIMER_USEC * 1000ull); /* 12.288 MHz */
+    /* tsc counts CPU cycles, TIMER_USEC is cycles per microsecond in 32.32
+       fixed point; the counter runs at 12.288 MHz. */
+    uint64_t sub = (uint64_t) ((((uint128_t) dt << 32) * 12288u) / ((uint128_t) TIMER_USEC * 1000u));
 
     if (sub > V2_BLOCK * 256 - 1)
         sub = V2_BLOCK * 256 - 1;
@@ -1973,9 +1975,7 @@ vortex2_init(UNUSED(const device_t *info))
     mem_mapping_disable(&dev->mmio);
 
     /* SigmaTel STAC9708, as on the SQ2500. */
-    ac97_codec       = &dev->codec;
-    ac97_codec_count = 1;
-    ac97_codec_id    = 0;
+    ac97_codec_attach(&dev->codec, 1);
     device_add(&stac9708_device);
 
     dev->src_snd = sound_source_add_stream(I_NORMAL, vortex2_get_buffer, dev);

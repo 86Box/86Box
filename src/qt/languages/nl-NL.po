@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-20 11:47+0000\n"
+"PO-Revision-Date: 2026-12-25 11:01+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -874,8 +874,20 @@ msgstr "Interne LPT ECP DMA:"
 msgid "Floppy disk controller:"
 msgstr "Diskettecontroller:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "Cd-rom controller:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Mitsumi-interface"
@@ -985,6 +997,15 @@ msgstr "Geïntegreerd"
 msgid "Onboard %1"
 msgstr "Geïntegreerde %1"
 
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
+
 msgid "Onboard controller"
 msgstr "Geïntegreerde controller"
 
@@ -1019,6 +1040,21 @@ msgstr "Koppen:"
 
 msgid "Cylinders:"
 msgstr "Cilinders:"
+
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
 
 msgid "Size (MB):"
 msgstr "Grootte (MB):"
@@ -1089,11 +1125,14 @@ msgstr "Cd-rom:"
 msgid "MO drives"
 msgstr "MO-stations"
 
+msgid "MO:"
+msgstr "MO:"
+
 msgid "MD DATA drives"
 msgstr "MD DATA-stations"
 
-msgid "MO:"
-msgstr "MO:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Verwisselbare schijfstations"
@@ -1265,6 +1304,24 @@ msgstr "Netwerk"
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr "IPv4 en ARP ontvangen als 802.3 LLC/SNAP-frames"
 
+msgid "Subnet:"
+msgstr "Subnet:"
+
+msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
+msgstr ""
+"Aangepast /24-subnet voor deze SLiRP-adapter. Geef hier alleen de eerste "
+"drie octetten op. Laat leeg om de standaardinstelling te gebruiken."
+
+msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
+msgstr ""
+"De prefixen voor loopback (127.0.0.0/8), klasse D/E (224.0.0.0/3) en dit "
+"netwerk (0.0.0.0/24) zijn niet toegestaan."
+
+msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
+msgstr ""
+"Deze prefix valt buiten de privéadresbereiken (10.0.0.0/8, 172.16.0.0/12, "
+"192.168.0.0/16).  Internettoegang werkt mogelijk niet goed."
+
 msgid "Ports (COM & LPT)"
 msgstr "Poorten (COM & LPT)"
 
@@ -1279,6 +1336,18 @@ msgstr "Seriële poorten"
 
 msgid "Serial ports:"
 msgstr "Seriële poorten:"
+
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1361,18 +1430,16 @@ msgstr "Ve&rwijder CompactFlash-kaart"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Kan %1 niet gebruiken als CompactFlash-schijfkopie."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr "PC Card-brug:"
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
-"Een Intel 82365SL-compatibele PC Card-controller (PCMCIA) met twee sleuven, "
-"zoals aangetroffen in laptops en op PC Card-adapterkaarten.\n"
-"DOS Card and Socket Services, Windows 95/98 en Linux herkennen deze "
-"controller."
+"Intel 82365SL-compatibele PC Card-controllers, zoals die in laptops en op PC "
+"Card-adapterkaarten worden aangetroffen."
 
 msgid "Network:"
 msgstr "Netwerk:"
@@ -1537,6 +1604,9 @@ msgstr "Geen"
 
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS: %2, %3, %4)"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
 
 msgid "Floppy %1 (%2): %3"
 msgstr "Diskette %1 (%2): %3"
@@ -2675,6 +2745,9 @@ msgstr ""
 msgid "Device"
 msgstr "Apparaat"
 
+msgid "Triggers (combined)"
+msgstr "Triggers (gecombineerd)"
+
 msgid "%1 (X axis)"
 msgstr "%1 (X-as)"
 
@@ -3261,6 +3334,9 @@ msgstr "Gebruik EEPROM-instelling"
 msgid "RTC IRQ"
 msgstr "IRQ van de RTC"
 
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
 msgid "RTC Port Address"
 msgstr "Poortadres van de RTC"
 
@@ -3464,6 +3540,15 @@ msgstr "260H (standaard)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "Basisgeheugen vullen vanaf (kB, 0 = niet vullen)"
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
+msgstr ""
 
 msgid "Extended memory start (KB)"
 msgstr "Startadres uitgebreid geheugen (kB)"
@@ -4457,7 +4542,7 @@ msgstr "Rechterkanaal"
 msgid "Allow Flash BIOS Updates"
 msgstr "Flash-BIOS-updates toestaan"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Parallelaansluiting"
 
 msgid "Paper Size"
@@ -5210,6 +5295,12 @@ msgstr "Uitgebreide modem (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "Telefoontoonregio"
 
+msgid "Automatic (system language)"
+msgstr "Automatisch (systeemtaal)"
+
+msgid "Automatic (emulator language)"
+msgstr "Automatisch (emulatortaal)"
+
 msgid "North America"
 msgstr "Noord America"
 
@@ -5219,11 +5310,53 @@ msgstr "Verenigd Koninkrijk"
 msgid "Continental Europe"
 msgstr "Continentaal Europa"
 
+msgid "Italy"
+msgstr "Italië"
+
+msgid "Greece / former Yugoslavia"
+msgstr "Griekenland / voormalig Joegoslavië"
+
+msgid "Czech Republic / Slovakia"
+msgstr "Tsjechië / Slowakije"
+
+msgid "Nordic / Latin America"
+msgstr "Scandinavië / Latijns-Amerika"
+
+msgid "France / francophone Africa"
+msgstr "Frankrijk / Franstalig Afrika"
+
+msgid "Russia / CIS"
+msgstr "Rusland / GOS"
+
+msgid "China"
+msgstr "China"
+
+msgid "Hong Kong"
+msgstr "Hong Kong"
+
+msgid "Korea"
+msgstr "Korea"
+
+msgid "Australia / Southeast Asia"
+msgstr "Australië / Zuidoost-Azië"
+
+msgid "New Zealand / Pacific"
+msgstr "Nieuw Zeeland / Stille Oceaan"
+
+msgid "Southern Africa / India"
+msgstr "Zuidelijk Afrika / India"
+
 msgid "Japan"
 msgstr "Japan"
 
 msgid "Handshake Modem Standard"
 msgstr "Modemstandaard voor handshakes"
+
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
 
 msgid "Automatic (from DTE speed)"
 msgstr "Automatisch (op basis van de DTE-snelheid)"
@@ -5318,8 +5451,11 @@ msgstr "TCP-timeout voor verzenden"
 msgid "Card:"
 msgstr "Kaart:"
 
-msgid "Hub:"
-msgstr "Hub:"
+msgid "Hub 1:"
+msgstr "Hub 1:"
+
+msgid "Hub 2:"
+msgstr "Hub 2:"
 
 msgid "Mass storage:"
 msgstr "Massaopslag:"
@@ -5345,6 +5481,9 @@ msgstr "4-poorts USB 1.1-hub"
 
 msgid "USB Mass Storage"
 msgstr "USB-massaopslag"
+
+msgid "USB Hub"
+msgstr ""
 
 msgid "Mount folder as a temporary floppy"
 msgstr "Map als tijdelijke diskette koppelen"
@@ -6375,6 +6514,9 @@ msgstr "Uit (CPU-renderer)"
 msgid "Video capture"
 msgstr "Video-opname"
 
+msgid "Video capture:"
+msgstr "Video-opname:"
+
 msgid "Direct V-Port input"
 msgstr "Directe V-Port-invoer"
 
@@ -6737,9 +6879,6 @@ msgstr "Geen stations"
 msgid "No free channels"
 msgstr "Geen vrije kanalen"
 
-msgid "Parallel port"
-msgstr "Parellelle poort"
-
 msgid "Mitsumi interface (hosted)"
 msgstr "Mitsumi-interface (via hostsysteem)"
 
@@ -6909,10 +7048,10 @@ msgstr ""
 "De bovenliggende schijfkopie van deze schijfkopie kan niet worden gelezen."
 
 msgid "SB IRQ"
-msgstr ""
+msgstr "SB IRQ"
 
 msgid "SCSI address"
-msgstr ""
+msgstr "SCSI-adres"
 
 msgid "SCSI IRQ"
-msgstr ""
+msgstr "SCSI-IRQ"

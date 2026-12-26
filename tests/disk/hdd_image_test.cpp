@@ -115,6 +115,32 @@ TEST_F(HddImage, NewRawImageHasConfiguredCapacityAndZeroFilledContents)
     EXPECT_TRUE(std::all_of(actual.begin(), actual.end(), [](uint8_t b) { return b == 0; }));
 }
 
+TEST_F(HddImage, DvdRamSlotAbove255DoesNotAliasFirstDisk)
+{
+    constexpr int slot = HDD_DVDRAM_SLOT(80);
+    const auto filename = (directory / "disc.dvdram").string();
+    ASSERT_LT(filename.size(), sizeof(hdd[slot].fn));
+    std::memcpy(hdd[slot].fn, filename.c_str(), filename.size() + 1);
+    hdd[slot].spt = 4;
+    hdd[slot].hpc = 1;
+    hdd[slot].tracks = 8;
+
+    ASSERT_EQ(hdd_image_load(0), 1);
+    ASSERT_EQ(hdd_image_load(slot), 1);
+    EXPECT_EQ(hdd_image_get_last_sector(slot), 31u);
+    auto data = pattern(2048);
+    std::vector<uint8_t> buffer(data.size());
+    EXPECT_EQ(hdd_image_write(slot, 0, 4, data.data()), 0);
+    EXPECT_EQ(hdd_image_read(slot, 0, 4, buffer.data()), 0);
+    EXPECT_EQ(buffer, data);
+    hdd_image_close(slot);
+
+    EXPECT_TRUE(hdd_image_is_loaded(0));
+    EXPECT_EQ(hdd_image_get_last_sector(0), 4 * 4 * 17 - 1u);
+    EXPECT_EQ(hdd_image_read(0, 0, 4, buffer.data()), 0);
+    EXPECT_TRUE(std::all_of(buffer.begin(), buffer.end(), [](uint8_t b) { return b == 0; }));
+}
+
 // Every allocation mode gives the full size with a zero-filled data area
 // after the header; a sparse image on Windows carries the sparse attribute.
 static void
@@ -352,6 +378,48 @@ TEST_F(HddImage, NonSasiRejects256ByteHdi)
     hdd[0].bus_type = HDD_BUS_IDE;
     EXPECT_EQ(hdd_image_load(0), 1);
     EXPECT_EQ(hdd[0].fn[0], '\0');
+    hdd_image_close(0);
+}
+
+TEST_F(HddImage, Pc98IdeFlagLoads256ByteHdiAs512)
+{
+    const auto hdi_path = directory / "pc98_ide_256.hdi";
+    const auto hdi_str  = hdi_path.string();
+
+    hdd_image_create_params_t params = {};
+    params.path        = hdi_str.c_str();
+    params.format      = IMG_FMT_HDI;
+    params.cylinders   = 10;
+    params.heads       = 4;
+    params.spt         = 33;
+    params.sector_size = 256;
+    ASSERT_EQ(hdd_image_create(&params), HDD_IMAGE_OK);
+
+    /* Without the flag, IDE still rejects 256-byte HDI. */
+    std::memcpy(hdd[0].fn, hdi_str.c_str(), hdi_str.size() + 1);
+    hdd[0].bus_type = HDD_BUS_IDE;
+    EXPECT_EQ(hdd_image_load_ex(0, 0), 1);
+    EXPECT_EQ(hdd[0].fn[0], '\0');
+    hdd_image_close(0);
+
+    /* With HDD_LOAD_PC98_IDE_256B, IDE accepts the 256-byte HDI as 512-byte sectors. */
+    std::memcpy(hdd[0].fn, hdi_str.c_str(), hdi_str.size() + 1);
+    hdd[0].bus_type = HDD_BUS_IDE;
+    ASSERT_EQ(hdd_image_load_ex(0, HDD_LOAD_PC98_IDE_256B), 1);
+    EXPECT_STREQ(hdd[0].fn, hdi_str.c_str());
+    EXPECT_EQ(hdd_image_get_type(0), HDD_IMAGE_HDI);
+    EXPECT_EQ(hdd_image_get_sector_size(0), 512u);
+    EXPECT_EQ(hdd[0].spt, 17u);
+    EXPECT_EQ(hdd[0].hpc, 4u);
+    EXPECT_EQ(hdd[0].tracks, (10u * 4u * 33u / 2u) / (17u * 4u));
+    EXPECT_EQ(hdd_image_get_last_sector(0), (10u * 4u * 33u / 2u) - 1u);
+
+    std::vector<uint8_t> wr(512), rd(512, 0);
+    for (size_t i = 0; i < wr.size(); ++i)
+        wr[i] = static_cast<uint8_t>((i * 11 + 5) & 0xff);
+    ASSERT_EQ(hdd_image_write(0, 1, 1, wr.data()), 0);
+    ASSERT_EQ(hdd_image_read(0, 1, 1, rd.data()), 0);
+    EXPECT_EQ(wr, rd);
     hdd_image_close(0);
 }
 

@@ -19,6 +19,7 @@
 
 #include <stddef.h>
 #include <stdio.h>
+#include <86box/media.h>
 
 #define IMG_FMT_RAW         0
 #define IMG_FMT_HDI         1
@@ -55,13 +56,13 @@
    pass sector I/O on that slot to the cartridge image (rdisk_ata_*()). They
    are never configured, saved or listed as hard disks.
  */
-#define HDD_RDISK_SLOTS     4
+#define HDD_RDISK_SLOTS     MEDIA_MAX_DRIVES
 /*
    Slots after those, one per CD-ROM drive (CDROM_NUM): a DVD-RAM disc in
    the drive is kept in a hard disk image and loaded into its drive's slot.
    They are never configured, saved or listed as hard disks either.
  */
-#define HDD_DVDRAM_SLOTS    8
+#define HDD_DVDRAM_SLOTS    MEDIA_MAX_DRIVES
 #define HDD_DVDRAM_SLOT(n)  (HDD_NUM + HDD_RDISK_SLOTS + (n))
 #define HDD_SLOTS           (HDD_NUM + HDD_RDISK_SLOTS + HDD_DVDRAM_SLOTS)
 #define HDD_IS_RDISK_SLOT(id) (((id) >= HDD_NUM) && ((id) < (HDD_NUM + HDD_RDISK_SLOTS)))
@@ -339,34 +340,39 @@ typedef struct hdd_image_info_t {
     uint64_t size_bytes;
 } hdd_image_info_t;
 
+enum {
+    HDD_LOAD_PC98_IDE_256B = 1 /* Allow 256-byte PC-98 images on IDE, addressed as 512-byte sectors */
+};
+
 extern void     hdd_image_init(void);
 extern int      hdd_image_load(int id);
+extern int      hdd_image_load_ex(int id, uint32_t flags);
 extern int      hdd_image_load_with_preset(int id);
-extern int      hdd_image_seek(uint8_t id, uint32_t sector);
-extern int      hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
-extern int      hdd_image_read_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
-extern int      hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
-extern int      hdd_image_write_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
-extern int      hdd_image_zero(uint8_t id, uint32_t sector, uint32_t count);
-extern int      hdd_image_zero_ex(uint8_t id, uint32_t sector, uint32_t count);
+extern int      hdd_image_seek(int id, uint32_t sector);
+extern int      hdd_image_read(int id, uint32_t sector, uint32_t count, uint8_t *buffer);
+extern int      hdd_image_read_ex(int id, uint32_t sector, uint32_t count, uint8_t *buffer);
+extern int      hdd_image_write(int id, uint32_t sector, uint32_t count, uint8_t *buffer);
+extern int      hdd_image_write_ex(int id, uint32_t sector, uint32_t count, uint8_t *buffer);
+extern int      hdd_image_zero(int id, uint32_t sector, uint32_t count);
+extern int      hdd_image_zero_ex(int id, uint32_t sector, uint32_t count);
 
 /* Positioned I/O on a raw image file that bypasses the stdio buffer, so writes
    need no fflush(). Once used on a stream, do not also access its data with
    fread()/fwrite(). Return 0 if all len bytes were transferred, else -1. */
 extern int      hdd_file_pread(FILE *f, void *buf, size_t len, uint64_t off);
 extern int      hdd_file_pwrite(FILE *f, const void *buf, size_t len, uint64_t off);
-extern uint32_t hdd_image_get_last_sector(uint8_t id);
-extern uint32_t hdd_image_get_pos(uint8_t id);
-extern uint8_t  hdd_image_get_type(uint8_t id);
-extern uint32_t hdd_image_get_sector_size(uint8_t id);
-extern int      hdd_image_is_read_only(uint8_t id);
-extern int      hdd_image_is_loaded(uint8_t id);
-extern uint32_t hdd_image_sasi_blocks(uint8_t id, uint32_t bios_spt);
-extern int      hdd_image_sasi_read(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt, uint8_t *buffer);
-extern int      hdd_image_sasi_write(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt, const uint8_t *buffer);
-extern void     hdd_image_unload(uint8_t id, int fn_preserve);
-extern void     hdd_image_close(uint8_t id);
-extern void     hdd_image_sync(uint8_t id);
+extern uint32_t hdd_image_get_last_sector(int id);
+extern uint32_t hdd_image_get_pos(int id);
+extern uint8_t  hdd_image_get_type(int id);
+extern uint32_t hdd_image_get_sector_size(int id);
+extern int      hdd_image_is_read_only(int id);
+extern int      hdd_image_is_loaded(int id);
+extern uint32_t hdd_image_sasi_blocks(int id, uint32_t bios_spt);
+extern int      hdd_image_sasi_read(int id, uint32_t lba, uint32_t count, uint32_t bios_spt, uint8_t *buffer);
+extern int      hdd_image_sasi_write(int id, uint32_t lba, uint32_t count, uint32_t bios_spt, const uint8_t *buffer);
+extern void     hdd_image_unload(int id, int fn_preserve);
+extern void     hdd_image_close(int id);
+extern void     hdd_image_sync(int id);
 extern void     hdd_image_sync_all(void);
 extern void     hdd_image_calc_chs(uint32_t *c, uint32_t *h, uint32_t *s, uint32_t size);
 extern int      hdd_image_header_is_sane(uint8_t type, uint32_t base, uint32_t sector_size, uint32_t cylinders, uint32_t heads, uint32_t spt, uint64_t file_size);
@@ -374,9 +380,9 @@ extern int      hdd_image_probe(const char *path, hdd_image_info_t *info);
 extern int      hdd_image_fix_vhd_timestamp(const char *path);
 extern int      hdd_image_create(hdd_image_create_params_t *params);
 /* Hands the image's buffered writes on (guest cache flushes). */
-extern int      hdd_image_flush(uint8_t id);
+extern int      hdd_image_flush(int id);
 /* Releases sectors the guest no longer uses, where the format can. */
-extern int      hdd_image_discard(uint8_t id, uint32_t sector, uint32_t count);
+extern int      hdd_image_discard(int id, uint32_t sector, uint32_t count);
 /* A short description of an image for tooltips; 0 if there is nothing
    to add to the file name. */
 extern int      hdd_image_describe(const char *path, char *buf, size_t size);

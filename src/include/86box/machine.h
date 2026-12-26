@@ -127,11 +127,11 @@
 #define MACHINE_JAPANESE          0x0000001000000000ULL /* sys is Japanese: its DOS uses code page 932 */
 /* Combined flags. */
 #define MACHINE_LPT               (MACHINE_LPT_PRI | MACHINE_LPT_SEC | MACHINE_LPT_TER)
-#define MACHINE_UART              (MACHINE_UART_PRI | MACHINE_UART_SEC | \
-                                   MACHINE_UART_TER | MACHINE_UART_QUA)
+#define MACHINE_UART_DUAL         (MACHINE_UART_PRI | MACHINE_UART_SEC)
+#define MACHINE_UART              (MACHINE_UART_DUAL | MACHINE_UART_TER | MACHINE_UART_QUA)
 #define MACHINE_VIDEO_FIXED       (MACHINE_VIDEO | MACHINE_VIDEO_ONLY) /* sys has fixed int video */
 #define MACHINE_VIDEO_PANEL       (MACHINE_VIDEO_FIXED | MACHINE_VIDEO_EXT) /* sys can drive ext display */
-#define MACHINE_SUPER_IO          (MACHINE_FDC | MACHINE_LPT_PRI | MACHINE_UART_PRI | MACHINE_UART_SEC)
+#define MACHINE_SUPER_IO          (MACHINE_FDC | MACHINE_LPT_PRI | MACHINE_UART_DUAL)
 #define MACHINE_SUPER_IO_GAME     (MACHINE_SUPER_IO | MACHINE_GAMEPORT)
 #define MACHINE_SUPER_IO_DUAL     (MACHINE_SUPER_IO | MACHINE_LPT_SEC | \
                                    MACHINE_UART_TER | MACHINE_UART_QUA)
@@ -406,6 +406,7 @@ typedef struct _machine_ {
     const device_t        *kbd_device;
     const device_t        *fdc_device;
     const device_t        *vid_device;
+    const device_t        *mouse_device;
     const device_t        *tablet_device;
     const device_t        *snd_device;
     const device_t        *net_device;
@@ -417,6 +418,7 @@ typedef struct _machine_ {
     void                  *kbd_device;
     void                  *fdc_device;
     void                  *vid_device;
+    void                  *mouse_device;
     void                  *tablet_device;
     void                  *snd_device;
     void                  *net_device;
@@ -463,6 +465,7 @@ extern const device_t *machine_get_sio_device(int m);
 extern const device_t *machine_get_device(int m);
 extern const device_t *machine_get_fdc_device(int m);
 extern const device_t *machine_get_vid_device(int m);
+extern const device_t *machine_get_mouse_device(int m);
 extern const device_t *machine_get_tablet_device(int m);
 extern const device_t *machine_get_snd_device(int m);
 extern const device_t *machine_get_net_device(int m);
@@ -534,7 +537,6 @@ extern void            machine_common_init(const machine_t *);
 extern int             machine_pc9801vx_init(const machine_t *);
 extern int             machine_pc9801bx4_init(const machine_t *);
 extern int             machine_pc9821xe10_init(const machine_t *);
-extern int             machine_pc98_com_available(int m, int port);
 extern int             machine_pc98_has_kbd_leds(int m);
 extern int             machine_pc98_has_setup_menu(int m);
 extern uint32_t        machine_pc98_cpu_board_speed(int m, const char *family, uint32_t rspeed, double multi);
@@ -791,6 +793,9 @@ extern int             machine_at_asus386siq_init(const machine_t *);
 
 /* m_at_386dx_486.c */
 /* ALi M1429G */
+#ifdef EMU_DEVICE_H
+extern const device_t  exp4349_device;
+#endif
 extern int             machine_at_exp4349_init(const machine_t *);
 
 /* OPTi 495SX */
@@ -1244,6 +1249,9 @@ extern int             machine_at_fmb_init(const machine_t *);
 extern int             machine_at_sjptm_init(const machine_t *);
 
 /* i430HX */
+#ifdef EMU_DEVICE_H
+extern const device_t  acerv35n_device;
+#endif
 extern int             machine_at_acerv35n_init(const machine_t *);
 extern int             machine_at_ap53_init(const machine_t *);
 extern int             machine_at_8500tuc_init(const machine_t *);
@@ -1821,6 +1829,7 @@ extern int             machine_europc_init(const machine_t *);
 /* m_xt_olivetti.c */
 #ifdef EMU_DEVICE_H
 extern const device_t  m19_vid_device;
+extern const device_t  m24_kbd_device;
 #endif
 extern int             machine_xt_m19_init(const machine_t *);
 extern int             machine_xt_m24_init(const machine_t *);
@@ -2026,6 +2035,12 @@ extern int             machine_xt_maz1016_init(const machine_t *);
 extern int             machine_xt_iskra3104_init(const machine_t *);
 extern int             machine_xt_lxt3_init(const machine_t *);
 extern int             machine_xt_compaq_deskpro_init(const machine_t *);
+
+/* m_xt_ec1834.c */
+#ifdef EMU_DEVICE_H
+extern const device_t  ec1834_device;
+#endif
+extern int             machine_xt_ec1834_init(const machine_t *);
 
 /* m_xt_ibm5550.c */
 #ifdef EMU_DEVICE_H

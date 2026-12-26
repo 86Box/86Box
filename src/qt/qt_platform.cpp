@@ -976,7 +976,15 @@ plat_ui_language(char *outbuf, int len)
 {
     QString code = Preferences::languageIdToCode(lang_id);
     if (code == "system")
-        code = QLocale::system().uiLanguages().value(0, QLocale::system().name());
+        plat_system_language(outbuf, len);
+    else
+        qstrncpy(outbuf, code.toUtf8().constData(), len);
+}
+
+void
+plat_system_language(char *outbuf, int len)
+{
+    QString code = QLocale::system().uiLanguages().value(0, QLocale::system().name());
     qstrncpy(outbuf, code.toUtf8().constData(), len);
 }
 

@@ -18,7 +18,9 @@
 #ifndef EMU_RDISK_H
 #define EMU_RDISK_H
 
-#define RDISK_NUM                  4
+#include <86box/media.h>
+
+#define RDISK_NUM                 MEDIA_MAX_DRIVES
 
 #define BUF_SIZE               32768
 

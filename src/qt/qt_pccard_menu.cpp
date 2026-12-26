@@ -17,6 +17,7 @@
  *             later.  See COPYING for more information.
  */
 #include "qt_pccard_menu.hpp"
+#include "qt_iconindicators.hpp"
 #include "qt_newflashdialog.hpp"
 #include "qt_util.hpp"
 
@@ -35,6 +36,8 @@ extern "C" {
 #include <86box/config.h>
 #include <86box/pcmcia.h>
 }
+
+static const QSize pixmap_size(16, 16);
 
 PcCardMenu::PcCardMenu(QWidget *parent)
     : QObject(parent)
@@ -97,7 +100,7 @@ PcCardMenu::buildMenu()
                 sub->addSeparator();
         }
         sub->addSeparator();
-        addCompactFlashMenu(sub->addMenu(QIcon(":/settings/qt/icons/usb_flash.ico"), tr("CompactFlash")), s);
+        addCompactFlashMenu(sub->addMenu(getMediaIcon(QStringLiteral("cf_card"), MediaIcon::Drive), tr("CompactFlash")), s);
         sub->setEnabled(pcmcia_slots_active());
     }
 }
@@ -105,7 +108,9 @@ PcCardMenu::buildMenu()
 void
 PcCardMenu::addCompactFlashMenu(QMenu *menu, int socket)
 {
-    menu->addAction(tr("&New CompactFlash card…"), this, [this, socket] {
+    const QIcon img_icon = getMediaIcon(QStringLiteral("cf_card"), MediaIcon::Image);
+
+    menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, New), tr("&New CompactFlash card…"), this, [this, socket] {
         NewFlashDialog dialog(m_parent, tr("New CompactFlash card"));
         if (dialog.exec() == QDialog::Accepted)
             insertCompactFlash(socket, dialog.fileName(), false);
@@ -118,8 +123,8 @@ PcCardMenu::addCompactFlashMenu(QMenu *menu, int socket)
         if (!fn.isEmpty())
             insertCompactFlash(socket, fn, wp);
     };
-    menu->addAction(tr("&Existing image…"), this, [browse] { browse(false); });
-    menu->addAction(tr("Existing image (&Write-protected)…"), this, [browse] { browse(true); });
+    menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Browse), tr("&Existing image…"), this, [browse] { browse(false); });
+    menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, WriteProtectedBrowse), tr("Existing image (&Write-protected)…"), this, [browse] { browse(true); });
 
     char current[MAX_IMAGE_PATH_LEN] = {};
     const bool mounted = pcmcia_card_is_cf(pcmcia_card_type[socket]) &&
@@ -130,7 +135,7 @@ PcCardMenu::addCompactFlashMenu(QMenu *menu, int socket)
         if (!pcmcia_cf_history_get(i, recent, sizeof(recent)))
             continue;
         const QString fn = QString::fromUtf8(recent);
-        auto *action = menu->addAction(QFileInfo(fn).fileName(), this, [this, socket, fn] {
+        auto *action = menu->addAction(img_icon, QFileInfo(fn).fileName(), this, [this, socket, fn] {
             insertCompactFlash(socket, fn, false);
         });
         action->setToolTip(fn);
@@ -138,7 +143,8 @@ PcCardMenu::addCompactFlashMenu(QMenu *menu, int socket)
         action->setChecked(fn == QString::fromUtf8(current));
     }
     menu->addSeparator();
-    menu->addAction(tr("&Remove CompactFlash card"), this, [this, socket] {
+    const QIcon eject_icon = mounted ? img_icon : getMediaIcon(QStringLiteral("cf_card"), MediaIcon::Drive);
+    menu->addAction(getIconWithIndicator(eject_icon, pixmap_size, QIcon::Normal, Eject), tr("&Remove CompactFlash card"), this, [this, socket] {
         pcmcia_request_card(socket, 0);
         config_save();
         emit changed();

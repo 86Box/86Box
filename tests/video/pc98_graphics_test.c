@@ -26,6 +26,8 @@ typedef struct fixture_t {
 
 static fixture_t    f;
 static pc98_video_t v;
+static uint8_t      font[PC98_FONT_ADDRESS_SIZE];
+
 static uint16_t
 rd(void *p, uint32_t a)
 {
@@ -1019,10 +1021,99 @@ external_memory_ownership(void)
 }
 
 static void
+cg_window_halves(void)
+{
+    pc98_video_init(&v);
+    v.font_rom = font;
+    /* Blackthorne reads both halves of its border through the odd lane. */
+    pc98_video_out8(&v, 0xa1, 0x27);
+    for (unsigned row = 0x0c; row <= 0x0f; row++) {
+        const unsigned off = ((row << 8) | 0x27) * 32 + 6;
+
+        font[off]     = 0x01;
+        font[off + 1] = 0x80;
+        pc98_video_out8(&v, 0xa3, row);
+        pc98_video_out8(&v, 0xa5, 0x20);
+        CHECK(pc98_cg_window_read(&v, 7) == 0x01);
+        pc98_video_out8(&v, 0xa5, 0x00);
+        CHECK(pc98_cg_window_read(&v, 7) == 0x80);
+    }
+
+    /* Ordinary kanji still use the two byte lanes of the same word. */
+    font[0x1027 * 32 + 6] = 0x12;
+    font[0x1027 * 32 + 7] = 0x34;
+    pc98_video_out8(&v, 0xa3, 0x10);
+    pc98_video_out8(&v, 0xa5, 0x20);
+    CHECK(pc98_cg_window_read(&v, 7) == 0x34);
+    pc98_video_out8(&v, 0xa5, 0x00);
+    CHECK(pc98_cg_window_read(&v, 6) == 0x12);
+    pc98_video_destroy(&v);
+}
+
+static void
+pc9821_cg_window(void)
+{
+    pc98_video_init(&v);
+    v.model    = PC98_MODEL_AP2;
+    v.font_rom = font;
+    font[0x0821 * 32] = font[0x0821 * 32 + 1] = 0;
+    pc98_video_out8(&v, 0xa1, 0x21);
+    pc98_video_out8(&v, 0xa3, 0x08);
+    pc98_video_out8(&v, 0xa5, 0);
+    CHECK(pc98_cg_window_read(&v, 0) == 0xff);
+    CHECK(pc98_cg_window_read(&v, 1) == 0);
+    CHECK(pc98_video_in8(&v, 0xa9) == 0);
+
+    /* CGDUMP reads both halves at odd addresses through A5h.
+     * A9h takes its line from A5h, the memory window from the address. */
+    const unsigned rows[] = { 0x09, 0x0a, 0x0b, 0x0d, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x5b, 0x5c };
+    for (unsigned i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        const unsigned off = ((rows[i] << 8) | 0x21) * 32;
+        font[off + 2] = 0x11;
+        font[off + 3] = 0x22;
+        font[off + 6] = 0x33;
+        font[off + 7] = 0x44;
+        pc98_video_out8(&v, 0xa3, rows[i]);
+        pc98_video_out8(&v, 0xa5, 0x21);
+        CHECK(pc98_cg_window_read(&v, 7) == 0x33);
+        CHECK(pc98_video_in8(&v, 0xa9) == 0x11);
+        pc98_video_out8(&v, 0xa5, 0x01);
+        CHECK(pc98_cg_window_read(&v, 7) == 0x44);
+        CHECK(pc98_video_in8(&v, 0xa9) == 0x22);
+        if (rows[i] <= 0x0b || rows[i] >= 0x58)
+            CHECK(pc98_cg_window_read(&v, 6) == 0x33);
+    }
+
+    /* Ordinary kanji use byte lanes. A3h=08h also selects ANK code 08h
+     * when A1h is zero. */
+    pc98_video_out8(&v, 0xa3, 0x10);
+    font[0x1021 * 32]     = 0x55;
+    font[0x1021 * 32 + 1] = 0xaa;
+    CHECK(pc98_cg_window_read(&v, 0) == 0x55);
+    pc98_video_out8(&v, 0xa5, 0x20);
+    CHECK(pc98_cg_window_read(&v, 1) == 0xaa);
+    v.font_dump_size = PC98_FONT_DUMP_SIZE;
+    pc98_video_out8(&v, 0xa1, 0);
+    pc98_video_out8(&v, 0xa3, 8);
+    font[8 * 8] = 0x5a;
+    CHECK(pc98_cg_window_read(&v, 0) == 0x5a);
+
+    /* The VX mirrors the left half of row 09h and uses byte lanes at 59h. */
+    v.model = PC98_MODEL_VX;
+    pc98_video_out8(&v, 0xa1, 0x21);
+    pc98_video_out8(&v, 0xa3, 0x09);
+    pc98_video_out8(&v, 0xa5, 0x01);
+    CHECK(pc98_cg_window_read(&v, 7) == 0x33);
+    CHECK(pc98_video_in8(&v, 0xa9) == 0x11);
+    pc98_video_out8(&v, 0xa3, 0x59);
+    pc98_video_out8(&v, 0xa5, 0x21);
+    CHECK(pc98_cg_window_read(&v, 7) == 0x44);
+    pc98_video_destroy(&v);
+}
+
+static void
 text_glyph_rows(void)
 {
-    static uint8_t font[PC98_FONT_ADDRESS_SIZE];
-
     pc98_video_init(&v);
     v.font_rom = font;
     /* FMP Music Disk Vol. 7 erases a falling star with 2100h/A100h.
@@ -1073,7 +1164,8 @@ static void
 init_pegc(void)
 {
     pc98_video_init(&v);
-    v.has_pegc = true;
+    v.has_pegc        = true;
+    v.has_pegc_planar = true;
 }
 
 static void
@@ -1225,6 +1317,55 @@ pegc_mmio_and_vram(void)
     pc98_video_destroy(&v);
 }
 
+/* The PC-9821Xe10's PEGC, as MiSTer_PC9821 docs/probes/XAUTO2-XE10-PEGCR.TXT
+ * measured it: E0100h and E0104h-E019Fh read 0 after every write. */
+static void
+pegc_packed_only(void)
+{
+    static const uint8_t values[] = { 0x00, 0x01, 0xff, 0x80 };
+
+    init_pegc();
+    v.has_pegc_planar = false;
+    pc98_video_out8(&v, 0x6a, 0x21);
+
+    for (unsigned i = 0; i < sizeof(values); i++) {
+        pc98_pegc_mmio_write8(&v, 0x0100u, values[i]);
+        CHECK(pc98_pegc_mmio_read8(&v, 0x0100u) == 0u);
+        CHECK(pc98_pegc_mmio_read16(&v, 0x0100u) == 0u);
+        CHECK(pc98_pegc_mmio_read32(&v, 0x0100u) == 0u);
+        pc98_pegc_mmio_write8(&v, 0x0102u, values[i]);
+        CHECK(pc98_pegc_mmio_read8(&v, 0x0102u) == (values[i] & 1u));
+        pc98_pegc_mmio_write8(&v, 0x0102u, 0u);
+    }
+
+    /* The probe's passes: bytes 5A, A5 and the offset, then words and dwords. */
+    for (unsigned pass = 0; pass < 5; pass++) {
+        const unsigned step = (pass < 3) ? 1u : ((pass == 3) ? 2u : 4u);
+        for (uint32_t off = 0x0104u; off < 0x01a0u; off += step) {
+            if (pass < 3)
+                pc98_pegc_mmio_write8(&v, off, (pass == 0) ? 0x5au : ((pass == 1) ? 0xa5u : (uint8_t) off));
+            else if (pass == 3)
+                pc98_pegc_mmio_write16(&v, off, (uint16_t) (0x1234u ^ off));
+            else
+                pc98_pegc_mmio_write32(&v, off, 0x89abcdefu ^ off);
+        }
+        for (uint32_t off = 0x0104u; off < 0x01a0u; off++)
+            CHECK(pc98_pegc_mmio_read8(&v, off) == 0u);
+    }
+
+    /* Asking for planar mode leaves VRAM packed. */
+    pc98_pegc_mmio_write16(&v, 0x0100u, 1u);
+    pc98_pegc_mmio_write8(&v, 0x0004u, 0x03u);
+    pc98_pegc_vram_write16(&v, 0x00000u, 0x5678u);
+    CHECK(v.ext_gvram[0x18000u] == 0x78u && v.ext_gvram[0x18001u] == 0x56u);
+    CHECK(pc98_pegc_vram_read16(&v, 0x00000u) == 0x5678u);
+    pc98_pegc_vram_write32(&v, 0x00004u, 0x12345678u);
+    CHECK(v.ext_gvram[0x18004u] == 0x78u && v.ext_gvram[0x18007u] == 0x12u);
+    CHECK(pc98_pegc_vram_read32(&v, 0x00004u) == 0x12345678u);
+
+    pc98_video_destroy(&v);
+}
+
 static void
 undocumented_display_ports(void)
 {
@@ -1325,12 +1466,15 @@ main(void)
     dma_blanking_windows();
     dma_ack_preserves_command_clocks();
     external_memory_ownership();
+    cg_window_halves();
+    pc9821_cg_window();
     text_glyph_rows();
     digital_palette_lookup();
     pegc_palette_isolation();
     odd_raster_flip_flop();
     pegc_mmio_and_vram();
     pegc_planar_shifts();
+    pegc_packed_only();
     undocumented_display_ports();
     printf("PC-98 graphics: %u checks, %u failures\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;

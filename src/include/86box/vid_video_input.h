@@ -51,6 +51,7 @@ typedef enum video_input_standard_t {
     VIDEO_INPUT_SECAM_K,
     VIDEO_INPUT_SECAM_L,
     VIDEO_INPUT_SECAM_LC,
+    VIDEO_INPUT_PAL_DK, /* PAL-D/K with the China mainland DS channel plan. */
     VIDEO_INPUT_STANDARD_COUNT,
 
     VIDEO_INPUT_NTSC = VIDEO_INPUT_NTSC_M,
@@ -169,7 +170,8 @@ bool video_input_is_50hz(void);
 
 /* The RF channels of the standard's region: broadcast, and its cable plan
    where it has one: US 2-69 and cable 1-125 (M/N), J1-J62 and cable
-   C13-C63, E2-E12 and cable S1-S41 (B), R1-R12 (D), French 2-4 (L'),
+   C13-C63, E2-E12 and cable S1-S41 (B), R1-R12 (D), DS-1 to DS-68
+   (PAL-D/K), French 2-4 (L'),
    French 5-10 and 21-69 (L), and UHF E21-E70 (the other systems). Cable
    channels are numbered from VIDEO_INPUT_RF_CABLE. */
 #define VIDEO_INPUT_RF_CABLE 1000
@@ -207,6 +209,10 @@ void                    video_input_field_reset(video_input_field_t *field);
 bool                    video_input_field_next(video_input_field_t *field);
 bool                    video_input_field_yuyv_line(const video_input_field_t *field, unsigned line,
                                                     uint8_t *out, unsigned width);
+uint32_t                video_input_snow_rng(uint32_t *rng);
+void                    video_input_fill_snow_line(uint32_t *rng, uint8_t *dst, unsigned width,
+                                                   unsigned line_y, unsigned field_h,
+                                                   unsigned bar_y, unsigned bar_h, bool yfirst);
 
 /* Sources. A consumer receives the VM's video input unless its card tunes
  * it to something else: a TV station's programme (vid_tv_station.c), or

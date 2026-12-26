@@ -4,6 +4,8 @@
  * profiles GET CONFIGURATION reports. Discs come from a stand-in backend.
  */
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -411,6 +413,111 @@ TEST_F(MediaTest, NecAtapiRead10PhaseSize)
     }
 }
 
+TEST_F(MediaTest, NecScsiInquiryVersion)
+{
+    const uint8_t cdb[12] = { 0x12, 0, 0, 0, 36 };
+    const struct {
+        const char *drive;
+        int         version;
+    } cases[] = {
+        /* SCSI-1, 0 according to the -75 and -77 manuals. */
+        { "nec_25", 0 },
+        { "nec_75", 0 },
+        { "nec_77", 0 },
+        /* SCSI-2. */
+        { "nec_38", 2 },
+        { "nec_211", 2 },
+        { "nec_464", 2 },
+        { "nec_900", 2 },
+    };
+
+    for (const auto &c : cases) {
+        SCOPED_TRACE(c.drive);
+        attach(c.drive);
+        scsi_devices[0][0].buffer_length = -1;
+        scsi_devices[0][0].command(reinterpret_cast<scsi_common_t *>(dev), cdb);
+        ASSERT_EQ(dev->packet_status, PHASE_DATA_IN_DMA);
+        EXPECT_EQ(dev->buffer[2], c.version);
+    }
+}
+
+/* Sets up the raw TOC of the disc below: { session, point, start frame }. */
+struct TocEntry {
+    int      session;
+    int      point;
+    uint32_t frame;
+};
+
+std::vector<TocEntry> raw_toc;
+
+void
+discRawToc(const void *, int *num, uint8_t *rti)
+{
+    raw_track_info_t *out = reinterpret_cast<raw_track_info_t *>(rti);
+
+    *num = static_cast<int>(raw_toc.size());
+    for (const auto &e : raw_toc) {
+        out->session = e.session;
+        out->adr_ctl = 0x14;
+        out->point   = e.point;
+        out->pm      = e.frame / 4500;
+        out->ps      = (e.frame / 75) % 60;
+        out->pf      = e.frame % 75;
+        out++;
+    }
+}
+
+TEST_F(MediaTest, NecReadTocReportsTheLastSession)
+{
+    const uint8_t cdb[12] = { 0xde, 0x03, 0xb0 };
+    const struct {
+        const char            *what;
+        std::vector<TocEntry>  toc;
+        std::array<uint8_t, 4> reply; /* Bytes 14 to 17. */
+    } cases[] = {
+        { "one session",
+          { { 1, 0xa0, 0 }, { 1, 0xa1, 0 }, { 1, 0xa2, 9150 }, { 1, 1, 150 }, { 1, 2, 4650 } },
+          { 0x00, 0x00, 0x00, 0x00 } },
+        /* Track 3 at LBA 108439, 24:05:64. */
+        { "two sessions",
+          { { 1, 0xa0, 0 }, { 1, 0xa1, 0 }, { 1, 0xa2, 97189 }, { 1, 1, 150 }, { 1, 2, 4650 },
+            { 2, 0xa0, 0 }, { 2, 0xa1, 0 }, { 2, 0xa2, 162196 }, { 2, 3, 108589 }, { 2, 4, 150000 } },
+          { 0xb0, 0x24, 0x05, 0x64 } },
+        { "three sessions",
+          { { 1, 0xa2, 9150 }, { 1, 1, 150 }, { 2, 0xa2, 30000 }, { 2, 2, 20550 },
+            { 3, 0xa2, 60000 }, { 3, 3, 150 + 45074 } },
+          { 0xb0, 0x10, 0x00, 0x74 } },
+    };
+
+    for (const auto &c : cases) {
+        SCOPED_TRACE(c.what);
+        attach("nec_900");
+        drv->is_nec = 1;
+        insert(kCd);
+        ops.get_raw_track_info = discRawToc;
+        raw_toc                = c.toc;
+
+        /* Stale data must not get into the reply. */
+        free(dev->buffer);
+        dev->buffer    = static_cast<uint8_t *>(std::malloc(2048));
+        dev->buffer_sz = 2048;
+        std::memset(dev->buffer, 0xff, 2048);
+
+        for (int i = 0; i < 2; i++) {
+            scsi_devices[0][0].buffer_length = -1;
+            scsi_devices[0][0].command(reinterpret_cast<scsi_common_t *>(dev), cdb);
+            if (dev->packet_status != PHASE_ERROR)
+                break;
+        }
+        ASSERT_EQ(dev->packet_status, PHASE_DATA_IN_DMA);
+        EXPECT_EQ(scsi_devices[0][0].buffer_length, 22);
+        for (int i = 0; i < 4; i++)
+            EXPECT_EQ(dev->buffer[14 + i], c.reply[i]) << "byte " << (14 + i);
+        for (int i = 3; i < 14; i++)
+            EXPECT_EQ(dev->buffer[i], 0) << "byte " << i;
+    }
+}
+
 TEST_F(MediaTest, ProfilesFollowTheTable)
 {
     const struct {
@@ -607,6 +714,68 @@ TEST_F(MediaTest, ReadDvdStructureWithShortAllocation)
     EXPECT_GE(dev->buffer_sz, 2048u + 4u);
     EXPECT_EQ((dev->buffer[0] << 8) | dev->buffer[1], 2048 + 2);
     EXPECT_EQ(dev->buffer[4], 0x01); /* DVD-ROM, part version 1. */
+}
+
+TEST_F(MediaTest, ReadTocLengthIgnoresAllocationLength)
+{
+    struct {
+        uint8_t format;
+        uint8_t start;
+        int     size;
+    } static const cases[] = {
+        { CD_TOC_NORMAL,  0,    4 + (3 * 8)  },
+        { CD_TOC_NORMAL,  2,    4 + (2 * 8)  },
+        { CD_TOC_NORMAL,  0xaa, 4 + 8        },
+        { CD_TOC_SESSION, 0,    4 + 8        },
+        { CD_TOC_RAW,     1,    4 + (5 * 11) }
+    };
+
+    for (const int bus : { CDROM_BUS_SCSI, CDROM_BUS_ATAPI }) {
+        for (const auto &c : cases) {
+            for (const int len : { 4, 7, 12, 65535 }) {
+                SCOPED_TRACE(std::to_string(bus) + " " + std::to_string(c.format) + " " +
+                             std::to_string(c.start) + " " + std::to_string(len));
+                ide_t         ide{};
+                ide_tf_t      tf{};
+                const uint8_t cdb[12] = { 0x43, 0, c.format, 0, 0, 0, c.start, static_cast<uint8_t>(len >> 8), static_cast<uint8_t>(len) };
+
+                ide.tf        = &tf;
+                ide_drives[0] = &ide;
+                attach("86cd", 1, bus);
+                insert(kCd);
+                ops.get_raw_track_info = [](const void *, int *num, uint8_t *rti) {
+                    static const raw_track_info_t tracks[] = {
+                        { 1, 0x14, 0, 0xa0, 0, 0, 0, 0, 1,  0, 0 },
+                        { 1, 0x14, 0, 0xa1, 0, 0, 0, 0, 2,  0, 0 },
+                        { 1, 0x14, 0, 0xa2, 0, 0, 0, 0, 40, 0, 0 },
+                        { 1, 0x14, 0, 1,    0, 0, 0, 0, 0,  2, 0 },
+                        { 1, 0x14, 0, 2,    0, 0, 0, 0, 20, 0, 0 }
+                    };
+
+                    *num = 5;
+                    std::memcpy(rti, tracks, sizeof(tracks));
+                };
+
+                /* The second try is past UNIT ATTENTION. */
+                for (int i = 0; i < 2; i++) {
+                    tf.request_length = 65534;
+                    if (bus == CDROM_BUS_ATAPI)
+                        ide.packet_command(ide.sc, cdb);
+                    else {
+                        scsi_devices[0][0].buffer_length = -1;
+                        scsi_devices[0][0].command(reinterpret_cast<scsi_common_t *>(dev), cdb);
+                    }
+                    if (dev->packet_status != PHASE_ERROR)
+                        break;
+                }
+                ide_drives[0] = nullptr;
+
+                ASSERT_EQ(dev->packet_status, (bus == CDROM_BUS_SCSI) ? PHASE_DATA_IN_DMA : PHASE_DATA_IN);
+                EXPECT_EQ((bus == CDROM_BUS_SCSI) ? scsi_devices[0][0].buffer_length : dev->packet_len, std::min(len, c.size));
+                EXPECT_EQ((dev->buffer[0] << 8) | dev->buffer[1], c.size - 2);
+            }
+        }
+    }
 }
 } // namespace
 

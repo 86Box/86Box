@@ -50,7 +50,7 @@
 typedef struct dvdram_t {
     cdrom_t *dev;
     void    *log;
-    uint8_t  slot;
+    int      slot;
     uint32_t blocks;
 } dvdram_t;
 
@@ -408,7 +408,7 @@ dvdram_read_dvd_structure(const void *local, const uint8_t layer, const uint8_t 
 
     if ((layer != 0) && (format < 0xc0)) {
         *info = layer;
-        return -(SENSE_ILLEGAL_REQUEST << 16) | (ASC_INV_FIELD_IN_CMD_PACKET << 8);
+        return CDROM_DVD_STRUCTURE_ERROR(SENSE_ILLEGAL_REQUEST, ASC_INV_FIELD_IN_CMD_PACKET);
     }
 
     switch (format) {
@@ -560,7 +560,7 @@ static const cdrom_ops_t dvdram_ops = {
 void *
 dvdram_image_open(cdrom_t *dev, const char *path)
 {
-    const uint8_t    slot     = HDD_DVDRAM_SLOT(dev->id);
+    const int        slot     = HDD_DVDRAM_SLOT(dev->id);
     hdd_image_info_t info     = { 0 };
     hard_disk_t     *hd       = &(hdd[slot]);
     int              force_wp = 0;

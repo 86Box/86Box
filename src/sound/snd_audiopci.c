@@ -3225,9 +3225,7 @@ es1371_init(const device_t *info)
 
     generate_es137x_filter();
 
-    ac97_codec       = &dev->codec;
-    ac97_codec_count = 1;
-    ac97_codec_id    = 0;
+    ac97_codec_attach(&dev->codec, 1);
     /* Let the machine decide the codec on onboard implementations. */
     if (!(info->local & 1)) {
         int codec = device_get_config_int("codec");

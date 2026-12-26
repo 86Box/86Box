@@ -32,6 +32,7 @@ public:
      * @param port Port number, 0 for LPT1.
      */
     bool lptEnabled(int port) const;
+    void updateDevicePortControls();
 
 public slots:
     void onCurrentMachineChanged(int machineId);
@@ -75,18 +76,17 @@ private slots:
     void on_comboBoxCom4_currentIndexChanged(int index);
     void on_pushButtonConfigureCom4_clicked();
 
-    void on_checkBoxSerial1_stateChanged(int state);
-    void on_checkBoxSerial2_stateChanged(int state);
-    void on_checkBoxSerial3_stateChanged(int state);
-    void on_checkBoxSerial4_stateChanged(int state);
-
 private:
     Ui::SettingsPorts *ui;
-    int                machineId = 0;
+    int                machineId             = 0;
+    int                preferredSerialBoard  = -1;
+    int                requestedComPorts     = 0;
+    int                comPortsUsingDefaults = 0;
 
     void updateLptPortTracking(int i);
     void updateLptPortControls(int i);
     void updateComPortControls(int i);
+    bool portUsedByNetworkOrMouse(bool parallel, int port) const;
     void updateSerialBoardControls();
     void updateUsbHubList();
     void updateUsbMsdList();

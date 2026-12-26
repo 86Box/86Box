@@ -343,6 +343,10 @@ extern void      serial_set_lsr_callback(serial_t *dev, void (*callback)(serial_
 /* ------------------------------------------------------------------------ */
 
 extern int             serial_board_get_ndev(void);
+extern int             serial_board_is_valid(int m, int board);
+extern int             serial_board_get_ports(int m, int board);
+extern int             serial_default_ports(int m);
+extern int             serial_board_get_default(int m, int enabled);
 extern const device_t *serial_board_get_uart(int board);
 extern const device_t *serial_board_get_device(int board);
 extern const char     *serial_board_get_internal_name(int board);
@@ -351,6 +355,7 @@ extern const device_t  ibm_at_serial_16450_device;
 extern const device_t  ibm_pc_serial_8250_device;
 extern const device_t  isa_serial_16550_device;
 extern const device_t  pc9861k_device;
+extern const device_t  robotron_ask_device;
 
 /* ------------------------------------------------------------------------ */
 /* Intel 8251A                                                              */
@@ -389,6 +394,8 @@ extern void      i8251_set_status_callbacks(void *priv, void *opaque, i8251_line
                                             i8251_line_cb txrdy_cb, i8251_line_cb txempty_cb);
 extern void      i8251_set_irq(void *priv, int irq_mask);
 extern void      i8251_set_clock(void *priv, double hz);
+/* The time one character takes on the line, in microseconds. */
+extern double    i8251_get_char_period(void *priv);
 
 /* ------------------------------------------------------------------------ */
 /* Signetics SCN2661                                                        */

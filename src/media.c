@@ -47,8 +47,8 @@ static const media_ops_t *const media_ops[MEDIA_KIND_MAX] = {
     [MEDIA_MD]        = &md_media_ops,
 };
 
-/* Drives changed since the frontend last looked, one mask per kind (one bit per drive, so at most 32). */
-static atomic_uint changed[MEDIA_KIND_MAX];
+/* Drives changed since the frontend last looked, one bit per drive. */
+static atomic_uint changed[MEDIA_KIND_MAX][MEDIA_CHANGE_WORDS];
 
 /* The set of images a drive goes through with media_step(). */
 typedef struct {
@@ -61,7 +61,7 @@ typedef struct {
 } drive_series_t;
 
 /* Guarded by series_lock(), which is never held while a driver is called or a directory is read. */
-static drive_series_t drive_series[MEDIA_KIND_MAX][32];
+static drive_series_t drive_series[MEDIA_KIND_MAX][MEDIA_MAX_DRIVES];
 
 static _Atomic(mutex_t *) series_mutex;
 
@@ -69,7 +69,7 @@ static _Atomic(mutex_t *) series_mutex;
 static const media_ops_t *
 ops(media_kind_t kind, int id)
 {
-    if ((kind < 0) || (kind >= MEDIA_KIND_MAX) || (id < 0) || (id >= media_ops[kind]->count) || (id >= 32))
+    if ((id < 0) || (id >= media_drive_count(kind)))
         return NULL;
 
     return media_ops[kind];
@@ -180,7 +180,8 @@ media_drive_count(media_kind_t kind)
     if ((kind < 0) || (kind >= MEDIA_KIND_MAX))
         return 0;
 
-    return media_ops[kind]->count;
+    const int count = media_ops[kind]->count;
+    return (count < MEDIA_MAX_DRIVES) ? count : MEDIA_MAX_DRIVES;
 }
 
 int
@@ -251,7 +252,7 @@ media_get_source(media_kind_t kind, int id, char *buf, size_t size)
 static void
 announce(media_kind_t kind, int id)
 {
-    atomic_fetch_or(&changed[kind], 1u << id);
+    atomic_fetch_or(&changed[kind][id / 32], 1u << (id % 32));
     ui_notify(UI_NOTIFY_MEDIA);
 }
 
@@ -269,13 +270,18 @@ media_changed(media_kind_t kind, int id)
     announce(kind, id);
 }
 
-uint32_t
+media_changes_t
 media_take_changed(media_kind_t kind)
 {
-    if ((kind < 0) || (kind >= MEDIA_KIND_MAX))
-        return 0;
+    media_changes_t changes = { 0 };
 
-    return atomic_exchange(&changed[kind], 0);
+    if ((kind < 0) || (kind >= MEDIA_KIND_MAX))
+        return changes;
+
+    for (int i = 0; i < MEDIA_CHANGE_WORDS; i++)
+        changes.bits[i] = atomic_exchange(&changed[kind][i], 0);
+
+    return changes;
 }
 
 /* The driver of an attached drive, or why there is none. */

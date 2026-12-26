@@ -410,7 +410,7 @@ struct MachineStatus::States {
            drive shows a stick (the mass storage adapter has its own disk
            icon), an empty USB port a socket. */
         for (int i = 0; i < USB_SLOTS; i++)
-            pixmaps.usb[i].load(QIcon(QString(":/settings/qt/icons/%1.ico").arg(usb_slot_internal_name(i))));
+            pixmaps.usb[i].load(QIcon(QString(":/settings/qt/icons/%1.ico").arg(usb_slot_is_hub(i) ? "usb_hub_4port" : usb_slot_internal_name(i))));
         pixmaps.usb_flash.load(QIcon(":/settings/qt/icons/usb_flash.ico"));
         pixmaps.usb_port.load(QIcon(":/settings/qt/icons/usb_port.ico"));
         pixmaps.usb_active.load(QIcon(":/settings/qt/icons/usb_port.ico"));
@@ -485,7 +485,7 @@ struct MachineStatus::States {
 
     /* The USB icon's menu lists every working port by its own submenu from
        the Media menu, in port order, with a separator where the ports go
-       from the board to a PCI card or a hub. It is made each time it opens,
+       from the board to a PCI card. It is made each time it opens,
        as ports switch on and off and devices come and go. */
     void popupUsbMenu(QPoint pos)
     {
@@ -501,9 +501,12 @@ struct MachineStatus::States {
             QMenu *menu = MediaMenu::ptr->usbPortMenus[k];
             MediaMenu::ptr->usbPortUpdateMenu(k);
             setUsbPortIcon(menu, ports[k]);
-            if ((where >= 0) && (ports[k].where != where))
-                usbMenu->addSeparator();
-            where = ports[k].where;
+            /* A hub's ports stay with the port it is in. */
+            if (ports[k].where != USB_PORT_ON_HUB) {
+                if ((where >= 0) && (ports[k].where != where))
+                    usbMenu->addSeparator();
+                where = ports[k].where;
+            }
             usbMenu->addMenu(menu);
         }
         if (!usbMenu->isEmpty())
@@ -652,7 +655,7 @@ MachineStatus::hasAnySCSI()
 bool
 MachineStatus::pcmciaHasSCSI()
 {
-    if (!pcmcia_enabled)
+    if (pcmcia_controller_type == PCMCIA_CONTROLLER_NONE)
         return false;
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
         if (pcmcia_card_is_scsi(pcmcia_card_type[s]))
@@ -783,7 +786,7 @@ MachineStatus::iterateNIC(const std::function<void(int)> &cb)
     }
     /* A PC network card: its socket's link, after the Network settings' four. */
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
-        if (pcmcia_enabled && pcmcia_card_is_network(pcmcia_card_type[s]))
+        if ((pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) && pcmcia_card_is_network(pcmcia_card_type[s]))
             cb(NET_CARD_MAX + s);
     }
 }
@@ -878,6 +881,7 @@ MachineStatus::refreshIcons()
             d->setUsbPortIcon(menu, ports[k]);
             on = on || shown;
         }
+        MediaMenu::ptr->updateSeparators();
         if (d->usb->isHidden() == on)
             d->usb->setHidden(!on);
     }
@@ -1406,7 +1410,7 @@ MachineStatus::refresh(QStatusBar *sbar)
     /* The PC Card icon, while a PC Card controller is fitted: a click opens
        the sockets' menu. */
     d->pccard.reset();
-    if (pcmcia_enabled && pcCardMenu) {
+    if ((pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) && pcCardMenu) {
         d->pccard = std::make_unique<ClickableLabel>();
         connect(d->pccard.get(), &ClickableLabel::clicked, this, [this](QPoint pos) {
             QMenu *m = this->pcCardMenu->menu();
@@ -1471,8 +1475,8 @@ MachineStatus::getMessage()
 void
 MachineStatus::updateTip(int tag)
 {
-    int category = tag & 0xfffffff0;
-    int item     = tag & 0xf;
+    int category = tag & ~SB_INDEX_MASK;
+    int item     = tag & SB_INDEX_MASK;
     if (!MediaMenu::ptr)
         return;
     switch (category) {

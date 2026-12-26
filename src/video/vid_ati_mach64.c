@@ -439,9 +439,14 @@ mach64_render_4bpp(svga_t *svga)
 
 /* The accelerator CRTC's border (RRG 3-72 to 3-74): OVR_WID_LEFT (3:0)
    and OVR_WID_RIGHT (19:16) characters, OVR_WID_TOP (7:0) and
-   OVR_WID_BOTTOM (23:16) lines, in OVR_CLR -- the palette entry
-   OVR_CLR_8 (7:0) at 4 and 8 bpp, OVR_CLR_B/G/R (15:8, 23:16, 31:24)
-   above that. Outside it the display is blank. */
+   OVR_WID_BOTTOM (23:16) lines, in OVR_CLR. Outside it the display is
+   blank. On the GX the colour goes out through the external DAC: the
+   palette entry OVR_CLR_8 (7:0) at 4 and 8 bpp, OVR_CLR_B/G/R (15:8,
+   23:16, 31:24) above that. From the CT the DAC is internal and the
+   monitor always gets the true colour OVR_CLR_B/G/R; OVR_CLR_8 only goes
+   to the feature connector with 4/8 bpp data (VT/RAGE RRG 4-31, Rage LT
+   Pro RRG 4-50, which also drops the index field, as does the Rage XL's,
+   RRG 4-59). */
 static void
 mach64_update_overscan(mach64_t *mach64)
 {
@@ -453,7 +458,7 @@ mach64_update_overscan(mach64_t *mach64)
         return;
     }
 
-    if (svga->bpp <= 8)
+    if ((mach64->type == MACH64_GX) && (svga->bpp <= 8))
         svga->overscan_color = svga->pallook[mach64->ovr_clr & 0xff];
     else
         svga->overscan_color = makecol32((mach64->ovr_clr >> 24) & 0xff, (mach64->ovr_clr >> 16) & 0xff, (mach64->ovr_clr >> 8) & 0xff);
@@ -464,9 +469,14 @@ mach64_recalctimings(svga_t *svga)
 {
     mach64_t *mach64 = (mach64_t *) svga->priv;
 
-    svga->adv_flags &= ~FLAG_NO_SHIFT3;
+    svga->adv_flags &= ~(FLAG_NO_SHIFT3 | FLAG_NO_SCRBLANK);
 
     if (((mach64->crtc_gen_cntl >> 24) & 3) == 3) {
+        /* The VGA controller's Screen Off has no effect on this mode, which
+           has CRTC_DISPLAY_DIS instead. ATI's Windows 3.1 driver leaves it
+           set. */
+        svga->adv_flags |= FLAG_NO_SCRBLANK;
+
         /* CRTC_INTERLACE_EN (CRTC_GEN_CNTL bit 1): the vertical registers
            count the lines of the whole frame, and each field scans half of
            them -- ATI's 800x600 89 Hz interlaced mode programs V_DISP 257h
@@ -571,11 +581,20 @@ mach64_recalctimings(svga_t *svga)
 
         svga->vram_display_mask = mach64->vram_mask;
 
-        svga->border_override         = 1;
-        svga->border_left             = (mach64->ovr_wid_left_right & 0x0f) * 8;
-        svga->border_top              = mach64->ovr_wid_top_bottom & 0xff;
-        svga->monitor->mon_overscan_x = svga->border_left + ((mach64->ovr_wid_left_right >> 16) & 0x0f) * 8;
-        svga->monitor->mon_overscan_y = svga->border_top + ((mach64->ovr_wid_top_bottom >> 16) & 0xff);
+        /* OVR_WID_LEFT/RIGHT are 4 bits (characters) and OVR_WID_TOP/BOTTOM
+           8 bits (lines) up to the Rage Pro (RRG 3-74); the Rage LT Pro and
+           the Rage XL widen them to 6 and 9 bits for LCD centring (Rage LT
+           Pro RRG 4-50, Rage XL RRG 4-60). */
+        {
+            const uint32_t wid_h = MACH64_LT_REGS(mach64) ? 0x3f : 0x0f;
+            const uint32_t wid_v = MACH64_LT_REGS(mach64) ? 0x1ff : 0xff;
+
+            svga->border_override         = 1;
+            svga->border_left             = (mach64->ovr_wid_left_right & wid_h) * 8;
+            svga->border_top              = mach64->ovr_wid_top_bottom & wid_v;
+            svga->monitor->mon_overscan_x = svga->border_left + ((mach64->ovr_wid_left_right >> 16) & wid_h) * 8;
+            svga->monitor->mon_overscan_y = svga->border_top + ((mach64->ovr_wid_top_bottom >> 16) & wid_v);
+        }
     } else {
         /* The VGA display address counter covers 256K of memory, 64K a plane,
            unless ATI36 bit 0 on the GX (VGA Register Guide 5-21) or, from the
@@ -1140,7 +1159,8 @@ pll_write(mach64_t *mach64, uint32_t addr, uint8_t val)
         case 0: /*Clock sel*/
             break;
         case 1: /*PLL_WR_EN (bit 9), PLL_ADDR (15:10)*/
-            mach64->pll_addr = (val >> 2) & 0x3f;
+            /* The Rage II/II+/II+DVD has 16 PLL registers: indexes 10h-1Fh wrap to 00h-0Fh. */
+            mach64->pll_addr = (val >> 2) & ((mach64_rage2_family(mach64) && !mach64->rage2c) ? 0x0f : 0x3f);
             break;
         case 2: /*PLL_DATA: written only with PLL_WR_EN, "read-only" otherwise (RRG-G02700 4-38)*/
             if (!(mach64->clock_cntl & 0x200))
@@ -2169,7 +2189,7 @@ mach64_ext_readb(uint32_t addr, void *priv)
                     /* DSTX/DSTY against the scissors, bits 8-11. */
                     int x  = ((int) (mach64->dst_y_x << 3)) >> 19;
                     int y  = ((int) (mach64->dst_y_x << 17)) >> 17;
-                    const int sc_shift = ((mach64->type >= MACH64_GTB) && !mach64_rage2plus(mach64)) ? 18 : 19;
+                    const int sc_shift = ((mach64->type >= MACH64_GTB) && !mach64_rage2_family(mach64)) ? 18 : 19;
                     int sl = ((int) (mach64->sc_left_right << sc_shift)) >> sc_shift;
                     int sr = ((int) ((mach64->sc_left_right >> 16) << sc_shift)) >> sc_shift;
                     int st = ((int) (mach64->sc_top_bottom << 17)) >> 17;

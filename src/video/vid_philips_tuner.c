@@ -5,9 +5,11 @@
  * video input is the one station, on the RF channel set in the VM's video input
  * settings (video_input_rf_channel). The tuner receives the station nearest its
  * PLL frequency and switches its card's video input consumer to it.
- * The FI1216 receives B/G/H and the FM1236 M/N. The FI1236 MK2 (1996-03-19)
- * receives M/N with the FM1236's TV programming: the same address byte, divider
- * (N = 16 * (fRF + fIF), picture IF 45.75 MHz), control byte, band ports P7, P5
+ * The FI1216 receives B/G/H and the FM1236 M/N. On the Voodoo3 3500 PAL,
+ * its 3dfxV3TV WDM driver also tunes PAL-D/K with a 40.125 MHz picture IF.
+ * The FI1236 MK2 (1996-03-19) receives M/N with the FM1236's TV programming:
+ * the same address byte, divider (N = 16 * (fRF + fIF), picture IF
+ * 45.75 MHz), control byte, band ports P7, P5
  * and P4 and status byte (FI1236MK2 datasheet, pp. 2, 12-14). It has no FM
  * radio and no power-down port: P0-P2 are plain outputs, read back as I0-I2.
  * The Bt8xx boards' generic tuner (PHILIPS_TUNER_AUTO) stands for the region's
@@ -91,6 +93,7 @@ philips_tuner_station(uint32_t picture_hz)
             station.system = TUNER_SYSTEM_I;
             break;
         case VIDEO_INPUT_PAL_D:
+        case VIDEO_INPUT_PAL_DK:
         case VIDEO_INPUT_SECAM_D:
         case VIDEO_INPUT_SECAM_K:
             station.system = TUNER_SYSTEM_DK;
@@ -113,9 +116,10 @@ philips_tuner_receives(const philips_tuner_t *tuner, const philips_tuner_station
 {
     switch (tuner->model) {
         case PHILIPS_TUNER_FI1216:
-            return station->system == TUNER_SYSTEM_BG;
+            return station->system == TUNER_SYSTEM_BG || station->system == TUNER_SYSTEM_DK;
         case PHILIPS_TUNER_FM1236:
         case PHILIPS_TUNER_FI1236:
+        case PHILIPS_TUNER_ALPS_TSBH1:
             return station->system == TUNER_SYSTEM_MN;
         default:
             return true;
@@ -127,6 +131,13 @@ philips_tuner_receives(const philips_tuner_t *tuner, const philips_tuner_station
 static int
 philips_tuner_picture_if(const philips_tuner_t *tuner, const philips_tuner_station_t *station)
 {
+    /* The Voodoo3 3500 PAL's AmigaSport 3.0 3dfxV3TV WDM driver programs
+       PAL-D/K as fLO = fChannel + 40.125 MHz, then quantizes to 62.5 kHz.
+       On Windows XP with the China table, DS-1 (49.5 MHz saved) writes
+       divider 059Ah and DS-13 (471.25 MHz) writes 1FF6h. Keep the FI1216's
+       European IF for B/G/H. */
+    if (tuner->model == PHILIPS_TUNER_FI1216 && station->system == TUNER_SYSTEM_DK)
+        return 40125000;
     switch (station->system) {
         case TUNER_SYSTEM_MN:
             if (tuner->model == PHILIPS_TUNER_AUTO && station->japan)
@@ -143,9 +154,25 @@ philips_tuner_picture_if(const philips_tuner_t *tuner, const philips_tuner_stati
    their ends, and drivers split them differently: near 160 MHz (US cable
    20-22) and between 450 and 470 MHz (US cable 62-64, S41, C61-C63). */
 static bool
-philips_tuner_band_receives(unsigned band, const philips_tuner_station_t *station)
+philips_tuner_band_receives(philips_tuner_model_t model, unsigned band,
+                            const philips_tuner_station_t *station)
 {
     const uint32_t hz = station->picture_hz;
+
+    if (model == PHILIPS_TUNER_ALPS_TSBH1) {
+        /* Alps TSBH1 (RFMTUNER.INI): 01h low (cable 2-6, 95-99, 14-15),
+           02h mid (cable 16-22, 7-13, 23-47), 08h high (48+). */
+        switch (band) {
+            case 0x01:
+                return hz < 135000000u;
+            case 0x02:
+                return hz >= 130000000u && hz < 370000000u;
+            case 0x08:
+                return hz >= 360000000u;
+            default:
+                return false;
+        }
+    }
 
     switch (band) {
         case 0xa0:
@@ -159,11 +186,11 @@ philips_tuner_band_receives(unsigned band, const philips_tuner_station_t *statio
     }
 }
 
-/* The FI1216/FM1236/FI1236 band outputs are P7, P5 and P4. */
+/* The FI1216/FM1236/FI1236 band outputs are P7, P5 and P4; Alps TSBH1 uses P3-P0. */
 static unsigned
 philips_tuner_band(const philips_tuner_t *tuner)
 {
-    return tuner->ports & 0xb0;
+    return (tuner->model == PHILIPS_TUNER_ALPS_TSBH1) ? (tuner->ports & 0x0f) : (tuner->ports & 0xb0);
 }
 
 /* FM radio IF. */
@@ -194,9 +221,11 @@ philips_tuner_step(const philips_tuner_t *tuner)
 static bool
 philips_tuner_locked(const philips_tuner_t *tuner)
 {
-    const unsigned band = philips_tuner_band(tuner);
-    if (!tuner->divider || (tuner->control & 1) ||
-        (band != 0xa0 && band != 0x90 && band != 0x30))
+    const unsigned band       = philips_tuner_band(tuner);
+    const bool     valid_band = (tuner->model == PHILIPS_TUNER_ALPS_TSBH1)
+                                    ? (band == 0x01 || band == 0x02 || band == 0x08)
+                                    : (band == 0xa0 || band == 0x90 || band == 0x30);
+    if (!tuner->divider || (tuner->control & 1) || !valid_band)
         return false;
 
     /* FL requires eight periods of the internal reference (PLL step / 8). */
@@ -260,7 +289,7 @@ philips_tuner_find(const philips_tuner_t *tuner, int *offset)
     int64_t       best_d   = 0;
     for (int i = 0; i < stations; i++) {
         const philips_tuner_station_t station = philips_tuner_station(tv_station_picture_hz(i));
-        if (!station.picture_hz || !philips_tuner_band_receives(philips_tuner_band(tuner), &station))
+        if (!station.picture_hz || !philips_tuner_band_receives(tuner->model, philips_tuner_band(tuner), &station))
             continue;
         const int64_t d = received - (int64_t) station.picture_hz;
         if (d < -250000 || d > 250000)
@@ -364,14 +393,16 @@ philips_tuner_write(UNUSED(void *bus), UNUSED(uint8_t addr), uint8_t data, void 
             tuner->next_byte = TUNER_SELECT_BYTE;
             break;
         }
-        case TUNER_PORTS:
-            if ((tuner->ports ^ data) & 0xb4) {
+        case TUNER_PORTS: {
+            const uint8_t mask = (tuner->model == PHILIPS_TUNER_ALPS_TSBH1) ? 0x0f : 0xb4;
+            if ((tuner->ports ^ data) & mask) {
                 tuner->retune_us = video_input_get_emu_time_us();
                 tuner->tune_gen++;
             }
             tuner->ports     = data;
             tuner->next_byte = TUNER_SELECT_BYTE;
             break;
+        }
         default:
             /* Bit 7 distinguishes a control byte from the divider MSB.
                Either pair can come first, and a pair can end the write. */

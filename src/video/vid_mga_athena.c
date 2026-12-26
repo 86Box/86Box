@@ -234,6 +234,7 @@ typedef struct athena_dwg_t {
     uint32_t sgn;
     uint32_t len;
     int32_t  ar[7];
+    uint32_t spage; /* AR3 bits 26:24, source address bits 26:24 */
     uint32_t pitch;
     uint32_t ydst;
     int32_t  ydst_lin;
@@ -741,6 +742,27 @@ athena_recalctimings(svga_t *svga)
 
     if (athena->config & CFG_VGAEN) {
         /* VGA mode, with the VC-004 auxiliary extensions. */
+        if (!athena->is_e11 && (svga->seqregs[1] & 8) && (clk_sel >= 2)) {
+            /* The Matrox VBIOS programs the TVP3026 PLL to 2x the standard VGA
+               pixel clock (50.11 / 57.27 MHz) and sets SR1 bit 3 to divide it
+               back down. Both cancel in hardware; undo the horizontal doubling
+               svga_recalctimings() applied for SR1 bit 3 while leaving the 2x
+               timing divisor to cancel the 2x PLL clock. */
+            svga->hdisp >>= 1;
+            svga->hdisp_old >>= 1;
+            svga->dots_per_clock >>= 1;
+            if (!(svga->gdcreg[6] & 1) && !(svga->attrregs[0x10] & 1))
+                svga->monitor->mon_overscan_x >>= 1;
+            if (svga->render == svga_render_text_40)
+                svga->render = svga_render_text_80;
+            else if (svga->render == svga_render_4bpp_lowres)
+                svga->render = svga_render_4bpp_highres;
+            else if (svga->render == svga_render_2bpp_lowres)
+                svga->render = svga_render_2bpp_highres;
+            else if (svga->render == svga_render_8bpp_lowres)
+                svga->render = svga->lowres ? svga_render_8bpp_lowres : svga_render_8bpp_highres;
+        }
+
         if (athena->aux[0x0a] & 0x10)
             svga->memaddr_latch |= (athena->aux[0x0a] & 3) << 16;
 
@@ -1653,7 +1675,11 @@ athena_draw_bitblt(athena_t *athena)
                 switch (bltmod) {
                     case DWG_BMONO:
                         {
-                            uint32_t s   = (uint32_t) src & 0xffffff;
+                            /* A 27-bit bit address: spage supplies bits 26:24,
+                               which a 4 MB board needs above 2 MB (the text
+                               cache at 1024x768 32bpp). ALU updates of AR3
+                               leave spage alone. */
+                            uint32_t s   = ((uint32_t) src & 0xffffff) | (dw->spage << 24);
                             int      bit = (athena->svga.vram[(s >> 3) & athena->vram_mask] >> (s & 7)) & 1;
 
                             if (bit || !transc)
@@ -2130,6 +2156,7 @@ athena_dwg_write(athena_t *athena, uint32_t addr, uint32_t val)
         case REG_AR3:
             dw->ar[3] = sext24(val);
             dw->ar[1] = dw->ar[3];
+            dw->spage = (val >> 24) & 7;
             break;
         case REG_AR4:
             dw->ar[4] = sext18(val);

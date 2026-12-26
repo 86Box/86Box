@@ -61,7 +61,7 @@
 #include <sys/select.h>
 #include <sys/ioctl.h>
 #include <errno.h>
-#include <linux/if.h>
+#include <net/if.h>
 #include <linux/if_tun.h>
 #include <linux/if_arp.h>
 #include <linux/sockios.h>
@@ -226,10 +226,12 @@ net_tap_prepare(void)
     int fd;
     if ((fd = open("/dev/net/tun", O_RDWR)) < 0)
         return -errno;
-    struct ifreq ifr = { .ifr_flags = IFF_TAP | IFF_NO_PI };
-    int ret = (ioctl(fd, TUNSETIFF, &ifr) < 0) ? -errno : 0;
+    /* Opening a user-owned persistent TAP does not require the privilege
+       to create a new device. Probe the driver without creating one. */
+    unsigned int features = 0;
+    int ret = (ioctl(fd, TUNGETFEATURES, &features) < 0) ? -errno : 0;
     close(fd);
-    return ret;
+    return ret ? ret : ((features & IFF_TAP) ? 0 : -ENOTSUP);
 }
 
 // Returns -ERRNO so we can get an idea what's wrong
@@ -242,11 +244,30 @@ int net_tap_alloc(const uint8_t *mac_addr, const char* bridge_dev)
     }
     struct ifreq ifr = { .ifr_flags = IFF_TAP | IFF_NO_PI };
     int err;
-    if ((err = ioctl(fd, TUNSETIFF, &ifr)) < 0) {
-        tap_log("TAP: ioctl TUNSETIFF error: %s\n", strerror(errno));
-        close(fd);
-        return -errno;
+    /* "tap:<name>" selects an existing interface. Its owner manages its
+       flags and bridge membership independently of the VM's lifetime. */
+    const int existing = bridge_dev && !strncmp(bridge_dev, "tap:", 4);
+    if (existing) {
+        const char *name = bridge_dev + 4;
+        if (!*name || (strlen(name) >= IFNAMSIZ) || strchr(name, '%')) {
+            close(fd);
+            return -EINVAL;
+        }
+        if (!if_nametoindex(name)) {
+            err = errno;
+            close(fd);
+            return -err;
+        }
+        memcpy(ifr.ifr_name, name, strlen(name) + 1);
     }
+    if (ioctl(fd, TUNSETIFF, &ifr) < 0) {
+        err = errno;
+        tap_log("TAP: ioctl TUNSETIFF error: %s\n", strerror(err));
+        close(fd);
+        return -err;
+    }
+    if (existing)
+        return fd;
     // Create a socket for ioctl operations
     int sock;
     if ((sock = socket(AF_INET, SOCK_DGRAM, 0)) < 0) {
@@ -311,7 +332,9 @@ net_tap_init(
     const char *bridge_dev = (void *) priv;
     int tap_fd = net_tap_alloc(mac_addr, bridge_dev);
     if (tap_fd < 0) {
-        if (tap_fd == -EPERM) {
+        if (bridge_dev && !strncmp(bridge_dev, "tap:", 4)) {
+            net_tap_error(netdrv_errbuf, "Unable to open TAP %s: %s", bridge_dev + 4, strerror(-tap_fd));
+        } else if (tap_fd == -EPERM) {
             net_tap_error(
                     netdrv_errbuf,
                     "No permissions to allocate tap device. "
@@ -324,8 +347,6 @@ net_tap_init(
                     strerror(-tap_fd));
         }
         return NULL;
-    }
-    if (bridge_dev && bridge_dev[0] != '\0') {
     }
     net_tap_t *tap = calloc(1, sizeof(net_tap_t));
     if (!tap) {

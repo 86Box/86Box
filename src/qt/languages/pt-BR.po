@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-19 22:07+0000\n"
+"PO-Revision-Date: 2026-12-21 17:25+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -536,10 +536,10 @@ msgid "Machine type:"
 msgstr "Tipo de máquina:"
 
 msgid "[1995] Socket 7 (Single Voltage)"
-msgstr "[1995] Socket 7 (Voltagem Única)"
+msgstr "[1995] Socket 7 (Tensão Única)"
 
 msgid "[1996] Socket 7 (Dual Voltage)"
-msgstr "[1996] Socket 7 (Voltagem Dupla)"
+msgstr "[1996] Socket 7 (Tensão Dupla)"
 
 msgid "Miscellaneous"
 msgstr "Miscelânea"
@@ -853,8 +853,20 @@ msgstr "DMA ECP LPT Interna:"
 msgid "Floppy disk controller:"
 msgstr "Controlador de disquete:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "Controlador de CD-ROM:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Interface Mitsumi"
@@ -963,6 +975,15 @@ msgstr "Integrado"
 msgid "Onboard %1"
 msgstr "Integrado %1"
 
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
+
 msgid "Onboard controller"
 msgstr "Controlador integrado"
 
@@ -995,6 +1016,21 @@ msgstr "Cabeças:"
 
 msgid "Cylinders:"
 msgstr "Cilindros:"
+
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
 
 msgid "Size (MB):"
 msgstr "Tamanho (MB):"
@@ -1065,11 +1101,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Unidades magneto-ópticas"
 
+msgid "MO:"
+msgstr "Magneto-ópticas:"
+
 msgid "MD DATA drives"
 msgstr "Drives MD DATA"
 
-msgid "MO:"
-msgstr "Magneto-ópticas:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Unidades de disco removível"
@@ -1236,6 +1275,24 @@ msgstr "Rede"
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr "Receber IPv4 e ARP como 802.3 LLC/SNAP"
 
+msgid "Subnet:"
+msgstr "Sub-rede:"
+
+msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
+msgstr ""
+"Sub-rede /24 customizada para esse adaptador SLiRP, apenas os três primeiros "
+"octetos são especificados aqui. Deixe em branco para o padrão."
+
+msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
+msgstr ""
+"Prefixos loopback (127.0.0.0/8), classe D/E (224.0.0.0/3), e esta rede "
+"(0.0.0.0/24) não são permitidos."
+
+msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
+msgstr ""
+"Este prefixo está fora dos intervalos privados (10.0.0.0/8, 172.16.0.0/12, "
+"192.168.0.0/16).  O acesso à internet pode ser impactado."
+
 msgid "Ports (COM & LPT)"
 msgstr "Portas (COM & LPT)"
 
@@ -1250,6 +1307,18 @@ msgstr "Portas seriais"
 
 msgid "Serial ports:"
 msgstr "Portas seriais:"
+
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1332,14 +1401,14 @@ msgstr "&Remover cartão CompactFlash"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Não é possível usar %1 como uma imagem CompactFlash."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr "Ponte PC Card:"
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
-msgstr "Um controlador Intel 82365SL PC Card (PCMCIA) com dois soquetes, como encontrado em laptops e em adaptadores PC Card.\nOs serviços de cartão e soquete do DOS, o Windows 95/98 e o Linux o detectam."
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
+msgstr ""
 
 msgid "Network:"
 msgstr "Rede:"
@@ -1504,6 +1573,9 @@ msgstr "Nenhum"
 
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CCS: %2, %3, %4)"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CCS: %2, %3, %4)"
 
 msgid "Floppy %1 (%2): %3"
 msgstr "Disquete %1 (%2): %3"
@@ -2150,10 +2222,10 @@ msgid "Select an icon"
 msgstr "Selecione um ícone"
 
 msgid "Use a custom icon:"
-msgstr ""
+msgstr "Use um ícone personalizado:"
 
 msgid "Could not open the icon file."
-msgstr ""
+msgstr "Não foi possível abrir o arquivo de ícone."
 
 msgid "C&lone…"
 msgstr "&Clonar…"
@@ -2605,6 +2677,9 @@ msgstr ""
 
 msgid "Device"
 msgstr "Dispositivo"
+
+msgid "Triggers (combined)"
+msgstr ""
 
 msgid "%1 (X axis)"
 msgstr "%1 (eixo X)"
@@ -3188,6 +3263,9 @@ msgstr "Usar configuração da EEPROM"
 msgid "RTC IRQ"
 msgstr "IRQ RTC"
 
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
 msgid "RTC Port Address"
 msgstr "Endereço Porta RTC"
 
@@ -3391,6 +3469,15 @@ msgstr "260H (padrão)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "Preencher memória base de (KB, 0 = não preencher)"
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
+msgstr ""
 
 msgid "Extended memory start (KB)"
 msgstr "Início da memória extendida (KB)"
@@ -4381,7 +4468,7 @@ msgstr "Canal direito"
 msgid "Allow Flash BIOS Updates"
 msgstr "Permitir atualizações de BIOS Flash"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Porta paralela"
 
 msgid "Paper Size"
@@ -5087,6 +5174,12 @@ msgstr "Modem avançado (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "Região do Tom Telefônico"
 
+msgid "Automatic (system language)"
+msgstr "Automático (língua do sistema)"
+
+msgid "Automatic (emulator language)"
+msgstr "Automático (língua do emulador)"
+
 msgid "North America"
 msgstr "América do Norte"
 
@@ -5096,11 +5189,53 @@ msgstr "Reino Unido"
 msgid "Continental Europe"
 msgstr "Europa Continental"
 
+msgid "Italy"
+msgstr "Itália"
+
+msgid "Greece / former Yugoslavia"
+msgstr "Grécia / antiga Yugoslavia"
+
+msgid "Czech Republic / Slovakia"
+msgstr "República Tcheca / Eslováquia"
+
+msgid "Nordic / Latin America"
+msgstr "Nórdica / América Latina"
+
+msgid "France / francophone Africa"
+msgstr "França / África francófona"
+
+msgid "Russia / CIS"
+msgstr "Rússia / CEI"
+
+msgid "China"
+msgstr "China"
+
+msgid "Hong Kong"
+msgstr "Hong Kong"
+
+msgid "Korea"
+msgstr "Coréia"
+
+msgid "Australia / Southeast Asia"
+msgstr "Austrália / Sudeste Asiático"
+
+msgid "New Zealand / Pacific"
+msgstr "Nova Zelândia / Pacífico"
+
+msgid "Southern Africa / India"
+msgstr "Sul da África / Índia"
+
 msgid "Japan"
 msgstr "Japão"
 
 msgid "Handshake Modem Standard"
 msgstr "Padrão de Handshake do Modem"
+
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
 
 msgid "Automatic (from DTE speed)"
 msgstr "Automático (da velocidade DTE)"
@@ -5195,8 +5330,11 @@ msgstr "Tempo limite de envio TCP"
 msgid "Card:"
 msgstr "Placa:"
 
-msgid "Hub:"
-msgstr "Hub:"
+msgid "Hub 1:"
+msgstr "Hub 1:"
+
+msgid "Hub 2:"
+msgstr "Hub 2:"
 
 msgid "Mass storage:"
 msgstr "Armazenamento em massa:"
@@ -5218,6 +5356,9 @@ msgstr "Hub 4-portas USB 1.1"
 
 msgid "USB Mass Storage"
 msgstr "Armazenamento em massa USB"
+
+msgid "USB Hub"
+msgstr ""
 
 msgid "Mount folder as a temporary floppy"
 msgstr "Montar pasta como um disquete temporário"
@@ -6211,6 +6352,9 @@ msgstr "Desligado (renderizador CPU)"
 msgid "Video capture"
 msgstr "Captura de vídeo"
 
+msgid "Video capture:"
+msgstr "Captura de vídeo:"
+
 msgid "Direct V-Port input"
 msgstr "Entrada Direct V-Port"
 
@@ -6571,9 +6715,6 @@ msgstr "Sem drives"
 msgid "No free channels"
 msgstr "Sem canais livres"
 
-msgid "Parallel port"
-msgstr "Porta paralela"
-
 msgid "Mitsumi interface (hosted)"
 msgstr "Interface Mitsumi (hospedada)"
 
@@ -6731,10 +6872,10 @@ msgid "The parent image of this disk image cannot be read."
 msgstr "A imagem pai dessa imagem de disco não pôde ser lida."
 
 msgid "SB IRQ"
-msgstr ""
+msgstr "IRQ SB"
 
 msgid "SCSI address"
-msgstr ""
+msgstr "Endereço SCSI"
 
 msgid "SCSI IRQ"
-msgstr ""
+msgstr "IRQ SCSI"

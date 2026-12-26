@@ -39,6 +39,8 @@ extern "C" {
 #include "qt_defs.hpp"
 
 #include "qt_settingsdisplay.hpp"
+#include "qt_settings.hpp"
+#include "qt_settingsports.hpp"
 
 extern MainWindow *main_window;
 
@@ -112,6 +114,18 @@ SettingsInput::~SettingsInput()
     delete scKeyboard;
 
     delete ui;
+}
+
+int
+SettingsInput::currentMouseType() const
+{
+    return ui->comboBoxMouse->currentData().toInt();
+}
+
+int
+SettingsInput::currentTabletType() const
+{
+    return ui->comboBoxTablet->currentData().toInt();
 }
 
 static int
@@ -364,14 +378,28 @@ SettingsInput::on_comboBoxKeyboard_currentIndexChanged(int index)
     keyboardType = keyboardId;
 }
 
+static const device_t *
+mouse_config_device(int mouseId, int machineId)
+{
+    if ((mouseId == MOUSE_TYPE_INTERNAL) && (machineId >= 0)) {
+        const device_t *dev = machine_get_mouse_device(machineId);
+        if (dev != nullptr)
+            return dev;
+    }
+    return mouse_get_device(mouseId);
+}
+
 void
 SettingsInput::on_comboBoxMouse_currentIndexChanged(int index)
 {
     if (index < 0)
         return;
-    int mouseId = ui->comboBoxMouse->currentData().toInt();
-    ui->pushButtonConfigureMouse->setEnabled(mouse_has_config(mouseId) > 0);
+    int             mouseId = ui->comboBoxMouse->currentData().toInt();
+    const device_t *dev     = mouse_config_device(mouseId, machineId);
+    ui->pushButtonConfigureMouse->setEnabled((dev != nullptr) && (dev->config != nullptr));
     mouseType = mouseId;
+    if (Settings::settings && Settings::settings->ports)
+        Settings::settings->ports->updateDevicePortControls();
 }
 
 void
@@ -382,6 +410,8 @@ SettingsInput::on_comboBoxTablet_currentIndexChanged(int index)
     int tabletId = ui->comboBoxTablet->currentData().toInt();
     ui->pushButtonConfigureTablet->setEnabled(tablet_has_config(tabletId) > 0);
     tabletType = tabletId;
+    if (Settings::settings && Settings::settings->ports)
+        Settings::settings->ports->updateDevicePortControls();
 }
 
 void
@@ -409,7 +439,7 @@ void
 SettingsInput::on_pushButtonConfigureMouse_clicked()
 {
     int mouseId = ui->comboBoxMouse->currentData().toInt();
-    mouse_config_changed |= DeviceConfig::ConfigureDevice(mouse_get_device(mouseId));
+    mouse_config_changed |= DeviceConfig::ConfigureDevice(mouse_config_device(mouseId, machineId));
 }
 
 void
@@ -417,38 +447,6 @@ SettingsInput::on_pushButtonConfigureTablet_clicked()
 {
     int tabletId = ui->comboBoxTablet->currentData().toInt();
     tablet_config_changed |= DeviceConfig::ConfigureDevice(tablet_get_device(tabletId));
-}
-
-static int
-get_axis(JoystickConfiguration &jc, uint8_t gameport_nr, int joystick_nr, int axis)
-{
-    int axis_sel = jc.selectedAxis(axis);
-    int nr_axes  = plat_joystick_state[joystick_state[gameport_nr][joystick_nr].plat_joystick_nr - 1].nr_axes;
-
-    if (axis_sel < nr_axes)
-        return axis_sel;
-
-    axis_sel -= nr_axes;
-    if (axis_sel & 1)
-        return POV_Y | (axis_sel >> 1);
-    else
-        return POV_X | (axis_sel >> 1);
-}
-
-static int
-get_pov(JoystickConfiguration &jc, uint8_t gameport_nr, int joystick_nr, int pov)
-{
-    int pov_sel = jc.selectedPov(pov);
-    int nr_povs = plat_joystick_state[joystick_state[gameport_nr][joystick_nr].plat_joystick_nr - 1].nr_povs * 2;
-
-    if (pov_sel < nr_povs) {
-        if (pov_sel & 1)
-            return POV_Y | (pov_sel >> 1);
-        else
-            return POV_X | (pov_sel >> 1);
-    }
-
-    return pov_sel - nr_povs;
 }
 
 static void
@@ -477,7 +475,7 @@ updateJoystickConfig(int type, uint8_t gameport_nr, int joystick_nr, QWidget *pa
     }
     if (joystick_state[gameport_nr][joystick_nr].plat_joystick_nr) {
         for (int axis_nr = 0; axis_nr < joystick_get_axis_count(type); axis_nr++)
-            joystick_state[gameport_nr][joystick_nr].axis_mapping[axis_nr] = get_axis(jc, gameport_nr, joystick_nr, axis_nr);
+            joystick_state[gameport_nr][joystick_nr].axis_mapping[axis_nr] = jc.selectedAxis(axis_nr);
         /* The mapping is now the one shown and accepted in the dialog. */
         joystick_state[gameport_nr][joystick_nr].axis_mapping_unset = 0;
         joystick_state[gameport_nr][joystick_nr].axis_mapping_type  = type;
@@ -486,8 +484,8 @@ updateJoystickConfig(int type, uint8_t gameport_nr, int joystick_nr, QWidget *pa
             joystick_state[gameport_nr][joystick_nr].button_mapping[button_nr] = jc.selectedButton(button_nr);
 
         for (int pov_nr = 0; pov_nr < joystick_get_pov_count(type); pov_nr++) {
-            joystick_state[gameport_nr][joystick_nr].pov_mapping[pov_nr][0] = get_pov(jc, gameport_nr, joystick_nr, pov_nr * 2); // X Axis
-            joystick_state[gameport_nr][joystick_nr].pov_mapping[pov_nr][1] = get_pov(jc, gameport_nr, joystick_nr, pov_nr * 2 + 1); // Y Axis
+            joystick_state[gameport_nr][joystick_nr].pov_mapping[pov_nr][0] = jc.selectedPov(pov_nr * 2); // X Axis
+            joystick_state[gameport_nr][joystick_nr].pov_mapping[pov_nr][1] = jc.selectedPov(pov_nr * 2 + 1); // Y Axis
         }
     }
 }

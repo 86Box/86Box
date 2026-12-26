@@ -1212,15 +1212,13 @@ mppc_history_reset(uint8_t *history, uint16_t *position, uint16_t *history_lengt
 }
 
 static void
-mppc_history_move_to_front(uint8_t *history, uint16_t *position, uint16_t history_length)
+mppc_history_move_to_front(uint16_t *position, uint16_t *history_length)
 {
-    uint8_t ordered_history[MPPC_HISTORY_SIZE];
-    size_t start = ((size_t) *position + MPPC_HISTORY_SIZE - history_length) & MPPC_HISTORY_MASK;
-
-    for (size_t index = 0; index < history_length; index++)
-        ordered_history[index] = history[(start + index) & MPPC_HISTORY_MASK];
-    memcpy(history + MPPC_HISTORY_SIZE - history_length, ordered_history, history_length);
+    /* RFC 2118 §4.1 (Bit B): move the write pointer back to the start of the
+     * 8192-byte linear history buffer without shifting existing bytes. */
     *position = 0;
+    if (*history_length > 0)
+        *history_length = MPPC_HISTORY_SIZE;
 }
 
 static void
@@ -2470,8 +2468,8 @@ ppp_ccp_codec_decompress(ppp_ctx_t *ctx, const uint8_t *input, int input_len,
             return false;
         }
         if (at_front)
-            mppc_history_move_to_front(codec->mppc.rx_history, &codec->mppc.rx_position,
-                                       codec->mppc.rx_history_length);
+            mppc_history_move_to_front(&codec->mppc.rx_position,
+                                       &codec->mppc.rx_history_length);
 
         if (!compressed) {
             int raw_len = input_len - 2;
@@ -2479,7 +2477,6 @@ ppp_ccp_codec_decompress(ppp_ctx_t *ctx, const uint8_t *input, int input_len,
                 return false;
             memcpy(output, input + 2, (size_t) raw_len);
             codec->mppc.rx_count = (uint16_t) ((count + 1) & 0x0FFF);
-            codec->mppc.rx_flush = true;
             *output_len = raw_len;
             return true;
         }
