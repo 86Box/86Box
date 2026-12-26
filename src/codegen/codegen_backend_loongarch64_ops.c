@@ -796,6 +796,29 @@ host_loong64_LSX_2RI(codeblock_t *block, uint32_t opcode, int vd, int vj, int im
     block_pos += 4;
 }
 
+void
+host_loong64_LSX_2R(codeblock_t *block, uint32_t opcode, int vd, int vj)
+{
+    /*Two-vector-operand forms (vftintrz.w.s, vffint.s.w): vd=[4:0],
+      vj=[9:5], the rest fixed in the opcode constant. vpickve2gr.w
+      (a GPR destination) and vinsgr2vr.w (a GPR source) share the
+      field layout, so the same emitter covers them via LSX_2RI's imm
+      field for the 2-bit selector at [11:10].*/
+    codegen_alloc(block, 4);
+    *(uint32_t *) &block_write_data[block_pos] = opcode | Rd(vd) | Rj(vj);
+    block_pos += 4;
+}
+
+void
+host_loong64_LSX_4R(codeblock_t *block, uint32_t opcode, int vd, int vj, int vk, int va)
+{
+    /*Four-vector-operand forms (vbitsel.v): the selector register is
+      the fourth field at [19:15].*/
+    codegen_alloc(block, 4);
+    *(uint32_t *) &block_write_data[block_pos] = opcode | Rd(vd) | Rj(vj) | Rk(vk) | (((uint32_t) va & 0x1f) << 15);
+    block_pos += 4;
+}
+
 /*Scalar FP arithmetic, D-form (true 3-operand: dst may differ from both
   sources, no staging register needed).*/
 void

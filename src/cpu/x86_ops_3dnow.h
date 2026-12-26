@@ -59,6 +59,29 @@ opPAVGUSB(UNUSED(uint32_t fetchdat))
 
     return 0;
 }
+static inline int32_t
+pf2id_lane(float f)
+{
+    /* AMD 21928 PF2ID, Table 5: truncate toward zero with signed 32-bit
+       saturation (>= 2^31 -> 0x7FFFFFFF, <= -2^31 -> 0x80000000). */
+    if (f >= 2147483648.0f)
+        return INT32_MAX;
+    if (f <= -2147483648.0f || isnan(f))
+        return INT32_MIN;
+    return (int32_t) f;
+}
+static inline int32_t
+pf2iw_lane(float f)
+{
+    /* AMD 22466 / AMD64 APM Vol. 5 PF2IW: truncate toward zero with signed
+       16-bit saturation ([-32768, 32767]), sign-extended to 32 bits. */
+    if (f >= 32767.0f)
+        return 32767;
+    if (f <= -32768.0f || isnan(f))
+        return -32768;
+    return (int32_t) (int16_t) (int32_t) f;
+}
+
 static int
 opPF2ID(UNUSED(uint32_t fetchdat))
 {
@@ -67,8 +90,8 @@ opPF2ID(UNUSED(uint32_t fetchdat))
 
     MMX_GETSRC();
 
-    dst->sl[0] = (int32_t) src.f[0];
-    dst->sl[1] = (int32_t) src.f[1];
+    dst->sl[0] = pf2id_lane(src.f[0]);
+    dst->sl[1] = pf2id_lane(src.f[1]);
 
     MMX_SETEXP(cpu_reg);
 
@@ -82,8 +105,8 @@ opPF2IW(UNUSED(uint32_t fetchdat))
 
     MMX_GETSRC();
 
-    dst->sw[0] = (int32_t) src.f[0];
-    dst->sw[1] = (int32_t) src.f[1];
+    dst->sl[0] = pf2iw_lane(src.f[0]);
+    dst->sl[1] = pf2iw_lane(src.f[1]);
 
     MMX_SETEXP(cpu_reg);
 
@@ -442,8 +465,10 @@ opPI2FW(UNUSED(uint32_t fetchdat))
 
     MMX_GETSRC();
 
+    /* AMD 22466 / AMD64 APM Vol. 5 PI2FW: convert low 16-bit signed word
+       of each 32-bit doubleword (bits [15:0] and [47:32]) to float. */
     dst->f[0] = (float) src.sw[0];
-    dst->f[1] = (float) src.sw[1];
+    dst->f[1] = (float) src.sw[2];
 
     MMX_SETEXP(cpu_reg);
 
