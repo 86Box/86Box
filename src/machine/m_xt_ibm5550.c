@@ -364,7 +364,6 @@ typedef struct epoch_t {
     void (*render)(struct epoch_t *epoch);
 
     nvr_t nvr;
-    int nvrctrl;
     int nvrdata;
     int nvrexindex;
 
@@ -2432,7 +2431,7 @@ kbd_write(uint16_t port, uint8_t val, void *priv)
                         B5xx1x: ? (standard layout)
                         AA----: XT keyboard? (The IPL supports it, but the Japanese DOS doesn't) 
                     */
-                    kbd_epoch_adddata(0xA5);
+                    kbd_epoch_adddata(0xA5); /* A5xx1x: 5556-001, 002 (standard layout) */
                     kbd_epoch_adddata(0x00);
                     kbd_epoch_adddata(0x10);
                     keyboard_set_in_reset(1);
@@ -2602,11 +2601,6 @@ static const device_t kbc_epoch_device = {
 };
 
 /*
-The IBM 5550 DOS K3.44 comes with a mouse driver
-for the M1 and P1 keyboards that have a built-in mouse adapter.
-The mouse adapter for the expansion slot was also available,
-but it may require the bundled driver. (not confirmed)
-
 IBM 5550 DOS K3.4 Mouse Driver (Int 0Bh and 33h)
 61h <- 1st kbd indata
 [si+4Ch] status <- 2nd kbd indata
@@ -2672,12 +2666,11 @@ epoch_mouse_init(epochkbd_t *kbc)
     /* Tell mouse driver about our internal mouse. */
     mouse_reset();
     mouse_set_buttons(2);
-    /* I don't know the actual polling speed, but
-        a higher value may cause a conflict with the mouse driver  */
     mouse_set_sample_rate(30.0);
     mouse_set_poll(epoch_mouse_poll, kbc);
 }
 
+/* Updaste the RTC (Oki MSM5832) time data */
 static void
 epoch_nvr_time_set(uint8_t *regs, struct tm *tm)
 {
@@ -2686,10 +2679,13 @@ epoch_nvr_time_set(uint8_t *regs, struct tm *tm)
     regs[epoch_nvr_MINUTE1]  = (tm->tm_min % 10);
     regs[epoch_nvr_MINUTE10] = (tm->tm_min / 10);
     regs[epoch_nvr_HOUR1]  = (tm->tm_hour % 10);
-    regs[epoch_nvr_HOUR10] = (tm->tm_hour / 10);
+    regs[epoch_nvr_HOUR10] = (tm->tm_hour / 10) | 0x08; /* Bit 3: 24 hour */
     regs[epoch_nvr_WEEKDAY] = tm->tm_wday;
     regs[epoch_nvr_DAY1]    = (tm->tm_mday % 10);
-    regs[epoch_nvr_DAY10]   = (tm->tm_mday / 10);
+    if ((tm->tm_year % 4 == 0) && (tm->tm_year % 100 != 0))
+        regs[epoch_nvr_DAY10]   = (tm->tm_mday / 10) | 0x04; /* Bit 2: 29 days */
+    else
+        regs[epoch_nvr_DAY10]   = (tm->tm_mday / 10);
     regs[epoch_nvr_MONTH1]  = ((tm->tm_mon + 1) % 10);
     regs[epoch_nvr_MONTH10] = ((tm->tm_mon + 1) / 10);
     regs[epoch_nvr_YEAR1]   = (tm->tm_year % 10);
@@ -2703,11 +2699,13 @@ epoch_nvr_time_get(uint8_t *regs, struct tm *tm)
 {
     tm->tm_sec = nibbles(epoch_nvr_SECOND);
     tm->tm_min = nibbles(epoch_nvr_MINUTE);
-    tm->tm_hour = nibbles(epoch_nvr_HOUR);
+    tm->tm_hour = regs[epoch_nvr_HOUR1] + 10 * (regs[epoch_nvr_HOUR10] & 3);
     tm->tm_wday = regs[epoch_nvr_WEEKDAY];
-    tm->tm_mday = nibbles(epoch_nvr_DAY);
+    tm->tm_mday = regs[epoch_nvr_DAY1] + 10 * (regs[epoch_nvr_DAY10] & 3);
     tm->tm_mon  = (nibbles(epoch_nvr_MONTH) - 1);
     tm->tm_year = (nibbles(epoch_nvr_YEAR));
+    if (tm->tm_year < 80)
+        tm->tm_year += 100;
 }
 
 /* This is called every second through the NVR/RTC hook. */
@@ -2749,8 +2747,8 @@ static void
 epoch_nvr_write(uint16_t port, uint8_t val, void *priv)
 {
     epoch_t *epoch      = (epoch_t *) priv;
-    int addr = 0;
-    if ((port != 0x360) && (port != 0x361))
+    struct tm tm;
+    // if ((port != 0x360) && (port != 0x361))
         epoch_log("%04X:%04X NVR Out %02X: %02X\n", cs >> 4, cpu_state.pc, port, val);
 
     switch (port) {
@@ -2758,17 +2756,16 @@ epoch_nvr_write(uint16_t port, uint8_t val, void *priv)
             epoch->nvr.regs[(port & 0x0f) + EPOCH_NVRAM_INDEX] = val & 0x0f;
             break;
         case 0x360:
-            epoch->nvrctrl = val;
-            addr = val & 0xf;
-            if (val & 0x20) { /* Write */
-                if (addr >= 0x8 && (epoch->nvr.regs[addr] != val))
-                    nvr_dosave = 1;
-                epoch->nvr.regs[addr] = epoch->nvrdata;
+            epoch->nvr.regs[epoch_nvr_CONTROL] = val;
+            if ((val & 0x60) == 0x60) {/* Is HOLD and WRITE active?  */
+                epoch->nvr.regs[val & 0xf] = epoch->nvrdata;
+                /* Update internal clock */
+                epoch_nvr_time_get(epoch->nvr.regs, &tm);
+                nvr_time_set(&tm);
             }
             break;
         case 0x361:
-            if(epoch->nvrctrl & 0x40) /* Is the access enabled? */
-                epoch->nvrdata = val;
+            epoch->nvrdata = val & 0xf;
             break;
         case 0x368: /* Extended NVRAM: Index */
             epoch->nvrexindex = val & 0xff;
@@ -2800,8 +2797,8 @@ epoch_nvr_read(uint16_t port, void *priv)
             return epoch->nvr.regs[(port & 0x0f) + EPOCH_NVRAM_INDEX];
             break;
         case 0x361:
-            if(epoch->nvrctrl & 0x40) /* Is the access enabled? */
-                return (epoch->nvr.regs[(epoch->nvrctrl & 0xf)]);
+            if ((epoch->nvr.regs[epoch_nvr_CONTROL] & 0x50) == 0x50) /* Is HOLD and READ active? */
+                return (epoch->nvr.regs[epoch->nvr.regs[epoch_nvr_CONTROL] & 0xf]);
             break;
         case 0x36A:
             return epoch->nvr.regs[epoch->nvrexindex + EPOCH_NVRAM_INDEX];
