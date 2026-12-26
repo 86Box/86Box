@@ -39,6 +39,8 @@ extern "C" {
 #include "qt_defs.hpp"
 
 #include "qt_settingsdisplay.hpp"
+#include "qt_settings.hpp"
+#include "qt_settingsports.hpp"
 
 extern MainWindow *main_window;
 
@@ -112,6 +114,18 @@ SettingsInput::~SettingsInput()
     delete scKeyboard;
 
     delete ui;
+}
+
+int
+SettingsInput::currentMouseType() const
+{
+    return ui->comboBoxMouse->currentData().toInt();
+}
+
+int
+SettingsInput::currentTabletType() const
+{
+    return ui->comboBoxTablet->currentData().toInt();
 }
 
 static int
@@ -384,6 +398,8 @@ SettingsInput::on_comboBoxMouse_currentIndexChanged(int index)
     const device_t *dev     = mouse_config_device(mouseId, machineId);
     ui->pushButtonConfigureMouse->setEnabled((dev != nullptr) && (dev->config != nullptr));
     mouseType = mouseId;
+    if (Settings::settings && Settings::settings->ports)
+        Settings::settings->ports->updateDevicePortControls();
 }
 
 void
@@ -394,6 +410,8 @@ SettingsInput::on_comboBoxTablet_currentIndexChanged(int index)
     int tabletId = ui->comboBoxTablet->currentData().toInt();
     ui->pushButtonConfigureTablet->setEnabled(tablet_has_config(tabletId) > 0);
     tabletType = tabletId;
+    if (Settings::settings && Settings::settings->ports)
+        Settings::settings->ports->updateDevicePortControls();
 }
 
 void

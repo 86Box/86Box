@@ -48,6 +48,9 @@ extern "C" {
 #include "qt_harddrive_common.hpp"
 
 #include "qt_settingsports.hpp"
+#include "qt_settings.hpp"
+#include "qt_settingsinput.hpp"
+#include "qt_settingsnetwork.hpp"
 #include "ui_qt_settingsports.h"
 
 #include <QSignalBlocker>
@@ -69,21 +72,31 @@ configured_port(const device_t *device, int instance)
     return port;
 }
 
-static bool
-port_used_by_network_or_mouse(bool parallel, int port)
+bool
+SettingsPorts::portUsedByNetworkOrMouse(bool parallel, int port) const
 {
     const uint32_t bus_flag = parallel ? DEVICE_LPT : DEVICE_COM;
 
     for (int i = 0; i < NET_CARD_MAX; i++) {
-        const device_t *device = network_card_getdevice(net_cards_conf[i].device_num);
+        const int card = (Settings::settings && Settings::settings->network)
+                           ? Settings::settings->network->netCard(i)
+                           : net_cards_conf[i].device_num;
+        const device_t *device = (card == NET_INTERNAL)
+                                   ? machine_get_net_device(Settings::settings ? Settings::settings->currentMachine() : machine)
+                                   : network_card_getdevice(card);
         if (device && (device->flags & bus_flag)
             && configured_port(device, i + 1) == port)
             return true;
     }
 
+    const int mouse = (Settings::settings && Settings::settings->input)
+                        ? Settings::settings->input->currentMouseType() : mouse_type;
+    const int tablet = (Settings::settings && Settings::settings->input)
+                         ? Settings::settings->input->currentTabletType() : tablet_type;
+    const int currentMachine = Settings::settings ? Settings::settings->currentMachine() : machine;
     const device_t *mouse_devices[] = {
-        mouse_get_device(mouse_type),
-        tablet_get_device(tablet_type)
+        (mouse == MOUSE_TYPE_INTERNAL) ? machine_get_mouse_device(currentMachine) : mouse_get_device(mouse),
+        (tablet == TABLET_TYPE_INTERNAL) ? machine_get_tablet_device(currentMachine) : tablet_get_device(tablet)
     };
     for (const device_t *device : mouse_devices) {
         if (device && (device->flags & bus_flag)
@@ -179,7 +192,7 @@ SettingsPorts::updateLptPortControls(int i)
     const bool enabled = checkBox->isChecked();
     const bool available = !machine_has_bus(machineId, MACHINE_PC98) || i == 0;
     comboBox->setEnabled(available && enabled && comboBox->model()->rowCount() > 1
-                         && !port_used_by_network_or_mouse(true, i));
+                         && !portUsedByNetworkOrMouse(true, i));
     if (buttonCfg) {
         const int device = comboBox->currentData().toInt();
         buttonCfg->setEnabled(enabled && device_has_config(char_get_device(device)));
@@ -215,11 +228,20 @@ SettingsPorts::updateComPortControls(int i)
     checkBox->setChecked(available && enabled);
     checkBox->setEnabled(available);
     comboBox->setEnabled(available && enabled && comboBox->model()->rowCount() > 1
-                         && !port_used_by_network_or_mouse(false, i));
+                         && !portUsedByNetworkOrMouse(false, i));
     if (buttonCfg) {
         const int device = comboBox->currentData().toInt();
         buttonCfg->setEnabled(available && enabled && device_has_config(char_get_device(device)));
     }
+}
+
+void
+SettingsPorts::updateDevicePortControls()
+{
+    for (int i = 0; i < PARALLEL_MAX; i++)
+        updateLptPortControls(i);
+    for (int i = 0; i < SERIAL_MAX_UI; i++)
+        updateComPortControls(i);
 }
 
 int
