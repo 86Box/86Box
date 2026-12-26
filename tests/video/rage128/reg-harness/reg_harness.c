@@ -14622,6 +14622,99 @@ vectors_ovr_clr_attr11(rage128_t *dev)
     video_force_resize_set_monitor(0, svga->monitor);
 }
 
+/* The border of a plain VGA mode goes through the DAC as the pixels do, so
+   a powered-down or forced DAC gives it the constant color, whatever loads
+   ATTR11 meanwhile, and ATTR11's color returns with the DAC. */
+static void
+vectors_vga_border_dac(rage128_t *dev)
+{
+    svga_t        *svga     = &dev->svga;
+    uint32_t       gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t       ext_save = rd(dev, RAGE128_CRTC_EXT_CNTL);
+    uint32_t       dac_save = rd(dev, RAGE128_DAC_CNTL);
+    uint32_t       frc_save = rd(dev, RAGE128_DAC_EXT_CNTL);
+    uint8_t        pm_save  = pci_rd8(0x60);
+    uint32_t       pal1     = svga->pallook[1];
+    uint32_t       pal2     = svga->pallook[2];
+    uint32_t       color    = svga->overscan_color;
+    uint8_t        ar11     = svga->attrregs[0x11];
+    uint8_t        attraddr = svga->attraddr;
+    uint8_t        enable   = svga->attr_palette_enable;
+    int            ff       = svga->attrff;
+    const uint32_t black    = makecol32(0, 0, 0);
+    const uint32_t live     = (dac_save & ~RAGE128_DAC_PDWN) | 0xff000000u;
+    const uint32_t force_g  = RAGE128_DAC_FORCE_DATA_EN | (1u << RAGE128_DAC_FORCE_DATA_SEL_SHIFT);
+
+    svga->pallook[1] = makecol32(0, 0, 0xa8);
+    svga->pallook[2] = makecol32(0, 0xa8, 0);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save & ~RAGE128_CRTC_VGA_XOVERSCAN);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    wr(dev, RAGE128_DAC_CNTL, live);
+    attr11_write(dev, 0x01);
+    check32("vga border: ATTR11's color with the DAC live", svga->overscan_color, svga->pallook[1]);
+
+    wr(dev, RAGE128_DAC_CNTL, live | RAGE128_DAC_PDWN);
+    check32("vga border: black once DAC_PDWN is set", svga->overscan_color, black);
+    attr11_write(dev, 0x01);
+    check32("vga border: the same ATTR11 value leaves it black", svga->overscan_color, black);
+    attr11_write(dev, 0x02);
+    check32("vga border: so does a new ATTR11 value", svga->overscan_color, black);
+    wr(dev, RAGE128_DAC_CNTL, live);
+    check32("vga border: the new ATTR11 color shows when the DAC returns", svga->overscan_color,
+            svga->pallook[2]);
+
+    pci_wr8(0x60, 0x03);
+    check32("vga border: black in D3", svga->overscan_color, black);
+    pci_wr8(0x60, 0x00);
+    check32("vga border: ATTR11's color again in D0", svga->overscan_color, svga->pallook[2]);
+
+    wr(dev, RAGE128_DAC_EXT_CNTL, force_g | (0x80u << RAGE128_DAC_FORCE_DATA_SHIFT));
+    check32("vga border: forced data colors it", svga->overscan_color, makecol32(0, 0x80, 0));
+    wr(dev, RAGE128_DAC_EXT_CNTL, force_g | (0x40u << RAGE128_DAC_FORCE_DATA_SHIFT));
+    check32("vga border: and so does a new forced value", svga->overscan_color, makecol32(0, 0x40, 0));
+    /* The core recalculates by itself too, on a sequencer or CRTC write. */
+    svga->overscan_color = 0x00badbad;
+    svga_recalctimings(svga);
+    check32("vga border: the core's own recalculation sets it", svga->overscan_color,
+            makecol32(0, 0x40, 0));
+    wr(dev, RAGE128_DAC_EXT_CNTL, 0);
+    check32("vga border: ATTR11's color again without forced data", svga->overscan_color,
+            svga->pallook[2]);
+
+    /* The two ways the OVR_* registers let go of the border. */
+    wr(dev, RAGE128_DAC_CNTL, live | RAGE128_DAC_PDWN);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save | RAGE128_CRTC_EXT_DISP_EN);
+    /* A marker shows whether a port write stores the color. */
+    svga->overscan_color = 0x00badbad;
+    rage128_vga_out(0x3c8, 0x00, dev);
+    check32("vga border: a port write other than ATTR11 stores no color in an extended mode",
+            svga->overscan_color, 0x00badbad);
+    attr11_write(dev, 0x02);
+    check32("vga border: an ATTR11 write does", svga->overscan_color, black);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    check32("vga border: black on the way from an extended mode", svga->overscan_color, black);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save | RAGE128_CRTC_VGA_XOVERSCAN);
+    check32("vga border: black under CRTC_VGA_XOVERSCAN", svga->overscan_color, black);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save & ~RAGE128_CRTC_VGA_XOVERSCAN);
+    check32("vga border: and black once that is cleared", svga->overscan_color, black);
+    wr(dev, RAGE128_DAC_CNTL, live);
+    check32("vga border: ATTR11's color after all that", svga->overscan_color, svga->pallook[2]);
+
+    svga->pallook[1]          = pal1;
+    svga->pallook[2]          = pal2;
+    svga->attrregs[0x11]      = ar11;
+    svga->attraddr            = attraddr;
+    svga->attr_palette_enable = enable;
+    svga->attrff              = ff;
+    pci_wr8(0x60, pm_save);
+    wr(dev, RAGE128_DAC_EXT_CNTL, frc_save);
+    wr(dev, RAGE128_DAC_CNTL, dac_save);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    svga->overscan_color = color;
+    video_force_resize_set_monitor(0, svga->monitor);
+}
+
 /* ------------------------------------------------------------------ */
 /* part 1: DAC_VGA_ADR_EN decodes the palette at the  */
 /* VGA I/O DAC addresses. Clear in an extended mode, 3C6-3C9 belong to   */
@@ -16523,6 +16616,7 @@ run_agp_32mb(void)
     vectors_dac_compare(dev);
     vectors_vga_xoverscan(dev);
     vectors_ovr_clr_attr11(dev);
+    vectors_vga_border_dac(dev);
     vectors_dac_output(dev);
     vectors_dac_pmi(dev);
     vectors_dac_crc(dev);

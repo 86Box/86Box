@@ -1471,16 +1471,21 @@ rage128_vga_xoverscan(const rage128_t *dev)
         && (dev->crtc_ext_cntl & RAGE128_CRTC_VGA_XOVERSCAN);
 }
 
-/* The border is drawn to the DAC like everything else, so a powered-down
-   or forced DAC replaces its color too. */
+/* The border color of every mode. The border is drawn to the DAC like
+   everything else, so a powered-down or forced DAC replaces its color
+   first. Then OVR_CLR has it wherever the OVR_* registers own the border,
+   and ATTR11, an index into the palette, in a plain VGA mode. */
 static void
 rage128_overscan_color_apply(rage128_t *dev, svga_t *svga)
 {
-    svga->overscan_color = dev->dac_const_on
-        ? dev->dac_const_color
-        : makecol32((dev->ovr_clr >> 16) & 0xff,
-                    (dev->ovr_clr >> 8) & 0xff,
-                    dev->ovr_clr & 0xff);
+    if (dev->dac_const_on)
+        svga->overscan_color = dev->dac_const_color;
+    else if ((dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN) || rage128_vga_xoverscan(dev))
+        svga->overscan_color = makecol32((dev->ovr_clr >> 16) & 0xff,
+                                         (dev->ovr_clr >> 8) & 0xff,
+                                         dev->ovr_clr & 0xff);
+    else
+        svga->overscan_color = svga->pallook[svga->attrregs[0x11] & svga->dac_mask];
 }
 
 static void
@@ -1551,34 +1556,32 @@ rage128_vga_doubling_shift(const svga_t *svga)
             && (svga->dots_per_clock == 16)) ? 2 : 1;
 }
 
-/* Put the OVR_* border back in place after the core has worked on it. The
+/* Put the border back in place after the core has worked on it. The
    core loads the border color from ATTR11 on every write of that register,
    whatever the mode. Where the OVR_* registers own the border, in an
    extended mode and in a VGA mode with CRTC_VGA_XOVERSCAN set, it shows
    OVR_CLR instead, a 24-bit color that is not mapped through the palette
-   (RRG: Overscan, p. 3-79 / PDF 97). A plain VGA mode keeps ATTR11's
+   (RRG: Overscan, p. 3-79 / PDF 97). A powered-down or forced DAC shows
+   its one color in every mode. Otherwise a plain VGA mode keeps ATTR11's
    color. An extended mode needs only the color, since
-   rage128_vsync_callback sets its edges. In a VGA mode the core also
-   splits the totals evenly between the sides after every timing
-   calculation, so the edges are set here; moving x_add with the left edge
-   keeps the pixel panning it carries. */
+   rage128_vsync_callback sets its edges. For an OVR_* border in a VGA
+   mode the core also splits the totals evenly between the sides after
+   every timing calculation, so the edges are set here; moving x_add with
+   the left edge keeps the pixel panning it carries. */
 void
 rage128_vga_border_apply(rage128_t *dev)
 {
     svga_t *svga = &dev->svga;
     int     left;
 
-    if (dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN) {
-        rage128_overscan_color_apply(dev, svga);
-        return;
-    }
-    if (!rage128_vga_xoverscan(dev))
+    if (rage128_vga_xoverscan(dev)) {
+        left = (int) dev->ovr_left >> rage128_vga_doubling_shift(svga);
+        svga->x_add += left - svga->left_overscan;
+        svga->left_overscan = left;
+        svga->y_add         = (int) dev->ovr_top;
+    } else if (!(dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN) && !dev->dac_const_on)
         return;
 
-    left = (int) dev->ovr_left >> rage128_vga_doubling_shift(svga);
-    svga->x_add += left - svga->left_overscan;
-    svga->left_overscan = left;
-    svga->y_add         = (int) dev->ovr_top;
     rage128_overscan_color_apply(dev, svga);
 }
 
@@ -2666,6 +2669,7 @@ rage128_recalctimings(svga_t *svga)
     rage128_t *dev = (rage128_t *) svga->priv;
     double     dot_hz;
     uint32_t   hblank_strt;
+    const int  dac_const_was = dev->dac_const_on;
 
     rage128_update_hwcursor(dev);
     rage128_ov0_update(dev);     /* overlay is gated on CRTC_EXT_DISP_EN too */
@@ -2755,17 +2759,21 @@ rage128_recalctimings(svga_t *svga)
         /* CRTC_VGA_XOVERSCAN: the OVR_* registers set the border, and
            hoverride keeps the core from working one out from the VGA
            blanking registers. When they let go of it, here or by a
-           return from an extended mode, the color goes back to ATTR11's;
-           the core sets that only when ATTR11 is written. */
+           return from an extended mode, and when the DAC goes off or
+           comes back, the color is worked out again; the core sets it
+           only when ATTR11 is written. */
         if (rage128_vga_xoverscan(dev)) {
             svga->hoverride = 1;
             rage128_overscan_apply(dev, svga);
-        } else if (svga->hoverride) {
-            svga->hoverride      = 0;
-            svga->overscan_color = svga->pallook[svga->attrregs[0x11] & svga->dac_mask];
-            if (dev->vga_ovr_total != 0xffffffffu)
-                video_force_resize_set_monitor(1, svga->monitor);
-            dev->vga_ovr_total = 0xffffffffu;
+        } else {
+            if (svga->hoverride || dac_const_was || dev->dac_const_on)
+                rage128_overscan_color_apply(dev, svga);
+            if (svga->hoverride) {
+                svga->hoverride = 0;
+                if (dev->vga_ovr_total != 0xffffffffu)
+                    video_force_resize_set_monitor(1, svga->monitor);
+                dev->vga_ovr_total = 0xffffffffu;
+            }
         }
         return;
     }
