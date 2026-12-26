@@ -4538,6 +4538,15 @@ msgstr "草稿"
 msgid "(Near) Letter"
 msgstr "近信件品質 (NLQ)"
 
+msgid "Draft font"
+msgstr ""
+
+msgid "Dot Matrix"
+msgstr ""
+
+msgid "Dot Matrix Mono"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "自動送行"
 

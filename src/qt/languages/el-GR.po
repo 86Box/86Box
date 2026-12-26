@@ -4622,6 +4622,15 @@ msgstr "Προσχέδιο"
 msgid "(Near) Letter"
 msgstr "(Near) Letter"
 
+msgid "Draft font"
+msgstr ""
+
+msgid "Dot Matrix"
+msgstr ""
+
+msgid "Dot Matrix Mono"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Αυτόματο LF"
 

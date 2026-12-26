@@ -4555,6 +4555,15 @@ msgstr "초안"
 msgid "(Near) Letter"
 msgstr "(준) Letter"
 
+msgid "Draft font"
+msgstr ""
+
+msgid "Dot Matrix"
+msgstr ""
+
+msgid "Dot Matrix Mono"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "자동 줄바꿈"
 

@@ -4514,6 +4514,15 @@ msgstr "Bản nháp"
 msgid "(Near) Letter"
 msgstr "(Gần) Letter"
 
+msgid "Draft font"
+msgstr ""
+
+msgid "Dot Matrix"
+msgstr ""
+
+msgid "Dot Matrix Mono"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Tự động xuống dòng"
 

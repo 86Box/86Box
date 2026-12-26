@@ -4504,6 +4504,15 @@ msgstr "Brouillon"
 msgid "(Near) Letter"
 msgstr "(Presque) Lettre"
 
+msgid "Draft font"
+msgstr ""
+
+msgid "Dot Matrix"
+msgstr ""
+
+msgid "Dot Matrix Mono"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Saut de ligne automatique"
 

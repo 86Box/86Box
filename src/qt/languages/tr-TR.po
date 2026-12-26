@@ -4600,6 +4600,15 @@ msgstr "Taslak"
 msgid "(Near) Letter"
 msgstr "(Yakın) Letter"
 
+msgid "Draft font"
+msgstr ""
+
+msgid "Dot Matrix"
+msgstr ""
+
+msgid "Dot Matrix Mono"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Auto LF"
 

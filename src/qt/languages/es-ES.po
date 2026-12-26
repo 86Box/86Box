@@ -4482,6 +4482,15 @@ msgstr "Borrador"
 msgid "(Near) Letter"
 msgstr "(Casi) Carta"
 
+msgid "Draft font"
+msgstr ""
+
+msgid "Dot Matrix"
+msgstr ""
+
+msgid "Dot Matrix Mono"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Avance automático de línea"
 

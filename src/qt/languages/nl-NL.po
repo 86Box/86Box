@@ -4582,6 +4582,15 @@ msgstr "Concept"
 msgid "(Near) Letter"
 msgstr "(Bijna) Brief"
 
+msgid "Draft font"
+msgstr ""
+
+msgid "Dot Matrix"
+msgstr ""
+
+msgid "Dot Matrix Mono"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Automatische regelafbreking"
 

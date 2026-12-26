@@ -4555,6 +4555,15 @@ msgstr "Robocza"
 msgid "(Near) Letter"
 msgstr "(Niemal) Listowa"
 
+msgid "Draft font"
+msgstr ""
+
+msgid "Dot Matrix"
+msgstr ""
+
+msgid "Dot Matrix Mono"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Automatyczny LF"
 

@@ -4487,6 +4487,15 @@ msgstr "Entwurf"
 msgid "(Near) Letter"
 msgstr "(Fast) Brief"
 
+msgid "Draft font"
+msgstr ""
+
+msgid "Dot Matrix"
+msgstr ""
+
+msgid "Dot Matrix Mono"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Automatische Zuführung"
 

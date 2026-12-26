@@ -4593,6 +4593,15 @@ msgstr "Чернетка"
 msgid "(Near) Letter"
 msgstr "Висока"
 
+msgid "Draft font"
+msgstr ""
+
+msgid "Dot Matrix"
+msgstr ""
+
+msgid "Dot Matrix Mono"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Автоматичне перенесення"
 

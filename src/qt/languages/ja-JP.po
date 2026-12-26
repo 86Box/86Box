@@ -4473,6 +4473,15 @@ msgstr "草案"
 msgid "(Near) Letter"
 msgstr "(ほぼ) 手紙"
 
+msgid "Draft font"
+msgstr ""
+
+msgid "Dot Matrix"
+msgstr ""
+
+msgid "Dot Matrix Mono"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "自動改行"
 

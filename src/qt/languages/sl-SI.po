@@ -4495,6 +4495,15 @@ msgstr "Osnutek"
 msgid "(Near) Letter"
 msgstr "(Skoraj) Letter"
 
+msgid "Draft font"
+msgstr ""
+
+msgid "Dot Matrix"
+msgstr ""
+
+msgid "Dot Matrix Mono"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Samodejni preskok vrstice"
 

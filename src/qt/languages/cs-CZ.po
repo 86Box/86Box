@@ -4617,6 +4617,15 @@ msgstr "Koncept"
 msgid "(Near) Letter"
 msgstr "(Téměř) dopisová"
 
+msgid "Draft font"
+msgstr ""
+
+msgid "Dot Matrix"
+msgstr ""
+
+msgid "Dot Matrix Mono"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Automatický posun řádku"
 
