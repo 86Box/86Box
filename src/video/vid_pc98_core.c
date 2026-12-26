@@ -19,9 +19,12 @@ tvram_gdc_write(void *opaque, uint32_t addr, uint16_t data)
 }
 
 void
-pc98_video_init(pc98_video_t *v)
+pc98_video_init(pc98_video_t *v, pc98_model_t model)
 {
+    const upd7220_model_t gdc = pc98_has(model, PC98_FEAT_72020) ? upd72020 : upd7220a;
+
     memset(v, 0, sizeof(*v));
+    v->model = model;
     /* PC-98 memory switches are battery-backed firmware settings exposed in
      * the tail of TVRAM.  Use the documented NEC defaults rather than an
      * all-ones power-on image; the IPL reads these very early during POST. */
@@ -32,8 +35,8 @@ pc98_video_init(pc98_video_t *v)
         };
         memcpy(v->memsw, defaults, sizeof(defaults));
     }
-    upd7220_init(&v->text_gdc, v, tvram_gdc_read, tvram_gdc_write);
-    upd7220_init(&v->graph_gdc, v, pc98_gvram_gdc_read, pc98_gvram_gdc_write);
+    upd7220_init(&v->text_gdc, gdc, v, tvram_gdc_read, tvram_gdc_write);
+    upd7220_init(&v->graph_gdc, gdc, v, pc98_gvram_gdc_read, pc98_gvram_gdc_write);
     pc98_video_reset(v);
 }
 
