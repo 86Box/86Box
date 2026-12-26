@@ -297,7 +297,7 @@ sp286_in(uint16_t port, void *priv)
         else if (grp == 1)
             ret = bs->sw4001;
     }
-    sp286_log(dev->log, "in  %04X = %02X\n", port, ret);
+    sp286_log(dev->log, "[%04X:%08X] SP286: read(%04X) = %02X\n", CS, cpu_state.pc, port, ret);
     return ret;
 }
 
@@ -310,7 +310,7 @@ sp286_out(uint16_t port, uint8_t val, void *priv)
     if (!bs)
         return;
 
-    sp286_log(dev->log, "out %04X, %02X\n", port, val);
+    sp286_log(dev->log, "[%04X:%08X] SP286: write(%04X, %02X)\n", CS, cpu_state.pc, port, val);
     int odd = port & 1;
     int grp = (port >> 14) & 3;
 
