@@ -463,6 +463,20 @@ extern void     writememll_no_mmut(uint32_t addr, uint32_t *a64, uint32_t val);
 
 extern void do_mmutranslate(uint32_t addr, uint32_t *a64, int num, int write);
 
+/* The page table entries a page is translated by, for a string instruction
+   that stays in the page (mem_walk_keep()). */
+typedef struct mem_walk_t {
+    const uint32_t *pde_ptr;
+    const uint32_t *pte_ptr;
+    uint32_t        pde;
+    uint32_t        pte;
+    uint32_t        gen; /* mem_mapping_gen */
+} mem_walk_t;
+
+extern int  mem_walk_keep(mem_walk_t *w, uint32_t addr, int write);
+extern int  mem_walk_holds(const mem_walk_t *w);
+extern void mem_walk_again(const mem_walk_t *w, uint32_t addr, uint32_t *a64);
+
 extern uint8_t  readmembl_2386(uint32_t addr);
 extern void     writemembl_2386(uint32_t addr, uint8_t val);
 extern uint16_t readmemwl_2386(uint32_t addr);
