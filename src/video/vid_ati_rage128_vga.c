@@ -550,12 +550,24 @@ rage128_vga_port_write(uint16_t addr, uint8_t val, void *priv)
     }
 }
 
-/* A write to any of these ports can make the core recalculate its timings
-   or reload the border color, so a border that belongs to the OVR_*
-   registers is put back after each. */
+/* A write to any of these ports can make the core recalculate its timings,
+   which moves the edges of an OVR_* border in a VGA mode, so that border
+   is put back after each. In the other modes only a data write to ATTR11,
+   which leaves the flip-flop at the index, needs a repair: it reloads the
+   color. The color is not stored here after any other port write in an
+   extended mode, because a packet's OVR_CLR write stores it on the CCE
+   thread at any moment and must not be overwritten with the color from
+   before. */
 void
 rage128_vga_out(uint16_t addr, uint8_t val, void *priv)
 {
+    rage128_t    *dev  = (rage128_t *) priv;
+    const svga_t *svga = &dev->svga;
+
     rage128_vga_port_write(addr, val, priv);
-    rage128_vga_border_apply((rage128_t *) priv);
+    if (((dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN)
+         || !(dev->crtc_ext_cntl & RAGE128_CRTC_VGA_XOVERSCAN))
+        && (((addr & ~1) != 0x3c0) || svga->attrff || (svga->attraddr != 0x11)))
+        return;
+    rage128_vga_border_apply(dev);
 }
