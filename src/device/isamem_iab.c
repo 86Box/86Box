@@ -55,7 +55,7 @@
 //#define IAB_5170_HACK 1
 
 #ifdef ENABLE_ISAMEM_IAB_LOG
-int isamem_iab_do_log = ENABLE_ISAMEM_IAB_LOG;
+uint8_t isamem_iab_do_log = ENABLE_ISAMEM_IAB_LOG;
 
 static void
 iab_log(void *priv, const char *fmt, ...)
@@ -251,7 +251,7 @@ iab_in(uint16_t port, void *priv)
     int     hit;
     uint8_t ret = iab_io_read(&dev->core, port, &hit);
 
-    iab_log(dev->log, "IAB: in  %04X = %02X%s\n", port, ret, hit ? "" : " (not decoded)");
+    iab_log(dev->log, "[%04X:%08X] IAB: read(%04X) = %02X%s\n", CS, cpu_state.pc, port, ret, hit ? "" : " (not decoded)");
 
     return hit ? ret : 0xff;
 }
@@ -263,7 +263,7 @@ iab_out(uint16_t port, uint8_t val, void *priv)
     int    hit;
 
     iab_io_write(&dev->core, port, val, &hit);
-    iab_log(dev->log, "IAB: out %04X, %02X%s\n", port, val, hit ? "" : " (not decoded)");
+    iab_log(dev->log, "[%04X:%08X] IAB: write(%04X, %02X)%s\n", CS, cpu_state.pc, port, val, hit ? "" : " (not decoded)");
 }
 
 static void
