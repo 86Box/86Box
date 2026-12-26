@@ -2431,7 +2431,7 @@ kbd_write(uint16_t port, uint8_t val, void *priv)
                         B5xx1x: ? (standard layout)
                         AA----: XT keyboard? (The IPL supports it, but the Japanese DOS doesn't) 
                     */
-                    kbd_epoch_adddata(0xA5);
+                    kbd_epoch_adddata(0xA5); /* A5xx1x: 5556-001, 002 (standard layout) */
                     kbd_epoch_adddata(0x00);
                     kbd_epoch_adddata(0x10);
                     keyboard_set_in_reset(1);
@@ -2601,11 +2601,6 @@ static const device_t kbc_epoch_device = {
 };
 
 /*
-The IBM 5550 DOS K3.44 comes with a mouse driver
-for the M1 and P1 keyboards that have a built-in mouse adapter.
-The mouse adapter for the expansion slot was also available,
-but it may require the bundled driver. (not confirmed)
-
 IBM 5550 DOS K3.4 Mouse Driver (Int 0Bh and 33h)
 61h <- 1st kbd indata
 [si+4Ch] status <- 2nd kbd indata
@@ -2671,8 +2666,6 @@ epoch_mouse_init(epochkbd_t *kbc)
     /* Tell mouse driver about our internal mouse. */
     mouse_reset();
     mouse_set_buttons(2);
-    /* I don't know the actual polling speed, but
-        a higher value may cause a conflict with the mouse driver  */
     mouse_set_sample_rate(30.0);
     mouse_set_poll(epoch_mouse_poll, kbc);
 }
