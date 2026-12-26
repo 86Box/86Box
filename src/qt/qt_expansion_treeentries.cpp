@@ -146,14 +146,18 @@ Expansion::Tree::placeName(int bus, int unit)
     if ((bus != HDD_BUS_IDE && bus != HDD_BUS_ATAPI) || unit == CHANNEL_NONE)
         return Harddrives::channelName(bus, unit);
     static const char *const roles[] = {
-        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Primary master"),
-        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Primary slave"),
-        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Secondary master"),
-        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Secondary slave"),
+        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Primary Master"),
+        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Primary Slave"),
+        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Secondary Master"),
+        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Secondary Slave"),
+        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Tertiary Master"),
+        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Tertiary Slave"),
+        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Quaternary Master"),
+        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Quaternary Slave"),
         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Master"),
         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Slave"),
     };
-    return QStringLiteral("%1 · %2").arg(Harddrives::channelName(HDD_BUS_IDE, unit), ExpansionTreeBinding::tr(roles[unit < 4 ? unit : 4 + unit % 2]));
+    return QStringLiteral("%1 · %2").arg(Harddrives::channelName(HDD_BUS_IDE, unit), ExpansionTreeBinding::tr(roles[unit < 8 ? unit : 8 + unit % 2]));
 }
 
 /* The slots of a board under the buses they are on, with any secondary
@@ -956,6 +960,14 @@ ExpansionTreeBinding::addDrives(QVector<TreeEntry> &entries)
                     controller.parent = 0;
                 else if (!lpt || place.adapter)
                     controller.categoryId = TreeCategory::Storage;
+                /* No setting turns off the IDE of the machine, but for a few
+                   machines. That of a sound chip goes with the sound. */
+                const int id = Settings::settings ? Settings::settings->currentMachine() : -1;
+                if (id >= 0 && (place.bus == HDD_BUS_IDE || place.bus == HDD_BUS_ATAPI) && groups.onboard(place.group)
+                    && (!owner || owner != machine_get_snd_device(id)) && !machine_has_flags_64(id, MACHINE_IDE_INTERNAL)) {
+                    controller.value    = tr("Always on for this machine");
+                    controller.typeName = controller.name;
+                }
                 parent = addOther(entries, controller, target, index);
             }
             controllers.insert(place.group, parent);

@@ -64,6 +64,9 @@ PLUG = {
 ABSENT = {
     "plain": ["Onboard floppy controller |", "Onboard SCSI |"],
     "scsi_onboard": ["Onboard SCSI |"],
+    "ide": ["Always on for this machine on "],
+    "ide_internal": ["Always on"],
+    "ide_off": ["Always on", "Primary Master"],
 }
 
 # What Settings must write when accepted.
@@ -74,7 +77,7 @@ SAVED = {
 # Name: machine, the rest of its configuration, and text the tree must hold.
 CONFIGS = {
     "saved": ("p55t2p4", "", ["AT keyboard port"]),
-    "plain": ("p55t2p4", "", ["IDE 0:0 · Primary master | Empty", "FDC 0:2 | Empty", "AT keyboard port"]),
+    "plain": ("p55t2p4", "", ["IDE 0:0 · Primary Master | Empty", "FDC 0:2 | Empty", "AT keyboard port"]),
     "bridge": ("p55t2p4", f"""
 [Video]
 gfxcard = virge325_pci
@@ -178,6 +181,16 @@ fdc = monster_fdc
     "scsi_none": ("martin_scsi", "", ["Onboard SCSI | ", "(not in use)"]),
     "scsi_card": ("martin_scsi", "\n[Storage controllers]\nscsicard_1 = aha154xcf\n", ["Onboard SCSI | ", "SCSI 0:"]),
     "scsi_onboard": ("martin_scsi", "\n[Storage controllers]\nscsicard_1 = internal\n", ["SCSI 0:"]),
+    # The onboard IDE cannot be turned off, but on a few machines.
+    "ide": ("p55t2p4", """
+[Storage controllers]
+hdc_1 = none
+hdc_2 = ide_ter
+hdc_3 = ide_qua
+""", ["Onboard controller (IDE 0/1) | Always on for this machine", "IDE 2:0 · Tertiary Master | Empty", "IDE 2:1 · Tertiary Slave | Empty",
+      "IDE 3:0 · Quaternary Master | Empty", "IDE 3:1 · Quaternary Slave | Empty"]),
+    "ide_internal": ("portableiii", "\n[Storage controllers]\nhdc_1 = internal\n", ["IDE 0:0 · Primary Master"]),
+    "ide_off": ("portableiii", "\n[Storage controllers]\nhdc_1 = none\n", []),
     # A drive goes by its model, its own or that of its preset, and a hard
     # disk by its image as well.
     "models": ("p55t2p4", """
@@ -200,8 +213,8 @@ hdd_03_speed = 1997_5400rpm
 cdrom_01_parameters = 1, atapi
 cdrom_01_ide_channel = 1:1
 cdrom_01_type = hitachi_2000
-""", ["Primary master | [MFM] Ampex PYXIS-7 (5 MB) · preset.img", "Primary slave | ACME Anvil · custom.img",
-      "Secondary master | [Generic] 1997 (5400 RPM) · generic.img", "Secondary slave | HITACHI DVD-ROM"]),
+""", ["Primary Master | [MFM] Ampex PYXIS-7 (5 MB) · preset.img", "Primary Slave | ACME Anvil · custom.img",
+      "Secondary Master | [Generic] 1997 (5400 RPM) · generic.img", "Secondary Slave | HITACHI DVD-ROM"]),
     # More cards than slots, and drives without their controller.
     "crowded": ("martin_scsi", """
 [Sound]
@@ -231,7 +244,7 @@ cdrom_01_scsi_location = 3:03
 
 
 # The icon a drive has, by its place: that of its medium, as in the Media menu.
-ICONS = {"models": "Secondary slave=dvdrom", "twins": "SCSI 0:03=cdrom",
+ICONS = {"models": "Secondary Slave=dvdrom", "twins": "SCSI 0:03=cdrom",
          "ports": "Modem=network;Covox Speech Thing=sound",
          "parallel": "90c26 (LPT1)=storage_controllers;BackPack (LPT2)=storage_controllers;EPAT (LPT3)=storage_controllers;"
                      "Named Pipe=other_peripherals"}

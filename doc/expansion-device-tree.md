@@ -153,9 +153,10 @@ Most of the code lists what a page or the core says. This is what it works out i
 | Menu or dialog | `choicesFor()`, `choiceMenu()`, `pick()` | Both show the same `Choice` list. Fill that, not the menu. |
 | Buses under one another | `addBoard()` | A new `Expansion::Bus` goes in one of its groups. On a PCI machine AGP hangs on the host bridge, ISA and EISA on a bridge of their own. |
 | Which keyboard connector | `addPorts()` | Machine flags, then `port_din` and `port_ps2…` components of the layout. "Adapter" is shown when the plug of the keyboard differs. |
-| Primary and Secondary, master and slave | `placeName()` | From the IDE channel number. |
+| Primary to Quaternary, Master and Slave | `placeName()` | From the IDE channel number. |
 | Free places of a controller | `addDrives()` | From `populateBusChannels()` and `ControllerGroups`. IDE and ATAPI share their places, so each is listed once. |
 | Built-in controllers that are not selected | `addOnboard()` | Selected ones come from `ControllerGroups`, with their drives. The floppy controller has the same text on every machine, see [Onboard controllers](#onboard-controllers). |
+| Whether onboard IDE can be turned off | `addDrives()` | From `MACHINE_IDE_INTERNAL`, as in `ide_plan()`. |
 | Network cards on a port | `addPorts()`, `portChoices()` | By the flag of the card and its `ConfiguredPort()`. |
 | USB speakers | `addUsb()`, `portChoices()` | They are sound cards with `DEVICE_USB`, and take the first free sound card list. |
 | Port in use | `SettingsPorts::updatePortControls()` | Follows what is chosen in the dialog. Call it after changing a mouse, tablet or network card. |
@@ -216,7 +217,7 @@ These get in the way today. The cause is in shared code or in the data, so each 
 
 - **The floppy controller cannot always be turned off.** Some machines only add theirs when Internal is selected, but the Super I/O chips add one in any case. The tree cannot tell which applies, so it says "Not selected (may still be active)". With a card selected, the drives are shown on the card, though the onboard controller may have the first four.
 - **No flag tells which machines have a floppy controller.** `MACHINE_FDC` is missing from many that do, so the entry is shown on all of them, except the PC-98, which always uses its own.
-- **Onboard IDE is always on**, except on the machines with `MACHINE_IDE_INTERNAL`. The tree does not say so yet.
+- **Onboard IDE is always on**, except on the machines with `MACHINE_IDE_INTERNAL`. None in the list of controllers does not turn it off, so the tree says "Always on for this machine". That of a built-in sound chip goes with the sound.
 - **An IDE card left without a free channel** is only pointed out in the channel list of the drive dialogs, not in the tree.
 - **SCSI buses are numbered in the order the controllers start.** Without the onboard one, its drives go to the next controller, and those of that one may be left without any. To avoid this, a drive would have to be stored with its controller.
 
