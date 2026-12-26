@@ -60,6 +60,17 @@ PLUG = {
              "USB port=USB Gamepad=Game controller;Root hub=Speaker=Speaker;Root hub=Mass Storage=Mass storage",
 }
 
+# Text the tree must not show.
+ABSENT = {
+    "plain": ["Onboard floppy controller |", "Onboard SCSI |"],
+    "scsi_onboard": ["Onboard SCSI |"],
+    "ide": ["Always on for this machine on "],
+    "ide_internal": ["Always on"],
+    "ide_off": ["Always on", "Primary Master"],
+    "ide_sound": ["(Onboard IDE 3) | Always on"],
+    "ide_sound_off": ["Quaternary Master"],
+}
+
 # What Settings must write when accepted.
 SAVED = {
     "saved": ["mouse_type = msserial"],
@@ -68,7 +79,7 @@ SAVED = {
 # Name: machine, the rest of its configuration, and text the tree must hold.
 CONFIGS = {
     "saved": ("p55t2p4", "", ["AT keyboard port"]),
-    "plain": ("p55t2p4", "", ["IDE 0:0 · Primary master | Empty", "FDC 0:2 | Empty", "AT keyboard port"]),
+    "plain": ("p55t2p4", "", ["IDE 0:0 · Primary Master | Empty", "FDC 0:2 | Empty", "AT keyboard port"]),
     "bridge": ("p55t2p4", f"""
 [Video]
 gfxcard = virge325_pci
@@ -159,6 +170,43 @@ serial2_device = char_modem
 lpt2_enabled = 1
 lpt2_device = lpt_dac
 """, ["LPT1 | ", "Parallel Line Internet Protocol"]),
+    # A built-in disk controller that is not selected is still listed.
+    "fdc_none": ("p55t2p4", f"""
+[Storage controllers]
+fdc = none
+{DRIVES}
+""", ["Onboard floppy controller | Not selected", "No controller"]),
+    "fdc_card": ("p55t2p4", """
+[Storage controllers]
+fdc = monster_fdc
+""", ["Onboard floppy controller | Not selected", "Monster FDC"]),
+    "scsi_none": ("martin_scsi", "", ["Onboard SCSI | ", "(not in use)"]),
+    "scsi_card": ("martin_scsi", "\n[Storage controllers]\nscsicard_1 = aha154xcf\n", ["Onboard SCSI | ", "SCSI 0:"]),
+    "scsi_onboard": ("martin_scsi", "\n[Storage controllers]\nscsicard_1 = internal\n", ["SCSI 0:"]),
+    # The onboard IDE cannot be turned off, but on a few machines.
+    "ide": ("p55t2p4", """
+[Storage controllers]
+hdc_1 = none
+hdc_2 = ide_ter
+hdc_3 = ide_qua
+""", ["Onboard controller (IDE 0/1) | Always on for this machine", "IDE 2:0 · Tertiary Master | Empty", "IDE 2:1 · Tertiary Slave | Empty",
+      "IDE 3:0 · Quaternary Master | Empty", "IDE 3:1 · Quaternary Slave | Empty"]),
+    "ide_internal": ("portableiii", "\n[Storage controllers]\nhdc_1 = internal\n", ["IDE 0:0 · Primary Master"]),
+    "ide_off": ("portableiii", "\n[Storage controllers]\nhdc_1 = none\n", []),
+    # The IDE of an onboard sound chip goes with the sound. It is off by default,
+    # and read as a decimal number: 0xf170 is port 170h, IRQ 15.
+    "ide_sound": ("lpm30", """
+[Sound]
+sndcard = internal
+[ESS AudioDrive ES688 #1]
+ide_ctrl = 61808
+""", ["(Onboard IDE 3) | ", "IDE 3:0 · Quaternary Master", "| Always on for this machine"]),
+    "ide_sound_off": ("lpm30", """
+[Sound]
+sndcard = none
+[ESS AudioDrive ES688 #1]
+ide_ctrl = 61808
+""", ["Onboard sound | ", "| Always on for this machine"]),
     # A drive goes by its model, its own or that of its preset, and a hard
     # disk by its image as well.
     "models": ("p55t2p4", """
@@ -181,8 +229,8 @@ hdd_03_speed = 1997_5400rpm
 cdrom_01_parameters = 1, atapi
 cdrom_01_ide_channel = 1:1
 cdrom_01_type = hitachi_2000
-""", ["Primary master | [MFM] Ampex PYXIS-7 (5 MB) · preset.img", "Primary slave | ACME Anvil · custom.img",
-      "Secondary master | [Generic] 1997 (5400 RPM) · generic.img", "Secondary slave | HITACHI DVD-ROM"]),
+""", ["Primary Master | [MFM] Ampex PYXIS-7 (5 MB) · preset.img", "Primary Slave | ACME Anvil · custom.img",
+      "Secondary Master | [Generic] 1997 (5400 RPM) · generic.img", "Secondary Slave | HITACHI DVD-ROM"]),
     # More cards than slots, and drives without their controller.
     "crowded": ("martin_scsi", """
 [Sound]
@@ -212,7 +260,7 @@ cdrom_01_scsi_location = 3:03
 
 
 # The icon a drive has, by its place: that of its medium, as in the Media menu.
-ICONS = {"models": "Secondary slave=dvdrom", "twins": "SCSI 0:03=cdrom",
+ICONS = {"models": "Secondary Slave=dvdrom", "twins": "SCSI 0:03=cdrom",
          "ports": "Modem=network;Covox Speech Thing=sound",
          "parallel": "90c26 (LPT1)=storage_controllers;BackPack (LPT2)=storage_controllers;EPAT (LPT3)=storage_controllers;"
                      "Named Pipe=other_peripherals"}
@@ -278,6 +326,7 @@ def run(args, folder, library, name, step=0, offset=0):
         output, code = (e.stdout or b"").decode(errors="replace"), "timeout"
     lines = [line for line in output.splitlines() if line.startswith("smoke: ")]
     missing = [text for text in expected if not any(text in line for line in lines)]
+    missing += [f"no {text!r}" for text in ([] if step else ABSENT.get(name, [])) if any(text in line for line in lines)]
     after = (vm / "86box.cfg").read_text()
     missing += [f"{text!r} in 86box.cfg" for text in SAVED.get(name, []) if text not in after]
     if name not in SAVED and after != before:

@@ -35,7 +35,9 @@ extern "C" {
 #include <86box/machine.h>
 #include <86box/cartridge.h>
 #include <86box/char.h>
+#include <86box/fdc_ext.h>
 #include <86box/hdd.h>
+#include <86box/scsi.h>
 #include <86box/scsi_device.h>
 #include <86box/scsi_tape.h>
 #include <86box/gameport.h>
@@ -144,14 +146,18 @@ Expansion::Tree::placeName(int bus, int unit)
     if ((bus != HDD_BUS_IDE && bus != HDD_BUS_ATAPI) || unit == CHANNEL_NONE)
         return Harddrives::channelName(bus, unit);
     static const char *const roles[] = {
-        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Primary master"),
-        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Primary slave"),
-        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Secondary master"),
-        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Secondary slave"),
+        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Primary Master"),
+        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Primary Slave"),
+        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Secondary Master"),
+        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Secondary Slave"),
+        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Tertiary Master"),
+        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Tertiary Slave"),
+        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Quaternary Master"),
+        QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Quaternary Slave"),
         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Master"),
         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Slave"),
     };
-    return QStringLiteral("%1 · %2").arg(Harddrives::channelName(HDD_BUS_IDE, unit), ExpansionTreeBinding::tr(roles[unit < 4 ? unit : 4 + unit % 2]));
+    return QStringLiteral("%1 · %2").arg(Harddrives::channelName(HDD_BUS_IDE, unit), ExpansionTreeBinding::tr(roles[unit < 8 ? unit : 8 + unit % 2]));
 }
 
 /* The slots of a board under the buses they are on, with any secondary
@@ -747,6 +753,22 @@ ExpansionTreeBinding::addOnboard(QVector<TreeEntry> &entries)
     builtIn(machine_has_flags_64(id, MACHINE_NIC_SEC), "comboBoxNIC2", NET_INTERNAL, machine_get_net_device(id), "network",
             tr("Onboard network 2"), tr("Built-in network"), "NIC", TreeCategory::Network, 1);
 
+    /* The built-in disk controllers are listed with their drives, see
+       addDrives(), so only one that is not selected is missing. Index -1
+       opens the page: 0 would go to the card that is selected instead. */
+    if (Settings::settings->currentScsiCard(0) != SCSI_CARD_INTERNAL) {
+        builtIn(machine_has_flags(id, MACHINE_SCSI), "comboBoxSCSI1", SCSI_CARD_INTERNAL, machine_get_scsi_device(id),
+                "scsi_controllers", tr("Onboard SCSI"), tr("Built-in SCSI"), "SCSIController", TreeCategory::Storage, -1);
+    }
+    /* Many machines start theirs whatever is selected, and no flag tells
+       which. The PC-98 always uses its own. */
+    if (Settings::settings->currentFdc() != FDC_INTERNAL && !IS_ARCH(id, MACHINE_PC98)) {
+        const int node = device(isaNode, "floppy_35", tr("Onboard floppy controller"),
+                                tr("Not selected (may still be active)"), "StorageController", TreeCategory::Storage, -1);
+        entries[node].empty      = true;
+        entries[node].categoryId = TreeCategory::Uncategorized;
+    }
+
     /* Which card the MIDI devices are on is only known when the machine runs. */
     for (const bool out : { true, false }) {
         auto *combo = window->findChild<QComboBox *>(out ? "comboBoxMidiOut" : "comboBoxMidiIn");
@@ -937,6 +959,14 @@ ExpansionTreeBinding::addDrives(QVector<TreeEntry> &entries)
                     controller.parent = 0;
                 else if (!lpt || place.adapter)
                     controller.categoryId = TreeCategory::Storage;
+                /* No setting turns off the IDE of the machine, but for a few
+                   machines. That of a sound chip goes with the sound. */
+                const int id = Settings::settings ? Settings::settings->currentMachine() : -1;
+                if (id >= 0 && (place.bus == HDD_BUS_IDE || place.bus == HDD_BUS_ATAPI) && groups.onboard(place.group)
+                    && (!owner || owner != machine_get_snd_device(id)) && !machine_has_flags_64(id, MACHINE_IDE_INTERNAL)) {
+                    controller.value    = tr("Always on for this machine");
+                    controller.typeName = controller.name;
+                }
                 parent = addOther(entries, controller, target, index);
             }
             controllers.insert(place.group, parent);
