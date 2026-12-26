@@ -43,7 +43,7 @@
 
 
 typedef struct voodoo_state_t {
-    int      xstart, xend, xdir;
+    int      xdir;
     uint32_t base_r, base_g, base_b, base_a, base_z;
     struct {
         int64_t base_s, base_t, base_w;
@@ -52,8 +52,7 @@ typedef struct voodoo_state_t {
     int64_t base_w;
     int     lod;
     int     lod_min[2], lod_max[2];
-    int     dx1, dx2;
-    int     y, yend, ydir;
+    int     y;
     int32_t dxAB, dxAC, dxBC;
     int     tex_b[2], tex_g[2], tex_r[2], tex_a[2];
     int     tex_s, tex_t;
@@ -76,7 +75,9 @@ typedef struct voodoo_state_t {
 
     int32_t new_depth;
 
-    int64_t tmu0_s, tmu0_t;
+    /*Aligned for loads of pairs*/
+    _Alignas(16) int64_t tmu0_s;
+    int64_t tmu0_t;
     int64_t tmu0_w;
     int64_t tmu1_s, tmu1_t;
     int64_t tmu1_w;
@@ -86,10 +87,6 @@ typedef struct voodoo_state_t {
     int x, x2, x_tiled;
 
     uint32_t w_depth;
-
-    float    log_temp;
-    uint32_t ebp_store;
-    uint32_t texBaseAddr;
 
     int lod_frac[2];
 
@@ -1810,8 +1807,6 @@ voodoo_triangle(voodoo_t *voodoo, voodoo_params_t *params, int odd_even)
     int            dx;
     int            dy;
 
-    state.dx1 = state.dx2 = 0;
-
     dx = 8 - (params->vertexAx & 0xf);
     if ((params->vertexAx & 0xf) > 8)
         dx += 16;
@@ -1907,11 +1902,7 @@ voodoo_render_log("voodoo_triangle %i %i %i : vA %f, %f  vB %f, %f  vC %f, %f f 
     if (state.lod_max[1] > 0x800)
         state.lod_max[1] = 0x800;
 
-    state.xstart = state.xend = state.vertexAx << 8;
-    state.xdir                = params->sign ? -1 : 1;
-
-    state.y    = (state.vertexAy + 8) >> 4;
-    state.ydir = 1;
+    state.xdir = params->sign ? -1 : 1;
 
     state.stipple = params->stipple;
 

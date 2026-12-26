@@ -1020,9 +1020,6 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 /* LDR St, [Xn, Xm, LSL #2] */
 #define ARM64_LDR_S_REG_LSL2(t, n, m) (0xBC607800 | Rm(m) | Rn(n) | Rt(t))
 
-/* LDP Qt1, Qt2, [Xn, #imm] */
-#define ARM64_LDP_Q(t1, t2, n, imm) (0xAD400000 | ((((imm) >> 4) & 0x7F) << 15) | Rt2(t2) | Rn(n) | Rt(t1))
-
 /* LD1 {Vt.S}[1], [Xn] */
 #define ARM64_LD1_S_LANE1(t, n) (0x0D409000 | Rn(n) | Rt(t))
 
@@ -1065,44 +1062,26 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
  * ======================================================================== */
 
 /* voodoo_state_t offsets (base register: x0) */
-#define STATE_tmu0_lod     56
-#define STATE_tmu1_lod     88
-#define STATE_lod          104
-#define STATE_lod_min      108  /* [2] array, stride 4 */
-#define STATE_lod_max      116  /* [2] array, stride 4 */
-#define STATE_tex_b        156  /* [2] array, stride 4 */
-#define STATE_tex_a        180  /* [2] array, stride 4 */
-#define STATE_tex_s        188
-#define STATE_tex_t        192
-#define STATE_tex          240  /* [2][9] ptr array, stride 72 per TMU */
-#define STATE_fb_mem       456
-#define STATE_aux_mem      464
-#define STATE_ib           472  /* base of {ib,ig,ir,ia} NEON block.
-                                 * These 4 x int32 are contiguous in voodoo_state_t
-                                 * so LD1 {Vt.4S}, [x16] loads all 4 in one shot. */
-#define STATE_ia           484
-#define STATE_z            488
-#define STATE_new_depth    492
-#define STATE_tmu0_s       496
-#define STATE_tmu0_t       504
-#define STATE_tmu0_w       512
-#define STATE_tmu1_s       520
-#define STATE_tmu1_t       528
-#define STATE_tmu1_w       536
-#define STATE_w            544
-#define STATE_pixel_count  552
-#define STATE_texel_count  556
-#define STATE_x            560
-#define STATE_x2           564
-#define STATE_x_tiled      568
-#define STATE_w_depth      572
-#define STATE_ebp_store    580
-#define STATE_tex_lod      440  /* int *[2], stride 8: stored mip level per LOD index */
-#define STATE_lod_frac     588  /* [2] array, stride 4 */
-#define STATE_stipple      596
-#define STATE_step_rgba    ((int) offsetof(voodoo_state_t, pixel_step_rgba))
-#define STATE_step_stw     ((int) offsetof(voodoo_state_t, pixel_step_stw))
-#define STATE_step_z       ((int) offsetof(voodoo_state_t, pixel_step_z))
+#define STATE_OFFSET(field) ((int) offsetof(voodoo_state_t, field))
+
+#define STATE_lod          STATE_OFFSET(lod)
+#define STATE_tex_a        STATE_OFFSET(tex_a)
+#define STATE_fb_mem       STATE_OFFSET(fb_mem) /* aux_mem follows */
+#define STATE_ib           STATE_OFFSET(ib) /* ig, ir and ia follow */
+#define STATE_z            STATE_OFFSET(z)
+#define STATE_new_depth    STATE_OFFSET(new_depth)
+#define STATE_tmu0_s       STATE_OFFSET(tmu0_s) /* the others up to texel_count follow */
+#define STATE_tmu1_t       STATE_OFFSET(tmu1_t)
+#define STATE_tmu1_w       STATE_OFFSET(tmu1_w)
+#define STATE_w            STATE_OFFSET(w)
+#define STATE_x            STATE_OFFSET(x)
+#define STATE_x2           STATE_OFFSET(x2)
+#define STATE_x_tiled      STATE_OFFSET(x_tiled)
+#define STATE_w_depth      STATE_OFFSET(w_depth)
+#define STATE_stipple      STATE_OFFSET(stipple)
+#define STATE_step_rgba    STATE_OFFSET(pixel_step_rgba)
+#define STATE_step_stw     STATE_OFFSET(pixel_step_stw)
+#define STATE_step_z       STATE_OFFSET(pixel_step_z)
 
 /* voodoo_params_t offsets (base register: x1) */
 #define PARAMS_dBdX         48  /* base of {dB,dG,dR,dA,dZ}dX block */
@@ -1124,16 +1103,14 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 #define PARAMS_tex_lod    1016  /* [2][10] array, stride 40 per TMU */
 
 /* TMU-indexed offset helpers */
-#define STATE_tmu_lod(tmu)       ((tmu) ? STATE_tmu1_lod : STATE_tmu0_lod)
-#define STATE_tmu_s(tmu)         ((tmu) ? STATE_tmu1_s : STATE_tmu0_s)
-#define STATE_tmu_t(tmu)         ((tmu) ? STATE_tmu1_t : STATE_tmu0_t)
-#define STATE_tmu_w(tmu)         ((tmu) ? STATE_tmu1_w : STATE_tmu0_w)
-#define STATE_lod_min_n(tmu)     (STATE_lod_min + (tmu) * 4)
-#define STATE_lod_max_n(tmu)     (STATE_lod_max + (tmu) * 4)
-#define STATE_tex_a_n(tmu)       (STATE_tex_a + (tmu) * 4)
-#define STATE_tex_n(tmu)         (STATE_tex + (tmu) * 72)
-#define STATE_lod_frac_n(tmu)    (STATE_lod_frac + (tmu) * 4)
-#define STATE_tex_lod_n(tmu)     (STATE_tex_lod + (tmu) * 8)
+#define STATE_tmu_lod(unit)      ((unit) ? STATE_OFFSET(tmu[1].lod) : STATE_OFFSET(tmu[0].lod))
+#define STATE_tmu_s(tmu)         ((tmu) ? STATE_OFFSET(tmu1_s) : STATE_OFFSET(tmu0_s))
+#define STATE_tmu_t(tmu)         ((tmu) ? STATE_OFFSET(tmu1_t) : STATE_OFFSET(tmu0_t))
+#define STATE_tmu_w(tmu)         ((tmu) ? STATE_OFFSET(tmu1_w) : STATE_OFFSET(tmu0_w))
+#define STATE_lod_min_n(tmu)     (STATE_OFFSET(lod_min) + (tmu) * 4)
+#define STATE_lod_max_n(tmu)     (STATE_OFFSET(lod_max) + (tmu) * 4)
+#define STATE_tex_n(tmu)         (STATE_OFFSET(tex) + (tmu) * (LOD_MAX + 1) * 8)
+#define STATE_lod_frac_n(tmu)    (STATE_OFFSET(lod_frac) + (tmu) * 4)
 
 #define PARAMS_tmu_dSdX(tmu)     ((tmu) ? PARAMS_tmu1_dSdX : PARAMS_tmu0_dSdX)
 #define PARAMS_tmu_dWdX(tmu)     ((tmu) ? PARAMS_tmu1_dWdX : PARAMS_tmu0_dWdX)
@@ -1147,41 +1124,6 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 #define VOODOO_ASSERT_OFFSET(type, field, expected)                            \
     _Static_assert(offsetof(type, field) == (expected),                        \
                    "offsetof(" #type ", " #field ") != " #expected)
-
-VOODOO_ASSERT_OFFSET(voodoo_state_t, tmu[0].lod, STATE_tmu0_lod);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, tmu[1].lod, STATE_tmu1_lod);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, lod,        STATE_lod);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, lod_min[0], STATE_lod_min);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, lod_max[0], STATE_lod_max);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, tex_b[0],   STATE_tex_b);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, tex_a[0],   STATE_tex_a);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, tex_s,      STATE_tex_s);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, tex_t,      STATE_tex_t);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, tex[0][0],  STATE_tex);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, fb_mem,     STATE_fb_mem);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, aux_mem,    STATE_aux_mem);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, ib,         STATE_ib);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, ia,         STATE_ia);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, z,          STATE_z);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, new_depth,  STATE_new_depth);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, tmu0_s,     STATE_tmu0_s);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, tmu0_t,     STATE_tmu0_t);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, tmu0_w,     STATE_tmu0_w);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, tmu1_s,     STATE_tmu1_s);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, tmu1_t,     STATE_tmu1_t);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, tmu1_w,     STATE_tmu1_w);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, w,          STATE_w);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, pixel_count, STATE_pixel_count);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, texel_count, STATE_texel_count);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, x,          STATE_x);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, x2,         STATE_x2);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, x_tiled,    STATE_x_tiled);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, w_depth,    STATE_w_depth);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, ebp_store,  STATE_ebp_store);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, lod_frac[0], STATE_lod_frac);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, tex_lod[0],  STATE_tex_lod);
-VOODOO_ASSERT_OFFSET(voodoo_state_t, tex_lod[1],  STATE_tex_lod_n(1));
-VOODOO_ASSERT_OFFSET(voodoo_state_t, stipple,     STATE_stipple);
 
 VOODOO_ASSERT_OFFSET(voodoo_params_t, dBdX,            PARAMS_dBdX);
 VOODOO_ASSERT_OFFSET(voodoo_params_t, dZdX,            PARAMS_dZdX);
@@ -1200,6 +1142,20 @@ VOODOO_ASSERT_OFFSET(voodoo_params_t, chromaKey,       PARAMS_chromaKey);
 VOODOO_ASSERT_OFFSET(voodoo_params_t, tex_w_mask[0][0], PARAMS_tex_w_mask);
 VOODOO_ASSERT_OFFSET(voodoo_params_t, tex_h_mask[0][0], PARAMS_tex_h_mask);
 VOODOO_ASSERT_OFFSET(voodoo_params_t, tex_lod[0][0],    PARAMS_tex_lod);
+
+/* The instruction macros cut off an offset that does not fit, without a message */
+#define VOODOO_ASSERT_STATE(cond) _Static_assert(cond, "voodoo_state_t does not suit the generated code: " #cond)
+
+/* Ranges of LDP: X registers, Q registers */
+VOODOO_ASSERT_STATE(STATE_fb_mem <= 504);
+VOODOO_ASSERT_STATE(STATE_tmu1_t <= 1008 && STATE_step_stw + 32 <= 1008);
+/* Alignment of the Q registers */
+VOODOO_ASSERT_STATE(!(STATE_tmu0_s & 15) && !(STATE_step_rgba & 15) && !(STATE_step_stw & 15));
+/* What is loaded together */
+VOODOO_ASSERT_STATE(STATE_OFFSET(aux_mem) == STATE_fb_mem + 8);
+VOODOO_ASSERT_STATE(STATE_OFFSET(ig) == STATE_ib + 4 && STATE_OFFSET(ir) == STATE_ib + 8 && STATE_OFFSET(ia) == STATE_ib + 12);
+VOODOO_ASSERT_STATE(STATE_OFFSET(tmu0_t) == STATE_tmu0_s + 8 && STATE_OFFSET(tmu0_w) == STATE_tmu0_s + 16);
+VOODOO_ASSERT_STATE(STATE_OFFSET(tmu1_s) == STATE_tmu0_s + 24 && STATE_OFFSET(tmu1_t) == STATE_tmu0_s + 32);
 
 /* ========================================================================
  * NEON Lookup Tables
@@ -1646,8 +1602,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * is unconditionally rejected, so we emit a bare RET and return from
      * voodoo_generate() before the prologue has saved any registers.
      * This avoids the ABI violation that would occur if we emitted RET
-     * after the prologue (corrupted SP/LR/callee-saved registers).
-     * Matches the x86-64 codegen's intent at lines 678-682 (#if 0). */
+     * after the prologue (corrupted SP/LR/callee-saved registers). */
     if ((params->fbzMode & FBZ_DEPTH_ENABLE) && (depthop == DEPTHOP_NEVER)) {
         addlong(ARM64_RET);
         return block_pos;
@@ -1886,8 +1841,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * If the stipple test fails, the pixel is skipped entirely (jumps to
      * the skip patch point after all rendering stages).
      *
-     * x86-64 ref: lines 766-828
-     *
      * Pattern stipple: bit = (real_y & 3) * 8 | (~x & 7)
      *   test state->stipple with (1 << bit), skip pixel if zero
      *
@@ -1953,7 +1906,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * computes x_tiled from the linear X, using the tile dimensions defined
      * by the Voodoo's row stride registers.
      *
-     * x86-64 ref: lines 832-852
      * x_tiled = (x & 63) + ((x >> 6) << 11)
      * Tile is 64 pixels wide. x_tiled = (x & 63) + (x >> 6) * 2048.
      * The tile row stride of 2048 half-words comes from 64 columns x 32 rows
@@ -1996,8 +1948,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *
      * "Depth bias" (added after depth computation) prevents Z-fighting
      * when rendering coplanar geometry (e.g., a decal on a wall).
-     *
-     * x86-64 ref: lines 858-932 (W-depth), 933-960 (Z-depth + bias)
      *
      * W is a 48-bit fixed-point value stored in state->w (int64_t).
      * High 16 bits (w+4) are tested first; if nonzero, depth is computed
@@ -2092,7 +2042,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * Z-buffer depth (when not using W-buffer)
      * ================================================================
      *
-     * x86-64 ref: lines 933-952
      * depth = state->z >> 12, clamped to [0, 0xFFFF]
      * ================================================================ */
     if (!(params->fbzMode & FBZ_W_BUFFER)) {
@@ -2117,8 +2066,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     /* ================================================================
      * Depth bias
      * ================================================================
-     *
-     * x86-64 ref: lines 954-960
      *
      * Interpreter: new_depth = CLAMP16(new_depth + (int16_t) params->zaColor)
      * The x86-64 JIT (and our original code) just masked to 16 bits,
@@ -2160,8 +2107,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * If the test fails, the pixel is skipped (no color, depth, or alpha
      * buffer writes). The skip is implemented as a forward branch that
      * jumps past all rendering stages to the per-pixel increment section.
-     *
-     * x86-64 ref: lines 966-1023
      *
      * If depth enabled and depthop is not ALWAYS or NEVER:
      *   Load old depth from aux_mem[x or x_tiled]
@@ -2235,8 +2180,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * Phase 3: Texture Fetch + TMU Combine
      * ================================================================
      *
-     * x86-64 ref: lines 1025-1688
-     *
      * After this section:
      *   v0 = final texture color (packed BGRA in low 32 bits, or
      *        unpacked 4x16 in v0.4H depending on path)
@@ -2277,8 +2220,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             /* ============================================================
              * Dual-TMU mode: fetch TMU1 first, then TMU0, combine
              * ============================================================
-             *
-             * x86-64 ref: lines 1059-1688
              *
              * TMU1 result -> v3 (unpacked to 4x16)
              * TMU0 result -> v0 (unpacked to 4x16)
@@ -2385,8 +2326,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                  * toward negative infinity). Negating after the shift
                  * loses the remainder and produces a +1 error.
                  *
-                 * The x86-64 JIT negates after the shift, which can produce a +1 error.
-                 *
                  * v1 = 0 (from MOVI above), v3 = clocal, v0 = factor
                  */
                 addlong(ARM64_SUB_V4H(16, 1, 3));        /* v16.4H = 0 - clocal (negate first) */
@@ -2458,9 +2397,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                     addlong(ARM64_LDR_W_REG_LSL2(10, 23, 6));  /* x23 = i_00_ff_w */
                     addlong(ARM64_EOR_REG(4, 4, 10));
                 } else if (!tca_reverse_blend_1) {
-                    /* NOTE: x86-64 line ~1303 incorrectly uses tc_reverse_blend_1 (the RGB flag)
-                     * in this TCA (alpha) path. The correct flag is tca_reverse_blend_1, which
-                     * is what we use here, matching the interpreter. */
                     addlong(ARM64_EOR_MASK(4, 4, 8)); /* XOR with 0xFF */
                 }
 
@@ -2705,10 +2641,8 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
          * If trexInit1 bit 18 is set, override texture output:
          *   tex_r = tex_g = 0, tex_b = tmuConfig
          *
-         * This is handled by the interpreter at vid_voodoo_render.c:1062-1065.
-         * On x86-64 this is done by testing the cached trexInit1 flag.
-         * We embed this as a compile-time check since trexInit1 is part of
-         * the cache key.
+         * The bit is tested here and not in the emitted code, trexInit1 is part
+         * of the cache key.
          * ============================================================ */
         if (voodoo->trexInit1[0] & (1 << 18)) {
             /* Override: load tmuConfig as blue, zero red/green, keep alpha in tex_a */
@@ -2746,8 +2680,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * against a key color range. If it matches, the pixel is discarded.
      * This is how the Voodoo implements color-key transparency (e.g.,
      * "bright pink = transparent" in sprite-based games).
-     *
-     * x86-64 ref: lines 1689-2228
      *
      * At this point:
      *   v0 = texture color (packed BGRA in low 32 bits via FMOV from w4)
@@ -2790,7 +2722,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * Chroma key test
      * ----------------------------------------------------------------
      *
-     * x86-64 ref: lines 1696-1746
      * Compare selected RGB source against params->chromaKey.
      * Skip pixel if match (low 24 bits equal).
      * ---------------------------------------------------------------- */
@@ -2851,8 +2782,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     /* ----------------------------------------------------------------
      * Alpha select (a_other) and alpha mask test
      * ----------------------------------------------------------------
-     *
-     * x86-64 ref: lines 1757-1804
      *
      * a_other -> w14 (EBX in x86)
      * Only needed if alpha test or alpha blend is enabled.
@@ -2944,7 +2873,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * Color local select (clocal -> v1 packed BGRA, then unpack)
      * ----------------------------------------------------------------
      *
-     * x86-64 ref: lines 1881-1949
      * XMM1 = clocal (unpacked to 4x16)
      *
      * Only needed if cc_sub_clocal, cc_mselect==CLOCAL, or cc_add==1
@@ -2986,8 +2914,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     /* ----------------------------------------------------------------
      * Color other select (cother -> v0, then unpack)
      * ----------------------------------------------------------------
-     *
-     * x86-64 ref: lines 1950-2016
      * ---------------------------------------------------------------- */
     if (!cc_zero_other) {
         if (_rgb_sel == CC_LOCALSELECT_ITER_RGB) {
@@ -3021,8 +2947,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     /* ----------------------------------------------------------------
      * Alpha combine: mselect, reverse_blend, multiply, add, clamp
      * ----------------------------------------------------------------
-     *
-     * x86-64 ref: lines 2018-2104
      *
      * At this point w12 = (cca_zero_other ? 0 : a_other) - (cca_sub_clocal ? a_local : 0)
      * w14 = a_other, w15 = a_local
@@ -3085,8 +3009,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     /* ----------------------------------------------------------------
      * Color combine: cc_mselect, reverse_blend, multiply
      * ----------------------------------------------------------------
-     *
-     * x86-64 ref: lines 2106-2208
      *
      * v0 = (cother - clocal) or zero'd out based on cc_zero_other/cc_sub_clocal
      * v1 = clocal (if needed)
@@ -3184,8 +3106,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *   v0 = final combined color (packed BGRA in low 32 bits)
      *   w12 = final combined alpha (if alphaMode enabled)
      *
-     * Save to v13 (callee-saved) for fog stage, same as x86-64
-     * saving to XMM15.
+     * Save to v13 (callee-saved) for fog stage.
      * ================================================================ */
     addlong(ARM64_MOV_V(13, 0));
 
@@ -3210,14 +3131,12 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *   final_color = pixel_color + (fog_color - pixel_color) * fog_weight
      * This is done per-channel (R, G, B) using NEON vector math.
      *
-     * x86-64 ref: lines 2236-2417
-     *
      * At this point:
      *   v0  = final combined color (packed BGRA bytes in low 32 bits)
      *   v13 = color-before-fog copy (for ACOLORBEFOREFOG dest blend)
      *   w12 = final combined alpha (EDX in x86-64)
      *
-     * Fog modifies v0. The XMM15/v13 copy preserves pre-fog color.
+     * Fog modifies v0. The copy in v13 preserves pre-fog color.
      *
      * After fog:
      *   v0 = fogged color (packed BGRA bytes)
@@ -3360,8 +3279,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * If the test fails, the pixel is skipped (no framebuffer or depth
      * buffer writes).
      *
-     * x86-64 ref: lines 2419-2467
-     *
      * Compare alpha (w12 = EDX) against alphaMode byte 3 (alpha ref).
      * Skip pixel if test fails (branch to skip position).
      * ================================================================== */
@@ -3434,8 +3351,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *   result = (product + 1 + (product >> 8)) >> 8
      * matches the Voodoo hardware's fixed-point 8-bit multiply rounding.
      * This appears many times in the src_afunc/dest_afunc switch cases.
-     *
-     * x86-64 ref: lines 2469-3058
      *
      * Register plan:
      *   w12 = src alpha (EDX in x86-64), doubled for table index
@@ -3670,7 +3585,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
 
         /* Alpha blend for alpha channel:
          * dest_aafunc and src_aafunc compute the final alpha.
-         * x86-64 ref: lines 3034-3057
          * w4 = 0, accumulate dest_aa and src_aa contributions. */
         addlong(ARM64_MOV_ZERO(4));  /* w4 = 0 (accumulator for blended alpha) */
 
@@ -3678,7 +3592,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             /* dest_aafunc == AFUNC_AONE (4): factor is 1.0, so the full
              * destination alpha passes through to the blended output alpha.
              * w5 holds dst_alpha * 2 (doubled for table indexing), so
-             * (w5 << 7) >> 8 = dst_alpha exactly. Matches x86-64 lines 3037-3042. */
+             * (w5 << 7) >> 8 = dst_alpha exactly. */
             addlong(ARM64_LSL_IMM(6, 5, 7));   /* w6 = (dst_alpha*2) << 7; >>8 later gives correct alpha */
             addlong(ARM64_ADD_REG(4, 4, 6));
         }
@@ -3705,8 +3619,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     /* ================================================================
      * Phase 6: Depth write (alpha-buffer path)
      * ================================================================
-     *
-     * x86-64 ref: lines 3060-3075
      *
      * NOTE: Depth write is split into two separate sections:
      *   1. Here: when FBZ_ALPHA_ENABLE is set, the alpha buffer (aux_mem)
@@ -3753,8 +3665,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *
      * When dithering is disabled, the code simply shifts and masks:
      *   R5 = R8 >> 3, G6 = G8 >> 2, B5 = B8 >> 3
-     *
-     * x86-64 ref: lines 3077-3221
      * ================================================================== */
 
     /* Load x coordinate for framebuffer write */
@@ -3906,8 +3816,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * Phase 6: Depth write (non-alpha-buffer path)
      * ================================================================
      *
-     * x86-64 ref: lines 3224-3243
-     *
      * Write new_depth to aux buffer when depth write mask and depth
      * test are enabled but alpha-buffer is NOT enabled.
      * ================================================================ */
@@ -3932,7 +3840,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * here -- after all framebuffer and depth writes, so no pixel data is
      * committed, but the per-pixel interpolant increments below still run
      * to keep the rasterizer state consistent with the next X position.
-     * The ordering matches x86-64 lines 3245-3254.
      * ================================================================ */
     if (z_skip_pos)
         PATCH_FORWARD_BCOND(z_skip_pos);
@@ -3970,8 +3877,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *
      * After incrementing, X is advanced by +1 (or -1 for right-to-left spans)
      * and the loop branches back to the top if pixels remain.
-     *
-     * x86-64 ref: lines 3256-3445
      * ================================================================== */
 
     /* All of them, and the counters, are vectors in the order of
@@ -3989,8 +3894,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     /* ================================================================
      * X coordinate increment and loop back
      * ================================================================
-     *
-     * x86-64 ref: lines 3448-3469
      * ================================================================ */
 
     /* CMP w28, w27 -- the last pixel is STATE_x2; the ADD/SUB leaves the flags */
