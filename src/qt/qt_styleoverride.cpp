@@ -58,13 +58,12 @@ StyleOverride::polish(QWidget *widget)
                 widget->setFixedSize(QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX));
                 widget->layout()->setSizeConstraint(QLayout::SetFixedSize);
             }
-            if (!qobject_cast<QMainWindow *>(widget)) {
-                widget->setWindowFlag(Qt::MSWindowsFixedSizeDialogHint, true);
-            }
-
             if (qobject_cast<QMainWindow *>(widget)) {
                 widget->setWindowFlag(Qt::MSWindowsFixedSizeDialogHint, vid_resize != 1);
                 widget->setWindowFlag(Qt::WindowMaximizeButtonHint, vid_resize == 1);
+            } else if (!widget->isVisible()) {
+                /* Changing window flags during a theme refresh hides a visible dialog. */
+                widget->setWindowFlag(Qt::MSWindowsFixedSizeDialogHint, true);
             }
         }
         widget->setWindowFlag(Qt::WindowContextHelpButtonHint, false);
