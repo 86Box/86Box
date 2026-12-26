@@ -146,8 +146,6 @@ cardIcon(const CardBinding *binding)
 {
     if (!binding)
         return QStringLiteral("isa_memory");
-    if (binding->kind == CardKind::Capture)
-        return QStringLiteral(":/menuicons/qt/icons/take_screenshot.ico");
     return QString::fromLatin1(cardStyle(binding->kind).icon);
 }
 
