@@ -3473,6 +3473,7 @@ const machine_t machines[] = {
         .kbd_device               = NULL,
         .fdc_device               = NULL,
         .vid_device               = &ogc_m24_device,
+        .mouse_device             = &m24_kbd_device,
         .snd_device               = NULL,
         .net_device               = NULL,
         .aliases                  = { "Olivetti M21", "Olivetti M24SP", "AT&T PC 6300", "" }
@@ -3499,7 +3500,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC,
-        .flags     = MACHINE_KEYBOARD | MACHINE_MFM,
+        .flags     = MACHINE_KEYBOARD | MACHINE_MOUSE | MACHINE_MFM,
         .ram       = {
             .min  = 128,
             .max  = 640,
@@ -3521,6 +3522,7 @@ const machine_t machines[] = {
         .kbd_device               = NULL,
         .fdc_device               = NULL,
         .vid_device               = NULL,
+        .mouse_device             = &m24_kbd_device,
         .snd_device               = NULL,
         .net_device               = NULL,
         .aliases                  = { "AT&T PC 6300 WGS", "" }
@@ -19344,7 +19346,7 @@ const machine_t machines[] = {
         .kbc_p1                   = 0x00000cf0,
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
-        .device                   = NULL,
+        .device                   = &acerv35n_device,
         .kbd_device               = NULL,
         .fdc_device               = NULL,
         .vid_device               = NULL,
@@ -29543,6 +29545,15 @@ machine_get_vid_device(int m)
 
     if (machines[m].vid_device)
         return (machines[m].vid_device);
+
+    return (NULL);
+}
+
+const device_t *
+machine_get_mouse_device(int m)
+{
+    if (machines[m].mouse_device)
+        return (machines[m].mouse_device);
 
     return (NULL);
 }

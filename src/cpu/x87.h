@@ -457,7 +457,7 @@ FPU_exception(uint32_t fetchdat, uint16_t exceptions, int store)
             return 1;                          \
         } else if (!fpu_ignne) {               \
             cpu_state.pc = cpu_state.oldpc;    \
-            x87_ferr_assert();                 \
+            x87_ferr_wait();                   \
             x87_op |= X87_OP_NOT_EXECUTED;     \
             return 1;                          \
         }                                      \
@@ -479,6 +479,7 @@ int x87_legacy_pending(void);
 int x87_legacy_pending_entry(void);
 
 void x87_ferr_assert(void);
+void x87_ferr_wait(void);
 void x87_ferr_raised(int was_es, uint16_t unmasked, uint16_t op);
 void x87_ferr_nowait(uint16_t op);
 void x87_ferr_clear(void);

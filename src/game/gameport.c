@@ -179,7 +179,9 @@ static const struct {
     { &joystick_logitech_wingman_gamepad_extreme_usb    },
     { &joystick_logitech_wingman_gamepad_usb            },
     { &joystick_gravis_gamepad_pro                      },
+#if 0
     { &joystick_gravis_gamepad_pro_rudder               },
+#endif
     { &joystick_gravis_blackhawk_digital                },
 #if 0
     { &joystick_gravis_xterminator_digital              },
@@ -480,7 +482,9 @@ joystick_get_pov_name(int js, int id)
 const device_t *
 joystick_get_usb_device(int js)
 {
-    return joysticks[js].joystick->usb_device[0];
+    if ((js >= 0) && (js < (int) (sizeof(joysticks) / sizeof(joysticks[0]))))
+        return joysticks[js].joystick->usb_device[0];
+    return NULL;
 }
 
 static void

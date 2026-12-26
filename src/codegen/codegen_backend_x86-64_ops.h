@@ -18,6 +18,7 @@ void host_x86_AND32_REG_IMM(codeblock_t *block, int dst_reg, uint32_t imm_data);
 void host_x86_AND8_REG_REG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_AND16_REG_REG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_AND32_REG_REG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_AND64_REG_REG(codeblock_t *block, int dst_reg, int src_reg);
 
 void host_x86_CALL(codeblock_t *block, void *p);
 

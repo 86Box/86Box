@@ -665,7 +665,6 @@ sb_dsp_reset(sb_dsp_t *dsp)
     sb_dsp_set_default_rate(dsp);
 
     dsp->record_pos_read      = 0;
-    dsp->record_pos_write     = SB_DSP_REC_SAFEFTY_MARGIN;
     dsp->record_pos_write_mic = SB_DSP_REC_SAFEFTY_MARGIN;
     dsp->record_phase_mic     = 0;
     dsp->record_denom_mic     = 0;

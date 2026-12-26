@@ -199,16 +199,20 @@ test_image_backend_files(void)
     video_input_ffmpeg[0] = '\0';
 
     /* Validation checks */
+    const QByteArray missingUtf8 = missingPath.toUtf8();
+    const QByteArray corruptUtf8 = corruptPath.toUtf8();
+    const QByteArray pngUtf8     = pngPath.toUtf8();
+
     char err[256] = {};
-    video_input_config_t badMissing = { VIDEO_INPUT_IMAGE, VIDEO_INPUT_NTSC, missingPath.toUtf8().constData(), "", "", "" };
+    video_input_config_t badMissing = { VIDEO_INPUT_IMAGE, VIDEO_INPUT_NTSC, missingUtf8.constData(), "", "", "" };
     assert(!video_input_validate_config(&badMissing, err, sizeof(err)));
     assert(err[0] != '\0');
 
-    video_input_config_t badCorrupt = { VIDEO_INPUT_IMAGE, VIDEO_INPUT_NTSC, corruptPath.toUtf8().constData(), "", "", "" };
+    video_input_config_t badCorrupt = { VIDEO_INPUT_IMAGE, VIDEO_INPUT_NTSC, corruptUtf8.constData(), "", "", "" };
     assert(!video_input_validate_config(&badCorrupt, err, sizeof(err)));
     assert(err[0] != '\0');
 
-    video_input_config_t okPng = { VIDEO_INPUT_IMAGE, VIDEO_INPUT_NTSC, pngPath.toUtf8().constData(), "", "", "" };
+    video_input_config_t okPng = { VIDEO_INPUT_IMAGE, VIDEO_INPUT_NTSC, pngUtf8.constData(), "", "", "" };
     assert(video_input_validate_config(&okPng, err, sizeof(err)));
 
     /* Open PNG still */

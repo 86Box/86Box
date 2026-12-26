@@ -846,8 +846,20 @@ msgstr "Kanál DMA pro režim ECP integrovaného portu LPT:"
 msgid "Floppy disk controller:"
 msgstr "Řadič disketové jednotky:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "Řadič jednotky CD-ROM:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Rozhraní Mitsumi"
@@ -958,6 +970,15 @@ msgstr ""
 msgid "Onboard %1"
 msgstr ""
 
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
+
 msgid "Onboard controller"
 msgstr ""
 
@@ -990,6 +1011,21 @@ msgstr "Hlavy:"
 
 msgid "Cylinders:"
 msgstr "Cylindry:"
+
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
 
 msgid "Size (MB):"
 msgstr "Velikost (MB):"
@@ -1060,11 +1096,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Magnetooptické jednotky"
 
+msgid "MO:"
+msgstr "Magnetooptické jednotky:"
+
 msgid "MD DATA drives"
 msgstr ""
 
-msgid "MO:"
-msgstr "Magnetooptické jednotky:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Jednotky vyměnitelných disků"
@@ -1269,6 +1308,18 @@ msgstr "Sériové porty"
 msgid "Serial ports:"
 msgstr "Sériové porty:"
 
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
+
 msgid "COM1:"
 msgstr "COM1:"
 
@@ -1350,8 +1401,8 @@ msgstr ""
 msgid "Could not use %1 as a CompactFlash image."
 msgstr ""
 
-msgid "PCMCIA"
-msgstr ""
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr ""
@@ -1527,6 +1578,9 @@ msgstr "Žádné"
 
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS: %2, %3, %4)"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
 
 msgid "Floppy %1 (%2): %3"
 msgstr "Disketová jednotka %1 (%2): %3"
@@ -2703,6 +2757,9 @@ msgstr ""
 msgid "Device"
 msgstr "Zařízení"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "%1 (osa X)"
 
@@ -3567,6 +3624,9 @@ msgstr "Použít nastavení EEPROM"
 msgid "RTC IRQ"
 msgstr "Přerušení pro hodiny reálného času"
 
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
 msgid "RTC Port Address"
 msgstr "Adresa portu hodin reálného času"
 
@@ -3769,6 +3829,15 @@ msgid "260H (default)"
 msgstr ""
 
 msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr ""
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
 msgstr ""
 
 msgid "Extended memory start (KB)"
@@ -4785,7 +4854,7 @@ msgstr "Pravý kanál"
 msgid "Allow Flash BIOS Updates"
 msgstr "Povolit aktualizace Flash BIOS"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Paralelní port"
 
 msgid "Paper Size"
@@ -5522,6 +5591,12 @@ msgstr ""
 msgid "Handshake Modem Standard"
 msgstr ""
 
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
+
 msgid "Automatic (from DTE speed)"
 msgstr ""
 
@@ -5615,7 +5690,10 @@ msgstr ""
 msgid "Card:"
 msgstr ""
 
-msgid "Hub:"
+msgid "Hub 1:"
+msgstr ""
+
+msgid "Hub 2:"
 msgstr ""
 
 msgid "Mass storage:"
@@ -5637,6 +5715,9 @@ msgid "4-port USB 1.1 hub"
 msgstr ""
 
 msgid "USB Mass Storage"
+msgstr ""
+
+msgid "USB Hub"
 msgstr ""
 
 msgid "Mount folder as a temporary floppy"
@@ -6626,6 +6707,9 @@ msgstr ""
 msgid "Video capture"
 msgstr ""
 
+msgid "Video capture:"
+msgstr ""
+
 msgid "Direct V-Port input"
 msgstr ""
 
@@ -6984,9 +7068,6 @@ msgid "No drives"
 msgstr ""
 
 msgid "No free channels"
-msgstr ""
-
-msgid "Parallel port"
 msgstr ""
 
 msgid "Mitsumi interface (hosted)"

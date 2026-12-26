@@ -508,11 +508,20 @@ typedef struct uop_t {
     ir_host_reg_t dest_reg_a_real;
     ir_host_reg_t src_reg_a_real, src_reg_b_real, src_reg_c_real;
     int           is_a16;
+    /*On a limit test: the parts of it that may move to the slow path of its
+      access. On an access: the parts it makes there (LATE_LIMIT_*,
+      codegen_late_limits_pass)*/
+    int           late_limits;
     int           jump_dest_uop;
     int           jump_list_next;
     void         *jump_dest;
     uint32_t      pc;
 } uop_t;
+
+/*The low limit of a wide0 segment*/
+#define LATE_LIMIT_LOW 1
+/*A push or pop whose end passes 4 GB on a stack with base 0*/
+#define LATE_LIMIT_TOP 2
 
 #define UOP_NR_MAX 4096
 
@@ -615,7 +624,8 @@ uop_alloc(ir_data_t *ir, uint32_t uop_type)
     if (uop_type & UOP_TYPE_JUMP)
         ir->jump_uops[ir->nr_jump_uops++] = ir->wr_pos - 1;
 
-    uop->is_a16     = 0;
+    uop->is_a16      = 0;
+    uop->late_limits = 0;
     if (uop_type_can_fault(uop_type)) {
         uop->imm_data2 = codegen_exit_cycles(EXIT_FAULT_HELD);
         codegen_record_exit(ir->wr_pos - 1, EXIT_FAULT_HELD);
@@ -650,7 +660,8 @@ uop_alloc_unroll(ir_data_t *ir, uint32_t uop_type)
     if (uop_type & UOP_TYPE_JUMP)
         ir->jump_uops[ir->nr_jump_uops++] = ir->wr_pos - 1;
 
-    uop->is_a16     = 0;
+    uop->is_a16      = 0;
+    uop->late_limits = 0;
 
     uop->dest_reg_a = invalid_ir_reg;
     uop->src_reg_a  = invalid_ir_reg;

@@ -18,7 +18,6 @@ class SettingsOtherPeripherals;
 class QProcess;
 class VFIODeviceModel;
 #endif
-class SettingsPcmcia;
 
 class SettingsOtherPeripherals : public QWidget {
     Q_OBJECT
@@ -28,13 +27,9 @@ public:
     ~SettingsOtherPeripherals();
 
     int  changed();
-    int  pcmciaCard(int s) const; /* the PC Card chosen for socket s now */
 
     void restore();
     void save(int soft);
-
-signals:
-    void usbBusChanged(int machineId); /* from the PCMCIA tab */
 
 public slots:
     void onCurrentMachineChanged(int machineId);
@@ -73,7 +68,6 @@ private slots:
 private:
     Ui::SettingsOtherPeripherals *ui;
     int                           machineId { -1 };
-    SettingsPcmcia               *pcmcia; /* the PCMCIA tab */
 
     int                           memexp_cfg_changed[4]      = { 0, 0, 0, 0 };
     int                           isarom_cfg_changed[4]      = { 0, 0, 0, 0 };

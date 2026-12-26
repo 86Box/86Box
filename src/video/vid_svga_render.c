@@ -91,7 +91,7 @@ svga_render_overscan_left(svga_t *svga)
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
         return;
 
-    if (svga->scrblank || (svga->hdisp <= 0))
+    if (SVGA_SCREEN_OFF(svga) || (svga->hdisp <= 0))
         return;
 
     uint32_t *line_ptr = svga->monitor->target_buffer->line[svga->displine + svga->y_add];
@@ -110,7 +110,7 @@ svga_render_overscan_right(svga_t *svga)
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
         return;
 
-    if (svga->scrblank || (svga->hdisp <= 0))
+    if (SVGA_SCREEN_OFF(svga) || (svga->hdisp <= 0))
         return;
 
     uint32_t *line_ptr = svga->monitor->target_buffer->line[svga->displine + svga->y_add];
@@ -852,7 +852,8 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
     const bool ibm_nibbles = svga->ibm_vga && combine8bits && highres &&
                              (svga->gdcreg[5] & 0x40) && !(svga->attrregs[0x10] & 0x40);
 
-    const int      dwshift   = highres ? 0 : 1;
+    const int      dwshift   = (highres ? 0 : 1) +
+                               ((combine8bits && !highres && svga->lowres && (svga->dots_per_clock == 16)) ? 1 : 0);
     const int      dotwidth  = 1 << dwshift;
     const int      charwidth = dotwidth * ((combine8bits && !svga->packed_4bpp && !ibm_nibbles) ? 4 : 8);
     const uint32_t planemask = 0x11111111 * (uint32_t) (svga->plane_mask);
@@ -907,7 +908,7 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
     /* Packed 8bpp: the nibble shifter puts the bytes of display memory back
        together, so look them up directly. */
     if (combine8bits && shift4bit && !ibm_nibbles && !svga->ati_4color && !svga->packed_4bpp && !svga->half_pixel &&
-        (loadevery == 1) && (incevery == 1) &&
+        (dwshift <= 1) && (loadevery == 1) && (incevery == 1) &&
         (!svga->force_old_addr || ((incbypow2 == 0) && ((svga->crtc[0x17] & 3) == 3)))) {
         const packed8_mask_t mask         = { planemask & ~blinkmask, ~planemask, blinkmask & blinkval, blinkmask };
         const bool           masked       = (planemask != 0xffffffff) || attrblink;
@@ -1102,6 +1103,12 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
                 if (svga->packed_4bpp) {
                     uint32_t  p0;
                     uint32_t  p1;
+                    if (svga->packed_4bpp == 2) {
+                        const uint32_t left = c1;
+
+                        c1 = c0;
+                        c0 = left;
+                    }
                     if (svga->half_pixel) {
                         col                 &= 0xf0;
                         col                 |= (c0 >> 4) & 0xff;
