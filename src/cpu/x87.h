@@ -203,6 +203,14 @@ void codegen_set_rounding_mode(int mode);
 #    define FPU_CW_Reserved_Bits (0xe0c0) /* reserved bits */
 #endif
 
+/* The 8087 flags a masked underflow even when the denormal is exact. Its
+   handlers also run the 80187, which does not. */
+#ifdef FPU_8087
+#    define FPU_UNDERFLOW_WHEN_EXACT (fpu_type != FPU_80187)
+#else
+#    define FPU_UNDERFLOW_WHEN_EXACT 0
+#endif
+
 #define FPU_CW_Inf		(0x1000)  /* infinity control, legacy */
 
 #define FPU_CW_RC		(0x0C00)  /* rounding control */
@@ -260,6 +268,7 @@ i387cw_to_sf_status(uint16_t control_word)
     status.softfloat_exceptionFlags          = 0;
     status.softfloat_roundingMode            = (control_word & FPU_CW_RC) >> 10;
     status.softfloat_flush_underflow_to_zero = 0;
+    status.softfloat_underflow_when_exact    = FPU_UNDERFLOW_WHEN_EXACT;
     status.softfloat_suppressException       = 0;
     status.softfloat_exceptionMasks          = control_word & FPU_CW_Exceptions_Mask;
     status.softfloat_denormals_are_zeros     = 0;
