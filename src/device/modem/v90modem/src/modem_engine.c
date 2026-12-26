@@ -4076,6 +4076,10 @@ static pthread_mutex_t g_cfg_mtx = PTHREAD_MUTEX_INITIALIZER;
 static char g_cfg_mode[16] = "v90";
 static bool g_cfg_automode = true;
 static char g_default_mode[16] = "v90";
+#define ME_X2_MARKER_WAIT_MS 3000 /* me_x2_fall_back_locked() */
+#define ME_X2_V34_MAX_RETRAINS 4
+static unsigned g_x2_v34_retrains; /* of an x2 call that fell back to V.34 */
+static bool me_x2_fall_back_again_locked(void);
 static x2_session_t g_x2;
 static x2_session_stage_t g_x2_last_stage;
 static bool g_x2_receiver_started;
@@ -15862,6 +15866,7 @@ static void me_x2_start_locked(void)
     g_x2_client_pad=0;g_x2_client_retraining=false;
     g_x2_server_retrains_seen=g_x2_loss_retrains=0;g_x2_server_data_tx_sample=0;
     g_x2_loss_retrain_started=false;
+    g_x2_v34_retrains=0;
     g_x2_client_last_up=X2C_UP_DATA;g_x2_client_last_dn=X2C_DN_FAILED;
     g_x2_data_stack_started=false;
     g_x2_squelch=false;g_x2_squelched_bits=0;g_x2_good_bits=0;
@@ -15896,6 +15901,55 @@ static void me_x2_start_locked(void)
            (unsigned long long)g_rx_audio_samples);
     me_x2_progress_locked();
 }
+/* A caller without x2 cannot be told by its INFO0: the V.34 Courier 6.5.4
+ * sends 21ff, as an x2 one does with S58 bit 4 set. Both go through the tone
+ * exchange and the probe. But only x2 then sends the marker, 0.14 s later on
+ * a line without delay, and V.34 waits for a probe that x2 does not have.
+ * So if there is no marker, retrain as V.34 (11.5.1.1), which is what
+ * the JM agreed on. 6.5.4 takes a retrain from 1.6 to at least 6 s into the
+ * wait, and does not up to 1.4 s, when it is not yet looking for Tone A.
+ * An INFO0 with CME (bit 12) or the symmetric bit is no x2 client's, but it
+ * goes the same way: the caller may or may not have our INFO0 by then, and
+ * the tone exchange here deals with both. */
+static void me_x2_retrain_as_v34_locked(void)
+{
+    ++g_x2_v34_retrains;
+    start_v34_training();
+    if(g_mod==ME_MOD_V34 && g_v34) {
+        /* A retrain has no INFO0. */
+        v34_set_far_info0(g_v34,g_x2.peer_capabilities);
+        v34_start_retrain(g_v34);
+        v34_retrain_initiated(g_v34);
+    }
+}
+static bool me_x2_fall_back_locked(void)
+{
+    if(g_x2.client || g_x2.symmetric || g_x2.retrains || g_x2.marker_valid
+       || g_state!=ME_TRAINING || g_x2.stage!=X2_MARKER_WAIT
+       || g_x2.stage_samples<ME_X2_MARKER_WAIT_MS*8)
+        return false;
+    ME_LOG("[ME] x2: no marker from the caller in %d ms; falling back to V.34\n",ME_X2_MARKER_WAIT_MS);
+    trace_phase("X2 no marker: retraining as V34 (peer INFO0=%04x)",g_x2.peer_capabilities);
+    me_x2_retrain_as_v34_locked();
+    return true;
+}
+/* A caller that still waits for Tone A after its L2 takes the retrain's for
+ * that, sends INFO1c and, as no INFO1a comes, gets ready for a retrain. This
+ * end has then missed the INFO1c, so give it the retrain. The same if this
+ * end repeats INFO0, which a caller in a retrain does not listen for. */
+static bool me_x2_fall_back_again_locked(void)
+{
+    if(!g_enable_x2 || !g_x2_v34_retrains || g_x2_v34_retrains>=ME_X2_V34_MAX_RETRAINS
+       || g_state!=ME_TRAINING)
+        return false;
+    int stage=v34_get_tx_stage(g_v34);
+    if(stage!=V34_TX_STAGE_INFOMARKSA
+       && (stage!=V34_TX_STAGE_INFO0_RETRY || trace_now_ms()-g_phase_start_ms<ME_X2_MARKER_WAIT_MS))
+        return false;
+    trace_phase("X2 fallback: no %s, retraining as V34 again",stage==V34_TX_STAGE_INFOMARKSA ? "INFO1c" : "Tone B");
+    me_x2_retrain_as_v34_locked();
+    return true;
+}
 /* x2 server on a real line: our own downstream comes back (a Cisco FXS
  * port: 291.8 ms later, 28.9 dB down, one fixed filter to the noise floor)
  * under the Courier's MP, E and upstream data. With the -6 dBm constellation
@@ -15923,6 +15977,7 @@ static void me_x2_rx_locked(const int16_t *samples, int count)
         samples = cleaned;
     }
     x2_session_rx(&g_x2, samples, (size_t)count);
+    if(me_x2_fall_back_locked())return;
     if(g_x2.client) {
         /* Phase 2 only: after the marker the downstream is decoded from the
            codewords (me_rx_g711_impl) and nothing here receives V.34. */
@@ -20564,6 +20619,10 @@ skip_8k_codewords:
                 /* Clause 12 fax recovery uses 12.7/12.8 in the modem;
                  * the full-duplex loss watchdog must not launch 11.6 over it. */
                 if (g_mod == ME_MOD_V34 && g_v34 && v34_is_duplex(g_v34)) {
+                    if (me_x2_fall_back_again_locked()) {
+                        pthread_mutex_unlock(&g_state_mtx);
+                        return;
+                    }
                     if (v34_phase2_no_rate_pair(g_v34)
                         && restart_v34_phase2_locked(
                             "no compatible INFO1c/L2 symbol-rate pair; retrain per 11.5.2.1")) {

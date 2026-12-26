@@ -269,7 +269,7 @@ static void info_bit(x2_session_t *s,x2_info_hypothesis_t *h,unsigned bit)
     h->bits[h->count-1]=(uint8_t)bit;
     unsigned length=h->count++;
     uint32_t body;
-    if(!s->client && s->peer_info_valid && length==23 && !x2_info_decode(h->bits,7,&body)) {
+    if(!s->client && s->peer_info_valid && !s->peer_not_client && length==23 && !x2_info_decode(h->bits,7,&body)) {
         unsigned index,high;
         /* At startup we answer; in our retrain the marker comes the other
            way round (69, x2_session_client_retrain). */
@@ -290,7 +290,7 @@ static void info_bit(x2_session_t *s,x2_info_hypothesis_t *h,unsigned bit)
     } else if(s->client) {
         /* Clause 12.2 from the client side: the peer must be the server. */
         if(x2_info_role_select(s->info_body,body)!=X2_ROLE_CLIENT)return;
-    } else if(body&0x1800)return;
+    } else s->peer_not_client=(body&0x1800)!=0;
     unsigned repeated=s->peer_info_valid && s->stage==X2_TONE_A && !s->a_reversals;
     s->peer_capabilities=(uint16_t)body;s->peer_info_valid=1;++s->accepted_frames;
     /* Ie030002 95cb..95d4: ffd9 |= 4, the -6 dBm constellation, when both

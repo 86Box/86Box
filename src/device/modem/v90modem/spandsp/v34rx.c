@@ -5118,6 +5118,18 @@ static int process_rx_info0(v34_rx_state_t *s, uint8_t buf[])
 }
 /*- End of function --------------------------------------------------------*/
 
+SPAN_DECLARE(void) v34_set_far_info0(v34_state_t *s, uint32_t bits)
+{
+    uint8_t buf[4];
+
+    buf[0] = (uint8_t) bits;
+    buf[1] = (uint8_t) (bits >> 8);
+    buf[2] = (uint8_t) (bits >> 16);
+    buf[3] = 0;
+    process_rx_info0(&s->rx, buf);
+}
+/*- End of function --------------------------------------------------------*/
+
 static int process_rx_info1c(v34_rx_state_t *s, info1c_t *info1c, uint8_t buf[])
 {
     bitstream_state_t bs;

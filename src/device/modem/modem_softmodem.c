@@ -1329,8 +1329,8 @@ sm_start_v90_call(modem_softmodem_t *sm, bool originate)
 
     if (sm->courier) {
         /* It goes no faster than its port, and so does not use the PCM standards on a slow
-           one. Called with V.90 it still falls back to V.34, but not if this end is x2. And
-           v90modem cannot call it with x2. */
+           one. Called with V.90 it still falls back to V.34, but with x2 only after a wait.
+           And v90modem cannot call it with x2. */
         bool pcm = sm->courier >= 38400;
 
         if (sm->standard > MODEM_SOUND_STD_V34 && (originate ? (!pcm || sm->standard < MODEM_SOUND_STD_V90)

@@ -51,6 +51,7 @@ typedef struct {
     unsigned peer_info_valid, marker_valid, upstream_ready, s_bar_seen;
     unsigned rejected_frames, accepted_frames;
     uint16_t peer_capabilities;
+    uint8_t peer_not_client;    /* server: the INFO0 has CME or is symmetric, so it gets no x2 */
     /* V.34 11.2.1.2: receive Tone B, reverse A, receive B reversal,
        then reverse A 40 ms later and end it after 10 ms. */
     int16_t probe[160];
