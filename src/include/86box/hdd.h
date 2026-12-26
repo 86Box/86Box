@@ -116,9 +116,13 @@ enum {
     HDD_BUS_SCSI     = 9,
     HDD_BUS_USB      = 10,
     HDD_BUS_SASI     = 16, /* Shared storage UI IDs 12..15 belong to CD-ROM buses. */
-    HDD_BUS_MAX      = HDD_BUS_SASI + 1
+    HDD_BUS_VIRTIO   = 17, /* No shared UI ID left: a bus of its own. */
+    HDD_BUS_MAX      = HDD_BUS_VIRTIO + 1
 };
 #endif
+
+/* The disks a VirtIO block adapter carries, one PCI function each. */
+#define HDD_VIRTIO_UNITS 4
 
 /* The bridge of a hard disk on bus LPT. */
 enum {

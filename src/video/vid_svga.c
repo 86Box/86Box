@@ -2505,7 +2505,8 @@ svga_read_common(uint32_t addr, uint8_t linear, void *priv)
         if (svga->chain2_read)
             readplane = (readplane & 2) | (addr & 1);
         addr = svga_planar_address(svga, addr, svga->chain2_read, linear);
-        if (svga_ibm_128k(svga, linear) || (svga->chain2_read && svga->chain2_page_select))
+        if (svga_ibm_128k(svga, linear) ||
+            (svga->chain2_read && (svga->chain2_page_select || (svga->adv_flags & FLAG_CHAIN2_LATCH))))
             latch_addr = addr;
     }
 
@@ -2812,6 +2813,12 @@ svga_doblit(int wx, int wy, svga_t *svga)
     if (ys_temp < 32)
         ys_temp = 200;
 
+    if (svga->panel_blit && svga->panel_blit(svga, x_start, y_start, xs_temp, ys_temp)) {
+        if (svga->vertical_linedbl)
+            svga->y_add >>= 1;
+        return;
+    }
+
     if ((svga->crtc[0x17] & 0x80) && ((xs_temp != svga->monitor->mon_xsize) || (ys_temp != svga->monitor->mon_ysize) || video_force_resize_get_monitor(svga->monitor))) {
         /* Screen res has changed.. fix up, and let them know. */
         svga->monitor->mon_xsize = xs_temp;
@@ -3107,6 +3114,39 @@ svga_readb_linear(uint32_t addr, void *priv)
     return svga->vram[addr & svga->vram_mask];
 }
 
+/* On the NM2093 each part of a planar read within an aligned dword
+   selects one latch group. A single byte selects itself, multiple bytes
+   select the high byte of the last word touched. Process the high part
+   first so the low part supplies the latches for a subsequent VGA write.
+   The caller accounts for the timing of the entire access. */
+static uint32_t
+svga_nm_read_planar(svga_t *svga, uint32_t addr, unsigned int width)
+{
+    uint32_t value = 0;
+
+    while (width) {
+        const uint32_t last  = addr + width - 1;
+        const uint32_t first = (last & ~3u) > addr ? (last & ~3u) : addr;
+        const uint32_t lane  = first == last ? last : (last | 1u);
+
+        if (svga->readmode) {
+            /* Color compare is shared by all bytes in this part. */
+            const uint32_t compare = svga_read_common(lane, 0, svga);
+
+            for (uint32_t i = first; i <= last; i++)
+                value |= compare << ((i - addr) * 8);
+        } else {
+            for (uint32_t i = first; i <= last; i++)
+                value |= (uint32_t) svga_read_common(i, 0, svga) << ((i - addr) * 8);
+            if (lane != last)
+                (void) svga_read_common(lane, 0, svga);
+        }
+        width = first - addr;
+    }
+
+    return value;
+}
+
 uint16_t
 svga_readw_common(uint32_t addr, uint8_t linear, void *priv)
 {
@@ -3114,7 +3154,12 @@ svga_readw_common(uint32_t addr, uint8_t linear, void *priv)
 
     if (!svga->fast) {
         int      bus_cycles = cycles - svga_slow_charge(svga, video_timing_get(&svga->timing)->read_w, video_timing_get(&svga->timing)->read_b);
-        uint16_t ret        = svga_read_common(addr, linear, priv) | (svga_read_common(addr + 1, linear, priv) << 8);
+        uint16_t ret;
+
+        if ((svga->adv_flags & FLAG_NM_WIDE_READ) && !linear && !svga->chain4 && !svga->fb_only)
+            ret = svga_nm_read_planar(svga, addr, 2);
+        else
+            ret = svga_read_common(addr, linear, priv) | (svga_read_common(addr + 1, linear, priv) << 8);
         cycles              = bus_cycles;
         return ret;
     }
@@ -3166,7 +3211,12 @@ svga_readl_common(uint32_t addr, uint8_t linear, void *priv)
 
     if (!svga->fast) {
         int      bus_cycles = cycles - svga_slow_charge(svga, video_timing_get(&svga->timing)->read_l, video_timing_get(&svga->timing)->read_b);
-        uint32_t ret        = svga_read_common(addr, linear, priv) | (svga_read_common(addr + 1, linear, priv) << 8) | (svga_read_common(addr + 2, linear, priv) << 16) | (svga_read_common(addr + 3, linear, priv) << 24);
+        uint32_t ret;
+
+        if ((svga->adv_flags & FLAG_NM_WIDE_READ) && !linear && !svga->chain4 && !svga->fb_only)
+            ret = svga_nm_read_planar(svga, addr, 4);
+        else
+            ret = svga_read_common(addr, linear, priv) | (svga_read_common(addr + 1, linear, priv) << 8) | (svga_read_common(addr + 2, linear, priv) << 16) | (svga_read_common(addr + 3, linear, priv) << 24);
         cycles              = bus_cycles;
         return ret;
     }

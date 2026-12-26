@@ -1,4 +1,11 @@
 if(BUILD_TESTING)
+    add_executable(dstn_tests vid_dstn_test.c ../../src/video/vid_dstn.c)
+    target_include_directories(dstn_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/video)
+    if(NOT MSVC)
+        target_link_libraries(dstn_tests PRIVATE m)
+    endif()
+    add_test(NAME Video.DSTN COMMAND dstn_tests)
+
     add_subdirectory(pc98)
 
     add_executable(vid_upd7220_tests
@@ -30,6 +37,22 @@ if(BUILD_TESTING)
     add_test(NAME EC1834.COL COMMAND vid_ec1834_col_tests)
 
     if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+        add_executable(neomagic_panel_tests vid_neomagic_panel_test.c ../../src/video/vid_dstn.c)
+        add_executable(neomagic_timing_tests vid_neomagic_timing_test.c)
+        foreach(target neomagic_panel_tests neomagic_timing_tests)
+            target_include_directories(${target} PRIVATE
+                ${PROJECT_SOURCE_DIR}/src/include
+                ${PROJECT_SOURCE_DIR}/src/cpu
+                ${PROJECT_BINARY_DIR}/src/include
+            )
+            # Eliminate unrelated devices from the included NeoMagic implementation.
+            target_compile_options(${target} PRIVATE -O2 -flto -fwhole-program)
+            target_link_options(${target} PRIVATE -flto -fwhole-program)
+            target_link_libraries(${target} PRIVATE m)
+        endforeach()
+        add_test(NAME Video.NeoMagicTiming COMMAND neomagic_timing_tests)
+        add_test(NAME Video.NeoMagicPanel COMMAND neomagic_panel_tests)
+
         add_executable(ega_secondary_tests vid_ega_secondary_test.c)
         target_include_directories(ega_secondary_tests PRIVATE
             ${PROJECT_SOURCE_DIR}/src/include

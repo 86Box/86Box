@@ -3627,10 +3627,11 @@ handle_request(char *line)
         } else
             respond_error("usage: usb ports | usb plug <port> <path> | usb unplug <port>");
     } else if (!strcmp(argv[0], "pccard") && (argc >= 3)) {
-        /* pccard <a|b> eject | card <internal name> | cf <image path>: the PC Card status bar menu */
-        const int s = !strcasecmp(argv[1], "a") ? 0 : (!strcasecmp(argv[1], "b") ? 1 : -1);
-        if ((s < 0) || !pcmcia_slots_active())
-            respond_error("no PC Card slots, or the socket is not a or b");
+        /* pccard <a-d> eject | card <internal name> | cf <image path>: the PC Card status bar menu.
+           C and D exist only when a second controller (a docked 380D's PCI1131) owns them. */
+        const int s = (strlen(argv[1]) == 1) ? ((argv[1][0] | 0x20) - 'a') : -1;
+        if ((s < 0) || (s >= pcmcia_socket_count()) || !pcmcia_slots_active())
+            respond_error("no PC Card slots, or no such socket (a and b; c and d only when docked)");
         else if (!strcmp(argv[2], "eject") && (argc == 3)) {
             pcmcia_request_card(s, 0);
             respond_ok_time();
@@ -3638,6 +3639,8 @@ handle_request(char *line)
             const int type = pcmcia_card_get_from_internal_name(argv[3]);
             if (type <= 0)
                 respond_error("unknown card");
+            else if (!pcmcia_card_fits_socket(type, s))
+                respond_error("a CardBus card needs a CardBus socket (c or d, docked)");
             else {
                 pcmcia_request_card(s, type);
                 respond_ok_time();
@@ -3648,7 +3651,7 @@ handle_request(char *line)
             else
                 respond_error("cannot use the image");
         } else
-            respond_error("usage: pccard <a|b> eject | card <internal name> | cf <image path>");
+            respond_error("usage: pccard <a-d> eject | card <internal name> | cf <image path>");
     } else if (!strcmp(argv[0], "reset") && (argc == 2) && !strcmp(argv[1], "hard")) {
         pc_reset_hard();
         respond_ok_time();

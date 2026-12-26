@@ -49,7 +49,7 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
     : QWidget(parent)
 {
     auto *layout = new QVBoxLayout(this);
-    auto *tabs   = new QTabWidget;
+    tabs         = new QTabWidget;
     layout->addWidget(tabs);
     layout->setContentsMargins(0, 0, 0, 0);
 
@@ -85,7 +85,7 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
         Socket &k = sock[s];
 
-        k.tab       = new QWidget;
+        k.tab       = new QWidget(tabs);
         auto *tab   = new QVBoxLayout(k.tab);
         auto *row   = new QHBoxLayout;
         k.card      = new QComboBox;
@@ -96,23 +96,18 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
         row->addWidget(k.configure);
         tab->addLayout(row);
 
-        for (const auto &card : Models::Devices(pcmcia_card_get_device, pcmcia_card_get_internal_name, nullptr, 0)) {
-            /* A CompactFlash card is inserted with its image from the status bar. */
-            if (pcmcia_card_is_cf(card.id) && (card.id != pcmcia_card_type[s]))
-                continue;
-            k.card->addItem(card.name, card.id);
-        }
-        k.card->setCurrentIndex(k.card->findData(pcmcia_card_type[s]));
+        k.wanted = pcmcia_card_type[s]; /* listed by updateCards() */
 
         /* A network card links as an adapter of the Network settings does:
            the NET_CARD_MAX + socket entry of net_cards_conf. */
         k.net = new NetLinkOptions(NET_CARD_MAX + s, k.tab);
         tab->addWidget(k.net);
         tab->addStretch();
-        tabs->addTab(k.tab, QIcon(":/settings/qt/icons/pcmcia_socket.ico"), tr("Socket %1").arg(QChar('A' + s)));
+        k.tab->hide(); /* shown by updateState() if the socket exists */
 
         connect(k.card, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, s](int) {
             sock[s].cfgChanged = 0;
+            sock[s].wanted     = sock[s].card->currentData().toInt();
             updateSocket(s);
         });
         connect(k.configure, &QPushButton::clicked, this, [this, s]() {
@@ -192,9 +187,71 @@ SettingsPcmcia::updateState()
     controllerConfigure->setEnabled(controllerOn() && (controllerDevice() != nullptr) && device_has_config(controllerDevice()));
 
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
-        sock[s].tab->setEnabled(controllerOn());
+        Socket    &k     = sock[s];
+        const int  index = tabs->indexOf(k.tab);
+        /* A and B always show, greyed out with no controller; C and D only
+           with a dock behind the chosen one. */
+        const bool shown = (s < 2) || (s < socketCount());
+
+        if (shown && (index < 0))
+            tabs->addTab(k.tab, QIcon(":/settings/qt/icons/pcmcia_socket.ico"), tr("Socket %1").arg(QChar('A' + s)));
+        else if (!shown && (index >= 0)) {
+            tabs->removeTab(index);
+            k.tab->hide();
+        }
+        k.tab->setEnabled(controllerOn());
+        updateCards(s);
         updateSocket(s);
     }
+}
+
+int
+SettingsPcmcia::socketCount() const
+{
+    return (machineId >= 0) ? pcmcia_config_sockets(machineId, controller->currentData().toInt()) : 0;
+}
+
+/* The cards socket s can take with the chosen controller.  One that does not
+   fit shows as none, and comes back if a controller that takes it is chosen
+   again.  With no controller the list is left as it is. */
+void
+SettingsPcmcia::updateCards(int s)
+{
+    Socket &k = sock[s];
+
+    if ((s >= socketCount()) && k.card->count())
+        return;
+
+    const QSignalBlocker block(k.card);
+    const int            previous = k.card->count() ? k.card->currentData().toInt() : -1;
+
+    k.card->clear();
+    for (const auto &card : Models::Devices(pcmcia_card_get_device, pcmcia_card_get_internal_name, nullptr, 0)) {
+        /* A CompactFlash card is inserted with its image from the status bar. */
+        if (pcmcia_card_is_cf(card.id) && (card.id != pcmcia_card_type[s]))
+            continue;
+        if ((s < socketCount()) &&
+            !pcmcia_config_card_fits(card.id, s, machineId, controller->currentData().toInt()))
+            continue;
+        k.card->addItem(card.name, card.id);
+    }
+    k.card->setCurrentIndex(qMax(0, k.card->findData(k.wanted)));
+    if (k.card->currentData().toInt() != previous)
+        k.cfgChanged = 0;
+}
+
+/* What socket s is set to: a socket that is not there keeps what it had. */
+int
+SettingsPcmcia::cardToSave(int s) const
+{
+    return (s < socketCount()) ? sock[s].card->currentData().toInt() : sock[s].wanted;
+}
+
+/* A machine setting (a dock) may have changed what the machine has. */
+void
+SettingsPcmcia::refresh()
+{
+    updateState();
 }
 
 void
@@ -205,6 +262,31 @@ SettingsPcmcia::updateSocket(int s)
 
     k.configure->setEnabled(pcmcia_card_has_config(c));
     k.net->setVisible(pcmcia_card_is_network(c));
+    updateUsbBus();
+}
+
+/* A USB card in a socket the controller has, with the controller chosen:
+   the pages that list USB devices offer them from now on. */
+void
+SettingsPcmcia::updateUsbBus()
+{
+    int usb = 0;
+
+    for (int s = 0; s < socketCount(); s++)
+        usb |= pcmcia_card_is_usb(sock[s].card->currentData().toInt());
+    if (usb == pcmcia_usb_card_pending)
+        return;
+
+    pcmcia_usb_card_pending = usb;
+    if (machineId >= 0)
+        emit usbBusChanged(machineId);
+}
+
+/* The choice no longer applies once the dialog closes; the saved settings
+   decide again. */
+SettingsPcmcia::~SettingsPcmcia()
+{
+    pcmcia_usb_card_pending = -1;
 }
 
 /* The card in socket s is the same one but its settings (its own, or a
@@ -238,8 +320,8 @@ SettingsPcmcia::changed()
         return 0;
 
     bool changed = false;
-    for (int s = 0; s < PCMCIA_SOCKETS; s++)
-        changed |= (sock[s].card->currentData().toInt() != pcmcia_card_type[s]) || cardSettingsChanged(s);
+    for (int s = 0; s < socketCount(); s++)
+        changed |= (cardToSave(s) != pcmcia_card_type[s]) || cardSettingsChanged(s);
     if (!changed)
         return 0;
 
@@ -251,7 +333,7 @@ SettingsPcmcia::changed()
 int
 SettingsPcmcia::socketCard(int s) const
 {
-    return controllerOn() ? sock[s].card->currentData().toInt() : 0;
+    return (s < socketCount()) ? sock[s].card->currentData().toInt() : 0;
 }
 
 void
@@ -262,8 +344,8 @@ SettingsPcmcia::save(int soft)
     int  type[PCMCIA_SOCKETS];
     bool again[PCMCIA_SOCKETS];
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
-        type[s]  = sock[s].card->currentData().toInt();
-        again[s] = (type[s] == pcmcia_card_type[s]) && (type[s] > 0) && cardSettingsChanged(s);
+        type[s]  = cardToSave(s);
+        again[s] = (s < socketCount()) && (type[s] == pcmcia_card_type[s]) && (type[s] > 0) && cardSettingsChanged(s);
     }
 
     pcmcia_controller_type = controller->currentData().toInt();

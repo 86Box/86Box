@@ -23,19 +23,27 @@ extern "C" {
 class NetLinkOptions;
 class QComboBox;
 class QPushButton;
+class QTabWidget;
 
 class SettingsPcmcia : public QWidget {
     Q_OBJECT
 
 public:
     explicit SettingsPcmcia(QWidget *parent = nullptr);
+    ~SettingsPcmcia() override;
 
     int  changed();
     void save(int soft);
-    int  socketCard(int s) const;   /* the card chosen now; 0 with the controller off */
+    int  socketCard(int s) const;   /* the card chosen now; 0 in a socket that is not there */
+    void refresh();
 
 public slots:
     void onCurrentMachineChanged(int machineId);
+
+signals:
+    /* A USB card chosen for a socket, or no longer: the machine's USB bus
+       comes or goes, as with a PCI USB card on the Ports page. */
+    void usbBusChanged(int machineId);
 
 private:
     struct Socket {
@@ -44,9 +52,14 @@ private:
         QPushButton    *configure;
         NetLinkOptions *net;
         int             cfgChanged = 0;
+        int             wanted     = 0; /* the card last picked, even if it does not fit now */
     };
 
     void updateSocket(int s);
+    void updateCards(int s);
+    int  socketCount() const; /* with the chosen machine and controller */
+    int  cardToSave(int s) const;
+    void updateUsbBus();
     void updateState();
     bool cardSettingsChanged(int s) const;
 
@@ -55,6 +68,7 @@ private:
     void updateInternalItem(int m); /* list "Internal device" only where machine m has one */
 
     int          machineId { -1 }; /* -1 until the first onCurrentMachineChanged() */
+    QTabWidget  *tabs;
     QComboBox   *controller;
     QPushButton *controllerConfigure;
     int          controllerCfgChanged = 0;

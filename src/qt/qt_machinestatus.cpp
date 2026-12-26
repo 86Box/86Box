@@ -688,7 +688,7 @@ MachineStatus::updatePcCardIcon()
     if (!d->pccard || !pcCardMenu)
         return;
     bool any = false;
-    for (int s = 0; s < PCMCIA_SOCKETS; s++)
+    for (int s = 0; s < pcmcia_socket_count(); s++)
         any |= (pcmcia_card_type[s] > 0);
     d->pccard->setPixmap(any ? d->pixmaps.pccard.normal : d->pixmaps.pccard.disabled);
     d->pccard->setToolTip(pcCardMenu->toolTip());
@@ -732,7 +732,7 @@ MachineStatus::pcmciaHasSCSI()
 {
     if (pcmcia_controller_type == PCMCIA_CONTROLLER_NONE)
         return false;
-    for (int s = 0; s < PCMCIA_SOCKETS; s++) {
+    for (int s = 0; s < pcmcia_socket_count(); s++) {
         if (pcmcia_card_is_scsi(pcmcia_card_type[s]))
             return true;
     }
@@ -860,7 +860,7 @@ MachineStatus::iterateNIC(const std::function<void(int)> &cb)
         }
     }
     /* A PC network card: its socket's link, after the Network settings' four. */
-    for (int s = 0; s < PCMCIA_SOCKETS; s++) {
+    for (int s = 0; s < pcmcia_socket_count(); s++) {
         if ((pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) && pcmcia_card_is_network(pcmcia_card_type[s]))
             cb(NET_CARD_MAX + s);
     }

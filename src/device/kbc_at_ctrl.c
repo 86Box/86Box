@@ -2953,6 +2953,11 @@ kbc_at_reset(void *priv)
 {
     atkbc_t *dev = (atkbc_t *) priv;
 
+    /* The ThinkPad keyboard controller stays powered to detect Fn during
+       suspend. The resume BIOS leaves its PS/2 port enables in place. */
+    if (acpi_external_resume)
+        return;
+
     timer_disable(&dev->kbc_irq_timer);
     dev->do_irq        = 0;
     dev->status        = STAT_UNLOCKED;

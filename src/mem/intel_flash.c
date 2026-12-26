@@ -31,6 +31,7 @@
 #include <86box/plat.h>
 #include <86box/flash.h>
 
+#define FLAG_PAGED    32
 #define FLAG_X00     16
 #define FLAG_MICRON   8
 #define FLAG_WORD     4
@@ -92,6 +93,8 @@ typedef struct intel_flash_bios_t {
     mem_mapping_t mapping_h[16];
     uint8_t      *exec[2];
     uint8_t      *exec_h[16];
+    uint8_t       paged;
+    uint32_t      page; /* Paged: where in the chip the 128k window starts. */
 } intel_flash_bios_t;
 
 /* The AMI parts have A16 inverted, which the chip sees as an address in the other 64k. */
@@ -630,7 +633,18 @@ intel_flash_destroy(intel_flash_t *dev)
     free(dev);
 }
 
-/* The boot BIOS: the chip behind the BIOS chip select. */
+/* The boot BIOS: the chip behind the BIOS chip select. A paged chip is seen
+   only through one 128k window, and the board picks which 128k of the chip
+   it shows. */
+static uint32_t
+intel_flash_bios_addr(const intel_flash_bios_t *dev, uint32_t addr)
+{
+    if (dev->paged)
+        return dev->page | (addr & 0x0001ffff);
+
+    return addr;
+}
+
 static uint8_t
 intel_flash_bios_read(uint32_t addr, void *priv)
 {
@@ -639,7 +653,7 @@ intel_flash_bios_read(uint32_t addr, void *priv)
     if (!flash_bios_read_selected(addr))
         return 0xff;
 
-    return intel_flash_read(addr, dev->chip);
+    return intel_flash_read(intel_flash_bios_addr(dev, addr), dev->chip);
 }
 
 static uint16_t
@@ -650,7 +664,7 @@ intel_flash_bios_readw(uint32_t addr, void *priv)
     if (!flash_bios_read_selected(addr))
         return 0xffff;
 
-    return intel_flash_readw(addr, dev->chip);
+    return intel_flash_readw(intel_flash_bios_addr(dev, addr), dev->chip);
 }
 
 static uint32_t
@@ -661,7 +675,7 @@ intel_flash_bios_readl(uint32_t addr, void *priv)
     if (!flash_bios_read_selected(addr))
         return 0xffffffff;
 
-    return intel_flash_readl(addr, dev->chip);
+    return intel_flash_readl(intel_flash_bios_addr(dev, addr), dev->chip);
 }
 
 static void
@@ -672,7 +686,7 @@ intel_flash_bios_write(uint32_t addr, uint8_t val, void *priv)
     if (!flash_bios_write_selected(addr))
         return;
 
-    intel_flash_write(addr, val, dev->chip);
+    intel_flash_write(intel_flash_bios_addr(dev, addr), val, dev->chip);
 }
 
 static void
@@ -683,7 +697,7 @@ intel_flash_bios_writew(uint32_t addr, uint16_t val, void *priv)
     if (!flash_bios_write_selected(addr))
         return;
 
-    intel_flash_writew(addr, val, dev->chip);
+    intel_flash_writew(intel_flash_bios_addr(dev, addr), val, dev->chip);
 }
 
 static void
@@ -691,7 +705,7 @@ intel_flash_bios_writel(uint32_t addr, uint32_t val, void *priv)
 {
     const intel_flash_bios_t *dev = (intel_flash_bios_t *) priv;
 
-    intel_flash_writel(addr, val, dev->chip);
+    intel_flash_writel(intel_flash_bios_addr(dev, addr), val, dev->chip);
 }
 
 /* The chip select changed: keep an exec pointer only on a mapping the
@@ -735,6 +749,16 @@ intel_flash_add_mappings(intel_flash_bios_t *dev)
     uint32_t       fbase;
     uint32_t       sub = 0x20000;
 
+    if (dev->paged) {
+        for (uint8_t i = 0; i < 2; i++) {
+            dev->exec[i]   = dev->chip->array + dev->page + (i << 16);
+            dev->exec_h[i] = dev->exec[i];
+            intel_flash_bios_map(dev, &(dev->mapping[i]), dev->exec[i], 0x000e0000 + (i << 16));
+            intel_flash_bios_map(dev, &(dev->mapping_h[i]), dev->exec_h[i], 0xfffe0000 + (i << 16));
+        }
+        return;
+    }
+
     if (mask == 0x7ffff) {
         sub = 0x80000;
         max = 8;
@@ -766,6 +790,31 @@ intel_flash_add_mappings(intel_flash_bios_t *dev)
     }
 }
 
+/* Show the 128k of a paged chip that starts at offset, in both windows. */
+void
+intel_flash_bios_set_page(void *priv, uint32_t offset)
+{
+    intel_flash_bios_t *dev = (intel_flash_bios_t *) priv;
+
+    if ((dev == NULL) || !dev->paged)
+        return;
+
+    const uint32_t page = offset & dev->chip->mask & 0xfffe0000;
+
+    if (page == dev->page)
+        return;
+
+    dev->page = page;
+    for (uint8_t i = 0; i < 2; i++) {
+        dev->exec[i]   = dev->chip->array + dev->page + (i << 16);
+        dev->exec_h[i] = dev->exec[i];
+    }
+    intel_flash_decode_hook(dev);
+
+    /* The CPU may be running from the window: drop its cached code pointer. */
+    flushmmucache();
+}
+
 static void
 intel_flash_bios_reset(void *priv)
 {
@@ -789,6 +838,11 @@ intel_flash_init(const device_t *info)
     mem_mapping_disable(&bios_high_mapping);
 
     dev->chip = intel_flash_create(info, &cfg);
+
+    /* A paged chip resets showing its top 128k, where the reset vector is. */
+    dev->paged = !!(info->local & FLAG_PAGED);
+    if (dev->paged)
+        dev->page = dev->chip->mask & 0xfffe0000;
 
     intel_flash_add_mappings(dev);
     flash_bios_set_decode_hook(intel_flash_decode_hook, dev);
@@ -829,6 +883,22 @@ const device_t intel_flash_bxt_device = {
     .internal_name = "intel_flash_bxt",
     .flags         = DEVICE_PCI,
     .local         = 0,
+    .init          = intel_flash_init,
+    .close         = intel_flash_close,
+    .reset         = intel_flash_bios_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+/* Seen through a 128k window at 0xE0000 and the top of the 4 GB space; the
+   board picks the 128k with intel_flash_bios_set_page(). */
+const device_t intel_flash_bxt_paged_device = {
+    .name          = "Intel 28F004BXT Flash BIOS (paged)",
+    .internal_name = "intel_flash_bxt_paged",
+    .flags         = DEVICE_PCI,
+    .local         = FLAG_PAGED,
     .init          = intel_flash_init,
     .close         = intel_flash_close,
     .reset         = intel_flash_bios_reset,

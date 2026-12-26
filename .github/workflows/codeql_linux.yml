@@ -126,6 +126,9 @@ jobs:
           libopenal-dev
           libslirp-dev
           libfluidsynth-dev
+          libvpx-dev
+          libwebm-dev
+          libopus-dev
           libvdeplug-dev
           libserialport-dev
           libzstd-dev

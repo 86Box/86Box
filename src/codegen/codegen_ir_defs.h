@@ -558,6 +558,30 @@ extern void codegen_exit_end_charge_clear(void);
    charge the timing model's held cycle too */
 #define EXIT_FAULT_HELD 1
 
+extern void codegen_accumulate_flush(ir_data_t *ir);
+
+static inline int
+uop_type_is_memory_access(uint32_t uop_type)
+{
+    switch (uop_type & UOP_MASK) {
+        case UOP_MEM_LOAD_ABS & UOP_MASK:
+        case UOP_MEM_LOAD_REG & UOP_MASK:
+        case UOP_MEM_LOAD_REG_EA & UOP_MASK:
+        case UOP_MEM_LOAD_SINGLE & UOP_MASK:
+        case UOP_MEM_LOAD_DOUBLE & UOP_MASK:
+        case UOP_MEM_STORE_ABS & UOP_MASK:
+        case UOP_MEM_STORE_REG & UOP_MASK:
+        case UOP_MEM_STORE_IMM_8 & UOP_MASK:
+        case UOP_MEM_STORE_IMM_16 & UOP_MASK:
+        case UOP_MEM_STORE_IMM_32 & UOP_MASK:
+        case UOP_MEM_STORE_SINGLE & UOP_MASK:
+        case UOP_MEM_STORE_DOUBLE & UOP_MASK:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 /* The uops that can leave the block: an access or check that faults, a
    call whose nonzero answer leaves (the interpreter's op, a REP string
    routine), and the test for an SMI raised by the instruction before it.
@@ -571,18 +595,6 @@ uop_type_can_fault(uint32_t uop_type)
         case UOP_SMI_EXIT_IMM & UOP_MASK:
         case UOP_SMI_EXIT & UOP_MASK:
         case UOP_CALL_REP_STRING & UOP_MASK:
-        case UOP_MEM_LOAD_ABS & UOP_MASK:
-        case UOP_MEM_LOAD_REG & UOP_MASK:
-        case UOP_MEM_LOAD_REG_EA & UOP_MASK:
-        case UOP_MEM_LOAD_SINGLE & UOP_MASK:
-        case UOP_MEM_LOAD_DOUBLE & UOP_MASK:
-        case UOP_MEM_STORE_ABS & UOP_MASK:
-        case UOP_MEM_STORE_REG & UOP_MASK:
-        case UOP_MEM_STORE_IMM_8 & UOP_MASK:
-        case UOP_MEM_STORE_IMM_16 & UOP_MASK:
-        case UOP_MEM_STORE_IMM_32 & UOP_MASK:
-        case UOP_MEM_STORE_SINGLE & UOP_MASK:
-        case UOP_MEM_STORE_DOUBLE & UOP_MASK:
         case UOP_LOAD_SEG & UOP_MASK:
         case UOP_CMP_IMM_JZ & UOP_MASK:
         case UOP_CMP_JB & UOP_MASK:
@@ -592,7 +604,7 @@ uop_type_can_fault(uint32_t uop_type)
         case UOP_CMP_JNWITHIN_TOP & UOP_MASK:
             return 1;
         default:
-            return 0;
+            return uop_type_is_memory_access(uop_type);
     }
 }
 
@@ -600,6 +612,10 @@ static inline uop_t *
 uop_alloc(ir_data_t *ir, uint32_t uop_type)
 {
     uop_t *uop;
+
+    /* A mapped device may sample elapsed cycles from its memory handler. */
+    if (cpu_bus_timestamp_users && uop_type_is_memory_access(uop_type))
+        codegen_accumulate_flush(ir);
 
     if (ir->wr_pos >= UOP_NR_MAX)
         fatal("Exceeded uOP max\n");

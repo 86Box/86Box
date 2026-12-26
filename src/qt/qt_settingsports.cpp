@@ -598,6 +598,13 @@ SettingsPorts::on_comboBoxUsbCard_currentIndexChanged(int index)
     emit usbBusChanged(machineId);
 }
 
+void
+SettingsPorts::refreshUsbLists()
+{
+    updateUsbHubList();
+    updateUsbMsdList();
+}
+
 /* USB mass storage is offered like the hub. It holds no drives of its own:
    they sit on the SCSI bus it bridges, set up on the drive pages, which the
    two buttons under it open. */

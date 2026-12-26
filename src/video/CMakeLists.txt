@@ -21,6 +21,10 @@ add_library(vid OBJECT
     video.c
     vid_table.c
     vid_video_input.c
+    record/vid_record.cpp
+    record/vid_record_ffmpeg.cpp
+    record/vid_record_scale.cpp
+    record/vid_record_webm.cpp
     vid_video_input_native.c
     vid_bt848.c
     vid_bt829.c
@@ -237,6 +241,10 @@ add_library(vid OBJECT
     vid_mga.c
     vid_mga_athena.c
 
+    # NeoMagic
+    vid_neomagic.c
+    vid_dstn.c
+
     # NVidia (pending)
     nv/nv_rivatimer.c
 
@@ -246,6 +254,8 @@ add_library(vid OBJECT
     char_lcd.c
     vid_hd44780.c
 )
+
+set_source_files_properties(vid_dstn.c PROPERTIES COMPILE_DEFINITIONS DSTN_THREADS)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     target_include_directories(vid PRIVATE /usr/local/include)
@@ -380,5 +390,44 @@ if(RDV2X_FOUNDATION)
         if(RDV2X_TRACE_LEGACY_VGA)
             target_compile_definitions(vid PRIVATE RDV86_TRACE_LEGACY_VGA)
         endif()
+    endif()
+endif()
+
+# Video recording to WebM: VP8 and VP9 by libvpx, Opus, and libwebm's muxer.
+# Looked up by hand, as not every distribution has pkg-config files for all
+# of them. Recording through FFmpeg needs none of this.
+if(WEBM)
+    if(VCPKG_TOOLCHAIN)
+        find_package(unofficial-libwebm CONFIG QUIET)
+        find_package(Opus CONFIG QUIET)
+    endif()
+
+    find_path(VPX_INCLUDE_DIR vpx/vpx_encoder.h)
+    find_library(VPX_LIBRARY NAMES vpx)
+    find_path(LIBWEBM_INCLUDE_DIR mkvmuxer/mkvmuxer.h PATH_SUFFIXES webm libwebm)
+    if(TARGET unofficial::libwebm::libwebm)
+        set(LIBWEBM_LINK_TARGET unofficial::libwebm::libwebm)
+    else()
+        find_library(LIBWEBM_LIBRARY NAMES webm libwebm)
+        set(LIBWEBM_LINK_TARGET ${LIBWEBM_LIBRARY})
+    endif()
+    find_path(OPUS_INCLUDE_DIR opus.h PATH_SUFFIXES opus)
+    if(TARGET Opus::opus)
+        set(OPUS_LINK_TARGET Opus::opus)
+    else()
+        find_library(OPUS_LIBRARY NAMES opus)
+        set(OPUS_LINK_TARGET ${OPUS_LIBRARY})
+    endif()
+    mark_as_advanced(VPX_INCLUDE_DIR VPX_LIBRARY LIBWEBM_INCLUDE_DIR LIBWEBM_LIBRARY
+        OPUS_INCLUDE_DIR OPUS_LIBRARY)
+
+    if(VPX_INCLUDE_DIR AND VPX_LIBRARY AND LIBWEBM_INCLUDE_DIR AND LIBWEBM_LINK_TARGET AND
+       OPUS_INCLUDE_DIR AND OPUS_LINK_TARGET)
+        set_source_files_properties(record/vid_record_webm.cpp PROPERTIES
+            COMPILE_DEFINITIONS USE_WEBM
+            INCLUDE_DIRECTORIES "${VPX_INCLUDE_DIR};${LIBWEBM_INCLUDE_DIR};${OPUS_INCLUDE_DIR}")
+        target_link_libraries(86Box ${LIBWEBM_LINK_TARGET} ${VPX_LIBRARY} ${OPUS_LINK_TARGET})
+    else()
+        message(WARNING "libvpx, libwebm or Opus not found: no video recording to WebM")
     endif()
 endif()

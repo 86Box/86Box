@@ -109,6 +109,9 @@ typedef struct video_timings_t {
     int read_l;
     video_wait_states_cb_t wait_states;
     void                  *wait_states_priv;
+    /* Optional: when non-zero, the six charges above are in 1/clock_div bus clocks (PCI and AGP cards), for
+       devices whose measured cost is not a whole number of clocks. Zero keeps whole clocks. */
+    int                    clock_div;
 } video_timings_t;
 
 /* Bus access costs of a video card, in CPU cycles. Each card that charges
@@ -214,6 +217,7 @@ extern monitor_t *video_primary_monitor;
 extern monitor_t *video_monitor_pending;
 
 extern int video_monitor_id(const monitor_t *monitor);
+extern int video_get_last_blit_monitor(const monitor_t *monitor, int *x, int *y, int *w, int *h);
 extern monitor_t *video_monitor_by_id(int id);
 extern void video_monitor_for_each(void (*callback)(monitor_t *monitor, void *priv), void *priv);
 extern monitor_settings_t monitor_primary_settings;
@@ -603,6 +607,10 @@ extern const device_t productiva_g100_device;
 
 /* JEGA */
 extern const device_t if386jega_device;
+
+/* NeoMagic */
+extern const device_t neomagic_nm2093_device;
+extern const device_t neomagic_nm2093_onboard_device;
 
 /* Oak OTI-0x7 */
 extern const device_t oti037c_device;

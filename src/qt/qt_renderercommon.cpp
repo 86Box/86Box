@@ -31,6 +31,7 @@ extern "C" {
 #include <86box/86box.h>
 #include <86box/plat.h>
 #include <86box/video.h>
+#include <86box/video_record.h>
 }
 
 RendererCommon::RendererCommon(monitor_t *monitor)
@@ -286,6 +287,19 @@ RendererCommon::visibleRects(int out_w, int out_h, QRect &visible_source, QRect 
     const int y1 = source.y() + (int) std::lround((visible_destination.top() + visible_destination.height() - destination.top()) * sy);
 
     visible_source.setRect(x0, y0, x1 - x0, y1 - y0);
+}
+
+QSize
+RendererCommon::pictureSize() const
+{
+    return destination.intersected(QRect(QPoint(0, 0), output_size)).size();
+}
+
+void
+RendererCommon::recordOutput(const void *pixels, int w, int h, int stride)
+{
+    video_record_output(r_monitor, pixels, w, h, stride, draw_stamp);
+    draw_stamp = 0;
 }
 
 float

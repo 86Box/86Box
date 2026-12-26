@@ -70,6 +70,7 @@ Harddrives::populateBuses(QAbstractItemModel *model)
     rows.add("IDE", HDD_BUS_IDE);
     rows.add("ATAPI", HDD_BUS_ATAPI);
     rows.add("SCSI", HDD_BUS_SCSI);
+    rows.add("VirtIO", HDD_BUS_VIRTIO);
     rows.add("LPT", HDD_BUS_LPT);
 }
 
@@ -136,6 +137,7 @@ Harddrives::populateSpeeds(QAbstractItemModel *model, SettingsCompleter *sc, int
         case HDD_BUS_IDE:
         case HDD_BUS_ATAPI:
         case HDD_BUS_SCSI:
+        case HDD_BUS_VIRTIO:
         case HDD_BUS_LPT:
             num_preset = hdd_preset_get_num();
             break;
@@ -198,6 +200,8 @@ static QString
 channelNumber(int bus, int channel)
 {
     switch (bus) {
+        case HDD_BUS_VIRTIO:
+            return QObject::tr("Unit %1").arg(channel);
         case HDD_BUS_SCSI:
             return QString("%1:%2").arg(channel >> 4).arg(channel & 15, 2, 10, QChar('0'));
         case CDROM_BUS_HITACHI:
@@ -213,6 +217,10 @@ channelNumber(int bus, int channel)
 static int
 channelBoard(int bus, int channel)
 {
+    /* Every VirtIO disk is a controller of its own, the first one. */
+    if (bus == HDD_BUS_VIRTIO)
+        return 0;
+
     return (bus == HDD_BUS_SCSI) ? (channel >> 4) : (channel >> 1);
 }
 
@@ -230,9 +238,10 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
     ide_conflict_t conflicts[IDE_CONFLICTS_MAX];
     int            conflictCount = 0;
     int            owned         = 0;
-    const bool  is_ide  = (bus == HDD_BUS_IDE) || (bus == HDD_BUS_ATAPI);
-    const bool  is_scsi = (bus == HDD_BUS_SCSI);
-    const bool  is_hdc  = (bus == HDD_BUS_MFM) || (bus == HDD_BUS_XTA) || (bus == HDD_BUS_ESDI);
+    const bool  is_ide    = (bus == HDD_BUS_IDE) || (bus == HDD_BUS_ATAPI);
+    const bool  is_scsi   = (bus == HDD_BUS_SCSI);
+    const bool  is_hdc    = (bus == HDD_BUS_MFM) || (bus == HDD_BUS_XTA) || (bus == HDD_BUS_ESDI);
+    const bool  is_virtio = (bus == HDD_BUS_VIRTIO);
     switch (bus) {
         case HDD_BUS_MFM:
             owned   = hdcPlan(owners, bus);
@@ -262,6 +271,12 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
             busRows = owned * 2;
             busesToCheck.append(HDD_BUS_IDE);
             busesToCheck.append(HDD_BUS_ATAPI);
+            break;
+        case HDD_BUS_VIRTIO:
+            /* One adapter, four disks: the channel is the unit. */
+            owned   = hdcPlan(owners, bus);
+            busRows = HDD_VIRTIO_UNITS;
+            busesToCheck.append(HDD_BUS_VIRTIO);
             break;
         case HDD_BUS_SCSI:
             shifter         = 4;
@@ -341,7 +356,7 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
         auto idx = model->index(i, 0);
         if (bus == TAPE_BUS_LPT)
             model->setData(idx, channelName(bus, i));
-        else if (bus == HDD_BUS_SASI)
+        else if ((bus == HDD_BUS_SASI) || is_virtio)
             model->setData(idx, QString("Unit %1").arg(i));
         else if (is_ide || is_scsi || is_hdc)
             model->setData(idx, QString("%1 (%2)").arg(channelNumber(bus, i),
@@ -359,6 +374,8 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
             if (is_ide && !owners[i >> 1].onboard && (owners[i >> 1].device == nullptr))
                 enabled = false;
             if (is_scsi && (((i >> 4) >= owned) || (!owners[i >> 4].onboard && (owners[i >> 4].device == nullptr))))
+                enabled = false;
+            if (is_virtio && ((owned == 0) || (!owners[0].onboard && (owners[0].device == nullptr))))
                 enabled = false;
             channelItem->setEnabled(enabled);
         }
@@ -398,6 +415,7 @@ channelOwnerName(int bus, int channel)
         case HDD_BUS_SASI:
         case HDD_BUS_XTA:
         case HDD_BUS_ESDI:
+        case HDD_BUS_VIRTIO:
             owned = Harddrives::hdcPlan(owners, bus);
             break;
         case HDD_BUS_IDE:
@@ -574,8 +592,9 @@ Harddrives::scsiPlan(bus_owner_t *owners)
         scsi[i] = scsi_card_current[i];
     for (int i = 0; i < NET_CARD_MAX; i++)
         net[i] = net_cards_conf[i].device_num;
+    /* A socket no controller has gets no card, so no bus (pcmcia.c). */
     for (int s = 0; s < PCMCIA_SOCKETS; s++)
-        pccard[s] = (pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) ? pcmcia_card_type[s] : 0;
+        pccard[s] = ((pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) && (s < pcmcia_socket_count())) ? pcmcia_card_type[s] : 0;
 
     if (Settings::settings != nullptr) {
         mach = Settings::settings->currentMachine();
@@ -587,7 +606,7 @@ Harddrives::scsiPlan(bus_owner_t *owners)
             net[i] = Settings::settings->currentNetCard(i);
         msd = Settings::settings->currentUsbMsd();
         for (int s = 0; s < PCMCIA_SOCKETS; s++)
-            pccard[s] = Settings::settings->currentPcmciaCard(s);
+            pccard[s] = (s < pcmcia_socket_count()) ? Settings::settings->currentPcmciaCard(s) : 0;
     }
 
     return scsi_plan(owners, mach, snd, net, scsi, msd, pccard);

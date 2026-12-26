@@ -341,6 +341,7 @@ dr_blocks_cache(void)
 #define CACHE_ON()        CACHE_ON_DBG(cpu_debug_regs_486)
 
 int32_t         cycles_main = 0;
+static int dynarec_executing;
 
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
 /* Slot pair returned by the last compiled block, while the loop has run
@@ -1552,12 +1553,34 @@ exec386_dynarec_dbg(int32_t cycs)
 void
 exec386_dynarec(int32_t cycs)
 {
+    dynarec_executing = 1;
     if (UNLIKELY(cpu_debug_regs_486))
         exec386_dynarec_dbg(cycs);
     else
         exec386_dynarec_common(cycs, 0);
+    dynarec_executing = 0;
 }
 #endif
+
+/* Memory handlers can run before the current block's cycles reach the TSC.
+   Sample those cycles without advancing timers inside a memory access. */
+unsigned int cpu_bus_timestamp_users;
+
+uint64_t
+cpu_bus_timestamp(void)
+{
+    if (timer_cb_active)
+        return (uint64_t) (timer_cb_ts >> 32);
+#ifdef USE_DYNAREC
+    if (dynarec_executing) {
+        const int cycdiff = (int) (cpu_state.tsc_end - cycles - tsc);
+
+        if (cycdiff > 0)
+            return tsc + cycdiff;
+    }
+#endif
+    return tsc;
+}
 
 int
 is_dynarec_active(void)

@@ -51,7 +51,7 @@ QString
 PcCardMenu::toolTip() const
 {
     QString tip = tr("PC Cards");
-    for (int s = 0; s < PCMCIA_SOCKETS; s++)
+    for (int s = 0; s < pcmcia_socket_count(); s++)
         tip += "\n" + tr("Socket %1: %2").arg(QChar('A' + s), socketCardName(s));
     return tip;
 }
@@ -76,14 +76,14 @@ void
 PcCardMenu::buildMenu()
 {
     m_menu->clear();
-    for (int s = 0; s < PCMCIA_SOCKETS; s++) {
+    for (int s = 0; s < pcmcia_socket_count(); s++) {
         const int     cur = pcmcia_card_type[s];
         QMenu        *sub = m_menu->addMenu(QIcon(":/settings/qt/icons/pcmcia.ico"),
                                            tr("Socket %1: %2").arg(QChar('A' + s), socketCardName(s)));
         auto         *grp = new QActionGroup(sub);
 
         for (int t = 0; t < pcmcia_card_count(); t++) {
-            if (pcmcia_card_is_cf(t))
+            if (pcmcia_card_is_cf(t) || !pcmcia_card_fits_socket(t, s))
                 continue;
             QAction *a = sub->addAction((t == 0) ? tr("Empty (take the card out)") : QString::fromUtf8(pcmcia_card_get_name(t)));
             a->setCheckable(true);

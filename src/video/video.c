@@ -48,6 +48,7 @@
 #include <86box/mouse.h>
 #include <86box/vid_svga.h>
 #include <86box/automation.h>
+#include <86box/video_record.h>
 
 #include <minitrace/minitrace.h>
 
@@ -467,6 +468,7 @@ video_blit_memtoscreen_monitor(int x, int y, int w, int h, monitor_t *monitor)
     video_wait_for_blit_monitor(monitor);
 
     automation_frame(x, y, w, h, monitor);
+    video_record_frame(x, y, w, h, monitor);
 
     monitor->mon_blit_data_ptr->busy          = 1;
     monitor->mon_blit_data_ptr->buffer_in_use = 1;
@@ -478,6 +480,23 @@ video_blit_memtoscreen_monitor(int x, int y, int w, int h, monitor_t *monitor)
 
     thread_set_event(monitor->mon_blit_data_ptr->wake_blit_thread);
     MTR_END("video", "video_blit_memtoscreen");
+}
+
+/* The area of the last frame shown. Returns 0 if there was none. */
+int
+video_get_last_blit_monitor(const monitor_t *monitor, int *x, int *y, int *w, int *h)
+{
+    if (!monitor || !monitor->mon_blit_data_ptr)
+        return 0;
+
+    const blit_data_t *data = monitor->mon_blit_data_ptr;
+
+    *x = data->x;
+    *y = data->y;
+    *w = data->w;
+    *h = data->h;
+
+    return (data->w > 0) && (data->h > 0);
 }
 
 /* The caller serializes with emulation while re-presenting a paused display. */
@@ -674,12 +693,14 @@ video_timing_update(video_timing_t *timing)
         const double scale = (desc->type == VIDEO_PCI) ? pci_timing :
                              (desc->type == VIDEO_AGP) ? agp_timing : bus_timing;
 
-        timing->read_b  = (int) (scale * desc->read_b);
-        timing->read_w  = (int) (scale * desc->read_w);
-        timing->read_l  = (int) (scale * desc->read_l);
-        timing->write_b = (int) (scale * desc->write_b);
-        timing->write_w = (int) (scale * desc->write_w);
-        timing->write_l = (int) (scale * desc->write_l);
+        const double unit = (desc->clock_div > 1) ? scale / desc->clock_div : scale;
+
+        timing->read_b  = (int) (unit * desc->read_b);
+        timing->read_w  = (int) (unit * desc->read_w);
+        timing->read_l  = (int) (unit * desc->read_l);
+        timing->write_b = (int) (unit * desc->write_b);
+        timing->write_w = (int) (unit * desc->write_w);
+        timing->write_l = (int) (unit * desc->write_l);
     }
 
     if (cpu_16bitbus) {

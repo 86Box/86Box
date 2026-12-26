@@ -24,6 +24,8 @@
 #include "cpu.h"
 #include <86box/mem.h>
 #include <86box/rom.h>
+#include <86box/ini.h>
+#include <86box/config.h>
 #include <86box/device.h>
 #include <86box/ec1834.h>
 #include <86box/pcmcia.h>
@@ -49,6 +51,7 @@
 #include <86box/vid_pc98.h>
 #include <86box/vid_ps55da2.h>
 #include <86box/plat_unused.h>
+#include <86box/pcmcia.h>
 #include <86box/thread.h>
 #include <86box/network.h>
 #include <86box/machine.h>
@@ -29175,6 +29178,58 @@ const machine_t machines[] = {
         .aliases                  = { "" }
     },
 
+    /* Laptop with a soldered-on TSC package, not a Socket 7. */
+    /* 430MX, MPIIX and PC87338; a generic KBC stands in
+       for IBM's keyboard controller. */
+    {
+        .name              = "[i430MX] IBM ThinkPad 380D/380ED",
+        .internal_name     = "tp380d",
+        .type              = MACHINE_TYPE_MISC,
+        .chipset           = MACHINE_CHIPSET_INTEL_430FX,
+        .init              = machine_at_tp380d_init,
+        .p1_handler        = machine_generic_p1_handler,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_SOCKET5_7,
+            .block       = CPU_BLOCK(CPU_K6, CPU_K6_2, CPU_K6_2P, CPU_K6_3, CPU_K6_3P),
+            .min_bus     = 60000000,
+            .max_bus     = 66666667,
+            .min_voltage = 1935,
+            .max_voltage = 2665,
+            .min_multi   = 2.5,
+            .max_multi   = 2.5
+        },
+        .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_PCMCIA,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_APM,
+        .ram       = {
+            .min  = 16384,
+            .max  = 81920,
+            .step = 8192
+        },
+        .nvrmask                  = 127,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = &kbc_at_device,
+        .kbc_params               = KBC_VEN_IBM,
+        .nvr_device               = &nvr_at_device,
+        .nvr_params               = NVR_AT,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0x00000cf0,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &tp380d_device,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = &neomagic_nm2093_onboard_device,
+        .snd_device               = &cs4236b_tp380d_device, /* CS4236B: control index 1 reads CBh [M]; power-on mixer state as measured */
+        .net_device               = NULL,
+        .pcmcia_device            = &pcic_pd6729_onboard_device,
+        .aliases                  = { "IBM 2635", "IBM ThinkPad 380D", "IBM ThinkPad 380ED", "" }
+    },
+
     {
         .name              = NULL,
         .internal_name     = NULL,
@@ -29536,6 +29591,15 @@ const device_t *
 machine_get_pcmcia_device(int m)
 {
     return (machines[m].pcmcia_device);
+}
+
+/* The ThinkPad 380D's Enhanced Port Replicator, its "epr" setting: the
+   machine adds the dock's PCI1131 itself (m_at_thinkpad380d.c). */
+int
+machine_has_pcmcia_dock(int m)
+{
+    return (machines[m].init == machine_at_tp380d_init) &&
+           config_get_int((char *) tp380d_device.name, "epr", 0);
 }
 
 const device_t *

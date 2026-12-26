@@ -233,6 +233,30 @@
            </layout>
           </item>
 
+          <item row="5">
+           <layout class="QHBoxLayout" name="horizontalLayoutVirtioRng">
+            <item>
+             <widget class="QCheckBox" name="checkBoxVirtioRng">
+              <property name="text">
+               <string>VirtIO entropy source</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+
+          <item row="6">
+           <layout class="QHBoxLayout" name="horizontalLayoutVirtioBalloon">
+            <item>
+             <widget class="QCheckBox" name="checkBoxVirtioBalloon">
+              <property name="text">
+               <string>VirtIO memory balloon</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+
          </layout>
         </widget>
        </item>

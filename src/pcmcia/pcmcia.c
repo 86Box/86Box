@@ -23,7 +23,11 @@
  *               socket_b_cf_wp = 1           optional write protection
  *
  *             and each card's own settings in its device section, one
- *             instance per socket ("... #1" for A, "#2" for B).
+ *             instance per socket ("... #1" for A, "#2" for B, and so on).
+ *
+ *             Sockets C and D are a second controller's, a docking station's
+ *             on a ThinkPad 380D.  A socket no controller has gets no card;
+ *             its settings are kept for when it is there again.
  *
  *             A network card links through the NET_CARD_MAX + socket entry of
  *             net_cards_conf, after the four of the Network settings, so it
@@ -67,6 +71,7 @@
 #include <wchar.h>
 #include <86box/86box.h>
 #include <86box/device.h>
+#include <86box/machine.h>
 #include <86box/thread.h>
 #include <86box/timer.h>
 #include <86box/network.h>
@@ -79,8 +84,11 @@ extern const device_t te100pc16_device;
 extern const device_t threec589d_device;
 extern const device_t apa1460_device;
 extern const device_t pccard_cf_device;
+extern const device_t rtl8139c_plus_cardbus_device;
+extern const device_t usb_belkin_f5u022_device;
 extern const device_t pcic_pd6722_device;
 extern const device_t pcic_pd6729_device;
+extern const device_t pcic_pci1131_device;
 extern const device_t pcic_vg469_device;
 
 int pcmcia_controller_type;
@@ -98,6 +106,7 @@ static PCMCIA_CONTROLLER pcmcia_controllers[] = {
     { &pcic_vg469_device,  },
     /* PCI */
     { &pcic_pd6729_device, },
+    { &pcic_pci1131_device, },
     { NULL                 }
     // clang-format on
 };
@@ -108,6 +117,8 @@ static const struct {
     const device_t *dev;
     int             network;
     int             scsi;    /* a SCSI host adapter: takes its socket's bus */
+    int             cardbus; /* a 32-bit card: only a CardBus controller's sockets take it */
+    int             usb;     /* a USB host controller: the machine's USB devices can use it */
 } cards[] = {
     // clang-format off
     { &device_none,             0, 0 },
@@ -115,12 +126,15 @@ static const struct {
     { &te100pc16_device,        1, 0 },
     { &apa1460_device,          0, 1 },
     { &pccard_cf_device,        0, 0 },
+    { &rtl8139c_plus_cardbus_device, 1, 0, 1 },
+    { &usb_belkin_f5u022_device,     0, 0, 1, 1 },
     { NULL,                     0, 0 }
     // clang-format on
 };
 
 /* The cards in the sockets now: their device, and what its init gave. */
 static int           slots_running;
+static int           slots_sockets;   /* the sockets there are, from the hard reset */
 static int           live_type[PCMCIA_SOCKETS];
 static void         *live_priv[PCMCIA_SOCKETS];
 static int           want_pending[PCMCIA_SOCKETS];
@@ -160,11 +174,12 @@ int
 pcmcia_cf_get_image(int s, char *fn, int n, int *wp)
 {
     thread_wait_mutex(slots_mutex);
-    snprintf(fn, n, "%s", cf_image[s]);
+    if (n > 0)
+        snprintf(fn, (size_t) n, "%.*s", n - 1, cf_image[s]);
     if (wp)
         *wp = cf_wp[s];
     thread_release_mutex(slots_mutex);
-    return fn[0] != '\0';
+    return (n > 0) && (fn[0] != '\0');
 }
 
 const char *
@@ -178,9 +193,10 @@ int
 pcmcia_cf_history_get(int i, char *fn, int n)
 {
     thread_wait_mutex(slots_mutex);
-    snprintf(fn, n, "%s", cf_history[i]);
+    if (n > 0)
+        snprintf(fn, (size_t) n, "%.*s", n - 1, cf_history[i]);
     thread_release_mutex(slots_mutex);
-    return fn[0] != '\0';
+    return (n > 0) && (fn[0] != '\0');
 }
 
 void
@@ -261,19 +277,26 @@ card_open(int s, int type)
 static void *
 slots_init(UNUSED(const device_t *info))
 {
+    /* The controllers are made by now: the machine's own in its init, the
+       settings' just before this. */
+    slots_sockets = pcmcia_socket_count();
     slots_running = 1;
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
         scsi_bus[s] = 0xff;
-        if (pcmcia_card_is_scsi(pcmcia_card_type[s]))
+        if ((s < slots_sockets) && pcmcia_card_is_scsi(pcmcia_card_type[s]))
             pcmcia_scsi_bus(s);
     }
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
+        /* A saved CardBus card for a socket that cannot take one (the dock was taken off): empty. */
+        if ((s < slots_sockets) && !pcmcia_card_fits_socket(pcmcia_card_type[s], s))
+            pcmcia_card_type[s] = 0;
         want_pending[s] = 0;
         target_type[s]  = pcmcia_card_type[s];
         pcmcia_cf_get_image(s, target_image[s], sizeof(target_image[s]), &target_wp[s]);
         want_again[s]   = 0;
         swap_wait[s]    = 0;
-        card_open(s, pcmcia_card_type[s]);
+        if (s < slots_sockets)
+            card_open(s, pcmcia_card_type[s]);
     }
     return &slots_running;
 }
@@ -384,6 +407,8 @@ pcmcia_request_card(int s, int type)
 {
     if ((s < 0) || (s >= PCMCIA_SOCKETS) || (type < 0) || (type >= pcmcia_card_count()))
         return;
+    if (!pcmcia_card_fits_socket(type, s))
+        return;   /* a CardBus card in a socket that is 16-bit only: not there */
     thread_wait_mutex(slots_mutex);
     if (!pcmcia_card_is_cf(type)) {
         cf_image[s][0] = '\0';
@@ -421,7 +446,7 @@ pcmcia_slots_poll(void)
     if (!slots_running)
         return;
     thread_wait_mutex(slots_mutex);
-    for (int s = 0; s < PCMCIA_SOCKETS; s++) {
+    for (int s = 0; s < slots_sockets; s++) {
         if (want_pending[s]) {
             target_type[s]  = pcmcia_card_type[s];
             memcpy(target_image[s], cf_image[s], sizeof(target_image[s]));
@@ -486,6 +511,61 @@ pcmcia_card_has_config(int card)
 }
 
 int
+pcmcia_card_is_usb(int card)
+{
+    return (card > 0) && (card < pcmcia_card_count()) && cards[card].usb;
+}
+
+/* A controller has two sockets; a dock's adds C and D, but only behind the
+   machine's own. */
+int
+pcmcia_config_sockets(int m, int ctl)
+{
+    if ((ctl == PCMCIA_CONTROLLER_NONE) ||
+        ((ctl == PCMCIA_CONTROLLER_INTERNAL) && (machine_get_pcmcia_device(m) == NULL)))
+        return 0;
+    return ((ctl == PCMCIA_CONTROLLER_INTERNAL) && machine_has_pcmcia_dock(m)) ? 4 : 2;
+}
+
+/* C and D are the dock's PCI1131; A and B are CardBus sockets only if the
+   chosen controller is one. */
+int
+pcmcia_config_card_fits(int card, int s, int m, int ctl)
+{
+    if (s >= pcmcia_config_sockets(m, ctl))
+        return 0;
+    if (!pcmcia_card_is_cardbus(card) || (s >= 2))
+        return 1;
+
+    const device_t *dev = (ctl == PCMCIA_CONTROLLER_INTERNAL) ? machine_get_pcmcia_device(m)
+                                                             : pcmcia_controller_get_device(ctl);
+    return dev == &pcic_pci1131_device;
+}
+
+/* A USB card is saved for a socket that can take it: the machine has a USB
+   bus once the card is in. */
+int
+pcmcia_usb_card_set(void)
+{
+    for (int s = 0; s < PCMCIA_SOCKETS; s++) {
+        if (pcmcia_card_is_usb(pcmcia_card_type[s]) &&
+            pcmcia_config_card_fits(pcmcia_card_type[s], s, machine, pcmcia_controller_type))
+            return 1;
+    }
+    return 0;
+}
+
+/* The Settings dialog's choice while it is open: 1 or 0 for a USB card in
+   one of its sockets or none, -1 when it is closed. */
+int pcmcia_usb_card_pending = -1;
+
+int
+pcmcia_usb_bus_offered(void)
+{
+    return (pcmcia_usb_card_pending >= 0) ? pcmcia_usb_card_pending : pcmcia_usb_card_set();
+}
+
+int
 pcmcia_card_is_network(int card)
 {
     return (card > 0) && (card < pcmcia_card_count()) && cards[card].network;
@@ -495,6 +575,18 @@ int
 pcmcia_card_is_scsi(int card)
 {
     return (card > 0) && (card < pcmcia_card_count()) && cards[card].scsi;
+}
+
+int
+pcmcia_card_is_cardbus(int card)
+{
+    return (card > 0) && (card < pcmcia_card_count()) && cards[card].cardbus;
+}
+
+int
+pcmcia_card_fits_socket(int card, int socket)
+{
+    return !pcmcia_card_is_cardbus(card) || pcmcia_socket_is_cardbus(socket);
 }
 
 int

@@ -6,7 +6,7 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          Emulation of the NatSemi PC87311 and PC87332 Super I/O chips.
+ *          Emulation of the NatSemi PC87311, PC87332 and PC87338 Super I/O chips.
  *
  * Authors: Miran Grca, <mgrca8@gmail.com>
  *
@@ -16,7 +16,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdarg.h>
 #include <wchar.h>
+#define HAVE_STDARG_H
 #include <86box/86box.h>
 #include <86box/io.h>
 #include <86box/timer.h>
@@ -33,9 +35,29 @@
 #include <86box/fdc.h>
 #include <86box/sio.h>
 
+#ifdef ENABLE_PC873XX_LOG
+int pc873xx_do_log = ENABLE_PC873XX_LOG;
+
+static void
+pc873xx_log(const char *fmt, ...)
+{
+    va_list ap;
+
+    if (pc873xx_do_log) {
+        va_start(ap, fmt);
+        pclog_ex(fmt, ap);
+        va_end(ap);
+    }
+}
+#else
+#    define pc873xx_log(fmt, ...)
+#endif
+
 typedef struct pc873xx_t {
     uint8_t   baddr;
     uint8_t   is_332;
+    uint8_t   is_338;
+    uint8_t   locked;
     uint8_t   tries;
     uint8_t   has_ide;
     uint8_t   fdc_on;
@@ -48,6 +70,27 @@ typedef struct pc873xx_t {
     lpt_t    *lpt;
 } pc873xx_t;
 
+/* PC87338 Plug and Play mode (PNP0 bit 3 = 1): the base addresses come from
+   PBAL/H, S1BAL/H, S2BAL/H (A9:A2 in the low byte, A11:A10 in the high byte),
+   the interrupts from nibbles in PNP0 and PNP1 [D, tables 20-23]. */
+#define PC87338_PNP(dev) ((dev)->is_338 && ((dev)->regs[0x1b] & 0x08))
+
+static uint8_t
+pc87338_irq(uint8_t nibble)
+{
+    /* 0 disabled, 3-7 = IRQ3-7, 9-12 = IRQ9-12, 15 = IRQ15 [D]; the codes
+       the datasheet calls invalid disable the interrupt. */
+    static const uint8_t map[16] = { 0xff, 0xff, 0xff, 3, 4, 5, 6, 7, 0xff, 9, 10, 11, 12, 0xff, 0xff, 15 };
+
+    return map[nibble & 0x0f];
+}
+
+static uint16_t
+pc87338_base(pc873xx_t *dev, int idx)
+{
+    return (uint16_t) ((((dev->regs[idx + 1] & 0x07) << 8) | dev->regs[idx]) << 2);
+}
+
 static void
 lpt_handler(pc873xx_t *dev)
 {
@@ -59,7 +102,15 @@ lpt_handler(pc873xx_t *dev)
 
     temp  = dev->regs[0x01] & 0x03;
 
+    if (PC87338_PNP(dev)) {
+        lpt_port = pc87338_base(dev, 0x42);
+        lpt_irq  = pc87338_irq(dev->regs[0x1b] >> 4);
+        temp     = -1;
+    }
+
     switch (temp) {
+        case -1:
+            break;
         case 0x00:
             lpt_port = LPT1_ADDR;
             lpt_irq  = (dev->regs[0x02] & 0x08) ? LPT1_IRQ : LPT2_IRQ;
@@ -81,7 +132,10 @@ lpt_handler(pc873xx_t *dev)
             break;
     }
 
-    lpt_set_cnfgb_readout(dev->lpt, (lpt_irq == 5) ? 0x38 : 0x08);
+    if (PC87338_PNP(dev))
+        lpt_set_cnfgb_readout(dev->lpt, (dev->regs[0x1b] & 0x07) << 3);
+    else
+        lpt_set_cnfgb_readout(dev->lpt, (lpt_irq == 5) ? 0x38 : 0x08);
     lpt_set_ext(dev->lpt, !!(dev->regs[0x02] & 0x80));
 
     if (dev->is_332) {
@@ -100,6 +154,12 @@ static void
 serial_handler(pc873xx_t *dev, int uart)
 {
     int temp;
+
+    if (PC87338_PNP(dev)) {
+        serial_setup(dev->uart[uart], pc87338_base(dev, uart ? 0x46 : 0x44),
+                     pc87338_irq(dev->regs[0x1c] >> (uart ? 4 : 0)));
+        return;
+    }
 
     temp = (dev->regs[1] >> (2 << uart)) & 3;
 
@@ -183,13 +243,17 @@ pc873xx_write(uint16_t port, uint8_t val, void *priv)
     index = (port & 1) ? 0 : 1;
 
     if (index) {
-        dev->cur_reg = val & 0x1f;
+        dev->cur_reg = val & (dev->is_338 ? 0xff : 0x1f);
         dev->tries   = 0;
         return;
     } else {
         if (dev->tries) {
             valxor     = val ^ dev->regs[dev->cur_reg];
             dev->tries = 0;
+            if (dev->is_338 && dev->locked) {
+                pc873xx_log("PC87338: write %02X = %02X ignored, configuration locked\n", dev->cur_reg, val);
+                return;
+            }
             if ((dev->cur_reg <= dev->max_reg) && (dev->cur_reg != 8))
                 dev->regs[dev->cur_reg] = val;
             else
@@ -284,6 +348,58 @@ pc873xx_write(uint16_t port, uint8_t val, void *priv)
         default:
             break;
     }
+
+    if (!dev->is_338)
+        return;
+
+    pc873xx_log("PC87338: write %02X = %02X\n", dev->cur_reg, val);
+
+    switch (dev->cur_reg) {
+        case 0x02:
+            /* Bit 6 locks every configuration register until reset [D]. */
+            if (val & 0x40)
+                dev->locked = 1;
+            break;
+        case 0x1b:
+        case 0x1c:
+        case 0x42:
+        case 0x43:
+        case 0x44:
+        case 0x45:
+        case 0x46:
+        case 0x47:
+            /* Plug and Play mode switch, interrupts or base addresses changed. */
+            if (dev->regs[0x02] & 0x01)
+                break;
+            if (dev->cur_reg == 0x1b || dev->cur_reg == 0x42 || dev->cur_reg == 0x43) {
+                lpt_port_remove(dev->lpt);
+                if (dev->regs[0x00] & 0x01)
+                    lpt_handler(dev);
+            }
+            if (dev->cur_reg == 0x1b || dev->cur_reg == 0x1c || dev->cur_reg == 0x44 || dev->cur_reg == 0x45) {
+                serial_remove(dev->uart[0]);
+                if (dev->regs[0x00] & 0x02)
+                    serial_handler(dev, 0);
+            }
+            if (dev->cur_reg == 0x1b || dev->cur_reg == 0x1c || dev->cur_reg == 0x46 || dev->cur_reg == 0x47) {
+                serial_remove(dev->uart[1]);
+                if (dev->regs[0x00] & 0x04)
+                    serial_handler(dev, 1);
+            }
+            break;
+        case 0x4a:
+        case 0x4b:
+            /* SBAL/SBAH would move the INDEX/DATA pair; not modelled. */
+            pc873xx_log("PC87338: relocation of the configuration port (%02X = %02X) not emulated\n",
+                        dev->cur_reg, val);
+            break;
+        case 0x51:
+            /* CLK: bit 3 (multiplier clock valid) follows bit 2 (enable) at once [D, I]. */
+            dev->regs[0x51] = (val & 0x07) | ((val & 0x04) ? 0x08 : 0x00);
+            break;
+        default:
+            break;
+    }
 }
 
 uint8_t
@@ -303,13 +419,15 @@ pc873xx_read(uint16_t port, void *priv)
             ret = 0x00;
             dev->tries = 0;
         } else {
-            ret = dev->cur_reg & 0x1f;
+            ret        = dev->cur_reg & (dev->is_338 ? 0xff : 0x1f);
             dev->tries = 0;
         }
     } else {
         if (dev->cur_reg == 8)
-            ret = 0x10;
-        else if (dev->cur_reg < 14)
+            ret = dev->is_338 ? 0xb0 : 0x10; /* PC87338 SID B0h, revision bits unknown */
+        else if (dev->is_338 && (dev->cur_reg <= dev->max_reg))
+            ret = dev->regs[dev->cur_reg];
+        else if (!dev->is_338 && (dev->cur_reg < 14))
             ret = dev->regs[dev->cur_reg];
     }
 
@@ -319,16 +437,30 @@ pc873xx_read(uint16_t port, void *priv)
 static void
 pc873xx_reset(pc873xx_t *dev)
 {
-    memset(dev->regs, 0, 15);
-    dev->tries = 0xff;
+    memset(dev->regs, 0, dev->is_338 ? sizeof(dev->regs) : 15);
+    dev->tries  = 0xff;
+    dev->locked = 0;
 
-    dev->regs[0x00] = dev->fdc_on ? 0x4f : 0x07;
-    if (dev->has_ide == 2)
-        dev->regs[0x00] |= 0x80;
-    dev->regs[0x01] = 0x10;
-    dev->regs[0x03] = 0x01;
-    dev->regs[0x05] = 0x0D;
-    dev->regs[0x08] = 0x70;
+    if (dev->is_338) {
+        /* PC87338 [D, table 6 and 2.3]: every function off after reset, the
+           BIOS enables each one. */
+        dev->regs[0x00] = 0x00;
+        dev->regs[0x01] = 0x10;
+        dev->regs[0x03] = 0x01;
+        dev->regs[0x08] = 0xb0;
+        dev->regs[0x09] = 0xc0;
+        dev->regs[0x41] = 0x30;
+        dev->regs[0x4a] = 0x2e;
+        dev->regs[0x4b] = 0x00;
+    } else {
+        dev->regs[0x00] = dev->fdc_on ? 0x4f : 0x07;
+        if (dev->has_ide == 2)
+            dev->regs[0x00] |= 0x80;
+        dev->regs[0x01] = 0x10;
+        dev->regs[0x03] = 0x01;
+        dev->regs[0x05] = 0x0D;
+        dev->regs[0x08] = 0x70;
+    }
 
     /*
         0 = 360 rpm @ 500 kbps for 3.5"
@@ -373,8 +505,9 @@ pc873xx_init(const device_t *info)
     dev->lpt = device_add_inst(&lpt_port_device, 1);
     lpt_set_cnfgb_readout(dev->lpt, 0x08);
 
-    dev->is_332  = !!(info->local & PC87332);
-    dev->max_reg = dev->is_332 ? 0x08 : 0x02;
+    dev->is_338  = !!(info->local & PC87338);
+    dev->is_332  = !!(info->local & PC87332) || dev->is_338;
+    dev->max_reg = dev->is_338 ? 0x52 : (dev->is_332 ? 0x08 : 0x02);
 
     dev->has_ide = info->local & (PCX73XX_IDE_PRI | PCX73XX_IDE_SEC);
     dev->fdc_on  = !!(info->local & PCX73XX_FDC_ON);

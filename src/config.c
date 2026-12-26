@@ -2389,6 +2389,7 @@ load_hard_disks(void)
 
             case HDD_BUS_SCSI:
             case HDD_BUS_ATAPI:
+            case HDD_BUS_VIRTIO:
                 max_spt    = 255;
                 max_hpc    = 255;
                 max_tracks = 266305;
@@ -2415,6 +2416,7 @@ load_hard_disks(void)
             case HDD_BUS_ESDI:
             case HDD_BUS_ATAPI:
             case HDD_BUS_SCSI:
+            case HDD_BUS_VIRTIO:
             case HDD_BUS_LPT:
                 sprintf(tmp2, "1997_5400rpm");
                 break;
@@ -2456,6 +2458,17 @@ load_hard_disks(void)
         if (hdd[c].bus_type == HDD_BUS_ESDI)
             hdd[c].esdi_channel = !!ini_section_get_int(cat, temp, c & 1);
         else
+            ini_section_delete_var(cat, temp);
+
+        /* VirtIO */
+        sprintf(temp, "hdd_%02i_virtio_unit", c + 1);
+        if (hdd[c].bus_type == HDD_BUS_VIRTIO) {
+            int unit = ini_section_get_int(cat, temp, c % HDD_VIRTIO_UNITS);
+
+            if (unit >= HDD_VIRTIO_UNITS)
+                unit = HDD_VIRTIO_UNITS - 1;
+            hdd[c].channel = (uint8_t) unit;
+        } else
             ini_section_delete_var(cat, temp);
 
         /* IDE */
@@ -2572,6 +2585,9 @@ load_hard_disks(void)
             ini_section_delete_var(cat, temp);
 
             sprintf(temp, "hdd_%02i_esdi_channel", c + 1);
+            ini_section_delete_var(cat, temp);
+
+            sprintf(temp, "hdd_%02i_virtio_unit", c + 1);
             ini_section_delete_var(cat, temp);
 
             sprintf(temp, "hdd_%02i_ide_channel", c + 1);
@@ -3498,6 +3514,8 @@ load_other_peripherals(void)
 
     bugger_enabled         = !!ini_section_get_int(cat, "bugger_enabled", 0);
     postcard_enabled       = !!ini_section_get_int(cat, "postcard_enabled", 0);
+    virtio_rng_enabled     = !!ini_section_get_int(cat, "virtio_rng_enabled", 0);
+    virtio_balloon_enabled = !!ini_section_get_int(cat, "virtio_balloon_enabled", 0);
     unittester_enabled     = !!ini_section_get_int(cat, "unittester_enabled", 0);
     courier_isa_enabled    = !!ini_section_get_int(cat, "courier_isa_enabled", 0);
     novell_keycard_enabled = !!ini_section_get_int(cat, "novell_keycard_enabled", 0);
@@ -3508,6 +3526,12 @@ load_other_peripherals(void)
 
     if (!postcard_enabled)
         ini_section_delete_var(cat, "postcard_enabled");
+
+    if (!virtio_rng_enabled)
+        ini_section_delete_var(cat, "virtio_rng_enabled");
+
+    if (!virtio_balloon_enabled)
+        ini_section_delete_var(cat, "virtio_balloon_enabled");
 
     if (!unittester_enabled)
         ini_section_delete_var(cat, "unittester_enabled");
@@ -5462,6 +5486,16 @@ save_other_peripherals(void)
     else
         ini_section_set_int(cat, "postcard_enabled", postcard_enabled);
 
+    if (virtio_rng_enabled == 0)
+        ini_section_delete_var(cat, "virtio_rng_enabled");
+    else
+        ini_section_set_int(cat, "virtio_rng_enabled", virtio_rng_enabled);
+
+    if (virtio_balloon_enabled == 0)
+        ini_section_delete_var(cat, "virtio_balloon_enabled");
+    else
+        ini_section_set_int(cat, "virtio_balloon_enabled", virtio_balloon_enabled);
+
     if (unittester_enabled == 0)
         ini_section_delete_var(cat, "unittester_enabled");
     else
@@ -5698,6 +5732,12 @@ save_hard_disks(void)
         else
             ini_section_delete_var(cat, temp);
 
+        sprintf(temp, "hdd_%02i_virtio_unit", c + 1);
+        if (hdd_is_valid(c) && (hdd[c].bus_type == HDD_BUS_VIRTIO))
+            ini_section_set_int(cat, temp, hdd[c].channel);
+        else
+            ini_section_delete_var(cat, temp);
+
         sprintf(temp, "hdd_%02i_ide_channel", c + 1);
         if (!hdd_is_valid(c) || ((hdd[c].bus_type != HDD_BUS_IDE) &&
             (hdd[c].bus_type != HDD_BUS_ATAPI)))
@@ -5774,7 +5814,7 @@ save_hard_disks(void)
             ((hdd[c].bus_type != HDD_BUS_MFM) && (hdd[c].bus_type != HDD_BUS_XTA) &&
              (hdd[c].bus_type != HDD_BUS_ESDI) && (hdd[c].bus_type != HDD_BUS_IDE) &&
              (hdd[c].bus_type != HDD_BUS_SCSI) && (hdd[c].bus_type != HDD_BUS_ATAPI) &&
-             (hdd[c].bus_type != HDD_BUS_LPT)))
+             (hdd[c].bus_type != HDD_BUS_VIRTIO) && (hdd[c].bus_type != HDD_BUS_LPT)))
             ini_section_delete_var(cat, temp);
         else
             ini_section_set_string(cat, temp, hdd_preset_get_internal_name(hdd[c].speed_preset));

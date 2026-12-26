@@ -129,6 +129,9 @@ jobs:
           rtmidi
           openal-soft
           fluidsynth
+          libvpx
+          libwebm
+          opus
           libslirp
           vde
           libserialport

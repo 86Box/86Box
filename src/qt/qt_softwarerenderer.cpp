@@ -31,6 +31,7 @@ extern "C" {
 #include <86box/path.h>
 #include <86box/plat.h>
 #include <86box/video.h>
+#include <86box/video_record.h>
 }
 
 SoftwareRenderer::SoftwareRenderer(QWidget *parent, monitor_t *monitor)
@@ -132,7 +133,8 @@ SoftwareRenderer::onBlit(int buf_idx, int x, int y, int w, int h)
     QRect origSource = wsource;
     int   prev_image = cur_image;
 
-    cur_image = buf_idx;
+    cur_image  = buf_idx;
+    draw_stamp = buf_stamp[buf_idx];
     wsource.setRect(x, y, w, h);
 
     /* Only repaint the rows that changed since the last frame, which the other
@@ -170,7 +172,8 @@ SoftwareRenderer::onBlit(int buf_idx, int x, int y, int w, int h)
         int dtop    = dest.y() + ((top * dest.height()) / h) - 1;
         int dbottom = dest.y() + (((bottom * dest.height()) + h - 1) / h) + 1;
         scaleFrame(QRegion(dest.x(), dtop, dest.width(), dbottom - dtop), false);
-    }
+    } else if (video_record_wants_output(r_monitor) == 2)
+        recordFront(currentLayout());
 
     if (r_monitor->mon_screenshots || r_monitor->mon_screenshots_clipboard)
         QMetaObject::invokeMethod(this, &SoftwareRenderer::takeScreenshots, Qt::QueuedConnection);
@@ -193,6 +196,8 @@ SoftwareRenderer::scaleFrame(const QRegion &dirty, bool full)
     const int     back    = (frontBuffer() == 0) ? 1 : 0;
     const QRegion painted = paintBuffer(back, l, dirty, full, relayout);
     presentBuffer(back, painted);
+    if (video_record_wants_output(r_monitor))
+        recordFront(l);
 
     const QRect r     = painted.boundingRect();
     const qreal ratio = l.ratio;
@@ -244,6 +249,21 @@ SoftwareRenderer::presentBuffer(int back, const QRegion &painted)
     front       = back;
     stale[back] = QRegion();
     stale[back ^ 1] |= painted;
+}
+
+/* On the worker thread, which only writes to the other buffer. */
+void
+SoftwareRenderer::recordFront(const Layout &l)
+{
+    const int shown = frontBuffer();
+    if (shown == -1)
+        return;
+
+    const QImage &img  = scaled[shown];
+    const QRect   rect = l.dest.intersected(img.rect());
+    if ((img.size() != l.size) || rect.isEmpty())
+        return;
+    recordOutput(img.constScanLine(rect.y()) + (rect.x() * 4), rect.width(), rect.height(), img.bytesPerLine());
 }
 
 SoftwareRenderer::Layout

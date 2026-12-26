@@ -622,6 +622,8 @@ cpu_set_v86_status(void)
 extern uint64_t cpu_CR4_mask;
 extern uint64_t cpu_CR4_ignore;
 extern uint64_t tsc;
+extern unsigned int cpu_bus_timestamp_users;
+extern uint64_t     cpu_bus_timestamp(void);
 extern msr_t    msr;
 extern uint8_t  opcode;
 extern int      cpl_override;
@@ -957,6 +959,8 @@ extern int hlt_reset_pending;
 /* Called when HLT stops the CPU, for boards that act on the halt cycle. */
 extern void (*hlt_hook)(void *priv);
 extern void  *hlt_hook_priv;
+extern void (*soft_reset_hook)(void *priv);
+extern void  *soft_reset_hook_priv;
 
 extern cyrix_t cyrix;
 
