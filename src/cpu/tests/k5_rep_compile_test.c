@@ -38,6 +38,7 @@
 int            codegen_reg_in_place;
 int            cpu_use_dynarec;
 int            max_version_refcount;
+int            codegen_reg_in_place;
 x86seg        *op_ea_seg;
 void          *codegen_rep_rout[2][3][2];
 uint64_t       dirty_ir_regs[2];

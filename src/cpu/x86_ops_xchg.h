@@ -303,3 +303,26 @@ opBSWAP(EDI)
 opBSWAP(EBP)
 opBSWAP(ESP)
 // clang-format on
+
+#ifndef OPS_286_386
+/* Word BSWAP on the Cx5x86 swaps all four bytes but writes only the low word. */
+#define opBSWAP_cx5x86(reg)                                                   \
+    static int opBSWAP_cx5x86_##reg(UNUSED(uint32_t fetchdat))                \
+    {                                                                         \
+        reg = (reg & 0xffff0000) | (reg >> 24) | ((reg >> 8) & 0xff00);       \
+        CLOCK_CYCLES(1);                                                      \
+        PREFETCH_RUN(1, 1, -1, 0, 0, 0, 0, 0);                                \
+        return 0;                                                             \
+    }
+
+// clang-format off
+opBSWAP_cx5x86(EAX)
+opBSWAP_cx5x86(ECX)
+opBSWAP_cx5x86(EDX)
+opBSWAP_cx5x86(EBX)
+opBSWAP_cx5x86(ESP)
+opBSWAP_cx5x86(EBP)
+opBSWAP_cx5x86(ESI)
+opBSWAP_cx5x86(EDI)
+// clang-format on
+#endif

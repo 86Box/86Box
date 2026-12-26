@@ -429,7 +429,8 @@ pic_reset(void)
 {
     int is_at     = IS_AT(machine);
     int is_zenith = !!machine_has_flags_64(machine, MACHINE_ZENITH);
-    is_at         = is_at || (machines[machine].init == machine_xt_xi8088_init);
+    is_at         = is_at || (machines[machine].init == machine_xt_xi8088_init) ||
+                    (machines[machine].init == machine_at_tandy_vis_init); /* no slots, so no AT bus flag */
     const int     is_pc98     = machine_has_bus(machine, MACHINE_BUS_CBUS);
     const int     is_dual     = is_at || is_pc98;
     const uint8_t board_flags    = pic.flags & (PIC_IBM5140 | PIC_KEEP_MASKED_EDGE);
@@ -1002,15 +1003,6 @@ pic_clear_output_callback(void)
     pic.out_priv = pic2.out_priv = NULL;
 }
 
-uint8_t
-pic_any_pending(void)
-{
-    if (!cascade && i8018x_pcb_cascade)
-        return 0;
-
-    return pic.int_pending || (!cascade && pic2.int_pending);
-}
-
 /* In the PC-98 low I/O window, CPU A4 must be clear for either 8259.
  * A3 selects the slave and A1 selects the register. Writes ignore A2. */
 static uint8_t
@@ -1284,8 +1276,11 @@ picint_lines(uint16_t num, int level, int set, uint8_t *irq_state, int to_ioapic
                             apic_lines |= w;
                     }
                 }
-                if (!pic_level_triggered(dev, b) ||
-                    (((!!*irq_state) != !!set) && (dev->lines[b] == (!!set))))
+                /* On an edge-triggered line, a source that does not hold it has
+                   nothing to lower: that would take back another's request. */
+                if (pic_level_triggered(dev, b) ?
+                    (((!!*irq_state) != !!set) && (dev->lines[b] == (!!set))) :
+                    (set || *irq_state))
                     lines |= w;
             }
         }

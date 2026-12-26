@@ -439,7 +439,6 @@ int cpu_lapic_irr_live(void) { return 0; }
 int ioapic_external_interrupt_pending(void) { return 0; }
 int ioapic_irq_path_active(void) { return 0; }
 int ioapic_pic_fallback_allowed(void) { return 1; }
-uint8_t pic_any_pending(void) { return 0; }
 uint8_t pic_irq_ack(void) { return 0; }
 uint8_t pic_irq_ack_instance(pic_t *p) { (void) p; return 0; }
 void pic_set_irq_callback(void (*cb)(uint16_t, int, void *), void *priv) { (void) cb; (void) priv; }

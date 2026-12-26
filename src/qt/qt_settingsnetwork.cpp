@@ -43,6 +43,8 @@ extern "C" {
 #include "qt_defs.hpp"
 
 #include "qt_settings_completer.hpp"
+#include "qt_settings.hpp"
+#include "qt_settingsports.hpp"
 
 #include "qt_settingsnetwork.hpp"
 #include "ui_qt_settingsnetwork.h"
@@ -657,6 +659,8 @@ SettingsNetwork::on_comboIndexChanged(int index)
         return;
 
     enableElements(ui);
+    if (Settings::settings && Settings::settings->ports)
+        Settings::settings->ports->updateDevicePortControls();
 }
 
 void

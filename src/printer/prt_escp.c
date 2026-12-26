@@ -250,7 +250,7 @@ typedef struct escp_t {
 
     /* internal page data */
     char        fontpath[1024];
-    char        pagepath[1024];
+    char        pagepath[sizeof(usr_path) + sizeof("printer/")];
     psurface_t *page;
     double      curr_x; /* print head position (x, inch) */
     double      curr_y; /* print head position (y, inch) */
@@ -400,10 +400,10 @@ escp_log(const char *fmt, ...)
 static void
 dump_page(escp_t *dev)
 {
-    char path[1024];
+    char path[sizeof(dev->pagepath) + sizeof(dev->page_fn)];
 
-    strcpy(path, dev->pagepath);
-    strcat(path, dev->page_fn);
+    if (!path_join(path, sizeof(path), dev->pagepath, dev->page_fn))
+        return;
     png_write_rgb(path, dev->page->pixels, dev->page->w, dev->page->h, dev->page->pitch, dev->palcol);
 }
 
@@ -541,9 +541,10 @@ update_font(escp_t *dev)
         }
 
     /* Create a full pathname for the ROM file. */
-    strcpy(path, dev->fontpath);
-    path_slash(path);
-    strcat(path, fn);
+    if (!path_join(path, sizeof(path), dev->fontpath, fn)) {
+        dev->fontface = NULL;
+        return;
+    }
 
     escp_log("Temp file=%s\n", path);
 
@@ -2771,7 +2772,7 @@ escp_init(const device_t *info)
 
     dev->lang = device_get_config_int("language");
 
-    rom_get_full_path(dev->fontpath, "roms/printer/fonts/");
+    rom_get_full_path(dev->fontpath, sizeof(dev->fontpath), "roms/printer/fonts/");
 
     /* Create a full pathname for the font files. */
     if (strlen(dev->fontpath) == 0) {
@@ -2781,10 +2782,9 @@ escp_init(const device_t *info)
     }
 
     /* Create the full path for the page images. */
-    path_append_filename(dev->pagepath, usr_path, "printer");
+    path_join(dev->pagepath, sizeof(dev->pagepath), usr_path, "printer");
     if (!plat_dir_check(dev->pagepath))
         plat_dir_create(dev->pagepath);
-    path_slash(dev->pagepath);
 
     dev->paper_size = device_get_config_int("paper_size");
 

@@ -416,32 +416,37 @@ readmemb_fetch(uint32_t s, uint32_t a)
 #define SEG_NOT_WRITABLE(seg) \
     (!((seg)->access & 2) || ((msw & 1) && !(cpu_state.eflags & VM_FLAG) && ((seg)->access & 8)))
 
+/* A null selector also leaves base 0xffffffff (loadseg()), which the access
+   reads anyway: the mark is read only for a segment with that base, which a
+   descriptor can hold too */
+#define SEG_IS_NULL(seg) (((seg)->base == 0xffffffff) && (seg)->null_sel)
+
 #define SEG_CHECK_READ(seg)                  \
     do {                                     \
-        if ((seg)->base == 0xffffffff) {     \
+        if (SEG_IS_NULL(seg)) {              \
             x86gpf("Segment can't read", 0); \
             return 1;                        \
         }                                    \
     } while (0)
 
-#define SEG_CHECK_READ_REP(seg)              \
-    if ((seg)->base == 0xffffffff) {         \
-        x86gpf("Segment can't read", 0);     \
-        break;                               \
+#define SEG_CHECK_READ_REP(seg)          \
+    if (SEG_IS_NULL(seg)) {              \
+        x86gpf("Segment can't read", 0); \
+        break;                           \
     }
 
-#define SEG_CHECK_WRITE(seg)                                          \
-    do {                                                              \
-        if (((seg)->base == 0xffffffff) || SEG_NOT_WRITABLE(seg)) {   \
-            x86gpf("Segment can't write", 0);                         \
-            return 1;                                                 \
-        }                                                             \
+#define SEG_CHECK_WRITE(seg)                                 \
+    do {                                                     \
+        if (SEG_IS_NULL(seg) || SEG_NOT_WRITABLE(seg)) {     \
+            x86gpf("Segment can't write", 0);                \
+            return 1;                                        \
+        }                                                    \
     } while (0)
 
-#define SEG_CHECK_WRITE_REP(seg)                                  \
-    if (((seg)->base == 0xffffffff) || SEG_NOT_WRITABLE(seg)) {   \
-        x86gpf("Segment can't write", 0);                         \
-        break;                                                    \
+#define SEG_CHECK_WRITE_REP(seg)                     \
+    if (SEG_IS_NULL(seg) || SEG_NOT_WRITABLE(seg)) { \
+        x86gpf("Segment can't write", 0);            \
+        break;                                       \
     }
 
 #define CHECK_READ(chseg, low, high)                                                  \

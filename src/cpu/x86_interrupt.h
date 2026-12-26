@@ -23,16 +23,9 @@ extern int      cpu_lapic_highest_deliverable_irr_index(uint8_t lapic_index, int
 extern uint8_t  cpu_lapic_extint_live[];
 
 /* IOAPIC arbitrates first; PIC remains only while platform allows fallback. */
-static inline int
-x86_external_interrupt_pending(void)
+static __attribute__((noinline)) int
+x86_external_interrupt_pending_apic(void)
 {
-    if (!ioapic_irq_path_active) {
-        /* In cascade mode only the master's output reaches the CPU. */
-        if (cascade)
-            return !!pic.int_pending;
-        return pic_any_pending();
-    }
-
     /* Nothing from the 8259, nothing in the processor's IRR (local APIC
        for the active CPU), no ExtINT: the full answer below would be no,
        whatever the APIC's enable state. */
@@ -56,6 +49,20 @@ x86_external_interrupt_pending(void)
         return 0;
 
     return pic_any_pending();
+}
+
+/* Run per instruction: keep the common non-APIC case inline. */
+static inline __attribute__((always_inline)) int
+x86_external_interrupt_pending(void)
+{
+    if (!ioapic_irq_path_active) {
+        /* In cascade mode only the master's output reaches the CPU. */
+        if (cascade)
+            return !!pic.int_pending;
+        return pic_any_pending();
+    }
+
+    return x86_external_interrupt_pending_apic();
 }
 
 static inline int

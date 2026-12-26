@@ -52,6 +52,7 @@ device_add(const device_t *d)
 static int context_inst;
 void device_context_inst(UNUSED(const device_t *dev), int inst) { context_inst = inst; }
 void device_context_restore(void) { context_inst = 0; }
+int  device_available(UNUSED(const device_t *dev)) { return 1; }
 int  device_has_config(const device_t *dev) { return dev->config != NULL; }
 const char *device_get_internal_name(const device_t *dev) { return dev->internal_name; }
 
@@ -138,9 +139,9 @@ main(void)
 {
     pcmcia_cf_config_init();
     /* A hard reset: a 3C589D in A, B empty. */
-    pcmcia_enabled      = 1;
-    pcmcia_card_type[0] = 1;
-    pcmcia_card_type[1] = 0;
+    pcmcia_controller_type = pcmcia_controller_get_from_internal_name("pcic_pd6722");
+    pcmcia_card_type[0]    = 1;
+    pcmcia_card_type[1]    = 0;
     pcmcia_reset();
     pcmcia_controller_add();   /* an I/O board asking for it too */
     CHECK(controllers == 1, "one controller (%d)", controllers);
@@ -262,9 +263,10 @@ main(void)
     poll(SWAP_POLLS + 2);
     CHECK((pcmcia_card_type[2] == 6) && (live[2] == 6), "the USB card goes into C (type %d, live %d)", pcmcia_card_type[2], live[2]);
     CHECK(pcmcia_usb_card_set(), "saved for C: the machine has a USB bus");
-    pcmcia_enabled = 0;
+    const int saved_controller = pcmcia_controller_type;
+    pcmcia_controller_type = PCMCIA_CONTROLLER_NONE;
     CHECK(!pcmcia_usb_card_set(), "with no controller fitted, none");
-    pcmcia_enabled = 1;
+    pcmcia_controller_type = saved_controller;
     pcmcia_request_card(2, 0);
     poll(1);
     CHECK(!live[2] && !pcmcia_usb_card_set(), "taken out: no USB bus");

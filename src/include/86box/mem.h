@@ -326,6 +326,16 @@ extern page_t  *pages;
 #define mem_a20_reset_line       (cpu_cur->_ctrl._mem_a20_reset_line)
 #define mem_a20_reset_line_fetch (cpu_cur->_ctrl._mem_a20_reset_line_fetch)
 
+/* The entries of readlookup2 (its first half) and writelookup2, without those
+   of the first LOOKUP_HI_FIRST pages: for the compiled accesses that make
+   their limit test on the slow path only (CPU_STATUS_NOTWIDE0DS). */
+#if defined(USE_DYNAREC) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64))
+#    define LOOKUP_HI_FIRST 16
+#    define readlookup2_hi  (cpu_cur->_readlookup2_hi)
+#    define writelookup2_hi (cpu_cur->_writelookup2_hi)
+extern void mem_lookup_hi_start(void);
+#endif
+
 /* What a translate step that walked nothing (its page was in a lookup table,
    or held) leaves as the operand's first walked address, with paging on. The
    _no_mmut accesses walk then, if the entry is gone by the access. A walked
@@ -395,20 +405,21 @@ mem_page_lookup(uint32_t page)
             mem_held_promote();              \
     } while (0)
 
-/* Called from any thread after a change to something the ARM64 block link
-   routine reads about the block it links to (codegen_link.h). */
-#if defined(USE_DYNAREC) && !defined(USE_GDBSTUB) && (defined(__aarch64__) || defined(_M_ARM64))
-extern void     codegen_link_epoch_move(void);
-extern void     codegen_link_epoch_wrap(void);
-extern uint32_t codegen_link_epoch[2];
+/* Called from any thread after a change to something the block link routines
+   read about the block they link to (codegen_link.h). */
+#if defined(USE_DYNAREC) && !defined(USE_GDBSTUB) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64))
+extern void codegen_link_epoch_move(void);
+extern void codegen_link_epoch_wrap(void);
 
+#    ifdef EMU_CPU_H
 /* The same where only the CPU thread comes. */
 static __inline void
 codegen_link_epoch_move_cpu(void)
 {
-    if (!++codegen_link_epoch[0])
+    if (!++cpu_state.link_epoch)
         codegen_link_epoch_wrap();
 }
+#    endif
 #else
 #    define codegen_link_epoch_move()     ((void) 0)
 #    define codegen_link_epoch_move_cpu() ((void) 0)

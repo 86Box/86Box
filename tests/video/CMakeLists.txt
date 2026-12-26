@@ -15,6 +15,12 @@ if(BUILD_TESTING)
     target_include_directories(vid_upd7220_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/include)
     add_test(NAME Upd7220 COMMAND vid_upd7220_tests)
 
+    add_executable(mindset_overscan_tests mindset_overscan_test.c)
+    add_test(NAME Mindset.Overscan COMMAND mindset_overscan_tests)
+
+    add_executable(mindset_tv_mode_tests mindset_tv_mode_test.c)
+    add_test(NAME Mindset.TV COMMAND mindset_tv_mode_tests)
+
     # The COL adapter is included as C.
     add_executable(vid_ec1834_col_tests
         vid_ec1834_col_test.c
@@ -355,6 +361,7 @@ if(BUILD_TESTING)
 
     add_executable(vid_capture_cards_tests
         vid_capture_cards_test.c
+        ../../src/video/vid_saa7110.c
         ../../src/video/vid_s3_scenic_mx2.c
         ../../src/video/vid_video_input.c
         ../../src/video/vid_video_input_native.c

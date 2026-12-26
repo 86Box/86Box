@@ -14,6 +14,7 @@ class SettingsHarddisks;
 class SettingsFloppyCDROM;
 class SettingsOtherRemovable;
 class SettingsOtherPeripherals;
+class SettingsPcmcia;
 
 class Settings : public PagedDialog {
     Q_OBJECT
@@ -53,6 +54,7 @@ private:
         PAGE_FLOPPYCDROM,
         PAGE_REMOVABLE,
         PAGE_OTHER,
+        PAGE_PCMCIA,
         PAGE_COUNT
     };
 
@@ -75,6 +77,7 @@ private:
     SettingsFloppyCDROM        *floppyCdrom;
     SettingsOtherRemovable     *otherRemovable;
     SettingsOtherPeripherals   *otherPeripherals;
+    SettingsPcmcia             *pcmcia;
 
     friend class SettingsMachine;
     friend class SettingsDisplay;
@@ -87,6 +90,7 @@ private:
     friend class SettingsFloppyCDROM;
     friend class SettingsOtherRemovable;
     friend class SettingsOtherPeripherals;
+    friend class SettingsPcmcia;
     friend class DeviceConfig;
 };
 

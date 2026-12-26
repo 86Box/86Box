@@ -197,8 +197,10 @@ void exec386_2386(int32_t c) { (void) c; }
 void execvx0(int32_t c) { (void) c; }
 void execx86(int32_t c) { (void) c; }
 void execxtce(int32_t c) { (void) c; }
+void ops_init_cx5x86(void) { }
 
 #define STUB_OPS(name) void (*name[256])(void)
+STUB_OPS(ops_cx5x86); STUB_OPS(ops_cx5x86_0f);
 STUB_OPS(ops_186); STUB_OPS(ops_186_0f); STUB_OPS(ops_2386_186); STUB_OPS(ops_2386_186_0f);
 STUB_OPS(ops_2386_286); STUB_OPS(ops_2386_286_0f); STUB_OPS(ops_2386_386); STUB_OPS(ops_2386_386_0f);
 STUB_OPS(ops_2386_486_0f); STUB_OPS(ops_2386_REPE); STUB_OPS(ops_2386_REPE_286);

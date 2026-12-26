@@ -1026,6 +1026,7 @@ loadall_load_segment(uint32_t addr, x86seg *s)
     s->ar_high       = 0x00;
     s->limit         = readmemw(0, addr + 4);
     s->checked       = 0;
+    s->null_sel      = 0;
 #ifdef USE_DYNAREC
     if (s == &cpu_state.seg_ds)
         codegen_flat_ds = codegen_wide_ds = 0;
@@ -1109,6 +1110,7 @@ loadall386_load_segment(uint32_t addr, x86seg *s)
     s->base          = readmeml(0, addr + 4);
     s->limit         = readmeml(0, addr + 8);
     s->checked       = 0;
+    s->null_sel      = 0;
 #ifdef USE_DYNAREC
     if (s == &cpu_state.seg_ds)
         codegen_flat_ds = codegen_wide_ds = 0;

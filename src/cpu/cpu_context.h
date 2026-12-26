@@ -298,6 +298,8 @@ typedef struct x86_cpu_t {
     /* Hot per-CPU table pointers (loaded via [RBP+disp] / [REG_CPUSTATE+imm]). */
     uintptr_t               *_readlookup2;
     uintptr_t               *_writelookup2;
+    uintptr_t               *_readlookup2_hi;
+    uintptr_t               *_writelookup2_hi;
     struct page_t          **_page_lookup;
     uint8_t                 *_readlookup_flags;
     struct seg_load_cache_t *_seg_load_cache;

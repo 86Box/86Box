@@ -445,6 +445,9 @@ typedef struct gd54xx_t {
     bool                    vin_odd;
     bool                    vin_pal;
     uint8_t                *vpx_field_pixels;
+    uint8_t                *vpx_snow_frame;
+    uint32_t                vpx_snow_rng;
+    uint16_t                vpx_snow_bar_y;
     pc_timer_t              vport_timer;
     bool                    vport_timer_registered;
     bool                    vport_vref;
@@ -1275,9 +1278,9 @@ gd54xx_vport_capture_field(gd54xx_t *gd54xx)
        input 1, sets AFEND bits 1:0 to 01) and VIN3 on the PixelView, as on
        the VPX reference design. */
     const unsigned rf_input = (gd54xx->capture_mode == CL_CAPTURE_PX4072) ? 1u : 0u;
+    const bool     rf       = !direct && gd54xx->tuner && (vpx3225d_luma_input(&gd54xx->vpx) == rf_input);
     const bool     source   = gd54xx->vin_active &&
-                              (direct || philips_tuner_select(gd54xx->tuner,
-                                                              vpx3225d_luma_input(&gd54xx->vpx) == rf_input));
+                              (direct || philips_tuner_select(gd54xx->tuner, rf));
 
     if (gd54xx->vin_consumer && source) {
         if (cap_en && vpx_out)
@@ -1291,8 +1294,31 @@ gd54xx_vport_capture_field(gd54xx_t *gd54xx)
     const bool raw_field   = (gd54xx->capture_mode == CL_CAPTURE_PX4072) ? !odd : odd;
     gd54xx->vport_field_id = raw_field ^ ((svga->crtc[0x58] & 0x40u) != 0u);
 
+    const bool snow = rf && !signal;
+    if (snow && cap_en && vpx_out && gd54xx->vpx_field_pixels) {
+        const unsigned h = gd54xx->vin_pal ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
+        if (!gd54xx->vpx_snow_frame)
+            gd54xx->vpx_snow_frame = malloc(VIDEO_INPUT_RAW_WIDTH * VIDEO_INPUT_PAL_HEIGHT * 2u);
+        if (gd54xx->vpx_snow_frame) {
+            gd54xx->vpx_snow_bar_y = (uint16_t) ((gd54xx->vpx_snow_bar_y + 4u) % (h / 2u));
+            for (unsigned y = odd ? 1u : 0u; y < h; y += 2u)
+                video_input_fill_snow_line(&gd54xx->vpx_snow_rng,
+                                           gd54xx->vpx_snow_frame + (size_t) y * VIDEO_INPUT_RAW_WIDTH * 2u,
+                                           VIDEO_INPUT_RAW_WIDTH, y / 2u, h / 2u,
+                                           gd54xx->vpx_snow_bar_y, 9u, false);
+            frame = (video_input_frame_t) {
+                .data       = gd54xx->vpx_snow_frame,
+                .width      = VIDEO_INPUT_RAW_WIDTH,
+                .height     = h,
+                .stride     = VIDEO_INPUT_RAW_WIDTH * 2u,
+                .standard   = (video_input_standard_t) video_input_standard,
+                .has_signal = true
+            };
+        }
+    }
+
     if (!cap_en || !vpx_out || !frame.data ||
-        (direct ? !frame.has_signal : (!gd54xx->vpx.signal || !gd54xx->vpx_field_pixels))) {
+        (direct ? !frame.has_signal : ((!gd54xx->vpx.signal && !snow) || !gd54xx->vpx_field_pixels))) {
         gd54xx->vport_line_count = 0;
         return;
     }
@@ -3111,6 +3137,14 @@ gd54xx_recalctimings(svga_t *svga)
         }
     } else
         svga->hoverride = 1;
+
+    /* The GD5401's BIOS ends the horizontal blanking where the character counter
+       wraps in its 800-dot modes (total 128, blanking end 0). The blanking is over
+       by the line's first character then, which svga.c would count as blanked and
+       take off the display: 792 dots instead of 800. */
+    if ((svga->crtc[0x27] == CIRRUS_ID_CLGD5401) && ((svga->hblank_end_val & 0x3f) == (svga->htotal & 0x3f)) &&
+        (svga->hblankstart < svga->htotal))
+        svga->hblank_end_val = (svga->htotal - 1) & 0x3f;
 
     svga->rowoffset = (svga->crtc[0x13]) | (((int) (uint32_t) (svga->crtc[0x1b] & 0x10)) << 4);
 
@@ -7624,6 +7658,7 @@ gd54xx_close(void *priv)
         vpx3225d_i2c_detach(i2c_gpio_get_bus(gd54xx->i2c), VPX3225D_DEFAULT_ADDRESS, &gd54xx->vpx);
     }
     free(gd54xx->vpx_field_pixels);
+    free(gd54xx->vpx_snow_frame);
 
     svga_close(&gd54xx->svga);
 

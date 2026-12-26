@@ -15,8 +15,9 @@
  *                                             the default on a machine that
  *                                             has one)
  *               socket_a = te100pc16          card internal names
- *               socket_a_net_type = slirp     none, slirp or pcap
- *               socket_a_net_host = ...       the pcap host interface
+ *               socket_a_net_type = slirp     the link, as net_01_net_type does
+ *               socket_a_host_device = ...    and the other net_01_* keys, with
+ *                                             the socket_a_ prefix
  *               socket_b = compactflash
  *               socket_b_cf_image = ...      raw CompactFlash image
  *               socket_b_cf_wp = 1           optional write protection
@@ -91,24 +92,25 @@ extern const device_t pcic_vg469_device;
 
 int pcmcia_controller_type;
 
-static const struct {
-    const device_t *dev;
-    int             pci;
-} controllers[] = {
+typedef const struct {
+    const device_t *device;
+} PCMCIA_CONTROLLER;
+
+static PCMCIA_CONTROLLER pcmcia_controllers[] = {
     // clang-format off
-    { &pcic_pd6722_device, 0 },
-    { &pcic_vg469_device,  0 },
-    { &pcic_pd6729_device, 1 },
-    { &pcic_pci1131_device, 1 },
-    { &device_internal,    0 }, /* the machine's own: machine_t.pcmcia_device */
-    { NULL,                0 }
+    { &device_none,        },
+    { &device_internal,    }, /* the machine's own: machine_t.pcmcia_device */
+    /* ISA */
+    { &pcic_pd6722_device, },
+    { &pcic_vg469_device,  },
+    /* PCI */
+    { &pcic_pd6729_device, },
+    { &pcic_pci1131_device, },
+    { NULL                 }
     // clang-format on
 };
 
-int  pcmcia_enabled;
 int  pcmcia_card_type[PCMCIA_SOCKETS];
-int  pcmcia_net_type[PCMCIA_SOCKETS];
-char pcmcia_net_host[PCMCIA_SOCKETS][128];
 
 static const struct {
     const device_t *dev;
@@ -325,51 +327,48 @@ pcmcia_controller_count(void)
 {
     int n = 0;
 
-    while (controllers[n].dev)
+    while (pcmcia_controllers[n].device)
         n++;
     return n;
+}
+
+int
+pcmcia_controller_available(int c)
+{
+    if (pcmcia_controllers[c].device)
+        return device_available(pcmcia_controllers[c].device);
+
+    return 1;
 }
 
 const device_t *
 pcmcia_controller_get_device(int c)
 {
-    return ((c >= 0) && (c < pcmcia_controller_count())) ? controllers[c].dev : controllers[0].dev;
+    return pcmcia_controllers[c].device;
 }
 
 const char *
 pcmcia_controller_get_internal_name(int c)
 {
-    return pcmcia_controller_get_device(c)->internal_name;
+    return device_get_internal_name(pcmcia_controllers[c].device);
 }
 
 int
 pcmcia_controller_get_from_internal_name(const char *s)
 {
-    for (int c = 0; controllers[c].dev; c++)
-        if (!strcmp(controllers[c].dev->internal_name, s))
+    for (int c = 0; pcmcia_controllers[c].device; c++)
+        if (!strcmp(pcmcia_controllers[c].device->internal_name, s))
             return c;
-    return 0;
+    return PCMCIA_CONTROLLER_NONE;
 }
 
 int
 pcmcia_controller_has_config(int c)
 {
-    /* The internal one: the settings ask the machine's device itself. */
-    if (pcmcia_controller_is_internal(c))
+    if (!pcmcia_controllers[c].device)
         return 0;
-    return pcmcia_controller_get_device(c)->config != NULL;
-}
 
-int
-pcmcia_controller_is_internal(int c)
-{
-    return pcmcia_controller_get_device(c) == &device_internal;
-}
-
-int
-pcmcia_controller_is_pci(int c)
-{
-    return ((c >= 0) && (c < pcmcia_controller_count())) ? controllers[c].pci : 0;
+    return device_has_config(pcmcia_controllers[c].device) ? 1 : 0;
 }
 
 /* One controller per machine, whoever asks for it first: the PCMCIA settings
@@ -380,14 +379,14 @@ pcmcia_controller_add(void)
 {
     /* The internal one is the machine's to add, in its init, as internal
        video is: there it also gets the PCI slot the board gives it. */
-    if (!pcmcia_controller_present() && !pcmcia_controller_is_internal(pcmcia_controller_type))
+    if (!pcmcia_controller_present() && (pcmcia_controller_type > PCMCIA_CONTROLLER_INTERNAL))
         device_add(pcmcia_controller_get_device(pcmcia_controller_type));
 }
 
 void
 pcmcia_reset(void)
 {
-    if (!pcmcia_enabled)
+    if (pcmcia_controller_type == PCMCIA_CONTROLLER_NONE)
         return;
 
     pcmcia_controller_add();
@@ -522,7 +521,7 @@ pcmcia_card_is_usb(int card)
 int
 pcmcia_usb_card_set(void)
 {
-    if (!pcmcia_enabled)
+    if (pcmcia_controller_type == PCMCIA_CONTROLLER_NONE)
         return 0;
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
         if (pcmcia_card_is_usb(pcmcia_card_type[s]))
@@ -591,24 +590,12 @@ pcmcia_card_get_device(int card)
 netcard_t *
 pcmcia_network_attach(int socket, void *card_drv, uint8_t *mac, NETRXCB rx, NETSETLINKSTATE set_link_state)
 {
-    const int       slot  = NET_CARD_MAX + socket;
-    netcard_conf_t *conf  = &net_cards_conf[slot];
-    const uint16_t  saved = net_card_current;
-    const uint32_t  link  = conf->link_state;   /* the status bar's Connected */
-    netcard_t      *card;
+    const uint16_t saved = net_card_current;
+    netcard_t     *card;
 
-    memset(conf, 0, sizeof(netcard_conf_t));
-    conf->link_state = link;
-    conf->net_type   = pcmcia_net_type[socket];
-    snprintf(conf->host_dev_name, sizeof(conf->host_dev_name), "%.*s",
-             (int) (sizeof(conf->host_dev_name) - 1), pcmcia_net_host[socket]);
-
-    net_card_current = slot;
+    net_card_current = NET_CARD_MAX + socket;
     card             = network_attach(card_drv, mac, rx, set_link_state);
     net_card_current = saved;
 
-    /* A link that failed to come up was turned into none: so be it in the
-       settings too, as for the adapters of the Network settings. */
-    pcmcia_net_type[socket] = conf->net_type;
     return card;
 }

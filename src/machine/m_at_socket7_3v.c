@@ -1320,16 +1320,80 @@ machine_at_sjptm_init(const machine_t *model)
     return ret;
 }
 
+static const device_config_t acerv35n_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "acerv35n",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "Acer BIOS 2.1 - Release 1.0 C0 R1",
+                .internal_name = "acerv35n_c0r1",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/acerv35n/r01-c0.bin", "" }
+            },
+            {
+                .name          = "Acer BIOS 2.1 - Release 1.0 D1",
+                .internal_name = "acerv35n_d1",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/acerv35n/v35n_d1.bin", "" }
+            },
+            {
+                .name          = "Acer BIOS 2.1 - Release 1.0 D1 Service BIOS 1",
+                .internal_name = "acerv35n",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/acerv35n/v35nd1s1.bin", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t acerv35n_device = {
+    .name          = "Acer V35N",
+    .internal_name = "acerv35n",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = acerv35n_config
+};
+
 int
 machine_at_acerv35n_init(const machine_t *model)
 {
-    int ret;
+    int         ret = 0;
+    const char *fn;
 
-    ret = bios_load_linear("roms/machines/acerv35n/v35nd1s1.bin",
-                           0x000e0000, 131072, 0);
-
-    if (bios_only || !ret)
+    /* No ROMs available */
+    if (!device_available(model->device))
         return ret;
+
+    device_context(model->device);
+    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear(fn, 0x000e0000, 131072, 0);
+    device_context_restore();
 
     machine_at_common_init(model);
 
@@ -1552,7 +1616,7 @@ machine_at_op47_init(const machine_t *model)
     device_add(&intel_flash_bxt_device);
 
     /* The VADEM VG-469 PC Card controller, on the board at 0x3E0. */
-    if (pcmcia_enabled && pcmcia_controller_is_internal(pcmcia_controller_type))
+    if (pcmcia_controller_type == PCMCIA_CONTROLLER_INTERNAL)
         device_add(machine_get_pcmcia_device(machine));
 
     return ret;

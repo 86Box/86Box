@@ -68,6 +68,7 @@ uint8_t        codegen_fpu_tag_valid;
 void          *codegen_gpf_rout;
 void          *codegen_ss_rout;
 int            max_version_refcount;
+int            codegen_reg_in_place;
 
 /* The 486 model reads the CPU type at block start; drive it as a 486. */
 static CPU     harness_cpu = { .cpu_type = CPU_i486DX };

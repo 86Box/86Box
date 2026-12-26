@@ -1087,6 +1087,50 @@ cpu_family_is_eligible(const cpu_family_t *cpu_family, int machine)
     return 0;
 }
 
+static uint32_t
+cpu_machine_base_package(int machine)
+{
+    switch (machines[machine].type) {
+        case MACHINE_TYPE_8088:
+            return CPU_PKG_8088 | CPU_PKG_80C88 | CPU_PKG_8088_EUROPC | CPU_PKG_8088_VTECH;
+        case MACHINE_TYPE_8086:
+            return CPU_PKG_8086 | CPU_PKG_8086_MAZOVIA | CPU_PKG_8086_VTECH;
+        case MACHINE_TYPE_186:
+            return CPU_PKG_186 | CPU_PKG_188;
+        case MACHINE_TYPE_286:
+            return CPU_PKG_286;
+        case MACHINE_TYPE_386SX:
+            return CPU_PKG_386SX;
+        case MACHINE_TYPE_386EX:
+            return CPU_PKG_386EX;
+        case MACHINE_TYPE_M6117:
+            return CPU_PKG_M6117;
+        case MACHINE_TYPE_486SLC:
+            return CPU_PKG_486SLC_IBM | CPU_PKG_486SLC;
+        case MACHINE_TYPE_386DX:
+        case MACHINE_TYPE_386DX_486:
+            return CPU_PKG_386DX | CPU_PKG_386DX_DESKPRO386;
+        case MACHINE_TYPE_SLOT1:
+        case MACHINE_TYPE_SLOT1_2:
+        case MACHINE_TYPE_SLOT1_370:
+            return CPU_PKG_SLOT1;
+        default:
+            return machines[machine].cpu.package;
+    }
+}
+
+/* True when the family belongs to the machine's base series, which is derived
+   from its machine type. A machine may also accept later families (e.g. a V30
+   on a 286 PC-9801VX), but default selection starts from the base series. */
+uint8_t
+cpu_family_is_base(const cpu_family_t *cpu_family, int machine)
+{
+    const uint32_t packages = machines[machine].cpu.package;
+    const uint32_t base     = cpu_machine_base_package(machine);
+
+    return (cpu_family->package & packages) && (cpu_family->package & base);
+}
+
 void
 SF_FPU_reset(void)
 {
@@ -2304,10 +2348,12 @@ cpu_set(void)
             break;
 
         case CPU_Cx5x86:
+            ops_init_cx5x86();
 #ifdef USE_DYNAREC
-            x86_setopcodes(ops_386, ops_c486_0f, dynarec_ops_386, dynarec_ops_c486_0f);
+            dynarec_ops_init_cx5x86();
+            x86_setopcodes(ops_cx5x86, ops_cx5x86_0f, dynarec_ops_cx5x86, dynarec_ops_cx5x86_0f);
 #else
-            x86_setopcodes(ops_386, ops_c486_0f);
+            x86_setopcodes(ops_cx5x86, ops_cx5x86_0f);
 #endif /* USE_DYNAREC */
 
             timing_rr  = 1; /* register dest - register src */
