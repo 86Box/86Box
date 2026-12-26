@@ -108,6 +108,7 @@ private:
     SettingsInputRouting       *audioOutputRouting;
     SettingsInputRouting       *midiRouting;
     SettingsInputRouting       *midiOutputRouting;
+    SettingsInputRouting       *networkRouting;
     SettingsInput              *input;
     SettingsSound              *sound;
     SettingsNetwork            *network;

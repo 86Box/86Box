@@ -227,6 +227,7 @@ add_library(ui STATIC
     qt_inputgraph.cpp
     qt_settingsinputrouting.cpp
     qt_settingsinputrouting.hpp
+    qt_settingsrouting_network.cpp
     qt_settingsrouting_state.cpp
     qt_recording.hpp
     qt_recording.cpp
@@ -273,6 +274,7 @@ add_library(ui STATIC
     qt_settingspcmcia.hpp
     qt_netlinkoptions.cpp
     qt_netlinkoptions.hpp
+    qt_networklink.hpp
     qt_pccard_menu.cpp
     qt_pccard_menu.hpp
     qt_settings_bus_tracking.cpp

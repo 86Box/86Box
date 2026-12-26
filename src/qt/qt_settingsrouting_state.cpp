@@ -257,6 +257,10 @@ SettingsInputRouting::connectNodes(int source, int destination, int port, bool r
         rebuildScene();
         return;
     }
+    if (domain == Network) {
+        connectNetwork(source, destination, port);
+        return;
+    }
     if (domain == AudioPlayback) {
         const auto *card = node(source);
         const auto *sink = node(destination);

@@ -30,6 +30,8 @@ name(Kind kind)
         case MainMix: return QCoreApplication::translate("InputGraph", "Main mix");
         case FileOutput: return QCoreApplication::translate("InputGraph", "File output");
         case MonitorWindow: return QCoreApplication::translate("InputGraph", "Monitor window");
+        case NetworkCard: return QCoreApplication::translate("InputGraph", "Network card");
+        case NetworkHost: return QCoreApplication::translate("InputGraph", "Host network");
         case AudioCard: return QCoreApplication::translate("InputGraph", "Sound card");
         case HostPlayback: return QCoreApplication::translate("InputGraph", "Host audio output");
         case GuestMidi: return QCoreApplication::translate("InputGraph", "Guest MIDI output");
@@ -70,6 +72,7 @@ ports(Kind kind)
         case MonitorWindow:
         case HostPlayback:
         case MidiPlaybackDevice:
+        case NetworkHost:
         case Crop:
         case Resize:
         case Stretch:
@@ -112,14 +115,15 @@ bool
 isOutput(Kind kind)
 {
     return kind == Output || kind == FileOutput || kind == Monitor || kind == MonitorWindow || kind == HostPlayback ||
-           kind == MidiPlaybackDevice || isHardwareSlot(kind);
+           kind == MidiPlaybackDevice || kind == NetworkHost || isHardwareSlot(kind);
 }
 
 bool
 isFixed(Kind kind)
 {
     return isHardwareSlot(kind) || kind == DisplayCard || kind == Monitor || kind == AudioCard ||
-           kind == MainMix || kind == HostPlayback || kind == GuestMidi || kind == MidiPlaybackDevice;
+           kind == MainMix || kind == HostPlayback || kind == GuestMidi || kind == MidiPlaybackDevice ||
+           kind == NetworkCard || kind == NetworkHost;
 }
 
 Nodes
@@ -180,6 +184,8 @@ available(Kind kind, int domain)
         return kind == AudioCard || kind == HostPlayback;
     if (domain == MidiPlayback)
         return kind == GuestMidi || kind == MidiPlaybackDevice;
+    if (domain == Network)
+        return kind == NetworkCard || kind == NetworkHost;
     if (kind == Output || kind == Split)
         return true;
     switch (domain) {

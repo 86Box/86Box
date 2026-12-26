@@ -187,6 +187,7 @@ Settings::Settings(QWidget *parent, int layout)
     audioOutputRouting = nullptr;
     midiRouting        = nullptr;
     midiOutputRouting  = nullptr;
+    networkRouting     = nullptr;
     input              = nullptr;
     sound              = nullptr;
     network            = nullptr;
@@ -646,6 +647,8 @@ Settings::openPageDialog(int index, const QString &tab, int tabIndex)
                 focusDriveTab(w, dlg, {});
             if (expansion && pageStack()->currentWidget() == expansion)
                 expansion->refresh();
+            if (networkRouting)
+                networkRouting->refreshNetwork();
         });
         pageDialogs.insert(index, dlg);
     }
@@ -755,6 +758,9 @@ Settings::ensurePage(int index)
         case PAGE_ROUTING:
             ensurePage(PAGE_DISPLAY);
             ensurePage(PAGE_SOUND);
+            ensurePage(PAGE_NETWORK);
+            ensurePage(PAGE_PORTS);
+            ensurePage(PAGE_PCMCIA);
             if (!routingTabs) {
                 routingTabs = new QTabWidget(this);
                 routingTabs->setObjectName("routingTypes");
@@ -798,6 +804,13 @@ Settings::ensurePage(int index)
                 addRoutingType(tr("Video"), "display", videoRouting, videoOutputRouting);
                 addRoutingType(tr("Audio"), "sound", audioRouting, audioOutputRouting);
                 addRoutingType(tr("MIDI"), "midi", midiRouting, midiOutputRouting);
+                networkRouting = new SettingsInputRouting(InputGraph::Network, routingTabs);
+                networkRouting->setObjectName("networkRouting");
+                routingTabs->addTab(networkRouting, QIcon(QStringLiteral(":/settings/qt/icons/network.ico")), tr("Network"));
+                connect(networkRouting, &SettingsInputRouting::networkCardSettingsRequested, this,
+                        [this](int card) { openPageDialog(PAGE_NETWORK, {}, card); });
+                connect(networkRouting, &SettingsInputRouting::pcCardSettingsRequested, this,
+                        [this](int socket) { openPageDialog(PAGE_PCMCIA, {}, socket + 1); });
                 for (auto *page : { audioRouting, midiRouting }) {
                     connect(page, &SettingsInputRouting::soundCardsChanged, this, [this, page] {
                         if (page == audioRouting)
@@ -826,6 +839,7 @@ Settings::ensurePage(int index)
             audioOutputRouting->setCdromDrives(configuredCdroms());
             audioOutputRouting->refreshSoundOutput();
             midiOutputRouting->refreshSoundOutput();
+            networkRouting->setNetworkPages(network, pcmcia, ports);
             videoOutputRouting->setDisplayOutputCards(display->displayCardName(0), display->displayCardName(1));
             break;
 
