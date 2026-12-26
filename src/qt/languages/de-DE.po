@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-17 04:26+0000\n"
-"Last-Translator: ttaute <tillmann07@outlook.de>\n"
+"PO-Revision-Date: 2026-12-26 04:50+0000\n"
+"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: German <https://weblate.86box.net/projects/86box/86box/de/>\n"
 "Language: de-DE\n"
 "MIME-Version: 1.0\n"
@@ -25,10 +25,10 @@ msgid "&Hard reset"
 msgstr "&Kaltstart"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "Kaltstart ins &Setup (HELP gedrückt halten)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
-msgstr ""
+msgstr "Kaltstart mit gedrückter HELP-Taste, um das Setup-Menü aufzurufen"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Strg+Alt+Entf"
@@ -55,7 +55,7 @@ msgid "&Hide status bar"
 msgstr "&Statusleiste ausblenden"
 
 msgid "Show US&B activity"
-msgstr ""
+msgstr "US&B-Aktivität anzeigen"
 
 msgid "Hide &toolbar"
 msgstr "&Werkzeugleiste ausblenden"
