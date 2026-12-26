@@ -1,15 +1,9 @@
-# PC-9821An experimental firmware profile
+# PC-9821An firmware and hardware
 
-The `pc9821an` profile runs NEC's PC-9821An firmware from the user's supplied
-ROM banks. It is an experimental development target, not complete emulation
-of the machine. In 86Box the An has its own ID (`PC98_MODEL_AN`) and shares
-the PC-9821Ap2's hardware features (`pc98_features()` in `pc98_rom.h`), plus
-the DRAM decoding of the BX4 and Xe10. It differs further where its firmware
-or hardware is known to.
-
-This document records everything found about the An while bringing it up,
-including what is not modelled and why. Where a statement is an inference
-rather than a measurement or a quotation, it says so.
+The `pc9821an` profile uses its own eight ROM banks. It shares the Ap2's
+display and sound hardware model, the BX4/Xe10 SIMM decoder and a
+two-bank IDE interface. The An also has an ECP printer port and the
+serial FIFOs found on early boards.
 
 ## The machine
 
@@ -82,7 +76,10 @@ and traces, and are marked as such.
 
 ## Firmware
 
-The supplied dump was read with getitf98 V3.26 by まりも on a real An and
+The character generator requires `machines/pc9821/font.rom` (46800h
+bytes) in the ROM root.
+
+The firmware dump was read with getitf98 V3.26 by まりも on a real An and
 reports the CPU as "Pentium またはその上位互換品". It is eight 32 KiB logical
 banks. getitf98 reported every bank by its own number, banks 3-7 summing to
 00h on both the even and odd byte lanes, and banks 0-3 together summing to
@@ -104,6 +101,12 @@ treats the first eight banks of the Ap2's flash image. Offsets below are
 `bank:offset` within these files.
 
 ### IDE BIOS (bank 3)
+
+The ITF checks 00F0h bit 5 before copying and enabling the IDE BIOS
+(F800:1D6Bh and F800:332Ah). Only bank 0 contributes to this check.
+An empty primary bank reads 60h at 00F0h, a populated one 40h.
+Port 0435h bit 1 is a separate writable latch initialised from the
+presence of drives on either bank.
 
 The An's IDE BIOS is the Ap2's with three bug fixes. It uses the same ports
 (task file 0640h-064Eh, 074Ch, 1E8Eh, IRQ 9 through the slave 8259), the same
@@ -195,23 +198,19 @@ Error messages and where they are raised:
   0534h bit 1 the Ap2 sets on a cold boot.
 * The local-bus video initialisation through AC6Ch/AC6Eh changed (the An
   drops the Ap2's 5421h/5430h/5440h setup and adds 5433h/5432h with a table
-  at 4:08BD); not analysed further.
+  at 4:08BD).
 
-The full disassembly comparison (banks 3 and 4, with offsets) was done with
-capstone against the Ap2's banks; this section keeps its findings that
-matter for emulation.
+## Machine configuration
 
-## Implemented
-
-| | |
+| Component | Emulation |
 |---|---|
 | Machine | `pc9821an`, "[C-BUS] NEC PC-9821An", `MACHINE_TYPE_SOCKET5`, 4-128 MiB in 4 MiB steps |
-| Board | `PC98_MODEL_AN` (the Ap2's features plus DRAM decoding), own motherboard, video and cache devices |
-| ROM files | `roms/machines/pc9821an/PC98BANK0-7.BIN` (getitf98 V3.26 writes them as `BANK0-7.BIN`; rename them), each exactly 32,768 bytes; all eight required, no fallback to Ap2 firmware |
+| Board | `PC98_MODEL_AN` with dedicated motherboard, video and cache devices |
+| ROM files | Eight 32,768-byte banks under `machines/pc9821an/`, named `PC98BANK0.BIN` through `PC98BANK7.BIN`. The getitf98 V3.26 names omit the `PC98` prefix. |
 | NVR files | `pc9821an.sdip`, `pc9821an_sram.nvr`, `pc9821an_memsw.nvr` |
 | CPUs | Pentium (P54C) 90, 120 and 150, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90, PR120 and PR150, Cyrix 6x86 PR150+; re-clocked to 60 MHz: Pentium 200, WinChip 2A 233, Cyrix MII PR300, AMD K6-2 333/66 (`cpu_is_eligible()`, `machine_pc98_cpu_board_speed()`) |
-| IDE | `ide_pc9821an_device`: the BX4's two-bank interface (0430h-0435h); an empty bank reads FFh |
-| Video | A-Mate dual GDC + GRCG/EGC/PEGC, optional onboard S3 86C928 (the Ap2's G8PHH model) |
+| IDE | `ide_pc9821an_device` with two banks, 256-byte sector support and FFh reads on an empty bank |
+| Video | [Dual µPD72020, GRCG, EGC and PEGC](pc98-video.md), optional [S3 86C928 or window accelerator board](pc98-window-accelerators.md) |
 | Sound | built-in 86 (YM2608), as the Ap2 |
 
 * **CPU list.** The board has no multiplier or bus setting. These drop into
@@ -268,7 +267,7 @@ matter for emulation.
 
 The An sizes its SIMMs with the BX4's DRAM row controller registers: 0530h
 index, 0531h data; index n is the first MiB row n decodes and 80h|n the last.
-The BX4 model (`pc98_simm_*`, see `pc98-bx4-experimental.md`) runs the An
+The [BX4 memory model](pc98-bx4-experimental.md#memory) (`pc98_simm_*`) runs the An
 with four rows, banks of up to 32 MiB and no fixed DRAM below the rows.
 
 * The ITF (4:2B68-2C3C) sets row n's start just above the DRAM found so far
@@ -306,27 +305,11 @@ when it stops changing (it finishes at about 9 s with 128 MiB on the P90).
 What a real An reports below 16 MiB is not known; with the Ap2's 384 KiB
 remap the An reported RAM less 640 KB there instead.
 
-## Verification
+## System setup
 
-With the supplied banks, on the P90 and the WinChip 2 240:
-
-* POST shows `CPU MODE  High` and the memory line with no error, and reaches
-  "システムディスクをセットしてください" with no boot media. The same holds, with
-  64 MiB and the CPU cache left on, for the WinChip C6 240, the K5 PR90,
-  PR120 and PR150, the P54C 120 and 150, and the Cyrix 6x86 PR150+ (which
-  the ITF records with the Pentium's CPU code).
-* HELP at power-on opens the setup menu (システムセットアップメニュー,
-  "Copyright (C) NEC Corporation 1994"): 動作環境の設定, ディップスイッチ1-3の設定,
-  省電力の設定, 入出力デバイスの設定. 入出力デバイス has the window accelerator
-  address (F00/F20/F40/F60), ディスク接続ユニット and H/N switching; no CPU,
-  cache or IDE settings.
-* The IDE BIOS registers an attached disk (BIOS data area 055Ch/055Dh = 03h
-  01h with a 500 MB disk), and DOS sees a large disk.
-* Memory counts as in the table above for 4-128 MiB, including after a hard
-  reset and when the configured RAM changes between boots (16, 128, 64, 32,
-  128 MiB in one VM).
-* The PC-9821Ap2 and PC-9801BX4 still reach their boot prompts, the BX4 with
-  the same counts (16 MiB `640KB +14336KB`, 64 MiB `640KB + 63488KB`).
+Holding HELP at power-on opens the setup menu in bank 3. The I/O device
+settings include the window accelerator address (F00/F20/F40/F60), disk
+unit and H/N switching.
 
 ## Printer port
 
@@ -335,7 +318,7 @@ The An has the 36-pin IEEE 1284 port at 0140h-014Eh with ECP mode
 The ITF announces it in 0:0458h bit 1 and 0:05B3h bit 7 (4:34E3), from which
 Windows 98 installs "36pin Parallel Interface" (`*nEC1401`); with the ports
 missing it reports Code 24. The Ap2's ITF does the same (`itf.rom` 1825h).
-The registers are described in pc98-bx4-experimental.md.
+See the [BX4 and Xe10 register descriptions](pc98-bx4-experimental.md#board-registers).
 
 ## RS-232C FIFO
 
@@ -350,16 +333,11 @@ ITF's writes to 0138h prove nothing, because the Ap2's ITF makes them too.
 
 ## Not modelled
 
-* **0434h, 0435h, 0436h, 063Fh, 0535h.** Their functions on the An are
-  unknown, so they are left undecoded: writes go nowhere and reads return
-  FFh. The firmware only ever reads 0435h, 0436h and 063Fh to modify and
-  write them back (every reference in all eight banks); none is compared
-  against an expected value. Undecoded, 063Fh reads bit 7 set, so the ITF
-  always takes its extra 043Dh check after the L2 test, which passes. On the
-  BX4, 0434h is the extended RS-232C clock/detach register and 0435h is IDE
-  HDD presence. The An's ITF writes 40h to 0434h where the BX4's writes 00h,
-  and `io_rs.txt` gives bit 6 the opposite sense on the two, so the BX4's
-  register must not be reused for the An.
+* **0434h, 0436h, 063Fh, 0535h.** The An model leaves these ports
+  undecoded. The ITF reads bit 7 of 063Fh as set and performs an extra
+  043Dh check after the L2 test. The An writes 40h to 0434h where the
+  BX4 writes 00h. `io_rs.txt` gives bit 6 opposite senses on these two
+  boards.
 * **The i82497 and its L2** beyond the 043Dh test latch: no cache timing.
 * **CPU clock.** 045Fh keeps the value the ITF writes and lengthens `OUT 5Fh`
   accordingly; it does not change the emulated CPU speed, and the ITF reports
@@ -424,5 +402,3 @@ resistor across the rail inside the supply.
   https://inversenet.co.jp/pclist/product/NEC-desk/PC-9821An-C9T.html
 * The getitf98 dump of a real An, ITF revision 0.22, compared byte-for-byte
   and by disassembly against the PC-9821Ap2's `phd0104.rom`.
-
-No firmware bytes are committed to this repository.

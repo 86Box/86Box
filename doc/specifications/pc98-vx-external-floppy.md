@@ -2,9 +2,8 @@
 
 The VX motherboard supports physical FDC units 2 and 3 as external 1 MB
 mechanisms, alongside internal dual-mode units 0 and 1. This uses the default
-SW1-4 numbering; pair swapping is not added by this change. Configure the third
-and fourth floppy mechanisms and mount ordinary PC-98 2HD media. Both 5.25-inch
-1.2 MB and 3.5-inch NEC 1.25 MB mechanisms are covered.
+SW1-4 numbering. Pair swapping is unsupported. The external pair accepts
+5.25-inch 1.2 MB and 3.5-inch NEC 1.25 MB mechanisms.
 
 NEC/ASCII's *PC-9800 Technical Data Book, Hardware* (1993), section 8.3,
 printed pp.213 and 218-219, distinguishes the internal dual-mode pair from
@@ -20,20 +19,11 @@ motor pins even with internal MTON clear. Selecting an external unit fixes
 its data rate at 500 kbit/s and chooses the NEC 3.5-inch DENSEL polarity when
 needed. For a 5.25-inch mechanism, the VX accounts for the configured drive's
 DENSEL wiring inversion. CCh READY follows the selected physical unit,
-including units 2/3.
-The existing command route still owns IRQ/DMA until its result is drained.
+including units 2/3. The [controller](pc98-floppy-controller.md) holds
+the IRQ/DMA route through the result phase.
 
-`pc98_vx_external_tests` uses the production motherboard, FDC, drive timers and
-IMG/86F backend with host scheduling, IRQ observation and DMA memory adapted.
-Four different synthetic images expose incorrect drive selection and writes
-to another mechanism. Tests read both heads of every drive, write and read
-back only the external pair, and compare all four files against the exact
-expected images. They cover normal/turbo modes, 3.5/5.25-inch media, write
-protection, empty external mechanisms, fixed external density, READY and reset.
+The external pair supports 1 MB operation only. The PC-9801-87 adapter
+used on other machines is outside this model. DOS drive letters depend on
+the installed block devices.
 
-This does not add an external PC-9801-87 adapter, external 640 KB or 1.44 MB
-operation, or external-drive support to other motherboard models. DOS drive
-letters and installation of additional DOS block devices are separate from
-the physical FDC units and BIOS unit addresses.
-
-Manual: <https://vtda.org/docs/computing/NEC/PC-9800TechnicalDataBookHARDWARE%2BOCR_1993.pdf>.
+[NEC/ASCII, PC-9800 Technical Data Book, Hardware (1993)](https://vtda.org/docs/computing/NEC/PC-9800TechnicalDataBookHARDWARE%2BOCR_1993.pdf)

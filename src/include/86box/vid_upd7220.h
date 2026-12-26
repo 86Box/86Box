@@ -1,9 +1,12 @@
 /*
- * Clean uPD7220/82720 core for the 86Box upd7220-code branch.
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
  *
- * This file intentionally contains no 86Box-specific device glue.  The core is
- * callback-driven so a PC-98 front-end can give the text and graphics GDCs
- * independent VRAM spaces while still using the same command processor.
+ *          This file is part of the 86Box distribution.
+ *
+ *          NEC uPD7220, uPD7220A and uPD72020 graphics display controllers.
  */
 #ifndef EMU_86BOX_VID_UPD7220_H
 #define EMU_86BOX_VID_UPD7220_H
@@ -15,6 +18,12 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+typedef enum upd7220_model_t {
+    upd7220,
+    upd7220a,
+    upd72020
+} upd7220_model_t;
 
 enum {
     UPD7220_SR_DRDY   = 0x01,
@@ -68,6 +77,7 @@ typedef struct upd7220_figs_t {
 } upd7220_figs_t;
 
 typedef struct upd7220_t {
+    upd7220_model_t           model;
     void                     *opaque;
     upd7220_vram_read_cb      vram_read;
     upd7220_vram_write_cb     vram_write;
@@ -99,6 +109,8 @@ typedef struct upd7220_t {
     uint8_t        ra_addr;
     uint16_t       pattern;
     uint16_t       mask;
+    uint16_t       wmask;         /* uPD72020 static write mask */
+    uint8_t        wmask_control; /* WMASK P3 */
     uint16_t       pitch;
     uint32_t       ead;
     uint32_t       lad;
@@ -109,6 +121,10 @@ typedef struct upd7220_t {
     uint8_t  de;
     uint8_t  master;
     uint8_t  vh;
+    uint8_t  vl;
+    uint8_t  field;
+    uint8_t  ce;          /* accept external sync after START */
+    uint8_t  resync;      /* RESET1 or BLANK1 in slave mode */
     uint8_t  draw_wait_enabled;
     uint8_t  vblank;
     uint16_t aw;
@@ -186,7 +202,7 @@ typedef struct upd7220_t {
     int32_t  work_arc_d;
 } upd7220_t;
 
-void upd7220_init(upd7220_t *gdc, void *opaque,
+void upd7220_init(upd7220_t *gdc, upd7220_model_t model, void *opaque,
                   upd7220_vram_read_cb rd, upd7220_vram_write_cb wr);
 void upd7220_reset(upd7220_t *gdc);
 /* UPD7220_OPT_* bits. They survive upd7220_reset(). */
@@ -202,6 +218,8 @@ uint8_t upd7220_dack_read(upd7220_t *gdc);
 
 void upd7220_lpen(upd7220_t *gdc, int level, uint32_t current_word_addr);
 void upd7220_set_retrace(upd7220_t *gdc, int hblank, int vsync, int vblank);
+/* BLANK output pin, independent of the status register's HBLANK bit. */
+int  upd7220_blank_active(const upd7220_t *gdc);
 void upd7220_advance(upd7220_t *gdc, uint32_t two_x_wclk_periods);
 /* Zero when idle, waiting for the host to drain read data, or suspended by
  * LPEN/DW. Includes data-register refills and active DMA gating edges. */

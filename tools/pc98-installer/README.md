@@ -92,22 +92,16 @@ discarded the source changes. Backups remain untracked.
 
 ## PC-98 setup and scope
 
-Select **NEC PC-9801VX** after building. Supply your existing firmware using
-the layout documented in `doc/specifications/pc98-release-audit.md` in the
-patched source. The BX4 profile is experimental; its limits are documented
-in `pc98-bx4-experimental.md`. The source includes the text partition fix,
-PC-98 storage and sound devices, input support, firmware handling, CPU
-upgrade settings, and related shared-subsystem fixes present locally.
-
-ROMs, disk images, VM settings, executables, debug captures, demo build
-folders, the separate `98bridge-software` project, and SID conversion work
-are excluded. Demo-specific source fixes and HDIs remain separate artifacts.
-This installer makes no claim of complete physical-hardware accuracy.
+The patched source describes firmware layouts and machine options under
+`doc/specifications/`. See `pc98-vx-cycle-timing.md` for the PC-9801VX,
+`pc98-bx4-experimental.md` for the BX4 and Xe10, and `pc98-an-experimental.md`
+for the An. Supply the firmware separately. The package excludes ROMs,
+disk images, VM settings and executables.
 
 `manifest.json` lists every source path, patch checksum, baseline, and local
 snapshot revision. The two patch files can also be reviewed directly. The
-source retains its existing copyright and license notices; `COPYING` is
-included. Hardware audits document outside influences and validation limits.
+source retains its existing copyright and license notices. The package
+includes `COPYING`.
 
 The reusable exporter is `tools/build_pc98_installer.py` in the local
 repository. Its `--upstream-checkout` must contain the verified upstream

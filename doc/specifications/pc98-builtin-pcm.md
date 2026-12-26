@@ -135,22 +135,6 @@ board's own.
   been run against it yet; playback and capture through the Windows 95 or
   DOS drivers are unverified.
 
-## Verification
-
-* After a cold start of each machine with factory settings, the registers
-  read as in the table above.
-* Programming the CS4231 timer (I20/I21 = 0020h, I10 bit 1, I16 bit 6) sets
-  the status INT bit (0F46h = CDh) and raises slave PIC IR4, IRQ 12 = INT5,
-  the line the POST selected.
-* The machines' POST, SETUP (HELP at power-on) and disk boots are unchanged
-  with the device fitted.
-* The standalone PC-98 sound tests (`tests/sound/pc98`) build this device
-  with the CS4231 calls stubbed and check the decoder's enable bit, moving the
-  ID slot, the interrupt and DMA routing, and a PC-9801-86 board's A460h with
-  the decoder on (FFh, so the bus reads 73h) and off (the board's own 4xh ID).
-  They also check that the POST's 73h write cuts the board's OPNA off, and
-  that clearing A460h bit 1 brings it back with the decoder still on.
-
 ## References
 
 * NP2kai, [`cbus/cs4231io.c`](https://github.com/AZO234/NP2kai/blob/master/cbus/cs4231io.c)
