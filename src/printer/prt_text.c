@@ -9,7 +9,7 @@
  *          Simple old text printers were unable to do any formatting
  *          of the text. They were just sheets of paper with a fixed
  *          size (in the U.S., this would be Letter, 8.5"x11") with a
- *          set of fixed margings to allow for proper operation of the
+ *          set of fixed margins to allow for proper operation of the
  *          printer mechanics. This would lead to a page being 66 lines
  *          of 80 characters each.
  *
