@@ -22,17 +22,17 @@ The following is a list of the model 5551-M1x systemboard features:
 
 * Intel 80286 CPU operating at 10 MHz
 * Panasonic MN12862 peripheral controller chipset for 808x
-** 8284A: clock generator
-** 8254:  three programmable timer/counter
-** 8237A: four-channel DMA controller
-** 8259A: eight-level programmable interrupt controller
+  * 8284A: clock generator
+  * 8254:  three programmable timer/counter
+  * 8237A: four-channel DMA controller
+  * 8259A: eight-level programmable interrupt controller
 * 32 KB IPL ROM
 * 512 KB 210 ns font ROM (JIS X 0201, JIS X 0208 Level 1, 2 and IBM character set)
 * 1 MB RAM for main memory
 * 4 KB 45 ns SRAM for code buffer and 256 KB 130ns DRAM for video memory
 * CMOS RAM with battery backup
-** Oki MSM5832: Real-time clock
-** Toshiba TC5514APL-2: 1,024 word in nibble static RAM
+  * Oki MSM5832: Real-time clock
+  * Toshiba TC5514APL-2: 1,024 word in nibble static RAM
 * Socket for the 80287 coprocessor
 * NEC uPD765A floppy drive controller + SED9420C floppy data separator
 * 25-pin RS-232C serial port (INS8250AV)
@@ -232,6 +232,6 @@ Unfortunately, little information is available for the series.
 It seems IBM Japan published official reference books in 1986, but are still not available in online.
 
 * IBM Multistation 5550/5540 System Unit Technical Reference (N:GA18-2424)
-** Summary, System, File, Display, Additional technical information, Logic diagrams
+  * Summary, System, File, Display, Additional technical information, Logic diagrams
 * IBM Multistation 5550/5540 Peripherals Technical Reference (N:GA18-2412)
-** Keyboard / Mouse, Printer, Async card, SDLC/BSC card, Additional technical information
+  * Keyboard / Mouse, Printer, Async card, SDLC/BSC card, Additional technical information
