@@ -428,6 +428,80 @@ end_command(voodoo_t *voodoo)
     }
 }
 
+/*Bytes per pixel of a solid fill or plain copy that can be drawn a row at a time, 0 if the blit has to go pixel by pixel*/
+static int
+row_bpp(const voodoo_t *voodoo)
+{
+    const uint32_t command = voodoo->banshee_blt.command;
+
+    if ((command >> 24) != 0xcc || (voodoo->banshee_blt.commandExtra & (CMDEXTRA_SRC_COLORKEY | CMDEXTRA_DST_COLORKEY)))
+        return 0;
+    if ((command & (COMMAND_PATTERN_MONO | COMMAND_TRANS_MONO)) == (COMMAND_PATTERN_MONO | COMMAND_TRANS_MONO))
+        return 0;
+    /*Blits from right to left are rare, and rows of one pixel gain nothing*/
+    if ((command & COMMAND_DX) || voodoo->banshee_blt.dstSizeX < 2)
+        return 0;
+
+    switch (voodoo->banshee_blt.dstFormat & DST_FORMAT_COL_MASK) {
+        case DST_FORMAT_COL_8_BPP:
+            return 1;
+        case DST_FORMAT_COL_16_BPP:
+            return 2;
+        case DST_FORMAT_COL_32_BPP:
+            return 4;
+        default:
+            return 0;
+    }
+}
+
+/*Copy one row, left to right, in pieces that are contiguous in memory: up to the edge of a tile, or the whole row.
+  Returns 0, with nothing drawn, if the row has to go pixel by pixel: the source starts left of x = 0 or ends past video
+  memory, or the destination wraps around at its end.*/
+static int
+copy_row(voodoo_t *voodoo, const clip_t *clip, int dst_y, const uint8_t *src_p, uintptr_t src_addr, int src_x, int src_tiled, int bpp)
+{
+    const int dst_x    = voodoo->banshee_blt.dstX;
+    const int x_min    = MAX(dst_x, clip->x_min);
+    int       len      = (MIN(dst_x + voodoo->banshee_blt.dstSizeX, clip->x_max) - x_min) * bpp;
+    int       dst_off  = x_min * bpp;
+    int       src_off  = (src_x + x_min - dst_x) * bpp;
+    int       src_last = src_off + len - bpp;
+
+    if (len <= 0)
+        return 1;
+
+    if (src_tiled)
+        src_last = (src_last & 127) + ((src_last >> 7) * 128 * 32);
+    if (src_off < 0 || (src_addr + src_last) > voodoo->vram_max || get_addr(voodoo, dst_off + len - bpp, dst_y, 0, 0) < get_addr(voodoo, dst_off, dst_y, 0, 0))
+        return 0;
+
+    while (len > 0) {
+        const uint32_t dst_addr = get_addr(voodoo, dst_off, dst_y, 0, 0);
+        uint8_t       *dst      = &voodoo->vram[dst_addr];
+        const uint8_t *src      = &src_p[src_tiled ? ((src_off & 127) + ((src_off >> 7) * 128 * 32)) : src_off];
+        int            size     = len;
+
+        if (voodoo->banshee_blt.dstBaseAddr_tiled)
+            size = MIN(size, 128 - (dst_off & 127));
+        if (src_tiled)
+            size = MIN(size, 128 - (src_off & 127));
+        /*Stop before the first pixel that reads what this piece has written*/
+        if (dst > src && (dst - src) < size)
+            size = MAX((int) (dst - src) / bpp, 1) * bpp;
+
+        memmove(dst, src, size);
+        /*A pixel only marks the page of its first byte*/
+        for (uint32_t page = dst_addr >> 12; page <= ((dst_addr + size - bpp) >> 12); page++)
+            voodoo->changedvram[page] = voodoo->monitor->mon_changeframecount;
+
+        dst_off += size;
+        src_off += size;
+        len     -= size;
+    }
+
+    return 1;
+}
+
 static void
 banshee_do_rectfill(voodoo_t *voodoo)
 {
@@ -437,6 +511,15 @@ banshee_do_rectfill(voodoo_t *voodoo)
     int            pat_y             = (voodoo->banshee_blt.commandExtra & CMDEXTRA_FORCE_PAT_ROW0) ? 0 : (voodoo->banshee_blt.patoff_y + voodoo->banshee_blt.dstY);
     int            use_pattern_trans = (voodoo->banshee_blt.command & (COMMAND_PATTERN_MONO | COMMAND_TRANS_MONO)) == (COMMAND_PATTERN_MONO | COMMAND_TRANS_MONO);
     uint8_t        rop               = voodoo->banshee_blt.command >> 24;
+    int            bpp               = row_bpp(voodoo);
+    int            row_size          = voodoo->banshee_blt.dstSizeX * bpp;
+    uint8_t        row[0x2000 * 4]; /*dstSizeX has 13 bits*/
+
+    /*One row of the colour as source for copy_row(), doubled up from its first pixel*/
+    if (bpp)
+        memcpy(row, &voodoo->banshee_blt.colorFore, bpp);
+    for (int done = bpp; done < row_size; done *= 2)
+        memcpy(&row[done], row, MIN(done, row_size - done));
 
 #if 0
     bansheeblt_log("banshee_do_rectfill: size=%i,%i  dst=%i,%i\n", voodoo->banshee_blt.dstSizeX, voodoo->banshee_blt.dstSizeY, voodoo->banshee_blt.dstX, voodoo->banshee_blt.dstY);
@@ -446,7 +529,7 @@ banshee_do_rectfill(voodoo_t *voodoo)
     for (voodoo->banshee_blt.cur_y = 0; voodoo->banshee_blt.cur_y < voodoo->banshee_blt.dstSizeY; voodoo->banshee_blt.cur_y++) {
         int dst_x = voodoo->banshee_blt.dstX;
 
-        if (dst_y >= clip->y_min && dst_y < clip->y_max) {
+        if (dst_y >= clip->y_min && dst_y < clip->y_max && !(bpp && copy_row(voodoo, clip, dst_y, row, 0, 0, 0, bpp))) {
             int     pat_x        = voodoo->banshee_blt.patoff_x + voodoo->banshee_blt.dstX;
             uint8_t pattern_mask = pattern_mono[pat_y & 7];
 
@@ -589,7 +672,9 @@ do_screen_to_screen_line(voodoo_t *voodoo, uint8_t *src_p, const uintptr_t src_a
 #endif
     if ((voodoo->banshee_blt.srcFormat & SRC_FORMAT_COL_MASK) == (voodoo->banshee_blt.dstFormat & DST_FORMAT_COL_MASK)) {
         /*No conversion required*/
-        if (dst_y >= clip->y_min && dst_y < clip->y_max) {
+        const int bpp = row_bpp(voodoo);
+
+        if (dst_y >= clip->y_min && dst_y < clip->y_max && !(bpp && copy_row(voodoo, clip, dst_y, src_p, src_addr, src_x, src_tiled, bpp))) {
             int     dst_x        = voodoo->banshee_blt.dstX;
             int     pat_x        = voodoo->banshee_blt.patoff_x + voodoo->banshee_blt.dstX;
             uint8_t pattern_mask = pattern_mono[pat_y & 7];
