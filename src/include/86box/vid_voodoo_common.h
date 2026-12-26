@@ -16,6 +16,8 @@
 #ifndef VIDEO_VOODOO_COMMON_H
 #define VIDEO_VOODOO_COMMON_H
 
+#include <stdatomic.h>
+
 #ifdef CLAMP
 #    undef CLAMP
 #endif
@@ -414,16 +416,6 @@ typedef struct voodoo_t {
     int render_threads;
     int odd_even_mask;
 
-    int pixel_count[4];
-    int texel_count[4];
-    int tri_count;
-    int frame_count;
-    int pixel_count_old[4];
-    int texel_count_old[4];
-    int wr_count;
-    int rd_count;
-    int tex_count;
-
     int      retrace_count;
     int      swap_interval;
     uint32_t swap_offset;
@@ -532,7 +524,9 @@ typedef struct voodoo_t {
 
     uint32_t last_write_addr;
 
-    uint32_t fbiPixelsIn;
+    /* All render threads add to this one, so it needs a real atomic add:
+       ATOMIC_ADD is a plain one on x86. */
+    atomic_uint fbiPixelsIn;
     uint32_t fbiChromaFail;
     uint32_t fbiZFuncFail;
     uint32_t fbiAFuncFail;
@@ -743,8 +737,6 @@ typedef struct voodoo_t {
     uint32_t palette_checksum[2];
     int      palette_dirty[2];
 
-    uint64_t time;
-    int      render_time[4];
     uint64_t fifo_full_waits;
     uint64_t fifo_full_wait_ticks;
     uint64_t fifo_full_spin_checks;

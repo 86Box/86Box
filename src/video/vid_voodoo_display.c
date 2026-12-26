@@ -634,9 +634,6 @@ skip_draw:
 
                     thread_set_event(voodoo->wake_fifo_thread);
                     thread_set_event(voodoo_1->wake_fifo_thread);
-
-                    voodoo->frame_count++;
-                    voodoo_1->frame_count++;
                 } else
                     thread_release_mutex(voodoo->swap_mutex);
             }
@@ -652,7 +649,6 @@ skip_draw:
                 memset(voodoo->dirty_line, 1, 1024);
                 voodoo->retrace_count = 0;
                 thread_set_event(voodoo->wake_fifo_thread);
-                voodoo->frame_count++;
             } else
                 thread_release_mutex(voodoo->swap_mutex);
         }
