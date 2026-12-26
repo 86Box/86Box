@@ -11354,9 +11354,12 @@ gpu_vram_reseat(rage128_t *dev, r128_gpu_t *g)
     memcpy(nv, dev->svga.vram, dev->vram_size);
     memset(nv + dev->vram_size, 0, sz - dev->vram_size);
     free(dev->svga.vram);
-    dev->vram_aligned           = nv;
-    dev->svga.vram              = nv;
-    dev->svga.vram_display_mask = (uint32_t) vsz - 1;
+    dev->vram_aligned = nv;
+    dev->svga.vram    = nv;
+    /* The scan reaches the snapshots, unless a VGA mode has it wrap at
+       256 KB just now: that stays until rage128_recalctimings ends it. */
+    if (dev->svga.vram_display_mask == dev->vram_mask)
+        dev->svga.vram_display_mask = (uint32_t) vsz - 1;
     /* changedvram must span the hidden pages the renderer will
        index (+2: the render loop probes two pages ahead); calloc
        keeps svga_close's free() valid */

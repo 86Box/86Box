@@ -921,7 +921,18 @@ video_force_resize_get_monitor(monitor_t *monitor)
 void
 svga_out(uint16_t addr, uint8_t val, void *priv)
 {
-    (void) addr; (void) val; (void) priv;
+    svga_t *svga = (svga_t *) priv;
+
+    /* Port 3C0 takes the attribute index and the data in turn, as in the
+       core. No other port is modeled here. */
+    if (addr != 0x3c0)
+        return;
+    if (!svga->attrff) {
+        svga->attraddr            = val & 0x1f;
+        svga->attr_palette_enable = val & 0x20;
+    } else
+        svga->attrregs[svga->attraddr] = val;
+    svga->attrff ^= 1;
 }
 
 uint8_t

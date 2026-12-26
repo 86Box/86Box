@@ -286,11 +286,114 @@ rage128_dac_io_gated(const rage128_t *dev, uint16_t addr)
         && !(dev->dac_cntl & RAGE128_DAC_VGA_ADR_EN);
 }
 
+/* Port 3C9 read: red, green, blue of the entry 3C7 selected, then the
+   next entry. The core's dac_addr runs one entry ahead in read mode, as
+   its 3C7 write sets it. The palette RAM holds 8 bits per gun, and with
+   DAC_8BIT_EN clear a read returns the 6 high ones (RRG: DAC_CNTL,
+   p. 3-124 / PDF 142). */
+static uint8_t
+rage128_dac_data_read(rage128_t *dev)
+{
+    svga_t *svga = &dev->svga;
+    uint8_t idx  = (uint8_t) (svga->dac_addr - 1);
+    uint8_t ret;
+
+    switch (svga->dac_pos) {
+        case 0:
+            ret = svga->vgapal[idx].r;
+            svga->dac_pos++;
+            break;
+        case 1:
+            ret = svga->vgapal[idx].g;
+            svga->dac_pos++;
+            break;
+        default:
+            ret            = svga->vgapal[idx].b;
+            svga->dac_pos  = 0;
+            svga->dac_addr = (svga->dac_addr + 1) & 0xff;
+            break;
+    }
+    return (dev->dac_cntl & RAGE128_DAC_8BIT_EN) ? ret : (ret >> 2);
+}
+
+/* Port 3C9 write: red and green wait in the core's latches, and blue
+   stores the entry and moves to the next one. rage128_palette_store
+   applies the 6-bit shift. */
+static void
+rage128_dac_data_write(rage128_t *dev, uint8_t val)
+{
+    svga_t *svga = &dev->svga;
+
+    switch (svga->dac_pos) {
+        case 0:
+            svga->dac_r = val;
+            svga->dac_pos++;
+            break;
+        case 1:
+            svga->dac_g = val;
+            svga->dac_pos++;
+            break;
+        default:
+            svga->dac_b = val;
+            rage128_palette_store(dev, (uint8_t) svga->dac_addr, svga->dac_r,
+                                  svga->dac_g, svga->dac_b);
+            svga->dac_pos  = 0;
+            svga->dac_addr = (svga->dac_addr + 1) & 0xff;
+            break;
+    }
+}
+
+/* Port 3C2 read, Input Status 0: SENSE_SWITCH [4] is "Mirror of
+   DAC_CMP_OUTPUT", the monitor-sense comparator, and CRT_INTR [7] the
+   pending vertical interrupt (RRG: GENS0, p. 3-17 / PDF 35). */
+static uint8_t
+rage128_input_status0(rage128_t *dev)
+{
+    return (rage128_dac_compare(dev) ? 0x10 : 0x00)
+        | (dev->svga.vert_int ? 0x80 : 0x00);
+}
+
+/* VGA_VSTATUS, bit 3 of Input Status 1 (RRG: GENS1, p. 3-17 / PDF 35).
+   It is set from the start of vertical sync until the vertical count
+   reaches the total, or until the end of vertical blank when
+   CRTC_GEN_CNTL bit 17 is set (RRG: CRTC_GEN_CNTL, p. 3-62 / PDF 80; the
+   guide lists these meanings under CRTC_CUR_MODE [19:17]). The sync end
+   in CRT11 [3:0] plays no part, so the core's own copy of the bit, which
+   ends there, is not used.
+
+   svga->vc is the line being scanned, counted from 0 at the first
+   displayed line, and goes back to 0 at the total. CRT10 is itself the
+   line on which sync starts, and the core keeps it plus one, so VGA modes
+   start one line before svga->vsyncstart. CRTC_V_SYNC_STRT holds the line
+   minus one, as xf86-video-r128 r128_crtc.c R128InitCrtcRegisters
+   programs it, so there vsyncstart is the line itself. In extended modes
+   vertical blank lasts to the total, so both settings end together.
+
+   CRT16 holds the blank's start plus its width minus one (RRG: CRT16,
+   p. 3-37 / PDF 55), so svga->vblankend is the last blank line and still
+   counts. A VGA blank that ends before sync starts, or past the total,
+   leaves the total to end the status (modeled). */
+static int
+rage128_vga_vstatus(const rage128_t *dev)
+{
+    const svga_t *svga = &dev->svga;
+    const int     ext  = !!(dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN);
+    const int     strt = ext ? svga->vsyncstart : (svga->vsyncstart - 1);
+
+    if (svga->vc < strt)
+        return 0;
+    if (!ext && (dev->crtc_gen_cntl & RAGE128_CRTC_VSTATUS_VBLANK)
+        && (svga->vblankend >= strt))
+        return svga->vc <= svga->vblankend;
+    return 1;
+}
+
 uint8_t
 rage128_vga_in(uint16_t addr, void *priv)
 {
     rage128_t *dev  = (rage128_t *) priv;
     svga_t    *svga = &dev->svga;
+    uint8_t    ret;
 
     if (((addr & 0xfff0) == 0x3d0 || (addr & 0xfff0) == 0x3b0) && !(svga->miscout & 1))
         addr ^= 0x60;
@@ -299,24 +402,43 @@ rage128_vga_in(uint16_t addr, void *priv)
         return 0xff;
 
     switch (addr) {
+        case 0x3c2:
+            return rage128_input_status0(dev);
         case 0x3c6:
             /* svga->dac_mask is the effective mask, which the extended
                display path forces fully open (rage128_dac_mask_apply);
                3C6 must still read back what software programmed. */
             return dev->dac_mask_prog;
+        case 0x3c9:
+            return rage128_dac_data_read(dev);
         case 0x3d4:
             return svga->crtcreg;
         case 0x3d5:
+            /* CRT22 reads the graphics controller's CPU data latch, the
+               byte of the plane that Read Map Select, GRA04 [1:0], picks
+               (RRG: CRT22, p. 3-39 / PDF 57). It is read-only: a write
+               falls under the index limit in rage128_vga_out. */
+            if (svga->crtcreg == 0x22)
+                return svga->latch.b[svga->gdcreg[4] & 3];
             if (svga->crtcreg > 0x20)
                 return 0xff;
             return svga->crtc[svga->crtcreg];
+        case 0x3da:
+            /* The core supplies the other bits and resets the attribute
+               controller's index/data flip-flop, as every read of this
+               port does. GENFC_WT bit 3 ORs vertical display enable into
+               the status (RRG: GENFC_RD, p. 3-16 / PDF 34). */
+            ret = svga_in(addr, svga) & ~0x08;
+            if (rage128_vga_vstatus(dev) || ((svga->fcr & 0x08) && svga->dispon))
+                ret |= 0x08;
+            return ret;
         default:
             return svga_in(addr, svga);
     }
 }
 
-void
-rage128_vga_out(uint16_t addr, uint8_t val, void *priv)
+static void
+rage128_vga_port_write(uint16_t addr, uint8_t val, void *priv)
 {
     rage128_t *dev  = (rage128_t *) priv;
     svga_t    *svga = &dev->svga;
@@ -329,6 +451,24 @@ rage128_vga_out(uint16_t addr, uint8_t val, void *priv)
         return;
 
     switch (addr) {
+        case 0x3c0:
+        case 0x3c1:
+            /* The processor loads the 16 palette registers while
+               ATTR_PAL_RW_ENB, bit 5 of the last index written, is 0;
+               with it set the display addresses them (RRG: ATTRX, p. 3-56
+               / PDF 74). The guide does not say what a data write does
+               then. It is modeled as dropped, and it still moves the
+               flip-flop back to the index. The X server for this card
+               depends on that: its first palette call reads the wrong
+               status port, so the flip-flop stays in the data state and
+               the 20h meant as an index arrives as data for register 0
+               (RE: libvgahw.a stdDisablePalette @0x330). */
+            if (svga->attrff && svga->attr_palette_enable && (svga->attraddr < 0x10)) {
+                svga->attrff ^= 1;
+                return;
+            }
+            svga_out(addr, val, svga);
+            return;
         case 0x3c6:
             /* The VGA DAC mask and DAC_CNTL [31:24] are one register: the
                guide calls the field "a mirror of the VGA DAC_MASK
@@ -340,13 +480,7 @@ rage128_vga_out(uint16_t addr, uint8_t val, void *priv)
             rage128_dac_mask_apply(dev);
             return;
         case 0x3c9:
-            /* A legacy DAC data write changes the svga core's palette
-               lookup inside svga_out: drop the renderer's cached palette
-               (lut_dirty) and the conversion worker's frame (conv_stale),
-               both rebuilt from the new entries. */
-            dev->lut_dirty = 1;
-            atomic_store(&dev->conv_stale, 1);
-            svga_out(addr, val, svga);
+            rage128_dac_data_write(dev, val);
             return;
         case 0x3cf:
             /* Graphics controller register 6 moves or resizes the legacy
@@ -414,4 +548,14 @@ rage128_vga_out(uint16_t addr, uint8_t val, void *priv)
             svga_out(addr, val, svga);
             return;
     }
+}
+
+/* A write to any of these ports can make the core recalculate its timings
+   or reload the border color, so a border that belongs to the OVR_*
+   registers is put back after each. */
+void
+rage128_vga_out(uint16_t addr, uint8_t val, void *priv)
+{
+    rage128_vga_port_write(addr, val, priv);
+    rage128_vga_border_apply((rage128_t *) priv);
 }

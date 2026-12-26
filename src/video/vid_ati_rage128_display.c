@@ -535,20 +535,9 @@ rage128_dac_off(uint32_t dac_cntl, uint8_t pmcsr)
 }
 
 /* Display work that a packet on the CCE thread asks for and the CPU
-   thread runs: the timing recalculation, the RAMDAC width, and a manual
-   snapshot. */
+   thread runs: the timing recalculation and a manual snapshot. */
 #define RAGE128_DISP_DEFER_RECALC   (1u << 0)
-#define RAGE128_DISP_DEFER_RAMDAC   (1u << 1)
-#define RAGE128_DISP_DEFER_SNAPSHOT (1u << 2)
-
-/* DAC_CNTL.DAC_8BIT_EN selects the RAMDAC width, 8 or 6 bits per gun
-   (RRG: DAC_CNTL, p. 3-124 / PDF 142). CPU thread only. */
-static void
-rage128_ramdac_apply(rage128_t *dev)
-{
-    svga_set_ramdac_type(&dev->svga,
-                         (dev->dac_cntl & RAGE128_DAC_8BIT_EN) ? RAMDAC_8BIT : RAMDAC_6BIT);
-}
+#define RAGE128_DISP_DEFER_SNAPSHOT (1u << 1)
 
 static void
 rage128_pll_write(rage128_t *dev, uint32_t val, uint32_t mask)
@@ -639,16 +628,45 @@ rage128_pll_write(rage128_t *dev, uint32_t val, uint32_t mask)
 /* ------------------------------------------------------------------ */
 /* Palette through PALETTE_INDEX and PALETTE_DATA, one 24-bit entry per
    dword (RRG: PALETTE_INDEX, p. 3-199 / PDF 217; RRG: PALETTE_DATA,
-   p. 3-200 / PDF 218). The legacy byte path at ports 3C6-3C9 stays in
-   the svga core. Both reach the same palette RAM, the core's vgapal
-   and pallook tables.                                                  */
+   p. 3-200 / PDF 218), and the store both palette ports share.          */
 /* ------------------------------------------------------------------ */
+
+/* Store one palette entry. The palette RAM is always 8 bits per gun.
+   DAC_8BIT_EN changes only the host's view of it: when it is clear, a
+   write through DAC_DATA (port 3C9) or PALETTE_DATA shifts its 6 bits
+   left by 2, and a read shifts the stored 8 bits right by 2 (RRG:
+   DAC_CNTL, p. 3-124 / PDF 142). The core's vgapal holds the RAM and
+   pallook the same colors for the renderers, so a change of DAC_8BIT_EN
+   changes neither an entry nor the picture. The core's own RAMDAC width
+   stays unused, because its 6-bit form keeps raw 6-bit values in vgapal
+   and spreads them over 0-255 for display, which this DAC does not do:
+   its brightest 6-bit level is FCh. */
+void
+rage128_palette_store(rage128_t *dev, uint8_t idx, uint8_t r, uint8_t g, uint8_t b)
+{
+    svga_t *svga = &dev->svga;
+
+    if (!(dev->dac_cntl & RAGE128_DAC_8BIT_EN)) {
+        r = (r & 0x3f) << 2;
+        g = (g & 0x3f) << 2;
+        b = (b & 0x3f) << 2;
+    }
+    svga->vgapal[idx].r = r;
+    svga->vgapal[idx].g = g;
+    svga->vgapal[idx].b = b;
+    svga->pallook[idx]  = makecol32(r, g, b);
+    /* The renderer's cached palette (lut_dirty) and the conversion
+       worker's frame (conv_stale) are rebuilt from the new entry. */
+    svga->fullchange = svga->monitor->mon_changeframecount;
+    dev->lut_dirty   = 1;
+    atomic_store(&dev->conv_stale, 1);
+}
+
 static void
 rage128_palette_data_write(rage128_t *dev, uint32_t val, uint32_t mask)
 {
     svga_t  *svga = &dev->svga;
     int      idx  = dev->palette_index & 0xff;
-    uint8_t  r, g, b;
     uint32_t cur, merged;
 
     /* Build the current entry as the register would read it, so a write
@@ -662,23 +680,8 @@ rage128_palette_data_write(rage128_t *dev, uint32_t val, uint32_t mask)
             | ((uint32_t) (svga->vgapal[idx].r >> 2) << 16);
     merged = (cur & ~mask) | (val & mask);
 
-    b = merged & 0xff;
-    g = (merged >> 8) & 0xff;
-    r = (merged >> 16) & 0xff;
-    if (!(dev->dac_cntl & RAGE128_DAC_8BIT_EN)) {
-        /* With DAC_8BIT_EN clear, a write shifts each 6-bit value left by
-           2 into the palette RAM (RRG: DAC_CNTL, p. 3-124 / PDF 142). */
-        b = (b & 0x3f) << 2;
-        g = (g & 0x3f) << 2;
-        r = (r & 0x3f) << 2;
-    }
-    svga->vgapal[idx].r = r;
-    svga->vgapal[idx].g = g;
-    svga->vgapal[idx].b = b;
-    svga->pallook[idx]  = makecol32(r, g, b);
-    svga->fullchange    = svga->monitor->mon_changeframecount;
-    dev->lut_dirty      = 1;
-    atomic_store(&dev->conv_stale, 1);
+    rage128_palette_store(dev, (uint8_t) idx, (merged >> 16) & 0xff,
+                          (merged >> 8) & 0xff, merged & 0xff);
 
     /* PALETTE_W_INDEX advances by one on each write (RRG: PALETTE_INDEX,
        p. 3-199 / PDF 217). */
@@ -1435,15 +1438,57 @@ rage128_render_hdbl(svga_t *svga)
    core is given sync start and width here and would take the back
    porch for a left border. The totals are clamped to the 2048-pixel
    render buffer. The core splits each total evenly between the two
-   sides, so rage128_vsync_callback sets the left and top edges again. */
+   sides, so rage128_vsync_callback sets the left and top edges again.
+
+   A VGA mode takes the same border, in place of its own, while
+   CRTC_EXT_CNTL.CRTC_VGA_XOVERSCAN enables "extended overscan in VGA"
+   (RRG: CRTC_EXT_CNTL, p. 3-63 / PDF 81). The guide says no more than
+   that. Two points follow the guide of a later chip, the Mobility M6, and
+   are modeled here: the registers replace the VGA border rather than add
+   to it, so widths of 0 leave none, and with the character clock at half
+   rate (SEQ01 bit 3) a side unit is 16 dots wide. How wide a side unit is
+   with 9-dot characters is not documented, so in those text modes the
+   side borders are not drawn; the top and bottom ones are.
+
+   With pixel panning the core starts a line up to one character left of
+   the picture, so in a VGA mode the left edge is never narrower than one
+   character. That strip lies outside the picture and shows only with the
+   emulator's overscan display on (modeled). */
+static inline int
+rage128_vga_xoverscan(const rage128_t *dev)
+{
+    return !(dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN)
+        && (dev->crtc_ext_cntl & RAGE128_CRTC_VGA_XOVERSCAN);
+}
+
+/* The border is drawn to the DAC like everything else, so a powered-down
+   or forced DAC replaces its color too. */
+static void
+rage128_overscan_color_apply(rage128_t *dev, svga_t *svga)
+{
+    svga->overscan_color = dev->dac_const_on
+        ? dev->dac_const_color
+        : makecol32((dev->ovr_clr >> 16) & 0xff,
+                    (dev->ovr_clr >> 8) & 0xff,
+                    dev->ovr_clr & 0xff);
+}
+
 static void
 rage128_overscan_apply(rage128_t *dev, svga_t *svga)
 {
-    uint32_t left   = ((dev->ovr_wid_left_right >> 16) & 0x3f) * 8;
-    uint32_t right  = (dev->ovr_wid_left_right & 0x3f) * 8;
-    uint32_t top    = (dev->ovr_wid_top_bottom >> 16) & 0x1ff;
-    uint32_t bottom = dev->ovr_wid_top_bottom & 0x1ff;
-    uint32_t budget;
+    const int ext    = !!(dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN);
+    uint32_t  unit   = ext ? 8 : (uint32_t) svga->dots_per_clock;
+    uint32_t  left;
+    uint32_t  right;
+    uint32_t  top    = (dev->ovr_wid_top_bottom >> 16) & 0x1ff;
+    uint32_t  bottom = dev->ovr_wid_top_bottom & 0x1ff;
+    uint32_t  budget;
+
+    /* 9 or 18 dots: no documented side unit. */
+    if ((unit != 8) && (unit != 16))
+        unit = 0;
+    left  = ((dev->ovr_wid_left_right >> 16) & 0x3f) * unit;
+    right = (dev->ovr_wid_left_right & 0x3f) * unit;
 
     budget = (svga->hdisp < 2048) ? (2048u - (uint32_t) svga->hdisp) : 0;
     if (left > budget)
@@ -1459,36 +1504,80 @@ rage128_overscan_apply(rage128_t *dev, svga_t *svga)
     if (bottom > budget)
         bottom = budget;
 
+    if (!ext && (left < (uint32_t) svga->dots_per_clock))
+        left = (uint32_t) svga->dots_per_clock;
+
     dev->ovr_left = left;
     dev->ovr_top  = top;
 
-    if ((svga->monitor->mon_overscan_x != (int) (left + right))
+    /* A changed border resizes the display. In a VGA mode the totals are
+       compared with the last ones set here, because the core has put its
+       own in the monitor state by now. */
+    if (!ext) {
+        const uint32_t total = ((top + bottom) << 16) | (left + right);
+
+        if (total != dev->vga_ovr_total)
+            video_force_resize_set_monitor(1, svga->monitor);
+        dev->vga_ovr_total = total;
+    } else if ((svga->monitor->mon_overscan_x != (int) (left + right))
         || (svga->monitor->mon_overscan_y != (int) (top + bottom)))
         video_force_resize_set_monitor(1, svga->monitor);
 
     svga->monitor->mon_overscan_x = (int) (left + right);
     svga->monitor->mon_overscan_y = (int) (top + bottom);
-    /* The border is drawn to the DAC like everything else, so a powered-down
-       or forced DAC replaces it too. */
-    svga->overscan_color = dev->dac_const_on
-        ? dev->dac_const_color
-        : makecol32((dev->ovr_clr >> 16) & 0xff,
-                    (dev->ovr_clr >> 8) & 0xff,
-                    dev->ovr_clr & 0xff);
+    rage128_overscan_color_apply(dev, svga);
+}
+
+/* How far svga_recalctimings has shifted the horizontal geometry of a VGA
+   mode down because the user turned doubling off: 2 for a 256-color mode
+   with ATTR10 bit 6 and SEQ01 bit 3 both set, whose pixels are four dots
+   wide, and 1 for the other doubled modes. */
+static int
+rage128_vga_doubling_shift(const svga_t *svga)
+{
+    if (!svga->doubling_swapped)
+        return 0;
+    return ((svga->gdcreg[5] & 0x40) && svga->lowres
+            && (svga->dots_per_clock == 16)) ? 2 : 1;
+}
+
+/* Put the OVR_* border of a VGA mode back in place after the core has
+   worked on it. The core splits the totals evenly between the sides after
+   every timing calculation, and loads the border color from ATTR11 when
+   that register is written; the border shows OVR_CLR instead, "in all
+   display modes the 24 bit color" (RRG: Overscan, p. 3-79 / PDF 97).
+   Moving x_add with the left edge keeps the pixel panning it carries. */
+void
+rage128_vga_border_apply(rage128_t *dev)
+{
+    svga_t *svga = &dev->svga;
+    int     left;
+
+    if (!rage128_vga_xoverscan(dev))
+        return;
+
+    left = (int) dev->ovr_left >> rage128_vga_doubling_shift(svga);
+    svga->x_add += left - svga->left_overscan;
+    svga->left_overscan = left;
+    svga->y_add         = (int) dev->ovr_top;
+    rage128_overscan_color_apply(dev, svga);
 }
 
 /* A write to OVR_CLR, OVR_WID_LEFT_RIGHT or OVR_WID_TOP_BOTTOM updates
-   the border at once, without a mode set. In VGA mode the core's border
-   from the attribute controller stays in use; extended overscan in VGA
-   modes (CRTC_EXT_CNTL.CRTC_VGA_XOVERSCAN, RRG: CRTC_EXT_CNTL, p. 3-63 /
-   PDF 81) is not modeled. */
+   the border at once, without a mode set. In a VGA mode the registers
+   are only stored, unless CRTC_VGA_XOVERSCAN gives them the border; a
+   width then goes through the core's timing calculation, which may shift
+   the horizontal geometry down after this file has set it. */
 static void
 rage128_overscan_touch(rage128_t *dev, svga_t *svga)
 {
-    if (!(dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN))
+    if (rage128_vga_xoverscan(dev))
+        rage128_recalctimings_apply(dev);
+    else if (dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN)
+        rage128_overscan_apply(dev, svga);
+    else
         return;
 
-    rage128_overscan_apply(dev, svga);
     svga->fullchange = svga->monitor->mon_changeframecount;
 }
 
@@ -1511,6 +1600,166 @@ rage128_dac_forced_color(const rage128_t *dev)
         default:
             return makecol32(v, v, v);
     }
+}
+
+static uint32_t rage128_snapshot_hcount(rage128_t *dev);
+
+/* Whether the horizontal count is in a side border, for a line whose
+   displayed part is over (linepos 1). In characters: the right border
+   follows the displayed ones, then blank, then the left border up to the
+   total. A VGA mode's right border ends where CRT02 starts the blank, and
+   the core has worked out the left one from the blank's end. The OVR_*
+   widths count characters themselves; with 9-dot characters their unit is
+   not documented and they count as 0. */
+static int
+rage128_dac_side_border(rage128_t *dev, int ovr)
+{
+    const svga_t *svga  = &dev->svga;
+    const int     ext   = !!(dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN);
+    const int     hcnt  = (int) rage128_snapshot_hcount(dev);
+    const int     hact  = ext ? (int) (((dev->crtc_h_total_disp >> 16) & 0xff) + 1)
+                              : (svga->crtc[1] + 1);
+    int           right = 0;
+    int           left  = 0;
+
+    if (ovr) {
+        if (ext || (svga->dots_per_clock == 8) || (svga->dots_per_clock == 16)) {
+            right = dev->ovr_wid_left_right & 0x3f;
+            left  = (dev->ovr_wid_left_right >> 16) & 0x3f;
+        }
+    } else if (svga->dots_per_clock > 0) {
+        right = svga->hblankstart + 1 - hact;
+        left  = (svga->left_overscan << rage128_vga_doubling_shift(svga)) / svga->dots_per_clock;
+    }
+    return (hcnt < (hact + right)) || (hcnt >= (svga->htotal - left));
+}
+
+/* The color the DAC converts at the raster's present position; returns 0
+   while the DAC is blanked. Each finished line is in the target buffer
+   whichever renderer drew it, with cursor and overlay in place, and the
+   draw engines change only VRAM, so one read there serves them all. The
+   core draws a line as its active part ends, so the row read is the last
+   one drawn, one line behind the raster; a palette write shows in it
+   within a line (modeled).
+
+   The borders do not come from that buffer but from the registers as they
+   stand, because two monitor senses change the color there just before
+   they read the comparator. The Windows 2000 miniport writes OVR_CLR while
+   the raster is in the lower border, with CRTC_VGA_XOVERSCAN set when it
+   finds the chip in a VGA mode (RE: ati2mtaa.sys @00014240). An
+   All-in-Wonder 128 Pro video BIOS writes palette entry 0 with DAC_MASK
+   at 0, which turns every pixel and the border into that entry, and
+   samples from the end of the displayed part of a line on (RE:
+   All-in-Wonder-128-Pro_118-140mhz.VBI @c000:596b). */
+static int
+rage128_dac_beam_color(rage128_t *dev, uint32_t *color)
+{
+    svga_t         *svga   = &dev->svga;
+    const bitmap_t *bm     = svga->monitor->target_buffer;
+    const int       ext    = !!(dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN);
+    const int       ovr    = ext || (dev->crtc_ext_cntl & RAGE128_CRTC_VGA_XOVERSCAN);
+    const uint32_t  border = ovr ? dev->ovr_clr
+                                 : svga->pallook[svga->attrregs[0x11] & svga->dac_mask];
+    uint64_t        rem;
+    uint64_t        phase;
+    int             row;
+    int             x;
+
+    if (ext && dev->dac_blank_frame)
+        return 0;
+
+    /* Lines outside the picture and both borders are blank throughout. The
+       VGA border lasts until vertical blank starts and resumes after
+       vblankend, the last blank line. */
+    if (!svga->dispon) {
+        if (ovr) {
+            const int top    = ((dev->ovr_wid_top_bottom >> 16) & 0x1ff) >> svga->interlace;
+            const int bottom = (dev->ovr_wid_top_bottom & 0x1ff) >> svga->interlace;
+
+            if ((svga->vc >= (svga->dispend + bottom)) && (svga->vc < (svga->vtotal - top)))
+                return 0;
+        } else if ((svga->vc >= svga->vblankstart) && (svga->vc <= svga->vblankend))
+            return 0;
+    }
+
+    /* linepos 0 is the active part of a line. */
+    if (svga->linepos) {
+        if (!rage128_dac_side_border(dev, ovr))
+            return 0;
+        *color = border;
+        return 1;
+    }
+    if (!svga->dispon) {
+        *color = border;
+        return 1;
+    }
+
+    /* SEQ01 bit 5 blanks the picture. With the attribute controller's
+       palette turned over to the host (ATTRX bit 5 clear), a VGA mode
+       shows the border color everywhere. */
+    if (SVGA_SCREEN_OFF(svga))
+        return 0;
+    if (!ext && !svga->attr_palette_enable) {
+        *color = svga->pallook[svga->attrregs[0x11] & svga->dac_mask];
+        return 1;
+    }
+
+    /* The core draws nothing for the MAXX chip that is off the connector. */
+    if (svga->override || (bm == NULL) || (svga->hdisp <= 0))
+        return 0;
+    row = svga->displine - (svga->interlace ? 2 : 1);
+    if (row < 0)
+        row = svga->displine;
+    row += svga->y_add;
+    if (svga->vertical_linedbl)
+        row <<= 1;
+    phase = svga->dispontime ? svga->dispontime : 1;
+    rem   = timer_get_remaining_u64(&svga->timer);
+    if (rem > phase)
+        rem = phase;
+    x = (int) (((phase - rem) >> 32) * (uint64_t) svga->hdisp / ((phase >> 32) + 1));
+    x += svga->x_add;
+    if ((row < 0) || (row >= bm->h) || (x < 0) || (x >= bm->w) || (bm->line[row] == NULL))
+        return 0;
+    *color = bm->line[row][x];
+    return 1;
+}
+
+/* DAC_CMP_OUTPUT: 1 while red, green and blue are all below about
+   0.373 V, 0 while any of them is above it (RRG: DAC_CNTL, p. 3-123 /
+   PDF 141). The emulated monitor is always attached and terminates the
+   lines to 37.5 ohms, so FFh gives 0.7 V (GCS: Calculating RSET
+   Resistance, p. 6-6 / PDF 118) and the level is crossed between 87h and
+   88h. Without a monitor every voltage doubles, which is how the
+   sense works: 5Ah, the guide's test value, stays below only when
+   terminated. The video BIOS drives 58h on one gun at a time through
+   DAC_EXT_CNTL with the blank held off and takes a 1 as "terminated" (RE:
+   Rage128progl_zerostate.VBI @c000:66d9). Forced data replaces the DAC's
+   inputs, so it counts even while the CRTC is stopped. DAC_CMP_EN has no
+   description in the guide and does not gate the result, and the output
+   range and the blanking pedestal are left out of the level (modeled). */
+#define RAGE128_DAC_CMP_LEVEL 0x88
+
+int
+rage128_dac_compare(rage128_t *dev)
+{
+    uint32_t color = 0;
+    int      lit;
+
+    if (rage128_dac_off(dev->dac_cntl, dev->pci_regs[0x60]))
+        return 1;
+
+    lit = rage128_dac_beam_color(dev, &color);
+    if (dev->dac_ext_cntl & RAGE128_DAC_FORCE_DATA_EN) {
+        color = rage128_dac_forced_color(dev);
+        if (dev->dac_ext_cntl & RAGE128_DAC_FORCE_BLANK_OFF_EN)
+            lit = 1;
+    }
+    if (!lit)
+        return 1;
+    return (getcolr(color) < RAGE128_DAC_CMP_LEVEL)
+        && (getcolg(color) < RAGE128_DAC_CMP_LEVEL)
+        && (getcolb(color) < RAGE128_DAC_CMP_LEVEL);
 }
 
 /* Black past the active area. With no border programmed, nothing but
@@ -1978,6 +2227,7 @@ rage128_recalctimings_apply(rage128_t *dev)
         return;
     }
     svga_recalctimings(&dev->svga);
+    rage128_vga_border_apply(dev);
     if (svga->timer.callback != rage128_svga_poll_timed)
         timer_set_callback(&svga->timer, rage128_svga_poll_timed);
     if (!(dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN))
@@ -2009,6 +2259,61 @@ rage128_dac_power_state_written(rage128_t *dev, uint8_t old_pmcsr)
         != rage128_dac_off(dev->dac_cntl, dev->pci_regs[0x60])) {
         svga->fullchange = svga->monitor->mon_changeframecount;
         rage128_recalctimings_apply(dev);
+    }
+}
+
+/* Runs at the end of every line, after the line count has stepped and
+   before the core compares it with the split line and the total. In a VGA
+   mode the next frame takes the start address as it is at vcount = vtotal
+   while CRTC_GEN_CNTL bit 18 is clear, and as it was when vertical sync
+   started while it is set (RRG: CRTC_GEN_CNTL, p. 3-62 / PDF 80, listed
+   under CRTC_CUR_MODE [19:17] as the time DISP_ADDR loads; that this also
+   means the CRT0C and CRT0D start address is modeled).
+
+   Vertical sync starts on the line in CRT10 (RRG: CRT10, p. 3-34 /
+   PDF 52). The core starts it one line later, takes the address there and
+   presents the frame. That line stays, because the video BIOS puts CRT10
+   on the last displayed row of its 800x600 16-color mode and the core
+   would present the frame without that row. The address is noted here on
+   the CRT10 line instead, and put in place at the total, where the count
+   goes back to line 0.
+
+   The text cursor address moves with it, so that a scroll and a cursor
+   move written together reach the screen in the same frame (modeled: the
+   guide gives CRT0E and CRT0F no load time). */
+void
+rage128_line_callback(svga_t *svga)
+{
+    rage128_t *dev  = (rage128_t *) svga->priv;
+    const int  end  = (svga->vc == svga->vtotal);
+    const int  line = end ? 0 : svga->vc;
+    uint32_t   start;
+    uint32_t   cursor;
+
+    if (dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN)
+        return;
+    /* A row that runs past the 256 KB end goes on at address 0. The core
+       redraws a row when its own 4 KB page or the next one has changed,
+       and for the last page the next one is beyond the end, so it is given
+       the change count of page 0. Only rows in the last page look at it. */
+    if ((svga->vram_display_mask == 0x3ffff) && (svga->changedvram[0x40] < svga->changedvram[0]))
+        svga->changedvram[0x40] = svga->changedvram[0];
+
+    start  = svga->memaddr_latch + svga->hblank_sub;
+    cursor = ((svga->crtc[0x0e] << 8) | svga->crtc[0x0f])
+        + ((svga->crtc[0x0b] & 0x60) >> 5) + svga->ca_adj;
+    if (line == (svga->vsyncstart - 1)) {
+        dev->vga_sync_start  = start;
+        dev->vga_sync_cursor = cursor;
+    }
+    if (end) {
+        if (dev->crtc_gen_cntl & RAGE128_CRTC_ADDR_AT_VSYNC) {
+            start  = dev->vga_sync_start;
+            cursor = dev->vga_sync_cursor;
+        }
+        svga->memaddr_backup = start << 2;
+        svga->memaddr        = svga->memaddr_backup;
+        svga->cursoraddr     = cursor << 2;
     }
 }
 
@@ -2195,8 +2500,16 @@ rage128_vsync_callback(svga_t *svga)
                 }
             }
         }
-    } else
+    } else {
         dev->scanout_tiled = 0; /* VGA scanout is linear by definition */
+        if (rage128_vga_xoverscan(dev)) {
+            /* Under hoverride the core would clear the panning at the
+               total, after the per-line ATI update has set it for line 0;
+               pan_latched tells it that the panning is already in place. */
+            rage128_vga_border_apply(dev);
+            svga->pan_latched = 1;
+        }
+    }
 
     /* Schedule the CRTC_VLINE event (RRG: CRTC_VLINE_CRNT_VLINE, p. 3-68 /
        PDF 86) from here, where the line count equals vsyncstart. One
@@ -2317,8 +2630,6 @@ rage128_display_sync(rage128_t *dev)
     d = atomic_exchange(&dev->disp_defer, 0);
     if (d & RAGE128_DISP_DEFER_RECALC)
         rage128_recalctimings_apply(dev);
-    if (d & RAGE128_DISP_DEFER_RAMDAC)
-        rage128_ramdac_apply(dev);
     if (d & RAGE128_DISP_DEFER_SNAPSHOT)
         rage128_snapshot_take(dev);
 }
@@ -2340,6 +2651,25 @@ rage128_recalctimings(svga_t *svga)
     rage128_update_hwcursor(dev);
     rage128_ov0_update(dev);     /* overlay is gated on CRTC_EXT_DISP_EN too */
     rage128_dac_mask_apply(dev); /* the mask is live in VGA modes only */
+
+    /* How far the scanout address counts before it wraps to 0. In a VGA
+       mode it covers the 256 KB of a standard VGA, 64 KB a plane, until
+       VGA_XCRT_CNT_EN extends the counter (RRG: CRTC_EXT_CNTL, p. 3-64 /
+       PDF 82). A game that scrolls by moving the start address relies on
+       the wrap: the CPU's 64 KB window wraps at the same place, so the
+       lower part of a page that starts near the end is stored at 0. The
+       video BIOS sets the bit for the VESA 16-color modes that need more
+       memory. The guide names the counter but gives no size for the
+       unextended one (modeled). An extended mode reaches all of memory.
+       With the GPU backend svga.vram is twice the guest's size, and
+       present snapshots are scanned from the hidden upper half; a display
+       mask of the guest size would wrap those reads into guest memory. */
+    if (!(dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN)
+        && !(dev->crtc_ext_cntl & RAGE128_CRTC_XCRT_CNT_EN))
+        svga->vram_display_mask = 0x3ffff;
+    else
+        svga->vram_display_mask = dev->gpu ? (dev->vram_size * 2 - 1)
+                                           : dev->vram_mask;
 
     /* CRTC_HSYNC_DIS and CRTC_VSYNC_DIS are the monitor power controls
        (RRG: CRTC, p. 3-61 / PDF 79; RRG: CRTC_EXT_CNTL, p. 3-64 /
@@ -2364,7 +2694,6 @@ rage128_recalctimings(svga_t *svga)
         svga->bpp           = 8;
         svga->packed_chain4 = 0;
         rage128_update_fast_write(svga);
-        svga->hoverride     = 0;
         svga->lut_map       = 0;
         svga->adv_flags |= FLAG_PANNING_ATI; /* per-line VGA pixel panning */
         /* VGA-mode blanking is the core's own; a CRC capture here reads
@@ -2404,6 +2733,21 @@ rage128_recalctimings(svga_t *svga)
         }
         if (dev->dac_const_on)
             svga->render = rage128_render_dac_const;
+        /* CRTC_VGA_XOVERSCAN: the OVR_* registers set the border, and
+           hoverride keeps the core from working one out from the VGA
+           blanking registers. When they let go of it, here or by a
+           return from an extended mode, the color goes back to ATTR11's;
+           the core sets that only when ATTR11 is written. */
+        if (rage128_vga_xoverscan(dev)) {
+            svga->hoverride = 1;
+            rage128_overscan_apply(dev, svga);
+        } else if (svga->hoverride) {
+            svga->hoverride      = 0;
+            svga->overscan_color = svga->pallook[svga->attrregs[0x11] & svga->dac_mask];
+            if (dev->vga_ovr_total != 0xffffffffu)
+                video_force_resize_set_monitor(1, svga->monitor);
+            dev->vga_ovr_total = 0xffffffffu;
+        }
         return;
     }
 
@@ -2647,12 +2991,6 @@ rage128_recalctimings(svga_t *svga)
                         dev->crtc_gen_cntl, dev->dac_cntl, dev->dac_ext_cntl);
         }
     }
-
-    /* With the GPU backend svga.vram is twice the guest's size, and
-       present snapshots are scanned from the hidden upper half; a display
-       mask of the guest size would wrap those reads into guest memory. */
-    svga->vram_display_mask = dev->gpu ? (dev->vram_size * 2 - 1)
-                                       : dev->vram_mask;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2813,11 +3151,9 @@ rage128_display_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
                register" at port 3C6, so both read one stored value
                (RRG: DAC_CNTL, p. 3-125 / PDF 143; RRG: VGA DAC Registers,
                p. 3-19 / PDF 37). DAC_CMP_OUTPUT [7] is the read-only
-               monitor-sense comparator; it reads 1, the value the guide
-               gives for terminated lines, since the emulated monitor is
-               always attached (RRG: DAC_CNTL, p. 3-123 / PDF 141). */
+               monitor-sense comparator (rage128_dac_compare). */
             *val = (dev->dac_cntl & 0x00ffff7f)
-                | RAGE128_DAC_CMP_OUTPUT
+                | (rage128_dac_compare(dev) ? RAGE128_DAC_CMP_OUTPUT : 0)
                 | ((uint32_t) dev->dac_mask_prog << 24);
             return 1;
         case RAGE128_CRTC_STATUS:
@@ -3030,12 +3366,6 @@ rage128_display_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t m
                                                     | ((val >> 24) & m));
                     rage128_dac_mask_apply(dev);
                 }
-                /* The RAMDAC width is svga core state, set on the CPU
-                   thread only (see the timing recalculation). */
-                if (rage128_on_cce_thread)
-                    atomic_fetch_or(&dev->disp_defer, RAGE128_DISP_DEFER_RAMDAC);
-                else
-                    rage128_ramdac_apply(dev);
                 return 1;
             }
         case RAGE128_CRTC_STATUS:
@@ -3372,6 +3702,7 @@ rage128_display_reset(rage128_t *dev)
     dev->ovr_clr             = 0;
     dev->ovr_wid_left_right  = 0;
     dev->ovr_wid_top_bottom  = 0;
+    dev->vga_ovr_total       = 0xffffffffu;
     dev->dac_ext_cntl        = 0;
     dev->dac_const_on        = 0;
     dev->dac_const_color     = 0;

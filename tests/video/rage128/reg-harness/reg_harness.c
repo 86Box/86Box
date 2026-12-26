@@ -6187,7 +6187,8 @@ vectors_cce_display(rage128_t *dev)
     check32("cce display: the recalculated line is 31 character clocks",
             (uint32_t) svga->htotal, 31);
 
-    /* DAC_CNTL: the RAMDAC width goes to the svga core. */
+    /* DAC_CNTL: DAC_8BIT_EN changes the host's view of the palette only,
+       so the svga core is not told. */
     calls0 = harness_svga_ramdac_calls;
     pkt[0] = RAGE128_DAC_CNTL >> 2;
     pkt[1] = dac_save ^ RAGE128_DAC_8BIT_EN;
@@ -6196,8 +6197,8 @@ vectors_cce_display(rage128_t *dev)
     check32("cce display: a packet write of DAC_CNTL lands",
             rd(dev, RAGE128_DAC_CNTL) & RAGE128_DAC_8BIT_EN,
             (dac_save ^ RAGE128_DAC_8BIT_EN) & RAGE128_DAC_8BIT_EN);
-    check32("cce display: the RAMDAC width is set on the CPU thread by the next register read",
-            (uint32_t) (harness_svga_ramdac_calls - calls0), 1);
+    check32("cce display: a DAC_8BIT_EN change leaves the svga core's RAMDAC alone",
+            (uint32_t) (harness_svga_ramdac_calls - calls0), 0);
 
     /* MANUAL_SNAPSHOT_NOW from a packet: the capture is taken on the CPU
        thread, at the raster position set here. */
@@ -13703,6 +13704,798 @@ vectors_overscan(rage128_t *dev)
     video_force_resize_set_monitor(0, svga->monitor);
 }
 
+/* What the svga core does with a write to port 3C7 or 3C8 (its svga_out
+   is a stub here): select the entry and restart at red. */
+static void
+dac_port_index(rage128_t *dev, uint16_t port, uint8_t idx)
+{
+    dev->svga.dac_pos    = 0;
+    dev->svga.dac_status = port & 0x03;
+    dev->svga.dac_addr   = (idx + (port & 0x01)) & 0xff;
+}
+
+static void
+dac_port_write(rage128_t *dev, uint8_t idx, uint8_t r, uint8_t g, uint8_t b)
+{
+    dac_port_index(dev, 0x3c8, idx);
+    rage128_vga_out(0x3c9, r, dev);
+    rage128_vga_out(0x3c9, g, dev);
+    rage128_vga_out(0x3c9, b, dev);
+}
+
+static uint32_t
+dac_port_read(rage128_t *dev, uint8_t idx)
+{
+    uint32_t v;
+
+    dac_port_index(dev, 0x3c7, idx);
+    v = (uint32_t) rage128_vga_in(0x3c9, dev) << 16;
+    v |= (uint32_t) rage128_vga_in(0x3c9, dev) << 8;
+    return v | rage128_vga_in(0x3c9, dev);
+}
+
+static uint32_t
+dac_mmio_read(rage128_t *dev, uint8_t idx)
+{
+    wr(dev, RAGE128_PALETTE_INDEX, (uint32_t) idx << 16);
+    return rd(dev, RAGE128_PALETTE_DATA);
+}
+
+/* The palette RAM is 8 bits per gun. With DAC_8BIT_EN clear, port 3C9
+   and PALETTE_DATA both shift writes left by 2 and reads right by 2
+   (RRG: DAC_CNTL, p. 3-124 / PDF 142), so the two ports agree and a
+   width change alters no stored entry and no displayed color. */
+static void
+vectors_palette_width(rage128_t *dev)
+{
+    svga_t   *svga     = &dev->svga;
+    uint32_t  gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t  dac_save = rd(dev, RAGE128_DAC_CNTL);
+    uint32_t  six      = dac_save & ~RAGE128_DAC_8BIT_EN;
+    uint32_t  eight    = dac_save | RAGE128_DAC_8BIT_EN;
+    uint32_t  p0       = dac_mmio_read(dev, 0);
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    wr(dev, RAGE128_DAC_CNTL, six);
+    dac_port_write(dev, 0x40, 0x3f, 0x20, 0x01);
+    check32("palette: a 6-bit 3C9 entry reads back unchanged at 6 bits",
+            dac_port_read(dev, 0x40), 0x3f2001);
+    check32("palette: PALETTE_DATA reads the 3C9 entry in the same 6-bit units",
+            dac_mmio_read(dev, 0x40), 0x3f2001);
+    check32("palette: a 6-bit 3C9 entry is displayed shifted left by 2",
+            svga->pallook[0x40], makecol32(0xfc, 0x80, 0x04));
+    wr(dev, RAGE128_DAC_CNTL, eight);
+    check32("palette: the 6-bit 3C9 entry reads FC 80 04 at 8 bits",
+            dac_port_read(dev, 0x40), 0xfc8004);
+    check32("palette: a width change leaves the displayed color",
+            svga->pallook[0x40], makecol32(0xfc, 0x80, 0x04));
+    check32("palette: PALETTE_DATA reads FC 80 04 at 8 bits",
+            dac_mmio_read(dev, 0x40), 0xfc8004);
+
+    /* 8-bit writes keep every bit; a 6-bit read gives the high six. */
+    dac_port_write(dev, 0x41, 0xff, 0x81, 0x03);
+    check32("palette: an 8-bit 3C9 entry keeps all bits",
+            dac_port_read(dev, 0x41), 0xff8103);
+    wr(dev, RAGE128_DAC_CNTL, six);
+    check32("palette: a 6-bit read of it gives the high six bits",
+            dac_port_read(dev, 0x41), 0x3f2000);
+
+    /* The other direction, and bits 7:6 of a 6-bit write are dropped. */
+    wr(dev, RAGE128_PALETTE_INDEX, 0x42);
+    wr(dev, RAGE128_PALETTE_DATA, 0x003f2a15);
+    check32("palette: 3C9 reads a PALETTE_DATA entry in the same units",
+            dac_port_read(dev, 0x42), 0x3f2a15);
+    dac_port_write(dev, 0x43, 0xc1, 0x80, 0x7f);
+    check32("palette: a 6-bit write drops bits 7:6",
+            dac_port_read(dev, 0x43), 0x01003f);
+
+    /* Both ports step to the next entry, and wrap after the last. */
+    dac_port_write(dev, 0xff, 1, 2, 3);
+    rage128_vga_out(0x3c9, 4, dev);
+    rage128_vga_out(0x3c9, 5, dev);
+    rage128_vga_out(0x3c9, 6, dev);
+    check32("palette: 3C9 writes step past entry FF to entry 0",
+            dac_port_read(dev, 0x00), 0x040506);
+    dac_port_index(dev, 0x3c7, 0xff);
+    for (int i = 0; i < 3; i++)
+        rage128_vga_in(0x3c9, dev);
+    check32("palette: 3C9 reads step past entry FF to entry 0",
+            rage128_vga_in(0x3c9, dev), 0x04);
+    dev->svga.dac_pos = 0;
+
+    wr(dev, RAGE128_DAC_CNTL, eight);
+    wr(dev, RAGE128_PALETTE_INDEX, 0);
+    wr(dev, RAGE128_PALETTE_DATA, (dac_save & RAGE128_DAC_8BIT_EN) ? p0 : (p0 << 2));
+    wr(dev, RAGE128_DAC_CNTL, dac_save);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+}
+
+/* Lines of one frame on which 3DA bit 3 reads 1, and the first of them.
+   svga_poll is a stub here, so the line counter is stepped by hand from 0
+   to the total, the way svga_poll steps it. */
+static uint32_t
+vstatus_lines(rage128_t *dev, uint32_t *first)
+{
+    svga_t  *svga = &dev->svga;
+    uint32_t n    = 0;
+
+    *first = 0xffffffff;
+    for (svga->vc = 0; svga->vc < svga->vtotal; svga->vc++) {
+        svga->dispon = (svga->vc < svga->dispend);
+        if (rage128_vga_in(0x3da, dev) & 0x08) {
+            if (!n)
+                *first = (uint32_t) svga->vc;
+            n++;
+        }
+    }
+    svga->vc = 0;
+    return n;
+}
+
+/* VGA_VSTATUS (3DA bit 3) runs from the start of vertical sync to
+   vcount = vtotal, or to the end of vertical blank with CRTC_GEN_CNTL
+   bit 17 set (RRG: CRTC_GEN_CNTL, p. 3-62 / PDF 80). The numbers are the
+   standard 80x25 text mode: CRT06 BF, CRT07 1F, CRT10 9C, CRT12 8F,
+   CRT15 96, CRT16 B9, in the form the svga core derives from them. */
+static void
+vectors_vga_vstatus(rage128_t *dev)
+{
+    svga_t   *svga     = &dev->svga;
+    uint32_t  gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint8_t   misc     = svga->miscout;
+    uint8_t   fcr      = svga->fcr;
+    int       dispon   = svga->dispon;
+    uint32_t  vga      = gen_save & ~(RAGE128_CRTC_EXT_DISP_EN | (1u << 17));
+    uint32_t  first;
+    int       tim[5]   = { svga->vtotal, svga->dispend, svga->vsyncstart,
+                           svga->vblankend, svga->vc };
+
+    svga->miscout |= 1;
+    svga->fcr = 0;
+    wr(dev, RAGE128_CRTC_GEN_CNTL, vga);
+    svga->vtotal     = 449;
+    svga->dispend    = 400;
+    svga->vsyncstart = 413;
+    svga->vblankend  = 441;
+    check32("vstatus: 37 of 449 lines in 80x25 text", vstatus_lines(dev, &first), 37);
+    check32("vstatus: it starts on the CRT10 line", first, 412);
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, vga | (1u << 17));
+    svga->vtotal     = 449;
+    svga->dispend    = 400;
+    svga->vsyncstart = 413;
+    svga->vblankend  = 441;
+    check32("vstatus: with bit 17 it ends with vertical blank",
+            vstatus_lines(dev, &first), 30);
+    check32("vstatus: and still starts with vertical sync", first, 412);
+    svga->vblankend = 412;
+    check32("vstatus: a blank ending on the sync line gives one line",
+            vstatus_lines(dev, &first), 1);
+    svga->vblankend = 460;
+    check32("vstatus: a blank past the total ends at the total",
+            vstatus_lines(dev, &first), 37);
+    svga->vblankend = 410;
+    check32("vstatus: a blank that ended before sync leaves the total as the end",
+            vstatus_lines(dev, &first), 37);
+
+    /* GENFC_WT bit 3 ORs display enable into the status. */
+    svga->fcr = 0x08;
+    check32("vstatus: VSYNC_SEL adds the displayed lines",
+            vstatus_lines(dev, &first), 437);
+    svga->fcr = 0;
+
+    /* Extended mode: 1024x768 at 60 Hz, sync start line 771, total 806.
+       Its blank lasts to the total, so bit 17 changes nothing. */
+    for (int b17 = 0; b17 < 2; b17++) {
+        wr(dev, RAGE128_CRTC_GEN_CNTL, vga | RAGE128_CRTC_EXT_DISP_EN | ((uint32_t) b17 << 17));
+        svga->vtotal     = 806;
+        svga->dispend    = 768;
+        svga->vsyncstart = 771;
+        svga->vblankend  = 780;
+        check32("vstatus: extended mode, sync start to the total",
+                vstatus_lines(dev, &first), 35);
+        check32("vstatus: extended mode starts on the sync line", first, 771);
+    }
+
+    svga->miscout = misc;
+    svga->fcr     = fcr;
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    svga->vtotal     = tim[0];
+    svga->dispend    = tim[1];
+    svga->vsyncstart = tim[2];
+    svga->vblankend  = tim[3];
+    svga->vc         = tim[4];
+    svga->dispon     = dispon;
+}
+
+/* When a VGA start address reaches the scan. CRTC_GEN_CNTL bit 18 clear:
+   a write before vcount = vtotal counts for the next frame. Bit 18 set: a
+   write before the line count reaches CRT10 does, a later one waits for
+   the frame after (RRG: CRTC_GEN_CNTL, p. 3-62 / PDF 80). svga_poll is a
+   stub here, so one frame's line counts are stepped by hand. The core
+   keeps CRT10 plus one in vsyncstart. The second geometry is the video
+   BIOS's 800x600 16-color mode, where CRT10 is the last displayed row, 599. */
+static uint32_t
+vga_start_after(rage128_t *dev, int write_line)
+{
+    svga_t *svga = &dev->svga;
+
+    svga->memaddr_latch  = 0x1000;
+    svga->crtc[0x0e]     = 0x10;
+    svga->crtc[0x0f]     = 0x00;
+    svga->memaddr        = 0x100;
+    svga->memaddr_backup = 0x100;
+    svga->cursoraddr     = 0x100;
+    for (svga->vc = 1; svga->vc <= svga->vtotal; svga->vc++) {
+        if (svga->vc == svga->vtotal)
+            check32("start: the running frame keeps its address", svga->memaddr, 0x100);
+        svga->line_callback(svga);
+        if (svga->vc == write_line) {
+            svga->memaddr_latch = 0x1234;
+            svga->crtc[0x0e]    = 0x12;
+            svga->crtc[0x0f]    = 0x34;
+        }
+    }
+    check32("start: both scan addresses agree", svga->memaddr_backup, svga->memaddr);
+    check32("start: a cursor address written with it loads with it", svga->cursoraddr, svga->memaddr);
+    return svga->memaddr;
+}
+
+static void
+vectors_vga_start_load(rage128_t *dev)
+{
+    static const int geom[2][3] = { { 449, 400, 413 }, { 628, 600, 600 } };
+    svga_t   *svga     = &dev->svga;
+    uint32_t  gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t  vga      = gen_save & ~(uint32_t) (RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_ADDR_AT_VSYNC);
+    uint32_t  latch    = svga->memaddr_latch;
+    uint32_t  ma       = svga->memaddr;
+    uint32_t  mb       = svga->memaddr_backup;
+    uint32_t  noted    = dev->vga_sync_start;
+    uint32_t  notedcur = dev->vga_sync_cursor;
+    uint32_t  cursor   = svga->cursoraddr;
+    int       ca_adj   = svga->ca_adj;
+    uint8_t   crt[3]   = { svga->crtc[0x0b], svga->crtc[0x0e], svga->crtc[0x0f] };
+    int       tim[5]   = { svga->vtotal, svga->dispend, svga->vsyncstart, svga->hblank_sub, svga->vc };
+
+    svga->ca_adj     = 0;
+    svga->crtc[0x0b] = 0;
+    for (int g = 0; g < 2; g++) {
+        const int crt10 = geom[g][2] - 1;
+
+        for (int b18 = 0; b18 < 2; b18++) {
+            wr(dev, RAGE128_CRTC_GEN_CNTL, vga | (b18 ? RAGE128_CRTC_ADDR_AT_VSYNC : 0));
+            svga->vtotal     = geom[g][0];
+            svga->dispend    = geom[g][1];
+            svga->vsyncstart = geom[g][2];
+            svga->hblank_sub = 0;
+            check32("start: a write above the CRT10 line counts", vga_start_after(dev, crt10 - 1), 0x48d0);
+            check32(b18 ? "start: bit 18 set, a write on the CRT10 line waits"
+                        : "start: bit 18 clear, a write on the CRT10 line counts",
+                    vga_start_after(dev, crt10), b18 ? 0x4000 : 0x48d0);
+            check32(b18 ? "start: bit 18 set, a write on the last line waits"
+                        : "start: bit 18 clear, a write on the last line counts",
+                    vga_start_after(dev, geom[g][0] - 1), b18 ? 0x4000 : 0x48d0);
+        }
+    }
+
+    /* CRT10 = 0: vertical sync starts where the count goes back to 0. */
+    svga->vsyncstart = 1;
+    check32("start: CRT10 0 with bit 18 set takes the address at the total",
+            vga_start_after(dev, svga->vtotal - 1), 0x48d0);
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, vga | RAGE128_CRTC_EXT_DISP_EN);
+    svga->vtotal     = 449;
+    svga->vsyncstart = 413;
+    check32("start: an extended mode is left alone", vga_start_after(dev, 100), 0x100);
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    svga->memaddr_latch  = latch;
+    svga->memaddr        = ma;
+    svga->memaddr_backup = mb;
+    svga->cursoraddr     = cursor;
+    svga->ca_adj         = ca_adj;
+    svga->crtc[0x0b]     = crt[0];
+    svga->crtc[0x0e]     = crt[1];
+    svga->crtc[0x0f]     = crt[2];
+    dev->vga_sync_start  = noted;
+    dev->vga_sync_cursor = notedcur;
+    svga->vtotal         = tim[0];
+    svga->dispend        = tim[1];
+    svga->vsyncstart     = tim[2];
+    svga->hblank_sub     = tim[3];
+    svga->vc             = tim[4];
+}
+
+/* CRT22 reads the CPU data latch byte that GRA04 [1:0] selects (RRG:
+   CRT22, p. 3-39 / PDF 57) and takes no write. */
+static void
+vectors_crt22_latch(rage128_t *dev)
+{
+    svga_t  *svga = &dev->svga;
+    uint8_t  misc = svga->miscout;
+    uint8_t  gra4 = svga->gdcreg[4];
+    uint8_t  idx  = svga->crtcreg;
+    uint32_t lat  = svga->latch.d[0];
+
+    svga->miscout |= 1;
+    for (int i = 0; i < 4; i++)
+        svga->latch.b[i] = (uint8_t) (0x11 * (i + 1));
+    rage128_vga_out(0x3d4, 0x22, dev);
+    for (int i = 0; i < 4; i++) {
+        svga->gdcreg[4] = (uint8_t) i;
+        check32("crt22: the latch byte GRA04 selects", rage128_vga_in(0x3d5, dev),
+                0x11u * (uint32_t) (i + 1));
+    }
+    svga->gdcreg[4] = 0xfe;
+    check32("crt22: only GRA04 bits 1:0 select", rage128_vga_in(0x3d5, dev), 0x33);
+    rage128_vga_out(0x3d5, 0x5a, dev);
+    check32("crt22: a write is dropped", rage128_vga_in(0x3d5, dev), 0x33);
+    rage128_vga_out(0x3d4, 0xe2, dev);
+    check32("crt22: the index has 6 bits", rage128_vga_in(0x3d5, dev), 0x33);
+    rage128_vga_out(0x3d4, 0x23, dev);
+    check32("crt22: the next index is not the latch", rage128_vga_in(0x3d5, dev), 0xff);
+
+    svga->latch.d[0] = lat;
+    svga->gdcreg[4]  = gra4;
+    svga->crtcreg    = idx;
+    svga->miscout    = misc;
+}
+
+/* ATTR_PAL_RW_ENB, bit 5 of the 3C0 index: the 16 palette registers load
+   only while it is 0, the other attribute registers always (RRG: ATTRX,
+   p. 3-56 / PDF 74). */
+static void
+vectors_attr_palette_lock(rage128_t *dev)
+{
+    svga_t *svga    = &dev->svga;
+    uint8_t misc    = svga->miscout;
+    uint8_t attr0   = svga->attrregs[0x00];
+    uint8_t attrf   = svga->attrregs[0x0f];
+    uint8_t attr13  = svga->attrregs[0x13];
+    uint8_t addr    = svga->attraddr;
+    uint8_t enable  = svga->attr_palette_enable;
+    int     ff      = svga->attrff;
+
+    svga->miscout |= 1;
+    svga->attrff = 0;
+    rage128_vga_out(0x3c0, 0x00, dev);
+    rage128_vga_out(0x3c0, 0x15, dev);
+    check32("attr: bit 5 clear loads palette register 0", svga->attrregs[0x00], 0x15);
+    rage128_vga_out(0x3c0, 0x0f, dev);
+    rage128_vga_out(0x3c0, 0x2a, dev);
+    check32("attr: and palette register 0Fh", svga->attrregs[0x0f], 0x2a);
+
+    rage128_vga_out(0x3c0, 0x20, dev);
+    rage128_vga_out(0x3c0, 0x20, dev);
+    check32("attr: bit 5 set keeps palette register 0", svga->attrregs[0x00], 0x15);
+    check32("attr: the dropped byte still moves the flip-flop", (uint32_t) svga->attrff, 0);
+    rage128_vga_out(0x3c0, 0x2f, dev);
+    rage128_vga_out(0x3c0, 0x01, dev);
+    check32("attr: bit 5 set keeps palette register 0Fh", svga->attrregs[0x0f], 0x2a);
+    rage128_vga_out(0x3c0, 0x33, dev);
+    rage128_vga_out(0x3c0, attr13 ^ 0x01, dev);
+    check32("attr: bit 5 set still loads the panning", svga->attrregs[0x13], attr13 ^ 0x01u);
+
+    rage128_vga_out(0x3c0, 0x13, dev);
+    rage128_vga_out(0x3c0, attr13, dev);
+    rage128_vga_out(0x3c0, 0x0f, dev);
+    rage128_vga_out(0x3c0, attrf, dev);
+    rage128_vga_out(0x3c0, 0x00, dev);
+    rage128_vga_out(0x3c0, attr0, dev);
+    rage128_vga_out(0x3c0, addr | enable, dev);
+    svga->attrff  = ff;
+    svga->miscout = misc;
+}
+
+/* VGA_XCRT_CNT_EN: the scanout address of a VGA mode wraps at 256 KB while
+   the bit is clear and reaches all of memory while it is set. Extended
+   modes reach all of memory either way (RRG: CRTC_EXT_CNTL, p. 3-64 /
+   PDF 82; the 256 KB are modeled). */
+static void
+vectors_xcrt_cnt(rage128_t *dev)
+{
+    svga_t  *svga = &dev->svga;
+    uint32_t gen  = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t ext  = rd(dev, RAGE128_CRTC_EXT_CNTL);
+    uint32_t full = dev->gpu ? (dev->vram_size * 2 - 1) : dev->vram_mask;
+    uint8_t  changed[2] = { svga->changedvram[0], svga->changedvram[0x40] };
+    int      vc         = svga->vc;
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen & ~(uint32_t) RAGE128_CRTC_EXT_DISP_EN);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext & ~(uint32_t) RAGE128_CRTC_XCRT_CNT_EN);
+    check32("xcrt: a VGA mode wraps at 256 KB", svga->vram_display_mask, 0x3ffff);
+    check32("xcrt: plane offset 10000h is offset 0", (0x10000 * 4) & svga->vram_display_mask, 0);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext | RAGE128_CRTC_XCRT_CNT_EN);
+    check32("xcrt: the bit extends the counter", svga->vram_display_mask, full);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext & ~(uint32_t) RAGE128_CRTC_XCRT_CNT_EN);
+    check32("xcrt: clearing it wraps again", svga->vram_display_mask, 0x3ffff);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen | RAGE128_CRTC_EXT_DISP_EN);
+    check32("xcrt: an extended mode does not wrap", svga->vram_display_mask, full);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen & ~(uint32_t) RAGE128_CRTC_EXT_DISP_EN);
+    check32("xcrt: back in the VGA mode it does", svga->vram_display_mask, 0x3ffff);
+
+    /* A change in page 0 also counts for the page after the wrap, which
+       the last row of the 256 KB looks at; without a wrap it does not. */
+    svga->vc = 1;
+    for (int wrap = 1; wrap >= 0; wrap--) {
+        wr(dev, RAGE128_CRTC_EXT_CNTL, wrap ? (ext & ~(uint32_t) RAGE128_CRTC_XCRT_CNT_EN)
+                                            : (ext | RAGE128_CRTC_XCRT_CNT_EN));
+        svga->changedvram[0]    = 2;
+        svga->changedvram[0x40] = 0;
+        svga->line_callback(svga);
+        check32(wrap ? "xcrt: a change at address 0 reaches a row that wraps"
+                     : "xcrt: and no other row when nothing wraps", svga->changedvram[0x40], wrap ? 2 : 0);
+    }
+    svga->changedvram[0]    = changed[0];
+    svga->changedvram[0x40] = changed[1];
+    svga->vc                = vc;
+
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen);
+}
+
+/* The GPU backend starts at the first acceleration register access and
+   doubles the memory the scan reaches. In a VGA mode that wraps at 256 KB
+   the wrap stays. Without a backend the start does nothing. */
+static void
+vectors_xcrt_late_backend(void)
+{
+    for (int ext = 0; ext < 2; ext++) {
+        rage128_t *dev = rage128_init(&ati_rage128_pro_device);
+        uint32_t   gen = rd(dev, RAGE128_CRTC_GEN_CNTL) & ~(uint32_t) RAGE128_CRTC_EXT_DISP_EN;
+        uint32_t   full;
+
+        wr(dev, RAGE128_CRTC_EXT_CNTL,
+           rd(dev, RAGE128_CRTC_EXT_CNTL) & ~(uint32_t) RAGE128_CRTC_XCRT_CNT_EN);
+        wr(dev, RAGE128_CRTC_GEN_CNTL, gen | (ext ? RAGE128_CRTC_EXT_DISP_EN : 0));
+        rage128_gpu_lazy_init(dev, RAGE128_DP_GUI_MASTER_CNTL);
+        full = dev->gpu ? (dev->vram_size * 2 - 1) : dev->vram_mask;
+        check32(ext ? "xcrt: a backend started in an extended mode widens the scan"
+                    : "xcrt: a backend started in a VGA mode keeps the wrap",
+                dev->svga.vram_display_mask, ext ? full : 0x3ffff);
+        wr(dev, RAGE128_CRTC_GEN_CNTL, gen | RAGE128_CRTC_EXT_DISP_EN);
+        check32("xcrt: the next mode set gives the full reach", dev->svga.vram_display_mask, full);
+        close_dev(dev);
+    }
+}
+
+/* DAC_CMP_OUTPUT as DAC_CNTL [7] reads it, with the 3C2 bit 4 mirror
+   checked against it on every look. */
+static uint32_t
+dac_cmp(rage128_t *dev)
+{
+    uint32_t v = (rd(dev, RAGE128_DAC_CNTL) >> 7) & 1;
+
+    check32("dac cmp: 3C2 bit 4 mirrors DAC_CMP_OUTPUT",
+            (uint32_t) (rage128_vga_in(0x3c2, dev) >> 4) & 1, v);
+    return v;
+}
+
+/* The comparator with the line timer ticks into its present phase, which
+   is 1000 ticks long here. */
+static uint32_t
+dac_cmp_at(rage128_t *dev, uint32_t ticks)
+{
+    pc_timer_t *t    = &dev->svga.timer;
+    pc_timer_t  save = *t;
+    uint32_t    v;
+
+    t->flags |= TIMER_ENABLED;
+    t->ts_integer = (uint32_t) tsc + 1000 - ticks;
+    t->ts_frac    = 0;
+    v  = dac_cmp(dev);
+    *t = save;
+    return v;
+}
+
+/* Force one value on the gun(s) sel names, with or without the blank held
+   off, and return the comparator. */
+static uint32_t
+dac_cmp_forced(rage128_t *dev, uint32_t sel, uint32_t v, int blank_off)
+{
+    wr(dev, RAGE128_DAC_EXT_CNTL,
+       RAGE128_DAC_FORCE_DATA_EN | (blank_off ? RAGE128_DAC_FORCE_BLANK_OFF_EN : 0)
+           | (sel << RAGE128_DAC_FORCE_DATA_SEL_SHIFT) | (v << RAGE128_DAC_FORCE_DATA_SHIFT));
+    return dac_cmp(dev);
+}
+
+/* The monitor-sense comparator: 0 while any gun is above about 0.373 V, 1
+   while all three are below, terminated lines (RRG: DAC_CNTL, p. 3-123 /
+   PDF 141). The line timer is not running here, so the horizontal sample
+   sits at the right edge of the line; the rows are filled whole. */
+static void
+vectors_dac_compare(rage128_t *dev)
+{
+    svga_t   *svga      = &dev->svga;
+    uint32_t  gen_save  = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t  ext_save  = rd(dev, RAGE128_CRTC_EXT_CNTL);
+    uint32_t  dac_save  = rd(dev, RAGE128_DAC_CNTL);
+    uint32_t  pal11     = svga->pallook[0x05];
+    uint32_t  pal0      = svga->pallook[0x00];
+    uint8_t   crt1      = svga->crtc[1];
+    int       hs[5]     = { svga->hblankstart, svga->htotal, svga->dots_per_clock,
+                            svga->left_overscan, svga->doubling_swapped };
+    uint8_t   ar11      = svga->attrregs[0x11];
+    uint8_t   ape       = svga->attr_palette_enable;
+    uint8_t   scrblank  = svga->scrblank;
+    uint8_t   vert_int  = svga->vert_int;
+    int       sv[10]    = { svga->vc, svga->vtotal, svga->dispend, svga->vblankstart,
+                            svga->vblankend, svga->displine, svga->hdisp, svga->linepos,
+                            svga->dispon, svga->interlace };
+    int       xy[2]     = { svga->x_add, svga->y_add };
+    bitmap_t *bm;
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    bm                        = target_alloc(svga, 2048, 16);
+    svga->attr_palette_enable = 0x20;
+    svga->scrblank            = 0;
+    svga->interlace           = 0;
+    svga->vtotal              = 449;
+    svga->dispend             = 400;
+    svga->vblankstart         = 407;
+    svga->vblankend           = 441;
+    svga->hdisp               = 640;
+    svga->x_add = svga->y_add = 0;
+    svga->vc = svga->displine = 5;
+    svga->linepos             = 0;
+    svga->dispon              = 1;
+    for (int x = 0; x < 2048; x++) {
+        bm->line[3][x] = makecol32(0xff, 0xff, 0xff);
+        bm->line[4][x] = makecol32(0xfc, 0xfc, 0xfc);
+        bm->line[5][x] = makecol32(0, 0, 0);
+        bm->line[6][x] = makecol32(0, 0x87, 0);
+        bm->line[7][x] = makecol32(0, 0, 0x88);
+    }
+
+    /* What the DAC converts in the active picture. */
+    check32("dac cmp: a white line reads 0", dac_cmp(dev), 0);
+    svga->vc = svga->displine = 6;
+    check32("dac cmp: a black line reads 1", dac_cmp(dev), 1);
+    svga->vc = svga->displine = 7;
+    check32("dac cmp: 87h is below the level", dac_cmp(dev), 1);
+    svga->vc = svga->displine = 8;
+    check32("dac cmp: 88h on one gun is above it", dac_cmp(dev), 0);
+    svga->vc = svga->displine = 5;
+    /* Past the displayed characters, the line timer placed by hand: 80
+       displayed of 105 characters, a VGA border of 1 on each side. */
+    svga->linepos          = 1;
+    svga->crtc[1]          = 79;
+    svga->hblankstart      = 80;
+    svga->htotal           = 105;
+    svga->dots_per_clock   = 8;
+    svga->left_overscan    = 8;
+    svga->doubling_swapped = 0;
+    svga->attrregs[0x11]   = 0x05;
+    svga->pallook[0x05]    = makecol32(0xa8, 0, 0);
+    check32("dac cmp: the right VGA border", dac_cmp_at(dev, 0), 0);
+    check32("dac cmp: horizontal blank reads 1", dac_cmp_at(dev, 500), 1);
+    check32("dac cmp: the left VGA border", dac_cmp_at(dev, 999), 0);
+    svga->pallook[0x00] = makecol32(0, 0, 0);
+    svga->dac_mask      = 0;
+    check32("dac cmp: DAC_MASK 0 gives the border palette entry 0", dac_cmp_at(dev, 0), 1);
+    svga->dac_mask = 0xff;
+    svga->linepos  = 0;
+    svga->scrblank = 0x20;
+    check32("dac cmp: a screen turned off reads 1", dac_cmp(dev), 1);
+    svga->scrblank = 0;
+    svga->override = 1;
+    check32("dac cmp: a chip off the connector reads 1", dac_cmp(dev), 1);
+    svga->override = 0;
+
+    /* The VGA border: in the whole picture with the palette turned over
+       to the host, and around it until vertical blank. */
+    svga->attrregs[0x11]      = 0x05;
+    svga->pallook[0x05]       = makecol32(0xa8, 0, 0);
+    svga->vc = svga->displine = 6;
+    svga->attr_palette_enable = 0;
+    check32("dac cmp: ATTRX bit 5 clear shows the border color", dac_cmp(dev), 0);
+    svga->attr_palette_enable = 0x20;
+    svga->dispon              = 0;
+    svga->vc                  = 403;
+    check32("dac cmp: the lower VGA border", dac_cmp(dev), 0);
+    svga->vc = 420;
+    check32("dac cmp: vertical blank reads 1", dac_cmp(dev), 1);
+    svga->vc = 441;
+    check32("dac cmp: the last line of vertical blank reads 1", dac_cmp(dev), 1);
+    svga->vc = 442;
+    check32("dac cmp: the upper VGA border starts after it", dac_cmp(dev), 0);
+    svga->vc = 445;
+    check32("dac cmp: the upper VGA border", dac_cmp(dev), 0);
+
+    /* The sense of the Windows 2000 miniport, in the third line of the
+       lower OVR border of a VGA mode; and the same line lit. */
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save | 1u); /* CRTC_VGA_XOVERSCAN */
+    wr(dev, RAGE128_OVR_WID_TOP_BOTTOM, 3);
+    svga->attr_palette_enable = 0x20;
+    svga->scrblank            = 0;
+    svga->vtotal              = 449;
+    svga->dispend             = 400;
+    svga->vblankstart         = 407;
+    svga->vblankend           = 441;
+    svga->dispon              = 0;
+    svga->vc                  = 402;
+    wr(dev, RAGE128_OVR_CLR, 0x54545400);
+    check32("dac cmp: OVR_CLR 545400 in the lower border reads 1", dac_cmp(dev), 1);
+    wr(dev, RAGE128_OVR_CLR, 0x00ffffff);
+    check32("dac cmp: a white OVR border reads 0", dac_cmp(dev), 0);
+    svga->vc = 403;
+    check32("dac cmp: the line after the OVR border is blank", dac_cmp(dev), 1);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save);
+
+    /* Forced data, in vertical blank. The video BIOS drives 58h on green,
+       blue and red in turn and takes 1 as a terminated gun; the Windows
+       2000 and XP miniports drive 5Ah on red. */
+    svga->vc     = 420;
+    svga->dispon = 0;
+    check32("dac cmp: 58h forced on green, blank off", dac_cmp_forced(dev, 1, 0x58, 1), 1);
+    check32("dac cmp: 58h forced on blue, blank off", dac_cmp_forced(dev, 2, 0x58, 1), 1);
+    check32("dac cmp: 58h forced on red, blank off", dac_cmp_forced(dev, 0, 0x58, 1), 1);
+    check32("dac cmp: 5Ah forced on red, blank off", dac_cmp_forced(dev, 0, 0x5a, 1), 1);
+    check32("dac cmp: B4h forced on red, blank off", dac_cmp_forced(dev, 0, 0xb4, 1), 0);
+    check32("dac cmp: forced data does not show through blank",
+            dac_cmp_forced(dev, 3, 0xff, 0), 1);
+    dac_cmp_forced(dev, 3, 0xff, 1);
+    wr(dev, RAGE128_DAC_CNTL, dac_save | RAGE128_DAC_PDWN);
+    check32("dac cmp: a powered-down DAC reads 1", dac_cmp(dev), 1);
+    wr(dev, RAGE128_DAC_CNTL, dac_save);
+    wr(dev, RAGE128_DAC_EXT_CNTL, 0);
+
+    /* CRT_INTR shares the port. */
+    svga->vert_int = 1;
+    check32("dac cmp: 3C2 bit 7 is the vertical interrupt",
+            rage128_vga_in(0x3c2, dev), 0x90);
+    svga->vert_int = 0;
+    check32("dac cmp: 3C2 reads 10h without it", rage128_vga_in(0x3c2, dev), 0x10);
+
+    target_free(svga, bm);
+    wr(dev, RAGE128_OVR_WID_TOP_BOTTOM, 0);
+    wr(dev, RAGE128_OVR_CLR, 0);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    svga->pallook[0x05]       = pal11;
+    svga->pallook[0x00]       = pal0;
+    svga->crtc[1]             = crt1;
+    svga->hblankstart         = hs[0];
+    svga->htotal              = hs[1];
+    svga->dots_per_clock      = hs[2];
+    svga->left_overscan       = hs[3];
+    svga->doubling_swapped    = hs[4];
+    svga->attrregs[0x11]      = ar11;
+    svga->attr_palette_enable = ape;
+    svga->scrblank            = scrblank;
+    svga->vert_int            = vert_int;
+    svga->vc                  = sv[0];
+    svga->vtotal              = sv[1];
+    svga->dispend             = sv[2];
+    svga->vblankstart         = sv[3];
+    svga->vblankend           = sv[4];
+    svga->displine            = sv[5];
+    svga->hdisp               = sv[6];
+    svga->linepos             = sv[7];
+    svga->dispon              = sv[8];
+    svga->interlace           = sv[9];
+    svga->x_add               = xy[0];
+    svga->y_add               = xy[1];
+}
+
+/* CRTC_EXT_CNTL bit 0, CRTC_VGA_XOVERSCAN (RRG: CRTC_EXT_CNTL, p. 3-63 /
+   PDF 81; RRG: Overscan, p. 3-79 / PDF 97): in a VGA mode the OVR_*
+   registers set the border and OVR_CLR its color. svga_recalctimings is a
+   stub here that keeps the VGA geometry the vector sets and runs the
+   device hook, so the core's own VGA border does not appear. */
+static void
+vectors_vga_xoverscan(rage128_t *dev)
+{
+    svga_t   *svga     = &dev->svga;
+    uint32_t  gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t  ext_save = rd(dev, RAGE128_CRTC_EXT_CNTL);
+    uint32_t  pal1     = svga->pallook[1];
+    uint8_t   ar11     = svga->attrregs[0x11];
+    uint8_t   attraddr = svga->attraddr;
+    int       sv[4]    = { svga->hdisp, svga->dispend, svga->dots_per_clock, svga->pan_latched };
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    svga->pallook[1]       = makecol32(0, 0, 0xa8);
+    svga->attrregs[0x11]   = 0x01;
+    svga->hdisp            = 640;
+    svga->dispend          = 480;
+    svga->dots_per_clock   = 8;
+    svga->doubling_swapped = 0;
+
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save & ~1u);
+    svga->overscan_color          = svga->pallook[1];
+    svga->monitor->mon_overscan_x = 16;
+    svga->monitor->mon_overscan_y = 16;
+    wr(dev, RAGE128_OVR_CLR, 0x00123456);
+    wr(dev, RAGE128_OVR_WID_LEFT_RIGHT, 0x00020003);
+    wr(dev, RAGE128_OVR_WID_TOP_BOTTOM, 0x0004000a);
+    check32("xovr: bit 0 clear keeps the VGA border color", svga->overscan_color, svga->pallook[1]);
+    check32("xovr: bit 0 clear keeps the VGA border width",
+            (uint32_t) svga->monitor->mon_overscan_x, 16);
+    check32("xovr: bit 0 clear leaves the border to the core", (uint32_t) svga->hoverride, 0);
+
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save | 1u);
+    check32("xovr: the color is OVR_CLR", svga->overscan_color, makecol32(0x12, 0x34, 0x56));
+    check32("xovr: sides are 2 + 3 units of 8 dots",
+            (uint32_t) svga->monitor->mon_overscan_x, 40);
+    check32("xovr: top and bottom are 4 + 10 lines",
+            (uint32_t) svga->monitor->mon_overscan_y, 14);
+    svga->pan_latched = 0;
+    svga->vsync_callback(svga);
+    check32("xovr: the left edge is 2 units", (uint32_t) svga->left_overscan, 16);
+    check32("xovr: the top edge is 4 lines", (uint32_t) svga->y_add, 4);
+    check32("xovr: the panning survives the total", (uint32_t) svga->pan_latched, 1);
+    svga->doubling_swapped = 1;
+    svga->vsync_callback(svga);
+    check32("xovr: the left edge is halved with the geometry", (uint32_t) svga->left_overscan, 8);
+    svga->doubling_swapped = 0;
+
+    /* What the core does on an ATTR11 write, then the device's part. */
+    svga->attraddr       = 0x11;
+    svga->overscan_color = svga->pallook[1];
+    rage128_vga_out(0x3c0, 0x01, dev);
+    check32("xovr: an ATTR11 write does not take the border back",
+            svga->overscan_color, makecol32(0x12, 0x34, 0x56));
+
+    svga->dots_per_clock = 16;
+    wr(dev, RAGE128_OVR_WID_LEFT_RIGHT, 0x00020003);
+    check32("xovr: a half-rate character clock gives 16-dot units",
+            (uint32_t) svga->monitor->mon_overscan_x, 80);
+    svga->dots_per_clock = 9;
+    wr(dev, RAGE128_OVR_WID_LEFT_RIGHT, 0x00020003);
+    check32("xovr: 9-dot text has only the panning margin at the sides",
+            (uint32_t) svga->monitor->mon_overscan_x, 9);
+    check32("xovr: 9-dot text keeps top and bottom",
+            (uint32_t) svga->monitor->mon_overscan_y, 14);
+    svga->dots_per_clock = 8;
+    wr(dev, RAGE128_OVR_WID_LEFT_RIGHT, 0);
+    wr(dev, RAGE128_OVR_WID_TOP_BOTTOM, 0);
+    check32("xovr: widths of 0 leave only the panning margin",
+            (uint32_t) svga->monitor->mon_overscan_x, 8);
+    check32("xovr: widths of 0 leave no top or bottom",
+            (uint32_t) svga->monitor->mon_overscan_y, 0);
+
+    /* A recalculation that changes nothing resizes nothing, though the
+       core has its own totals in the monitor state by then; and the left
+       edge and the panning in x_add are right at once, not at vsync. */
+    svga->scrollcache             = 3;
+    svga->x_add                   = svga->left_overscan - 3;
+    svga->monitor->mon_overscan_x = 17;
+    video_force_resize_set_monitor(0, svga->monitor);
+    wr(dev, RAGE128_OVR_WID_LEFT_RIGHT, 0);
+    check32("xovr: an unchanged border forces no resize",
+            (uint32_t) video_force_resize_get_monitor(svga->monitor), 0);
+    check32("xovr: the left edge is in place after a recalculation",
+            (uint32_t) svga->left_overscan, 8);
+    svga->left_overscan = 4;
+    svga->x_add         = 4 - 3;
+    rage128_vga_out(0x3c4, 0x01, dev);
+    check32("xovr: a port write puts the left edge back", (uint32_t) svga->left_overscan, 8);
+    check32("xovr: and moves the panned start with it", (uint32_t) svga->x_add, 5);
+    svga->scrollcache = 0;
+    wr(dev, RAGE128_OVR_WID_TOP_BOTTOM, 1);
+    check32("xovr: a changed border forces a resize",
+            (uint32_t) video_force_resize_get_monitor(svga->monitor), 1);
+    wr(dev, RAGE128_OVR_WID_TOP_BOTTOM, 0);
+
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save & ~1u);
+    check32("xovr: clearing bit 0 brings the ATTR11 color back",
+            svga->overscan_color, svga->pallook[1]);
+    check32("xovr: and gives the border back to the core", (uint32_t) svga->hoverride, 0);
+
+    wr(dev, RAGE128_OVR_CLR, 0);
+    svga->pallook[1]     = pal1;
+    svga->attrregs[0x11] = ar11;
+    svga->attraddr       = attraddr;
+    svga->hdisp          = sv[0];
+    svga->dispend        = sv[1];
+    svga->dots_per_clock = sv[2];
+    svga->pan_latched    = sv[3];
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    video_force_resize_set_monitor(0, svga->monitor);
+}
+
 /* ------------------------------------------------------------------ */
 /* part 1: DAC_VGA_ADR_EN decodes the palette at the  */
 /* VGA I/O DAC addresses. Clear in an extended mode, 3C6-3C9 belong to   */
@@ -13731,8 +14524,9 @@ vectors_dac_vga_adr_en(rage128_t *dev)
     check32("dac: gated 3C6 read is undriven",
             rage128_vga_in(0x3c6, dev), 0xff);
     dev->lut_dirty = 0;
-    rage128_vga_out(0x3c8, 0x10, dev);
-    rage128_vga_out(0x3c9, 0x3f, dev);
+    dac_port_index(dev, 0x3c8, 0x10);
+    for (int i = 0; i < 3; i++)
+        rage128_vga_out(0x3c9, 0x3f, dev);
     check32("dac: gated palette write never reaches the DAC",
             (uint32_t) dev->lut_dirty, 0);
     /* One port past the end of the range stays on its own decode. */
@@ -13755,7 +14549,9 @@ vectors_dac_vga_adr_en(rage128_t *dev)
     check32("dac: DAC_VGA_ADR_EN restores the 3C6 read",
             rage128_vga_in(0x3c6, dev), 0x12);
     dev->lut_dirty = 0;
-    rage128_vga_out(0x3c9, 0x3f, dev);
+    dac_port_index(dev, 0x3c8, 0x10);
+    for (int i = 0; i < 3; i++)
+        rage128_vga_out(0x3c9, 0x3f, dev);
     check_true("dac: ungated palette write reaches the DAC",
                dev->lut_dirty != 0);
 
@@ -15591,6 +16387,14 @@ run_agp_32mb(void)
     vectors_4bpp_ext(dev);
     vectors_overscan(dev);
     vectors_dac_vga_adr_en(dev);
+    vectors_palette_width(dev);
+    vectors_vga_vstatus(dev);
+    vectors_vga_start_load(dev);
+    vectors_crt22_latch(dev);
+    vectors_xcrt_cnt(dev);
+    vectors_attr_palette_lock(dev);
+    vectors_dac_compare(dev);
+    vectors_vga_xoverscan(dev);
     vectors_dac_output(dev);
     vectors_dac_pmi(dev);
     vectors_dac_crc(dev);
@@ -15658,6 +16462,7 @@ run_agp_32mb(void)
     vectors_face_fn(dev);
     vectors_load_palette(dev);
     close_dev(dev);
+    vectors_xcrt_late_backend();
 }
 
 static void
@@ -25244,7 +26049,7 @@ vectors_ov0_gfx_key_32bpp(rage128_t *dev)
     uint32_t  dac_save = rd(dev, RAGE128_DAC_CNTL);
     uint32_t  gen_base = gen_save & ~((7u << RAGE128_CRTC_PIX_WIDTH_SHIFT)
                                       | RAGE128_CRTC_DISP_REQ_EN_B);
-    uint32_t  wrap_lo  = svga->vram_display_mask - 1;
+    uint32_t  wrap_lo;
     uint32_t (*remap_save)(svga_t *, uint32_t) = svga->remap_func;
     int       remap_req_save = svga->remap_required;
     bitmap_t *bm;
@@ -25316,6 +26121,7 @@ vectors_ov0_gfx_key_32bpp(rage128_t *dev)
 
     /* masked VRAM wrap: pixel 0 straddles the end of VRAM, its fourth
        byte is vram[1]; pixel 1 follows at vram[2] */
+    wrap_lo                 = svga->vram_display_mask - 1;
     svga->vram[wrap_lo]     = 0x33;
     svga->vram[wrap_lo + 1] = 0x22;
     svga->vram[0]           = 0x11;
