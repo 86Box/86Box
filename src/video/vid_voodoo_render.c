@@ -87,6 +87,7 @@ typedef struct voodoo_state_t {
     int x, x2, x_tiled;
 
     uint32_t w_depth;
+    uint32_t real_y;
 
     int lod_frac[2];
 

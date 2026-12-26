@@ -87,19 +87,20 @@
  *   x21     = aminuslookup pointer
  *   x22     = neon_00_ff_w pointer
  *   x23     = i_00_ff_w pointer
- *   x24     = real_y
+ *   x24     = dither_add[] of the line
  *   x25     = bilinear_lookup ptr
  *   x26     = rgb565 table pointer
- *   x27     = STATE_x2 (loop bound)
- *   x28     = STATE_x  (pixel x coord)
- *   x29,x30 = frame pointer, link register (not touched)
+ *   x27     = pixels left after this one
+ *   x28     = pixel x coord, in the tiled layout if both buffers are tiled
+ *   x30     = tiled x if only one of them is
  *
  * NEON (in generated code):
- *   v0,v1,v3-v5 = scratch (caller-saved)
+ *   v0,v1,v3,v4 = scratch (caller-saved)
  *   v2      = fogColor (packed bytes; only when fog enabled)
  *   v6      = iterated BGRA cache during color combine   (scratch, computed per-pixel)
  *   v7      = TMU0's texel, then the color before fog for ACOLORBEFOREFOG
- *   v8-v15  = not used (callee-saved)
+ *   v5,v8   = shifts for the dithering
+ *   v9-v15  = not used (callee-saved)
  *   v16-v17 = scratch (caller-saved)
  *   v18     = iterated {ib,ig,ir,ia}, not in memory during the loop
  *   v19-v22 = iterated {tmu0_s,tmu0_t}, {tmu0_w,tmu1_s}, {tmu1_t,tmu1_w},
@@ -855,6 +856,9 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 #define ARM64_ADD_V8B(d, n, m)  (0x0E208400 | Rm(m) | Rn(n) | Rd(d))
 #define ARM64_SUB_V8B(d, n, m)  (0x2E208400 | Rm(m) | Rn(n) | Rd(d))
 
+/* ADDV Hd, Vn.4H -- sum of the lanes */
+#define ARM64_ADDV_H_4H(d, n) (0x0E71B800 | Rn(n) | Rd(d))
+
 /* Pairwise */
 #define ARM64_ADDP_V4H(d, n, m) (0x0E60BC00 | Rm(m) | Rn(n) | Rd(d))
 #define ARM64_ADDP_V4S(d, n, m) (0x4EA0BC00 | Rm(m) | Rn(n) | Rd(d))
@@ -897,6 +901,9 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 
 /* Narrowing shift right */
 #define ARM64_SHRN_4H(d, n, imm)  (0x0F008400 | SHRN_SHIFT_IMM_V4S(16 - (imm)) | Rn(n) | Rd(d))
+
+/* Shift by a signed count per lane, negative is right */
+#define ARM64_USHL_V4H(d, n, m) (0x2E604400 | Rm(m) | Rn(n) | Rd(d))
 
 /* Rounding shift right */
 #define ARM64_URSHR_V4H(d, n, imm) (0x2F002400 | SHIFT_IMM_V4H(16 - (imm)) | Rn(n) | Rd(d))
@@ -992,6 +999,9 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 #define ARM64_BIT_V(d, n, m) (0x6EA01C00 | Rm(m) | Rn(n) | Rd(d))
 #define ARM64_NOT_V(d, n)    (0x6E205800 | Rn(n) | Rd(d))
 
+/* BIC Vd.4H, #imm8 */
+#define ARM64_BIC_V4H_IMM(d, imm) (0x2F009400 | (((imm) & 0xE0) << 11) | (((imm) & 0x1F) << 5) | Rd(d))
+
 /* ========================================================================
  * Section 28: NEON Compare
  * ======================================================================== */
@@ -1038,6 +1048,12 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 /* LDR Dt, [Xn, Xm, LSL #3] */
 #define ARM64_LDR_D_REG_LSL3(t, n, m) (0xFC607800 | Rm(m) | Rn(n) | Rt(t))
 
+/* LDR Dt, [Xn, Wm, UXTW #3] */
+#define ARM64_LDR_D_UXTW3(t, n, m) (0xFC605800 | Rm(m) | Rn(n) | Rt(t))
+
+/* STR Ht, [Xn, Xm, LSL #1] */
+#define ARM64_STR_H_REG_LSL1(t, n, m) (0x7C207800 | Rm(m) | Rn(n) | Rt(t))
+
 /* LDR Qt, [Xn, Xm] */
 #define ARM64_LDR_Q_REG(t, n, m) (0x3CE06800 | Rm(m) | Rn(n) | Rt(t))
 
@@ -1083,10 +1099,9 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 #define STATE_tmu1_t       STATE_OFFSET(tmu1_t)
 #define STATE_tmu1_w       STATE_OFFSET(tmu1_w)
 #define STATE_w            STATE_OFFSET(w)
-#define STATE_x            STATE_OFFSET(x)
 #define STATE_x2           STATE_OFFSET(x2)
-#define STATE_x_tiled      STATE_OFFSET(x_tiled)
 #define STATE_w_depth      STATE_OFFSET(w_depth)
+#define STATE_real_y       STATE_OFFSET(real_y)
 #define STATE_stipple      STATE_OFFSET(stipple)
 #define STATE_step_rgba    STATE_OFFSET(pixel_step_rgba)
 #define STATE_step_stw     STATE_OFFSET(pixel_step_stw)
@@ -1198,6 +1213,11 @@ typedef union {
     uint32_t u32[4];
     uint64_t u64[2];
 } voodoo_neon_reg_t;
+
+/* The dither tables of the interpreter are (k * c - (c >> 4) + (c >> q) + d) >> 4 with
+ * k = 2, q = 7 for red and blue and k = 4, q = 6 for green. This is d, for 2x2 and 4x4,
+ * by y & 3 and x & 3, in the lanes of the colours. */
+static uint16_t dither_add[2][4][4][4];
 
 static voodoo_neon_reg_t alookup[257];
 static voodoo_neon_reg_t aminuslookup[256];
@@ -1553,7 +1573,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *
      *  PROLOGUE         -- save callee-saved regs, load pinned regs
      *  PHASE 2: STIPPLE -- optional 32-bit pattern or rotating stipple reject
-     *  PHASE 2: TILED X -- compute x_tiled for tiled framebuffer modes
+     *  PHASE 2: TILED X -- compute the tiled x if only one buffer is tiled
      *  PHASE 2: W-DEPTH -- convert W to depth value (CLZ-based float decode)
      *  PHASE 2: Z-DEPTH -- compute depth from state->z (if not W-buffer)
      *  PHASE 2: DEPTH TEST  -- 8 comparison ops, skip on fail
@@ -1581,7 +1601,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *   - _rgb_sel, dither, dither2x2: color select and dither config
      *   - depthop: depth comparison function
      *   - logtable, rgb565: external lookup tables (vid_voodoo_render.c)
-     *   - dither_rb, dither_g, dither_rb2x2, dither_g2x2: dither tables
      * This is the same pattern as the x86-64 codegen header.
      */
 
@@ -1624,10 +1643,27 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     int      const_regs[12];
     uint64_t const_values[12];
     int      const_count = 0;
+    int      vec_const_regs[4];
+    uint64_t vec_const_values[4];
+    int      vec_const_count = 0;
     int      const_adr_pos;
     int      frame_size;
+    int      vec_saved = 0; /* v8 and v9 */
+
+    /* w28 is x in the frame buffer's layout. When only one of the two buffers is tiled,
+     * w28 is the plain x and w30 the tiled one. */
+    const int tiled     = params->col_tiled && params->aux_tiled;
+    const int one_tiled = !params->col_tiled != !params->aux_tiled;
+    const int col_x     = (one_tiled && params->col_tiled) ? 30 : 28;
+    const int aux_x     = (one_tiled && params->aux_tiled) ? 30 : 28;
 
 #define USE_SAVED_REG(reg) saved_regs[saved_count++] = (reg)
+/* The low 64 bits of a vector register, in pairs */
+#define USE_VEC_CONST(reg, value)                         \
+    do {                                                  \
+        vec_const_regs[vec_const_count]     = (reg);      \
+        vec_const_values[vec_const_count++] = (value);    \
+    } while (0)
 #define USE_CONST(reg, value)                                      \
     do {                                                           \
         USE_SAVED_REG(reg);                                        \
@@ -1651,22 +1687,32 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         USE_CONST(21, aminuslookup);
         USE_CONST(26, rgb565);
     }
-    USE_SAVED_REG(24);
-    /* An even number: any other register the caller wants back */
-    if (saved_count & 1)
+    if ((params->fbzMode & FBZ_RGB_WMASK) && dither) {
+        USE_CONST(24, dither_add[dither2x2 ? 1 : 0]);
+        /* Shifts for the lanes blue, green, red, alpha: 257 * c to k * c + (c >> q), and
+         * the results to their places in RGB565 */
+        USE_VEC_CONST(5, 0xfff0fff9fffafff9ULL);
+        USE_VEC_CONST(8, 0xfff000070001fffcULL);
+        vec_saved = 1;
+    }
+    if (one_tiled)
         USE_SAVED_REG(30);
-    frame_size = saved_count * 8;
+    /* An even number: any other register will do */
+    if (saved_count & 1)
+        USE_SAVED_REG(one_tiled ? 29 : 30);
+    frame_size = (saved_count + vec_saved * 2) * 8;
 
     /* ================================================================
      * Prologue: save callee-saved registers
      * ================================================================
      *
-     * The block calls nothing, so x29 and x30 stay as they are. v8-v15 are
-     * not used.
+     * The block calls nothing, so x29 and x30 stay as they are.
      */
     addlong(ARM64_STP_PRE_X(saved_regs[0], saved_regs[1], 31, -frame_size));
     for (int c = 2; c < saved_count; c += 2)
         addlong(ARM64_STP_OFF_X(saved_regs[c], saved_regs[c + 1], 31, c * 8));
+    if (vec_saved)
+        addlong(ARM64_STP_D(8, 9, 31, saved_count * 8));
 
     /* ================================================================
      * Load arguments into pinned registers
@@ -1674,11 +1720,23 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *
      * AAPCS64: x0=state, x1=params already in place.
      * x2=x (pixel X), x3=real_y
-     * Save real_y into callee-saved register for persistence across loop.
+     *
+     * w28 = x, tiled: (x & 63) + ((x >> 6) << 11), a tile is 64 pixels wide
+     * and has 32 lines. w27 = number of pixels after this one.
      */
-
-    /* MOV x24, x3 -- save real_y */
-    addlong(ARM64_MOV_REG_X(24, 3));
+    addlong(ARM64_LDR_W(27, 0, STATE_x2));
+    if (state->xdir > 0)
+        addlong(ARM64_SUB_REG(27, 27, 2));
+    else
+        addlong(ARM64_SUB_REG(27, 2, 27));
+    if (tiled) {
+        addlong(ARM64_LSR_IMM(4, 2, 6));
+        addlong(ARM64_AND_MASK(28, 2, 6));
+        addlong(ARM64_ADD_REG_LSL(28, 28, 4, 11));
+    } else
+        addlong(ARM64_MOV_REG(28, 2));
+    if ((params->fbzMode & (FBZ_STIPPLE | FBZ_STIPPLE_PATT)) == (FBZ_STIPPLE | FBZ_STIPPLE_PATT))
+        addlong(ARM64_STR_W(3, 0, STATE_real_y)); /* real_y */
 
     /* ================================================================
      * Load the table addresses
@@ -1687,16 +1745,20 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * They are static addresses known at codegen time and lie behind the code.
      */
     const_adr_pos = block_pos;
-    if (const_count) {
+    if (const_count || vec_const_count) {
         addlong(ARM64_ADR_PLACEHOLDER(16));
         for (int c = 0; c + 1 < const_count; c += 2)
             addlong(ARM64_LDP_OFF_X(const_regs[c], const_regs[c + 1], 16, c * 8));
         if (const_count & 1)
             addlong(ARM64_LDR_X(const_regs[const_count - 1], 16, (const_count - 1) * 8));
+        for (int c = 0; c < vec_const_count; c += 2)
+            addlong(ARM64_LDP_D(vec_const_regs[c], vec_const_regs[c + 1], 16, (const_count + c) * 8));
     }
-
-    /* load loop bound STATE_x2 into callee-saved w27 */
-    addlong(ARM64_LDR_W(27, 0, STATE_x2));
+    if ((params->fbzMode & FBZ_RGB_WMASK) && dither) {
+        /* x24 = the four values of this line */
+        addlong(ARM64_AND_MASK(4, 3, 2));
+        addlong(ARM64_ADD_REG_X_LSL(24, 24, 4, 5));
+    }
 
     /* v29 = {1,1,1,1}, v30 = {0xFF,0xFF,0xFF,0xFF} */
     addlong(ARM64_MOVI_V4H(29, 1));
@@ -1733,11 +1795,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     /* LDP x8, x9, [x0, #STATE_fb_mem] -- load fb_mem and aux_mem */
     addlong(ARM64_LDP_OFF_X(8, 9, 0, STATE_fb_mem));
 
-    /* Load STATE_x into w28 once before the loop.
-     * Subsequent iterations update w28 at the loop tail,
-     * so the value is always current without reloading from memory. */
-    addlong(ARM64_LDR_W(28, 0, STATE_x));
-
     /* ================================================================
      * Pixel loop entry point
      * ================================================================ */
@@ -1770,18 +1827,18 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     if (params->fbzMode & FBZ_STIPPLE) {
         if (params->fbzMode & FBZ_STIPPLE_PATT) {
             /* Pattern stipple.
-             * w4 = (real_y & 3) << 3
+             * w4 = (real_y & 3) << 3 (saved by the prologue)
              * w5 = ~state->x & 7
              * w4 = w4 | w5  (bit index 0..31)
              * w6 = 1 << w4
              * TST state->stipple, w6
              * BEQ -> skip pixel
              */
-            /* AND w4, w24, #3  (real_y & 3) */
-            addlong(ARM64_AND_MASK(4, 24, 2));
+            addlong(ARM64_LDR_W(4, 0, STATE_real_y));
+            addlong(ARM64_AND_MASK(4, 4, 2));
             /* LSL w4, w4, #3 */
             addlong(ARM64_LSL_IMM(4, 4, 3));
-            /* MVN w5, w28 -- NOT(cached STATE_x) directly */
+            /* MVN w5, w28 -- the low bits of x are the same when tiled */
             addlong(ARM64_MVN(5, 28));
             /* AND w5, w5, #7 */
             addlong(ARM64_AND_MASK(5, 5, 3));
@@ -1823,26 +1880,16 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * for 3D rendering (where access patterns are triangular, not row-based).
      *
      * When tiling is enabled, the X coordinate must be remapped from linear
-     * to tiled format before any framebuffer read/write. This section
-     * computes x_tiled from the linear X, using the tile dimensions defined
-     * by the Voodoo's row stride registers.
+     * to tiled format before any framebuffer read/write. w28 is stepped in
+     * the tiled format when both buffers are tiled. Only when one is, w30 is
+     * computed here:
      *
      * x_tiled = (x & 63) + ((x >> 6) << 11)
-     * Tile is 64 pixels wide. x_tiled = (x & 63) + (x >> 6) * 2048.
-     * The tile row stride of 2048 half-words comes from 64 columns x 32 rows
-     * (each tile has 32 scanlines).
      * ================================================================== */
-    if (params->col_tiled || params->aux_tiled) {
-        /* MOV w4, w28 -- cached STATE_x */
-        addlong(ARM64_MOV_REG(4, 28));
-        /* AND w5, w4, #63 */
-        addlong(ARM64_AND_MASK(5, 4, 6));
-        /* LSR w6, w4, #6 */
-        addlong(ARM64_LSR_IMM(6, 4, 6));
-        /* ADD w5, w5, w6, LSL #11 */
-        addlong(ARM64_ADD_REG_LSL(5, 5, 6, 11));
-        /* STR w5, [x0, #STATE_x_tiled] */
-        addlong(ARM64_STR_W(5, 0, STATE_x_tiled));
+    if (one_tiled) {
+        addlong(ARM64_LSR_IMM(4, 28, 6));
+        addlong(ARM64_AND_MASK(30, 28, 6));
+        addlong(ARM64_ADD_REG_LSL(30, 30, 4, 11));
     }
 
     /* ====================================================================
@@ -2040,18 +2087,9 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * For depth source override (FBZ_DEPTH_SOURCE), use zaColor instead.
      * ================================================================== */
     if ((params->fbzMode & FBZ_DEPTH_ENABLE) && (depthop != DEPTHOP_ALWAYS) && (depthop != DEPTHOP_NEVER)) {
-        /* Load x index (tiled or regular) */
-        if (params->aux_tiled) {
-            /* LDR w4, [x0, #STATE_x_tiled] */
-            addlong(ARM64_LDR_W(4, 0, STATE_x_tiled));
-        } else {
-            /* MOV w4, w28 -- cached STATE_x */
-            addlong(ARM64_MOV_REG(4, 28));
-        }
-
-        /* Load old depth: LDRH w5, [x9, x4, LSL #1]
-         * x9 = aux_mem, x4 = x index, each entry is 2 bytes */
-        addlong(ARM64_LDRH_REG_LSL1(5, 9, 4));
+        /* Load old depth: LDRH w5, [x9, x, LSL #1]
+         * x9 = aux_mem, each entry is 2 bytes */
+        addlong(ARM64_LDRH_REG_LSL1(5, 9, aux_x));
 
         /* If depth source override, use zaColor instead of computed depth */
         if (params->fbzMode & FBZ_DEPTH_SOURCE) {
@@ -3285,32 +3323,18 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     if (voodoo_codegen_blend_used(params)) {
         /* Load dest alpha from aux buffer if alpha-buffer enabled */
         if (params->fbzMode & FBZ_ALPHA_ENABLE) {
-            /* Load x coordinate for aux buffer (tiled or linear) */
-            if (params->aux_tiled)
-                addlong(ARM64_LDR_W(5, 0, STATE_x_tiled));
-            else
-                addlong(ARM64_MOV_REG(5, 28));  /* cached STATE_x */
-            /* LDRH w5, [x9, x5, LSL #1] -- load 16-bit aux value */
-            addlong(ARM64_LDRH_REG_LSL1(5, 9, 5));
+            addlong(ARM64_LDRH_REG_LSL1(5, 9, aux_x));
         } else {
             /* No alpha buffer: dest_alpha = 0xFF */
             addlong(ARM64_MOVZ_W(5, 0xFF));
         }
-
-        /* Load dest RGB from framebuffer */
-        /* Load x coordinate (tiled or linear) */
-        if (params->col_tiled)
-            addlong(ARM64_LDR_W(4, 0, STATE_x_tiled));
-        else
-            addlong(ARM64_MOV_REG(4, 28));  /* cached STATE_x */
 
         /* w12 *= 2, w5 *= 2 -- for table indexing (each entry is 16 bytes) */
         addlong(ARM64_ADD_REG(12, 12, 12));  /* w12 = src_alpha * 2 */
         addlong(ARM64_ADD_REG(5, 5, 5));     /* w5 = dst_alpha * 2 */
 
         /* Load 16-bit RGB565 pixel from fb_mem */
-        /* LDRH w6, [x8, x4, LSL #1] */
-        addlong(ARM64_LDRH_REG_LSL1(6, 8, 4));
+        addlong(ARM64_LDRH_REG_LSL1(6, 8, col_x));
 
         /* Unpack src color from bytes to 16-bit lanes */
         addlong(ARM64_UXTL_8H_8B(0, 0));
@@ -3556,12 +3580,8 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * (the alpha result, same as EDX on x86-64).
      * ================================================================ */
     if ((params->fbzMode & (FBZ_DEPTH_WMASK | FBZ_ALPHA_ENABLE)) == (FBZ_DEPTH_WMASK | FBZ_ALPHA_ENABLE)) {
-        if (params->aux_tiled)
-            addlong(ARM64_LDR_W(4, 0, STATE_x_tiled));
-        else
-            addlong(ARM64_MOV_REG(4, 28));  /* cached STATE_x */
-        /* STRH w12, [x9, x4, LSL #1] -- store alpha/depth to aux buffer */
-        addlong(ARM64_STRH_REG_LSL1(12, 9, 4));
+        /* STRH w12, [x9, x, LSL #1] -- store alpha/depth to aux buffer */
+        addlong(ARM64_STRH_REG_LSL1(12, 9, aux_x));
     }
 
     /* ====================================================================
@@ -3577,10 +3597,8 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * to the true color. The Voodoo uses either a 2x2 or 4x4 ordered
      * dither matrix (Bayer pattern), indexed by (x & mask, y & mask).
      *
-     * The dither table (dither_rb for red/blue, dither_g for green)
-     * provides the truncated+dithered value as a direct lookup:
-     *   dither_rb[dither_offset + channel_value]  -> 5-bit result
-     *   dither_g [dither_offset + channel_value]  -> 6-bit result
+     * The sums of dither_add[] give the same as the interpreter's tables
+     * dither_rb[] and dither_g[], for the three colours at once.
      *
      * The final RGB565 pixel is packed as: (R5 << 11) | (G6 << 5) | B5
      * and written to fb_mem[x] (or fb_mem[x_tiled] if tiling is active).
@@ -3589,122 +3607,25 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *   R5 = R8 >> 3, G6 = G8 >> 2, B5 = B8 >> 3
      * ================================================================== */
 
-    /* Load x coordinate for framebuffer write */
-    if (params->col_tiled)
-        addlong(ARM64_LDR_W(14, 0, STATE_x_tiled));
-    else
-        addlong(ARM64_MOV_REG(14, 28));  /* cached STATE_x */
-
-    /* Extract packed BGRA from v0 to w4 */
-    addlong(ARM64_FMOV_W_S(4, 0));
-
     if (params->fbzMode & FBZ_RGB_WMASK) {
         if (dither) {
-            /* ---- Dither path ---- */
-            /* Load dither table base pointer into x7 (skip zero halfwords) */
-            {
-                uintptr_t dither_rb_addr = dither2x2 ? (uintptr_t) dither_rb2x2 : (uintptr_t) dither_rb;
-                uint16_t _dh0 = dither_rb_addr & 0xFFFF;
-                uint16_t _dh1 = (dither_rb_addr >> 16) & 0xFFFF;
-                uint16_t _dh2 = (dither_rb_addr >> 32) & 0xFFFF;
-                uint16_t _dh3 = (dither_rb_addr >> 48) & 0xFFFF;
-                int _df = (_dh0) ? 0 : (_dh1) ? 1 : (_dh2) ? 2 : 3;
-                uint16_t _dfv = (_df == 0) ? _dh0 : (_df == 1) ? _dh1
-                              : (_df == 2) ? _dh2 : _dh3;
-                addlong(ARM64_MOVZ_X_HW(7, _dfv, _df));
-                if (_df < 1 && _dh1)
-                    addlong(ARM64_MOVK_X(7, _dh1, 1));
-                if (_df < 2 && _dh2)
-                    addlong(ARM64_MOVK_X(7, _dh2, 2));
-                if (_df < 3 && _dh3)
-                    addlong(ARM64_MOVK_X(7, _dh3, 3));
-            }
-
-            /* w5 = real_y (saved in x24 by prologue) */
-            addlong(ARM64_MOV_REG(5, 24));
-
-            /* Extract R, G, B bytes from w4 (packed BGRA: B=byte0, G=byte1, R=byte2, A=byte3) */
-            /* w6 = G = (w4 >> 8) & 0xFF */
-            addlong(ARM64_UBFX(6, 4, 8, 8));
-            /* w10 = R = (w4 >> 16) & 0xFF -- but we need it for dither_rb */
-            /* Actually for dither, we need: R index, G index, B index
-             * dither_rb[value][y&mask][x&mask] for R and B
-             * dither_g[value][y&mask][x&mask] for G
-             *
-             * For 4x4: entry_size = 4*4 = 16 bytes per value
-             *   index = value*16 + (y&3)*4 + (x&3)
-             * For 2x2: entry_size = 2*2 = 4 bytes per value
-             *   index = value*4 + (y&1)*2 + (x&1)
-             */
-
-            if (dither2x2) {
-                /* 2x2 dither */
-                addlong(ARM64_AND_MASK(10, 14, 1));   /* w10 = x & 1 */
-                addlong(ARM64_AND_MASK(5, 5, 1));     /* w5 = y & 1 */
-                /* w11 = G*4 (for dither_g2x2 index) */
-                addlong(ARM64_LSL_IMM(11, 6, 2));
-                /* w13 = R (byte2) */
-                addlong(ARM64_UBFX(13, 4, 16, 8));
-                /* w6 = B (byte0) */
-                addlong(ARM64_AND_MASK(6, 4, 8));
-            } else {
-                /* 4x4 dither */
-                addlong(ARM64_AND_MASK(10, 14, 2));   /* w10 = x & 3 */
-                addlong(ARM64_AND_MASK(5, 5, 2));     /* w5 = y & 3 */
-                /* w11 = G*16 (for dither_g index) */
-                addlong(ARM64_LSL_IMM(11, 6, 4));
-                /* w13 = R (byte2) */
-                addlong(ARM64_UBFX(13, 4, 16, 8));
-                /* w6 = B (byte0) */
-                addlong(ARM64_AND_MASK(6, 4, 8));
-            }
-
-            if (dither2x2) {
-                /* dither offset = value*4 + y*2 + x */
-                addlong(ARM64_ADD_REG_LSL(5, 10, 5, 1));   /* w5 = x + y*2 */
-                addlong(ARM64_LSL_IMM(13, 13, 2));          /* R*4 */
-                addlong(ARM64_LSL_IMM(6, 6, 2));             /* B*4 */
-            } else {
-                /* dither offset = value*16 + y*4 + x */
-                addlong(ARM64_ADD_REG_LSL(5, 10, 5, 2));   /* w5 = x + y*4 */
-                addlong(ARM64_LSL_IMM(13, 13, 4));           /* R*16 */
-                addlong(ARM64_LSL_IMM(6, 6, 4));              /* B*16 */
-            }
-
-            /* w5 = dither sub-index (y*stride + x) -- add to each table base+value offset */
-            /* Add dither_rb base (x7) + sub-index (w5) */
-            addlong(ARM64_ADD_REG_X(7, 7, 5));
-
-            /* Load G from dither_g table:
-             * dither_g is at a fixed offset from dither_rb */
-            {
-                uintptr_t g_offset = dither2x2 ? ((uintptr_t) dither_g2x2 - (uintptr_t) dither_rb2x2) :
-                                                   ((uintptr_t) dither_g - (uintptr_t) dither_rb);
-                /* w11 = G value offset, add g_offset to get dither_g entry */
-                addlong(ARM64_ADD_REG_X(11, 7, 11));
-                /* x16 = g_offset */
-                addlong(ARM64_MOVZ_X(16, g_offset & 0xFFFF));
-                if ((g_offset >> 16) & 0xFFFF)
-                    addlong(ARM64_MOVK_X(16, (g_offset >> 16) & 0xFFFF, 1));
-                if ((g_offset >> 32) & 0xFFFF)
-                    addlong(ARM64_MOVK_X(16, (g_offset >> 32) & 0xFFFF, 2));
-                if ((g_offset >> 48) & 0xFFFF)
-                    addlong(ARM64_MOVK_X(16, (g_offset >> 48) & 0xFFFF, 3));
-                /* LDRB w11, [x11, x16] -- dithered G */
-                addlong(ARM64_LDRB_REG(11, 11, 16));
-            }
-            /* LDRB w13, [x7, x13] -- dithered R */
-            addlong(ARM64_LDRB_REG(13, 7, 13));
-            /* LDRB w6, [x7, x6] -- dithered B */
-            addlong(ARM64_LDRB_REG(6, 7, 6));
-
-            /* Pack RGB565: R(5) << 11 | G(6) << 5 | B(5) */
-            addlong(ARM64_LSL_IMM(13, 13, 11));
-            addlong(ARM64_LSL_IMM(11, 11, 5));
-            addlong(ARM64_ORR_REG(4, 13, 11));
-            addlong(ARM64_ORR_REG(4, 4, 6));
+            /* v3 = d for this x and line */
+            addlong(ARM64_AND_MASK(4, 28, 2));
+            addlong(ARM64_LDR_D_UXTW3(3, 24, 4));
+            /* v0 = 257 * c, from which come k * c + (c >> q) and c >> 4 */
+            addlong(ARM64_ZIP1_V8B(0, 0, 0));
+            addlong(ARM64_USHL_V4H(1, 0, 5));
+            addlong(ARM64_USHR_V4H(0, 0, 12));
+            addlong(ARM64_SUB_V4H(1, 1, 0));
+            addlong(ARM64_ADD_V4H(1, 1, 3));
+            /* Results from bit 4 on: clear the rest, move them to their places */
+            addlong(ARM64_BIC_V4H_IMM(1, 0xf));
+            addlong(ARM64_USHL_V4H(1, 1, 8));
+            addlong(ARM64_ADDV_H_4H(1, 1));
+            addlong(ARM64_STR_H_REG_LSL1(1, 8, col_x));
         } else {
             /* ---- No-dither path ---- */
+            addlong(ARM64_FMOV_W_S(4, 0));
             /* w4 = packed BGRA (B=byte0, G=byte1, R=byte2, A=byte3)
              * RGB565 = R[7:3] << 11 | G[7:2] << 5 | B[7:3]
              *
@@ -3727,11 +3648,8 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             addlong(ARM64_BFI(4, 6, 5, 6));
             /* w4 |= B (bits [4:0]) */
             addlong(ARM64_ORR_REG(4, 4, 5));
+            addlong(ARM64_STRH_REG_LSL1(4, 8, col_x));
         }
-
-        /* Store RGB565 pixel to framebuffer:
-         * STRH w4, [x8, x14, LSL #1] */
-        addlong(ARM64_STRH_REG_LSL1(4, 8, 14));
     }
 
     /* ================================================================
@@ -3743,14 +3661,10 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * ================================================================ */
     if ((params->fbzMode & (FBZ_DEPTH_WMASK | FBZ_DEPTH_ENABLE)) == (FBZ_DEPTH_WMASK | FBZ_DEPTH_ENABLE)
         && !(params->fbzMode & FBZ_ALPHA_ENABLE)) {
-        if (params->aux_tiled)
-            addlong(ARM64_LDR_W(4, 0, STATE_x_tiled));
-        else
-            addlong(ARM64_MOV_REG(4, 28));  /* cached STATE_x */
         /* Load new_depth */
         addlong(ARM64_LDRH_IMM(5, 0, STATE_new_depth));
-        /* STRH w5, [x9, x4, LSL #1] */
-        addlong(ARM64_STRH_REG_LSL1(5, 9, 4));
+        /* STRH w5, [x9, x, LSL #1] */
+        addlong(ARM64_STRH_REG_LSL1(5, 9, aux_x));
     }
 
     /* ================================================================
@@ -3818,17 +3732,19 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * ================================================================
      * ================================================================ */
 
-    /* CMP w28, w27 -- the last pixel is STATE_x2; the ADD/SUB leaves the flags */
-    addlong(ARM64_CMP_REG(28, 27));
+    addlong(ARM64_SUBS_IMM(27, 27, 1));
     if (state->xdir > 0) {
-        addlong(ARM64_ADD_IMM(28, 28, 1));
+        /* Tiled: ones in the unused bits 6-10 carry into the tile number */
+        addlong(ARM64_ADD_IMM(28, 28, tiled ? 0x7c1 : 1));
     } else {
         addlong(ARM64_SUB_IMM(28, 28, 1));
     }
-    /* B.NE loop_jump_pos */
+    if (tiled)
+        addlong(ARM64_AND_BITMASK(28, 28, 0, 21, 26)); /* ~0x7c0 */
+    /* B.PL loop_jump_pos */
     {
         int32_t loop_offset = loop_jump_pos - block_pos;
-        addlong(ARM64_BCOND(loop_offset, COND_NE));
+        addlong(ARM64_BCOND(loop_offset, COND_PL));
     }
 
     /* The colours and z for the next part of the span */
@@ -3840,6 +3756,8 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * Epilogue: restore callee-saved registers and return
      * ================================================================ */
 
+    if (vec_saved)
+        addlong(ARM64_LDP_D(8, 9, 31, saved_count * 8));
     for (int c = saved_count - 2; c > 0; c -= 2)
         addlong(ARM64_LDP_OFF_X(saved_regs[c], saved_regs[c + 1], 31, c * 8));
     addlong(ARM64_LDP_POST_X(saved_regs[0], saved_regs[1], 31, frame_size));
@@ -3851,7 +3769,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         block_pos = codegen_texture_edge(code_block, state, block_pos, tmu, &edge[tmu]);
 
     /* The values loaded at the start, aligned to 8 bytes */
-    if (const_count) {
+    if (const_count || vec_const_count) {
         if (block_pos & 7)
             addlong(ARM64_NOP);
         arm64_codegen_check_patch_pos(const_adr_pos);
@@ -3860,8 +3778,13 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             addlong((uint32_t) const_values[c]);
             addlong((uint32_t) (const_values[c] >> 32));
         }
+        for (int c = 0; c < vec_const_count; c++) {
+            addlong((uint32_t) vec_const_values[c]);
+            addlong((uint32_t) (vec_const_values[c] >> 32));
+        }
     }
 #undef USE_CONST
+#undef USE_VEC_CONST
 #undef USE_SAVED_REG
 
     return block_pos;
@@ -4090,6 +4013,7 @@ voodoo_get_block(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *stat
  *    - bilinear_lookup[512]: 4-corner bilinear filter weights, precomputed
  *      for all 256 possible sub-texel positions (16 x 16 fractional grid)
  *    - neon_00_ff_w[2]: constant vectors {0,0,0,0} and {255,255,255,255}
+ *    - dither_add[]: what a pixel's position adds in the dithering
  *
  * These tables are stored in regular (non-executable) memory and accessed
  * by the JIT code via pointer registers loaded in the prologue.
@@ -4141,6 +4065,25 @@ voodoo_codegen_init(voodoo_t *voodoo)
             fatal("ARM64 JIT: failed to set code block executable\n");
         }
 #endif
+    }
+
+    for (int y = 0; y < 4; y++) {
+        for (int x = 0; x < 4; x++) {
+            static const uint8_t add_2x2[2][2] = {
+                { 2,  10 },
+                { 14, 6  }
+            };
+            static const uint8_t add_4x4[4][4] = {
+                { 0,  8,  2,  10 },
+                { 12, 4,  14, 6  },
+                { 3,  11, 1,  9  },
+                { 15, 7,  13, 5  }
+            };
+            for (int c = 0; c < 4; c++) {
+                dither_add[0][y][x][c] = add_4x4[y][x];
+                dither_add[1][y][x][c] = add_2x2[y & 1][x & 1];
+            }
+        }
     }
 
     /* Initialize per-instance JIT cache state */
