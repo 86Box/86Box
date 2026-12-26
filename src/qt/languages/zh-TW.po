@@ -1093,7 +1093,7 @@ msgstr "磁光碟:"
 msgid "MD DATA drives"
 msgstr "MD DATA 磁光碟機"
 
-msgid "MD DATA drives:"
+msgid "MD DATA:"
 msgstr ""
 
 msgid "Removable disk drives"
