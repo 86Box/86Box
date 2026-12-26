@@ -14543,6 +14543,85 @@ vectors_vga_xoverscan(rage128_t *dev)
     video_force_resize_set_monitor(0, svga->monitor);
 }
 
+static void
+attr11_write(rage128_t *dev, uint8_t val)
+{
+    dev->svga.attrff = 0;
+    rage128_vga_out(0x3c0, 0x31, dev); /* index 11h, palette left to the display */
+    rage128_vga_out(0x3c0, val, dev);
+}
+
+/* The border shows OVR_CLR in an extended mode (RRG: Overscan, p. 3-79 /
+   PDF 97), and ATTR11 is still an ordinary register there. The core loads
+   the border color on every ATTR11 write but recalculates only when the
+   value changes, so a write of the value already there is a case of its
+   own. */
+static void
+vectors_ovr_clr_attr11(rage128_t *dev)
+{
+    svga_t        *svga     = &dev->svga;
+    uint32_t       gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t       ext_save = rd(dev, RAGE128_CRTC_EXT_CNTL);
+    uint32_t       dac_save = rd(dev, RAGE128_DAC_CNTL);
+    uint32_t       clr_save = rd(dev, RAGE128_OVR_CLR);
+    uint32_t       pal1     = svga->pallook[1];
+    uint32_t       pal2     = svga->pallook[2];
+    uint32_t       color    = svga->overscan_color;
+    uint8_t        ar11     = svga->attrregs[0x11];
+    uint8_t        attraddr = svga->attraddr;
+    uint8_t        enable   = svga->attr_palette_enable;
+    int            ff       = svga->attrff;
+    const uint32_t ovr      = makecol32(0x12, 0x34, 0x56);
+
+    svga->pallook[1]     = makecol32(0, 0, 0xa8);
+    svga->pallook[2]     = makecol32(0, 0xa8, 0);
+    svga->attrregs[0x11] = 0;
+
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save & ~RAGE128_CRTC_VGA_XOVERSCAN);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save | RAGE128_CRTC_EXT_DISP_EN);
+    wr(dev, RAGE128_OVR_CLR, 0x00123456);
+    attr11_write(dev, 0x01);
+    check32("ovr: a new ATTR11 value keeps OVR_CLR in an extended mode", svga->overscan_color, ovr);
+    attr11_write(dev, 0x01);
+    check32("ovr: so does the same ATTR11 value again", svga->overscan_color, ovr);
+    check32("ovr: ATTR11 is stored all the same", svga->attrregs[0x11], 0x01);
+
+    /* The border goes through the DAC, so a powered-down DAC keeps it
+       black. */
+    wr(dev, RAGE128_DAC_CNTL, dac_save | RAGE128_DAC_PDWN);
+    attr11_write(dev, 0x01);
+    check32("ovr: a powered-down DAC keeps the border black", svga->overscan_color,
+            makecol32(0, 0, 0));
+    wr(dev, RAGE128_DAC_CNTL, dac_save & ~RAGE128_DAC_PDWN);
+
+    /* A plain VGA mode: the border is ATTR11's. */
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    check32("ovr: a VGA mode takes the stored ATTR11 color", svga->overscan_color, svga->pallook[1]);
+    attr11_write(dev, 0x02);
+    check32("ovr: a new ATTR11 value sets a VGA mode's border", svga->overscan_color, svga->pallook[2]);
+    svga->overscan_color = 0;
+    attr11_write(dev, 0x02);
+    check32("ovr: so does the same value again", svga->overscan_color, svga->pallook[2]);
+
+    /* CRTC_VGA_XOVERSCAN: OVR_CLR owns the border of a VGA mode too. */
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save | RAGE128_CRTC_VGA_XOVERSCAN);
+    attr11_write(dev, 0x02);
+    check32("ovr: the same value keeps OVR_CLR under CRTC_VGA_XOVERSCAN", svga->overscan_color, ovr);
+
+    svga->pallook[1]          = pal1;
+    svga->pallook[2]          = pal2;
+    svga->attrregs[0x11]      = ar11;
+    svga->attraddr            = attraddr;
+    svga->attr_palette_enable = enable;
+    svga->attrff              = ff;
+    wr(dev, RAGE128_DAC_CNTL, dac_save);
+    wr(dev, RAGE128_OVR_CLR, clr_save);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    svga->overscan_color = color;
+    video_force_resize_set_monitor(0, svga->monitor);
+}
+
 /* ------------------------------------------------------------------ */
 /* part 1: DAC_VGA_ADR_EN decodes the palette at the  */
 /* VGA I/O DAC addresses. Clear in an extended mode, 3C6-3C9 belong to   */
@@ -16443,6 +16522,7 @@ run_agp_32mb(void)
     vectors_attr_palette_lock(dev);
     vectors_dac_compare(dev);
     vectors_vga_xoverscan(dev);
+    vectors_ovr_clr_attr11(dev);
     vectors_dac_output(dev);
     vectors_dac_pmi(dev);
     vectors_dac_crc(dev);

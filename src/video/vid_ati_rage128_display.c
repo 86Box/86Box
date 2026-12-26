@@ -1551,18 +1551,27 @@ rage128_vga_doubling_shift(const svga_t *svga)
             && (svga->dots_per_clock == 16)) ? 2 : 1;
 }
 
-/* Put the OVR_* border of a VGA mode back in place after the core has
-   worked on it. The core splits the totals evenly between the sides after
-   every timing calculation, and loads the border color from ATTR11 when
-   that register is written; the border shows OVR_CLR instead, "in all
-   display modes the 24 bit color" (RRG: Overscan, p. 3-79 / PDF 97).
-   Moving x_add with the left edge keeps the pixel panning it carries. */
+/* Put the OVR_* border back in place after the core has worked on it. The
+   core loads the border color from ATTR11 on every write of that register,
+   whatever the mode. Where the OVR_* registers own the border, in an
+   extended mode and in a VGA mode with CRTC_VGA_XOVERSCAN set, it shows
+   OVR_CLR instead, a 24-bit color that is not mapped through the palette
+   (RRG: Overscan, p. 3-79 / PDF 97). A plain VGA mode keeps ATTR11's
+   color. An extended mode needs only the color, since
+   rage128_vsync_callback sets its edges. In a VGA mode the core also
+   splits the totals evenly between the sides after every timing
+   calculation, so the edges are set here; moving x_add with the left edge
+   keeps the pixel panning it carries. */
 void
 rage128_vga_border_apply(rage128_t *dev)
 {
     svga_t *svga = &dev->svga;
     int     left;
 
+    if (dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN) {
+        rage128_overscan_color_apply(dev, svga);
+        return;
+    }
     if (!rage128_vga_xoverscan(dev))
         return;
 
