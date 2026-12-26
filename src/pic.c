@@ -377,6 +377,13 @@ pic_update_pending_at(void)
                 pic.irr &= ~(1 << slave->master_irq);
         }
 
+        /* A master that has not been programmed since the reset doesn't
+           hold a timer tick that came in meanwhile: the PIT runs across a
+           soft reset, and the tick would reach the BIOS before it has set
+           the controllers up. */
+        if (pic.icw1 == 0x00)
+            pic.irr &= ~0x01;
+
         pic.int_pending = (find_best_interrupt(&pic) != -1);
         pic_intr_report();
     }
