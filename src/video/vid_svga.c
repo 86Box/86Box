@@ -2540,19 +2540,19 @@ svga_read_common(uint32_t addr, uint8_t linear, void *priv)
    raster-op) path. On an ISA or MCA card it crosses the bus once at the
    card's word/dword timing even though the card splits it into byte
    operations (a 32-bit write to a 16-bit card is two 16-bit bus cycles, not
-   four byte ones). On the other buses a card's word/dword timing can be
-   below its byte timing (Rage 128 and Banshee: write_b 2, write_l 1), where
-   a single charge would make a dword cheaper than one byte, so the slow
-   path keeps one byte charge per byte. */
+   four byte ones). On the other buses it is a single bus access as well,
+   so it is charged once too; but there a card's word/dword timing can be
+   below its byte timing (Rage 128 and Banshee: write_b 2, write_l 1), so
+   the charge is never less than that of one byte. */
 static __inline int
-svga_slow_charge(const svga_t *svga, int timing, int timing_b, int nbytes)
+svga_slow_charge(const svga_t *svga, int timing, int timing_b)
 {
     const video_timings_t *t = svga->timing.desc;
 
     if (t && ((t->type == VIDEO_ISA) || (t->type == VIDEO_MCA)))
         return timing;
 
-    return timing_b * nbytes;
+    return (timing > timing_b) ? timing : timing_b;
 }
 
 /* VRAM at an address svga_write_plain() worked out, marked as changed, or
@@ -2642,7 +2642,7 @@ svga_write_plain(svga_t *svga, uint32_t addr, uint32_t val, const int nbytes)
     if (nbytes == 1)
         cycles -= timing->write_b;
     else
-        cycles -= svga_slow_charge(svga, (nbytes == 2) ? timing->write_w : timing->write_l, timing->write_b, nbytes);
+        cycles -= svga_slow_charge(svga, (nbytes == 2) ? timing->write_w : timing->write_l, timing->write_b);
 
     return 1;
 }
@@ -2874,25 +2874,6 @@ svga_writeb_linear(uint32_t addr, uint8_t val, void *priv)
     addr &= svga->vram_mask;
     svga->changedvram[addr >> 12] = svga->monitor->mon_changeframecount;
     svga->vram[addr]              = val;
-}
-
-/* The bus charge of a word/dword access on the slow (planar, latched or
-   raster-op) path. On an ISA or MCA card it crosses the bus once at the
-   card's word/dword timing even though the card splits it into byte
-   operations (a 32-bit write to a 16-bit card is two 16-bit bus cycles, not
-   four byte ones). On the other buses it is a single bus access as well,
-   so it is charged once too; but there a card's word/dword timing can be
-   below its byte timing (Rage 128 and Banshee: write_b 2, write_l 1), so
-   the charge is never less than that of one byte. */
-static __inline int
-svga_slow_charge(const svga_t *svga, int timing, int timing_b)
-{
-    const video_timings_t *t = svga->timing.desc;
-
-    if (t && ((t->type == VIDEO_ISA) || (t->type == VIDEO_MCA)))
-        return timing;
-
-    return (timing > timing_b) ? timing : timing_b;
 }
 
 /* A word or dword in write modes 0-3 with the standard four-plane
