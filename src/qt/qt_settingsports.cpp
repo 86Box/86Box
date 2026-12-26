@@ -746,6 +746,13 @@ void
 SettingsPorts::configureModem(int port)
 {
     com_device_cfg_changed[port] |= DeviceConfig::ConfigureDevice(&char_modem_device, port + 1);
+    emit modemConfigured();
+}
+
+void
+SettingsPorts::modemChanged(int port)
+{
+    com_device_cfg_changed[port] = 1;
 }
 
 /* The character devices, for the parallel and serial port lists alike. */
