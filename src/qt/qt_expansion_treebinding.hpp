@@ -96,7 +96,8 @@ public:
                 PageSound   = Settings::PAGE_SOUND,
                 PageNetwork = Settings::PAGE_NETWORK,
                 PageStorage = Settings::PAGE_STORAGE,
-                PageOther   = Settings::PAGE_OTHER };
+                PageOther   = Settings::PAGE_OTHER,
+                PagePcmcia  = Settings::PAGE_PCMCIA };
 
     /* The kinds of port the tree itself plugs devices into. */
     enum Plug { PlugNone,

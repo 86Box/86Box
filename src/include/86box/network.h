@@ -65,9 +65,10 @@
 #define NET_QUEUE_MASK     (NET_QUEUE_CAPACITY - 1)
 #define NET_QUEUE_COUNT    4
 #define NET_CARD_MAX       4
-/* After the four adapters of the Network settings, a link for each PC Card
-   socket (pcmcia.c), so a PC network card has its own. */
-#define NET_CONF_MAX       (NET_CARD_MAX + 2)
+/* After the four adapters of the Network settings, a link for each of the
+   four PC Card sockets (pcmcia.c's PCMCIA_SOCKETS), so a PC network card has
+   its own. */
+#define NET_CONF_MAX       (NET_CARD_MAX + 4)
 #define NET_HOST_INTF_MAX  64
 
 /* SLiRP port forwarding rules are stored in their own configuration file

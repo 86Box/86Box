@@ -89,6 +89,7 @@ extern "C" {
 #include "qt_settingsfloppycdrom.hpp"
 #include "qt_settingsotherremovable.hpp"
 #include "qt_settingsotherperipherals.hpp"
+#include "qt_settingspcmcia.hpp"
 #include "qt_settingsexpansion.hpp"
 
 #include "qt_preferences.hpp"
@@ -136,6 +137,7 @@ static const QVector<PagedDialog::Page> settingsPages = {
     { "Floppy & CD-ROM drives",  "floppy_and_cdrom_drives" },
     { "Other removable devices", "other_removable_devices" },
     { "Other peripherals",       "other_peripherals"       },
+    { "PCMCIA",                  "pcmcia"                  },
     { "Expansion",               "isa_memory"              },
 };
 
@@ -194,6 +196,7 @@ Settings::Settings(QWidget *parent, int layout)
     floppyCdrom        = nullptr;
     otherRemovable     = nullptr;
     otherPeripherals   = nullptr;
+    pcmcia             = nullptr;
     expansion          = nullptr;
 
     pageStack()->addWidget(machine);
@@ -215,6 +218,7 @@ Settings::Settings(QWidget *parent, int layout)
             ensurePage(PAGE_INPUT);
             ensurePage(PAGE_STORAGE);
             ensurePage(PAGE_OTHER);
+            ensurePage(PAGE_PCMCIA);
             ensurePage(PAGE_SOUND);
             ensurePage(PAGE_NETWORK);
         }
@@ -277,6 +281,7 @@ Settings::showManagerProperty(const QString &target, int row)
         { "MD", { PAGE_REMOVABLE, "tabMD", "treeViewMD" } },
         { "Serial", { PAGE_PORTS, "tabSerial" } },
         { "Parallel", { PAGE_PORTS, "tabParallel" } },
+        { "Pcmcia", { PAGE_PCMCIA, nullptr } },
         { "IsaRtc", { PAGE_OTHER, "tabGeneral" } },
         { "IsaMem", { PAGE_OTHER, "tabMemExp" } },
         { "IsaRom", { PAGE_OTHER, "tabIsaRom" } }
@@ -314,7 +319,7 @@ Settings::showManagerProperty(const QString &target, int row)
             }
         } else if (directPage < 0) {
             openPageDialog(it->page, tabName ? QString::fromLatin1(tabName) : QString(),
-                           target == "NIC" ? row : -1);
+                           (target == "NIC" || target == "Pcmcia") ? row : -1);
         }
     }
 
@@ -367,6 +372,7 @@ Settings::pageWidget(int index) const
         case PAGE_FLOPPYCDROM:  return floppyCdrom;
         case PAGE_REMOVABLE:    return otherRemovable;
         case PAGE_OTHER:        return otherPeripherals;
+        case PAGE_PCMCIA:       return pcmcia;
         case PAGE_EXPANSION:    return expansion;
         default:                return nullptr;
     }
@@ -984,6 +990,17 @@ Settings::ensurePage(int index)
             }
             break;
 
+        case PAGE_PCMCIA:
+            if (pcmcia == nullptr) {
+                pcmcia = new SettingsPcmcia(this);
+                placePage(PAGE_PCMCIA, pcmcia);
+                connect(machine, &SettingsMachine::currentMachineChanged, pcmcia,
+                        &SettingsPcmcia::onCurrentMachineChanged);
+                if (machineId != ::machine)
+                    pcmcia->onCurrentMachineChanged(machineId);
+            }
+            break;
+
         case PAGE_EXPANSION:
             if (expansion == nullptr) {
                 expansion = new SettingsExpansion(this);
@@ -1129,9 +1146,9 @@ Settings::configuredCdroms() const
 int
 Settings::currentPcmciaCard(int s) const
 {
-    if (otherPeripherals != nullptr)
-        return otherPeripherals->pcmciaCard(s);
-    return pcmcia_enabled ? pcmcia_card_type[s] : 0;
+    if (pcmcia != nullptr)
+        return pcmcia->socketCard(s);
+    return (s < pcmcia_controller_sockets(pcmcia_controller_type)) ? pcmcia_card_type[s] : 0;
 }
 
 void
@@ -1159,6 +1176,7 @@ Settings::save(int soft)
     floppyCdrom->save(soft);
     otherRemovable->save(soft);
     otherPeripherals->save(soft);
+    pcmcia->save(soft);
     if (expansion)
         expansion->save();
 }
@@ -1210,6 +1228,7 @@ Settings::accept()
     changed |= floppyCdrom->changed();
     changed |= otherRemovable->changed();
     changed |= otherPeripherals->changed();
+    changed |= pcmcia->changed();
     if (expansion)
         changed |= expansion->changed();
 

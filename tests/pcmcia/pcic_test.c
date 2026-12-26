@@ -24,6 +24,7 @@
 #include <86box/pic.h>
 #include <86box/timer.h>
 #include <86box/pcmcia.h>
+#include <86box/pcic_exca.h>
 #include <86box/plat_unused.h>
 
 extern const device_t pcic_pd6722_device;
@@ -164,26 +165,32 @@ picint_common(uint16_t num, UNUSED(int level), int set, UNUSED(uint8_t *st))
             irq_up[i] = set;
 }
 
-/* The controller's poll timer: run by hand. */
-static void (*poll_cb)(void *);
-static void *poll_priv;
+/* The controllers' poll timers, in the order they are made: run by hand. */
+static void (*poll_cb[4])(void *);
+static void *poll_priv[4];
+static int   n_polls;
 
 void
 timer_add(pc_timer_t *t, void (*cb)(void *), void *priv, UNUSED(int start))
 {
     (void) t;
-    poll_cb   = cb;
-    poll_priv = priv;
+    if (n_polls < 4) {
+        poll_cb[n_polls]   = cb;
+        poll_priv[n_polls] = priv;
+        n_polls++;
+    }
 }
 void timer_on_auto(UNUSED(pc_timer_t *t), UNUSED(double period)) { }
 void timer_stop(UNUSED(pc_timer_t *t)) { }
 
-void pcmcia_slots_poll(void) { }   /* pcmcia.c's hot-plug requests: none here */
+/* pcmcia.c's hot-plug requests: none here, but how often they are run. */
+static int slots_polls;
+void       pcmcia_slots_poll(void) { slots_polls++; }
 
 static void
 poll(void)
 {
-    poll_cb(poll_priv);
+    poll_cb[0](poll_priv[0]);
 }
 
 /* ---- the card -------------------------------------------------------- */
@@ -419,6 +426,56 @@ test_card_events(void)
     reg(1, 0x04);
 }
 
+/* A second controller (a docking station's) has sockets C and D, a third
+   none; one hot-plug poll serves them all. */
+static void
+test_second_controller(exca_t *a)
+{
+    exca_t *b;
+    exca_t *c;
+    int     s = -1;
+
+    CHECK((a->first == 0) && (pcmcia_socket_count() == 2), "one controller: sockets A and B");
+    pcmcia_insert(3, &card_b);   /* before its controller is there, as at a hard reset */
+    CHECK(!a->sock[1].card, "a card for D is not the first controller's B");
+    CHECK(!pcmcia_socket_card_name(2) && !strcmp(pcmcia_socket_card_name(3), "card B"), "D holds card B, C nothing");
+
+    b = (exca_t *) device_add(&pcic_pd6722_device);
+    CHECK(b->first == 2, "the second controller has C and D (first %d)", b->first);
+    CHECK(pcmcia_socket_count() == 4, "four sockets (%d)", pcmcia_socket_count());
+    CHECK((exca_socket_owner(1, &s) == a) && (s == 1), "B is the first controller's B");
+    CHECK((exca_socket_owner(2, &s) == b) && (s == 0), "C is the second controller's A");
+    CHECK(b->sock[1].card == &card_b, "the card fitted before is in its B");
+    exca_write(b, 0, 0x40 | EXCA_STATUS);
+    CHECK((exca_read(b, 1) & 0x0c) == 0x0c, "and its card detect shows it");
+    exca_write(b, 0, EXCA_STATUS);
+    CHECK(!(exca_read(b, 1) & 0x0c), "C empty");
+
+    pcmcia_insert(2, &card);
+    CHECK((b->sock[0].card == &card) && !a->sock[0].card, "a card into C goes to the second controller only");
+    pcmcia_card_irq(2, 1);
+    CHECK(b->sock[0].ireq && !a->sock[0].ireq, "C's IREQ is the second controller's");
+    pcmcia_card_irq(2, 0);
+
+    slots_polls = 0;
+    poll_cb[1](poll_priv[1]);
+    CHECK(slots_polls == 0, "the second controller's poll leaves the slots to the first");
+    poll_cb[0](poll_priv[0]);
+    CHECK(slots_polls == 1, "the first one's runs them");
+
+    c = (exca_t *) device_add(&pcic_pd6722_device);
+    CHECK((c->first < 0) && !c->sock[0].card && !c->sock[1].card, "a third controller: no sockets left");
+    pcic_pd6722_device.close(c);
+    CHECK((pcmcia_socket_count() == 4) && (exca_socket_owner(3, NULL) == b), "closing it changes nothing");
+
+    pcic_pd6722_device.close(b);
+    CHECK(pcmcia_socket_count() == 2, "the second one closed: two sockets again");
+    CHECK(!exca_socket_owner(2, NULL) && (exca_socket_owner(0, NULL) == a), "C has no controller, A still the first's");
+    pcmcia_insert(2, NULL);
+    pcmcia_insert(3, NULL);
+    CHECK(!a->sock[0].card && !a->sock[1].card, "and nothing reaches the first's sockets");
+}
+
 static void
 test_unplug(void)
 {
@@ -436,7 +493,8 @@ main(void)
        slots_test.c.) */
     pcmcia_insert(0, &card);
     CHECK(!pcmcia_controller_present(), "no controller yet");
-    device_add(&pcic_pd6722_device);
+    CHECK(pcmcia_socket_count() == 2, "without one, sockets A and B");
+    exca_t *dev = (exca_t *) device_add(&pcic_pd6722_device);
     CHECK(inits == 1 && pcmcia_controller_present(), "the controller (%d)", inits);
 
     test_identify();
@@ -450,6 +508,7 @@ main(void)
     test_power_off();
     test_card_events();
     test_unplug();
+    test_second_controller(dev);
 
     printf("%d checks, %d failures\n", checks, failures);
     return failures != 0;

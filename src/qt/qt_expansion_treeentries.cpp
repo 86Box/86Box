@@ -773,20 +773,20 @@ ExpansionTreeBinding::addPcmcia(QVector<TreeEntry> &entries)
     if (!bridge || !Settings::settings)
         return;
     const int type = bridge->currentData().toInt();
-    if (type < 0)
+    if (type == PCMCIA_CONTROLLER_NONE)
         return;
     constexpr auto category = TreeCategory::Pcmcia;
 
     TreeEntry controller;
-    controller.parent       = pcmcia_controller_is_internal(type) || pcmcia_controller_is_pci(type) ? systemNode : isaNode;
+    controller.parent       = (type == PCMCIA_CONTROLLER_INTERNAL || (pcmcia_controller_get_device(type)->flags & DEVICE_PCI)) ? systemNode : isaNode;
     controller.icon         = icon("pcmcia");
     controller.name         = tr("PC Card bridge");
     controller.value        = bridge->currentText();
     controller.categoryId = category;
-    const int parent        = addOther(entries, controller, "IsaRtc", 0);
+    const int parent        = addOther(entries, controller, "Pcmcia", 0);
     others.last().tab       = "tabPcmcia";
 
-    for (int s = 0; s < PCMCIA_SOCKETS; s++) {
+    for (int s = 0; s < pcmcia_controller_sockets(type); s++) {
         const int card = Settings::settings->currentPcmciaCard(s);
         TreeEntry socket;
         socket.parent = parent;
@@ -806,10 +806,9 @@ ExpansionTreeBinding::addPcmcia(QVector<TreeEntry> &entries)
             socket.value = tr("Empty");
             socket.empty = true;
         }
-        const int node = addOther(entries, socket, "IsaRtc", 0);
+        const int node = addOther(entries, socket, "Pcmcia", s + 1);
         if (card > 0 && pcmcia_card_is_scsi(card))
             cardNodes.insert({ pcmcia_card_get_device(card), s + 1 }, node);
-        others.last().tab = "tabPcmcia";
     }
 }
 

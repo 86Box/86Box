@@ -1606,6 +1606,7 @@ SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settin
     };
     link(tr("Machine"),"machine",Settings::PAGE_MACHINE);
     link(tr("Input devices"),"input_devices",Settings::PAGE_INPUT);
+    link(tr("PCMCIA"),"pcmcia",Settings::PAGE_PCMCIA);
     menu->addAction(settingsIcon("ports"),tr("Ports (COM && LPT)…"),this,[this] { settings->openPorts(); });
     menu->addSeparator();
     link(tr("Hard disks"),"hard_disk",Settings::PAGE_HARDDISKS);
@@ -1741,6 +1742,7 @@ SettingsExpansion::SettingsExpansion(Settings *parent) : QWidget(parent), settin
     connect(sysMachine, &QPushButton::clicked, this, [this] { settings->openPageDialog(Settings::PAGE_MACHINE); });
     auto *sysDrives = new QPushButton(settingsIcon("hard_disk"), tr("Drives"));
     auto *drivesMenu = new QMenu(sysDrives);
+    drivesMenu->addAction(settingsIcon("pcmcia"), tr("PCMCIA"), this, [this] { settings->openPageDialog(Settings::PAGE_PCMCIA); });
     drivesMenu->addAction(settingsIcon("hard_disk"), tr("Hard disks"), this, [this] { settings->openPageDialog(Settings::PAGE_HARDDISKS); });
     drivesMenu->addAction(settingsIcon("floppy_and_cdrom_drives"), tr("Floppy && CD-ROM drives"), this, [this] { settings->openPageDialog(Settings::PAGE_FLOPPYCDROM); });
     drivesMenu->addAction(settingsIcon("other_removable_devices"), tr("Other removable devices"), this, [this] { settings->openPageDialog(Settings::PAGE_REMOVABLE); });

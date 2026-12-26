@@ -24,7 +24,8 @@
 extern "C" {
 #endif
 
-#define PCMCIA_SOCKETS 2
+/* Sockets A-D, two per controller. */
+#define PCMCIA_SOCKETS 4
 
 /* A 16-bit PC Card as the socket sees it.  Addresses are card addresses:
    attribute and common memory from 0, I/O as the host port (a card decodes
@@ -48,11 +49,15 @@ typedef struct pccard_t {
 } pccard_t;
 
 /* The controller: added once, by the PCMCIA settings or by an I/O board that
-   carries PC Card slots (the Merit MAXX), whichever comes first. */
+   carries PC Card slots (the Merit MAXX), whichever comes first.  A machine
+   may add a second one (a docking station's); it has sockets C and D. */
 extern void pcmcia_controller_add(void);
 extern int  pcmcia_controller_present(void);
+/* The sockets the machine's controllers have, 2 when there are none: A to
+   the letter before 'A' + the count.  Settings for the others are kept. */
+extern int  pcmcia_socket_count(void);
 
-/* A card device plugs itself into its socket (0 = A, 1 = B) when it is
+/* A card device plugs itself into its socket (0 = A, 1 = B, ...) when it is
    created, and takes itself out (NULL) when it is closed.  A card may
    arrive before the controller does; it is picked up when the controller
    is created. */
@@ -75,21 +80,24 @@ extern const char *pcmcia_socket_card_name(int socket);   /* NULL: an empty sock
 extern void pcmcia_card_irq(int socket, int level);
 
 /* The PCMCIA settings (86box.cfg, [PCMCIA]). */
-extern int  pcmcia_enabled;                      /* the controller is fitted   */
-extern int  pcmcia_controller_type;              /* which one (pcmcia.c's list) */
+extern int  pcmcia_controller_type;              /* which one (pcmcia.c's list); 0: none */
 extern int  pcmcia_card_type[PCMCIA_SOCKETS];    /* the card in each socket    */
-extern int  pcmcia_net_type[PCMCIA_SOCKETS];     /* a network card's link      */
-extern char pcmcia_net_host[PCMCIA_SOCKETS][128]; /* and its host interface    */
+
+/* The first two entries of the controller list, as for the SCSI cards: none,
+   and the machine's own controller (machine_t.pcmcia_device). */
+enum {
+    PCMCIA_CONTROLLER_NONE = 0,
+    PCMCIA_CONTROLLER_INTERNAL
+};
 
 /* The controllers the PCMCIA settings can fit: the CL-PD6722 on ISA, the
-   CL-PD6729 on PCI. */
+   CL-PD6729 on PCI.  The bus of each is its device's flags. */
 extern int         pcmcia_controller_count(void);
+extern int         pcmcia_controller_sockets(int c);
+extern int         pcmcia_controller_available(int c);
 extern const char *pcmcia_controller_get_internal_name(int c);
 extern int         pcmcia_controller_get_from_internal_name(const char *s);
 extern int         pcmcia_controller_has_config(int c);
-extern int         pcmcia_controller_is_pci(int c);
-/* The "internal" entry: the machine's own controller (machine_t.pcmcia_device). */
-extern int         pcmcia_controller_is_internal(int c);
 
 extern void        pcmcia_reset(void);
 extern int         pcmcia_card_count(void);

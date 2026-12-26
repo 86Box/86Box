@@ -69,7 +69,7 @@ inline constexpr Category categories[] = {
     { TreeCategory::Tape, "tape", "Tape", nullptr, "treeViewTape" },
     { TreeCategory::Usb, "usb_port", "Serial", "tabUsb", nullptr, ExpansionTreeBinding::PlugUsb },
     { TreeCategory::Ports, "ports", "Serial" },
-    { TreeCategory::Pcmcia, "pcmcia", "IsaRtc", "tabPcmcia" },
+    { TreeCategory::Pcmcia, "pcmcia", "Pcmcia", "tabPcmcia", nullptr, 0, ExpansionTreeBinding::PagePcmcia },
     { TreeCategory::Input, "input_devices", "Mouse", nullptr, nullptr, ExpansionTreeBinding::PlugInput },
     { TreeCategory::Printers, ":/menuicons/qt/icons/documentation.ico", "Parallel" },
     { TreeCategory::Other, "other_peripherals", nullptr, "tabGeneral", nullptr, 0, ExpansionTreeBinding::PageOther },

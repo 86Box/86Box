@@ -51,7 +51,7 @@ QString
 PcCardMenu::toolTip() const
 {
     QString tip = tr("PC Cards");
-    for (int s = 0; s < PCMCIA_SOCKETS; s++)
+    for (int s = 0; s < pcmcia_socket_count(); s++)
         tip += "\n" + tr("Socket %1: %2").arg(QChar('A' + s), socketCardName(s));
     return tip;
 }
@@ -76,7 +76,7 @@ void
 PcCardMenu::buildMenu()
 {
     m_menu->clear();
-    for (int s = 0; s < PCMCIA_SOCKETS; s++) {
+    for (int s = 0; s < pcmcia_socket_count(); s++) {
         const int     cur = pcmcia_card_type[s];
         QMenu        *sub = m_menu->addMenu(QIcon(":/settings/qt/icons/pcmcia.ico"),
                                            tr("Socket %1: %2").arg(QChar('A' + s), socketCardName(s)));

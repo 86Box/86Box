@@ -20,6 +20,7 @@ class SettingsHarddisks;
 class SettingsFloppyCDROM;
 class SettingsOtherRemovable;
 class SettingsOtherPeripherals;
+class SettingsPcmcia;
 class SettingsExpansion;
 
 class Settings : public PagedDialog {
@@ -66,6 +67,7 @@ private:
         PAGE_FLOPPYCDROM,
         PAGE_REMOVABLE,
         PAGE_OTHER,
+        PAGE_PCMCIA,
         PAGE_EXPANSION,
         PAGE_COUNT
     };
@@ -117,6 +119,7 @@ private:
     SettingsFloppyCDROM        *floppyCdrom;
     SettingsOtherRemovable     *otherRemovable;
     SettingsOtherPeripherals   *otherPeripherals;
+    SettingsPcmcia             *pcmcia;
     SettingsExpansion          *expansion;
 
     friend class SettingsExpansion;
@@ -132,6 +135,7 @@ private:
     friend class SettingsFloppyCDROM;
     friend class SettingsOtherRemovable;
     friend class SettingsOtherPeripherals;
+    friend class SettingsPcmcia;
     friend class DeviceConfig;
 };
 

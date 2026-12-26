@@ -52,11 +52,14 @@ device_add(const device_t *d)
 static int context_inst;
 void device_context_inst(UNUSED(const device_t *dev), int inst) { context_inst = inst; }
 void device_context_restore(void) { context_inst = 0; }
+int  device_available(UNUSED(const device_t *dev)) { return 1; }
 int  device_has_config(const device_t *dev) { return dev->config != NULL; }
 const char *device_get_internal_name(const device_t *dev) { return dev->internal_name; }
 
 /* The controller: pcmcia_controller_add() makes the chosen one, once. */
 static int  controllers;
+int         pcmcia_socket_count(void) { return controllers > 1 ? 4 : 2; }
+void       *device_add_inst(const device_t *d, UNUSED(int inst)) { return device_add(d); }
 int         pcmcia_controller_present(void) { return controllers > 0; }
 static void *controller_init(UNUSED(const device_t *info)) { controllers++; return &controllers; }
 const device_t pcic_pd6722_device = { .name = "PD6722", .internal_name = "pcic_pd6722", .init = controller_init };
@@ -130,9 +133,9 @@ main(void)
 {
     pcmcia_cf_config_init();
     /* A hard reset: a 3C589D in A, B empty. */
-    pcmcia_enabled      = 1;
-    pcmcia_card_type[0] = 1;
-    pcmcia_card_type[1] = 0;
+    pcmcia_controller_type = pcmcia_controller_get_from_internal_name("pcic_pd6722");
+    pcmcia_card_type[0]    = 1;
+    pcmcia_card_type[1]    = 0;
     pcmcia_reset();
     pcmcia_controller_add();   /* an I/O board asking for it too */
     CHECK(controllers == 1, "one controller (%d)", controllers);
@@ -212,6 +215,26 @@ main(void)
     CHECK(!live[0] && !pcmcia_cf_get_image(0, image, sizeof(image), NULL), "removal clears the socket image");
     CHECK(pcmcia_cf_history_get(0, image, sizeof(image)) && !strcmp(image, "other.img"),
           "the removed image stays in recent images");
+
+    /* Sockets C and D are a second controller's.  Without it, a card set
+       for C stays out and the setting is kept for when C is there. */
+    pcmcia_card_type[2] = 2;
+    pcmcia_reset();
+    CHECK(!live[2] && !opened[2], "no controller has C: its card stays out");
+    pcmcia_request_card(2, 1);
+    poll(SWAP_POLLS + 1);
+    CHECK(!live[2] && !opened[2] && (pcmcia_card_type[2] == 1), "a request for C: kept, nothing goes in");
+
+    controllers = 0;
+    pcmcia_controller_type = pcmcia_controller_get_from_internal_name("pcic_pd6729_dual");
+    CHECK(pcmcia_controller_sockets(pcmcia_controller_type) == 4, "dual controller offers four sockets");
+    pcmcia_reset();
+    CHECK(controllers == 2, "both bridges are installed");
+    CHECK((live[2] == 1) && (opened[2] == 1), "with C there: its card is in at the reset (live %d)", live[2]);
+    CHECK(!live[3] && !opened[3], "D is empty");
+    pcmcia_request_card(3, 2);
+    poll(1);
+    CHECK((live[3] == 2) && (opened[3] == 1), "a card into D goes in at once");
 
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

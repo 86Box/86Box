@@ -113,6 +113,8 @@ typedef struct exca_socket_t {
 typedef struct exca_t {
     const exca_chip_t *chip;
     void              *host;       /* the chip's own state                 */
+    int                first;      /* the machine's socket number of its
+                                      socket A (0, 2, ...); -1: none left  */
     uint8_t            index;
     uint8_t            reg[EXCA_SOCKETS][0x40];
     uint8_t            ext[EXCA_SOCKETS][0x40];
@@ -135,8 +137,9 @@ typedef struct exca_irq_t {
     int mgmt_on;
 } exca_irq_t;
 
-/* The controller, once per machine: init makes it the one the PC Card
-   slots (pcmcia.c) put cards into; close takes it out. */
+/* A controller: init gives it the machine's next two sockets (the first
+   controller made A and B, the next C and D), which the PC Card slots
+   (pcmcia.c) put cards into; close gives them back. */
 extern void exca_init(exca_t *dev, const exca_chip_t *chip, void *host);
 extern void exca_close(exca_t *dev);
 extern void exca_reset(exca_t *dev);
@@ -154,5 +157,9 @@ extern void exca_remap_all(exca_t *dev, int s);
 extern void exca_irq_refresh(exca_t *dev);
 extern void exca_card_power_update(exca_t *dev, int s);
 extern void exca_socket_irq(const exca_t *dev, int s, exca_irq_t *irq);
+
+/* The controller that has the machine's socket, and its own number for it
+   (0 or 1); NULL: none has it. */
+extern exca_t *exca_socket_owner(int socket, int *s);
 
 #endif /*EMU_PCIC_EXCA_H*/
