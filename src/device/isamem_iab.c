@@ -55,7 +55,7 @@
 //#define IAB_5170_HACK 1
 
 #ifdef ENABLE_ISAMEM_IAB_LOG
-int isamem_iab_do_log = ENABLE_ISAMEM_IAB_LOG;
+uint8_t isamem_iab_do_log = ENABLE_ISAMEM_IAB_LOG;
 
 static void
 iab_log(void *priv, const char *fmt, ...)

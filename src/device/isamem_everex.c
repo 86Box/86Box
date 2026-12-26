@@ -45,7 +45,7 @@
 #define EV178_TABLE    (4 * EV178_WINDOWS)
 
 #ifdef ENABLE_ISAMEM_EVEREX_LOG
-int isamem_everex_do_log = ENABLE_ISAMEM_EVEREX_LOG;
+uint8_t isamem_everex_do_log = ENABLE_ISAMEM_EVEREX_LOG;
 
 static void
 everex_log(void *priv, const char *fmt, ...)

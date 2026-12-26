@@ -3380,7 +3380,6 @@ static const device_t lotech_ems_device = {
 };
 
 // TODO: Dual Paging support
-// TODO: Conventional memory suppport (Should be done now)
 static const device_config_t rampagext_config[] = {
   // clang-format off
     {
