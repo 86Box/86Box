@@ -1345,6 +1345,26 @@ SipLine::answer()
     w.transmit(d->response);
 }
 
+std::string
+SipLine::caller()
+{
+    std::lock_guard<std::mutex> lock(work->mutex);
+
+    if (!work->current || !work->current->incoming)
+        return "";
+    const std::string uri  = uri_of(work->current->remote);
+    const std::string user = uri.substr(uri.find(':') + 1, uri.find_first_of("@;", uri.find(':') + 1) - uri.find(':') - 1);
+    std::string       number;
+    for (const char c : user)
+        if ((c >= '0') && (c <= '9'))
+            number += c;
+        else if (lower(user) == "anonymous")
+            return "P";
+        else if (!strchr("+-.()", c))
+            return "";
+    return (number.size() <= 20) ? number : "";
+}
+
 void
 SipLine::hang_up()
 {

@@ -35,6 +35,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <deque>
 #include <list>
 #include <memory>
@@ -87,6 +88,7 @@ public:
         bool               paced = false; /* the last step took as long as a millisecond of its sound */
         std::atomic<bool>  bell { false }; /* it has a call for this line */
         bool               direct = false; /* data need not go through the modems */
+        bool               russian = false; /* who calls is said when the modem asks */
         bool               linked = false; /* to the exchanges of other machines */
         std::vector<std::string> hosts;    /* other computers to look for those on */
 
@@ -105,6 +107,12 @@ public:
         std::vector<int16_t>        said;  /* to the outside */
         bool                        connected = false; /* to the outside */
         uint64_t                    rang      = 0;     /* when bell last was on */
+        std::string                 caller;            /* the number, if known; "P" if withheld */
+        bool                        told      = false; /* of who calls, in this call */
+        std::vector<int16_t>        id;                /* that, as sound */
+        bool                        answered  = false; /* this end was called */
+        int                         pause     = 0;     /* ms before that, once asked */
+        courier_board::RussianRequest request;
         std::deque<uint8_t>         to_modem;          /* data, without the modems */
         std::deque<uint8_t>         to_outside;
         bool                        refused   = false; /* the modems carry this call */
@@ -128,6 +136,14 @@ public:
             since = time;
             asked = false;
             lookups.clear();
+        }
+
+        void ring(const std::string &from)
+        {
+            caller = from;
+            told   = false;
+            id.clear();
+            enter(RINGING);
         }
 
         /* At the start of a call. */
@@ -181,10 +197,20 @@ public:
         const uint64_t in = line.time - line.since;
         switch (line.state) {
             case Line::ON_HOOK:
-                if (line.bell)
+                if (line.bell) {
+                    if (!rung(line))
+                        line.told = false;
                     line.rang = line.time;
+                } else if (line.sip && !line.told && rung(line) && ((line.time - line.rang) > SECOND / 2)) {
+                    line.caller = line.sip->caller();
+                    say_caller(line);
+                }
+                send_id(line, to);
                 return line.bell;
             case Line::RINGING:
+                if (!line.told && (in > RING + SECOND / 2))
+                    say_caller(line);
+                send_id(line, to);
                 return in % CADENCE < RING;
             case Line::DIAL_TONE:
             case Line::DIALING:
@@ -275,6 +301,8 @@ public:
                     line.enter(Line::BUSY);
                 break;
         }
+        if (line.russian && line.answered && (in < 10 * SECOND))
+            tell_who_asks(line, from, to);
         return false;
     }
 
@@ -446,7 +474,8 @@ private:
     /* A connection to another machine. Each message is a letter, the length of
        the rest in two bytes, low byte first, and the rest:
          H  who calls: "CL1", 1 if it has direct, and the number
-         R  it rings, and 1 if it has direct; B busy; N no such number
+         R  it rings, and 1 if it has direct, plus 2 if I can follow; B busy; N no such number
+         I  the number that calls
          A  answered; S samples; Y ready to stop, at this sample (4 bytes)
          F  the modems carry the call; D data
        It is closed at the end of the call. */
@@ -674,7 +703,9 @@ private:
                 trunk.done = false;
                 trunk.line = &other;
                 begin(trunk, Line::RINGING, data[3] & 1);
-                trunk.say('R', &other.direct, 1);
+                other.ring("");
+                const uint8_t can = uint8_t(other.direct | 2);
+                trunk.say('R', &can, 1);
                 return true;
             }
             trunk.say(busy ? 'B' : 'N');
@@ -685,6 +716,8 @@ private:
                 line->enter(Line::BUSY);
             else if ((what == 'R') && (len == 1)) {
                 begin(trunk, Line::CALLING, data[0] & 1);
+                if ((data[0] & 2) && !line->number.empty())
+                    trunk.say('I', line->number.data(), line->number.size());
                 return true;
             }
             return false;
@@ -693,6 +726,13 @@ private:
             if (!trunk.caller || (line->state != Line::CALLING))
                 return false;
             start_far(*line);
+            return true;
+        }
+        if ((what == 'I') && !trunk.caller) {
+            line->caller = std::string(data, data + std::min<size_t>(len, 20));
+            line->caller.erase(std::remove_if(line->caller.begin(), line->caller.end(),
+                                              [](char c) { return (c < '0') || (c > '9'); }),
+                               line->caller.end());
             return true;
         }
         if (line->state != Line::REMOTE)
@@ -849,6 +889,58 @@ private:
         line.enter(Line::OUTSIDE);
     }
 
+    /* Russian Caller ID, in the first seconds of a call: the packet comes 80 ms after
+       the request was heard, when that is over. */
+    static void tell_who_asks(Line &line, const int16_t *from, int16_t *to)
+    {
+        if ((line.state != Line::TALKING) && (line.state != Line::REMOTE) && (line.state != Line::SERVICE))
+            return;
+        for (int i = 0; i < BLOCK; i++) {
+            if (!line.request.listen(from[i]))
+                continue;
+            const std::string caller = line.sip ? line.sip->caller() : "";
+            std::string       number = (line.state == Line::SERVICE) ? caller : line.caller;
+            if (number.empty() || (number.find_first_not_of("0123456789") != std::string::npos)) /* "P" too */
+                continue;
+            /* Seven digits. Exchanges fill up short numbers with twos. */
+            number     = (number.size() < 7) ? std::string(7 - number.size(), '2') + number : number.substr(number.size() - 7);
+            line.id    = courier_board::russian_caller_id(number, '1');
+            line.pause = 80;
+        }
+        if (line.pause > 0)
+            line.pause--;
+        else if (!line.id.empty())
+            send_id(line, to);
+    }
+
+    /* Caller ID, once in a call, after its first ring. */
+    static void say_caller(Line &line)
+    {
+        line.told = true;
+        if (line.russian)
+            return;
+
+        const std::time_t now = std::time(nullptr);
+        std::tm           local {};
+        char              date[16];
+
+#ifdef _WIN32
+        localtime_s(&local, &now);
+#else
+        localtime_r(&now, &local);
+#endif
+        std::strftime(date, sizeof(date), "%m%d%H%M", &local);
+        line.id = courier_board::caller_id(date, line.caller.empty() ? "O" : line.caller, "");
+    }
+
+    static void send_id(Line &line, int16_t *to)
+    {
+        const size_t len = std::min(line.id.size(), size_t(BLOCK));
+
+        std::copy_n(line.id.begin(), len, to);
+        line.id.erase(line.id.begin(), line.id.begin() + len);
+    }
+
     /* Between two rings as well. */
     static bool rung(const Line &line)
     {
@@ -865,6 +957,7 @@ private:
         }
         line.peer = nullptr;
         line.remote  = false;
+        line.answered = false;
         if (line.sip && (line.state != Line::ON_HOOK))
             line.sip->hang_up();
         line.enter(Line::ON_HOOK);
@@ -877,6 +970,12 @@ private:
         const uint64_t steady  = line.time - line.turned;
 
         if (off_hook != line.loop) {
+            if (off_hook && ((line.state == Line::RINGING) || ((line.state == Line::ON_HOOK) && rung(line)))) {
+                line.answered = true;
+                line.id.clear();
+                line.pause   = 0;
+                line.request = {};
+            }
             line.loop = off_hook;
             line.turned = line.time;
             if (off_hook && (line.state == Line::ON_HOOK)) {
@@ -929,7 +1028,7 @@ private:
                 line.peer  = &other;
                 other.peer = &line;
                 line.enter(Line::CALLING);
-                other.enter(Line::RINGING);
+                other.ring(line.number);
                 return;
             }
         }
@@ -1413,6 +1512,7 @@ courier_board_open(const char *firmware, const char *nvr_name, int internal, uns
     if (line != nullptr) {
         board->line         = exchange().attach(digits(line->number));
         board->line->direct = line->direct != 0;
+        board->line->russian = line->russian != 0;
         if (line->internet != nullptr) {
             board->line->internet = digits(line->internet);
             board->line->outside  = softmodem_init(outside_inputs, board->line);

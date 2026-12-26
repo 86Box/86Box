@@ -136,6 +136,10 @@ enum {
                      { .description = "" } } },                                                \
     { .name = "number", .description = "Own telephone number", .type = CONFIG_STRING,          \
       .default_string = own_number },                                                          \
+    { .name = "caller_id", .description = "Caller ID", .type = CONFIG_SELECTION, .default_int = 0, \
+      .selection = { { .description = "American", .value = 0 },                                \
+                     { .description = "Russian (for firmware 4.03)", .value = 1 },             \
+                     { .description = "" } } },                                                \
     { .name = "", .description = "Option switches", .type = CONFIG_GROUP },                    \
     COURIER_CHECK("sw_dtr", "Ignore DTR"),                                                     \
     COURIER_CHECK("sw_noanswer", "Do not answer calls"),                                       \

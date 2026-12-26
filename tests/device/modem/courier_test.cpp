@@ -6,7 +6,7 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          USRobotics Courier stored settings, DTMF receiver and watchdog tests.
+ *          USRobotics Courier stored settings, telephone line, flash and watchdog tests.
  *
  * Authors: Cryan209
  *
@@ -123,6 +123,82 @@ TEST(CourierLine, HearsNoDigitInOtherSounds)
     EXPECT_EQ(listen(receiver, 697, 1209, 20), "");      /* too short */
     receiver.reset();
     EXPECT_EQ(listen(receiver, 697, 1209, 200, 20), ""); /* too faint */
+}
+
+/* Whether a stretch of sound is 1200 Hz, a 1, rather than 2200. */
+static bool
+is_mark(const std::vector<int16_t> &sound, double from)
+{
+    double power[2];
+
+    for (int i = 0; i < 2; i++) {
+        const double step = 6.283185307179586 * (i ? 1200 : 2200) / 8000;
+        double       a = 0, b = 0;
+        for (size_t t = size_t(from); (t < size_t(from + 8000.0 / 1200)) && (t < sound.size()); t++) {
+            a += sound[t] * std::cos(step * double(t));
+            b += sound[t] * std::sin(step * double(t));
+        }
+        power[i] = a * a + b * b;
+    }
+    return power[1] > power[0];
+}
+
+TEST(CourierLine, SaysWhoCalls)
+{
+    const auto  sound = courier_board::caller_id("12271130", "5550101", "P");
+    const auto  bit   = [&sound](size_t n) { return is_mark(sound, double(n) * 8000 / 1200); };
+    std::string message;
+    uint8_t     sum = 0;
+
+    for (size_t n = 310; n < 480; n++)
+        EXPECT_TRUE(bit(n));
+    for (size_t at = 480; (at + 10) * 8000 / 1200 <= sound.size(); at += 10) {
+        uint8_t byte = 0;
+        EXPECT_FALSE(bit(at));
+        for (int i = 0; i < 8; i++)
+            byte |= uint8_t(bit(at + 1 + i) << i);
+        EXPECT_TRUE(bit(at + 9));
+        message += char(byte);
+        sum = uint8_t(sum + byte);
+    }
+    EXPECT_EQ(sum, 0);
+    EXPECT_EQ(message.substr(0, message.size() - 1), "\x80\x16\x01\x08" "12271130" "\x02\x07" "5550101" "\x08\x01" "P");
+}
+
+/* The Russian packet goes backwards, and of two digits alike the second to be read is
+   a pair of tones of its own. */
+TEST(CourierLine, SaysWhoCallsInRussia)
+{
+    static const int TONES[] = { 700, 900, 1100, 1300, 1500, 1700 };
+    const auto       sound   = courier_board::russian_caller_id("5550101", '1');
+    std::vector<int> pairs;
+
+    for (size_t at = 0; at + 320 <= sound.size(); at += 320) {
+        int pair = 0;
+        for (int i = 0; i < 6; i++) {
+            const double step = 6.283185307179586 * TONES[i] / 8000;
+            double       a = 0, b = 0;
+            for (int t = 0; t < 320; t++) {
+                a += sound[at + t] * std::cos(step * t);
+                b += sound[at + t] * std::sin(step * t);
+            }
+            if ((std::sqrt(a * a + b * b) / 160) > 2000)
+                pair |= 1 << i;
+        }
+        pairs.push_back(pair);
+    }
+    const std::vector<int> once = { 0x24, 0x28, 0x03, 0x18, 0x03, 0x18, 0x0a, 0x28, 0x0a };
+    std::vector<int>       twice(once);
+    twice.insert(twice.end(), once.begin(), once.end());
+    EXPECT_EQ(pairs, twice);
+
+    courier_board::RussianRequest request;
+    int                           heard[2] = {};
+    for (int i = 0; i < 2; i++)
+        for (int t = 0; t < 800; t++)
+            heard[i] += request.listen(int16_t(8000 * std::sin(6.283185307179586 * (i ? 500 : 700) * t / 8000)));
+    EXPECT_EQ(heard[0], 0);
+    EXPECT_EQ(heard[1], 1);
 }
 
 /* The flash of the 20 and 25 MHz models, as the firmware's loader uses it. */

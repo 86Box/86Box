@@ -422,6 +422,7 @@ courier_create(const device_t *info, int instance, int com_port)
         .internet = (line == COURIER_LINE_OUTSIDE) ? device_get_config_string("internet_number") : NULL,
         .direct   = device_get_config_int("direct"),
         .others   = device_get_config_int("others"),
+        .russian  = device_get_config_int("caller_id"),
         .hosts    = device_get_config_string("other_hosts"),
         .sip_server   = (line == COURIER_LINE_SIP) ? device_get_config_string("sip_server") : NULL,
         .sip_user     = device_get_config_string("sip_user"),

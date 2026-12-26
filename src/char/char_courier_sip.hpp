@@ -65,6 +65,8 @@ public:
     /* Takes the call that rings. If it is gone the state is ENDED. */
     void  answer();
     void  hang_up();
+    /* The number of the call that rings, "P" if it is withheld, or nothing. */
+    std::string caller();
     State state();
     /* As many samples each way, with G.711's full scale. Waits for the far end's,
        which keeps to its own clock, but not long if there are none. Returns whether
