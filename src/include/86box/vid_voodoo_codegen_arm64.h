@@ -1071,6 +1071,13 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 /* LDR Dt, [Xn, #off] -- 64-bit SIMD immediate offset */
 #define ARM64_LDR_D(t, n, off) (0xFD400000 | OFFSET12_X(off) | Rn(n) | Rt(t))
 
+/* TBL Vd.16B, {Vn.16B, Vn+1.16B}, Vm.16B / Vd.8B, {Vn.16B}, Vm.8B -- 0 for an index out of range */
+#define ARM64_TBL2_16B(d, n, m) (0x4E002000 | Rm(m) | Rn(n) | Rd(d))
+#define ARM64_TBL1_8B(d, n, m)  (0x0E000000 | Rm(m) | Rn(n) | Rd(d))
+
+/* UDOT Vd.4S, Vn.16B, Vm.4B[0] (FEAT_DotProd) */
+#define ARM64_UDOT_4S_LANE0(d, n, m) (0x6F80E000 | Rm(m) | Rn(n) | Rd(d))
+
 /* LDUR Dt, [Xn, #imm9] -- any offset up to 255 */
 #define ARM64_LDUR_D(t, n, off) (0xFC400000 | (((off) & 0x1FF) << 12) | Rn(n) | Rt(t))
 
@@ -1249,11 +1256,13 @@ VOODOO_ASSERT_STATE(STATE_OFFSET(tmu1_w) == STATE_tmu0_w + 8 && STATE_OFFSET(w) 
  * aminuslookup[c]   -- {255-c, 255-c, 255-c, 255-c} as 4 x uint16.
  *                      Used for (1 - alpha) blend factors.
  *
- * bilinear_lookup[c*2]   -- row0 bilinear weights for index c (4+4 halfwords).
- * bilinear_lookup[c*2+1] -- row1 bilinear weights for index c (4+4 halfwords).
- *                           c encodes (frac_t << 4) | frac_s.
- *                           Each entry is 16 bytes so the table is indexable
- *                           with a single ADD+LDR D (low 64 bits per row).
+ * bilinear_lookup[c*2], bilinear_lookup[c*2+1] -- the bilinear weights d0 to d3 for
+ *                      index c = (frac_t << 4) | frac_s, 32 bytes together.
+ *                      Without the dot product instruction: {d0 x4, d1 x4} for the
+ *                      upper row and {d2 x4, d3 x4} for the lower one, as halfwords.
+ *                      With it: 4 x uint32 the sums start from, and u32[0] = the four
+ *                      weights as bytes. 256, the one weight of c = 0, does not fit:
+ *                      (255 * texel + 255) >> 8 is the texel, too.
  *
  * ======================================================================== */
 
@@ -1271,6 +1280,21 @@ static uint8_t dither_add[2][4][8][4];
 static voodoo_neon_reg_t alookup[257];
 static voodoo_neon_reg_t aminuslookup[256];
 static voodoo_neon_reg_t bilinear_lookup[256 * 2];
+
+/* Whether the bilinear filter uses the dot product instruction */
+#ifndef VOODOO_ARM64_DOTPROD
+#    ifdef __ARM_FEATURE_DOTPROD
+#        define VOODOO_ARM64_DOTPROD 1
+#    else
+#        define VOODOO_ARM64_DOTPROD 0
+#    endif
+#endif
+
+/* The bytes of two rows with two texels each by colour, and bits 8-15 of the four sums */
+static const uint8_t bilinear_dot_order[2][16] = {
+    { 0, 4, 16, 20, 1, 5, 17, 21, 2, 6, 18, 22, 3, 7, 19, 23 },
+    { 1, 5, 9, 13, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255 }
+};
 
 /* By the 8 bits below the highest bit h of an x: log2(x) in 8.8 fixed point, less
  * W_RECIPROCAL_LOG2_OFFSET, plus 63 - h (the number of leading zeros) */
@@ -1459,7 +1483,7 @@ codegen_texture_lod(uint8_t *code_block, int block_pos, int high, int lane_tmu, 
  *   x5/x10 = offsets of the two rows, x4 = offset of S
  * ======================================================================== */
 static inline int
-codegen_texture_fetch(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *state, int block_pos, int tmu, int other_unit, int same_w, const int vec_lod[3], int dest, voodoo_arm64_edge_t *edge)
+codegen_texture_fetch(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *state, int block_pos, int tmu, int other_unit, int same_w, const int vec_lod[3], const int vec_dot[2], int dest, voodoo_arm64_edge_t *edge)
 {
     const int perspective = params->textureMode[tmu] & 1;
     const int bilinear    = voodoo->bilinear_enabled && (params->textureMode[tmu] & 6);
@@ -1589,11 +1613,21 @@ codegen_texture_fetch(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *pa
         addlong(ARM64_LDR_D_REG(1, 12, 10));
         edge->return_pos = block_pos;
 
+        addlong(ARM64_ADD_REG_X(11, 25, 17));
+        if (vec_dot[0]) {
+            /* See bilinear_lookup[] */
+            addlong(ARM64_LDR_Q(17, 11, 0));
+            addlong(ARM64_LDR_S(16, 11, 16));
+            addlong(ARM64_TBL2_16B(0, 0, vec_dot[0]));
+            addlong(ARM64_UDOT_4S_LANE0(17, 0, 16));
+            addlong(ARM64_TBL1_8B(dest, 17, vec_dot[1]));
+            return block_pos;
+        }
+
         /* Unpack bytes to 16-bit, multiply by the weights and sum the rows.
          * bilinear_lookup (x25) has {d0 x4, d1 x4}, {d2 x4, d3 x4} per index. */
         addlong(ARM64_UXTL_8H_8B(0, 0));
         addlong(ARM64_UXTL_8H_8B(1, 1));
-        addlong(ARM64_ADD_REG_X(11, 25, 17));
         addlong(ARM64_LDP_Q(16, 17, 11, 0));
         addlong(ARM64_MUL_V8H(0, 0, 16));
         addlong(ARM64_MLA_V8H(0, 1, 17));
@@ -1746,10 +1780,14 @@ codegen_scale_bytes(uint8_t *code_block, int block_pos, int dest, int a, int m, 
 }
 
 /* The multiplication of the alpha blending: (p + 1 + (p >> 8)) >> 8. The product p is
- * in v<p>, v<one> = {1,1,1,1}. */
+ * in v<p>, v<one> = {1,1,1,1} if there was a register left for it. */
 static inline int
 codegen_blend_round(uint8_t *code_block, int block_pos, int dest, int p, int one)
 {
+    if (one < 0) {
+        one = 16;
+        addlong(ARM64_MOVI_V4H(16, 1));
+    }
     addlong(ARM64_USRA_V8H(p, p, 8));
     addlong(ARM64_ADDHN_8B_8H(dest, p, one));
 
@@ -1896,6 +1934,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     const int tmu1_w_used    = tmu1_used && (params->textureMode[1] & 1);
     const int bilinear_used  = voodoo->bilinear_enabled && ((tmu0_used && (params->textureMode[0] & 6)) || (tmu1_used && (params->textureMode[1] & 6)));
     const int same_w         = tmu0_w_used && tmu1_w_used && voodoo_arm64_same_w(params, state);
+    int       vec_dot[2]     = { 0, 0 };    /* bilinear_dot_order[], 0 to do without */
     int       vec_lod[3]     = { 0, 0, 0 }; /* LOD base, lod_min and lod_max, -1 if in memory */
 
     if (!(blend_used && dest_afunc == AFUNC_ACOLORBEFOREFOG))
@@ -1944,8 +1983,11 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     USE_SAVED_REG(28);
     if (tmu0_w_used || tmu1_w_used)
         USE_CONST(19, reciprocal_log2);
-    if (bilinear_used)
+    if (bilinear_used) {
         USE_CONST(25, bilinear_lookup);
+        if (VOODOO_ARM64_DOTPROD)
+            USE_CONST(5, bilinear_dot_order);
+    }
     /* Factors from the alpha planes, and the table fog, which can pass 255 */
     if (fog_w_depth || (alpha_plane && (src_afunc == AFUNC_ADST_ALPHA || dest_afunc == AFUNC_ADST_ALPHA || src_afunc == AFUNC_ASATURATE)))
         USE_CONST(20, alookup);
@@ -1971,8 +2013,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         vec_color0 = NEW_VEC();
     if (cc_other_used && _rgb_sel == CC_LOCALSELECT_COLOR1)
         vec_color1 = NEW_VEC();
-    if (blend_used)
-        vec_one = NEW_VEC();
     if (w_depth_used) {
         vec_w_base = NEW_VEC();
         USE_VEC_CONST(vec_w_base, W_DEPTH_BASE);
@@ -1983,7 +2023,11 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     }
     if (textured)
         USE_SAVED_REG(23);
-    /* Up to here a block needs 10 at most, and 11 there are. The others can do
+    if (bilinear_used && VOODOO_ARM64_DOTPROD) {
+        vec_dot[0] = NEW_VEC();
+        vec_dot[1] = NEW_VEC();
+    }
+    /* Up to here a block needs 11 at most, and that many there are. The others can do
      * without a register. */
     if (w_depth_used) {
         vec_w_limit = VEC_LEFT() ? NEW_VEC() : -1;
@@ -1993,10 +2037,14 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         if (vec_w_small > 0)
             USE_VEC_CONST(vec_w_small, W_DEPTH_SMALL);
     }
+    if (blend_used)
+        vec_one = VEC_LEFT() ? NEW_VEC() : -1;
     if (tmu0_w_used || tmu1_w_used) {
         vec_lod[1] = VEC_LEFT() ? NEW_VEC() : -1;
         vec_lod[2] = VEC_LEFT() ? NEW_VEC() : -1;
     }
+    if (vec_used > vec_pool_count)
+        fatal("Voodoo ARM64 recompiler: out of vector registers\n");
     for (int c = 0; c < vec_used; c++)
         vec_saved += vec_pool[c] >= 8 && vec_pool[c] < 16;
     vec_saved = (vec_saved + 1) & ~1;
@@ -2068,7 +2116,9 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         addlong(ARM64_LDR_Q_REG(vec_dither_add, 17, 4));
     }
 
-    if (vec_one)
+    if (vec_dot[0])
+        addlong(ARM64_LDP_Q(vec_dot[0], vec_dot[1], 5, 0));
+    if (vec_one > 0)
         addlong(ARM64_MOVI_V4H(vec_one, 1));
     if (vec_color0)
         addlong(ARM64_LDR_S(vec_color0, 1, PARAMS_color0));
@@ -2392,13 +2442,13 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     if (params->fbzColorPath & FBZCP_TEXTURE_ENABLED) {
         if ((params->textureMode[0] & TEXTUREMODE_LOCAL_MASK) == TEXTUREMODE_LOCAL || !voodoo->dual_tmus) {
             /* TMU0 only sampling local colour, or only one TMU */
-            block_pos = codegen_texture_fetch(code_block, voodoo, params, state, block_pos, 0, 0, same_w, vec_lod, 0, &edge[0]);
+            block_pos = codegen_texture_fetch(code_block, voodoo, params, state, block_pos, 0, 0, same_w, vec_lod, vec_dot, 0, &edge[0]);
 
             if (tex_alpha_used)
                 addlong(ARM64_UMOV_W_B(17, 0, 3));
         } else if ((params->textureMode[0] & TEXTUREMODE_MASK) == TEXTUREMODE_PASSTHROUGH) {
             /* TMU0 in pass-through mode, only sample TMU1 */
-            block_pos = codegen_texture_fetch(code_block, voodoo, params, state, block_pos, 1, 0, same_w, vec_lod, 0, &edge[1]);
+            block_pos = codegen_texture_fetch(code_block, voodoo, params, state, block_pos, 1, 0, same_w, vec_lod, vec_dot, 0, &edge[1]);
 
             if (tex_alpha_used)
                 addlong(ARM64_UMOV_W_B(17, 0, 3));
@@ -2418,7 +2468,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
              * tc_reverse_blend, tc_add, tc_invert for RGB channels.
              * And tca_* equivalents for alpha channel.
              * ============================================================ */
-            block_pos = codegen_texture_fetch(code_block, voodoo, params, state, block_pos, 1, 1, same_w, vec_lod, 3, &edge[1]);
+            block_pos = codegen_texture_fetch(code_block, voodoo, params, state, block_pos, 1, 1, same_w, vec_lod, vec_dot, 3, &edge[1]);
 
             const int tmu1_unpacked = tc_sub_clocal_1 || (tca_sub_clocal_1 && tex_alpha_used_1);
 
@@ -2596,7 +2646,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             }
 
             /* ---- Now fetch TMU0 ---- */
-            block_pos = codegen_texture_fetch(code_block, voodoo, params, state, block_pos, 0, 1, same_w, vec_lod, 0, &edge[0]);
+            block_pos = codegen_texture_fetch(code_block, voodoo, params, state, block_pos, 0, 1, same_w, vec_lod, vec_dot, 0, &edge[0]);
 
             /* w13 = TMU0's alpha */
             if (tex_alpha_used)
@@ -4104,34 +4154,24 @@ voodoo_codegen_init(voodoo_t *voodoo)
          *   d[1] = frac_s        * (16 - frac_t)  -- top-right texel
          *   d[2] = (16 - frac_s) * frac_t          -- bottom-left texel
          *   d[3] = frac_s        * frac_t          -- bottom-right texel
-         *
-         * Each weight is broadcast to 4 halfword lanes (one per BGRA component)
-         * and stored in two consecutive 128-bit entries (32 bytes per index):
-         *   bilinear_lookup[c*2]   = {d[0],d[0],d[0],d[0], d[1],d[1],d[1],d[1]}
-         *   bilinear_lookup[c*2+1] = {d[2],d[2],d[2],d[2], d[3],d[3],d[3],d[3]}
          */
         d[0] = (16 - _ds) * (16 - dt);
         d[1] = _ds * (16 - dt);
         d[2] = (16 - _ds) * dt;
         d[3] = _ds * dt;
 
-        /* bilinear_lookup[c*2]: d0 broadcast in low pair, d1 broadcast in high pair */
-        bilinear_lookup[c * 2].u16[0]     = (uint16_t) d[0];
-        bilinear_lookup[c * 2].u16[1]     = (uint16_t) d[0];
-        bilinear_lookup[c * 2].u16[2]     = (uint16_t) d[0];
-        bilinear_lookup[c * 2].u16[3]     = (uint16_t) d[0];
-        bilinear_lookup[c * 2].u16[4]     = (uint16_t) d[1];
-        bilinear_lookup[c * 2].u16[5]     = (uint16_t) d[1];
-        bilinear_lookup[c * 2].u16[6]     = (uint16_t) d[1];
-        bilinear_lookup[c * 2].u16[7]     = (uint16_t) d[1];
-        bilinear_lookup[c * 2 + 1].u16[0] = (uint16_t) d[2];
-        bilinear_lookup[c * 2 + 1].u16[1] = (uint16_t) d[2];
-        bilinear_lookup[c * 2 + 1].u16[2] = (uint16_t) d[2];
-        bilinear_lookup[c * 2 + 1].u16[3] = (uint16_t) d[2];
-        bilinear_lookup[c * 2 + 1].u16[4] = (uint16_t) d[3];
-        bilinear_lookup[c * 2 + 1].u16[5] = (uint16_t) d[3];
-        bilinear_lookup[c * 2 + 1].u16[6] = (uint16_t) d[3];
-        bilinear_lookup[c * 2 + 1].u16[7] = (uint16_t) d[3];
+        for (int lane = 0; lane < 4; lane++) {
+            if (VOODOO_ARM64_DOTPROD) {
+                bilinear_lookup[c * 2].u32[lane] = c ? 0 : 255;
+            } else {
+                bilinear_lookup[c * 2].u16[lane]         = (uint16_t) d[0];
+                bilinear_lookup[c * 2].u16[lane + 4]     = (uint16_t) d[1];
+                bilinear_lookup[c * 2 + 1].u16[lane]     = (uint16_t) d[2];
+                bilinear_lookup[c * 2 + 1].u16[lane + 4] = (uint16_t) d[3];
+            }
+        }
+        if (VOODOO_ARM64_DOTPROD)
+            bilinear_lookup[c * 2 + 1].u32[0] = (c ? d[0] : 255) | (d[1] << 8) | (d[2] << 16) | ((uint32_t) d[3] << 24);
     }
 
     /* alookup[256]: special entry for alpha=256 */
