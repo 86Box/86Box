@@ -537,6 +537,18 @@ host_arm64_B(codeblock_t *block, void *dest)
         fatal("host_arm64_B - offset out of range %x\n", offset);
     codegen_addlong(block, OPCODE_B | OFFSET26(offset));
 }
+void
+host_arm64_BL(codeblock_t *block, void *dest)
+{
+    int offset;
+
+    codegen_alloc(block, 4);
+    offset = (uintptr_t) dest - (uintptr_t) &block_write_data[block_pos];
+
+    if (!offset_is_26bit(offset))
+        fatal("host_arm64_BL - offset out of range %x\n", offset);
+    codegen_addlong(block, OPCODE_BL | OFFSET26(offset));
+}
 /*Forward branch to be patched with host_arm64_branch_set_offset()*/
 uint32_t *
 host_arm64_B_(codeblock_t *block)
@@ -1052,6 +1064,11 @@ void
 host_arm64_CCMP_REG_CS(codeblock_t *block, int src_n_reg, int src_m_reg, int nzcv)
 {
     codegen_addlong(block, OPCODE_CCMP_REG | CSEL_COND(COND_CS) | Rn(src_n_reg) | Rm(src_m_reg) | nzcv);
+}
+void
+host_arm64_CCMP_REG_GT(codeblock_t *block, int src_n_reg, int src_m_reg, int nzcv)
+{
+    codegen_addlong(block, OPCODE_CCMP_REG | CSEL_COND(COND_GT) | Rn(src_n_reg) | Rm(src_m_reg) | nzcv);
 }
 /*CCMN: the flags of src_n_reg + imm_data when CS holds, else nzcv*/
 void

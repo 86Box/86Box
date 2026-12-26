@@ -1,3 +1,25 @@
+if(BUILD_TESTING AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    add_executable(usb_hubs_tests usb_hubs_test.c)
+    target_include_directories(usb_hubs_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_compile_options(usb_hubs_tests PRIVATE -O1 -flto -fwhole-program)
+    target_link_options(usb_hubs_tests PRIVATE -flto)
+    add_test(NAME usb_hubs COMMAND usb_hubs_tests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(usb_hub_reset_tests usb_hub_reset_test.c)
+    target_include_directories(usb_hub_reset_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME usb_hub_reset COMMAND usb_hub_reset_tests)
+endif()
+
 if(BUILD_TESTING)
     add_subdirectory(pc98)
     add_executable(cartridge_tests

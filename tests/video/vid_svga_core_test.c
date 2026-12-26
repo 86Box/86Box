@@ -721,12 +721,30 @@ random_memory_state(svga_t *svga)
 static const struct {
     const char *name;
     int         linear;
+    int         width;
 } accesses[ACCESSES] = {
-    { "svga_write", 0 },         { "svga_writew", 0 },         { "svga_writel", 0 },
-    { "svga_write_linear", 1 },  { "svga_writeb_linear", 1 },  { "svga_writew_linear", 1 }, { "svga_writel_linear", 1 },
-    { "svga_read", 0 },          { "svga_readw", 0 },          { "svga_readl", 0 },
-    { "svga_read_linear", 1 },   { "svga_readb_linear", 1 },   { "svga_readw_linear", 1 },  { "svga_readl_linear", 1 }
+    { "svga_write", 0, 1 },         { "svga_writew", 0, 2 },         { "svga_writel", 0, 4 },
+    { "svga_write_linear", 1, 1 },  { "svga_writeb_linear", 1, 1 },  { "svga_writew_linear", 1, 2 }, { "svga_writel_linear", 1, 4 },
+    { "svga_read", 0, 1 },          { "svga_readw", 0, 2 },          { "svga_readl", 0, 4 },
+    { "svga_read_linear", 1, 1 },   { "svga_readb_linear", 1, 1 },   { "svga_readw_linear", 1, 2 },  { "svga_readl_linear", 1, 4 }
 };
+
+/* The reference charges slow non-ISA/MCA word and dword transfers by the
+   byte. They now cost one bus access, with a minimum of one byte time. */
+static int
+expected_cost(const svga_t *svga, int op, int reference)
+{
+    const video_timings_t *t     = svga->timing.desc;
+    const int              width = accesses[op].width;
+
+    if (svga->fast || (width == 1) || (t->type == VIDEO_ISA) || (t->type == VIDEO_MCA))
+        return reference;
+
+    const int byte = (op < WRITES) ? t->write_b : t->read_b;
+    const int wide = (op < WRITES) ? ((width == 2) ? t->write_w : t->write_l)
+                                   : ((width == 2) ? t->read_w : t->read_l);
+    return (wide > byte) ? wide : byte;
+}
 
 /* Makes one access; returns what it read. */
 #define ACCESS_FUNC(name, prefix)                                        \
@@ -872,15 +890,16 @@ run_memory(void)
             call_log = NULL;
             count[op]++;
 
-            if ((ret[REF] == ret[CUR]) && (cost[REF] == cost[CUR]) && !calls_differ() && !memcmp(changed[REF], changed[CUR], pages) &&
+            const int expected = expected_cost(s, op, cost[REF]);
+            if ((ret[REF] == ret[CUR]) && (expected == cost[CUR]) && !calls_differ() && !memcmp(changed[REF], changed[CUR], pages) &&
                 !memcmp(vram[REF], vram[CUR], used) && (card_diff() == SAME))
                 continue;
 
             printf("FAIL %s(%08x, %08x), access %d of case %d of seed %" PRIu64 "\n", accesses[op].name, addr, val, i, n, seed);
             if (ret[REF] != ret[CUR])
                 printf("  read %08x instead of %08x\n", ret[CUR], ret[REF]);
-            if (cost[REF] != cost[CUR])
-                printf("  took %d cycles instead of %d\n", cost[CUR], cost[REF]);
+            if (expected != cost[CUR])
+                printf("  took %d cycles instead of %d\n", cost[CUR], expected);
             if (calls_differ())
                 printf("  made other calls to the card or the XGA (%d instead of %d)\n", calls[CUR].n, calls[REF].n);
             for (size_t k = 0; k < pages; k++) {

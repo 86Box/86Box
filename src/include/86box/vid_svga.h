@@ -33,6 +33,9 @@
 #    define FLAG_EXT_AR 8192
 #    define FLAG_CHAIN2_LATCH 16384 /* Odd/even reads load latches from the decoded address. */
 #    define FLAG_NM_WIDE_READ 32768 /* NM2093 planar read lanes and latch selection. */
+#    define FLAG_NO_SCRBLANK 65536 /* SR01 bit 5 does not reach the display. */
+
+#    define SVGA_SCREEN_OFF(svga) ((svga)->scrblank && !((svga)->adv_flags & FLAG_NO_SCRBLANK))
 struct monitor_t;
 
 typedef struct hwcursor_t {
@@ -140,7 +143,7 @@ typedef struct svga_t {
     int hblank_end_len;
     int hblank_end_mask;
     int hblank_sub;
-    int packed_4bpp;
+    int packed_4bpp; /* 1 = left pixel in the high nibble, 2 = in the low one */
     int ps_bit_bug;
     int ati_4color;
     int vblankend;

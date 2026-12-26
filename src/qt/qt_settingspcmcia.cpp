@@ -30,60 +30,48 @@ extern "C" {
 
 #include <QComboBox>
 #include <QFormLayout>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QStandardItemModel>
+#include <QTabWidget>
 #include <QVBoxLayout>
 
 #include "qt_settingspcmcia.hpp"
+#include "qt_netlinkoptions.hpp"
 #include "qt_deviceconfig.hpp"
 #include "qt_models_common.hpp"
 #include "qt_util.hpp"
 #include "qt_defs.hpp"
 
-/* The controller's bus: ISA (or a sidecar) for the CL-PD6722, PCI for the
-   CL-PD6729; the internal one only on a machine that has its own. */
-static bool
-controllerAvailable(int machineId, int c)
-{
-    if (pcmcia_controller_is_internal(c))
-        return machine_get_pcmcia_device(machineId) != nullptr;
-    if (pcmcia_controller_is_pci(c))
-        return machine_has_bus(machineId, MACHINE_BUS_PCI) > 0;
-    return machine_has_bus(machineId, MACHINE_BUS_ISA | MACHINE_BUS_SIDECAR) > 0;
-}
-
 SettingsPcmcia::SettingsPcmcia(QWidget *parent)
     : QWidget(parent)
 {
     auto *layout = new QVBoxLayout(this);
+    auto *tabs   = new QTabWidget;
+    layout->addWidget(tabs);
+    layout->setContentsMargins(0, 0, 0, 0);
 
-    /* The PC Card bridge: none, one of pcmcia.c's controllers, each
-       offered on a machine with its bus, or the machine's own. */
-    auto *ctlRow = new QHBoxLayout;
-    auto *ctlLabel = new QLabel(tr("PC Card bridge:"));
+    /* The PC Card bridge: none, the machine's own, or one of pcmcia.c's
+       controllers whose bus the machine has. */
+    auto *ctlTab    = new QWidget;
+    auto *ctlLayout = new QVBoxLayout(ctlTab);
+    auto *ctlRow    = new QHBoxLayout;
+    auto *ctlLabel  = new QLabel(tr("PC Card bridge:"));
     controller          = new QComboBox;
     controllerConfigure = new QPushButton(tr("Configure"));
     controller->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     controller->setToolTip(tr("Intel 82365SL-compatible PC Card controllers, "
                               "as found in laptops and on PC Card adapter cards."));
-    controller->addItem(tr("None"), -1);
-    for (int c = 0; c < pcmcia_controller_count(); c++) {
-        if (pcmcia_controller_is_internal(c))
-            continue; /* listed by updateInternalItem(), only on a machine that has one */
-        controller->addItem(DeviceConfig::DeviceName(pcmcia_controller_get_device(c),
-                                                     pcmcia_controller_get_internal_name(c), 1),
-                            c);
-    }
     updateInternalItem(::machine);
-    controller->setCurrentIndex(controller->findData(pcmcia_enabled ? pcmcia_controller_type : -1));
+    controller->setCurrentIndex(qMax(0, controller->findData(pcmcia_controller_type)));
     ctlRow->addWidget(ctlLabel);
     ctlRow->addWidget(controller);
     ctlRow->addWidget(controllerConfigure);
-    layout->addLayout(ctlRow);
+    ctlLayout->addLayout(ctlRow);
+    ctlLayout->addStretch();
+    tabs->addTab(ctlTab, QIcon(":/settings/qt/icons/pcmcia_controller.ico"), tr("Controller"));
 
     connect(controller, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
         controllerCfgChanged = 0;
@@ -94,31 +82,19 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
             controllerCfgChanged |= DeviceConfig::ConfigureDevice(controllerDevice());
     });
 
-    /* One label width for both sockets, so their boxes line up whichever
-       rows each shows. */
-    const QStringList labels = { tr("Card:"), tr("Network:"), tr("Interface:") };
-    int               labelWidth = 0;
-    for (const auto &l : labels)
-        labelWidth = qMax(labelWidth, QLabel(l).sizeHint().width());
-    auto label = [labelWidth](const QString &text) {
-        auto *l = new QLabel(text);
-        l->setFixedWidth(labelWidth);
-        return l;
-    };
-
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
         Socket &k = sock[s];
 
-        k.group     = new QGroupBox(tr("Socket %1").arg(QChar('A' + s)));
-        auto *form  = new QFormLayout(k.group);
-        util::setupFormLayout(form);
+        k.tab       = new QWidget(tabs);
+        auto *tab   = new QVBoxLayout(k.tab);
         auto *row   = new QHBoxLayout;
         k.card      = new QComboBox;
         k.configure = new QPushButton(tr("Configure"));
         k.card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        row->addWidget(new QLabel(tr("Card:")));
         row->addWidget(k.card);
         row->addWidget(k.configure);
-        form->addRow(label(labels[0]), row);
+        tab->addLayout(row);
 
         for (const auto &card : Models::Devices(pcmcia_card_get_device, pcmcia_card_get_internal_name, nullptr, 0)) {
             /* A CompactFlash card is inserted with its image from the status bar. */
@@ -131,52 +107,24 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
         }
         k.card->setCurrentIndex(k.card->findData(pcmcia_card_type[s]));
 
-        k.netLabel = label(labels[1]);
-        k.netType  = new QComboBox;
-        k.netType->addItem(tr("Null Driver"), NET_TYPE_NONE);
-        k.netType->addItem("SLiRP", NET_TYPE_SLIRP);
-        if (network_ndev > 1)
-            k.netType->addItem("PCap", NET_TYPE_PCAP);
-        int ti = k.netType->findData(pcmcia_net_type[s]);
-        k.netType->setCurrentIndex((ti >= 0) ? ti : k.netType->findData(NET_TYPE_SLIRP));
-        form->addRow(k.netLabel, k.netType);
-
-        k.hostLabel = label(labels[2]);
-        k.host      = new QComboBox;
-        for (int c = 0; c < network_ndev; c++) {
-            k.host->addItem(tr(network_devs[c].description), c);
-            if (!strcmp(network_devs[c].device, pcmcia_net_host[s]))
-                k.host->setCurrentIndex(k.host->count() - 1);
-        }
-        form->addRow(k.hostLabel, k.host);
-        k.slirpFwd = new QPushButton(tr("Port Forwarding…"));
-        form->addRow(QString(), k.slirpFwd);
-
-        layout->addWidget(k.group);
-        /* Sockets C and D only on a machine with a second controller (a
-           docking station's): shown after the hard reset that makes it.
-           Hidden, a socket keeps its setting. */
-        k.group->setVisible(s < pcmcia_socket_count());
+        /* A network card links as an adapter of the Network settings does:
+           the NET_CARD_MAX + socket entry of net_cards_conf. */
+        k.net = new NetLinkOptions(NET_CARD_MAX + s, k.tab);
+        tab->addWidget(k.net);
+        tab->addStretch();
+        if (s < pcmcia_socket_count())
+            tabs->addTab(k.tab, QIcon(":/settings/qt/icons/pcmcia_socket.ico"), tr("Socket %1").arg(QChar('A' + s)));
+        else
+            k.tab->hide();
 
         connect(k.card, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, s](int) {
             sock[s].cfgChanged = 0;
             updateSocket(s);
         });
-        connect(k.netType, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, s](int) { updateSocket(s); });
         connect(k.configure, &QPushButton::clicked, this, [this, s]() {
             sock[s].cfgChanged |= DeviceConfig::ConfigureDevice(pcmcia_card_get_device(sock[s].card->currentData().toInt()), s + 1);
         });
-        connect(k.slirpFwd, &QPushButton::clicked, this, [this, s]() {
-            /* The PC Card sockets follow the four adapters of the
-               Network settings in the forwarding rule numbering. */
-            SlirpForwardingDialog dlg(NET_CARD_MAX + s, this);
-            if (dlg.exec() == QDialog::Accepted) {
-                fwdNew[s]     = dlg.rules();
-                fwdChanged[s] = dlg.changed();
-            }
-        });
     }
-    layout->addStretch();
 
     onCurrentMachineChanged(::machine);
 }
@@ -191,50 +139,37 @@ SettingsPcmcia::onCurrentMachineChanged(int machineId)
 
     this->machineId = machineId;
     if (changedMachine && (machine_get_pcmcia_device(machineId) != nullptr)) {
-        /* The "Internal device" item is only listed for a machine that has
-           one, so it has to be there before it can be chosen. */
         updateInternalItem(machineId);
-        for (int i = 0; i < controller->count(); i++) {
-            const int c = controller->itemData(i).toInt();
-            if ((c >= 0) && pcmcia_controller_is_internal(c)) {
-                controller->setCurrentIndex(i);
-                break;
-            }
-        }
+        controller->setCurrentIndex(qMax(0, controller->findData(PCMCIA_CONTROLLER_INTERNAL)));
     }
     updateState();
 }
 
-/* "Internal device (the controller's own name)" right after None, as for
-   internal video, and only on a machine with its own controller. */
+/* The list of controllers for machine m, as the other device lists are: none
+   and "Internal device (the controller's own name)" first, the latter only on
+   a machine with its own controller, then the ones whose bus m has. */
 void
 SettingsPcmcia::updateInternalItem(int m)
 {
-    int internal = -1;
-    for (int c = 0; c < pcmcia_controller_count(); c++)
-        if (pcmcia_controller_is_internal(c))
-            internal = c;
-
     const QSignalBlocker block(controller);
-    const int            row = controller->findData(internal);
-    const auto          *dev = (m >= 0) ? machine_get_pcmcia_device(m) : nullptr;
+    const int            current = controller->count() ? controller->currentData().toInt() : -1;
+    const auto          *internal = (m >= 0) ? machine_get_pcmcia_device(m) : nullptr;
 
-    if (dev == nullptr) {
-        if (row >= 0) {
-            const bool wasCurrent = (controller->currentIndex() == row);
-            controller->removeItem(row);
-            if (wasCurrent)
-                controller->setCurrentIndex(controller->findData(-1));
-        }
-        return;
+    controller->clear();
+    for (const auto &card : Models::Devices(pcmcia_controller_get_device, pcmcia_controller_get_internal_name,
+                                            pcmcia_controller_available, 1)) {
+        if (!card.available)
+            continue;
+        if (card.id == PCMCIA_CONTROLLER_INTERNAL) {
+            if (internal == nullptr)
+                continue;
+            controller->addItem(tr("Internal device") +
+                                    QStringLiteral(" (%1)").arg(DeviceConfig::DeviceName(internal, internal->internal_name, 0)),
+                                card.id);
+        } else if ((card.id == PCMCIA_CONTROLLER_NONE) || device_is_valid(card.dev, m))
+            controller->addItem(card.name, card.id);
     }
-
-    const QString name = tr("Internal device") +
-                         QStringLiteral(" (%1)").arg(DeviceConfig::DeviceName(dev, dev->internal_name, 0));
-    if (row >= 0)
-        controller->setItemText(row, name);
-    else
-        controller->insertItem(1, name, internal);
+    controller->setCurrentIndex(qMax(0, controller->findData(current)));
 }
 
 /* The device the chosen controller is: for the internal one, the machine's. */
@@ -243,9 +178,9 @@ SettingsPcmcia::controllerDevice() const
 {
     const int c = controller->currentData().toInt();
 
-    if (c < 0)
+    if (c == PCMCIA_CONTROLLER_NONE)
         return nullptr;
-    if (pcmcia_controller_is_internal(c))
+    if (c == PCMCIA_CONTROLLER_INTERNAL)
         return machine_get_pcmcia_device(machineId);
     return pcmcia_controller_get_device(c);
 }
@@ -253,31 +188,17 @@ SettingsPcmcia::controllerDevice() const
 bool
 SettingsPcmcia::controllerOn() const
 {
-    const int c = controller->currentData().toInt();
-
-    return (c >= 0) && controllerAvailable(machineId, c);
+    return controller->currentData().toInt() != PCMCIA_CONTROLLER_NONE;
 }
 
 void
 SettingsPcmcia::updateState()
 {
-    /* Offer only the bridges whose bus the machine has; none if the
-       chosen one is not. */
     updateInternalItem(machineId);
-    auto *model = qobject_cast<QStandardItemModel *>(controller->model());
-    for (int i = 0; i < controller->count(); i++) {
-        const int  c  = controller->itemData(i).toInt();
-        const bool ok = (c < 0) || controllerAvailable(machineId, c);
-        if (auto *item = model ? model->item(i) : nullptr)
-            item->setEnabled(ok);
-    }
-    if ((controller->currentData().toInt() >= 0) && !controllerOn())
-        controller->setCurrentIndex(controller->findData(-1));
-
     controllerConfigure->setEnabled(controllerOn() && (controllerDevice() != nullptr) && device_has_config(controllerDevice()));
 
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
-        sock[s].group->setEnabled(controllerOn());
+        sock[s].tab->setEnabled(controllerOn());
         updateSocket(s);
     }
 }
@@ -285,18 +206,11 @@ SettingsPcmcia::updateState()
 void
 SettingsPcmcia::updateSocket(int s)
 {
-    Socket    &k   = sock[s];
-    const int  c   = k.card->currentData().toInt();
-    const bool net = pcmcia_card_is_network(c);
-    const bool cap = net && (k.netType->currentData().toInt() == NET_TYPE_PCAP);
-    const bool slirp = net && (k.netType->currentData().toInt() == NET_TYPE_SLIRP);
+    Socket    &k = sock[s];
+    const int  c = k.card->currentData().toInt();
 
     k.configure->setEnabled(pcmcia_card_has_config(c));
-    k.netLabel->setVisible(net);
-    k.netType->setVisible(net);
-    k.hostLabel->setVisible(cap);
-    k.host->setVisible(cap);
-    k.slirpFwd->setVisible(slirp);
+    k.net->setVisible(pcmcia_card_is_network(c));
     updateUsbBus();
 }
 
@@ -326,12 +240,6 @@ SettingsPcmcia::~SettingsPcmcia()
     pcmcia_usb_card_pending = -1;
 }
 
-int
-SettingsPcmcia::hostIndex(int s) const
-{
-    return sock[s].host->currentData().isValid() ? sock[s].host->currentData().toInt() : -1;
-}
-
 /* The card in socket s is the same one but its settings (its own, or a
    network card's link) are not. */
 bool
@@ -340,13 +248,8 @@ SettingsPcmcia::cardSettingsChanged(int s) const
     const int c       = sock[s].card->currentData().toInt();
     bool      changed = sock[s].cfgChanged;
 
-    if (pcmcia_card_is_network(c)) {
-        const int t = sock[s].netType->currentData().toInt();
-        changed |= (t != pcmcia_net_type[s]);
-        changed |= fwdChanged[s];
-        if ((t == NET_TYPE_PCAP) && (hostIndex(s) >= 0))
-            changed |= strcmp(network_devs[hostIndex(s)].device, pcmcia_net_host[s]) != 0;
-    }
+    if (pcmcia_card_is_network(c))
+        changed |= sock[s].net->changed();
     return changed;
 }
 
@@ -360,7 +263,8 @@ SettingsPcmcia::changed()
 {
     const bool on = controllerOn();
 
-    if ((on != !!pcmcia_enabled) || (on && (controller->currentData().toInt() != pcmcia_controller_type)) ||
+    if ((on != (pcmcia_controller_type != PCMCIA_CONTROLLER_NONE)) ||
+        (on && (controller->currentData().toInt() != pcmcia_controller_type)) ||
         (on && controllerCfgChanged))
         return SETTINGS_CHANGED | SETTINGS_REQUIRE_HARD_RESET;
     if (!on)
@@ -395,23 +299,12 @@ SettingsPcmcia::save(int soft)
         again[s] = (type[s] == pcmcia_card_type[s]) && (type[s] > 0) && cardSettingsChanged(s);
     }
 
-    /* Write the port forwarding rules the dialog accepted, before the
-       requests below (re-)attach a card whose SLiRP reads them. */
-    for (int s = 0; s < PCMCIA_SOCKETS; s++) {
-        if (fwdChanged[s])
-            SlirpForwardingDialog::writeRules(NET_CARD_MAX + s, fwdNew[s]);
-        fwdChanged[s] = false;
-    }
-
-    pcmcia_enabled = controllerOn();
-    if (pcmcia_enabled)
-        pcmcia_controller_type = controller->currentData().toInt();
+    pcmcia_controller_type = controller->currentData().toInt();
     controllerCfgChanged = 0;
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
-        pcmcia_net_type[s]  = sock[s].netType->currentData().toInt();
-        if ((pcmcia_net_type[s] == NET_TYPE_PCAP) && (hostIndex(s) >= 0))
-            snprintf(pcmcia_net_host[s], sizeof(pcmcia_net_host[s]), "%s", network_devs[hostIndex(s)].device);
-        /* The incoming card reads these link settings when it goes in. */
+        /* The incoming card reads these link settings when it goes in, and
+           SLiRP the port forwarding rules written with them. */
+        sock[s].net->save();
         if (!soft)
             pcmcia_card_type[s] = type[s];
         else if (type[s] != pcmcia_card_type[s])

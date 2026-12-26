@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-21 17:25+0000\n"
+"PO-Revision-Date: 2026-12-25 18:48+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -879,8 +879,20 @@ msgstr "DMA ECP вбудованого LPT:"
 msgid "Floppy disk controller:"
 msgstr "Контролер гнучких дисків:"
 
+msgid "Floppy disk controller"
+msgstr "Контролер гнучких дисків"
+
 msgid "CD-ROM controller:"
 msgstr "Контролер CD-ROM:"
+
+msgid "CD-ROM interface"
+msgstr "Інтерфейс CD-ROM"
+
+msgid "CD-ROM interface address"
+msgstr "Адреса інтерфейсу CD-ROM"
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr "Увімкнути інтерфейс CD-ROM від Creative (MKE)"
 
 msgid "Mitsumi interface"
 msgstr "Інтерфейс Mitsumi"
@@ -989,6 +1001,15 @@ msgstr "На платі"
 msgid "Onboard %1"
 msgstr "Вбудований %1"
 
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr "Вбудований S3 86C928 (1 МБ, An/U8W)"
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr "MPEG-плата WSN-V (MELCO MBO-D, S3 Scenic/MX2)"
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr "Звукова плата FM WSN-V (MELCO SRO-F, YMF288)"
+
 msgid "Onboard controller"
 msgstr "Вбудований контролер"
 
@@ -1023,6 +1044,21 @@ msgstr "Головки:"
 
 msgid "Cylinders:"
 msgstr "Циліндри:"
+
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
 
 msgid "Size (MB):"
 msgstr "Розмір (МБ):"
@@ -1093,11 +1129,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Магнітооптичні дисководи"
 
+msgid "MO:"
+msgstr "Дисководи MO:"
+
 msgid "MD DATA drives"
 msgstr "Дисководи MD DATA"
 
-msgid "MO:"
-msgstr "Дисководи MO:"
+msgid "MD DATA:"
+msgstr "Дисководи MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Дисководи знімних дисків"
@@ -1309,6 +1348,18 @@ msgstr "Послідовні порти"
 msgid "Serial ports:"
 msgstr "Послідовні порти:"
 
+msgid "Adapters"
+msgstr "Адаптери"
+
+msgid "Primary (COM1, COM2)"
+msgstr "Первинний (COM1, COM2)"
+
+msgid "Secondary (COM3, COM4)"
+msgstr "Вторинний (COM3, COM4)"
+
+msgid "Both"
+msgstr "Обидва"
+
 msgid "COM1:"
 msgstr "COM1:"
 
@@ -1390,14 +1441,16 @@ msgstr "&Вийняти картку CompactFlash"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Не вдалося використати %1 як образ картки CompactFlash."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr "Міст PC Card:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Контролери PC Card, сумісні з Intel 82365SL; такі контролери зустрічаються в "
+"ноутбуках, а також на адаптерних платах PC Card."
 
 msgid "Network:"
 msgstr "Мережа:"
@@ -1563,6 +1616,9 @@ msgstr "Немає"
 
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 МБ (CHS: %2, %3, %4)"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 МБ, CHS: %2, %3, %4)"
 
 msgid "Floppy %1 (%2): %3"
 msgstr "Дисковод %1 (%2): %3"
@@ -2709,6 +2765,9 @@ msgstr ""
 msgid "Device"
 msgstr "Пристрій"
 
+msgid "Triggers (combined)"
+msgstr "Тригери (комбіновані)"
+
 msgid "%1 (X axis)"
 msgstr "%1 (вісь X)"
 
@@ -3565,6 +3624,9 @@ msgstr "Використовувати налаштування EEPROM"
 msgid "RTC IRQ"
 msgstr "IRQ RTC"
 
+msgid "GLaTICK BIOS extension"
+msgstr "Розширення BIOS GLaTICK"
+
 msgid "RTC Port Address"
 msgstr "Адреса порту RTC"
 
@@ -3768,6 +3830,15 @@ msgstr "260H (звичайна)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "Заповнити основну пам'ять, починаючи з (в КБ, 0 = не заповнювати)"
+
+msgid "Fill base memory from (KB)"
+msgstr "Заповнити основну пам'ять, починаючи з (в КБ)"
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr "Початок основної області пам'яті в КБ (640 = без)"
+
+msgid "Conventional fill"
+msgstr "Заповнення основної пам'яті"
 
 msgid "Extended memory start (KB)"
 msgstr "Початок розширеної пам'яті (в КБ)"
@@ -4759,7 +4830,7 @@ msgstr "Правий канал"
 msgid "Allow Flash BIOS Updates"
 msgstr "Увімкнути оновлення BIOS"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Паралельний порт"
 
 msgid "Paper Size"
@@ -5560,6 +5631,12 @@ msgstr "Японія"
 msgid "Handshake Modem Standard"
 msgstr "Стандарт модемного квитування"
 
+msgid "Modem Standard"
+msgstr "Стандарт модему"
+
+msgid "V.8bis negotiation"
+msgstr "Узгодження V.8bis"
+
 msgid "Automatic (from DTE speed)"
 msgstr "Автоматично (від швидкості DTE)"
 
@@ -5653,8 +5730,11 @@ msgstr "Таймаут відправлення TCP"
 msgid "Card:"
 msgstr "Карта:"
 
-msgid "Hub:"
-msgstr "Хаб:"
+msgid "Hub 1:"
+msgstr "Хаб 1:"
+
+msgid "Hub 2:"
+msgstr "Хаб 2:"
 
 msgid "Mass storage:"
 msgstr "Накопичувач:"
@@ -5680,6 +5760,9 @@ msgstr "Чотирьохпортовий хаб USB 1.1"
 
 msgid "USB Mass Storage"
 msgstr "USB-накопичувач"
+
+msgid "USB Hub"
+msgstr "USB-хаб"
 
 msgid "Mount folder as a temporary floppy"
 msgstr "Підключити теку як тимчасовий гнучкий диск"
@@ -6716,6 +6799,9 @@ msgstr "Вимкнено (ЦП-рендерер)"
 msgid "Video capture"
 msgstr "Відеозахоплення"
 
+msgid "Video capture:"
+msgstr "Відеозахоплення:"
+
 msgid "Direct V-Port input"
 msgstr "Прямий вхід V-Port"
 
@@ -7076,9 +7162,6 @@ msgstr "Дисків немає"
 
 msgid "No free channels"
 msgstr "Немає вільних каналів"
-
-msgid "Parallel port"
-msgstr "Паралельний порт"
 
 msgid "Mitsumi interface (hosted)"
 msgstr "Інтерфейс Mitsumi (хостований)"

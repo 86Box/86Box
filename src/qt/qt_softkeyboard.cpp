@@ -106,7 +106,7 @@ styleLedLabel(QLabel *lbl, bool lit)
 {
     if (lit) {
         lbl->setStyleSheet(QStringLiteral(
-            "QLabel { background-color: #2ea043; color: #ffffff; font-weight: bold; padding: 2px 6px; border-radius: 3px; }"));
+            "QLabel { background-color: #2ea043; color: #ffffff; padding: 2px 6px; border-radius: 3px; }"));
     } else {
         lbl->setStyleSheet(QStringLiteral(
             "QLabel { color: palette(mid); padding: 2px 6px; border-radius: 3px; }"));

@@ -55,6 +55,8 @@
         <file>qt/icons/network.ico</file>
         <file>qt/icons/other_peripherals.ico</file>
         <file>qt/icons/pcmcia.ico</file>
+        <file>qt/icons/pcmcia_controller.ico</file>
+        <file>qt/icons/pcmcia_socket.ico</file>
         <file>qt/icons/other_removable_devices.ico</file>
         <file>qt/icons/parallel_ports.ico</file>
         <file>qt/icons/overlay_folder.ico</file>

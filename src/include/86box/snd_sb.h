@@ -181,6 +181,8 @@ typedef struct ess_mixer_t {
     uint8_t ess_id_str_pos;
 } ess_mixer_t;
 
+#define SB_MIDI_REC_FRAMES 8192 /* power of 2 */
+
 typedef struct sb_t {
     uint8_t  cms_enabled;
     uint8_t  opl_enabled;
@@ -198,6 +200,13 @@ typedef struct sb_t {
     mpu_t  *mpu;
     emu8k_t emu8k;
     void   *gameport;
+
+    /* The FM output, queued for recording through the CT1745's MIDI inputs. */
+    int32_t  midi_rec_buffer[SB_MIDI_REC_FRAMES * 2];
+    uint32_t midi_rec_write;
+    uint32_t midi_rec_read;
+    int      midi_rec_phase;
+    int      midi_rec_ready;
 
     int pnp;
     int has_ide;

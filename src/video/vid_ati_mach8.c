@@ -3617,7 +3617,7 @@ mach8_recalctimings(svga_t *svga)
 
         if (mach->regs[0xb0] & 0x20) {
             if ((mach->regs[0xb6] & 0x18) >= 0x10)
-                svga->packed_4bpp = 1;
+                svga->packed_4bpp = 2;
             else
                 svga->packed_4bpp = 0;
         } else
@@ -3884,7 +3884,7 @@ mach32_recalctimings(svga_t *svga)
 
         if (mach->regs[0xb0] & 0x20) {
             if ((mach->regs[0xb6] & 0x18) >= 0x10)
-                svga->packed_4bpp = 1;
+                svga->packed_4bpp = 2;
             else
                 svga->packed_4bpp = 0;
         } else
@@ -8349,6 +8349,9 @@ mach8_init(const device_t *info)
     dev->card_variant   = (dev->local == TYPE_MAX) ?
                           device_get_bios_local(info, device_get_config_bios("bios")) :
                           (uint32_t) (info->local & 0xff0000);
+    /* The type of the board comes from the BIOS chosen, TYPE_MAX is not one. */
+    if (dev->local == TYPE_MAX)
+        dev->local = dev->card_variant & 0xff;
 
     mach->ramdac_type = mach->pci_bus ? device_get_config_int("ramdac") : ATI_68875;
     if (mach->eisa_bus) {

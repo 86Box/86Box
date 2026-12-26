@@ -1954,7 +1954,7 @@ MediaMenu::nicUpdateMenu(int i)
     const int  socket = i - NET_CARD_MAX;
 
     QString netType;
-    switch (pccard ? pcmcia_net_type[socket] : net_cards_conf[i].net_type) {
+    switch (net_cards_conf[i].net_type) {
         default:
             netType = tr("Null Driver");
             break;
@@ -2003,6 +2003,17 @@ MediaMenu::usbToggle(int slot)
     config_save();
 }
 
+static QString
+usbSlotName(int slot, const device_t *dev)
+{
+    const char *own  = usb_slot_name(slot);
+    QString     name = (own != nullptr) ? MediaMenu::tr(own) : DeviceConfig::DeviceName(dev, dev->internal_name, 0);
+
+    if (usb_slot_is_hub(slot))
+        name = MediaMenu::tr("%1 %2").arg(name).arg(slot + 1);
+    return name;
+}
+
 void
 MediaMenu::usbUpdateMenu(int slot)
 {
@@ -2018,10 +2029,8 @@ MediaMenu::usbUpdateMenu(int slot)
     if (connectedAction != nullptr)
         connectedAction->setChecked(usb_slot_requested(slot));
 
-    /* The name the port titles use, so the hub is "USB Hub" everywhere. */
-    const char   *own  = usb_slot_name(slot);
-    const QString name = (own != nullptr) ? QString::fromUtf8(own) : DeviceConfig::DeviceName(dev, dev->internal_name, 0);
-    menu->setIcon(QIcon(QStringLiteral(":/settings/qt/icons/%1.ico").arg(usb_slot_internal_name(slot))));
+    const QString name = usbSlotName(slot, dev);
+    menu->setIcon(QIcon(QStringLiteral(":/settings/qt/icons/%1.ico").arg(usb_slot_is_hub(slot) ? "usb_hub_4port" : usb_slot_internal_name(slot))));
     menu->setTitle(name);
     menu->setToolTip(name);
 }
@@ -2038,7 +2047,7 @@ MediaMenu::usbPortTitle(const usb_port_info_t &p)
                 what = tr("%1 (write-protected)").arg(what);
             break;
         case USB_PORT_DEVICE:
-            what = QString::fromUtf8(p.name);
+            what = tr(p.name);
             break;
         case USB_PORT_OFF:
             what = tr("(not available)");
@@ -2112,9 +2121,10 @@ MediaMenu::usbPortUpdateMenu(int port)
     }
 
     if (p.state == USB_PORT_DEVICE) {
-        const int  slot = p.slot;
-        const bool hub  = (slot >= 0) && usb_slot_is_hub(slot);
-        QAction   *a    = menu->addAction(tr("&Unplug %1").arg(QString::fromUtf8(p.name)), [slot] {
+        const int     slot = p.slot;
+        const bool    hub  = (slot >= 0) && usb_slot_is_hub(slot);
+        const QString name = tr(p.name);
+        QAction      *a    = menu->addAction(tr("&Unplug %1").arg(name), [slot] {
             usb_slot_want(slot, 0);
             config_save();
         });
@@ -2122,7 +2132,7 @@ MediaMenu::usbPortUpdateMenu(int port)
 
         /* Every other working port is listed; one in use is grayed out with
            what is in it. The hub goes on root ports only. */
-        auto *move = menu->addMenu(tr("&Move %1 to").arg(QString::fromUtf8(p.name)));
+        auto *move = menu->addMenu(tr("&Move %1 to").arg(name));
         move->setEnabled(slot >= 0);
         for (int k = 0; (k < n) && (slot >= 0); k++) {
             const usb_port_info_t &q = ports[k];
@@ -2134,7 +2144,7 @@ MediaMenu::usbPortUpdateMenu(int port)
                 usb_slot_move(slot, to.toUtf8().constData());
                 config_save();
             });
-            t->setEnabled(q.state == USB_PORT_EMPTY);
+            t->setEnabled((q.state == USB_PORT_EMPTY) && (!hub || !usb_hub_port_reserved(slot, q.label)));
         }
         return;
     }
@@ -2166,12 +2176,11 @@ MediaMenu::usbPortUpdateMenu(int port)
                 if ((ports[k].state == USB_PORT_DEVICE) && (ports[k].slot == slot))
                     now = tr("now in port %1").arg(QString::fromUtf8(ports[k].label));
             }
-            const char   *own  = usb_slot_name(slot);
-            const QString name = (own != nullptr) ? QString::fromUtf8(own) : DeviceConfig::DeviceName(dev, dev->internal_name, 0);
-            menu->addAction(tr("Plug in %1 (%2)").arg(name, now), [slot, label] {
+            auto *action = menu->addAction(tr("Plug in %1 (%2)").arg(usbSlotName(slot, dev), now), [slot, label] {
                 usb_slot_move(slot, label.toUtf8().constData());
                 config_save();
             });
+            action->setEnabled(!usb_slot_is_hub(slot) || !usb_hub_port_reserved(slot, p.label));
             any = true;
         }
         if (any)

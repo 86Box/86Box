@@ -1535,10 +1535,9 @@ buslogic_reset(void *priv)
 
     x54x_io_remove(dev, dev->Base, 4);
 
-    if (bl->chip == CHIP_BUSLOGIC_PCI_958D_1995_12_30) {
-        x54x_mem_init(dev, 0xfffd0000);
+    /* The mapping was added at init: adding it again would cut the list of mappings after it. */
+    if (bl->chip == CHIP_BUSLOGIC_PCI_958D_1995_12_30)
         x54x_mem_disable(dev);
-    }
 
     timer_disable(&dev->timer);
     timer_disable(&dev->ResetCB);

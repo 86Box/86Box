@@ -3029,6 +3029,11 @@ acpi_wake_now(acpi_t *dev)
         device_reset_all(DEVICE_PCI | DEVICE_AGP);
         dev->regs       = regs;
         acpi_rtc_status = rtc_sts;
+
+        /* VIA's INSMI is not in the suspend well (VT82C686B p. 118-119). The
+           BIOS may set SLP_EN from its SMI handler, and with SMIIG set, INSMI
+           would then block the SMIs it needs to resume. */
+        dev->regs.smi_active = 0;
     }
 
     if (sus_typ & SUS_RESET_CPU)

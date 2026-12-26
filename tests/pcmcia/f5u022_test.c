@@ -46,7 +46,10 @@ static int checks, failures;
 
 void pclog_ex(UNUSED(const char *f), UNUSED(va_list a)) { }
 void pclog(UNUSED(const char *f), ...) { }
+void warning(UNUSED(const char *f), ...) { }
 void fatal(UNUSED(const char *f), ...) { abort(); }
+
+int usb_hub_type[USB_HUB_MAX];
 
 static int msgboxes;
 int  ui_msgbox_header(UNUSED(int flags), UNUSED(void *header), UNUSED(void *message)) { msgboxes++; return 0; }
@@ -121,6 +124,8 @@ void  device_context_inst(UNUSED(const device_t *d), int inst) { context_inst = 
 void  device_context_restore(void) { context_inst = 0; }
 int   device_get_instance(void) { return context_inst; }
 void *device_add_inst(const device_t *d, UNUSED(int inst)) { return d->init(d); }
+void *device_add(const device_t *d) { return device_add_inst(d, 0); }
+int   device_is_valid(UNUSED(const device_t *d), UNUSED(int mch)) { return 1; }
 const char *device_get_internal_name(const device_t *d) { return d->internal_name; }
 const device_t device_none = { .name = "None", .internal_name = "none" };
 const device_t usb_via_vt83c572_device = { .name = "VT83C572", .internal_name = "via_vt83c572" };

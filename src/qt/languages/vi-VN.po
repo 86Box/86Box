@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-24 07:11+0000\n"
+"PO-Revision-Date: 2026-12-26 04:50+0000\n"
 "Last-Translator: nguyen <barnacl437@disroot.org>\n"
 "Language-Team: Vietnamese <https://weblate.86box.net/projects/86box/86box/"
 "vi/>\n"
@@ -870,8 +870,20 @@ msgstr "LPT ECP DMA nội bộ:"
 msgid "Floppy disk controller:"
 msgstr "Bộ điều khiển ổ mềm:"
 
+msgid "Floppy disk controller"
+msgstr "Bộ điều khiển ổ mềm"
+
 msgid "CD-ROM controller:"
 msgstr "Bộ điều khiển CD-ROM:"
+
+msgid "CD-ROM interface"
+msgstr "Giao diện CD-ROM"
+
+msgid "CD-ROM interface address"
+msgstr "Địa chỉ giao diện CD-ROM"
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr "Sử dụng giao diện Creative CD-ROM (MKE)"
 
 msgid "Mitsumi interface"
 msgstr "Giao diện Mitsumi"
@@ -975,34 +987,45 @@ msgid "(none)"
 msgstr "(không có gì)"
 
 msgid "Onboard"
-msgstr ""
+msgstr "Tích hợp"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "Tích hợp %1"
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr "S3 86C928 tích hợp (1 MB, An/U8W)"
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr "Bo mạch WSN-V MPEG (MELCO MBO-D, S3 Scenic/MX2)"
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr "Bo âm thanh WSN-V FM (MELCO SRO-F, YMF288)"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Bộ điều khiển tích hợp"
 
 msgid "No controller"
-msgstr ""
+msgstr "Không có bộ điều khiển"
 
 msgid "Size"
 msgstr "Kích thước"
 
 msgid "%1: no free channels"
-msgstr ""
+msgstr "%1: không còn kênh trống"
 
 msgid "%1: channels %2 in use"
-msgstr ""
+msgstr "%1: kênh %2 đang được dùng"
 
 msgid "IDE Conflict"
-msgstr ""
+msgstr "Xung đột IDE"
 
 msgid "These IDE controllers need channels that another device already has, and will not work:"
 msgstr ""
+"Các bộ điều khiển IDE sau cần các kênh mà một thiết bị khác đã sử dụng, và "
+"sẽ không hoạt động:"
 
 msgid "Do you want to save the configuration anyway?"
-msgstr ""
+msgstr "Bạn có vẫn muốn lưu thiết lập không?"
 
 msgid "Sectors:"
 msgstr "Sector:"
@@ -1012,6 +1035,21 @@ msgstr "Đầu ghi:"
 
 msgid "Cylinders:"
 msgstr "Trụ:"
+
+msgid "Sector size:"
+msgstr "Cỡ sector:"
+
+msgid "Sector size in bytes"
+msgstr "Cỡ sector bằng byte"
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr "Ảnh đĩa sector 256 byte chỉ được cung cấp trên các máy PC-98"
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr "PC-9801-27 dùng sector 256 byte cho các ổ cứng SASI"
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr "Việc tạo ảnh đĩa trên giao diện này sử dụng sector 512 byte"
 
 msgid "Size (MB):"
 msgstr "Kích thước (MB):"
@@ -1023,10 +1061,10 @@ msgid "Image Format:"
 msgstr "Định dạng ảnh đĩa:"
 
 msgid "Allocation:"
-msgstr ""
+msgstr "Cấp phát:"
 
 msgid "Cluster size:"
-msgstr ""
+msgstr "Kích thước cụm:"
 
 msgid "Block Size:"
 msgstr "Kích thước bloc:"
@@ -1082,11 +1120,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Ổ đĩa MO"
 
-msgid "MD DATA drives"
-msgstr ""
-
 msgid "MO:"
 msgstr "MO:"
+
+msgid "MD DATA drives"
+msgstr "Ổ MD DATA"
+
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Ổ đĩa tháo rời được"
@@ -1126,24 +1167,26 @@ msgstr "Bảng mạch ROM ISA chung"
 
 msgid "No devices found. Make sure VT-d or IOMMU is enabled on your system."
 msgstr ""
+"Không tìm thấy thiết bị. Chắc chắn rằng VT-d hoặc IOMMU được bật trên hệ "
+"thống của bạn."
 
 msgid "Custom ROM:"
-msgstr ""
+msgstr "ROM tự chọn:"
 
 msgid "Group"
-msgstr ""
+msgstr "Nhóm"
 
 msgid "Location"
-msgstr ""
+msgstr "Vị trí"
 
 msgid "Name"
-msgstr ""
+msgstr "Tên"
 
 msgid "ROM images"
-msgstr ""
+msgstr "Ảnh ROM"
 
 msgid "Unknown device"
-msgstr ""
+msgstr "Thiết bị không rõ"
 
 msgid "Generic Dual ISA ROM Board"
 msgstr "Bảng mạch đôi ROM ISA chung"
@@ -1197,7 +1240,7 @@ msgid "(empty)"
 msgstr "(trống trơn)"
 
 msgid "(not available)"
-msgstr ""
+msgstr "(không có sẵn)"
 
 msgid "All files"
 msgstr "Tất cả file"
@@ -1245,25 +1288,31 @@ msgid "Sound"
 msgstr "Âm thanh"
 
 msgid "%1 (not detected)"
-msgstr ""
+msgstr "%1 (không phát hiện)"
 
 msgid "Network"
 msgstr "Nối mạng"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
-msgstr ""
+msgstr "Nhận IPv4 và ARP dưới dạng 802.3 LLC/SNAP"
 
 msgid "Subnet:"
-msgstr ""
+msgstr "Mạng con:"
 
 msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
 msgstr ""
+"Tự chọn mạng con /24 cho bộ thích ứng SLiRP này, chỉ cần chỉ rõ ba octet đầu "
+"tiên. Để trống sẽ sử dụng giá trị mặc định."
 
 msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
 msgstr ""
+"Tiền tố loopback (127.0.0.0/8), lớp D/E (224.0.0.0/3), và mạng cục bộ "
+"(0.0.0.0/24) không được phép dùng."
 
 msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
 msgstr ""
+"Tiền tố này nằm ngoài vùng mạng riêng (10.0.0.0/8, 172.16.0.0/12, "
+"192.168.0.0/16).  Kết nối Internet có thể ảnh hưởng."
 
 msgid "Ports (COM & LPT)"
 msgstr "Cổng (COM và LPT)"
@@ -1279,6 +1328,18 @@ msgstr "Cổng serial"
 
 msgid "Serial ports:"
 msgstr "Cổng serial:"
+
+msgid "Adapters"
+msgstr "Bộ thích ứng"
+
+msgid "Primary (COM1, COM2)"
+msgstr "Chính (COM1, COM2)"
+
+msgid "Secondary (COM3, COM4)"
+msgstr "Thứ cấp (COM3, COM4)"
+
+msgid "Both"
+msgstr "Cả hai"
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1335,61 +1396,63 @@ msgid "Other peripherals"
 msgstr "Thiết bị ngoại vi khác"
 
 msgid "CompactFlash: %1 (write-protected)"
-msgstr ""
+msgstr "CompactFlash: %1 (chống ghi đè)"
 
 msgid "CompactFlash: %1"
-msgstr ""
+msgstr "CompactFlash: %1"
 
 msgid "Empty (take the card out)"
-msgstr ""
+msgstr "Trống (lấy thẻ ra)"
 
 msgid "CompactFlash"
-msgstr ""
+msgstr "CompactFlash"
 
 msgid "&New CompactFlash card…"
-msgstr ""
+msgstr "&Thẻ CompactFlash mới…"
 
 msgid "New CompactFlash card"
-msgstr ""
+msgstr "Thẻ CompactFlash mới"
 
 msgid "Insert CompactFlash card"
-msgstr ""
+msgstr "Cắm thẻ CompactFlash"
 
 msgid "&Remove CompactFlash card"
-msgstr ""
+msgstr "T&háo thẻ CompactFlash"
 
 msgid "Could not use %1 as a CompactFlash image."
-msgstr ""
+msgstr "Không thể sử dụng %1 dưới dạng ảnh CompactFlash."
 
-msgid "PCMCIA"
-msgstr ""
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
-msgstr ""
+msgstr "Cầu nối PC Card:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Bộ điều khiển PC Card tương thích Intel 82365SL, được tìm thấy trong các "
+"laptop và trên các card thích ứng PC Card."
 
 msgid "Network:"
-msgstr ""
+msgstr "Mạng:"
 
 msgid "Socket %1"
-msgstr ""
+msgstr "Khe cắm %1"
 
 msgid "Socket %1: %2"
-msgstr ""
+msgstr "Khe cắm %1: %2"
 
 msgid "PC Cards"
-msgstr ""
+msgstr "PC Card"
 
 msgid "PC Card &%1 (%2) %3"
-msgstr ""
+msgstr "PC Card &%1 (%2) %3"
 
 msgid "PC Card %1 (%2) %3"
-msgstr ""
+msgstr "PC Card %1 (%2) %3"
 
 msgid "Interrupt wiring"
-msgstr ""
+msgstr "Đấu nối đường ngắt"
 
 msgid "ISA IRQs (laptop)"
 msgstr ""
@@ -1532,6 +1595,9 @@ msgstr "Không có"
 
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS: %2, %3, %4)"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
 
 msgid "Floppy %1 (%2): %3"
 msgstr "Đĩa mềm %1 (%2): %3"
@@ -2623,6 +2689,9 @@ msgstr ""
 msgid "Device"
 msgstr "Thiết bị"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "%1 (trục x)"
 
@@ -3478,6 +3547,9 @@ msgstr "Dùng cài đặt EEPROM"
 msgid "RTC IRQ"
 msgstr "IRQ của RTC"
 
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
 msgid "RTC Port Address"
 msgstr "Địa chỉ cổng của RTC"
 
@@ -3680,6 +3752,15 @@ msgid "260H (default)"
 msgstr ""
 
 msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr ""
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
 msgstr ""
 
 msgid "Extended memory start (KB)"
@@ -4670,7 +4751,7 @@ msgstr "Kênh phải"
 msgid "Allow Flash BIOS Updates"
 msgstr "Cho phép flash cập nhật BIOS"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Cổng song song"
 
 msgid "Paper Size"
@@ -5385,6 +5466,12 @@ msgstr ""
 msgid "Handshake Modem Standard"
 msgstr ""
 
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
+
 msgid "Automatic (from DTE speed)"
 msgstr ""
 
@@ -5478,7 +5565,10 @@ msgstr ""
 msgid "Card:"
 msgstr ""
 
-msgid "Hub:"
+msgid "Hub 1:"
+msgstr ""
+
+msgid "Hub 2:"
 msgstr ""
 
 msgid "Mass storage:"
@@ -5500,6 +5590,9 @@ msgid "4-port USB 1.1 hub"
 msgstr ""
 
 msgid "USB Mass Storage"
+msgstr ""
+
+msgid "USB Hub"
 msgstr ""
 
 msgid "Mount folder as a temporary floppy"
@@ -6489,6 +6582,9 @@ msgstr ""
 msgid "Video capture"
 msgstr ""
 
+msgid "Video capture:"
+msgstr ""
+
 msgid "Direct V-Port input"
 msgstr ""
 
@@ -6847,9 +6943,6 @@ msgid "No drives"
 msgstr ""
 
 msgid "No free channels"
-msgstr ""
-
-msgid "Parallel port"
 msgstr ""
 
 msgid "Mitsumi interface (hosted)"

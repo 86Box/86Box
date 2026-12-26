@@ -45,7 +45,8 @@ enum {
     SCENIC_MX2_DIGITIZER_VPX       = 1,
     SCENIC_MX2_DIGITIZER_SAA7110   = 2,
     S3_VIDEO_INPUT_DISABLED        = 3,
-    SCENIC_MX2_DIGITIZER_VPX_TUNER = 4
+    SCENIC_MX2_DIGITIZER_VPX_TUNER     = 4,
+    S3_VIDEO_INPUT_SAA7110_TUNER       = 5
 };
 
 extern scenic_mx2_t *scenic_mx2_init(const scenic_mx2_host_t *host, int isa_irq, int digitizer);

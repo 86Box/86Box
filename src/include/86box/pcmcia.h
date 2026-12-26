@@ -119,21 +119,23 @@ extern void cardbus_card_irq(int socket, int level);
 extern void pcmcia_card_irq(int socket, int level);
 
 /* The PCMCIA settings (86box.cfg, [PCMCIA]). */
-extern int  pcmcia_enabled;                      /* the controller is fitted   */
-extern int  pcmcia_controller_type;              /* which one (pcmcia.c's list) */
+extern int  pcmcia_controller_type;              /* which one (pcmcia.c's list); 0: none */
 extern int  pcmcia_card_type[PCMCIA_SOCKETS];    /* the card in each socket    */
-extern int  pcmcia_net_type[PCMCIA_SOCKETS];     /* a network card's link      */
-extern char pcmcia_net_host[PCMCIA_SOCKETS][128]; /* and its host interface    */
+
+/* The first two entries of the controller list, as for the SCSI cards: none,
+   and the machine's own controller (machine_t.pcmcia_device). */
+enum {
+    PCMCIA_CONTROLLER_NONE = 0,
+    PCMCIA_CONTROLLER_INTERNAL
+};
 
 /* The controllers the PCMCIA settings can fit: the CL-PD6722 on ISA, the
-   CL-PD6729 on PCI. */
+   CL-PD6729 on PCI.  The bus of each is its device's flags. */
 extern int         pcmcia_controller_count(void);
+extern int         pcmcia_controller_available(int c);
 extern const char *pcmcia_controller_get_internal_name(int c);
 extern int         pcmcia_controller_get_from_internal_name(const char *s);
 extern int         pcmcia_controller_has_config(int c);
-extern int         pcmcia_controller_is_pci(int c);
-/* The "internal" entry: the machine's own controller (machine_t.pcmcia_device). */
-extern int         pcmcia_controller_is_internal(int c);
 
 extern void        pcmcia_reset(void);
 extern int         pcmcia_card_count(void);
