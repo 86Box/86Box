@@ -855,7 +855,10 @@ static void    rage128_endian_apply(rage128_t *dev);
    its GEN_INT_STATUS bit set and released once none has. PCI interrupts
    are level-sensitive, so this is re-evaluated after every change to
    either register. pci_set_irq and pci_clear_irq drive INTA through the
-   irq_state shadow, as vid_ati_mach64.c does.
+   irq_state shadow, as vid_ati_mach64.c does. CAP0_INT_ACTIVE and
+   CAP1_INT_ACTIVE have no GEN_INT_CNTL enable: the capture engine sets
+   them only for an interrupt CAP_INT_CNTL enables, so either one drives
+   INTA by itself (vid_ati_rage128_cap.c).
 
    A type-0 or type-1 packet can write any register, these two among
    them, so the register changes also arrive from the CCE thread. The emulator's PCI and PIC interrupt code takes
@@ -873,8 +876,9 @@ rage128_gen_int_update(rage128_t *dev)
         return;
     }
     atomic_store(&dev->gen_int_stale, 0);
-    if (atomic_load(&dev->gen_int_cntl) & atomic_load(&dev->gen_int_status)
-        & RAGE128_GIC_SUPPORTED)
+    uint32_t st = atomic_load(&dev->gen_int_status);
+    if ((atomic_load(&dev->gen_int_cntl) & st & RAGE128_GIC_SUPPORTED)
+        || (st & RAGE128_GIS_CAP_ACTIVE))
         pci_set_irq(dev->pci_slot, PCI_INTA, &dev->irq_state);
     else
         pci_clear_irq(dev->pci_slot, PCI_INTA, &dev->irq_state);
@@ -1172,7 +1176,11 @@ rage128_reg_read32(rage128_t *dev, uint32_t off)
             return dev->gen_reset_cntl;
         case RAGE128_GEN_STATUS:
             /* Read-only MPP bus status (RRG: GEN_STATUS, p. 3-201 /
-               PDF 219). The device has no MPP bus, so it reads idle, 0. */
+               PDF 219). MPP_GP_RDY reads 0, idle: the MPP port finishes
+               each bus cycle inside the register access that starts it
+               (vid_ati_rage128_mpp.c). The alternate register path and
+               the MPP interrupt are not modeled, so MPP_GP_ALT_RDY and
+               MPP_GP_INT_FLAG read 0 too. */
             return 0x00000000;
         case RAGE128_CONFIG_MEMSIZE:
             return dev->config_memsize;
@@ -1316,6 +1324,12 @@ rage128_reg_read32(rage128_t *dev, uint32_t off)
         /* Descriptor-list bus master (vid_ati_rage128_bm.c). */
         if (rage128_bm_reg_read(dev, off, &v))
             return v;
+        /* Video capture engine (vid_ati_rage128_cap.c). */
+        if (rage128_vcap_reg_read(dev, off, &v))
+            return v;
+        /* MPP general-purpose port (vid_ati_rage128_mpp.c). */
+        if (rage128_mpp_reg_read(dev, off, &v))
+            return v;
     }
 
     /* Read-only copy of PCI configuration space (RRG: Description of
@@ -1372,6 +1386,8 @@ enum {
     RAGE128_WBLK_MPEG,        /* MPEG-2 macroblock assist */
     RAGE128_WBLK_I2C,         /* hardware-assisted I2C master */
     RAGE128_WBLK_BM,          /* descriptor-list bus master */
+    RAGE128_WBLK_VCAP,        /* video capture engine */
+    RAGE128_WBLK_MPP,         /* MPP general-purpose port */
     RAGE128_WBLK_NONE         /* no block claims the offset */
 };
 
@@ -1397,6 +1413,10 @@ rage128_wblk_write(rage128_t *dev, int blk, uint32_t off, uint32_t val, uint32_t
             return rage128_i2c_reg_write(dev, off, val, mask);
         case RAGE128_WBLK_BM:
             return rage128_bm_reg_write(dev, off, val, mask);
+        case RAGE128_WBLK_VCAP:
+            return rage128_vcap_reg_write(dev, off, val, mask);
+        case RAGE128_WBLK_MPP:
+            return rage128_mpp_reg_write(dev, off, val, mask);
         default:
             return 0;
     }
@@ -1865,14 +1885,15 @@ rage128_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
        that does not claim the offset changes nothing. So the owner of an
        offset is found at its first write, by offering that write to the
        blocks in a fixed order (display, overlay, subpicture, 2D, PM4,
-       3D, MPEG, I2C, bus master; the first claim wins), and remembered,
-       and later writes go straight to it instead of past every block
-       before it. The 3D context registers, most of a game's command
-       stream, would otherwise reach their handler only after five
-       others. An offset no block claims, the read-only copy of
-       configuration space among them, is remembered as such and the
-       write is dropped. Either thread can find an owner first; both
-       store the same block, so the entries are relaxed atomics. */
+       3D, MPEG, I2C, bus master, video capture, MPP port; the first
+       claim wins), and remembered, and later writes go straight to it
+       instead of past every block before it. The 3D context registers,
+       most of a game's command stream, would otherwise reach their
+       handler only after five others. An offset no block claims, the
+       read-only copy of configuration space among them, is remembered as
+       such and the write is dropped. Either thread can find an owner
+       first; both store the same block, so the entries are relaxed
+       atomics. */
     {
         uint32_t idx = off >> 2;
         int      blk = atomic_load_explicit(&dev->reg_wr_blk[idx], memory_order_relaxed);
@@ -2240,10 +2261,19 @@ rage128_update_mappings(rage128_t *dev)
 static uint8_t rage128_pci_read_reg(int addr, const rage128_t *dev);
 
 static uint8_t
-rage128_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
+rage128_pci_read(int func, int addr, UNUSED(int len), void *priv)
 {
     const rage128_t *dev = (rage128_t *) priv;
-    uint8_t          val = rage128_pci_read_reg(addr, dev);
+    uint8_t          val;
+
+    /* The chip is a single-function device: HEADER reads with
+       DEVICE_TYPE [7] clear (RRG: HEADER, p. 3-6 / PDF 24). A
+       configuration read of functions 1-7 finds no function, so it ends
+       in a master abort and reads all ones. */
+    if (func)
+        return 0xff;
+
+    val = rage128_pci_read_reg(addr, dev);
 
     return val;
 }
@@ -2438,9 +2468,14 @@ rage128_pci_read_reg(int addr, const rage128_t *dev)
 }
 
 static void
-rage128_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void *priv)
+rage128_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
 {
     rage128_t *dev = (rage128_t *) priv;
+
+    /* Functions 1-7 do not exist on this single-function device, so a
+       write to them reaches no register. */
+    if (func)
+        return;
 
     switch (addr) {
         case PCI_REG_COMMAND:
@@ -2682,8 +2717,11 @@ rage128_reset(void *priv)
     /* CONFIG_MEMSIZE resets to the fitted VRAM size, not the guide's
        default of 0 (RRG: CONFIG_MEMSIZE, p. 3-12 / PDF 30). Drivers read
        it for the framebuffer size (xf86-video-r128 r128_driver.c
-       R128PreInitConfig), and the video BIOS POST is observed never to
-       write it, so it has to come up valid. */
+       R128PreInitConfig), and the AGP and XPERT 128 video BIOS POSTs
+       are observed never to write it, so it has to come up valid. The
+       All-In-Wonder 128 video BIOS writes it from its memory sizer during
+       POST, and the value it leaves is this same fitted size (RE:
+       Rage128gl_aiw128pci_zerostate.VBI @c000:9d96). */
     dev->config_memsize  = dev->vram_size & RAGE128_CONFIG_MEMSIZE_MASK;
     dev->test_debug_cntl = 0x00000000;
     dev->test_debug_mux  = 0x00000000;
@@ -2711,10 +2749,13 @@ rage128_reset(void *priv)
        at 7f1c). Which row passes depends on the memory fitted; against
        the modeled linear memory it is the first row, 0x0003012c, for
        32 MB and the first 16 MB row, 0x00020102, for 16 MB, both rows of
-       the miniport's 128-bit table. This ROM image, a copy taken after
-       power-on, is observed not to run the sizer (MEM_ADDR_CONFIG keeps
-       its reset value through POST), so the modeled reset value stands
-       in for what the sizer would leave. The open-source X driver also
+       the miniport's 128-bit table. The XPERT 128 image, a copy taken
+       after power-on, is observed not to run the sizer (MEM_ADDR_CONFIG
+       keeps its reset value through POST), so the modeled reset value
+       stands in for what the sizer would leave. The All-In-Wonder 128
+       image runs the same sizer, with the same list, during POST and
+       leaves the same two values (RE:
+       Rage128gl_aiw128pci_zerostate.VBI @c000:9d96, list at 9e90). The open-source X driver also
        treats this chip as 128-bit SDR SGRAM (xf86-video-r128 r128_driver.c
        R128PreInitConfig). The Windows 98 driver turns
        MEM_BUS_WIDTH and the memory type in MEM_CNTL into the memory
@@ -2767,8 +2808,21 @@ rage128_reset(void *priv)
     rage128_mpeg_reset(dev);
     rage128_i2c_reset(dev);
     rage128_bm_reset(dev);
+    rage128_vcap_reset(dev);
+    rage128_mpp_reset(dev);
 
     rage128_vga_decode_update(dev);
+}
+
+/* The BIOS image of a single-chip board, picked by its bus and its
+   board id (RAGE128_BOARD_STD or RAGE128_BOARD_AIW128 in the device_t
+   local field). */
+static const char *
+rage128_board_rom_path(const device_t *info)
+{
+    if (info->flags & DEVICE_AGP)
+        return RAGE128_ROM_PATH_AGP;
+    return (info->local == RAGE128_BOARD_AIW128) ? RAGE128_ROM_PATH_AIW : RAGE128_ROM_PATH_PCI;
 }
 
 /* Create one chip. With cfg NULL it is a single-chip board whose straps
@@ -2790,7 +2844,8 @@ rage128_chip_init(const device_t *info, const rage128_chip_cfg_t *cfg)
         dev->ref_freq_hz   = RAGE128_REF_FREQ_AGP_HZ;
     } else {
         dev->pci_device_id = RAGE128_PCI_DEVICE_RE;
-        dev->ref_freq_hz   = RAGE128_REF_FREQ_PCI_HZ;
+        dev->ref_freq_hz   = (info->local == RAGE128_BOARD_AIW128) ? RAGE128_REF_FREQ_AIW_HZ
+                                                                   : RAGE128_REF_FREQ_PCI_HZ;
     }
 
     /* A board installed as a secondary video card (86Box adds video
@@ -2851,9 +2906,20 @@ rage128_chip_init(const device_t *info, const rage128_chip_cfg_t *cfg)
     dev->ddc = ddc_init_ex(i2c_gpio_get_bus(dev->i2c),
                            ddc_edid_hires_crt, sizeof(ddc_edid_hires_crt));
 
-    /* The multimedia I2C master's own bus, empty on every board
-       (vid_ati_rage128_i2c.c). */
+    /* The multimedia I2C master's own bus, empty on every board but
+       the All-In-Wonder 128 (vid_ati_rage128_i2c.c). */
     rage128_i2c_init(dev);
+    /* The video capture engine; a board with a decoder attaches it to
+       the capture port after this (vid_ati_rage128_cap.c). */
+    rage128_vcap_init(dev);
+    /* The MPP general-purpose port; a board with a part on it attaches
+       the part after this (vid_ati_rage128_mpp.c). */
+    rage128_mpp_init(dev);
+    /* The All-In-Wonder 128 puts its decoder, tuner and audio decoder on
+       that I2C bus, its decoder on the capture port and its TV encoder on
+       the MPP port (vid_ati_rage128_aiw.c). */
+    if (!cfg && info->local == RAGE128_BOARD_AIW128)
+        rage128_aiw_init(dev);
 
     /* Rasterizer worker pool, size set by the render_threads option. The
        optional GPU backend draws the states it supports and hands the
@@ -2954,8 +3020,7 @@ rage128_chip_init(const device_t *info, const rage128_chip_cfg_t *cfg)
        and vid_ati_mach64.c. A chip with no flash of its own has no ROM
        BAR at all. */
     if (dev->has_bios_rom) {
-        rom_init(&dev->bios_rom,
-                 cfg ? cfg->rom_path : (dev->is_agp ? RAGE128_ROM_PATH_AGP : RAGE128_ROM_PATH_PCI),
+        rom_init(&dev->bios_rom, cfg ? cfg->rom_path : rage128_board_rom_path(info),
                  0xc0000, RAGE128_ROM_SIZE, RAGE128_ROM_SIZE - 1, 0, MEM_MAPPING_EXTERNAL);
         mem_mapping_disable(&dev->bios_rom.mapping);
     }
@@ -3014,6 +3079,9 @@ rage128_chip_close(rage128_t *dev)
                      rage128_vga_in, NULL, NULL,
                      rage128_vga_out, NULL, NULL, dev);
     ddc_close(dev->ddc);
+    rage128_aiw_close(dev); /* its parts off the capture port, the I2C bus and the MPP port first */
+    rage128_mpp_close(dev);
+    rage128_vcap_close(dev);
     rage128_i2c_close(dev);
     i2c_gpio_close(dev->i2c);
     svga_close(&dev->svga);
@@ -3036,6 +3104,12 @@ static int
 rage128_pci_available(void)
 {
     return rom_present(RAGE128_ROM_PATH_PCI);
+}
+
+static int
+rage128_aiw_available(void)
+{
+    return rom_present(RAGE128_ROM_PATH_AIW);
 }
 
 void
@@ -3142,7 +3216,7 @@ const device_t ati_rage128_pro_device = {
     .name          = "ATI Rage 128 Pro (Fury Pro)",
     .internal_name = "ati_rage128_pro",
     .flags         = DEVICE_AGP,
-    .local         = 0,
+    .local         = RAGE128_BOARD_STD,
     .init          = rage128_init,
     .close         = rage128_close,
     .reset         = rage128_reset,
@@ -3161,11 +3235,37 @@ const device_t ati_xpert128_pci_device = {
     .name          = "ATI Rage 128 GL PCI (Xpert 128)",
     .internal_name = "ati_xpert128_pci",
     .flags         = DEVICE_PCI,
-    .local         = 0,
+    .local         = RAGE128_BOARD_STD,
     .init          = rage128_init,
     .close         = rage128_close,
     .reset         = rage128_reset,
     .available     = rage128_pci_available,
+    .speed_changed = rage128_speed_changed,
+    .force_redraw  = rage128_force_redraw,
+    .config        = rage128_config
+};
+
+/* PCI board: ATI All-In-Wonder 128, a Rage 128 GL (device 0x5245) with
+   video BIOS part number 113-53008-100, which straps subsystem
+   1002:0068 (see RAGE128_PCI_VENDOR in vid_ati_rage128_regs.h). The
+   board adds a TV tuner, a video decoder and a TV audio processor on the
+   chip's I2C bus, and the BIOS image carries a multimedia table naming
+   them: the ROM word at 0x48 points to the BIOS header, and the word at
+   header + 0x38 points two bytes past the start of the table, at its
+   entries after the revision and size bytes (xf86-video-ati
+   radeon_driver.c RADEONPreInitXv). The parts and their wiring are in
+   vid_ati_rage128_aiw.c. DEVICE_VIDEO_IN marks the board as a video input
+   card for the 86Box video input settings, whose source feeds the
+   board's tuner and its composite and S-Video inputs. */
+const device_t ati_aiw128_pci_device = {
+    .name          = "ATI All-In-Wonder 128 (PCI)",
+    .internal_name = "ati_aiw128_pci",
+    .flags         = DEVICE_PCI | DEVICE_VIDEO_IN,
+    .local         = RAGE128_BOARD_AIW128,
+    .init          = rage128_init,
+    .close         = rage128_close,
+    .reset         = rage128_reset,
+    .available     = rage128_aiw_available,
     .speed_changed = rage128_speed_changed,
     .force_redraw  = rage128_force_redraw,
     .config        = rage128_config

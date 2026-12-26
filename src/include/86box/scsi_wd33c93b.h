@@ -1,0 +1,287 @@
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM PC
+ *          systems and compatibles from 1981 through recent system designs.
+ *
+ *          Independent WD33C93B controller model.  Register names and
+ *          behaviour follow the Western Digital WD33C93B data manual
+ *          (1993 System Logic, Imaging and Storage databook, chapter 24).
+ *          The legacy WD33C93(A) model is deliberately not changed.
+ *
+ * Authors: WNT50, <wnt2195@gmail.com>
+ *          Copyright 2026 WNT50.
+ */
+#ifndef EMU_SCSI_WD33C93B_H
+#define EMU_SCSI_WD33C93B_H
+
+#include <stdint.h>
+#include <86box/scsi_device.h>
+#include <86box/timer.h>
+
+/* Indirect register addresses. */
+enum {
+    WD33C93B_OWN_ID             = 0x00, /* read: latched ID; write: configuration */
+    WD33C93B_CONTROL            = 0x01,
+    WD33C93B_TIMEOUT            = 0x02,
+    WD33C93B_CDB1               = 0x03,
+    WD33C93B_CDB2               = 0x04,
+    WD33C93B_CDB3               = 0x05,
+    WD33C93B_CDB4               = 0x06,
+    WD33C93B_CDB5               = 0x07,
+    WD33C93B_CDB6               = 0x08,
+    WD33C93B_CDB7               = 0x09,
+    WD33C93B_CDB8               = 0x0a,
+    WD33C93B_CDB9               = 0x0b,
+    WD33C93B_CDB10              = 0x0c,
+    WD33C93B_CDB11              = 0x0d,
+    WD33C93B_CDB12              = 0x0e,
+    WD33C93B_TARGET_LUN         = 0x0f,
+    WD33C93B_COMMAND_PHASE      = 0x10,
+    WD33C93B_SYNC_TRANSFER      = 0x11,
+    WD33C93B_TRANSFER_COUNT_MSB = 0x12,
+    WD33C93B_TRANSFER_COUNT_MID = 0x13,
+    WD33C93B_TRANSFER_COUNT_LSB = 0x14,
+    WD33C93B_DEST_ID            = 0x15,
+    WD33C93B_SOURCE_ID          = 0x16,
+    WD33C93B_SCSI_STATUS        = 0x17, /* CSR */
+    WD33C93B_COMMAND            = 0x18,
+    WD33C93B_DATA               = 0x19,
+    WD33C93B_QUEUE_TAG          = 0x1a, /* B: read/write, second tag byte */
+    WD33C93B_AUX_STATUS         = 0x1f, /* ASR */
+    WD33C93B_REG_COUNT          = 0x20
+};
+
+/* Own ID register (written through address 0). */
+#define WD33C93B_OWN_ID_MASK       0x07
+#define WD33C93B_OWN_ID_EAF        0x08 /* Enable Advanced Features (A and B) */
+#define WD33C93B_OWN_ID_EHP        0x10 /* Enable Host Parity checking */
+#define WD33C93B_OWN_ID_RAF        0x20 /* Really Advanced Features (B only) */
+#define WD33C93B_OWN_ID_FS         0xc0 /* Input clock / divisor selection */
+#define WD33C93B_OWN_ID_CDB_SIZE   0x0f /* EAF unknown-group length; also EAF bit on write */
+
+/* Control register.  DM bits are 7:5; encodings other than these are reserved. */
+#define WD33C93B_CONTROL_HSP        0x01
+#define WD33C93B_CONTROL_HA         0x02
+#define WD33C93B_CONTROL_IDI        0x04
+#define WD33C93B_CONTROL_EDI        0x08
+#define WD33C93B_CONTROL_HHP        0x10
+#define WD33C93B_CONTROL_DM         0xe0
+#define WD33C93B_CONTROL_DM_POLL    0x00 /* 000: polled PIO */
+#define WD33C93B_CONTROL_DM_BURST   0x20 /* 001: burst / demand-mode DMA */
+#define WD33C93B_CONTROL_DM_BUS     0x40 /* 010: WD-bus direct buffer access */
+#define WD33C93B_CONTROL_DM_SINGLE  0x80 /* 100: single-byte DMA */
+
+/* Target LUN / identification. */
+#define WD33C93B_LUN_MASK   0x07
+#define WD33C93B_LUN_TRN    0x20 /* Target Routine / LUNTAR Identify */
+#define WD33C93B_LUN_DOK    0x40 /* Disconnect OK; affects ER Identify */
+#define WD33C93B_LUN_TLV    0x80 /* Target LUN Valid / received Identify valid */
+
+/* Destination ID. */
+#define WD33C93B_DEST_MASK  0x07
+#define WD33C93B_DEST_TG    0x18 /* 01 simple, 10 head, 11 ordered */
+#define WD33C93B_DEST_TG_SHIFT 3
+#define WD33C93B_DEST_DF    0x20
+#define WD33C93B_DEST_DPD   0x40
+#define WD33C93B_DEST_SCC   0x80
+
+/* Source ID. */
+#define WD33C93B_SRC_MASK   0x07
+#define WD33C93B_SRC_SIV    0x08
+#define WD33C93B_SRC_DSP    0x20
+#define WD33C93B_SRC_ES     0x40
+#define WD33C93B_SRC_ER     0x80
+
+/* Synchronous Transfer register 0x11. */
+#define WD33C93B_SYNC_OFFSET_MASK 0x0f
+#define WD33C93B_SYNC_TP_MASK     0x70
+#define WD33C93B_SYNC_TP_SHIFT    4
+#define WD33C93B_SYNC_FSS         0x80
+
+/* Queue-tag messages and the second byte held in register 0x1a. */
+#define WD33C93B_MSG_SIMPLE_QUEUE_TAG 0x20
+#define WD33C93B_MSG_HEAD_QUEUE_TAG   0x21
+#define WD33C93B_MSG_ORDERED_QUEUE_TAG 0x22
+
+/* Auxiliary Status Register. */
+#define WD33C93B_ASR_DBR   0x01 /* Data Buffer Ready (direction dependent) */
+#define WD33C93B_ASR_PE    0x02 /* incoming SCSI parity error */
+#define WD33C93B_ASR_FFE   0x04 /* FIFO full (read) / empty (write), with DBR */
+#define WD33C93B_ASR_CIP   0x10
+#define WD33C93B_ASR_BSY   0x20
+#define WD33C93B_ASR_LCI   0x40 /* output only; writes ignored */
+#define WD33C93B_ASR_INT   0x80 /* output only; writes ignored */
+
+/* SCSI Status Register (CSR) values. Completion/phase and service-required
+   codes carry the MCI phase in bits 2:0; 0x80..0x87 are distinct events. */
+#define WD33C93B_CSR_RESET                  0x00
+#define WD33C93B_CSR_RESET_EAF              0x01
+#define WD33C93B_CSR_RESELECT_SUCCESS       0x10
+#define WD33C93B_CSR_SELECT_SUCCESS         0x11
+#define WD33C93B_CSR_COMMAND_SUCCESS        0x13
+#define WD33C93B_CSR_COMMAND_SUCCESS_ATN    0x14
+#define WD33C93B_CSR_TRANSLATE_SUCCESS      0x15
+#define WD33C93B_CSR_SELECT_TRANSFER_SUCCESS 0x16
+#define WD33C93B_CSR_TRANSFER_SUCCESS       0x18 /* base; OR phase code */
+#define WD33C93B_CSR_TI_MSGIN_PAUSED        0x20
+#define WD33C93B_CSR_SAVE_DATA_POINTER      0x21
+#define WD33C93B_CSR_ABORTED_SELECT         0x22
+#define WD33C93B_CSR_ABORTED_COMMAND        0x23
+#define WD33C93B_CSR_ABORTED_ATN            0x24
+#define WD33C93B_CSR_PROTOCOL_ERROR         0x25 /* B RAF data integrity check */
+#define WD33C93B_CSR_TAG_MISMATCH           0x26
+#define WD33C93B_CSR_RESELECTION_MISMATCH   0x27
+#define WD33C93B_CSR_INVALID_COMMAND        0x40
+#define WD33C93B_CSR_UNEXPECTED_DISCONNECT  0x41
+#define WD33C93B_CSR_SELECTION_TIMEOUT      0x42
+#define WD33C93B_CSR_PARITY_ERROR           0x43
+#define WD33C93B_CSR_PARITY_ERROR_ATN       0x44
+#define WD33C93B_CSR_TRANSLATE_ERROR        0x45
+#define WD33C93B_CSR_WRONG_BUS_ID           0x46
+#define WD33C93B_CSR_STATUS_PARITY_ERROR    0x47
+#define WD33C93B_CSR_UNEXPECTED_PHASE       0x48 /* base; OR phase code */
+#define WD33C93B_CSR_SERVICE_REQUIRED       0x88 /* base; OR MCI phase code (88h..8Fh) */
+#define WD33C93B_CSR_ADVANCED_RESELECTED    0x81
+#define WD33C93B_CSR_RESELECTED             0x80 /* non-advanced reselect */
+#define WD33C93B_CSR_DISCONNECT             0x85 /* proper disconnect / RAF glitch */
+#define WD33C93B_CSR_WFSR_UNKNOWN_GROUP     0x87
+
+/* MCI phase codes (low three bits of 0x18 / 0x48 / 0x80 related CSRs). */
+#define WD33C93B_MCI_DATA_OUT      0x00
+#define WD33C93B_MCI_DATA_IN       0x01
+#define WD33C93B_MCI_COMMAND       0x02
+#define WD33C93B_MCI_STATUS        0x03
+#define WD33C93B_MCI_INFO_OUT      0x04
+#define WD33C93B_MCI_INFO_IN       0x05
+#define WD33C93B_MCI_MESSAGE_OUT   0x06
+#define WD33C93B_MCI_MESSAGE_IN    0x07
+#define WD33C93B_CSR_MCI_MASK      0x07
+
+/* Command register; bit 7 is Single Byte Transfer. Transfer Pad (0x21) was
+   withdrawn on the WD33C93A/B and is intentionally absent. */
+#define WD33C93B_CMD_MASK                    0x7f
+#define WD33C93B_CMD_RESET                   0x00
+#define WD33C93B_CMD_ABORT                   0x01
+#define WD33C93B_CMD_ASSERT_ATN              0x02
+#define WD33C93B_CMD_NEGATE_ACK              0x03
+#define WD33C93B_CMD_DISCONNECT              0x04
+#define WD33C93B_CMD_RESELECT                0x05
+#define WD33C93B_CMD_SELECT_ATN              0x06
+#define WD33C93B_CMD_SELECT                  0x07
+#define WD33C93B_CMD_SELECT_ATN_TRANSFER     0x08
+#define WD33C93B_CMD_SELECT_TRANSFER         0x09
+#define WD33C93B_CMD_RESELECT_RECEIVE        0x0a
+#define WD33C93B_CMD_RESELECT_SEND           0x0b
+#define WD33C93B_CMD_WAIT_SELECT_RECEIVE     0x0c
+#define WD33C93B_CMD_SEND_STATUS_COMPLETE    0x0d
+#define WD33C93B_CMD_SEND_DISCONNECT         0x0e
+#define WD33C93B_CMD_SET_IDI                 0x0f
+#define WD33C93B_CMD_RECEIVE_COMMAND         0x10
+#define WD33C93B_CMD_RECEIVE_DATA            0x11
+#define WD33C93B_CMD_RECEIVE_MESSAGE_OUT     0x12
+#define WD33C93B_CMD_RECEIVE_UNSPEC_INFO_OUT 0x13
+#define WD33C93B_CMD_SEND_STATUS             0x14
+#define WD33C93B_CMD_SEND_DATA               0x15
+#define WD33C93B_CMD_SEND_MESSAGE_IN         0x16
+#define WD33C93B_CMD_SEND_UNSPEC_INFO_IN     0x17
+#define WD33C93B_CMD_TRANSLATE_ADDRESS       0x18
+#define WD33C93B_CMD_TRANSFER_INFO           0x20
+#define WD33C93B_CMD_SBT                     0x80
+
+/* Command Phase register. */
+#define WD33C93B_PHASE_ZERO                    0x00
+#define WD33C93B_PHASE_SELECTED                0x10
+#define WD33C93B_PHASE_IDENTIFY                0x20
+#define WD33C93B_PHASE_TAG_SENT                0x21
+#define WD33C93B_PHASE_TAG_ID_SENT             0x22
+#define WD33C93B_PHASE_CDB_BYTES_0             0x30
+#define WD33C93B_PHASE_CDB_BYTES_12            0x3c
+#define WD33C93B_PHASE_SAVE_DATA_POINTERS      0x41
+#define WD33C93B_PHASE_DISCONNECT              0x42
+#define WD33C93B_PHASE_DISCONNECTED            0x43
+#define WD33C93B_PHASE_RESELECTED              0x44
+#define WD33C93B_PHASE_IDENTIFY_RECV           0x45
+#define WD33C93B_PHASE_TRANSFER_COUNT          0x46
+#define WD33C93B_PHASE_RECEIVE_STATUS          0x47
+#define WD33C93B_PHASE_STATUS_RECEIVED         0x50
+#define WD33C93B_PHASE_COMMAND_COMPLETE        0x60
+#define WD33C93B_PHASE_RESELECT_TAG_EXPECTED   0x70
+#define WD33C93B_PHASE_RESELECT_TAG_FIRST      0x71
+
+enum { WD33C93B_IFACE_DIRECT = 0, WD33C93B_IFACE_INDIRECT, WD33C93B_IFACE_INDIRECT_SEPARATE };
+enum { WD33C93B_TX_PIO = 0, WD33C93B_TX_DMA_IN, WD33C93B_TX_DMA_OUT };
+enum { WD33C93B_STATE_IDLE = 0, WD33C93B_STATE_TRANSFER, WD33C93B_STATE_FINISHED };
+
+#define WD33C93B_CSR_SIZE  8
+#define WD33C93B_FIFO_SIZE 12
+/* The manual does not publish the revision number. This is a model constant,
+   not a value read from silicon. It is software-visible in latched RAF mode. */
+#define WD33C93B_MODEL_MICROCODE_REVISION 0x01
+
+typedef struct wd33c93b_t {
+    uint8_t regs[WD33C93B_REG_COUNT];
+    uint8_t addr;
+    uint8_t iface;
+
+    uint8_t cdbsize;          /* configuration written to address 0 */
+    uint8_t own_id;           /* configuration latched by soft RESET */
+
+    uint8_t fifo[12];
+    uint8_t fifo_r, fifo_w, fifo_cnt;
+    uint8_t csr_queue[8];
+    uint8_t csr_r, csr_w, csr_cnt;
+
+    uint8_t cmd, state, tx_mode, status, level2, ack_held;
+    uint8_t own_id_valid, xfer_phase;
+    uint32_t xfer_count, data_pos;
+    uint8_t bus;
+
+    /* B-specific latched configuration and clock. */
+    uint32_t clock_hz;
+    uint8_t revision;
+    uint8_t really_advanced; /* RAF was latched by the last soft reset */
+    uint8_t fs_divisor;      /* 2,3,4; zero for the undefined FS=11 encoding */
+
+    /* SELECT timeout timer, armed from Timeout Period Register 02h. */
+    pc_timer_t timeout_timer;
+    uint8_t    timeout_pending;
+
+    void *priv;
+    void (*irq_ena)(void *priv, int state);
+    int (*dma_enabled)(void *priv);
+    int (*dma_read)(void *priv, uint8_t *val);
+    int (*dma_write)(void *priv, uint8_t val);
+
+    scsi_bus_t scsibus;
+} wd33c93b_t;
+
+/* Deterministic bus-fault injection. A protocol violation is reported as
+   CSR 0x25 only in latched RAF mode; A-compatible mode ignores it. */
+enum {
+    WD33C93B_FAULT_PROTOCOL = 1 /* REQ/ACK-quality fault during active data */
+};
+int wd33c93b_wire_fault(wd33c93b_t *wd, unsigned int fault);
+
+/* Board interface. wd33c93b_init establishes the cold state; the caller then
+   installs callbacks. wd33c93b_reset is the software-visible power-on reset. */
+void    wd33c93b_init(wd33c93b_t *wd, uint32_t clock_hz);
+void    wd33c93b_set_clock_hz(wd33c93b_t *wd, uint32_t clock_hz);
+uint8_t wd33c93b_port_read(wd33c93b_t *wd, uint16_t off);
+void    wd33c93b_port_write(wd33c93b_t *wd, uint16_t off, uint8_t val);
+void    wd33c93b_service_dma(wd33c93b_t *wd);
+void    wd33c93b_reset(wd33c93b_t *wd);
+void    wd33c93b_shutdown(wd33c93b_t *wd);
+
+/* B extras exposed as pure queries for the board, diagnostics and tests. */
+int      wd33c93b_really_advanced(const wd33c93b_t *wd);
+int      wd33c93b_sync_active(const wd33c93b_t *wd);
+int      wd33c93b_fast_sync_active(const wd33c93b_t *wd);
+uint64_t wd33c93b_transfer_cycle_ps(const wd33c93b_t *wd);
+uint32_t wd33c93b_transfer_period_cycles(const wd33c93b_t *wd);
+uint64_t wd33c93b_transfer_byte_ps(const wd33c93b_t *wd);
+uint32_t wd33c93b_transfer_rate_kbps(const wd33c93b_t *wd);
+uint8_t  wd33c93b_queue_tag_message(const wd33c93b_t *wd);
+int      wd33c93b_tag_matches(const wd33c93b_t *wd, uint8_t tag);
+uint8_t  wd33c93b_expected_identify(const wd33c93b_t *wd);
+
+#endif /* EMU_SCSI_WD33C93B_H */

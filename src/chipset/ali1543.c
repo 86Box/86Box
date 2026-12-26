@@ -59,6 +59,7 @@ typedef struct ali1543_t {
     uint8_t ide_slot;
     uint8_t usb_slot;
     uint8_t pmu_slot;
+    uint8_t gpo_programmed;
     uint8_t usb_dev_enable;
     uint8_t usb_irq_level; /* the M5237's INT output */
     uint8_t usb_smi_level; /* the M5237's SMI output */
@@ -1452,6 +1453,8 @@ ali7101_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
         case 0xc2:
             dev->pmu_conf[addr] = val & 0x1c;
             acpi_init_gporeg(dev->acpi, dev->pmu_conf[0xc0], dev->pmu_conf[0xc1], dev->pmu_conf[0xc2] | (dev->pmu_conf[0xc3] << 5), 0x00);
+            if (machines[machine].init == machine_at_acerv70ma_init)
+                sst_set_xor(!!(dev->pmu_conf[0xc2] & 0x08)); /* M1543: set = lower half */
             break;
         case 0xc3:
             dev->pmu_conf[addr] = val & 0x06;
@@ -1707,10 +1710,12 @@ ali1543_reset(void *priv)
     ali7101_write(0, 0x43, 1, 0x00, dev);
     ali7101_write(0, 0x77, 1, 0x00, dev);
     ali7101_write(0, 0xbd, 1, 0x00, dev);
+    dev->gpo_programmed = 0;
     ali7101_write(0, 0xc0, 1, 0x00, dev);
     ali7101_write(0, 0xc1, 1, 0x00, dev);
     ali7101_write(0, 0xc2, 1, 0x00, dev);
     ali7101_write(0, 0xc3, 1, 0x00, dev);
+    dev->gpo_programmed = 1;
     ali7101_write(0, 0xe0, 1, 0x00, dev);
 
     /* Do the bridge last due to device deactivations. */
@@ -1828,11 +1833,25 @@ const device_t ali1543_device = {
     .name          = "ALi M1543 Desktop South Bridge",
     .internal_name = "ali1543",
     .flags         = DEVICE_PCI,
-    .local         = 0x8500, /* -5 slot offset, we can do this because we currently
-                                have no case of M1543 non-C with a different offset */
-    .init  = ali1543_init,
-    .close = ali1543_close,
-    .reset = ali1543_reset,
+    .local         = 0x8500, /* -5 slot offset, needed for ALADDiN IV boards. */
+    .init          = ali1543_init,
+    .close         = ali1543_close,
+    .reset         = ali1543_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t ali1543_nooffset_device = {
+    .name          = "ALi M1543 Desktop South Bridge",
+    .internal_name = "ali1543_nooffset",
+    .flags         = DEVICE_PCI,
+    .local         = 0x0000, /* No slot offset, needed for ALADDiN V boards
+                                with the original M1543 instead of M1543C. */
+    .init          = ali1543_init,
+    .close         = ali1543_close,
+    .reset         = ali1543_reset,
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,

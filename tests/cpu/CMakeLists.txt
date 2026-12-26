@@ -4,6 +4,19 @@ if(BUILD_TESTING)
     target_link_libraries(x87_f2xm1_tests PRIVATE softfloat3e)
     add_test(NAME x87_f2xm1_tests COMMAND x87_f2xm1_tests)
 
+    add_executable(x87_underflow_tests x87_underflow_test.cpp)
+    target_include_directories(x87_underflow_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/cpu)
+    target_link_libraries(x87_underflow_tests PRIVATE softfloat3e)
+    add_test(NAME x87_underflow_tests COMMAND x87_underflow_tests)
+
+    add_executable(x87_8087_status_tests x87_8087_status_test.c)
+    target_include_directories(x87_8087_status_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME x87_8087_status_tests COMMAND x87_8087_status_tests)
+
     add_executable(codegen_reuse_tests codegen_reuse_test.cpp)
     set(cpu_test_targets codegen_reuse_tests)
     foreach(target ${cpu_test_targets})

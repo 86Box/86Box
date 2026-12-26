@@ -40,6 +40,13 @@ set(R128_DEVICE_SOURCES
     ${R128_SRC}/video/vid_ati_rage128_mpeg.c
     ${R128_SRC}/video/vid_ati_rage128_i2c.c
     ${R128_SRC}/video/vid_ati_rage128_bm.c
+    ${R128_SRC}/video/vid_ati_rage128_cap.c
+    ${R128_SRC}/video/vid_ati_rage128_aiw.c
+    ${R128_SRC}/video/vid_ati_rage128_mpp.c
+    ${R128_SRC}/video/vid_ati_impactv2.c
+    ${R128_SRC}/video/vid_bt829.c
+    ${R128_SRC}/video/vid_philips_tuner.c
+    ${R128_SRC}/video/vid_tda9850.c
     ${R128_SRC}/video/vid_ati_rage128_raster.c
     ${R128_SRC}/video/vid_ati_rage128_mem.c
     ${R128_SRC}/video/vid_ati_rage128_jit.c
@@ -170,6 +177,9 @@ set_target_properties(rage128_gputri PROPERTIES OUTPUT_NAME gputri)
 target_include_directories(rage128_gputri PRIVATE ${R128_SRC}/include)
 target_compile_options(rage128_gputri PRIVATE -O2 -ffp-contract=off)
 target_link_libraries(rage128_gputri PRIVATE Vulkan::Vulkan Threads::Threads)
+if(NOT WIN32 AND NOT APPLE)
+    target_link_libraries(rage128_gputri PRIVATE m)
+endif()
 
 add_executable(rage128_fdivtest gpu/fdivtest.c)
 set_target_properties(rage128_fdivtest PROPERTIES OUTPUT_NAME fdivtest)

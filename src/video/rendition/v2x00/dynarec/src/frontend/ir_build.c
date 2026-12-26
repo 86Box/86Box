@@ -5,6 +5,7 @@
  */
 #include "vrd_ir.h"
 #include "rdv2x/issue_pair.h"
+#include "rdv2x/memory.h"
 #include <string.h>
 
 static bool fetch_guest_word(const vrd_cpu *cpu, uint32_t pc, uint32_t *out) {
@@ -22,8 +23,13 @@ static bool fetch_guest_word(const vrd_cpu *cpu, uint32_t pc, uint32_t *out) {
                ((uint32_t)p[2] << 8u)  | p[3];
         return true;
     }
-    if (pc >= VRD_ROM_BASE && cpu->rom) {
-        const uint8_t *p = cpu->rom + (pc - VRD_ROM_BASE);
+    const uint8_t *rom_data = NULL;
+    if (pc >= VRD_ROM_BASE && cpu->rom)
+        rom_data = cpu->rom + (pc - VRD_ROM_BASE);
+    else if (cpu->creative_flash && rdv_creative_flash_contains(pc, 4u))
+        rom_data = cpu->creative_flash + (pc - RDV_CREATIVE_FLASH_BASE);
+    if (rom_data) {
+        const uint8_t *p = rom_data;
         *out = ((uint32_t)p[0] << 24u) | ((uint32_t)p[1] << 16u) |
                ((uint32_t)p[2] << 8u)  | p[3];
         return true;

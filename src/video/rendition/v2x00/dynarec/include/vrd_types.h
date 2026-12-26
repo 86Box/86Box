@@ -187,6 +187,7 @@ typedef struct vrd_cpu {
     uint32_t last_prefetch_address;
     uint64_t prefetch_requests;
     uint32_t timer_fetch_tail[VRD_MAX_BLOCK_INSNS]; /* fetch wait after each issue slot */
+    const uint8_t *creative_flash;
 } vrd_cpu;
 
 static inline uint32_t vrd_output_limit(const vrd_cpu *c, bool flag_read) {

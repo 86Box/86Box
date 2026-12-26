@@ -11,9 +11,9 @@
  *          acceleration.
  *
  *          The card is modelled as an ATHENA in "No DUBIC" mode driving
- *          a TI TVP3026 (ViewPoint) 64-bit RAMDAC directly, which is the
- *          configuration of the later Impression Plus boards. It
- *          consists of:
+ *          a TI TVP3026 (ViewPoint) 64-bit RAMDAC directly on the
+ *          Impression Plus boards, and a Bt485-compatible RAMDAC with a
+ *          serial clock generator on the NEC PC-9821A-E11. It consists of:
  *            - the ATHENA VGA core (VC-004) with its auxiliary registers
  *              at 3DEh/3DFh;
  *            - the PCI configuration space (DEVID 0D10102Bh) with the
@@ -99,6 +99,7 @@
 #include <86box/device.h>
 #include <86box/plat.h>
 #include <86box/video.h>
+#include <86box/vid_pc98_wab.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_svga_render.h>
 
@@ -233,6 +234,7 @@ typedef struct athena_dwg_t {
     uint32_t sgn;
     uint32_t len;
     int32_t  ar[7];
+    uint32_t spage; /* AR3 bits 26:24, source address bits 26:24 */
     uint32_t pitch;
     uint32_t ydst;
     int32_t  ydst_lin;
@@ -257,6 +259,9 @@ typedef struct athena_t {
     mem_mapping_t win_mapping;
 
     int      is_vlb;
+    int      is_e11;
+    uint8_t  wab_index, wab_page, wab_segment, wab_control;
+
     int      is_pci;
     uint8_t  pci_slot;
     uint8_t  pci_cmd;
@@ -423,7 +428,7 @@ athena_build_straps(athena_t *athena, int mapsel, int product, int pcbrev, int v
        dependent bits (55-57, 58, 61:59, 63:62) follow the ATHENA
        specification for the ISA/VLB boards. */
     vd |= 0x19; /* VD<4:0>   internal */
-    if (!athena->is_pci)
+    if (!athena->is_pci && !athena->is_e11)
         vd |= (uint64_t) 1 << 5;               /* VD<5>     vgaen0, 46E8 feature */
     vd |= (uint64_t) 0x027 << 6;               /* VD<15:6>  internal */
     vd |= (uint64_t) ((7 - pcbrev) & 7) << 16; /* VD<18:16> PCB revision, inverted (R2 reads 5) */
@@ -510,6 +515,27 @@ athena_hard_reset(athena_t *athena)
 /* ------------------------------------------------------------------ */
 
 static void
+athena_ramdac_out(athena_t *athena, uint16_t port, int rs2, int rs3, uint8_t val)
+{
+    svga_t *svga = &athena->svga;
+
+    if (athena->is_e11)
+        bt48x_ramdac_out(port, rs2, rs3, val, svga->ramdac, svga);
+    else
+        tvp3026_ramdac_out(port, rs2, rs3, val, svga->ramdac, svga);
+}
+
+static uint8_t
+athena_ramdac_in(athena_t *athena, uint16_t port, int rs2, int rs3)
+{
+    svga_t *svga = &athena->svga;
+
+    if (athena->is_e11)
+        return bt48x_ramdac_in(port, rs2, rs3, svga->ramdac, svga);
+    return tvp3026_ramdac_in(port, rs2, rs3, svga->ramdac, svga);
+}
+
+static void
 athena_vga_out(uint16_t addr, uint8_t val, athena_t *athena)
 {
     svga_t *svga = &athena->svga;
@@ -520,11 +546,18 @@ athena_vga_out(uint16_t addr, uint8_t val, athena_t *athena)
         addr ^= 0x60;
 
     switch (addr) {
+        case 0x3c2:
+            /* VATLSXX clocks the E11 synthesizer through Misc Output
+               bits 2 (clock) and 3 (data). Update it before VGA timing. */
+            if (athena->is_e11)
+                icd2061_write(svga->clock_gen, (val >> 2) & 3);
+            break;
+
         case 0x3c6:
         case 0x3c7:
         case 0x3c8:
         case 0x3c9:
-            tvp3026_ramdac_out(addr, 0, 0, val, svga->ramdac, svga);
+            athena_ramdac_out(athena, addr, 0, 0, val);
             return;
 
         case 0x3d4:
@@ -606,7 +639,7 @@ athena_vga_in(uint16_t addr, athena_t *athena)
         case 0x3c7:
         case 0x3c8:
         case 0x3c9:
-            return tvp3026_ramdac_in(addr, 0, 0, svga->ramdac, svga);
+            return athena_ramdac_in(athena, addr, 0, 0);
 
         case 0x3d4:
             return svga->crtcreg;
@@ -697,13 +730,39 @@ athena_recalctimings(svga_t *svga)
 {
     athena_t *athena  = (athena_t *) svga->priv;
     int       clk_sel = (svga->miscout >> 2) & 3;
+    double    hz      = svga->getclock(clk_sel, svga->clock_gen);
 
-    svga->clock = (cpuclock * (double) (1ULL << 32)) / svga->getclock(clk_sel, svga->clock_gen);
-
-    tvp3026_recalctimings(svga->ramdac, svga);
+    if (athena->is_e11) {
+        bt48x_recalctimings(svga->ramdac, svga);
+        if (bt48x_clock_doubled(svga->ramdac))
+            hz *= 2.0;
+    } else
+        tvp3026_recalctimings(svga->ramdac, svga);
+    svga->clock = (cpuclock * (double) (1ULL << 32)) / hz;
 
     if (athena->config & CFG_VGAEN) {
         /* VGA mode, with the VC-004 auxiliary extensions. */
+        if (!athena->is_e11 && (svga->seqregs[1] & 8) && (clk_sel >= 2)) {
+            /* The Matrox VBIOS programs the TVP3026 PLL to 2x the standard VGA
+               pixel clock (50.11 / 57.27 MHz) and sets SR1 bit 3 to divide it
+               back down. Both cancel in hardware; undo the horizontal doubling
+               svga_recalctimings() applied for SR1 bit 3 while leaving the 2x
+               timing divisor to cancel the 2x PLL clock. */
+            svga->hdisp >>= 1;
+            svga->hdisp_old >>= 1;
+            svga->dots_per_clock >>= 1;
+            if (!(svga->gdcreg[6] & 1) && !(svga->attrregs[0x10] & 1))
+                svga->monitor->mon_overscan_x >>= 1;
+            if (svga->render == svga_render_text_40)
+                svga->render = svga_render_text_80;
+            else if (svga->render == svga_render_4bpp_lowres)
+                svga->render = svga_render_4bpp_highres;
+            else if (svga->render == svga_render_2bpp_lowres)
+                svga->render = svga_render_2bpp_highres;
+            else if (svga->render == svga_render_8bpp_lowres)
+                svga->render = svga->lowres ? svga_render_8bpp_lowres : svga_render_8bpp_highres;
+        }
+
         if (athena->aux[0x0a] & 0x10)
             svga->memaddr_latch |= (athena->aux[0x0a] & 3) << 16;
 
@@ -741,7 +800,7 @@ athena_recalctimings(svga_t *svga)
         svga->char_width     = 8;
         svga->dots_per_clock = 8;
         svga->hdisp          = (svga->crtc[1] + 1) << 3;
-        svga->hdisp_time     = svga->hdisp;
+        svga->hdisp_time     = svga->crtc[1] + 1; /* In character clocks, like htotal. */
         /* The video delay (CRTC_CTRL) shifts blanking relative to the
            display enable: SXCI starts blanking one character before the
            end of the display, which still shows the full width. */
@@ -791,8 +850,7 @@ athena_recalctimings(svga_t *svga)
     video_force_resize_set_monitor(1, svga->monitor);
 
     if (athena->log_level >= LOG_SUMMARY) {
-        char   desc[160];
-        double hz = (double) cpuclock * (double) (1ULL << 32) / svga->clock;
+        char desc[160];
 
         snprintf(desc, sizeof(desc), "%s %dx%d %dbpp, pixel clock %.2f MHz, totals %dx%d, offset %d, start %X, CRTC_CTRL %X",
                  (athena->config & CFG_VGAEN) ? "VGA" : "Power Graphic", svga->hdisp, svga->dispend, svga->bpp,
@@ -842,7 +900,15 @@ athena_recalc_mapping(athena_t *athena)
     uint32_t base;
     int      enable;
 
-    if (athena->is_pci) {
+    if (athena->is_e11) {
+        /* ATLSXX/VATLSXX select a 16 KB Power Graphic aperture. The NEC
+           board supplies the high address bits and has no PC VGA aperture. */
+        mem_mapping_disable(&svga->mapping);
+        base = ((uint32_t) athena->wab_segment << 24) |
+               ((athena->wab_page & 0x80) ? 0xf80000 : 0x80000) |
+               ((uint32_t) (athena->wab_page & 0x7c) << 12);
+        enable = athena->wab_control & 1;
+    } else if (athena->is_pci) {
         int memspace = !!(athena->pci_cmd & PCI_COMMAND_MEM);
 
         if (memspace && (athena->config & CFG_VGAEN))
@@ -1553,10 +1619,18 @@ athena_draw_bitblt(athena_t *athena)
 
     if (dw->dwgctl & DWG_PATTERN) {
         /* Colour pattern BITBLT, as the Windows drivers use for dithered
-           brushes: 8 pattern rows AR5 apart in an aligned block, each row
-           stored twice over (16 pixels) with AR0 at its end. The source
-           wraps back 8 pixels at AR0 and back to row 0 after 8 rows; the
-           destination width alone ends a line. */
+           brushes: 8 pattern rows AR5 apart in an aligned block. The source
+           X wraps within its aligned group of 8 pixels (AR3 bits 2:0 count
+           modulo 8) and the row goes back to row 0 after 8 rows; the
+           destination width alone ends a line. AR0 does not end a pattern
+           row: the Windows 3.1 drivers store each row twice over with AR0
+           at the end of the 16 pixels, which reads the same either way, but
+           the NT MGA.DLL packs its brush cache 8 pixels apart at every
+           depth (slots at 0, 8 and 16 in each 32 x 8 block; 8/16bpp loads
+           are 16 pixels wide and 24bpp ones 9, spilling into the next slot)
+           and sets AR0 to the row start + 15 (8/16bpp) or AR3 + 3 (24bpp,
+           drawn as four overlapping passes 2 pixels apart), so following
+           AR0 reads the neighbouring brush or the wrong pixels. */
         int32_t blk = dw->ar[5] * 8;
 
         for (int y = 0; y < lines; y++) {
@@ -1569,10 +1643,7 @@ athena_draw_bitblt(athena_t *athena)
             while (1) {
                 if (athena_clip(athena, x) && trans[x & 3])
                     athena_raster_pix(athena, dw->ydst_lin + x, athena_rd_pix(athena, (uint32_t) src));
-                if (((uint32_t) src & 0x3ffff) == ((uint32_t) dw->ar[0] & 0x3ffff))
-                    src -= 7;
-                else
-                    src += x_dir;
+                src = (src & ~7) | ((src + x_dir) & 7);
                 if (x == x_end)
                     break;
                 x += x_dir;
@@ -1604,7 +1675,11 @@ athena_draw_bitblt(athena_t *athena)
                 switch (bltmod) {
                     case DWG_BMONO:
                         {
-                            uint32_t s   = (uint32_t) src & 0xffffff;
+                            /* A 27-bit bit address: spage supplies bits 26:24,
+                               which a 4 MB board needs above 2 MB (the text
+                               cache at 1024x768 32bpp). ALU updates of AR3
+                               leave spage alone. */
+                            uint32_t s   = ((uint32_t) src & 0xffffff) | (dw->spage << 24);
                             int      bit = (athena->svga.vram[(s >> 3) & athena->vram_mask] >> (s & 7)) & 1;
 
                             if (bit || !transc)
@@ -1975,20 +2050,36 @@ athena_start(athena_t *athena)
     }
 }
 
+/* YDST holds a 24-bit signed coordinate (ydst<23:0>); XYSTRT sign-extends
+   a 16-bit y into it. The chip scales YDST by the PITCH and adds the YDSTORG
+   in force when the engine starts, so a PITCH or YDSTORG written after YDST
+   still applies. The NT 3.5x/4.0 MGA.DLL relies on both when it loads a
+   colour brush into its off-screen cache: it writes YDST with the cache line
+   in units of a 32-pixel pitch (0xA000..0xFFF8 at 1280x1024 on a 2 MB card)
+   and only then PITCH = 32 with GO (without ylin at 8bpp) to start the
+   ILOAD. Treating YDST as 16-bit signed turns 0xA000 into -24576 and clips
+   the write out against CYTOP. */
+static void
+athena_relin_ydst(athena_dwg_t *dw)
+{
+    if (dw->pitch & 0x8000)
+        /* Linear format: Y x pitch >> 5. */
+        dw->ydst_lin = (int32_t) ((uint32_t) sext24(dw->ydst) << 5) + (int32_t) dw->ydstorg;
+    else
+        dw->ydst_lin = (int32_t) ((uint32_t) sext24(dw->ydst) * (uint32_t) (dw->pitch & 0x1fe0)) + (int32_t) dw->ydstorg;
+}
+
 static void
 athena_set_ydst(athena_t *athena, uint32_t val)
 {
     athena_dwg_t *dw = &athena->dw;
 
     dw->ydst = val & 0xffffff;
-    if (dw->pitch & 0x8000) {
-        /* Linear format: Y x pitch >> 5. */
-        dw->ydst_lin = (sext24(dw->ydst) << 5) + dw->ydstorg;
-        dw->selline  = (val >> 29) & 7;
-    } else {
-        dw->ydst_lin = (int32_t) (int16_t) dw->ydst * (int32_t) (dw->pitch & 0x1fe0) + dw->ydstorg;
-        dw->selline  = dw->ydst & 7;
-    }
+    athena_relin_ydst(dw);
+    if (dw->pitch & 0x8000)
+        dw->selline = (val >> 29) & 7;
+    else
+        dw->selline = dw->ydst & 7;
 }
 
 static void
@@ -2065,6 +2156,7 @@ athena_dwg_write(athena_t *athena, uint32_t addr, uint32_t val)
         case REG_AR3:
             dw->ar[3] = sext24(val);
             dw->ar[1] = dw->ar[3];
+            dw->spage = (val >> 24) & 7;
             break;
         case REG_AR4:
             dw->ar[4] = sext18(val);
@@ -2077,12 +2169,14 @@ athena_dwg_write(athena_t *athena, uint32_t addr, uint32_t val)
             break;
         case REG_PITCH:
             dw->pitch = val & 0x9fff;
+            athena_relin_ydst(dw);
             break;
         case REG_YDST:
             athena_set_ydst(athena, val);
             break;
         case REG_YDSTORG:
             dw->ydstorg = val & 0x7ffffff;
+            athena_relin_ydst(dw);
             break;
         case REG_CYTOP:
             dw->cytop = val & 0x7ffffff;
@@ -2351,8 +2445,6 @@ athena_host_write_b(athena_t *athena, uint32_t addr, uint8_t val)
 static void
 athena_ext_write(athena_t *athena, uint32_t addr, uint8_t val)
 {
-    svga_t *svga = &athena->svga;
-
     if ((addr & 0x3f80) == 0x3c00) {
         int      reg = (addr >> 2) & 0xf;
         uint16_t port;
@@ -2361,9 +2453,9 @@ athena_ext_write(athena_t *athena, uint32_t addr, uint8_t val)
             return;
         port = (uint16_t[]) { 0x3c8, 0x3c9, 0x3c6, 0x3c7 }[reg & 3];
         athena_log(athena, LOG_ALL, "Athena: RAMDAC[%X] = %02X\n", reg, val);
-        if (reg == 0)
+        if (reg == 0 && !athena->is_e11)
             athena->dac_idx = val;
-        tvp3026_ramdac_out(port, !!(reg & 4), !!(reg & 8), val, svga->ramdac, svga);
+        athena_ramdac_out(athena, port, reg & 4, reg & 8, val);
         return;
     }
 
@@ -2376,7 +2468,6 @@ athena_ext_write(athena_t *athena, uint32_t addr, uint8_t val)
 static uint8_t
 athena_ext_read(athena_t *athena, uint32_t addr)
 {
-    svga_t *svga = &athena->svga;
     uint8_t ret;
 
     if ((addr & 0x3f80) == 0x3c00) {
@@ -2386,8 +2477,8 @@ athena_ext_read(athena_t *athena, uint32_t addr)
         if (addr & 3)
             return 0xff;
         port = (uint16_t[]) { 0x3c8, 0x3c9, 0x3c6, 0x3c7 }[reg & 3];
-        ret  = tvp3026_ramdac_in(port, !!(reg & 4), !!(reg & 8), svga->ramdac, svga);
-        if (reg == 0x0a) {
+        ret  = athena_ramdac_in(athena, port, reg & 4, reg & 8);
+        if (reg == 0x0a && !athena->is_e11) {
             /* Measured on a real TVP3026: the silicon revision reads 03,
                and an index with no register behind it returns whatever
                the previous RAMDAC read left on the bus. */
@@ -2625,6 +2716,65 @@ athena_win_writel(uint32_t addr, uint32_t val, void *priv)
 /* Device                                                              */
 /* ------------------------------------------------------------------ */
 
+/* NEC PC-9821A-E11 (A-MATE local-bus slot 4). Register 0 is
+   read-only: ATLSXX writes FFh before checking the ID. */
+static uint8_t
+e11_in(uint16_t port, void *priv)
+{
+    athena_t *a = priv;
+    if (port == 0xfa2)
+        return a->wab_index;
+    switch (a->wab_index) {
+        case 0: return 0x90;
+        case 1: return a->wab_page;
+        case 2: return a->wab_segment;
+        case 3: return a->wab_control;
+        case 4: return 0; /* DIP 5:4 = 00, F0F80000h */
+        default: return 0xff;
+    }
+}
+
+static void
+e11_output(athena_t *a, int selected)
+{
+    video_set_override(selected);
+    svga_set_override(&a->svga, !selected);
+    video_force_resize_set_monitor(1, a->svga.monitor);
+}
+
+static void
+e11_out(uint16_t port, uint8_t value, void *priv)
+{
+    athena_t *a = priv;
+    if (port == 0xfa2) {
+        a->wab_index = value;
+        return;
+    }
+    switch (a->wab_index) {
+        case 1: a->wab_page = value & 0xfc; break;
+        case 2: a->wab_segment = value & 0xfc; break;
+        case 3:
+            if ((a->wab_control ^ value) & 2)
+                e11_output(a, !!(value & 2));
+            a->wab_control = value & 0x0f;
+            break;
+        default: return;
+    }
+    athena_recalc_mapping(a);
+}
+
+static void
+e11_reset(void *priv)
+{
+    athena_t *a = priv;
+    a->wab_index = a->wab_control = 0;
+    a->wab_page = 0x80;
+    a->wab_segment = 0xf0;
+    athena_hard_reset(a);
+    athena_recalc_mapping(a);
+    e11_output(a, 0);
+}
+
 static void *
 athena_init(const device_t *info)
 {
@@ -2632,9 +2782,10 @@ athena_init(const device_t *info)
     int       mapsel;
     int       product;
 
-    athena->is_vlb    = !!(info->flags & DEVICE_VLB);
+    athena->is_e11    = (info == &pc9821a_e11_device);
+    athena->is_vlb    = athena->is_e11 || (info->flags & DEVICE_VLB);
     athena->is_pci    = !!(info->flags & DEVICE_PCI);
-    athena->vram_size = device_get_config_int("memory") << 20;
+    athena->vram_size = (athena->is_e11 ? 2 : device_get_config_int("memory")) << 20;
     athena->vram_mask = athena->vram_size - 1;
 #ifdef ENABLE_MGA_ATHENA_LOG
     athena->log_level = device_get_config_int("diag_log");
@@ -2682,9 +2833,10 @@ athena_init(const device_t *info)
     } else
         athena->straps = athena_build_straps(athena, mapsel, product, device_get_config_int("pcb_rev"), 0);
 
-    rom_init(&athena->bios_rom,
-             (athena->is_pci && device_get_config_int("bios_v40")) ? ROM_IMPRESSION_PLUS_V40 : ROM_IMPRESSION_PLUS,
-             0xc0000, 0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
+    if (!athena->is_e11)
+        rom_init(&athena->bios_rom,
+                 (athena->is_pci && device_get_config_int("bios_v40")) ? ROM_IMPRESSION_PLUS_V40 : ROM_IMPRESSION_PLUS,
+                 0xc0000, 0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
     if (athena->is_pci)
         mem_mapping_disable(&athena->bios_rom.mapping); /* placed by ROMBASE */
 
@@ -2693,17 +2845,30 @@ athena_init(const device_t *info)
     svga_init(info, &athena->svga, athena, athena->vram_size,
               athena_recalctimings, athena_in, athena_out, NULL, NULL);
 
-    athena->svga.dac_hwcursor_draw = tvp3026_hwcursor_draw;
-    athena->svga.ramdac            = device_add(&tvp3026_ramdac_device);
-    athena->svga.clock_gen         = athena->svga.ramdac;
-    athena->svga.getclock          = tvp3026_getclock;
-    athena->svga.conv_16to32       = tvp3026_conv_16to32;
+    if (athena->is_e11) {
+        athena->svga.priv_parent       = athena; /* Keep Misc Output writes inside the MMIO window. */
+        athena->svga.dac_hwcursor_draw = bt48x_hwcursor_draw;
+        /* ATLS reports the Bt485A as a Bt485-class DAC. The original
+           Bt485 model's status bits select its Bt484 setup instead. */
+        athena->svga.ramdac            = device_add(&bt485a_ramdac_device);
+        athena->svga.clock_gen         = device_add(&icd2061_device);
+        athena->svga.getclock          = icd2061_getclock;
+    } else {
+        athena->svga.dac_hwcursor_draw = tvp3026_hwcursor_draw;
+        athena->svga.ramdac            = device_add(&tvp3026_ramdac_device);
+        athena->svga.clock_gen         = athena->svga.ramdac;
+        athena->svga.getclock          = tvp3026_getclock;
+        athena->svga.conv_16to32       = tvp3026_conv_16to32;
+    }
     athena->svga.decode_mask       = athena->vram_mask;
     athena->svga.vram_max          = athena->vram_size;
     athena->svga.vram_display_mask = athena->vram_mask;
 
-    io_sethandler(0x03a0, 0x0040, athena_in, NULL, NULL, athena_out, NULL, NULL, athena);
-    if (!athena->is_pci)
+    if (athena->is_e11)
+        io_sethandler(0xfa2, 2, e11_in, NULL, NULL, e11_out, NULL, NULL, athena);
+    else
+        io_sethandler(0x03a0, 0x0040, athena_in, NULL, NULL, athena_out, NULL, NULL, athena);
+    if (!athena->is_pci && !athena->is_e11)
         io_sethandler(0x46e8, 0x0001, athena_46e8_in, NULL, NULL, athena_46e8_out, NULL, NULL, athena);
 
     mem_mapping_add(&athena->win_mapping, 0, 0,
@@ -2716,7 +2881,10 @@ athena_init(const device_t *info)
     athena->ztag  = calloc((athena->zmask + 1) >> 3, 1);
 
     athena->acc_addr = 0xffffffff;
-    athena_hard_reset(athena);
+    if (athena->is_e11)
+        e11_reset(athena);
+    else
+        athena_hard_reset(athena);
 
     if (athena->is_pci) {
         athena->int_line = 0xff;
@@ -2743,6 +2911,8 @@ athena_close(void *priv)
 {
     athena_t *athena = (athena_t *) priv;
 
+    if (athena->is_e11)
+        io_removehandler(0xfa2, 2, e11_in, NULL, NULL, e11_out, NULL, NULL, athena);
     svga_close(&athena->svga);
     free(athena->ztag);
     free(athena);
@@ -2956,6 +3126,15 @@ const device_t mga_impression_plus_pci_device = {
     .available     = athena_available,
     .speed_changed = athena_speed_changed,
     .force_redraw  = athena_force_redraw,
-    .config        = athena_pci_config,
-    .alias         = "Compaq QVision 2000"
+    .config        = athena_pci_config
+};
+
+const device_t pc9821a_e11_device = {
+    .name          = "NEC Window Accelerator Board A2 (PC-9821A-E11)",
+    .internal_name = "pc9821a_e11",
+    .init          = athena_init,
+    .close         = athena_close,
+    .reset         = e11_reset,
+    .speed_changed = athena_speed_changed,
+    .force_redraw  = athena_force_redraw
 };

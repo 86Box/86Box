@@ -16,6 +16,8 @@
  */
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 
 #include "qt_settings_completer.hpp"
 #include "qt_models_common.hpp"
@@ -34,6 +36,9 @@ extern "C" {
 #include <86box/lpt.h>
 #include <86box/hdc.h>
 #include <86box/hdc_ide.h>
+#include <86box/fdc_ext.h>
+#include <86box/ini.h>
+#include <86box/config.h>
 #include <86box/sound.h>
 #include <86box/machine.h>
 #include <86box/mem.h>
@@ -50,6 +55,7 @@ extern "C" {
 #include <QScrollBar>
 #include <QTimer>
 #include <QStandardItemModel>
+#include <QIcon>
 
 void
 Harddrives::populateBuses(QAbstractItemModel *model)
@@ -148,7 +154,15 @@ Harddrives::populateSpeeds(QAbstractItemModel *model, SettingsCompleter *sc, int
 
     for (int r = 0; r < presets.size(); r++) {
         const int presetIdx = presets[r];
-        model->setData(model->index(r, 0), QObject::tr(hdd_preset_getname(presetIdx)));
+
+        QString presetCHS = QString();
+        if (!hdd_preset_is_generic(presetIdx)) {
+            const int presetTracks = hdd_preset_get_tracks(presetIdx);
+            const int presetHpc = hdd_preset_get_hpc(presetIdx);
+            const int presetSpt = hdd_preset_get_spt(presetIdx);
+            presetCHS = QObject::tr(" (%1 MB, CHS: %2, %3, %4)").arg((int64_t) (presetTracks * presetHpc * presetSpt) >> 11LL).arg(presetTracks).arg(presetHpc).arg(presetSpt);
+        }
+        model->setData(model->index(r, 0), QObject::tr(hdd_preset_getname(presetIdx)).append(presetCHS));
         model->setData(model->index(r, 0), presetIdx, Qt::UserRole);
 
         sc->addDevice(nullptr, QObject::tr(hdd_preset_getname(presetIdx)));
@@ -164,7 +178,42 @@ Harddrives::lptBridgeName(int bridge)
 bool
 Harddrives::lptPortEnabled(int port)
 {
-    return (port >= 0) && (port < PARALLEL_MAX) && lpt_ports[port].enabled;
+    if ((port < 0) || (port >= PARALLEL_MAX))
+        return false;
+
+    /* As the Ports page has it now, before it is saved. */
+    if (Settings::settings != nullptr)
+        return Settings::settings->currentLptEnabled(port);
+
+    return lpt_ports[port].enabled > 0;
+}
+
+/**
+ * @brief Formats a channel's number on its bus.
+ *
+ * @return "0:1" on IDE, MFM/RLL, SASI, XTA and ESDI, "0:01" on SCSI, and
+ *         "0:3" on the Hitachi, Panasonic/MKE and FDC buses.
+ */
+static QString
+channelNumber(int bus, int channel)
+{
+    switch (bus) {
+        case HDD_BUS_SCSI:
+            return QString("%1:%2").arg(channel >> 4).arg(channel & 15, 2, 10, QChar('0'));
+        case CDROM_BUS_HITACHI:
+        case CDROM_BUS_MKE:
+        case TAPE_BUS_FDC:
+            return QString("%1:%2").arg(channel >> 2).arg(channel & 3);
+        default:
+            return QString("%1:%2").arg(channel >> 1).arg(channel & 1);
+    }
+}
+
+/** @brief The IDE board or SCSI bus a channel is on, as ownerName() takes it. */
+static int
+channelBoard(int bus, int channel)
+{
+    return (bus == HDD_BUS_SCSI) ? (channel >> 4) : (channel >> 1);
 }
 
 void
@@ -175,7 +224,6 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
     int        busRows         = 0;
     int        shifter         = 1;
     int        orer            = 1;
-    int        subChannelWidth = 1;
     QList<int> busesToCheck;
     QList<int> channelsInUse;
     bus_owner_t    owners[(IDE_BUS_MAX > SCSI_BUS_MAX) ? IDE_BUS_MAX : SCSI_BUS_MAX];
@@ -221,7 +269,6 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
             /* The buses something has, at least the first. */
             owned           = scsiPlan(owners);
             busRows         = ((owned > 0) ? owned : 1) * SCSI_ID_MAX;
-            subChannelWidth = 2;
             busesToCheck.append(HDD_BUS_SCSI);
             break;
         case CDROM_BUS_HITACHI:
@@ -279,11 +326,11 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
             const int bridge = i % HDD_LPT_BRIDGES;
             auto      idx    = model->index(i, 0);
 
-            model->setData(idx, QString("LPT%1 %2").arg(port + 1).arg(lptBridgeName(bridge)));
+            model->setData(idx, lptChannelName(port | (bridge << 2)));
             model->setData(idx, port | (bridge << 2), Qt::UserRole);
             auto *channelItem = qobject_cast<QStandardItemModel *>(model)->item(i);
             if (channelItem)
-                channelItem->setEnabled(!channelsInUse.contains(port) && lpt_ports[port].enabled &&
+                channelItem->setEnabled(!channelsInUse.contains(port) && lptPortEnabled(port) &&
                                         ((lptBridges != LptBridgesCdrom) || cdrom_lpt_bridge_valid(bridge)));
         }
         return;
@@ -293,23 +340,21 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
     for (int i = 0; i < busRows; ++i) {
         auto idx = model->index(i, 0);
         if (bus == TAPE_BUS_LPT)
-            model->setData(idx, QString("LPT%1").arg(i + 1));
+            model->setData(idx, channelName(bus, i));
         else if (bus == HDD_BUS_SASI)
             model->setData(idx, QString("Unit %1").arg(i));
-        else if (is_ide)
-            model->setData(idx, QString("%1:%2 %3").arg(i >> 1).arg(i & 1).arg(ownerName(i >> 1, owners, owned, conflicts, conflictCount)));
-        else if (is_scsi)
-            model->setData(idx, QString("%1:%2 %3").arg(i >> 4).arg(i & 15, 2, 10, QChar('0')).arg(ownerName(i >> 4, owners, owned)));
-        else if (is_hdc)
-            model->setData(idx, QString("%1:%2 %3").arg(i >> 1).arg(i & 1).arg(ownerName(i >> 1, owners, owned)));
+        else if (is_ide || is_scsi || is_hdc)
+            model->setData(idx, QString("%1 (%2)").arg(channelNumber(bus, i),
+                                                       ownerName(channelBoard(bus, i), owners, owned,
+                                                                 is_ide ? conflicts : nullptr, is_ide ? conflictCount : 0)));
         else
-            model->setData(idx, QString("%1:%2").arg(i >> shifter).arg(i & orer, subChannelWidth, 10, QChar('0')));
+            model->setData(idx, channelNumber(bus, i));
         model->setData(idx, ((i >> shifter) << shifter) | (i & orer), Qt::UserRole);
         const auto *channelModel = qobject_cast<QStandardItemModel *>(model);
         auto       *channelItem  = channelModel->item(i);
         if (channelItem) {
             bool enabled = !channelsInUse.contains(i);
-            if ((bus == TAPE_BUS_LPT) && (i < PARALLEL_MAX) && !lpt_ports[i].enabled)
+            if ((bus == TAPE_BUS_LPT) && !lptPortEnabled(i))
                 enabled = false;
             if (is_ide && !owners[i >> 1].onboard && (owners[i >> 1].device == nullptr))
                 enabled = false;
@@ -333,90 +378,134 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
     }
 }
 
+/**
+ * @brief Names the owner of a channel's board or bus, without brackets.
+ *
+ * @return The owner's name, or an empty string on a bus without owners or
+ *         for CHANNEL_NONE.
+ */
+static QString
+channelOwnerName(int bus, int channel)
+{
+    bus_owner_t owners[(IDE_BUS_MAX > SCSI_BUS_MAX) ? IDE_BUS_MAX : SCSI_BUS_MAX];
+    int         owned;
+
+    if (channel == CHANNEL_NONE)
+        return QString();
+
+    switch (bus) {
+        case HDD_BUS_MFM:
+        case HDD_BUS_SASI:
+        case HDD_BUS_XTA:
+        case HDD_BUS_ESDI:
+            owned = Harddrives::hdcPlan(owners, bus);
+            break;
+        case HDD_BUS_IDE:
+        case HDD_BUS_ATAPI:
+            owned = Harddrives::idePlan(owners);
+            break;
+        case HDD_BUS_SCSI:
+            owned = Harddrives::scsiPlan(owners);
+            break;
+        default:
+            return QString();
+    }
+
+    return Harddrives::ownerName(channelBoard(bus, channel), owners, owned);
+}
+
+/** @brief The name of a bus, without a channel. */
+static QString
+busName(int bus)
+{
+    switch (bus) {
+        case HDD_BUS_DISABLED:
+            return QObject::tr("Disabled");
+        case HDD_BUS_MFM:
+            return QString("MFM/RLL");
+        case HDD_BUS_SASI:
+            return QString("SASI");
+        case HDD_BUS_XTA:
+            return QString("XTA");
+        case HDD_BUS_ESDI:
+            return QString("ESDI");
+        case HDD_BUS_IDE:
+            return QString("IDE");
+        case HDD_BUS_ATAPI:
+            return QString("ATAPI");
+        case HDD_BUS_SCSI:
+            return QString("SCSI");
+        case HDD_BUS_LPT:
+            return QString("LPT");
+        case CDROM_BUS_PHILIPS:
+            return QString("Philips/LMS");
+        case CDROM_BUS_SONY:
+            return QString("Sony");
+        case CDROM_BUS_CM100:
+            return QString("Philips CM-100/CM-153");
+        case CDROM_BUS_MITSUMI:
+            return QString("Mitsumi");
+        case CDROM_BUS_HITACHI:
+            return QString("Hitachi");
+        case CDROM_BUS_MKE:
+            return QString("Panasonic/MKE");
+        case TAPE_BUS_FDC:
+            return QString("FDC");
+        default:
+            return QString();
+    }
+}
+
+QString
+Harddrives::channelName(uint8_t bus, uint8_t channel)
+{
+    /* A drive that found no free channel on its bus has none yet. */
+    if (channel == CHANNEL_NONE)
+        return busName(bus);
+
+    switch (bus) {
+        case HDD_BUS_MFM:
+        case HDD_BUS_SASI:
+        case HDD_BUS_XTA:
+        case HDD_BUS_ESDI:
+        case HDD_BUS_IDE:
+        case HDD_BUS_ATAPI:
+        case HDD_BUS_SCSI:
+        case TAPE_BUS_FDC:
+            return QString("%1 %2").arg(busName(bus), channelNumber(bus, channel));
+        case HDD_BUS_LPT:
+            return QString("LPT%1").arg((channel & 3) + 1);
+        case CDROM_BUS_HITACHI:
+        case CDROM_BUS_MKE:
+            return QString("%1 (%2)").arg(busName(bus), channelNumber(bus, channel));
+        default:
+            return busName(bus);
+    }
+}
+
 QString
 Harddrives::BusChannelName(uint8_t bus, uint8_t channel)
 {
-    QString busName;
-    switch (bus) {
-        case HDD_BUS_DISABLED:
-            busName = QString(QObject::tr("Disabled"));
-            break;
-        case HDD_BUS_MFM: {
-            bus_owner_t owner;
-            const int   owned = hdcPlan(&owner, bus);
+    const QString name  = channelName(bus, channel);
+    const QString owner = channelOwnerName(bus, channel);
 
-            busName = QString("MFM/RLL %1:%2 %3").arg(channel >> 1).arg(channel & 1)
-                          .arg(ownerName(channel >> 1, &owner, owned));
-            break;
-        }
-        case HDD_BUS_SASI: {
-            bus_owner_t owner;
-            const int   owned = hdcPlan(&owner, bus);
-
-            busName = QString("SASI %1:%2 %3").arg(channel >> 1).arg(channel & 1)
-                          .arg(ownerName(channel >> 1, &owner, owned));
-            break;
-        }
-        case HDD_BUS_XTA:
-        case HDD_BUS_ESDI: {
-            bus_owner_t owner;
-            const int   owned = hdcPlan(&owner, bus);
-
-            busName = QString("%1 %2:%3 %4").arg((bus == HDD_BUS_XTA) ? "XTA" : "ESDI")
-                          .arg(channel >> 1).arg(channel & 1)
-                          .arg(ownerName(channel >> 1, &owner, owned));
-            break;
-        }
-        case HDD_BUS_IDE:
-        case HDD_BUS_ATAPI: {
-            bus_owner_t owners[IDE_BUS_MAX];
-            const int   owned = idePlan(owners);
-
-            busName = QString("%1 %2:%3 %4").arg((bus == HDD_BUS_IDE) ? "IDE" : "ATAPI")
-                          .arg(channel >> 1).arg(channel & 1)
-                          .arg(ownerName(channel >> 1, owners, owned));
-            break;
-        }
-        case HDD_BUS_SCSI: {
-            bus_owner_t owners[SCSI_BUS_MAX];
-            const int   owned = scsiPlan(owners);
-
-            busName = QString("SCSI %1:%2 %3").arg(channel >> 4).arg(channel & 15, 2, 10, QChar('0'))
-                          .arg(ownerName(channel >> 4, owners, owned));
-            break;
-        }
-        case CDROM_BUS_PHILIPS:
-            busName = QString("Philips/LMS");
-            break;
-        case CDROM_BUS_SONY:
-            busName = "Sony";
-            break;
-        case CDROM_BUS_CM100:
-            busName = QString("Philips CM-100/CM-153");
-            break;
-        case CDROM_BUS_MITSUMI:
-            busName = QString("Mitsumi");
-            break;
-        case CDROM_BUS_HITACHI:
-            busName = QString("Hitachi (%1:%2)").arg(channel >> 2).arg(channel & 3);
-            break;
-        case CDROM_BUS_MKE:
-            busName = QString("Panasonic/MKE (%1:%2)").arg(channel >> 2).arg(channel & 3);
-            break;
-        case TAPE_BUS_FDC:
-            busName = QString("FDC (%1:%2)").arg(channel >> 2).arg(channel & 3);
-            break;
-        case TAPE_BUS_LPT:
-            busName = QString("LPT%1").arg(channel + 1);
-            break;
-    }
-
-    return busName;
+    return owner.isEmpty() ? name : QString("%1 (%2)").arg(name, owner);
 }
 
-/* The owner of each IDE board for what the settings hold now: the machine,
-   disk controllers and sound cards selected, or those saved for a page not
-   opened yet. Returns the number of boards to show. */
+QString
+Harddrives::lptChannelName(uint8_t channel)
+{
+    return QString("LPT%1 (%2)").arg((channel & 3) + 1).arg(lptBridgeName(channel >> 2));
+}
+
+/**
+ * @brief Finds the owner of each IDE board for what the settings hold now.
+ *
+ * Uses the machine, disk controllers and sound cards selected, or those
+ * saved for a page not opened yet.
+ *
+ * @return The number of boards to show.
+ */
 int
 Harddrives::idePlan(bus_owner_t *owners, ide_conflict_t *conflicts, int *conflictCount)
 {
@@ -440,8 +529,12 @@ Harddrives::idePlan(bus_owner_t *owners, ide_conflict_t *conflicts, int *conflic
     return ide_plan(owners, mach, hdc, snd, conflicts, conflictCount);
 }
 
-/* The controller of an MFM/RLL, XTA or ESDI bus for what the settings hold
-   now, as for IDE. Returns 1 with one, else 0. */
+/**
+ * @brief Finds the controller of an MFM/RLL, SASI, XTA or ESDI bus, as
+ *        idePlan() does for IDE.
+ *
+ * @return 1 with a controller, else 0.
+ */
 int
 Harddrives::hdcPlan(bus_owner_t *owner, int bus)
 {
@@ -460,8 +553,11 @@ Harddrives::hdcPlan(bus_owner_t *owner, int bus)
     return hdc_plan(owner, bus, mach, hdc);
 }
 
-/* The owner of each SCSI bus for what the settings hold now, as for IDE.
-   Returns the number of buses taken. */
+/**
+ * @brief Finds the owner of each SCSI bus, as idePlan() does for IDE.
+ *
+ * @return The number of buses taken.
+ */
 int
 Harddrives::scsiPlan(bus_owner_t *owners)
 {
@@ -479,7 +575,7 @@ Harddrives::scsiPlan(bus_owner_t *owners)
     for (int i = 0; i < NET_CARD_MAX; i++)
         net[i] = net_cards_conf[i].device_num;
     for (int s = 0; s < PCMCIA_SOCKETS; s++)
-        pccard[s] = pcmcia_enabled ? pcmcia_card_type[s] : 0;
+        pccard[s] = (pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) ? pcmcia_card_type[s] : 0;
 
     if (Settings::settings != nullptr) {
         mach = Settings::settings->currentMachine();
@@ -497,10 +593,13 @@ Harddrives::scsiPlan(bus_owner_t *owners)
     return scsi_plan(owners, mach, snd, net, scsi, msd, pccard);
 }
 
-/* A device's label: its short name, with "(Onboard)" for a chip on the
-   machine's board; where there are two or more of a card, among the
-   owners and those left without boards, each is numbered by its slot
-   order, #1 first. */
+/**
+ * @brief A device's label: its short name, with "(Onboard)" for a chip on
+ *        the machine's board.
+ *
+ * With two or more of a card, among the owners and those left without
+ * boards, each is numbered in slot order, #1 first.
+ */
 static QString
 deviceLabel(const device_t *dev, int instance, int onboard, const bus_owner_t *owners, int count,
             const ide_conflict_t *conflicts, int conflictCount)
@@ -527,24 +626,39 @@ deviceLabel(const device_t *dev, int instance, int onboard, const bus_owner_t *o
     return name;
 }
 
-/* The label for an IDE board or SCSI bus, of the count given: the owner's
-   label, or "Onboard" for the chipset's own IDE. */
+/**
+ * @brief Names the owner of an IDE board, a SCSI bus or the MFM/RLL, SASI,
+ *        XTA or ESDI bus, without brackets.
+ *
+ * @param bus           Board or bus number.
+ * @param owners        Owners from idePlan(), scsiPlan() or hdcPlan().
+ * @param count         Number of entries in owners.
+ * @param conflicts     IDE controllers left without their boards, or nullptr.
+ * @param conflictCount Number of entries in conflicts.
+ * @return The owner's label, "Onboard CMD-640" for a chip on the machine's
+ *         board, "Onboard" for the machine's own controller, or "None".
+ */
 QString
 Harddrives::ownerName(int bus, const bus_owner_t *owners, int count, const ide_conflict_t *conflicts, int conflictCount)
 {
     if ((bus < 0) || (bus >= count))
-        return QObject::tr("(none)");
+        return QObject::tr("None");
 
     const bus_owner_t &owner = owners[bus];
 
     if (owner.device == nullptr)
-        return owner.onboard ? QObject::tr("Onboard") : QObject::tr("(none)");
+        return owner.onboard ? QObject::tr("Onboard") : QObject::tr("None");
 
-    return deviceLabel(owner.device, owner.instance, owner.onboard, owners, count, conflicts, conflictCount);
+    if (owner.onboard)
+        return QObject::tr("Onboard %1").arg(QString::fromUtf8((owner.device->short_name != nullptr) ? owner.device->short_name : owner.device->name));
+
+    return deviceLabel(owner.device, owner.instance, 0, owners, count, conflicts, conflictCount);
 }
 
-/* What a controller left without its IDE channels says: the boards
-   another device has, or that no pair was free. */
+/**
+ * @brief What a controller left without its IDE channels says: the boards
+ *        another device has, or that no pair was free.
+ */
 QString
 Harddrives::conflictText(int index, const bus_owner_t *owners, int count, const ide_conflict_t *conflicts, int conflictCount)
 {
@@ -563,8 +677,546 @@ Harddrives::conflictText(int index, const bus_owner_t *owners, int count, const 
     return QObject::tr("%1: channels %2 in use").arg(label, boards.join(", "));
 }
 
-/* Name each drive's bus and channel again, from the bus and channel kept
-   with it in column 0: who has an IDE channel may have changed. */
+/**
+ * @brief Kinds of bus a group can hold, in the order of the bus list.
+ *
+ * ATAPI drives are on the IDE boards. The proprietary CD-ROM interfaces
+ * come after the floppy disk controller.
+ */
+enum { KindMfm, KindSasi, KindXta, KindEsdi, KindIde, KindScsi, KindLpt, KindFdc, KindInterface, KindNone };
+
+static int
+busKind(int bus)
+{
+    switch (bus) {
+        case HDD_BUS_MFM:
+            return KindMfm;
+        case HDD_BUS_SASI:
+            return KindSasi;
+        case HDD_BUS_XTA:
+            return KindXta;
+        case HDD_BUS_ESDI:
+            return KindEsdi;
+        case HDD_BUS_IDE:
+        case HDD_BUS_ATAPI:
+            return KindIde;
+        case HDD_BUS_SCSI:
+            return KindScsi;
+        case HDD_BUS_LPT:
+            return KindLpt;
+        case TAPE_BUS_FDC:
+            return KindFdc;
+        case CDROM_BUS_MKE:
+        case CDROM_BUS_MITSUMI:
+        case CDROM_BUS_HITACHI:
+        case CDROM_BUS_PHILIPS:
+        case CDROM_BUS_CM100:
+        case CDROM_BUS_SONY:
+            return KindInterface;
+        default:
+            return KindNone;
+    }
+}
+
+/**
+ * @brief Unit of a group: the bus kind in bits 8 and up, the board, bus or
+ *        port below.
+ */
+static int
+busUnit(int bus, int channel)
+{
+    const int kind = busKind(bus);
+
+    switch (kind) {
+        case KindIde:
+        case KindMfm:
+        case KindSasi:
+        case KindXta:
+        case KindEsdi:
+            return (kind << 8) | (channel >> 1);
+        case KindScsi:
+            return (kind << 8) | (channel >> 4);
+        case KindLpt:
+            return (kind << 8) | (channel & 3);
+        case KindFdc:
+            return (kind << 8) | (channel >> 2);
+        case KindInterface:
+            return (kind << 8) | bus;
+        default:
+            return -1;
+    }
+}
+
+/**
+ * @brief Formats the units of a group, as in "IDE 0/1, SCSI 2".
+ *
+ * Two consecutive numbers are joined with a slash, longer runs as a range.
+ */
+static QString
+unitsText(const QList<int> &units)
+{
+    static const char *kindNames[] = { "MFM/RLL", "SASI", "XTA", "ESDI", "IDE", "SCSI", "LPT" };
+    QStringList        parts;
+
+    for (int i = 0; i < units.size();) {
+        const int  kind = units[i] >> 8;
+        QList<int> numbers;
+
+        for (; (i < units.size()) && ((units[i] >> 8) == kind); i++)
+            numbers.append(units[i] & 0xff);
+
+        if (kind <= KindEsdi) {
+            /* Only one such bus: no number. */
+            parts.append(kindNames[kind]);
+        } else if (kind == KindLpt) {
+            for (const int port : numbers)
+                parts.append(QString("LPT%1").arg(port + 1));
+        } else if (kind == KindFdc) {
+            for (const int fdc : numbers)
+                parts.append(QObject::tr("FDC %1").arg(fdc));
+        } else if (kind == KindInterface) {
+            /* Proprietary CD-ROM interfaces owned by a sound card all
+               share one synthetic unit; the group title identifies the
+               particular card and interface variant. */
+            parts.append(QObject::tr("CD-ROM"));
+        } else {
+            QStringList runs;
+
+            for (int j = 0; j < numbers.size();) {
+                int k = j;
+                while (((k + 1) < numbers.size()) && (numbers[k + 1] == (numbers[k] + 1)))
+                    k++;
+                if (k == j)
+                    runs.append(QString::number(numbers[j]));
+                else if (k == (j + 1))
+                    runs.append(QString("%1/%2").arg(numbers[j]).arg(numbers[k]));
+                else
+                    runs.append(QString("%1%2%3").arg(numbers[j]).arg(QChar(0x2013)).arg(numbers[k]));
+                j = k + 1;
+            }
+            parts.append(QString("%1 %2").arg(kindNames[kind], runs.join(", ")));
+        }
+    }
+
+    return parts.join(", ");
+}
+
+/* The sound-card CD interfaces whose setting lives in a static board
+   profile and can therefore be previewed before devices are restarted. */
+enum {
+    SoundCDUncontrolled = 0,
+    SoundCDChoice,
+    SoundCDFlag,
+    SoundCDJazzMKE
+};
+
+static bool
+soundCDInterfaceDraft(const device_t *dev, int instance, int *bus)
+{
+    if ((dev == nullptr) || (dev->internal_name == nullptr))
+        return false;
+
+    const char *key      = nullptr;
+    int         fallback = 0;
+    int         kind     = SoundCDUncontrolled;
+
+    if (!strcmp(dev->internal_name, "sbprov2")) {
+        key = "cdrom_if"; fallback = 1; kind = SoundCDChoice;
+    } else if (!strcmp(dev->internal_name, "sb16") ||
+               !strcmp(dev->internal_name, "sbawe32")) {
+        key = "cdrom_if"; fallback = 0; kind = SoundCDChoice;
+    } else if (!strcmp(dev->internal_name, "jazz16")) {
+        key = "cdrom_if"; fallback = 1; kind = SoundCDJazzMKE;
+    } else if (!strcmp(dev->internal_name, "sbprov1") ||
+               !strcmp(dev->internal_name, "sb16_ct2720")) {
+        key = "cdrom"; fallback = 1; kind = SoundCDFlag;
+    }
+
+    if (kind == SoundCDUncontrolled)
+        return false;
+
+    /* This is the same section name DeviceConfig edits.  Do not call
+       device_set_context here: it performs migrations as a side effect. */
+    char section[2048];
+    if (instance > 0)
+        snprintf(section, sizeof(section), "%s #%i", dev->name, instance);
+    else
+        snprintf(section, sizeof(section), "%s", dev->name);
+
+    const int value = config_get_int(section, key, fallback);
+    int       draft = CDROM_BUS_DISABLED;
+
+    if (kind == SoundCDFlag) {
+        if (value != 0)
+            draft = CDROM_BUS_MKE;
+    } else if (kind == SoundCDJazzMKE) {
+        if (value == 1)
+            draft = CDROM_BUS_MKE;
+    } else {
+        switch (value) {
+            case 1: draft = CDROM_BUS_MKE; break;
+            case 2: draft = CDROM_BUS_SONY; break;
+            case 3: draft = CDROM_BUS_MITSUMI; break;
+            /* No AWE32 had the Philips/LMSI interface; a stale value
+               from old configs must preview as disabled, just as the
+               runtime ignores it. */
+            case 4: draft = strcmp(dev->internal_name, "sbawe32") ? CDROM_BUS_PHILIPS : CDROM_BUS_DISABLED; break;
+            default: break;
+        }
+    }
+
+    *bus = draft;
+    return true;
+}
+
+Harddrives::ControllerGroups::ControllerGroups()
+{
+    bus_owner_t    owners[(IDE_BUS_MAX > SCSI_BUS_MAX) ? IDE_BUS_MAX : SCSI_BUS_MAX];
+    ide_conflict_t conflicts[IDE_CONFLICTS_MAX];
+    int            conflictCount = 0;
+    int            owned;
+    static const int hdcBuses[] = { HDD_BUS_MFM, HDD_BUS_SASI, HDD_BUS_XTA, HDD_BUS_ESDI };
+
+    for (const int bus : hdcBuses) {
+        bus_owner_t owner = {};
+
+        if (hdcPlan(&owner, bus))
+            addOwner(owner, busUnit(bus, 0));
+    }
+
+    owned = idePlan(owners, conflicts, &conflictCount);
+    for (int board = 0; board < owned; board++)
+        addOwner(owners[board], busUnit(HDD_BUS_IDE, board << 1));
+    /* Those left without boards count for the numbering of a card. */
+    for (int i = 0; i < conflictCount; i++) {
+        if (conflicts[i].device != nullptr)
+            addInstance(conflicts[i].device, conflicts[i].instance);
+    }
+
+    owned = scsiPlan(owners);
+    for (int scsiBus = 0; scsiBus < owned; scsiBus++)
+        addOwner(owners[scsiBus], busUnit(HDD_BUS_SCSI, scsiBus << 4));
+
+    /* With the dialog open, static sound-card interfaces follow the draft
+       selections and board profiles.  Other cards keep their runtime owner. */
+    if (Settings::settings != nullptr) {
+        for (int i = 0; i < SOUND_CARD_MAX; i++) {
+            const int       card = Settings::settings->currentSoundCard(i);
+            const device_t *dev  = sound_card_getdevice(card);
+            int             bus;
+
+            if (soundCDInterfaceDraft(dev, i + 1, &bus) && (bus != CDROM_BUS_DISABLED)) {
+                bus_owner_t owner = {};
+                owner.device     = dev;
+                owner.instance   = i + 1;
+                owner.onboard    = 0;
+                addOwner(owner, busUnit(bus, 0));
+            }
+        }
+    }
+
+    /* Private CD-ROM interfaces register their actual owner while initializing. */
+    for (int i = 0; i < CDROM_NUM; i++) {
+        if (cdrom[i].interface_owner == nullptr)
+            continue;
+
+        if (Settings::settings != nullptr) {
+            int  unused;
+            const bool controlled = soundCDInterfaceDraft(cdrom[i].interface_owner,
+                                                          cdrom[i].interface_owner_instance, &unused);
+            if (controlled)
+                continue; /* the draft above replaces the saved/runtime setting */
+
+            /* A card without a static profile (Mozart) still owns its interface,
+               but only while that same card is selected in its slot. */
+            const int slot = cdrom[i].interface_owner_instance - 1;
+            if ((slot < 0) || (slot >= SOUND_CARD_MAX) ||
+                (sound_card_getdevice(Settings::settings->currentSoundCard(slot)) != cdrom[i].interface_owner))
+                continue;
+        }
+
+        bus_owner_t owner = {};
+        owner.device     = cdrom[i].interface_owner;
+        owner.instance   = cdrom[i].interface_owner_instance;
+        owner.onboard    = 0;
+        addOwner(owner, busUnit(cdrom[i].bus_type, 0));
+    }
+}
+
+/**
+ * @brief Adds a unit to the group of its owner, adding the group if needed.
+ *
+ * Units without an owner are skipped.
+ */
+void
+Harddrives::ControllerGroups::addOwner(const bus_owner_t &owner, int unit)
+{
+    if ((owner.device == nullptr) && !owner.onboard)
+        return;
+
+    if (owner.device != nullptr)
+        addInstance(owner.device, owner.instance);
+
+    for (auto &group : groups) {
+        if ((group.type == GroupOwner) && (group.device == owner.device) &&
+            (group.instance == owner.instance) && (group.onboard == owner.onboard)) {
+            if (!group.units.contains(unit)) {
+                group.units.append(unit);
+                std::sort(group.units.begin(), group.units.end());
+            }
+            return;
+        }
+    }
+
+    Group group;
+    group.device   = owner.device;
+    group.instance = owner.instance;
+    group.onboard  = owner.onboard;
+    group.units.append(unit);
+    groups.append(group);
+}
+
+void
+Harddrives::ControllerGroups::addInstance(const device_t *device, int instance)
+{
+    for (const auto &known : instances) {
+        if ((known.device == device) && (known.instance == instance))
+            return;
+    }
+    instances.append({ device, instance });
+}
+
+/**
+ * @brief Adds a group of a type other than GroupOwner with one unit.
+ *
+ * @return Index of the group.
+ */
+int
+Harddrives::ControllerGroups::addGroup(int type, int unit, int bus)
+{
+    Group group;
+    group.type = type;
+    group.bus  = bus;
+    if (unit >= 0)
+        group.units.append(unit);
+    groups.append(group);
+
+    return groups.size() - 1;
+}
+
+/** @brief The group of the drives that nothing owns, added if needed. */
+int
+Harddrives::ControllerGroups::noneGroup()
+{
+    for (int i = 0; i < groups.size(); i++) {
+        if (groups[i].type == GroupNone)
+            return i;
+    }
+
+    return addGroup(GroupNone, -1);
+}
+
+int
+Harddrives::ControllerGroups::groupOf(int bus, int channel, int device, int slot)
+{
+    const int kind = busKind(bus);
+    const int unit = (channel != CHANNEL_NONE) ? busUnit(bus, channel) : -1;
+
+    if (unit < 0)
+        return noneGroup();
+
+    switch (kind) {
+        case KindLpt:
+            /* On an enabled parallel port, the bridge is the controller; a
+               tape drive needs none. */
+            if (!lptPortEnabled(channel & 3))
+                return noneGroup();
+            for (int i = 0; i < groups.size(); i++) {
+                if ((device == DEV_TAPE) ? ((groups[i].type == GroupPort) && groups[i].units.contains(unit))
+                                         : ((groups[i].type == GroupBridge) && (groups[i].bridge == (channel >> 2)) &&
+                                            groups[i].units.contains(unit)))
+                    return i;
+            }
+            if (device == DEV_TAPE)
+                return addGroup(GroupPort, unit);
+            groups[addGroup(GroupBridge, unit)].bridge = channel >> 2;
+            return groups.size() - 1;
+
+        case KindFdc: {
+            /* The floppy disk controller chosen, or the machine's own. */
+            int card = fdc_current[0];
+            int mach = machine;
+            if (Settings::settings != nullptr) {
+                card = Settings::settings->currentFdc();
+                mach = Settings::settings->currentMachine();
+            }
+            if (IS_ARCH(mach, MACHINE_PC98))
+                card = FDC_INTERNAL;
+            if (card == FDC_NONE)
+                return noneGroup();
+
+            const device_t *dev = (card > FDC_INTERNAL) ? fdc_card_getdevice(card) : nullptr;
+            /* Each controller takes four drive lines in the order it is
+               created; only the Monster FDC can add a second one. */
+            if (((channel >> 2) > 0) &&
+                ((dev != &fdc_monster_device) || !config_get_int(dev->name, "sec_enabled", 0)))
+                return noneGroup();
+            for (int i = 0; i < groups.size(); i++) {
+                if ((groups[i].type == GroupFdc) && groups[i].units.contains(unit))
+                    return i;
+            }
+            const int group        = addGroup(GroupFdc, unit);
+            groups[group].device   = dev;
+            groups[group].onboard  = (dev == nullptr);
+            return group;
+        }
+
+        case KindInterface:
+            if (Settings::settings != nullptr) {
+                /* The constructor added the owners predicted from the draft
+                   profile(s), plus live owners for cards without one. */
+                for (int i = 0; i < groups.size(); i++) {
+                    if ((groups[i].type == GroupOwner) && groups[i].units.contains(unit))
+                        return i;
+                }
+                /* A runtime sound-card owner is not the draft owner any more
+                   (or its interface no longer matches this drive's bus). */
+                if ((slot >= 0) && (slot < CDROM_NUM) && (cdrom[slot].interface_owner != nullptr))
+                    return noneGroup();
+            } else if ((slot >= 0) && (slot < CDROM_NUM) && (cdrom[slot].interface_owner != nullptr)) {
+                for (int i = 0; i < groups.size(); i++) {
+                    if ((groups[i].type == GroupOwner) &&
+                        (groups[i].device == cdrom[slot].interface_owner) &&
+                        (groups[i].instance == cdrom[slot].interface_owner_instance) &&
+                        groups[i].units.contains(unit))
+                        return i;
+                }
+            }
+            /* No interface controller actually attached this drive.  This is
+               different from a standalone ISA interface card that a drive
+               has been attached to: those set cdrom.priv in the backend. */
+            if ((slot >= 0) && (slot < CDROM_NUM) && (cdrom[slot].priv == nullptr))
+                return noneGroup();
+            if (Settings::settings == nullptr) {
+                for (int i = 0; i < groups.size(); i++) {
+                    if ((groups[i].type == GroupOwner) && groups[i].units.contains(unit))
+                        return i;
+                }
+            }
+            for (int i = 0; i < groups.size(); i++) {
+                if ((groups[i].type == GroupInterface) && (groups[i].bus == bus))
+                    return i;
+            }
+            return addGroup(GroupInterface, unit, bus);
+
+        default:
+            for (int i = 0; i < groups.size(); i++) {
+                if ((groups[i].type == GroupOwner) && groups[i].units.contains(unit))
+                    return i;
+            }
+            return noneGroup();
+    }
+}
+
+/**
+ * @brief The full name of a group's device.
+ *
+ * With two or more of a card, each is numbered in slot order, #1 first, as
+ * in deviceLabel().
+ */
+QString
+Harddrives::ControllerGroups::deviceName(const Group &group) const
+{
+    if (group.device == nullptr)
+        return QObject::tr("Onboard controller");
+
+    const QString name = QString::fromUtf8(group.device->name);
+
+    QList<int> numbers;
+    for (const auto &known : instances) {
+        if (known.device == group.device)
+            numbers.append(known.instance);
+    }
+    if (!group.onboard && (numbers.size() > 1)) {
+        std::sort(numbers.begin(), numbers.end());
+        return QString("%1 #%2").arg(name).arg(numbers.indexOf(group.instance) + 1);
+    }
+
+    return name;
+}
+
+QString
+Harddrives::ControllerGroups::title(int group) const
+{
+    const Group &g = groups[group];
+
+    switch (g.type) {
+        case GroupBridge:
+            return QString("%1 (%2)").arg(lptBridgeName(g.bridge), unitsText(g.units));
+        case GroupPort:
+            return QString("%1 (%2)").arg(QObject::tr("Parallel port"), unitsText(g.units));
+        case GroupInterface:
+            return busName(g.bus);
+        case GroupNone:
+            return QObject::tr("No controller");
+        case GroupFdc:
+            return QString("%1 (%2)").arg(deviceName(g), unitsText(g.units));
+        default:
+            if (g.onboard && (g.device != nullptr))
+                return QString("%1 (%2)").arg(deviceName(g), QObject::tr("Onboard %1").arg(unitsText(g.units)));
+            return QString("%1 (%2)").arg(deviceName(g), unitsText(g.units));
+    }
+}
+
+int
+Harddrives::ControllerGroups::order(int group) const
+{
+    const Group &g = groups[group];
+
+    if ((g.type == GroupNone) || g.units.isEmpty())
+        return (KindNone + 1) << 8;
+
+    return g.units.first();
+}
+
+int
+Harddrives::ControllerGroups::channelOrder(int bus, int channel)
+{
+    int number = channel;
+
+    /* On bus LPT, sort by port before bridge. */
+    if (bus == HDD_BUS_LPT)
+        number = ((channel & 3) << 4) | (channel >> 2);
+
+    return (busKind(bus) << 16) | (number << 1) | (bus == HDD_BUS_ATAPI);
+}
+
+QIcon
+Harddrives::controllerIcon(int bus, bool unowned)
+{
+    if (unowned)
+        return QIcon(":/misc/qt/icons/warning.ico");
+
+    switch (busKind(bus)) {
+        case KindScsi:
+            return QIcon(":/settings/qt/icons/scsi_controllers.ico");
+        case KindFdc:
+            return QIcon(":/settings/qt/icons/floppy_tab.ico");
+        case KindLpt:
+            return QIcon(":/settings/qt/icons/parallel_ports.ico");
+        case KindInterface:
+            return QIcon(":/settings/qt/icons/cdrom.ico");
+        default:
+            return QIcon(":/settings/qt/icons/storage_controllers.ico");
+    }
+}
+
+/**
+ * @brief Names each drive's bus and channel again, from the bus and channel
+ *        kept with it in column 0.
+ *
+ * Who has an IDE channel may have changed.
+ */
 void
 Harddrives::refreshBusNames(QAbstractItemModel *model)
 {
@@ -575,8 +1227,12 @@ Harddrives::refreshBusNames(QAbstractItemModel *model)
     }
 }
 
-/* A channel box keeps its width on the page, and its list opens as wide as
-   its longest entry: the owners' names are not cut short. */
+/**
+ * @brief Opens a channel box's list as wide as its longest entry.
+ *
+ * The box keeps its width on the page; the owners' names in the list are
+ * not cut short.
+ */
 void
 Harddrives::widenPopup(QComboBox *cbox)
 {

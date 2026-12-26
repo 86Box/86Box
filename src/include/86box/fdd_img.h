@@ -27,4 +27,7 @@ extern int img_load_ram(void *priv, uint8_t *data, const struct disk_size_t *for
 extern void img_load(void *priv, char *fn);
 extern void img_close(void *priv);
 
+#define IMG_RATE_CLASS_500K_360RPM 3
+extern int img_max_sectors_per_track(int sector_size, int rate_class);
+
 #endif /*EMU_FLOPPY_IMG_H*/

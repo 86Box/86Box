@@ -28,16 +28,16 @@
 #include <wchar.h>
 #include <86box/86box.h>
 #include <86box/device.h>
+#include <86box/timer.h>
 #ifndef IS_TEST
 #include <86box/config.h>
-/* lpt.h declares lpt_t only if timer.h has been seen first. */
-#include <86box/timer.h>
 #include <86box/lpt.h>
 #endif
 #include <86box/hdd.h>
 #include <86box/cdrom.h>
 #include <86box/cdrom_image.h>
 #include <86box/cdrom_image_writable.h>
+#include <86box/cdrom_image_dvdram.h>
 #include <86box/cdrom_interface.h>
 #include <86box/cdrom_mitsumi.h>
 #include <86box/cdrom_hitachi.h>
@@ -58,6 +58,7 @@
 #include <86box/scsi.h>
 #include <86box/scsi_device.h>
 #include <86box/scsi_cdrom.h>
+#include <86box/scsi_pd.h>
 #include <86box/sound.h>
 #endif
 #include <86box/ui.h>
@@ -493,6 +494,10 @@ read_data(cdrom_t *dev, const uint32_t lba, int check)
         dev->cached_sector = lba;
         dev->audio_read    = 0;
 
+        /* The head leaves the last sector played, unless play goes on. */
+        if ((dev->cd_status != CD_STATUS_PLAYING) && (dev->cd_status != CD_STATUS_PAUSED))
+            dev->audio_handed = 0;
+
         dev->formed_mode2  = 0;
 
         if ((dev->ops != NULL) && (dev->ops->read_sector != NULL))
@@ -547,39 +552,264 @@ read_data(cdrom_t *dev, const uint32_t lba, int check)
     return ret;
 }
 
+/* About one Q frame in a hundred carries the catalog number (ADR 2) or an
+   ISRC (ADR 3) instead of the position. Reported as the current position,
+   such a frame reads as a jump back to 00:00:xx, and Lesser Mern pauses its
+   CD audio voice lines when it sees one. Continue the last position frame up
+   to this sector instead, if it is at most a second old and the track time
+   does not run back past the start of index 00. */
+static int
+cdrom_q_continue(const uint8_t *last, const uint32_t last_lba, uint8_t *q, const uint32_t lba)
+{
+    if ((lba < last_lba) || ((lba - last_lba) > CD_FPS))
+        return 0;
+
+    const uint32_t diff  = lba - last_lba;
+    uint32_t       rel   = MSF_TO_FRAMES(bcd2bin(last[3]), bcd2bin(last[4]), bcd2bin(last[5]));
+    int            m;
+    int            s;
+    int            f;
+
+    /* Track time counts down through index 00 and up from index 01. */
+    if (last[2] == 0x00) {
+        if (rel < diff)
+            return 0;
+        rel -= diff;
+    } else
+        rel += diff;
+
+    memcpy(q, last, 3);
+    FRAMES_TO_MSF(rel, &m, &s, &f);
+    q[3] = bin2bcd(m);
+    q[4] = bin2bcd(s);
+    q[5] = bin2bcd(f);
+    q[6] = 0x00;
+    FRAMES_TO_MSF(lba + 150, &m, &s, &f);
+    q[7] = bin2bcd(m);
+    q[8] = bin2bcd(s);
+    q[9] = bin2bcd(f);
+
+    return 1;
+}
+
+/* Raw Q of a sector read with its subchannel, which sits in bit 6. */
+static void
+cdrom_decode_q(const uint8_t *raw, uint8_t *q)
+{
+    memset(q, 0x00, 12);
+    for (int i = 0; i < 12; i++)
+        for (int j = 0; j < 8; j++)
+            q[i] |= ((raw[RAW_SECTOR_SIZE + (i << 3) + j] >> 6) & 0x01) << (7 - j);
+}
+
+/* A Q frame is a position frame if its ADR is 1 and its CRC is good. A zero
+   CRC counts as good, for images that do not store one. */
+static int
+cdrom_q_is_position(const uint8_t *q)
+{
+    const uint16_t crc = (q[10] << 8) | q[11];
+
+    return ((q[0] & 0x0f) == 0x01) && (!crc || (crc == cdrom_crc16(0xffff, q, 10)));
+}
+
+/* A position Q frame for an audio or data sector, from the TOC alone: track,
+   index 1, track and absolute time. A pregap reads as the end of the track
+   before it. Also tells whether a track or the lead-out starts in
+   (from, lba]. Returns 0 if the TOC does not place the sector in a track. */
+static int
+cdrom_toc_q(const cdrom_t *dev, const uint32_t from, const uint32_t lba, uint8_t *q,
+            int *crossed)
+{
+    uint8_t                 rti[65536];
+    const raw_track_info_t *trti  = (const raw_track_info_t *) rti;
+    int                     num   = 0;
+    int                     track = -1;
+    uint32_t                start = 0;
+    uint32_t                end   = 0xffffffff;
+    int                     m;
+    int                     s;
+    int                     f;
+
+    *crossed = 0;
+
+    if ((dev->ops == NULL) || (dev->ops->get_raw_track_info == NULL))
+        return 0;
+
+    dev->ops->get_raw_track_info(dev->local, &num, rti);
+
+    for (int i = 0; i < num; i++) {
+        const uint8_t point = trti[i].point;
+
+        if (((point < 0x01) || (point > 0x63)) && (point != 0xa2))
+            continue;
+
+        const uint32_t pos = MSF_TO_FRAMES(trti[i].pm, trti[i].ps, trti[i].pf) - 150;
+
+        if ((pos > from) && (pos <= lba))
+            *crossed = 1;
+
+        if (point == 0xa2) {
+            if (pos < end)
+                end = pos;
+        } else if ((pos <= lba) && ((track == -1) || (pos >= start))) {
+            track = i;
+            start = pos;
+        }
+    }
+
+    if ((track == -1) || (lba >= end))
+        return 0;
+
+    memset(q, 0x00, 12);
+    q[0] = ((trti[track].adr_ctl & 0x0f) << 4) | 0x01;
+    q[1] = bin2bcd(trti[track].point);
+    q[2] = 0x01;
+    FRAMES_TO_MSF(lba - start, &m, &s, &f);
+    q[3] = bin2bcd(m);
+    q[4] = bin2bcd(s);
+    q[5] = bin2bcd(f);
+    FRAMES_TO_MSF(lba + 150, &m, &s, &f);
+    q[7] = bin2bcd(m);
+    q[8] = bin2bcd(s);
+    q[9] = bin2bcd(f);
+
+    return 1;
+}
+
+/* While audio plays, is paused or has just finished, the current position is
+   the last sector handed to the audio thread. */
+static int
+cdrom_audio_position_active(const cdrom_t *dev)
+{
+    const int status = dev->cd_status & CD_STATUS_MASK;
+
+    return dev->audio_handed &&
+           ((status == CD_STATUS_PLAYING) || (status == CD_STATUS_PAUSED) ||
+            (status == CD_STATUS_PLAYING_COMPLETED));
+}
+
+/* Sector the current position comes from: the last one played, until a data
+   read moves the head. */
+static uint32_t
+cdrom_q_sector(const cdrom_t *dev)
+{
+    if (dev->audio_handed && (cdrom_audio_position_active(dev) || (dev->cached_sector == -1)))
+        return dev->audio_sector;
+
+    return (dev->cached_sector == -1) ? dev->seek_pos : (uint32_t) dev->cached_sector;
+}
+
+/* A position read needs no disc access: the sector is cached, or the
+   position comes from the frames the audio thread played. */
+int
+cdrom_position_cached(const cdrom_t *dev)
+{
+    return (dev->cached_sector != -1) || cdrom_audio_position_active(dev);
+}
+
+static void
+cdrom_audio_q_lock(cdrom_t *dev)
+{
+    while (__atomic_test_and_set(&dev->audio_q_lock, __ATOMIC_ACQUIRE))
+        ;
+}
+
+static void
+cdrom_audio_q_unlock(cdrom_t *dev)
+{
+    __atomic_clear(&dev->audio_q_lock, __ATOMIC_RELEASE);
+}
+
+/* The last position frame the audio thread played, if it belongs to this
+   playback. */
+static int
+cdrom_audio_last_q(cdrom_t *dev, uint8_t *q, uint32_t *lba)
+{
+    cdrom_audio_q_lock(dev);
+    const int valid = dev->audio_q_valid && (dev->audio_q_gen == dev->audio_gen);
+    memcpy(q, dev->audio_q, 10);
+    *lba = dev->audio_q_lba;
+    cdrom_audio_q_unlock(dev);
+
+    return valid;
+}
+
+/* Audio thread: publish the position frame of a sector it played. */
+static void
+cdrom_audio_publish_q(cdrom_t *dev, const uint8_t *q, const uint32_t lba, const uint32_t gen)
+{
+    cdrom_audio_q_lock(dev);
+    memcpy(dev->audio_q, q, 10);
+    dev->audio_q_lba   = lba;
+    dev->audio_q_gen   = gen;
+    dev->audio_q_valid = 1;
+    cdrom_audio_q_unlock(dev);
+}
+
 static void
 cdrom_get_subchannel(cdrom_t *dev, const uint32_t lba, const int cooked)
 {
-    if (lba != dev->cached_sector) {
-        dev->cached_sector = -1;
+    uint8_t  q[16]     = { 0 };
+    uint8_t  last[10]  = { 0 };
+    uint32_t last_lba  = 0;
+    int      have_last = 0;
+    int      cache     = 0;
+
+    if (cdrom_audio_position_active(dev) && (lba == dev->audio_sector)) {
+        /* Start from what the audio thread played. Reading the disc here
+           would race with the thread's own reads. */
+        have_last        = cdrom_audio_last_q(dev, last, &last_lba);
         dev->subc_sector = -1;
-    }
-
-    if (dev->subc_sector == -1) {
-        subchannel_t *subc  = &dev->cached_subc;
-        uint8_t       q[16] = { 0 };
-
-        (void) read_data(dev, lba, 0);
-
-        for (int i = 0; i < 12; i++)
-            for (int j = 0; j < 8; j++)
-                q[i] |= ((dev->raw_buffer[dev->cur_buf][RAW_SECTOR_SIZE +
-                                          (i << 3) + j] >> 6) & 0x01) << (7 - j);
-
-        if (cooked) {
-            uint8_t temp = (q[0] >> 4) | ((q[0] & 0xf) << 4);
-            q[0] = temp;
-
-            for (int i = 1; i < 10; i++) {
-                temp = bcd2bin(q[i]);
-                q[i] = temp;
-            }
+    } else {
+        if (lba != dev->cached_sector) {
+            dev->cached_sector = -1;
+            dev->subc_sector   = -1;
         }
 
-        memcpy(subc, q, 10);
+        if (dev->subc_sector != -1)
+            return;
 
-        dev->subc_sector = dev->cached_sector;
+        (void) read_data(dev, lba, 0);
+        cdrom_decode_q(dev->raw_buffer[dev->cur_buf], q);
+        cache = 1;
+
+        if (cdrom_q_is_position(q)) {
+            memcpy(dev->pos_q, q, 10);
+            dev->pos_q_lba   = lba;
+            dev->pos_q_valid = 1;
+        } else if (dev->pos_q_valid) {
+            memcpy(last, dev->pos_q, 10);
+            last_lba  = dev->pos_q_lba;
+            have_last = 1;
+        }
     }
+
+    if (!cache || !cdrom_q_is_position(q)) {
+        /* No frame of this sector, or a catalog number, an ISRC or a damaged
+           frame instead of its position. Continue the last position frame if
+           no track starts in between, else take the position from the TOC. */
+        uint8_t   toc_q[12];
+        int       crossed;
+        const int toc = cdrom_toc_q(dev, have_last ? last_lba : lba, lba, toc_q, &crossed);
+
+        if (!(have_last && !crossed && cdrom_q_continue(last, last_lba, q, lba)) && toc)
+            memcpy(q, toc_q, 10);
+    }
+
+    if (cooked) {
+        uint8_t temp = (q[0] >> 4) | ((q[0] & 0xf) << 4);
+        q[0] = temp;
+
+        for (int i = 1; i < 10; i++) {
+            temp = bcd2bin(q[i]);
+            q[i] = temp;
+        }
+    }
+
+    memcpy(&dev->cached_subc, q, 10);
+
+    if (cache)
+        dev->subc_sector = dev->cached_sector;
 }
 
 static void
@@ -1189,15 +1419,16 @@ cdrom_drive_reset(cdrom_t *dev)
 
     dev->cached_sector = -1;
     dev->subc_sector = -1;
+    dev->audio_handed = 0;
 
     dev->dpm_angle = -1.0;
 
-    if (cdrom_drive_types[dev->type].speed == -1)
+    if (cdrom_is_generic(dev->type))
         dev->real_speed  = dev->speed;
     else
-        dev->real_speed  = cdrom_drive_types[dev->type].speed;
+        dev->real_speed  = cdrom_get_speed(dev->type);
 
-    dev->write_speed = cdrom_drive_types[dev->type].write_speed;
+    dev->write_speed = cdrom_get_write_speed(dev->type);
 }
 
 static void
@@ -1211,6 +1442,9 @@ cdrom_unload(cdrom_t *dev)
 
     dev->cached_sector = -1;
     dev->subc_sector = -1;
+    dev->pos_q_valid = 0;
+    dev->audio_handed = 0;
+    __atomic_add_fetch(&dev->audio_gen, 1, __ATOMIC_RELEASE);
 
     dev->dpm_angle = -1.0;
 
@@ -1221,6 +1455,9 @@ cdrom_unload(cdrom_t *dev)
 
     dev->ops         = NULL;
     dev->blank_media = CD_BLANK_NOT;
+    dev->media_type  = CDROM_MEDIA_CD_ROM;
+    dev->dvd_ram     = 0;
+    dev->dvd_ram_wp  = 0;
 }
 
 #ifdef ENABLE_CDROM_LOG
@@ -1338,6 +1575,31 @@ cdrom_interface_available(const int cdinterface)
 {
     return (device_available(controllers[cdinterface].device));
 }
+
+int
+cdrom_interface_hidden(const int cdinterface)
+{
+    if (cdinterface <= 0)
+        return 0;
+    const device_t *dev = cdrom_interface_get_device(cdinterface);
+    /* These two controllers model circuitry embedded in Sound Blaster
+       cards.  Keep them loadable for old configurations, but do not offer
+       them as separate add-in controllers in the UI. */
+    return (dev == &mke_cdrom_device) || (dev == &sony_creative_device);
+}
+
+int
+cdrom_interface_has_owner(const int i)
+{
+    return (i >= 0 && i < CDROM_NUM && cdrom[i].interface_owner != NULL);
+}
+
+void
+cdrom_interface_owner_get(const int i, const void **device, int *instance)
+{
+    *device   = (i >= 0 && i < CDROM_NUM) ? (const void *) cdrom[i].interface_owner : NULL;
+    *instance = (i >= 0 && i < CDROM_NUM) ? cdrom[i].interface_owner_instance : 0;
+}
 #endif
 
 char *
@@ -1394,50 +1656,102 @@ cdrom_is_early(const int type)
 }
 
 int
+cdrom_is_legacy_atapi(const int type)
+{
+    return cdrom_drive_types[type].legacy_atapi;
+}
+
+/**
+ * @brief A drive type's read speed for a disc type.
+ *
+ * @param type  The drive type, an index in cdrom_drive_types[].
+ * @param media The disc type, CDROM_MEDIA_*.
+ * @return The speed, 0 if the drive does not read the disc, -1 if the user picks the speed.
+ */
+static int
+cdrom_get_media_read_speed(const int type, const int media)
+{
+    return cdrom_drive_types[type].media[media].read;
+}
+
+/**
+ * @brief A drive type's write speed for a disc type.
+ *
+ * @param type  The drive type, an index in cdrom_drive_types[].
+ * @param media The disc type, CDROM_MEDIA_*.
+ * @return The speed, 0 if the drive does not write the disc, -1 if the user picks the speed.
+ */
+static int
+cdrom_get_media_write_speed(const int type, const int media)
+{
+    return cdrom_drive_types[type].media[media].write;
+}
+
+int
+cdrom_reads_media(const int type, const int media)
+{
+    return (cdrom_get_media_read_speed(type, media) != 0);
+}
+
+int
+cdrom_writes_media(const int type, const int media)
+{
+    return (cdrom_get_media_write_speed(type, media) != 0);
+}
+
+int
 cdrom_is_dvd(const int type)
 {
-    return (cdrom_drive_types[type].is_dvd == 1);
+    return cdrom_reads_media(type, CDROM_MEDIA_DVD_ROM);
 }
 
 int
 cdrom_is_hd_dvd(const int type)
 {
-    const int hd_capable = (cdrom_drive_types[type].hd_speed != 0);
-
-    return (hd_capable && (cdrom_drive_types[type].hd_type == 1));
+    return cdrom_reads_media(type, CDROM_MEDIA_HDDVD_ROM);
 }
 
 int
 cdrom_is_bd(const int type)
 {
-    const int hd_capable = (cdrom_drive_types[type].hd_speed != 0);
-    const int is_ultra   = (strcmp(cdrom_get_internal_name(type), "86ultra") == 0);
-
-    return (hd_capable && (is_ultra || (cdrom_drive_types[type].hd_type == 0)));
+    return cdrom_reads_media(type, CDROM_MEDIA_BD_ROM);
 }
 
 int
 cdrom_is_cdr(const int type)
 {
-    return !!(cdrom_drive_types[type].supported_writable_media & CDROM_WM_CDR);
+    return cdrom_writes_media(type, CDROM_MEDIA_CD_R);
 }
 
 int
 cdrom_is_cdrw(const int type)
 {
-    return !!(cdrom_drive_types[type].supported_writable_media & CDROM_WM_CDRW);
+    return cdrom_writes_media(type, CDROM_MEDIA_CD_RW);
 }
 
+/* CD-R(W) recorders; DVD-RAM is a separate case, see cdrom_is_dvdram(). */
 int
 cdrom_is_writable(const int type)
 {
-    return !!(cdrom_drive_types[type].supported_writable_media);
+    return cdrom_is_cdr(type) || cdrom_is_cdrw(type);
+}
+
+int
+cdrom_is_dvdram(const int type)
+{
+    return cdrom_writes_media(type, CDROM_MEDIA_DVD_RAM);
+}
+
+int
+cdrom_is_pd(const int type)
+{
+    return cdrom_reads_media(type, CDROM_MEDIA_PD);
 }
 
 int
 cdrom_is_generic(const int type)
 {
-    return (cdrom_drive_types[type].speed == -1);
+    return (cdrom_get_media_read_speed(type, CDROM_MEDIA_CD_ROM) == -1);
 }
 
 int
@@ -1446,22 +1760,49 @@ cdrom_is_caddy(const int type)
     return cdrom_drive_types[type].caddy;
 }
 
+/** @return The CD read speed, -1 if the user picks it. */
 int
 cdrom_get_speed(const int type)
 {
-    return cdrom_drive_types[type].speed;
+    return cdrom_get_media_read_speed(type, CDROM_MEDIA_CD_ROM);
 }
 
+/** @return The DVD-ROM read speed, 0 if the drive reads no DVD, -1 if the user picks it. */
 int
 cdrom_get_dvd_speed(const int type)
 {
-    return cdrom_drive_types[type].dvd_speed;
+    return cdrom_get_media_read_speed(type, CDROM_MEDIA_DVD_ROM);
 }
 
+/**
+ * @return The Blu-ray read speed, else the HD DVD one; 0 if the drive reads neither,
+ *         -1 if the user picks it.
+ */
 int
 cdrom_get_hd_speed(const int type)
 {
-    return cdrom_drive_types[type].hd_speed;
+    const int bd = cdrom_get_media_read_speed(type, CDROM_MEDIA_BD_ROM);
+
+    return (bd != 0) ? bd : cdrom_get_media_read_speed(type, CDROM_MEDIA_HDDVD_ROM);
+}
+
+/**
+ * @brief The fastest CD-R or CD-RW write speed: the limit of SET CD SPEED and
+ *        the mode page.
+ *
+ * @return The speed, -1 if the user picks it or if the drive writes no CD.
+ */
+int
+cdrom_get_write_speed(const int type)
+{
+    const int cdr  = cdrom_get_media_write_speed(type, CDROM_MEDIA_CD_R);
+    const int cdrw = cdrom_get_media_write_speed(type, CDROM_MEDIA_CD_RW);
+
+    if ((cdr == -1) || (cdrw == -1))
+        return -1;
+    if ((cdr == 0) && (cdrw == 0))
+        return -1;
+    return MAX(cdr, cdrw);
 }
 
 int
@@ -1476,25 +1817,101 @@ cdrom_media_is_cd(const cdrom_t *dev)
     return ret;
 }
 
+/**
+ * @brief The read speed of the disc in the drive.
+ *
+ * A disc the drive does not read, taken with the capacity restriction off,
+ * goes at the speed of the closest type the drive reads.
+ *
+ * @return The speed, 0 if the drive reads nothing close, -1 if the user picks it.
+ */
+static int
+cdrom_get_disc_read_speed(const cdrom_t *dev)
+{
+    int speed = cdrom_get_media_read_speed(dev->type, dev->media_type);
+
+    if (speed == 0) {
+        switch (dev->media_type) {
+            case CDROM_MEDIA_CD_R:
+            case CDROM_MEDIA_CD_RW:
+                speed = cdrom_get_media_read_speed(dev->type, CDROM_MEDIA_CD_ROM);
+                break;
+            case CDROM_MEDIA_DVD_RAM:
+                speed = cdrom_get_media_read_speed(dev->type, CDROM_MEDIA_DVD_ROM);
+                break;
+            case CDROM_MEDIA_HDDVD_ROM:
+                speed = cdrom_get_media_read_speed(dev->type, CDROM_MEDIA_BD_ROM);
+                break;
+            case CDROM_MEDIA_BD_ROM:
+                speed = cdrom_get_media_read_speed(dev->type, CDROM_MEDIA_HDDVD_ROM);
+                break;
+            default:
+                break;
+        }
+    }
+
+    return speed;
+}
+
 /* Returns the speed that should be used for transfer-rate calculations
    given the currently inserted media. */
 int
 cdrom_get_active_speed(const cdrom_t *dev)
 {
-    if ((dev->cd_status == CD_STATUS_DVD) &&
-        (cdrom_drive_types[dev->type].dvd_speed != 0)) {
-        if (cdrom_drive_types[dev->type].dvd_speed == -1)
-            return (dev->dvd_speed > 0) ? dev->dvd_speed : dev->speed;
-        return cdrom_drive_types[dev->type].dvd_speed;
+    const int speed = cdrom_get_disc_read_speed(dev);
+
+    switch (dev->cd_status) {
+        case CD_STATUS_DVD:
+            if (speed == -1)
+                return (dev->dvd_speed > 0) ? dev->dvd_speed : dev->speed;
+            if (speed != 0)
+                return speed;
+            break;
+        case CD_STATUS_HDDVD:
+        case CD_STATUS_BLURAY:
+            if (speed == -1)
+                return (dev->hd_speed > 0) ? dev->hd_speed : 1;
+            if (speed != 0)
+                return speed;
+            break;
+        case CD_STATUS_DATA_ONLY:
+        case CD_STATUS_PAUSED:
+        case CD_STATUS_PLAYING:
+        case CD_STATUS_STOPPED:
+        case CD_STATUS_PLAYING_COMPLETED:
+        case CD_STATUS_HOLD:
+            /* A CD-R or CD-RW the drive reads slower than a pressed CD. */
+            if ((speed > 0) && (speed < cdrom_get_speed(dev->type)))
+                return MIN(dev->cur_speed, speed);
+            break;
+        default:
+            break;
     }
-    if (((dev->cd_status == CD_STATUS_HDDVD) || (dev->cd_status == CD_STATUS_BLURAY)) &&
-        (cdrom_drive_types[dev->type].hd_speed != 0)) {
-        if (cdrom_drive_types[dev->type].hd_speed == -1)
-            return (dev->hd_speed > 0) ? dev->hd_speed : 1;
-        return cdrom_drive_types[dev->type].hd_speed;
-    }
+
     /* Use the currently selected CD speed.*/
     return dev->cur_speed;
+}
+
+/** @return The speed a write to the disc in the drive goes at. */
+int
+cdrom_get_active_write_speed(const cdrom_t *dev)
+{
+    int speed;
+
+    if (dev->media_type == CDROM_MEDIA_DVD_RAM) {
+        speed = cdrom_get_media_write_speed(dev->type, CDROM_MEDIA_DVD_RAM);
+        if (speed <= 0)
+            speed = cdrom_get_active_speed(dev);
+        /* DVD-RAM recorders write at up to 5x. */
+        return MIN(speed, 5);
+    }
+
+    speed = cdrom_get_media_write_speed(dev->type, dev->media_type);
+    /* A CD-RW the drive writes slower than a CD-R. */
+    if ((speed > 0) && (speed < cdrom_get_write_speed(dev->type)))
+        return MIN(dev->cur_write_speed, speed);
+
+    return dev->cur_write_speed;
 }
 
 int
@@ -1721,7 +2138,7 @@ cdrom_dpm_get(const cdrom_t *dev, const uint32_t sector, double *angle, double *
 
 /* Emulated time in us. */
 static double
-cdrom_dpm_now_us(void)
+cdrom_now_us(void)
 {
     return ((double) tsc * 4294967296.0) / (double) TIMER_USEC;
 }
@@ -1744,7 +2161,7 @@ cdrom_dpm_period(cdrom_t *dev, const int num)
     if (cdrom_dpm_get(dev, (uint32_t) seek_lba, &to, &density) <= 0)
         return -1.0;
 
-    const double now  = cdrom_dpm_now_us();
+    const double now  = cdrom_now_us();
     double       turn_us_1x;
 
     if ((dev->cd_status == CD_STATUS_HDDVD) || (dev->cd_status == CD_STATUS_BLURAY))
@@ -1811,11 +2228,29 @@ cdrom_seek_time_to(cdrom_t *dev, const uint32_t lba)
     return cdrom_seek_time(dev);
 }
 
+/* Playback starts or moves: forget what was handed to the audio thread. */
+static void
+cdrom_audio_restart(cdrom_t *dev)
+{
+    dev->cd_buflen     = 0;
+    dev->audio_handed  = 0;
+    dev->pos_q_valid   = 0;
+    __atomic_add_fetch(&dev->audio_gen, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&dev->audio_failed, 0, __ATOMIC_RELAXED);
+    /* Once play stops, the position is where it got to, not a sector read
+       before it started. */
+    dev->cached_sector = -1;
+    dev->subc_sector   = -1;
+}
+
 void
 cdrom_stop(cdrom_t *dev)
 {
     if (dev->cd_status > CD_STATUS_DVD)
         dev->cd_status = CD_STATUS_STOPPED;
+
+    /* Sectors still on their way to the audio thread are not played. */
+    __atomic_add_fetch(&dev->audio_gen, 1, __ATOMIC_RELEASE);
 }
 
 void
@@ -1846,6 +2281,7 @@ cdrom_seek(cdrom_t *dev, const uint32_t pos, const uint8_t vendor_type)
     }
 
     cdrom_stop(dev);
+    cdrom_audio_restart(dev);
 
     dev->seek_pos      = real_pos;
 
@@ -1874,57 +2310,113 @@ cdrom_audio_deemphasize(int16_t *buffer)
             buffer[(i * 2) + j] = deemph_iir(j, buffer[(i * 2) + j]);
 }
 
+/* Emulation side, once per sector of emulated time: the next sector to play,
+   or -1 if nothing plays. The position, the end of play and a failed read
+   all follow emulated time, however late the audio thread runs. */
+int32_t
+cdrom_audio_advance(cdrom_t *dev, uint32_t *gen)
+{
+    *gen = dev->audio_gen;
+
+    if (dev->cd_status != CD_STATUS_PLAYING)
+        return -1;
+
+    if (__atomic_load_n(&dev->audio_failed, __ATOMIC_ACQUIRE) == (dev->audio_gen + 1)) {
+        cdrom_log(dev->log, "Read LBA %08X failed\n", dev->audio_sector);
+        __atomic_store_n(&dev->audio_failed, 0, __ATOMIC_RELAXED);
+        dev->cd_status    = CD_STATUS_STOPPED;
+        return -1;
+    }
+
+    if (dev->seek_pos >= dev->cd_end) {
+        cdrom_log(dev->log, "Playing completed\n");
+        dev->cd_status = CD_STATUS_PLAYING_COMPLETED;
+        return -1;
+    }
+
+    dev->audio_read   = 1;
+    dev->audio_sector = dev->seek_pos;
+    dev->audio_handed = 1;
+
+    return (int32_t) dev->seek_pos++;
+}
+
+/* Audio thread: read one sector handed over by cdrom_audio_advance() into
+   RAW_SECTOR_SIZE / 2 samples. Returns 0 if there is nothing to hear. */
+int
+cdrom_audio_render(cdrom_t *dev, const int32_t lba, const uint32_t gen, int16_t *output)
+{
+    uint8_t *raw = dev->audio_raw;
+    uint8_t  q[12];
+
+    /* Stopped, moved or ejected since this sector was handed over. */
+    if ((gen != __atomic_load_n(&dev->audio_gen, __ATOMIC_ACQUIRE)) || (dev->ops == NULL) ||
+        (dev->ops->read_sector == NULL)) {
+        memset(output, 0x00, RAW_SECTOR_SIZE);
+        return 0;
+    }
+
+    const int ret = dev->ops->read_sector(dev->local, raw, (uint32_t) lba);
+
+    if (ret <= 0) {
+        cdrom_log(dev->log, "Read LBA %08X failed\n", lba);
+        memset(output, 0x00, RAW_SECTOR_SIZE);
+        /* No disc stops play; an unreadable sector plays as silence. */
+        if (ret == 0)
+            __atomic_store_n(&dev->audio_failed, gen + 1, __ATOMIC_RELEASE);
+        return 0;
+    }
+
+    cdrom_log(dev->log, "Read LBA %08X successful\n", lba);
+
+    cdrom_decode_q(raw, q);
+    if (cdrom_q_is_position(q))
+        cdrom_audio_publish_q(dev, q, (uint32_t) lba, gen);
+
+    /* Q subchannel data in bit 6: 4-5-6-7-0-1-2-3. */
+    if (!dev->sound_on || ((raw[2353] >> 6) & 0x01)) {
+        /* Muted, or a data sector: silence. */
+        memset(output, 0x00, RAW_SECTOR_SIZE);
+        return 0;
+    }
+
+    memcpy(output, raw, RAW_SECTOR_SIZE);
+    if ((raw[2355] >> 6) & 0x01)
+        /* De-emphasize pre-emphasized audio. */
+        cdrom_audio_deemphasize(output);
+
+    return 1;
+}
+
+/* Both halves at once, for a caller without an audio thread. */
 int
 cdrom_audio_callback(cdrom_t *dev, int16_t *output, const int len)
 {
     int ret = 1;
 
     while (dev->cd_buflen < len) {
-        if (dev->seek_pos < dev->cd_end) {
-            dev->audio_read = 1;
-            ret = dev->ops->read_sector(dev->local,
-                                        dev->raw_buffer[dev->cur_buf ^ 1],
-                                        dev->seek_pos);
-            dev->edc_missing = (ret == 2);
-            if (!dev->sound_on)
-                memset(dev->raw_buffer[dev->cur_buf ^ 1], 0x00, 2352);
-            dev->cur_buf ^= 1;
-            if (ret) {
-                cdrom_log(dev->log, "Read LBA %08X successful\n", dev->seek_pos);
-                dev->cached_sector = dev->seek_pos;
-                /* Q subchannel data in bit 6: 4-5-6-7-0-1-2-3. */
-                if ((dev->raw_buffer[dev->cur_buf][2353] >> 6) & 0x01)
-                    /* Data sector, copy silence into buffer. */
-                    memset((uint8_t *) &(dev->cd_buffer[dev->cd_buflen]),
-                           0x00, RAW_SECTOR_SIZE);
-                else {
-                    memcpy((uint8_t *) &(dev->cd_buffer[dev->cd_buflen]),
-                           dev->raw_buffer[dev->cur_buf], RAW_SECTOR_SIZE);
-                    if ((dev->raw_buffer[dev->cur_buf][2355] >> 6) & 0x01)
-                        /* De-emphasize pre-emphasized audio. */
-                        cdrom_audio_deemphasize(&(dev->cd_buffer[dev->cd_buflen]));
-                }
-                dev->seek_pos++;
-                dev->cd_buflen += (RAW_SECTOR_SIZE / 2);
+        uint32_t      gen;
+        const int32_t lba = cdrom_audio_advance(dev, &gen);
 
-                dev->subc_sector   = -1;
-
-                ret = 1;
-            } else {
-                cdrom_log(dev->log, "Read LBA %08X failed\n", dev->seek_pos);
-                memset(&(dev->cd_buffer[dev->cd_buflen]), 0x00,
-                       (CD_BUF_SIZE - dev->cd_buflen) * 2);
-                dev->cd_status    = CD_STATUS_STOPPED;
-                dev->cd_buflen    = len;
-                ret               = 0;
-            }
-        } else {
-            cdrom_log(dev->log, "Playing completed\n");
+        if (lba < 0) {
             memset(&dev->cd_buffer[dev->cd_buflen], 0x00, (CD_BUF_SIZE - dev->cd_buflen) * 2);
-            dev->cd_status    = CD_STATUS_PLAYING_COMPLETED;
-            dev->cd_buflen    = len;
-            ret               = 0;
+            dev->cd_buflen = len;
+            ret            = 0;
+            break;
         }
+
+        (void) cdrom_audio_render(dev, lba, gen, &dev->cd_buffer[dev->cd_buflen]);
+
+        if (__atomic_load_n(&dev->audio_failed, __ATOMIC_ACQUIRE)) {
+            __atomic_store_n(&dev->audio_failed, 0, __ATOMIC_RELAXED);
+            dev->cd_status    = CD_STATUS_STOPPED;
+            memset(&dev->cd_buffer[dev->cd_buflen], 0x00, (CD_BUF_SIZE - dev->cd_buflen) * 2);
+            dev->cd_buflen = len;
+            ret            = 0;
+            break;
+        }
+
+        dev->cd_buflen += (RAW_SECTOR_SIZE / 2);
     }
 
     memcpy(output, dev->cd_buffer, len * 2);
@@ -1932,7 +2424,7 @@ cdrom_audio_callback(cdrom_t *dev, int16_t *output, const int len)
     dev->cd_buflen -= len;
 
     if (!dev->sound_on)
-        ret               = 0;
+        ret = 0;
 
     cdrom_log(dev->log, "Audio callback returning %i\n", ret);
     return ret;
@@ -2038,7 +2530,7 @@ cdrom_audio_play(cdrom_t *dev, const uint32_t pos, const uint32_t len, const int
             dev->seek_pos      = pos2;
             dev->cd_end        = len2;
             dev->cd_status     = CD_STATUS_PLAYING;
-            dev->cd_buflen     = 0;
+            cdrom_audio_restart(dev);
 
             if (dev->cached_sector != dev->seek_pos) {
                 dev->cached_sector = -1;
@@ -2113,7 +2605,7 @@ cdrom_audio_track_search(cdrom_t *dev, const uint32_t pos,
             cdrom_log(dev->log, "Track Search Toshiba: LBA=%08X.\n", pos);
 
             dev->cd_end    = dev->cdrom_capacity;
-            dev->cd_buflen = 0;
+            cdrom_audio_restart(dev);
 
             dev->cd_status = playbit ? CD_STATUS_PLAYING : CD_STATUS_HOLD;
 
@@ -2169,7 +2661,7 @@ cdrom_audio_track_search_pioneer(cdrom_t *dev, const uint32_t pos,
             cdrom_log(dev->log, "Track Search Pioneer: LBA=%08X.\n", pos);
 
             dev->cd_end    = dev->cdrom_capacity;
-            dev->cd_buflen = 0;
+            cdrom_audio_restart(dev);
 
             dev->cd_status = playbit ? CD_STATUS_PLAYING : CD_STATUS_HOLD;
 
@@ -2198,7 +2690,7 @@ cdrom_audio_play_pioneer(cdrom_t *dev, const uint32_t pos)
 
         dev->cd_end = pos2;
 
-        dev->cd_buflen = 0;
+        cdrom_audio_restart(dev);
 
         dev->cd_status = CD_STATUS_PLAYING;
 
@@ -2259,7 +2751,7 @@ cdrom_audio_play_toshiba(cdrom_t *dev, const uint32_t pos, const int type)
             cdrom_log(dev->log, "Toshiba Play Audio: LBA=%08X.\n", pos2);
 
             dev->cd_status = CD_STATUS_PLAYING;
-            dev->cd_buflen = 0;
+            cdrom_audio_restart(dev);
         }
     }
 
@@ -2284,7 +2776,7 @@ cdrom_audio_scan(cdrom_t *dev, const uint32_t pos)
         /* Do this at this point, since it's at this point that we know the
            actual LBA position to start playing from. */
         if (dev->ops->get_track_type(dev->local, pos) & CD_TRACK_AUDIO) {
-            dev->cd_buflen = 0;
+            cdrom_audio_restart(dev);
             ret            = 1;
         } else {
             cdrom_log(dev->log, "LBA %08X not on an audio track\n", pos);
@@ -2311,18 +2803,47 @@ cdrom_get_current_status(const cdrom_t *dev)
     return ret;
 }
 
+/* Policenauts waits for the relative Q time to decrease after the logo jingle.
+   In MAME's CDR-52 emulation the firmware repeatedly jumps the pickup back
+   one turn (about 18 frames at this position). The early NEC 260 behavior
+   is inferred from the game and this trace. Real hardware may differ. */
+static void
+cdrom_audio_hold_position(subchannel_t *q, const uint8_t frames)
+{
+    if (!frames || (q->attr & 0x04) || (q->index != 1))
+        return;
+
+    const uint32_t absolute = MSF_TO_FRAMES(q->abs_m, q->abs_s, q->abs_f);
+    const uint32_t relative = MSF_TO_FRAMES(q->rel_m, q->rel_s, q->rel_f);
+
+    /* Keep the whole turn within the current track and the program area. */
+    if ((relative + 1 < frames) || (absolute + 1 < 150u + frames))
+        return;
+
+    const uint64_t ticks = (uint64_t) (cdrom_now_us() * CD_FPS / 1000000.0);
+    const uint32_t back  = frames - 1 - (ticks % frames);
+
+    FRAMES_TO_MSF(absolute - back, &q->abs_m, &q->abs_s, &q->abs_f);
+    FRAMES_TO_MSF(relative - back, &q->rel_m, &q->rel_s, &q->rel_f);
+}
+
 void
 cdrom_get_current_subchannel(cdrom_t *dev, uint8_t *b, const int msf)
 {
     const uint8_t       format    = b[0];
     const subchannel_t *subc      = &dev->cached_subc;
+    subchannel_t        position;
     int                 base      = 0;
     int                 diff      = 4;
 
-    if (dev->cached_sector == -1)
-        cdrom_get_subchannel(dev, dev->seek_pos, 1);
-    else
-        cdrom_get_subchannel(dev, dev->cached_sector, 1);
+    cdrom_get_subchannel(dev, cdrom_q_sector(dev), 1);
+
+    if ((format == 0x01) && (dev->bus_type == CDROM_BUS_ATAPI) &&
+        (dev->cd_status == CD_STATUS_PLAYING_COMPLETED) && dev->audio_read && (dev->seek_pos == dev->cd_end)) {
+        position = *subc;
+        cdrom_audio_hold_position(&position, cdrom_drive_types[dev->type].audio_hold_frames);
+        subc = &position;
+    }
 
     cdrom_log(dev->log, "Returned subchannel absolute at %02i:%02i.%02i, "
               "relative at %02i:%02i.%02i, seek pos = %08x, cd_end = %08x.\n",
@@ -2428,10 +2949,7 @@ cdrom_get_current_subchannel_sony(cdrom_t *dev, uint8_t *b, const int msf)
 {
     const subchannel_t *subc = &dev->cached_subc;
 
-    if (dev->cached_sector == -1)
-        cdrom_get_subchannel(dev, dev->seek_pos, 1);
-    else
-        cdrom_get_subchannel(dev, dev->cached_sector, 1);
+    cdrom_get_subchannel(dev, cdrom_q_sector(dev), 1);
 
     cdrom_log(dev->log, "Returned subchannel at %02i:%02i.%02i, seek pos = %08x, "
               "cd_end = %08x, msf = %x.\n",
@@ -2466,10 +2984,7 @@ cdrom_get_audio_status_pioneer(cdrom_t *dev, uint8_t *b)
     uint8_t             ret;
     const subchannel_t *subc = &dev->cached_subc;
 
-    if (dev->cached_sector == -1)
-        cdrom_get_subchannel(dev, dev->seek_pos, 0);
-    else
-        cdrom_get_subchannel(dev, dev->cached_sector, 0);
+    cdrom_get_subchannel(dev, cdrom_q_sector(dev), 0);
 
     if (dev->cd_status & CD_STATUS_HAS_AUDIO) {
         if (dev->cd_status == CD_STATUS_PLAYING)
@@ -2495,10 +3010,7 @@ cdrom_get_audio_status_sony(cdrom_t *dev, uint8_t *b, const int msf)
     const subchannel_t *subc = &dev->cached_subc;
     uint8_t             ret;
 
-    if (dev->cached_sector == -1)
-        cdrom_get_subchannel(dev, dev->seek_pos, 1);
-    else
-        cdrom_get_subchannel(dev, dev->cached_sector, 1);
+    cdrom_get_subchannel(dev, cdrom_q_sector(dev), 1);
 
     if (dev->cd_status & CD_STATUS_HAS_AUDIO) {
         if (dev->cd_status == CD_STATUS_PLAYING)
@@ -2539,10 +3051,10 @@ cdrom_get_current_subcodeq(cdrom_t *dev, uint8_t *b, const int nec)
 {
     const subchannel_t *subc = &dev->cached_subc;
 
-    if ((dev->cached_sector == -1) || (nec && (dev->cd_status == CD_STATUS_PLAYING_COMPLETED)))
+    if (nec && (dev->cd_status == CD_STATUS_PLAYING_COMPLETED))
         cdrom_get_subchannel(dev, dev->seek_pos, 0);
     else
-        cdrom_get_subchannel(dev, dev->cached_sector, 0);
+        cdrom_get_subchannel(dev, cdrom_q_sector(dev), 0);
 
     b[0] = nec ? subc->attr : ((subc->attr >> 4) | ((subc->attr & 0xf) << 4));
     b[1] = subc->track;
@@ -2607,9 +3119,7 @@ cdrom_read_pma(const cdrom_t *dev, uint8_t *b, const int max_len)
 int
 cdrom_read_atip(const cdrom_t *dev, uint8_t *b, const int max_len)
 {
-    if (max_len < 28)
-        return -1;
-
+    /* The length is that of the whole ATIP, even if not all of it is transferred. */
     b[ 0] = 0x00; /* ATIP Data Length (MSB) */
     b[ 1] = 0x1a; /* ATIP Data Length (LSB) */
     b[ 2] = 0x00; /* Reserved */
@@ -2617,7 +3127,8 @@ cdrom_read_atip(const cdrom_t *dev, uint8_t *b, const int max_len)
     // Special Information 1
     b[ 4] = 0xd0; /* Indicative Target Writing Power, Reference Speed */
     b[ 5] = 0x00; /* URU */
-    b[ 6] = (dev->blank_media == CD_BLANK_CDRW) ? 0xd8 : 0x98; /* 1, Disc Type, Disc Sub-Type, A1 Valid, A2 Valid, A3 Valid*/
+    /* The sub-type of a CD-RW is its speed class. Any recorder takes the standard one. */
+    b[ 6] = (dev->blank_media == CD_BLANK_CDRW) ? 0xc0 : 0x98; /* 1, Disc Type, Disc Sub-Type, A1 Valid, A2 Valid, A3 Valid*/
     b[ 7] = 0x00; /* Reserved*/
     // Special Information 2
     b[ 8] = 0x61; /* ATIP Start Time of Lead-in (Min) */
@@ -2645,7 +3156,7 @@ cdrom_read_atip(const cdrom_t *dev, uint8_t *b, const int max_len)
     b[26] = 0x80; /* A3 Values */
     b[27] = 0x00; /* Reserved */
 
-    return 28;
+    return MIN(28, max_len);
 }
 
 int
@@ -2669,12 +3180,11 @@ cdrom_read_toc(const cdrom_t *dev, uint8_t *b, const int type,
             return 0;
     }
 
-    len = MIN(len, max_len);
-
+    /* The length is that of the whole TOC, even if not all of it is transferred. */
     b[0] = (uint8_t) (((len - 2) >> 8) & 0xff);
     b[1] = (uint8_t) ((len - 2) & 0xff);
 
-    return len;
+    return MIN(len, max_len);
 }
 
 int
@@ -2746,10 +3256,7 @@ cdrom_get_q(cdrom_t *dev, uint8_t *buf, int curtoctrk, uint8_t mode)
     if (!mode) {
         const subchannel_t *subc = &dev->cached_subc;
 
-        if (dev->cached_sector == -1)
-            cdrom_get_subchannel(dev, dev->seek_pos, 0);
-        else
-            cdrom_get_subchannel(dev, dev->cached_sector, 0);
+        cdrom_get_subchannel(dev, cdrom_q_sector(dev), 0);
 
         buf[0] = subc->attr;
         buf[1] = subc->track;
@@ -2864,19 +3371,36 @@ cdrom_read_disc_info_toc(cdrom_t *dev, uint8_t *b,
         case 3:
             if (dev->is_nec) { /* Undocumented on NEC CD-ROM's, from information based on sr_vendor.c from the Linux kernel */
                 if ((track == 0xa0) || (track == 0xb0)) { /*TOC type session */
-                    b[14] = 0x00;
+                    int last = -1;
 
-                    if (num > 0)
+                    if (num > 0) {
                         first = find_track(trti, num, 1);
+                        last  = find_track(trti, num, 0);
+                    }
 
                     if (first == -1)
                         ret = 0;
                     else {
-                        temp  = MSFtoLBA(trti[first].pm, trti[first].ps, trti[first].pf) - 150;
+                        const int multi = (trti[last].session != trti[first].session);
+
+                        /* The first track of the last session. */
+                        while ((trti[first].session != trti[last].session) ||
+                               (trti[first].point < 1) || (trti[first].point > 99))
+                            first++;
+
                         b[2]  = (trti[first].adr_ctl >> 4) | (trti[first].adr_ctl << 4);
-                        b[15] = bin2bcd(temp >> 24);
-                        b[16] = bin2bcd(temp >> 16);
-                        b[17] = bin2bcd(temp >> 8);
+
+                        /*
+                           B0h and the start of the last session, in BCD M:S:F without the
+                           2-second offset, or zeroes if there is only one session. Both
+                           sr_vendor.c and the PC-98 Windows 98 SCSI1HLP.VXD read it so.
+                         */
+                        temp  = multi ? (MSFtoLBA(trti[first].pm, trti[first].ps,
+                                                  trti[first].pf) - 150) : 0;
+                        b[14] = multi ? 0xb0 : 0x00;
+                        b[15] = bin2bcd(temp / 4500);
+                        b[16] = bin2bcd((temp / 75) % 60);
+                        b[17] = bin2bcd(temp % 75);
                     }
                 } else {
                     if (num != 0) {
@@ -3281,13 +3805,21 @@ cdrom_read_dvd_structure(const cdrom_t *dev, const uint8_t layer, const uint8_t 
     int      ret             = 0;
     uint64_t total_sectors;
 
+    /* DVD-RAM has structures of its own, the write protection one among them. */
+    if (dev->dvd_ram && (dev->cd_status == CD_STATUS_DVD) &&
+        (dev->ops != NULL) && (dev->ops->read_dvd_structure != NULL)) {
+        ret = dev->ops->read_dvd_structure(dev->local, layer, format, buffer, info);
+        if (ret != 0)
+            return ret;
+    }
+
     if (format < 0xc0) {
         if (dev->cd_status != CD_STATUS_DVD) {
             *info = format;
 #ifdef IS_TEST
             ret   = -1;
 #else
-            ret   = -(SENSE_ILLEGAL_REQUEST << 16) | (ASC_INCOMPATIBLE_FORMAT << 8);
+            ret   = CDROM_DVD_STRUCTURE_ERROR(SENSE_ILLEGAL_REQUEST, ASC_INCOMPATIBLE_FORMAT);
 #endif
         } else if ((dev->ops != NULL) && (dev->ops->read_dvd_structure != NULL))
             ret   = dev->ops->read_dvd_structure(dev->local, layer, format, buffer, info);
@@ -3305,7 +3837,7 @@ cdrom_read_dvd_structure(const cdrom_t *dev, const uint8_t layer, const uint8_t 
 #ifdef IS_TEST
                 ret   = -1;
 #else
-                ret   = -(SENSE_ILLEGAL_REQUEST << 16) | (ASC_INV_FIELD_IN_CMD_PACKET << 8);
+                ret   = CDROM_DVD_STRUCTURE_ERROR(SENSE_ILLEGAL_REQUEST, ASC_INV_FIELD_IN_CMD_PACKET);
 #endif
             } else {
                 if (total_sectors == 0) {
@@ -3313,7 +3845,7 @@ cdrom_read_dvd_structure(const cdrom_t *dev, const uint8_t layer, const uint8_t 
 #ifdef IS_TEST
                     ret   = -1;
 #else
-                    ret   = -(SENSE_NOT_READY << 16) | (ASC_MEDIUM_NOT_PRESENT << 8);
+                    ret   = CDROM_DVD_STRUCTURE_ERROR(SENSE_NOT_READY, ASC_MEDIUM_NOT_PRESENT);
 #endif
                 } else {
                     buffer[4] = 0x01;    /* DVD-ROM, part version 1. */
@@ -3410,7 +3942,7 @@ cdrom_read_dvd_structure(const cdrom_t *dev, const uint8_t layer, const uint8_t 
 #ifdef IS_TEST
             ret   = -1;
 #else
-            ret   = -(SENSE_ILLEGAL_REQUEST << 16) | (ASC_INV_FIELD_IN_CMD_PACKET << 8);
+            ret   = CDROM_DVD_STRUCTURE_ERROR(SENSE_ILLEGAL_REQUEST, ASC_INV_FIELD_IN_CMD_PACKET);
 #endif
             break;
     }
@@ -3523,6 +4055,9 @@ cdrom_read_disc_information(const cdrom_t *dev, uint8_t *buffer)
         buffer[ 2] |= 0x10;   /* Erasable */
     if (wi.fixed_packet != 0)
         buffer[ 2] = (buffer[ 2] & 0x10) | 0x05;
+    if (dev->dvd_ram)
+        /* Erasable, complete session, random-access writable media ("others"). */
+        buffer[ 2] = 0x1f;
     buffer[ 3] = first;       /* Number of First Track on Disc */
     buffer[ 4] = sessions;    /* Number of Sessions (LSB) */
     buffer[ 5] = ls_first;    /* First Track Number in Last Session (LSB) */
@@ -3792,20 +4327,52 @@ cdrom_set_empty(cdrom_t *dev)
 }
 
 
-/* Maximum sector count this drive type may accept when capacity is restricted. */
+/**
+ * @brief The most sectors a disc may have with the capacity restriction on: those
+ *        of the largest disc type the drive reads, Blu-ray on a drive that also
+ *        reads HD DVD.
+ */
 static uint32_t
 cdrom_drive_max_sectors(const cdrom_t *dev)
 {
-    const struct cdrom_drive_types_s *dt = &cdrom_drive_types[dev->type];
-    if (dt->hd_speed != 0) {
-        /* HD-capable: limit by preferred high-def format. */
-        if (dt->hd_type == 1)
-            return HDDVD_MAX_SECTORS;
+    if (cdrom_reads_media(dev->type, CDROM_MEDIA_BD_ROM))
         return BD_MAX_SECTORS;
-    }
-    if (dt->is_dvd)
+    if (cdrom_reads_media(dev->type, CDROM_MEDIA_HDDVD_ROM))
+        return HDDVD_MAX_SECTORS;
+    if (cdrom_reads_media(dev->type, CDROM_MEDIA_DVD_ROM) ||
+        cdrom_reads_media(dev->type, CDROM_MEDIA_DVD_RAM))
         return DVD_MAX_SECTORS;
     return CD_MAX_SECTORS;
+}
+
+/**
+ * @brief The type of the disc the drive has open.
+ *
+ * @param media What ops->is_dvd() returned for it.
+ * @return The CDROM_MEDIA_*.
+ */
+static int
+cdrom_detect_media_type(const cdrom_t *dev, const int media)
+{
+    switch (media) {
+        case 1:
+            return dev->dvd_ram ? CDROM_MEDIA_DVD_RAM : CDROM_MEDIA_DVD_ROM;
+        case 2:
+            return CDROM_MEDIA_HDDVD_ROM;
+        case 3:
+            return CDROM_MEDIA_BD_ROM;
+        default:
+            break;
+    }
+
+    if (dev->blank_media == CD_BLANK_CDRW)
+        return CDROM_MEDIA_CD_RW;
+    if (dev->blank_media == CD_BLANK_CDR)
+        return CDROM_MEDIA_CD_R;
+    if ((dev->ops != NULL) && (dev->ops->get_cd_media_type != NULL))
+        return dev->ops->get_cd_media_type(dev->local);
+
+    return CDROM_MEDIA_CD_ROM;
 }
 
 static uint32_t
@@ -3826,14 +4393,11 @@ cdrom_clamp_capacity(cdrom_t *dev, int media)
 
 /* Returns 1 if the media should be rejected under the current restriction policy. */
 static int
-cdrom_media_rejected(const cdrom_t *dev, int media, uint32_t capacity)
+cdrom_media_rejected(const cdrom_t *dev, int media_type, uint32_t capacity)
 {
     if (!dev->restricted_capacity)
         return 0;
-    /* Type incompatibility is always rejected. */
-    if (media == 1 && !cdrom_is_dvd(dev->type))
-        return 1;
-    if ((media == 2 || media == 3) && cdrom_drive_types[dev->type].hd_speed == 0)
+    if (!cdrom_reads_media(dev->type, media_type))
         return 1;
     /* Size exceeds what this drive type is allowed to accept. */
     if (capacity > cdrom_drive_max_sectors(dev))
@@ -3851,13 +4415,14 @@ cdrom_update_status(cdrom_t *dev)
 
     /* All good, reset state. */
     dev->seek_pos       = 0;
-    dev->cd_buflen      = 0;
+    cdrom_audio_restart(dev);
 
     int media = dev->ops->is_dvd(dev->local);
     uint32_t capacity = dev->ops->get_last_block(dev->local);
     dev->cdrom_capacity = capacity;
+    dev->media_type     = cdrom_detect_media_type(dev, media);
 
-    int rejected = cdrom_media_rejected(dev, media, capacity);
+    int rejected = cdrom_media_rejected(dev, dev->media_type, capacity);
 
     if (media == 1) { /* DVD */
         dev->cd_status = rejected ? CD_STATUS_DVD_REJECTED : CD_STATUS_DVD;
@@ -3949,9 +4514,10 @@ cdrom_insert_blank(cdrom_t *dev, const char *fn, const int type)
     } else {
         // All looking good, reset state
         dev->seek_pos = 0;
-        dev->cd_buflen = 0;
+        cdrom_audio_restart(dev);
         dev->cd_status = CD_STATUS_DATA_ONLY;
         dev->blank_media = type;
+        dev->media_type = (type == CD_BLANK_CDRW) ? CDROM_MEDIA_CD_RW : CDROM_MEDIA_CD_R;
         dev->cdrom_capacity = 0;
         cdrom_log(dev->log, "Blank CD-R created\n");
         cdrom_insert(dev->id);
@@ -3961,6 +4527,10 @@ cdrom_insert_blank(cdrom_t *dev, const char *fn, const int type)
             cdrom_insert(dev->id);
     }
 
+#ifndef IS_TEST
+    /* Not mounted through media.c, so it would go on with the set of the disc before. */
+    media_reset_series(MEDIA_CDROM, dev->id);
+#endif
     cdrom_media_changed(dev->id);
 
     return ret;
@@ -3977,12 +4547,48 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
     if (fn != dev->image_path)
         strcpy(dev->image_path, fn);
 
+    dev->dvd_ram    = 0;
+    dev->dvd_ram_wp = 0;
+
+#ifndef IS_TEST
+    if (cdrom_is_pd(dev->type)) {
+        scsi_pd_unload_drive(dev);
+        dev->pd_slot = CDROM_PD_SLOT_EMPTY;
+        dev->pd_wp   = 0;
+
+        if ((strlen(dev->image_path) != 0) && cdrom_image_is_pd(dev->image_path)) {
+            dev->ops           = NULL;
+            dev->local         = NULL;
+            dev->cd_status     = CD_STATUS_EMPTY;
+            dev->cached_sector = -1;
+            dev->subc_sector   = -1;
+            dev->dpm_angle     = -1.0;
+
+            if (scsi_pd_load_drive(dev, dev->image_path))
+                return 0;
+
+            dev->image_path[0] = 0;
+            cdrom_media_changed(dev->id);
+            return 1;
+        }
+    }
+#endif
+
     /* Open the target. */
 #ifndef IS_TEST
     if ((strlen(dev->image_path) != 0) &&
         (strstr(dev->image_path, "ioctl://") == dev->image_path))
         dev->local = ioctl_open(dev, dev->image_path);
-    else if (wimage_can_resume(dev->image_path)) {
+    else if ((strstr(dev->image_path, "hsf://") == dev->image_path) ||
+             (strstr(dev->image_path, "udf://") == dev->image_path))
+        dev->local = image_open(dev, dev->image_path);
+    else if (cdrom_image_is_dvdram(dev->image_path))
+        dev->local = dvdram_image_open(dev, dev->image_path);
+    else if (cdrom_is_dvdram(dev->type) && cdrom_image_is_dvdram_iso(dev->image_path)) {
+        dev->local = dvdram_image_open(dev, dev->image_path);
+        if (dev->local == NULL)
+            dev->local = image_open(dev, dev->image_path);
+    } else if (wimage_can_resume(dev->image_path)) {
         /* A disc that can still be recorded on goes back in the recorder. */
         int type = CD_BLANK_CDR;
 
@@ -4016,6 +4622,7 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
 
     dev->cached_sector  = -1;
     dev->subc_sector    = -1;
+    dev->pos_q_valid    = 0;
 
     dev->dpm_angle = -1.0;
 
@@ -4030,7 +4637,11 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
     } else {
         /* All good, reset state. */
         dev->seek_pos       = 0;
-        dev->cd_buflen      = 0;
+        cdrom_audio_restart(dev);
+        if (dev->dvd_ram)
+            dev->sector_size = COOKED_SECTOR_SIZE;
+        if (cdrom_is_pd(dev->type))
+            dev->pd_slot = CDROM_PD_SLOT_CD;
 
         if ((dev->ops->is_empty != NULL) && dev->ops->is_empty(dev->local))
             dev->cd_status = CD_STATUS_EMPTY;
@@ -4038,8 +4649,9 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
             int media = dev->ops->is_dvd(dev->local);
             uint32_t capacity = dev->ops->get_last_block(dev->local);
             dev->cdrom_capacity = capacity;
+            dev->media_type     = cdrom_detect_media_type(dev, media);
 
-            int rejected = cdrom_media_rejected(dev, media, capacity);
+            int rejected = cdrom_media_rejected(dev, dev->media_type, capacity);
 
 #ifndef IS_TEST
             if (rejected)
@@ -4081,6 +4693,10 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
             cdrom_insert(dev->id);
     }
 
+    /* Everything is set up, so the backend may report changes from here on. */
+    if ((dev->local != NULL) && (dev->ops != NULL) && (dev->ops->activate != NULL))
+        dev->ops->activate(dev->local);
+
     return ret;
 }
 
@@ -4119,15 +4735,11 @@ cdrom_hard_reset(void)
             }
         }
         if (!mitsumi_bus_found) {
-            bool mitsumi_bus_enabled = false;
-            for (uint8_t i = 0; i < CDROM_NUM; i++) {
-                if (!cdrom[i].bus_type) {
-                    mitsumi_bus_enabled = true;
-                    cdrom[i].bus_type = CDROM_BUS_MITSUMI;
-                    break;
-                }
-            }
-            if (!mitsumi_bus_enabled) {
+            uint8_t slot = 0;
+            while ((slot < CDROM_NUM) && cdrom[slot].bus_type)
+                slot++;
+            if (slot == CDROM_NUM) {
+                slot = 0;
                 cdrom[0].priv        = NULL;
                 cdrom[0].ops         = NULL;
                 cdrom[0].local       = NULL;
@@ -4135,11 +4747,11 @@ cdrom_hard_reset(void)
                 cdrom[0].close       = NULL;
                 cdrom[0].get_volume  = NULL;
                 cdrom[0].get_channel = NULL;
-                cdrom[0].bus_type    = CDROM_BUS_MITSUMI;
                 cdrom[0].res         = 0;
-                cdrom[0].speed       = 2;
-                cdrom[0].type        = 0;
             }
+            cdrom[slot].bus_type = CDROM_BUS_MITSUMI;
+            cdrom[slot].type     = cdrom_get_from_internal_name(CDROM_MITSUMI_DEFAULT);
+            cdrom[slot].speed    = cdrom_get_speed(cdrom[slot].type);
         }
     }
 #endif
@@ -4310,6 +4922,14 @@ cdrom_exit(const uint8_t id)
         dev->ops = NULL;
     }
 
+#ifndef IS_TEST
+    if (cdrom_is_pd(dev->type)) {
+        scsi_pd_unload_drive(dev);
+        dev->pd_slot = CDROM_PD_SLOT_EMPTY;
+        dev->pd_wp   = 0;
+    }
+#endif
+
     memset(dev->image_path, 0, sizeof(dev->image_path));
 
     cdrom_log(dev->log, "cdrom_exit(): cdrom_insert()\n");
@@ -4323,7 +4943,8 @@ cdrom_is_empty(const uint8_t id)
     int            ret = 0;
 
     /* This entire block should be in cdrom.c/cdrom_eject(dev*) ... */
-    if ((strlen(dev->image_path) == 0) || (dev->cd_status == CD_STATUS_EMPTY))
+    if ((strlen(dev->image_path) == 0) ||
+        ((dev->cd_status == CD_STATUS_EMPTY) && (dev->pd_slot != CDROM_PD_SLOT_PD)))
         /* Switch from empty to empty. Do nothing. */
         ret = 1;
 
@@ -4378,6 +4999,8 @@ cdrom_mount(const uint8_t id, const char *path, UNUSED(int wp), int *left_out)
 #endif
 
     cdrom_load(dev, dev->image_path, 1);
+
+    dev->swapped = !was_empty;
 
     /* Signal media change to the emulated machine. */
     if (dev->insert) {
@@ -4708,6 +5331,10 @@ cdrom_get_data_block_start_sao(int data_block_type)
 int
 cdrom_get_write_block_size(const cdrom_t *dev, int sector, int write_type, int data_block_type)
 {
+    /* DVD-RAM takes plain user blocks, whatever the write parameters say. */
+    if (dev->dvd_ram)
+        return COOKED_SECTOR_SIZE;
+
     if (write_type == 2) {
         if ((dev->ops == NULL) || (dev->ops->get_sao_block_type == NULL) ||
             dev->ops->get_sao_block_type(dev->local, sector, &data_block_type))
@@ -4730,6 +5357,20 @@ cdrom_writesector(cdrom_t *dev, const uint8_t *buffer, int sector, int write_typ
     int     form                = 0;
 
     cdrom_log(dev->log, "CD-ROM write sector:\n");
+
+    if (dev->dvd_ram) {
+        if ((dev->ops == NULL) || (dev->ops->write_block == NULL) || dev->dvd_ram_wp ||
+            (sector < 0) || (dev->ops->write_block(dev->local, buffer, sector) <= 0)) {
+            cdrom_log(dev->log, "    Error: DVD-RAM block %i not written\n", sector);
+            return -1;
+        }
+
+        /* The drive may have the block in its read cache. */
+        if (dev->cached_sector == sector)
+            dev->cached_sector = -1;
+
+        return 1;
+    }
 
     if ((dev->ops == NULL) || (dev->ops->write_sector == NULL)) {
         cdrom_log(dev->log, "    Error: Image not writable\n");
@@ -4925,6 +5566,29 @@ cdrom_get_format_capacities(const cdrom_t *dev, uint8_t *b)
     cdrom_write_info_t wi     = { 0 };
     uint32_t           cur    = blocks;
     int                len    = 12;
+
+    if (dev->dvd_ram) {
+        /* Formatted media, and a full format (type 00h) of the same size. */
+        cur = dev->cdrom_capacity + 1;
+
+        memset(b, 0x00, 20);
+
+        b[ 3] = 16;
+        b[ 4] = (cur >> 24) & 0xff;
+        b[ 5] = (cur >> 16) & 0xff;
+        b[ 6] = (cur >> 8) & 0xff;
+        b[ 7] = cur & 0xff;
+        b[ 8] = 0x02;    /* Formatted media. */
+        b[10] = 0x08;    /* 2048-byte blocks. */
+        b[12] = (cur >> 24) & 0xff;
+        b[13] = (cur >> 16) & 0xff;
+        b[14] = (cur >> 8) & 0xff;
+        b[15] = cur & 0xff;
+        b[16] = 0x00 << 2;    /* Full format. */
+        b[18] = 0x08;         /* Block length. */
+
+        return 20;
+    }
 
     if ((dev->ops != NULL) && (dev->ops->get_write_info != NULL))
         dev->ops->get_write_info(dev->local, &wi);

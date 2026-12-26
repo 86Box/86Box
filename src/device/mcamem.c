@@ -18,7 +18,7 @@
  *          run before they can register themselves on the bus.
  *
  * Authors: Fred N. van Kempen, <decwiz@yahoo.com>
- *          WNT50
+ *          WNT50, <wnt2195@gmail.com>
  *
  *          Copyright 2018 Fred N. van Kempen.
  *          Copyright 2026 WNT50.
@@ -89,6 +89,10 @@ int
 mcamem_get_from_internal_name(const char *str)
 {
     int c = 0;
+
+    /* Compatibility with the legacy internal name in old configs. */
+    if (!strcmp(str, "ibm_xma_mca_2mb_device"))
+        str = "ibm_xma_mca_2mb";
 
     while (mcamem_cards[c].device != NULL) {
         if (!strcmp(mcamem_cards[c].device->internal_name, str))

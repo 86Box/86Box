@@ -7,7 +7,7 @@
  *          This file is part of the 86Box distribution.
  *
  *          UTF-8 and UTF-16 file name helpers shared by the FAT volume
- *          generator and the virtual ISO.
+ *          generator, the virtual ISO and the CD image formats.
  *
  * Authors: RichardG, <richardg867@gmail.com>
  *
@@ -23,93 +23,135 @@
 #ifdef __APPLE__
 #    include <CoreFoundation/CoreFoundation.h>
 #endif
+#include <errno.h>
+#include <iconv.h>
 #ifdef _WIN32
 #    define WIN32_LEAN_AND_MEAN
 #    include <windows.h>
-#elif defined(USE_ICONV)
-#    include <errno.h>
-#    include <iconv.h>
-#    ifdef __GLIBC__
-#        include <dlfcn.h>
-#        include <limits.h>
-#        include <sys/stat.h>
-#        include <gnu/libc-version.h>
-#    endif
+#elif defined(__GLIBC__)
+#    include <dlfcn.h>
+#    include <limits.h>
+#    include <sys/stat.h>
+#    include <gnu/libc-version.h>
 #endif
 #include <86box/fs_name.h>
+
+/* The encodings of the uint16_t and uint32_t strings, which are in the host's byte order. */
+#ifdef WORDS_BIGENDIAN
+#    define UTF16_HOST "UTF-16BE"
+#    define UTF32_HOST "UTF-32BE"
+#else
+#    define UTF16_HOST "UTF-16LE"
+#    define UTF32_HOST "UTF-32LE"
+#endif
 
 struct fs_name_slot_t {
     const uint16_t *name;
     int             len;
 };
 
-uint32_t
-fs_utf8_next(const char **s)
+/* Converts all of len bytes with iconv. Returns the number of bytes written, -1 if some of the input
+   isn't valid or has no exact equivalent, or -2 if it doesn't fit. */
+static int
+convert(const char *to, const char *from, const void *src, size_t len, void *dest, size_t size)
 {
-    const uint8_t *p = (const uint8_t *) *s;
-    uint32_t       c = *p++;
-    int            n = 0;
+    iconv_t cd       = iconv_open(to, from);
+    char   *in       = (char *) src;
+    char   *out      = (char *) dest;
+    size_t  out_left = size;
 
-    if ((c >= 0xf0) && (c < 0xf8)) {
-        c &= 0x07;
-        n = 3;
-    } else if (c >= 0xe0) {
-        c &= 0x0f;
-        n = 2;
-    } else if (c >= 0xc0) {
-        c &= 0x1f;
-        n = 1;
-    } else if (c >= 0x80) {
-        c = 0xfffd;
-    }
-    for (; n > 0; n--) {
-        if ((*p & 0xc0) != 0x80) {
-            c = 0xfffd;
+    if (cd == (iconv_t) -1)
+        return -1;
+    size_t ret = iconv(cd, &in, &len, &out, &out_left);
+    int    err = errno;
+    iconv_close(cd);
+    if (ret == (size_t) -1)
+        return (err == E2BIG) ? -2 : -1;
+    /* Characters iconv substitutes count as not there. */
+    if (ret)
+        return -1;
+    return (int) (size - out_left);
+}
+
+/* How many bytes of an invalid UTF-8 sequence one U+FFFD stands for: the first, and the continuation
+   bytes after it, up to as many as it announces. */
+static size_t
+utf8_invalid_len(const uint8_t *s, size_t len)
+{
+    size_t want = 0;
+    size_t n    = 1;
+
+    if ((s[0] >= 0xf0) && (s[0] < 0xf8))
+        want = 3;
+    else if (s[0] >= 0xe0)
+        want = 2;
+    else if (s[0] >= 0xc0)
+        want = 1;
+    while ((n <= want) && (n < len) && ((s[n] & 0xc0) == 0x80))
+        n++;
+    return n;
+}
+
+/* Converts a UTF-8 string with iconv, as far as it fits without splitting a character, writing
+   U+FFFD for each invalid sequence. Returns the number of bytes written. */
+static size_t
+utf8_convert(const char *to, const char *src, void *dest, size_t size)
+{
+    iconv_t cd       = iconv_open(to, "UTF-8");
+    char   *in       = (char *) src;
+    size_t  in_left  = strlen(src);
+    char   *out      = (char *) dest;
+    size_t  out_left = size;
+
+    if (cd == (iconv_t) -1)
+        return 0;
+    while (in_left && (iconv(cd, &in, &in_left, &out, &out_left) == (size_t) -1) && (errno != E2BIG)) {
+        /* Stopped at an invalid sequence, or one that the end of the string cuts short. */
+        char  *replacement = (char *) "\xef\xbf\xbd";
+        size_t repl_left   = 3;
+        if (iconv(cd, &replacement, &repl_left, &out, &out_left) == (size_t) -1)
             break;
-        }
-        c = (c << 6) | (*p++ & 0x3f);
+        size_t skip = utf8_invalid_len((const uint8_t *) in, in_left);
+        in += skip;
+        in_left -= skip;
     }
-    if (c > 0x10ffff)
-        c = 0xfffd;
-    *s = (const char *) p;
-    return c;
+    iconv_close(cd);
+    return size - out_left;
+}
+
+size_t
+fs_utf8_decode(uint32_t *dest, size_t size, const char *src)
+{
+    size_t len = utf8_convert(UTF32_HOST, src, dest, size * sizeof(uint32_t)) / sizeof(uint32_t);
+    if (len < size)
+        dest[len] = 0;
+    return len;
 }
 
 int
 fs_utf8_check(const char *s)
 {
-    const uint8_t *p         = (const uint8_t *) s;
-    int            non_ascii = 0;
+    iconv_t cd      = iconv_open(UTF32_HOST, "UTF-8");
+    char   *in      = (char *) s;
+    size_t  in_left = strlen(s);
 
-    while (*p) {
-        uint32_t c = *p++;
-        int      n;
-        uint32_t min;
-        if (c < 0x80)
-            continue;
-        if ((c >= 0xc2) && (c <= 0xdf)) {
-            n   = 1;
-            min = 0x80;
-        } else if ((c >= 0xe0) && (c <= 0xef)) {
-            n   = 2;
-            min = 0x800;
-        } else if ((c >= 0xf0) && (c <= 0xf4)) {
-            n   = 3;
-            min = 0x10000;
-        } else {
+    if (cd == (iconv_t) -1)
+        return -1;
+    while (in_left) {
+        uint32_t buf[64];
+        char    *out      = (char *) buf;
+        size_t   out_left = sizeof(buf);
+        if ((iconv(cd, &in, &in_left, &out, &out_left) == (size_t) -1) && (errno != E2BIG)) {
+            iconv_close(cd);
             return -1;
         }
-        c &= 0x3f >> n;
-        for (; n; n--) {
-            if ((*p & 0xc0) != 0x80)
-                return -1;
-            c = (c << 6) | (*p++ & 0x3f);
-        }
-        if ((c < min) || (c > 0x10ffff) || ((c >= 0xd800) && (c <= 0xdfff)))
-            return -1;
-        non_ascii = 1;
     }
-    return non_ascii;
+    iconv_close(cd);
+    for (const char *p = s; *p; p++) {
+        if (*p & 0x80)
+            return 1;
+    }
+    return 0;
 }
 
 size_t
@@ -150,25 +192,22 @@ fs_utf8_compose(const char *s)
 size_t
 fs_utf8_to_utf16(uint16_t *dest, size_t size, const char *src)
 {
-    size_t len = 0;
-
-    while (*src) {
-        uint32_t c = fs_utf8_next(&src);
-        if (c >= 0x10000) {
-            if ((len + 2) > size)
-                break;
-            c -= 0x10000;
-            dest[len++] = 0xd800 | (c >> 10);
-            dest[len++] = 0xdc00 | (c & 0x3ff);
-        } else {
-            if ((len + 1) > size)
-                break;
-            dest[len++] = c;
-        }
-    }
+    size_t len = utf8_convert(UTF16_HOST, src, dest, size * sizeof(uint16_t)) / sizeof(uint16_t);
     if (len < size)
         dest[len] = 0;
     return len;
+}
+
+int
+fs_utf16_to_utf8(char *dest, size_t size, const uint16_t *src, size_t len)
+{
+    int ret = convert("UTF-8", UTF16_HOST, src, len * sizeof(uint16_t), dest, size);
+    if (ret < 0)
+        return ret;
+    if ((size_t) ret >= size)
+        return -2;
+    dest[ret] = '\0';
+    return ret;
 }
 
 uint32_t
@@ -217,23 +256,15 @@ uint16_t *
 fs_long_name(const char *utf8, const fs_long_name_rules_t *rules, int *out_len)
 {
     /* Every UTF-16 unit takes at least one UTF-8 byte. */
-    uint16_t   *name = (uint16_t *) malloc((strlen(utf8) + 1) * sizeof(uint16_t));
-    int         len  = 0;
-    const char *p    = utf8;
+    size_t    size = strlen(utf8) + 1;
+    uint16_t *name = (uint16_t *) malloc(size * sizeof(uint16_t));
 
     if (!name)
         return NULL;
-    while (*p) {
-        uint32_t c = fs_utf8_next(&p);
-        if ((c < 0x20) || ((c < 0x80) && strchr(rules->forbidden, c)))
-            c = '_';
-        if (c >= 0x10000) {
-            c -= 0x10000;
-            name[len++] = 0xd800 | (c >> 10);
-            name[len++] = 0xdc00 | (c & 0x3ff);
-        } else {
-            name[len++] = c;
-        }
+    int len = (int) fs_utf8_to_utf16(name, size, utf8);
+    for (int i = 0; i < len; i++) {
+        if ((name[i] < 0x20) || ((name[i] < 0x80) && strchr(rules->forbidden, name[i])))
+            name[i] = '_';
     }
 
     len = shorten(name, len, rules->max, rules->keep_ext);
@@ -373,72 +404,36 @@ fs_codepage_encode(int cp, uint32_t c, uint8_t *out)
         }
         return 0;
     }
-    if ((c > 0x10ffff) || ((c >= 0xd800) && (c <= 0xdfff)))
-        return 0;
 
+    /* Surrogates and values past U+10FFFF don't convert from UTF-32. */
 #ifdef _WIN32
     WCHAR w[2];
-    int   wlen = 1;
     BOOL  lossy = FALSE;
     char  buf[8];
-    if (c >= 0x10000) {
-        w[0] = 0xd800 | ((c - 0x10000) >> 10);
-        w[1] = 0xdc00 | ((c - 0x10000) & 0x3ff);
-        wlen = 2;
-    } else {
-        w[0] = c;
-    }
-    int n = WideCharToMultiByte(cp, WC_NO_BEST_FIT_CHARS, w, wlen, buf, sizeof(buf), NULL, &lossy);
+    int   wlen = convert(UTF16_HOST, UTF32_HOST, &c, sizeof(c), w, sizeof(w));
+    if (wlen <= 0)
+        return 0;
+    int n = WideCharToMultiByte(cp, WC_NO_BEST_FIT_CHARS, w, wlen / (int) sizeof(WCHAR), buf, sizeof(buf), NULL, &lossy);
     if ((n <= 0) || (n > 2) || lossy)
         return 0;
     memcpy(out, buf, n);
     return n;
-#elif defined(USE_ICONV)
+#else
     if (cp != 932)
         return 0;
-    /* The character as UTF-8. */
-    char   in[4];
-    size_t in_len;
-    if (c < 0x800) {
-        in[0]  = 0xc0 | (c >> 6);
-        in[1]  = 0x80 | (c & 0x3f);
-        in_len = 2;
-    } else if (c < 0x10000) {
-        in[0]  = 0xe0 | (c >> 12);
-        in[1]  = 0x80 | ((c >> 6) & 0x3f);
-        in[2]  = 0x80 | (c & 0x3f);
-        in_len = 3;
-    } else {
-        in[0]  = 0xf0 | (c >> 18);
-        in[1]  = 0x80 | ((c >> 12) & 0x3f);
-        in[2]  = 0x80 | ((c >> 6) & 0x3f);
-        in[3]  = 0x80 | (c & 0x3f);
-        in_len = 4;
-    }
-    iconv_t cd = iconv_open("CP932", "UTF-8");
-    if (cd == (iconv_t) -1)
-        return 0;
-    char   buf[8];
-    char  *inp      = in;
-    char  *outp     = buf;
-    size_t out_left = sizeof(buf);
-    size_t ret      = iconv(cd, &inp, &in_len, &outp, &out_left);
-    iconv_close(cd);
-    size_t n = sizeof(buf) - out_left;
-    /* Characters iconv substitutes count as not there. */
-    if ((ret != 0) || in_len || (n == 0) || (n > 2))
+    char buf[8];
+    int  n = convert("CP932", UTF32_HOST, &c, sizeof(c), buf, sizeof(buf));
+    if ((n <= 0) || (n > 2))
         return 0;
     memcpy(out, buf, n);
-    return (int) n;
-#else
-    return 0;
+    return n;
 #endif
 }
 
 void
 fs_codepage_init(void)
 {
-#if defined(USE_ICONV) && defined(__GLIBC__)
+#ifdef __GLIBC__
     /* In an AppImage on a system older than it, the C library is the bundled one, which would load the
        system's converters, built for another version of it. Put the ones bundled next to it first in
        GCONV_PATH, ahead of any the user set, for as long as it reads its list of converters, which it

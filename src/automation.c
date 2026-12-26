@@ -59,6 +59,7 @@ typedef int sock_t;
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include "cpu.h"
+#include "x86.h"
 #include "x87_sf.h"
 #include "x87.h"
 #include "x87_ops_conv.h"
@@ -78,12 +79,16 @@ typedef int sock_t;
 #include <86box/mem.h>
 #include <86box/usb.h>
 #include <86box/mouse.h>
+#include <86box/gameport.h>
 #include <86box/path.h>
 #include <86box/pci.h>
 #include <86box/plat.h>
+#include <86box/rom.h>
 #include <86box/thread.h>
 #include <86box/ui.h>
 #include <86box/video.h>
+#include <86box/vid_8514a.h>
+#include <86box/vid_xga.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_pc98.h>
 #include <86box/version.h>
@@ -93,6 +98,7 @@ typedef int sock_t;
 #include <86box/automation.h>
 #include <86box/runctl.h>
 #include <86box/media.h>
+#include <86box/pcmcia.h>
 #include <zstd.h>
 #ifdef USE_GDBSTUB
 #    include <86box/gdbstub.h>
@@ -196,6 +202,23 @@ static struct {
 static int      key_head;
 static int      key_count;
 static uint64_t key_next_ms; /* emulated ms at which the next key event is due */
+
+/* Virtual joystick on gameport 0, slot 0, driven by the joystick command. */
+static int      automation_joy_active;
+static int      automation_joy_x;
+static int      automation_joy_y;
+static uint32_t automation_joy_buttons;
+
+/* Virtual paddles on gameport 0, driven by the paddle command. Knob index
+   0..3 is the user-facing paddle order; generic_paddle's axis and button
+   callbacks use slots 0, 2, 1, 3 for those four knobs. */
+static const uint8_t paddle_slot_map[4] = { 0, 2, 1, 3 };
+static uint8_t automation_paddle_owns[4];
+static int     automation_paddle_x[4];
+static uint8_t automation_paddle_btn[4];
+
+static void automation_joy_release(void);
+static void automation_paddle_release_all(void);
 
 /* Resets seen by the CPU, including ones the guest triggers itself. */
 static uint32_t hard_resets;
@@ -587,6 +610,58 @@ cmd_text(void)
     sb_printf(&resp, "]}");
 }
 
+/* timing: the primary SVGA card's effective dot clock, horizontal and
+   vertical totals, and resulting line and frame rates, all from the model's
+   svga_t state. A raw selected DCLK is not generic: each card family selects
+   and divides its clock differently in recalctimings_ex. */
+static void
+cmd_timing(void)
+{
+    svga_t    *svga = svga_get_pri();
+    ibm8514_t *dev;
+    xga_t     *xga;
+    double     dot_clock, line_ticks, line_khz, frame_hz;
+
+    if (svga == NULL) {
+        respond_error("no SVGA card on the primary monitor");
+        return;
+    }
+
+    dev = (ibm8514_t *) svga->dev8514;
+    xga = (xga_t *) svga->xga;
+    /* Match the display poll selection: an explicit VGA override wins, then a
+       passthrough 8514/A, then XGA. An 8514/A with its own output leaves the
+       primary VGA display, and therefore this readout, alone. */
+    if (!svga->override && ibm8514_active && (dev != NULL) && dev->on && (dev->output == NULL)) {
+        respond_error("VGA timing is unavailable while the 8514/A display is active");
+        return;
+    }
+    if (!svga->override && xga_active && (xga != NULL) && xga->on) {
+        respond_error("VGA timing is unavailable while the XGA display is active");
+        return;
+    }
+
+    /* svga->clock is cpuclock * 2^32 / effective dot clock, so the dot clock
+       in Hz is the reverse. The display and blanking intervals are in the same
+       32.32 TSC units and are the line period the emulator actually uses. */
+    dot_clock  = (svga->clock > 0.0) ? (cpuclock * (double) (1ULL << 32)) / svga->clock : 0.0;
+    line_ticks = (double) svga->dispontime + (double) svga->dispofftime;
+    line_khz   = (line_ticks > 0.0) ? (cpuclock * (double) (1ULL << 32)) / line_ticks / 1000.0 : 0.0;
+    frame_hz   = ((svga->vtotal > 0) && (line_khz > 0.0)) ? line_khz * 1000.0 / svga->vtotal : 0.0;
+
+    resp.len = 0;
+    sb_printf(&resp, "{\"ok\":true,\"clock_hz\":%.3f,\"line_khz\":%.3f,\"frame_hz\":%.3f,"
+                     "\"bpp\":%u,\"lowres\":%u,\"interlace\":%u,\"rowcount\":%u,\"char_width\":%d,\"dots_per_clock\":%d,"
+                     "\"htotal\":%d,\"hdisp\":%d,\"hblankstart\":%d,\"hblankend\":%d,"
+                     "\"vtotal\":%d,\"dispend\":%d,\"vdisp\":%d,\"vsyncstart\":%d,\"vblankstart\":%d,\"vblankend\":%d,\"split\":%d,"
+                     "\"rowoffset\":%d}",
+              dot_clock, line_khz, frame_hz,
+              svga->bpp, svga->lowres, svga->interlace, svga->rowcount, svga->char_width, svga->dots_per_clock,
+              svga->htotal, svga->hdisp, svga->hblankstart, svga->hblankend,
+              svga->vtotal, svga->dispend, svga->vdisp, svga->vsyncstart, svga->vblankstart, svga->vblankend,
+              svga->split, svga->rowoffset);
+}
+
 /* ---- Serial ports (CPU thread) ---- */
 
 static serial_port_state_t *
@@ -900,9 +975,313 @@ cmd_info(void)
               dopause ? "true" : "false", frame_w, frame_h);
 }
 
+/* svgaregs: the primary SVGA card's own registers, read straight from its
+   svga_t state. Unlike ior, this runs no port handler, so it has no side
+   effects (for example, 3DAh does not reset the attribute flip-flop and 3C9h
+   does not advance the DAC index). Works for every VGA-compatible card. */
+static void
+cmd_svgaregs(void)
+{
+    svga_t *svga = svga_get_pri();
+
+    if (svga == NULL) {
+        respond_error("no SVGA card on the primary monitor");
+        return;
+    }
+
+    resp.len = 0;
+    sb_printf(&resp, "{\"ok\":true,\"card\":");
+    sb_json_string(&resp, device_get_internal_name(svga->info));
+    sb_printf(&resp, ",\"sr\":\"");
+    sb_hex(&resp, svga->seqregs, 0x100);
+    sb_printf(&resp, "\",\"cr\":\"");
+    sb_hex(&resp, svga->crtc, 0x100);
+    sb_printf(&resp, "\",\"gr\":\"");
+    sb_hex(&resp, svga->gdcreg, 0x100);
+    sb_printf(&resp, "\",\"ar\":\"");
+    sb_hex(&resp, svga->attrregs, 0x15);
+    sb_printf(&resp, "\",\"misc\":{\"miscout\":%u,\"seqaddr\":%u,\"crtcreg\":%u,\"gdcaddr\":%u,"
+                     "\"attraddr\":%u,\"attrff\":%u,\"chain4\":%u,\"readmode\":%u,\"writemode\":%u,"
+                     "\"writemask\":%u,\"plane_mask\":%u,\"dac_mask\":%u,\"dac_status\":%u,"
+                     "\"dac_addr\":%d,\"dac_pos\":%d,\"dac_r\":%d,\"dac_g\":%d,\"dac_b\":%d},"
+                     "\"egapal\":\"",
+              svga->miscout, svga->seqaddr, svga->crtcreg, svga->gdcaddr,
+              svga->attraddr, svga->attrff, svga->chain4, svga->readmode, svga->writemode,
+              svga->writemask, svga->plane_mask, svga->dac_mask, svga->dac_status,
+              svga->dac_addr, svga->dac_pos, svga->dac_r, svga->dac_g, svga->dac_b);
+    sb_hex(&resp, svga->egapal, 0x10);
+    sb_printf(&resp, "\",\"pal\":\"");
+    for (int i = 0; i < 256; i++) /* the DAC palette as RRGGBB hex */
+        sb_printf(&resp, "%02x%02x%02x", svga->vgapal[i].r, svga->vgapal[i].g, svga->vgapal[i].b);
+    sb_printf(&resp, "\"}");
+}
+
+/* ---- Interrupt trace ---- */
+
+/* Every INT n instruction the guest runs for the vectors asked for (inttrace
+   on): its registers in, optionally some bytes behind a pointer, and, once the
+   processor is back at the caller's return address with the caller's stack,
+   the registers out. Calls a handler passes on with PUSHF, CALL FAR instead of
+   an INT instruction are not seen, nor hardware interrupts, INT3 or INTO. */
+#define ITR_RING        32768 /* records kept; a power of two */
+#define ITR_PENDING     16    /* calls waiting for their return */
+#define ITR_READ_MAX    1024  /* records an inttrace read returns by default */
+#define ITR_CAPTURE_MAX 128   /* bytes captured behind a pointer */
+#define ITR_CAPTURES    4     /* pointers captured */
+#define ITR_HEAD        124   /* bytes of a record before what was captured */
+
+#define ITR_WAITING  0
+#define ITR_RETURNED 1
+#define ITR_GAVE_UP  2 /* not back within the timeout, or crowded out */
+
+typedef struct {
+    uint32_t seq;        /* call number, from 0 at inttrace on or clear */
+    uint8_t  vector;
+    uint8_t  mode;       /* 0 real, 1 V86, 2 protected */
+    uint8_t  depth;      /* calls already waiting for their return */
+    uint8_t  state;      /* ITR_* */
+    uint64_t call_tsc;   /* CPU cycles since inttrace on or clear, at the call */
+    uint64_t ret_tsc;    /* and at the return */
+    uint32_t ms;         /* emulated ms at the call (low 32 bits) */
+    uint32_t ret_ms;
+    uint32_t eflags;
+    uint32_t ret_eflags;
+    uint32_t in[8];      /* EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP */
+    uint16_t sin[6];     /* CS, DS, ES, FS, GS, SS */
+    uint32_t ret_eip;    /* the caller's return address */
+    uint32_t out[7];     /* EAX, EBX, ECX, EDX, ESI, EDI, EBP returned */
+    uint16_t sout[2];    /* DS, ES returned */
+    uint8_t  captured[ITR_CAPTURES]; /* bytes captured behind each pointer */
+} itr_rec_t;
+
+typedef struct {
+    uint32_t seq;
+    uint32_t ms;
+    uint16_t ret_cs;
+    uint32_t ret_ip;
+    uint32_t int_ip; /* the INT instruction, where a fault in it resumes */
+    uint16_t ret_ss;
+    uint32_t ret_sp;
+    int      ret_sp32;
+    int      faulted; /* the INT faulted before its handler was reached */
+} itr_wait_t;
+
+extern void cpu_386_flags_rebuild(void);
+
+/* cpu_state.regs index of EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP. */
+static const int itr_regs[8] = { 0, 3, 1, 2, 6, 7, 5, 4 };
+
+int                 automation_int_on;
+int                 automation_int_pending;
+uint8_t             automation_int_traced[32]; /* bitmap of the vectors traced */
+static itr_rec_t   *itr_ring;
+static uint8_t     *itr_cap;          /* ITR_RING x itr_cap_total bytes captured */
+static uint32_t     itr_next;         /* seq of the next call */
+static uint32_t     itr_gave_up;      /* calls given up since on or clear */
+static uint32_t    *itr_count[256];   /* per traced vector: calls per AH */
+static itr_wait_t   itr_wait[ITR_PENDING];
+static uint64_t     itr_tsc0;
+static uint32_t     itr_timeout = 1000; /* emulated ms a call may take; 0: no limit */
+static int          itr_ncap;         /* pointers captured: segment, register, length */
+static x86seg      *itr_cap_seg[ITR_CAPTURES];
+static int          itr_cap_reg[ITR_CAPTURES]; /* 0 DX, 1 SI, 2 DI, 3 BP, 4 BX */
+static int          itr_cap_len[ITR_CAPTURES];
+static int          itr_cap_total;
+static char         itr_cap_name[ITR_CAPTURES][8]; /* "ds:dx" */
+
+static void
+itr_clear(void)
+{
+    itr_next               = 0;
+    itr_gave_up            = 0;
+    automation_int_pending = 0;
+    itr_tsc0               = (uint64_t) tsc;
+    for (int v = 0; v < 256; v++) {
+        if (itr_count[v])
+            memset(itr_count[v], 0, 256 * sizeof(uint32_t));
+    }
+}
+
+static itr_rec_t *
+itr_rec(uint32_t seq)
+{
+    return ((itr_next - seq) <= ITR_RING) ? &itr_ring[seq & (ITR_RING - 1)] : NULL;
+}
+
+/* Waiting call i (and those above it) won't be followed any further. */
+static void
+itr_give_up(int i)
+{
+    for (int k = i; k < automation_int_pending; k++) {
+        itr_rec_t *r = itr_rec(itr_wait[k].seq);
+
+        if (r && (r->state == ITR_WAITING)) {
+            r->state = ITR_GAVE_UP;
+            itr_gave_up++;
+        }
+    }
+    automation_int_pending = i;
+}
+
+static uint32_t
+itr_reg(int reg, int full)
+{
+    static const int regs[] = { 2, 6, 7, 5, 3 }; /* EDX, ESI, EDI, EBP, EBX */
+    uint32_t         v      = cpu_state.regs[regs[reg]].l;
+
+    return full ? v : (v & 0xffff);
+}
+
+void
+automation_int_enter(uint8_t vector)
+{
+    itr_rec_t *r;
+    uint32_t   sp;
+    int        sp32;
+    int        mode = !(msw & 1) ? 0 : ((cpu_state.eflags & VM_FLAG) ? 1 : 2);
+
+    if (!itr_ring)
+        return;
+
+    sp32 = (mode == 2) && stack32;
+    sp   = sp32 ? ESP : SP;
+
+    /* The same INT again, from the same stack, as a call still waiting. After
+       a fault in it whose handler resumed it (a gate not present, a stack page
+       not present), it is the same call. Otherwise the caller has left that
+       call (a longjmp) and makes a new one. */
+    for (int i = automation_int_pending - 1; i >= 0; i--) {
+        itr_wait_t *w = &itr_wait[i];
+
+        if ((w->int_ip != cpu_state.oldpc) || (w->ret_cs != CS) || (w->ret_ss != SS) || (w->ret_sp != sp))
+            continue;
+        if (w->faulted) {
+            /* Those above it never came back. */
+            itr_give_up(i + 1);
+            w->faulted = 0;
+            return;
+        }
+        itr_give_up(i);
+        break;
+    }
+
+    r = &itr_ring[itr_next & (ITR_RING - 1)];
+    memset(r, 0, sizeof(*r));
+    cpu_386_flags_rebuild();
+    r->seq     = itr_next;
+    r->vector  = vector;
+    r->mode    = mode;
+    r->depth   = automation_int_pending;
+    r->call_tsc = (uint64_t) tsc - itr_tsc0;
+    r->ms      = (uint32_t) emu_ms;
+    r->eflags  = (cpu_state.eflags << 16) | cpu_state.flags;
+    for (int k = 0; k < 8; k++)
+        r->in[k] = cpu_state.regs[itr_regs[k]].l;
+    r->sin[0]  = CS;
+    r->sin[1]  = DS;
+    r->sin[2]  = ES;
+    r->sin[3]  = FS;
+    r->sin[4]  = GS;
+    r->sin[5]  = SS;
+    r->ret_eip = cpu_state.pc;
+    if (itr_count[vector])
+        itr_count[vector][(cpu_state.regs[0].l >> 8) & 0xff]++;
+
+    if (itr_cap_total) {
+        uint8_t *cap = &itr_cap[(itr_next & (ITR_RING - 1)) * itr_cap_total];
+
+        for (int c = 0; c < itr_ncap; c++) {
+            uint32_t addr = itr_cap_seg[c]->base + itr_reg(itr_cap_reg[c], mode == 2);
+
+            for (r->captured[c] = 0; r->captured[c] < itr_cap_len[c]; r->captured[c]++) {
+                uint32_t b;
+
+                if (!mem_access(VIEW_LINEAR, addr + r->captured[c], 1, 0, &b))
+                    break;
+                cap[r->captured[c]] = b;
+            }
+            cap += itr_cap_len[c];
+        }
+    }
+
+    if (automation_int_pending == ITR_PENDING) {
+        /* The oldest never came back (the program left by another way). */
+        itr_rec_t *old = itr_rec(itr_wait[0].seq);
+
+        if (old && (old->state == ITR_WAITING)) {
+            old->state = ITR_GAVE_UP;
+            itr_gave_up++;
+        }
+        memmove(&itr_wait[0], &itr_wait[1], (ITR_PENDING - 1) * sizeof(itr_wait[0]));
+        automation_int_pending--;
+    }
+    itr_wait[automation_int_pending] = (itr_wait_t) { itr_next, (uint32_t) emu_ms, CS, cpu_state.pc, cpu_state.oldpc, SS, sp, sp32, 0 };
+    automation_int_pending++;
+    itr_next++;
+}
+
+/* The INT just entered faulted before its handler was reached. The fault's
+   handler may do the call itself and return past the INT (V86 mode with IOPL
+   below 3, a gate's DPL below CPL), or resume the INT, which then runs
+   again. */
+void
+automation_int_fault(void)
+{
+    if (automation_int_pending)
+        itr_wait[automation_int_pending - 1].faulted = 1;
+}
+
+void
+automation_int_check(void)
+{
+    for (int i = automation_int_pending - 1; i >= 0; i--) {
+        itr_wait_t *w = &itr_wait[i];
+        itr_rec_t  *r;
+
+        if ((cpu_state.pc != w->ret_ip) || (CS != w->ret_cs) || (SS != w->ret_ss) || ((w->ret_sp32 ? ESP : SP) != w->ret_sp))
+            continue;
+        if ((r = itr_rec(w->seq))) {
+            cpu_386_flags_rebuild();
+            r->state      = ITR_RETURNED;
+            r->ret_tsc    = (uint64_t) tsc - itr_tsc0;
+            r->ret_ms     = (uint32_t) emu_ms;
+            r->ret_eflags = (cpu_state.eflags << 16) | cpu_state.flags;
+            for (int k = 0; k < 7; k++)
+                r->out[k] = cpu_state.regs[itr_regs[k]].l;
+            r->sout[0] = DS;
+            r->sout[1] = ES;
+        }
+        /* Those above it never came back. */
+        itr_give_up(i + 1);
+        automation_int_pending = i;
+        return;
+    }
+
+    /* Calls that have taken too long: the recompiler stays off while any is
+       waiting, so they are not followed for ever. */
+    if (itr_timeout && ((uint32_t) emu_ms - itr_wait[0].ms) > itr_timeout) {
+        int keep = 0;
+
+        while ((keep < automation_int_pending) && (((uint32_t) emu_ms - itr_wait[keep].ms) > itr_timeout))
+            keep++;
+        /* Waits are oldest first: give up the old ones, keep the rest. */
+        for (int k = 0; k < keep; k++) {
+            itr_rec_t *r = itr_rec(itr_wait[k].seq);
+
+            if (r && (r->state == ITR_WAITING)) {
+                r->state = ITR_GAVE_UP;
+                itr_gave_up++;
+            }
+        }
+        memmove(&itr_wait[0], &itr_wait[keep], (automation_int_pending - keep) * sizeof(itr_wait[0]));
+        automation_int_pending -= keep;
+    }
+}
+
 void
 automation_reset(int hard)
 {
+    itr_give_up(0);
     if (hard)
         hard_resets++;
     else
@@ -1757,8 +2136,9 @@ release(void)
     }
 }
 
-/* The client went away: abort what it left running. A held machine stays
-   held, with the controls still claimed, for the next client. */
+/* The client went away: abort what it left running. A held machine stays held
+   for the next client; the virtual joystick and paddles are released so a
+   departed client cannot keep inputs held against the host devices. */
 static void
 disconnected(UNUSED(void *priv))
 {
@@ -1770,6 +2150,8 @@ disconnected(UNUSED(void *priv))
         if (aud_wait)
             aud_wait_end();
     }
+    automation_joy_release();
+    automation_paddle_release_all();
     atomic_store(&disconnect_pending, 0);
 }
 
@@ -2182,6 +2564,354 @@ keys_begin(void)
 }
 
 static void
+sb_le(strbuf_t *sb, uint64_t v, int bytes)
+{
+    uint8_t b[8];
+
+    for (int i = 0; i < bytes; i++)
+        b[i] = (uint8_t) (v >> (i * 8));
+    sb_hex(sb, b, bytes);
+}
+
+/* One record, little-endian, as the doc lays it out. */
+static void
+sb_itr_rec(strbuf_t *sb, const itr_rec_t *r)
+{
+    sb_le(sb, r->seq, 4);
+    sb_le(sb, r->vector, 1);
+    sb_le(sb, r->mode, 1);
+    sb_le(sb, r->depth, 1);
+    sb_le(sb, r->state, 1);
+    sb_le(sb, r->call_tsc, 8);
+    sb_le(sb, r->ret_tsc, 8);
+    sb_le(sb, r->ms, 4);
+    sb_le(sb, r->ret_ms, 4);
+    sb_le(sb, r->eflags, 4);
+    sb_le(sb, r->ret_eflags, 4);
+    for (int k = 0; k < 8; k++)
+        sb_le(sb, r->in[k], 4);
+    for (int k = 0; k < 6; k++)
+        sb_le(sb, r->sin[k], 2);
+    sb_le(sb, r->ret_eip, 4);
+    for (int k = 0; k < 7; k++)
+        sb_le(sb, r->out[k], 4);
+    for (int k = 0; k < 2; k++)
+        sb_le(sb, r->sout[k], 2);
+    for (int c = 0; c < ITR_CAPTURES; c++)
+        sb_le(sb, r->captured[c], 1);
+    if (itr_cap_total) {
+        const uint8_t *cap = &itr_cap[(r->seq & (ITR_RING - 1)) * itr_cap_total];
+
+        for (int c = 0; c < itr_ncap; c++) {
+            sb_hex(sb, cap, r->captured[c]);
+            for (int k = r->captured[c]; k < itr_cap_len[c]; k++)
+                sb_le(sb, 0, 1);
+            cap += itr_cap_len[c];
+        }
+    }
+}
+
+static void
+sb_itr_vectors(strbuf_t *sb)
+{
+    int first = 1;
+
+    sb_printf(sb, "[");
+    for (int v = 0; v < 256; v++) {
+        if (automation_int_traced[v >> 3] & (1 << (v & 7))) {
+            sb_printf(sb, "%s%d", first ? "" : ",", v);
+            first = 0;
+        }
+    }
+    sb_printf(sb, "]");
+}
+
+static void
+sb_itr_captures(strbuf_t *sb)
+{
+    sb_printf(sb, ",\"captures\":[");
+    for (int c = 0; c < itr_ncap; c++)
+        sb_printf(sb, "%s{\"ptr\":\"%s\",\"len\":%d}", c ? "," : "", itr_cap_name[c], itr_cap_len[c]);
+    sb_printf(sb, "]");
+}
+
+/* inttrace on <vector>... [capture <seg>:<reg> <len>] [timeout <ms>]
+   | off | clear | read [<from> [<max>]] | counts */
+static void
+cmd_inttrace(int argc, char **argv)
+{
+    if (!strcmp(argv[1], "on")) {
+        static const char *segs[] = { "cs", "ds", "es", "fs", "gs", "ss" };
+        static const char *regs[] = { "dx", "si", "di", "bp", "bx" };
+        x86seg            *seg_ptr[] = { &cpu_state.seg_cs, &cpu_state.seg_ds, &cpu_state.seg_es,
+                                         &cpu_state.seg_fs, &cpu_state.seg_gs, &cpu_state.seg_ss };
+        uint8_t            traced[32] = { 0 };
+        x86seg            *cap_seg[ITR_CAPTURES] = { 0 };
+        int                cap_reg[ITR_CAPTURES] = { 0 };
+        int                cap_len[ITR_CAPTURES] = { 0 };
+        char               cap_name[ITR_CAPTURES][8] = { { 0 } };
+        int                ncap       = 0;
+        int                total      = 0;
+        uint32_t           timeout    = 1000;
+        int                any        = 0;
+
+        /* Only the 286 and later cores (exec386*) are hooked. */
+        if (cpu_s->cpu_type < CPU_286) {
+            respond_error("inttrace needs a 286 or later CPU");
+            return;
+        }
+        for (int a = 2; a < argc; a++) {
+            char *end;
+
+            if (!strcmp(argv[a], "capture") && ((a + 2) < argc) && (ncap < ITR_CAPTURES)) {
+                char  spec[8];
+                char *colon;
+
+                snprintf(spec, sizeof(spec), "%s", argv[a + 1]);
+                colon         = strchr(spec, ':');
+                cap_len[ncap] = atoi(argv[a + 2]);
+                cap_seg[ncap] = NULL;
+                cap_reg[ncap] = -1;
+                if (colon) {
+                    *colon = '\0';
+                    for (int k = 0; k < 6; k++)
+                        cap_seg[ncap] = !strcasecmp(spec, segs[k]) ? seg_ptr[k] : cap_seg[ncap];
+                    for (int k = 0; k < 5; k++)
+                        cap_reg[ncap] = !strcasecmp(colon + 1, regs[k]) ? k : cap_reg[ncap];
+                }
+                if (!cap_seg[ncap] || (cap_reg[ncap] < 0) || (cap_len[ncap] < 1) || (cap_len[ncap] > ITR_CAPTURE_MAX)) {
+                    respond_error("capture <seg>:<reg> <len>: seg cs, ds, es, fs, gs or ss; reg dx, si, di, bp or bx; "
+                                  "len 1 to 128; up to 4 of them");
+                    return;
+                }
+                for (int k = 0; k < 6; k++) {
+                    if (cap_seg[ncap] == seg_ptr[k])
+                        snprintf(cap_name[ncap], sizeof(cap_name[0]), "%s:%s", segs[k], regs[cap_reg[ncap]]);
+                }
+                total += cap_len[ncap++];
+                a += 2;
+            } else if (!strcmp(argv[a], "timeout") && ((a + 1) < argc)) {
+                timeout = strtoul(argv[++a], NULL, 0);
+            } else {
+                unsigned long v = strtoul(argv[a], &end, 16);
+
+                if (*end || (end == argv[a]) || (v > 0xff)) {
+                    respond_error("usage: inttrace on <vector>... [capture <seg>:<reg> <len>] [timeout <ms>]; "
+                                  "vectors in hex (10 21)");
+                    return;
+                }
+                traced[v >> 3] |= 1 << (v & 7);
+                any = 1;
+            }
+        }
+        if (!any) {
+            respond_error("inttrace on: which vectors? (in hex, e.g. inttrace on 10 21)");
+            return;
+        }
+        if (!itr_ring)
+            itr_ring = calloc(ITR_RING, sizeof(itr_rec_t));
+        free(itr_cap);
+        itr_cap = total ? calloc(ITR_RING, total) : NULL;
+        for (int v = 0; v < 256; v++) {
+            if ((traced[v >> 3] & (1 << (v & 7))) && !itr_count[v])
+                itr_count[v] = calloc(256, sizeof(uint32_t));
+        }
+        if (!itr_ring || (total && !itr_cap)) {
+            respond_error("out of memory");
+            return;
+        }
+        memcpy(automation_int_traced, traced, sizeof(traced));
+        itr_ncap          = ncap;
+        itr_cap_total     = total;
+        memcpy(itr_cap_seg, cap_seg, sizeof(cap_seg));
+        memcpy(itr_cap_reg, cap_reg, sizeof(cap_reg));
+        memcpy(itr_cap_len, cap_len, sizeof(cap_len));
+        memcpy(itr_cap_name, cap_name, sizeof(cap_name));
+        itr_timeout       = timeout;
+        itr_clear();
+        automation_int_on = 1;
+        resp.len          = 0;
+        sb_printf(&resp, "{\"ok\":true,\"vectors\":");
+        sb_itr_vectors(&resp);
+        sb_itr_captures(&resp);
+        sb_printf(&resp, ",\"recsize\":%d,\"timeout_ms\":%u,\"ms\":%llu,\"held\":%s}", ITR_HEAD + itr_cap_total,
+                  itr_timeout, (unsigned long long) emu_ms, is_held() ? "true" : "false");
+    } else if (!strcmp(argv[1], "off")) {
+        automation_int_on = 0;
+        itr_give_up(0);
+        respond_ok_time();
+    } else if (!strcmp(argv[1], "clear")) {
+        itr_clear();
+        respond_ok_time();
+    } else if (!itr_ring) {
+        respond_error("inttrace: the trace was never turned on");
+    } else if (!strcmp(argv[1], "read")) {
+        /* Records from call number from (or the oldest still kept) on, at most
+           max, oldest first. */
+        uint32_t from  = (argc >= 3) ? strtoul(argv[2], NULL, 0) : 0;
+        uint32_t max   = (argc >= 4) ? strtoul(argv[3], NULL, 0) : ITR_READ_MAX;
+        uint32_t first = (itr_next > ITR_RING) ? (itr_next - ITR_RING) : 0;
+        uint32_t start = (from < first) ? first : from;
+        uint32_t n     = (start < itr_next) ? (itr_next - start) : 0;
+
+        if (n > max)
+            n = max;
+        resp.len = 0;
+        sb_printf(&resp, "{\"ok\":true,\"on\":%s,\"vectors\":", automation_int_on ? "true" : "false");
+        sb_itr_vectors(&resp);
+        sb_itr_captures(&resp);
+        sb_printf(&resp, ",\"next\":%u,\"first\":%u,\"start\":%u,\"count\":%u,\"lost\":%u,\"pending\":%d,"
+                         "\"interpreting\":%s,\"gave_up\":%u,\"recsize\":%d,\"data\":\"",
+                  itr_next, first, start, n, (start > from) ? (start - from) : 0, automation_int_pending,
+                  automation_int_pending ? "true" : "false", itr_gave_up, ITR_HEAD + itr_cap_total);
+        for (uint32_t k = 0; k < n; k++)
+            sb_itr_rec(&resp, &itr_ring[(start + k) & (ITR_RING - 1)]);
+        sb_printf(&resp, "\"}");
+    } else if (!strcmp(argv[1], "counts")) {
+        int first = 1;
+
+        resp.len = 0;
+        sb_printf(&resp, "{\"ok\":true,\"next\":%u,\"counts\":{", itr_next);
+        for (int v = 0; v < 256; v++) {
+            if (!itr_count[v] || !(automation_int_traced[v >> 3] & (1 << (v & 7))))
+                continue;
+            sb_printf(&resp, "%s\"%02x\":[", first ? "" : ",", v);
+            for (int k = 0; k < 256; k++)
+                sb_printf(&resp, "%s%u", k ? "," : "", itr_count[v][k]);
+            sb_printf(&resp, "]");
+            first = 0;
+        }
+        sb_printf(&resp, "}}");
+    } else
+        respond_error("usage: inttrace on <vector>... [capture <seg>:<reg> <len>] [timeout <ms>] | off | clear | "
+                      "read [<from> [<max>]] | counts");
+}
+
+/* Reapply the automation joystick after each quantum. joystick_process()
+   skips slots with automation_present set, so this is a safety net against
+   anything else touching slot state, never a fight over every frame. */
+static void
+automation_joy_apply(void)
+{
+    joystick_state_t *state;
+    int               type = joystick_type[0];
+
+    if (!automation_joy_active || (type == JS_TYPE_NONE) || (joystick_get_axis_count(type) < 2))
+        return;
+
+    state                     = &joystick_state[0][0];
+    state->automation_present = 1;
+
+    for (int i = 0; i < joystick_get_axis_count(type); i++)
+        state->axis[i] = joystick_get_axis_rest(type, i);
+    state->axis[0] = automation_joy_x;
+    state->axis[1] = automation_joy_y;
+
+    for (int i = 0; i < joystick_get_button_count(type); i++)
+        state->button[i] = (int) ((automation_joy_buttons >> i) & 1u);
+
+    for (int i = 0; i < joystick_get_pov_count(type); i++)
+        state->pov[i] = -1;
+}
+
+static void
+automation_joy_release(void)
+{
+    if (!automation_joy_active && !joystick_state[0][0].automation_present)
+        return;
+
+    int type = joystick_type[0];
+
+    automation_joy_active                   = 0;
+    joystick_state[0][0].automation_present = 0;
+
+    if (type != JS_TYPE_NONE) {
+        for (int i = 0; i < joystick_get_axis_count(type); i++)
+            joystick_state[0][0].axis[i] = joystick_get_axis_rest(type, i);
+        for (int i = 0; i < joystick_get_button_count(type); i++)
+            joystick_state[0][0].button[i] = 0;
+        for (int i = 0; i < joystick_get_pov_count(type); i++)
+            joystick_state[0][0].pov[i] = -1;
+    }
+}
+
+static void
+automation_paddle_apply_knob(int n)
+{
+    const int         s    = paddle_slot_map[n];
+    const int         type = joystick_type[0];
+    joystick_state_t *state;
+
+    if (!automation_paddle_owns[n] || (type == JS_TYPE_NONE))
+        return;
+
+    state                     = &joystick_state[0][s];
+    state->automation_present = 1;
+
+    for (int i = 0; i < joystick_get_axis_count(type); i++)
+        state->axis[i] = joystick_get_axis_rest(type, i);
+    state->axis[0] = automation_paddle_x[n];
+
+    for (int i = 0; i < joystick_get_button_count(type); i++)
+        state->button[i] = 0;
+    state->button[0] = (int) automation_paddle_btn[n];
+
+    for (int i = 0; i < joystick_get_pov_count(type); i++)
+        state->pov[i] = -1;
+}
+
+static void
+automation_paddle_apply(void)
+{
+    for (int n = 0; n < 4; n++)
+        automation_paddle_apply_knob(n);
+}
+
+static void
+automation_paddle_clear(int n)
+{
+    const int s    = paddle_slot_map[n];
+    const int type = joystick_type[0];
+
+    if (!automation_paddle_owns[n])
+        return;
+
+    automation_paddle_owns[n] = 0;
+    if ((s != 0) || !automation_joy_active)
+        joystick_state[0][s].automation_present = 0;
+
+    if (type != JS_TYPE_NONE) {
+        for (int i = 0; i < joystick_get_axis_count(type); i++)
+            joystick_state[0][s].axis[i] = joystick_get_axis_rest(type, i);
+        for (int i = 0; i < joystick_get_button_count(type); i++)
+            joystick_state[0][s].button[i] = 0;
+        for (int i = 0; i < joystick_get_pov_count(type); i++)
+            joystick_state[0][s].pov[i] = -1;
+    }
+}
+
+static void
+automation_paddle_release_all(void)
+{
+    for (int n = 0; n < 4; n++)
+        automation_paddle_clear(n);
+}
+
+static int
+joy_parse_range(const char *s, long lo, long hi, long *out)
+{
+    char *end;
+    long  v;
+
+    errno = 0;
+    v     = strtol(s, &end, 0);
+    if ((end == s) || *end || (errno != 0) || (v < lo) || (v > hi))
+        return 0;
+    *out = v;
+    return 1;
+}
+
+static void
 handle_request(char *line)
 {
     static char copy[REQ_MAX];
@@ -2350,6 +3080,86 @@ handle_request(char *line)
         mouse_scale(atoi(argv[1]), atoi(argv[2]));
         mouse_set_buttons_ex(atoi(argv[3]));
         respond_ok_time();
+    } else if (!strcmp(argv[0], "joystick") && (argc == 2) && !strcmp(argv[1], "release")) {
+        automation_joy_release();
+        respond_ok_time();
+    } else if (!strcmp(argv[0], "joystick") && (argc == 4)) {
+        /* joystick <x> <y> <buttons>: gameport 0, slot 0. Axes are
+           signed 16-bit values (0 centred); buttons is a bitmask starting
+           at button 1. Like tablet, requires a joystick already configured
+           in the configuration file and never changes joystick_type.
+           While active, joystick_process() leaves slot 0 alone. */
+        char         *end;
+        long          x;
+        long          y;
+        int           ok      = 1;
+        unsigned long buttons = 0;
+
+        errno = 0;
+        x     = strtol(argv[1], &end, 0);
+        if ((end == argv[1]) || *end || (errno != 0) || (x < -32768) || (x > 32767))
+            ok = 0;
+        errno = 0;
+        y     = strtol(argv[2], &end, 0);
+        if ((end == argv[2]) || *end || (errno != 0) || (y < -32768) || (y > 32767))
+            ok = 0;
+        if (argv[3][0] == '-')
+            ok = 0;
+        else {
+            errno   = 0;
+            buttons = strtoul(argv[3], &end, 0);
+            if ((end == argv[3]) || *end || (errno != 0) || (buttons > 0xffffffffUL))
+                ok = 0;
+        }
+        if (!ok)
+            respond_error("joystick takes x, y in -32768..32767 and a button bitmask");
+        else if (joystick_type[0] == JS_TYPE_NONE)
+            respond_error("no joystick configured");
+        else if (joystick_get_axis_count(joystick_type[0]) < 2)
+            respond_error("no two-axis joystick configured");
+        else if (automation_paddle_owns[0])
+            respond_error("virtual paddle 0 is driving gameport 0 slot 0");
+        else {
+            automation_joy_x       = (int) x;
+            automation_joy_y       = (int) y;
+            automation_joy_buttons = (uint32_t) buttons;
+            automation_joy_active  = 1;
+            automation_joy_apply();
+            respond_ok_time();
+        }
+    } else if (!strcmp(argv[0], "paddle") && (argc == 2) && !strcmp(argv[1], "release")) {
+        automation_paddle_release_all();
+        respond_ok_time();
+    } else if (!strcmp(argv[0], "paddle") && (argc == 3) && !strcmp(argv[1], "release")) {
+        long n;
+        if (!joy_parse_range(argv[2], 0, 3, &n))
+            respond_error("paddle release takes an index in 0..3");
+        else {
+            automation_paddle_clear((int) n);
+            respond_ok_time();
+        }
+    } else if (!strcmp(argv[0], "paddle") && (argc == 4)) {
+        /* paddle <n> <axis> <button>: gameport 0, virtual paddle n (0..3 in
+           knob order, mapped to slots 0, 2, 1, 3). Requires generic_paddle
+           configured in config; never changes joystick_type. */
+        long n, x, b;
+
+        if (!joy_parse_range(argv[1], 0, 3, &n) || !joy_parse_range(argv[2], -32768, 32767, &x) ||
+            !joy_parse_range(argv[3], 0, 1, &b))
+            respond_error("paddle takes index 0..3, axis -32768..32767 and button 0 or 1");
+        else if (joystick_type[0] == JS_TYPE_NONE || strcmp(joystick_get_internal_name(joystick_type[0]), "generic_paddle") != 0)
+            respond_error("no paddle configured");
+        else if ((paddle_slot_map[n] == 0) && automation_joy_active)
+            respond_error("virtual joystick is driving gameport 0 slot 0");
+        else if (paddle_slot_map[n] >= joystick_get_max_joysticks(joystick_type[0]))
+            respond_error("paddle slot is outside the configured joystick count");
+        else {
+            automation_paddle_x[n]    = (int) x;
+            automation_paddle_btn[n]  = (uint8_t) b;
+            automation_paddle_owns[n] = 1;
+            automation_paddle_apply_knob((int) n);
+            respond_ok_time();
+        }
     } else if (!strcmp(argv[0], "tablet") && ((argc == 4) || ((argc == 2) && !strcmp(argv[1], "out")))) {
         /* tablet <x> <y> <buttons>: the pen (or finger) at pixel x,y of the
            last frame, as screenshots have it; tablet out: lifted away. For
@@ -2459,8 +3269,12 @@ handle_request(char *line)
             respond_error("usage: record start <interval_ms> [<dir>] | record stop | record pull [<max_frames>]");
     } else if (!strcmp(argv[0], "info")) {
         cmd_info();
+    } else if (!strcmp(argv[0], "svgaregs") && (argc == 1)) {
+        cmd_svgaregs();
     } else if (!strcmp(argv[0], "text")) {
         cmd_text();
+    } else if (!strcmp(argv[0], "timing") && (argc == 1)) {
+        cmd_timing();
     } else if (!strcmp(argv[0], "memr") && (argc >= 3) && (argc <= 5)) {
         uint32_t addr = strtoul(argv[1], NULL, 0);
         int      len  = atoi(argv[2]);
@@ -2520,6 +3334,8 @@ handle_request(char *line)
                 respond_ok_time();
         }
         free(buf);
+    } else if (!strcmp(argv[0], "inttrace") && (argc >= 2)) {
+        cmd_inttrace(argc, argv);
     } else if (!strcmp(argv[0], "ior") && ((argc == 3) || (argc == 4))) {
         uint32_t port  = strtoul(argv[1], NULL, 0);
         int      width = atoi(argv[2]);
@@ -2692,6 +3508,8 @@ handle_request(char *line)
             const media_result_t ret = media_mount(MEDIA_FLOPPY, id, rest[3], 0, &st);
             if (ret == MEDIA_ERR_FOLDER)
                 respond_error("could not build a floppy from the folder or archive");
+            else if (ret == MEDIA_ERR_PLAYLIST)
+                respond_error("cannot read the playlist, or it lists no images");
             else if (ret == MEDIA_ERR_LOAD)
                 respond_error("cannot load the image; the log says why");
             else if (ret != MEDIA_OK)
@@ -2714,6 +3532,8 @@ handle_request(char *line)
             const media_result_t ret = media_mount(MEDIA_CDROM, id, rest[3], 0, NULL);
             if (ret == MEDIA_OK)
                 respond_ok_time();
+            else if (ret == MEDIA_ERR_PLAYLIST)
+                respond_error("cannot read the playlist, or it lists no images");
             else if (ret == MEDIA_ERR_LOAD)
                 respond_error("cannot load the image; the log says why");
             else
@@ -2734,6 +3554,8 @@ handle_request(char *line)
             const media_result_t ret = media_mount(MEDIA_RDISK, id, rest[3], 0, &st);
             if (ret == MEDIA_ERR_FOLDER)
                 respond_error("could not build a removable disk from the folder or archive");
+            else if (ret == MEDIA_ERR_PLAYLIST)
+                respond_error("cannot read the playlist, or it lists no images");
             else if (ret == MEDIA_OK)
                 respond_ok_left_out(st.left_out);
             else
@@ -2754,6 +3576,8 @@ handle_request(char *line)
             const media_result_t ret = media_mount(MEDIA_MO, id, rest[3], 0, &st);
             if (ret == MEDIA_ERR_FOLDER)
                 respond_error("could not build an M.O. disk from the folder or archive");
+            else if (ret == MEDIA_ERR_PLAYLIST)
+                respond_error("cannot read the playlist, or it lists no images");
             else if (ret == MEDIA_OK)
                 respond_ok_left_out(st.left_out);
             else
@@ -2802,6 +3626,29 @@ handle_request(char *line)
             }
         } else
             respond_error("usage: usb ports | usb plug <port> <path> | usb unplug <port>");
+    } else if (!strcmp(argv[0], "pccard") && (argc >= 3)) {
+        /* pccard <a|b> eject | card <internal name> | cf <image path>: the PC Card status bar menu */
+        const int s = !strcasecmp(argv[1], "a") ? 0 : (!strcasecmp(argv[1], "b") ? 1 : -1);
+        if ((s < 0) || !pcmcia_slots_active())
+            respond_error("no PC Card slots, or the socket is not a or b");
+        else if (!strcmp(argv[2], "eject") && (argc == 3)) {
+            pcmcia_request_card(s, 0);
+            respond_ok_time();
+        } else if (!strcmp(argv[2], "card") && (argc == 4)) {
+            const int type = pcmcia_card_get_from_internal_name(argv[3]);
+            if (type <= 0)
+                respond_error("unknown card");
+            else {
+                pcmcia_request_card(s, type);
+                respond_ok_time();
+            }
+        } else if (!strcmp(argv[2], "cf") && (argc >= 4)) {
+            if (pcmcia_cf_insert_image(s, rest[3], 0))
+                respond_ok_time();
+            else
+                respond_error("cannot use the image");
+        } else
+            respond_error("usage: pccard <a|b> eject | card <internal name> | cf <image path>");
     } else if (!strcmp(argv[0], "reset") && (argc == 2) && !strcmp(argv[1], "hard")) {
         pc_reset_hard();
         respond_ok_time();
@@ -2850,6 +3697,9 @@ automation_quantum(void)
 {
     if (!enabled)
         return;
+
+    automation_joy_apply();
+    automation_paddle_apply();
 
 #ifdef USE_GDBSTUB
     /* While the GDB stub has the CPU stopped, no emulated time passes. A timed
@@ -3319,6 +4169,8 @@ automation_close(void)
 #endif
     if (use_tcp)
         remove(automation_token_file);
+    automation_joy_release();
+    automation_paddle_release_all();
 }
 
 void

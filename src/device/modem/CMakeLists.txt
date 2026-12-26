@@ -39,6 +39,13 @@ target_sources(dev PRIVATE
     modem_flow.c
 )
 
+add_subdirectory(v90modem)
+target_link_libraries(86Box v90modem)
+
+if(SOFTMODEM)
+    target_sources(dev PRIVATE modem_softmodem.c)
+endif()
+
 if(ENABLE_MODEM_LOG)
     target_compile_definitions(dev PRIVATE ENABLE_MODEM_LOG)
 endif()

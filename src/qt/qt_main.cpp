@@ -221,6 +221,17 @@ win_keyboard_handle(uint32_t scancode, int up, int e0, int e1)
         if ((scancode == 0x11d) && rctrl_is_lalt)
             scancode = 0x038;
 
+        /* The Hanja and Han/Eng keys only report being pressed, so release
+           them at once: a key left held would have its next press ignored as
+           the host's key repeat. */
+        if ((scancode == 0x0f1) || (scancode == 0x0f2)) {
+            if (!up) {
+                keyboard_input(1, scancode);
+                keyboard_input(0, scancode);
+            }
+            return;
+        }
+
         /* Normal scan code pass through, pass it through as is if
            it's not an invalid scan code. */
         if (scancode != 0xFFFF)
@@ -244,11 +255,10 @@ emu_LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
 
     static int last = 0;
 
-    if (show_second_monitors)
-        for (int monitor_index = 1; monitor_index < static_cast<int>(main_window->renderers.size()); monitor_index++) {
-            const auto &secondaryRenderer = main_window->renderers[monitor_index];
-            is_over_window                = is_over_window || ((secondaryRenderer != nullptr) && secondaryRenderer->acceptsGuestInput() && (GetForegroundWindow() == ((HWND) secondaryRenderer->winId())));
-        }
+    for (int monitor_index = 1; monitor_index < static_cast<int>(main_window->renderers.size()); monitor_index++) {
+        const auto &secondaryRenderer = main_window->renderers[monitor_index];
+        is_over_window                = is_over_window || ((secondaryRenderer != nullptr) && secondaryRenderer->wantsWindowShown() && secondaryRenderer->acceptsGuestInput() && (GetForegroundWindow() == ((HWND) secondaryRenderer->winId())));
+    }
 
     bool skip = (main_window_blocked || (nCode < 0) || (nCode != HC_ACTION) || !is_over_window || (kbd_req_capture && !mouse_capture)) || qt_osd_is_visible();
 
@@ -591,15 +601,17 @@ main(int argc, char *argv[])
         QTimer::singleShot(0, [] {
             const auto vmm_main_window = new VMManagerMainWindow();
             vmm_main_window->show();
-            QApplication::processEvents(); // let the window paint before loading the list
-            // Load cached list and start background discovery after the window is visible
-            vmm_main_window->startBackgroundDiscovery();
+            /* Load the cached list and start background discovery from the event
+               loop, once the window is visible. Processing events here, while the
+               application is still starting, leaves it not responding on macOS. */
+            QTimer::singleShot(0, vmm_main_window, &VMManagerMainWindow::startBackgroundDiscovery);
         });
         QApplication::exec();
         return 0;
     }
 
-    pc_init_modules();
+    if (!pc_init_modules())
+        return 0;
 
     for (int i = 0; i < argc; i++) {
         if (!strcasecmp(argv[i], "--assume_copied_vm")) {
@@ -811,12 +823,12 @@ main(int argc, char *argv[])
 
     // pc_reset_hard_init();
 
-    QTimer onesec;
-    QObject::connect(&onesec, &QTimer::timeout, &app, [] {
-        pc_onesec();
+    QTimer speed_tick;
+    QObject::connect(&speed_tick, &QTimer::timeout, &app, [] {
+        pc_speed_tick();
     });
-    onesec.setTimerType(Qt::PreciseTimer);
-    onesec.start(1000);
+    speed_tick.setTimerType(Qt::PreciseTimer);
+    speed_tick.start(RUNCTL_SPEED_TICK_MS);
 
     /* Initialize the rendering window, or fullscreen. */
     QTimer::singleShot(0, &app, [] {

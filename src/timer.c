@@ -84,12 +84,9 @@ timer_disable(pc_timer_t *timer)
     if (!timer_inited || (timer == NULL) || !(timer->flags & TIMER_ENABLED))
         return;
 
-    if (!timer->next && !timer->prev && timer != timer_head) {
-        uint32_t *p = NULL;
-        *p = 5;    /* Crash deliberately. */
+    if (!timer->next && !timer->prev && (timer != timer_head))
         fatal("timer_disable(): Attempting to disable an isolated "
               "non-head timer incorrectly marked as enabled\n");
-    }
 
     timer->flags &= ~TIMER_ENABLED;
     timer->in_callback = 0;

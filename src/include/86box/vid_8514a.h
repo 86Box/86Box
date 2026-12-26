@@ -302,6 +302,9 @@ typedef struct ibm8514_t {
     void (*accel_out_fifo)(void *priv, uint16_t port, uint16_t val, int len);
     void (*update_irqs)(void *priv);
 
+    /* Own display, when the 8514/A drives its own monitor instead of
+       passing the VGA through; NULL for passthrough. */
+    struct ibm8514_output_t *output;
 } ibm8514_t;
 
 #define IBM_8514A (((dev->local & 0xff) == IBM_8514A_TYPE) && (dev->extensions == IBM))

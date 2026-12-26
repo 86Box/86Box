@@ -17,14 +17,7 @@
 extern "C" {
 #endif
 
-enum {
-    CAPTURE_CARD_NONE = 0,
-    CAPTURE_CARD_BT848,  /* Brooktree Bt848 */
-    CAPTURE_CARD_BT848A, /* Brooktree Bt848A */
-    CAPTURE_CARD_BT849A, /* Brooktree Bt849A */
-    CAPTURE_CARD_CX878A, /* Conexant Fusion 878A */
-    CAPTURE_CARD_COUNT
-};
+#define CAPTURE_CARD_NONE 0
 
 extern int capture_card_type; /* (C) the fitted video capture card */
 

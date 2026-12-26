@@ -23,6 +23,7 @@ extern "C" {
 #include "86box/86box.h"
 #include "86box/timer.h"
 #include "86box/hdd.h"
+#include "86box/fdd.h"
 #include "86box/scsi.h"
 #include "86box/cdrom.h"
 #include "86box/scsi_device.h"
@@ -207,7 +208,7 @@ SettingsBusTracking::next_free_fdc_unit()
     uint64_t mask;
     uint8_t  ret = CHANNEL_NONE;
 
-    for (uint8_t i = 0; i < 4; i++) {
+    for (uint8_t i = 0; i < FDD_NUM; i++) {
         mask = 0xffULL << ((uint64_t) ((i << 3) & 0x3f));
 
         if (!(fdc_tracking & mask)) {
@@ -427,7 +428,7 @@ SettingsBusTracking::busChannelsInUse(const int bus)
             }
             break;
         case TAPE_BUS_FDC:
-            for (uint8_t i = 0; i < 4; i++) {
+            for (uint8_t i = 0; i < FDD_NUM; i++) {
                 mask = 0xffULL << ((uint64_t) ((i << 3) & 0x3f));
                 if (fdc_tracking & mask)
                     channelsInUse.append(i);

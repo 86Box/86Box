@@ -14,6 +14,7 @@ class SettingsHarddisks;
 class SettingsFloppyCDROM;
 class SettingsOtherRemovable;
 class SettingsOtherPeripherals;
+class SettingsPcmcia;
 
 class Settings : public PagedDialog {
     Q_OBJECT
@@ -26,11 +27,13 @@ public:
     /* What the dialog holds now, or what is saved for a page not built. */
     int currentMachine() const;
     int currentHdc(int i) const;
+    int currentFdc() const;
     int currentSoundCard(int i) const;
     int currentScsiCard(int i) const;
     int currentNetCard(int i) const;
     int currentUsbMsd() const;
     int currentPcmciaCard(int s) const;
+    bool currentLptEnabled(int port) const;
 
     static Settings *settings;
 protected slots:
@@ -51,6 +54,7 @@ private:
         PAGE_FLOPPYCDROM,
         PAGE_REMOVABLE,
         PAGE_OTHER,
+        PAGE_PCMCIA,
         PAGE_COUNT
     };
 
@@ -70,6 +74,7 @@ private:
     SettingsFloppyCDROM        *floppyCdrom;
     SettingsOtherRemovable     *otherRemovable;
     SettingsOtherPeripherals   *otherPeripherals;
+    SettingsPcmcia             *pcmcia;
 
     friend class SettingsMachine;
     friend class SettingsDisplay;
@@ -82,6 +87,7 @@ private:
     friend class SettingsFloppyCDROM;
     friend class SettingsOtherRemovable;
     friend class SettingsOtherPeripherals;
+    friend class SettingsPcmcia;
     friend class DeviceConfig;
 };
 

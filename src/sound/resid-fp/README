@@ -1,20 +1,6 @@
-reSIDfp is a fork of Dag Lem's reSID 0.16, a reverse engineered software emulation
-of the MOS6581/8580 SID (Sound Interface Device).
+reSIDfp-SpiceLite 1.3.1-spicelite (GPL-2.0-or-later)
+Based on https://github.com/libsidplayfp/libresidfp/commit/17c9c06b674398b695a1b3afbeaf1ff1eae73949
 
-The project was started by Antti S. Lankila in order to improve SID emulation
-with special focus on the 6581 filter.
-The codebase has been later on ported to java by Ken Händel within the jsidplay2 project
-and has seen further work by Antti Lankila.
-It was then ported back to c++ and integrated with improvements from reSID 1.0 by Leandro Nini.
-
-
-Main differences from reSID:
-
-* combined waveforms are emulated by a parametrized model based on samplings from Kevtris;
-* envelope generator is implemented like in the real machine with a shift register;
-* high quality resampling is done in two steps to allow computational savings using lower order filters;
-* part of the calculations are done with floats instead of fixed point;
-* interpolation is accomplished with Fritsch-Carlson method to preserve monotonicity.
-
-
-reSIDfp is free software. See the file COPYING for copying permission.
+86Box uses the internal SID interface with the SpiceLite analog model.
+The board supplies fixed filter capacitor values in picofarads and does
+not load or create profile files. The standalone public wrapper is omitted.

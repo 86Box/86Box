@@ -14,6 +14,7 @@
  */
 #include <QDebug>
 #include <QFileDialog>
+#include <QIcon>
 #include <QMessageBox>
 #include <QStringBuilder>
 #include <QLineEdit>
@@ -122,16 +123,7 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
     ui->checkBoxDa2->setChecked(da2_standalone_enabled);
     ui->checkBoxWab->setChecked(pc98_wab_enabled);
 
-    ui->comboBoxCaptureCard->addItem(tr("None"), CAPTURE_CARD_NONE);
-    for (int card = CAPTURE_CARD_NONE + 1; card < CAPTURE_CARD_COUNT; ++card) {
-        const device_t *device = capture_card_get_device(card);
-        ui->comboBoxCaptureCard->addItem(DeviceConfig::DeviceName(device, device->internal_name, 0), card);
-    }
-    ui->comboBoxCaptureCard->setCurrentIndex(ui->comboBoxCaptureCard->findData(capture_card_type));
-    connect(ui->comboBoxCaptureCard, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &SettingsDisplay::updateVideoInputVisibility);
-    connect(ui->comboBoxCaptureCard, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &SettingsDisplay::updateCaptureCardConfigure);
+    scCaptureCard = new SettingsCompleter(ui->comboBoxCaptureCard, nullptr);
 
     ui->comboBoxVideoInputMode->addItem(tr("Off"), VIDEO_INPUT_OFF);
     ui->comboBoxVideoInputMode->addItem(tr("Test pattern"), VIDEO_INPUT_PATTERN);
@@ -146,25 +138,26 @@ SettingsDisplay::SettingsDisplay(QWidget *parent)
         QString name;
         video_input_standard_t standard;
     } standards[] = {
-        { tr("NTSC-M"), VIDEO_INPUT_NTSC_M },
+        { QStringLiteral("NTSC-M"),     VIDEO_INPUT_NTSC_M },
         { tr("NTSC-Japan (NTSC-M-JP)"), VIDEO_INPUT_NTSC_M_JP },
-        { tr("NTSC-KR"), VIDEO_INPUT_NTSC_KR },
-        { tr("PAL-B"), VIDEO_INPUT_PAL_B },
-        { tr("PAL-G"), VIDEO_INPUT_PAL_G },
-        { tr("PAL-H"), VIDEO_INPUT_PAL_H },
-        { tr("PAL-I"), VIDEO_INPUT_PAL_I },
-        { tr("PAL-D"), VIDEO_INPUT_PAL_D },
-        { tr("PAL-M"), VIDEO_INPUT_PAL_M },
-        { tr("PAL-N"), VIDEO_INPUT_PAL_N },
-        { tr("PAL-Nc"), VIDEO_INPUT_PAL_NC },
-        { tr("PAL-60"), VIDEO_INPUT_PAL_60 },
-        { tr("SECAM-B"), VIDEO_INPUT_SECAM_B },
-        { tr("SECAM-G"), VIDEO_INPUT_SECAM_G },
-        { tr("SECAM-H"), VIDEO_INPUT_SECAM_H },
-        { tr("SECAM-D"), VIDEO_INPUT_SECAM_D },
-        { tr("SECAM-K"), VIDEO_INPUT_SECAM_K },
-        { tr("SECAM-L"), VIDEO_INPUT_SECAM_L },
-        { tr("SECAM-Lc"), VIDEO_INPUT_SECAM_LC },
+        { QStringLiteral("NTSC-KR"),    VIDEO_INPUT_NTSC_KR },
+        { QStringLiteral("PAL-B"),      VIDEO_INPUT_PAL_B },
+        { QStringLiteral("PAL-G"),      VIDEO_INPUT_PAL_G },
+        { QStringLiteral("PAL-H"),      VIDEO_INPUT_PAL_H },
+        { QStringLiteral("PAL-I"),      VIDEO_INPUT_PAL_I },
+        { QStringLiteral("PAL-D"),      VIDEO_INPUT_PAL_D },
+        { QStringLiteral("PAL-D/K"),    VIDEO_INPUT_PAL_DK },
+        { QStringLiteral("PAL-M"),      VIDEO_INPUT_PAL_M },
+        { QStringLiteral("PAL-N"),      VIDEO_INPUT_PAL_N },
+        { QStringLiteral("PAL-Nc"),     VIDEO_INPUT_PAL_NC },
+        { QStringLiteral("PAL-60"),     VIDEO_INPUT_PAL_60 },
+        { QStringLiteral("SECAM-B"),    VIDEO_INPUT_SECAM_B },
+        { QStringLiteral("SECAM-G"),    VIDEO_INPUT_SECAM_G },
+        { QStringLiteral("SECAM-H"),    VIDEO_INPUT_SECAM_H },
+        { QStringLiteral("SECAM-D"),    VIDEO_INPUT_SECAM_D },
+        { QStringLiteral("SECAM-K"),    VIDEO_INPUT_SECAM_K },
+        { QStringLiteral("SECAM-L"),    VIDEO_INPUT_SECAM_L },
+        { QStringLiteral("SECAM-Lc"),   VIDEO_INPUT_SECAM_LC },
     };
     for (const auto &entry : standards) {
         const double rate = video_input_standard_is_50hz(entry.standard) ? 50.0 : 59.94;
@@ -220,6 +213,7 @@ SettingsDisplay::~SettingsDisplay()
     for (auto *completer : videoCompleters)
         delete completer;
 
+    delete scCaptureCard;
     delete ui;
 }
 
@@ -354,7 +348,35 @@ void
 SettingsDisplay::onCurrentMachineChanged(int machineId)
 {
     this->machineId = machineId;
-    ui->groupBoxCaptureCard->setVisible(machine_has_bus(machineId, MACHINE_BUS_PCI) > 0);
+
+    const QVariant currentCaptureCard = ui->comboBoxCaptureCard->currentData();
+    const int preferredCaptureCard = currentCaptureCard.isValid() ? currentCaptureCard.toInt() : capture_card_type;
+    scCaptureCard->removeRows();
+    ui->comboBoxCaptureCard->clear();
+
+    int selectedRow = 0;
+
+    auto *model = ui->comboBoxCaptureCard->model();
+    Models::Batch captureCardRows(model);
+    for (const auto &captureCard : Models::Devices(capture_card_get_device, capture_card_get_internal_name, nullptr, 1)) {
+        if (!device_is_valid(captureCard.dev, machineId))
+            continue;
+
+        int row = captureCardRows.add(captureCard.name, captureCard.id);
+        scCaptureCard->addDevice(captureCard.dev, captureCard.name);
+        if (captureCard.id == preferredCaptureCard)
+            selectedRow = row;
+    }
+    captureCardRows.commit();
+    ui->comboBoxCaptureCard->setCurrentIndex(selectedRow);
+    updateCaptureCardConfigure();
+
+
+    const bool hasPci = machine_has_bus(machineId, MACHINE_BUS_PCI) > 0;
+    ui->widgetCaptureCard->setVisible(hasPci);
+    ui->labelCaptureCard->setVisible(hasPci);
+    ui->comboBoxCaptureCard->setVisible(hasPci);
+    ui->pushButtonConfigureCaptureCard->setVisible(hasPci);
     updateCaptureCardConfigure();
     updateVideoSelectors();
 }
@@ -435,9 +457,22 @@ SettingsDisplay::configureVideoCard(int slot)
 void
 SettingsDisplay::updateVideoInputVisibility()
 {
+    const bool hasPci  = machine_has_bus(machineId, MACHINE_BUS_PCI) > 0;
     const bool capable = selectedCaptureCard() != CAPTURE_CARD_NONE ||
                          video_input_vm_is_capable(machineId, videoCard);
+    const bool showTab = hasPci || capable;
+    auto      *tabs    = ui->tabWidgetDisplay;
+    const int  tabIdx  = tabs->indexOf(ui->tabVideoInput);
+
     ui->groupBoxVideoInput->setVisible(capable);
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+    tabs->setTabVisible(tabIdx, showTab);
+#else
+    if (!showTab && (tabIdx >= 0))
+        tabs->removeTab(tabIdx);
+    else if (showTab && (tabIdx < 0))
+        tabs->addTab(ui->tabVideoInput, QIcon(QStringLiteral(":/settings/qt/icons/video_input.ico")), tr("Video input"));
+#endif
 }
 
 void
@@ -715,6 +750,15 @@ SettingsDisplay::isLightPenUsable()
     });
 }
 
+bool
+SettingsDisplay::isEgaLightPenUsable()
+{
+    return std::any_of(std::begin(videoCard), std::end(videoCard), [](int card) {
+        const char *name = video_get_internal_name(card);
+        return name && !strcmp(name, "ega");
+    });
+}
+
 void
 SettingsDisplay::on_checkBoxVoodoo_stateChanged(int state)
 {
@@ -737,6 +781,13 @@ void
 SettingsDisplay::on_checkBoxDa2_stateChanged(int state)
 {
     ui->pushButtonConfigureDa2->setEnabled(state == Qt::Checked);
+}
+
+void
+SettingsDisplay::on_comboBoxCaptureCard_currentIndexChanged(int index)
+{
+    updateVideoInputVisibility();
+    updateCaptureCardConfigure();
 }
 
 void

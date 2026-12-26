@@ -88,7 +88,9 @@ lock_pointer_to(wl_surface *surface, wl_pointer *pointer)
 void
 rel_mouse_event(void *data, zwp_relative_pointer_v1 *zwp_relative_pointer_v1, uint32_t tstmp, uint32_t tstmpl, wl_fixed_t dx, wl_fixed_t dy, wl_fixed_t dx_real, wl_fixed_t dy_real)
 {
-    mouse_scale(wl_fixed_to_int(dx_real), wl_fixed_to_int(dy_real));
+    /* Unaccelerated motion is fractional on scaled outputs and for slow
+       movement; truncating it to whole pixels drops much of it. */
+    mouse_scalef(wl_fixed_to_double(dx_real), wl_fixed_to_double(dy_real));
 }
 
 static struct zwp_relative_pointer_v1_listener rel_listener = {
@@ -195,6 +197,10 @@ wl_keyboard_grab(QWindow *window)
 void
 wl_mouse_capture(QWindow *window)
 {
+    /* Moving the capture to another window: drop the previous lock first. */
+    if (rel_pointer || conf_pointer || conf_pointer_toplevel)
+        wl_mouse_uncapture();
+
     if (!kbd_inhibitor && kbd_manager) {
         kbd_inhibitor = zwp_keyboard_shortcuts_inhibit_manager_v1_inhibit_shortcuts(kbd_manager, (wl_surface *) QGuiApplication::platformNativeInterface()->nativeResourceForWindow("surface", window), (wl_seat *) QGuiApplication::platformNativeInterface()->nativeResourceForIntegration("wl_seat"));
     }

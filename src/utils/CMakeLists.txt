@@ -27,6 +27,7 @@ add_library(utils OBJECT
     ini.c
     log.c
     media_archive.c
+    media_series.c
     random.c
 )
 
@@ -44,14 +45,10 @@ if(APPLE)
     target_link_libraries(86Box "-framework CoreFoundation")
 endif()
 
-# Names in Shift-JIS for Japanese machines and languages go through iconv; Windows has its own code pages.
-if(NOT WIN32)
-    find_package(Iconv)
-    if(Iconv_FOUND)
-        target_compile_definitions(utils PRIVATE USE_ICONV)
-        target_link_libraries(86Box Iconv::Iconv)
-    endif()
-endif()
+# File names are converted between UTF-8, UTF-16 and DOS code pages through iconv.
+find_package(Iconv REQUIRED)
+target_link_libraries(utils Iconv::Iconv)
+target_link_libraries(86Box Iconv::Iconv)
 
 if(WIN32 AND STATIC_BUILD)
     # MSYS2

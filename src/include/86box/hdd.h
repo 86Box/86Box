@@ -17,6 +17,10 @@
 #ifndef EMU_HDD_H
 #define EMU_HDD_H
 
+#include <stddef.h>
+#include <stdio.h>
+#include <86box/media.h>
+
 #define IMG_FMT_RAW         0
 #define IMG_FMT_HDI         1
 #define IMG_FMT_HDX         2
@@ -24,12 +28,22 @@
 #define IMG_FMT_VHD_DYNAMIC 4
 #define IMG_FMT_VHD_DIFF    5
 #define IMG_FMT_NHD         6
+#define IMG_FMT_QCOW2       7
+#define IMG_FMT_QCOW2_DIFF  8
 
 #define HDD_IMAGE_RAW       0
 #define HDD_IMAGE_HDI       1
 #define HDD_IMAGE_HDX       2
 #define HDD_IMAGE_VHD       3
 #define HDD_IMAGE_NHD       4
+#define HDD_IMAGE_QCOW2     5
+#define HDD_IMAGE_THD       6 /* T98: 256-byte header, fixed 33x8 SASI geometry */
+#define HDD_IMAGE_SLH       7 /* SL9821 */
+#define HDD_IMAGE_V98       8 /* Virtual98 (.hdd) */
+
+/* A PC-98 container: a header with the geometry, then flat sectors. */
+#define HDD_IMAGE_IS_PC98_NATIVE(t) (((t) == HDD_IMAGE_HDI) || ((t) == HDD_IMAGE_NHD) || ((t) == HDD_IMAGE_THD) || \
+                                     ((t) == HDD_IMAGE_SLH) || ((t) == HDD_IMAGE_V98))
 
 #define HDD_VHD_BLOCK_LARGE 4096
 #define HDD_VHD_BLOCK_SMALL 1024
@@ -42,9 +56,16 @@
    pass sector I/O on that slot to the cartridge image (rdisk_ata_*()). They
    are never configured, saved or listed as hard disks.
  */
-#define HDD_RDISK_SLOTS     4
-#define HDD_SLOTS           (HDD_NUM + HDD_RDISK_SLOTS)
-#define HDD_IS_RDISK_SLOT(id) (((id) >= HDD_NUM) && ((id) < HDD_SLOTS))
+#define HDD_RDISK_SLOTS     MEDIA_MAX_DRIVES
+/*
+   Slots after those, one per CD-ROM drive (CDROM_NUM): a DVD-RAM disc in
+   the drive is kept in a hard disk image and loaded into its drive's slot.
+   They are never configured, saved or listed as hard disks either.
+ */
+#define HDD_DVDRAM_SLOTS    MEDIA_MAX_DRIVES
+#define HDD_DVDRAM_SLOT(n)  (HDD_NUM + HDD_RDISK_SLOTS + (n))
+#define HDD_SLOTS           (HDD_NUM + HDD_RDISK_SLOTS + HDD_DVDRAM_SLOTS)
+#define HDD_IS_RDISK_SLOT(id) (((id) >= HDD_NUM) && ((id) < (HDD_NUM + HDD_RDISK_SLOTS)))
 
 /* Hard Disk bus types. */
 #if 0
@@ -116,6 +137,7 @@ enum {
     HDD_OP_WRITE = 3
 };
 
+#define HDD_OVERHEAD_TIME 50.0
 #define HDD_MAX_ZONES     16
 #define HDD_MAX_CACHE_SEG 16
 
@@ -197,12 +219,15 @@ typedef struct hard_disk_t {
     uint8_t            raw_device;   /* Path is a raw block device
                                         (e.g. /dev/sdX, /dev/diskN) */
     uint8_t            lpt_bridge;   /* Bus LPT: HDD_LPT_* */
+    uint8_t            safe_writes;  /* QCOW2: sync points between write steps */
 
     void              *priv;
 
     char               fn[MAX_IMAGE_PATH_LEN];     /* Name of current image file */
     /* Differential VHD parent file */
     char               vhd_parent[1280];
+    /* QCOW2 external data file the user allowed outside the image's directory */
+    char               qcow2_data_file[MAX_IMAGE_PATH_LEN];
 
     uint32_t           seek_pos;
     uint32_t           seek_len;
@@ -254,7 +279,8 @@ extern const char *hdd_lpt_bridge_get_name(int bridge);
 extern int         cdrom_lpt_bridge_valid(int bridge);
 
 extern hard_disk_t  hdd[HDD_SLOTS];
-extern unsigned int hdd_table[128][3];
+#define HDD_TABLE_COUNT 134
+extern unsigned int hdd_table[HDD_TABLE_COUNT + 1][3];
 extern hdd_preset_t hdd_speed_presets[];
 extern const int    hdd_speed_presets_num;
 
@@ -273,10 +299,17 @@ typedef enum hdd_image_result_t {
     HDD_IMAGE_ERR_TRUNCATED     = -6,
     HDD_IMAGE_ERR_VHD_TIMESTAMP = -7,
     HDD_IMAGE_ERR_VHD           = -8,
-    HDD_IMAGE_ERR_EXISTS        = -9
+    HDD_IMAGE_ERR_EXISTS        = -9,
+    HDD_IMAGE_ERR_BACKING       = -10  /* The parent (backing) image is missing or unreadable. */
 } hdd_image_result_t;
 
 typedef void (*hdd_image_progress_cb_t)(int percent, void *priv);
+
+/* How the data area of a raw, HDI, HDX or NHD image is allocated. */
+#define HDD_IMAGE_ALLOC_DEFAULT  0 /* Sparse on Unix hosts, written with zeros elsewhere. */
+#define HDD_IMAGE_ALLOC_SPARSE   1 /* Only the size is set; the host allocates on write. */
+#define HDD_IMAGE_ALLOC_ZERO     2 /* Every byte is written with zeros. */
+#define HDD_IMAGE_ALLOC_PREALLOC 3 /* The host reserves the space without writing it. */
 
 typedef struct hdd_image_create_params_t {
     const char             *path;
@@ -286,7 +319,9 @@ typedef struct hdd_image_create_params_t {
     uint32_t                spt;
     uint32_t                sector_size;
     uint32_t                vhd_blocksize;
-    const char             *vhd_parent;
+    const char             *vhd_parent;         /* Also the backing file of IMG_FMT_QCOW2_DIFF. */
+    uint32_t                qcow2_cluster_size; /* 0: 64 KiB. */
+    int                     raw_alloc;          /* HDD_IMAGE_ALLOC_*. */
     int                     exclusive;
     hdd_image_progress_cb_t progress_cb;
     void                   *progress_priv;
@@ -305,32 +340,56 @@ typedef struct hdd_image_info_t {
     uint64_t size_bytes;
 } hdd_image_info_t;
 
+enum {
+    HDD_LOAD_PC98_IDE_256B = 1 /* Allow 256-byte PC-98 images on IDE, addressed as 512-byte sectors */
+};
+
 extern void     hdd_image_init(void);
 extern int      hdd_image_load(int id);
-extern int      hdd_image_seek(uint8_t id, uint32_t sector);
-extern int      hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
-extern int      hdd_image_read_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
-extern int      hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
-extern int      hdd_image_write_ex(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer);
-extern int      hdd_image_zero(uint8_t id, uint32_t sector, uint32_t count);
-extern int      hdd_image_zero_ex(uint8_t id, uint32_t sector, uint32_t count);
-extern uint32_t hdd_image_get_last_sector(uint8_t id);
-extern uint32_t hdd_image_get_pos(uint8_t id);
-extern uint8_t  hdd_image_get_type(uint8_t id);
-extern uint32_t hdd_image_get_sector_size(uint8_t id);
-extern int      hdd_image_is_read_only(uint8_t id);
-extern uint32_t hdd_image_sasi_blocks(uint8_t id, uint32_t bios_spt);
-extern int      hdd_image_sasi_read(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt, uint8_t *buffer);
-extern int      hdd_image_sasi_write(uint8_t id, uint32_t lba, uint32_t count, uint32_t bios_spt, const uint8_t *buffer);
-extern void     hdd_image_unload(uint8_t id, int fn_preserve);
-extern void     hdd_image_close(uint8_t id);
-extern void     hdd_image_sync(uint8_t id);
+extern int      hdd_image_load_ex(int id, uint32_t flags);
+extern int      hdd_image_load_with_preset(int id);
+extern int      hdd_image_seek(int id, uint32_t sector);
+extern int      hdd_image_read(int id, uint32_t sector, uint32_t count, uint8_t *buffer);
+extern int      hdd_image_read_ex(int id, uint32_t sector, uint32_t count, uint8_t *buffer);
+extern int      hdd_image_write(int id, uint32_t sector, uint32_t count, uint8_t *buffer);
+extern int      hdd_image_write_ex(int id, uint32_t sector, uint32_t count, uint8_t *buffer);
+extern int      hdd_image_zero(int id, uint32_t sector, uint32_t count);
+extern int      hdd_image_zero_ex(int id, uint32_t sector, uint32_t count);
+
+/* Positioned I/O on a raw image file that bypasses the stdio buffer, so writes
+   need no fflush(). Once used on a stream, do not also access its data with
+   fread()/fwrite(). Return 0 if all len bytes were transferred, else -1. */
+extern int      hdd_file_pread(FILE *f, void *buf, size_t len, uint64_t off);
+extern int      hdd_file_pwrite(FILE *f, const void *buf, size_t len, uint64_t off);
+extern uint32_t hdd_image_get_last_sector(int id);
+extern uint32_t hdd_image_get_pos(int id);
+extern uint8_t  hdd_image_get_type(int id);
+extern uint32_t hdd_image_get_sector_size(int id);
+extern int      hdd_image_is_read_only(int id);
+extern int      hdd_image_is_loaded(int id);
+extern uint32_t hdd_image_sasi_blocks(int id, uint32_t bios_spt);
+extern int      hdd_image_sasi_read(int id, uint32_t lba, uint32_t count, uint32_t bios_spt, uint8_t *buffer);
+extern int      hdd_image_sasi_write(int id, uint32_t lba, uint32_t count, uint32_t bios_spt, const uint8_t *buffer);
+extern void     hdd_image_unload(int id, int fn_preserve);
+extern void     hdd_image_close(int id);
+extern void     hdd_image_sync(int id);
 extern void     hdd_image_sync_all(void);
 extern void     hdd_image_calc_chs(uint32_t *c, uint32_t *h, uint32_t *s, uint32_t size);
 extern int      hdd_image_header_is_sane(uint8_t type, uint32_t base, uint32_t sector_size, uint32_t cylinders, uint32_t heads, uint32_t spt, uint64_t file_size);
 extern int      hdd_image_probe(const char *path, hdd_image_info_t *info);
 extern int      hdd_image_fix_vhd_timestamp(const char *path);
 extern int      hdd_image_create(hdd_image_create_params_t *params);
+/* Hands the image's buffered writes on (guest cache flushes). */
+extern int      hdd_image_flush(int id);
+/* Releases sectors the guest no longer uses, where the format can. */
+extern int      hdd_image_discard(int id, uint32_t sector, uint32_t count);
+/* A short description of an image for tooltips; 0 if there is nothing
+   to add to the file name. */
+extern int      hdd_image_describe(const char *path, char *buf, size_t size);
+/* The parent of a QCOW2 image as stored in it, even if it is missing. */
+extern int      hdd_image_qcow2_backing_name(const char *path, char *buf, size_t size);
+/* Points a QCOW2 image at another parent image. */
+extern int      hdd_image_qcow2_relink(const char *path, const char *new_parent);
 
 /* Sector I/O of a removable drive's slot, implemented in rdisk.c. */
 extern int      rdisk_ata_read(int slot, uint32_t sector, uint32_t count, uint8_t *buffer);
@@ -348,9 +407,15 @@ extern int image_is_hdi(const char *s);
 extern int image_is_hdx(const char *s, int check_signature);
 extern int image_is_vhd(const char *s, int check_signature);
 extern int image_is_nhd(const char *s, int check_signature);
+extern int image_is_qcow2(const char *s, int check_signature);
+extern int image_is_thd(const char *s);
+extern int image_is_slh(const char *s);
+extern int image_is_v98(const char *s, int check_signature);
+extern int image_is_pc98_native(const char *s);
 
 extern double      hdd_timing_write(hard_disk_t *hdd, uint32_t addr, uint32_t len);
 extern double      hdd_timing_read(hard_disk_t *hdd, uint32_t addr, uint32_t len);
+extern double      hdd_timing(int id, uint32_t lba, unsigned sectors, uint8_t operation, uint8_t continuous);
 extern double      hdd_seek_get_time(hard_disk_t *hdd, uint32_t dst_addr, uint8_t operation, uint8_t continuous, double max_seek_time);
 int                hdd_preset_get_num(void);
 const char        *hdd_preset_getname(int preset);

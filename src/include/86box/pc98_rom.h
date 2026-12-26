@@ -34,29 +34,79 @@ extern "C" {
 #define PC98_ROM_PATH_MAX 512
 
 typedef enum pc98_model_t {
-    PC98_MODEL_VX  = 0,
-    PC98_MODEL_BX4 = 1,
-    PC98_MODEL_DA  = 2,
-    PC98_MODEL_AP2 = 3
+    PC98_MODEL_VX   = 0,
+    PC98_MODEL_BX4  = 1,
+    PC98_MODEL_DA   = 2,
+    PC98_MODEL_AP2  = 3,
+    PC98_MODEL_AN   = 4,
+    PC98_MODEL_XE10 = 5
 } pc98_model_t;
 
-/* The 486 boards (PC-9821Ap2 and PC-9801BX4) share the newer system-board I/O. */
-#define PC98_MODEL_IS_486(m) (((m) == PC98_MODEL_AP2) || ((m) == PC98_MODEL_BX4))
+/* What a machine's board has.  Ask about the hardware with pc98_has(), and
+ * compare models only for a quirk of one machine: product lines and firmware
+ * do not predict what is fitted.  A new machine is one more row in
+ * pc98_features(). */
+enum {
+    PC98_FEAT_EXT_IO         = 1 << 0,  /* the newer system-board I/O: 32-bit DMA banks, banked
+                                         * software DIPs, 0022h, 0128h, 043Bh, 045Fh, 98D7h */
+    PC98_FEAT_PEGC           = 1 << 1,  /* 256-colour graphics */
+    PC98_FEAT_ONBOARD_86     = 1 << 2,  /* PC-9801-86 sound, switched by SETUP */
+    PC98_FEAT_S3             = 1 << 3,  /* optional S3 accelerator at 0FAAh */
+    PC98_FEAT_GD5430         = 1 << 4,  /* GD5430 accelerator and its output relay, 0FACh */
+    PC98_FEAT_SDIP_CG        = 1 << 5,  /* SDIP 8E1Eh bit 2 maps the CG backup RAM */
+    PC98_FEAT_MEMSW_NVR      = 1 << 6,  /* memory switches in a file of their own, saved at each reset */
+    PC98_FEAT_MBCFG          = 1 << 7,  /* motherboard configurator, 0411h/0413h, and the RS-232C
+                                         * extras beside it, 0034h, 013Ah and 0434h */
+    PC98_FEAT_BIOS_SHADOW    = 1 << 8,  /* BIOS shadow RAM and flash windows, 0461h/063Ch */
+    PC98_FEAT_KBD_119        = 1 << 9,  /* PC-9801-119 keyboard */
+    PC98_FEAT_SIMM           = 1 << 10, /* DRAM row registers, sized by the ITF */
+    PC98_FEAT_BX4_XE10_BOARD = 1 << 11, /* registers seen only on the PC-9801BX4 and PC-9821Xe10
+                                         * board (pc98_bx4_xe10.c), and its power-on values */
+    PC98_FEAT_IEEE1284       = 1 << 12, /* 36-pin printer port with IEEE 1284 registers, 0140h-014Eh */
+    PC98_FEAT_ECP            = 1 << 13, /* ECP mode on that port */
+    PC98_FEAT_RS_FIFO        = 1 << 14, /* RS-232C with 16-byte FIFOs, 0130h-0138h */
+    PC98_FEAT_PEGC_PLANAR    = 1 << 15, /* the PEGC's planar mode, E0100h and E0104h-E019Fh */
+    PC98_FEAT_9821_CG        = 1 << 16  /* PC-9821 character generator and font ROM */
+};
 
-/* PC98_MODEL_BX4 is the board family of the PC-9801BX4 firmware, which NEC
- * also used on the PC-9821Xe10; both load the same ROM set.  The machine's
- * init selects the variant before the board is built. */
-typedef enum pc98_board_variant_t {
-    PC98_VARIANT_BX4  = 0,
-    PC98_VARIANT_XE10 = 1
-} pc98_board_variant_t;
+static inline int
+pc98_features(pc98_model_t model)
+{
+    switch (model) {
+        case PC98_MODEL_AP2:
+            return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_ONBOARD_86 | PC98_FEAT_S3 |
+                   PC98_FEAT_SDIP_CG | PC98_FEAT_MEMSW_NVR | PC98_FEAT_IEEE1284 |
+                   PC98_FEAT_PEGC_PLANAR | PC98_FEAT_9821_CG;
+        case PC98_MODEL_AN:
+            return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_ONBOARD_86 | PC98_FEAT_S3 |
+                   PC98_FEAT_SDIP_CG | PC98_FEAT_MEMSW_NVR | PC98_FEAT_SIMM |
+                   PC98_FEAT_IEEE1284 | PC98_FEAT_ECP | PC98_FEAT_RS_FIFO |
+                   PC98_FEAT_PEGC_PLANAR | PC98_FEAT_9821_CG;
+        case PC98_MODEL_BX4:
+        case PC98_MODEL_XE10:
+            return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_GD5430 | PC98_FEAT_MBCFG |
+                   PC98_FEAT_BIOS_SHADOW | PC98_FEAT_KBD_119 | PC98_FEAT_SIMM |
+                   PC98_FEAT_BX4_XE10_BOARD | PC98_FEAT_IEEE1284 | PC98_FEAT_ECP |
+                   PC98_FEAT_RS_FIFO | PC98_FEAT_9821_CG;
+        default:
+            return 0;
+    }
+}
 
-extern pc98_board_variant_t pc98_board_variant;
+static inline int
+pc98_has(pc98_model_t model, int feature)
+{
+    return (pc98_features(model) & feature) != 0;
+}
+
+#define PC98_IPL_WINDOW_SIZE 0x18000u
+#define PC98_IPL_REGION_SIZE 0x30000u
 
 #define PC98_BX4_BANK_SIZE  0x8000u
 #define PC98_BX4_BANKS_SIZE (8u * PC98_BX4_BANK_SIZE)
 int      pc98_ipl_available_for_model(pc98_model_t model);
-uint8_t *pc98_ipl_load_for_model(pc98_model_t model);
+/* The caller owns the IPL and, for a banked image, the original banks. */
+uint8_t *pc98_ipl_load_for_model(pc98_model_t model, uint8_t **firmware_banks);
 /* The DA merged dump's C-Bus view (00000-0FFFF); NULL for split/HRC sets. */
 const uint8_t *pc98_da_cbus_rom(void);
 /* Exact, complete getitf98 dump; never falls back to VX firmware. */
@@ -71,7 +121,6 @@ int      pc98_rom_has_size(const char *path, size_t bytes);
 int      pc98_ipl_available(void);
 uint8_t *pc98_ipl_load(void);
 uint32_t pc98_ipl_window_offset(uint32_t addr);
-uint8_t *pc9821ap2_ipl_load(void);
 /* Logical banks 0-7 of the Ap2's 512 KiB phd0104.rom, as for the BX4. */
 uint8_t *pc9821ap2_banks_load(void);
 

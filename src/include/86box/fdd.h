@@ -54,6 +54,7 @@ extern int  fdd_can_read_medium(void *priv);
 extern int  fdd_doublestep_40(void *priv);
 extern int  fdd_is_pcjx_360(void *priv);
 extern int  fdd_type_is_525(int type);
+extern int  fdd_type_invert_densel(int type);
 extern int  fdd_is_525(void *priv);
 extern int  fdd_is_dd(void *priv);
 extern int  fdd_is_hd(void *priv);
@@ -111,6 +112,9 @@ typedef struct d86f_handler_t {
     int (*format_conditions)(void *priv);
     /* Flux: one bit cell at the given position on the surface. */
     uint8_t (*read_data)(void *priv, int side, uint16_t pos);
+    /* What the image says the data CRC of the current sector is, instead of
+       what the surface holds: 1 good, 0 bad, -1 no say (compare). */
+    int (*data_crc_ok)(void *priv, int side);
     void (*write_data)(void *priv, int side, uint16_t pos,
                        uint8_t data);
     /* Revolution geometry, in bit cells. */
@@ -159,8 +163,6 @@ typedef struct fdd_ctrl_t {
     /* ---- Mechanical side ------------------------------------------ */
     /* Drive index this controller sees for `drive` (swap and gating). */
     int         (*real_drive)(void *priv, int drive);
-    /* Physical cylinder the head is on, for the cylinder mismatch check. */
-    int         (*get_pcn)(void *priv, int head);
     /* Software write-protect switch. */
     uint8_t     (*get_swwp)(void *priv);
     /* Chip configuration the mechanical paths branch on. */
@@ -181,13 +183,14 @@ typedef struct fdd_ctrl_t {
     int         (*get_gap2)(void *priv, int drive);
 
     /* Data path: one byte at a time, in both directions. */
+    void        (*write_sector_ready)(void *priv);
     int         (*data)(void *priv, uint8_t data, int last);
     int         (*getdata)(void *priv, int last);
     int         (*data_available)(const void *priv);
 
     /* Decode results and error conditions. */
     void        (*sector_finishread)(void *priv);
-    void        (*sector_finishcompare)(void *priv, int satisfying);
+    void        (*sector_finishcompare)(void *priv, int result);
     void        (*track_finishread)(void *priv, int condition);
     void        (*noidam)(void *priv);
     void        (*nosector)(void *priv);
@@ -196,19 +199,23 @@ typedef struct fdd_ctrl_t {
     void        (*datacrcerror)(void *priv);
     void        (*headercrcerror)(void *priv);
     void        (*writeprotect)(void *priv);
-    void        (*wrongcylinder)(void *priv);
-    void        (*badcylinder)(void *priv);
+    void        (*cylinder_error)(void *priv, int bad, int wrong);
     void        (*set_wrong_am)(void *priv);
     void        (*sectorid)(void *priv, uint8_t track, uint8_t side,
                             uint8_t sector, uint8_t size, uint8_t crc1,
                             uint8_t crc2);
 
-    /* Read Address: the ID last found on the track. */
-    fdd_sector_id_t (*get_read_track_sector)(void *priv);
+    int         (*terminal_count)(void *priv);
     void        (*request_next_sector_id)(void *priv);
     void        (*stop_id_request)(void *priv);
     void        (*index_pulse)(void *priv);
 } fdd_ctrl_t;
+
+enum {
+    FDD_SCAN_MISS,
+    FDD_SCAN_EQUAL,
+    FDD_SCAN_HIT
+};
 
 /* One command's parameters, as the controller holds them. The controller
    copies this onto the drive it is addressing; the medium then work from
@@ -221,11 +228,26 @@ typedef struct fdd_xfer_t {
     uint8_t          deleted;   /* write / accept a deleted DAM */
     uint8_t          command;   /* command byte, for seek timing */
     uint8_t          compare;   /* scan condition: 0 equal, 1 <=, 2 >= */
+    uint8_t          scan_result;
+    uint8_t          scan_mask; /* NEC: FF on the disk also masks a comparison */
     uint8_t          step_rate; /* SPECIFY SRT, 0..15 */
     uint8_t          format_n;         /* N of the sectors being laid down */
     uint8_t          format_sectors;   /* sectors per track to lay down */
     fdd_sector_id_t *format_id;        /* ID bytes the formatter collects */
 } fdd_xfer_t;
+
+static inline void
+fdd_scan_byte(fdd_xfer_t *xfer, uint8_t host, uint8_t disk)
+{
+    if (xfer->scan_result == FDD_SCAN_MISS || host == disk || host == 0xff ||
+        (xfer->scan_mask && disk == 0xff))
+        return;
+
+    if ((xfer->compare == 1 && disk < host) || (xfer->compare == 2 && disk > host))
+        xfer->scan_result = FDD_SCAN_HIT;
+    else
+        xfer->scan_result = FDD_SCAN_MISS;
+}
 
 typedef struct fdd_pending_op_t {
     int     pending;
@@ -301,6 +323,7 @@ typedef struct fdd_drive_t {
     pc_timer_t         poll_time;
     pc_timer_t         seek_timer;
     pc_timer_t         ready_timer;
+    uint32_t           ready_delay_us;
     int                ready_spinup;
     int                notfound;
 
@@ -423,6 +446,7 @@ extern int fdd_is_post_complete(void);
 
 extern int      motorspin;
 extern int      fdd_is_ready(void *priv);
+extern void     fdd_set_ready_delay_us(void *priv, uint32_t us);
 
 extern int swwp;
 extern int disable_write;

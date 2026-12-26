@@ -151,11 +151,23 @@ media_temp_file_set_size(FILE *fp, uint64_t size)
     if (fflush(fp))
         return 0;
 #ifdef _WIN32
-    /* NTFS allocates the whole size of a file that is not sparse. */
-    DWORD  returned;
-    HANDLE handle = (HANDLE) _get_osfhandle(_fileno(fp));
+    /* NTFS allocates the whole size of a file that is not sparse. Not
+       _chsize_s(): it grows a file by writing zeros, which takes the space
+       anyway. Like it, this keeps the file position. */
+    DWORD         returned;
+    LARGE_INTEGER zero = { 0 };
+    LARGE_INTEGER cur;
+    LARGE_INTEGER pos;
+    BOOL          ok;
+    HANDLE        handle = (HANDLE) _get_osfhandle(_fileno(fp));
+
+    if ((handle == INVALID_HANDLE_VALUE) || !SetFilePointerEx(handle, zero, &cur, FILE_CURRENT))
+        return 0;
     DeviceIoControl(handle, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &returned, NULL);
-    return !_chsize_s(_fileno(fp), size);
+    pos.QuadPart = (LONGLONG) size;
+    ok           = SetFilePointerEx(handle, pos, NULL, FILE_BEGIN) && SetEndOfFile(handle);
+    ok           = SetFilePointerEx(handle, cur, NULL, FILE_BEGIN) && ok;
+    return ok;
 #else
     return !ftruncate(fileno(fp), size);
 #endif
@@ -219,23 +231,27 @@ media_codepage(void)
 static char *
 oem_name(const char *name, const char *cp_name)
 {
-    const char *p     = name;
-    uint8_t    *bytes = (uint8_t *) malloc(strlen(name) + 1);
-    size_t      len   = 0;
+    size_t    size  = strlen(name) + 1;
+    uint32_t *chars = (uint32_t *) malloc(size * sizeof(uint32_t));
+    uint8_t  *bytes = (uint8_t *) malloc(size);
 
-    if (!bytes)
+    if (!chars || !bytes) {
+        free(chars);
+        free(bytes);
         return NULL;
-    while (*p) {
-        uint32_t c = fs_utf8_next(&p);
-        uint8_t  b = fs_codepage_encode1(437, c);
-        if (!b) {
+    }
+    size_t count = fs_utf8_decode(chars, size, name);
+    for (size_t i = 0; i < count; i++) {
+        bytes[i] = fs_codepage_encode1(437, chars[i]);
+        if (!bytes[i]) {
             /* Not from code page 437, so it was flagged as UTF-8. */
+            free(chars);
             free(bytes);
             return NULL;
         }
-        bytes[len++] = b;
     }
-    bytes[len] = '\0';
+    bytes[count] = '\0';
+    free(chars);
     if (fs_utf8_check((const char *) bytes) > 0)
         return (char *) bytes;
     free(bytes);

@@ -998,11 +998,19 @@ ym2608::ym2608(ymfm_interface &intf) :
 	m_address(0),
 	m_irq_enable(0x1f),
 	m_flag_control(0x1c),
+	m_latched_status(0),
+	m_ad_buf(0),
+	m_prescale_counter(0),
+	m_prescale_running(false),
+	m_zero_count(0),
+	m_fm_sub_mclks(0),
+	m_adpcm_ahead_mclks(0),
+	m_timer2_remaining_mclks(-1),
 	m_fm(intf),
 	m_ssg(intf),
 	m_ssg_resampler(m_ssg),
 	m_adpcm_a(intf, 0),
-	m_adpcm_b(intf)
+	m_adpcm_b(intf, 0, true)
 {
 	m_last_fm.clear();
 	update_prescale(m_fm.clock_prescale());
@@ -1029,11 +1037,21 @@ void ym2608::reset()
 	m_adpcm_a.set_start_end(4, 0x1d00, 0x1f7f); // tom tom
 	m_adpcm_a.set_start_end(5, 0x1f80, 0x1fff); // rim shot
 
-	// initialize our special interrupt states, then read the upper status
-	// register, which updates the IRQs
+	// initialize our special interrupt and ADPCM-B timing states
 	m_irq_enable = 0x1f;
 	m_flag_control = 0x1c;
-	read_status_hi();
+	m_latched_status = 0;
+	m_ad_buf = 0;
+	m_prescale_counter = 0;
+	m_prescale_running = false;
+	m_zero_count = 0;
+	m_fm_sub_mclks = 0;
+	m_adpcm_ahead_mclks = 0;
+	m_timer2_remaining_mclks = -1;
+	m_last_fm.clear();
+	m_fm.intf().ymfm_set_timer(2, -1);
+	m_fm.set_irq_mask(m_irq_enable & ~m_flag_control & 0x1f);
+	sync_status();
 }
 
 
@@ -1046,6 +1064,14 @@ void ym2608::save_restore(ymfm_saved_state &state)
 	state.save_restore(m_address);
 	state.save_restore(m_irq_enable);
 	state.save_restore(m_flag_control);
+	state.save_restore(m_latched_status);
+	state.save_restore(m_ad_buf);
+	state.save_restore(m_prescale_counter);
+	state.save_restore(m_prescale_running);
+	state.save_restore(m_zero_count);
+	state.save_restore(m_fm_sub_mclks);
+	state.save_restore(m_adpcm_ahead_mclks);
+	state.save_restore(m_timer2_remaining_mclks);
 	state.save_restore(m_last_fm.data);
 
 	m_fm.save_restore(state);
@@ -1062,7 +1088,8 @@ void ym2608::save_restore(ymfm_saved_state &state)
 
 uint8_t ym2608::read_status()
 {
-	uint8_t result = m_fm.status() & (fm_engine::STATUS_TIMERA | fm_engine::STATUS_TIMERB);
+	sync_status();
+	uint8_t result = m_latched_status & ~m_flag_control & (fm_engine::STATUS_TIMERA | fm_engine::STATUS_TIMERB);
 	if (m_fm.intf().ymfm_is_busy())
 		result |= fm_engine::STATUS_BUSY;
 	return result;
@@ -1097,23 +1124,10 @@ uint8_t ym2608::read_data()
 
 uint8_t ym2608::read_status_hi()
 {
-	// fetch regular status
-	uint8_t status = m_fm.status() & ~(STATUS_ADPCM_B_EOS | STATUS_ADPCM_B_BRDY | STATUS_ADPCM_B_PLAYING);
-
-	// fetch ADPCM-B status, and merge in the bits
-	uint8_t adpcm_status = m_adpcm_b.status();
-	if ((adpcm_status & adpcm_b_channel::STATUS_EOS) != 0)
-		status |= STATUS_ADPCM_B_EOS;
-	if ((adpcm_status & adpcm_b_channel::STATUS_BRDY) != 0)
-		status |= STATUS_ADPCM_B_BRDY;
-	if ((adpcm_status & adpcm_b_channel::STATUS_PLAYING) != 0)
+	sync_status();
+	uint8_t status = m_latched_status & ~m_flag_control & 0x1f;
+	if (m_adpcm_b.regs().execute())
 		status |= STATUS_ADPCM_B_PLAYING;
-
-	// turn off any bits that have been requested to be masked
-	status &= ~(m_flag_control & 0x1f);
-
-	// update the status so that IRQs are propagated
-	m_fm.set_reset_status(status, ~status);
 
 	// merge in the busy flag
 	if (m_fm.intf().ymfm_is_busy())
@@ -1129,10 +1143,21 @@ uint8_t ym2608::read_status_hi()
 uint8_t ym2608::read_data_hi()
 {
 	uint8_t result = 0;
-	if ((m_address & 0xff) < 0x10)
+	uint32_t const reg = m_address & 0xff;
+	if (reg == 0x0f)
 	{
-		// 00-0F: Read from ADPCM-B
-		result = m_adpcm_b.read(m_address & 0x0f);
+		// 10F: read-only 8-bit signed A/D conversion buffer
+		result = m_ad_buf;
+	}
+	else if (reg < 0x10)
+	{
+		// 00-0E: Read from ADPCM-B
+		result = m_adpcm_b.read(reg);
+		if (reg == 0x08)
+		{
+			sync_status();
+			schedule_timer2();
+		}
 	}
 	return result;
 }
@@ -1187,6 +1212,7 @@ void ym2608::write_address(uint8_t data)
 			update_prescale(3);
 		else if (m_address == 0x2f)
 			update_prescale(2);
+		schedule_timer2();
 	}
 }
 
@@ -1213,14 +1239,17 @@ void ym2608::write_data(uint8_t data)
 	}
 	else if (m_address == 0x29)
 	{
-		// 29: special IRQ mask register
+		// 29: special IRQ mask register (never clears or hides status bits)
 		m_irq_enable = data;
 		m_fm.set_irq_mask(m_irq_enable & ~m_flag_control & 0x1f);
+		sync_status();
 	}
 	else
 	{
 		// 20-28, 2A-FF: write to FM
 		m_fm.write(m_address, data);
+		if (m_address == 0x27)
+			sync_status();
 	}
 
         // Only FM register loads assert BUSY; SSG, ADPCM-A/B and flag-control
@@ -1256,18 +1285,55 @@ void ym2608::write_data_hi(uint8_t data)
 
 	if (m_address < 0x110)
 	{
-		// 100-10F: write to ADPCM-B
-		m_adpcm_b.write(m_address & 0x0f, data);
+		uint32_t const reg = m_address & 0x0f;
+		// $10F (PCM DATA) is read-only; writes have no effect
+		if (reg != 0x0f)
+		{
+			// 100-10E: write to ADPCM-B
+			m_adpcm_b.write(reg, data);
+
+			if (reg == 0x00 || reg == 0x01)
+			{
+				bool const now_enabled = prescale_enabled();
+				if (now_enabled && !m_prescale_running)
+				{
+					m_prescale_running = true;
+					m_prescale_counter = prescale_period_mclks();
+				}
+				else if (!now_enabled)
+				{
+					m_prescale_running = false;
+					m_prescale_counter = 0;
+				}
+				if (!zero_active())
+					m_zero_count = 0;
+			}
+
+			sync_status();
+			if (reg <= 0x0d)
+				schedule_timer2();
+		}
 	}
 	else if (m_address == 0x110)
 	{
 		// 110: IRQ flag control
 		if (bitfield(data, 7))
-			m_fm.set_reset_status(0, 0xff);
+		{
+			// Clear all 5 latched status bits without modifying m_flag_control;
+			// immediately re-latch level-set BRDY if unmasked.
+			m_adpcm_b.take_eos_pulse();
+			m_latched_status = 0;
+			if (m_adpcm_b.brdy_ready() && !(m_flag_control & STATUS_ADPCM_B_BRDY))
+				m_latched_status |= STATUS_ADPCM_B_BRDY;
+			m_fm.set_reset_status(m_latched_status, (~m_latched_status) & 0x7f);
+		}
 		else
 		{
-			m_flag_control = data;
+			// Flush events under the previous mask so events while masked are dropped.
+			sync_status();
+			m_flag_control = data & 0x1f;
 			m_fm.set_irq_mask(m_irq_enable & ~m_flag_control & 0x1f);
+			sync_status();
 		}
 	}
 	else
@@ -1311,19 +1377,86 @@ void ym2608::write(uint32_t offset, uint8_t data)
 
 
 //-------------------------------------------------
+//  timer_expired - handle timer expiration
+//-------------------------------------------------
+
+void ym2608::timer_expired(uint32_t tnum)
+{
+	if (tnum < 2)
+	{
+		m_fm.engine_timer_expired(tnum);
+		sync_status();
+	}
+	else if (tnum == 2)
+	{
+		int32_t const advance = m_timer2_remaining_mclks;
+		m_timer2_remaining_mclks = -1;
+		if (advance > 0)
+		{
+			m_adpcm_ahead_mclks += uint32_t(advance);
+			advance_adpcm_and_prescaler(uint32_t(advance));
+		}
+		sync_status();
+		schedule_timer2();
+	}
+}
+
+
+//-------------------------------------------------
+//  advance_for_output_sample - run ADPCM-B and
+//  the $106-$107 prescaler for one output sample
+//-------------------------------------------------
+
+void ym2608::advance_for_output_sample(uint32_t sample_mclks)
+{
+	// time already covered by a Timer 2 callback
+	if (m_adpcm_ahead_mclks >= sample_mclks)
+	{
+		m_adpcm_ahead_mclks -= sample_mclks;
+		return;
+	}
+
+	uint32_t const run_mclks = sample_mclks - m_adpcm_ahead_mclks;
+	m_adpcm_ahead_mclks = 0;
+	uint8_t const prev_status = m_latched_status;
+	if (m_timer2_remaining_mclks > 0)
+		m_timer2_remaining_mclks = (run_mclks < uint32_t(m_timer2_remaining_mclks)) ? (m_timer2_remaining_mclks - int32_t(run_mclks)) : 0;
+	advance_adpcm_and_prescaler(run_mclks);
+
+	// While Timer 2 is armed, only its callback may re-arm it. The host
+	// calls generate() from inside that callback to catch up to the current
+	// time; re-arming here would hand the callback a fresh interval, which
+	// it would then decode in one jump with no output. A countdown that
+	// reached 0 here waits at 0 for the already-due callback.
+	if (m_timer2_remaining_mclks < 0 && m_latched_status != prev_status)
+		schedule_timer2();
+}
+
+
+//-------------------------------------------------
 //  generate - generate one sample of sound
 //-------------------------------------------------
 
 void ym2608::generate(output_data *output, uint32_t numsamples)
 {
+	uint32_t const sample_mclks = output_sample_mclks();
+	bool const mux_override =
+		(m_adpcm_b.regs().start_conversion() && m_adpcm_b.regs().dac_enable()) ||
+		(m_adpcm_b.regs().record() && m_adpcm_b.regs().execute()) ||
+		(m_adpcm_b.regs().start_conversion() && !m_adpcm_b.regs().dac_enable());
+
 	// FM output is just repeated the prescale number of times; note that
 	// 0 is a special 1.5 case
 	if (m_fm_samples_per_output != 0)
 	{
 		for (uint32_t samp = 0; samp < numsamples; samp++, output++)
 		{
+			advance_for_output_sample(sample_mclks);
+
 			if ((m_ssg_resampler.sampindex() + samp) % m_fm_samples_per_output == 0)
 				clock_fm_and_adpcm();
+			else if (mux_override)
+				apply_output_mux();
 			output->data[0] = m_last_fm.data[0];
 			output->data[1] = m_last_fm.data[1];
 		}
@@ -1332,9 +1465,13 @@ void ym2608::generate(output_data *output, uint32_t numsamples)
 	{
 		for (uint32_t samp = 0; samp < numsamples; samp++, output++)
 		{
+			advance_for_output_sample(sample_mclks);
+
 			uint32_t step = (m_ssg_resampler.sampindex() + samp) % 3;
 			if (step == 0)
 				clock_fm_and_adpcm();
+			else if (mux_override)
+				apply_output_mux();
 			output->data[0] = m_last_fm.data[0];
 			output->data[1] = m_last_fm.data[1];
 			if (step == 1)
@@ -1342,6 +1479,11 @@ void ym2608::generate(output_data *output, uint32_t numsamples)
 				clock_fm_and_adpcm();
 				output->data[0] = (output->data[0] + m_last_fm.data[0]) / 2;
 				output->data[1] = (output->data[1] + m_last_fm.data[1]) / 2;
+				if (mux_override)
+				{
+					output->data[0] = m_last_fm.data[0];
+					output->data[1] = m_last_fm.data[1];
+				}
 			}
 		}
 	}
@@ -1426,9 +1568,6 @@ void ym2608::clock_fm_and_adpcm()
 	if (bitfield(env_counter, 0, 2) == 0)
 		m_adpcm_a.clock(bitfield(env_counter, 2) ? 0x0f : 0x3f);
 
-	// clock the ADPCM-B engine every cycle
-	m_adpcm_b.clock();
-
 	// update the FM content; OPNA is 13-bit with no intermediate clipping
 	m_fm.output(m_last_fm.clear(), 1, 32767, fmmask);
 
@@ -1436,6 +1575,268 @@ void ym2608::clock_fm_and_adpcm()
 	m_adpcm_a.output(m_last_fm, 0x3f);
 	m_adpcm_b.output(m_last_fm, 1);
 	m_last_fm.clamp16();
+
+	// apply YM3016 Direct DAC / A/D mux replacement
+	apply_output_mux();
+}
+
+
+//-------------------------------------------------
+//  apply_output_mux - YM3016 Direct DAC / A/D mux
+//-------------------------------------------------
+
+void ym2608::apply_output_mux()
+{
+	// Direct DAC active iff ($101 & 0x0C) == 0x0C (SAMPLE=1 && DA/AD=1).
+	// $10B LEVEL is bypassed; $100 does not gate/disable/reset Direct DAC.
+	if (m_adpcm_b.regs().start_conversion() && m_adpcm_b.regs().dac_enable())
+	{
+		int32_t const dac_val = int32_t(int8_t(m_adpcm_b.regs().dac())) << 8;
+		m_last_fm.data[0] = m_adpcm_b.regs().pan_left() ? dac_val : 0;
+		m_last_fm.data[1] = m_adpcm_b.regs().pan_right() ? dac_val : 0;
+		return;
+	}
+
+	// A/D conversion mux mute: (REC && START) || (SAMPLE && !DA/AD)
+	if ((m_adpcm_b.regs().record() && m_adpcm_b.regs().execute()) ||
+		(m_adpcm_b.regs().start_conversion() && !m_adpcm_b.regs().dac_enable()))
+	{
+		m_last_fm.data[0] = 0;
+		m_last_fm.data[1] = 0;
+	}
+}
+
+
+//-------------------------------------------------
+//  ADPCM-B prescaler / ZERO / Timer 2 helpers
+//-------------------------------------------------
+
+bool ym2608::prescale_enabled() const
+{
+	return (m_adpcm_b.regs().start_conversion() != 0) || (m_adpcm_b.regs().execute() != 0);
+}
+
+uint32_t ym2608::prescale_period_mclks() const
+{
+	return 2u * (m_adpcm_b.regs().prescale() + 2u);
+}
+
+bool ym2608::sar_completes() const
+{
+	// YM2608-LLE: the 8-step SAR needs about 400 MCLKs, and each prescaler
+	// overflow restarts it, so conversions only finish for P >= 199. (LLE
+	// also completes every other conversion at P = 197; not modelled.)
+	return m_adpcm_b.regs().prescale() >= 199u;
+}
+
+bool ym2608::zero_active() const
+{
+	return (m_adpcm_b.regs().start_conversion() != 0) ||
+		(m_adpcm_b.regs().execute() && m_adpcm_b.regs().record());
+}
+
+uint32_t ym2608::fm_frame_mclks() const
+{
+	return 24u * m_fm.clock_prescale();
+}
+
+uint32_t ym2608::output_sample_mclks() const
+{
+	switch (m_fidelity)
+	{
+		case OPN_FIDELITY_MIN: return 48u;
+		case OPN_FIDELITY_MED: return 24u;
+		default:
+		case OPN_FIDELITY_MAX: return 8u;
+	}
+}
+
+void ym2608::on_sar_conversion_complete()
+{
+	// No external mic attached: SAR conversion completes with silence (0x00).
+	m_ad_buf = 0x00;
+
+	// If SAMPLE == 1 (in both Direct DAC and Direct ADC modes), pulse EOS.
+	if (m_adpcm_b.regs().start_conversion())
+		m_latched_status |= STATUS_ADPCM_B_EOS;
+
+	// If REC == 1 && START == 1, encode one ADPCM-B nibble.
+	if (m_adpcm_b.regs().record() && m_adpcm_b.regs().execute())
+		m_adpcm_b.record_conversion(m_ad_buf);
+
+	sync_status();
+}
+
+bool ym2608::ad_buf_quiet() const
+{
+	return (m_ad_buf & 0xf8) == 0x00 || (m_ad_buf & 0xf8) == 0xf8;
+}
+
+void ym2608::clock_zero_frames(uint32_t frames)
+{
+	if (frames == 0)
+		return;
+
+	if (!zero_active())
+	{
+		m_zero_count = 0;
+		return;
+	}
+
+	// YM2608-LLE: ZERO reuses the FM LFO counter (7-bit frame prescaler,
+	// 7-bit counter). A quiet A/D buffer (-8..7) holds the upper counter at
+	// 0 while the prescaler keeps running; ZERO sets when the counter
+	// overflows, i.e. after 16384 frames of input outside the quiet range.
+	if (ad_buf_quiet())
+	{
+		m_zero_count = (m_zero_count + frames) & 127u;
+		return;
+	}
+
+	m_zero_count += frames;
+	if (m_zero_count >= 16384u)
+	{
+		m_zero_count %= 16384u;
+		m_latched_status |= STATUS_ADPCM_B_ZERO;
+	}
+}
+
+void ym2608::advance_adpcm_and_prescaler(uint32_t mclks)
+{
+	if (mclks == 0)
+		return;
+
+	// 1. Advance $106-$107 prescaler (clocked at MCLK / 2, independent of FM prescaler)
+	if (m_prescale_running)
+	{
+		uint32_t const period = prescale_period_mclks();
+		if (m_prescale_counter == 0)
+			m_prescale_counter = period;
+
+		if (!sar_completes())
+		{
+			// SAR cannot finish before the prescaler overflow restarts it.
+			if (mclks < m_prescale_counter)
+				m_prescale_counter -= mclks;
+			else
+				m_prescale_counter = period - ((mclks - m_prescale_counter) % period);
+		}
+		else
+		{
+			uint32_t remaining = mclks;
+			while (remaining > 0)
+			{
+				if (remaining < m_prescale_counter)
+				{
+					m_prescale_counter -= remaining;
+					remaining = 0;
+				}
+				else
+				{
+					remaining -= m_prescale_counter;
+					m_prescale_counter = period;
+					on_sar_conversion_complete();
+				}
+			}
+		}
+	}
+
+	// 2. Advance ADPCM-B playback and ZERO frame counter in FM-frame steps
+	uint32_t const fm_mclks = fm_frame_mclks();
+	m_fm_sub_mclks += mclks;
+	if (!m_adpcm_b.needs_playback_clock())
+	{
+		uint32_t const frames = m_fm_sub_mclks / fm_mclks;
+		m_fm_sub_mclks %= fm_mclks;
+		clock_zero_frames(frames);
+	}
+	else
+	{
+		while (m_fm_sub_mclks >= fm_mclks)
+		{
+			m_fm_sub_mclks -= fm_mclks;
+			m_adpcm_b.clock();
+			if (m_adpcm_b.take_eos_pulse())
+				m_latched_status |= STATUS_ADPCM_B_EOS;
+			clock_zero_frames(1);
+		}
+	}
+
+	sync_status();
+}
+
+void ym2608::sync_status()
+{
+	if (m_adpcm_b.take_eos_pulse())
+		m_latched_status |= STATUS_ADPCM_B_EOS;
+
+	if (m_adpcm_b.brdy_ready())
+		m_latched_status |= STATUS_ADPCM_B_BRDY;
+
+	// FM engine owns TIMERA/TIMERB latches (for $27 reset bits);
+	// combine with our ADPCM-B/ZERO latches (bits 2..4).
+	uint8_t const fm_timer_flags = m_fm.status() & (fm_engine::STATUS_TIMERA | fm_engine::STATUS_TIMERB);
+	m_latched_status = (m_latched_status & 0x1c) | fm_timer_flags;
+
+	// Any bit set to 1 in m_flag_control continuously holds that status latch at 0.
+	m_latched_status &= ~(m_flag_control & 0x1f);
+
+	// Synchronize into m_fm so ymfm_update_irq fires immediately.
+	m_fm.set_reset_status(m_latched_status, (~m_latched_status) & 0x7f);
+}
+
+void ym2608::schedule_timer2()
+{
+	uint64_t best = 0;
+
+	// Prescaler conversion-complete (only fires when the SAR can finish)
+	if (m_prescale_running && sar_completes())
+	{
+		uint64_t const next = (m_prescale_counter > 0) ? m_prescale_counter : prescale_period_mclks();
+		if (best == 0 || next < best)
+			best = next;
+	}
+
+	uint32_t const fm_mclks = fm_frame_mclks();
+
+	// ADPCM-B playback event (BRDY in CPU mode, EOS in RAM mode)
+	uint32_t const adpcm_frames = m_adpcm_b.next_event_frames();
+	if (adpcm_frames != 0)
+	{
+		uint64_t const raw = uint64_t(adpcm_frames) * fm_mclks;
+		uint64_t const next = (raw > m_fm_sub_mclks) ? (raw - m_fm_sub_mclks) : 1u;
+		if (best == 0 || next < best)
+			best = next;
+	}
+
+	// ZERO flag event (16,384 non-quiet FM frames while SAMPLE==1 or REC&&START)
+	if (zero_active())
+	{
+		if (!ad_buf_quiet())
+		{
+			uint32_t const frames = (m_zero_count < 16384u) ? (16384u - m_zero_count) : 1u;
+			uint64_t const raw = uint64_t(frames) * fm_mclks;
+			uint64_t const next = (raw > m_fm_sub_mclks) ? (raw - m_fm_sub_mclks) : 1u;
+			if (best == 0 || next < best)
+				best = next;
+		}
+	}
+
+	if (best == 0)
+	{
+		if (m_timer2_remaining_mclks >= 0)
+		{
+			m_timer2_remaining_mclks = -1;
+			m_fm.intf().ymfm_set_timer(2, -1);
+		}
+		return;
+	}
+
+	if (best > 0x10000000ull)
+		best = 0x10000000ull;
+
+	m_timer2_remaining_mclks = int32_t(best);
+	m_fm.intf().ymfm_set_timer(2, m_timer2_remaining_mclks);
 }
 
 
@@ -1482,6 +1883,7 @@ void ymf288::reset()
 	m_fm.reset();
 	m_ssg.reset();
 	m_adpcm_a.reset();
+	m_last_fm.clear();
 
 	// configure ADPCM percussion sounds; these are present in an embedded ROM
 	m_adpcm_a.set_start_end(0, 0x0000, 0x01bf); // bass drum
@@ -1549,8 +1951,8 @@ uint8_t ymf288::read_data()
 	}
 	else if (m_address == 0xff)
 	{
-		// FF: ID code
-		result = 2;
+		// FF: OPNA ID in compatibility mode, OPN3-L ID in NEW mode
+		result = ymf288_mode() ? 2 : 1;
 	}
 	else if (ymf288_mode())
 	{
@@ -1654,6 +2056,8 @@ void ymf288::write_data(uint8_t data)
 	{
 		// 10-1F: write to ADPCM-A
 		m_adpcm_a.write(m_address & 0x0f, data);
+		// Unlike YM2608, YMF288 exposes this register file for readback.
+		m_fm.write(m_address, data);
 		busy_cycles = 32 * m_fm.clock_prescale();
 	}
 	else if (m_address == 0x27)
@@ -1666,6 +2070,7 @@ void ymf288::write_data(uint8_t data)
 	{
 		// 29: special IRQ mask register
 		m_irq_enable = data;
+		m_fm.write(m_address, data);
 		m_fm.set_irq_mask(m_irq_enable & ~m_flag_control & 0x03);
 	}
 	else
@@ -1855,6 +2260,254 @@ void ymf288::clock_fm_and_adpcm()
 	m_adpcm_a.output(m_last_fm, 0x3f);
 }
 
+
+
+//*********************************************************
+//  YMF297
+//*********************************************************
+
+//-------------------------------------------------
+//  ymf297 - constructor
+//-------------------------------------------------
+
+ymf297::ymf297(ymfm_interface &intf) :
+	m_intf(intf),
+	m_opn_intf(*this, 0),
+	m_opl_intf(*this, 1),
+	m_opn(m_opn_intf),
+	m_opl3(m_opl_intf),
+	m_opl_phase(0),
+	m_fidelity(OPN_FIDELITY_MAX),
+	m_opn_frame(OPN_FRAME_CLOCKS),
+	m_opl_frame(OPL_FRAME_CLOCKS),
+	m_opl_step_num(0),
+	m_opl_step_den(0)
+{
+	m_opl_last.clear();
+	update_opl_step();
+}
+
+uint32_t ymf297::section_interface::master_clocks(uint32_t clocks) const
+{
+	uint32_t numerator = m_section ? m_owner.m_opl_frame : m_owner.m_opn_frame;
+	uint32_t denominator = m_section ? 288 : OPN_MODEL_CLOCKS;
+	return (uint32_t)(((uint64_t)clocks * numerator + denominator - 1) / denominator);
+}
+
+void ymf297::section_interface::ymfm_set_timer(uint32_t tnum, int32_t clocks)
+{
+	// Keep the phase-correction bit and give each section two timer slots.
+	uint32_t timer = (tnum & 0x8000) | ((tnum & 1) + 2 * m_section);
+	if (clocks > 0)
+		clocks = master_clocks(clocks);
+	m_owner.m_intf.ymfm_set_timer(timer, clocks);
+}
+
+void ymf297::section_interface::ymfm_set_busy_end(uint32_t clocks)
+{
+	m_owner.m_intf.ymfm_set_busy_end(master_clocks(clocks));
+}
+
+void ymf297::section_interface::ymfm_update_irq(bool asserted)
+{
+	m_owner.m_irq[m_section] = asserted;
+	m_owner.m_intf.ymfm_update_irq(m_owner.m_irq[0] || m_owner.m_irq[1]);
+}
+
+void ymf297::timer_expired(uint32_t tnum)
+{
+	if (tnum < 2)
+		m_opn_intf.timer_expired(tnum);
+	else if (tnum < 4)
+		m_opl_intf.timer_expired(tnum - 2);
+}
+
+
+//-------------------------------------------------
+//  set_fidelity - configure the OPN fidelity
+//-------------------------------------------------
+
+void ymf297::set_fidelity(opn_fidelity fidelity)
+{
+	m_fidelity = fidelity;
+	m_opn.set_fidelity(fidelity);
+	update_opl_step();
+}
+
+
+void ymf297::set_opn_frame_clocks(uint32_t clocks)
+{
+	if (clocks != 0)
+	{
+		m_opn_frame = clocks;
+		update_opl_step();
+	}
+}
+
+
+void ymf297::set_opl_frame_clocks(uint32_t clocks)
+{
+	if (clocks != 0)
+	{
+		m_opl_frame = clocks;
+		update_opl_step();
+	}
+}
+
+
+//-------------------------------------------------
+//  update_opl_step - compute the fractional OPL3
+//  divider for the current OPN output rate
+//-------------------------------------------------
+
+void ymf297::update_opl_step()
+{
+	// the chip produces one OPN sample every opn_frame clocks and one
+	// OPL3 sample every opl_frame clocks; the ymf288 model oversamples
+	// by 9 at max fidelity, so compare against the rate it generates at
+	uint32_t oversample = (m_fidelity == OPN_FIDELITY_MAX) ? 9 : 1;
+	uint32_t num = m_opn_frame;
+	uint32_t den = m_opl_frame * oversample;
+
+	// reduce the fraction
+	uint32_t a = num, b = den;
+	while (b != 0)
+	{
+		uint32_t t = a % b;
+		a = b;
+		b = t;
+	}
+	m_opl_step_num = num / a;
+	m_opl_step_den = den / a;
+}
+
+
+//-------------------------------------------------
+//  reset - reset the system
+//-------------------------------------------------
+
+void ymf297::reset()
+{
+	m_irq[0] = m_irq[1] = false;
+	m_opn_address = m_opl_address = 0;
+	m_opl_mode = false;
+	m_opn_return = false;
+	m_opn.reset();
+	m_opl3.reset();
+	m_opl_phase = 0;
+	m_opl_last.clear();
+}
+
+
+//-------------------------------------------------
+//  save_restore - save or restore the data
+//-------------------------------------------------
+
+void ymf297::save_restore(ymfm_saved_state &state)
+{
+	state.save_restore(m_irq[0]);
+	state.save_restore(m_irq[1]);
+	state.save_restore(m_opn_address);
+	state.save_restore(m_opl_address);
+	state.save_restore(m_opl_mode);
+	state.save_restore(m_opn_return);
+	m_opn.save_restore(state);
+	m_opl3.save_restore(state);
+	state.save_restore(m_opl_phase);
+	state.save_restore(m_opl_last.data);
+	state.save_restore(m_opl_step_num);
+	state.save_restore(m_opl_step_den);
+}
+
+
+//-------------------------------------------------
+//  read - handle a read from the device
+//-------------------------------------------------
+
+uint8_t ymf297::read(uint32_t offset)
+{
+	// offsets 0-3 access the OPN3-L section, 4-7 the OPL3 section
+	if (offset & 4)
+		return (offset & 1) ? m_opl3.register_data() : m_opl3.read(offset & 3);
+	return m_opn.read(offset & 3);
+}
+
+
+//-------------------------------------------------
+//  write - handle a write to the register
+//  interface
+//-------------------------------------------------
+
+void ymf297::write(uint32_t offset, uint8_t data)
+{
+	// offsets 0-3 access the OPN3-L section, 4-7 the OPL3 section
+	if (offset & 4)
+	{
+		if (!(offset & 1))
+		{
+			m_opl_address = data | ((offset & 2) ? 0x100 : 0);
+			if (!(m_opl3.register_data(0x105) & 1) && m_opl_address != 0x105)
+				m_opl_address &= 0xff;
+		}
+		else if (m_opl_address == 0xf7 && (m_opl3.register_data(0x105) & 4))
+		{
+			// Chip measurements: NEW3 + an OPL F7 write selects OPL.
+			// An OPNA-compatible entry cannot return to OPN until reset.
+			m_opl_mode = true;
+		}
+		m_opl3.write(offset & 3, data);
+	}
+	else
+	{
+		if (!(offset & 1))
+			m_opn_address = data | ((offset & 2) ? 0x100 : 0);
+		// With N/L low, NEW in OPN 20h enables return from OPL mode.
+		else if (m_opn_address == 0x20 && !m_opl_mode)
+			m_opn_return = (data & 2) != 0;
+		else if (m_opn_address == 0xf7 && m_opn_return)
+			m_opl_mode = false;
+		m_opn.write(offset & 3, data);
+	}
+}
+
+
+//-------------------------------------------------
+//  generate - generate one sample of sound
+//-------------------------------------------------
+
+void ymf297::generate(output_data *output, uint32_t numsamples)
+{
+	// generate the OPN samples in blocks; calling the core one sample at a
+	// time breaks the SSG resampler's fractional index accounting
+	ymf288::output_data opn[64];
+
+	while (numsamples > 0)
+	{
+		uint32_t chunk = (numsamples < 64) ? numsamples : 64;
+		m_opn.generate(opn, chunk);
+
+		for (uint32_t samp = 0; samp < chunk; samp++)
+		{
+			// clock the OPL3 section at its own rate; hold the last
+			// sample until the accumulator reaches the next one
+			m_opl_phase += m_opl_step_num;
+			while (m_opl_phase >= m_opl_step_den)
+			{
+				m_opl_phase -= m_opl_step_den;
+				m_opl3.generate(&m_opl_last, 1);
+			}
+
+			// F7 switches the DAC source without clearing either register
+			// file. OPN and OPL are alternative modes, not extra voices.
+			output[samp].data[0] = m_opl_mode ? m_opl_last.data[0] : opn[samp].data[0];
+			output[samp].data[1] = m_opl_mode ? m_opl_last.data[1] : opn[samp].data[1];
+			output[samp].data[2] = m_opl_mode ? 0 : opn[samp].data[2];
+		}
+
+		output += chunk;
+		numsamples -= chunk;
+	}
+}
 
 
 //*********************************************************

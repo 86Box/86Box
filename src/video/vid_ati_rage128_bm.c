@@ -29,10 +29,13 @@
  *          GUI queue; the guide notes that the buffers need not be used
  *          for capture or VIP transfers. Two triggers start a transfer at
  *          once: 0, system memory to the frame buffer, and 1, the frame
- *          buffer to system memory. Both run here on the four VIP
- *          channels. The other triggers wait for a VIP or MPP device, and
- *          the capture and GUI channels feed blocks the device does not
- *          have, so those writes are kept and start nothing.
+ *          buffer to system memory. All eight channels take them, since
+ *          every channel register has the same trigger field (Bus Master
+ *          supplement: BM_VIP0_BUF, p. BM-3; BM_VIDCAP_BUF0, p. BM-6;
+ *          BM_GUI, p. BM-7); a capture driver uses a capture buffer
+ *          channel to copy a captured field to system memory. The other
+ *          triggers wait for a VIP or MPP device, which is not modeled, so
+ *          those writes are kept and start nothing.
  *
  *          A list runs to its end inside the register write that starts
  *          it (modeled): the chip moves a 64 KB bitmap over PCI in well
@@ -101,6 +104,25 @@
 #define BM_LOG_REGS     (1u << 1)
 #define BM_LOG_CAP      (1u << 2)
 #define BM_LOG_FIRST    (1u << 3)
+
+/* Channel numbers: VIP0 to VIP3, the capture buffers VIDCAP0 to
+   VIDCAP2, the GUI queue. */
+#define BM_CH_VIDCAP0 4
+#define BM_CH_GUI     7
+#define BM_CHANNELS   8
+
+/* The channel's name for the log. */
+static const char *
+bm_ch_name(int ch, char buf[16])
+{
+    if (ch < BM_CH_VIDCAP0)
+        snprintf(buf, 16, "VIP%d", ch);
+    else if (ch < BM_CH_GUI)
+        snprintf(buf, 16, "VIDCAP%d", ch - BM_CH_VIDCAP0);
+    else
+        snprintf(buf, 16, "GUI");
+    return buf;
+}
 
 /* Store len bytes into local memory at offset a, the way a guest CPU
    store through the linear aperture does it, so every observer of VRAM
@@ -266,10 +288,12 @@ bm_run_list(rage128_t *dev, int ch, uint32_t buf)
     uint32_t n;
     int      end = 0;
     int      irq = 0;
+    char     name[16];
 
+    bm_ch_name(ch, name);
     if (!rage128_pm4_bus_master_ok(dev)) {
         if (!(dev->bm_logged & BM_LOG_BLOCKED))
-            rage128_log("RAGE128 BM: VIP%d start with bus mastering off, nothing moved\n", ch);
+            rage128_log("RAGE128 BM: %s start with bus mastering off, nothing moved\n", name);
         dev->bm_logged |= BM_LOG_BLOCKED;
         return;
     }
@@ -286,7 +310,7 @@ bm_run_list(rage128_t *dev, int ch, uint32_t buf)
         count = d[2] & RAGE128_BM_BYTE_COUNT_MASK;
         if (d[2] & RAGE128_BM_TRANSFER_DEST) {
             if (!(dev->bm_logged & BM_LOG_REGS))
-                rage128_log("RAGE128 BM: VIP%d register transfer entry skipped\n", ch);
+                rage128_log("RAGE128 BM: %s register transfer entry skipped\n", name);
             dev->bm_logged |= BM_LOG_REGS;
         } else if (bytes + count > RAGE128_BM_MAX_BYTES) {
             break;
@@ -306,12 +330,12 @@ bm_run_list(rage128_t *dev, int ch, uint32_t buf)
     dev->bm_kicks++;
     if (!end) {
         if (!(dev->bm_logged & BM_LOG_CAP))
-            rage128_log("RAGE128 BM: VIP%d table 0x%08x: no end of list within %u entries, "
+            rage128_log("RAGE128 BM: %s table 0x%08x: no end of list within %u entries, "
                         "%llu bytes\n",
-                        ch, table, n, (unsigned long long) bytes);
+                        name, table, n, (unsigned long long) bytes);
         dev->bm_logged |= BM_LOG_CAP;
     } else if (!(dev->bm_logged & BM_LOG_FIRST)) {
-        rage128_log("RAGE128 BM: VIP%d %s: table 0x%08x, %u entries, %llu bytes\n", ch,
+        rage128_log("RAGE128 BM: %s %s: table 0x%08x, %u entries, %llu bytes\n", name,
                     to_fb ? "sys->fb" : "fb->sys", table, n, (unsigned long long) bytes);
         dev->bm_logged |= BM_LOG_FIRST;
     }
@@ -342,7 +366,7 @@ rage128_bm_sync(rage128_t *dev)
         return;
     if (!atomic_exchange(&dev->bm_pend_mask, 0))
         return;
-    for (int ch = 0; ch < 4; ch++) {
+    for (int ch = 0; ch < BM_CHANNELS; ch++) {
         uint32_t p = atomic_exchange(&dev->bm_pend_val[ch], 0);
 
         if (p & BM_PEND_VALID)
@@ -401,52 +425,62 @@ bm_merge(atomic_uint *r, uint32_t val, uint32_t mask)
 /* Register writes. "Writing to BM_SYSTEM_TABLE initiates the bus master
    operation" (SDK: Setting up a System Bus Master Transfer, p. 7-39 /
    PDF 209; BM_SYSTEM_TABLE is the SDK's name for a channel register), so
-   a write to BM_VIPn_BUF whose trigger is 0 or 1 starts a list from the
-   table address the register then holds. The trigger is in byte 0, and
+   a write to a channel register, BM_VIPn_BUF, BM_VIDCAPn_BUF or BM_GUI,
+   whose trigger is 0 or 1 starts a list from the table address the
+   register then holds. BM_VIDCAP_ACTIVE has the same fields, but the
+   supplement does not say what a write to it does; it is kept as
+   written and starts nothing (modeled). The trigger is in byte 0, and
    only a write that includes byte 0 starts a list: a guest that writes
    the register in pieces sets the address bytes first and the list
    starts once, with the whole address, when the trigger byte arrives
    (what the chip does on a partial write is not documented; modeled).
-   A write from a ring packet runs on the
-   CCE thread, which must not make the CPU-side bus reads and VRAM
-   stores the list needs; its start is handed to the CPU thread through
-   bm_pend_val and bm_pend_mask. The pending mark is set before the
-   executor moves the ring read pointer past the packet, so the ring
-   pump's sync or the CPU's next register read runs it (see
-   rage128_gen_int_sync). A second start on the same channel before
-   then replaces the first (modeled). A start written while a list is
-   running is not taken (see bm_run_list). */
+   A write from a ring packet runs on the CCE thread, which must not
+   make the CPU-side bus reads and VRAM stores the list needs; its start
+   is handed to the CPU thread through bm_pend_val and bm_pend_mask.
+   The pending mark is set before the executor moves the ring read
+   pointer past the packet, so the ring pump's sync or the CPU's next
+   register read runs it (see rage128_gen_int_sync). A second start on
+   the same channel before then replaces the first (modeled). A start
+   written while a list is running is not taken (see bm_run_list). */
+static void
+bm_start(rage128_t *dev, int ch, uint32_t v, uint32_t mask)
+{
+    if (!(mask & 0xffu) || (v & RAGE128_BM_TRIGGER_MASK) > RAGE128_BM_TRIG_FB_TO_SYS)
+        return;
+    if (rage128_on_cce_thread || rage128_in_indirect) {
+        atomic_store(&dev->bm_pend_val[ch], v | BM_PEND_VALID);
+        atomic_fetch_or(&dev->bm_pend_mask, 1u << ch);
+        return;
+    }
+    if (dev->bm_running)
+        return;
+    rage128_bm_sync(dev);
+    bm_run_list(dev, ch, v);
+}
+
 int
 rage128_bm_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
 {
     if (off >= RAGE128_BM_FRAME_BUF_OFFSET && off <= RAGE128_BM_QUEUE_STATUS)
         return 1; /* read-only */
     if (off >= RAGE128_BM_VIP0_BUF && off <= RAGE128_BM_VIP3_ACTIVE && !(off & 0x08)) {
-        int      ch = (int) ((off - RAGE128_BM_VIP0_BUF) >> 4);
-        uint32_t v;
+        int ch = (int) ((off - RAGE128_BM_VIP0_BUF) >> 4);
 
         if (off & 0x04)
             return 1; /* BM_VIPn_ACTIVE, read-only */
-        v = bm_merge(&dev->bm_buf[ch], val, mask);
-        if (!(mask & 0xffu) || (v & RAGE128_BM_TRIGGER_MASK) > RAGE128_BM_TRIG_FB_TO_SYS)
-            return 1;
-        if (rage128_on_cce_thread || rage128_in_indirect) {
-            atomic_store(&dev->bm_pend_val[ch], v | BM_PEND_VALID);
-            atomic_fetch_or(&dev->bm_pend_mask, 1u << ch);
-            return 1;
-        }
-        if (dev->bm_running)
-            return 1;
-        rage128_bm_sync(dev);
-        bm_run_list(dev, ch, v);
+        bm_start(dev, ch, bm_merge(&dev->bm_buf[ch], val, mask), mask);
         return 1;
     }
     if (off >= RAGE128_BM_VIDCAP_BUF0 && off <= RAGE128_BM_VIDCAP_ACTIVE) {
-        bm_merge(&dev->bm_vidcap[(off - RAGE128_BM_VIDCAP_BUF0) >> 2], val, mask);
+        int      i = (int) ((off - RAGE128_BM_VIDCAP_BUF0) >> 2);
+        uint32_t v = bm_merge(&dev->bm_vidcap[i], val, mask);
+
+        if (off != RAGE128_BM_VIDCAP_ACTIVE)
+            bm_start(dev, BM_CH_VIDCAP0 + i, v, mask);
         return 1;
     }
     if (off == RAGE128_BM_GUI) {
-        bm_merge(&dev->bm_gui, val, mask);
+        bm_start(dev, BM_CH_GUI, bm_merge(&dev->bm_gui, val, mask), mask);
         return 1;
     }
     return 0;
@@ -463,8 +497,9 @@ rage128_bm_reset(rage128_t *dev)
     for (int i = 0; i < 4; i++) {
         atomic_store(&dev->bm_buf[i], 0);
         atomic_store(&dev->bm_vidcap[i], 0);
-        atomic_store(&dev->bm_pend_val[i], 0);
     }
+    for (int ch = 0; ch < BM_CHANNELS; ch++)
+        atomic_store(&dev->bm_pend_val[ch], 0);
     atomic_store(&dev->bm_gui, 0);
     atomic_store(&dev->bm_pend_mask, 0);
     dev->bm_kicks   = 0;

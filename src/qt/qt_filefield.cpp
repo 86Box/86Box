@@ -34,8 +34,6 @@ FileField::FileField(QWidget *parent)
         fileName_ = ui->label->text();
         emit fileTextEntered(ui->label->text(), true);
     });
-
-    this->setFixedWidth(this->sizeHint().width() + ui->pushButton->sizeHint().width());
 }
 
 FileField::~FileField()
@@ -54,7 +52,9 @@ void
 FileField::on_pushButton_clicked()
 {
     QString fileName;
-    if (createFile_) {
+    if (directory_) {
+        fileName = QFileDialog::getExistingDirectory(this, QString(), fileName_);
+    } else if (createFile_) {
         fileName = QFileDialog::getSaveFileName(this, QString(), QString(), filter_, &selectedFilter_);
     } else {
         fileName = QFileDialog::getOpenFileName(this, QString(), QString(), filter_, &selectedFilter_);

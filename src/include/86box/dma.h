@@ -112,6 +112,14 @@ extern void dma_set_service_handler(int channel, void (*handler)(void *), void *
 extern void dma_set_channel_controller(int channel, const dma_ctrl_t *ops, void *priv);
 extern void dma_set_controller(const dma_ctrl_t *ops, void *priv);
 
+/* An ISA card that translates the addresses of 8237 transfers itself, such as
+   the IBM XMA with its per-channel DMA bank capture: it is called for every
+   byte, and returns 1 when it carried out the access (reading into *val), or
+   0 to leave it to the bus. */
+typedef int (*dma_mem_hook_t)(int channel, uint32_t addr, uint8_t *val, int write, void *priv);
+
+extern void dma_set_mem_hook(dma_mem_hook_t hook, void *priv);
+
 extern int dma_channel_read_only(int channel);
 extern int dma_channel_advance(int channel);
 extern int dma_channel_read(int channel);

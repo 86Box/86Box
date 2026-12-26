@@ -26,6 +26,8 @@
 #include <86box/pcmcia.h>
 #include <86box/plat_unused.h>
 
+extern const device_t pcic_pd6722_device;
+
 static int checks, failures;
 #define CHECK(c, ...)                                     \
     do {                                                  \
@@ -429,11 +431,13 @@ test_unplug(void)
 int
 main(void)
 {
-    /* A card plugged in before the controller exists, as at a hard reset. */
+    /* A card plugged in before the controller exists, as at a hard reset.
+       (That only one is made, however often asked, is pcmcia.c's:
+       slots_test.c.) */
     pcmcia_insert(0, &card);
-    pcmcia_controller_add();
-    pcmcia_controller_add();   /* an I/O board asking for it too */
-    CHECK(inits == 1, "one controller (%d)", inits);
+    CHECK(!pcmcia_controller_present(), "no controller yet");
+    device_add(&pcic_pd6722_device);
+    CHECK(inits == 1 && pcmcia_controller_present(), "the controller (%d)", inits);
 
     test_identify();
     test_card_detect();

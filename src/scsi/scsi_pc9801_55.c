@@ -6,7 +6,7 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          NEC PC-9801-55 C-BUS SCSI interface, using the mainline
+ *          NEC PC-9801-55 and PC-9801DA-37 SCSI interfaces, using the mainline
  *          WD33C93 SCSI controller core.
  *
  *          The board exposes the WD33C93 through an indirect address/data
@@ -25,6 +25,7 @@
 #include <86box/io.h>
 #include <86box/mem.h>
 #include <86box/pc98_log.h>
+#include <86box/plat_unused.h>
 #include <86box/pic.h>
 #include <86box/dma.h>
 #include <86box/timer.h>
@@ -56,6 +57,9 @@ pc98_55_log(const char *fmt, ...)
 #define PC98_55L_ROM_HIGH       "roms/scsi/nec/pc9801_55l/eta3b_00.bin"
 #define PC98_55U_ROM_LOW        "roms/scsi/nec/pc9801_55u/jnc2b_00.bin"
 #define PC98_55U_ROM_HIGH       "roms/scsi/nec/pc9801_55u/jnc3b_00.bin"
+#define PC98_DA37               1
+#define PC98_DA37_ROM_LOW       "roms/scsi/nec/pc9801da_37/gzc4c02.bin"
+#define PC98_DA37_ROM_HIGH      "roms/scsi/nec/pc9801da_37/gzc5c02.bin"
 #define PC98_55_ROM_SIZE        0x2000
 #define PC98_55_ROM_WINDOW_SIZE 0x1000
 
@@ -74,6 +78,7 @@ typedef struct pc98_55_t {
     uint8_t    reg32;
     uint8_t    board_dma_status;
     uint8_t    dma_channel;
+    uint8_t    da37;
     uint8_t    source_id;
     uint8_t    irq;
     uint8_t    irq_pending;
@@ -206,12 +211,32 @@ pc98_55_reset(void *priv)
 
     timer_stop(&dev->timer);
     dma_set_drq(dev->dma_channel, 0);
+    if (dev->da37)
+        dev->dma_channel = 0;
     /* Power-on/reset readback of the inverted vendor-check latch. */
     dev->reg32            = 0x02;
     dev->memory_bank      = 0;
     dev->board_dma_status = 0;
     pc98_55_reset_wd_idle(dev, 1);
     mem_mapping_set_exec(&dev->bios->mapping, dev->bios->rom);
+}
+
+/* The DA-37 asserts the motherboard's active-low SCSI presence line
+   even with no targets attached. Port reads are ANDed by the I/O core. */
+static uint8_t
+pc98_da37_in(UNUSED(uint16_t port), UNUSED(void *priv))
+{
+    return 0xbf;
+}
+
+static void
+pc98_da37_out(UNUSED(uint16_t port), uint8_t value, void *priv)
+{
+    pc98_55_t *dev = (pc98_55_t *) priv;
+
+    /* The DA ITF selects DMA 0 or 1 via F6h, independently of A20. */
+    if ((value == 0x04) || (value == 0x44))
+        dev->dma_channel = value >> 6;
 }
 
 static uint8_t
@@ -244,7 +269,8 @@ pc98_55_in(uint16_t port, void *priv)
             return 0xff;
 
         case 4:
-            return (uint8_t) (dev->dma_channel & 0x03);
+            /* CC4h reports the board jumpers, not the DA's DMA routing. */
+            return dev->da37 ? 0 : (uint8_t) (dev->dma_channel & 0x03);
 
         default:
             return 0xff;
@@ -342,6 +368,12 @@ pc98_55_rom_pair_present(const char *low, const char *high)
 }
 
 static int
+pc98_da37_available(void)
+{
+    return pc98_55_rom_pair_present(PC98_DA37_ROM_LOW, PC98_DA37_ROM_HIGH);
+}
+
+static int
 pc98_55_available(void)
 {
     const int available = pc98_55_rom_pair_present(PC98_55L_ROM_LOW, PC98_55L_ROM_HIGH) || pc98_55_rom_pair_present(PC98_55U_ROM_LOW, PC98_55U_ROM_HIGH);
@@ -362,7 +394,6 @@ static void *
 pc98_55_init(const device_t *info)
 {
     pc98_55_t  *dev = (pc98_55_t *) calloc(1, sizeof(pc98_55_t));
-    const char *bios_ver;
     const char *bios_low;
     const char *bios_high;
     uint16_t    base;
@@ -371,12 +402,26 @@ pc98_55_init(const device_t *info)
     if (!dev)
         return NULL;
 
-    base             = (uint16_t) device_get_config_int("base");
-    dev->irq         = (uint8_t) device_get_config_int("irq");
-    dev->source_id   = (uint8_t) device_get_config_int("scsi_id");
-    dev->dma_channel = (uint8_t) device_get_config_int("dma");
-    dev->io_base     = base;
-    dev->rom_addr    = device_get_config_hex20("bios_addr");
+    dev->da37 = (info->local == PC98_DA37);
+    if (dev->da37) {
+        base           = 0x0cc0;
+        dev->irq       = 5;
+        dev->source_id = 7;
+        dev->rom_addr  = 0xdc000;
+        bios_low       = PC98_DA37_ROM_LOW;
+        bios_high      = PC98_DA37_ROM_HIGH;
+    } else {
+        const char *bios_ver = device_get_config_bios("bios_ver");
+
+        base             = (uint16_t) device_get_config_int("base");
+        dev->irq         = (uint8_t) device_get_config_int("irq");
+        dev->source_id   = (uint8_t) device_get_config_int("scsi_id");
+        dev->dma_channel = (uint8_t) device_get_config_int("dma");
+        dev->rom_addr    = device_get_config_hex20("bios_addr");
+        bios_low         = device_get_bios_file(info, bios_ver, 0);
+        bios_high        = device_get_bios_file(info, bios_ver, 1);
+    }
+    dev->io_base = base;
     if ((dev->irq >= 16) || (dev->source_id >= 8) || (dev->dma_channel >= 8)) {
         pclog("[PC98-55] init rejected invalid config: IRQ=%u host_id=%u DMA=%u\n",
               dev->irq, dev->source_id, dev->dma_channel);
@@ -390,10 +435,7 @@ pc98_55_init(const device_t *info)
         return NULL;
     }
 
-    bios_ver  = device_get_config_bios("bios_ver");
-    bios_low  = device_get_bios_file(info, bios_ver, 0);
-    bios_high = device_get_bios_file(info, bios_ver, 1);
-    if (!pc98_55_rom_pair_present(bios_low, bios_high)) {
+    if (!dev->da37 && !pc98_55_rom_pair_present(bios_low, bios_high)) {
         if (pc98_55_rom_pair_present(PC98_55L_ROM_LOW, PC98_55L_ROM_HIGH)) {
             bios_low  = PC98_55L_ROM_LOW;
             bios_high = PC98_55L_ROM_HIGH;
@@ -448,6 +490,10 @@ pc98_55_init(const device_t *info)
     timer_add(&dev->timer, pc98_55_timer_cb, dev, 0);
     pc98_55_reset(dev);
     io_sethandler(base, 6, pc98_55_in, NULL, NULL, pc98_55_out, NULL, NULL, dev);
+    if (dev->da37) {
+        io_sethandler(0xf0, 1, pc98_da37_in, NULL, NULL, NULL, NULL, NULL, dev);
+        io_sethandler(0xf6, 1, NULL, NULL, NULL, pc98_da37_out, NULL, NULL, dev);
+    }
     scsi_bus_set_speed(bus, 5000000.0);
 
     pc98_55_log("[PC98-55] initialized (mainline WD33C93): bus=%u I/O=%04X IRQ=%u DMA=%u host_id=%u ROM=%05X\n",
@@ -465,6 +511,10 @@ pc98_55_close(void *priv)
     if (dev) {
         pc98_55_log("[PC98-55] closing bus=%u I/O=%04X\n", dev->wd.bus, dev->io_base);
         timer_disable(&dev->timer);
+        if (dev->da37) {
+            io_removehandler(0xf0, 1, pc98_da37_in, NULL, NULL, NULL, NULL, NULL, dev);
+            io_removehandler(0xf6, 1, NULL, NULL, NULL, pc98_da37_out, NULL, NULL, dev);
+        }
         io_removehandler(dev->io_base, 6, pc98_55_in, NULL, NULL, pc98_55_out, NULL, NULL, dev);
         dma_set_drq(dev->dma_channel, 0);
         pc98_55_irq(dev, 0);
@@ -482,7 +532,7 @@ pc98_55_close(void *priv)
 static const device_config_t pc98_55_config[] = {
     {
         .name           = "bios_ver",
-        .description    = "Board ROM (8 KiB, two chips required)",
+        .description    = "Variant",
         .type           = CONFIG_BIOS,
         .default_string = "pc9801_55l",
         .default_int    = 0,
@@ -620,4 +670,19 @@ const device_t scsi_pc9801_55_device = {
     .force_redraw  = NULL,
     .config        = pc98_55_config,
     .short_name    = "PC-9801-55"
+};
+
+const device_t scsi_pc9801da_37_device = {
+    .name          = "NEC PC-9801DA-37 SCSI (WD33C93A)",
+    .internal_name = "pc9801da_37_scsi",
+    .flags         = DEVICE_ONBOARD,
+    .local         = PC98_DA37,
+    .init          = pc98_55_init,
+    .close         = pc98_55_close,
+    .reset         = pc98_55_reset,
+    .available     = pc98_da37_available,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL,
+    .short_name    = "PC-9801DA-37"
 };

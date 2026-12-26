@@ -18,6 +18,7 @@
 add_library(mem OBJECT
     amd_flash.c
     catalyst_flash.c
+    ecc.c
     i2c_eeprom.c
     intel_flash.c
     intel_flash_e28f0xx.c

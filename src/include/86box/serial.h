@@ -204,6 +204,9 @@ typedef struct serial_s {
     uint8_t baud_cycles;
     uint8_t txsr;
     uint8_t txsr_empty;
+    uint8_t tx_burst; /* FIFO mode: two bytes were in the transmit FIFO at once since THRE was last set. */
+    uint8_t tx_held;  /* FIFO mode: the transmit FIFO is empty, but THRE does not show it yet. */
+    uint8_t rx_wait;  /* Bit times until the next character from the host can have arrived. */
     uint8_t msr_set;
     uint8_t irq_state;
     uint8_t irq_direct; /* The interrupt output goes straight to the IRQ, not through OUT2. */
@@ -336,6 +339,25 @@ extern uint8_t   serial_get_shadow(serial_t *dev);
 extern void      serial_set_lsr_callback(serial_t *dev, void (*callback)(serial_t *serial, uint8_t lsr, void *priv), void *priv);
 
 /* ------------------------------------------------------------------------ */
+/* Standalone serial boards                                                 */
+/* ------------------------------------------------------------------------ */
+
+extern int             serial_board_get_ndev(void);
+extern int             serial_board_is_valid(int m, int board);
+extern int             serial_board_get_ports(int m, int board);
+extern int             serial_default_ports(int m);
+extern int             serial_board_get_default(int m, int enabled);
+extern const device_t *serial_board_get_uart(int board);
+extern const device_t *serial_board_get_device(int board);
+extern const char     *serial_board_get_internal_name(int board);
+extern int             serial_board_get_from_internal_name(const char *s);
+extern const device_t  ibm_at_serial_16450_device;
+extern const device_t  ibm_pc_serial_8250_device;
+extern const device_t  isa_serial_16550_device;
+extern const device_t  pc9861k_device;
+extern const device_t  robotron_ask_device;
+
+/* ------------------------------------------------------------------------ */
 /* Intel 8251A                                                              */
 /* ------------------------------------------------------------------------ */
 
@@ -372,6 +394,8 @@ extern void      i8251_set_status_callbacks(void *priv, void *opaque, i8251_line
                                             i8251_line_cb txrdy_cb, i8251_line_cb txempty_cb);
 extern void      i8251_set_irq(void *priv, int irq_mask);
 extern void      i8251_set_clock(void *priv, double hz);
+/* The time one character takes on the line, in microseconds. */
+extern double    i8251_get_char_period(void *priv);
 
 /* ------------------------------------------------------------------------ */
 /* Signetics SCN2661                                                        */
@@ -386,24 +410,10 @@ extern void      scn26x1_write(uint16_t addr, uint8_t val, void *priv);
 extern void      scn26x1_set_irq(void *priv, int irq_mask);
 
 /* ------------------------------------------------------------------------ */
-/* NEC PC-9861K RS-232C expansion board                                     */
-/* ------------------------------------------------------------------------ */
-
-/* device_add_params() word for pc9861k_device. Channel n (0 = extension
-   channel 2 on COM2, 1 = extension channel 3 on COM3) packs its interrupt
-   jumper position (0-3), its DIP-switch bit rate in units of 75 bps and
-   whether it is fitted. */
-#define PC9861K_CFG_ENABLE(n)       (1u << (24 + (n)))
-#define PC9861K_CFG_JUMPER(cfg, n)  (((cfg) >> (2 * (n))) & 3u)
-#define PC9861K_CFG_BAUD(cfg, n)    ((((cfg) >> (4 + 10 * (n))) & 0x3ffu) * 75u)
-#define PC9861K_CFG(n, jumper, baud) ((((uint32_t) (jumper) & 3u) << (2 * (n))) |                                                       ((((uint32_t) (baud) / 75u) & 0x3ffu) << (4 + 10 * (n))) |                                       PC9861K_CFG_ENABLE(n))
-
-/* ------------------------------------------------------------------------ */
 /* Device declarations                                                      */
 /* ------------------------------------------------------------------------ */
 
 extern const device_t i8251_device;
-extern const device_t pc9861k_device;
 extern const device_t ns8250_device;
 extern const device_t ns16450_device;
 extern const device_t ns16550_device;

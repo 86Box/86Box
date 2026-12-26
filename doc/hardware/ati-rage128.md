@@ -264,10 +264,11 @@ TV tuners: a 16-entry byte buffer behind I2C_DATA, byte counts and an
 enable in I2C_CNTL_1, and a GO bit plus DONE, NACK and HALT status in
 I2C_CNTL_0, with the I2C interrupt in GEN_INT_STATUS. A transfer runs to
 its end inside the write that starts it. The master has its own I2C bus,
-separate from the monitor DDC lines, and no board has anything on it, so
-every transfer that sends a byte ends with the address not acknowledged,
-the way a card with no tuner or decoder answers, so a client sees no part
-at that address. The field layouts come from the Multimedia Registers
+separate from the monitor DDC lines. On a board with nothing on it every
+transfer that sends a byte ends with the address not acknowledged, the
+way a card with no tuner or decoder answers, so a client sees no part at
+that address; the All-In-Wonder 128 and the MAXX attach their parts to
+it. The field layouts come from the Multimedia Registers
 supplement and the programming sequence from the Video Capture
 programmer's guide supplement.
 
@@ -289,6 +290,38 @@ capture buffers and the GUI channel are stored and start nothing. The
 register fields come from the Bus Master Registers supplement and the
 descriptor layout and start sequence from the Software Development
 Guide.
+
+`vid_ati_rage128_cap.c` is the chip's video capture engine: two capture
+units, CAP0 and CAP1, that store fields from a video decoder on the
+board into the frame buffer, with CAP_INT_CNTL, CAP_INT_STATUS and the
+capture-active bits of GEN_INT_STATUS. A decoder model attaches to one
+byte lane of the capture port through `vid_ati_rage128_cap.h`; each lane
+then has a field timer that, at every field boundary, stores the field
+that ended into the buffer its unit picked and asks the decoder for the
+next one. A unit captures only while it is enabled, its FCP_CNTL clock
+select names the decoder's clock pad and VIDEOMUX_CNTL routes the lane.
+The buffer types and modes, the capture windows, one-shot capture of a
+field, the two packed YUV orders with signed chroma, BUF_STATUS and the
+interrupts are modeled; scaling, mirroring, VBI and ANC capture and the
+16-bit port are not. Only the All-In-Wonder 128 attaches a decoder; on
+every other board the registers are storage and no timer runs. The fields
+come from the Multimedia Registers supplement and the programming model
+from the Video Capture programmer's guide supplement.
+
+`vid_ati_rage128_aiw.c` wires the All-In-Wonder 128's TV parts to the
+chip: the Bt829A video decoder at 8Ah, the FI1236 MK2 tuner at C6h and
+the TDA9850 stereo decoder at B4h on the chip's I2C bus, and the
+decoder's 8-bit port on the low byte of the capture port, clocked from
+PCLK. The decoder's input multiplexer picks the tuner's output (MUX0) or
+the S-Video and composite inputs (MUX1, MUX2), which receive the 86Box
+video input; the tuner receives the station it is tuned to. At every
+field the decoder decodes one field, and when a capture unit listens and
+the decoder sends 8-bit ByteStream with sync codes, the engine stores
+it. Bits 1:0 of the decoder's output port switch the board's audio out,
+cabled to the sound card's line in, between the audio-in connector (0),
+the tuner's sound through the TDA9850 (1) and nothing (2, 3). The
+addresses come from ATI's capture drivers; the audio switch, read from
+those drivers and GATOS, is modeled.
 
 `vid_ati_rage128_maxx.c` is the MAXX board: two chip instances plus the
 logic between them. The two chips share one monitor connector, and the

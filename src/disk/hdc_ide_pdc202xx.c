@@ -64,9 +64,12 @@
 #define PDC20269_B14_ROM    "roms/hdd/ide/u133b14.bin"
 #define PDC20269_B12_ROM    "roms/hdd/ide/u133b12.bin"
 #define PDC20269_MAXTOR_ROM "roms/hdd/ide/u133_maxtor_b10.bin"
+#define PDC20262_B200B18_ROM "roms/hdd/ide/u66_200b18.bin"
+#define PDC20262_B114_ROM    "roms/hdd/ide/u66_114.bin"
 
 /* Which card this instance is. */
 #define PDC_ULTRA133  0
+#define PDC_ULTRA66   1
 
 /* The index and data registers sit in the bytes SFF-8038i calls reserved,
    at one and three of each channel's eight. The secondary channel's pair is
@@ -628,6 +631,12 @@ pdc_mem_writel(uint32_t addr, uint32_t val, void *priv)
 static void
 pdc_mem_handler(pdc_t *dev)
 {
+    /* The Ultra66 (PDC20262) has no memory window: every register is in
+       I/O space, which is also why its option ROM enables only the I/O
+       bit of the command register. Nothing was ever mapped for it. */
+    if (dev->card == PDC_ULTRA66)
+        return;
+
     mem_mapping_disable(&dev->mem_mapping);
 
     dev->mem_base = (dev->pci_regs[0x27] << 24) | (dev->pci_regs[0x26] << 16) |
@@ -762,11 +771,12 @@ pdc_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
             pdc_mem_handler(dev);
             break;
         case 0x25:
-            dev->pci_regs[0x25] = val & 0xc0;
+            /* No memory BAR on the Ultra66: the whole word reads zero. */
+            dev->pci_regs[0x25] = (dev->card == PDC_ULTRA66) ? 0x00 : (val & 0xc0);
             pdc_mem_handler(dev);
             break;
         case 0x26: case 0x27:
-            dev->pci_regs[addr] = val;
+            dev->pci_regs[addr] = (dev->card == PDC_ULTRA66) ? 0x00 : val;
             pdc_mem_handler(dev);
             break;
 
@@ -827,7 +837,7 @@ static void
 pdc_reset(void *priv)
 {
     pdc_t   *dev = (pdc_t *) priv;
-    uint16_t id  = 0x4d69;
+    uint16_t id  = (dev->card == PDC_ULTRA66) ? 0x4d38 : 0x4d69;
     uint8_t  pll_f;
     uint8_t  pll_r;
 
@@ -871,10 +881,13 @@ pdc_reset(void *priv)
     /* The retail Ultra133 TX2 carries subsystem 105A:4D68, not its own
        device ID, and BIOS 2.20.0.12 and the Maxtor 2.20.0050.10 build
        require it: they read config word 2Eh, pass over any PDC20269 that
-       says otherwise, then report that they cannot find the card. */
+       says otherwise, then report that they cannot find the card. The
+       Ultra66 is the same story one generation earlier: both its BIOSes
+       (1.14 and 2.00 build 18) demand subsystem 105A:4D33 at 2Eh and
+       pass over the card otherwise. */
     dev->pci_regs[0x2c] = 0x5a;
     dev->pci_regs[0x2d] = 0x10;
-    dev->pci_regs[0x2e] = 0x68;
+    dev->pci_regs[0x2e] = (dev->card == PDC_ULTRA66) ? 0x33 : 0x68;
     dev->pci_regs[0x2f] = 0x4d;
 
     dev->pci_regs[0x3d] = PCI_INTA;
@@ -961,7 +974,8 @@ pdc_init(const device_t *info)
     rom_size = 0x4000;
     rom_file = device_get_bios_file(info, device_get_config_bios("bios_rev"), 0);
     if ((rom_file == NULL) || (rom_file[0] == '\0'))
-        rom_file = PDC20269_B15_ROM;
+        rom_file = (dev->card == PDC_ULTRA66) ? PDC20262_B200B18_ROM
+                                              : PDC20269_B15_ROM;
 
     rom_init(&dev->bios_rom, (char *) rom_file, 0x000c8000, rom_size,
              rom_size - 1, 0, MEM_MAPPING_EXTERNAL);
@@ -972,6 +986,10 @@ pdc_init(const device_t *info)
     other_ide_present++;
     if (dev->ch[0] != 0)
         ide_pci_boards_init((1 << dev->ch[0]) | (1 << dev->ch[1]));
+    if (dev->card == PDC_ULTRA66) {
+        ide_board_set_pdc20262_quirk(dev->ch[0], 1);
+        ide_board_set_pdc20262_quirk(dev->ch[1], 1);
+    }
     dev->bm[0] = device_add_inst(&sff8038i_device, dev->ch[0] + 1);
     dev->bm[1] = device_add_inst(&sff8038i_device, dev->ch[1] + 1);
     /* A PRD ADDRESS IS TAKEN TO THE BYTE. The Ultra133 TX2 ROM builds its
@@ -992,12 +1010,14 @@ pdc_init(const device_t *info)
     ide_set_bus_master(dev->ch[1], pdc_bm_dma_1, pdc_set_irq_1, dev);
 
     /* The sixteen kilobyte memory window, through which Promise's driver
-       does its register work on this generation. */
-    mem_mapping_add(&dev->mem_mapping, 0, 0,
-                    pdc_mem_readb, pdc_mem_readw, pdc_mem_readl,
-                    pdc_mem_writeb, pdc_mem_writew, pdc_mem_writel,
-                    NULL, MEM_MAPPING_EXTERNAL, dev);
-    mem_mapping_disable(&dev->mem_mapping);
+       does its register work on this generation. The Ultra66 has none. */
+    if (dev->card != PDC_ULTRA66) {
+        mem_mapping_add(&dev->mem_mapping, 0, 0,
+                        pdc_mem_readb, pdc_mem_readw, pdc_mem_readl,
+                        pdc_mem_writeb, pdc_mem_writew, pdc_mem_writel,
+                        NULL, MEM_MAPPING_EXTERNAL, dev);
+        mem_mapping_disable(&dev->mem_mapping);
+    }
 
     /* The two channels come with the bus master: the SFF core adds them
        itself for the first instance of it, so a card that added them again
@@ -1103,6 +1123,74 @@ const device_t pdc20269_device = {
     .force_redraw  = NULL,
     .config        = pdc20269_config,
     .short_name    = "Promise Ultra133",
+    .ide_boards    = ide_boards_pci_card
+};
+
+static int
+pdc20262_available(void)
+{
+    return rom_present(PDC20262_B200B18_ROM);
+}
+
+static const device_config_t pdc20262_config[] = {
+    // clang-format off
+    PDC_CABLE_OPTION,
+    {
+        .name           = "bios_rev",
+        .description    = "BIOS Revision",
+        .type           = CONFIG_BIOS,
+        .default_string = "b200b18",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .bios           = {
+            {
+                .name          = "Version 2.00 (Build 18)",
+                .internal_name = "b200b18",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 16384,
+                .files         = { PDC20262_B200B18_ROM, "" }
+            },
+            {
+                .name          = "Version 1.14 (Build 0728)",
+                .internal_name = "b114",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 16384,
+                .files         = { PDC20262_B114_ROM, "" }
+            },
+            { .files_no = 0 }
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+/* The Ultra66 differs from the TX2 in identity and in what it does not
+   have, which is the memory window: device 4D38 instead of 4D69,
+   subsystem 105A:4D33 that both of its BIOSes demand at config 2Eh, and
+   no memory BAR. Its option ROM installs no INT 19h and its PnP BEV
+   only installs the INT 13h/15h vectors, so on a board whose BIOS never
+   calls a BEV it boots only by being the first hard disk (80h). The
+   bus-master core, the indexed-register readback for offsets above
+   0x10 (its ROM writes BM+1Fh and polls BM+1Dh for completion) and the
+   configuration-space timing block at 60h all carry over unchanged. */
+const device_t pdc20262_device = {
+    .name          = "Promise Ultra66 (PDC20262)",
+    .internal_name = "pdc20262",
+    .flags         = DEVICE_PCI,
+    .local         = PDC_ULTRA66,
+    .init          = pdc_init,
+    .close         = pdc_close,
+    .reset         = pdc_reset,
+    .available     = pdc20262_available,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = pdc20262_config,
+    .short_name    = "Promise Ultra66",
     .ide_boards    = ide_boards_pci_card
 };
 

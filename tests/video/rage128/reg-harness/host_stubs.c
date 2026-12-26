@@ -729,12 +729,16 @@ timer_disable(pc_timer_t *timer)
     (void) timer;
 }
 
-/* ---- ROM/BIOS: no ROM file in the harness ---- */
+/* ---- ROM/BIOS: no ROM file in the harness. rom_init records the path
+   the device asked for, so a unit can check which image a board loads. ---- */
+const char *harness_rom_fn = NULL;
+
 int
 rom_init(rom_t *rom, const char *fn, uint32_t address, int size, int mask,
          int file_offset, uint32_t flags)
 {
-    (void) fn; (void) address; (void) size; (void) mask;
+    harness_rom_fn = fn;
+    (void) address; (void) size; (void) mask;
     (void) file_offset; (void) flags;
     memset(rom, 0, sizeof(*rom));
     return -1;
@@ -1077,4 +1081,196 @@ void
 svga_render_32bpp_highres(svga_t *svga)
 {
     (void) svga;
+}
+
+/* ---- Video input, TV stations, FM radio, sound in: the services the
+   All-In-Wonder 128's decoder, tuner and audio decoder models call
+   (vid_ati_rage128_aiw.c). There are no TV stations, so a tuner finds
+   nothing and its consumer receives nothing. A consumer left on the VM's
+   video input receives harness_vin_frame when a unit sets it, and no
+   picture while it is NULL. No audio flows; sound-in sources are only
+   counted. ---- */
+#include <86box/fm_radio.h>
+#include <86box/tv_station.h>
+#include <86box/vid_video_input.h>
+
+struct video_input_consumer_t {
+    video_input_source_t *src;
+};
+
+static int                  harness_vin_main; /* the VM's video input */
+int                         video_input_mode     = VIDEO_INPUT_PATTERN;
+int                         video_input_standard = VIDEO_INPUT_NTSC_M;
+const video_input_frame_t *harness_vin_frame    = NULL;
+int                         harness_vin_consumers = 0;
+int                         harness_sound_in_sources = 0;
+
+video_input_source_t *
+video_input_main_source(void)
+{
+    return (video_input_source_t *) &harness_vin_main;
+}
+
+bool
+video_input_source_has_signal(video_input_source_t *src)
+{
+    return src == video_input_main_source() && harness_vin_frame != NULL;
+}
+
+video_input_consumer_t *
+video_input_consumer_attach(video_input_notify_cb_t on_change, void *priv)
+{
+    video_input_consumer_t *c = calloc(1, sizeof(*c));
+
+    (void) on_change; (void) priv;
+    c->src = video_input_main_source();
+    harness_vin_consumers++;
+    return c;
+}
+
+void
+video_input_consumer_detach(video_input_consumer_t *consumer)
+{
+    if (!consumer)
+        return;
+    harness_vin_consumers--;
+    free(consumer);
+}
+
+void
+video_input_consumer_set_source(video_input_consumer_t *consumer, video_input_source_t *src)
+{
+    if (consumer)
+        consumer->src = src;
+}
+
+bool
+video_input_consumer_on_air(video_input_consumer_t *consumer)
+{
+    return consumer && consumer->src != NULL;
+}
+
+bool
+video_input_consumer_acquire_frame(video_input_consumer_t *consumer, bool odd,
+                                   video_input_frame_t *out)
+{
+    (void) odd;
+    if (out)
+        memset(out, 0, sizeof(*out));
+    if (!consumer || consumer->src != video_input_main_source() || !harness_vin_frame)
+        return false;
+    if (out)
+        *out = *harness_vin_frame;
+    return true;
+}
+
+uint64_t
+video_input_get_emu_time_us(void)
+{
+    return 0;
+}
+
+void
+video_input_audio_reader_reset(video_input_audio_reader_t *reader)
+{
+    if (reader)
+        memset(reader, 0, sizeof(*reader));
+}
+
+size_t
+video_input_audio_read(video_input_audio_reader_t *reader, int16_t *buf, size_t frames,
+                       uint32_t rate, int64_t lead_us)
+{
+    (void) reader; (void) buf; (void) frames; (void) rate; (void) lead_us;
+    return 0;
+}
+
+size_t
+video_input_consumer_audio_read(video_input_consumer_t *consumer, video_input_audio_reader_t *reader,
+                                int16_t *buf, size_t frames, uint32_t rate, int64_t lead_us)
+{
+    (void) consumer; (void) reader; (void) buf; (void) frames; (void) rate; (void) lead_us;
+    return 0;
+}
+
+void
+tv_station_lock(void)
+{
+}
+
+void
+tv_station_unlock(void)
+{
+}
+
+int
+tv_station_receivable(void)
+{
+    return 0;
+}
+
+uint32_t
+tv_station_picture_hz(int station)
+{
+    (void) station;
+    return 0;
+}
+
+struct video_input_source_t *
+tv_station_source(int station)
+{
+    (void) station;
+    return NULL;
+}
+
+fm_radio_receiver_t *
+fm_radio_receiver_create(void)
+{
+    return NULL;
+}
+
+void
+fm_radio_receiver_destroy(fm_radio_receiver_t *rx)
+{
+    (void) rx;
+}
+
+void
+fm_radio_receiver_tune(fm_radio_receiver_t *rx, uint32_t freq_hz)
+{
+    (void) rx; (void) freq_hz;
+}
+
+int
+fm_radio_receiver_signal(fm_radio_receiver_t *rx)
+{
+    (void) rx;
+    return 0;
+}
+
+int32_t
+fm_radio_receiver_offset(fm_radio_receiver_t *rx)
+{
+    (void) rx;
+    return 0;
+}
+
+void
+sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv)
+{
+    (void) mix; (void) priv;
+    harness_sound_in_sources++;
+}
+
+void
+sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv)
+{
+    (void) mix; (void) priv;
+    harness_sound_in_sources--;
+}
+
+int64_t
+sound_in_line_lead_us(void)
+{
+    return 0;
 }

@@ -196,19 +196,15 @@ char *
 nvr_path(char *str)
 {
     static char temp[1024];
+    char        dir[sizeof(usr_path) + sizeof(NVR_PATH) + 1];
 
-    /* Get the full prefix in place. */
-    memset(temp, 0x00, sizeof(temp));
-    strcpy(temp, usr_path);
-    strcat(temp, NVR_PATH);
+    if (!path_join(dir, sizeof(dir), usr_path, NVR_PATH) || !path_join(temp, sizeof(temp), dir, str)) {
+        temp[0] = '\0';
+        return temp;
+    }
 
-    /* Create the directory if needed. */
-    if (!plat_dir_check(temp))
-        plat_dir_create(temp);
-
-    /* Now append the actual filename. */
-    path_slash(temp);
-    strcat(temp, str);
+    if (!plat_dir_check(dir))
+        plat_dir_create(dir);
 
     return temp;
 }
@@ -276,7 +272,7 @@ nvr_set_ven_save(void (*ven_save)(void))
 /*
    For a machine whose BIOS does not set up a blank NVR the way the board
    ships: if there was no saved NVR, load the contents from fn in the ROM set
-   instead, as if they had been saved. Returns whether it did.
+   instead. It is still a new NVR, as is_new says. Returns whether it did.
  */
 int
 nvr_load_default(nvr_t *nvr, const char *fn)
@@ -301,8 +297,9 @@ nvr_load_default(nvr_t *nvr, const char *fn)
 
     nvr_log("NVR: loading the default from '%s'\n", fn);
     memcpy(nvr->regs, regs, nvr->size);
-    nvr->is_new = 0;
 
+    /* This is still a new NVR, so start() seeds the century with the rest of
+       the time: the image's is from whenever the image was made. */
     if (nvr->start != NULL)
         nvr->start(nvr);
 

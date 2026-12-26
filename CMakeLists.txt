@@ -161,7 +161,6 @@ option(ENABLE_VSERVER_NETBEUI "Enable NetBEUI access to the virtual server over 
 option(ENABLE_VSERVER_IPX "Enable IPX access to the virtual server over PPP and Ethernet (implies ENABLE_VSERVER_SMB)" OFF)
 option(ENABLE_VSERVER_PPTP "Enable the virtual server's PPTP VPN endpoint (implies ENABLE_VSERVER_SMB)" OFF)
 option(ENABLE_VSERVER_FTP "Enable the read-only FTP server in the virtual network server" OFF)
-option(ENABLE_VSERVER_TFTP "Enable the read-only TFTP server in the virtual network server" OFF)
 option(ENABLE_VSERVER_RARP "Enable RARP replies for the SLiRP guest network adapter" OFF)
 option(ENABLE_VSERVER_BOOTP "Enable legacy BOOTP client compatibility in SLiRP DHCP" OFF)
 option(ENABLE_MODEM_RAW_CAPTURE "Log raw modem serial traffic and probe state (requires ENABLE_MODEM_LOG)" OFF)
@@ -181,9 +180,6 @@ option(RDV2X_REGISTER_RESEARCH_CARDS "Register Rendition Vérité PCI cards" ON)
 option(BUILD_TESTING "Build the unit test suite"                                  OFF)
 option(BUILD_BENCHMARKS "Build performance benchmarks"                            OFF)
 
-if(DEV_BRANCH)
-    add_compile_definitions(PC98_EXPERIMENTAL)
-endif()
 option(POWERVR_PCX_DEV "PowerVR PCX: developer/test settings in the device" OFF)
 option(ENABLE_VORTEX2_LOG "Enable Aureal Vortex 2 logging"                  OFF)
 
@@ -231,9 +227,6 @@ endif()
 #                      Option         Description                                Def.  Condition     Otherwise
 #                      ------         -----------                                ----  ------------  ---------
 cmake_dependent_option(G100           "Matrox Productiva G100"                   ON    "DEV_BRANCH"  OFF)
-cmake_dependent_option(ISAMEM_RAMPAGE "AST Rampage"                              ON    "DEV_BRANCH"  OFF)
-cmake_dependent_option(ISAMEM_IAB     "Intel Above Board"                        ON    "DEV_BRANCH"  OFF)
-cmake_dependent_option(ISAMEM_BRAT    "BocaRAM/AT"                               ON    "DEV_BRANCH"  OFF)
 cmake_dependent_option(SIO_DETECT     "Super I/O Detection Helper"               ON    "DEV_BRANCH"  OFF)
 cmake_dependent_option(VFIO           "Virtual Function I/O"                     ON    "DEV_BRANCH"  OFF)
 cmake_dependent_option(SOFTMODEM      "AC'97 Softmodem"                          ON    "DEV_BRANCH"  OFF)

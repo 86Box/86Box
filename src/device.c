@@ -168,6 +168,7 @@ device_set_context(device_context_t *ctx, const device_t *dev, int inst)
     } section_migrations[] = {
         { .old = "Standard PS/2 Mouse", .new = "PS/2 Mouse" },
         { .old = "Microsoft RAMCard for IBM PC", .new = "Microsoft RAMCard" },
+        { .old = "AST SixPak 286 (memory)", .new = "AST SixPak 286" },
         { .old = "Western Digital WD1007V-SE1 (ESDI)", .new = "WD1007V-SE1 (ESDI)" },
         { .old = "WD1003 AT MFM/RLL Controller", .new = "WD1003-WAH (MFM/RLL)" },
         { .old = "ST-11R RLL Fixed Disk Adapter", .new = "ST-11R (RLL)" },
@@ -262,8 +263,10 @@ device_set_context(device_context_t *ctx, const device_t *dev, int inst)
         { .old = "Adaptec AHA-2940 Ultra", .new = "Adaptec AHA-2940 Ultra (AIC-7880)" },
         { .old = "Adaptec AHA-2944 Ultra Wide (differential)", .new = "Adaptec AHA-2944UW" },
         { .old = "Cirrus Logic GD5428 (MCA)", .new = "Cirrus Logic GD5428 (MCA) (US/EMEA)" },
-        { .old = "ATI Mach64GX ISA", .new = "ATI Graphics Pro Turbo (Mach64GX) ISA" },
-        { .old = "ATI Mach64GX VLB", .new = "ATI Graphics Pro Turbo (Mach64GX) VLB" },
+        { .old = "ATI Mach64GX ISA", .new = "ATI Mach64GX (Graphics Pro Turbo) ISA" },
+        { .old = "ATI Mach64GX VLB", .new = "ATI Mach64GX (Graphics Pro Turbo) VLB" },
+        { .old = "ATI Graphics Pro Turbo (Mach64GX) ISA", .new = "ATI Mach64GX (Graphics Pro Turbo) ISA" }, // pre-7.0
+        { .old = "ATI Graphics Pro Turbo (Mach64GX) VLB", .new = "ATI Mach64GX (Graphics Pro Turbo) VLB" }, // pre-7.0
         { .old = "ATI Rage Fury Pro AGP", .new = "ATI Rage 128 Pro (Fury Pro)" },
         { .old = "ATI Xpert 128 PCI", .new = "ATI Rage 128 (Xpert 128)" }, // pre-7.0
         { .old = "ATI Rage 128 (Xpert 128)", .new = "ATI Rage 128 GL PCI (Xpert 128)" },
@@ -277,6 +280,19 @@ device_set_context(device_context_t *ctx, const device_t *dev, int inst)
         { .old = "PC/AT XTIDE (Primary Only)", .new = "PC/AT XTIDE (primary only)" },
         { .old = "CMD PCI-0648 (Tertiary and Quaternary)", .new = "CMD PCI-0648 (tertiary and quaternary)" },
         { .old = "CMD PCI-0649 (Tertiary and Quaternary)", .new = "CMD PCI-0649 (tertiary and quaternary)" },
+        { .old = "NEC PC-9801-92 SCSI (WD33C93)", .new = "NEC PC-9801-92 SCSI (WD33C93B)" },
+        { .old = "Pro Audio Spectrum", .new = "Media Vision Pro Audio Spectrum" },
+        { .old = "Pro Audio Spectrum Plus", .new = "Media Vision Pro Audio Spectrum Plus" },
+        { .old = "Pro Audio Spectrum 16", .new = "Media Vision Pro Audio Spectrum 16" },
+        { .old = "Pro Audio Spectrum 16D", .new = "Media Vision Pro Audio Spectrum 16D" },
+        { .old = "MediaVision ThunderBoard", .new = "Media Vision Thunder Board" },
+        { .old = "PC/XT XTIDE", .new = "PC/XT XTIDE Rev 1" },
+        { .old = "ATI-18800", .new = "ATI VGA Wonder 16" },
+        { .old = "ATI-28800 (VGA Wonder XL24)", .new = "ATI 28800-6 (VGA Wonder XL24)" },
+        { .old = "ATI Mach8 (ATI Graphics Ultra) (ISA)", .new = "ATI Mach8 (ISA)" },
+        { .old = "Tseng Labs ET4000AX (ISA)", .new = "Tseng Labs ET4000AX" },
+        { .old = "Tseng Labs ET4000AX (MCA)", .new = "Tseng Labs ET4000AX" },
+        { .old = "Video 7 VGA 1024i (HT208)", .new = "Headland HT208 (Video 7 VGA 1024i)" },
         { 0 }
     };
 
@@ -404,6 +420,19 @@ device_add_common(const device_t *dev, void *p, void *params, int inst)
     for (c = 0; c < DEVICE_MAX; c++) {
         if ((devices[c] == dev) && (device_state[c].local == init_dev->local) &&
             (device_state[c].inst == inst)) {
+            /*
+               A sub-device (RAMDAC, clock generator...) added with a plain
+               device_add() from the init of a second instance of a card
+               collides with the one the first card added. Give it the
+               instance of the device being initialized and look again.
+             */
+            if ((inst == 0) && (device_current.dev != NULL) && (device_current.instance > 0)) {
+                device_log("DEVICE: \"%s\" already exists, using parent instance %i\n",
+                           init_dev->name, device_current.instance);
+                inst = device_current.instance;
+                c    = -1;
+                continue;
+            }
             warning("DEVICE: Device \"%s\", local 0x%016" PRIX64 ", inst %i already exists!\n",
                        init_dev->name, (uint64_t) init_dev->local,
                        inst);

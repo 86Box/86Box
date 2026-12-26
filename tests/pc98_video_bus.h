@@ -1,0 +1,145 @@
+/* Recording bus for the standalone PC-98 video and C-bus board tests. */
+#ifndef TEST_PC98_VIDEO_BUS_H
+#define TEST_PC98_VIDEO_BUS_H
+
+#include "pc98_io.h"
+
+static mem_mapping_t *maps[320]; /* the BX4 maps each MiB of its DRAM rows */
+static unsigned       map_count;
+
+static void
+video_bus_reset(void)
+{
+    io_bus_reset();
+    map_count = 0;
+}
+
+void
+io_sethandler(uint16_t base, uint16_t size, uint8_t (*ib)(uint16_t, void *), uint16_t (*iw)(uint16_t, void *),
+              uint32_t (*il)(uint16_t, void *), void (*ob)(uint16_t, uint8_t, void *),
+              void (*ow)(uint16_t, uint16_t, void *), void (*ol)(uint16_t, uint32_t, void *), void *priv)
+{
+    (void) il, (void) ol;
+    record_io(base, size, ib, iw, ob, ow, priv);
+}
+
+void
+mem_mapping_set_handler(mem_mapping_t *m, uint8_t (*rb)(uint32_t, void *), uint16_t (*rw)(uint32_t, void *),
+                        uint32_t (*rl)(uint32_t, void *), void (*wb)(uint32_t, uint8_t, void *),
+                        void (*ww)(uint32_t, uint16_t, void *), void (*wl)(uint32_t, uint32_t, void *))
+{
+    m->read_b  = rb;
+    m->read_w  = rw;
+    m->read_l  = rl;
+    m->write_b = wb;
+    m->write_w = ww;
+    m->write_l = wl;
+}
+
+void
+mem_mapping_add(mem_mapping_t *m, uint32_t base, uint32_t size, uint8_t (*rb)(uint32_t, void *),
+                uint16_t (*rw)(uint32_t, void *), uint32_t (*rl)(uint32_t, void *),
+                void (*wb)(uint32_t, uint8_t, void *), void (*ww)(uint32_t, uint16_t, void *),
+                void (*wl)(uint32_t, uint32_t, void *), uint8_t *exec, uint32_t flags, void *priv)
+{
+    if (map_count >= sizeof(maps) / sizeof(maps[0]))
+        abort();
+    *m = (mem_mapping_t) { .base = base, .size = size, .enable = size != 0,
+                            .exec = exec, .flags = flags, .priv = priv };
+    mem_mapping_set_handler(m, rb, rw, rl, wb, ww, wl);
+    maps[map_count++] = m;
+}
+
+void
+mem_mapping_set_addr(mem_mapping_t *m, uint32_t base, uint32_t size)
+{
+    m->base   = base;
+    m->size   = size;
+    m->enable = 1;
+}
+
+void mem_mapping_disable(mem_mapping_t *m) { m->enable = 0; }
+void mem_mapping_enable(mem_mapping_t *m) { m->enable = 1; }
+void mem_mapping_set_exec(mem_mapping_t *m, uint8_t *exec) { m->exec = exec; }
+void mem_mapping_set_p(mem_mapping_t *m, void *priv) { m->priv = priv; }
+
+static mem_mapping_t *
+mapping_at(uint32_t addr)
+{
+    /* Last mapping wins. The reset alias ends at FFFFFFFFh. */
+    for (unsigned i = map_count; i; i--) {
+        mem_mapping_t *m = maps[i - 1];
+        if (m->enable && addr >= m->base && addr - m->base < m->size)
+            return m;
+    }
+    return NULL;
+}
+
+static int
+mapped(uint32_t base, uint32_t size)
+{
+    const mem_mapping_t *m = mapping_at(base);
+    return m && m->base == base && m->size == size;
+}
+
+static uint8_t
+bus_readb(uint32_t addr)
+{
+    mem_mapping_t *m = mapping_at(addr);
+    if (m && m->read_b)
+        return m->read_b(addr, m->priv);
+    missing_handler("readb", addr);
+    return 0xff;
+}
+
+static uint16_t
+bus_readw(uint32_t addr)
+{
+    mem_mapping_t *m = mapping_at(addr);
+    if (m && m->read_w)
+        return m->read_w(addr, m->priv);
+    missing_handler("readw", addr);
+    return 0xffff;
+}
+
+static inline uint32_t
+bus_readl(uint32_t addr)
+{
+    mem_mapping_t *m = mapping_at(addr);
+    if (m && m->read_l)
+        return m->read_l(addr, m->priv);
+    missing_handler("readl", addr);
+    return 0xffffffffu;
+}
+
+static void
+bus_writeb(uint32_t addr, uint8_t val)
+{
+    mem_mapping_t *m = mapping_at(addr);
+    if (m && m->write_b)
+        m->write_b(addr, val, m->priv);
+    else
+        missing_handler("writeb", addr);
+}
+
+static void
+bus_writew(uint32_t addr, uint16_t val)
+{
+    mem_mapping_t *m = mapping_at(addr);
+    if (m && m->write_w)
+        m->write_w(addr, val, m->priv);
+    else
+        missing_handler("writew", addr);
+}
+
+static inline void
+bus_writel(uint32_t addr, uint32_t val)
+{
+    mem_mapping_t *m = mapping_at(addr);
+    if (m && m->write_l)
+        m->write_l(addr, val, m->priv);
+    else
+        missing_handler("writel", addr);
+}
+
+#endif

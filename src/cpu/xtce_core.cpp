@@ -32,7 +32,6 @@ constexpr uint16_t intel_fixed_flags = 0xf002;
 
 std::unique_ptr<IntelCpu> intel_cpu;
 std::unique_ptr<NecCpu>   nec_cpu;
-int                       core_model  = -1;
 bool                      core_is_nec = false;
 
 /* Pin-level bus glue shared by both cores. The device model lives in
@@ -117,7 +116,6 @@ xtce_core_create(int model)
 {
     intel_cpu.reset();
     nec_cpu.reset();
-    core_model  = model;
     core_is_nec = (model == XTCE_MODEL_V20) || (model == XTCE_MODEL_V30);
 
     switch (model) {
@@ -208,7 +206,7 @@ xtce_core_get_regs(xtce_regs_t *regs)
         for (int i = 0; i < 4; i++)
             regs->seg[i] = nec_cpu->r[i];
         regs->ip    = nec_cpu->nextInstructionPointer();
-        regs->flags = nec_cpu->r[NecCpu::FLAGS];
+        regs->flags = nec_cpu->currentFlags();
     } else {
         for (int i = 0; i < 8; i++)
             regs->r[i] = intel_cpu->rw(i);
@@ -231,6 +229,7 @@ xtce_core_load_regs(const xtce_regs_t *regs)
         for (int i = 0; i < 4; i++)
             nec_cpu->r[i] = regs->seg[i];
         nec_cpu->r[NecCpu::IP]    = regs->ip;
+        nec_cpu->finishFlagsWriteback();
         nec_cpu->r[NecCpu::FLAGS] = (regs->flags & (NecCpu::ALU_FLAGS | NecCpu::CONTROL_FLAGS | NecCpu::MF)) | NecCpu::FIXED_FLAGS;
         nec_cpu->installQueue(nullptr, 0);
     } else {

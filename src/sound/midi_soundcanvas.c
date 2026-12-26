@@ -151,6 +151,17 @@ str_icontains(const char *haystack, const char *needle)
     return 0;
 }
 
+/* The 88emu plugin names models "SC-55" too, but needs a ROM path and
+   has its own device. */
+static int
+is_sc_plugin(const clap_plugin_info_t *info)
+{
+    if (!strncmp(info->id, "com.theusualsuspects.88emuclapheadless.", 39))
+        return 0;
+
+    return str_icontains(info->name, "sc-55") || str_icontains(info->name, "sc55");
+}
+
 /* ------------------------------------------------------------------ */
 /*  Find best matching CLAP plugin for a model                        */
 /* ------------------------------------------------------------------ */
@@ -189,8 +200,7 @@ find_sc_plugin(UNUSED(const char *rom_path), int model_index,
     for (int i = 0; i < count; i++) {
         /* Must contain "sc-55" or "SC-55" in the name */
         scanvas_log(data->log, "CLAP plugin %i name: %s, version: %s\n", i, infos[i].name, infos[i].version);
-        if (!str_icontains(infos[i].name, "sc-55") &&
-            !str_icontains(infos[i].name, "sc55"))
+        if (!is_sc_plugin(&infos[i]))
             continue;
 
         if (model_index >= 0 && model_index < (int)NUM_MODELS) {
@@ -336,7 +346,7 @@ soundcanvas_msg(uint8_t *msg)
     }
 
     thread_wait_mutex(data->midi_mutex);
-    clap_event_list_add_midi(&data->events, midi, len, 0);
+    clap_event_list_add_midi(&data->events, midi, len, 0, 0);
     thread_release_mutex(data->midi_mutex);
 }
 
@@ -346,7 +356,7 @@ soundcanvas_sysex(uint8_t *buf, unsigned int len)
     soundcanvas_t *data = &scdev;
 
     thread_wait_mutex(data->midi_mutex);
-    clap_event_list_add_sysex(&data->events, buf, len, 0);
+    clap_event_list_add_sysex(&data->events, buf, len, 0, 0);
     thread_release_mutex(data->midi_mutex);
 }
 
@@ -365,8 +375,7 @@ soundcanvas_available(void)
 
     int found = 0;
     for (int i = 0; i < count; i++) {
-        if (str_icontains(infos[i].name, "sc-55") ||
-            str_icontains(infos[i].name, "sc55")) {
+        if (is_sc_plugin(&infos[i])) {
             found = 1;
             break;
         }
@@ -379,8 +388,7 @@ soundcanvas_available(void)
             clap_host_enumerate_plugins(temp, &infos, &count);
 
             for (int i = 0; i < count; i++) {
-                if (str_icontains(infos[i].name, "sc-55") ||
-                    str_icontains(infos[i].name, "sc55")) {
+                if (is_sc_plugin(&infos[i])) {
                     found = 1;
                     break;
                 }

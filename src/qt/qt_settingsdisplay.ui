@@ -164,7 +164,7 @@
            </widget>
           </item>
           <item row="2" column="1">
-           <widget class="QComboBox" name="comboBoxVideoThird">
+           <widget class="EditableElidingComboBox" name="comboBoxVideoThird">
             <property name="sizePolicy">
              <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
               <horstretch>0</horstretch>
@@ -172,7 +172,10 @@
              </sizepolicy>
             </property>
             <property name="sizeAdjustPolicy">
-             <enum>QComboBox::AdjustToContents</enum>
+             <enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum>
+            </property>
+            <property name="minimumContentsLength">
+             <number>20</number>
             </property>
             <property name="maxVisibleItems">
              <number>30</number>
@@ -207,7 +210,7 @@
            </widget>
           </item>
           <item row="3" column="1">
-           <widget class="QComboBox" name="comboBoxVideoFourth">
+           <widget class="EditableElidingComboBox" name="comboBoxVideoFourth">
             <property name="sizePolicy">
              <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
               <horstretch>0</horstretch>
@@ -215,7 +218,10 @@
              </sizepolicy>
             </property>
             <property name="sizeAdjustPolicy">
-             <enum>QComboBox::AdjustToContents</enum>
+             <enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum>
+            </property>
+            <property name="minimumContentsLength">
+             <number>20</number>
             </property>
             <property name="maxVisibleItems">
              <number>30</number>
@@ -321,137 +327,6 @@
            </widget>
           </item>
 
-         </layout>
-        </widget>
-       </item>
-
-       <item>
-        <widget class="QGroupBox" name="groupBoxCaptureCard">
-         <property name="title">
-          <string>Video capture card</string>
-         </property>
-         <layout class="QHBoxLayout" name="horizontalLayoutCaptureCard" stretch="1,0">
-          <item>
-           <widget class="QComboBox" name="comboBoxCaptureCard"/>
-          </item>
-          <item>
-           <widget class="QPushButton" name="pushButtonConfigureCaptureCard">
-            <property name="text">
-             <string>Configure</string>
-            </property>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
-        <widget class="QGroupBox" name="groupBoxVideoInput">
-         <property name="title">
-          <string>Video input</string>
-         </property>
-         <layout class="QGridLayout" name="gridLayoutVideoInput" columnstretch="0,1">
-          <item row="0" column="0">
-           <widget class="QLabel" name="labelVideoInputMode">
-            <property name="text">
-             <string>Source:</string>
-            </property>
-           </widget>
-          </item>
-          <item row="0" column="1">
-           <widget class="QComboBox" name="comboBoxVideoInputMode"/>
-          </item>
-          <item row="1" column="0">
-           <widget class="QLabel" name="labelVideoInputStandard">
-            <property name="text">
-             <string>Field standard:</string>
-            </property>
-           </widget>
-          </item>
-          <item row="1" column="1">
-           <widget class="QComboBox" name="comboBoxVideoInputStandard"/>
-          </item>
-          <item row="2" column="0">
-           <widget class="QLabel" name="labelVideoInputRfChannel">
-            <property name="text">
-             <string>RF channel:</string>
-            </property>
-           </widget>
-          </item>
-          <item row="2" column="1">
-           <widget class="QComboBox" name="comboBoxVideoInputRfChannel">
-            <property name="toolTip">
-             <string>The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up.</string>
-            </property>
-           </widget>
-          </item>
-          <item row="3" column="0">
-           <widget class="QLabel" name="labelVideoInputAspect">
-            <property name="text">
-             <string>Aspect ratio:</string>
-            </property>
-           </widget>
-          </item>
-          <item row="3" column="1">
-           <widget class="QComboBox" name="comboBoxVideoInputAspect">
-            <property name="toolTip">
-             <string>How pictures from images, video files and streams are fitted into the 4:3 video frame.</string>
-            </property>
-           </widget>
-          </item>
-          <item row="4" column="0">
-           <widget class="QLabel" name="labelVideoInputImage">
-            <property name="text">
-             <string>Image file:</string>
-            </property>
-           </widget>
-          </item>
-          <item row="4" column="1">
-           <widget class="FileField" name="fileFieldVideoInputImage" native="true"/>
-          </item>
-          <item row="5" column="0">
-           <widget class="QLabel" name="labelVideoInputFile">
-            <property name="text">
-             <string>Video file:</string>
-            </property>
-           </widget>
-          </item>
-          <item row="5" column="1">
-           <widget class="FileField" name="fileFieldVideoInputFile" native="true"/>
-          </item>
-          <item row="6" column="0">
-           <widget class="QLabel" name="labelVideoInputUrl">
-            <property name="text">
-             <string>Stream URL:</string>
-            </property>
-           </widget>
-          </item>
-          <item row="6" column="1">
-           <widget class="QLineEdit" name="lineEditVideoInputUrl"/>
-          </item>
-          <item row="7" column="0">
-           <widget class="QLabel" name="labelTVStations">
-            <property name="text">
-             <string>TV stations:</string>
-            </property>
-           </widget>
-          </item>
-          <item row="7" column="1">
-           <widget class="QPushButton" name="pushButtonTVStations">
-            <property name="text">
-             <string>TV Stations…</string>
-            </property>
-           </widget>
-          </item>
-          <item row="8" column="0" colspan="2">
-           <widget class="QLabel" name="labelVideoInputStatus">
-            <property name="wordWrap">
-             <bool>true</bool>
-            </property>
-            <property name="text">
-             <string/>
-            </property>
-           </widget>
-          </item>
          </layout>
         </widget>
        </item>
@@ -669,6 +544,201 @@
         </spacer>
        </item>
 
+      </layout>
+     </widget>
+     <widget class="QWidget" name="tabVideoInput">
+      <attribute name="icon">
+       <iconset resource="../qt_resources.qrc">
+        <normaloff>:/settings/qt/icons/video_input.ico</normaloff>:/settings/qt/icons/video_input.ico</iconset>
+      </attribute>
+      <attribute name="title">
+       <string>Video input</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="verticalLayoutVideoInput">
+       <item>
+        <widget class="QWidget" name="widgetCaptureCard">
+         <layout class="QHBoxLayout" name="horizontalLayoutCaptureCard" stretch="1,0">
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <item>
+           <widget class="QLabel" name="labelCaptureCard">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+            <property name="text">
+             <string>Video capture card:</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QComboBox" name="comboBoxCaptureCard">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+            <property name="sizeAdjustPolicy">
+             <enum>QComboBox::AdjustToContents</enum>
+            </property>
+            <property name="maxVisibleItems">
+             <number>30</number>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="pushButtonConfigureCaptureCard">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+            <property name="text">
+             <string>Configure</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="groupBoxVideoInput">
+         <property name="title">
+          <string>Video input</string>
+         </property>
+         <layout class="QGridLayout" name="gridLayoutVideoInput" columnstretch="0,1">
+          <item row="0" column="0">
+           <widget class="QLabel" name="labelVideoInputMode">
+            <property name="text">
+             <string>Source:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QComboBox" name="comboBoxVideoInputMode"/>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="labelVideoInputStandard">
+            <property name="text">
+             <string>Field standard:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QComboBox" name="comboBoxVideoInputStandard"/>
+          </item>
+          <item row="2" column="0">
+           <widget class="QLabel" name="labelVideoInputRfChannel">
+            <property name="text">
+             <string>RF channel:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="1">
+           <widget class="QComboBox" name="comboBoxVideoInputRfChannel">
+            <property name="toolTip">
+             <string>The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up.</string>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="0">
+           <widget class="QLabel" name="labelVideoInputAspect">
+            <property name="text">
+             <string>Aspect ratio:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="1">
+           <widget class="QComboBox" name="comboBoxVideoInputAspect">
+            <property name="toolTip">
+             <string>How pictures from images, video files and streams are fitted into the 4:3 video frame.</string>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="0">
+           <widget class="QLabel" name="labelVideoInputImage">
+            <property name="text">
+             <string>Image file:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="1">
+           <widget class="FileField" name="fileFieldVideoInputImage" native="true"/>
+          </item>
+          <item row="5" column="0">
+           <widget class="QLabel" name="labelVideoInputFile">
+            <property name="text">
+             <string>Video file:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="5" column="1">
+           <widget class="FileField" name="fileFieldVideoInputFile" native="true"/>
+          </item>
+          <item row="6" column="0">
+           <widget class="QLabel" name="labelVideoInputUrl">
+            <property name="text">
+             <string>Stream URL:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="6" column="1">
+           <widget class="QLineEdit" name="lineEditVideoInputUrl"/>
+          </item>
+          <item row="7" column="0">
+           <widget class="QLabel" name="labelTVStations">
+            <property name="text">
+             <string>TV stations:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="7" column="1">
+           <widget class="QPushButton" name="pushButtonTVStations">
+            <property name="text">
+             <string>TV Stations…</string>
+            </property>
+           </widget>
+          </item>
+          <item row="8" column="0" colspan="2">
+           <widget class="QLabel" name="labelVideoInputStatus">
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+            <property name="text">
+             <string/>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <spacer name="verticalSpacerVideoInput">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>20</width>
+           <height>40</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
       </layout>
      </widget>
     </widget>

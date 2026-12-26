@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-10 02:58+0000\n"
-"Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
+"PO-Revision-Date: 2026-12-25 16:11+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
 "Language: zh-TW\n"
@@ -9,7 +9,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: zh_TW\n"
 "X-Source-Language: en_US\n"
 
@@ -24,6 +24,12 @@ msgstr "將右 CTRL 鍵映射為左 ALT 鍵(&R)"
 
 msgid "&Hard reset"
 msgstr "硬重設(&H)"
+
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr "硬重設以進入設定選單 (按著 HELP)(&S)"
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr "按著 HELP 鍵並硬重設，以進入設定選單"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "Ctrl+Alt+Del(&C)"
@@ -184,8 +190,8 @@ msgstr "變更單色顯示對比度"
 msgid "Disable pixel and line doubling"
 msgstr "停用像素及掃描線倍增"
 
-msgid "Video capture card"
-msgstr "視訊擷取卡"
+msgid "Video capture card:"
+msgstr "視訊擷取卡:"
 
 msgid "Video input"
 msgstr "視訊輸入"
@@ -418,10 +424,10 @@ msgid "&New image…"
 msgstr "新增映像(&N)…"
 
 msgid "&Existing image…"
-msgstr "開啟已存在的映像(&E)…"
+msgstr "開啟既有的映像(&E)…"
 
 msgid "Existing image (&Write-protected)…"
-msgstr "以防寫保護開啟已存在的映像(&W)…"
+msgstr "以防寫保護開啟既有的映像(&W)…"
 
 msgid "&Record"
 msgstr "錄製(&R)"
@@ -444,17 +450,32 @@ msgstr "映像(&I)…"
 msgid "E&xport to 86F…"
 msgstr "匯出為 86F 格式(&X)…"
 
+msgid "Nex&t disk"
+msgstr "下個磁碟(&T)"
+
+msgid "Nex&t disc"
+msgstr "下張光碟(&T)"
+
+msgid "Pre&vious disk"
+msgstr "上個磁碟(&V)"
+
+msgid "Pre&vious disc"
+msgstr "上張光碟(&V)"
+
 msgid "&Mute"
 msgstr "靜音(&M)"
-
-msgid "E&mpty"
-msgstr "卸載(&M)"
 
 msgid "Reload previous image"
 msgstr "載入上一個映像"
 
 msgid "Mount &folder…"
 msgstr "掛載資料夾(&F)…"
+
+msgid "Mount folder (&High Sierra)…"
+msgstr "載掛資料夾成 High Sierra (&H)…"
+
+msgid "Mount folder (&UDF only)…"
+msgstr "載掛資料夾成 UDF (&U)…"
 
 msgid "Preferences"
 msgstr "偏好設定"
@@ -483,14 +504,8 @@ msgstr "確定"
 msgid "Cancel"
 msgstr "取消"
 
-msgid "&Default"
-msgstr "預設(&D)"
-
 msgid "Language:"
 msgstr "語言:"
-
-msgid "Gain"
-msgstr "增益"
 
 msgid "File name:"
 msgstr "檔案名:"
@@ -500,9 +515,6 @@ msgstr "磁碟大小:"
 
 msgid "RPM mode:"
 msgstr "轉速 (RPM) 模式:"
-
-msgid "Progress:"
-msgstr "進度:"
 
 msgid "Width:"
 msgstr "寬度:"
@@ -525,12 +537,6 @@ msgstr "效能"
 msgid "Machine type:"
 msgstr "機器類型:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (腳座 168 及 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (其他)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] 腳座 7 (單電壓)"
 
@@ -552,11 +558,17 @@ msgstr "CPU:"
 msgid "CPU type:"
 msgstr "CPU 類型:"
 
-msgid "Speed:"
-msgstr "速度:"
-
 msgid "Frequency:"
 msgstr "頻率:"
+
+msgid "Underclocked"
+msgstr "降頻"
+
+msgid "Overclocked"
+msgstr "超頻"
+
+msgid "Engineering Sample"
+msgstr "工程樣品"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -751,9 +763,6 @@ msgstr "MIDI 輸出:"
 msgid "Standalone MPU-401"
 msgstr "獨立 MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "使用單精度浮點 (FLOAT32) 音訊"
-
 msgid "FM synth driver:"
 msgstr "FM 合成驅動器:"
 
@@ -788,11 +797,17 @@ msgstr "節目"
 msgid "Stereo"
 msgstr "立體聲"
 
+msgid "Stereo Sound Module"
+msgstr "立體聲音效模組"
+
 msgid "&Add"
 msgstr "加入(&A)"
 
 msgid "Audio file"
 msgstr "音訊檔案"
+
+msgid "Audio and video files"
+msgstr "音訊及視訊檔案"
 
 msgid "Network stream"
 msgstr "網路串流"
@@ -841,8 +856,20 @@ msgstr "內建 LPT 埠 ECP 模式的 DMA:"
 msgid "Floppy disk controller:"
 msgstr "軟碟控制器:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "光碟機控制器:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Mitsumi 介面"
@@ -916,20 +943,17 @@ msgstr "加速 IDE"
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
 msgstr "移除 IDE 傳輸模式速度限制。硬碟及光碟機時序仍然套用。"
 
-msgid "Hard disks:"
-msgstr "硬碟:"
-
-msgid "Firmware Version"
-msgstr "韌體版本"
-
 msgid "DSP Version"
 msgstr "DSP 版本"
 
-msgid "&New…"
-msgstr "新增(&N)…"
+msgid "&Add new…"
+msgstr "新增(&A)…"
 
-msgid "&Existing…"
-msgstr "既有(&E)…"
+msgid "Add &existing…"
+msgstr "加入既有(&E)…"
+
+msgid "&Add…"
+msgstr "新增(&A)…"
 
 msgid "&Remove"
 msgstr "移除(&R)"
@@ -949,6 +973,27 @@ msgstr "(無)"
 msgid "Onboard"
 msgstr "內建"
 
+msgid "Onboard %1"
+msgstr "內建 %1"
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
+
+msgid "Onboard controller"
+msgstr "內建控制器"
+
+msgid "No controller"
+msgstr "無控制器"
+
+msgid "Size"
+msgstr "大小"
+
 msgid "%1: no free channels"
 msgstr "%1: 無閒置通道"
 
@@ -964,9 +1009,6 @@ msgstr "以下 IDE 控制器要求之通道已被其他裝置佔用，將無法�
 msgid "Do you want to save the configuration anyway?"
 msgstr "確定仍要儲存此組態？"
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "磁區(S):"
 
@@ -976,6 +1018,21 @@ msgstr "磁頭(H):"
 msgid "Cylinders:"
 msgstr "磁柱(C):"
 
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
+
 msgid "Size (MB):"
 msgstr "大小 (MB):"
 
@@ -984,6 +1041,12 @@ msgstr "類型:"
 
 msgid "Image Format:"
 msgstr "映像格式:"
+
+msgid "Allocation:"
+msgstr "配置:"
+
+msgid "Cluster size:"
+msgstr "叢集大小:"
 
 msgid "Block Size:"
 msgstr "區塊大小:"
@@ -1015,11 +1078,8 @@ msgstr "3.5 英吋 720k"
 msgid "3.5\" 1.44M"
 msgstr "3.5 英吋 1.44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3.5 英吋 1.25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3.5 英吋 1.44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3.5 英吋 1.44M/1.25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3.5 英吋 2.88M"
@@ -1042,11 +1102,14 @@ msgstr "光碟:"
 msgid "MO drives"
 msgstr "磁光碟機"
 
+msgid "MO:"
+msgstr "磁光碟:"
+
 msgid "MD DATA drives"
 msgstr "MD DATA 磁光碟機"
 
-msgid "MO:"
-msgstr "磁光碟:"
+msgid "MD DATA:"
+msgstr ""
 
 msgid "Removable disk drives"
 msgstr "抽取式磁碟機"
@@ -1082,7 +1145,7 @@ msgid "Card 4:"
 msgstr "擴充卡 4:"
 
 msgid "Generic ISA ROM Board"
-msgstr "通用 ISA 單 ROM 板"
+msgstr "通用 ISA ROM 板"
 
 msgid "No devices found. Make sure VT-d or IOMMU is enabled on your system."
 msgstr "未找到裝置。請確認您的系統已啟用 VT-d 或 IOMMU。"
@@ -1212,14 +1275,27 @@ msgstr "聲音"
 msgid "%1 (not detected)"
 msgstr "%1 (未偵測到)"
 
-msgid "%1 Hz (host will resample)"
-msgstr "%1 Hz (主機將重新取樣)"
-
 msgid "Network"
 msgstr "網路"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr "將 IPv4 及 ARP 接收成 802.3 LLC/SNAP"
+
+msgid "Subnet:"
+msgstr "子網路:"
+
+msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
+msgstr "自訂此 SLiRP 轉接卡的 /24 子網路，僅需指定前三個位元組。留空以套用預設值。"
+
+msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
+msgstr ""
+"回送位址 (127.0.0.0/8)，D/E 類位址 (224.0.0.0/3)，及本網位址 (0.0.0.0/24) 前"
+"綴均不被允許。"
+
+msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
+msgstr ""
+"此網路前綴不在私有位址規範內 (10.0.0.0/8，172.16.0.0/12，192.168.0.0/16)。網"
+"際網路存取可能會發生障礙。"
 
 msgid "Ports (COM & LPT)"
 msgstr "連接埠 (COM 和 LPT)"
@@ -1235,6 +1311,18 @@ msgstr "序列埠"
 
 msgid "Serial ports:"
 msgstr "序列埠:"
+
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1317,17 +1405,14 @@ msgstr "移除 CompactFlash 卡(&R)"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "%1 無法做為 CompactFlash 映像使用。"
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
-msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
-msgstr "PC 卡控制器 (Cirrus Logic CL-PD6722, ISA, 埠 3E0h 至 3E1h)"
+msgid "PC Card bridge:"
+msgstr "PC 卡橋接器:"
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
-msgstr ""
-"帶有兩個插槽的英特爾 82365SL 相容 PC (PCMCIA) 卡控制器，常見於膝上型電腦及 "
-"PC 卡轉接卡。\n"
-"DOS 的 PC 卡服務常式、Windows 95/98 及 Linux (i82365) 驅動程式可驅動。"
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
+msgstr "英特爾 82365SL 相容 PC (PCMCIA) 卡控制器，常見於膝上型電腦及 PC 卡轉接卡。"
 
 msgid "Network:"
 msgstr "網路:"
@@ -1337,6 +1422,24 @@ msgstr "插槽 %1"
 
 msgid "Socket %1: %2"
 msgstr "插槽 %1: %2"
+
+msgid "PC Cards"
+msgstr "PC 卡"
+
+msgid "PC Card &%1 (%2) %3"
+msgstr "PC 卡 &%1 (%2) %3"
+
+msgid "PC Card %1 (%2) %3"
+msgstr "PC 卡 %1 (%2) %3"
+
+msgid "Interrupt wiring"
+msgstr "中斷佈線"
+
+msgid "ISA IRQs (laptop)"
+msgstr "ISA IRQ (膝上型電腦)"
+
+msgid "PCI INTA# (add-in card)"
+msgstr "PCI INTA# (擴充卡)"
 
 msgid "Other devices"
 msgstr "其他裝置"
@@ -1358,9 +1461,6 @@ msgstr "按壓 %1 或滑鼠中鍵釋放滑鼠"
 
 msgid "Press %1 or side button to release mouse"
 msgstr "按壓 %1 或側按鍵以釋放滑鼠"
-
-msgid "Bus"
-msgstr "匯流排"
 
 msgid "File"
 msgstr "檔案"
@@ -1477,6 +1577,9 @@ msgstr "無"
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS: %2, %3, %4)"
 
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
+
 msgid "Floppy %1 (%2): %3"
 msgstr "軟碟 %1 (%2): %3"
 
@@ -1522,6 +1625,9 @@ msgstr "MD DATA %1 (%2): %3"
 msgid "Welcome to 86Box!"
 msgstr "歡迎使用 86Box！"
 
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
+
 msgid "Internal device"
 msgstr "內建裝置"
 
@@ -1529,7 +1635,7 @@ msgid "Do not touch unless you know what you're doing."
 msgstr "請勿更動，除非你明瞭自己在做什麼。"
 
 msgid "Clear a switch to use the corresponding datasheet behavior."
-msgstr "清除選項以使用規格書對應的行為。"
+msgstr "清除開關以使用規格書對應的行為。"
 
 msgid "I know what I'm doing"
 msgstr "我明瞭我正在做什麼"
@@ -1695,11 +1801,35 @@ msgstr "不要再顯示此訊息"
 msgid "CD-ROM images"
 msgstr "光碟映像"
 
+msgid "DVD-RAM images"
+msgstr "DVD-RAM 映像"
+
+msgid "DVD-RAM image"
+msgstr "DVD-RAM 映像"
+
+msgid "ISO DVD-RAM images"
+msgstr "ISO DVD-RAM 映像"
+
+msgid "Raw DVD-RAM images"
+msgstr "原始 DVD-RAM 映像"
+
+msgid "PD cartridge image"
+msgstr "PD 卡匣映像"
+
+msgid "PD cartridge images"
+msgstr "PD 卡匣映像"
+
 msgid "&New CD-R image…"
 msgstr "新建 CD-R 映像(&N)…"
 
 msgid "New CD-R&W image…"
 msgstr "新建 CD-RW 映像(&W)…"
+
+msgid "New &DVD-RAM image…"
+msgstr "新增 DVD-RAM 映像(&D)…"
+
+msgid "New &PD cartridge image…"
+msgstr "新增 PD 卡匣映像(&P)…"
 
 msgid "CD-RW image"
 msgstr "CD-RW 映像"
@@ -1711,7 +1841,17 @@ msgid "Aaru images"
 msgstr "Aaru 映像"
 
 msgid "Unable to create image"
-msgstr "無法創建映像"
+msgstr "無法建立映像"
+
+msgid "The DVD-RAM image could not be created:\n%1"
+msgstr ""
+"DVD-RAM 映像無法被建立:\n"
+"%1"
+
+msgid "The PD cartridge image could not be created:\n%1"
+msgstr ""
+"PD 卡匣映像無法被建立:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "%1 裝置組態"
@@ -1737,11 +1877,8 @@ msgstr "US ANSI 符號 (Plamo Linux)"
 msgid "Initialize memory switch on boot (SW3)"
 msgstr "開機時初始化記憶體開關 (SW3)"
 
-msgid "Onboard 26K sound (SW7)"
-msgstr "內建 26K 音效卡 (SW7)"
-
-msgid "Onboard: %1"
-msgstr "板載：%1"
+msgid "Onboard FM sound (SW7)"
+msgstr "內建 FM 音源 (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "軟碟埠互換 (SW3-1)"
@@ -1764,14 +1901,8 @@ msgstr "1 MB (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
-msgid "Raise IRQ 2 on every vertical retrace"
-msgstr "每個垂直返回均觸發 IRQ 2"
-
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "略過 BIOS 計時器檢查 (CPU 昇級)"
-
-msgid "Override CPU type in BDA (0480h)"
-msgstr "覆寫 BDA (0480h) 記載的 CPU 類型資訊"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI 介面"
@@ -1796,9 +1927,6 @@ msgstr "驅動器單元 1 類型開關"
 
 msgid "BIOS ROM address switches"
 msgstr "BIOS ROM 位址開關"
-
-msgid "Board ROM (8 KiB, two chips required)"
-msgstr "板載 ROM (8 KiB，需兩顆晶片)"
 
 msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr "IRQ 13 (PC-98 滑鼠時脈)"
@@ -1845,9 +1973,6 @@ msgstr "埠基底位址"
 msgid "Interrupt level"
 msgstr "中斷層級"
 
-msgid "Sound BIOS address"
-msgstr "音訊 BIOS 位址"
-
 msgid "20 MB (8-head)"
 msgstr "20 MB (8 磁頭)"
 
@@ -1866,6 +1991,9 @@ msgstr "5 MHz"
 msgid "Monitor in sleep mode"
 msgstr "監視器處於睡眠模式"
 
+msgid "No signal"
+msgstr "無信號"
+
 msgid "GLSL shaders"
 msgstr "GLSL 著色器"
 
@@ -1873,7 +2001,13 @@ msgid "You are loading an unsupported configuration"
 msgstr "正在載入一個不受支援的組態"
 
 msgid "CPU type filtering based on selected machine is disabled for this emulated machine.\n\nThis makes it possible to choose a CPU that is otherwise incompatible with the selected machine. However, you may run into incompatibilities with the machine BIOS or other software.\n\nEnabling this setting is not officially supported and any bug reports filed may be closed as invalid."
-msgstr "此模擬電腦停用了基於選定電腦的 CPU 類型過濾。\n\n能夠選中與所選機器本不相容的 CPU，但是可能會遇到與機器 BIOS 或其他軟體不相容的問題。\n\n啟用此設定不受官方支援，並且提交的任何錯誤報告可能會視為無效而結案。"
+msgstr ""
+"此模擬電腦停用了基於選定電腦的 CPU 類型過濾。\n"
+"\n"
+"能夠選擇與選定的機器本不相容的 CPU，但是可能會遇到與機器 BIOS "
+"或其他軟體不相容的問題。\n"
+"\n"
+"啟用此設定不受官方支援，並且提交的任何錯誤報告可能會視為無效而結案。"
 
 msgid "Continue"
 msgstr "繼續"
@@ -1943,18 +2077,18 @@ msgstr "關閉電源"
 
 msgid "%n running"
 msgid_plural "%n running"
-msgstr[0] "%n 執行中"
+msgstr[0] "%n 部執行中"
 
 msgid "%n paused"
 msgid_plural "%n paused"
-msgstr[0] "%n 已暫停"
+msgstr[0] "%n 部已暫停"
 
 msgid "%n waiting"
 msgid_plural "%n waiting"
-msgstr[0] "%n 等待中"
+msgstr[0] "%n 部等待中"
 
 msgid "%1 total"
-msgstr "%1 總計"
+msgstr "總計 %1 部"
 
 msgid "VMs: %1"
 msgstr "虛擬機器: %1"
@@ -1975,7 +2109,7 @@ msgid "Configuration read failed"
 msgstr "組態讀取失敗"
 
 msgid "Unable to open the selected configuration file for reading: %1"
-msgstr "無法開啟選取的組態檔進行讀取: %1"
+msgstr "無法開啟選定的組態檔進行讀取: %1"
 
 msgid "Use regular expressions in search box"
 msgstr "在搜尋欄中使用正規表示式"
@@ -2035,13 +2169,13 @@ msgid "The wizard will now launch the configuration for the new system."
 msgstr "精靈現在將啟動新系統的組態。"
 
 msgid "Use existing configuration"
-msgstr "使用現有組態"
+msgstr "使用既有組態"
 
 msgid "Type some notes here"
 msgstr "在此輸入備註"
 
 msgid "Paste the contents of the existing configuration file into the box below."
-msgstr "將現有組態檔的內容貼到下面的輸入欄中。"
+msgstr "將既有組態檔的內容貼到下面的輸入欄中。"
 
 msgid "Load configuration from file"
 msgstr "從檔案載入組態"
@@ -2065,7 +2199,7 @@ msgid "Directory does not exist"
 msgstr "目錄不存在"
 
 msgid "A new directory for the system will be created in the selected directory above"
-msgstr "系統的新目錄將會在上述選取的目錄中建立"
+msgstr "系統的新目錄將會在上述選定的目錄中建立"
 
 msgid "System location:"
 msgstr "系統位置:"
@@ -2107,7 +2241,13 @@ msgid "Set &icon…"
 msgstr "設定圖示(&I)…"
 
 msgid "Select an icon"
-msgstr "選擇圖示"
+msgstr "選取圖示"
+
+msgid "Use a custom icon:"
+msgstr "使用自訂圖示:"
+
+msgid "Could not open the icon file."
+msgstr "無法開啟圖示檔案。"
 
 msgid "C&lone…"
 msgstr "複製(&L)…"
@@ -2134,7 +2274,7 @@ msgid "Directory in use"
 msgstr "使用中的目錄"
 
 msgid "The selected directory is already in use. Please select a different directory."
-msgstr "所選目錄已被使用。請選擇其他目錄。"
+msgstr "選定的目錄已被使用。請選取其他目錄。"
 
 msgid "Create directory failed"
 msgstr "建立目錄失敗"
@@ -2156,12 +2296,6 @@ msgstr "移除目錄失敗"
 
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "機器目錄中的某些檔案無法刪除。請手動刪除它們。"
-
-msgid "Build"
-msgstr "建置"
-
-msgid "Version"
-msgstr "版本"
 
 msgid "An update to 86Box is available: %1 %2"
 msgstr "86Box 的更新可用: %1 %2"
@@ -2202,12 +2336,6 @@ msgstr "沒有螢幕畫面擷取"
 msgid "Search"
 msgstr "搜尋"
 
-msgid "Searching for VMs…"
-msgstr "搜尋虛擬機器…"
-
-msgid "Found %1"
-msgstr "找到 %1"
-
 msgid "System"
 msgstr "系統"
 
@@ -2239,7 +2367,7 @@ msgid "Power &off"
 msgstr "關閉電源(&O)"
 
 msgid "Suspen&d"
-msgstr "暫停(&D)"
+msgstr "待機(&D)"
 
 msgid "Suspend"
 msgstr "待機"
@@ -2266,7 +2394,7 @@ msgid "Add New Hard Disk"
 msgstr "增加新硬碟"
 
 msgid "Add Existing Hard Disk"
-msgstr "增加已存在的硬碟"
+msgstr "增加既有的硬碟"
 
 msgid "HDI disk images cannot be larger than 4 GB."
 msgstr "HDI 磁碟映像不能超過 4 GB。"
@@ -2283,17 +2411,11 @@ msgstr "無法讀取檔案"
 msgid "Unable to write file"
 msgstr "無法寫入檔案"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "不支援非 512 位元組磁區大小的 HDI 或 HDX 映像。"
-
 msgid "Disk image file already exists"
 msgstr "磁碟映像檔案已存在"
 
-msgid "Please specify a valid file name."
-msgstr "請指定有效的檔案名。"
-
 msgid "Disk image created"
-msgstr "已創建磁碟映像"
+msgstr "已建立磁碟映像"
 
 msgid "Make sure the file exists and is readable."
 msgstr "請確定此檔案已存在並可讀取。"
@@ -2305,7 +2427,7 @@ msgid "Disk image too large"
 msgstr "磁碟映像太大"
 
 msgid "Remember to partition and format the newly-created drive."
-msgstr "請記得為新創建的影像建立分割區並格式化。"
+msgstr "請記得為新建立的磁碟機建立分割區並格式化。"
 
 msgid "The selected file will be overwritten. Are you sure you want to use it?"
 msgstr "選定的檔案將被覆蓋。確定繼續使用此檔案嗎？"
@@ -2341,7 +2463,7 @@ msgid "Failed to read the disk image."
 msgstr "讀取磁碟映像失敗。"
 
 msgid "The disk image has been successfully created."
-msgstr "成功創建磁碟映像。"
+msgstr "成功建立磁碟映像。"
 
 msgid "Raw image"
 msgstr "原始映像"
@@ -2352,6 +2474,9 @@ msgstr "HDI 映像"
 msgid "HDX image"
 msgstr "HDX 映像"
 
+msgid "Dynamic VHD images"
+msgstr "動態 VHD 映像"
+
 msgid "Fixed-size VHD"
 msgstr "固定大小 VHD"
 
@@ -2359,7 +2484,16 @@ msgid "Dynamic-size VHD"
 msgstr "動態大小 VHD"
 
 msgid "Differencing VHD"
-msgstr "差異影像 VHD"
+msgstr "差異映像 VHD"
+
+msgid "QCOW2 image"
+msgstr "QCOW2 映像"
+
+msgid "QCOW2 images"
+msgstr "QCOW2 映像"
+
+msgid "Differencing QCOW2 image"
+msgstr "差異映像 QCOW2"
 
 msgid "(N/A)"
 msgstr "(不適用)"
@@ -2380,7 +2514,21 @@ msgid "Dynamic-size VHD (.vhd)"
 msgstr "動態大小 VHD (.vhd)"
 
 msgid "Differencing VHD (.vhd)"
-msgstr "差異影像 VHD (.vhd)"
+msgstr "差異映像 VHD (.vhd)"
+
+msgid "QCOW2 image (.qcow2)"
+msgstr "QCOW2 映像 (.qcow2)"
+
+msgid "Differencing QCOW2 image (.qcow2)"
+msgstr "差異映像 QCOW2 (.qcow2)"
+
+msgid "Safe writes (QCOW2): order every write on the host disk; slower"
+msgstr "安全寫入 (QCOW2): 依序寫入主機磁碟；速度較慢"
+
+msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
+msgstr ""
+"若主機當機或斷電時保持映像檔內容一致性，客體快取更新需其待資料寫入主機磁碟後"
+"。"
 
 msgid "Large blocks (2 MB)"
 msgstr "大區塊 (2 MB)"
@@ -2395,7 +2543,13 @@ msgid "Select the parent VHD"
 msgstr "選取父 VHD 檔案"
 
 msgid "Parent and child disk timestamps do not match. This could mean that the parent image was modified after the differencing image was created.\n\nIt can also happen if the image files were moved or copied, or by a bug in the program that created this disk.\n\nDo you want to fix the timestamps?"
-msgstr "父碟與子碟的時間戳不匹配。父映像可能在創建差異映像後被修改。\n\n如果映像檔案被移動或複製，或創建此磁碟的程式中存在錯誤，也可能發生這種情況。\n\n是否需要修復時間戳？"
+msgstr ""
+"父碟與子碟的時間戳不匹配。父映像可能在建立差異映像後被修改。\n"
+"\n"
+"如果映像檔案被移動或複製，或建立此磁碟的程式中存在錯誤，也可能發生這種情況"
+"。\n"
+"\n"
+"是否需要修復時間戳？"
 
 msgid "Parent and child disk timestamps do not match"
 msgstr "父碟與子碟的時間戳不匹配"
@@ -2505,7 +2659,7 @@ msgid "Mouse sensitivity:"
 msgstr "滑鼠靈敏度:"
 
 msgid "Select media images from program working directory"
-msgstr "從程式工作目錄中選擇媒體映像"
+msgstr "從程式工作目錄中選取媒體映像"
 
 msgid "PIT mode:"
 msgstr "PIT 模式:"
@@ -2540,8 +2694,23 @@ msgstr "數位板工具(&T)"
 msgid "Joystick configuration"
 msgstr "搖桿組態"
 
+msgid "GamePad model"
+msgstr "遊戲手把型號"
+
+msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
+msgstr "插槽 3 和 4 串接於插槽 1 和 2 之後。GamePad-I 之後不能串接其他控制器。"
+
+msgid "GamePad configuration"
+msgstr "遊戲手把組態"
+
+msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
+msgstr "插槽 %1 中的 GamePad-I 之後不能串接其他控制器。插槽 %2 中的控制器將不可用。"
+
 msgid "Device"
 msgstr "裝置"
+
+msgid "Triggers (combined)"
+msgstr ""
 
 msgid "%1 (X axis)"
 msgstr "%1 (X 軸)"
@@ -2549,44 +2718,26 @@ msgstr "%1 (X 軸)"
 msgid "%1 (Y axis)"
 msgstr "%1 (Y 軸)"
 
-msgid "PCI devices"
-msgstr "PCI 裝置"
+msgid "No devices."
+msgstr "無裝置。"
 
-msgid "&PCI devices…"
-msgstr "PCI 裝置(&P)…"
+msgid "Expansion bus devices"
+msgstr "擴充匯流排裝置"
 
-msgid "No PCI devices."
-msgstr "沒有 PCI 裝置。"
+msgid "&Expansion bus devices…"
+msgstr "擴充匯流排裝置(&E)…"
 
-msgid "List of PCI devices:"
-msgstr "PCI 裝置清單:"
+msgid "Download file"
+msgstr "下載檔案"
 
-msgid "MCA devices"
-msgstr "MCA 裝置"
-
-msgid "&MCA devices…"
-msgstr "MCA 裝置(&M)…"
-
-msgid "No MCA devices."
-msgstr "沒有 MCA 裝置。"
-
-msgid "List of MCA devices:"
-msgstr "MCA 裝置清單:"
-
-msgid "EISA devices"
-msgstr "EISA 裝置"
-
-msgid "&EISA devices…"
-msgstr "EISA 裝置(&E)…"
-
-msgid "No EISA devices."
-msgstr "沒有 EISA 裝置。"
-
-msgid "List of EISA devices:"
-msgstr "EISA 裝置清單:"
+msgid "Main window monitor"
+msgstr "主監視器"
 
 msgid "Show non-&primary monitors"
 msgstr "顯示非主要監視器(&P)"
+
+msgid "Non-primary monitors"
+msgstr "非主監視器"
 
 msgid "Open screenshots &folder…"
 msgstr "開啟螢幕畫面擷取資料夾(&F)…"
@@ -2614,6 +2765,12 @@ msgstr "建立…"
 
 msgid "Host CD/DVD Drive (%1)"
 msgstr "主機 CD/DVD 光碟機 (%1)"
+
+msgid "The drive is in use by another application. Close it and select the drive again."
+msgstr "此光碟機被其他應用程式使用中。請關閉後再次選取。"
+
+msgid "The drive cannot be opened. See the log for more information."
+msgstr "無法開啟此光碟機。參閱記錄以取得更多資訊。"
 
 msgid "Unknown Bus"
 msgstr "不明匯流排"
@@ -2671,7 +2828,7 @@ msgstr "退回到軟體渲染。"
 
 msgid "<html><head/><body><p>When selecting media images (CD-ROM, floppy, etc.) the open dialog will start in the same directory as the 86Box configuration file. This setting will likely only make a difference on macOS.</p></body></html>"
 msgstr ""
-"<html><head/><body><p>當選擇媒體映像 (光碟、軟碟等) 時，開啟對話框會在與 "
+"<html><head/><body><p>當選取媒體映像 (光碟、軟碟等) 時，開啟對話框會在與 "
 "86Box 組態檔相同的目錄中開始。此設定可能只會在 macOS "
 "上有所影響。</p></body></html>"
 
@@ -2682,7 +2839,7 @@ msgid "In order to ensure proper networking functionality, 86Box needs to know i
 msgstr ""
 "為了確保正常的網路功能，86Box 需要知道這部機器是否被移動或複製。\n"
 "\n"
-"如果您不確定，請選擇「我已複製這部機器」。"
+"如果您不確定，請選取「我已複製這部機器」。"
 
 msgid "I Moved It"
 msgstr "我已移動這部機器"
@@ -2690,8 +2847,8 @@ msgstr "我已移動這部機器"
 msgid "I Copied It"
 msgstr "我已複製這部機器"
 
-msgid "86Box Monitor #%1"
-msgstr "86Box 監視器 #%1"
+msgid "Monitor #%1"
+msgstr "監視器 #%1"
 
 msgid "MiB"
 msgstr "MiB"
@@ -2821,6 +2978,9 @@ msgstr "USB 喇叭"
 
 msgid "MIDI Input Device"
 msgstr "MIDI 輸入裝置"
+
+msgid "Emulate MIDI cable delay"
+msgstr "模擬 MIDI 連接線延遲"
 
 msgid "BIOS file"
 msgstr "BIOS 檔案"
@@ -2966,6 +3126,9 @@ msgstr "MIDI 時脈輸出"
 msgid "Output Gain"
 msgstr "輸出增益"
 
+msgid "ROM folder"
+msgstr "ROM 資料夾"
+
 msgid "Chorus"
 msgstr "合唱"
 
@@ -3031,9 +3194,6 @@ msgstr "修訂版號"
 
 msgid "Controller"
 msgstr "控制器"
-
-msgid "Show Crosshair"
-msgstr "顯示十字線"
 
 msgid "DMA"
 msgstr "DMA"
@@ -3137,14 +3297,11 @@ msgstr "Adlib 位址"
 msgid "Use EEPROM setting"
 msgstr "使用 EEPROM 中的設定"
 
-msgid "WSS IRQ"
-msgstr "WSS IRQ"
-
-msgid "WSS DMA"
-msgstr "WSS DMA"
-
 msgid "RTC IRQ"
 msgstr "實時時鐘 IRQ"
+
+msgid "GLaTICK BIOS extension"
+msgstr ""
 
 msgid "RTC Port Address"
 msgstr "實時時鐘埠位址"
@@ -3160,9 +3317,6 @@ msgstr "啟用 OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "接收 MIDI 輸入 (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "SB 低 DMA"
 
 msgid "6CH variant (6-channel)"
 msgstr "6CH 變體 (6 通道)"
@@ -3191,8 +3345,11 @@ msgstr "EMU8000 位址"
 msgid "Codec"
 msgstr "編解碼器"
 
-msgid "GUS type"
-msgstr "GUS 類型"
+msgid "Enable legacy audio at power-on"
+msgstr "開啟電源時啟用舊式音效"
+
+msgid "Connect SB-Link cable with supported boards"
+msgstr "將 SB-Link 連接線連接至受支援的介面卡"
 
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "啟用 0x04 \"結束 86Box\" 命令"
@@ -3223,12 +3380,6 @@ msgstr "字元集"
 
 msgid "XGA type"
 msgstr "XGA 類型"
-
-msgid "Instance"
-msgstr "實例"
-
-msgid "MMIO Address"
-msgstr "MMIO 位址"
 
 msgid "RAMDAC type"
 msgstr "RAMDAC 類型"
@@ -3308,8 +3459,116 @@ msgstr "EMS 1 記憶體大小"
 msgid "EMS 2 Memory Size"
 msgstr "EMS 2 記憶體大小"
 
-msgid "Enable EMS"
-msgstr "啟用 EMS"
+msgid "Range 1 start address (KB)"
+msgstr "範圍 1 起始位址 (KB)"
+
+msgid "Range 1 size (KB, 0 = none)"
+msgstr "範圍 1 大小 (KB，0 = 不使用)"
+
+msgid "Range 2 start address (KB)"
+msgstr "範圍 2 起始位址 (KB)"
+
+msgid "Range 2 size (KB, 0 = none)"
+msgstr "範圍 2 大小 (KB，0 = 不使用)"
+
+msgid "EMS Fast Mode (16-bit EMS)"
+msgstr "EMS 快速模式 (16 位元 EMS)"
+
+msgid "Off (8-bit)"
+msgstr "關閉 (8 位元)"
+
+msgid "On (16-bit)"
+msgstr "開啟 (16 位元)"
+
+msgid "Dual Page Mode"
+msgstr "雙頁模式"
+
+msgid "Conventional Memory Starting Address"
+msgstr "傳統記憶體起始位址"
+
+msgid "Memory used for Base 640K"
+msgstr "用於基本 640K 記憶體"
+
+msgid "Up to 256K"
+msgstr "至多 256K"
+
+msgid "Up to 512K"
+msgstr "至多 512K"
+
+msgid "Up to 768K"
+msgstr "至多 768K"
+
+msgid "Conventional Memory"
+msgstr "傳統記憶體"
+
+msgid "260H (default)"
+msgstr "260H (預設)"
+
+msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr "充填基本記憶體起始自 (KB，0 = 不充填)"
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
+msgstr ""
+
+msgid "Extended memory start (KB)"
+msgstr "延伸記憶體起始自 (KB)"
+
+msgid "Extended memory size (KB)"
+msgstr "延伸記憶體大小 (KB)"
+
+msgid "EMS transfer width"
+msgstr "EMS 傳輸寛度"
+
+msgid "Board control address"
+msgstr "板卡控制位址"
+
+msgid "I/O address (switches)"
+msgstr "I/O 位址 (指撥開關)"
+
+msgid "I/O address (new EEPROM)"
+msgstr "I/O 位址 (新 EEPROM)"
+
+msgid "268H (factory)"
+msgstr "268H (出廠預設)"
+
+msgid "Bus (PC selection plug)"
+msgstr "匯流排 (PC 選擇插頭)"
+
+msgid "8-bit (plug fitted)"
+msgstr "8 位元 (插頭插上)"
+
+msgid "16-bit (no plug)"
+msgstr "16 位元 (插頭未插)"
+
+msgid "Conventional fill (new EEPROM)"
+msgstr "傳統記憶體充填 (新 EEPROM)"
+
+msgid "Extended memory start KB (new EEPROM, 0 = none)"
+msgstr "延伸記憶體起始自 (KB，新 EEPROM，0 = 不使用)"
+
+msgid "Extended memory size KB (new EEPROM)"
+msgstr "延伸記憶體大小 (KB，新 EEPROM)"
+
+msgid "ASIC revision"
+msgstr "ASIC 修訂版本"
+
+msgid "Rev 1 (512K extended granularity)"
+msgstr "修訂版 1 (512K 延伸配置單位)"
+
+msgid "Rev 2 (128K extended granularity)"
+msgstr "修訂版 2 (128K 延伸配置單位)"
+
+msgid "6MB Piggyback Option"
+msgstr "6MB 子板選配"
+
+msgid "Board number (jumper E9-E12)"
+msgstr "板卡號 (跳線 E9-E12)"
 
 msgid "Address for > 2 MB"
 msgstr "> 2 MB 的位址"
@@ -3357,7 +3616,7 @@ msgid "Danish"
 msgstr "丹麥語"
 
 msgid "Always at selected speed"
-msgstr "固定以所選速度運作"
+msgstr "固定以選定速度運作"
 
 msgid "BIOS setting + Hotkeys (off during POST)"
 msgstr "BIOS 設定 + 熱鍵 (POST 期間關閉)"
@@ -3633,7 +3892,7 @@ msgid "Generic PCL Printer"
 msgstr "通用 PCL 印表機"
 
 msgid "Parallel Line Internet Protocol"
-msgstr "Parallel Line Internet Protocol"
+msgstr "並列線路網際網路協定"
 
 msgid "Protection Dongle for Savage Quest"
 msgstr "用於 Savage Quest 的防拷保護鎖"
@@ -3654,7 +3913,7 @@ msgid "Output file"
 msgstr "輸出檔案"
 
 msgid "Append to file if it exists"
-msgstr "附加到已存在檔案"
+msgstr "若檔案已存在，附加到其末端"
 
 msgid "Input file"
 msgstr "輸入檔案"
@@ -3669,7 +3928,7 @@ msgid "Loopback Type"
 msgstr "回送型式"
 
 msgid "Parallel cable"
-msgstr "並列纜線"
+msgstr "並列埠連接線"
 
 msgid "Unidirectional (8-bit) / LapLink (4-bit)"
 msgstr "單向 (8位元) / LapLink (4位元)"
@@ -3830,7 +4089,7 @@ msgid "Failed to initialize Vulkan renderer."
 msgstr "初始化 Vulkan 渲染器失敗。"
 
 msgid "Failed to create Vulkan 1.3 instance."
-msgstr "Vulkan 1.3 執行體創建失敗。"
+msgstr "Vulkan 1.3 執行體建立失敗。"
 
 msgid "No usable Vulkan physical devices found."
 msgstr "未發現可用的 Vulkan 實體裝置。"
@@ -4104,6 +4363,9 @@ msgstr "CGA 複合視訊的設定"
 msgid "Monitor EDID"
 msgstr "監視器的 EDID"
 
+msgid "VGA Interrupt"
+msgstr "VGA 中斷"
+
 msgid "Export…"
 msgstr "匯出…"
 
@@ -4138,7 +4400,7 @@ msgid "Windows Native"
 msgstr "Windows 原生"
 
 msgid "Windows Classic"
-msgstr "Windows 經典"
+msgstr "Windows 典型"
 
 msgid "Force interpretation"
 msgstr "強制解譯執行"
@@ -4214,7 +4476,7 @@ msgid "%s: Could not connect to %s: %s"
 msgstr "%s: 無法連接到 %s: %s"
 
 msgid "%s: Could not create %s: %s"
-msgstr "%s: 無法創建 %s: %s"
+msgstr "%s: 無法建立 %s: %s"
 
 msgid "%s: Attached to %s"
 msgstr "%s: 附加到 %s"
@@ -4223,13 +4485,13 @@ msgid "%s: Virtual console already in use by %s"
 msgstr "%s: 虛擬控制台已被 %s 使用中"
 
 msgid "%s: Could not create terminal: %s"
-msgstr "%s: 無法創建終端機: %s"
+msgstr "%s: 無法建立終端機: %s"
 
 msgid "Auto-detect"
 msgstr "自動偵測"
 
 msgid "Channel"
-msgstr "聲道"
+msgstr "通道"
 
 msgid "Both Channels"
 msgstr "雙聲道"
@@ -4243,10 +4505,7 @@ msgstr "右聲道"
 msgid "Allow Flash BIOS Updates"
 msgstr "允許更新 BIOS 快閃記憶體"
 
-msgid "Slot #"
-msgstr "插槽 #"
-
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "並列埠"
 
 msgid "Paper Size"
@@ -4261,6 +4520,15 @@ msgstr "Legal (橫向)"
 msgid "B4 (sideways)"
 msgstr "B4 (橫向)"
 
+msgid "A4 (sideways)"
+msgstr "A4 (橫印)"
+
+msgid "Continuous, 10 x 11 inches"
+msgstr "連續報表紙，10 × 11 英吋"
+
+msgid "Continuous, 15 x 11 inches"
+msgstr "連續報表紙，15 × 11英吋"
+
 msgid "Quality"
 msgstr "品質"
 
@@ -4270,8 +4538,26 @@ msgstr "草稿"
 msgid "(Near) Letter"
 msgstr "近信件品質 (NLQ)"
 
+msgid "Draft font"
+msgstr ""
+
+msgid "Dot Matrix"
+msgstr ""
+
+msgid "Dot Matrix Mono"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "自動送行"
+
+msgid "Mincho font"
+msgstr "明朝體"
+
+msgid "Gothic font"
+msgstr "黑體"
+
+msgid "ESC/P (Japanese)"
+msgstr "ESC/P (日文)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Tandy PSSJ 相容品"
@@ -4348,9 +4634,6 @@ msgstr "932 (日文)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (正體中文)"
 
-msgid "Sample rate:"
-msgstr "取樣率:"
-
 msgid "Enable audio input (mic/line-in)"
 msgstr "啟用音訊輸入 (麥克風/線輸入)"
 
@@ -4359,9 +4642,6 @@ msgstr "音訊輸入裝置:"
 
 msgid "Audio input sample rate:"
 msgstr "音訊輸入取樣率:"
-
-msgid "Rate the emulator mixes to the host output device."
-msgstr "模擬器混音至主機輸出裝置之取樣率。"
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr ""
@@ -4419,7 +4699,7 @@ msgid "VFIO: Administrator rights are required to give 86Box access to the passe
 msgstr "VFIO: 要求管理員權限以使 86Box 能取存透通裝置。繼續？"
 
 msgid "These devices were not selected, but share an IOMMU group with a selected device, so they will be bound as well:"
-msgstr "這些裝置未被選用，但與被選用裝置共用 IOMMU 群組，所以亦將被繫結:"
+msgstr "這些裝置未被選定，但與被選定裝置共用 IOMMU 群組，所以亦將被繫結:"
 
 msgid "VFIO %s: IOMMU group %d also contains %s, which the host needs. The group will not be bound to vfio-pci."
 msgstr "VFIO %s: IOMMU 群組 %d 中也包含 %s，此為主機所需。該群組將不被繫結至 vfio-"
@@ -4521,7 +4801,7 @@ msgid "Filled %1 of %2 bytes with %3 (%4 were not writable RAM or video memory).
 msgstr "以 %3 填入 %2 位元組的 %1 (%4 為不可寫入之主記憶體或顯示記憶體)。"
 
 msgid " Selected: %1 bytes (%2 were skipped)."
-msgstr " 已選取: %1 位元組 (%2 被略過)。"
+msgstr " 已選定: %1 位元組 (%2 被略過)。"
 
 msgid "Edit byte"
 msgstr "編輯位元組"
@@ -4685,7 +4965,7 @@ msgid "Viewer message"
 msgstr "檢視器訊息"
 
 msgid "Selected range"
-msgstr "選取範圍"
+msgstr "選定範圍"
 
 msgid "Debugger commands"
 msgstr "除錯器命令"
@@ -4697,7 +4977,7 @@ msgid "Debugger command"
 msgstr "除錯器命令"
 
 msgid "help — commands; Up/Down — history; . — selected address"
-msgstr "help — 命令列表；Up/Down — 歷史記錄；. — 選取位址"
+msgstr "help — 命令列表；Up/Down — 歷史記錄；. — 選定位址"
 
 msgid "Commands share the memory viewer's address space and selection. Type help for commands."
 msgstr "除錯器命令與記憶體檢視器共用位址空間及選取。輸入 help 以顯示命令列表。"
@@ -4782,7 +5062,7 @@ msgstr ""
 "run | pause | step [count]\n"
 "space physical|linear | goto address | db [address [length]] (最大 1000 (16 "
 "進制) 位元組)\n"
-"write address byte [byte ...] | dump (opens selection export)\n"
+"write address byte [byte ...] | dump (打開選取匯出)\n"
 "dbio [address [length]] | writeio address byte [byte ...] "
 "(裝置副作用；要求暫停)\n"
 "u address (線性反組譯) | follow on|off\n"
@@ -4838,9 +5118,6 @@ msgstr "傾印記憶體"
 msgid "Start (hex, register or seg:off):"
 msgstr "起始 (16 進制，暫存器或區段:偏移):"
 
-msgid "Length (hex bytes):"
-msgstr "長度 (16 進制位元組):"
-
 msgid "Address space:"
 msgstr "位址空間:"
 
@@ -4856,9 +5133,6 @@ msgstr "僅主記憶體及其他直接映射記憶體被讀取。未映射及不
 
 msgid "Binary files"
 msgstr "二進位檔"
-
-msgid "The length must be a hex number above 0."
-msgstr "長度必須為非 0 之 16 進制數。"
 
 msgid "The fill byte must be a hex number from 00 to FF."
 msgstr "充填位元組必須為從 00 到 FF 的 16 進制數值。"
@@ -4923,6 +5197,12 @@ msgstr "增強型數據機 (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "電話音調區域"
 
+msgid "Automatic (system language)"
+msgstr "自動 (系統語言)"
+
+msgid "Automatic (emulator language)"
+msgstr "自動 (模擬器語言)"
+
 msgid "North America"
 msgstr "北美洲"
 
@@ -4932,11 +5212,53 @@ msgstr "英國"
 msgid "Continental Europe"
 msgstr "歐陸"
 
+msgid "Italy"
+msgstr "義大利"
+
+msgid "Greece / former Yugoslavia"
+msgstr "希臘 / 前南斯拉夫"
+
+msgid "Czech Republic / Slovakia"
+msgstr "捷克共和國 / 斯洛伐克"
+
+msgid "Nordic / Latin America"
+msgstr "北歐 / 拉丁美洲"
+
+msgid "France / francophone Africa"
+msgstr "法國 / 非洲法語區"
+
+msgid "Russia / CIS"
+msgstr "俄羅斯 / 獨立國協"
+
+msgid "China"
+msgstr "中國"
+
+msgid "Hong Kong"
+msgstr "香港"
+
+msgid "Korea"
+msgstr "韓國"
+
+msgid "Australia / Southeast Asia"
+msgstr "澳大利亞 / 東南亞"
+
+msgid "New Zealand / Pacific"
+msgstr "紐西蘭 / 太平洋地區"
+
+msgid "Southern Africa / India"
+msgstr "南方非洲 / 印度"
+
 msgid "Japan"
 msgstr "日本"
 
 msgid "Handshake Modem Standard"
 msgstr "數據機交握標準"
+
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
 
 msgid "Automatic (from DTE speed)"
 msgstr "自動 (由 DTE 速率)"
@@ -5002,7 +5324,7 @@ msgid "Off (only with +VDR=1)"
 msgstr "關閉 (僅與 +VDR=1)"
 
 msgid "Caller ID between emulator instances (enable on both)"
-msgstr "模擬器實例間呼叫者識別 (雙方皆啟用)"
+msgstr "模擬器執行體間呼叫者識別 (雙方皆啟用)"
 
 msgid "Caller ID sent when dialing (number,name)"
 msgstr "撥號時傳送呼叫者識別 (門號,名稱)"
@@ -5031,8 +5353,11 @@ msgstr "TCP 傳送逾時"
 msgid "Card:"
 msgstr "介面卡:"
 
-msgid "Hub:"
-msgstr "集線器:"
+msgid "Hub 1:"
+msgstr "集線器 1:"
+
+msgid "Hub 2:"
+msgstr "集線器 2:"
 
 msgid "Mass storage:"
 msgstr "大容量儲存裝置:"
@@ -5058,11 +5383,14 @@ msgstr "四埠 USB 1.1 集線器"
 msgid "USB Mass Storage"
 msgstr "USB 大容量儲存裝置"
 
+msgid "USB Hub"
+msgstr "USB 集線器"
+
 msgid "Mount folder as a temporary floppy"
 msgstr "將資料夾載掛成臨時軟碟機"
 
 msgid "The selected drive does not support folder mounting."
-msgstr "選取的磁碟機不支援資料夾載掛。"
+msgstr "選定的磁碟機不支援資料夾載掛。"
 
 msgid "The contents exceed the capacity of the configured floppy drive."
 msgstr "內容超出軟碟機組態的容量。"
@@ -5090,6 +5418,12 @@ msgstr "資料夾或壓縮檔無法被讀取。"
 
 msgid "Archives"
 msgstr "壓縮檔"
+
+msgid "Playlists"
+msgstr "播放清單"
+
+msgid "The playlist could not be read, or it lists no images."
+msgstr "無法讀取播放清單，或清單為空。"
 
 msgid "New USB flash drive"
 msgstr "新 USB 快閃碟"
@@ -5125,7 +5459,7 @@ msgid "Format:"
 msgstr "格式:"
 
 msgid "Could not create %1."
-msgstr "無法創建 %1。"
+msgstr "無法建立 %1。"
 
 msgid "%1 already exists. Replace it?"
 msgstr "%1 已存在。要取代嗎？"
@@ -5184,7 +5518,7 @@ msgstr ""
 "可程式化計時器 (PIT) 模擬運作方式:\n"
 "部分軟體讀取其計數器以求得精準計時。\n"
 "\n"
-"自動: 為選取的機器取用推薦模式。\n"
+"自動: 為選定的機器取用推薦模式。\n"
 "精準: 計數器每時脈加一，如同真實晶片但較慢。\n"
 "快速: 只在需要時新計數器，可能造成時序敏感的軟體運作異常。"
 
@@ -5240,9 +5574,6 @@ msgstr "留空將由系統環境變數 PATH 指定路徑中找尋 FFmpeg。"
 msgid "Executables"
 msgstr "可執行檔"
 
-msgid "Audio backend:"
-msgstr "音訊後端:"
-
 msgid "Host bridge"
 msgstr "主機橋接"
 
@@ -5260,6 +5591,12 @@ msgstr "電源管理"
 
 msgid "USB controller"
 msgstr "USB 控制器"
+
+msgid "HID version"
+msgstr "HID 版本"
+
+msgid "Keyboard type"
+msgstr "鍵盤類型"
 
 msgid "AGP card"
 msgstr "AGP 卡"
@@ -5432,6 +5769,24 @@ msgstr "啟用時觸發系統待機 NMI"
 msgid "Plug and Play"
 msgstr "隨插即用"
 
+msgid "ISA Plug and Play"
+msgstr "ISA 隨插即用"
+
+msgid "Default/legacy address"
+msgstr "預設/傳統位址"
+
+msgid "Default/legacy IRQ"
+msgstr "預設/傳統 IRQ"
+
+msgid "IRQ (jumper)"
+msgstr "IRQ (跳線)"
+
+msgid "Address (jumper)"
+msgstr "位址 (跳線)"
+
+msgid "DMA (jumper)"
+msgstr "DMA (跳線)"
+
 msgid "Chipset register address (JP3)"
 msgstr "晶片組暫存器位址 (JP3)"
 
@@ -5458,6 +5813,36 @@ msgstr "第二控制器 DMA"
 
 msgid "Floppy controller enabled (jumper)"
 msgstr "啟用軟碟控制器 (跳線帽)"
+
+msgid "DMA 2 (Fixed IRQ 6)"
+msgstr "DMA 2 (固定 IRQ 6)"
+
+msgid "1.2MB Spindle Speed"
+msgstr "1.2MB 軟碟機軸轉速"
+
+msgid "Single Speed"
+msgstr "單倍速"
+
+msgid "Dual Speed"
+msgstr "雙倍速"
+
+msgid "Drive Position 0 Type"
+msgstr "位置 0 軟碟機類型"
+
+msgid "No Drive / Other (720KB, 8 inch)"
+msgstr "無軟碟機 / 其他 (720KB，8 英吋)"
+
+msgid "360KB or 1.2MB"
+msgstr "360KB 或 1.2MB"
+
+msgid "Drive Position 1 Type"
+msgstr "位置 1 軟碟機類型"
+
+msgid "Drive Position 2 Type"
+msgstr "位置 2 軟碟機類型"
+
+msgid "Drive Position 3 Type"
+msgstr "位置 3 軟碟機類型"
 
 msgid "Zero wait state"
 msgstr "零等待狀態"
@@ -5520,13 +5905,13 @@ msgid "PPP payload compression"
 msgstr "PPP 負載壓縮"
 
 msgid "Prefer Stac LZS Extended to MPPC"
-msgstr "Stac LZS 擴展優先於 MPPC"
+msgstr "Stac LZS 延伸優先於 MPPC"
 
 msgid "Prefer MPPC to Stac LZS Extended"
-msgstr "MPPC 優先於 Stac LZS 擴展"
+msgstr "MPPC 優先於 Stac LZS 延伸"
 
 msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
-msgstr "Predictor Type 1 優先於 Stac LZS 擴展 / MPPC"
+msgstr "Predictor Type 1 優先於 Stac LZS 延伸 / MPPC"
 
 msgid "CCP negotiation mode"
 msgstr "CCP 協商模式"
@@ -5679,7 +6064,7 @@ msgid "Accept (also enables Self-Describing-Pad)"
 msgstr "接受 (並且啟用自我描述填充)"
 
 msgid "Raw SPP with handshaking"
-msgstr "原生 SPP 帶交握"
+msgstr "原始 SPP 帶交握"
 
 msgid "Command set (DS1-1,2)"
 msgstr "命令集 (DS-1,2)"
@@ -5703,13 +6088,13 @@ msgid "Suppressed"
 msgstr "抑制模式"
 
 msgid "Switch stream"
-msgstr "切換串流模式"
+msgstr "開關串流模式"
 
 msgid "Stream"
 msgstr "串流模式"
 
 msgid "Remote request"
-msgstr "遠端要求"
+msgstr "遠端要求模式"
 
 msgid "Origin type (DS1-6)"
 msgstr "連線發起類型 (DS1-6)"
@@ -5832,7 +6217,7 @@ msgid "IBM 5144 monochrome CRT"
 msgstr "IBM 5144 單色 CRT"
 
 msgid "IBM 5145 color CRT"
-msgstr "IBM 5144 彩色 CRT"
+msgstr "IBM 5145 彩色 CRT"
 
 msgid "TV connector 8285989 (composite)"
 msgstr "8285989 電視連接器 (複合視訊)"
@@ -5873,6 +6258,9 @@ msgstr "B (24 點陣字)"
 msgid "EISA slot"
 msgstr "EISA 插槽"
 
+msgid "EISA configuration ID type"
+msgstr "EISA 組態 ID 類型"
+
 msgid "Slot 1"
 msgstr "插槽 1"
 
@@ -5887,6 +6275,24 @@ msgstr "插槽 4"
 
 msgid "Boot ROM"
 msgstr "開機 ROM"
+
+msgid "Memory Address"
+msgstr "記憶體位址"
+
+msgid "Remote boot (SW6)"
+msgstr "遠端開機 (SW6)"
+
+msgid "Remote boot timeout (SW7)"
+msgstr "遠端開機逾時 (SW7)"
+
+msgid "30 seconds"
+msgstr "30 秒"
+
+msgid "150 seconds"
+msgstr "150 秒"
+
+msgid "Boot ROM image"
+msgstr "開機 ROM 映像"
 
 msgid "Duplex (EEPROM)"
 msgstr "雙工模式 (EEPROM)"
@@ -5981,6 +6387,9 @@ msgstr "關閉 (CPU 渲染器)"
 msgid "Video capture"
 msgstr "視訊擷取"
 
+msgid "Video capture:"
+msgstr "視訊擷取:"
+
 msgid "Direct V-Port input"
 msgstr "直接 V-Port 輸入"
 
@@ -5994,7 +6403,7 @@ msgid "Onboard LCD bus"
 msgstr "內建 LCD 匯流排"
 
 msgid "Wiring"
-msgstr "布線"
+msgstr "佈線"
 
 msgid "4-bit"
 msgstr "4 位元"
@@ -6122,9 +6531,6 @@ msgstr "彩色圖形選項"
 msgid "Video input decoder"
 msgstr "視訊輸入解碼器"
 
-msgid "Model experimental RISC cache timing"
-msgstr "模擬實驗性的 RISC 快取時序"
-
 msgid "Model shared VRAM timing"
 msgstr "模擬共用 VRAM 時序"
 
@@ -6182,8 +6588,8 @@ msgstr "PC-1 (31250 bps, NEC PC-9800)"
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr "PC-2 (38400 bps, IBM PC/AT)"
 
-msgid "PC-9861K serial board"
-msgstr "PC-9861K 序列板"
+msgid "NEC PC-9861K RS-232C Expansion Board"
+msgstr "NEC PC-9861K RS-232C 擴充板"
 
 msgid "Channel 2 (COM2) interrupt"
 msgstr "通道 2 (COM2) 中斷"
@@ -6200,11 +6606,315 @@ msgstr "通道 3 (COM3) 位元率 (bps)"
 msgid "PC-98 Window Accelerator Board"
 msgstr "PC-98 視窗加速板"
 
-msgid "NEC Window Accelerator Board B (PC-9801-85)"
-msgstr "NEC 視窗加速板 B (PC-9801-85)"
+msgid "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
+msgstr "[C-BUS] NEC 視窗加速板 B (PC-9801-85, S3 86c928)"
 
-msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
-msgstr "NEC 視窗加速板 B3 (PC-9801-96)"
+msgid "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
+msgstr "[C-BUS] NEC 視窗加速板 B3 (PC-9801-96, Cirrus Logic GD5428)"
+
+msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
+msgstr "[MATE Local] NEC 視窗加速板 A2 (PC-9821A-E11, Matrox MGA-II)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
+msgstr "B3 顯示記憶體視窗位址 (SW1-1、SW1-2)"
+
+msgid "TFTP folder:"
+msgstr "TFTP 資料夾:"
+
+msgid "Boot file:"
+msgstr "開機檔案:"
+
+msgid "Select TFTP folder"
+msgstr "選取 TFTP 資料夾"
+
+msgid "Select boot file"
+msgstr "選取開機檔案"
+
+msgid "Display output"
+msgstr "顯示輸出"
+
+msgid "VGA passthrough"
+msgstr "VGA 透通"
+
+msgid "Separate monitor"
+msgstr "獨立顯示器"
+
+msgid "Send &underscore"
+msgstr "發送底線(&U)"
+
+msgid "Type an underscore (Shift+RO)"
+msgstr "輸入底線(Shift+ろ)"
+
+msgid "%1x"
+msgstr "%1x"
+
+msgid "&Properties"
+msgstr "屬性(&P)"
+
+msgid "Data file: %1"
+msgstr "資料檔案: %1"
+
+msgid "Parent: %1"
+msgstr "父映像: %1"
+
+msgid "Host disk"
+msgstr "主機磁碟"
+
+msgid "%1 RPM"
+msgstr "%1 RPM"
+
+msgid "File path: %1"
+msgstr "檔案路徑: %1"
+
+msgid "Model: %1"
+msgstr "型號: %1"
+
+msgid "Speed: %1"
+msgstr "轉速: %1"
+
+msgid "Image format: %1"
+msgstr "映像格式: %1"
+
+msgid "Media"
+msgstr "媒介"
+
+msgid "unlimited read"
+msgstr "不限制讀取速度"
+
+msgid "read"
+msgstr "讀取"
+
+msgid "%1x read"
+msgstr "%1x 讀取"
+
+msgid "%1x write"
+msgstr "%1x 寫入"
+
+msgid "write"
+msgstr "寫入"
+
+msgid "read/write"
+msgstr "讀寫"
+
+msgid "unlimited read/write"
+msgstr "不限制讀寫速度"
+
+msgid "%1x read/write"
+msgstr "%1x 讀寫"
+
+msgid "CD-ROM drive properties"
+msgstr "CD-ROM 光碟機屬性"
+
+msgid "Floppy drive properties"
+msgstr "軟碟機屬性"
+
+msgid "Hard disk properties"
+msgstr "硬碟機屬性"
+
+msgid "MD DATA drive properties"
+msgstr "MD DATA 磁光碟機屬性"
+
+msgid "Magneto-optical drive properties"
+msgstr "MO 磁光碟機屬性"
+
+msgid "Removable disk drive properties"
+msgstr "抽取式磁機屬性"
+
+msgid "Tape drive properties"
+msgstr "磁帶機屬性"
+
+msgid "FDC %1"
+msgstr "FDC %1"
+
+msgid "Add a new CD-ROM drive"
+msgstr "新增 CD-ROM 光碟機"
+
+msgid "Add a new MD DATA drive"
+msgstr "新增 MD DATA 磁光碟機"
+
+msgid "Add a new floppy drive"
+msgstr "新增軟碟機"
+
+msgid "Add a new magneto-optical drive"
+msgstr "新增 MO 磁光碟機"
+
+msgid "Add a new removable disk drive"
+msgstr "新增抽取式磁碟機"
+
+msgid "Add a new tape drive"
+msgstr "新增磁帶機"
+
+msgid "No drives"
+msgstr "無磁碟機"
+
+msgid "No free channels"
+msgstr "無閒置通道"
+
+msgid "Mitsumi interface (hosted)"
+msgstr "Mitsumi 介面 (介面卡)"
+
+msgid "Mitsumi interface (Tandy VIS)"
+msgstr "Mitsumi 介面 (Tandy VIS)"
+
+msgid "SONY CDU31A interface"
+msgstr "SONY CDU31A 介面"
+
+msgid "SONY/Creative interface"
+msgstr "SONY/創巨介面"
+
+msgid "TEAC CD-55A interface (8-bit)"
+msgstr "TEAC CD-55A 介面 (8 位元)"
+
+msgid "TEAC CD-55A interface (16-bit)"
+msgstr "TEAC CD-55A 介面 (16 位元)"
+
+msgid "Packet RAM"
+msgstr "封包記憶體"
+
+msgid "When \"None\" is selected, the network card will not be used."
+msgstr "當 \"無\" 被選定時，不使用此網路卡。"
+
+msgid "ECC"
+msgstr "ECC"
+
+msgid "Correctable error rate:"
+msgstr "可修正錯誤率:"
+
+msgid " per hour"
+msgstr " 次/小時"
+
+msgid "Reported by the chipset; memory contents are not changed."
+msgstr "由晶片組報告，記憶體內容未改變。"
+
+msgid "Software &keyboard"
+msgstr "軟體鍵盤(&K)"
+
+msgid "Software Keyboard"
+msgstr "軟體鍵盤"
+
+msgid "Layout:"
+msgstr "配置:"
+
+msgid "Auto (match machine)"
+msgstr "自動 (與機器匹配)"
+
+msgid "Release All"
+msgstr "釋放全部"
+
+msgid "Hold \"%1\" down"
+msgstr "按住 \"%1\""
+
+msgid "&Layout"
+msgstr "佈局(&L)"
+
+msgid "&Release all held keys"
+msgstr "釋放所有鍵的按壓狀態(&R)"
+
+msgid "PC-9801 (Classic / Katakana)"
+msgstr "PC-9801 (典型 / 片假名)"
+
+msgid "PC-9801-119 (Extended / Hiragana)"
+msgstr "PC-9801-119 (延伸 / 平假名)"
+
+msgid "Plug and Play (SW1)"
+msgstr "隨插即用 (SW1)"
+
+msgid "Machine group (SW2/SW3/SW11)"
+msgstr "機器類型選擇 (SW2/SW3/SW11)"
+
+msgid "Group 1 (built-in FM and WSS)"
+msgstr "類型 1 (內建 FM 及 WSS)"
+
+msgid "Group 3 (built-in WSS)"
+msgstr "類型 2 (內建 WSS)"
+
+msgid "Groups 2/4/5 (use all board functions)"
+msgstr "類型 2/4/5 (使用全部功能)"
+
+msgid "PnP DMA channels (SW7)"
+msgstr "PnP 模式 DMA 通道數 (SW7)"
+
+msgid "One channel"
+msgstr "單通道"
+
+msgid "Two channels"
+msgstr "雙通道"
+
+msgid "FM interrupt (SW5/SW6)"
+msgstr "FM 音源中斷 (SW5/SW6)"
+
+msgid "PCM interrupt (SW8/SW9)"
+msgstr "PCM 中斷 (SW/8/SW9)"
+
+msgid "Enable MIDI interrupt (SW10 off)"
+msgstr "啟用 MIDI 中斷 (SW10 關閉)"
+
+msgid "Joystick port at 1480h"
+msgstr "搖桿埠位址 1480h"
+
+msgid "Sound BIOS at CC000H (SW4 off)"
+msgstr "音效卡 BIOS 位址 CC000H (SW4 關閉)"
+
+msgid "PnP assigned"
+msgstr "PnP 已指派"
+
+msgid "Not applicable (PnP off)"
+msgstr "不適用 (PnP 停用)"
+
+msgid "Not applicable (machine group)"
+msgstr "不適用 (機器類型)"
+
+msgid "Sparse"
+msgstr "稀疏"
+
+msgid "Preallocated"
+msgstr "預先配置"
+
+msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
+msgstr "立即建立映像；僅在資料寫入後佔用磁碟空間。檔案系統需支援稀疏檔案。"
+
+msgid "Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."
+msgstr "保留全部磁碟空間但不寫入資料。若檔案系統不支援，映像將以數值零充填。"
+
+msgid "Write the whole image with zeros."
+msgstr "將映像全部以數值零充填。"
+
+msgid "Parent image not found"
+msgstr "找不到父映像"
+
+msgid "Select the parent image"
+msgstr "選取父映像"
+
+msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
 msgstr ""
+"找不到此 QCOW2 映像的父映像:\n"
+"%1\n"
+"\n"
+"要指定嗎？"
+
+msgid "Could not change the parent image."
+msgstr "父映像不能被變更。"
+
+msgid "QCOW2, VHD and raw images"
+msgstr "QCOW2、VHD 及原始格式映像"
+
+msgid "Unsupported parent image"
+msgstr "不被支援的父映像"
+
+msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
+msgstr "QCOW2 差異映像需要一個 QCOW2，VHD 或原生格式的父映像。"
+
+msgid "Failed to read the parent image."
+msgstr "讀取父映像失敗。"
+
+msgid "The parent image of this disk image cannot be read."
+msgstr "此映像的父映像無法被讀取。"
+
+msgid "SB IRQ"
+msgstr "SB IRQ"
+
+msgid "SCSI address"
+msgstr "SCSI 位址"
+
+msgid "SCSI IRQ"
+msgstr "SCSI IRQ"

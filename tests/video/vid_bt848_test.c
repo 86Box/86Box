@@ -57,6 +57,8 @@ const device_t voodoo_3_3500_agp_device          = { .name = "Voodoo3 3500", .in
 uint64_t       tsc = 0;
 FILE          *plat_fopen(const char *path, const char *mode) { return fopen(path, mode); }
 ini_t          config_get_ini(void) { return NULL; }
+int64_t        sound_in_line_lead_us(void) { return 0; }
+int            device_get_config_int(const char *name) { (void) name; return 0; }
 int            device_available(const device_t *d) { return d != NULL; }
 
 void mem_mapping_add(mem_mapping_t *m, uint32_t b, uint32_t s, uint8_t (*rb)(uint32_t, void *), uint16_t (*rw)(uint32_t, void *), uint32_t (*rl)(uint32_t, void *), void (*wb)(uint32_t, uint8_t, void *), void (*ww)(uint32_t, uint16_t, void *), void (*wl)(uint32_t, uint32_t, void *), uint8_t *exec, uint32_t fl, void *priv)
@@ -104,7 +106,8 @@ sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *
 
 /* ---- A host source whose audio is either constant or a ramp ---- */
 static int     g_ramp;
-static int16_t g_ramp_next;
+static uint8_t g_test_frame[720 * 480 * 2];
+static bool    g_send_frame;
 
 /* TV station programmes "station-a" and "station-b" have their own sound. */
 static void *src_open(const video_input_config_t *cfg, char *e, size_t sz)
@@ -118,18 +121,32 @@ static void *src_open(const video_input_config_t *cfg, char *e, size_t sz)
 }
 static void  src_close(void *c) { (void) c; }
 static bool  src_signal(void *c) { return c != NULL; }
-static bool  src_acquire(void *c, uint64_t t, video_input_frame_t *out, void **ref) { (void) c; (void) t; (void) out; (void) ref; return false; }
+static bool  src_acquire(void *c, uint64_t t, video_input_frame_t *out, void **ref)
+{
+    (void) c; (void) t;
+    if (!g_send_frame || !out)
+        return false;
+    *out = (video_input_frame_t) {
+        .data       = g_test_frame,
+        .width      = 720,
+        .height     = 480,
+        .stride     = 720 * 2,
+        .has_signal = true,
+    };
+    if (ref)
+        *ref = NULL;
+    return true;
+}
 static size_t
-src_audio(void *c, int16_t *buf, size_t frames)
+src_audio(void *c, int16_t *buf, size_t frames, uint64_t first)
 {
     for (size_t i = 0; i < frames; ++i) {
         if (c != (void *) 0x1) {
             buf[2u * i]      = (c == (void *) 0x11) ? 1000 : 3000;
             buf[2u * i + 1u] = (c == (void *) 0x11) ? 2000 : -3000;
         } else if (g_ramp) {
-            buf[2u * i]      = g_ramp_next;
-            buf[2u * i + 1u] = (int16_t) -g_ramp_next;
-            g_ramp_next++;
+            buf[2u * i]      = (int16_t) (first + i);
+            buf[2u * i + 1u] = -buf[2u * i];
         } else {
             buf[2u * i]      = 8000;
             buf[2u * i + 1u] = -4000;
@@ -153,22 +170,25 @@ test_shared_audio(void)
     video_input_audio_reader_t a = { 0 }, b = { 0 };
     int16_t                    ba[16 * 2], bb[16 * 2];
 
-    g_ramp      = 1;
-    g_ramp_next = 1;
-    /* at the source's rate a reader gets the source a frame late */
-    assert(video_input_audio_read(&a, ba, 16, VIDEO_INPUT_AUDIO_RATE) == 16);
-    assert(video_input_audio_read(&b, bb, 16, VIDEO_INPUT_AUDIO_RATE) == 16);
+    g_ramp = 1;
+    /* Both readers start at the same programme frame. Advance the emulated
+     * clock by 16 frames per block at 48 kHz. */
+    video_input_set_emu_time_override(true, 0);
+    assert(video_input_audio_read(&a, ba, 16, VIDEO_INPUT_AUDIO_RATE, 0) == 16);
+    assert(video_input_audio_read(&b, bb, 16, VIDEO_INPUT_AUDIO_RATE, 0) == 16);
     assert(ba[0] == 0 && ba[2] == 1 && ba[30] == 15 && ba[31] == -15);
-    /* b joined where the stream was, after a's 16 frames */
-    assert(bb[2] == 17 && bb[30] == 31);
-    assert(video_input_audio_read(&a, ba, 16, VIDEO_INPUT_AUDIO_RATE) == 16);
-    assert(ba[0] == 16 && ba[2] == 17 && ba[30] == 31); /* kept for a */
-    assert(video_input_audio_read(&b, bb, 16, VIDEO_INPUT_AUDIO_RATE) == 16);
-    assert(bb[0] == 32 && bb[30] == 47);
-    /* half the rate: every other frame */
-    assert(video_input_audio_read(&a, ba, 4, VIDEO_INPUT_AUDIO_RATE / 2) == 4);
+    assert(!memcmp(ba, bb, sizeof(ba)));
+    video_input_set_emu_time_override(true, 334);
+    assert(video_input_audio_read(&a, ba, 16, VIDEO_INPUT_AUDIO_RATE, 0) == 16);
+    assert(ba[0] == 16 && ba[2] == 17 && ba[30] == 31);
+    assert(video_input_audio_read(&b, bb, 16, VIDEO_INPUT_AUDIO_RATE, 0) == 16);
+    assert(!memcmp(ba, bb, sizeof(ba)));
+    video_input_set_emu_time_override(true, 667);
+    assert(video_input_audio_read(&a, ba, 4, VIDEO_INPUT_AUDIO_RATE / 2, 0) == 4);
     assert(ba[0] == 33 && ba[2] == 35 && ba[6] == 39);
+    video_input_set_emu_time_override(false, 0);
     g_ramp = 0;
+    video_input_apply(); /* Discard cached ramp samples. */
 }
 
 static void
@@ -202,6 +222,7 @@ static void
 test_tuner(const device_t *info, bool pal)
 {
     video_input_standard = pal ? VIDEO_INPUT_PAL : VIDEO_INPUT_NTSC;
+    video_input_rf_channel = pal ? 2 : 3;
     video_input_apply();
     video_input_set_emu_time_override(true, 1000);
     bt848_t *dev = bt_init(info);
@@ -255,13 +276,13 @@ test_tuner_standards(const device_t *info)
         { VIDEO_INPUT_NTSC_M, 61250, 45750 },    { VIDEO_INPUT_NTSC_M_JP, 91250, 58750 },
         { VIDEO_INPUT_NTSC_KR, 61250, 45750 },   { VIDEO_INPUT_PAL_M, 61250, 45750 },
         { VIDEO_INPUT_PAL_N, 61250, 45750 },     { VIDEO_INPUT_PAL_NC, 61250, 45750 },
-        { VIDEO_INPUT_PAL_B, 48250, 38900 },     { VIDEO_INPUT_PAL_G, 591250, 38900 },
+        { VIDEO_INPUT_PAL_B, 55250, 38900 },     { VIDEO_INPUT_PAL_G, 591250, 38900 },
         { VIDEO_INPUT_PAL_H, 591250, 38900 },    { VIDEO_INPUT_PAL_I, 591250, 38900 },
         { VIDEO_INPUT_PAL_D, 49750, 38900 },     { VIDEO_INPUT_PAL_60, 591250, 38900 },
-        { VIDEO_INPUT_SECAM_B, 48250, 38900 },   { VIDEO_INPUT_SECAM_G, 591250, 38900 },
+        { VIDEO_INPUT_SECAM_B, 55250, 38900 },   { VIDEO_INPUT_SECAM_G, 591250, 38900 },
         { VIDEO_INPUT_SECAM_H, 591250, 38900 },  { VIDEO_INPUT_SECAM_D, 49750, 38900 },
         { VIDEO_INPUT_SECAM_K, 591250, 38900 },  { VIDEO_INPUT_SECAM_L, 591250, 38900 },
-        { VIDEO_INPUT_SECAM_LC, 55750, 33950 }
+        { VIDEO_INPUT_SECAM_LC, 55750, 33950 },  { VIDEO_INPUT_PAL_DK, 49750, 38900 }
     };
     uint64_t now = 1000;
 
@@ -273,6 +294,7 @@ test_tuner_standards(const device_t *info)
 
     for (size_t i = 0; i < sizeof(stations) / sizeof(stations[0]); i++) {
         video_input_standard = stations[i].standard;
+        video_input_rf_channel = video_input_rf_default_channel(video_input_standard);
         video_input_apply();
 
         /* 62.5 kHz steps, to the nearest. */
@@ -320,7 +342,8 @@ test_tuner_channels(const device_t *info)
         { VIDEO_INPUT_PAL_B, 12, 224250, 38900, 0x90 },   { VIDEO_INPUT_PAL_D, 5, 93250, 38900, 0xa0 },
         { VIDEO_INPUT_SECAM_D, 12, 223250, 38900, 0x90 }, { VIDEO_INPUT_NTSC_M, 4, 67250, 45750, 0xa0 },
         { VIDEO_INPUT_NTSC_M_JP, 2, 97250, 58750, 0xa0 }, { VIDEO_INPUT_SECAM_LC, 4, 63750, 33950, 0xa0 },
-        { VIDEO_INPUT_PAL_G, 99, 591250, 38900, 0x30 }
+        { VIDEO_INPUT_PAL_G, 99, 591250, 38900, 0x30 }, { VIDEO_INPUT_PAL_DK, 12, 216250, 38900, 0x90 },
+        { VIDEO_INPUT_PAL_DK, 25, 607250, 38900, 0x30 }
     };
     uint64_t now = 1000;
 
@@ -346,7 +369,7 @@ test_tuner_channels(const device_t *info)
         /* The plan's default channel now has nothing on it. */
         if (video_input_rf_channel_for(channels[i].standard, channels[i].channel) != channels[i].channel)
             continue;
-        video_input_rf_channel = video_input_rf_plan(channels[i].standard)->def;
+        video_input_rf_channel = video_input_rf_default_channel(channels[i].standard);
         assert(bt_tuner_status(dev) == 0x40);
         assert(!(bt_video_read(dev, 0x000) & 0xc0));
     }
@@ -519,6 +542,141 @@ test_878a_capture(void)
     video_input_set_emu_time_override(false, 0);
 }
 
+static void
+capture_test_lines(bt848_t *dev, uint8_t *out_yuyv, uint32_t lines, bool odd)
+{
+    /* Write one SOL|EOL YUY2 line per active line, looping back after VRO/VRE. */
+    const uint32_t stride = 720u * 2u;
+    const uint32_t mark   = odd ? ST_VRO : ST_VRE;
+    uint32_t       p      = PROG;
+
+    put32(p, ((uint32_t) OP_SYNC << 28) | (1u << 15) | ST_FM1);
+    put32(p + 4u, 0);
+    p += 8u;
+    for (uint32_t i = 0; i < lines; i++) {
+        put32(p, (OP_WRITE << 28) | (1u << 27) | (1u << 26) | stride);
+        put32(p + 4u, DATA + (i % 4u) * stride);
+        p += 8u;
+    }
+    put32(p, ((uint32_t) OP_SYNC << 28) | mark);
+    put32(p + 4u, 0);
+    put32(p + 8u, (uint32_t) OP_JUMP << 28);
+    put32(p + 12u, PROG);
+
+    memset(out_yuyv, 0, lines * stride);
+    dev->video.dma_ctl = DMA_FIFO_ENABLE | DMA_RISC_ENABLE;
+    dev->video.start   = PROG;
+    dev->video.pc      = PROG;
+    dev->video.halted  = 0;
+    dev->video.abort_sync = 0;
+    dev->video.line_open  = 0;
+    dev->video.line_short = 0;
+    bt_q_flush(&dev->video);
+
+    dev->blanking = 0;
+    dev->field    = odd ? 0 : 1;
+    bt_field_timer(dev);
+    memcpy(out_yuyv, &g_ram[DATA], 4u * stride);
+}
+
+static void
+test_rf_static(const device_t *info)
+{
+    static uint8_t field_a[4u * 720u * 2u];
+    static uint8_t field_b[4u * 720u * 2u];
+    static uint8_t clean[4u * 720u * 2u];
+    const uint32_t stride = 720u * 2u;
+
+    /* Solid mid-grey UYVY source frame with distinct chroma on odd lines. */
+    for (uint32_t y = 0; y < 480u; y++) {
+        uint8_t *row = g_test_frame + y * stride;
+        for (uint32_t p = 0; p < 360u; p++) {
+            row[p * 4u + 0] = (uint8_t) ((y & 1u) ? 160u : 128u); /* U */
+            row[p * 4u + 1] = 120u;                               /* Y0 */
+            row[p * 4u + 2] = (uint8_t) ((y & 1u) ? 100u : 128u); /* V */
+            row[p * 4u + 3] = 120u;                               /* Y1 */
+        }
+    }
+
+    video_input_standard   = VIDEO_INPUT_NTSC;
+    video_input_rf_channel = 3;
+    video_input_apply();
+    video_input_set_emu_time_override(true, 1000);
+    g_send_frame = true;
+
+    bt848_t *dev = bt_init(info);
+    dev->pci[0][0x04] = 0x06; /* memory, bus master */
+    /* Full 720x480 YUY2, nominal NTSC H/V delays, color bars off, RF mux. */
+    bt_w(dev, 0, 0x004, 2u << 5);
+    bt_w(dev, 0, 0x00c, 0x12); /* HACTIVE[9:8]=2 (720), VACTIVE[9:8]=1 (480) */
+    bt_w(dev, 0, 0x010, 0x1a);
+    bt_w(dev, 0, 0x014, 0xe0);
+    bt_w(dev, 0, 0x018, 135);
+    bt_w(dev, 0, 0x01c, 0xd0);
+    bt_w(dev, 0, 0x020, 0x00);
+    bt_w(dev, 0, 0x024, 0x00);
+    bt_w(dev, 0, 0x08c, 0x12);
+    bt_w(dev, 0, 0x090, 0x1a);
+    bt_w(dev, 0, 0x094, 0xe0);
+    bt_w(dev, 0, 0x098, 135);
+    bt_w(dev, 0, 0x09c, 0xd0);
+    bt_w(dev, 0, 0x0a0, 0x00);
+    bt_w(dev, 0, 0x0a4, 0x00);
+    bt_w(dev, 0, 0x0d4, 0x44); /* YUY2 */
+    bt_w(dev, 0, 0x0d8, 0x10); /* gamma bypass, bars off */
+    bt_w(dev, 0, 0x0dc, 0x03); /* odd + even image capture */
+
+    /* Untuned RF: must emit varying snow (not flat black) while DSTATUS stays unlocked. */
+    bt_tuner_write(dev, 0x8e, 0xa0);
+    bt_tuner_write(dev, 1824 >> 8, 1824 & 0xff);
+    video_input_set_emu_time_override(true, 2200);
+    capture_test_lines(dev, field_a, 4u, true);
+    capture_test_lines(dev, field_b, 4u, false);
+    assert(!(bt_video_read(dev, 0x000) & 0xc0));
+    bool varied = false;
+    for (uint32_t i = 0; i < stride; i += 2u) {
+        if (field_a[i] != 16u)
+            varied = true;
+    }
+    assert(varied);
+    assert(memcmp(field_a, field_b, stride) != 0);
+    assert(dev->snow_bar_y == 8u);
+
+    /* Color bars override untuned RF snow cleanly. */
+    bt_w(dev, 0, 0x0d8, 0x50);
+    capture_test_lines(dev, field_a, 4u, true);
+    assert(field_a[0] == 235u && field_a[1] == 128u);
+    bt_w(dev, 0, 0x0d8, 0x10);
+
+    /* Disconnected Composite/S-Video stays flat black once past the switch sync bar. */
+    g_send_frame = false;
+    bt_w(dev, 0, 0x004, 3u << 5);
+    for (int i = 0; i < 18; i++)
+        capture_test_lines(dev, field_a, 4u, (i & 1) == 0);
+    capture_test_lines(dev, field_a, 4u, true);
+    for (uint32_t i = 0; i < stride; i += 2u)
+        assert(field_a[i] == 16u && field_a[i + 1u] == 128u);
+
+    /* Retune onto NTSC channel 3 with a live frame: disturbed at first, clean after 18 fields. */
+    g_send_frame = true;
+    bt_w(dev, 0, 0x004, 2u << 5);
+    bt_tuner_write(dev, 1712 >> 8, 1712 & 0xff);
+    video_input_set_emu_time_override(true, 3400);
+    capture_test_lines(dev, field_a, 4u, true);
+    assert((bt_video_read(dev, 0x000) & 0xc0) == 0xc0);
+    assert(dev->trouble_fields == 17);
+    for (int i = 0; i < 17; i++)
+        capture_test_lines(dev, field_b, 4u, (i & 1) == 0);
+    assert(dev->trouble_fields == 0);
+    capture_test_lines(dev, clean, 4u, true);
+    assert(memcmp(field_a, clean, stride) != 0);
+    assert(clean[0] == 120u && clean[1] == 160u && clean[2] == 120u && clean[3] == 100u);
+
+    g_send_frame = false;
+    bt_close(dev);
+    video_input_set_emu_time_override(false, 0);
+}
+
 int
 main(void)
 {
@@ -542,6 +700,8 @@ main(void)
         test_tuner_channels(&bt848_device);
         test_tv_stations(&bt848_device);
         test_tv_stations(&cx878a_device);
+        test_rf_static(&bt848_device);
+        test_rf_static(&cx878a_device);
         test_878a_capture();
         video_input_consumer_detach(c);
     }

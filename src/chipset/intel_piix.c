@@ -1894,6 +1894,10 @@ piix_init(const device_t *info)
          */
         if (machines[machine].init == machine_at_richmond_init)
             acpi_set_gpireg2_default(dev->acpi, 0xee);
+        /* Dell OptiPlex E1: Bit 4 must be cleared to disable FVS
+           mode when the onboard ATi Rage IIc graphics is used. */
+        else if (machines[machine].init == machine_at_optiplexe1_init)
+            acpi_set_gpireg2_default(dev->acpi, 0xcd);
         else
             acpi_set_gpireg2_default(dev->acpi, (dev->type > 4) ? 0xf1 : 0xdd);
         acpi_set_trap_update(dev->acpi, piix_trap_update, dev);

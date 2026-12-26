@@ -465,7 +465,7 @@ const device_t pc98_26k_device = {
  * joystick port, and the sound BIOS lives in the system ROM.  Keep it out
  * of sound_cards[] so it can only be instantiated by its machine. */
 const device_t pc98_26k_internal_device = {
-    .name          = "NEC PC-9801-26K",
+    .name          = "NEC PC-9801 (Yamaha YM2203)",
     .internal_name = "pc9801da_26k",
     .flags         = DEVICE_ONBOARD,
     .local         = 0,

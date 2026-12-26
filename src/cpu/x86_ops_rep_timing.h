@@ -43,6 +43,9 @@
 #define RMOV(cnt) (is_k5 ? (4 + ((cnt) & 1)) : (is486 ? 3 : 4))
 #define RSTS(cnt) (is_k5 ? (4 + ((cnt) & 1)) : (is486 ? 4 : 5))
 #define RLDS(cnt) (is_k5 ? 1 : (is486 ? 4 : 5))
+/* The DRAM burst of a line fill, charged on the read that starts a 32-byte
+   line (cpu_dram_line_fill is 0 unless the chipset sets it). */
+#define RDRAM(addr) ((cpu_dram_line_fill && !((addr) & 31)) ? cpu_dram_line_fill : 0)
 #define RSCS(cnt) (is_k5 ? 2 : (is486 ? 5 : 8))
 /* The K5 pays the loop's entry once per execution, not per iteration: the
    part reads 7.00 + 2n at every count of disk 1's sweep and the emulator

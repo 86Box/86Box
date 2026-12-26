@@ -14,10 +14,10 @@
    <string>Joystick configuration</string>
   </property>
   <layout class="QGridLayout" name="gridLayout">
-   <item row="1" column="0" colspan="2">
+   <item row="2" column="0" colspan="2">
     <layout class="QGridLayout" name="ct"/>
    </item>
-   <item row="3" column="1">
+   <item row="4" column="1">
     <widget class="QDialogButtonBox" name="buttonBox">
      <property name="standardButtons">
       <set>QDialogButtonBox::Cancel|QDialogButtonBox::Ok</set>
@@ -38,7 +38,21 @@
      </property>
     </widget>
    </item>
-   <item row="2" column="1">
+   <item row="1" column="0">
+    <widget class="QLabel" name="labelCreativeModel">
+     <property name="text">
+      <string>GamePad model</string>
+     </property>
+    </widget>
+   </item>
+   <item row="1" column="1">
+    <widget class="QComboBox" name="comboBoxCreativeModel">
+     <property name="toolTip">
+      <string>Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller.</string>
+     </property>
+    </widget>
+   </item>
+   <item row="3" column="1">
     <spacer name="verticalSpacer">
      <property name="orientation">
       <enum>Qt::Vertical</enum>

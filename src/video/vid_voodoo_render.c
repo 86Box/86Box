@@ -1044,9 +1044,12 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
             x2 -= (1 << 16);
         else
             x -= (1 << 16);
-        dx = ((x + 0x7000) >> 16) - (((state->vertexAx << 12) + 0x7000) >> 16);
-        x  = (x + 0x7000) >> 16;
-        x2 = (x2 + 0x7000) >> 16;
+        /* Edge intersections are 16.16, unlike the 12.4 vertices. Round
+           to the nearest pixel with half-way ties down. Losing the low
+           12 bits here cuts off the tips of Shadow Warrior's thin spans. */
+        x  = (x + 0x7fff) >> 16;
+        x2 = (x2 + 0x7fff) >> 16;
+        dx = x - ((state->vertexAx + 7) >> 4);
 
         voodoo_render_log("%03i:%03i : Ax=%08x start_x=%08x  dSdX=%016llx dx=%08x  s=%08x -> ", x, state->y, state->vertexAx << 8, start_x, params->tmu[0].dTdX, dx, state->tmu0_t);
 

@@ -122,7 +122,7 @@ WithExistingConfigPage::
     const auto loadFileButton = new QPushButton();
     const auto loadFileLabel  = new QLabel(tr("Load configuration from file"));
     const auto hLayout        = new QHBoxLayout();
-    loadFileButton->setIcon(QApplication::style()->standardIcon(QStyle::SP_FileIcon));
+    loadFileButton->setText(tr("Browse…"));
     loadFileButton->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
     connect(loadFileButton, &QPushButton::clicked, this, &WithExistingConfigPage::chooseExistingConfigFile);
     hLayout->addWidget(loadFileButton);
@@ -198,7 +198,7 @@ NameAndLocationPage::
 #endif
 
     const auto chooseDirectoryButton = new QPushButton();
-    chooseDirectoryButton->setIcon(QApplication::style()->standardIcon(QStyle::SP_DirIcon));
+    chooseDirectoryButton->setText(tr("Browse…"));
 
     const auto systemNameLabel = new QLabel(tr("System name:"));
     systemName                 = new QLineEdit();

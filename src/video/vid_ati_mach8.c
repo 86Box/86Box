@@ -320,7 +320,7 @@ mach_log(void *priv, const char *format, ...)
             svga->changedvram[((addr) & svga->vram_mask) >> 12] = svga->monitor->mon_changeframecount;      \
         } else {                                                                                            \
             dev->vram[((addr)) & (dev->vram_mask)]                = dat;                                    \
-            dev->changedvram[(((addr)) & (dev->vram_mask)) >> 12] = svga->monitor->mon_changeframecount;    \
+            dev->changedvram[(((addr)) & (dev->vram_mask)) >> 12] = ibm8514_changeframecount(svga);        \
         }                                                                                                   \
     }
 
@@ -3617,7 +3617,7 @@ mach8_recalctimings(svga_t *svga)
 
         if (mach->regs[0xb0] & 0x20) {
             if ((mach->regs[0xb6] & 0x18) >= 0x10)
-                svga->packed_4bpp = 1;
+                svga->packed_4bpp = 2;
             else
                 svga->packed_4bpp = 0;
         } else
@@ -3884,7 +3884,7 @@ mach32_recalctimings(svga_t *svga)
 
         if (mach->regs[0xb0] & 0x20) {
             if ((mach->regs[0xb6] & 0x18) >= 0x10)
-                svga->packed_4bpp = 1;
+                svga->packed_4bpp = 2;
             else
                 svga->packed_4bpp = 0;
         } else
@@ -5974,16 +5974,9 @@ mach_accel_in_call(uint16_t port, mach_t *mach, svga_t *svga, ibm8514_t *dev, in
 
     switch (port) {
         case 0x2e8:
-            if (ATI_MACH32) {
-                if (dev->vc == svga->dispend) {
-                    if (dev->accel.advfunc_cntl & 0x04)
-                        temp |= 0x02;
-                }
-            } else {
-                if (dev->vc == dev->dispend) {
-                    if (dev->accel.advfunc_cntl & 0x04)
-                        temp |= 0x02;
-                }
+            if (ibm8514_in_vblank(svga))
+                temp |= 0x02;
+            if (!ATI_MACH32) {
                 /* LINE_SYNC toggles every scanline, and the Graphics Ultra
                    keeps it running with the 8514 side off, so follow
                    whichever CRTC is driving the monitor. */
@@ -8356,6 +8349,9 @@ mach8_init(const device_t *info)
     dev->card_variant   = (dev->local == TYPE_MAX) ?
                           device_get_bios_local(info, device_get_config_bios("bios")) :
                           (uint32_t) (info->local & 0xff0000);
+    /* The type of the board comes from the BIOS chosen, TYPE_MAX is not one. */
+    if (dev->local == TYPE_MAX)
+        dev->local = dev->card_variant & 0xff;
 
     mach->ramdac_type = mach->pci_bus ? device_get_config_int("ramdac") : ATI_68875;
     if (mach->eisa_bus) {

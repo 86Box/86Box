@@ -132,6 +132,11 @@ typedef struct ide_s {
 
     pc_timer_t timer;
 
+    /* A completion held back until the device has had time to finish. */
+    pc_timer_t irq_timer;
+    uint8_t    irq_status;
+    uint8_t    irq_pending;
+
     /* Task file. */
     ide_tf_t *     tf;
 
@@ -142,6 +147,7 @@ typedef struct ide_s {
     void *         sc;
 #endif
     int            interrupt_drq;
+    int            legacy_atapi;
     double         pending_delay;
 
 #ifdef SCSI_DEVICE_H
@@ -214,9 +220,13 @@ extern void   ide_atapi_attach(ide_t *dev);
 extern int    ide_ata_removable_attach(int ch, int hdd_num);
 #endif
 
+enum {
+    IDE_PC98_256B_MODE = 1 /* Onboard IDE BIOS supports 256-byte sector mode (SW1-7) */
+};
+
 extern void *ide_xtide_init(void);
 extern void  ide_xtide_close(void);
-extern void *ide_pc98_init(int board);
+extern void *ide_pc98_init(int board, uint32_t flags);
 extern void  ide_pc98_reset(int board);
 extern void  ide_pc98_close(int board);
 extern void *ide_lpt_init(int port);
@@ -268,6 +278,7 @@ extern int  ide_board_claimed(int board);
 extern int  ide_pci_card_boards(uint32_t taken, int boards[2]);
 extern void ide_pci_boards_init(uint32_t boards);
 extern void ide_board_set_force_ata3(int board, int force_ata3);
+extern void ide_board_set_pdc20262_quirk(int board, int on);
 extern void ide_board_set_intrq_callback(int board, void (*cb)(int set, void *priv), void *priv);
 #ifdef EMU_ISAPNP_H
 extern void ide_pnp_config_changed(uint8_t ld, isapnp_device_config_t *config, void *priv);

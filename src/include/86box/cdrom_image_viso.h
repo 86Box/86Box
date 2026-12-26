@@ -17,10 +17,18 @@
 #ifndef CDROM_IMAGE_VISO_H
 #define CDROM_IMAGE_VISO_H
 
+/* Virtual ISO format flags. */
+#define VISO_FORMAT_HSF    0
+#define VISO_FORMAT_ISO    1 /* ISO 9660 (High Sierra if not set) */
+#define VISO_FORMAT_JOLIET 2 /* Joliet extensions (Microsoft) */
+#define VISO_FORMAT_RR     4 /* Rock Ridge extensions (*nix) */
+#define VISO_FORMAT_UDF    8 /* UDF 1.02 (ECMA-167 / OSTA) */
+
 /* Virtual ISO functions. */
 extern int           viso_read(void *priv, uint8_t *buffer, uint64_t seek, size_t count);
 extern uint64_t      viso_get_length(void *priv);
 extern void          viso_close(void *priv);
 extern track_file_t *viso_init(const uint8_t id, const char *dirname, int *error);
+extern const char   *viso_strip_prefix(const char *path, int *format_out);
 
 #endif /*CDROM_IMAGE_VISO_H*/

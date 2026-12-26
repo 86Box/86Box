@@ -8,8 +8,8 @@ Crystal CS4231 behind a small NEC port decoder; it has no FM part. The
 PC-9801-86 or another C-BUS FM board is a separate card.
 
 The device is the machines' `snd_device`, so it is fitted when the sound
-card is set to the machine's internal sound. Both machines are development
-profiles, available with `-DDEV_BRANCH=ON` only.
+card is set to the machine's internal sound. Both machines are in every
+build.
 
 ## Port decoder
 
@@ -118,11 +118,18 @@ board's own.
 
 ## Limits
 
-* With the built-in sound on, the real Xe10 also makes a fitted PC-9801-86
-  board's OPNA read FFh and takes A460h over. That switch is not modelled: with
-  both fitted, the two devices share A460h and its reads are ANDed.
-* The two chipset registers the POST writes at 0B00h/0B02h (index 5Ch bit 7
-  unless INT5) are not decoded; nothing reads them back in the firmware.
+* With the built-in sound on, the real Xe10 takes A460h over from a fitted
+  PC-9801-86 board and the board's OPNA reads FFh at 188h–18Eh. This is
+  modelled as the board's own OPNA mask: the POST's 73h write to A460h also
+  reaches the board, and bit 1 cuts its OPNA ports off until software clears
+  it. Bit 1 was not captured on its own with 188h read back, so that the bit
+  is the cause is inferred from the capture, the undocumented I/O list
+  (`io_sound.txt`) and period software. The chip's timers and interrupt are
+  assumed to run on while it is cut off; its output was measured to.
+* 0B00h/0B02h, the board configuration index/data pair whose index 5Ch bit 7
+  the POST writes unless INT5 is chosen, is plain storage on the motherboard:
+  that bit has no modelled effect, and nothing in the firmware reads it back.
+  Index 69h reads 30h while the built-in sound is fitted and 38h otherwise.
 * The CS4231's PIO capture register reads FFh where the machine read 7Fh.
 * The codec's audio paths are 86Box's generic CS4231. No PC-98 driver has
   been run against it yet; playback and capture through the Windows 95 or
@@ -137,6 +144,12 @@ board's own.
   the line the POST selected.
 * The machines' POST, SETUP (HELP at power-on) and disk boots are unchanged
   with the device fitted.
+* The standalone PC-98 sound tests (`tests/sound/pc98`) build this device
+  with the CS4231 calls stubbed and check the decoder's enable bit, moving the
+  ID slot, the interrupt and DMA routing, and a PC-9801-86 board's A460h with
+  the decoder on (FFh, so the bus reads 73h) and off (the board's own 4xh ID).
+  They also check that the POST's 73h write cuts the board's OPNA off, and
+  that clearing A460h bit 1 brings it back with the decoder still on.
 
 ## References
 

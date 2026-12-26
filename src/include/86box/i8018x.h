@@ -25,7 +25,7 @@ extern const  device_t i8018x_pcb_device;
 extern int    i8018x_pcb_cascade;
 
 extern int  i8018x_pcb_icu_pending(void);
-extern int  i8018x_pcb_icu_int_type(void);
+extern int  i8018x_pcb_icu_take(int *type);
 extern int  i8018x_pcb_icu_acknowledge(struct i8018x_pcb_t *pcb);
 extern void i8018x_pcb_icu_int(struct i8018x_pcb_t *pcb, int line, int level);
 extern void i8018x_pcb_set_irq_map(struct i8018x_pcb_t *pcb, int pic_irq, int line);

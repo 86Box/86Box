@@ -25,6 +25,7 @@
 #include "sdl_shader.h"
 #ifdef USE_SDL_IMGUI_UI
 #    include "sdl_ui.h"
+#    include "sdl_ui_sbar.h"
 #endif
 #include "cpu.h"
 
@@ -645,6 +646,10 @@ sdl_init_common(int flags)
     SDLCompat_GetVersion(&ver_major, &ver_minor, &ver_patch);
     fprintf(stderr, "SDL: version %d.%d.%d\n", ver_major, ver_minor, ver_patch);
 
+#ifdef USE_SDL_SHADER_PIPELINE
+    sdl_shader_set_hints();
+#endif
+
     /* Initialize the SDL system. */
     if (!SDLCompat_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL: initialization failed (%s)\n", SDL_GetError());
@@ -666,6 +671,10 @@ sdl_init_common(int flags)
 
     /* Wayland doesn't let clients place their windows. */
     use_window_pos = (strncasecmp(SDL_GetCurrentVideoDriver(), "wayland", 7) != 0) && window_remember;
+
+#ifdef USE_SDL_SHADER_PIPELINE
+    sdl_shader_set_attributes();
+#endif
 
     sdl_mutex = SDL_CreateMutex();
     sdl_win   = SDLCompat_CreateWindow("86Box",
@@ -817,11 +826,10 @@ ui_window_title(char *str)
     if (!str)
         return sdl_win_title;
 #ifdef USE_SDL_IMGUI_UI
-    /* Provisional: the UI shows what the title used to in its status bar,
-       and the title stays as set by sdl_set_qt_title(). */
+    /* The status bar shows the speed instead, and the title stays as set by
+       sdl_set_qt_title(). */
     memset(sdl_win_title, 0, sizeof(sdl_win_title));
     strncpy(sdl_win_title, str, sizeof(sdl_win_title) - 1);
-    sdl_ui_set_status_text(sdl_win_title);
 #else
 #    ifdef __APPLE__
     if (eventthread == SDL_GetCurrentThreadID())
@@ -848,6 +856,9 @@ ui_emu_status(int speed_percent)
     char temp[200];
     snprintf(temp, sizeof(temp), mouse_msg[mouse_msg_idx], speed_percent);
     ui_window_title(temp);
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_sbar_set_speed(speed_percent);
+#endif
 }
 
 void

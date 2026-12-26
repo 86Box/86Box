@@ -89,6 +89,8 @@ startup), `frames` (frames rendered) and `held`.
 | `key down\|up <scancode>...` | Press or release keys. Scancodes are set-1 make codes; add `0x100` for E0-prefixed keys (e.g. `0x148` = Up). Events are delivered 2 ms of emulated time apart (a burst would overflow the keyboard FIFO); the reply comes after the last event plus its 2 ms, so a request consumes 2 ms per key. Delivered whether or not the window has captured the keyboard. On PC-98 machines the scancodes are the positions of a Japanese 106-key keyboard, which the PC-98 keyboard translates key for key: `0x28` is `:`, `0x1A` is `@`, `0x7D` is `¥`, `0x73` is RO (`_`), `0x79`/`0x7B` are XFER/NFER and `0x70` is KANA. |
 | `mouse <dx> <dy> <buttons>` | Relative motion; buttons bitmask 1=left, 2=right, 4=middle. |
 | `tablet <x> <y> <buttons>` / `tablet out` | For the configured tablet, touch screen or light pen: the pen at pixel `x`,`y` of the last frame (the coordinates of `screenshot`), with the buttons pressed (1 = tip or touch); `out` lifts it out of range. With a mouse configured too, `mouse` and `tablet` each switch input to their own device, so both can be used. Fails if no tablet is configured. |
+| `joystick <x> <y> <buttons>` / `joystick release` | Virtual joystick on gameport 0, slot 0: `x` and `y` are signed 16-bit axes (-32768..32767, 0 centred), `buttons` is a bitmask (1=button 1, 2=button 2, ...). Like `tablet`, a joystick must already be configured for Joystick 1 (`joystick_type` in the configuration file); the command never changes `joystick_type` and fails with `no joystick configured` if it is `none`, or `no two-axis joystick configured` if the configured type has fewer than 2 axes (leaving current state unchanged). For example, on the Mindset keyboard's J1 joystick port, negative X is left, positive X right, negative Y up, positive Y down, and buttons 1/2 are SW1/SW2. The state is held until changed or released, and also releases when the automation client disconnects or automation closes. While active, `joystick_process()` leaves the slot alone, so a host pad cannot overwrite it. |
+| `paddle <n> <axis> <button>` / `paddle release [<n>]` | Virtual single-axis paddle on gameport 0 (standard PC game port with a `generic_paddle` device; not Mindset's keyboard joystick port). Requires `joystick_type = generic_paddle` in the configuration; fails with `no paddle configured` otherwise (never changes `joystick_type`). `n` is the knob number `0..3` (mapped internally to slots `0, 2, 1, 3` as `generic_paddle` wires them, so knob `n` drives axis bit `n` and fire button bit `4 + n`), `axis` is `-32768..32767` (`0` centred, increasing values lengthen the 555 discharge timer), `button` is `0` (released) or `1` (pressed). State is held until changed or released (`paddle release` releases all four, `paddle release <n>` one); also released on client disconnect or automation close. `paddle` and the virtual `joystick` cannot own gameport 0 slot 0 at the same time. |
 | `screenshot <path>` | Write the most recent frame of monitor 0 as a PNG file. Reply has `w`, `h`. |
 | `record start <interval_ms> [<dir>]` / `record stop` | Save the displayed frame every `interval_ms` of emulated time, whatever advances the clock (steps, waits, real time): with `<dir>` (which must exist) as `<dir>/<emulated ms>.png`; without, in memory for `record pull`, for a client on another machine. `stop` replies with the number of frames written. Each frame saved also gets a line in `<dir>/frames.jsonl`: `ms`, `cycles` (CPU cycles since the recording started, the time base the timers run on), `us` (the same in microseconds), `frame` (frames rendered since startup) and `audio`, each sample-exact sound stream's position in samples since `audio start`, when one is recording. |
 | `record pull [<max_frames>]` | The frames recorded in memory since the last pull, oldest first, at most `max_frames` (default 32): each with the same fields as a `frames.jsonl` line, `w`, `h`, `key`, and `zstd`, base64 zstd of the frame as RGB24 (`w` × `h` × 3 bytes), XORed byte by byte with the previous frame in the reply sequence unless `key`. Key frames come first and after a size change or a gap. With `lost` (frames skipped because more than 256 MB were waiting; the next frame after them is a key frame), `pending` (frames still waiting) and `recording`. Works after `record stop`, for the last frames. |
@@ -101,10 +103,16 @@ startup), `frames` (frames rendered) and `held`.
 | `serial write <port> <hex>` | Queue bytes for the guest to receive on COM`<port>` (up to 65536 waiting). Reply has `queued` and `pending`; fails with `input queue full`, queueing nothing, if they don't fit. |
 | `serial lines <port> <cts> <dsr> <dcd> <ri>` | Set the modem status lines the guest sees, each 0 or 1 (CTS, DSR and DCD start on). Reply has the lines, as for `serial read`. |
 | `info` | Version, machine, CPU and clock, RAM, video and sound cards, mounted hard disk/floppy/CD images, `hard_resets`/`soft_resets` (every CPU reset, including a guest triple fault) and `last_reset_ms`, `speed_percent` (100 = real time), and `serial`: each enabled COM port's `port` and `device` (the backend's internal name, or `none`), the line settings the guest has programmed when a backend is attached (`baud`, `data_bits`, `parity`, `stop_bits`), and for an `automation` port `pos`, `oldest` (the first position still kept), `last_ms`, `pending` and the lines. In a build with the GDB stub, `gdbstub_port`. |
-| `text` | Text-mode screen via the BIOS data area: `mode` (the BIOS's mode number, 0x449), `cols`, `rows`, `cursor` [row, col], and `chars`/`attrs` as one hex string per row (CP437). Fails in graphics modes. With a VGA or SVGA card, whether the screen is text, and where it is in memory, come from the card's registers (graphics controller register 06h, attribute controller register 10h), so VESA and other SVGA text modes such as 132x25 or 80x60 are read whatever their mode number, and a mode 0-3 that a program has switched to graphics through the registers is not; mode 7 is read at B0000h as before, as it may be a monochrome card beside the VGA. With other cards, only modes 0-3 and 7 are text. On PC-98 machines, the text plane from the text GDC's display areas instead (always present, under any graphics): `mode` is -1, `charset` is `shift_jis`, and a full-width character gives its Shift JIS lead byte in its left cell and its trail byte in the right one; half-width kanji and gaiji read as `?`. `cursor` is [-1, -1] when the cursor is off the screen. `wait text` matches the same bytes. |
+| `timing` | The primary video card's own timing from the model's state: `clock_hz` (the effective dot clock), `line_khz` and `frame_hz` (derived from the actual display-plus-blanking line period, including dot-clock halving and line multipliers), `bpp`, `lowres`, `interlace`, `rowcount`, `char_width`, `dots_per_clock`, and the horizontal and vertical totals (`htotal`, `hdisp`, `hblankstart`, `hblankend`, `vtotal`, `dispend`, `vdisp`, `vsyncstart`, `vblankstart`, `vblankend`, `split`, `rowoffset`). Fails when no SVGA card drives the primary monitor, or while a passthrough 8514/A or XGA display is active instead of VGA; an 8514/A with a separate output does not block the VGA readout. |
+| `text` | Text-mode screen via the BIOS data area: `mode` (the BIOS's mode number, 0x449), `cols`, `rows`, `cursor` [row, col], and `chars`/`attrs` as one hex string per row (CP437). Fails in graphics modes with "not a text mode", where `wait text` never matches either; take a `screenshot` instead. With a VGA or SVGA card, whether the screen is text, and where it is in memory, come from the card's registers (graphics controller register 06h, attribute controller register 10h), so the VESA text modes 108h (80x60), 109h (132x25), 10Ah (132x43), 10Bh (132x50) and 10Ch (132x60), vendor-specific text modes, and 80x43 or 80x50 screens with smaller fonts are read whatever their mode number, up to 132 columns and 60 rows, and a mode 0-3 that a program has switched to graphics through the registers is not; mode 7 is read at B0000h as before, as it may be a monochrome card beside the VGA. With CGA, MDA, Hercules and EGA cards, only modes 0-3 and 7 are text. On PC-98 machines, the text plane from the text GDC's display areas instead (always present, under any graphics): `mode` is -1, `charset` is `shift_jis`, and a full-width character gives its Shift JIS lead byte in its left cell and its trail byte in the right one; half-width kanji and gaiji read as `?`. `cursor` is [-1, -1] when the cursor is off the screen. `wait text` matches the same bytes. |
 | `memr <addr> <len> [<view>] [<width>]` | Read up to 65536 bytes of memory, anywhere in the 4 GB address space; `data` is hex. See [Memory views](#memory-views) for `view` and `width`. |
 | `memw <addr> <hex> [<view>] [<width>]` | Write bytes to memory. |
+| `inttrace on <vector>... [capture <seg>:<reg> <len>]... [timeout <ms>]` | Trace the guest's `INT` instructions for the vectors given, in hex (`inttrace on 10 21 33`), replacing any trace before: the registers at each call, up to 4 captures of `<len>` bytes (1-128) at a pointer (`ds:dx`, `ds:si`, `es:di`, `es:bp`, `ds:bx`, ...) as the call starts, and the registers returned. A call not back within `timeout` ms of emulated time (default 1000; 0 for no limit) is given up. Needs a 286 or later CPU. Reply has `vectors`, `captures`, `recsize` and `timeout_ms`. See [Interrupt trace](#interrupt-trace). |
+| `inttrace off` / `inttrace clear` | Stop tracing (the calls traced can still be read), or empty the trace and the counts. |
+| `inttrace read [<from> [<max>]]` | The traced calls from call number `from` (default 0, or the oldest still kept) on, at most `max` (default 1024), oldest first, as hex `data` of `recsize`-byte records. With `on`, `vectors`, `captures`, `next` (the number the next call will get), `first` (the oldest kept), `start`, `count`, `lost` (calls asked for that were no longer kept), `pending` (calls waiting for their return), `interpreting` (true while any is: see below) and `gave_up` (calls given up so far). |
+| `inttrace counts` | The calls per AH for each vector traced, since `on` or `clear`: `counts`, an object of 256 numbers per vector (keyed by the vector in hex), and `next`. |
 | `ior <port> <width> [<count>]` | Read `count` (default 1) values of `width` bytes (1, 2 or 4) from `port` upward, as `IN` would; `values` is an array of numbers. |
+| `svgaregs` | The primary video card's own registers, read straight from the model's state (`svga_t`) with no port handler run, so without side effects (3DAh doesn't reset the attribute flip-flop, 3C9h doesn't advance the DAC): `sr`, `cr`, `gr`, `ar` as hex (256, 256, 256 and 21 bytes), `misc` (the miscellaneous output and the index/flip-flop, DAC address and state registers), `egapal` (16 bytes) and `pal` (the 256 DAC entries as RRGGBB hex). `card` is the internal name of the device that owns these registers. Fails when no SVGA card drives the primary monitor. |
 | `iow <port> <width> <value>...` | Write each value, `width` bytes, to the next port up, starting at `port`, as `OUT` would. |
 | `pcir <bus> <dev> <func> <reg> [<len> [<width>]]` | Read `len` bytes (default 4) of a PCI function's configuration space from `reg`, in configuration cycles of `width` bytes (default 1), straight from the function: the configuration mechanism and the guest's 0CF8h aren't touched. `data` is hex (FF where nothing answers); `present` says whether a card is at `bus`:`dev`. |
 | `pciw <bus> <dev> <func> <reg> <hex> [<width>]` | Write configuration space the same way. Reply has `present`. |
@@ -113,8 +121,9 @@ startup), `frames` (frames rendered) and `held`.
 | `fdd load <drive> <path>` / `fdd eject <drive>` | Change floppy media (drive 0 = A:). A folder or an archive is mounted as a FAT12 disk of the drive's type, built in memory; `wp://` before the path write-protects it. What doesn't fit is left out, and the reply's `left_out` lists why: `space` (out of space, or a file of 4 GB or more), `root` (the root directory is full), `read` (files or folders could not be read; files that fail partway through are kept, reading as zeros past the failure). |
 | `cd load <drive> <path>` / `cd eject <drive>` | Change CD-ROM media. A folder or an archive is mounted as a virtual ISO. |
 | `rdisk load <drive> <path>` / `rdisk eject <drive>` | Change removable disk media. A folder or an archive is mounted as a FAT12, FAT16 or FAT32 disk, on the drive's default medium or the smallest one it fits; `wp://` before the path write-protects it. If no medium holds everything, the largest one gets what fits, and the reply has `left_out` as for `fdd load`. |
+| `pccard <a\|b> eject` / `pccard <a\|b> card <internal name>` / `pccard <a\|b> cf <image path>` | Hot-plug a PC Card, as the PC Card status bar menu does: take the card out of socket A or B, put in a card by its internal name (`3c589d`, `te100pc16`, `compactflash`, ...), or put in a CompactFlash card with this raw image. One card for another is the old card out, the socket empty for 2 s, then the new one in. Needs a machine with PC Card slots. |
 | `mo load <drive> <path>` / `mo eject <drive>` | Change magneto-optical media. A folder or an archive is mounted as a FAT disk without a partition table, in the medium's sector size, on the drive's default medium or the smallest one it fits; MiniDiscs can't take one. `wp://` and `left_out` are as for `rdisk load`. |
-| `usb ports` | The USB ports, as `ports`: each one's `port` label (`1`, `2`... on the controllers, `1.2` on a hub), `state` (`empty`, `flash`, `device` or `off`), and for a flash drive its `image`, `wp` and `online` (the host can reach it), for any other device its `device` name. |
+| `usb ports` | The USB ports, as `ports`: each one's `port` label (`1`, `2`... on the controllers, `1.2` on a hub), `state` (`empty`, `flash`, `device` or `off`), and for a flash drive its `image`, `wp` and `online` (the host can reach it), for any other device its `device` name. Up to two hubs can be configured, each on a root port; their downstream port labels use their respective root port numbers. |
 | `usb plug <port> <path>` / `usb unplug <port>` | Plug a USB flash drive into a port, or pull it out. The path is a raw disk image, or a folder or an archive, which is built as a partitioned FAT disk of the default 256 MB or the smallest of 16 MB to 32 GB it fits; `wp://` and `left_out` are as for `rdisk load`. The drive goes in once the emulation has caught up, as when plugged from the menu: check with `usb ports`. |
 | `media put <name> <bytes>`, then the bytes | Receive a file from the client, for a client on another machine: the line is followed on the connection by exactly `<bytes>` raw bytes, saved as `automation-media/<name>` in the VM directory (created if needed), replacing a file of that name once all of it has arrived. `<name>` must stay in that folder: no `/`, `\` or `:`, and not `.` or `..`; any other name the OS refuses gets its error. Reply has `path`, to use with `fdd load` or `cd load`, and `bytes`. The machine runs on (or stays held) while the bytes arrive. If the name is bad or the file can't be written, the bytes are still read, and the reply is an error with the OS's reason; if `<bytes>` isn't a number, the connection is closed, since what follows can't be told from the next request. See [Media from a client](#media-from-a-client). |
 | `media remove <name>` | Delete a file received with `media put`. |
@@ -166,6 +175,62 @@ Over TCP, send the token first:
 $ 86Box --automation tcp:7086 --automation-token-file /tmp/86box.token &
 $ (echo "auth $(cat /tmp/86box.token)"; echo status) | socat - TCP:127.0.0.1:7086
 ```
+
+## Interrupt trace
+
+`inttrace on` records the `INT n` instructions the guest runs for the vectors
+given: INT 10h for the video BIOS, 13h for disks, 21h for DOS, 33h for the
+mouse, and so on, in real, V86 or protected mode. When the processor is back
+at the call's return address with the caller's stack pointer, the call has
+returned (by `IRET` or `RETF 2`), and the registers returned are added. Not
+seen: hardware interrupts, `INT3` and `INTO`, and the calls a handler passes on
+with `PUSHF` and `CALL FAR` instead of `INT` (a TSR chaining to the BIOS). An
+`INT` that faults before its handler is reached (a gate or a stack page not
+present) and that the fault's handler resumes runs again from the same stack:
+that is one call. A fault whose handler does the call itself and returns past
+the `INT` (V86 mode with IOPL below 3, a gate's DPL below CPL) is a call that
+returned. The same `INT` from the same stack while a call from it is still
+waiting, without a fault, is a new call, and the waiting one is given up.
+
+While a call waits for its return, the dynamic recompiler interprets the
+guest's code instead, so that the return is seen; the guest runs slower until
+then (`interpreting` in `inttrace read`). A call that hasn't returned within
+the timeout (it left by another way: a longjmp, a DOS extender switching
+modes) is given up on, as are calls that a later call's return shows never
+came back, so the recompiler doesn't stay off. Interpreted code doesn't count
+CPU cycles exactly as recompiled code does, so a run with the trace on can take
+a different course from one without it. The trace needs a 286 or later CPU:
+with an 8088, 8086, 80186 or NEC V20/V30, `inttrace on` fails.
+
+The last 32768 calls are kept. Read them with `inttrace read`, from the `next`
+of the previous read, often enough not to lose any (the reply's `lost`). Each
+record is `recsize` bytes, little-endian:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | call number, from 0 at `inttrace on` or `clear` |
+| 4 | 1 | vector |
+| 5 | 1 | mode: 0 real, 1 V86, 2 protected |
+| 6 | 1 | calls already waiting for their return (the nesting depth) |
+| 7 | 1 | state: 0 waiting for its return, 1 returned, 2 given up |
+| 8 | 8 | CPU cycles since `inttrace on` or `clear`, at the call |
+| 16 | 8 | the same at the return |
+| 24 | 4 | emulated ms at the call (low 32 bits) |
+| 28 | 4 | emulated ms at the return |
+| 32 | 4 | EFLAGS at the call |
+| 36 | 4 | EFLAGS returned (bit 0, CF) |
+| 40 | 32 | EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP at the call |
+| 72 | 12 | CS, DS, ES, FS, GS, SS at the call |
+| 84 | 4 | the caller's return EIP |
+| 88 | 28 | EAX, EBX, ECX, EDX, ESI, EDI, EBP returned |
+| 116 | 4 | DS, ES returned |
+| 120 | 4 | bytes captured at each pointer (one byte each; fewer than asked when a page isn't there) |
+| 124 | | the bytes at each pointer, in the order of `captures`, each taking its `len` (zeros after what was captured) |
+
+The fields returned are valid in state 1. A pointer's offset is the low 16
+bits of the register in real and V86 mode, and all 32 in protected mode.
+Capturing reads the guest's memory as the call starts, through the paging
+tables if paging is on, without touching any page that isn't present.
 
 ## Serial ports
 

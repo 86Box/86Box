@@ -149,6 +149,9 @@ struct blit_data_struct;
 typedef struct monitor_t {
     /* What the display is called, set by the device driving it; empty for none. */
     char                     name[512];
+    /* What the display's window settings are kept under, set by the device
+       driving it; empty to keep them under the display's number. */
+    char                     settings_name[64];
     unsigned                 flags;
     void                    *ui_data;
     int                      mon_xsize;
@@ -197,6 +200,7 @@ typedef struct monitor_settings_t {
     int mon_window_w;
     int mon_window_h;
     int mon_window_maximized;
+    int mon_window_hidden; /* (C) window not shown, even with show_second_monitors set. */
 } monitor_settings_t;
 
 enum {
@@ -214,6 +218,11 @@ extern monitor_t *video_monitor_by_id(int id);
 extern void video_monitor_for_each(void (*callback)(monitor_t *monitor, void *priv), void *priv);
 extern monitor_settings_t monitor_primary_settings;
 extern monitor_settings_t *config_get_monitor_settings(int id);
+/* Settings kept under a name instead of a display number. */
+extern monitor_settings_t *config_get_monitor_settings_by_name(const char *name);
+/* The settings of the display: under its settings name if it has one,
+   otherwise under its number. */
+extern monitor_settings_t *video_monitor_settings(const monitor_t *monitor);
 extern int                show_second_monitors;
 extern int                video_fullscreen_scale_maximized;
 
@@ -342,6 +351,11 @@ extern void      updatewindowsize(int x, int y);
 /* Devices own the instances they create and close them after their last blit.
    Pass 0 for a display with no guest input or screenshot participation. */
 extern monitor_t *video_monitor_create(unsigned flags);
+/* The same, keeping the display's window settings under settings_name, so
+   they follow the display whatever number it gets. The UI reads them as the
+   display is created, so the name cannot change later. It must not start
+   with '#' nor hold ']'. */
+extern monitor_t *video_monitor_create_named(unsigned flags, const char *settings_name);
 extern void       video_monitor_close(monitor_t *monitor);
 extern void       video_monitor_close_secondary(void);
 /* For a display without a meaningful refresh rate, such as a character LCD:
@@ -419,15 +433,18 @@ extern const device_t mach64gtb_device;
 extern const device_t mach64gtb_onboard_device;
 extern const device_t mach64gtc_device;
 extern const device_t mach64gtc_agp_device;
+extern const device_t mach64gtc_agp_onboard_device;
 extern const device_t mach64ragepro_device;
 extern const device_t mach64ragepro_pci_device;
 extern const device_t mach64ragexl_pci_device;
 extern const device_t mach64ragelt_agp_device;
 extern const device_t mach64ragepro_onboard_device;
+extern const device_t mach64ragepro_v70ma_device;
 extern const device_t mach64ragepro_gd_onboard_device;
 extern const device_t mach64vt3_onboard_device;
 extern const device_t ati_rage128_pro_device;
 extern const device_t ati_xpert128_pci_device;
+extern const device_t ati_aiw128_pci_device;
 extern const device_t ati_rage128_maxx_device;
 
 /* ATi 18800 */

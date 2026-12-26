@@ -226,6 +226,9 @@ rdv_result rdv_pixel_registers_write(void *user, uint8_t index, uint32_t value) 
     rdv_result rc;
     if (!state)
         return RDV_ERR_CONFIG;
+    /* SPR encodes an 8-bit index, but only the lower half has state slots. */
+    if (index >= RDV_PIXEL_REGISTER_COUNT)
+        return state->permissive_hardware ? RDV_OK : RDV_ERR_UNIMPLEMENTED;
 
     if (index == RDV_PIXEL_SYNC) {
         bool conditional = (value & (1u << 16u)) != 0u;

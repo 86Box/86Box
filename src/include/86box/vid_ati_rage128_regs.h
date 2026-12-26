@@ -59,9 +59,11 @@
    Boot-up Sequence, p. 4-29 / PDF 77; table in GCS: ROM Based Straps,
    p. 4-35 / PDF 83), so each board reports what its ROM image holds:
    1002:0018 for the AGP image, 1002:0008 for the XPERT 128 PCI image,
-   1002:2000 for the MAXX image. ATI's Windows 98 (Atii9xaa.inf
-   4.13.7192) and Windows 2000 (ATII2KAA.INF 5.13.3279) drivers list
-   the first two, as "Rage Fury Pro/Xpert 2000 Pro" and "Xpert 128". */
+   1002:2000 for the MAXX image, 1002:0068 for the All-In-Wonder 128
+   PCI image. ATI's Windows 98 (Atii9xaa.inf 4.13.7192) and Windows 2000
+   (ATII2KAA.INF 5.13.3279) drivers list the first two, as "Rage Fury
+   Pro/Xpert 2000 Pro" and "Xpert 128"; the Windows 98 INF also lists
+   5245 with 0068 as "All-In-Wonder 128 PCI". */
 #define RAGE128_PCI_VENDOR      0x1002
 #define RAGE128_PCI_DEVICE_PF   0x5046
 #define RAGE128_PCI_DEVICE_RE   0x5245
@@ -114,16 +116,23 @@
                                         [31:14]); the device puts both 8 KB
                                         register apertures in it */
 
-/* Video BIOS images, one per board. Both are copies of a shadowed BIOS
-   taken after POST, so the three words at 0x126-0x12b still hold what
-   that POST stored there: the card's PCI bus/device/function, its ROM
-   segment and its I/O base. In the shipped copies those words are zero
-   and the checksum byte is adjusted to match.
-     AGP: 48 KB image (original SHA-256 8b6aae0e...), checksum byte at
-          0xbfff.
+/* Video BIOS images, one per board. The BIOS init routine stores three
+   words into its own image: the card's PCI bus/device/function, its ROM
+   segment and its I/O base. The AGP and XPERT 128 images are copies of a
+   shadowed BIOS taken after POST, so those words still hold what that
+   POST stored there. In every shipped copy the three words are zero and
+   the checksum byte is adjusted to match.
+     AGP: 48 KB image (original SHA-256 8b6aae0e...), words at
+          0x126-0x12b, checksum byte at 0xbfff.
      PCI: "RAGE128 GL PCI P/N 113-57403-102", BK1.0.13 (original SHA-256
-          91837fab...), a 36 KB file whose header declares 32 KB, so the
-          checksum byte is at 0x7fff.
+          91837fab...), a 36 KB file whose header declares 32 KB; words at
+          0x126-0x12b, checksum byte at 0x7fff.
+     AIW: "RAGE128 GL PCI P/N 113-53008-100", BK1.0.12 (original SHA-256
+          9100ea06...), a 64 KB file whose header declares 44 KB; words at
+          0x120-0x125, checksum byte at 0xafff. Its bus/device/function
+          word is zero, so its init takes the first-run path whether or
+          not the other two words are zero, and rewrites them before it
+          reads them (RE: Rage128gl_aiw128pci_zerostate.VBI @c000:01be).
    With the words zero, the BIOS init routine takes its first-run path:
    it asks the PCI BIOS (INT 1Ah, AX=B109h) for BAR1, then writes its ROM
    segment and a locator signature into BIOS_1_SCRATCH at that I/O base,
@@ -131,6 +140,13 @@
    Rage128progl_zerostate.VBI @c000:01be). */
 #define RAGE128_ROM_PATH_AGP "roms/video/ati_rage128/Rage128progl_zerostate.VBI"
 #define RAGE128_ROM_PATH_PCI "roms/video/ati_rage128/Rage128gl_xpert128pci_zerostate.VBI"
+#define RAGE128_ROM_PATH_AIW "roms/video/ati_rage128/Rage128gl_aiw128pci_zerostate.VBI"
+
+/* Which board a single-chip device_t is (its local field). The bus
+   (DEVICE_AGP) picks between the two standard boards; the All-In-Wonder
+   128 is a PCI board with its own BIOS image and oscillator. */
+#define RAGE128_BOARD_STD    0 /* Rage Fury Pro (AGP) or XPERT 128 (PCI) */
+#define RAGE128_BOARD_AIW128 1 /* All-In-Wonder 128 (PCI)                */
 #define RAGE128_ROM_SIZE 0x00010000 /* 64 KB window; image padded with 0xff */
 
 /* Reference oscillator (XTALIN) frequency, per board, from the PLL
@@ -141,9 +157,11 @@
    +0x08, the fields xf86-video-r128 r128_driver.c R128GetPLLParameters
    reads.
      AGP image: 2700 = 27.00 MHz, divider 60, xclk 12000 = 120 MHz.
-     PCI image: 2950 = 29.50 MHz, divider 65, xclk 9000 = 90 MHz. */
+     PCI image: 2950 = 29.50 MHz, divider 65, xclk 9000 = 90 MHz.
+     AIW image: 2864 = 28.64 MHz, divider 63, xclk 9000 = 90 MHz. */
 #define RAGE128_REF_FREQ_AGP_HZ 27000000.0
 #define RAGE128_REF_FREQ_PCI_HZ 29500000.0
+#define RAGE128_REF_FREQ_AIW_HZ 28640000.0
 
 /* ------------------------------------------------------------------ */
 /* Register-file offsets. The non-GUI registers at 0x0000-0x00ff are
@@ -201,8 +219,10 @@
    GUI_IDLE_INT when the engine goes from busy to idle; I2C_INT when an
    I2C transfer ends without an acknowledge (vid_ati_rage128_i2c.c);
    BUSMASTER_EOL_INT when the descriptor-list bus master reaches the end
-   of a list (vid_ati_rage128_bm.c). The flat panel, MPP and VIP sources
-   belong to blocks the device does not have, so their bits read 0. */
+   of a list (vid_ati_rage128_bm.c); CAP0_INT_ACTIVE and CAP1_INT_ACTIVE
+   while a capture unit has an enabled interrupt pending
+   (vid_ati_rage128_cap.c). The flat panel, MPP and VIP sources belong to
+   blocks the device does not have, so their bits read 0. */
 #define RAGE128_GEN_INT_CNTL    0x0040
 #define RAGE128_GEN_INT_STATUS  0x0044
 #define RAGE128_GIC_VBLANK_EN   (1u << 0)  /* CRTC_VBLANK_INT_EN */
@@ -219,6 +239,14 @@
 #define RAGE128_GIS_I2C         (1u << 17) /* I2C_INT (R) / I2C_INT_AK (W1C) */
 #define RAGE128_GIC_BUSMASTER_EOL_EN (1u << 16) /* BUSMASTER_EOL_INT_EN */
 #define RAGE128_GIS_BUSMASTER_EOL    (1u << 16) /* BUSMASTER_EOL_INT (R) / _AK (W1C) */
+/* CAP0_INT_ACTIVE and CAP1_INT_ACTIVE are read-only and show that the
+   capture unit "has active interrupt(s)" (RRG: GEN_INT_STATUS, p. 3-194 /
+   PDF 212). GEN_INT_CNTL has no enable for them, because CAP_INT_CNTL
+   already gates each capture interrupt; a set bit drives INTA by
+   itself, and only a write to CAP_INT_STATUS clears it. */
+#define RAGE128_GIS_CAP0_ACTIVE      (1u << 8)
+#define RAGE128_GIS_CAP1_ACTIVE      (1u << 9)
+#define RAGE128_GIS_CAP_ACTIVE       (RAGE128_GIS_CAP0_ACTIVE | RAGE128_GIS_CAP1_ACTIVE)
 #define RAGE128_GIC_SUPPORTED   (RAGE128_GIC_VBLANK_EN | RAGE128_GIC_VLINE_EN \
                                  | RAGE128_GIC_VSYNC_EN | RAGE128_GIC_SNAPSHOT_EN \
                                  | RAGE128_GIC_BUSMASTER_EOL_EN | RAGE128_GIC_I2C_EN \
@@ -276,6 +304,24 @@
 #define RAGE128_GPIO_MONID_MASK_DDC_CLK (1 << 26) /* MONID2_MASK, 1 = gpio on */
 #define RAGE128_GPIO_MONID_MASK_DDC_DAT (1 << 25) /* MONID1_MASK, 1 = gpio on */
 
+/* MPP general-purpose port: the chip's master for a peripheral on the
+   multimedia peripheral port (vid_ati_rage128_mpp.c). Field layout from
+   the Multimedia Registers supplement, pages MPP_GP_ADDR, MPP_GP_DATA,
+   MPP_GP_CONFIG and MPP_GP_STROBE_SEQ; every field defaults to 0. */
+#define RAGE128_MPP_GP_ADDR           0x0078
+#define RAGE128_MPP_GP_DATA           0x007c
+#define RAGE128_MPP_GP_CONFIG         0x01c8
+#define RAGE128_MPP_GP_STROBE_SEQ     0x01cc
+#define RAGE128_MPP_GP_ADDR_MASK      0x0000ffff /* MPP_GP_AD [15:0] */
+#define RAGE128_MPP_GP_STROBE_MASK    0x0000ffff /* STB_GP_0_SEQ, STB_GP_1_SEQ */
+#define RAGE128_MPP_GP_AUTO_INC_SHIFT 20         /* MPP_GP_AUTO_INC_EN [21:20] */
+#define RAGE128_MPP_GP_AUTO_INC_FULL  2          /* the whole address counts */
+#define RAGE128_MPP_GP_AUTO_INC_LS2   3          /* only address bits 1:0 count */
+#define RAGE128_MPP_GP_BUF_MODE_SHIFT 26         /* MPP_GP_BUFFER_MODE [27:26] */
+#define RAGE128_MPP_GP_BUF_MODE_READ  1          /* read prefetch */
+#define RAGE128_MPP_GP_PWR_DOWN       0x40000000 /* [30] W: BUS_PWR_DOWN_AK, R: BUS_PWR_DOWN */
+#define RAGE128_MPP_GP_EN             0x80000000 /* [31] MPP_GP_EN */
+
 /* AMCGPIO: 26 pads of the AMC (multimedia connector) used as
    general-purpose I/O. Each MASK bit makes the same bit of A and EN
    take effect, an EN bit of 1 makes the pad an output driving its A
@@ -327,6 +373,68 @@
 #define RAGE128_I2C_EN            (1u << 17)
 #define RAGE128_I2C_CNTL_1_MASK   0xff03070f /* counts, I2C_SEL, I2C_EN, I2C_TIME_LIMIT */
 #define RAGE128_I2C_BUF_SIZE      16
+
+/* Video capture engine (vid_ati_rage128_cap.c). VID_BUFFER_CONTROL has a
+   page in the RRG (RRG: VID_BUFFER_CONTROL, p. 3-222 / PDF 240); the
+   capture registers have field pages only in the RAGE 128 Register
+   Reference Supplement, Multimedia Registers, pages CAP_INT_CNTL to
+   CAP1_XSHARPNESS. The two capture units have identical register sets,
+   and unit 1's set is unit 0's moved up by 0x70: the CAP0 offsets below
+   plus RAGE128_CAP_UNIT_STRIDE give unit 1's. */
+#define RAGE128_VID_BUFFER_CONTROL      0x0900
+#define RAGE128_CAP_INT_CNTL            0x0908
+#define RAGE128_CAP_INT_STATUS          0x090c
+#define RAGE128_CAP0_BUF0_OFFSET        0x0920
+#define RAGE128_CAP0_BUF1_OFFSET        0x0924
+#define RAGE128_CAP0_BUF0_EVEN_OFFSET   0x0928
+#define RAGE128_CAP0_BUF1_EVEN_OFFSET   0x092c
+#define RAGE128_CAP0_BUF_PITCH          0x0930
+#define RAGE128_CAP0_V_WINDOW           0x0934 /* V_START [11:0], V_END [27:16] */
+#define RAGE128_CAP0_H_WINDOW           0x0938 /* H_START [11:0], H_WIDTH [27:16], bytes */
+#define RAGE128_CAP0_VBI_ODD_OFFSET     0x093c
+#define RAGE128_CAP0_VBI_EVEN_OFFSET    0x0940
+#define RAGE128_CAP0_VBI_V_WINDOW       0x0944
+#define RAGE128_CAP0_VBI_H_WINDOW       0x0948
+#define RAGE128_CAP0_PORT_MODE_CNTL     0x094c
+#define RAGE128_CAP0_TRIG_CNTL          0x0950
+#define RAGE128_CAP0_DEBUG              0x0954
+#define RAGE128_CAP0_CONFIG             0x0958
+#define RAGE128_CAP0_ANC_ODD_OFFSET     0x095c
+#define RAGE128_CAP0_ANC_EVEN_OFFSET    0x0960
+#define RAGE128_CAP0_ANC_H_WINDOW       0x0964
+#define RAGE128_CAP0_VIDEO_SYNC_TEST    0x0968
+#define RAGE128_CAP0_ONESHOT_BUF_OFFSET 0x096c
+#define RAGE128_CAP0_BUF_STATUS         0x0970
+#define RAGE128_CAP0_DWNSC_XRATIO       0x0978
+#define RAGE128_CAP0_XSHARPNESS         0x097c
+#define RAGE128_CAP_UNIT_STRIDE         0x0070
+#define RAGE128_CAP1_XSHARPNESS         0x09ec /* the last register of unit 1 */
+
+#define RAGE128_CAP_TRIGGER             (1u << 0)  /* TRIG_CNTL: TRIGGER_W (W) */
+#define RAGE128_CAP_EN                  (1u << 4)  /* TRIG_CNTL: CAPx_EN */
+#define RAGE128_CAP_VSYNC_CLR           (1u << 16) /* TRIG_CNTL: CAPx_VSYNC_CLR */
+#define RAGE128_CAP_INPUT_CONTINUOUS    (1u << 0)  /* CONFIG: INPUT_MODE */
+#define RAGE128_CAP_START_FIELD_EVEN    (1u << 1)  /* CONFIG: START_FIELD, 0 = odd */
+#define RAGE128_CAP_START_BUF_R         (1u << 2)  /* CONFIG: START_BUF_R (R) */
+#define RAGE128_CAP_START_BUF_W         (1u << 3)  /* CONFIG: START_BUF_W (W) */
+#define RAGE128_CAP_BUF_TYPE_SHIFT      4          /* CONFIG [5:4]: 0 field, 1 alternating, 2 frame */
+#define RAGE128_CAP_ONESHOT_FRAME       (1u << 6)  /* CONFIG: ONESHOT_MODE, 0 = field */
+#define RAGE128_CAP_BUF_MODE_SHIFT      7          /* CONFIG [8:7]: 0 single, 1 double, 2 triple */
+#define RAGE128_CAP_MIRROR_EN           (1u << 9)
+#define RAGE128_CAP_ONESHOT_MIRROR_EN   (1u << 10)
+#define RAGE128_CAP_SIGNED_UV           (1u << 11)
+#define RAGE128_CAP_HORZ_DOWN_SHIFT     19         /* CONFIG [20:19]: 0 normal, 1 x2, 2 x4 */
+#define RAGE128_CAP_VERT_DOWN_SHIFT     21         /* CONFIG [22:21] */
+#define RAGE128_CAP_STREAM_FORMAT_SHIFT 23         /* CONFIG [24:23]: 0 Brooktree, 1 CCIR 656,
+                                                      2 ZV, 3 16-bit VIP */
+#define RAGE128_CAP_HDWNS_DEC           (1u << 26) /* CONFIG: 1 = decimator, 0 = downscaler */
+#define RAGE128_CAP_VDWNS_DEC           (1u << 27)
+#define RAGE128_CAP_VIDEO_IN_VYUY422    (1u << 29) /* CONFIG: VIDEO_IN_FORMAT, 0 = YVYU422 */
+#define RAGE128_CAP_CONFIG_DEFAULT      0x0c010000 /* FAKE_FIELD_EN, HDWNS_DEC, VDWNS_DEC */
+#define RAGE128_CAP_PORT_WIDTH_16       (1u << 1)  /* PORT_MODE_CNTL: PORT_WIDTH */
+#define RAGE128_CAP_PORT_BYTE_UPPER     (1u << 2)  /* PORT_MODE_CNTL: PORT_BYTE_USED */
+#define RAGE128_CAP_XRATIO_DEFAULT      0x10001000 /* XRATIO and YRATIO 1.0 in 4.12 */
+#define RAGE128_VID_BUFFER_CONTROL_DEFAULT 0x00000101 /* both water marks 1 */
 
 /* CRTC / DAC control group (RRG: CRTC_GEN_CNTL, pp. 3-61-3-63 /
    PDF 79-81; RRG: CRTC_EXT_CNTL, pp. 3-63-3-65 / PDF 81-83; RRG:

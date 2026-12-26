@@ -125,14 +125,16 @@ See documentation chapter: \ref statistics.
 */
 
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #ifndef VMA_VULKAN_HEADERS_ALREADY_INCLUDED
     #if !defined(VULKAN_H_)
         #include <vulkan/vulkan.h>
     #endif
+#endif
+
+#ifdef VMA_NAMESPACE
+namespace VMA_NAMESPACE {
+#elif defined(__cplusplus)
+extern "C" {
 #endif
 
 #define VMA_VERSION (VK_MAKE_VERSION(3, 4, 0))
@@ -3375,6 +3377,17 @@ namespace {
 } // namespace
 #endif
 
+#if !defined(VMA_RW_MUTEX) && VMA_USE_STL_SHARED_MUTEX
+    #include <shared_mutex>
+#endif
+#if !defined(VMA_ATOMIC_UINT32) || !defined(VMA_ATOMIC_UINT64) || !defined(VMA_ATOMIC_BOOL)
+    #include <atomic>
+#endif
+
+#ifdef VMA_NAMESPACE
+namespace VMA_NAMESPACE {
+#endif
+
 #ifndef VMA_MUTEX
     class VmaMutex
     {
@@ -3394,7 +3407,6 @@ namespace {
 #ifndef VMA_RW_MUTEX
     #if VMA_USE_STL_SHARED_MUTEX
         // Use std::shared_mutex from C++17.
-        #include <shared_mutex>
         class VmaRWMutex
         {
         public:
@@ -3447,17 +3459,14 @@ namespace {
 If providing your own implementation, you need to implement a subset of std::atomic.
 */
 #ifndef VMA_ATOMIC_UINT32
-    #include <atomic>
     #define VMA_ATOMIC_UINT32 std::atomic<uint32_t>
 #endif
 
 #ifndef VMA_ATOMIC_UINT64
-    #include <atomic>
     #define VMA_ATOMIC_UINT64 std::atomic<uint64_t>
 #endif
 
 #ifndef VMA_ATOMIC_BOOL
-    #include <atomic>
     #define VMA_ATOMIC_BOOL std::atomic<bool>
 #endif
 
@@ -17259,6 +17268,9 @@ VMA_CALL_PRE VkResult VMA_CALL_POST vmaGetMemoryWin32Handle2(VmaAllocator VMA_NO
 #endif // VMA_EXTERNAL_MEMORY_WIN32 
 #endif // VMA_STATS_STRING_ENABLED
 #endif // _VMA_PUBLIC_INTERFACE
+#ifdef VMA_NAMESPACE
+} // namespace VMA_NAMESPACE
+#endif
 #endif // VMA_IMPLEMENTATION
 
 /**

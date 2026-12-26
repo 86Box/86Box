@@ -74,6 +74,14 @@ enum {
 
 static video_timings_t timing_dram = { VIDEO_BUS, 0, 0, 0, 0, 0, 0 }; /*No additional waitstates*/
 
+/*
+ * Video II (SL/2) 640x200x16 with its 64K window at A0000h: needs array
+ * register 5 bit 0 and mode register bit 4 together. The BIOS mode set never
+ * touches register 5, so a BIOS mode set after the 640x200x16 mode keeps
+ * bit 0 set and only clears mode bit 4 (Sword of the Samurai melee).
+ */
+#define SL_EXT(vid) (((vid)->array[5] & 1) && ((vid)->mode & 0x10))
+
 static void
 recalc_mapping(tandy_t *dev)
 {
@@ -85,7 +93,7 @@ recalc_mapping(tandy_t *dev)
 
     if (vid->planar_ctrl & 4) {
         mem_mapping_enable(&vid->mapping);
-        if (vid->array[5] & 1)
+        if (SL_EXT(vid))
             mem_mapping_set_addr(&vid->mapping, 0xa0000, 0x10000);
         else
             mem_mapping_set_addr(&vid->mapping, 0xb8000, 0x8000);
@@ -117,20 +125,26 @@ recalc_timings(tandy_t *dev)
     vid->dispofftime = (uint64_t) (int64_t) (_dispofftime);
 }
 
-static void
-recalc_address(tandy_t *dev)
+void
+tandy_recalc_address(tandy_t *dev)
 {
     t1kvid_t *vid = dev->vid;
 
-    if ((vid->memctrl & 0xc0) == 0xc0) {
-        vid->vram       = &ram[((vid->memctrl & 0x06) << 14) + dev->base];
-        vid->b8000      = &ram[((vid->memctrl & 0x30) << 11) + dev->base];
-        vid->b8000_mask = 0x7fff;
-    } else {
-        vid->vram       = &ram[((vid->memctrl & 0x07) << 14) + dev->base];
-        vid->b8000      = &ram[((vid->memctrl & 0x38) << 11) + dev->base];
-        vid->b8000_mask = 0x3fff;
+    if (vid->memctrl == -1)
+        return;
+
+    const bool wide = (vid->memctrl & 0xc0) == 0xc0;
+    uint32_t   crt  = (vid->memctrl & (wide ? 0x06 : 0x07)) << 14;
+    uint32_t   cpu  = (vid->memctrl & (wide ? 0x30 : 0x38)) << 11;
+
+    /* On the HX, 3DDh supplies A17 independently for the CRT and CPU pages. */
+    if (dev->is_hx) {
+        crt |= (vid->ext_page & 0x08) << 14;
+        cpu |= (vid->ext_page & 0x20) << 12;
     }
+    vid->vram       = &ram[dev->base + (crt & dev->mask)];
+    vid->b8000      = &ram[dev->base + (cpu & dev->mask)];
+    vid->b8000_mask = wide ? 0x7fff : 0x3fff;
 }
 
 void
@@ -140,7 +154,7 @@ tandy_recalc_address_sl(tandy_t *dev)
 
     vid->b8000_limit = 0x8000;
 
-    if (vid->array[5] & 1) {
+    if (SL_EXT(vid)) {
         vid->vram  = &ram[((vid->memctrl & 0x04) << 14) + dev->base];
         vid->b8000 = &ram[((vid->memctrl & 0x20) << 11) + dev->base];
     } else if ((vid->memctrl & 0xc0) == 0xc0) {
@@ -260,6 +274,15 @@ tandy_vid_out(uint16_t addr, uint8_t val, void *priv)
                 recalc_timings(dev);
             if (!dev->is_sl2)
                 tandy_update_color(vid);
+            else if (((old ^ val) & 0x10) && (vid->array[5] & 1)) {
+                if (vid->planar_ctrl & 4) {
+                    if (SL_EXT(vid))
+                        mem_mapping_set_addr(&vid->mapping, 0xa0000, 0x10000);
+                    else
+                        mem_mapping_set_addr(&vid->mapping, 0xb8000, 0x8000);
+                }
+                tandy_recalc_address_sl(dev);
+            }
             break;
 
         case 0x03d9:
@@ -286,6 +309,13 @@ tandy_vid_out(uint16_t addr, uint8_t val, void *priv)
             }
             break;
 
+        case 0x03dd:
+            if (dev->is_hx) {
+                vid->ext_page = val;
+                tandy_recalc_address(dev);
+            }
+            break;
+
         case 0x03de:
             if (vid->array_index & 16)
                 val &= 0xf;
@@ -307,7 +337,7 @@ tandy_vid_out(uint16_t addr, uint8_t val, void *priv)
             if (dev->is_sl2)
                 tandy_recalc_address_sl(dev);
             else
-                recalc_address(dev);
+                tandy_recalc_address(dev);
             break;
 
         case 0x0065:
@@ -374,7 +404,7 @@ vid_write(uint32_t addr, uint8_t val, void *priv)
         return;
 
     if (dev->is_sl2) {
-        if (vid->array[5] & 1)
+        if (SL_EXT(vid))
             vid->b8000[addr & 0xffff] = val;
         else {
             if ((addr & 0x7fff) < vid->b8000_limit)
@@ -395,7 +425,7 @@ vid_read(uint32_t addr, void *priv)
         return 0xff;
 
     if (dev->is_sl2) {
-        if (vid->array[5] & 1)
+        if (SL_EXT(vid))
             return (vid->b8000[addr & 0xffff]);
         if ((addr & 0x7fff) < vid->b8000_limit)
             return (vid->b8000[addr & 0x7fff]);
@@ -426,7 +456,7 @@ vid_render(tandy_t *dev, int line, int hos_offs)
     cols[0]       = (vid->array[2] & 0xf) + 16;
 
     if (line < 0) {
-        if (dev->is_sl2 && (vid->array[5] & 1)) {
+        if (dev->is_sl2 && SL_EXT(vid)) {
             vid->memaddr += vid->crtc[1] * 2;
         } else {
             vid->memaddr += vid->crtc[1];
@@ -466,7 +496,7 @@ vid_render(tandy_t *dev, int line, int hos_offs)
         vid->monitor->target_buffer->line[line][out_x + c] = border_val;
     }
 
-    if (dev->is_sl2 && (vid->array[5] & 1)) { /*640x200x16*/
+    if (dev->is_sl2 && SL_EXT(vid)) { /*640x200x16*/
         for (x = 0; x < vid->crtc[1] * 2; x++) {
             dat = (vid->vram[(vid->memaddr << 1) & 0xffff] << 8) | vid->vram[((vid->memaddr << 1) + 1) & 0xffff];
             vid->memaddr++;
@@ -819,7 +849,7 @@ vid_poll(void *priv)
             vid->vadj--;
             if (!vid->vadj) {
                 vid->dispon = 1;
-                if (dev->is_sl2 && (vid->array[5] & 1))
+                if (dev->is_sl2 && SL_EXT(vid))
                     vid->memaddr = vid->memaddr_backup = vid->crtc[13] | (vid->crtc[12] << 8);
                 else
                     vid->memaddr = vid->memaddr_backup = (vid->crtc[13] | (vid->crtc[12] << 8)) & 0x3fff;
@@ -842,7 +872,7 @@ vid_poll(void *priv)
                 if (!vid->vadj)
                     vid->dispon = 1;
                 if (!vid->vadj) {
-                    if (dev->is_sl2 && (vid->array[5] & 1))
+                    if (dev->is_sl2 && SL_EXT(vid))
                         vid->memaddr = vid->memaddr_backup = vid->crtc[13] | (vid->crtc[12] << 8);
                     else
                         vid->memaddr = vid->memaddr_backup = (vid->crtc[13] | (vid->crtc[12] << 8)) & 0x3fff;

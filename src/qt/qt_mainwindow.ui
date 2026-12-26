@@ -88,13 +88,16 @@
     <addaction name="actionFullscreen"/>
     <addaction name="actionToggle_OSD"/>
     <addaction name="separator"/>
+    <addaction name="actionTurbo"/>
     <addaction name="actionFast_forward"/>
     <addaction name="actionForce_interpretation"/>
     <addaction name="separator"/>
     <addaction name="actionHard_Reset"/>
+    <addaction name="actionHard_reset_into_setup"/>
     <addaction name="actionCtrl_Alt_Del"/>
     <addaction name="separator"/>
     <addaction name="actionCtrl_Alt_Esc"/>
+    <addaction name="actionSend_underscore"/>
     <addaction name="actionNon_maskable_interrupt"/>
     <addaction name="separator"/>
     <addaction name="actionACPI_Shutdown"/>
@@ -151,10 +154,9 @@
     <addaction name="actionBegin_trace"/>
     <addaction name="actionEnd_trace"/>
     <addaction name="separator"/>
-    <addaction name="actionPCI_devices"/>
-    <addaction name="actionMCA_devices"/>
-    <addaction name="actionEISA_devices"/>
+    <addaction name="actionBus_devices"/>
     <addaction name="actionMemory_viewer"/>
+    <addaction name="actionSoftware_keyboard"/>
     <addaction name="separator"/>
     <addaction name="actionOpen_printer_tray"/>
     <addaction name="actionOpen_screenshots_folder"/>
@@ -241,6 +243,12 @@
     </widget>
     <addaction name="menuMain_monitor"/>
     <addaction name="actionShow_non_primary_monitors"/>
+    <widget class="QMenu" name="menuSecondary_monitors">
+     <property name="title">
+      <string>Non-primary monitors</string>
+     </property>
+    </widget>
+    <addaction name="menuSecondary_monitors"/>
     <addaction name="separator"/>
     <addaction name="actionResizable_window"/>
     <addaction name="actionRemember_size_and_position"/>
@@ -374,6 +382,17 @@
     <string>Hard reset</string>
    </property>
   </action>
+  <action name="actionHard_reset_into_setup">
+   <property name="text">
+    <string>Hard reset into &amp;Setup (hold HELP)</string>
+   </property>
+   <property name="toolTip">
+    <string>Hard reset holding the HELP key, to enter the setup menu</string>
+   </property>
+   <property name="visible">
+    <bool>false</bool>
+   </property>
+  </action>
   <action name="actionCtrl_Alt_Del">
    <property name="icon">
     <iconset resource="../qt_resources.qrc">
@@ -384,6 +403,14 @@
    </property>
    <property name="toolTip">
     <string>Press Ctrl+Alt+Del</string>
+   </property>
+  </action>
+  <action name="actionSend_underscore">
+   <property name="text">
+    <string>Send &amp;underscore</string>
+   </property>
+   <property name="toolTip">
+    <string>Type an underscore (Shift+RO)</string>
    </property>
   </action>
   <action name="actionCtrl_Alt_Esc">
@@ -811,6 +838,14 @@
     <string>Show MIDI &amp;LCD</string>
    </property>
   </action>
+  <action name="actionSoftware_keyboard">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Software &amp;keyboard</string>
+   </property>
+  </action>
   <action name="actionOpenGL">
    <property name="checkable">
     <bool>true</bool>
@@ -909,19 +944,9 @@
     <number>2</number>
    </property>
   </action>
-  <action name="actionPCI_devices">
+  <action name="actionBus_devices">
    <property name="text">
-    <string>&amp;PCI devices…</string>
-   </property>
-  </action>
-  <action name="actionMCA_devices">
-   <property name="text">
-    <string>&amp;MCA devices…</string>
-   </property>
-  </action>
-  <action name="actionEISA_devices">
-   <property name="text">
-    <string>&amp;EISA devices…</string>
+    <string>&amp;Expansion bus devices…</string>
    </property>
   </action>
   <action name="actionMemory_viewer">
@@ -1113,6 +1138,23 @@
    </property>
    <property name="text">
     <string>&amp;8x</string>
+   </property>
+  </action>
+  <action name="actionTurbo">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="checked">
+    <bool>true</bool>
+   </property>
+   <property name="visible">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>Turbo</string>
+   </property>
+   <property name="toolTip">
+    <string>Turbo</string>
    </property>
   </action>
   <action name="actionFast_forward">

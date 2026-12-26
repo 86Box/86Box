@@ -315,6 +315,8 @@ lm78_reset(void *priv)
             /* regs[1] and regs[2] start at 0x80 */
             dev->as99127f.regs[1][0x00] = 0x88;
             dev->as99127f.regs[1][0x01] = 0x10;
+            dev->as99127f.regs[1][0x02] = 0x02; /* bit 1: powered on by user (button), not by AC restore; BIOS soft-offs
+                                                   otherwise. this is needed for some machines like the ASUS P2B-AE. */
             dev->as99127f.regs[1][0x03] = 0x02; /* GPO, but things break if GPO16 isn't set */
             dev->as99127f.regs[1][0x04] = 0x01;
             dev->as99127f.regs[1][0x05] = 0x1f;

@@ -21,7 +21,6 @@ extern "C" {
 
 extern int  vnc_init(void *);
 extern void vnc_close(void);
-extern void vnc_resize(int x, int y);
 extern int  vnc_pause(void);
 
 extern void vnc_kbinput(int, int);

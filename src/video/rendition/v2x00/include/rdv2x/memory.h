@@ -10,6 +10,7 @@ typedef struct rdv_memory {
     size_t local_bytes;
     const uint8_t *rom;
     size_t rom_bytes;
+    const uint8_t *creative_flash; /* Optional CT6240 board flash, exactly 128 KiB. */
     /* RDV-EVID-051: read observer may satisfy a *local* memory request from
      * validated cache payload. Missing/disabled caches always fall through
      * to backing memory. Instruction and data traffic stay distinct. */
@@ -37,6 +38,14 @@ typedef struct rdv_memory {
      * reads 0 and drops writes instead of wrapping onto low VRAM or faulting. */
     bool permissive_unpopulated;
 } rdv_memory;
+#define RDV_CREATIVE_FLASH_BASE UINT32_C(0xfff00000)
+#define RDV_CREATIVE_FLASH_BYTES RDV_ROM_BYTES
+
+static inline bool rdv_creative_flash_contains(uint32_t address, unsigned bytes) {
+    const uint32_t offset = address - RDV_CREATIVE_FLASH_BASE;
+    return bytes && bytes <= RDV_CREATIVE_FLASH_BYTES && offset <= RDV_CREATIVE_FLASH_BYTES - bytes;
+}
+
 rdv_result rdv_memory_read(rdv_memory *m, uint32_t address, unsigned size, uint32_t *out);
 /* GPU masters read authoritative canonical VRAM, independently of RISC
  * I/D-cache payloads and outstanding CPU-cache miss deadlines. */

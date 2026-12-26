@@ -170,6 +170,8 @@ void mem_debug_add(uint8_t (*read_b)(uint32_t addr, void *priv), void (*write_b)
    hooks on every legacy-window access, which do nothing without one. */
 void ibm8514_set_poll(svga_t *svga) { (void) svga; abort(); }
 void ibm8514_recalctimings(svga_t *svga) { (void) svga; abort(); }
+void ibm8514_output_recalctimings(svga_t *svga) { (void) svga; abort(); }
+void ibm8514_redraw(svga_t *svga) { (void) svga; abort(); }
 void xga_write_test(uint32_t addr, uint8_t val, void *priv) { (void) addr; (void) val; (void) priv; }
 uint8_t xga_read_test(uint32_t addr, void *priv) { (void) addr; (void) priv; return 0xff; }
 void xga_set_poll(svga_t *svga) { (void) svga; abort(); }

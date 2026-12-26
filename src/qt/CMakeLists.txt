@@ -222,6 +222,8 @@ add_library(ui STATIC
     qt_settingsotherperipherals.ui
     qt_settingspcmcia.cpp
     qt_settingspcmcia.hpp
+    qt_netlinkoptions.cpp
+    qt_netlinkoptions.hpp
     qt_pccard_menu.cpp
     qt_pccard_menu.hpp
     qt_settings_bus_tracking.cpp
@@ -232,6 +234,8 @@ add_library(ui STATIC
     qt_deviceconfig.cpp
     qt_deviceconfig.hpp
     qt_deviceconfig.ui
+    qt_deviceconfig_pc98_118.cpp
+    qt_deviceconfig_pc98_118.hpp
     qt_joystickconfiguration.cpp
     qt_joystickconfiguration.hpp
     qt_joystickconfiguration.ui
@@ -257,6 +261,10 @@ add_library(ui STATIC
     qt_harddiskdialog.hpp
     qt_harddiskdialog.ui
 
+    qt_drive_list.cpp
+    qt_drivetreeview.cpp
+    qt_drivetreeview.hpp
+    qt_drive_list.hpp
     qt_harddrive_common.cpp
     qt_harddrive_common.hpp
     qt_models_common.cpp
@@ -277,6 +285,9 @@ add_library(ui STATIC
 
     qt_midilcd.hpp
     qt_midilcd.cpp
+    qt_softkeyboard.hpp
+    qt_softkeyboard_layouts.cpp
+    qt_softkeyboard.cpp
 
     qt_styleoverride.cpp
     qt_styleoverride.hpp
@@ -291,17 +302,9 @@ add_library(ui STATIC
     qt_vulkanwindowrenderer.hpp
     qt_vulkanwindowrenderer.cpp
 
-    qt_pcidevicelist.hpp
-    qt_pcidevicelist.cpp
-    qt_pcidevicelist.ui
-
-    qt_mcadevicelist.hpp
-    qt_mcadevicelist.cpp
-    qt_mcadevicelist.ui
-
-    qt_eisadevicelist.hpp
-    qt_eisadevicelist.cpp
-    qt_eisadevicelist.ui
+    qt_busdevicelist.hpp
+    qt_busdevicelist.cpp
+    qt_busdevicelist.ui
 
     qt_memoryviewer.hpp
     qt_memoryviewer.cpp
@@ -781,4 +784,21 @@ if(BUILD_TESTING)
         endif()
     endif()
     add_test(NAME DebuggerCommands COMMAND debugger_commands_tests)
+
+    add_executable(pc98_118_deviceconfig_tests
+        ../../tests/qt/pc98_118_deviceconfig_test.cpp
+        qt_deviceconfig_pc98_118.cpp qt_deviceconfig_pc98_118.hpp
+    )
+    target_include_directories(pc98_118_deviceconfig_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    target_link_libraries(pc98_118_deviceconfig_tests PRIVATE Qt${QT_MAJOR}::Widgets)
+    if(QT_STATIC)
+        if(USE_QT6)
+            qt_import_plugins(pc98_118_deviceconfig_tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
+        else()
+            qt5_import_plugins(pc98_118_deviceconfig_tests INCLUDE Qt5::QOffscreenIntegrationPlugin)
+        endif()
+    endif()
+    add_test(NAME PC98_118_DeviceConfig COMMAND pc98_118_deviceconfig_tests)
 endif()

@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-10-02 20:17+0000\n"
-"Last-Translator: dob205 <dominik.babic0@gmail.com>\n"
+"PO-Revision-Date: 2026-12-17 04:26+0000\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Croatian <https://weblate.86box.net/projects/86box/86box/hr/>"
 "\n"
 "Language: hr-HR\n"
@@ -10,7 +10,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: hr_HR\n"
 "X-Source-Language: en_US\n"
 
@@ -25,6 +25,12 @@ msgstr "&Desni CTRL je lijevi ALT"
 
 msgid "&Hard reset"
 msgstr "&Ponovno pokretanje"
+
+msgid "Hard reset into &Setup (hold HELP)"
+msgstr ""
+
+msgid "Hard reset holding the HELP key, to enter the setup menu"
+msgstr ""
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -185,7 +191,7 @@ msgstr "Promjeni kontrast za crno-bijeli zaslon"
 msgid "Disable pixel and line doubling"
 msgstr ""
 
-msgid "Video capture card"
+msgid "Video capture card:"
 msgstr ""
 
 msgid "Video input"
@@ -440,17 +446,32 @@ msgstr "&Slika…"
 msgid "E&xport to 86F…"
 msgstr "&Izvozi u 86F…"
 
+msgid "Nex&t disk"
+msgstr ""
+
+msgid "Nex&t disc"
+msgstr ""
+
+msgid "Pre&vious disk"
+msgstr ""
+
+msgid "Pre&vious disc"
+msgstr ""
+
 msgid "&Mute"
 msgstr "&Isključi zvuk"
-
-msgid "E&mpty"
-msgstr "&Prazno"
 
 msgid "Reload previous image"
 msgstr "Ponovo učitaj prethodnu sliku"
 
 msgid "Mount &folder…"
 msgstr "Montiraj &mapu…"
+
+msgid "Mount folder (&High Sierra)…"
+msgstr ""
+
+msgid "Mount folder (&UDF only)…"
+msgstr ""
 
 msgid "Preferences"
 msgstr "Postavke"
@@ -479,14 +500,8 @@ msgstr "U redu"
 msgid "Cancel"
 msgstr "Otkaži"
 
-msgid "&Default"
-msgstr "Zadano"
-
 msgid "Language:"
 msgstr "Jezik:"
-
-msgid "Gain"
-msgstr "Pojačavanje"
 
 msgid "File name:"
 msgstr "Ime datoteke:"
@@ -496,9 +511,6 @@ msgstr "Veličina diska:"
 
 msgid "RPM mode:"
 msgstr "Način broja okretaja:"
-
-msgid "Progress:"
-msgstr "Napredak:"
 
 msgid "Width:"
 msgstr "Širina:"
@@ -521,12 +533,6 @@ msgstr "Učinkovitost"
 msgid "Machine type:"
 msgstr "Tip sistema:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Socket 168 i 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (Razno)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1996] Socket 7 (jednostruko napajanje)"
 
@@ -548,11 +554,17 @@ msgstr "Procesor:"
 msgid "CPU type:"
 msgstr "Tip procesora:"
 
-msgid "Speed:"
-msgstr "Brzina:"
-
 msgid "Frequency:"
 msgstr "Frekvencija:"
+
+msgid "Underclocked"
+msgstr ""
+
+msgid "Overclocked"
+msgstr ""
+
+msgid "Engineering Sample"
+msgstr ""
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -746,9 +758,6 @@ msgstr "Izlaz MIDI:"
 msgid "Standalone MPU-401"
 msgstr "Samostalni MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "Koristi FLOAT32 za zvuk"
-
 msgid "FM synth driver:"
 msgstr "Drajver za FM sintisajzer:"
 
@@ -782,10 +791,16 @@ msgstr ""
 msgid "Stereo"
 msgstr ""
 
+msgid "Stereo Sound Module"
+msgstr ""
+
 msgid "&Add"
 msgstr ""
 
 msgid "Audio file"
+msgstr ""
+
+msgid "Audio and video files"
 msgstr ""
 
 msgid "Network stream"
@@ -833,8 +848,20 @@ msgstr "DMA ECP unutrašnjeg LPT-a:"
 msgid "Floppy disk controller:"
 msgstr "Kontroler diskete:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "Kontroler CD-ROM:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Sučelje Mitsumi"
@@ -908,20 +935,19 @@ msgstr ""
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
 msgstr ""
 
-msgid "Hard disks:"
-msgstr "Tvrdi diskovi:"
-
-msgid "Firmware Version"
-msgstr "Verzija firmvera"
-
 msgid "DSP Version"
 msgstr "Verzija DSP-a"
 
-msgid "&New…"
+#, fuzzy
+msgid "&Add new…"
 msgstr "&Novi…"
 
-msgid "&Existing…"
+#, fuzzy
+msgid "Add &existing…"
 msgstr "&Postojeći…"
+
+msgid "&Add…"
+msgstr ""
 
 msgid "&Remove"
 msgstr "&Ukloni"
@@ -941,6 +967,27 @@ msgstr ""
 msgid "Onboard"
 msgstr ""
 
+msgid "Onboard %1"
+msgstr ""
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
+
+msgid "Onboard controller"
+msgstr ""
+
+msgid "No controller"
+msgstr ""
+
+msgid "Size"
+msgstr "Veličina"
+
 msgid "%1: no free channels"
 msgstr ""
 
@@ -956,9 +1003,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr ""
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Sektori:"
 
@@ -968,6 +1012,21 @@ msgstr "Glave:"
 msgid "Cylinders:"
 msgstr "Cilindri:"
 
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
+
 msgid "Size (MB):"
 msgstr "Veličina (MB):"
 
@@ -976,6 +1035,12 @@ msgstr "Tip:"
 
 msgid "Image Format:"
 msgstr "Format slike:"
+
+msgid "Allocation:"
+msgstr ""
+
+msgid "Cluster size:"
+msgstr ""
 
 msgid "Block Size:"
 msgstr "Veličina slike:"
@@ -1007,11 +1072,8 @@ msgstr "3,5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3,5\" 1,44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3,5\" 1,25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3,5\" 1,44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3,5\" 1,44M/1,25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3,5\" 2,88M"
@@ -1034,11 +1096,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "MO pogoni"
 
+msgid "MO:"
+msgstr "MO:"
+
 msgid "MD DATA drives"
 msgstr ""
 
-msgid "MO:"
-msgstr "MO:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Pogoni izmjenjivih diskova"
@@ -1199,13 +1264,22 @@ msgstr "Zvuk"
 msgid "%1 (not detected)"
 msgstr ""
 
-msgid "%1 Hz (host will resample)"
-msgstr ""
-
 msgid "Network"
 msgstr "Mreža"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
+msgstr ""
+
+msgid "Subnet:"
+msgstr ""
+
+msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
+msgstr ""
+
+msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
+msgstr ""
+
+msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
 msgstr ""
 
 msgid "Ports (COM & LPT)"
@@ -1222,6 +1296,18 @@ msgstr "Serijska vrata"
 
 msgid "Serial ports:"
 msgstr "Serijska vrata:"
+
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1304,13 +1390,13 @@ msgstr ""
 msgid "Could not use %1 as a CompactFlash image."
 msgstr ""
 
-msgid "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
+
+msgid "PC Card bridge:"
 msgstr ""
 
-msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
-msgstr ""
-
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
 
 msgid "Network:"
@@ -1320,6 +1406,24 @@ msgid "Socket %1"
 msgstr ""
 
 msgid "Socket %1: %2"
+msgstr ""
+
+msgid "PC Cards"
+msgstr ""
+
+msgid "PC Card &%1 (%2) %3"
+msgstr ""
+
+msgid "PC Card %1 (%2) %3"
+msgstr ""
+
+msgid "Interrupt wiring"
+msgstr ""
+
+msgid "ISA IRQs (laptop)"
+msgstr ""
+
+msgid "PCI INTA# (add-in card)"
 msgstr ""
 
 msgid "Other devices"
@@ -1342,9 +1446,6 @@ msgstr "Pritisnite %1 ili srednji gumb miša za otpuštanje miša"
 
 msgid "Press %1 or side button to release mouse"
 msgstr "Pritisnite %1 ili bočni gumb za otpuštanje miša"
-
-msgid "Bus"
-msgstr "Bus"
 
 msgid "File"
 msgstr "Datoteka"
@@ -1463,6 +1564,9 @@ msgstr "Bez"
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS: %2, %3, %4)"
 
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
+
 msgid "Floppy %1 (%2): %3"
 msgstr "Disketa %1 (%2): %3"
 
@@ -1507,6 +1611,9 @@ msgstr ""
 
 msgid "Welcome to 86Box!"
 msgstr "Dobrodošli u 86Box!"
+
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
 
 msgid "Internal device"
 msgstr "Uunutarnji uređaj"
@@ -1667,10 +1774,34 @@ msgstr "Ne pokazi više ovu poruku"
 msgid "CD-ROM images"
 msgstr "CD-ROM slike"
 
+msgid "DVD-RAM images"
+msgstr ""
+
+msgid "DVD-RAM image"
+msgstr ""
+
+msgid "ISO DVD-RAM images"
+msgstr ""
+
+msgid "Raw DVD-RAM images"
+msgstr ""
+
+msgid "PD cartridge image"
+msgstr ""
+
+msgid "PD cartridge images"
+msgstr ""
+
 msgid "&New CD-R image…"
 msgstr ""
 
 msgid "New CD-R&W image…"
+msgstr ""
+
+msgid "New &DVD-RAM image…"
+msgstr ""
+
+msgid "New &PD cartridge image…"
 msgstr ""
 
 msgid "CD-RW image"
@@ -1683,6 +1814,12 @@ msgid "Aaru images"
 msgstr ""
 
 msgid "Unable to create image"
+msgstr ""
+
+msgid "The DVD-RAM image could not be created:\n%1"
+msgstr ""
+
+msgid "The PD cartridge image could not be created:\n%1"
 msgstr ""
 
 msgid "%1 Device Configuration"
@@ -1709,10 +1846,7 @@ msgstr ""
 msgid "Initialize memory switch on boot (SW3)"
 msgstr ""
 
-msgid "Onboard 26K sound (SW7)"
-msgstr ""
-
-msgid "Onboard: %1"
+msgid "Onboard FM sound (SW7)"
 msgstr ""
 
 msgid "Floppy port switching (SW3-1)"
@@ -1736,13 +1870,7 @@ msgstr ""
 msgid "640 KB (2DD)"
 msgstr ""
 
-msgid "Raise IRQ 2 on every vertical retrace"
-msgstr ""
-
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr ""
-
-msgid "Override CPU type in BDA (0480h)"
 msgstr ""
 
 msgid "NEC PC-9801-27 SASI interface"
@@ -1767,9 +1895,6 @@ msgid "Unit 1 drive type switches"
 msgstr ""
 
 msgid "BIOS ROM address switches"
-msgstr ""
-
-msgid "Board ROM (8 KiB, two chips required)"
 msgstr ""
 
 msgid "IRQ 13 (PC-98 mouse clock)"
@@ -1817,9 +1942,6 @@ msgstr ""
 msgid "Interrupt level"
 msgstr ""
 
-msgid "Sound BIOS address"
-msgstr ""
-
 msgid "20 MB (8-head)"
 msgstr ""
 
@@ -1837,6 +1959,9 @@ msgstr ""
 
 msgid "Monitor in sleep mode"
 msgstr "Ekran u stanju mirovanja"
+
+msgid "No signal"
+msgstr ""
 
 msgid "GLSL shaders"
 msgstr "GLSL shaderi"
@@ -2089,6 +2214,12 @@ msgstr "Postavi &ikonu…"
 msgid "Select an icon"
 msgstr "Odaberite ikonu"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "K&loniraj…"
 
@@ -2137,12 +2268,6 @@ msgstr "Uklanjanje direktorija nije uspjelo"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "Neke datoteke u direktoriju sistema nisu mogle biti izbrisane. Izbrišite ih ručno."
 
-msgid "Build"
-msgstr "Build"
-
-msgid "Version"
-msgstr "Verzija"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "Dostupno je ažuriranje za 86Box: %1 %2"
 
@@ -2178,12 +2303,6 @@ msgstr "Nema snimke zaslona"
 
 msgid "Search"
 msgstr "Pretraživanje"
-
-msgid "Searching for VMs…"
-msgstr "Traženje virtualnih sistema…"
-
-msgid "Found %1"
-msgstr "Pronađeno %1"
 
 msgid "System"
 msgstr "Sistem"
@@ -2262,14 +2381,8 @@ msgstr "Nije moguće pročitati datoteku"
 msgid "Unable to write file"
 msgstr "Nije moguće napisati datoteku"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "HDI ili HDX slike s veličinom sektora koja nije 512 kB nisu podržane."
-
 msgid "Disk image file already exists"
 msgstr "Slika diska već postoji"
-
-msgid "Please specify a valid file name."
-msgstr "Molimte unesite važeći naziv datoteke."
 
 msgid "Disk image created"
 msgstr "Slika je stvorena"
@@ -2333,6 +2446,9 @@ msgstr "HDI slika"
 msgid "HDX image"
 msgstr "HDX slika"
 
+msgid "Dynamic VHD images"
+msgstr ""
+
 msgid "Fixed-size VHD"
 msgstr "VHD fiksne veličine"
 
@@ -2341,6 +2457,15 @@ msgstr "VHD dinamičke veličine"
 
 msgid "Differencing VHD"
 msgstr "Različiti VHD"
+
+msgid "QCOW2 image"
+msgstr ""
+
+msgid "QCOW2 images"
+msgstr ""
+
+msgid "Differencing QCOW2 image"
+msgstr ""
 
 msgid "(N/A)"
 msgstr "(Bez)"
@@ -2362,6 +2487,18 @@ msgstr "VHD dinamičke veličine (.vhd)"
 
 msgid "Differencing VHD (.vhd)"
 msgstr "Različiti VHD (.vhd)"
+
+msgid "QCOW2 image (.qcow2)"
+msgstr ""
+
+msgid "Differencing QCOW2 image (.qcow2)"
+msgstr ""
+
+msgid "Safe writes (QCOW2): order every write on the host disk; slower"
+msgstr ""
+
+msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
+msgstr ""
 
 msgid "Large blocks (2 MB)"
 msgstr "Veliki blokovi (2 MB)"
@@ -2516,8 +2653,23 @@ msgstr "Alat za tablet"
 msgid "Joystick configuration"
 msgstr "Konfiguracija palice za igru"
 
+msgid "GamePad model"
+msgstr ""
+
+msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
+msgstr ""
+
+msgid "GamePad configuration"
+msgstr ""
+
+msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
+msgstr ""
+
 msgid "Device"
 msgstr "Uređaj"
+
+msgid "Triggers (combined)"
+msgstr ""
 
 msgid "%1 (X axis)"
 msgstr "%1 (os X)"
@@ -2525,44 +2677,26 @@ msgstr "%1 (os X)"
 msgid "%1 (Y axis)"
 msgstr "%1 (os Y)"
 
-msgid "PCI devices"
-msgstr "Uređaji PCI"
+msgid "No devices."
+msgstr ""
 
-msgid "&PCI devices…"
-msgstr "Uređaji PCI…"
+msgid "Expansion bus devices"
+msgstr ""
 
-msgid "No PCI devices."
-msgstr "Nema uređaja PCI."
+msgid "&Expansion bus devices…"
+msgstr ""
 
-msgid "List of PCI devices:"
-msgstr "Spisak uređaja PCI:"
+msgid "Download file"
+msgstr ""
 
-msgid "MCA devices"
-msgstr "Uređaji MCA"
-
-msgid "&MCA devices…"
-msgstr "Uređaji MCA…"
-
-msgid "No MCA devices."
-msgstr "Nema uređaja MCA."
-
-msgid "List of MCA devices:"
-msgstr "Spisak uređaja MCA:"
-
-msgid "EISA devices"
-msgstr "Uređaji EISA"
-
-msgid "&EISA devices…"
-msgstr "Uređaji EISA…"
-
-msgid "No EISA devices."
-msgstr "Nema uređaja EISA."
-
-msgid "List of EISA devices:"
-msgstr "Spisak uređaja EISA:"
+msgid "Main window monitor"
+msgstr ""
 
 msgid "Show non-&primary monitors"
 msgstr "Prikaži neprimarne monitore"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "Otvori mapu snimaka zaslona…"
@@ -2590,6 +2724,12 @@ msgstr "Stvori…"
 
 msgid "Host CD/DVD Drive (%1)"
 msgstr "CD/DVD pogon nositelja (%1)"
+
+msgid "The drive is in use by another application. Close it and select the drive again."
+msgstr ""
+
+msgid "The drive cannot be opened. See the log for more information."
+msgstr ""
 
 msgid "Unknown Bus"
 msgstr "Nepoznata sabirnica"
@@ -2660,8 +2800,8 @@ msgstr "Premjestio sam ga"
 msgid "I Copied It"
 msgstr "Kopirao sam ga"
 
-msgid "86Box Monitor #%1"
-msgstr "Monitor 86Box-a %1"
+msgid "Monitor #%1"
+msgstr "Monitor %1"
 
 msgid "MiB"
 msgstr "MiB"
@@ -2791,6 +2931,9 @@ msgstr ""
 
 msgid "MIDI Input Device"
 msgstr "Ulazni uređaj MIDI"
+
+msgid "Emulate MIDI cable delay"
+msgstr ""
 
 msgid "BIOS file"
 msgstr "Datoteka BIOS-a"
@@ -2936,6 +3079,9 @@ msgstr "Taktovit MIDI"
 msgid "Output Gain"
 msgstr "Pojačavanje izlaza"
 
+msgid "ROM folder"
+msgstr ""
+
 msgid "Chorus"
 msgstr "Zbor"
 
@@ -3001,9 +3147,6 @@ msgstr "Revizija"
 
 msgid "Controller"
 msgstr "Kontroler"
-
-msgid "Show Crosshair"
-msgstr "Pokaži nišanski kursor"
 
 msgid "DMA"
 msgstr "DMA"
@@ -3107,14 +3250,11 @@ msgstr "Adresa Adlib"
 msgid "Use EEPROM setting"
 msgstr "Koristi postavku iz EEPROM-a"
 
-msgid "WSS IRQ"
-msgstr "IRQ WSS-a"
-
-msgid "WSS DMA"
-msgstr "DMA WSS-a"
-
 msgid "RTC IRQ"
 msgstr "IRQ sata u stvarnom vremenu"
+
+msgid "GLaTICK BIOS extension"
+msgstr ""
 
 msgid "RTC Port Address"
 msgstr "Adresa sata u stvarnom vremenu"
@@ -3130,9 +3270,6 @@ msgstr "Omogući OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "Primaj ulaz MIDI (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "Niski DMA SB-a"
 
 msgid "6CH variant (6-channel)"
 msgstr "Varianta 6CH (6 kanala)"
@@ -3161,8 +3298,11 @@ msgstr "Adresa EMU8000-a"
 msgid "Codec"
 msgstr "Kodek"
 
-msgid "GUS type"
-msgstr "Vrsta GUS-a"
+msgid "Enable legacy audio at power-on"
+msgstr ""
+
+msgid "Connect SB-Link cable with supported boards"
+msgstr ""
 
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Omogući naredbu 0x04 \"Izlazi iz 86Box-a\""
@@ -3193,12 +3333,6 @@ msgstr "Set znakova"
 
 msgid "XGA type"
 msgstr "Vrsta kartice XGA"
-
-msgid "Instance"
-msgstr "Primjer"
-
-msgid "MMIO Address"
-msgstr "Adresa MMIO-a"
 
 msgid "RAMDAC type"
 msgstr "Vrsta RAMDAC-a"
@@ -3278,8 +3412,116 @@ msgstr "Veličina memorije EMS 1"
 msgid "EMS 2 Memory Size"
 msgstr "Veličina memorije EMS 2"
 
-msgid "Enable EMS"
-msgstr "Omogući EMS"
+msgid "Range 1 start address (KB)"
+msgstr ""
+
+msgid "Range 1 size (KB, 0 = none)"
+msgstr ""
+
+msgid "Range 2 start address (KB)"
+msgstr ""
+
+msgid "Range 2 size (KB, 0 = none)"
+msgstr ""
+
+msgid "EMS Fast Mode (16-bit EMS)"
+msgstr ""
+
+msgid "Off (8-bit)"
+msgstr ""
+
+msgid "On (16-bit)"
+msgstr ""
+
+msgid "Dual Page Mode"
+msgstr ""
+
+msgid "Conventional Memory Starting Address"
+msgstr ""
+
+msgid "Memory used for Base 640K"
+msgstr ""
+
+msgid "Up to 256K"
+msgstr ""
+
+msgid "Up to 512K"
+msgstr ""
+
+msgid "Up to 768K"
+msgstr ""
+
+msgid "Conventional Memory"
+msgstr ""
+
+msgid "260H (default)"
+msgstr ""
+
+msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr ""
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
+msgstr ""
+
+msgid "Extended memory start (KB)"
+msgstr ""
+
+msgid "Extended memory size (KB)"
+msgstr ""
+
+msgid "EMS transfer width"
+msgstr ""
+
+msgid "Board control address"
+msgstr ""
+
+msgid "I/O address (switches)"
+msgstr ""
+
+msgid "I/O address (new EEPROM)"
+msgstr ""
+
+msgid "268H (factory)"
+msgstr ""
+
+msgid "Bus (PC selection plug)"
+msgstr ""
+
+msgid "8-bit (plug fitted)"
+msgstr ""
+
+msgid "16-bit (no plug)"
+msgstr ""
+
+msgid "Conventional fill (new EEPROM)"
+msgstr ""
+
+msgid "Extended memory start KB (new EEPROM, 0 = none)"
+msgstr ""
+
+msgid "Extended memory size KB (new EEPROM)"
+msgstr ""
+
+msgid "ASIC revision"
+msgstr ""
+
+msgid "Rev 1 (512K extended granularity)"
+msgstr ""
+
+msgid "Rev 2 (128K extended granularity)"
+msgstr ""
+
+msgid "6MB Piggyback Option"
+msgstr ""
+
+msgid "Board number (jumper E9-E12)"
+msgstr ""
 
 msgid "Address for > 2 MB"
 msgstr "Adresa za > 2 MB"
@@ -3721,16 +3963,16 @@ msgid "[Generic] 1995 (5200 RPM)"
 msgstr "[Generični] 1995 (5200 okr./min)"
 
 msgid "[Generic] 1996 (5400 RPM)"
-msgstr "[Generični] (5400 okr./min)"
+msgstr "[Generični] 1996 (5400 okr./min)"
 
 msgid "[Generic] 1997 (5400 RPM)"
-msgstr "[Generični] (5400 okr./min)"
+msgstr "[Generični] 1997 (5400 okr./min)"
 
 msgid "[Generic] 1998 (5400 RPM)"
-msgstr "[Generični] (5400 okr./min)"
+msgstr "[Generični] 1998 (5400 okr./min)"
 
 msgid "[Generic] 2000 (7200 RPM)"
-msgstr "[Generični] (7200 okr./min)"
+msgstr "[Generični] 2000 (7200 okr./min)"
 
 msgid "[Generic] 2004 (10000 RPM)"
 msgstr "[Generični] 2004 (10000 okr./min)"
@@ -4071,6 +4313,9 @@ msgstr "Opcije kompozitnog načina CGA"
 msgid "Monitor EDID"
 msgstr "EDID monitora"
 
+msgid "VGA Interrupt"
+msgstr ""
+
 msgid "Export…"
 msgstr "Izvoz…"
 
@@ -4215,10 +4460,7 @@ msgstr "Desni kanal"
 msgid "Allow Flash BIOS Updates"
 msgstr "Omogoući ažiriranje BIOS-a kroz Flash"
 
-msgid "Slot #"
-msgstr "Slot br."
-
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Paralelna vrata"
 
 msgid "Paper Size"
@@ -4233,6 +4475,15 @@ msgstr "Legal (bočna)"
 msgid "B4 (sideways)"
 msgstr "B4 (bočna)"
 
+msgid "A4 (sideways)"
+msgstr ""
+
+msgid "Continuous, 10 x 11 inches"
+msgstr ""
+
+msgid "Continuous, 15 x 11 inches"
+msgstr ""
+
 msgid "Quality"
 msgstr "Kvaliteta"
 
@@ -4242,8 +4493,26 @@ msgstr "Nacrt"
 msgid "(Near) Letter"
 msgstr "(Skoro) Pismo"
 
+msgid "Draft font"
+msgstr ""
+
+msgid "Dot Matrix"
+msgstr ""
+
+msgid "Dot Matrix Mono"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Automatski unos redaka"
+
+msgid "Mincho font"
+msgstr ""
+
+msgid "Gothic font"
+msgstr ""
+
+msgid "ESC/P (Japanese)"
+msgstr ""
 
 msgid "Tandy PSSJ Clone"
 msgstr "Klon PSSJ Tandy"
@@ -4320,9 +4589,6 @@ msgstr "932 (japanski)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (tradicionalni kineski)"
 
-msgid "Sample rate:"
-msgstr "Frekvencija uzorkovanja:"
-
 msgid "Enable audio input (mic/line-in)"
 msgstr "Omogući audio ulaz (mikrofon/line-in)"
 
@@ -4331,11 +4597,6 @@ msgstr "Uređaj za unos zvuka:"
 
 msgid "Audio input sample rate:"
 msgstr "Frekvencija uzorkovanja audio ulaza:"
-
-msgid "Rate the emulator mixes to the host output device."
-msgstr ""
-"Frekvencija uzorkovanja pod kojom emulator šalje audio na izlazni uređaj "
-"hosta."
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr ""
@@ -4780,9 +5041,6 @@ msgstr ""
 msgid "Start (hex, register or seg:off):"
 msgstr ""
 
-msgid "Length (hex bytes):"
-msgstr ""
-
 msgid "Address space:"
 msgstr ""
 
@@ -4796,9 +5054,6 @@ msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessi
 msgstr ""
 
 msgid "Binary files"
-msgstr ""
-
-msgid "The length must be a hex number above 0."
 msgstr ""
 
 msgid "The fill byte must be a hex number from 00 to FF."
@@ -4864,6 +5119,12 @@ msgstr ""
 msgid "Telephone Tone Region"
 msgstr ""
 
+msgid "Automatic (system language)"
+msgstr ""
+
+msgid "Automatic (emulator language)"
+msgstr ""
+
 msgid "North America"
 msgstr ""
 
@@ -4873,10 +5134,52 @@ msgstr ""
 msgid "Continental Europe"
 msgstr ""
 
+msgid "Italy"
+msgstr ""
+
+msgid "Greece / former Yugoslavia"
+msgstr ""
+
+msgid "Czech Republic / Slovakia"
+msgstr ""
+
+msgid "Nordic / Latin America"
+msgstr ""
+
+msgid "France / francophone Africa"
+msgstr ""
+
+msgid "Russia / CIS"
+msgstr ""
+
+msgid "China"
+msgstr ""
+
+msgid "Hong Kong"
+msgstr ""
+
+msgid "Korea"
+msgstr ""
+
+msgid "Australia / Southeast Asia"
+msgstr ""
+
+msgid "New Zealand / Pacific"
+msgstr ""
+
+msgid "Southern Africa / India"
+msgstr ""
+
 msgid "Japan"
 msgstr ""
 
 msgid "Handshake Modem Standard"
+msgstr ""
+
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
 msgstr ""
 
 msgid "Automatic (from DTE speed)"
@@ -4972,7 +5275,10 @@ msgstr ""
 msgid "Card:"
 msgstr ""
 
-msgid "Hub:"
+msgid "Hub 1:"
+msgstr ""
+
+msgid "Hub 2:"
 msgstr ""
 
 msgid "Mass storage:"
@@ -4994,6 +5300,9 @@ msgid "4-port USB 1.1 hub"
 msgstr ""
 
 msgid "USB Mass Storage"
+msgstr ""
+
+msgid "USB Hub"
 msgstr ""
 
 msgid "Mount folder as a temporary floppy"
@@ -5027,6 +5336,12 @@ msgid "The folder or archive could not be read."
 msgstr ""
 
 msgid "Archives"
+msgstr ""
+
+msgid "Playlists"
+msgstr ""
+
+msgid "The playlist could not be read, or it lists no images."
 msgstr ""
 
 msgid "New USB flash drive"
@@ -5164,9 +5479,6 @@ msgstr ""
 msgid "Executables"
 msgstr ""
 
-msgid "Audio backend:"
-msgstr ""
-
 msgid "Host bridge"
 msgstr ""
 
@@ -5183,6 +5495,12 @@ msgid "Power management"
 msgstr ""
 
 msgid "USB controller"
+msgstr ""
+
+msgid "HID version"
+msgstr ""
+
+msgid "Keyboard type"
 msgstr ""
 
 msgid "AGP card"
@@ -5356,6 +5674,24 @@ msgstr ""
 msgid "Plug and Play"
 msgstr ""
 
+msgid "ISA Plug and Play"
+msgstr ""
+
+msgid "Default/legacy address"
+msgstr ""
+
+msgid "Default/legacy IRQ"
+msgstr ""
+
+msgid "IRQ (jumper)"
+msgstr ""
+
+msgid "Address (jumper)"
+msgstr ""
+
+msgid "DMA (jumper)"
+msgstr ""
+
 msgid "Chipset register address (JP3)"
 msgstr ""
 
@@ -5381,6 +5717,36 @@ msgid "Secondary controller DMA"
 msgstr ""
 
 msgid "Floppy controller enabled (jumper)"
+msgstr ""
+
+msgid "DMA 2 (Fixed IRQ 6)"
+msgstr ""
+
+msgid "1.2MB Spindle Speed"
+msgstr ""
+
+msgid "Single Speed"
+msgstr ""
+
+msgid "Dual Speed"
+msgstr ""
+
+msgid "Drive Position 0 Type"
+msgstr ""
+
+msgid "No Drive / Other (720KB, 8 inch)"
+msgstr ""
+
+msgid "360KB or 1.2MB"
+msgstr ""
+
+msgid "Drive Position 1 Type"
+msgstr ""
+
+msgid "Drive Position 2 Type"
+msgstr ""
+
+msgid "Drive Position 3 Type"
 msgstr ""
 
 msgid "Zero wait state"
@@ -5797,6 +6163,9 @@ msgstr ""
 msgid "EISA slot"
 msgstr ""
 
+msgid "EISA configuration ID type"
+msgstr ""
+
 msgid "Slot 1"
 msgstr ""
 
@@ -5810,6 +6179,24 @@ msgid "Slot 4"
 msgstr ""
 
 msgid "Boot ROM"
+msgstr ""
+
+msgid "Memory Address"
+msgstr ""
+
+msgid "Remote boot (SW6)"
+msgstr ""
+
+msgid "Remote boot timeout (SW7)"
+msgstr ""
+
+msgid "30 seconds"
+msgstr ""
+
+msgid "150 seconds"
+msgstr ""
+
+msgid "Boot ROM image"
 msgstr ""
 
 msgid "Duplex (EEPROM)"
@@ -5903,6 +6290,9 @@ msgid "Off (CPU renderer)"
 msgstr ""
 
 msgid "Video capture"
+msgstr ""
+
+msgid "Video capture:"
 msgstr ""
 
 msgid "Direct V-Port input"
@@ -6046,9 +6436,6 @@ msgstr ""
 msgid "Video input decoder"
 msgstr ""
 
-msgid "Model experimental RISC cache timing"
-msgstr ""
-
 msgid "Model shared VRAM timing"
 msgstr ""
 
@@ -6106,7 +6493,7 @@ msgstr ""
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
-msgid "PC-9861K serial board"
+msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr ""
 
 msgid "Channel 2 (COM2) interrupt"
@@ -6124,11 +6511,311 @@ msgstr ""
 msgid "PC-98 Window Accelerator Board"
 msgstr ""
 
-msgid "NEC Window Accelerator Board B (PC-9801-85)"
+msgid "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
 msgstr ""
 
-msgid "NEC Window Accelerator Board B3 (PC-9801-96)"
+msgid "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
+msgstr ""
+
+msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
 msgstr ""
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
+msgstr ""
+
+msgid "TFTP folder:"
+msgstr ""
+
+msgid "Boot file:"
+msgstr ""
+
+msgid "Select TFTP folder"
+msgstr ""
+
+msgid "Select boot file"
+msgstr ""
+
+msgid "Display output"
+msgstr ""
+
+msgid "VGA passthrough"
+msgstr ""
+
+msgid "Separate monitor"
+msgstr ""
+
+msgid "Send &underscore"
+msgstr ""
+
+msgid "Type an underscore (Shift+RO)"
+msgstr ""
+
+msgid "%1x"
+msgstr ""
+
+msgid "&Properties"
+msgstr ""
+
+msgid "Data file: %1"
+msgstr ""
+
+msgid "Parent: %1"
+msgstr ""
+
+msgid "Host disk"
+msgstr ""
+
+msgid "%1 RPM"
+msgstr ""
+
+msgid "File path: %1"
+msgstr ""
+
+msgid "Model: %1"
+msgstr ""
+
+msgid "Speed: %1"
+msgstr ""
+
+msgid "Image format: %1"
+msgstr ""
+
+msgid "Media"
+msgstr ""
+
+msgid "unlimited read"
+msgstr ""
+
+msgid "read"
+msgstr ""
+
+msgid "%1x read"
+msgstr ""
+
+msgid "%1x write"
+msgstr ""
+
+msgid "write"
+msgstr ""
+
+msgid "read/write"
+msgstr ""
+
+msgid "unlimited read/write"
+msgstr ""
+
+msgid "%1x read/write"
+msgstr ""
+
+msgid "CD-ROM drive properties"
+msgstr ""
+
+msgid "Floppy drive properties"
+msgstr ""
+
+msgid "Hard disk properties"
+msgstr ""
+
+msgid "MD DATA drive properties"
+msgstr ""
+
+msgid "Magneto-optical drive properties"
+msgstr ""
+
+msgid "Removable disk drive properties"
+msgstr ""
+
+msgid "Tape drive properties"
+msgstr ""
+
+msgid "FDC %1"
+msgstr ""
+
+msgid "Add a new CD-ROM drive"
+msgstr ""
+
+msgid "Add a new MD DATA drive"
+msgstr ""
+
+msgid "Add a new floppy drive"
+msgstr ""
+
+msgid "Add a new magneto-optical drive"
+msgstr ""
+
+msgid "Add a new removable disk drive"
+msgstr ""
+
+msgid "Add a new tape drive"
+msgstr ""
+
+msgid "No drives"
+msgstr ""
+
+msgid "No free channels"
+msgstr ""
+
+msgid "Mitsumi interface (hosted)"
+msgstr ""
+
+msgid "Mitsumi interface (Tandy VIS)"
+msgstr ""
+
+msgid "SONY CDU31A interface"
+msgstr ""
+
+msgid "SONY/Creative interface"
+msgstr ""
+
+msgid "TEAC CD-55A interface (8-bit)"
+msgstr ""
+
+msgid "TEAC CD-55A interface (16-bit)"
+msgstr ""
+
+msgid "Packet RAM"
+msgstr ""
+
+msgid "When \"None\" is selected, the network card will not be used."
+msgstr ""
+
+msgid "ECC"
+msgstr ""
+
+msgid "Correctable error rate:"
+msgstr ""
+
+msgid " per hour"
+msgstr ""
+
+msgid "Reported by the chipset; memory contents are not changed."
+msgstr ""
+
+msgid "Software &keyboard"
+msgstr ""
+
+msgid "Software Keyboard"
+msgstr ""
+
+msgid "Layout:"
+msgstr ""
+
+msgid "Auto (match machine)"
+msgstr ""
+
+msgid "Release All"
+msgstr ""
+
+msgid "Hold \"%1\" down"
+msgstr ""
+
+msgid "&Layout"
+msgstr ""
+
+msgid "&Release all held keys"
+msgstr ""
+
+msgid "PC-9801 (Classic / Katakana)"
+msgstr ""
+
+msgid "PC-9801-119 (Extended / Hiragana)"
+msgstr ""
+
+msgid "Plug and Play (SW1)"
+msgstr ""
+
+msgid "Machine group (SW2/SW3/SW11)"
+msgstr ""
+
+msgid "Group 1 (built-in FM and WSS)"
+msgstr ""
+
+msgid "Group 3 (built-in WSS)"
+msgstr ""
+
+msgid "Groups 2/4/5 (use all board functions)"
+msgstr ""
+
+msgid "PnP DMA channels (SW7)"
+msgstr ""
+
+msgid "One channel"
+msgstr ""
+
+msgid "Two channels"
+msgstr ""
+
+msgid "FM interrupt (SW5/SW6)"
+msgstr ""
+
+msgid "PCM interrupt (SW8/SW9)"
+msgstr ""
+
+msgid "Enable MIDI interrupt (SW10 off)"
+msgstr ""
+
+msgid "Joystick port at 1480h"
+msgstr ""
+
+msgid "Sound BIOS at CC000H (SW4 off)"
+msgstr ""
+
+msgid "PnP assigned"
+msgstr ""
+
+msgid "Not applicable (PnP off)"
+msgstr ""
+
+msgid "Not applicable (machine group)"
+msgstr ""
+
+msgid "Sparse"
+msgstr ""
+
+msgid "Preallocated"
+msgstr ""
+
+msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
+msgstr ""
+
+msgid "Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."
+msgstr ""
+
+msgid "Write the whole image with zeros."
+msgstr ""
+
+msgid "Parent image not found"
+msgstr ""
+
+msgid "Select the parent image"
+msgstr ""
+
+msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
+msgstr ""
+
+msgid "Could not change the parent image."
+msgstr ""
+
+msgid "QCOW2, VHD and raw images"
+msgstr ""
+
+msgid "Unsupported parent image"
+msgstr ""
+
+msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
+msgstr ""
+
+msgid "Failed to read the parent image."
+msgstr ""
+
+msgid "The parent image of this disk image cannot be read."
+msgstr ""
+
+msgid "SB IRQ"
+msgstr ""
+
+msgid "SCSI address"
+msgstr ""
+
+msgid "SCSI IRQ"
 msgstr ""

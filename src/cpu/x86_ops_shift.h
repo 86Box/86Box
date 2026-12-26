@@ -111,7 +111,7 @@
                     PREFETCH_RUN((cpu_mod == 3) ? 3 : 7, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, ea32);  \
                     break;                                                                                                       \
                 case 0x08: /*ROR w,CL*/                                                                                          \
-                    temp = (temp >> (c & 15)) | (temp << (16 - (c & 15)));                                                       \
+                    temp = (temp >> (c & 15)) | ((uint32_t) temp << (16 - (c & 15)));                                            \
                     seteaw(temp);                                                                                                \
                     if (cpu_state.abrt)                                                                                          \
                         return 1;                                                                                                \

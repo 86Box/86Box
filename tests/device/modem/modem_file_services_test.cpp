@@ -79,18 +79,6 @@ tcp_packet(uint16_t source_port, uint16_t destination_port, uint32_t seq, uint32
     return ipv4(6, server_ip, tcp);
 }
 
-static bytes
-udp_packet(uint16_t source_port, uint16_t destination_port, const bytes &payload)
-{
-    bytes udp;
-    put_be16(udp, source_port);
-    put_be16(udp, destination_port);
-    put_be16(udp, uint16_t(8 + payload.size()));
-    put_be16(udp, 0);
-    udp.insert(udp.end(), payload.begin(), payload.end());
-    return ipv4(17, server_ip, udp);
-}
-
 static std::string
 tcp_payload(const bytes &packet)
 {
@@ -181,7 +169,7 @@ class FileServices : public ::testing::Test {
 protected:
     void SetUp() override
     {
-        server = vserver_init(nullptr, server_ip, false, false, true, true, capture, &sent);
+        server = vserver_init(nullptr, server_ip, false, false, true, capture, &sent);
         ASSERT_NE(server, nullptr);
     }
 
@@ -300,48 +288,4 @@ TEST_F(FileServices, FtpRejectsWritesAndRequiresAuthentication)
               std::string::npos);
     EXPECT_NE(control.command("PORT 10,0,2,16,195,80\r\n").find("501 "), std::string::npos);
     EXPECT_NE(control.command("EPRT |2|10.0.2.15|50000|\r\n").find("522 "), std::string::npos);
-}
-
-TEST_F(FileServices, TftpReadsTestFileAndReportsMissingFiles)
-{
-    bytes request = { 0, 1 };
-    request.insert(request.end(), VSERVER_TFTP_TEST_FILE_NAME, VSERVER_TFTP_TEST_FILE_NAME
-                                                               + strlen(VSERVER_TFTP_TEST_FILE_NAME) + 1);
-    request.insert(request.end(), "octet", "octet" + sizeof("octet"));
-    bytes rrq = udp_packet(20000, 69, request);
-
-    EXPECT_TRUE(vserver_process_ipv4(server, rrq.data(), int(rrq.size())));
-    ASSERT_EQ(sent.size(), 1u);
-    EXPECT_EQ(get_be16(sent[0].data() + 20), 40000);
-    EXPECT_EQ(get_be16(sent[0].data() + 22), 20000);
-    EXPECT_EQ(get_be16(sent[0].data() + 28), 3);
-    EXPECT_EQ(get_be16(sent[0].data() + 30), 1);
-    EXPECT_EQ(std::string(reinterpret_cast<const char *>(sent[0].data() + 32), sent[0].size() - 32),
-              VSERVER_TFTP_TEST_FILE_CONTENT);
-
-    sent.clear();
-    bytes ack = udp_packet(20000, 40000, { 0, 4, 0, 1 });
-    EXPECT_TRUE(vserver_process_ipv4(server, ack.data(), int(ack.size())));
-    EXPECT_TRUE(sent.empty());
-
-    sent.clear();
-    bytes missing = { 0, 1 };
-    missing.insert(missing.end(), "missing.txt", "missing.txt" + sizeof("missing.txt"));
-    missing.insert(missing.end(), "octet", "octet" + sizeof("octet"));
-    bytes missing_rrq = udp_packet(20000, 69, missing);
-    EXPECT_TRUE(vserver_process_ipv4(server, missing_rrq.data(), int(missing_rrq.size())));
-    ASSERT_EQ(sent.size(), 1u);
-    EXPECT_EQ(get_be16(sent[0].data() + 28), 5);
-    EXPECT_EQ(get_be16(sent[0].data() + 30), 1);
-
-    sent.clear();
-    bytes write_request = { 0, 2 };
-    write_request.insert(write_request.end(), VSERVER_TFTP_TEST_FILE_NAME,
-                         VSERVER_TFTP_TEST_FILE_NAME + strlen(VSERVER_TFTP_TEST_FILE_NAME) + 1);
-    write_request.insert(write_request.end(), "octet", "octet" + sizeof("octet"));
-    bytes wrq = udp_packet(20000, 69, write_request);
-    EXPECT_TRUE(vserver_process_ipv4(server, wrq.data(), int(wrq.size())));
-    ASSERT_EQ(sent.size(), 1u);
-    EXPECT_EQ(get_be16(sent[0].data() + 28), 5);
-    EXPECT_EQ(get_be16(sent[0].data() + 30), 2);
 }

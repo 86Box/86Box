@@ -22,8 +22,10 @@ add_library(fdd OBJECT
     fdc_common_upd765.c
     fdc_common_ctrl.c
     fdc_compaticard.c
+    fdc_ec1834.c
     fdc_magitronic.c
     fdc_monster.c
+    fdc_pc98.c
     fdc_qd6500.c
     fdc_pii15xb.c
     fdd.c
@@ -34,6 +36,8 @@ add_library(fdd OBJECT
     fdd_imd.c
     # Japanese D88/D77 sector image container
     fdd_d88.c
+    # T98-Next NFD sector image container
+    fdd_nfd.c
     fdd_img.c
     fdd_kryoflux.c
     fdd_pcjs.c

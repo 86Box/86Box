@@ -1390,6 +1390,8 @@ optimc_init(const device_t *info)
 
     optimc->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
     mpu401_init(optimc->mpu, optimc->cur_mpu401_addr, optimc->cur_mpu401_irq, M_UART, device_get_config_int("receive_input401"));
+    if (optimc->type == OPTI_929)
+        optimc->mpu->tx_limit = 8; /* 8-byte transmit FIFO */
 
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, sb_dsp_input_msg, sb_dsp_input_sysex, sb_dsp_input_remain, &optimc->sb->dsp);
@@ -1440,7 +1442,8 @@ optimc_init(const device_t *info)
         if (c & 0x10)
             attenuation -= 24.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude: 0 to -46.5 dB in 1.5 dB steps (82C931 data sheet, master volume) */
+        attenuation = pow(10, attenuation / 20);
 
         opti930_vols_5bits[c] = (attenuation * 65536);
     }
@@ -1456,9 +1459,10 @@ optimc_init(const device_t *info)
         if (c & 0x08)
             attenuation += 12.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude, kept as a fraction: truncated, 0 to 3 dB would all give 1 */
+        attenuation = pow(10, attenuation / 20);
 
-        optimc_input_gain_vols_4bits[c] = (int) (attenuation);
+        optimc_input_gain_vols_4bits[c] = attenuation;
     }
 
     /* OPTi 929 SBPro codec has a nondefeatable lowpass filter */

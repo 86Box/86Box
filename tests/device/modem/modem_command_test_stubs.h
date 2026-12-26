@@ -9,7 +9,7 @@
 #define MODEM_COMMAND_TEST_STUBS_H
 
 int
-al_capture_get_rate(void)
+sound_backend_input_get_rate(void)
 {
     abort();
 }
@@ -21,8 +21,8 @@ cslip_decompress_packet(UNUSED(cslip_ctx_t *ctx), UNUSED(const uint8_t *in), UNU
     abort();
 }
 
-uint32_t
-modem_sound_connect_for(UNUSED(modem_sound_t *sound), UNUSED(uint32_t baud))
+int
+modem_sound_carrier(UNUSED(modem_sound_t *sound))
 {
     abort();
 }
@@ -35,13 +35,13 @@ modem_sound_dial_ms(UNUSED(const char *number), UNUSED(int s6), UNUSED(int s8), 
 }
 
 int
-modem_sound_full(UNUSED(modem_sound_t *sound))
+modem_sound_has_handshake(UNUSED(modem_sound_t *sound))
 {
     abort();
 }
 
 uint32_t
-modem_sound_handshake_for(UNUSED(modem_sound_t *sound), UNUSED(uint32_t baud))
+modem_sound_handshake_for(UNUSED(modem_sound_t *sound), UNUSED(uint32_t baud), UNUSED(int quick))
 {
     abort();
 }

@@ -86,6 +86,7 @@
 #include <time.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
+#include "cpu.h"
 #include <86box/io.h>
 #include <86box/timer.h>
 #include <86box/nmi.h>
@@ -407,26 +408,8 @@ jim_set(europc_t *sys, uint8_t reg, uint8_t val)
             }
             break;
 
-        case 4: /* CPU Speed control */
-            switch (val & 0xc0) {
-                case 0x00: /* 4.77 MHz */
-#if 0
-                    cpu_set_clockscale(0, 1.0/2);
-#endif
-                    break;
-
-                case 0x40: /* 7.16 MHz */
-#if 0
-                    cpu_set_clockscale(0, 3.0/4);
-#endif
-                    break;
-
-                default: /* 9.54 MHz */
-#if 0
-                    cpu_set_clockscale(0, 1);break;
-#endif
-                    break;
-            }
+        case 4: /* CPU Speed control: 4.77, 7.16 or 9.54 MHz, up to the selected CPU's speed */
+            cpu_dynamic_switch(MIN((val & 0x80) ? 2 : ((val & 0x40) ? 1 : 0), cpu));
             break;
 
         default:

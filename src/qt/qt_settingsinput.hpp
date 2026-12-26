@@ -13,6 +13,14 @@ namespace Ui {
 class SettingsInput;
 }
 
+class SettingsCompleter;
+struct joystick_state_t;
+
+/* The state whose axis mapping a slot has for joystick type `type` on host
+   pad `plat_nr`: the current one, or the one the Settings dialog opened
+   with; nullptr when neither was made for that type and pad. */
+const joystick_state_t *settings_input_axis_mapping(int type, int gameport_nr, int joystick_nr, int plat_nr);
+
 class SettingsInput : public QWidget {
     Q_OBJECT
 
@@ -24,6 +32,9 @@ public:
 
     void restore();
     void save(int soft);
+
+    int currentMouseType() const;
+    int currentTabletType() const;
 
 public slots:
     void onCurrentMachineChanged(int machineId);
@@ -55,6 +66,7 @@ private:
     int                mouseType = 0;
     int                tabletType = 0;
     int                joystickType = 0;
+    bool               joystickSaved = false;
 
     int                machineId = 0;
 

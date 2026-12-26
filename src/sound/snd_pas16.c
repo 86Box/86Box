@@ -231,6 +231,7 @@ typedef struct pas16_t {
     uint8_t  sys_conf_3;
     uint8_t  sys_conf_4;
     uint8_t  midi_ctrl;
+    midi_tx_t midi_tx;
     uint8_t  midi_stat;
     uint8_t  midi_data;
     uint8_t  fifo_stat;
@@ -567,10 +568,50 @@ enum {
 #define MV508_REG_SB_L          (MV508_MIXER | MV508_SB | MV508_LEFT)
 #define MV508_REG_SB_R          (MV508_MIXER | MV508_SB | MV508_RIGHT)
 
-/*
-   Also used for the MVA508.
- */
-static double lmc1982_bass_treble_4bits[16];
+/* Corners of the LMC1982's bass and treble shelves (the frequency where the
+   gain is half the shelf's, in dB), from the response curves in its data
+   sheet, which hold for tone capacitors of 8.2 nF: with these a code is 2 dB
+   at 100 Hz and at 10 kHz. The capacitors on the boards are assumed to be
+   these. */
+#define LMC1982_BASS_HZ   255.0
+#define LMC1982_TREBLE_HZ 4200.0
+
+/* Shelf gains in dB per bass and treble code. Also used for the MVA508, whose
+   curves are assumed to be the same. */
+static double lmc1982_bass_db[16];
+static double lmc1982_treble_db[16];
+
+/* The sources that go through the tone control, each with a filter state of
+   its own (filter users). */
+enum {
+    PAS16_TONE_PCM = 0,
+    PAS16_TONE_MUSIC,
+    PAS16_TONE_SB,
+    PAS16_TONE_SPEAKER,
+    PAS16_TONE_CD
+};
+
+static void
+pas16_tone_init(void)
+{
+    /* 2 dB per code around flat at 6, up to +/-12 dB (codes above 12 are
+       +12 dB as well). */
+    for (uint8_t i = 0; i < 16; i++) {
+        const double db = (i > 12) ? 12.0 : (double) ((i - 6) * 2);
+
+        lmc1982_bass_db[i]   = tone_shelf_db_at(0, LMC1982_BASS_HZ, 100.0, db);
+        lmc1982_treble_db[i] = tone_shelf_db_at(1, LMC1982_TREBLE_HZ, 10000.0, db);
+    }
+}
+
+/* Bass and treble for one sample of a source. */
+static double
+pas16_tone(const int user, const int channel, const int bass, const int treble, double out)
+{
+    out = tone_shelf_iir(0, user, channel, LMC1982_BASS_HZ, lmc1982_bass_db[bass & 0x0f], out);
+
+    return tone_shelf_iir(1, user, channel, LMC1982_TREBLE_HZ, lmc1982_treble_db[treble & 0x0f], out);
+}
 
 /*
    Copied from the Sound Blaster code: -62 dB to 0 dB in 2 dB steps.
@@ -776,8 +817,15 @@ pas16_check_filter_rate(pas16_t *pas16)
 {
     const int rate = sound_source_get_rate(pas16->src_snd);
 
-    filters_set_rate(0, (double) rate);
-    filters_set_rate(3, (double) rate);
+    /* The tone control's filters are designed for the rate their source runs
+       at. Only the PCM's follows the guest's sample rate. */
+    filters_set_rate(PAS16_TONE_PCM, (double) rate);
+    if (pas16->src_music != NULL)
+        filters_set_rate(PAS16_TONE_MUSIC, (double) sound_source_get_rate(pas16->src_music));
+    if (pas16->src_sb != NULL)
+        filters_set_rate(PAS16_TONE_SB, (double) sound_source_get_rate(pas16->src_sb));
+    filters_set_rate(PAS16_TONE_SPEAKER, (double) sound_stream_rate(I_NORMAL));
+    filters_set_rate(PAS16_TONE_CD, (double) sound_stream_rate(I_CD));
 
     if (pas16->filter && (rate > 0) && (rate != pas16->filter_rate))
         pas16_filter_design(pas16, rate);
@@ -930,15 +978,14 @@ pas_scsi_timer_on_auto(void *ext_priv, double period)
 static void
 pas16_update_irq(pas16_t *pas16)
 {
-    if (pas16->midi_uart_out && (pas16->midi_stat & 0x18)) {
+    if (pas16->midi_stat & pas16->midi_ctrl & 0x1c) {
         pas16->irq_stat |= PAS16_INT_MIDI;
         if ((pas16->irq != -1) && (pas16->irq_ena & PAS16_INT_MIDI))
             picint(1 << pas16->irq);
-    }
-    if (pas16->midi_uart_in && (pas16->midi_stat & 0x04)) {
-        pas16->irq_stat |= PAS16_INT_MIDI;
-        if ((pas16->irq != -1) && (pas16->irq_ena & PAS16_INT_MIDI))
-            picint(1 << pas16->irq);
+    } else if (pas16->irq_stat & PAS16_INT_MIDI) {
+        pas16->irq_stat &= ~PAS16_INT_MIDI;
+        if ((pas16->irq != -1) && !(pas16->irq_stat & 0x0f))
+            picintc(1 << pas16->irq);
     }
 }
 
@@ -949,6 +996,55 @@ pas_update_irq(pas16_t *pas16)
         pas16->irq_stat |= PAS16_INT_MIDI;
         pas16->ym3802_ivr |= 0x0a;
         pas16->ym3802_isr |= 0x20;
+        if ((pas16->irq != -1) && (pas16->irq_ena & PAS16_INT_MIDI))
+            picint(1 << pas16->irq);
+    }
+}
+
+static void
+pas16_tx_complete(void *priv)
+{
+    pas16_t *pas16 = priv;
+
+    /* MIDI status 1B88h, D4 half-empty and D3 empty. */
+    if (pas16->midi_tx.count == 8)
+        pas16->midi_stat |= 0x10;
+    if (!pas16->midi_tx.count)
+        pas16->midi_stat |= 0x08;
+    pas16_update_irq(pas16);
+}
+
+static void
+pas_clear_irq(pas16_t *pas16, uint8_t mask)
+{
+    pas16->ym3802_isr &= ~mask;
+    pas16->ym3802_ivr = pas16->ym3802_reg4_banked[0] & 0xe0;
+    if (pas16->ym3802_isr & 0x80)
+        pas16->ym3802_ivr |= 0x0e;
+    else if (pas16->ym3802_isr & 0x40)
+        pas16->ym3802_ivr |= 0x0c;
+    else if (pas16->ym3802_isr & 0x20)
+        pas16->ym3802_ivr |= 0x0a;
+    if (!pas16->ym3802_isr) {
+        pas16->irq_stat &= ~PAS16_INT_MIDI;
+        if ((pas16->irq != -1) && !(pas16->irq_stat & 0x0f))
+            picintc(1 << pas16->irq);
+    }
+}
+
+/* YM3802 IRQ 6 is raised when the last FIFO byte enters the shifter. */
+static void
+pas_tx_update(void *priv)
+{
+    pas16_t *pas16 = priv;
+
+    if ((pas16->midi_tx.count > 1) && (pas16->ym3802_isr & 0x40))
+        pas_clear_irq(pas16, 0x40);
+    else if ((pas16->midi_tx.count == 1) && (pas16->ym3802_reg6_banked[0] & 0x40)) {
+        pas16->ym3802_isr |= 0x40;
+        if (!(pas16->ym3802_isr & 0x80))
+            pas16->ym3802_ivr = (pas16->ym3802_reg4_banked[0] & 0xe0) | 0x0c;
+        pas16->irq_stat |= PAS16_INT_MIDI;
         if ((pas16->irq != -1) && (pas16->irq_ena & PAS16_INT_MIDI))
             picint(1 << pas16->irq);
     }
@@ -1023,7 +1119,9 @@ pas_in(uint16_t port, void *priv)
         case 0x1800:
             ret = pas16->ym3802_reg4_banked[pas16->ym3802_banked_idx];
             if (pas16->ym3802_banked_idx == 0x05)
-                ret = 0xc0; /* Return FIFO empty and FIFO < 16 bytes status bits for TSR reads */
+                ret = ((pas16->midi_tx.count <= 1) ? 0x80 : 0) |
+                      (midi_tx_ready(&pas16->midi_tx) ? 0x40 : 0) |
+                      (pas16->midi_tx.count ? 0x01 : 0);
             break;
         case 0x1801:
             ret = pas16->ym3802_reg5_banked[pas16->ym3802_banked_idx];
@@ -1206,7 +1304,8 @@ pas16_in(uint16_t port, void *priv)
             ret = pas16->midi_stat;
             break;
         case 0x1801:
-            ret = pas16->fifo_stat;
+            /* 1B89h encodes both zero and 16 available slots as zero. */
+            ret = (pas16->fifo_stat & 0x0f) | (((16 - pas16->midi_tx.count) & 0x0f) << 4);
             break;
 
         case 0x1c00 ... 0x1c03:    /* NCR5380 ports 0 to 3. */
@@ -1569,6 +1668,8 @@ pas16_reset_regs(void *priv)
     pas16_reset_pcm(pas16);
     pas16->dma8_ff = 0;
 
+    midi_tx_reset(&pas16->midi_tx);
+    pas16->midi_stat &= ~0x58;
     pas16->irq_ena = 0x00;
     pas16->irq_stat = 0x00;
 
@@ -2044,6 +2145,7 @@ pas_out(uint16_t port, uint8_t val, void *priv)
             pas16->ym3802_banked_idx = val & 0x0f; /* Bits 3-0 select register bank */
             if ((old == 0x80) && (val == 0x00)) {
                 pas16_log("YM3802 reset\n");
+                midi_tx_reset(&pas16->midi_tx);
                 timer_disable(&pas16->ym3802_gentimer);
                 pas16->irq_stat &= 0xef;
                 pas16->ym3802_ivr = 0x00;
@@ -2060,15 +2162,8 @@ pas_out(uint16_t port, uint8_t val, void *priv)
             break;
         case 0x1403:
             pas16->ym3802_icr = val;
-            pas16->ym3802_ivr = (pas16->ym3802_reg4_banked[0x00] & 0xe0);
-            pas16->ym3802_isr &= ~val;
-            if (pas16->ym3802_isr & 0x20)
-                pas16->ym3802_ivr |= 0x0a;
+            pas_clear_irq(pas16, val);
             pas16_log("YM3802 ICR write: icr = %02X, ivr = %02X, isr = %02X\n", pas16->ym3802_icr, pas16->ym3802_ivr, pas16->ym3802_isr);
-            if (!(pas16->ym3802_isr))
-                pas16->irq_stat &= 0x0f;
-            if ((pas16->irq != -1) && (!(pas16->irq_stat & 0x0f)) && (!(pas16->ym3802_isr)))
-                picintc(1 << pas16->irq);
             break;
 
         case 0x1800:
@@ -2080,6 +2175,10 @@ pas_out(uint16_t port, uint8_t val, void *priv)
             break;
         case 0x1801:
             pas16->ym3802_reg5_banked[pas16->ym3802_banked_idx] = val;
+            if ((pas16->ym3802_banked_idx == 5) && (val & 0x80)) {
+                midi_tx_reset(&pas16->midi_tx);
+                pas_clear_irq(pas16, 0x40);
+            }
             if (pas16->ym3802_banked_idx == 0x08) {
                 pas16->ym3802_gen_timer = (pas16->ym3802_gen_timer & 0x00ff) | ((val & 0x3f) << 8);
                 if (val & 0x80)
@@ -2091,7 +2190,8 @@ pas_out(uint16_t port, uint8_t val, void *priv)
             if (pas16->ym3802_banked_idx == 0x05) {
                 if (pas16->ym3802_reg5_banked[0x05] & 0x01) {
                     pas16_log("MIDI data out %02X\n", val);
-                    midi_raw_out_byte(val);
+                    midi_tx_write(&pas16->midi_tx, val);
+                    pas_tx_update(pas16);
                 }
             }
             break;
@@ -2451,13 +2551,12 @@ pas16_out(uint16_t port, uint8_t val, void *priv)
         case 0x1401:
         case 0x1403:
             pas16->midi_ctrl = val;
-            if ((val & 0x60) == 0x60) {
-                pas16->midi_uart_out = 0;
-                pas16->midi_uart_in = 0;
-            } else if ((val & 0x1c) == 0x04)
-                pas16->midi_uart_in = 1;
-            else
-                pas16->midi_uart_out = 1;
+            if (val & 0x40) {
+                midi_tx_reset(&pas16->midi_tx);
+                pas16->midi_stat &= ~0x58;
+            }
+            pas16->midi_uart_out = !(val & 0x40);
+            pas16->midi_uart_in = !(val & 0x20) && (val & 0x04);
 
             pas16_update_irq(pas16);
             break;
@@ -2465,12 +2564,16 @@ pas16_out(uint16_t port, uint8_t val, void *priv)
         case 0x1802:
             pas16->midi_data = val;
             pas16_log("UART OUT=%d.\n", pas16->midi_uart_out);
-            if (pas16->midi_uart_out)
-                midi_raw_out_byte(val);
+            if (pas16->midi_uart_out) {
+                if (midi_tx_ready(&pas16->midi_tx))
+                    midi_tx_write(&pas16->midi_tx, val);
+                else
+                    pas16->midi_stat |= 0x40; /* Output FIFO overrun */
+            }
             break;
 
         case 0x1800:
-            pas16->midi_stat = val;
+            pas16->midi_stat &= ~val;
             pas16_update_irq(pas16);
             break;
         case 0x1801:
@@ -3323,7 +3426,6 @@ pas_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     pas16_t *          pas16   = (pas16_t *) priv;
     const nsc_mixer_t *mixer   = &pas16->nsc_mixer;
-    double             bass_treble;
 
     pas16_check_filter_rate(pas16);
     pas16_update(pas16);
@@ -3343,31 +3445,8 @@ pas_get_buffer(int32_t *buffer, uint16_t len, void *priv)
         out_l *= mixer->master_l;
         out_r *= mixer->master_r;
 
-        /* This is not exactly how one does bass/treble controls, but the end result is like it.
-           A better implementation would reduce the CPU usage. */
-        if (mixer->bass != 6) {
-            bass_treble = lmc1982_bass_treble_4bits[mixer->bass];
-
-            if (mixer->bass > 6) {
-                out_l += (low_iir(0, 0, out_l) * bass_treble);
-                out_r += (low_iir(0, 1, out_r) * bass_treble);
-            } else if (mixer->bass < 6) {
-                out_l = (out_l *bass_treble + low_cut_iir(0, 0, out_l) * (1.0 - bass_treble));
-                out_r = (out_r *bass_treble + low_cut_iir(0, 1, out_r) * (1.0 - bass_treble));
-            }
-        }
-
-        if (mixer->treble != 6) {
-            bass_treble = lmc1982_bass_treble_4bits[mixer->treble];
-
-            if (mixer->treble > 6) {
-                out_l += (high_iir(0, 0, out_l) * bass_treble);
-                out_r += (high_iir(0, 1, out_r) * bass_treble);
-            } else if (mixer->treble < 6) {
-                out_l = (out_l *bass_treble + high_cut_iir(0, 0, out_l) * (1.0 - bass_treble));
-                out_r = (out_r *bass_treble + high_cut_iir(0, 1, out_r) * (1.0 - bass_treble));
-            }
-        }
+        out_l = pas16_tone(PAS16_TONE_PCM, 0, mixer->bass, mixer->treble, out_l);
+        out_r = pas16_tone(PAS16_TONE_PCM, 1, mixer->bass, mixer->treble, out_r);
 
         buffer[c] += (int32_t) out_l;
         buffer[c + 1] += (int32_t) out_r;
@@ -3381,7 +3460,6 @@ pasplus_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     pas16_t *          pas16   = (pas16_t *) priv;
     const nsc_mixer_t *mixer   = &pas16->nsc_mixer;
-    double             bass_treble;
 
     pas16_check_filter_rate(pas16);
     pas16_update(pas16);
@@ -3401,31 +3479,8 @@ pasplus_get_buffer(int32_t *buffer, uint16_t len, void *priv)
         out_l *= mixer->master_l;
         out_r *= mixer->master_r;
 
-        /* This is not exactly how one does bass/treble controls, but the end result is like it.
-           A better implementation would reduce the CPU usage. */
-        if (mixer->bass != 6) {
-            bass_treble = lmc1982_bass_treble_4bits[mixer->bass];
-
-            if (mixer->bass > 6) {
-                out_l += (low_iir(0, 0, out_l) * bass_treble);
-                out_r += (low_iir(0, 1, out_r) * bass_treble);
-            } else if (mixer->bass < 6) {
-                out_l = (out_l *bass_treble + low_cut_iir(0, 0, out_l) * (1.0 - bass_treble));
-                out_r = (out_r *bass_treble + low_cut_iir(0, 1, out_r) * (1.0 - bass_treble));
-            }
-        }
-
-        if (mixer->treble != 6) {
-            bass_treble = lmc1982_bass_treble_4bits[mixer->treble];
-
-            if (mixer->treble > 6) {
-                out_l += (high_iir(0, 0, out_l) * bass_treble);
-                out_r += (high_iir(0, 1, out_r) * bass_treble);
-            } else if (mixer->treble < 6) {
-                out_l = (out_l *bass_treble + high_cut_iir(0, 0, out_l) * (1.0 - bass_treble));
-                out_r = (out_r *bass_treble + high_cut_iir(0, 1, out_r) * (1.0 - bass_treble));
-            }
-        }
+        out_l = pas16_tone(PAS16_TONE_PCM, 0, mixer->bass, mixer->treble, out_l);
+        out_r = pas16_tone(PAS16_TONE_PCM, 1, mixer->bass, mixer->treble, out_r);
 
         buffer[c] += (int32_t) out_l;
         buffer[c + 1] += (int32_t) out_r;
@@ -3439,7 +3494,6 @@ pasplus_get_sb_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     pas16_t *          pas16   = (pas16_t *) priv;
     const nsc_mixer_t *mixer   = &pas16->nsc_mixer;
-    double             bass_treble;
 
     sb_dsp_update(&pas16->dsp);
     for (uint16_t c = 0; c < len * 2; c += 2) {
@@ -3449,31 +3503,8 @@ pasplus_get_sb_buffer(int32_t *buffer, uint16_t len, void *priv)
         out_l *= mixer->master_l;
         out_r *= mixer->master_r;
 
-        /* This is not exactly how one does bass/treble controls, but the end result is like it.
-           A better implementation would reduce the CPU usage. */
-        if (mixer->bass != 6) {
-            bass_treble = lmc1982_bass_treble_4bits[mixer->bass];
-
-            if (mixer->bass > 6) {
-                out_l += (low_iir(2, 0, out_l) * bass_treble);
-                out_r += (low_iir(2, 1, out_r) * bass_treble);
-            } else if (mixer->bass < 6) {
-                out_l = (out_l *bass_treble + low_cut_iir(2, 0, out_l) * (1.0 - bass_treble));
-                out_r = (out_r *bass_treble + low_cut_iir(2, 1, out_r) * (1.0 - bass_treble));
-            }
-        }
-
-        if (mixer->treble != 6) {
-            bass_treble = lmc1982_bass_treble_4bits[mixer->treble];
-
-            if (mixer->treble > 6) {
-                out_l += (high_iir(2, 0, out_l) * bass_treble);
-                out_r += (high_iir(2, 1, out_r) * bass_treble);
-            } else if (mixer->treble < 6) {
-                out_l = (out_l *bass_treble + high_cut_iir(2, 0, out_l) * (1.0 - bass_treble));
-                out_r = (out_r *bass_treble + high_cut_iir(2, 1, out_r) * (1.0 - bass_treble));
-            }
-        }
+        out_l = pas16_tone(PAS16_TONE_SB, 0, mixer->bass, mixer->treble, out_l);
+        out_r = pas16_tone(PAS16_TONE_SB, 1, mixer->bass, mixer->treble, out_r);
 
         buffer[c] += (int32_t) out_l;
         buffer[c + 1] += (int32_t) out_r;
@@ -3487,8 +3518,7 @@ pasplus_get_music_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     const pas16_t *    pas16   = (const pas16_t *) priv;
     const nsc_mixer_t *mixer   = &pas16->nsc_mixer;
-    const int32_t *    opl_buf = pas16->opl.update(pas16->opl.priv);
-    double             bass_treble;
+    const int32_t     *opl_buf = pas16->opl.update(pas16->opl.priv);
 
     for (uint16_t c = 0; c < len * 2; c += 2) {
         double out_l = (((double) opl_buf[c]) * mixer->fm_l) * 7.7171630859375;
@@ -3498,31 +3528,8 @@ pasplus_get_music_buffer(int32_t *buffer, uint16_t len, void *priv)
         out_l *= mixer->master_l;
         out_r *= mixer->master_r;
 
-        /* This is not exactly how one does bass/treble controls, but the end result is like it.
-           A better implementation would reduce the CPU usage. */
-        if (mixer->bass != 6) {
-            bass_treble = lmc1982_bass_treble_4bits[mixer->bass];
-
-            if (mixer->bass > 6) {
-                out_l += (low_iir(1, 0, out_l) * bass_treble);
-                out_r += (low_iir(1, 1, out_r) * bass_treble);
-            } else if (mixer->bass < 6) {
-                out_l = (out_l *bass_treble + low_cut_iir(1, 0, out_l) * (1.0 - bass_treble));
-                out_r = (out_r *bass_treble + low_cut_iir(1, 1, out_r) * (1.0 - bass_treble));
-            }
-        }
-
-        if (mixer->treble != 6) {
-            bass_treble = lmc1982_bass_treble_4bits[mixer->treble];
-
-            if (mixer->treble > 6) {
-                out_l += (high_iir(1, 0, out_l) * bass_treble);
-                out_r += (high_iir(1, 1, out_r) * bass_treble);
-            } else if (mixer->treble < 6) {
-                out_l = (out_l *bass_treble + high_cut_iir(1, 0, out_l) * (1.0 - bass_treble));
-                out_r = (out_r *bass_treble + high_cut_iir(1, 1, out_r) * (1.0 - bass_treble));
-            }
-        }
+        out_l = pas16_tone(PAS16_TONE_MUSIC, 0, mixer->bass, mixer->treble, out_l);
+        out_r = pas16_tone(PAS16_TONE_MUSIC, 1, mixer->bass, mixer->treble, out_r);
 
         buffer[c] += (int32_t) out_l;
         buffer[c + 1] += (int32_t) out_r;
@@ -3538,32 +3545,9 @@ pasplus_filter_cd_audio(int channel, double *buffer, void *priv)
     const nsc_mixer_t *mixer  = &pas16->nsc_mixer;
     const double       cd     = channel ? mixer->cd_r : mixer->cd_l;
     const double       master = channel ? mixer->master_r : mixer->master_l;
-    const int32_t      bass   = mixer->bass;
-    const int32_t      treble = mixer->treble;
-    double             c      = (*buffer) * cd * master;
-    double             bass_treble;
+    const double       c      = (*buffer) * cd * master;
 
-    /* This is not exactly how one does bass/treble controls, but the end result is like it.
-       A better implementation would reduce the CPU usage. */
-    if (bass != 6) {
-        bass_treble = lmc1982_bass_treble_4bits[bass];
-
-        if (bass > 6)
-            c += (low_iir(2, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + low_cut_iir(2, channel, c) * (1.0 - bass_treble));
-    }
-
-    if (treble != 6) {
-        bass_treble = lmc1982_bass_treble_4bits[treble];
-
-        if (treble > 6)
-            c += (high_iir(2, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + high_cut_iir(2, channel, c) * (1.0 - bass_treble));
-    }
-
-    *buffer = c;
+    *buffer = pas16_tone(PAS16_TONE_CD, channel, mixer->bass, mixer->treble, c);
 }
 
 /* Line In into the output mix as CD audio goes: the line volume of the
@@ -3593,40 +3577,16 @@ pasplus_filter_pc_speaker(int channel, double *buffer, void *priv)
     const nsc_mixer_t *mixer  = &pas16->nsc_mixer;
     const double       spk    = channel ? mixer->speaker_r : mixer->speaker_l;
     const double       master = channel ? mixer->master_r : mixer->master_l;
-    const int32_t      bass   = mixer->bass;
-    const int32_t      treble = mixer->treble;
-    double             c      = (*buffer) * spk * master;
-    double             bass_treble;
+    const double       c      = (*buffer) * spk * master;
 
-    /* This is not exactly how one does bass/treble controls, but the end result is like it.
-       A better implementation would reduce the CPU usage. */
-    if (bass != 6) {
-        bass_treble = lmc1982_bass_treble_4bits[bass];
-
-        if (bass > 6)
-            c += (low_iir(3, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + low_cut_iir(3, channel, c) * (1.0 - bass_treble));
-    }
-
-    if (treble != 6) {
-        bass_treble = lmc1982_bass_treble_4bits[treble];
-
-        if (treble > 6)
-            c += (high_iir(3, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + high_cut_iir(3, channel, c) * (1.0 - bass_treble));
-    }
-
-    *buffer = c;
+    *buffer = pas16_tone(PAS16_TONE_SPEAKER, channel, mixer->bass, mixer->treble, c);
 }
 
 void
 pas16_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     pas16_t *            pas16 =  (pas16_t *) priv;
-    const mv508_mixer_t *mixer   = &pas16->mv508_mixer;
-    double               bass_treble;
+    const mv508_mixer_t *mixer = &pas16->mv508_mixer;
 
     pas16_check_filter_rate(pas16);
     pas16_update(pas16);
@@ -3646,31 +3606,8 @@ pas16_get_buffer(int32_t *buffer, uint16_t len, void *priv)
         out_l *= mixer->master_l;
         out_r *= mixer->master_r;
 
-        /* This is not exactly how one does bass/treble controls, but the end result is like it.
-           A better implementation would reduce the CPU usage. */
-        if (mixer->bass != 6) {
-            bass_treble = lmc1982_bass_treble_4bits[mixer->bass];
-
-            if (mixer->bass > 6) {
-                out_l += (low_iir(0, 0, out_l) * bass_treble);
-                out_r += (low_iir(0, 1, out_r) * bass_treble);
-            } else if (mixer->bass < 6) {
-                out_l = (out_l *bass_treble + low_cut_iir(0, 0, out_l) * (1.0 - bass_treble));
-                out_r = (out_r *bass_treble + low_cut_iir(0, 1, out_r) * (1.0 - bass_treble));
-            }
-        }
-
-        if (mixer->treble != 6) {
-            bass_treble = lmc1982_bass_treble_4bits[mixer->treble];
-
-            if (mixer->treble > 6) {
-                out_l += (high_iir(0, 0, out_l) * bass_treble);
-                out_r += (high_iir(0, 1, out_r) * bass_treble);
-            } else if (mixer->treble < 6) {
-                out_l = (out_l *bass_treble + high_cut_iir(0, 0, out_l) * (1.0 - bass_treble));
-                out_r = (out_r *bass_treble + high_cut_iir(0, 1, out_r) * (1.0 - bass_treble));
-            }
-        }
+        out_l = pas16_tone(PAS16_TONE_PCM, 0, mixer->bass, mixer->treble, out_l);
+        out_r = pas16_tone(PAS16_TONE_PCM, 1, mixer->bass, mixer->treble, out_r);
 
         buffer[c] += (int32_t) out_l;
         buffer[c + 1] += (int32_t) out_r;
@@ -3683,8 +3620,7 @@ void
 pas16_get_sb_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     pas16_t *            pas16 =  (pas16_t *) priv;
-    const mv508_mixer_t *mixer   = &pas16->mv508_mixer;
-    double               bass_treble;
+    const mv508_mixer_t *mixer = &pas16->mv508_mixer;
 
     sb_dsp_update(&pas16->dsp);
     for (uint16_t c = 0; c < len * 2; c += 2) {
@@ -3694,31 +3630,8 @@ pas16_get_sb_buffer(int32_t *buffer, uint16_t len, void *priv)
         out_l *= mixer->master_l;
         out_r *= mixer->master_r;
 
-        /* This is not exactly how one does bass/treble controls, but the end result is like it.
-           A better implementation would reduce the CPU usage. */
-        if (mixer->bass != 6) {
-            bass_treble = lmc1982_bass_treble_4bits[mixer->bass];
-
-            if (mixer->bass > 6) {
-                out_l += (low_iir(2, 0, out_l) * bass_treble);
-                out_r += (low_iir(2, 1, out_r) * bass_treble);
-            } else if (mixer->bass < 6) {
-                out_l = (out_l *bass_treble + low_cut_iir(2, 0, out_l) * (1.0 - bass_treble));
-                out_r = (out_r *bass_treble + low_cut_iir(2, 1, out_r) * (1.0 - bass_treble));
-            }
-        }
-
-        if (mixer->treble != 6) {
-            bass_treble = lmc1982_bass_treble_4bits[mixer->treble];
-
-            if (mixer->treble > 6) {
-                out_l += (high_iir(2, 0, out_l) * bass_treble);
-                out_r += (high_iir(2, 1, out_r) * bass_treble);
-            } else if (mixer->treble < 6) {
-                out_l = (out_l *bass_treble + high_cut_iir(2, 0, out_l) * (1.0 - bass_treble));
-                out_r = (out_r *bass_treble + high_cut_iir(2, 1, out_r) * (1.0 - bass_treble));
-            }
-        }
+        out_l = pas16_tone(PAS16_TONE_SB, 0, mixer->bass, mixer->treble, out_l);
+        out_r = pas16_tone(PAS16_TONE_SB, 1, mixer->bass, mixer->treble, out_r);
 
         buffer[c] += (int32_t) out_l;
         buffer[c + 1] += (int32_t) out_r;
@@ -3733,8 +3646,7 @@ pas_get_music_buffer(int32_t *buffer, uint16_t len, void *priv)
     pas16_t             *pas16    = (pas16_t *) priv;
     const int32_t       *opl_buf  = pas16->opl.update(pas16->opl.priv);
     const int32_t       *opl2_buf = pas16->opl2.update(pas16->opl2.priv);
-    const nsc_mixer_t *mixer   = &pas16->nsc_mixer;
-    double               bass_treble;
+    const nsc_mixer_t   *mixer    = &pas16->nsc_mixer;
 
     for (uint16_t c = 0; c < len * 2; c += 2) {
         /* Two chips for LEFT and RIGHT channels.
@@ -3746,31 +3658,8 @@ pas_get_music_buffer(int32_t *buffer, uint16_t len, void *priv)
         out_l *= mixer->master_l;
         out_r *= mixer->master_r;
 
-        /* This is not exactly how one does bass/treble controls, but the end result is like it.
-           A better implementation would reduce the CPU usage. */
-        if (mixer->bass != 6) {
-            bass_treble = lmc1982_bass_treble_4bits[mixer->bass];
-
-            if (mixer->bass > 6) {
-                out_l += (low_iir(1, 0, out_l) * bass_treble);
-                out_r += (low_iir(1, 1, out_r) * bass_treble);
-            } else if (mixer->bass < 6) {
-                out_l = (out_l *bass_treble + low_cut_iir(1, 0, out_l) * (1.0 - bass_treble));
-                out_r = (out_r *bass_treble + low_cut_iir(1, 1, out_r) * (1.0 - bass_treble));
-            }
-        }
-
-        if (mixer->treble != 6) {
-            bass_treble = lmc1982_bass_treble_4bits[mixer->treble];
-
-            if (mixer->treble > 6) {
-                out_l += (high_iir(1, 0, out_l) * bass_treble);
-                out_r += (high_iir(1, 1, out_r) * bass_treble);
-            } else if (mixer->treble < 6) {
-                out_l = (out_l *bass_treble + high_cut_iir(1, 0, out_l) * (1.0 - bass_treble));
-                out_r = (out_r *bass_treble + high_cut_iir(1, 1, out_r) * (1.0 - bass_treble));
-            }
-        }
+        out_l = pas16_tone(PAS16_TONE_MUSIC, 0, mixer->bass, mixer->treble, out_l);
+        out_r = pas16_tone(PAS16_TONE_MUSIC, 1, mixer->bass, mixer->treble, out_r);
 
         buffer[c] += (int32_t) out_l;
         buffer[c + 1] += (int32_t) out_r;
@@ -3785,8 +3674,7 @@ pas16_get_music_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     const pas16_t *      pas16   = (const pas16_t *) priv;
     const mv508_mixer_t *mixer   = &pas16->mv508_mixer;
-    const int32_t *      opl_buf = pas16->opl.update(pas16->opl.priv);
-    double               bass_treble;
+    const int32_t       *opl_buf = pas16->opl.update(pas16->opl.priv);
 
     for (uint16_t c = 0; c < len * 2; c += 2) {
         double out_l = (((double) opl_buf[c]) * mixer->fm_l) * 7.7171630859375;
@@ -3796,31 +3684,8 @@ pas16_get_music_buffer(int32_t *buffer, uint16_t len, void *priv)
         out_l *= mixer->master_l;
         out_r *= mixer->master_r;
 
-        /* This is not exactly how one does bass/treble controls, but the end result is like it.
-           A better implementation would reduce the CPU usage. */
-        if (mixer->bass != 6) {
-            bass_treble = lmc1982_bass_treble_4bits[mixer->bass];
-
-            if (mixer->bass > 6) {
-                out_l += (low_iir(1, 0, out_l) * bass_treble);
-                out_r += (low_iir(1, 1, out_r) * bass_treble);
-            } else if (mixer->bass < 6) {
-                out_l = (out_l *bass_treble + low_cut_iir(1, 0, out_l) * (1.0 - bass_treble));
-                out_r = (out_r *bass_treble + low_cut_iir(1, 1, out_r) * (1.0 - bass_treble));
-            }
-        }
-
-        if (mixer->treble != 6) {
-            bass_treble = lmc1982_bass_treble_4bits[mixer->treble];
-
-            if (mixer->treble > 6) {
-                out_l += (high_iir(1, 0, out_l) * bass_treble);
-                out_r += (high_iir(1, 1, out_r) * bass_treble);
-            } else if (mixer->treble < 6) {
-                out_l = (out_l *bass_treble + high_cut_iir(1, 0, out_l) * (1.0 - bass_treble));
-                out_r = (out_r *bass_treble + high_cut_iir(1, 1, out_r) * (1.0 - bass_treble));
-            }
-        }
+        out_l = pas16_tone(PAS16_TONE_MUSIC, 0, mixer->bass, mixer->treble, out_l);
+        out_r = pas16_tone(PAS16_TONE_MUSIC, 1, mixer->bass, mixer->treble, out_r);
 
         buffer[c] += (int32_t) out_l;
         buffer[c + 1] += (int32_t) out_r;
@@ -3836,32 +3701,9 @@ pas16_filter_cd_audio(int channel, double *buffer, void *priv)
     const mv508_mixer_t *mixer  = &pas16->mv508_mixer;
     const double         cd     = channel ? mixer->cd_r : mixer->cd_l;
     const double         master = channel ? mixer->master_r : mixer->master_l;
-    const int32_t        bass   = mixer->bass;
-    const int32_t        treble = mixer->treble;
-    double               c      = (((*buffer) * cd) / 3.0) * master;
-    double               bass_treble;
+    const double         c      = (((*buffer) * cd) / 3.0) * master;
 
-    /* This is not exactly how one does bass/treble controls, but the end result is like it.
-       A better implementation would reduce the CPU usage. */
-    if (bass != 6) {
-        bass_treble = lmc1982_bass_treble_4bits[bass];
-
-        if (bass > 6)
-            c += (low_iir(2, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + low_cut_iir(2, channel, c) * (1.0 - bass_treble));
-    }
-
-    if (treble != 6) {
-        bass_treble = lmc1982_bass_treble_4bits[treble];
-
-        if (treble > 6)
-            c += (high_iir(2, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + high_cut_iir(2, channel, c) * (1.0 - bass_treble));
-    }
-
-    *buffer = c;
+    *buffer = pas16_tone(PAS16_TONE_CD, channel, mixer->bass, mixer->treble, c);
 }
 
 void
@@ -3871,32 +3713,9 @@ pas16_filter_pc_speaker(int channel, double *buffer, void *priv)
     const mv508_mixer_t *mixer  = &pas16->mv508_mixer;
     const double         spk    = channel ? mixer->speaker_r : mixer->speaker_l;
     const double         master = channel ? mixer->master_r : mixer->master_l;
-    const int32_t        bass   = mixer->bass;
-    const int32_t        treble = mixer->treble;
-    double               c      = (((*buffer) * spk) / 3.0) * master;
-    double               bass_treble;
+    const double         c      = (((*buffer) * spk) / 3.0) * master;
 
-    /* This is not exactly how one does bass/treble controls, but the end result is like it.
-       A better implementation would reduce the CPU usage. */
-    if (bass != 6) {
-        bass_treble = lmc1982_bass_treble_4bits[bass];
-
-        if (bass > 6)
-            c += (low_iir(3, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + low_cut_iir(3, channel, c) * (1.0 - bass_treble));
-    }
-
-    if (treble != 6) {
-        bass_treble = lmc1982_bass_treble_4bits[treble];
-
-        if (treble > 6)
-            c += (high_iir(3, channel, c) * bass_treble);
-        else
-            c = (c * bass_treble + high_cut_iir(3, channel, c) * (1.0 - bass_treble));
-    }
-
-    *buffer = c;
+    *buffer = pas16_tone(PAS16_TONE_SPEAKER, channel, mixer->bass, mixer->treble, c);
 }
 
 static void
@@ -3975,6 +3794,7 @@ pas_init(UNUSED(const device_t *info))
     }
 
     pas16->pit = device_add(&i8253_ext_io_fast_device);
+    midi_tx_init(&pas16->midi_tx, NULL, 17, pas_tx_update, pas16);
     pas16_reset(pas16);
     pas16->pit->dev_priv = pas16;
     if (pas16->has_scsi) {
@@ -4003,16 +3823,7 @@ pas_init(UNUSED(const device_t *info))
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, pas_input_msg, pas16_input_sysex, pas16_input_remain, pas16);
 
-    for (uint8_t i = 0; i < 16; i++) {
-        if (i < 6)
-            lmc1982_bass_treble_4bits[i] = pow(10.0, (-((double) (12 - (i << 1))) / 10.0));
-        else if (i == 6)
-            lmc1982_bass_treble_4bits[i] = 0.0;
-        else if ((i > 6) && (i <= 12))
-            lmc1982_bass_treble_4bits[i] = 1.0 - pow(10.0, ((double) ((i - 6) << 1) / 10.0));
-        else
-            lmc1982_bass_treble_4bits[i] = 1.0 - pow(10.0, 1.2);
-    }
+    pas16_tone_init();
 
     pas16->audio_mixer = 0x10;
 
@@ -4084,6 +3895,7 @@ pas16_init(const device_t *info)
     }
 
     pas16->pit = device_add(&i8253_ext_io_fast_device);
+    midi_tx_init(&pas16->midi_tx, NULL, 16, pas16_tx_complete, pas16);
     pas16_reset(pas16);
     pas16->pit->dev_priv = pas16;
     pas16->irq = pas16->type ? 10 : 5;
@@ -4135,16 +3947,7 @@ pas16_init(const device_t *info)
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, pas16_input_msg, pas16_input_sysex, pas16_input_remain, pas16);
 
-    for (uint8_t i = 0; i < 16; i++) {
-        if (i < 6)
-            lmc1982_bass_treble_4bits[i] = pow(10.0, (-((double) (12 - (i << 1))) / 10.0));
-        else if (i == 6)
-            lmc1982_bass_treble_4bits[i] = 0.0;
-        else if ((i > 6) && (i <= 12))
-            lmc1982_bass_treble_4bits[i] = 1.0 - pow(10.0, ((double) ((i - 6) << 1) / 10.0));
-        else
-            lmc1982_bass_treble_4bits[i] = 1.0 - pow(10.0, 1.2);
-    }
+    pas16_tone_init();
 
     pas16_next++;
 

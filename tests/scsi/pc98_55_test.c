@@ -22,6 +22,9 @@ hdd_audio_seek(hard_disk_t *hd, uint32_t new_cylinder)
 static unsigned checks, failures, irq_mask, target_commands, target_completions, target_stops;
 static unsigned irq_assertions, dma_accept, dma_position, dma_drq;
 static unsigned dma_limit = 36, dma_verify_mode;
+static int      expected_dma;
+static uint8_t (*da_f0_read)(uint16_t, void *);
+static void (*da_f6_write)(uint16_t, uint8_t, void *);
 static int      target_expected_len = 36;
 static uint8_t  dma_memory[1024];
 static uint8_t  dma_source[1024];
@@ -45,6 +48,14 @@ static scsi_common_t  target_common;
         }                                                              \
     } while (0)
 
+int
+hdd_image_load(int id)
+{
+    (void) id;
+    CHECK(0 && "Synthetic SCSI targets must not load disk images");
+    return 0;
+}
+
 void(pclog)(const char *fmt, ...) { (void) fmt; }
 void(pclog_ex)(const char *fmt, va_list ap)
 {
@@ -65,13 +76,13 @@ picint_common(uint16_t mask, int level, int set, uint8_t *p)
 void
 dma_set_drq(int ch, int set)
 {
-    CHECK(ch == 0);
+    CHECK(ch == expected_dma);
     dma_drq = !!set;
 }
 int
 dma_channel_read(int ch)
 {
-    CHECK(ch == 0 && dma_drq);
+    CHECK(ch == expected_dma && dma_drq);
     if (dma_verify_mode)
         return DMA_VERIFY;
     if (!dma_accept || dma_position >= dma_limit || dma_position >= sizeof(dma_source))
@@ -82,7 +93,7 @@ dma_channel_read(int ch)
 int
 dma_channel_write(int ch, uint16_t value)
 {
-    CHECK(ch == 0 && dma_drq);
+    CHECK(ch == expected_dma && dma_drq);
     if (!dma_accept || dma_position >= dma_limit || dma_position >= sizeof(dma_memory))
         return DMA_NODATA;
     dma_memory[dma_position++] = (uint8_t) value;
@@ -146,6 +157,10 @@ device_get_bios_file(const device_t *d, const char *name, unsigned int n)
 int
 rom_present(const char *path)
 {
+    if (!strcmp(path, PC98_DA37_ROM_LOW))
+        return (rom_variants & 4) != 0;
+    if (!strcmp(path, PC98_DA37_ROM_HIGH))
+        return (rom_variants & 8) != 0;
     if (strstr(path, "/pc9801_55l/"))
         return (rom_variants & 1) != 0;
     if (strstr(path, "/pc9801_55u/"))
@@ -209,6 +224,14 @@ io_sethandler(uint16_t base, uint16_t size,
               uint8_t (*rb)(uint16_t, void *), uint16_t (*rw)(uint16_t, void *), uint32_t (*rl)(uint16_t, void *),
               void (*wb)(uint16_t, uint8_t, void *), void (*ww)(uint16_t, uint16_t, void *), void (*wl)(uint16_t, uint32_t, void *), void *p)
 {
+    if (base == 0xf0 || base == 0xf6) {
+        CHECK(size == 1);
+        if (base == 0xf0)
+            da_f0_read = rb;
+        else
+            da_f6_write = wb;
+        return;
+    }
     CHECK(base == 0xcc0 && size == 6);
     (void) rw;
     (void) rl;
@@ -223,7 +246,10 @@ io_removehandler(uint16_t base, uint16_t size,
                  uint8_t (*rb)(uint16_t, void *), uint16_t (*rw)(uint16_t, void *), uint32_t (*rl)(uint16_t, void *),
                  void (*wb)(uint16_t, uint8_t, void *), void (*ww)(uint16_t, uint16_t, void *), void (*wl)(uint16_t, uint32_t, void *), void *p)
 {
-    (void) base;
+    if (base == 0xf0 && rb == da_f0_read)
+        da_f0_read = NULL;
+    if (base == 0xf6 && wb == da_f6_write)
+        da_f6_write = NULL;
     (void) size;
     (void) rb;
     (void) rw;
@@ -791,7 +817,6 @@ test_nec_scsi1_presets_and_restrictions(void)
         const int idx = hdd_preset_get_from_internal_name(name_buf);
         CHECK(idx > 0);
         CHECK(hdd_preset_is_nec_scsi1(idx));
-        CHECK(strstr(hdd_preset_getname(idx), "RPM)") != NULL);
         CHECK(hdd_preset_allowed_for_scsi_controller(idx, scsi_pc9801_55_device.internal_name));
         CHECK(hdd_preset_resolve_for_scsi_controller(idx, scsi_pc9801_55_device.internal_name) == idx);
     }
@@ -804,6 +829,8 @@ test_nec_scsi1_presets_and_restrictions(void)
     CHECK(!hdd_preset_allowed_for_scsi_controller(ibm_scsi2, scsi_pc9801_55_device.internal_name));
     CHECK(hdd_preset_resolve_for_scsi_controller(ibm_scsi2, scsi_pc9801_55_device.internal_name) == def_nec);
 
+    CHECK(hdd_preset_allowed_for_scsi_controller(def_nec, scsi_pc9801da_37_device.internal_name));
+    CHECK(hdd_preset_resolve_for_scsi_controller(ibm_scsi2, scsi_pc9801da_37_device.internal_name) == def_nec);
     CHECK(hdd_preset_allowed_for_scsi_controller(0, NULL));
     CHECK(hdd_preset_allowed_for_scsi_controller(ibm_scsi2, "aha154xa"));
     CHECK(hdd_preset_resolve_for_scsi_controller(0, "aha154xa") == 0);
@@ -840,6 +867,39 @@ test_nec_scsi1_presets_and_restrictions(void)
     CHECK(hdd[0].model != NULL && !strcmp(hdd[0].model, "D5892"));
     CHECK(hdd[0].num_zones >= 1);
 }
+static void
+test_da37(void)
+{
+    const device_t *board = &scsi_pc9801da_37_device;
+
+    rom_variants = 1 | 2 | 4;
+    CHECK(!board->available());
+    CHECK(board->init(board) == NULL); /* No fallback to a C-Bus ROM. */
+    rom_variants = 4 | 8;
+    next_bus     = 0;
+    CHECK(!scsi_pc9801_55_device.available());
+    CHECK(board->available());
+    void *dev = board->init(board);
+    CHECK(dev && da_f0_read && da_f6_write);
+    if (!dev || !da_f0_read || !da_f6_write)
+        return;
+
+    CHECK((0xe9 & da_f0_read(0xf0, dev)) == 0xa9);
+    CHECK(rom_mapping->base == 0xdc000 && rom_mapping->size == 0x1000);
+    CHECK(read_reg(dev, 0x33) == 0x0f);
+    dma_limit = sizeof(target_buffer);
+    da_f6_write(0xf6, 0x44, dev);
+    da_f6_write(0xf6, 0x02, dev); /* A20 must not change the routing. */
+    CHECK(io_read(0xcc4, dev) == 0);
+    expected_dma = 1;
+    test_level2_select_transfer_dma(dev);
+    da_f6_write(0xf6, 0x04, dev);
+    expected_dma = 0;
+    test_level2_select_transfer_dma(dev);
+    close_adapter(dev);
+    CHECK(!da_f0_read && !da_f6_write);
+}
+
 int
 main(void)
 {
@@ -882,6 +942,7 @@ main(void)
         test_zero_count_and_transfer_pad_and_verify(dev);
         close_adapter(dev);
     }
+    CHECK(!da_f0_read && !da_f6_write);
     test_irq_jumper_readback();
     rom_variants = 0;
     CHECK(!scsi_pc9801_55_device.available());
@@ -903,6 +964,7 @@ main(void)
     if (dev)
         close_adapter(dev);
     test_nec_scsi1_presets_and_restrictions();
+    test_da37();
     printf("PC-9801-55: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }

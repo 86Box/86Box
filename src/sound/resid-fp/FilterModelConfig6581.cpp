@@ -1,7 +1,7 @@
 /*
  * This file is part of libsidplayfp, a SID player engine.
  *
- * Copyright 2011-2024 Leandro Nini <drfiemost@users.sourceforge.net>
+ * Copyright 2011-2026 Leandro Nini <drfiemost@users.sourceforge.net>
  * Copyright 2007-2010 Antti Lankila
  * Copyright 2010 Dag Lem
  *
@@ -25,12 +25,15 @@
 #include "Integrator6581.h"
 #include "OpAmp.h"
 
-#include "sidcxx11.h"
-
 #include <algorithm>
 #include <mutex>
 #include <thread>
 #include <cmath>
+#include <cstdint>
+
+#if defined(HAVE_CXX20) && defined(__cpp_lib_jthread)
+#  define HAVE_JTHREADS
+#endif
 
 namespace reSIDfp
 {
@@ -80,45 +83,35 @@ constexpr Spline::Point opamp_voltage[OPAMP_SIZE] =
   { 10.31,  0.81 },  // Approximate end of actual range
 };
 
+constexpr double CAPS_OLD    = 2200e-12; // ASSY 326298 uses 2200pF caps
+constexpr double CAPS_NEW    =  470e-12; // Standard 470pF caps used on other ASSY
+constexpr double CAPS_GALWAY =  330e-12; // Non-standard 330pF caps
+
 std::unique_ptr<FilterModelConfig6581> FilterModelConfig6581::instance(nullptr);
 
-std::mutex Instance6581_Lock;
+std::once_flag flag6581;
 
 FilterModelConfig6581* FilterModelConfig6581::getInstance()
 {
-    std::lock_guard<std::mutex> lock(Instance6581_Lock);
-
-    if (!instance.get())
-    {
-        instance.reset(new FilterModelConfig6581());
-    }
+    std::call_once(flag6581, [](){ instance.reset(new FilterModelConfig6581()); });
 
     return instance.get();
 }
 
-void FilterModelConfig6581::setFilterRange(double adjustment)
+double FilterModelConfig6581::capacitance(CapsType type)
 {
-    // clamp into allowed range
-#ifdef HAVE_CXX17
-     adjustment = std::clamp(adjustment, 0.0, 1.0);
-#else
-     adjustment = std::max(std::min(adjustment, 1.0), 0.);
-#endif
-
-     // Get the new uCox value, in the range [1,40]
-     const double new_uCox = (1. + 39. * adjustment) * 1e-6;
-
-    // Ignore small changes
-    if (std::abs(uCox - new_uCox) < 1e-12)
-        return;
-
-    setUCox(new_uCox);
+    switch (type)
+    {
+    case CAPS2200: return CAPS_OLD;
+    case CAPS330: return CAPS_GALWAY;
+    default: return CAPS_NEW;
+    }
 }
 
 FilterModelConfig6581::FilterModelConfig6581() :
     FilterModelConfig(
         1.5,                    // voice voltage range FIXME should theoretically be ~3,571V
-        470e-12,                // capacitor value
+        CAPS_NEW,               // capacitor value
         12. * VOLTAGE_SKEW,     // Vdd
         1.31,                   // Vth
         20e-6,                  // uCox
@@ -127,7 +120,7 @@ FilterModelConfig6581::FilterModelConfig6581() :
     ),
     WL_vcr(9.0 / 1.0),
     WL_snake(1.0 / 115.0),
-    dac_zero(6.65),
+    dac_zero(7.15),
     dac_scale(2.63),
     dac(DAC_BITS)
 {
@@ -171,7 +164,7 @@ FilterModelConfig6581::FilterModelConfig6581() :
             vmin,
             vmax);
 
-        buildMixerTable(opampModel, 8.0 / 6.0);
+        buildMixerTable(opampModel, 8.0 / (6.0 * VF_TR_RATIO));
     };
 
     auto filterGain = [this]
@@ -215,9 +208,7 @@ FilterModelConfig6581::FilterModelConfig6581() :
         {
             // The table index is right-shifted 16 times in order to fit in
             // 16 bits; the argument to sqrt is thus multiplied by (1 << 16).
-            const double tmp = nVddt - std::sqrt(static_cast<double>(i << 16));
-            assert(tmp > -0.5 && tmp < 65535.5);
-            vcr_nVg[i] = static_cast<unsigned short>(tmp + 0.5);
+            vcr_nVg[i] = to_uint16(nVddt - std::sqrt(static_cast<double>(i << 16)));
         }
     };
 
@@ -235,7 +226,7 @@ FilterModelConfig6581::FilterModelConfig6581() :
         const double Is = (2. * Ut * Ut) * WL_vcr;
 
         // Normalized current factor for 1 cycle at 1MHz.
-        const double N15 = norm * ((1 << 15) - 1);
+        const double N15 = norm * INT16_MAX;
         const double n_Is = N15 * 1.0e-6 / C * Is;
 
         // kVgt_Vx = k*(Vg - Vt) - Vx
@@ -243,14 +234,14 @@ FilterModelConfig6581::FilterModelConfig6581() :
         const double  r_N16_2Ut = 1.0 / (N16 * 2.0 * Ut);
         for (int i = 0; i < (1 << 16); i++)
         {
-            const int kVgt_Vx = i - (1 << 15);
+            const int kVgt_Vx = i + INT16_MIN;
             const double log_term = std::log1p(std::exp(kVgt_Vx * r_N16_2Ut));
             // Scaled by m*2^15
             vcr_n_Ids_term[i] = n_Is * log_term * log_term;
         }
     };
 
-#if defined(HAVE_CXX20) && defined(__cpp_lib_jthread)
+#ifdef HAVE_JTHREADS
     using sidThread = std::jthread;
 #else
     using sidThread = std::thread;
@@ -263,7 +254,7 @@ FilterModelConfig6581::FilterModelConfig6581() :
     sidThread thdVcrVg(filterVcrVg);
     sidThread thdVcrIds(filterVcrIds);
 
-#if !defined(HAVE_CXX20) || !defined(__cpp_lib_jthread)
+#ifndef HAVE_JTHREADS
     thdSummer.join();
     thdMixer.join();
     thdGain.join();
@@ -273,16 +264,16 @@ FilterModelConfig6581::FilterModelConfig6581() :
 #endif
 }
 
-unsigned short* FilterModelConfig6581::getDAC(double adjustment) const
+uint16_t* FilterModelConfig6581::getDAC(double adjustment) const
 {
-    const double dac_zero = getDacZero(adjustment);
+    const double new_dac_zero = getDacZero(adjustment);
 
-    unsigned short* f0_dac = new unsigned short[1 << DAC_BITS];
+    uint16_t* f0_dac = new uint16_t[1 << DAC_BITS];
 
     for (unsigned int i = 0; i < (1 << DAC_BITS); i++)
     {
         const double fcd = dac.getOutput(i);
-        f0_dac[i] = getNormalizedValue(dac_zero + fcd * dac_scale);
+        f0_dac[i] = getNormalizedValue(new_dac_zero + fcd * dac_scale);
     }
 
     return f0_dac;

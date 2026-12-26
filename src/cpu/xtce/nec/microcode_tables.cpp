@@ -2393,7 +2393,7 @@ static uint16_t debugWordIndex(uint16_t address) {
 const char* GeneratedCpu::microcodeDisassembly(uint16_t address) const {
     const auto index = debugWordIndex(address & 0x7fff);
     if (index == 0xffff) { return ""; }
-    if (model_ == Model::V20) {
+    if (!isV30()) {
         switch (index) {
         case 0x1dc: return "1DC: A -> tmpC                      ---  IC=SUSP, EC=INTA, SR=None";
         case 0x1dd: return "1DD: OPR -> A                       F--  --";
@@ -2408,7 +2408,7 @@ const char* GeneratedCpu::microcodeDisassembly(uint16_t address) const {
 uint16_t GeneratedCpu::microcodeListingLine(uint16_t address) const {
     const auto index = debugWordIndex(address);
     if (index == 0xffff) { return 0xffff; }
-    const unsigned gap = model_ == Model::V20 ? 0x1e0 : 0x1dc;
+    const unsigned gap = isV30() ? 0x1dc : 0x1e0;
     return uint16_t(index + (index >= gap ? 4 : 0));
 }
 

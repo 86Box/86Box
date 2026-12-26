@@ -355,6 +355,47 @@ voodoo_flush(voodoo_t *voodoo)
     voodoo->flush = 0;
 }
 
+/* For the Banshee's and Voodoo3's linear frame buffer reads: 3dfx's Windows
+   NT 4 drivers read the screen right after a blit without asking the status
+   register, so such a read has to wait until the card is done with what it was
+   given. A real card works that off almost at once, here it waits for a host
+   thread, so the command FIFO counts as well. The CPU thread calls this. */
+void
+voodoo_wait_for_fifo_idle(voodoo_t *voodoo)
+{
+    int last_1 = voodoo->cmdfifo_depth_rd;
+    int last_2 = voodoo->cmdfifo_depth_rd_2;
+    int still  = 0;
+
+    /* A swap waits for a retrace that can't come while the CPU waits here. */
+    if (voodoo->swap_pending)
+        return;
+
+    voodoo->flush = 1;
+    /* Not for ever: with one command FIFO in the middle of a packet the other
+       one stands still. */
+    while (voodoo->fifo_thread_run && (still < 50) &&
+           ((voodoo->cmdfifo_enabled && (voodoo->cmdfifo_depth_rd != voodoo->cmdfifo_depth_wr)) ||
+            (voodoo->cmdfifo_enabled_2 && (voodoo->cmdfifo_depth_rd_2 != voodoo->cmdfifo_depth_wr_2)))) {
+        thread_reset_event(voodoo->fifo_not_full_event);
+        voodoo_wake_fifo_thread_now(voodoo);
+        thread_wait_event(voodoo->fifo_not_full_event, 1);
+        if ((voodoo->cmdfifo_depth_rd == last_1) && (voodoo->cmdfifo_depth_rd_2 == last_2))
+            still++;
+        else
+            still = 0;
+        last_1 = voodoo->cmdfifo_depth_rd;
+        last_2 = voodoo->cmdfifo_depth_rd_2;
+    }
+    /* The FIFO thread lets this go when it is done, or when it waits for the
+       rest of a packet: what came before that is done, too. */
+    thread_wait_mutex(voodoo->fifo_mutex);
+    voodoo_fifo_run(voodoo);
+    thread_release_mutex(voodoo->fifo_mutex);
+    voodoo_wait_for_render_thread_idle(voodoo);
+    voodoo->flush = 0;
+}
+
 void
 voodoo_wake_fifo_threads(voodoo_set_t *set, voodoo_t *voodoo)
 {
@@ -368,8 +409,9 @@ voodoo_wait_for_swap_complete(voodoo_t *voodoo)
 {
     while (voodoo->swap_pending) {
         thread_wait_mutex(voodoo->swap_mutex);
-        if ((voodoo->swap_pending && voodoo->flush) || FIFO_FULL) {
-            /*Main thread is waiting for FIFO to empty, so skip vsync wait and just swap*/
+        if ((voodoo->swap_pending && voodoo->flush) || FIFO_FULL || !voodoo->fifo_thread_run) {
+            /* Main thread is waiting for FIFO to empty, or the card is being closed and
+               no vsync will come any more, so skip vsync wait and just swap */
             memset(voodoo->dirty_line, 1, sizeof(voodoo->dirty_line));
             voodoo->front_offset = voodoo->params.front_offset;
             if (voodoo->swap_count > 0)

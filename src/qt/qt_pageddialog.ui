@@ -32,6 +32,9 @@
           <height>16777215</height>
          </size>
         </property>
+        <property name="textElideMode">
+         <enum>Qt::ElideNone</enum>
+        </property>
         <property name="viewMode">
          <enum>QListView::ListMode</enum>
         </property>
@@ -103,7 +106,7 @@
          </layout>
         </item>
         <item>
-         <widget class="PagedDialogStack" name="stackedWidget">
+         <widget class="QStackedWidget" name="stackedWidget">
           <property name="sizePolicy">
            <sizepolicy hsizetype="Preferred" vsizetype="Expanding">
             <horstretch>0</horstretch>
@@ -139,13 +142,6 @@
    </item>
   </layout>
  </widget>
- <customwidgets>
-  <customwidget>
-   <class>PagedDialogStack</class>
-   <extends>QStackedWidget</extends>
-   <header>qt_pageddialog.hpp</header>
-  </customwidget>
- </customwidgets>
  <resources/>
  <connections>
   <connection>

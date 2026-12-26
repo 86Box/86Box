@@ -23,13 +23,14 @@ extern "C" {
 #include "qt_preferences.hpp"
 #include "qt_util.hpp"
 #include "qt_vmmanager_details.hpp"
+#include "qt_vmmanager_main.hpp"
 #include "ui_qt_vmmanager_details.h"
 
 #define TOOLBUTTON_STYLESHEET "QToolButton {background: transparent; border: none; padding: 5px} QToolButton:hover {background: palette(midlight)} QToolButton:pressed {background: palette(mid)}"
 
 using namespace VMManager;
 
-VMManagerDetails::VMManagerDetails(QWidget *parent)
+VMManagerDetails::VMManagerDetails(QWidget *parent, QObject *vmm)
     : QWidget(parent)
     , ui(new Ui::VMManagerDetails)
 {
@@ -103,6 +104,9 @@ VMManagerDetails::VMManagerDetails(QWidget *parent)
     pauseIcon = QIcon(":/menuicons/qt/icons/pause.ico");
     runIcon   = QIcon(":/menuicons/qt/icons/run.ico");
 
+    ui->welcomeScreenImage->setPixmap(QIcon(":/settings/qt/icons/86Box-gray.ico").pixmap(QSize(128, 128)));
+    connect(ui->welcomeScreenText, &QLabel::linkActivated, qobject_cast<VMManagerMain *>(vmm), &VMManagerMain::newMachineWizard);
+
     // Experimenting
     startPauseButton = new QToolButton();
     startPauseButton->setIcon(runIcon);
@@ -134,6 +138,10 @@ VMManagerDetails::VMManagerDetails(QWidget *parent)
     ui->toolButtonHolder->layout()->addWidget(configureButton);
 
     ui->notesTextEdit->setEnabled(false);
+
+    ui->welcomeScreen->setVisible(true);
+    ui->systemLabel->setVisible(false);
+    ui->LeftRight->setVisible(false);
 
 #ifdef Q_OS_WINDOWS
     connect(this, &VMManagerDetails::styleUpdated, systemSection, &VMManagerDetailSection::updateStyle);
@@ -191,6 +199,10 @@ VMManagerDetails::reset()
     configureButton->setEnabled(false);
     cadButton->setEnabled(false);
 
+    ui->welcomeScreen->setVisible(true);
+    ui->systemLabel->setVisible(false);
+    ui->LeftRight->setVisible(false);
+
     ui->systemLabel->setText(tr("No Machines Found!"));
     ui->systemLabel->setStyleSheet("");
     ui->statusLabel->setText("");
@@ -239,6 +251,10 @@ VMManagerDetails::updateData(VMManagerSystem *passed_sysconfig)
     startPauseButton->setEnabled(true);
     configureButton->setEnabled(true);
 
+    ui->welcomeScreen->setVisible(false);
+    ui->systemLabel->setVisible(true);
+    ui->LeftRight->setVisible(true);
+
     updateConfig(passed_sysconfig);
     updateScreenshots(passed_sysconfig);
 
@@ -285,6 +301,7 @@ VMManagerDetails::updateConfig(VMManagerSystem *passed_sysconfig)
     // Video
     videoSection->clear();
     videoSection->addSection("Video", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Video));
+    videoSection->addSection("Video capture", passed_sysconfig->getDisplayValue(VMManager::Display::Name::VideoCapture));
     if (!passed_sysconfig->getDisplayValue(VMManager::Display::Name::Voodoo).isEmpty()) {
         videoSection->addSection("Voodoo", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Voodoo));
     }
@@ -297,6 +314,7 @@ VMManagerDetails::updateConfig(VMManagerSystem *passed_sysconfig)
     storageSection->addSection("Removable disks", passed_sysconfig->getDisplayValue(VMManager::Display::Name::RDisk));
     storageSection->addSection("MO", passed_sysconfig->getDisplayValue(VMManager::Display::Name::MO));
     storageSection->addSection("Tape drives", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Tape));
+    storageSection->addSection("MD DATA", passed_sysconfig->getDisplayValue(VMManager::Display::Name::MD));
     storageSection->addSection("SCSI", passed_sysconfig->getDisplayValue(VMManager::Display::Name::SCSIController));
     storageSection->addSection("Controllers", passed_sysconfig->getDisplayValue(VMManager::Display::Name::StorageController));
 
@@ -326,6 +344,7 @@ VMManagerDetails::updateConfig(VMManagerSystem *passed_sysconfig)
     otherSection->addSection("ISA RTC", passed_sysconfig->getDisplayValue(VMManager::Display::Name::IsaRtc));
     otherSection->addSection("ISA RAM", passed_sysconfig->getDisplayValue(VMManager::Display::Name::IsaMem));
     otherSection->addSection("ISA ROM", passed_sysconfig->getDisplayValue(VMManager::Display::Name::IsaRom));
+    otherSection->addSection("PCMCIA", passed_sysconfig->getDisplayValue(VMManager::Display::Name::PCMCIA));
 
     systemSection->setSections();
     videoSection->setSections();

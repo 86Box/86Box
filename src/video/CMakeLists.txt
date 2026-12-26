@@ -23,6 +23,7 @@ add_library(vid OBJECT
     vid_video_input.c
     vid_video_input_native.c
     vid_bt848.c
+    vid_bt829.c
     vid_capture.c
     vid_philips_tuner.c
     vid_tv_station.c
@@ -31,6 +32,8 @@ add_library(vid OBJECT
     vid_vpx3225d_i2c.c
     vid_msp3405d.c
     vid_msp3405d_i2c.c
+    vid_tda9850.c
+    vid_ati_impactv2.c
 
     # PowerVR PCX1/PCX2 add-on
     vid_powervr_pcx.c
@@ -102,18 +105,25 @@ add_library(vid OBJECT
     vid_hercules_incolor.c
 
     # Other early CGA-era cards
+    vid_vaxmate.c
+    vid_mindset.c
     vid_3270pc.c
     vid_genius.c
     vid_sigma.c
-    vid_vaxmate.c
 
     # PGC / IM1024 / WY700 high-resolution
     vid_pgc.c
     vid_im1024.c
     # NEC PC-9801 dual GDC / GRCG / EGC
     vid_upd7220.c
+    vid_ec1834_col.c
     vid_pc98_core.c
+    vid_pc98_cg.c
+    vid_egc.c
+    vid_pegc.c
+    vid_pc98_render.c
     vid_pc98.c
+    vid_ga1280a.c
     vid_pc98_wab.c
     vid_wy700.c
 
@@ -161,6 +171,9 @@ add_library(vid OBJECT
     vid_ati_rage128_mpeg.c
     vid_ati_rage128_i2c.c
     vid_ati_rage128_bm.c
+    vid_ati_rage128_cap.c
+    vid_ati_rage128_aiw.c
+    vid_ati_rage128_mpp.c
     vid_ati_rage128_raster.c
     vid_ati_rage128_mem.c
     vid_ati_rage128_jit.c
@@ -203,6 +216,7 @@ add_library(vid OBJECT
     # S3 Graphics
     vid_s3.c 
     vid_s3_virge.c
+    vid_saa7110.c
     vid_s3_scenic_mx2.c
     vid_s3_savage.c
     vid_s3_savage_engine.c
@@ -229,6 +243,7 @@ add_library(vid OBJECT
     # Generic
     vid_bochs_vbe.c
     vid_cyrix_gxm.c
+    char_lcd.c
     vid_hd44780.c
 )
 
@@ -267,6 +282,9 @@ if(ENABLE_RAGE128_LOG)
         vid_ati_rage128_mpeg.c
         vid_ati_rage128_i2c.c
         vid_ati_rage128_bm.c
+        vid_ati_rage128_cap.c
+        vid_ati_rage128_aiw.c
+        vid_ati_rage128_mpp.c
         vid_ati_rage128_raster.c
         vid_ati_rage128_mem.c
         vid_ati_rage128_jit.c
@@ -294,6 +312,9 @@ if(NOT MSVC)
         vid_ati_rage128_mpeg.c
         vid_ati_rage128_i2c.c
         vid_ati_rage128_bm.c
+        vid_ati_rage128_cap.c
+        vid_ati_rage128_aiw.c
+        vid_ati_rage128_mpp.c
         vid_ati_rage128_raster.c
         vid_ati_rage128_mem.c
         vid_ati_rage128_jit.c

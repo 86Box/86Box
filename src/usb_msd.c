@@ -65,8 +65,8 @@ static const uint8_t usb_msd_dev_desc[18] = {
     0x10, 0x01, /* bcdUSB 1.10 */
     0x00, 0x00, 0x00, /* class in the interface (BOT 1.0 s4.1, p. 9 / PDF 9) */
     64,         /* bMaxPacketSize0 */
-    0x00, 0x00, /* idVendor */
-    0x03, 0x00, /* idProduct */
+    0x09, 0x12, /* idVendor: 1209h (pid.codes) */
+    0xb5, 0x86, /* idProduct: 86B5h */
     0x00, 0x01, /* bcdDevice */
     1, 2, 3,    /* iManufacturer, iProduct, iSerialNumber */
     1           /* bNumConfigurations */

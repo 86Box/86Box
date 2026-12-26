@@ -41,6 +41,7 @@
 #include <86box/bswap.h>
 #include <86box/version.h>
 #include <86box/nvr.h>
+#include <86box/crc.h>
 
 #include <86box/media_archive.h>
 #include <86box/fs_name.h>
@@ -86,11 +87,7 @@ enum {
     VISO_DIR_JOLIET
 };
 
-enum {
-    VISO_FORMAT_ISO    = 1, /* ISO 9660 (High Sierra if not set) */
-    VISO_FORMAT_JOLIET = 2, /* Joliet extensions (Microsoft) */
-    VISO_FORMAT_RR     = 4  /* Rock Ridge extensions (*nix) */
-};
+/* Format flags are defined in cdrom_image_viso.h (VISO_FORMAT_*). */
 
 typedef struct _viso_entry_ {
     union { /* save some memory */
@@ -108,15 +105,20 @@ typedef struct _viso_entry_ {
     const media_archive_entry_t *archive_entry;
 
     struct {
-        uint8_t is_dir : 1;
-        uint32_t size;
+        uint8_t  is_dir : 1;
+        uint64_t size;
 #ifdef PLAT_DIR_HAS_BIRTHTIME
-        int64_t birthtime;
+        int64_t  birthtime;
 #endif
-        int64_t mtime;
-        int64_t atime;
-        int64_t ctime;
+        int64_t  mtime;
+        int64_t  atime;
+        int64_t  ctime;
     } stats;
+
+    uint32_t udf_fe_lbn;
+    uint32_t udf_subdir_count;
+    uint64_t udf_fe_offset;
+    uint64_t udf_uid;
 
     struct _viso_entry_ *parent, *next, *next_dir, *first_child;
 
@@ -128,8 +130,9 @@ typedef struct {
     uint64_t pt_meta_offsets[2];
     int      format;
     uint8_t  use_version_suffix : 1;
-    size_t   metadata_sectors, all_sectors, entry_map_size, sector_size, file_fifo_pos;
+    size_t   metadata_sectors, tail_sectors, all_sectors, entry_map_size, sector_size, file_fifo_pos;
     uint8_t *metadata;
+    uint8_t *tail_metadata;
 
     track_file_t   tf;
     viso_entry_t  *root_dir;
@@ -284,12 +287,12 @@ viso_fill_fn_short(char *data, const viso_entry_t *entry, viso_entry_t **entries
         basename++;
 
     /* Collapse each UTF-8 sequence to one byte, which becomes one replacement character. */
-    char   collapsed[strlen(basename) + 1];
-    size_t collapsed_len = 0;
-    for (const char *p = basename; *p;) {
-        uint32_t c                   = fs_utf8_next(&p);
-        collapsed[collapsed_len++] = (c < 0x80) ? c : 0x80;
-    }
+    size_t   size = strlen(basename) + 1;
+    uint32_t chars[size];
+    char     collapsed[size];
+    size_t   collapsed_len = fs_utf8_decode(chars, size, basename);
+    for (size_t i = 0; i < collapsed_len; i++)
+        collapsed[i] = (chars[i] < 0x80) ? chars[i] : 0x80;
     collapsed[collapsed_len] = '\0';
     int dots_trimmed         = basename != entry->basename;
     basename                 = collapsed;
@@ -481,7 +484,7 @@ viso_fill_dir_record(uint8_t *data, viso_entry_t *entry, viso_t *viso, int type)
     *p++ = 0;                             /* size (filled in later) */
     *p++ = 0;                             /* extended attribute length */
     VISO_SKIP(p, 8);                      /* sector offset */
-    VISO_LBE_32(p, entry->stats.size); /* size (filled in later if this is a directory) */
+    VISO_LBE_32(p, (uint32_t) MIN(entry->stats.size, (uint64_t) UINT32_MAX)); /* size (filled in later if this is a directory) */
     p += viso_fill_time(p, entry->stats.mtime, viso->format, 0); /* time */
     *p++ = entry->stats.is_dir ? 0x02 : 0x00;                    /* flags */
 
@@ -618,9 +621,8 @@ viso_fill_stats(viso_entry_t *entry, plat_dir_t *context, int format)
     if (plat_dir_is_dir(context)) {
         entry->stats.is_dir = 1;
     } else {
-        /* Clamp file size to 4 GB - 1 byte. */
         uint64_t size = plat_dir_get_size(context);
-        entry->stats.size = MIN(size, (uint32_t) -1);
+        entry->stats.size = (format & VISO_FORMAT_UDF) ? size : MIN(size, (uint64_t) UINT32_MAX);
     }
     entry->stats.mtime = plat_dir_get_mtime(context);
     if (LIKELY(format & VISO_FORMAT_RR)) {
@@ -666,6 +668,10 @@ viso_read(void *priv, uint8_t *buffer, uint64_t seek, size_t count)
         if (sector < viso->metadata_sectors) {
             /* Copy metadata. */
             memcpy(buffer, viso->metadata + seek, sector_remain);
+        } else if (viso->tail_sectors && (sector >= (viso->all_sectors - viso->tail_sectors))) {
+            /* Copy trailing metadata (e.g. UDF backup AVDP). */
+            size_t tail_idx = sector - (viso->all_sectors - viso->tail_sectors);
+            memcpy(buffer, viso->tail_metadata + (tail_idx * viso->sector_size) + sector_offset, sector_remain);
         } else {
             size_t read = 0;
 
@@ -772,6 +778,8 @@ viso_close(void *priv)
 
     if (viso->metadata)
         free(viso->metadata);
+    if (viso->tail_metadata)
+        free(viso->tail_metadata);
     if (viso->entry_map)
         free(viso->entry_map);
 
@@ -781,6 +789,374 @@ viso_close(void *priv)
         log_close(tf->log);
 
     free(viso);
+}
+
+const char *
+viso_strip_prefix(const char *path, int *format_out)
+{
+    /* UDF is opt-in (udf://): NT 5+ guests read it in preference to Joliet. */
+    int fmt = VISO_FORMAT_ISO | VISO_FORMAT_JOLIET | VISO_FORMAT_RR;
+
+    if (path != NULL) {
+        if (strstr(path, "hsf://") == path) {
+            fmt  = VISO_FORMAT_HSF;
+            path += 6;
+        } else if (strstr(path, "udf://") == path) {
+            fmt  = VISO_FORMAT_UDF;
+            path += 6;
+        }
+    }
+
+    if (format_out != NULL)
+        *format_out = fmt;
+
+    return path;
+}
+
+/* ==================== ECMA-167 / OSTA UDF 1.02 Helpers ==================== */
+
+#define UDF_MVDS_LBA       32u
+#define UDF_RVDS_LBA       48u
+#define UDF_VDS_SECTORS    16u
+#define UDF_LVID_LBA       64u
+#define UDF_AVDP_LBA       256u
+#define UDF_MAX_EXTENT_LEN 0x3ffff800u /* Max length in one short_ad (1 GiB - 2048) */
+
+static uint16_t udf_crc_table[256];
+static int      udf_crc_ready = 0;
+
+static uint16_t
+udf_crc16(const uint8_t *data, size_t len)
+{
+    crc_t crc;
+
+    if (!udf_crc_ready) {
+        crc16_setup(udf_crc_table, 0x1021);
+        udf_crc_ready = 1;
+    }
+
+    crc.word = 0x0000;
+    for (size_t i = 0; i < len; i++)
+        crc16_calc(udf_crc_table, data[i], &crc);
+
+    return crc.word;
+}
+
+static void
+udf_write_tag(uint8_t *buf, const uint16_t tag_id, const uint32_t tag_loc, const uint16_t crc_len)
+{
+    uint16_t crc = udf_crc16(buf + 16, crc_len);
+    uint8_t  sum = 0;
+
+    AS_U16(buf[0])  = cpu_to_le16(tag_id);
+    AS_U16(buf[2])  = cpu_to_le16(2);       /* Descriptor Version = 2 (UDF 1.02) */
+    buf[4]          = 0;                    /* Tag Checksum (computed below) */
+    buf[5]          = 0;                    /* Reserved */
+    AS_U16(buf[6])  = cpu_to_le16(1);       /* Tag Serial Number */
+    AS_U16(buf[8])  = cpu_to_le16(crc);     /* Descriptor CRC */
+    AS_U16(buf[10]) = cpu_to_le16(crc_len); /* Descriptor CRC Length */
+    AS_U32(buf[12]) = cpu_to_le32(tag_loc); /* Tag Location */
+
+    for (int i = 0; i < 16; i++) {
+        if (i != 4)
+            sum = (uint8_t) (sum + buf[i]);
+    }
+    buf[4] = sum;
+}
+
+static void
+udf_write_timestamp(uint8_t *buf, const int64_t ts)
+{
+    civil_time_t ct;
+    int          tz_min = tz_offset_sec / 60;
+    uint16_t     type_tz;
+
+    if (tz_min < -1440 || tz_min > 1440)
+        tz_min = 0;
+
+    civil_time_from_seconds(ts + tz_offset_sec, &ct);
+    type_tz = (uint16_t) ((1 << 12) | ((uint16_t) tz_min & 0x0fff));
+
+    AS_U16(buf[0]) = cpu_to_le16(type_tz);
+    AS_U16(buf[2]) = cpu_to_le16((uint16_t) ct.year);
+    buf[4]         = (uint8_t) ct.month;
+    buf[5]         = (uint8_t) ct.day;
+    buf[6]         = (uint8_t) ct.hour;
+    buf[7]         = (uint8_t) ct.minute;
+    buf[8]         = (uint8_t) ct.second;
+    buf[9]         = 0;
+    buf[10]        = 0;
+    buf[11]        = 0;
+}
+
+static void
+udf_write_charspec(uint8_t *buf)
+{
+    memset(buf, 0x00, 64);
+    buf[0] = 0x00; /* CS0 */
+    memcpy(buf + 1, "OSTA Compressed Unicode", 23);
+}
+
+static void
+udf_write_regid(uint8_t *buf, const uint8_t flags, const char *id,
+                const uint8_t *suffix, const size_t suffix_len)
+{
+    size_t id_len = strlen(id);
+
+    memset(buf, 0x00, 32);
+    buf[0] = flags;
+    if (id_len > 23)
+        id_len = 23;
+    memcpy(buf + 1, id, id_len);
+    if ((suffix != NULL) && (suffix_len > 0))
+        memcpy(buf + 24, suffix, MIN(suffix_len, (size_t) 8));
+}
+
+static size_t
+udf_encode_cs0(uint8_t *out, const size_t max_bytes, const char *utf8)
+{
+    uint32_t u32[256];
+    size_t   n;
+    int      need_16 = 0;
+
+    if ((utf8 == NULL) || (utf8[0] == '\0') || (max_bytes < 2))
+        return 0;
+
+    n = fs_utf8_decode(u32, 255, utf8);
+    for (size_t i = 0; i < n; i++) {
+        if (u32[i] > 0xffff)
+            u32[i] = '_';
+        if (u32[i] > 0xff)
+            need_16 = 1;
+    }
+
+    if (need_16) {
+        size_t max_chars = (max_bytes - 1) / 2;
+        if (n > max_chars)
+            n = max_chars;
+        out[0] = 0x10;
+        for (size_t i = 0; i < n; i++) {
+            out[1 + i * 2]     = (uint8_t) (u32[i] >> 8);
+            out[1 + i * 2 + 1] = (uint8_t) (u32[i] & 0xff);
+        }
+        return 1 + n * 2;
+    } else {
+        size_t max_chars = max_bytes - 1;
+        if (n > max_chars)
+            n = max_chars;
+        out[0] = 0x08;
+        for (size_t i = 0; i < n; i++)
+            out[1 + i] = (uint8_t) u32[i];
+        return 1 + n;
+    }
+}
+
+static void
+udf_write_dstring(uint8_t *buf, const size_t field_len, const char *utf8)
+{
+    memset(buf, 0x00, field_len);
+    if (field_len < 2)
+        return;
+
+    size_t enc = udf_encode_cs0(buf, field_len - 1, utf8);
+    if (enc > 0)
+        buf[field_len - 1] = (uint8_t) enc;
+}
+
+static void
+udf_write_vds(FILE *fp, const uint32_t vds_start, const char *vol_id, const int64_t now,
+              const uint32_t part_start, const uint32_t part_len, const uint32_t lvid_lba)
+{
+    uint8_t        sec[VISO_SECTOR_SIZE];
+    const uint8_t  udf102_domain[3] = { 0x02, 0x01, 0x03 }; /* rev 1.02, hard+soft WP */
+    const uint8_t  udf102_lvinfo[2] = { 0x02, 0x01 };
+    const uint8_t  udf_app_id[2]    = { 0x00, 0x00 };
+    uint32_t       loc              = vds_start;
+
+    /* 0: Primary Volume Descriptor (Tag 1) */
+    memset(sec, 0x00, sizeof(sec));
+    AS_U32(sec[16]) = cpu_to_le32(0); /* VolumeDescriptorSequenceNumber */
+    AS_U32(sec[20]) = cpu_to_le32(0); /* PrimaryVolumeDescriptorNumber */
+    udf_write_dstring(sec + 24, 32, vol_id);
+    AS_U16(sec[56]) = cpu_to_le16(1); /* VolumeSequenceNumber */
+    AS_U16(sec[58]) = cpu_to_le16(1); /* MaximumVolumeSequenceNumber */
+    AS_U16(sec[60]) = cpu_to_le16(2); /* InterchangeLevel */
+    AS_U16(sec[62]) = cpu_to_le16(2); /* MaximumInterchangeLevel */
+    AS_U32(sec[64]) = cpu_to_le32(1); /* CharacterSetList */
+    AS_U32(sec[68]) = cpu_to_le32(1); /* MaximumCharacterSetList */
+    udf_write_dstring(sec + 72, 128, vol_id); /* VolumeSetIdentifier */
+    udf_write_charspec(sec + 200);            /* DescriptorCharacterSet */
+    udf_write_charspec(sec + 264);            /* ExplanatoryCharacterSet */
+    udf_write_regid(sec + 344, 0, "*" EMU_NAME, udf_app_id, sizeof(udf_app_id));
+    udf_write_timestamp(sec + 376, now);
+    udf_write_regid(sec + 388, 0, "*" EMU_NAME " VISO", udf_app_id, sizeof(udf_app_id));
+    udf_write_tag(sec, 1, loc, 512 - 16);
+    viso_pwrite(sec, (uint64_t) loc * VISO_SECTOR_SIZE, VISO_SECTOR_SIZE, 1, fp);
+    loc++;
+
+    /* 1: Implementation Use Volume Descriptor (Tag 4) */
+    memset(sec, 0x00, sizeof(sec));
+    AS_U32(sec[16]) = cpu_to_le32(1);
+    udf_write_regid(sec + 20, 0, "*UDF LV Info", udf102_lvinfo, sizeof(udf102_lvinfo));
+    udf_write_charspec(sec + 52);                /* LVICharset */
+    udf_write_dstring(sec + 116, 128, vol_id);   /* LogicalVolumeIdentifier */
+    udf_write_regid(sec + 352, 0, "*" EMU_NAME " VISO", udf_app_id, sizeof(udf_app_id));
+    udf_write_tag(sec, 4, loc, 512 - 16);
+    viso_pwrite(sec, (uint64_t) loc * VISO_SECTOR_SIZE, VISO_SECTOR_SIZE, 1, fp);
+    loc++;
+
+    /* 2: Partition Descriptor (Tag 5) */
+    memset(sec, 0x00, sizeof(sec));
+    AS_U32(sec[16]) = cpu_to_le32(2);
+    AS_U16(sec[20]) = cpu_to_le16(1); /* PartitionFlags: bit 0 = allocated */
+    AS_U16(sec[22]) = cpu_to_le16(0); /* PartitionNumber = 0 */
+    udf_write_regid(sec + 24, 0x02, "+NSR02", NULL, 0); /* PartitionContents */
+    AS_U32(sec[184]) = cpu_to_le32(1);          /* AccessType = 1 (Read-Only) */
+    AS_U32(sec[188]) = cpu_to_le32(part_start); /* PartitionStartingLocation */
+    AS_U32(sec[192]) = cpu_to_le32(part_len);   /* PartitionLength */
+    udf_write_regid(sec + 196, 0, "*" EMU_NAME " VISO", udf_app_id, sizeof(udf_app_id));
+    udf_write_tag(sec, 5, loc, 512 - 16);
+    viso_pwrite(sec, (uint64_t) loc * VISO_SECTOR_SIZE, VISO_SECTOR_SIZE, 1, fp);
+    loc++;
+
+    /* 3: Logical Volume Descriptor (Tag 6) */
+    memset(sec, 0x00, sizeof(sec));
+    AS_U32(sec[16]) = cpu_to_le32(3);
+    udf_write_charspec(sec + 20);
+    udf_write_dstring(sec + 84, 128, vol_id);
+    AS_U32(sec[212]) = cpu_to_le32(VISO_SECTOR_SIZE); /* LogicalBlockSize */
+    udf_write_regid(sec + 216, 0, "*OSTA UDF Compliant", udf102_domain, sizeof(udf102_domain));
+    /* LogicalVolumeContentsUse (long_ad pointing to FSD at partition block 0, len 4096) */
+    AS_U32(sec[248]) = cpu_to_le32(2 * VISO_SECTOR_SIZE);
+    AS_U32(sec[252]) = cpu_to_le32(0); /* LBN 0 */
+    AS_U16(sec[256]) = cpu_to_le16(0); /* Partition 0 */
+    AS_U32(sec[264]) = cpu_to_le32(6); /* MapTableLength = 6 (1 Type 1 map) */
+    AS_U32(sec[268]) = cpu_to_le32(1); /* NumberOfPartitionMaps = 1 */
+    udf_write_regid(sec + 272, 0, "*" EMU_NAME " VISO", udf_app_id, sizeof(udf_app_id));
+    /* IntegritySequenceExtent (extent_ad: len=4096, loc=lvid_lba) */
+    AS_U32(sec[432]) = cpu_to_le32(2 * VISO_SECTOR_SIZE);
+    AS_U32(sec[436]) = cpu_to_le32(lvid_lba);
+    /* Partition Map #0: Type 1 (6 bytes at offset 440) */
+    sec[440]         = 1;              /* PartitionMapType = 1 */
+    sec[441]         = 6;              /* PartitionMapLength = 6 */
+    AS_U16(sec[442]) = cpu_to_le16(1); /* VolumeSequenceNumber = 1 */
+    AS_U16(sec[444]) = cpu_to_le16(0); /* PartitionNumber = 0 */
+    udf_write_tag(sec, 6, loc, 446 - 16);
+    viso_pwrite(sec, (uint64_t) loc * VISO_SECTOR_SIZE, VISO_SECTOR_SIZE, 1, fp);
+    loc++;
+
+    /* 4: Unallocated Space Descriptor (Tag 7) */
+    memset(sec, 0x00, sizeof(sec));
+    AS_U32(sec[16]) = cpu_to_le32(4);
+    AS_U32(sec[20]) = cpu_to_le32(0); /* NumberOfAllocationDescriptors = 0 */
+    udf_write_tag(sec, 7, loc, 24 - 16);
+    viso_pwrite(sec, (uint64_t) loc * VISO_SECTOR_SIZE, VISO_SECTOR_SIZE, 1, fp);
+    loc++;
+
+    /* 5: Terminating Descriptor (Tag 8) */
+    memset(sec, 0x00, sizeof(sec));
+    udf_write_tag(sec, 8, loc, 512 - 16);
+    viso_pwrite(sec, (uint64_t) loc * VISO_SECTOR_SIZE, VISO_SECTOR_SIZE, 1, fp);
+}
+
+static void
+udf_write_lvid(FILE *fp, const uint32_t lvid_lba, const int64_t now,
+               const uint32_t part_len, const uint32_t num_files,
+               const uint32_t num_dirs, const uint64_t next_uid)
+{
+    uint8_t       sec[VISO_SECTOR_SIZE];
+    const uint8_t udf_app_id[2] = { 0x00, 0x00 };
+
+    memset(sec, 0x00, sizeof(sec));
+    udf_write_timestamp(sec + 16, now);
+    AS_U32(sec[28]) = cpu_to_le32(1); /* IntegrityType = 1 (Close) */
+    /* LogicalVolumeHeaderDescriptor (32 bytes at offset 40): UniqueID */
+    AS_U64(sec[40]) = cpu_to_le64(next_uid);
+    AS_U32(sec[72]) = cpu_to_le32(1);  /* NumberOfPartitions = 1 */
+    AS_U32(sec[76]) = cpu_to_le32(46); /* LengthOfImplementationUse = 46 */
+    AS_U32(sec[80]) = cpu_to_le32(0);  /* FreeSpaceTable[0] = 0 (read-only) */
+    AS_U32(sec[84]) = cpu_to_le32(part_len); /* SizeTable[0] */
+    /* ImplementationUse at offset 88 (46 bytes) */
+    udf_write_regid(sec + 88, 0, "*" EMU_NAME " VISO", udf_app_id, sizeof(udf_app_id));
+    AS_U32(sec[120]) = cpu_to_le32(num_files);
+    AS_U32(sec[124]) = cpu_to_le32(num_dirs);
+    AS_U16(sec[128]) = cpu_to_le16(0x0102); /* MinimumUDFReadRevision */
+    AS_U16(sec[130]) = cpu_to_le16(0x0102); /* MinimumUDFWriteRevision */
+    AS_U16(sec[132]) = cpu_to_le16(0x0102); /* MaximumUDFWriteRevision */
+    udf_write_tag(sec, 9, lvid_lba, 134 - 16);
+    viso_pwrite(sec, (uint64_t) lvid_lba * VISO_SECTOR_SIZE, VISO_SECTOR_SIZE, 1, fp);
+
+    /* Terminating Descriptor at lvid_lba + 1 */
+    memset(sec, 0x00, sizeof(sec));
+    udf_write_tag(sec, 8, lvid_lba + 1, 512 - 16);
+    viso_pwrite(sec, (uint64_t) (lvid_lba + 1) * VISO_SECTOR_SIZE, VISO_SECTOR_SIZE, 1, fp);
+}
+
+static void
+udf_write_avdp(uint8_t *sec, const uint32_t tag_loc, const uint32_t mvds_lba, const uint32_t rvds_lba)
+{
+    memset(sec, 0x00, VISO_SECTOR_SIZE);
+    AS_U32(sec[16]) = cpu_to_le32(UDF_VDS_SECTORS * VISO_SECTOR_SIZE);
+    AS_U32(sec[20]) = cpu_to_le32(mvds_lba);
+    AS_U32(sec[24]) = cpu_to_le32(UDF_VDS_SECTORS * VISO_SECTOR_SIZE);
+    AS_U32(sec[28]) = cpu_to_le32(rvds_lba);
+    udf_write_tag(sec, 2, tag_loc, 512 - 16);
+}
+
+static void
+udf_write_fe(uint8_t *sec, const uint32_t fe_lbn, const int is_dir,
+             const uint64_t size, const uint32_t link_count, const uint64_t uid,
+             const int64_t mtime, const int64_t atime, const int64_t ctime,
+             const uint32_t data_lbn)
+{
+    const uint8_t udf_app_id[2] = { 0x00, 0x00 };
+    uint64_t      blocks        = (size + VISO_SECTOR_SIZE - 1) / VISO_SECTOR_SIZE;
+    uint32_t      l_ad          = 0;
+
+    memset(sec, 0x00, VISO_SECTOR_SIZE);
+
+    /* icbtag (20 bytes at offset 16) */
+    AS_U16(sec[20]) = cpu_to_le16(4);             /* StrategyType = 4 */
+    AS_U16(sec[24]) = cpu_to_le16(1);             /* MaximumNumberOfEntries = 1 */
+    sec[27]         = is_dir ? 4 : 5;             /* FileType: 4=Directory, 5=File */
+    AS_U16(sec[34]) = cpu_to_le16(0x0000);        /* Flags: 0 = short_ad */
+
+    AS_U32(sec[36]) = cpu_to_le32(0xffffffffu);   /* Uid */
+    AS_U32(sec[40]) = cpu_to_le32(0xffffffffu);   /* Gid */
+    AS_U32(sec[44]) = cpu_to_le32(is_dir ? 0x14a5u : 0x1084u); /* Permissions (r-x / r--) */
+    AS_U16(sec[48]) = cpu_to_le16((uint16_t) MIN(link_count, 65535u));
+    sec[50]         = 0;                          /* RecordFormat */
+    sec[51]         = 0;                          /* RecordDisplayAttributes */
+    AS_U32(sec[52]) = cpu_to_le32(0);             /* RecordLength */
+    AS_U64(sec[56]) = cpu_to_le64(size);          /* InformationLength */
+    AS_U64(sec[64]) = cpu_to_le64(blocks);        /* LogicalBlocksRecorded */
+    udf_write_timestamp(sec + 72, atime ? atime : mtime);
+    udf_write_timestamp(sec + 84, mtime);
+    udf_write_timestamp(sec + 96, ctime ? ctime : mtime);
+    AS_U32(sec[108]) = cpu_to_le32(1);            /* Checkpoint */
+    udf_write_regid(sec + 128, 0, "*" EMU_NAME " VISO", udf_app_id, sizeof(udf_app_id));
+    AS_U64(sec[160]) = cpu_to_le64(uid);          /* UniqueID */
+    AS_U32(sec[168]) = cpu_to_le32(0);            /* LengthOfExtendedAttributes */
+
+    /* Write short_ad allocation descriptors starting at offset 176. */
+    if (size > 0) {
+        uint64_t rem = size;
+        uint32_t cur_lbn = data_lbn;
+        uint8_t *adp = sec + 176;
+
+        while ((rem > 0) && ((176 + l_ad + 8) <= VISO_SECTOR_SIZE)) {
+            uint32_t ext_len = (rem > UDF_MAX_EXTENT_LEN) ? UDF_MAX_EXTENT_LEN : (uint32_t) rem;
+            AS_U32(adp[0])   = cpu_to_le32(ext_len);
+            AS_U32(adp[4])   = cpu_to_le32(cur_lbn);
+            adp             += 8;
+            l_ad            += 8;
+            cur_lbn         += (ext_len + VISO_SECTOR_SIZE - 1) / VISO_SECTOR_SIZE;
+            rem             -= ext_len;
+        }
+    }
+
+    AS_U32(sec[172]) = cpu_to_le32(l_ad); /* LengthOfAllocationDescriptors */
+    udf_write_tag(sec, 261, fe_lbn, (uint16_t) (176 + l_ad - 16));
 }
 
 track_file_t *
@@ -793,9 +1169,14 @@ viso_init(const uint8_t id, const char *dirname, int *error)
     plat_dir_t context = PLAT_DIR_INIT;
     viso_entry_t **dir_entries = NULL;
     size_t pending_entries = 0;
+    int    req_format = 0;
     *error        = 1;
 
     if (viso == NULL)
+        goto end;
+
+    dirname = viso_strip_prefix(dirname, &req_format);
+    if ((dirname == NULL) || (dirname[0] == '\0'))
         goto end;
 
     if (!plat_dir_check((char *) dirname) && media_archive_is_archive(dirname) &&
@@ -807,11 +1188,11 @@ viso_init(const uint8_t id, const char *dirname, int *error)
     snprintf(n, sizeof(n), "CD-ROM %i VISO ", id + 1);
     viso->tf.log        = log_open(n);
 
-    image_viso_log(viso->tf.log, "init()\n");
+    image_viso_log(viso->tf.log, "init() format=0x%x\n", req_format);
 
     viso->sector_size        = VISO_SECTOR_SIZE;
-    viso->format             = VISO_FORMAT_ISO | VISO_FORMAT_JOLIET | VISO_FORMAT_RR;
-    viso->use_version_suffix = (viso->format & VISO_FORMAT_ISO); /* cleared later if required */
+    viso->format             = req_format;
+    viso->use_version_suffix = (viso->format & VISO_FORMAT_ISO) ? 1 : 0;
 
     /* Prepare temporary data buffers. */
     data = calloc(2, viso->sector_size);
@@ -1005,7 +1386,7 @@ have_eltorito_entry:
                             !stricmp(entry->basename, "SETUPLDR.BIN")) /* SETUPLDR.BIN present? */
                             viso->use_version_suffix = 0;
                     }
-                } else if ((dir == viso->root_dir) && !stricmp(entry->basename, "[BOOT]")) {
+                } else if ((viso->format & VISO_FORMAT_ISO) && (dir == viso->root_dir) && !stricmp(entry->basename, "[BOOT]")) {
                     /* Set this as the directory containing El Torito boot code. */
                     eltorito_dir            = entry;
                     eltorito_others_present = 0;
@@ -1041,7 +1422,7 @@ have_eltorito_entry:
         pending_entries = 0;
 
         /* Joliet names, once the entries are linked and freed with the rest on failure. */
-        if (!viso_name_joliet(&dir_entries[2], children_count - 2))
+        if ((viso->format & VISO_FORMAT_JOLIET) && !viso_name_joliet(&dir_entries[2], children_count - 2))
             goto end;
 
         /* Move on to the next directory. */
@@ -1060,9 +1441,12 @@ have_eltorito_entry:
        the timezone offset for descriptors and file times to use. */
     tzset();
     time_t now = time(NULL);
-    if (viso->format & VISO_FORMAT_ISO) { /* timezones are ISO only */
+    if (viso->format & (VISO_FORMAT_ISO | VISO_FORMAT_UDF)) { /* timezones are ISO/UDF only */
         tz_offset_sec = civil_time_local_offset(now, 0);
         tz_offset_iso = tz_offset_sec / 900; /* 15-minute interval */
+    } else {
+        tz_offset_sec = 0;
+        tz_offset_iso = 0;
     }
 
     /* Get root directory basename for the volume ID. */
@@ -1085,10 +1469,15 @@ have_eltorito_entry:
 
     /* Determine whether or not we're working with 2 volume descriptors
        (as well as 2 directory trees and 4 path tables) for Joliet. */
-    int max_vd = (viso->format & VISO_FORMAT_JOLIET) ? 1 : 0;
+    const int has_iso_or_hsf = ((viso->format & VISO_FORMAT_ISO) || !(viso->format & VISO_FORMAT_UDF));
+    const int has_udf        = (viso->format & VISO_FORMAT_UDF) != 0;
+    int       max_vd         = (has_iso_or_hsf && (viso->format & VISO_FORMAT_JOLIET)) ? 1 : 0;
+    char      udf_vol_id[128];
 
-    /* Write volume descriptors. */
-    for (int i = 0; i <= max_vd; i++) {
+    snprintf(udf_vol_id, sizeof(udf_vol_id), "%s", basename);
+
+    /* Write ISO 9660 / High Sierra volume descriptors (if enabled). */
+    if (has_iso_or_hsf) for (int i = 0; i <= max_vd; i++) {
         /* Fill volume descriptor. */
         p = data;
         if (!(viso->format & VISO_FORMAT_ISO))
@@ -1229,20 +1618,34 @@ have_eltorito_entry:
         *archive_extension = '.';
     volume_path[path_len] = saved_trailer;
 
-    /* Fill terminator. */
-    p = data;
-    if (!(viso->format & VISO_FORMAT_ISO))
-        VISO_LBE_32(p, ftello64(viso->tf.fp) / viso->sector_size);      /* sector offset (HSF only) */
-    *p++ = 0xff;                                                        /* type */
-    memcpy(p, (viso->format & VISO_FORMAT_ISO) ? "CD001" : "CDROM", 5); /* standard ID */
-    p += 5;
-    *p++ = 1; /* version */
+    /* Fill ISO/HSF terminator (if enabled). */
+    if (has_iso_or_hsf) {
+        p = data;
+        if (!(viso->format & VISO_FORMAT_ISO))
+            VISO_LBE_32(p, ftello64(viso->tf.fp) / viso->sector_size);      /* sector offset (HSF only) */
+        *p++ = 0xff;                                                        /* type */
+        memcpy(p, (viso->format & VISO_FORMAT_ISO) ? "CD001" : "CDROM", 5); /* standard ID */
+        p += 5;
+        *p++ = 1; /* version */
 
-    /* Blank the rest of the working sector. */
-    memset(p, 0x00, viso->sector_size - (p - data));
+        /* Blank the rest of the working sector. */
+        memset(p, 0x00, viso->sector_size - (p - data));
 
-    /* Write terminator. */
-    fwrite(data, viso->sector_size, 1, viso->tf.fp);
+        /* Write terminator. */
+        fwrite(data, viso->sector_size, 1, viso->tf.fp);
+    }
+
+    /* Write UDF Volume Recognition Sequence (BEA01, NSR02, TEA01) immediately after VDST (or at sector 16). */
+    if (has_udf) {
+        static const char *const vrs_ids[3] = { "BEA01", "NSR02", "TEA01" };
+        for (int i = 0; i < 3; i++) {
+            memset(data, 0x00, viso->sector_size);
+            data[0] = 0x00;
+            memcpy(data + 1, vrs_ids[i], 5);
+            data[6] = 0x01;
+            fwrite(data, viso->sector_size, 1, viso->tf.fp);
+        }
+    }
 
     /* We start seeing a pattern of padding to even sectors here.
        mkisofs does this, presumably for a very good reason... */
@@ -1309,8 +1712,16 @@ have_eltorito_entry:
             eltorito_dir = NULL;
     }
 
-    /* Write each path table. */
-    for (int i = 0; i <= ((max_vd << 1) | 1); i++) {
+    /* Reserve fixed UDF sectors 32..256 (MVDS, RVDS, LVID, Primary AVDP) before ISO PT/DR so
+       arbitrarily large ISO directory trees never collide with AVDP at sector 256. */
+    if (has_udf) {
+        memset(data, 0x00, viso->sector_size);
+        while ((uint64_t) ftello64(viso->tf.fp) < (uint64_t) (UDF_AVDP_LBA + 1) * viso->sector_size)
+            fwrite(data, viso->sector_size, 1, viso->tf.fp);
+    }
+
+    /* Write each path table (ISO 9660 / High Sierra). */
+    if (has_iso_or_hsf) for (int i = 0; i <= ((max_vd << 1) | 1); i++) {
         image_viso_log(viso->tf.log, "Generating path table #%d:\n", i);
 
         /* Save this path table's start offset. */
@@ -1319,7 +1730,7 @@ have_eltorito_entry:
         /* Write this table's sector offset to the corresponding volume descriptor. */
         uint32_t pt_temp = pt_start / viso->sector_size;
         AS_U32(data[0])  = (i & 1) ? cpu_to_be32(pt_temp) : cpu_to_le32(pt_temp);
-        viso_pwrite(data, viso->pt_meta_offsets[i >> 1] + 8 + (8 * (i & 1)), 4, 1, viso->tf.fp);
+        viso_pwrite(data, viso->pt_meta_offsets[i >> 1] + 8 + (((viso->format & VISO_FORMAT_ISO) ? 8 : 16) * (i & 1)), 4, 1, viso->tf.fp);
 
         /* Go through directories. */
         dir             = viso->root_dir;
@@ -1399,9 +1810,9 @@ have_eltorito_entry:
         }
     }
 
-    /* Write directory records for each type. */
+    /* Write directory records for each type (ISO 9660 / High Sierra). */
     int dir_type = VISO_DIR_CURRENT_ROOT;
-    for (int i = 0; i <= max_vd; i++) {
+    if (has_iso_or_hsf) for (int i = 0; i <= max_vd; i++) {
         image_viso_log(viso->tf.log, "Generating directory record set #%d:\n", i);
 
         /* Go through directories. */
@@ -1512,6 +1923,197 @@ next_entry:
         }
     }
 
+    /* ==================== UDF 1.02 Partition Metadata ==================== */
+    uint32_t udf_part_start = 0;
+    uint32_t udf_num_files  = 0;
+    uint32_t udf_num_dirs   = 0;
+    uint64_t udf_next_uid   = 16;
+
+    if (has_udf) {
+        /* Align to sector boundary for UDF Partition start. */
+        write = ftello64(viso->tf.fp) % viso->sector_size;
+        if (write) {
+            write = viso->sector_size - write;
+            memset(data, 0x00, write);
+            fwrite(data, write, 1, viso->tf.fp);
+        }
+        udf_part_start = (uint32_t) (ftello64(viso->tf.fp) / viso->sector_size);
+
+        /* Pass A: Assign partition-relative FE LBNs, UniqueIDs, and subdir counts. */
+        uint32_t next_lbn = 2; /* 0 = FSD, 1 = TD */
+        dir               = viso->root_dir;
+        while (dir != NULL) {
+            if (dir == eltorito_dir) {
+                dir = dir->next_dir;
+                continue;
+            }
+            dir->udf_fe_lbn       = next_lbn++;
+            dir->udf_uid          = (dir == viso->root_dir) ? 0 : udf_next_uid++;
+            dir->udf_subdir_count = 0;
+            udf_num_dirs++;
+
+            /* Compute FID extent byte length for this directory (parent FID + child FIDs). */
+            uint32_t fid_bytes = 40; /* Parent FID: 38 bytes padded to 4-byte multiple = 40 */
+            entry              = dir->first_child;
+            while (entry != NULL) {
+                if ((entry != eltorito_entry) && (entry != eltorito_dir) && (entry->basename != NULL)) {
+                    uint8_t tmp_cs0[256];
+                    size_t  l_fi = udf_encode_cs0(tmp_cs0, sizeof(tmp_cs0), entry->basename);
+                    uint32_t rlen = (uint32_t) ((38 + l_fi + 3) & ~3u);
+                    fid_bytes += rlen;
+                    if (entry->stats.is_dir)
+                        dir->udf_subdir_count++;
+                }
+                entry = entry->next;
+                if (entry && (entry->parent != dir))
+                    break;
+            }
+            next_lbn += (fid_bytes + VISO_SECTOR_SIZE - 1) / VISO_SECTOR_SIZE;
+            dir = dir->next_dir;
+        }
+
+        /* Assign FE LBNs and UniqueIDs to regular files. */
+        entry = viso->root_dir->next;
+        while (entry != NULL) {
+            if (!entry->stats.is_dir && (entry != eltorito_entry)) {
+                entry->udf_fe_lbn = next_lbn++;
+                entry->udf_uid    = udf_next_uid++;
+                udf_num_files++;
+            }
+            entry = entry->next;
+        }
+
+        /* Write Block 0: File Set Descriptor (Tag 256). */
+        const uint8_t udf102_domain[3] = { 0x02, 0x01, 0x03 };
+        memset(data, 0x00, VISO_SECTOR_SIZE);
+        udf_write_timestamp(data + 16, now);
+        AS_U16(data[28]) = cpu_to_le16(3); /* InterchangeLevel */
+        AS_U16(data[30]) = cpu_to_le16(3); /* MaximumInterchangeLevel */
+        AS_U32(data[32]) = cpu_to_le32(1); /* CharacterSetList */
+        AS_U32(data[36]) = cpu_to_le32(1); /* MaximumCharacterSetList */
+        AS_U32(data[40]) = cpu_to_le32(0); /* FileSetNumber */
+        AS_U32(data[44]) = cpu_to_le32(0); /* FileSetDescriptorNumber */
+        udf_write_charspec(data + 48);
+        udf_write_dstring(data + 112, 128, udf_vol_id);
+        udf_write_charspec(data + 240);
+        udf_write_dstring(data + 304, 32, udf_vol_id);
+        /* RootDirectoryICB (long_ad at offset 400: len=2048, lbn=root_dir->udf_fe_lbn, part=0) */
+        AS_U32(data[400]) = cpu_to_le32(VISO_SECTOR_SIZE);
+        AS_U32(data[404]) = cpu_to_le32(viso->root_dir->udf_fe_lbn);
+        AS_U16(data[408]) = cpu_to_le16(0);
+        udf_write_regid(data + 416, 0, "*OSTA UDF Compliant", udf102_domain, sizeof(udf102_domain));
+        udf_write_tag(data, 256, 0, 512 - 16);
+        fwrite(data, VISO_SECTOR_SIZE, 1, viso->tf.fp);
+
+        /* Write Block 1: Terminating Descriptor (Tag 8). */
+        memset(data, 0x00, VISO_SECTOR_SIZE);
+        udf_write_tag(data, 8, 1, 512 - 16);
+        fwrite(data, VISO_SECTOR_SIZE, 1, viso->tf.fp);
+
+        /* Pass B: Write Directory FEs and FID extents. */
+        dir = viso->root_dir;
+        while (dir != NULL) {
+            if (dir == eltorito_dir) {
+                dir = dir->next_dir;
+                continue;
+            }
+            uint32_t fid_lbn   = dir->udf_fe_lbn + 1;
+            uint32_t fid_cap   = VISO_SECTOR_SIZE * 2;
+            uint32_t fid_len   = 0;
+            uint8_t *fid_buf   = (uint8_t *) calloc(1, fid_cap);
+            if (fid_buf == NULL)
+                goto end;
+
+            /* Helper lambda-style macro to append one FID into fid_buf. */
+            {
+                /* Parent FID (FileCharacteristics = 0x0A: Directory | Parent, L_FI = 0). */
+                uint8_t *f = fid_buf;
+                AS_U16(f[16]) = cpu_to_le16(1); /* FileVersionNumber */
+                f[18]         = 0x0a;           /* Directory | Parent */
+                f[19]         = 0;              /* L_FI = 0 */
+                AS_U32(f[20]) = cpu_to_le32(VISO_SECTOR_SIZE);
+                AS_U32(f[24]) = cpu_to_le32(dir->parent->udf_fe_lbn);
+                AS_U16(f[28]) = cpu_to_le16(0);
+                AS_U32(f[32]) = cpu_to_le32((uint32_t) dir->parent->udf_uid);
+                AS_U16(f[36]) = cpu_to_le16(0); /* L_IU = 0 */
+                udf_write_tag(f, 257, fid_lbn, 40 - 16);
+                fid_len = 40;
+            }
+
+            entry = dir->first_child;
+            while (entry != NULL) {
+                if ((entry != eltorito_entry) && (entry != eltorito_dir) && (entry->basename != NULL)) {
+                    uint8_t  cs0[256];
+                    size_t   l_fi = udf_encode_cs0(cs0, sizeof(cs0), entry->basename);
+                    uint32_t rlen = (uint32_t) ((38 + l_fi + 3) & ~3u);
+
+                    if ((fid_len + rlen) > fid_cap) {
+                        uint32_t new_cap = MAX(fid_cap * 2, fid_len + rlen + VISO_SECTOR_SIZE);
+                        uint8_t *nb      = (uint8_t *) realloc(fid_buf, new_cap);
+                        if (nb == NULL) {
+                            free(fid_buf);
+                            goto end;
+                        }
+                        memset(nb + fid_cap, 0x00, new_cap - fid_cap);
+                        fid_buf = nb;
+                        fid_cap = new_cap;
+                    }
+
+                    uint8_t *f = fid_buf + fid_len;
+                    memset(f, 0x00, rlen);
+                    AS_U16(f[16]) = cpu_to_le16(1);
+                    f[18]         = entry->stats.is_dir ? 0x02 : 0x00;
+                    f[19]         = (uint8_t) l_fi;
+                    AS_U32(f[20]) = cpu_to_le32(VISO_SECTOR_SIZE);
+                    AS_U32(f[24]) = cpu_to_le32(entry->udf_fe_lbn);
+                    AS_U16(f[28]) = cpu_to_le16(0);
+                    AS_U32(f[32]) = cpu_to_le32((uint32_t) entry->udf_uid);
+                    AS_U16(f[36]) = cpu_to_le16(0);
+                    memcpy(f + 38, cs0, l_fi);
+                    udf_write_tag(f, 257, fid_lbn + (fid_len / VISO_SECTOR_SIZE), (uint16_t) (rlen - 16));
+                    fid_len += rlen;
+                }
+                entry = entry->next;
+                if (entry && (entry->parent != dir))
+                    break;
+            }
+
+            /* Write Directory FE (Tag 261). */
+            udf_write_fe(data, dir->udf_fe_lbn, 1, fid_len, 1 + dir->udf_subdir_count,
+                         dir->udf_uid, dir->stats.mtime, dir->stats.atime, dir->stats.ctime, fid_lbn);
+            fwrite(data, VISO_SECTOR_SIZE, 1, viso->tf.fp);
+
+            /* Write FID extent padded to sector boundary. */
+            uint32_t fid_sectors = (fid_len + VISO_SECTOR_SIZE - 1) / VISO_SECTOR_SIZE;
+            uint32_t fid_padded  = fid_sectors * VISO_SECTOR_SIZE;
+            if (fid_padded > fid_cap) {
+                uint8_t *nb = (uint8_t *) realloc(fid_buf, fid_padded);
+                if (nb == NULL) {
+                    free(fid_buf);
+                    goto end;
+                }
+                memset(nb + fid_cap, 0x00, fid_padded - fid_cap);
+                fid_buf = nb;
+            }
+            fwrite(fid_buf, fid_padded, 1, viso->tf.fp);
+            free(fid_buf);
+
+            dir = dir->next_dir;
+        }
+
+        /* Pass C: Write placeholder File Entries (Tag 261) for regular files (patched once data LBA assigned). */
+        entry = viso->root_dir->next;
+        while (entry != NULL) {
+            if (!entry->stats.is_dir && (entry != eltorito_entry)) {
+                entry->udf_fe_offset = ftello64(viso->tf.fp);
+                udf_write_fe(data, entry->udf_fe_lbn, 0, entry->stats.size, 1,
+                             entry->udf_uid, entry->stats.mtime, entry->stats.atime, entry->stats.ctime, 0);
+                fwrite(data, VISO_SECTOR_SIZE, 1, viso->tf.fp);
+            }
+            entry = entry->next;
+        }
+    }
+
     /* Allocate entry map for sector->file lookups. */
     size_t orig_sector_size = viso->sector_size;
     while (1) {
@@ -1590,10 +2192,18 @@ next_entry:
             AS_U32(data[2]) = cpu_to_le32(viso->all_sectors * base_factor);
             viso_pwrite(data, eltorito_offset, 6, 1, viso->tf.fp);
         } else {
-            p = data;
-            VISO_LBE_32(p, viso->all_sectors * base_factor);
-            for (int i = 0; i <= max_vd; i++)
-                viso_pwrite(data, entry->dr_offsets[i] + 2, 8, 1, viso->tf.fp);
+            if (has_iso_or_hsf) {
+                p = data;
+                VISO_LBE_32(p, viso->all_sectors * base_factor);
+                for (int i = 0; i <= max_vd; i++)
+                    viso_pwrite(data, entry->dr_offsets[i] + 2, 8, 1, viso->tf.fp);
+            }
+            if (has_udf && (entry->stats.size > 0)) {
+                uint32_t rel_lbn = (uint32_t) ((viso->all_sectors * base_factor) - udf_part_start);
+                udf_write_fe(data, entry->udf_fe_lbn, 0, entry->stats.size, 1,
+                             entry->udf_uid, entry->stats.mtime, entry->stats.atime, entry->stats.ctime, rel_lbn);
+                viso_pwrite(data, entry->udf_fe_offset, VISO_SECTOR_SIZE, 1, viso->tf.fp);
+            }
         }
 
         /* Save this file's base offset. This overwrites dr_offsets in the union. */
@@ -1616,11 +2226,35 @@ next_entry:
         entry      = entry->next;
     }
 
-    /* Write final volume size to all volume descriptors. */
-    p = data;
-    VISO_LBE_32(p, viso->all_sectors);
-    for (int i = 0; i < (sizeof(viso->vol_size_offsets) / sizeof(viso->vol_size_offsets[0])); i++)
-        viso_pwrite(data, viso->vol_size_offsets[i], 8, 1, viso->tf.fp);
+    /* Finalize UDF VDS, LVID, Primary AVDP (sector 256), and Trailing Backup AVDP (sector N). */
+    if (has_udf) {
+        uint32_t backup_avdp_lba = (uint32_t) (viso->all_sectors * base_factor);
+        uint32_t udf_part_len    = backup_avdp_lba - udf_part_start;
+
+        viso->tail_sectors  = 1;
+        /* One whole (possibly enlarged) VISO sector: viso_read() indexes it by viso->sector_size. */
+        viso->tail_metadata = (uint8_t *) calloc(1, viso->sector_size);
+        if (viso->tail_metadata == NULL)
+            goto end;
+        udf_write_avdp(viso->tail_metadata, backup_avdp_lba, UDF_MVDS_LBA, UDF_RVDS_LBA);
+        viso->all_sectors += viso->tail_sectors;
+
+        udf_write_vds(viso->tf.fp, UDF_MVDS_LBA, udf_vol_id, now, udf_part_start, udf_part_len, UDF_LVID_LBA);
+        udf_write_vds(viso->tf.fp, UDF_RVDS_LBA, udf_vol_id, now, udf_part_start, udf_part_len, UDF_LVID_LBA);
+        udf_write_lvid(viso->tf.fp, UDF_LVID_LBA, now, udf_part_len, udf_num_files, udf_num_dirs, udf_next_uid);
+        udf_write_avdp(data, UDF_AVDP_LBA, UDF_MVDS_LBA, UDF_RVDS_LBA);
+        viso_pwrite(data, (uint64_t) UDF_AVDP_LBA * VISO_SECTOR_SIZE, VISO_SECTOR_SIZE, 1, viso->tf.fp);
+    }
+
+    /* Write final volume size to all ISO/HSF volume descriptors. */
+    if (has_iso_or_hsf) {
+        p = data;
+        VISO_LBE_32(p, viso->all_sectors * base_factor);
+        for (int i = 0; i <= max_vd; i++) {
+            if (viso->vol_size_offsets[i])
+                viso_pwrite(data, viso->vol_size_offsets[i], 8, 1, viso->tf.fp);
+        }
+    }
 
     /* Metadata processing is finished, read it back to memory. */
     image_viso_log(viso->tf.log, "Reading back %zu %zu-byte sectors of metadata\n",

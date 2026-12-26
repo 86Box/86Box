@@ -62,6 +62,19 @@ opti895_log(const char *fmt, ...)
 #    define opti895_log(fmt, ...)
 #endif
 
+/* 82C802GP reg 25h bits 6:5: 00 = 3-2-2-2, 10 = 4-3-3-3, 11 = 5-4-4-4 for the
+   DRAM read cycle wait states. The cache hides the DRAM. */
+static void
+opti895_dram_timing(opti895_t *dev)
+{
+    static const int rate[4] = { 2, 2, 3, 4 };
+
+    if (cpu_cache_ext_enabled)
+        cpu_set_dram_burst(0);
+    else
+        cpu_set_dram_burst(rate[(dev->regs[0x25] >> 5) & 0x03]);
+}
+
 static void
 opti895_recalc(opti895_t *dev)
 {
@@ -170,6 +183,7 @@ opti895_write(uint16_t addr, uint8_t val, void *priv)
                     case 0x21:
                         cpu_cache_ext_enabled = !!(dev->regs[0x21] & 0x10);
                         cpu_update_waitstates();
+                        opti895_dram_timing(dev);
                         break;
 
                     case 0x22:
@@ -201,6 +215,7 @@ opti895_write(uint16_t addr, uint8_t val, void *priv)
                                  break;
                         }
                         cpu_set_isa_speed((int) round(bus_clk));
+                        opti895_dram_timing(dev);
                         break;
                     }
 
@@ -277,6 +292,8 @@ opti895_close(void *priv)
 
     smram_del(dev->smram);
 
+    cpu_dram_line_fill = 0;
+
     free(dev);
 }
 
@@ -319,6 +336,8 @@ opti895_init(const device_t *info)
     smram_enable(dev->smram, 0x00030000, 0x000b0000, 0x00010000, 0, 1);
 
     cpu_set_isa_speed((int) round(cpu_busspeed / 6.0));
+
+    opti895_dram_timing(dev);
 
     return dev;
 }

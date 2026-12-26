@@ -15,7 +15,9 @@
 #ifndef EMU_MD_H
 #define EMU_MD_H
 
-#define MD_NUM           4
+#include <86box/media.h>
+
+#define MD_NUM           MEDIA_MAX_DRIVES
 
 #define MD_TIME          10.0
 

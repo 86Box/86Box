@@ -26,6 +26,13 @@ public:
 
     /* The USB mass storage choice in the dialog. */
     int usbMsd() const;
+    /**
+     * @brief Whether a parallel port is enabled in the dialog, saved or not.
+     *
+     * @param port Port number, 0 for LPT1.
+     */
+    bool lptEnabled(int port) const;
+    void updateDevicePortControls();
 
 public slots:
     void onCurrentMachineChanged(int machineId);
@@ -57,6 +64,9 @@ private slots:
     void on_checkBoxParallel3_stateChanged(int state);
     void on_checkBoxParallel4_stateChanged(int state);
 
+    void on_comboBoxSerialBoard_currentIndexChanged(int index);
+    void on_pushButtonConfigureSerialBoard_clicked();
+
     void on_comboBoxCom1_currentIndexChanged(int index);
     void on_pushButtonConfigureCom1_clicked();
     void on_comboBoxCom2_currentIndexChanged(int index);
@@ -66,21 +76,22 @@ private slots:
     void on_comboBoxCom4_currentIndexChanged(int index);
     void on_pushButtonConfigureCom4_clicked();
 
-    void on_checkBoxSerial1_stateChanged(int state);
-    void on_checkBoxSerial2_stateChanged(int state);
-    void on_checkBoxSerial3_stateChanged(int state);
-    void on_checkBoxSerial4_stateChanged(int state);
-
 private:
     Ui::SettingsPorts *ui;
-    int                machineId = 0;
+    int                machineId             = 0;
+    int                preferredSerialBoard  = -1;
+    int                requestedComPorts     = 0;
+    int                comPortsUsingDefaults = 0;
 
     void updateLptPortTracking(int i);
     void updateLptPortControls(int i);
     void updateComPortControls(int i);
+    bool portUsedByNetworkOrMouse(bool parallel, int port) const;
+    void updateSerialBoardControls();
     void updateUsbHubList();
     void updateUsbMsdList();
 
+    int                serial_board_cfg_changed  = 0;
     int                lpt_device_cfg_changed[4] = { 0, 0, 0, 0 };
     int                com_device_cfg_changed[SERIAL_MAX_UI] = { 0 };
 

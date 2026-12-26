@@ -19,6 +19,7 @@
 #include <86box/timer.h>
 #include <86box/cdrom.h>
 #include <86box/cdrom_sony.h>
+#include <86box/cdrom_interface.h>
 #include <86box/ui.h>
 
 #ifdef ENABLE_SONY_CDROM_LOG
@@ -54,6 +55,8 @@ typedef struct sony_cdrom_t {
     uint32_t   lba, remaining;
     uint8_t    sector[2352];
     unsigned   data_pos, data_len;
+    const device_t *owner_device;
+    int             owner_instance;
 } sony_cdrom_t;
 
 static void sony_sector(void *priv);
@@ -668,35 +671,70 @@ sony_reset(void *priv)
 }
 
 static void *
-sony_init(const device_t *info)
+sony_init_common(uint16_t base, int irq, int dma, const device_t *owner, int owner_instance)
 {
     sony_cdrom_t *d = calloc(1, sizeof(*d));
-    d->base         = device_get_config_hex16("base");
-    d->irq          = info->local ? -1 : device_get_config_int("irq");
-    d->dma          = info->local ? -1 : device_get_config_int("dma");
+    int           external = 0;
+
+    d->base          = base;
+    d->irq           = irq;
+    d->dma           = dma;
+    d->owner_device  = owner;
+    d->owner_instance = owner_instance;
     if (d->irq < 3 || d->irq > 6)
         d->irq = -1;
     if (d->dma < 1 || d->dma > 3)
         d->dma = -1;
+    if ((owner != NULL) && (cdrom_interface_current > 0)) {
+        const device_t *selected = cdrom_interface_get_device(cdrom_interface_current);
+        external = (selected == &sony_cdu31a_device) || (selected == &sony_creative_device);
+    }
     timer_add(&d->command_timer, sony_command_done, d, 0);
     timer_add(&d->sector_timer, sony_sector, d, 0);
     timer_add(&d->dma_timer, sony_dma, d, 0);
     for (int i = 0; i < CDROM_NUM; ++i) {
-        if (cdrom[i].bus_type == CDROM_BUS_SONY) {
-            d->cd                = &cdrom[i];
-            d->double_speed      = !strcmp(cdrom_get_internal_name(d->cd->type), "sony_cdu33a");
-            d->cd->priv          = d;
-            d->cd->insert        = sony_insert;
-            d->cd->get_volume    = sony_volume;
-            d->cd->get_channel   = sony_channel;
-            d->cd->cached_sector = d->cd->subc_sector = -1;
-            break;
+        if (cdrom[i].bus_type != CDROM_BUS_SONY || cdrom[i].priv != NULL)
+            continue;
+        if (owner == NULL) {
+            if (cdrom[i].interface_owner != NULL)
+                continue;
+        } else {
+            if (external || (cdrom[i].interface_owner != NULL &&
+                             (cdrom[i].interface_owner != owner ||
+                              cdrom[i].interface_owner_instance != owner_instance)))
+                continue;
         }
+        d->cd                = &cdrom[i];
+        d->double_speed      = !strcmp(cdrom_get_internal_name(d->cd->type), "sony_cdu33a");
+        d->cd->priv          = d;
+        d->cd->insert        = sony_insert;
+        d->cd->get_volume    = sony_volume;
+        d->cd->get_channel   = sony_channel;
+        d->cd->cached_sector = d->cd->subc_sector = -1;
+        if (owner != NULL) {
+            d->cd->interface_owner          = owner;
+            d->cd->interface_owner_instance = owner_instance;
+        }
+        break;
     }
     sony_reset(d);
     sony_log("Sony: init base=%03x irq=%d dma=%d drive=%p\n", d->base, d->irq, d->dma, (void *) d->cd);
     io_sethandler(d->base, 8, sony_in, NULL, NULL, sony_out, NULL, NULL, d);
     return d;
+}
+
+void *
+sony_init_embedded(uint16_t base, const device_t *owner, int owner_instance)
+{
+    return sony_init_common(base, -1, -1, owner, owner_instance);
+}
+
+static void *
+sony_init(const device_t *info)
+{
+    return sony_init_common(device_get_config_hex16("base"),
+                            info->local ? -1 : device_get_config_int("irq"),
+                            info->local ? -1 : device_get_config_int("dma"), NULL, 0);
 }
 
 static void
@@ -710,8 +748,19 @@ sony_close(void *priv)
         d->cd->insert      = NULL;
         d->cd->get_volume  = NULL;
         d->cd->get_channel = NULL;
+        if (d->cd->interface_owner == d->owner_device &&
+            d->cd->interface_owner_instance == d->owner_instance) {
+            d->cd->interface_owner          = NULL;
+            d->cd->interface_owner_instance = 0;
+        }
     }
     free(d);
+}
+
+void
+sony_embedded_close(void *priv)
+{
+    sony_close(priv);
 }
 
 static const device_config_t sony_config[] = {

@@ -28,7 +28,7 @@
    </property>
 
    <item>
-    <widget class="QTreeView" name="treeView">
+    <widget class="DriveTreeView" name="treeView">
      <property name="editTriggers">
       <set>QAbstractItemView::NoEditTriggers</set>
      </property>
@@ -42,6 +42,12 @@
       <bool>false</bool>
      </property>
      <property name="rootIsDecorated">
+      <bool>false</bool>
+     </property>
+     <property name="itemsExpandable">
+      <bool>false</bool>
+     </property>
+     <property name="expandsOnDoubleClick">
       <bool>false</bool>
      </property>
      <property name="allColumnsShowFocus">
@@ -108,7 +114,13 @@
       <item row="1" column="1" colspan="3">
        <layout class="QHBoxLayout" name="speedLayout">
         <item>
-         <widget class="QComboBox" name="comboBoxSpeed">
+         <widget class="EditableElidingComboBox" name="comboBoxSpeed">
+          <property name="sizeAdjustPolicy">
+           <enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum>
+          </property>
+          <property name="minimumContentsLength">
+           <number>20</number>
+          </property>
           <property name="maxVisibleItems">
            <number>30</number>
           </property>
@@ -157,14 +169,14 @@
      <item>
       <widget class="QPushButton" name="pushButtonNew">
        <property name="text">
-        <string>&amp;New…</string>
+        <string>&amp;Add new…</string>
        </property>
       </widget>
      </item>
      <item>
       <widget class="QPushButton" name="pushButtonExisting">
        <property name="text">
-        <string>&amp;Existing…</string>
+        <string>Add &amp;existing…</string>
        </property>
       </widget>
      </item>
@@ -179,6 +191,18 @@
    </item>
   </layout>
  </widget>
+ <customwidgets>
+  <customwidget>
+   <class>DriveTreeView</class>
+   <extends>QTreeView</extends>
+   <header>qt_drivetreeview.hpp</header>
+  </customwidget>
+  <customwidget>
+   <class>EditableElidingComboBox</class>
+   <extends>QComboBox</extends>
+   <header>qt_elidingcombobox.hpp</header>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
 </ui>

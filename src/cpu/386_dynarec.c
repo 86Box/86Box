@@ -33,6 +33,7 @@
 #include <86box/plat_unused.h>
 #include <86box/gdbstub.h>
 #include <86box/debugger.h>
+#include <86box/automation.h>
 #ifdef USE_DYNAREC
 #    include "codegen.h"
 #    include "codegen_backend.h"
@@ -340,14 +341,6 @@ dr_blocks_cache(void)
 #define CACHE_ON()        CACHE_ON_DBG(cpu_debug_regs_486)
 
 int32_t         cycles_main = 0;
-#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-/* The block link routine does the loop-top stores itself. */
-int32_t  cycles_old = 0;
-uint64_t tsc_old    = 0;
-#    else
-static int32_t  cycles_old  = 0;
-static uint64_t tsc_old     = 0;
-#    endif
 
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
 /* Slot pair returned by the last compiled block, while the loop has run
@@ -397,21 +390,6 @@ codegen_mmx_unavailable(void)
     x86_int((cr0 & 0x4) ? 6 : 7);
 }
 
-/* Before the compiled MMX_ENTER: a pending x87 exception is taken ahead of
-   an MMX instruction (SDM 1999, 11.5.1). #UD and #NM come first, from
-   the MMX_ENTER uop. */
-int
-codegen_mmx_fpu_pending(void)
-{
-    if (cr0 & 0xc)
-        return 0;
-    if (fpu_softfloat) {
-        FPU_check_pending_exceptions();
-    } else
-        return x87_legacy_pending();
-    return 0;
-}
-
 
 int
 codegen_fp_enter(void)
@@ -434,8 +412,11 @@ codegen_fp_pending(void)
    sf_FDIV_sti_st0, sf_FDIV/sf_FDIVR of the sf_FPU forms), on the legacy
    registers as x87_denormal_sf hands them over, so a compiled FDIV and an
    interpreted one agree. The memory operand is the double the block loaded,
-   from a single (kind 1), a double (2) or an integer (0). An empty register
-   operand is left to x87_legacy_divide's stack fault. */
+   from a single (kind 1), a double (2) or an integer (0). A single that
+   reads as a NaN is read again, from the address the block read it at: the
+   double has a signaling NaN quiet already, and its invalid operation would
+   be lost. An empty register operand is left to x87_legacy_divide's stack
+   fault. */
 static int
 x87_dyn_fdiv_denormal(uint32_t imm)
 {
@@ -463,8 +444,21 @@ x87_dyn_fdiv_denormal(uint32_t imm)
         float              f;
 
         if (kind == 1) {
-            f = (float) m;
-            memcpy(&m32, &f, sizeof(m32));
+            if (isnan(m)) {
+                /* The segment register's number from bit 14 (ES CS SS DS
+                   FS GS); the block has just read these four bytes, so
+                   this cannot fault, and has paid for them */
+                x86seg *const segs[6] = { &cpu_state.seg_es, &cpu_state.seg_cs, &cpu_state.seg_ss,
+                                          &cpu_state.seg_ds, &cpu_state.seg_fs, &cpu_state.seg_gs };
+                const uint32_t base    = segs[((imm >> 14) & 7) % 6]->base;
+                const int      cycs    = cycles;
+
+                m32    = readmeml(base, cpu_state.eaaddr);
+                cycles = cycs;
+            } else {
+                f = (float) m;
+                memcpy(&m32, &f, sizeof(m32));
+            }
             is_nan = FPU_handle_NaN32(r, m32, &result, &status);
             if (!is_nan)
                 mem = f32_to_extF80(m32, &status);
@@ -496,7 +490,8 @@ x87_dyn_fdiv_denormal(uint32_t imm)
    the destination, 3-5 the numerator, 6-8 the denominator (ST indices);
    bit 9: the numerator is the memory operand (cpu_state.x87_operand), bit
    10: the denominator is; bits 11-12: the memory operand was a single (1)
-   or a double (2), for its denormal check. Answers 1 on an unmasked
+   or a double (2), for its denormal check; bits 14-16: a single's segment
+   register (x87_dyn_fdiv_denormal). Answers 1 on an unmasked
    exception that suppresses the result, which leaves the destination, its
    tag and TOP alone: the block ends there, its PC past the instruction. An
    unmasked precision exception alone stores and tags the rounded result
@@ -537,6 +532,19 @@ x87_dyn_fdiv(uint32_t imm)
     return 0;
 }
 
+/* x87_dyn_fdiv under a directed RC, as the interpreter's instruction: the
+   pop of bit 17 made here, and 0 answered after a suppressed result too, so
+   the block goes on to where it did when the interpreter did it all. */
+int
+x87_dyn_fdiv_rc(uint32_t imm)
+{
+    if (!x87_dyn_fdiv(imm) && (imm & 0x20000)) {
+        cpu_state.tag[cpu_state.TOP & 7] &= TAG_DENORMAL;
+        cpu_state.TOP++;
+    }
+    return 0;
+}
+
 /* The compiled FTST of the legacy FPU found ST(0) unordered (a NaN): the
    invalid operation the interpreter raises with it ("#IA ... operand is a
    NaN", SDM 1999, FTST), ES with it when unmasked */
@@ -556,17 +564,9 @@ x87_dyn_ftst_nan(UNUSED(uint32_t imm))
 void
 update_tsc(void)
 {
-    int      cycdiff;
-    uint64_t delta;
-
-    cycdiff = cycles_old - cycles;
-
-    delta = tsc - tsc_old;
-    if (delta > 0) {
-        /* TSC has changed, this means interim timer processing has happened,
-           see how much we still need to add. */
-        cycdiff -= delta;
-    }
+    /* The cycles run since the block's start, less what interim timer
+       processing has already added. */
+    const int cycdiff = (int) (cpu_state.tsc_end - cycles - tsc);
 
     if (cycdiff > 0)
         tsc += cycdiff;
@@ -578,13 +578,13 @@ update_tsc(void)
 }
 
 /* The TSC is about to be set to new_tsc (WRMSR), after update_tsc(). The
-   block-start value moves by the same step, so that tsc - tsc_old stays the
-   cycles already counted and the rest of the block's cycles are added to the
-   new count, whichever way it moved. */
+   block's values move by the same step, so that the cycles already counted
+   stay counted and the rest of the block's cycles are added to the new
+   count, whichever way it moved. */
 void
 update_tsc_write(uint64_t new_tsc)
 {
-    tsc_old += new_tsc - tsc;
+    cpu_state.tsc_end += new_tsc - tsc;
 }
 
 /* dbg is a constant, cpu_debug_regs_486 as the block starts: each caller below
@@ -765,8 +765,8 @@ exec386_dynarec_dyn(const int dbg)
 {
     uint32_t start_pc  = 0;
     uint32_t phys_addr = get_phys(cs + cpu_state.pc);
-    int      hash      = HASH(phys_addr);
-    codeblock_t *block = &codeblock[codeblock_hash[hash]];
+    int      hash;
+    codeblock_t *block;
     int valid_block = 0;
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     /* Only a path that ends in compiled code sets it again. */
@@ -793,6 +793,9 @@ exec386_dynarec_dyn(const int dbg)
     if ((cpu_cur_status & (CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ)) != fpu_status)
         cpu_cur_status = (cpu_cur_status & ~(CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ)) | fpu_status;
 
+    hash  = BLOCK_HASH(phys_addr, cpu_cur_status);
+    block = &codeblock[codeblock_hash[hash]];
+
     if (!cpu_state.abrt)
     {
         const uint32_t key_w[2] = { cs + cpu_state.pc, cs };
@@ -816,6 +819,7 @@ exec386_dynarec_dyn(const int dbg)
                 if (valid_block) {
                     block = new_block;
                     codeblock_hash[hash] = get_block_nr(block);
+                    codegen_link_epoch_move();
                 }
             }
         }
@@ -975,6 +979,9 @@ exec386_dynarec_dyn(const int dbg)
            (RDTSC, RDMSR, OUT) must see only a reset raised by this one. */
         x86_was_reset = 0;
         inrecomp = 1;
+#    ifdef CODEGEN_BACKEND_HAS_LINK_SHORT
+        cpu_state.link_short = 0;
+#    endif
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
         /* A block compiled without links returns nothing. */
         if (link)
@@ -1274,7 +1281,8 @@ exec386_dynarec_dyn(const int dbg)
   any may be due. cpu_events.irq stands for the interrupt sources below.*/
 _Static_assert(offsetof(cpu_events_t, ne) == offsetof(cpu_events_t, init) + 4
                    && offsetof(cpu_events_t, irq) == offsetof(cpu_events_t, nmi_req) + 4
-                   && offsetof(cpu_events_t, irq_pad) == offsetof(cpu_events_t, irq) + 1
+                   && offsetof(cpu_events_t, link_stop) == offsetof(cpu_events_t, irq) + 1
+                   && offsetof(cpu_events_t, irq_pad) == offsetof(cpu_events_t, irq) + 2
                    && offsetof(cpu_state_t, _smi_line) == offsetof(cpu_state_t, abrt) + 1
                    && !(offsetof(cpu_events_t, stpclk) & 7)
                    && offsetof(cpu_events_t, throttle_run) == offsetof(cpu_events_t, stpclk) + 4,
@@ -1367,11 +1375,12 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
             cpu_halted      = 0;
             oldcs           = CS;
             oldcpl          = CPL;
-            oldcyc = cycles;
-            cycles_old       = cycles;
-            oldtsc           = tsc;
-            tsc_old          = tsc;
-            if (cpu_force_interpreter || cpu_override_dynarec || cpu_flush_pending || (!CACHE_ON_DBG(dbg))) /*Interpret block*/
+            oldcyc                 = cycles;
+            cpu_state.block_cycles = cycles;
+            cpu_state.tsc_end      = tsc + cycles;
+            /* While a traced interrupt call waits for its return (automation
+               inttrace), interpret, so that the return is seen between blocks. */
+            if (cpu_force_interpreter || cpu_override_dynarec || cpu_flush_pending || automation_int_pending || (!CACHE_ON_DBG(dbg))) /*Interpret block*/
             {
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
                 link_from = NULL;
@@ -1382,7 +1391,7 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
                 /* Linked blocks moved the loop-top state on; time is counted
                    from the last link. */
-                oldcyc = cycles_old;
+                oldcyc = cpu_state.block_cycles;
 #    endif
                 /* A CR0 paging toggle ends the block it is in, so it was the
                    last instruction executed. */
@@ -1401,7 +1410,7 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
                 }
             }
             /* Moved on by linked blocks, and by a TSC write (update_tsc_write()). */
-            oldtsc = tsc_old;
+            oldtsc = cpu_state.tsc_end - oldcyc;
 
             /* Every test below fails while none of its inputs is set, the
                clock control's included. */
@@ -1443,13 +1452,13 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
 
                 /* A P_LVL2/P_LVL3 read in the block, or throttling.  The
                    stall is for the block that just ran, from its start
-                   (cycles_old): no block links to another while either is
+                   (block_cycles): no block links to another while either is
                    on, so that is every block run since the loop top, but a
                    block that turned throttling on may have been entered
                    through a link. */
                 if (cpu_stpclk || cpu_throttle_run) {
                     cpu_clock_control_check();
-                    cpu_throttle_stall(cycles_old - cycles);
+                    cpu_throttle_stall(cpu_state.block_cycles - cycles);
                 }
 
                 /* Read again: the tests above can raise an event. */
@@ -1522,6 +1531,8 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
             if (gdbstub_instruction())
                 return;
 #    endif
+            if (automation_int_pending)
+                automation_int_check();
             if (DEBUGGER_INSTRUCTION()) {
                 cycles_main -= (cycles_start - cycles);
                 return;
@@ -1773,6 +1784,7 @@ exec386_common(int32_t cycs, const int dbg)
     int32_t  oldcyc;
     int32_t  cycle_period;
     int32_t  ins_cycles;
+    uint64_t ins_tsc;
     uint32_t addr;
 
     cycles += cycs;
@@ -1797,6 +1809,7 @@ exec386_common(int32_t cycs, const int dbg)
             }
 
             ins_cycles = cycles;
+            ins_tsc    = tsc;
 
             oldcs  = CS;
             oldcpl = CPL;
@@ -1968,7 +1981,7 @@ block_ended:
             }
 
             ins_cycles -= cycles;
-            tsc += ins_cycles;
+            cpu_bus_retire(ins_cycles, ins_tsc);
 
             cycdiff = oldcyc - cycles;
 
@@ -1985,6 +1998,8 @@ block_ended:
             if (gdbstub_instruction())
                 return;
 #endif
+            if (automation_int_pending)
+                automation_int_check();
             if (DEBUGGER_INSTRUCTION())
                 return;
         }

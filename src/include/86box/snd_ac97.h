@@ -104,6 +104,7 @@
 #define AC97_CIDR (1 << 7) /* special case: not part of register 3C, but rather 56 bit 13 */
 
 /* Codec IDs. */
+#define AC97_CODEC_AD1819   AC97_VENDOR_ID('A', 'D', 'S', 0x03)
 #define AC97_CODEC_AD1881   AC97_VENDOR_ID('A', 'D', 'S', 0x40)
 #define AC97_CODEC_AK4540   AC97_VENDOR_ID('A', 'K', 'M', 0x00)
 #define AC97_CODEC_ALC100   AC97_VENDOR_ID('A', 'L', 'C', 0x20)
@@ -124,15 +125,27 @@ typedef struct ac97_vendor_reg_t {
     uint16_t write_mask;
 } ac97_vendor_reg_t;
 
+#ifdef USE_SOFTMODEM
+#    include <86box/timer.h>
+#endif
+
 typedef struct ac97_codec_t {
     int                      model;
     uint16_t                 regs[64];
+    uint32_t                 vendor_id;
     uint8_t                  codec_id;
     uint8_t                  vendor_reg_page_max;
     const ac97_vendor_reg_t *vendor_regs;
     uint16_t                *vendor_reg_pages;
     uint16_t                 gpi;
     uint16_t                 gpo;
+    void                   (*gpi_change)(void *priv, uint16_t changed); /* set by the controller */
+    void                    *gpi_change_priv;
+#ifdef USE_SOFTMODEM
+    void                    *softmodem;
+    uint16_t                 line_gpi; /* from the softmodem, RI is steady during a ring */
+    pc_timer_t               ring_timer;
+#endif
 } ac97_codec_t;
 
 extern uint16_t        ac97_codec_readw(ac97_codec_t *dev, uint8_t reg);
@@ -142,6 +155,10 @@ extern void            ac97_codec_getattn(void *priv, uint8_t reg, int *l, int *
 extern uint32_t        ac97_codec_getrate(void *priv, uint8_t reg);
 extern void            ac97_codec_setgpi(void *priv, uint16_t gpi);
 extern void            ac97_codec_setgpo(void *priv, uint16_t gpo);
+#ifdef USE_SOFTMODEM
+extern void            ac97_codec_modem_sample(ac97_codec_t *dev, int16_t tx_sample, int16_t *rx_sample,
+                                               int16_t *aout_tx, int16_t *aout_rx);
+#endif
 extern const device_t *ac97_codec_get(uint32_t id);
 
 extern void    ac97_via_set_slot(void *priv, int slot, int irq_pin);
@@ -153,11 +170,11 @@ extern void    ac97_via_remap_modem_sgd(void *priv, uint16_t new_io_base, uint8_
 extern void    ac97_via_remap_audio_codec(void *priv, uint16_t new_io_base, uint8_t enable);
 extern void    ac97_via_remap_modem_codec(void *priv, uint16_t new_io_base, uint8_t enable);
 
-extern ac97_codec_t **ac97_codec;
-extern int            ac97_codec_count;
-extern int            ac97_codec_id;
+extern void ac97_codec_attach(ac97_codec_t **slots, int count);
+extern void ac97_codec_reset_controllers(void);
 
 #ifdef EMU_DEVICE_H
+extern const device_t ad1819_device;
 extern const device_t ad1881_device;
 extern const device_t ak4540_device;
 extern const device_t alc100_device;

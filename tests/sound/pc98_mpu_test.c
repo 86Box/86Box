@@ -108,6 +108,34 @@ midi_raw_out_byte(uint8_t value)
     if (output_count < sizeof(output))
         output[output_count++] = value;
 }
+/* Transmit immediately to the test sink, without a MIDI wire timer. */
+midi_t *midi_in;
+void
+midi_tx_reset(midi_tx_t *tx)
+{
+    tx->count = tx->head = 0;
+}
+void
+midi_tx_init(midi_tx_t *tx, uint8_t *fifo, unsigned int size, void (*complete)(void *), void *priv)
+{
+    tx->fifo = fifo;
+    tx->size = size;
+    tx->complete = complete;
+    tx->priv = priv;
+    midi_tx_reset(tx);
+}
+void
+midi_stream_write(UNUSED(midi_t *stream), uint8_t value)
+{
+    midi_raw_out_byte(value);
+}
+void
+midi_tx_write(midi_tx_t *tx, uint8_t value)
+{
+    midi_stream_write(&tx->stream, value);
+    if (tx->complete)
+        tx->complete(tx->priv);
+}
 void
 midi_raw_out_rt_byte(uint8_t value)
 {

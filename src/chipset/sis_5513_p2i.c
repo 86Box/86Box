@@ -288,8 +288,9 @@ sis_5513_00_pci_to_isa_write(int addr, uint8_t val, sis_5513_pci_to_isa_t *dev)
 
         case 0x62: /* On-board Device DMA Control Register */
             dev->pci_conf[addr] = val;
+            /* Bit 3 enables MDRQ0 remapping, unlike on the PIIX (SiS 5513 p. 29) */
             if (machine_has_jumpered_ecp_dma(machine, MACHINE_DMA_USE_MBDMA))
-                lpt1_dma(((val & 0x08) || ((val & 0x07) == 0x04)) ? 0xff : (val & 0x07));
+                lpt1_dma((!(val & 0x08) || ((val & 0x07) == 0x04)) ? 0xff : (val & 0x07));
             break;
 
         case 0x63: /* IDEIRQ Remapping Control Register */

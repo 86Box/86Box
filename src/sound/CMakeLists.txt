@@ -64,6 +64,7 @@ add_library(snd OBJECT
     snd_sb_dsp.c
     snd_emu8k.c
     snd_emu8008.c
+    snd_mindset.c
     snd_mmb.c
     snd_mozart.c
     snd_mpu401.c
@@ -91,17 +92,25 @@ add_library(snd OBJECT
     snd_pc98_opn.cpp
     snd_pc98_26k.c
     snd_pc98_86.c
+    snd_pc98_118.c
     snd_pc98_pcm.c
     snd_pc98_spb.c
+    snd_pc98_14.c
+    snd_pc98_wsn.c
+    tms3631/tms3631.c
+    tms3631/tms3631_tone.c
+    tms3631/tms3631_stereo.c
     snd_ps1_midi.c
     snd_sensation.c
     snd_ymf701.c
     snd_ymf71x.c
+    snd_ymf7xx.c
     sound_util.c
     # NEC PC-9801-26K / PC-9801-86
     snd_pc98_opn.cpp
     snd_pc98_26k.c
     snd_pc98_86.c
+    snd_pc98_118.c
     snd_pc98_pcm.c
     snd_pc98_spb.c
 )
@@ -226,6 +235,7 @@ if(SOUNDCANVAS)
     target_compile_definitions(snd PRIVATE USE_SOUNDCANVAS)
     target_sources(snd PRIVATE
         midi_soundcanvas.c
+        midi_88emu.c
         clap/clap_event_list.c
         clap/clap_host.c
     )
@@ -274,4 +284,5 @@ if(SERIALPORT_FOUND OR DEFINED LIBSERIALPORT_ROOT)
 endif()
 
 add_subdirectory(resid-fp)
+set_property(SOURCE snd_resid.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/resid-fp")
 target_link_libraries(86Box resid-fp)

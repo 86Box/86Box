@@ -56,6 +56,8 @@ typedef struct imd_t {
     int         track_width;
     imd_track_t tracks[256][2];
     uint16_t    current_side_flags[2];
+    uint8_t     building;
+    uint8_t     build_side;
     uint8_t     xdf_ordered_pos[256][2];
     uint8_t     interleave_ordered_pos[256][2];
     char       *current_data[2];
@@ -312,7 +314,8 @@ imd_seek(void *priv, int track)
 
     is_trackx = (track == 0) ? 0 : 1;
 
-    dev->track = track;
+    dev->track           = track;
+    dev->current_data[0] = dev->current_data[1] = NULL;
 
     dev->current_side_flags[0] = dev->tracks[track][0].side_flags;
     dev->current_side_flags[1] = dev->tracks[track][1].side_flags;
@@ -366,9 +369,50 @@ imd_seek(void *priv, int track)
 
         interleave_type = track_is_interleave(drv, side, track);
 
+        /* The two sides may use different encodings on the same cylinder. */
+        dev->building   = 1;
+        dev->build_side = (uint8_t) side;
         int current_pos = d86f_prepare_pretrack(drv, side, 0);
 
         if (!xdf_type) {
+            const int track_gap2 = (dev->current_side_flags[side] & 0x08) ? 22 : 11;
+            uint16_t  raw_len[256];
+
+            /* Copy-protected tracks can hold more sector data than a physical
+               track can, which would wrap around the index and wipe the first
+               sectors.  Cut the largest data fields short until the track fits,
+               as is done for TD0 and D88; reads are still served from the image. */
+            for (sector = 0; sector < spt; sector++) {
+                if (interleave_type == 0) {
+                    actual_sector = sector;
+                } else {
+                    real_sector   = dmf_r[sector];
+                    actual_sector = dev->interleave_ordered_pos[real_sector][side];
+                }
+                const int sn   = ((n_map != NULL) && (n == 0xff)) ? n_map[actual_sector] : n;
+                const int styp = (dev->buffer[dev->tracks[track][side].sector_data_offs[actual_sector]] + 1) >> 1;
+
+                if ((((styp == 3) || (styp == 4)) || (sn > dev->tracks[track][side].max_sector_size)) && !fdd_get_turbo(drv))
+                    raw_len[sector] = 3;
+                else
+                    raw_len[sector] = 128 << sn;
+            }
+            for (;;) {
+                const uint32_t per_sector = (dev->current_side_flags[side] & 0x08) ? 62u : 33u;
+                uint32_t       used = ((dev->current_side_flags[side] & 0x08) ? 146u : 73u) +
+                                      ((uint32_t) spt * (per_sector + (uint32_t) track_gap3));
+                int            big  = 0;
+
+                for (sector = 0; sector < spt; sector++) {
+                    used += raw_len[sector];
+                    if (raw_len[sector] > raw_len[big])
+                        big = sector;
+                }
+                if ((used <= get_raw_tsize(dev->current_side_flags[side], 0)) || (raw_len[big] <= 3))
+                    break;
+                raw_len[big] = 3;
+            }
+
             for (sector = 0; sector < dev->tracks[track][side].params[3]; sector++) {
                 if (interleave_type == 0) {
                     real_sector   = (int) r_map[sector];
@@ -383,21 +427,19 @@ imd_seek(void *priv, int track)
                 id[3] = ((n_map != NULL) && (n == 0xff)) ? n_map[actual_sector] : n;
                 data  = dev->track_buffer[side] + track_buf_pos[side];
                 type  = dev->buffer[dev->tracks[track][side].sector_data_offs[actual_sector]];
-                type  = (type >> 1) & 7;
+                /* IMD types 1/2, 3/4, 5/6 and 7/8 pair raw and compressed sectors. */
+                type  = (type + 1) >> 1;
                 flags = 0x00;
                 if ((type == 2) || (type == 4))
                     flags |= SECTOR_DELETED_DATA;
                 if ((type == 3) || (type == 4))
                     flags |= SECTOR_CRC_ERROR;
 
-                if (((flags & 0x02) || (id[3] > dev->tracks[track][side].max_sector_size)) && !fdd_get_turbo(drv))
-                    ssize = 3;
-                else
-                    ssize = 128 << ((uint32_t) id[3]);
+                ssize = raw_len[sector];
 
                 sector_to_buffer(drv, track, side, data, actual_sector, ssize);
 
-                current_pos = d86f_prepare_sector(drv, side, current_pos, id, data, ssize, 22, track_gap3, flags);
+                current_pos = d86f_prepare_sector(drv, side, current_pos, id, data, ssize, track_gap2, track_gap3, flags);
                 track_buf_pos[side] += ssize;
 
                 if (sector == 0)
@@ -444,6 +486,7 @@ imd_seek(void *priv, int track)
             }
         }
     }
+    dev->building = 0;
 }
 
 static uint16_t
@@ -458,15 +501,11 @@ disk_flags(void *priv)
 static uint16_t
 side_flags(void *priv)
 {
-    fdd_drive_t *drv    = (fdd_drive_t *) priv;
-    const imd_t *dev    = (imd_t *) drv->local;
-    int          side   = 0;
-    uint16_t     sflags = 0;
+    fdd_drive_t *drv  = (fdd_drive_t *) priv;
+    const imd_t *dev  = (const imd_t *) drv->local;
+    const int    side = dev->building ? dev->build_side : fdd_get_head(drv);
 
-    side   = fdd_get_head(drv);
-    sflags = dev->current_side_flags[side];
-
-    return sflags;
+    return dev->current_side_flags[side];
 }
 
 static void
@@ -494,8 +533,7 @@ set_sector(void *priv, const int side, const uint8_t c, const uint8_t h, const u
     if (sn == 0xFF)
         n_map = dev->buffer + dev->tracks[track][side].n_map_offs;
 
-    if (c != dev->track)
-        return;
+    dev->current_data[side] = NULL;
 
     for (uint8_t i = 0; i < dev->tracks[track][side].params[3]; i++) {
         id[0] = ((c_map != NULL) && (sh & 0x80)) ? c_map[i] : sc;
@@ -514,36 +552,20 @@ imd_writeback(void *priv)
     fdd_drive_t *drv   = (fdd_drive_t *) priv;
     imd_t *      dev   = (imd_t *) drv->local;
     const int    track = dev->track;
-    const char * n_map = 0;
 
     if (drv->writeprot)
         return;
 
     for (int side = 0; side < dev->sides; side++) {
-        if (dev->tracks[track][side].is_present) {
-            fseek(dev->fp, (off_t) dev->tracks[track][side].file_offs, SEEK_SET);
-            const uint8_t h   = dev->tracks[track][side].params[2];
-            const uint8_t spt = dev->tracks[track][side].params[3];
-            const uint8_t n   = dev->tracks[track][side].params[4];
-            fwrite(dev->tracks[track][side].params, 1, 5, dev->fp);
+        const imd_track_t *trk = &(dev->tracks[track][side]);
 
-            if (h & 0x80)
-                fwrite(dev->buffer + dev->tracks[track][side].c_map_offs, 1,
-                       spt, dev->fp);
+        if (trk->is_present) {
+            const int      last = trk->params[3] - 1;
+            const uint32_t end  = trk->sector_data_offs[last] + trk->sector_data_size[last];
 
-            if (h & 0x40)
-                fwrite(dev->buffer + dev->tracks[track][side].h_map_offs, 1,
-                       spt, dev->fp);
-
-            if (n == 0xFF) {
-                n_map = dev->buffer + dev->tracks[track][side].n_map_offs;
-                fwrite(n_map, 1, spt, dev->fp);
-            }
-            for (uint8_t i = 0; i < spt; i++) {
-                const uint32_t ssize = 128 << (((n_map != NULL) && (n == 0xff)) ? n_map[i] : n);
-                fwrite(dev->buffer + dev->tracks[track][side].sector_data_offs[i], 1,
-                        ssize, dev->fp);
-            }
+            /* The buffer mirrors the file, and a write never resizes a sector. */
+            fseek(dev->fp, (off_t) trk->file_offs, SEEK_SET);
+            fwrite(dev->buffer + trk->file_offs, 1, end - trk->file_offs, dev->fp);
         }
     }
 
@@ -555,6 +577,10 @@ poll_read_data(void *priv, const int side, const uint16_t pos)
 {
     fdd_drive_t *drv  = (fdd_drive_t *) priv;
     const imd_t *dev  = (imd_t *) drv->local;
+
+    if (dev->current_data[side] == NULL)
+        return 0xf6;
+
     const int    type = (int) dev->current_data[side][0];
 
     if ((type == 0) || (type > 8))
@@ -566,20 +592,67 @@ poll_read_data(void *priv, const int side, const uint16_t pos)
         return (dev->current_data[side][1]);
 }
 
+/* A sector cut short on the raw track has no matching CRC there, so the
+   image's own type (5 to 8: data CRC error) decides. */
+static int
+poll_data_crc_ok(void *priv, const int side)
+{
+    fdd_drive_t *drv  = (fdd_drive_t *) priv;
+    const imd_t *dev  = (imd_t *) drv->local;
+
+    if (dev->current_data[side] == NULL)
+        return -1;
+
+    const int    type = (int) dev->current_data[side][0];
+
+    if ((type == 0) || (type > 8))
+        return -1;
+    return (type >= 5) ? 0 : 1;
+}
+
 static void
 poll_write_data(void *priv, const int side, const uint16_t pos, const uint8_t data)
 {
     fdd_drive_t *drv  = (fdd_drive_t *) priv;
     const imd_t *dev  = (imd_t *) drv->local;
-    const int    type = (int) dev->current_data[side][0];
 
-    if (drv->writeprot)
+    if (drv->writeprot || (dev->current_data[side] == NULL))
         return;
 
-    if ((type & 1) || (type == 0) || (type > 8))
-        return; /* Should never happen. */
+    const int    type = (int) dev->current_data[side][0];
+
+    if (!(type & 1) || (type > 8))
+        return; /* Should never happen, compressed images are write-protected. */
+
+    /* A write also replaces the data address mark and the CRC. */
+    if (pos == 0)
+        dev->current_data[side][0] = drv->xfer.deleted ? 3 : 1;
 
     dev->current_data[side][pos + 1] = (char) data;
+}
+
+static int
+format_track(void *priv, const int side, const d86f_format_id_t *ids,
+             const uint16_t count, const uint8_t fill)
+{
+    fdd_drive_t *drv = (fdd_drive_t *) priv;
+    const imd_t *dev = (imd_t *) drv->local;
+
+    for (uint16_t i = 0; i < count; i++) {
+        set_sector(drv, side, ids[i][0], ids[i][1], ids[i][2], ids[i][3]);
+
+        /* The track keeps its sector IDs, so others can not be stored. */
+        if (dev->current_data[side] == NULL)
+            return 0;
+
+        dev->current_data[side][0] = 1;
+        memset(&(dev->current_data[side][1]), fill, 128 << ids[i][3]);
+    }
+
+    imd_writeback(drv);
+    /* Rebuild the track without the old marks and CRC errors. */
+    imd_seek(drv, drv->track);
+    return 1;
 }
 
 static int
@@ -589,10 +662,12 @@ format_conditions(void *priv)
     const imd_t *dev   = (imd_t *) drv->local;
     const int    track = dev->track;
     const int    side  = fdd_get_head(drv);
+    /* FORMAT TRACK has one size for all sectors, 0xFF marks a mixed track. */
     const int    temp  = (drv->xfer.format_sectors ==
                           dev->tracks[track][side].params[3]) &&
                          (drv->xfer.format_n ==
-                          dev->tracks[track][side].params[4]);
+                          dev->tracks[track][side].params[4]) &&
+                         (drv->xfer.format_n != 0xff);
 
     return temp;
 }
@@ -729,7 +804,7 @@ imd_load(void *priv, char *fn)
             (!(buffer2[0] - dev->tracks[track][side].side_flags) ? 0 : 8);
         mfm         = dev->tracks[track][side].side_flags & 8;
         track_total = mfm ? 146 : 73;
-        pre_sector  = mfm ? 60 : 42;
+        pre_sector  = mfm ? 60 : 31;
 
         imd_log("Out : %02X %02X %02X %02X %02X\n", buffer2[0], track, side, track_spt,
                                                     sector_size);
@@ -946,8 +1021,8 @@ imd_load(void *priv, char *fn)
         }
         for (int i = (dev->track_count >> 1); i < dev->track_count; i++) {
             imd_log("Emptying %02X....\n", i);
-            memset(&(dev->tracks[i][0]), 1, sizeof(imd_track_t));
-            memset(&(dev->tracks[i][1]), 1, sizeof(imd_track_t));
+            memset(&(dev->tracks[i][0]), 0, sizeof(imd_track_t));
+            memset(&(dev->tracks[i][1]), 0, sizeof(imd_track_t));
         }
         dev->track_count >>= 1;
     }
@@ -970,7 +1045,9 @@ imd_load(void *priv, char *fn)
     drv->d86f_handler.side_flags        = side_flags;
     drv->d86f_handler.writeback         = imd_writeback;
     drv->d86f_handler.set_sector        = set_sector;
+    drv->d86f_handler.format_track      = format_track;
     drv->d86f_handler.read_data         = poll_read_data;
+    drv->d86f_handler.data_crc_ok       = poll_data_crc_ok;
     drv->d86f_handler.write_data        = poll_write_data;
     drv->d86f_handler.format_conditions = format_conditions;
     drv->d86f_handler.extra_bit_cells   = null_extra_bit_cells;

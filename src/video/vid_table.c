@@ -43,6 +43,7 @@
 
 #ifdef RDV2X_RESEARCH_CARD
 extern const device_t verite_v1000_device;
+extern const device_t creative_ct6240_device;
 extern const device_t verite_v2200_research_device;
 extern const device_t verite_diamond_s220_device;
 extern const device_t verite_hercules_thriller3d_device;
@@ -90,7 +91,7 @@ video_cards[] = {
     { .device = &herculesplus_device,                           .flags = VIDEO_FLAG_TYPE_MDA       },
     { .device = &incolor_device,                                .flags = VIDEO_FLAG_TYPE_MDA       },
     { .device = &cga_device,                                    .flags = VIDEO_FLAG_TYPE_CGA       },
-    { .device = &ega_device,                                    .flags = VIDEO_FLAG_TYPE_NONE      },
+    { .device = &ega_device,                                    .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &mda_device,                                    .flags = VIDEO_FLAG_TYPE_MDA       },
     { .device = &pgc_device,                                    .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &vga_device,                                    .flags = VIDEO_FLAG_TYPE_NONE      },
@@ -187,6 +188,7 @@ video_cards[] = {
     /* PCI */
 #ifdef RDV2X_RESEARCH_CARD
     { .device = &verite_v1000_device,                           .flags = VIDEO_FLAG_TYPE_SPECIAL   },
+    { .device = &creative_ct6240_device,                        .flags = VIDEO_FLAG_TYPE_SPECIAL   },
     { .device = &verite_v2200_research_device,                  .flags = VIDEO_FLAG_TYPE_SPECIAL   },
 #endif
     { .device = &voodoo_banshee_pci_device,                     .flags = VIDEO_FLAG_TYPE_SEC       },
@@ -203,6 +205,7 @@ video_cards[] = {
     { .device = &mach64vt_device,                               .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &mach64vt2_device,                              .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &ati_xpert128_pci_device,                       .flags = VIDEO_FLAG_TYPE_SEC       },
+    { .device = &ati_aiw128_pci_device,                         .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &mach64gtc_device,                              .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &mach64ragexl_pci_device,                       .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &bochs_svga_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
@@ -726,12 +729,18 @@ video_cards_compatible(int m, int first, int second)
     const int b_mono = b_type == VIDEO_FLAG_TYPE_MDA;
     const int a_isa_color = (a_bus & (DEVICE_ISA | DEVICE_ISA16)) && !a_mono && a != &hd44780_device;
     const int b_isa_color = (b_bus & (DEVICE_ISA | DEVICE_ISA16)) && !b_mono && b != &hd44780_device;
+    const int b_is_secondary_ega = b == &ega_device;
+
+    /* IBM EGA's secondary switch settings require a separate MDA or CGA. */
+    if (b_is_secondary_ega && a != &mda_device && a != &cga_device)
+        return 0;
 
     /* ISA CGA, EGA and (S)VGA share legacy resources, even across different models. */
-    if ((a_isa_color && b_isa_color) ||
-        (a_isa_color && (b_bus & (DEVICE_PCI | DEVICE_AGP))) ||
-        (b_isa_color && (a_bus & (DEVICE_PCI | DEVICE_AGP))) ||
-        (a_bus & b_bus & DEVICE_AGP))
+    if (!b_is_secondary_ega &&
+        ((a_isa_color && b_isa_color) ||
+         (a_isa_color && (b_bus & (DEVICE_PCI | DEVICE_AGP))) ||
+         (b_isa_color && (a_bus & (DEVICE_PCI | DEVICE_AGP))) ||
+         (a_bus & b_bus & DEVICE_AGP)))
         return 0;
 
     /* The Genius and WY-700 decode both monochrome and color resources. */

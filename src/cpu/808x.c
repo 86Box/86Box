@@ -1085,6 +1085,14 @@ fpu_8087_op_illegal(uint8_t op, uint8_t modrm)
     return t[modrm] == FPU_ILLEGAL_a16;
 }
 
+/* The 8087's INT output: an unmasked exception is pending and the interrupt
+   enable mask is clear. */
+static int
+fpu_8087_int(void)
+{
+    return fpu_softfloat && (fpu_state.swd & FPU_SW_Summary) && !(fpu_state.cwd & FPU_SW_Summary);
+}
+
 /* Runs an 8087 ESC instruction for the XTCE cores, which have done the bus cycles. seg_base is the segment base of the operand. */
 void
 fpu_8087_exec(uint8_t op, uint8_t modrm, uint16_t ea, uint32_t seg_base)
@@ -1094,6 +1102,7 @@ fpu_8087_exec(uint8_t op, uint8_t modrm, uint16_t ea, uint32_t seg_base)
     const uint32_t saved_easeg   = easeg;
     const int32_t  saved_rm_data = cpu_state.rm_data.rm_mod_reg_data;
     const uint16_t saved_pc      = cpu_state.pc;
+    const int      saved_int     = hasfpu && fpu_8087_int();
 
     opcode           = op;
     rmdat            = modrm;
@@ -1134,12 +1143,17 @@ fpu_8087_exec(uint8_t op, uint8_t modrm, uint16_t ea, uint32_t seg_base)
         }
     }
 
+    /* INT rises with the exception; it does not wait for the next numeric
+       instruction. */
+    if (hasfpu && !saved_int && fpu_8087_int())
+        fpu_int_set(1);
+
     cpu_state.fpu_op = x87_op;
     cpu_state.fpu_CS = cpu_state.temp_CS;
     cpu_state.fpu_cs = cpu_state.temp_cs;
     cpu_state.fpu_pc = cpu_state.temp_pc;
-    cpu_state.fpu_DS = saved_easeg >> 4;
-    cpu_state.fpu_ds = saved_easeg;
+    cpu_state.fpu_DS = seg_base >> 4;
+    cpu_state.fpu_ds = seg_base;
     cpu_state.fpu_ea = cpu_state.eaaddr;
 
     cpu_state.pc                      = saved_pc;
@@ -1430,9 +1444,12 @@ check_interrupts(int nec_hlt)
             wait_cycs(3, 0);
             /* The on-chip controller vectors internally, so it hands over the
                type itself and the 8259 runs no acknowledge cycle for it. */
-            if (icu)
-                temp = i8018x_pcb_icu_int_type();
-            else if (!cascade)
+            if (icu) {
+                /* A pulse that ended before the acknowledge leaves nothing to
+                   hand over, and type 0 is not a source. */
+                if (!i8018x_pcb_icu_take(&temp))
+                    return;
+            } else if (!cascade)
                 temp = pic_irq_ack_instance(pic.int_pending ? &pic : &pic2);
             else /* ACK to PIC */
                 temp = pic_irq_ack();

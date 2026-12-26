@@ -77,6 +77,9 @@ static SCSI_CARD scsi_cards[] = {
     /* ISA/Sidecar */
     { &scsi_ls2000_device,       },
     /* ISA16 */
+    { &ac520_device,             },
+    { &ava1505_device,           },
+    { &ava1505a_device,          },
     { &aha1520a_device,          },
     { &aha154xa_device,          },
     { &aha154xb_device,          },
@@ -88,10 +91,11 @@ static SCSI_CARD scsi_cards[] = {
     { &buslogic_545s_device,     },
     { &buslogic_545c_device,     },
     { &maynard_wd33c93_device,   },
-    { &sb16_scsi_device,         },
     { &zipzoom_scsi_device,      },
     /* NEC PC-98 C-BUS */
     { &scsi_pc9801_55_device,    },
+    { &scsi_pc9801_92_device,    },
+    { &scsi_iodata_sc98_device,  },
     /* EISA */
     { &aha1740_device,           },
     { &aha1740a_device,          },
@@ -325,7 +329,7 @@ scsi_plan_check(void)
         net[i] = net_cards_conf[i].device_num;
 
     for (int s = 0; s < PCMCIA_SOCKETS; s++)
-        pccard[s] = pcmcia_enabled ? pcmcia_card_type[s] : 0;
+        pccard[s] = (pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) ? pcmcia_card_type[s] : 0;
 
     const int planned = scsi_plan(owners, machine, sound_card_current, net, scsi_card_current, usb_msd_type, pccard);
 
@@ -344,7 +348,7 @@ scsi_bus_get_controller_internal_name(uint8_t bus)
         net[i] = net_cards_conf[i].device_num;
 
     for (int s = 0; s < PCMCIA_SOCKETS; s++)
-        pccard[s] = pcmcia_enabled ? pcmcia_card_type[s] : 0;
+        pccard[s] = (pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) ? pcmcia_card_type[s] : 0;
 
     const int planned = scsi_plan(owners, machine, sound_card_current, net, scsi_card_current, usb_msd_type, pccard);
     if ((bus < planned) && (owners[bus].device != NULL))

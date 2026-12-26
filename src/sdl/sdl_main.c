@@ -246,9 +246,9 @@ int        real_sdl_w;
 int        real_sdl_h;
 
 uint32_t
-timer_onesec(UNUSED(void *param), UNUSED(SDL_TimerID timerID), uint32_t interval)
+timer_speed_tick(UNUSED(void *param), UNUSED(SDL_TimerID timerID), uint32_t interval)
 {
-    pc_onesec();
+    pc_speed_tick();
     return interval;
 }
 
@@ -299,7 +299,8 @@ main(int argc, char **argv)
         SDL_Quit();
         return 6;
     }
-    pc_init_modules();
+    if (!pc_init_modules())
+        return 0;
 
     for (uint8_t i = 1; i < GFXCARD_MAX; i++)
         gfxcard[i]  = 0;
@@ -329,7 +330,7 @@ main(int argc, char **argv)
     thread_detach(thread_create(monitor_thread, NULL));
 #endif
 
-    SDLCompat_AddTimer(1000, timer_onesec, NULL);
+    SDLCompat_AddTimer(RUNCTL_SPEED_TICK_MS, timer_speed_tick, NULL);
     while (!is_quit)
     {
         static int mouse_inside = 0;

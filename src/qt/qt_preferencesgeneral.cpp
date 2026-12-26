@@ -65,7 +65,7 @@ PreferencesGeneral::PreferencesGeneral(QWidget *parent)
     ui->radioButtonDark->setChecked(color_scheme == 2);
 
 #ifndef HAS_COLOR_SCHEME_HINT
-    /* Qt can only switch color schemes on its own from 6.8 on */
+    /* Qt can't switch color schemes on its own on this platform and version */
     ui->groupBoxColorScheme->setHidden(true);
 #endif
 }

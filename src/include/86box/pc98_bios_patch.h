@@ -14,13 +14,8 @@ typedef enum pc98_bios_patch_result_t {
     PC98_BIOS_PATCH_ALREADY_APPLIED
 } pc98_bios_patch_result_t;
 
-/* Patch only the supported VX's 32 KiB ITF buffer in memory. An unsupported
- * image, wrong length, or invalid pointer is left unchanged. The timer tests
- * still program the PIT; their fatal exits are bypassed. */
-pc98_bios_patch_result_t pc98_bios_patch_vx_timer(uint8_t *itf, size_t size);
-
-/* The DA's 32 KiB ITF has the same bounded timer tests at different offsets.
- * Patch only the supported image in memory; the PIT tests still run. */
+/* Bypass the fatal exits of the DA's timer checks in the loaded 32 KiB
+ * ITF buffer. The PIT tests still run. */
 pc98_bios_patch_result_t pc98_bios_patch_da_timer(uint8_t *itf, size_t size);
 
 /* Adapt the supported PC-9801-27 ROM to the dual-mode floppy interface.

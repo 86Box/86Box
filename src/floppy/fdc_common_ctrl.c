@@ -16,7 +16,6 @@
  *          Copyright 2026 WNT50.
  */
 #include <stdint.h>
-#include <string.h>
 #include <86box/86box.h>
 #include <86box/timer.h>
 #include <86box/fdd.h>
@@ -36,12 +35,6 @@ static uint8_t
 fdc_ctrl_get_swwp(void *priv)
 {
     return fdc_get_swwp((fdc_t *) priv);
-}
-
-static int
-fdc_ctrl_get_pcn(void *priv, int head)
-{
-    return (int) ((fdc_t *) priv)->pcn[head & 3];
 }
 
 static int
@@ -126,6 +119,12 @@ fdc_ctrl_get_gap2(void *priv, int drive)
     return fdc_get_gap2((fdc_t *) priv, drive);
 }
 
+static void
+fdc_ctrl_write_sector_ready(void *priv)
+{
+    fdc_write_sector_ready((fdc_t *) priv);
+}
+
 static int
 fdc_ctrl_data(void *priv, uint8_t data, int last)
 {
@@ -151,9 +150,9 @@ fdc_ctrl_sector_finishread(void *priv)
 }
 
 static void
-fdc_ctrl_sector_finishcompare(void *priv, int satisfying)
+fdc_ctrl_sector_finishcompare(void *priv, int result)
 {
-    fdc_sector_finishcompare((fdc_t *) priv, satisfying);
+    fdc_sector_finishcompare((fdc_t *) priv, result);
 }
 
 static void
@@ -205,15 +204,9 @@ fdc_ctrl_writeprotect(void *priv)
 }
 
 static void
-fdc_ctrl_wrongcylinder(void *priv)
+fdc_ctrl_cylinder_error(void *priv, int bad, int wrong)
 {
-    fdc_wrongcylinder((fdc_t *) priv);
-}
-
-static void
-fdc_ctrl_badcylinder(void *priv)
-{
-    fdc_badcylinder((fdc_t *) priv);
+    fdc_cylinder_error((fdc_t *) priv, bad, wrong);
 }
 
 static void
@@ -229,17 +222,10 @@ fdc_ctrl_sectorid(void *priv, uint8_t track, uint8_t side, uint8_t sector,
     fdc_sectorid((fdc_t *) priv, track, side, sector, size, crc1, crc2);
 }
 
-/* sector_id_t and fdd_sector_id_t have the same layout; the copy keeps
-   the two headers independent of each other. */
-static fdd_sector_id_t
-fdc_ctrl_get_read_track_sector(void *priv)
+static int
+fdc_ctrl_terminal_count(void *priv)
 {
-    fdd_sector_id_t ret;
-    sector_id_t     id = fdc_get_read_track_sector((fdc_t *) priv);
-
-    memcpy(&ret, &id, sizeof(ret));
-
-    return ret;
+    return fdc_terminal_count((const fdc_t *) priv);
 }
 
 static void
@@ -268,7 +254,6 @@ const fdd_ctrl_t fdc_ctrl = {
     /* Mechanical side. */
     .real_drive              = fdc_ctrl_real_drive,
     .get_swwp                = fdc_ctrl_get_swwp,
-    .get_pcn                 = fdc_ctrl_get_pcn,
     .is_pcjx                 = fdc_ctrl_is_pcjx,
     .is_pc98                 = fdc_ctrl_is_pc98,
     .is_ibm5140              = fdc_ctrl_is_ibm5140,
@@ -285,6 +270,7 @@ const fdd_ctrl_t fdc_ctrl = {
     .get_gap                 = fdc_ctrl_get_gap,
     .get_gap2                = fdc_ctrl_get_gap2,
 
+    .write_sector_ready      = fdc_ctrl_write_sector_ready,
     .data                    = fdc_ctrl_data,
     .getdata                 = fdc_ctrl_getdata,
     .data_available          = fdc_ctrl_data_available,
@@ -299,12 +285,11 @@ const fdd_ctrl_t fdc_ctrl = {
     .datacrcerror            = fdc_ctrl_datacrcerror,
     .headercrcerror          = fdc_ctrl_headercrcerror,
     .writeprotect            = fdc_ctrl_writeprotect,
-    .wrongcylinder           = fdc_ctrl_wrongcylinder,
-    .badcylinder             = fdc_ctrl_badcylinder,
+    .cylinder_error          = fdc_ctrl_cylinder_error,
     .set_wrong_am            = fdc_ctrl_set_wrong_am,
     .sectorid                = fdc_ctrl_sectorid,
 
-    .get_read_track_sector   = fdc_ctrl_get_read_track_sector,
+    .terminal_count          = fdc_ctrl_terminal_count,
     .request_next_sector_id  = fdc_ctrl_request_next_sector_id,
     .stop_id_request         = fdc_ctrl_stop_id_request,
     .index_pulse             = fdc_ctrl_index_pulse

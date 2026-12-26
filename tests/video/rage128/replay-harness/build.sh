@@ -60,6 +60,13 @@ done
     "$SRC/video/vid_ati_rage128_mpeg.c" \
     "$SRC/video/vid_ati_rage128_i2c.c" \
     "$SRC/video/vid_ati_rage128_bm.c" \
+    "$SRC/video/vid_ati_rage128_cap.c" \
+    "$SRC/video/vid_ati_rage128_aiw.c" \
+    "$SRC/video/vid_ati_rage128_mpp.c" \
+    "$SRC/video/vid_ati_impactv2.c" \
+    "$SRC/video/vid_bt829.c" \
+    "$SRC/video/vid_philips_tuner.c" \
+    "$SRC/video/vid_tda9850.c" \
     "$SRC/video/vid_ati_rage128_raster.c" \
     "$SRC/video/vid_ati_rage128_mem.c" \
     "$SRC/video/vid_ati_rage128_jit.c" \

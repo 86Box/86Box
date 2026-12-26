@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wchar.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
@@ -37,6 +38,7 @@ int machine;
 const machine_t machines[1];
 cpu_state_t cpu_state;
 double cpuclock;
+uint64_t tsc;
 hard_disk_t hdd[HDD_SLOTS];
 int hdc_current[HDC_MAX];
 int sound_card_current[SOUND_CARD_MAX];
@@ -44,35 +46,110 @@ cdrom_t cdrom[CDROM_NUM];
 rdisk_drive_t rdisk_drives[RDISK_NUM];
 lpt_port_t lpt_ports[PARALLEL_MAX];
 
-static pc_timer_t *pending_timer;
-static uint8_t fixed_sector[512];
+uint64_t TIMER_USEC = 1ULL << 32;
+
+static pc_timer_t *pending_timers;
+static uint8_t    fixed_sector[512];
+
+void
+timer_disable(pc_timer_t *timer)
+{
+    if (!(timer->flags & TIMER_ENABLED))
+        return;
+
+    if (timer->prev != NULL)
+        timer->prev->next = timer->next;
+    else
+        pending_timers = timer->next;
+
+    if (timer->next != NULL)
+        timer->next->prev = timer->prev;
+
+    timer->prev  = NULL;
+    timer->next  = NULL;
+    timer->flags &= ~TIMER_ENABLED;
+}
+
+static void
+timer_queue_add(pc_timer_t *timer)
+{
+    pc_timer_t *tail;
+
+    if (timer->flags & TIMER_ENABLED)
+        timer_disable(timer);
+
+    timer->flags |= TIMER_ENABLED;
+    timer->prev   = NULL;
+    timer->next   = NULL;
+
+    if (pending_timers == NULL) {
+        pending_timers = timer;
+        return;
+    }
+
+    for (tail = pending_timers; tail->next != NULL; tail = tail->next)
+        ;
+
+    tail->next = timer;
+    timer->prev = tail;
+}
+
+void
+timer_enable(pc_timer_t *timer)
+{
+    /* The CompactFlash test does not model elapsed time, so a fixed-point
+       delay armed by timer_set_delay_u64() fires immediately. */
+    timer_disable(timer);
+    if (timer->callback != NULL)
+        timer->callback(timer->priv);
+}
+
+void
+timer_stop(pc_timer_t *timer)
+{
+    timer_disable(timer);
+}
 
 void
 ide_test_run_timer(void)
 {
-    pc_timer_t *timer = pending_timer;
+    pc_timer_t *timer = pending_timers;
     if (!timer)
         abort();
-    pending_timer = NULL;
+
+    timer_disable(timer);
     timer->callback(timer->priv);
 }
 
 void
 timer_add(pc_timer_t *timer, void (*callback)(void *), void *priv, UNUSED(int start))
 {
-    timer->callback = callback;
-    timer->priv = priv;
+    timer->callback    = callback;
+    timer->priv        = priv;
+    timer->flags       = 0;
+    timer->in_callback = 0;
+    timer->period      = 0.0;
+    timer->prev        = NULL;
+    timer->next        = NULL;
 }
 
-void timer_on_auto(pc_timer_t *timer, UNUSED(double period)) { pending_timer = timer; }
-void timer_stop(pc_timer_t *timer) { if (pending_timer == timer) pending_timer = NULL; }
+void
+timer_on_auto(pc_timer_t *timer, double period)
+{
+    if (period > 0.0)
+        timer_queue_add(timer);
+    else
+        timer_stop(timer);
+}
 
+int hdd_image_flush(int id) { return id == 0; }
 int hdd_image_load(int id) { return id == 0; }
-void hdd_image_close(uint8_t id) { if (id != 0) abort(); }
-uint32_t hdd_image_get_last_sector(uint8_t id) { if (id != 0) abort(); return 15; }
+int hdd_image_load_ex(int id, UNUSED(uint32_t flags)) { return hdd_image_load(id); }
+void hdd_image_close(int id) { if (id != 0) abort(); }
+uint32_t hdd_image_get_last_sector(int id) { if (id != 0) abort(); return 15; }
 
 int
-hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+hdd_image_read(int id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
     if (id != 0 || sector != 0 || count != 1)
         abort();
@@ -81,7 +158,7 @@ hdd_image_read(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
 }
 
 int
-hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
+hdd_image_write(int id, uint32_t sector, uint32_t count, uint8_t *buffer)
 {
     if (id != 0 || sector != 0 || count != 1)
         abort();
@@ -89,7 +166,7 @@ hdd_image_write(uint8_t id, uint32_t sector, uint32_t count, uint8_t *buffer)
     return 0;
 }
 
-int hdd_image_zero(UNUSED(uint8_t id), UNUSED(uint32_t sector), UNUSED(uint32_t count)) { abort(); }
+int hdd_image_zero(UNUSED(int id), UNUSED(uint32_t sector), UNUSED(uint32_t count)) { abort(); }
 void hdd_preset_apply(UNUSED(int id)) { }
 double hdd_timing_read(UNUSED(hard_disk_t *disk), UNUSED(uint32_t addr), UNUSED(uint32_t len)) { return 0; }
 double hdd_timing_write(UNUSED(hard_disk_t *disk), UNUSED(uint32_t addr), UNUSED(uint32_t len)) { return 0; }

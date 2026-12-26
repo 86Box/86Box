@@ -1,6 +1,8 @@
 #ifndef SOUND_SND_SB_DSP_H
 #define SOUND_SND_SB_DSP_H
 
+#include <86box/midi.h>
+
 #include <86box/fifo.h>
 
 /*Sound Blaster Clones, for quirks*/
@@ -166,6 +168,7 @@ typedef struct sb_dsp_t {
 
     int asp_data_len;
 
+    midi_tx_t  midi_tx;
     pc_timer_t wb_timer;
     int        wb_full;
 
@@ -175,7 +178,6 @@ typedef struct sb_dsp_t {
     int busy_count;
 
     int     record_pos_read;
-    int     record_pos_write;
     int     record_pos_write_mic;
     int     record_phase_mic;
     int     record_denom_mic;

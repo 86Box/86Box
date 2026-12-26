@@ -1297,8 +1297,13 @@ static bool fetch_be32(const rdv_memory *m, uint32_t pc, uint32_t *out) {
                ((uint32_t)p[2] << 8u)  | p[3];
         return true;
     }
-    if (pc >= VRD_ROM_BASE && m->rom && m->rom_bytes >= VRD_ROM_BYTES) {
-        const uint8_t *p = m->rom + (pc - VRD_ROM_BASE);
+    const uint8_t *rom_data = NULL;
+    if (pc >= VRD_ROM_BASE && m->rom && m->rom_bytes >= VRD_ROM_BYTES)
+        rom_data = m->rom + (pc - VRD_ROM_BASE);
+    else if (m->creative_flash && rdv_creative_flash_contains(pc, 4u))
+        rom_data = m->creative_flash + (pc - RDV_CREATIVE_FLASH_BASE);
+    if (rom_data) {
+        const uint8_t *p = rom_data;
         *out = ((uint32_t)p[0] << 24u) | ((uint32_t)p[1] << 16u) |
                ((uint32_t)p[2] << 8u)  | p[3];
         return true;
@@ -1447,6 +1452,7 @@ static void sync_risc_to_cpu(const rdv_risc *r, vrd_cpu *c) {
     c->rom = (r->memory && r->memory->rom && r->memory->rom_bytes >= VRD_ROM_BYTES)
                  ? r->memory->rom
                  : NULL;
+    c->creative_flash = r->memory ? r->memory->creative_flash : NULL;
 
     c->in_head  = 0u;
     c->in_size  = r->input.size;
@@ -1676,7 +1682,8 @@ bool vrd_board_jit_run(rdv_board_bus *b, unsigned budget, unsigned *ran_out,
 
     const rdv_memory *mem = r->memory;
     if (mem && (j->cpu.vram != mem->local || j->cpu.wrap_local != mem->wrap_local ||
-                j->cpu.rom != (mem->rom_bytes >= VRD_ROM_BYTES ? mem->rom : NULL))) {
+                j->cpu.rom != (mem->rom_bytes >= VRD_ROM_BYTES ? mem->rom : NULL) ||
+                j->cpu.creative_flash != mem->creative_flash)) {
         vrd_board_jit_flush(b);
     }
     if (r->custom_profile &&

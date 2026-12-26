@@ -1978,7 +1978,7 @@ case 0x17d5:
 case 0x17e5:
 case 0x17f5:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t sigma = evaluateAlu();
     const uint16_t a = sigma;
     r[IP] = a;
@@ -2631,7 +2631,6 @@ case 0x19b0:
 case 0x09b1:
 case 0x19b1:
 {
-    deferInterrupt();
     endRequested = true;
     break;
 }
@@ -2645,7 +2644,7 @@ case 0x19b1:
 case 0x09b3:
 case 0x19b3:
 {
-    const bool interrupt_pending = interruptPending();
+    const bool interrupt_pending = interruptPending(instruction_trap_);
     if (interrupt_pending) {
         jumpLocal(5);
     }
@@ -2704,7 +2703,7 @@ case 0x19b6:
 case 0x09b7:
 case 0x19b7:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t sigma = evaluateAlu();
     const uint16_t a = sigma;
     r[IP] = a;
@@ -3156,7 +3155,7 @@ case 0x0a56:
 case 0x1a46:
 case 0x1a56:
 {
-    const bool interrupt_pending = interruptPending();
+    const bool interrupt_pending = interruptPending(instruction_trap_);
     const uint16_t sigma = evaluateAlu();
     const uint16_t a = sigma;
     r[SI] = a;
@@ -3944,7 +3943,7 @@ case 0x1c25:
 case 0x0c26:
 case 0x1c26:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, true)) { return; }
     if (!operandAccessReady()) { return; }
     latchOprFromRead();
     const uint16_t a = readOpr();
@@ -4010,7 +4009,7 @@ case 0x1c32:
 case 0x0c33:
 case 0x1c33:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, true)) { return; }
     if (!operandAccessReady()) { return; }
     latchOprFromRead();
     const uint16_t a = readOpr();
@@ -5156,7 +5155,7 @@ case 0x1e17:
 case 0x1e27:
 case 0x1e37:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t sigma = evaluateAlu();
     const uint16_t a = sigma;
     r[IP] = a;
@@ -5484,7 +5483,7 @@ case 0x1e83:
 case 0x0e84:
 case 0x1e84:
 {
-    if (!prefetchFlushReady(false)) { return; }
+    if (!prefetchFlushReady(false, false)) { return; }
     const uint16_t sigma = evaluateAlu();
     const uint16_t a = sigma;
     r[IP] = a;
@@ -5575,7 +5574,7 @@ case 0x1e92:
 case 0x0e93:
 case 0x1e93:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t sigma = evaluateAlu();
     const uint16_t a = sigma;
     r[IP] = a;
@@ -5684,7 +5683,7 @@ case 0x1ea4:
 case 0x0ea5:
 case 0x1ea5:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t a = r[TB];
     r[IP] = a;
     flushPrefetch(false, false, true);
@@ -5748,7 +5747,7 @@ case 0x1eb2:
 case 0x0eb3:
 case 0x1eb3:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t sigma = evaluateAlu();
     const uint16_t a = sigma;
     r[IP] = a;
@@ -5922,7 +5921,7 @@ case 0x16d5:
 case 0x16c6:
 case 0x16d6:
 {
-    const bool interrupt_pending = interruptPending();
+    const bool interrupt_pending = interruptPending(instruction_trap_);
     const uint16_t sigma = evaluateAlu();
     const uint16_t a = sigma;
     r[DI] = a;
@@ -6055,7 +6054,7 @@ case 0x16f5:
 case 0x16e6:
 case 0x16f6:
 {
-    const bool interrupt_pending = interruptPending();
+    const bool interrupt_pending = interruptPending(instruction_trap_);
     if (repeatCondition(interrupt_pending)) {
         jumpLocal(3);
     }
@@ -6330,7 +6329,7 @@ case 0x1a79:
 case 0x1a6a:
 case 0x1a7a:
 {
-    const bool interrupt_pending = interruptPending();
+    const bool interrupt_pending = interruptPending(instruction_trap_);
     if (repeatCondition(interrupt_pending)) {
         jumpLocal(3);
     }
@@ -6431,7 +6430,7 @@ case 0x1ab3:
 case 0x1aa4:
 case 0x1ab4:
 {
-    const bool interrupt_pending = interruptPending();
+    const bool interrupt_pending = interruptPending(instruction_trap_);
     const uint16_t sigma = evaluateAlu();
     const uint16_t a = sigma;
     r[DI] = a;
@@ -6564,7 +6563,7 @@ case 0x1ad5:
 case 0x1ac6:
 case 0x1ad6:
 {
-    const bool interrupt_pending = interruptPending();
+    const bool interrupt_pending = interruptPending(instruction_trap_);
     if (repeatCondition(interrupt_pending)) {
         jumpLocal(3);
     }
@@ -6658,7 +6657,7 @@ case 0x1af7:
 case 0x1ae8:
 case 0x1af8:
 {
-    const bool interrupt_pending = interruptPending();
+    const bool interrupt_pending = interruptPending(instruction_trap_);
     if (repeatCondition(interrupt_pending)) {
         jumpLocal(3);
     }
@@ -8941,7 +8940,7 @@ case 0x3d51:
 case 0x3d61:
 case 0x3d71:
 {
-    if (!prefetchFlushReady(false)) { return; }
+    if (!prefetchFlushReady(false, false)) { return; }
     const uint16_t sigma = evaluateAlu();
     const uint16_t a = readOperand(op1);
     const uint16_t b = sigma;
@@ -9269,7 +9268,7 @@ case 0x3e50:
 case 0x3e60:
 case 0x3e70:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t a = readOperand(op1);
     r[IP] = a;
     flushPrefetch(false, false, true);
@@ -9460,7 +9459,7 @@ case 0x3ed3:
 case 0x3ee3:
 case 0x3ef3:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t a = r[TB];
     r[IP] = a;
     flushPrefetch(false, false, true);
@@ -13359,7 +13358,7 @@ case 0x6e87:
 case 0x6f07:
 case 0x6f87:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, true)) { return; }
     if (!operandAccessReady()) { return; }
     latchOprFromRead();
     const uint16_t a = readOpr();
@@ -13537,7 +13536,7 @@ case 0x6ea5:
 case 0x6f25:
 case 0x6fa5:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t a = r[TA];
     r[IP] = a;
     flushPrefetch(false, false, true);
@@ -13589,7 +13588,7 @@ case 0x6c31:
 // -------------------------------------------------------------------------
 case 0x6c33:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t a = r[TA];
     r[IP] = a;
     flushPrefetch(false, false, true);
@@ -13751,7 +13750,7 @@ case 0x6ec7:
 case 0x6f47:
 case 0x6fc7:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t a = r[TA];
     r[IP] = a;
     flushPrefetch(false, false, true);
@@ -13955,7 +13954,7 @@ case 0x6ef3:
 case 0x6f73:
 case 0x6ff3:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t a = (opcode & 0x38);
     r[IP] = a;
     flushPrefetch(false, false, true);
@@ -14015,7 +14014,7 @@ case 0x6c92:
 // -------------------------------------------------------------------------
 case 0x6c93:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, true)) { return; }
     if (!operandAccessReady()) { return; }
     latchOprFromRead();
     const uint16_t a = readOpr();
@@ -14104,7 +14103,7 @@ case 0x6cd3:
 // -------------------------------------------------------------------------
 case 0x6cd4:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t a = r[TA];
     r[IP] = a;
     flushPrefetch(false, false, true);
@@ -14418,7 +14417,7 @@ case 0x6e53:
 // -------------------------------------------------------------------------
 case 0x6e90:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t a = r[BX];
     r[IP] = a;
     flushPrefetch(false, false, true);
@@ -14724,7 +14723,7 @@ case 0x7003:
 // -------------------------------------------------------------------------
 case 0x7020:
 {
-    if (model() == Model::V20) {
+    if (!isV30()) {
         if (!requestSlotReady()) { return; }
         const uint16_t a = r[AX];
         r[TC] = a;
@@ -14749,7 +14748,7 @@ case 0x7020:
 // -------------------------------------------------------------------------
 case 0x7021:
 {
-    if (model() == Model::V20) {
+    if (!isV30()) {
         if (!operandAccessReady()) { return; }
         latchOprFromRead();
         const uint16_t a = readOpr();
@@ -14772,7 +14771,7 @@ case 0x7021:
 // -------------------------------------------------------------------------
 case 0x7022:
 {
-    if (model() == Model::V20) {
+    if (!isV30()) {
         const uint16_t a = swappedAccumulator();
         r[TB] = extendByte(a);
     } else {
@@ -14793,7 +14792,7 @@ case 0x7022:
 // -------------------------------------------------------------------------
 case 0x7023:
 {
-    if (model() == Model::V20) {
+    if (!isV30()) {
         const uint16_t a = r[TC];
         r[AX] = a;
         jumpFar(0x7100);
@@ -14858,7 +14857,7 @@ case 0x7032:
 // -------------------------------------------------------------------------
 case 0x7033:
 {
-    if (!prefetchFlushReady(false)) { return; }
+    if (!prefetchFlushReady(false, false)) { return; }
     const uint16_t a = 0;
     r[IP] = a;
     flushPrefetch(false, false, false);
@@ -14965,7 +14964,7 @@ case 0x7083:
 // -------------------------------------------------------------------------
 case 0x7084:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(false, true)) { return; }
     if (!operandAccessReady()) { return; }
     latchOprFromRead();
     const uint16_t a = readOpr();
@@ -15249,7 +15248,7 @@ case 0x718f:
 case 0x7110:
 case 0x7190:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t sigma = evaluateAlu();
     const uint16_t a = sigma;
     r[SP] = a;
@@ -15734,7 +15733,8 @@ case 0x7402:
 // -------------------------------------------------------------------------
 case 0x7403:
 {
-    const bool interrupt_pending = interruptPending();
+    // A completed conditional repeat saves the following IP for any interrupt.
+    const bool interrupt_pending = repeatFlagsMatch() && interruptPending(instruction_trap_);
     if (interrupt_pending) {
         jumpLocal(5);
     }
@@ -15789,7 +15789,7 @@ case 0x7406:
 // -------------------------------------------------------------------------
 case 0x7407:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t sigma = evaluateAlu();
     const uint16_t a = sigma;
     r[IP] = a;
@@ -16627,7 +16627,7 @@ case 0x7684:
 // -------------------------------------------------------------------------
 case 0x7685:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t a = r[TA];
     r[IP] = a;
     flushPrefetch(false, false, true);
@@ -17210,7 +17210,7 @@ case 0x7802:
 // -------------------------------------------------------------------------
 case 0x7803:
 {
-    if (!prefetchFlushReady(true)) { return; }
+    if (!prefetchFlushReady(true, false)) { return; }
     const uint16_t a = r[TC];
     r[IP] = a;
     flushPrefetch(false, false, true);

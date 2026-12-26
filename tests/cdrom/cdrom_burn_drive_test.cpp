@@ -3,6 +3,7 @@
  * ways over ATAPI, into the real command handler. Skipped without libaaruformat.
  */
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -63,14 +64,14 @@ protected:
             drv->type     = cdrom_get_from_internal_name("yamaha_crw8424");
         }
 
-        /* cdrom_hard_reset() works this out, which takes all the rest of the machine. */
-        drv->is_yamaha = !std::strcmp(cdrom_get_vendor(drv->type), "YAMAHA");
-
         scsi_cdrom_drive_reset(0);
 
         dev = static_cast<scsi_cdrom_t *>(drv->priv);
         ASSERT_NE(dev, nullptr);
-        ASSERT_TRUE(drv->is_yamaha);
+        ASSERT_TRUE(cdrom_is_writable(drv->type));
+
+        drv->real_speed = cdrom_get_speed(drv->type);
+        drv->cur_speed  = drv->real_speed;
 
         if (GetParam() == Bus::AtapiDma)
             dev->tf->features = 1;
@@ -364,6 +365,33 @@ TEST_P(DriveTest, ReportsWhatItCanWrite)
     EXPECT_EQ(one[9], 0x2e);
 }
 
+TEST_P(DriveTest, AtipLengthIgnoresAllocationLength)
+{
+    for (const int type : { CD_BLANK_CDR, CD_BLANK_CDRW }) {
+        insert(type);
+
+        /* Asking for nothing is not an error. */
+        EXPECT_TRUE(send({ 0x43, 2, 4, 0, 0, 0, 0, 0, 0 }));
+
+        for (const int len : { 4, 11, 28, 255 }) {
+            SCOPED_TRACE(std::to_string(type) + " " + std::to_string(len));
+
+            const auto b    = dataIn({ 0x43, 2, 4, 0, 0, 0, 0, 0, static_cast<uint8_t>(len) }, 28);
+            const int  sent = (GetParam() == Bus::Scsi) ? scsi_devices[0][0].buffer_length : dev->packet_len;
+
+            EXPECT_EQ(sent, std::min(len, 28));
+            EXPECT_EQ((b[0] << 8) | b[1], 26);
+            /* A standard speed CD-RW, or any CD-R. */
+            EXPECT_EQ(b[6] & 0x78, (type == CD_BLANK_CDRW) ? 0x40 : 0x18);
+        }
+
+        /* Leave the drive empty for the next disc. */
+        drv->ops->close(drv->local);
+        drv->local         = nullptr;
+        drv->image_path[0] = 0;
+    }
+}
+
 TEST_P(DriveTest, TestWriteTouchesNothing)
 {
     insert(CD_BLANK_CDR);
@@ -390,7 +418,7 @@ TEST_F(ReadOnlyDriveTest, OnlyRecordersGetTheNewCommands)
     uint8_t cdb[12] = { 0x23 };
 
     ASSERT_NE(dev, nullptr);
-    EXPECT_FALSE(cdrom[0].is_yamaha);
+    EXPECT_FALSE(cdrom_is_writable(cdrom[0].type));
 
     cdrom[0].cd_status = CD_STATUS_DATA_ONLY;
     dev->unit_attention = 0;
@@ -401,10 +429,13 @@ TEST_F(ReadOnlyDriveTest, OnlyRecordersGetTheNewCommands)
 }
 
 extern "C" {
+uint64_t      TIMER_USEC = 1ULL << 32;
+uint64_t      tsc        = 0;
 scsi_device_t scsi_devices[SCSI_BUS_MAX][SCSI_ID_MAX];
 ide_t        *ide_drives[IDE_NUM];
 
 ide_t *ide_get_drive(int) { return &test_ide; }
+int    ide_lpt_channel(int) { return 0; }
 void   ide_atapi_attach(ide_t *) {}
 double ide_atapi_get_period(uint8_t) { return 1.0; }
 void   ide_set_callback(ide_t *, double) {}

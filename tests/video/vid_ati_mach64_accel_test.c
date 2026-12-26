@@ -315,16 +315,18 @@ key_tests(void)
  * the color compare off. The Rage II+ Windows 95 driver writes it before
  * each solid fill and then only the color and the rectangle, so the
  * scissors it opens (SC_LEFT_RIGHT 1FFF0000h, "OPEN completely" in
- * RRG-G03300 5-54) must not clip the fill. An SC_RIGHT of 3FFFh, -1 in the GT-B's 14
- * bits, written afterwards still clips all of it. Returns the pixels the
- * 4x2 fill drew.
+ * RRG-G03300 5-54) must not clip the fill. An SC_RIGHT of 3FFFh, -1 in the
+ * IIC's 14 bits and the II+'s 13, written afterwards still clips all of it;
+ * so does 1FFFh on the II+, whose DP_SET_GUI_ENGINE opens them to 0FFFh
+ * instead. Returns the pixels the 4x2 fill drew.
  */
 static int
-gui_engine_fill(uint32_t sc_left_right)
+gui_engine_fill(uint32_t sc_left_right, int rage2c)
 {
     mach64_t *mach64 = card_create();
     int       drawn  = 0;
 
+    mach64->rage2c = rage2c;
     write_reg(mach64, 0x2fc, 0x0010a070); /* 32 bpp, 1024 pixels a line, a color fill */
     if (sc_left_right)
         write_reg(mach64, 0x2a8, sc_left_right);
@@ -359,10 +361,56 @@ gui_engine_tests(void)
     CHECK(mach64->clr_cmp_cntl == 0, "DP_SET_GUI_ENGINE left CLR_CMP_CNTL at %08x", mach64->clr_cmp_cntl);
     card_close(mach64);
 
-    drawn = gui_engine_fill(0);
-    CHECK(drawn == 8, "a fill after DP_SET_GUI_ENGINE drew %d of 8 pixels", drawn);
-    drawn = gui_engine_fill(0x3fff0000);
-    CHECK(drawn == 0, "a fill with SC_RIGHT 3FFFh drew %d pixels", drawn);
+    for (int rage2c = 0; rage2c <= 1; rage2c++) {
+        drawn = gui_engine_fill(0, rage2c);
+        CHECK(drawn == 8, "a fill after DP_SET_GUI_ENGINE drew %d of 8 pixels (IIC %d)", drawn, rage2c);
+        drawn = gui_engine_fill(0x3fff0000, rage2c);
+        CHECK(drawn == 0, "a fill with SC_RIGHT 3FFFh drew %d pixels (IIC %d)", drawn, rage2c);
+    }
+    /* Both II+DVD and PCI IIC have 13-bit horizontal scissors: SC_RIGHT 1FFFh
+       is -1 and clips everything. */
+    drawn = gui_engine_fill(0x1fff0000, 0);
+    CHECK(drawn == 0, "a II+ fill with SC_RIGHT 1FFFh drew %d pixels", drawn);
+    drawn = gui_engine_fill(0x1fff0000, 1);
+    CHECK(drawn == 0, "an IIC fill with SC_RIGHT 1FFFh drew %d pixels", drawn);
+    /* Rage II 2D colour compare: FCN 3/6/7 act as 1/4/5, sources 2/3 never inhibit. */
+    {
+        mach64_t *m = card_create();
+
+        m->dp_pix_width = 0x30030303; /* 16 bpp */
+        m->clr_cmp_clr  = 0xffff0005;
+        m->clr_cmp_mask = 0xffffffff;
+        m->clr_cmp_cntl = 3; /* always */
+        CHECK(mach64_blit_calc_cmp_clr(m, 0x0001, 0x0002) == 1, "Rage II 2D FCN 3 must always inhibit");
+        m->clr_cmp_cntl = 6; /* != (high 16 bits ignored at 16 bpp) */
+        CHECK(mach64_blit_calc_cmp_clr(m, 0, 0x0005) == 0, "Rage II 2D FCN 6 equal low 16 bits must pass");
+        CHECK(mach64_blit_calc_cmp_clr(m, 0, 0x0006) == 1, "Rage II 2D FCN 6 unequal must inhibit");
+        m->clr_cmp_cntl = 7; /* == */
+        CHECK(mach64_blit_calc_cmp_clr(m, 0, 0x0005) == 1, "Rage II 2D FCN 7 equal must inhibit");
+        m->clr_cmp_cntl = 0x02000001; /* source 2 ignored in 2D */
+        CHECK(mach64_blit_calc_cmp_clr(m, 0, 0) == 0, "Rage II 2D source 2 must never inhibit");
+        card_close(m);
+    }
+}
+
+/* On a real II+DVD DST_WIDTH and DST_HEIGHT read what was last written to
+   DST_BRES_LNTH: its bits 14:0 and 30:16. Elsewhere only DST_WIDTH. */
+static void
+bres_lnth_alias_tests(void)
+{
+    for (int rage2c = 0; rage2c <= 1; rage2c++) {
+        mach64_t *mach64 = card_create();
+        uint32_t  expected;
+
+        mach64->rage2c           = rage2c;
+        mach64->dst_height_width = 0x00110022;
+        write_reg(mach64, 0x120, 0x80230005); /* LINE_DIS: nothing drawn */
+        fifo_run(mach64);
+        expected = 0x00050023;
+        CHECK(mach64->dst_height_width == expected, "DST_BRES_LNTH left DST_HEIGHT_WIDTH at %08x, not %08x (IIC %d)",
+              mach64->dst_height_width, expected, rage2c);
+        card_close(mach64);
+    }
 }
 
 /* A 24x16 color fill at the origin, set up as ATI's 5.24 driver does it. */
@@ -718,6 +766,10 @@ xl_planar_overlay_test(void)
     mach64_t *m = card_create();
     uint32_t out[4];
     m->idct = mach64_idct_init();
+    if (!m->idct) {
+        fprintf(stderr, "Out of memory\n");
+        exit(1);
+    }
     m->scaler_format = 0xa;
     m->overlay_base = 0x100;
     m->svga.overlay.pitch = 8;
@@ -730,7 +782,8 @@ xl_planar_overlay_test(void)
         m->svga.vram[0x1001 + (y>>1)*4] = 90+(y>>1)*8;
         m->svga.vram[0x2000 + (y>>1)*4] = 140+(y>>1)*8;
         m->svga.vram[0x2001 + (y>>1)*4] = 150+(y>>1)*8;
-        mach64_overlay_decode(m, out, &m->svga.vram[0x100+y*8], NULL, 4);
+        uint8_t *src = &m->svga.vram[0x100 + y * 8];
+        mach64_overlay_decode(m, out, src, mach64_overlay_uv_line(m, src, y, 0, NULL), 4);
         for (unsigned x = 0; x < 4; x++) {
             uint32_t expected = (20+y*4+x) | ((80+(x>>1)*10+(y>>1)*8)<<8) | ((140+(x>>1)*10+(y>>1)*8)<<16);
             CHECK(out[x] == expected, "planar overlay %u,%u: %06x != %06x", x,y,out[x],expected);
@@ -748,6 +801,7 @@ main(void)
     extended_raw_format_tests();
     xl_planar_overlay_test();
     gui_engine_tests();
+    bres_lnth_alias_tests();
     composite_tests();
     overlay_tests();
     engine_reset_tests();

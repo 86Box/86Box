@@ -44,7 +44,7 @@
       <layout class="QVBoxLayout" name="verticalLayoutMO">
 
        <item>
-        <widget class="QTreeView" name="treeViewMO">
+        <widget class="DriveTreeView" name="treeViewMO">
          <property name="editTriggers">
           <set>QAbstractItemView::NoEditTriggers</set>
          </property>
@@ -151,7 +151,7 @@
       <layout class="QVBoxLayout" name="verticalLayoutRDisk">
 
        <item>
-        <widget class="QTreeView" name="treeViewRDisk">
+        <widget class="DriveTreeView" name="treeViewRDisk">
          <property name="editTriggers">
           <set>QAbstractItemView::NoEditTriggers</set>
          </property>
@@ -258,7 +258,7 @@
       <layout class="QVBoxLayout" name="verticalLayoutTape">
 
        <item>
-        <widget class="QTreeView" name="treeViewTape">
+        <widget class="DriveTreeView" name="treeViewTape">
          <property name="editTriggers">
           <set>QAbstractItemView::NoEditTriggers</set>
          </property>
@@ -357,7 +357,7 @@
      <widget class="QWidget" name="tabMD">
       <attribute name="icon">
        <iconset resource="../qt_resources.qrc">
-        <normaloff>:/settings/qt/icons/mo.ico</normaloff>:/settings/qt/icons/mo.ico</iconset>
+        <normaloff>:/settings/qt/icons/md.ico</normaloff>:/settings/qt/icons/md.ico</iconset>
       </attribute>
       <attribute name="title">
        <string>MD DATA drives</string>
@@ -365,7 +365,7 @@
       <layout class="QVBoxLayout" name="verticalLayoutMD">
 
        <item>
-        <widget class="QTreeView" name="treeViewMD">
+        <widget class="DriveTreeView" name="treeViewMD">
          <property name="editTriggers">
           <set>QAbstractItemView::NoEditTriggers</set>
          </property>
@@ -485,6 +485,11 @@
   <tabstop>comboBoxMDType</tabstop>
  </tabstops>
  <customwidgets>
+  <customwidget>
+   <class>DriveTreeView</class>
+   <extends>QTreeView</extends>
+   <header>qt_drivetreeview.hpp</header>
+  </customwidget>
   <customwidget>
    <class>ElidingComboBox</class>
    <extends>QComboBox</extends>

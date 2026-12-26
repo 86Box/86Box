@@ -1605,6 +1605,46 @@ machine_at_m919_init(const machine_t *model)
     return ret;
 }
 
+/* PC Chips M915i: same UMC UM8881F/UM8886BF platform as the M919.
+   Board differences vs M919 (manual/RetroWeb): 4x PCI slots (M919: 3),
+   2x VLB (M919: 1; bus_flags MACHINE_PCIV already includes VLB, slot count
+   is not modelled beyond that), and NO onboard Super I/O / FDC / COM / LPT -
+   onboard is IDE only (UM8886BF). The UM8663BF added below therefore stands
+   in for the add-in ISA I/O card such a board needs for FDC/COM/LPT/game
+   (86Box has no ISA multi-I/O card; without it floppies/COM/LPT could not
+   work at all). PCI slot IRQ rotations below follow the BIOS $IRT records
+   verbatim: dev12 (1,2,3,4), dev13 (2,3,4,1), dev14 (3,4,1,2), dev15 (4,1,2,3)
+   ($IRT header is 04 03: four records follow, but AMI's INT1A B10E handler
+   mistakenly uses the second byte, 3, as the count). */
+int
+machine_at_m915i_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/m915i/9150914s.rom",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x10, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x12, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0F, PCI_CARD_NORMAL,      4, 1, 2, 3);
+
+    device_add(&umc_hb4_device);
+    device_add(&umc_8886af_device); /* AF is correct - the BIOS does IDE writes to ports 108h and 109h. */
+    device_add_params(&um866x_device, (void *) UM8663BF); /* add-in I/O card stand-in, see comment above */
+    device_add(&sst_flash_29ee010_device);
+
+    return ret;
+}
+
 int
 machine_at_spc7700plw_init(const machine_t *model)
 {

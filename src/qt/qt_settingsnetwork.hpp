@@ -37,6 +37,7 @@ private slots:
     void on_pushButtonSlirpFwd2_clicked();
     void on_pushButtonSlirpFwd3_clicked();
     void on_pushButtonSlirpFwd4_clicked();
+    void on_slirpSubnetChanged(const QString &text);
     void on_comboIndexChanged(int index);
 
     void enableElements(Ui::SettingsNetwork *ui);

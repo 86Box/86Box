@@ -350,6 +350,14 @@ rdv_result rdv_board_bus_init_profile(rdv_board_bus *b, rdv_chip chip, uint8_t *
     return board_bus_init(b, chip, vram, bytes, risc_rom, rom_bytes, &profile->fabric, profile);
 }
 
+rdv_result rdv_board_bind_creative_flash(rdv_board_bus *b, const uint8_t *flash, size_t flash_bytes) {
+    if (!b || !b->initialized || b->device.chip != RDV_CHIP_V1000 || b->clock ||
+        !flash || flash_bytes != RDV_CREATIVE_FLASH_BYTES || b->device.mem.creative_flash)
+        return RDV_ERR_CONFIG;
+    b->device.mem.creative_flash = flash;
+    return RDV_OK;
+}
+
 rdv_result rdv_board_bus_set_clocks(rdv_board_bus *b, const rdv_clock_profile *clocks,
                                     unsigned memory_bus_bytes, unsigned pci_hz) {
     if (!b || !b->initialized || !clocks || !memory_bus_bytes || !pci_hz ||

@@ -47,10 +47,16 @@ static unsigned checks, failures;
         }                                                           \
     } while (0)
 
+uintptr_t
+machine_has_flags_64(int m, uintptr_t flags)
+{
+    return machines[m].flags & flags;
+}
+
 int
 machine_has_flags(int m, uintptr_t flags)
 {
-    return !!(machines[m].flags & flags);
+    return !!machine_has_flags_64(m, flags);
 }
 
 int
@@ -110,6 +116,8 @@ cdrom_interface_get_from_internal_name(const char *name)
     return 0;
 }
 
+void(pclog)(const char *fmt, ...) { (void) fmt; }
+
 void
 fatal(const char *fmt, ...)
 {
@@ -133,6 +141,11 @@ c16stombs(char dst[], const uint16_t src[], int len)
 }
 #else
 #    include <strings.h>
+int
+stricmp(const char *a, const char *b)
+{
+    return strcasecmp(a, b);
+}
 int
 strnicmp(const char *a, const char *b, size_t len)
 {

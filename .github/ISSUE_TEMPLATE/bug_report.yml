@@ -55,13 +55,6 @@ body:
         - Linux - ARM (64-bit) 
     validations:
       required: true
-  - type: checkboxes
-    attributes:
-      label: Build type
-      description: What type of build are you using?
-      options:
-        - label: New recompiler
-        - label: Debug build
   - type: textarea
     attributes:
       label: Additional context

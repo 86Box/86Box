@@ -137,6 +137,12 @@ SettingsStorageControllers::hdcCard(int i) const
 }
 
 int
+SettingsStorageControllers::fdcCard() const
+{
+    return (ui->comboBoxFD->currentIndex() >= 0) ? ui->comboBoxFD->currentData().toInt() : fdc_current[0];
+}
+
+int
 SettingsStorageControllers::scsiCard(int i) const
 {
     const QComboBox *cbox = findChild<QComboBox *>(QString("comboBoxSCSI%1").arg(i + 1));
@@ -228,7 +234,7 @@ SettingsStorageControllers::onCurrentMachineChanged(int machineId)
     Models::Batch cdInterfaceRows(model);
     for (const auto &cdInterface : Models::Devices(cdrom_interface_get_device, cdrom_interface_get_internal_name,
                                                    cdrom_interface_available, 1)) {
-        if (cdInterface.available && device_is_valid(cdInterface.dev, machineId)) {
+        if (cdInterface.available && !cdrom_interface_hidden(cdInterface.id) && device_is_valid(cdInterface.dev, machineId)) {
             int row = cdInterfaceRows.add(cdInterface.name, cdInterface.id);
             scCDInterface->addDevice(nullptr, cdInterface.name);
             if (cdInterface.id == cdromInterfaceCurrent) {
@@ -259,7 +265,7 @@ SettingsStorageControllers::onCurrentMachineChanged(int machineId)
         if (hdc.available && device_is_valid(hdc.dev, machineId)) {
             for (uint8_t i = 0; i < HDC_MAX; ++i) {
                 /* Skip "internal" if machine doesn't have it. */
-                if ((hdc.id == 1) && ((i > 0) || (machine_has_flags(machineId, MACHINE_HDC) == 0)))
+                if ((hdc.id == 1) && ((i > 0) || (machine_has_flags_64(machineId, MACHINE_HDC) == 0)))
                     continue;
 
                 int row = hd_rows[i].add(hdc.name, hdc.id);
@@ -292,18 +298,16 @@ SettingsStorageControllers::onCurrentMachineChanged(int machineId)
     }
 
     std::vector<Models::Batch> scsi_rows(models, models + SCSI_CARD_MAX);
-    const bool                 m_has_scsi = machine_has_flags(machineId, MACHINE_SCSI) && machine_get_scsi_device(machineId);
+    const device_t            *internal   = machine_get_scsi_device(machineId);
+    const bool                 m_has_scsi = machine_has_flags(machineId, MACHINE_SCSI) && internal && device_available(internal);
     for (const auto &card : Models::Devices(scsi_card_getdevice, scsi_card_get_internal_name, scsi_card_available, 1)) {
         if (card.available && device_is_valid(card.dev, machineId)) {
             if ((card.id == SCSI_CARD_INTERNAL) && !m_has_scsi)
                 continue;
 
             QString entry_name = card.name;
-            if ((card.id == SCSI_CARD_INTERNAL) && m_has_scsi) {
-                const device_t *internal = machine_get_scsi_device(machineId);
-
+            if (card.id == SCSI_CARD_INTERNAL)
                 entry_name += QString(" (%1)").arg(DeviceConfig::DeviceName(internal, internal->internal_name, 0));
-            }
 
             for (uint8_t i = 0; i < SCSI_CARD_MAX; ++i) {
                 if ((card.id == SCSI_CARD_INTERNAL) && (i > 0))

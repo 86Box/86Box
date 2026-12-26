@@ -307,7 +307,7 @@ public:
 	static constexpr uint8_t STATUS_PLAYING = 0x04;
 
 	// constructor
-	adpcm_b_channel(adpcm_b_engine &owner, uint32_t addrshift);
+	adpcm_b_channel(adpcm_b_engine &owner, uint32_t addrshift, bool ym2608_mode = false);
 
 	// reset the channel state
 	void reset();
@@ -321,6 +321,9 @@ public:
 	// master clocking function
 	void clock();
 
+	// encode one SAR A/D conversion sample during YM2608 ADPCM-B record
+	void record_conversion(uint8_t ad_sample);
+
 	// return the computed output value, with panning applied
 	template<int NumOutputs>
 	void output(ymfm_output<NumOutputs> &output, uint32_t rshift) const;
@@ -328,11 +331,24 @@ public:
 	// return the status register
 	uint8_t status() const { return m_status; }
 
+	// consume any pending EOS event pulse
+	bool take_eos_pulse() { bool pulse = m_eos_pulse; m_eos_pulse = false; return pulse; }
+
+	// return live BRDY-ready condition (ad_brdy_set)
+	bool brdy_ready() const;
+
+	// return true if clock() can advance playback state
+	bool needs_playback_clock() const;
+
+	// compute FM frames until the next playback event (BRDY in CPU mode, EOS in RAM mode);
+	// returns 0 if no finite upcoming event
+	uint32_t next_event_frames() const;
+
 	// handle special register reads
 	uint8_t read(uint32_t regnum);
 
 	// handle special register writes
-	void write(uint32_t regnum, uint8_t value);
+	void write(uint32_t regnum, uint8_t value, uint8_t prev_value = 0);
 
 private:
 	// helper - return the current address shift
@@ -349,6 +365,7 @@ private:
 
 	// internal state
 	uint32_t const m_address_shift; // address bits shift-left
+	bool const m_ym2608_mode;       // enable YM2608 silicon-specific ADPCM-B behavior
 	uint32_t m_status;              // currently playing?
 	uint32_t m_curnibble;           // index of the current nibble
 	uint32_t m_curbyte;             // current byte of data
@@ -358,6 +375,13 @@ private:
 	int32_t m_accumulator;          // accumulator
 	int32_t m_prev_accum;           // previous accumulator (for linear interp)
 	int32_t m_adpcm_step;           // next forecast
+	uint8_t m_cpubuf;               // CPU data buffer (l3) for $108
+	bool m_cpubuf_full;             // w15: l3 holds unread/unconsumed CPU byte
+	bool m_cpu_started;             // CPU-driven playback started on first $108 write
+	bool m_rec_playing;             // RAM record active (false after EOS without repeat)
+	bool m_eos_pulse;               // pending EOS event pulse for YM2608 status latch
+	int32_t m_rec_accum;            // ADPCM-B encoder predictor accumulator
+	int32_t m_rec_step;             // ADPCM-B encoder predictor step
 	adpcm_b_registers &m_regs;      // reference to registers
 	adpcm_b_engine &m_owner;        // reference to our owner
 };
@@ -369,7 +393,7 @@ class adpcm_b_engine
 {
 public:
 	// constructor
-	adpcm_b_engine(ymfm_interface &intf, uint32_t addrshift = 0);
+	adpcm_b_engine(ymfm_interface &intf, uint32_t addrshift = 0, bool ym2608_mode = false);
 
 	// reset our status
 	void reset();
@@ -379,6 +403,9 @@ public:
 
 	// master clocking function
 	void clock();
+
+	// encode one SAR A/D conversion sample during YM2608 ADPCM-B record
+	void record_conversion(uint8_t ad_sample) { m_channel->record_conversion(ad_sample); }
 
 	// compute sum of channel outputs
 	template<int NumOutputs>
@@ -393,11 +420,24 @@ public:
 	// status
 	uint8_t status() const { return m_channel->status(); }
 
+	// consume any pending EOS event pulse
+	bool take_eos_pulse() { return m_channel->take_eos_pulse(); }
+
+	// live BRDY-ready condition
+	bool brdy_ready() const { return m_channel->brdy_ready(); }
+
+	// true if clock() can advance playback state
+	bool needs_playback_clock() const { return m_channel->needs_playback_clock(); }
+
+	// FM frames until next playback event (0 if none)
+	uint32_t next_event_frames() const { return m_channel->next_event_frames(); }
+
 	// return a reference to our interface
 	ymfm_interface &intf() { return m_intf; }
 
 	// return a reference to our registers
 	adpcm_b_registers &regs() { return m_regs; }
+	adpcm_b_registers const &regs() const { return m_regs; }
 
 private:
 	// internal state

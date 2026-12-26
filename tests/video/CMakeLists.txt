@@ -1,5 +1,47 @@
 if(BUILD_TESTING)
     add_subdirectory(pc98)
+
+    add_executable(vid_upd7220_tests
+        vid_upd7220_test.c
+        ../../src/video/vid_upd7220.c
+    )
+    target_include_directories(vid_upd7220_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/include)
+    add_test(NAME Upd7220 COMMAND vid_upd7220_tests)
+
+    add_executable(mindset_overscan_tests mindset_overscan_test.c)
+    add_test(NAME Mindset.Overscan COMMAND mindset_overscan_tests)
+
+    add_executable(mindset_tv_mode_tests mindset_tv_mode_test.c)
+    add_test(NAME Mindset.TV COMMAND mindset_tv_mode_tests)
+
+    # The COL adapter is included as C.
+    add_executable(vid_ec1834_col_tests
+        vid_ec1834_col_test.c
+        ../../src/video/vid_upd7220.c
+    )
+    target_include_directories(vid_ec1834_col_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(vid_ec1834_col_tests PRIVATE m)
+    endif()
+    add_test(NAME EC1834.COL COMMAND vid_ec1834_col_tests)
+
+    if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+        add_executable(ega_secondary_tests vid_ega_secondary_test.c)
+        target_include_directories(ega_secondary_tests PRIVATE
+            ${PROJECT_SOURCE_DIR}/src/include
+            ${PROJECT_SOURCE_DIR}/src/cpu
+            ${PROJECT_BINARY_DIR}/src/include
+        )
+        # Eliminate unrelated devices from the included EGA implementation.
+        target_compile_options(ega_secondary_tests PRIVATE -O2 -flto -fwhole-program)
+        target_link_options(ega_secondary_tests PRIVATE -flto -fwhole-program)
+        add_test(NAME EGA.Secondary COMMAND ega_secondary_tests)
+    endif()
+
     add_executable(s3_display_tests
         vid_s3_display_test.c
         vid_s3_test_stubs.c
@@ -45,6 +87,27 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME S3.Accel COMMAND s3_accel_tests)
 
+    add_executable(s3_virge_tests
+        vid_s3_virge_test.c
+        vid_s3_test_stubs.c
+    )
+    target_include_directories(s3_virge_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_compile_options(s3_virge_tests PRIVATE
+        $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffunction-sections;-fdata-sections>
+    )
+    target_link_options(s3_virge_tests PRIVATE
+        $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
+        $<$<AND:$<NOT:$<PLATFORM_ID:Darwin>>,$<C_COMPILER_ID:GNU,Clang>>:-Wl,--gc-sections>
+    )
+    if(NOT MSVC)
+        target_link_libraries(s3_virge_tests PRIVATE m)
+    endif()
+    add_test(NAME S3.Virge COMMAND s3_virge_tests)
+
     add_executable(wd90c31_tests
         wd90c31_test.cpp
         ../../src/video/vid_wd90c31.c
@@ -80,6 +143,7 @@ if(BUILD_TESTING)
     add_test(NAME Mach64.Composite COMMAND mach64_3d_tests --composite)
     add_test(NAME Mach64.Bilinear COMMAND mach64_3d_tests --bilinear)
     add_test(NAME Mach64.Modulate COMMAND mach64_3d_tests --modulate)
+    add_test(NAME Mach64.Rage2 COMMAND mach64_3d_tests --rage2)
 
     add_executable(mach64_busmaster_tests vid_ati_mach64_busmaster_test.c)
     target_include_directories(mach64_busmaster_tests PRIVATE
@@ -176,6 +240,46 @@ if(BUILD_TESTING)
     # Row 9 hangs if the line callback never returns.
     set_tests_properties(GB1024 GB1024.PlainVGA PROPERTIES TIMEOUT 60)
 
+    # The shared SVGA core against reference copies of itself.
+    add_executable(svga_core_tests
+        vid_svga_core_test.c
+        vid_svga_core_stubs.c
+        svga_ref/vid_svga_render_ref.c
+        svga_ref/vid_svga_mem_ref.c
+        ../../src/video/vid_svga.c
+        ../../src/video/vid_svga_render.c
+    )
+    target_include_directories(svga_core_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(svga_core_tests PRIVATE m)
+    endif()
+    add_test(NAME Svga.Core.Render COMMAND svga_core_tests --render)
+    add_test(NAME Svga.Core.Memory COMMAND svga_core_tests --memory)
+    add_test(NAME Svga.Core.IBM COMMAND svga_core_tests --ibm-vga)
+    set_tests_properties(Svga.Core.Render Svga.Core.Memory PROPERTIES TIMEOUT 120)
+
+    # The renderers of the IBM RGB528, in the same way. Includes its source.
+    add_executable(rgb528_tests
+        vid_ramdac_ibm_rgb528_test.c
+        vid_svga_core_stubs.c
+        ../../src/video/vid_svga.c
+        ../../src/video/vid_svga_render.c
+    )
+    target_include_directories(rgb528_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(rgb528_tests PRIVATE m)
+    endif()
+    add_test(NAME Svga.Rgb528 COMMAND rgb528_tests)
+    set_tests_properties(Svga.Rgb528 PROPERTIES TIMEOUT 120)
+
     add_subdirectory(rage128)
 
     add_executable(vid_video_input_tests
@@ -218,8 +322,8 @@ if(BUILD_TESTING)
             Qt${_vid_qt_major}::Gui
             Qt${_vid_qt_major}::Widgets
         )
-        if(STATIC_BUILD)
-            target_compile_definitions(qt_video_input_image_tests PRIVATE QT_STATIC)
+        get_target_property(_vid_qt_type Qt${_vid_qt_major}::Gui TYPE)
+        if(_vid_qt_type STREQUAL "STATIC_LIBRARY")
             if(TARGET Qt${_vid_qt_major}::QGifPlugin)
                 target_link_libraries(qt_video_input_image_tests PRIVATE Qt${_vid_qt_major}::QGifPlugin)
                 target_compile_definitions(qt_video_input_image_tests PRIVATE HAVE_QT_GIF_PLUGIN)
@@ -234,6 +338,7 @@ if(BUILD_TESTING)
 
     add_executable(vid_capture_cards_tests
         vid_capture_cards_test.c
+        ../../src/video/vid_saa7110.c
         ../../src/video/vid_s3_scenic_mx2.c
         ../../src/video/vid_video_input.c
         ../../src/video/vid_video_input_native.c
@@ -291,6 +396,42 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME VideoInput.Bt848Audio COMMAND vid_bt848_tests)
 
+    add_executable(vid_philips_tuner_tests
+        vid_philips_tuner_test.c
+        ../../src/video/vid_philips_tuner.c
+        ../../src/video/vid_tv_station.c
+        ../../src/sound/fm_radio.c
+        ../../src/video/vid_video_input.c
+        ../../src/video/vid_video_input_native.c
+        ../../src/device/i2c.c
+    )
+    set_target_properties(vid_philips_tuner_tests PROPERTIES WIN32_EXECUTABLE OFF)
+    target_include_directories(vid_philips_tuner_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(vid_philips_tuner_tests PRIVATE m)
+    endif()
+    add_test(NAME VideoInput.PhilipsTuner COMMAND vid_philips_tuner_tests)
+
+    add_executable(vid_tda9850_tests
+        vid_tda9850_test.c
+        ../../src/video/vid_tda9850.c
+        ../../src/video/vid_video_input.c
+        ../../src/video/vid_video_input_native.c
+        ../../src/device/i2c.c
+    )
+    set_target_properties(vid_tda9850_tests PROPERTIES WIN32_EXECUTABLE OFF)
+    target_include_directories(vid_tda9850_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(vid_tda9850_tests PRIVATE m)
+    endif()
+    add_test(NAME VideoInput.TDA9850 COMMAND vid_tda9850_tests)
+
     add_executable(vid_msp3405d_tests
         vid_msp3405d_test.c
         ../../src/video/vid_msp3405d.c
@@ -300,5 +441,50 @@ if(BUILD_TESTING)
         ${PROJECT_SOURCE_DIR}/src/include
         ${PROJECT_BINARY_DIR}/src/include
     )
+    if(NOT MSVC)
+        target_link_libraries(vid_msp3405d_tests PRIVATE m)
+    endif()
     add_test(NAME VideoInput.MSP3405D COMMAND vid_msp3405d_tests)
+
+    # Bt829A decoder: register model through the 86Box I2C bus, status,
+    # output field size and data, decimation.
+    add_executable(vid_bt829_tests
+        vid_bt829_test.c
+        ../../src/video/vid_bt829.c
+        ../../src/device/i2c.c
+    )
+    set_target_properties(vid_bt829_tests PROPERTIES WIN32_EXECUTABLE OFF)
+    target_include_directories(vid_bt829_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(vid_bt829_tests PRIVATE m)
+    endif()
+    add_test(NAME VideoInput.Bt829 COMMAND vid_bt829_tests)
+endif()
+
+# It needs no benchmark library, so a test build can make it too, on request.
+add_executable(svga_render_benchmark EXCLUDE_FROM_ALL
+    vid_svga_render_benchmark.c
+    vid_svga_core_stubs.c
+    svga_ref/vid_svga_render_ref.c
+    svga_ref/vid_svga_mem_ref.c
+    ../../src/video/vid_svga.c
+    ../../src/video/vid_svga_render.c
+)
+target_include_directories(svga_render_benchmark PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/include
+    ${PROJECT_SOURCE_DIR}/src/cpu
+    ${PROJECT_BINARY_DIR}/src/include
+)
+# Equal code must take equal time, wherever the linker puts it.
+target_compile_options(svga_render_benchmark PRIVATE
+    $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-falign-functions=64;-falign-loops=64>
+)
+if(NOT MSVC)
+    target_link_libraries(svga_render_benchmark PRIVATE m)
+endif()
+if(BUILD_BENCHMARKS)
+    set_target_properties(svga_render_benchmark PROPERTIES EXCLUDE_FROM_ALL OFF)
 endif()

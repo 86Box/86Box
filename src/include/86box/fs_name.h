@@ -23,8 +23,10 @@
 extern "C" {
 #endif
 
-/* Decodes one UTF-8 character and advances; invalid sequences decode as U+FFFD. */
-extern uint32_t fs_utf8_next(const char **s);
+/* Decodes UTF-8 into code points, as many as fit, with U+FFFD for each invalid sequence: its first byte
+   and the continuation bytes after it, up to as many as that byte announces. Terminates the result if
+   there is room, and returns the number of code points written, not counting the terminator. */
+extern size_t fs_utf8_decode(uint32_t *dest, size_t size, const char *src);
 /* Returns -1 if the string isn't well-formed UTF-8, 0 if it's ASCII, 1 if it has other characters. */
 extern int fs_utf8_check(const char *s);
 /* The largest length up to len that doesn't split a UTF-8 sequence; s must have at least len bytes. */
@@ -32,9 +34,12 @@ extern size_t fs_utf8_fit(const char *s, size_t len);
 /* The string in composed form (NFC), which the caller frees, or NULL if it is already. Only macOS
    gives names in decomposed form: as HFS+ stores them, and through libarchive. */
 extern char *fs_utf8_compose(const char *s);
-/* Converts to UTF-16, never splitting a surrogate pair, and terminates the result if there is room.
-   Returns the number of units written, not counting the terminator. */
+/* Converts to UTF-16, never splitting a surrogate pair, with U+FFFD for invalid sequences as above, and
+   terminates the result if there is room. Returns the number of units written, not counting the terminator. */
 extern size_t fs_utf8_to_utf16(uint16_t *dest, size_t size, const char *src);
+/* Converts len UTF-16 units to UTF-8 and terminates the result. Returns its length, not counting the
+   terminator, -1 if the units have an unpaired surrogate, or -2 if the result and terminator don't fit. */
+extern int fs_utf16_to_utf8(char *dest, size_t size, const uint16_t *src, size_t len);
 
 /* Sets up the code page conversions; called before anything else. */
 extern void fs_codepage_init(void);

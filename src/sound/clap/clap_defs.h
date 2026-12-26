@@ -24,6 +24,7 @@
 #ifndef EMU_CLAP_DEFS_H
 #define EMU_CLAP_DEFS_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 
@@ -50,7 +51,7 @@ typedef struct clap_version {
 /* ------------------------------------------------------------------ */
 typedef struct clap_plugin_entry {
     clap_version_t clap_version;
-    int (*init)(const char *plugin_path);
+    bool (*init)(const char *plugin_path);
     void (*deinit)(void);
     const void *(*get_factory)(const char *factory_id);
 } clap_plugin_entry_t;
@@ -145,7 +146,7 @@ typedef struct clap_input_events {
 
 typedef struct clap_output_events {
     void *ctx;
-    int  (*try_push)(const struct clap_output_events *list, const clap_event_header_t *event);
+    bool (*try_push)(const struct clap_output_events *list, const clap_event_header_t *event);
 } clap_output_events_t;
 
 /* ------------------------------------------------------------------ */
@@ -190,14 +191,14 @@ enum {
 typedef struct clap_plugin {
     const clap_plugin_descriptor_t *desc;
     void *plugin_data;
-    int  (*init)(const struct clap_plugin *plugin);
+    bool (*init)(const struct clap_plugin *plugin);
     void (*destroy)(const struct clap_plugin *plugin);
-    int  (*activate)(const struct clap_plugin *plugin,
+    bool (*activate)(const struct clap_plugin *plugin,
                      double sample_rate,
                      uint32_t min_frames_count,
                      uint32_t max_frames_count);
     void (*deactivate)(const struct clap_plugin *plugin);
-    int  (*start_processing)(const struct clap_plugin *plugin);
+    bool (*start_processing)(const struct clap_plugin *plugin);
     void (*stop_processing)(const struct clap_plugin *plugin);
     void (*reset)(const struct clap_plugin *plugin);
     int32_t (*process)(const struct clap_plugin *plugin, const clap_process_t *process);
@@ -219,9 +220,9 @@ typedef struct clap_note_port_info {
 } clap_note_port_info_t;
 
 typedef struct clap_plugin_note_ports {
-    uint32_t (*count)(const clap_plugin_t *plugin, int is_input);
-    int (*get)(const clap_plugin_t *plugin, uint32_t index,
-               int is_input, clap_note_port_info_t *info);
+    uint32_t (*count)(const clap_plugin_t *plugin, bool is_input);
+    bool (*get)(const clap_plugin_t *plugin, uint32_t index,
+                bool is_input, clap_note_port_info_t *info);
 } clap_plugin_note_ports_t;
 
 /* ------------------------------------------------------------------ */
@@ -240,9 +241,9 @@ typedef struct clap_audio_port_info {
 } clap_audio_port_info_t;
 
 typedef struct clap_plugin_audio_ports {
-    uint32_t (*count)(const clap_plugin_t *plugin, int is_input);
-    int (*get)(const clap_plugin_t *plugin, uint32_t index,
-               int is_input, clap_audio_port_info_t *info);
+    uint32_t (*count)(const clap_plugin_t *plugin, bool is_input);
+    bool (*get)(const clap_plugin_t *plugin, uint32_t index,
+                bool is_input, clap_audio_port_info_t *info);
 } clap_plugin_audio_ports_t;
 
 #ifdef __cplusplus

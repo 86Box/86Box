@@ -464,7 +464,9 @@ tandy_clkmouse_init(const device_t *info)
                   tandy_clkmouse_read, NULL, NULL,
                   tandy_clkmouse_write, NULL, NULL, dev);
 
-    timer_add(&dev->irq_timer, tandy_clkmouse_irq, dev, 1);
+    /* The timer only re-raises the line for queued bytes, so it must not start
+       here: a request with nothing queued fails the BIOS interrupt test. */
+    timer_add(&dev->irq_timer, tandy_clkmouse_irq, dev, 0);
 
     dev->nvr.data  = dev;
     dev->nvr.size  = TANDY_CLKMOUSE_NVR_SIZE;

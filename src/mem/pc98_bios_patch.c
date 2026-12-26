@@ -5,57 +5,8 @@
 #include <string.h>
 #include <86box/pc98_bios_patch.h>
 
-#define VX_ITF_SIZE   0x8000u
 #define DA_ITF_SIZE   0x8000u
 #define SASI_ROM_SIZE 0x1000u
-
-pc98_bios_patch_result_t
-pc98_bios_patch_vx_timer(uint8_t *itf, size_t size)
-{
-    static const size_t  branches[]          = { 0x0900, 0x096c, 0x0980, 0x09ac };
-    static const uint8_t original_branches[] = { 0x75, 0x74, 0x74, 0x74 };
-    static const uint8_t timeout_original[]  = {
-        0xbe, 0xcc, 0x17, 0xbc, 0xdd, 0x09, 0xe9, 0x86, 0x0e, 0xf4
-    };
-    static const uint8_t timeout_replacement[] = {
-        /* MOV AL,FF; OUT 02,AL; JMP 09DE; four NOPs.
-         * A successful IRQ0 handler masks the master PIC before returning.
-         * Do the same when its bounded 32-iteration wait times out, then
-         * retain the firmware's final channel-zero reload at 09DE. */
-        0xb0, 0xff, 0xe6, 0x02, 0xeb, 0x04, 0x90, 0x90, 0x90, 0x90
-    };
-
-    if (!itf || size != VX_ITF_SIZE)
-        return PC98_BIOS_PATCH_UNSUPPORTED;
-
-    int patched = !memcmp(itf + 0x09d4, timeout_replacement, sizeof(timeout_replacement));
-    for (size_t i = 0; i < sizeof(branches) / sizeof(branches[0]); i++)
-        patched &= itf[branches[i]] == 0xeb && itf[branches[i] + 1] == 0x0a;
-    if (patched)
-        return PC98_BIOS_PATCH_ALREADY_APPLIED;
-
-    /* Check every patch site before the first mutation. */
-    for (size_t i = 0; i < sizeof(branches) / sizeof(branches[0]); i++) {
-        if (itf[branches[i]] != original_branches[i] || itf[branches[i] + 1] != 0x0a)
-            return PC98_BIOS_PATCH_UNSUPPORTED;
-    }
-    if (memcmp(itf + 0x09d4, timeout_original, sizeof(timeout_original)) || itf[0x7fec] || itf[0x7fed])
-        return PC98_BIOS_PATCH_UNSUPPORTED;
-
-    for (size_t i = 0; i < sizeof(branches) / sizeof(branches[0]); i++)
-        itf[branches[i]] = 0xeb;
-    memcpy(itf + 0x09d4, timeout_replacement, sizeof(timeout_replacement));
-
-    /* ITF 04BC sums even and odd ROM lanes independently into DL and DH.
-     * Both must remain zero or its checksum self-test hangs at 04D2. */
-    uint8_t lane_sum[2] = { 0, 0 };
-    for (size_t i = 0; i < VX_ITF_SIZE; i++)
-        lane_sum[i & 1u] += itf[i];
-    itf[0x7fec] = (uint8_t) -lane_sum[0];
-    itf[0x7fed] = (uint8_t) -lane_sum[1];
-
-    return PC98_BIOS_PATCH_APPLIED;
-}
 
 pc98_bios_patch_result_t
 pc98_bios_patch_da_timer(uint8_t *itf, size_t size)

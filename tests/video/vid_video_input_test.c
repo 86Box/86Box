@@ -311,14 +311,15 @@ mock_release_frame(void *ctx, void *ref)
 static size_t g_audio_frames_asked = 0;
 
 static size_t
-mock_read_audio(void *ctx, int16_t *buf, size_t frames)
+mock_read_audio(void *ctx, int16_t *buf, size_t frames, uint64_t first)
 {
     (void) ctx;
     g_audio_frames_asked += frames;
-    const size_t got = frames > 3 ? 3 : frames; /* the source is short of audio */
-    for (size_t i = 0; i < got * 2u; ++i)
-        buf[i] = (int16_t) (100 + i);
-    return got;
+    for (size_t i = 0; i < frames * 2u; ++i) {
+        const uint64_t sample = first * 2u + i;
+        buf[i] = sample < 6 ? (int16_t) (100 + sample) : 0;
+    }
+    return frames;
 }
 
 static const video_input_host_ops_t mock_ops = {
@@ -405,11 +406,11 @@ test_producer_and_two_consumers(void)
     assert(fa2.sequence == 3);
     assert(g_outstanding_refs == 2);
 
-    /* Source audio passes through, short reads included. */
+    /* The source supplies three frames, then silence. */
     int16_t audio[8] = { 0 };
-    assert(video_input_read_audio(audio, 4) == 3);
+    assert(video_input_read_audio(audio, 4) == 4);
     assert(audio[0] == 100 && audio[5] == 105 && audio[6] == 0);
-    assert(g_audio_frames_asked == 4);
+    assert(g_audio_frames_asked == 5); /* Includes the interpolation lookahead. */
 
     /* Pause / resume forwarding. */
     g_pause_true  = 0;
@@ -511,9 +512,12 @@ test_capability_resolver(void)
     stub_cfg_mx2 = 0;
     assert(!video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 9, 0 }));
 
-    /* ViRGE: the legacy zero setting uses the direct port. */
+    /* ViRGE: the legacy zero setting uses the direct port, and S3 Live needs no MX2. */
     const device_t virge = { .flags = DEVICE_PCI | DEVICE_VIDEO_IN, .config = s3_digitizer_config };
     stub_cfg_mx2_vpx = SCENIC_MX2_DIGITIZER_NONE;
+    assert(video_input_device_is_capable(&virge, 1));
+    stub_cfg_mx2_vpx = S3_VIDEO_INPUT_SAA7110_TUNER;
+    stub_cfg_mx2     = 0;
     assert(video_input_device_is_capable(&virge, 1));
     stub_cfg_mx2_vpx = SCENIC_MX2_DIGITIZER_SAA7110;
     assert(!video_input_device_is_capable(&virge, 1));
@@ -659,7 +663,8 @@ test_rf_channels(void)
 
     assert(video_input_rf_channel_hz(VIDEO_INPUT_NTSC_M, 3) == 61250000u);
     assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_N, 4) == 67250000u);
-    assert(video_input_rf_channel_hz(VIDEO_INPUT_NTSC_M, 5) == 0);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_NTSC_M, 5) == 77250000u);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_NTSC_M, 1) == 0);
     assert(video_input_rf_channel_hz(VIDEO_INPUT_NTSC_M_JP, 2) == 97250000u);
     assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_B, 2) == 48250000u);
     assert(video_input_rf_channel_hz(VIDEO_INPUT_SECAM_B, 5) == 175250000u);
@@ -671,10 +676,44 @@ test_rf_channels(void)
     assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_I, 36) == 591250000u);
     assert(video_input_rf_channel_hz(VIDEO_INPUT_SECAM_K, 69) == 855250000u);
     assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_60, 20) == 0);
-    assert(video_input_rf_plan(VIDEO_INPUT_SECAM_L)->def == 36);
+    assert(video_input_rf_default_channel(VIDEO_INPUT_SECAM_L) == 36);
     assert(video_input_rf_channel_for(VIDEO_INPUT_PAL_G, 0) == 36);
     assert(video_input_rf_channel_for(VIDEO_INPUT_PAL_G, 44) == 44);
-    assert(video_input_rf_channel_for(VIDEO_INPUT_NTSC_M, 44) == 3);
+    assert(video_input_rf_channel_for(VIDEO_INPUT_NTSC_M, 44) == 44);
+    assert(video_input_rf_channel_for(VIDEO_INPUT_NTSC_M, 70) == 3);
+
+    /* PAL-D/K selects the China mainland DS plan; legacy PAL-D keeps OIRT. */
+    assert(video_input_rf_channel_count(VIDEO_INPUT_PAL_DK) == 68);
+    assert(video_input_rf_default_channel(VIDEO_INPUT_PAL_DK) == 1);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_DK, 0) == 0);
+    assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_DK, 69) == 0);
+    assert(video_input_rf_channel_for(VIDEO_INPUT_PAL_DK, 69) == 1);
+    for (int n = 1; n <= 68; ++n) {
+        uint32_t picture;
+        if (n <= 3)
+            picture = 49750000u + 8000000u * (uint32_t) (n - 1);
+        else if (n <= 5)
+            picture = 77250000u + 8000000u * (uint32_t) (n - 4);
+        else if (n <= 12)
+            picture = 168250000u + 8000000u * (uint32_t) (n - 6);
+        else if (n <= 24)
+            picture = 471250000u + 8000000u * (uint32_t) (n - 13);
+        else
+            picture = 607250000u + 8000000u * (uint32_t) (n - 25);
+        char name[16], expected[16];
+        assert(video_input_rf_channel_at(VIDEO_INPUT_PAL_DK, n - 1) == n);
+        assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_DK, n) == picture);
+        assert(video_input_rf_channel_name(VIDEO_INPUT_PAL_DK, n, name, sizeof(name)) == VIDEO_INPUT_RF_NAME_PREFIXED);
+        snprintf(expected, sizeof(expected), "DS-%d", n);
+        assert(strcmp(name, expected) == 0);
+    }
+    {
+        char name[16];
+        assert(video_input_rf_default_channel(VIDEO_INPUT_PAL_D) == 1);
+        assert(video_input_rf_channel_hz(VIDEO_INPUT_PAL_D, 3) == 77250000u);
+        assert(video_input_rf_channel_name(VIDEO_INPUT_PAL_D, 3, name, sizeof(name)) == VIDEO_INPUT_RF_NAME_PREFIXED);
+        assert(strcmp(name, "R3") == 0);
+    }
 
     video_input_mode       = VIDEO_INPUT_PATTERN;
     video_input_standard   = VIDEO_INPUT_PAL_G;

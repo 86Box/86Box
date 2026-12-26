@@ -3,6 +3,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(pc98_machine_tests C)
     enable_testing()
 endif()
+include(../../test_ipo.cmake)
 
 # Use the actual machine registrations, avoiding dependencies on every other
 # motherboard in the emulator. A changed or missing profile fails configuration.
@@ -23,16 +24,14 @@ pc98_registration(pc9801bx4 bx4_profile)
 pc98_registration(pc9821xe10 xe10_profile)
 pc98_registration(pc9821ap2 ap2_profile)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_profiles.inc"
-    "const machine_t machines[] = {\n${vx_profile}\n#ifdef PC98_EXPERIMENTAL\n${bx4_profile}\n${xe10_profile}\n#endif\n${ap2_profile}\n{ .cpu = { .package = CPU_PKG_286, .min_bus = 8000000, .max_bus = 10000000 } }\n};\n")
+    "const machine_t machines[] = {\n${vx_profile}\n${bx4_profile}\n${xe10_profile}\n${ap2_profile}\n{ .cpu = { .package = CPU_PKG_286, .min_bus = 8000000, .max_bus = 10000000 } }\n};\n")
 
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/include/86box/m_pc98.h" pc98_header)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc98.c" motherboard)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc9801.c" pc98_9801)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc9821.c" pc98_9821)
-string(APPEND motherboard "\n${pc98_9801}\n${pc98_9821}\n${pc98_header}")
+set(motherboard "${pc98_9801}\n${pc98_9821}\n${pc98_header}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/include/86box/m_pc98.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc98.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc9801.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc9821.c")
 # Extract only the definitions used by these tests, independently of other
@@ -67,7 +66,7 @@ if(NOT host_keyboard_layout)
     message(FATAL_ERROR "Cannot find PC-9801VX host keyboard layout values")
 endif()
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_config.inc"
-    "${floppy_density}\n${host_keyboard_layout}\n${vx_config}\n${vx_device}\n${bx4_config}\n${bx4_device}\n${xe10_device}\n${ap2_config}\n${ap2_device}\n")
+    "#ifndef EMU_M_PC98_H\n${floppy_density}\n${host_keyboard_layout}\n#endif\n${vx_config}\n${vx_device}\n${bx4_config}\n${bx4_device}\n${xe10_device}\n${ap2_config}\n${ap2_device}\n")
 
 add_executable(pc98_machine_tests
     ../pc98_machine_test.c
@@ -80,37 +79,28 @@ target_include_directories(pc98_machine_tests PRIVATE
 target_compile_features(pc98_machine_tests PRIVATE c_std_11)
 target_compile_definitions(pc98_machine_tests PRIVATE
     "$<$<CONFIG:Release>:RELEASE_BUILD>"
-    "$<$<BOOL:${DEV_BRANCH}>:PC98_EXPERIMENTAL>"
     # cpu.c uses the Windows name; plat.h maps it only inside 86Box.
     "$<$<NOT:$<PLATFORM_ID:Windows>>:stricmp=strcasecmp>")
-set_property(TARGET pc98_machine_tests PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
-target_compile_options(pc98_machine_tests PRIVATE
-    $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffunction-sections;-fdata-sections>
-    # Windows LTO must optimize away CPU execution entry points for this host
-    # adapter. Keep Debug's logging policy and symbols while doing that.
-    $<$<AND:$<CONFIG:Debug>,$<C_COMPILER_ID:GNU,Clang,AppleClang>>:-O1>)
-target_link_options(pc98_machine_tests PRIVATE
-    $<$<AND:$<CONFIG:Debug>,$<C_COMPILER_ID:GNU,Clang,AppleClang>>:-O1>
-    $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
-    $<$<AND:$<NOT:$<PLATFORM_ID:Darwin>>,$<C_COMPILER_ID:GNU,Clang>>:-Wl,--gc-sections>)
+enable_test_ipo(pc98_machine_tests)
 add_test(NAME pc98_machine COMMAND pc98_machine_tests)
 
 add_executable(pc98_video_mapping_tests ../pc98_video_mapping_test.c
     ../../../src/cpu/pc98_wait.c
+    ../../../src/utils/ini.c
     ../../../src/mem/pc98_rom.c
     ../../../src/mem/pc98_bios_patch.c
     ../../../src/video/vid_cga.c
-    ../../../src/video/vid_pc98_core.c ../../../src/video/vid_upd7220.c)
+    ../../../src/video/vid_pc98_core.c
+    ../../../src/video/vid_pc98_cg.c
+    ../../../src/video/vid_egc.c
+    ../../../src/video/vid_pegc.c
+    ../../../src/video/vid_upd7220.c)
 target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/include)
-target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/cpu)
-set_property(TARGET pc98_video_mapping_tests PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
-target_compile_options(pc98_video_mapping_tests PRIVATE
-    $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffunction-sections;-fdata-sections>
-    $<$<AND:$<CONFIG:Debug>,$<C_COMPILER_ID:GNU,Clang,AppleClang>>:-O1>)
-target_link_options(pc98_video_mapping_tests PRIVATE
-    $<$<AND:$<CONFIG:Debug>,$<C_COMPILER_ID:GNU,Clang,AppleClang>>:-O1>
-    $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
-    $<$<AND:$<NOT:$<PLATFORM_ID:Darwin>>,$<C_COMPILER_ID:GNU,Clang>>:-Wl,--gc-sections>)
+target_include_directories(pc98_video_mapping_tests PRIVATE ../../../src/cpu "${CMAKE_CURRENT_BINARY_DIR}")
+enable_test_ipo(pc98_video_mapping_tests)
 target_compile_features(pc98_video_mapping_tests PRIVATE c_std_11)
 target_compile_definitions(pc98_video_mapping_tests PRIVATE "$<$<CONFIG:Release>:RELEASE_BUILD>")
+if(NOT MSVC)
+    target_link_libraries(pc98_video_mapping_tests PRIVATE m)
+endif()
 add_test(NAME pc98_video_mapping COMMAND pc98_video_mapping_tests)

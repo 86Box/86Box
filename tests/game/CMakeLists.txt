@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(joystick_cobra_tests C)
+    enable_testing()
+endif()
+
+add_executable(joystick_cobra_tests joystick_cobra_test.c)
+target_include_directories(joystick_cobra_tests PRIVATE ../../src/include)
+target_compile_features(joystick_cobra_tests PRIVATE c_std_11)
+add_test(NAME joystick_cobra COMMAND joystick_cobra_tests)

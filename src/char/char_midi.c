@@ -59,6 +59,7 @@ char_midi_log(void *priv, const char *fmt, ...)
 #endif
 
 typedef struct char_midi_t {
+    midi_t       stream;
     void        *log;
     char_port_t *port;
     int          rate;    /* required bit rate, 0 = take any */
@@ -101,11 +102,10 @@ char_midi_write(uint8_t *buf, size_t len, void *priv)
     if (!dev->in_sync)
         return len;
 
-    /* midi_raw_out_byte() parses the stream: running status, real-time
-       bytes in the middle of a message and SysEx are handled there. */
+    /* The serial port has already clocked these bytes at its selected rate. */
     for (size_t i = 0; i < len; i++) {
         char_midi_log(dev->log, "%02X\n", buf[i]);
-        midi_raw_out_byte(buf[i]);
+        midi_stream_write(&dev->stream, buf[i]);
     }
     dev->sent = 1;
 
@@ -129,9 +129,9 @@ char_midi_close(void *priv)
     /* Unplugging the cable must not leave notes hanging. */
     if (dev->sent) {
         for (uint8_t ch = 0; ch < 16; ch++) {
-            midi_raw_out_byte(0xb0 | ch);
-            midi_raw_out_byte(0x7b);
-            midi_raw_out_byte(0x00);
+            midi_stream_write(&dev->stream, 0xb0 | ch);
+            midi_stream_write(&dev->stream, 0x7b);
+            midi_stream_write(&dev->stream, 0x00);
         }
     }
 

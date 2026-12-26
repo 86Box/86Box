@@ -1611,7 +1611,8 @@ acpi_reg_write_intel(int size, uint16_t addr, uint8_t val, void *priv)
             dev->regs.gporeg[addr & 3] = val;
             if ((addr == 0x34) && (machines[machine].init == machine_at_cubx_init))
                 hdc_onboard_enabled = (val & 0x01);
-            else if ((addr == 0x37) && (machines[machine].init == machine_at_acerv66ma_init))
+            else if ((addr == 0x37) && ((machines[machine].init == machine_at_acerv65ma_init) ||
+                                        (machines[machine].init == machine_at_acerv66ma_init)))
                 sst_set_xor(!(val & 0x20));
             else if ((addr == 0x37) && (machines[machine].init == machine_at_acerm21a_init))
                 sst_set_xor_mask(((!(val & 0x01)) << 18) | ((!(val & 0x04)) << 17));
@@ -3024,6 +3025,11 @@ acpi_wake_now(acpi_t *dev)
         device_reset_all(DEVICE_PCI | DEVICE_AGP);
         dev->regs       = regs;
         acpi_rtc_status = rtc_sts;
+
+        /* VIA's INSMI is not in the suspend well (VT82C686B p. 118-119). The
+           BIOS may set SLP_EN from its SMI handler, and with SMIIG set, INSMI
+           would then block the SMIs it needs to resume. */
+        dev->regs.smi_active = 0;
     }
 
     if (sus_typ & SUS_RESET_CPU)
@@ -3291,6 +3297,11 @@ acpi_reset(void *priv)
                        otherwise POST applies the AC power loss policy, which powers off on invalid CMOS */
     if (machines[machine].init == machine_at_bravomst6233_init)
         dev->regs.gpireg[1] = (sound_card_current[0] == SOUND_INTERNAL) ? 0x1d : 0xfd;
+    else if (machines[machine].init == machine_at_acerv65ma_init)
+        /* Acer V65MA:
+           - Bit 5: Must be cleared to avoid the password violated error.
+           - Bit 6: OEM mode(?) - Hides Acer logo and copyright string in POST when cleared. */
+        dev->regs.gpireg[1] = 0xdf;
     else
         dev->regs.gpireg[1] = 0xff;
     /* A-Trend ATC7020BXII:

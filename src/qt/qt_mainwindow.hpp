@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QShortcut>
 #include <QIcon>
+#include <QPointer>
 
 #include <memory>
 #include <vector>
@@ -30,6 +31,7 @@ class MainWindow;
 
 class MachineStatus;
 class MidiLcdWindow;
+class SoftKeyboardWindow;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -44,6 +46,9 @@ public:
     QSize        getRenderWidgetSize();
     void         setSendKeyboardInput(bool enabled);
     void         reloadAllRenderers();
+    bool         isMainWindowOrRendererActive() const;
+    /* Hide or show one secondary monitor window on its own, and remember it. */
+    void         setSecondaryWindowHidden(RendererStack *window, bool hidden);
     QShortcut   *windowedShortcut;
     QKeySequence FindAcceleratorSeq(const char *name);
     bool         keyMatchesAccelerator(const QKeyEvent *ke, const char *name);
@@ -104,8 +109,10 @@ private slots:
     void on_actionToggle_OSD_triggered();
     void on_actionCtrl_Alt_Del_triggered();
     void on_actionCtrl_Alt_Esc_triggered();
+    void on_actionSend_underscore_triggered();
     void on_actionNon_maskable_interrupt_triggered();
     void on_actionHard_Reset_triggered();
+    void on_actionHard_reset_into_setup_triggered();
     void on_actionRight_CTRL_is_left_ALT_triggered();
     void on_actionKeyboard_requires_capture_triggered();
     void on_actionResizable_window_triggered(bool checked);
@@ -150,14 +157,13 @@ private slots:
     void on_actionSound_gain_triggered();
     void on_actionPreferences_triggered();
     void on_actionRenderer_options_triggered();
+    void on_actionTurbo_triggered(bool checked);
     void on_actionFast_forward_triggered();
 
     void refreshMediaMenu();
     void showMessage_(int flags, const QString &header, const QString &message, bool richText, std::atomic_bool *done = nullptr);
 
-    void on_actionPCI_devices_triggered();
-    void on_actionMCA_devices_triggered();
-    void on_actionEISA_devices_triggered();
+    void on_actionBus_devices_triggered();
     void on_actionMemory_viewer_triggered();
 
 protected:
@@ -204,25 +210,35 @@ private:
     QActionGroup                  *mainMonitorActions = nullptr;
     // Blit workers read monitor-to-window bindings while the GUI can swap them.
     std::shared_mutex             monitorRoutingMutex;
+    // The window that holds the mouse capture: the main window's renderer or a
+    // secondary monitor window that accepts guest input.
+    QPointer<RendererStack>       captureRenderer;
+    RendererStack                *inputRendererForCapture() const;
     MidiLcdWindow                 *midiLcd      = nullptr;
+    SoftKeyboardWindow            *softKeyboard = nullptr;
     class PcCardMenu              *pcCardMenu   = nullptr;
 
     bool hasKanaLock();
+    bool confirmHardReset();
+    bool hasLockLeds();
     void refreshMidiOutMenu();
     void switchMidiOut(int device, int port = -1);
     void showMidiLcd(bool show);
+    void showSoftKeyboard(bool show);
     void updateShortcuts();
     void updateMenuKeyboardState();
     void updatePowerOffAction();
     void refreshDisplayRatioActions();
     void updateMainMonitorMenu();
+    void updateSecondaryMonitorsMenu();
+    /* Show a secondary monitor window, restoring its geometry, or hide it. */
+    void showSecondaryWindow(RendererStack *window, bool shown);
     void setMainWindowMonitor(int id, int closingId = -1);
     void updateSecondaryInput(RendererStack *renderer);
     /* Fullscreen puts each monitor window on the host screen of its number. */
     QScreen *hostScreenForMonitor(int id) const;
     void     updateSecondaryFullscreen();
     void repaintPausedMonitor(RendererStack *renderer);
-    bool isMainWindowOrRendererActive() const;
     void processKeyboardInput(bool down, uint32_t keycode);
 #ifdef Q_OS_MACOS
     uint32_t last_modifiers = 0;

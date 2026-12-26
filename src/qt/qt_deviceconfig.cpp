@@ -60,9 +60,12 @@ extern "C" {
 #include <86box/thread.h>
 #include <86box/network.h>
 #include <86box/scsi.h>
+#include <86box/sound.h>
 }
 
 #include "qt_filefield.hpp"
+#include "qt_elidingcombobox.hpp"
+#include "qt_deviceconfig_pc98_118.hpp"
 #include "qt_models_common.hpp"
 #include "qt_util.hpp"
 #include "qt_preferences.hpp"
@@ -156,6 +159,19 @@ const _device_config_ *cfg_in530_bootlogo = nullptr;
 
 int bios_rows = 0;
 
+static QString
+selectionText(const char *description)
+{
+    /* The stored value can be a switch setting, so keep both numbers from the label. */
+    if (!strncmp(description, "INT", 3)) {
+        static const QRegularExpression intIrq(QStringLiteral("^INT([0-9]+) \\(IRQ ([0-9]+)\\)$"));
+        const auto match = intIrq.match(QString::fromLatin1(description));
+        if (match.hasMatch())
+            return DeviceConfig::tr("INT%1 (IRQ %2)").arg(match.captured(1), match.captured(2));
+    }
+    return DeviceConfig::tr(description);
+}
+
 /* The slot another EISA card is set to, read the way that card's init
    will read it: from its own section of the configuration, or from its
    default when it has never been configured. */
@@ -228,7 +244,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
     auto         *device_context = static_cast<device_context_t *>(dc);
     const auto   *config         = static_cast<const _device_config_ *>(c);
     const QString blank          = "";
-    const QString colon          = (Preferences::languageIdToCode(lang_id).startsWith("fr-") ? " :" : ":");
+    const QString colon          = Preferences::labelColon();
     int           bios           = -1;
     int           p;
     int           q;
@@ -399,7 +415,15 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
             case CONFIG_HEX16:
             case CONFIG_HEX20:
                 {
-                    auto *cbox = new QComboBox();
+                    QComboBox *cbox;
+                    if (device_context->dev == &pc98_wab_device && !strcmp(config->name, "model")) {
+                        cbox = new ElidingComboBox();
+                        cbox->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+                        cbox->setMinimumContentsLength(20);
+                        cbox->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+                    } else {
+                        cbox = new QComboBox();
+                    }
                     cbox->setObjectName(config->name);
                     cbox->setMaxVisibleItems(30);
                     auto *model        = cbox->model();
@@ -408,7 +432,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
 
                     for (auto *sel = config->selection; (sel != nullptr) && (sel->description != nullptr) &&
                                                         (strlen(sel->description) > 0); ++sel) {
-                        int row = Models::AddEntry(model, tr(sel->description), sel->value);
+                        int row = Models::AddEntry(model, selectionText(sel->description), sel->value);
 
                         if (sel->value == value)
                             currentIndex = row;
@@ -520,6 +544,19 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                         nameFilters.prepend(tr(match.captured(1).toUtf8().constData()) + util::DlgFilter(extensions));
                     }
                     fileField->setFilter(nameFilters);
+                    if (formLayout != ui->formLayout) {
+                        fileField->setMinimumWidth(fileField->minimumSizeHint().width());
+                        fileField->setMaximumWidth(QWIDGETSIZE_MAX);
+                    }
+                    formLayout->addRow(tr(config->description).append(colon), fileField);
+                    break;
+                }
+            case CONFIG_DIRNAME:
+                {
+                    auto *fileField = new FileField(this);
+                    fileField->setObjectName(config->name);
+                    fileField->setFileName(selected);
+                    fileField->setDirectory(true);
                     if (formLayout != ui->formLayout) {
                         fileField->setMinimumWidth(fileField->minimumSizeHint().width());
                         fileField->setMaximumWidth(QWIDGETSIZE_MAX);
@@ -676,7 +713,11 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
 
     const _device_config_ *config = device->config;
 
-    if (dc.ProcessConfig(&device_context, config, false)) {
+    const bool has_pages = dc.ProcessConfig(&device_context, config, false);
+    if (device == &pc98_118_device)
+        pc98_118_ui::configure(&dc, tr("PnP assigned"), tr("Not applicable (PnP off)"), tr("Not applicable (machine group)"));
+
+    if (has_pages) {
         const QSize preferredSize = dc.sizeHint();
         auto *scroll = new QScrollArea;
         scroll->setFrameShape(QFrame::NoFrame);
@@ -725,28 +766,49 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         line->setFrameShadow(QFrame::Sunken);
         dc.ui->formLayout->insertRow(1, line);
         if (device == &pc98_wab_device) {
+            dc.setFixedWidth(qMin(640, util::screenOfWidget(&dc)->availableGeometry().width()));
             auto *model = dc.findChild<QComboBox *>("model");
+            if (!pc98_wab_supports_a2(settings ? settings->currentMachine() : machine)) {
+                if (model->currentData().toInt() == PC98_WAB_A2)
+                    model->setCurrentIndex(model->findData(PC98_WAB_B3));
+                model->removeItem(model->findData(PC98_WAB_A2));
+            }
             auto *window = dc.findChild<QComboBox *>("vram_addr");
             auto *label = dc.ui->formLayout->labelForField(window);
-            const auto updateWindow = [&dc, model, window, label] {
-                const bool visible = model->currentData().toInt() == PC98_WAB_B3;
-                if (visible && dc.ui->formLayout->indexOf(window) < 0)
-                    dc.ui->formLayout->addRow(label, window);
-                else if (!visible && dc.ui->formLayout->indexOf(window) >= 0) {
-                    const auto row = dc.ui->formLayout->takeRow(window);
+            auto *mbo_d = dc.findChild<QCheckBox *>("wsn_v_mbo_d");
+            auto *mbo_d_label = dc.ui->formLayout->labelForField(mbo_d);
+            auto *sro_f = dc.findChild<QCheckBox *>("wsn_v_sro_f");
+            auto *sro_f_label = dc.ui->formLayout->labelForField(sro_f);
+            const auto setRowVisible = [&dc](QWidget *field, QWidget *field_label, bool visible) {
+                if (!field)
+                    return;
+                if (visible && dc.ui->formLayout->indexOf(field) < 0)
+                    dc.ui->formLayout->addRow(field_label, field);
+                else if (!visible && dc.ui->formLayout->indexOf(field) >= 0) {
+                    const auto row = dc.ui->formLayout->takeRow(field);
                     delete row.labelItem;
                     delete row.fieldItem;
                 }
-                window->setVisible(visible);
-                label->setVisible(visible);
+                field->setVisible(visible);
+                if (field_label)
+                    field_label->setVisible(visible);
+            };
+            const auto updateWindow = [&dc, model, window, label, mbo_d, mbo_d_label, sro_f, sro_f_label, setRowVisible] {
+                const int cur = model->currentData().toInt();
+                const bool is_b3 = cur == PC98_WAB_B3;
+                const bool is_wsn_v = (cur == PC98_WAB_MELCO_WSN_V2) || (cur == PC98_WAB_MELCO_WSN_V4);
+                setRowVisible(window, label, is_b3);
+                setRowVisible(mbo_d, mbo_d_label, is_wsn_v);
+                setRowVisible(sro_f, sro_f_label, is_wsn_v);
                 dc.ui->formLayout->activate();
                 dc.ui->verticalLayout->activate();
-                dc.setFixedSize(dc.minimumSizeHint());
+                dc.setFixedSize(dc.width(), dc.minimumSizeHint().height());
             };
             connect(model, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc, updateWindow);
             updateWindow();
+        } else {
+            dc.setFixedSize(dc.minimumSizeHint());
         }
-        dc.setFixedSize(dc.minimumSizeHint());
     }
 
     if (dc.exec() == QDialog::Accepted) {
@@ -878,6 +940,7 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
                         break;
                     }
                 case CONFIG_FNAME:
+                case CONFIG_DIRNAME:
                     {
                         auto *fbox     = dc.findChild<FileField *>(config->name);
                         auto  fileName = fbox->fileName().toUtf8();

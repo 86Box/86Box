@@ -31,11 +31,9 @@
 #include <86box/machine.h>
 #include <86box/mem.h>
 #include <86box/nmi.h>
-#include <86box/pic.h>
 #include <86box/port_92.h>
 #include <86box/chipset.h>
 #include <86box/log.h>
-#include <86box/plat_unused.h>
 
 #ifdef ENABLE_VL82C48X_LOG
 int vl82c48x_do_log = ENABLE_VL82C48X_LOG;
@@ -62,8 +60,6 @@ typedef struct vl82c480_t {
     uint32_t      sram_size;
     uint8_t      *sram;
     mem_mapping_t sram_mapping;
-
-    pc_timer_t suspend_timer;
 
     void *  log; // New logging system
 } vl82c480_t;
@@ -226,29 +222,6 @@ vl82c480_recalc_cache(vl82c480_t *dev)
     flushmmucache();
 }
 
-/* Writing F4h/F5h puts the chipset in suspend/standby; the BIOS then halts
-   with interrupts disabled and a resume vector set, and a wake-up event
-   restarts the CPU. */
-static void
-vl82c480_suspend_poll(void *priv)
-{
-    vl82c480_t *dev = (vl82c480_t *) priv;
-
-    if (pic_any_pending()) {
-        softresetx86();
-        cpu_set_edx();
-    } else
-        timer_on_auto(&dev->suspend_timer, 1000.0);
-}
-
-static void
-vl82c480_suspend_write(UNUSED(uint16_t addr), UNUSED(uint8_t val), void *priv)
-{
-    vl82c480_t *dev = (vl82c480_t *) priv;
-
-    timer_on_auto(&dev->suspend_timer, 1000.0);
-}
-
 static void
 vl82c480_write(uint16_t addr, uint8_t val, void *priv)
 {
@@ -272,6 +245,7 @@ vl82c480_write(uint16_t addr, uint8_t val, void *priv)
                         dev->regs[dev->idx] = val;
                         if ((machines[machine].init == machine_at_martin_init) ||
                             (machines[machine].init == machine_at_martin_scsi_init) ||
+                            (machines[machine].init == machine_at_prolineamt_init) ||
                             (machines[machine].init == machine_at_monsoon_init))
                             vl82c480_recalc_banks(dev);
                         break;
@@ -354,8 +328,6 @@ vl82c480_close(void *priv)
 {
     vl82c480_t *dev = (vl82c480_t *) priv;
 
-    timer_stop(&dev->suspend_timer);
-
     if (dev->sram != NULL)
         free(dev->sram);
 
@@ -373,10 +345,11 @@ vl82c480_init(const device_t *info)
     vl82c480_t *dev      = (vl82c480_t *) calloc(1, sizeof(vl82c480_t));
     uint32_t    sizes[8] = { 0, 0, 1024, 2048, 4096, 8192, 16384, 32768 };
     uint32_t    ms       = mem_size;
-    uint8_t     min_i    = (machines[machine].init == machine_at_monsoon_init) ? 1 : 0;
+    uint8_t     min_i    = ((machines[machine].init == machine_at_monsoon_init) ||
+                            (machines[machine].init == machine_at_prolineamt_init)) ? 1 : 0;
     uint8_t     max_i    = (machines[machine].init == machine_at_monsoon_init) ? 2 : 4;
-    uint8_t     min_j    = (machines[machine].init == machine_at_monsoon_init) ? 2 : 2;
-    uint8_t     max_j    = (machines[machine].init == machine_at_monsoon_init) ? 7 : 7;
+    uint8_t     min_j    = (machines[machine].init == machine_at_prolineamt_init) ? 4 : 2;
+    uint8_t     max_j    = (machines[machine].init == machine_at_prolineamt_init) ? 8 : 7;
 
     dev->log = log_open("VL82c48x");
 
@@ -389,7 +362,13 @@ vl82c480_init(const device_t *info)
         dev->regs[0x07] = 0x21;
     dev->regs[0x08] = 0x38;
 
-    if (machines[machine].init == machine_at_monsoon_init) {
+    if (machines[machine].init == machine_at_prolineamt_init) {
+        dev->banks[0] = 4096;
+
+        /* Bank 0 is ignored if 64 MB is installed. */
+        if (ms != 65536)
+            ms -= 4096;
+    } else if (machines[machine].init == machine_at_monsoon_init) {
         if (ms >= 16384) {
             dev->banks[0] = 0;
             min_i = 0;
@@ -422,9 +401,6 @@ vl82c480_init(const device_t *info)
     }
 
     io_sethandler(0x00ec, 0x0004, vl82c480_read, NULL, NULL, vl82c480_write, NULL, NULL, dev);
-
-    timer_add(&dev->suspend_timer, vl82c480_suspend_poll, dev, 0);
-    io_sethandler(0x00f4, 0x0002, NULL, NULL, NULL, vl82c480_suspend_write, NULL, NULL, dev);
 
     device_add(&port_92_pci_device);
 

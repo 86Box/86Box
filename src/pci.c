@@ -74,6 +74,9 @@ int         pci_nonburst_time;
 int         agp_nonburst_time;
 
 int         pci_flags;
+/* Set while a configuration read comes from the UI rather than from a
+   configuration cycle; a read callback with side effects skips them. */
+int         pci_config_peek = 0;
 
 uint32_t    pci_base = 0xc000;
 uint32_t    pci_size = 0x1000;
@@ -1449,8 +1452,17 @@ pci_get_slot_info(int index, uint8_t *bus, uint8_t *dev, uint8_t *type, uint8_t 
     if ((card->read == NULL) && (card->write == NULL))
         return 0;
 
-    if (bus != NULL)
+    /* The bus number the guest reaches the card at; a bus behind a bridge
+       the guest has not numbered yet keeps its index. */
+    if (bus != NULL) {
         *bus = card->bus;
+        for (int i = 0; i < 256; i++) {
+            if (pci_bus_number_to_index_mapping[i] == card->bus) {
+                *bus = i;
+                break;
+            }
+        }
+    }
     if (dev != NULL)
         *dev = card->id;
     if (type != NULL)
@@ -1460,16 +1472,36 @@ pci_get_slot_info(int index, uint8_t *bus, uint8_t *dev, uint8_t *type, uint8_t 
             irq_routing[i] = card->irq_routing[i];
     }
 
-    *vendor = 0xffff;
-    *device = 0xffff;
-    if (card->read != NULL) {
-        *vendor = card->read(0, 0x00, 1, card->priv) |
-                  (card->read(0, 0x01, 1, card->priv) << 8);
-        *device = card->read(0, 0x02, 1, card->priv) |
-                  (card->read(0, 0x03, 1, card->priv) << 8);
-    }
+    if (vendor != NULL)
+        *vendor = pci_get_slot_config(index, 0, 0x00) | (pci_get_slot_config(index, 0, 0x01) << 8);
+    if (device != NULL)
+        *device = pci_get_slot_config(index, 0, 0x02) | (pci_get_slot_config(index, 0, 0x03) << 8);
 
     return 1;
+}
+
+/* Read one byte of the configuration space of a function of the card in a
+   registered slot, for the UI, without the side effects a configuration read
+   cycle may have; FF when the slot is empty. */
+uint8_t
+pci_get_slot_config(int index, uint8_t func, uint8_t addr)
+{
+    const pci_card_t *card;
+    uint8_t           ret;
+
+    if ((index < 0) || (index >= last_pci_card))
+        return 0xff;
+
+    card = &pci_cards[index];
+
+    if (card->read == NULL)
+        return 0xff;
+
+    pci_config_peek = 1;
+    ret             = card->read(func, addr, 1, card->priv);
+    pci_config_peek = 0;
+
+    return ret;
 }
 
 /* Add an instance of the PCI bridge. */

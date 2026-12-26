@@ -50,8 +50,14 @@
 #include <86box/plat.h>
 #include <86box/path.h>
 #include <86box/snd_opl.h>
+#include <86box/snd_worker.h>
 
 #include "snd_vortex2_core.h"
+
+#define V2W_DATA     (1u << 20) /* bytes of queued access data, a power of two */
+#define V2W_OUT      64         /* blocks the worker can be ahead of the output ring */
+#define V2W_WAKE     8          /* blocks between wake-ups of the worker */
+#define V2W_REC      512        /* bytes in one DMA read (the core reads at most 128) */
 
 #define V2_VENDOR    0x12eb
 #define V2_DEVICE    0x0002
@@ -105,7 +111,10 @@ typedef struct vortex2_t {
     volatile uint32_t cd_wr, cd_rd;
     int16_t           cd_pend;
     double            cd_phase;
-    float             cd_prev[2], cd_cur[2];
+#define CD_TAPS 64
+    float             cd_hist[2][2 * CD_TAPS]; /* the last CD_TAPS input frames per side, each written twice */
+    int               cd_hpos;
+    int               cd_zeros;  /* consecutive silent input frames */
     int               cd_primed; /* enough buffered to play without gaps */
 #ifdef ENABLE_VORTEX2_LOG
     uint32_t          cd_log_n, cd_log_wr; /* diagnostic log: samples since the last line, cd_wr then */
@@ -138,6 +147,37 @@ typedef struct vortex2_t {
     const int *clock;
     void      *src_snd;
     void      *line_mon; /* the codec playing the line in */
+
+    /* Worker (see "Worker" below). */
+    snd_worker_t *worker;
+    int           wactive; /* the chip here is light and the worker computes */
+    v2_chip_t    *wchip;   /* the worker's chip */
+    uint32_t      wblk;    /* blocks posted since the worker's positions started over */
+    uint32_t      wseq;    /* blocks posted */
+    uint32_t      wunpub;  /* blocks posted since the worker was last woken */
+    struct {
+        int   pos; /* source clock when the block ran */
+        float gl, gr, rl, rr;
+    } wmeta[V2W_OUT];
+    uint32_t wmeta_rd; /* first posted block not yet in the output ring */
+    float    wout[V2W_OUT][V2_BLOCK * 4];
+    uint32_t wrec[2 + V2W_REC / 4]; /* a DMA read on its way to the worker */
+    /* Worker only: blocks done, and the data of DMA reads and codec input
+       waiting for the worker's chip to take it. */
+    uint32_t wseq_w;
+    uint8_t *wq;
+    uint32_t wq_rd, wq_wr, wq_size;
+    uint32_t wq_bad; /* the chip asked for something else than came next */
+#ifdef VORTEX2_WORKER_CHECK
+    /* A full chip here, fed the same as the light one, to compare every
+       register read and output block with. */
+    v2_chip_t *schip;
+    float      sout[V2W_OUT][V2_BLOCK * 4];
+    float      sadc[2][V2_BLOCK];
+    int        sadc_n;
+    uint32_t   chk_reads, chk_read_bad, chk_blocks, chk_block_bad;
+    uint32_t   chk_starts, chk_stops, chk_here; /* Hand-overs, blocks run without the worker. */
+#endif
 } vortex2_t;
 
 #ifdef ENABLE_VORTEX2_LOG
@@ -162,8 +202,18 @@ vortex2_log(const char *fmt, ...)
 /* Host callbacks for the chip model                                  */
 /* ------------------------------------------------------------------ */
 
+/* What the worker is sent (as snd_worker accesses with data). */
+enum {
+    WOP_WRITE = 0, /* addr, val */
+    WOP_MEMREAD,   /* addr, len, bytes */
+    WOP_ADC,       /* n, left[n], right[n] */
+    WOP_RESET
+};
+
+static void vw_send(vortex2_t *dev, int op, const void *data, uint32_t len);
+
 static void
-host_mem_read(void *priv, uint32_t addr, uint8_t *buf, uint32_t len)
+host_mem_read_plain(void *priv, uint32_t addr, uint8_t *buf, uint32_t len)
 {
     const vortex2_t *dev = (vortex2_t *) priv;
 
@@ -171,6 +221,14 @@ host_mem_read(void *priv, uint32_t addr, uint8_t *buf, uint32_t len)
         dma_bm_read(addr, buf, len, 4);
     else
         memset(buf, 0, len);
+}
+
+static void
+host_mem_read(void *priv, uint32_t addr, uint8_t *buf, uint32_t len)
+{
+    vortex2_t *dev = (vortex2_t *) priv;
+
+    host_mem_read_plain(priv, addr, buf, len);
 #ifdef ENABLE_VORTEX2_LOG
     if (dev->dmaf) {
         fwrite(&addr, 4, 1, dev->dmaf);
@@ -178,6 +236,15 @@ host_mem_read(void *priv, uint32_t addr, uint8_t *buf, uint32_t len)
         fwrite(buf, 1, len, dev->dmaf);
     }
 #endif
+    /* The worker's chip reads the same bytes. */
+    if (dev->wactive) {
+        if (len > V2W_REC)
+            fatal("Vortex2: DMA read of %u bytes\n", len);
+        dev->wrec[0] = addr;
+        dev->wrec[1] = len;
+        memcpy(&dev->wrec[2], buf, len);
+        vw_send(dev, WOP_MEMREAD, dev->wrec, 8 + len);
+    }
 }
 
 static void
@@ -216,11 +283,278 @@ host_clock(void *priv)
 {
     const vortex2_t *dev = (vortex2_t *) priv;
     uint64_t         dt  = tsc - dev->block_tsc;
-    uint64_t         sub = (dt * 12288ull) / (TIMER_USEC * 1000ull); /* 12.288 MHz */
+    /* tsc counts CPU cycles, TIMER_USEC is cycles per microsecond in 32.32
+       fixed point; the counter runs at 12.288 MHz. */
+    uint64_t sub = (uint64_t) ((((uint128_t) dt << 32) * 12288u) / ((uint128_t) TIMER_USEC * 1000u));
 
     if (sub > V2_BLOCK * 256 - 1)
         sub = V2_BLOCK * 256 - 1;
     return dev->frames * 256u + (uint32_t) sub;
+}
+
+/* ------------------------------------------------------------------ */
+/* Worker: the sample arithmetic on a thread of its own               */
+/*                                                                     */
+/* The chip here runs in light mode (v2_set_light): it does every DMA  */
+/* transfer, position, ramp and register effect at the emulated time   */
+/* it happens, which is all the guest reads during playback, and skips */
+/* the arithmetic on samples. A second chip on a sound worker gets the */
+/* same register writes, DMA data and codec input, in order, and runs  */
+/* the same blocks (one per V2_BLOCK worker positions); the emulation  */
+/* thread waits for it once per sound buffer and then fills the output */
+/* ring as the block timer would have. A capture stream records        */
+/* computed audio into guest memory, so while one runs the chip here   */
+/* works alone (the worker's state is copied back first). A read of a  */
+/* register that holds computed values (v2_reg_computed) waits for the */
+/* worker and is answered from its chip.                               */
+/* ------------------------------------------------------------------ */
+
+/* An access for the worker's chip, before the block that runs next (or
+   is running: its DMA reads and codec input). */
+static void
+vw_send(vortex2_t *dev, int op, const void *data, uint32_t len)
+{
+    snd_worker_write_data(dev->worker, (int) (dev->wblk * V2_BLOCK), op, data, len);
+}
+
+/* Everything sent is carried out and every block posted is computed: the
+   worker's chip and output may be read. */
+static void
+vw_sync(vortex2_t *dev)
+{
+    snd_worker_sync(dev->worker, (int) (dev->wblk * V2_BLOCK));
+    dev->wunpub = 0;
+}
+
+/* Worker: the DMA reads and codec input of the block it runs next wait in
+   a queue (type, length, data), for its chip to take in the same order. */
+static void
+wq_put(vortex2_t *dev, int op, const void *data, uint32_t len)
+{
+    const uint32_t need = 8 + ((len + 3) & ~3u);
+
+    if ((dev->wq_wr + need) > dev->wq_size) {
+        dev->wq_size = (dev->wq_wr + need) * 2;
+        dev->wq      = (uint8_t *) realloc(dev->wq, dev->wq_size);
+    }
+    uint32_t *p = (uint32_t *) (dev->wq + dev->wq_wr);
+    p[0]        = op;
+    p[1]        = len;
+    memcpy(p + 2, data, len);
+    dev->wq_wr += need;
+}
+
+static const uint32_t *
+wq_take(vortex2_t *dev, int op, const char *what)
+{
+    const uint32_t *p = NULL;
+
+    if (dev->wq_rd != dev->wq_wr)
+        p = (const uint32_t *) (dev->wq + dev->wq_rd);
+    if ((p == NULL) || ((int) p[0] != op)) {
+        if (dev->wq_bad++ < 8)
+            pclog("Vortex2 worker: %s out of step\n", what);
+        return NULL;
+    }
+    dev->wq_rd += 8 + ((p[1] + 3) & ~3u);
+    if (dev->wq_rd == dev->wq_wr)
+        dev->wq_rd = dev->wq_wr = 0; /* the data stays until the next wq_put() */
+    return p + 2;
+}
+
+static void
+wh_mem_read(void *priv, uint32_t addr, uint8_t *buf, uint32_t len)
+{
+    vortex2_t      *dev = (vortex2_t *) priv;
+    const uint32_t *p   = wq_take(dev, WOP_MEMREAD, "DMA read");
+
+    if ((p != NULL) && ((p[0] != addr) || (p[1] != len)) && (dev->wq_bad++ < 8))
+        pclog("Vortex2 worker: DMA read %08x+%u out of step (queued %08x+%u)\n", addr, len, p[0], p[1]);
+    if ((p == NULL) || (p[0] != addr) || (p[1] != len))
+        memset(buf, 0, len);
+    else
+        memcpy(buf, p + 2, len);
+}
+
+static void
+wh_codec_adc(void *priv, float *l, float *r, int n)
+{
+    vortex2_t      *dev = (vortex2_t *) priv;
+    const uint32_t *p   = wq_take(dev, WOP_ADC, "codec input");
+
+    if ((p != NULL) && ((int) p[0] != n) && (dev->wq_bad++ < 8))
+        pclog("Vortex2 worker: codec input of %d frames out of step (queued %u)\n", n, p[0]);
+    if ((p == NULL) || ((int) p[0] != n)) {
+        memset(l, 0, sizeof(float) * n);
+        memset(r, 0, sizeof(float) * n);
+    } else {
+        memcpy(l, p + 1, sizeof(float) * n);
+        memcpy(r, p + 1 + n, sizeof(float) * n);
+    }
+}
+
+static void
+wh_mem_write(UNUSED(void *priv), UNUSED(uint32_t addr), UNUSED(const uint8_t *buf), UNUSED(uint32_t len))
+{
+    /* Capture streams run on the emulation thread's chip. */
+}
+
+/* Worker: positions [from, to) are blocks of V2_BLOCK. */
+static void
+vw_render(void *priv, int from, int to)
+{
+    vortex2_t *dev = (vortex2_t *) priv;
+
+    for (int p = from; p < to; p += V2_BLOCK) {
+        v2_run_block(dev->wchip, dev->wout[dev->wseq_w++ % V2W_OUT]);
+        if (dev->wq_rd != dev->wq_wr) {
+            if (dev->wq_bad++ < 8)
+                pclog("Vortex2 worker: a block left data unused\n");
+            dev->wq_rd = dev->wq_wr = 0;
+        }
+    }
+}
+
+static void
+vw_apply_data(void *priv, uint32_t op, const void *data, uint32_t len)
+{
+    vortex2_t      *dev = (vortex2_t *) priv;
+    const uint32_t *p   = (const uint32_t *) data;
+
+    switch (op) {
+        case WOP_WRITE:
+            v2_write(dev->wchip, p[0], p[1]);
+            break;
+        case WOP_RESET:
+            v2_reset(dev->wchip);
+            break;
+        default: /* for the chip to take while it runs */
+            wq_put(dev, (int) op, data, len);
+            break;
+    }
+}
+
+/* The codec input of this block, for the worker (and the check chip). */
+static void
+vw_record_adc(vortex2_t *dev, const float *l, const float *r, int n)
+{
+    if (dev->wactive) {
+        uint32_t rec[1 + 2 * V2_BLOCK];
+        rec[0] = n;
+        memcpy(&rec[1], l, sizeof(float) * n);
+        memcpy(&rec[1 + n], r, sizeof(float) * n);
+        vw_send(dev, WOP_ADC, rec, 4 + 8 * n);
+    }
+#ifdef VORTEX2_WORKER_CHECK
+    memcpy(dev->sadc[0], l, sizeof(float) * n);
+    memcpy(dev->sadc[1], r, sizeof(float) * n);
+    dev->sadc_n = n;
+#endif
+}
+
+#ifdef VORTEX2_WORKER_CHECK
+static void
+sh_codec_adc(void *priv, float *l, float *r, int n)
+{
+    vortex2_t *dev = (vortex2_t *) priv;
+
+    if (dev->sadc_n != n) {
+        dev->chk_read_bad++;
+        memset(l, 0, sizeof(float) * n);
+        memset(r, 0, sizeof(float) * n);
+        return;
+    }
+    memcpy(l, dev->sadc[0], sizeof(float) * n);
+    memcpy(r, dev->sadc[1], sizeof(float) * n);
+    dev->sadc_n = 0;
+}
+
+static void
+sh_mem_write(UNUSED(void *priv), UNUSED(uint32_t addr), UNUSED(const uint8_t *buf), UNUSED(uint32_t len))
+{
+}
+
+static void
+vw_check_read(vortex2_t *dev, uint32_t a, uint32_t v)
+{
+    uint32_t s = v2_read(dev->schip, a);
+
+    dev->chk_reads++;
+    if (s != v && dev->chk_read_bad++ < 16)
+        pclog("Vortex2 check: read %05x: %08x, full chip %08x\n", a, v, s);
+}
+#endif
+
+/* All accesses to the chip go through these. */
+static uint32_t
+vw_read(vortex2_t *dev, uint32_t a)
+{
+    v2_chip_t *c = dev->chip;
+    uint32_t   v = v2_read(c, a);
+
+    if (dev->wactive && v2_reg_computed(a)) {
+        vw_sync(dev);
+        v = v2_read(dev->wchip, a);
+        v2_set_last_bus(c, v);
+    }
+#ifdef VORTEX2_WORKER_CHECK
+    vw_check_read(dev, a, v);
+#endif
+    return v;
+}
+
+static void
+vw_write(vortex2_t *dev, uint32_t a, uint32_t v)
+{
+    v2_chip_t *c = dev->chip;
+
+    v2_write(c, a, v);
+    /* The worker's chip gets the same write. Writes fetch no DMA data (that
+       happens inside blocks only), so the order of the two doesn't matter. */
+    if (dev->wactive) {
+        const uint32_t rec[2] = { a, v };
+        vw_send(dev, WOP_WRITE, rec, sizeof(rec));
+    }
+#ifdef VORTEX2_WORKER_CHECK
+    v2_write(dev->schip, a, v);
+#endif
+}
+
+static void
+vw_reset(vortex2_t *dev)
+{
+    v2_chip_t *c = dev->chip;
+
+    v2_reset(c);
+    if (dev->wactive) {
+        const uint32_t none = 0;
+        vw_send(dev, WOP_RESET, &none, 0);
+    }
+#ifdef VORTEX2_WORKER_CHECK
+    v2_reset(dev->schip);
+#endif
+}
+
+static void
+vw_timer_expired(vortex2_t *dev)
+{
+    v2_chip_t *c = dev->chip;
+
+    v2_timer_expired(c);
+#ifdef VORTEX2_WORKER_CHECK
+    v2_timer_expired(dev->schip);
+#endif
+}
+
+static void
+vw_ext_irq(vortex2_t *dev, uint32_t bits, int set)
+{
+    v2_chip_t *c = dev->chip;
+
+    v2_ext_irq(c, bits, set);
+#ifdef VORTEX2_WORKER_CHECK
+    v2_ext_irq(dev->schip, bits, set);
+#endif
 }
 
 /* Register trace in the format of the real-card sessions' timeline.txt,
@@ -306,7 +640,7 @@ static void    fm_write(uint16_t port, uint8_t val, void *priv);
 static void
 legacy_remap(vortex2_t *dev)
 {
-    uint32_t ctl  = v2_read(dev->chip, V2_CHIP_CTRL);
+    uint32_t ctl  = vw_read(dev, V2_CHIP_CTRL);
     uint16_t midi = (ctl & 1) ? (0x300 + 0x10 * ((ctl >> 5) & 3)) : 0;
     uint16_t game = (ctl & 8) ? (0x200 + ((ctl >> 9) & 7)) : 0;
 
@@ -379,16 +713,16 @@ static void
 fm_file_or(vortex2_t *dev, int off, uint8_t v, int replace)
 {
     uint32_t a = V2_FM_FILE + (off & ~3), sh = (off & 3) * 8;
-    uint32_t w = v2_read(dev->chip, a);
+    uint32_t w = vw_read(dev, a);
     w          = replace ? ((w & ~(0xffu << sh)) | ((uint32_t) v << sh)) : (w | ((uint32_t) v << sh));
-    v2_write(dev->chip, a, w);
+    vw_write(dev, a, w);
 }
 
 static void
 fm_latch_update(vortex2_t *dev)
 {
-    uint32_t l = v2_read(dev->chip, V2_FM_LATCH);
-    v2_write(dev->chip, V2_FM_LATCH, (l & 0xe00) | (dev->fm_new ? 0x100 : 0) | dev->fm_index);
+    uint32_t l = vw_read(dev, V2_FM_LATCH);
+    vw_write(dev, V2_FM_LATCH, (l & 0xe00) | (dev->fm_new ? 0x100 : 0) | dev->fm_index);
 }
 
 static void
@@ -406,7 +740,7 @@ fm_timer_cb(vortex2_t *dev, int t)
         return;
     if (!(dev->fm_ctl & (t ? 0x20 : 0x40))) {
         dev->fm_flags |= t ? 0x20 : 0x40;
-        v2_ext_irq(dev->chip, V2_IRQ_FMTIMER, 1);
+        vw_ext_irq(dev, V2_IRQ_FMTIMER, 1);
     }
     fm_timer_start(dev, t); /* an OPL timer reloads and keeps running */
 }
@@ -486,7 +820,7 @@ legacy_mpu_irq(void *priv, int set)
 {
     vortex2_t *dev = (vortex2_t *) priv;
 
-    v2_ext_irq(dev->chip, V2_IRQ_MIDI, set);
+    vw_ext_irq(dev, V2_IRQ_MIDI, set);
 }
 
 static int
@@ -494,7 +828,7 @@ legacy_mpu_irq_pending(void *priv)
 {
     vortex2_t *dev = (vortex2_t *) priv;
 
-    return !!(v2_read(dev->chip, 0x2a000) & V2_IRQ_MIDI);
+    return !!(vw_read(dev, 0x2a000) & V2_IRQ_MIDI);
 }
 
 /* Registers 0x28800-0x2881f; returns 1 if handled. */
@@ -571,7 +905,7 @@ tr_read(vortex2_t *dev, uint32_t a)
 #endif
         return v;
     }
-    v = v2_read(dev->chip, a);
+    v = vw_read(dev, a);
 #ifdef ENABLE_VORTEX2_LOG
     if (dev->tracef)
         fprintf(dev->tracef, "%11.6f  R 0x%05x mmio 0x%08x\n", trace_time(dev), a, v);
@@ -588,7 +922,7 @@ tr_read(vortex2_t *dev, uint32_t a)
                 m |= 0xc0u << (8 * b);
         }
         if (m && (v & m))
-            v2_write(dev->chip, a, v & ~m);
+            vw_write(dev, a, v & ~m);
     }
     return v;
 }
@@ -606,8 +940,8 @@ tr_write(vortex2_t *dev, uint32_t a, uint32_t v)
         return;
     if (a == V2_FM_LATCH) {
         /* bits 9-11 hold what is written; the index and the OPL3 bit stay */
-        uint32_t l = v2_read(dev->chip, V2_FM_LATCH);
-        v2_write(dev->chip, V2_FM_LATCH, (l & 0x1ff) | (v & 0xe00));
+        uint32_t l = vw_read(dev, V2_FM_LATCH);
+        vw_write(dev, V2_FM_LATCH, (l & 0x1ff) | (v & 0xe00));
         return;
     }
     if (a == 0x29808) {
@@ -627,7 +961,7 @@ tr_write(vortex2_t *dev, uint32_t a, uint32_t v)
         vortex2_chip_reset(dev);
         return;
     }
-    v2_write(dev->chip, a, v);
+    vw_write(dev, a, v);
     if (a == V2_CHIP_CTRL)
         legacy_remap(dev);
 }
@@ -826,6 +1160,55 @@ host_codec_write(void *priv, uint8_t reg, uint16_t val)
    about 7 dB below the game sound there, against about 6 dB above in
    86Box at 0 dB with the CD mixer inputs at 0x00. A YouTube recording of
    the CD release gave 18 dB and a rough listening test 8 dB. */
+
+/* On the card the CD arrives as an analog signal, which the codec samples at
+   48 kHz. Here it arrives as 44.1 kHz frames, so they are converted with a
+   windowed sinc (CD_TAPS taps, Kaiser window, cut-off 20.5 kHz, CD_PHASES
+   phases with the coefficients interpolated between neighbouring phases):
+   linear interpolation left images of the treble only 11-21 dB down (a 15 kHz
+   tone at 18.9 kHz, a 10 kHz tone at 13.9 kHz) and lost 3.4 dB at 15 kHz. The
+   output lies CD_TAPS / 2 input frames (0.73 ms) behind the newest frame. */
+#define CD_PHASES 256
+static float cd_fir[CD_PHASES + 1][CD_TAPS];
+
+static double
+bessel_i0(double x)
+{
+    double s = 1.0, t = 1.0;
+
+    for (int k = 1; k < 50; k++) {
+        t *= (x / (2.0 * k)) * (x / (2.0 * k));
+        s += t;
+        if (t < 1e-12 * s)
+            break;
+    }
+    return s;
+}
+
+static void
+cd_fir_init(void)
+{
+    const double fc   = 20500.0 / 44100.0; /* cut-off, cycles per input frame */
+    const double beta = 8.0;
+
+    if (cd_fir[0][CD_TAPS / 2 - 1] != 0.0f)
+        return;
+    for (int p = 0; p <= CD_PHASES; p++) {
+        /* phase p: the output point lies p / CD_PHASES of the way from input
+           frame CD_TAPS / 2 - 1 to frame CD_TAPS / 2 of the history */
+        double c[CD_TAPS], sum = 0.0;
+        for (int t = 0; t < CD_TAPS; t++) {
+            double d = (double) t - (CD_TAPS / 2 - 1) - (double) p / CD_PHASES;
+            double w = d / (CD_TAPS / 2);
+            double s = (d == 0.0) ? 1.0 : sin(2.0 * M_PI * fc * d) / (2.0 * M_PI * fc * d);
+            c[t]     = (fabs(w) < 1.0) ? s * bessel_i0(beta * sqrt(1.0 - w * w)) / bessel_i0(beta) : 0.0;
+            sum += c[t];
+        }
+        for (int t = 0; t < CD_TAPS; t++)
+            cd_fir[p][t] = (float) (c[t] / sum);
+    }
+}
+
 static void
 host_codec_adc(void *priv, float *l, float *r, int n)
 {
@@ -856,21 +1239,39 @@ host_codec_adc(void *priv, float *l, float *r, int n)
     for (int i = 0; i < n; i++) {
         dev->cd_phase += 44100.0 / 48000.0;
         while (dev->cd_phase >= 1.0) {
+            float in[2] = { 0.0f, 0.0f };
             dev->cd_phase -= 1.0;
-            dev->cd_prev[0] = dev->cd_cur[0];
-            dev->cd_prev[1] = dev->cd_cur[1];
             if (dev->cd_primed && dev->cd_wr != dev->cd_rd) {
-                dev->cd_cur[0] = dev->cd_ring[dev->cd_rd % CD_RING][0];
-                dev->cd_cur[1] = dev->cd_ring[dev->cd_rd % CD_RING][1];
+                in[0] = dev->cd_ring[dev->cd_rd % CD_RING][0];
+                in[1] = dev->cd_ring[dev->cd_rd % CD_RING][1];
                 dev->cd_rd++;
-            } else {
+            } else
                 dev->cd_primed = 0; /* ran dry (or nothing playing): refill first */
-                dev->cd_cur[0] = dev->cd_cur[1] = 0.0f;
-            }
+            dev->cd_zeros = (in[0] == 0.0f && in[1] == 0.0f) ? dev->cd_zeros + 1 : 0;
+            for (int c = 0; c < 2; c++)
+                dev->cd_hist[c][dev->cd_hpos] = dev->cd_hist[c][dev->cd_hpos + CD_TAPS] = in[c];
+            dev->cd_hpos = (dev->cd_hpos + 1) % CD_TAPS;
         }
-        float f = (float) dev->cd_phase;
-        l[i] = (dev->cd_prev[0] + (dev->cd_cur[0] - dev->cd_prev[0]) * f) * gl;
-        r[i] = (dev->cd_prev[1] + (dev->cd_cur[1] - dev->cd_prev[1]) * f) * gr;
+        if (dev->cd_zeros >= CD_TAPS) {
+            /* a history of silence converts to exact silence */
+            l[i] = r[i] = 0.0f;
+        } else {
+            /* in double: a phase just below 1 rounds to 1.0 as a float */
+            double       pf = dev->cd_phase * CD_PHASES;
+            int          p  = (pf < CD_PHASES - 1) ? (int) pf : CD_PHASES - 1;
+            float        m  = (float) (pf - p);
+            const float *c0 = cd_fir[p], *c1 = cd_fir[p + 1];
+            const float *hl = &dev->cd_hist[0][dev->cd_hpos], *hr = &dev->cd_hist[1][dev->cd_hpos];
+            float        l0 = 0.0f, l1 = 0.0f, r0 = 0.0f, r1 = 0.0f;
+            for (int t = 0; t < CD_TAPS; t++) {
+                l0 += hl[t] * c0[t];
+                l1 += hl[t] * c1[t];
+                r0 += hr[t] * c0[t];
+                r1 += hr[t] * c1[t];
+            }
+            l[i] = (l0 + (l1 - l0) * m) * gl;
+            r[i] = (r0 + (r1 - r0) * m) * gr;
+        }
         if (host_in) {
             float hl, hr, mic;
             vortex2_in_frame(dev, &hl, &hr, &mic);
@@ -903,6 +1304,7 @@ host_codec_adc(void *priv, float *l, float *r, int n)
         }
     }
 #endif
+    vw_record_adc(dev, l, r, n);
 }
 
 #ifdef ENABLE_VORTEX2_LOG
@@ -946,30 +1348,27 @@ vortex2_update(vortex2_t *dev)
     }
 }
 
+/* The codec's volumes when a block runs: front and rear gains. */
 static void
-vortex2_block(void *priv)
+vortex2_block_gains(vortex2_t *dev, float *gl, float *gr, float *rl, float *rr)
 {
-    vortex2_t *dev = (vortex2_t *) priv;
-    int        ml = 32767, mr = 32767, pl = 32767, pr = 32767, sl = 32767, sr = 32767;
-
-    timer_advance_u64(&dev->block_timer, dev->block_latch);
-
-    vortex2_update(dev);
-    dev->block_tsc = tsc;
-    v2_run_block(dev->chip, dev->out);
-    vortex2_in_update(dev);
-    dev->frames += V2_BLOCK;
+    int ml = 32767, mr = 32767, pl = 32767, pr = 32767, sl = 32767, sr = 32767;
 
     if (dev->codec) {
         ac97_codec_getattn(dev->codec, 0x02, &ml, &mr);
         ac97_codec_getattn(dev->codec, 0x18, &pl, &pr);
         ac97_codec_getattn(dev->codec, 0x38, &sl, &sr);
     }
-    float gl = (float) ml * (float) pl / (32768.0f * 32768.0f);
-    float gr = (float) mr * (float) pr / (32768.0f * 32768.0f);
-    float rl = dev->rear_mix ? (float) sl / 32768.0f : 0.0f;
-    float rr = dev->rear_mix ? (float) sr / 32768.0f : 0.0f;
+    *gl = (float) ml * (float) pl / (32768.0f * 32768.0f);
+    *gr = (float) mr * (float) pr / (32768.0f * 32768.0f);
+    *rl = dev->rear_mix ? (float) sl / 32768.0f : 0.0f;
+    *rr = dev->rear_mix ? (float) sr / 32768.0f : 0.0f;
+}
 
+/* A block of the chip's output into the output ring. */
+static void
+vortex2_push(vortex2_t *dev, const float *out, float gl, float gr, float rl, float rr)
+{
     /* Mixing the rear pair in: each output saturates on its own (the chip's
        output clips at digital full scale before the codec's volume; run
        12), and the two pairs are then averaged by the rear volume. In four-
@@ -979,8 +1378,8 @@ vortex2_block(void *priv)
     float nl = 1.0f / (1.0f + rl), nr = 1.0f / (1.0f + rr);
 
     for (int n = 0; n < V2_BLOCK; n++) {
-        float l = dev->out[n * 4 + 0], r = dev->out[n * 4 + 1];
-        float bl = dev->out[n * 4 + 2], br = dev->out[n * 4 + 3];
+        float l = out[n * 4 + 0], r = out[n * 4 + 1];
+        float bl = out[n * 4 + 2], br = out[n * 4 + 3];
         l  = (l > 1.0f) ? 1.0f : ((l < -1.0f) ? -1.0f : l);
         r  = (r > 1.0f) ? 1.0f : ((r < -1.0f) ? -1.0f : r);
         bl = (bl > 1.0f) ? 1.0f : ((bl < -1.0f) ? -1.0f : bl);
@@ -999,15 +1398,156 @@ vortex2_block(void *priv)
     }
 }
 
+/* A block the worker computed into the output ring, with the volumes it
+   ran with. */
+static void
+vortex2_push_worker_block(vortex2_t *dev)
+{
+    const uint32_t seq = dev->wmeta_rd++;
+    const int      k   = seq % V2W_OUT;
+
+#ifdef VORTEX2_WORKER_CHECK
+    dev->chk_blocks++;
+    if (memcmp(dev->wout[k], dev->sout[k], sizeof(dev->wout[k])) && dev->chk_block_bad++ < 16)
+        pclog("Vortex2 check: block %u differs from the full chip's\n", seq);
+#endif
+    vortex2_push(dev, dev->wout[k], dev->wmeta[k].gl, dev->wmeta[k].gr, dev->wmeta[k].rl, dev->wmeta[k].rr);
+}
+
+/* vortex2_update() with blocks the worker computed: each goes into the
+   output ring at the source clock its block ran at, as the block timer
+   would have put it there, so the output is the same. */
+static void
+vortex2_catch_up(vortex2_t *dev)
+{
+    const int clk = SOUND_CLOCK(dev->clock, sound_pos_global);
+
+    if (dev->wmeta_rd == dev->wseq) {
+        vortex2_update(dev);
+        return;
+    }
+    vw_sync(dev);
+    for (; dev->pos < clk; dev->pos++) {
+        while (dev->wmeta_rd != dev->wseq && dev->wmeta[dev->wmeta_rd % V2W_OUT].pos <= dev->pos)
+            vortex2_push_worker_block(dev);
+        if (dev->ring_n > 0) {
+            dev->last[0] = dev->ring[dev->ring_rd * 2];
+            dev->last[1] = dev->ring[dev->ring_rd * 2 + 1];
+            dev->ring_rd = (dev->ring_rd + 1) % (V2_BLOCK * 8);
+            dev->ring_n--;
+        }
+        dev->buffer[dev->pos * 2]     = dev->last[0];
+        dev->buffer[dev->pos * 2 + 1] = dev->last[1];
+    }
+    while (dev->wmeta_rd != dev->wseq)
+        vortex2_push_worker_block(dev);
+}
+
+/* The worker takes over (state copied from the chip here, which turns
+   light) or hands back (state copied from the worker, everything it was
+   given carried out first). */
+static void
+vw_start(vortex2_t *dev)
+{
+    vw_sync(dev);
+    v2_copy_state(dev->wchip, dev->chip);
+    v2_set_light(dev->chip, 1);
+    dev->wactive = 1;
+#ifdef VORTEX2_WORKER_CHECK
+    dev->chk_starts++;
+#endif
+}
+
+static void
+vw_stop(vortex2_t *dev)
+{
+    vortex2_catch_up(dev);
+    vw_sync(dev);
+    v2_copy_state(dev->chip, dev->wchip);
+    v2_set_light(dev->chip, 0);
+    dev->wactive = 0;
+#ifdef VORTEX2_WORKER_CHECK
+    dev->chk_stops++;
+#endif
+}
+
+static void
+vortex2_block(void *priv)
+{
+    vortex2_t *dev = (vortex2_t *) priv;
+    float      gl, gr, rl, rr;
+
+    timer_advance_u64(&dev->block_timer, dev->block_latch);
+
+#ifdef ENABLE_VORTEX2_LOG
+    /* The diagnostic log's levels come from the chip here. */
+    const int full = v2_needs_full(dev->chip) || dev->log_routes;
+#else
+    const int full = v2_needs_full(dev->chip);
+#endif
+    if (dev->wactive && full)
+        vw_stop(dev);
+    else if (!dev->wactive && !full)
+        vw_start(dev);
+
+    if (dev->wactive) {
+        if ((dev->wseq - dev->wmeta_rd) >= V2W_OUT)
+            vortex2_catch_up(dev);
+        const int k       = dev->wseq % V2W_OUT;
+        dev->block_tsc    = tsc;
+        dev->wmeta[k].pos = SOUND_CLOCK(dev->clock, sound_pos_global);
+        /* Sends this block's DMA reads and codec input; the worker runs
+           it once anything comes for a later position. */
+        v2_run_block(dev->chip, dev->out);
+#ifdef VORTEX2_WORKER_CHECK
+        v2_run_block(dev->schip, dev->sout[k]);
+#endif
+        dev->wblk++;
+        dev->wseq++;
+        if (++dev->wunpub >= V2W_WAKE) {
+            snd_worker_advance(dev->worker, (int) (dev->wblk * V2_BLOCK));
+            dev->wunpub = 0;
+        }
+        vortex2_in_update(dev);
+        dev->frames += V2_BLOCK;
+        vortex2_block_gains(dev, &dev->wmeta[k].gl, &dev->wmeta[k].gr, &dev->wmeta[k].rl, &dev->wmeta[k].rr);
+        return;
+    }
+
+    vortex2_update(dev);
+    dev->block_tsc = tsc;
+    v2_run_block(dev->chip, dev->out);
+#ifdef VORTEX2_WORKER_CHECK
+    {
+        float s[V2_BLOCK * 4];
+        v2_run_block(dev->schip, s);
+        dev->chk_here++;
+        dev->chk_blocks++;
+        if (memcmp(s, dev->out, sizeof(s)) && dev->chk_block_bad++ < 16)
+            pclog("Vortex2 check: block (no worker) differs from the full chip's\n");
+    }
+#endif
+    vortex2_in_update(dev);
+    dev->frames += V2_BLOCK;
+    vortex2_block_gains(dev, &gl, &gr, &rl, &rr);
+    vortex2_push(dev, dev->out, gl, gr, rl, rr);
+}
+
 static void
 vortex2_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     vortex2_t *dev = (vortex2_t *) priv;
 
-    vortex2_update(dev);
+    vortex2_catch_up(dev);
     for (int c = 0; c < (int) len * 2; c++)
         buffer[c] += dev->buffer[c];
     dev->pos = 0;
+    /* Everything posted is in the output ring: the worker's positions
+       start over with the next buffer. */
+    if (dev->wblk) {
+        snd_worker_reset(dev->worker);
+        dev->wblk = 0;
+    }
 }
 
 static void
@@ -1019,7 +1559,7 @@ vortex2_irq_timer(void *priv)
        the period in every interrupt anyway. */
     if (dev->irq_period)
         timer_advance_u64(&dev->irq_timer, dev->irq_period);
-    v2_timer_expired(dev->chip);
+    vw_timer_expired(dev);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1060,7 +1600,7 @@ vortex2_mmio_writew(uint32_t addr, uint16_t val, void *priv)
     vortex2_t *dev   = (vortex2_t *) priv;
     uint32_t   a     = (addr & ~3) - dev->bar0;
     int        shift = (addr & 2) * 8;
-    uint32_t   old   = v2_read(dev->chip, a);
+    uint32_t   old   = vw_read(dev, a);
 
     tr_write(dev, a, (old & ~(0xffffu << shift)) | ((uint32_t) val << shift));
 }
@@ -1071,7 +1611,7 @@ vortex2_mmio_writeb(uint32_t addr, uint8_t val, void *priv)
     vortex2_t *dev   = (vortex2_t *) priv;
     uint32_t   a     = (addr & ~3) - dev->bar0;
     int        shift = (addr & 3) * 8;
-    uint32_t   old   = v2_read(dev->chip, a);
+    uint32_t   old   = vw_read(dev, a);
 
     tr_write(dev, a, (old & ~(0xffu << shift)) | ((uint32_t) val << shift));
 }
@@ -1092,7 +1632,7 @@ vortex2_mmio_writeb(uint32_t addr, uint8_t val, void *priv)
 static void
 io1_step(vortex2_t *dev)
 {
-    if (v2_read(dev->chip, 0x2a00c) & (1u << 19))
+    if (vw_read(dev, 0x2a00c) & (1u << 19))
         dev->index = (dev->index & ~0x3fcu) | ((dev->index + 4) & 0x3fcu);
 }
 
@@ -1111,7 +1651,7 @@ io1_put(vortex2_t *dev, uint16_t port, uint32_t val, uint32_t mask)
 {
     if (port & 4) {
         uint32_t a   = dev->index & 0x3fffc;
-        uint32_t old = (mask == 0xffffffff) ? 0 : v2_read(dev->chip, a);
+        uint32_t old = (mask == 0xffffffff) ? 0 : vw_read(dev, a);
         tr_write(dev, a, (old & ~mask) | (val & mask));
         io1_step(dev);
     } else
@@ -1271,7 +1811,7 @@ vortex2_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
             break;
         case 0xe0: /* PMCSR power state */
             if (((dev->pci_regs[0xe0] & 3) == 3) && !(val & 3))
-                v2_reset(dev->chip); /* NoSoftRst-: D3 -> D0 resets the chip */
+                vw_reset(dev); /* NoSoftRst-: D3 -> D0 resets the chip */
             dev->pci_regs[0xe0] = val & 0x03;
             break;
         default:
@@ -1329,7 +1869,7 @@ vortex2_chip_reset(vortex2_t *dev)
     /* Only the control word is put back to its reset value: what else the
        chip clears is not known (the driver reads 0x2a804 straight after and
        rewrites everything it uses), and the legacy decodes follow the word. */
-    v2_write(dev->chip, V2_CHIP_CTRL, 0x00303260);
+    vw_write(dev, V2_CHIP_CTRL, 0x00303260);
     dev->game_fired = 0;
     timer_disable(&dev->fm_timer[0]);
     timer_disable(&dev->fm_timer[1]);
@@ -1342,7 +1882,7 @@ vortex2_reset(void *priv)
 {
     vortex2_t *dev = (vortex2_t *) priv;
 
-    v2_reset(dev->chip);
+    vw_reset(dev);
     if (dev->codec)
         ac97_codec_reset(dev->codec);
     dev->game_fired = 0;
@@ -1360,6 +1900,8 @@ vortex2_init(UNUSED(const device_t *info))
 
     dev->rear_mix   = device_get_config_int("rear_mix");
     dev->cd_level   = powf(10.0f, device_get_config_int("cd_level") / 20.0f);
+    dev->cd_zeros   = CD_TAPS;
+    cd_fir_init();
 #ifdef ENABLE_VORTEX2_LOG
     dev->log_routes = device_get_config_int("log");
     if (dev->log_routes) {
@@ -1403,6 +1945,26 @@ vortex2_init(UNUSED(const device_t *info))
 
     dev->chip = v2_create(&host);
 
+    /* The worker's chip: DMA data and codec input come from the emulation
+       thread, nothing else leaves it but its output. */
+    memset(&host, 0, sizeof(host));
+    host.priv      = dev;
+    host.mem_read  = wh_mem_read;
+    host.mem_write = wh_mem_write;
+    host.codec_adc = wh_codec_adc;
+    dev->wchip     = v2_create(&host);
+    dev->worker    = snd_worker_create_data(dev, vw_render, NULL, vw_apply_data, V2W_DATA);
+#ifdef VORTEX2_WORKER_CHECK
+    memset(&host, 0, sizeof(host));
+    host.priv       = dev;
+    host.mem_read   = host_mem_read_plain;
+    host.mem_write  = sh_mem_write;
+    host.clock      = host_clock;
+    host.codec_read = host_codec_read;
+    host.codec_adc  = sh_codec_adc;
+    dev->schip      = v2_create(&host);
+#endif
+
     vortex2_pci_init_regs(dev);
     pci_add_card(PCI_ADD_NORMAL, vortex2_pci_read, vortex2_pci_write, dev, &dev->pci_slot);
 
@@ -1413,9 +1975,7 @@ vortex2_init(UNUSED(const device_t *info))
     mem_mapping_disable(&dev->mmio);
 
     /* SigmaTel STAC9708, as on the SQ2500. */
-    ac97_codec       = &dev->codec;
-    ac97_codec_count = 1;
-    ac97_codec_id    = 0;
+    ac97_codec_attach(&dev->codec, 1);
     device_add(&stac9708_device);
 
     dev->src_snd = sound_source_add_stream(I_NORMAL, vortex2_get_buffer, dev);
@@ -1426,17 +1986,13 @@ vortex2_init(UNUSED(const device_t *info))
     dev->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
     mpu401_init(dev->mpu, 0, -1, M_UART, device_get_config_int("receive_input401"));
     mpu401_irq_attach(dev->mpu, legacy_mpu_irq, legacy_mpu_irq_pending, dev);
-    /* The game port can be left off: Windows' legacy detection finds any
-       port answering at 0x201 and adds its own "Gameport Joystick" entry,
-       which then holds the address the Vortex's Gameport Interface asks
-       for. Off, nothing answers there and the card's legacy byte reads as
-       an empty port. */
+    /* The game port is part of the card: it answers only where the legacy
+       decode puts it (legacy_remap()). It can be left off; then nothing
+       answers there and the card's legacy byte reads as an empty port. */
     timer_add(&dev->fm_timer[0], fm_timer1, dev, 0);
     timer_add(&dev->fm_timer[1], fm_timer2, dev, 0);
-    if (device_get_config_int("gameport")) {
-        dev->gameport = gameport_add(&gameport_device);
-        gameport_remap(dev->gameport, 0);
-    }
+    if (device_get_config_int("gameport"))
+        dev->gameport = gameport_add(&gameport_pnp_device);
 
     vortex2_speed_changed(dev);
     timer_add(&dev->block_timer, vortex2_block, dev, 1);
@@ -1455,6 +2011,16 @@ vortex2_close(void *priv)
     sound_in_remove_split_handler(vortex2_in_put_buffer, dev);
     if (dev->in_started)
         sound_in_stop_input();
+    snd_worker_close(dev->worker);
+#ifdef VORTEX2_WORKER_CHECK
+    pclog("Vortex2 check: %u reads, %u differed; %u blocks, %u differed; worker data out of step %u\n",
+          dev->chk_reads, dev->chk_read_bad, dev->chk_blocks, dev->chk_block_bad, dev->wq_bad);
+    pclog("Vortex2 check: worker started %u, stopped %u times; %u blocks without it\n",
+          dev->chk_starts, dev->chk_stops, dev->chk_here);
+    v2_destroy(dev->schip);
+#endif
+    v2_destroy(dev->wchip);
+    free(dev->wq);
     v2_destroy(dev->chip);
     free(dev->mpu);
 #ifdef ENABLE_VORTEX2_LOG

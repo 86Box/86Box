@@ -26,6 +26,8 @@ typedef struct fixture_t {
 
 static fixture_t    f;
 static pc98_video_t v;
+static uint8_t      font[PC98_FONT_ADDRESS_SIZE];
+
 static uint16_t
 rd(void *p, uint32_t a)
 {
@@ -54,6 +56,13 @@ init_gdc(void)
     f.g.ra[8] = f.g.ra[9] = 0xff;
     f.g.pattern           = 0xffff;
 }
+
+static uint8_t
+gdc_status(void)
+{
+    return upd7220_read(&f.g, 0);
+}
+
 static void
 settle(upd7220_t *g)
 {
@@ -257,32 +266,38 @@ clocked_drawing_and_fifo(void)
     uint8_t p = 40;
     upd7220_write(&f.g, 1, 0x47);
     upd7220_write(&f.g, 0, p);
-    CHECK(f.g.fifo_count == 1 && !(upd7220_read(&f.g, 0) & UPD7220_SR_DRAW));
+    CHECK(!(gdc_status() & (UPD7220_SR_EMPTY | UPD7220_SR_DRAW)));
     CHECK(upd7220_read(&f.g, 1) == 0xff); /* Does not erase input. */
     upd7220_advance(&f.g, 11);
-    CHECK(f.g.pitch == 40 && f.g.fifo_count == 0);
+    CHECK(f.g.pitch == 40 && (gdc_status() & UPD7220_SR_EMPTY));
     upd7220_advance(&f.g, 1);
     f.g.mask = 1;
     figs(&f.g, 0, 2, 7, 8, 8, 0x3fff, 0x3fff);
     upd7220_write(&f.g, 1, 0x6c);
     CHECK(f.writes == 0);
     upd7220_advance(&f.g, 18);
-    CHECK((upd7220_read(&f.g, 0) & UPD7220_SR_DRAW) && f.writes == 0);
+    CHECK((gdc_status() & UPD7220_SR_DRAW) && f.writes == 0);
     upd7220_advance(&f.g, 4);
     CHECK(f.writes == 1 && f.ram[0] == 1 && f.g.mask == 2);
-    for (unsigned i = 0; i < 16; i++)
+    /* Overflow discards the oldest command (START) and keeps PITCH last. */
+    upd7220_write(&f.g, 1, 0x6b);
+    for (unsigned i = 1; i < 15; i++)
         upd7220_write(&f.g, 1, 0x46);
-    CHECK(f.g.fifo_count == 16 && (upd7220_read(&f.g, 0) & UPD7220_SR_FULL));
-    upd7220_write(&f.g, 1, 0x47); /* Overflow cannot bypass the engine. */
-    CHECK(f.g.fifo_count == 16);
-    CHECK(f.g.fifo[(f.g.fifo_tail + 15) & 15] == 0x47);
+    CHECK(!(gdc_status() & UPD7220_SR_FULL));
+    upd7220_write(&f.g, 1, 0x46);
+    CHECK(gdc_status() & UPD7220_SR_FULL);
+    upd7220_write(&f.g, 1, 0x47);
+    CHECK(gdc_status() & UPD7220_SR_FULL);
     upd7220_advance(&f.g, 27);
-    CHECK(f.writes == 7 && (upd7220_read(&f.g, 0) & UPD7220_SR_DRAW));
+    CHECK(f.writes == 7 && (gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 1);
-    CHECK(f.writes == 8 && !(upd7220_read(&f.g, 0) & UPD7220_SR_DRAW));
-    CHECK(f.g.fifo_count == 15 && !(upd7220_read(&f.g, 0) & UPD7220_SR_FULL));
+    CHECK(f.writes == 8 && !(gdc_status() & UPD7220_SR_DRAW));
+    CHECK(!(gdc_status() & (UPD7220_SR_FULL | UPD7220_SR_EMPTY)));
     settle(&f.g);
-    CHECK(f.g.fifo_count == 0 && f.g.pitch == 40);
+    CHECK((gdc_status() & UPD7220_SR_EMPTY) && !f.g.de && f.g.pitch == 40);
+    upd7220_write(&f.g, 0, 42);
+    settle(&f.g);
+    CHECK(f.g.pitch == 42);
 }
 static void
 work_scaling_and_wdat(void)
@@ -298,9 +313,9 @@ work_scaling_and_wdat(void)
     upd7220_write(&f.g, 0, word[0]);
     upd7220_write(&f.g, 0, word[1]);
     upd7220_advance(&f.g, 18 + 4 * 63);
-    CHECK(f.writes == 63 && (f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 63 && (gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 4);
-    CHECK(f.writes == 64 && !(f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 64 && !(gdc_status() & UPD7220_SR_DRAW));
     CHECK(f.ram[0] == 0xa55a && f.ram[63] == 0xa55a && f.g.ead == 64);
     CHECK(f.g.figs.dc == 0);
     upd7220_write(&f.g, 0, 0xaa);
@@ -318,7 +333,7 @@ reset_recovers_full_fifo(void)
     for (unsigned i = 0; i < 16; i++)
         upd7220_write(&f.g, 1, 0x46);
     upd7220_write(&f.g, 1, 0);
-    CHECK(f.g.fifo_count == 0 && !(f.g.sr & (UPD7220_SR_DRAW | UPD7220_SR_DMA)));
+    CHECK((gdc_status() & (UPD7220_SR_EMPTY | UPD7220_SR_DRAW | UPD7220_SR_DMA)) == UPD7220_SR_EMPTY);
     settle(&f.g);
     CHECK(f.writes == 1 && f.g.ead == 0 && f.g.mask == 0);
 }
@@ -331,24 +346,27 @@ rdat_refill_and_abort(void)
             f.ram[i] = (uint16_t) (0xb000 + i);
         figs(&f.g, 0, 2, 19, 8, 8, 0x3fff, 0x3fff);
         cmd(&f.g, (uint8_t) (0xa0 | (type << 3)), NULL, 0);
-        CHECK(f.g.fifo_count == 16 && (f.g.sr & UPD7220_SR_DRDY));
+        CHECK(f.g.fifo_count == (type ? 16 : 15) && (gdc_status() & UPD7220_SR_DRDY));
         if (type == 0) {
             CHECK(upd7220_read(&f.g, 1) == 0);
-            upd7220_advance(&f.g, 100);
-            CHECK(f.g.fifo_count == 15); /* Need two free bytes. */
-            CHECK(upd7220_read(&f.g, 1) == 0xb0);
+            CHECK(!(gdc_status() & UPD7220_SR_DRDY));
             upd7220_advance(&f.g, 3);
-            CHECK(f.g.fifo_count == 14);
+            CHECK(f.g.fifo_count == 15 && upd7220_read(&f.g, 1) == 0xff);
             upd7220_advance(&f.g, 1);
-            CHECK(f.g.fifo_count == 16);
+            CHECK(f.g.fifo_count == 14 && (gdc_status() & UPD7220_SR_DRDY));
+            CHECK(upd7220_read(&f.g, 1) == 0xb0);
+            upd7220_advance(&f.g, 4);
+            CHECK(f.g.fifo_count == 15 && (gdc_status() & UPD7220_SR_DRDY));
         }
         /* CURD replaces unread output; it must not inherit RDAT's count. */
         cmd(&f.g, 0xe0, NULL, 0);
-        CHECK(f.g.transfer_words_left == 0 && f.g.fifo_count == 5);
-        for (unsigned i = 0; i < 5; i++)
+        CHECK(f.g.transfer_words_left == 0 && f.g.fifo_count == 4);
+        for (unsigned i = 0; i < 5; i++) {
+            CHECK(gdc_status() & UPD7220_SR_DRDY);
             (void) upd7220_read(&f.g, 1);
-        settle(&f.g);
-        CHECK(f.g.fifo_count == 0 && !(f.g.sr & UPD7220_SR_DRDY));
+            upd7220_advance(&f.g, 4);
+        }
+        CHECK((gdc_status() & (UPD7220_SR_EMPTY | UPD7220_SR_DRDY)) == UPD7220_SR_EMPTY);
     }
 }
 static void
@@ -357,7 +375,7 @@ dma_word_addresses_and_reset(void)
     init_gdc();
     f.ram[0] = 0x1234;
     f.ram[1] = 0xabcd;
-    figs(&f.g, 0, 2, 1, 8, 8, 0x3fff, 0x3fff);
+    figs(&f.g, 0, 2, 0, 2, 1, 0x3fff, 0x3fff);
     cmd(&f.g, 0xa4, NULL, 0);
     CHECK(f.drq == 1);
     CHECK(upd7220_dack_read(&f.g) == 0x34);
@@ -371,8 +389,191 @@ dma_word_addresses_and_reset(void)
     cmd(&f.g, 0x24, NULL, 0);
     CHECK(f.drq == 1);
     upd7220_reset(&f.g);
-    CHECK(f.drq == 0 && f.g.sr == UPD7220_SR_EMPTY && f.g.mask == 0xffff);
+    CHECK(f.drq == 0 && gdc_status() == UPD7220_SR_EMPTY && f.g.mask == 0xffff);
 }
+
+static void
+nec_dma_rectangles(void)
+{
+    /* Word DMAW examples from NEC Design Manual 4.21.3. */
+    const unsigned start = 0x200;
+    const uint8_t cursor[] = { 0, 2, 0 };
+    const uint8_t mask[]   = { 0xff, 0xff };
+    const int across[]    = { 40, 41, 1, -39, -40, -41, -1, 39 };
+    const int between[]   = { -1, 39, 40, 41, 1, -39, -40, -41 };
+    for (unsigned dir = 0; dir < 8; dir++) {
+        init_gdc();
+        cmd(&f.g, 0x49, cursor, sizeof(cursor));
+        cmd(&f.g, 0x4a, mask, sizeof(mask));
+        figs(&f.g, 0, dir, 5, 3, 0, 0x3fff, 0x3fff);
+        cmd(&f.g, 0x24, NULL, 0);
+        for (unsigned byte = 1; byte <= 24; byte++) {
+            CHECK(f.drq);
+            upd7220_dack_write(&f.g, (uint8_t) byte);
+            upd7220_advance(&f.g, 4);
+        }
+        CHECK(!f.drq && f.writes == 12 && !(gdc_status() & UPD7220_SR_DMA));
+        for (int row = 0; row < 6; row++) {
+            const int addr = (int) start + row * between[dir];
+            const unsigned lo = 4 * (unsigned) row + 1;
+            CHECK(f.ram[addr] == (lo | ((lo + 1) << 8)));
+            CHECK(f.ram[addr + across[dir]] == ((lo + 2) | ((lo + 3) << 8)));
+        }
+        cmd(&f.g, 0x49, cursor, sizeof(cursor));
+        cmd(&f.g, 0x4a, mask, sizeof(mask));
+        figs(&f.g, 0, dir, 5, 2, 1, 0x3fff, 0x3fff);
+        cmd(&f.g, 0xa4, NULL, 0);
+        for (unsigned byte = 1; byte <= 24; byte++) {
+            CHECK(f.drq && upd7220_dack_read(&f.g) == byte);
+            upd7220_advance(&f.g, 4);
+        }
+        CHECK(!f.drq && !(gdc_status() & UPD7220_SR_DMA));
+    }
+    for (unsigned lane = 0; lane < 2; lane++) {
+        init_gdc();
+        f.ram[0] = f.ram[1] = f.ram[2] = 0xa55a;
+        f.ram[40] = f.ram[41] = f.ram[42] = 0xa55a;
+        figs(&f.g, 0, 2, 1, 2, 0, 0x3fff, 0x3fff);
+        cmd(&f.g, (uint8_t) (0x34 | (lane << 3)), NULL, 0);
+        for (unsigned byte = 1; byte <= 6; byte++)
+            upd7220_dack_write(&f.g, (uint8_t) byte);
+        CHECK(!f.drq && f.writes == 6);
+        CHECK(f.ram[3] == 0 && f.ram[40] == (lane ? 0x045a : 0xa504));
+        f.g.ead = 0;
+        cmd(&f.g, (uint8_t) (0xb4 | (lane << 3)), NULL, 0);
+        for (unsigned byte = 1; byte <= 6; byte++)
+            CHECK(f.drq && upd7220_dack_read(&f.g) == byte);
+        CHECK(!f.drq);
+    }
+}
+
+static void
+nec_light_pen_and_cursor_readback(void)
+{
+    init_gdc();
+    upd7220_set_bus_position(&f.g, 12, 4);
+    upd7220_lpen(&f.g, 1, 0x23456);
+    CHECK(!(gdc_status() & UPD7220_SR_LPEN));
+    upd7220_lpen(&f.g, 0, 0);
+    upd7220_lpen(&f.g, 1, 0x23456);
+    CHECK(!(gdc_status() & UPD7220_SR_LPEN)); /* Same field. */
+    upd7220_lpen(&f.g, 0, 0);
+    upd7220_set_retrace(&f.g, 0, 1, 1);
+    upd7220_set_retrace(&f.g, 0, 0, 0);
+    upd7220_set_bus_position(&f.g, 14, 4);
+    upd7220_lpen(&f.g, 1, 0x23456);
+    CHECK(!(gdc_status() & UPD7220_SR_LPEN)); /* Different raster position. */
+    upd7220_lpen(&f.g, 0, 0);
+    for (unsigned field = 0; field < 2; field++) {
+        upd7220_set_retrace(&f.g, 0, 1, 1);
+        upd7220_set_retrace(&f.g, 0, 0, 0);
+    }
+    upd7220_lpen(&f.g, 1, 0x23456);
+    CHECK(!(gdc_status() & UPD7220_SR_LPEN)); /* Skipped field. */
+    upd7220_lpen(&f.g, 0, 0);
+    upd7220_set_retrace(&f.g, 0, 1, 1);
+    upd7220_set_retrace(&f.g, 0, 0, 0);
+    upd7220_lpen(&f.g, 1, 0x23456);
+    CHECK(gdc_status() & UPD7220_SR_LPEN);
+    cmd(&f.g, 0xc0, NULL, 0);
+    CHECK(!(gdc_status() & UPD7220_SR_LPEN));
+    CHECK(upd7220_read(&f.g, 1) == 0x56);
+    upd7220_advance(&f.g, 4);
+    CHECK(upd7220_read(&f.g, 1) == 0x34);
+    upd7220_advance(&f.g, 4);
+    CHECK(upd7220_read(&f.g, 1) == 0x02);
+
+    const uint8_t cursor[] = { 0x21, 0x43, 0x12 };
+    cmd(&f.g, 0x49, cursor, sizeof(cursor));
+    upd7220_write(&f.g, 1, 0xe0);
+    upd7220_advance(&f.g, 17);
+    CHECK(!(gdc_status() & UPD7220_SR_DRDY));
+    upd7220_advance(&f.g, 1);
+    CHECK(gdc_status() & UPD7220_SR_DRDY);
+    CHECK(upd7220_read(&f.g, 1) == 0x21);
+    upd7220_advance(&f.g, 3);
+    CHECK(!(gdc_status() & UPD7220_SR_DRDY));
+    CHECK(upd7220_read(&f.g, 1) == 0xff);
+    upd7220_advance(&f.g, 1);
+    CHECK(upd7220_read(&f.g, 1) == 0x43);
+    upd7220_write(&f.g, 1, 0x00); /* Reset while the next byte is in flight. */
+    settle(&f.g);
+    CHECK(gdc_status() == UPD7220_SR_EMPTY && upd7220_read(&f.g, 1) == 0xff);
+}
+
+static void
+nec_draw_wait(void)
+{
+    const uint8_t sync[] = { 2, 38, 0x43, 12, 0x82, 7, 0x90, 0x65 };
+    init_gdc();
+    cmd(&f.g, 0x0f, sync, sizeof(sync));
+    figs(&f.g, 0, 2, 4, 8, 8, 0x3fff, 0x3fff);
+    upd7220_lpen(&f.g, 1, 0);
+    upd7220_advance(&f.g, 5);
+    cmd(&f.g, 0x6c, NULL, 0);
+    CHECK(!f.writes && !upd7220_next_event(&f.g));
+    CHECK(!(gdc_status() & UPD7220_SR_LPEN));
+    upd7220_lpen(&f.g, 0, 0);
+    upd7220_advance(&f.g, 4);
+    CHECK(f.writes == 1);
+    upd7220_lpen(&f.g, 1, 0);
+    upd7220_advance(&f.g, 4);
+    CHECK(f.writes == 2 && upd7220_next_event(&f.g) == 4);
+    settle(&f.g);
+    CHECK(f.writes == 3 && !upd7220_next_event(&f.g));
+    upd7220_lpen(&f.g, 0, 0);
+    settle(&f.g);
+    CHECK(f.writes == 5 && !(gdc_status() & UPD7220_SR_DRAW));
+}
+
+static void
+nec_figure_patterns(void)
+{
+    /* NEC Design Manual Figure 4.26, in ascending PRAM address order. */
+    const uint8_t glyph[] = { 0, 0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f };
+    const uint16_t rows[] = { 0x1f, 1, 1, 0xf, 1, 1, 0x1f };
+    const uint8_t cursor[] = { 0x40, 0, 0x40 };
+    init_gdc();
+    cmd(&f.g, 0x78, glyph, sizeof(glyph));
+    cmd(&f.g, 0x49, cursor, sizeof(cursor));
+    figs(&f.g, 2, 6, 6, 5, 5, 0x3fff, 0x3fff);
+    cmd(&f.g, 0x23, NULL, 0);
+    cmd(&f.g, 0x68, NULL, 0);
+    CHECK(f.writes == 35);
+    for (unsigned row = 0; row < sizeof(rows) / sizeof(rows[0]); row++)
+        CHECK(f.ram[0x40 + row * 40] == rows[row]);
+
+    init_gdc();
+    const uint8_t pattern[] = { 0x08, 0x80 };
+    const uint8_t rect_cursor[] = { 0xe0, 1, 0 };
+    cmd(&f.g, 0x78, pattern, sizeof(pattern));
+    cmd(&f.g, 0x49, rect_cursor, sizeof(rect_cursor));
+    figs(&f.g, 8, 2, 3, 3, 6, 0x3fff, 3);
+    cmd(&f.g, 0x6c, NULL, 0);
+    CHECK(f.writes == 18);
+    CHECK(f.ram[12 * 40] == 8); /* Pattern bit 3 on the first corner. */
+    CHECK(f.ram[9 * 40] == 1);  /* Pattern bit 15 on the fourth side. */
+}
+
+static void
+nec_unsigned_vector_d1(void)
+{
+    const uint8_t sync[] = { 2, 62, 0x43, 12, 0x42, 7, 0x90, 0x65 };
+    const uint8_t cursor[] = { 0, 0, 0 };
+    init_gdc();
+    cmd(&f.g, 0x0f, sync, sizeof(sync));
+    cmd(&f.g, 0x49, cursor, sizeof(cursor));
+    CHECK(f.g.pitch == 320);
+    figs(&f.g, 1, 0, 5500, 2900, 0x3fff + 1 - 2600, 8400, 0x3fff);
+    upd7220_write(&f.g, 1, 0x6c);
+    upd7220_advance(&f.g, 18 + 4 * 5);
+    /* User's Manual 4-12, nearest dependent coordinate for 4200/5500. */
+    CHECK(f.ram[0] == 1 && f.ram[320] == 2 && f.ram[640] == 4 && f.ram[960] == 4);
+    CHECK(f.writes == 5 && f.ram[1280] == 8);
+    settle(&f.g);
+    CHECK(f.writes == 5501);
+}
+
 static void
 long_parameter_stream(void)
 {
@@ -396,21 +597,21 @@ rectangle_character_and_empty_work(void)
     figs(&f.g, 8, 2, 0, 11, 9, 0x3fff, 0x3fff);
     upd7220_write(&f.g, 1, 0x6c);
     upd7220_advance(&f.g, 18 + 4 * 40 - 1);
-    CHECK(f.writes == 39 && (f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 39 && (gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 1);
-    CHECK(f.writes == 40 && !(f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 40 && !(gdc_status() & UPD7220_SR_DRAW));
     figs(&f.g, 8, 2, 0, 0, 0, 0x3fff, 0x3fff);
     cmd(&f.g, 0x6c, NULL, 0);
-    CHECK(f.writes == 40 && !(f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 40 && !(gdc_status() & UPD7220_SR_DRAW));
 
     uint8_t zoom = 2;
     cmd(&f.g, 0x46, &zoom, 1);
     figs(&f.g, 2, 2, 5, 8, 8, 0x3fff, 0x3fff);
     upd7220_write(&f.g, 1, 0x68);
     upd7220_advance(&f.g, 16 + 4 * 432 + 6 * 17 - 1);
-    CHECK(f.writes == 471 && (f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 471 && (gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 1);
-    CHECK(f.writes == 472 && !(f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 472 && !(gdc_status() & UPD7220_SR_DRAW));
 
     /* Display zoom lengthens memory cycles separately from character zoom. */
     zoom = 0x20;
@@ -418,9 +619,9 @@ rectangle_character_and_empty_work(void)
     figs(&f.g, 0, 2, 0, 8, 8, 0x3fff, 0x3fff);
     upd7220_write(&f.g, 1, 0x6c);
     upd7220_advance(&f.g, 23);
-    CHECK(f.writes == 472 && (f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 472 && (gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 1);
-    CHECK(f.writes == 473 && !(f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 473 && !(gdc_status() & UPD7220_SR_DRAW));
 }
 
 static void
@@ -440,6 +641,55 @@ bus_fixture(unsigned mode, unsigned line, unsigned h, unsigned zoom)
     f.g.disp = (uint8_t) zoom;
     upd7220_enable_bus_timing(&f.g, 1);
     upd7220_set_bus_position(&f.g, h, (uint16_t) line);
+}
+
+static void
+nec_sync_counts(void)
+{
+    const uint8_t sync[]  = { 0x02, 0x4e, 0x43, 0x0c, 0x02, 0x47, 0x90, 0x65 };
+    const uint8_t reset[] = { 0x02, 0xff, 0x03, 0x0c, 0x42, 0x80, 0, 0 };
+
+    init_gdc();
+    cmd(&f.g, 0x0f, sync, sizeof(sync));
+    CHECK(f.g.aw == 80 && f.g.pitch == 80);
+    CHECK(f.g.al == 400 && f.g.vfp == 7 && f.g.vbp == 25 && f.g.vs == 2);
+
+    cmd(&f.g, 0x00, reset, sizeof(reset));
+    CHECK(f.g.aw == 256 && f.g.pitch == 256);
+    CHECK(f.g.al == 1024 && f.g.vfp == 64 && f.g.vbp == 64 && f.g.vs == 32);
+    CHECK(f.g.vh == 1);
+}
+
+static void
+nec_cchar_blink_rate(void)
+{
+    const uint8_t full[] = { 0x8f, 0x40, 0x7e };
+    const uint8_t edit[] = { 0x8f, 0x82, 0x38 };
+
+    init_gdc();
+    cmd(&f.g, 0x4b, full, sizeof(full));
+    CHECK(f.g.br == 25 && f.g.cbot == 15);
+    cmd(&f.g, 0x4b, edit, 2);
+    CHECK(f.g.br == 26 && f.g.ctop == 2 && f.g.cbot == 15);
+    cmd(&f.g, 0x4b, edit, sizeof(edit));
+    CHECK(f.g.br == 2 && f.g.cbot == 7);
+}
+
+static void
+nec_mode_only_sync(void)
+{
+    bus_fixture(2, 25, 0, 0);
+    const uint8_t mode = 0x12;
+    const uint8_t pitch = 42;
+    cmd(&f.g, 0x47, &pitch, 1);
+    cmd(&f.g, 0x0f, &mode, 1);
+    CHECK(f.g.aw == 40 && f.g.al == 400 && f.g.pitch == 42);
+    upd7220_set_bus_position(&f.g, 0, 25);
+    upd7220_write(&f.g, 1, 0x6c);
+    upd7220_advance(&f.g, 83);
+    CHECK(f.writes == 0 && (gdc_status() & UPD7220_SR_DRAW));
+    upd7220_advance(&f.g, 1);
+    CHECK(f.writes == 1);
 }
 
 /* An independent edge-by-edge oracle: each clock interval must be free,
@@ -482,9 +732,9 @@ display_bus_arbitration(void)
                         }
                         upd7220_write(&f.g, 1, 0x6c);
                         upd7220_advance(&f.g, grant - initial + cost - 1);
-                        CHECK(f.writes == 0 && (f.g.sr & UPD7220_SR_DRAW));
+                        CHECK(f.writes == 0 && (gdc_status() & UPD7220_SR_DRAW));
                         upd7220_advance(&f.g, 1);
-                        CHECK(f.writes == 1 && !(f.g.sr & UPD7220_SR_DRAW));
+                        CHECK(f.writes == 1 && !(gdc_status() & UPD7220_SR_DRAW));
                         CHECK(f.g.bus_hclock == (grant + cost) % 106);
                         CHECK(f.g.bus_line == ((grant + cost) / 106) % 440);
                     }
@@ -502,9 +752,13 @@ bus_chunk_invariance_and_reset(void)
     upd7220_advance(&f.g, 9000);
     for (unsigned i = 0; i < 9000; i++)
         upd7220_advance(&other.g, 1);
-    other.g.opaque = &f;
-    CHECK(!memcmp(&f, &other, sizeof(f)));
-    CHECK(f.writes == 1000);
+    /* Compare the output and timing, excluding callbacks and struct padding. */
+    CHECK(f.writes == 1000 && other.writes == f.writes);
+    CHECK(!memcmp(f.ram, other.ram, sizeof(f.ram)));
+    CHECK(f.drq == other.drq && gdc_status() == upd7220_read(&other.g, 0));
+    CHECK(upd7220_next_event(&f.g) == upd7220_next_event(&other.g));
+    CHECK(f.g.bus_hclock == other.g.bus_hclock && f.g.bus_line == other.g.bus_line);
+    CHECK(f.g.ead == other.g.ead && f.g.mask == other.g.mask);
     upd7220_advance(&f.g, 440u * 106u + 13u);
     CHECK(f.g.bus_hclock == (other.g.bus_hclock + 13u) % 106u);
     bus_fixture(22, 25, 0, 0);
@@ -527,14 +781,14 @@ character_row_preparation(void)
     upd7220_write(&f.g, 1, 0x47); /* Parser waits through the row gap. */
     upd7220_write(&f.g, 0, 77);
     upd7220_advance(&f.g, 16 + 8 * 4);
-    CHECK(f.writes == 8 && !(f.g.sr & UPD7220_SR_DRAW));
-    CHECK(f.g.row_waiting && f.g.fifo_count == 2);
+    CHECK(f.writes == 8 && !(gdc_status() & UPD7220_SR_DRAW));
+    CHECK(!(gdc_status() & UPD7220_SR_EMPTY) && f.g.pitch == 40);
     upd7220_advance(&f.g, 5);
-    CHECK(f.writes == 8 && !(f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 8 && !(gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 1);
-    CHECK((f.g.sr & UPD7220_SR_DRAW) && f.writes == 8);
+    CHECK((gdc_status() & UPD7220_SR_DRAW) && f.writes == 8);
     upd7220_advance(&f.g, 8 * 4);
-    CHECK(f.writes == 16 && !(f.g.sr & UPD7220_SR_DRAW));
+    CHECK(f.writes == 16 && !(gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 12);
     CHECK(f.g.pitch == 77);
 }
@@ -543,6 +797,8 @@ static void
 dma_blanking_windows(void)
 {
     bus_fixture(22, 24, 61, 0);
+    f.g.figs.d  = 0;
+    f.g.figs.d2 = 0;
     upd7220_write(&f.g, 1, 0xa4);
     upd7220_advance(&f.g, 14); /* Back porch AW: two-byte request. */
     CHECK(f.drq && upd7220_next_event(&f.g) == 5);
@@ -555,8 +811,9 @@ dma_blanking_windows(void)
     CHECK(f.drq);
     upd7220_dack_read(&f.g);
     upd7220_dack_read(&f.g);
-    CHECK(!f.drq && !(f.g.sr & UPD7220_SR_DMA));
+    CHECK(!f.drq && !(gdc_status() & UPD7220_SR_DMA));
     bus_fixture(6, 25, 0, 0);
+    f.g.figs.d = 1;
     upd7220_write(&f.g, 1, 0x24);
     upd7220_advance(&f.g, 12);
     CHECK(f.drq); /* Flash mode permits active display. */
@@ -569,16 +826,52 @@ dma_blanking_windows(void)
 }
 
 static void
+dma_immediate_ack_at_bus_edge(void *opaque, int level)
+{
+    fixture_t *t = opaque;
+    t->drq = level;
+    if (level)
+        upd7220_dack_write(&t->g, 0x5a);
+}
+
+static void
+dma_ack_preserves_command_clocks(void)
+{
+    for (unsigned single_step = 0; single_step < 2; single_step++) {
+        bus_fixture(2, 0, 80, 0); /* Begin low-byte DMA during HBLANK. */
+        f.g.figs.d = 0;
+        f.g.drq_changed = dma_immediate_ack_at_bus_edge;
+        upd7220_write(&f.g, 1, 0x34);
+        upd7220_advance(&f.g, 12);
+        upd7220_write(&f.g, 1, 0x47);
+        upd7220_write(&f.g, 0, 31);
+        if (single_step) {
+            for (unsigned i = 0; i < 14; i++)
+                upd7220_advance(&f.g, 1);
+        } else {
+            upd7220_advance(&f.g, 14);
+        }
+        CHECK(f.ram[0] == 0x5a && !f.drq);
+        CHECK(upd7220_next_event(&f.g) == 10);
+        upd7220_advance(&f.g, 12);
+        CHECK(f.g.pitch == 31);
+    }
+}
+
+static void
 rendering_characterization(void)
 {
     /* Snapshots of the pre-refactor renderer with complete FIGS parameters.
      * 480 cases: five primitives, eight directions, four RMW modes, three
      * character zooms. These preserve existing geometry, not certify hardware.
-     * Hashes include the whole VRAM, final EAD/mask/direction and write count. */
+     * Hashes include the whole VRAM, final EAD/mask/direction and write count.
+     * The GCHRD snapshot was retaken once its rows were aligned and drawn
+     * from RA15; graphics_character_geometry checks that picture directly.
+     * nec_figure_patterns verifies the rectangle's continuous pattern phase. */
     const uint64_t expected[] = {
         UINT64_C(0xdb749d3f831dc543), UINT64_C(0x5ed936d4dfdfeee9),
-        UINT64_C(0xddd9ca32d6efb672), UINT64_C(0x2e4d8ec247bc5cbe),
-        UINT64_C(0x6f2d5287bc2a7be7)
+        UINT64_C(0xddd9ca32d6efb672), UINT64_C(0xa0f8a6e7832fc33d),
+        UINT64_C(0xd1c9e4aabd76b0ad)
     };
     const unsigned types[] = { 0, 1, 4, 8, 2 };
     const uint64_t prime   = UINT64_C(1099511628211);
@@ -614,6 +907,58 @@ rendering_characterization(void)
                     matrix = (matrix ^ f.writes) * prime;
                 }
         CHECK(matrix == expected[kind]);
+    }
+}
+
+/* GCHRD draws RA15 first and keeps every row aligned (the core draws odd
+ * rows backwards). Compare whole areas with a coordinate model: dots advance
+ * by dx, rows by (rx, ry), and each pattern bit and row repeats zoom times. */
+static void
+graphics_character_geometry(void)
+{
+    static const struct {
+        unsigned type, dir, gchr, dc, x0, y0;
+        int      dx, rx, ry;
+        uint32_t ead;
+        uint16_t mask;
+    } cases[] = {
+        { 0x02, 2, 0, 7, 0, 12, 1, 0, -1, 4 * 40, 0x0001 },
+        { 0x02, 2, 1, 2, 0, 18, 1, 0, -1, 12 * 40, 0x0001 },
+        { 0x12, 2, 0, 7, 0, 12, 1, 1, -1, 4 * 40, 0x0100 },
+        { 0x02, 6, 0, 4, 31, 4, -1, 0, 1, 9 * 40 + 1, 0x0100 },
+    };
+    static const uint8_t glyph[8] = { 0x81, 0x42, 0x24, 0x18, 0x0f, 0x33, 0x55, 0xc1 };
+
+    for (unsigned c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        init_gdc();
+        cmd(&f.g, 0x78, glyph, sizeof(glyph));
+        uint8_t zoom = (uint8_t) cases[c].gchr;
+        cmd(&f.g, 0x46, &zoom, 1);
+        uint32_t ead     = cases[c].y0 * 40 + cases[c].x0 / 16;
+        uint8_t  curs[3] = { (uint8_t) ead, (uint8_t) (ead >> 8),
+                             (uint8_t) ((cases[c].x0 & 15) << 4) };
+        cmd(&f.g, 0x49, curs, sizeof(curs));
+        figs(&f.g, cases[c].type, cases[c].dir, cases[c].dc, 8, 8, 8, 0);
+        cmd(&f.g, 0x68, NULL, 0);
+
+        static uint8_t want[24][64];
+        memset(want, 0, sizeof(want));
+        unsigned z = cases[c].gchr + 1;
+        for (unsigned r = 0; r <= cases[c].dc; r++)
+            for (unsigned zr = 0; zr < z; zr++) {
+                int R  = (int) (r * z + zr);
+                int ox = (int) cases[c].x0 + R * cases[c].rx;
+                int oy = (int) cases[c].y0 + R * cases[c].ry;
+                for (unsigned b = 0; b < 8; b++)
+                    for (unsigned zi = 0; zi < z; zi++)
+                        if (glyph[7 - (r & 7)] & (1u << b))
+                            want[oy][ox + (int) (b * z + zi) * cases[c].dx] = 1;
+            }
+        for (unsigned y = 0; y < 24; y++)
+            for (unsigned x = 0; x < 64; x++)
+                CHECK(((f.ram[y * 40 + x / 16] >> (x & 15)) & 1) == want[y][x]);
+        CHECK(f.g.ead == cases[c].ead && f.g.mask == cases[c].mask);
+        CHECK(f.writes == (cases[c].dc + 1) * 8 * z * z);
     }
 }
 
@@ -676,6 +1021,125 @@ external_memory_ownership(void)
 }
 
 static void
+cg_window_halves(void)
+{
+    pc98_video_init(&v);
+    v.font_rom = font;
+    /* Blackthorne reads both halves of its border through the odd lane. */
+    pc98_video_out8(&v, 0xa1, 0x27);
+    for (unsigned row = 0x0c; row <= 0x0f; row++) {
+        const unsigned off = ((row << 8) | 0x27) * 32 + 6;
+
+        font[off]     = 0x01;
+        font[off + 1] = 0x80;
+        pc98_video_out8(&v, 0xa3, row);
+        pc98_video_out8(&v, 0xa5, 0x20);
+        CHECK(pc98_cg_window_read(&v, 7) == 0x01);
+        pc98_video_out8(&v, 0xa5, 0x00);
+        CHECK(pc98_cg_window_read(&v, 7) == 0x80);
+    }
+
+    /* Ordinary kanji still use the two byte lanes of the same word. */
+    font[0x1027 * 32 + 6] = 0x12;
+    font[0x1027 * 32 + 7] = 0x34;
+    pc98_video_out8(&v, 0xa3, 0x10);
+    pc98_video_out8(&v, 0xa5, 0x20);
+    CHECK(pc98_cg_window_read(&v, 7) == 0x34);
+    pc98_video_out8(&v, 0xa5, 0x00);
+    CHECK(pc98_cg_window_read(&v, 6) == 0x12);
+    pc98_video_destroy(&v);
+}
+
+static void
+pc9821_cg_window(void)
+{
+    pc98_video_init(&v);
+    v.model    = PC98_MODEL_AP2;
+    v.font_rom = font;
+    font[0x0821 * 32] = font[0x0821 * 32 + 1] = 0;
+    pc98_video_out8(&v, 0xa1, 0x21);
+    pc98_video_out8(&v, 0xa3, 0x08);
+    pc98_video_out8(&v, 0xa5, 0);
+    CHECK(pc98_cg_window_read(&v, 0) == 0xff);
+    CHECK(pc98_cg_window_read(&v, 1) == 0);
+    CHECK(pc98_video_in8(&v, 0xa9) == 0);
+
+    /* CGDUMP reads both halves at odd addresses through A5h.
+     * A9h takes its line from A5h, the memory window from the address. */
+    const unsigned rows[] = { 0x09, 0x0a, 0x0b, 0x0d, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x5b, 0x5c };
+    for (unsigned i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        const unsigned off = ((rows[i] << 8) | 0x21) * 32;
+        font[off + 2] = 0x11;
+        font[off + 3] = 0x22;
+        font[off + 6] = 0x33;
+        font[off + 7] = 0x44;
+        pc98_video_out8(&v, 0xa3, rows[i]);
+        pc98_video_out8(&v, 0xa5, 0x21);
+        CHECK(pc98_cg_window_read(&v, 7) == 0x33);
+        CHECK(pc98_video_in8(&v, 0xa9) == 0x11);
+        pc98_video_out8(&v, 0xa5, 0x01);
+        CHECK(pc98_cg_window_read(&v, 7) == 0x44);
+        CHECK(pc98_video_in8(&v, 0xa9) == 0x22);
+        if (rows[i] <= 0x0b || rows[i] >= 0x58)
+            CHECK(pc98_cg_window_read(&v, 6) == 0x33);
+    }
+
+    /* Ordinary kanji use byte lanes. A3h=08h also selects ANK code 08h
+     * when A1h is zero. */
+    pc98_video_out8(&v, 0xa3, 0x10);
+    font[0x1021 * 32]     = 0x55;
+    font[0x1021 * 32 + 1] = 0xaa;
+    CHECK(pc98_cg_window_read(&v, 0) == 0x55);
+    pc98_video_out8(&v, 0xa5, 0x20);
+    CHECK(pc98_cg_window_read(&v, 1) == 0xaa);
+    v.font_dump_size = PC98_FONT_DUMP_SIZE;
+    pc98_video_out8(&v, 0xa1, 0);
+    pc98_video_out8(&v, 0xa3, 8);
+    font[8 * 8] = 0x5a;
+    CHECK(pc98_cg_window_read(&v, 0) == 0x5a);
+
+    /* The VX mirrors the left half of row 09h and uses byte lanes at 59h. */
+    v.model = PC98_MODEL_VX;
+    pc98_video_out8(&v, 0xa1, 0x21);
+    pc98_video_out8(&v, 0xa3, 0x09);
+    pc98_video_out8(&v, 0xa5, 0x01);
+    CHECK(pc98_cg_window_read(&v, 7) == 0x33);
+    CHECK(pc98_video_in8(&v, 0xa9) == 0x11);
+    pc98_video_out8(&v, 0xa3, 0x59);
+    pc98_video_out8(&v, 0xa5, 0x21);
+    CHECK(pc98_cg_window_read(&v, 7) == 0x44);
+    pc98_video_destroy(&v);
+}
+
+static void
+text_glyph_rows(void)
+{
+    pc98_video_init(&v);
+    v.font_rom = font;
+    /* FMP Music Disk Vol. 7 erases a falling star with 2100h/A100h.
+     * Poison both ANK banks so even an accidental blank glyph is detected. */
+    memset(font, 0xff, 0x1800);
+    memset(font + 0x21 * 8, 0x08, 8);
+    memset(font + 0x800 + 0x21 * 16, 0x10, 16);
+    for (unsigned sel = 0; sel < 2; sel++) {
+        v.video_ff[3] = sel;
+        for (unsigned y = 0; y < 16; y++) {
+            CHECK(pc98_text_glyph_row(&v, 0x0021, y, 0, 16) == (sel ? 0x10 : 0x08));
+            CHECK(pc98_text_glyph_row(&v, 0x2100, y, 0, 16) == 0);
+            CHECK(pc98_text_glyph_row(&v, 0x2100, y, 1, 16) == 0);
+            CHECK(pc98_text_glyph_row(&v, 0xa100, y, 1, 16) == 0);
+        }
+    }
+
+    /* The programmable star still has distinct left and right halves. */
+    font[0x5663 * 32 + 6] = 0x12;
+    font[0x5663 * 32 + 7] = 0x34;
+    CHECK(pc98_text_glyph_row(&v, 0x6356, 3, 0, 16) == 0x12);
+    CHECK(pc98_text_glyph_row(&v, 0xe356, 3, 1, 16) == 0x34);
+    pc98_video_destroy(&v);
+}
+
+static void
 digital_palette_lookup(void)
 {
     static const uint8_t expected[8] = { 3, 4, 5, 2, 1, 6, 7, 0 };
@@ -697,10 +1161,17 @@ digital_palette_lookup(void)
 }
 
 static void
-pegc_palette_isolation(void)
+init_pegc(void)
 {
     pc98_video_init(&v);
-    v.has_pegc = true;
+    v.has_pegc        = true;
+    v.has_pegc_planar = true;
+}
+
+static void
+pegc_palette_isolation(void)
+{
+    init_pegc();
     pc98_video_out8(&v, 0xae, 0x04);
     pc98_video_out8(&v, 0x6a, 0x01);
     pc98_video_out8(&v, 0xa8, 0x0f);
@@ -711,9 +1182,9 @@ pegc_palette_isolation(void)
     pc98_video_out8(&v, 0xaa, 0x12);
     pc98_video_out8(&v, 0xac, 0x34);
     pc98_video_out8(&v, 0xae, 0x56);
-    CHECK(v.pegc_palette[0xff][0] == 0x34);
-    CHECK(v.pegc_palette[0xff][1] == 0x12);
-    CHECK(v.pegc_palette[0xff][2] == 0x56);
+    CHECK(pc98_video_in8(&v, 0xaa) == 0x12);
+    CHECK(pc98_video_in8(&v, 0xac) == 0x34);
+    CHECK(pc98_video_in8(&v, 0xae) == 0x56);
 
     pc98_video_out8(&v, 0x6a, 0x20);
     CHECK(pc98_video_in8(&v, 0xa8) == 0x0f);
@@ -724,11 +1195,13 @@ pegc_palette_isolation(void)
 
     pc98_video_out8(&v, 0x6a, 0x21);
     pc98_video_reset(&v);
-    CHECK(!v.pegc_palette_active);
-    CHECK(v.pegc_palette_index == 0);
-    CHECK(v.pegc_palette[0xff][2] == 0);
+    pc98_video_ext2_ff_out(&v, 0x0a);
+    CHECK(!(pc98_video_ext2_ff_in(&v) & 1));
     pc98_video_out8(&v, 0x6a, 0x21);
-    CHECK(v.pegc_palette_active);
+    CHECK(pc98_video_ext2_ff_in(&v) & 1);
+    CHECK(pc98_video_in8(&v, 0xa8) == 0);
+    pc98_video_out8(&v, 0xa8, 0xff);
+    CHECK(pc98_video_in8(&v, 0xae) == 0);
     pc98_video_destroy(&v);
 }
 
@@ -750,9 +1223,7 @@ odd_raster_flip_flop(void)
 static void
 pegc_planar_shifts(void)
 {
-    pc98_video_t v;
-    pc98_video_init(&v);
-    v.has_pegc = true;
+    init_pegc();
 
     /* A word transfer ignores the fifth bit in both shift registers. */
     pc98_pegc_mmio_write8(&v, 0x0100u, 1u);
@@ -764,7 +1235,25 @@ pegc_planar_shifts(void)
     CHECK(v.ext_gvram[0] == 0xffu && v.ext_gvram[1] == 0u);
     CHECK(v.pegc_remain == 0u);
 
+    pc98_pegc_mmio_write16(&v, 0x0108u, 0x90f0u);
+    pc98_pegc_vram_write16(&v, 2u, 0xffffu);
+    pc98_pegc_vram_write16(&v, 4u, 0u);
+    CHECK(memcmp(v.ext_gvram + 16, v.ext_gvram, 16) == 0);
+    CHECK(memcmp(v.ext_gvram + 32, v.ext_gvram, 16) == 0);
+
+    memset(v.ext_gvram + 48, 0x53, 16);
+    (void) pc98_pegc_vram_read16(&v, 6u);
+    pc98_pegc_vram_write16(&v, 8u, 0u);
+    pc98_pegc_vram_write16(&v, 10u, 0u);
+    CHECK(memcmp(v.ext_gvram + 80, v.ext_gvram + 48, 16) == 0);
+    pc98_pegc_mmio_write16(&v, 0x0112u, 1u);
+    (void) pc98_pegc_vram_read16(&v, 0u);
+    pc98_pegc_vram_write16(&v, 10u, 0u);
+    CHECK(memcmp(v.ext_gvram + 80, v.ext_gvram + 48, 16) == 0);
+
     /* A dword can select and mask pixels in its upper half. */
+    pc98_pegc_mmio_write8(&v, 0x0100u, 1u);
+    pc98_pegc_mmio_write16(&v, 0x0108u, 0x0100u);
     pc98_pegc_mmio_write32(&v, 0x010cu, 0x00080000u);
     pc98_pegc_mmio_write16(&v, 0x0110u, 0u);
     pc98_pegc_mmio_write16(&v, 0x0112u, 0x1411u);
@@ -795,14 +1284,12 @@ pegc_planar_shifts(void)
 static void
 pegc_mmio_and_vram(void)
 {
-    pc98_video_t v;
-    pc98_video_init(&v);
-    v.has_pegc = true;
+    init_pegc();
 
     pc98_video_out8(&v, 0x6a, 0x21);
     pc98_video_out8(&v, 0x6a, 0x69);
+    pc98_video_out8(&v, 0x6a, 0x83);
     pc98_video_out8(&v, 0x6a, 0x85);
-    CHECK(v.pegc_palette_active && v.ex_video_ff[0x34] && v.graph_clock_fast);
 
     pc98_video_ext2_ff_out(&v, 0x0a);
     CHECK((pc98_video_ext2_ff_in(&v) & 0x03u) == 0x03u);
@@ -830,6 +1317,117 @@ pegc_mmio_and_vram(void)
     pc98_video_destroy(&v);
 }
 
+/* The PC-9821Xe10's PEGC, as MiSTer_PC9821 docs/probes/XAUTO2-XE10-PEGCR.TXT
+ * measured it: E0100h and E0104h-E019Fh read 0 after every write. */
+static void
+pegc_packed_only(void)
+{
+    static const uint8_t values[] = { 0x00, 0x01, 0xff, 0x80 };
+
+    init_pegc();
+    v.has_pegc_planar = false;
+    pc98_video_out8(&v, 0x6a, 0x21);
+
+    for (unsigned i = 0; i < sizeof(values); i++) {
+        pc98_pegc_mmio_write8(&v, 0x0100u, values[i]);
+        CHECK(pc98_pegc_mmio_read8(&v, 0x0100u) == 0u);
+        CHECK(pc98_pegc_mmio_read16(&v, 0x0100u) == 0u);
+        CHECK(pc98_pegc_mmio_read32(&v, 0x0100u) == 0u);
+        pc98_pegc_mmio_write8(&v, 0x0102u, values[i]);
+        CHECK(pc98_pegc_mmio_read8(&v, 0x0102u) == (values[i] & 1u));
+        pc98_pegc_mmio_write8(&v, 0x0102u, 0u);
+    }
+
+    /* The probe's passes: bytes 5A, A5 and the offset, then words and dwords. */
+    for (unsigned pass = 0; pass < 5; pass++) {
+        const unsigned step = (pass < 3) ? 1u : ((pass == 3) ? 2u : 4u);
+        for (uint32_t off = 0x0104u; off < 0x01a0u; off += step) {
+            if (pass < 3)
+                pc98_pegc_mmio_write8(&v, off, (pass == 0) ? 0x5au : ((pass == 1) ? 0xa5u : (uint8_t) off));
+            else if (pass == 3)
+                pc98_pegc_mmio_write16(&v, off, (uint16_t) (0x1234u ^ off));
+            else
+                pc98_pegc_mmio_write32(&v, off, 0x89abcdefu ^ off);
+        }
+        for (uint32_t off = 0x0104u; off < 0x01a0u; off++)
+            CHECK(pc98_pegc_mmio_read8(&v, off) == 0u);
+    }
+
+    /* Asking for planar mode leaves VRAM packed. */
+    pc98_pegc_mmio_write16(&v, 0x0100u, 1u);
+    pc98_pegc_mmio_write8(&v, 0x0004u, 0x03u);
+    pc98_pegc_vram_write16(&v, 0x00000u, 0x5678u);
+    CHECK(v.ext_gvram[0x18000u] == 0x78u && v.ext_gvram[0x18001u] == 0x56u);
+    CHECK(pc98_pegc_vram_read16(&v, 0x00000u) == 0x5678u);
+    pc98_pegc_vram_write32(&v, 0x00004u, 0x12345678u);
+    CHECK(v.ext_gvram[0x18004u] == 0x78u && v.ext_gvram[0x18007u] == 0x12u);
+    CHECK(pc98_pegc_vram_read32(&v, 0x00004u) == 0x12345678u);
+
+    pc98_video_destroy(&v);
+}
+
+static void
+undocumented_display_ports(void)
+{
+    /* Non-PEGC (VX/DA): readback is FFh, 006Eh latches bit 0, 006Ah uses CLOCK-1 & CLOCK-2 AND. */
+    pc98_video_init(&v);
+    v.has_pegc = false;
+    CHECK(pc98_video_in8(&v, 0x0068) == 0xffu);
+    CHECK(pc98_video_in8(&v, 0x006a) == 0xffu);
+    CHECK(pc98_video_in8(&v, 0x006c) == 0xffu);
+    CHECK(pc98_video_in8(&v, 0x006e) == 0xffu);
+    CHECK(pc98_video_in8(&v, 0x00a7) == 0xffu);
+    CHECK(pc98_video_in8(&v, 0x09a2) == 0xffu);
+
+    pc98_video_out8(&v, 0x006e, 0x05u);
+    CHECK(v.mon_freq_6e == 0x01u);
+
+    pc98_video_out8(&v, 0x006a, 0x82u);
+    pc98_video_out8(&v, 0x006a, 0x84u);
+    CHECK(!v.graph_clock_fast);
+    pc98_video_out8(&v, 0x006a, 0x85u);
+    CHECK(!v.graph_clock_fast);
+    pc98_video_out8(&v, 0x006a, 0x83u);
+    CHECK(v.graph_clock_fast);
+    pc98_video_out8(&v, 0x006a, 0x82u);
+    CHECK(!v.graph_clock_fast);
+    pc98_video_destroy(&v);
+
+    /* PEGC (Ap2/BX4/Xe10): 0068h/006Ah/006Ch/006Eh/00A7h/09A2h read-back & CLOCK-1/2 AND. */
+    init_pegc();
+    pc98_video_out8(&v, 0x006a, 0x85u);
+    CHECK(!v.graph_clock_fast);
+    pc98_video_out8(&v, 0x006a, 0x83u);
+    CHECK(v.graph_clock_fast);
+    pc98_video_out8(&v, 0x006a, 0x84u);
+    CHECK(!v.graph_clock_fast);
+
+    pc98_video_out8(&v, 0x0068, 0x09u);
+    pc98_video_out8(&v, 0x0068, 0x0bu);
+    pc98_video_out8(&v, 0x0068, 0x01u);
+    CHECK((pc98_video_in8(&v, 0x0068) & 0xc1u) == 0xc1u);
+
+    CHECK((pc98_video_in8(&v, 0x006a) & 0x01u) == 0x01u);
+    pc98_video_out8(&v, 0x006e, 0x03u);
+    pc98_video_out8(&v, 0x006e, 0x1fu);
+    CHECK(pc98_video_in8(&v, 0x006a) == 0x10u);
+
+    pc98_video_out8(&v, 0x006c, 0x3au);
+    CHECK(pc98_video_in8(&v, 0x006c) == 0x3au);
+
+    pc98_video_out8(&v, 0x006e, 0x03u);
+    pc98_video_out8(&v, 0x006e, 0x17u);
+    pc98_video_out8(&v, 0x006e, 0x12u);
+    CHECK(pc98_video_in8(&v, 0x006e) == 0x91u);
+
+    pc98_video_out8(&v, 0x00a7, 0x05u);
+    CHECK(pc98_video_in8(&v, 0x00a7) == 0x05u);
+
+    pc98_video_out8(&v, 0x09a2, 0xffu);
+    CHECK(pc98_video_in8(&v, 0x09a2) == 0xc0u);
+    pc98_video_destroy(&v);
+}
+
 int
 main(void)
 {
@@ -850,19 +1448,34 @@ main(void)
     reset_recovers_full_fifo();
     rdat_refill_and_abort();
     dma_word_addresses_and_reset();
+    nec_dma_rectangles();
+    nec_light_pen_and_cursor_readback();
+    nec_draw_wait();
+    nec_figure_patterns();
+    nec_unsigned_vector_d1();
     long_parameter_stream();
     rectangle_character_and_empty_work();
     rendering_characterization();
+    graphics_character_geometry();
+    nec_sync_counts();
+    nec_cchar_blink_rate();
+    nec_mode_only_sync();
     display_bus_arbitration();
     bus_chunk_invariance_and_reset();
     character_row_preparation();
     dma_blanking_windows();
+    dma_ack_preserves_command_clocks();
     external_memory_ownership();
+    cg_window_halves();
+    pc9821_cg_window();
+    text_glyph_rows();
     digital_palette_lookup();
     pegc_palette_isolation();
     odd_raster_flip_flop();
     pegc_mmio_and_vram();
     pegc_planar_shifts();
+    pegc_packed_only();
+    undocumented_display_ports();
     printf("PC-98 graphics: %u checks, %u failures\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

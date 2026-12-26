@@ -60,6 +60,13 @@
 #define GUS_COMPAQ_N  "roms/sound/gravis/COMPNEW.ROM" /* Compaq/STB UltraSound 32 ROM */
 #define IW_SAMPLE_ROM "roms/sound/gravis/IWROM.BIN" /* 1MB InterWave sample ROM */
 
+/* Corners of the TEA6330T's bass and treble shelves (the frequency where the
+   gain is half the shelf's, in dB), from the curves in its data sheet (fig. 6
+   and 7). They follow from the capacitors at the chip: the board's are assumed
+   to be those of the data sheet's circuit. */
+#define TEA6330T_BASS_HZ       260.0
+#define TEA6330T_TREBLE_HZ     5000.0
+
 #define GUS_REC_SAFEFTY_MARGIN 4096
 #define GUS_REC_MAX_MARGIN (GUS_REC_SAFEFTY_MARGIN * 2)
 
@@ -233,6 +240,7 @@ typedef struct gus_t {
     uint8_t ad_data;
     uint8_t ad_timer_ctrl;
 
+    midi_tx_t midi_tx;
     uint8_t midi_ctrl;
     uint8_t midi_status;
     uint8_t midi_queue[64];
@@ -363,7 +371,7 @@ typedef struct gus_t {
     uint8_t  tea6330t_data[8];
     uint8_t  tval;
     uint8_t  bval;
-    double   tea6330t_bass[16];
+    double   tea6330t_bass[16]; /* shelf gains in dB per code */
     double   tea6330t_treble[16];
 
     void *   log; /* New logging system */
@@ -496,6 +504,15 @@ gus_midi_update_int_status(gus_t *gus)
         gus->irqstatus &= ~GUS_INT_MIDI_RECEIVE;
 
     gus_update_int_status(gus);
+}
+
+static void
+gus_midi_tx_complete(void *priv)
+{
+    gus_t *gus = priv;
+
+    gus->midi_status |= MIDI_INT_TRANSMIT;
+    gus_midi_update_int_status(gus);
 }
 
 static void
@@ -665,10 +682,11 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
         case 0x300: /*MIDI control*/
             old            = gus->midi_ctrl;
             gus->midi_ctrl = val;
-            gus->uart_out  = 1;
+            gus->uart_out  = ((val & 3) != 3);
 
             if ((val & 3) == 3) { /*Master reset*/
                 gus->uart_in     = 0;
+                midi_tx_reset(&gus->midi_tx);
                 gus->midi_status = 0;
                 gus->midi_r      = 0;
                 gus->midi_w      = 0;
@@ -681,14 +699,14 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
             gus_midi_update_int_status(gus);
             break;
         case 0x301: /*MIDI data*/
+            if (!gus->uart_out || !midi_tx_ready(&gus->midi_tx))
+                break;
             gus->midi_data = val;
-            if (gus->uart_out) {
-                midi_raw_out_byte(val);
-            }
-            if (gus->latch_enable & 0x20) {
+            midi_tx_write(&gus->midi_tx, val);
+            gus->midi_status &= ~MIDI_INT_TRANSMIT;
+            if (gus->latch_enable & 0x20)
                 gus->midi_status |= MIDI_INT_RECEIVE;
-            } else
-                gus->midi_status |= MIDI_INT_TRANSMIT;
+            gus_midi_update_int_status(gus);
             break;
         case 0x302: /*Voice select*/
             gus->voice = val & 31;
@@ -2350,6 +2368,13 @@ iw_process_mulaw(uint8_t byte)
     return (int16_t) temp;
 }
 
+/* A 16-bit sample: the low byte comes first. */
+static int16_t
+gus_sample16(const uint8_t *mem, const uint32_t addr, const uint32_t mask)
+{
+    return (int16_t) (mem[addr & mask] | (mem[(addr + 1) & mask] << 8));
+}
+
 void
 gus_poll_wave(void *priv)
 {
@@ -2518,35 +2543,31 @@ gus_poll_wave(void *priv)
                     if (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_mode[d] & 0x80)) {
                         /* Interpolate */
                         if (((addr + 1) & gus_addr_mask) < gus->gus_end_rom)
-                            vl = (int16_t) (int8_t) ((gus->rom[(addr + 1) & gus_addr_mask] ^ 0x80) - 0x80) *
-                                 (511 - (gus->cur[d] & 511));
+                            vl = gus_sample16(gus->rom, addr, gus_addr_mask) * (511 - (gus->cur[d] & 511));
                         else
                             vl = 0;
 
                         if (((addr + 3) & gus_addr_mask) < gus->gus_end_rom)
-                            vl += (int16_t) (int8_t) ((gus->rom[(addr + 3) & gus_addr_mask] ^ 0x80) - 0x80) *
-                                  (gus->cur[d] & 511);
+                            vl += gus_sample16(gus->rom, addr + 2, gus_addr_mask) * (gus->cur[d] & 511);
 
                         v = vl >> 9;
                     } else {
                         /* Interpolate */
                         if (((addr + 1) & gus_addr_mask) < gus->gus_end_ram)
-                            vl = (int16_t) (int8_t) ((gus->ram[(addr + 1) & gus_addr_mask] ^ 0x80) - 0x80) *
-                                 (511 - (gus->cur[d] & 511));
+                            vl = gus_sample16(gus->ram, addr, gus_addr_mask) * (511 - (gus->cur[d] & 511));
                         else
                             vl = 0;
 
                         if (((addr + 3) & gus_addr_mask) < gus->gus_end_ram)
-                            vl += (int16_t) (int8_t) ((gus->ram[(addr + 3) & gus_addr_mask] ^ 0x80) - 0x80) *
-                                  (gus->cur[d] & 511);
+                            vl += gus_sample16(gus->ram, addr + 2, gus_addr_mask) * (gus->cur[d] & 511);
 
                         v = vl >> 9;
                     }
                 } else if (((addr + 1) & gus_addr_mask) < ((gus->synth_mode[d] & 0x80) ? gus->gus_end_rom : gus->gus_end_ram)) {
                     if (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_mode[d] & 0x80))
-                        v = (int16_t) (int8_t) ((gus->rom[(addr + 1) & gus_addr_mask] ^ 0x80) - 0x80);
+                        v = gus_sample16(gus->rom, addr, gus_addr_mask);
                     else
-                        v = (int16_t) (int8_t) ((gus->ram[(addr + 1) & gus_addr_mask] ^ 0x80) - 0x80);
+                        v = gus_sample16(gus->ram, addr, gus_addr_mask);
                 } else
                     v = 0x0000;
             } else {
@@ -2612,10 +2633,13 @@ gus_poll_wave(void *priv)
                     temp_rcur += ((gus->lfo_vol[d] & 0x7f) << 12);
             }
 
+            /* a 16-bit sample is 256 times an 8-bit one */
+            const double gain = (gus->ctrl[d] & 4) ? (24.0 / 256.0) : 24.0;
+
             if ((temp_rcur >> 14) > 4095)
-                v = (int16_t) (float) (v) *24.0 * vol16bit[4095];
+                v = (int16_t) (v * gain * vol16bit[4095]);
             else
-                v = (int16_t) (float) (v) *24.0 * vol16bit[(temp_rcur >> 10) & 4095];
+                v = (int16_t) (v * gain * vol16bit[(temp_rcur >> 10) & 4095]);
 
             if (gus->type == GUS_INTERWAVE && (gus->synth_mode[d] & 0x20)) {
                 gus->out_l += (v * vol16bit[gus->pan_l[d]]);
@@ -3093,6 +3117,22 @@ iw_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
     }
 }
 
+/* Filter users: the sources that go through the TEA6330T, each at its rate. */
+enum {
+    GUS_TONE_GF1 = 0,
+    GUS_TONE_CODEC,
+    GUS_TONE_CD
+};
+
+/* The TEA6330T's bass and treble for one channel, with filter user f. */
+static double
+gus_tea6330t_tone(const gus_t *gus, const int f, const int channel, double x)
+{
+    x = tone_shelf_iir(0, f, channel, TEA6330T_BASS_HZ, gus->tea6330t_bass[gus->bval & 0x0f], x);
+
+    return tone_shelf_iir(1, f, channel, TEA6330T_TREBLE_HZ, gus->tea6330t_treble[gus->tval & 0x0f], x);
+}
+
 /* The InterWave's output stage, for the GF1 and the codec sources alike: the
    master volume and the TEA6330T's bass and treble, with filter user f. */
 static void
@@ -3107,22 +3147,8 @@ gus_iw_output(const gus_t *gus, const int f, double *l, double *r)
     else
         *r *= (iw_vols_5bits_master_gain[gus->ad1848.regs[27] & 0x1f]) / 16384.0; /* R master vol */
     if (gus->cur_tea6330_addr) {
-        if (gus->bval >= 8) {
-            *l += (low_iir(f, 0, *l)) * (gus->tea6330t_bass[gus->bval]);
-            *r += (low_iir(f, 1, *r)) * (gus->tea6330t_bass[gus->bval]);
-        } else if (gus->bval <= 6) {
-            *l = (*l * gus->tea6330t_bass[gus->bval] + low_cut_iir(f, 0, *l)) * (1.0 + gus->tea6330t_bass[gus->bval]);
-            *r = (*r * gus->tea6330t_bass[gus->bval] + low_cut_iir(f, 1, *r)) * (1.0 + gus->tea6330t_bass[gus->bval]);
-        }
-        if (gus->tval >= 8) {
-            *l += (high_iir(f, 0, *l)) * (gus->tea6330t_treble[gus->tval]);
-            *r += (high_iir(f, 1, *r)) * (gus->tea6330t_treble[gus->tval]);
-        } else if (gus->tval <= 6) {
-            *l = (*l * gus->tea6330t_treble[gus->tval] + high_cut_iir(f, 0, *l)) * (1.0 + gus->tea6330t_treble[gus->tval]);
-            *r = (*r * gus->tea6330t_treble[gus->tval] + high_cut_iir(f, 1, *r)) * (1.0 + gus->tea6330t_treble[gus->tval]);
-        }
-        *l *= 2;
-        *r *= 2;
+        *l = gus_tea6330t_tone(gus, f, 0, *l) * 2;
+        *r = gus_tea6330t_tone(gus, f, 1, *r) * 2;
     }
 }
 
@@ -3132,7 +3158,8 @@ gus_get_buffer(int32_t *buffer, uint16_t len, void *priv)
     gus_t *gus = (gus_t *) priv;
     uint8_t gf1_mute = (gus->latch_enable & 0x02) ? 1 : 0;
 
-    filters_set_rate(0, (double) sound_source_get_rate(gus->src_snd));
+    filters_set_rate(GUS_TONE_GF1, (double) sound_source_get_rate(gus->src_snd));
+    filters_set_rate(GUS_TONE_CD, (double) sound_stream_rate(I_CD));
 
     gus_update(gus);
     for (uint16_t c = 0; c < len * 2; c += 2) {
@@ -3153,7 +3180,7 @@ gus_get_buffer(int32_t *buffer, uint16_t len, void *priv)
             temp_l = (double) gus->buffer[0][c >> 1];
             temp_r = (double) gus->buffer[1][c >> 1];
             ad1848_filter_channel(&gus->ad1848, AD1848_AUX1, &temp_l, &temp_r);
-            gus_iw_output(gus, 0, &temp_l, &temp_r);
+            gus_iw_output(gus, GUS_TONE_GF1, &temp_l, &temp_r);
             /* Mixer Control bit 1 controls audio ouput for all sources on InterWave */
             if (gf1_mute)
                 temp_l = temp_r = 0;
@@ -3180,7 +3207,7 @@ gus_get_codec_buffer(int32_t *buffer, uint16_t len, void *priv)
     if (!(((gus->type == GUS_MAX) && (gus->max_ctrl)) || gus->type == GUS_INTERWAVE || gus->daughter))
         return;
 
-    filters_set_rate(1, (double) sound_source_get_rate(gus->src_codec));
+    filters_set_rate(GUS_TONE_CODEC, (double) sound_source_get_rate(gus->src_codec));
 
     ad1848_update(&gus->ad1848);
     for (int c = 0; c < len * 2; c += 2) {
@@ -3188,7 +3215,7 @@ gus_get_codec_buffer(int32_t *buffer, uint16_t len, void *priv)
             double temp_l = (low_fir_ad1848(0, (double) (gus->ad1848.buffer[c]))) / 16;
             double temp_r = (low_fir_ad1848(1, (double) (gus->ad1848.buffer[c + 1]))) / 16;
 
-            gus_iw_output(gus, 1, &temp_l, &temp_r);
+            gus_iw_output(gus, GUS_TONE_CODEC, &temp_l, &temp_r);
             if (gf1_mute)
                 temp_l = temp_r = 0;
             buffer[c]     += (int32_t) temp_l;
@@ -3248,6 +3275,11 @@ gus_pnp_filter_cd_audio(int channel, double *buffer, void *priv)
     const double cd_vol = channel ? gus->ad1848.cd_vol_r : gus->ad1848.cd_vol_l;
     double       master = channel ? iw_vols_5bits_master_gain[gus->ad1848.regs[27] & 0x1f] : iw_vols_5bits_master_gain[gus->ad1848.regs[25] & 0x1f];
     double       c      = ((*buffer * cd_vol) * (master / 131072.0)) / 131072.0;
+
+    /* CD audio comes in at the codec's AUX2 and leaves through its line
+       output, as all sources do: the tone control is after that. */
+    if (gus->cur_tea6330_addr)
+        c = gus_tea6330t_tone(gus, GUS_TONE_CD, channel, c);
 
     *buffer = c;
 }
@@ -3718,6 +3750,7 @@ gus_reset(void *priv)
     gus->ad_timer_ctrl = 0;
 
     gus->midi_ctrl = 0;
+    midi_tx_reset(&gus->midi_tx);
     gus->midi_status = 0;
     memset(gus->midi_queue, 0x00, 64 * sizeof(uint8_t));
     gus->midi_data = 0;
@@ -3864,6 +3897,7 @@ gus_init(UNUSED(const device_t *info))
                       ad1848_read, NULL, NULL, ad1848_write, NULL, NULL, &gus->ad1848);
     }
 
+    midi_tx_init(&gus->midi_tx, NULL, 1, gus_midi_tx_complete, gus);
     timer_add(&gus->samp_timer, gus_poll_wave, gus, 1);
     timer_add(&gus->timer_1, gus_poll_timer_1, gus, 1);
     timer_add(&gus->timer_2, gus_poll_timer_2, gus, 1);
@@ -3905,9 +3939,10 @@ gus_init(UNUSED(const device_t *info))
         if (c & 0x08)
             attenuation += 12.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude, kept as a fraction: truncated, 0 to 3 dB would all give 1 */
+        attenuation = pow(10, attenuation / 20);
 
-        iw_input_gain_vols_4bits[c] = (int) (attenuation);
+        iw_input_gain_vols_4bits[c] = attenuation;
     }
 
     return gus;
@@ -3971,6 +4006,7 @@ gus_extreme_init(UNUSED(const device_t *info))
     /* NOTE: The MPU is initialized disabled and with no IRQ assigned.
      * It will be later initialized by the guest OS's drivers. */
     mpu401_init(gus->ess->mpu, 0, -1, M_UART, device_get_config_int("receive_input401"));
+    gus->ess->mpu->tx_limit = 12; /* ES1688: 12-byte transmit FIFO, as listed in ALSA's MPU-401 driver */
     sb_dsp_set_mpu(&gus->ess->dsp, gus->ess->mpu);
 
     gus->ess->ess_readseq_state = 0;
@@ -4010,6 +4046,7 @@ gus_extreme_init(UNUSED(const device_t *info))
 
     gus->base = 0;
 
+    midi_tx_init(&gus->midi_tx, NULL, 1, gus_midi_tx_complete, gus);
     timer_add(&gus->samp_timer, gus_poll_wave, gus, 1);
     timer_add(&gus->timer_1, gus_poll_timer_1, gus, 1);
     timer_add(&gus->timer_2, gus_poll_timer_2, gus, 1);
@@ -4143,7 +4180,8 @@ gus_pnp_init(const device_t *info)
         if (c & 0x10)
             attenuation -= 24.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude: 0 to -46.5 dB in 1.5 dB steps (InterWave programmer's guide, CLOAI/CROAI) */
+        attenuation = pow(10, attenuation / 20);
 
         iw_vols_5bits_master_gain[c] = (attenuation * 65536);
     }
@@ -4159,9 +4197,10 @@ gus_pnp_init(const device_t *info)
         if (c & 0x08)
             attenuation += 12.0;
 
-        attenuation = pow(10, attenuation / 10);
+        /* dB of amplitude, kept as a fraction: truncated, 0 to 3 dB would all give 1 */
+        attenuation = pow(10, attenuation / 20);
 
-        iw_input_gain_vols_4bits[c] = (int) (attenuation);
+        iw_input_gain_vols_4bits[c] = attenuation;
     }
 
     gus->voices = 14;
@@ -4190,6 +4229,7 @@ gus_pnp_init(const device_t *info)
     ad1848_setdma(&gus->ad1848, 0);
 
 
+    midi_tx_init(&gus->midi_tx, NULL, 1, gus_midi_tx_complete, gus);
     timer_add(&gus->samp_timer, gus_poll_wave, gus, 1);
     timer_add(&gus->timer_1, gus_poll_timer_1, gus, 1);
     timer_add(&gus->timer_2, gus_poll_timer_2, gus, 1);
@@ -4274,12 +4314,11 @@ gus_pnp_init(const device_t *info)
     int8_t bass[16] = {-12, -12, -12, -12, -9, -6, -3, 0, 3, 6, 9, 12, 15, 15, 15, 15};
     int8_t treble[16] = {-12, -12, -12, -12, -9, -6, -3, 0, 3, 6, 9, 12, 12, 12, 12, 12};
 
+    /* Gain per code (TEA6330T data sheet, tables 3 and 4), which the data
+       sheet specifies at 40 Hz and 15 kHz: the shelf gain that gives it there. */
     for (c = 0; c < 16; c++) {
-        double attenuation = 0;
-        attenuation = pow(10, bass[c] / 10);
-        gus->tea6330t_bass[c] = (attenuation);
-        attenuation = pow(10, treble[c] / 10);
-        gus->tea6330t_treble[c] = (attenuation);
+        gus->tea6330t_bass[c]   = tone_shelf_db_at(0, TEA6330T_BASS_HZ, 40.0, bass[c]);
+        gus->tea6330t_treble[c] = tone_shelf_db_at(1, TEA6330T_TREBLE_HZ, 15000.0, treble[c]);
     }
 
     return gus;

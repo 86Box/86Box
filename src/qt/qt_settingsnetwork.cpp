@@ -31,7 +31,11 @@ extern "C" {
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QLabel>
+#include <QStyle>
 #include <QSignalBlocker>
 #include "qt_deviceconfig.hpp"
 #include "qt_slirpforwardingdialog.hpp"
@@ -39,6 +43,8 @@ extern "C" {
 #include "qt_defs.hpp"
 
 #include "qt_settings_completer.hpp"
+#include "qt_settings.hpp"
+#include "qt_settingsports.hpp"
 
 #include "qt_settingsnetwork.hpp"
 #include "ui_qt_settingsnetwork.h"
@@ -65,8 +71,17 @@ SettingsNetwork::enableElements(Ui::SettingsNetwork *ui)
 
         auto *option_list_label = findChild<QLabel *>(QString("labelOptionList%1").arg(i + 1));
         auto *option_list_line  = findChild<QWidget *>(QString("lineOptionList%1").arg(i + 1));
+        auto *slirp_subnet_label = findChild<QLabel *>(QString("labelSlirpSubnet%1").arg(i + 1));
+        auto *slirp_subnet_line  = findChild<QLineEdit *>(QString("lineSlirpSubnet%1").arg(i + 1));
+        auto *slirp_subnet_status = findChild<QLabel *>(QString("labelSlirpSubnetStatus%1").arg(i + 1));
         auto *slirp_8023_rx     = findChild<QCheckBox *>(QString("boxSlirp8023Rx%1").arg(i + 1));
         auto *slirp_fwd_btn     = findChild<QPushButton *>(QString("pushButtonSlirpFwd%1").arg(i + 1));
+        auto *tftp_label        = findChild<QLabel *>(QString("labelSlirpTftp%1").arg(i + 1));
+        auto *tftp_line         = findChild<QLineEdit *>(QString("lineSlirpTftp%1").arg(i + 1));
+        auto *boot_label        = findChild<QLabel *>(QString("labelSlirpBoot%1").arg(i + 1));
+        auto *boot_line         = findChild<QLineEdit *>(QString("lineSlirpBoot%1").arg(i + 1));
+        auto *tftp_btn          = findChild<QPushButton *>(QString("pushButtonSlirpTftp%1").arg(i + 1));
+        auto *boot_btn          = findChild<QPushButton *>(QString("pushButtonSlirpBoot%1").arg(i + 1));
 
         // Shared secret
         auto *secret_label = findChild<QLabel *>(QString("labelSecret%1").arg(i + 1));
@@ -107,7 +122,17 @@ SettingsNetwork::enableElements(Ui::SettingsNetwork *ui)
         option_list_label->setVisible(false);
         option_list_line->setVisible(false);
         slirp_8023_rx->setVisible(false);
+        slirp_subnet_label->setVisible(false);
+        slirp_subnet_line->setVisible(false);
+        if (slirp_subnet_status)
+            slirp_subnet_status->setVisible(false);
         slirp_fwd_btn->setVisible(false);
+        tftp_label->setVisible(false);
+        tftp_line->setVisible(false);
+        boot_label->setVisible(false);
+        boot_line->setVisible(false);
+        tftp_btn->setVisible(false);
+        boot_btn->setVisible(false);
 
         // VDE
         vde_socket_label->setVisible(false);
@@ -188,11 +213,21 @@ SettingsNetwork::enableElements(Ui::SettingsNetwork *ui)
 
                 case NET_TYPE_SLIRP: {
                     const char *nic_name = network_card_get_internal_name(nic);
-                    const bool ethernet = nic_name && strcmp(nic_name, "modem") && strcmp(nic_name, "plip");
+                    const bool ethernet = nic_name && strcmp(nic_name, "plip");
                     option_list_label->setVisible(ethernet);
                     option_list_line->setVisible(ethernet);
                     slirp_8023_rx->setVisible(ethernet);
+                    slirp_subnet_label->setVisible(true);
+                    slirp_subnet_line->setVisible(true);
+                    if (slirp_subnet_status)
+                        slirp_subnet_status->setVisible(true);
                     slirp_fwd_btn->setVisible(true);
+                    tftp_label->setVisible(ethernet);
+                    tftp_line->setVisible(ethernet);
+                    boot_label->setVisible(ethernet);
+                    boot_line->setVisible(ethernet);
+                    tftp_btn->setVisible(ethernet);
+                    boot_btn->setVisible(ethernet);
                     break;
                 }
                 default:
@@ -201,6 +236,12 @@ SettingsNetwork::enableElements(Ui::SettingsNetwork *ui)
         }
     }
 }
+
+static const char *const kSlirpSubnetHelp =
+    QT_TRANSLATE_NOOP("SettingsNetwork",
+                      "Custom /24 subnet for this SLiRP adapter, "
+                      "only the first three octets are specified here. "
+                      "Leave empty for the default.");
 
 SettingsNetwork::SettingsNetwork(QWidget *parent)
     : QWidget(parent)
@@ -238,6 +279,20 @@ SettingsNetwork::SettingsNetwork(QWidget *parent)
 
     initializeHostOptions();
     onCurrentMachineChanged(machine);
+
+    static const QRegularExpression subnet_re(
+        R"(^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){2}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$)");
+    auto *subnet_validator = new QRegularExpressionValidator(subnet_re, this);
+
+    for (int i = 0; i < NET_CARD_MAX; i++) {
+        auto *subnet_line = findChild<QLineEdit *>(QString("lineSlirpSubnet%1").arg(i + 1));
+        if (subnet_line) {
+            subnet_line->setValidator(subnet_validator);
+            subnet_line->setToolTip(tr(kSlirpSubnetHelp));
+            connect(subnet_line, &QLineEdit::textChanged, this, &SettingsNetwork::on_slirpSubnetChanged);
+        }
+    }
+
     for (int i = 0; i < NET_CARD_MAX; i++) {
         auto *nic_cbox      = findChild<QComboBox *>(QString("comboBoxNIC%1").arg(i + 1));
         auto *net_type_cbox = findChild<QComboBox *>(QString("comboBoxNet%1").arg(i + 1));
@@ -245,6 +300,29 @@ SettingsNetwork::SettingsNetwork(QWidget *parent)
         connect(nic_cbox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SettingsNetwork::on_comboIndexChanged);
         connect(net_type_cbox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SettingsNetwork::on_comboIndexChanged);
         connect(intf_cbox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SettingsNetwork::on_comboIndexChanged);
+
+        auto *tftp_line = findChild<QLineEdit *>(QString("lineSlirpTftp%1").arg(i + 1));
+        auto *boot_line = findChild<QLineEdit *>(QString("lineSlirpBoot%1").arg(i + 1));
+        auto *tftp_btn  = findChild<QPushButton *>(QString("pushButtonSlirpTftp%1").arg(i + 1));
+        auto *boot_btn  = findChild<QPushButton *>(QString("pushButtonSlirpBoot%1").arg(i + 1));
+        connect(tftp_btn, &QPushButton::clicked, this, [this, tftp_line] {
+            const QString dir = QFileDialog::getExistingDirectory(this, tr("Select TFTP folder"), tftp_line->text());
+            if (!dir.isEmpty())
+                tftp_line->setText(QDir::toNativeSeparators(dir));
+        });
+        connect(boot_btn, &QPushButton::clicked, this, [this, tftp_line, boot_line] {
+            const QString root = tftp_line->text();
+            const QString file = QFileDialog::getOpenFileName(this, tr("Select boot file"), root);
+            if (file.isEmpty())
+                return;
+            // The boot file name is served relative to the TFTP folder.
+            if (!root.isEmpty()) {
+                const QDir    dir(root);
+                const QString rel = dir.relativeFilePath(file);
+                boot_line->setText(rel.startsWith("..") ? QFileInfo(file).fileName() : rel);
+            } else
+                boot_line->setText(QFileInfo(file).fileName());
+        });
     }
 }
 
@@ -287,6 +365,16 @@ SettingsNetwork::changed()
         if (cbox->currentData().toInt() == NET_TYPE_SLIRP) {
             auto *slirp_8023_rx = findChild<QCheckBox *>(QString("boxSlirp8023Rx%1").arg(i + 1));
             has_changed |= (net_cards_conf[i].slirp_8023_rx != slirp_8023_rx->isChecked());
+            auto *subnet_line = findChild<QLineEdit *>(QString("lineSlirpSubnet%1").arg(i + 1));
+            QString stored = QString::fromUtf8(net_cards_conf[i].slirp_net);
+            if (stored.endsWith(".0"))
+                stored.chop(2);
+            QString current = subnet_line ? subnet_line->text().trimmed() : QString();
+            has_changed |= (stored != current);
+            auto *tftp_line = findChild<QLineEdit *>(QString("lineSlirpTftp%1").arg(i + 1));
+            auto *boot_line = findChild<QLineEdit *>(QString("lineSlirpBoot%1").arg(i + 1));
+            has_changed |= (QString(net_cards_conf[i].slirp_tftp_path) != tftp_line->text());
+            has_changed |= (QString(net_cards_conf[i].slirp_bootfile) != boot_line->text());
         }
         cbox                         = findChild<QComboBox *>(QString("comboBoxIntf%1").arg(i + 1));
         auto *hostname_value         = findChild<QLineEdit *>(QString("hostnameSwitch%1").arg(i + 1));
@@ -361,6 +449,32 @@ SettingsNetwork::save(int soft)
         net_cards_conf[i].net_type   = cbox->currentData().toInt();
         auto *slirp_8023_rx          = findChild<QCheckBox *>(QString("boxSlirp8023Rx%1").arg(i + 1));
         net_cards_conf[i].slirp_8023_rx = (net_cards_conf[i].net_type == NET_TYPE_SLIRP) && slirp_8023_rx->isChecked();
+        memset(net_cards_conf[i].slirp_tftp_path, '\0', sizeof(net_cards_conf[i].slirp_tftp_path));
+        memset(net_cards_conf[i].slirp_bootfile, '\0', sizeof(net_cards_conf[i].slirp_bootfile));
+
+        auto *subnet_line = findChild<QLineEdit *>(QString("lineSlirpSubnet%1").arg(i + 1));
+        memset(net_cards_conf[i].slirp_net, '\0', sizeof(net_cards_conf[i].slirp_net));
+        if (net_cards_conf[i].net_type == NET_TYPE_SLIRP && subnet_line) {
+            QString text = subnet_line->text().trimmed();
+            if (!text.isEmpty()) {
+                int first = text.section('.', 0, 0).toInt();
+                int second = text.section('.', 1, 1).toInt();
+                int third = text.section('.', 2, 2).toInt();
+                /* Hard-reject only loopback and multicast (224.0.0.0/4). */
+                if (first == 127 ||
+                    (first >= 224 && first <= 239) ||
+                    (first == 0 && second == 0 && third == 0))
+                    text.clear();
+                if (!text.isEmpty())
+                    snprintf(net_cards_conf[i].slirp_net, sizeof(net_cards_conf[i].slirp_net), "%s.0", text.toUtf8().constData());
+            }
+        }
+        if (net_cards_conf[i].net_type == NET_TYPE_SLIRP) {
+            auto *tftp_line = findChild<QLineEdit *>(QString("lineSlirpTftp%1").arg(i + 1));
+            auto *boot_line = findChild<QLineEdit *>(QString("lineSlirpBoot%1").arg(i + 1));
+            snprintf(net_cards_conf[i].slirp_tftp_path, sizeof(net_cards_conf[i].slirp_tftp_path), "%s", tftp_line->text().toUtf8().constData());
+            snprintf(net_cards_conf[i].slirp_bootfile, sizeof(net_cards_conf[i].slirp_bootfile), "%s", boot_line->text().toUtf8().constData());
+        }
         cbox                         = findChild<QComboBox *>(QString("comboBoxIntf%1").arg(i + 1));
         auto *hostname_value         = findChild<QLineEdit *>(QString("hostnameSwitch%1").arg(i + 1));
         auto *promisc_value          = findChild<QCheckBox *>(QString("boxPromisc%1").arg(i + 1));
@@ -500,6 +614,15 @@ SettingsNetwork::initializeHostOptions()
 
         auto *slirp_8023_rx = findChild<QCheckBox *>(QString("boxSlirp8023Rx%1").arg(i + 1));
         slirp_8023_rx->setChecked(net_cards_conf[i].slirp_8023_rx);
+        findChild<QLineEdit *>(QString("lineSlirpTftp%1").arg(i + 1))->setText(net_cards_conf[i].slirp_tftp_path);
+        auto *subnet_line = findChild<QLineEdit *>(QString("lineSlirpSubnet%1").arg(i + 1));
+        if (subnet_line) {
+            QString current = QString::fromUtf8(net_cards_conf[i].slirp_net);
+            if (current.endsWith(".0"))
+                current.chop(2);
+            subnet_line->setText(current);
+        }
+        findChild<QLineEdit *>(QString("lineSlirpBoot%1").arg(i + 1))->setText(net_cards_conf[i].slirp_bootfile);
 
         if (net_cards_conf[i].net_type == NET_TYPE_VDE) {
 #ifdef HAS_VDE
@@ -536,6 +659,8 @@ SettingsNetwork::on_comboIndexChanged(int index)
         return;
 
     enableElements(ui);
+    if (Settings::settings && Settings::settings->ports)
+        Settings::settings->ports->updateDevicePortControls();
 }
 
 void
@@ -619,5 +744,76 @@ SettingsNetwork::on_pushButtonSlirpFwd4_clicked()
     if (dlg.exec() == QDialog::Accepted) {
         slirp_fwd_new[3]     = dlg.rules();
         slirp_fwd_changed[3] = dlg.changed();
+    }
+}
+
+void
+SettingsNetwork::on_slirpSubnetChanged(const QString &text)
+{
+    QLineEdit *line = qobject_cast<QLineEdit *>(sender());
+    if (!line)
+        return;
+
+    // Find the companion status icon (labelSlirpSubnetStatusN)
+    QString name = line->objectName();
+    name.replace("lineSlirpSubnet", "labelSlirpSubnetStatus");
+    QLabel *status = findChild<QLabel *>(name);
+
+    if (text.isEmpty()) {
+        line->setStyleSheet("");
+        line->setToolTip(tr(kSlirpSubnetHelp));
+        if (status) {
+            status->clear();
+            status->setToolTip("");
+        }
+        return;
+    }
+
+    QStringList parts = text.split('.');
+    if (parts.size() != 3)
+        return;
+
+    int a = parts[0].toInt();
+    int b = parts[1].toInt();
+    int c = parts[2].toInt();
+
+    bool hardError = (a == 127) ||
+                     (a >= 224) ||
+                     (a == 0 && b == 0 && c == 0);  // Technically should work
+                                                    // but libslirp doesn't like it
+
+    bool privateOk = (a == 10) ||                            // 10.0.0.0/8
+                     (a == 172 && b >= 16 && b <= 31) ||     // 172.16.0.0/12
+                     (a == 192 && b == 168) ||               // 192.168.0.0/16
+                     // Documentation ranges in RFC 5737
+                     (a == 192 && b == 0 && c == 2) ||       // 192.0.2.0/24
+                     (a == 198 && b == 51 && c == 100) ||    // 198.51.100.0/24
+                     (a == 203 && b == 0 && c == 113);       // 203.0.113.0/24
+
+    QIcon icon;
+    QString tip;
+    QString styleSheet;
+
+    if (hardError) {
+        styleSheet = "QLineEdit { background-color: #ffcccc; color: black; }";
+        tip = tr("Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and "
+                 "this network (0.0.0.0/24) prefixes are not permitted.");
+        icon = this->style()->standardIcon(QStyle::SP_MessageBoxCritical);
+    } else if (!privateOk) {
+        styleSheet = "QLineEdit { background-color: #fff3cd; color: black; }";
+        tip = tr("This prefix is outside the private ranges (10.0.0.0/8, "
+                 "172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired.");
+        icon = this->style()->standardIcon(QStyle::SP_MessageBoxWarning);
+    } else {
+        styleSheet = "";
+        tip = tr(kSlirpSubnetHelp);
+        icon = QIcon();
+    }
+
+    line->setStyleSheet(styleSheet);
+    line->setToolTip(tip);
+    if (status) {
+        status->setPixmap(icon.isNull() ? QPixmap() : icon.pixmap(16, 16));
+        status->setToolTip(tip);
     }
 }

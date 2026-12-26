@@ -588,6 +588,13 @@ rage128_2d_set_pitch_offset(rage128_t *dev, int is_dst, uint32_t val)
     }
 }
 
+/* Floor of v / 3, for negative v too (C division truncates). */
+static int
+rage128_2d_floor_div3(int v)
+{
+    return (v >= 0) ? v / 3 : -((2 - v) / 3);
+}
+
 /* Scissor decode: SC_TOP_LEFT and SC_BOTTOM_RIGHT hold x (left, right)
    in [13:0] and y (top, bottom) in [29:16] (RRG: SC_TOP_LEFT, p. 3-162
    / PDF 180). Both bounds are inclusive, as the X driver programs them
@@ -604,6 +611,49 @@ rage128_2d_clip(rage128_t *dev, int *x0, int *y0, int *x1, int *y1)
     *y0 = rage128_sx14(dev->sc_top_left >> 16);
     *x1 = rage128_sx14(dev->sc_bottom_right);
     *y1 = rage128_sx14(dev->sc_bottom_right >> 16);
+    if (rage128_dp_dst_dt(dev) == 5) {
+        /* At 24 bpp the x bounds count bytes, not pixels, while
+           DST_X stays in pixels. The X driver runs datatype 5 at 24 bpp
+           and writes SC_TOP_LEFT x as 3 * x1 and SC_BOTTOM_RIGHT x as
+           3 * x2 - 1, x2 exclusive (xf86-video-r128 r128_accel.c, XAA
+           version, R128SubsequentScanlineCPUToScreenColorExpandFill and
+           R128SubsequentScanlineImageWriteRect). The CCE microcode gives
+           packet scissors the same form, 3x on the left and 3x + 2 on
+           the right (rage128_2d_pkt_sc), for the Windows NT 4.0 driver
+           4.3.24, which sends pixel scissors at 24 bpp (RE:
+           ati2draa.dll @cee0, a file offset). Here a pixel is inside
+           only when all three of its bytes are; the documents do not
+           say how a bound that splits a pixel clips it (modeled). */
+        *x0 = -rage128_2d_floor_div3(-*x0);
+        *x1 = rage128_2d_floor_div3(*x1 + 1) - 1;
+    }
+}
+
+/* A scissor dword taken from a packet: SET_SCISSORS, or a clip field of
+   a packet that carries a GMC dword. The SDK says only that
+   SET_MODE_24BPP sets or clears "the 24bpp flag in the microcode
+   engine" (SDK: SET_MODE_24BPP, p. F-48 / PDF 338). In the microcode
+   images the drivers load, exactly two handlers read that flag: the
+   SET_SCISSORS handler and the parser of the GMC dword's optional
+   fields. With the flag clear both store the dwords as sent; with it
+   set, a left/top dword goes through one ALU step and a bottom/right
+   dword (SC_BOTTOM_RIGHT, SRC_SC_BOTTOM_RIGHT) through the same step
+   and an add of 2 to the low (x) field (RE: ati2draa.dll @f024, a file
+   offset, the image of the Windows NT 4.0 driver 4.3.24: entries
+   0x9d-0xa7 and 0xbc-0xc7; the Windows 98 and Windows 2000 images
+   have the same code). The step is read as x * 3, which with the add of
+   2 gives the first and the last byte column of a 3-byte pixel; y is
+   left alone. The add wraps in the 16-bit field, so a negative x keeps
+   its sign in the 14-bit scissor field (modeled). */
+static uint32_t
+rage128_2d_pkt_sc(const rage128_t *dev, uint32_t v, int right)
+{
+    uint32_t x;
+
+    if (!dev->cce_mode24)
+        return v;
+    x = ((v & 0xffffu) * 3u + (right ? 2u : 0u)) & 0xffffu;
+    return (v & 0xffff0000u) | x;
 }
 
 static void
@@ -5385,8 +5435,9 @@ rage128_2d_scale_block(rage128_t *dev, const uint32_t *b)
    the width rounded up to 8. This is the layout of DP_SRC_SOURCE 4,
    "loaded thru hosdata (linear trajectory & byte-aligned)" (RRG:
    DP_MIX, p. 3-171 / PDF 189): rows back to back, each padded to a
-   byte, with a dword pad only at the end of the data. The 0x94 packet
-   and the register-started host-data op both read it. */
+   byte, with a dword pad only at the end of the data. Under source 4
+   the 0x94 stamp, the 0x19 packet and the register-started host-data
+   op read it. */
 static uint32_t
 rage128_2d_mono_byte_row_bits(int w)
 {
@@ -5969,6 +6020,47 @@ rage128_2d_brush_block(rage128_t *dev, uint32_t g, const uint32_t *pl,
    pkt3_paint_nc has no such case and returns nothing. g = pl[0], the
    GMC dword, where the packet has one. */
 
+/* Start a host-data op on the rect x, y, w, h: latch the rect, the
+   source (DP_SRC_SOURCE 3 or 4, "loaded thru hostdata"; RRG: DP_MIX,
+   p. 3-171 / PDF 189), the source datatype and the brush. The op draws
+   as its dwords arrive through HOST_DATA0-7 and HOST_DATA_LAST
+   (rage128_2d_hostdata_word). DP_ROP3 is a Windows 3.1 ROP3 code (same
+   page), so the host data is its source operand and the brush its
+   pattern operand; a ROP that reads the pattern needs the brush the op
+   started with. mono, col and mono_la are the brush as
+   rage128_2d_brush_block or rage128_2d_reg_brush give it (both NULL =
+   solid DP_BRUSH_FRGD_CLR). A packet's pattern lies in the packet
+   payload, which is gone when the data arrives, so the pattern is
+   copied: 8 rows for the 8x8 mono types, 32 for the 32x32 ones
+   (rage128_2d_brush_mono32), or the 8x8 tile of destination pixels for
+   a color pattern. */
+static void
+rage128_2d_hostdata_begin(rage128_t *dev, int x, int y, int w, int h,
+                          const uint8_t *mono, const uint8_t *col,
+                          int mono_la)
+{
+    dev->hostdata_pat_kind = 0;
+    dev->hostdata_pat_la   = mono_la;
+    if (mono) {
+        memcpy(dev->hostdata_pat, mono,
+               rage128_2d_brush_mono32(dev) ? 32u * 4u : 8u);
+        dev->hostdata_pat_kind = 1;
+    } else if (col) {
+        memcpy(dev->hostdata_pat, col,
+               64u * (uint32_t) rage128_2d_bpp(rage128_dp_dst_dt(dev)));
+        dev->hostdata_pat_kind = 2;
+    }
+    dev->hostdata_active = 1;
+    dev->hostdata_x      = x;
+    dev->hostdata_y      = y;
+    dev->hostdata_w      = w;
+    dev->hostdata_h      = h;
+    dev->hostdata_src    = rage128_dp_src_source(dev);
+    dev->hostdata_srcdt  = rage128_dp_src_dt(dev);
+    dev->hostdata_row0   = 0;
+    dev->hostdata_ndw    = 0;
+}
+
 /* 0x91 PAINT / 0x9a PAINT_MULTI / 0x95 POLYLINE / 0x98 SPANLIST */
 static int
 pkt3_paint(rage128_t *dev, uint32_t op, uint32_t g, const uint32_t *pl, uint32_t count)
@@ -5988,8 +6080,8 @@ pkt3_paint(rage128_t *dev, uint32_t op, uint32_t g, const uint32_t *pl, uint32_t
     if (g & RAGE128_GMC_DST_CLIP_LEAVE) {
         if (p + 1 >= count)
             return 0;
-        dev->sc_top_left     = pl[p++];
-        dev->sc_bottom_right = pl[p++];
+        dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[p++], 0);
+        dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[p++], 1);
     }
     if (!rage128_2d_brush_block(dev, g, pl, count, &p,
                                 &pat, &col, &mono_la, &linepat, &line_en))
@@ -6082,7 +6174,32 @@ pkt3_paint(rage128_t *dev, uint32_t op, uint32_t g, const uint32_t *pl, uint32_t
             w = (pl[p + 1] >> 16) & 0x3fff;
             h = pl[p + 1] & 0x3fff;
         }
-        rage128_2d_paint_rect(dev, x, y, w, h, pat, col, mono_la);
+        /* An empty rect draws nothing and starts no op, as a
+           DST_WIDTH_HEIGHT write of an empty size does
+           (rage128_2d_gui_op_run). The corner form gives one when the
+           bottom-right corner is not below and right of the top-left. */
+        if (w <= 0 || h <= 0)
+            continue;
+        /* A rect is the same engine op a DST_WIDTH_HEIGHT write starts,
+           so with DP_SRC_SOURCE 3 or 4 its source is host data, not
+           the brush: the op waits for the dwords the driver then writes
+           to HOST_DATA0-7 and HOST_DATA_LAST (RRG: DP_MIX, p. 3-171 /
+           PDF 189). The packet's own GMC dword says the same: its
+           SRC_LOAD field 3 or 4 means "loaded through the HOSTDATA
+           registers" (SDK: Table 4-16, p. F-14 / PDF 304). The packet
+           pages describe PAINT and PAINT_MULTI as painting rectangles
+           "with one color" (SDK: PAINT_MULTI, p. F-41 / PDF 331); that
+           text covers the brush case only. In captured traffic the
+           Windows 98 All-In-Wonder 128 display driver draws its bitmaps
+           this way, one rect per 0x9a packet with DP_GUI_MASTER_CNTL
+           0x74cc32f8 (source 4, color source, no brush, ROP 0xCC) and
+           the pixels in type-0 packets after it; painted with the
+           brush, they come out black. With several rects only the last
+           one takes the data, which is modeled. */
+        if (!(g & RAGE128_GMC_3D_FCN_EN) && rage128_dp_src_source(dev) >= 3)
+            rage128_2d_hostdata_begin(dev, x, y, w, h, pat, col, mono_la);
+        else
+            rage128_2d_paint_rect(dev, x, y, w, h, pat, col, mono_la);
     }
     return 1;
 }
@@ -6182,7 +6299,7 @@ pkt3_blit_multi(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count)
            inside the blit; it is only latched. */
         if (p >= count)
             return 0;
-        dev->src_sc_right  = pl[p] & 0x3fff;
+        dev->src_sc_right  = rage128_2d_pkt_sc(dev, pl[p], 1) & 0x3fff;
         dev->src_sc_bottom = (pl[p] >> 16) & 0x3fff;
         p++;
     }
@@ -6195,8 +6312,8 @@ pkt3_blit_multi(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count)
            pixel of slack, never a wrong clip. */
         if (p + 1 >= count)
             return 0;
-        dev->sc_top_left     = pl[p++];
-        dev->sc_bottom_right = pl[p++];
+        dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[p++], 0);
+        dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[p++], 1);
     }
     /* ROPs that use both pattern and source (0xB8 and 0xE2, for
        example) carry brush data before the triples (RE:
@@ -6279,7 +6396,7 @@ pkt3_trans_bitblt(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count
            own source rect. */
         if (p >= count)
             return 0;
-        dev->src_sc_right  = pl[p] & 0x3fff;
+        dev->src_sc_right  = rage128_2d_pkt_sc(dev, pl[p], 1) & 0x3fff;
         dev->src_sc_bottom = (pl[p] >> 16) & 0x3fff;
         p++;
     }
@@ -6292,8 +6409,8 @@ pkt3_trans_bitblt(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count
            never a wrong clip. */
         if (p + 1 >= count)
             return 0;
-        dev->sc_top_left     = pl[p++];
-        dev->sc_bottom_right = pl[p++];
+        dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[p++], 0);
+        dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[p++], 1);
     }
     if (!rage128_2d_brush_block(dev, g, pl, count, &p,
                                 &pat, &col, &mono_la, &linepat, &line_en))
@@ -6364,8 +6481,8 @@ pkt3_smalltext(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count)
     if (g & RAGE128_GMC_DST_CLIP_LEAVE) {
         if (p + 1 >= count)
             return 0;
-        dev->sc_top_left     = pl[p++];
-        dev->sc_bottom_right = pl[p++];
+        dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[p++], 0);
+        dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[p++], 1);
     }
     if (p + 1 >= count)
         return 0;
@@ -6426,15 +6543,15 @@ pkt3_hostdata_blt(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count
            and the size would read as 0x0. */
         if (p >= count)
             return 0;
-        dev->src_sc_right  = pl[p] & 0x3fff;
+        dev->src_sc_right  = rage128_2d_pkt_sc(dev, pl[p], 1) & 0x3fff;
         dev->src_sc_bottom = (pl[p] >> 16) & 0x3fff;
         p++;
     }
     if (g & RAGE128_GMC_DST_CLIP_LEAVE) {
         if (p + 1 >= count)
             return 0;
-        dev->sc_top_left     = pl[p++];
-        dev->sc_bottom_right = pl[p++];
+        dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[p++], 0);
+        dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[p++], 1);
     }
     srcdt = RAGE128_GMC_SRC_DATATYPE(g);
     if (RAGE128_GMC_SRC_SOURCE(g) == 3 && srcdt == 1) {
@@ -6481,6 +6598,17 @@ pkt3_hostdata_blt(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count
                                 &bpat, &bcol, &bmono_la,
                                 &blinepat, &bline_en))
         return 0;
+    /* The data block is the color pair, then one block per character
+       (SDK: Table F-12, p. F-24 / PDF 314). The Windows 2000 display
+       driver sends the pair with no character block, a 6-dword form
+       with DP_SRC_SOURCE 4 (host data, byte-aligned; RRG: DP_MIX,
+       p. 3-171 / PDF 189), before its 0x19 glyph rows, which expand
+       with the colors latched here. */
+    if (count == p + 2) {
+        dev->dp_src_frgd_clr = pl[p];
+        dev->dp_src_bkgd_clr = pl[p + 1];
+        return 1;
+    }
     if (p + 4 >= count)
         return 0;
     /* Source color pair, foreground first (SDK: Table F-12, p. F-24 /
@@ -6490,64 +6618,86 @@ pkt3_hostdata_blt(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count
        bits to DP_SRC_FRGD_CLR, so the first slot is the foreground. */
     dev->dp_src_frgd_clr = pl[p++];
     dev->dp_src_bkgd_clr = pl[p++];
-    x                    = rage128_sx14(pl[p]);
-    y                    = rage128_sx14(pl[p] >> 16);
-    /* The size dword is height << 16 | width (SDK: Table F-13, p. F-24
-       / PDF 314). The Windows 98 display driver builds it by rotating
-       (w << 16) | h by 16 bits (RE: ati2draa.drv @59a1, a file
-       offset), and the one non-square case in captured traffic
-       confirms the order (GMC 0x742202fa, size 0x00140398, scissor
-       (0,0)-(919,19), 575 dwords = 920 x 20 bits). */
-    h  = (pl[p + 1] >> 16) & 0x3fff;
-    w  = pl[p + 1] & 0x3fff;
-    nd = pl[p + 2];
-    p += 3;
-    if (w <= 0 || h <= 0)
-        return 0;
-    if (srcdt == 3) {
-        /* Color rows in the destination format. The data is sized
-           by the geometry, not by the dword-count slot: the Windows
-           display drivers and the Linux DRM write the count in
-           dwords (linux r128 DRM r128_state.c r128_cce_dispatch_blit),
-           the Windows 98 Direct3D driver writes it in pixels, and
-           both are shipping drivers, so the count is not used as a
-           length in either unit. Only pixels inside the
-           scissor are read, so the bound is ((rows - 1) * w + px) *
-           bpp over the clipped extent. */
-        int sc_r   = rage128_sx14(dev->sc_bottom_right);
-        int sc_b   = rage128_sx14(dev->sc_bottom_right >> 16);
-        int last_x = x + w - 1;
-        int last_y = y + h - 1;
-
-        if (last_x > sc_r)
-            last_x = sc_r;
-        if (last_y > sc_b)
-            last_y = sc_b;
-        if (last_x < x || last_y < y)
-            return 1; /* fully scissored out */
-        /* A payload shorter than the clipped geometry is the Windows
-           98 Direct3D driver's small-mipmap upload (the size gives
-           the 8-pixel tile, the data only the level's real pixels);
-           rage128_2d_host_color_rect limits the write to the dwords
-           present. */
-        rage128_2d_host_color_rect(dev, x, y, w, h,
-                                   (const uint8_t *) &pl[p],
-                                   (count - p) * 4, bpat, bcol, bmono_la);
-    } else {
-        /* Mono rows, each starting on a byte boundary. Every mono
-           0x94 stamp from the Windows 98 display driver has srcdt 0
-           (GMC_SRC_DATATYPE; value 2 is not defined, RRG:
-           DP_GUI_MASTER_CNTL, p. 3-174 / PDF 192). Here the count
-           slot is the number of packed dwords, as the 920 x 20 case
-           above shows (575 dwords). */
-        uint32_t rowbits = rage128_2d_mono_byte_row_bits(w);
-
-        if (count - p < nd
-            || (uint64_t) nd * 4 < (uint64_t) (rowbits / 8) * (uint32_t) h)
+    /* One block per character follows the pair, each with its own
+       position, size, dword count and rows (SDK: Table F-13, pp.
+       F-24-F-25 / PDF 314-315); the SDK's large-font example sends
+       three characters in one packet (SDK: 6.5.2 Drawing Text in Large
+       Font, pp. 6-27-6-29). Mono blocks are walked until fewer than
+       the three header dwords of another block remain, as in the
+       large-glyph form above. A color block ends the packet: its count
+       slot is not a length (see below), so the next block cannot be
+       found, and only the first color block is drawn (modeled). */
+    do {
+        x  = rage128_sx14(pl[p]);
+        y  = rage128_sx14(pl[p] >> 16);
+        /* The size dword is height << 16 | width (SDK: Table F-13, p. F-24
+           / PDF 314). The Windows 98 display driver builds it by rotating
+           (w << 16) | h by 16 bits (RE: ati2draa.drv @59a1, a file
+           offset), and the one non-square case in captured traffic
+           confirms the order (GMC 0x742202fa, size 0x00140398, scissor
+           (0,0)-(919,19), 575 dwords = 920 x 20 bits). */
+        h  = (pl[p + 1] >> 16) & 0x3fff;
+        w  = pl[p + 1] & 0x3fff;
+        nd = pl[p + 2];
+        p += 3;
+        if (w <= 0 || h <= 0)
             return 0;
-        rage128_2d_mono_rect(dev, x, y, w, h, (const uint8_t *) &pl[p],
-                             rowbits, bpat, bcol, bmono_la);
-    }
+        if (srcdt == 3) {
+            /* Color rows in the destination format. The data is sized
+               by the geometry, not by the dword-count slot: the Windows
+               display drivers and the Linux DRM write the count in
+               dwords (linux r128 DRM r128_state.c r128_cce_dispatch_blit),
+               the Windows 98 Direct3D driver writes it in pixels, and
+               both are shipping drivers, so the count is not used as a
+               length in either unit. Only pixels inside the
+               scissor are read, so the bound is ((rows - 1) * w + px) *
+               bpp over the clipped extent. */
+            int sc_l, sc_t, sc_r, sc_b;
+            int last_x = x + w - 1;
+            int last_y = y + h - 1;
+
+            rage128_2d_clip(dev, &sc_l, &sc_t, &sc_r, &sc_b);
+            if (last_x > sc_r)
+                last_x = sc_r;
+            if (last_y > sc_b)
+                last_y = sc_b;
+            if (last_x < x || last_y < y)
+                return 1; /* fully scissored out */
+            /* A payload shorter than the clipped geometry is the Windows
+               98 Direct3D driver's small-mipmap upload (the size gives
+               the 8-pixel tile, the data only the level's real pixels);
+               rage128_2d_host_color_rect limits the write to the dwords
+               present. */
+            rage128_2d_host_color_rect(dev, x, y, w, h,
+                                       (const uint8_t *) &pl[p],
+                                       (count - p) * 4, bpat, bcol, bmono_la);
+            return 1;
+        } else {
+            /* Mono rows laid out by the packet's DP_SRC_SOURCE (RRG:
+               DP_MIX, p. 3-171 / PDF 189). Source 3, "linear trajectory",
+               packs w bits per row with no row padding; the SDK's
+               large-font example sends srcdt 0 with source 3 and packed
+               rows, its 6 x 9 glyph in 2 dwords (SDK: 6.5.2 Drawing Text
+               in Large Font, pp. 6-27-6-29). Source 4 adds "byte-aligned":
+               each row starts on a byte, as every mono stamp from the
+               Windows 98 display driver is sent (GMC 0x742202fa, srcdt 0;
+               GMC_SRC_DATATYPE value 2 is not defined, RRG:
+               DP_GUI_MASTER_CNTL, p. 3-174 / PDF 192). Sources 5 to 7 are
+               not documented and read byte rows (modeled). Here the count
+               slot is the number of packed dwords, as the 920 x 20 case
+               above shows (575 dwords). */
+            uint32_t rowbits = (rage128_dp_src_source(dev) == 3)
+                ? (uint32_t) w
+                : rage128_2d_mono_byte_row_bits(w);
+
+            if (count - p < nd
+                || (uint64_t) nd * 32 < (uint64_t) rowbits * (uint32_t) h)
+                return 0;
+            rage128_2d_mono_rect(dev, x, y, w, h, (const uint8_t *) &pl[p],
+                                 rowbits, bpat, bcol, bmono_la);
+            p += nd;
+        }
+    } while (p + 2 < count);
     return 1;
 }
 
@@ -6584,16 +6734,27 @@ pkt3_scaling(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count)
         rage128_2d_set_pitch_offset(dev, 1, pl[p++]);
     }
     if (g & RAGE128_GMC_SRC_CLIP_LEAVE) {
+        /* One dword, the source scissor bottom-right, in the same slot
+           as in every packet that carries a GMC dword (SDK: Table F-1,
+           p. F-15 / PDF 305). The microcode parses these setup dwords
+           in one shared header parser before it jumps to the packet's
+           own handler; the SCALING handler holds only the 11 scaler
+           writes, so the dword reaches SRC_SC_BOTTOM_RIGHT exactly as
+           it does for the blit (RE: ati2draa.dll @f024, a file offset,
+           the image of the Windows NT 4.0 driver 4.3.24: entries
+           0xbc-0xc7 and 0x88-0x92). The scaler does not read the
+           source scissor; the latch shows in the register readback. */
         if (p >= count)
             return 0;
-        p++; /* source scissor bottom-right, unused (one dword, in
-                the same place as in the 0x28 blit) */
+        dev->src_sc_right  = rage128_2d_pkt_sc(dev, pl[p], 1) & 0x3fff;
+        dev->src_sc_bottom = (pl[p] >> 16) & 0x3fff;
+        p++;
     }
     if (g & RAGE128_GMC_DST_CLIP_LEAVE) {
         if (p + 1 >= count)
             return 0;
-        dev->sc_top_left     = pl[p++];
-        dev->sc_bottom_right = pl[p++];
+        dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[p++], 0);
+        dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[p++], 1);
     }
     if (count - p < 11)
         return 0;
@@ -6621,12 +6782,21 @@ pkt3_scaling(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t count)
    comes from the shared slot builder (RE: ati3draa.dll @b00bb3e0): p2
    is the destination surface in every form, and p1, the source surface,
    is written only by the 0x92 and 0x9c paths. The stretch paths leave
-   p1 holding an earlier blit's source, so the source pitch/offset dword
-   is skipped, not latched; the scaler reads its source from p13 and
-   p14, never from SRC_PITCH_OFFSET. The source scissor dword is skipped
-   as well, as in 0x96. Skipping both is modeled: no document says
-   whether the chip latches them. In the driver's form:
-     p0 GMC                p1  (stale SRC_PITCH_OFFSET)
+   p1 holding an earlier blit's source. The chip still latches it, and
+   the source scissor dword, as in 0x96: the microcode's shared header
+   parser stores every setup dword its GMC bit asks for, and then this
+   packet's own handler runs; that handler holds only the three color
+   compare writes and the 0x96 scaler writes (RE: ati2draa.dll @f024, a
+   file offset, the image of the Windows NT 4.0 driver 4.3.24: entries
+   0xb8-0xc7 and 0x83-0x92). The scaler takes its source base and pitch
+   from p13 and p14, not from SRC_PITCH_OFFSET; the latched source
+   matters only when the scaler's window has the same base and pitch.
+   Then the window follows the latched tile bit
+   (rage128_2d_span_tiled), as in 0x96, so after a tiled blit a stretch
+   from the same surface reads it tiled. A tiled latched source also
+   keeps the stretch off the GPU queue (rage128_2d_tiled_any). In the
+   driver's form:
+     p0 GMC                p1  SRC_PITCH_OFFSET (stale)
      p2 DST_PITCH_OFFSET   p3  SRC_SC_BOTTOM_RIGHT
      p4 SC_TOP_LEFT (0)    p5  SC_BOTTOM_RIGHT (destination rect)
      p6 CLR_CMP_CNTL       p7  CLR_CMP_CLR_SRC (raw source texel)
@@ -6666,14 +6836,17 @@ pkt3_trans_scaling(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t coun
         return 0;
     rage128_2d_apply_gmc(dev, g);
     if (g & RAGE128_GMC_SRC_PITCH_OFFSET_LEAVE)
-        p++; /* stale source surface, not latched */
+        rage128_2d_set_pitch_offset(dev, 0, pl[p++]);
     if (g & RAGE128_GMC_DST_PITCH_OFFSET_LEAVE)
         rage128_2d_set_pitch_offset(dev, 1, pl[p++]);
-    if (g & RAGE128_GMC_SRC_CLIP_LEAVE)
-        p++; /* source scissor bottom-right, not latched */
+    if (g & RAGE128_GMC_SRC_CLIP_LEAVE) {
+        dev->src_sc_right  = rage128_2d_pkt_sc(dev, pl[p], 1) & 0x3fff;
+        dev->src_sc_bottom = (pl[p] >> 16) & 0x3fff;
+        p++;
+    }
     if (g & RAGE128_GMC_DST_CLIP_LEAVE) {
-        dev->sc_top_left     = pl[p++];
-        dev->sc_bottom_right = pl[p++];
+        dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[p++], 0);
+        dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[p++], 1);
     }
     /* The brush data must end before the 14 compare and scaler dwords.
        The stretch takes its pattern operand from DP_BRUSH_FRGD_CLR, so
@@ -6697,23 +6870,37 @@ pkt3_trans_scaling(rage128_t *dev, uint32_t g, const uint32_t *pl, uint32_t coun
 /* Packet 0x19 (RAGE128_PM4_OP_HOSTROW; NEXTCHAR in the SDK,
    R128_CCE_PACKET3_NEXT_CHAR in xf86-video-r128): one bitmap
    for the host-data packet before it (0x9a with DP_SRC_SOURCE 4, color,
-   from the Windows 98 display driver; 0x94 with DP_SRC_SOURCE 3, mono or
-   color, from the Windows 2000 one). The payload is y << 16 | x,
+   from the Windows 98 display driver; 0x94 with DP_SRC_SOURCE 3 or 4,
+   mono or color, from the Windows 2000 one). The payload is y << 16 | x,
    (h << 16) | w, then the raw data dwords (SDK: Table F-30, p. F-40 /
    PDF 330). There is no GMC dword: the state latched by that earlier
-   packet applies. Color rows (DP_SRC_DATATYPE 3) are pixels in the
-   destination format. Mono rows (0 or 1) are bit-packed glyphs, w bits
-   per row packed one after another with no row padding, MSB first in
-   each byte, as captured Windows 2000 glyph traffic shows (GMC
-   0x73cc12fa). */
+   packet applies, and the packet page gives no row layout of its own.
+   Color rows (DP_SRC_DATATYPE 3) are pixels in the destination format.
+   Mono rows (0 or 1) are glyph bits, MSB first in each byte, laid out
+   by the latched source as the register-started op reads them (RRG:
+   DP_MIX, p. 3-171 / PDF 189). Source 3, "linear trajectory", packs w
+   bits per row one after another with no row padding; the dword counts
+   of captured Windows 2000 glyphs of odd width match that layout (GMC
+   0x73cc12fa). Source 4, "linear trajectory & byte-aligned", starts
+   each row on a byte (rage128_2d_mono_byte_row_bits). */
 static int
 pkt3_hostrow(rage128_t *dev, const uint32_t *pl, uint32_t count)
 {
-    int      x, y, w, h;
-    uint32_t nd, srcdt;
+    int            x, y, w, h;
+    uint32_t       nd, srcdt;
+    const uint8_t *mono, *col;
+    int            mono_la;
 
     if (count < 2)
         return 0;
+    /* DP_ROP3 is a Windows 3.1 ROP3 code (RRG: DP_MIX, p. 3-171 / PDF
+       189): the rows are its source operand and the brush its pattern
+       operand. The packet carries no brush, so the pattern is the
+       latched one, read from the brush registers as for packet 0x1d:
+       the setup packet's GMC left its brush type in DP_DATATYPE, and
+       its brush block left the colors and, for the 8x8 mono types, the
+       pattern in BRUSH_DATA0 and BRUSH_DATA1. */
+    rage128_2d_reg_brush(dev, &mono, &col, &mono_la);
     srcdt = rage128_dp_src_dt(dev);
     x     = rage128_sx14(pl[0]);
     y     = rage128_sx14(pl[0] >> 16);
@@ -6728,14 +6915,19 @@ pkt3_hostrow(rage128_t *dev, const uint32_t *pl, uint32_t count)
             return 0;
         rage128_2d_host_color_rect(dev, x, y, w, h,
                                    (const uint8_t *) &pl[2],
-                                   (count - 2) * 4, NULL, NULL, 0);
+                                   (count - 2) * 4, mono, col, mono_la);
     } else {
-        /* mono glyph: w bits per row, rows packed back to back */
-        if ((uint64_t) nd * 32 < (uint64_t) w * (uint64_t) h)
+        /* mono glyph: rows packed back to back, or each starting on a
+           byte under source 4 */
+        uint32_t rowbits = (rage128_dp_src_source(dev) == 4)
+            ? rage128_2d_mono_byte_row_bits(w)
+            : (uint32_t) w;
+
+        if ((uint64_t) nd * 32 < (uint64_t) rowbits * (uint64_t) h)
             return 0;
         rage128_2d_mono_rect(dev, x, y, w, h,
-                             (const uint8_t *) &pl[2], (uint32_t) w,
-                             NULL, NULL, 0);
+                             (const uint8_t *) &pl[2], rowbits,
+                             mono, col, mono_la);
     }
     return 1;
 }
@@ -6870,11 +7062,26 @@ rage128_2d_packet3(rage128_t *dev, uint32_t hdr, const uint32_t *pl, uint32_t co
                xf86-video-r128), both inclusive, the same
                decode as the GMC bit 3 scissor pair; the mapping matches
                captured Windows 2000 traffic. There is no GMC dword and
-               no other state changes. */
+               no other state changes. Under the 24 bpp flag both
+               dwords become byte columns (rage128_2d_pkt_sc). */
             if (count < 2)
                 goto unhandled;
-            dev->sc_top_left     = pl[0];
-            dev->sc_bottom_right = pl[1];
+            dev->sc_top_left     = rage128_2d_pkt_sc(dev, pl[0], 0);
+            dev->sc_bottom_right = rage128_2d_pkt_sc(dev, pl[1], 1);
+            return;
+
+        case 0x1f: /* SET_MODE_24BPP: sets or clears the 24 bpp flag */
+            /* One dword, 1 to set the flag and 0 to clear it (SDK:
+               Table F-41, p. F-48 / PDF 338). The microcode handler
+               stores the whole dword and later tests it for zero (RE:
+               ati2draa.dll @f024, a file offset, the microcode image:
+               entries 0x9c, 0x9d and 0xbc), so any nonzero value sets
+               it. The Windows NT 4.0 driver 4.3.24 sends it with 1
+               once at each ring start in a 24 bpp mode (RE:
+               ati2draa.dll @a64f, a file offset). Nothing else changes;
+               only the packet scissors read the flag
+               (rage128_2d_pkt_sc). */
+            dev->cce_mode24 = g;
             return;
 
         default:
@@ -7330,60 +7537,114 @@ rage128_2d_fill_gradient(rage128_t *dev, int x, int y, int w, int h)
     rage128_2d_vq_end(dev);
 }
 
-/* Paint the host data streamed for an op started by register writes.
-   The op latched the destination rect, the source and the source
-   datatype; the data buffer holds the dwords the driver wrote to
-   HOST_DATA0 through HOST_DATA7 and HOST_DATA_LAST (RRG: HOST_DATA0,
-   pp. 3-151-3-153 / PDF 169-171). Source 3 is "loaded thru hostdata
+/* Bits per row of the host data of the latched op. The op latched the
+   destination rect, the source and the source datatype; the data
+   buffer holds the dwords the driver wrote to HOST_DATA0 through
+   HOST_DATA7 and HOST_DATA_LAST (RRG: HOST_DATA0, pp. 3-151-3-153 /
+   PDF 169-171). Color data is w pixels of the destination format per
+   row, rows back to back. Source 3 is "loaded thru hostdata
    (linear trajectory)" (RRG: DP_MIX, p. 3-171 / PDF 189): mono data is
    then one bit stream, w bits per row and rows back to back with no
-   padding, as the 0x19 packet path reads it. The X driver always pads
-   the blit width to a multiple of 32 and cuts the extra pixels with the
-   scissor (xf86-video-r128 r128_accel.c, XAA version,
-   R128SubsequentScanlineCPUToScreenColorExpandFill), so each of its
-   rows ends on a dword and the stream gives the same bits as rows
-   padded to a dword boundary. Source 4 adds "byte-aligned" to the same
+   padding, as the 0x19 packet path reads it under source 3. The X
+   driver always pads the blit width to a multiple of 32 and cuts the
+   extra pixels with the scissor (xf86-video-r128 r128_accel.c, XAA
+   version, R128SubsequentScanlineCPUToScreenColorExpandFill), so each
+   of its rows ends on a dword and the stream gives the same bits as
+   rows padded to a dword boundary. Source 4 adds "byte-aligned" to the same
    text: each mono row starts on a byte boundary, the layout the 0x94
-   packet reads (rage128_2d_mono_byte_row_bits). Sources 5 to 7 are not
+   stamp and the 0x19 packet under source 4 read
+   (rage128_2d_mono_byte_row_bits). Sources 5 to 7 are not
    documented; their mono rows are padded to a dword boundary, which is
-   modeled. The mono and color executors do the drawing. */
-static void
-rage128_2d_hostdata_paint(rage128_t *dev)
+   modeled. */
+static uint32_t
+rage128_2d_hostdata_row_bits(const rage128_t *dev)
 {
-    int      w    = dev->hostdata_w;
-    int      h    = dev->hostdata_h;
-    uint32_t have = dev->hostdata_ndw; /* dwords streamed */
+    uint32_t w = (uint32_t) dev->hostdata_w;
+
+    if (dev->hostdata_srcdt == 3) /* color: w pixels of the destination format */
+        return w * (uint32_t) rage128_2d_bpp((uint32_t) rage128_dp_dst_dt(dev)) * 8u;
+    if (dev->hostdata_src == 3)
+        return w;
+    if (dev->hostdata_src == 4)
+        return rage128_2d_mono_byte_row_bits((int) w);
+    return (w + 31u) & ~31u;
+}
+
+/* Paint rows row0 to row0 + h - 1 of the op from the first have dwords
+   of the buffer, which hold those rows from their first bit. The mono
+   and color executors do the drawing, with the brush latched at the
+   start of the op (rage128_2d_hostdata_begin) as the pattern operand. */
+static void
+rage128_2d_hostdata_paint(rage128_t *dev, int row0, int h, uint32_t have)
+{
+    int            w  = dev->hostdata_w;
+    int            y  = dev->hostdata_y + row0;
+    const uint8_t *pm = (dev->hostdata_pat_kind == 1)
+        ? dev->hostdata_pat
+        : NULL;
+    const uint8_t *pc = (dev->hostdata_pat_kind == 2)
+        ? dev->hostdata_pat
+        : NULL;
 
     if (w <= 0 || h <= 0 || have == 0)
         return;
 
     if (dev->hostdata_srcdt == 3) {
-        /* Color pixels in the destination format, rows back to back with
-           a dword pad at the end (the X driver streams one scanline per
-           op on this path). */
-        rage128_2d_host_color_rect(dev, dev->hostdata_x, dev->hostdata_y, w, h,
-                                   (const uint8_t *) dev->hostdata_buf, have * 4, NULL, NULL, 0);
+        /* Color pixels in the destination format: rows back to back,
+           w * bytes-per-pixel each, dword padding only at the end of
+           the data. */
+        rage128_2d_host_color_rect(dev, dev->hostdata_x, y, w, h,
+                                   (const uint8_t *) dev->hostdata_buf,
+                                   have * 4, pm, pc, dev->hostdata_pat_la);
     } else {
         /* Mono: bitpitch is w for the source-3 stream, the width
            padded to a byte for source 4 and to a dword otherwise. If
            fewer dwords arrived than the whole op needs, only the rows
            whose bits all arrived are painted. */
-        uint32_t bitpitch;
-
-        if (dev->hostdata_src == 3)
-            bitpitch = (uint32_t) w;
-        else if (dev->hostdata_src == 4)
-            bitpitch = rage128_2d_mono_byte_row_bits(w);
-        else
-            bitpitch = ((uint32_t) w + 31) & ~31u;
+        uint32_t bitpitch = rage128_2d_hostdata_row_bits(dev);
 
         if ((uint64_t) have * 32 < (uint64_t) bitpitch * (uint32_t) h)
             h = (int) (((uint64_t) have * 32) / bitpitch);
         if (h > 0)
-            rage128_2d_mono_rect(dev, dev->hostdata_x, dev->hostdata_y, w, h,
+            rage128_2d_mono_rect(dev, dev->hostdata_x, y, w, h,
                                  (const uint8_t *) dev->hostdata_buf, bitpitch,
-                                 NULL, NULL, 0);
+                                 pm, pc, dev->hostdata_pat_la);
     }
+}
+
+/* The buffer is full and the op goes on: paint the whole rows it holds
+   and keep the rest. HOST_DATA0-7 feed the engine as a stream (RRG:
+   HOST_DATA0, pp. 3-151-3-153 / PDF 169-171) and the guide gives an op
+   no size limit, so an op of any size has to come out whole; in
+   captured traffic the Windows 98 All-In-Wonder 128 display driver
+   sends bitmaps of up to 54 KB in one op. Only a group of rows that
+   ends on a dword boundary is taken, so the next row still starts at
+   bit 0 of a dword. A row group too large for the buffer cannot be
+   painted, and its dwords past the buffer are lost. */
+static void
+rage128_2d_hostdata_drain(rage128_t *dev)
+{
+    uint32_t bits  = rage128_2d_hostdata_row_bits(dev);
+    uint32_t group = 1;
+    uint32_t rows, used;
+    int      left  = dev->hostdata_h - dev->hostdata_row0;
+
+    if (!bits || left <= 0)
+        return;
+    while ((group * bits) & 31u)
+        group <<= 1;
+    rows = (uint32_t) (((uint64_t) dev->hostdata_ndw * 32u) / bits);
+    if (rows > (uint32_t) left)
+        rows = (uint32_t) left;
+    rows -= rows % group;
+    if (!rows)
+        return;
+    used = (uint32_t) (((uint64_t) rows * bits) / 32u);
+    rage128_2d_hostdata_paint(dev, dev->hostdata_row0, (int) rows, used);
+    memmove(dev->hostdata_buf, dev->hostdata_buf + used,
+            (size_t) (dev->hostdata_ndw - used) * sizeof(dev->hostdata_buf[0]));
+    dev->hostdata_ndw -= used;
+    dev->hostdata_row0 += (int) rows;
 }
 
 /* What a finished draw leaves in the destination position. DST_X_TILE
@@ -7610,16 +7871,26 @@ rage128_2d_eng_rect_clocks(const rage128_t *dev, int w, int h, int from_mem)
 /* One dword written to HOST_DATA0-7 or HOST_DATA_LAST. It is added to
    the waiting op's buffer; the HOST_DATA_LAST write ends the data, so
    the op is painted and closed. Writes with no op waiting are
-   ignored. */
+   ignored. The close applies the destination-position update
+   (rage128_2d_dst_traj_advance) whichever way the op started. For an
+   op a PAINT or PAINT_MULTI rect started, the rect's position came
+   from the packet, yet the update moves the latched DST_X and DST_Y;
+   the guides do not say what a packet op does with the DP_CNTL tile
+   bits, so this is modeled, and no captured traffic sets them. */
 static void
 rage128_2d_hostdata_word(rage128_t *dev, uint32_t off, uint32_t val)
 {
+    const uint32_t cap = (uint32_t) (sizeof(dev->hostdata_buf) / sizeof(dev->hostdata_buf[0]));
+
     if (!dev->hostdata_active)
         return;
-    if (dev->hostdata_ndw < (uint32_t) (sizeof(dev->hostdata_buf) / sizeof(dev->hostdata_buf[0])))
+    if (dev->hostdata_ndw == cap)
+        rage128_2d_hostdata_drain(dev);
+    if (dev->hostdata_ndw < cap)
         dev->hostdata_buf[dev->hostdata_ndw++] = val;
     if (off == RAGE128_HOST_DATA_LAST) {
-        rage128_2d_hostdata_paint(dev);
+        rage128_2d_hostdata_paint(dev, dev->hostdata_row0,
+                                  dev->hostdata_h - dev->hostdata_row0, dev->hostdata_ndw);
         dev->hostdata_ndw    = 0;
         dev->hostdata_active = 0;
         rage128_2d_dst_traj_advance(dev, dev->hostdata_w, dev->hostdata_h);
@@ -7702,18 +7973,17 @@ rage128_2d_gui_op_run(rage128_t *dev, int w, int h)
         }
     } else if (src >= 3) {
         /* Set up a host-data op (the X driver's color expansion). The
-           destination rect, the source and the source datatype are
-           latched; the data dwords then arrive through HOST_DATA0-7 and
-           HOST_DATA_LAST (rage128_2d_reg_write) and are painted on the
-           HOST_DATA_LAST write. */
-        dev->hostdata_active = 1;
-        dev->hostdata_x      = dev->gui_dst_x;
-        dev->hostdata_y      = dev->gui_dst_y;
-        dev->hostdata_w      = w;
-        dev->hostdata_h      = h;
-        dev->hostdata_src    = src;
-        dev->hostdata_srcdt  = (uint32_t) rage128_dp_src_dt(dev);
-        dev->hostdata_ndw    = 0;
+           destination rect, the source, the source datatype and the
+           brush from the brush registers are latched; the data dwords
+           then arrive through HOST_DATA0-7 and HOST_DATA_LAST
+           (rage128_2d_reg_write) and are painted on the HOST_DATA_LAST
+           write. */
+        const uint8_t *mono, *col;
+        int            la;
+
+        rage128_2d_reg_brush(dev, &mono, &col, &la);
+        rage128_2d_hostdata_begin(dev, dev->gui_dst_x, dev->gui_dst_y, w, h,
+                                  mono, col, la);
         return 0;
     } else {
         /* the brush from the brush registers (rage128_2d_reg_brush) */
@@ -7905,8 +8175,9 @@ rage128_2d_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
             dev->gui_dst_y = rage128_sx14(val & mask);
             return 1;
         /* HOST_DATA0-7 and HOST_DATA_LAST: the data of a host-data op
-           set up by rage128_2d_gui_op_run arrives here; the HOST_DATA_LAST
-           write ends it and paints it. */
+           set up by rage128_2d_gui_op_run or a PAINT/PAINT_MULTI rect
+           (pkt3_paint) arrives here; the HOST_DATA_LAST write ends it
+           and paints it. */
         case RAGE128_HOST_DATA0 ... RAGE128_HOST_DATA_LAST:
             rage128_2d_hostdata_word(dev, off, val & mask);
             return 1;

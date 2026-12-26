@@ -48,6 +48,8 @@ ropPSxxW_imm(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t
     }
 
     codegen_mark_code_present(block, cs + op_pc + 1, 1);
+    codegen_mmx_written(ir, reg);
+
     return op_pc + 2;
 }
 uint32_t
@@ -82,6 +84,8 @@ ropPSxxD_imm(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t
     }
 
     codegen_mark_code_present(block, cs + op_pc + 1, 1);
+    codegen_mmx_written(ir, reg);
+
     return op_pc + 2;
 }
 uint32_t
@@ -113,5 +117,7 @@ ropPSxxQ_imm(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t
     }
 
     codegen_mark_code_present(block, cs + op_pc + 1, 1);
+    codegen_mmx_written(ir, reg);
+
     return op_pc + 2;
 }

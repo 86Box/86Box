@@ -95,7 +95,10 @@ typedef struct {
     uint16_t seg;
     uint32_t limit_low;
     uint32_t limit_high;
-    int      checked; /*Non-zero if selector is known to be valid*/
+    int      checked;  /*Non-zero if selector is known to be valid*/
+    uint32_t null_sel; /*Loaded with a null selector: every access is #GP(0).
+                         The base is then 0xffffffff, which the recompiled
+                         code compares first: a descriptor can hold it too*/
 } x86seg;
 
 typedef union {
@@ -326,7 +329,24 @@ typedef struct {
        part is what the displacement's bytes on that page add to eaaddr */
     uint32_t handover_walk;
     uint32_t handover_walk_part;
+
+#    if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64)
+    /* For the block link routines (codegen_link.h). link_short is 0 once C
+       may have run since they last made every check, else the state they
+       found, and link_floor then is how many cycles must be left for no
+       timer to be due. link_epoch is moved by codegen_link_epoch_move(),
+       and compared with link_short as one 64-bit word. */
+    uint32_t link_short;
+    uint32_t link_epoch;
+    int32_t  link_floor;
+#    endif
 #endif
+
+    /* The start of the block that runs: the cycles left there, and the TSC
+       at which they run out (the TSC there plus them), which a linked block
+       does not change. */
+    int32_t  block_cycles;
+    uint64_t tsc_end;
 } cpu_state_t;
 
 #define in_smm   cpu_state._in_smm
@@ -348,9 +368,9 @@ typedef struct {
    ADD/SUB/MUL/DIV/SQRT results to single, so such blocks are compiled
    with a round-to-single uop after each of those ops. */
 #define CPU_STATUS_FPU_PC24 (1 << 5)
-/* x87 rounding control != nearest: only FADD's memory-operand form
-   bails to the interpreter for it (other FPU arith always rounds to
-   nearest); such blocks must not be reused once RC changes. */
+/* x87 rounding control != nearest: FADD's memory-operand form and the
+   FDIV family compile differently for it (other FPU arith always rounds
+   to nearest); such blocks must not be reused once RC is nearest. */
 #define CPU_STATUS_FPU_RC_NZ (1 << 6)
 #define CPU_STATUS_FLAGS 0xff
 
@@ -373,6 +393,12 @@ typedef struct {
    interrupt's stack switch undone after a faulting frame push puts back
    the value from before the switch. */
 #define CPU_STATUS_NOT64K    (1 << 13)
+/* DS (SS) not "wide0": wide, with base 0 and a limit_low of at most
+   CPU_WIDE0_LOW_MAX. An offset below the low limit is then on one of the
+   pages readlookup2_hi and writelookup2_hi never hold (mem.h), so an access
+   through those tests it on its slow path only. */
+#define CPU_STATUS_NOTWIDE0DS (1 << 14)
+#define CPU_STATUS_NOTWIDE0SS (1 << 15)
 #define CPU_STATUS_MASK      0xff00
 
 
@@ -529,23 +555,26 @@ extern int cpu_soft_reset_keeps_fpu(void);
 
 extern uint16_t cpu_cur_status;
 
-/* The NOTWIDEDS/NOTWIDESS bit of a segment just loaded, set wherever its
-   NOTFLAT bit is: status with that bit updated */
+#define CPU_WIDE0_LOW_MAX 0x10000
+
+/* The NOTWIDEDS/NOTWIDESS and NOTWIDE0DS/NOTWIDE0SS bits of a segment just
+   loaded, set wherever its NOTFLAT bit is: status with those bits updated */
 __attribute__((always_inline)) static inline uint16_t
 cpu_wide_status(const x86seg *s, uint16_t status)
 {
+    const int is_wide0 = (s->base == 0) && (s->limit_low <= CPU_WIDE0_LOW_MAX);
+
     if (s == &cpu_state.seg_ds) {
-        /*A base of 0xffffffff is the null selector's mark, faulted on
-          every access (SEG_CHECK_READ/WRITE) whatever the descriptor*/
+        status |= CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS;
+        /*A null selector (access 80h) is never wide. A descriptor with the
+          base a null selector also has, 0xffffffff, is left on the checked
+          paths*/
         if ((s->limit_high == 0xffffffff) && ((s->access & 0x0a) == 0x02) && (s->base != 0xffffffff))
-            status &= ~CPU_STATUS_NOTWIDEDS;
-        else
-            status |= CPU_STATUS_NOTWIDEDS;
+            status &= is_wide0 ? ~(CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS) : ~CPU_STATUS_NOTWIDEDS;
     } else if (s == &cpu_state.seg_ss) {
+        status |= CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS;
         if (s->limit_high == 0xffffffff)
-            status &= ~CPU_STATUS_NOTWIDESS;
-        else
-            status |= CPU_STATUS_NOTWIDESS;
+            status &= is_wide0 ? ~(CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS) : ~CPU_STATUS_NOTWIDESS;
     }
     return status;
 }
@@ -685,6 +714,8 @@ extern int cpu_rom_prefetch_cycles;
 extern int cpu_mca_bus;
 extern int io_waitstates;
 extern int reg_op_waitstates;
+extern int cpu_dram_line_fill;
+extern void cpu_set_dram_burst(int clocks);
 extern int cpu_old_paging;
 extern int cpu_cache_int_enabled;
 extern int cpu_cache_ext_enabled;
@@ -782,11 +813,41 @@ extern void     cpu_apic_base_msr_write_current(uint64_t val);
 
 extern void exec386_2386(int32_t cycs);
 extern void cpu_bus_stall(int clocks);
-extern int  cpu_pc98_vx_bus_active(void);
-extern void cpu_pc98_memory_wait(uint32_t addr, unsigned size);
-extern void cpu_pc98_io_wait(uint16_t port, unsigned size);
+/* Non-zero only on PC-98 machines; keeps the PC-98 bus hooks off the hot paths of everything else. */
+extern int  cpu_pc98_hooks;
+extern int  cpu_pc98_vx_bus_active_impl(void);
+extern void cpu_pc98_memory_wait_impl(uint32_t addr, unsigned size);
+extern void cpu_pc98_io_wait_impl(uint16_t port, unsigned size);
 extern void cpu_pc98_interrupt_wait(void);
-extern int  cpu_pc98_prefetch_cycles(uint32_t addr);
+extern int  cpu_pc98_prefetch_cycles_impl(uint32_t addr);
+extern void cpu_pc98_hooks_update(void);
+
+static inline int
+cpu_pc98_vx_bus_active(void)
+{
+    return cpu_pc98_hooks && cpu_pc98_vx_bus_active_impl();
+}
+
+static inline void
+cpu_pc98_memory_wait(uint32_t addr, unsigned size)
+{
+    if (cpu_pc98_hooks)
+        cpu_pc98_memory_wait_impl(addr, size);
+}
+
+static inline void
+cpu_pc98_io_wait(uint16_t port, unsigned size)
+{
+    if (cpu_pc98_hooks)
+        cpu_pc98_io_wait_impl(port, size);
+}
+
+static inline int
+cpu_pc98_prefetch_cycles(uint32_t addr)
+{
+    return cpu_pc98_hooks ? cpu_pc98_prefetch_cycles_impl(addr) : 0;
+}
+
 static inline void
 cpu_bus_retire(int clocks, uint64_t instruction_tsc)
 {
@@ -825,6 +886,15 @@ extern void x87_reset(void);
 extern int  cpu_effective;
 extern int  cpu_alt_reset;
 extern void cpu_dynamic_switch(int new_cpu);
+
+extern void cpu_reset_clock(void);
+extern void cpu_set_turbo(int turbo);
+extern void cpu_set_clock_divider(int divider);
+
+extern int  cpu_turbo_button_available(void);
+extern int  cpu_turbo_button_get(void);
+extern void cpu_turbo_button_set(int turbo);
+extern void cpu_turbo_button_process(void);
 
 extern void cpu_ven_reset(void);
 
@@ -884,6 +954,9 @@ extern int soft_reset_387;
 
 extern int reset_on_hlt;
 extern int hlt_reset_pending;
+/* Called when HLT stops the CPU, for boards that act on the halt cycle. */
+extern void (*hlt_hook)(void *priv);
+extern void  *hlt_hook_priv;
 
 extern cyrix_t cyrix;
 

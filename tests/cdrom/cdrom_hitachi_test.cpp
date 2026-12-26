@@ -272,6 +272,7 @@ TEST_F(HitachiTest, CloseRemovesIoAndCallbacks)
 
 extern "C" {
 cdrom_t  cdrom[CDROM_NUM];
+double cdrom_seek_time_to(cdrom_t *, uint32_t) { return 0.0; }
 uint64_t TIMER_USEC = 1ULL << 32;
 uint64_t tsc, timer_target;
 uint16_t io_base, io_size;

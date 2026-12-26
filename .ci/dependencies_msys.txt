@@ -13,6 +13,7 @@ fluidsynth
 libwebp
 zstd
 libarchive
+libiconv
 qt6-static
 qt6-translations
 vulkan-headers

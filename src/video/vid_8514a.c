@@ -247,10 +247,23 @@ ibm8514_log(void *priv, const char *format, ...)
         }                                                                                                       \
     } else {                                                                                                    \
             dev->vram[((addr)) & (dev->vram_mask)]                = dat;                                        \
-            dev->changedvram[(((addr)) & (dev->vram_mask)) >> 12] = svga->monitor->mon_changeframecount;        \
+            dev->changedvram[(((addr)) & (dev->vram_mask)) >> 12] = ibm8514_changeframecount(svga);            \
     }
 
 int ibm8514_active = 0;
+
+/* Vertical blanking runs from the end of the active display to the end of
+   the frame, not just the one scanline where it starts: software that waits
+   for it before it draws or flips would otherwise miss it and draw while the
+   frame is on screen. */
+int
+ibm8514_in_vblank(svga_t *svga)
+{
+    const ibm8514_t *dev     = (ibm8514_t *) svga->dev8514;
+    const int        dispend = ATI_MACH32 ? svga->dispend : dev->dispend;
+
+    return dev->vc >= dispend;
+}
 
 int
 ibm8514_cpu_src(svga_t *svga)
@@ -1021,10 +1034,8 @@ ibm8514_accel_in(uint16_t port, svga_t *svga)
 
     switch (port) {
         case 0x2e8:
-            if (dev->vc == dev->dispend) {
-                if (dev->accel.advfunc_cntl & 0x04)
-                    temp |= 0x02;
-            }
+            if (ibm8514_in_vblank(svga))
+                temp |= 0x02;
 
             if (((dev->_8514pal[0].r + dev->_8514pal[0].g + dev->_8514pal[0].b) >= 0x4e) ||
                 (dev->_8514pal[0].r >= 0x26) || (dev->_8514pal[0].g >= 0x26) ||
@@ -4282,11 +4293,147 @@ ibm8514_set_poll(svga_t *svga)
     timer_set_callback(&svga->timer, ibm8514_poll);
 }
 
+/* An 8514/A with its own monitor draws on it with its own timer, while the
+   VGA keeps drawing on the VGA's. The drawing code shares the VGA's view of
+   the frame (monitor, overscan, status), so the 8514/A gets its own for the
+   time it draws. */
+#define IBM8514_OUTPUT_PASSTHROUGH 0
+#define IBM8514_OUTPUT_SEPARATE    1
+
+typedef struct ibm8514_output_t {
+    monitor_t *monitor;
+    pc_timer_t timer;
+    int        fullchange;
+    int        running;
+} ibm8514_output_t;
+
+/* How many frames a write to the 8514/A's memory must be redrawn for. Each
+   frame of an interlaced mode draws every other line, so it takes three
+   there, and two otherwise. This comes from the 8514/A's own mode: the count
+   of the monitor it draws on only catches up at its next vertical sync, and
+   with a monitor of its own the VGA's count is for the VGA's mode. */
+int
+ibm8514_changeframecount(const svga_t *svga)
+{
+    const ibm8514_t *dev = (const ibm8514_t *) svga->dev8514;
+
+    if (ATI_MACH32)
+        return svga->interlace ? 3 : 2;
+
+    return dev->interlace ? 3 : 2;
+}
+
+static void
+ibm8514_output_blit(ibm8514_t *dev, int wx, int wy)
+{
+    monitor_t *monitor = dev->output->monitor;
+    int        xs      = wx;
+    int        ys      = wy + 1;
+
+    if ((wx <= 0) || (wy <= 0))
+        return;
+
+    if (xs < 64)
+        xs = 640;
+    if (ys < 32)
+        ys = 480;
+
+    if ((xs != monitor->mon_xsize) || (ys != monitor->mon_ysize) || video_force_resize_get_monitor(monitor)) {
+        monitor->mon_xsize = xs;
+        monitor->mon_ysize = ys;
+        set_screen_size_monitor(xs, ys, monitor);
+        if (video_force_resize_get_monitor(monitor))
+            video_force_resize_set_monitor(0, monitor);
+    }
+
+    video_blit_memtoscreen_monitor(0, 0, xs, ys, monitor);
+}
+
+static void ibm8514_output_blank(ibm8514_output_t *output);
+
+static void
+ibm8514_output_poll(void *priv)
+{
+    svga_t           *svga   = (svga_t *) priv;
+    ibm8514_t        *dev    = (ibm8514_t *) svga->dev8514;
+    ibm8514_output_t *output = dev->output;
+    monitor_t        *monitor       = svga->monitor;
+    const int         x_add         = svga->x_add;
+    const int         y_add         = svga->y_add;
+    const int         left_overscan = svga->left_overscan;
+    const int         fullchange    = svga->fullchange;
+    const uint8_t     cgastat       = svga->cgastat;
+    const int         vslines       = svga->vslines;
+    const uint32_t    overscan      = svga->overscan_color;
+
+    /* Switched off between the timer and the recalculation. */
+    if (!dev->on) {
+        output->running = 0;
+        ibm8514_output_blank(output);
+        return;
+    }
+
+    svga->monitor        = output->monitor;
+    svga->x_add          = 0;
+    svga->y_add          = 0;
+    svga->left_overscan  = 0;
+    svga->fullchange     = output->fullchange;
+    svga->overscan_color = 0;
+
+    ibm8514_poll(svga);
+
+    output->fullchange   = svga->fullchange;
+    svga->monitor        = monitor;
+    svga->x_add          = x_add;
+    svga->y_add          = y_add;
+    svga->left_overscan  = left_overscan;
+    svga->fullchange     = fullchange;
+    svga->cgastat        = cgastat;
+    svga->vslines        = vslines;
+    svga->overscan_color = overscan;
+}
+
+/* Blank the monitor once the 8514/A stops driving it. */
+static void
+ibm8514_output_blank(ibm8514_output_t *output)
+{
+    monitor_t *monitor = output->monitor;
+
+    video_wait_for_buffer_monitor(monitor);
+    for (int y = 0; y < monitor->mon_ysize && y < 2048; y++)
+        memset(monitor->target_buffer->line[y], 0, monitor->mon_xsize * sizeof(uint32_t));
+    video_blit_memtoscreen_monitor(0, 0, monitor->mon_xsize, monitor->mon_ysize, monitor);
+}
+
+void
+ibm8514_output_recalctimings(svga_t *svga)
+{
+    ibm8514_t        *dev    = (ibm8514_t *) svga->dev8514;
+    ibm8514_output_t *output = dev->output;
+
+    if (!output)
+        return;
+
+    output->monitor->mon_interlace = dev->on && dev->interlace;
+    if (dev->on) {
+        if (!output->running) {
+            output->running    = 1;
+            output->fullchange = ibm8514_changeframecount(svga);
+            timer_set_delay_u64(&output->timer, dev->dispofftime);
+        }
+    } else if (output->running) {
+        output->running = 0;
+        timer_disable(&output->timer);
+        ibm8514_output_blank(output);
+    }
+}
+
 void
 ibm8514_poll(void *priv)
 {
     svga_t *svga = (svga_t *)priv;
     ibm8514_t *dev = (ibm8514_t *)svga->dev8514;
+    pc_timer_t *timer = dev->output ? &dev->output->timer : &svga->timer;
     uint32_t x;
     uint32_t blink_delay;
     int      wx;
@@ -4295,7 +4442,7 @@ ibm8514_poll(void *priv)
     ibm8514_log(dev->log,"IBM 8514/A poll=%x offtime=%" PRIu64 ", ontime=%" PRIu64 ".\n", dev->on, dev->dispofftime, dev->dispontime);
     if (dev->on) {
         ibm8514_log(dev->log, "ON!\n");
-        if (svga->override)
+        if (svga->override && !dev->output)
             svga_set_poll(svga);
         else if (ATI_MACH32) {
             if (!svga->linepos) {
@@ -4499,7 +4646,7 @@ ibm8514_poll(void *priv)
                     dev->hwcursor_oddeven = 1;
                 }
 
-                timer_advance_u64(&svga->timer, dev->dispofftime);
+                timer_advance_u64(timer, dev->dispofftime);
                 svga->cgastat |= 1;
                 dev->linepos = 1;
 
@@ -4546,7 +4693,7 @@ ibm8514_poll(void *priv)
                 if (dev->displine > 2000)
                     dev->displine = 0;
             } else {
-                timer_advance_u64(&svga->timer, dev->dispontime);
+                timer_advance_u64(timer, dev->dispontime);
                 video_lightpen_hsync(svga->monitor);
 
                 if (dev->dispon)
@@ -4599,7 +4746,10 @@ ibm8514_poll(void *priv)
 
                     wx = x;
                     wy = dev->lastline - dev->firstline;
-                    svga_doblit(wx, wy, svga);
+                    if (dev->output)
+                        ibm8514_output_blit(dev, wx, wy);
+                    else
+                        svga_doblit(wx, wy, svga);
 
                     dev->firstline = 2000;
                     dev->lastline  = 0;
@@ -4878,6 +5028,17 @@ ibm8514_init(const device_t *info)
             break;
     }
 
+    if (device_get_config_int("output") == IBM8514_OUTPUT_SEPARATE) {
+        ibm8514_output_t *output = (ibm8514_output_t *) calloc(1, sizeof(ibm8514_output_t));
+
+        /* Keep its window where it was, whatever number it gets. */
+        output->monitor = video_monitor_create_named(VIDEO_MONITOR_VIDEO, "8514/A");
+        video_monitor_set_name(output->monitor, info->name);
+        video_inform_card(NULL, NULL, VIDEO_FLAG_TYPE_8514, output->monitor);
+        timer_add(&output->timer, ibm8514_output_poll, svga, 0);
+        dev->output = output;
+    }
+
     return svga;
 }
 
@@ -4897,6 +5058,13 @@ ibm8514_close(void *priv)
         free(mach);
     }
     if (dev) {
+        if (dev->output) {
+            timer_disable(&dev->output->timer);
+            video_monitor_close(dev->output->monitor);
+            free(dev->output);
+            dev->output = NULL;
+        }
+
         if (dev->log != NULL) {
             log_close(dev->log);
             dev->log = NULL;
@@ -4919,12 +5087,24 @@ ibm8514_speed_changed(void *priv)
     svga_recalctimings(svga);
 }
 
+void
+ibm8514_redraw(svga_t *svga)
+{
+    const ibm8514_t *dev = (ibm8514_t *) svga->dev8514;
+
+    if (dev && dev->on && !dev->output)
+        svga->fullchange = ibm8514_changeframecount(svga);
+    else
+        svga->fullchange = svga->monitor->mon_changeframecount;
+
+    if (dev && dev->output)
+        dev->output->fullchange = ibm8514_changeframecount(svga);
+}
+
 static void
 ibm8514_force_redraw(void *priv)
 {
-    svga_t *svga = (svga_t *) priv;
-
-    svga->fullchange = svga->monitor->mon_changeframecount;
+    ibm8514_redraw((svga_t *) priv);
 }
 
 // clang-format off
@@ -5012,6 +5192,21 @@ static const device_config_t isa_ext8514_config[] = {
         },
         .bios           = { { 0 } }
     },
+    {
+        .name           = "output",
+        .description    = "Display output",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = IBM8514_OUTPUT_PASSTHROUGH,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "VGA passthrough",  .value = IBM8514_OUTPUT_PASSTHROUGH },
+            { .description = "Separate monitor", .value = IBM8514_OUTPUT_SEPARATE    },
+            { .description = ""                                                      }
+        },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
@@ -5061,6 +5256,21 @@ static const device_config_t mca_ext8514_config[] = {
             { .description = "IBM 8503 (640x480, Monochrome)",  .value = MONITORID_8503 },
             { .description = "IBM 8512/13 (640x480, Color)",    .value = MONITORID_8512 },
             { .description = ""                                                         }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "output",
+        .description    = "Display output",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = IBM8514_OUTPUT_PASSTHROUGH,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "VGA passthrough",  .value = IBM8514_OUTPUT_PASSTHROUGH },
+            { .description = "Separate monitor", .value = IBM8514_OUTPUT_SEPARATE    },
+            { .description = ""                                                      }
         },
         .bios           = { { 0 } }
     },

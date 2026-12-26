@@ -10,6 +10,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#ifdef _WIN32
+#    include <io.h>
+#else
+#    include <unistd.h>
+#endif
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/hdc_ide.h>
@@ -23,7 +28,7 @@ extern void ide_test_run_timer(void);
 
 static const pccard_t *card;
 static int irq, wp, failures;
-static char image[L_tmpnam];
+static char image[] = "86box-cf-XXXXXX";
 
 #define CHECK(c) do { if (!(c)) { printf("FAIL at line %d: %s\n", __LINE__, #c); failures++; } } while (0)
 
@@ -107,11 +112,23 @@ main(void)
     uint8_t cis[256];
     char    id[64];
 
-    if (!tmpnam(image))
+#ifdef _WIN32
+    if (_mktemp_s(image, sizeof(image)) != 0)
         return 1;
-    FILE *fp = fopen(image, "wb");
+    FILE *fp = fopen(image, "wbx");
     if (!fp)
         return 1;
+#else
+    int fd = mkstemp(image);
+    if (fd < 0)
+        return 1;
+    FILE *fp = fdopen(fd, "wb");
+    if (!fp) {
+        close(fd);
+        remove(image);
+        return 1;
+    }
+#endif
     for (int i = 0; i < 4 * 512; i++)
         fputc(i / 512 + 1, fp);
     fclose(fp);

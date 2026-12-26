@@ -67,6 +67,10 @@ static inline rdv_result mapped(rdv_memory *m, uint32_t address, unsigned size, 
             }
         }
     }
+    if (!is_write && m->creative_flash && rdv_creative_flash_contains(address, size)) {
+        *ptr = m->creative_flash + (address - RDV_CREATIVE_FLASH_BASE);
+        return RDV_OK;
+    }
     if (address >= 0xfffe0000u && size <= UINT32_MAX - address + 1u && !is_write && m->rom &&
         m->rom_bytes == RDV_ROM_BYTES) {
         *ptr = m->rom + (address - 0xfffe0000u);

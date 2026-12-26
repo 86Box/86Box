@@ -133,6 +133,7 @@ typedef struct m24_kbd_t {
 
     /* Mouse stuff. */
     int mouse_input_mode;
+    int buttons;
     int b;
 
     pc_timer_t send_delay_timer;
@@ -152,6 +153,7 @@ static int     key_queue_end   = 0;
 video_timings_t timing_m19_vid = { VIDEO_ISA, 8, 16, 32, 8, 16, 32 };
 
 const device_t m19_vid_device;
+const device_t m24_kbd_device;
 
 #ifdef ENABLE_XT_OLIVETTI_LOG
 int xt_olivetti_do_log = ENABLE_XT_OLIVETTI_LOG;
@@ -739,14 +741,19 @@ m24_kbd_reset(void *priv)
     m24_kbd->scan[6]                      = 0x50;
 }
 
+static uint8_t
+m24_encode_delta(int delta)
+{
+    /* The M24 keyboard controller encodes negative deltas in one's complement. */
+    return (uint8_t) ((delta < 0) ? (delta - 1) : delta);
+}
+
 static int
 ms_poll(void *priv)
 {
     m24_kbd_t *m24_kbd = (m24_kbd_t *) priv;
     int        delta_x;
     int        delta_y;
-    int        o_x;
-    int        o_y;
     int        b = mouse_get_buttons_ex();
 
     if (((key_queue_end - key_queue_start) & 0xf) > 14)
@@ -767,14 +774,16 @@ ms_poll(void *priv)
         m24_kbd_adddata(m24_kbd->scan[2] | 0x80);
     m24_kbd->b = (m24_kbd->b & ~2) | (b & 2);
 
-    if (((key_queue_end - key_queue_start) & 0xf) > 14)
-        return 0xff;
+    if (m24_kbd->buttons == 3) {
+        if (((key_queue_end - key_queue_start) & 0xf) > 14)
+            return 0xff;
 
-    if ((b & 4) && !(m24_kbd->b & 4))
-        m24_kbd_adddata(m24_kbd->scan[1]);
-    if (!(b & 4) && (m24_kbd->b & 4))
-        m24_kbd_adddata(m24_kbd->scan[1] | 0x80);
-    m24_kbd->b = (m24_kbd->b & ~4) | (b & 4);
+        if ((b & 4) && !(m24_kbd->b & 4))
+            m24_kbd_adddata(m24_kbd->scan[1]);
+        if (!(b & 4) && (m24_kbd->b & 4))
+            m24_kbd_adddata(m24_kbd->scan[1] | 0x80);
+        m24_kbd->b = (m24_kbd->b & ~4) | (b & 4);
+    }
 
     if (m24_kbd->mouse_input_mode) {
         if (((key_queue_end - key_queue_start) & 0xf) > 12)
@@ -783,19 +792,13 @@ ms_poll(void *priv)
         if (!mouse_moved())
             return 0xff;
 
-        mouse_subtract_coords(&delta_x, &delta_y, &o_x, &o_y, -127, 127, 1, 0);
-
-        if ((delta_x == -127) && o_x)
-            delta_x = 0x80 | ((-delta_x) & 0x7f);
-
-        if ((delta_y == -127) && o_y)
-            delta_y = 0x80 | ((-delta_y) & 0x7f);
+        mouse_subtract_coords(&delta_x, &delta_y, NULL, NULL, -127, 127, 1, 0);
 
         m24_kbd_adddata(0xfe);
-        m24_kbd_adddata(delta_x);
-        m24_kbd_adddata(delta_y);
+        m24_kbd_adddata(m24_encode_delta(delta_x));
+        m24_kbd_adddata(m24_encode_delta(delta_y));
     } else {
-        mouse_subtract_coords(&delta_x, &delta_y, &o_x, &o_y, -127, 127, 1, 0);
+        mouse_subtract_coords(&delta_x, &delta_y, NULL, NULL, -127, 127, 0, 0);
 
         while (delta_x < -4) {
             if (((key_queue_end - key_queue_start) & 0xf) > 14)
@@ -1909,11 +1912,15 @@ m24_kbd_init(m24_kbd_t *kbd)
     if (mouse_type == MOUSE_TYPE_INTERNAL) {
         /* Tell mouse driver about our internal mouse. */
         mouse_reset();
-        mouse_set_buttons(2);
+        device_context(&m24_kbd_device);
+        kbd->buttons = (device_get_config_int("buttons") == 3) ? 3 : 2;
+        device_context_restore();
+        mouse_set_buttons(kbd->buttons);
         mouse_set_poll(ms_poll, kbd);
     }
 
     keyboard_set_table((kbd->id == 0x01) ? scancode_olivetti_m24_deluxe : scancode_olivetti_m240);
+    keyboard_set_soft_layout(KBD_SOFT_OLIVETTI);
     keyboard_set_is_amstrad(0);
 }
 
@@ -2080,6 +2087,27 @@ m19_vid_init(m19_vid_t *vid)
     device_context_restore();
 }
 
+static const device_config_t m24_kbd_config[] = {
+    // clang-format off
+    {
+        .name           = "buttons",
+        .description    = "Buttons",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 2,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Two",   .value = 2 },
+            { .description = "Three", .value = 3 },
+            { .description = ""                  }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
 const device_t m24_kbd_device = {
     .name          = "Olivetti M24 keyboard and mouse",
     .internal_name = "m24_kbd",
@@ -2091,7 +2119,7 @@ const device_t m24_kbd_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = m24_kbd_config
 };
 
 const device_config_t m19_vid_config[] = {

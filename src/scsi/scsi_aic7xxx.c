@@ -667,6 +667,33 @@ aic_board_chip(int board)
     return &aic_chip_788x;
 }
 
+/* Bytes per second the board's SCSI bus moves, for a command whose device
+   reports no timing of its own: it runs at bus speed. */
+static double
+aic_board_bus_rate(int board)
+{
+    switch (board) {
+        case BOARD_2940U2W:
+        case BOARD_7890:
+        case BOARD_3950U2B:
+        case BOARD_3950U2D:
+        case BOARD_7896:
+            return 80000000.0;
+        case BOARD_2940UW:
+        case BOARD_2944UW:
+            return 40000000.0;
+        case BOARD_7880:
+        case BOARD_2940U:
+        case BOARD_2940W:
+        case BOARD_2740W:
+        case BOARD_2742W:
+        case BOARD_2744W:
+            return 20000000.0;
+        default: /* The narrow 274x boards and the 2940 */
+            return 10000000.0;
+    }
+}
+
 /* A part with SELBUSB has channel B, a bus of its own whether or not the
    board brings it out (see aic_init()). */
 static uint32_t
@@ -874,6 +901,7 @@ typedef struct aic_cell_t {
     uint8_t simode1;
     uint8_t selid;
     uint8_t scsitest;
+    uint8_t phase_miss;
 } aic_cell_t;
 
 typedef struct aic7xxx_t {
@@ -926,6 +954,7 @@ typedef struct aic7xxx_t {
     uint32_t stcnt;
     uint8_t  sstat0; /* latched: SELDO SELDI SELINGO */
     uint8_t  sstat1; /* latched: SELTO SCSIRSTI BUSFREE PHASECHG */
+    uint8_t  phase_miss; /* SCSISIGO's phase differs from the bus's, for PHASECHG's edge */
     uint8_t  simode0;
     uint8_t  simode1;
     uint32_t shaddr;
@@ -1141,6 +1170,47 @@ static uint8_t
 aic_bus_of_ch(const aic7xxx_t *dev, uint8_t ch)
 {
     return ch ? dev->bus_b : dev->bus;
+}
+
+/* The bytes per second a command can move over the bus: the board's own
+   limit, or the slower rate the driver set in SCSIRATE for the target it
+   has selected (the sequencer loads it at selection). Asynchronous
+   (offset 0) is left at the board's rate. */
+static double
+aic_cmd_bus_rate(const aic7xxx_t *dev, const aic_cmd_t *c)
+{
+    const double   board  = aic_board_bus_rate(dev->board);
+    const uint8_t  ch     = aic_ch_of_bus(dev, c->bus);
+    const uint8_t  rate   = (ch == dev->cell_live) ? dev->scsirate : dev->cell_save[ch].scsirate;
+    const uint8_t  sxfrc0 = (ch == dev->cell_live) ? dev->sxfrctl0 : dev->cell_save[ch].sxfrctl0;
+    double         period;
+
+    if (dev->chip->ultra2) {
+        /* SXFR_ULTRA2, in the units of the data book's period factors. */
+        static const double u2_ns[16] = { 0.0, 0.0, 12.5, 25.0, 30.0, 50.0, 60.0, 75.0,
+                                          100.0, 125.0, 150.0, 175.0, 200.0, 0.0, 0.0, 0.0 };
+
+        if ((dev->scsiid & 0x7f) == 0)
+            return board;
+        period = u2_ns[rate & 0x0f];
+    } else {
+        if ((rate & 0x0f) == 0)
+            return board;
+        if (sxfrc0 & FAST20)
+            period = 50.0 + 12.5 * ((rate >> 4) & 7);
+        else
+            period = 100.0 + 25.0 * ((rate >> 4) & 7);
+    }
+
+    if (period <= 0.0)
+        return board;
+
+    double sync = 1000000000.0 / period;
+
+    if ((rate & 0x80) && (dev->sblkctl & SELWIDE))
+        sync *= 2.0;
+
+    return (sync < board) ? sync : board;
 }
 
 static void    aic_update_irq(aic7xxx_t *dev);
@@ -1537,6 +1607,7 @@ aic_cell_swap(aic7xxx_t *dev, uint8_t ch)
     out->simode1  = dev->simode1;
     out->selid    = dev->selid;
     out->scsitest = dev->scsitest;
+    out->phase_miss = dev->phase_miss;
 
     dev->scsiseq  = in->scsiseq;
     dev->sxfrctl0 = in->sxfrctl0;
@@ -1550,6 +1621,7 @@ aic_cell_swap(aic7xxx_t *dev, uint8_t ch)
     dev->simode1  = in->simode1;
     dev->selid    = in->selid;
     dev->scsitest = in->scsitest;
+    dev->phase_miss = in->phase_miss;
 
     dev->cell_live = ch;
 
@@ -1693,6 +1765,7 @@ static void
 aic_bus_changed(aic7xxx_t *dev)
 {
     uint8_t phase;
+    uint8_t miss;
     /* Only from the channel it is on. The other cell has its own REQ and
        its own phase, and while the file is switched away from this
        connection none of it is readable. */
@@ -1707,6 +1780,23 @@ aic_bus_changed(aic7xxx_t *dev)
         dev->sstat1 |= REQINIT;
     else if (!req)
         dev->sstat1 &= ~REQINIT;
+
+    /* PHASECHG is the same comparison without REQ: it latches when the
+       phase on the bus stops being the one SCSISIGO expects, whether or
+       not a target is asking for anything. PHASEMIS, below, is the one
+       that waits for REQ. Adaptec's v3.03 AIC78U2.SYS depends on that
+       difference. With the bus free it writes SCSISIGO 00h and then 40h,
+       an I/O phase nothing is driving, and spins on SSTAT1 until PHASECHG
+       comes up. The loop has no way out, so a PHASECHG that also needed
+       REQ hung Windows NT 4.0 at its boot screen. Only the edge latches,
+       or CLRPHASECHG would be undone by the mismatch still standing. A
+       channel with no bus behind it shows its strapped pins, not a phase,
+       and is left out. */
+    phase = (dev->bus_state == BUS_BUSY) ? dev->tgt_phase : 0;
+    miss  = !aic_strap_pins(dev, dev->cell_live) && ((dev->scsisigo & PHASE_MASK) != phase);
+    if (miss && !dev->phase_miss)
+        aic_set_sstat1(dev, PHASECHG);
+    dev->phase_miss = miss;
 
     if (dev->sstat1 & REQINIT) {
         phase = dev->tgt_phase;
@@ -1761,7 +1851,8 @@ aic_bus_free(aic7xxx_t *dev)
         dev->scsisigo = 0;
         dev->sstat0 &= ~(SELDO | SELDI);
     } else {
-        dev->cell_save[dev->cur_ch].scsisigo = 0;
+        dev->cell_save[dev->cur_ch].scsisigo   = 0;
+        dev->cell_save[dev->cur_ch].phase_miss = 0;
         dev->cell_save[dev->cur_ch].sstat0 &= (uint8_t) ~(SELDO | SELDI);
     }
     dev->msgin_len = dev->msgin_pos = 0;
@@ -1843,13 +1934,22 @@ aic_msgin(aic7xxx_t *dev, const uint8_t *msg, int len, uint8_t after)
 }
 
 /* Run the target's command through 86Box's SCSI layer. */
+/* How long a data command takes: the device's own time, or the time the
+   transfer needs on the bus if that is longer (media and bus overlap). */
+static double
+aic_cmd_delay(const aic7xxx_t *dev, const aic_cmd_t *c, const double device_us, const int len)
+{
+    const double bus_us = (double) len * 1000000.0 / aic_cmd_bus_rate(dev, c);
+
+    return (device_us > bus_us) ? device_us : bus_us;
+}
+
 static void
 aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
 {
     scsi_device_t *sd = &scsi_devices[c->bus][c->id];
     double         p;
 
-    (void) dev; /* for the log only */
 
     c->executed = 1;
 
@@ -1861,7 +1961,7 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
 
     if ((sd->phase == SCSI_PHASE_DATA_IN) && (sd->buffer_length > 0)) {
         p = scsi_device_get_callback(sd);
-        c->delay  = (p > 0.0) ? p : 0.0;
+        c->delay  = aic_cmd_delay(dev, c, p, sd->buffer_length);
         c->data_in  = 1;
         c->data_len = sd->buffer_length;
         c->data     = (uint8_t *) malloc(c->data_len);
@@ -1870,7 +1970,7 @@ aic_cmd_execute(aic7xxx_t *dev, aic_cmd_t *c)
         c->status = sd->status;
     } else if ((sd->phase == SCSI_PHASE_DATA_OUT) && (sd->buffer_length > 0)) {
         p = scsi_device_get_callback(sd);
-        c->delay  = (p > 0.0) ? p : 0.0;
+        c->delay  = aic_cmd_delay(dev, c, p, sd->buffer_length);
         c->data_in  = 0;
         c->data_len = sd->buffer_length;
         c->data     = (uint8_t *) calloc(1, c->data_len);
@@ -2027,15 +2127,6 @@ aic_tgt_next(aic7xxx_t *dev)
 {
     aic_cmd_t *c = dev->cur;
     uint8_t    msg;
-
-    /* The command phase is over. Its CDB may have been fed from the
-       twelve byte SCB store, of which only SCB_CDB_LEN bytes are command:
-       the rest are still in the FIFO when the target moves on. They are
-       not data and must not head the data phase, where they shifted the
-       first transfer by six bytes and left the tail behind a host count
-       that had already run out. */
-    if (dev->tgt_phase == P_COMMAND)
-        aic_fifo_reset(dev);
 
     if (c == NULL) {
         aic_bus_free(dev);
@@ -2245,6 +2336,11 @@ aic_tgt_take(aic7xxx_t *dev, uint8_t val)
                     static const uint8_t group_len[8] = { 6, 10, 10, 6, 16, 12, 10, 6 };
                     c->cdb_len                        = group_len[(val >> 5) & 7];
                 }
+                /* Discard padding from the SCB's 12-byte CDB store as soon
+                   as the target accepts the last command byte. By the next
+                   target tick the FIFO may hold a scatter/gather entry. */
+                if (c->cdb_pos == c->cdb_len)
+                    aic_fifo_reset(dev);
             }
             break;
 
@@ -5150,20 +5246,15 @@ aic_loop_wake(aic7xxx_t *dev)
     dev->seq_idle   = 0;
     dev->seq_credit = 0.0;
     dev->seq_last   = aic_now_us();
-    /* From inside its own tick (a REQ edge seen there kicks it), the tick
-       runs it and sets the next one: stopping the timer here would clear
-       timer_process()'s in_callback and cost both that reschedule and this
-       one their place on the old period. From anywhere else: soon, not a
-       period from now, stopped first so the start is a start. */
+    /* A running tick will schedule its own successor. */
     if (dev->seq_timer.in_callback)
         return;
-    /* Sooner than a host polling the chip every couple of microseconds
-       (the option ROM) can push it out again, or the tick never fires and
-       a disconnected target is never reselected. Leaving a tick running
-       where it was instead (7a43f760d) broke the AHA-274x under
-       NT 3.51 and OS/2 2.11. */
+    /* Keep an earlier tick. Rearming on every option ROM poll can
+       postpone reselection indefinitely. */
+    if (timer_is_enabled(&dev->seq_timer) && (timer_get_remaining_u64(&dev->seq_timer) <= 10 * TIMER_USEC))
+        return;
     timer_stop(&dev->seq_timer);
-    timer_on_auto(&dev->seq_timer, 1.0);
+    timer_on_auto(&dev->seq_timer, 10.0);
 }
 
 /* The sequencer's own register accesses, watched for a polling loop's
@@ -5390,11 +5481,19 @@ aic_seq_step(aic7xxx_t *dev)
                                || (dest == CCSGRAM) || (dest == CCSCBRAM)
                               || (dest == SINDIR) || (dest == DINDIR)
                               || ((dest == STACK) && dev->chip->ultra2);
+                const aic_cmd_t *cmd = ((dest == DFDAT) && (dev->bus_state == BUS_BUSY) &&
+                                        (dev->tgt_phase == P_COMMAND) && dev->tgt_req) ? dev->cur : NULL;
+
                 for (uint8_t i = 0; i < n; i++) {
                     if (src == ALLZEROS)
                         res = 0x00;
                     else
                         res = aic_seq_rd(dev, (uint8_t) (s_fixed ? src : src + i));
+                    /* DMA can consume the last CDB byte partway through a
+                       BMOV. Keep reading the source, but skip the remaining
+                       padding without flushing any prefetched DMA data. */
+                    if (cmd && cmd->cdb_len && (cmd->cdb_pos == cmd->cdb_len))
+                        continue;
                     if (dest != ALLZEROS)
                         aic_seq_wr(dev, (uint8_t) (d_fixed ? dest : dest + i), res);
                 }
@@ -5757,6 +5856,7 @@ aic_chip_reset(aic7xxx_t *dev)
 
     dev->scsiseq = dev->sxfrctl0 = dev->sxfrctl1 = 0;
     dev->scsisigo = dev->scsirate = 0;
+    dev->phase_miss                = 0;
     if (dev->chip->ultra2) {
         /* SCSIID at 05h is the sync offset here, and the target ID and
            our own moved to 0Fh. */
@@ -6678,6 +6778,7 @@ aic_pci_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
 #define AHA2940UW_V123_ROM "roms/scsi/adaptec/aha2940uw_v123.bin"
 #define AHA2940UW_V121_ROM "roms/scsi/adaptec/aha2940uw_v121.bin"
 #define AHA2940UW_V125_ROM "roms/scsi/adaptec/aha2940uw_v125.bin"
+#define AHA2940UW_V132S8_ROM "roms/scsi/adaptec/aha2940uw_v132s8.bin"
 #define AHA2940UW_V134_ROM "roms/scsi/adaptec/aha2940uw_v134.bin"
 #define AHA2940UW_V220_ROM "roms/scsi/adaptec/aha2940uw_v220.bin"
 #define AHA2940_V111_ROM   "roms/scsi/adaptec/aha2940_v111.bin"
@@ -7413,6 +7514,15 @@ static const device_config_t aha2940u_config[] = {
                 .local         = 0,
                 .size          = 65536,
                 .files         = { AHA2940UW_V125_ROM, "" }
+            },
+            {
+                .name          = "Version 1.32S8",
+                .internal_name = "v1_32_s8",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 32768,
+                .files         = { AHA2940UW_V132S8_ROM, "" }
             },
             {
                 .name          = "Version 1.34.3",

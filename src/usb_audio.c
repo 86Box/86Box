@@ -100,8 +100,8 @@ static const uint8_t aud_dev_desc[18] = {
     0x10, 0x01, /* bcdUSB 1.10 */
     0x00, 0x00, 0x00, /* class in the interfaces */
     64,         /* bMaxPacketSize0 */
-    0x00, 0x00, /* idVendor */
-    0x04, 0x00, /* idProduct */
+    0x09, 0x12, /* idVendor: 1209h (pid.codes) */
+    0xb4, 0x86, /* idProduct: 86B4h */
     0x00, 0x01, /* bcdDevice */
     1, 2, 0,    /* iManufacturer, iProduct, iSerialNumber */
     1           /* bNumConfigurations */

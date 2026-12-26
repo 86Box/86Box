@@ -904,12 +904,20 @@ video_monitor_for_each(void (*callback)(monitor_t *monitor, void *priv), void *p
 monitor_t *
 video_monitor_create(unsigned flags)
 {
+    return video_monitor_create_named(flags, NULL);
+}
+
+monitor_t *
+video_monitor_create_named(unsigned flags, const char *settings_name)
+{
     monitor_t *monitor = calloc(1, sizeof(*monitor));
     blit_data_t *data = calloc(1, sizeof(*data));
     if (!monitor || !data)
         fatal("Unable to allocate a video monitor\n");
 
     monitor->flags                 = flags;
+    if (settings_name)
+        snprintf(monitor->settings_name, sizeof(monitor->settings_name), "%s", settings_name);
     monitor->mon_xsize             = 640;
     monitor->mon_ysize             = 480;
     monitor->mon_res_x             = 640;
@@ -1022,6 +1030,15 @@ video_monitor_set_name(monitor_t *monitor, const char *name)
 {
     if (monitor)
         snprintf(monitor->name, sizeof(monitor->name), "%s", name ? name : "");
+}
+
+monitor_settings_t *
+video_monitor_settings(const monitor_t *monitor)
+{
+    if (monitor->settings_name[0])
+        return config_get_monitor_settings_by_name(monitor->settings_name);
+
+    return config_get_monitor_settings(video_monitor_id(monitor));
 }
 
 void

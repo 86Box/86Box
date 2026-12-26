@@ -1396,6 +1396,15 @@ static const device_config_t pb810_config[] = {
                 .size          = 131072,
                 .files         = { "roms/machines/pb810/G400125I.BIN", "" }
             },
+            {
+                .name          = "AwardBIOS v4.51PG - Release 2.2 (BCM FM530, by Unicore Software)",
+                .internal_name = "pb810_unicore22",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/pb810/2a59gb3j.bin", "" }
+            },
             { .files_no = 0 }
         }
     },
@@ -1441,7 +1450,8 @@ machine_at_pb810_init(const machine_t *model)
     pci_register_slot(0x0b, PCI_CARD_VIDEO,       1, 2, 3, 4);
     pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
 
-    if (gfxcard[0] == VID_INTERNAL)
+    /* A stale VM config may still select Internal after switching to UniCORE. */
+    if ((gfxcard[0] == VID_INTERNAL) && machine_get_vid_device(machine))
         device_add(machine_get_vid_device(machine));
 
     if (sound_card_current[0] == SOUND_INTERNAL)

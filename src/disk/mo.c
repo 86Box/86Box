@@ -372,8 +372,9 @@ mo_load(const mo_t *dev, const char *fn, const int skip_insert)
                               "the file\n");
 
                 if (dev->drv->image_path != (fn - offs)) {
-                    const int len = MIN(strlen(fn - offs), (strlen(dev->drv->image_path) - 1));
-                    strncpy(dev->drv->image_path, fn - offs, len);
+                    const size_t len = MIN(strlen(fn - offs), sizeof(dev->drv->image_path) - 1);
+                    memcpy(dev->drv->image_path, fn - offs, len);
+                    dev->drv->image_path[len] = '\0';
                 }
 
                 ret = 1;
@@ -1118,48 +1119,58 @@ mo_blocks(mo_t *dev, int32_t *len, const int out)
             mo_lba_out_of_range(dev);
             ret = 0;
         } else {
-            *len    = dev->requested_blocks * dev->drv->sector_size;
+            const uint32_t blocks = dev->requested_blocks;
+            const uint64_t offset = (uint64_t) dev->drv->base +
+                                    (uint64_t) dev->sector_pos * dev->drv->sector_size;
+            const size_t   bytes  = (size_t) blocks * dev->drv->sector_size;
 
-            for (int i = 0; i < dev->requested_blocks; i++) {
-                if (fseeko64(dev->drv->fp, (uint64_t) dev->drv->base +
-                             (uint64_t) (dev->sector_pos * dev->drv->sector_size),
-                    SEEK_SET) == -1) {
-                    if (out)
-                        mo_write_error(dev);
-                    else
-                        mo_read_error(dev);
+            *len = (int32_t) bytes;
+
+            /*
+             * Transfer the whole command in one host I/O request.  The old
+             * per-sector loop issued fseeko64() and fread()/fwrite() once for
+             * every 512-byte block; on a network-backed image that turned one
+             * 32 KiB guest read into 64 SMB round trips and stalled the
+             * emulation thread long enough for the 86PCM FIFO to drain.
+             */
+            if (fseeko64(dev->drv->fp, offset, SEEK_SET) == -1) {
+                if (out)
+                    mo_write_error(dev);
+                else
+                    mo_read_error(dev);
+                ret = -1;
+            } else if (out) {
+                const size_t got = fwrite(dev->buffer, 1, bytes, dev->drv->fp);
+
+                if (got != bytes) {
+                    mo_log(dev->log, "mo_blocks(): Error writing data\n");
+                    /* The sense information field is built from sector_pos. */
+                    dev->sector_pos += (uint32_t) (got / dev->drv->sector_size);
+                    mo_write_error(dev);
                     ret = -1;
-                } else {
-                    if (feof(dev->drv->fp))
-                        break;
-
-                    if (out) {
-                        if (fwrite(dev->buffer + (i * dev->drv->sector_size), 1,
-                                   dev->drv->sector_size, dev->drv->fp) != dev->drv->sector_size) {
-                            mo_log(dev->log, "mo_blocks(): Error writing data\n");
-                            mo_write_error(dev);
-                            ret = -1;
-                        } else
-                            fflush(dev->drv->fp);
-                    } else if (fread(dev->buffer + (i * dev->drv->sector_size), 1,
-                                     dev->drv->sector_size, dev->drv->fp) != dev->drv->sector_size) {
-                        mo_log(dev->log, "mo_blocks(): Error reading data\n");
-                        mo_read_error(dev);
-                        ret = -1;
-                    }
+                } else if (fflush(dev->drv->fp) != 0) {
+                    mo_log(dev->log, "mo_blocks(): Error flushing data\n");
+                    dev->sector_pos += blocks;
+                    mo_write_error(dev);
+                    ret = -1;
                 }
+            } else {
+                const size_t got = fread(dev->buffer, 1, bytes, dev->drv->fp);
 
-                if (ret == -1)
-                    break;
-
-                dev->sector_pos++;
+                if (got != bytes) {
+                    mo_log(dev->log, "mo_blocks(): Error reading data\n");
+                    dev->sector_pos += (uint32_t) (got / dev->drv->sector_size);
+                    mo_read_error(dev);
+                    ret = -1;
+                }
             }
 
             if (ret == 1) {
                 mo_log(dev->log, "%s %i bytes of blocks...\n", out ? "Written" :
                        "Read", *len);
 
-                dev->sector_len -= dev->requested_blocks;
+                dev->sector_pos += blocks;
+                dev->sector_len -= blocks;
             }
         }
     } else {

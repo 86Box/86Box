@@ -1,6 +1,4 @@
 #include <gtest/gtest.h>
-
-#include <gtest/gtest.h>
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -64,6 +62,7 @@ protected:
     {
         reset_mocks();
         ops.get_track_type = [](const void *, uint32_t) { return mock.track_type; };
+        ops.get_raw_track_info = [](const void *, int *num, uint8_t *) { *num = 0; };
         cd.ops = &ops;
         cd.cd_status = CD_STATUS_DATA_ONLY;
         cd.cdrom_capacity = 10000;
@@ -216,6 +215,56 @@ TEST_F(MitsumiTest, VersionUnknownStatusAndSenseCommandsReturnExpectedBytes)
     EXPECT_EQ(response(), (std::vector<uint8_t>{ STAT_READY | STAT_SERVO | STAT_CHANGE }));
     command(CMD_GET_STAT);
     EXPECT_EQ(response(), (std::vector<uint8_t>{ STAT_READY | STAT_SERVO }));
+}
+
+TEST_F(MitsumiTest, ModelSelectsVersionSpeedAndSupportedCommands)
+{
+    const struct {
+        const char *name;
+        uint8_t family;
+        uint8_t revision;
+        int speed;
+    } drives[] = {
+        { "mitsumi_lu002s", 'M', 0x02, 1 },
+        { "mitsumi_lu005s", 'M', 0x05, 1 },
+        { "mitsumi_lu006s", 'M', 0x15, 1 },
+        { "mitsumi_fx001",  'F', 0x01, 1 },
+        { "mitsumi_fx001d", 'D', 0x10, 2 }
+    };
+    for (const auto &drive : drives) {
+        SCOPED_TRACE(drive.name);
+        cd.type = 0;
+        while (cdrom_drive_types[cd.type].bus_type != BUS_TYPE_NONE &&
+               std::strcmp(cdrom_drive_types[cd.type].internal_name, drive.name))
+            ++cd.type;
+        const auto &model = cdrom_drive_types[cd.type];
+        ASSERT_EQ(model.bus_type, BUS_TYPE_MITSUMI);
+        EXPECT_EQ(model.media[CDROM_MEDIA_CD_ROM].read, drive.speed);
+        mitsumi_cdrom_reset(&dev);
+        dev.change = 0;
+        command(CMD_GET_VER);
+        EXPECT_EQ(response(), (std::vector<uint8_t>{ STAT_READY | STAT_SERVO, drive.family, drive.revision }));
+
+        command(CMD_LOCK, { 1 });
+        EXPECT_EQ(dev.locked, drive.family != 'M');
+        const auto lock = response();
+        ASSERT_EQ(lock.size(), drive.family == 'M' ? 1u : 3u);
+        EXPECT_EQ(!!(lock.front() & STAT_CMD_CHECK), drive.family == 'M');
+        command(CMD_DISC_INFO);
+        const auto info = response();
+        ASSERT_EQ(info.size(), drive.family == 'M' ? 1u : 5u);
+        EXPECT_EQ(!!(info.front() & STAT_CMD_CHECK), drive.family == 'M');
+
+        if (drive.speed == 1) {
+            command(CMD_READ2X, { 0, 2, 0, 0, 0, 1 });
+            EXPECT_EQ(response(), (std::vector<uint8_t>{ STAT_READY | STAT_SERVO | STAT_CMD_CHECK }));
+            EXPECT_FALSE(timer_is_enabled(&dev.read_timer));
+        }
+        command(drive.speed == 1 ? CMD_READ1X : CMD_READ2X, { 0, 2, 0, 0, 0, 1 });
+        ASSERT_NO_FATAL_FAILURE(run_timers());
+        EXPECT_EQ(cd.cur_speed, drive.speed);
+        EXPECT_EQ(dev.buf_count, COOKED_SECTOR_SIZE);
+    }
 }
 
 TEST_F(MitsumiTest, ModeVolumeLockAndControlRegistersAreProgrammable)

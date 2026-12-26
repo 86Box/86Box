@@ -4,8 +4,18 @@
 uint32_t    mem_size;
 cpu_state_t cpu_state;
 int         cpu_16bitbus, is286 = 1, is6117, cpu_use_exec;
+int         cpu_pc98_hooks;
 int         is_pcjr, is_cxsmm;
-int         cpu_dr_armed;
+cpu_events_t cpu_events;
+__thread int is_cpu_thread = 1;
+int          cpl_override, cpl_override_wp_exempt, is386ex;
+uintptr_t    mmut_hit_r, mmut_hit_r2, mmut_hit_w;
+uint32_t     mmut_hit_r_page, mmut_hit_r2_page, mmut_hit_w_page;
+
+mutex_t *thread_create_mutex(void) { return NULL; }
+int thread_wait_mutex(mutex_t *mutex) { (void) mutex; return 1; }
+int thread_release_mutex(mutex_t *mutex) { (void) mutex; return 1; }
+
 void
 cpu_car_reset(void)
 {
@@ -127,7 +137,7 @@ main(void)
 }
 
 int
-cpu_pc98_prefetch_cycles(uint32_t addr)
+cpu_pc98_prefetch_cycles_impl(uint32_t addr)
 {
     (void) addr;
     return 0;

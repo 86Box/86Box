@@ -4,6 +4,7 @@
 #include "vrd_decode.h"
 #include "vrd_jit.h"
 #include "vrd_types.h"
+#include "rdv2x/memory.h"
 #include <limits.h>
 #include <string.h>
 
@@ -185,8 +186,13 @@ uint32_t vrd_helper_read_mem_slow(vrd_cpu *c, uint32_t addr, uint32_t width) {
             return c->mmio_read(c->mmio_user, addr, width);
         return 0u;
     }
-    if (addr >= VRD_ROM_BASE && c->rom) {
-        const uint8_t *p = c->rom + (addr - VRD_ROM_BASE);
+    const uint8_t *rom_data = NULL;
+    if (addr >= VRD_ROM_BASE && c->rom)
+        rom_data = c->rom + (addr - VRD_ROM_BASE);
+    else if (c->creative_flash && rdv_creative_flash_contains(addr, width))
+        rom_data = c->creative_flash + (addr - RDV_CREATIVE_FLASH_BASE);
+    if (rom_data) {
+        const uint8_t *p = rom_data;
         if (width == 4u)
             return ((uint32_t)p[0] << 24u) | ((uint32_t)p[1] << 16u) |
                    ((uint32_t)p[2] << 8u)  | p[3];

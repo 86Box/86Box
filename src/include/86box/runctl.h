@@ -86,7 +86,7 @@ typedef struct {
     run_mode_t  mode;          /* effective, including the step override */
     uint32_t    epoch;         /* bumps on every run state or effective mode change */
     uint64_t    emu_us;        /* emulated time executed since startup */
-    uint64_t    host_us;       /* host monotonic time when emu_us was sampled */
+    uint64_t    host_us;       /* host monotonic time when emu_us was sampled, or of the last epoch bump */
     uint32_t    seq;           /* snapshot sequence number */
 } run_status_t;
 
@@ -187,12 +187,15 @@ extern void runctl_call_wait(void (*fn)(void *arg), void *arg);
 extern int runctl_speed_between(const run_status_t *older, const run_status_t *newer);
 
 /* The emulation speed every reader shows (title, OSD, automation status).
-   The frontend calls runctl_speed_update() about once a second, always from
-   the same thread; when it yields a new value, it is published and announced
-   with ui_notify(UI_NOTIFY_SPEED). While paused, held, or for the first
-   sample after a run state or mode change, the last value is kept.
+   The frontend calls runctl_speed_update() every RUNCTL_SPEED_TICK_MS, always
+   from the same thread. The speed is measured over about a second, except the
+   very first value, which is measured over one tick so it shows up soon after
+   launch. When a window completes, the value is published and announced with
+   ui_notify(UI_NOTIFY_SPEED). While paused, held, or for the first window
+   after a run state or mode change, the last value is kept.
    runctl_speed() returns it as a percentage of real time, or -1 before the
-   first sample; any thread, lock-free. */
+   first value; any thread, lock-free. */
+#define RUNCTL_SPEED_TICK_MS 250
 extern void runctl_speed_update(void);
 extern int  runctl_speed(void);
 

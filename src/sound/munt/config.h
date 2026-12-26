@@ -18,10 +18,10 @@
 #ifndef MT32EMU_CONFIG_H
 #define MT32EMU_CONFIG_H
 
-#define MT32EMU_VERSION      "2.7.0"
+#define MT32EMU_VERSION      "2.8.6"
 #define MT32EMU_VERSION_MAJOR 2
-#define MT32EMU_VERSION_MINOR 7
-#define MT32EMU_VERSION_PATCH 0
+#define MT32EMU_VERSION_MINOR 8
+#define MT32EMU_VERSION_PATCH 6
 
 /* Library Exports Configuration
  *

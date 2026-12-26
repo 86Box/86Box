@@ -103,6 +103,7 @@
 #define GPCMD_VERIFY_10                               0x2f
 #define GPCMD_READ_POSITION                           0x34
 #define GPCMD_SYNCHRONIZE_CACHE                       0x35
+#define GPCMD_SYNCHRONIZE_CACHE_16                    0x91
 #define GPCMD_READ_BUFFER                             0x3c
 #define GPCMD_WRITE_SAME_10                           0x41
 #define GPCMD_READ_SUBCHANNEL                         0x42
@@ -220,6 +221,7 @@
 #define GPMODE_DATA_COMPRESS_PAGE          0x0f
 #define GPMODE_DEVICE_CONFIG_PAGE          0x10
 #define GPMODE_MEDIUM_PARTITION_PAGE       0x11
+#define GPMODE_REMOVABLE_BLOCK_PAGE        0x1b
 #define GPMODE_SUBHEADER_PAGE_PHILIPS      0x20
 #define GPMODE_WRITE_TRACK_PAGE_PHILIPS    0x21
 #define GPMODE_CATALOGUE_PAGE_PHILIPS      0x22
@@ -230,6 +232,10 @@
 #define GPMODE_IOMEGA_PAGE                 0x2f
 #define GPMODE_UNK_VENDOR_PAGE             0x30
 #define GPMODE_ALL_PAGES                   0x3f
+
+/* Pioneer vendor-specific drive status pages */
+#define GPMODE_DRIVE_STATUS_PIONEER        0x01
+#define GPMODE_AUDIO_STATUS_PIONEER        0x02
 
 /* Mode page codes for presence */
 #define GPMODEP_UNIT_ATN_PAGE         0x0000000000000001LL
@@ -246,10 +252,15 @@
 #define GPMODEP_DATA_COMPRESS_PAGE    0x0000000000008000LL
 #define GPMODEP_DEVICE_CONFIG_PAGE    0x0000000000010000LL
 #define GPMODEP_MEDIUM_PARTITION_PAGE 0x0000000000020000LL
+#define GPMODEP_REMOVABLE_BLOCK_PAGE  0x0000000008000000LL
 #define GPMODEP_CAPABILITIES_PAGE     0x0000040000000000LL
 #define GPMODEP_IOMEGA_PAGE           0x0000800000000000LL
 #define GPMODEP_UNK_VENDOR_PAGE       0x0001000000000000LL
 #define GPMODEP_ALL_PAGES             0x8000000000000000LL
+
+/* Pioneer vendor-specific drive status pages */
+#define GPMODEP_DRIVE_STATUS_PIONEER  0x0000000000000002LL
+#define GPMODEP_AUDIO_STATUS_PIONEER  0x0000000000000004LL
 
 /* SCSI Status Codes */
 #define SCSI_STATUS_OK              0
@@ -479,6 +490,7 @@ typedef struct scsi_device_t {
 
     uint8_t            status;
     uint8_t            phase;
+    uint8_t            lun_mask;
 
     uint16_t           type;
 
@@ -498,7 +510,7 @@ typedef struct scsi_bus_t {
     uint8_t            data_wait;
     uint8_t            target_id;
     uint8_t            bus_device;
-    uint8_t            pad;
+    uint8_t            msgout_expected; /* optional requested message-out length; 0 = auto */
     uint8_t            pad0;
     uint8_t            pad1;
 
@@ -549,6 +561,8 @@ extern void     scsi_device_request_sense(scsi_device_t *dev, uint8_t *buffer,
                                           uint8_t alloc_length);
 extern void     scsi_device_reset(scsi_device_t *dev);
 extern int      scsi_device_present(scsi_device_t *dev);
+extern uint8_t  scsi_device_lun_mask(scsi_device_t *dev);
+extern int      scsi_device_lun_present(scsi_device_t *dev, uint8_t lun);
 extern int      scsi_device_valid(scsi_device_t *dev);
 extern int      scsi_device_cdb_length(scsi_device_t *dev);
 extern void     scsi_device_command_phase0(scsi_device_t *dev, uint8_t *cdb);

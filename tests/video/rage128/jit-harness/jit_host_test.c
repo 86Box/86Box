@@ -2553,7 +2553,7 @@ pthread_set_qos_class_self_np(int qos, int rel)
     return SetThreadPriority(GetCurrentThread(), pri) ? 0 : -1;
 }
 #    else
-#        define pthread_set_qos_class_self_np(q, r) ((void) (q), (void) (r), 0)
+#        define pthread_set_qos_class_self_np(q, r) ((void) (q), (void) (r))
 #    endif
 #    ifndef CLOCK_MONOTONIC_RAW
 #        define CLOCK_MONOTONIC_RAW CLOCK_MONOTONIC

@@ -306,6 +306,16 @@ extern page_t *page_lookup[1048576];
 extern uintptr_t readlookup2[2097152];
 extern uintptr_t writelookup2[1048576];
 
+/* The entries of readlookup2 (its first half) and writelookup2, without those
+   of the first LOOKUP_HI_FIRST pages: for the compiled accesses that make
+   their limit test on the slow path only (CPU_STATUS_NOTWIDE0DS). */
+#if defined(USE_DYNAREC) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64))
+#    define LOOKUP_HI_FIRST 16
+extern uintptr_t readlookup2_hi[1048576];
+extern uintptr_t writelookup2_hi[1048576];
+extern void      mem_lookup_hi_start(void);
+#endif
+
 /* The entries the string instructions' translate steps found (386_common.h)
    and their virtual pages. A flush, or an eviction of that page, on the CPU
    thread drops them; one from another thread does not. */
@@ -380,6 +390,26 @@ mem_page_lookup(uint32_t page)
 
 extern uint32_t get_phys_virt;
 extern uint32_t get_phys_phys;
+
+/* Called from any thread after a change to something the block link routines
+   read about the block they link to (codegen_link.h). */
+#if defined(USE_DYNAREC) && !defined(USE_GDBSTUB) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64))
+extern void codegen_link_epoch_move(void);
+extern void codegen_link_epoch_wrap(void);
+
+#    ifdef EMU_CPU_H
+/* The same where only the CPU thread comes. */
+static __inline void
+codegen_link_epoch_move_cpu(void)
+{
+    if (!++cpu_state.link_epoch)
+        codegen_link_epoch_wrap();
+}
+#    endif
+#else
+#    define codegen_link_epoch_move()     ((void) 0)
+#    define codegen_link_epoch_move_cpu() ((void) 0)
+#endif
 
 extern int shadowbios;
 extern int shadowbios_write;

@@ -1467,7 +1467,7 @@ wacom_init_tablet(const device_t *info)
 
     dev->serial = serial_attach(dev->port, wacom_callback, wacom_write, dev);
     timer_add(&dev->report_timer, wacom_report_timer, dev, 0);
-    mouse_set_buttons(3);
+    tablet_set_buttons(3);
 
     if (dev->tablet_type->type == WACOM_TYPE_IV) {
         wacom_reset_artpad(dev);

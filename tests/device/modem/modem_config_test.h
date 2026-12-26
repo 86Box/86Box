@@ -150,7 +150,7 @@ test_modem_config(void)
         return 1;
     }
     configured_sound_standard = MODEM_SOUND_STD_V34;
-    for (int setting = MODEM_SOUND_HANDSHAKE_SIMPLE; setting <= MODEM_SOUND_HANDSHAKE_OFF; setting++) {
+    for (int setting = MODEM_SOUND_HANDSHAKE_FULL; setting <= MODEM_SOUND_HANDSHAKE_OFF; setting++) {
         configured_handshake = setting;
         applied_handshake = -1;
         applied_sound_standard = -1;
