@@ -3443,16 +3443,16 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     addbyte(0x6f);
     addbyte(0x8f);
     addlong(offsetof(voodoo_state_t, tmu0_s));
-    addbyte(0xf3); /*MOVDQU XMM3, state->tmu0_w*/
+    addbyte(0xf3); /*MOVDQU XMM3, state->tmu1_s*/
     addbyte(0x0f);
     addbyte(0x6f);
     addbyte(0x9f);
-    addlong(offsetof(voodoo_state_t, tmu0_w));
-    addbyte(0xf3); /*MOVDQU XMM4, state->tmu1_t*/
+    addlong(offsetof(voodoo_state_t, tmu1_s));
+    addbyte(0xf3); /*MOVDQU XMM4, state->tmu0_w*/
     addbyte(0x0f);
     addbyte(0x6f);
     addbyte(0xa7);
-    addlong(offsetof(voodoo_state_t, tmu1_t));
+    addlong(offsetof(voodoo_state_t, tmu0_w));
     addbyte(0xf3); /*MOVDQU XMM5, state->w*/
     addbyte(0x0f);
     addbyte(0x6f);
@@ -3499,16 +3499,16 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     addbyte(0x7f);
     addbyte(0x8f);
     addlong(offsetof(voodoo_state_t, tmu0_s));
-    addbyte(0xf3); /*MOVDQU state->tmu0_w, XMM3*/
+    addbyte(0xf3); /*MOVDQU state->tmu1_s, XMM3*/
     addbyte(0x0f);
     addbyte(0x7f);
     addbyte(0x9f);
-    addlong(offsetof(voodoo_state_t, tmu0_w));
-    addbyte(0xf3); /*MOVDQU state->tmu1_t, XMM4*/
+    addlong(offsetof(voodoo_state_t, tmu1_s));
+    addbyte(0xf3); /*MOVDQU state->tmu0_w, XMM4*/
     addbyte(0x0f);
     addbyte(0x7f);
     addbyte(0xa7);
-    addlong(offsetof(voodoo_state_t, tmu1_t));
+    addlong(offsetof(voodoo_state_t, tmu0_w));
     addbyte(0xf3); /*MOVDQU state->w, XMM5*/
     addbyte(0x0f);
     addbyte(0x7f);

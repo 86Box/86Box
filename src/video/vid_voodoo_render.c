@@ -78,9 +78,8 @@ typedef struct voodoo_state_t {
     /*Aligned for loads of pairs*/
     _Alignas(16) int64_t tmu0_s;
     int64_t tmu0_t;
-    int64_t tmu0_w;
     int64_t tmu1_s, tmu1_t;
-    int64_t tmu1_w;
+    int64_t tmu0_w, tmu1_w;
     int64_t w;
 
     int pixel_count, texel_count;
@@ -987,9 +986,9 @@ voodoo_codegen_pixel_steps(const voodoo_params_t *params, voodoo_state_t *state)
     state->pixel_step_rgba[3]  = params->dAdX * (uint32_t) dir;
     state->pixel_step_stw[0]   = params->tmu[0].dSdX * dir;
     state->pixel_step_stw[1]   = params->tmu[0].dTdX * dir;
-    state->pixel_step_stw[2]   = params->tmu[0].dWdX * dir;
-    state->pixel_step_stw[3]   = params->tmu[1].dSdX * dir;
-    state->pixel_step_stw[4]   = params->tmu[1].dTdX * dir;
+    state->pixel_step_stw[2]   = params->tmu[1].dSdX * dir;
+    state->pixel_step_stw[3]   = params->tmu[1].dTdX * dir;
+    state->pixel_step_stw[4]   = params->tmu[0].dWdX * dir;
     state->pixel_step_stw[5]   = params->tmu[1].dWdX * dir;
     state->pixel_step_stw[6]   = params->dWdX * dir;
     state->pixel_step_count[0] = 1;
