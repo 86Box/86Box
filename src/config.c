@@ -3580,8 +3580,8 @@ load_other_peripherals(void)
             /* The keys from before the link settings matched the Network
                section's: net_host is host_device and net_link is link. */
             {
-                char oldkey[40];
-                char newkey[40];
+                char oldkey[48];
+                char newkey[48];
 
                 sprintf(oldkey, "%snet_host", key);
                 sprintf(newkey, "%shost_device", key);
