@@ -45,6 +45,8 @@
 
 #define FONT_FILE_DOTMATRIX        "dotmatrix.otf"
 #define FONT_FILE_DOTMATRIX_ITALIC "dotmatrix_italic.otf"
+#define FONT_FILE_DOTMATRIX_MONO        "dotmatrixmono.ttf"
+#define FONT_FILE_DOTMATRIX_MONO_ITALIC "dotmatrixmono_italic.ttf"
 
 #define FONT_FILE_ROMAN     "roman.ttf"
 #define FONT_FILE_SANSSERIF "sansserif.ttf"
