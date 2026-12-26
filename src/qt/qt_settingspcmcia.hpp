@@ -29,6 +29,7 @@ class SettingsPcmcia : public QWidget {
 
 public:
     explicit SettingsPcmcia(QWidget *parent = nullptr);
+    ~SettingsPcmcia();
 
     int  changed();
     void save(int soft);
@@ -59,6 +60,9 @@ private:
     QPushButton *controllerConfigure;
     int          controllerCfgChanged = 0;
     Socket       sock[PCMCIA_SOCKETS];
+
+    SettingsCompleter *scController;
+    SettingsCompleter *scSockets[PCMCIA_SOCKETS];
 };
 
 #endif // QT_SETTINGSPCMCIA_HPP
