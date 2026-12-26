@@ -2766,7 +2766,6 @@ banshee_reg_writel(uint32_t addr, uint32_t val, void *priv)
 
         case 0x0600000:
         case 0x0700000: /*TMU0 Texture download*/
-            voodoo->tex_count++;
             voodoo_queue_command(voodoo, (addr & 0x1ffffc) | FIFO_WRITEL_TEX, val);
             break;
 
@@ -3965,7 +3964,6 @@ banshee_vsync_callback(svga_t *svga)
         voodoo->retrace_count = 0;
         banshee_set_overlay_addr(banshee, voodoo->swap_offset);
         thread_set_event(voodoo->wake_fifo_thread);
-        voodoo->frame_count++;
     } else
         thread_release_mutex(voodoo->swap_mutex);
 

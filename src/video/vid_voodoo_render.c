@@ -880,7 +880,7 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
     int depth_op                = (params->fbzMode >> 5) & 7;
     int dither                  = params->fbzMode & FBZ_DITHER;*/
 #endif
-    int texels;
+    uint32_t pixels_in = 0;
     int triangle_lod_base[2];
     int lod_bias[2];
     int lod_per_span_part;
@@ -889,11 +889,6 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
 #endif
     int y_diff   = SLI_ENABLED ? 2 : 1;
     int y_origin = (voodoo->type >= VOODOO_BANSHEE) ? voodoo->y_origin_swap : (voodoo->v_disp - 1);
-
-    if ((params->textureMode[0] & TEXTUREMODE_MASK) == TEXTUREMODE_PASSTHROUGH || (params->textureMode[0] & TEXTUREMODE_LOCAL_MASK) == TEXTUREMODE_LOCAL)
-        texels = 1;
-    else
-        texels = 2;
 
     state->clamp_s[0] = params->textureMode[0] & TEXTUREMODE_TCLAMPS;
     state->clamp_t[0] = params->textureMode[0] & TEXTUREMODE_TCLAMPT;
@@ -1171,9 +1166,7 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
                 int x_tiled = (x & 63) | ((x >> 6) * 128 * 32 / 2);
                 start_x     = x;
                 state->x    = x;
-                voodoo->pixel_count[odd_even]++;
-                voodoo->texel_count[odd_even] += texels;
-                voodoo->fbiPixelsIn++;
+                state->pixel_count++;
 
                 voodoo_render_log("  X=%03i T=%08x\n", x, state->tmu0_t);
 #if 0
@@ -1618,9 +1611,7 @@ skip_pixel:
             } while (start_x != x2);
         } while (x2 != span_end_x);
 
-        voodoo->pixel_count[odd_even] += state->pixel_count;
-        voodoo->texel_count[odd_even] += state->texel_count;
-        voodoo->fbiPixelsIn += state->pixel_count;
+        pixels_in += state->pixel_count;
 
         if (voodoo->params.draw_offset == voodoo->params.front_offset && !SLI_ENABLED) {
             if ((real_y >= 0) && (real_y < 2048))
@@ -1660,6 +1651,8 @@ next_line:
         state->xend += state->dx2;
     }
 
+    atomic_fetch_add(&voodoo->fbiPixelsIn, pixels_in);
+
     voodoo->texture_cache[0][params->tex_entry[0]].refcount_r[odd_even]++;
     voodoo->texture_cache[1][params->tex_entry[1]].refcount_r[odd_even]++;
 }
@@ -1677,8 +1670,6 @@ voodoo_triangle(voodoo_t *voodoo, voodoo_params_t *params, int odd_even)
     int      lodbias;
 
     state.dx1 = state.dx2 = 0;
-
-    voodoo->tri_count++;
 
     dx = 8 - (params->vertexAx & 0xf);
     if ((params->vertexAx & 0xf) > 8)
@@ -1810,8 +1801,6 @@ render_thread(void *param, int odd_even)
         RENDER_VOODOO_BUSY(voodoo, odd_even) = 1;
 
         while (!PARAM_EMPTY(odd_even)) {
-            uint64_t         start_time = plat_timer_read();
-            uint64_t         end_time;
             voodoo_params_t *params = &voodoo->params_buffer[PARAMS_READ_IDX(voodoo, odd_even) & PARAM_MASK];
 
             voodoo_triangle(voodoo, params, odd_even);
@@ -1820,9 +1809,6 @@ render_thread(void *param, int odd_even)
 
             if (PARAM_ENTRIES(odd_even) > (PARAM_SIZE - 10))
                 thread_set_event(voodoo->render_not_full_event[odd_even]);
-
-            end_time = plat_timer_read();
-            voodoo->render_time[odd_even] += end_time - start_time;
         }
 
         RENDER_VOODOO_BUSY(voodoo, odd_even) = 0;

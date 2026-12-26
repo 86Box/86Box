@@ -124,7 +124,7 @@
  *   <key fields> -- the hardware register state that uniquely identifies
  *                   the compiled pipeline variant (mirrors voodoo_x86_data_t)
  *   last_used   -- LRU timestamp (monotonic per-partition generation counter).
- *                  On hit, set to ++voodoo->jit_generation[partition].
+ *                  On hit, set to ++voodoo->jit[partition].generation.
  *                  On reject, set to 0 so the slot is evicted first.
  *   valid       -- 1 if code_block holds valid compiled code
  *   rejected    -- 1 if this variant was rejected (emit overflow, W^X failure)
@@ -161,7 +161,7 @@ static int arm64_jit_rwx = 1;  /* Linux: born RWX, skip mprotect */
 static int arm64_jit_rwx = 0;
 #endif
 
-/* jit_last_block[4] is in voodoo_t for MRU-hint fast probe. */
+/* jit[].last_block is in voodoo_t for MRU-hint fast probe. */
 
 /* ========================================================================
  * Emission primitive -- ARM64 instructions are always 4 bytes
@@ -4530,7 +4530,7 @@ arm64_codegen_store_cache_key(voodoo_arm64_data_t *data, voodoo_t *voodoo, voodo
  * voodoo_get_block() -- find or JIT-compile a pixel pipeline block.
  *
  * Algorithm:
- *   1. Probe starting at jit_last_block[odd_even] (MRU hint), scanning all
+ *   1. Probe starting at jit[odd_even].last_block (MRU hint), scanning all
  *      32 slots for a cached block whose key matches the current state.
  *   2. On hit: update LRU timestamp, update MRU hint, return code_block.
  *   3. On miss: scan all 32 slots for the one with the smallest last_used
@@ -4549,7 +4549,7 @@ arm64_codegen_store_cache_key(voodoo_arm64_data_t *data, voodoo_t *voodoo, voodo
 static inline void *
 voodoo_get_block(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *state, int odd_even)
 {
-    int                  b                 = voodoo->jit_last_block[odd_even];
+    int                  b                 = voodoo->jit[odd_even].last_block;
     int                  base              = odd_even * BLOCK_NUM;
     voodoo_arm64_data_t *voodoo_arm64_data = voodoo->codegen_data;
     voodoo_arm64_data_t *data;
@@ -4577,8 +4577,8 @@ voodoo_get_block(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *stat
                 return NULL;
 
             /* LRU: stamp this slot as most-recently-used */
-            data->last_used                  = ++voodoo->jit_generation[odd_even];
-            voodoo->jit_last_block[odd_even] = probe;
+            data->last_used                  = ++voodoo->jit[odd_even].generation;
+            voodoo->jit[odd_even].last_block = probe;
             return data->code_block;
         }
     }
@@ -4613,8 +4613,8 @@ voodoo_get_block(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *stat
     }
 
     arm64_codegen_store_cache_key(data, voodoo, params, state, 1, 0);
-    data->last_used                  = ++voodoo->jit_generation[odd_even];
-    voodoo->jit_last_block[odd_even] = (int) (data - &voodoo_arm64_data[base]);
+    data->last_used                  = ++voodoo->jit[odd_even].generation;
+    voodoo->jit[odd_even].last_block = (int) (data - &voodoo_arm64_data[base]);
 
     /* W^X: make executable, flush I-cache (narrow range = actual code size) */
     if (!arm64_codegen_set_executable(data->code_block)) {
@@ -4703,8 +4703,7 @@ voodoo_codegen_init(voodoo_t *voodoo)
     }
 
     /* Initialize per-instance JIT cache state */
-    memset(voodoo->jit_last_block, 0, sizeof(voodoo->jit_last_block));
-    memset(voodoo->jit_generation, 0, sizeof(voodoo->jit_generation));
+    memset(voodoo->jit, 0, sizeof(voodoo->jit));
 
     for (uint16_t c = 0; c < 256; c++) {
         int d[4];
