@@ -168,13 +168,23 @@ rage128_dot_clock_hz(const rage128_t *dev)
    8 bpp renderer, which extended mode also uses, applies svga->dac_mask
    to every palette index, so the mask it sees is forced to 0xff while
    CRTC_EXT_DISP_EN is set. The value software wrote stays in
-   dac_mask_prog and reads back through port 3C6 and DAC_CNTL. */
+   dac_mask_prog and reads back through port 3C6 and DAC_CNTL. The core
+   applies the mask as it draws a line and skips a line whose VRAM did not
+   change, so a change of the mask in effect forces a redraw. Every timing
+   recalculation runs this too, and one that leaves the mask alone does
+   not redraw. */
 void
 rage128_dac_mask_apply(rage128_t *dev)
 {
-    dev->svga.dac_mask = (dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN)
+    svga_t       *svga = &dev->svga;
+    const uint8_t mask = (dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN)
         ? 0xff
         : dev->dac_mask_prog;
+
+    if (svga->dac_mask == mask)
+        return;
+    svga->dac_mask   = mask;
+    svga->fullchange = svga->monitor->mon_changeframecount;
 }
 
 /* XPLL and MPLL: PllClk = 2 * N * Xtalin / M. The two share M,

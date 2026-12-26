@@ -648,6 +648,53 @@ vectors_dac_mask(rage128_t *dev)
     check32("dac: effective mask restored", dev->svga.dac_mask, 0xff);
 }
 
+/* The mask is applied as a line is drawn, and the svga renderers skip a
+   line whose memory did not change, so a mask that changes what a VGA mode
+   shows must ask for a redraw, and only then. */
+static void
+vectors_dac_mask_redraw(rage128_t *dev)
+{
+    svga_t  *svga     = &dev->svga;
+    uint32_t gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t dac_save = rd(dev, RAGE128_DAC_CNTL);
+    int      cfc      = svga->monitor->mon_changeframecount;
+    int      fc       = svga->fullchange;
+    uint32_t rgb      = (dac_save & 0x00ffffff) | RAGE128_DAC_VGA_ADR_EN;
+
+    svga->monitor->mon_changeframecount = 2;
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    wr(dev, RAGE128_DAC_CNTL, rgb | 0xff000000u);
+    svga->fullchange = 0;
+    rage128_vga_out(0x3c6, 0x0f, dev);
+    check32("dac: a new 3C6 mask redraws a VGA mode", (uint32_t) svga->fullchange, 2);
+    svga->fullchange = 0;
+    rage128_vga_out(0x3c6, 0x0f, dev);
+    check32("dac: the same 3C6 mask does not", (uint32_t) svga->fullchange, 0);
+    wr(dev, RAGE128_DAC_CNTL, rgb | 0x3f000000u);
+    check32("dac: a new DAC_CNTL mask redraws a VGA mode", (uint32_t) svga->fullchange, 2);
+    svga->fullchange = 0;
+    wr(dev, RAGE128_DAC_CNTL, rgb | 0x3f000000u);
+    check32("dac: the same DAC_CNTL mask does not", (uint32_t) svga->fullchange, 0);
+    svga_recalctimings(svga);
+    check32("dac: a recalculation with the mask unchanged does not", (uint32_t) svga->fullchange, 0);
+
+    /* Extended mode: the mask in effect stays open whatever is written. */
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save | RAGE128_CRTC_EXT_DISP_EN);
+    svga->fullchange = 0;
+    rage128_vga_out(0x3c6, 0x01, dev);
+    check32("dac: a 3C6 mask in an extended mode does not redraw", (uint32_t) svga->fullchange, 0);
+    wr(dev, RAGE128_DAC_CNTL, rgb | 0x07000000u);
+    check32("dac: nor does a DAC_CNTL mask", (uint32_t) svga->fullchange, 0);
+    check32("dac: and the mask in effect stays open", svga->dac_mask, 0xff);
+    check32("dac: while the written mask reads back", rage128_vga_in(0x3c6, dev), 0x07);
+
+    wr(dev, RAGE128_DAC_CNTL, dac_save);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    svga->monitor->mon_changeframecount = cfc;
+    svga->fullchange                    = fc;
+}
+
 /* ------------------------------------------------------------------ */
 /* DP_CNTL.DST_LAST_PEL controls the line endpoint.       */
 /* Driven through the real 0x95 polyline packet grammar: GMC with a    */
@@ -16371,6 +16418,7 @@ run_agp_32mb(void)
     vectors_bar0_bus_time(dev, "AGP board", 1, 8.0);
     vectors_zfx_helpers();
     vectors_dac_mask(dev);
+    vectors_dac_mask_redraw(dev);
     vectors_dpms(dev);
     vectors_pll_cntl_reserved(dev);
     vectors_ppll_atomic(dev);
