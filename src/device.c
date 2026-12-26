@@ -168,6 +168,7 @@ device_set_context(device_context_t *ctx, const device_t *dev, int inst)
     } section_migrations[] = {
         { .old = "Standard PS/2 Mouse", .new = "PS/2 Mouse" },
         { .old = "Microsoft RAMCard for IBM PC", .new = "Microsoft RAMCard" },
+        { .old = "AST SixPak 286 (memory)", .new = "AST SixPak 286" },
         { .old = "Western Digital WD1007V-SE1 (ESDI)", .new = "WD1007V-SE1 (ESDI)" },
         { .old = "WD1003 AT MFM/RLL Controller", .new = "WD1003-WAH (MFM/RLL)" },
         { .old = "ST-11R RLL Fixed Disk Adapter", .new = "ST-11R (RLL)" },
