@@ -267,6 +267,8 @@ public:
     bool level() const { return !busy() || (frame_ >> at_ & 1); }
     uint64_t next() const { return busy() ? uint64_t(start_ + (at_ + 1) * bit_) : NEVER; }
     void advance() { if (++at_ >= bits_) bits_ = 0; }
+    // The character as its receiver has it: a parity bit after seven comes last.
+    uint8_t character() const { return uint8_t(frame_ >> 1 & ((2u << (data_ - (parity_ == 'N'))) - 1)); }
 
 private:
     double bit_ = 2100, start_ = 0;

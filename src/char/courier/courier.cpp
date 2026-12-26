@@ -134,6 +134,9 @@ struct courier_modem {
     }
     // All ones is the latch before the firmware has written it.
     bool off_hook() const { return latch[0x10] != 0xff && (latch[0x10] & 0x01); }
+    // The board returns what the computer sends by itself while this is low. The
+    // firmware has it so after ATE1, until a call.
+    bool echo() const { return !(latch[0x0c] & 0x20); }
     uint8_t port_read(uint16_t port) const {
         if (dsp && Mailbox::cpu_port(port)) return dsp->mailbox.cpu_read(port);
         switch (port) {
@@ -199,6 +202,7 @@ struct courier_modem {
         }
         while (line.next() <= cycles()) {
             line.advance();
+            if (!line.busy() && echo() && from_modem.size() < BUFFER) from_modem.push_back(line.character());
             if (!line.busy() && !to_modem.empty()) {
                 line.send(to_modem.front(), cycles());
                 to_modem.pop_front();
