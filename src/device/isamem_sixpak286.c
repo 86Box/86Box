@@ -19,15 +19,19 @@
  *          published by the Free Software Foundation; either version 2 of
  *          the License, or (at your option) any later version.
  */
+#ifdef ENABLE_SP286_LOG
 #include <stdarg.h>
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#define HAVE_STDARG_H
 #include <86box/86box.h>
 #include "cpu.h"
 #include <86box/device.h>
+#ifdef ENABLE_SP286_LOG
+#include <86box/log.h>
+#endif
 #include <86box/io.h>
 #include <86box/mem.h>
 #include <86box/nvr.h>
@@ -35,21 +39,23 @@
 #include <86box/isamem.h>
 
 #ifdef ENABLE_SP286_LOG
-int sp286_do_log = ENABLE_SP286_LOG;
+uint8_t sp286_do_log = ENABLE_SP286_LOG;
 
 static void
-sp286_log(const char *fmt, ...)
+sp286_log(void *priv, const char *fmt, ...)
 {
     va_list ap;
 
     if (sp286_do_log) {
+        va_list ap;
+
         va_start(ap, fmt);
-        pclog_ex(fmt, ap);
+        log_out(priv, fmt, ap);
         va_end(ap);
     }
 }
 #else
-#    define sp286_log(fmt, ...)
+#    define sp286_log(priv, fmt, ...)
 #endif
 
 #define SP286_BASES    2
@@ -74,6 +80,8 @@ typedef struct sp286_base_t {
     uint8_t  raw[SP286_WINDOWS]; /* compatible mode: register bytes as written */
     uint8_t  sw4001;      /* compatible mode: B+4001 readback */
     uint16_t map[SP286_SETS][SP286_WINDOWS];
+
+    void    *log;
 } sp286_base_t;
 
 #define MAPPER_MODE(bs) ((bs)->creg[0x40] & 0x80)
@@ -289,7 +297,7 @@ sp286_in(uint16_t port, void *priv)
         else if (grp == 1)
             ret = bs->sw4001;
     }
-    sp286_log("SP286: in  %04X = %02X\n", port, ret);
+    sp286_log(dev->log, "in  %04X = %02X\n", port, ret);
     return ret;
 }
 
@@ -302,7 +310,7 @@ sp286_out(uint16_t port, uint8_t val, void *priv)
     if (!bs)
         return;
 
-    sp286_log("SP286: out %04X, %02X\n", port, val);
+    sp286_log(dev->log, "out %04X, %02X\n", port, val);
     int odd = port & 1;
     int grp = (port >> 14) & 3;
 
@@ -443,7 +451,7 @@ sp286_nv_out(uint16_t port, uint8_t val, void *priv)
                     dev->nv_dirty = 1;
                     nv_save(dev);
                 }
-                sp286_log("SP286: NV write %04X\n", dev->nv_addr);
+                sp286_log(dev->log, "NV write %04X\n", dev->nv_addr);
                 nv_reset(dev);
                 sp286_apply(dev);
             }
@@ -641,7 +649,7 @@ sp286_set_linear(sp286_t *dev, uint32_t start, uint32_t size1, uint32_t size2)
         else
             bs->sw4001 = (uint8_t) ((((st >> 17) - 3) & 0x7f) << 1);
     }
-    sp286_log("SP286: linear %u KB at %05X: conv %05X+%u KB, ext %06X+%u KB\n", size >> 10, start,
+    sp286_log(dev->log, "linear %u KB at %05X: conv %05X+%u KB, ext %06X+%u KB\n", size >> 10, start,
               dev->lin_conv_base, dev->lin_conv_len >> 10, dev->lin_ext_base, dev->lin_ext_len >> 10);
 }
 
@@ -752,7 +760,7 @@ sp286_apply(sp286_t *dev)
             size2 = (uint32_t) (rev4(f[5]) + 1) << 17;
         sp286_set_linear(dev, (below < 0xa0000) ? below : (below + 0x60000), size1, size2);
     }
-    sp286_log("SP286: record %02X %02X %02X %02X %02X %02X %02X %02X, I/O %03X/%03X\n",
+    sp286_log(dev->log, "record %02X %02X %02X %02X %02X %02X %02X %02X, I/O %03X/%03X\n",
               r->data[0], r->data[1], r->data[2], r->data[3], r->data[4], r->data[5],
               r->data[6], r->data[7], dev->base[0].iobase, dev->base[1].iobase);
 }
@@ -767,6 +775,10 @@ sp286_init(const device_t *info)
     dev->lane     = device_get_config_int("board") - 1;
     dev->wide     = is286;
     dev->ram      = (uint8_t *) calloc(1, dev->ram_size);
+
+#ifdef ENABLE_SP286_LOG
+    dev->log = log_open("SP286");
+#endif
 
     for (int b = 0; b < SP286_BASES; b++) {
         sp286_base_t *bs = &dev->base[b];
@@ -814,7 +826,7 @@ sp286_init(const device_t *info)
 
     sp286_apply(dev);
 
-    sp286_log("SP286: %u KB, board %d, I/O %03X/%03X\n", dev->ram_size >> 10,
+    sp286_log(dev->log, "%u KB, board %d, I/O %03X/%03X\n", dev->ram_size >> 10,
               dev->lane + 1, dev->base[0].iobase, dev->base[1].iobase);
     return dev;
 }
@@ -827,6 +839,12 @@ sp286_close(void *priv)
     if (dev->nv_dirty)
         nv_save(dev);
     free(dev->ram);
+
+#ifdef ENABLE_SP286_LOG
+    if (dev->log)
+        log_close(dev->log);
+#endif
+
     free(dev);
 }
 
@@ -865,7 +883,7 @@ static const device_config_t sp286_config[] = {
 };
 
 const device_t sixpak286_device = {
-    .name          = "AST SixPak 286 (memory)",
+    .name          = "AST SixPak 286",
     .internal_name = "a6pak286",
     .flags         = DEVICE_ISA16,
     .local         = 0,
