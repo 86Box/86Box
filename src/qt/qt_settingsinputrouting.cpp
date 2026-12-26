@@ -73,6 +73,7 @@ constexpr int cardHeight = 62;
 constexpr int portRadius = 5;
 constexpr int grabRadius = 17;
 constexpr int dropMargin = 18;
+constexpr int socketRow = 20; // Height of a labelled input.
 const QSize thumbnailSize(120, 76);
 
 bool videoSource(Kind kind, int domain)
@@ -259,13 +260,24 @@ public:
 
     QRectF boundingRect() const override
     {
-        return QRectF(-11, -2, cardWidth + 22, blockHeight(kind, domain) + 4);
+        return QRectF(-11, -2, cardWidth + 22, height() + 4);
     }
+
+    int height() const
+    {
+        return sockets.isEmpty() ? blockHeight(kind, domain) : cardHeight + int(sockets.size()) * socketRow;
+    }
+
+    int inputCount() const { return sockets.isEmpty() ? ports(kind) : int(sockets.size()); }
 
     QPointF socket(int port) const
     {
-        return port < 0 ? QPointF(cardWidth, cardHeight / 2) : portPosition(port, ports(kind));
+        if (port < 0)
+            return QPointF(cardWidth, cardHeight / 2);
+        return sockets.isEmpty() ? portPosition(port, ports(kind)) : QPointF(0, cardHeight + port * socketRow);
     }
+
+    QString socketName(int port) const { return sockets.isEmpty() ? portName(kind, port) : sockets.value(port); }
 
     void highlightSocket(int port, bool allowed = true)
     {
@@ -297,7 +309,7 @@ public:
         const QColor focus = valid ? highlight : unresolvedColor;
         painter->setPen(QPen(hot ? focus : isSelected() ? highlight : border, hot || isSelected() ? 2 : 1));
         painter->setBrush(fill);
-        painter->drawRoundedRect(QRectF(0, 0, cardWidth, blockHeight(kind, domain)), 6, 6);
+        painter->drawRoundedRect(QRectF(0, 0, cardWidth, height()), 6, 6);
         painter->setPen(palette.color(QPalette::Text));
         auto font = painter->font();
         font.setBold(true);
@@ -358,12 +370,20 @@ public:
             painter->drawEllipse(QPointF(128, subheading.isEmpty() ? cardHeight / 2 : 35),
                                  midiActive ? 5 : 4, midiActive ? 5 : 4);
         }
+        if (!sockets.isEmpty()) {
+            font.setBold(false);
+            painter->setFont(font);
+            painter->setPen(palette.color(QPalette::Text));
+            for (int port = 0; port < inputCount(); ++port)
+                painter->drawText(QRectF(13, socket(port).y() - socketRow / 2, cardWidth - 26, socketRow), Qt::AlignVCenter,
+                                  painter->fontMetrics().elidedText(sockets.at(port), Qt::ElideRight, cardWidth - 26));
+        }
         painter->setBrush(endpoint ? accent : highlight);
         painter->setPen(QPen(fill, 1));
-        for (int port = 0; port < ports(kind); ++port) {
+        for (int port = 0; port < inputCount(); ++port) {
             if (kind == MidiSlot)
                 painter->setBrush(midiInputColors[port]);
-            painter->drawEllipse(portPosition(port, ports(kind)), portRadius, portRadius);
+            painter->drawEllipse(socket(port), portRadius, portRadius);
         }
         if (hasOutputSocket(kind))
             painter->drawEllipse(QPointF(cardWidth, cardHeight / 2), portRadius, portRadius);
@@ -401,6 +421,7 @@ public:
     int domain;
     QString title;
     QString subtitle;
+    QStringList sockets;
     QString previewStatus;
     QImage previewImage;
     qreal peak[2] = { -60, -60 };
@@ -423,7 +444,7 @@ struct RoutingWire {
     void updatePath() const
     {
         const auto from = source->pos() + QPointF(cardWidth, cardHeight / 2);
-        const auto to = destination->pos() + portPosition(port, ports(destination->kind));
+        const auto to = destination->pos() + destination->socket(port);
         path->setPath(wirePath(from, to));
     }
 };
@@ -507,6 +528,7 @@ public:
             }
             if (node.kind == MidiSlot)
                 tooltip += '\n' + SettingsInputRouting::tr("MIDI (top), MPU-401 (bottom)");
+            block->sockets = node.sockets;
             block->setToolTip(tooltip);
             block->setPos(node.position);
             addItem(block);
@@ -658,10 +680,10 @@ protected:
         }
         for (const auto *block : blocks) {
             const auto local = event->scenePos() - block->pos();
-            for (int port = 0; port < ports(block->kind); ++port) {
-                if (QLineF(local, portPosition(port, ports(block->kind))).length() > portRadius + 3)
+            for (int port = 0; port < block->inputCount(); ++port) {
+                if (QLineF(local, block->socket(port)).length() > portRadius + 3)
                     continue;
-                QString name = portName(block->kind, port);
+                QString name = block->socketName(port);
                 if (block->kind == MidiSlot) {
                     name = SettingsInputRouting::tr("%1 input").arg(name);
                     const auto *node = InputGraph::find(page->nodes, block->id);
@@ -981,7 +1003,7 @@ private:
             if (!block || (drop && block == anchor.block))
                 continue;
             const auto local = position - block->pos();
-            const QRectF body(0, 0, cardWidth, blockHeight(block->kind, block->domain));
+            const QRectF body(0, 0, cardWidth, block->height());
             const bool inside = drop && body.contains(local);
             if (drop && !body.adjusted(-radius, -radius, radius, radius).contains(local))
                 continue;
@@ -990,7 +1012,7 @@ private:
             const bool output = (!drop || anchor.port >= 0) && hasOutputSocket(block->kind) &&
                                 (!monitor || block->kind == Monitor);
             const bool input = (!drop || anchor.port < 0) && (!monitor || block->kind == MonitorWindow || block->kind == FileOutput);
-            const int count = input ? ports(block->kind) : 0;
+            const int count = input ? block->inputCount() : 0;
             if (!output && !count)
                 continue;
             if (inside)

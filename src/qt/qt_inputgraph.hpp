@@ -48,6 +48,7 @@ struct Node {
     int resizePercent = 0; /* Zero keeps the dimensions of older Resize blocks. */
     int hardwareSlot = -1;
     QString secondary;
+    QStringList sockets; /* Labelled inputs, listed under the title, in place of ports(kind). */
 };
 
 struct Endpoint {
