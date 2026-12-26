@@ -99,8 +99,7 @@
  *   v2      = fogColor (packed bytes; only when fog enabled)
  *   v6      = iterated BGRA cache during color combine   (scratch, computed per-pixel)
  *   v7      = TMU0's texel, then the color before fog for ACOLORBEFOREFOG
- *   v5,v8   = shifts for the dithering
- *   v9-v15  = not used (callee-saved)
+ *   v5,v8-v15 = values that stay during the loop, see vec_pool (v8-v15 callee-saved)
  *   v16-v17 = scratch (caller-saved)
  *   v18     = iterated {ib,ig,ir,ia}, not in memory during the loop
  *   v19-v22 = iterated {tmu0_s,tmu0_t}, {tmu0_w,tmu1_s}, {tmu1_t,tmu1_w},
@@ -874,6 +873,8 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 #define ARM64_UQADD_V4H(d, n, m)  (0x2E600C00 | Rm(m) | Rn(n) | Rd(d))
 #define ARM64_UQADD_V8B(d, n, m)  (0x2E200C00 | Rm(m) | Rn(n) | Rd(d))
 #define ARM64_UQADD_V16B(d, n, m) (0x6E200C00 | Rm(m) | Rn(n) | Rd(d))
+/* USQADD Hd, Hn -- add a signed value to an unsigned one, saturate to 0..0xFFFF */
+#define ARM64_USQADD_H(d, n)      (0x7E603800 | Rn(n) | Rd(d))
 #define ARM64_UQSUB_V4H(d, n, m)  (0x2E602C00 | Rm(m) | Rn(n) | Rd(d))
 #define ARM64_UQSUB_V8B(d, n, m)  (0x2E202C00 | Rm(m) | Rn(n) | Rd(d))
 
@@ -905,6 +906,12 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 /* Shift by a signed count per lane, negative is right */
 #define ARM64_USHL_V4H(d, n, m) (0x2E604400 | Rm(m) | Rn(n) | Rd(d))
 
+/* Shift right, signed to unsigned saturating narrow: low lane of 32 bits to one of 16 */
+#define ARM64_SQSHRUN_H_S(d, n, imm) (0x7F008400 | ((32 - (imm)) << 16) | Rn(n) | Rd(d))
+
+/* USHR Dd, Dn, #imm */
+#define ARM64_USHR_D(d, n, imm) (0x7F000400 | ((128 - (imm)) << 16) | Rn(n) | Rd(d))
+
 /* Rounding shift right */
 #define ARM64_URSHR_V4H(d, n, imm) (0x2F002400 | SHIFT_IMM_V4H(16 - (imm)) | Rn(n) | Rd(d))
 #define ARM64_URSHR_V8H(d, n, imm) (0x6F002400 | SHIFT_IMM_V4H(16 - (imm)) | Rn(n) | Rd(d))
@@ -916,6 +923,7 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 #define ARM64_SQXTN_8B_8H(d, n)    (0x0E214800 | Rn(n) | Rd(d))
 #define ARM64_SQXTUN_8B_8H(d, n)   (0x2E212800 | Rn(n) | Rd(d))
 #define ARM64_SQXTUN_4H_4S(d, n)   (0x2E612800 | Rn(n) | Rd(d))
+#define ARM64_SQXTUN_H_S(d, n)     (0x7E612800 | Rn(n) | Rd(d))
 #define ARM64_UQXTN_4H_4S(d, n)    (0x2E614800 | Rn(n) | Rd(d))
 #define ARM64_UQXTN_8B_8H(d, n)    (0x2E214800 | Rn(n) | Rd(d))
 #define ARM64_UXTL_8H_8B(d, n)     (0x2F08A400 | Rn(n) | Rd(d))
@@ -1070,14 +1078,16 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 #define ARM64_ST1_V4S(t, n) (0x4C007800 | Rn(n) | Rt(t))
 
 /* ========================================================================
- * Section 30: NEON GPR<->SIMD Transfer (Additional)
+ * Section 30: Additional NEON Instructions
  * ======================================================================== */
 
-/* FMOV Xd, Vn.D[1] */
-#define ARM64_FMOV_X_D1(d, n) (0x9E660000 | Rn(n) | Rd(d))
+/* UCVTF Dd, Dn; SHL Dd, Dn, #imm; CMHI Dd, Dn, Dm */
+#define ARM64_UCVTF_D(d, n)     (0x7E61D800 | Rn(n) | Rd(d))
+#define ARM64_SHL_D(d, n, imm)  (0x5F005400 | ((64 + (imm)) << 16) | Rn(n) | Rd(d))
+#define ARM64_CMHI_D(d, n, m)   (0x7EE03400 | Rm(m) | Rn(n) | Rd(d))
 
-/* FMOV Vd.D[1], Xn */
-#define ARM64_FMOV_D1_X(d, n) (0x9E670000 | Rn(n) | Rd(d))
+/* BIT Vd.8B, Vn.8B, Vm.8B -- take the bits of Vn that are set in Vm */
+#define ARM64_BIT_V8B(d, n, m)  (0x2EA01C00 | Rm(m) | Rn(n) | Rd(d))
 
 /* SADDLP Vd.2S, Vn.4H */
 #define ARM64_SADDLP_2S_4H(d, n) (0x0E602800 | Rn(n) | Rd(d))
@@ -1094,7 +1104,6 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 #define STATE_fb_mem       STATE_OFFSET(fb_mem) /* aux_mem follows */
 #define STATE_ib           STATE_OFFSET(ib) /* ig, ir and ia follow */
 #define STATE_z            STATE_OFFSET(z)
-#define STATE_new_depth    STATE_OFFSET(new_depth)
 #define STATE_tmu0_s       STATE_OFFSET(tmu0_s) /* the others up to texel_count follow */
 #define STATE_tmu1_t       STATE_OFFSET(tmu1_t)
 #define STATE_tmu1_w       STATE_OFFSET(tmu1_w)
@@ -1267,6 +1276,14 @@ static uint32_t          i_00_ff_w[2] = { 0, 0xff };
  *    multiply for lightmapping, add for glow effects). This combine
  *    happens after both TMUs have fetched their texels.
  * ======================================================================== */
+
+/* W's depth is a 4-bit exponent, 15 minus the number of the highest set bit of W's
+ * integer part, and 12 bits of the inverted mantissa, plus 1. A double has the same
+ * bits: for 1 <= W >> 16 the depth is W_DEPTH_BASE - (bits of (double) (W << 16) >> 40),
+ * which is not above 0 once W needs more than 32 bits. The shift drops the bits from 48 on. */
+#define W_DEPTH_BASE        ((1023 + 32 + 16) << 12)
+#define W_DEPTH_SMALL_LIMIT (1ULL << 32)       /* W << 16 of W = 0x10000 */
+#define W_DEPTH_SMALL       (0x1ffffULL << 16) /* gives 0xF001, the depth of all below */
 
 /* The bilinear filter needs the texel right of the sampled one. At the edge
  * of the texture that one is not next to it in memory; the code for this
@@ -1574,7 +1591,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *  PROLOGUE         -- save callee-saved regs, load pinned regs
      *  PHASE 2: STIPPLE -- optional 32-bit pattern or rotating stipple reject
      *  PHASE 2: TILED X -- compute the tiled x if only one buffer is tiled
-     *  PHASE 2: W-DEPTH -- convert W to depth value (CLZ-based float decode)
+     *  PHASE 2: W-DEPTH -- convert W to depth value (from the bits of a double)
      *  PHASE 2: Z-DEPTH -- compute depth from state->z (if not W-buffer)
      *  PHASE 2: DEPTH TEST  -- 8 comparison ops, skip on fail
      *  PHASE 3: TEXTURE FETCH -- LOD, perspective div, bilinear or point sample
@@ -1610,8 +1627,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     int amask_skip_pos   = 0;
     int stipple_skip_pos = 0;
     int chroma_skip_pos  = 0;
-    int depth_jump_pos   = 0;
-    int depth_jump_pos2  = 0;
     int loop_jump_pos    = 0;
     int alpha_used       = (params->alphaMode & ((1 << 0) | (1 << 4))) && voodoo_codegen_alpha_used(params);
     int tex_alpha_used   = voodoo_codegen_tex_alpha_used(params);
@@ -1643,12 +1658,44 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     int      const_regs[12];
     uint64_t const_values[12];
     int      const_count = 0;
-    int      vec_const_regs[4];
-    uint64_t vec_const_values[4];
+    int      vec_const_regs[6];
+    uint64_t vec_const_values[6];
     int      vec_const_count = 0;
     int      const_adr_pos;
     int      frame_size;
-    int      vec_saved = 0; /* v8 and v9 */
+
+    /* Which depth values anything reads */
+    const int depth_test       = (params->fbzMode & FBZ_DEPTH_ENABLE) && depthop != DEPTHOP_ALWAYS && depthop != DEPTHOP_NEVER;
+    const int depth_written    = (params->fbzMode & (FBZ_DEPTH_WMASK | FBZ_DEPTH_ENABLE | FBZ_ALPHA_ENABLE)) == (FBZ_DEPTH_WMASK | FBZ_DEPTH_ENABLE);
+    const int depth_used       = depth_test || depth_written;
+    const int fog_w_depth      = (params->fogMode & (FOG_ENABLE | FOG_CONSTANT | FOG_Z | FOG_ALPHA)) == FOG_ENABLE;
+    const int w_depth_used     = fog_w_depth || (depth_used && (params->fbzMode & FBZ_W_BUFFER));
+    const int depth_bias       = depth_used && (params->fbzMode & FBZ_DEPTH_BIAS);
+    const int z_used           = (depth_used && !(params->fbzMode & FBZ_W_BUFFER)) || (params->fogMode & (FOG_ENABLE | FOG_CONSTANT | FOG_Z | FOG_ALPHA)) == (FOG_ENABLE | FOG_Z) || cca_localselect == CCA_LOCALSELECT_ITER_Z;
+
+    /* Vector registers for values that stay during the loop; v8-v15 have to be saved */
+    int vec_pool[16];
+    int vec_pool_count = 0;
+    int vec_used       = 0;
+    int vec_saved      = 0;
+    int vec_dither_in  = 0;
+    int vec_dither_out = 0;
+    int vec_depth      = 0;
+    int vec_bias       = 0;
+    int vec_w_base     = 0;
+    int vec_w_limit    = 0;
+    int vec_w_small    = 0;
+
+    if (!(params->fogMode & FOG_ENABLE))
+        vec_pool[vec_pool_count++] = 2;
+    if (!z_used) {
+        vec_pool[vec_pool_count++] = 27;
+        vec_pool[vec_pool_count++] = 28;
+    }
+    vec_pool[vec_pool_count++] = 5;
+    for (int c = 8; c < 16; c++)
+        vec_pool[vec_pool_count++] = c;
+#define NEW_VEC() vec_pool[vec_used++]
 
     /* w28 is x in the frame buffer's layout. When only one of the two buffers is tiled,
      * w28 is the plain x and w30 the tiled one. */
@@ -1691,16 +1738,32 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         USE_CONST(24, dither_add[dither2x2 ? 1 : 0]);
         /* Shifts for the lanes blue, green, red, alpha: 257 * c to k * c + (c >> q), and
          * the results to their places in RGB565 */
-        USE_VEC_CONST(5, 0xfff0fff9fffafff9ULL);
-        USE_VEC_CONST(8, 0xfff000070001fffcULL);
-        vec_saved = 1;
+        vec_dither_in  = NEW_VEC();
+        vec_dither_out = NEW_VEC();
+        USE_VEC_CONST(vec_dither_in, 0xfff0fff9fffafff9ULL);
+        USE_VEC_CONST(vec_dither_out, 0xfff000070001fffcULL);
     }
+    if (depth_used)
+        vec_depth = NEW_VEC();
+    if (depth_bias)
+        vec_bias = NEW_VEC();
+    if (w_depth_used) {
+        vec_w_base  = NEW_VEC();
+        vec_w_limit = NEW_VEC();
+        vec_w_small = NEW_VEC();
+        USE_VEC_CONST(vec_w_base, W_DEPTH_BASE);
+        USE_VEC_CONST(vec_w_limit, W_DEPTH_SMALL_LIMIT);
+        USE_VEC_CONST(vec_w_small, W_DEPTH_SMALL);
+    }
+    for (int c = 0; c < vec_used; c++)
+        vec_saved += vec_pool[c] >= 8 && vec_pool[c] < 16;
+    vec_saved = (vec_saved + 1) & ~1;
     if (one_tiled)
         USE_SAVED_REG(30);
     /* An even number: any other register will do */
     if (saved_count & 1)
         USE_SAVED_REG(one_tiled ? 29 : 30);
-    frame_size = (saved_count + vec_saved * 2) * 8;
+    frame_size = (saved_count + vec_saved) * 8;
 
     /* ================================================================
      * Prologue: save callee-saved registers
@@ -1711,8 +1774,8 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     addlong(ARM64_STP_PRE_X(saved_regs[0], saved_regs[1], 31, -frame_size));
     for (int c = 2; c < saved_count; c += 2)
         addlong(ARM64_STP_OFF_X(saved_regs[c], saved_regs[c + 1], 31, c * 8));
-    if (vec_saved)
-        addlong(ARM64_STP_D(8, 9, 31, saved_count * 8));
+    for (int c = 0; c < vec_saved; c += 2)
+        addlong(ARM64_STP_D(8 + c, 9 + c, 31, (saved_count + c) * 8));
 
     /* ================================================================
      * Load arguments into pinned registers
@@ -1751,8 +1814,10 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             addlong(ARM64_LDP_OFF_X(const_regs[c], const_regs[c + 1], 16, c * 8));
         if (const_count & 1)
             addlong(ARM64_LDR_X(const_regs[const_count - 1], 16, (const_count - 1) * 8));
-        for (int c = 0; c < vec_const_count; c += 2)
+        for (int c = 0; c + 1 < vec_const_count; c += 2)
             addlong(ARM64_LDP_D(vec_const_regs[c], vec_const_regs[c + 1], 16, (const_count + c) * 8));
+        if (vec_const_count & 1)
+            addlong(ARM64_LDR_D(vec_const_regs[vec_const_count - 1], 16, (const_count + vec_const_count - 1) * 8));
     }
     if ((params->fbzMode & FBZ_RGB_WMASK) && dither) {
         /* x24 = the four values of this line */
@@ -1774,8 +1839,12 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     addlong(ARM64_ADD_IMM_X(16, 0, STATE_ib));
     addlong(ARM64_LD1_V4S(18, 16));
     addlong(ARM64_LDR_Q(31, 0, STATE_step_rgba));
-    addlong(ARM64_LDR_S(27, 0, STATE_z));
-    addlong(ARM64_LDR_S(28, 0, STATE_step_z));
+    if (z_used) {
+        addlong(ARM64_LDR_S(27, 0, STATE_z));
+        addlong(ARM64_LDR_S(28, 0, STATE_step_z));
+    }
+    if (depth_bias) /* the low 16 bits count */
+        addlong(ARM64_LDR_S(vec_bias, 1, PARAMS_zaColor));
     addlong(ARM64_LDP_Q(19, 20, 0, STATE_tmu0_s));
     addlong(ARM64_LDP_Q(21, 22, 0, STATE_tmu1_t));
     addlong(ARM64_LDP_Q(23, 24, 0, STATE_step_stw));
@@ -1912,98 +1981,27 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *     better depth precision at all distances. The Voodoo converts the
      *     floating-point W value to a 16-bit integer using a log2-based
      *     encoding: the top bits store the exponent and the lower bits store
-     *     the mantissa. This is computed here using CLZ (count leading zeros).
+     *     the mantissa. This is computed here from the bits of a double.
      *
      * "Depth bias" (added after depth computation) prevents Z-fighting
      * when rendering coplanar geometry (e.g., a decal on a wall).
      *
      * W is a 48-bit fixed-point value stored in state->w (int64_t).
-     * High 16 bits (w+4) are tested first; if nonzero, depth is computed
-     * using CLZ (ARM64) instead of BSR (x86).
-     *
-     * BSR(x) = 31 - CLZ(x) on ARM64 (for nonzero input).
+     * If bits 32-47 are not zero the depth is 0, if bits 16-47 are all zero it
+     * is 0xF001. See W_DEPTH_BASE for the others.
      * ================================================================== */
-    if ((params->fbzMode & FBZ_W_BUFFER)
-        || (params->fogMode & (FOG_ENABLE | FOG_CONSTANT | FOG_Z | FOG_ALPHA)) == FOG_ENABLE) {
-        /* MOV w10, #0 -- new_depth = 0 (default if w high bits nonzero) */
-        addlong(ARM64_MOV_ZERO(10));
+    if (w_depth_used) {
+        const int dest = (params->fbzMode & FBZ_W_BUFFER) && depth_used ? vec_depth : 3;
 
-        /* LDR w4, [x0, #(STATE_w + 4)] -- load high 32 bits of w */
-        addlong(ARM64_LDR_W(4, 0, STATE_w + 4));
-
-        /* UXTH w5, w4 -- extract bits 32..47 of w; if nonzero, w is too large so depth stays 0 */
-        addlong(ARM64_UXTH(5, 4));
-
-        /* CBNZ w5, got_depth -- skip depth computation if w >> 32 has nonzero low half */
-        depth_jump_pos = block_pos;
-        addlong(ARM64_CBNZ_W_PLACEHOLDER(5));
-
-        /* High word is zero. Now compute depth from low 32 bits.
-         * LDR w4, [x0, #STATE_w] -- load low 32 bits of w
-         */
-        addlong(ARM64_LDR_W(4, 0, STATE_w));
-
-        /* MOV w10, #0xF001 -- depth = 0xF001 (max if low word also zero-ish) */
-        addlong(ARM64_MOVZ_W(10, 0xF001));
-
-        /* MOV w5, w4 -- save low 32 bits in w5 */
-        addlong(ARM64_MOV_REG(5, 4));
-
-        /* LSR w4, w4, #16 */
-        addlong(ARM64_LSR_IMM(4, 4, 16));
-
-        /* CBZ w4, got_depth -- if top 16 of low word is zero, depth = 0xF001 */
-        depth_jump_pos2 = block_pos;
-        addlong(ARM64_CBZ_W_PLACEHOLDER(4));
-
-        /*
-         * Compute w_depth from the low 16 bits of the high word of state->w.
-         *
-         * Voodoo's W depth encoding (same as x86-64):
-         *   exp  = 15 - floor(log2(w_high16))   = CLZ(w_high16) - 16
-         *   mant = (~w_low32) >> (19 - exp)      (low 12 bits)
-         *   result = (exp << 12) + mant + 1, clamped to [0, 0xFFFF]
-         *
-         * ARM64 translation of x86 BSR:
-         *   x86: BSR EAX, EDX  =>  EAX = floor(log2(EDX))
-         *   ARM64: CLZ w6, w4  =>  w6 = count of leading zeros
-         *          BSR result  =  31 - w6  (for 32-bit input)
-         *   Since input is a 16-bit value zero-extended to 32 bits:
-         *          BSR result  =  31 - w6
-         *          exp         =  15 - BSR = 15 - (31 - w6) = w6 - 16
-         */
-        addlong(ARM64_CLZ(6, 4));
-        addlong(ARM64_SUB_IMM(7, 6, 16));      /* exp = CLZ - 16 */
-
-        addlong(ARM64_MOVZ_W(11, 19));
-        addlong(ARM64_SUB_REG(11, 11, 7));      /* shift_amount = 19 - exp */
-
-        addlong(ARM64_MVN(5, 5));                /* NOT w_low */
-        addlong(ARM64_LSR_REG(5, 5, 11));        /* mant = (~w_low) >> shift */
-        addlong(ARM64_AND_MASK(5, 5, 12));       /* mant &= 0xFFF */
-
-        addlong(ARM64_LSL_IMM(7, 7, 12));        /* exp <<= 12 */
-        addlong(ARM64_ADD_REG(10, 7, 5));        /* result = (exp<<12) + mant */
-        addlong(ARM64_ADD_IMM(10, 10, 1));       /* result += 1 */
-
-        /* Clamp to 0xFFFF */
-        addlong(ARM64_MOVZ_W(11, 0xFFFF));
-        addlong(ARM64_CMP_REG(10, 11));
-        addlong(ARM64_CSEL(10, 11, 10, COND_HI)); /* if result > 0xFFFF, result = 0xFFFF */
-
-        /* Patch depth_jump_pos (CBNZ) and depth_jump_pos2 (CBZ) to here */
-        if (depth_jump_pos)
-            PATCH_FORWARD_CBxZ(depth_jump_pos);
-        if (depth_jump_pos2)
-            PATCH_FORWARD_CBxZ(depth_jump_pos2);
-
-        /* w10 = computed w_depth */
-
-        /* If fog needs w_depth, store it */
-        if ((params->fogMode & (FOG_ENABLE | FOG_CONSTANT | FOG_Z | FOG_ALPHA)) == FOG_ENABLE) {
-            /* STR w10, [x0, #STATE_w_depth] */
-            addlong(ARM64_STR_W(10, 0, STATE_w_depth));
-        }
+        addlong(ARM64_SHL_D(3, 22, 16));
+        addlong(ARM64_CMHI_D(4, vec_w_limit, 3));
+        addlong(ARM64_BIT_V8B(3, vec_w_small, 4));
+        addlong(ARM64_UCVTF_D(3, 3));
+        addlong(ARM64_USHR_D(3, 3, 40));
+        addlong(ARM64_SUB_V2S(3, vec_w_base, 3));
+        addlong(ARM64_SQXTUN_H_S(dest, 3));
+        if (fog_w_depth)
+            addlong(ARM64_STR_S(dest, 0, STATE_w_depth));
     }
 
     /* ================================================================
@@ -2012,52 +2010,17 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *
      * depth = state->z >> 12, clamped to [0, 0xFFFF]
      * ================================================================ */
-    if (!(params->fbzMode & FBZ_W_BUFFER)) {
-        /* FMOV w10, s27 -- z */
-        addlong(ARM64_FMOV_W_S(10, 27));
-
-        /* ASR w10, w10, #12 */
-        addlong(ARM64_ASR_IMM(10, 10, 12));
-
-        /* Clamp: if negative, set to 0; if > 0xFFFF, set to 0xFFFF */
-        /* CMP w10, #0 */
-        addlong(ARM64_CMP_IMM(10, 0));
-        /* CSEL w10, wzr, w10, LT -- if negative, zero */
-        addlong(ARM64_CSEL(10, 31, 10, COND_LT));
-
-        addlong(ARM64_MOVZ_W(11, 0xFFFF));
-        addlong(ARM64_CMP_REG(10, 11));
-        /* CSEL w10, w11, w10, GT -- if > 0xFFFF, clamp */
-        addlong(ARM64_CSEL(10, 11, 10, COND_GT));
-    }
+    if (depth_used && !(params->fbzMode & FBZ_W_BUFFER))
+        addlong(ARM64_SQSHRUN_H_S(vec_depth, 27, 12));
 
     /* ================================================================
      * Depth bias
      * ================================================================
      *
      * Interpreter: new_depth = CLAMP16(new_depth + (int16_t) params->zaColor)
-     * The x86-64 JIT (and our original code) just masked to 16 bits,
-     * but the interpreter clamps to [0, 0xFFFF] after a SIGNED add.
-     * With sign-extension of zaColor, the sum can go negative or
-     * exceed 0xFFFF, so a proper clamp is needed.
      * ================================================================ */
-    if (params->fbzMode & FBZ_DEPTH_BIAS) {
-        /* LDR w4, [x1, #PARAMS_zaColor] */
-        addlong(ARM64_LDR_W(4, 1, PARAMS_zaColor));
-        /* SXTH w4, w4 -- sign-extend low 16 bits to match (int16_t) cast */
-        addlong(ARM64_SXTH(4, 4));
-        /* ADD w10, w10, w4 -- signed addition (result may be <0 or >0xFFFF) */
-        addlong(ARM64_ADD_REG(10, 10, 4));
-        /* CLAMP16: clamp to [0, 0xFFFF] */
-        addlong(ARM64_CMP_IMM(10, 0));
-        addlong(ARM64_CSEL(10, 31, 10, COND_LT));
-        addlong(ARM64_MOVZ_W(11, 0xFFFF));
-        addlong(ARM64_CMP_REG(10, 11));
-        addlong(ARM64_CSEL(10, 11, 10, COND_GT));
-    }
-
-    /* Store new_depth: STR w10, [x0, #STATE_new_depth] */
-    addlong(ARM64_STR_W(10, 0, STATE_new_depth));
+    if (depth_bias)
+        addlong(ARM64_USQADD_H(vec_depth, vec_bias));
 
     /* ====================================================================
      * DEPTH TEST
@@ -2078,7 +2041,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *
      * If depth enabled and depthop is not ALWAYS or NEVER:
      *   Load old depth from aux_mem[x or x_tiled]
-     *   Compare new_depth (w10) vs old_depth
+     *   Compare new_depth vs old_depth
      *   Skip pixel on failure (forward branch to z_skip_pos)
      *
      * If DEPTHOP_NEVER: handled by early return before the prologue
@@ -2086,7 +2049,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      *
      * For depth source override (FBZ_DEPTH_SOURCE), use zaColor instead.
      * ================================================================== */
-    if ((params->fbzMode & FBZ_DEPTH_ENABLE) && (depthop != DEPTHOP_ALWAYS) && (depthop != DEPTHOP_NEVER)) {
+    if (depth_test) {
         /* Load old depth: LDRH w5, [x9, x, LSL #1]
          * x9 = aux_mem, each entry is 2 bytes */
         addlong(ARM64_LDRH_REG_LSL1(5, 9, aux_x));
@@ -2095,7 +2058,8 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         if (params->fbzMode & FBZ_DEPTH_SOURCE) {
             /* LDRH w10, [x1, #PARAMS_zaColor] -- load zaColor as 16-bit */
             addlong(ARM64_LDRH_IMM(10, 1, PARAMS_zaColor));
-        }
+        } else
+            addlong(ARM64_FMOV_W_S(10, vec_depth));
 
         /* CMP w10, w5 -- compare new_depth vs old_depth */
         addlong(ARM64_CMP_REG(10, 5));
@@ -3614,13 +3578,13 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             addlong(ARM64_LDR_D_UXTW3(3, 24, 4));
             /* v0 = 257 * c, from which come k * c + (c >> q) and c >> 4 */
             addlong(ARM64_ZIP1_V8B(0, 0, 0));
-            addlong(ARM64_USHL_V4H(1, 0, 5));
+            addlong(ARM64_USHL_V4H(1, 0, vec_dither_in));
             addlong(ARM64_USHR_V4H(0, 0, 12));
             addlong(ARM64_SUB_V4H(1, 1, 0));
             addlong(ARM64_ADD_V4H(1, 1, 3));
             /* Results from bit 4 on: clear the rest, move them to their places */
             addlong(ARM64_BIC_V4H_IMM(1, 0xf));
-            addlong(ARM64_USHL_V4H(1, 1, 8));
+            addlong(ARM64_USHL_V4H(1, 1, vec_dither_out));
             addlong(ARM64_ADDV_H_4H(1, 1));
             addlong(ARM64_STR_H_REG_LSL1(1, 8, col_x));
         } else {
@@ -3659,13 +3623,8 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * Write new_depth to aux buffer when depth write mask and depth
      * test are enabled but alpha-buffer is NOT enabled.
      * ================================================================ */
-    if ((params->fbzMode & (FBZ_DEPTH_WMASK | FBZ_DEPTH_ENABLE)) == (FBZ_DEPTH_WMASK | FBZ_DEPTH_ENABLE)
-        && !(params->fbzMode & FBZ_ALPHA_ENABLE)) {
-        /* Load new_depth */
-        addlong(ARM64_LDRH_IMM(5, 0, STATE_new_depth));
-        /* STRH w5, [x9, x, LSL #1] */
-        addlong(ARM64_STRH_REG_LSL1(5, 9, aux_x));
-    }
+    if (depth_written)
+        addlong(ARM64_STR_H_REG_LSL1(vec_depth, 9, aux_x));
 
     /* ================================================================
      * Patch skip positions (z_skip, a_skip, chroma_skip, stipple_skip,
@@ -3719,7 +3678,8 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * pixel_step_rgba and pixel_step_stw, which hold the steps for the
      * drawing direction. */
     addlong(ARM64_ADD_V4S(18, 18, 31));
-    addlong(ARM64_ADD_V2S(27, 27, 28));
+    if (z_used)
+        addlong(ARM64_ADD_V2S(27, 27, 28));
     addlong(ARM64_ADD_V2D(19, 19, 23));
     addlong(ARM64_ADD_V2D(20, 20, 24));
     addlong(ARM64_ADD_V2D(21, 21, 25));
@@ -3750,14 +3710,15 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     /* The colours and z for the next part of the span */
     addlong(ARM64_ADD_IMM_X(16, 0, STATE_ib));
     addlong(ARM64_ST1_V4S(18, 16));
-    addlong(ARM64_STR_S(27, 0, STATE_z));
+    if (z_used)
+        addlong(ARM64_STR_S(27, 0, STATE_z));
 
     /* ================================================================
      * Epilogue: restore callee-saved registers and return
      * ================================================================ */
 
-    if (vec_saved)
-        addlong(ARM64_LDP_D(8, 9, 31, saved_count * 8));
+    for (int c = 0; c < vec_saved; c += 2)
+        addlong(ARM64_LDP_D(8 + c, 9 + c, 31, (saved_count + c) * 8));
     for (int c = saved_count - 2; c > 0; c -= 2)
         addlong(ARM64_LDP_OFF_X(saved_regs[c], saved_regs[c + 1], 31, c * 8));
     addlong(ARM64_LDP_POST_X(saved_regs[0], saved_regs[1], 31, frame_size));
@@ -3785,6 +3746,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     }
 #undef USE_CONST
 #undef USE_VEC_CONST
+#undef NEW_VEC
 #undef USE_SAVED_REG
 
     return block_pos;
