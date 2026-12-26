@@ -1217,6 +1217,10 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
 #endif
 
         if (uop->type & UOP_TYPE_JUMP) {
+            /* A jump can itself be a destination. Its incoming jumps have
+               been patched above. Detach them before linking this jump
+               into its own destination's list. */
+            uop->jump_list_next = -1;
             if (uop->jump_dest_uop == ir->wr_pos) {
                 if (jump_target_at_end == -1)
                     jump_target_at_end = c;
