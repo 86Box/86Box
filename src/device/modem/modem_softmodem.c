@@ -166,6 +166,8 @@ typedef struct sm_telnet_t {
     bool    timingMark[2];
     bool    inIAC;
     bool    recCommand;
+    bool    inSub;
+    bool    subIAC;
     uint8_t command;
 } sm_telnet_t;
 
@@ -832,6 +834,12 @@ sm_process_telnet(modem_softmodem_t *sm, const uint8_t *data, int size)
     for (int i = 0; i < size; i++) {
         uint8_t c = data[i];
 
+        if (sm->telnet.inSub) { /* what the server says about an option, up to IAC SE */
+            if (sm->telnet.subIAC && (c == 240))
+                sm->telnet.inSub = false;
+            sm->telnet.subIAC = !sm->telnet.subIAC && (c == 255);
+            continue;
+        }
         if (sm->telnet.inIAC) {
             if (sm->telnet.recCommand) {
                 if ((c != 0) && (c != 1) && (c != 3)) {
@@ -903,7 +911,13 @@ sm_process_telnet(modem_softmodem_t *sm, const uint8_t *data, int size)
                     sm->telnet.inIAC = false;
                     continue;
                 }
-                if (c == 250 || c == 251 || c == 252 || c == 253 || c == 254) {
+                if (c == 250) {
+                    sm->telnet.inIAC  = false;
+                    sm->telnet.inSub  = true;
+                    sm->telnet.subIAC = false;
+                    continue;
+                }
+                if (c == 251 || c == 252 || c == 253 || c == 254) {
                     sm->telnet.command    = c;
                     sm->telnet.recCommand = true;
                     continue;
@@ -1160,6 +1174,8 @@ sm_handle_upstream_byte(modem_softmodem_t *sm, uint8_t data)
             sm->slip_tx_count = 0;
         }
     } else {
+        if (sm->telnet_mode && (data == 0xff))
+            sm_tcp_enqueue_tx(sm, 0xff);
         sm_tcp_enqueue_tx(sm, data);
     }
 }
