@@ -1,15 +1,15 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 08:13+0000\n"
+"PO-Revision-Date: 2026-12-26 04:50+0000\n"
 "Last-Translator: nguyen <barnacl437@disroot.org>\n"
-"Language-Team: Vietnamese <https://weblate.86box.net/projects/86box/86box/vi/"
-">\n"
+"Language-Team: Vietnamese <https://weblate.86box.net/projects/86box/86box/"
+"vi/>\n"
 "Language: vi-VN\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: vi_VN\n"
 "X-Source-Language: en_US\n"
 
@@ -26,10 +26,10 @@ msgid "&Hard reset"
 msgstr "Buộc khởi độn&g lại"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "Buộc khởi động lại vào trình &Setup (giữ nút HELP)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
-msgstr ""
+msgstr "Buộc khởi động lại bằng cách giữ nút HELP, để vào menu trình setup"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -92,7 +92,7 @@ msgid "Force &4:3 display ratio"
 msgstr "Giữ nguyên khung hình &4:3"
 
 msgid "Force &machine display ratio"
-msgstr ""
+msgstr "Ép giữ tỷ lệ k&hung hình máy"
 
 msgid "Force &%1:%2 display ratio"
 msgstr "Giữ nguyên khung hình &%1:%2"
@@ -188,13 +188,13 @@ msgid "Change contrast for monochrome display"
 msgstr "Chỉnh tương phản cho màn hình đơn sắc"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "Tắt nhân đôi điểm ảnh và dòng"
 
 msgid "Video capture card:"
-msgstr ""
+msgstr "Card thu hình video:"
 
 msgid "Video input"
-msgstr ""
+msgstr "Đầu vào tín hiệu hình"
 
 msgid "Source:"
 msgstr "Nguồn:"
@@ -237,88 +237,98 @@ msgid "Stream URL:"
 msgstr "URL luồng phát:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "Đài truyền hình:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "Đài truyền hình…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Thẻ thử hình"
 
 msgid "Image"
-msgstr ""
+msgstr "Hình ảnh"
 
 msgid "Local video"
-msgstr ""
+msgstr "Video cục bộ"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Tập tin YUYV thô"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Nhật Bản (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 hình/giây)"
 
 msgid "Images"
-msgstr ""
+msgstr "Hình ảnh"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"Các đài truyền hình ảo được bộ dò truyền hình giả lập nhận,\n"
+"như các bộ dò của card 3dfx Voodoo3 3500 TV và Bt848."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Video YUYV thô"
 
 msgid "Video files"
-msgstr ""
+msgstr "Tập tin video"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Kênh %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Cáp %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "Đài truyền hình"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
+"Các đài truyền hình phát sóng vào bộ dò đài truyền hình của máy, trên các "
+"kênh của chuẩn phát hình được cài đặt trong phần cài đặt đầu vào tín hiệu "
+"hình. Tập tin video và luồng phát trên mạng được giải mã bằng công cụ "
+"FFmpeg. Nếu không có đài nào, đầu vào hình ảnh được phát sóng trên kênh RF "
+"của nó."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (không có trong chuẩn này)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Tập tin video"
 
 msgid "Image file"
-msgstr ""
+msgstr "Tập tin hình ảnh"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Nhiều thanh màu, hoặc #RRGGBB để có màu đơn thuần"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "Đầu vào tín hiệu hình được cài đặt trong cài đặt hiển thị"
 
 msgid "Select image"
-msgstr ""
+msgstr "Chọn hình ảnh"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Chọn tập tin video"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "Đang có hai đài trên %1. Hãy cho mỗi đài một kênh riêng."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
-msgstr ""
+msgstr "%1 và %2 đang bị trùng tần số. Hãy cho mỗi đài một tần số riêng."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
 msgstr ""
+"Đài trên %1 không có gì để phát. Chọn một tập tin, luồng phát hoặc hình ảnh."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
 msgstr ""
+"Thẻ thử màu trên %1 nhận màu dưới định dạng #RRGGBB, hoặc để không để sử "
+"dụng nhiều thanh màu."
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "Đài trên %1: %2"
 
 msgid "&Media"
 msgstr "&Phương tiện"
@@ -363,7 +373,7 @@ msgid "S&ound"
 msgstr "&Âm thanh"
 
 msgid "&Preferences…"
-msgstr "&Tùy biến…"
+msgstr "Cà&i đặt ứng dụng…"
 
 msgid "Sound &gain…"
 msgstr "Bộ &tăng âm…"
@@ -375,34 +385,34 @@ msgid "Restart &device"
 msgstr "Khởi động lại t&hiết bị"
 
 msgid "Send MIDI &command"
-msgstr ""
+msgstr "Gửi &lệnh MIDI"
 
 msgid "&GM System On"
-msgstr ""
+msgstr "Hệ thống &GM bật"
 
 msgid "G&S Reset"
-msgstr ""
+msgstr "Đặt lại G%S"
 
 msgid "&XG System On"
-msgstr ""
+msgstr "Hệ thống &XG bật"
 
 msgid "&MT-32 Reset"
-msgstr ""
+msgstr "Đặt lại &MT-32"
 
 msgid "All &notes off"
-msgstr ""
+msgstr "Tắt tất cả các &nốt"
 
 msgid "Show MIDI &LCD"
-msgstr ""
+msgstr "Hiện &LCD MIDI"
 
 msgid "MIDI LCD"
-msgstr ""
+msgstr "LCD MIDI"
 
 msgid "Always on &top"
-msgstr ""
+msgstr "Luôn &trên cùng"
 
 msgid "&Close"
-msgstr ""
+msgstr "Đón&g"
 
 msgid "Begin trace"
 msgstr "Bắt đầu dò"
@@ -449,11 +459,20 @@ msgstr "&Ảnh đĩa…"
 msgid "E&xport to 86F…"
 msgstr "Xuất ra f&ile 86F…"
 
+msgid "Nex&t disk"
+msgstr "Đĩa mềm &tiếp theo"
+
+msgid "Nex&t disc"
+msgstr "Đĩa quang &tiếp theo"
+
+msgid "Pre&vious disk"
+msgstr "Đĩa mềm trướ&c"
+
+msgid "Pre&vious disc"
+msgstr "Đĩa quang trướ&c"
+
 msgid "&Mute"
 msgstr "Tắt tiến&g"
-
-msgid "E&mpty"
-msgstr "Làm trố&ng đĩa"
 
 msgid "Reload previous image"
 msgstr "Load đĩa trước đó"
@@ -462,13 +481,13 @@ msgid "Mount &folder…"
 msgstr "Gắn thư mụ&c…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Gắn thư mục (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Gắn thư mục (chỉ &UDF)…"
 
 msgid "Preferences"
-msgstr "Tùy biến"
+msgstr "Cài đặt ứng dụng"
 
 msgid "Sound Gain"
 msgstr "Tăng âm"
@@ -477,10 +496,10 @@ msgid "New Image"
 msgstr "Ảnh đĩa mới"
 
 msgid "Removable disk type:"
-msgstr ""
+msgstr "Loại đĩa tháo rời được:"
 
 msgid "MO type:"
-msgstr ""
+msgstr "Loại đĩa MO:"
 
 msgid "Settings"
 msgstr "Cài đặt"
@@ -494,14 +513,8 @@ msgstr "Đồng ý"
 msgid "Cancel"
 msgstr "Thôi"
 
-msgid "&Default"
-msgstr "&Mặc định"
-
 msgid "Language:"
 msgstr "Ngôn ngữ:"
-
-msgid "Gain"
-msgstr "Tăng"
 
 msgid "File name:"
 msgstr "Tên tập tin:"
@@ -511,9 +524,6 @@ msgstr "Kích thước đĩa:"
 
 msgid "RPM mode:"
 msgstr "Tốc độ vòng quay:"
-
-msgid "Progress:"
-msgstr "Tiến trình:"
 
 msgid "Width:"
 msgstr "Chiều rộng:"
@@ -536,12 +546,6 @@ msgstr "Hiệu suất"
 msgid "Machine type:"
 msgstr "Loại máy:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Socket 168 và 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (Khác)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Socket 7 (hiệu điện thế đơn)"
 
@@ -563,20 +567,17 @@ msgstr "CPU:"
 msgid "CPU type:"
 msgstr "Loại CPU:"
 
-msgid "Speed:"
-msgstr "Tốc độ:"
-
 msgid "Frequency:"
 msgstr "Tần số xung:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "Hạ xung"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "Ép xung"
 
 msgid "Engineering Sample"
-msgstr ""
+msgstr "Mẫu kỹ thuật"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -585,10 +586,12 @@ msgid "FPU:"
 msgstr "FPU:"
 
 msgid "Weitek WTL 3167/4167 coprocessor"
-msgstr ""
+msgstr "Đồng vi xử lý Weitek WTL 3167/4167"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
 msgstr ""
+"Đồng vi xử lý dấu phẩy động được ánh xạ bộ nhớ ở C0000000h cho các phần mềm "
+"386/486 có tương thích."
 
 msgid "Internal"
 msgstr "Tích hợp"
@@ -600,31 +603,31 @@ msgid "MB"
 msgstr "MB"
 
 msgid "GB"
-msgstr ""
+msgstr "GB"
 
 msgid "%1 MB"
-msgstr ""
+msgstr "%1 MB"
 
 msgid "%1 GB"
-msgstr ""
+msgstr "%1 GB"
 
 msgid "Memory:"
 msgstr "Bộ nhớ (RAM):"
 
 msgid "Synchronize with host clock"
-msgstr ""
+msgstr "Đồng bộ đồng hồ với máy host"
 
 msgid "Time zone:"
-msgstr ""
+msgstr "Múi giờ:"
 
 msgid "Local"
-msgstr ""
+msgstr "Địa phương"
 
 msgid "UTC"
-msgstr ""
+msgstr "UTC"
 
 msgid "Date:"
-msgstr ""
+msgstr "Ngày:"
 
 msgid "Match the host"
 msgstr "Chung với máy host"
@@ -696,13 +699,15 @@ msgid "Keyboard:"
 msgstr "Bàn phím:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Lặp lại phím:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
 msgstr ""
+"Chọn cách thiết lập phím khi nhấn giữ, theo hệ thời gian giả lập hoặc theo "
+"cơ chế lặp phím của máy host."
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "Bàn phím giả lập"
 
 msgid "Keyboard"
 msgstr "Bàn phím"
@@ -770,14 +775,11 @@ msgstr "MIDI out:"
 msgid "Standalone MPU-401"
 msgstr "MPU-401 độc lập"
 
-msgid "Use FLOAT32 sound"
-msgstr "Dùng âm FLOAT32"
-
 msgid "FM synth driver:"
 msgstr "Driver bộ tổng hợp âm FM:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "Trình điều khiển bộ tổng hợp C/MS:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (chính xác hơn)"
@@ -786,70 +788,81 @@ msgid "YMFM (faster)"
 msgstr "YMFM (nhanh hơn)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (chính xác hơn)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Bản cũ"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "Đài vô tuyến điện FM"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
 msgstr ""
+"Các đài phát sóng vào bộ dò FM giả lập của máy. Các tập tin âm thanh và "
+"luồng phát mạng được giải mã bằng công cụ FFmpeg (trong cài đặt đầu vào tín "
+"hiệu hình)."
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "Tần số (MHz)"
 
 msgid "Program"
-msgstr ""
+msgstr "Chương trình"
 
 msgid "Stereo"
-msgstr ""
+msgstr "Âm thanh nổi"
+
+msgid "Stereo Sound Module"
+msgstr "Module âm thanh nổi"
 
 msgid "&Add"
-msgstr ""
+msgstr "&Thêm"
 
 msgid "Audio file"
-msgstr ""
+msgstr "Tập tin âm thanh"
+
+msgid "Audio and video files"
+msgstr "Tập tin âm thanh và video"
 
 msgid "Network stream"
-msgstr ""
+msgstr "Luồng phát mạng"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "Âm thanh đầu vào tín hiệu hình"
 
 msgid "Test tone"
-msgstr ""
+msgstr "Tiếng thử"
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "Tập tin âm thanh hoặc video"
 
 msgid "Stream URL (http://, https://, rtp://…)"
-msgstr ""
+msgstr "URL luồng phát (http://, https://, rtp://…)"
 
 msgid "Audio of the video input set in the display settings"
-msgstr ""
+msgstr "Âm thanh của đầu vào tín hiệu hình được cài đặt trong cài đặt hiển thị"
 
 msgid "Tone frequency in Hz (1000 if empty)"
-msgstr ""
+msgstr "Tần số tiếng bằng Hz (để trống giá trị bằng 1000)"
 
 msgid "Select audio file"
-msgstr ""
+msgstr "Chọn tập tin âm thanh"
 
 msgid "Two stations are on %1 MHz. Give each station its own frequency."
-msgstr ""
+msgstr "Hai đài phát đều đang trên tần số %1 MHz. Hãy cho mỗi đài tần số riêng."
 
 msgid "The station on %1 MHz has no file or stream to play."
-msgstr ""
+msgstr "Đài phát trên %1 MHz không có tập tin hoặc luồng phát nào đang chạy."
 
 msgid "FM radio stations:"
-msgstr ""
+msgstr "Đài phát thanh FM:"
 
 msgid "FM Radio…"
-msgstr ""
+msgstr "Phát thanh FM…"
 
 msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
 msgstr ""
+"Đài phát thanh FM ảo được các bộ dò FM giả lập thu lại,\n"
+" như bộ dò của 3dfx Voodoo3 3500 TV (NTSC)."
 
 msgid "Internal LPT ECP DMA:"
 msgstr "LPT ECP DMA nội bộ:"
@@ -857,8 +870,20 @@ msgstr "LPT ECP DMA nội bộ:"
 msgid "Floppy disk controller:"
 msgstr "Bộ điều khiển ổ mềm:"
 
+msgid "Floppy disk controller"
+msgstr "Bộ điều khiển ổ mềm"
+
 msgid "CD-ROM controller:"
 msgstr "Bộ điều khiển CD-ROM:"
+
+msgid "CD-ROM interface"
+msgstr "Giao diện CD-ROM"
+
+msgid "CD-ROM interface address"
+msgstr "Địa chỉ giao diện CD-ROM"
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr "Sử dụng giao diện Creative CD-ROM (MKE)"
 
 msgid "Mitsumi interface"
 msgstr "Giao diện Mitsumi"
@@ -934,25 +959,17 @@ msgstr ""
 "Loại bỏ giới hạn tốc độ của chế độ truyền tải IDE. Định thời cho ổ cứng và "
 "CD-ROM vẫn được áp dụng."
 
-msgid "Hard disks:"
-msgstr "Đĩa cứng:"
-
-msgid "Firmware Version"
-msgstr "Phiên bản firmware"
-
 msgid "DSP Version"
 msgstr "Phiên bản DSP"
 
-#, fuzzy
 msgid "&Add new…"
 msgstr "Tạ&o mới…"
 
-#, fuzzy
 msgid "Add &existing…"
 msgstr "&Có sẵn…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "&Thêm…"
 
 msgid "&Remove"
 msgstr "Loạ&i bỏ"
@@ -970,37 +987,45 @@ msgid "(none)"
 msgstr "(không có gì)"
 
 msgid "Onboard"
-msgstr ""
+msgstr "Tích hợp"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "Tích hợp %1"
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr "S3 86C928 tích hợp (1 MB, An/U8W)"
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr "Bo mạch WSN-V MPEG (MELCO MBO-D, S3 Scenic/MX2)"
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr "Bo âm thanh WSN-V FM (MELCO SRO-F, YMF288)"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Bộ điều khiển tích hợp"
 
 msgid "No controller"
-msgstr ""
+msgstr "Không có bộ điều khiển"
 
 msgid "Size"
 msgstr "Kích thước"
 
 msgid "%1: no free channels"
-msgstr ""
+msgstr "%1: không còn kênh trống"
 
 msgid "%1: channels %2 in use"
-msgstr ""
+msgstr "%1: kênh %2 đang được dùng"
 
 msgid "IDE Conflict"
-msgstr ""
+msgstr "Xung đột IDE"
 
 msgid "These IDE controllers need channels that another device already has, and will not work:"
 msgstr ""
+"Các bộ điều khiển IDE sau cần các kênh mà một thiết bị khác đã sử dụng, và "
+"sẽ không hoạt động:"
 
 msgid "Do you want to save the configuration anyway?"
-msgstr ""
-
-msgid "ID:"
-msgstr "ID:"
+msgstr "Bạn có vẫn muốn lưu thiết lập không?"
 
 msgid "Sectors:"
 msgstr "Sector:"
@@ -1010,6 +1035,21 @@ msgstr "Đầu ghi:"
 
 msgid "Cylinders:"
 msgstr "Trụ:"
+
+msgid "Sector size:"
+msgstr "Cỡ sector:"
+
+msgid "Sector size in bytes"
+msgstr "Cỡ sector bằng byte"
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr "Ảnh đĩa sector 256 byte chỉ được cung cấp trên các máy PC-98"
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr "PC-9801-27 dùng sector 256 byte cho các ổ cứng SASI"
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr "Việc tạo ảnh đĩa trên giao diện này sử dụng sector 512 byte"
 
 msgid "Size (MB):"
 msgstr "Kích thước (MB):"
@@ -1021,10 +1061,10 @@ msgid "Image Format:"
 msgstr "Định dạng ảnh đĩa:"
 
 msgid "Allocation:"
-msgstr ""
+msgstr "Cấp phát:"
 
 msgid "Cluster size:"
-msgstr ""
+msgstr "Kích thước cụm:"
 
 msgid "Block Size:"
 msgstr "Kích thước bloc:"
@@ -1056,11 +1096,8 @@ msgstr "3.5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3.5\" 1.44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3.5\" 1.25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3.5\" 1.44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3.5\" 1.44M/1.25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3.5\" 2.88M"
@@ -1083,11 +1120,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Ổ đĩa MO"
 
-msgid "MD DATA drives"
-msgstr ""
-
 msgid "MO:"
 msgstr "MO:"
+
+msgid "MD DATA drives"
+msgstr "Ổ MD DATA"
+
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Ổ đĩa tháo rời được"
@@ -1127,24 +1167,26 @@ msgstr "Bảng mạch ROM ISA chung"
 
 msgid "No devices found. Make sure VT-d or IOMMU is enabled on your system."
 msgstr ""
+"Không tìm thấy thiết bị. Chắc chắn rằng VT-d hoặc IOMMU được bật trên hệ "
+"thống của bạn."
 
 msgid "Custom ROM:"
-msgstr ""
+msgstr "ROM tự chọn:"
 
 msgid "Group"
-msgstr ""
+msgstr "Nhóm"
 
 msgid "Location"
-msgstr ""
+msgstr "Vị trí"
 
 msgid "Name"
-msgstr ""
+msgstr "Tên"
 
 msgid "ROM images"
-msgstr ""
+msgstr "Ảnh ROM"
 
 msgid "Unknown device"
-msgstr ""
+msgstr "Thiết bị không rõ"
 
 msgid "Generic Dual ISA ROM Board"
 msgstr "Bảng mạch đôi ROM ISA chung"
@@ -1198,7 +1240,7 @@ msgid "(empty)"
 msgstr "(trống trơn)"
 
 msgid "(not available)"
-msgstr ""
+msgstr "(không có sẵn)"
 
 msgid "All files"
 msgstr "Tất cả file"
@@ -1246,16 +1288,31 @@ msgid "Sound"
 msgstr "Âm thanh"
 
 msgid "%1 (not detected)"
-msgstr ""
-
-msgid "%1 Hz (host will resample)"
-msgstr ""
+msgstr "%1 (không phát hiện)"
 
 msgid "Network"
 msgstr "Nối mạng"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
+msgstr "Nhận IPv4 và ARP dưới dạng 802.3 LLC/SNAP"
+
+msgid "Subnet:"
+msgstr "Mạng con:"
+
+msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
 msgstr ""
+"Tự chọn mạng con /24 cho bộ thích ứng SLiRP này, chỉ cần chỉ rõ ba octet đầu "
+"tiên. Để trống sẽ sử dụng giá trị mặc định."
+
+msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
+msgstr ""
+"Tiền tố loopback (127.0.0.0/8), lớp D/E (224.0.0.0/3), và mạng cục bộ "
+"(0.0.0.0/24) không được phép dùng."
+
+msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
+msgstr ""
+"Tiền tố này nằm ngoài vùng mạng riêng (10.0.0.0/8, 172.16.0.0/12, "
+"192.168.0.0/16).  Kết nối Internet có thể ảnh hưởng."
 
 msgid "Ports (COM & LPT)"
 msgstr "Cổng (COM và LPT)"
@@ -1271,6 +1328,18 @@ msgstr "Cổng serial"
 
 msgid "Serial ports:"
 msgstr "Cổng serial:"
+
+msgid "Adapters"
+msgstr "Bộ thích ứng"
+
+msgid "Primary (COM1, COM2)"
+msgstr "Chính (COM1, COM2)"
+
+msgid "Secondary (COM3, COM4)"
+msgstr "Thứ cấp (COM3, COM4)"
+
+msgid "Both"
+msgstr "Cả hai"
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1327,48 +1396,68 @@ msgid "Other peripherals"
 msgstr "Thiết bị ngoại vi khác"
 
 msgid "CompactFlash: %1 (write-protected)"
-msgstr ""
+msgstr "CompactFlash: %1 (chống ghi đè)"
 
 msgid "CompactFlash: %1"
-msgstr ""
+msgstr "CompactFlash: %1"
 
 msgid "Empty (take the card out)"
-msgstr ""
+msgstr "Trống (lấy thẻ ra)"
 
 msgid "CompactFlash"
-msgstr ""
+msgstr "CompactFlash"
 
 msgid "&New CompactFlash card…"
-msgstr ""
+msgstr "&Thẻ CompactFlash mới…"
 
 msgid "New CompactFlash card"
-msgstr ""
+msgstr "Thẻ CompactFlash mới"
 
 msgid "Insert CompactFlash card"
-msgstr ""
+msgstr "Cắm thẻ CompactFlash"
 
 msgid "&Remove CompactFlash card"
-msgstr ""
+msgstr "T&háo thẻ CompactFlash"
 
 msgid "Could not use %1 as a CompactFlash image."
-msgstr ""
+msgstr "Không thể sử dụng %1 dưới dạng ảnh CompactFlash."
 
-msgid "PCMCIA"
-msgstr ""
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
-msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
-msgstr ""
+msgid "PC Card bridge:"
+msgstr "Cầu nối PC Card:"
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Bộ điều khiển PC Card tương thích Intel 82365SL, được tìm thấy trong các "
+"laptop và trên các card thích ứng PC Card."
 
 msgid "Network:"
-msgstr ""
+msgstr "Mạng:"
 
 msgid "Socket %1"
-msgstr ""
+msgstr "Khe cắm %1"
 
 msgid "Socket %1: %2"
+msgstr "Khe cắm %1: %2"
+
+msgid "PC Cards"
+msgstr "PC Card"
+
+msgid "PC Card &%1 (%2) %3"
+msgstr "PC Card &%1 (%2) %3"
+
+msgid "PC Card %1 (%2) %3"
+msgstr "PC Card %1 (%2) %3"
+
+msgid "Interrupt wiring"
+msgstr "Đấu nối đường ngắt"
+
+msgid "ISA IRQs (laptop)"
+msgstr ""
+
+msgid "PCI INTA# (add-in card)"
 msgstr ""
 
 msgid "Other devices"
@@ -1391,9 +1480,6 @@ msgstr "Nhấn %1 hoặc nhấp chuột giữa để thả chuột"
 
 msgid "Press %1 or side button to release mouse"
 msgstr "Nhấn %1 hoặc phím cạnh để thả chuột"
-
-msgid "Bus"
-msgstr "Bus"
 
 msgid "File"
 msgstr "File"
@@ -1509,6 +1595,9 @@ msgstr "Không có"
 
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS: %2, %3, %4)"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
 
 msgid "Floppy %1 (%2): %3"
 msgstr "Đĩa mềm %1 (%2): %3"
@@ -1759,6 +1848,9 @@ msgstr ""
 msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
 
+msgid "The PD cartridge image could not be created:\n%1"
+msgstr ""
+
 msgid "%1 Device Configuration"
 msgstr "Tinh chỉnh thiết bị %1"
 
@@ -1834,9 +1926,6 @@ msgstr ""
 msgid "BIOS ROM address switches"
 msgstr ""
 
-msgid "Board ROM (8 KiB, two chips required)"
-msgstr ""
-
 msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr ""
 
@@ -1880,9 +1969,6 @@ msgid "Port base"
 msgstr ""
 
 msgid "Interrupt level"
-msgstr ""
-
-msgid "Sound BIOS address"
 msgstr ""
 
 msgid "20 MB (8-head)"
@@ -2149,6 +2235,12 @@ msgstr "Đặt biểu trưng…"
 msgid "Select an icon"
 msgstr "Chọn một biểu trưng"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "Tạo bản sao…"
 
@@ -2197,12 +2289,6 @@ msgstr "Không thể loại bỏ thư mục"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "Một số tập tin trong thư mục máy ảo không thể xóa. Bạn hãy tự xóa ở vị trí đó."
 
-msgid "Build"
-msgstr "Bản dựng"
-
-msgid "Version"
-msgstr "Phiên bản"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "Có cập nhật mới cho 86Box: %1 %2"
 
@@ -2238,12 +2324,6 @@ msgstr "Không có ảnh chụp màn hình"
 
 msgid "Search"
 msgstr "Tìm"
-
-msgid "Searching for VMs…"
-msgstr "Đang tìm máy ảo…"
-
-msgid "Found %1"
-msgstr "Đã thấy %1"
 
 msgid "System"
 msgstr "Hệ thống"
@@ -2322,14 +2402,8 @@ msgstr "Không đọc được file"
 msgid "Unable to write file"
 msgstr "Không ghi được vào file"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "Ảnh đĩa HDI hoặc HDX với kích thước sector khác 512 không được hỗ trợ."
-
 msgid "Disk image file already exists"
 msgstr "Đã có file ảnh đĩa rồi"
-
-msgid "Please specify a valid file name."
-msgstr "Vui lòng đặt tên hợp lệ."
 
 msgid "Disk image created"
 msgstr "Đã tạo ảnh đĩa"
@@ -2439,6 +2513,12 @@ msgid "QCOW2 image (.qcow2)"
 msgstr ""
 
 msgid "Differencing QCOW2 image (.qcow2)"
+msgstr ""
+
+msgid "Safe writes (QCOW2): order every write on the host disk; slower"
+msgstr ""
+
+msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
 msgstr ""
 
 msgid "Large blocks (2 MB)"
@@ -2594,8 +2674,23 @@ msgstr "Công cụ bảng nhập liệu"
 msgid "Joystick configuration"
 msgstr "Cấu hình cần điều khiển"
 
+msgid "GamePad model"
+msgstr ""
+
+msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
+msgstr ""
+
+msgid "GamePad configuration"
+msgstr ""
+
+msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
+msgstr ""
+
 msgid "Device"
 msgstr "Thiết bị"
+
+msgid "Triggers (combined)"
+msgstr ""
 
 msgid "%1 (X axis)"
 msgstr "%1 (trục x)"
@@ -2615,8 +2710,14 @@ msgstr ""
 msgid "Download file"
 msgstr ""
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Hiển thị các màn hình phụ"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "Mở thư mục ảnh chụp màn hình…"
@@ -2644,6 +2745,12 @@ msgstr "Tạo…"
 
 msgid "Host CD/DVD Drive (%1)"
 msgstr "Máy chủ CD/DVD Drive (%1)"
+
+msgid "The drive is in use by another application. Close it and select the drive again."
+msgstr ""
+
+msgid "The drive cannot be opened. See the log for more information."
+msgstr ""
 
 msgid "Unknown Bus"
 msgstr "Bus không xác định"
@@ -2714,8 +2821,8 @@ msgstr "Tôi đã di chuyển nó"
 msgid "I Copied It"
 msgstr "Tôi đã sao chép nó"
 
-msgid "86Box Monitor #%1"
-msgstr "Màn hình 86Box #%1"
+msgid "Monitor #%1"
+msgstr "Màn hình #%1"
 
 msgid "MiB"
 msgstr "MiB"
@@ -2845,6 +2952,9 @@ msgstr ""
 
 msgid "MIDI Input Device"
 msgstr "Thiết bị nhập MIDI"
+
+msgid "Emulate MIDI cable delay"
+msgstr ""
 
 msgid "BIOS file"
 msgstr "Tập tin BIOS"
@@ -3059,9 +3169,6 @@ msgstr "Bản sửa đổi"
 msgid "Controller"
 msgstr "Bộ điều khiển"
 
-msgid "Show Crosshair"
-msgstr "Hiển thị hình chữ thập"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3164,14 +3271,11 @@ msgstr "Địa chỉ AdLib"
 msgid "Use EEPROM setting"
 msgstr "Dùng cài đặt EEPROM"
 
-msgid "WSS IRQ"
-msgstr "WSS IRQ"
-
-msgid "WSS DMA"
-msgstr "WSS DMA"
-
 msgid "RTC IRQ"
 msgstr "IRQ của RTC"
+
+msgid "GLaTICK BIOS extension"
+msgstr ""
 
 msgid "RTC Port Address"
 msgstr "Địa chỉ cổng của RTC"
@@ -3187,9 +3291,6 @@ msgstr "Bật OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "Nhận đầu vào MIDI (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "SB DMA thấp"
 
 msgid "6CH variant (6-channel)"
 msgstr "Biến thể 6CH (6 kênh)"
@@ -3224,9 +3325,6 @@ msgstr ""
 msgid "Connect SB-Link cable with supported boards"
 msgstr ""
 
-msgid "GUS type"
-msgstr "Loại Gus"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Bật lệnh 0x04 \" Thoát 86box \""
 
@@ -3256,12 +3354,6 @@ msgstr "Bộ ký tự"
 
 msgid "XGA type"
 msgstr "Loại XGA"
-
-msgid "Instance"
-msgstr "Bản chạy"
-
-msgid "MMIO Address"
-msgstr "Địa chỉ MMIO"
 
 msgid "RAMDAC type"
 msgstr "Loại RAMDAC"
@@ -3341,8 +3433,116 @@ msgstr "Cỡ bộ nhớ EMS 1"
 msgid "EMS 2 Memory Size"
 msgstr "Cỡ bộ nhớ EMS 2"
 
-msgid "Enable EMS"
-msgstr "Kích hoạt EMS"
+msgid "Range 1 start address (KB)"
+msgstr ""
+
+msgid "Range 1 size (KB, 0 = none)"
+msgstr ""
+
+msgid "Range 2 start address (KB)"
+msgstr ""
+
+msgid "Range 2 size (KB, 0 = none)"
+msgstr ""
+
+msgid "EMS Fast Mode (16-bit EMS)"
+msgstr ""
+
+msgid "Off (8-bit)"
+msgstr ""
+
+msgid "On (16-bit)"
+msgstr ""
+
+msgid "Dual Page Mode"
+msgstr ""
+
+msgid "Conventional Memory Starting Address"
+msgstr ""
+
+msgid "Memory used for Base 640K"
+msgstr ""
+
+msgid "Up to 256K"
+msgstr ""
+
+msgid "Up to 512K"
+msgstr ""
+
+msgid "Up to 768K"
+msgstr ""
+
+msgid "Conventional Memory"
+msgstr ""
+
+msgid "260H (default)"
+msgstr ""
+
+msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr ""
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
+msgstr ""
+
+msgid "Extended memory start (KB)"
+msgstr ""
+
+msgid "Extended memory size (KB)"
+msgstr ""
+
+msgid "EMS transfer width"
+msgstr ""
+
+msgid "Board control address"
+msgstr ""
+
+msgid "I/O address (switches)"
+msgstr ""
+
+msgid "I/O address (new EEPROM)"
+msgstr ""
+
+msgid "268H (factory)"
+msgstr ""
+
+msgid "Bus (PC selection plug)"
+msgstr ""
+
+msgid "8-bit (plug fitted)"
+msgstr ""
+
+msgid "16-bit (no plug)"
+msgstr ""
+
+msgid "Conventional fill (new EEPROM)"
+msgstr ""
+
+msgid "Extended memory start KB (new EEPROM, 0 = none)"
+msgstr ""
+
+msgid "Extended memory size KB (new EEPROM)"
+msgstr ""
+
+msgid "ASIC revision"
+msgstr ""
+
+msgid "Rev 1 (512K extended granularity)"
+msgstr ""
+
+msgid "Rev 2 (128K extended granularity)"
+msgstr ""
+
+msgid "6MB Piggyback Option"
+msgstr ""
+
+msgid "Board number (jumper E9-E12)"
+msgstr ""
 
 msgid "Address for > 2 MB"
 msgstr "Địa chỉ cho > 2 MB"
@@ -4132,6 +4332,9 @@ msgstr "Cài đặt chế độ tổng hợp CGA"
 msgid "Monitor EDID"
 msgstr "EDID của màn hình"
 
+msgid "VGA Interrupt"
+msgstr ""
+
 msgid "Export…"
 msgstr "Xuất ra file…"
 
@@ -4275,10 +4478,7 @@ msgstr "Kênh phải"
 msgid "Allow Flash BIOS Updates"
 msgstr "Cho phép flash cập nhật BIOS"
 
-msgid "Slot #"
-msgstr "Khe #"
-
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Cổng song song"
 
 msgid "Paper Size"
@@ -4293,6 +4493,15 @@ msgstr "Legal (chiều ngang)"
 msgid "B4 (sideways)"
 msgstr "B4 (chiều ngang)"
 
+msgid "A4 (sideways)"
+msgstr ""
+
+msgid "Continuous, 10 x 11 inches"
+msgstr ""
+
+msgid "Continuous, 15 x 11 inches"
+msgstr ""
+
 msgid "Quality"
 msgstr "Chất lượng"
 
@@ -4304,6 +4513,15 @@ msgstr "(Gần) Letter"
 
 msgid "Auto LF"
 msgstr "Tự động xuống dòng"
+
+msgid "Mincho font"
+msgstr ""
+
+msgid "Gothic font"
+msgstr ""
+
+msgid "ESC/P (Japanese)"
+msgstr ""
 
 msgid "Tandy PSSJ Clone"
 msgstr "Bản sao PSSJ Tandy"
@@ -4380,9 +4598,6 @@ msgstr "932 (tiếng Nhật)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (Trung phồn thể)"
 
-msgid "Sample rate:"
-msgstr "Tần số lấy mẫu:"
-
 msgid "Enable audio input (mic/line-in)"
 msgstr "Cho dùng đầu vào âm thanh (mic/line-in)"
 
@@ -4391,9 +4606,6 @@ msgstr "Thiết bị đầu vào âm thanh:"
 
 msgid "Audio input sample rate:"
 msgstr "Tần số lấy mẫu âm thanh vào:"
-
-msgid "Rate the emulator mixes to the host output device."
-msgstr "Chỉnh tần số lấy mẫu giả lập như của thiết bị host."
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr ""
@@ -4846,9 +5058,6 @@ msgstr ""
 msgid "Start (hex, register or seg:off):"
 msgstr ""
 
-msgid "Length (hex bytes):"
-msgstr ""
-
 msgid "Address space:"
 msgstr ""
 
@@ -4862,9 +5071,6 @@ msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessi
 msgstr ""
 
 msgid "Binary files"
-msgstr ""
-
-msgid "The length must be a hex number above 0."
 msgstr ""
 
 msgid "The fill byte must be a hex number from 00 to FF."
@@ -4930,6 +5136,12 @@ msgstr ""
 msgid "Telephone Tone Region"
 msgstr ""
 
+msgid "Automatic (system language)"
+msgstr ""
+
+msgid "Automatic (emulator language)"
+msgstr ""
+
 msgid "North America"
 msgstr ""
 
@@ -4939,10 +5151,52 @@ msgstr ""
 msgid "Continental Europe"
 msgstr ""
 
+msgid "Italy"
+msgstr ""
+
+msgid "Greece / former Yugoslavia"
+msgstr ""
+
+msgid "Czech Republic / Slovakia"
+msgstr ""
+
+msgid "Nordic / Latin America"
+msgstr ""
+
+msgid "France / francophone Africa"
+msgstr ""
+
+msgid "Russia / CIS"
+msgstr ""
+
+msgid "China"
+msgstr ""
+
+msgid "Hong Kong"
+msgstr ""
+
+msgid "Korea"
+msgstr ""
+
+msgid "Australia / Southeast Asia"
+msgstr ""
+
+msgid "New Zealand / Pacific"
+msgstr ""
+
+msgid "Southern Africa / India"
+msgstr ""
+
 msgid "Japan"
 msgstr ""
 
 msgid "Handshake Modem Standard"
+msgstr ""
+
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
 msgstr ""
 
 msgid "Automatic (from DTE speed)"
@@ -5038,7 +5292,10 @@ msgstr ""
 msgid "Card:"
 msgstr ""
 
-msgid "Hub:"
+msgid "Hub 1:"
+msgstr ""
+
+msgid "Hub 2:"
 msgstr ""
 
 msgid "Mass storage:"
@@ -5060,6 +5317,9 @@ msgid "4-port USB 1.1 hub"
 msgstr ""
 
 msgid "USB Mass Storage"
+msgstr ""
+
+msgid "USB Hub"
 msgstr ""
 
 msgid "Mount folder as a temporary floppy"
@@ -5093,6 +5353,12 @@ msgid "The folder or archive could not be read."
 msgstr ""
 
 msgid "Archives"
+msgstr ""
+
+msgid "Playlists"
+msgstr ""
+
+msgid "The playlist could not be read, or it lists no images."
 msgstr ""
 
 msgid "New USB flash drive"
@@ -5246,6 +5512,12 @@ msgid "Power management"
 msgstr ""
 
 msgid "USB controller"
+msgstr ""
+
+msgid "HID version"
+msgstr ""
+
+msgid "Keyboard type"
 msgstr ""
 
 msgid "AGP card"
@@ -5419,6 +5691,24 @@ msgstr ""
 msgid "Plug and Play"
 msgstr ""
 
+msgid "ISA Plug and Play"
+msgstr ""
+
+msgid "Default/legacy address"
+msgstr ""
+
+msgid "Default/legacy IRQ"
+msgstr ""
+
+msgid "IRQ (jumper)"
+msgstr ""
+
+msgid "Address (jumper)"
+msgstr ""
+
+msgid "DMA (jumper)"
+msgstr ""
+
 msgid "Chipset register address (JP3)"
 msgstr ""
 
@@ -5444,6 +5734,36 @@ msgid "Secondary controller DMA"
 msgstr ""
 
 msgid "Floppy controller enabled (jumper)"
+msgstr ""
+
+msgid "DMA 2 (Fixed IRQ 6)"
+msgstr ""
+
+msgid "1.2MB Spindle Speed"
+msgstr ""
+
+msgid "Single Speed"
+msgstr ""
+
+msgid "Dual Speed"
+msgstr ""
+
+msgid "Drive Position 0 Type"
+msgstr ""
+
+msgid "No Drive / Other (720KB, 8 inch)"
+msgstr ""
+
+msgid "360KB or 1.2MB"
+msgstr ""
+
+msgid "Drive Position 1 Type"
+msgstr ""
+
+msgid "Drive Position 2 Type"
+msgstr ""
+
+msgid "Drive Position 3 Type"
 msgstr ""
 
 msgid "Zero wait state"
@@ -5860,6 +6180,9 @@ msgstr ""
 msgid "EISA slot"
 msgstr ""
 
+msgid "EISA configuration ID type"
+msgstr ""
+
 msgid "Slot 1"
 msgstr ""
 
@@ -5873,6 +6196,24 @@ msgid "Slot 4"
 msgstr ""
 
 msgid "Boot ROM"
+msgstr ""
+
+msgid "Memory Address"
+msgstr ""
+
+msgid "Remote boot (SW6)"
+msgstr ""
+
+msgid "Remote boot timeout (SW7)"
+msgstr ""
+
+msgid "30 seconds"
+msgstr ""
+
+msgid "150 seconds"
+msgstr ""
+
+msgid "Boot ROM image"
 msgstr ""
 
 msgid "Duplex (EEPROM)"
@@ -5966,6 +6307,9 @@ msgid "Off (CPU renderer)"
 msgstr ""
 
 msgid "Video capture"
+msgstr ""
+
+msgid "Video capture:"
 msgstr ""
 
 msgid "Direct V-Port input"
@@ -6109,9 +6453,6 @@ msgstr ""
 msgid "Video input decoder"
 msgstr ""
 
-msgid "Model experimental RISC cache timing"
-msgstr ""
-
 msgid "Model shared VRAM timing"
 msgstr ""
 
@@ -6169,7 +6510,7 @@ msgstr ""
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
-msgid "PC-9861K serial board"
+msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr ""
 
 msgid "Channel 2 (COM2) interrupt"
@@ -6197,9 +6538,6 @@ msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II
 msgstr ""
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
-msgstr ""
-
-msgid "OPN timer flag compatibility"
 msgstr ""
 
 msgid "TFTP folder:"
@@ -6334,9 +6672,6 @@ msgstr ""
 msgid "No free channels"
 msgstr ""
 
-msgid "Parallel port"
-msgstr ""
-
 msgid "Mitsumi interface (hosted)"
 msgstr ""
 
@@ -6388,6 +6723,21 @@ msgstr ""
 msgid "Release All"
 msgstr ""
 
+msgid "Hold \"%1\" down"
+msgstr ""
+
+msgid "&Layout"
+msgstr ""
+
+msgid "&Release all held keys"
+msgstr ""
+
+msgid "PC-9801 (Classic / Katakana)"
+msgstr ""
+
+msgid "PC-9801-119 (Extended / Hiragana)"
+msgstr ""
+
 msgid "Plug and Play (SW1)"
 msgstr ""
 
@@ -6415,22 +6765,7 @@ msgstr ""
 msgid "FM interrupt (SW5/SW6)"
 msgstr ""
 
-msgid "INT0 (IRQ 3)"
-msgstr ""
-
-msgid "INT41 (IRQ 10)"
-msgstr ""
-
-msgid "INT5 (IRQ 12)"
-msgstr ""
-
-msgid "INT6 (IRQ 13)"
-msgstr ""
-
 msgid "PCM interrupt (SW8/SW9)"
-msgstr ""
-
-msgid "INT1 (IRQ 5)"
 msgstr ""
 
 msgid "Enable MIDI interrupt (SW10 off)"
@@ -6457,12 +6792,6 @@ msgstr ""
 msgid "Preallocated"
 msgstr ""
 
-msgid "Preallocate metadata"
-msgstr ""
-
-msgid "Version 2"
-msgstr ""
-
 msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
 msgstr ""
 
@@ -6472,12 +6801,6 @@ msgstr ""
 msgid "Write the whole image with zeros."
 msgstr ""
 
-msgid "Allocate every mapping table now, so that the image never has to add one later."
-msgstr ""
-
-msgid "Readable by QEMU versions older than 1.1; zeroed areas then take space."
-msgstr ""
-
 msgid "Parent image not found"
 msgstr ""
 
@@ -6485,9 +6808,6 @@ msgid "Select the parent image"
 msgstr ""
 
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
-msgstr ""
-
-msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
 msgstr ""
 
 msgid "Could not change the parent image."
@@ -6506,4 +6826,13 @@ msgid "Failed to read the parent image."
 msgstr ""
 
 msgid "The parent image of this disk image cannot be read."
+msgstr ""
+
+msgid "SB IRQ"
+msgstr ""
+
+msgid "SCSI address"
+msgstr ""
+
+msgid "SCSI IRQ"
 msgstr ""

@@ -97,7 +97,7 @@ public:
      *                needs no bridge.
      * @return Index of the group.
      */
-    int     groupOf(int bus, int channel, int device = 0);
+    int     groupOf(int bus, int channel, int device = 0, int slot = -1);
     QString title(int group) const;
     bool    unowned(int group) const { return groups[group].type == GroupNone; }
     /**

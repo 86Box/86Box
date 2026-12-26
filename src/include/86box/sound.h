@@ -95,6 +95,7 @@ extern void            sound_source_set_rate(void *src, double rate);
 extern void            sound_source_set_rate_by_clock(const int *clock, double rate);
 extern int             sound_source_get_rate(void *src);
 extern int             sound_source_class_pending(uint8_t stream);
+extern void            sound_source_speed_changed(void);
 extern uint64_t        sound_source_offset_delay(pc_timer_t *timer, uint64_t latch);
 extern uint64_t        sound_source_phase_delay(void *src, pc_timer_t *timer, uint64_t latch);
 
@@ -153,7 +154,7 @@ enum {
 #define YM2151BUFLEN (YM2151_FREQ / 70)
 
 #define CD_FREQ      FREQ_44100
-#define CD_BUFLEN    (CD_FREQ / 10)
+#define CD_BUFLEN    588
 
 #define WT_FREQ      FREQ_44100
 #define WTBUFLEN     (WT_FREQ / 45)
@@ -342,6 +343,7 @@ extern const device_t sb_pro_v2_device;
 extern const device_t sb_pro_mcv_device;
 extern const device_t sb_pro_compat_device;
 extern const device_t sb_16_device;
+extern const device_t sb_16_scsi2_device;
 extern const device_t sb_vibra16c_onboard_device;
 extern const device_t sb_vibra16c_device;
 extern const device_t sb_vibra16cl_onboard_device;
@@ -410,6 +412,7 @@ extern const device_t ymf754_device;
 extern const device_t ymf_waveforce192xg_device;
 extern const device_t ymf_aw744l2_device;
 extern const device_t ymf_aw744pro2_device;
+extern const device_t ymf_se440bx2_device;
 
 /* Ensoniq AudioPCI */
 extern const device_t es1370_device;

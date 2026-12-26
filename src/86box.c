@@ -36,6 +36,7 @@
 
 #ifndef _WIN32
 #    include <pwd.h>
+#    include <signal.h>
 #endif
 #ifdef __APPLE__
 #    include <string.h>
@@ -85,6 +86,7 @@
 #include <86box/mouse.h>
 #include <86box/gameport.h>
 #include <86box/fdd.h>
+#include <86box/media.h>
 #include <86box/fdd_audio.h>
 #include <86box/fdc_ext.h>
 #include <86box/hdd.h>
@@ -845,7 +847,8 @@ pc_show_usage(void)
             "-H or --hwnd id,hwnd\t\t- sends back the main dialog's hwnd\n"
 #endif
 #endif
-            "-I or --image d:path\t\t- load 'path' as floppy image on drive d\n"
+            "-I or --image d:path\t\t- load 'path' as floppy image on drive d;\n"
+            "\t\t\t\t  an .m3u playlist loads its first image\n"
 #ifdef USE_INSTRUMENT
             "-J or --instrument name\t- set 'name' to be the profiling instrument\n"
 #endif
@@ -891,6 +894,18 @@ pc_show_usage(void)
 #endif
 }
 
+static int
+pc_resolve_dir(char *dest, size_t size, const char *cwd, char *path)
+{
+    const char *base = (path && *path && path_abs(path)) ? "" : cwd;
+
+    if (!path_join(dest, size, base, path ? path : "") || !path_join(dest, size, dest, ""))
+        return 0;
+
+    path_normalize(dest);
+    return 1;
+}
+
 /*
  * Perform initial startup of the PC.
  *
@@ -902,13 +917,12 @@ int
 pc_init(int argc, char *argv[])
 {
     char            *ppath = NULL;
-    char            *rpath = NULL;
-    char            *apath = NULL;
     char            *cfg = NULL;
     char            *global = NULL;
     char            *p;
     char             temp[2048];
-    char             vm_path[1024];
+    char             cwd[sizeof(usr_path) + 1] = { 0 };
+    char             vm_path[sizeof(usr_path)];
     char            *fn[FDD_NUM] = { NULL };
     int              window_x_1 = 0;
     int              window_y_1 = 0;
@@ -919,13 +933,18 @@ pc_init(int argc, char *argv[])
     int              win_rem_set_w = 0;
     int              win_rem_set_h = 0;
     char             drive = 0;
-    char            *temp2 = NULL;
     char            *what;
     const struct tm *info;
     time_t           now;
     int              c;
     int              lvmp = 0;
     int lang_init = 0;
+
+#ifndef _WIN32
+    /* Writing to a pipe or socket closed by its other end raises SIGPIPE, whose
+       default action kills the emulator. Let those writes fail instead. */
+    signal(SIGPIPE, SIG_IGN);
+#endif
 
     /* Grab the executable's full path. */
     plat_get_exe_name(exe_path, sizeof(exe_path) - 1);
@@ -943,12 +962,16 @@ pc_init(int argc, char *argv[])
 #elif !defined(_WIN32)
     /* Grab the actual path if we are an AppImage. */
     p = getenv("APPIMAGE");
-    if (p && (p[0] != '\0'))
+    if (p && (p[0] != '\0')) {
+        if (strlen(p) >= sizeof(exe_path))
+            goto usage;
         path_get_dirname(exe_path, p);
+    }
 #endif
 
     path_normalize(exe_path);
-    path_slash(exe_path);
+    if (!path_join(exe_path, sizeof(exe_path), exe_path, ""))
+        goto usage;
 
     /*
      * Determine if we are running in portable mode.
@@ -956,7 +979,8 @@ pc_init(int argc, char *argv[])
      * We enable portable mode if the EXE path
      * contains the global config file.
      */
-    path_append_filename(temp, exe_path, GLOBAL_CONFIG_FILE);
+    if (!path_join(temp, sizeof(temp), exe_path, GLOBAL_CONFIG_FILE))
+        goto usage;
 
     FILE *fp = fopen(temp, "r");
     if (fp) {
@@ -972,9 +996,13 @@ pc_init(int argc, char *argv[])
      * a shortcut (desktop icon), however, the CWD
      * could have been set to something else.
      */
-    plat_getcwd(usr_path, sizeof(usr_path) - 1);
-    plat_getcwd(rom_path, sizeof(rom_path) - 1);
-    plat_getcwd(asset_path, sizeof(asset_path) - 1);
+    plat_getcwd(cwd, sizeof(cwd));
+    cwd[sizeof(cwd) - 1] = '\0';
+    if (!cwd[0] || (strlen(cwd) >= sizeof(usr_path)))
+        goto usage;
+
+    rom_path[0]   = '\0';
+    asset_path[0] = '\0';
 
     for (uint8_t i = 0; i < FDD_NUM; i++) {
         fdd_drive_t *drv = &drives[i];
@@ -1008,12 +1036,8 @@ usage:
                    !strcasecmp(argv[c], "-E")) {
             /* Using this variable for vm manager path
                Temporary solution!*/
-            if ((c+1) == argc) goto usage;
-            char *vp = argv[++c];
-            if ((strlen(vp) + 1) >= sizeof(vmm_path))
-                memcpy(vmm_path, vp, sizeof(vmm_path));
-            else
-                memcpy(vmm_path, vp, strlen(vp) + 1);
+            if (((c + 1) == argc) || !path_copy(vmm_path, sizeof(vmm_path), argv[++c]))
+                goto usage;
 #endif
 #ifdef USE_AUTOMATION
         } else if (!strcasecmp(argv[c], "--automation")) {
@@ -1049,7 +1073,8 @@ usage:
             if ((c + 1) == argc)
                 goto usage;
 
-            strcpy(log_path, argv[++c]);
+            if (!path_copy(log_path, sizeof(log_path), argv[++c]))
+                goto usage;
         } else if (!strcasecmp(argv[c], "--vmpath") || !strcasecmp(argv[c], "-P")) {
             if ((c + 1) == argc)
                 goto usage;
@@ -1060,14 +1085,16 @@ usage:
             if ((c + 1) == argc)
                 goto usage;
 
-            rpath = argv[++c];
-            rom_add_path(rpath);
+            if (!pc_resolve_dir(rom_path, sizeof(rom_path), cwd, argv[++c]))
+                goto usage;
+            rom_add_path(rom_path);
         } else if (!strcasecmp(argv[c], "--assetpath") || !strcasecmp(argv[c], "-A")) {
             if ((c + 1) == argc)
                 goto usage;
 
-            apath = argv[++c];
-            asset_add_path(apath);
+            if (!pc_resolve_dir(asset_path, sizeof(asset_path), cwd, argv[++c]))
+                goto usage;
+            asset_add_path(asset_path);
         } else if (!strcasecmp(argv[c], "--config") || !strcasecmp(argv[c], "-C")) {
             if ((c + 1) == argc || plat_dir_check(argv[c + 1]))
                 goto usage;
@@ -1084,12 +1111,13 @@ usage:
             if ((c + 1) == argc)
                 goto usage;
 
-            temp2 = (char *) calloc(2048, 1);
-            if (sscanf(argv[++c], "%c:%2047s", &drive, temp2) != 2) {
+            /* The path is everything after the colon, spaces included. */
+            const char *image = argv[++c];
+            if ((image[0] == '\0') || (image[1] != ':') || (image[2] == '\0')) {
                 fprintf(stderr, "Invalid input format for --image option.\n");
-                free(temp2);
                 goto usage;
             }
+            drive = image[0];
             const char old_drive = drive;
             drive = (char) (drive & 0x1f);
             if (old_drive > 0x40)
@@ -1098,16 +1126,15 @@ usage:
                 drive = 0;
             if (drive >= FDD_NUM)
                 drive = FDD_NUM - 1;
-            fn[(int) drive] = (char *) calloc(2048, 1);
-            strcpy(fn[(int) drive], temp2);
+            free(fn[(int) drive]);
+            fn[(int) drive] = strdup(&image[2]);
             pclog("Drive %c: %s\n", drive + 0x41, fn[(int) drive]);
-            free(temp2);
-            temp2 = NULL;
         } else if (!strcasecmp(argv[c], "--vmname") || !strcasecmp(argv[c], "-V")) {
             if ((c + 1) == argc)
                 goto usage;
 
-            strcpy(vm_name, argv[++c]);
+            if (!path_copy(vm_name, sizeof(vm_name), argv[++c]))
+                goto usage;
 #ifndef USE_SDL_UI
         } else if (!strcasecmp(argv[c], "--settings") || !strcasecmp(argv[c], "-S")) {
             settings_only = 1;
@@ -1215,201 +1242,87 @@ usage:
     if (c != argc)
         goto usage;
 
-    path_slash(usr_path);
-    path_slash(rom_path);
-    path_slash(asset_path);
+    if (!pc_resolve_dir(vm_path, sizeof(vm_path), cwd, ppath))
+        goto usage;
 
-    /*
-     * If the user provided a path for files, use that
-     * instead of the current working directory. We do
-     * make sure that if that was a relative path, we
-     * make it absolute.
-     */
-    if (ppath != NULL) {
-        if (!path_abs(ppath)) {
-            /*
-             * This looks like a relative path.
-             *
-             * Add it to the current working directory
-             * to convert it (back) to an absolute path.
-             */
-            strcat(usr_path, ppath);
-        } else {
-            /*
-             * The user-provided path seems like an
-             * absolute path, so just use that.
-             */
-            strcpy(usr_path, ppath);
-        }
-
-        /* If the specified path does not yet exist,
-           create it. */
-        if (!plat_dir_check(usr_path))
-            plat_dir_create(usr_path);
-    }
-
-    /* The VM path given with --vmpath, if any. */
-    strcpy(vm_path, usr_path);
-
-    /* Grab the name of the configuration file. */
-    if (cfg == NULL)
+    /* Resolve the entire filename before splitting off the user directory.
+       A relative config is relative to --vmpath, if supplied. */
+    if (!cfg)
         cfg = CONFIG_FILE;
+    if (!*cfg || !path_join(cfg_path, sizeof(cfg_path), path_abs(cfg) ? "" : vm_path, cfg))
+        goto usage;
+    path_normalize(cfg_path);
 
-    /*
-     * If the configuration file name has (part of)
-     * a pathname, consider that to be part of the
-     * actual working directory.
-     *
-     * This can happen when people load a config
-     * file using the UI, for example.
-     */
-    p = path_get_filename(cfg);
-    if (cfg != p) {
-        /*
-         * OK, the configuration file name has a
-         * path component. Separate the two, and
-         * add the path component to the cfg path.
-         */
-        *(p - 1) = '\0';
+    p = path_get_filename(cfg_path);
+    if ((p == cfg_path) && ((*p == '/') || (*p == '\\')))
+        p++;
+    if ((p == cfg_path) || !*p || ((size_t) (p - cfg_path) >= sizeof(usr_path)))
+        goto usage;
+    memcpy(usr_path, cfg_path, p - cfg_path);
+    usr_path[p - cfg_path] = '\0';
 
-        /*
-         * If this is an absolute path, keep it, as
-         * there is probably have a reason to do so.
-         * Otherwise, assume the pathname given is
-         * relative to whatever the usr_path is.
-         */
-        if (path_abs(cfg))
-            strcpy(usr_path, cfg);
-        else
-            strcat(usr_path, cfg);
-    }
+    if (ppath && !plat_dir_check(vm_path))
+        plat_dir_create(vm_path);
 
-    /* Make sure we have a trailing backslash. */
-    path_slash(usr_path);
-
-    /* At this point, we can safely create the full path name. */
-    path_append_filename(cfg_path, usr_path, p);
-
-    /*
-     * Without --vmpath, the VM-local ROM and asset paths
-     * are in the directory of the configuration file.
-     */
-    if (ppath == NULL)
-        strcpy(vm_path, usr_path);
+    /* An explicit VM directory takes precedence over the config directory. */
+    const char *local_path = ppath ? vm_path : usr_path;
 
     // Add the VM-local ROM path.
-    path_append_filename(temp, vm_path, "roms");
+    if (!path_join(temp, sizeof(temp), local_path, "roms"))
+        goto usage;
     rom_add_path(temp);
 
     // Add the standard ROM path in the same directory as the executable.
-    path_append_filename(temp, exe_path, "roms");
+    if (!path_join(temp, sizeof(temp), exe_path, "roms"))
+        goto usage;
     rom_add_path(temp);
 
     plat_init_rom_paths();
 
     // Add the VM-local asset path.
-    path_append_filename(temp, vm_path, "assets");
+    if (!path_join(temp, sizeof(temp), local_path, "assets"))
+        goto usage;
     asset_add_path(temp);
 
     // Add the standard asset path in the same directory as the executable.
-    path_append_filename(temp, exe_path, "assets");
+    if (!path_join(temp, sizeof(temp), exe_path, "assets"))
+        goto usage;
     asset_add_path(temp);
 
 #if defined(__APPLE__)
     // Add the standard asset path within the app bundle.
     if (contents_path[0] != '\0') {
-        path_append_filename(temp, contents_path, "Resources/assets");
+        if (!path_join(temp, sizeof(temp), contents_path, "Resources/assets"))
+            goto usage;
         asset_add_path(temp);
     }
 #elif !defined(_WIN32)
     // Add the standard asset paths within the AppImage.
     p = getenv("APPDIR");
     if (p && (p[0] != '\0')) {
-        path_append_filename(temp, p, "usr/local/share/" EMU_NAME "/assets");
+        if (!path_join(temp, sizeof(temp), p, "usr/local/share/" EMU_NAME "/assets"))
+            goto usage;
         asset_add_path(temp);
-        path_append_filename(temp, p, "usr/share/" EMU_NAME "/assets");
+        if (!path_join(temp, sizeof(temp), p, "usr/share/" EMU_NAME "/assets"))
+            goto usage;
         asset_add_path(temp);
     }
 #endif
 
     plat_init_asset_paths();
 
-    /*
-     * If the user provided a path for ROMs, use that
-     * instead of the current working directory. We do
-     * make sure that if that was a relative path, we
-     * make it absolute.
-     */
-    if (rpath != NULL) {
-        if (!path_abs(rpath)) {
-            /*
-             * This looks like a relative path.
-             *
-             * Add it to the current working directory
-             * to convert it (back) to an absolute path.
-             */
-            strcat(rom_path, rpath);
-        } else {
-            /*
-             * The user-provided path seems like an
-             * absolute path, so just use that.
-             */
-            strcpy(rom_path, rpath);
-        }
+    if (rom_path[0] && !plat_dir_check(rom_path))
+        plat_dir_create(rom_path);
+    if (asset_path[0] && !plat_dir_check(asset_path))
+        plat_dir_create(asset_path);
 
-        /* If the specified path does not yet exist,
-           create it. */
-        if (!plat_dir_check(rom_path))
-            plat_dir_create(rom_path);
-    } else
-        rom_path[0] = '\0';
-
-    /*
-     * If the user provided a path for ROMs, use that
-     * instead of the current working directory. We do
-     * make sure that if that was a relative path, we
-     * make it absolute.
-     */
-    if (apath != NULL) {
-        if (!path_abs(apath)) {
-            /*
-             * This looks like a relative path.
-             *
-             * Add it to the current working directory
-             * to convert it (back) to an absolute path.
-             */
-            strcat(asset_path, apath);
-        } else {
-            /*
-             * The user-provided path seems like an
-             * absolute path, so just use that.
-             */
-            strcpy(asset_path, apath);
-        }
-
-        /* If the specified path does not yet exist,
-           create it. */
-        if (!plat_dir_check(asset_path))
-            plat_dir_create(asset_path);
-    } else
-        asset_path[0] = '\0';
-
-    /* Make sure we have a trailing backslash. */
-    if (rom_path[0] != '\0')
-        path_slash(rom_path);
-    if (asset_path[0] != '\0')
-        path_slash(asset_path);
-
-    /* Build the global configuration file path. */
     if (global == NULL) {
-        plat_get_global_config_dir(global_cfg_path, sizeof(global_cfg_path));
-        // avoid strcpy global_cfg_path over itself (valgrind says it's bad...)
-        // path_append_filename(global_cfg_path, global_cfg_path, GLOBAL_CONFIG_FILE);
-        path_slash(global_cfg_path);
-        strcat(global_cfg_path, GLOBAL_CONFIG_FILE);
-    } else {
-        strncpy(global_cfg_path, global, sizeof(global_cfg_path) - 1);
-    }
+        temp[0] = temp[sizeof(temp) - 1] = '\0';
+        plat_get_global_config_dir(temp, sizeof(temp) - 1);
+        if (!*temp || !path_join(global_cfg_path, sizeof(global_cfg_path), temp, GLOBAL_CONFIG_FILE))
+            goto usage;
+    } else if (!path_copy(global_cfg_path, sizeof(global_cfg_path), global))
+        goto usage;
 
     /*
      * Get the current directory's name
@@ -1421,7 +1334,8 @@ usage:
     if (!vm_name[0]) {
         char ltemp[1024] = { '\0' };
         path_get_dirname(ltemp, usr_path);
-        strcpy(vm_name, path_get_filename(ltemp));
+        if (!path_copy(vm_name, sizeof(vm_name), path_get_filename(ltemp)))
+            goto usage;
     }
 
 #ifdef _WIN32
@@ -1571,8 +1485,10 @@ usage:
         for (uint8_t i = 0; i < FDD_NUM; i++) {
             fdd_drive_t *drv = &drives[i];
             if (fn[i] != NULL) {
-                if (strlen(fn[i]) <= 511)
-                    strncpy(drv->image_path, fn[i], 511);
+                /* An image or a playlist. If it can't be used, the drive keeps the configured image. */
+                if ((strlen(fn[i]) > 511) ||
+                    !media_prepare(MEDIA_FLOPPY, i, fn[i], drv->image_path, sizeof(drv->image_path)))
+                    pclog("Drive %c: can't use %s\n", i + 0x41, fn[i]);
                 free(fn[i]);
                 fn[i] = NULL;
             }
@@ -1756,6 +1672,7 @@ pc_init_modules(void)
 
     keyboard_init();
     joystick_init();
+    joystick_apply_default_axis_mapping();
 
     video_init();
 
@@ -2049,7 +1966,7 @@ pc_reset_hard_init(void)
      * that will be a call to device_reset_all() later !
      */
 
-    /* The PCI USB card, then the USB hub, so that both exist before any
+    /* The PCI USB card, then the USB hubs, so they exist before any
        other USB device attaches. */
     usb_card_reset();
     usb_hub_reset();
@@ -2301,6 +2218,8 @@ pc_run(void)
        runs here, between blocks and outside the blit lock, because a device
        that finds no free port is named in a message box. */
     usb_hotplug_process();
+
+    cpu_turbo_button_process();
 
     /* Update the guest-CPU independent timer for devices with independent clock speed */
     rivatimer_update_all();

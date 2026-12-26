@@ -90,6 +90,8 @@ serial_reset_port(serial_t *dev)
 
     dev->txsr_empty = 1;
     dev->thr_empty  = 1;
+    dev->tx_burst   = 0;
+    dev->tx_held    = 0;
 
     serial_update_ints(dev);
     dev->irq_state = 0;
@@ -256,19 +258,26 @@ serial_receive_timer(void *priv)
 
     timer_on_auto(&dev->receive_timer, serial_receive_period(dev));
 
+    /* This timer runs once per bit, and a character takes dev->bits of them. */
+    if (dev->rx_wait > 0)
+        dev->rx_wait--;
+
     /* Only read when the receive shift register is free: it still holds the
        previous byte until the code below moves it into the FIFO, so reading
        unconditionally can overwrite input that was never delivered. */
-    if ((dev->ep.be != NULL) && (dev->ep.be->read_byte != NULL) && (dev->out_new == 0xffff)) {
+    if ((dev->ep.be != NULL) && (dev->ep.be->read_byte != NULL) && (dev->out_new == 0xffff) && (dev->rx_wait == 0)) {
         int val = dev->ep.be->read_byte(dev->ep.be->priv);
-        if (val >= 0)
+        if (val >= 0) {
             serial_write_fifo(dev, (uint8_t) val);
+            dev->rx_wait = dev->bits;
+        }
     }
 
     /* The modem status lines do not change thousands of times a second, and
-       querying them is not free on every host. */
+       querying them is not free on every host. Diagnostic loopback disconnects
+       them from the MSR, so what is plugged in must not overwrite it. */
     dev->status_divider++;
-    if ((dev->ep.be != NULL) && (dev->ep.be->status != NULL) && !(dev->status_divider & 0x3f))
+    if (!(dev->mctrl & 0x10) && (dev->ep.be != NULL) && (dev->ep.be->status != NULL) && !(dev->status_divider & 0x3f))
         serial_poll_status(dev);
 
     if (dev->fifo_enabled) {
@@ -371,9 +380,12 @@ static void
 serial_move_to_txsr(serial_t *dev)
 {
     dev->txsr_empty = 0;
-    if (dev->fifo_enabled)
-        dev->txsr = fifo_read_evt(dev->xmit_fifo);
-    else {
+    if (dev->fifo_enabled) {
+        /* NS16550A data sheet, 8.11: when the FIFO runs empty without having held two bytes at
+           once since the last THRE, THRE comes a character time less the last stop bit later. */
+        dev->tx_held = !dev->tx_burst && (fifo_get_count(dev->xmit_fifo) == 1);
+        dev->txsr    = fifo_read_evt(dev->xmit_fifo);
+    } else {
         dev->txsr = dev->thr;
         dev->thr  = 0;
         dev->thr_empty = 1;
@@ -400,16 +412,18 @@ serial_process_txsr(serial_t *dev)
     serial_transmit(dev, dev->txsr);
     dev->txsr = 0;
     dev->txsr_empty = 1;
-     serial_xmit_d_empty_evt(dev);
-    /* Reset BAUDOUT cycle count. */
-    dev->baud_cycles = 0;
-    /* If FIFO is enabled and there are bytes left to transmit,
-       continue with the FIFO, otherwise stop. */
-    if (dev->fifo_enabled && (fifo_get_count(dev->xmit_fifo) != 0x0))
-        dev->transmit_enabled |= 1;
-    /* Both FIFO/THR and TXSR are empty. */
-    else
-        dev->transmit_enabled &= ~2;
+    /* Only TEMT changes: THRE and its interrupt came when the THR or the FIFO ran empty. */
+    if (dev->lsr & 0x20)
+        dev->lsr |= 0x40;
+    /* A byte that is waiting follows at once, its start bit right after the stop bit:
+       the bit of delay is only for a start from idle. */
+    if (dev->fifo_enabled ? (fifo_get_count(dev->xmit_fifo) != 0x0) : !dev->thr_empty) {
+        dev->baud_cycles = 1;
+        serial_move_to_txsr(dev);
+    } else {
+        dev->baud_cycles = 0;
+        dev->transmit_enabled &= ~3;
+    }
 
     serial_update_ints(dev);
 }
@@ -420,31 +434,28 @@ serial_process_txsr(serial_t *dev)
 static void
 serial_transmit_timer(void *priv)
 {
-    serial_t *dev   = (serial_t *) priv;
-    /*
-       Norton Diagnostics waits for up to 2 bit periods, this is
-       confirmed by the NS16550A timings graph, which shows operation
-       as follows after write: 1 bit of delay, then start bit, and at
-       the end of the start bit, move from THR to TXSR.
-     */
-    int       delay = 1;
+    serial_t *dev = (serial_t *) priv;
 
     if (dev->transmit_enabled & 3) {
-        /*
-           If already transmitting, move from THR to TXSR at the end of
-           the last data bit.
-         */
-        if ((dev->transmit_enabled & 1) && (dev->transmit_enabled & 2))
-            delay = dev->data_bits + 1;
-
         dev->baud_cycles++;
 
-        /* We have processed (delay + total bits) BAUDOUT cycles, transmit the byte. */
+        /* The last stop bit starts: a THRE that was held back comes now. */
+        if (dev->tx_held && (dev->transmit_enabled & 2) && (dev->baud_cycles >= dev->bits)) {
+            dev->tx_held = 0;
+            serial_xmit_d_empty_evt(dev);
+            serial_update_ints(dev);
+        }
+
+        /* We have processed (1 + total bits) bit times, transmit the byte. */
         if ((dev->baud_cycles == (dev->bits + 1)) && (dev->transmit_enabled & 2))
             serial_process_txsr(dev);
-
-        /* We have processed (data bits) BAUDOUT cycles. */
-        if ((dev->baud_cycles == delay) && (dev->transmit_enabled & 1))
+        /*
+           Norton Diagnostics waits for up to 2 bit periods, this is
+           confirmed by the NS16550A timings graph, which shows operation
+           as follows after a write to an idle transmitter: 1 bit of delay,
+           then start bit, and the move from THR to TXSR.
+         */
+        else if ((dev->baud_cycles == 1) && ((dev->transmit_enabled & 3) == 1))
             serial_move_to_txsr(dev);
 
         if (dev->transmit_enabled & 3)
@@ -497,6 +508,7 @@ serial_update_speed(serial_t *dev)
 static void
 serial_reset_fifo(serial_t *dev)
 {
+    dev->tx_held = 0;
     fifo_reset_evt(dev->xmit_fifo);
     fifo_reset_evt(dev->rcvr_fifo);
 
@@ -648,9 +660,16 @@ serial_write(uint16_t addr, uint8_t val, void *priv)
 
             if (dev->fifo_enabled && (fifo_get_count(dev->xmit_fifo) < 16)) {
                 /* FIFO mode, begin transmitting. */
-                timer_on_auto(&dev->transmit_timer, dev->transmit_period);
+                if (!(dev->transmit_enabled & 3)) /* else it runs already: do not stretch the bit */
+                    timer_on_auto(&dev->transmit_timer, dev->transmit_period);
                 dev->transmit_enabled |= 1; /* Start moving. */
+                dev->tx_held = 0;
                 fifo_write_evt(val, dev->xmit_fifo);
+                if (fifo_get_count(dev->xmit_fifo) >= 2)
+                    dev->tx_burst = 1;
+                /* The FIFO is no longer empty, which cleared the THRE interrupt in
+                   int_status: update the IIR and the IRQ line to match. */
+                serial_update_ints(dev);
             } else if (!dev->fifo_enabled) {
                 /* Indicate THR is no longer empty. */
                 dev->lsr &= 0x9f;
@@ -658,7 +677,8 @@ serial_write(uint16_t addr, uint8_t val, void *priv)
                 serial_update_ints(dev);
 
                 /* Non-FIFO mode, begin transmitting. */
-                timer_on_auto(&dev->transmit_timer, dev->transmit_period);
+                if (!(dev->transmit_enabled & 3)) /* else it runs already: do not stretch the bit */
+                    timer_on_auto(&dev->transmit_timer, dev->transmit_period);
                 dev->transmit_enabled |= 1; /* Start moving. */
                 dev->thr = val;
                 dev->thr_empty = 0;
@@ -699,6 +719,7 @@ serial_write(uint16_t addr, uint8_t val, void *priv)
                     serial_clear_timeout(dev);
                 }
                 if (val & 0x04) {
+                    dev->tx_held = 0;
                     if (dev->fifo_enabled)
                         fifo_reset_evt(dev->xmit_fifo);
                     else
@@ -912,6 +933,8 @@ serial_read(uint16_t addr, void *priv)
             break;
         case 5:
             ret = dev->lsr;
+            if (dev->lsr & 0x02)
+                fifo_clear_overrun(dev->rcvr_fifo);
             if (dev->lsr & 0x1f)
                 dev->lsr &= ~0x1e;
             dev->int_status &= ~SERIAL_INT_LSR;
@@ -1024,8 +1047,16 @@ serial_rcvr_d_overrun_evt(void *priv)
 {
     serial_t *dev = (serial_t *) priv;
 
-    dev->lsr = (dev->lsr & 0xfd) | (fifo_get_overrun(dev->rcvr_fifo) << 1);
-    serial_lsr_changed(dev);
+    if (fifo_get_overrun(dev->rcvr_fifo)) {
+        dev->lsr |= 0x02;
+        dev->int_status |= SERIAL_INT_LSR;
+    } else {
+        /* The FIFO was reset: no interrupt may stay pending without an error. */
+        dev->lsr &= ~0x02;
+        if (!(dev->lsr & 0x1e))
+            dev->int_status &= ~SERIAL_INT_LSR;
+    }
+    serial_update_ints(dev);
 }
 
 static void
@@ -1042,8 +1073,10 @@ static void
 serial_xmit_d_empty_evt(void *priv)
 {
     serial_t *dev = (serial_t *) priv;
-    uint8_t is_empty = dev->fifo_enabled ? fifo_get_empty(dev->xmit_fifo) : dev->thr_empty;
+    uint8_t is_empty = dev->fifo_enabled ? (fifo_get_empty(dev->xmit_fifo) && !dev->tx_held) : dev->thr_empty;
 
+    if (is_empty)
+        dev->tx_burst = 0;
     dev->lsr = (dev->lsr & 0x9f) | (is_empty << 5) | ((dev->txsr_empty && is_empty) << 6);
     dev->int_status = (dev->int_status & ~SERIAL_INT_TRANSMIT) | (is_empty ? SERIAL_INT_TRANSMIT : 0);
     serial_lsr_changed(dev);
@@ -1186,6 +1219,9 @@ serial_reset(void *priv)
         dev->data_bits = dev->baud_cycles = 0x00;
         dev->txsr = 0x00;
         dev->txsr_empty = 0x01;
+        dev->tx_burst = 0x00;
+        dev->tx_held = 0x00;
+        dev->rx_wait = 0x00;
         dev->thr_empty = 0x0001;
 
         dev->dlab = dev->out_new = 0x0000;
@@ -1293,6 +1329,12 @@ void
 serial_standalone_init(void)
 {
     const device_t *uart = serial_board_get_uart(serial_board_type);
+
+    if ((serial_board_get_device(serial_board_type) == &robotron_ask_device) &&
+        device_is_valid(&robotron_ask_device, machine)) {
+        device_add(&robotron_ask_device);
+        return;
+    }
 
     if ((uart == NULL) || !device_is_valid(serial_board_get_device(serial_board_type), machine))
         return;

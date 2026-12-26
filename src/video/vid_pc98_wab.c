@@ -54,7 +54,8 @@ pc98_gfx_mode_listen(void (*changed)(void *priv), void *priv)
 int
 pc98_wab_supports_a2(int machine_id)
 {
-    return machine_id == machine_get_machine_from_internal_name("pc9821ap2");
+    return (machine_id == machine_get_machine_from_internal_name("pc9821ap2")) ||
+           (machine_id == machine_get_machine_from_internal_name("pc9821an"));
 }
 
 static void *

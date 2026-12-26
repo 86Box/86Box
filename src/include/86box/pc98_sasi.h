@@ -38,8 +38,8 @@ extern "C" {
 #define PC98_SASI_BLOCK_SIZE          PC98_SASI_BLOCK_SIZE_256
 #define PC98_SASI_LONG_ECC_SIZE       4u
 #define PC98_SASI_LONG_BLOCK_SIZE     (PC98_SASI_BLOCK_SIZE_256 + PC98_SASI_LONG_ECC_SIZE)
-#define PC98_SASI_MAX_BLOCK_SIZE      PC98_SASI_BLOCK_SIZE_256
-#define PC98_SASI_MAX_LONG_BLOCK_SIZE PC98_SASI_LONG_BLOCK_SIZE
+#define PC98_SASI_MAX_BLOCK_SIZE      PC98_SASI_BLOCK_SIZE_512
+#define PC98_SASI_MAX_LONG_BLOCK_SIZE (PC98_SASI_MAX_BLOCK_SIZE + PC98_SASI_LONG_ECC_SIZE)
 #define PC98_SASI_TRACK_BLOCKS_256    33u
 
 #define PC98_SASI_MAX_UNITS           2u
@@ -49,8 +49,9 @@ extern "C" {
 /* READ/WRITE LONG append four ECC bytes to every transferred sector. */
 #define PC98_SASI_BUF_SIZE (PC98_SASI_BUF_BLOCKS * PC98_SASI_MAX_LONG_BLOCK_SIZE)
 
-/* Largest physical track count in the PC-9801-27 ROM geometry table. */
-#define PC98_SASI_MAX_TRACKS        5312u
+/* Largest physical track count of the attached drives: the PC-9801-27 ROM
+ * goes up to 5312, the Mindset hard disk cartridge to 841 x 8. */
+#define PC98_SASI_MAX_TRACKS        6728u
 #define PC98_SASI_ECC_CACHE_ENTRIES 256u
 
 /*
@@ -142,12 +143,13 @@ typedef enum pc98_sasi_dataout_action_t {
 } pc98_sasi_dataout_action_t;
 
 typedef struct pc98_sasi_ops_t {
-    /* Return non-zero on success. lba/count are always 256-byte SASI blocks. */
+    /* Return non-zero on success. lba/count are SASI blocks, 256 bytes each
+     * unless pc98_sasi_set_format() says otherwise. */
     int (*read_blocks)(void *priv, unsigned unit, uint32_t lba,
                        uint32_t count, uint8_t *buf);
     int (*write_blocks)(void *priv, unsigned unit, uint32_t lba,
                         uint32_t count, const uint8_t *buf);
-    /* Total capacity in 256-byte SASI blocks; 0 if absent. */
+    /* Total capacity in SASI blocks; 0 if absent. */
     uint32_t (*capacity)(void *priv, unsigned unit);
     /* Optional write-protect query; NULL means writable. */
     int (*is_read_only)(void *priv, unsigned unit);
@@ -186,8 +188,14 @@ typedef struct pc98_sasi_t {
     uint8_t  sense_valid[PC98_SASI_MAX_UNITS];
     uint32_t sense_lba[PC98_SASI_MAX_UNITS];
 
-    /* Xebec sector buffer.  PC-9801-27 exposes a 256-byte SASI block. */
-    uint8_t sector_buf[PC98_SASI_BLOCK_SIZE];
+    /* Format the controller is jumpered for.  The PC-9801-27 uses 33 blocks
+     * of 256 bytes to the track. */
+    uint32_t block_size;
+    uint32_t track_blocks;
+    uint8_t  fixed_geometry; /* INITIALIZE DRIVE parameters are ignored */
+
+    /* Xebec sector buffer. */
+    uint8_t sector_buf[PC98_SASI_MAX_BLOCK_SIZE];
 
     /* S1410 Initialize Drive Characteristics state.  The -27 vendor C2h
      * setup remains separate because the option ROM sends both protocols. */
@@ -269,6 +277,10 @@ unsigned pc98_sasi_unit_track_blocks(const pc98_sasi_t *s, unsigned unit);
 
 void pc98_sasi_init(pc98_sasi_t *s, const pc98_sasi_ops_t *ops);
 void pc98_sasi_reset(pc98_sasi_t *s);
+
+/* Block size (256 or 512) and blocks per track.  pc98_sasi_init() selects the
+ * PC-9801-27's 256 and 33; a reset keeps what was set. */
+void pc98_sasi_set_format(pc98_sasi_t *s, uint32_t block_size, uint32_t track_blocks);
 
 /* Set the configuration byte directly.  This device always reports the
  * PC-9801-27 controller type (CT1:CT0=00); bits 5:0 select drive types. */

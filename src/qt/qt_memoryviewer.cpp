@@ -1039,7 +1039,7 @@ MemoryHexView::fillSelection()
                           .arg(count - written);
     if (count < selLen)
         msg += tr(" Selected: %1 bytes (%2 were skipped).").arg(selLen).arg(selLen - count);
-    emit status(msg + QLatin1Char('.'));
+    emit status(msg);
 }
 
 void

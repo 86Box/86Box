@@ -24,6 +24,7 @@
 #include <86box/rom.h>
 #include <86box/pci.h>
 #include <86box/device.h>
+#include <86box/pcmcia.h>
 #include <86box/chipset.h>
 #include <86box/hdc.h>
 #include <86box/hdc_ide.h>
@@ -1102,7 +1103,7 @@ machine_at_ms5119_init(const machine_t *model)
     device_add(&i430fx_device);
     device_add(&piix_device);
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
-    device_add_params(&w837x7_device, (void *) (W83787F | W837X7_KEY_89));
+    device_add_params(&w837x7_device, (void *) (W83787F | W837X7_KEY_88));
     device_add(&sst_flash_29ee010_device);
 
     return ret;
@@ -1319,16 +1320,80 @@ machine_at_sjptm_init(const machine_t *model)
     return ret;
 }
 
+static const device_config_t acerv35n_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "acerv35n",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "Acer BIOS 2.1 - Release 1.0 C0 R1",
+                .internal_name = "acerv35n_c0r1",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/acerv35n/r01-c0.bin", "" }
+            },
+            {
+                .name          = "Acer BIOS 2.1 - Release 1.0 D1",
+                .internal_name = "acerv35n_d1",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/acerv35n/v35n_d1.bin", "" }
+            },
+            {
+                .name          = "Acer BIOS 2.1 - Release 1.0 D1 Service BIOS 1",
+                .internal_name = "acerv35n",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/acerv35n/v35nd1s1.bin", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t acerv35n_device = {
+    .name          = "Acer V35N",
+    .internal_name = "acerv35n",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = acerv35n_config
+};
+
 int
 machine_at_acerv35n_init(const machine_t *model)
 {
-    int ret;
+    int         ret = 0;
+    const char *fn;
 
-    ret = bios_load_linear("roms/machines/acerv35n/v35nd1s1.bin",
-                           0x000e0000, 131072, 0);
-
-    if (bios_only || !ret)
+    /* No ROMs available */
+    if (!device_available(model->device))
         return ret;
+
+    device_context(model->device);
+    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear(fn, 0x000e0000, 131072, 0);
+    device_context_restore();
 
     machine_at_common_init(model);
 
@@ -1550,7 +1615,9 @@ machine_at_op47_init(const machine_t *model)
     device_add_inst_params(&i82091aa_device, 2, (void *) I82091AA_26E);
     device_add(&intel_flash_bxt_device);
 
-    /* TODO: Implement the VADEM VG-469 PCMCIA controller. */
+    /* The VADEM VG-469 PC Card controller, on the board at 0x3E0. */
+    if (pcmcia_controller_type == PCMCIA_CONTROLLER_INTERNAL)
+        device_add(machine_get_pcmcia_device(machine));
 
     return ret;
 }
@@ -1895,6 +1962,156 @@ machine_at_pc140_6260_init(const machine_t *model)
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
     device_add_params(&fdc37c669_device, (void *) 0);
     device_add(&sst_flash_29ee010_device);
+
+    return ret;
+}
+
+static const device_config_t pc340_6560_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "pc340_6560",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "IBM SurePath BIOS - Revision LXKT24AUS",
+                .internal_name = "pc340_6560_24",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/pc340_6560/IMAGELX_24.USF", "" }
+            },
+            {
+                .name          = "IBM SurePath BIOS - Revision LXKT25AUS",
+                .internal_name = "pc340_6560_25",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/pc340_6560/IMAGELX_25.USF", "" }
+            },
+            {
+                .name          = "IBM SurePath BIOS - Revision LXKT27AUS",
+                .internal_name = "pc340_6560",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/pc340_6560/IMAGELX.USF", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t pc340_6560_device = {
+    .name          = "IBM PC 340 (type 6560)",
+    .internal_name = "pc340_6560",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = pc340_6560_config
+};
+
+/*
+ * The PC 340 has a 256 KB flash, but only 128 KB of it is decoded at a time:
+ * flash A17 is driven by the SiS 5513's GPIO0, which reads the lower half
+ * while it is an input (the default) and the upper half once the BIOS makes
+ * it an output. The BIOS copies both halves to RAM that way during POST.
+ */
+static uint8_t pc340_6560_flash_bank;
+
+static uint8_t
+machine_at_pc340_6560_flash_read(uint32_t addr, UNUSED(void *priv))
+{
+    return rom[(pc340_6560_flash_bank << 17) | (addr & 0x1ffff)];
+}
+
+static uint16_t
+machine_at_pc340_6560_flash_readw(uint32_t addr, void *priv)
+{
+    return machine_at_pc340_6560_flash_read(addr, priv) |
+           (machine_at_pc340_6560_flash_read(addr + 1, priv) << 8);
+}
+
+static uint32_t
+machine_at_pc340_6560_flash_readl(uint32_t addr, void *priv)
+{
+    return machine_at_pc340_6560_flash_readw(addr, priv) |
+           (machine_at_pc340_6560_flash_readw(addr + 2, priv) << 16);
+}
+
+static void
+machine_at_pc340_6560_flash_map(uint8_t bank)
+{
+    pc340_6560_flash_bank = bank;
+    mem_mapping_set_exec(&bios_mapping, &rom[bank << 17]);
+    mem_mapping_set_exec(&bios_high_mapping, &rom[bank << 17]);
+    flushmmucache();
+}
+
+uint32_t
+machine_at_pc340_6560_gpio_handler(uint8_t write, uint32_t val)
+{
+    /* Bit 0 is set while the SiS 5513 drives GPIO0 as an output. */
+    if (write && ((val & 1) != pc340_6560_flash_bank))
+        machine_at_pc340_6560_flash_map(val & 1);
+
+    return 0xffffffff;
+}
+
+int
+machine_at_pc340_6560_init(const machine_t *model)
+{
+    int         ret = 0;
+    const char *fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+
+    machine_at_common_init(model);
+
+    mem_mapping_set_addr(&bios_high_mapping, 0xfffe0000, 0x20000);
+    mem_mapping_set_handler(&bios_mapping,
+                            machine_at_pc340_6560_flash_read, machine_at_pc340_6560_flash_readw,
+                            machine_at_pc340_6560_flash_readl, NULL, NULL, NULL);
+    mem_mapping_set_handler(&bios_high_mapping,
+                            machine_at_pc340_6560_flash_read, machine_at_pc340_6560_flash_readw,
+                            machine_at_pc340_6560_flash_readl, NULL, NULL, NULL);
+    machine_at_pc340_6560_flash_map(0);
+
+    pci_init(PCI_CONFIG_TYPE_1 | FLAG_TRC_CONTROLS_CPURST);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x01, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0F, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x14, PCI_CARD_VIDEO,       0, 0, 0, 0);
+
+    if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+
+    device_add(&sis_5511_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+    device_add_params(&fdc37c669_device, (void *) FDC37C6XX_370);
 
     return ret;
 }

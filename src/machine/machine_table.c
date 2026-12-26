@@ -25,6 +25,8 @@
 #include <86box/mem.h>
 #include <86box/rom.h>
 #include <86box/device.h>
+#include <86box/ec1834.h>
+#include <86box/pcmcia.h>
 #include <86box/mouse.h>
 #include <86box/chipset.h>
 #include <86box/cyrix_gxm.h>
@@ -328,7 +330,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PCJR,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_CARTRIDGE | MACHINE_FDC,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_CARTRIDGE | MACHINE_FDC | MACHINE_UART_PRI,
         .ram       = {
             .min  = 64,
             .max  = 640,
@@ -2549,7 +2551,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC,
-        .flags     = MACHINE_ZENITH | MACHINE_VIDEO_FIXED,
+        .flags     = MACHINE_ZENITH | MACHINE_VIDEO_FIXED | MACHINE_UART_PRI,
         .ram       = {
             .min  = 128,
             .max  = 640,
@@ -2927,7 +2929,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC | MACHINE_BUS_PS2,
-        .flags     = MACHINE_XTA | MACHINE_VIDEO,
+        .flags     = MACHINE_XTA | MACHINE_VIDEO | MACHINE_UART_PRI,
         .ram       = {
             .min  = 512,
             .max  = 640,
@@ -3142,7 +3144,7 @@ const machine_t machines[] = {
         .aliases                  = { "" }
     },
     {
-        .name              = "[8086] IBM Multistation 5550",
+        .name              = "[8086] IBM Multistation 5550-A/B",
         .internal_name     = "ibm5550",
         .type              = MACHINE_TYPE_8086,
         .chipset           = MACHINE_CHIPSET_PROPRIETARY,
@@ -3162,7 +3164,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_FDC | MACHINE_KEYBOARD | MACHINE_MOUSE | MACHINE_JAPANESE,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_FDC | MACHINE_KEYBOARD | MACHINE_MOUSE | MACHINE_JAPANESE | MACHINE_UART_PRI,
         .ram       = {
             .min  = 256,
             .max  = 640,
@@ -3212,7 +3214,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC | MACHINE_BUS_PS2,
-        .flags     = MACHINE_XTA | MACHINE_VIDEO,
+        .flags     = MACHINE_XTA | MACHINE_VIDEO | MACHINE_UART_PRI,
         .ram       = {
             .min  = 512,
             .max  = 640,
@@ -3260,7 +3262,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC | MACHINE_BUS_PS2,
-        .flags     = MACHINE_XTA | MACHINE_VIDEO,
+        .flags     = MACHINE_XTA | MACHINE_VIDEO | MACHINE_UART_PRI,
         .ram       = {
             .min  = 640,
             .max  = 640,
@@ -3308,7 +3310,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC | MACHINE_BUS_PS2,
-        .flags     = MACHINE_XTA | MACHINE_VIDEO,
+        .flags     = MACHINE_XTA | MACHINE_VIDEO | MACHINE_UART_PRI,
         .ram       = {
             .min  = 640,
             .max  = 640,
@@ -3382,6 +3384,52 @@ const machine_t machines[] = {
         .aliases                  = { "" }
     },
     {
+        .name              = "[8086] Robotron EC 1834",
+        .internal_name     = "ec1834",
+        .type              = MACHINE_TYPE_8086,
+        .chipset           = MACHINE_CHIPSET_DISCRETE,
+        .init              = machine_xt_ec1834_init,
+        .p1_handler        = NULL,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_8086_MAZOVIA,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 4915200,
+            .max_bus     = 4915200,
+            .min_voltage = 0,
+            .max_voltage = 0,
+            .min_multi   = 0,
+            .max_multi   = 0
+        },
+        .bus_flags = MACHINE_PC,
+        .flags     = MACHINE_VIDEO | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_SOFTFLOAT_ONLY,
+        .ram       = {
+            .min  = 256,
+            .max  = 640,
+            .step = 384
+        },
+        .nvrmask                  = 0,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = &kbc_ec1834_device,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0xff,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &ec1834_device,
+        .kbd_device               = &keyboard_k7673_device,
+        .fdc_device               = &fdc_ec1834_device,
+        .vid_device               = &ec1834_col_device,
+        .snd_device               = NULL,
+        .net_device               = NULL,
+        .aliases                  = { "" }
+    },
+    {
         .name              = "[8086] Olivetti M24",
         .internal_name     = "m24",
         .type              = MACHINE_TYPE_8086,
@@ -3424,6 +3472,7 @@ const machine_t machines[] = {
         .kbd_device               = NULL,
         .fdc_device               = NULL,
         .vid_device               = &ogc_m24_device,
+        .mouse_device             = &m24_kbd_device,
         .snd_device               = NULL,
         .net_device               = NULL,
         .aliases                  = { "Olivetti M21", "Olivetti M24SP", "AT&T PC 6300", "" }
@@ -3450,7 +3499,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC,
-        .flags     = MACHINE_KEYBOARD | MACHINE_MFM,
+        .flags     = MACHINE_KEYBOARD | MACHINE_MOUSE | MACHINE_MFM,
         .ram       = {
             .min  = 128,
             .max  = 640,
@@ -3472,6 +3521,7 @@ const machine_t machines[] = {
         .kbd_device               = NULL,
         .fdc_device               = NULL,
         .vid_device               = NULL,
+        .mouse_device             = &m24_kbd_device,
         .snd_device               = NULL,
         .net_device               = NULL,
         .aliases                  = { "AT&T PC 6300 WGS", "" }
@@ -3638,7 +3688,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC,
-        .flags     = MACHINE_VIDEO | MACHINE_KEYBOARD | MACHINE_MFM,
+        .flags     = MACHINE_VIDEO | MACHINE_KEYBOARD | MACHINE_MFM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 512,
             .max  = 1024,
@@ -3783,10 +3833,13 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_SOUND | MACHINE_SOUND_FIXED,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_MOUSE | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_SASI,
         .ram       = {
             .min  = 64, /* Mindset DOS 2.11 can't boot with 32KB of RAM */
-            .max  = 256,
+            .max  = 512, /* Schematics decode 00000h-7FFFFh and BIOS v1.07 probes up to 512 KB;
+                            evidenced by the Mindset 128K Memory Module (100509-001 / PWA 100466,
+                            switch for System Unit only vs. Expansion Unit) and the Mindset II
+                            (M1000II) rear 512 KB memory module. */
             .step = 32
         },
         .nvrmask                  = 15,
@@ -3830,7 +3883,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_MOUSE | MACHINE_MFM,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_MOUSE | MACHINE_MFM | MACHINE_UART_PRI,
         .ram       = {
             .min  = 128,
             .max  = 768,
@@ -3929,7 +3982,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_XTA | MACHINE_SOUND | MACHINE_VIDEO_FIXED,
+        .flags     = MACHINE_XTA | MACHINE_SOUND | MACHINE_VIDEO_FIXED | MACHINE_UART_PRI,
         .ram       = {
             .min  = 512,
             .max  = 2560,
@@ -3977,7 +4030,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_XTA | MACHINE_VIDEO,
+        .flags     = MACHINE_XTA | MACHINE_VIDEO | MACHINE_UART_PRI,
         .ram       = {
             .min  = 512,
             .max  = 4096,
@@ -4074,7 +4127,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT,
-        .flags     = MACHINE_FLAGS_NONE,
+        .flags     = MACHINE_UART_PRI,
         .ram       = {
             .min  = 384, /* gets stuck at POST code 00 with less */
             .max  = 1024,
@@ -4220,7 +4273,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT,
-        .flags     = MACHINE_VIDEO | MACHINE_KEYBOARD | MACHINE_MOUSE | MACHINE_MFM | MACHINE_NIC_PRI,
+        .flags     = MACHINE_VIDEO | MACHINE_KEYBOARD | MACHINE_MOUSE | MACHINE_MFM | MACHINE_NIC_PRI | MACHINE_UART_DUAL | MACHINE_UART_TER,
         .ram       = {
             .min  = 1024,
             .max  = 3072,
@@ -5308,6 +5361,53 @@ const machine_t machines[] = {
     },
     /* 286 Multistation (non-AT) machine */
     {
+        .name              = "[Multistation] IBM Multistation 5550-M",
+        .internal_name     = "ibm5550m",
+        .type              = MACHINE_TYPE_286,
+        .chipset           = MACHINE_CHIPSET_PROPRIETARY,
+        .init              = machine_xt_ibm5550m_init,
+        .p1_handler        = NULL,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_286,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 10000000,
+            .max_bus     = 10000000,
+            .min_voltage = 0,
+            .max_voltage = 0,
+            .min_multi   = 0,
+            .max_multi   = 0
+        },
+        .bus_flags = MACHINE_PC,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_FDC | MACHINE_KEYBOARD | MACHINE_MOUSE | MACHINE_UART_PRI,
+        .ram       = {
+            .min  = 1024,
+            .max  = 1024,
+            .step = 1024
+        },
+        .nvrmask                  = 15,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0xff,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &ibm5550m_device,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = NULL,
+        .snd_device               = NULL,
+        .net_device               = NULL,
+        .aliases                  = { "" }
+    },
+    {
         .name              = "[Multistation] IBM Multistation 5535-M",
         .internal_name     = "ibm5535",
         .type              = MACHINE_TYPE_286,
@@ -5328,7 +5428,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_FDC | MACHINE_KEYBOARD | MACHINE_MOUSE,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_FDC | MACHINE_KEYBOARD | MACHINE_MOUSE | MACHINE_UART_PRI,
         /* The IPL's memory walk hard-codes the low window as 64K-640K and rejects
            anything less with error 6111, so 1MB (640K low plus the extended 384K)
            is the smallest configuration. The presence bitmap in the memory
@@ -5624,7 +5724,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024, /* soldered amount */
             .max  = 16384,
@@ -5673,7 +5773,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT | MACHINE_BUS_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_PRI,
         .ram       = {
             .min  = 1024, /* soldered amount(?) */
             .max  = 4096,
@@ -5721,7 +5821,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_PRI,
         .ram       = {
             .min  = 512, /* crashes at POST code 00 with less */
             .max  = 16384,
@@ -5914,7 +6014,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO, /* Machine has Super I/O: C&T F82C711 */
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL, /* Machine has Super I/O: C&T F82C711 */
         .ram       = {
             .min  = 512, /* crashes at POST code 60 with less */
             .max  = 5120,
@@ -5962,7 +6062,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE, /* Machine has internal video: C&T 82C451 (onboard variant not yet emulated) */
+        .flags     = MACHINE_IDE | MACHINE_UART_PRI, /* Machine has internal video: C&T 82C451 (onboard variant not yet emulated) */
         .ram       = {
             .min  = 512, /* crashes and bootloops during POST with less */
             .max  = 8192,
@@ -6011,7 +6111,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT | MACHINE_BUS_PS2,
-        .flags     = MACHINE_IDE, /* Machine has internal video: C&T 82C451 (onboard variant not yet emulated) */
+        .flags     = MACHINE_IDE | MACHINE_UART_PRI, /* Machine has internal video: C&T 82C451 (onboard variant not yet emulated) */
         .ram       = {
             .min  = 512, /* crashes and bootloops during POST with less */
             .max  = 8192,
@@ -6059,7 +6159,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT | MACHINE_BUS_PS2,
-        .flags     = MACHINE_FLAGS_NONE,
+        .flags     = MACHINE_UART_PRI,
         .ram       = {
             .min  = 512, /* crashes and bootloops during POST with less */
             .max  = 5120,
@@ -6107,7 +6207,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT | MACHINE_BUS_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_PRI,
         .ram       = {
             .min  = 512, /* crashes and bootloops during POST with less */
             .max  = 8192,
@@ -6250,7 +6350,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC98,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_UART_PRI,
         .ram       = {
             .min  = 640,
             .max  = 15360,
@@ -6299,7 +6399,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA,
-        .flags     = MACHINE_VIDEO | MACHINE_MFM | MACHINE_ESDI,
+        .flags     = MACHINE_VIDEO | MACHINE_MFM | MACHINE_ESDI | MACHINE_UART_PRI,
         .ram       = {
             .min  = 1024,
             .max  = 2048,
@@ -6347,7 +6447,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA,
-        .flags     = MACHINE_VIDEO,
+        .flags     = MACHINE_VIDEO | MACHINE_UART_PRI,
         .ram       = {
             .min  = 1024,
             .max  = 4096,
@@ -6398,7 +6498,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_SOUND | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_SOUND | MACHINE_VIDEO | MACHINE_UART_PRI,
         .ram       = {
             .min  = 2048,
             .max  = 6144,
@@ -6541,7 +6641,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024, /* POST hangs with less than this amount */
             .max  = 16384,
@@ -6591,7 +6691,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 16384,
@@ -6639,7 +6739,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 16384,
@@ -6735,7 +6835,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 16384,
@@ -6784,7 +6884,7 @@ const machine_t machines[] = {
             .max_multi   = 0,
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 16256,
@@ -6834,7 +6934,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 512,
             .max  = 8192,
@@ -7028,7 +7128,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 512,
             .max  = 8192,
@@ -7171,7 +7271,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 512,
             .max  = 8192,
@@ -7218,7 +7318,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_UART_PRI,
         .ram       = {
             .min  = 1024,
             .max  = 4096,
@@ -7413,7 +7513,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024, /* Extended Memory display in SETUP glitches with less than this amount */
             .max  = 16384,
@@ -7513,7 +7613,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 16384,
@@ -7660,7 +7760,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 512,
             .max  = 16384,
@@ -7710,7 +7810,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA,
-        .flags     = MACHINE_VIDEO | MACHINE_ESDI,
+        .flags     = MACHINE_VIDEO | MACHINE_ESDI | MACHINE_UART_PRI,
         .ram       = {
             .min  = 1024,
             .max  = 8192,
@@ -7758,7 +7858,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA,
-        .flags     = MACHINE_VIDEO | MACHINE_ESDI,
+        .flags     = MACHINE_VIDEO | MACHINE_ESDI | MACHINE_UART_PRI,
         .ram       = {
             .min  = 1024,
             .max  = 8192,
@@ -7806,7 +7906,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA,
-        .flags     = MACHINE_VIDEO,
+        .flags     = MACHINE_VIDEO | MACHINE_UART_PRI,
         .ram       = {
             .min  = 1024,
             .max  = 8192,
@@ -7851,7 +7951,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA,
-        .flags     = MACHINE_VIDEO | MACHINE_ESDI | MACHINE_JAPANESE,
+        .flags     = MACHINE_VIDEO | MACHINE_ESDI | MACHINE_JAPANESE | MACHINE_UART_PRI,
         .ram       = {
             /* 1MB is not enough for the reference disk */
             .min  = 2048,
@@ -7901,7 +8001,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT | MACHINE_BUS_PS2_PORTS,
-        .flags     = MACHINE_PS2_KBC,
+        .flags     = MACHINE_PS2_KBC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 512,
             .max  = 512,
@@ -7948,7 +8048,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT | MACHINE_BUS_PS2_PORTS,
-        .flags     = MACHINE_PS2_KBC,
+        .flags     = MACHINE_PS2_KBC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 8192,
@@ -7995,7 +8095,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT | MACHINE_BUS_PS2_PORTS,
-        .flags     = MACHINE_PS2_KBC,
+        .flags     = MACHINE_PS2_KBC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 16384,
@@ -8045,7 +8145,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART,
         .ram       = {
             .min  = 1024,  /* assumed? */
             .max  = 32768, /* assumed? */
@@ -8093,7 +8193,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 20480,
@@ -8141,7 +8241,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 8192,
@@ -8189,7 +8289,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -9035,7 +9135,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PC98,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_SCSI,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_SCSI | MACHINE_UART_PRI,
         .ram       = {
             .min  = 1664,
             .max  = 15360,
@@ -9085,7 +9185,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA | MACHINE_BUS_MCA32,
-        .flags     = MACHINE_VIDEO | MACHINE_ESDI,
+        .flags     = MACHINE_VIDEO | MACHINE_ESDI | MACHINE_UART_PRI,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -9133,7 +9233,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA | MACHINE_BUS_MCA32,
-        .flags     = MACHINE_VIDEO | MACHINE_ESDI,
+        .flags     = MACHINE_VIDEO | MACHINE_ESDI | MACHINE_UART_PRI,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -9181,7 +9281,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA | MACHINE_BUS_MCA32,
-        .flags     = MACHINE_VIDEO,
+        .flags     = MACHINE_VIDEO | MACHINE_UART_PRI,
         .ram       = {
             .min  = 1024,
             .max  = 4096,
@@ -9229,7 +9329,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA | MACHINE_BUS_MCA32,
-        .flags     = MACHINE_VIDEO,
+        .flags     = MACHINE_VIDEO | MACHINE_UART_PRI,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -9277,7 +9377,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA | MACHINE_BUS_MCA32,
-        .flags     = MACHINE_VIDEO_PANEL | MACHINE_ESDI,
+        .flags     = MACHINE_VIDEO_PANEL | MACHINE_ESDI | MACHINE_UART_PRI,
         .ram       = {
             .min  = 1024,
             .max  = 8192,
@@ -9325,7 +9425,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA | MACHINE_BUS_MCA32,
-        .flags     = MACHINE_VIDEO_PANEL | MACHINE_ESDI,
+        .flags     = MACHINE_VIDEO_PANEL | MACHINE_ESDI | MACHINE_UART_PRI,
         .ram       = {
             .min  = 1024,
             .max  = 8192,
@@ -9373,7 +9473,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA | MACHINE_BUS_MCA32,
-        .flags     = MACHINE_VIDEO | MACHINE_ESDI | MACHINE_JAPANESE,
+        .flags     = MACHINE_VIDEO | MACHINE_ESDI | MACHINE_JAPANESE | MACHINE_UART_PRI,
         .ram       = {
             .min  = 2048,
             .max  = 65536,
@@ -9421,7 +9521,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA | MACHINE_BUS_MCA32,
-        .flags     = MACHINE_VIDEO | MACHINE_ESDI | MACHINE_JAPANESE,
+        .flags     = MACHINE_VIDEO | MACHINE_ESDI | MACHINE_JAPANESE | MACHINE_UART_PRI,
         .ram       = {
             .min  = 2048,
             .max  = 65536,
@@ -9462,7 +9562,7 @@ const machine_t machines[] = {
         .gpio_acpi_handler = NULL,
         .cpu               = {
             .package     = CPU_PKG_386DX | CPU_PKG_SOCKET3,
-            .block       = CPU_BLOCK_NONE,
+            .block       = CPU_BLOCK(CPU_P24T),
             .min_bus     = 25000000,
             .max_bus     = 50000000,
             .min_voltage = 3300,
@@ -9489,7 +9589,7 @@ const machine_t machines[] = {
         .kbc_p1                   = 0x000004f0,
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
-        .device                   = NULL,
+        .device                   = &exp4349_device,
         .kbd_device               = NULL,
         .fdc_device               = NULL,
         .vid_device               = NULL,
@@ -9519,7 +9619,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 32768,
@@ -9616,7 +9716,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_VLB,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -9713,7 +9813,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA | MACHINE_BUS_MCA32,
-        .flags     = MACHINE_VIDEO | MACHINE_ESDI,
+        .flags     = MACHINE_VIDEO | MACHINE_ESDI | MACHINE_UART_PRI,
         .ram       = {
             .min  = 2048,
             .max  = 65536,
@@ -9761,7 +9861,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA | MACHINE_BUS_MCA32,
-        .flags     = MACHINE_VIDEO,
+        .flags     = MACHINE_VIDEO | MACHINE_UART_PRI,
         .ram       = {
             .min  = 4096,
             .max  = 65536,
@@ -9809,7 +9909,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA | MACHINE_BUS_MCA32,
-        .flags     = MACHINE_VIDEO | MACHINE_ESDI | MACHINE_JAPANESE,
+        .flags     = MACHINE_VIDEO | MACHINE_ESDI | MACHINE_JAPANESE | MACHINE_UART_PRI,
         .ram       = {
             .min  = 4096,
             .max  = 65536,
@@ -10148,7 +10248,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 20480,
@@ -10197,7 +10297,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_VLB,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -10390,7 +10490,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -10438,7 +10538,7 @@ const machine_t machines[] = {
             .max_multi   = 2
         },
         .bus_flags = MACHINE_PS2_VLB,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 36864,
@@ -10586,7 +10686,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 32768,
@@ -10635,7 +10735,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 32768,
@@ -10684,7 +10784,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 20480,
@@ -10782,7 +10882,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_AT,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 32768,
@@ -10976,7 +11076,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_MCA | MACHINE_BUS_MCA32,
-        .flags     = MACHINE_VIDEO | MACHINE_ESDI | MACHINE_SOFTFLOAT_ONLY,
+        .flags     = MACHINE_VIDEO | MACHINE_ESDI | MACHINE_SOFTFLOAT_ONLY | MACHINE_UART_PRI,
         .ram       = {
             .min  = 2048,
             .max  = 65536,
@@ -11027,7 +11127,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_GAMEPORT,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_GAMEPORT | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 36864,
@@ -11124,7 +11224,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 36864,
@@ -11318,7 +11418,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_VLB,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -11418,7 +11518,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_APM, /* Machine has internal Adaptec SCSI which is not identified. */
+        .flags     = MACHINE_IDE | MACHINE_APM | MACHINE_UART_DUAL, /* Machine has internal Adaptec SCSI which is not identified. */
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -11514,7 +11614,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 32768,
@@ -11563,7 +11663,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -11611,7 +11711,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -11660,7 +11760,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 32768,
@@ -11709,7 +11809,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_VLB,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 65536,
@@ -11758,7 +11858,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_VLB,
-        .flags     = MACHINE_IDE | MACHINE_SCSI,
+        .flags     = MACHINE_IDE | MACHINE_SCSI | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 65536,
@@ -11786,6 +11886,58 @@ const machine_t machines[] = {
         .scsi_device              = &aic6360_onboard_device,
         .aliases                  = { "" }
     },
+    /*
+       Has a VLSI VL82C113 (technically a VL82C114) SCAMP Combination I/O
+       which holds the KBC.
+     */
+    {
+        .name              = "[VLSI 82C481] Compaq ProLinea MT",
+        .internal_name     = "prolineamt",
+        .type              = MACHINE_TYPE_SOCKET2,
+        .chipset           = MACHINE_CHIPSET_VLSI_VL82C481,
+        .init              = machine_at_prolineamt_init,
+        .p1_handler        = machine_generic_p1_handler,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_SOCKET3,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 25000000,
+            .max_bus     = 33333333,
+            .min_voltage = 5000,
+            .max_voltage = 5000,
+            .min_multi   = 0,
+            .max_multi   = 0
+        },
+        .bus_flags = MACHINE_PS2,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
+        .ram       = {
+            .min  = 4096,
+            .max  = 65536,
+            .step = 4096
+        },
+        .nvrmask                  = 127,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        /* The NVR is on the VLSI VL82C113. */
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0x000004f0,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &prolineamt_device,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = &gd5428_onboard_device,
+        .snd_device               = NULL,
+        .net_device               = NULL,
+        .aliases                  = { "Compaq Presario 800", "" }
+    },
     /* Has a VLSI VL82C113A SCAMP Combination I/O which holds the KBC. */
     {
         .name              = "[VLSI 82C486] Tandy Sensation! II (25-1651)",
@@ -11808,7 +11960,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 65536,
@@ -11861,7 +12013,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_GAMEPORT,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_GAMEPORT | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 65536,
@@ -12150,7 +12302,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_VLB,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -12198,7 +12350,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_VLB,
-        .flags     = MACHINE_VIDEO | MACHINE_IDE_DUAL,
+        .flags     = MACHINE_VIDEO | MACHINE_IDE_DUAL | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -12734,7 +12886,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_VLB,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
         /* In theory, this machine should support up to 128 MB RAM. In practice, likely
            due to a BIOS bug, it does not detect more than 64 MB at all. */
@@ -12880,7 +13032,7 @@ const machine_t machines[] = {
             .max_multi = 3
         },
         .bus_flags = MACHINE_PC98,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE | MACHINE_SOUND | MACHINE_SOUND_FIXED,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_UART_PRI,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -12904,12 +13056,11 @@ const machine_t machines[] = {
         .vid_device               = &pc9821ap2_video_device,
         .snd_device               = &pc98_86_internal_device,
         .net_device               = NULL,
-        .ide_device               = &ide_pc9821ap_device,
+        .ide_device               = &ide_pc9821ap2_device,
         .aliases                  = { "PC-9821AP2", "PC98AP2", "" }
     },
-    /* Supplied getitf98 BX4 firmware.  Onboard CL-GD5430 window accelerator
-       on an internal PCI bus (no slots) served by the bank-0 PCI BIOS; the
-       PMC is not implemented. */
+    /* Supplied getitf98 BX4 firmware.  Onboard CL-GD5430 window accelerator on
+       the local bus.  The PMC is not implemented. */
     {
         .name              = "[C-BUS] NEC PC-9801BX4",
         .internal_name     = "pc9801bx4",
@@ -12931,7 +13082,7 @@ const machine_t machines[] = {
             .max_multi = 3
         },
         .bus_flags = MACHINE_PC98,
-        .flags = MACHINE_PCI_INTERNAL | MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE_DUAL | MACHINE_SOUND,
+        .flags = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_UART_PRI,
         .ram       = {
             .min  = 2048,
             .max  = 65536,
@@ -12961,9 +13112,9 @@ const machine_t machines[] = {
         .ide_device               = &ide_pc9801bx4_device,
         .aliases = { "PC-9801BX4", "PC98BX4", "" }
     },
-    /* The BX4's firmware on the PC-9821Xe10 board: no PCI bus, no onboard
-       GD5430, the 063Dh strap set, a 2nd CCU (COM4).  Built-in sound is the
-       BX4's CS4231 (pc98_pcm_internal); the PMC is not implemented. */
+    /* The BX4's board and firmware with the 063Dh strap set and a 2nd CCU
+       (COM4).  Built-in sound is the BX4's CS4231 (pc98_pcm_internal); the PMC
+       is not implemented. */
     {
         .name              = "[C-BUS] NEC PC-9821Xe10",
         .internal_name     = "pc9821xe10",
@@ -12985,7 +13136,7 @@ const machine_t machines[] = {
             .max_multi = 3
         },
         .bus_flags = MACHINE_PC98,
-        .flags = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE_DUAL | MACHINE_SOUND,
+        .flags = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_UART_PRI | MACHINE_UART_QUA,
         .ram       = {
             .min  = 2048,
             .max  = 65536,
@@ -13041,7 +13192,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PCIV,
-        .flags     = MACHINE_IDE | MACHINE_APM,
+        .flags     = MACHINE_IDE | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 131072,
@@ -13089,7 +13240,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCIV,
-        .flags     = MACHINE_IDE | MACHINE_APM,
+        .flags     = MACHINE_IDE | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 131072,
@@ -13137,7 +13288,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 131072,
@@ -13186,7 +13337,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PCI, /* Machine has a PISA slot */
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -13282,7 +13433,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -13334,7 +13485,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -13386,7 +13537,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PCI,
-        .flags     = MACHINE_PS2_KBC | MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_PS2_KBC | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -13627,7 +13778,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PCI,
-        .flags     = MACHINE_PS2_KBC | MACHINE_IDE | MACHINE_APM,
+        .flags     = MACHINE_PS2_KBC | MACHINE_IDE | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 131072,
@@ -13726,7 +13877,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PCI,
-        .flags     = MACHINE_IDE | MACHINE_SCSI,
+        .flags     = MACHINE_IDE | MACHINE_SCSI | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 131072,
@@ -13775,7 +13926,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 131072,
@@ -13824,7 +13975,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE | MACHINE_SCSI | MACHINE_APM,
+        .flags     = MACHINE_IDE | MACHINE_SCSI | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 131072,
@@ -13874,7 +14025,7 @@ const machine_t machines[] = {
         },
         /* Has PCI but no user-facing slots. */
         .bus_flags = MACHINE_PCI,
-        .flags     = MACHINE_PS2_KBC | MACHINE_IDE | MACHINE_VIDEO | MACHINE_PCI_INTERNAL,
+        .flags     = MACHINE_PS2_KBC | MACHINE_IDE | MACHINE_VIDEO | MACHINE_PCI_INTERNAL | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 65536,
@@ -13973,7 +14124,7 @@ const machine_t machines[] = {
         .bus_flags = MACHINE_PS2_PCI,
         /* Machine has custom (currently unemulated) power management harware
            needed for the APM interface to function */
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -14073,7 +14224,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048, /* Becomes unstable with less than this amount */
             .max  = 262144,
@@ -14122,7 +14273,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCIV,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 131072,
@@ -14170,7 +14321,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PCI,
-        .flags     = MACHINE_PS2_KBC | MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_PS2_KBC | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048, /* Gets stuck at POST code D3 with less than this amount */
             .max  = 229376, /* Gets stuck at the same code with 256 MB */
@@ -14218,7 +14369,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 262144,
@@ -14315,7 +14466,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PCI,
-        .flags     = MACHINE_PS2_KBC | MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_PS2_KBC | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 262144,
@@ -14364,7 +14515,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCIV,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048, /* Freezes during POST with less than this amount */
             .max  = 262144,
@@ -14413,7 +14564,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_GAMEPORT,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 131072,
@@ -14510,7 +14661,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 131072,
@@ -14559,7 +14710,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 65536,
@@ -14607,7 +14758,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 131072,
@@ -14656,7 +14807,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 262144,
@@ -14755,7 +14906,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PCIV,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 131072,
@@ -14805,7 +14956,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PCIV,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 131072,
@@ -14853,7 +15004,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 131072,
@@ -14901,7 +15052,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 262144,
@@ -14950,7 +15101,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCIV,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 131072,
@@ -14998,7 +15149,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCIV,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_GAMEPORT,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 1024,
             .max  = 131072,
@@ -15050,7 +15201,7 @@ const machine_t machines[] = {
             .max_multi   = 1.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM, /* Machine has internal video: either ST STPC Atlas (not yet implemented) or C&T B69000 */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL, /* Machine has internal video: either ST STPC Atlas (not yet implemented) or C&T B69000 */
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -15099,7 +15250,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_PCI_INTERNAL, /* Machine has internal video: ST STPC Atlas (not yet implemented) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_PCI_INTERNAL | MACHINE_UART_DUAL, /* Machine has internal video: ST STPC Atlas (not yet implemented) */
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -15148,7 +15299,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_PCI_INTERNAL, /* Machine has internal video: ST STPC Atlas and NIC: Realtek RTL8100B (both not yet implemented) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_PCI_INTERNAL | MACHINE_UART_DUAL, /* Machine has internal video: ST STPC Atlas and NIC: Realtek RTL8100B (both not yet implemented) */
         .ram       = {
             /* 32 MB soldered SDRAM, neither upgradable nor other known configurations exist. */
             .min  = 32768,
@@ -15198,7 +15349,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2,
-        .flags     = MACHINE_IDE | MACHINE_APM | MACHINE_PCI_INTERNAL, /* Machine has internal video: ST STPC Atlas (not yet implemented) and NIC: Realtek RTL8139C+ */
+        .flags     = MACHINE_IDE | MACHINE_APM | MACHINE_PCI_INTERNAL | MACHINE_UART_DUAL, /* Machine has internal video: ST STPC Atlas (not yet implemented) and NIC: Realtek RTL8139C+ */
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -15247,7 +15398,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_PCI_INTERNAL, /* Machine has internal video: SMI LynxEM+ 712 (not yet implemented) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_PCI_INTERNAL | MACHINE_UART, /* Machine has internal video: SMI LynxEM+ 712 (not yet implemented) */
         .ram       = {
             .min  = 32768,
             .max  = 98304,
@@ -15296,7 +15447,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_PCI_INTERNAL | MACHINE_USB, /* Machine has internal video: ST STPC Atlas (not yet implemented) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_PCI_INTERNAL | MACHINE_USB | MACHINE_UART, /* Machine has internal video: ST STPC Atlas (not yet implemented) */
         .ram       = {
             .min  = 32768,
             .max  = 131072,
@@ -15399,7 +15550,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 196608,
@@ -15451,7 +15602,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE, /* Machine has unknown internal SCSI */
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL, /* Machine has unknown internal SCSI */
         .ram       = {
             .min  = 2048,
             .max  = 131072,
@@ -15548,7 +15699,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE | MACHINE_APM | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_APM | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 131072,
@@ -15644,7 +15795,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 131072,
@@ -15692,7 +15843,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 131072,
@@ -15740,7 +15891,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 131072,
@@ -15789,7 +15940,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PCIE | MACHINE_BUS_PS2, /* PS/2 only supported by the IBM OEM BIOS */
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 196608,
@@ -15838,7 +15989,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PCI,
-        .flags     = MACHINE_IDE_DUAL,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 131072,
@@ -15887,7 +16038,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 139264,
@@ -15991,7 +16142,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PS2_VLB,
-        .flags     = MACHINE_IDE,
+        .flags     = MACHINE_IDE | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 65536, /* neither DOS nor Windows recognizes more than this amount */
@@ -16186,7 +16337,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 131072,
@@ -16235,7 +16386,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 131072,
@@ -16284,7 +16435,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 131072,
@@ -16385,7 +16536,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM, /* Machine has internal video: S3 Vision864 PCI (onboard variant not yet emulated) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL, /* Machine has internal video: S3 Vision864 PCI (onboard variant not yet emulated) */
         .ram       = {
             .min  = 4096,
             .max  = 262144,
@@ -16415,6 +16566,57 @@ const machine_t machines[] = {
     },
 
     /* Socket 5 machines */
+    /* NEC PC-9821An: the Ap2's board with a Pentium 90 (60 MHz x 1.5) in a
+       296-pin socket, C-BUS with two A-Mate local-bus slots, no PCI.  The
+       CPU choices (P90, WinChip 2 240) are listed in cpu_is_eligible(). */
+    {
+        .name              = "[C-BUS] NEC PC-9821An",
+        .internal_name     = "pc9821an",
+        .type              = MACHINE_TYPE_SOCKET5,
+        .chipset           = MACHINE_CHIPSET_PROPRIETARY,
+        .init              = machine_pc9821an_init,
+        .p1_handler        = NULL,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package = CPU_PKG_SOCKET5_7,
+            .block = CPU_BLOCK_NONE,
+            .min_bus = 60000000,
+            .max_bus = 60000000,
+            .min_voltage = 3520,
+            .max_voltage = 3520,
+            .min_multi = 1.5,
+            .max_multi = 4.0
+        },
+        .bus_flags = MACHINE_PC98,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_UART_PRI,
+        .ram       = {
+            .min  = 4096,
+            .max  = 131072,
+            .step = 4096
+        },
+        .nvrmask                  = 0,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0xff,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &pc9821an_device,
+        .kbd_device               = &keyboard_pc98_device,
+        .fdc_device               = &fdc_pc98_device,
+        .vid_device               = &pc9821an_video_device,
+        .snd_device               = &pc98_86_internal_device,
+        .net_device               = NULL,
+        .ide_device               = &ide_pc9821an_device,
+        .aliases                  = { "PC-9821AN", "PC98AN", "" }
+    },
     /* 430NX */
     /* Has AMI 'H' KBC firmware. */
     {
@@ -16438,7 +16640,7 @@ const machine_t machines[] = {
             .max_multi   = 1.5
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE | MACHINE_APM,
+        .flags     = MACHINE_IDE | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 524288,
@@ -16487,7 +16689,7 @@ const machine_t machines[] = {
             .max_multi   = 1.5
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE | MACHINE_APM,
+        .flags     = MACHINE_IDE | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 524288,
@@ -16587,7 +16789,7 @@ const machine_t machines[] = {
             .max_multi   = 1.5
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
         /* BIOS setup cannot detect more than 128 MB and displays any higher amount as such.
            Although, this is just a visual quirk, as the POST memory counter and MS-DOS can
@@ -16639,7 +16841,7 @@ const machine_t machines[] = {
             .max_multi   = 1.5
         },
         .bus_flags = MACHINE_PCIE | MACHINE_BUS_PS2,
-        .flags     = MACHINE_SCSI | MACHINE_NIC | MACHINE_APM,
+        .flags     = MACHINE_SCSI | MACHINE_NIC | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 524288,
@@ -16688,7 +16890,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PCIE | MACHINE_BUS_PS2,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -16737,7 +16939,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM, /* Machine has internal video: Tseng Labs ET4000/w32p (onboard variant not yet emulated) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL, /* Machine has internal video: Tseng Labs ET4000/w32p (onboard variant not yet emulated) */
         .ram       = {
             .min  = 2048,
             .max  = 524288,
@@ -16785,7 +16987,7 @@ const machine_t machines[] = {
             .max_multi   = 1.5
         },
         .bus_flags = MACHINE_PCI,
-        .flags     = MACHINE_PS2_KBC | MACHINE_IDE | MACHINE_APM,
+        .flags     = MACHINE_PS2_KBC | MACHINE_IDE | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 524288,
@@ -16835,7 +17037,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -16883,7 +17085,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -16931,7 +17133,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_NIC | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_NIC | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -16979,7 +17181,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -17029,7 +17231,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -17077,7 +17279,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -17128,7 +17330,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -17180,7 +17382,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_SOUND | MACHINE_GAMEPORT,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -17230,7 +17432,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -17279,7 +17481,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -17327,7 +17529,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -17728,7 +17930,7 @@ const machine_t machines[] = {
             .max_multi   = 1.5
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 131072,
@@ -17777,7 +17979,7 @@ const machine_t machines[] = {
             .max_multi   = 1.5
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 131072,
@@ -17826,7 +18028,7 @@ const machine_t machines[] = {
             .max_multi   = 1.5
         },
         .bus_flags = MACHINE_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 131072,
@@ -17874,7 +18076,7 @@ const machine_t machines[] = {
             .max_multi   = 1.5
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 131072,
@@ -17923,7 +18125,7 @@ const machine_t machines[] = {
             .max_multi   = 1.5
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -17975,7 +18177,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 131072,
@@ -18023,7 +18225,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 262144,
@@ -18074,7 +18276,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 262144,
@@ -18125,7 +18327,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 262144,
@@ -18175,7 +18377,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 270336,
@@ -18227,7 +18429,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 393216,
@@ -18277,7 +18479,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
         /* The user manual says up to 512 MB of RAM can be installed. However; in practice,
            this machine suffers from the same problem as the Gigabyte GA-586IP, where no
@@ -18334,7 +18536,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -18382,7 +18584,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -18432,7 +18634,7 @@ const machine_t machines[] = {
             .max_multi   = 2.5
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -18480,7 +18682,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -18528,7 +18730,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -18578,7 +18780,7 @@ const machine_t machines[] = {
             .max_multi   = 2.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -18627,7 +18829,7 @@ const machine_t machines[] = {
             .max_multi   = 2.5
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 16384,
             .max  = 131072,
@@ -18677,7 +18879,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -18728,7 +18930,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_SOUND | MACHINE_GAMEPORT, /* Machine has optional onboard sound: Crystal CS4232-KQ */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_UART_DUAL, /* Machine has optional onboard sound: Crystal CS4232-KQ */
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -18779,7 +18981,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -18830,7 +19032,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -18879,7 +19081,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -18928,7 +19130,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -18977,7 +19179,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -19025,7 +19227,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_GAMEPORT,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -19073,7 +19275,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -19124,7 +19326,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 524288,
@@ -19143,7 +19345,7 @@ const machine_t machines[] = {
         .kbc_p1                   = 0x00000cf0,
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
-        .device                   = NULL,
+        .device                   = &acerv35n_device,
         .kbd_device               = NULL,
         .fdc_device               = NULL,
         .vid_device               = NULL,
@@ -19173,7 +19375,7 @@ const machine_t machines[] = {
             .max_multi   = 2.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 524288,
@@ -19221,7 +19423,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 524288,
@@ -19269,7 +19471,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_AV | MACHINE_GAMEPORT | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_AV | MACHINE_GAMEPORT | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -19316,8 +19518,8 @@ const machine_t machines[] = {
             .min_multi   = 1.5,
             .max_multi   = 3.0
         },
-        .bus_flags = MACHINE_PS2_PCI, /* No USB: the panel has no USB connector and the BIOS no USB option, although the PIIX3 has the controller. */
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM, /* Machine has internal video: C&T F65548 (not yet implemented) */
+        .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_PCMCIA, /* No USB: the panel has no USB connector and the BIOS no USB option, although the PIIX3 has the controller. */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART, /* Machine has internal video: C&T F65548 (not yet implemented) */
         .ram       = {
             .min  = 8192,
             .max  = 65536,
@@ -19341,6 +19543,7 @@ const machine_t machines[] = {
         .vid_device               = NULL,
         .snd_device               = NULL,
         .net_device               = NULL,
+        .pcmcia_device            = &pcic_vg469_onboard_device,
         .aliases                  = { "" }
     },
 
@@ -19368,7 +19571,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_USB, /* Machine has internal video: ATI 3D Rage II (Mach64GT-B) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has internal video: ATI 3D Rage II (Mach64GT-B) */
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -19469,7 +19672,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 131072,
@@ -19520,7 +19723,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 524288,
@@ -19569,7 +19772,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 524288,
@@ -19618,7 +19821,7 @@ const machine_t machines[] = {
             .max_multi   = 2.5
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_APM, /* Machine has internal video: SiS 6205 (not yet implemented) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_APM | MACHINE_UART_DUAL, /* Machine has internal video: SiS 6205 (not yet implemented) */
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -19667,7 +19870,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -19687,6 +19890,55 @@ const machine_t machines[] = {
         .gpio                     = 0xffffffff,
         .gpio_acpi                = 0xffffffff,
         .device                   = NULL,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = &gd5436_onboard_pci_device,
+        .snd_device               = NULL,
+        .net_device               = NULL,
+        .aliases                  = { "" }
+    },
+    /* Has an SMC FDC37C669 Super I/O at 370h. */
+    {
+        .name              = "[SiS 5511] IBM PC 340 (type 6560)",
+        .internal_name     = "pc340_6560",
+        .type              = MACHINE_TYPE_SOCKET7_3V,
+        .chipset           = MACHINE_CHIPSET_SIS_5511,
+        .init              = machine_at_pc340_6560_init,
+        .p1_handler        = machine_generic_p1_handler,
+        .gpio_handler      = machine_at_pc340_6560_gpio_handler,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_SOCKET5_7,
+            .block       = CPU_BLOCK(CPU_Cx6x86, CPU_Cx6x86L, CPU_Cx6x86MX),
+            .min_bus     = 50000000,
+            .max_bus     = 66666667,
+            .min_voltage = 3380,
+            .max_voltage = 3520,
+            .min_multi   = 1.5,
+            .max_multi   = 3.0
+        },
+        .bus_flags = MACHINE_PS2_PCI,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
+        .ram       = {
+            .min  = 4096,
+            .max  = 131072,
+            .step = 4096
+        },
+        .nvrmask                  = 255,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = &kbc_at_device,
+        .kbc_params               = 0x00000000, /* Assumed IBM, like the PC 330. */
+        /* NVR is on the chipset. */
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0x00000cf0,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &pc340_6560_device,
         .kbd_device               = NULL,
         .fdc_device               = NULL,
         .vid_device               = &gd5436_onboard_pci_device,
@@ -19716,7 +19968,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 524288,
@@ -19768,7 +20020,7 @@ const machine_t machines[] = {
             .max_multi   = 2.5
         },
         .bus_flags = MACHINE_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 393216,
@@ -19821,7 +20073,7 @@ const machine_t machines[] = {
             .max_multi   = 4.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -19869,7 +20121,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -19917,7 +20169,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -19968,7 +20220,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_NIC,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_NIC | MACHINE_UART,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -20017,7 +20269,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_VIDEO | MACHINE_SOUND,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -20068,7 +20320,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_NIC,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_NIC | MACHINE_UART,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -20117,7 +20369,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_VIDEO | MACHINE_SOUND,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 16384,
             .max  = 262144,
@@ -20167,7 +20419,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_USB, /* Machine has optional SCSI/ASM */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has optional SCSI/ASM */
         .ram       = {
             .min  = 4096,
             .max  = 524288,
@@ -20230,7 +20482,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PCIE | MACHINE_BUS_PS2,
-        .flags     = MACHINE_SCSI | MACHINE_APM,
+        .flags     = MACHINE_SCSI | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 786432,
@@ -20279,7 +20531,7 @@ const machine_t machines[] = {
             .max_multi   = 4.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 524288,
@@ -20327,7 +20579,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB, /* Machine has AMB */
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 524288,
@@ -20379,7 +20631,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -20428,7 +20680,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_USB | MACHINE_NIC, /* Machine has internal video: either ATI 3D Rage (Mach64GT) or 3D Rage II+ DVD (Mach64GT-B) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_USB | MACHINE_NIC | MACHINE_UART_DUAL, /* Machine has internal video: either ATI 3D Rage (Mach64GT) or 3D Rage II+ DVD (Mach64GT-B) */
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -20479,7 +20731,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_VIDEO | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_USB,
+        .flags     = MACHINE_VIDEO | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -20528,7 +20780,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 524288,
@@ -20576,7 +20828,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 524288,
@@ -20607,7 +20859,7 @@ const machine_t machines[] = {
        Command 0xA0 copyright string: (C)1994 AMI .
        Yes, this is an Intel AMI BIOS with a fancy splash screen. */
     {
-        .name              = "[i430HX] Sony Vaio PCV-90",
+        .name              = "[i430HX] Sony VAIO PCV-90",
         .internal_name     = "pcv90",
         .type              = MACHINE_TYPE_SOCKET7,
         .chipset           = MACHINE_CHIPSET_INTEL_430HX,
@@ -20628,7 +20880,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_VIDEO | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_USB,
+        .flags     = MACHINE_VIDEO | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -20652,7 +20904,7 @@ const machine_t machines[] = {
         .vid_device               = &mach64gt_onboard_device,
         .snd_device               = &ymf701_device,
         .net_device               = NULL,
-        .aliases                  = { "Sony Vaio PCV-70", "Sony Vaio PCV-100", "Sony Vaio PCV-120", "Intel Agate", "Intel AG430HX", "" }
+        .aliases                  = { "Sony VAIO PCV-70", "Sony VAIO PCV-100", "Sony VAIO PCV-120", "Intel Agate", "Intel AG430HX", "" }
     },
     /* [TEST] The board doesn't seem to have a KBC at all, which probably means it's an on-chip one on the PC87306 SIO.
        A list on a Danish site shows the BIOS as having a -0 string, indicating non-AMI KBC firmware. */
@@ -20677,7 +20929,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 524288,
@@ -20727,7 +20979,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 131072,
@@ -20776,7 +21028,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB, /* Machine has AMB */
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 131072,
@@ -20825,7 +21077,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 131072,
@@ -20874,7 +21126,7 @@ const machine_t machines[] = {
             .max_multi   = 4.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_VIDEO | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_VIDEO | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 131072,
@@ -20922,7 +21174,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 131072,
@@ -20971,7 +21223,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 16384,
             .max  = 65536,
@@ -21020,7 +21272,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 16384,
             .max  = 65536,
@@ -21070,7 +21322,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB, /* Machine has internal video: S3 Trio64V+ */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has internal video: S3 Trio64V+ */
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -21118,7 +21370,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 131072,
@@ -21167,7 +21419,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 131072,
@@ -21217,7 +21469,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_USB, /* Machine has internal video: S3 Trio64V+ */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has internal video: S3 Trio64V+ */
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -21266,7 +21518,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_VIDEO | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_VIDEO | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -21315,7 +21567,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB, /* Machine has internal video: ATI Mach64VT2 (onboard variant not yet emulated) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has internal video: ATI Mach64VT2 (onboard variant not yet emulated) */
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -21363,7 +21615,7 @@ const machine_t machines[] = {
             .max_multi   = 4.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -21414,7 +21666,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_VIDEO | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_VIDEO | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 131072,
@@ -21463,7 +21715,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 131072,
@@ -21512,7 +21764,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_GAMEPORT | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_GAMEPORT | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 131072,
@@ -21562,7 +21814,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_VIDEO | MACHINE_NIC | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_VIDEO | MACHINE_NIC | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -21610,7 +21862,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -21658,7 +21910,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_SOUND | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_SOUND | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 262144,
@@ -21707,7 +21959,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 262144,
@@ -21763,7 +22015,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_USB | MACHINE_NIC,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_USB | MACHINE_NIC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -21812,7 +22064,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_NIC | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_NIC | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -21861,7 +22113,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_VIDEO,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -21910,7 +22162,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -21959,7 +22211,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 262144,
@@ -22012,7 +22264,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -22061,7 +22313,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 262144,
@@ -22111,7 +22363,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCIONLY | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_SOUND | MACHINE_USB, /* Machine has internal video: Cirrus Logic CL-GD5465 (not yet implemented) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_SOUND | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has internal video: Cirrus Logic CL-GD5465 (not yet implemented) */
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -22160,7 +22412,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 262144,
@@ -22208,7 +22460,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 262144,
@@ -22256,7 +22508,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 262144,
@@ -22304,7 +22556,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -22354,7 +22606,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -22402,7 +22654,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -22450,7 +22702,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 393216,
@@ -22500,7 +22752,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -22548,7 +22800,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -22598,7 +22850,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -22648,7 +22900,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -22699,7 +22951,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -22750,7 +23002,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -22799,7 +23051,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -22848,7 +23100,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -22877,6 +23129,54 @@ const machine_t machines[] = {
 
     /* Super Socket 7 machines */
     /* ALi ALADDiN V */
+    /* Has the ALi M1543 southbridge with on-chip KBC and Super I/O. */
+    {
+        .name              = "[ALi ALADDiN V] Acer V70MA",
+        .internal_name     = "acerv70ma",
+        .type              = MACHINE_TYPE_SOCKETS7,
+        .chipset           = MACHINE_CHIPSET_ALI_ALADDIN_V,
+        .init              = machine_at_acerv70ma_init,
+        .p1_handler        = machine_generic_p1_handler,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_SOCKET5_7,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 66666667,
+            .max_bus     = 100000000,
+            .min_voltage = 2000,
+            .max_voltage = 3520,
+            .min_multi   = 1.5,
+            .max_multi   = 5.5
+        },
+        .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_USB | MACHINE_UART_DUAL,
+        .ram       = {
+            .min  = 8192,
+            .max  = 262144,
+            .step = 8192
+        },
+        .nvrmask                  = 255,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0x00000cf0,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &acerv70ma_device,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = &mach64ragepro_v70ma_device,
+        .snd_device               = &cs4235_onboard_device,
+        .net_device               = NULL,
+        .aliases                  = { "Acer Aspire 3000", "IBM Aptiva 2153", "" }
+    },
     /* Has the ALi M1543C southbridge with on-chip KBC. */
     {
         .name              = "[ALi ALADDiN V] ASUS P5A",
@@ -22899,7 +23199,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_SOUND,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_SOUND | MACHINE_UART_DUAL | MACHINE_UART_TER,
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -22947,7 +23247,7 @@ const machine_t machines[] = {
             .max_multi   = 4.5
         },
         .bus_flags = (MACHINE_PS2_NOISA & ~(MACHINE_BUS_XT_KBD | MACHINE_BUS_AT_KBD | MACHINE_BUS_PS2_PORTS)) | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_NIC_PRI | MACHINE_NIC_SEC | MACHINE_USB,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_NIC_PRI | MACHINE_NIC_SEC | MACHINE_USB | MACHINE_UART_DUAL | MACHINE_UART_TER,
         .ram       = {
             .min  = 32768,
             .max  = 524288,
@@ -22996,7 +23296,7 @@ const machine_t machines[] = {
             .max_multi   = 4.5
         },
         .bus_flags = (MACHINE_PS2_NOISA & ~(MACHINE_BUS_XT_KBD | MACHINE_BUS_AT_KBD | MACHINE_BUS_PS2_PORTS)) | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_NIC_PRI | MACHINE_NIC_SEC | MACHINE_USB,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_NIC_PRI | MACHINE_NIC_SEC | MACHINE_USB | MACHINE_UART_DUAL | MACHINE_UART_TER,
         .ram       = {
             .min  = 32768,
             .max  = 524288,
@@ -23045,7 +23345,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_VIDEO,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_VIDEO | MACHINE_UART_DUAL | MACHINE_UART_TER,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -23093,7 +23393,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL | MACHINE_UART_TER,
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -23141,7 +23441,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL | MACHINE_UART_TER,
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -23189,7 +23489,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL | MACHINE_UART_TER,
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -23238,7 +23538,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB, /* Machine has internal sound: C-Media CMI8330 (not yet implemented) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL | MACHINE_UART_TER, /* Machine has internal sound: C-Media CMI8330 (not yet implemented) */
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -23482,7 +23782,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -23533,7 +23833,7 @@ const machine_t machines[] = {
             .max_multi   = 6.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB, /* Machine has internal sound: Crystal CX4235 (CS4235 causes POST hang, perhaps caused by unknown codec?) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has internal sound: Crystal CX4235 (CS4235 causes POST hang, perhaps caused by unknown codec?) */
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -23584,7 +23884,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -23633,7 +23933,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 16384,
             .max  = 786432,
@@ -23682,7 +23982,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -23731,7 +24031,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_A97 | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -23780,7 +24080,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -23828,7 +24128,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_SOUND | MACHINE_USB | MACHINE_VIDEO | MACHINE_SBLINK,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_SOUND | MACHINE_USB | MACHINE_VIDEO | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -23879,7 +24179,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
         /* Like with the Gigabyte GA-586IP and DFI G586VPM, this machine also can't detect
            more than 256 MB RAM likely due to an early AwardBIOS v4.5x bug. */
@@ -23932,7 +24232,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -23982,7 +24282,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI, /* Machine has AMB */
-        .flags     = MACHINE_IDE_DUAL,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -24031,7 +24331,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI, /* Machine has AMB */
-        .flags     = MACHINE_IDE_DUAL,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -24083,7 +24383,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 393216,
@@ -24130,7 +24430,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PCIE | MACHINE_BUS_PS2,
-        .flags     = MACHINE_SCSI | MACHINE_APM,
+        .flags     = MACHINE_SCSI | MACHINE_APM | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 2048,
             .max  = 1048576,
@@ -24179,7 +24479,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB, /* Machine has AMB */
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -24228,7 +24528,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -24276,7 +24576,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -24326,7 +24626,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_SOUND | MACHINE_VIDEO | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_SOUND | MACHINE_VIDEO | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -24377,7 +24677,7 @@ const machine_t machines[] = {
             .max_multi   = 3.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -24426,7 +24726,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB, /* Machine has internal(?) SCSI: Adaptec AIC-7880U (onboard variant not yet emulated) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has internal(?) SCSI: Adaptec AIC-7880 */
         .ram       = {
             .min  = 40960,  /* temporary higher limit set due to a DRB(?) issue that prevents POST with less than this amount
                                on PhoenixBIOS */
@@ -24476,7 +24776,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_USB, /* Machine has internal sound: Sound Blaster ViBRA 16C */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has internal sound: Sound Blaster ViBRA 16C */
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -24524,7 +24824,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -24572,7 +24872,7 @@ const machine_t machines[] = {
             .max_multi   = 3.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576, /* Memory test counter glitches out with >999MB but otherwise
@@ -24624,7 +24924,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB, /* Machine has internal sound: C-Media CMI8330 (not yet implemented) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL | MACHINE_UART_TER, /* Machine has internal sound: C-Media CMI8330 (not yet implemented) */
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -24675,7 +24975,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -24724,7 +25024,7 @@ const machine_t machines[] = {
             .max_multi   = 4.5
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB, /* Machine has internal SCSI: unknown Adaptec chip (possibly AIC-7880?) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has internal SCSI: unknown Adaptec chip (possibly AIC-7880?) */
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -24772,7 +25072,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -24820,7 +25120,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -24869,7 +25169,7 @@ const machine_t machines[] = {
             .max_multi   = 5.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -24918,7 +25218,7 @@ const machine_t machines[] = {
             .max_multi   = 5.0
         },
         .bus_flags = MACHINE_PS2_PCI | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB, /* Machine has internal sound: Yamaha YMF711-S/YMF704C-S (not yet implemented) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has internal sound: Yamaha YMF711-S/YMF704C-S (not yet implemented) */
         .ram       = {
             .min  = 40960, /* temporary higher limit set due to a DRB(?) issue that prevents POST with less than this amount */
             .max  = 1048576,
@@ -24969,7 +25269,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -25018,7 +25318,7 @@ const machine_t machines[] = {
             .max_multi   = 5.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_APM | MACHINE_NIC | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_APM | MACHINE_NIC | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -25067,7 +25367,7 @@ const machine_t machines[] = {
             .max_multi   = 5.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_USB | MACHINE_VIDEO | MACHINE_NIC,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_USB | MACHINE_VIDEO | MACHINE_NIC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -25115,7 +25415,7 @@ const machine_t machines[] = {
             .max_multi   = 5.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -25164,7 +25464,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB, /* Machine has internal sound: Yamaha YMF701 */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has internal sound: Yamaha YMF701 */
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -25213,7 +25513,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432, /* Manual mistakenly says 1 GB with 256 MB in each slot, even though it only has three slots */
@@ -25262,7 +25562,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_NOISA | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB, /* Machine has internal video: nVidia RIVA 128 and sound: either YAMAHA YMF724 for MA30D or OAK Audia 3D (OTI-610) for some MA23D submodels (both not yet implemented) */
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has internal video: nVidia RIVA 128 (not yet implemented) and sound: either YAMAHA YMF724 for MA30D (onboard variant not yet emulated) or OAK Audia 3D (OTI-610) for some MA23D submodels (not yet implemented) */
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -25310,7 +25610,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -25338,6 +25638,55 @@ const machine_t machines[] = {
     },
 
     /* 440EX */
+    /* Has a SM(S)C FDC37C67x Super I/O chip with on-chip KBC with Phoenix or
+       AMIKey-2 KBC firmware. */
+    {
+        .name              = "[i440EX] Acer V65MA",
+        .internal_name     = "acerv65ma",
+        .type              = MACHINE_TYPE_SLOT1,
+        .chipset           = MACHINE_CHIPSET_INTEL_440EX,
+        .init              = machine_at_acerv65ma_init,
+        .p1_handler        = machine_generic_p1_handler,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_SLOT1,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 66666667,
+            .max_bus     = 66666667,
+            .min_voltage = 1800,
+            .max_voltage = 3500,
+            .min_multi   = 2.0,
+            .max_multi   = 5.5
+        },
+        .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SOUND | MACHINE_VIDEO | MACHINE_UART_DUAL,
+        .ram       = {
+            .min  = 8192,
+            .max  = 524288,
+            .step = 8192
+        },
+        .nvrmask                  = 255,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0x00000cf0,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &acerv65ma_device,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = &mach64ragepro_onboard_device,
+        .snd_device               = &cs4235_onboard_device,
+        .net_device               = NULL,
+        .aliases                  = { "Acer 97178-1", "AcerPower 6000", "Acer Aspire 6000", "Acer Aspire 6333MT", "" }
+    },
     /* Has a Winbond W83977TF Super I/O chip with on-chip KBC with AMIKey-2 KBC
        firmware. */
     {
@@ -25361,7 +25710,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SOUND | MACHINE_VIDEO,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SOUND | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -25410,7 +25759,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SOUND | MACHINE_VIDEO,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SOUND | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -25459,7 +25808,7 @@ const machine_t machines[] = {
             .max_multi   = 5.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_NIC | MACHINE_VIDEO,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_NIC | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -25509,7 +25858,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             /* PC manual says 128 MB max, but 256 MB confirmed working
                and 512 MB confirmed not working. */
@@ -25560,7 +25909,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -25609,7 +25958,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -25658,7 +26007,7 @@ const machine_t machines[] = {
             .max_multi   = 5.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_VIDEO | MACHINE_SBLINK,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_VIDEO | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 262144,
@@ -25709,7 +26058,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -25759,7 +26108,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -25809,7 +26158,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -25858,7 +26207,7 @@ const machine_t machines[] = {
             .max_multi   = 5.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -25907,7 +26256,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -25956,7 +26305,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_NIC | MACHINE_USB | MACHINE_SCSI | MACHINE_ECC | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_NIC | MACHINE_USB | MACHINE_SCSI | MACHINE_ECC | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -25986,6 +26335,55 @@ const machine_t machines[] = {
     /* Has a Winbond W83977EF Super I/O chip with on-chip KBC with AMIKey-2 KBC
        firmware. */
     {
+        .name              = "[i440BX] Sony VAIO PCV-R6x",
+        .internal_name     = "p2bae",
+        .type              = MACHINE_TYPE_SLOT1,
+        .chipset           = MACHINE_CHIPSET_INTEL_440BX,
+        .init              = machine_at_p2bae_init,
+        .p1_handler        = machine_generic_p1_handler,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_SLOT1,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 66666667,
+            .max_bus     = 100000000,
+            .min_voltage = 1300,
+            .max_voltage = 3500,
+            .min_multi   = 1.5,
+            .max_multi   = 8.0
+        },
+        .bus_flags = MACHINE_PS2_NOISA | MACHINE_BUS_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SOUND | MACHINE_GAMEPORT | MACHINE_UART_DUAL,
+        .ram       = {
+            .min  = 8192,
+            .max  = 524288,
+            .step = 8192
+        },
+        .nvrmask                  = 255,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0x00000cf0,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &p2bae_device,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = NULL,
+        .snd_device               = &vortex2_device, /* Onboard variant not yet emulated */
+        .net_device               = NULL,
+        .aliases                  = { "Sony VAIO PCV-R7x", "ASUS P2B-AE", "" }
+    },
+    /* Has a Winbond W83977EF Super I/O chip with on-chip KBC with AMIKey-2 KBC
+       firmware. */
+    {
         .name              = "[i440BX] ASUS P3B-F",
         .internal_name     = "p3bf",
         .type              = MACHINE_TYPE_SLOT1,
@@ -26006,7 +26404,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -26055,7 +26453,7 @@ const machine_t machines[] = {
             .max_multi   = 5.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_VIDEO | MACHINE_NIC | MACHINE_ECC,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_VIDEO | MACHINE_NIC | MACHINE_ECC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -26104,7 +26502,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_NIC | MACHINE_USB, /* Machine has (optional) internal video: ATI 3D Rage Pro PCI */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_NIC | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has (optional) internal video: ATI 3D Rage Pro PCI */
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -26153,7 +26551,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -26202,7 +26600,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC, /* Machine has internal video: nVidia RIVA TNT PCI (not yet implemented) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_UART_DUAL, /* Machine has internal video: nVidia RIVA TNT PCI (not yet implemented) */
         .ram       = {
             .min  = 49152, /* Temporary higher limit set due to the PhoenixBIOS DRB bug, which prevents POST with less than this amount. */
             .max  = 786432,
@@ -26251,7 +26649,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -26300,7 +26698,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK, /* Machine has internal video: nVidia RIVA 128ZX (not yet implemented) */
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK | MACHINE_UART_DUAL, /* Machine has internal video: nVidia RIVA 128ZX (not yet implemented) */
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -26349,7 +26747,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK, /* Machine has internal sound: Analog Devices AD1819A standard, Yamaha DS-1L optional (both not yet implemented) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -26371,7 +26769,7 @@ const machine_t machines[] = {
         .kbd_device               = NULL,
         .fdc_device               = NULL,
         .vid_device               = NULL,
-        .snd_device               = NULL,
+        .snd_device               = &ymf_se440bx2_device,
         .net_device               = NULL,
         .aliases                  = { "Intel Seattle 2", "Micron MBD001109-xx", "Packard Bell PB872", "Packard Bell Seattle", "NEC Direction SPB (late)", "NEC Washington", "Quantum3D Quicksilver II", "" }
     },
@@ -26397,7 +26795,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -26445,7 +26843,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_VIDEO | MACHINE_ECC,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_VIDEO | MACHINE_ECC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -26494,7 +26892,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_ECC,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_USB | MACHINE_ECC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -26543,7 +26941,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -26594,7 +26992,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB, /* Machine has internal video: Matrox MGA-G200 and sound: Crystal CS4820 (both not yet implemented) */
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has internal video: Matrox MGA-G200 and sound: Crystal CS4820 (both not yet implemented) */
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -26643,7 +27041,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB, /* AGP is reserved for the internal video */
-        .flags     = MACHINE_IDE_DUAL | MACHINE_AV | MACHINE_AGP_INTERNAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_AV | MACHINE_AGP_INTERNAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -26692,7 +27090,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB, /* AGP is reserved for the internal video */
-        .flags     = MACHINE_IDE_DUAL | MACHINE_AV | MACHINE_AGP_INTERNAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_AV | MACHINE_AGP_INTERNAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -26742,7 +27140,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -26790,7 +27188,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB, /* Machine has internal video: SiS 6326 and internal sound: C-Media CMI8330 (both not yet implemented) */
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has internal video: SiS 6326 and internal sound: C-Media CMI8330 (both not yet implemented) */
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -26840,7 +27238,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_SOUND | MACHINE_USB | MACHINE_VIDEO, /* Machine has internal modem: PCTel PCT789T (not yet emulated) */
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_SOUND | MACHINE_USB | MACHINE_VIDEO | MACHINE_UART_DUAL, /* Machine has internal modem: PCTel PCT789T (not yet emulated) */
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -26891,7 +27289,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -26942,7 +27340,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_SOUND,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_SOUND | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -26993,7 +27391,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -27042,7 +27440,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -27093,7 +27491,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 3145728,
@@ -27142,7 +27540,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 3145728,
@@ -27194,7 +27592,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_NOISA | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_UART_DUAL,
         .ram       = {
         /* In theory, this machine should support up to 2 GB RAM. However, due to a BIOS bug,
            the machine counts exactly 2048 MB RAM as 0 MB in the POST screen, while MS-DOS
@@ -27249,7 +27647,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL | MACHINE_UART_TER,
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -27299,7 +27697,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -27348,7 +27746,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -27399,7 +27797,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -27450,7 +27848,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_NIC | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_NIC | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,
@@ -27500,7 +27898,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,
@@ -27550,7 +27948,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,
@@ -27600,7 +27998,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,
@@ -27651,7 +28049,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SCSI | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,
@@ -27704,7 +28102,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED,
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -27755,7 +28153,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -27806,7 +28204,7 @@ const machine_t machines[] = {
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB, /* Machine has EISA, possibly for a riser? */
                                                         /* Yes, that's a riser slot, not EISA. */
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_AGP_INTERNAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_ECC, /* Machine has internal NIC: either Intel 82559ER or Realtek RTL8139C+ */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_AGP_INTERNAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_ECC | MACHINE_UART, /* Machine has internal NIC: either Intel 82559ER or Realtek RTL8139C+ */
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -27855,7 +28253,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0 /* limits assumed */
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -27904,7 +28302,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
+        .flags     = MACHINE_IDE_QUAD | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -27954,7 +28352,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,  /* Machine has internal video: C&T B69030 (not yet emulated) */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_UART_DUAL,  /* Machine has internal video: C&T B69030 (not yet emulated) */
         .ram       = {
             .min  = 32768, /* temporary higher limit set due to a DRB(?) issue that prevents POST with less than this amount */
             .max  = 524288,
@@ -28005,7 +28403,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SOUND | MACHINE_VIDEO,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SOUND | MACHINE_VIDEO | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -28054,7 +28452,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_NOISA | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_NIC | MACHINE_SOUND,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_NIC | MACHINE_SOUND | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 16384, /* 8 MB RAM is detected as 16 MB by DOS. 16 MB is detected incorrectly by BIOS Setup but is otherwise fully functional */
             .max  = 524288,
@@ -28103,7 +28501,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -28154,7 +28552,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SBLINK | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -28204,7 +28602,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_SOUND | MACHINE_VIDEO | MACHINE_USB,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_SOUND | MACHINE_VIDEO | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576, /* BIOS does not recognize more than this amount */
@@ -28253,7 +28651,7 @@ const machine_t machines[] = {
             .max_multi   = 6.5
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_SOUND | MACHINE_VIDEO | MACHINE_USB,
+        .flags     = MACHINE_AGP_INTERNAL | MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_SOUND | MACHINE_VIDEO | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -28304,7 +28702,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_ECC | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -28353,7 +28751,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 524288,
@@ -28404,7 +28802,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SOUND,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_SOUND | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -28453,7 +28851,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_SOUND,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_SOUND | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1572864,
@@ -28502,7 +28900,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PS2_A97 | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_AG | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_AG | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 16384,
             .max  = 3145728,
@@ -28551,7 +28949,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_NOI97 | MACHINE_BUS_USB, /* Machine has proprietary ASUS LAN/SCSI slot */
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 16384,
             .max  = 3145728,
@@ -28600,7 +28998,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PS2_A97 | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB, /* Machine has internal sound (depends on their revisions): either Creative ES1373, Creative CT5880, or VIA VT1611A */
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has internal sound (depends on their revisions): either Creative ES1373, Creative CT5880, or VIA VT1611A */
         .ram       = {
             .min  = 16384,
             .max  = 3145728,
@@ -28649,7 +29047,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PS2_A97 | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_AG | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_AG | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 16384,
             .max  = 2097152,
@@ -28698,7 +29096,7 @@ const machine_t machines[] = {
             .max_multi   = MACHINE_MULTIPLIER_FIXED
         },
         .bus_flags = MACHINE_PS2_NOI97 | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_AG | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_AG | MACHINE_APM | MACHINE_ACPI | MACHINE_GAMEPORT | MACHINE_USB | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 16384,
             .max  = 1572864,
@@ -28750,7 +29148,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PS2_PCI,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_APM | MACHINE_ACPI | MACHINE_UART_DUAL,
         .ram       = {
             .min  = 8192,
             .max  = 1048576,
@@ -29099,6 +29497,15 @@ machine_get_vid_device(int m)
 }
 
 const device_t *
+machine_get_mouse_device(int m)
+{
+    if (machines[m].mouse_device)
+        return (machines[m].mouse_device);
+
+    return (NULL);
+}
+
+const device_t *
 machine_get_tablet_device(int m)
 {
     if (machines[m].tablet_device)
@@ -29266,6 +29673,8 @@ machine_has_jumpered_ecp_dma(int m, int dma)
 {
     if (dma == DMA_ANY)
         return !!(machines[m].jumpered_ecp_dma & MACHINE_DMA_JUMPERS_MASK);
+    else if (dma & MACHINE_DMA_EXT_CONFIG) /* flag rather than a channel number */
+        return !!(machines[m].jumpered_ecp_dma & dma);
     else
         return !!(machines[m].jumpered_ecp_dma & (1 << dma));
 }

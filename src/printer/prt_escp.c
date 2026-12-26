@@ -97,6 +97,7 @@ enum {
 #define COLOR_BLACK  7 << 5
 #define PAGE_CPI     10.0 /* standard 10 cpi */
 #define PAGE_LPI     6.0  /* standard 6 lpi */
+#define LEFT_EDGE    (1.0 / 36.0) /* first printable column (inch) */
 
 /* FreeType library handles - global so they can be shared. */
 FT_Library ft_lib = NULL;
@@ -249,7 +250,7 @@ typedef struct escp_t {
 
     /* internal page data */
     char        fontpath[1024];
-    char        pagepath[1024];
+    char        pagepath[sizeof(usr_path) + sizeof("printer/")];
     psurface_t *page;
     double      curr_x; /* print head position (x, inch) */
     double      curr_y; /* print head position (y, inch) */
@@ -303,10 +304,32 @@ typedef struct escp_t {
     double      baseline;       /* how far tall characters move this line's */
 } escp_t;
 
-/* Codepage table, needed for ESC t ( */
-static const uint16_t codepages[15] = {
-    0, 437, 932, 850, 851, 853, 855, 860,
-    863, 865, 852, 857, 862, 864, 866
+/* The registered character tables of ESC ( t. The first match is used, and an
+   entry with d3 = 0 also stands for the variants that are not listed. */
+static const struct {
+    uint8_t  d2;
+    uint8_t  d3;
+    uint16_t codepage;
+} char_table_ids[] = {
+  // clang-format off
+    { 0,  0,  0   }, /* italics */
+    { 1,  16, 737 }, /* PC437 Greek, four symbols differ */
+    { 1,  0,  437 },
+    { 2,  0,  932 },
+    { 3,  0,  850 },
+    { 4,  0,  851 },
+    { 5,  0,  853 },
+    { 6,  0,  855 },
+    { 7,  0,  860 },
+    { 8,  0,  863 },
+    { 9,  0,  865 },
+    { 10, 0,  852 },
+    { 11, 0,  857 },
+    { 12, 0,  862 },
+    { 13, 0,  864 },
+    { 14, 0,  866 },
+    { 24, 0,  861 }
+  // clang-format on
 };
 
 /* "patches" to the codepage for the international charsets
@@ -377,10 +400,10 @@ escp_log(const char *fmt, ...)
 static void
 dump_page(escp_t *dev)
 {
-    char path[1024];
+    char path[sizeof(dev->pagepath) + sizeof(dev->page_fn)];
 
-    strcpy(path, dev->pagepath);
-    strcat(path, dev->page_fn);
+    if (!path_join(path, sizeof(path), dev->pagepath, dev->page_fn))
+        return;
     png_write_rgb(path, dev->page->pixels, dev->page->w, dev->page->h, dev->page->pitch, dev->palcol);
 }
 
@@ -518,9 +541,10 @@ update_font(escp_t *dev)
         }
 
     /* Create a full pathname for the ROM file. */
-    strcpy(path, dev->fontpath);
-    path_slash(path);
-    strcat(path, fn);
+    if (!path_join(path, sizeof(path), dev->fontpath, fn)) {
+        dev->fontface = NULL;
+        return;
+    }
 
     escp_log("Temp file=%s\n", path);
 
@@ -590,6 +614,17 @@ update_font(escp_t *dev)
     }
 }
 
+/* The width of a column in the current pitch, for margins and tabs. In
+   proportional mode it is that of 10 cpi. */
+static double
+column_width(const escp_t *dev)
+{
+    if (dev->font_style & STYLE_PROP)
+        return 1.0 / PAGE_CPI;
+
+    return ((dev->hmi > 0.0) ? dev->hmi : (1.0 / dev->actual_cpi)) + dev->extra_intra_space;
+}
+
 /* Select a ASCII->Unicode mapping by CP number */
 static void
 init_codepage(escp_t *dev, uint16_t num)
@@ -598,11 +633,33 @@ init_codepage(escp_t *dev, uint16_t num)
     select_codepage(num, dev->curr_cpmap);
 }
 
+/* Assign a registered character table to one of the four for ESC t */
+static void
+assign_char_table(escp_t *dev, uint8_t d1, uint8_t d2, uint8_t d3)
+{
+    if ((d1 >= '0') && (d1 <= '3'))
+        d1 -= '0';
+    if (d1 >= 4)
+        return;
+
+    for (uint8_t i = 0; i < (sizeof(char_table_ids) / sizeof(char_table_ids[0])); i++) {
+        if ((char_table_ids[i].d2 == d2) && ((char_table_ids[i].d3 == d3) || (char_table_ids[i].d3 == 0))) {
+            dev->char_tables[d1] = char_table_ids[i].codepage;
+            if (d1 == dev->curr_char_table) {
+                init_codepage(dev, dev->char_tables[d1]);
+                update_font(dev);
+            }
+            return;
+        }
+    }
+}
+
 /* Everything but the paper. */
 static void
 reset_settings(escp_t *dev)
 {
-    dev->top_margin = dev->left_margin = 1.0 / 36.0;
+    dev->top_margin           = 1.0 / 36.0;
+    dev->left_margin          = LEFT_EDGE;
     dev->right_margin         = dev->page_width;
     switch (dev->paper_size) {
         case PAPER_A4:
@@ -1459,7 +1516,7 @@ process_char(escp_t *dev, uint8_t ch)
                     dev->esc_pending = 0x101;
                     break;
                 }
-            case 0x0228: // Assign character table (ESC (t)
+            case 0x0274: // Assign character table (ESC (t)
                 dev->esc_parms_req = 5;
                 break;
 
@@ -1498,11 +1555,11 @@ process_char(escp_t *dev, uint8_t ch)
     /* Collect horizontal tabs. */
     if (dev->esc_pending == 'D') {
         /* check if we're done... */
-        if ((ch == 0) || (dev->num_horizontal_tabs > 0 && dev->horizontal_tabs[dev->num_horizontal_tabs - 1] > (double) ch * (1.0 / dev->cpi))) {
+        if ((ch == 0) || (dev->num_horizontal_tabs > 0 && dev->horizontal_tabs[dev->num_horizontal_tabs - 1] > (double) ch * column_width(dev))) {
             dev->esc_pending = 0;
         } else {
             if (dev->num_horizontal_tabs < 32)
-                dev->horizontal_tabs[dev->num_horizontal_tabs++] = (double) ch * (1.0 / dev->cpi);
+                dev->horizontal_tabs[dev->num_horizontal_tabs++] = (double) ch * column_width(dev);
         }
         return 1;
     }
@@ -1774,7 +1831,7 @@ process_char(escp_t *dev, uint8_t ch)
                 break;
 
             case 'Q': /* set right margin */
-                dev->right_margin = ((double) dev->esc_parms[0] - 1.0) / dev->cpi;
+                dev->right_margin = LEFT_EDGE + (double) dev->esc_parms[0] * column_width(dev);
                 break;
 
             case 'R': /* select an intl character set */
@@ -1950,7 +2007,7 @@ process_char(escp_t *dev, uint8_t ch)
                 break;
 
             case 'l': /* set left margin */
-                dev->left_margin = ((double) dev->esc_parms[0] - 1.0) / dev->cpi;
+                dev->left_margin = LEFT_EDGE + (double) dev->esc_parms[0] * column_width(dev);
                 if (dev->curr_x < dev->left_margin)
                     dev->curr_x = dev->left_margin;
                 break;
@@ -2026,13 +2083,8 @@ process_char(escp_t *dev, uint8_t ch)
                 break;
 
             /* Extended ESC ( <x> commands */
-            case 0x0228: /* assign character table (ESC (t) */
-            case 0x0274:
-                if (dev->esc_parms[2] < 4 && dev->esc_parms[3] < 16) {
-                    dev->char_tables[dev->esc_parms[2]] = codepages[dev->esc_parms[3]];
-                    if (dev->esc_parms[2] == dev->curr_char_table)
-                        init_codepage(dev, dev->char_tables[dev->curr_char_table]);
-                }
+            case 0x0274: /* assign character table (ESC (t) */
+                assign_char_table(dev, dev->esc_parms[2], dev->esc_parms[3], dev->esc_parms[4]);
                 break;
 
             case 0x022d: /* select line/score (ESC (-)  */
@@ -2524,6 +2576,23 @@ handle_char(escp_t *dev, uint8_t ch)
         FT_Render_Glyph(dev->fontface->glyph, FT_RENDER_MODE_NORMAL);
     }
 
+    if (dev->font_style & STYLE_PROP)
+        x_advance = dev->fontface->glyph->advance.x / (dev->dpi * 64.0);
+    else {
+        if (dev->hmi < 0)
+            x_advance = 1.0 / dev->actual_cpi;
+        else
+            x_advance = dev->hmi;
+    }
+
+    x_advance += dev->extra_intra_space;
+
+    /* Only a character that does not fit starts a new line, as a full line may
+       be followed by its own line end. */
+    if ((dev->curr_x > (dev->left_margin + 0.0005)) &&
+        ((dev->curr_x + x_advance) > (dev->right_margin + 0.0005)))
+        line_feed(dev);
+
     pen_x = PIXX + fmax(0.0, dev->fontface->glyph->bitmap_left);
     pen_y = (uint16_t) (PIXY + fmax(0.0, -dev->fontface->glyph->bitmap_top + dev->fontface->size->metrics.ascender / 64));
 
@@ -2553,16 +2622,6 @@ handle_char(escp_t *dev, uint8_t ch)
 
     line_start = PIXX;
 
-    if (dev->font_style & STYLE_PROP)
-        x_advance = dev->fontface->glyph->advance.x / (dev->dpi * 64.0);
-    else {
-        if (dev->hmi < 0)
-            x_advance = 1.0 / dev->actual_cpi;
-        else
-            x_advance = dev->hmi;
-    }
-
-    x_advance += dev->extra_intra_space;
     dev->curr_x += x_advance;
 
     /* Line printing (underline etc.) */
@@ -2581,13 +2640,6 @@ handle_char(escp_t *dev, uint8_t ch)
 
         if (dev->font_score == SCORE_DOUBLE || dev->font_score == SCORE_DOUBLEBROKEN)
             draw_hline(dev, line_start, PIXX, line_y + 5, dev->font_score == SCORE_SINGLEBROKEN || dev->font_score == SCORE_DOUBLEBROKEN);
-    }
-
-    if ((dev->curr_x + x_advance) > dev->right_margin) {
-        dev->curr_x = dev->left_margin;
-        dev->curr_y += dev->linespacing;
-        if (dev->curr_y > dev->bottom_margin)
-            new_page(dev, 1, 0);
     }
 }
 
@@ -2720,7 +2772,7 @@ escp_init(const device_t *info)
 
     dev->lang = device_get_config_int("language");
 
-    rom_get_full_path(dev->fontpath, "roms/printer/fonts/");
+    rom_get_full_path(dev->fontpath, sizeof(dev->fontpath), "roms/printer/fonts/");
 
     /* Create a full pathname for the font files. */
     if (strlen(dev->fontpath) == 0) {
@@ -2730,10 +2782,9 @@ escp_init(const device_t *info)
     }
 
     /* Create the full path for the page images. */
-    path_append_filename(dev->pagepath, usr_path, "printer");
+    path_join(dev->pagepath, sizeof(dev->pagepath), usr_path, "printer");
     if (!plat_dir_check(dev->pagepath))
         plat_dir_create(dev->pagepath);
-    path_slash(dev->pagepath);
 
     dev->paper_size = device_get_config_int("paper_size");
 

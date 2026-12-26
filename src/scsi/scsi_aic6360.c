@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <86box/device.h>
+#include <86box/86box.h>
 #include <86box/dma.h>
 #include <86box/io.h>
 #include <86box/isapnp.h>
@@ -962,6 +963,40 @@ aic6360_close(void *priv)
     free(dev);
 }
 
+/* On-board SCSI half of the Sound Blaster 16 SCSI-2 (CT1770/CT1779).
+   The audio and SCSI sections have separate I/O and IRQ jumpers.
+   There is no boot BIOS; the host driver owns the AIC-6360. */
+void *
+aic6360_sb16_scsi_init(uint8_t bus, uint16_t base, uint8_t irq)
+{
+    /* This function has no boot ROM and its board jumpers offer only these
+       two addresses and IRQs 9-12.  A disabled or invalid selection must not
+       allocate a handler on port 0 or a spurious interrupt line. */
+    if ((bus == 0xff) || ((base != 0x140) && (base != 0x340)) || (irq < 9) || (irq > 12))
+        return NULL;
+    aic6360_t *dev = aic6360_chip_init(bus, 7 | ((irq - 9) << 3), 0x14, NULL, NULL);
+    dev->onboard   = 0; /* PORTA/PORTB are not general-purpose I/O here. */
+    dev->base      = base;
+    dev->dma       = 0;
+    dev->irq       = irq;
+    io_sethandler(dev->base, 0x20, aic6360_read, aic6360_readw, aic6360_readl,
+                  aic6360_write, aic6360_writew, aic6360_writel, dev);
+    /* The embedded SCSI function is not in the standalone SCSI-card table;
+       count it as a non-card SCSI controller for Media/OSD and status displays. */
+    other_scsi_present++;
+    return dev;
+}
+
+void
+aic6360_sb16_scsi_close(void *chip)
+{
+    if (chip != NULL) {
+        aic6360_close(chip);
+        if (other_scsi_present > 0)
+            other_scsi_present--;
+    }
+}
+
 static int
 aha1520a_available(void)
 {
@@ -1071,17 +1106,6 @@ const device_t aha1520a_device = {
     .available     = aha1520a_available,
     .config        = aha1520a_config,
     .short_name    = "AHA-1520A"
-};
-
-const device_t sb16_scsi_device = {
-    .name          = "Sound Blaster 16 SCSI-2 (AIC-6360)",
-    .internal_name = "sb16_scsi",
-    .flags         = DEVICE_ISA16,
-    .init          = aic6360_init,
-    .close         = aic6360_close,
-    .reset         = aic6360_reset,
-    .config        = &aha1520a_config[1],
-    .short_name    = "SB16 SCSI"
 };
 
 // clang-format off

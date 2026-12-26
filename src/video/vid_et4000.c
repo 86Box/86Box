@@ -687,6 +687,8 @@ et4000_recalctimings(svga_t *svga)
         svga->vsyncstart >>= shift;
         svga->vblankstart >>= shift;
         svga->dispend >>= shift;
+        /* svga->split already has the +1 of the line compare */
+        svga->split = ((svga->split - 1) >> shift) + 1;
     }
 
     if (svga->getclock == NULL) {

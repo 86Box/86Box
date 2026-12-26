@@ -532,7 +532,7 @@ pc98_55_close(void *priv)
 static const device_config_t pc98_55_config[] = {
     {
         .name           = "bios_ver",
-        .description    = "Board ROM (8 KiB, two chips required)",
+        .description    = "Variant",
         .type           = CONFIG_BIOS,
         .default_string = "pc9801_55l",
         .default_int    = 0,

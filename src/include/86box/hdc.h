@@ -116,9 +116,10 @@ extern const device_t ide_qua_pnp_device;
 
 extern const device_t mcide_device;
 
-extern const device_t ide_pc9821ap_device; /* NEC PC-9821Ap/Ap2 onboard IDE */
-extern const device_t ide_pc9801bx4_device; /* NEC PC-9801BX4/PC-9821Xe10 onboard IDE */
-extern void           pc9821ap_ide_restart(void); /* F0h restart: reset the drives */
+extern const device_t ide_pc9821ap2_device;   /* NEC PC-9821Ap2 onboard IDE */
+extern const device_t ide_pc9801bx4_device;   /* NEC PC-9801BX4/PC-9821Xe10 onboard IDE */
+extern const device_t ide_pc9821an_device;    /* NEC PC-9821An onboard IDE */
+extern void           pc98_ide_restart(void); /* F0h restart: reset the drives */
 
 extern const device_t xta_wdxt150_device;         /* xta_wdxt150 */
 extern const device_t xta_wdxt150_pc3086_device;  /* xta_wdxt150 (PC3086) */
@@ -127,6 +128,7 @@ extern const device_t xta_st50x_device;           /* ST-50X */
 extern const device_t xta_st50x_pc5086_device;    /* ST-50X (PC5086) */
 
 extern const device_t xtide_device;            /* xtide_xt */
+extern const device_t xtide_rev2_device;       /* xtide_rev2 */
 extern const device_t jride_device;            /* jride_pcjr */
 extern const device_t xtide_at_device;         /* xtide_at */
 extern const device_t xtide_at_2ch_device;     /* xtide_at_2ch */

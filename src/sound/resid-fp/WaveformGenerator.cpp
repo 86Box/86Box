@@ -1,7 +1,7 @@
 /*
  * This file is part of libsidplayfp, a SID player engine.
  *
- * Copyright 2011-2023 Leandro Nini <drfiemost@users.sourceforge.net>
+ * Copyright 2011-2025 Leandro Nini <drfiemost@users.sourceforge.net>
  * Copyright 2007-2010 Antti Lankila
  * Copyright 2004 Dag Lem <resid@nimrod.no>
  *
@@ -43,9 +43,7 @@ namespace reSIDfp
 constexpr unsigned int FLOATING_OUTPUT_TTL_6581R3  =   54000;
 constexpr unsigned int FLOATING_OUTPUT_FADE_6581R3 =    1400;
 // ~1s
-#ifdef USE_RESID_UNUSED
-constexpr unsigned int FLOATING_OUTPUT_TTL_6581R4  = 1000000;
-#endif
+MAYBE_UNUSED constexpr unsigned int FLOATING_OUTPUT_TTL_6581R4  = 1000000;
 // ~1s
 constexpr unsigned int FLOATING_OUTPUT_TTL_8580R5  =  800000;
 constexpr unsigned int FLOATING_OUTPUT_FADE_8580R5 =   50000;
@@ -63,9 +61,7 @@ constexpr unsigned int FLOATING_OUTPUT_FADE_8580R5 =   50000;
 constexpr unsigned int SHIFT_REGISTER_RESET_6581R3 =   50000;
 constexpr unsigned int SHIFT_REGISTER_FADE_6581R3  =   15000;
 // ~2.15s
-#ifdef USE_RESID_UNUSED
-constexpr unsigned int SHIFT_REGISTER_RESET_6581R4 = 2150000;
-#endif
+MAYBE_UNUSED constexpr unsigned int SHIFT_REGISTER_RESET_6581R4 = 2150000;
 // ~2.8s
 constexpr unsigned int SHIFT_REGISTER_RESET_8580R5 =  986000;
 constexpr unsigned int SHIFT_REGISTER_FADE_8580R5  =  314300;
@@ -175,7 +171,7 @@ constexpr unsigned int shift_mask =
  * we're back to normal cycles.
  */
 
-inline bool do_writeback(unsigned int waveform_old, unsigned int waveform_new, bool is6581)
+inline bool do_writeback(uint8_t waveform_old, uint8_t waveform_new, bool is6581)
 {
     // no writeback without combined waveforms
 
@@ -256,7 +252,7 @@ inline unsigned int get_noise_writeback(unsigned int waveform_output)
  * The XORing for bit0 is done in this cycle using the test bit latched during
  * the previous phi2 cycle.
  */
-void WaveformGenerator::shift_phase2(unsigned int waveform_old, unsigned int waveform_new)
+void WaveformGenerator::shift_phase2(uint8_t waveform_old, uint8_t waveform_new)
 {
     if (do_writeback(waveform_old, waveform_new, is6581))
     {
@@ -329,24 +325,24 @@ void WaveformGenerator::set_noise_output()
     set_no_noise_or_noise_output();
 }
 
-void WaveformGenerator::setWaveformModels(matrix_t* models)
+void WaveformGenerator::setWaveformModels(rc_matrix_t models)
 {
     model_wave = models;
 }
 
-void WaveformGenerator::setPulldownModels(matrix_t* models)
+void WaveformGenerator::setPulldownModels(rc_matrix_t models)
 {
     model_pulldown = models;
 }
 
-void WaveformGenerator::synchronize(WaveformGenerator* syncDest, const WaveformGenerator* syncSource) const
+void WaveformGenerator::synchronize() const
 {
     // A special case occurs when a sync source is synced itself on the same
     // cycle as when its MSB is set high. In this case the destination will
     // not be synced. This has been verified by sampling OSC3.
-    if (unlikely(msb_rising) && syncDest->sync && !(sync && syncSource->msb_rising))
+    if (unlikely(msb_rising) && nextVoice->sync && !(sync && prevVoice->msb_rising))
     {
-        syncDest->accumulator = 0;
+        nextVoice->accumulator = 0;
     }
 }
 
@@ -355,9 +351,9 @@ void WaveformGenerator::set_no_noise_or_noise_output()
     no_noise_or_noise_output = no_noise | noise_output;
 }
 
-void WaveformGenerator::writeCONTROL_REG(unsigned char control)
+void WaveformGenerator::writeCONTROL_REG(uint8_t control)
 {
-    const unsigned int waveform_prev = waveform;
+    const uint8_t waveform_prev = waveform;
     const bool test_prev = test;
 
     waveform = (control >> 4) & 0x0f;
@@ -370,30 +366,8 @@ void WaveformGenerator::writeCONTROL_REG(unsigned char control)
     if (waveform != waveform_prev)
     {
         // Set up waveform tables
-        wave = (*model_wave)[waveform & 0x3];
-        // We assume tha combinations including noise
-        // behave the same as without
-        switch (waveform & 0x7)
-        {
-        case 3:
-            pulldown = (*model_pulldown)[0];
-            break;
-        case 4:
-            pulldown = (waveform & 0x8) ? (*model_pulldown)[4] : nullptr;
-            break;
-        case 5:
-            pulldown = (*model_pulldown)[1];
-            break;
-        case 6:
-            pulldown = (*model_pulldown)[2];
-            break;
-        case 7:
-            pulldown = (*model_pulldown)[3];
-            break;
-        default:
-            pulldown = nullptr;
-            break;
-        }
+        setWave();
+        setPulldown();
 
         // no_noise and no_pulse are used in set_waveform_output() as bitmasks to
         // only let the noise or pulse influence the output when the noise or pulse
@@ -408,6 +382,12 @@ void WaveformGenerator::writeCONTROL_REG(unsigned char control)
             // Reset fading time for floating DAC input.
             floating_output_ttl = is6581 ? FLOATING_OUTPUT_TTL_6581R3 : FLOATING_OUTPUT_TTL_8580R5;
         }
+
+        // topbit pulldown happens only on 6581 when saw is selected
+        // but not if saw is combined with pulse and strongPS is selected
+        msb_pulldown = is6581
+            && (waveform & 2)
+            && !(strongPS && (waveform == 6));
     }
 
     if (test != test_prev)
@@ -467,6 +447,9 @@ void WaveformGenerator::reset()
 
     test = false;
     sync = false;
+
+    strongPS = false;
+    msb_pulldown = false;
 
     wave = model_wave ? (*model_wave)[0] : nullptr;
     pulldown = nullptr;

@@ -7,6 +7,8 @@ extern "C" {
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/cdrom.h>
+#include <86box/cdrom_cm153.h>
+#include <86box/cdrom_interface.h>
 #include <86box/cdrom_philips.h>
 #include <86box/timer.h>
 }
@@ -581,6 +583,13 @@ TEST_F(PhilipsTest, MediaRemovalStopsReadAndCloseDetaches)
 }
 }
 extern "C" {
+const device_t philips_cm153_device = { };
+int      cdrom_interface_current = 0;
+const device_t *
+cdrom_interface_get_device(const int)
+{
+    return nullptr;
+}
 char *
 cdrom_get_internal_name(int)
 {

@@ -110,7 +110,8 @@ enum {
 
 /* pu_config straps: PCI bus, VGA mode at reset, VGA present, add-in board.
    Bits 15-12 are read by the BIOS to tell the RAMDAC fitted, 8 = IBM RGB525. */
-#define PU_CONFIG_DEFAULT 0x44008001
+#define PU_CONFIG_DEFAULT   0x44008001
+#define PU_CONFIG_SYNTH_DAC 0x00000020 /* The RGB525 makes the pixel clock, off 50 MHz */
 
 /* Raster register */
 #define RASTER_TRANSPARENT 0x20000 /* Clear 2-colour pattern bits leave the destination alone */
@@ -971,6 +972,22 @@ p9100_render_8bpp(svga_t *svga)
     }
 }
 
+/* The power-up straps: the Viper SE has no clock chip, the Papilio has an ICS9161A. */
+static uint32_t
+p9100_pu_config(const p9100_t *p9100)
+{
+    return PU_CONFIG_DEFAULT | ((p9100->type == P9100_PAPILIO) ? 0 : PU_CONFIG_SYNTH_DAC);
+}
+
+/* mem_config bits 15-13 divide the CRTC clock by 1, 2, 4, 8 or 16. */
+static double
+p9100_crtc_div(const p9100_t *p9100)
+{
+    const int f = (p9100->vram_regs[0x01] >> 13) & 0x07;
+
+    return (f <= 4) ? (double) (1 << f) : 1.0;
+}
+
 /* Native video timing. The CRTC counts CRTC clocks, which the RAMDAC
    divides down from the pixel clock so that one CRTC clock carries one 64-bit
    frame buffer word; the display is blanked outside br to bf. */
@@ -1006,6 +1023,8 @@ p9100_native_timings(p9100_t *p9100)
            PLL output over DDOT DIV, which the drivers leave at /8. */
         freq *= 3.0;
     }
+    if (p9100->type != P9100_PAPILIO)
+        freq /= p9100_crtc_div(p9100);
 
     svga->hoverride      = 1;
     svga->clock          = (cpuclock * (double) (1ULL << 32)) / freq;
@@ -1313,8 +1332,8 @@ p9100_pattern(const p9100_t *p9100, int x, int y, uint32_t *col)
         return 1;
     }
 
-    px  = (x - p9100->pat_originx) & 7;
-    py  = (y - p9100->pat_originy) & 7;
+    px  = (x + p9100->pat_originx) & 7;
+    py  = (y + p9100->pat_originy) & 7;
     reg = p9100->pattern[py >> 1];
     sh  = (py & 1) ? 0 : 16;
     idx = !!((reg >> sh) & (0x80 >> px));
@@ -1375,11 +1394,12 @@ p9100_quad_outline(int *lo, int *hi, int ymin, int ymax, int x0, int y0, int x1,
         const int y_cond = (sy == 1) ? (y0 >= y1) : (y0 <= y1);
         if (x_cond && y_cond)
             break;
-        if ((2 * err) >= dy) {
+        const int e2 = 2 * err;
+        if (e2 >= dy) {
             err += dy;
             x0 += sx;
         }
-        if ((2 * err) <= dx) {
+        if (e2 <= dx) {
             err += dx;
             y0 += sy;
         }
@@ -1463,6 +1483,7 @@ p9100_cmd_quad(p9100_t *p9100)
     static int   lo[P9100_MAX_LINES];
     static int   hi[P9100_MAX_LINES];
     p9100_draw_t d;
+    p9100_draw_t db;
     int          vx[4];
     int          vy[4];
     int          ymin;
@@ -1483,6 +1504,12 @@ p9100_cmd_quad(p9100_t *p9100)
     }
 
     p9100_draw_setup(p9100, &d, 0);
+    /* The byte window clips as well. */
+    p9100_draw_setup(p9100, &db, 1);
+    d.xmin = MAX(d.xmin, (db.xmin + d.bpp - 1) / d.bpp);
+    d.xmax = MIN(d.xmax, ((db.xmax + 1) / d.bpp) - 1);
+    d.ymin = MAX(d.ymin, db.ymin);
+    d.ymax = MIN(d.ymax, db.ymax);
     ymin = ymax = vy[0];
     for (int i = 1; i < 4; i++) {
         if (vy[i] < ymin)
@@ -1908,7 +1935,7 @@ p9100_reg_read(p9100_t *p9100, uint32_t addr)
         ret = p9100_video_read(p9100, idx);
     } else if (addr < 0x0200) {
         if (idx == 0x06)
-            ret = PU_CONFIG_DEFAULT;
+            ret = p9100_pu_config(p9100);
         else
             ret = p9100->vram_regs[idx];
     } else if (addr < 0x0400) {
@@ -2017,6 +2044,8 @@ p9100_reg_write(p9100_t *p9100, uint32_t addr, uint32_t val, uint32_t mask)
     if ((addr >= 0x0180) && (addr < 0x0200)) {
         reg  = &p9100->vram_regs[idx];
         *reg = (*reg & ~mask) | (val & mask);
+        if ((idx == 0x01) && !(p9100->config65 & CFG65_MODESELECT))
+            svga_recalctimings(svga);
         return;
     }
     if ((addr >= 0x0200) && (addr < 0x0400)) {
@@ -2159,7 +2188,7 @@ p9100_fb_readl(p9100_t *p9100, uint32_t addr)
 
     /* An empty bank leaves the bus to the power-up pull-ups. */
     if (off < 0)
-        val = PU_CONFIG_DEFAULT;
+        val = p9100_pu_config(p9100);
     else
         val = p9100_bswap(*(uint32_t *) &svga->vram[off]);
     return p9100_swap(val, !!(p9100->sysconfig & 0x2000), !!(p9100->sysconfig & 0x1000), !!(p9100->sysconfig & 0x0800));

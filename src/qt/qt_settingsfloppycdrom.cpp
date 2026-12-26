@@ -143,6 +143,8 @@ SettingsFloppyCDROM::setCDROMBus(QAbstractItemModel *model, const QModelIndex &i
                 icon = dvdram_icon;
             else if (cdrom_is_dvd(type))
                 icon = dvdrom_icon;
+            else if (cdrom_is_pd(type))
+                icon = pd_icon;
             else if (cdrom_is_cdrw(type))
                 icon = cdrw_icon;
             else if (cdrom_is_cdr(type))
@@ -176,11 +178,8 @@ setCDROMSpeed(QAbstractItemModel *model, const QModelIndex &idx, uint8_t speed)
  * named for the media it writes: "CD-RW, DVD-ROM", but "DVD-ROM".
  */
 static QString
-cdromMedia(int type, bool mitsumi)
+cdromMedia(int type)
 {
-    if (mitsumi)
-        return QStringLiteral("CD-ROM");
-
     const bool  hdDvd = cdrom_is_hd_dvd(type);
     const bool  bd    = cdrom_is_bd(type);
     const bool  dvd   = cdrom_is_dvd(type);
@@ -263,14 +262,7 @@ cdromToolTip(const QModelIndex &idx)
 {
     const auto speeds  = idx.siblingAtColumn(1);
     const int  type    = idx.data(DataCDROMType).toInt();
-    const bool mitsumi = idx.data(Qt::UserRole).toInt() == CDROM_BUS_MITSUMI;
     QStringList lines;
-
-    if (mitsumi) {
-        lines << SettingsFloppyCDROM::tr("Model: %1").arg(QStringLiteral("Mitsumi"));
-        lines << QStringLiteral("CD: ") % mediumSpeeds(2, false);
-        return lines.join(QLatin1Char('\n'));
-    }
 
     char name[512];
     cdrom_get_name(type, name);
@@ -360,7 +352,7 @@ static bool
 cdromTypeFits(int bus, int type)
 {
     const int supported = cdrom_drive_types[type].bus_type;
-    if (bus == CDROM_BUS_MITSUMI || bus == CDROM_BUS_DISABLED)
+    if (bus == CDROM_BUS_DISABLED)
         return false;
     if (bus == CDROM_BUS_LPT)
         bus = CDROM_BUS_ATAPI;
@@ -375,7 +367,7 @@ setCDROMType(QAbstractItemModel *model, const QModelIndex &idx, int type)
     if (bus == CDROM_BUS_DISABLED)
         model->setData(i, QCoreApplication::translate("", "None"));
     else
-        model->setData(i, cdromMedia(type, bus == CDROM_BUS_MITSUMI));
+        model->setData(i, cdromMedia(type));
     model->setData(idx.siblingAtColumn(0), type, DataCDROMType);
 }
 
@@ -483,6 +475,7 @@ SettingsFloppyCDROM::SettingsFloppyCDROM(QWidget *parent)
     cdrw_icon           = QIcon(":/settings/qt/icons/cdrw.ico");
     dvdrom_icon         = QIcon(":/settings/qt/icons/dvdrom.ico");
     dvdram_icon         = QIcon(":/settings/qt/icons/dvdram.ico");
+    pd_icon             = QIcon(":/settings/qt/icons/pd.ico");
     hd_dvdrom_icon      = QIcon(":/settings/qt/icons/hd_dvdrom.ico");
     bdrom_icon          = QIcon(":/settings/qt/icons/bdrom.ico");
 
@@ -540,8 +533,6 @@ SettingsFloppyCDROM::SettingsFloppyCDROM(QWidget *parent)
     });
     auto *optical = new Harddrives::DriveList(ui->treeViewCDROM, ui->cdControls, tr("Add a new CD-ROM drive"),
         DEV_CDROM, CDROM_NUM, ui->comboBoxBus, [](QComboBox &types, int bus) {
-        if (bus == CDROM_BUS_MITSUMI)
-            types.addItem("Mitsumi", 0);
         for (int i = 0; cdrom_drive_types[i].bus_type != BUS_TYPE_NONE; ++i)
             if (cdromTypeFits(bus, i))
                 types.addItem(CDROMName(i), i);
@@ -549,7 +540,7 @@ SettingsFloppyCDROM::SettingsFloppyCDROM(QWidget *parent)
         auto *model = ui->treeViewCDROM->model();
         setCDROMBus(model, idx, bus, type, channel);
         setCDROMType(model, idx, type);
-        const int speed = bus == CDROM_BUS_MITSUMI ? 2 : cdrom_get_speed(type);
+        const int speed = cdrom_get_speed(type);
         setCDROMSpeed(model, idx, speed > 0 ? speed : 8);
         model->setData(idx.siblingAtColumn(1), qMax(1, (int) cdrom_get_dvd_speed(type)), Qt::UserRole + 2);
         model->setData(idx.siblingAtColumn(1), qMax(1, (int) cdrom_get_hd_speed(type)), Qt::UserRole + 3);
@@ -959,7 +950,7 @@ SettingsFloppyCDROM::on_comboBoxBus_currentIndexChanged(int index)
         int  bus     = ui->comboBoxBus->currentData().toInt();
         bool enabled = (bus != CDROM_BUS_DISABLED);
         ui->comboBoxChannel->setEnabled(((bus == CDROM_BUS_MITSUMI) || (bus == CDROM_BUS_PHILIPS) || (bus == CDROM_BUS_CM100) || (bus == CDROM_BUS_SONY)) ? 0 : enabled);
-        ui->comboBoxCDROMType->setEnabled((bus == CDROM_BUS_MITSUMI) ? 0 : enabled);
+        ui->comboBoxCDROMType->setEnabled(enabled);
 
         Harddrives::populateBusChannels(ui->comboBoxChannel->model(), bus, Harddrives::busTrackClass, Harddrives::LptBridgesCdrom);
     }
@@ -980,13 +971,11 @@ SettingsFloppyCDROM::on_comboBoxBus_activated(int)
     int type = idx.data(DataCDROMType).toInt();
     if (!cdromTypeFits(bus, type)) {
         type = 0;
-        if (bus != CDROM_BUS_MITSUMI) {
-            while (cdrom_drive_types[type].bus_type != BUS_TYPE_NONE && !cdromTypeFits(bus, type))
-                ++type;
-            if (cdrom_drive_types[type].bus_type == BUS_TYPE_NONE) {
-                onCDROMRowChanged(idx);
-                return;
-            }
+        while (cdrom_drive_types[type].bus_type != BUS_TYPE_NONE && !cdromTypeFits(bus, type))
+            ++type;
+        if (cdrom_drive_types[type].bus_type == BUS_TYPE_NONE) {
+            onCDROMRowChanged(idx);
+            return;
         }
     }
     const int channel = ui->comboBoxChannel->currentData().toInt();
@@ -995,7 +984,7 @@ SettingsFloppyCDROM::on_comboBoxBus_activated(int)
     auto *model = ui->treeViewCDROM->model();
     setCDROMBus(model, idx, bus, type, channel);
     setCDROMType(model, idx, type);
-    const int speed = bus == CDROM_BUS_MITSUMI ? 2 : cdrom_get_speed(type);
+    const int speed = cdrom_get_speed(type);
     if (speed > 0)
         setCDROMSpeed(model, idx, speed);
     /* On another bus, the drive may be another controller's. */
@@ -1079,7 +1068,6 @@ SettingsFloppyCDROM::refreshOpticalSpeeds()
     const auto speeds     = idx.siblingAtColumn(1);
     auto      *speedsItem = ui->treeViewCDROM->driveModel()->itemFromIndex(speeds);
     const int type = idx.data(DataCDROMType).toInt();
-    const bool mitsumi = idx.data(Qt::UserRole).toInt() == CDROM_BUS_MITSUMI;
     ui->checkBoxUnlimitedCapacity->setChecked(!speeds.data(Qt::UserRole + 4).toBool());
     ui->checkBoxErrorCheck->setChecked(!inc[idx.data(DriveTreeView::DataSlot).toInt()]);
     auto speedField = [&](const QString &label, int fixed, int role, int max) {
@@ -1104,7 +1092,7 @@ SettingsFloppyCDROM::refreshOpticalSpeeds()
         });
         form->addRow(label, box);
     };
-    speedField(tr("CD speed:"), mitsumi ? 2 : cdrom_get_speed(type), Qt::UserRole, 72);
-    speedField(tr("DVD speed:"), mitsumi ? 0 : cdrom_get_dvd_speed(type), Qt::UserRole + 2, 16);
-    speedField(tr("HD/BD speed:"), mitsumi ? 0 : cdrom_get_hd_speed(type), Qt::UserRole + 3, 2);
+    speedField(tr("CD speed:"), cdrom_get_speed(type), Qt::UserRole, 72);
+    speedField(tr("DVD speed:"), cdrom_get_dvd_speed(type), Qt::UserRole + 2, 16);
+    speedField(tr("HD/BD speed:"), cdrom_get_hd_speed(type), Qt::UserRole + 3, 2);
 }

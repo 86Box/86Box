@@ -6,6 +6,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     configure_file(../../../src/include/86box/version.h.in
         ${CMAKE_CURRENT_BINARY_DIR}/include/86box/version.h)
 endif()
+include(../../test_ipo.cmake)
 add_executable(pc98_118_tests
     ../pc98_118_test.c
     ../../../src/sound/snd_ad1848.c
@@ -20,12 +21,9 @@ add_executable(pc98_118_tests
 target_include_directories(pc98_118_tests PRIVATE ../../../src/cpu ../../../src/include ${PROJECT_BINARY_DIR}/src/include ${CMAKE_CURRENT_BINARY_DIR}/include)
 target_compile_features(pc98_118_tests PRIVATE c_std_11 cxx_std_17)
 target_compile_definitions(pc98_118_tests PRIVATE RELEASE_BUILD)
-set_property(TARGET pc98_118_tests PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+enable_test_ipo(pc98_118_tests)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(pc98_118_tests PRIVATE -O1 -ffunction-sections -fdata-sections)
-    if(NOT APPLE)
-        target_link_options(pc98_118_tests PRIVATE -Wl,--gc-sections)
-    endif()
+    target_compile_options(pc98_118_tests PRIVATE -O1)
 endif()
 if(MINGW)
     target_link_options(pc98_118_tests PRIVATE -static)

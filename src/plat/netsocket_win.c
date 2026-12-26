@@ -118,7 +118,7 @@ plat_netsocket_connected(SOCKET socket)
     if (res >= 1 && FD_ISSET(socket, &exfds)) {
         res = getsockopt(socket, SOL_SOCKET, SO_ERROR, (char *) &status, &optlen);
         pclog("Socket error %d\n", status);
-        return -1;
+        return (status == WSAETIMEDOUT) ? -2 : -1;
     }
 
     if (res == 0 || !(res >= 1 && FD_ISSET(socket, &wrfds)))
@@ -129,6 +129,8 @@ plat_netsocket_connected(SOCKET socket)
     if (res == SOCKET_ERROR)
         return -1;
 
+    if (status == WSAETIMEDOUT)
+        return -2;
     if (status != 0)
         return -1;
 

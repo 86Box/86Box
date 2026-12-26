@@ -23,6 +23,7 @@
  */
 #include <stdint.h>
 #include <string.h>
+#include <86box/char_lcd.h>
 #include <86box/midi_lcd.h>
 #include "midi_lcd_sc55_font.h"
 #include "midi_lcd_sc55_print.h"
@@ -41,13 +42,21 @@ lcd_mix(uint32_t color, uint32_t f)
     return 0xff000000 | (r << 16) | (g << 8) | b;
 }
 
-/* Glyph rows of a character: codes below 16 are the 8 CG RAM characters. */
+/* Glyph rows of a character: codes below 16 are the 8 CG RAM characters. The
+   ROM is the A00 one of the HD44780, with characters of its own where that
+   one is blank. */
 static const uint8_t *
 lcd_glyph(const midi_lcd_t *lcd, uint8_t ch)
 {
-    if (ch >= 16)
-        return sc55_lcd_font[ch - 16];
-    return &lcd->cgram[(ch & 7) * 8];
+    if (ch < 0x10)
+        return &lcd->cgram[(ch & 7) * 8];
+    if (ch < 0x20)
+        return sc55_lcd_font[ch - 0x10];
+    if ((ch >= 0x80) && (ch < 0xa0))
+        return sc55_lcd_font[ch - 0x80 + 0x10];
+    if (ch == 0xe7)
+        return sc55_lcd_font_e7;
+    return hd44780_font_a00[ch];
 }
 
 static void
@@ -92,33 +101,6 @@ lcd_scale_dot(uint32_t *buf, int stride, int y, int size)
         for (int col = 0; col < size; col++)
             if (((row != 0) && (row != (size - 1))) || ((col != 0) && (col != (size - 1))))
                 buf[(y + row) * stride + x + col] = SC55_INK;
-}
-
-/* A character of 5x7 dots, 5x5 pixels each at a pitch of 6. */
-static void
-lcd_char(uint32_t *buf, int stride, const midi_lcd_t *lcd, int x, int y, uint8_t ch,
-         uint32_t lit, uint32_t unlit)
-{
-    const uint8_t *f = lcd_glyph(lcd, ch);
-
-    for (int row = 0; row < 7; row++)
-        for (int col = 0; col < 5; col++)
-            lcd_fill(buf, stride, x + col * 6, y + row * 6, 5, 5,
-                     (f[row] & (0x10 >> col)) ? lit : unlit);
-}
-
-/* A column of the level display: a character shown as 8 bars of up to 5
-   segments, 24x9 pixels each. */
-static void
-lcd_level(uint32_t *buf, int stride, const midi_lcd_t *lcd, int x, int y, uint8_t ch, int width,
-          uint32_t lit, uint32_t unlit)
-{
-    const uint8_t *f = lcd_glyph(lcd, ch);
-
-    for (int row = 0; row < 8; row++)
-        for (int col = 0; col < width; col++)
-            lcd_fill(buf, stride, x + col * 26, y + row * 11, 24, 9,
-                     (f[row] & (0x10 >> col)) ? lit : unlit);
 }
 
 /* The "L" and "R" marks of the pan display, both switched by bit 0 of
@@ -206,17 +188,44 @@ midi_lcd_sc55_render(uint32_t *buf, int stride, const midi_lcd_t *lcd)
     const uint32_t unlit = lcd_mix(SC55_GLASS, 238);
     const uint32_t lit   = lcd_mix(unlit, 136);
 
+    /* A character of 5x7 dots, 5x5 pixels each at a pitch of 6. */
+    char_lcd_cell_t text = {
+        .cols    = 5,
+        .rows    = 7,
+        .dot_w   = 5,
+        .dot_h   = 5,
+        .pitch_x = 6,
+        .pitch_y = 6,
+        .lit     = lit,
+        .unlit   = unlit
+    };
+
+    /* A column of the level display: a character shown as 8 bars of up to 5
+       segments, 24x9 pixels each. */
+    char_lcd_cell_t level = {
+        .rows    = 8,
+        .dot_w   = 24,
+        .dot_h   = 9,
+        .pitch_x = 26,
+        .pitch_y = 11,
+        .lit     = lit,
+        .unlit   = unlit
+    };
+
     for (unsigned i = 0; i < (sizeof(lcd_fields) / sizeof(lcd_fields[0])); i++)
         for (int c = 0; c < lcd_fields[i].len; c++)
-            lcd_char(buf, stride, lcd, lcd_fields[i].x + c * 35, lcd_fields[i].y,
-                     lcd->ddram[lcd_fields[i].addr + c], lit, unlit);
+            char_lcd_draw(buf, stride, lcd_fields[i].x + c * 35, lcd_fields[i].y,
+                          lcd_glyph(lcd, lcd->ddram[lcd_fields[i].addr + c]), &text);
 
     lcd_lr_marks(buf, stride, lcd, lcd->ddram[58], lit, unlit);
 
     /* Level display: 16 parts as 2 rows of 4 characters, the last one of
        each row with a single column of segments. */
-    for (int row = 0; row < 2; row++)
-        for (int c = 0; c < 4; c++)
-            lcd_level(buf, stride, lcd, 293 + c * 130, 71 + row * 88, lcd->ddram[20 + c + row * 40],
-                      (c == 3) ? 1 : 5, lit, unlit);
+    for (int row = 0; row < 2; row++) {
+        for (int c = 0; c < 4; c++) {
+            level.cols = (c == 3) ? 1 : 5;
+            char_lcd_draw(buf, stride, 293 + c * 130, 71 + row * 88,
+                          lcd_glyph(lcd, lcd->ddram[20 + c + row * 40]), &level);
+        }
+    }
 }

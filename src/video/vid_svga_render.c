@@ -22,25 +22,27 @@
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/mem.h>
+#include <86box/plat_unused.h>
 #include <86box/timer.h>
 #include <86box/video.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_svga_render.h>
 #include <86box/vid_svga_render_remap.h>
 
-uint32_t
-svga_lookup_lut_ram(svga_t* svga, uint32_t val)
+static inline uint32_t
+svga_lut_apply(const uint32_t *pallook, uint32_t val)
 {
-    if (!svga->lut_map)
-        return val;
-
-    uint8_t r = getcolr(svga->pallook[getcolr(val)]);
-    uint8_t g = getcolg(svga->pallook[getcolg(val)]);
-    uint8_t b = getcolb(svga->pallook[getcolb(val)]);
+    uint8_t r = getcolr(pallook[getcolr(val)]);
+    uint8_t g = getcolg(pallook[getcolg(val)]);
+    uint8_t b = getcolb(pallook[getcolb(val)]);
     return makecol32(r, g, b) | (val & 0xFF000000);
 }
 
-#define lookup_lut(val) svga_lookup_lut_ram(svga, val)
+uint32_t
+svga_lookup_lut_ram(svga_t* svga, uint32_t val)
+{
+    return svga->lut_map ? svga_lut_apply(svga->pallook, val) : val;
+}
 
 void
 svga_render_null(svga_t *svga)
@@ -89,7 +91,7 @@ svga_render_overscan_left(svga_t *svga)
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
         return;
 
-    if (svga->scrblank || (svga->hdisp <= 0))
+    if (SVGA_SCREEN_OFF(svga) || (svga->hdisp <= 0))
         return;
 
     uint32_t *line_ptr = svga->monitor->target_buffer->line[svga->displine + svga->y_add];
@@ -108,7 +110,7 @@ svga_render_overscan_right(svga_t *svga)
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
         return;
 
-    if (svga->scrblank || (svga->hdisp <= 0))
+    if (SVGA_SCREEN_OFF(svga) || (svga->hdisp <= 0))
         return;
 
     uint32_t *line_ptr = svga->monitor->target_buffer->line[svga->displine + svga->y_add];
@@ -240,7 +242,7 @@ svga_render_text_80(svga_t *svga)
         p    = &svga->monitor->target_buffer->line[(svga->displine + svga->y_add) & 2047][(svga->x_add) & 2047];
         xinc = (svga->seqregs[1] & 1) ? 8 : 9;
 
-        static uint32_t col = 0x00000000;
+        uint32_t col = svga->text_col;
 
         for (int x = 0; x < (svga->hdisp + svga->scrollcache); x += xinc) {
             if (!svga->force_old_addr)
@@ -331,6 +333,7 @@ svga_render_text_80(svga_t *svga)
             p += xinc;
         }
         svga->memaddr &= svga->vram_display_mask;
+        svga->text_col = col;
     }
 }
 
@@ -726,6 +729,80 @@ svga_render_2bpp_headland_highres(svga_t *svga)
 
 #include <inttypes.h>
 
+#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__)
+#    error "The SVGA renderers need a little-endian host"
+#endif
+
+/* Shifts the line just drawn left for a negative render_line_offset. */
+static void
+svga_render_line_shift_left(svga_t *svga, int charwidth)
+{
+    uint32_t *orig_line = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
+    memmove(orig_line, orig_line + (charwidth * -svga->render_line_offset), (svga->hdisp) * 4);
+    memset((orig_line + svga->hdisp) - (charwidth * -svga->render_line_offset), svga->overscan_color, (size_t) charwidth * -svga->render_line_offset * 4);
+}
+
+#ifndef SVGA_NO_FAST_PATHS
+/* The plane mask and blink logic of svga_render_indexed_gfx(), reduced to
+   out = ((in & and_mask) | ((in | or_mask) & blink_on)) ^ invert. */
+typedef struct packed8_mask_t {
+    uint32_t and_mask;
+    uint32_t or_mask;
+    uint32_t blink_on;
+    uint32_t invert;
+} packed8_mask_t;
+
+/* Whether the address is remapped the VGA's way. Cards can put in a function
+   of their own, for tiled display memory. */
+static bool
+svga_render_is_vga_remap(const svga_t *svga)
+{
+    for (int i = 0; i < 16; i++) {
+        if (svga->remap_func == address_remap_funcs[i])
+            return true;
+    }
+    return false;
+}
+
+/* Draws count groups of four consecutive 8bpp pixels, the groups stride
+   bytes apart. The flags are constants in every call, for the compiler to
+   make a loop of each. */
+static inline void
+svga_render_packed8_span(uint32_t *restrict p, const uint8_t *restrict src, const uint32_t *restrict palette,
+                         int count, uint32_t stride, uint8_t dac_mask, const packed8_mask_t *mask, const bool doubled, const bool masked)
+{
+    if (!masked && (stride == 4)) {
+        for (int i = 0; i < (count * 4); i++) {
+            const uint32_t pixel = palette[src[i] & dac_mask];
+
+            if (doubled)
+                p[i * 2] = p[(i * 2) + 1] = pixel;
+            else
+                p[i] = pixel;
+        }
+        return;
+    }
+
+    const packed8_mask_t m = *mask;
+
+    for (int i = 0; i < count; i++) {
+        uint32_t dat;
+
+        memcpy(&dat, &src[i * stride], sizeof(dat));
+        if (masked)
+            dat = ((dat & m.and_mask) | ((dat | m.or_mask) & m.blink_on)) ^ m.invert;
+
+        for (int j = 0; j < 4; j++) {
+            const uint32_t pixel = palette[(dat >> (j * 8)) & dac_mask];
+
+            if (doubled)
+                *p++ = pixel;
+            *p++ = pixel;
+        }
+    }
+}
+#endif
+
 static void
 svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
 {
@@ -770,9 +847,15 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
     const bool shift4bit = ((svga->gdcreg[0x05] & 0x40) == 0x40) || highres8bpp;
     const bool shift2bit = (((svga->gdcreg[0x05] & 0x60) == 0x20) && !shift4bit);
 
-    const int      dwshift   = highres ? 0 : 1;
+    /* The IBM 256-colour shifter still emits eight nibbles per fetch
+       with AC10.6 clear. Each dot then exposes a new DAC index. */
+    const bool ibm_nibbles = svga->ibm_vga && combine8bits && highres &&
+                             (svga->gdcreg[5] & 0x40) && !(svga->attrregs[0x10] & 0x40);
+
+    const int      dwshift   = (highres ? 0 : 1) +
+                               ((combine8bits && !highres && svga->lowres && (svga->dots_per_clock == 16)) ? 1 : 0);
     const int      dotwidth  = 1 << dwshift;
-    const int      charwidth = dotwidth * ((combine8bits && !svga->packed_4bpp) ? 4 : 8);
+    const int      charwidth = dotwidth * ((combine8bits && !svga->packed_4bpp && !ibm_nibbles) ? 4 : 8);
     const uint32_t planemask = 0x11111111 * (uint32_t) (svga->plane_mask);
     const uint32_t blinkmask = (attrblink ? 0x88888888 : 0x0);
     const uint32_t blinkval  = (attrblink && blinked ? 0x88888888 : 0x0);
@@ -818,36 +901,82 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
         svga->firstline_draw = svga->displine;
     svga->lastline_draw = svga->displine;
 
-    static uint32_t col  = 0;
-    static uint32_t col2 = 0;
+    uint32_t col  = svga->gfx_col;
+    uint32_t col2 = svga->gfx_col2;
 
-    /* Packed 256-color VGA loads four consecutive indices per character.
-       With all planes enabled, the nibble shifter reconstructs those same bytes. */
-    if (combine8bits && !highres && shift4bit && svga->force_old_addr &&
-        (svga->crtc[0x17] & 3) == 3 && planemask == 0xffffffffu && !attrblink &&
-        !svga->ati_4color && !svga->packed_4bpp && !svga->half_pixel && !svga->render_line_offset) {
-        const uint32_t mask = svga->vram_display_mask;
-        const uint8_t dac_mask = svga->dac_mask;
-        const uint32_t *palette = svga->map8;
-        uint32_t memaddr = svga->memaddr;
-        const int last_x = svga->hdisp + svga->scrollcache;
+#ifndef SVGA_NO_FAST_PATHS
+    /* Packed 8bpp: the nibble shifter puts the bytes of display memory back
+       together, so look them up directly. */
+    if (combine8bits && shift4bit && !ibm_nibbles && !svga->ati_4color && !svga->packed_4bpp && !svga->half_pixel &&
+        (dwshift <= 1) && (loadevery == 1) && (incevery == 1) &&
+        (!svga->force_old_addr || ((incbypow2 == 0) && ((svga->crtc[0x17] & 3) == 3)))) {
+        const packed8_mask_t mask         = { planemask & ~blinkmask, ~planemask, blinkmask & blinkval, blinkmask };
+        const bool           masked       = (planemask != 0xffffffff) || attrblink;
+        const uint32_t       display_mask = svga->vram_display_mask;
+        const uint32_t       align        = svga->force_old_addr ? ~3u : ~0u;
+        const bool           remap        = !svga->force_old_addr && svga->remap_required;
+        const bool           vga_remap    = remap && ((display_mask & 0x7fff) == 0x7fff) && svga_render_is_vga_remap(svga);
+        const uint8_t        dac_mask     = svga->dac_mask;
+        const int            last_x       = svga->hdisp + svga->scrollcache;
+        uint32_t             memaddr      = svga->memaddr;
+        int                  count        = (last_x < 0) ? 0 : ((last_x / charwidth) + 1);
 
-        for (x = 0; x <= last_x; x += 8) {
-            const uint8_t *pixels = &svga->vram[(memaddr & ~3u) & mask];
-            p[0] = p[1] = palette[pixels[0] & dac_mask];
-            p[2] = p[3] = palette[pixels[1] & dac_mask];
-            p[4] = p[5] = palette[pixels[2] & dac_mask];
-            p[6] = p[7] = col = palette[pixels[3] & dac_mask];
-            memaddr = (memaddr + 4) & mask;
-            p += 8;
+        while (count > 0) {
+            uint32_t src    = memaddr & align & display_mask;
+            uint32_t stride = 4;
+            int      span   = 1;
+
+            if (remap) {
+                /* The VGA's remappings move address bits 2-12 up by 0 to 2
+                   places and leave them in order; what they do with the others
+                   does not change within 8 KB. So the groups there are equally
+                   far apart, as they are in mode 13h: 16 bytes. An address
+                   beyond the mask is only masked after the first group. */
+                src = svga->remap_func(svga, memaddr);
+                if (vga_remap && !(memaddr & ~display_mask)) {
+                    const int left = (int) ((0x1fff - (memaddr & 0x1fff)) >> 2) + 1;
+
+                    span = (left < count) ? left : count;
+                    if (span > 1)
+                        stride = svga->remap_func(svga, memaddr + 4) - src;
+                }
+                src &= display_mask;
+            } else if (!(display_mask & (display_mask + 1))) {
+                /* Go on to where the address wraps, if the mask only wraps. */
+                const uint32_t left = ((display_mask - src) >> 2) + 1;
+
+                span = (left < (uint32_t) count) ? (int) left : count;
+            }
+
+            if (highres) {
+                if (masked)
+                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, stride, dac_mask, &mask, false, true);
+                else
+                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, stride, dac_mask, &mask, false, false);
+            } else {
+                if (masked)
+                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, stride, dac_mask, &mask, true, true);
+                else
+                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, stride, dac_mask, &mask, true, false);
+            }
+
+            p += span * charwidth;
+            memaddr = (memaddr + ((uint32_t) span * 4)) & display_mask;
+            count -= span;
+            svga->gfx_col = p[-1];
         }
         svga->memaddr = memaddr;
+
+        if (svga->render_line_offset < 0)
+            svga_render_line_shift_left(svga, charwidth);
         return;
     }
+#endif
 
     uint32_t incr_counter = 0;
     uint32_t load_counter = 0;
     uint32_t edat         = 0;
+    uint32_t prev_nibble  = 0;
     for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += charwidth) {
         if (load_counter == 0) {
             /* Find our address */
@@ -964,10 +1093,22 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
                     for (int subx = 0; subx < dotwidth; subx++)
                         p[outoffs + subx + (dotwidth * ch)] = q[ch];
                 }
+            } else if (ibm_nibbles) {
+                /* Model the DAC input as a sliding pair. Repeated 11h
+                   selects 11h, while 12h alternates 21h and 12h. */
+                p[i]        = svga->map8[((prev_nibble << 4) | c0) & svga->dac_mask];
+                p[i + 1]    = svga->map8[((c0 << 4) | c1) & svga->dac_mask];
+                prev_nibble = c1;
             } else if (combine8bits) {
                 if (svga->packed_4bpp) {
                     uint32_t  p0;
                     uint32_t  p1;
+                    if (svga->packed_4bpp == 2) {
+                        const uint32_t left = c1;
+
+                        c1 = c0;
+                        c0 = left;
+                    }
                     if (svga->half_pixel) {
                         col                 &= 0xf0;
                         col                 |= (c0 >> 4) & 0xff;
@@ -1024,12 +1165,11 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
         else
             p += charwidth;
     }
+    svga->gfx_col  = col;
+    svga->gfx_col2 = col2;
 
-    if (svga->render_line_offset < 0) {
-        uint32_t *orig_line = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-        memmove(orig_line, orig_line + (charwidth * -svga->render_line_offset), (svga->hdisp) * 4);
-        memset((orig_line + svga->hdisp) - (charwidth * -svga->render_line_offset), svga->overscan_color, (size_t) charwidth * -svga->render_line_offset * 4);
-    }
+    if (svga->render_line_offset < 0)
+        svga_render_line_shift_left(svga, charwidth);
 }
 
 /*
@@ -1625,775 +1765,358 @@ svga_render_8bpp_tseng_highres(svga_t *svga)
     }
 }
 
-void
-svga_render_15bpp_lowres(svga_t *svga)
-{
-    int       x;
-    uint32_t *p;
-    uint32_t  dat;
-    uint32_t  changed_addr;
-    uint32_t  addr;
+/* ------------------------------------------------------------------------
+   Direct colour
+   ------------------------------------------------------------------------ */
 
+uint32_t
+svga_conv_16to32(UNUSED(struct svga_t *svga), uint16_t color, uint8_t bpp)
+{
+    return (bpp == 15) ? video_15to32[color] : video_16to32[color];
+}
+
+/* Where to draw the current line; NULL if there is nowhere to. */
+static inline uint32_t *
+svga_render_target(const svga_t *svga)
+{
     if (((svga->displine + svga->y_add) < 0) ||
         (svga->monitor->target_buffer == NULL) ||
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
+        return NULL;
+
+    return &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
+}
+
+/* Whether the line has to be drawn, going by the page of its address and the
+   pages after it; marks it as drawn if so. */
+static inline bool
+svga_render_line_changed(svga_t *svga, uint32_t changed_addr, int pages)
+{
+    const uint8_t *changed = &svga->changedvram[changed_addr >> 12];
+
+    if (!(changed[0] || changed[1] || ((pages > 2) && changed[2]) || svga->fullchange))
+        return false;
+
+    if (svga->firstline_draw == 2000)
+        svga->firstline_draw = svga->displine;
+    svga->lastline_draw = svga->displine;
+
+    return true;
+}
+
+/* How many of count units of 4 bytes can be read in one go from addr, which
+   is within the mask: up to where the address wraps. The last unit may reach
+   up to 3 bytes past the mask, into the spare page of display memory. A mask
+   that does more than wrap is applied to every unit. */
+static inline int
+svga_render_span(uint32_t addr, uint32_t mask, int count)
+{
+#ifdef SVGA_NO_FAST_PATHS
+    return 1;
+#else
+    uint32_t left;
+
+    if (mask & (mask + 1))
+        return 1;
+
+    left = ((mask - addr) >> 2) + 1;
+    return (left < (uint32_t) count) ? (int) left : count;
+#endif
+}
+
+static inline uint32_t
+svga_render_read32(const uint8_t *src)
+{
+    uint32_t dat;
+
+    memcpy(&dat, src, sizeof(dat));
+    return dat;
+}
+
+/* The colour table of the default 15/16bpp conversion; NULL for cards that
+   have their own. */
+static inline const uint32_t *
+svga_render_16bpp_table(const svga_t *svga, int bpp)
+{
+#ifndef SVGA_NO_FAST_PATHS
+    if (svga->conv_16to32 == svga_conv_16to32)
+        return (bpp == 15) ? video_15to32 : video_16to32;
+#endif
+    return NULL;
+}
+
+/* Draws count pixels of 15/16bpp. With mix, bit 15 selects the palette. */
+static inline void
+svga_render_16bit_span(svga_t *svga, uint32_t *restrict p, const uint8_t *restrict src, int count,
+                       const uint32_t *restrict table, const int bpp, const bool doubled, const bool mix)
+{
+    for (int i = 0; i < count; i++) {
+        uint16_t color;
+        uint32_t pixel;
+
+        memcpy(&color, &src[i * 2], sizeof(color));
+        if (mix && (color & 0x8000))
+            pixel = svga->pallook[color & 0xff];
+        else
+            pixel = table ? table[color] : svga->conv_16to32(svga, color, bpp);
+
+        if (doubled)
+            p[i * 2] = p[(i * 2) + 1] = pixel;
+        else
+            p[i] = pixel;
+    }
+}
+
+static inline void
+svga_render_16bit(svga_t *svga, const int bpp, const bool doubled, const bool mix)
+{
+    uint32_t *p = svga_render_target(svga);
+
+    if (p == NULL)
         return;
 
-    if (svga->force_old_addr) {
-        if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->fullchange) {
-            p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
+    const bool direct = mix || svga->force_old_addr;
 
-            if (svga->firstline_draw == 2000)
-                svga->firstline_draw = svga->displine;
-            svga->lastline_draw = svga->displine;
+    if (!svga_render_line_changed(svga, direct ? svga->memaddr : svga->remap_func(svga, svga->memaddr), 2))
+        return;
 
-            for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 4) {
-                dat = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1)) & svga->vram_display_mask]);
+    const uint8_t  *vram    = svga->vram;
+    const uint32_t  mask    = svga->vram_display_mask;
+    const uint32_t  memaddr = svga->memaddr;
+    const uint32_t *table   = svga_render_16bpp_table(svga, bpp);
+    const bool      remap   = !direct && svga->remap_required;
+    const int       last_x  = svga->hdisp + svga->scrollcache;
+    /* Pixels are drawn in groups: the line ends with a whole one. */
+    const int       group   = remap ? 2 : (doubled ? 4 : 8);
+    const int       pairs   = (last_x < 0) ? 0 : (((last_x / group) + 1) * (group / 2));
+    const int       width   = doubled ? 4 : 2;
 
-                p[x << 1] = p[(x << 1) + 1] = svga->conv_16to32(svga, dat & 0xffff, 15);
-                p[(x << 1) + 2] = p[(x << 1) + 3] = svga->conv_16to32(svga, dat >> 16, 15);
+    for (int i = 0; i < pairs;) {
+        uint32_t addr = memaddr + ((uint32_t) i * 4);
+        int      span = 1;
 
-                dat = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 4) & svga->vram_display_mask]);
+        if (remap)
+            addr = svga->remap_func(svga, addr) & mask;
+        else {
+            addr &= mask;
+            span = svga_render_span(addr, mask, pairs - i);
+        }
 
-                p[(x << 1) + 4] = p[(x << 1) + 5] = svga->conv_16to32(svga, dat & 0xffff, 15);
-                p[(x << 1) + 6] = p[(x << 1) + 7] = svga->conv_16to32(svga, dat >> 16, 15);
-            }
-            svga->memaddr += x << 1;
-            svga->memaddr &= svga->vram_display_mask;
+        if (table)
+            svga_render_16bit_span(svga, p, &vram[addr], span * 2, table, bpp, doubled, mix);
+        else
+            svga_render_16bit_span(svga, p, &vram[addr], span * 2, NULL, bpp, doubled, mix);
+        p += span * width;
+        i += span;
+    }
+    svga->memaddr = (memaddr + ((uint32_t) pairs * 4)) & mask;
+}
+
+void svga_render_15bpp_lowres(svga_t *svga) { svga_render_16bit(svga, 15, true, false); }
+void svga_render_15bpp_highres(svga_t *svga) { svga_render_16bit(svga, 15, false, false); }
+void svga_render_15bpp_mix_lowres(svga_t *svga) { svga_render_16bit(svga, 15, true, true); }
+void svga_render_15bpp_mix_highres(svga_t *svga) { svga_render_16bit(svga, 15, false, true); }
+void svga_render_16bpp_lowres(svga_t *svga) { svga_render_16bit(svga, 16, true, false); }
+void svga_render_16bpp_highres(svga_t *svga) { svga_render_16bit(svga, 16, false, false); }
+
+/* Stores a 24-bit colour, through the look-up table if there is one, and
+   returns the place of the next. */
+static inline uint32_t *
+svga_render_put(uint32_t *restrict p, const uint32_t *restrict lut, uint32_t color, const bool doubled)
+{
+    const uint32_t pixel = lut ? svga_lut_apply(lut, color) : color;
+
+    *p++ = pixel;
+    if (doubled)
+        *p++ = pixel;
+    return p;
+}
+
+/* Four pixels from the 12 bytes in three words. */
+static inline uint32_t *
+svga_render_24bit_group(uint32_t *restrict p, const uint32_t *restrict lut, uint32_t dat0, uint32_t dat1, uint32_t dat2, const bool doubled)
+{
+    p = svga_render_put(p, lut, dat0 & 0xffffff, doubled);
+    p = svga_render_put(p, lut, (dat0 >> 24) | ((dat1 & 0xffff) << 8), doubled);
+    p = svga_render_put(p, lut, (dat1 >> 16) | ((dat2 & 0xff) << 16), doubled);
+    return svga_render_put(p, lut, dat2 >> 8, doubled);
+}
+
+#ifndef SVGA_NO_FAST_PATHS
+/* Draws count pixels of 24bpp from consecutive addresses. */
+static inline void
+svga_render_24bit_span(uint32_t *restrict p, const uint8_t *restrict src, int count, const uint32_t *restrict lut, const bool doubled)
+{
+    for (; count >= 4; count -= 4) {
+        p = svga_render_24bit_group(p, lut, svga_render_read32(src), svga_render_read32(src + 4), svga_render_read32(src + 8), doubled);
+        src += 12;
+    }
+    for (; count > 0; count--) {
+        p = svga_render_put(p, lut, src[0] | (src[1] << 8) | (src[2] << 16), doubled);
+        src += 3;
+    }
+}
+#endif
+
+static inline void
+svga_render_24bit(svga_t *svga, const bool doubled)
+{
+    uint32_t *p = svga_render_target(svga);
+
+    if (p == NULL)
+        return;
+
+    const bool old_addr = svga->force_old_addr;
+
+    if (!svga_render_line_changed(svga, old_addr ? svga->memaddr : svga->remap_func(svga, svga->memaddr), 2))
+        return;
+
+    const uint8_t  *vram    = svga->vram;
+    const uint32_t  mask    = svga->vram_display_mask;
+    const uint32_t *lut     = svga->lut_map ? svga->pallook : NULL;
+    const bool      remap   = !old_addr && svga->remap_required;
+    const int       last_x  = svga->hdisp + svga->scrollcache;
+    uint32_t        memaddr = svga->memaddr;
+    int             count   = 0;
+
+    /* Low-res lines with force_old_addr end after any pixel, the others
+       after a group of four. */
+    if (last_x >= 0)
+        count = (old_addr && doubled) ? (last_x + 1) : (((last_x / 4) + 1) * 4);
+
+#ifndef SVGA_NO_FAST_PATHS
+    if (!remap && !(mask & (mask + 1)) && (memaddr <= mask) && (((uint32_t) count * 3) <= (mask - memaddr + 1))) {
+        /* The address does not wrap within the line. */
+        if (lut)
+            svga_render_24bit_span(p, &vram[memaddr], count, lut, doubled);
+        else
+            svga_render_24bit_span(p, &vram[memaddr], count, NULL, doubled);
+        svga->memaddr = (memaddr + ((uint32_t) count * 3)) & mask;
+        return;
+    }
+#endif
+
+    if (old_addr && doubled) {
+        for (int i = 0; i < count; i++) {
+            p = svga_render_put(p, lut, vram[memaddr] | (vram[memaddr + 1] << 8) | (vram[memaddr + 2] << 16), true);
+            memaddr = (memaddr + 3) & mask;
+        }
+        svga->memaddr = memaddr;
+        return;
+    }
+
+    if (old_addr) {
+        for (int i = 0; i < count; i++) {
+            p = svga_render_put(p, lut, svga_render_read32(&vram[memaddr & mask]) & 0xffffff, false);
+            memaddr += 3;
         }
     } else {
-        changed_addr = svga->remap_func(svga, svga->memaddr);
+        for (int i = 0; i < count; i += 4) {
+            uint32_t dat[3];
 
-        if (svga->changedvram[changed_addr >> 12] || svga->changedvram[(changed_addr >> 12) + 1] || svga->fullchange) {
-            p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
+            for (int j = 0; j < 3; j++) {
+                const uint32_t addr = memaddr + (j * 4);
 
-            if (svga->firstline_draw == 2000)
-                svga->firstline_draw = svga->displine;
-            svga->lastline_draw = svga->displine;
-
-            if (!svga->remap_required) {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 4) {
-                    dat = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1)) & svga->vram_display_mask]);
-
-                    p[0] = p[1] = svga->conv_16to32(svga, dat & 0xffff, 15);
-                    p[2] = p[3] = svga->conv_16to32(svga, dat >> 16, 15);
-
-                    dat = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 4) & svga->vram_display_mask]);
-
-                    p[4] = p[5] = svga->conv_16to32(svga, dat & 0xffff, 15);
-                    p[6] = p[7] = svga->conv_16to32(svga, dat >> 16, 15);
-                    p += 8;
-                }
-                svga->memaddr += x << 1;
-            } else {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 2) {
-                    addr = svga->remap_func(svga, svga->memaddr);
-                    dat  = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
-
-                    p[0] = p[1] = svga->conv_16to32(svga, dat & 0xffff, 15);
-                    p[2] = p[3] = svga->conv_16to32(svga, dat >> 16, 15);
-                    p += 4;
-                    svga->memaddr += 4;
-                }
+                dat[j] = svga_render_read32(&vram[(remap ? svga->remap_func(svga, addr) : addr) & mask]);
             }
-            svga->memaddr &= svga->vram_display_mask;
+            p = svga_render_24bit_group(p, lut, dat[0], dat[1], dat[2], doubled);
+            memaddr += 12;
         }
+    }
+    svga->memaddr = memaddr & mask;
+}
+
+void svga_render_24bpp_lowres(svga_t *svga) { svga_render_24bit(svga, true); }
+void svga_render_24bpp_highres(svga_t *svga) { svga_render_24bit(svga, false); }
+
+enum {
+    ORDER_XRGB,
+    ORDER_XBGR,
+    ORDER_RGBX
+};
+
+/* Draws count pixels of 32bpp from consecutive addresses. */
+static inline void
+svga_render_32bit_span(uint32_t *restrict p, const uint8_t *restrict src, int count, const uint32_t *restrict lut, const int order, const bool doubled)
+{
+    for (int i = 0; i < count; i++) {
+        uint32_t color = svga_render_read32(&src[i * 4]);
+
+        if (order == ORDER_XBGR)
+            color = ((color & 0xff0000) >> 16) | (color & 0x00ff00) | ((color & 0x0000ff) << 16);
+        else if (order == ORDER_RGBX)
+            color >>= 8;
+        else
+            color &= 0xffffff;
+
+        if (lut)
+            color = svga_lut_apply(lut, color);
+
+        if (doubled)
+            p[i * 2] = p[(i * 2) + 1] = color;
+        else
+            p[i] = color;
     }
 }
 
-void
-svga_render_15bpp_highres(svga_t *svga)
+static inline void
+svga_render_32bit(svga_t *svga, const int order, const bool doubled)
 {
-    int       x;
-    uint32_t *p;
-    uint32_t  dat;
-    uint32_t  changed_addr;
-    uint32_t  addr;
+    uint32_t *p = svga_render_target(svga);
 
-    if (((svga->displine + svga->y_add) < 0) ||
-        (svga->monitor->target_buffer == NULL) ||
-        (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
+    if (p == NULL)
         return;
 
-    if (svga->force_old_addr) {
-        if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->fullchange) {
-            p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
+    const bool old_addr = (order == ORDER_XRGB) && svga->force_old_addr;
 
-            if (svga->firstline_draw == 2000)
-                svga->firstline_draw = svga->displine;
-            svga->lastline_draw = svga->displine;
-
-            for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 8) {
-                dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1)) & svga->vram_display_mask]);
-                p[x]     = svga->conv_16to32(svga, dat & 0xffff, 15);
-                p[x + 1] = svga->conv_16to32(svga, dat >> 16, 15);
-
-                dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 4) & svga->vram_display_mask]);
-                p[x + 2] = svga->conv_16to32(svga, dat & 0xffff, 15);
-                p[x + 3] = svga->conv_16to32(svga, dat >> 16, 15);
-
-                dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 8) & svga->vram_display_mask]);
-                p[x + 4] = svga->conv_16to32(svga, dat & 0xffff, 15);
-                p[x + 5] = svga->conv_16to32(svga, dat >> 16, 15);
-
-                dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 12) & svga->vram_display_mask]);
-                p[x + 6] = svga->conv_16to32(svga, dat & 0xffff, 15);
-                p[x + 7] = svga->conv_16to32(svga, dat >> 16, 15);
-            }
-            svga->memaddr += x << 1;
-            svga->memaddr &= svga->vram_display_mask;
-        }
-    } else {
-        changed_addr = svga->remap_func(svga, svga->memaddr);
-
-        if (svga->changedvram[changed_addr >> 12] || svga->changedvram[(changed_addr >> 12) + 1] || svga->fullchange) {
-            p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-
-            if (svga->firstline_draw == 2000)
-                svga->firstline_draw = svga->displine;
-            svga->lastline_draw = svga->displine;
-
-            if (!svga->remap_required) {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 8) {
-                    dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1)) & svga->vram_display_mask]);
-                    *p++ = svga->conv_16to32(svga, dat & 0xffff, 15);
-                    *p++ = svga->conv_16to32(svga, dat >> 16, 15);
-
-                    dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 4) & svga->vram_display_mask]);
-                    *p++ = svga->conv_16to32(svga, dat & 0xffff, 15);
-                    *p++ = svga->conv_16to32(svga, dat >> 16, 15);
-
-                    dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 8) & svga->vram_display_mask]);
-                    *p++ = svga->conv_16to32(svga, dat & 0xffff, 15);
-                    *p++ = svga->conv_16to32(svga, dat >> 16, 15);
-
-                    dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 12) & svga->vram_display_mask]);
-                    *p++ = svga->conv_16to32(svga, dat & 0xffff, 15);
-                    *p++ = svga->conv_16to32(svga, dat >> 16, 15);
-                }
-                svga->memaddr += x << 1;
-            } else {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 2) {
-                    addr = svga->remap_func(svga, svga->memaddr);
-                    dat  = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
-
-                    *p++ = svga->conv_16to32(svga, dat & 0xffff, 15);
-                    *p++ = svga->conv_16to32(svga, dat >> 16, 15);
-                    svga->memaddr += 4;
-                }
-            }
-            svga->memaddr &= svga->vram_display_mask;
-        }
-    }
-}
-
-void
-svga_render_15bpp_mix_lowres(svga_t *svga)
-{
-    int       x;
-    uint32_t *p;
-    uint32_t  dat;
-
-    if (((svga->displine + svga->y_add) < 0) ||
-        (svga->monitor->target_buffer == NULL) ||
-        (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
+    if (!svga_render_line_changed(svga, old_addr ? svga->memaddr : svga->remap_func(svga, svga->memaddr), (old_addr && !doubled) ? 3 : 2))
         return;
 
-    if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->fullchange) {
-        p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
+    const uint8_t  *vram    = svga->vram;
+    const uint32_t  mask    = svga->vram_display_mask;
+    const uint32_t *lut     = svga->lut_map ? svga->pallook : NULL;
+    const bool      remap   = !old_addr && svga->remap_required;
+    const int       last_x  = svga->hdisp + svga->scrollcache;
+    const int       count   = (last_x < 0) ? 0 : (last_x + 1);
+    const int       width   = doubled ? 2 : 1;
+    /* Low-res lines with force_old_addr use the first address as it is and
+       mask it after each pixel, the others mask it when they use it. */
+    const bool      stepped = old_addr && doubled;
+    uint32_t        memaddr = svga->memaddr;
 
-        if (svga->firstline_draw == 2000)
-            svga->firstline_draw = svga->displine;
-        svga->lastline_draw = svga->displine;
+    for (int i = 0; i < count;) {
+        uint32_t addr = memaddr;
+        int      span = 1;
 
-        for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 4) {
-            dat       = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1)) & svga->vram_display_mask]);
-            p[x << 1] = p[(x << 1) + 1] = (dat & 0x00008000) ? svga->pallook[dat & 0xff] : svga->conv_16to32(svga, dat & 0xffff, 15);
-
-            dat >>= 16;
-            p[(x << 1) + 2] = p[(x << 1) + 3] = (dat & 0x00008000) ? svga->pallook[dat & 0xff] : svga->conv_16to32(svga, dat & 0xffff, 15);
-
-            dat             = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 4) & svga->vram_display_mask]);
-            p[(x << 1) + 4] = p[(x << 1) + 5] = (dat & 0x00008000) ? svga->pallook[dat & 0xff] : svga->conv_16to32(svga, dat & 0xffff, 15);
-
-            dat >>= 16;
-            p[(x << 1) + 6] = p[(x << 1) + 7] = (dat & 0x00008000) ? svga->pallook[dat & 0xff] : svga->conv_16to32(svga, dat & 0xffff, 15);
+        if (remap)
+            addr = svga->remap_func(svga, addr) & mask;
+        else {
+            if (!stepped)
+                addr &= mask;
+            if (addr <= mask)
+                span = svga_render_span(addr, mask, count - i);
         }
-        svga->memaddr += x << 1;
-        svga->memaddr &= svga->vram_display_mask;
+
+        if (lut)
+            svga_render_32bit_span(p, &vram[addr], span, lut, order, doubled);
+        else
+            svga_render_32bit_span(p, &vram[addr], span, NULL, order, doubled);
+        p += span * width;
+        i += span;
+        memaddr += (uint32_t) span * 4;
+        if (stepped)
+            memaddr &= mask;
     }
+
+    if (old_addr && !doubled)
+        svga->memaddr = (svga->memaddr + 4) & mask;
+    else if (doubled && !remap)
+        svga->memaddr = memaddr; /* not masked without force_old_addr */
+    else
+        svga->memaddr = memaddr & mask;
 }
 
-void
-svga_render_15bpp_mix_highres(svga_t *svga)
-{
-    int       x;
-    uint32_t *p;
-    uint32_t  dat;
-
-    if (((svga->displine + svga->y_add) < 0) ||
-        (svga->monitor->target_buffer == NULL) ||
-        (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
-        return;
-
-    if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->fullchange) {
-        p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-
-        if (svga->firstline_draw == 2000)
-            svga->firstline_draw = svga->displine;
-        svga->lastline_draw = svga->displine;
-
-        for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 8) {
-            dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1)) & svga->vram_display_mask]);
-            p[x] = (dat & 0x00008000) ? svga->pallook[dat & 0xff] : svga->conv_16to32(svga, dat & 0xffff, 15);
-            dat >>= 16;
-            p[x + 1] = (dat & 0x00008000) ? svga->pallook[dat & 0xff] : svga->conv_16to32(svga, dat & 0xffff, 15);
-
-            dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 4) & svga->vram_display_mask]);
-            p[x + 2] = (dat & 0x00008000) ? svga->pallook[dat & 0xff] : svga->conv_16to32(svga, dat & 0xffff, 15);
-            dat >>= 16;
-            p[x + 3] = (dat & 0x00008000) ? svga->pallook[dat & 0xff] : svga->conv_16to32(svga, dat & 0xffff, 15);
-
-            dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 8) & svga->vram_display_mask]);
-            p[x + 4] = (dat & 0x00008000) ? svga->pallook[dat & 0xff] : svga->conv_16to32(svga, dat & 0xffff, 15);
-            dat >>= 16;
-            p[x + 5] = (dat & 0x00008000) ? svga->pallook[dat & 0xff] : svga->conv_16to32(svga, dat & 0xffff, 15);
-
-            dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 12) & svga->vram_display_mask]);
-            p[x + 6] = (dat & 0x00008000) ? svga->pallook[dat & 0xff] : svga->conv_16to32(svga, dat & 0xffff, 15);
-            dat >>= 16;
-            p[x + 7] = (dat & 0x00008000) ? svga->pallook[dat & 0xff] : svga->conv_16to32(svga, dat & 0xffff, 15);
-        }
-        svga->memaddr += x << 1;
-        svga->memaddr &= svga->vram_display_mask;
-    }
-}
-
-void
-svga_render_16bpp_lowres(svga_t *svga)
-{
-    int       x;
-    uint32_t *p;
-    uint32_t  dat;
-    uint32_t  changed_addr;
-    uint32_t  addr;
-
-    if (((svga->displine + svga->y_add) < 0) ||
-        (svga->monitor->target_buffer == NULL) ||
-        (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
-        return;
-
-    if (svga->force_old_addr) {
-        if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->fullchange) {
-            p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-
-            if (svga->firstline_draw == 2000)
-                svga->firstline_draw = svga->displine;
-            svga->lastline_draw = svga->displine;
-
-            for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 4) {
-                dat       = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1)) & svga->vram_display_mask]);
-                p[x << 1] = p[(x << 1) + 1] = svga->conv_16to32(svga, dat & 0xffff, 16);
-                p[(x << 1) + 2] = p[(x << 1) + 3] = svga->conv_16to32(svga, dat >> 16, 16);
-
-                dat             = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 4) & svga->vram_display_mask]);
-                p[(x << 1) + 4] = p[(x << 1) + 5] = svga->conv_16to32(svga, dat & 0xffff, 16);
-                p[(x << 1) + 6] = p[(x << 1) + 7] = svga->conv_16to32(svga, dat >> 16, 16);
-            }
-            svga->memaddr += x << 1;
-            svga->memaddr &= svga->vram_display_mask;
-        }
-    } else {
-        changed_addr = svga->remap_func(svga, svga->memaddr);
-
-        if (svga->changedvram[changed_addr >> 12] || svga->changedvram[(changed_addr >> 12) + 1] || svga->fullchange) {
-            p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-
-            if (svga->firstline_draw == 2000)
-                svga->firstline_draw = svga->displine;
-            svga->lastline_draw = svga->displine;
-
-            if (!svga->remap_required) {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 4) {
-                    dat = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1)) & svga->vram_display_mask]);
-
-                    p[0] = p[1] = svga->conv_16to32(svga, dat & 0xffff, 16);
-                    p[2] = p[3] = svga->conv_16to32(svga, dat >> 16, 16);
-
-                    dat = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 4) & svga->vram_display_mask]);
-
-                    p[4] = p[5] = svga->conv_16to32(svga, dat & 0xffff, 16);
-                    p[6] = p[7] = svga->conv_16to32(svga, dat >> 16, 16);
-                    p += 8;
-                }
-                svga->memaddr += x << 1;
-            } else {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 2) {
-                    addr = svga->remap_func(svga, svga->memaddr);
-                    dat  = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
-
-                    p[0] = p[1] = svga->conv_16to32(svga, dat & 0xffff, 16);
-                    p[2] = p[3] = svga->conv_16to32(svga, dat >> 16, 16);
-                    p += 4;
-                    svga->memaddr += 4;
-                }
-            }
-            svga->memaddr &= svga->vram_display_mask;
-        }
-    }
-}
-
-void
-svga_render_16bpp_highres(svga_t *svga)
-{
-    int       x;
-    uint32_t *p;
-    uint32_t  dat;
-    uint32_t  changed_addr;
-    uint32_t  addr;
-
-    if (((svga->displine + svga->y_add) < 0) ||
-        (svga->monitor->target_buffer == NULL) ||
-        (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
-        return;
-
-    if (svga->force_old_addr) {
-        if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->fullchange) {
-            p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-
-            if (svga->firstline_draw == 2000)
-                svga->firstline_draw = svga->displine;
-            svga->lastline_draw = svga->displine;
-
-            for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 8) {
-                uint32_t dat = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1)) & svga->vram_display_mask]);
-                p[x]         = svga->conv_16to32(svga, dat & 0xffff, 16);
-                p[x + 1]     = svga->conv_16to32(svga, dat >> 16, 16);
-
-                dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 4) & svga->vram_display_mask]);
-                p[x + 2] = svga->conv_16to32(svga, dat & 0xffff, 16);
-                p[x + 3] = svga->conv_16to32(svga, dat >> 16, 16);
-
-                dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 8) & svga->vram_display_mask]);
-                p[x + 4] = svga->conv_16to32(svga, dat & 0xffff, 16);
-                p[x + 5] = svga->conv_16to32(svga, dat >> 16, 16);
-
-                dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 12) & svga->vram_display_mask]);
-                p[x + 6] = svga->conv_16to32(svga, dat & 0xffff, 16);
-                p[x + 7] = svga->conv_16to32(svga, dat >> 16, 16);
-            }
-            svga->memaddr += x << 1;
-            svga->memaddr &= svga->vram_display_mask;
-        }
-    } else {
-        changed_addr = svga->remap_func(svga, svga->memaddr);
-
-        if (svga->changedvram[changed_addr >> 12] || svga->changedvram[(changed_addr >> 12) + 1] || svga->fullchange) {
-            p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-
-            if (svga->firstline_draw == 2000)
-                svga->firstline_draw = svga->displine;
-            svga->lastline_draw = svga->displine;
-
-            if (!svga->remap_required) {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 8) {
-                    dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1)) & svga->vram_display_mask]);
-                    *p++ = svga->conv_16to32(svga, dat & 0xffff, 16);
-                    *p++ = svga->conv_16to32(svga, dat >> 16, 16);
-
-                    dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 4) & svga->vram_display_mask]);
-                    *p++ = svga->conv_16to32(svga, dat & 0xffff, 16);
-                    *p++ = svga->conv_16to32(svga, dat >> 16, 16);
-
-                    dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 8) & svga->vram_display_mask]);
-                    *p++ = svga->conv_16to32(svga, dat & 0xffff, 16);
-                    *p++ = svga->conv_16to32(svga, dat >> 16, 16);
-
-                    dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1) + 12) & svga->vram_display_mask]);
-                    *p++ = svga->conv_16to32(svga, dat & 0xffff, 16);
-                    *p++ = svga->conv_16to32(svga, dat >> 16, 16);
-                }
-                svga->memaddr += x << 1;
-            } else {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 2) {
-                    addr = svga->remap_func(svga, svga->memaddr);
-                    dat  = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
-
-                    *p++ = svga->conv_16to32(svga, dat & 0xffff, 16);
-                    *p++ = svga->conv_16to32(svga, dat >> 16, 16);
-
-                    svga->memaddr += 4;
-                }
-            }
-            svga->memaddr &= svga->vram_display_mask;
-        }
-    }
-}
-
-void
-svga_render_24bpp_lowres(svga_t *svga)
-{
-    int       x;
-    uint32_t *p;
-    uint32_t  changed_addr;
-    uint32_t  addr;
-    uint32_t  dat0;
-    uint32_t  dat1;
-    uint32_t  dat2;
-    uint32_t  fg;
-
-    if (((svga->displine + svga->y_add) < 0) ||
-        (svga->monitor->target_buffer == NULL) ||
-        (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
-        return;
-
-    if (svga->force_old_addr) {
-        if ((svga->displine + svga->y_add) < 0)
-            return;
-
-        if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->fullchange) {
-            if (svga->firstline_draw == 2000)
-                svga->firstline_draw = svga->displine;
-            svga->lastline_draw = svga->displine;
-
-            for (x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-                fg = svga->vram[svga->memaddr] | (svga->vram[svga->memaddr + 1] << 8) | (svga->vram[svga->memaddr + 2] << 16);
-                svga->memaddr += 3;
-                svga->memaddr &= svga->vram_display_mask;
-                svga->monitor->target_buffer->line[svga->displine + svga->y_add][(x << 1) + svga->x_add] = svga->monitor->target_buffer->line[svga->displine + svga->y_add][(x << 1) + 1 + svga->x_add] = lookup_lut(fg);
-            }
-        }
-    } else {
-        changed_addr = svga->remap_func(svga, svga->memaddr);
-
-        if (svga->changedvram[changed_addr >> 12] || svga->changedvram[(changed_addr >> 12) + 1] || svga->fullchange) {
-            p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-
-            if (svga->firstline_draw == 2000)
-                svga->firstline_draw = svga->displine;
-            svga->lastline_draw = svga->displine;
-
-            if (!svga->remap_required) {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 4) {
-                    dat0 = *(uint32_t *) (&svga->vram[svga->memaddr & svga->vram_display_mask]);
-                    dat1 = *(uint32_t *) (&svga->vram[(svga->memaddr + 4) & svga->vram_display_mask]);
-                    dat2 = *(uint32_t *) (&svga->vram[(svga->memaddr + 8) & svga->vram_display_mask]);
-
-                    p[0] = p[1] = lookup_lut(dat0 & 0xffffff);
-                    p[2] = p[3] = lookup_lut((dat0 >> 24) | ((dat1 & 0xffff) << 8));
-                    p[4] = p[5] = lookup_lut((dat1 >> 16) | ((dat2 & 0xff) << 16));
-                    p[6] = p[7] = lookup_lut(dat2 >> 8);
-                    p += 8;
-
-                    svga->memaddr += 12;
-                }
-            } else {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 4) {
-                    addr = svga->remap_func(svga, svga->memaddr);
-                    dat0 = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
-                    addr = svga->remap_func(svga, svga->memaddr + 4);
-                    dat1 = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
-                    addr = svga->remap_func(svga, svga->memaddr + 8);
-                    dat2 = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
-
-                    p[0] = p[1] = lookup_lut(dat0 & 0xffffff);
-                    p[2] = p[3] = lookup_lut((dat0 >> 24) | ((dat1 & 0xffff) << 8));
-                    p[4] = p[5] = lookup_lut((dat1 >> 16) | ((dat2 & 0xff) << 16));
-                    p[6] = p[7] = lookup_lut(dat2 >> 8);
-                    p += 8;
-
-                    svga->memaddr += 12;
-                }
-            }
-            svga->memaddr &= svga->vram_display_mask;
-        }
-    }
-}
-
-void
-svga_render_24bpp_highres(svga_t *svga)
-{
-    int       x;
-    uint32_t *p;
-    uint32_t  changed_addr;
-    uint8_t   addr;
-    uint32_t  dat0;
-    uint32_t  dat1;
-    uint32_t  dat2;
-    uint32_t  dat;
-
-    if (((svga->displine + svga->y_add) < 0) ||
-        (svga->monitor->target_buffer == NULL) ||
-        (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
-        return;
-
-    if (svga->force_old_addr) {
-        if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->fullchange) {
-            p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-
-            if (svga->firstline_draw == 2000)
-                svga->firstline_draw = svga->displine;
-            svga->lastline_draw = svga->displine;
-
-            for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 4) {
-                dat  = *(uint32_t *) (&svga->vram[svga->memaddr & svga->vram_display_mask]);
-                p[x] = lookup_lut(dat & 0xffffff);
-
-                dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + 3) & svga->vram_display_mask]);
-                p[x + 1] = lookup_lut(dat & 0xffffff);
-
-                dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + 6) & svga->vram_display_mask]);
-                p[x + 2] = lookup_lut(dat & 0xffffff);
-
-                dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + 9) & svga->vram_display_mask]);
-                p[x + 3] = lookup_lut(dat & 0xffffff);
-
-                svga->memaddr += 12;
-            }
-            svga->memaddr &= svga->vram_display_mask;
-        }
-    } else {
-        changed_addr = svga->remap_func(svga, svga->memaddr);
-
-        if (svga->changedvram[changed_addr >> 12] || svga->changedvram[(changed_addr >> 12) + 1] || svga->fullchange) {
-            p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-
-            if (svga->firstline_draw == 2000)
-                svga->firstline_draw = svga->displine;
-            svga->lastline_draw = svga->displine;
-
-            if (!svga->remap_required) {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 4) {
-                    dat0 = *(uint32_t *) (&svga->vram[svga->memaddr & svga->vram_display_mask]);
-                    dat1 = *(uint32_t *) (&svga->vram[(svga->memaddr + 4) & svga->vram_display_mask]);
-                    dat2 = *(uint32_t *) (&svga->vram[(svga->memaddr + 8) & svga->vram_display_mask]);
-
-                    *p++ = lookup_lut(dat0 & 0xffffff);
-                    *p++ = lookup_lut((dat0 >> 24) | ((dat1 & 0xffff) << 8));
-                    *p++ = lookup_lut((dat1 >> 16) | ((dat2 & 0xff) << 16));
-                    *p++ = lookup_lut(dat2 >> 8);
-
-                    svga->memaddr += 12;
-                }
-            } else {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 4) {
-                    addr = svga->remap_func(svga, svga->memaddr);
-                    dat0 = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
-                    addr = svga->remap_func(svga, svga->memaddr + 4);
-                    dat1 = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
-                    addr = svga->remap_func(svga, svga->memaddr + 8);
-                    dat2 = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
-
-                    *p++ = lookup_lut(dat0 & 0xffffff);
-                    *p++ = lookup_lut((dat0 >> 24) | ((dat1 & 0xffff) << 8));
-                    *p++ = lookup_lut((dat1 >> 16) | ((dat2 & 0xff) << 16));
-                    *p++ = lookup_lut(dat2 >> 8);
-
-                    svga->memaddr += 12;
-                }
-            }
-            svga->memaddr &= svga->vram_display_mask;
-        }
-    }
-}
-
-void
-svga_render_32bpp_lowres(svga_t *svga)
-{
-    int       x;
-    uint32_t *p;
-    uint32_t  dat;
-    uint32_t  changed_addr;
-    uint32_t  addr;
-
-    if (((svga->displine + svga->y_add) < 0) ||
-        (svga->monitor->target_buffer == NULL) ||
-        (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
-        return;
-
-    if (svga->force_old_addr) {
-        if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->fullchange) {
-            if (svga->firstline_draw == 2000)
-                svga->firstline_draw = svga->displine;
-            svga->lastline_draw = svga->displine;
-
-            for (x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-                dat = svga->vram[svga->memaddr] | (svga->vram[svga->memaddr + 1] << 8) | (svga->vram[svga->memaddr + 2] << 16);
-                svga->memaddr += 4;
-                svga->memaddr &= svga->vram_display_mask;
-                svga->monitor->target_buffer->line[svga->displine + svga->y_add][(x << 1) + svga->x_add] = svga->monitor->target_buffer->line[svga->displine + svga->y_add][(x << 1) + 1 + svga->x_add] = lookup_lut(dat);
-            }
-        }
-    } else {
-        changed_addr = svga->remap_func(svga, svga->memaddr);
-
-        if (svga->changedvram[changed_addr >> 12] || svga->changedvram[(changed_addr >> 12) + 1] || svga->fullchange) {
-            p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-
-            if (svga->firstline_draw == 2000)
-                svga->firstline_draw = svga->displine;
-            svga->lastline_draw = svga->displine;
-
-            if (!svga->remap_required) {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-                    dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 2)) & svga->vram_display_mask]);
-                    *p++ = lookup_lut(dat & 0xffffff);
-                    *p++ = lookup_lut(dat & 0xffffff);
-                }
-                svga->memaddr += (x * 4);
-            } else {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-                    addr = svga->remap_func(svga, svga->memaddr);
-                    dat  = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
-                    *p++ = lookup_lut(dat & 0xffffff);
-                    *p++ = lookup_lut(dat & 0xffffff);
-                    svga->memaddr += 4;
-                }
-                svga->memaddr &= svga->vram_display_mask;
-            }
-        }
-    }
-}
-
-void
-svga_render_32bpp_highres(svga_t *svga)
-{
-    int       x;
-    uint32_t *p;
-    uint32_t  dat;
-    uint32_t  changed_addr;
-    uint32_t  addr;
-
-    if (((svga->displine + svga->y_add) < 0) ||
-        (svga->monitor->target_buffer == NULL) ||
-        (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
-        return;
-
-    if (svga->force_old_addr) {
-        if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->changedvram[(svga->memaddr >> 12) + 2] || svga->fullchange) {
-            p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-
-            if (svga->firstline_draw == 2000)
-                svga->firstline_draw = svga->displine;
-            svga->lastline_draw = svga->displine;
-
-            for (x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-                dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 2)) & svga->vram_display_mask]);
-                p[x] = lookup_lut(dat & 0xffffff);
-            }
-            svga->memaddr += 4;
-            svga->memaddr &= svga->vram_display_mask;
-        }
-    } else {
-        changed_addr = svga->remap_func(svga, svga->memaddr);
-
-        if (svga->changedvram[changed_addr >> 12] || svga->changedvram[(changed_addr >> 12) + 1] || svga->fullchange) {
-            p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-
-            if (svga->firstline_draw == 2000)
-                svga->firstline_draw = svga->displine;
-            svga->lastline_draw = svga->displine;
-
-            if (!svga->remap_required) {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-                    dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 2)) & svga->vram_display_mask]);
-                    *p++ = lookup_lut(dat & 0xffffff);
-                }
-                svga->memaddr += (x * 4);
-            } else {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-                    addr = svga->remap_func(svga, svga->memaddr);
-                    dat  = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
-                    *p++ = lookup_lut(dat & 0xffffff);
-
-                    svga->memaddr += 4;
-                }
-            }
-            svga->memaddr &= svga->vram_display_mask;
-        }
-    }
-}
-
-void
-svga_render_ABGR8888_highres(svga_t *svga)
-{
-    int       x;
-    uint32_t *p;
-    uint32_t  dat;
-    uint32_t  changed_addr;
-    uint32_t  addr;
-
-    if (((svga->displine + svga->y_add) < 0) ||
-        (svga->monitor->target_buffer == NULL) ||
-        (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
-        return;
-
-    changed_addr = svga->remap_func(svga, svga->memaddr);
-
-    if (svga->changedvram[changed_addr >> 12] || svga->changedvram[(changed_addr >> 12) + 1] || svga->fullchange) {
-        p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-
-        if (svga->firstline_draw == 2000)
-            svga->firstline_draw = svga->displine;
-        svga->lastline_draw = svga->displine;
-
-        if (!svga->remap_required) {
-            for (x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-                dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 2)) & svga->vram_display_mask]);
-                *p++ = lookup_lut(((dat & 0xff0000) >> 16) | (dat & 0x00ff00) | ((dat & 0x0000ff) << 16));
-            }
-            svga->memaddr += x * 4;
-        } else {
-            for (x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-                addr = svga->remap_func(svga, svga->memaddr);
-                dat  = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
-                *p++ = lookup_lut(((dat & 0xff0000) >> 16) | (dat & 0x00ff00) | ((dat & 0x0000ff) << 16));
-
-                svga->memaddr += 4;
-            }
-        }
-        svga->memaddr &= svga->vram_display_mask;
-    }
-}
-
-void
-svga_render_RGBA8888_highres(svga_t *svga)
-{
-    int       x;
-    uint32_t *p;
-    uint32_t  dat;
-    uint32_t  changed_addr;
-    uint32_t  addr;
-
-    if (((svga->displine + svga->y_add) < 0) ||
-        (svga->monitor->target_buffer == NULL) ||
-        (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
-        return;
-
-    changed_addr = svga->remap_func(svga, svga->memaddr);
-
-    if (svga->changedvram[changed_addr >> 12] || svga->changedvram[(changed_addr >> 12) + 1] || svga->fullchange) {
-        p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
-
-        if (svga->firstline_draw == 2000)
-            svga->firstline_draw = svga->displine;
-        svga->lastline_draw = svga->displine;
-
-        if (!svga->remap_required) {
-            for (x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-                dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 2)) & svga->vram_display_mask]);
-                *p++ = lookup_lut(dat >> 8);
-            }
-            svga->memaddr += (x * 4);
-        } else {
-            for (x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-                addr = svga->remap_func(svga, svga->memaddr);
-                dat  = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
-                *p++ = lookup_lut(dat >> 8);
-
-                svga->memaddr += 4;
-            }
-        }
-        svga->memaddr &= svga->vram_display_mask;
-    }
-}
+void svga_render_32bpp_lowres(svga_t *svga) { svga_render_32bit(svga, ORDER_XRGB, true); }
+void svga_render_32bpp_highres(svga_t *svga) { svga_render_32bit(svga, ORDER_XRGB, false); }
+void svga_render_ABGR8888_highres(svga_t *svga) { svga_render_32bit(svga, ORDER_XBGR, false); }
+void svga_render_RGBA8888_highres(svga_t *svga) { svga_render_32bit(svga, ORDER_RGBX, false); }

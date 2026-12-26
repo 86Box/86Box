@@ -1,0 +1,454 @@
+/* uPD7220 behaviour measured on a Robotron EC 1834 COL adapter, and the
+ * display-line helpers its front end uses. The PC-98 graphics tests cover the
+ * command set and the drawing engine. */
+#include <86box/vid_upd7220.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static unsigned failures;
+static unsigned checks;
+#define CHECK(expr)                                                    \
+    do {                                                               \
+        checks++;                                                      \
+        if (!(expr)) {                                                 \
+            fprintf(stderr, "%s:%d: %s\n", __func__, __LINE__, #expr); \
+            failures++;                                                \
+            return;                                                    \
+        }                                                              \
+    } while (0)
+
+/* 24.6 MHz / 8 on the 2xWCLK pin, and 52 display cycles a line. */
+#define COL_CLOCK_MHZ   3.075
+#define COL_LINE_CLOCKS 104u
+
+static upd7220_t g;
+static uint16_t  ram[0x40000];
+static unsigned  writes;
+static int       drq;
+
+static uint16_t
+rd(void *opaque, uint32_t addr)
+{
+    (void) opaque;
+    return ram[addr];
+}
+
+static void
+wr(void *opaque, uint32_t addr, uint16_t value)
+{
+    (void) opaque;
+    ram[addr] = value;
+    writes++;
+}
+
+static void
+drq_changed(void *opaque, int level)
+{
+    (void) opaque;
+    drq = level;
+}
+
+/* Send a command without waiting for its execution. */
+static void
+send(uint8_t op, const uint8_t *p, unsigned n)
+{
+    upd7220_write(&g, 1, op);
+    for (unsigned i = 0; i < n; i++)
+        upd7220_write(&g, 0, p[i]);
+}
+
+/* Let queued bytes be decoded and drawing end, but not a DMA. */
+static void
+cmd(uint8_t op, const uint8_t *p, unsigned n)
+{
+    send(op, p, n);
+    for (unsigned i = 0; i < 100000 && (g.fifo_count || g.busy_clocks || g.work_kind); i++)
+        upd7220_advance(&g, 1);
+}
+
+static void
+figs(unsigned dir, unsigned dc, unsigned d)
+{
+    const uint8_t p[] = { (uint8_t) dir, (uint8_t) dc, (uint8_t) (dc >> 8),
+                          (uint8_t) d, (uint8_t) (d >> 8) };
+    cmd(0x4c, p, sizeof(p));
+}
+
+static void
+cursor(uint32_t addr, unsigned dot)
+{
+    const uint8_t p[] = { (uint8_t) addr, (uint8_t) (addr >> 8),
+                          (uint8_t) ((addr >> 16) | (dot << 4)) };
+    cmd(0x49, p, sizeof(p));
+}
+
+static void
+mask(unsigned value)
+{
+    const uint8_t p[] = { (uint8_t) value, (uint8_t) (value >> 8) };
+    cmd(0x4a, p, sizeof(p));
+}
+
+static void
+param(uint8_t op, uint8_t value)
+{
+    cmd(op, &value, 1);
+}
+
+/* 40 display cycles, HFP 4, HS 3, HBP 5, VS 4, as every COL mode uses. */
+static void
+col_mode(uint8_t p1, unsigned al, unsigned vfp, unsigned vbp, uint8_t pitch)
+{
+    const uint8_t sync[] = { p1, 0x26, 0x82, 0x0c, 0x04, (uint8_t) vfp, (uint8_t) al,
+                             (uint8_t) ((al >> 8) | (vbp << 2)) };
+    memset(ram, 0, sizeof(ram));
+    writes = 0;
+    drq    = 0;
+    upd7220_init(&g, NULL, rd, wr);
+    g.drq_changed = drq_changed;
+    cmd(0x00, sync, sizeof(sync));
+    cmd(0x6b, NULL, 0);
+    param(0x47, pitch);
+    upd7220_enable_bus_timing(&g, 1);
+}
+
+static void
+col_graphics(void)
+{
+    col_mode(0x16, 480, 1, 21, 80);
+}
+
+static void
+sync_and_pitch(void)
+{
+    const uint8_t sync[] = { 0x16, 0x26, 0x82, 0x0c, 0x04, 0x01, 0xe0, 0x55 };
+
+    col_graphics();
+    CHECK(g.aw == 40 && g.hfp == 4 && g.hs == 3 && g.hbp == 5);
+    CHECK(g.al == 480 && g.vfp == 1 && g.vs == 4 && g.vbp == 21 && g.pitch == 80);
+
+    /* A whole SYNC loads PITCH from AW. */
+    cmd(0x0f, sync, sizeof(sync));
+    CHECK(g.pitch == 40 && g.de);
+    param(0x47, 84);
+
+    /* Changing only P1 leaves the raster position and the pitch alone. */
+    upd7220_set_bus_position(&g, 10, 100);
+    send(0x0f, sync, 1);
+    upd7220_advance(&g, 2 * COL_LINE_CLOCKS);
+    send(0x0f, (const uint8_t[]) { 0x06 }, 1);
+    upd7220_advance(&g, 2 * COL_LINE_CLOCKS);
+    CHECK(g.mode == 0x06 && g.pitch == 84 && g.aw == 40 && g.al == 480 && g.vbp == 21);
+    CHECK(g.bus_hclock == 10 && g.bus_line == 104);
+}
+
+static void
+cursor_and_mask(void)
+{
+    const uint8_t address[] = { 0x34, 0x12 };
+
+    col_graphics();
+    mask(0x00ff);
+    cmd(0x49, address, sizeof(address));
+    CHECK(g.ead == 0x1234 && g.mask == 0x00ff);
+    cursor(0x21234, 5);
+    CHECK(g.ead == 0x21234 && g.mask == 0x0020);
+}
+
+static void
+word_writes(void)
+{
+    const uint8_t ones[]  = { 0xff, 0xff };
+    const uint8_t lsb0[]  = { 0xfe, 0xff };
+    const uint8_t text[]  = { 0x41, 0x1e };
+
+    /* Graphics mode takes bit 0 of the parameter; MASK selects the bits. */
+    col_graphics();
+    for (unsigned i = 0; i < 0x1000; i++)
+        ram[i] = 0x5555;
+    cursor(0x100, 0);
+    figs(0, 3, 0);
+    mask(0x0ff0);
+    cmd(0x20, ones, 2);
+    for (unsigned row = 0; row < 4; row++)
+        CHECK(ram[0x100 + row * 80] == 0x5ff5);
+    CHECK(writes == 4 && g.ead == 0x100 + 4 * 80 && g.mask == 0x0ff0);
+
+    /* DC is used up; DIR stays. */
+    cmd(0x20, lsb0, 2);
+    CHECK(writes == 5 && ram[0x100 + 4 * 80] == 0x5005 && g.ead == 0x100 + 5 * 80);
+    mask(0xff00);
+    cmd(0x23, ones, 2);
+    CHECK(writes == 6 && ram[0x100 + 5 * 80] == 0xff55 && g.ead == 0x100 + 6 * 80);
+
+    /* Character mode writes both bytes as they are. */
+    col_mode(0x34, 400, 25, 45, 80);
+    cursor(0x10, 0);
+    figs(2, 1, 0);
+    mask(0xffff);
+    cmd(0x20, text, 2);
+    CHECK(ram[0x10] == 0x1e41 && ram[0x11] == 0x1e41 && writes == 2);
+}
+
+/* Time for a WDAT fill, starting with a frame. */
+static double
+fill_us_per_word(unsigned words, int flashless)
+{
+    const uint8_t zeros[] = { 0, 0 };
+    unsigned      clocks  = 0;
+
+    col_mode(flashless ? 0x16 : 0x06, 400, 25, 45, 80);
+    mask(0xffff);
+    figs(2, words - 1, 0);
+    upd7220_set_bus_position(&g, 0, 0);
+    send(0x20, zeros, 2);
+    while (writes < words && clocks < 100000000u) {
+        upd7220_advance(&g, 1);
+        clocks++;
+    }
+    return clocks / COL_CLOCK_MHZ / words;
+}
+
+static void
+fill_rate(void)
+{
+    const double flash     = fill_us_per_word(16384, 0);
+    const double flashless = fill_us_per_word(16384, 1);
+
+    printf("COL WDAT fill: F=0 %.2f us/word, F=1 %.2f us/word\n", flash, flashless);
+    /* Measured with 4096-word fills and the host's command overhead: 2.7 and
+     * 6.2 us. The overhead is the same in both, so compare the difference. */
+    CHECK(flash > 1.3 && flash < 1.5);
+    CHECK(flashless - flash > 3.2 && flashless - flash < 3.8);
+}
+
+/* Serve DMA requests like an 8257 that needs 9 clocks of 4.9152 MHz a byte.
+ * Every byte carries its number. Returns the total moved so far. */
+static unsigned dma_bytes;
+
+static unsigned
+serve_dma(unsigned lines)
+{
+    const double byte_clocks = 9.0 / 4.9152 * COL_CLOCK_MHZ;
+    double       ready       = 0.0;
+
+    for (unsigned clock = 0; clock < lines * COL_LINE_CLOCKS; clock++) {
+        if (!drq)
+            ready = clock + 1;
+        else if (ready <= clock) {
+            upd7220_dack_write(&g, (uint8_t) dma_bytes++);
+            ready += byte_clocks;
+        }
+        upd7220_advance(&g, 1);
+    }
+    return dma_bytes;
+}
+
+static void
+dma_raster_lines(void)
+{
+    /* 384 active lines: VBP 63, AL 384, VFP 55, VS 4, as measured. */
+    static const struct {
+        unsigned line, always, all_vblank;
+    } cases[] = {
+        { 0, 1, 1 }, { 62, 1, 1 }, { 63, 0, 0 }, { 446, 0, 0 },
+        { 447, 0, 1 }, { 501, 0, 1 }, { 502, 0, 1 }, { 505, 0, 1 }
+    };
+    for (unsigned all = 0; all < 2; all++) {
+        col_mode(0x16, 384, 55, 63, 80);
+        CHECK(g.options == 0);
+        upd7220_set_options(&g, all ? UPD7220_OPT_DMA_ALL_VBLANK : 0);
+        mask(0xffff);
+        figs(2, 767, 3);
+        cmd(0x24, NULL, 0);
+        for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            upd7220_set_bus_position(&g, 0, (uint16_t) cases[i].line);
+            CHECK(drq == (int) (all ? cases[i].all_vblank : cases[i].always));
+            /* Never in the horizontal blank. */
+            upd7220_set_bus_position(&g, 80, (uint16_t) cases[i].line);
+            CHECK(!drq);
+        }
+        /* With F=0 the active lines are open too. */
+        g.mode = 0x06;
+        upd7220_set_bus_position(&g, 0, 100);
+        CHECK(drq);
+        upd7220_set_bus_position(&g, 0, 460);
+        CHECK(drq == (int) all);
+    }
+    upd7220_reset(&g);
+    CHECK(g.options == UPD7220_OPT_DMA_ALL_VBLANK && !drq);
+    upd7220_init(&g, NULL, rd, wr);
+    CHECK(g.options == 0);
+}
+
+static void
+dma_rate_and_rectangle(void)
+{
+    col_mode(0x16, 384, 55, 63, 84);
+    upd7220_set_options(&g, UPD7220_OPT_DMA_ALL_VBLANK);
+    cursor(0x1000, 0);
+    figs(2, 767, 3);
+    mask(0xffff);
+    upd7220_set_bus_position(&g, 0, 300);
+    cmd(0x24, NULL, 0);
+    upd7220_set_bus_position(&g, 0, 300);
+
+    dma_bytes = 0;
+
+    /* Issued in the picture: starts with the front porch, stops when the next
+     * picture begins and goes on in the blank after it. */
+    CHECK(serve_dma(147) == 0);
+    unsigned first = serve_dma(122);
+    printf("COL DMA: %u bytes in 122 blank lines, %.1f a line\n", first, first / 122.0);
+    CHECK(first >= 13 * 122 && first <= 15 * 122);
+    CHECK(serve_dma(384) == first && (upd7220_read(&g, 0) & UPD7220_SR_DMA));
+    CHECK(serve_dma(122) == 768 * 4 && !(upd7220_read(&g, 0) & UPD7220_SR_DMA));
+    CHECK(!drq && writes == 768 * 2);
+    for (unsigned row = 0; row < 768; row++) {
+        const unsigned n = (row * 4) & 0xff;
+        CHECK(ram[0x1000 + row * 84] == (n | ((n + 1) << 8)));
+        CHECK(ram[0x1001 + row * 84] == ((n + 2) | ((n + 3) << 8)));
+        CHECK(ram[0x1002 + row * 84] == 0);
+    }
+}
+
+static void
+pram(uint32_t sad, unsigned len, unsigned im, unsigned wd, unsigned area)
+{
+    const uint8_t p[] = { (uint8_t) sad, (uint8_t) (sad >> 8),
+                          (uint8_t) (((sad >> 16) & 3) | ((len & 15) << 4)),
+                          (uint8_t) ((len >> 4) | (im << 6) | (wd << 7)) };
+    cmd((uint8_t) (0x70 | (area * 4)), p, sizeof(p));
+}
+
+static void
+latched_partitions(void)
+{
+    upd7220_partition_t    live;
+    upd7220_partition_t    latched;
+    upd7220_display_line_t l;
+
+    col_mode(0x16, 384, 55, 63, 84);
+    pram(0x12340, 352, 0, 1, 0);
+    pram(0x8000, 32, 0, 1, 1);
+    upd7220_latch_partitions(&g, 0x0f);
+
+    pram(0x12344, 100, 0, 1, 0);
+    pram(0x8100, 32, 0, 1, 1);
+    upd7220_get_graphics_partition(&g, 0, &live);
+    upd7220_get_latched_graphics_partition(&g, 0, &latched);
+    CHECK(live.sad == 0x12344 && live.len == 100);
+    CHECK(latched.sad == 0x12340 && latched.len == 352 && latched.wd && !latched.im);
+    CHECK(upd7220_get_display_line(&g, 351, &l) && l.addr == 0x12340 + 351 * 84);
+
+    upd7220_latch_partitions(&g, 1u << 1);
+    CHECK(upd7220_get_display_line(&g, 0, &l) && l.addr == 0x12340);
+    CHECK(upd7220_get_display_line(&g, 353, &l) && l.addr == 0x8100 + 84 && l.area == 1);
+    upd7220_latch_partitions(&g, 1u << 0);
+    CHECK(upd7220_get_display_line(&g, 0, &l) && l.addr == 0x12344);
+    CHECK(upd7220_get_display_line(&g, 100, &l) && l.addr == 0x8100 && l.area == 1);
+}
+
+static void
+graphics_lines(void)
+{
+    const uint8_t          cgalike[] = { 0x01, 0x4c, 0x72 };
+    upd7220_display_line_t l;
+
+    /* The line stride is PITCH; the 4 addresses after the 80 shown are not
+     * displayed. Address bit 0 is passed on to the board. */
+    col_mode(0x16, 480, 1, 21, 84);
+    pram(1, 352, 0, 1, 0);
+    pram(0x2000, 128, 0, 1, 1);
+    /* RA8 to RA15 are a pattern here, not areas 2 and 3. */
+    pram(0x3000, 128, 0, 1, 2);
+    upd7220_latch_partitions(&g, 0x0f);
+    CHECK(upd7220_get_display_line(&g, 10, &l));
+    CHECK(l.addr == 1 + 10 * 84 && l.words == 80 && l.step == 2 && !l.row_line && !l.character);
+    CHECK(upd7220_get_display_line(&g, 479, &l) && l.addr == 0x2000 + 127 * 84);
+    CHECK(!upd7220_get_display_line(&g, 480, &l));
+    CHECK(!upd7220_cursor_visible(&g, &l, 0, 0));
+
+    /* 320 x 200: character mode, zoom 2, two lines a row, 400 lines long. */
+    col_mode(0x34, 400, 25, 45, 40);
+    cmd(0x4b, cgalike, sizeof(cgalike));
+    param(0x46, 0x10);
+    pram(0, 400, 0, 1, 0);
+    upd7220_latch_partitions(&g, 0x0f);
+    CHECK(upd7220_get_display_line(&g, 1, &l) && l.addr == 0 && l.row_line == 0 && l.words == 40);
+    CHECK(upd7220_get_display_line(&g, 2, &l) && l.addr == 0 && l.row_line == 1);
+    CHECK(upd7220_get_display_line(&g, 399, &l) && l.addr == 99 * 40 && l.row_line == 1);
+
+    /* Mixed mode: an image area is scanned once per line at half the rate. */
+    col_mode(0x14, 400, 25, 45, 80);
+    pram(0x20000, 100, 1, 0, 0);
+    pram(0x100, 300, 0, 0, 1);
+    param(0x4b, 0x8f);
+    upd7220_latch_partitions(&g, 0x0f);
+    CHECK(upd7220_get_display_line(&g, 5, &l));
+    CHECK(l.addr == 0x20000 + 5 * 40 && l.words == 20 && l.step == 1 && !l.character);
+    CHECK(upd7220_get_display_line(&g, 100, &l) && l.character && l.words == 40);
+}
+
+static void
+text_lines_and_cursor(void)
+{
+    /* 80 x 25: 16 lines a row, blinking cursor on lines 12 to 14, BR 9. */
+    const uint8_t          cchar[] = { 0x8f, 0x4c, 0x72 };
+    const uint8_t          steady[] = { 0x8f, 0x6c, 0x72 };
+    const uint8_t          odd[]    = { 0xa7, 0x00 }; /* 2 * 80 + 7 */
+    upd7220_display_line_t l;
+    unsigned               shown = 0;
+
+    col_mode(0x34, 400, 25, 45, 80);
+    cmd(0x4b, cchar, sizeof(cchar));
+    pram(0, 400, 0, 1, 0);
+    upd7220_latch_partitions(&g, 0x0f);
+    cmd(0x49, odd, sizeof(odd));
+    CHECK(g.dc && !g.sc && g.lr == 16 && g.ctop == 12 && g.cbot == 14 && g.br == 9);
+
+    /* The cursor may be on either word of a display cycle. */
+    for (unsigned line = 0; line < 400; line++) {
+        CHECK(upd7220_get_display_line(&g, line, &l));
+        CHECK(l.addr == line / 16 * 80 && l.row_line == line % 16 && l.words == 80 && l.step == 2 && l.character);
+        for (unsigned word = 0; word < l.words; word += l.step)
+            for (unsigned half = 0; half < l.step; half++)
+                if (upd7220_cursor_visible(&g, &l, l.addr + word + half, 0)) {
+                    CHECK(line >= 44 && line <= 46 && word == 6 && half == 1);
+                    shown++;
+                }
+    }
+    CHECK(shown == 3);
+    CHECK(upd7220_get_display_line(&g, 44, &l));
+    CHECK(upd7220_cursor_visible(&g, &l, 167, 17) && !upd7220_cursor_visible(&g, &l, 167, 18));
+    CHECK(!upd7220_cursor_visible(&g, &l, 167, 35) && upd7220_cursor_visible(&g, &l, 167, 36));
+    cmd(0x4b, steady, sizeof(steady));
+    CHECK(upd7220_cursor_visible(&g, &l, 167, 18));
+    param(0x4b, 0x0f);
+    CHECK(!upd7220_cursor_visible(&g, &l, 167, 18));
+
+    /* 13-bit character addresses wrap; the row goes on across areas. */
+    pram(8191, 24, 0, 1, 0);
+    pram(400, 376, 0, 1, 1);
+    upd7220_latch_partitions(&g, 0x0f);
+    CHECK(upd7220_get_display_line(&g, 16, &l) && l.addr == 79 && l.row_line == 0);
+    CHECK(upd7220_get_display_line(&g, 24, &l) && l.addr == 400 && l.row_line == 8);
+    CHECK(upd7220_get_display_line(&g, 32, &l) && l.addr == 480 && l.row_line == 0);
+}
+
+int
+main(void)
+{
+    sync_and_pitch();
+    cursor_and_mask();
+    word_writes();
+    fill_rate();
+    dma_raster_lines();
+    dma_rate_and_rectangle();
+    latched_partitions();
+    graphics_lines();
+    text_lines_and_cursor();
+    printf("uPD7220: %u checks, %u failures\n", checks, failures);
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}

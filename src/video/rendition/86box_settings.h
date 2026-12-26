@@ -14,7 +14,7 @@
      .default_int = 1},
 
 #define RDV86_RENDERING_CONFIG \
-    {.name = "", .description = "Experimental rendering", .type = CONFIG_GROUP}, \
+    {.name = "", .description = "Render behavior", .type = CONFIG_GROUP}, \
     {.name = "experimental_math_perspective", .description = "Mathematical perspective correction", \
      .type = CONFIG_BINARY, .default_int = 0},
 

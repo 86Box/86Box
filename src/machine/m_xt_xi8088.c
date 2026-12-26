@@ -46,19 +46,11 @@ xi8088_turbo_get(void)
 void
 xi8088_turbo_set(uint8_t value)
 {
-    int c;
-
     if (!xi8088.turbo_setting)
         return;
 
     xi8088.turbo = value;
-    if (!value) {
-        c   = cpu;
-        cpu = 0; /* 8088/4.77 */
-        cpu_set();
-        cpu = c;
-    } else
-        cpu_set();
+    cpu_set_turbo(value);
 }
 
 int

@@ -92,75 +92,103 @@ static const joystick_t joystick_none = {
 static const struct {
     const joystick_t *joystick;
 } joysticks[] = {
-    { &joystick_none                               },
-    { &joystick_generic_paddle                     },
-    { &joystick_2axis_1button                      },
-    { &joystick_2axis_2button                      },
-    { &joystick_2axis_3button                      },
-    { &joystick_2axis_4button                      },
-    { &joystick_2axis_6button                      },
-    { &joystick_2axis_8button                      },
-    { &joystick_3axis_2button                      },
-    { &joystick_3axis_3button                      },
-    { &joystick_3axis_4button                      },
-    { &joystick_4axis_2button                      },
-    { &joystick_4axis_3button                      },
-    { &joystick_4axis_4button                      },
-    { &joystick_2button_gamepad                    },
-    { &joystick_3button_gamepad                    },
-    { &joystick_4button_gamepad                    },
-    { &joystick_6button_gamepad                    },
-    { &joystick_gravis_gamepad                     },
-    { &joystick_2button_flight_yoke                },
-    { &joystick_3button_flight_yoke                },
-    { &joystick_4button_flight_yoke                },
-    { &joystick_2button_yoke_throttle              },
-    { &joystick_3button_yoke_throttle              },
-    { &joystick_4button_yoke_throttle              },
-    { &joystick_steering_wheel_2_button            },
-    { &joystick_steering_wheel_3_button            },
-    { &joystick_steering_wheel_4_button            },
-    { &joystick_ch_flightstick                     },
-    { &joystick_ch_flightstick_ch_pedals           },
-    { &joystick_ch_flightstick_ch_pedals_pro       },
-    { &joystick_ch_flightstick_pro                 },
-    { &joystick_ch_flightstick_pro_ch_pedals       },
-    { &joystick_ch_flightstick_pro_ch_pedals_pro   },
-    { &joystick_ch_virtual_pilot                   },
-    { &joystick_ch_virtual_pilot_ch_pedals         },
-    { &joystick_ch_virtual_pilot_ch_pedals_pro     },
-    { &joystick_ch_virtual_pilot_pro               },
-    { &joystick_ch_virtual_pilot_pro_ch_pedals     },
-    { &joystick_ch_virtual_pilot_pro_ch_pedals_pro },
-    { &joystick_sw_pad                             },
-    { &joystick_logitech_wingman                   },
-    { &joystick_logitech_wingman_extreme_3d        },
+    { &joystick_none                                    },
+    { &joystick_generic_paddle                          },
+    { &joystick_2axis_1button                           },
+    { &joystick_2axis_2button                           },
+    { &joystick_2axis_3button                           },
+    { &joystick_2axis_4button                           },
+    { &joystick_2axis_6button                           },
+    { &joystick_2axis_8button                           },
+    { &joystick_3axis_2button                           },
+    { &joystick_3axis_3button                           },
+    { &joystick_3axis_4button                           },
+    { &joystick_4axis_2button                           },
+    { &joystick_4axis_3button                           },
+    { &joystick_4axis_4button                           },
+    { &joystick_2button_gamepad                         },
+    { &joystick_3button_gamepad                         },
+    { &joystick_4button_gamepad                         },
+    { &joystick_6button_gamepad                         },
+    { &joystick_usb_gamepad                             },
+    { &joystick_usb_gamepad_6axis                       },
+    { &joystick_usb_gamepad_2axis_8button               },
+    { &joystick_usb_gamepad_3axis_8button               },
+    { &joystick_usb_gamepad_4axis_8button               },
+    { &joystick_usb_joystick_2axis_8button              },
+    { &joystick_usb_joystick_3axis_8button              },
+    { &joystick_usb_joystick_4axis_8button              },
+    { &joystick_gravis_gamepad                          },
+    { &joystick_2button_flight_yoke                     },
+    { &joystick_3button_flight_yoke                     },
+    { &joystick_4button_flight_yoke                     },
+    { &joystick_2button_yoke_throttle                   },
+    { &joystick_3button_yoke_throttle                   },
+    { &joystick_4button_yoke_throttle                   },
+    { &joystick_steering_wheel_2_button                 },
+    { &joystick_steering_wheel_3_button                 },
+    { &joystick_steering_wheel_4_button                 },
+    { &joystick_ch_flightstick                          },
+    { &joystick_ch_flightstick_ch_pedals                },
+    { &joystick_ch_flightstick_ch_pedals_pro            },
+    { &joystick_ch_flightstick_pro                      },
+    { &joystick_ch_flightstick_pro_ch_pedals            },
+    { &joystick_ch_flightstick_pro_ch_pedals_pro        },
+    { &joystick_ch_virtual_pilot                        },
+    { &joystick_ch_virtual_pilot_ch_pedals              },
+    { &joystick_ch_virtual_pilot_ch_pedals_pro          },
+    { &joystick_ch_virtual_pilot_pro                    },
+    { &joystick_ch_virtual_pilot_pro_ch_pedals          },
+    { &joystick_ch_virtual_pilot_pro_ch_pedals_pro      },
+    { &joystick_sw_pad                                  },
+    { &joystick_logitech_wingman                        },
+    { &joystick_logitech_wingman_extreme_3d             },
 #if 0
-    { &joystick_logitech_wingman_gamepad           },
+    { &joystick_logitech_wingman_gamepad                },
 #endif
-    { &joystick_logitech_wingman_gamepad_extreme   },
+    { &joystick_logitech_wingman_gamepad_extreme        },
 #if 0
-    { &joystick_logitech_thunderpad                },
-    { &joystick_logitech_sidecar                   },
-    { &joystick_logitech_cyberman_2                },
-    { &joystick_logitech_wingman_interceptor       },
-    { &joystick_logitech_wingman_formula           },
+    { &joystick_logitech_thunderpad                     },
+    { &joystick_logitech_sidecar                        },
+    { &joystick_logitech_cyberman_2                     },
+    { &joystick_logitech_wingman_interceptor            },
+    { &joystick_logitech_wingman_formula                },
 #endif
-    { &joystick_tm_fcs                             },
-    { &joystick_tm_fcs_rcs                         },
-    { &joystick_tm_formula_t1t2                    },
-    { &joystick_tm_formula_t1t2wa                  },
-    { &joystick_creative_gamepad                   },
-    { &joystick_creative_cobra                     },
-    { &joystick_gravis_gamepad_pro                 },
-    { &joystick_gravis_gamepad_pro_rudder          },
-    { &joystick_gravis_blackhawk_digital           },
+    { &joystick_tm_fcs                                  },
+    { &joystick_tm_fcs_rcs                              },
+    { &joystick_tm_formula_t1t2                         },
+    { &joystick_tm_formula_t1t2wa                       },
+    { &joystick_creative_gamepad                        },
+    { &joystick_creative_cobra                          },
+    { &joystick_creative_cobra2_usb                     },
+    { &joystick_sidewinder_pad_usb                      },
+    { &joystick_sidewinder_precision_pro_usb            },
+    { &joystick_sidewinder_freestyle_pro_usb            },
+    { &joystick_tm_rage3d_usb                           },
+    { &joystick_tm_top_gun_usb                          },
+    { &joystick_tm_top_gun_rev2_usb                     },
+    { &joystick_nec_pk_gp201_usb                        },
+    { &joystick_nec_pk_gp301_usb                        },
+    { &joystick_logitech_wingman_extreme_usb            },
+    { &joystick_logitech_wingman_extreme_throttle_usb   },
+    { &joystick_genius_joystick_usb                     },
+    { &joystick_genius_gamepad_usb                      },
+    { &joystick_guillemot_jet_leader_usb                },
+    { &joystick_logitech_wingman_formula_yellow_usb     },
+    { &joystick_logitech_wingman_extreme_digital_3d_usb },
+    { &joystick_logitech_wingman_gamepad_extreme_usb    },
+    { &joystick_logitech_wingman_gamepad_usb            },
+    { &joystick_gravis_gamepad_pro                      },
 #if 0
-    { &joystick_gravis_xterminator_digital         },
-    { &joystick_gravis_xterminator_dualcontrol     },
-    { &joystick_gravis_eliminator_precision_pro    },
+    { &joystick_gravis_gamepad_pro_rudder               },
 #endif
-    { NULL                                         }
+    { &joystick_gravis_blackhawk_digital                },
+#if 0
+    { &joystick_gravis_xterminator_digital              },
+    { &joystick_gravis_xterminator_dualcontrol          },
+    { &joystick_gravis_eliminator_precision_pro         },
+#endif
+    { NULL                                              }
 };
 
 static joystick_instance_t *joystick_instance[GAMEPORT_MAX] = { NULL, NULL };
@@ -266,6 +294,173 @@ joystick_get_pov_count(int js)
     return joysticks[js].joystick->pov_count;
 }
 
+/* What an axis reads with no host pad behind it: the center, or for an axis
+   that rests at its minimum (see axis_rest_min) the low end, which is also what
+   a present host trigger at rest maps to. */
+int
+joystick_get_axis_rest(int js, int axis)
+{
+    return (joysticks[js].joystick->axis_rest_min & (1u << axis)) ? -32768 : 0;
+}
+
+/* How far past its center a host axis presses a button mapped to it, the same
+   distance the backends ask of an axis mapped to a hat direction. A trigger
+   rests at -32768, so this is three quarters of its pull. It has to be past
+   the center: with SDL and Raw Input a trigger can read 0 until its first
+   input, and a stick, offered too on a pad whose backend cannot tell the
+   triggers apart, rests near 0. */
+#define JOY_AXIS_PRESSED 16384
+
+/* Whether button mapping `mapping` is pressed on host pad `host`: nonzero when
+   it is. A mapping can be JOY_MAP_NONE, or name a button or axis the pad does
+   not have (a joystick type with more buttons than the pad, or a configuration
+   made with another pad); both read released. */
+int
+joystick_get_host_button(const plat_joystick_state_t *host, int mapping)
+{
+    if ((mapping >= JOY_MAP_BUTTON_AXIS) && (mapping < (JOY_MAP_BUTTON_AXIS + host->nr_axes)))
+        return host->a[host->axis[mapping - JOY_MAP_BUTTON_AXIS].id] > JOY_AXIS_PRESSED;
+
+    if ((mapping < 0) || (mapping >= host->nr_buttons))
+        return 0;
+
+    return host->b[mapping];
+}
+
+/* The two triggers of host pad `host` as one axis, for JOY_MAP_TRIGGERS: the
+   center with neither or both pulled, the maximum with the left one fully
+   pulled and the minimum with the right one. Windows gives an Xbox pad's
+   triggers to programs that do not use XInput this way, as the Z axis. On a
+   guest's Y axis the right trigger is then up, which driving games take as the
+   accelerator, and the left one is down, the brake.
+
+   Returns 0, and leaves `value` alone, when the backend does not report which
+   axes are the pad's two triggers. */
+int
+joystick_get_host_triggers(const plat_joystick_state_t *host, int *value)
+{
+    int left  = -1;
+    int right = -1;
+
+    for (int d = 0; d < host->nr_axes; d++) {
+        if (host->axis[d].role == JOY_AXIS_ROLE_LEFT_TRIGGER)
+            left = host->axis[d].id;
+        else if (host->axis[d].role == JOY_AXIS_ROLE_RIGHT_TRIGGER)
+            right = host->axis[d].id;
+    }
+    if ((left < 0) || (right < 0))
+        return 0;
+
+    /* Each trigger spans the whole axis range, so half their difference
+       spans it once. */
+    *value = (host->a[left] - host->a[right]) / 2;
+    return 1;
+}
+
+/* The host axis each guest axis of joystick type `type` takes by default
+   on host pad `plat_nr` (1-based). A guest axis with a role takes the host
+   axis the backend reports with that role, so a pad whose backend lists its
+   axes in another order (for example SDL's XInput backend, which gives LX,
+   LY, LT, RX, RY, RT) still lands on the right guest axes. Every other guest
+   axis n keeps host axis n when no guest axis has taken it; otherwise it
+   takes the first host axis that has no role and is not taken, so that a
+   pad whose backend names only some of its axes never puts two guest axes
+   on one host axis. With nothing left it keeps host axis n. A joystick type
+   with no roles (every game port type) keeps host axis n for each axis, as
+   it did before roles existed. */
+static void
+joystick_default_axes(int type, int plat_nr, int map[MAX_JOY_AXES])
+{
+    const joystick_t            *intf = joysticks[type].joystick;
+    const plat_joystick_state_t *host = &plat_joystick_state[plat_nr - 1];
+    int                          nr_axes = MIN(host->nr_axes, MAX_JOY_AXES);
+    uint8_t                      taken[MAX_JOY_AXES] = { 0 };
+    int                          has_roles = 0;
+
+    for (int axis_nr = 0; axis_nr < MAX_JOY_AXES; axis_nr++) {
+        map[axis_nr] = axis_nr;
+        if (intf->axis_roles[axis_nr] != JOY_AXIS_ROLE_NONE)
+            has_roles = 1;
+    }
+    if (!has_roles)
+        return;
+
+    for (int axis_nr = 0; axis_nr < MAX_JOY_AXES; axis_nr++) {
+        map[axis_nr] = -1;
+        if (intf->axis_roles[axis_nr] == JOY_AXIS_ROLE_NONE)
+            continue;
+        for (int d = 0; d < nr_axes; d++) {
+            if (!taken[d] && (host->axis[d].role == intf->axis_roles[axis_nr])) {
+                map[axis_nr] = d;
+                taken[d]     = 1;
+                break;
+            }
+        }
+    }
+
+    for (int axis_nr = 0; axis_nr < MAX_JOY_AXES; axis_nr++) {
+        if (map[axis_nr] >= 0)
+            continue;
+        if ((axis_nr < nr_axes) && !taken[axis_nr])
+            map[axis_nr] = axis_nr;
+        else {
+            map[axis_nr] = axis_nr;
+            for (int d = 0; d < nr_axes; d++) {
+                if (!taken[d] && (host->axis[d].role == JOY_AXIS_ROLE_NONE)) {
+                    map[axis_nr] = d;
+                    break;
+                }
+            }
+        }
+        if (map[axis_nr] < nr_axes)
+            taken[map[axis_nr]] = 1;
+    }
+}
+
+/* The default host axis for guest axis `axis_nr` of joystick type `type` on
+   host pad `plat_nr` (1-based); host axis axis_nr when that pad is not
+   present. Used for a mapping the configuration does not have, and by the
+   settings dialog when a slot is given a different host pad. */
+int
+joystick_default_axis(int type, int plat_nr, int axis_nr)
+{
+    int map[MAX_JOY_AXES];
+
+    if ((plat_nr < 1) || (plat_nr > joysticks_present) || (axis_nr < 0) || (axis_nr >= MAX_JOY_AXES))
+        return axis_nr;
+
+    joystick_default_axes(type, plat_nr, map);
+    return map[axis_nr];
+}
+
+/* Fill in the axis mappings the configuration did not have, once the host
+   pads are open. Mappings that were in the configuration are never changed.
+   A slot whose host pad is not present keeps its unset marks, so its
+   mappings stay out of the configuration and are picked when it is. */
+void
+joystick_apply_default_axis_mapping(void)
+{
+    for (int gp = 0; gp < GAMEPORT_MAX; gp++) {
+        const joystick_t *intf = joysticks[joystick_type[gp]].joystick;
+
+        for (int js = 0; js < intf->max_joysticks; js++) {
+            joystick_state_t *state = &joystick_state[gp][js];
+            int               nr    = state->plat_joystick_nr;
+
+            if (!nr || (nr > joysticks_present))
+                continue;
+
+            for (int axis_nr = 0; axis_nr < intf->axis_count; axis_nr++) {
+                if (state->axis_mapping_unset & (1u << axis_nr))
+                    state->axis_mapping[axis_nr] = joystick_default_axis(joystick_type[gp], nr, axis_nr);
+            }
+
+            /* From here on the mapping is the one in use, and is saved. */
+            state->axis_mapping_unset = 0;
+        }
+    }
+}
+
 const char *
 joystick_get_axis_name(int js, int id)
 {
@@ -282,6 +477,14 @@ const char *
 joystick_get_pov_name(int js, int id)
 {
     return joysticks[js].joystick->pov_names[id];
+}
+
+const device_t *
+joystick_get_usb_device(int js)
+{
+    if ((js >= 0) && (js < (int) (sizeof(joysticks) / sizeof(joysticks[0]))))
+        return joysticks[js].joystick->usb_device[0];
+    return NULL;
 }
 
 static void
@@ -367,8 +570,15 @@ timer_over(void *priv)
 void
 gameport_update_joystick_type(uint8_t gp)
 {
-    /* Add a standalone game port if a joystick is enabled but no other game ports exist. */
-    if (standalone_gameport_type)
+    const joystick_t *intf = joysticks[joystick_type[gp]].joystick;
+
+    /* Add a standalone game port if a joystick is enabled but no other game ports exist.
+       A USB pad needs no port, only a device for each pad that is mapped. */
+    if (intf->usb_device[0] != NULL) {
+        for (int js = 0; js < intf->max_joysticks; js++)
+            if (JOYSTICK_PRESENT(gp, js))
+                device_add(intf->usb_device[js]);
+    } else if (standalone_gameport_type)
         gameport_add(standalone_gameport_type);
 
     /* Reset the joystick interface. */

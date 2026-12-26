@@ -110,6 +110,15 @@ fdd_ready_cancel(fdd_drive_t *drv)
     drv->ready_spinup = 0;
 }
 
+void
+fdd_set_ready_delay_us(void *priv, uint32_t us)
+{
+    fdd_drive_t *drv = (fdd_drive_t *) priv;
+
+    if (drv != NULL)
+        drv->ready_delay_us = us;
+}
+
 static void
 fdd_ready_start_spinup(fdd_drive_t *drv)
 {
@@ -117,11 +126,14 @@ fdd_ready_start_spinup(fdd_drive_t *drv)
         fdd_ready_cancel(drv);
         return;
     }
-    const int      rpm       = fdd_getrpm(drv);
-    const uint64_t spinup_us = rpm > 0 ? 120000000ULL / (uint64_t) rpm : 400000ULL;
+    uint64_t spinup_us = drv->ready_delay_us;
+    if (spinup_us == 0) {
+        const int rpm = fdd_getrpm(drv);
+        spinup_us     = rpm > 0 ? 120000000ULL / (uint64_t) rpm : 400000ULL;
+    }
     if (!drv->ready_timer.callback)
         timer_add(&drv->ready_timer, fdd_ready_spinup_complete, drv, 0);
-    drv->ready_spinup        = 1;
+    drv->ready_spinup = 1;
     timer_set_delay_u64(&drv->ready_timer, spinup_us * TIMER_USEC);
 }
 
@@ -207,10 +219,8 @@ static const struct {
     { 86, FLAG_RPM_300 | FLAG_DS | FLAG_HOLE0 | FLAG_HOLE1 | FLAG_DOUBLE_STEP | FLAG_PS2,                          "3.5\" 1.44M",             "35_2hd"          },
     /* TODO: 3.5" DD, Equivalent to TEAC FD-235GF */
     //    { 86, FLAG_RPM_300 | FLAG_RPM_360 | FLAG_DS | FLAG_HOLE0 | FLAG_HOLE1 | FLAG_DOUBLE_STEP, "3.5\" 1.25M", "35_2hd_2mode" },
-    /* 3.5" HD PC-98 */
-    { 86, FLAG_RPM_300 | FLAG_RPM_360 | FLAG_DS | FLAG_HOLE0 | FLAG_HOLE1 | FLAG_DOUBLE_STEP | FLAG_INVERT_DENSEL, "3.5\" 1.25M PC-98",       "35_2hd_nec"      },
     /* 3.5" HD 3-Mode, Equivalent to TEAC FD-235HG */
-    { 86, FLAG_RPM_300 | FLAG_RPM_360 | FLAG_DS | FLAG_HOLE0 | FLAG_HOLE1 | FLAG_DOUBLE_STEP,                      "3.5\" 1.44M 300/360 RPM", "35_2hd_3mode"    },
+    { 86, FLAG_RPM_300 | FLAG_RPM_360 | FLAG_DS | FLAG_HOLE0 | FLAG_HOLE1 | FLAG_DOUBLE_STEP | FLAG_PS2,           "3.5\" 1.44M/1.25M 300/360 RPM", "35_2hd_3mode"    },
     /* 3.5" ED, Equivalent to TEAC FD-235J */
     { 86, FLAG_RPM_300 | FLAG_DS | FLAG_HOLE0 | FLAG_HOLE1 | FLAG_HOLE2 | FLAG_DOUBLE_STEP,                        "3.5\" 2.88M",             "35_2ed"          },
     /* 3.5" ED Dual RPM, Equivalent to TEAC FD-335J */
@@ -588,7 +598,7 @@ fdd_current_track(void *priv)
     return drv->track;
 }
 
-static int
+int
 fdd_type_invert_densel(int type)
 {
     int ret;
@@ -599,7 +609,8 @@ fdd_type_invert_densel(int type)
         ret = (machines[machine].init == machine_ps2_8086_init) ||
               (!!strstr(machine_getname(machine), "PS/1")) ||
               (!!strstr(machine_getname(machine), "PS/2")) ||
-              (!!strstr(machine_getname(machine), "PS/55"));
+              (!!strstr(machine_getname(machine), "PS/55")) ||
+              (!!strstr(machine_getname(machine), "PC-98"));
     } else
         ret = drive_types[type].flags & FLAG_INVERT_DENSEL;
 
@@ -1075,7 +1086,7 @@ fdd_close(void *priv)
         drv->seek_in_progress = 0;
 
     d86f_stop(drv);
-    if (pc98 && !drv->empty && drv->ctrl->media_removed)
+    if (!drv->empty && drv->ctrl && drv->ctrl->media_removed)
         drv->ctrl->media_removed(drv->ctrl_priv, drv->id & 3);
 
     fdd_format_clear(drv);

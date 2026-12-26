@@ -44,6 +44,106 @@
 #include <86box/scsi_ncr53c8xx.h>
 
 /* ALi ALADDiN V */
+static const device_config_t acerv70ma_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "acerv70ma",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "Acer V3.2 - Release 1 B5",
+                .internal_name = "acerv70ma",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/acerv70ma/acr-r01-b5.bin", "" }
+            },
+            {
+                .name          = "Acer V3.2 - Release 5 H0 (IBM)",
+                .internal_name = "acerv70ma_ibm_r05",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/acerv70ma/ibm-r05-h0.bin", "" }
+            },
+            {
+                .name          = "Acer V3.2 - Release 6 A0 (IBM, Danish)",
+                .internal_name = "acerv70ma_ibm_r06",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/acerv70ma/ibm-r06-a0.bin", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t acerv70ma_device = {
+    .name          = "Acer V70MA",
+    .internal_name = "acerv70ma_device",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = acerv70ma_config
+};
+
+int
+machine_at_acerv70ma_init(const machine_t *model)
+{
+    int         ret = 0;
+    const char *fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE,     0, 0, 0, 0);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,       1, 2, 3, 4);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE,     1, 2, 3, 4);
+    pci_register_slot(0x0F, PCI_CARD_SOUTHBRIDGE_IDE, 1, 2, 3, 4); /* A26 */
+    pci_register_slot(0x03, PCI_CARD_SOUTHBRIDGE_PMU, 1, 2, 3, 4); /* A14 */
+    pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE_USB, 1, 2, 3, 4); /* A13 */
+    pci_register_slot(0x14, PCI_CARD_NORMAL,          3, 4, 1, 2);
+
+    device_add(&ali1541_rowdecode_device);
+    device_add(&ali1543_nooffset_device);
+    device_add_params(&sst_flash_29ee020_device, (void *) SST_FORCE_128);
+    spd_register(SPD_TYPE_SDRAM, 0x3, 128);
+
+    if ((gfxcard[0] == VID_INTERNAL) && machine_get_vid_device(machine))
+        device_add(machine_get_vid_device(machine));
+
+    if ((sound_card_current[0] == SOUND_INTERNAL) && machine_get_snd_device(machine))
+        device_add(machine_get_snd_device(machine));
+
+    return ret;
+}
+
 int
 machine_at_p5a_init(const machine_t *model)
 {

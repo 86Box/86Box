@@ -199,6 +199,7 @@ host_x86_MOVD_XREG_REG(codeblock_t *block, int dst_reg, int src_reg)
 void
 host_x86_MOVQ_ABS_XREG(codeblock_t *block, void *p, int src_reg)
 {
+    codegen_link_store(block, p, 8);
     emit_xreg_abs(block, 0x66, 0x0fd6, src_reg, p); /*MOVQ [p], src_reg*/
 }
 void

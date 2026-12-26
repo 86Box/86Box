@@ -458,11 +458,20 @@ msgstr "&Obraz…"
 msgid "E&xport to 86F…"
 msgstr "E&ksportuj do 86F…"
 
+msgid "Nex&t disk"
+msgstr ""
+
+msgid "Nex&t disc"
+msgstr ""
+
+msgid "Pre&vious disk"
+msgstr ""
+
+msgid "Pre&vious disc"
+msgstr ""
+
 msgid "&Mute"
 msgstr "&Wycisz"
-
-msgid "E&mpty"
-msgstr "P&usty"
 
 msgid "Reload previous image"
 msgstr "Przeładuj poprzedni obraz"
@@ -503,14 +512,8 @@ msgstr "OK"
 msgid "Cancel"
 msgstr "Anuluj"
 
-msgid "&Default"
-msgstr "&Domyślny"
-
 msgid "Language:"
 msgstr "Język:"
-
-msgid "Gain"
-msgstr "Wzmacniacz"
 
 msgid "File name:"
 msgstr "Nazwa pliku:"
@@ -520,9 +523,6 @@ msgstr "Rozmiar dysku:"
 
 msgid "RPM mode:"
 msgstr "Tryb RPM:"
-
-msgid "Progress:"
-msgstr "Postęp:"
 
 msgid "Width:"
 msgstr "Szerokość:"
@@ -545,12 +545,6 @@ msgstr "Wydajność"
 msgid "Machine type:"
 msgstr "Rodzaj maszyny:"
 
-msgid "[1989] i486 (Socket 168 and 1)"
-msgstr "[1989] i486 (Socket 168 oraz 1)"
-
-msgid "[1994] i486 (Miscellaneous)"
-msgstr "[1994] i486 (Inne)"
-
 msgid "[1995] Socket 7 (Single Voltage)"
 msgstr "[1995] Socket 7 (jednonapięciowe)"
 
@@ -571,9 +565,6 @@ msgstr "Procesor:"
 
 msgid "CPU type:"
 msgstr "Rodzaj procesora:"
-
-msgid "Speed:"
-msgstr "Szybkość:"
 
 msgid "Frequency:"
 msgstr "Taktowanie:"
@@ -781,9 +772,6 @@ msgstr "Wyjście MIDI:"
 msgid "Standalone MPU-401"
 msgstr "Samodzielne urządzenie MPU-401"
 
-msgid "Use FLOAT32 sound"
-msgstr "Użyj dźwięku FLOAT32"
-
 msgid "FM synth driver:"
 msgstr "Sterownik syntezy FM:"
 
@@ -820,11 +808,17 @@ msgstr "Program"
 msgid "Stereo"
 msgstr "Stereo"
 
+msgid "Stereo Sound Module"
+msgstr ""
+
 msgid "&Add"
 msgstr "&Dodaj"
 
 msgid "Audio file"
 msgstr "Plik audio"
+
+msgid "Audio and video files"
+msgstr ""
 
 msgid "Network stream"
 msgstr "Strumień sieciowy"
@@ -876,8 +870,20 @@ msgstr "Wewnętrzne DMA LPT ECP:"
 msgid "Floppy disk controller:"
 msgstr "Kontroler dyskietek:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "Kontroler CD-ROM:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Interfejs Mitsumi"
@@ -953,12 +959,6 @@ msgstr ""
 "Zdejmuje ograniczenie prędkości trybu transferowego IDE. Timingi dysków "
 "twardych i napędów CD-ROM wciąż obowiązują."
 
-msgid "Hard disks:"
-msgstr "Dyski twarde:"
-
-msgid "Firmware Version"
-msgstr "Wersja firmware'u"
-
 msgid "DSP Version"
 msgstr "Wersja DSP"
 
@@ -994,6 +994,15 @@ msgstr "Wbudowany"
 msgid "Onboard %1"
 msgstr ""
 
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
+
 msgid "Onboard controller"
 msgstr ""
 
@@ -1020,9 +1029,6 @@ msgstr ""
 msgid "Do you want to save the configuration anyway?"
 msgstr "Czy mimo to chcesz zapisać konfigurację?"
 
-msgid "ID:"
-msgstr "ID:"
-
 msgid "Sectors:"
 msgstr "Sektory:"
 
@@ -1031,6 +1037,21 @@ msgstr "Głowice:"
 
 msgid "Cylinders:"
 msgstr "Cylindry:"
+
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
 
 msgid "Size (MB):"
 msgstr "Rozmiar (MB):"
@@ -1077,11 +1098,8 @@ msgstr "3,5\" 720k"
 msgid "3.5\" 1.44M"
 msgstr "3,5\" 1,44M"
 
-msgid "3.5\" 1.25M PC-98"
-msgstr "3,5\" 1,25M PC-98"
-
-msgid "3.5\" 1.44M 300/360 RPM"
-msgstr "3,5\" 1,44M 300/360 RPM"
+msgid "3.5\" 1.44M/1.25M 300/360 RPM"
+msgstr "3,5\" 1,44M/1,25M 300/360 RPM"
 
 msgid "3.5\" 2.88M"
 msgstr "3,5\" 2,88M"
@@ -1104,11 +1122,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Napędy MO"
 
+msgid "MO:"
+msgstr "MO:"
+
 msgid "MD DATA drives"
 msgstr "Napędy MD DATA"
 
-msgid "MO:"
-msgstr "MO:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Stacje dysków wymiennych"
@@ -1271,14 +1292,23 @@ msgstr "Dźwięk"
 msgid "%1 (not detected)"
 msgstr "%1 (nie wykryto)"
 
-msgid "%1 Hz (host will resample)"
-msgstr "%1 Hz (resampling przez hosta)"
-
 msgid "Network"
 msgstr "Sieć"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr "Odbieraj pakiety IPv4 i ARP jako 802.3 LLC/SNAP"
+
+msgid "Subnet:"
+msgstr ""
+
+msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
+msgstr ""
+
+msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
+msgstr ""
+
+msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
+msgstr ""
 
 msgid "Ports (COM & LPT)"
 msgstr "Porty (COM & LPT)"
@@ -1294,6 +1324,18 @@ msgstr "Porty szeregowe"
 
 msgid "Serial ports:"
 msgstr "Porty szeregowe:"
+
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1376,19 +1418,14 @@ msgstr "&Wysuń kartę CompactFlash"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Nie udało się użyć pliku %1 jako obrazu karty CompactFlash."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
-msgid "PC Card controller (Cirrus Logic CL-PD6722, ISA, ports 3E0h-3E1h)"
+msgid "PC Card bridge:"
 msgstr ""
-"Kontroler magistrali PC Card (Cirrus Logic CL-PD6722, ISA, porty 3E0h-3E1h)"
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux (i82365) find it."
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
-"Kontroler PC Card (PCMCIA) zgodny ze standardem Intel 82365SL z dwoma "
-"gniazdami, stosowany w laptopach oraz w kartach rozszerzeń.\n"
-"Obsługuje karty i gniazda w DOS-ie; wykrywany przez Windowsa 95/98 oraz "
-"Linuxa (i82365)."
 
 msgid "Network:"
 msgstr "Sieć:"
@@ -1398,6 +1435,24 @@ msgstr "Gniazdo %1"
 
 msgid "Socket %1: %2"
 msgstr "Gniazdo %1: %2"
+
+msgid "PC Cards"
+msgstr ""
+
+msgid "PC Card &%1 (%2) %3"
+msgstr ""
+
+msgid "PC Card %1 (%2) %3"
+msgstr ""
+
+msgid "Interrupt wiring"
+msgstr ""
+
+msgid "ISA IRQs (laptop)"
+msgstr ""
+
+msgid "PCI INTA# (add-in card)"
+msgstr ""
 
 msgid "Other devices"
 msgstr "Inne urządzenia"
@@ -1419,9 +1474,6 @@ msgstr "Naciśnij %1 lub środkowy przycisk, by wypuścić mysz"
 
 msgid "Press %1 or side button to release mouse"
 msgstr "Naciśnij klawisz %1 lub przycisk boczny, aby zwolnić mysz"
-
-msgid "Bus"
-msgstr "Magistrala"
 
 msgid "File"
 msgstr "Plik"
@@ -1539,6 +1591,9 @@ msgstr "Żaden"
 
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS: %2, %3, %4)"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
 
 msgid "Floppy %1 (%2): %3"
 msgstr "Dyskietka %1 (%2): %3"
@@ -1820,6 +1875,9 @@ msgstr "Nie można utworzyć obrazu płyty"
 msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
 
+msgid "The PD cartridge image could not be created:\n%1"
+msgstr ""
+
 msgid "%1 Device Configuration"
 msgstr "Konfiguracja urządzenia %1"
 
@@ -1895,9 +1953,6 @@ msgstr "Przełączniki typu napędu jednostki 1"
 msgid "BIOS ROM address switches"
 msgstr "Przełączniki adresu ROM BIOS-u"
 
-msgid "Board ROM (8 KiB, two chips required)"
-msgstr "ROM płyty (8 KiB, wymagane dwa układy)"
-
 msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr "IRQ 13 (zegar myszy PC-98)"
 
@@ -1942,9 +1997,6 @@ msgstr "Port bazowy"
 
 msgid "Interrupt level"
 msgstr "Poziom przerwania"
-
-msgid "Sound BIOS address"
-msgstr "Adres BIOS-u dźwięku"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8-głowicowy)"
@@ -2222,6 +2274,12 @@ msgstr "&Ustaw ikonę…"
 msgid "Select an icon"
 msgstr "Wybierz ikonę"
 
+msgid "Use a custom icon:"
+msgstr ""
+
+msgid "Could not open the icon file."
+msgstr ""
+
 msgid "C&lone…"
 msgstr "&Klonuj…"
 
@@ -2270,12 +2328,6 @@ msgstr "Nieudane usunięcie folderu"
 msgid "Some files in the machine's directory were unable to be deleted. Please delete them manually."
 msgstr "Nie udało się usunąć niektórych plików w folderze maszyny wirtualnej. Proszę usunąć je ręcznie."
 
-msgid "Build"
-msgstr "Kompilacja"
-
-msgid "Version"
-msgstr "Wersja"
-
 msgid "An update to 86Box is available: %1 %2"
 msgstr "Dostępna jest aktualizacja 86Boxa: %1 %2"
 
@@ -2311,12 +2363,6 @@ msgstr "Brak zrzutów ekranu"
 
 msgid "Search"
 msgstr "Szukanie"
-
-msgid "Searching for VMs…"
-msgstr "Szukanie maszyn wirtualnych…"
-
-msgid "Found %1"
-msgstr "Znaleziono %1"
 
 msgid "System"
 msgstr "System"
@@ -2395,14 +2441,8 @@ msgstr "Nie można odczytać pliku"
 msgid "Unable to write file"
 msgstr "Nie można zapisać pliku"
 
-msgid "HDI or HDX images with a sector size other than 512 are not supported."
-msgstr "Obrazy HDI lub HDX z rozmiarem sektora innym niż 512 nie są wspierane."
-
 msgid "Disk image file already exists"
 msgstr "Plik obrazu dysku już istnieje"
-
-msgid "Please specify a valid file name."
-msgstr "Określ prawidłową nazwę pliku."
 
 msgid "Disk image created"
 msgstr "Utworzono obraz dysku"
@@ -2512,6 +2552,12 @@ msgid "QCOW2 image (.qcow2)"
 msgstr ""
 
 msgid "Differencing QCOW2 image (.qcow2)"
+msgstr ""
+
+msgid "Safe writes (QCOW2): order every write on the host disk; slower"
+msgstr ""
+
+msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
 msgstr ""
 
 msgid "Large blocks (2 MB)"
@@ -2667,8 +2713,23 @@ msgstr "Narzędzie do tabletów"
 msgid "Joystick configuration"
 msgstr "Konfiguracja joysticka"
 
+msgid "GamePad model"
+msgstr ""
+
+msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
+msgstr ""
+
+msgid "GamePad configuration"
+msgstr ""
+
+msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
+msgstr ""
+
 msgid "Device"
 msgstr "Urządzenie"
+
+msgid "Triggers (combined)"
+msgstr ""
 
 msgid "%1 (X axis)"
 msgstr "%1 (oś X)"
@@ -2688,8 +2749,14 @@ msgstr ""
 msgid "Download file"
 msgstr ""
 
+msgid "Main window monitor"
+msgstr ""
+
 msgid "Show non-&primary monitors"
 msgstr "Pokaż monitory &inne niż podstawowe"
+
+msgid "Non-primary monitors"
+msgstr ""
 
 msgid "Open screenshots &folder…"
 msgstr "Otwórz folder zrzutów &ekranu…"
@@ -2717,6 +2784,12 @@ msgstr "Stwórz…"
 
 msgid "Host CD/DVD Drive (%1)"
 msgstr "Napęd CD/DVD hosta (%1)"
+
+msgid "The drive is in use by another application. Close it and select the drive again."
+msgstr ""
+
+msgid "The drive cannot be opened. See the log for more information."
+msgstr ""
 
 msgid "Unknown Bus"
 msgstr "Nieznana magistrala"
@@ -2787,8 +2860,8 @@ msgstr "Została przeniesiona"
 msgid "I Copied It"
 msgstr "Została skopiowana"
 
-msgid "86Box Monitor #%1"
-msgstr "86Box Monitor %1"
+msgid "Monitor #%1"
+msgstr "Monitor %1"
 
 msgid "MiB"
 msgstr "MiB"
@@ -2918,6 +2991,9 @@ msgstr "Głośnik USB"
 
 msgid "MIDI Input Device"
 msgstr "Urządzenie wejściowe MIDI"
+
+msgid "Emulate MIDI cable delay"
+msgstr ""
 
 msgid "BIOS file"
 msgstr "Plik BIOS"
@@ -3132,9 +3208,6 @@ msgstr "Rewizja"
 msgid "Controller"
 msgstr "Kontroler"
 
-msgid "Show Crosshair"
-msgstr "Pokaż celownik"
-
 msgid "DMA"
 msgstr "DMA"
 
@@ -3237,14 +3310,11 @@ msgstr "Adres Adlib"
 msgid "Use EEPROM setting"
 msgstr "Użyj ustawień z EEPROM"
 
-msgid "WSS IRQ"
-msgstr "WSS IRQ"
-
-msgid "WSS DMA"
-msgstr "WSS DMA"
-
 msgid "RTC IRQ"
 msgstr "IRQ RTC"
+
+msgid "GLaTICK BIOS extension"
+msgstr ""
 
 msgid "RTC Port Address"
 msgstr "Adres portu RTC"
@@ -3260,9 +3330,6 @@ msgstr "Włącz OPL"
 
 msgid "Receive MIDI input (MPU-401)"
 msgstr "Odbiór wejścia MIDI (MPU-401)"
-
-msgid "SB low DMA"
-msgstr "Low DMA SB"
 
 msgid "6CH variant (6-channel)"
 msgstr "Wariant 6CH (6-kanałowy)"
@@ -3297,9 +3364,6 @@ msgstr ""
 msgid "Connect SB-Link cable with supported boards"
 msgstr ""
 
-msgid "GUS type"
-msgstr "Typ GUS"
-
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Włącz polecenie 0x04 „Wyjdź z 86Boxa”"
 
@@ -3329,12 +3393,6 @@ msgstr "Zestaw znaków"
 
 msgid "XGA type"
 msgstr "Typ XGA"
-
-msgid "Instance"
-msgstr "Instancja"
-
-msgid "MMIO Address"
-msgstr "Adres MMIO"
 
 msgid "RAMDAC type"
 msgstr "Typ RAMDAC"
@@ -3414,8 +3472,116 @@ msgstr "Rozmiar pamięci EMS 1"
 msgid "EMS 2 Memory Size"
 msgstr "Rozmiar pamięci EMS 2"
 
-msgid "Enable EMS"
-msgstr "Włącz EMS"
+msgid "Range 1 start address (KB)"
+msgstr ""
+
+msgid "Range 1 size (KB, 0 = none)"
+msgstr ""
+
+msgid "Range 2 start address (KB)"
+msgstr ""
+
+msgid "Range 2 size (KB, 0 = none)"
+msgstr ""
+
+msgid "EMS Fast Mode (16-bit EMS)"
+msgstr ""
+
+msgid "Off (8-bit)"
+msgstr ""
+
+msgid "On (16-bit)"
+msgstr ""
+
+msgid "Dual Page Mode"
+msgstr ""
+
+msgid "Conventional Memory Starting Address"
+msgstr ""
+
+msgid "Memory used for Base 640K"
+msgstr ""
+
+msgid "Up to 256K"
+msgstr ""
+
+msgid "Up to 512K"
+msgstr ""
+
+msgid "Up to 768K"
+msgstr ""
+
+msgid "Conventional Memory"
+msgstr ""
+
+msgid "260H (default)"
+msgstr ""
+
+msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr ""
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
+msgstr ""
+
+msgid "Extended memory start (KB)"
+msgstr ""
+
+msgid "Extended memory size (KB)"
+msgstr ""
+
+msgid "EMS transfer width"
+msgstr ""
+
+msgid "Board control address"
+msgstr ""
+
+msgid "I/O address (switches)"
+msgstr ""
+
+msgid "I/O address (new EEPROM)"
+msgstr ""
+
+msgid "268H (factory)"
+msgstr ""
+
+msgid "Bus (PC selection plug)"
+msgstr ""
+
+msgid "8-bit (plug fitted)"
+msgstr ""
+
+msgid "16-bit (no plug)"
+msgstr ""
+
+msgid "Conventional fill (new EEPROM)"
+msgstr ""
+
+msgid "Extended memory start KB (new EEPROM, 0 = none)"
+msgstr ""
+
+msgid "Extended memory size KB (new EEPROM)"
+msgstr ""
+
+msgid "ASIC revision"
+msgstr ""
+
+msgid "Rev 1 (512K extended granularity)"
+msgstr ""
+
+msgid "Rev 2 (128K extended granularity)"
+msgstr ""
+
+msgid "6MB Piggyback Option"
+msgstr ""
+
+msgid "Board number (jumper E9-E12)"
+msgstr ""
 
 msgid "Address for > 2 MB"
 msgstr "Adres dla > 2 MB"
@@ -4206,6 +4372,9 @@ msgstr "Ustawienia trybu kompozytowego CGA"
 msgid "Monitor EDID"
 msgstr "EDID monitora"
 
+msgid "VGA Interrupt"
+msgstr ""
+
 msgid "Export…"
 msgstr "Eksportuj…"
 
@@ -4350,10 +4519,7 @@ msgstr "Prawy kanał"
 msgid "Allow Flash BIOS Updates"
 msgstr "Zezwól na aktualizację flashu BIOS"
 
-msgid "Slot #"
-msgstr "Slot #"
-
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Port równoległy"
 
 msgid "Paper Size"
@@ -4368,6 +4534,15 @@ msgstr "Legal (poziomo)"
 msgid "B4 (sideways)"
 msgstr "B4 (poziomo)"
 
+msgid "A4 (sideways)"
+msgstr ""
+
+msgid "Continuous, 10 x 11 inches"
+msgstr ""
+
+msgid "Continuous, 15 x 11 inches"
+msgstr ""
+
 msgid "Quality"
 msgstr "Jakość"
 
@@ -4379,6 +4554,15 @@ msgstr "(Niemal) Listowa"
 
 msgid "Auto LF"
 msgstr "Automatyczny LF"
+
+msgid "Mincho font"
+msgstr ""
+
+msgid "Gothic font"
+msgstr ""
+
+msgid "ESC/P (Japanese)"
+msgstr ""
 
 msgid "Tandy PSSJ Clone"
 msgstr "Klon Tandy PSSJ"
@@ -4455,9 +4639,6 @@ msgstr "932 (japoński)"
 msgid "938 (Traditional Chinese)"
 msgstr "938 (chiński uproszczony)"
 
-msgid "Sample rate:"
-msgstr "Częstotliwość próbkowania:"
-
 msgid "Enable audio input (mic/line-in)"
 msgstr "Włącz wejście audio (mikrofon/wejście liniowe)"
 
@@ -4466,9 +4647,6 @@ msgstr "Urządzenie wejściowe audio:"
 
 msgid "Audio input sample rate:"
 msgstr "Częstotliwość próbkowania audio wejściowego:"
-
-msgid "Rate the emulator mixes to the host output device."
-msgstr "Częstotliwość miksowania emulatora dla urządzenia wyjściowego hosta."
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr ""
@@ -5009,9 +5187,6 @@ msgstr "Zrzuć pamięć"
 msgid "Start (hex, register or seg:off):"
 msgstr "Start (hex, rejestr lub segment:przesunięcie):"
 
-msgid "Length (hex bytes):"
-msgstr "Długość (bajty hex):"
-
 msgid "Address space:"
 msgstr "Przestrzeń adresowa:"
 
@@ -5029,9 +5204,6 @@ msgstr ""
 
 msgid "Binary files"
 msgstr "Pliki binarne"
-
-msgid "The length must be a hex number above 0."
-msgstr "Długość musi być liczbą hex większą od 0."
 
 msgid "The fill byte must be a hex number from 00 to FF."
 msgstr "Bajt wypełnienia musi być liczbą hex od 00 do FF."
@@ -5100,6 +5272,12 @@ msgstr "Ulepszony modem (PNPC107)"
 msgid "Telephone Tone Region"
 msgstr "Region sygnałów telefonicznych"
 
+msgid "Automatic (system language)"
+msgstr ""
+
+msgid "Automatic (emulator language)"
+msgstr ""
+
 msgid "North America"
 msgstr "Ameryka Północna"
 
@@ -5109,11 +5287,53 @@ msgstr "Wielka Brytania"
 msgid "Continental Europe"
 msgstr "Europa kontynentalna"
 
+msgid "Italy"
+msgstr ""
+
+msgid "Greece / former Yugoslavia"
+msgstr ""
+
+msgid "Czech Republic / Slovakia"
+msgstr ""
+
+msgid "Nordic / Latin America"
+msgstr ""
+
+msgid "France / francophone Africa"
+msgstr ""
+
+msgid "Russia / CIS"
+msgstr ""
+
+msgid "China"
+msgstr ""
+
+msgid "Hong Kong"
+msgstr ""
+
+msgid "Korea"
+msgstr ""
+
+msgid "Australia / Southeast Asia"
+msgstr ""
+
+msgid "New Zealand / Pacific"
+msgstr ""
+
+msgid "Southern Africa / India"
+msgstr ""
+
 msgid "Japan"
 msgstr "Japonia"
 
 msgid "Handshake Modem Standard"
 msgstr "Procedura nawiązywania połączenia"
+
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
 
 msgid "Automatic (from DTE speed)"
 msgstr "Automatyczna (wg prędkości DTE)"
@@ -5208,8 +5428,11 @@ msgstr ""
 msgid "Card:"
 msgstr "Karta:"
 
-msgid "Hub:"
-msgstr "Hub:"
+msgid "Hub 1:"
+msgstr "Hub 1:"
+
+msgid "Hub 2:"
+msgstr "Hub 2:"
 
 msgid "Mass storage:"
 msgstr "Pamięć masowa:"
@@ -5235,6 +5458,9 @@ msgstr "4-portowy hub USB 1.1"
 
 msgid "USB Mass Storage"
 msgstr "Pamięć masowa USB"
+
+msgid "USB Hub"
+msgstr ""
 
 msgid "Mount folder as a temporary floppy"
 msgstr "Zamontuj folder jako tymczasową dyskietkę"
@@ -5270,6 +5496,12 @@ msgstr "Nie udało się odczytać folderu lub archiwum."
 
 msgid "Archives"
 msgstr "Pliki archiwum"
+
+msgid "Playlists"
+msgstr ""
+
+msgid "The playlist could not be read, or it lists no images."
+msgstr ""
 
 msgid "New USB flash drive"
 msgstr "Nowa pamięć flash USB"
@@ -5427,6 +5659,12 @@ msgstr "Zarządzanie zasilaniem"
 
 msgid "USB controller"
 msgstr "Kontroler USB"
+
+msgid "HID version"
+msgstr ""
+
+msgid "Keyboard type"
+msgstr ""
 
 msgid "AGP card"
 msgstr "Karta AGP"
@@ -5601,6 +5839,24 @@ msgstr ""
 msgid "Plug and Play"
 msgstr "Plug and Play"
 
+msgid "ISA Plug and Play"
+msgstr ""
+
+msgid "Default/legacy address"
+msgstr ""
+
+msgid "Default/legacy IRQ"
+msgstr ""
+
+msgid "IRQ (jumper)"
+msgstr ""
+
+msgid "Address (jumper)"
+msgstr ""
+
+msgid "DMA (jumper)"
+msgstr ""
+
 msgid "Chipset register address (JP3)"
 msgstr ""
 
@@ -5626,6 +5882,36 @@ msgid "Secondary controller DMA"
 msgstr ""
 
 msgid "Floppy controller enabled (jumper)"
+msgstr ""
+
+msgid "DMA 2 (Fixed IRQ 6)"
+msgstr ""
+
+msgid "1.2MB Spindle Speed"
+msgstr ""
+
+msgid "Single Speed"
+msgstr ""
+
+msgid "Dual Speed"
+msgstr ""
+
+msgid "Drive Position 0 Type"
+msgstr ""
+
+msgid "No Drive / Other (720KB, 8 inch)"
+msgstr ""
+
+msgid "360KB or 1.2MB"
+msgstr ""
+
+msgid "Drive Position 1 Type"
+msgstr ""
+
+msgid "Drive Position 2 Type"
+msgstr ""
+
+msgid "Drive Position 3 Type"
 msgstr ""
 
 msgid "Zero wait state"
@@ -6042,6 +6328,9 @@ msgstr ""
 msgid "EISA slot"
 msgstr ""
 
+msgid "EISA configuration ID type"
+msgstr ""
+
 msgid "Slot 1"
 msgstr ""
 
@@ -6055,6 +6344,24 @@ msgid "Slot 4"
 msgstr ""
 
 msgid "Boot ROM"
+msgstr ""
+
+msgid "Memory Address"
+msgstr ""
+
+msgid "Remote boot (SW6)"
+msgstr ""
+
+msgid "Remote boot timeout (SW7)"
+msgstr ""
+
+msgid "30 seconds"
+msgstr ""
+
+msgid "150 seconds"
+msgstr ""
+
+msgid "Boot ROM image"
 msgstr ""
 
 msgid "Duplex (EEPROM)"
@@ -6149,6 +6456,9 @@ msgstr ""
 
 msgid "Video capture"
 msgstr "Przechwytywanie wideo"
+
+msgid "Video capture:"
+msgstr "Przechwytywanie wideo:"
 
 msgid "Direct V-Port input"
 msgstr ""
@@ -6291,9 +6601,6 @@ msgstr ""
 msgid "Video input decoder"
 msgstr ""
 
-msgid "Model experimental RISC cache timing"
-msgstr ""
-
 msgid "Model shared VRAM timing"
 msgstr ""
 
@@ -6351,7 +6658,7 @@ msgstr ""
 msgid "PC-2 (38400 bps, IBM PC/AT)"
 msgstr ""
 
-msgid "PC-9861K serial board"
+msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr ""
 
 msgid "Channel 2 (COM2) interrupt"
@@ -6379,9 +6686,6 @@ msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II
 msgstr ""
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
-msgstr ""
-
-msgid "OPN timer flag compatibility"
 msgstr ""
 
 msgid "TFTP folder:"
@@ -6516,9 +6820,6 @@ msgstr ""
 msgid "No free channels"
 msgstr ""
 
-msgid "Parallel port"
-msgstr ""
-
 msgid "Mitsumi interface (hosted)"
 msgstr ""
 
@@ -6570,6 +6871,21 @@ msgstr ""
 msgid "Release All"
 msgstr ""
 
+msgid "Hold \"%1\" down"
+msgstr ""
+
+msgid "&Layout"
+msgstr ""
+
+msgid "&Release all held keys"
+msgstr ""
+
+msgid "PC-9801 (Classic / Katakana)"
+msgstr ""
+
+msgid "PC-9801-119 (Extended / Hiragana)"
+msgstr ""
+
 msgid "Plug and Play (SW1)"
 msgstr ""
 
@@ -6597,22 +6913,7 @@ msgstr ""
 msgid "FM interrupt (SW5/SW6)"
 msgstr ""
 
-msgid "INT0 (IRQ 3)"
-msgstr ""
-
-msgid "INT41 (IRQ 10)"
-msgstr ""
-
-msgid "INT5 (IRQ 12)"
-msgstr ""
-
-msgid "INT6 (IRQ 13)"
-msgstr ""
-
 msgid "PCM interrupt (SW8/SW9)"
-msgstr ""
-
-msgid "INT1 (IRQ 5)"
 msgstr ""
 
 msgid "Enable MIDI interrupt (SW10 off)"
@@ -6639,12 +6940,6 @@ msgstr ""
 msgid "Preallocated"
 msgstr ""
 
-msgid "Preallocate metadata"
-msgstr ""
-
-msgid "Version 2"
-msgstr ""
-
 msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
 msgstr ""
 
@@ -6654,12 +6949,6 @@ msgstr ""
 msgid "Write the whole image with zeros."
 msgstr ""
 
-msgid "Allocate every mapping table now, so that the image never has to add one later."
-msgstr ""
-
-msgid "Readable by QEMU versions older than 1.1; zeroed areas then take space."
-msgstr ""
-
 msgid "Parent image not found"
 msgstr ""
 
@@ -6667,9 +6956,6 @@ msgid "Select the parent image"
 msgstr ""
 
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
-msgstr ""
-
-msgid "A QCOW2 image needs a QCOW2, VHD or raw parent image."
 msgstr ""
 
 msgid "Could not change the parent image."
@@ -6688,4 +6974,13 @@ msgid "Failed to read the parent image."
 msgstr ""
 
 msgid "The parent image of this disk image cannot be read."
+msgstr ""
+
+msgid "SB IRQ"
+msgstr ""
+
+msgid "SCSI address"
+msgstr ""
+
+msgid "SCSI IRQ"
 msgstr ""

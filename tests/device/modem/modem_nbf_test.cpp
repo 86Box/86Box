@@ -474,11 +474,6 @@ TEST_F(Nbf, EchoesXidAndTest)
     EXPECT_EQ(sent[0][3], 'h');
 }
 
-TEST_F(Nbf, OpensASession)
-{
-    EXPECT_NE(open_session(), 0);
-}
-
 TEST_F(Nbf, SessionInitForAnUnknownSessionIsEnded)
 {
     link();

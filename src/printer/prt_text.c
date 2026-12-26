@@ -9,7 +9,7 @@
  *          Simple old text printers were unable to do any formatting
  *          of the text. They were just sheets of paper with a fixed
  *          size (in the U.S., this would be Letter, 8.5"x11") with a
- *          set of fixed margings to allow for proper operation of the
+ *          set of fixed margins to allow for proper operation of the
  *          printer mechanics. This would lead to a page being 66 lines
  *          of 80 characters each.
  *
@@ -67,8 +67,6 @@
 #define FULL_PAGE 1 /* set if no top/bot margins */
 
 /* Default page values (for now.) */
-#define PAGE_WIDTH  LETTER_PAGE_WIDTH
-#define PAGE_HEIGHT LETTER_PAGE_HEIGHT
 #define PAGE_LMARGIN 0.25 /* 0.25" left and right */
 #define PAGE_RMARGIN 0.25
 #if FULL_PAGE
@@ -80,6 +78,12 @@
 #endif
 #define PAGE_CPI 10.0 /* standard 10 cpi */
 #define PAGE_LPI 6.0  /* standard 6 lpi */
+
+enum {
+    PAPER_LETTER = 0,
+    PAPER_A4,
+    PAPER_LEGAL
+};
 
 typedef struct psurface_t {
     int8_t dirty; /* has the page been printed on? */
@@ -141,12 +145,12 @@ dump_page(prnt_t *dev)
     FILE    *fp;
 
     /* Create the full path for this file. */
-    memset(path, 0x00, sizeof(path));
-    path_append_filename(path, usr_path, "printer");
+    if (!path_join(path, sizeof(path), usr_path, "printer"))
+        return;
     if (!plat_dir_check(path))
         plat_dir_create(path);
-    path_slash(path);
-    strcat(path, dev->filename);
+    if (!path_join(path, sizeof(path), path, dev->filename))
+        return;
 
     /* Create the file. */
     fp = plat_fopen(path, "a");
@@ -160,12 +164,14 @@ dump_page(prnt_t *dev)
     if (ftell(fp) != 0)
         fputc('\014', fp);
 
-    for (uint16_t y = 0; y < dev->curr_y; y++) {
+    /* The current line is part of the page too, but it has not ended yet. */
+    for (uint16_t y = 0; (y <= dev->curr_y) && (y < dev->page->h); y++) {
         for (uint16_t x = 0; x < dev->page->w; x++) {
             const uint8_t ch = dev->page->chars[(y * dev->page->w) + x];
             if (ch == 0x00) {
                 /* End of line marker. */
-                fputc('\n', fp);
+                if (y < dev->curr_y)
+                    fputc('\n', fp);
                 break;
             } else {
                 fputc(ch, fp);
@@ -186,6 +192,7 @@ new_page(prnt_t *dev)
 
     /* Clear page. */
     memset(dev->page->chars, 0x00, dev->page->h * dev->page->w);
+    dev->curr_x      = 0;
     dev->curr_y      = 0;
     dev->page->dirty = 0;
 }
@@ -217,9 +224,9 @@ timeout_timer(void *priv)
 static void
 reset_printer(prnt_t *dev)
 {
-    /* TODO: these three should be configurable */
-    dev->page_width   = PAGE_WIDTH;
-    dev->page_height  = PAGE_HEIGHT;
+    /* TODO: these should be configurable */
+    dev->page_width   = LETTER_PAGE_WIDTH;
+    dev->page_height  = LETTER_PAGE_HEIGHT;
     dev->left_margin  = PAGE_LMARGIN;
     dev->right_margin = PAGE_RMARGIN;
     dev->top_margin   = PAGE_TMARGIN;
@@ -234,8 +241,10 @@ reset_printer(prnt_t *dev)
 
     dev->curr_x = dev->curr_y = 0;
 
-    if (dev->page != NULL)
+    if (dev->page != NULL) {
+        memset(dev->page->chars, 0x00, dev->page->h * dev->page->w);
         dev->page->dirty = 0;
+    }
 
     /* Create a file for this page. */
     plat_tempfile(dev->filename, NULL, ".txt");
@@ -247,7 +256,7 @@ reset_printer(prnt_t *dev)
 static int
 process_char(prnt_t *dev, uint8_t ch)
 {
-    uint8_t i;
+    uint16_t i;
 
     switch (ch) {
         case 0x07: /* Beeper (BEL) */
@@ -261,13 +270,21 @@ process_char(prnt_t *dev, uint8_t ch)
 
         case 0x09: /* Tab horizontally (HT) */
             /* Find tab right to current pos. */
-            i                                                    = dev->curr_x;
-            dev->page->chars[(dev->curr_y * dev->page->w) + i++] = ' ';
-            while ((i < dev->max_chars) && ((i % 8) != 0)) {
+            i = dev->curr_x;
+            while (i < dev->max_chars) {
                 dev->page->chars[(dev->curr_y * dev->page->w) + i] = ' ';
+                dev->page->dirty                                   = 1;
                 i++;
+                if ((i % 8) == 0)
+                    break;
             }
-            dev->curr_x = i;
+            if (i >= dev->max_chars) {
+                dev->curr_x = 0;
+                if (++dev->curr_y >= dev->max_lines)
+                    new_page(dev);
+            } else {
+                dev->curr_x = (uint8_t) i;
+            }
             return 1;
 
         case 0x0b: /* Tab vertically (VT) */
@@ -509,13 +526,14 @@ static const device_config_t lpt_prt_text_config[] = {
         .description    = "Paper Size",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
-        .default_int    = 0,
+        .default_int    = PAPER_LETTER,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "Letter", .value = 0 },
-            { .description = "A4",     .value = 1 },
-            { .description = ""                   }
+            { .description = "Letter", .value = PAPER_LETTER },
+            { .description = "A4",     .value = PAPER_A4     },
+            { .description = "Legal",  .value = PAPER_LEGAL  },
+            { .description = ""                              }
         },
         .bios           = { { 0 } }
     },

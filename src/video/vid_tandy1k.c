@@ -125,20 +125,26 @@ recalc_timings(tandy_t *dev)
     vid->dispofftime = (uint64_t) (int64_t) (_dispofftime);
 }
 
-static void
-recalc_address(tandy_t *dev)
+void
+tandy_recalc_address(tandy_t *dev)
 {
     t1kvid_t *vid = dev->vid;
 
-    if ((vid->memctrl & 0xc0) == 0xc0) {
-        vid->vram       = &ram[((vid->memctrl & 0x06) << 14) + dev->base];
-        vid->b8000      = &ram[((vid->memctrl & 0x30) << 11) + dev->base];
-        vid->b8000_mask = 0x7fff;
-    } else {
-        vid->vram       = &ram[((vid->memctrl & 0x07) << 14) + dev->base];
-        vid->b8000      = &ram[((vid->memctrl & 0x38) << 11) + dev->base];
-        vid->b8000_mask = 0x3fff;
+    if (vid->memctrl == -1)
+        return;
+
+    const bool wide = (vid->memctrl & 0xc0) == 0xc0;
+    uint32_t   crt  = (vid->memctrl & (wide ? 0x06 : 0x07)) << 14;
+    uint32_t   cpu  = (vid->memctrl & (wide ? 0x30 : 0x38)) << 11;
+
+    /* On the HX, 3DDh supplies A17 independently for the CRT and CPU pages. */
+    if (dev->is_hx) {
+        crt |= (vid->ext_page & 0x08) << 14;
+        cpu |= (vid->ext_page & 0x20) << 12;
     }
+    vid->vram       = &ram[dev->base + (crt & dev->mask)];
+    vid->b8000      = &ram[dev->base + (cpu & dev->mask)];
+    vid->b8000_mask = wide ? 0x7fff : 0x3fff;
 }
 
 void
@@ -303,6 +309,13 @@ tandy_vid_out(uint16_t addr, uint8_t val, void *priv)
             }
             break;
 
+        case 0x03dd:
+            if (dev->is_hx) {
+                vid->ext_page = val;
+                tandy_recalc_address(dev);
+            }
+            break;
+
         case 0x03de:
             if (vid->array_index & 16)
                 val &= 0xf;
@@ -324,7 +337,7 @@ tandy_vid_out(uint16_t addr, uint8_t val, void *priv)
             if (dev->is_sl2)
                 tandy_recalc_address_sl(dev);
             else
-                recalc_address(dev);
+                tandy_recalc_address(dev);
             break;
 
         case 0x0065:

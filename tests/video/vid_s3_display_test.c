@@ -416,16 +416,17 @@ static void
 test_streams_overlay_bounds(void)
 {
     static const struct {
-        int      vga_bg, pri_x, pri_w, sec_x, sec_w, hdisp, displine;
+        int      vga_bg, pri_x, pri_w, sec_x, sec_w, hdisp, displine, x_add;
         uint32_t addr;
         int      first, count; /* Pixels expected to be written */
     } cases[] = {
-        { 0, 0,    2047, 2047, 2047, 2048, 2047, 0,          0,    0  }, /* Starts past the last pixel of the last line */
-        { 0, 2047, 1023, 0,    100,  1024, 0,    0,          0,    0  }, /* Left of the primary window, first line */
-        { 0, 1,    1023, 1000, 100,  1024, 5,    0,          1000, 24 }, /* Clipped by the primary window */
-        { 1, 1,    0,    700,  100,  640,  0,    0,          0,    0  }, /* Starts past a 640-pixel VGA picture */
-        { 0, 1,    639,  1,    63,   640,  1,    0x80000000, 1,    64 }, /* Address far beyond video memory */
-        { 0, 1,    639,  1,    63,   640,  2,    0x000ffff0, 1,    64 }, /* A line that runs past the end of it */
+        { 0, 0,    2047, 2047, 2047, 2048, 2047, 0, 0,          2047, 1  }, /* Last pixel of the last line */
+        { 0, 0,    2047, 2047, 2047, 2048, 2047, 1, 0,          0,    0  }, /* Starts past the last pixel of the last line */
+        { 0, 2047, 1023, 0,    100,  1024, 0,    0, 0,          0,    0  }, /* Left of the primary window, first line */
+        { 0, 1,    1023, 1000, 100,  1024, 5,    0, 0,          999,  25 }, /* Clipped by the primary window */
+        { 1, 1,    0,    700,  100,  640,  0,    0, 0,          0,    0  }, /* Starts past a 640-pixel VGA picture */
+        { 0, 1,    639,  1,    63,   640,  1,    0, 0x80000000, 0,    64 }, /* Address far beyond video memory */
+        { 0, 1,    639,  1,    63,   640,  2,    0, 0x000ffff0, 0,    64 }, /* A line that runs past the end of it */
     };
     static s3_t      s3;
     static uint8_t   vram[0x100000];
@@ -457,9 +458,11 @@ test_streams_overlay_bounds(void)
         svga->vram               = vram;
         svga->vram_mask          = sizeof(vram) - 1;
         svga->hdisp              = cases[i].hdisp;
+        svga->x_add              = cases[i].x_add;
         svga->overlay_latch.addr = cases[i].addr;
         s3.chip                  = S3_TRIO64V;
         s3.streams.vga_bg        = cases[i].vga_bg;
+        s3.streams.vga_line_rep  = 1;
         s3.streams.pri_x         = cases[i].pri_x;
         s3.streams.pri_w         = cases[i].pri_w;
         s3.streams.sec_x         = cases[i].sec_x;

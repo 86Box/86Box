@@ -365,7 +365,7 @@ void gameport_remap(void *priv, uint16_t addr) { (void) priv; (void) addr; }
 static void *pnp_host;
 int machine;
 static int config_pc98 = 1;
-int machine_has_bus(int m, uint64_t bus) { (void) m; return config_pc98 && bus == MACHINE_PC98; }
+int machine_has_bus(int m, uintptr_t bus) { (void) m; return config_pc98 && bus == MACHINE_PC98; }
 void *device_get_priv(const device_t *info) { return info == &isapnp_device ? pnp_host : NULL; }
 void *device_add(const device_t *info) { CHECK(info == &isapnp_device); return pnp_host = info->init(info); }
 
@@ -671,7 +671,6 @@ static void test_pnp(unsigned group, unsigned channels, unsigned midi_enabled, u
     static const int fm_irq_by_code[4] = { 12, 13, 10, 3 };
     static const int irq_from_encoding[4] = { 3, 13, 10, 12 };
     static const uint8_t page_modes[8] = { 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68 };
-    static const uint16_t pages[8] = { 0x4000, 0x5000, 0x8000, 0x9000, 0xc000, 0xd000, 0xe000, 0xf000 };
     static const uint8_t io_count[8] = { 2, 2, 3, 3, 8, 8, 8, 8 };
     static const uint8_t irq_count[8] = { 0, 1, 1, 2, 1, 2, 1, 2 };
     static const uint8_t dma_count[8] = { 0, 0, 0, 0, 2, 2, 1, 1 };

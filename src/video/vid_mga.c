@@ -980,7 +980,7 @@ mystique_recalctimings(svga_t *svga)
         svga->htotal += 0x100;
     svga->htotal += 5;
 
-    uint32_t hblankstart = (((mystique->crtcext_regs[1] & 0x02) >> 2) << 8) + svga->crtc[2];
+    uint32_t hblankstart = (((mystique->crtcext_regs[1] & 0x02) >> 1) << 8) + svga->crtc[2];
     svga->hblankstart    = (int) hblankstart;
 
     if (mystique->crtcext_regs[2] & CRTCX_R2_VTOTAL10)
@@ -1139,6 +1139,16 @@ mystique_recalctimings(svga_t *svga)
     }
 
     svga->fb_only       = svga->packed_chain4;
+
+    /* svga->fast is only recomputed on graphics controller writes (svga_out),
+       but the extended mode switch above changes packed_chain4 and fb_only,
+       which it depends on. If the VBIOS sets up the graphics controller before
+       enabling the MGA mode, the flag stays stale and every banked dword write
+       takes the slow byte-by-byte path. */
+    svga->fast = (svga->gdcreg[8] == 0xff && !(svga->gdcreg[3] & 0x18) && !svga->gdcreg[1]) &&
+                 ((svga->chain4 && (svga->packed_chain4 || svga->force_old_addr)) || svga->fb_only) &&
+                 !(svga->adv_flags & FLAG_ADDR_BY8);
+
     svga->disable_blink = (svga->bpp > 4);
     video_force_resize_set_monitor(1, svga->monitor);
 #if 0
@@ -1151,6 +1161,8 @@ mystique_recalc_mapping(mystique_t *mystique)
 {
     svga_t *svga = &mystique->svga;
     xga_t  *xga  = (xga_t *) svga->xga;
+    /* 16 MB of address space from the 2164W on, 8 MB before. */
+    const uint8_t page_mask = (mystique->type >= MGA_2164W) ? 0xff : 0x7f;
 
     io_removehandler(0x03a0, 0x0040, mystique_in, NULL, NULL, mystique_out, NULL, NULL, mystique);
     if ((mystique->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_IO) && (mystique->pci_regs[0x41] & 1)) {
@@ -1210,12 +1222,12 @@ mystique_recalc_mapping(mystique_t *mystique)
         }
         if (svga->gdcreg[6] & 0xc) {
             /*64k banks*/
-            svga->read_bank  = (mystique->crtcext_regs[4] & 0x7f) << 16;
-            svga->write_bank = (mystique->crtcext_regs[4] & 0x7f) << 16;
+            svga->read_bank  = (mystique->crtcext_regs[4] & page_mask) << 16;
+            svga->write_bank = (mystique->crtcext_regs[4] & page_mask) << 16;
         } else {
             /*128k banks*/
-            svga->read_bank  = (mystique->crtcext_regs[4] & 0x7e) << 16;
-            svga->write_bank = (mystique->crtcext_regs[4] & 0x7e) << 16;
+            svga->read_bank  = (mystique->crtcext_regs[4] & page_mask & ~1) << 16;
+            svga->write_bank = (mystique->crtcext_regs[4] & page_mask & ~1) << 16;
         }
     } else
         mem_mapping_disable(&svga->mapping);
@@ -1456,7 +1468,11 @@ mystique_write_xreg(mystique_t *mystique, int reg, uint8_t val)
             break;
 
         case XREG_XMULCTRL:
-            mystique->xmulctrl = val;
+            if (mystique->xmulctrl != val) {
+                mystique->xmulctrl = val;
+                svga->fullchange   = svga->monitor->mon_changeframecount;
+                svga_recalctimings(svga);
+            }
             break;
 
         case XREG_XMISCCTRL:
@@ -2732,6 +2748,12 @@ mystique_ctrl_write_l(uint32_t addr, uint32_t val, void *priv)
                 mystique->dma.state     = MGA_DMA_STATE_PRI;
                 //mystique->dma.pri_state = 0;
                 wake_fifo_thread(mystique);
+            } else if (mystique->dma.state == MGA_DMA_STATE_PRI && (mystique->dma.primaddress & DMA_ADDR_MASK) == (mystique->dma.primend & DMA_ADDR_MASK)) {
+                /* The list has been taken back before any of it was fetched: it is finished. */
+                mystique->dma.state          = MGA_DMA_STATE_IDLE;
+                mystique->dma.pri_state      = 0;
+                mystique->dma.words_expected = 0;
+                mystique->endprdmasts_pending = 1;
             }
             /* HACK: For DirectX 9.0b Direct3D testing on Windows 98 SE.
 
@@ -2993,6 +3015,105 @@ mystique_writel_linear(uint32_t addr, uint32_t val, void *priv)
     addr &= svga->vram_mask;
     svga->changedvram[addr >> 12]   = svga->monitor->mon_changeframecount;
     *(uint32_t *) &svga->vram[addr] = val;
+}
+
+/* The VGA window. In Power Graphic mode it is a plain view of the frame
+   buffer: the graphics controller's bit mask, set/reset and write modes
+   only work on it in VGA mode. */
+static uint8_t
+mystique_readb(uint32_t addr, void *priv)
+{
+    svga_t           *svga     = (svga_t *) priv;
+    const mystique_t *mystique = (mystique_t *) svga->priv;
+
+    if (!(mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE))
+        return svga_read(addr, svga);
+
+    addr = svga_decode_addr(svga, addr, 0);
+    if (addr == 0xffffffff)
+        return 0xff;
+
+    return mystique_readb_linear(addr, svga);
+}
+
+static uint16_t
+mystique_readw(uint32_t addr, void *priv)
+{
+    svga_t           *svga     = (svga_t *) priv;
+    const mystique_t *mystique = (mystique_t *) svga->priv;
+
+    if (!(mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE))
+        return svga_readw(addr, svga);
+
+    addr = svga_decode_addr(svga, addr, 0);
+    if (addr == 0xffffffff)
+        return 0xffff;
+
+    return mystique_readw_linear(addr, svga);
+}
+
+static uint32_t
+mystique_readl(uint32_t addr, void *priv)
+{
+    svga_t           *svga     = (svga_t *) priv;
+    const mystique_t *mystique = (mystique_t *) svga->priv;
+
+    if (!(mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE))
+        return svga_readl(addr, svga);
+
+    addr = svga_decode_addr(svga, addr, 0);
+    if (addr == 0xffffffff)
+        return 0xffffffff;
+
+    return mystique_readl_linear(addr, svga);
+}
+
+static void
+mystique_writeb(uint32_t addr, uint8_t val, void *priv)
+{
+    svga_t           *svga     = (svga_t *) priv;
+    const mystique_t *mystique = (mystique_t *) svga->priv;
+
+    if (!(mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE)) {
+        svga_write(addr, val, svga);
+        return;
+    }
+
+    addr = svga_decode_addr(svga, addr, 1);
+    if (addr != 0xffffffff)
+        mystique_writeb_linear(addr, val, svga);
+}
+
+static void
+mystique_writew(uint32_t addr, uint16_t val, void *priv)
+{
+    svga_t           *svga     = (svga_t *) priv;
+    const mystique_t *mystique = (mystique_t *) svga->priv;
+
+    if (!(mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE)) {
+        svga_writew(addr, val, svga);
+        return;
+    }
+
+    addr = svga_decode_addr(svga, addr, 1);
+    if (addr != 0xffffffff)
+        mystique_writew_linear(addr, val, svga);
+}
+
+static void
+mystique_writel(uint32_t addr, uint32_t val, void *priv)
+{
+    svga_t           *svga     = (svga_t *) priv;
+    const mystique_t *mystique = (mystique_t *) svga->priv;
+
+    if (!(mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE)) {
+        svga_writel(addr, val, svga);
+        return;
+    }
+
+    addr = svga_decode_addr(svga, addr, 1);
+    if (addr != 0xffffffff)
+        mystique_writel_linear(addr, val, svga);
 }
 
 static void
@@ -3752,7 +3873,7 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
             y1 = (298 * ((int) ((data >> 16) & 0xff) - 16)) >> 8;
             v  = ((data >> 24) & 0xff) - 0x80;
 
-            dR = (309 * v) >> 8;
+            dR = (409 * v) >> 8;
             dG = (100 * u + 208 * v) >> 8;
             dB = (516 * u) >> 8;
 
@@ -4254,7 +4375,7 @@ blit_iload_iload_scale(mystique_t *mystique, uint32_t data, int size)
             y1 = (298 * ((int) ((data >> 16) & 0xff) - 16)) >> 8;
             v  = ((data >> 24) & 0xff) - 0x80;
 
-            dR = (309 * v) >> 8;
+            dR = (409 * v) >> 8;
             dG = (100 * u + 208 * v) >> 8;
             dB = (516 * u) >> 8;
 
@@ -4393,7 +4514,7 @@ blit_iload_iload_high(mystique_t *mystique, uint32_t data, int size)
             y1 = (298 * ((int) ((data >> 16) & 0xff) - 16)) >> 8;
             v  = ((data >> 24) & 0xff) - 0x80;
 
-            dR = (309 * v) >> 8;
+            dR = (409 * v) >> 8;
             dG = (100 * u + 208 * v) >> 8;
             dB = (516 * u) >> 8;
 
@@ -4621,7 +4742,7 @@ blit_iload_iload_filter(mystique_t *mystique, uint32_t data)
             y1 = (298 * ((int) ((data >> 16) & 0xff) - 16)) >> 8;
             v  = ((data >> 24) & 0xff) - 0x80;
 
-            dR = (309 * v) >> 8;
+            dR = (409 * v) >> 8;
             dG = (100 * u + 208 * v) >> 8;
             dB = (516 * u) >> 8;
 
@@ -6583,6 +6704,11 @@ mystique_hwcursor_draw(svga_t *svga, int displine)
     const mystique_t *mystique = (mystique_t *) svga->priv;
     uint64_t          dat[2];
     int               offset = svga->hwcursor_latch.x - svga->hwcursor_latch.xoff;
+    uint32_t          col[3];
+
+    /* The colour registers have red in the lowest byte. */
+    for (uint8_t c = 0; c < 3; c++)
+        col[c] = makecol32(mystique->cursor.col[c] & 0xff, (mystique->cursor.col[c] >> 8) & 0xff, (mystique->cursor.col[c] >> 16) & 0xff);
 
     if (svga->interlace && svga->hwcursor_oddeven)
         svga->hwcursor_latch.addr += 16;
@@ -6591,10 +6717,23 @@ mystique_hwcursor_draw(svga_t *svga, int displine)
     dat[1] = *(uint64_t *) (&svga->vram[svga->hwcursor_latch.addr + 8]);
     svga->hwcursor_latch.addr += 16;
     switch (mystique->xcurctrl & XCURCTRL_CURMODE_MASK) {
+        case XCURCTRL_CURMODE_3COL:
+            for (uint8_t x = 0; x < 64; x++) {
+                const int c = ((dat[1] >> 63) << 1) | (dat[0] >> 63);
+
+                if (c)
+                    svga->monitor->target_buffer->line[displine][(offset + svga->x_add) & 2047] = svga_lookup_lut_ram(svga, col[c - 1]);
+
+                offset++;
+                dat[0] <<= 1;
+                dat[1] <<= 1;
+            }
+            break;
+
         case XCURCTRL_CURMODE_XGA:
             for (uint8_t x = 0; x < 64; x++) {
                 if (!(dat[1] & (1ULL << 63)))
-                    svga->monitor->target_buffer->line[displine][(offset + svga->x_add) & 2047] = (dat[0] & (1ULL << 63)) ? svga_lookup_lut_ram(svga, mystique->cursor.col[1]) : svga_lookup_lut_ram(svga, mystique->cursor.col[0]);
+                    svga->monitor->target_buffer->line[displine][(offset + svga->x_add) & 2047] = (dat[0] & (1ULL << 63)) ? svga_lookup_lut_ram(svga, col[1]) : svga_lookup_lut_ram(svga, col[0]);
                 else if (dat[0] & (1ULL << 63))
                     svga->monitor->target_buffer->line[displine][(offset + svga->x_add) & 2047] ^= 0xffffff;
 
@@ -6607,7 +6746,7 @@ mystique_hwcursor_draw(svga_t *svga, int displine)
         case XCURCTRL_CURMODE_XWIN:
             for (uint8_t x = 0; x < 64; x++) {
                 if ((dat[1] & (1ULL << 63)))
-                    svga->monitor->target_buffer->line[displine][(offset + svga->x_add) & 2047] = (dat[0] & (1ULL << 63)) ? (mystique->cursor.col[1]) : (mystique->cursor.col[0]);
+                    svga->monitor->target_buffer->line[displine][(offset + svga->x_add) & 2047] = (dat[0] & (1ULL << 63)) ? col[1] : col[0];
 
                 offset++;
                 dat[0] <<= 1;
@@ -7150,6 +7289,16 @@ mystique_init(const device_t *info)
         if (mystique->type == MGA_G100)
             mystique->svga.decode_mask = 0xffffff;
     }
+
+    mystique->svga.read   = mystique_readb;
+    mystique->svga.readw  = mystique_readw;
+    mystique->svga.readl  = mystique_readl;
+    mystique->svga.write  = mystique_writeb;
+    mystique->svga.writew = mystique_writew;
+    mystique->svga.writel = mystique_writel;
+    mem_mapping_set_handler(&mystique->svga.mapping,
+                            mystique->svga.read, mystique->svga.readw, mystique->svga.readl,
+                            mystique->svga.write, mystique->svga.writew, mystique->svga.writel);
 
     io_sethandler(0x03a0, 0x0040, mystique_in, NULL, NULL, mystique_out, NULL, NULL, mystique);
     mem_mapping_add(&mystique->ctrl_mapping, 0, 0,

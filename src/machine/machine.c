@@ -122,6 +122,7 @@ machine_init_ex(int m)
         PCI = IS_ARCH(machine, MACHINE_BUS_PCI);
 #endif
 
+        cpu_reset_clock();
         cpu_set();
         pc_speed_changed();
 
@@ -219,7 +220,9 @@ pit_irq0_timer(int new_out, int old_out, UNUSED(void *priv))
     if (new_out && !old_out)
         picint(1);
 
-    if (!new_out)
+    /* The request follows the input, unless the board holds a tick that came in
+       while IRQ0 was masked. */
+    if (!new_out && (!(pic.imr & 0x01) || !pic_keeps_masked_edge()))
         picintc(1);
 }
 

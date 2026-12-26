@@ -132,8 +132,13 @@ int  video_set_override(int selected) { output_selected = selected; return 0; }
 void svga_set_override(svga_t *svga, int val) { (void) svga, (void) val; }
 void video_force_resize_set_monitor(uint8_t res, monitor_t *monitor) { (void) res, (void) monitor; }
 
-/* ---- Configuration: the boards have none ---- */
-int device_get_config_int(const char *name) { (void) name; return 0; }
+/* ---- Configuration: only onboard GD5430 asks for memory size ---- */
+static int test_memory_mb;
+int
+device_get_config_int(const char *name)
+{
+    return (name && !strcmp(name, "memory")) ? test_memory_mb : 0;
+}
 
 #include "../../src/video/vid_cl54xx.c"
 #include "pc98_wab_cirrus_stubs.h"
@@ -379,6 +384,73 @@ test_iodata(void)
     pc98_iodata_ga98nb2_device.close(gd);
 }
 
+static void
+test_onboard_gd5430_linear_mmio(void)
+{
+    test_memory_mb = 1;
+    gd54xx_t      *gd   = open_board(&pc98_gd5430_onboard_device, 1);
+    const uint8_t *vram = test_svga->vram;
+
+    io_out(0x0ca2, 0x03); /* MISC: colour addressing + memory enable */
+    io_out(0x0faa, 0x02);
+    io_out(0x0fab, 0xf0); /* 4 MB linear aperture at F0000000h */
+    CHECK(mapped(0xf0000000u, 0x400000u));
+    io_out(0x0fab, 0x00); /* Without it there is no aperture. */
+    CHECK(!mapped(0xf0000000u, 0x400000u));
+    io_out(0x0fab, 0xf0);
+
+    io_out(0x0ca4, 0x06);
+    io_out(0x0ca5, 0x12);
+    io_out(0x0ca4, 0x17); /* SR17 bits 5-3: on the local bus. */
+    CHECK(((io_in(0x0ca5) >> 3) & 7) == CL_GD543X_SYSTEM_BUS_VESA);
+    io_out(0x0ca4, 0x07);
+    io_out(0x0ca5, 0x13); /* SVGA 16-bpp */
+    io_out(0x0ca4, 0x17);
+    io_out(0x0ca5, 0x64); /* CIRRUS_MMIO_ENABLE | CIRRUS_MMIO_USE_PCIADDR */
+
+    /* End of 1 MB VRAM must behave as VRAM, not MMIO. */
+    gd->blt.status = 0x00;
+    bus_writeb(0xf00fff00u, 0x5a);
+    bus_writew(0xf00fff08u, 0x1234);
+    bus_writel(0xf00fff40u, 0xdeadbeefu);
+    CHECK(bus_readb(0xf00fff00u) == 0x5a && vram[0x0fff00] == 0x5a);
+    CHECK(bus_readw(0xf00fff08u) == 0x1234);
+    CHECK(bus_readl(0xf00fff40u) == 0xdeadbeefu);
+    CHECK(gd->blt.bg_col == 0 && gd->blt.width == 0 && gd->blt.status == 0);
+
+    /* Top 256 bytes of the 4 MB aperture decode the BitBLT MMIO registers. */
+    bus_writeb(0xf03fff00u, 0xaa);
+    bus_writew(0xf03fff08u, 0x0007);
+    bus_writel(0xf03fff04u, 0x0000beefu);
+    CHECK(bus_readb(0xf03fff00u) == 0xaa && gd->blt.bg_col == 0xaa);
+    CHECK(bus_readw(0xf03fff08u) == 0x0007 && gd->blt.width == 0x0007);
+    CHECK((bus_readl(0xf03fff04u) & 0xffffu) == 0xbeefu && gd->blt.fg_col == 0xbeefu);
+
+    /* Trigger a 16-bpp color-expanding pattern fill through F03FFF40h. */
+    test_svga->vram[0x1000] = 0xf0;
+    bus_writew(0xf03fff08u, 0x000f); /* 8 pixels (16 bytes) - 1 */
+    bus_writew(0xf03fff0au, 0x0000); /* height = 1 */
+    bus_writew(0xf03fff0cu, 0x0010); /* dst pitch */
+    bus_writel(0xf03fff10u, 0x0000); /* dst addr = 0 */
+    bus_writel(0xf03fff14u, 0x1000); /* src pattern addr */
+    bus_writeb(0xf03fff18u, 0xd0);   /* pattern copy | color expand | 16-bpp */
+    bus_writeb(0xf03fff1au, 0x0d);   /* SRCCOPY */
+    bus_writeb(0xf03fff40u, 0x02);   /* start */
+    CHECK(vram[0] == 0xef && vram[1] == 0xbe);
+    CHECK(vram[6] == 0xef && vram[7] == 0xbe);
+    CHECK(vram[8] == 0xaa && vram[9] == 0x00);
+    CHECK(vram[14] == 0xaa && vram[15] == 0x00);
+
+    /* With SR17[6] clear, F03FFF00h no longer decodes MMIO. */
+    io_out(0x0ca4, 0x17);
+    io_out(0x0ca5, 0x04);
+    bus_writeb(0xf03fff00u, 0x33);
+    CHECK(gd->blt.bg_col == 0xaa);
+
+    pc98_gd5430_onboard_device.close(gd);
+    test_memory_mb = 0;
+}
+
 int
 main(void)
 {
@@ -386,6 +458,7 @@ main(void)
     test_output_relay();
     test_windows();
     test_iodata();
+    test_onboard_gd5430_linear_mmio();
     printf("PC-98 C-bus GD54xx boards: %u checks, %u failures\n", checks, failures);
     return failures != 0;
 }

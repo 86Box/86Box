@@ -99,6 +99,7 @@ CMakeLists.txt.user
 /roms/
 /converted/
 /tmp/
+/temporary/
 
 # Separate local project and source-installer backup state
 /98bridge-software/

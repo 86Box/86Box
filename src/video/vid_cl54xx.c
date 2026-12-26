@@ -445,6 +445,9 @@ typedef struct gd54xx_t {
     bool                    vin_odd;
     bool                    vin_pal;
     uint8_t                *vpx_field_pixels;
+    uint8_t                *vpx_snow_frame;
+    uint32_t                vpx_snow_rng;
+    uint16_t                vpx_snow_bar_y;
     pc_timer_t              vport_timer;
     bool                    vport_timer_registered;
     bool                    vport_vref;
@@ -1054,7 +1057,10 @@ gd54xx_update_overlay(gd54xx_t *gd54xx)
     svga_t *svga = &gd54xx->svga;
     int     bpp  = svga->bpp;
 
-    svga->overlay.cur_ysize     = gd54xx->overlay.wve - gd54xx->overlay.wvs + 1;
+    /* CR37-CR39 count the scanline counter, which CR17 bit 2 clocks every second line. */
+    const int vscale            = (svga->crtc[0x17] & 0x04) ? 2 : 1;
+
+    svga->overlay.cur_ysize     = (gd54xx->overlay.wve - gd54xx->overlay.wvs + 1) * vscale;
     gd54xx->overlay.hzoom       = svga->crtc[0x31] == 0 ? 256 : svga->crtc[0x31];
     gd54xx->overlay.vzoom       = svga->crtc[0x32] == 0 ? 256 : svga->crtc[0x32];
     if (svga->crtc[0x27] >= CIRRUS_ID_CLGD5446) {
@@ -1067,7 +1073,7 @@ gd54xx_update_overlay(gd54xx_t *gd54xx)
         gd54xx->overlay.r2adjust  = 0;
         gd54xx->overlay.start_lsb = 0;
     }
-    svga->overlay.y = gd54xx->overlay.wvs;
+    svga->overlay.y = gd54xx->overlay.wvs * vscale;
 
     gd54xx->overlay.region1size = 32 * gd54xx->overlay.r1sz / bpp +
                                   (gd54xx->overlay.r1adjust * 8 / bpp);
@@ -1272,9 +1278,9 @@ gd54xx_vport_capture_field(gd54xx_t *gd54xx)
        input 1, sets AFEND bits 1:0 to 01) and VIN3 on the PixelView, as on
        the VPX reference design. */
     const unsigned rf_input = (gd54xx->capture_mode == CL_CAPTURE_PX4072) ? 1u : 0u;
+    const bool     rf       = !direct && gd54xx->tuner && (vpx3225d_luma_input(&gd54xx->vpx) == rf_input);
     const bool     source   = gd54xx->vin_active &&
-                              (direct || philips_tuner_select(gd54xx->tuner,
-                                                              vpx3225d_luma_input(&gd54xx->vpx) == rf_input));
+                              (direct || philips_tuner_select(gd54xx->tuner, rf));
 
     if (gd54xx->vin_consumer && source) {
         if (cap_en && vpx_out)
@@ -1288,8 +1294,31 @@ gd54xx_vport_capture_field(gd54xx_t *gd54xx)
     const bool raw_field   = (gd54xx->capture_mode == CL_CAPTURE_PX4072) ? !odd : odd;
     gd54xx->vport_field_id = raw_field ^ ((svga->crtc[0x58] & 0x40u) != 0u);
 
+    const bool snow = rf && !signal;
+    if (snow && cap_en && vpx_out && gd54xx->vpx_field_pixels) {
+        const unsigned h = gd54xx->vin_pal ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT;
+        if (!gd54xx->vpx_snow_frame)
+            gd54xx->vpx_snow_frame = malloc(VIDEO_INPUT_RAW_WIDTH * VIDEO_INPUT_PAL_HEIGHT * 2u);
+        if (gd54xx->vpx_snow_frame) {
+            gd54xx->vpx_snow_bar_y = (uint16_t) ((gd54xx->vpx_snow_bar_y + 4u) % (h / 2u));
+            for (unsigned y = odd ? 1u : 0u; y < h; y += 2u)
+                video_input_fill_snow_line(&gd54xx->vpx_snow_rng,
+                                           gd54xx->vpx_snow_frame + (size_t) y * VIDEO_INPUT_RAW_WIDTH * 2u,
+                                           VIDEO_INPUT_RAW_WIDTH, y / 2u, h / 2u,
+                                           gd54xx->vpx_snow_bar_y, 9u, false);
+            frame = (video_input_frame_t) {
+                .data       = gd54xx->vpx_snow_frame,
+                .width      = VIDEO_INPUT_RAW_WIDTH,
+                .height     = h,
+                .stride     = VIDEO_INPUT_RAW_WIDTH * 2u,
+                .standard   = (video_input_standard_t) video_input_standard,
+                .has_signal = true
+            };
+        }
+    }
+
     if (!cap_en || !vpx_out || !frame.data ||
-        (direct ? !frame.has_signal : (!gd54xx->vpx.signal || !gd54xx->vpx_field_pixels))) {
+        (direct ? !frame.has_signal : ((!gd54xx->vpx.signal && !snow) || !gd54xx->vpx_field_pixels))) {
         gd54xx->vport_line_count = 0;
         return;
     }
@@ -2233,6 +2262,10 @@ gd54xx_out(uint16_t addr, uint8_t val, void *priv)
                     cl54xx_log("CL54xx: CR%02X %02X -> %02X\n", svga->crtcreg, old, val);
                 /* Overlay registers */
                 switch (svga->crtcreg) {
+                    case 0x17: /* bit 2 changes what the window's vertical registers count */
+                        if ((old ^ val) & 0x04)
+                            gd54xx_update_overlay(gd54xx);
+                        break;
                     case 0x1d:
                         if (((old >> 3) & 7) != ((val >> 3) & 7)) {
                             gd54xx->overlay.colorkeymode = (val >> 3) & 7;
@@ -2618,6 +2651,32 @@ gd54xx_in(uint16_t addr, void *priv)
                             ret = gd543x_mmio_read(0xb8007, gd54xx);
                             break;
 
+                        case 0x16: /* active display line readback, byte 0 */
+                            if (svga->crtc[0x27] >= CIRRUS_ID_CLGD5446)
+                                ret = svga->vc & 0xff;
+                            break;
+                        case 0x18: /* extended DRAM controls / memory option */
+                            if (svga->crtc[0x27] == CIRRUS_ID_CLGD5480)
+                                ret = svga->gdcreg[0x18] & 0xe8;
+                            else if (svga->crtc[0x27] >= CIRRUS_ID_CLGD5436)
+                                ret = svga->gdcreg[0x18] & 0x7f;
+                            else if (svga->crtc[0x27] == CIRRUS_ID_CLGD5430) /* and the 5440 */
+                                ret = svga->gdcreg[0x18] & 0x03;
+                            break;
+                        case 0x19: /* GPIO port configuration */
+                        case 0x1a: /* scratch pads 4 and 5 */
+                        case 0x1b:
+                            if (svga->crtc[0x27] >= CIRRUS_ID_CLGD5446)
+                                ret = svga->gdcreg[svga->gdcaddr];
+                            break;
+                        case 0x1c: /* chroma key */
+                        case 0x1d:
+                        case 0x1e:
+                        case 0x1f:
+                            if ((svga->crtc[0x27] == CIRRUS_ID_CLGD5440) || (svga->crtc[0x27] >= CIRRUS_ID_CLGD5446))
+                                ret = svga->gdcreg[svga->gdcaddr];
+                            break;
+
                         case 0x20:
                             ret = gd543x_mmio_read(0xb8008, gd54xx);
                             break;
@@ -2696,6 +2755,17 @@ gd54xx_in(uint16_t addr, void *priv)
 
                         case 0x39:
                             ret = gd543x_mmio_read(0xb8021, gd54xx);
+                            break;
+
+                        case 0x2b: /* 5480: BLT command list offset, stream engine fill value bytes 2 and 3 */
+                        case 0x3a:
+                        case 0x3b:
+                            if (svga->crtc[0x27] == CIRRUS_ID_CLGD5480)
+                                ret = svga->gdcreg[svga->gdcaddr];
+                            break;
+                        case 0x40 ... 0x4f: /* 5480: BLT X-Y positions and clip rectangle */
+                            if (svga->crtc[0x27] == CIRRUS_ID_CLGD5480)
+                                ret = gd543x_mmio_read(0xb8028 + (svga->gdcaddr & 0x0f), gd54xx);
                             break;
 
                         case 0x17:
@@ -2905,16 +2975,12 @@ gd543x_recalc_mapping(gd54xx_t *gd54xx)
         mem_mapping_disable(&gd54xx->mmio_mapping);
         mem_mapping_disable(&gd54xx->aperture2_mapping);
 
-        /* A built-in GD5430 also decodes a 4 MB linear aperture: at the 16 MB
-           boundary FAAh/FABh register 2 selects, or else where the PCI BIOS
-           placed BAR0. The B3 board exposes only the banked C-Bus window. */
+        /* A built-in GD5430 also decodes a 4 MB linear aperture at the 16 MB
+           boundary FAAh/FABh register 2 selects. The B3 board exposes only the
+           banked C-Bus window. */
         base = 0;
-        if (gd54xx->pc98.builtin) {
-            if ((gd54xx->pc98.linear != 0x00) && (gd54xx->pc98.linear != 0xff))
-                base = (uint32_t) gd54xx->pc98.linear << 24;
-            else if (gd54xx->pci && (gd54xx->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM))
-                base = gd54xx->lfb_base;
-        }
+        if (gd54xx->pc98.builtin && (gd54xx->pc98.linear != 0x00) && (gd54xx->pc98.linear != 0xff))
+            base = (uint32_t) gd54xx->pc98.linear << 24;
         if (base) {
             gd54xx->linear_mask = 0x003fffff;
             mem_mapping_set_addr(&gd54xx->linear_mapping, base, 4 * 1024 * 1024);
@@ -3071,6 +3137,14 @@ gd54xx_recalctimings(svga_t *svga)
         }
     } else
         svga->hoverride = 1;
+
+    /* The GD5401's BIOS ends the horizontal blanking where the character counter
+       wraps in its 800-dot modes (total 128, blanking end 0). The blanking is over
+       by the line's first character then, which svga.c would count as blanked and
+       take off the display: 792 dots instead of 800. */
+    if ((svga->crtc[0x27] == CIRRUS_ID_CLGD5401) && ((svga->hblank_end_val & 0x3f) == (svga->htotal & 0x3f)) &&
+        (svga->hblankstart < svga->htotal))
+        svga->hblank_end_val = (svga->htotal - 1) & 0x3f;
 
     svga->rowoffset = (svga->crtc[0x13]) | (((int) (uint32_t) (svga->crtc[0x1b] & 0x10)) << 4);
 
@@ -3811,6 +3885,20 @@ gd54xx_aperture2_enabled(gd54xx_t *gd54xx)
     return 1;
 }
 
+static int
+gd54xx_linear_is_mmio(const gd54xx_t *gd54xx, uint32_t addr)
+{
+    const svga_t *svga = &gd54xx->svga;
+
+    /* With SR17[6] set, the 256-byte MMIO window sits at the top of the
+       linear aperture (offset 3FFF00h-3FFFFFh in a 4 MB aperture), not at the
+       end of installed VRAM. */
+    return ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) &&
+            (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR) &&
+            (gd54xx->linear_mask >= 0xff) &&
+            (addr >= (gd54xx->linear_mask - 0xff)));
+}
+
 static uint8_t
 gd54xx_readb_linear(uint32_t addr, void *priv)
 {
@@ -3824,11 +3912,8 @@ gd54xx_readb_linear(uint32_t addr, void *priv)
     if (!(svga->seqregs[0x07] & CIRRUS_SR7_BPP_SVGA))
         return svga_read_linear(addr, svga);
 
-    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
-        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) &&
-            (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR))
-            return gd543x_mmio_read(addr & 0x000000ff, gd54xx);
-    }
+    if (gd54xx_linear_is_mmio(gd54xx, addr))
+        return gd543x_mmio_read(addr & 0x000000ff, gd54xx);
 
     /*
        Do mem sys dest reads here if the blitter is neither paused,
@@ -3872,11 +3957,9 @@ gd54xx_readw_linear(uint32_t addr, void *priv)
     if (!(svga->seqregs[0x07] & CIRRUS_SR7_BPP_SVGA))
         return svga_readw_linear(addr, svga);
 
-    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
-        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) && (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR)) {
-            temp = gd543x_mmio_readw(addr & 0x000000ff, gd54xx);
-            return temp;
-        }
+    if (gd54xx_linear_is_mmio(gd54xx, addr)) {
+        temp = gd543x_mmio_readw(addr & 0x000000ff, gd54xx);
+        return temp;
     }
 
     /*
@@ -3921,11 +4004,9 @@ gd54xx_readl_linear(uint32_t addr, void *priv)
     if (!(svga->seqregs[0x07] & CIRRUS_SR7_BPP_SVGA))
         return svga_readl_linear(addr, svga);
 
-    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
-        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) && (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR)) {
-            temp = gd543x_mmio_readl(addr & 0x000000ff, gd54xx);
-            return temp;
-        }
+    if (gd54xx_linear_is_mmio(gd54xx, addr)) {
+        temp = gd543x_mmio_readl(addr & 0x000000ff, gd54xx);
+        return temp;
     }
 
     /*
@@ -4088,12 +4169,9 @@ gd54xx_writeb_linear(uint32_t addr, uint8_t val, void *priv)
 
     addr &= gd54xx->linear_mask; /* the aperture's own width: 4 MB, or 1-2 MB on ISA */
 
-    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
-        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) &&
-            (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR)) {
-            gd543x_mmio_write(addr & 0x000000ff, val, gd54xx);
-            return;
-        }
+    if (gd54xx_linear_is_mmio(gd54xx, addr)) {
+        gd543x_mmio_write(addr & 0x000000ff, val, gd54xx);
+        return;
     }
 
     /*
@@ -4143,12 +4221,9 @@ gd54xx_writew_linear(uint32_t addr, uint16_t val, void *priv)
 
     addr &= gd54xx->linear_mask; /* the aperture's own width: 4 MB, or 1-2 MB on ISA */
 
-    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
-        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) &&
-            (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR)) {
-            gd543x_mmio_writew(addr & 0x000000ff, val, gd54xx);
-            return;
-        }
+    if (gd54xx_linear_is_mmio(gd54xx, addr)) {
+        gd543x_mmio_writew(addr & 0x000000ff, val, gd54xx);
+        return;
     }
 
     /*
@@ -4222,12 +4297,9 @@ gd54xx_writel_linear(uint32_t addr, uint32_t val, void *priv)
 
     addr &= gd54xx->linear_mask; /* the aperture's own width: 4 MB, or 1-2 MB on ISA */
 
-    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
-        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) &&
-            (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR)) {
-            gd543x_mmio_writel(addr & 0x000000ff, val, gd54xx);
-            return;
-        }
+    if (gd54xx_linear_is_mmio(gd54xx, addr)) {
+        gd543x_mmio_writel(addr & 0x000000ff, val, gd54xx);
+        return;
     }
 
     /*
@@ -5080,7 +5152,7 @@ gd543x_mmio_readl(uint32_t addr, void *priv)
               (gd543x_mmio_read(addr + 3, gd54xx) << 24);
     else if (gd54xx->mmio_vram_overlap)
         ret = gd54xx_read(addr, svga) | (gd54xx_read(addr + 1, svga) << 8) |
-              (gd54xx_read(addr + 2, gd54xx) << 16) | (gd54xx_read(addr + 3, gd54xx) << 24);
+              (gd54xx_read(addr + 2, svga) << 16) | (gd54xx_read(addr + 3, svga) << 24);
     else if (gd54xx->countminusone && gd54xx->blt.ms_is_dest &&
              !(gd54xx->blt.status & CIRRUS_BLT_PAUSED)) {
         ret = gd543x_mmio_read(addr, priv);
@@ -6181,7 +6253,7 @@ cl_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void *pri
             gd54xx->pci_regs[PCI_REG_COMMAND] = val & 0x23;
             mem_mapping_disable(&gd54xx->vgablt_mapping);
             io_removehandler(0x03a0, 0x0040, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
-            if ((val & PCI_COMMAND_IO) && !gd54xx->pc98.present) {
+            if (val & PCI_COMMAND_IO) {
                 if (!(gd54xx->svga.miscout & 0x01))
                     io_sethandler(0x03a0, 0x0020, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
                 io_sethandler(0x03c0, 0x0020, gd54xx_in, NULL, NULL, gd54xx_out, NULL, NULL, gd54xx);
@@ -6438,10 +6510,12 @@ gd54xx_init(const device_t *info)
 
     gd54xx->id = id;
 
-    if (gd54xx->vlb && ((gd54xx->id == CIRRUS_ID_CLGD5430) ||
-                        (gd54xx->id == CIRRUS_ID_CLGD5434) ||
-                        (gd54xx->id == CIRRUS_ID_CLGD5434_4) ||
-                        (gd54xx->id == CIRRUS_ID_CLGD5440)))
+    /* The PC-98 onboard GD5430 places its aperture through FAAh/FABh. */
+    if (gd54xx->vlb && !gd54xx->pc98.present &&
+        ((gd54xx->id == CIRRUS_ID_CLGD5430) ||
+         (gd54xx->id == CIRRUS_ID_CLGD5434) ||
+         (gd54xx->id == CIRRUS_ID_CLGD5434_4) ||
+         (gd54xx->id == CIRRUS_ID_CLGD5440)))
         gd54xx->vlb_lfb_base = device_get_config_int("lfb_base") << 20;
 
     switch (id) {
@@ -6989,11 +7063,10 @@ pc98_wab_init(const device_t *info)
     return gd54xx;
 }
 
-/* GD5430 built into a PC-98 motherboard (PC-9801BX4). The BX4's ITF drives
-   it on the built-in ports: VGA at CA0h-CAFh, CRTC at BA4h/DA4h and the
-   board registers at FA2h/FAAh. It is also a device on the BX4's internal PCI
-   bus, so the bank-0 PCI BIOS and PCI display drivers can find it; its PC VGA
-   ports are never decoded. */
+/* GD5430 built into a PC-98 motherboard (PC-9801BX4 and PC-9821Xe10). The ITF
+   drives it on the built-in ports: VGA at CA0h-CAFh, CRTC at BA4h/DA4h and the
+   board registers at FA2h/FAAh. Its PC VGA ports are never decoded. NEC's
+   PC-9801BX4 specification gives it as a local bus connection. */
 static void *
 pc98_gd5430_onboard_init(const device_t *info)
 {
@@ -7585,6 +7658,7 @@ gd54xx_close(void *priv)
         vpx3225d_i2c_detach(i2c_gpio_get_bus(gd54xx->i2c), VPX3225D_DEFAULT_ADDRESS, &gd54xx->vpx);
     }
     free(gd54xx->vpx_field_pixels);
+    free(gd54xx->vpx_snow_frame);
 
     svga_close(&gd54xx->svga);
 
@@ -8555,9 +8629,10 @@ const device_t pc98_iodata_ga98nb4_device = {
 };
 
 const device_t pc98_gd5430_onboard_device = {
+    /* Also on the Xe10. The name is the configuration section, so keep it. */
     .name          = "NEC PC-9801BX4 onboard Cirrus Logic GD5430",
     .internal_name = "pc98_gd5430_onboard",
-    .flags         = DEVICE_PCI,
+    .flags         = DEVICE_VLB,
     .local         = CIRRUS_ID_CLGD5430 | 0x200 | CIRRUS_PC98_BUILTIN,
     .init          = pc98_gd5430_onboard_init,
     .close         = gd54xx_close,

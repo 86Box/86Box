@@ -1230,7 +1230,7 @@ const device_t cga_pravetz_device = {
 void *
 cga_lightpen_init(UNUSED(const device_t *info))
 {
-    mouse_set_buttons(2);
+    tablet_set_buttons(2);
     mouse_set_poll_ex(NULL, NULL);
     cga_luma_threshold = device_get_config_int("luma_thresh") / 100.;
     cga_lightpen_enabled = true;
@@ -1239,10 +1239,9 @@ cga_lightpen_init(UNUSED(const device_t *info))
 }
 
 void
-cga_lightpen_close(void* priv)
+cga_lightpen_close(UNUSED(void* priv))
 {
     cga_lightpen_enabled = false;
-    (void)priv;
 }
 
 

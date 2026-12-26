@@ -1611,9 +1611,15 @@ rect_execute(savage_t *dev)
     if (!e->cont) {
         /* With both a new source and a new destination descriptor, the
            source pair comes first (S3 Windows 9x driver screen copies). */
-        if (src_is_bd(src))
+        if (src_is_bd(src) && src_is_new(src))
             setup_bd_operand(dev, &e->src, src_bd_sel(src), &i);
         setup_dest(dev, &i);
+        /* A source that names the current PBD or SBD sees one the
+           destination has just loaded: the Windows 2000 driver moves its
+           drag-outline save strips in place with a backwards copy whose
+           source is the PBD loaded by the same command. */
+        if (src_is_bd(src) && !src_is_new(src))
+            setup_bd_operand(dev, &e->src, src_bd_sel(src), &i);
         if (src_is_mono(src) && src_is_bd(src)) {
             e->src.bpp = 1;
             bd_derive(&e->src);

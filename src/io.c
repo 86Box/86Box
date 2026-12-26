@@ -187,6 +187,22 @@ io_claim_byte(uint16_t port, uint8_t write, uint8_t val)
     return 0;
 }
 
+static int
+io_is_handler(const io_t *p,
+              uint8_t (*inb)(uint16_t port, void *priv),
+              uint16_t (*inw)(uint16_t port, void *priv),
+              uint32_t (*inl)(uint16_t port, void *priv),
+              void (*outb)(uint16_t port, uint8_t val, void *priv),
+              void (*outw)(uint16_t port, uint16_t val, void *priv),
+              void (*outl)(uint16_t port, uint32_t val, void *priv),
+              const void *priv)
+{
+    return (p->inb == inb) && (p->inw == inw) && (p->inl == inl) && (p->outb == outb) && (p->outw == outw) && (p->outl == outl) && (p->priv == priv);
+}
+
+/* A handler is on a port once: setting it again leaves the one there in its
+   place, so that one removal always takes it off. With two, every access
+   reached it twice, and the one left after a removal could outlive its device. */
 void
 io_sethandler_common(uint16_t base, uint16_t size,
                      uint8_t (*inb)(uint16_t port, void *priv),
@@ -201,6 +217,13 @@ io_sethandler_common(uint16_t base, uint16_t size,
     io_t *q = NULL;
 
     for (uint32_t c = 0; c < size; c += step) {
+        for (p = io[base + c]; p; p = p->next) {
+            if (io_is_handler(p, inb, inw, inl, outb, outw, outl, priv))
+                break;
+        }
+        if (p)
+            continue;
+
         p = io_last[base + c];
         q = (io_t *) calloc(1, sizeof(io_t));
 
@@ -254,7 +277,7 @@ io_removehandler_common(uint16_t base, uint16_t size,
             continue;
         while (p) {
             q = p->next;
-            if ((p->inb == inb) && (p->inw == inw) && (p->inl == inl) && (p->outb == outb) && (p->outw == outw) && (p->outl == outl) && (p->priv == priv)) {
+            if (io_is_handler(p, inb, inw, inl, outb, outw, outl, priv)) {
                 if (p->prev)
                     p->prev->next = p->next;
                 else
@@ -484,6 +507,7 @@ inb_slow(uint16_t port)
 
     m     = machine;
     delay = (machines[m].init == machine_xt_ibm5550_init) ||
+            (machines[m].init == machine_xt_ibm5550m_init) ||
             (machines[m].init == machine_xt_ibm5535_init);
     io_fast_machine = delay ? -2 : m;
     if (!cpu_pc98_vx_bus_active() && (!found || delay))
@@ -686,6 +710,7 @@ inw(uint16_t port)
 
     if (!cpu_pc98_vx_bus_active() && (!found || (port == 0x84) ||
         (machines[machine].init == machine_xt_ibm5550_init) ||
+        (machines[machine].init == machine_xt_ibm5550m_init) ||
         (machines[machine].init == machine_xt_ibm5535_init))) {
         cycles -= (io_delay * (io_delay_multi ? 2 : 1));
 #ifdef USE_DYNAREC
@@ -899,6 +924,7 @@ inl(uint16_t port)
 
     if (!cpu_pc98_vx_bus_active() && (!found ||
         (machines[machine].init == machine_xt_ibm5550_init) ||
+        (machines[machine].init == machine_xt_ibm5550m_init) ||
         (machines[machine].init == machine_xt_ibm5535_init)))
         cycles -= (io_delay * (io_delay_multi ? 4 : 1));
 

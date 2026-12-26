@@ -22,10 +22,8 @@
  *          by DIP switches on the board, so the 8251's TxC/RxC is a fixed
  *          16 x the selected rate.
  *
- *          The board is fitted while either COM slot is enabled in the
- *          Ports settings, and then both channels respond, as on the real
- *          board; whatever is attached to a channel's slot is its peer, and
- *          a disabled slot leaves the channel with nothing attached.
+ *          Selecting the board in Ports settings enables both channels.
+ *          A disabled COM slot leaves its channel with nothing attached.
  *
  * Authors: Cacodemon345
  *
@@ -88,11 +86,13 @@ typedef struct pc9861k_t {
     pc9861k_ch_t ch[2];
 } pc9861k_t;
 
-/* INT levels behind each channel's jumper positions, as PC-98 IRQs:
-   INT0 = 3, INT1 = 5, INT2 = 6, INT3 = 9, INT41 = 10, INT5 = 12, INT6 = 13. */
+/* The channel 3 INT4 jumper uses whichever of INT41 (IRQ 10) and INT42
+   (IRQ 11) the internal FDD leaves free. We currently route it to IRQ 10.
+   NEC System Configuration Guide, section 2.2, PC-9861K ch 3, note 1.
+   https://support.nec-lavie.jp/e-manual/m/ms/vp3/sc/v1/mst/rsy____1.pdf#page=10 */
 static const int pc9861k_irqs[2][4] = {
     { 3, 5, 6, 9 },    /* ch 2: INT0, INT1, INT2, INT3 */
-    { 3, 10, 12, 13 }  /* ch 3: INT0, INT41, INT5, INT6 */
+    { 3, 10, 12, 13 }  /* ch 3: INT0, INT4, INT5, INT6 */
 };
 
 static const uint16_t pc9861k_ports[2][3] = {
@@ -280,7 +280,7 @@ static const device_config_t pc9861k_config[] = {
         .default_int = 2,
         .selection   = {
             { .description = "INT0 (IRQ 3)",  .value = 0 },
-            { .description = "INT4 (IRQ 10)", .value = 1 },
+            { .description = "INT4",          .value = 1 },
             { .description = "INT5 (IRQ 12)", .value = 2 },
             { .description = "INT6 (IRQ 13)", .value = 3 },
             { .description = ""                          }
@@ -329,7 +329,7 @@ static const device_config_t pc9861k_config[] = {
 // clang-format on
 
 const device_t pc9861k_device = {
-    .name          = "NEC PC-9861K",
+    .name          = "NEC PC-9861K RS-232C Expansion Board",
     .internal_name = "pc9861k",
     .flags         = DEVICE_CBUS,
     .local         = 0,

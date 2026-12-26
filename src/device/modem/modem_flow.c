@@ -25,14 +25,14 @@ modem_flow_set_mode(modem_flow_t *flow, int mode)
 }
 
 void
-modem_flow_update(modem_flow_t *flow, bool active, uint32_t queued)
+modem_flow_update(modem_flow_t *flow, bool active, uint32_t queued, uint32_t high)
 {
     if (!active || flow->mode == MODEM_FLOW_NONE)
         flow->input_stopped = false;
     else if (flow->input_stopped) {
-        if (queued <= MODEM_FLOW_LOW_WATER)
+        if (queued <= MODEM_FLOW_LOW(high))
             flow->input_stopped = false;
-    } else if (queued >= MODEM_FLOW_HIGH_WATER)
+    } else if (queued >= high)
         flow->input_stopped = true;
 }
 

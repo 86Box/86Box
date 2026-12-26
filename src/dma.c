@@ -1414,6 +1414,7 @@ static int
 dma_ibm5550_family(void)
 {
     return (machines[machine].init == machine_xt_ibm5550_init) ||
+           (machines[machine].init == machine_xt_ibm5550m_init) ||
            (machines[machine].init == machine_xt_ibm5535_init);
 }
 

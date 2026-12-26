@@ -9,6 +9,7 @@
 #include "x86seg_common.h"
 #include "x86seg.h"
 #include "386_common.h"
+#include "x87_sf.h"
 #include "codegen.h"
 #include "codegen_accumulate.h"
 #include "codegen_backend.h"
@@ -352,6 +353,15 @@ codegen_flags_is_rebuild_c(const void *p)
             return 1;
     }
     return 0;
+}
+
+int
+codegen_flags_is_helper(const void *p)
+{
+    return (p == (const void *) jit_flags_rebuild) || (p == (const void *) jit_flags_rebuild_v)
+        || (p == (const void *) jit_flags_rebuild_zpna) || codegen_flags_is_rebuild_zpna(p) || codegen_flags_is_rebuild_c(p)
+        || (p == (const void *) jit_CF_SET) || (p == (const void *) jit_NF_SET) || (p == (const void *) jit_PF_SET)
+        || (p == (const void *) jit_VF_SET) || (p == (const void *) jit_ZF_SET) || codegen_flags_is_read_01(p);
 }
 
 void
@@ -1227,6 +1237,9 @@ codegen_can_unroll_full(codeblock_t *block, ir_data_t *ir, UNUSED(uint32_t next_
             return 0;
     }
 
+    /*Nor across one compiled in place of the interpreter's call*/
+    if (codegen_in_place_end > start)
+        return 0;
     /*Not across an instruction the interpreter runs in the loop. One that
       only a hand-over path runs, which leaves the block straight after it,
       never returns into the loop*/
@@ -1253,6 +1266,11 @@ codegen_can_unroll_full(codeblock_t *block, ir_data_t *ir, UNUSED(uint32_t next_
           instruction after a change: a copy after a compiled FLDCW would run
           it under the new word unchecked*/
         if ((ir->uops[c].type & UOP_MASK) == (UOP_FP_CONTROL_SET & UOP_MASK))
+            return 0;
+        /*Nor across FADD of memory under a directed RC, as across the
+          interpreter's call it replaces: the loop still leaves the block on
+          every pass, where interrupts are taken*/
+        if ((ir->uops[c].type & UOP_MASK) == (UOP_FADD_RC_S & UOP_MASK))
             return 0;
         /*Nor across the second page's fetch walk, made where the interpreter
           first fetches from that page: its later passes stay on the page and
@@ -1306,6 +1324,23 @@ codegen_ud(ir_data_t *ir)
     uop_CALL_FUNC(ir, x86illegal);
 
     return -1;
+}
+
+/*An MMX instruction has written MMX register reg: with the softfloat FPU, it
+  sets the sign and exponent of the 80-bit register under it to all ones, as
+  the interpreter's MMX_SETEXP. Called once the write cannot fault*/
+void
+codegen_mmx_written(ir_data_t *ir, int reg)
+{
+#ifdef CODEGEN_BACKEND_HAS_PTR_IDX
+    if (fpu_softfloat) {
+        uop_MOV_IMM(ir, IREG_temp0, 0xffff);
+        uop_STORE_PTR_REG(ir, &fpu_state.st_space[reg].signExp, IREG_temp0, 2);
+    }
+#else
+    (void) ir;
+    (void) reg;
+#endif
 }
 
 /*The largest value the 32-bit addr_reg can hold at this point, from the uop

@@ -44,7 +44,7 @@ icd2042_init(const device_t *info)
             icd2042->freq[0x00] = 25175000.0;
             icd2042->freq[0x01] = 28322000.0;
             icd2042->freq[0x02] = 41538000.0;
-            icd2042->freq[0x03] =        0.0; /* unknown */
+            icd2042->freq[0x03] = 50350000.0; /* mode 6Ah: 800x600 at 1048 x 667 dots, 72 Hz */
             icd2042->freq[0x04] =        0.0; /* unknown */
             icd2042->freq[0x05] =        0.0; /* unknown */
             icd2042->freq[0x06] =        0.0; /* unknown */

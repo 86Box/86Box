@@ -168,20 +168,27 @@ test_fi1236(void)
     assert(philips_tuner_is_tuned(tuner) && philips_tuner_select(tuner, true));
     printf("FI1236 ch3 N=%u low band: status 42h tuned\n", n3);
 
-    /* AFC steps: +-62.5 kHz off reads 03/01, +-125 kHz 04/00 (p. 11); one more step is off the station. */
+    /* AFC saturates at +/-125 kHz (p. 11), but the station remains in range
+       through +/-250 kHz. Status 40h alone cannot distinguish the two. */
     static const struct {
         int     steps;
         uint8_t st;
-    } afc[] = { { 1, 0x43 }, { -1, 0x41 }, { 2, 0x44 }, { -2, 0x40 }, { 3, 0x40 } };
+        bool    tuned;
+    } afc[] = {
+        { 1, 0x43, true  }, { -1, 0x41, true  },
+        { 2, 0x44, true  }, { -2, 0x40, true  },
+        { 3, 0x44, true  }, { -3, 0x40, true  },
+        { 4, 0x44, true  }, { -4, 0x40, true  },
+        { 5, 0x40, false }, { -5, 0x40, false }
+    };
     for (size_t i = 0; i < sizeof(afc) / sizeof(afc[0]); i++) {
         tune(FI1236_ADDR, (uint16_t) (n3 + afc[i].steps), CB_62K5, PB_LOW);
         advance(2000);
         assert(status(FI1236_ADDR) == afc[i].st);
+        assert(philips_tuner_is_tuned(tuner) == afc[i].tuned);
+        assert(philips_tuner_select(tuner, true) == afc[i].tuned);
         printf("FI1236 N=%u: status %02Xh\n", n3 + afc[i].steps, afc[i].st);
     }
-    tune(FI1236_ADDR, n3 + 3, CB_62K5, PB_LOW);
-    advance(2000);
-    assert(!philips_tuner_is_tuned(tuner) && !philips_tuner_select(tuner, true));
 
     /* Channel 4 is empty: the PLL locks (FL) but there is no station. */
     const uint16_t n4 = divider_for(67250);
@@ -289,6 +296,70 @@ test_fm1236_differs(void)
     video_input_apply();
 }
 
+/* Alps TSBH1 (S3 Live, RFMTUNER.INI): write address C2h (7-bit 61h),
+   control CEh (62.5 kHz step), band bytes 01h (low), 02h (mid), 08h (high),
+   45.75 MHz M/N IF, no FM radio. */
+static void
+test_alps_tsbh1(void)
+{
+    video_input_standard   = VIDEO_INPUT_NTSC_M;
+    video_input_rf_channel = 2; /* 55.25 MHz -> div 1616 (0650h), band 01h */
+    video_input_apply();
+    advance(1000);
+
+    video_input_consumer_t *c     = video_input_consumer_attach(NULL, NULL);
+    philips_tuner_t        *tuner = philips_tuner_init(g_bus, 0x61, PHILIPS_TUNER_ALPS_TSBH1, c, false);
+    assert(status(0x61) == 0x80);
+
+    /* Low band (ch 2: RFMTUNER.INI 0x01ce5006). */
+    tune(0x61, 1616, 0xce, 0x01);
+    advance(2000);
+    assert(philips_tuner_is_tuned(tuner));
+    assert((status(0x61) & 0x47) == 0x42);
+
+    /* Wrong band (mid 02h for ch 2) does not lock onto ch 2. */
+    tune(0x61, 1616, 0xce, 0x02);
+    advance(2000);
+    assert(!philips_tuner_is_tuned(tuner));
+
+    /* Mid band (ch 7: 175.25 MHz, RFMTUNER.INI 0x02ced00d). */
+    video_input_rf_channel = 7;
+    video_input_apply();
+    tune(0x61, 3536, 0xce, 0x02);
+    advance(2000);
+    assert(philips_tuner_is_tuned(tuner));
+
+    /* High band (ch 14: 471.25 MHz, RFMTUNER.INI 0x08ce5020). */
+    video_input_rf_channel = 14;
+    video_input_apply();
+    tune(0x61, 8272, 0xce, 0x08);
+    advance(2000);
+    assert(philips_tuner_is_tuned(tuner));
+    /* Philips band byte 30h is rejected. */
+    tune(0x61, 8272, 0xce, 0x30);
+    advance(2000);
+    assert(!philips_tuner_is_tuned(tuner));
+
+    /* No FM radio receiver. */
+    tune(0x61, 1616, 0xce, 0x05);
+    assert(!philips_tuner_radio_receiver(tuner));
+
+    /* M/N only: PAL-B/G station is rejected. */
+    video_input_standard   = VIDEO_INPUT_PAL;
+    video_input_rf_channel = 14;
+    video_input_apply();
+    tune(0x61, 8272, 0xce, 0x08);
+    advance(2000);
+    assert(!philips_tuner_is_tuned(tuner));
+
+    printf("Alps TSBH1: low/mid/high bands 01h/02h/08h, M/N only, no FM\n");
+    philips_tuner_close(tuner);
+    video_input_consumer_detach(c);
+    video_input_standard   = VIDEO_INPUT_NTSC_M;
+    video_input_rf_channel = 0;
+    video_input_apply();
+}
+
 int
 main(void)
 {
@@ -300,6 +371,7 @@ main(void)
     video_input_apply();
     test_fi1236();
     test_fm1236_differs();
+    test_alps_tsbh1();
     video_input_consumer_detach(c);
 
     i2c_removebus(g_bus);

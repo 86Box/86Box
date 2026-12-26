@@ -32,7 +32,7 @@ add_library(chipset OBJECT
     ali1621.c
     ali6117.c
     ali1409.c
-	asus48625.c
+    asus48625.c
     compaq.c
     compaq_386.c
     contaq_82c59x.c
@@ -55,7 +55,7 @@ add_library(chipset OBJECT
     intel_sio.c
     intel_piix.c
     isa486c.c
-    nec_bx4_pci.c
+    nec_pc98.c
     pc9821_cache.c
     # Board/chipset targets reference APIC devices, but the source lives one level up.
     ../apic_bus.c

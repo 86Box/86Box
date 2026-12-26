@@ -357,7 +357,7 @@
      <widget class="QWidget" name="tabMD">
       <attribute name="icon">
        <iconset resource="../qt_resources.qrc">
-        <normaloff>:/settings/qt/icons/mo.ico</normaloff>:/settings/qt/icons/mo.ico</iconset>
+        <normaloff>:/settings/qt/icons/md.ico</normaloff>:/settings/qt/icons/md.ico</iconset>
       </attribute>
       <attribute name="title">
        <string>MD DATA drives</string>

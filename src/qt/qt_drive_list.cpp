@@ -66,8 +66,8 @@ driveIcon(int device)
         case DEV_CDROM: return QIcon(":/settings/qt/icons/cdrom.ico");
         case DEV_RDISK: return QIcon(":/settings/qt/icons/rdisk.ico");
         case DEV_TAPE:  return QIcon(":/settings/qt/icons/tape.ico");
-        case DEV_MD:
         case DEV_MO:    return QIcon(":/settings/qt/icons/mo.ico");
+        case DEV_MD:    return QIcon(":/settings/qt/icons/md.ico");
         default:        return {};
     }
 }

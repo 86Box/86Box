@@ -8,6 +8,7 @@
 extern "C" {
 #include <86box/device.h>
 #include <86box/io.h>
+#include <86box/isapnp.h>
 #include <86box/mem.h>
 #include <86box/rom.h>
 #include <86box/timer.h>
@@ -32,6 +33,7 @@ static uint8_t                 target_status, target_phase;
 extern "C" {
 scsi_device_t scsi_devices[SCSI_BUS_MAX][SCSI_ID_MAX];
 int           scsi_command_length[8] = { 6, 10, 10, 6, 16, 12, 10, 6 };
+int           other_scsi_present;
 void
 picint_common(uint16_t mask, int, int set, uint8_t *)
 {
@@ -91,6 +93,19 @@ scsi_bus_get_speed(uint8_t bus)
 void dma_set_drq(int, int) {}
 int dma_channel_read(int) { std::abort(); }
 int dma_channel_write(int, uint16_t) { std::abort(); }
+
+/* The fixed-resource adapters under test never register with ISA PnP. */
+void *
+isapnp_add_card(uint8_t *, uint16_t,
+                void (*)(uint8_t, isapnp_device_config_t *, void *),
+                void (*)(uint8_t, void *),
+                uint8_t (*)(uint8_t, uint8_t, void *),
+                void (*)(uint8_t, uint8_t, uint8_t, void *), void *)
+{
+    std::abort();
+}
+void isapnp_set_device_defaults(void *, uint8_t, const isapnp_device_config_t *) { std::abort(); }
+void isapnp_reset_card(void *) { std::abort(); }
 
 void
 scsi_bus_set_speed(uint8_t bus, double speed)
@@ -207,12 +222,12 @@ protected:
         transfer_length                                                                                   = 0;
         target_status                                                                                     = SCSI_STATUS_OK;
         target_phase                                                                                      = SCSI_PHASE_STATUS;
-        dev                                                                                               = sb16_scsi_device.init(&sb16_scsi_device);
+        dev                                                                                               = aha1520a_device.init(&aha1520a_device);
     }
     void TearDown() override
     {
         if (dev)
-            sb16_scsi_device.close(dev);
+            aha1520a_device.close(dev);
     }
     void    out(unsigned reg, uint8_t value) { write_byte(cfg_base + reg, value, dev); }
     uint8_t in(unsigned reg) { return read_byte(cfg_base + reg, dev); }
@@ -477,14 +492,14 @@ TEST_F(Aic6360, ResetCancelsPendingCommandAndClearsInterrupt)
     out(0, 0);
     out(0x0c, 0x20);
     EXPECT_EQ(irq_pending, 0);
-    sb16_scsi_device.reset(dev);
+    aha1520a_device.reset(dev);
     EXPECT_EQ(in(0x12), 0);
     EXPECT_EQ(count(), 0);
 }
 
 TEST_F(Aic6360, RomAndSecondaryIoAddress)
 {
-    sb16_scsi_device.close(dev);
+    aha1520a_device.close(dev);
     dev      = nullptr;
     cfg_rom  = 0xdc000;
     cfg_base = 0x140;
@@ -500,5 +515,5 @@ TEST_F(Aic6360, RomAndSecondaryIoAddress)
 TEST_F(Aic6360, BusExhaustionDoesNotIndexPastDevices)
 {
     next_bus = 0xff;
-    EXPECT_EQ(sb16_scsi_device.init(&sb16_scsi_device), nullptr);
+    EXPECT_EQ(aha1520a_device.init(&aha1520a_device), nullptr);
 }

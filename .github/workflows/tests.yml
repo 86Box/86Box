@@ -1,0 +1,83 @@
+name: Regression tests
+
+on:
+  pull_request:
+    paths:
+      - src/**
+      - tests/**
+      - cmake/**
+      - 3rdparty/**
+      - CMakeLists.txt
+      - CMakePresets.json
+      - .github/workflows/tests.yml
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: Linux x86_64 (Qt 6)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ninja-build libgtest-dev qemu-utils \
+            libfreetype-dev libgles2-mesa-dev libsdl3-dev libpng-dev libsndfile1-dev \
+            librtmidi-dev libopenal-dev libslirp-dev libfluidsynth-dev libvdeplug-dev \
+            libserialport-dev libzstd-dev libarchive-dev libvulkan-dev glslc \
+            qt6-base-dev qt6-base-private-dev qt6-tools-dev qt6-tools-dev-tools \
+            qt6-l10n-tools qt6-translations-l10n libevdev-dev libxkbcommon-x11-dev
+
+      - name: Configure tests
+        run: cmake --preset development -B build -DUSE_QT6=ON -DBUILD_TESTING=ON
+
+      # The two Qt test targets live under src/qt, outside tests/all.
+      - name: Build tests
+        run: cmake --build build --target tests/all debugger_commands_tests pc98_118_deviceconfig_tests -- -k 0
+
+      - name: Package test binaries
+        id: package
+        shell: bash
+        working-directory: build
+        run: |
+          find tests src/qt -type f ! -path '*/CMakeFiles/*' \( -executable -o -name '*.spv' \) -print0 |
+            tar --null -czf tests-linux-x86_64.tar.gz -T -
+
+      # Compile all Rage 128 harnesses above, but leave the long runs to developers.
+      - name: Run tests
+        id: ctest
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --parallel 4 --output-on-failure --no-tests=error -E '^Rage128\.'
+
+      - name: Upload test binaries
+        if: "!cancelled() && steps.package.outcome == 'success'"
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: build/tests-linux-x86_64.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload failed test logs
+        if: failure() && steps.ctest.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ctest-logs
+          path: |
+            build/Testing/Temporary/LastTest.log
+            build/Testing/Temporary/LastTestsFailed.log
+          retention-days: 7

@@ -16,6 +16,7 @@
 
 #include <stdint.h>
 #include <86box/scsi_device.h>
+#include <86box/timer.h>
 
 /* Indirect register addresses. */
 enum {
@@ -241,6 +242,10 @@ typedef struct wd33c93b_t {
     uint8_t really_advanced; /* RAF was latched by the last soft reset */
     uint8_t fs_divisor;      /* 2,3,4; zero for the undefined FS=11 encoding */
 
+    /* SELECT timeout timer, armed from Timeout Period Register 02h. */
+    pc_timer_t timeout_timer;
+    uint8_t    timeout_pending;
+
     void *priv;
     void (*irq_ena)(void *priv, int state);
     int (*dma_enabled)(void *priv);
@@ -265,6 +270,7 @@ uint8_t wd33c93b_port_read(wd33c93b_t *wd, uint16_t off);
 void    wd33c93b_port_write(wd33c93b_t *wd, uint16_t off, uint8_t val);
 void    wd33c93b_service_dma(wd33c93b_t *wd);
 void    wd33c93b_reset(wd33c93b_t *wd);
+void    wd33c93b_shutdown(wd33c93b_t *wd);
 
 /* B extras exposed as pure queries for the board, diagnostics and tests. */
 int      wd33c93b_really_advanced(const wd33c93b_t *wd);

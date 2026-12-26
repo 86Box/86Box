@@ -81,6 +81,10 @@
 #define YMF754  0x0012 /* DS-1E */
 
 #define YMF_HAS_LEGACY_BASES(dev) ((dev)->type >= YMF744)
+/* The YMF740C (DS-1L) datasheet drops three DS-1 features: Distributed DMA
+   (no 4Ch, SMOD 2 is reserved, only PC/PCI remains), the serialized IRQ
+   (40h bit 14 is reserved) and the XRST local reset (48h bit 1). */
+#define YMF_IS_DS1L_C(dev)        ((dev)->type == YMF740C)
 
 /* Generic chips (codec chosen in the config) and specific boards. */
 typedef struct ymf_board_t {
@@ -91,6 +95,7 @@ typedef struct ymf_board_t {
     uint32_t codec; /* 0 = from config */
     uint8_t  spdif;    /* S/PDIF output present (chip has it and the board has the output) */
     uint8_t  spdif_in; /* S/PDIF input present (YMF744/754, and the board has the input) */
+    uint8_t  onboard;  /* on the motherboard: PCI sound slot, SB-Link wired on the board */
 } ymf_board_t;
 
 enum {
@@ -102,7 +107,8 @@ enum {
     BOARD_YMF754,
     BOARD_WAVEFORCE_192XG,
     BOARD_AOPEN_AW744L_II,
-    BOARD_AOPEN_AW744_PRO_II
+    BOARD_AOPEN_AW744_PRO_II,
+    BOARD_INTEL_SE440BX2
 };
 
 static const ymf_board_t ymf_boards[] = {
@@ -137,12 +143,18 @@ static const ymf_board_t ymf_boards[] = {
        generic subsystems for the YMF744 (1073:0010, and 1073:0006 in the
        Win9x INF), so the card keeps Yamaha's.
        TODO: confirm the revision from a real card. */
-    [BOARD_AOPEN_AW744_PRO_II] = { YMF744, 0x02, 0x1073, 0x0010, AC97_CODEC_STAC9708, 1, 1 }
+    [BOARD_AOPEN_AW744_PRO_II] = { YMF744, 0x02, 0x1073, 0x0010, AC97_CODEC_STAC9708, 1, 1 },
+    /* Intel SE440BX-2 (Seattle 2) onboard audio: YMF740C (DS-1L) + Analog
+       Devices AD1819A. The BIOS sets Intel's subsystem 8086:5332 through
+       44h-47h (Yamaha's INF: PCI\VEN_1073&DEV_000C&SUBSYS_53328086). */
+    [BOARD_INTEL_SE440BX2] = { YMF740C, 0x00, 0x1073, YMF740C, AC97_CODEC_AD1819, 0, 0, 1 }
 };
 
 /* PCI configuration registers. */
 #define PCIR_DSXG_LEGACY     0x40
 #define PCIR_DSXG_ELEGACY    0x42
+#define PCIR_DSXG_SSVIDW     0x44 /* Subsystem Vendor ID Write */
+#define PCIR_DSXG_SSIDW      0x46 /* Subsystem ID Write */
 #define PCIR_DSXG_DDMA       0x4c /* D-DMA Slave Configuration */
 #define PCIR_DSXG_CTRL       0x48
 #define PCIR_DSXG_PWRCTRL1   0x4a
@@ -607,7 +619,7 @@ ymf_sb_dma_connected(ymf7xx_t *dev)
         case SMOD_PCPCI:
             return dev->sblink && machine_has_flags_64(machine, MACHINE_SBLINK);
         case SMOD_DDMA:
-            return (ddma & DDMA_CE) &&
+            return !YMF_IS_DS1L_C(dev) && (ddma & DDMA_CE) &&
                    ddma_channel_is_mapped(dmas[(legacy & LEGACY_SDMA) >> 6], ddma & DDMA_BASE);
         default:
             return 0;
@@ -805,6 +817,69 @@ ymf_fm_write(uint16_t addr, uint8_t val, void *priv)
 #define SCAN_SBPDR     0x01
 #define SCAN_SBPDA     0x80
 
+/* The DS-1 has no SB mixer circuit: the SBPro mixer's master, MIDI and
+   voice volumes become DSP coefficients (YMF724F data sheet, 2-2-2, the
+   same in the YMF740C, YMF744B and YMF754 data sheets). Their conversion
+   tables are the sum of these attenuations for the master's and the source's
+   setting, with 4 dB more for the voice, as a 14-bit coefficient. Setting 0
+   mutes. */
+static const double ymf_sb_level_db[8] = { 0.0, -26.0, -16.0, -10.0, -6.0, -4.0, -2.0, 0.0 };
+
+#define YMF_SB_VOICE_DB (-4.0)
+
+static double
+ymf_sb_coef(const uint8_t master, const uint8_t source, const double offset)
+{
+    if (!master || !source)
+        return 0.0;
+
+    return (double) lrint(16383.0 * pow(10.0, (ymf_sb_level_db[master] + ymf_sb_level_db[source] + offset) / 20.0)) / 16383.0;
+}
+
+/* Puts the SBPro mixer's volumes in effect after a write to it. */
+static void
+ymf_sb_mixer_apply(ymf7xx_t *dev)
+{
+    sb_ct1345_mixer_t *mixer = &dev->sb->mixer_sbpro;
+    const uint8_t      ml    = (mixer->regs[0x22] >> 5) & 7;
+    const uint8_t      mr    = (mixer->regs[0x22] >> 1) & 7;
+
+    mixer->voice_l = ymf_sb_coef(ml, (mixer->regs[0x04] >> 5) & 7, YMF_SB_VOICE_DB);
+    mixer->voice_r = ymf_sb_coef(mr, (mixer->regs[0x04] >> 1) & 7, YMF_SB_VOICE_DB);
+    mixer->fm_l    = ymf_sb_coef(ml, (mixer->regs[0x26] >> 5) & 7, 0.0);
+    mixer->fm_r    = ymf_sb_coef(mr, (mixer->regs[0x26] >> 1) & 7, 0.0);
+
+    /* On the chip the CD and line volume registers have no function, the
+       software sets the AC'97 codec's volumes instead. Not emulated: CD
+       audio and line in keep following these registers and the master
+       volume, which goes into their levels here. */
+    mixer->cd_l *= mixer->master_l;
+    mixer->cd_r *= mixer->master_r;
+    mixer->line_l *= mixer->master_l;
+    mixer->line_r *= mixer->master_r;
+
+    /* The master volume is in the levels above. */
+    mixer->master_l = mixer->master_r = 1.0;
+}
+
+/* Resets the SBPro mixer to the DS-1's defaults: master, MIDI and voice at
+   4 (MIDI -12 dB, voice -16 dB). */
+static void
+ymf_sb_mixer_reset(ymf7xx_t *dev)
+{
+    static const uint8_t defaults[] = { 0x04, 0x22, 0x26 };
+    const uint8_t        index      = dev->sb->mixer_sbpro.index;
+
+    sb_ct1345_mixer_reset(dev->sb);
+    for (uint8_t i = 0; i < sizeof(defaults); i++) {
+        sb_ct1345_mixer_write(4, defaults[i], dev->sb);
+        sb_ct1345_mixer_write(5, 0x99, dev->sb);
+    }
+    sb_ct1345_mixer_write(4, index, dev->sb);
+
+    ymf_sb_mixer_apply(dev);
+}
+
 static void
 ymf_sb_mixer_write(uint16_t addr, uint8_t val, void *priv)
 {
@@ -827,6 +902,13 @@ ymf_sb_mixer_write(uint16_t addr, uint8_t val, void *priv)
     }
 
     sb_ct1345_mixer_write(addr, val, dev->sb);
+
+    if (addr & 1) {
+        if (dev->sb_mixer_index == 0x00)
+            ymf_sb_mixer_reset(dev);
+        else
+            ymf_sb_mixer_apply(dev);
+    }
 }
 
 static uint8_t
@@ -853,6 +935,17 @@ ymf_sb_mixer_read(uint16_t addr, void *priv)
             if (ret)
                 ymf7xx_log("YMF7xx: SB mixer [R] %03X reg F8 = %02X\n", addr, ret);
             return ret;
+        case 0x04:
+        case 0x0a:
+        case 0x0c:
+        case 0x0e:
+        case 0x22:
+        case 0x26:
+        case 0x28:
+        case 0x2e:
+            /* Bits 4 and 0 of these registers read 1. */
+            ret = sb_ct1345_mixer_read(addr, dev->sb) | 0x11;
+            break;
         default:
             ret = sb_ct1345_mixer_read(addr, dev->sb);
             break;
@@ -2271,11 +2364,22 @@ bar0:
             break;
 
         case 0x40 ... 0x43:
+            if ((addr == 0x41) && YMF_IS_DS1L_C(dev))
+                val &= ~(LEGACY_SIEN >> 8);
             dev->pci_regs[addr] = val;
             ymf_remap_legacy(dev);
             break;
 
+        case PCIR_DSXG_SSVIDW ... PCIR_DSXG_SSIDW + 1:
+            /* The BIOS writes the board's subsystem IDs here during POST; they
+               read back from 2C-2Fh (no external EEPROM is emulated). */
+            dev->pci_regs[addr]                            = val;
+            dev->pci_regs[0x2c + (addr - PCIR_DSXG_SSVIDW)] = val;
+            break;
+
         case PCIR_DSXG_CTRL:
+            if (YMF_IS_DS1L_C(dev))
+                val &= 0x01;
             /* Bits 1:0 pulse the AC-link reset. */
             if ((val & 0x03) && !(dev->pci_regs[addr] & 0x03) && dev->codec)
                 ac97_codec_reset(dev->codec);
@@ -2291,6 +2395,8 @@ bar0:
 
         case PCIR_DSXG_DDMA:
         case PCIR_DSXG_DDMA + 1:
+            if (YMF_IS_DS1L_C(dev))
+                break; /* no D-DMA slave: reads as 0 */
             /* Transfer size and extended address are hardwired to 0. */
             dev->pci_regs[addr] = (addr == PCIR_DSXG_DDMA) ? (val & 0xf1) : val;
             ymf7xx_log("YMF7xx: D-DMA slave config 4Ch = %04X (base %04X, %sabled)\n",
@@ -2340,6 +2446,9 @@ ymf7xx_reset(void *priv)
     dev->pci_regs[0x2d] = dev->board->subsys_vendor >> 8;
     dev->pci_regs[0x2e] = dev->board->subsys_id & 0xff;
     dev->pci_regs[0x2f] = dev->board->subsys_id >> 8;
+    /* The write registers start out as the read ones: Yamaha's IDs unless
+       the board's EEPROM or BIOS sets others. */
+    memcpy(&dev->pci_regs[PCIR_DSXG_SSVIDW], &dev->pci_regs[0x2c], 4);
     dev->pci_regs[0x3d] = 0x01; /* INTA# */
     dev->pci_regs[0x3e] = 0x05;
     dev->pci_regs[0x3f] = 0x19;
@@ -2375,7 +2484,7 @@ ymf7xx_reset(void *priv)
     ymf_update_irq(dev);
 
     ymf_remap_mmio(dev);
-    sb_ct1345_mixer_reset(dev->sb);
+    ymf_sb_mixer_reset(dev);
     ymf_remap_legacy(dev);
 }
 
@@ -2402,12 +2511,12 @@ ymf7xx_init(const device_t *info)
     /* Read before adding any sub-device: device_add() keeps only one saved
        context, so after nested adds the options would be read from the
        Sound Blaster device instead. */
-    dev->sblink        = device_get_config_int("sblink");
+    dev->sblink        = dev->board->onboard || device_get_config_int("sblink");
     const uint32_t codec = dev->board->codec ? dev->board->codec : (uint32_t) device_get_config_int("codec");
 
     /* Legacy SB Pro + OPL3 + MPU-401 core. The compat device registers the
        wave output handler but not the FM one, so add that here. */
-    dev->sb = device_add_inst(&sb_pro_compat_device, 1);
+    dev->sb = device_add_inst(&sb_pro_compat_device, -1);
     /* sb_pro_compat_init only adds the FM source when OPL is enabled at
        init, which it never is here, so add it as the CS423x does. */
     dev->sb->src_music = sound_source_add_stream(I_MUSIC, sb_get_music_buffer_sbpro, dev->sb);
@@ -2425,13 +2534,12 @@ ymf7xx_init(const device_t *info)
     sb_dsp_dma_attach(&dev->sb->dsp, ymf_sb_dma_readb, ymf_sb_dma_readw,
                       ymf_sb_dma_writeb, ymf_sb_dma_writew, dev);
     mpu401_irq_attach(dev->sb->mpu, ymf_mpu_irq, ymf_mpu_irq_pending, dev);
+    dev->sb->mpu->tx_limit = 16; /* 16-byte transmit FIFO */
 
     dev->gameport = gameport_add(&gameport_pnp_1io_device);
 
     /* AC'97 codec. */
-    ac97_codec       = &dev->codec;
-    ac97_codec_count = 1;
-    ac97_codec_id    = 0;
+    ac97_codec_attach(&dev->codec, 1);
     device_add(ac97_codec_get(codec));
 
     mem_mapping_add(&dev->mmio, 0, 0,
@@ -2449,7 +2557,7 @@ ymf7xx_init(const device_t *info)
     sound_source_set_label(dev->src_out, "DS-XG");
     sound_in_add_handler(ymf_put_buffer, dev);
 
-    pci_add_card(PCI_ADD_NORMAL, ymf_pci_read, ymf_pci_write, dev, &dev->pci_slot);
+    pci_add_card(dev->board->onboard ? PCI_ADD_SOUND : PCI_ADD_NORMAL, ymf_pci_read, ymf_pci_write, dev, &dev->pci_slot);
 
     ymf7xx_reset(dev);
 
@@ -2516,6 +2624,24 @@ static const device_config_t ymf7xx_config[] = {
   // clang-format on
 };
 
+/* Onboard audio: fixed codec, and the SB-Link lines are wired on the board. */
+static const device_config_t ymf7xx_onboard_config[] = {
+  // clang-format off
+    {
+        .name           = "legacy_preset",
+        .description    = "Enable legacy audio at power-on",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+  // clang-format on
+};
+
 /* Specific boards have a fixed codec. */
 static const device_config_t ymf7xx_board_config[] = {
   // clang-format off
@@ -2560,12 +2686,13 @@ static const device_config_t ymf7xx_board_config[] = {
         .config        = cfg                              \
     }
 
-YMF7XX_DEVICE(ymf724_device, BOARD_YMF724, "Yamaha YMF724 (DS-XG)", "ymf724", ymf7xx_config);
-YMF7XX_DEVICE(ymf724f_device, BOARD_YMF724F, "Yamaha YMF724F (DS-XG)", "ymf724f", ymf7xx_config);
-YMF7XX_DEVICE(ymf740_device, BOARD_YMF740, "Yamaha YMF740 (DS-XG)", "ymf740", ymf7xx_config);
-YMF7XX_DEVICE(ymf740c_device, BOARD_YMF740C, "Yamaha YMF740C (DS-XG)", "ymf740c", ymf7xx_config);
-YMF7XX_DEVICE(ymf744_device, BOARD_YMF744, "Yamaha YMF744 (DS-XG)", "ymf744", ymf7xx_config);
-YMF7XX_DEVICE(ymf754_device, BOARD_YMF754, "Yamaha YMF754 (DS-XG)", "ymf754", ymf7xx_config);
+YMF7XX_DEVICE(ymf724_device, BOARD_YMF724, "Yamaha YMF724 (DS-1)", "ymf724", ymf7xx_config);
+YMF7XX_DEVICE(ymf724f_device, BOARD_YMF724F, "Yamaha YMF724F (DS-1)", "ymf724f", ymf7xx_config);
+YMF7XX_DEVICE(ymf740_device, BOARD_YMF740, "Yamaha YMF740 (DS-1L)", "ymf740", ymf7xx_config);
+YMF7XX_DEVICE(ymf740c_device, BOARD_YMF740C, "Yamaha YMF740C (DS-1L)", "ymf740c", ymf7xx_config);
+YMF7XX_DEVICE(ymf744_device, BOARD_YMF744, "Yamaha YMF744 (DS-1S)", "ymf744", ymf7xx_config);
+YMF7XX_DEVICE(ymf754_device, BOARD_YMF754, "Yamaha YMF754 (DS-1E)", "ymf754", ymf7xx_config);
 YMF7XX_DEVICE(ymf_waveforce192xg_device, BOARD_WAVEFORCE_192XG, "Yamaha WaveForce 192 XG (YMF724)", "waveforce192xg", ymf7xx_board_config);
 YMF7XX_DEVICE(ymf_aw744l2_device, BOARD_AOPEN_AW744L_II, "AOpen AW744L II (YMF744)", "aw744l2", ymf7xx_board_config);
 YMF7XX_DEVICE(ymf_aw744pro2_device, BOARD_AOPEN_AW744_PRO_II, "AOpen AW744 Pro II (YMF744)", "aw744pro2", ymf7xx_board_config);
+YMF7XX_DEVICE(ymf_se440bx2_device, BOARD_INTEL_SE440BX2, "Yamaha YMF740C (DS-1L) (On-Board) (Intel SE440BX-2)", "ymf740c_se440bx2", ymf7xx_onboard_config);

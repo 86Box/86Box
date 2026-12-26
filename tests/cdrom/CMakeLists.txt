@@ -61,6 +61,40 @@ if(BUILD_TESTING)
     target_link_libraries(cdrom_media_tests PRIVATE GTest::gtest_main)
     gtest_discover_tests(cdrom_media_tests)
 
+    add_executable(cdrom_ioctl_toc_tests
+        cdrom_ioctl_toc_test.cpp
+        ../../src/plat/cdrom_ioctl_toc.c
+    )
+    target_include_directories(cdrom_ioctl_toc_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include ${PROJECT_BINARY_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu)
+    target_link_libraries(cdrom_ioctl_toc_tests PRIVATE GTest::gtest_main)
+    gtest_discover_tests(cdrom_ioctl_toc_tests)
+
+    if(UNIX)
+        find_package(Threads REQUIRED)
+        add_executable(cdrom_ioctl_scsi_tests
+            cdrom_ioctl_scsi_test.cpp
+            ../../src/cdrom/cdrom.c
+            ../../src/cdrom/cdrom_table.c
+            ../../src/plat/cdrom_ioctl_scsi.c
+            ../../src/plat/cdrom_ioctl_toc.c
+            ../../src/utils/crc.c
+            ../../src/utils/crc32.c
+        )
+        target_compile_definitions(cdrom_ioctl_scsi_tests PRIVATE IS_TEST
+            $<$<PLATFORM_ID:Linux>:_LARGEFILE64_SOURCE>)
+        target_include_directories(cdrom_ioctl_scsi_tests PRIVATE
+            ${PROJECT_SOURCE_DIR}/src/include ${PROJECT_BINARY_DIR}/src/include
+            ${PROJECT_SOURCE_DIR}/src/cpu)
+        target_compile_options(cdrom_ioctl_scsi_tests PRIVATE -ffunction-sections -fdata-sections)
+        target_link_options(cdrom_ioctl_scsi_tests PRIVATE
+            $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
+            $<$<NOT:$<PLATFORM_ID:Darwin>>:-Wl,--gc-sections>)
+        target_link_libraries(cdrom_ioctl_scsi_tests PRIVATE GTest::gtest_main Threads::Threads)
+        gtest_discover_tests(cdrom_ioctl_scsi_tests)
+    endif()
+
     # Skipped at run time unless libaaruformat.so can be loaded.
     if(UNIX)
         add_executable(cdrom_burn_tests
@@ -69,6 +103,7 @@ if(BUILD_TESTING)
             ../../src/cdrom/cdrom.c
             ../../src/cdrom/cdrom_table.c
             ../../src/scsi/scsi_cdrom.c
+            ../../src/scsi/scsi_pd.c
             ../../src/cdrom/cdrom_aaru.c
             ../../src/cdrom/cdrom_image_writable.c
             ../../src/utils/crc.c
@@ -150,6 +185,7 @@ if(BUILD_TESTING)
 
     add_executable(mitsumi_cdrom_tests
         cdrom_mitsumi_test.cpp
+        ../../src/cdrom/cdrom_table.c
     )
     target_compile_definitions(mitsumi_cdrom_tests PRIVATE IS_TEST)
     target_include_directories(mitsumi_cdrom_tests PRIVATE
@@ -174,6 +210,7 @@ endif()
 if(BUILD_BENCHMARKS)
     add_executable(mitsumi_cdrom_benchmarks
         cdrom_mitsumi_benchmark.cpp
+        ../../src/cdrom/cdrom_table.c
     )
     target_include_directories(mitsumi_cdrom_benchmarks PRIVATE
         ${PROJECT_SOURCE_DIR}/src/include

@@ -439,9 +439,14 @@ mach64_render_4bpp(svga_t *svga)
 
 /* The accelerator CRTC's border (RRG 3-72 to 3-74): OVR_WID_LEFT (3:0)
    and OVR_WID_RIGHT (19:16) characters, OVR_WID_TOP (7:0) and
-   OVR_WID_BOTTOM (23:16) lines, in OVR_CLR -- the palette entry
-   OVR_CLR_8 (7:0) at 4 and 8 bpp, OVR_CLR_B/G/R (15:8, 23:16, 31:24)
-   above that. Outside it the display is blank. */
+   OVR_WID_BOTTOM (23:16) lines, in OVR_CLR. Outside it the display is
+   blank. On the GX the colour goes out through the external DAC: the
+   palette entry OVR_CLR_8 (7:0) at 4 and 8 bpp, OVR_CLR_B/G/R (15:8,
+   23:16, 31:24) above that. From the CT the DAC is internal and the
+   monitor always gets the true colour OVR_CLR_B/G/R; OVR_CLR_8 only goes
+   to the feature connector with 4/8 bpp data (VT/RAGE RRG 4-31, Rage LT
+   Pro RRG 4-50, which also drops the index field, as does the Rage XL's,
+   RRG 4-59). */
 static void
 mach64_update_overscan(mach64_t *mach64)
 {
@@ -453,7 +458,7 @@ mach64_update_overscan(mach64_t *mach64)
         return;
     }
 
-    if (svga->bpp <= 8)
+    if ((mach64->type == MACH64_GX) && (svga->bpp <= 8))
         svga->overscan_color = svga->pallook[mach64->ovr_clr & 0xff];
     else
         svga->overscan_color = makecol32((mach64->ovr_clr >> 24) & 0xff, (mach64->ovr_clr >> 16) & 0xff, (mach64->ovr_clr >> 8) & 0xff);
@@ -464,9 +469,14 @@ mach64_recalctimings(svga_t *svga)
 {
     mach64_t *mach64 = (mach64_t *) svga->priv;
 
-    svga->adv_flags &= ~FLAG_NO_SHIFT3;
+    svga->adv_flags &= ~(FLAG_NO_SHIFT3 | FLAG_NO_SCRBLANK);
 
     if (((mach64->crtc_gen_cntl >> 24) & 3) == 3) {
+        /* The VGA controller's Screen Off has no effect on this mode, which
+           has CRTC_DISPLAY_DIS instead. ATI's Windows 3.1 driver leaves it
+           set. */
+        svga->adv_flags |= FLAG_NO_SCRBLANK;
+
         /* CRTC_INTERLACE_EN (CRTC_GEN_CNTL bit 1): the vertical registers
            count the lines of the whole frame, and each field scans half of
            them -- ATI's 800x600 89 Hz interlaced mode programs V_DISP 257h
@@ -571,11 +581,20 @@ mach64_recalctimings(svga_t *svga)
 
         svga->vram_display_mask = mach64->vram_mask;
 
-        svga->border_override         = 1;
-        svga->border_left             = (mach64->ovr_wid_left_right & 0x0f) * 8;
-        svga->border_top              = mach64->ovr_wid_top_bottom & 0xff;
-        svga->monitor->mon_overscan_x = svga->border_left + ((mach64->ovr_wid_left_right >> 16) & 0x0f) * 8;
-        svga->monitor->mon_overscan_y = svga->border_top + ((mach64->ovr_wid_top_bottom >> 16) & 0xff);
+        /* OVR_WID_LEFT/RIGHT are 4 bits (characters) and OVR_WID_TOP/BOTTOM
+           8 bits (lines) up to the Rage Pro (RRG 3-74); the Rage LT Pro and
+           the Rage XL widen them to 6 and 9 bits for LCD centring (Rage LT
+           Pro RRG 4-50, Rage XL RRG 4-60). */
+        {
+            const uint32_t wid_h = MACH64_LT_REGS(mach64) ? 0x3f : 0x0f;
+            const uint32_t wid_v = MACH64_LT_REGS(mach64) ? 0x1ff : 0xff;
+
+            svga->border_override         = 1;
+            svga->border_left             = (mach64->ovr_wid_left_right & wid_h) * 8;
+            svga->border_top              = mach64->ovr_wid_top_bottom & wid_v;
+            svga->monitor->mon_overscan_x = svga->border_left + ((mach64->ovr_wid_left_right >> 16) & wid_h) * 8;
+            svga->monitor->mon_overscan_y = svga->border_top + ((mach64->ovr_wid_top_bottom >> 16) & wid_v);
+        }
     } else {
         /* The VGA display address counter covers 256K of memory, 64K a plane,
            unless ATI36 bit 0 on the GX (VGA Register Guide 5-21) or, from the
@@ -993,6 +1012,8 @@ mach64_update_irqs(mach64_t *mach64)
     pending = !!((mach64->crtc_int_cntl & (crtc_en << 1)) || (mach64->bus_cntl & (bus_en << 1)));
 
     if (mach64->pci) {
+        if (mach64->int_disabled)
+            return;
         if (pending)
             pci_set_irq(mach64->pci_slot, PCI_INTA, &mach64->irq_state);
         else
@@ -1138,7 +1159,8 @@ pll_write(mach64_t *mach64, uint32_t addr, uint8_t val)
         case 0: /*Clock sel*/
             break;
         case 1: /*PLL_WR_EN (bit 9), PLL_ADDR (15:10)*/
-            mach64->pll_addr = (val >> 2) & 0x3f;
+            /* The Rage II/II+/II+DVD has 16 PLL registers: indexes 10h-1Fh wrap to 00h-0Fh. */
+            mach64->pll_addr = (val >> 2) & ((mach64_rage2_family(mach64) && !mach64->rage2c) ? 0x0f : 0x3f);
             break;
         case 2: /*PLL_DATA: written only with PLL_WR_EN, "read-only" otherwise (RRG-G02700 4-38)*/
             if (!(mach64->clock_cntl & 0x200))
@@ -1218,10 +1240,10 @@ mach64_vblank_start(svga_t *svga)
     svga->overlay.cur_ysize = (mach64->overlay_y_x_end & 0x7ff) - svga->overlay.y + 1;
 
     if (mach64->type >= MACH64_GTB) {
-        svga->overlay.addr  = mach64->scaler_buf_offset[0] & 0x3fffff;
+        svga->overlay.addr  = mach64->scaler_buf_offset[0] & mach64->vram_mask & 0xffffffu;
         svga->overlay.pitch = mach64->scaler_buf_pitch & 0xfff;
     } else {
-        svga->overlay.addr  = mach64->buf_offset[0] & 0x3ffff8;
+        svga->overlay.addr  = mach64->buf_offset[0] & mach64->vram_mask & 0x3ffff8u;
         svga->overlay.pitch = mach64->buf_pitch[0] & 0xfff;
     }
 
@@ -2167,7 +2189,7 @@ mach64_ext_readb(uint32_t addr, void *priv)
                     /* DSTX/DSTY against the scissors, bits 8-11. */
                     int x  = ((int) (mach64->dst_y_x << 3)) >> 19;
                     int y  = ((int) (mach64->dst_y_x << 17)) >> 17;
-                    const int sc_shift = ((mach64->type >= MACH64_GTB) && !mach64_rage2plus(mach64)) ? 18 : 19;
+                    const int sc_shift = ((mach64->type >= MACH64_GTB) && !mach64_rage2_family(mach64)) ? 18 : 19;
                     int sl = ((int) (mach64->sc_left_right << sc_shift)) >> sc_shift;
                     int sr = ((int) ((mach64->sc_left_right >> 16) << sc_shift)) >> sc_shift;
                     int st = ((int) (mach64->sc_top_bottom << 17)) >> 17;
@@ -3753,7 +3775,7 @@ mach64_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
         case PCI_REG_INT_LINE:
             return mach64->int_line;
         case PCI_REG_INT_PIN:
-            return PCI_INTA;
+            return mach64->int_disabled ? 0x00 : PCI_INTA;
         case MACH64_PCI_IOCONFIG:
             if (mach64->type >= MACH64_GTB)
                 return mach64->pci_regs[MACH64_PCI_IOCONFIG];
@@ -4311,8 +4333,8 @@ mach64gtb_init(const device_t *info)
         mach64->pci_id         = (info->local & MACH64_FLAG_PQFP) ? 0x4750 :
                                  (info->local & MACH64_FLAG_GD) ? 0x4744 : 0x4742;
         mach64->config_chip_id = 0x5c000000 | mach64->pci_id;
-        if (!(info->local & (MACH64_FLAG_RAGEXL | MACH64_FLAG_RAGELT)))
-            mach64->fixed_io = device_get_config_hex16("fixed_io") & 0xff00;
+        if (info->local & MACH64_FLAG_INTJMP)
+            mach64->int_disabled = !device_get_config_int("interrupt");
         if (info->local & MACH64_FLAG_ONBOARD)
             mach64->config_stat0 = 4 | (1 << 4);
         else
@@ -5108,21 +5130,6 @@ static const device_config_t mach64ragepro_config[] = {
         },
         .bios           = { { 0 } }
     },
-    {
-        .name           = "fixed_io",
-        .description    = "I/O base",
-        .type           = CONFIG_HEX16,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = {
-            { .description = "Assigned by the BIOS",          .value = 0x0000 },
-            { .description = "D800h (Midway TouchMaster II)", .value = 0xd800 },
-            { .description = ""                                               }
-        },
-        .bios           = { { 0 } }
-    },
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
@@ -5338,18 +5345,56 @@ static const device_config_t mach64ragepro_onboard_config[] = {
         },
         .bios           = { { 0 } }
     },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+
+/* The Acer V70MA's Rage Pro Turbo: 2 MB, upgradable to 4 MB, and a "VGA
+   Interrupt" jumper (JP1), disabled by default (V70MA System Board User's
+   Guide, table 1). */
+static const device_config_t mach64ragepro_v70ma_config[] = {
     {
-        .name           = "fixed_io",
-        .description    = "I/O base",
-        .type           = CONFIG_HEX16,
+        .name           = "memory",
+        .description    = "Memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 2,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "2 MB", .value = 2 },
+            { .description = "4 MB", .value = 4 },
+            { .description = ""                 }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "interrupt",
+        .description    = "VGA Interrupt",
+        .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 0,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "Assigned by the BIOS",          .value = 0x0000 },
-            { .description = "D800h (Midway TouchMaster II)", .value = 0xd800 },
-            { .description = ""                                               }
+            { .description = "Disabled", .value = 0 },
+            { .description = "Enabled",  .value = 1 },
+            { .description = ""                     }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "render_threads",
+        .description    = "Render threads",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 2,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "1", .value = 1 },
+            { .description = "2", .value = 2 },
+            { .description = "4", .value = 4 },
+            { .description = ""              }
         },
         .bios           = { { 0 } }
     },
@@ -5757,6 +5802,20 @@ const device_t mach64ragepro_onboard_device = {
     .speed_changed = mach64_speed_changed,
     .force_redraw  = mach64_force_redraw,
     .config        = mach64ragepro_onboard_config
+};
+
+const device_t mach64ragepro_v70ma_device = {
+    .name          = "ATI Rage Pro Turbo AGP (On-Board) (Acer V70MA)",
+    .internal_name = "mach64_ragepro_v70ma",
+    .flags         = DEVICE_AGP,
+    .local         = MACH64_GTB | MACH64_FLAG_RAGEPRO | MACH64_FLAG_ONBOARD | MACH64_FLAG_INTJMP,
+    .init          = mach64gtb_init,
+    .close         = mach64_close,
+    .reset         = mach64_reset,
+    .available     = NULL,
+    .speed_changed = mach64_speed_changed,
+    .force_redraw  = mach64_force_redraw,
+    .config        = mach64ragepro_v70ma_config
 };
 
 /* The 3D Rage Pro (AGP 1x, on-board): the GD part (4744h), the OEM

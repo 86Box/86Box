@@ -157,6 +157,7 @@ private slots:
     void on_actionSound_gain_triggered();
     void on_actionPreferences_triggered();
     void on_actionRenderer_options_triggered();
+    void on_actionTurbo_triggered(bool checked);
     void on_actionFast_forward_triggered();
 
     void refreshMediaMenu();

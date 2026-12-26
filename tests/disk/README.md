@@ -99,23 +99,25 @@ temporary image files.
   version 2 and 3 behaviour over a backing file), rewriting a compressed
   image without growing it, and shrinking;
 - freed clusters punched only after a sync point, with and without safe writes,
-  through growth, compressed rewrites, discard and bitmap changes;
+  through growth, compressed rewrites, discard and bitmap resizes;
 - compressed writes with deflate and zstd;
 - sync points: none for plain writes, at least two for an allocating
   write in safe-write mode;
-- persistent dirty bitmaps kept up to date, read back independently;
-  added, enabled, disabled, cleared, merged across granularities, resized
-  with the image and removed, also on bitmaps made by `qemu-img`, with
-  every write of a change failing in turn, and checked against QEMU's
-  own copy (`qemu-img convert --bitmaps`); bitmaps left in use can only
-  be removed, and bitmaps whose autoclear bit was cleared by another
-  program are ignored and never freed, even once their clusters are
-  reused;
-- VHD parents made by MiniVHD and by `qemu-img`, commit into QCOW2, raw
-  and VHD parents, and relinking to a moved parent;
+- persistent dirty bitmaps, added by a test fixture or by `qemu-img
+  bitmap`: kept up to date, read back independently, resized with the
+  image, with every write of a resize or store failing in turn, and checked
+  against QEMU's own copy (`qemu-img convert --bitmaps`); disabled bitmaps
+  and bitmaps left in use are left as they are, and bitmaps whose autoclear
+  bit was cleared by another program are ignored and never freed, even once
+  their clusters are reused;
+- VHD parents made by MiniVHD and by `qemu-img`, relinking to a moved
+  parent, and removing the parent of an image that holds all its data;
 - LUKS and legacy AES images made by `qemu-img` are refused;
-- creation options: version 2, metadata preallocation, reference count
-  widths, subclusters and cluster sizes up to 2 MiB.
+- creation options: reference count widths, subclusters and cluster sizes
+  up to 2 MiB;
+- version 2 images and images with preallocated metadata, which 86Box does
+  not create but reads, writes and grows, made by a test fixture and by
+  `qemu-img`.
 
 When `qemu-img` is found at configure time, every image written by 86Box
 must also pass `qemu-img check` without errors or leaks and read back

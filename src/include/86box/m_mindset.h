@@ -24,6 +24,7 @@ typedef struct {
     void (*kbd_poll)(void);
     int  (*fdc_done)(void);
     void (*fdc_ack)(void);
+    int  (*gcp_irq)(void);
     void (*irq_out)(int level);
     void (*display_device)(int tv);
     void (*module_window_id)(int on);
@@ -36,6 +37,13 @@ extern void kbd_mindset_advance(uint32_t count);
 extern void mindset_sound_window_id_mode(int on);
 extern void mindset_video_set_display_device(int tv);
 extern void mindset_video_set_irq(void (*cb)(void *priv, int line, int level), void *priv);
+extern void mindset_module_irq(int level);
+extern void mindset_sasi_window_id_mode(int on);
+extern int  mindset_sasi_available(void);
 extern void kbc_mindset_sys_set_hooks(kbc_mindset_t *dev, const kbc_mindset_hooks_t *hooks);
+
+#ifdef EMU_DEVICE_H
+extern const device_t mindset_sasi_device;
+#endif
 
 #endif /* EMU_M_MINDSET_H */

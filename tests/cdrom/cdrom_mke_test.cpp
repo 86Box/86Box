@@ -11,6 +11,7 @@ extern "C" {
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/cdrom.h>
+#include <86box/cdrom_interface.h>
 #include <86box/cdrom_mke.h>
 #include <86box/timer.h>
 }
@@ -805,6 +806,12 @@ TEST_F(TeacTest, AudioPauseSenseAndDoorLock)
 
 extern "C" {
 cdrom_t  cdrom[CDROM_NUM];
+int      cdrom_interface_current = 0;
+const device_t *
+cdrom_interface_get_device(const int)
+{
+    return nullptr;
+}
 uint64_t TIMER_USEC = 1ULL << 32;
 uint64_t tsc, timer_target;
 void
@@ -852,6 +859,13 @@ io_sethandler(uint16_t base, uint16_t size, uint8_t (*rb)(uint16_t, void *),
     read_port  = rb;
     read_word  = rw;
     write_port = wb;
+}
+void
+io_removehandler(uint16_t, uint16_t, uint8_t (*)(uint16_t, void *),
+                 uint16_t (*)(uint16_t, void *), uint32_t (*)(uint16_t, void *),
+                 void (*)(uint16_t, uint8_t, void *), void (*)(uint16_t, uint16_t, void *),
+                 void (*)(uint16_t, uint32_t, void *), void *)
+{
 }
 char *
 cdrom_get_internal_name(int type)

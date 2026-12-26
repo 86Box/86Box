@@ -204,6 +204,9 @@ typedef struct serial_s {
     uint8_t baud_cycles;
     uint8_t txsr;
     uint8_t txsr_empty;
+    uint8_t tx_burst; /* FIFO mode: two bytes were in the transmit FIFO at once since THRE was last set. */
+    uint8_t tx_held;  /* FIFO mode: the transmit FIFO is empty, but THRE does not show it yet. */
+    uint8_t rx_wait;  /* Bit times until the next character from the host can have arrived. */
     uint8_t msr_set;
     uint8_t irq_state;
     uint8_t irq_direct; /* The interrupt output goes straight to the IRQ, not through OUT2. */
@@ -340,13 +343,19 @@ extern void      serial_set_lsr_callback(serial_t *dev, void (*callback)(serial_
 /* ------------------------------------------------------------------------ */
 
 extern int             serial_board_get_ndev(void);
+extern int             serial_board_is_valid(int m, int board);
+extern int             serial_board_get_ports(int m, int board);
+extern int             serial_default_ports(int m);
+extern int             serial_board_get_default(int m, int enabled);
 extern const device_t *serial_board_get_uart(int board);
 extern const device_t *serial_board_get_device(int board);
 extern const char     *serial_board_get_internal_name(int board);
 extern int             serial_board_get_from_internal_name(const char *s);
 extern const device_t  ibm_at_serial_16450_device;
 extern const device_t  ibm_pc_serial_8250_device;
+extern const device_t  isa_serial_16550_device;
 extern const device_t  pc9861k_device;
+extern const device_t  robotron_ask_device;
 
 /* ------------------------------------------------------------------------ */
 /* Intel 8251A                                                              */
@@ -385,6 +394,8 @@ extern void      i8251_set_status_callbacks(void *priv, void *opaque, i8251_line
                                             i8251_line_cb txrdy_cb, i8251_line_cb txempty_cb);
 extern void      i8251_set_irq(void *priv, int irq_mask);
 extern void      i8251_set_clock(void *priv, double hz);
+/* The time one character takes on the line, in microseconds. */
+extern double    i8251_get_char_period(void *priv);
 
 /* ------------------------------------------------------------------------ */
 /* Signetics SCN2661                                                        */

@@ -104,8 +104,12 @@ int machine_pc9801bx4_init(UNUSED(const machine_t *model)) { return 0; }
 int machine_pc9801da_init(UNUSED(const machine_t *model)) { return 0; }
 int machine_pc9801vx_init(UNUSED(const machine_t *model)) { return 0; }
 int machine_pc9821xe10_init(UNUSED(const machine_t *model)) { return 0; }
+int machine_pc9821an_init(UNUSED(const machine_t *model)) { return 0; }
+int machine_xt_ec1834_init(UNUSED(const machine_t *model)) { return 0; }
 int machine_xt_ibm5535_init(UNUSED(const machine_t *model)) { return 0; }
 int machine_xt_ibm5550_init(UNUSED(const machine_t *model)) { return 0; }
+int machine_xt_ibm5550m_init(UNUSED(const machine_t *model)) { return 0; }
+uint32_t machine_pc98_cpu_board_speed(UNUSED(int m), UNUSED(const char *family), UNUSED(uint32_t rspeed), UNUSED(double multi)) { return 0; }
 
 int
 machine_has_bus(UNUSED(int m), uintptr_t bus_flags)
@@ -275,7 +279,7 @@ void io_handler(UNUSED(uint8_t set), UNUSED(uint16_t base), UNUSED(uint16_t size
                 UNUSED(void *priv)) {}
 
 /* PIC / DMA / PCI / Device reset stubs */
-uint8_t pic_any_pending(void) { return 0; }
+int     i8018x_pcb_cascade = 0;
 int     picinterrupt(void) { return -1; }
 uint8_t pic_irq_ack(void) { return 0xff; }
 uint8_t pic_irq_ack_instance(UNUSED(pic_t *dev)) { return 0xff; }

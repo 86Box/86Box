@@ -23,6 +23,7 @@
  *          it on Windows XP, and possibly also Vista. Use the
  *          -DANSI_CFG for use on these systems.
  */
+#include <ctype.h>
 #include <inttypes.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -294,6 +295,34 @@ create_entry(section_t *section, const char *name)
     list_add(&ne->list, &section->entry_head);
 
     return ne;
+}
+
+/* Replace the contents of a section with those of another one, or with nothing if src is NULL. */
+void
+ini_copy_section(ini_section_t dst, ini_section_t src)
+{
+    section_t *to   = (section_t *) dst;
+    section_t *from = (section_t *) src;
+
+    if ((to == NULL) || (to == from))
+        return;
+
+    while (to->entry_head.next != NULL) {
+        entry_t *ent = (entry_t *) to->entry_head.next;
+
+        to->entry_head.next = ent->list.next;
+        free(ent);
+    }
+
+    if (from == NULL)
+        return;
+
+    for (entry_t *ent = (entry_t *) from->entry_head.next; ent != NULL; ent = (entry_t *) ent->list.next) {
+        entry_t *ne = create_entry(to, ent->name);
+
+        memcpy(ne->data, ent->data, sizeof(ne->data));
+        memcpy(ne->wdata, ent->wdata, sizeof(ne->wdata));
+    }
 }
 
 void
@@ -664,7 +693,53 @@ trim_w(wchar_t *str)
     return str;
 }
 
-extern char* trim(char* str);
+// https://stackoverflow.com/a/122974
+char *
+trim(char *str)
+{
+    size_t len    = 0;
+    char  *frontp = str;
+    char  *endp   = NULL;
+
+    if (str == NULL) {
+        return NULL;
+    }
+    if (str[0] == '\0') {
+        return str;
+    }
+
+    len  = strlen(str);
+    endp = str + len;
+
+    /* Move the front and back pointers to address the first non-whitespace
+     * characters from each end.
+     */
+    while (isspace((unsigned char) *frontp)) {
+        ++frontp;
+    }
+    if (endp != frontp) {
+        while (isspace((unsigned char) *(--endp)) && endp != frontp) { }
+    }
+
+    if (frontp != str && endp == frontp)
+        *str = '\0';
+    else if (str + len - 1 != endp)
+        *(endp + 1) = '\0';
+
+    /* Shift the string so that it starts at str so that if it's dynamically
+     * allocated, we can still free it on the returned pointer.  Note the reuse
+     * of endp to mean the front of the string buffer now.
+     */
+    endp = str;
+    if (frontp != str) {
+        while (*frontp) {
+            *endp++ = *frontp++;
+        }
+        *endp = '\0';
+    }
+
+    return str;
+}
 
 void
 ini_strip_quotes(ini_t ini)

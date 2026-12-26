@@ -377,18 +377,17 @@ ropLEAVE_32(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), U
     return op_pc;
 }
 
-/*Whether the block's IR can hold PUSHA or POPA: on a 16-bit stack it writes
-  eaaddr twice for most slots (versions), and it reads the stack base once
-  per slot. REG_VERSION_MAX and REG_REFCOUNT_MAX only end the block after the
-  current instruction, so one that writes or reads more than five times
-  could wrap their 8-bit counts. Where it would, the instruction is left to
-  the op and the block ends after it, where it would have ended anyway*/
+/*Whether the block's IR has versions and reads left for PUSHA or POPA, which
+  use more than REG_VERSION_MAX and REG_REFCOUNT_MAX leave room for. If not,
+  the op is called, and the block ends after it as before*/
 static int
 pusha_popa_fits(int versions, int reads)
 {
+    const reg_version_t *ss_base = &reg_version[IREG_GET_REG(IREG_SS_base)][reg_last_version[IREG_GET_REG(IREG_SS_base)]];
+
     if (!stack32 && ((reg_last_version[IREG_GET_REG(IREG_eaaddr)] + versions) > 255))
         return 0;
-    if ((reg_version[IREG_GET_REG(IREG_SS_base)][reg_last_version[IREG_GET_REG(IREG_SS_base)]].refcount + reads) > 255)
+    if ((ss_base->refcount - ss_base->uncounted + reads) > 255)
         return 0;
     return 1;
 }

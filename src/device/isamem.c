@@ -185,19 +185,20 @@
  * model and is not confirmed by it.
  */
 
-#define EMS_MAXSIZE            (2048 << 10) /* max EMS memory size */
-#define EMS_EV159_MAXSIZE      (3072 << 10) /* max EMS memory size for EV-159 cards */
-#define EMS_LOTECH_MAXSIZE     (4096 << 10) /* max EMS memory size for lotech cards */
+#define EMS_MAXSIZE            (2048 << 10)  /* max EMS memory size */
+#define EMS_EV159_MAXSIZE      (3072 << 10)  /* max EMS memory size for EV-159 cards */
+#define EMS_LOTECH_MAXSIZE     (4096 << 10)  /* max EMS memory size for lotech cards */
 #define EMS_XTMAX_MAXSIZE      (32768 << 10) /* max EMS memory size for XTMax cards */
-#define EMS_PGSIZE             (16 << 10)   /* one page is this big */
-#define EMS_MAXPAGE            4            /* number of viewport pages */
+#define EMS_PGSIZE             (16 << 10)    /* one page is this big */
+#define EMS_MAXPAGE            4             /* number of viewport pages */
+#define RAMPAGE_WINDOWS        64            /* RAMpage: 16 KB windows in 0-1 MB */
 
 #define EXTRAM_CONVENTIONAL    0
 #define EXTRAM_HIGH            1
 #define EXTRAM_XMS             2
 
-#define UMB_MAX_RANGES         2            /* Generic UMB card: RAM ranges */
-#define UMB_GRAN               (16 << 10)   /* range granularity */
+#define UMB_MAX_RANGES         2             /* Generic UMB card: RAM ranges */
+#define UMB_GRAN               (4 << 10)     /* Range granularity: 4k */
 
 typedef struct emsreg_t {
     int8_t        enabled; /* 1=ENABLED */
@@ -239,6 +240,7 @@ typedef struct memdev_t {
          bank.  Bit 6 of BASE+1 selects the alternate bank when dual-page
          mode is enabled; bit 7 remains the XT movable-frame enable. */
      uint8_t  rampage_map[128];
+    uint8_t  rampage_live[128];    /* register was last written with selector bit 7 set */
     uint8_t  rampage_map_select;
     uint8_t  rampage_board_select;
     uint8_t  rampage_mode;         /* BASE+4001 write latch (see rampage_eems_out) */
@@ -262,6 +264,7 @@ typedef struct memdev_t {
     mem_mapping_t high_mapping; /* mapping for high mem */
 
     emsreg_t ems[EMS_MAXPAGE * 2]; /* EMS controller registers */
+    emsreg_t rampage_win[RAMPAGE_WINDOWS]; /* RAMpage: one window per register */
 
     /* XTMax memory manager (EMS part only) */
     uint16_t xtmax_ptr[EMS_MAXPAGE]; /* 16-bit page pointers, BASE+0..7 */
@@ -311,10 +314,9 @@ rampage_odd_readback(const emsreg_t *dev, int vpage)
 }
 #endif
 
-/* Recalculate the four visible 16-KB windows from the selected EEMS
-   mapping-register set and group.  The supplied 1985 driver writes a set
-   number to BASE+8001, a logical group to BASE+1, then a page value to one
-   of BASE/+4000/+8000/+C000. */
+/* Recalculate the memory windows from the selected EEMS mapping-register set.
+   The supplied 1985 driver writes a set number to BASE+8001, a register
+   number to BASE+1, then a page value to one of BASE/+4000/+8000/+C000. */
 static void
 rampage_update_mappings(memdev_t *dev)
 {
@@ -324,55 +326,56 @@ rampage_update_mappings(memdev_t *dev)
     const uint8_t bank_limit = (uint8_t) (bank + 64);
 
     /*
-     * RAMpage/XT encodes the page-frame location in the same six-bit
-     * selector used to choose the first logical mapping register.  The
-     * observed values are: B2->C8000, B3->CC000, ..., B8->E0000.
-     * Therefore:
+     * EEMS: register N of the current set maps the 16 KB at N * 4000h, and
+     * many are live at once.  LIM 4.0 software (Windows 3.0 large frame)
+     * relies on that to bank conventional memory alongside the page frame.
+     * A register is enabled by bit 7 of its own value, and bit 7 of the
+     * selector still enables the board's windows as a whole.
      *
-     *     frame = (selector & 3f) * 4000h
-     *
-     * Bit 7 is the frame-enable bit.  Do not leave a second hard-coded
-     * frame alias installed: the hardware has one movable 64-KB frame.
+     * Live are the four registers at the selected frame, plus any register
+     * written while selector bit 7 was set.  The second condition is a model
+     * that fits the AST drivers, not documented hardware: REMM 2.08 leaves an
+     * identity map in all 64 registers (written with bit 7 clear) and then
+     * expects empty upper memory when it looks for a page frame.  A0000h to
+     * BFFFFh is left to the video card.
      */
-    /* The RAMpage AT has no frame switch either (AST RAMpage AT switch
-       table); AST EMM 4.10 programs its frame through the selector exactly
-       as on the XT boards, so it shares this path. */
     if ((dev->board == ISAMEM_RAMPAGEXT_CARD) ||
         (dev->board == ISAMEM_RAMPAGEXTV1_CARD) ||
         (dev->board == ISAMEM_RAMPAGEAT_CARD)) {
-        const uint32_t frame = ((uint32_t) first) * EMS_PGSIZE;
-        const int frame_enabled = !!(dev->rampage_map_select & 0x80);
+        const int windows_enabled = !!(dev->rampage_map_select & 0x80);
 
-        dev->frame_addr[0] = frame;
+        dev->frame_addr[0] = (uint32_t) first * EMS_PGSIZE;
 
-        isamem_log(dev->log,
-                   "[%04X:%08X] RAMpage frame selector=%02X -> %05X enabled=%u\n",
-                   CS, cpu_state.pc, dev->rampage_map_select, frame,
-                   frame_enabled);
+        isamem_log(dev->log, "[%04X:%08X] RAMpage selector=%02X enabled=%u\n",
+                   CS, cpu_state.pc, dev->rampage_map_select, windows_enabled);
 
-        for (uint8_t i = 0; i < EMS_MAXPAGE; i++) {
-            const uint8_t reg = (uint8_t) (bank + first + i);
-            const uint8_t val = (reg < bank_limit) ? dev->rampage_map[reg] : 0;
-            const uint8_t page = val & 0x7f;
-            const int enabled = frame_enabled && !!(val & 0x80) &&
-                                (page < dev->ems_pages[0]);
-
-            dev->ems[i].raw_page = val;
-            dev->ems[i].page = page;
-            dev->ems[i].enabled = enabled;
-            dev->ems[i].addr = enabled ?
+        for (uint8_t i = 0; i < RAMPAGE_WINDOWS; i++) {
+            emsreg_t     *win     = &dev->rampage_win[i];
+            const uint8_t val     = dev->rampage_map[bank + i];
+            const uint8_t page    = val & 0x7f;
+            const int     in_frame = (i >= first) && (i < (first + EMS_MAXPAGE));
+            const int     video    = (i >= 0x28) && (i < 0x30);
+            const int     live     = in_frame ||
+                                     (dev->rampage_live[bank + i] && !video);
+            const int     enabled  = windows_enabled && live && !!(val & 0x80) &&
+                                     (page < dev->ems_pages[0]);
+            uint8_t      *addr    = enabled ?
                 dev->ram + dev->ems_start[0] + ((uint32_t) page * EMS_PGSIZE) :
                 NULL;
 
-            mem_mapping_set_addr(&dev->ems[i].mapping,
-                                 frame + ((uint32_t) i * EMS_PGSIZE),
-                                 EMS_PGSIZE);
+            /* Only touch the windows that changed; remapping is costly. */
+            if (addr == win->addr)
+                continue;
+
+            win->page    = page;
+            win->enabled = enabled;
+            win->addr    = addr;
 
             if (enabled) {
-                mem_mapping_set_exec(&dev->ems[i].mapping, dev->ems[i].addr);
-                mem_mapping_enable(&dev->ems[i].mapping);
+                mem_mapping_set_exec(&win->mapping, addr);
+                mem_mapping_enable(&win->mapping);
             } else {
-                mem_mapping_disable(&dev->ems[i].mapping);
+                mem_mapping_disable(&win->mapping);
             }
         }
         return;
@@ -504,6 +507,9 @@ rampage_xt_base_readback(uint16_t base)
  * means all board memory is EMS. AST EMM 4.10 takes the code from bits 7:1
  * (2B4Bh: shr al,1) - the earlier layout in bits 6:0 made it read half the
  * start address and report "Memory size is overallocated".
+ * A code below 5 is a conventional start (code * 128 KB). From 5 up it is
+ * an extended start of (code + 3) * 128 KB: the drivers add back the 384 KB
+ * between 640 KB and 1 MB (REMM 4.70 3B5E-3B92).
  */
 static uint8_t
 rampage_at_sw2_readback(uint16_t start_kb, uint16_t linear_kb)
@@ -512,8 +518,13 @@ rampage_at_sw2_readback(uint16_t start_kb, uint16_t linear_kb)
 
     if ((linear_kb == 0) || (start_kb >= 15360))
         rd = 0xfe; /* all EMS, parity on */
-    else
-        rd = (uint8_t) (((start_kb / 128U) & 0x7fU) << 1);
+    else {
+        uint16_t code = start_kb / 128U;
+
+        if (start_kb >= 1024)
+            code -= 3;
+        rd = (uint8_t) ((code & 0x7fU) << 1);
+    }
 
     return (uint8_t) ~rd;
 }
@@ -578,6 +589,7 @@ rampage_eems_out(uint16_t port, uint8_t val, void *priv)
             const uint8_t reg = (uint8_t) (bank + (dev->rampage_map_select & 0x3f) + window);
             if (reg < (uint8_t) (bank + 64)) {
                 dev->rampage_map[reg] = val;
+                dev->rampage_live[reg] = !!(dev->rampage_map_select & 0x80);
                 dev->ems[window].raw_page = val;
                 isamem_log(dev->log,
                            "[%04X:%08X] RAMpage TRACE OUT PAGE port=%04X reg=%02X val=%02X (bit7=%u page=%02X)\n",
@@ -1386,6 +1398,9 @@ isamem_init(const device_t *info)
                 tot                = device_get_config_int("length");
             dev->flags        |= (FLAG_EMS | FLAG_WIDE | FLAG_RAMPAGE_DUAL);
             dev->frame_addr[0] = device_get_config_hex20("frame");
+            /* The 128K frame of a 16-bit card can't be in E000-FFFF; older configurations may still have it. */
+            if (dev->frame_addr[0] >= 0xe0000)
+                dev->frame_addr[0] = 0xd0000;
             dev->rampage_linear_kb    = (uint16_t) tot;
             dev->rampage_switch_hi[1] = rampage_at_sw2_readback((uint16_t) dev->start_addr, (uint16_t) tot);
             if (!device_get_config_int("dual_page"))
@@ -1397,7 +1412,13 @@ isamem_init(const device_t *info)
             dev->total_size     = device_get_config_int("size");
             if (!!device_get_config_int("start"))
                 dev->start_addr = device_get_config_int("start");
-            if ((dev->start_addr >= 1024) && (dev->start_addr < 14336))
+            if ((dev->start_addr > 0) && (dev->start_addr < 640)) {
+                /* Backfill: conventional memory stops at 640 KB and the
+                   rest of the board stays EMS. */
+                tot = device_get_config_int("length");
+                if ((dev->start_addr + tot) > 640)
+                    tot = 640 - dev->start_addr;
+            } else if ((dev->start_addr >= 1024) && (dev->start_addr < 14336))
                 tot                = device_get_config_int("length");
             dev->frame_addr[0]  = device_get_config_hex20("frame");
             dev->flags         |= FLAG_EMS;
@@ -1719,6 +1740,30 @@ isamem_init(const device_t *info)
          * create, initialize and disable the mappings, and set
          * up the I/O control handler.
          */
+        const int is_rampage = (dev->board == ISAMEM_RAMPAGEXT_CARD) ||
+                               (dev->board == ISAMEM_RAMPAGEXTV1_CARD) ||
+                               (dev->board == ISAMEM_RAMPAGEAT_CARD);
+
+        /* Added after the linear mappings, so an enabled window overrides
+           the board's own conventional memory underneath it. */
+        for (uint8_t i = 0; is_rampage && (i < RAMPAGE_WINDOWS); i++) {
+            emsreg_t *win = &dev->rampage_win[i];
+
+            win->owner = dev;
+            win->log   = dev->log;
+            mem_mapping_add(&win->mapping,
+                            (uint32_t) i * EMS_PGSIZE, EMS_PGSIZE,
+                            ems_readb,
+                            (dev->flags & FLAG_WIDE) ? ems_readw : NULL,
+                            NULL,
+                            ems_writeb,
+                            (dev->flags & FLAG_WIDE) ? ems_writew : NULL,
+                            NULL,
+                            dev->ram, MEM_MAPPING_EXTERNAL,
+                            win);
+            mem_mapping_disable(&win->mapping);
+        }
+
         for (uint8_t i = 0; i < EMS_MAXPAGE; i++) {
             dev->ems[i].ram        = dev->ram + dev->ems_start[0];
             dev->ems[i].frame_val  = &dev->frame_val[0];
@@ -1953,7 +1998,6 @@ genumb_close(void *priv)
 
     isamem_close(priv);
 }
-
 
 static const device_config_t ibmxt_32k_config[] = {
   // clang-format off
@@ -2233,9 +2277,9 @@ static const device_t genericxt_device = {
         .default_int    = def_start,                             \
         .file_filter    = NULL,                                  \
         .spinner        = {                                      \
-            .min  =  640,                                        \
-            .max  = 1008,                                        \
-            .step =   16                                         \
+            .min  = 640,                                         \
+            .max  = 960,                                         \
+            .step =   4                                          \
         },                                                       \
         .selection      = { { 0 } },                             \
         .bios           = { { 0 } }                              \
@@ -2250,7 +2294,7 @@ static const device_t genericxt_device = {
         .spinner        = {                                      \
             .min  =   0,                                         \
             .max  = 384,                                         \
-            .step =  16                                          \
+            .step =  4                                           \
         },                                                       \
         .selection      = { { 0 } },                             \
         .bios           = { { 0 } }                              \
@@ -2258,12 +2302,13 @@ static const device_t genericxt_device = {
 
 static const device_config_t genumb_config[] = {
   // clang-format off
-    /* Default D0000-EFFFF, the range in the USE!UMBS.SYS example. */
-    GENUMB_RANGE_CONFIG(1, 832, 128),
-    GENUMB_RANGE_CONFIG(2, 800,   0),
+    /* Default C8000-EFFFF, on by default */
+    GENUMB_RANGE_CONFIG(1, 800, 160),
+    /* Default Range B0000-B7FFF (If set to 32k), off by default */
+    GENUMB_RANGE_CONFIG(2, 704,  0),
     {
         .name           = "width",
-        .description    = "Bus Width",
+        .description    = "Bus width",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 8,
@@ -3323,7 +3368,7 @@ static const device_config_t lotech_config[] = {
 static const device_t lotech_ems_device = {
     .name          = "Lo-tech EMS Board",
     .internal_name = "lotechems",
-    .flags         = DEVICE_ISA,
+    .flags         = DEVICE_ISA | DEVICE_SIDECAR,
     .local         = ISAMEM_LOTECH_EMS_CARD,
     .init          = isamem_init,
     .close         = isamem_close,
@@ -3335,7 +3380,6 @@ static const device_t lotech_ems_device = {
 };
 
 // TODO: Dual Paging support
-// TODO: Conventional memory suppport (Should be done now)
 static const device_config_t rampagext_config[] = {
   // clang-format off
     {
@@ -3678,13 +3722,12 @@ static const device_config_t rampageat_config[] = {
         .description    = "Frame Address",
         .type           = CONFIG_HEX20,
         .default_string = NULL,
-        .default_int    = 0xE0000,
+        .default_int    = 0xD0000,
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
             { .description = "C000H", .value = 0xC0000 },
             { .description = "D000H", .value = 0xD0000 },
-            { .description = "E000H", .value = 0xE0000 },
             { .description = ""                      }
         },
         .bios           = { { 0 } }
@@ -3891,6 +3934,8 @@ static const struct {
     { &ibmat_2mb_device    },
     { &ibmat_device        },
     { &genericat_device    },
+    // Bank switched RAM Expansion Cards
+    { &ec1834_mem_device   },
     // UMB Cards
     { &genumb_device       },
     // EMS Cards

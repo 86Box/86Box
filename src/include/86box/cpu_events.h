@@ -29,8 +29,10 @@
    with irq. nmi is the NMI request, debugger_attached the memory viewer.
    irq is set while the 8259 or local APIC 0 may hold an interrupt: every
    writer that can raise one stores it (release), and only the loop clears
-   it, once all those sources read empty. irq_pad is never written: it is
-   read as part of the word that holds nmi and irq.
+   it, once all those sources read empty. link_stop is set by a thread other
+   than the CPU's to stop every linked block (codegen_link_epoch_move()).
+   Both are read as parts of the word that holds nmi, and irq_pad, which is
+   never written, with them.
 
    stpclk and throttle_run are the chipset's clock control (cpu.h): the
    loop reads them as a fourth word, so that one test after a block covers
@@ -46,7 +48,8 @@ typedef struct cpu_events_t {
     int32_t          halted;
     int32_t          nmi_req;
     uint8_t          irq;
-    uint8_t          irq_pad[3];
+    uint8_t          link_stop;
+    uint8_t          irq_pad[2];
     volatile int32_t debugger;
     volatile int32_t direct_limit; /* Cycles threshold for x86-64 direct/linked exits; INT32_MAX forces C dispatch */
     int32_t          stpclk;

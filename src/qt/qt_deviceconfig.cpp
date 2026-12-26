@@ -159,6 +159,19 @@ const _device_config_ *cfg_in530_bootlogo = nullptr;
 
 int bios_rows = 0;
 
+static QString
+selectionText(const char *description)
+{
+    /* The stored value can be a switch setting, so keep both numbers from the label. */
+    if (!strncmp(description, "INT", 3)) {
+        static const QRegularExpression intIrq(QStringLiteral("^INT([0-9]+) \\(IRQ ([0-9]+)\\)$"));
+        const auto match = intIrq.match(QString::fromLatin1(description));
+        if (match.hasMatch())
+            return DeviceConfig::tr("INT%1 (IRQ %2)").arg(match.captured(1), match.captured(2));
+    }
+    return DeviceConfig::tr(description);
+}
+
 /* The slot another EISA card is set to, read the way that card's init
    will read it: from its own section of the configuration, or from its
    default when it has never been configured. */
@@ -231,7 +244,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
     auto         *device_context = static_cast<device_context_t *>(dc);
     const auto   *config         = static_cast<const _device_config_ *>(c);
     const QString blank          = "";
-    const QString colon          = (Preferences::languageIdToCode(lang_id).startsWith("fr-") ? " :" : ":");
+    const QString colon          = Preferences::labelColon();
     int           bios           = -1;
     int           p;
     int           q;
@@ -419,7 +432,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
 
                     for (auto *sel = config->selection; (sel != nullptr) && (sel->description != nullptr) &&
                                                         (strlen(sel->description) > 0); ++sel) {
-                        int row = Models::AddEntry(model, tr(sel->description), sel->value);
+                        int row = Models::AddEntry(model, selectionText(sel->description), sel->value);
 
                         if (sel->value == value)
                             currentIndex = row;

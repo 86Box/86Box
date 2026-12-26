@@ -1972,7 +1972,9 @@ pipc_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                 break;
 
             case 0x41:
-                dev->ac97_regs[func][addr] = val;
+                /* One AC-link, one control register: the modem function sees the audio
+                   function's PCM and FM output bits, and keeps them when it updates it. */
+                dev->ac97_regs[0][addr] = dev->ac97_regs[1][addr] = val;
                 ac97_via_write_control(dev->ac97, val);
                 break;
 
@@ -2156,7 +2158,7 @@ pipc_init(const device_t *info)
         dev->ac97 = device_add(&ac97_via_device);
         ac97_via_set_irq_hook(dev->ac97, pipc_ac97_irq, dev);
 
-        dev->sb = device_add_inst(&sb_pro_compat_device, 2);
+        dev->sb = device_add_inst(&sb_pro_compat_device, -1);
         dev->src_snd = sound_source_add_stream(I_NORMAL, pipc_sb_get_buffer, dev);
 
         dev->gameport = gameport_add(&gameport_sio_device);

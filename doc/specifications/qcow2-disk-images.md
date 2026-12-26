@@ -11,8 +11,8 @@ The backend lives in `src/disk/`:
 |---|---|
 | `qcow2.c` | Host I/O, metadata caches, reference counts, cluster mapping, guest reads and writes, zeroing, discard, compressed writes, resizing |
 | `qcow2_open.c` | Opening and closing, header extensions, backing files (QCOW2, raw, VHD), external data files, creating images |
-| `qcow2_meta.c` | The internal snapshot table (kept, not changed), reference count checks and repair, commit, relink |
-| `qcow2_bitmap.c` | Persistent dirty bitmaps: keeping them up to date, managing them, resizing them |
+| `qcow2_meta.c` | The internal snapshot table (kept, not changed), reference count checks and repair, relink |
+| `qcow2_bitmap.c` | Persistent dirty bitmaps: keeping them up to date, resizing them |
 | `qcow2_internal.h` | What the files share |
 
 The interface is `src/include/86box/qcow2.h`; the image layer
@@ -40,9 +40,8 @@ specifies them.
 
 - **New disks.** Settings → Hard disks → New…, then *QCOW2 image (.qcow2)*
   or *Differencing QCOW2 image (.qcow2)*. The *Cluster size* row (4 KiB to
-  2 MiB, 64 KiB by default) replaces the VHD block size, with two options
-  beside it: *Preallocate metadata* allocates every mapping table at once;
-  *Version 2* writes an image that QEMU older than 1.1 can read. A
+  2 MiB, 64 KiB by default) replaces the VHD block size. New images are
+  version 3 and allocate their mapping tables as they need them. A
   differencing image asks for its parent (QCOW2, VHD or raw) and takes its
   size from it.
 - **Existing disks.** Settings → Hard disks → Existing… accepts `.qcow2`
@@ -63,11 +62,18 @@ specifies them.
 - **Tooltips.** In the hard disk list, a QCOW2 file's tooltip gives its
   version, cluster size, reference count width, data file,
   snapshots, bitmaps and backing chain.
-- **Media menu.** Each QCOW2 hard disk has an entry with:
-  - *Bitmaps…*: list, add, remove, enable, disable, clear and merge
-    persistent dirty bitmaps (see [Bitmaps](#persistent-dirty-bitmaps)).
-  - *Merge into parent image…*: writes everything the disk holds into its
-    parent and empties it (see [Commit](#commit)).
+- **Other operations** are left to `qemu-img`, run on an image that no
+  running machine uses:
+  - `qemu-img commit` merges an image into its parent;
+  - `qemu-img bitmap` adds, removes, enables, disables, clears and merges
+    persistent dirty bitmaps, which 86Box then keeps up to date (see
+    [Bitmaps](#persistent-dirty-bitmaps));
+  - `qemu-img create -f qcow2 -o preallocation=metadata` creates an image
+    with all its metadata allocated;
+  - `qemu-img create -f qcow2 -o compat=0.10` creates a version 2 image,
+    for QEMU older than 1.1.
+
+  86Box opens, reads and writes the images they make.
 - **Configuration.** `hdd_NN_fn` names the image as before. New keys:
   `hdd_NN_safe_writes` (0 or 1) and `hdd_NN_qcow2_data_file` (a data file
   the user allowed). For an image with a backing file, 86Box records the
@@ -332,38 +338,22 @@ Disabled bitmaps and bitmaps already `in_use` are left alone.
 If anything is not understood, the bitmaps are not maintained and the
 writable open clears autoclear bit 0, as the format requires of a program
 without bitmap support; QEMU then drops them and `qemu-img check` reports
-their clusters as leaked. For the rest of that session the enabled bitmaps
-are shown as inconsistent.
+their clusters as leaked.
 
 An image whose bitmaps extension is not vouched for by autoclear bit 0
 (always the case in version 2) was written by such a program after the
 bitmaps were stored: their clusters may have been freed and reused since.
-The extension is ignored, as in QEMU: its bitmaps are not listed, counted
-by checks and repairs, changed or freed, and a writable open drops it from
-the header. Clusters that still have references only leak.
+The extension is ignored, as in QEMU: its bitmaps are not counted, changed
+or freed, and a writable open drops it from the header. Clusters that
+still have references only leak.
 
-**Managing them** (`qcow2_bitmap_count()`, `_get()`, `_add()`,
-`_remove()`, `_enable()`, `_clear()`, `_merge()`, and the *Bitmaps…*
-dialog), as `qemu-img bitmap` does:
-
-- *Add*: a name (at most 1023 bytes, unique), a granularity (a power of
-  two from 512 bytes to 2 GiB; the cluster size by default, as in QEMU),
-  enabled or not. Adding the first bitmap creates the extension and sets
-  autoclear bit 0.
-- *Enable* and *disable*: an enabled bitmap records every write from then
-  on; a disabled one is stored as it is.
-- *Clear*: all bits off.
-- *Merge*: the target gains the bits of the source; each source granule
-  marks the bytes it covers, so granularities may differ.
-- *Remove*: removing the last bitmap removes the extension and clears
-  autoclear bit 0.
-
-Each change writes the bitmaps it touches to fresh clusters and a new
+**Resizing them** writes every bitmap to fresh clusters and a new
 directory, switches the header extension to it in one write of cluster 0,
 and only then frees the old directory and tables; an interruption leaks at
-most. Version 2 images have no bitmaps. Bitmaps left `in_use` by another
-program, or not understood, can only be removed; while any are there,
-nothing else can be changed.
+most. Version 2 images have no bitmaps.
+
+86Box does not add, remove or change bitmaps otherwise; `qemu-img bitmap`
+does.
 
 ### Backing files
 
@@ -375,16 +365,6 @@ nothing else can be changed.
   images store only the parent's file name when it is in the same
   directory, otherwise the full path. Parents with headers that QCOW2
   would read as data (HDI, NHD, HDX) are refused at creation.
-
-#### Commit
-
-`qcow2_commit()` writes every guest cluster the image maps (allocated,
-zero or compressed subclusters) into the backing image, opened writable
-for the purpose — QCOW2 (grown if smaller), raw, or VHD (which must be
-large enough) — syncs it, then empties the image: a zeroed active L1
-table first, then the references of what it reached. Snapshots keep their
-own data. The disk keeps reading the same data; other images on top of the
-same parent no longer do, which the media menu warns about.
 
 #### Relink
 
@@ -411,15 +391,13 @@ format requires; such images have no snapshots.
 ### Creating
 
 `qcow2_create()` lays out the header cluster, the refcount table, the
-refcount blocks, the L1 table and, with metadata preallocation, every L2
-table, sized together so that the refcount structures cover every metadata
-cluster, themselves included. Options (`qcow2_create_params_t`): virtual
-size or backing file, cluster size (512 bytes to 2 MiB), version 2 or 3,
-metadata preallocation, subclusters (version 3, clusters of at least
-16 KiB), zstd compression type (when built with zstd), and any reference
-count width (16 bits in version 2). The header carries the backing format
-extension and, in version 3, the feature name table when cluster 0 has
-room.
+refcount blocks and the L1 table, sized together so that the refcount
+structures cover every metadata cluster, themselves included. Images are
+always version 3. Options (`qcow2_create_params_t`): virtual size or
+backing file, cluster size (512 bytes to 2 MiB), subclusters (clusters of
+at least 16 KiB), zstd compression type (when built with zstd), and any
+reference count width. The header carries the backing format extension
+and the feature name table when cluster 0 has room.
 
 ## Differences from QEMU
 
@@ -452,7 +430,7 @@ Checked against `qemu-img` and `qemu-io` 8.2.2.
 `hdd_image_tests` (`tests/disk/qcow2_test.cpp` and
 `tests/disk/qcow2_features_test.cpp`) exercises the backend and the image
 layer with real files: model-based random I/O, every feature above,
-images with snapshots made by `qemu-img`, and bitmap changes and repairs
+images with snapshots made by `qemu-img`, and bitmap updates and repairs
 with every write failing in turn. When `qemu-img` (and,
 for some tests, `qemu-io`) is installed at configure time, images written
 by 86Box must pass `qemu-img check` with neither corruptions nor leaks and
@@ -467,6 +445,9 @@ checks are skipped. See `tests/disk/README.md`.
   `hdd_image_discard()` is ready for them; a controller that adds them
   should claim deterministic zeroes after TRIM (IDENTIFY word 69 bits 14
   and 5) only for QCOW2 disks without a backing file or with version 3.
+- **Merging into the parent, managing bitmaps, and creating version 2
+  images or images with preallocated metadata.** `qemu-img` does these;
+  see [Using QCOW2 images](#using-qcow2-images).
 - **Encryption.** Images with `crypt_method` 1 (legacy AES) or 2 (LUKS)
   are refused; `qemu-img convert` without encryption options makes a copy
   86Box can use.

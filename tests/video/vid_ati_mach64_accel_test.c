@@ -367,11 +367,30 @@ gui_engine_tests(void)
         drawn = gui_engine_fill(0x3fff0000, rage2c);
         CHECK(drawn == 0, "a fill with SC_RIGHT 3FFFh drew %d pixels (IIC %d)", drawn, rage2c);
     }
-    /* A real II+DVD: SC_RIGHT 1FFFh is -1 in its 13 bits. */
+    /* Both II+DVD and PCI IIC have 13-bit horizontal scissors: SC_RIGHT 1FFFh
+       is -1 and clips everything. */
     drawn = gui_engine_fill(0x1fff0000, 0);
     CHECK(drawn == 0, "a II+ fill with SC_RIGHT 1FFFh drew %d pixels", drawn);
     drawn = gui_engine_fill(0x1fff0000, 1);
-    CHECK(drawn == 8, "an IIC fill with SC_RIGHT 1FFFh drew %d of 8 pixels", drawn);
+    CHECK(drawn == 0, "an IIC fill with SC_RIGHT 1FFFh drew %d pixels", drawn);
+    /* Rage II 2D colour compare: FCN 3/6/7 act as 1/4/5, sources 2/3 never inhibit. */
+    {
+        mach64_t *m = card_create();
+
+        m->dp_pix_width = 0x30030303; /* 16 bpp */
+        m->clr_cmp_clr  = 0xffff0005;
+        m->clr_cmp_mask = 0xffffffff;
+        m->clr_cmp_cntl = 3; /* always */
+        CHECK(mach64_blit_calc_cmp_clr(m, 0x0001, 0x0002) == 1, "Rage II 2D FCN 3 must always inhibit");
+        m->clr_cmp_cntl = 6; /* != (high 16 bits ignored at 16 bpp) */
+        CHECK(mach64_blit_calc_cmp_clr(m, 0, 0x0005) == 0, "Rage II 2D FCN 6 equal low 16 bits must pass");
+        CHECK(mach64_blit_calc_cmp_clr(m, 0, 0x0006) == 1, "Rage II 2D FCN 6 unequal must inhibit");
+        m->clr_cmp_cntl = 7; /* == */
+        CHECK(mach64_blit_calc_cmp_clr(m, 0, 0x0005) == 1, "Rage II 2D FCN 7 equal must inhibit");
+        m->clr_cmp_cntl = 0x02000001; /* source 2 ignored in 2D */
+        CHECK(mach64_blit_calc_cmp_clr(m, 0, 0) == 0, "Rage II 2D source 2 must never inhibit");
+        card_close(m);
+    }
 }
 
 /* On a real II+DVD DST_WIDTH and DST_HEIGHT read what was last written to
@@ -387,7 +406,7 @@ bres_lnth_alias_tests(void)
         mach64->dst_height_width = 0x00110022;
         write_reg(mach64, 0x120, 0x80230005); /* LINE_DIS: nothing drawn */
         fifo_run(mach64);
-        expected = rage2c ? 0x00050022 : 0x00050023;
+        expected = 0x00050023;
         CHECK(mach64->dst_height_width == expected, "DST_BRES_LNTH left DST_HEIGHT_WIDTH at %08x, not %08x (IIC %d)",
               mach64->dst_height_width, expected, rage2c);
         card_close(mach64);
@@ -747,6 +766,10 @@ xl_planar_overlay_test(void)
     mach64_t *m = card_create();
     uint32_t out[4];
     m->idct = mach64_idct_init();
+    if (!m->idct) {
+        fprintf(stderr, "Out of memory\n");
+        exit(1);
+    }
     m->scaler_format = 0xa;
     m->overlay_base = 0x100;
     m->svga.overlay.pitch = 8;
@@ -759,7 +782,8 @@ xl_planar_overlay_test(void)
         m->svga.vram[0x1001 + (y>>1)*4] = 90+(y>>1)*8;
         m->svga.vram[0x2000 + (y>>1)*4] = 140+(y>>1)*8;
         m->svga.vram[0x2001 + (y>>1)*4] = 150+(y>>1)*8;
-        mach64_overlay_decode(m, out, &m->svga.vram[0x100+y*8], NULL, 4);
+        uint8_t *src = &m->svga.vram[0x100 + y * 8];
+        mach64_overlay_decode(m, out, src, mach64_overlay_uv_line(m, src, y, 0, NULL), 4);
         for (unsigned x = 0; x < 4; x++) {
             uint32_t expected = (20+y*4+x) | ((80+(x>>1)*10+(y>>1)*8)<<8) | ((140+(x>>1)*10+(y>>1)*8)<<16);
             CHECK(out[x] == expected, "planar overlay %u,%u: %06x != %06x", x,y,out[x],expected);

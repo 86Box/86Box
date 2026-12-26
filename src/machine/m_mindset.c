@@ -10,10 +10,13 @@
  *
  *          Mindset Computer is an MS-DOS-compatible machine built around
  *          an 80186: a 32 KB BIOS made of two 16 KB EPROMs on a 16-bit bus,
- *          64 to 256 KB of RAM in 32 KB banks and 32 KB of display RAM driven
- *          by a graphics coprocessor. Two 8042s (system and sound controllers)
- *          and an 8749 keyboard scanner share the board with the CPU, and the
- *          CPU reaches them through mailbox ports rather than chip registers.
+ *          64 to 512 KB of RAM in 32 KB banks (supported by the Mindset
+ *          128K Memory Module 100509-001 / PWA 100466 and the Mindset II
+ *          rear 512 KB memory module; BIOS v1.07 probes up to 512 KB) and
+ *          32 KB of display RAM driven by a graphics coprocessor. Two 8042s
+ *          (system and sound controllers) and an 8749 keyboard scanner share
+ *          the board with the CPU, and the CPU reaches them through mailbox
+ *          ports rather than chip registers.
  *
  * Authors: WNT50, <wnt2195@gmail.com>
  *
@@ -35,8 +38,11 @@
 #include <86box/mem.h>
 #include <86box/rom.h>
 #include <86box/machine.h>
+#include <86box/hdc.h>
+#include <86box/hdd.h>
 #include <86box/m_mindset.h>
 #include <86box/plat_unused.h>
+#include <86box/ui.h>
 
 /* Two 16 KB EPROMs on the 16-bit bus: U60 drives the even (low) byte lane
    and U59 the odd (high) lane, and the CPU sees them interleaved at F8000h. */
@@ -69,6 +75,35 @@ static void mind_fdc_complete_ack(void);
 static int mind_fdc_done;      /* controller latch: register 2 bit 0, on T1 */
 static int mind_fdc_latched;   /* board latch: the ICU's INT0 level */
 static int mind_fdc_data_cmd;  /* a media command is on the 8272 */
+
+/* The module sockets share INT0 with the floppy. */
+static int mind_module_irq;
+
+/* INT3 is shared between the U17 system controller and the GCP interrupt
+   output; the two sources are ORed into the 80186's line 3. */
+static int mind_u17_irq;
+static int mind_gcp_irq;
+
+static void
+mind_update_int3(void)
+{
+    if (mind_pcb != NULL)
+        i8018x_pcb_icu_int(mind_pcb, 3, mind_u17_irq || mind_gcp_irq);
+}
+
+static void
+mind_update_int0(void)
+{
+    if (mind_pcb != NULL)
+        i8018x_pcb_icu_int(mind_pcb, 0, mind_fdc_latched || mind_module_irq);
+}
+
+void
+mindset_module_irq(int level)
+{
+    mind_module_irq = level;
+    mind_update_int0();
+}
 
 #ifdef ENABLE_MINDSET_LOG
 int mindset_do_log = ENABLE_MINDSET_LOG;
@@ -123,14 +158,24 @@ mind_sys_fdc_ack(void)
 static void
 mind_sys_irq_out(int level)
 {
-    if (mind_pcb != NULL)
-        i8018x_pcb_icu_int(mind_pcb, 3, level);
+    mind_u17_irq = !!level;
+    mind_update_int3();
+}
+
+/* The GCP and the system controller share INT3; the controller sees the
+   GCP's half of the line on its P1.7 input so the BIOS can tell the two
+   sources apart. */
+static int
+mind_sys_gcp_irq(void)
+{
+    return mind_gcp_irq;
 }
 
 static void
 mind_sys_module_window(int on)
 {
     mindset_sound_window_id_mode(on);
+    mindset_sasi_window_id_mode(on);
 }
 
 static void
@@ -145,6 +190,7 @@ static const kbc_mindset_hooks_t mind_sys_hooks = {
     .kbd_poll         = mind_sys_kbd_poll,
     .fdc_done         = mind_sys_fdc_done,
     .fdc_ack          = mind_sys_fdc_ack,
+    .gcp_irq          = mind_sys_gcp_irq,
     .irq_out          = mind_sys_irq_out,
     .display_device   = mind_sys_display_device,
     .module_window_id = mind_sys_module_window
@@ -153,10 +199,17 @@ static const kbc_mindset_hooks_t mind_sys_hooks = {
 /* The display leaves two separate lines: INT1 is vertical blank, held as a
    level, and INT2 the scan-line compare, a short pulse. Merging them makes
    the BIOS read back the control word at the wrong moment and its display
-   self-test fails. */
+   self-test fails. Line 3 is the GCP interrupt, which shares INT3 with
+   the system controller. */
 static void
 mind_display_irq(UNUSED(void *priv), int line, int level)
 {
+    if (line == 3) {
+        mind_gcp_irq = !!level;
+        mind_update_int3();
+        return;
+    }
+
     if (mind_pcb != NULL)
         i8018x_pcb_icu_int(mind_pcb, line, level);
 }
@@ -278,9 +331,7 @@ mind_fdc_raise(UNUSED(void *priv))
 
     mind_fdc_sched   = 0;
     mind_fdc_latched = 1;
-
-    if (mind_pcb != NULL)
-        i8018x_pcb_icu_int(mind_pcb, 0, 1);
+    mind_update_int0();
 }
 
 /* 8050h: drive select, motor and the reset pulse, in the board's own layout.
@@ -313,8 +364,7 @@ mind_fdc_ctrl_write(UNUSED(uint16_t port), uint8_t val, UNUSED(void *priv))
         mind_fdc_done    = 0;
         mind_fdc_data_cmd  = 0;
 
-        if (mind_pcb != NULL)
-            i8018x_pcb_icu_int(mind_pcb, 0, 0);
+        mind_update_int0();
 
         fdc_write(0x03f2, (uint8_t) (dor & ~0x04), mind_fdc);
     }
@@ -392,9 +442,7 @@ mind_fdc_complete_ack(void)
         return;
 
     mind_fdc_latched = 0;
-
-    if (mind_pcb != NULL)
-        i8018x_pcb_icu_int(mind_pcb, 0, 0);
+    mind_update_int0();
 }
 
 static uint8_t
@@ -421,6 +469,27 @@ mind_roms_present(void)
     }
 
     return ok;
+}
+
+/* The hard disk module and its BIOS cartridge are plugged in together, when
+   there is a disk for them: without one the cartridge holds up the boot
+   waiting for the drive. */
+static void
+mind_add_hard_disk(void)
+{
+    if (hdc_current[0] != HDC_INTERNAL)
+        return;
+
+    for (int i = 0; i < HDD_NUM; i++) {
+        if (hdd[i].bus_type != HDD_BUS_SASI)
+            continue;
+
+        if (mindset_sasi_available())
+            device_add(&mindset_sasi_device);
+        else
+            ui_msgbox(MBX_ERROR, "The Mindset hard disk cartridge ROMs are missing from roms/hdd/mindset, so the SASI disks are not connected.");
+        return;
+    }
 }
 
 int
@@ -481,6 +550,9 @@ machine_mindset_init(const machine_t *model)
     mind_fdc_done     = 0;
     mind_fdc_latched  = 0;
     mind_fdc_data_cmd = 0;
+    mind_module_irq   = 0;
+    mind_u17_irq      = 0;
+    mind_gcp_irq      = 0;
     timer_add(&mind_fdc_timer, mind_fdc_raise, NULL, 0);
 
     mind_fdc = (fdc_t *) device_add(&fdc_hosted_nec_device);
@@ -510,6 +582,7 @@ machine_mindset_init(const machine_t *model)
                   mind_fdc_data_read, NULL, NULL,
                   mind_fdc_data_write, NULL, NULL, NULL);
 
+    mind_add_hard_disk();
 
     mindset_log("[MIND] init: %d KB RAM, BIOS 32 KB at %05X, 80186 PCB %s\n",
           mem_size, MIND_BIOS_ADDR, (mind_pcb != NULL) ? "up" : "missing");

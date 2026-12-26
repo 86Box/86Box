@@ -1390,6 +1390,8 @@ optimc_init(const device_t *info)
 
     optimc->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
     mpu401_init(optimc->mpu, optimc->cur_mpu401_addr, optimc->cur_mpu401_irq, M_UART, device_get_config_int("receive_input401"));
+    if (optimc->type == OPTI_929)
+        optimc->mpu->tx_limit = 8; /* 8-byte transmit FIFO */
 
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, sb_dsp_input_msg, sb_dsp_input_sysex, sb_dsp_input_remain, &optimc->sb->dsp);

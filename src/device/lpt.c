@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <wchar.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
@@ -21,9 +22,12 @@
 #include <86box/thread.h>
 #include <86box/device.h>
 #include <86box/machine.h>
+#include <86box/plat.h>
 #include <86box/plat_fallthrough.h>
 
-#define LPT_SPINLOOP_THRESHOLD 125
+#define LPT_SPINLOOP_THRESHOLD 16
+
+extern double cpuclock;
 
 static int    next_inst               = 0;
 static int    lpt_3bc_used            = 0;
@@ -62,8 +66,15 @@ lpt_char_update_control(lpt_t *dev, uint32_t flags)
 }
 
 static void
-lpt_char_pti_mode(lpt_t *dev, uint8_t mode)
+lpt_char_pti_mode(lpt_t *dev, uint8_t mode, int latch)
 {
+    /* The 8-bit modes are only entered by pulsing nInit low. Without that pulse, the
+       software is just reading the cable ID, which must not disturb the other end. */
+    if (((mode & 0xed) == 0xe1) && !latch) {
+        dev->char_pti_readout = (mode == 0xe1) ? 0xa : ((mode == 0xe3) ? 0x1 : 0xf);
+        return;
+    }
+
     dev->char_pti_mode    = mode;
     dev->char_pti_readout = 0xf; /* values are unknown but required for cable detection */
     switch (mode) {
@@ -123,7 +134,7 @@ lpt_char_write_data(uint8_t val, void *priv)
 
     if ((dev->char_port.chardev.flags & CHAR_LPT_PTI) && ((dev->ctrl & 0x0f) == 0x0e)) {
         /* PTI command mode. (SelectIn|nInit|autofd) */
-        lpt_char_pti_mode(dev, val);
+        lpt_char_pti_mode(dev, val, 0);
     } else if (((dev->char_pti_mode & 0xed) == 0xe1) && (dev->ctrl & 0x08)) {
         /* PTI bidirectional/ECP modes: stop sending status updates until the receiver
            is set up (SelectIn goes low). This ensures the status we've sent upon
@@ -151,11 +162,9 @@ lpt_char_strobe(uint8_t old, uint8_t val, void *priv)
     }
 }
 
-static void
-lpt_char_callback(void *priv)
+static size_t
+lpt_char_poll(lpt_t *dev, uint64_t *next)
 {
-    lpt_t *dev = (lpt_t *) priv;
-
     /* It's less likely that we get more than one byte at a time,
        but modern 64-bit CPUs give us a free transition check for 8. */
     uint8_t buf[8] = { 0 };
@@ -238,7 +247,61 @@ lpt_char_callback(void *priv)
         }
     }
 
+    *next = latch;
+    return read;
+}
+
+static void
+lpt_char_callback(void *priv)
+{
+    lpt_t   *dev = (lpt_t *) priv;
+    uint64_t latch;
+
+    lpt_char_poll(dev, &latch);
     timer_advance_u64(&dev->char_timer, latch);
+}
+
+/* Trigger a read outside the timer if the guest appears to be waiting for a
+   response by spin-looping status reads. Strictest loop limits for reference:
+   - DirectParallel Connection Monitor (paralink.vxd): 4096 spins with no wait
+   - Windows DCC (ptilink.sys 1.1.0.0): 4096 spins with 1us wait
+   - Linux PLIP >=1.1.20: 500 spins with 1us wait
+                 <1.1.20: 4 jiffies (40ms?)
+   - Crynwr DOS PLIP: 137ms */
+static void
+lpt_char_spin(lpt_t *dev)
+{
+    if (++dev->char_spin_count < LPT_SPINLOOP_THRESHOLD)
+        return;
+    dev->char_spin_count = 0;
+
+    uint64_t latch;
+    size_t   read = lpt_char_poll(dev, &latch);
+
+    /* The other end runs on host time, while the guest's loop limit runs on emulated time,
+       which goes by a lot faster in bursts. Keep emulated time from getting ahead of host
+       time while the guest is waiting. A difference of over 1 ms since the last check means
+       the guest was not spinning, so start over from there. */
+    if (!read) {
+        uint64_t now   = plat_get_ns();
+        int64_t  ahead = (int64_t) ((double) (tsc - dev->char_spin_tsc) * (1000000000.0 / cpuclock)) - (int64_t) (now - dev->char_spin_ns);
+        if ((ahead > 1000000) || (ahead < -1000000)) {
+            dev->char_spin_ns  = now;
+            dev->char_spin_tsc = tsc;
+        } else if (ahead > 0) {
+#ifdef _WIN32
+            /* Sleeping takes 1 ms at the very least, so keep polling instead. */
+            while (!lpt_char_poll(dev, &latch) && ((plat_get_ns() - now) < (uint64_t) ahead))
+                ;
+#else
+            usleep((ahead / 1000) + 1);
+            lpt_char_poll(dev, &latch);
+#endif
+        }
+    }
+
+    /* This read replaces the timer's next one. */
+    timer_set_delay_u64(&dev->char_timer, latch);
 }
 
 static void
@@ -250,7 +313,7 @@ lpt_char_write_ctrl(uint8_t val, void *priv)
     dev->char_spin_count = 0;
 
     if ((dev->char_port.chardev.flags & CHAR_LPT_PTI) && ((val & 0x0f) == 0x0e)) { /* PTI command mode (SelectIn|nInit|autofd) */
-        lpt_char_pti_mode(dev, dev->dat);
+        lpt_char_pti_mode(dev, dev->dat, (dev->ctrl & 0x0f) == 0x0a);
     } else if ((dev->char_pti_mode & 0xef) == 0xe1) { /* PTI bidirectional modes */
         /* Tell the other end to begin bidirectional transfer (Select|!nBusy) once SelectIn goes low. */
         if ((dev->ctrl & 0x08) && !(val & 0x08)) {
@@ -282,16 +345,7 @@ lpt_char_read_status(void *priv)
     if ((dev->char_port.chardev.flags & CHAR_LPT_PTI) && ((dev->ctrl & 0x0f) == 0x0e)) { /* PTI command mode */
         return dev->char_pti_readout << 3;
     } else if (dev->char_port.chardev.flags & (CHAR_LPT_NIBBLE | CHAR_LPT_PTI)) {
-        /* Trigger a read outside the timer if the guest appears to be waiting for a
-           response by spin-looping status reads. Strictest loop limits for reference:
-           - Windows DCC (ptilink.sys 1.1.0.0): 4096 spins with 1us wait
-           - Linux PLIP >=1.1.20: 500 spins with 1us wait
-                         <1.1.20: 4 jiffies (40ms?)
-           - Crynwr DOS PLIP: 137ms */
-        if (++dev->char_spin_count >= LPT_SPINLOOP_THRESHOLD) {
-            dev->char_spin_count = 0;
-            lpt_char_callback(dev);
-        }
+        lpt_char_spin(dev);
         return (dev->char_read << 3) ^ (CHAR_RAW_STATUS(0) >> 8);
     } else if (dev->char_port.chardev.status) {
         return CHAR_RAW_STATUS(dev->char_port.chardev.status(dev->char_port.chardev.priv)) >> 8;
@@ -610,8 +664,9 @@ lpt_fifo_out_callback(void *priv)
                 /* Clear bit 2 in order to make it clear we're waiting for DMA. */
                 dev->fifo_stat &= 0xfb;
 
+            /* Poll at a slower rate while the DMA controller has nothing for us. */
             timer_advance_u64(&dev->fifo_out_timer,
-                              (uint64_t) ((1000000.0 / 2500000.0) * (double) TIMER_USEC));
+                              (uint64_t) (((ret == DMA_NODATA) ? 10.0 : (1000000.0 / 2500000.0)) * (double) TIMER_USEC));
 
             if (dev->dma_stat || fifo_get_full(dev->fifo))
                 dev->state = LPT_STATE_WRITE_FIFO;
@@ -1042,10 +1097,8 @@ lpt_read(const uint16_t port, void *priv)
 
         case 0x0402: case 0x0406:
             /* Also perform the status spin loop check on ECR reads. */
-            if (timer_is_enabled(&dev->char_timer) && (++dev->char_spin_count >= LPT_SPINLOOP_THRESHOLD)) {
-                dev->char_spin_count = 0;
-                lpt_char_callback(dev);
-            }
+            if (timer_is_enabled(&dev->char_timer))
+                lpt_char_spin(dev);
 
             ret = (dev->ret_ecr & 0xfc);
 
@@ -1087,6 +1140,12 @@ void
 lpt_irq(void *priv, const int raise)
 {
     lpt_t *dev = (lpt_t *) priv;
+
+    /* The ECP service interrupt shares this line. Don't let a device's nAck pulse
+       take it down before the CPU gets to see it. */
+    if (dev->ecp && ((dev->ecr & 0xc0) == 0x40) && !(dev->ecr & 0x04) &&
+        ((dev->fifo_stat | dev->dma_stat) & 0x04))
+        return;
 
     if (dev->enable_irq) {
         if (dev->irq != 0xff) {
@@ -1559,7 +1618,7 @@ lpt_ports_reset(void)
 }
 
 const device_t lpt_port_device = {
-    .name          = "Parallel Port",
+    .name          = "Parallel port",
     .internal_name = "lpt",
     .flags         = 0,
     .local         = 0,

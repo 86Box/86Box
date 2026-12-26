@@ -1,3 +1,25 @@
+if(BUILD_TESTING AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    add_executable(usb_hubs_tests usb_hubs_test.c)
+    target_include_directories(usb_hubs_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_compile_options(usb_hubs_tests PRIVATE -O1 -flto -fwhole-program)
+    target_link_options(usb_hubs_tests PRIVATE -flto)
+    add_test(NAME usb_hubs COMMAND usb_hubs_tests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(usb_hub_reset_tests usb_hub_reset_test.c)
+    target_include_directories(usb_hub_reset_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME usb_hub_reset COMMAND usb_hub_reset_tests)
+endif()
+
 if(BUILD_TESTING)
     add_subdirectory(pc98)
     add_executable(cartridge_tests
@@ -63,6 +85,78 @@ if(BUILD_TESTING)
     target_link_libraries(kbc_vectra_tests PRIVATE GTest::gtest_main)
     include(GoogleTest)
     gtest_discover_tests(kbc_vectra_tests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(isamem_sixpak286_tests isamem_sixpak286_test.c)
+    target_include_directories(isamem_sixpak286_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME isamem_sixpak286 COMMAND isamem_sixpak286_tests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(isamem_everex_tests
+        isamem_everex_test.c
+        ../../src/mem/nmc93cxx.c
+    )
+    target_include_directories(isamem_everex_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME isamem_everex COMMAND isamem_everex_tests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(isamem_iab_tests isamem_iab_test.c)
+    add_test(NAME isamem_iab COMMAND isamem_iab_tests)
+    add_executable(isamem_iab_glue_tests isamem_iab_glue_test.c)
+    target_include_directories(isamem_iab_glue_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME isamem_iab_glue COMMAND isamem_iab_glue_tests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(isamem_ec1834_tests isamem_ec1834_test.c)
+    target_include_directories(isamem_ec1834_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME isamem_ec1834 COMMAND isamem_ec1834_tests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(kbc_ec1834_tests
+        kbc_ec1834_test.c
+        ../../src/ppi.c
+    )
+    target_include_directories(kbc_ec1834_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME kbc_ec1834 COMMAND kbc_ec1834_tests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(serial_board_ask_tests
+        serial_board_ask_test.c
+        ../../src/device/serial_z80sio.c
+        ../../src/ppi.c
+    )
+    target_include_directories(serial_board_ask_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME serial_board_ask COMMAND serial_board_ask_tests)
 endif()
 
 if(BUILD_TESTING)

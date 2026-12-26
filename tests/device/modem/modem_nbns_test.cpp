@@ -6,6 +6,8 @@
 #include <86box/network/net_vserver_config.h>
 #include <86box/network/net_nbns.h>
 
+static_assert(sizeof(VSERVER_SERVER_NAME) - 1 <= 15, "The server name must fit in a NetBIOS name");
+
 static const uint32_t server_ip = 0x0A000204;
 static const uint32_t guest_ip  = 0x0A00020F;
 
@@ -86,11 +88,6 @@ protected:
     void TearDown() override { nbns_close(nbns); }
     nbns_t *nbns = nullptr;
 };
-
-TEST_F(ModemNbns, ServerNameFitsInANetbiosName)
-{
-    EXPECT_LE(strlen(VSERVER_SERVER_NAME), 15u);
-}
 
 TEST_F(ModemNbns, ResolvesThePreRegisteredServerName)
 {

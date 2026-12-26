@@ -222,6 +222,8 @@ add_library(ui STATIC
     qt_settingsotherperipherals.ui
     qt_settingspcmcia.cpp
     qt_settingspcmcia.hpp
+    qt_netlinkoptions.cpp
+    qt_netlinkoptions.hpp
     qt_pccard_menu.cpp
     qt_pccard_menu.hpp
     qt_settings_bus_tracking.cpp
@@ -256,8 +258,6 @@ add_library(ui STATIC
     qt_newflashdialog.cpp
     qt_newflashdialog.hpp
     qt_harddiskdialog.cpp
-    qt_qcow2dialogs.cpp
-    qt_qcow2dialogs.hpp
     qt_harddiskdialog.hpp
     qt_harddiskdialog.ui
 

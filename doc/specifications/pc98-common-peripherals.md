@@ -44,7 +44,8 @@ offers COM4 on that machine only (`machine_pc98_com_available()`). The
 generic AT serial setup stays suppressed.
 
 Only LPT1 can be enabled, because only the native printer port is decoded;
-the BX4/Xe10 extended printer interface at 0140h-014Eh shares it.
+the IEEE 1284 interface at 0140h-014Eh on the Ap2, An, BX4 and Xe10 shares
+it. The Ap2's has no ECP mode (UNDOCUMENTED 9801/9821, `io_prn.txt`).
 
 ## Verification
 

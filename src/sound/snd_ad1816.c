@@ -1341,6 +1341,7 @@ ad1816_init(UNUSED(const device_t *info))
 
     ad1816->mpu = (mpu_t *) calloc(1, sizeof(mpu_t));
     mpu401_init(ad1816->mpu, ad1816->cur_mpu_addr, ad1816->cur_mpu_irq, M_UART, device_get_config_int("receive_input401"));
+    ad1816->mpu->tx_limit = 16; /* 16-byte transmit FIFO (AD1816A data sheet, p. 15) */
 
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, sb_dsp_input_msg, sb_dsp_input_sysex, sb_dsp_input_remain, &ad1816->sb->dsp);

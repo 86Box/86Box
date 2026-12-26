@@ -132,36 +132,76 @@ private slots:
 };
 
 #include <QDialog>
+#include <QCheckBox>
+#include <QFileDialog>
 #include <QListWidget>
+#include <QLineEdit>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QMessageBox>
+#include <QStringBuilder>
+#include "qt_defs.hpp"
+#include "qt_util.hpp"
 
 class IconSelectionDialog final : public QDialog {
     Q_OBJECT
 
 public:
-    explicit IconSelectionDialog(QString assetPath, QWidget *parent = nullptr)
+    explicit IconSelectionDialog(QString assetPath, QWidget *parent = nullptr, QString currentIcon = QString())
         : QDialog(parent)
         , listWidget(new QListWidget)
+        , textBox(new QLineEdit)
+        , textBoxBrowseButton(new QPushButton)
+        , checkBox(new QCheckBox)
     {
         // Set the list widget to icon mode
         listWidget->setViewMode(QListWidget::IconMode);
         setFixedSize(QSize(540, 360));
         listWidget->setGridSize(QSize(96, 96));
         listWidget->setIconSize(QSize(64, 64));
+        listWidget->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
         // Read in all the assets from the given path
         const QDir iconsDir(assetPath);
         if (!assetPath.endsWith("/")) {
             assetPath.append("/");
         }
         setWindowTitle(tr("Select an icon"));
+        checkBox->setText(tr("Use a custom icon:"));
 
         // Loop on all files and add them as items (icons) in QListWidget
+        auto currentIconIndex = QModelIndex();
+        int  c                = 0;
         for (const QString &iconName : iconsDir.entryList()) {
             const auto item = new QListWidgetItem(QIcon(assetPath + iconName), iconName);
             // Set the UserRole to the resource bundle path
             item->setData(Qt::UserRole, assetPath + iconName);
             listWidget->addItem(item);
+            if ((assetPath + iconName) == currentIcon)
+                currentIconIndex = listWidget->model()->index(c, 0);
+            c++;
+        }
+
+        // Set up the custom icon browse button
+        textBoxBrowseButton->setText(tr("Browse…"));
+        connect(textBoxBrowseButton, &QPushButton::clicked, [this] {
+            auto filename = QFileDialog::getOpenFileName(this, tr("Select an icon"), nullptr, tr("Images") % util::DlgFilter({"jpg", "jpeg", "gif", "png", "ico"}) % tr("All files") % util::DlgFilter({"*"}, true));
+            if (!filename.isEmpty())
+                this->textBox->setText(filename);
+        });
+
+        // Set the widget state based on the currently selected icon
+        if (!currentIcon.isEmpty() && !currentIcon.startsWith(":/")) {
+            textBox->setEnabled(true);
+            textBoxBrowseButton->setEnabled(true);
+            textBox->setText(currentIcon);
+            listWidget->setEnabled(false);
+            checkBox->setChecked(true);
+        } else {
+            textBox->setEnabled(false);
+            textBoxBrowseButton->setEnabled(false);
+            listWidget->setEnabled(true);
+            listWidget->setCurrentIndex(currentIconIndex);
+            checkBox->setChecked(false);
         }
 
         // Dialog buttons
@@ -173,21 +213,53 @@ public:
         connect(buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
         connect(buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
         connect(listWidget, &QListWidget::doubleClicked, this, &QDialog::accept);
+        connect(checkBox, &QCheckBox::CHECK_STATE_CHANGED, [this](int state) {
+            if (state == Qt::CheckState::Unchecked) {
+                this->textBox->setEnabled(false);
+                this->textBoxBrowseButton->setEnabled(false);
+                this->listWidget->setEnabled(true);
+            } else {
+                this->textBox->setEnabled(true);
+                this->textBoxBrowseButton->setEnabled(true);
+                this->listWidget->setEnabled(false);
+            }
+        });
         connect(resetButton, &QPushButton::clicked, [this] {
             // For reset, set the index to invalid so the caller will receive a blank string
             listWidget->setCurrentIndex(QModelIndex());
+            // And empty the custom icon path too
+            textBox->setText("");
             // Then accept
             QDialog::accept();
         });
 
         const auto layout = new QVBoxLayout(this);
         layout->addWidget(listWidget);
+        layout->addWidget(checkBox);
+        const auto textBoxBar = new QWidget(this);
+        const auto textBoxLayout = new QHBoxLayout(textBoxBar);
+        textBoxLayout->setContentsMargins(QMargins(0, 0, 0, 0));
+        textBoxLayout->addWidget(textBox);
+        textBoxLayout->addWidget(textBoxBrowseButton);
+        layout->addWidget(textBoxBar);
         layout->addWidget(buttonBox);
     }
 
 public slots:
-    [[nodiscard]] QString getSelectedIconName() const
+    [[nodiscard]] QString getSelectedIconName(QWidget *parent = nullptr, QString oldIcon = QString()) const
     {
+        // User has chosen a custom icon
+        const auto filename = textBox->text();
+        if (checkBox->isChecked() && !filename.isEmpty()) {
+            // Check if the file can be loaded
+            auto file = new QPixmap(filename);
+            if (file->isNull()) {
+                QMessageBox::critical(parent, tr("Error"), tr("Could not open the icon file."));
+                return oldIcon;
+            }
+            return filename;
+        }
+        // User has chosen a built-in icon
         if (listWidget->currentIndex().isValid()) {
             return listWidget->currentItem()->data(Qt::UserRole).toString();
         }
@@ -197,6 +269,9 @@ public slots:
 
 private:
     QListWidget *listWidget;
+    QLineEdit   *textBox;
+    QPushButton *textBoxBrowseButton; 
+    QCheckBox   *checkBox;
 };
 
 #endif // QT_VMMANAGER_MAIN_H

@@ -1,109 +1,60 @@
 #include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 
 #include "resid-fp/sid.h"
-#include <86box/plat.h>
 #include <86box/snd_resid.h>
-
-#define RESID_FREQ 48000
 
 using reSIDfp::SID;
 
-typedef struct psid_t {
-    /* resid sid implementation */
-    SID    *sid;
-    int16_t last_sample;
-} psid_t;
-
-psid_t *psid;
-
 void *
-sid_init(uint8_t type, double range)
+sid_init(uint8_t type, double range, int capacitance_pf)
 {
-    reSIDfp::SamplingMethod method         = reSIDfp::RESAMPLE;
-    float                   cycles_per_sec = 14318180.0 / 16.0;
+    auto *sid = new SID;
 
-    psid      = new psid_t;
-    psid->sid = new SID;
-	psid->sid->setFilter6581Range(range);
-	psid->sid->reset();
-    switch (type) {
-        default:
-		    psid->sid->setChipModel(reSIDfp::MOS6581);
-			break;
-        case 0:
-            psid->sid->setChipModel(reSIDfp::MOS6581);
-			break;
-        case 1:
-            psid->sid->setChipModel(reSIDfp::MOS8580);
-			break;
-    }
+    sid->setChipModel(type == 1 ? reSIDfp::CSG8580 : reSIDfp::MOS6581);
+    sid->setFilter6581Range(range);
+    const double pf = capacitance_pf;
+    sid->setAnalogCapacitors({ pf, pf });
+    sid->setSamplingParameters(14318180.0 / 16.0, reSIDfp::RESAMPLE, 48000);
+    // The Entertainer shares the SSI-2001 output approximation pending
+    // documentation of its analog stage. Its SID filter caps are separate.
+    sid->setOutputBoard(reSIDfp::OutputBoard::SSI2001);
+    sid->setAnalogMode(reSIDfp::AnalogMode::SpiceLite);
+    sid->input(0);
 
-
-
-    for (uint8_t c = 0; c < 32; c++)
-        psid->sid->write(c, 0);
-
-    try {
-        psid->sid->setSamplingParameters(cycles_per_sec, method, (float) RESID_FREQ);
-    } catch (reSIDfp::SIDError) {
-#if 0
-        printf("reSID failed!\n");
-#endif
-    }
-
-    psid->sid->input(0);
-
-    return (void *) psid;
+    return sid;
 }
 
 void
-sid_close(UNUSED(void *priv))
+sid_close(void *priv)
 {
-    delete psid->sid;
-#if 0
-    free(psid);
-#endif
+    delete static_cast<SID *>(priv);
 }
 
 void
-sid_reset(UNUSED(void *priv))
+sid_reset(void *priv)
 {
-    psid->sid->reset();
+    auto *sid = static_cast<SID *>(priv);
 
+    sid->reset();
     for (uint8_t c = 0; c < 32; c++)
-        psid->sid->write(c, 0);
+        sid->write(c, 0);
 }
 
 uint8_t
-sid_read(uint16_t addr, UNUSED(void *priv))
+sid_read(uint16_t addr, void *priv)
 {
-    return psid->sid->read(addr & 0x1f);
+    return static_cast<SID *>(priv)->read(addr & 0x1f);
 }
 
 void
-sid_write(uint16_t addr, uint8_t val, UNUSED(void *priv))
+sid_write(uint16_t addr, uint8_t val, void *priv)
 {
-    psid->sid->write(addr & 0x1f, val);
+    static_cast<SID *>(priv)->write(addr & 0x1f, val);
 }
 
-#define CLOCK_DELTA(n) (int) (((14318180.0 * n) / 16.0) / (float) RESID_FREQ)
-
-static void
-fillbuf2(int &count, int16_t *buf, UNUSED(int len))
-{
-    int c = psid->sid->clock(count, buf);
-
-    if (!c)
-        *buf = psid->last_sample;
-    psid->last_sample = *buf;
-}
 void
-sid_fillbuf(int16_t *buf, int len, UNUSED(void *priv))
+sid_fillbuf(int16_t *buf, int len, void *priv)
 {
-    int x = CLOCK_DELTA(len);
-
-    fillbuf2(x, buf, len);
+    if (len > 0)
+        static_cast<SID *>(priv)->clock(buf, len);
 }

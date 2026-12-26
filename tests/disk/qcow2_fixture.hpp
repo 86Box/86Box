@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iterator>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -139,6 +140,109 @@ protected:
         params.cluster_size          = cluster_size;
         params.backing_file          = backing;
         ASSERT_EQ(qcow2_create(&params), QCOW2_OK);
+    }
+
+    // Images that the backend opens but does not create, made from closed
+    // images that create() wrote (version 3, 16-bit reference counts).
+
+    static uint64_t get_be(const std::vector<uint8_t> &img, uint64_t offset, unsigned bytes)
+    {
+        uint64_t value = 0;
+        for (unsigned i = 0; i < bytes; ++i)
+            value = (value << 8) | img.at(offset + i);
+        return value;
+    }
+
+    static void put_be(std::vector<uint8_t> &img, uint64_t offset, uint64_t value, unsigned bytes)
+    {
+        for (unsigned i = 0; i < bytes; ++i)
+            img.at(offset + i) = static_cast<uint8_t>(value >> (8 * (bytes - 1 - i)));
+    }
+
+    // Adds zeroed clusters with one reference each to the end of the image.
+    static uint64_t append_clusters(std::vector<uint8_t> &img, uint64_t count)
+    {
+        const uint64_t cs    = 1ull << get_be(img, 20, 4);
+        const uint64_t first = (img.size() + cs - 1) / cs;
+        const uint64_t block = get_be(img, get_be(img, 48, 8), 8);
+        img.resize((first + count) * cs, 0);
+        for (uint64_t i = first; i < first + count; ++i) {
+            if (i >= cs / 2)
+                throw std::out_of_range("the first refcount block does not cover the cluster");
+            put_be(img, block + i * 2, 1, 2);
+        }
+        return first * cs;
+    }
+
+    // As `qemu-img create -o compat=0.10`: a 72-byte header, followed by the
+    // backing format extension if there is one.
+    static void make_version2(const std::string &file)
+    {
+        auto                 img  = read_file(file);
+        const uint64_t       ext  = get_be(img, 100, 4);
+        const bool           keep = get_be(img, ext, 4) == 0xe2792aca;
+        const uint64_t       len  = keep ? 8 + ((get_be(img, ext + 4, 4) + 7) & ~7ull) : 0;
+        const uint64_t       end  = get_be(img, 8, 8) ? get_be(img, 8, 8) : 1ull << get_be(img, 20, 4);
+        std::vector<uint8_t> format(img.begin() + static_cast<std::ptrdiff_t>(ext),
+                                    img.begin() + static_cast<std::ptrdiff_t>(ext + len));
+        std::fill(img.begin() + 72, img.begin() + static_cast<std::ptrdiff_t>(end), 0);
+        std::copy(format.begin(), format.end(), img.begin() + 72);
+        put_be(img, 4, 2, 4);
+        write_file(file, img);
+    }
+
+    // Allocates every L2 table of an empty image up front.
+    static void preallocate_l2_tables(const std::string &file)
+    {
+        auto           img    = read_file(file);
+        const uint64_t cs     = 1ull << get_be(img, 20, 4);
+        const uint64_t count  = get_be(img, 36, 4);
+        const uint64_t l1     = get_be(img, 40, 8);
+        const uint64_t tables = append_clusters(img, count);
+        for (uint64_t i = 0; i < count; ++i)
+            put_be(img, l1 + i * 8, (tables + i * cs) | (1ull << 63), 8);
+        write_file(file, img);
+    }
+
+    struct NewBitmap {
+        const char *name;
+        unsigned    granularity_bits;
+        bool        enabled;
+    };
+
+    // Gives an image without a backing file empty persistent bitmaps, as
+    // `qemu-img bitmap --add` does.
+    static void add_bitmaps(const std::string &file, const std::vector<NewBitmap> &bitmaps)
+    {
+        auto           img  = read_file(file);
+        const uint64_t cs   = 1ull << get_be(img, 20, 4);
+        const uint64_t size = get_be(img, 24, 8);
+        const uint64_t dir  = append_clusters(img, 1);
+        uint64_t       pos  = dir;
+        for (const auto &b : bitmaps) {
+            const uint64_t    bits    = (size + (1ull << b.granularity_bits) - 1) >> b.granularity_bits;
+            const uint64_t    entries = (bits + cs * 8 - 1) / (cs * 8);
+            const uint64_t    table   = append_clusters(img, (entries * 8 + cs - 1) / cs);
+            const std::string name    = b.name;
+            put_be(img, pos, table, 8);
+            put_be(img, pos + 8, entries, 4);
+            put_be(img, pos + 12, b.enabled ? 2 : 0, 4);
+            img.at(pos + 16) = 1; // dirty tracking
+            img.at(pos + 17) = static_cast<uint8_t>(b.granularity_bits);
+            put_be(img, pos + 18, name.size(), 2);
+            std::copy(name.begin(), name.end(), img.begin() + static_cast<std::ptrdiff_t>(pos + 24));
+            pos += (24 + name.size() + 7) & ~7ull;
+        }
+        uint64_t ext = get_be(img, 100, 4);
+        while (get_be(img, ext, 4))
+            ext += 8 + ((get_be(img, ext + 4, 4) + 7) & ~7ull);
+        put_be(img, ext, 0x23852875, 4);
+        put_be(img, ext + 4, 24, 4);
+        put_be(img, ext + 8, bitmaps.size(), 4);
+        put_be(img, ext + 16, pos - dir, 8);
+        put_be(img, ext + 24, dir, 8);
+        put_be(img, 88, get_be(img, 88, 8) | 1, 8);
+        write_file(file, img);
     }
 
 #ifdef QEMU_IMG

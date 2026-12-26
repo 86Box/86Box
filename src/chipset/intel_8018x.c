@@ -1087,16 +1087,15 @@ i8018x_pcb_dma_write(int channel, uint16_t val, void *priv)
 
 /* An unsynchronized channel generates its own requests and moves the whole
    block at once as soon as ST is set, keeping the bus to itself until the
-   count runs out (270788-001 sections 8.2 and 8.7). Both sides have to be
-   memory: with an I/O side the byte would come from a port, which a board
-   hands over through its own data handlers instead. */
+   count runs out (270788-001 sections 8.2 and 8.7). Either side can be a
+   port, which is then accessed like the CPU would: a board's data handlers
+   only take part in the synchronized transfers they request. */
 static void
 i8018x_pcb_dma_freerun(struct i8018x_pcb_t *dev, int slot)
 {
     uint16_t ctrl = dev->regs[I8018X_DMA_CTRL(slot)];
 
-    if (((ctrl & I8018X_DMA_SYN) != 0x0000u) ||
-        !(ctrl & I8018X_DMA_SRC_MIO) || !(ctrl & I8018X_DMA_DST_MIO))
+    if ((ctrl & I8018X_DMA_SYN) != 0x0000u)
         return;
 
     /* The count is 16 bits, so the guard only keeps a misprogrammed
@@ -1104,6 +1103,7 @@ i8018x_pcb_dma_freerun(struct i8018x_pcb_t *dev, int slot)
     for (uint32_t guard = 0; guard < 0x10000u; guard++) {
         uint32_t src;
         uint32_t dst;
+        uint16_t val;
 
         if (!i8018x_pcb_dma_armed(dev, slot))
             return;
@@ -1111,10 +1111,19 @@ i8018x_pcb_dma_freerun(struct i8018x_pcb_t *dev, int slot)
         src = i8018x_pcb_dma_ptr(dev, slot, 0);
         dst = i8018x_pcb_dma_ptr(dev, slot, 1);
 
-        if (dev->regs[I8018X_DMA_CTRL(slot)] & I8018X_DMA_BW)
-            mem_writew_phys(dst, mem_readw_phys(src));
-        else
-            mem_writeb_phys(dst, mem_readb_phys(src));
+        if (ctrl & I8018X_DMA_BW) {
+            val = (ctrl & I8018X_DMA_SRC_MIO) ? mem_readw_phys(src) : inw((uint16_t) src);
+            if (ctrl & I8018X_DMA_DST_MIO)
+                mem_writew_phys(dst, val);
+            else
+                outw((uint16_t) dst, val);
+        } else {
+            val = (ctrl & I8018X_DMA_SRC_MIO) ? mem_readb_phys(src) : inb((uint16_t) src);
+            if (ctrl & I8018X_DMA_DST_MIO)
+                mem_writeb_phys(dst, (uint8_t) val);
+            else
+                outb((uint16_t) dst, (uint8_t) val);
+        }
 
         i8018x_pcb_dma_step_ptr(dev, slot, 0);
         i8018x_pcb_dma_step_ptr(dev, slot, 1);

@@ -36,9 +36,10 @@ These apply to every operation below.
   guest request runs in between.
 - **Entry points.** The media menu gets one submenu per hard disk whose
   image supports at least one of the operations: *Snapshots…* (QCOW2) and
-  *Compact image…* (QCOW2, dynamic and differencing VHD), beside the
-  existing *Bitmaps…* and *Merge into parent image…* items. Items that
-  need a writable image are disabled for read-only ones.
+  *Compact image…* (QCOW2, dynamic and differencing VHD). Items that need
+  a writable image are disabled for read-only ones. Merging an image into
+  its parent and managing bitmaps stay with `qemu-img commit` and
+  `qemu-img bitmap`.
 - **Image layer.** `hdd_image.c` gets
   `hdd_image_compact(uint8_t id, const hdd_compact_options_t *, hdd_compact_result_t *)`,
   which dispatches on the image type, so that the user interface does not
@@ -78,9 +79,9 @@ int qcow2_snapshot_revert(qcow2_t *q, const char *id_or_name);
 int qcow2_snapshot_delete(qcow2_t *q, const char *id_or_name);
 ```
 
-`id_or_name` matches an ID first, then a name. An unknown one returns
-`QCOW2_ERR_NOT_FOUND`. `disk_size` is the snapshot's recorded size, or the
-image's size for old snapshots without one.
+`id_or_name` matches an ID first, then a name. An unknown one returns a
+new error code, `QCOW2_ERR_NOT_FOUND`. `disk_size` is the snapshot's
+recorded size, or the image's size for old snapshots without one.
 
 All three changing operations refuse read-only images
 (`QCOW2_ERR_READ_ONLY`) and images with an external data file
@@ -244,7 +245,7 @@ file, which needs space for a second copy.)
    - refcount blocks, and the refcount table itself;
    - the active and snapshot L1 tables, and the snapshot table;
    - persistent bitmaps: their tables and directory are rewritten together
-     to the lowest free clusters, as a bitmap change does.
+     to the lowest free clusters, as resizing the image does.
 
    Compressed extents and the header cluster stay where they are.
 

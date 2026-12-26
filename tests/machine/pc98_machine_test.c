@@ -28,11 +28,12 @@ mbstoc16s(uint16_t dst[], const char src[], int len)
 #endif
 
 const device_t fdc_pc98_device        = { 0 };
+const device_t keyboard_pc98_device   = { 0 };
 const device_t pc9801_video_device    = { 0 };
 const device_t pc9801bx4_video_device = { 0 };
 const device_t pc9821xe10_video_device = { 0 };
 const device_t pc9821ap2_video_device = { 0 };
-const device_t ide_pc9821ap_device   = { 0 };
+const device_t ide_pc9821ap2_device  = { 0 };
 const device_t ide_pc9801bx4_device  = { 0 };
 const device_t pc98_86_internal_device = { 0 };
 const device_t pc98_pcm_internal_device = { 0 };
@@ -66,6 +67,29 @@ machine_pc9821ap2_init(const machine_t *m)
     (void) m;
     return 0;
 }
+int
+machine_pc9821an_init(const machine_t *m)
+{
+    (void) m;
+    return 0;
+}
+/* None of the tested machines runs a CPU off its rated clock. */
+uint32_t
+machine_pc98_cpu_board_speed(int m, const char *family, uint32_t rspeed, double multi)
+{
+    (void) m;
+    (void) family;
+    (void) rspeed;
+    (void) multi;
+    return 0;
+}
+int
+machine_xt_ec1834_init(const machine_t *m)
+{
+    (void) m;
+    return 0;
+}
+
 int
 machine_at_nupro592_init(const machine_t *m)
 {
@@ -226,6 +250,7 @@ test_bx4_cpus(void)
 {
     CHECK(machines[1].init == machine_pc9801bx4_init);
     CHECK(machines[1].vid_device == &pc9801bx4_video_device);
+    CHECK(!(machines[1].flags & MACHINE_PCI_INTERNAL));
     CHECK(machines[1].flags & MACHINE_MOUSE);
     CHECK(machines[1].flags & MACHINE_LPT_PRI);
     CHECK(machines[1].ram.min == 2048 && machines[1].ram.max == 65536);
@@ -233,11 +258,13 @@ test_bx4_cpus(void)
         for (const cpu_family_t *f = cpu_families; f->package; f++) {
             int family_allowed = 0;
             for (unsigned c = 0; f->cpus[c].cpu_type; c++) {
-                const CPU *p   = &f->cpus[c];
-                const int  dx2 = (!strcmp(f->internal_name, "i486dx2") || !strcmp(f->internal_name, "i486dx2_slenh")) && p->rspeed == 66666666 && p->multi == 2.0;
-                const int  dx4 = !strcmp(f->internal_name, "idx4") && p->rspeed == 100000000 && p->multi == 3.0;
-                CHECK(cpu_is_eligible(f, c, 1) == (dx2 || dx4));
-                family_allowed |= dx2 || dx4;
+                const CPU *p         = &f->cpus[c];
+                const int  dx2       = (!strcmp(f->internal_name, "i486dx2") || !strcmp(f->internal_name, "i486dx2_slenh")) && p->rspeed == 66666666 && p->multi == 2.0;
+                const int  dx4       = !strcmp(f->internal_name, "idx4") && p->rspeed == 100000000 && p->multi == 3.0;
+                const int  overdrive = !strcmp(f->internal_name, "pentium_p24t") && p->rspeed == 83333333 && p->multi == 2.5;
+                const int  ok        = dx2 || dx4 || overdrive;
+                CHECK(cpu_is_eligible(f, c, 1) == ok);
+                family_allowed |= ok;
             }
             CHECK(cpu_family_is_eligible(f, 1) == family_allowed);
         }
@@ -276,16 +303,17 @@ test_xe10_profile(void)
     for (unsigned n = 7; n < 15; n++)
         files[n].present = 1;
     CHECK(pc98_bx4_banks_available());
-    for (unsigned v = PC98_VARIANT_BX4; v <= PC98_VARIANT_XE10; v++) {
-        pc98_board_variant = (pc98_board_variant_t) v;
-        uint8_t *banks = pc98_bx4_banks_load();
-        CHECK(banks != NULL);
-        if (banks) {
+    static const pc98_model_t boards[] = { PC98_MODEL_BX4, PC98_MODEL_XE10 };
+    for (unsigned n = 0; n < 2; n++) {
+        uint8_t *banks = NULL;
+        CHECK(pc98_ipl_available_for_model(boards[n]));
+        uint8_t *ipl = pc98_ipl_load_for_model(boards[n], &banks);
+        CHECK(ipl != NULL && banks != NULL);
+        if (banks)
             CHECK(banks[0] == pattern(11, 0) && banks[7 * 0x8000 + 0x7fff] == pattern(18, 0x7fff));
-            free(banks);
-        }
+        free(banks);
+        free(ipl);
     }
-    pc98_board_variant = PC98_VARIANT_BX4;
     for (unsigned n = 7; n < 15; n++)
         files[n].present = 0;
 }
@@ -309,7 +337,7 @@ test_ap2_profile(void)
     CHECK(ap2->fdc_device == &fdc_pc98_device);
     CHECK(ap2->flags & MACHINE_VIDEO_FIXED);
     CHECK(ap2->bus_flags == MACHINE_PC98);
-    CHECK(ap2->ide_device == &ide_pc9821ap_device);
+    CHECK(ap2->ide_device == &ide_pc9821ap2_device);
     CHECK(ap2->flags & MACHINE_IDE);
     CHECK((ap2->flags & (MACHINE_SOUND | MACHINE_SOUND_FIXED)) == (MACHINE_SOUND | MACHINE_SOUND_FIXED));
     CHECK(ap2->snd_device == &pc98_86_internal_device);
@@ -339,15 +367,16 @@ test_vx_config(void)
 static void
 test_bx4_roms(void)
 {
+    uint8_t *banks;
     /* A present VX firmware set must never make BX4 available. */
     CHECK(!pc98_ipl_available_for_model(PC98_MODEL_BX4));
-    CHECK(pc98_ipl_load_for_model(PC98_MODEL_BX4) == NULL);
+    CHECK(pc98_ipl_load_for_model(PC98_MODEL_BX4, &banks) == NULL);
     for (unsigned n = 7; n < 14; n++)
         files[n].present = 1;
     CHECK(!pc98_ipl_available_for_model(PC98_MODEL_BX4));
     files[14].present = 1;
     CHECK(pc98_ipl_available_for_model(PC98_MODEL_BX4));
-    uint8_t *ipl = pc98_ipl_load_for_model(PC98_MODEL_BX4);
+    uint8_t *ipl = pc98_ipl_load_for_model(PC98_MODEL_BX4, &banks);
     CHECK(ipl != NULL);
     if (ipl) {
         CHECK(ipl[0] == 0xff && ipl[0xffff] == 0xff);
@@ -359,16 +388,6 @@ test_bx4_roms(void)
         CHECK(ipl[0x2ffff] == pattern(18, 0x7fff));
         free(ipl);
     }
-    for (unsigned n = 7; n < 15; n++) {
-        files[n].size--;
-        CHECK(!pc98_ipl_available_for_model(PC98_MODEL_BX4));
-        CHECK(pc98_ipl_load_for_model(PC98_MODEL_BX4) == NULL);
-        files[n].size += 2;
-        CHECK(!pc98_ipl_available_for_model(PC98_MODEL_BX4));
-        CHECK(pc98_bx4_banks_load() == NULL);
-        files[n].size--;
-    }
-    uint8_t *banks = pc98_bx4_banks_load();
     CHECK(banks != NULL);
     if (banks) {
         for (unsigned n = 0; n < 8; n++) {
@@ -377,23 +396,69 @@ test_bx4_roms(void)
         }
         free(banks);
     }
+    for (unsigned n = 7; n < 15; n++) {
+        files[n].size--;
+        CHECK(!pc98_ipl_available_for_model(PC98_MODEL_BX4));
+        CHECK(pc98_ipl_load_for_model(PC98_MODEL_BX4, &banks) == NULL);
+        files[n].size += 2;
+        CHECK(!pc98_ipl_available_for_model(PC98_MODEL_BX4));
+        CHECK(pc98_bx4_banks_load() == NULL);
+        files[n].size--;
+    }
+}
+
+/* Which hardware each machine has.  The An decodes its DRAM as the BX4 and the
+ * Xe10 do, unlike the Ap2, and is an Ap2 otherwise. */
+static void
+test_features(void)
+{
+    static const struct {
+        int feature;
+        int models; /* a bit per pc98_model_t */
+    } expected[] = {
+#define M(name) (1 << PC98_MODEL_##name)
+        { PC98_FEAT_EXT_IO,         M(AP2) | M(AN) | M(BX4) | M(XE10) },
+        { PC98_FEAT_PEGC,           M(AP2) | M(AN) | M(BX4) | M(XE10) },
+        { PC98_FEAT_ONBOARD_86,     M(AP2) | M(AN)                    },
+        { PC98_FEAT_S3,             M(AP2) | M(AN)                    },
+        { PC98_FEAT_GD5430,         M(BX4) | M(XE10)                  },
+        { PC98_FEAT_SDIP_CG,        M(AP2) | M(AN)                    },
+        { PC98_FEAT_MEMSW_NVR,      M(AP2) | M(AN)                    },
+        { PC98_FEAT_MBCFG,          M(BX4) | M(XE10)                  },
+        { PC98_FEAT_BIOS_SHADOW,    M(BX4) | M(XE10)                  },
+        { PC98_FEAT_KBD_119,        M(BX4) | M(XE10)                  },
+        { PC98_FEAT_SIMM,           M(AN) | M(BX4) | M(XE10)          },
+        { PC98_FEAT_BX4_XE10_BOARD, M(BX4) | M(XE10)                  },
+        { PC98_FEAT_IEEE1284,       M(AP2) | M(AN) | M(BX4) | M(XE10) },
+        { PC98_FEAT_ECP,            M(AN) | M(BX4) | M(XE10)          },
+        { PC98_FEAT_RS_FIFO,        M(AN) | M(BX4) | M(XE10)          },
+        { PC98_FEAT_PEGC_PLANAR,    M(AP2) | M(AN)                    },
+        { PC98_FEAT_9821_CG,        M(AP2) | M(AN) | M(BX4) | M(XE10) }
+#undef M
+    };
+
+    for (unsigned n = 0; n < sizeof(expected) / sizeof(expected[0]); n++) {
+        for (int model = PC98_MODEL_VX; model <= PC98_MODEL_XE10; model++)
+            CHECK(pc98_has((pc98_model_t) model, expected[n].feature) == ((expected[n].models >> model) & 1));
+    }
 }
 
 static void
 test_ap2_roms(void)
 {
+    uint8_t   *banks;
     fixture_t *flash = &files[15];
     fixture_t *itf   = &files[16];
     fixture_t *bios  = &files[17];
 
     CHECK(!pc98_ipl_available_for_model(PC98_MODEL_AP2));
-    CHECK(pc98_ipl_load_for_model(PC98_MODEL_AP2) == NULL);
+    CHECK(pc98_ipl_load_for_model(PC98_MODEL_AP2, &banks) == NULL);
     itf->present = 1;
     CHECK(!pc98_ipl_available_for_model(PC98_MODEL_AP2));
     bios->present = 1;
     CHECK(pc98_ipl_available_for_model(PC98_MODEL_AP2));
-    uint8_t *ipl = pc98_ipl_load_for_model(PC98_MODEL_AP2);
-    CHECK(ipl != NULL);
+    uint8_t *ipl = pc98_ipl_load_for_model(PC98_MODEL_AP2, &banks);
+    CHECK(ipl && !banks);
     if (ipl) {
         CHECK(ipl[0xffff] == 0xff);
         CHECK(ipl[0x10000] == pattern(itf->seed, 0));
@@ -403,14 +468,13 @@ test_ap2_roms(void)
     }
 
     flash->present = 1;
-    uint8_t *banks = pc9821ap2_banks_load();
+    ipl = pc98_ipl_load_for_model(PC98_MODEL_AP2, &banks);
     CHECK(banks != NULL);
     if (banks) {
         CHECK(banks[0] == pattern(flash->seed, 0));
         CHECK(banks[0x3ffff] == pattern(flash->seed, 0x3ffff));
         free(banks);
     }
-    ipl = pc98_ipl_load_for_model(PC98_MODEL_AP2);
     CHECK(ipl != NULL);
     if (ipl) {
         CHECK(ipl[0x10000] == pattern(flash->seed, 4 * 0x8000));
@@ -421,12 +485,12 @@ test_ap2_roms(void)
 
     flash->size--;
     CHECK(pc9821ap2_banks_load() == NULL);
-    ipl = pc98_ipl_load_for_model(PC98_MODEL_AP2);
-    CHECK(ipl && ipl[0x10000] == pattern(itf->seed, 0));
+    ipl = pc98_ipl_load_for_model(PC98_MODEL_AP2, &banks);
+    CHECK(!banks && ipl && ipl[0x10000] == pattern(itf->seed, 0));
     free(ipl);
     ++bios->size;
     CHECK(!pc98_ipl_available_for_model(PC98_MODEL_AP2));
-    CHECK(pc98_ipl_load_for_model(PC98_MODEL_AP2) == NULL);
+    CHECK(pc98_ipl_load_for_model(PC98_MODEL_AP2, &banks) == NULL);
 }
 
 static void
@@ -490,7 +554,9 @@ test_roms(void)
         files[n].present = 1;
     for (unsigned n = 0; n < 2; n++) {
         config_set_string(pc9801vx_device.name, "bios", n ? "apc_2468" : "apc_1357");
-        ipl = pc98_ipl_load_for_model(PC98_MODEL_VX);
+        uint8_t *banks;
+        ipl = pc98_ipl_load_for_model(PC98_MODEL_VX, &banks);
+        CHECK(!banks);
         CHECK(ipl != NULL);
         if (ipl) {
             for (unsigned lane = 0; lane < 2; lane++) {
@@ -537,6 +603,7 @@ main(void)
     test_bx4_cpus();
     test_xe10_profile();
     test_ap2_profile();
+    test_features();
     test_roms();
     test_bx4_roms();
     test_ap2_roms();

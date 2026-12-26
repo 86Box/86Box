@@ -352,6 +352,16 @@ static const rf_run_t oirt_vhf[] = {
     { 5, 5, 93250000, 0 },
     { 6, 12, 175250000, 8000000 }
 };
+/* China mainland DS channels: 8 MHz raster with gaps between DS5/6 and
+ * DS12/13. The table lists picture carriers, 1.25 MHz above each lower
+ * band edge; the sound carrier is 6.5 MHz above the picture. */
+static const rf_run_t china_ds[] = {
+    { 1, 3, 49750000, 8000000 },
+    { 4, 5, 77250000, 8000000 },
+    { 6, 12, 168250000, 8000000 },
+    { 13, 24, 471250000, 8000000 },
+    { 25, 68, 607250000, 8000000 }
+};
 /* France: L' in band I, L in band III, and the UHF. */
 static const rf_run_t fr_band1[] = {
     { 2, 2, 55750000, 0 },
@@ -377,7 +387,8 @@ enum {
     RF_PLAN_OIRT_VHF,
     RF_PLAN_FR_VHF,
     RF_PLAN_FR_L,
-    RF_PLAN_UHF
+    RF_PLAN_UHF,
+    RF_PLAN_CHINA_DS
 };
 
 static const rf_plan_t rf_plans[] = {
@@ -391,7 +402,8 @@ static const rf_plan_t rf_plans[] = {
                                                  { "E", false, RF_RUNS(ccir_vhf) } } },
     [RF_PLAN_FR_VHF]    = { 2, { { "", false, RF_RUNS(fr_band1) } } },
     [RF_PLAN_FR_L]      = { 36, { { "", false, RF_RUNS(fr_band3_uhf) } } },
-    [RF_PLAN_UHF]       = { 36, { { "E", false, RF_RUNS(eu_uhf) } } }
+    [RF_PLAN_UHF]       = { 36, { { "E", false, RF_RUNS(eu_uhf) } } },
+    [RF_PLAN_CHINA_DS]  = { 1, { { "DS-", false, RF_RUNS(china_ds) } } }
 };
 
 static int
@@ -409,6 +421,8 @@ rf_plan_index(int standard)
         case VIDEO_INPUT_PAL_B:
         case VIDEO_INPUT_SECAM_B:
             return RF_PLAN_CCIR_VHF;
+        case VIDEO_INPUT_PAL_DK:
+            return RF_PLAN_CHINA_DS;
         case VIDEO_INPUT_PAL_D:
         case VIDEO_INPUT_SECAM_D:
             return RF_PLAN_OIRT_VHF;
@@ -569,7 +583,7 @@ video_input_device_is_capable(const device_t *dev, int instance)
         device_context_t ctx;
         device_set_context(&ctx, dev, instance);
         const int selection = config_get_int(ctx.name, digitizer->name, digitizer->default_int);
-        if (selection == SCENIC_MX2_DIGITIZER_NONE)
+        if (selection == SCENIC_MX2_DIGITIZER_NONE || selection == S3_VIDEO_INPUT_SAA7110_TUNER)
             return (dev->flags & DEVICE_VIDEO_IN) != 0;
         return (selection == SCENIC_MX2_DIGITIZER_VPX || selection == SCENIC_MX2_DIGITIZER_VPX_TUNER ||
                 selection == SCENIC_MX2_DIGITIZER_SAA7110) &&
@@ -950,6 +964,53 @@ video_input_field_yuyv_line(const video_input_field_t *field, unsigned line, uin
         out[x * 2 + 3] = src[c * 2 + 2];
     }
     return true;
+}
+
+uint32_t
+video_input_snow_rng(uint32_t *rng)
+{
+    uint32_t x = *rng;
+
+    if (!x)
+        x = 0x13579bdfu;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *rng = x;
+    return x;
+}
+
+/* Untuned RF static: 2-pixel YUYV (yfirst) or UYVY snow with a drifting
+ * horizontal hum bar, shared by TV capture decoders. */
+void
+video_input_fill_snow_line(uint32_t *rng, uint8_t *dst, unsigned width,
+                           unsigned line_y, unsigned field_h,
+                           unsigned bar_y, unsigned bar_h, bool yfirst)
+{
+    const unsigned bar_dist = field_h ? ((line_y + field_h - bar_y) % field_h) : bar_h;
+    const int      hum_bias = (bar_dist < bar_h) ? -28 : 0;
+
+    for (unsigned p = 0; p < (width / 2u); p++) {
+        const uint32_t r  = video_input_snow_rng(rng);
+        int            y0 = 36 + (int) (r & 0xbfu) + hum_bias;
+        int            y1 = 36 + (int) ((r >> 8) & 0xbfu) + hum_bias;
+
+        if (y0 < 16)
+            y0 = 16;
+        else if (y0 > 235)
+            y0 = 235;
+        if (y1 < 16)
+            y1 = 16;
+        else if (y1 > 235)
+            y1 = 235;
+        const int u = 128 + (((int) ((r >> 16) & 0x1fu)) - 16);
+        const int v = 128 + (((int) ((r >> 24) & 0x1fu)) - 16);
+
+        dst[p * 4u + !yfirst]      = (uint8_t) y0;
+        dst[p * 4u + yfirst]       = (uint8_t) u;
+        dst[p * 4u + 2u + !yfirst] = (uint8_t) y1;
+        dst[p * 4u + 2u + yfirst]  = (uint8_t) v;
+    }
 }
 
 /* A reader this far off its place on the source's clock joins again at its

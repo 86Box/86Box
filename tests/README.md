@@ -17,6 +17,31 @@ Try to match your code's filename and append the type of test it is.
 
 ## Summary of current tests
 
+# IBM EGA secondary display
+
+With GCC and `BUILD_TESTING=ON`, build `ega_secondary_tests` and run
+`ctest --test-dir build -R '^EGA.Secondary$' --output-on-failure`.
+It checks secondary switch-sense values and monochrome EGA port isolation;
+it does not boot a machine or test POST.
+
+# Gravis UltraSound voices
+
+Build `gus_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^gus$' --output-on-failure`.
+It sets voices up through the card's ports and checks what the card plays:
+a 16-bit sample with a low byte of 0 is as loud as the 8-bit sample of its
+high byte, and its low byte counts. The rest of the emulator is stubbed; it
+does not boot a machine.
+
+# Everex ISA memory
+
+Build `isamem_everex_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^isamem_everex$' --output-on-failure`.
+It exercises the EV-178 controller probe, translation banks, backfill and
+installed-memory limits, and EV-158A EMS allocation without overlap with
+conventional or extended memory, with stubbed memory mappings and I/O
+registration. It does not boot DOS or run Everex software.
+
 # Creative GamePad protocol
 
 Build `joystick_cobra_tests` with `BUILD_TESTING=ON`, then run
@@ -27,6 +52,16 @@ In the Cobra input configuration, each controller slot has a GamePad model
 selector. Slots 3 and 4 chain behind slots 1 and 2 respectively; a GamePad-I
 cannot host a chained controller.
 
+# EC 1834 DMA controller (8257)
+
+Build `dma_i8257_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^dma_i8257$' --output-on-failure`.
+It drives the 8257 through its ports and through `dma.h`: the EC 1834 BIOS's
+register test, refresh and floppy set-up, First/Last, read, write and verify
+transfers, terminal count with and without TC STOP, auto load, the page
+registers and the CPU clocks charged. Memory, I/O space and CPU are stubs; it
+does not boot a machine.
+
 # QCOW2 disk images
 
 Build `hdd_image_tests` with `BUILD_TESTING=ON`, then run
@@ -34,8 +69,8 @@ Build `hdd_image_tests` with `BUILD_TESTING=ON`, then run
 The tests use the production QCOW2 backend and hard disk image layer on
 temporary files: model-based random I/O, metadata growth, backing files,
 corrupt metadata, internal snapshots made by `qemu-img`, repair,
-subclusters, data files, discard, compressed writes, bitmaps (kept and
-managed), commit and relink; encrypted images are refused. With `qemu-img` installed they also check every
+subclusters, data files, discard, compressed writes, keeping bitmaps up to
+date and relink; encrypted images are refused. With `qemu-img` installed they also check every
 image with `qemu-img check` and compare contents with QEMU. See
 `tests/disk/README.md`.
 
@@ -127,9 +162,53 @@ drivers and checks exact CD file copies on both adapter layouts for either
 drive model. See [CD-200 protocol and validation notes](../doc/hardware/cd200-cdrom.md)
 for the archive evidence and the limits of guest-driver validation.
 
+# NEC uPD7220 display controller
+
+Build `vid_upd7220_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^Upd7220$' --output-on-failure`.
+It runs the EC 1834 COL adapter's sync settings and checks SYNC, CURS and WDAT
+side effects, the raster lines open to DMA, latched display areas, and wide
+display with a text cursor. It compares the WDAT fill and DMA rates with those
+measured on the real adapter. The PC-98 graphics tests cover the rest of the
+controller.
+
+# EC 1834 COL adapter
+
+Build `vid_ec1834_col_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^EC1834.COL$' --output-on-failure`.
+It sets every BIOS video mode through the ports as the BIOS does and compares
+each dot of the picture with one worked out from the video RAM: attributes,
+blinking, the cursor, colour selection, display areas, wrap and zoom. It also
+checks the character generator loader, the status bits the power-on test polls,
+the frame rates, the plane selection and DMA in both directions. Run by hand
+with a directory, and optionally a 4 KB font, the program writes a PPM picture
+of each mode there. Snow and CPU wait states are not covered.
+
 # WD90C31 graphics
 
 Build `wd90c31_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^Wd90c31\.'` for register, BitBLT, host-transfer and hardware-cursor checks. The optional `video/wd90c31_bios_smoke.py` runs the supplied option ROMs in a complete SDL emulator using a synthetic AT BIOS. See [the WD90C31 hardware notes](../doc/hardware/wd90c31.md) for ROM paths, commands, tested modes and validation limits.
+
+# Shared SVGA core
+
+Build `svga_core_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^Svga\.' --output-on-failure`.
+The tests compare the renderers of `vid_svga_render.c` and the memory access
+functions of `vid_svga.c` with frozen copies of themselves in
+`tests/video/svga_ref/`, on random card states: the pixels of the line and of
+its neighbours, display memory, the changed pages, the latches, the bus time
+and the rest of `svga_t`. They are for optimisation work, which must not
+change any of these; they keep the quirks of the copies and are not a hardware
+reference. A change of behaviour that is intended has to be made in the copy
+as well. `--seed`, `--cases` and `--only` widen or narrow a run, and a failure
+prints the state it happened in.
+
+`svga_render_benchmark` is built on request
+(`cmake --build build --target svga_render_benchmark`). It times each renderer
+and the slow-path memory accesses, the frozen copy next to the current code.
+It measures performance and is not a correctness test.
+
+`rgb528_tests` does the same for the renderers of the IBM RGB528 RAMDAC, on
+random formats, port widths and swaps; `--benchmark` times them instead.
 
 # S3 911/924 display
 
@@ -183,6 +262,12 @@ Build `fdc_read_id_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir bu
 The tests use the real FDC/FDD/IMG/D86F path to check immediate missing-head errors and normal bitstream Read ID completion in DMA and non-DMA modes. They adapt host timers, interrupts and file services; Read ID has no DMA payload, so this is not a DMA-transfer test. The fixture includes FDC/FDD as C-in-C++ for private device access, compiles IMG/D86F/FIFO/CRC as C, and uses portable filesystem temporary directories.
 
 The same fixture checks zero-step SEEK completion with `FDC_FLAG_IRQ_ON_NOOP_SEEK` enabled and disabled, including the DOR interrupt gate and successful Sense Interrupt Status without head movement. The default retains the polled compatibility behavior introduced by commit `e140db7d1` for 386BSD and 1B/V3. The Convertible opts into interrupts because its BIOS power-on recovery waits for IRQ6 even when restoring cylinder zero.
+
+# EC 1834 floppy disk adapter
+
+Build `ec1834_fdc_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^ec1834_fdc$'`.
+
+The tests replay the port sequences of the EC 1834 BIOS of 9 December 1988 on the adapter's own registers (3F0h, 3F1h, 3F4h, 3F6h): reset and sense interrupt, specify, recalibrate, seek, read ID, read, verify, write and format, on generated 720 KB images and on 360 KB images with double stepping. The BIOS also formats the track between two tracks of a 360 KB disk, which must leave the image alone. They also cover the interrupt and DMA gate, the configuration switches, a missing drive, an empty drive, write protection and the fourth drive. The 765 core, the drives and the image code are the real ones; DMA channel 2 is a small model, and the ROM itself is not needed.
 
 # Cartridges
 
@@ -276,6 +361,22 @@ Build the `cartridge_tests` target with `BUILD_TESTING=ON`, then run:
 ```sh
 ctest --test-dir build --output-on-failure -R '^CartridgeTest\.'
 ```
+
+# EC 1834 system board
+
+Build `kbc_ec1834_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^kbc_ec1834$'`.
+
+The tests build `src/device/kbc_ec1834.c` with the real 8255 of `src/ppi.c` and mocked timers, interrupts and I/O bus. They cover the DIP switch S1 readout, ports B and C, the `/IOCHCK` latch with the NMI address register and the NMI mask, and the keyboard: reset handshake, acknowledgement through PB7, KBCLK hold and the 16-byte FIFO.
+
+# EC 1834 serial adapter (ASK)
+
+Build `serial_board_ask_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^serial_board_ask$'`.
+
+The tests drive the adapter through its ports, with the real Z80 SIO and 8255 and mocked timers and interrupts: the way DCP's ASKORG detects it, the loopback of the test mode, formats, transfers and modem lines of an attached host port, the FIFO overrun, interrupt vectors, priorities and the return from interrupt, the counters, and the ports of the primary and the secondary adapter.
+
+# EC 1834 memory expansion
+
+Build `isamem_ec1834_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^isamem_ec1834$'`. It checks the bank switch at 1E8h.
 
 # MicroTouch
 

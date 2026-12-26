@@ -22,4 +22,7 @@ target_link_options(pce_floppy_tests PRIVATE
     $<$<PLATFORM_ID:Windows>:-mconsole>
     $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
     $<$<AND:$<NOT:$<PLATFORM_ID:Darwin>>,$<C_COMPILER_ID:GNU,Clang>>:-Wl,--gc-sections>)
+if(NOT MSVC)
+    target_link_libraries(pce_floppy_tests PRIVATE m)
+endif()
 add_test(NAME pce_floppy COMMAND pce_floppy_tests)

@@ -1,6 +1,5 @@
 #include <stddef.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <string.h>
 
 #include "net_slirp_dhcp.h"
@@ -16,16 +15,15 @@
 #define IP_PROTOCOL_UDP 17
 #define DHCP_SERVER_PORT 67
 #define DHCP_CLIENT_PORT 68
+#define DHCP_BOOTREQUEST 1
 #define DHCP_BOOTREPLY 2
+#define BOOTP_CHADDR_OFFSET 28
 #define DHCP_OPTION_PAD 0
 #define DHCP_OPTION_END 255
 #define DHCP_OPTION_MESSAGE_TYPE 53
 #define DHCP_OPTION_WINS 44
 #define DHCP_OPTION_NODE_TYPE 46
-#define DHCP_OPTION_TFTP_SERVER_NAME 66
-#define DHCP_OPTION_BOOTFILE_NAME 67
-#define DHCP_BOOTFILE_NAME_OFFSET 108
-#define DHCP_BOOTFILE_NAME_LENGTH 128
+#define DHCP_OPTION_CLIENT_ID 61
 #define DHCP_OFFER 2
 #define DHCP_ACK 5
 #define DHCP_H_NODE 8
@@ -77,9 +75,8 @@ dhcp_update_checksums(uint8_t *ip, size_t ip_header_length, uint8_t *udp, uint16
 }
 
 bool
-net_slirp_dhcp_add_vserver_options(uint8_t *frame, size_t *frame_length, size_t frame_capacity,
-                                   uint32_t server_ip, bool enable_wins, bool enable_tftp,
-                                   const char *boot_file_name)
+net_slirp_dhcp_add_wins_options(uint8_t *frame, size_t *frame_length, size_t frame_capacity,
+                                uint32_t wins_server_ip)
 {
     uint8_t *ip;
     uint8_t *udp;
@@ -90,38 +87,16 @@ net_slirp_dhcp_add_vserver_options(uint8_t *frame, size_t *frame_length, size_t 
     size_t   udp_length;
     size_t   options_length;
     size_t   end_offset = 0;
-    size_t   boot_file_offset = 0;
-    size_t   boot_file_length = 0;
-    size_t   boot_file_name_length = 0;
-    size_t   append_length = 0;
-    char     tftp_server_name[16];
-    int      tftp_server_name_length = 0;
-    ptrdiff_t boot_file_delta = 0;
-    ptrdiff_t total_delta;
+    size_t   append_length;
     uint16_t old_udp_checksum;
     bool     has_message_type = false;
     bool     has_wins = false;
     bool     has_node_type = false;
-    bool     has_tftp_server_name = false;
-    bool     has_boot_file = false;
     bool     is_offer_or_ack = false;
-    bool     changed = false;
 
     if (!frame || !frame_length || *frame_length > frame_capacity || *frame_length < ETHERNET_HEADER_LENGTH
-        || dhcp_get_be16(frame + 12) != ETHERTYPE_IPV4 || (!enable_wins && !enable_tftp))
+        || dhcp_get_be16(frame + 12) != ETHERTYPE_IPV4)
         return false;
-    if (enable_tftp) {
-        if (!boot_file_name || !*boot_file_name)
-            return false;
-        boot_file_name_length = strlen(boot_file_name);
-        if (boot_file_name_length > UINT8_MAX || boot_file_name_length > DHCP_BOOTFILE_NAME_LENGTH)
-            return false;
-        tftp_server_name_length = snprintf(tftp_server_name, sizeof(tftp_server_name), "%u.%u.%u.%u",
-                                           (server_ip >> 24) & 0xFF, (server_ip >> 16) & 0xFF,
-                                           (server_ip >> 8) & 0xFF, server_ip & 0xFF);
-        if (tftp_server_name_length < 0 || (size_t) tftp_server_name_length >= sizeof(tftp_server_name))
-            return false;
-    }
 
     ip = frame + ETHERNET_HEADER_LENGTH;
     if ((ip[0] >> 4) != 4)
@@ -173,121 +148,42 @@ net_slirp_dhcp_add_vserver_options(uint8_t *frame, size_t *frame_length, size_t 
             has_wins = true;
         } else if (option == DHCP_OPTION_NODE_TYPE && length == 1) {
             has_node_type = true;
-        } else if (enable_tftp && option == DHCP_OPTION_TFTP_SERVER_NAME) {
-            has_tftp_server_name = true;
-        } else if (enable_tftp && option == DHCP_OPTION_BOOTFILE_NAME && !has_boot_file) {
-            has_boot_file = true;
-            boot_file_offset = (size_t) (options + i - frame);
-            boot_file_length = length;
         }
         i += 2 + length;
     }
     if (!end_offset || !has_message_type || !is_offer_or_ack)
         return false;
 
-    if (enable_wins)
-        append_length += (has_wins ? 0 : 6) + (has_node_type ? 0 : 3);
-    if (enable_tftp) {
-        if (!has_tftp_server_name)
-            append_length += (size_t) tftp_server_name_length + 2;
-        if (has_boot_file) {
-            boot_file_delta = (ptrdiff_t) boot_file_name_length - (ptrdiff_t) boot_file_length;
-            changed = boot_file_delta != 0
-                   || memcmp(frame + boot_file_offset + 2, boot_file_name, boot_file_name_length) != 0;
-        } else {
-            append_length += boot_file_name_length + 2;
-            changed = true;
-        }
-        changed = changed || dhcp_get_be16(bootp + 20) != (uint16_t) (server_ip >> 16)
-                || dhcp_get_be16(bootp + 22) != (uint16_t) server_ip;
-        for (size_t i = 0; i < DHCP_BOOTFILE_NAME_LENGTH; i++) {
-            uint8_t expected = i < boot_file_name_length ? (uint8_t) boot_file_name[i] : 0;
-
-            changed = changed || bootp[DHCP_BOOTFILE_NAME_OFFSET + i] != expected;
-        }
-    }
-    total_delta = boot_file_delta + (ptrdiff_t) append_length;
-    if (!append_length && !boot_file_delta && !changed)
+    append_length = (has_wins ? 0 : 6) + (has_node_type ? 0 : 3);
+    if (!append_length)
         return false;
-
-    if (total_delta > 0
-        && ((size_t) total_delta > frame_capacity || *frame_length > frame_capacity - (size_t) total_delta))
-        return false;
-    if (total_delta < 0 && (size_t) -total_delta > *frame_length)
-        return false;
-    if ((total_delta > 0 && (ip_length > UINT16_MAX - (size_t) total_delta
-                             || udp_length > UINT16_MAX - (size_t) total_delta))
-        || (total_delta < 0
-            && (ip_length < (size_t) -total_delta || udp_length < (size_t) -total_delta)))
+    if (append_length > frame_capacity - *frame_length || ip_length > UINT16_MAX - append_length
+        || udp_length > UINT16_MAX - append_length)
         return false;
 
     old_udp_checksum = dhcp_get_be16(udp + 6);
-    if (boot_file_delta) {
-        size_t source = boot_file_offset + 2 + boot_file_length;
-        size_t target = boot_file_offset + 2 + boot_file_name_length;
-
-        memmove(frame + target, frame + source, *frame_length - source);
-        frame[boot_file_offset + 1] = (uint8_t) boot_file_name_length;
-        memcpy(frame + boot_file_offset + 2, boot_file_name, boot_file_name_length);
-        *frame_length = (size_t) ((ptrdiff_t) *frame_length + boot_file_delta);
-        ip_length = (size_t) ((ptrdiff_t) ip_length + boot_file_delta);
-        udp_length = (size_t) ((ptrdiff_t) udp_length + boot_file_delta);
-        end_offset = (size_t) ((ptrdiff_t) end_offset + boot_file_delta);
-    } else if (enable_tftp && has_boot_file && changed) {
-        memcpy(frame + boot_file_offset + 2, boot_file_name, boot_file_name_length);
+    memmove(frame + end_offset + append_length, frame + end_offset, *frame_length - end_offset);
+    if (!has_wins) {
+        frame[end_offset++] = DHCP_OPTION_WINS;
+        frame[end_offset++] = 4;
+        frame[end_offset++] = (uint8_t) (wins_server_ip >> 24);
+        frame[end_offset++] = (uint8_t) (wins_server_ip >> 16);
+        frame[end_offset++] = (uint8_t) (wins_server_ip >> 8);
+        frame[end_offset++] = (uint8_t) wins_server_ip;
     }
-
-    if (append_length) {
-        memmove(frame + end_offset + append_length, frame + end_offset, *frame_length - end_offset);
-        size_t at = end_offset;
-
-        if (enable_wins && !has_wins) {
-            frame[at++] = DHCP_OPTION_WINS;
-            frame[at++] = 4;
-            frame[at++] = (uint8_t) (server_ip >> 24);
-            frame[at++] = (uint8_t) (server_ip >> 16);
-            frame[at++] = (uint8_t) (server_ip >> 8);
-            frame[at++] = (uint8_t) server_ip;
-        }
-        if (enable_wins && !has_node_type) {
-            frame[at++] = DHCP_OPTION_NODE_TYPE;
-            frame[at++] = 1;
-            frame[at++] = DHCP_H_NODE;
-        }
-        if (enable_tftp && !has_tftp_server_name) {
-            frame[at++] = DHCP_OPTION_TFTP_SERVER_NAME;
-            frame[at++] = (uint8_t) tftp_server_name_length;
-            memcpy(frame + at, tftp_server_name, (size_t) tftp_server_name_length);
-            at += (size_t) tftp_server_name_length;
-        }
-        if (enable_tftp && !has_boot_file) {
-            frame[at++] = DHCP_OPTION_BOOTFILE_NAME;
-            frame[at++] = (uint8_t) boot_file_name_length;
-            memcpy(frame + at, boot_file_name, boot_file_name_length);
-        }
-        *frame_length += append_length;
-        ip_length += append_length;
-        udp_length += append_length;
+    if (!has_node_type) {
+        frame[end_offset++] = DHCP_OPTION_NODE_TYPE;
+        frame[end_offset++] = 1;
+        frame[end_offset++] = DHCP_H_NODE;
     }
+    *frame_length += append_length;
+    ip_length += append_length;
+    udp_length += append_length;
 
-    if (enable_tftp) {
-        dhcp_put_be16(bootp + 20, (uint16_t) (server_ip >> 16));
-        dhcp_put_be16(bootp + 22, (uint16_t) server_ip);
-        memset(bootp + DHCP_BOOTFILE_NAME_OFFSET, 0, DHCP_BOOTFILE_NAME_LENGTH);
-        memcpy(bootp + DHCP_BOOTFILE_NAME_OFFSET, boot_file_name, boot_file_name_length);
-    }
     dhcp_put_be16(ip + 2, (uint16_t) ip_length);
     dhcp_put_be16(udp + 4, (uint16_t) udp_length);
     dhcp_update_checksums(ip, ip_header_length, udp, (uint16_t) udp_length, old_udp_checksum);
     return true;
-}
-
-bool
-net_slirp_dhcp_add_wins_options(uint8_t *frame, size_t *frame_length, size_t frame_capacity,
-                                uint32_t wins_server_ip)
-{
-    return net_slirp_dhcp_add_vserver_options(frame, frame_length, frame_capacity, wins_server_ip, true, false,
-                                              NULL);
 }
 
 bool
@@ -406,4 +302,111 @@ net_slirp_dhcp_prepare_bootp_request(uint8_t *frame, size_t *frame_length, size_
     dhcp_put_be16(udp + 4, (uint16_t) udp_length);
     dhcp_update_checksums(ip, ip_header_length, udp, (uint16_t) udp_length, old_udp_checksum);
     return true;
+}
+
+/* Find the BOOTP message in a DHCP request or reply frame. */
+static uint8_t *
+dhcp_find_bootp(uint8_t *frame, size_t frame_length, uint8_t op, size_t *bootp_length)
+{
+    uint8_t *ip = frame + ETHERNET_HEADER_LENGTH;
+    uint8_t *udp;
+    size_t   ip_header_length;
+    size_t   udp_length;
+
+    if (frame_length < ETHERNET_HEADER_LENGTH + IPV4_MIN_HEADER_LENGTH
+        || dhcp_get_be16(frame + 12) != ETHERTYPE_IPV4 || (ip[0] >> 4) != 4)
+        return NULL;
+    ip_header_length = (size_t) (ip[0] & 0x0F) * 4;
+    if (ip_header_length < IPV4_MIN_HEADER_LENGTH || ip[9] != IP_PROTOCOL_UDP || (dhcp_get_be16(ip + 6) & 0x3FFF)
+        || frame_length < ETHERNET_HEADER_LENGTH + ip_header_length + UDP_HEADER_LENGTH + DHCP_OPTIONS_OFFSET)
+        return NULL;
+
+    udp        = ip + ip_header_length;
+    udp_length = dhcp_get_be16(udp + 4);
+    if (dhcp_get_be16(udp) != ((op == DHCP_BOOTREQUEST) ? DHCP_CLIENT_PORT : DHCP_SERVER_PORT)
+        || dhcp_get_be16(udp + 2) != ((op == DHCP_BOOTREQUEST) ? DHCP_SERVER_PORT : DHCP_CLIENT_PORT)
+        || udp_length < UDP_HEADER_LENGTH + DHCP_OPTIONS_OFFSET
+        || udp_length > frame_length - ETHERNET_HEADER_LENGTH - ip_header_length
+        || udp[UDP_HEADER_LENGTH] != op
+        || memcmp(udp + UDP_HEADER_LENGTH + BOOTP_FIXED_LENGTH, "\x63\x82\x53\x63", DHCP_COOKIE_LENGTH))
+        return NULL;
+
+    *bootp_length = udp_length - UDP_HEADER_LENGTH;
+    return udp + UDP_HEADER_LENGTH;
+}
+
+static void
+dhcp_set_chaddr(uint8_t *frame, uint8_t *bootp, size_t bootp_length, const uint8_t mac[6])
+{
+    uint8_t *ip  = frame + ETHERNET_HEADER_LENGTH;
+    uint8_t *udp = bootp - UDP_HEADER_LENGTH;
+
+    memcpy(bootp + BOOTP_CHADDR_OFFSET, mac, 6);
+    dhcp_update_checksums(ip, (size_t) (ip[0] & 0x0F) * 4, udp, (uint16_t) (bootp_length + UDP_HEADER_LENGTH),
+                          dhcp_get_be16(udp + 6));
+}
+
+bool
+net_slirp_dhcp_alias_ras_client(uint8_t *frame, size_t frame_length, uint8_t alias[6], uint8_t mac[6])
+{
+    size_t   bootp_length;
+    uint8_t *bootp = dhcp_find_bootp(frame, frame_length, DHCP_BOOTREQUEST, &bootp_length);
+
+    if (!bootp)
+        return false;
+
+    for (size_t i = DHCP_OPTIONS_OFFSET; i < bootp_length && bootp[i] != DHCP_OPTION_END;) {
+        const uint8_t *id = bootp + i + 2;
+        size_t         length;
+
+        if (bootp[i] == DHCP_OPTION_PAD) {
+            i++;
+            continue;
+        }
+        if (i + 2 > bootp_length || i + 2 + bootp[i + 1] > bootp_length)
+            return false;
+        length = bootp[i + 1];
+
+        /* Hardware type, "RAS ", MAC address and index. */
+        if (bootp[i] == DHCP_OPTION_CLIENT_ID && length > 5 && !memcmp(id + 1, "RAS ", 4)) {
+            uint32_t hash = 2166136261U;
+
+            /* The same identifier always gets the same alias, and with it the same address. */
+            for (size_t j = 0; j < length; j++)
+                hash = (hash ^ id[j]) * 16777619U;
+            memcpy(mac, bootp + BOOTP_CHADDR_OFFSET, 6);
+            alias[0] = 0x02; /* locally administered */
+            alias[1] = 'R';
+            alias[2] = (uint8_t) (hash >> 24);
+            alias[3] = (uint8_t) (hash >> 16);
+            alias[4] = (uint8_t) (hash >> 8);
+            alias[5] = (uint8_t) hash;
+            dhcp_set_chaddr(frame, bootp, bootp_length, alias);
+            return true;
+        }
+        i += 2 + length;
+    }
+    return false;
+}
+
+bool
+net_slirp_dhcp_restore_ras_client(uint8_t *frame, size_t frame_length, const uint8_t alias[6], const uint8_t mac[6])
+{
+    size_t   bootp_length;
+    uint8_t *bootp;
+    bool     restored = false;
+
+    if (frame_length < ETHERNET_HEADER_LENGTH)
+        return false;
+
+    if (!memcmp(frame, alias, 6)) {
+        memcpy(frame, mac, 6);
+        restored = true;
+    }
+    bootp = dhcp_find_bootp(frame, frame_length, DHCP_BOOTREPLY, &bootp_length);
+    if (bootp && !memcmp(bootp + BOOTP_CHADDR_OFFSET, alias, 6)) {
+        dhcp_set_chaddr(frame, bootp, bootp_length, mac);
+        restored = true;
+    }
+    return restored;
 }

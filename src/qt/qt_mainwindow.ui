@@ -88,6 +88,7 @@
     <addaction name="actionFullscreen"/>
     <addaction name="actionToggle_OSD"/>
     <addaction name="separator"/>
+    <addaction name="actionTurbo"/>
     <addaction name="actionFast_forward"/>
     <addaction name="actionForce_interpretation"/>
     <addaction name="separator"/>
@@ -1137,6 +1138,23 @@
    </property>
    <property name="text">
     <string>&amp;8x</string>
+   </property>
+  </action>
+  <action name="actionTurbo">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="checked">
+    <bool>true</bool>
+   </property>
+   <property name="visible">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>Turbo</string>
+   </property>
+   <property name="toolTip">
+    <string>Turbo</string>
    </property>
   </action>
   <action name="actionFast_forward">

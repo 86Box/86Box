@@ -1720,7 +1720,7 @@ solo1_close(void *priv)
 }
 
 const device_t ess_solo1_device = {
-    .name          = "ESS Solo-1 ES1938S",
+    .name          = "ESS Solo-1 (ES1938)",
     .internal_name = "ess_solo1",
     .flags         = DEVICE_PCI | DEVICE_AUDIO_IN, /* records */
     .local         = 0,
@@ -1735,7 +1735,7 @@ const device_t ess_solo1_device = {
 };
 
 const device_t ess_solo1_onboard_device = {
-    .name          = "ESS Solo-1 ES1938S (On-Board)",
+    .name          = "ESS Solo-1 (ES1938) (On-Board)",
     .internal_name = "ess_solo1_onboard",
     .flags         = DEVICE_PCI | DEVICE_AUDIO_IN, /* records */
     .local         = 1,

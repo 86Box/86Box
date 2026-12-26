@@ -843,14 +843,15 @@ ropSTI(UNUSED(codeblock_t *block), ir_data_t *ir, uint8_t opcode, uint32_t fetch
 }
 
 uint32_t
-ropBSWAP(UNUSED(codeblock_t *block), ir_data_t *ir, uint8_t opcode, UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
+ropBSWAP(UNUSED(codeblock_t *block), ir_data_t *ir, uint8_t opcode, UNUSED(uint32_t fetchdat), uint32_t op_32, uint32_t op_pc)
 {
 #ifndef CODEGEN_BACKEND_HAS_INT_UOPS
     return 0;
 #endif
-    /*The whole register with an operand size prefix as well, as the
-      interpreter does it*/
-    uop_BSWAP(ir, IREG_32(opcode & 7), IREG_32(opcode & 7));
+    if (op_32 & 0x100)
+        uop_BSWAP(ir, IREG_32(opcode & 7), IREG_32(opcode & 7));
+    else
+        uop_MOV_IMM(ir, IREG_16(opcode & 7), 0);
     return op_pc;
 }
 
@@ -1397,6 +1398,7 @@ rop0F01_common(codeblock_t *block, ir_data_t *ir, uint32_t fetchdat, uint32_t op
             uop_LOAD_FUNC_ARG_REG(ir, 0, IREG_temp0_W);
         }
         uop_CALL_FUNC(ir, dynarec_lmsw);
+        codegen_fpu_sf_reset();
         codegen_fpu_entered = 0;
         codegen_mmx_entered = 0;
         if (!(cr0 & 1))

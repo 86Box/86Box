@@ -12,6 +12,9 @@
 #include "codegen_accumulate.h"
 #include "codegen_reg.h"
 #include "codegen_profile.h"
+#ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+#    include "codegen_link.h"
+#endif
 #include "x86.h"
 #include "x86_flags.h"
 #include "x86seg_common.h"
@@ -113,6 +116,7 @@ duplicate_uop(ir_data_t *ir, uop_t *uop, int offset)
 #if defined __ARM_EABI__ || defined _ARM_ || defined _M_ARM || defined __aarch64__ || defined _M_ARM64 || defined __loongarch_lp64
     new_uop->is_a16   = uop->is_a16;
 #endif
+    new_uop->late_limits = uop->late_limits;
 
     if (uop->jump_dest_uop != -1) {
         new_uop->jump_dest_uop = uop->jump_dest_uop + offset;
@@ -1495,6 +1499,130 @@ codegen_ir_fuse_alu_and_sink(ir_data_t *ir)
 }
 #endif
 
+#ifdef CODEGEN_BACKEND_HAS_LATE_LIMITS
+static struct {
+    void *routine;
+    void *late[LATE_NR];
+} late_routines[LATE_ROUTINES];
+
+void
+codegen_late_routines_init(codeblock_t *block, void *const routines[LATE_ROUTINES])
+{
+    for (int c = 0; c < LATE_ROUTINES; c++) {
+        const int size = ((c % 6) == 1) ? 2 : 4;
+
+        late_routines[c].routine           = routines[c];
+        late_routines[c].late[LATE_DS]     = codegen_build_late_routine(block, routines[c], LATE_DS, size);
+        late_routines[c].late[LATE_SS]     = codegen_build_late_routine(block, routines[c], LATE_SS, size);
+        late_routines[c].late[LATE_SS_TOP] = codegen_build_late_routine(block, routines[c], LATE_SS_TOP, size);
+    }
+}
+
+void *
+codegen_mem_late_rout(void *routine, const uop_t *uop)
+{
+    const int kind = (uop->src_reg_a.reg == IREG_DS_base) ? LATE_DS : ((uop->late_limits & LATE_LIMIT_TOP) ? LATE_SS_TOP : LATE_SS);
+
+    if (!uop->late_limits)
+        return NULL;
+    for (int c = 0; c < LATE_ROUTINES; c++) {
+        if (late_routines[c].routine == routine)
+            return late_routines[c].late[kind];
+    }
+    fatal("codegen_mem_late_rout - unknown routine %p\n", routine);
+    return NULL;
+}
+
+int
+codegen_is_late_routine(const void *p)
+{
+    for (int c = 0; c < LATE_ROUTINES * LATE_NR; c++) {
+        if (late_routines[c / LATE_NR].late[c % LATE_NR] == p)
+            return 1;
+    }
+    return 0;
+}
+
+/*Whether the access can make test's limit test on its slow path: the
+  operand the test was made for, leaving with the same cycles*/
+static int
+codegen_limits_fit(const uop_t *test, const uop_t *access)
+{
+    uint32_t offset = access->imm_data;
+    int      size;
+
+    switch (access->type & UOP_MASK) {
+        case UOP_MEM_LOAD_REG & UOP_MASK:
+        case UOP_MEM_LOAD_SINGLE & UOP_MASK:
+        case UOP_MEM_LOAD_DOUBLE & UOP_MASK:
+            size = IREG_GET_SIZE(access->dest_reg_a.reg);
+            break;
+        case UOP_MEM_STORE_REG & UOP_MASK:
+        case UOP_MEM_STORE_SINGLE & UOP_MASK:
+        case UOP_MEM_STORE_DOUBLE & UOP_MASK:
+            size = IREG_GET_SIZE(access->src_reg_c.reg);
+            break;
+        case UOP_MEM_STORE_IMM_8 & UOP_MASK:
+            size   = IREG_SIZE_B;
+            offset = 0;
+            break;
+        case UOP_MEM_STORE_IMM_16 & UOP_MASK:
+            size   = IREG_SIZE_W;
+            offset = 0;
+            break;
+        case UOP_MEM_STORE_IMM_32 & UOP_MASK:
+            size   = IREG_SIZE_L;
+            offset = 0;
+            break;
+        default:
+            return 0;
+    }
+    /*A push or pop of a word or a dword: imm is its size - 1*/
+    if ((test->late_limits & LATE_LIMIT_TOP) && (size != ((test->imm_data == 3) ? IREG_SIZE_L : IREG_SIZE_W)))
+        return 0;
+    return !offset && !access->is_a16 &&
+           ((access->src_reg_a.reg == ((test->p == codegen_ss_rout) ? IREG_SS_base : IREG_DS_base)) ||
+            ((test->p == codegen_ss_rout) && (test->late_limits == LATE_LIMIT_TOP) && (access->src_reg_a.reg == IREG_INVALID))) &&
+           (access->src_reg_b.reg == test->src_reg_a.reg) && (access->src_reg_b.version == test->src_reg_a.version) &&
+           (access->imm_data2 == test->imm_data2);
+}
+
+/*Limit tests that need not be made before their access, left out: the
+  access makes them on its slow path (codegen_mem_late_rout), which every
+  operand they fail for takes. One past 4 GB is misaligned, as the base is 0;
+  one below the low limit is on a page the _hi tables never hold. Done once
+  the block is generated, as the timing model and the unrolling count uops.
+  What comes between the two only makes temporaries*/
+static void
+codegen_late_limits_pass(ir_data_t *ir)
+{
+    for (int c = 0; c < ir->wr_pos; c++) {
+        uop_t *test = &ir->uops[c];
+
+        if (!test->late_limits)
+            continue;
+        for (int d = c + 1; (d < ir->wr_pos) && !flags_jump_dest[d]; d++) {
+            uop_t *uop = &ir->uops[d];
+
+            if ((uop->type & UOP_MASK) == UOP_INVALID)
+                continue;
+            if (codegen_limits_fit(test, uop)) {
+                uop->late_limits = test->late_limits;
+                if (uop->late_limits & LATE_LIMIT_LOW)
+                    mem_lookup_hi_start();
+                flags_dead_unread(test->src_reg_a);
+                flags_dead_unread(test->src_reg_b);
+                test->type = UOP_INVALID;
+                c          = d;
+                break;
+            }
+            if ((uop->type & (UOP_TYPE_BARRIER | UOP_TYPE_ORDER_BARRIER | UOP_TYPE_JUMP)) || ir_reg_is_invalid(uop->dest_reg_a) || !codegen_reg_is_temp(uop->dest_reg_a.reg))
+                break;
+        }
+    }
+}
+#endif
+
 #if defined(CODEGEN_BACKEND_HAS_COLD_REGION) && !defined(RELEASE_BUILD)
 /*Per uop, while a block is compiled: COLD_IN for the uops of a cold region,
   COLD_DEST for a region's destination*/
@@ -1557,6 +1685,23 @@ codegen_cold_drop_written(ir_data_t *ir, codeblock_t *block, int c)
         if (((ir->uops[d].type & UOP_MASK) != UOP_INVALID) && !ir_reg_is_invalid(ir->uops[d].dest_reg_a))
             codegen_reg_cold_drop(block, IREG_GET_REG(ir->uops[d].dest_reg_a.reg));
     }
+}
+#endif
+
+#if defined(CODEGEN_BACKEND_HAS_BLOCK_LINK) && !defined(CODEGEN_BACKEND_HAS_DIRECT_LINK)
+/*Whether cpu_state.pc is a constant after this uop: only as the last thing
+  that may write it was a constant, on the one path that comes here*/
+static void
+link_pc_track(const uop_t *uop)
+{
+    if (uop->type & UOP_TYPE_BARRIER)
+        codegen_link_pc_known = 0;
+    if ((uop->type & UOP_TYPE_PARAMS_REGS) && !ir_reg_is_invalid(uop->dest_reg_a) && (IREG_GET_REG(uop->dest_reg_a.reg) == IREG_pc)) {
+        codegen_link_pc_known = ((uop->type & UOP_MASK) == (UOP_MOV_IMM & UOP_MASK)) && (uop->dest_reg_a.reg == IREG_pc);
+        codegen_link_pc       = uop->imm_data;
+    }
+    if ((uop->type & UOP_TYPE_PARAMS_IMM) && !(uop->type & UOP_TYPE_PARAMS_REGS) && (uop->p == &cpu_state.pc))
+        codegen_link_pc_known = 0;
 }
 #endif
 
@@ -1721,6 +1866,9 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
     codegen_flags_liveness_pass(ir);
     codegen_ir_fuse_alu_and_sink(ir);
 #endif
+#ifdef CODEGEN_BACKEND_HAS_LATE_LIMITS
+    codegen_late_limits_pass(ir);
+#endif
     {
         /* Pre-scan all live and cold-sunk uops to compute the exact 4-bit
            high-byte (AH/CH/DH/BH) access mask for EAX..EBX in this block. */
@@ -1792,6 +1940,11 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
             }
         }
     }
+#elif defined(CODEGEN_BACKEND_HAS_BLOCK_LINK)
+    codegen_link_pc_known = 0;
+    codegen_link_exits    = 1;
+    for (c = 0; c < ir->wr_pos; c++)
+        codegen_link_exits += ((ir->uops[c].type & UOP_MASK) == (UOP_JMP & UOP_MASK)) && (ir->uops[c].p == codegen_exit_rout);
 #endif
     codegen_backend_prologue(block);
 #if defined(CODEGEN_BACKEND_HAS_COLD_REGION) && !defined(RELEASE_BUILD)
@@ -1883,6 +2036,11 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
             pc_is_const = 0;
 #endif
         }
+
+#if defined(CODEGEN_BACKEND_HAS_BLOCK_LINK) && !defined(CODEGEN_BACKEND_HAS_DIRECT_LINK)
+        if (uop->type & UOP_TYPE_JUMP_DEST)
+            codegen_link_pc_known = 0;
+#endif
 
         if ((uop->type & UOP_MASK) == UOP_INVALID)
             continue;
@@ -2048,6 +2206,8 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                 pc_is_const = 0;
             }
         }
+#elif defined(CODEGEN_BACKEND_HAS_BLOCK_LINK)
+        link_pc_track(uop);
 #endif
 
         if (uop->type & UOP_TYPE_JUMP) {
@@ -2079,6 +2239,9 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
     if (jump_target_at_end != -1) {
         uop_t *uop_dest = &ir->uops[jump_target_at_end];
 
+#if defined(CODEGEN_BACKEND_HAS_BLOCK_LINK) && !defined(CODEGEN_BACKEND_HAS_DIRECT_LINK)
+        codegen_link_pc_known = 0;
+#endif
         while (1) {
             codegen_set_jump_dest(block, uop_dest->p);
             if (uop_dest->jump_list_next == -1)

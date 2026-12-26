@@ -80,6 +80,9 @@ extern int qt_nvr_save(void);
 
 /* to avoid including the entire cpu.h */
 extern void nmi_raise(void);
+extern int  cpu_turbo_button_available(void);
+extern int  cpu_turbo_button_get(void);
+extern void cpu_turbo_button_set(int turbo);
 
 extern bool cpu_thread_running;
 };
@@ -521,10 +524,11 @@ MainWindow::MainWindow(QWidget *parent)
         refreshDisplayRatioActions();
         ui->actionBus_devices->setVisible(machine_has_bus(machine, MACHINE_BUS_PCI | MACHINE_BUS_MCA | MACHINE_BUS_EISA));
         ui->actionHard_reset_into_setup->setVisible(machine_pc98_has_setup_menu(machine));
+        ui->actionTurbo->setVisible(cpu_turbo_button_available());
+        ui->actionTurbo->setChecked(cpu_turbo_button_get());
         if (softKeyboard)
             softKeyboard->syncMachine();
         ui_update_force_interpreter();
-        updateMouseStrings();
         num_label->setVisible(hasLockLeds());
         scroll_label->setVisible(machine_has_bus(machine, MACHINE_BUS_PS2_PORTS | MACHINE_BUS_AT_KBD));
         caps_label->setVisible(hasLockLeds());
@@ -547,6 +551,7 @@ MainWindow::MainWindow(QWidget *parent)
                     mouse_input_mode = 0;
             }
         }
+        updateMouseStrings();
 
         ui->menuInput_device->menuAction()->setVisible(tablet_type);
 
@@ -661,6 +666,9 @@ MainWindow::MainWindow(QWidget *parent)
                 ui->stackedWidget->setFixedSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
             resizableonce = true;
         }
+        /* Queued by the emulation thread before the switch to full screen. */
+        if (video_fullscreen)
+            return;
         if (!hide_status_bar) {
             statusBar()->hide();
             statusBar()->show();
@@ -2845,6 +2853,12 @@ MainWindow::on_actionUpdate_mouse_every_CPU_frame_triggered()
 }
 
 void
+MainWindow::on_actionTurbo_triggered(bool checked)
+{
+    cpu_turbo_button_set(checked);
+}
+
+void
 MainWindow::on_actionFast_forward_triggered()
 {
     runctl_toggle_fast_forward();
@@ -3610,6 +3624,7 @@ MainWindow::on_actionMouse_triggered()
 {
     mouse_input_mode         = 0;
     mouse_input_mode_initial = 0;
+    updateMouseStrings();
     config_save();
 }
 
@@ -3618,6 +3633,7 @@ MainWindow::on_actionTablet_triggered()
 {
     mouse_input_mode         = 1;
     mouse_input_mode_initial = 1;
+    updateMouseStrings();
     config_save();
 }
 
@@ -3626,6 +3642,7 @@ MainWindow::on_actionTablet_Crosshair_triggered()
 {
     mouse_input_mode         = 2;
     mouse_input_mode_initial = 2;
+    updateMouseStrings();
     config_save();
 }
 

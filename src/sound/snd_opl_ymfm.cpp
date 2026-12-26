@@ -13,11 +13,14 @@
  *          Copyright 2022 Adrien Moulin.
  */
 #include <cstdarg>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <new>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include "ymfm/ymfm_ssg.h"
@@ -188,7 +191,7 @@ public:
         timer_add(&m_timers[1], YMFMChip::timer2, this, 0);
 
         if (use_worker(type, is_48k)) {
-            m_shadow = std::make_unique<ChipType>(*this);
+            m_shadow.emplace(*this);
             m_worker = snd_worker_create(this, YMFMChip::worker_render, YMFMChip::worker_apply);
             timer_add(&m_advance_timer, YMFMChip::advance, this, 0);
             timer_on_auto(&m_advance_timer, YMFM_ADVANCE_US);
@@ -486,7 +489,7 @@ private:
 
     RenderInterface                m_render_intf;
     ChipType                       m_chip;   // On the worker if there is one.
-    std::unique_ptr<ChipType>      m_shadow; // With a worker: the copy the guest sees.
+    std::optional<ChipType>        m_shadow; // With a worker: the copy the guest sees. In this object, for its zeroed memory.
     snd_worker_t                  *m_worker = nullptr;
     pc_timer_t                     m_advance_timer;
     int                            m_shadow_pos       = 0; // Sample of the block the copy is at.
@@ -511,6 +514,20 @@ private:
 
     int                            m_cs;
 };
+
+// The ymfm chips are used without a reset(), which is what clears their
+// registers: they start from what their memory holds. So the wrapper, with
+// its chips in it, is created in zeroed memory (and freed in
+// ymfm_drv_close()).
+template <typename ChipType, typename... Args>
+static YMFMChipBase *
+ymfm_new(Args... args)
+{
+    static_assert(alignof(YMFMChip<ChipType>) <= alignof(std::max_align_t), "calloc() must align the wrapper");
+    void *mem = calloc(1, sizeof(YMFMChip<ChipType>));
+
+    return new (mem) YMFMChip<ChipType>(args...);
+}
 
 extern "C" {
 #include <stdarg.h>
@@ -554,123 +571,123 @@ ymfm_drv_init(const device_t *info)
     switch (info->local & FM_TYPE_MASK) {
         case FM_YM2149: /* OPL */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ym2149>(14318181, FM_YM2149, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ym2149>(14318181, FM_YM2149, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YM3526: /* OPL */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ym3526>(14318181, FM_YM3526, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ym3526>(14318181, FM_YM3526, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_Y8950: /* MSX-Audio (OPL with ADPCM) */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::y8950>(14318181, FM_Y8950, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::y8950>(14318181, FM_Y8950, FREQ_49716, is_48k, is_cs);
             break;
 
         default:
         case FM_YM3812: /* OPL2 */
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ym3812>(3579545, FM_YM3812, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ym3812>(3579545, FM_YM3812, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YMF262: /* OPL3 */
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ymf262>(14318181, FM_YMF262, is_48k ? FREQ_48000 : FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ymf262>(14318181, FM_YMF262, is_48k ? FREQ_48000 : FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YMF289B: /* OPL3-L */
             /* According to the datasheet, we should be using 33868800, but YMFM appears
                to cheat and does it using the same values as the YMF262. */
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ymf289b>(14318181, FM_YMF289B, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ymf289b>(14318181, FM_YMF289B, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YMF278B: /* OPL4 */
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ymf278b>(33868800, FM_YMF278B, is_48k ? FREQ_48000 : FREQ_44100, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ymf278b>(33868800, FM_YMF278B, is_48k ? FREQ_48000 : FREQ_44100, is_48k, is_cs);
             break;
 
         case FM_YM2413: /* OPLL */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ym2413>(14318181, FM_YM2413, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ym2413>(14318181, FM_YM2413, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YM2423: /* OPLL-X */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ym2423>(14318181, FM_YM2423, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ym2423>(14318181, FM_YM2423, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YMF281: /* OPLLP */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ymf281>(14318181, FM_YMF281, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ymf281>(14318181, FM_YMF281, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_DS1001: /* Konami VRC7 MMC */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ds1001>(14318181, FM_DS1001, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ds1001>(14318181, FM_DS1001, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YM2151: /* OPM */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ym2151>(14318181, FM_YM2151, FREQ_55930, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ym2151>(14318181, FM_YM2151, FREQ_55930, is_48k, is_cs);
             break;
 
         case FM_YM2203: /* OPN */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ym2203>(14318181, FM_YM2203, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ym2203>(14318181, FM_YM2203, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YM2608: /* OPNA */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ym2608>(14318181, FM_YM2608, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ym2608>(14318181, FM_YM2608, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YMF288: /* OPN3L */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ymf288>(14318181, FM_YMF288, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ymf288>(14318181, FM_YMF288, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YM2610: /* OPNB */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ym2610>(14318181, FM_YM2610, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ym2610>(14318181, FM_YM2610, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YM2610B: /* OPNB2 */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ym2610b>(14318181, FM_YM2610B, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ym2610b>(14318181, FM_YM2610B, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YM2612: /* OPN2 */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ym2612>(14318181, FM_YM2612, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ym2612>(14318181, FM_YM2612, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YM3438: /* OPN2C */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ym3438>(14318181, FM_YM3438, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ym3438>(14318181, FM_YM3438, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YMF276: /* OPN2L */
             // TODO: Check function call, rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ymf276>(14318181, FM_YMF276, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ymf276>(14318181, FM_YMF276, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YM2164: /* OPP */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ym2164>(14318181, FM_YM2164, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ym2164>(14318181, FM_YM2164, FREQ_49716, is_48k, is_cs);
             break;
 
         case FM_YM3806: /* OPQ */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ym3806>(14318181, FM_YM3806, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ym3806>(14318181, FM_YM3806, FREQ_49716, is_48k, is_cs);
             break;
 
 #if 0
         case FM_YMF271: /* OPX */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ymf271>(14318181, FM_YMF271, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ymf271>(14318181, FM_YMF271, FREQ_49716, is_48k, is_cs);
             break;
 #endif
 
         case FM_YM2414: /* OPZ */
             // TODO: Check rates and frequency
-            fm = (YMFMChipBase *) new YMFMChip<ymfm::ym2414>(14318181, FM_YM2414, FREQ_49716, is_48k, is_cs);
+            fm = ymfm_new<ymfm::ym2414>(14318181, FM_YM2414, FREQ_49716, is_48k, is_cs);
             break;
     }
 
@@ -684,8 +701,13 @@ ymfm_drv_close(void *priv)
 {
     YMFMChipBase *drv = (YMFMChipBase *) priv;
 
-    if (drv != NULL)
-        delete drv;
+    if (drv != NULL) {
+        /* Created by ymfm_new(). */
+        void *mem = dynamic_cast<void *>(drv);
+
+        drv->~YMFMChipBase();
+        free(mem);
+    }
 }
 
 static uint8_t

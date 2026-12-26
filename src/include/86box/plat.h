@@ -48,6 +48,8 @@ enum {
     STRING_CDROM_LOAD_AARU_ERROR,     /* "Unable to load image \"%s\": %1 is missing..." */
     STRING_CDROM_DVD_IN_CD_DRIVE,     /* "DVD image \"%s\" in a CD-only drive..." */
     STRING_CDROM_IMAGE_TOO_LARGE,     /* "Image \"%s\" exceeds drive capacity and will be ignored." */
+    STRING_CDROM_HOST_IN_USE,         /* "The drive is in use by another application..." */
+    STRING_CDROM_HOST_ERROR,          /* "The drive cannot be opened..." */
     STRING_CHARDEV_CONNECT_ERROR,     /* "%s: Could not connect to %s: %s" */
     STRING_CHARDEV_CREATE_ERROR,      /* "%s: Could not create %s: %s" */
     STRING_CHARDEV_ATTACHED,          /* "%s: Attached to %s" */
@@ -216,6 +218,8 @@ extern int      plat_language_code(char *langcode);
 extern void     plat_language_code_r(int id, char *outbuf, int len);
 /* The language code of the UI as it is shown: the one chosen, or the host's for the system language. */
 extern void     plat_ui_language(char *outbuf, int len);
+/* The language code of the host, whatever the UI's is. */
+extern void     plat_system_language(char *outbuf, int len);
 extern void     plat_get_cpu_string(char *outbuf, uint8_t len);
 #ifdef _WIN32
 extern void     plat_get_system_directory(char *outbuf);

@@ -334,9 +334,12 @@ pc98_wsn_snd_init(const device_t *info)
         dev->ad1848.clock = sound_source_get_pos_ptr(dev->src_pcm);
         ad1848_set_source(&dev->ad1848, dev->src_pcm);
 
-        io_sethandler(0xa460, 1, pc98_wsn_id_in, NULL, NULL, pc98_wsn_id_out, NULL, NULL, dev);
         io_sethandler(PC98_WSN_PCM_BASE, 10, pc98_wsn_pcm_in, NULL, NULL, pc98_wsn_pcm_out, NULL, NULL, dev);
     }
+
+    /* WAB.VXD probes the sound ID even when the built-in PCM owns 0F40h. */
+    if (dev->has_fm || dev->has_pcm)
+        io_sethandler(0xa460, 1, pc98_wsn_id_in, NULL, NULL, pc98_wsn_id_out, NULL, NULL, dev);
 
     pc98_wsn_snd_reset(dev);
     return dev;
@@ -349,10 +352,10 @@ pc98_wsn_snd_close(void *priv)
 
     if (dev->has_fm)
         io_removehandler(PC98_WSN_FM_BASE, 8, pc98_wsn_fm_in, NULL, NULL, pc98_wsn_fm_out, NULL, NULL, dev);
-    if (dev->has_pcm) {
-        io_removehandler(0xa460, 1, pc98_wsn_id_in, NULL, NULL, pc98_wsn_id_out, NULL, NULL, dev);
+    if (dev->has_pcm)
         io_removehandler(PC98_WSN_PCM_BASE, 10, pc98_wsn_pcm_in, NULL, NULL, pc98_wsn_pcm_out, NULL, NULL, dev);
-    }
+    if (dev->has_fm || dev->has_pcm)
+        io_removehandler(0xa460, 1, pc98_wsn_id_in, NULL, NULL, pc98_wsn_id_out, NULL, NULL, dev);
     if (dev->irq_state)
         picintc(1 << PC98_WSN_FM_IRQ);
     if (dev->src_fm)

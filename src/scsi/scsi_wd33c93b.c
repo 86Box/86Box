@@ -200,6 +200,7 @@ static void wd33c93b_flush_out(wd33c93b_t *wd);
 static void wd33c93b_dma_in(wd33c93b_t *wd);
 static void wd33c93b_dma_out(wd33c93b_t *wd);
 static void wd33c93b_run(wd33c93b_t *wd, uint8_t cc);
+static void wd33c93b_release_bus(wd33c93b_t *wd);
 
 static int
 wd33c93b_use_dma(const wd33c93b_t *wd)
@@ -856,6 +857,44 @@ wd33c93b_pause(wd33c93b_t *wd, int bus)
     wd33c93b_update_irq(wd);
 }
 
+/*
+ * Selection timeout.  The register is the Timeout Period Register 02h:
+ *   register = Tper * Ficlk / 80
+ * with Tper in ms and Ficlk the undivided CLK input in MHz.  A zero value
+ * disables the timeout.  Real PC-9801-92 measurements on PROBE92 v3 match
+ * this equation at 20 MHz: registers 10h/20h/3Fh/80h wait 64/128/252/512 ms.
+ */
+static void
+wd33c93b_selection_timeout_cb(void *priv)
+{
+    wd33c93b_t *wd = (wd33c93b_t *) priv;
+
+    if (!wd->timeout_pending)
+        return;
+    wd->timeout_pending = 0;
+    wd->regs[WD33C93B_AUX_STATUS] &= ~(WD33C93B_ASR_BSY | WD33C93B_ASR_CIP);
+    wd33c93b_release_bus(wd);
+    wd33c93b_csr_push(wd, WD33C93B_CSR_SELECTION_TIMEOUT);
+    wd33c93b_update_irq(wd);
+    wd->state = WD33C93B_STATE_IDLE;
+}
+
+static void
+wd33c93b_select_timeout_start(wd33c93b_t *wd)
+{
+    const uint8_t timeout = wd->regs[WD33C93B_TIMEOUT];
+    double        clk_mhz;
+    double        timeout_us;
+
+    wd->timeout_pending = 1;
+    if (timeout == 0)
+        return;
+
+    clk_mhz    = (double) (wd->clock_hz ? wd->clock_hz : 20000000u) / 1000000.0;
+    timeout_us = (double) timeout * 80.0 * 1000.0 / clk_mhz;
+    timer_on_auto(&wd->timeout_timer, timeout_us);
+}
+
 /* Select commands without a transfer end as soon as the target answers:
    the chip reports "select completed" and leaves the bus connected, and
    the host drives the next phase with a Transfer Information command. */
@@ -866,10 +905,7 @@ wd33c93b_select_only(wd33c93b_t *wd, uint8_t cc)
     wd->regs[WD33C93B_AUX_STATUS] |= WD33C93B_ASR_CIP | WD33C93B_ASR_BSY;
 
     if (!wd33c93b_select(wd, cc)) {
-        wd->regs[WD33C93B_AUX_STATUS] &= ~(WD33C93B_ASR_BSY | WD33C93B_ASR_CIP);
-        wd33c93b_csr_push(wd, WD33C93B_CSR_SELECTION_TIMEOUT);
-        wd33c93b_update_irq(wd);
-        wd->state = WD33C93B_STATE_IDLE;
+        wd33c93b_select_timeout_start(wd);
         return;
     }
 
@@ -901,10 +937,7 @@ wd33c93b_run(wd33c93b_t *wd, uint8_t cc)
 
     if (!resume_data) {
         if (!wd33c93b_select(wd, cc)) {
-            wd->regs[WD33C93B_AUX_STATUS] &= ~(WD33C93B_ASR_BSY | WD33C93B_ASR_CIP);
-            wd33c93b_csr_push(wd, WD33C93B_CSR_SELECTION_TIMEOUT);
-            wd33c93b_update_irq(wd);
-            wd->state = WD33C93B_STATE_IDLE;
+            wd33c93b_select_timeout_start(wd);
             return;
         }
 
@@ -1124,6 +1157,9 @@ wd33c93b_start_command(wd33c93b_t *wd)
 
     wd33c93b_log("[WD33C93B] command %02X\n", cc);
 
+    /* A new command cancels a selection that is still waiting for its timeout. */
+    timer_stop(&wd->timeout_timer);
+    wd->timeout_pending = 0;
     wd->cmd = cc;
 
     switch (cc) {
@@ -1409,6 +1445,16 @@ wd33c93b_init(wd33c93b_t *wd, uint32_t clock_hz)
     wd->revision = WD33C93B_MODEL_MICROCODE_REVISION;
     wd->state = WD33C93B_STATE_IDLE;
     wd->xfer_phase = 0xff;
+    timer_add(&wd->timeout_timer, wd33c93b_selection_timeout_cb, wd, 0);
+}
+
+void
+wd33c93b_shutdown(wd33c93b_t *wd)
+{
+    if (!wd)
+        return;
+    timer_stop(&wd->timeout_timer);
+    wd->timeout_pending = 0;
 }
 
 void
@@ -1420,6 +1466,9 @@ wd33c93b_reset(wd33c93b_t *wd)
        synchronous settings or target LUN. */
     const uint8_t source = wd->regs[WD33C93B_SOURCE_ID] & 0x0f;
     const uint8_t saved_command = wd->regs[WD33C93B_COMMAND];
+
+    timer_stop(&wd->timeout_timer);
+    wd->timeout_pending = 0;
 
     /* CONTROL through DEST_ID stay in regs[] untouched. */
     memset(&wd->regs[WD33C93B_SCSI_STATUS], 0x00,

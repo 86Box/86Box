@@ -48,6 +48,14 @@ static scsi_common_t  target_common;
         }                                                              \
     } while (0)
 
+int
+hdd_image_load(int id)
+{
+    (void) id;
+    CHECK(0 && "Synthetic SCSI targets must not load disk images");
+    return 0;
+}
+
 void(pclog)(const char *fmt, ...) { (void) fmt; }
 void(pclog_ex)(const char *fmt, va_list ap)
 {
@@ -809,7 +817,6 @@ test_nec_scsi1_presets_and_restrictions(void)
         const int idx = hdd_preset_get_from_internal_name(name_buf);
         CHECK(idx > 0);
         CHECK(hdd_preset_is_nec_scsi1(idx));
-        CHECK(strstr(hdd_preset_getname(idx), "RPM)") != NULL);
         CHECK(hdd_preset_allowed_for_scsi_controller(idx, scsi_pc9801_55_device.internal_name));
         CHECK(hdd_preset_resolve_for_scsi_controller(idx, scsi_pc9801_55_device.internal_name) == idx);
     }

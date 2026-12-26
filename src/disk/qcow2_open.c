@@ -984,12 +984,10 @@ qcow2_create(const qcow2_create_params_t *params)
     uint64_t cs;
     uint32_t cluster_bits = 0;
     uint32_t refcount_order;
-    uint32_t version;
     uint32_t l2_entry_bytes;
     uint64_t size;
     uint64_t l1_size;
     uint64_t l1_clusters;
-    uint64_t l2_count = 0;
     uint64_t rb_entries;
     uint64_t rt_clusters = 1;
     uint64_t rb_count    = 0;
@@ -997,8 +995,6 @@ qcow2_create(const qcow2_create_params_t *params)
     uint64_t rt_offset;
     uint64_t rb_offset;
     uint64_t l1_offset;
-    uint64_t l2_offset;
-    uint64_t header_length;
     uint64_t ext;
     uint64_t incompatible = 0;
     size_t   name_len     = 0;
@@ -1016,11 +1012,6 @@ qcow2_create(const qcow2_create_params_t *params)
     while ((1ULL << cluster_bits) < cs)
         cluster_bits++;
 
-    version = (params->version == 2) ? 2 : 3;
-    if (params->version && (params->version != 2) && (params->version != 3))
-        return QCOW2_ERR_INVALID_PARAM;
-    if ((version == 2) && (params->extended_l2 || params->compression_type || (params->refcount_bits && (params->refcount_bits != 16))))
-        return QCOW2_ERR_INVALID_PARAM;
     if (params->extended_l2 && (cs < 16384))
         return QCOW2_ERR_INVALID_PARAM;
 #ifdef QCOW2_HAVE_ZSTD
@@ -1045,7 +1036,6 @@ qcow2_create(const qcow2_create_params_t *params)
     if (params->compression_type)
         incompatible |= INCOMPAT_COMPRESSION;
     l2_entry_bytes = params->extended_l2 ? 16 : 8;
-    header_length  = (version == 2) ? QCOW2_V2_HEADER_LENGTH : QCOW2_NEW_HEADER_LENGTH;
 
     size = params->size;
     if (params->backing_file && params->backing_file[0]) {
@@ -1067,14 +1057,12 @@ qcow2_create(const qcow2_create_params_t *params)
     if (l1_size * 8 > QCOW2_MAX_L1_BYTES)
         return QCOW2_ERR_TOO_LARGE;
     l1_clusters = qcow2_div_round_up(l1_size * 8, cs);
-    if (params->preallocate_metadata)
-        l2_count = l1_size;
 
     /* Size the refcount structures so that they cover every metadata
        cluster, themselves included. */
     rb_entries = cs * 8 / (1u << refcount_order);
     for (;;) {
-        const uint64_t need_rb = qcow2_div_round_up(1 + rt_clusters + rb_count + l1_clusters + l2_count, rb_entries);
+        const uint64_t need_rb = qcow2_div_round_up(1 + rt_clusters + rb_count + l1_clusters, rb_entries);
         uint64_t       need_rt = qcow2_div_round_up(need_rb * 8, cs);
 
         if (!need_rt)
@@ -1087,32 +1075,29 @@ qcow2_create(const qcow2_create_params_t *params)
     if (rt_clusters * cs > QCOW2_MAX_REFTABLE_BYTES)
         return QCOW2_ERR_TOO_LARGE;
 
-    total     = 1 + rt_clusters + rb_count + l1_clusters + l2_count;
+    total     = 1 + rt_clusters + rb_count + l1_clusters;
     rt_offset = cs;
     rb_offset = rt_offset + rt_clusters * cs;
     l1_offset = rb_offset + rb_count * cs;
-    l2_offset = l1_offset + l1_clusters * cs;
 
     buf = (uint8_t *) calloc(1, (size_t) cs);
     if (!buf)
         return QCOW2_ERR_NO_MEMORY;
 
     qcow2_put_be32(buf + H_MAGIC, QCOW2_MAGIC);
-    qcow2_put_be32(buf + H_VERSION, version);
+    qcow2_put_be32(buf + H_VERSION, 3);
     qcow2_put_be32(buf + H_CLUSTER_BITS, cluster_bits);
     qcow2_put_be64(buf + H_SIZE, size);
     qcow2_put_be32(buf + H_L1_SIZE, (uint32_t) l1_size);
     qcow2_put_be64(buf + H_L1_OFFSET, l1_offset);
     qcow2_put_be64(buf + H_RT_OFFSET, rt_offset);
     qcow2_put_be32(buf + H_RT_CLUSTERS, (uint32_t) rt_clusters);
-    if (version >= 3) {
-        qcow2_put_be64(buf + H_INCOMPATIBLE, incompatible);
-        qcow2_put_be32(buf + H_REFCOUNT_ORDER, refcount_order);
-        qcow2_put_be32(buf + H_HEADER_LENGTH, (uint32_t) header_length);
-        buf[H_COMPRESSION_TYPE] = (uint8_t) params->compression_type;
-    }
+    qcow2_put_be64(buf + H_INCOMPATIBLE, incompatible);
+    qcow2_put_be32(buf + H_REFCOUNT_ORDER, refcount_order);
+    qcow2_put_be32(buf + H_HEADER_LENGTH, QCOW2_NEW_HEADER_LENGTH);
+    buf[H_COMPRESSION_TYPE] = (uint8_t) params->compression_type;
 
-    ext = header_length;
+    ext = QCOW2_NEW_HEADER_LENGTH;
     if (name_len) {
         const uint32_t len = (uint32_t) strlen(format);
 
@@ -1122,8 +1107,8 @@ qcow2_create(const qcow2_create_params_t *params)
         ext += 8 + ((len + 7u) & ~7u);
     }
     /* The feature name table is optional; it is left out when the header
-       cluster has no room for it, and from version 2 images. */
-    if ((version >= 3) && (ext + 8 + FEATURE_NAMES * FEATURE_NAME_ENTRY + 8 + name_len <= cs)) {
+       cluster has no room for it. */
+    if (ext + 8 + FEATURE_NAMES * FEATURE_NAME_ENTRY + 8 + name_len <= cs) {
         qcow2_put_be32(buf + ext, EXT_FEATURE_TABLE);
         qcow2_put_be32(buf + ext + 4, (uint32_t) (FEATURE_NAMES * FEATURE_NAME_ENTRY));
         ext += 8;
@@ -1185,19 +1170,8 @@ qcow2_create(const qcow2_create_params_t *params)
         buf = NULL;
     }
 
-    if (ret == QCOW2_OK) {
-        buf = (uint8_t *) calloc((size_t) l1_clusters, (size_t) cs);
-        if (!buf)
-            ret = QCOW2_ERR_NO_MEMORY;
-        for (uint64_t i = 0; (ret == QCOW2_OK) && (i < l2_count); i++)
-            qcow2_put_be64(buf + i * 8, (l2_offset + i * cs) | OFLAG_COPIED);
-        if (ret == QCOW2_OK)
-            ret = qcow2_file_write(fp, l1_offset, buf, (size_t) (l1_clusters * cs));
-        free(buf);
-        buf = NULL;
-    }
     if (ret == QCOW2_OK)
-        ret = qcow2_file_write_zeroes(fp, l2_offset, l2_count * cs);
+        ret = qcow2_file_write_zeroes(fp, l1_offset, l1_clusters * cs);
 
     if ((fflush(fp) != 0) && (ret == QCOW2_OK))
         ret = QCOW2_ERR_IO;
