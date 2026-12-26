@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-25 18:48+0000\n"
+"PO-Revision-Date: 2026-12-26 14:37+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -1046,19 +1046,19 @@ msgid "Cylinders:"
 msgstr "Циліндри:"
 
 msgid "Sector size:"
-msgstr ""
+msgstr "Розмір сектору:"
 
 msgid "Sector size in bytes"
-msgstr ""
+msgstr "Розмір сектору в байтах"
 
 msgid "256-byte sector images are only offered on PC-98 machines"
-msgstr ""
+msgstr "Образи дисків з секторами 256 байт доступні лише для комп'ютерів PC-98"
 
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
-msgstr ""
+msgstr "PC-9801-27 використовує сектори 256 байт для жорстких дисків SASI"
 
 msgid "Image creation on this interface uses 512-byte sectors"
-msgstr ""
+msgstr "Створення образів для цього інтерфейсу використовує сектори 512 байтів"
 
 msgid "Size (MB):"
 msgstr "Розмір (МБ):"
@@ -1667,6 +1667,8 @@ msgstr "Ласкаво просимо до 86Box!"
 
 msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
 msgstr ""
+"<html><head/><body><h1>Ласкаво просимо до 86Box!</h1><p>Щоб розпочати, <a "
+"href=\"#newmachine\">створіть новий комп'ютер</a>.</p></body></html>"
 
 msgid "Internal device"
 msgstr "Вбудований пристрій"
@@ -4594,13 +4596,13 @@ msgid "(Near) Letter"
 msgstr "Висока"
 
 msgid "Draft font"
-msgstr ""
+msgstr "Чернетковий шрифт"
 
 msgid "Dot Matrix"
-msgstr ""
+msgstr "Матричний"
 
 msgid "Dot Matrix Mono"
-msgstr ""
+msgstr "Матричний (монохром)"
 
 msgid "Auto LF"
 msgstr "Автоматичне перенесення"
