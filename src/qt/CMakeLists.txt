@@ -234,6 +234,8 @@ add_library(ui STATIC
     qt_deviceconfig.cpp
     qt_deviceconfig.hpp
     qt_deviceconfig.ui
+    qt_couriersettings.cpp
+    qt_couriersettings.hpp
     qt_deviceconfig_pc98_118.cpp
     qt_deviceconfig_pc98_118.hpp
     qt_joystickconfiguration.cpp

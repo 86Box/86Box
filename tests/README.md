@@ -62,6 +62,15 @@ transfers, terminal count with and without TC STOP, auto load, the page
 registers and the CPU clocks charged. Memory, I/O space and CPU are stubs; it
 does not boot a machine.
 
+# USRobotics Courier
+
+Build `courier_tests` and `char_courier_sip_tests` with `BUILD_TESTING=ON`, then
+run `ctest --test-dir build -R '^Courier' --output-on-failure`.
+The first checks the modem's stored settings and the exchange's DTMF receiver.
+The second runs the SIP line against a small server on the loopback interface:
+signing in, a refused password, calls both ways, sound and hanging up; it is not
+built on Windows. Neither needs the modem's ROMs, so neither runs the modem.
+
 # QCOW2 disk images
 
 Build `hdd_image_tests` with `BUILD_TESTING=ON`, then run

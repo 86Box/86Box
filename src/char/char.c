@@ -80,6 +80,7 @@ static const struct {
     { &char_stdio_com_device },
     { &char_loopback_com_device },
     { &char_fujinet_com_device },
+    { &char_courier_com_device },
     { &char_midi_com_device },
 #ifdef USE_AUTOMATION
     { &char_automation_com_device },

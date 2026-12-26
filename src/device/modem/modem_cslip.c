@@ -254,6 +254,11 @@ cslip_compress(cslip_ctx_t *ctx, const uint8_t *in, int in_len,
         return in_len;
     }
 
+    /* Short Ethernet frames are padded, and a compressed packet has no length to tell by. */
+    const uint16_t ip_len = vj_get16(in + IP_LEN);
+    if (ip_len >= ip_hdr_len && ip_len < in_len)
+        in_len = ip_len;
+
     /* Only compress TCP */
     if (in[IP_PROTO] != 6) { /* TCP = protocol 6 */
         *type = VJ_TYPE_IP;

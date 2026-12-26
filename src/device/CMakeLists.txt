@@ -26,6 +26,7 @@ add_library(dev OBJECT
     cartridge.c
     cassette.c
     clock_ics9xxx.c
+    courier_isa.c
     dell_jumper.c
     gal16v8.c
     hasp.c

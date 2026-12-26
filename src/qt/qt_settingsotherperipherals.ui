@@ -195,6 +195,41 @@
               </property>
              </widget>
             </item>
+
+           </layout>
+          </item>
+          <item row="5" column="0">
+           <layout class="QHBoxLayout" name="horizontalLayoutCourier">
+            <property name="topMargin">
+             <number>0</number>
+            </property>
+            <item>
+             <widget class="QCheckBox" name="checkBoxCourier">
+              <property name="text">
+               <string>USRobotics Courier V.Everything internal modem</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="horizontalSpacerCourier">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>40</width>
+                <height>20</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+            <item>
+             <widget class="QPushButton" name="pushButtonConfigureCourier">
+              <property name="text">
+               <string>Configure</string>
+              </property>
+             </widget>
+            </item>
            </layout>
           </item>
 
@@ -685,6 +720,8 @@
   <tabstop>pushButtonConfigureKeyCard</tabstop>
   <tabstop>checkBoxSoftPower</tabstop>
   <tabstop>pushButtonConfigureSoftPower</tabstop>
+  <tabstop>checkBoxCourier</tabstop>
+  <tabstop>pushButtonConfigureCourier</tabstop>
   <tabstop>comboBoxMemExpCard1</tabstop>
   <tabstop>pushButtonConfigureMemExpCard1</tabstop>
   <tabstop>comboBoxMemExpCard2</tabstop>

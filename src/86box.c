@@ -79,6 +79,8 @@
 #include <86box/pcmcia.h>
 #include <86box/lpt.h>
 #include <86box/serial.h>
+#include <86box/char.h>
+#include <86box/char_courier.h>
 #include <86box/keyboard.h>
 #include <86box/vid_video_input.h>
 #include <86box/fm_radio.h>
@@ -197,6 +199,7 @@ int      video_vk_device                        = 0;              /* (C) video *
 int      bugger_enabled                         = 0;              /* (C) enable ISAbugger */
 int      novell_keycard_enabled                 = 0;              /* (C) enable Novell NetWare 2.x key card emulation. */
 int      postcard_enabled                       = 0;              /* (C) enable POST card */
+int      courier_isa_enabled                    = 0;              /* (C) enable the internal USRobotics Courier */
 int      virtio_rng_enabled                     = 0;              /* (C) enable the VirtIO entropy source */
 int      virtio_balloon_enabled                 = 0;              /* (C) enable the VirtIO memory balloon */
 int      unittester_enabled                     = 0;              /* (C) enable unit tester device */
@@ -1992,6 +1995,10 @@ pc_reset_hard_init(void)
 
     /* Reset and reconfigure the Network Card layer. */
     network_reset();
+
+    /* The internal modem has a UART of its own, in the slot that the serial card leaves. */
+    if (courier_isa_enabled && device_is_valid(&courier_isa_device, machine))
+        device_add(&courier_isa_device);
 
     /* Attach configured COM character devices after the network cards. */
     serial_devices_init();

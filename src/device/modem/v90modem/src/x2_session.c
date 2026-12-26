@@ -177,8 +177,8 @@ static int record_bit(void *context)
 {
     x2_session_t *s=context;
     if(s->record_position==0 && s->reneg && s->record_ack_built!=s->reneg_ack)build_record(s);
-    unsigned bit=s->record_bits[s->record_position++];
-    if(s->record_position==sizeof(s->record_bits))s->record_position=0;
+    unsigned bit=s->record_position<X2_RECORD_BITS?s->record_bits[s->record_position]:0;
+    if(++s->record_position>=x2_record_length(&s->training_mapper.config))s->record_position=0;
     return (int)bit;
 }
 static int payload_bit(void *context)
@@ -225,7 +225,8 @@ static void stage(x2_session_t *s, x2_session_stage_t next)
          * unlike the Courier's four-word upstream MP. CBB5's data-bank
          * rebuild is not executed in the successful native startup.
          * C9F8 resets source/parity before the 54-sample alignment word.
-         * The 85 protected/framing bits occupy four 24-bit mapper frames;
+         * The 85 protected/framing bits occupy whole mapper frames, four
+         * of 24 bits at MD=5 (x2_record_length);
          * B58B supplies zero fill until the next record starts. Retain the
          * native ACK/expanded/64-state flags; N2 is the upstream rate,
          * independently from the PCM index. Courier B06E tests bit 13 for
@@ -268,7 +269,7 @@ static void info_bit(x2_session_t *s,x2_info_hypothesis_t *h,unsigned bit)
     h->bits[h->count-1]=(uint8_t)bit;
     unsigned length=h->count++;
     uint32_t body;
-    if(!s->client && s->peer_info_valid && length==23 && !x2_info_decode(h->bits,7,&body)) {
+    if(!s->client && s->peer_info_valid && !s->peer_not_client && length==23 && !x2_info_decode(h->bits,7,&body)) {
         unsigned index,high;
         /* At startup we answer; in our retrain the marker comes the other
            way round (69, x2_session_client_retrain). */
@@ -289,7 +290,7 @@ static void info_bit(x2_session_t *s,x2_info_hypothesis_t *h,unsigned bit)
     } else if(s->client) {
         /* Clause 12.2 from the client side: the peer must be the server. */
         if(x2_info_role_select(s->info_body,body)!=X2_ROLE_CLIENT)return;
-    } else if(body&0x1800)return;
+    } else s->peer_not_client=(body&0x1800)!=0;
     unsigned repeated=s->peer_info_valid && s->stage==X2_TONE_A && !s->a_reversals;
     s->peer_capabilities=(uint16_t)body;s->peer_info_valid=1;++s->accepted_frames;
     /* Ie030002 95cb..95d4: ffd9 |= 4, the -6 dBm constellation, when both

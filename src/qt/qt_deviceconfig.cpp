@@ -32,10 +32,12 @@
 #include <QIcon>
 #include <QLineEdit>
 #include <QLabel>
+#include <QMessageBox>
 #include <QDir>
 #include <QRegularExpression>
 #include <QScreen>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSet>
 #include <QStandardItemModel>
@@ -61,10 +63,14 @@ extern "C" {
 #include <86box/network.h>
 #include <86box/scsi.h>
 #include <86box/sound.h>
+#include <86box/serial.h>
+#include <86box/char_courier.h>
+#include <86box/char.h>
 }
 
 #include "qt_filefield.hpp"
 #include "qt_elidingcombobox.hpp"
+#include "qt_couriersettings.hpp"
 #include "qt_deviceconfig_pc98_118.hpp"
 #include "qt_models_common.hpp"
 #include "qt_util.hpp"
@@ -717,6 +723,82 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
     if (device == &pc98_118_device)
         pc98_118_ui::configure(&dc, tr("PnP assigned"), tr("Not applicable (PnP off)"), tr("Not applicable (machine group)"));
 
+    /* The modem's own settings are not in the configuration but in its
+       EEPROM, which is only written if this dialog is accepted. */
+    const bool is_courier = (device == &courier_isa_device) || (device == &char_courier_com_device);
+    QByteArray courier_image;
+    if (is_courier) {
+        auto *button = new QPushButton(tr("Modem settings…"));
+        button->setObjectName(QStringLiteral("courier_settings"));
+        connect(button, &QPushButton::clicked, &dc, [&dc, &courier_image, instance] {
+            CourierSettings editor(courier_image.isEmpty() ? CourierSettings::load(instance) : courier_image, &dc);
+            if (editor.exec() == QDialog::Accepted)
+                courier_image = editor.image();
+        });
+        int                   row = -1;
+        QFormLayout::ItemRole role;
+        dc.ui->formLayout->getWidgetPosition(dc.findChild<QLineEdit *>("number"), &row, &role);
+        dc.ui->formLayout->insertRow(row + 1, tr("Stored settings").append(Preferences::labelColon()), button);
+
+        /* The model is not a setting of its own: it goes with the firmware. This
+           box chooses which versions the other lists. */
+        struct Version {
+            QString  name;
+            QVariant data;
+            int      model;
+        };
+        static constexpr struct {
+            const char *prefix;
+            const char *name;
+        } models[]         = COURIER_MODELS;
+        auto          *firmware = dc.findChild<QComboBox *>("firmware");
+        auto          *model    = new QComboBox;
+        QList<Version> versions;
+        const auto     model_of = [](const char *id) {
+            for (int i = static_cast<int>(std::size(models)) - 1; i > 0; i--)
+                if (!strncmp(id, models[i].prefix, strlen(models[i].prefix)))
+                    return i;
+            return 0;
+        };
+        for (int i = 0; firmware && (i < firmware->count()); i++) {
+            const auto data = firmware->itemData(i);
+            versions.append({ firmware->itemText(i), data, model_of(config->bios[data.toInt()].internal_name) });
+        }
+        for (int i = 0; i < static_cast<int>(std::size(models)); i++)
+            if (std::any_of(versions.cbegin(), versions.cend(), [i](const Version &version) { return version.model == i; }))
+                model->addItem(tr(models[i].name), i);
+        model->setObjectName(QStringLiteral("courier_model"));
+        model->setEnabled(model->count() > 1);
+        const auto list_versions = [firmware, model, versions](const QVariant &chosen) {
+            firmware->clear();
+            for (const auto &version : versions)
+                if (version.model == model->currentData().toInt())
+                    firmware->addItem(version.name, version.data);
+            firmware->setCurrentIndex(std::max(0, firmware->findData(chosen)));
+            firmware->setEnabled(firmware->count() > 1);
+        };
+        if (firmware) {
+            const auto chosen = firmware->currentData();
+            model->setCurrentIndex(model->findData(model_of(config->bios[chosen.toInt()].internal_name)));
+            list_versions(chosen);
+            connect(model, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc, [list_versions] { list_versions({}); });
+        }
+        dc.ui->formLayout->insertRow(0, tr("Model").append(Preferences::labelColon()), model);
+
+        /* Which of the options count depends on the line. */
+        auto      *line   = dc.findChild<QComboBox *>("line"); /* The rule above the buttons has this name too. */
+        const auto update = [&dc, line] {
+            const int kind = line->currentData().toInt();
+            for (const auto &option : { std::make_pair("other_hosts", kind != COURIER_LINE_NONE),
+                                        std::make_pair("internet_number", kind == COURIER_LINE_OUTSIDE),
+                                        std::make_pair("sip_server", kind == COURIER_LINE_SIP) })
+                if (auto *widget = dc.findChild<QWidget *>(option.first))
+                    widget->parentWidget()->setEnabled(option.second);
+        };
+        connect(line, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc, update);
+        update();
+    }
+
     if (has_pages) {
         const QSize preferredSize = dc.sizeHint();
         auto *scroll = new QScrollArea;
@@ -755,8 +837,11 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         const int border = 2 * dc.style()->pixelMetric(QStyle::PM_DefaultFrameWidth, nullptr, &dc);
         const int caption = dc.style()->pixelMetric(QStyle::PM_TitleBarHeight, nullptr, &dc);
         const QSize workArea = util::screenOfWidget(&dc)->availableGeometry().size();
-        const QSize contentSize = tabs ? preferredSize.expandedTo(dc.sizeHint()) : preferredSize;
-        dc.resize(contentSize.boundedTo(workArea - QSize(border, border + caption)));
+        const QSize available = workArea - QSize(border, border + caption);
+        QSize contentSize = tabs ? preferredSize.expandedTo(dc.sizeHint()) : preferredSize;
+        if (contentSize.height() > available.height()) /* room for the scroll bar beside the page */
+            contentSize.rwidth() += scroll->verticalScrollBar()->sizeHint().width();
+        dc.resize(contentSize.boundedTo(available));
     } else {
         const auto device_label = new QLabel(DeviceName(device, device->internal_name, -1));
         device_label->setAlignment(Qt::AlignCenter);
@@ -814,6 +899,12 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
     if (dc.exec() == QDialog::Accepted) {
         if (config == NULL)
             return 0;
+
+        if (!courier_image.isEmpty() && (courier_image != CourierSettings::load(instance))) {
+            if (!CourierSettings::save(instance, courier_image))
+                QMessageBox::critical(settings, tr("Modem settings"), tr("The file could not be written."));
+            has_changed |= 1;
+        }
 
         for (config = device->config; config->type != CONFIG_END; ++config) {
             const int config_type = config->type & CONFIG_TYPE_MASK;
