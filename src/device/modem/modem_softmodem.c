@@ -1156,6 +1156,8 @@ sm_handle_upstream_byte(modem_softmodem_t *sm, uint8_t data)
                 sm_slip_tx_packet(sm, sm->slip_tx_buf, (uint32_t) sm->slip_tx_count);
                 sm->slip_tx_count = 0;
             }
+        } else if (data == SLIP_END) { /* that was too long for a packet */
+            sm->slip_tx_count = 0;
         }
     } else {
         sm_tcp_enqueue_tx(sm, data);
