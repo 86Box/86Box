@@ -73,6 +73,7 @@ constexpr int cardHeight = 62;
 constexpr int portRadius = 5;
 constexpr int grabRadius = 17;
 constexpr int dropMargin = 18;
+constexpr int socketRow = 20; // Height of a labelled input.
 const QSize thumbnailSize(120, 76);
 
 bool videoSource(Kind kind, int domain)
@@ -246,6 +247,43 @@ populateRfChannels(QComboBox *rfChannel, int signal, int channel)
     rfChannel->setCurrentIndex(rfChannel->findData(video_input_rf_channel_for(signal, channel)));
 }
 
+/* Cut a long name at its end, but keep the number that tells two alike apart ("… #2"). */
+QString
+elidedSocket(const QFontMetrics &metrics, const QString &name, int width)
+{
+    const int     hash   = name.lastIndexOf(QStringLiteral(" #"));
+    const QString number = hash < 0 ? QString() : name.mid(hash);
+
+    if (number.isEmpty() || (metrics.horizontalAdvance(name) <= width))
+        return metrics.elidedText(name, Qt::ElideRight, width);
+    return metrics.elidedText(name.left(hash), Qt::ElideRight, width - metrics.horizontalAdvance(number)) + number;
+}
+
+/* Text on a block that works as a button. */
+class BlockLink final : public QGraphicsSimpleTextItem {
+public:
+    BlockLink(QGraphicsItem *block, const QString &text, const QRectF &row, std::function<void()> clicked)
+        : QGraphicsSimpleTextItem(text, block), clicked(std::move(clicked))
+    {
+        setBrush(QApplication::palette().color(QPalette::Link));
+        setCursor(Qt::PointingHandCursor);
+        setPos(row.left(), row.center().y() - boundingRect().height() / 2);
+    }
+
+protected:
+    void mousePressEvent(QGraphicsSceneMouseEvent *event) override { event->setAccepted(event->button() == Qt::LeftButton); }
+
+    void mouseReleaseEvent(QGraphicsSceneMouseEvent *event) override
+    {
+        /* It rebuilds the scene, and with that deletes this. */
+        if (contains(event->pos()))
+            QTimer::singleShot(0, scene(), clicked);
+    }
+
+private:
+    std::function<void()> clicked;
+};
+
 class RoutingBlock : public QGraphicsItem {
 public:
     RoutingBlock(int id, Kind kind, int domain, QString title, QString subtitle,
@@ -259,13 +297,35 @@ public:
 
     QRectF boundingRect() const override
     {
-        return QRectF(-11, -2, cardWidth + 22, blockHeight(kind, domain) + 4);
+        return QRectF(-11, -2, width + 22, height() + 4);
     }
+
+    int height() const
+    {
+        return sockets.isEmpty() ? blockHeight(kind, domain) : cardHeight + int(sockets.size() + hasLink) * socketRow;
+    }
+
+    void setLayout(const Node &node, std::function<void()> linkClicked)
+    {
+        prepareGeometryChange();
+        sockets = node.sockets;
+        width   = node.blockWidth ? node.blockWidth : cardWidth;
+        hasLink = !node.link.isEmpty();
+        if (hasLink)
+            new BlockLink(this, node.link, QRectF(13, cardHeight + (sockets.size() - .5) * socketRow, width - 26, socketRow),
+                          std::move(linkClicked));
+    }
+
+    int inputCount() const { return sockets.isEmpty() ? ports(kind) : int(sockets.size()); }
 
     QPointF socket(int port) const
     {
-        return port < 0 ? QPointF(cardWidth, cardHeight / 2) : portPosition(port, ports(kind));
+        if (port < 0)
+            return QPointF(width, cardHeight / 2);
+        return sockets.isEmpty() ? portPosition(port, ports(kind)) : QPointF(0, cardHeight + port * socketRow);
     }
+
+    QString socketName(int port) const { return sockets.isEmpty() ? portName(kind, port) : sockets.value(port); }
 
     void highlightSocket(int port, bool allowed = true)
     {
@@ -297,7 +357,7 @@ public:
         const QColor focus = valid ? highlight : unresolvedColor;
         painter->setPen(QPen(hot ? focus : isSelected() ? highlight : border, hot || isSelected() ? 2 : 1));
         painter->setBrush(fill);
-        painter->drawRoundedRect(QRectF(0, 0, cardWidth, blockHeight(kind, domain)), 6, 6);
+        painter->drawRoundedRect(QRectF(0, 0, width, height()), 6, 6);
         painter->setPen(palette.color(QPalette::Text));
         auto font = painter->font();
         font.setBold(true);
@@ -307,14 +367,14 @@ public:
         const QString subheading = detail < 0 ? subtitle : title.mid(detail + 2, title.size() - detail - 3);
         const bool midi = domain == INPUT_ROUTE_MIDI && endpoint;
         const bool media = audioEndpoint(kind, domain) || videoSource(kind, domain);
-        const int labelWidth = cardWidth - (midi && subheading.isEmpty() ? 43 : 26);
+        const int labelWidth = width - (midi && subheading.isEmpty() ? 43 : 26);
         const auto label = painter->fontMetrics().elidedText(heading, Qt::ElideRight, labelWidth);
         painter->drawText(QRectF(13, 0, labelWidth, subheading.isEmpty() ? (media ? 50 : cardHeight) : 33),
                           Qt::AlignVCenter, label);
         if (!subheading.isEmpty()) {
             font.setBold(false);
             painter->setFont(font);
-            const int detailWidth = cardWidth - (midi ? 43 : 26);
+            const int detailWidth = width - (midi ? 43 : 26);
             const auto description = painter->fontMetrics().elidedText(subheading, Qt::ElideRight, detailWidth);
             painter->drawText(QRectF(13, 25, detailWidth, 19), Qt::AlignVCenter, description);
         }
@@ -358,15 +418,23 @@ public:
             painter->drawEllipse(QPointF(128, subheading.isEmpty() ? cardHeight / 2 : 35),
                                  midiActive ? 5 : 4, midiActive ? 5 : 4);
         }
+        if (!sockets.isEmpty()) {
+            font.setBold(false);
+            painter->setFont(font);
+            painter->setPen(palette.color(QPalette::Text));
+            for (int port = 0; port < inputCount(); ++port)
+                painter->drawText(QRectF(13, socket(port).y() - socketRow / 2, width - 26, socketRow), Qt::AlignVCenter,
+                                  elidedSocket(painter->fontMetrics(), sockets.at(port), width - 26));
+        }
         painter->setBrush(endpoint ? accent : highlight);
         painter->setPen(QPen(fill, 1));
-        for (int port = 0; port < ports(kind); ++port) {
+        for (int port = 0; port < inputCount(); ++port) {
             if (kind == MidiSlot)
                 painter->setBrush(midiInputColors[port]);
-            painter->drawEllipse(portPosition(port, ports(kind)), portRadius, portRadius);
+            painter->drawEllipse(socket(port), portRadius, portRadius);
         }
         if (hasOutputSocket(kind))
-            painter->drawEllipse(QPointF(cardWidth, cardHeight / 2), portRadius, portRadius);
+            painter->drawEllipse(QPointF(width, cardHeight / 2), portRadius, portRadius);
         if (hot) {
             painter->setBrush(Qt::NoBrush);
             painter->setPen(QPen(focus, 2));
@@ -376,7 +444,7 @@ public:
             if (warningInputs & (1u << port))
                 drawWarning(painter, portPosition(port, ports(kind)) + QPointF(2, -11));
         if (warningOutput)
-            drawWarning(painter, QPointF(cardWidth - 2, cardHeight / 2 - 11));
+            drawWarning(painter, QPointF(width - 2, cardHeight / 2 - 11));
     }
 
     QVariant itemChange(GraphicsItemChange change, const QVariant &value) override
@@ -401,6 +469,9 @@ public:
     int domain;
     QString title;
     QString subtitle;
+    QStringList sockets;
+    int width = cardWidth;
+    bool hasLink = false;
     QString previewStatus;
     QImage previewImage;
     qreal peak[2] = { -60, -60 };
@@ -422,8 +493,8 @@ struct RoutingWire {
 
     void updatePath() const
     {
-        const auto from = source->pos() + QPointF(cardWidth, cardHeight / 2);
-        const auto to = destination->pos() + portPosition(port, ports(destination->kind));
+        const auto from = source->pos() + source->socket(-1);
+        const auto to = destination->pos() + destination->socket(port);
         path->setPath(wirePath(from, to));
     }
 };
@@ -461,6 +532,7 @@ public:
         rebuilding = true;
         fitScene.stop();
         cancelWire();
+        pressedWire = selectedWire = nullptr;
         hoveredWire = nullptr;
         hoveredSocket = nullptr;
         blocks.clear();
@@ -479,7 +551,7 @@ public:
                 subtitle = node.value.isEmpty() ? SettingsInputRouting::tr("Empty") : node.value;
             else if (node.kind == HostAudio)
                 subtitle = node.value.isEmpty() ? SettingsInputRouting::tr("Follow Sound settings") : node.value;
-            else if (node.kind == FileOutput || node.kind == HostPlayback)
+            else if (node.kind == FileOutput || node.kind == HostPlayback || node.kind == NetworkCard || node.kind == NetworkHost)
                 subtitle = node.secondary;
             else if (node.kind == MidiPlaybackDevice)
                 subtitle = node.value;
@@ -507,6 +579,7 @@ public:
             }
             if (node.kind == MidiSlot)
                 tooltip += '\n' + SettingsInputRouting::tr("MIDI (top), MPU-401 (bottom)");
+            block->setLayout(node, [this] { page->toggleInterfaces(); });
             block->setToolTip(tooltip);
             block->setPos(node.position);
             addItem(block);
@@ -530,6 +603,14 @@ public:
                 audioRoutes.gains.remove(node.id);
         }
         refreshFeedback();
+    }
+
+    bool disconnectSelected()
+    {
+        if (!selectedWire)
+            return false;
+        page->disconnectNodes(selectedWire->source->id, selectedWire->destination->id, selectedWire->port);
+        return true;
     }
 
     void setFeedbackVisible(bool visible)
@@ -601,6 +682,10 @@ public:
             wires.append({ source, destination, port, path });
             wires.last().updatePath();
         };
+        for (const auto &wire : page->networkWires)
+            addWire(blocks.value(wire.card), blocks.value(wire.host), wire.port, !wire.warning.isEmpty(), wire.muted, wire.warning);
+        if (page->domain == Network)
+            return;
         for (const auto &sink : page->nodes) {
             if (sink.kind != FileOutput)
                 continue;
@@ -658,10 +743,13 @@ protected:
         }
         for (const auto *block : blocks) {
             const auto local = event->scenePos() - block->pos();
-            for (int port = 0; port < ports(block->kind); ++port) {
-                if (QLineF(local, portPosition(port, ports(block->kind))).length() > portRadius + 3)
+            for (int port = 0; port < block->inputCount(); ++port) {
+                /* The name of a labelled input may be cut short: tell it on the whole row. */
+                const bool onRow = !block->sockets.isEmpty() && (local.x() >= 0) && (local.x() <= block->width) &&
+                                   (qAbs(local.y() - block->socket(port).y()) <= socketRow / 2);
+                if (!onRow && (QLineF(local, block->socket(port)).length() > portRadius + 3))
                     continue;
-                QString name = portName(block->kind, port);
+                QString name = block->socketName(port);
                 if (block->kind == MidiSlot) {
                     name = SettingsInputRouting::tr("%1 input").arg(name);
                     const auto *node = InputGraph::find(page->nodes, block->id);
@@ -673,7 +761,7 @@ protected:
                 return;
             }
             if (hasOutputSocket(block->kind) &&
-                QLineF(local, QPointF(cardWidth, cardHeight / 2)).length() <= portRadius + 3) {
+                QLineF(local, block->socket(-1)).length() <= portRadius + 3) {
                 QToolTip::showText(event->screenPos(), page->domain == AudioPlayback ?
                         SettingsInputRouting::tr("Drag to add an output. Shift-drag to replace all outputs.") :
                         SettingsInputRouting::tr("%1 output").arg(block->title), page->view);
@@ -713,12 +801,26 @@ protected:
             menu.addAction(SettingsInputRouting::tr("Properties…"), page, [this, id] { page->editProperties(id); });
             menu.addAction(SettingsInputRouting::tr("Delete"), page, [this, id] { page->removeBlock(id); });
         } else if (cable && cable->destination->kind == FileOutput) {
-            menu.addAction(SettingsInputRouting::tr("Disconnect"), page,
-                           [this, src = cable->source->id, dst = cable->destination->id] { page->disconnectFile(src, dst); });
+            addDisconnect(menu, *cable);
         }
         if (!menu.isEmpty()) {
             event->accept();
             menu.exec(event->screenPos());
+            return;
+        }
+        if (page->domain == Network) {
+            const auto *wire = block ? nullptr : wireAt(event->scenePos());
+            const int   card = block ? block->id : wire ? wire->source->id : 0;
+            if (block && block->kind == NetworkCard)
+                menu.addAction(SettingsInputRouting::tr("Properties…"), page, [this, card] { page->editNetworkCard(card); });
+            if (block && block->hasLink)
+                menu.addAction(page->node(card)->link, page, [this] { page->toggleInterfaces(); });
+            for (const auto &link : wires)
+                if (link.source->id == card)
+                    addDisconnect(menu, link);
+            event->accept();
+            if (!menu.isEmpty())
+                menu.exec(event->screenPos());
             return;
         }
         if (page->domain == VideoPlayback) {
@@ -740,10 +842,7 @@ protected:
                     addMonitorMenu(menu, source, QPointF(455, node->position.y()));
                 }
             } else if (const auto *wire = wireAt(event->scenePos())) {
-                if (wire->destination->kind == MonitorWindow)
-                    menu.addAction(SettingsInputRouting::tr("Disconnect"), page, [this, id = wire->destination->id] {
-                        page->connectNodes(0, id, 0);
-                    });
+                addDisconnect(menu, *wire);
             } else {
                 auto *add = menu.addAction(SettingsInputRouting::tr("Add monitor window"), page, [this, position = event->scenePos()] {
                     page->addMonitorWindows(0, position, { QRect(0, 0, 100, 100) });
@@ -762,22 +861,7 @@ protected:
                 const int id = block->id;
                 menu.addAction(SettingsInputRouting::tr("Properties…"), page, [this, id] { page->editProperties(id); });
             } else if (const auto *wire = wireAt(event->scenePos())) {
-                if (page->domain == AudioPlayback) {
-                    const int slot = page->node(wire->source->id)->hardwareSlot;
-                    const QString name = page->node(wire->destination->id)->value;
-                    menu.addAction(SettingsInputRouting::tr("Disconnect"), page, [this, slot, name] {
-                        auto targets = page->playbackTargets(slot);
-                        targets.removeAll(name);
-                        page->setPlaybackTargets(slot, targets);
-                        page->setStatus();
-                        rebuild();
-                    });
-                } else if (page->domain == MidiPlayback) {
-                    menu.addAction(SettingsInputRouting::tr("Disconnect"), page, [this] {
-                        page->soundSettings->selectMidiOutput(0);
-                        page->refreshSoundOutput();
-                    });
-                }
+                addDisconnect(menu, *wire);
             }
             event->accept();
             if (!menu.isEmpty())
@@ -831,9 +915,7 @@ protected:
                 menu.addAction(SettingsInputRouting::tr("Delete"), page, [this, id] { page->removeBlock(id); });
             }
         } else if (const auto *wire = wireAt(position)) {
-            menu.addAction(SettingsInputRouting::tr("Disconnect"), page, [this, id = wire->destination->id, port = wire->port] {
-                page->connectNodes(0, id, port);
-            });
+            addDisconnect(menu, *wire);
         } else {
             auto *add = menu.addMenu(SettingsInputRouting::tr("Add block"));
             add->addSection(SettingsInputRouting::tr("Sources"));
@@ -912,10 +994,21 @@ protected:
             return;
         }
         clearHover();
+        selectWire(nullptr);
         if (event->button() == Qt::LeftButton) {
+            pressPosition = event->scenePos();
             anchor = socketAt(event->scenePos(), false);
+            if (!anchor.block && !blockAt(event->scenePos())) {
+                const auto *wire = wireAt(event->scenePos());
+                if (wire && page->canDisconnect(wire->source->id, wire->destination->id)) {
+                    clearSelection();
+                    selectWire(wire);
+                    pressedWire = wire;
+                    event->accept();
+                    return;
+                }
+            }
             if (anchor.block) {
-                pressPosition = event->scenePos();
                 anchor.block->highlightSocket(anchor.port);
                 preview = addPath(QPainterPath());
                 preview->setZValue(1);
@@ -930,8 +1023,15 @@ protected:
 
     void mouseMoveEvent(QGraphicsSceneMouseEvent *event) override
     {
+        const bool far = (event->scenePos() - pressPosition).manhattanLength() >= QApplication::startDragDistance();
+        if (pressedWire && far)
+            grabWire(pressedWire);
         if (preview) {
-            dragged |= (event->scenePos() - pressPosition).manhattanLength() >= QApplication::startDragDistance();
+            /* Pulling on a connected input takes its cable. A click still starts a new one. */
+            if (!dragged && far && !clickConnect && anchor.port >= 0)
+                if (const auto *wire = wireInto(anchor))
+                    grabWire(wire);
+            dragged |= far;
             updateWire(event->scenePos());
             event->accept();
             return;
@@ -951,6 +1051,11 @@ protected:
 
     void mouseReleaseEvent(QGraphicsSceneMouseEvent *event) override
     {
+        if (pressedWire && !preview) {
+            pressedWire = nullptr;
+            event->accept();
+            return;
+        }
         if (!preview) {
             QGraphicsScene::mouseReleaseEvent(event);
             return;
@@ -981,7 +1086,7 @@ private:
             if (!block || (drop && block == anchor.block))
                 continue;
             const auto local = position - block->pos();
-            const QRectF body(0, 0, cardWidth, blockHeight(block->kind, block->domain));
+            const QRectF body(0, 0, block->width, block->height());
             const bool inside = drop && body.contains(local);
             if (drop && !body.adjusted(-radius, -radius, radius, radius).contains(local))
                 continue;
@@ -990,7 +1095,7 @@ private:
             const bool output = (!drop || anchor.port >= 0) && hasOutputSocket(block->kind) &&
                                 (!monitor || block->kind == Monitor);
             const bool input = (!drop || anchor.port < 0) && (!monitor || block->kind == MonitorWindow || block->kind == FileOutput);
-            const int count = input ? ports(block->kind) : 0;
+            const int count = input ? block->inputCount() : 0;
             if (!output && !count)
                 continue;
             if (inside)
@@ -1023,7 +1128,7 @@ private:
         const bool reverse = anchor.port >= 0;
         const Socket out = reverse ? target : anchor;
         const Socket in = reverse ? anchor : target;
-        const bool valid = !target.block || canConnect(page->nodes, out.block->id, in.block->id, in.port);
+        const bool valid = !target.block || canJoin(out, in);
         if (target.block)
             target.block->highlightSocket(target.port, valid);
         auto color = page->palette().color(QPalette::Active, QPalette::Highlight);
@@ -1039,6 +1144,9 @@ private:
             anchor.block->highlightSocket(RoutingBlock::NoSocket);
         if (target.block)
             target.block->highlightSocket(RoutingBlock::NoSocket);
+        if (grabbedWire)
+            grabbedWire->path->setVisible(true);
+        grabbedWire = pressedWire = nullptr;
         anchor = {};
         target = {};
         dragged = clickConnect = false;
@@ -1046,9 +1154,62 @@ private:
         preview = nullptr;
     }
 
+    bool canJoin(const Socket &out, const Socket &in) const
+    {
+        return page->domain == Network ? page->canConnectNetwork(out.block->id, in.block->id, in.port) :
+                                         canConnect(page->nodes, out.block->id, in.block->id, in.port);
+    }
+
+    /* The cable to take when pulling on an input: the only one there, or the selected one. */
+    const RoutingWire *wireInto(const Socket &input) const
+    {
+        const RoutingWire *found = nullptr;
+        for (const auto &wire : wires) {
+            if (wire.destination != input.block || wire.port != input.port ||
+                !page->canDisconnect(wire.source->id, wire.destination->id))
+                continue;
+            if (found)
+                return nullptr;
+            found = &wire;
+        }
+        return found;
+    }
+
+    /* Move the far end of a cable. It goes on from its source as a new one would. */
+    void grabWire(const RoutingWire *wire)
+    {
+        cancelWire();
+        grabbedWire = wire;
+        wire->path->setVisible(false);
+        anchor = { blocks.value(wire->source->id), -1 };
+        anchor.block->highlightSocket(anchor.port);
+        preview = addPath(QPainterPath());
+        preview->setZValue(1);
+        preview->setAcceptedMouseButtons(Qt::NoButton);
+    }
+
+    void moveWire(const RoutingWire &wire, const Socket &other, bool replace)
+    {
+        const int source = wire.source->id, destination = wire.destination->id, port = wire.port;
+        const int target = other.block ? other.block->id : 0;
+        const bool valid = target && canJoin(anchor, other);
+        cancelWire();
+        if (target == destination && other.port == port)
+            return;
+        /* A network card has one connection, so the new one takes its place. */
+        if (!target || (valid && page->domain != Network))
+            page->disconnectNodes(source, destination, port);
+        if (target)
+            page->connectNodes(source, target, other.port, replace);
+    }
+
     void finishWire(QGraphicsSceneMouseEvent *event)
     {
         const auto other = socketAt(event->scenePos(), true);
+        if (grabbedWire) {
+            moveWire(*grabbedWire, other, event->modifiers() & Qt::ShiftModifier);
+            return;
+        }
         const Socket out = anchor.port < 0 ? anchor : other;
         const Socket in = anchor.port < 0 ? other : anchor;
         cancelWire();
@@ -1068,17 +1229,29 @@ private:
     {
         if (path == hoveredWire)
             return;
-        const auto emphasize = [](QGraphicsPathItem *item, bool on) {
-            if (!item)
-                return;
-            auto pen = item->pen();
-            pen.setWidth(on ? 4 : 2);
-            item->setPen(pen);
-            item->setZValue(on ? -0.5 : -1);
-        };
-        emphasize(hoveredWire, false);
+        auto *old = hoveredWire;
         hoveredWire = path;
-        emphasize(hoveredWire, true);
+        emphasizeWire(old);
+        emphasizeWire(hoveredWire);
+    }
+
+    void selectWire(const RoutingWire *wire)
+    {
+        const auto *old = selectedWire;
+        selectedWire = wire;
+        emphasizeWire(old ? old->path : nullptr);
+        emphasizeWire(wire ? wire->path : nullptr);
+    }
+
+    void emphasizeWire(QGraphicsPathItem *item) const
+    {
+        if (!item)
+            return;
+        const bool on = item == hoveredWire || (selectedWire && item == selectedWire->path);
+        auto pen = item->pen();
+        pen.setWidth(on ? 4 : 2);
+        item->setPen(pen);
+        item->setZValue(on ? -0.5 : -1);
     }
 
     const RoutingWire *wireAt(const QPointF &position) const
@@ -1178,6 +1351,14 @@ private:
                 wire.updatePath();
         if (!mouseGrabberItem())
             queueExtentUpdate();
+    }
+
+    void addDisconnect(QMenu &menu, const RoutingWire &wire)
+    {
+        const int source = wire.source->id, destination = wire.destination->id, port = wire.port;
+        if (page->canDisconnect(source, destination))
+            menu.addAction(SettingsInputRouting::tr("Disconnect"), page,
+                           [this, source, destination, port] { page->disconnectNodes(source, destination, port); });
     }
 
     void addMonitorMenu(QMenu &menu, int source, const QPointF &position)
@@ -1332,6 +1513,9 @@ private:
     bool dragged = false;
     RoutingBlock *hoveredSocket = nullptr;
     QGraphicsPathItem *hoveredWire = nullptr;
+    const RoutingWire *selectedWire = nullptr;
+    const RoutingWire *pressedWire = nullptr; // Not moved yet.
+    const RoutingWire *grabbedWire = nullptr; // Its far end follows the pointer.
     QGraphicsPathItem *preview = nullptr;
 };
 
@@ -1351,14 +1535,15 @@ SettingsInputRouting::SettingsInputRouting(int domain, QWidget *parent)
     view->setMouseTracking(true);
     view->setRenderHint(QPainter::Antialiasing);
     view->setMinimumSize(420, 140);
-    view->setAccessibleName(isInputPage(domain) ? tr("Input routing blocks") : tr("Output routing blocks"));
+    view->setAccessibleName(domain == Network ? tr("Network connections") :
+                            isInputPage(domain) ? tr("Input routing blocks") : tr("Output routing blocks"));
     view->setViewportUpdateMode(QGraphicsView::BoundingRectViewportUpdate);
     const auto shortcut = [this](const QKeySequence &keys, void (SettingsInputRouting::*action)(int)) {
         auto *binding = new QShortcut(keys, view);
         binding->setContext(Qt::WidgetShortcut);
         connect(binding, &QShortcut::activated, this, [this, action] { (this->*action)(selected); });
     };
-    shortcut(QKeySequence::Delete, &SettingsInputRouting::removeBlock);
+    shortcut(QKeySequence::Delete, &SettingsInputRouting::removeSelected);
     shortcut(Qt::Key_F2, &SettingsInputRouting::renameBlock);
     shortcut(Qt::Key_Return, &SettingsInputRouting::editProperties);
     layout->addWidget(view, 1);
@@ -1374,7 +1559,7 @@ SettingsInputRouting::SettingsInputRouting(int domain, QWidget *parent)
         host->setAutoDefault(false);
         layout->addWidget(host, 0, Qt::AlignRight);
         connect(host, &QPushButton::clicked, this, &SettingsInputRouting::sourceSettingsRequested);
-    } else if (!isInputPage(domain)) {
+    } else if (!isInputPage(domain) && domain != Network) {
         files = Recording::load(domain - VideoPlayback);
         auto *buttons = new QHBoxLayout;
         layout->addLayout(buttons);
@@ -1722,6 +1907,8 @@ SettingsInputRouting::defaultNodeName(const Node &item) const
         }
         return playbackName(item.hardwareSlot);
     }
+    if (item.kind == NetworkCard || item.kind == NetworkHost)
+        return item.value;
     if (item.kind == HostPlayback)
         return item.hardwareSlot ? tr("Output %1").arg(item.hardwareSlot) : tr("Preferences");
     if (item.kind == AudioSlot || item.kind == MidiSlot) {
@@ -1898,6 +2085,13 @@ SettingsInputRouting::removeBlock(int id)
     deleteBlock(id, active->kind == Output);
     setStatus();
     scene->rebuild();
+}
+
+void
+SettingsInputRouting::removeSelected(int id)
+{
+    if (!scene->disconnectSelected())
+        removeBlock(id);
 }
 
 void
@@ -2154,6 +2348,10 @@ SettingsInputRouting::editProperties(int id)
     }
     if (!active)
         return;
+    if (domain == Network) {
+        editNetworkCard(id);
+        return;
+    }
     if (domain == AudioPlayback) {
         editPlaybackRoutes(active->kind == AudioCard ? active->hardwareSlot : -1);
         return;

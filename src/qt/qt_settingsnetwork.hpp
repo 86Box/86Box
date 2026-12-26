@@ -5,6 +5,7 @@
 
 #include <vector>
 
+#include "qt_networklink.hpp"
 #include "qt_slirpforwardingdialog.hpp"
 
 namespace Ui {
@@ -21,6 +22,10 @@ public:
     int  changed();
     /* The card chosen in row i of the page, as the settings stand now. */
     int netCard(int i) const;
+    QString netCardName(int i) const;
+    /* The connection chosen for it. Changing it here is the same as on the page. */
+    NetworkLink link(int i) const;
+    void setLink(int i, int type, int intf);
 
     void restore();
     void save(int soft);

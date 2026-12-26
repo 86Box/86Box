@@ -6,6 +6,7 @@
 #include <QVector>
 #include <QWidget>
 #include "qt_inputgraph.hpp"
+#include "qt_networklink.hpp"
 #include "qt_recording.hpp"
 #include <86box/vid_capture.h>
 #include <86box/media.h>
@@ -21,6 +22,9 @@ extern const int SubSourceRouteBase;
 
 class RoutingScene;
 class SettingsSound;
+class SettingsNetwork;
+class SettingsPcmcia;
+class SettingsPorts;
 
 class SettingsInputRouting : public QWidget {
     Q_OBJECT
@@ -36,6 +40,8 @@ public:
     void setDisplayOutputCards(const QString &primary, const QString &secondary);
     void setCdromDrives(const QVector<QPair<int, QString>> &drives);
     void refreshSoundOutput();
+    void setNetworkPages(SettingsNetwork *cards, SettingsPcmcia *sockets, SettingsPorts *ports);
+    void refreshNetwork();
     int captureCard(int slot) const;
     void setCaptureCard(int slot, int type);
     int changed() const;
@@ -47,6 +53,8 @@ signals:
     void soundCardsChanged();
     void captureCardsChanged();
     void displaySettingsRequested();
+    void networkCardSettingsRequested(int card);
+    void pcCardSettingsRequested(int socket);
     void nonPrimaryMonitorsChanged(bool visible);
     void videoOutputRoutesChanged();
 
@@ -79,6 +87,7 @@ private:
     void renameBlock(int id);
     void duplicateBlock(int id);
     void removeBlock(int id);
+    void removeSelected(int id);
     void setStatus(const QString &message = {});
     void loadRoutingState();
     void rebuildScene();
@@ -94,6 +103,32 @@ private:
     void restoreFiles();
     void editFile(int index);
     void disconnectFile(int source, int destination);
+    bool canDisconnect(int source, int destination) const;
+    void disconnectNodes(int source, int destination, int port);
+
+    struct NetworkWire {
+        int     card;
+        int     host;
+        int     port;
+        bool    fixed; /* It cannot be taken off. */
+        bool    muted; /* It is not made here. */
+        QString warning;
+    };
+    NetworkLink networkLink(int slot) const;
+    bool slirpOnly(int slot) const;
+    bool canConnectNetwork(int source, int destination, int port) const;
+    void connectNetwork(int source, int destination, int port);
+    void disconnectNetwork(int source);
+    void setNetworkLink(int slot, int type, int intf);
+    void toggleInterfaces();
+    void editNetworkCard(int id);
+
+    SettingsNetwork *networkCards = nullptr;
+    SettingsPcmcia *pcCards = nullptr;
+    SettingsPorts *modems = nullptr;
+    QVector<NetworkWire> networkWires;
+    QVector<int> pcapInterfaces; /* The network_devs index of each PCap socket. */
+    bool allInterfaces = false; /* PCap lists all of them. */
 
     int domain;
     InputGraph::Nodes nodes;

@@ -20,11 +20,11 @@ enum Kind {
     Output, Pattern, Image, Video, Stream, Raw, Screen, Camera, Crop, Resize, Stretch,
     Split, Overlay, SideBySide, HostAudio, VideoAudio, Gain, Mix, HostMidi, MidiChannel, Merge,
     AudioSlot, MidiSlot, VideoSlot, DisplayCard, Monitor, AudioCard, HostPlayback, GuestMidi, MidiPlaybackDevice,
-    MonitorWindow, FileOutput, MainMix
+    MonitorWindow, FileOutput, MainMix, NetworkCard, NetworkHost
 };
 
-/* Output pages use the native display, audio and MIDI configuration. */
-enum OutputPage { VideoPlayback = ROUTE_VIDEO_OUTPUT, AudioPlayback, MidiPlayback };
+/* Output pages use the native display, audio and MIDI configuration, and Network that of the network cards. */
+enum OutputPage { VideoPlayback = ROUTE_VIDEO_OUTPUT, AudioPlayback, MidiPlayback, Network };
 constexpr bool isInputPage(int domain) { return domain < INPUT_ROUTE_COUNT; }
 constexpr int MaxResizePercent = 1000;
 constexpr int CaptureSlotBase = 16;
@@ -48,6 +48,9 @@ struct Node {
     int resizePercent = 0; /* Zero keeps the dimensions of older Resize blocks. */
     int hardwareSlot = -1;
     QString secondary;
+    QStringList sockets; /* Labelled inputs, listed under the title, in place of ports(kind). */
+    QString link;        /* Text to click under them. */
+    int blockWidth = 0;  /* 0 for the usual width. */
 };
 
 struct Endpoint {

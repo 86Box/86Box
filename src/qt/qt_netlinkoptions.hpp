@@ -24,6 +24,7 @@
 
 #include <vector>
 
+#include "qt_networklink.hpp"
 #include "qt_slirpforwardingdialog.hpp"
 
 extern "C" {
@@ -49,6 +50,9 @@ public:
 
     bool changed() const;
     void save();
+    /* The connection chosen now. Changing it here is the same as on the page. */
+    NetworkLink link() const;
+    void setLink(int type, int device);
 
 private:
     void update();

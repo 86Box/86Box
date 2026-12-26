@@ -20,6 +20,8 @@ extern "C" {
 #include <86box/pcmcia.h>
 }
 
+#include "qt_networklink.hpp"
+
 class NetLinkOptions;
 class QComboBox;
 class QTabWidget;
@@ -34,6 +36,11 @@ public:
     int  changed();
     void save(int soft);
     int  socketCard(int s) const;   /* the card chosen now; 0 with the controller off */
+
+    /* The network card chosen for a socket, empty if there is none, and its connection. */
+    QString     netCardName(int s) const;
+    NetworkLink link(int s) const;
+    void        setLink(int s, int type, int intf);
 
 public slots:
     void onCurrentMachineChanged(int machineId);

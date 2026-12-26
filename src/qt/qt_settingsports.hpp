@@ -42,6 +42,11 @@ public:
      * @param port Port number, 0 for LPT1.
      */
     bool lptEnabled(int port) const;
+    /* The COM ports with a modem chosen in the dialog, and its Configure window. */
+    QVector<int> modemPorts() const;
+    void         configureModem(int port);
+    /* The modem on this port has a changed setting, as after its Configure window. */
+    void modemChanged(int port);
     /* Which ports take a device, after a change on the Network or Input page. */
     void updatePortControls();
 
@@ -56,6 +61,8 @@ signals:
     void usbBusChanged(int machineId);
     /* A button under USB mass storage asked for a drive page. */
     void drivePageRequested(DrivePage page);
+    /* The window of configureModem() was closed. */
+    void modemConfigured();
 
 private slots:
     void on_comboBoxUsbCard_currentIndexChanged(int index);

@@ -342,6 +342,43 @@ SettingsNetwork::netCard(int i) const
     return cbox ? cbox->currentData().toInt() : 0;
 }
 
+QString
+SettingsNetwork::netCardName(int i) const
+{
+    const QComboBox *cbox = findChild<QComboBox *>(QString("comboBoxNIC%1").arg(i + 1));
+
+    return cbox ? cbox->currentText() : QString();
+}
+
+NetworkLink
+SettingsNetwork::link(int i) const
+{
+    const auto *type = findChild<QComboBox *>(QString("comboBoxNet%1").arg(i + 1));
+    const auto *intf = findChild<QComboBox *>(QString("comboBoxIntf%1").arg(i + 1));
+    const auto *tftp = findChild<QLineEdit *>(QString("lineSlirpTftp%1").arg(i + 1));
+    const auto *boot = findChild<QLineEdit *>(QString("lineSlirpBoot%1").arg(i + 1));
+    NetworkLink link;
+
+    link.type    = type->currentData().toInt();
+    link.intf    = (link.type == NET_TYPE_PCAP) ? intf->currentData().toInt() : 0;
+    link.netboot = (link.type == NET_TYPE_SLIRP) && !(tftp->text().isEmpty() && boot->text().isEmpty());
+    return link;
+}
+
+void
+SettingsNetwork::setLink(int i, int type, int intf)
+{
+    auto     *typeBox = findChild<QComboBox *>(QString("comboBoxNet%1").arg(i + 1));
+    auto     *intfBox = findChild<QComboBox *>(QString("comboBoxIntf%1").arg(i + 1));
+    const int row     = typeBox->findData(type);
+
+    if (row < 0)
+        return;
+    if (type == NET_TYPE_PCAP)
+        intfBox->setCurrentIndex(intfBox->findData(intf));
+    typeBox->setCurrentIndex(row);
+}
+
 int
 SettingsNetwork::changed()
 {
