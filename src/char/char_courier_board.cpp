@@ -84,6 +84,7 @@ public:
         modem_softmodem_t *outside = nullptr;
         std::string        internet;
         std::unique_ptr<SipLine> sip; /* or a line from a SIP server */
+        bool               paced = false; /* the last step took as long as a millisecond of its sound */
         std::atomic<bool>  bell { false }; /* it has a call for this line */
         bool               direct = false; /* data need not go through the modems */
         bool               linked = false; /* to the exchanges of other machines */
@@ -154,6 +155,14 @@ public:
         changed.notify_all();
     }
 
+    /* In a call through a SIP server, whose other end does not wait. For the line's
+       own thread. */
+    bool in_service(const Line &line)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return line.state == Line::SERVICE;
+    }
+
     /* A millisecond of one line. Returns whether its bell is ringing. */
     bool step(Line &line, bool off_hook, const int16_t *from, int16_t *to, const std::atomic<bool> &quit)
     {
@@ -161,6 +170,7 @@ public:
 
         std::fill_n(to, BLOCK, int16_t(0));
         line.time += BLOCK;
+        line.paced = false;
         hook(line, off_hook);
 
         const uint64_t in = line.time - line.since;
@@ -242,7 +252,7 @@ public:
                 for (int i = 0; i < BLOCK; i++)
                     sent[i] = scale(from[i], LOSS * TO_G711);
                 lock.unlock();
-                line.sip->exchange(sent, to, BLOCK);
+                line.paced = line.sip->exchange(sent, to, BLOCK);
                 const SipLine::State now = line.sip->state();
                 lock.lock();
                 for (int i = 0; i < BLOCK; i++)
@@ -948,6 +958,10 @@ struct courier_board_t {
     /* The emulated machine may get this far ahead, in ms. */
     static constexpr int    AHEAD = 100;
     static constexpr size_t FULL  = 256 * 1024;
+    /* Bytes that the machine has not taken yet: with more than MUCH the modem's
+       RTS goes off, and with less than LITTLE it is as the machine has it. */
+    static constexpr size_t MUCH   = 1024;
+    static constexpr size_t LITTLE = 256;
 
     courier_t              *modem = nullptr;
     Exchange::Line         *line  = nullptr;
@@ -959,10 +973,14 @@ struct courier_board_t {
     std::mutex              mutex;
     std::condition_variable changed;
     std::atomic<bool>       quit { false };
-    int                     due = 0;
+    int                     due  = 0;
+    bool                    live = false; /* in a call that goes on without the machine */
+    std::chrono::steady_clock::time_point pace; /* when its next millisecond is */
     bool                    failed = false; /* the signal processor, at least once */
     std::vector<uint8_t>    in;
     std::deque<uint8_t>     out;
+    size_t                  waiting = 0; /* bytes of data in out */
+    size_t                  unread  = 0; /* and in the port */
 
     std::atomic<uint32_t> speed { 9600 }; /* of the port */
 
@@ -994,6 +1012,7 @@ struct courier_board_t {
     bool                 spoke   = false;   /* when it came, or since: that can take a while */
     bool                 no_rts  = false;   /* when the modem was stopped */
     uint8_t              signals = 0;
+    bool                 behind  = false;   /* the machine does not take what the modem sends */
     bool                 wake    = false;
     int                  idle    = -AWAKE;
 
@@ -1002,7 +1021,13 @@ struct courier_board_t {
         if (out.size() < FULL) {
             out.push_back(tag);
             out.push_back(val);
+            waiting += (tag == 0);
         }
+    }
+
+    void set_signals()
+    {
+        courier_set_signals(modem, signals & (behind ? COURIER_DTR : (COURIER_DTR | COURIER_RTS)));
     }
 
     void take(uint8_t tag, uint8_t val)
@@ -1018,7 +1043,7 @@ struct courier_board_t {
             if ((val ^ signals) & ~COURIER_RTS) /* DTR or a break */
                 wake = true;
             signals = val;
-            courier_set_signals(modem, val & (COURIER_DTR | COURIER_RTS));
+            set_signals();
         }
         else if ((tag >= 2) && (tag <= 8)) {
             format[tag - 2] = val;
@@ -1194,6 +1219,20 @@ struct courier_board_t {
         }
     }
 
+    /* A real modem at the other end of a call hangs up if this one stops, so in
+       a call through a SIP server the modem does not wait for the machine, which
+       may be paused or slow. The sound from there gives the time, or else the clock. */
+    void keep_pace()
+    {
+        const auto now = std::chrono::steady_clock::now();
+
+        pace += std::chrono::milliseconds(1);
+        if (line->paced || (now - pace > std::chrono::milliseconds(500)))
+            pace = now;
+        else if (pace > now)
+            std::this_thread::sleep_until(pace);
+    }
+
     void run()
     {
         std::vector<uint8_t> records;
@@ -1201,18 +1240,31 @@ struct courier_board_t {
         for (;;) {
             {
                 std::unique_lock<std::mutex> lock(mutex);
-                changed.wait(lock, [this] { return quit || (due > 0); });
+                changed.wait(lock, [this] { return quit || live || (due > 0); });
                 if (quit)
                     break;
+                /* When the machine is paused or slow the modem has the far end wait,
+                   as it does for a computer that is busy. */
+                if (behind != (live && ((waiting + unread) > (behind ? LITTLE : MUCH)))) {
+                    behind = !behind;
+                    set_signals();
+                }
                 records.clear();
                 records.swap(in);
             }
             millisecond(records);
+            const bool call = line && line->sip && exchange().in_service(*line);
             {
                 std::lock_guard<std::mutex> lock(mutex);
-                due--;
+                if (due > 0)
+                    due--;
+                if (call && !live)
+                    pace = std::chrono::steady_clock::now();
+                live = call;
             }
             changed.notify_all();
+            if (call)
+                keep_pace();
         }
     }
 };
@@ -1370,12 +1422,18 @@ courier_board_account(const courier_board_t *board)
 }
 
 size_t
-courier_board_receive(courier_board_t *board, uint8_t *records, size_t len)
+courier_board_receive(courier_board_t *board, uint8_t *records, size_t len, size_t unread)
 {
     std::lock_guard<std::mutex> lock(board->mutex);
 
     len = std::min(len, board->out.size()) & ~size_t(1);
     std::copy_n(board->out.begin(), len, records);
     board->out.erase(board->out.begin(), board->out.begin() + len);
+    for (size_t i = 0; i < len; i += 2)
+        if (records[i] == 0) {
+            board->waiting--;
+            unread++;
+        }
+    board->unread = unread;
     return len;
 }

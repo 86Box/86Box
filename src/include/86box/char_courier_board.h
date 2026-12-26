@@ -66,7 +66,8 @@ extern int courier_board_account(const courier_board_t *board);
 
 /* The records of char_courier.c, in whole pairs. */
 extern void   courier_board_send(courier_board_t *board, const uint8_t *records, size_t len);
-extern size_t courier_board_receive(courier_board_t *board, uint8_t *records, size_t len);
+/* unread is how many bytes of data the port still has from before. */
+extern size_t courier_board_receive(courier_board_t *board, uint8_t *records, size_t len, size_t unread);
 
 #ifdef __cplusplus
 }

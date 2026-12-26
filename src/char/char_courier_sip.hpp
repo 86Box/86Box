@@ -49,8 +49,9 @@ public:
     void  hang_up();
     State state();
     /* As many samples each way, with G.711's full scale. Waits for the far end's,
-       which keeps to its own clock, but not long if there are none. */
-    void exchange(const int16_t *from, int16_t *to, size_t len);
+       which keeps to its own clock, but not long if there are none. Returns whether
+       there were, and so whether this took the time that they last. */
+    bool exchange(const int16_t *from, int16_t *to, size_t len);
     /* COURIER_ACCOUNT_*, at any time. */
     int registration() const;
     /* No more of that. */

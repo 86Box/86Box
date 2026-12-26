@@ -248,14 +248,18 @@ TEST_F(CourierSip, CallsAndCarriesSound)
     int16_t heard[80];
     int     most = 0;
     int     sent = 0;
+    int     timed = 0; /* by the far end's sound */
     std::fill_n(loud, 80, int16_t(-32124));
     EXPECT_TRUE(eventually([&] {
-        line->exchange(loud, heard, 80);
+        timed += line->exchange(loud, heard, 80);
         for (const int16_t sample : heard)
             most = std::max<int>(most, sample);
         sent += 80;
         return (most == 32124) && (sent >= 960);
     }));
+    EXPECT_GT(timed, 0);
+    /* All of it is used up and no more comes, so the caller has to keep the time. */
+    EXPECT_TRUE(eventually([&] { return !line->exchange(loud, heard, 80); }));
     const std::string packet = media.receive();
     ASSERT_EQ(packet.size(), 172u);
     EXPECT_EQ(packet[1] & 0x7f, 0);

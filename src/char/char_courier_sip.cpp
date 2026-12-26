@@ -1354,7 +1354,7 @@ SipLine::state()
     return ((work->state == RINGING) && work->primed) ? CALLING : work->state;
 }
 
-void
+bool
 SipLine::exchange(const int16_t *from, int16_t *to, size_t len)
 {
     std::unique_lock<std::mutex> lock(work->mutex);
@@ -1368,7 +1368,7 @@ SipLine::exchange(const int16_t *from, int16_t *to, size_t len)
     }
     if (!w.primed) {
         if (w.in.size() < CUSHION)
-            return;
+            return false;
         w.primed = true;
     }
     while ((w.in.size() < len) && !w.stop && (w.state != ENDED) && (w.state != FAILED)) {
@@ -1381,12 +1381,13 @@ SipLine::exchange(const int16_t *from, int16_t *to, size_t len)
             w.owed = (w.owed < RATE) ? w.owed + len : 0;
             if (!w.owed)
                 w.primed = w.flowing = false;
-            return;
+            return false;
         }
         w.heard.wait_for(lock, Ms(20));
     }
     if (w.in.size() < len)
-        return;
+        return false;
     std::copy_n(w.in.begin(), len, to);
     w.in.erase(w.in.begin(), w.in.begin() + len);
+    return true;
 }

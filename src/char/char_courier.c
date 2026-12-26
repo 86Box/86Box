@@ -245,10 +245,8 @@ courier_poll(char_courier_t *dev)
     dev->rx_pos = 0;
 
     /* Data not read by the guest yet holds the modem back. */
-    if ((RX_SIZE - dev->rx_len) < sizeof(buf))
-        return;
-
-    const size_t len = courier_board_receive(dev->board, buf, sizeof(buf));
+    const size_t room = ((RX_SIZE - dev->rx_len) < sizeof(buf)) ? 0 : sizeof(buf);
+    const size_t len  = courier_board_receive(dev->board, buf, room, dev->rx_len);
 
     for (size_t i = 0; i < len; i += 2)
         courier_record(dev, buf[i], buf[i + 1]);
