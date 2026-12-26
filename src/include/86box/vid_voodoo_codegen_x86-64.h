@@ -69,7 +69,7 @@ static int next_block_to_write[4] = { 0, 0 };
 
 #if _WIN64
 /* The callee-saved XMM registers the generated code uses. */
-static const int voodoo_win64_xmm_saved[] = { 6, 7 };
+static const int voodoo_win64_xmm_saved[] = { 6, 7, 8, 9, 10, 11, 12 };
 #endif
 static __m128i xmm_01_w; // = 0x0001000100010001ull;
 static __m128i xmm_ff_w; // = 0x00ff00ff00ff00ffull;
@@ -86,6 +86,7 @@ static __m128i  xmm_00_ff_w[2];
 static __m128i xmm_dither_mul;  // = 512, 1024, 512, shifts to the left by 1 and 2
 static __m128i xmm_dither_pack; // = 1, 1 << 5, 1 << 11
 static __m128i xmm_div_255;     // = 0x8081, x / 255 = (x * 0x8081) >> 23 for x up to 255 * 255
+static __m128i xmm_stw_round;   // = 1 << 13 for S and T, half a unit of what their first shift leaves
 static __m128i xmm_w_depth;     // = 0x41f000, see codegen_w_depth()
 static __m128i xmm_dither_d[2][4][4]; // d by [2x2][Y][X]
 
@@ -120,6 +121,20 @@ voodoo_codegen_texture_levels(const voodoo_params_t *params, voodoo_state_t *sta
             state->tex_shifts[tmu][c] = (30 + tex_lod) | ((8 - tex_lod) << 8);
         }
     }
+}
+
+/*Emits an SSE instruction with one of XMM8 to XMM15 and a field of state.*/
+static inline int
+codegen_xmm_state(uint8_t *code_block, int block_pos, int prefix, int opcode, int xmm, int offset)
+{
+    addbyte(prefix);
+    addbyte(0x44);
+    addbyte(0x0f);
+    addbyte(opcode);
+    addbyte(0x87 | ((xmm & 7) << 3));
+    addlong(offset);
+
+    return block_pos;
 }
 
 /*Emits the position in a tiled buffer from X in EAX, to EAX. Tiles are 128 bytes * 32 lines, so 64 pixels and in
@@ -500,6 +515,32 @@ codegen_div_255(uint8_t *code_block, int block_pos, int xmm)
     return block_pos;
 }
 
+/*Emits XMM = the iterated colour, as four bytes.*/
+static inline int
+codegen_iterated_rgb(uint8_t *code_block, int block_pos, int xmm)
+{
+    addbyte(0x66); /*MOVDQA XMM, XMM8*/
+    addbyte(0x41);
+    addbyte(0x0f);
+    addbyte(0x6f);
+    addbyte(0xc0 | (xmm << 3));
+    addbyte(0x66); /*PSRAD XMM, 12*/
+    addbyte(0x0f);
+    addbyte(0x72);
+    addbyte(0xe0 | xmm);
+    addbyte(12);
+    addbyte(0x66); /*PACKSSDW XMM, XMM*/
+    addbyte(0x0f);
+    addbyte(0x6b);
+    addbyte(0xc0 | (xmm * 9));
+    addbyte(0x66); /*PACKUSWB XMM, XMM*/
+    addbyte(0x0f);
+    addbyte(0x67);
+    addbyte(0xc0 | (xmm * 9));
+
+    return block_pos;
+}
+
 /*Emits the clamp of the words of XMM to 0 and to 0xff, each only if it can be needed. Expects XMM2 = 0.*/
 static inline int
 codegen_clamp(uint8_t *code_block, int block_pos, int xmm, int below, int above)
@@ -606,15 +647,7 @@ codegen_texture_fetch(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *pa
         addbyte(0x8b);
         addbyte(0x97);
         addlong(tmu ? offsetof(voodoo_state_t, tmu1_t) : offsetof(voodoo_state_t, tmu0_t));
-        /*Round both shifts like the interpreter, or texels land one off at texel edges*/
-        addbyte(0x48); /*ADD RBX, 0x2000*/
-        addbyte(0x81);
-        addbyte(0xc3);
-        addlong(0x2000);
-        addbyte(0x48); /*ADD RDX, 0x2000*/
-        addbyte(0x81);
-        addbyte(0xc2);
-        addlong(0x2000);
+        /*The loop holds S and T with 1 << 13 added, see xmm_stw_round, so this rounds like the interpreter*/
         addbyte(0x48); /*SAR RBX, 14*/
         addbyte(0xc1);
         addbyte(0xfb);
@@ -1111,6 +1144,7 @@ codegen_texture_edges(uint8_t *code_block, voodoo_state_t *state, int block_pos,
     R12            aux_mem
     R9             X, if a buffer is linear
     R11            the position in tiles, if a buffer is tiled
+                   fb_mem is in the one of R9 and R11 that is left, or in RSI behind the texture fetch
     R14            the depth
     EBX, ECX, EDX  a_other, a_local and the alpha from the alpha combine on, a_other is the destination alpha when blending
     RSI            the LOD in the texture fetch
@@ -1122,6 +1156,12 @@ codegen_texture_edges(uint8_t *code_block, voodoo_state_t *state, int block_pos,
     XMM4           the texture colour, then the destination colour
     XMM6           the destination colour for a source factor of it
     XMM7           the colour before fog
+    XMM8           ib, ig, ir, ia
+    XMM9           tmu0_s, tmu0_t
+    XMM10          tmu1_s, tmu1_t
+    XMM11          tmu0_w, tmu1_w
+    XMM12          w, pixel_count, texel_count
+                   XMM8 to XMM12 are also written to state for every pixel
   RAX, RBP, XMM5 and what a step does not need of the others are free.*/
 static inline void
 voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *state, int depthop)
@@ -1138,12 +1178,21 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     /*TMU0 can take TMU1's alpha for its own or as the factor for the colour*/
     int tex_alpha_used_1 = tex_alpha_used || tc_mselect == TC_MSELECT_AOTHER;
 
+    /*Which iterators the loop reads, only those are stepped*/
+    int       rgba_used   = 0;
+    int       z_used      = 0;
+    const int only_tmu0   = (params->textureMode[0] & TEXTUREMODE_LOCAL_MASK) == TEXTUREMODE_LOCAL || !voodoo->dual_tmus;
+    const int only_tmu1   = !only_tmu0 && (params->textureMode[0] & TEXTUREMODE_MASK) == TEXTUREMODE_PASSTHROUGH;
+    const int tmu_used[2] = { !only_tmu1, !only_tmu0 };
+
     /*R9 holds X if a buffer is linear, R11 the position in tiles if one is tiled: which one to use for each*/
     const int any_tiled  = params->col_tiled || params->aux_tiled;
     const int any_linear = !params->col_tiled || !params->aux_tiled;
     const int col_x      = params->col_tiled ? 11 : 9;
     const int aux_x      = params->aux_tiled ? 11 : 9;
     const int any_x      = any_tiled ? 11 : 9;
+    /*fb_mem is in the one of R9 and R11 that holds no position. If both do, RSI gets it when the texture fetch is done.*/
+    const int fb_mem_reg = (any_linear && any_tiled) ? 6 : (any_tiled ? 9 : 11);
 
     /*Whether the colour in XMM0 can be below 0 or above 0xff*/
     int rgb_below;
@@ -1186,13 +1235,13 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     addbyte(0x41); /*PUSH R15*/
     addbyte(0x57);
 #if _WIN64
-    /* This code uses XMM6 and XMM7, which the Windows x64 ABI makes
-       the caller's: keep them for it. 0x28 bytes keep RSP 16-byte aligned
-       after the eight pushes. */
-    addbyte(0x48); /*SUB RSP, 0x28*/
+    /* This code uses XMM6 to XMM12, which the Windows x64 ABI makes
+       the caller's: keep them for it. 0x78 bytes have room for the seven
+       and keep RSP 16-byte aligned after the eight pushes. */
+    addbyte(0x48); /*SUB RSP, 0x78*/
     addbyte(0x83);
     addbyte(0xec);
-    addbyte(0x28);
+    addbyte(0x78);
     for (int i = 0; i < (int) (sizeof(voodoo_win64_xmm_saved) / sizeof(voodoo_win64_xmm_saved[0])); i++) {
         int xmm = voodoo_win64_xmm_saved[i];
 
@@ -1274,6 +1323,12 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         addbyte(0x89);
         addbyte(0xc3);
     }
+    if (fb_mem_reg != 6) {
+        addbyte(0x48 | ((fb_mem_reg >> 3) << 2)); /*MOV fb_mem_reg, state->fb_mem*/
+        addbyte(0x8b);
+        addbyte(0x87 | ((fb_mem_reg & 7) << 3));
+        addlong(offsetof(voodoo_state_t, fb_mem));
+    }
     addbyte(0x4c); /*MOV R12, state->aux_mem - R12 = aux_mem*/
     addbyte(0x8b);
     addbyte(0xa7);
@@ -1282,6 +1337,24 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     addbyte(0x0f);
     addbyte(0xef);
     addbyte(0xd2);
+    block_pos = codegen_xmm_state(code_block, block_pos, 0xf3, 0x6f, 8, offsetof(voodoo_state_t, ib)); /*MOVDQU XMM8, state->ib*/
+    block_pos = codegen_xmm_state(code_block, block_pos, 0xf3, 0x6f, 9, offsetof(voodoo_state_t, tmu0_s)); /*MOVDQU XMM9, state->tmu0_s*/
+    block_pos = codegen_xmm_state(code_block, block_pos, 0xf3, 0x6f, 10, offsetof(voodoo_state_t, tmu1_s)); /*MOVDQU XMM10, state->tmu1_s*/
+    block_pos = codegen_xmm_state(code_block, block_pos, 0xf3, 0x6f, 11, offsetof(voodoo_state_t, tmu0_w)); /*MOVDQU XMM11, state->tmu0_w*/
+    block_pos = codegen_xmm_state(code_block, block_pos, 0xf3, 0x6f, 12, offsetof(voodoo_state_t, w)); /*MOVDQU XMM12, state->w*/
+    /*S and T of the units with perspective correction have the rounding of their shift added while the loop runs*/
+    for (int tmu = 0; tmu < 2; tmu++) {
+        if (!tmu_used[tmu] || !(params->textureMode[tmu] & 1))
+            continue;
+        addbyte(0x66); /*PADDQ XMM9 or XMM10, xmm_stw_round*/
+        addbyte(0x45);
+        addbyte(0x0f);
+        addbyte(0xd4);
+        addbyte(0x8a + (tmu << 3));
+        addlong(VOODOO_CONST(&xmm_stw_round));
+        /*MOVDQU state->tmu_s, XMM9 or XMM10*/
+        block_pos = codegen_xmm_state(code_block, block_pos, 0xf3, 0x7f, 9 + tmu, tmu ? offsetof(voodoo_state_t, tmu1_s) : offsetof(voodoo_state_t, tmu0_s));
+    }
     loop_jump_pos = block_pos;
     if (params->fbzMode & FBZ_STIPPLE) {
         /* Stipple enabled. */
@@ -1328,6 +1401,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         if (params->fbzMode & FBZ_W_BUFFER) {
             block_pos = codegen_w_depth(code_block, block_pos, 14, &w_depth_edge[0]);
         } else {
+            z_used = 1;
             addbyte(0x44); /*MOV R14D, state->z*/
             addbyte(0x8b);
             addbyte(0xb7);
@@ -1415,7 +1489,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
 
     /*RDI = state, R15 = params*/
 
-    if ((params->textureMode[0] & TEXTUREMODE_LOCAL_MASK) == TEXTUREMODE_LOCAL || !voodoo->dual_tmus) {
+    if (only_tmu0) {
         /*TMU0 only sampling local colour or only one TMU, only sample TMU0*/
         block_pos = codegen_texture_fetch(code_block, voodoo, params, state, block_pos, 0, 0, &fetch_edges[0]);
 
@@ -1429,7 +1503,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             addbyte(0x87);
             addlong(offsetof(voodoo_state_t, tex_a));
         }
-    } else if ((params->textureMode[0] & TEXTUREMODE_MASK) == TEXTUREMODE_PASSTHROUGH) {
+    } else if (only_tmu1) {
         /*TMU0 in pass-through mode, only sample TMU1*/
         block_pos = codegen_texture_fetch(code_block, voodoo, params, state, block_pos, 1, 0, &fetch_edges[1]);
 
@@ -2027,24 +2101,8 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     if ((params->fbzMode & FBZ_CHROMAKEY)) {
         switch (_rgb_sel) {
             case CC_LOCALSELECT_ITER_RGB:
-                addbyte(0xf3); /*MOVDQU XMM0, ib*/ /* ir, ig and ib must be in same dqword!*/
-                addbyte(0x0f);
-                addbyte(0x6f);
-                addbyte(0x87);
-                addlong(offsetof(voodoo_state_t, ib));
-                addbyte(0x66); /*PSRAD XMM0, 12*/
-                addbyte(0x0f);
-                addbyte(0x72);
-                addbyte(0xe0);
-                addbyte(12);
-                addbyte(0x66); /*PACKSSDW XMM0, XMM0*/
-                addbyte(0x0f);
-                addbyte(0x6b);
-                addbyte(0xc0);
-                addbyte(0x66); /*PACKUSWB XMM0, XMM0*/
-                addbyte(0x0f);
-                addbyte(0x67);
-                addbyte(0xc0);
+                rgba_used = 1;
+                block_pos = codegen_iterated_rgb(code_block, block_pos, 0);
                 addbyte(0x66); /*MOVD EAX, XMM0*/
                 addbyte(0x0f);
                 addbyte(0x7e);
@@ -2103,6 +2161,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         /*EBX = a_other*/
         switch (a_sel) {
             case A_SEL_ITER_A:
+                rgba_used = 1;
                 addbyte(0x8b); /*MOV EBX, state->ia*/
                 addbyte(0x9f);
                 addlong(offsetof(voodoo_state_t, ia));
@@ -2155,6 +2214,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                     addbyte(0x89); /*MOV ECX, EBX*/
                     addbyte(0xd9);
                 } else {
+                    rgba_used = 1;
                     addbyte(0x8b); /*MOV ECX, state->ia*/
                     addbyte(0x8f);
                     addlong(offsetof(voodoo_state_t, ia));
@@ -2183,6 +2243,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                 addlong(offsetof(voodoo_params_t, color0) + 3);
                 break;
             case CCA_LOCALSELECT_ITER_Z:
+                z_used = 1;
                 addbyte(0x8b); /*MOV ECX, state->z*/
                 addbyte(0x8f);
                 addlong(offsetof(voodoo_state_t, z));
@@ -2236,26 +2297,12 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                 addbyte(0x8f);
                 addlong(offsetof(voodoo_params_t, color0));
             } else {
-                addbyte(0xf3); /*MOVDQU XMM1, ib*/ /* ir, ig and ib must be in same dqword!*/
-                addbyte(0x0f);
-                addbyte(0x6f);
-                addbyte(0x8f);
-                addlong(offsetof(voodoo_state_t, ib));
-                addbyte(0x66); /*PSRAD XMM1, 12*/
-                addbyte(0x0f);
-                addbyte(0x72);
-                addbyte(0xe1);
-                addbyte(12);
-                addbyte(0x66); /*PACKSSDW XMM1, XMM1*/
-                addbyte(0x0f);
-                addbyte(0x6b);
-                addbyte(0xc9);
-                addbyte(0x66); /*PACKUSWB XMM1, XMM1*/
-                addbyte(0x0f);
-                addbyte(0x67);
-                addbyte(0xc9);
+                rgba_used = 1;
+                block_pos = codegen_iterated_rgb(code_block, block_pos, 1);
             }
         } else {
+            int iterated_jump_pos;
+
             addbyte(0xf6); /*TEST state->tex_a, 0x80*/
             addbyte(0x87);
             addlong(offsetof(voodoo_state_t, tex_a));
@@ -2269,26 +2316,12 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             addbyte(0x8f);
             addlong(offsetof(voodoo_params_t, color0));
             addbyte(0xeb); /*JMP +*/
-            addbyte(8 + 5 + 4 + 4);
+            iterated_jump_pos = block_pos;
+            addbyte(0);
             /*!cc_localselect:*/
-            addbyte(0xf3); /*MOVDQU XMM1, ib*/ /* ir, ig and ib must be in same dqword!*/
-            addbyte(0x0f);
-            addbyte(0x6f);
-            addbyte(0x8f);
-            addlong(offsetof(voodoo_state_t, ib));
-            addbyte(0x66); /*PSRAD XMM1, 12*/
-            addbyte(0x0f);
-            addbyte(0x72);
-            addbyte(0xe1);
-            addbyte(12);
-            addbyte(0x66); /*PACKSSDW XMM1, XMM1*/
-            addbyte(0x0f);
-            addbyte(0x6b);
-            addbyte(0xc9);
-            addbyte(0x66); /*PACKUSWB XMM1, XMM1*/
-            addbyte(0x0f);
-            addbyte(0x67);
-            addbyte(0xc9);
+            rgba_used = 1;
+            block_pos = codegen_iterated_rgb(code_block, block_pos, 1);
+            code_block[iterated_jump_pos] = (block_pos - iterated_jump_pos) - 1;
         }
         addbyte(0x66); /*PUNPCKLBW XMM1, XMM2*/
         addbyte(0x0f);
@@ -2297,24 +2330,8 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     }
     if (!cc_zero_other) {
         if (_rgb_sel == CC_LOCALSELECT_ITER_RGB) {
-            addbyte(0xf3); /*MOVDQU XMM0, ib*/ /* ir, ig and ib must be in same dqword!*/
-            addbyte(0x0f);
-            addbyte(0x6f);
-            addbyte(0x87);
-            addlong(offsetof(voodoo_state_t, ib));
-            addbyte(0x66); /*PSRAD XMM0, 12*/
-            addbyte(0x0f);
-            addbyte(0x72);
-            addbyte(0xe0);
-            addbyte(12);
-            addbyte(0x66); /*PACKSSDW XMM0, XMM0*/
-            addbyte(0x0f);
-            addbyte(0x6b);
-            addbyte(0xc0);
-            addbyte(0x66); /*PACKUSWB XMM0, XMM0*/
-            addbyte(0x0f);
-            addbyte(0x67);
-            addbyte(0xc0);
+            rgba_used = 1;
+            block_pos = codegen_iterated_rgb(code_block, block_pos, 0);
             addbyte(0x66); /*PUNPCKLBW XMM0, XMM2*/
             addbyte(0x0f);
             addbyte(0x60);
@@ -2675,6 +2692,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                     break;
 
                 case FOG_Z:
+                    z_used = 1;
                     addbyte(0x8b); /*MOV EAX, state->z[EDI]*/
                     addbyte(0x87);
                     addlong(offsetof(voodoo_state_t, z));
@@ -2689,6 +2707,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                     break;
 
                 case FOG_ALPHA:
+                    rgba_used = 1;
                     addbyte(0x8b); /*MOV EAX, state->ia[EDI]*/
                     addbyte(0x87);
                     addlong(offsetof(voodoo_state_t, ia));
@@ -2839,10 +2858,12 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             addbyte(0xc3);
             addlong(0xff);
         }
-        addbyte(0x48); /*MOV RBP, fb_mem*/
-        addbyte(0x8b);
-        addbyte(0xaf);
-        addlong(offsetof(voodoo_state_t, fb_mem));
+        if (fb_mem_reg == 6) {
+            addbyte(0x48 | ((fb_mem_reg >> 3) << 2)); /*MOV fb_mem_reg, state->fb_mem*/
+            addbyte(0x8b);
+            addbyte(0x87 | ((fb_mem_reg & 7) << 3));
+            addlong(offsetof(voodoo_state_t, fb_mem));
+        }
         if (alpha_used) {
             addbyte(0x01); /*ADD EDX, EDX*/
             addbyte(0xd2);
@@ -2851,12 +2872,11 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             addbyte(0x01); /*ADD EBX, EBX*/
             addbyte(0xdb);
         }
-        addbyte(0x42); /*MOVZX EAX, word [RBP+col_x*2]*/
+        addbyte(0x42 | (fb_mem_reg >> 3)); /*MOVZX EAX, word [fb_mem_reg+col_x*2]*/
         addbyte(0x0f);
         addbyte(0xb7);
-        addbyte(0x44);
-        addbyte(0x45 | ((col_x & 7) << 3));
-        addbyte(0x00);
+        addbyte(0x04);
+        addbyte(0x40 | ((col_x & 7) << 3) | (fb_mem_reg & 7));
         addbyte(0x66); /*MOVD XMM4, rgb565[RAX*4]*/
         addbyte(0x41);
         addbyte(0x0f);
@@ -3204,15 +3224,17 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             addbyte(0x09); /*OR EAX, ECX*/
             addbyte(0xc8);
         }
-        addbyte(0x48); /*MOV RSI, fb_mem*/
-        addbyte(0x8b);
-        addbyte(0xb7);
-        addlong(offsetof(voodoo_state_t, fb_mem));
-        addbyte(0x66); /*MOV word [RSI+col_x*2], AX*/
-        addbyte(0x42);
+        if (fb_mem_reg == 6 && !voodoo_codegen_blend_used(params)) {
+            addbyte(0x48 | ((fb_mem_reg >> 3) << 2)); /*MOV fb_mem_reg, state->fb_mem*/
+            addbyte(0x8b);
+            addbyte(0x87 | ((fb_mem_reg & 7) << 3));
+            addlong(offsetof(voodoo_state_t, fb_mem));
+        }
+        addbyte(0x66); /*MOV word [fb_mem_reg+col_x*2], AX*/
+        addbyte(0x42 | (fb_mem_reg >> 3));
         addbyte(0x89);
         addbyte(0x04);
-        addbyte(0x46 | ((col_x & 7) << 3));
+        addbyte(0x40 | ((col_x & 7) << 3) | (fb_mem_reg & 7));
     }
 
     if (depth_written) {
@@ -3234,88 +3256,31 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     if (stipple_skip_pos)
         *(uint32_t *) &code_block[stipple_skip_pos] = (block_pos - stipple_skip_pos) - 4;
 
-    /*Step to the next pixel. The iterators and the two counters are next to each other, see pixel_step_stw*/
-    addbyte(0xf3); /*MOVDQU XMM0, state->ib*/
-    addbyte(0x0f);
-    addbyte(0x6f);
-    addbyte(0x87);
-    addlong(offsetof(voodoo_state_t, ib));
-    addbyte(0xf3); /*MOVDQU XMM1, state->tmu0_s*/
-    addbyte(0x0f);
-    addbyte(0x6f);
-    addbyte(0x8f);
-    addlong(offsetof(voodoo_state_t, tmu0_s));
-    addbyte(0xf3); /*MOVDQU XMM3, state->tmu1_s*/
-    addbyte(0x0f);
-    addbyte(0x6f);
-    addbyte(0x9f);
-    addlong(offsetof(voodoo_state_t, tmu1_s));
-    addbyte(0xf3); /*MOVDQU XMM4, state->tmu0_w*/
-    addbyte(0x0f);
-    addbyte(0x6f);
-    addbyte(0xa7);
-    addlong(offsetof(voodoo_state_t, tmu0_w));
-    addbyte(0xf3); /*MOVDQU XMM5, state->w*/
-    addbyte(0x0f);
-    addbyte(0x6f);
-    addbyte(0xaf);
-    addlong(offsetof(voodoo_state_t, w));
-    addbyte(0x8b); /*MOV EAX, state->pixel_step_z*/
-    addbyte(0x87);
-    addlong(offsetof(voodoo_state_t, pixel_step_z));
-    addbyte(0x66); /*PADDD XMM0, state->pixel_step_rgba[0]*/
-    addbyte(0x0f);
-    addbyte(0xfe);
-    addbyte(0x87);
-    addlong(offsetof(voodoo_state_t, pixel_step_rgba[0]));
-    addbyte(0x66); /*PADDQ XMM1, state->pixel_step_stw[0]*/
-    addbyte(0x0f);
-    addbyte(0xd4);
-    addbyte(0x8f);
-    addlong(offsetof(voodoo_state_t, pixel_step_stw[0]));
-    addbyte(0x66); /*PADDQ XMM3, state->pixel_step_stw[2]*/
-    addbyte(0x0f);
-    addbyte(0xd4);
-    addbyte(0x9f);
-    addlong(offsetof(voodoo_state_t, pixel_step_stw[2]));
-    addbyte(0x66); /*PADDQ XMM4, state->pixel_step_stw[4]*/
-    addbyte(0x0f);
-    addbyte(0xd4);
-    addbyte(0xa7);
-    addlong(offsetof(voodoo_state_t, pixel_step_stw[4]));
-    addbyte(0x66); /*PADDQ XMM5, state->pixel_step_stw[6]*/
-    addbyte(0x0f);
-    addbyte(0xd4);
-    addbyte(0xaf);
-    addlong(offsetof(voodoo_state_t, pixel_step_stw[6]));
-    addbyte(0x01); /*ADD state->z, EAX*/
-    addbyte(0x87);
-    addlong(offsetof(voodoo_state_t, z));
-    addbyte(0xf3); /*MOVDQU state->ib, XMM0*/
-    addbyte(0x0f);
-    addbyte(0x7f);
-    addbyte(0x87);
-    addlong(offsetof(voodoo_state_t, ib));
-    addbyte(0xf3); /*MOVDQU state->tmu0_s, XMM1*/
-    addbyte(0x0f);
-    addbyte(0x7f);
-    addbyte(0x8f);
-    addlong(offsetof(voodoo_state_t, tmu0_s));
-    addbyte(0xf3); /*MOVDQU state->tmu1_s, XMM3*/
-    addbyte(0x0f);
-    addbyte(0x7f);
-    addbyte(0x9f);
-    addlong(offsetof(voodoo_state_t, tmu1_s));
-    addbyte(0xf3); /*MOVDQU state->tmu0_w, XMM4*/
-    addbyte(0x0f);
-    addbyte(0x7f);
-    addbyte(0xa7);
-    addlong(offsetof(voodoo_state_t, tmu0_w));
-    addbyte(0xf3); /*MOVDQU state->w, XMM5*/
-    addbyte(0x0f);
-    addbyte(0x7f);
-    addbyte(0xaf);
-    addlong(offsetof(voodoo_state_t, w));
+    /*Step to the next pixel. The order of the iterators and the two counters is that of pixel_step_stw.*/
+    if (rgba_used) {
+        block_pos = codegen_xmm_state(code_block, block_pos, 0x66, 0xfe, 8, offsetof(voodoo_state_t, pixel_step_rgba)); /*PADDD XMM8, state->pixel_step_rgba*/
+        block_pos = codegen_xmm_state(code_block, block_pos, 0xf3, 0x7f, 8, offsetof(voodoo_state_t, ib)); /*MOVDQU state->ib, XMM8*/
+    }
+    if (tmu_used[0]) {
+        block_pos = codegen_xmm_state(code_block, block_pos, 0x66, 0xd4, 9, offsetof(voodoo_state_t, pixel_step_stw[0])); /*PADDQ XMM9, state->pixel_step_stw[0]*/
+        block_pos = codegen_xmm_state(code_block, block_pos, 0xf3, 0x7f, 9, offsetof(voodoo_state_t, tmu0_s)); /*MOVDQU state->tmu0_s, XMM9*/
+    }
+    if (tmu_used[1]) {
+        block_pos = codegen_xmm_state(code_block, block_pos, 0x66, 0xd4, 10, offsetof(voodoo_state_t, pixel_step_stw[2])); /*PADDQ XMM10, state->pixel_step_stw[2]*/
+        block_pos = codegen_xmm_state(code_block, block_pos, 0xf3, 0x7f, 10, offsetof(voodoo_state_t, tmu1_s)); /*MOVDQU state->tmu1_s, XMM10*/
+    }
+    block_pos = codegen_xmm_state(code_block, block_pos, 0x66, 0xd4, 11, offsetof(voodoo_state_t, pixel_step_stw[4])); /*PADDQ XMM11, state->pixel_step_stw[4]*/
+    block_pos = codegen_xmm_state(code_block, block_pos, 0xf3, 0x7f, 11, offsetof(voodoo_state_t, tmu0_w)); /*MOVDQU state->tmu0_w, XMM11*/
+    block_pos = codegen_xmm_state(code_block, block_pos, 0x66, 0xd4, 12, offsetof(voodoo_state_t, pixel_step_stw[6])); /*PADDQ XMM12, state->pixel_step_stw[6]*/
+    block_pos = codegen_xmm_state(code_block, block_pos, 0xf3, 0x7f, 12, offsetof(voodoo_state_t, w)); /*MOVDQU state->w, XMM12*/
+    if (z_used) {
+        addbyte(0x8b); /*MOV EAX, state->pixel_step_z*/
+        addbyte(0x87);
+        addlong(offsetof(voodoo_state_t, pixel_step_z));
+        addbyte(0x01); /*ADD state->z, EAX*/
+        addbyte(0x87);
+        addlong(offsetof(voodoo_state_t, z));
+    }
 
     if (any_linear) {
         addbyte(0x41); /*ADD R9D, state->xdir*/
@@ -3349,6 +3314,18 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     addbyte(0x0f); /*JNZ loop_jump_pos*/
     addbyte(0x85);
     addlong(loop_jump_pos - (block_pos + 4));
+    for (int tmu = 0; tmu < 2; tmu++) {
+        if (!tmu_used[tmu] || !(params->textureMode[tmu] & 1))
+            continue;
+        addbyte(0x66); /*PSUBQ XMM9 or XMM10, xmm_stw_round*/
+        addbyte(0x45);
+        addbyte(0x0f);
+        addbyte(0xfb);
+        addbyte(0x8a + (tmu << 3));
+        addlong(VOODOO_CONST(&xmm_stw_round));
+        /*MOVDQU state->tmu_s, XMM9 or XMM10*/
+        block_pos = codegen_xmm_state(code_block, block_pos, 0xf3, 0x7f, 9 + tmu, tmu ? offsetof(voodoo_state_t, tmu1_s) : offsetof(voodoo_state_t, tmu0_s));
+    }
 
 #if _WIN64
     for (int i = 0; i < (int) (sizeof(voodoo_win64_xmm_saved) / sizeof(voodoo_win64_xmm_saved[0])); i++) {
@@ -3363,10 +3340,10 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         addbyte(0x24);
         addbyte(i * 16);
     }
-    addbyte(0x48); /*ADD RSP, 0x28*/
+    addbyte(0x48); /*ADD RSP, 0x78*/
     addbyte(0x83);
     addbyte(0xc4);
-    addbyte(0x28);
+    addbyte(0x78);
 #endif
 
     addbyte(0x41); /*POP R15*/
@@ -3466,6 +3443,7 @@ voodoo_codegen_init(voodoo_t *voodoo)
     xmm_dither_mul  = _mm_set_epi16(0, 0, 0, 0, 0, 512, 1024, 512);
     xmm_dither_pack = _mm_set_epi16(0, 0, 0, 0, 0, 1 << 11, 1 << 5, 1);
     xmm_div_255     = _mm_set1_epi16((short) 0x8081);
+    xmm_stw_round   = _mm_set_epi32(0, 1 << 13, 0, 1 << 13);
     xmm_w_depth     = _mm_set_epi32(0, 0, 0, (1023 + 32) << 12);
     alookup[256]   = _mm_set_epi32(0, 0, 256 | (256 << 16), 256 | (256 << 16));
     xmm_00_ff_w[0] = _mm_set_epi32(0, 0, 0, 0);
