@@ -24,6 +24,8 @@
 #include "cpu.h"
 #include <86box/mem.h>
 #include <86box/rom.h>
+#include <86box/ini.h>
+#include <86box/config.h>
 #include <86box/device.h>
 #include <86box/ec1834.h>
 #include <86box/pcmcia.h>
@@ -29589,6 +29591,15 @@ const device_t *
 machine_get_pcmcia_device(int m)
 {
     return (machines[m].pcmcia_device);
+}
+
+/* The ThinkPad 380D's Enhanced Port Replicator, its "epr" setting: the
+   machine adds the dock's PCI1131 itself (m_at_thinkpad380d.c). */
+int
+machine_has_pcmcia_dock(int m)
+{
+    return (machines[m].init == machine_at_tp380d_init) &&
+           config_get_int((char *) tp380d_device.name, "epr", 0);
 }
 
 const device_t *

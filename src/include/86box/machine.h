@@ -470,6 +470,8 @@ extern const device_t *machine_get_tablet_device(int m);
 extern const device_t *machine_get_snd_device(int m);
 extern const device_t *machine_get_net_device(int m);
 extern const device_t *machine_get_pcmcia_device(int m);
+/* Machine m is set to sit in a dock with a PC Card controller of its own. */
+extern int             machine_has_pcmcia_dock(int m);
 extern const device_t *machine_get_ide_device(int m);
 extern const device_t *machine_get_scsi_device(int m);
 #endif

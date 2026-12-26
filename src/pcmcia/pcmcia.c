@@ -71,6 +71,7 @@
 #include <wchar.h>
 #include <86box/86box.h>
 #include <86box/device.h>
+#include <86box/machine.h>
 #include <86box/thread.h>
 #include <86box/timer.h>
 #include <86box/network.h>
@@ -515,16 +516,40 @@ pcmcia_card_is_usb(int card)
     return (card > 0) && (card < pcmcia_card_count()) && cards[card].usb;
 }
 
-/* A USB card is saved for one of the sockets of the fitted controller:
-   the machine has a USB bus once the card is in. The slots take a card
-   out of a socket that cannot hold it at the next hard reset. */
+/* A controller has two sockets; a dock's adds C and D, but only behind the
+   machine's own. */
+int
+pcmcia_config_sockets(int m, int ctl)
+{
+    if ((ctl == PCMCIA_CONTROLLER_NONE) ||
+        ((ctl == PCMCIA_CONTROLLER_INTERNAL) && (machine_get_pcmcia_device(m) == NULL)))
+        return 0;
+    return ((ctl == PCMCIA_CONTROLLER_INTERNAL) && machine_has_pcmcia_dock(m)) ? 4 : 2;
+}
+
+/* C and D are the dock's PCI1131; A and B are CardBus sockets only if the
+   chosen controller is one. */
+int
+pcmcia_config_card_fits(int card, int s, int m, int ctl)
+{
+    if (s >= pcmcia_config_sockets(m, ctl))
+        return 0;
+    if (!pcmcia_card_is_cardbus(card) || (s >= 2))
+        return 1;
+
+    const device_t *dev = (ctl == PCMCIA_CONTROLLER_INTERNAL) ? machine_get_pcmcia_device(m)
+                                                             : pcmcia_controller_get_device(ctl);
+    return dev == &pcic_pci1131_device;
+}
+
+/* A USB card is saved for a socket that can take it: the machine has a USB
+   bus once the card is in. */
 int
 pcmcia_usb_card_set(void)
 {
-    if (pcmcia_controller_type == PCMCIA_CONTROLLER_NONE)
-        return 0;
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
-        if (pcmcia_card_is_usb(pcmcia_card_type[s]))
+        if (pcmcia_card_is_usb(pcmcia_card_type[s]) &&
+            pcmcia_config_card_fits(pcmcia_card_type[s], s, machine, pcmcia_controller_type))
             return 1;
     }
     return 0;
