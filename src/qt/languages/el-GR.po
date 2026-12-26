@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-25 13:50+0000\n"
-"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
+"PO-Revision-Date: 2026-12-26 14:38+0000\n"
+"Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
 "MIME-Version: 1.0\n"
@@ -883,19 +883,19 @@ msgid "Floppy disk controller:"
 msgstr "Ελεγκτής δισκέτας:"
 
 msgid "Floppy disk controller"
-msgstr ""
+msgstr "Ελεγκτής μονάδας δισκέτας"
 
 msgid "CD-ROM controller:"
 msgstr "Ελεγκτής CD-ROM:"
 
 msgid "CD-ROM interface"
-msgstr ""
+msgstr "Διεπαφή CD-ROM"
 
 msgid "CD-ROM interface address"
-msgstr ""
+msgstr "Διεύθυνση διεπαφής CD-ROM"
 
 msgid "Enable Creative CD-ROM interface (MKE)"
-msgstr ""
+msgstr "Ενεργοποίηση διεπαφής Creative CD-ROM (MKE)"
 
 msgid "Mitsumi interface"
 msgstr "Διεπαφή Mitsumi"
@@ -1005,13 +1005,13 @@ msgid "Onboard %1"
 msgstr "Ενσωματωμένο %1"
 
 msgid "Onboard S3 86C928 (1 MB, An/U8W)"
-msgstr ""
+msgstr "Ενσωματωμένη S3 86C928 (1 MB, An/U8W)"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
-msgstr ""
+msgstr "Πλακέτα MPEG WSN-V (MELCO MBO-D, S3 Scenic/MX2)"
 
 msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
-msgstr ""
+msgstr "Κάρτα ήχου FM WSN-V (MELCO SRO-F, YMF288)"
 
 msgid "Onboard controller"
 msgstr "Ενσωματωμένος ελεγκτής"
@@ -1049,19 +1049,20 @@ msgid "Cylinders:"
 msgstr "Κύλινδροι:"
 
 msgid "Sector size:"
-msgstr ""
+msgstr "Μέγεθος τομέα:"
 
 msgid "Sector size in bytes"
-msgstr ""
+msgstr "Μέγεθος τομέα σε bytes"
 
 msgid "256-byte sector images are only offered on PC-98 machines"
-msgstr ""
+msgstr "Τα αρχεία εικόνας με τομείς 256 byte προσφέρονται μόνο σε μηχανές PC-98"
 
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
-msgstr ""
+msgstr "Ο PC-9801-27 χρησιμοποιεί τομείς 256 byte για σκληρούς δίσκους SASI"
 
 msgid "Image creation on this interface uses 512-byte sectors"
 msgstr ""
+"Η δημιουργία αρχείου εικόνας σε αυτή τη διεπαφή χρησιμοποιεί τομείς 512 byte"
 
 msgid "Size (MB):"
 msgstr "Μέγεθος (MB):"
@@ -1343,16 +1344,16 @@ msgid "Serial ports:"
 msgstr "Σειριακές θύρες:"
 
 msgid "Adapters"
-msgstr ""
+msgstr "Προσαρμογείς"
 
 msgid "Primary (COM1, COM2)"
-msgstr ""
+msgstr "Πρωτεύων (COM1, COM2)"
 
 msgid "Secondary (COM3, COM4)"
-msgstr ""
+msgstr "Δευτερεύων (COM3, COM4)"
 
 msgid "Both"
-msgstr ""
+msgstr "Και τα δύο"
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1443,6 +1444,8 @@ msgstr "Γέφυρα Κάρτας PC:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Ελεγκτές PC Card συμβατοί με Intel 82365SL, όπως αυτοί που συναντώνται σε "
+"φορητούς υπολογιστές και σε κάρτες προσαρμογέα PC Card."
 
 msgid "Network:"
 msgstr "Δίκτυο:"
@@ -1660,6 +1663,8 @@ msgstr "Καλως ορίσατε στο 86Box!"
 
 msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
 msgstr ""
+"<html><head/><body><h1>Καλώς ήρθατε στο 86Box!</h1><p>Για να ξεκινήσετε, <a "
+"href=\"#newmachine\">δημιουργήστε μια νέα μηχανή</a>.</p></body></html>"
 
 msgid "Internal device"
 msgstr "Εσωτερική συσκευή"
@@ -2765,7 +2770,7 @@ msgid "Device"
 msgstr "Συσκευή"
 
 msgid "Triggers (combined)"
-msgstr ""
+msgstr "Σκανδάλες (συνδυασμένες)"
 
 msgid "%1 (X axis)"
 msgstr "%1 (άξονας X)"
@@ -3362,7 +3367,7 @@ msgid "RTC IRQ"
 msgstr "RTC IRQ"
 
 msgid "GLaTICK BIOS extension"
-msgstr ""
+msgstr "Επέκταση BIOS GLaTICK"
 
 msgid "RTC Port Address"
 msgstr "Διεύθυνση Θύρας RTC"
@@ -3569,13 +3574,13 @@ msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "Συμπλήρωση βασικής μνήμης από (KB, 0 = χωρίς συμπλήρωση)"
 
 msgid "Fill base memory from (KB)"
-msgstr ""
+msgstr "Συμπλήρωση βασικής μνήμης από (KB)"
 
 msgid "Conventional memory start KB (640 = none)"
-msgstr ""
+msgstr "Αρχή συμβατικής μνήμης σε KB (640 = καμία)"
 
 msgid "Conventional fill"
-msgstr ""
+msgstr "Συμπλήρωση συμβατικής μνήμης"
 
 msgid "Extended memory start (KB)"
 msgstr "Έναρξη εκτεταμένης μνήμης (KB)"
@@ -4623,13 +4628,13 @@ msgid "(Near) Letter"
 msgstr "(Near) Letter"
 
 msgid "Draft font"
-msgstr ""
+msgstr "Γραμματοσειρά πρόχειρης εκτύπωσης"
 
 msgid "Dot Matrix"
-msgstr ""
+msgstr "Εκτυπωτής ακίδων"
 
 msgid "Dot Matrix Mono"
-msgstr ""
+msgstr "Μονόχρωμος εκτυπωτής ακίδων"
 
 msgid "Auto LF"
 msgstr "Αυτόματο LF"
@@ -5416,10 +5421,10 @@ msgid "Handshake Modem Standard"
 msgstr "Πρότυπο συγχρονισμού μόντεμ"
 
 msgid "Modem Standard"
-msgstr ""
+msgstr "Πρότυπο Modem"
 
 msgid "V.8bis negotiation"
-msgstr ""
+msgstr "Διαπραγμάτευση V.8bis"
 
 msgid "Automatic (from DTE speed)"
 msgstr "Αυτόματο (από την ταχύτητα DTE)"
@@ -5547,7 +5552,7 @@ msgid "USB Mass Storage"
 msgstr "Μαζική αποθήκευση USB"
 
 msgid "USB Hub"
-msgstr ""
+msgstr "Διανομέας USB"
 
 msgid "Mount folder as a temporary floppy"
 msgstr "Προσάρτηση φακέλου ως προσωρινή δισκέτα"
