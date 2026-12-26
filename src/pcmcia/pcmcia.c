@@ -183,11 +183,12 @@ int
 pcmcia_cf_get_image(int s, char *fn, int n, int *wp)
 {
     thread_wait_mutex(slots_mutex);
-    snprintf(fn, n, "%s", cf_image[s]);
+    if (n > 0)
+        snprintf(fn, (size_t) n, "%.*s", n - 1, cf_image[s]);
     if (wp)
         *wp = cf_wp[s];
     thread_release_mutex(slots_mutex);
-    return fn[0] != '\0';
+    return (n > 0) && (fn[0] != '\0');
 }
 
 const char *
@@ -201,9 +202,10 @@ int
 pcmcia_cf_history_get(int i, char *fn, int n)
 {
     thread_wait_mutex(slots_mutex);
-    snprintf(fn, n, "%s", cf_history[i]);
+    if (n > 0)
+        snprintf(fn, (size_t) n, "%.*s", n - 1, cf_history[i]);
     thread_release_mutex(slots_mutex);
-    return fn[0] != '\0';
+    return (n > 0) && (fn[0] != '\0');
 }
 
 void

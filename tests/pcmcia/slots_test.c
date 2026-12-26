@@ -196,6 +196,10 @@ main(void)
     poll(1);
     CHECK(live[1] == 4 && pcmcia_cf_get_image(1, image, sizeof(image), &wp) &&
           !strcmp(image, "card.img") && wp, "B has the requested write-protected card");
+    CHECK(pcmcia_cf_get_image(1, image, 5, NULL) && !strcmp(image, "card"),
+          "a short buffer gets a terminated image name");
+    CHECK(!pcmcia_cf_get_image(1, image, 0, &wp) && !strcmp(image, "card") && wp,
+          "zero capacity leaves the image buffer untouched");
 
     CHECK(pcmcia_cf_insert_image(0, "card.img", 0), "move the image from B to A");
     poll(1);
@@ -215,6 +219,10 @@ main(void)
     CHECK(!live[0] && !pcmcia_cf_get_image(0, image, sizeof(image), NULL), "removal clears the socket image");
     CHECK(pcmcia_cf_history_get(0, image, sizeof(image)) && !strcmp(image, "other.img"),
           "the removed image stays in recent images");
+    CHECK(!pcmcia_cf_history_get(0, image, 0) && !strcmp(image, "other.img"),
+          "zero capacity leaves the history buffer untouched");
+    CHECK(!pcmcia_cf_history_get(0, image, 1) && !image[0],
+          "a one-byte history buffer holds just the terminator");
 
     /* Sockets C and D are a second controller's.  Without it, a card set
        for C stays out and the setting is kept for when C is there. */
