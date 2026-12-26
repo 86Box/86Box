@@ -67,6 +67,8 @@ ABSENT = {
     "ide": ["Always on for this machine on "],
     "ide_internal": ["Always on"],
     "ide_off": ["Always on", "Primary Master"],
+    "ide_sound": ["(Onboard IDE 3) | Always on"],
+    "ide_sound_off": ["Quaternary Master"],
 }
 
 # What Settings must write when accepted.
@@ -191,6 +193,20 @@ hdc_3 = ide_qua
       "IDE 3:0 · Quaternary Master | Empty", "IDE 3:1 · Quaternary Slave | Empty"]),
     "ide_internal": ("portableiii", "\n[Storage controllers]\nhdc_1 = internal\n", ["IDE 0:0 · Primary Master"]),
     "ide_off": ("portableiii", "\n[Storage controllers]\nhdc_1 = none\n", []),
+    # The IDE of an onboard sound chip goes with the sound. It is off by default,
+    # and read as a decimal number: 0xf170 is port 170h, IRQ 15.
+    "ide_sound": ("lpm30", """
+[Sound]
+sndcard = internal
+[ESS AudioDrive ES688 #1]
+ide_ctrl = 61808
+""", ["(Onboard IDE 3) | ", "IDE 3:0 · Quaternary Master", "| Always on for this machine"]),
+    "ide_sound_off": ("lpm30", """
+[Sound]
+sndcard = none
+[ESS AudioDrive ES688 #1]
+ide_ctrl = 61808
+""", ["Onboard sound | ", "| Always on for this machine"]),
     # A drive goes by its model, its own or that of its preset, and a hard
     # disk by its image as well.
     "models": ("p55t2p4", """
