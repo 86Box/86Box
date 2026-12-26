@@ -100,7 +100,7 @@ SettingsSound::SettingsSound(QWidget *parent)
     ui->comboFanControl->addItem(tr("Motherboard"), FAN_MOTHERBOARD);
     ui->comboFanControl->addItem(tr("Fixed speed"), FAN_FIXED);
     ui->comboFanControl->setCurrentIndex(ui->comboFanControl->findData(fan_control));
-    auto setupFan = [this](unsigned role, QComboBox *combo, QSpinBox *speed, int rpm) {
+    auto setupFan = [](unsigned role, QComboBox *combo, QSpinBox *speed, int rpm) {
         speed->setRange(0, FAN_RPM_MAX);
         speed->setSingleStep(100);
         speed->setSpecialValueText(tr("Off"));
