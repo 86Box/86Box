@@ -2956,7 +2956,7 @@ static const device_config_t lpt_prt_escp_config[] = {
         .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = {
-            { .description = "Dot Matrix",      .value = 0 },
+            { .description = "FX Matrix",       .value = 0 },
             { .description = "Dot Matrix Mono", .value = 1 },
             { .description = ""                            }
         },
