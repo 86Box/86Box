@@ -114,22 +114,6 @@ own_address(SOCKET sock)
     return address;
 }
 
-bool
-resolve(const std::string &host, int port, sockaddr_in &address)
-{
-    addrinfo  hints {};
-    addrinfo *found = nullptr;
-
-    hints.ai_family   = AF_INET;
-    hints.ai_socktype = SOCK_DGRAM;
-    if ((getaddrinfo(host.c_str(), nullptr, &hints, &found) != 0) || (found == nullptr))
-        return false;
-    memcpy(&address, found->ai_addr, sizeof(address));
-    address.sin_port = htons(uint16_t(port));
-    freeaddrinfo(found);
-    return true;
-}
-
 std::string
 text(const in_addr &address)
 {
@@ -1182,8 +1166,15 @@ struct SipLine::Work {
     void find_server()
     {
         while (!stop) {
+            const HostLookup lookup(host);
+            while (!lookup.done() && !stop)
+                std::this_thread::sleep_for(Ms(10));
+            if (stop)
+                return;
             sockaddr_in address {};
-            if (resolve(host, port, address)) {
+            address.sin_family = AF_INET;
+            address.sin_port   = htons(uint16_t(port));
+            if (inet_pton(AF_INET, lookup.address().c_str(), &address.sin_addr) == 1) {
                 std::lock_guard<std::mutex> lock(mutex);
                 server = address;
                 if (connect_server()) {
@@ -1264,6 +1255,25 @@ struct SipLine::Work {
         close_socket(rtp);
     }
 };
+
+HostLookup::HostLookup(const std::string &host)
+    : found(std::make_shared<Found>())
+{
+    std::thread([host, found = found] {
+        addrinfo  hints {};
+        addrinfo *info = nullptr;
+
+        hints.ai_family   = AF_INET;
+        hints.ai_socktype = SOCK_DGRAM;
+        if ((getaddrinfo(host.c_str(), nullptr, &hints, &info) == 0) && (info != nullptr)) {
+            sockaddr_in address {};
+            memcpy(&address, info->ai_addr, sizeof(address));
+            found->address = text(address.sin_addr);
+            freeaddrinfo(info);
+        }
+        found->done = true;
+    }).detach();
+}
 
 SipLine::SipLine(const Account &account, std::atomic<bool> &bell)
     : work(new Work(account, bell))

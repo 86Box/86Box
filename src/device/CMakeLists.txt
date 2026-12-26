@@ -26,6 +26,7 @@ add_library(dev OBJECT
     cartridge.c
     cassette.c
     clock_ics9xxx.c
+    courier_isa.c
     dell_jumper.c
     gal16v8.c
     hasp.c
@@ -107,7 +108,6 @@ add_library(dev OBJECT
     radisys_config.c
     serial_backend.c
     serial_board_ask.c
-    serial_board_courier.c
     serial_board_generic.c
     serial_board_ibm.c
     serial_board_pc98.c

@@ -356,7 +356,6 @@ extern const device_t  ibm_pc_serial_8250_device;
 extern const device_t  isa_serial_16550_device;
 extern const device_t  pc9861k_device;
 extern const device_t  robotron_ask_device;
-extern const device_t  courier_isa_device;
 
 /* ------------------------------------------------------------------------ */
 /* Intel 8251A                                                              */

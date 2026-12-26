@@ -71,6 +71,8 @@ extern "C" {
 extern int courier_lamps_take(int port);
 
 #ifdef EMU_CHAR_H
+extern const device_t courier_isa_device;
+
 /* Plugs the internal modem, configured by the current device, into a port that
    is not one of the user's COM ports. The port must outlive the modem. */
 extern void *courier_internal_open(const device_t *info, char_port_t *port, int instance);

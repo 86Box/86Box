@@ -11,10 +11,10 @@
  *
  *          The card is a TI TL16PNP550A, a 16550 with Plug and Play logic,
  *          in front of the same modem as the external Courier (see
- *          char_courier.c). The IDs are those of the
- *          drivers' MDMIDSDL.INF. The resource data has not been read from
- *          a card's EEPROM: it offers the standard COM port assignments, as
- *          the Courier I-Modem's does.
+ *          char_courier.c). The IDs are those in the drivers'
+ *          MDMIDSDL.INF. The resource data has not been read from a card's
+ *          EEPROM: it offers the standard COM port assignments, as the
+ *          Courier I-Modem's does.
  *
  * Authors: Cryan209
  *
@@ -114,11 +114,13 @@ static void *
 courier_isa_init(const device_t *info)
 {
     /* Some machines have a UART of their own in this slot. */
-    if (com_ports[COURIER_SLOT].serial != NULL)
+    if (com_ports[COURIER_SLOT].serial != NULL) {
+        pclog("Courier: this machine has no serial port left for the internal modem\n");
         return NULL;
+    }
 
-    courier_isa_t *dev   = (courier_isa_t *) calloc(1, sizeof(courier_isa_t));
-    const uint16_t id    = device_get_config_hex16("pnp_id");
+    courier_isa_t *dev = (courier_isa_t *) calloc(1, sizeof(courier_isa_t));
+    const uint16_t id  = device_get_config_hex16("pnp_id");
 
     snprintf(dev->port.name, sizeof(dev->port.name), "ISA");
     dev->modem = courier_internal_open(info, &dev->port, COURIER_SLOT);

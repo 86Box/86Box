@@ -303,3 +303,17 @@ TEST_F(CourierSip, RingsAndAnswers)
     expect("SIP/2.0 200 ");
     EXPECT_TRUE(eventually([this] { return line->state() == SipLine::ENDED; }));
 }
+
+TEST(CourierHostLookup, FindsAddresses)
+{
+    const HostLookup address("127.0.0.1");
+    const HostLookup name("localhost");
+    const HostLookup nothing("no such host");
+
+    for (int i = 0; (i < 1000) && !(address.done() && name.done() && nothing.done()); i++)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    ASSERT_TRUE(address.done() && name.done() && nothing.done());
+    EXPECT_EQ(address.address(), "127.0.0.1");
+    EXPECT_EQ(name.address(), "127.0.0.1");
+    EXPECT_EQ(nothing.address(), "");
+}

@@ -1335,12 +1335,6 @@ serial_standalone_init(void)
         return;
     }
 
-    if ((serial_board_get_device(serial_board_type) == &courier_isa_device) &&
-        device_is_valid(&courier_isa_device, machine)) {
-        device_add(&courier_isa_device);
-        return;
-    }
-
     if ((uart == NULL) || !device_is_valid(serial_board_get_device(serial_board_type), machine))
         return;
 

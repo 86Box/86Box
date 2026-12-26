@@ -35,7 +35,6 @@ static const struct {
     { &isa_serial_16550_device    },
     { &pc9861k_device             },
     { &robotron_ask_device        },
-    { &courier_isa_device         },
     { NULL                        }
     // clang-format on
 };
@@ -79,7 +78,7 @@ serial_board_get_uart(int board)
 
     dev = serial_board_devices[board].dev;
     /* These boards carry their own chips. */
-    if ((dev == &pc9861k_device) || (dev == &robotron_ask_device) || (dev == &courier_isa_device))
+    if ((dev == &pc9861k_device) || (dev == &robotron_ask_device))
         return NULL;
 
     switch (dev->local) {
@@ -99,10 +98,6 @@ serial_board_is_valid(int m, int board)
 {
     if ((board < 0) || (board >= serial_board_get_ndev()) ||
         !device_is_valid(serial_board_get_device(board), m))
-        return 0;
-
-    /* Not without its ROMs; the first entry is no board at all. */
-    if ((board > 0) && !device_available(serial_board_get_device(board)))
         return 0;
 
     /* These ISA machines call serial_set_next_inst(SERIAL_MAX - 1)

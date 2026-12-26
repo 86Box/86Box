@@ -36,13 +36,13 @@ typedef struct {
                              to do, and once a call has connected, its data does not go
                              through the modems */
     int         others;   /* COURIER_OTHERS_*, the machines whose modems can be called */
+    const char *hosts;    /* the addresses of other computers to look for them on */
     /* The account with a SIP server that other numbers go to; NULL if there is none. */
     const char *sip_server; /* host or host:port */
     const char *sip_user;   /* empty for a call without registration */
     const char *sip_password;
     int         sip_port;   /* this end's, 0 for any */
     int         sip_alaw;   /* asks for A-law first */
-    const char *hosts;    /* the addresses of other computers to look for them on */
 } courier_line_t;
 
 enum {
@@ -51,8 +51,8 @@ enum {
     COURIER_OTHERS_NETWORK /* on hosts too, and any that know this one */
 };
 
-/* Starts a modem. firmware is the file with its flash. Its settings are kept in the NVR file nvr_name. line is NULL if it
-   has none. NULL if the ROMs are not there. */
+/* Starts a modem. firmware is the file with its flash. Its settings are kept in the NVR
+   file nvr_name. line is NULL if it has none. NULL if the ROMs are not there. */
 extern courier_board_t *courier_board_open(const char *firmware, const char *nvr_name, int internal,
                                            unsigned switches, const courier_line_t *line);
 extern void             courier_board_close(courier_board_t *board);

@@ -21,6 +21,24 @@
 #include <memory>
 #include <string>
 
+/* The address of a computer. Looking up a name can take many seconds, and cannot be
+   stopped, so that is done on a thread that nothing has to wait for. */
+class HostLookup {
+public:
+    explicit HostLookup(const std::string &host);
+
+    bool done() const { return found->done; }
+    /* As text, once it is done, and empty if there is none. */
+    const std::string &address() const { return found->address; }
+
+private:
+    struct Found {
+        std::atomic<bool> done { false };
+        std::string       address;
+    };
+    std::shared_ptr<Found> found;
+};
+
 class SipLine {
 public:
     struct Account {

@@ -117,12 +117,17 @@ public:
         bool                        far_ready  = false;
         uint64_t                    ready_at     = 0;
         uint64_t                    far_ready_at = 0;
+        bool                        asked        = false; /* while ASKING */
+        uint32_t                    asked_at     = 0;
+        std::vector<HostLookup>     lookups; /* of those hosts */
         courier_board::DtmfReceiver receiver;
 
         void enter(State next)
         {
             state = next;
             since = time;
+            asked = false;
+            lookups.clear();
         }
 
         /* At the start of a call. */
@@ -423,13 +428,13 @@ public:
                 trunks.emplace_back(sock, nullptr, now);
         }
         for (Line &line : lines)
-            if ((line.state == Line::ASKING) && !has_trunk(line))
-                ask(line, now);
+            if (line.state == Line::ASKING)
+                ask_all(line, now);
         for (Trunk &trunk : trunks)
             serve_trunk(trunk, now);
         trunks.remove_if([](const Trunk &trunk) { return trunk.sock == NONE; });
         for (Line &line : lines)
-            if ((line.state == Line::ASKING) && !has_trunk(line))
+            if ((line.state == Line::ASKING) && line.lookups.empty() && !has_trunk(line))
                 not_here(line);
     }
 
@@ -532,25 +537,40 @@ private:
         listener = NONE;
     }
 
-    /* All the machines there may be, for the number dialed. */
-    void ask(Line &line, uint32_t now)
+    /* The machines that there may be on a computer, for the number dialed. */
+    void ask(Line &line, const std::string &address, uint32_t now)
     {
-        std::vector<std::string> hosts = line.hosts;
-
-        hosts.insert(hosts.begin(), "127.0.0.1");
-        for (const std::string &host : hosts)
-            for (int i = 0; i < PORTS; i++) {
-                if ((&host == &hosts.front()) && (listener != NONE) && (port == FIRST_PORT + i))
-                    continue; /* this one */
-                const SOCKET sock = plat_netsocket_create(NET_SOCKET_TCP);
-                if (sock == NONE)
-                    continue;
-                if (plat_netsocket_connect(sock, host.c_str(), (unsigned short) (FIRST_PORT + i)) < 0) {
-                    plat_netsocket_close(sock);
-                    continue;
-                }
-                trunks.emplace_back(sock, &line, now);
+        for (int i = 0; i < PORTS; i++) {
+            if ((address == "127.0.0.1") && (listener != NONE) && (port == FIRST_PORT + i))
+                continue; /* this one */
+            const SOCKET sock = plat_netsocket_create(NET_SOCKET_TCP);
+            if (sock == NONE)
+                continue;
+            if (plat_netsocket_connect(sock, address.c_str(), (unsigned short) (FIRST_PORT + i)) < 0) {
+                plat_netsocket_close(sock);
+                continue;
             }
+            trunks.emplace_back(sock, &line, now);
+        }
+    }
+
+    /* This computer, and the others as their addresses come. */
+    void ask_all(Line &line, uint32_t now)
+    {
+        if (!line.asked) {
+            line.asked    = true;
+            line.asked_at = now;
+            ask(line, "127.0.0.1", now);
+            for (const std::string &host : line.hosts)
+                line.lookups.emplace_back(host);
+        }
+        const bool late = (now - line.asked_at) > 5000;
+        for (auto lookup = line.lookups.begin(); lookup != line.lookups.end();) {
+            const bool done = lookup->done();
+            if (done && !lookup->address().empty())
+                ask(line, lookup->address(), now);
+            lookup = (done || late) ? line.lookups.erase(lookup) : lookup + 1;
+        }
     }
 
     /* The other machine is gone, or cannot be waited for. */
