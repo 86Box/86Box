@@ -83,6 +83,7 @@ private:
     QLineEdit   *file;
     QPushButton *changeButton;
     QPushButton *copyButton;
+    QLabel      *warning;
     QLabel      *note;
 };
 

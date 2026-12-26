@@ -53,6 +53,7 @@ struct Smoke {
     QPushButton *button(const char *name) { return get<QPushButton>(name); }
     QString      file() { return get<QLineEdit>("phoneBookFile")->text(); }
     QString      note() { return get<QLabel>("phoneBookNote")->text(); }
+    bool         warned() { return get<QLabel>("phoneBookWarning")->isVisible(); }
 
     /* 0000, which is no entry of the file: the first row, if it is there. */
     bool internet()
@@ -153,7 +154,7 @@ struct Smoke {
         if (scenario == "none") {
             check(!get<QComboBox>("phoneBookModem")->isEnabled() && !button("phoneBookAdd")->isEnabled() &&
                   !button("phoneBookChange")->isEnabled() && !button("phoneBookCopy")->isEnabled() &&
-                  get<QTreeWidget>("phoneBookList")->isVisible() && !note().isEmpty(), "without a modem it is there, in grey");
+                  get<QTreeWidget>("phoneBookList")->isVisible() && !note().isEmpty() && !warned(), "without a modem it is there, in grey");
         } else if (scenario == "added" || scenario == "added and used") {
             auto *port = get<QComboBox>("comboBoxCom2");
             port->setCurrentIndex(port->findText("Standard Hayes-compliant Modem", Qt::MatchContains));
@@ -211,12 +212,12 @@ struct Smoke {
             }
         } else if (scenario == "shared") {
             modem("COM1");
-            check(note().contains("COM2") && (rows().size() == 3), "it tells that COM2 has the same file");
+            check(note().contains("COM2") && warned() && (rows().size() == 3), "it tells that COM2 has the same file");
             check(entry("phoneBookAdd", "444", "four.example.com", "").isEmpty(), "a number is added on COM1");
             modem("COM2");
             check(note().contains("COM1") && (rows().size() == 4), "and it is there on COM2");
             pick("phoneBookCopy", folder + "own.txt");
-            check((file() == "own.txt") && note().isEmpty() && (rows().size() == 4), "COM2 has a copy of its own");
+            check((file() == "own.txt") && note().isEmpty() && !warned() && (rows().size() == 4), "COM2 has a copy of its own");
             select(0);
             button("phoneBookRemove")->click();
             modem("COM1");

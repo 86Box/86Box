@@ -12,6 +12,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -21,6 +22,7 @@
 #include <QSaveFile>
 #include <QShortcut>
 #include <QSignalBlocker>
+#include <QStyle>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -154,7 +156,7 @@ SettingsPhoneBook::SettingsPhoneBook(QWidget *parent)
     list->header()->resizeSection(1, 260);
     layout->addWidget(list, 1);
 
-    auto *bottom = new QHBoxLayout;
+    auto *bottom = new QGridLayout;
     layout->addLayout(bottom);
     file = new QLineEdit(this);
     file->setObjectName("phoneBookFile");
@@ -162,13 +164,22 @@ SettingsPhoneBook::SettingsPhoneBook(QWidget *parent)
     file->setAccessibleName(tr("Phonebook File"));
     changeButton = button(tr("&Change…"), "phoneBookChange");
     copyButton   = button(tr("&Save a copy…"), "phoneBookCopy");
-    bottom->addWidget(new QLabel(tr("File:"), this));
-    bottom->addWidget(file, 1);
+    bottom->addWidget(new QLabel(tr("File:"), this), 0, 0);
+    bottom->addWidget(file, 0, 1);
+    bottom->addWidget(changeButton, 0, 2);
+    bottom->addWidget(copyButton, 0, 3);
+    bottom->setColumnStretch(1, 1);
+    /* About the file, so under its name. */
+    auto *line = new QHBoxLayout;
+    bottom->addLayout(line, 1, 1, 1, 3);
+    warning = new QLabel(this);
+    warning->setObjectName("phoneBookWarning");
+    const int size = style()->pixelMetric(QStyle::PM_SmallIconSize);
+    warning->setPixmap(QIcon(QStringLiteral(":/misc/qt/icons/warning.ico")).pixmap(size, size));
     note = new QLabel(this);
     note->setObjectName("phoneBookNote");
-    bottom->addWidget(note);
-    bottom->addWidget(changeButton);
-    bottom->addWidget(copyButton);
+    line->addWidget(warning);
+    line->addWidget(note, 1);
 
     connect(modem, qOverload<int>(&QComboBox::currentIndexChanged), this, &SettingsPhoneBook::refresh);
     connect(list, &QTreeWidget::itemSelectionChanged, this, &SettingsPhoneBook::updateButtons);
@@ -323,6 +334,9 @@ SettingsPhoneBook::refresh()
         else if (!others.isEmpty())
             note->setText(tr("Also used by the modem on %1").arg(others.join(QStringLiteral(", "))));
     }
+    /* Without a modem it is only told why the page is grey. */
+    warning->setVisible((current >= 0) && !note->text().isEmpty());
+    note->setVisible(!note->text().isEmpty());
     updateButtons();
 }
 
