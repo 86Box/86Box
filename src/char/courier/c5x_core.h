@@ -108,11 +108,11 @@ constexpr uint16_t C5X_DATA_EXTERNAL_FIRST = 0x0800;
 // block-moves its mailbox helper into SARAM with `bldp` from data 0x80f5,
 // which only yields code if a data read there returns the downloaded program.
 // The top page is not RAM - the firmware's ASIC window is DP 0x1fe/0x1ff -
-// so the shared window stops below it. See docs/dsp-map-302.md.
+// so the shared window stops below it. See CourierEmu, docs/dsp-map-302.md.
 constexpr uint16_t C5X_SHARED_FIRST = 0x8000, C5X_SHARED_LAST = 0xFEFF;
 // ...but only for an image whose program actually lives there. main211.xmf
 // presents a first segment at origin 0x0000 alongside one at 0x8000, and which
-// of those is the real payload is unresolved (see docs/dsp-map-302.md). For
+// of those is the real payload is unresolved (see CourierEmu, docs/dsp-map-302.md). For
 // such an image the harness cannot say where the board's RAM sits, so the
 // window is disabled rather than guessed at, and its data space behaves as it
 // did before the window existed.
@@ -216,7 +216,7 @@ public:
         uint16_t hybrid_peak;
     };
 
-    // The TLC320AC01 on the DSP's serial port. See docs/ac01-codec-protocol.md:
+    // The TLC320AC01 on the DSP's serial port. See CourierEmu, docs/ac01-codec-protocol.md:
     // the DAC word is 14 bits with two control bits in its LSBs, `11` requests a
     // secondary frame, and that frame carries a control-register write. The
     // conversion rate is the part's own, from the A and B registers off MCLK,

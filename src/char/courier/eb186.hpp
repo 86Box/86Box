@@ -1,3 +1,17 @@
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          USRobotics Courier modem: the 80C186EB's own peripherals.
+ *
+ * Authors: Cryan209
+ *
+ *          Copyright 2026 Cryan209.
+ */
 // The 80C186EB's own peripherals, as far as this board uses them: interrupt
 // controller, timers, serial channel 0 and the port pins. Register and bit
 // names are the ones in Intel 270830-003.

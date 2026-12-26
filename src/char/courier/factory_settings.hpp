@@ -1,3 +1,17 @@
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          USRobotics Courier modem: the settings of a new modem.
+ *
+ * Authors: Cryan209
+ *
+ *          Copyright 2026 Cryan209.
+ */
 // What the settings EEPROM holds in a modem that has never been used: the
 // default profile, and the country and line-timing tables that the firmware has
 // no copy of. Read from a 20 MHz V.Everything, with its date and serial number

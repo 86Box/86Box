@@ -1,3 +1,17 @@
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          USRobotics Courier modem: the 80186's instructions.
+ *
+ * Authors: Cryan209
+ *
+ *          Copyright 2026 Cryan209.
+ */
 // An 80186-family processor: the instruction set and nothing around it.
 // `Bus` supplies read8/16, write8/16, in and out.
 #pragma once

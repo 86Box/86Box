@@ -1,3 +1,17 @@
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          USRobotics Courier modem: its stored settings.
+ *
+ * Authors: Cryan209
+ *
+ *          Copyright 2026 Cryan209.
+ */
 // Where the 403 firmware keeps its profile in the settings EEPROM. Every place
 // here was found by giving the command, saving with AT&W and seeing what moved.
 #include "courieremulib.h"

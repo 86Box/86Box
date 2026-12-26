@@ -1,3 +1,17 @@
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          USRobotics Courier modem: the tones of a telephone exchange.
+ *
+ * Authors: Cryan209
+ *
+ *          Copyright 2026 Cryan209.
+ */
 // What a telephone exchange needs: its tones, and a DTMF receiver. 8000 Hz.
 #pragma once
 #include <cmath>

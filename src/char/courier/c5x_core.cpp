@@ -25,7 +25,7 @@ namespace courier {
 // program 0x00c2 and then waits forever for a readiness it is never told
 // about, which is exactly what the access counts showed.
 // FO, the word format, is SPC bit 2 - C5x user's guide table 9-13, and the bit
-// docs/quad-dsp-pcm-path.md separates the two products on. The Quad writes
+// CourierEmu, docs/quad-dsp-pcm-path.md separates the two products on. The Quad writes
 // 40cc, FO = 1, eight-bit bytes; the I-modem and the 302 write 40c8, FO = 0,
 // sixteen-bit words. At 8 kHz that second case is two eight-bit
 // peripheral-port time slots per frame, MSB first, which puts the frame's
@@ -579,7 +579,7 @@ void C5xCore::codec_frame(bool secondary)
     // Analog Courier: AC01 FS is also wired to DSP pin 40 / INT3.
     // Latch independently of serial-port reset and interrupt masks. Defer
     // recognition until the frame's serial events have also been latched.
-    // docs/board-verified-403.md, measured interrupt pin table.
+    // CourierEmu, docs/board-verified-403.md, measured interrupt pin table.
     if (!m_si3034_codec) m_ifr |= 1u << 2;
     if (secondary) {
         // Datasheet 2.4: during secondary communications DOUT carries the
@@ -734,7 +734,7 @@ void C5xCore::host_write(uint16_t address, uint16_t value)
     // NOT the board's protocol.  A real mailbox tag is a command index into
     // the jump table at program word 8401, bounded at 7f, and only 27 of its
     // handlers store the host's word - each at one fixed address.  See
-    // docs/dsp-rom-probe.md, "A repeatable host write".  This entry point is
+    // CourierEmu, docs/dsp-rom-probe.md, "A repeatable host write".  This entry point is
     // kept as a direct way to seed modelled state, and callers must not read
     // it as evidence that a host can write an arbitrary data cell.
     DM_WRITE16(address, value);
