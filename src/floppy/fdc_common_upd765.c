@@ -2325,9 +2325,10 @@ fdc_read(uint16_t addr, void *priv)
                     break;
                 }
                 if (fdc->paramstogo) {
-                    /* The result phase takes INT down. The PIC only sees the
-                       edge, but a host that latches the line sees the level. */
-                    if (fdc->flags & FDC_FLAG_HOSTED)
+                    /* The result phase takes INT down. A host that latches
+                       the line sees the level, and an 8259 drops a request
+                       it has not acknowledged. */
+                    if (fdc->flags & (FDC_FLAG_HOSTED | FDC_FLAG_RESULT_CLEARS_INT))
                         fdc_irq(fdc, 0);
                     fdc->stat &= ~0x80;
                     fdc_log("%i parameters to go\n", fdc->paramstogo);

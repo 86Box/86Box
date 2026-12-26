@@ -570,6 +570,9 @@ pc87306_init(UNUSED(const device_t *info))
     dev->cs1_power_off = !!(info->local & PC87306_CS1_POWER_OFF);
 
     dev->fdc = device_add_params(&fdc_at_nsc_device, (void *) FDC_FLAG_PNP);
+    /* [D] The data rate is whatever was last written to the CCR or the DSR,
+       and reading the first result byte takes INT down. */
+    fdc_set_flags(dev->fdc, FDC_FLAG_DSR_RATE | FDC_FLAG_RESULT_CLEARS_INT);
 
     dev->uart[0x00] = device_add_inst(&ns16550_device, 1);
     dev->uart[0x01] = device_add_inst(&ns16550_device, 2);
