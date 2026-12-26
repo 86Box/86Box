@@ -301,11 +301,11 @@ int32_t C5xCore::PREG_PSCALER(int32_t preg)
 		}
 		case 1:     // Left-shifted 1 bit, LSB zero-filled
 		{
-			return preg << 1;
+			return int32_t(uint32_t(preg) << 1);
 		}
 		case 2:     // Left-shifted 4 bits, 4 LSBs zero-filled
 		{
-			return preg << 4;
+			return int32_t(uint32_t(preg) << 4);
 		}
 		case 3:     // Right-shifted 6 bits, sign-extended, 6 LSBs lost
 		{
@@ -366,7 +366,7 @@ void C5xCore::op_add_mem()
 
 	if (m_st1.sxm)
 	{
-		d = (int32_t)(int16_t)(data) << shift;
+		d = int32_t(uint32_t(int32_t(int16_t(data))) << shift);
 	}
 	else
 	{
@@ -395,7 +395,7 @@ void C5xCore::op_add_limm()
 
 	if (m_st1.sxm)
 	{
-		d = (int32_t)(int16_t)(imm) << shift;
+		d = int32_t(uint32_t(int32_t(int16_t(imm))) << shift);
 	}
 	else
 	{
@@ -557,7 +557,7 @@ void C5xCore::op_lacc_mem()
 
 	if (m_st1.sxm)
 	{
-		m_acc = (int32_t)(int16_t)(data) << shift;
+		m_acc = int32_t(uint32_t(int32_t(int16_t(data))) << shift);
 	}
 	else
 	{
@@ -574,7 +574,7 @@ void C5xCore::op_lacc_limm()
 
 	if (m_st1.sxm)
 	{
-		m_acc = (int32_t)(int16_t)(imm) << shift;
+		m_acc = int32_t(uint32_t(int32_t(int16_t(imm))) << shift);
 	}
 	else
 	{
@@ -742,7 +742,7 @@ void C5xCore::op_sach()
 	uint16_t ea = GET_ADDRESS();
 	int shift = (m_op >> 8) & 0x7;
 
-	DM_WRITE16(ea, (uint16_t)((m_acc << shift) >> 16));
+	DM_WRITE16(ea, uint16_t((uint32_t(m_acc) << shift) >> 16));
 	CYCLES(1);
 }
 
@@ -751,7 +751,7 @@ void C5xCore::op_sacl()
 	uint16_t ea = GET_ADDRESS();
 	int shift = (m_op >> 8) & 0x7;
 
-	DM_WRITE16(ea, (uint16_t)(m_acc << shift));
+	DM_WRITE16(ea, uint16_t(uint32_t(m_acc) << shift));
 	CYCLES(1);
 }
 
@@ -796,7 +796,7 @@ void C5xCore::op_satl()
 
 void C5xCore::op_sbb()
 {
-	uint32_t res = m_acc - m_accb;
+	uint32_t res = uint32_t(m_acc) - uint32_t(m_accb);
 
 	// C is cleared if borrow was generated
 	m_st1.c = ((uint32_t)(m_acc) < res) ? 0 : 1;
@@ -819,7 +819,7 @@ void C5xCore::op_sbbb()
 void C5xCore::op_sfl()
 {
 	m_st1.c = (m_acc >> 31) & 1;
-	m_acc = m_acc << 1;
+	m_acc = int32_t(uint32_t(m_acc) << 1);
 
 	CYCLES(1);
 }
@@ -877,7 +877,7 @@ void C5xCore::op_sub_mem()
 
 	if (m_st1.sxm)
 	{
-		d = (int32_t)(int16_t)(data) << shift;
+		d = int32_t(uint32_t(int32_t(int16_t(data))) << shift);
 	}
 	else
 	{
@@ -916,7 +916,7 @@ void C5xCore::op_sub_limm()
 
 	if (m_st1.sxm)
 	{
-		d = (int32_t)(int16_t)(imm) << shift;
+		d = int32_t(uint32_t(int32_t(int16_t(imm))) << shift);
 	}
 	else
 	{

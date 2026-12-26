@@ -59,7 +59,9 @@ public:
         seg_ = -1;
         int rep = 0;
         uint8_t op = fetch();
-        for (;; op = fetch()) {
+        // The part would go on for ever in a segment full of prefixes.
+        for (int prefixes = 0;; op = fetch()) {
+            if (++prefixes > 64) { fault(6); return; }
             if (op == 0x26 || op == 0x2e || op == 0x36 || op == 0x3e) seg_ = (op >> 3) & 3;
             else if (op == 0xf2 || op == 0xf3) rep = op;
             else if (op != 0xf0) break;
@@ -459,7 +461,8 @@ private:
         if (low) al = uint8_t(subtract ? al - 6 : al + 6);
         if (high) al = uint8_t(subtract ? al - 0x60 : al + 0x60);
         put(AX, 1, al);
-        f = uint16_t((f & ~(AF | CF)) | (low ? AF : 0) | (high ? CF : 0));
+        const bool borrow = subtract && low && old < 6;
+        f = uint16_t((f & ~(AF | CF)) | (low ? AF : 0) | (high || borrow ? CF : 0));
         result_flags(al, 1);
     }
 };
