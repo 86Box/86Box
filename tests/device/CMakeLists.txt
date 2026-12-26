@@ -88,6 +88,16 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(isamem_sixpak286_tests isamem_sixpak286_test.c)
+    target_include_directories(isamem_sixpak286_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME isamem_sixpak286 COMMAND isamem_sixpak286_tests)
+endif()
+
+if(BUILD_TESTING)
     add_executable(isamem_everex_tests
         isamem_everex_test.c
         ../../src/mem/nmc93cxx.c
