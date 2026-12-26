@@ -103,6 +103,14 @@ typedef struct voodoo_state_t {
     uint64_t pixel_step_stw[7];
     uint32_t pixel_step_count[2];
     uint32_t pixel_step_z;
+
+#if (defined __aarch64__ || defined _M_ARM64)
+    /*What the recompiled code needs of every mip level, see voodoo_codegen_texture_levels()*/
+    struct {
+        const uint32_t *texels;
+        uint64_t        layout;
+    } tex_level[LOD_MAX + 1][2];
+#endif
 } voodoo_state_t;
 
 #ifdef ENABLE_VOODOO_RENDER_LOG
@@ -1188,6 +1196,9 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
     if (voodoo->use_recompiler) {
         voodoo_draw = voodoo_get_block(voodoo, params, state, odd_even);
         voodoo_codegen_pixel_steps(params, state);
+#    if (defined __aarch64__ || defined _M_ARM64)
+        voodoo_codegen_texture_levels(params, state);
+#    endif
     } else
         voodoo_draw = NULL;
 #endif
