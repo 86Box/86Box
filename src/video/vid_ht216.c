@@ -498,8 +498,11 @@ ht216_out(uint16_t addr, uint8_t val, void *priv)
 
         case 0x3cb:
             if ((ht216->id == 0x7152) && ht216->mca) {
-                ht216->reg_3cb = val;
+                /* Bit 7 is the read-only mercury tilt-switch orientation sensor
+                   (0 = landscape, 1 = portrait); only bits 6:0 are writable. */
+                ht216->reg_3cb = (ht216->reg_3cb & 0x80) | (val & 0x7f);
                 svga_set_ramdac_type(svga, (val & 0x20) ? RAMDAC_6BIT : RAMDAC_8BIT);
+                return;
             }
             break;
 
@@ -1904,12 +1907,17 @@ ht216_reset(void *priv)
     ht216_t *ht216 = (ht216_t *) priv;
 
     if (ht216->reset_state != NULL) {
+        uint8_t pos_regs[8];
+
+        memcpy(pos_regs, ht216->pos_regs, sizeof(pos_regs));
         ht216_disable_handlers(ht216);
         ht216_log("HT216 reset.\n");
         ht216->svga.bpp = 8;
         ht216->svga.miscout = 0;
         ht216->misc = ht216->svga.miscout;
         *ht216 = *ht216->reset_state;
+        if (ht216->mca)
+            memcpy(ht216->pos_regs, pos_regs, sizeof(pos_regs));
     } else
         ht216_log("NULL reset.\n");
 }
@@ -2065,7 +2073,14 @@ ht216_init(const device_t *info, uint32_t mem_size, int has_rom)
     }
 
     if ((ht216->id == 0x7152) && ht216->mca) {
-        ht216->reg_3cb = 0x20;
+        /* Sequencer F7h reports active-low SW1 DIP switches: bit 0 is SW1#1
+           (0 = 48 kHz fixed-frequency, 1 = multi-frequency) and bit 4 is SW1#2
+           (0 = pivoting display, 1 = landscape-only). */
+        ht216->monitor_type  = device_get_config_int("monitor_type");
+        ht216->ht_regs[0xf7] = ht216->monitor_type & 0x11;
+        ht216->reg_3cb       = 0x20;
+        if (!(ht216->monitor_type & 0x10) && device_get_config_int("orientation"))
+            ht216->reg_3cb |= 0x80;
         ht216->ht_regs[0xa4] = 0x10;
     }
 
@@ -2277,6 +2292,41 @@ static const device_config_t ht216_32_standalone_config[] = {
     },
     { .name = "", .description = "", .type = CONFIG_END }
 };
+
+static const device_config_t radius_svga_multiview_mca_config[] = {
+    {
+        .name           = "monitor_type",
+        .description    = "Monitor type",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0x00,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Full Page Pivot (48 kHz)",               .value = 0x00 },
+            { .description = "PrecisionColor Pivot (Multi-frequency)", .value = 0x01 },
+            { .description = "Landscape-only (Multi-frequency)",       .value = 0x11 },
+            { .description = ""                                                      }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "orientation",
+        .description    = "Pivot orientation",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0x00,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Landscape", .value = 0x00 },
+            { .description = "Portrait",  .value = 0x80 },
+            { .description = ""                         }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
 // clang-format on
 
 const device_t g2_gc205_device = {
@@ -2344,11 +2394,11 @@ const device_t radius_svga_multiview_mca_device = {
     .local         = 0x7152, /*HT209*/
     .init          = radius_svga_multiview_init,
     .close         = ht216_close,
-    .reset         = NULL,
+    .reset         = ht216_reset,
     .available     = radius_svga_multiview_available,
     .speed_changed = ht216_speed_changed,
     .force_redraw  = ht216_force_redraw,
-    .config        = NULL
+    .config        = radius_svga_multiview_mca_config
 };
 
 const device_t v7_vram_2_ergo_device = {
