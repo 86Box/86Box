@@ -1012,6 +1012,21 @@ msgstr "Testine:"
 msgid "Cylinders:"
 msgstr "Cilindri:"
 
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
+
 msgid "Size (MB):"
 msgstr "Dimensioni (MB):"
 
@@ -1081,11 +1096,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Unità magneto-ottiche"
 
+msgid "MO:"
+msgstr "Magneto-ottiche:"
+
 msgid "MD DATA drives"
 msgstr "Unità MiniDisc Data"
 
-msgid "MO:"
-msgstr "Magneto-ottiche:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Unità disco rimovibili"
@@ -1378,8 +1396,8 @@ msgstr "&Rimuovi scheda CompactFlash"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Impossibile utilizzare %1 come immagine CompactFlash."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr ""
@@ -6421,6 +6439,9 @@ msgid "Off (CPU renderer)"
 msgstr ""
 
 msgid "Video capture"
+msgstr ""
+
+msgid "Video capture:"
 msgstr ""
 
 msgid "Direct V-Port input"

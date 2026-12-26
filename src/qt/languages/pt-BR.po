@@ -1017,6 +1017,21 @@ msgstr "Cabeças:"
 msgid "Cylinders:"
 msgstr "Cilindros:"
 
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
+
 msgid "Size (MB):"
 msgstr "Tamanho (MB):"
 
@@ -1086,11 +1101,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Unidades magneto-ópticas"
 
+msgid "MO:"
+msgstr "Magneto-ópticas:"
+
 msgid "MD DATA drives"
 msgstr "Drives MD DATA"
 
-msgid "MO:"
-msgstr "Magneto-ópticas:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Unidades de disco removível"
@@ -1383,8 +1401,8 @@ msgstr "&Remover cartão CompactFlash"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Não é possível usar %1 como uma imagem CompactFlash."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr "Ponte PC Card:"
@@ -6333,6 +6351,9 @@ msgstr "Desligado (renderizador CPU)"
 
 msgid "Video capture"
 msgstr "Captura de vídeo"
+
+msgid "Video capture:"
+msgstr "Captura de vídeo:"
 
 msgid "Direct V-Port input"
 msgstr "Entrada Direct V-Port"

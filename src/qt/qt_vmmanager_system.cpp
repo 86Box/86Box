@@ -38,6 +38,7 @@ extern "C" {
 #include <86box/device.h>
 #include <86box/video.h>
 #include <86box/vid_pc98_wab.h>
+#include <86box/vid_capture.h>
 // #include <86box/vid_xga_device.h>
 #include <86box/machine.h>
 #include <86box/plat.h>
@@ -52,6 +53,7 @@ extern "C" {
 #include <86box/rdisk.h>
 #include <86box/mo.h>
 #include <86box/scsi_tape.h>
+#include <86box/md.h>
 #include <86box/fdd.h>
 #include <86box/fdc_ext.h>
 #include <86box/hdc.h>
@@ -59,6 +61,7 @@ extern "C" {
 #include <86box/isartc.h>
 #include <86box/isamem.h>
 #include <86box/isarom.h>
+#include <86box/pcmcia.h>
 #include <86box/lpt.h>
 #include <86box/midi.h>
 #include <86box/network.h>
@@ -641,10 +644,11 @@ VMManagerSystem::setupVars()
     auto network_config      = getCategory("Network");
     auto input_config        = getCategory("Input devices");
     auto floppy_cdrom_config = getCategory("Floppy and CD-ROM drives");
-    auto removable_config     = getCategory("Other removable devices");
+    auto removable_config    = getCategory("Other removable devices");
     auto storage_config      = getCategory("Storage controllers");
     auto ports_config        = getCategory("Ports (COM & LPT)");
     auto other_config        = getCategory("Other peripherals");
+    auto pcmcia_config       = getCategory("PCMCIA");
     // auto general_config = getCategory("General");
     // auto config_uuid = QString("Not set");
     // if(!general_config["uuid"].isEmpty()) {
@@ -761,6 +765,15 @@ VMManagerSystem::setupVars()
                 for (auto *sel = cfg->selection; (sel != nullptr) && (sel->description != nullptr) && (strlen(sel->description) > 0); ++sel)
                     if (sel->value == wab_model)
                         display_table[VMManager::Display::Name::Video].append(tr(sel->description).prepend(VMManagerDetailSection::sectionSeparator));
+    }
+
+    // Video capture
+    if (other_config.contains("capture_card") && (!other_config["capture_card"].isEmpty())) {
+        int             capture_card_int           = capture_card_get_from_internal_name(other_config["capture_card"].toUtf8().data());
+        const device_t *capture_card_dev           = capture_card_get_device(capture_card_int);
+        const char     *capture_card_internal_name = capture_card_get_internal_name(capture_card_int);
+
+        display_table[VMManager::Display::Name::VideoCapture] = DeviceConfig::DeviceName(capture_card_dev, capture_card_internal_name, 1);
     }
 
     // Voodoo
@@ -903,10 +916,12 @@ VMManagerSystem::setupVars()
     QStringList rdiskDevices;
     QStringList moDevices;
     QStringList tapeDevices;
+    QStringList mdDevices;
     static auto rdisk_match = QRegularExpression("rdisk_\\d\\d_parameters", QRegularExpression::CaseInsensitiveOption);
     static auto zip_match   = QRegularExpression("zip_\\d\\d_parameters", QRegularExpression::CaseInsensitiveOption); // Legacy ZIP drive entries
     static auto mo_match    = QRegularExpression("mo_\\d\\d_parameters", QRegularExpression::CaseInsensitiveOption);
     static auto tape_match  = QRegularExpression("tape_\\d\\d_parameters", QRegularExpression::CaseInsensitiveOption);
+    static auto md_match    = QRegularExpression("md_\\d\\d_parameters", QRegularExpression::CaseInsensitiveOption);
     for (const auto &key : removable_config.keys()) {
         if (key.contains(rdisk_match) || key.contains(zip_match)) {
             auto device_number    = key.split("_").at(1);
@@ -948,11 +963,24 @@ VMManagerSystem::setupVars()
                 tapeDevices.append(QString("%1 %2%3").arg(tape_drive_types[tape_type].vendor, tape_drive_types[tape_type].model, tape_bus));
             }
         }
+        if (key.contains(md_match)) {
+            auto device_number = key.split("_").at(1);
+            auto md_parameters = QString(removable_config[key]);
+            auto md_type       = md_parameters.split(",").at(0).toInt();
+            auto md_bus        = md_parameters.split(",").at(1).trimmed().toUpper();
+
+            if ((md_type >= 0) && (md_type < KNOWN_MD_DRIVE_TYPES)) {
+                if (!md_bus.isEmpty())
+                    md_bus = QString(" (%1)").arg(md_bus);
+                mdDevices.append(QString("%1 %2%3").arg(md_drive_types[md_type].vendor, md_drive_types[md_type].model, md_bus));
+            }
+        }
     }
 
     display_table[VMManager::Display::Name::RDisk] = rdiskDevices.join(VMManagerDetailSection::sectionSeparator);
     display_table[VMManager::Display::Name::MO]    = moDevices.join(VMManagerDetailSection::sectionSeparator);
     display_table[VMManager::Display::Name::Tape]  = tapeDevices.join(VMManagerDetailSection::sectionSeparator);
+    display_table[VMManager::Display::Name::MD]    = mdDevices.join(VMManagerDetailSection::sectionSeparator);
 
     // SCSI controllers
     QStringList scsiControllers;
@@ -1277,6 +1305,59 @@ VMManagerSystem::setupVars()
         }
     }
     display_table[VMManager::Display::Name::IsaRom] = IsaRomCards.join(VMManagerDetailSection::sectionSeparator);
+
+    // PCMCIA
+    if (pcmcia_config.contains("controller") && (!pcmcia_config["controller"].isEmpty())) {
+        int             pcmcia_int           = pcmcia_controller_get_from_internal_name(pcmcia_config["controller"].toUtf8().data());
+        const device_t *pcmcia_dev           = pcmcia_controller_get_device(pcmcia_int);
+        const char     *pcmcia_internal_name = pcmcia_controller_get_internal_name(pcmcia_int);
+        auto            pcmcia_name          = DeviceConfig::DeviceName(pcmcia_dev, pcmcia_internal_name, 1);
+
+        if ((ci != -1) && (pcmcia_int == PCMCIA_CONTROLLER_INTERNAL)) {
+            auto internal_device = machine_get_pcmcia_device(ci);
+            if (internal_device)
+                pcmcia_name.append(QString(" (%1)").arg(DeviceConfig::DeviceName(internal_device, internal_device->internal_name, 0)));
+        }
+
+        QStringList PCMCIACards;
+        static auto pcmcia_card_match = QRegularExpression("socket_[a-z]$", QRegularExpression::CaseInsensitiveOption);
+        for (const auto &key : pcmcia_config.keys()) {
+            if (key.contains(pcmcia_card_match)) {
+                auto device_number             = key.split("_").at(1);
+                auto pcmcia_card_internal_name = QString(pcmcia_config[key]);
+                auto pcmcia_card_id            = pcmcia_card_get_from_internal_name(pcmcia_card_internal_name.toUtf8().data());
+                auto pcmcia_card_device        = pcmcia_card_get_device(pcmcia_card_id);
+                auto pcmcia_card_name          = DeviceConfig::DeviceName(pcmcia_card_device, pcmcia_card_get_internal_name(pcmcia_card_id), 0);
+
+                if (pcmcia_card_is_network(pcmcia_card_id)) {
+                    auto pcmcia_net_type_key = QString("socket_%1_net_type").arg(device_number);
+                    auto pcmcia_net_type     = pcmcia_config[pcmcia_net_type_key];
+                    if (!pcmcia_net_type.isEmpty()) {
+                        if (pcmcia_net_type == "slirp")
+                            pcmcia_net_type = "SLiRP";
+                        else if (pcmcia_net_type == "pcap")
+                            pcmcia_net_type = "PCap";
+                        else if ((pcmcia_net_type == "nlswitch") || (pcmcia_net_type == "nmswitch"))
+                            pcmcia_net_type = tr("Local Switch");
+                        else if (pcmcia_net_type == "nrswitch")
+                            pcmcia_net_type = tr("Remote Switch");
+                        else
+                            pcmcia_net_type = pcmcia_net_type.toUpper();
+                        pcmcia_card_name.append(" (" + pcmcia_net_type + ")");
+                    }
+                }
+
+                if (!pcmcia_card_name.isEmpty()) {
+                    if (PCMCIACards.isEmpty())
+                        PCMCIACards.append(VMManagerDetailSection::sectionSeparator);
+                    PCMCIACards.append(pcmcia_card_name);
+                }
+            }
+        }
+        pcmcia_name.append(PCMCIACards.join(VMManagerDetailSection::sectionSeparator));
+
+        display_table[VMManager::Display::Name::PCMCIA] = pcmcia_name;
+    }
 }
 
 bool

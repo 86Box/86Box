@@ -1012,6 +1012,21 @@ msgstr "Glave:"
 msgid "Cylinders:"
 msgstr "Cilindri:"
 
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
+
 msgid "Size (MB):"
 msgstr "Veličina (MB):"
 
@@ -1081,11 +1096,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "MO pogoni"
 
+msgid "MO:"
+msgstr "MO:"
+
 msgid "MD DATA drives"
 msgstr ""
 
-msgid "MO:"
-msgstr "MO:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Pogoni izmjenjivih diskova"
@@ -1372,8 +1390,8 @@ msgstr ""
 msgid "Could not use %1 as a CompactFlash image."
 msgstr ""
 
-msgid "PCMCIA"
-msgstr ""
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr ""
@@ -6260,6 +6278,9 @@ msgid "Off (CPU renderer)"
 msgstr ""
 
 msgid "Video capture"
+msgstr ""
+
+msgid "Video capture:"
 msgstr ""
 
 msgid "Direct V-Port input"

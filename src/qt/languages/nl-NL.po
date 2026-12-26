@@ -1041,6 +1041,21 @@ msgstr "Koppen:"
 msgid "Cylinders:"
 msgstr "Cilinders:"
 
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
+
 msgid "Size (MB):"
 msgstr "Grootte (MB):"
 
@@ -1110,11 +1125,14 @@ msgstr "Cd-rom:"
 msgid "MO drives"
 msgstr "MO-stations"
 
+msgid "MO:"
+msgstr "MO:"
+
 msgid "MD DATA drives"
 msgstr "MD DATA-stations"
 
-msgid "MO:"
-msgstr "MO:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Verwisselbare schijfstations"
@@ -1412,8 +1430,8 @@ msgstr "Ve&rwijder CompactFlash-kaart"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Kan %1 niet gebruiken als CompactFlash-schijfkopie."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr "PC Card-brug:"
@@ -6495,6 +6513,9 @@ msgstr "Uit (CPU-renderer)"
 
 msgid "Video capture"
 msgstr "Video-opname"
+
+msgid "Video capture:"
+msgstr "Video-opname:"
 
 msgid "Direct V-Port input"
 msgstr "Directe V-Port-invoer"

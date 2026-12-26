@@ -1002,6 +1002,21 @@ msgstr ""
 msgid "Cylinders:"
 msgstr ""
 
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
+
 msgid "Size (MB):"
 msgstr ""
 
@@ -1071,10 +1086,13 @@ msgstr ""
 msgid "MO drives"
 msgstr ""
 
+msgid "MO:"
+msgstr ""
+
 msgid "MD DATA drives"
 msgstr ""
 
-msgid "MO:"
+msgid "MD DATA:"
 msgstr ""
 
 msgid "Removable disk drives"
@@ -1362,7 +1380,7 @@ msgstr ""
 msgid "Could not use %1 as a CompactFlash image."
 msgstr ""
 
-msgid "PCMCIA"
+msgid "PCMCIA:"
 msgstr ""
 
 msgid "PC Card bridge:"
@@ -6217,6 +6235,9 @@ msgid "Off (CPU renderer)"
 msgstr ""
 
 msgid "Video capture"
+msgstr ""
+
+msgid "Video capture:"
 msgstr ""
 
 msgid "Direct V-Port input"

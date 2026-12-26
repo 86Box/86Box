@@ -33,6 +33,11 @@ target_include_directories(prt_text_tests PRIVATE ../../src/include ../../src/cp
 target_compile_features(prt_text_tests PRIVATE c_std_11)
 add_test(NAME prt_text COMMAND prt_text_tests)
 
+add_executable(prt_ps_tests prt_ps_test.c)
+target_include_directories(prt_ps_tests PRIVATE ../../src/include ../../src/cpu)
+target_compile_features(prt_ps_tests PRIVATE c_std_11)
+add_test(NAME prt_ps COMMAND prt_ps_tests)
+
 # FreeType is a stub here, only its headers are needed.
 add_executable(prt_escp_tests prt_escp_test.c)
 target_include_directories(prt_escp_tests PRIVATE ../../src/include ../../src/cpu

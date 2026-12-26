@@ -1045,6 +1045,21 @@ msgstr "Lukupäät:"
 msgid "Cylinders:"
 msgstr "Sylinterit:"
 
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
+
 msgid "Size (MB):"
 msgstr "Koko (Mt):"
 
@@ -1114,11 +1129,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Magneettisoptiset asemat (MO)"
 
+msgid "MO:"
+msgstr "MO:"
+
 msgid "MD DATA drives"
 msgstr "MD DATA-asemat"
 
-msgid "MO:"
-msgstr "MO:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Irrotettavat levyasemat"
@@ -1413,8 +1431,8 @@ msgstr "&Poista CompactFlash-muistikortti"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Tiedostoa %1 ei voitu käyttää CompactFlash-levykuvana."
 
-msgid "PCMCIA"
-msgstr ""
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr "PC Card-silta:"
@@ -6488,6 +6506,9 @@ msgstr "Pois (suoritin renderöi)"
 
 msgid "Video capture"
 msgstr "Videokaappaus"
+
+msgid "Video capture:"
+msgstr ""
 
 msgid "Direct V-Port input"
 msgstr "Suora V-Port-tulo"

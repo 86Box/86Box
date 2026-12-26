@@ -179,7 +179,9 @@ static const struct {
     { &joystick_logitech_wingman_gamepad_extreme_usb    },
     { &joystick_logitech_wingman_gamepad_usb            },
     { &joystick_gravis_gamepad_pro                      },
+#if 0
     { &joystick_gravis_gamepad_pro_rudder               },
+#endif
     { &joystick_gravis_blackhawk_digital                },
 #if 0
     { &joystick_gravis_xterminator_digital              },

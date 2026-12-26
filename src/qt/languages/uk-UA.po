@@ -1045,6 +1045,21 @@ msgstr "Головки:"
 msgid "Cylinders:"
 msgstr "Циліндри:"
 
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
+
 msgid "Size (MB):"
 msgstr "Розмір (МБ):"
 
@@ -1114,11 +1129,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Магнітооптичні дисководи"
 
+msgid "MO:"
+msgstr "Дисководи MO:"
+
 msgid "MD DATA drives"
 msgstr "Дисководи MD DATA"
 
-msgid "MO:"
-msgstr "Дисководи MO:"
+msgid "MD DATA:"
+msgstr "Дисководи MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Дисководи знімних дисків"
@@ -1423,8 +1441,8 @@ msgstr "&Вийняти картку CompactFlash"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Не вдалося використати %1 як образ картки CompactFlash."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr "Міст PC Card:"
@@ -6507,6 +6525,9 @@ msgstr "Вимкнено (ЦП-рендерер)"
 
 msgid "Video capture"
 msgstr "Відеозахоплення"
+
+msgid "Video capture:"
+msgstr "Відеозахоплення:"
 
 msgid "Direct V-Port input"
 msgstr "Прямий вхід V-Port"

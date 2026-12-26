@@ -110,7 +110,56 @@ uintptr_t readlookup2[2097152] = { 0 };
    address. Never set together with READLOOKUP_FETCH. */
 uint8_t readlookup_flags[1048576];
 uintptr_t writelookup2[1048576] = { 0 };
+#ifdef LOOKUP_HI_FIRST
+uintptr_t readlookup2_hi[1048576];
+uintptr_t writelookup2_hi[1048576];
 
+/* Set once a compiled access uses them (mem_lookup_hi_start()). They are not
+   kept before that, which DOS programs need not pay for. */
+static int lookup_hi_used;
+#endif
+
+/* Every change of a lookup2 entry goes through these four, which make it in
+   the _hi tables too. A read index from 1048576 up is the compare set. */
+static __inline void
+readlookup2_set(uint32_t index, uintptr_t ptr)
+{
+    readlookup2[index] = ptr;
+#ifdef LOOKUP_HI_FIRST
+    if (lookup_hi_used && ((index - LOOKUP_HI_FIRST) < (1048576 - LOOKUP_HI_FIRST)))
+        readlookup2_hi[index] = ptr;
+#endif
+}
+
+static __inline void
+readlookup2_clear(uint32_t index)
+{
+    readlookup2[index] = LOOKUP_INV;
+#ifdef LOOKUP_HI_FIRST
+    if (lookup_hi_used && (index < 1048576))
+        readlookup2_hi[index] = LOOKUP_INV;
+#endif
+}
+
+static __inline void
+writelookup2_set(uint32_t page, uintptr_t ptr)
+{
+    writelookup2[page] = ptr;
+#ifdef LOOKUP_HI_FIRST
+    if (lookup_hi_used && (page >= LOOKUP_HI_FIRST))
+        writelookup2_hi[page] = ptr;
+#endif
+}
+
+static __inline void
+writelookup2_clear(uint32_t page)
+{
+    writelookup2[page] = LOOKUP_INV;
+#ifdef LOOKUP_HI_FIRST
+    if (lookup_hi_used)
+        writelookup2_hi[page] = LOOKUP_INV;
+#endif
+}
 
 uint32_t mem_logical_addr;
 
@@ -327,6 +376,12 @@ resetreadlookup(void)
     codegen_link_epoch_move();
 
     memset(writelookup2, 0xff, (1 << 20) * sizeof(uintptr_t));
+#ifdef LOOKUP_HI_FIRST
+    if (lookup_hi_used) {
+        memset(readlookup2_hi, 0xff, sizeof(readlookup2_hi));
+        memset(writelookup2_hi, 0xff, sizeof(writelookup2_hi));
+    }
+#endif
 
     readlnext[0]  = 0;
     readlnext[1]  = 0;
@@ -479,6 +534,23 @@ mem_held_lock_drop(void)
     atomic_flag_clear_explicit(&mem_held_lock, memory_order_release);
 }
 
+#ifdef LOOKUP_HI_FIRST
+/* On the CPU thread, before the first block that uses the _hi tables runs */
+void
+mem_lookup_hi_start(void)
+{
+    if (lookup_hi_used)
+        return;
+    mem_held_lock_take();
+    memset(readlookup2_hi, 0xff, LOOKUP_HI_FIRST * sizeof(uintptr_t));
+    memset(writelookup2_hi, 0xff, LOOKUP_HI_FIRST * sizeof(uintptr_t));
+    memcpy(&readlookup2_hi[LOOKUP_HI_FIRST], &readlookup2[LOOKUP_HI_FIRST], (1048576 - LOOKUP_HI_FIRST) * sizeof(uintptr_t));
+    memcpy(&writelookup2_hi[LOOKUP_HI_FIRST], &writelookup2[LOOKUP_HI_FIRST], (1048576 - LOOKUP_HI_FIRST) * sizeof(uintptr_t));
+    lookup_hi_used = 1;
+    mem_held_lock_drop();
+}
+#endif
+
 /* How the caller would have used the entry before calling, had it been in
    the table. The memory macros and the recompiler's ordinary routines
    (MEM_HELD_MACRO) use it for an aligned access and call for the rest.
@@ -603,7 +675,7 @@ mem_held_promote_read_locked(int slot)
         return;
     index = ((slot & 256) ? 1048576 : 0) | (uint32_t) readlookup[slot];
     if (readlookup_held[index] == (slot + 1)) {
-        readlookup2[index]     = readlookup_held_ptr[slot];
+        readlookup2_set(index, readlookup_held_ptr[slot]);
         readlookup_held[index] = 0;
     }
 }
@@ -623,7 +695,7 @@ mem_held_promote_write_locked(int slot)
         if (writelookup_held_page[slot])
             page_lookup[page] = writelookup_held_page[slot];
         if (writelookup_held_ptr[slot] != (uintptr_t) LOOKUP_INV)
-            writelookup2[page] = writelookup_held_ptr[slot];
+            writelookup2_set(page, writelookup_held_ptr[slot]);
         writelookup_held[page] = 0;
     }
 }
@@ -757,10 +829,10 @@ flush_read_lookup(void)
     for (int set = 0; set < 2; set++) {
         for (int c = set << 8; c < ((set << 8) + readl_used[set]); c++) {
             if (readlookup[c] != (int) 0xffffffff) {
-                readlookup2[readlookup[c]]           = LOOKUP_INV;
-                readlookup2[readlookup[c] | 1048576] = LOOKUP_INV;
-                readlookup_flags[readlookup[c]]      = 0;
-                readlookup[c]                        = 0xffffffff;
+                readlookup2_clear(readlookup[c]);
+                readlookup2_clear(readlookup[c] | 1048576);
+                readlookup_flags[readlookup[c]] = 0;
+                readlookup[c]                   = 0xffffffff;
             }
         }
         readl_used[set] = 0;
@@ -782,9 +854,9 @@ flush_write_lookup(void)
     mem_held_lock_take();
     for (int c = 0; c < writel_used; c++) {
         if (writelookup[c] != (int) 0xffffffff) {
-            page_lookup[writelookup[c]]  = NULL;
-            writelookup2[writelookup[c]] = LOOKUP_INV;
-            writelookup[c]               = 0xffffffff;
+            page_lookup[writelookup[c]] = NULL;
+            writelookup2_clear(writelookup[c]);
+            writelookup[c] = 0xffffffff;
         }
     }
     writel_used = 0;
@@ -838,10 +910,10 @@ static void
 drop_ring0_read_entry(int c)
 {
     if ((readlookup[c] != (int) 0xffffffff) && !readlookup_ring3[c]) {
-        readlookup2[readlookup[c]]           = LOOKUP_INV;
-        readlookup_flags[readlookup[c]]      = 0;
-        readlookup2[readlookup[c] | 1048576] = LOOKUP_INV;
-        readlookup[c]                        = 0xffffffff;
+        readlookup2_clear(readlookup[c]);
+        readlookup_flags[readlookup[c]] = 0;
+        readlookup2_clear(readlookup[c] | 1048576);
+        readlookup[c] = 0xffffffff;
         codegen_link_epoch_move_cpu();
     }
 }
@@ -850,9 +922,9 @@ static void
 drop_ring0_write_entry(int c)
 {
     if ((writelookup[c] != (int) 0xffffffff) && !writelookup_ring3[c]) {
-        page_lookup[writelookup[c]]  = NULL;
-        writelookup2[writelookup[c]] = LOOKUP_INV;
-        writelookup[c]               = 0xffffffff;
+        page_lookup[writelookup[c]] = NULL;
+        writelookup2_clear(writelookup[c]);
+        writelookup[c] = 0xffffffff;
     }
 }
 
@@ -925,8 +997,8 @@ mem_flush_write_page(uint32_t addr, UNUSED(uint32_t virt))
                holding code has. */
             if ((w2 == target) || ((mem != NULL) && (w2 == ((uintptr_t) mem - virt_page))) || (pl == page_target)) {
                 if ((writelookup2[writelookup[c]] != (uintptr_t) LOOKUP_INV) || (page_lookup[writelookup[c]] != NULL)) {
-                    writelookup2[writelookup[c]] = LOOKUP_INV;
-                    page_lookup[writelookup[c]]  = (page_t *) page_target;
+                    writelookup2_clear(writelookup[c]);
+                    page_lookup[writelookup[c]] = (page_t *) page_target;
                 }
                 if (held >= 0) {
                     writelookup_held_page[held] = (page_t *) page_target;
@@ -1349,7 +1421,7 @@ addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
            (386_common.h). */
         if (is_cpu_thread && ((uint32_t) readlookup[cur_rln] == (is_compare ? mmut_hit_r2_page : mmut_hit_r_page)))
             *(is_compare ? &mmut_hit_r2 : &mmut_hit_r) = (uintptr_t) LOOKUP_INV;
-        readlookup2[large_offset | readlookup[cur_rln]] = LOOKUP_INV;
+        readlookup2_clear(large_offset | readlookup[cur_rln]);
         codegen_link_epoch_move_cpu();
         if (!large_offset)
             readlookup_flags[readlookup[cur_rln]] = 0;
@@ -1376,7 +1448,7 @@ addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
             mem_held_num++;
         mem_held_listed(cur_rln);
     } else {
-        readlookup2[index] = ptr;
+        readlookup2_set(index, ptr);
         if (mem_held_num)
             readlookup_held_slot[cur_rln] = 0;
     }
@@ -1459,8 +1531,8 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
            (386_common.h). */
         if (is_cpu_thread && ((uint32_t) writelookup[writelnext] == mmut_hit_w_page))
             mmut_hit_w = (uintptr_t) LOOKUP_INV;
-        page_lookup[writelookup[writelnext]]  = NULL;
-        writelookup2[writelookup[writelnext]] = LOOKUP_INV;
+        page_lookup[writelookup[writelnext]] = NULL;
+        writelookup2_clear(writelookup[writelnext]);
         if (mem_held_num)
             writelookup_held[writelookup[writelnext]] = 0;
     }
@@ -1493,9 +1565,9 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
         if (pl) {
             page_lookup[virt >> 12] = pl;
             if (carry != (uintptr_t) LOOKUP_INV)
-                writelookup2[virt >> 12] = carry;
+                writelookup2_set(virt >> 12, carry);
         } else
-            writelookup2[virt >> 12] = ptr;
+            writelookup2_set(virt >> 12, ptr);
         if (mem_held_num) {
             writelookup_held_slot[writelnext] = 0;
             writelookup_held[virt >> 12]      = 0;

@@ -910,13 +910,23 @@ load_machine(void)
             /* if no exact match was found, use closest matching faster CPU or fastest eligible CPU. */
             cpu = MIN(i, c);
     } else {
-        /* Default, find first eligible family. */
+        /* Default, prefer a family matching the machine's base series. */
         c = 0;
-        while (!cpu_family_is_eligible(&cpu_families[c], machine)) {
-            if (cpu_families[c++].package == 0) {
-                /* End of list. */
-                fatal("Configuration: No eligible CPU families for the selected machine\n");
-                return;
+        while (cpu_families[c].package) {
+            if (cpu_family_is_base(&cpu_families[c], machine) &&
+                cpu_family_is_eligible(&cpu_families[c], machine))
+                break;
+            c++;
+        }
+        if (!cpu_families[c].package) {
+            /* No base family is usable; take the first eligible one. */
+            c = 0;
+            while (!cpu_family_is_eligible(&cpu_families[c], machine)) {
+                if (cpu_families[c++].package == 0) {
+                    /* End of list. */
+                    fatal("Configuration: No eligible CPU families for the selected machine\n");
+                    return;
+                }
             }
         }
         cpu_f = (cpu_family_t *) &cpu_families[c];
@@ -3580,8 +3590,8 @@ load_other_peripherals(void)
             /* The keys from before the link settings matched the Network
                section's: net_host is host_device and net_link is link. */
             {
-                char oldkey[40];
-                char newkey[40];
+                char oldkey[48];
+                char newkey[48];
 
                 sprintf(oldkey, "%snet_host", key);
                 sprintf(newkey, "%shost_device", key);

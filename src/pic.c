@@ -1276,8 +1276,11 @@ picint_lines(uint16_t num, int level, int set, uint8_t *irq_state, int to_ioapic
                             apic_lines |= w;
                     }
                 }
-                if (!pic_level_triggered(dev, b) ||
-                    (((!!*irq_state) != !!set) && (dev->lines[b] == (!!set))))
+                /* On an edge-triggered line, a source that does not hold it has
+                   nothing to lower: that would take back another's request. */
+                if (pic_level_triggered(dev, b) ?
+                    (((!!*irq_state) != !!set) && (dev->lines[b] == (!!set))) :
+                    (set || *irq_state))
                     lines |= w;
             }
         }

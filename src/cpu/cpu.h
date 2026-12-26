@@ -390,6 +390,12 @@ typedef struct {
    interrupt's stack switch undone after a faulting frame push puts back
    the value from before the switch. */
 #define CPU_STATUS_NOT64K    (1 << 13)
+/* DS (SS) not "wide0": wide, with base 0 and a limit_low of at most
+   CPU_WIDE0_LOW_MAX. An offset below the low limit is then on one of the
+   pages readlookup2_hi and writelookup2_hi never hold (mem.h), so an access
+   through those tests it on its slow path only. */
+#define CPU_STATUS_NOTWIDE0DS (1 << 14)
+#define CPU_STATUS_NOTWIDE0SS (1 << 15)
 #define CPU_STATUS_MASK      0xff00
 
 
@@ -546,23 +552,25 @@ extern int cpu_soft_reset_keeps_fpu(void);
 
 extern uint16_t cpu_cur_status;
 
-/* The NOTWIDEDS/NOTWIDESS bit of a segment just loaded, set wherever its
-   NOTFLAT bit is: status with that bit updated */
+#define CPU_WIDE0_LOW_MAX 0x10000
+
+/* The NOTWIDEDS/NOTWIDESS and NOTWIDE0DS/NOTWIDE0SS bits of a segment just
+   loaded, set wherever its NOTFLAT bit is: status with those bits updated */
 __attribute__((always_inline)) static inline uint16_t
 cpu_wide_status(const x86seg *s, uint16_t status)
 {
+    const int is_wide0 = (s->base == 0) && (s->limit_low <= CPU_WIDE0_LOW_MAX);
+
     if (s == &cpu_state.seg_ds) {
+        status |= CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS;
         /*A base of 0xffffffff is the null selector's mark, faulted on
           every access (SEG_CHECK_READ/WRITE) whatever the descriptor*/
         if ((s->limit_high == 0xffffffff) && ((s->access & 0x0a) == 0x02) && (s->base != 0xffffffff))
-            status &= ~CPU_STATUS_NOTWIDEDS;
-        else
-            status |= CPU_STATUS_NOTWIDEDS;
+            status &= is_wide0 ? ~(CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS) : ~CPU_STATUS_NOTWIDEDS;
     } else if (s == &cpu_state.seg_ss) {
+        status |= CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS;
         if (s->limit_high == 0xffffffff)
-            status &= ~CPU_STATUS_NOTWIDESS;
-        else
-            status |= CPU_STATUS_NOTWIDESS;
+            status &= is_wide0 ? ~(CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS) : ~CPU_STATUS_NOTWIDESS;
     }
     return status;
 }
