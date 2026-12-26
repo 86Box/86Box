@@ -178,6 +178,8 @@ extern uint8_t            cpu_is_eligible(const cpu_family_t *cpu_family,
                                           int cpu, int machine);
 extern uint8_t            cpu_family_is_eligible(const cpu_family_t *cpu_family,
                                                  int machine);
+extern uint8_t            cpu_family_is_base(const cpu_family_t *cpu_family,
+                                             int machine);
 extern int                fpu_get_type(const cpu_family_t *cpu_family,
                                        int cpu, const char *internal_name);
 extern const char *       fpu_get_internal_name(const cpu_family_t *cpu_family,
