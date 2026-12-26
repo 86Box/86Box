@@ -29,6 +29,7 @@ typedef struct {
     void (*display_device)(int tv);
     void (*module_window_id)(int on);
     void (*front_leds)(int red, int yellow, int green);
+    void (*beeper)(int on);
 } kbc_mindset_hooks_t;
 
 extern int  kbd_mindset_t0(void);

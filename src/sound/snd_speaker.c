@@ -32,6 +32,7 @@
 #include <86box/device.h>
 #include <86box/snd_speaker.h>
 #include <86box/sound.h>
+#include <86box/timer.h>
 
 #ifndef M_PI
 #    define M_PI 3.14159265358979323846
@@ -72,6 +73,10 @@ int speaker_enable = 0;
 #define UNDERSAMPLED_GAP_MS   1.0
 #define PIT_RATE_HZ           1193182.0
 
+/* Mindset's fixed-tone self-oscillating beeper (BP1). */
+#define MINDSET_SPEAKER_FREQ_HZ    896.5
+#define MINDSET_SPEAKER_HALF_TICKS ((uint64_t) ((double) TIMER_USEC * 500000.0 / MINDSET_SPEAKER_FREQ_HZ))
+
 /* Holds a block and the tail of the impulses past it. */
 #define RING_SIZE             8192
 #define RING_MASK             (RING_SIZE - 1)
@@ -86,6 +91,7 @@ typedef struct speaker_t {
     void      *clock_src; /* Source whose clock places the edges. */
     const int *clock;
     int        pin_driven; /* PC-98: the pin state is given directly. */
+    int        mindset;    /* Mindset fixed-tone beeper mode. */
 
     /* Impulse table, built for the rate of the clock source. */
     int    rate;
@@ -106,6 +112,9 @@ typedef struct speaker_t {
     int out;   /* Counter output. */
     int pc98_enabled;
     int pc98_output;
+    int mindset_on;
+    int mindset_out;
+    pc_timer_t tone_timer;
 
     /* Undersampled mode 2/3 handling. */
     int    min_count;
@@ -397,6 +406,45 @@ speaker_set_pc98_state(const int enabled, const int output)
         speaker_emit(dev, (dev->pc98_enabled && dev->pc98_output) ? 2 : 0, speaker_now(dev));
 }
 
+static void
+speaker_mindset_tick(void *priv)
+{
+    speaker_t *dev = (speaker_t *) priv;
+
+    if (!dev->mindset_on || !speaker_ready(dev))
+        return;
+
+    dev->mindset_out = !dev->mindset_out;
+    speaker_emit(dev, dev->mindset_out ? 2 : 0, speaker_now(dev));
+    timer_advance_u64(&dev->tone_timer, MINDSET_SPEAKER_HALF_TICKS);
+}
+
+/* Mindset BP1: fixed-tone self-oscillating beeper, switched on and off by
+   the system controller's P2.5 pin. */
+void
+speaker_set_mindset_state(const int on)
+{
+    speaker_t *dev = speaker;
+
+    if ((dev == NULL) || !dev->mindset || !speaker_ready(dev))
+        return;
+
+    if (dev->mindset_on == !!on)
+        return;
+
+    dev->mindset_on = !!on;
+
+    if (dev->mindset_on) {
+        dev->mindset_out = 1;
+        speaker_emit(dev, 2, speaker_now(dev));
+        timer_set_delay_u64(&dev->tone_timer, MINDSET_SPEAKER_HALF_TICKS);
+    } else {
+        timer_disable(&dev->tone_timer);
+        dev->mindset_out = 0;
+        speaker_emit(dev, 0, speaker_now(dev));
+    }
+}
+
 /* No impulse left to integrate, and the integrator and the filters hold
    exactly zero: every sample of the open block is zero. */
 static int
@@ -548,6 +596,9 @@ speaker_close(void *priv)
 {
     speaker_t *dev = (speaker_t *) priv;
 
+    if (dev->mindset)
+        timer_disable(&dev->tone_timer);
+
     if (dev->source != NULL)
         sound_source_remove(dev->source);
 
@@ -569,15 +620,19 @@ speaker_init(const device_t *info)
     speaker_gated  = 0;
     speaker_enable = 0;
 
-    dev->pin_driven = !!info->local;
+    dev->pin_driven = (info->local == 1);
+    dev->mindset    = (info->local == 2);
     dev->out        = 1;
 
-    if ((speaker_route != NULL) && !dev->pin_driven)
+    if ((speaker_route != NULL) && !dev->pin_driven && !dev->mindset)
         speaker_use_clock(dev, speaker_route);
     else {
         dev->source = sound_source_add_stream(I_NORMAL, speaker_get_buffer, dev);
         speaker_use_clock(dev, dev->source);
     }
+
+    if (dev->mindset)
+        timer_add(&dev->tone_timer, speaker_mindset_tick, dev, 0);
 
     speaker = dev;
 
@@ -603,6 +658,20 @@ const device_t speaker_pc98_device = {
     .internal_name = "speaker_pc98",
     .flags         = 0,
     .local         = 1,
+    .init          = speaker_init,
+    .close         = speaker_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t speaker_mindset_device = {
+    .name          = "Mindset PC System Speaker",
+    .internal_name = "speaker_mindset",
+    .flags         = 0,
+    .local         = 2,
     .init          = speaker_init,
     .close         = speaker_close,
     .reset         = NULL,

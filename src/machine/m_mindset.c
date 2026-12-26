@@ -41,7 +41,9 @@
 #include <86box/machine.h>
 #include <86box/hdc.h>
 #include <86box/hdd.h>
+#include <86box/sound.h>
 #include <86box/m_mindset.h>
+#include <86box/snd_speaker.h>
 #include <86box/plat_unused.h>
 #include <86box/ui.h>
 
@@ -201,6 +203,12 @@ mind_sys_front_leds(int red, int yellow, int green)
     board_led_set(MIND_LED_GREEN, green);
 }
 
+static void
+mind_sys_beeper(int on)
+{
+    speaker_set_mindset_state(on);
+}
+
 static const kbc_mindset_hooks_t mind_sys_hooks = {
     .kbd_t0           = mind_sys_kbd_t0,
     .kbd_advance      = mind_sys_kbd_advance,
@@ -211,7 +219,8 @@ static const kbc_mindset_hooks_t mind_sys_hooks = {
     .irq_out          = mind_sys_irq_out,
     .display_device   = mind_sys_display_device,
     .module_window_id = mind_sys_module_window,
-    .front_leds       = mind_sys_front_leds
+    .front_leds       = mind_sys_front_leds,
+    .beeper           = mind_sys_beeper
 };
 
 /* The display leaves two separate lines: INT1 is vertical blank, held as a
