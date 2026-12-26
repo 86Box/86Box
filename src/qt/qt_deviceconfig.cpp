@@ -744,12 +744,20 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         auto      *link     = dc.findChild<QComboBox *>("link");
         auto      *line     = dc.findChild<QComboBox *>("line"); /* The rule above the buttons has this name too. */
         auto      *firmware = dc.findChild<QComboBox *>("firmware"); /* Not there without its files. */
-        const auto update   = [&dc, link, line, firmware, button] {
+        QLabel    *missing  = nullptr;
+        if (!firmware) {
+            missing = new QLabel(tr("The modem's ROM files are missing"));
+            dc.ui->formLayout->getWidgetPosition(line, &row, &role);
+            dc.ui->formLayout->insertRow(row, tr("Firmware").append(Preferences::labelColon()), missing);
+        }
+        const auto update = [&dc, link, line, firmware, missing, button] {
             const bool here = link->currentData().toInt() == 0;
             button->setEnabled(here);
             line->setEnabled(here);
             if (firmware)
                 firmware->setEnabled(here && (firmware->count() > 1));
+            else
+                missing->setEnabled(here);
             for (const char *name : { "direct", "number", "sw_dtr" })
                 if (auto *widget = dc.findChild<QWidget *>(name))
                     (strcmp(name, "sw_dtr") ? widget : widget->parentWidget())->setEnabled(here);
