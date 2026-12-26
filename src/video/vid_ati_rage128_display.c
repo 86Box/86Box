@@ -655,7 +655,15 @@ rage128_pll_write(rage128_t *dev, uint32_t val, uint32_t mask)
    changes neither an entry nor the picture. The core's own RAMDAC width
    stays unused, because its 6-bit form keeps raw 6-bit values in vgapal
    and spreads them over 0-255 for display, which this DAC does not do:
-   its brightest 6-bit level is FCh. */
+   its brightest 6-bit level is FCh.
+
+   A plain VGA mode's border shows the entry that ATTR11 selects through
+   DAC_MASK. The core keeps that color apart from the palette, so a write
+   to that entry sets it again. ATTR11, the mask in effect and the border
+   color belong to the CPU thread; a packet's PALETTE_DATA write runs on
+   the CCE thread and only asks for a recalculation, which sets the color,
+   whichever entry it wrote. The requests of a whole palette load merge
+   into one. */
 void
 rage128_palette_store(rage128_t *dev, uint8_t idx, uint8_t r, uint8_t g, uint8_t b)
 {
@@ -675,6 +683,14 @@ rage128_palette_store(rage128_t *dev, uint8_t idx, uint8_t r, uint8_t g, uint8_t
     svga->fullchange = svga->monitor->mon_changeframecount;
     dev->lut_dirty   = 1;
     atomic_store(&dev->conv_stale, 1);
+
+    if ((dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN)
+        || (dev->crtc_ext_cntl & RAGE128_CRTC_VGA_XOVERSCAN))
+        return; /* the border is OVR_CLR's */
+    if (rage128_on_cce_thread)
+        rage128_recalctimings_apply(dev);
+    else if (idx == (svga->attrregs[0x11] & svga->dac_mask))
+        rage128_overscan_color_apply(dev, svga);
 }
 
 static void

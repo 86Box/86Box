@@ -14809,6 +14809,156 @@ vectors_vga_border_mask(rage128_t *dev)
     video_force_resize_set_monitor(0, svga->monitor);
 }
 
+static void
+border_pal_mmio(rage128_t *dev, uint8_t idx, uint32_t rgb)
+{
+    wr(dev, RAGE128_PALETTE_INDEX, idx);
+    wr(dev, RAGE128_PALETTE_DATA, rgb);
+}
+
+/* A plain VGA mode's border follows a write to the palette entry it shows,
+   through either palette port, and no other palette write stores a border
+   color. A marker in the border color shows a store that should not be. */
+static void
+vectors_vga_border_palette(rage128_t *dev)
+{
+    svga_t        *svga     = &dev->svga;
+    uint32_t       gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t       ext_save = rd(dev, RAGE128_CRTC_EXT_CNTL);
+    uint32_t       dac_save = rd(dev, RAGE128_DAC_CNTL);
+    uint32_t       idx_save = rd(dev, RAGE128_PALETTE_INDEX);
+    uint32_t       color    = svga->overscan_color;
+    uint32_t       pal[4];
+    uint8_t        rgb_save[4][3];
+    int            pos      = svga->dac_pos;
+    int            addr     = svga->dac_addr;
+    uint8_t        lat_r    = svga->dac_r;
+    uint8_t        lat_g    = svga->dac_g;
+    uint8_t        lat_b    = svga->dac_b;
+    uint8_t        ar11     = svga->attrregs[0x11];
+    uint8_t        attraddr = svga->attraddr;
+    uint8_t        enable   = svga->attr_palette_enable;
+    int            ff       = svga->attrff;
+    int            old_cce;
+    const uint32_t marker   = 0x00badbad;
+    const uint32_t bits6    = (dac_save & 0x00ffffff & ~(RAGE128_DAC_PDWN | RAGE128_DAC_8BIT_EN))
+        | RAGE128_DAC_VGA_ADR_EN;
+    const uint32_t bits8    = bits6 | RAGE128_DAC_8BIT_EN;
+
+    for (int i = 0; i < 4; i++) {
+        pal[i]         = svga->pallook[i];
+        rgb_save[i][0] = svga->vgapal[i].r;
+        rgb_save[i][1] = svga->vgapal[i].g;
+        rgb_save[i][2] = svga->vgapal[i].b;
+    }
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save & ~RAGE128_CRTC_VGA_XOVERSCAN);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    wr(dev, RAGE128_DAC_CNTL, bits8 | 0xff000000u);
+    attr11_write(dev, 0x03);
+
+    /* Port 3C9 stores the entry with the third component. */
+    svga->overscan_color = marker;
+    svga->dac_addr       = 3;
+    svga->dac_pos        = 0;
+    rage128_vga_out(0x3c9, 0x81, dev);
+    rage128_vga_out(0x3c9, 0x42, dev);
+    check32("vga border palette: two 3C9 components store nothing", svga->overscan_color, marker);
+    rage128_vga_out(0x3c9, 0x23, dev);
+    check32("vga border palette: the third moves the border, 8 bits", svga->overscan_color,
+            makecol32(0x81, 0x42, 0x23));
+    border_pal_mmio(dev, 3, 0x00112233);
+    check32("vga border palette: so does PALETTE_DATA, 8 bits", svga->overscan_color,
+            makecol32(0x11, 0x22, 0x33));
+    svga->overscan_color = marker;
+    dac_port_write(dev, 2, 1, 2, 3);
+    check32("vga border palette: another entry by 3C9 stores nothing", svga->overscan_color, marker);
+    border_pal_mmio(dev, 2, 0x00445566);
+    check32("vga border palette: nor by PALETTE_DATA", svga->overscan_color, marker);
+
+    wr(dev, RAGE128_DAC_CNTL, bits6 | 0xff000000u);
+    dac_port_write(dev, 3, 0x3f, 0x20, 0x01);
+    check32("vga border palette: 3C9, 6 bits", svga->overscan_color, makecol32(0xfc, 0x80, 0x04));
+    border_pal_mmio(dev, 3, 0x00013f20);
+    check32("vga border palette: PALETTE_DATA, 6 bits", svga->overscan_color,
+            makecol32(0x04, 0xfc, 0x80));
+
+    /* Under a mask the border shows entry 1, not the one ATTR11 names. */
+    wr(dev, RAGE128_DAC_CNTL, bits8 | 0x01000000u);
+    dac_port_write(dev, 1, 0x10, 0x20, 0x30);
+    check32("vga border palette: the masked entry moves the border", svga->overscan_color,
+            makecol32(0x10, 0x20, 0x30));
+    svga->overscan_color = marker;
+    dac_port_write(dev, 3, 0x40, 0x50, 0x60);
+    check32("vga border palette: ATTR11's unmasked entry stores nothing", svga->overscan_color, marker);
+
+    /* A palette write from a packet runs on the CCE thread and leaves the
+       color to the CPU thread. */
+    wr(dev, RAGE128_DAC_CNTL, bits8 | 0xff000000u);
+    rage128_display_sync(dev);
+    svga->overscan_color  = marker;
+    old_cce               = rage128_on_cce_thread;
+    rage128_on_cce_thread = 1;
+    border_pal_mmio(dev, 3, 0x00665544);
+    rage128_on_cce_thread = old_cce;
+    check32("vga border palette: a packet's write stores no color itself", svga->overscan_color, marker);
+    rage128_display_sync(dev);
+    check32("vga border palette: the CPU thread then moves the border", svga->overscan_color,
+            makecol32(0x66, 0x55, 0x44));
+
+    wr(dev, RAGE128_DAC_CNTL, bits8 | 0xff000000u | RAGE128_DAC_PDWN);
+    dac_port_write(dev, 3, 0x77, 0x66, 0x55);
+    check32("vga border palette: a powered-down DAC stays black", svga->overscan_color,
+            makecol32(0, 0, 0));
+    wr(dev, RAGE128_DAC_CNTL, bits8 | 0xff000000u);
+    check32("vga border palette: and shows the new entry on its return", svga->overscan_color,
+            makecol32(0x77, 0x66, 0x55));
+
+    /* OVR_CLR's border has nothing to do with the palette. 3C9 puts it back
+       under CRTC_VGA_XOVERSCAN, as every port does there. */
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save | RAGE128_CRTC_VGA_XOVERSCAN);
+    svga->overscan_color = marker;
+    border_pal_mmio(dev, 3, 0x00010203);
+    check32("vga border palette: PALETTE_DATA stores nothing under CRTC_VGA_XOVERSCAN",
+            svga->overscan_color, marker);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save & ~RAGE128_CRTC_VGA_XOVERSCAN);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save | RAGE128_CRTC_EXT_DISP_EN);
+    rage128_display_sync(dev);
+    svga->overscan_color = marker;
+    dac_port_write(dev, 3, 0x04, 0x05, 0x06);
+    border_pal_mmio(dev, 3, 0x00040506);
+    check32("vga border palette: neither port stores one in an extended mode", svga->overscan_color,
+            marker);
+    old_cce               = rage128_on_cce_thread;
+    rage128_on_cce_thread = 1;
+    border_pal_mmio(dev, 3, 0x00070809);
+    rage128_on_cce_thread = old_cce;
+    rage128_display_sync(dev);
+    check32("vga border palette: nor does a packet ask for one there", svga->overscan_color, marker);
+
+    for (int i = 0; i < 4; i++) {
+        svga->pallook[i]  = pal[i];
+        svga->vgapal[i].r = rgb_save[i][0];
+        svga->vgapal[i].g = rgb_save[i][1];
+        svga->vgapal[i].b = rgb_save[i][2];
+    }
+    dev->lut_dirty            = 1;
+    svga->dac_pos             = pos;
+    svga->dac_addr            = addr;
+    svga->dac_r               = lat_r;
+    svga->dac_g               = lat_g;
+    svga->dac_b               = lat_b;
+    svga->attrregs[0x11]      = ar11;
+    svga->attraddr            = attraddr;
+    svga->attr_palette_enable = enable;
+    svga->attrff              = ff;
+    wr(dev, RAGE128_PALETTE_INDEX, idx_save);
+    wr(dev, RAGE128_DAC_CNTL, dac_save);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    svga->overscan_color = color;
+    video_force_resize_set_monitor(0, svga->monitor);
+}
+
 /* ------------------------------------------------------------------ */
 /* part 1: DAC_VGA_ADR_EN decodes the palette at the  */
 /* VGA I/O DAC addresses. Clear in an extended mode, 3C6-3C9 belong to   */
@@ -16712,6 +16862,7 @@ run_agp_32mb(void)
     vectors_ovr_clr_attr11(dev);
     vectors_vga_border_dac(dev);
     vectors_vga_border_mask(dev);
+    vectors_vga_border_palette(dev);
     vectors_dac_output(dev);
     vectors_dac_pmi(dev);
     vectors_dac_crc(dev);
