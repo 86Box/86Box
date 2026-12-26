@@ -792,8 +792,7 @@ protected:
             menu.addAction(SettingsInputRouting::tr("Properties…"), page, [this, id] { page->editProperties(id); });
             menu.addAction(SettingsInputRouting::tr("Delete"), page, [this, id] { page->removeBlock(id); });
         } else if (cable && cable->destination->kind == FileOutput) {
-            menu.addAction(SettingsInputRouting::tr("Disconnect"), page,
-                           [this, src = cable->source->id, dst = cable->destination->id] { page->disconnectFile(src, dst); });
+            addDisconnect(menu, *cable);
         }
         if (!menu.isEmpty()) {
             event->accept();
@@ -807,9 +806,9 @@ protected:
                 menu.addAction(SettingsInputRouting::tr("Properties…"), page, [this, card] { page->editNetworkCard(card); });
             if (block && block->hasLink)
                 menu.addAction(page->node(card)->link, page, [this] { page->toggleInterfaces(); });
-            if (std::any_of(page->networkWires.cbegin(), page->networkWires.cend(),
-                            [card](const auto &link) { return link.card == card && !link.fixed; }))
-                menu.addAction(SettingsInputRouting::tr("Disconnect"), page, [this, card] { page->disconnectNetwork(card); });
+            for (const auto &link : wires)
+                if (link.source->id == card)
+                    addDisconnect(menu, link);
             event->accept();
             if (!menu.isEmpty())
                 menu.exec(event->screenPos());
@@ -834,10 +833,7 @@ protected:
                     addMonitorMenu(menu, source, QPointF(455, node->position.y()));
                 }
             } else if (const auto *wire = wireAt(event->scenePos())) {
-                if (wire->destination->kind == MonitorWindow)
-                    menu.addAction(SettingsInputRouting::tr("Disconnect"), page, [this, id = wire->destination->id] {
-                        page->connectNodes(0, id, 0);
-                    });
+                addDisconnect(menu, *wire);
             } else {
                 auto *add = menu.addAction(SettingsInputRouting::tr("Add monitor window"), page, [this, position = event->scenePos()] {
                     page->addMonitorWindows(0, position, { QRect(0, 0, 100, 100) });
@@ -856,22 +852,7 @@ protected:
                 const int id = block->id;
                 menu.addAction(SettingsInputRouting::tr("Properties…"), page, [this, id] { page->editProperties(id); });
             } else if (const auto *wire = wireAt(event->scenePos())) {
-                if (page->domain == AudioPlayback) {
-                    const int slot = page->node(wire->source->id)->hardwareSlot;
-                    const QString name = page->node(wire->destination->id)->value;
-                    menu.addAction(SettingsInputRouting::tr("Disconnect"), page, [this, slot, name] {
-                        auto targets = page->playbackTargets(slot);
-                        targets.removeAll(name);
-                        page->setPlaybackTargets(slot, targets);
-                        page->setStatus();
-                        rebuild();
-                    });
-                } else if (page->domain == MidiPlayback) {
-                    menu.addAction(SettingsInputRouting::tr("Disconnect"), page, [this] {
-                        page->soundSettings->selectMidiOutput(0);
-                        page->refreshSoundOutput();
-                    });
-                }
+                addDisconnect(menu, *wire);
             }
             event->accept();
             if (!menu.isEmpty())
@@ -925,9 +906,7 @@ protected:
                 menu.addAction(SettingsInputRouting::tr("Delete"), page, [this, id] { page->removeBlock(id); });
             }
         } else if (const auto *wire = wireAt(position)) {
-            menu.addAction(SettingsInputRouting::tr("Disconnect"), page, [this, id = wire->destination->id, port = wire->port] {
-                page->connectNodes(0, id, port);
-            });
+            addDisconnect(menu, *wire);
         } else {
             auto *add = menu.addMenu(SettingsInputRouting::tr("Add block"));
             add->addSection(SettingsInputRouting::tr("Sources"));
@@ -1273,6 +1252,14 @@ private:
                 wire.updatePath();
         if (!mouseGrabberItem())
             queueExtentUpdate();
+    }
+
+    void addDisconnect(QMenu &menu, const RoutingWire &wire)
+    {
+        const int source = wire.source->id, destination = wire.destination->id, port = wire.port;
+        if (page->canDisconnect(source, destination))
+            menu.addAction(SettingsInputRouting::tr("Disconnect"), page,
+                           [this, source, destination, port] { page->disconnectNodes(source, destination, port); });
     }
 
     void addMonitorMenu(QMenu &menu, int source, const QPointF &position)

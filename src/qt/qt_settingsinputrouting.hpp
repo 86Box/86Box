@@ -102,6 +102,8 @@ private:
     void restoreFiles();
     void editFile(int index);
     void disconnectFile(int source, int destination);
+    bool canDisconnect(int source, int destination) const;
+    void disconnectNodes(int source, int destination, int port);
 
     struct NetworkWire {
         int     card;

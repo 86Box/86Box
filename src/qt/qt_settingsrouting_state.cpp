@@ -130,6 +130,43 @@ SettingsInputRouting::disconnectFile(int source, int destination)
     }
 }
 
+bool
+SettingsInputRouting::canDisconnect(int source, int destination) const
+{
+    const auto *sink = InputGraph::find(nodes, destination);
+    if (!sink)
+        return false;
+    if (domain == Network)
+        return std::any_of(networkWires.cbegin(), networkWires.cend(),
+                           [source](const auto &wire) { return wire.card == source && !wire.fixed; });
+    /* A video card is always on its monitor. */
+    return domain != VideoPlayback || sink->kind != Monitor;
+}
+
+void
+SettingsInputRouting::disconnectNodes(int source, int destination, int port)
+{
+    const auto *src  = node(source);
+    const auto *sink = node(destination);
+    if (!src || !sink || !canDisconnect(source, destination))
+        return;
+    if (sink->kind == FileOutput)
+        disconnectFile(source, destination);
+    else if (domain == Network)
+        disconnectNetwork(source);
+    else if (domain == AudioPlayback) {
+        auto targets = playbackTargets(src->hardwareSlot);
+        targets.removeAll(sink->value);
+        setPlaybackTargets(src->hardwareSlot, targets);
+        setStatus();
+        rebuildScene();
+    } else if (domain == MidiPlayback) {
+        soundSettings->selectMidiOutput(0);
+        refreshSoundOutput();
+    } else
+        connectNodes(0, destination, port);
+}
+
 QStringList
 SettingsInputRouting::playbackTargets(int slot) const
 {
