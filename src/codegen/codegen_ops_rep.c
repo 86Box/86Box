@@ -2,6 +2,7 @@
 #include <86box/86box.h>
 #include "cpu.h"
 #include <86box/mem.h>
+#include <86box/gdbstub.h>
 #include <86box/plat_unused.h>
 
 #include "x86.h"
@@ -309,6 +310,87 @@ rep_movsl_block(x86seg *seg, uint32_t src, uint32_t dst, uint32_t n)
     return map->write_l_run(phys, (const uint32_t *) (e + (uintptr_t) src_lin), n, map->priv);
 }
 
+/*What the translate step of a dword at lin leaves: that of a walk that would
+  find w, or, with w NULL, that of the lookup entry e*/
+static __inline void
+rep_translated(const mem_walk_t *w, uintptr_t e, uint32_t lin, uintptr_t *hit, uint32_t *hit_page, uint32_t *a64)
+{
+    if (w) {
+        *hit = (uintptr_t) LOOKUP_INV;
+        mem_walk_again(w, lin, a64);
+    } else {
+        *hit      = e;
+        *hit_page = lin >> 12;
+        a64[0]    = MMUT_UNWALKED;
+        a64[1] = a64[2] = a64[3] = 0;
+    }
+}
+
+/*Up to n more REP MOVSD elements of a page-run after one that is done, the
+  next at offsets src and dst, stepping by step: what the loop below does for
+  each of them, except that a page behind a handler, or one of misaligned
+  elements, has its page table entries looked up once (mem_walk_keep()) and
+  only compared after that. Returns how many it did, with their cycles taken
+  off; it stops where the loop would, and before an element it has no
+  translation for. No entry is held for a page of the run (mem_held_num): the
+  element before has moved it into the table. If cpu_state.abrt is set, the
+  one after those faulted.*/
+static uint32_t
+rep_movsl_again(const x86seg *seg, uint32_t src, uint32_t dst, uint32_t n, int32_t step, int32_t cycles_end, int elem_cycles)
+{
+    uint32_t             src_lin  = seg->base + src;
+    uint32_t             dst_lin  = es + dst;
+    const int            src_walk = (src_lin & 3) || (readlookup2[src_lin >> 12] == (uintptr_t) LOOKUP_INV);
+    const int            dst_walk = (dst_lin & 3) || (writelookup2[dst_lin >> 12] == (uintptr_t) LOOKUP_INV);
+    uint32_t             k        = 0;
+    mem_walk_t           src_w;
+    mem_walk_t           dst_w;
+    const mem_mapping_t *map;
+
+    if ((!src_walk && !dst_walk) || (src_walk && !mem_walk_keep(&src_w, src_lin, 0))
+        || (dst_walk && !mem_walk_keep(&dst_w, dst_lin, 1)))
+        return 0;
+
+    /*Such a device takes them in one call (rep_movsl_block())*/
+    map = dst_walk ? write_mapping[(dst_w.pte & rammask) >> MEM_GRANULARITY_BITS] : NULL;
+    if (map && map->write_l_run)
+        return 0;
+
+    while ((k < n) && (cycles >= cycles_end) && !smi_line) {
+        const uintptr_t src_e = *(volatile uintptr_t *) &readlookup2[src_lin >> 12];
+        const uintptr_t dst_e = *(volatile uintptr_t *) &writelookup2[dst_lin >> 12];
+        uint32_t        val;
+
+        if (GDBSTUB_WATCHED(dst_lin))
+            break;
+        if (src_walk ? ((!(src_lin & 3) && (src_e != (uintptr_t) LOOKUP_INV)) || !mem_walk_holds(&src_w))
+                     : (src_e == (uintptr_t) LOOKUP_INV))
+            break;
+        if (dst_walk ? ((!(dst_lin & 3) && (dst_e != (uintptr_t) LOOKUP_INV)) || page_lookup[dst_lin >> 12] || !mem_walk_holds(&dst_w))
+                     : (dst_e == (uintptr_t) LOOKUP_INV))
+            break;
+
+        rep_translated(src_walk ? &src_w : NULL, src_e, src_lin, &mmut_hit_r, &mmut_hit_r_page, addr64a);
+        rep_translated(dst_walk ? &dst_w : NULL, dst_e, dst_lin, &mmut_hit_w, &mmut_hit_w_page, addr64a_2);
+
+        val = readmeml_n(src_lin, 0, addr64a);
+        map = write_mapping[(addr64a_2[0] & rammask) >> MEM_GRANULARITY_BITS];
+        if (dst_walk && !(dst_lin & 3) && map && map->write_l && !cpu_state.abrt) {
+            mem_logical_addr = dst_lin;
+            map->write_l(addr64a_2[0] & rammask, val, map->priv);
+        } else
+            writememl_n(dst_lin, 0, addr64a_2, val);
+        if (cpu_state.abrt)
+            break;
+
+        src_lin += step;
+        dst_lin += step;
+        cycles -= elem_cycles;
+        k++;
+    }
+    return k;
+}
+
 /*Elements the compiled routine does not copy itself, each one as a pass of
   the interpreter's loop in x86_ops_rep_dyn.h: the element, then the steps of
   the registers, the count and the cycles. Carries on while the count is not
@@ -321,8 +403,9 @@ rep_movsl_block(x86seg *seg, uint32_t src, uint32_t dst, uint32_t n)
   between them to a device that takes them in one call (rep_movsl_block()),
   all but the last of them, which runs as the others did: the elements on
   each side make the translate steps, so the state after the last one is the
-  same. Returns non-zero if an element faulted, with the registers left at
-  that element.*/
+  same. With paging on, the other REP MOVSD elements of a run go to
+  rep_movsl_again() until it takes none. Returns non-zero if an element
+  faulted, with the registers left at that element.*/
 #define REP_RUN_OP(name, size, CNT_REG, SRC_REG, DEST_REG, is_stos, shift, mask)                   \
     static int rep_run_##name##_##size(x86seg *seg, int32_t cycles_end)                            \
     {                                                                                              \
@@ -331,8 +414,9 @@ rep_movsl_block(x86seg *seg, uint32_t src, uint32_t dst, uint32_t n)
         const int     pg          = cr0 >> 31;                                                     \
                                                                                                    \
         for (;;) {                                                                                 \
-            const uint32_t run  = rep_run_room(seg, is_stos, shift, mask, CNT_REG, SRC_REG, DEST_REG); \
-            uint32_t       left = run ? run : 1;                                                   \
+            const uint32_t run   = rep_run_room(seg, is_stos, shift, mask, CNT_REG, SRC_REG, DEST_REG); \
+            uint32_t       left  = run ? run : 1;                                                  \
+            int            again = pg;                                                             \
                                                                                                    \
             do {                                                                                   \
                 if (rep_##name##_##size(seg, run != 0, pg))                                        \
@@ -342,6 +426,18 @@ rep_movsl_block(x86seg *seg, uint32_t src, uint32_t dst, uint32_t n)
                 DEST_REG += step;                                                                  \
                 CNT_REG--;                                                                         \
                 cycles -= elem_cycles;                                                             \
+                if (!(is_stos) && ((shift) == 2) && again && (left > 1) && CNT_REG) {              \
+                    const uint32_t n = (CNT_REG < (left - 1)) ? CNT_REG : (left - 1);              \
+                    const uint32_t k = rep_movsl_again(seg, SRC_REG, DEST_REG, n, step, cycles_end, elem_cycles); \
+                                                                                                   \
+                    SRC_REG += k * step;                                                           \
+                    DEST_REG += k * step;                                                          \
+                    CNT_REG -= k;                                                                  \
+                    left -= k;                                                                     \
+                    again = (k != 0);                                                              \
+                    if (cpu_state.abrt)                                                            \
+                        return 1;                                                                  \
+                }                                                                                  \
                 if (!CNT_REG || (cycles < cycles_end) || smi_line                                  \
                     || rep_direct(seg, is_stos, shift, SRC_REG, DEST_REG))                         \
                     return 0;                                                                      \
