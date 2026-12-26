@@ -60,6 +60,12 @@ PLUG = {
              "USB port=USB Gamepad=Game controller;Root hub=Speaker=Speaker;Root hub=Mass Storage=Mass storage",
 }
 
+# Text the tree must not show.
+ABSENT = {
+    "plain": ["Onboard floppy controller |", "Onboard SCSI |"],
+    "scsi_onboard": ["Onboard SCSI |"],
+}
+
 # What Settings must write when accepted.
 SAVED = {
     "saved": ["mouse_type = msserial"],
@@ -159,6 +165,19 @@ serial2_device = char_modem
 lpt2_enabled = 1
 lpt2_device = lpt_dac
 """, ["LPT1 | ", "Parallel Line Internet Protocol"]),
+    # A built-in disk controller that is not selected is still listed.
+    "fdc_none": ("p55t2p4", f"""
+[Storage controllers]
+fdc = none
+{DRIVES}
+""", ["Onboard floppy controller | Not selected", "No controller"]),
+    "fdc_card": ("p55t2p4", """
+[Storage controllers]
+fdc = monster_fdc
+""", ["Onboard floppy controller | Not selected", "Monster FDC"]),
+    "scsi_none": ("martin_scsi", "", ["Onboard SCSI | ", "(not in use)"]),
+    "scsi_card": ("martin_scsi", "\n[Storage controllers]\nscsicard_1 = aha154xcf\n", ["Onboard SCSI | ", "SCSI 0:"]),
+    "scsi_onboard": ("martin_scsi", "\n[Storage controllers]\nscsicard_1 = internal\n", ["SCSI 0:"]),
     # A drive goes by its model, its own or that of its preset, and a hard
     # disk by its image as well.
     "models": ("p55t2p4", """
@@ -278,6 +297,7 @@ def run(args, folder, library, name, step=0, offset=0):
         output, code = (e.stdout or b"").decode(errors="replace"), "timeout"
     lines = [line for line in output.splitlines() if line.startswith("smoke: ")]
     missing = [text for text in expected if not any(text in line for line in lines)]
+    missing += [f"no {text!r}" for text in ([] if step else ABSENT.get(name, [])) if any(text in line for line in lines)]
     after = (vm / "86box.cfg").read_text()
     missing += [f"{text!r} in 86box.cfg" for text in SAVED.get(name, []) if text not in after]
     if name not in SAVED and after != before:

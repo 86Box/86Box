@@ -35,7 +35,9 @@ extern "C" {
 #include <86box/machine.h>
 #include <86box/cartridge.h>
 #include <86box/char.h>
+#include <86box/fdc_ext.h>
 #include <86box/hdd.h>
+#include <86box/scsi.h>
 #include <86box/scsi_device.h>
 #include <86box/scsi_tape.h>
 #include <86box/gameport.h>
@@ -746,6 +748,22 @@ ExpansionTreeBinding::addOnboard(QVector<TreeEntry> &entries)
             tr("Onboard network"), tr("Built-in network"), "NIC", TreeCategory::Network);
     builtIn(machine_has_flags_64(id, MACHINE_NIC_SEC), "comboBoxNIC2", NET_INTERNAL, machine_get_net_device(id), "network",
             tr("Onboard network 2"), tr("Built-in network"), "NIC", TreeCategory::Network, 1);
+
+    /* The built-in disk controllers are listed with their drives, see
+       addDrives(), so only one that is not selected is missing. Index -1
+       opens the page: 0 would go to the card that is selected instead. */
+    if (Settings::settings->currentScsiCard(0) != SCSI_CARD_INTERNAL) {
+        builtIn(machine_has_flags(id, MACHINE_SCSI), "comboBoxSCSI1", SCSI_CARD_INTERNAL, machine_get_scsi_device(id),
+                "scsi_controllers", tr("Onboard SCSI"), tr("Built-in SCSI"), "SCSIController", TreeCategory::Storage, -1);
+    }
+    /* Many machines start theirs whatever is selected, and no flag tells
+       which. The PC-98 always uses its own. */
+    if (Settings::settings->currentFdc() != FDC_INTERNAL && !IS_ARCH(id, MACHINE_PC98)) {
+        const int node = device(isaNode, "floppy_35", tr("Onboard floppy controller"),
+                                tr("Not selected (may still be active)"), "StorageController", TreeCategory::Storage, -1);
+        entries[node].empty      = true;
+        entries[node].categoryId = TreeCategory::Uncategorized;
+    }
 
     /* Which card the MIDI devices are on is only known when the machine runs. */
     for (const bool out : { true, false }) {
