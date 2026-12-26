@@ -193,6 +193,11 @@ static uint32_t wait_addr;
 static uint8_t  wait_bytes[256];
 static int      wait_len;
 static uint64_t emu_ms; /* emulated ms executed since startup */
+/* MIDI capture is written and read only on the emulation thread. */
+#define MIDI_TRACE_SIZE 65536
+static uint8_t midi_trace_data[MIDI_TRACE_SIZE], midi_trace_global[MIDI_TRACE_SIZE];
+static uint64_t midi_trace_pos;
+static int midi_trace_on;
 static char     timed_extra[256]; /* more fields for the reply that ends a timed command */
 
 static struct {
@@ -353,6 +358,59 @@ respond_error(const char *msg)
     sb_printf(&resp, "{\"ok\":false,\"error\":");
     sb_json_string(&resp, msg);
     sb_printf(&resp, "}");
+}
+
+void
+automation_midi_byte(uint8_t val, int global_stream)
+{
+    if (!enabled || !midi_trace_on)
+        return;
+    const unsigned int slot = midi_trace_pos++ & (MIDI_TRACE_SIZE - 1);
+    midi_trace_data[slot] = val;
+    midi_trace_global[slot] = !!global_stream;
+}
+
+static void
+handle_midi_trace(int argc, char **argv)
+{
+    if ((argc == 3) && !strcmp(argv[2], "start")) {
+        midi_trace_pos = 0;
+        midi_trace_on = 1;
+    } else if ((argc == 3) && !strcmp(argv[2], "stop")) {
+        midi_trace_on = 0;
+    } else if ((argc >= 3) && (argc <= 5) && !strcmp(argv[2], "read")) {
+        uint64_t from = argc >= 4 ? strtoull(argv[3], NULL, 0) : 0;
+        uint64_t max = argc >= 5 ? strtoull(argv[4], NULL, 0) : MIDI_TRACE_SIZE;
+        const uint64_t oldest = midi_trace_pos > MIDI_TRACE_SIZE ? midi_trace_pos - MIDI_TRACE_SIZE : 0;
+        const uint64_t lost = from < oldest ? oldest - from : 0;
+        if (from < oldest)
+            from = oldest;
+        if (from > midi_trace_pos)
+            from = midi_trace_pos;
+        if (!max || max > MIDI_TRACE_SIZE) {
+            respond_error("MIDI trace max must be 1 to 65536");
+            return;
+        }
+        const uint64_t n = midi_trace_pos - from < max ? midi_trace_pos - from : max;
+        resp.len = 0;
+        sb_printf(&resp, "{\"ok\":true,\"from\":%llu,\"next\":%llu,\"pos\":%llu,\"lost\":%llu,\"recording\":%s,\"data\":\"",
+                  (unsigned long long) from, (unsigned long long) (from + n),
+                  (unsigned long long) midi_trace_pos, (unsigned long long) lost,
+                  midi_trace_on ? "true" : "false");
+        for (uint64_t i = 0; i < n; i++)
+            sb_printf(&resp, "%02x", midi_trace_data[(from + i) & (MIDI_TRACE_SIZE - 1)]);
+        sb_printf(&resp, "\",\"global_stream\":\"");
+        for (uint64_t i = 0; i < n; i++)
+            sb_printf(&resp, "%02x", midi_trace_global[(from + i) & (MIDI_TRACE_SIZE - 1)]);
+        sb_printf(&resp, "\"}");
+        return;
+    } else {
+        respond_error("usage: midi trace start | stop | read [from [max]]");
+        return;
+    }
+    resp.len = 0;
+    sb_printf(&resp, "{\"ok\":true,\"recording\":%s,\"pos\":%llu}",
+              midi_trace_on ? "true" : "false", (unsigned long long) midi_trace_pos);
 }
 
 /* Finish the request in the mailbox and wake the listener thread. */
@@ -3030,6 +3088,8 @@ handle_request(char *line)
         return;
     } else if (!strcmp(argv[0], "audio") && (argc >= 2)) {
         handle_audio(argc, argv, rest);
+    } else if (!strcmp(argv[0], "midi") && (argc >= 3) && !strcmp(argv[1], "trace")) {
+        handle_midi_trace(argc, argv);
     } else if (!strcmp(argv[0], "wait") && (argc >= 6) && !strcmp(argv[1], "serial")) {
         /* wait serial <timeout_ms> <port> <from> <text...>: run until <text>
            is in what the guest sent on the port, from position <from> on. */

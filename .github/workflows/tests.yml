@@ -44,9 +44,9 @@ jobs:
       - name: Configure tests
         run: cmake --preset development -B build -DUSE_QT6=ON -DBUILD_TESTING=ON
 
-      # The two Qt test targets live under src/qt, outside tests/all.
+      # Qt test targets live under src/qt, outside tests/all.
       - name: Build tests
-        run: cmake --build build --target tests/all debugger_commands_tests pc98_118_deviceconfig_tests -- -k 0
+        run: cmake --build build --target tests/all debugger_commands_tests pc98_118_deviceconfig_tests sb_dsp_lle_deviceconfig_tests -- -k 0
 
       - name: Package test binaries
         id: package

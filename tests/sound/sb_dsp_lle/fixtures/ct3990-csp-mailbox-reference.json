@@ -1,0 +1,345 @@
+{
+  "hardware": "Creative CT3990, CT1748-SBP, DSP 4.13, CSP 1.0",
+  "reference_only": true,
+  "method": "Native PIO with 500 us command gap; original, unmodified CSP packets; no PCM DMA started",
+  "firmware_source": "https://raw.githubusercontent.com/torvalds/linux/v2.6.26/sound/isa/sb/sb16_csp_codecs.h",
+  "packets": {
+    "mulaw_main.csp": {
+      "length": 1256,
+      "sha256": "43d509a43a1429ca5a7b8245847870e5cc3434ba4bf176674a6501ff991656bf"
+    },
+    "alaw_main.csp": {
+      "length": 1304,
+      "sha256": "80c412c663d0c254e9b2a1866a736fcc12b976e2149b68fe14369ee64457152b"
+    },
+    "ima_adpcm_init.csp": {
+      "length": 1032,
+      "sha256": "4c6b1125a3211c38bbfcabdf2984449b81be97deed3ad8e903a1d001481672ce"
+    }
+  },
+  "observations": {
+    "dsp": [
+      4,
+      13
+    ],
+    "programs": [
+      {
+        "file": "firmware/sb16/mulaw_main.csp",
+        "length": 1256,
+        "ready": 0,
+        "upload_status": 0,
+        "samples": [
+          {
+            "stage": "after-upload",
+            "registers": [
+              0,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "command03",
+            "data": 0
+          },
+          {
+            "stage": "stopped",
+            "registers": [
+              0,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "run",
+            "registers": [
+              170,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "start-mono16-acks",
+            "data": [
+              129,
+              128
+            ]
+          },
+          {
+            "stage": "start-mono16",
+            "registers": [
+              0,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "pause-ack",
+            "data": 128
+          },
+          {
+            "stage": "pause",
+            "registers": [
+              0,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "resume-ack",
+            "data": 128
+          },
+          {
+            "stage": "resume",
+            "registers": [
+              0,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "stop",
+            "registers": [
+              0,
+              16,
+              16,
+              16
+            ]
+          }
+        ],
+        "window_matches_code": true
+      },
+      {
+        "file": "firmware/sb16/alaw_main.csp",
+        "length": 1304,
+        "ready": 0,
+        "upload_status": 0,
+        "samples": [
+          {
+            "stage": "after-upload",
+            "registers": [
+              0,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "command03",
+            "data": 0
+          },
+          {
+            "stage": "stopped",
+            "registers": [
+              0,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "run",
+            "registers": [
+              170,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "start-mono16-acks",
+            "data": [
+              129,
+              128
+            ]
+          },
+          {
+            "stage": "start-mono16",
+            "registers": [
+              0,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "pause-ack",
+            "data": 128
+          },
+          {
+            "stage": "pause",
+            "registers": [
+              0,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "resume-ack",
+            "data": 128
+          },
+          {
+            "stage": "resume",
+            "registers": [
+              0,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "stop",
+            "registers": [
+              0,
+              16,
+              16,
+              16
+            ]
+          }
+        ],
+        "window_matches_code": true
+      },
+      {
+        "file": "firmware/sb16/ima_adpcm_init.csp",
+        "length": 1032,
+        "ready": 0,
+        "upload_status": 0,
+        "samples": [
+          {
+            "stage": "after-upload",
+            "registers": [
+              85,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "command03",
+            "data": 85
+          },
+          {
+            "stage": "stopped",
+            "registers": [
+              85,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "run",
+            "registers": [
+              170,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "start-mono16-acks",
+            "data": [
+              85,
+              85
+            ]
+          },
+          {
+            "stage": "start-mono16",
+            "registers": [
+              85,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "pause-ack",
+            "data": 85
+          },
+          {
+            "stage": "pause",
+            "registers": [
+              85,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "resume-ack",
+            "data": 85
+          },
+          {
+            "stage": "resume",
+            "registers": [
+              85,
+              16,
+              16,
+              16
+            ]
+          },
+          {
+            "stage": "stop",
+            "registers": [
+              85,
+              16,
+              16,
+              16
+            ]
+          }
+        ],
+        "window_matches_code": true
+      }
+    ],
+    "restored": false,
+    "restore_attempts": 3,
+    "differences": 2048,
+    "first_difference": 0,
+    "final_reset": 0,
+    "error": 0
+  },
+  "followup_cleanup_after_driver_reinitialization": {
+    "observations": [
+      {
+        "stage": "raw-vs-F9-before",
+        "same": 2048,
+        "xor80": 0
+      },
+      {
+        "stage": "8A-write-89-read",
+        "same": 2048,
+        "xor80": 0
+      },
+      {
+        "stage": "8A-write-F9-read",
+        "same": 2048,
+        "xor80": 0
+      },
+      {
+        "stage": "FA-write-89-read",
+        "same": 2048,
+        "xor80": 0
+      },
+      {
+        "stage": "FA-write-F9-read",
+        "same": 2048,
+        "xor80": 0
+      }
+    ],
+    "raw_restored": true,
+    "final_reset": 0,
+    "error": 0
+  },
+  "limits": [
+    "Mailbox data is a physical reference; the emulator does not execute the CSP or reproduce its program replies.",
+    "IMA initialization code returns 55h instead of main-code parameter acknowledgements.",
+    "Immediate RAM restore after IMA initialization read back each byte with bit 7 inverted; cause is uncharacterized.",
+    "After driver reinitialization, separate raw-window restore and all 2048-byte comparisons succeeded."
+  ]
+}

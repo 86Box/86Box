@@ -186,6 +186,10 @@ typedef struct mpu_t {
     int      (*tx_ready_cb)(void *priv);
     void      *tx_priv;
     uint8_t    status_clear; /* Unused status bits (0-5) that read as 0 instead of 1. */
+    uint8_t  (*uart_read)(void *priv, uint8_t port);
+    void     (*uart_write)(void *priv, uint8_t port, uint8_t value);
+    void     (*uart_reset)(void *priv);
+    void      *uart_priv;
 } mpu_t;
 
 extern int mpu401_standalone_enable;
@@ -206,6 +210,8 @@ extern void    mpu401_device_add(void);
 extern void    mpu401_irq_attach(mpu_t *mpu, void (*ext_irq_update)(void *priv, int set), int (*ext_irq_pending)(void *priv), void *priv);
 extern void    mpu401_set_tx_cb(mpu_t *mpu, void (*tx_cb)(void *priv, uint8_t val), int (*tx_ready_cb)(void *priv), void *priv);
 extern void    mpu401_set_status_clear(mpu_t *mpu, uint8_t mask);
+extern void    mpu401_set_uart_backend(mpu_t *mpu, uint8_t (*read)(void *, uint8_t),
+                   void (*write)(void *, uint8_t, uint8_t), void (*reset)(void *), void *priv);
 
 extern int  MPU401_InputQueueRemain(void *priv);
 extern int  MPU401_InputSysex(void *priv, uint8_t *buffer, uint32_t len, int abort);

@@ -1,0 +1,880 @@
+{
+  "format": "ct1748-native-diagnostics-1",
+  "date": "2026-12-25",
+  "boot_id": "ee8ee1c6-5068-4c35-b793-b1d4733d7e98",
+  "hardware": "CT3990, DSP 4.13, CT1748-SBP CSP 1.0",
+  "scope": "Real-mode A-feedback ADDS results with known initial precision. Feedback flags, saturation and other SR forms remain unmeasured.",
+  "evidence": [
+    {
+      "evidence_directory": "ct1748-20261225/transfer-accumulator-20261225",
+      "evidence_sha256": {
+        "programs.json": "26300aaeda729d12b53cdeb6d199c52bdac6e1e4b4b1ab14e0a253978cba12b6",
+        "probe.c": "188831aa8c3dd034d645320ac5e68fbef6c079a956ef559410fb1c3d891383ab",
+        "test.py": "6c40278894aaee7c0d1d47f9644771cde5b13644423a445f048f05284762f761",
+        "capture.txt": "c0274d51f7b18651890ecfe19b9d953154858c5e6fad28179a9953e14a715253",
+        "prediction-before-native.json": "12342fe47cc93a47447ef2c4db48ca58a6a04845bb67601036e6a63611d16b47"
+      },
+      "writes_xy_data_ram": false,
+      "cleanup": {
+        "restored_program_ram": true,
+        "restore_attempts": 1,
+        "final_reset": 0,
+        "native_error": 0
+      }
+    },
+    {
+      "evidence_directory": "ct1748-20261225/accumulator-feedback-20261225-followup",
+      "evidence_sha256": {
+        "programs.json": "9ce7c2ace5cc33a79ce54f96b65a4c6a4a01c224fc8941b572aea7dfa75c2323",
+        "probe.c": "c39fc4a96fd689de0d5e8077d4d92cdc8edb3f56bbbefd94797dc91dfd6a2f7d",
+        "test.py": "ce1cc8d3b48edbc819935ec280d2f14a14b07178bfcde56a459f3d17be1a5abf",
+        "capture.txt": "56951c255fb588d28460a2312fb0f25c3b8c1b1f0aa0adf763e85856504b4f22",
+        "prediction-before-native.json": "f9a92fcfc3e628b178fd08e6f77a1ec9533ba9f96c6ae2fe3888ae6045cdf5a5"
+      },
+      "writes_xy_data_ram": false,
+      "cleanup": {
+        "restored_program_ram": true,
+        "restore_attempts": 1,
+        "final_reset": 0,
+        "native_error": 0
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "signed-fractional-a-feedback",
+      "inactive_interrupt_source_bits": 0,
+      "program_window_readback": true,
+      "cases": [
+        {
+          "name": "whole_one_feedback_control",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0001",
+            "63020000",
+            "742b0001",
+            "04398000",
+            "04003001",
+            "74430000",
+            "62808088",
+            "880004c0"
+          ],
+          "encoded_checksum": 3802,
+          "program_id": 53760,
+          "settings": {
+            "initial_accumulator": "one",
+            "accumulator_feedback": true,
+            "candidate": null,
+            "full_precision_low_byte": 0,
+            "truncated_precision_low_byte": 0
+          },
+          "prediction": {
+            "name": "whole_one_feedback_control",
+            "full_precision_reads": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "truncated_precision_reads": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "observed": {
+            "name": "whole_one_feedback_control",
+            "ready": 0,
+            "upload_status": 0,
+            "program_readback": true,
+            "reads": [
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "name": "whole_zero_feedback_control",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0001",
+            "63020000",
+            "04270000",
+            "04398000",
+            "04003001",
+            "74430000",
+            "62808088",
+            "880004c0"
+          ],
+          "encoded_checksum": 3823,
+          "program_id": 53761,
+          "settings": {
+            "initial_accumulator": "zero",
+            "accumulator_feedback": true,
+            "candidate": null,
+            "full_precision_low_byte": 255,
+            "truncated_precision_low_byte": 255
+          },
+          "prediction": {
+            "name": "whole_zero_feedback_control",
+            "full_precision_reads": [
+              255,
+              255,
+              255,
+              255
+            ],
+            "truncated_precision_reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          },
+          "observed": {
+            "name": "whole_zero_feedback_control",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "half_feedback_disabled_control",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0001",
+            "63020000",
+            "742b0001",
+            "04002001",
+            "74030000",
+            "04398000",
+            "04003001",
+            "74030000",
+            "62808088",
+            "88000540"
+          ],
+          "encoded_checksum": 4170,
+          "program_id": 53762,
+          "settings": {
+            "initial_accumulator": "half",
+            "accumulator_feedback": false,
+            "candidate": null,
+            "full_precision_low_byte": 255,
+            "truncated_precision_low_byte": 255
+          },
+          "prediction": {
+            "name": "half_feedback_disabled_control",
+            "full_precision_reads": [
+              255,
+              255,
+              255,
+              255
+            ],
+            "truncated_precision_reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          },
+          "observed": {
+            "name": "half_feedback_disabled_control",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "half_feedback_enabled",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0001",
+            "63020000",
+            "742b0001",
+            "04002001",
+            "74030000",
+            "04398000",
+            "04003001",
+            "74430000",
+            "62808088",
+            "88000540"
+          ],
+          "encoded_checksum": 4178,
+          "program_id": 53763,
+          "settings": {
+            "initial_accumulator": "half",
+            "accumulator_feedback": true,
+            "candidate": null,
+            "full_precision_low_byte": 0,
+            "truncated_precision_low_byte": 255
+          },
+          "prediction": {
+            "name": "half_feedback_enabled",
+            "full_precision_reads": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "truncated_precision_reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          },
+          "observed": {
+            "name": "half_feedback_enabled",
+            "ready": 0,
+            "upload_status": 0,
+            "program_readback": true,
+            "reads": [
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "name": "four_positive_quarters",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0001",
+            "04002001",
+            "04298000",
+            "742b0002",
+            "63020000",
+            "742b0001",
+            "04002001",
+            "74030000",
+            "04003001",
+            "74430000",
+            "04003001",
+            "74430000",
+            "04003001",
+            "74430000",
+            "62808088",
+            "880006c0"
+          ],
+          "encoded_checksum": 5309,
+          "program_id": 54016,
+          "settings": {
+            "shift": 2,
+            "seed": 1,
+            "addend": 1,
+            "repeats": 3,
+            "delay": 0
+          },
+          "prediction": {
+            "name": "four_positive_quarters",
+            "full_intermediate": 65536,
+            "full_precision_reads": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "truncated_precision_reads": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "observed": {
+            "name": "four_positive_quarters",
+            "ready": 0,
+            "upload_status": 1,
+            "program_readback": true,
+            "reads": [
+              1,
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "name": "four_negative_quarters",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742bffff",
+            "04002001",
+            "04298000",
+            "742b0002",
+            "63020000",
+            "742bffff",
+            "04002001",
+            "74030000",
+            "04003001",
+            "74430000",
+            "04003001",
+            "74430000",
+            "04003001",
+            "74430000",
+            "62808088",
+            "880006c0"
+          ],
+          "encoded_checksum": 6265,
+          "program_id": 54017,
+          "settings": {
+            "shift": 2,
+            "seed": 65535,
+            "addend": 65535,
+            "repeats": 3,
+            "delay": 0
+          },
+          "prediction": {
+            "name": "four_negative_quarters",
+            "full_intermediate": -65536,
+            "full_precision_reads": [
+              255,
+              255,
+              255,
+              255
+            ],
+            "truncated_precision_reads": [
+              252,
+              252,
+              252,
+              252
+            ]
+          },
+          "observed": {
+            "name": "four_negative_quarters",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "opposite_quarters_cancel",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742bffff",
+            "04002001",
+            "04298000",
+            "742b0002",
+            "63020000",
+            "742b0001",
+            "04002001",
+            "74030000",
+            "04003001",
+            "74430000",
+            "62808088",
+            "880005c0"
+          ],
+          "encoded_checksum": 5087,
+          "program_id": 54018,
+          "settings": {
+            "shift": 2,
+            "seed": 1,
+            "addend": 65535,
+            "repeats": 1,
+            "delay": 0
+          },
+          "prediction": {
+            "name": "opposite_quarters_cancel",
+            "full_intermediate": 0,
+            "full_precision_reads": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "truncated_precision_reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          },
+          "observed": {
+            "name": "opposite_quarters_cancel",
+            "ready": 0,
+            "upload_status": 0,
+            "program_readback": true,
+            "reads": [
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "name": "three_quarters_cancel",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742bffff",
+            "04002001",
+            "04298000",
+            "742b0002",
+            "63020000",
+            "742b0003",
+            "04002001",
+            "74030000",
+            "04003001",
+            "74430000",
+            "04003001",
+            "74430000",
+            "04003001",
+            "74430000",
+            "62808088",
+            "880006c0"
+          ],
+          "encoded_checksum": 5803,
+          "program_id": 54019,
+          "settings": {
+            "shift": 2,
+            "seed": 3,
+            "addend": 65535,
+            "repeats": 3,
+            "delay": 0
+          },
+          "prediction": {
+            "name": "three_quarters_cancel",
+            "full_intermediate": 0,
+            "full_precision_reads": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "truncated_precision_reads": [
+              253,
+              253,
+              253,
+              253
+            ]
+          },
+          "observed": {
+            "name": "three_quarters_cancel",
+            "ready": 0,
+            "upload_status": 0,
+            "program_readback": true,
+            "reads": [
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "name": "lowest_fraction_bit_cancels",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742bffff",
+            "04002001",
+            "04298000",
+            "742b0010",
+            "63020000",
+            "742b0001",
+            "04002001",
+            "74030000",
+            "04003001",
+            "74430000",
+            "62808088",
+            "880005c0"
+          ],
+          "encoded_checksum": 5073,
+          "program_id": 54020,
+          "settings": {
+            "shift": 16,
+            "seed": 1,
+            "addend": 65535,
+            "repeats": 1,
+            "delay": 0
+          },
+          "prediction": {
+            "name": "lowest_fraction_bit_cancels",
+            "full_intermediate": 0,
+            "full_precision_reads": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "truncated_precision_reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          },
+          "observed": {
+            "name": "lowest_fraction_bit_cancels",
+            "ready": 0,
+            "upload_status": 0,
+            "program_readback": true,
+            "reads": [
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "name": "lowest_fraction_bit_remains",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742bffff",
+            "04002001",
+            "04298000",
+            "742b0010",
+            "63020000",
+            "742b0002",
+            "04002001",
+            "74030000",
+            "04003001",
+            "74430000",
+            "62808088",
+            "880005c0"
+          ],
+          "encoded_checksum": 5057,
+          "program_id": 54021,
+          "settings": {
+            "shift": 16,
+            "seed": 2,
+            "addend": 65535,
+            "repeats": 1,
+            "delay": 0
+          },
+          "prediction": {
+            "name": "lowest_fraction_bit_remains",
+            "full_intermediate": 1,
+            "full_precision_reads": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "truncated_precision_reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          },
+          "observed": {
+            "name": "lowest_fraction_bit_remains",
+            "ready": 0,
+            "upload_status": 0,
+            "program_readback": true,
+            "reads": [
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "name": "seven_sixteenths_cancel",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742bffff",
+            "04002001",
+            "04298000",
+            "742b0004",
+            "63020000",
+            "742b0007",
+            "04002001",
+            "74030000",
+            "04003001",
+            "74430000",
+            "04003001",
+            "74430000",
+            "04003001",
+            "74430000",
+            "04003001",
+            "74430000",
+            "04003001",
+            "74430000",
+            "04003001",
+            "74430000",
+            "04003001",
+            "74430000",
+            "62808088",
+            "880008c0"
+          ],
+          "encoded_checksum": 7395,
+          "program_id": 54022,
+          "settings": {
+            "shift": 4,
+            "seed": 7,
+            "addend": 65535,
+            "repeats": 7,
+            "delay": 0
+          },
+          "prediction": {
+            "name": "seven_sixteenths_cancel",
+            "full_intermediate": 0,
+            "full_precision_reads": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "truncated_precision_reads": [
+              249,
+              249,
+              249,
+              249
+            ]
+          },
+          "observed": {
+            "name": "seven_sixteenths_cancel",
+            "ready": 0,
+            "upload_status": 0,
+            "program_readback": true,
+            "reads": [
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "name": "four_quarters_separated",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0001",
+            "04002001",
+            "04298000",
+            "742b0002",
+            "63020000",
+            "742b0001",
+            "04002001",
+            "74030000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04003001",
+            "74430000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04003001",
+            "74430000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04003001",
+            "74430000",
+            "62808088",
+            "88000cc0"
+          ],
+          "encoded_checksum": 8429,
+          "program_id": 54023,
+          "settings": {
+            "shift": 2,
+            "seed": 1,
+            "addend": 1,
+            "repeats": 3,
+            "delay": 8
+          },
+          "prediction": {
+            "name": "four_quarters_separated",
+            "full_intermediate": 65536,
+            "full_precision_reads": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "truncated_precision_reads": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "observed": {
+            "name": "four_quarters_separated",
+            "ready": 0,
+            "upload_status": 1,
+            "program_readback": true,
+            "reads": [
+              1,
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

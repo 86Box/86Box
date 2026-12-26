@@ -47,6 +47,9 @@ extern void automation_frame(int x, int y, int w, int h, struct monitor_t *monit
 extern void automation_reset(int hard);
 /* Called by the sound core with every block of a stream (any thread). */
 extern void automation_audio(int src, const void *buf, int size);
+/* Raw bytes reaching MIDI output, before parsing or host synthesis.
+   global_stream distinguishes midi_raw_out_byte from a per-port transmitter. */
+extern void automation_midi_byte(uint8_t val, int global_stream);
 /* For COM ports with the "automation" backend (char_automation.c), on the
    CPU thread; port is 1 for COM1. The buffers outlive the backend, which a
    hard reset closes and opens again. */
@@ -81,6 +84,7 @@ extern void    automation_int_check(void);
 #    define automation_frame(x, y, w, h, monitor)
 #    define automation_reset(hard)
 #    define automation_audio(src, buf, size)
+#    define automation_midi_byte(val, global_stream)
 #    define automation_log_text(text, newline)
 #    define automation_fatal(msg)
 #    define automation_int_pending 0

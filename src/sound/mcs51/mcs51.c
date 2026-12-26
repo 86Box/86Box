@@ -6,7 +6,7 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          Portable Intel 8031 / MCS-51 microcontroller core, a C
+ *          Portable Intel 8031/8052 microcontroller core, a C
  *          rewrite of the MAME MCS-51 core.
  *
  * License: BSD-3-Clause
@@ -120,7 +120,10 @@ struct mcs51_t {
     uint8_t  acc, psw, b, sp, pcon, tcon, tmod, scon, sbuf, ie, ip;
     uint8_t  p0, p1, p2, p3;
     uint8_t  tl0, tl1, th0, th1;
-    uint8_t  iram[128];
+    uint8_t  is_8052;
+    uint8_t  t2con;
+    uint16_t t2, rcap2;
+    uint8_t  iram[256];
 };
 
 static const uint8_t mcs51_cycles[256] = {
@@ -231,17 +234,17 @@ port_out(const mcs51_t *c, int port, uint8_t val)
         c->cb.write_port(c->cb.priv, port, val);
 }
 
-/* The 8031 has 128 bytes of internal RAM. */
+/* Upper indirect RAM is distinct from the SFRs on an 8052. */
 static inline uint8_t
 iram_r(const mcs51_t *c, uint8_t addr)
 {
-    return c->iram[addr & 0x7f];
+    return c->iram[addr & (c->is_8052 ? 0xff : 0x7f)];
 }
 
 static inline void
 iram_w(mcs51_t *c, uint8_t addr, uint8_t val)
 {
-    c->iram[addr & 0x7f] = val;
+    c->iram[addr & (c->is_8052 ? 0xff : 0x7f)] = val;
 }
 
 static inline uint8_t
@@ -316,6 +319,14 @@ sfr_r(mcs51_t *c, uint8_t r)
                 & ~(BIT(c->last_line_state, MCS51_T1_LINE) ? 0x20 : 0);
         case 0xb8:
             return c->ip;
+        case 0xc8:
+            return c->is_8052 ? c->t2con : 0xff;
+        case 0xca:
+        case 0xcb:
+            return c->is_8052 ? (c->rcap2 >> ((r & 1) * 8)) : 0xff;
+        case 0xcc:
+        case 0xcd:
+            return c->is_8052 ? (c->t2 >> ((r & 1) * 8)) : 0xff;
         case 0xd0:
             return c->psw;
         case 0xe0:
@@ -397,6 +408,20 @@ sfr_w(mcs51_t *c, uint8_t r, uint8_t val)
             break;
         case 0xd0:
             c->psw = val;
+            break;
+        case 0xc8:
+            if (c->is_8052)
+                c->t2con = val;
+            break;
+        case 0xca:
+        case 0xcb:
+            if (c->is_8052)
+                c->rcap2 = (c->rcap2 & ~(0xff << ((r & 1) * 8))) | (val << ((r & 1) * 8));
+            break;
+        case 0xcc:
+        case 0xcd:
+            if (c->is_8052)
+                c->t2 = (c->t2 & ~(0xff << ((r & 1) * 8))) | (val << ((r & 1) * 8));
             break;
         case 0xe0:
             acc_w(c, val);
@@ -503,7 +528,7 @@ static void
 do_sub_flags(mcs51_t *c, uint8_t a, uint8_t data, uint8_t cy)
 {
     uint16_t      result  = a - (data + cy);
-    const int16_t result1 = (int8_t) a - (int8_t) (data + cy);
+    const int16_t result1 = (int8_t) a - (int8_t) data - cy;
 
     c->psw = (c->psw & 0x7f) | ((result & 0x100) >> 1);
     result = (a & 0x0f) - ((data & 0x0f) + cy);
@@ -582,7 +607,7 @@ op_mul_ab(mcs51_t *c)
 
     c->b = (uint8_t) (result >> 8);
     acc_w(c, (uint8_t) result);
-    SET_OV(c, (result & 0x100) >> 8);
+    SET_OV(c, result > 0xff);
     c->psw &= 0x7f;
 }
 
@@ -648,6 +673,8 @@ transmit_receive(mcs51_t *c, int source)
                         break;
                     case SIO_STOP:
                         SET_TI(c, 1);
+                        if (c->cb.serial_tx)
+                            c->cb.serial_tx(c->cb.priv, c->uart.data_out);
                         c->uart.txbit = SIO_IDLE;
                         break;
                     default:
@@ -659,8 +686,11 @@ transmit_receive(mcs51_t *c, int source)
         case 3:
             /* Clocked by timer 1 overflow. */
             if (source == 1) {
-                c->uart.tx_clk += !c->uart.smod_div;
-                c->uart.rx_clk += !c->uart.smod_div;
+                c->uart.tx_clk += !(c->is_8052 && BIT(c->t2con, 4)) && !c->uart.smod_div;
+                c->uart.rx_clk += !(c->is_8052 && BIT(c->t2con, 5)) && !c->uart.smod_div;
+            } else if ((source == 2) && c->is_8052) {
+                c->uart.tx_clk += BIT(c->t2con, 4);
+                c->uart.rx_clk += BIT(c->t2con, 5);
             }
             break;
         case 2:
@@ -702,6 +732,8 @@ transmit_receive(mcs51_t *c, int source)
             case SIO_STOP:
                 transmit(c, 1);
                 SET_TI(c, 1);
+                if (c->cb.serial_tx)
+                    c->cb.serial_tx(c->cb.priv, c->uart.data_out);
                 c->uart.txbit = SIO_IDLE;
                 break;
             default:
@@ -878,6 +910,25 @@ update_timer_t1(mcs51_t *c, int cycles)
     }
 }
 
+/* 8052 Timer 2, following MAME's i8052_device (BSD-3-Clause). */
+static void
+increment_timer_t2(mcs51_t *c, uint32_t delta)
+{
+    const int baud = c->t2con & 0x30;
+    uint32_t count = c->t2 + delta;
+
+    while (count > 0xffff) {
+        count -= 0x10000;
+        if (baud)
+            transmit_receive(c, 2);
+        else
+            c->t2con |= 0x80;
+        if (baud || !(c->t2con & 1))
+            count += c->rcap2;
+    }
+    c->t2 = count;
+}
+
 static uint16_t
 pending_irq_flags(const mcs51_t *c, uint16_t int_mask)
 {
@@ -885,7 +936,8 @@ pending_irq_flags(const mcs51_t *c, uint16_t int_mask)
         | (BIT(c->tcon, TCON_TF0) << 1)
         | (BIT(c->tcon, TCON_IE1) << 2)
         | (BIT(c->tcon, TCON_TF1) << 3)
-        | ((BIT(c->scon, SCON_RI) | BIT(c->scon, SCON_TI)) << 4);
+        | ((BIT(c->scon, SCON_RI) | BIT(c->scon, SCON_TI)) << 4)
+        | ((c->is_8052 && (c->t2con & 0xc0)) ? 0x20 : 0);
 
     return ints & int_mask;
 }
@@ -903,7 +955,7 @@ check_irqs(mcs51_t *c)
     if (!ints)
         return;
 
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < (c->is_8052 ? 6 : 5); i++) {
         if (!BIT(ints, i))
             continue;
         if (c->irq_prio[i] > priority_request) {
@@ -963,6 +1015,8 @@ burn_cycles(mcs51_t *c, int cycles)
             c->cb.tick_cycle(c->cb.priv);
         update_timer_t0(c, 1);
         update_timer_t1(c, 1);
+        if (c->is_8052 && ((c->t2con & 6) == 4))
+            increment_timer_t2(c, (c->t2con & 0x30) ? 6 : 1);
         transmit_receive(c, 0);
 
         /* Interrupts raised in the last cycle of an instruction are not
@@ -1502,6 +1556,8 @@ mcs51_reset(mcs51_t *c)
     c->th0  = 0;
     c->tl1  = 0;
     c->tl0  = 0;
+    c->t2con = 0;
+    c->t2 = c->rcap2 = 0;
 
     memset(&c->uart, 0, sizeof(c->uart));
     c->uart.txbit = SIO_IDLE;
@@ -1513,6 +1569,15 @@ mcs51_reset(mcs51_t *c)
     sfr_w(c, 0x90, 0xff);
     sfr_w(c, 0x80, 0xff);
     update_irq_prio(c);
+}
+
+void
+mcs51_reset_keep_ram(mcs51_t *c)
+{
+    uint8_t ram[256];
+    memcpy(ram, c->iram, sizeof(ram));
+    mcs51_reset(c);
+    memcpy(c->iram, ram, sizeof(ram));
 }
 
 mcs51_t *
@@ -1537,6 +1602,16 @@ void
 mcs51_destroy(mcs51_t *c)
 {
     free(c);
+}
+
+mcs51_t *
+mcs51_create_8052(const mcs51_callbacks_t *cb)
+{
+    mcs51_t *c = mcs51_create(cb);
+
+    if (c)
+        c->is_8052 = 1;
+    return c;
 }
 
 int
@@ -1601,6 +1676,21 @@ mcs51_set_irq_line(mcs51_t *c, int line, int state)
         case MCS51_T1_LINE:
             if (BIT(tr_state, MCS51_T1_LINE) && BIT(c->tcon, TCON_TR1))
                 c->t1_cnt++;
+            break;
+        case MCS51_T2_LINE:
+            if (c->is_8052 && BIT(tr_state, MCS51_T2_LINE) && ((c->t2con & 6) == 6))
+                increment_timer_t2(c, 1);
+            break;
+        case MCS51_T2EX_LINE:
+            if (c->is_8052 && BIT(tr_state, MCS51_T2EX_LINE) && (c->t2con & 8)) {
+                c->t2con |= 0x40;
+                if (!(c->t2con & 0x30)) {
+                    if (c->t2con & 1)
+                        c->rcap2 = c->t2;
+                    else
+                        c->t2 = c->rcap2;
+                }
+            }
             break;
         default:
             break;

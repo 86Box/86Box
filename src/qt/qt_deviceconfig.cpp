@@ -61,11 +61,13 @@ extern "C" {
 #include <86box/network.h>
 #include <86box/scsi.h>
 #include <86box/sound.h>
+#include <86box/snd_sb_dsp_lle.h>
 }
 
 #include "qt_filefield.hpp"
 #include "qt_elidingcombobox.hpp"
 #include "qt_deviceconfig_pc98_118.hpp"
+#include "qt_deviceconfig_sb_dsp_lle.hpp"
 #include "qt_models_common.hpp"
 #include "qt_util.hpp"
 #include "qt_preferences.hpp"
@@ -714,6 +716,12 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
     const _device_config_ *config = device->config;
 
     const bool has_pages = dc.ProcessConfig(&device_context, config, false);
+    if (auto *lle = dc.findChild<QCheckBox *>(QStringLiteral("dsp_lle"))) {
+        auto *version = dc.findChild<QComboBox *>(QStringLiteral("dspver"));
+        sb_dsp_lle_ui::configure(&dc, lle, version, [device](int selected) {
+            return sb_dsp_lle_rom_available(sb_dsp_lle_type(device, selected));
+        }, tr("Selected DSP firmware is unavailable."));
+    }
     if (device == &pc98_118_device)
         pc98_118_ui::configure(&dc, tr("PnP assigned"), tr("Not applicable (PnP off)"), tr("Not applicable (machine group)"));
 

@@ -9,6 +9,21 @@ static int input[4], input_pos, channel_seen, word_seen;
 static uint8_t output[4];
 static int output_pos;
 
+/* This adapter-only suite uses the retained HLE path, never an MCU backend. */
+void
+sb_dsp_lle_sync(sb_dsp_t *dsp)
+{
+    (void) dsp;
+    abort();
+}
+
+void
+sb_dsp_lle_dma_refresh(sb_dsp_t *dsp)
+{
+    (void) dsp;
+    abort();
+}
+
 /* The ESS-only resource readback path is not used by this card. */
 void
 mpu401_setirq(mpu_t *mpu, int irq)

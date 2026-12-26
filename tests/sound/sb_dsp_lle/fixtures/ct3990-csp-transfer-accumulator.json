@@ -1,0 +1,547 @@
+{
+  "format": "ct1748-native-transfer-accumulator-1",
+  "date": "2026-12-25",
+  "boot_id": "ee8ee1c6-5068-4c35-b793-b1d4733d7e98",
+  "hardware": "CT3990, DSP 4.13, CT1748-SBP CSP 1.0",
+  "evidence_directory": "ct1748-20261225/transfer-accumulator-20261225",
+  "evidence_sha256": {
+    "programs.json": "26300aaeda729d12b53cdeb6d199c52bdac6e1e4b4b1ab14e0a253978cba12b6",
+    "probe.c": "188831aa8c3dd034d645320ac5e68fbef6c079a956ef559410fb1c3d891383ab",
+    "test.py": "6c40278894aaee7c0d1d47f9644771cde5b13644423a445f048f05284762f761",
+    "capture.txt": "c0274d51f7b18651890ecfe19b9d953154858c5e6fad28179a9953e14a715253",
+    "prediction-before-native.json": "12342fe47cc93a47447ef2c4db48ca58a6a04845bb67601036e6a63611d16b47"
+  },
+  "writes_xy_data_ram": false,
+  "cleanup": {
+    "restored_program_ram": true,
+    "restore_attempts": 1,
+    "final_reset": 0,
+    "native_error": 0
+  },
+  "cases": [
+    {
+      "name": "whole_one_feedback_control",
+      "words": [
+        "88000200",
+        "88000040",
+        "88000080",
+        "880000c0",
+        "88000100",
+        "88000140",
+        "88000180",
+        "880001c0",
+        "c5636808",
+        "688e00ff",
+        "eb620000",
+        "6821d9ff",
+        "742b0001",
+        "63020000",
+        "742b0001",
+        "04398000",
+        "04003001",
+        "74430000",
+        "62808088",
+        "880004c0"
+      ],
+      "encoded_checksum": 3802,
+      "program_id": 53760,
+      "settings": {
+        "initial_accumulator": "one",
+        "accumulator_feedback": true,
+        "candidate": null,
+        "full_precision_low_byte": 0,
+        "truncated_precision_low_byte": 0
+      },
+      "prediction": {
+        "name": "whole_one_feedback_control",
+        "full_precision_reads": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "truncated_precision_reads": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "observed": {
+        "name": "whole_one_feedback_control",
+        "ready": 0,
+        "upload_status": 0,
+        "program_readback": true,
+        "reads": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "name": "whole_zero_feedback_control",
+      "words": [
+        "88000200",
+        "88000040",
+        "88000080",
+        "880000c0",
+        "88000100",
+        "88000140",
+        "88000180",
+        "880001c0",
+        "c5636808",
+        "688e00ff",
+        "eb620000",
+        "6821d9ff",
+        "742b0001",
+        "63020000",
+        "04270000",
+        "04398000",
+        "04003001",
+        "74430000",
+        "62808088",
+        "880004c0"
+      ],
+      "encoded_checksum": 3823,
+      "program_id": 53761,
+      "settings": {
+        "initial_accumulator": "zero",
+        "accumulator_feedback": true,
+        "candidate": null,
+        "full_precision_low_byte": 255,
+        "truncated_precision_low_byte": 255
+      },
+      "prediction": {
+        "name": "whole_zero_feedback_control",
+        "full_precision_reads": [
+          255,
+          255,
+          255,
+          255
+        ],
+        "truncated_precision_reads": [
+          255,
+          255,
+          255,
+          255
+        ]
+      },
+      "observed": {
+        "name": "whole_zero_feedback_control",
+        "ready": 0,
+        "upload_status": 255,
+        "program_readback": true,
+        "reads": [
+          255,
+          255,
+          255,
+          255
+        ]
+      }
+    },
+    {
+      "name": "half_feedback_disabled_control",
+      "words": [
+        "88000200",
+        "88000040",
+        "88000080",
+        "880000c0",
+        "88000100",
+        "88000140",
+        "88000180",
+        "880001c0",
+        "c5636808",
+        "688e00ff",
+        "eb620000",
+        "6821d9ff",
+        "742b0001",
+        "63020000",
+        "742b0001",
+        "04002001",
+        "74030000",
+        "04398000",
+        "04003001",
+        "74030000",
+        "62808088",
+        "88000540"
+      ],
+      "encoded_checksum": 4170,
+      "program_id": 53762,
+      "settings": {
+        "initial_accumulator": "half",
+        "accumulator_feedback": false,
+        "candidate": null,
+        "full_precision_low_byte": 255,
+        "truncated_precision_low_byte": 255
+      },
+      "prediction": {
+        "name": "half_feedback_disabled_control",
+        "full_precision_reads": [
+          255,
+          255,
+          255,
+          255
+        ],
+        "truncated_precision_reads": [
+          255,
+          255,
+          255,
+          255
+        ]
+      },
+      "observed": {
+        "name": "half_feedback_disabled_control",
+        "ready": 0,
+        "upload_status": 255,
+        "program_readback": true,
+        "reads": [
+          255,
+          255,
+          255,
+          255
+        ]
+      }
+    },
+    {
+      "name": "half_feedback_enabled",
+      "words": [
+        "88000200",
+        "88000040",
+        "88000080",
+        "880000c0",
+        "88000100",
+        "88000140",
+        "88000180",
+        "880001c0",
+        "c5636808",
+        "688e00ff",
+        "eb620000",
+        "6821d9ff",
+        "742b0001",
+        "63020000",
+        "742b0001",
+        "04002001",
+        "74030000",
+        "04398000",
+        "04003001",
+        "74430000",
+        "62808088",
+        "88000540"
+      ],
+      "encoded_checksum": 4178,
+      "program_id": 53763,
+      "settings": {
+        "initial_accumulator": "half",
+        "accumulator_feedback": true,
+        "candidate": null,
+        "full_precision_low_byte": 0,
+        "truncated_precision_low_byte": 255
+      },
+      "prediction": {
+        "name": "half_feedback_enabled",
+        "full_precision_reads": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "truncated_precision_reads": [
+          255,
+          255,
+          255,
+          255
+        ]
+      },
+      "observed": {
+        "name": "half_feedback_enabled",
+        "ready": 0,
+        "upload_status": 0,
+        "program_readback": true,
+        "reads": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "name": "half_set_b_6390",
+      "words": [
+        "88000200",
+        "88000040",
+        "88000080",
+        "880000c0",
+        "88000100",
+        "88000140",
+        "88000180",
+        "880001c0",
+        "c5636808",
+        "688e00ff",
+        "eb620000",
+        "6821d9ff",
+        "742b0001",
+        "63020000",
+        "742b0001",
+        "04002001",
+        "74030000",
+        "04398000",
+        "63900000",
+        "04398000",
+        "04003001",
+        "74430000",
+        "62808088",
+        "880005c0"
+      ],
+      "encoded_checksum": 4476,
+      "program_id": 53764,
+      "settings": {
+        "initial_accumulator": "half",
+        "accumulator_feedback": true,
+        "candidate": "set_b_6390",
+        "full_precision_low_byte": 0,
+        "truncated_precision_low_byte": 255
+      },
+      "prediction": {
+        "name": "half_set_b_6390",
+        "full_precision_reads": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "truncated_precision_reads": [
+          255,
+          255,
+          255,
+          255
+        ]
+      },
+      "observed": {
+        "name": "half_set_b_6390",
+        "ready": 0,
+        "upload_status": 0,
+        "program_readback": true,
+        "reads": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "name": "half_clear_b_6390",
+      "words": [
+        "88000200",
+        "88000040",
+        "88000080",
+        "880000c0",
+        "88000100",
+        "88000140",
+        "88000180",
+        "880001c0",
+        "c5636808",
+        "688e00ff",
+        "eb620000",
+        "6821d9ff",
+        "742b0001",
+        "63020000",
+        "742b0001",
+        "04002001",
+        "74030000",
+        "04278000",
+        "63900000",
+        "04398000",
+        "04003001",
+        "74430000",
+        "62808088",
+        "880005c0"
+      ],
+      "encoded_checksum": 4554,
+      "program_id": 53765,
+      "settings": {
+        "initial_accumulator": "half",
+        "accumulator_feedback": true,
+        "candidate": "clear_b_6390",
+        "full_precision_low_byte": 0,
+        "truncated_precision_low_byte": 255
+      },
+      "prediction": {
+        "name": "half_clear_b_6390",
+        "full_precision_reads": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "truncated_precision_reads": [
+          255,
+          255,
+          255,
+          255
+        ]
+      },
+      "observed": {
+        "name": "half_clear_b_6390",
+        "ready": 0,
+        "upload_status": 0,
+        "program_readback": true,
+        "reads": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "name": "half_a_6290",
+      "words": [
+        "88000200",
+        "88000040",
+        "88000080",
+        "880000c0",
+        "88000100",
+        "88000140",
+        "88000180",
+        "880001c0",
+        "c5636808",
+        "688e00ff",
+        "eb620000",
+        "6821d9ff",
+        "742b0001",
+        "63020000",
+        "742b0001",
+        "04002001",
+        "74030000",
+        "62900000",
+        "04398000",
+        "04003001",
+        "74430000",
+        "62808088",
+        "88000580"
+      ],
+      "encoded_checksum": 4205,
+      "program_id": 53766,
+      "settings": {
+        "initial_accumulator": "half",
+        "accumulator_feedback": true,
+        "candidate": "half_a_6290",
+        "full_precision_low_byte": 0,
+        "truncated_precision_low_byte": 255
+      },
+      "prediction": {
+        "name": "half_a_6290",
+        "full_precision_reads": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "truncated_precision_reads": [
+          255,
+          255,
+          255,
+          255
+        ]
+      },
+      "observed": {
+        "name": "half_a_6290",
+        "ready": 0,
+        "upload_status": 0,
+        "program_readback": true,
+        "reads": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "name": "half_set_b_6390_delayed",
+      "words": [
+        "88000200",
+        "88000040",
+        "88000080",
+        "880000c0",
+        "88000100",
+        "88000140",
+        "88000180",
+        "880001c0",
+        "c5636808",
+        "688e00ff",
+        "eb620000",
+        "6821d9ff",
+        "742b0001",
+        "63020000",
+        "742b0001",
+        "04002001",
+        "74030000",
+        "04398000",
+        "04000000",
+        "04000000",
+        "04000000",
+        "04000000",
+        "04000000",
+        "04000000",
+        "04000000",
+        "04000000",
+        "63900000",
+        "04000000",
+        "04000000",
+        "04000000",
+        "04000000",
+        "04000000",
+        "04000000",
+        "04000000",
+        "04000000",
+        "04398000",
+        "04003001",
+        "74430000",
+        "62808088",
+        "880009c0"
+      ],
+      "encoded_checksum": 6460,
+      "program_id": 53767,
+      "settings": {
+        "initial_accumulator": "half",
+        "accumulator_feedback": true,
+        "candidate": "set_b_6390_delayed",
+        "full_precision_low_byte": 0,
+        "truncated_precision_low_byte": 255
+      },
+      "prediction": {
+        "name": "half_set_b_6390_delayed",
+        "full_precision_reads": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "truncated_precision_reads": [
+          255,
+          255,
+          255,
+          255
+        ]
+      },
+      "observed": {
+        "name": "half_set_b_6390_delayed",
+        "ready": 0,
+        "upload_status": 0,
+        "program_readback": true,
+        "reads": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "scope": "Half-unit feedback controls and inserted 6390/6290 observations. Extended transfer semantics remain unresolved."
+}
