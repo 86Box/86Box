@@ -24,6 +24,8 @@
 #include <math.h>
 #ifdef __aarch64__
 #    include <arm_neon.h>
+#elif defined(__x86_64__)
+#    include <tmmintrin.h>
 #endif
 #define HAVE_STDARG_H
 #include <86box/86box.h>
@@ -1212,6 +1214,65 @@ banshee_565_to_32_neon(uint32_t *dst, const uint8_t *src, const int count, const
 
     return x;
 }
+#elif defined(__x86_64__)
+/* As the NEON version, with SSSE3 if the processor has it. PSHUFB looks up 16
+   bytes and gives 0 for a negative index, so each part of a table is XORed with
+   the one before it and the results are XORed. */
+__attribute__((target("ssse3"))) static int
+banshee_565_to_32_ssse3(uint32_t *dst, const uint8_t *src, const int count, const uint32_t *lut, const uint32_t alpha)
+{
+    const __m128i mask_b = _mm_set1_epi16(0x1f);
+    const __m128i mask_g = _mm_set1_epi16(0x3f);
+    const __m128i sub    = _mm_set1_epi8(16);
+    const __m128i a      = _mm_set1_epi8(alpha >> 24);
+    __m128i       table[8]; /* 2 for blue, 4 for green, 2 for red */
+    int           x;
+
+    for (int i = 0; i < 8; i++) {
+        const __m128i shift = _mm_cvtsi32_si128((i < 2) ? 0 : ((i < 6) ? 8 : 16));
+        __m128i       part[4];
+
+        for (int j = 0; j < 4; j++)
+            part[j] = _mm_srl_epi32(_mm_loadu_si128((const __m128i *) &lut[(i * 16) + (j * 4)]), shift);
+        table[i] = _mm_packus_epi16(_mm_packs_epi32(part[0], part[1]), _mm_packs_epi32(part[2], part[3]));
+    }
+    table[1] = _mm_xor_si128(table[1], table[0]);
+    table[5] = _mm_xor_si128(table[5], table[4]);
+    table[4] = _mm_xor_si128(table[4], table[3]);
+    table[3] = _mm_xor_si128(table[3], table[2]);
+    table[7] = _mm_xor_si128(table[7], table[6]);
+
+    for (x = 0; (x + 16) <= count; x += 16) {
+        const __m128i c0 = _mm_loadu_si128((const __m128i *) &src[x * 2]);
+        const __m128i c1 = _mm_loadu_si128((const __m128i *) &src[(x * 2) + 16]);
+        __m128i       b  = _mm_packus_epi16(_mm_and_si128(c0, mask_b), _mm_and_si128(c1, mask_b));
+        __m128i       g  = _mm_packus_epi16(_mm_and_si128(_mm_srli_epi16(c0, 5), mask_g), _mm_and_si128(_mm_srli_epi16(c1, 5), mask_g));
+        __m128i       r  = _mm_packus_epi16(_mm_srli_epi16(c0, 11), _mm_srli_epi16(c1, 11));
+        __m128i       index;
+        __m128i       bg;
+        __m128i       ra;
+
+        b     = _mm_xor_si128(_mm_shuffle_epi8(table[0], b), _mm_shuffle_epi8(table[1], _mm_sub_epi8(b, sub)));
+        r     = _mm_xor_si128(_mm_shuffle_epi8(table[6], r), _mm_shuffle_epi8(table[7], _mm_sub_epi8(r, sub)));
+        index = g;
+        g     = _mm_shuffle_epi8(table[2], index);
+        for (int i = 3; i < 6; i++) {
+            index = _mm_sub_epi8(index, sub);
+            g     = _mm_xor_si128(g, _mm_shuffle_epi8(table[i], index));
+        }
+
+        bg = _mm_unpacklo_epi8(b, g);
+        ra = _mm_unpacklo_epi8(r, a);
+        _mm_storeu_si128((__m128i *) &dst[x], _mm_unpacklo_epi16(bg, ra));
+        _mm_storeu_si128((__m128i *) &dst[x + 4], _mm_unpackhi_epi16(bg, ra));
+        bg = _mm_unpackhi_epi8(b, g);
+        ra = _mm_unpackhi_epi8(r, a);
+        _mm_storeu_si128((__m128i *) &dst[x + 8], _mm_unpacklo_epi16(bg, ra));
+        _mm_storeu_si128((__m128i *) &dst[x + 12], _mm_unpackhi_epi16(bg, ra));
+    }
+
+    return x;
+}
 #endif
 
 /* Without a table the compiler can vectorize the loop. */
@@ -1225,6 +1286,9 @@ banshee_565_to_32(uint32_t *restrict dst, const uint8_t *restrict src, const int
 
 #ifdef __aarch64__
         x = banshee_565_to_32_neon(dst, src, count, lut, alpha);
+#elif defined(__x86_64__)
+        if ((count >= 16) && __builtin_cpu_supports("ssse3"))
+            x = banshee_565_to_32_ssse3(dst, src, count, lut, alpha);
 #endif
         for (; x < count; x++) {
             memcpy(&c, &src[x * 2], 2);
