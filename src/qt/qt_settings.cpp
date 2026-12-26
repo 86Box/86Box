@@ -142,6 +142,9 @@ void
 Settings::aboutToShowPage(int index)
 {
     ensurePage(index);
+    /* A machine setting can add or take away the PC Card dock. */
+    if (pcmcia != nullptr)
+        pcmcia->refresh();
 }
 
 void

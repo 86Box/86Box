@@ -23,6 +23,7 @@
 #include <86box/timer.h>
 #include <86box/network.h>
 #include <86box/scsi.h>
+#include <86box/machine.h>
 #include <86box/pcmcia.h>
 #include <86box/plat_unused.h>
 
@@ -69,6 +70,13 @@ const device_t pcic_pd6722_device = { .name = "PD6722", .internal_name = "pcic_p
 const device_t pcic_vg469_device  = { .name = "VG-469", .internal_name = "pcic_vg469", .init = controller_init };
 const device_t pcic_pd6729_device = { .name = "PD6729", .internal_name = "pcic_pd6729", .init = controller_init };
 const device_t pcic_pci1131_device = { .name = "PCI1131", .internal_name = "pcic_pci1131", .init = controller_init };
+
+/* The machine: one with its own controller, docked or not. */
+int         machine;
+static int  docked;
+static const device_t *internal_controller;
+const device_t *machine_get_pcmcia_device(UNUSED(int m)) { return internal_controller; }
+int         machine_has_pcmcia_dock(UNUSED(int m)) { return docked; }
 
 uint8_t scsi_get_bus(void) { return 2; }
 mutex_t *thread_create_mutex(void) { return NULL; }
@@ -262,14 +270,28 @@ main(void)
     pcmcia_request_card(2, 6);
     poll(SWAP_POLLS + 2);
     CHECK((pcmcia_card_type[2] == 6) && (live[2] == 6), "the USB card goes into C (type %d, live %d)", pcmcia_card_type[2], live[2]);
-    CHECK(pcmcia_usb_card_set(), "saved for C: the machine has a USB bus");
+    CHECK(!pcmcia_usb_card_set(), "saved for C, which this machine has not: no USB bus");
+
+    /* The queries the settings go by: the machine's own 16-bit controller,
+       with and without a dock, and a PCI1131 chosen instead. */
     const int saved_controller = pcmcia_controller_type;
+    const int pci1131          = pcmcia_controller_get_from_internal_name("pcic_pci1131");
+    internal_controller        = &pcic_pd6729_device;
+    pcmcia_controller_type     = PCMCIA_CONTROLLER_INTERNAL;
+    CHECK((pcmcia_config_sockets(0, PCMCIA_CONTROLLER_INTERNAL) == 2) && !pcmcia_usb_card_set(), "undocked: A and B, and C's card does not count");
+    docked = 1;
+    CHECK((pcmcia_config_sockets(0, PCMCIA_CONTROLLER_INTERNAL) == 4) && pcmcia_usb_card_set(), "docked: A to D, and it does");
+    CHECK(pcmcia_config_card_fits(6, 2, 0, PCMCIA_CONTROLLER_INTERNAL) && !pcmcia_config_card_fits(6, 0, 0, PCMCIA_CONTROLLER_INTERNAL), "CardBus in the dock's sockets only");
+    CHECK(pcmcia_config_sockets(0, pci1131) == 2, "no dock sockets behind another controller");
+    CHECK(pcmcia_config_card_fits(6, 0, 0, pci1131) && !pcmcia_config_card_fits(6, 0, 0, saved_controller), "a CardBus card goes in A of a PCI1131, not of a PD6722");
+    CHECK(pcmcia_config_sockets(0, PCMCIA_CONTROLLER_NONE) == 0, "no controller, no sockets");
     pcmcia_controller_type = PCMCIA_CONTROLLER_NONE;
     CHECK(!pcmcia_usb_card_set(), "with no controller fitted, none");
-    pcmcia_controller_type = saved_controller;
+    pcmcia_controller_type = PCMCIA_CONTROLLER_INTERNAL;
     pcmcia_request_card(2, 0);
     poll(1);
     CHECK(!live[2] && !pcmcia_usb_card_set(), "taken out: no USB bus");
+    pcmcia_controller_type = saved_controller;
 
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
