@@ -1386,6 +1386,9 @@ msgstr "&Remover cartão CompactFlash"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Não é possível usar %1 como uma imagem CompactFlash."
 
+msgid "PCMCIA"
+msgstr "PCMCIA"
+
 msgid "PCMCIA:"
 msgstr "PCMCIA:"
 

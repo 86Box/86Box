@@ -1405,6 +1405,9 @@ msgstr "CompactFlash kartını &çıkar"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "%1 bir CompactFlash görüntüsü olarak kullanılamıyor."
 
+msgid "PCMCIA"
+msgstr "PCMCIA"
+
 msgid "PCMCIA:"
 msgstr "PCMCIA:"
 

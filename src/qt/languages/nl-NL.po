@@ -1415,6 +1415,9 @@ msgstr "Ve&rwijder CompactFlash-kaart"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Kan %1 niet gebruiken als CompactFlash-schijfkopie."
 
+msgid "PCMCIA"
+msgstr "PCMCIA"
+
 msgid "PCMCIA:"
 msgstr "PCMCIA:"
 

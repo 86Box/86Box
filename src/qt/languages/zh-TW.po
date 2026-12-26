@@ -1390,6 +1390,9 @@ msgstr "移除 CompactFlash 卡(&R)"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "%1 無法做為 CompactFlash 映像使用。"
 
+msgid "PCMCIA"
+msgstr "PCMCIA"
+
 msgid "PCMCIA:"
 msgstr "PCMCIA:"
 

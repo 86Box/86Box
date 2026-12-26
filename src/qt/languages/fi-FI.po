@@ -1416,6 +1416,9 @@ msgstr "&Poista CompactFlash-muistikortti"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Tiedostoa %1 ei voitu käyttää CompactFlash-levykuvana."
 
+msgid "PCMCIA"
+msgstr ""
+
 msgid "PCMCIA:"
 msgstr "PCMCIA:"
 

@@ -1380,6 +1380,9 @@ msgstr "&Ta ut CompactFlash-kort"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Kunde inte använda %1 som en CompactFlash-avbildning."
 
+msgid "PCMCIA"
+msgstr "PCMCIA"
+
 msgid "PCMCIA:"
 msgstr "PCMCIA:"
 

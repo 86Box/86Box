@@ -1410,6 +1410,9 @@ msgstr "&Trair la targeta CompactFlash"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "No es va poder utilitzar %1 com a imatge CompactFlash."
 
+msgid "PCMCIA"
+msgstr "PCMCIA"
+
 msgid "PCMCIA:"
 msgstr "PCMCIA:"
 
