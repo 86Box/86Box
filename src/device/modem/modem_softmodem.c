@@ -166,6 +166,8 @@ typedef struct sm_telnet_t {
     bool    timingMark[2];
     bool    inIAC;
     bool    recCommand;
+    bool    inSub;
+    bool    subIAC;
     uint8_t command;
 } sm_telnet_t;
 
@@ -244,6 +246,10 @@ struct modem_softmodem_t {
     pc_timer_t         tick_timer; /* 1 ms data/network tick */
     bool               is_local_ip;
     bool               data_active;
+    bool               closing; /* the far end is gone, but the guest still gets what it had sent */
+    uint32_t           closing_ms;
+    int                closing_left;
+    uint32_t           line_rate; /* of what goes to the guest */
     bool               tcp_connecting;
     bool               tcp_connected;
     uint32_t           tx_stall_ms;
@@ -832,6 +838,12 @@ sm_process_telnet(modem_softmodem_t *sm, const uint8_t *data, int size)
     for (int i = 0; i < size; i++) {
         uint8_t c = data[i];
 
+        if (sm->telnet.inSub) { /* what the server says about an option, up to IAC SE */
+            if (sm->telnet.subIAC && (c == 240))
+                sm->telnet.inSub = false;
+            sm->telnet.subIAC = !sm->telnet.subIAC && (c == 255);
+            continue;
+        }
         if (sm->telnet.inIAC) {
             if (sm->telnet.recCommand) {
                 if ((c != 0) && (c != 1) && (c != 3)) {
@@ -903,7 +915,13 @@ sm_process_telnet(modem_softmodem_t *sm, const uint8_t *data, int size)
                     sm->telnet.inIAC = false;
                     continue;
                 }
-                if (c == 250 || c == 251 || c == 252 || c == 253 || c == 254) {
+                if (c == 250) {
+                    sm->telnet.inIAC  = false;
+                    sm->telnet.inSub  = true;
+                    sm->telnet.subIAC = false;
+                    continue;
+                }
+                if (c == 251 || c == 252 || c == 253 || c == 254) {
                     sm->telnet.command    = c;
                     sm->telnet.recCommand = true;
                     continue;
@@ -930,6 +948,7 @@ static void
 sm_teardown_data(modem_softmodem_t *sm)
 {
     sm->data_active    = false;
+    sm->closing        = false;
     sm->tcp_connecting = false;
     sm->tcp_connected  = false;
     sm->tx_stall_ms    = 0;
@@ -957,6 +976,51 @@ sm_teardown_data(modem_softmodem_t *sm)
 
     fifo8_reset(&sm->rx_data);
     memset(&sm->telnet, 0, sizeof(sm->telnet));
+}
+
+#define SM_CLOSING_WINDOW_BITS 15360 /* what error control can have on its way: 15 frames of 128 bytes */
+#define SM_CLOSING_STALL_MS    10000
+
+/* The far end has ended the call. Nothing more goes to or comes from it. */
+static void
+sm_hangup_after_data(modem_softmodem_t *sm)
+{
+    if (sm->closing)
+        return;
+
+    if (sm->ppp_ctx) {
+        ppp_close(sm->ppp_ctx);
+        sm->ppp_ctx = NULL;
+    }
+    sm->ppp_active = false;
+    if (sm->clientsocket != (SOCKET) -1) {
+        plat_netsocket_close(sm->clientsocket);
+        sm->clientsocket = (SOCKET) -1;
+    }
+    sm->tcp_tx_count = 0;
+    sm->closing      = true;
+    sm->closing_ms   = 0;
+    sm->closing_left = -1;
+}
+
+static void
+sm_closing_tick(modem_softmodem_t *sm)
+{
+    int      left = (int) fifo8_num_used(&sm->rx_data) + v90m_put_used();
+    uint32_t wait = SM_CLOSING_STALL_MS; /* for a guest that takes no more */
+
+    if (left == 0)
+        wait = 1000 + SM_CLOSING_WINDOW_BITS * 1000 / (sm->line_rate ? sm->line_rate : 2400);
+    if (left != sm->closing_left) {
+        sm->closing_left = left;
+        sm->closing_ms   = 0;
+    } else if (++sm->closing_ms >= wait) {
+        sm_log(sm->log, "Softmodem: %d bytes were not delivered -> hangup\n", left);
+        v90m_end_call();
+        sm_teardown_data(sm);
+        if (sm->off_hook)
+            sm->state = SM_STATE_HUNGUP;
+    }
 }
 
 static int sm_network_rx(void *priv, uint8_t *buf, int io_len);
@@ -1114,7 +1178,7 @@ sm_start_data_layer(modem_softmodem_t *sm)
 static void
 sm_handle_upstream_byte(modem_softmodem_t *sm, uint8_t data)
 {
-    if (!sm->data_active)
+    if (!sm->data_active || sm->closing)
         return;
 
     if (sm->is_local_ip) {
@@ -1129,9 +1193,7 @@ sm_handle_upstream_byte(modem_softmodem_t *sm, uint8_t data)
             if (slip_auth_rx_byte(sm->slip_auth_ctx, data)) {
                 if (sm->slip_auth_ctx->state != SLIP_AUTH_DONE_OK) {
                     sm_log(sm->log, "Softmodem: SLIP auth failed\n");
-                    v90m_end_call();
-                    sm_teardown_data(sm);
-                    sm->state = SM_STATE_HUNGUP;
+                    sm_hangup_after_data(sm);
                 }
             }
             return;
@@ -1140,9 +1202,7 @@ sm_handle_upstream_byte(modem_softmodem_t *sm, uint8_t data)
             ppp_rx_byte(sm->ppp_ctx, data);
             if (sm->ppp_ctx->state == PPP_STATE_DEAD) {
                 sm_log(sm->log, "Softmodem: PPP link closed\n");
-                v90m_end_call();
-                sm_teardown_data(sm);
-                sm->state = SM_STATE_HUNGUP;
+                sm_hangup_after_data(sm);
             }
             return;
         }
@@ -1156,8 +1216,12 @@ sm_handle_upstream_byte(modem_softmodem_t *sm, uint8_t data)
                 sm_slip_tx_packet(sm, sm->slip_tx_buf, (uint32_t) sm->slip_tx_count);
                 sm->slip_tx_count = 0;
             }
+        } else if (data == SLIP_END) { /* that was too long for a packet */
+            sm->slip_tx_count = 0;
         }
     } else {
+        if (sm->telnet_mode && (data == 0xff))
+            sm_tcp_enqueue_tx(sm, 0xff);
         sm_tcp_enqueue_tx(sm, data);
     }
 }
@@ -1170,7 +1234,7 @@ sm_network_rx(void *priv, uint8_t *buf, int io_len)
 
     if (!buf || io_len < 14)
         return 1;
-    if (!sm->data_active || !sm->is_local_ip)
+    if (!sm->data_active || !sm->is_local_ip || sm->closing)
         return 1;
     if (sm->slip_auth_ctx && sm->slip_auth_ctx->active)
         return 1;
@@ -1256,7 +1320,8 @@ sm_v90_on_connected(void *priv, int rate, int tx_rate, int rx_rate, const char *
 
     pclog("Softmodem: CONNECT %d (%s, down %d / up %d)\n",
           tx_rate ? tx_rate : rate, (carrier && carrier[0]) ? carrier : "unknown", tx_rate, rx_rate);
-    sm->state = SM_STATE_V90_DATA;
+    sm->state     = SM_STATE_V90_DATA;
+    sm->line_rate = (uint32_t) (tx_rate ? tx_rate : rate);
     sm_start_data_layer(sm);
 }
 
@@ -1583,20 +1648,17 @@ sm_tick_1ms(void *priv)
         ppp_timer_tick(sm->ppp_ctx);
         if (sm->ppp_ctx->state == PPP_STATE_DEAD) {
             sm_log(sm->log, "Softmodem: PPP timer closed link\n");
-            v90m_end_call();
-            sm_teardown_data(sm);
-            if (sm->off_hook)
-                sm->state = SM_STATE_HUNGUP;
+            sm_hangup_after_data(sm);
         }
     }
 
     if (sm->slip_auth_ctx && sm->slip_auth_ctx->active && slip_auth_tick(sm->slip_auth_ctx)) {
         sm_log(sm->log, "Softmodem: SLIP auth timeout\n");
-        v90m_end_call();
-        sm_teardown_data(sm);
-        if (sm->off_hook)
-            sm->state = SM_STATE_HUNGUP;
+        sm_hangup_after_data(sm);
     }
+
+    if (sm->closing)
+        sm_closing_tick(sm);
 
     /* Non-blocking TCP outgoing connect completion while ringing. */
     if (sm->tcp_connecting && sm->clientsocket != (SOCKET) -1) {
@@ -1669,10 +1731,7 @@ sm_tick_1ms(void *priv)
                         sm_push_downstream(sm, buf, res);
                 } else if (res == 0 || !wouldblock) {
                     sm_log(sm->log, "Softmodem: TCP peer closed -> hangup\n");
-                    v90m_end_call();
-                    sm_teardown_data(sm);
-                    sm->state = SM_STATE_HUNGUP;
-                    return;
+                    sm_hangup_after_data(sm);
                 }
             }
         }

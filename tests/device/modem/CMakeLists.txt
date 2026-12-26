@@ -175,6 +175,20 @@ if(BUILD_TESTING)
     )
     target_link_libraries(modem_slip_auth_tests PRIVATE modem_test_crypto)
 
+    add_executable(modem_softmodem_tests modem_softmodem_test.c
+        ../../../src/device/modem/modem_slip.c
+        ../../../src/device/modem/modem_cslip.c
+        ../../../src/utils/fifo8.c
+    )
+    target_include_directories(modem_softmodem_tests PRIVATE ${modem_test_includes})
+    if(NOT MSVC)
+        target_link_libraries(modem_softmodem_tests PRIVATE m)
+    endif()
+    if(WIN32)
+        target_link_libraries(modem_softmodem_tests PRIVATE ws2_32)
+    endif()
+    add_test(NAME modem_softmodem_tests COMMAND modem_softmodem_tests)
+
     add_modem_test(modem_voice_tests modem_voice_test.cpp
         ../../../src/device/modem/modem_voice.c
     )
