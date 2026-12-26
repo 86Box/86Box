@@ -7011,7 +7011,7 @@ ess_x488_init(UNUSED(const device_t *info))
 static uint32_t
 ess_x688_ide_boards(UNUSED(const device_t *dev))
 {
-    return ((device_get_config_int("ide_ctrl") & 0x0fff) > 0x0000) ? (1 << 3) : 0;
+    return ((device_get_config_hex16("ide_ctrl") & 0x0fff) > 0x0000) ? (1 << 3) : 0;
 }
 
 static void *
@@ -7019,7 +7019,7 @@ ess_x688_init(UNUSED(const device_t *info))
 {
     sb_t          *ess      = calloc(sizeof(sb_t), 1);
     const uint16_t addr     = device_get_config_hex16("base");
-    const uint16_t ide_ctrl = (const uint16_t) device_get_config_int("ide_ctrl");
+    const uint16_t ide_ctrl = device_get_config_hex16("ide_ctrl");
     const uint16_t ide_base = ide_ctrl & 0x0fff;
     const uint16_t ide_side = ide_base + 0x0206;
     const uint16_t ide_irq  = ide_ctrl >> 12;
@@ -7115,6 +7115,7 @@ ess_x688_init(UNUSED(const device_t *info))
         ide_set_base(3, ide_base);
         ide_set_side(3, ide_side);
         ide_set_irq(3, ide_irq);
+        ide_set_handlers(3);
         other_ide_present++;
 
         ess->has_ide = 1;
