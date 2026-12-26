@@ -21,6 +21,7 @@
 - VDE, TAP and the Remote Switch need a name. They are shown, in grey, only for a card that has them, and are set up on the page of the card.
 - PLIP takes SLiRP only, as `network_attach()` forces it. Another mode in the configuration is shown as SLiRP.
 - A modem is always on SLiRP, so its cable is fixed. Calls to an address or an entry of the phone book do not go through it.
+- A cable is taken off or moved by pulling on its end or on the cable, with Delete once it is clicked, or from the context menu. The other tabs work the same way. An input with several cables starts a new one, unless one of them is selected.
 - A double-click opens the page of a card, or the settings of a modem. "TFTP boot" marks a card whose SLiRP has a TFTP folder or a boot file.
 
 ## Files

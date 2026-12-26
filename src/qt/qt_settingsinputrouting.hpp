@@ -87,6 +87,7 @@ private:
     void renameBlock(int id);
     void duplicateBlock(int id);
     void removeBlock(int id);
+    void removeSelected(int id);
     void setStatus(const QString &message = {});
     void loadRoutingState();
     void rebuildScene();

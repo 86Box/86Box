@@ -9,6 +9,7 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QGraphicsItem>
+#include <QKeyEvent>
 #include <QGraphicsView>
 #include <QLabel>
 #include <QMenu>
@@ -112,16 +113,91 @@ struct Smoke {
         QApplication::sendEvent(view->viewport(), &event);
     }
 
-    /* From the card to an input of the host box; row -1 for one without a list. */
+    /* An input of a host box; row -1 for one without a list. */
+    QPoint input(const QString &host, int row = -1)
+    {
+        return at(host, row < 0 ? QPointF(0, 31) : QPointF(0, 62 + row * 20));
+    }
+
+    /* From the card to an input. */
     void drag(const QString &card, const QString &host, int row = -1)
     {
-        const auto from = at(card, QPointF(block(card)->boundingRect().right() - 11, 31));
-        const auto to   = at(host, row < 0 ? QPointF(0, 31) : QPointF(0, 62 + row * 20));
+        drag(at(card, QPointF(block(card)->boundingRect().right() - 11, 31)), input(host, row));
+    }
+
+    void drag(const QPoint &from, const QPoint &to, bool escape = false)
+    {
         mouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
         mouse(QEvent::MouseMove, (from + to) / 2, Qt::NoButton, Qt::LeftButton);
         mouse(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+        if (escape)
+            key(Qt::Key_Escape);
         mouse(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
         settle();
+    }
+
+    void key(int code)
+    {
+        view->setFocus();
+        for (auto type : { QEvent::ShortcutOverride, QEvent::KeyPress, QEvent::KeyRelease }) {
+            QKeyEvent event(type, code, Qt::NoModifier);
+            QApplication::sendEvent(view, &event);
+        }
+        settle();
+    }
+
+    /* The cables, and a point on one of them. */
+    QList<QGraphicsPathItem *> wires()
+    {
+        QList<QGraphicsPathItem *> found;
+        for (auto *item : view->scene()->items())
+            if (auto *path = qgraphicsitem_cast<QGraphicsPathItem *>(item); path && !path->toolTip().isEmpty())
+                found.append(path);
+        return found;
+    }
+
+    QPoint on(const QGraphicsPathItem *wire)
+    {
+        /* A short one can only be taken by its end. */
+        const auto position = wire->path().pointAtPercent(wire->path().length() < 60 ? 1 : .4);
+        view->ensureVisible(QRectF(position, QSizeF(1, 1)));
+        return view->mapFromScene(position);
+    }
+
+    QPoint empty()
+    {
+        const auto rect = view->viewport()->rect();
+        return { rect.width() - 16, rect.height() - 8 }; /* Right of every block. */
+    }
+
+    /* The same on another tab, on each of its pages. That of a video card to its monitor stays. */
+    void pullOnTab(int tab)
+    {
+        auto *tabs = dialog->findChild<QTabWidget *>("routingTypes");
+        tabs->setCurrentIndex(tab);
+        settle();
+        for (auto *half : tabs->currentWidget()->findChildren<QGraphicsView *>()) {
+            view            = half;
+            const auto name = tabs->tabText(tab) + ", " + view->accessibleName();
+            const auto pull = [this](bool monitor, bool escape) {
+                for (auto *wire : wires())
+                    if (monitor == (wire->toolTip().endsWith("→ Main monitor") || wire->toolTip().contains("slot is empty"))) {
+                        drag(on(wire), empty(), escape);
+                        return true;
+                    }
+                return false;
+            };
+            const int before = int(wires().size());
+            if (pull(true, false))
+                check(int(wires().size()) == before, name + ": a video card stays on its monitor");
+            if (!pull(false, true)) {
+                fprintf(stderr, "smoke: no cable to pull: %s\n", qPrintable(name));
+                continue;
+            }
+            check(int(wires().size()) == before, name + ": Esc leaves the cable");
+            pull(false, false);
+            check(int(wires().size()) == before - 1, name + ": a cable is pulled off");
+        }
     }
 
     /* Choose an action of the context menu, or tell that it is not there. */
@@ -192,6 +268,37 @@ struct Smoke {
         combo("comboBoxNIC3")->setCurrentIndex(0);
         open();
         check(find("Card 3") == nullptr, "and gone when it is taken out");
+
+        /* Pulling a cable off, by its end and by the cable. */
+        drag(input("PCap", 1), empty(), true);
+        check(type(1) == PCap, "Esc puts a cable back");
+        drag(input("PCap", 1), empty());
+        check(type(1) == NoneType, "a cable is pulled off by its end");
+        drag("Card 1", "PCap", 1);
+        drag(input("PCap", 1), input("PCap", 0));
+        check(type(1) == PCap && intf(1) == names[0], "a cable moves to another input");
+        drag("Card 1", "SLiRP");
+        drag(input("SLiRP"), empty());
+        check(type(1) == Slirp && type(2) == Slirp, "of several cables on an input none is taken");
+        for (auto *wire : wires())
+            if (wire->toolTip().contains("Realtek")) {
+                const auto position = on(wire);
+                drag(position, position);
+                break;
+            }
+        key(Qt::Key_Delete);
+        check(type(1) == NoneType && type(2) == Slirp, "Delete takes the selected cable off");
+        for (auto *wire : wires())
+            if (wire->toolTip().contains("Modem")) {
+                drag(on(wire), empty());
+                break;
+            }
+        check(int(wires().size()) == 3, "the cable of a modem stays");
+        drag("Card 1", "PCap", 1);
+        if (!qEnvironmentVariableIsSet("SMOKE_SAVE")) {
+            for (int tab = 0; tab < 3; tab++)
+                pullOnTab(tab);
+        }
 
         fprintf(stderr, "smoke: PASS\n");
         if (qEnvironmentVariableIsSet("SMOKE_SAVE"))

@@ -532,6 +532,7 @@ public:
         rebuilding = true;
         fitScene.stop();
         cancelWire();
+        pressedWire = selectedWire = nullptr;
         hoveredWire = nullptr;
         hoveredSocket = nullptr;
         blocks.clear();
@@ -602,6 +603,14 @@ public:
                 audioRoutes.gains.remove(node.id);
         }
         refreshFeedback();
+    }
+
+    bool disconnectSelected()
+    {
+        if (!selectedWire)
+            return false;
+        page->disconnectNodes(selectedWire->source->id, selectedWire->destination->id, selectedWire->port);
+        return true;
     }
 
     void setFeedbackVisible(bool visible)
@@ -985,10 +994,21 @@ protected:
             return;
         }
         clearHover();
+        selectWire(nullptr);
         if (event->button() == Qt::LeftButton) {
+            pressPosition = event->scenePos();
             anchor = socketAt(event->scenePos(), false);
+            if (!anchor.block && !blockAt(event->scenePos())) {
+                const auto *wire = wireAt(event->scenePos());
+                if (wire && page->canDisconnect(wire->source->id, wire->destination->id)) {
+                    clearSelection();
+                    selectWire(wire);
+                    pressedWire = wire;
+                    event->accept();
+                    return;
+                }
+            }
             if (anchor.block) {
-                pressPosition = event->scenePos();
                 anchor.block->highlightSocket(anchor.port);
                 preview = addPath(QPainterPath());
                 preview->setZValue(1);
@@ -1003,8 +1023,15 @@ protected:
 
     void mouseMoveEvent(QGraphicsSceneMouseEvent *event) override
     {
+        const bool far = (event->scenePos() - pressPosition).manhattanLength() >= QApplication::startDragDistance();
+        if (pressedWire && far)
+            grabWire(pressedWire);
         if (preview) {
-            dragged |= (event->scenePos() - pressPosition).manhattanLength() >= QApplication::startDragDistance();
+            /* Pulling on a connected input takes its cable. A click still starts a new one. */
+            if (!dragged && far && !clickConnect && anchor.port >= 0)
+                if (const auto *wire = wireInto(anchor))
+                    grabWire(wire);
+            dragged |= far;
             updateWire(event->scenePos());
             event->accept();
             return;
@@ -1024,6 +1051,11 @@ protected:
 
     void mouseReleaseEvent(QGraphicsSceneMouseEvent *event) override
     {
+        if (pressedWire && !preview) {
+            pressedWire = nullptr;
+            event->accept();
+            return;
+        }
         if (!preview) {
             QGraphicsScene::mouseReleaseEvent(event);
             return;
@@ -1096,8 +1128,7 @@ private:
         const bool reverse = anchor.port >= 0;
         const Socket out = reverse ? target : anchor;
         const Socket in = reverse ? anchor : target;
-        const bool valid = !target.block || (page->domain == Network ? page->canConnectNetwork(out.block->id, in.block->id, in.port) :
-                                             canConnect(page->nodes, out.block->id, in.block->id, in.port));
+        const bool valid = !target.block || canJoin(out, in);
         if (target.block)
             target.block->highlightSocket(target.port, valid);
         auto color = page->palette().color(QPalette::Active, QPalette::Highlight);
@@ -1113,6 +1144,9 @@ private:
             anchor.block->highlightSocket(RoutingBlock::NoSocket);
         if (target.block)
             target.block->highlightSocket(RoutingBlock::NoSocket);
+        if (grabbedWire)
+            grabbedWire->path->setVisible(true);
+        grabbedWire = pressedWire = nullptr;
         anchor = {};
         target = {};
         dragged = clickConnect = false;
@@ -1120,9 +1154,62 @@ private:
         preview = nullptr;
     }
 
+    bool canJoin(const Socket &out, const Socket &in) const
+    {
+        return page->domain == Network ? page->canConnectNetwork(out.block->id, in.block->id, in.port) :
+                                         canConnect(page->nodes, out.block->id, in.block->id, in.port);
+    }
+
+    /* The cable to take when pulling on an input: the only one there, or the selected one. */
+    const RoutingWire *wireInto(const Socket &input) const
+    {
+        const RoutingWire *found = nullptr;
+        for (const auto &wire : wires) {
+            if (wire.destination != input.block || wire.port != input.port ||
+                !page->canDisconnect(wire.source->id, wire.destination->id))
+                continue;
+            if (found)
+                return nullptr;
+            found = &wire;
+        }
+        return found;
+    }
+
+    /* Move the far end of a cable. It goes on from its source as a new one would. */
+    void grabWire(const RoutingWire *wire)
+    {
+        cancelWire();
+        grabbedWire = wire;
+        wire->path->setVisible(false);
+        anchor = { blocks.value(wire->source->id), -1 };
+        anchor.block->highlightSocket(anchor.port);
+        preview = addPath(QPainterPath());
+        preview->setZValue(1);
+        preview->setAcceptedMouseButtons(Qt::NoButton);
+    }
+
+    void moveWire(const RoutingWire &wire, const Socket &other, bool replace)
+    {
+        const int source = wire.source->id, destination = wire.destination->id, port = wire.port;
+        const int target = other.block ? other.block->id : 0;
+        const bool valid = target && canJoin(anchor, other);
+        cancelWire();
+        if (target == destination && other.port == port)
+            return;
+        /* A network card has one connection, so the new one takes its place. */
+        if (!target || (valid && page->domain != Network))
+            page->disconnectNodes(source, destination, port);
+        if (target)
+            page->connectNodes(source, target, other.port, replace);
+    }
+
     void finishWire(QGraphicsSceneMouseEvent *event)
     {
         const auto other = socketAt(event->scenePos(), true);
+        if (grabbedWire) {
+            moveWire(*grabbedWire, other, event->modifiers() & Qt::ShiftModifier);
+            return;
+        }
         const Socket out = anchor.port < 0 ? anchor : other;
         const Socket in = anchor.port < 0 ? other : anchor;
         cancelWire();
@@ -1142,17 +1229,29 @@ private:
     {
         if (path == hoveredWire)
             return;
-        const auto emphasize = [](QGraphicsPathItem *item, bool on) {
-            if (!item)
-                return;
-            auto pen = item->pen();
-            pen.setWidth(on ? 4 : 2);
-            item->setPen(pen);
-            item->setZValue(on ? -0.5 : -1);
-        };
-        emphasize(hoveredWire, false);
+        auto *old = hoveredWire;
         hoveredWire = path;
-        emphasize(hoveredWire, true);
+        emphasizeWire(old);
+        emphasizeWire(hoveredWire);
+    }
+
+    void selectWire(const RoutingWire *wire)
+    {
+        const auto *old = selectedWire;
+        selectedWire = wire;
+        emphasizeWire(old ? old->path : nullptr);
+        emphasizeWire(wire ? wire->path : nullptr);
+    }
+
+    void emphasizeWire(QGraphicsPathItem *item) const
+    {
+        if (!item)
+            return;
+        const bool on = item == hoveredWire || (selectedWire && item == selectedWire->path);
+        auto pen = item->pen();
+        pen.setWidth(on ? 4 : 2);
+        item->setPen(pen);
+        item->setZValue(on ? -0.5 : -1);
     }
 
     const RoutingWire *wireAt(const QPointF &position) const
@@ -1414,6 +1513,9 @@ private:
     bool dragged = false;
     RoutingBlock *hoveredSocket = nullptr;
     QGraphicsPathItem *hoveredWire = nullptr;
+    const RoutingWire *selectedWire = nullptr;
+    const RoutingWire *pressedWire = nullptr; // Not moved yet.
+    const RoutingWire *grabbedWire = nullptr; // Its far end follows the pointer.
     QGraphicsPathItem *preview = nullptr;
 };
 
@@ -1441,7 +1543,7 @@ SettingsInputRouting::SettingsInputRouting(int domain, QWidget *parent)
         binding->setContext(Qt::WidgetShortcut);
         connect(binding, &QShortcut::activated, this, [this, action] { (this->*action)(selected); });
     };
-    shortcut(QKeySequence::Delete, &SettingsInputRouting::removeBlock);
+    shortcut(QKeySequence::Delete, &SettingsInputRouting::removeSelected);
     shortcut(Qt::Key_F2, &SettingsInputRouting::renameBlock);
     shortcut(Qt::Key_Return, &SettingsInputRouting::editProperties);
     layout->addWidget(view, 1);
@@ -1983,6 +2085,13 @@ SettingsInputRouting::removeBlock(int id)
     deleteBlock(id, active->kind == Output);
     setStatus();
     scene->rebuild();
+}
+
+void
+SettingsInputRouting::removeSelected(int id)
+{
+    if (!scene->disconnectSelected())
+        removeBlock(id);
 }
 
 void

@@ -23,6 +23,9 @@ INTERFACES = ["Intel(R) Wi-Fi 6E AX211 160MHz", "Realtek PCIe családú GBe vez�
 
 CONFIG = """[Machine]
 machine = p55t2p4
+[Sound]
+sndcard = sb16
+midi_device = opl4-ml
 [Network]
 net_01_card = ne2kpci
 net_01_net_type = slirp
