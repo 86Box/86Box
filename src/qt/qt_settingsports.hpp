@@ -42,6 +42,9 @@ public:
      * @param port Port number, 0 for LPT1.
      */
     bool lptEnabled(int port) const;
+    /* The COM ports with a modem chosen in the dialog, and its Configure window. */
+    QVector<int> modemPorts() const;
+    void         configureModem(int port);
     /* Which ports take a device, after a change on the Network or Input page. */
     void updatePortControls();
 

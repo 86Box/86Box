@@ -727,6 +727,27 @@ SettingsPorts::lptEnabled(int port) const
     return checkBox ? checkBox->isChecked() : (lpt_ports[port].enabled > 0);
 }
 
+QVector<int>
+SettingsPorts::modemPorts() const
+{
+    const int    available = serial_board_get_ports(machineId, ui->comboBoxSerialBoard->currentData().toInt());
+    QVector<int> ports;
+
+    for (int i = 0; i < SERIAL_MAX_UI; i++) {
+        const auto *cbox = findChild<QComboBox *>(QString("comboBoxCom%1").arg(i + 1));
+        if (cbox && (available & requestedComPorts & (1 << i)) &&
+            (char_get_device(cbox->currentData().toInt()) == &char_modem_device))
+            ports.append(i);
+    }
+    return ports;
+}
+
+void
+SettingsPorts::configureModem(int port)
+{
+    com_device_cfg_changed[port] |= DeviceConfig::ConfigureDevice(&char_modem_device, port + 1);
+}
+
 /* The character devices, for the parallel and serial port lists alike. */
 static const QVector<Models::Device> &
 charDevices()

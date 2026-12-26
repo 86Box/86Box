@@ -374,6 +374,29 @@ NetLinkOptions::collect(netcard_conf_t &conf) const
     conf.host_dev_name[sizeof(conf.host_dev_name) - 1] = '\0';
 }
 
+NetworkLink
+NetLinkOptions::link() const
+{
+    NetworkLink link;
+
+    link.type    = mode->currentData().toInt();
+    link.intf    = (link.type == NET_TYPE_PCAP) ? intf->currentData().toInt() : 0;
+    link.netboot = (link.type == NET_TYPE_SLIRP) && !(tftp->text().isEmpty() && boot->text().isEmpty());
+    return link;
+}
+
+void
+NetLinkOptions::setLink(int type, int device)
+{
+    const int row = mode->findData(type);
+
+    if (row < 0)
+        return;
+    if (type == NET_TYPE_PCAP)
+        intf->setCurrentIndex(intf->findData(device));
+    mode->setCurrentIndex(row);
+}
+
 bool
 NetLinkOptions::changed() const
 {

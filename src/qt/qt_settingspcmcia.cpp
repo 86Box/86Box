@@ -257,6 +257,24 @@ SettingsPcmcia::socketCard(int s) const
     return (s < pcmcia_controller_sockets(controller->currentData().toInt())) ? sock[s].card->currentData().toInt() : 0;
 }
 
+QString
+SettingsPcmcia::netCardName(int s) const
+{
+    return pcmcia_card_is_network(socketCard(s)) ? sock[s].card->currentText() : QString();
+}
+
+NetworkLink
+SettingsPcmcia::link(int s) const
+{
+    return sock[s].net->link();
+}
+
+void
+SettingsPcmcia::setLink(int s, int type, int intf)
+{
+    sock[s].net->setLink(type, intf);
+}
+
 void
 SettingsPcmcia::save(int soft)
 {
