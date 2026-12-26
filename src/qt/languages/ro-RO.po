@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-26 23:10+0000\n"
+"PO-Revision-Date: 2026-12-26 23:15+0000\n"
 "Last-Translator: MayuriNanako <gordonkoopaplays@gmail.com>\n"
 "Language-Team: Romanian <https://weblate.86box.net/projects/86box/86box/ro/>"
 "\n"
@@ -1965,40 +1965,40 @@ msgid "Fixed port range"
 msgstr "Interval fix de porturi"
 
 msgid "Floppy density preference (SW3-2)"
-msgstr ""
+msgstr "Preferință densitate dischetă (SW3-2)"
 
 msgid "From configured drives"
-msgstr ""
+msgstr "Din unitățile configurate"
 
 msgid "1 MB (2HD)"
-msgstr ""
+msgstr "1 MB (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr ""
+msgstr "640 KB (2DD)"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr ""
+msgstr "Sari peste verificările de temporizator BIOS (upgrade-uri CPU)"
 
 msgid "NEC PC-9801-27 SASI interface"
-msgstr ""
+msgstr "Interfață NEC PC-9801-27 SASI"
 
 msgid "I/O base"
-msgstr ""
+msgstr "Bază I/O"
 
 msgid "FreeDOS(98) boot compatibility"
-msgstr ""
+msgstr "Compatibilitate la pornire FreeDOS(98)"
 
 msgid "Unit 0 drive type switches"
-msgstr ""
+msgstr "Comutatoare tip unitate 0"
 
 msgid "Automatic from image"
-msgstr ""
+msgstr "Automat din imagine"
 
 msgid "Disconnected"
-msgstr ""
+msgstr "Deconectat"
 
 msgid "Unit 1 drive type switches"
-msgstr ""
+msgstr "Comutatoare tip unitate 1"
 
 msgid "BIOS ROM address switches"
 msgstr ""
