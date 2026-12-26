@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-26 21:21+0000\n"
+"PO-Revision-Date: 2026-12-26 21:27+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -3481,7 +3481,7 @@ msgid "260H (default)"
 msgstr "260H (padrão)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr "Preencher memória base de (KB, 0 = não preencher)"
+msgstr "Preencher memória base a partir de (KB, 0 = não preencher)"
 
 msgid "Fill base memory from (KB)"
 msgstr "Preencher memória base a partir de (KB)"
