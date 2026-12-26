@@ -1158,13 +1158,15 @@ track_type_is_valid(UNUSED(const cdrom_t *dev), const int type, const int flags,
 }
 
 static int
-read_audio(cdrom_t *dev, const uint32_t lba, uint8_t *b)
+read_audio(cdrom_t *dev, const uint32_t lba, const int cdrom_sector_flags, uint8_t *b)
 {
     const int ret = read_data(dev, lba, 0);
 
-    memcpy(b, dev->raw_buffer[dev->cur_buf], 2352);
-
-    dev->cdrom_sector_size = 2352;
+    if ((cdrom_sector_flags & 0xf8) != 0) {
+        memcpy(b, dev->raw_buffer[dev->cur_buf], 2352);
+        dev->cdrom_sector_size = 2352;
+    } else
+        dev->cdrom_sector_size = 0;
 
     return ret;
 }
@@ -3714,7 +3716,7 @@ cdrom_readsector_raw(cdrom_t *dev, uint8_t *buffer, const int sector, const int 
                                          cdrom_sector_flags, 1, 0x00))
                     ret = 0;
                 else
-                    ret = read_audio(dev, lba, temp_b);
+                    ret = read_audio(dev, lba, cdrom_sector_flags, temp_b);
             } else {
                 ret = read_data(dev, lba, 1);
 

@@ -1417,6 +1417,18 @@ scsi_cdrom_dvdram_writable(const scsi_cdrom_t *dev)
            (dev->drv->cd_status == CD_STATUS_DVD);
 }
 
+/* SFF-8020i 2.6 §10.8.15: READ CD with LBA FFFFFFFFh and only sub-channel
+   data selected polls the current playback position without stopping audio. */
+static int
+scsi_cdrom_is_current_subch(const uint8_t *cdb)
+{
+    return ((cdb[0] == GPCMD_READ_CD) || (cdb[0] == GPCMD_READ_CD_OLD) ||
+            (cdb[0] == GPCMD_PLAY_CD)) &&
+           (cdb[2] == 0xff) && (cdb[3] == 0xff) &&
+           (cdb[4] == 0xff) && (cdb[5] == 0xff) &&
+           (cdb[9] == 0x00) && ((cdb[10] & 0x07) != 0x00);
+}
+
 static int
 scsi_cdrom_data(scsi_cdrom_t *dev, const int msf, const int type, const int flags,
                 const int vendor_type, const int write)
@@ -1544,7 +1556,8 @@ scsi_cdrom_data(scsi_cdrom_t *dev, const int msf, const int type, const int flag
                 }
 
                 dev->sector_pos++;
-                dev->drv->seek_pos = dev->sector_pos;
+                if (!scsi_cdrom_is_current_subch(dev->current_cdb))
+                    dev->drv->seek_pos = dev->sector_pos;
 
                 dev->sector_len--;
                 dev->sectors_num++;
@@ -4451,10 +4464,11 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                                           (cdb[4] << 8) | cdb[5];
                     }
 
-                    if (((cdb[9] & 0xf8) == 0x08) || ((cdb[9] == 0x00) &&
-                        ((cdb[10] & 0x07) != 0x00))) {
-                        /* Illegal mode */
-                        scsi_cdrom_invalid_field(dev, cdb[9]);
+                    if (((cdb[9] & 0xf8) == 0x08) ||
+                        ((cdb[9] == 0x00) && (((cdb[10] & 0x07) == 0x03) ||
+                                              ((cdb[10] & 0x07) > 0x04)))) {
+                        /* Illegal mode or reserved sub-channel selection. */
+                        scsi_cdrom_invalid_field(dev, (cdb[9] == 0x00) ? cdb[10] : cdb[9]);
                         ret = 0;
                     } else if ((cdb[9] == 0x00) && ((cdb[10] & 0x07) == 0x00))
                         /*
@@ -4462,6 +4476,16 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                            non-data command.
                          */
                         dev->sector_len = 0;
+                    else if (!msf && scsi_cdrom_is_current_subch(cdb) && (dev->sector_len > 0)) {
+                        if (dev->drv->cd_status == CD_STATUS_PLAYING)
+                            dev->sector_pos = dev->drv->audio_handed ?
+                                              dev->drv->audio_sector : dev->drv->seek_pos;
+                        else {
+                            scsi_cdrom_error_common(dev, SENSE_ILLEGAL_REQUEST,
+                                                    ASC_PLAY_NOT_IN_PROGRESS, 0x00, 0x00000000);
+                            ret = 0;
+                        }
+                    }
                     break;
 
                 default:
@@ -4476,11 +4500,13 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                     dev->packet_len = max_len * alloc_length;
                     scsi_cdrom_buf_alloc(dev, dev->packet_len);
 
-                    scsi_cdrom_calculate_seek_diff(dev, pos);
-                    dev->drv->seek_pos  = dev->sector_pos;
+                    if (!scsi_cdrom_is_current_subch(cdb)) {
+                        scsi_cdrom_calculate_seek_diff(dev, pos);
+                        dev->drv->seek_pos  = dev->sector_pos;
 
-                    /* Any of these commands stop the audio playing. */
-                    cdrom_stop(dev->drv);
+                        /* Any of these commands stop the audio playing. */
+                        cdrom_stop(dev->drv);
+                    }
 
                     if (dev->use_cdb_9 &&
                         ((dev->current_cdb[0] == GPCMD_READ_10) ||
