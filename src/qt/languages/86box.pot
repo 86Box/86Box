@@ -1600,6 +1600,9 @@ msgstr ""
 msgid "Welcome to 86Box!"
 msgstr ""
 
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href="#newmachine">create a new machine</a>.</p></body></html>"
+msgstr ""
+
 msgid "Internal device"
 msgstr ""
 

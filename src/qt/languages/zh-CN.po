@@ -1623,6 +1623,9 @@ msgstr "MD DATA %1 (%2): %3"
 msgid "Welcome to 86Box!"
 msgstr "欢迎使用 86Box！"
 
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href="#newmachine">create a new machine</a>.</p></body></html>"
+msgstr ""
+
 msgid "Internal device"
 msgstr "内部设备"
 

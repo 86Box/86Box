@@ -1607,6 +1607,9 @@ msgstr ""
 msgid "Welcome to 86Box!"
 msgstr "86Boxへようこそ！"
 
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href="#newmachine">create a new machine</a>.</p></body></html>"
+msgstr ""
+
 msgid "Internal device"
 msgstr "内蔵デバイス"
 
