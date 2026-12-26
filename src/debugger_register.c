@@ -58,8 +58,9 @@ static int
 debugger_set_segment(x86seg *s, uint16_t selector, int system)
 {
     if (!system && (!is286 || !(msw & 1) || (cpu_state.eflags & VM_FLAG))) {
-        s->seg  = selector;
-        s->base = (uint32_t) selector << 4;
+        s->seg      = selector;
+        s->base     = (uint32_t) selector << 4;
+        s->null_sel = 0;
         /* Real-mode loads retain hidden limits, as the processor does. */
         debugger_segment_changed(s);
         return 1;
@@ -67,11 +68,12 @@ debugger_set_segment(x86seg *s, uint16_t selector, int system)
     if (!(selector & ~3)) {
         if (s == &cpu_state.seg_cs || s == &cpu_state.seg_ss || s == &tr)
             return 0;
-        s->seg     = selector;
-        s->base    = UINT32_MAX;
-        s->limit   = 0;
-        s->access  = 0;
-        s->ar_high = 0;
+        s->seg      = selector;
+        s->base     = UINT32_MAX;
+        s->limit    = 0;
+        s->access   = 0;
+        s->ar_high  = 0;
+        s->null_sel = 1;
         debugger_segment_changed(s);
         return 1;
     }
@@ -105,8 +107,9 @@ debugger_set_segment(x86seg *s, uint16_t selector, int system)
         if (bytes[6] & 0x80)
             s->limit = (s->limit << 12) | 0xfff;
     }
-    s->access = access;
-    s->seg    = selector;
+    s->access   = access;
+    s->seg      = selector;
+    s->null_sel = 0;
     if (s == &cpu_state.seg_cs)
         mem_held_release();
     debugger_segment_changed(s);

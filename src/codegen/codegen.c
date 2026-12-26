@@ -146,6 +146,42 @@ codegen_generate_reset(void)
     codegen_fpu_sf_reset();
 }
 
+/*A base of 0xffffffff is what a null selector leaves (loadseg()), and also
+  what a descriptor can hold: a block that reads it goes to null_sel, with
+  the fault raised as SEG_CHECK_READ and SEG_CHECK_WRITE raise it*/
+static uint32_t
+codegen_seg_null_gpf(uint32_t seg_nr)
+{
+    static x86seg *const segs[4] = { &cpu_state.seg_ds, &cpu_state.seg_es, &cpu_state.seg_fs, &cpu_state.seg_gs };
+
+    if (segs[seg_nr & 3]->null_sel) {
+        x86gpf("Segment null", 0);
+        return 1;
+    }
+    return 0;
+}
+
+/*#GP(0) for a null DS, ES, FS or GS: compared on the base, as the cached
+  IR register is free to read, and only a match calls out*/
+static void
+codegen_check_seg_null(ir_data_t *ir, x86seg *seg)
+{
+    uint32_t seg_nr;
+    int      jump_uop;
+
+    if (seg == &cpu_state.seg_ds)
+        seg_nr = 0;
+    else if (seg == &cpu_state.seg_es)
+        seg_nr = 1;
+    else if (seg == &cpu_state.seg_fs)
+        seg_nr = 2;
+    else
+        seg_nr = 3;
+    jump_uop = uop_CMP_IMM_JNZ_DEST(ir, ireg_seg_base(seg), (uint32_t) -1);
+    uop_CALL_INSTRUCTION_FUNC(ir, codegen_seg_null_gpf, seg_nr);
+    uop_set_jump_dest(ir, jump_uop);
+}
+
 void
 codegen_check_seg_read(UNUSED(codeblock_t *block), ir_data_t *ir, x86seg *seg)
 {
@@ -173,7 +209,7 @@ codegen_check_seg_read(UNUSED(codeblock_t *block), ir_data_t *ir, x86seg *seg)
     if (seg == &cpu_state.seg_es && codegen_flat_es && !(cpu_cur_status & CPU_STATUS_NOTFLATES))
         return;
 
-    uop_CMP_IMM_JZ(ir, ireg_seg_base(seg), (uint32_t) -1, codegen_gpf_rout);
+    codegen_check_seg_null(ir, seg);
 
     seg->checked = 1;
 }
@@ -215,7 +251,7 @@ codegen_check_seg_write(UNUSED(codeblock_t *block), ir_data_t *ir, x86seg *seg)
     if (seg == &cpu_state.seg_ds && codegen_wide_ds && !(cpu_cur_status & CPU_STATUS_NOTWIDEDS))
         return;
     if (!seg->checked && !(seg == &cpu_state.seg_ds && codegen_flat_ds && !(cpu_cur_status & CPU_STATUS_NOTFLATDS)) && !(seg == &cpu_state.seg_es && codegen_flat_es && !(cpu_cur_status & CPU_STATUS_NOTFLATES)))
-        uop_CMP_IMM_JZ(ir, ireg_seg_base(seg), (uint32_t) -1, codegen_gpf_rout);
+        codegen_check_seg_null(ir, seg);
 
     codegen_check_seg_writable(ir, seg);
 

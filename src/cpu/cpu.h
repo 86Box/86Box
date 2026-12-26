@@ -95,7 +95,10 @@ typedef struct {
     uint16_t seg;
     uint32_t limit_low;
     uint32_t limit_high;
-    int      checked; /*Non-zero if selector is known to be valid*/
+    int      checked;  /*Non-zero if selector is known to be valid*/
+    uint32_t null_sel; /*Loaded with a null selector: every access is #GP(0).
+                         The base is then 0xffffffff, which the recompiled
+                         code compares first: a descriptor can hold it too*/
 } x86seg;
 
 typedef union {
@@ -563,8 +566,9 @@ cpu_wide_status(const x86seg *s, uint16_t status)
 
     if (s == &cpu_state.seg_ds) {
         status |= CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS;
-        /*A base of 0xffffffff is the null selector's mark, faulted on
-          every access (SEG_CHECK_READ/WRITE) whatever the descriptor*/
+        /*A null selector (access 80h) is never wide. A descriptor with the
+          base a null selector also has, 0xffffffff, is left on the checked
+          paths*/
         if ((s->limit_high == 0xffffffff) && ((s->access & 0x0a) == 0x02) && (s->base != 0xffffffff))
             status &= is_wide0 ? ~(CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS) : ~CPU_STATUS_NOTWIDEDS;
     } else if (s == &cpu_state.seg_ss) {
