@@ -73,8 +73,6 @@ typedef struct voodoo_state_t {
     int32_t ib, ig, ir, ia;
     int32_t z;
 
-    int32_t new_depth;
-
     /*Aligned for loads of pairs*/
     _Alignas(16) int64_t tmu0_s;
     int64_t tmu0_t;
@@ -83,7 +81,7 @@ typedef struct voodoo_state_t {
     int64_t w;
 
     int pixel_count, texel_count;
-    int x, x2, x_tiled;
+    int x, x2, x_end;
 
     uint32_t w_depth;
     uint32_t real_y;
