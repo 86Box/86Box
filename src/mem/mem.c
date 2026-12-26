@@ -909,10 +909,12 @@ flushmmucache_nopc(void)
 static void
 drop_ring0_read_entry(int c)
 {
-    if ((readlookup[c] != (int) 0xffffffff) && !readlookup_ring3[c]) {
-        readlookup2_clear(readlookup[c]);
-        readlookup_flags[readlookup[c]] = 0;
-        readlookup2_clear(readlookup[c] | 1048576);
+    const uint32_t page = (uint32_t) readlookup[c];
+
+    if ((page < 1048576) && !readlookup_ring3[c]) {
+        readlookup2_clear(page);
+        readlookup_flags[page] = 0;
+        readlookup2_clear(page | 1048576);
         readlookup[c] = 0xffffffff;
         codegen_link_epoch_move_cpu();
     }
