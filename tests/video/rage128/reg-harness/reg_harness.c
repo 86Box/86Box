@@ -47,7 +47,7 @@
 
 /* the CPU-side read handlers charge bus cycles into cpu_state; no core
    here, so the counter is a sink */
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 
 #include <86box/vid_svga_render.h>
 #include "gpu_probe.h"

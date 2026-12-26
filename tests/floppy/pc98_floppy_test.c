@@ -36,9 +36,8 @@ double fdd_audio_get_seek_time(void *priv, int tracks, int direction);
 #include "../pc98_pit_stubs.h"
 
 uint64_t    TIMER_USEC = 1ULL << 32, tsc, timer_target;
-cpu_state_t cpu_state;
-CPU          *cpu_s;
-int         isa_cycles = 1, is486, machine;
+CPU_DEFINE_TEST_STUB();
+int         isa_cycles = 1, machine;
 int         mem_a20_key, mem_a20_alt, mem_a20_chipset;
 uint32_t    mem_size;
 uint8_t    *ram;

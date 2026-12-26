@@ -16,7 +16,6 @@
 
 uint64_t              TIMER_USEC = 1ULL << 32, tsc, timer_target;
 double                cpuclock;
-CPU                  *cpu_s;
 int                   mouse_type = MOUSE_TYPE_INTERNAL, mouse_input_mode, mouse_capture = 1;
 int                   video_fullscreen, fullscreen_ui_visible, mouse_automation;
 void keyboard_update_states(UNUSED(uint8_t cl), UNUSED(uint8_t nl), UNUSED(uint8_t sl), UNUSED(uint8_t kl)) {}

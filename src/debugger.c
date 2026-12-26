@@ -633,7 +633,7 @@ void
 debugger_decode_info(debugger_decode_info_t *info)
 {
     if (!is286) {
-        if (is_nec)
+        if (cpu_is_nec)
             info->isa = vx0_i8080_state(NULL, NULL, NULL, NULL) ? DEBUGGER_ISA_I8080 : DEBUGGER_ISA_V30;
         else
             info->isa = is186 ? DEBUGGER_ISA_80186 : DEBUGGER_ISA_8086;
@@ -657,8 +657,8 @@ debugger_decode_info(debugger_decode_info_t *info)
             break;
     }
 
-    info->code32   = is386 && !!use32;
-    info->stack32  = is386 && !!stack32;
+    info->code32   = is386 && !!cpu_use32;
+    info->stack32  = is386 && !!cpu_stack32;
     info->wrap16   = !is386;
     info->fpu_trap = is286 && !!(cr0 & 0x0c);
     info->vpc      = !!is_vpc;
@@ -831,7 +831,7 @@ debugger_cpu_info(debugger_cpu_info_t *info)
     info->cs_base        = cs;
     info->cs_sel         = CS;
     info->pc_linear      = cs + info->ip;
-    info->code32         = is386 && !!use32;
+    info->code32         = is386 && !!cpu_use32;
     info->protected_mode = is286 && (msw & 1);
     info->v86            = is386 && info->protected_mode && !!(cpu_state.eflags & VM_FLAG);
 }
@@ -928,7 +928,7 @@ debugger_cpu_format(char *buf, int size)
 
     /* Not cpu_halted: only the recompiler's loop keeps that up to date, and
        this runs the interpreter; a stop in a HLT is told of below. */
-    APPEND("CPU 0: %s mode%s%s, CPL %d\n", mode, (is386 && use32) ? ", 32-bit code" : ((is286 && (msw & 1)) ? ", 16-bit code" : ""),
+    APPEND("CPU 0: %s mode%s%s, CPL %d\n", mode, (is386 && cpu_use32) ? ", 32-bit code" : ((is286 && (msw & 1)) ? ", 16-bit code" : ""),
            in_smm ? ", SMM" : "", (is286 && (msw & 1)) ? CPL : 0);
     if (debugger_stopped() && debugger_partial)
         APPEND("Paused partway through a REP string instruction or HLT: it carries on\nwhen the processor runs again.%s\n", is286 ? "" : " On this processor IP already\npoints past it.");
@@ -969,11 +969,11 @@ debugger_cpu_format(char *buf, int size)
         APPEND("GDTR base %08X  limit %04X\n", gdt.base, gdt.limit & 0xffff);
         APPEND("IDTR base %08X  limit %04X\n", idt.base, idt.limit & 0xffff);
         APPEND("LDTR %04X  base %08X  limit %08X\n", ldt.seg, ldt.base, ldt.limit);
-        APPEND("TR   %04X  base %08X  limit %08X\n", tr.seg, tr.base, tr.limit);
+        APPEND("TR   %04X  base %08X  limit %08X\n", cpu_tr.seg, cpu_tr.base, cpu_tr.limit);
         APPEND("\n");
         if (is386) {
             APPEND("CR0 %08X  CR2 %08X\nCR3 %08X  CR4 %08X\n", cr0, cr2, cr3, cr4);
-            APPEND("DR0 %08X  DR1 %08X  DR2 %08X  DR3 %08X\nDR6 %08X  DR7 %08X\n", dr[0], dr[1], dr[2], dr[3], dr[6], dr[7]);
+            APPEND("DR0 %08X  DR1 %08X  DR2 %08X  DR3 %08X\nDR6 %08X  DR7 %08X\n", cpu_dr[0], cpu_dr[1], cpu_dr[2], cpu_dr[3], cpu_dr[6], cpu_dr[7]);
         } else
             APPEND("MSW %04X\n", msw);
     }

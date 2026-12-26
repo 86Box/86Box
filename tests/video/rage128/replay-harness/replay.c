@@ -133,7 +133,7 @@ replay_open_output(const char *path, const char *mode)
 
 /* CPU read handlers charge bus cycles into cpu_state. The harness has
    no CPU core, so this storage only absorbs the charges. */
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 
 #include <86box/vid_svga_render.h>
 

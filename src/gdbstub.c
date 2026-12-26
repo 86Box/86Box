@@ -170,9 +170,45 @@ gdbstub_log(const char *fmt, ...)
 #    define gdbstub_log(fmt, ...)
 #endif
 
-static x86seg   *segment_regs[] = { &cpu_state.seg_cs, &cpu_state.seg_ss, &cpu_state.seg_ds, &cpu_state.seg_es, &cpu_state.seg_fs, &cpu_state.seg_gs };
-static uint32_t *cr_regs[]      = { &cpu_state.CR0.l, &cr2, &cr3, &cr4 };
-static void     *fpu_regs[]     = { &cpu_state.npxc, &cpu_state.npxs, NULL, &x87_pc_seg, &x87_pc_off, &x87_op_seg, &x87_op_off };
+static x86seg *
+gdbstub_segment_reg(int i)
+{
+    switch (i) {
+        case 0: return &cpu_state.seg_cs;
+        case 1: return &cpu_state.seg_ss;
+        case 2: return &cpu_state.seg_ds;
+        case 3: return &cpu_state.seg_es;
+        case 4: return &cpu_state.seg_fs;
+        case 5: return &cpu_state.seg_gs;
+        default: return NULL;
+    }
+}
+
+static uint32_t *
+gdbstub_cr_reg(int i)
+{
+    switch (i) {
+        case 0: return &cpu_state.CR0.l;
+        case 1: return &cr2;
+        case 2: return &cr3;
+        case 3: return &cr4;
+        default: return NULL;
+    }
+}
+
+static void *
+gdbstub_fpu_reg(int i)
+{
+    switch (i) {
+        case 0: return &cpu_state.npxc;
+        case 1: return &cpu_state.npxs;
+        case 3: return &x87_pc_seg;
+        case 4: return &x87_pc_off;
+        case 5: return &x87_op_seg;
+        case 6: return &x87_op_off;
+        default: return NULL;
+    }
+}
 static char      target_xml[]   = /* QEMU gdb-xml/i386-32bit.xml with modifications (described in comments) */
     // clang-format off
     "<?xml version=\"1.0\"?>"
@@ -553,7 +589,7 @@ gdbstub_client_write_reg(int index, uint8_t *buf)
 
         case GDB_REG_CS ... GDB_REG_GS:
             width = 2;
-            loadseg(*((uint16_t *) buf), segment_regs[index - GDB_REG_CS]);
+            loadseg(*((uint16_t *) buf), gdbstub_segment_reg(index - GDB_REG_CS));
             flushmmucache();
             if ((index == GDB_REG_CS) && !is286)
                 flush_prefetch_808x();
@@ -562,12 +598,12 @@ gdbstub_client_write_reg(int index, uint8_t *buf)
 #if 0
         case GDB_REG_FS_BASE ... GDB_REG_GS_BASE:
             /* Do what qemu does and just load the base. */
-            segment_regs[(index - 16) + (GDB_REG_FS - GDB_REG_CS)]->base = *((uint32_t *) buf);
+            gdbstub_segment_reg((index - 16) + (GDB_REG_FS - GDB_REG_CS))->base = *((uint32_t *) buf);
             break;
 #endif
 
         case GDB_REG_CR0 ... GDB_REG_CR4:
-            *cr_regs[index - GDB_REG_CR0] = *((uint32_t *) buf);
+            *gdbstub_cr_reg(index - GDB_REG_CR0) = *((uint32_t *) buf);
             /* As a MOV to CR0 stores it: on the 386 only PG and bits 4-0
                (386 DX Microprocessor Programmer's Reference Manual, 1990,
                figure 4-3, PDF p. 113). */
@@ -593,7 +629,7 @@ gdbstub_client_write_reg(int index, uint8_t *buf)
         case GDB_REG_FISEG:
         case GDB_REG_FOSEG:
             width                                           = 2;
-            *((uint16_t *) fpu_regs[index - GDB_REG_FCTRL]) = *((uint16_t *) buf);
+            *((uint16_t *) gdbstub_fpu_reg(index - GDB_REG_FCTRL)) = *((uint16_t *) buf);
             if (index >= GDB_REG_FISEG)
                 flushmmucache();
             break;
@@ -610,7 +646,7 @@ gdbstub_client_write_reg(int index, uint8_t *buf)
 
         case GDB_REG_FIOFF:
         case GDB_REG_FOOFF:
-            *((uint32_t *) fpu_regs[index - GDB_REG_FCTRL]) = *((uint32_t *) buf);
+            *((uint32_t *) gdbstub_fpu_reg(index - GDB_REG_FCTRL)) = *((uint32_t *) buf);
             break;
 
         case GDB_REG_MM0 ... GDB_REG_MM7:
@@ -695,17 +731,17 @@ gdbstub_client_read_reg(int index, uint8_t *buf)
             break;
 
         case GDB_REG_CS ... GDB_REG_GS:
-            *((uint16_t *) buf) = segment_regs[index - GDB_REG_CS]->seg;
+            *((uint16_t *) buf) = gdbstub_segment_reg(index - GDB_REG_CS)->seg;
             break;
 
 #if 0
         case GDB_REG_FS_BASE ... GDB_REG_GS_BASE:
-            *((uint32_t *) buf) = segment_regs[(index - 16) + (GDB_REG_FS - GDB_REG_CS)]->base;
+            *((uint32_t *) buf) = gdbstub_segment_reg((index - 16) + (GDB_REG_FS - GDB_REG_CS))->base;
             break;
 #endif
 
         case GDB_REG_CR0 ... GDB_REG_CR4:
-            *((uint32_t *) buf) = *cr_regs[index - GDB_REG_CR0];
+            *((uint32_t *) buf) = *gdbstub_cr_reg(index - GDB_REG_CR0);
             break;
 
         case GDB_REG_EFER:
@@ -724,7 +760,7 @@ gdbstub_client_read_reg(int index, uint8_t *buf)
         case GDB_REG_FISEG:
         case GDB_REG_FOSEG:
             width               = 2;
-            *((uint16_t *) buf) = *((uint16_t *) fpu_regs[index - GDB_REG_FCTRL]);
+            *((uint16_t *) buf) = *((uint16_t *) gdbstub_fpu_reg(index - GDB_REG_FCTRL));
             break;
 
         case GDB_REG_FTAG:
@@ -734,7 +770,7 @@ gdbstub_client_read_reg(int index, uint8_t *buf)
 
         case GDB_REG_FIOFF:
         case GDB_REG_FOOFF:
-            *((uint32_t *) buf) = *((uint32_t *) fpu_regs[index - GDB_REG_FCTRL]);
+            *((uint32_t *) buf) = *((uint32_t *) gdbstub_fpu_reg(index - GDB_REG_FCTRL));
             break;
 
         case GDB_REG_FOP:
@@ -866,11 +902,11 @@ gdbstub_mem_enter(gdbstub_mem_state_t *state, uint32_t addr, int width)
     state->saved_dr6              = dr[6];
     state->saved_trap             = trap;
     state->saved_cycles           = cycles;
-    state->saved_addr64           = addr64;
-    memcpy(state->saved_addr64a, addr64a, sizeof(state->saved_addr64a));
+    state->saved_addr64           = cpu_addr64;
+    memcpy(state->saved_addr64a, cpu_addr64a, sizeof(state->saved_addr64a));
     state->saved_mem_logical_addr = mem_logical_addr;
     state->saved_high_page        = high_page;
-    state->saved_read_type        = read_type;
+    state->saved_read_type        = cpu_read_type;
     state->saved_cpu_old_paging   = cpu_old_paging;
     state->saved_cpl_override     = cpl_override;
     state->saved_cpl_override_wp_exempt = cpl_override_wp_exempt;
@@ -891,7 +927,7 @@ gdbstub_mem_enter(gdbstub_mem_state_t *state, uint32_t addr, int width)
        the processor's own writes may do, so that breakpoints can go into
        guest code. */
     cpu_state.abrt = 0;
-    read_type      = 4;
+    cpu_read_type      = 4;
     cpu_old_paging = 0;
     cpl_override   = 1;
     cpl_override_wp_exempt = CPL_OVERRIDE_ON | CPL_OVERRIDE_TSS_WRITE | CPL_OVERRIDE_TSS_BUSY;
@@ -951,11 +987,11 @@ gdbstub_mem_leave(gdbstub_mem_state_t *state, uint32_t addr, uint8_t *buf, int w
     dr[6]            = state->saved_dr6;
     trap             = state->saved_trap;
     cycles           = state->saved_cycles;
-    addr64           = state->saved_addr64;
-    memcpy(addr64a, state->saved_addr64a, sizeof(state->saved_addr64a));
+    cpu_addr64           = state->saved_addr64;
+    memcpy(cpu_addr64a, state->saved_addr64a, sizeof(state->saved_addr64a));
     mem_logical_addr = state->saved_mem_logical_addr;
     high_page        = state->saved_high_page;
-    read_type        = state->saved_read_type;
+    cpu_read_type        = state->saved_read_type;
     cpu_old_paging   = state->saved_cpu_old_paging;
     cpl_override     = state->saved_cpl_override;
     cpl_override_wp_exempt = state->saved_cpl_override_wp_exempt;

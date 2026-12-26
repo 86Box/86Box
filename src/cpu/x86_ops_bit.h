@@ -18,7 +18,7 @@ opBT_w_r_a16(uint32_t fetchdat)
         cpu_state.flags &= ~C_FLAG;
 
     CLOCK_CYCLES(3);
-    PREFETCH_RUN(3, 2, rmdat, 1, 0, 0, 0, 0);
+    PREFETCH_RUN(3, 2, fetchdat, 1, 0, 0, 0, 0);
     return 0;
 }
 static int
@@ -41,7 +41,7 @@ opBT_w_r_a32(uint32_t fetchdat)
         cpu_state.flags &= ~C_FLAG;
 
     CLOCK_CYCLES(3);
-    PREFETCH_RUN(3, 2, rmdat, 1, 0, 0, 0, 1);
+    PREFETCH_RUN(3, 2, fetchdat, 1, 0, 0, 0, 1);
     return 0;
 }
 static int
@@ -64,7 +64,7 @@ opBT_l_r_a16(uint32_t fetchdat)
         cpu_state.flags &= ~C_FLAG;
 
     CLOCK_CYCLES(3);
-    PREFETCH_RUN(3, 2, rmdat, 0, 1, 0, 0, 0);
+    PREFETCH_RUN(3, 2, fetchdat, 0, 1, 0, 0, 0);
     return 0;
 }
 static int
@@ -87,14 +87,13 @@ opBT_l_r_a32(uint32_t fetchdat)
         cpu_state.flags &= ~C_FLAG;
 
     CLOCK_CYCLES(3);
-    PREFETCH_RUN(3, 2, rmdat, 0, 1, 0, 0, 1);
+    PREFETCH_RUN(3, 2, fetchdat, 0, 1, 0, 0, 1);
     return 0;
 }
 
 #define opBT(name, operation)                                             \
     static int opBT##name##_w_r_a16(uint32_t fetchdat)                    \
     {                                                                     \
-        int      tempc;                                                   \
         uint16_t temp;                                                    \
                                                                           \
         fetch_ea_16(fetchdat);                                            \
@@ -105,24 +104,23 @@ opBT_l_r_a32(uint32_t fetchdat)
         temp          = geteaw_noptr();                                         \
         if (cpu_state.abrt)                                               \
             return 1;                                                     \
-        tempc = (temp & (1 << (cpu_state.regs[cpu_reg].w & 15))) ? 1 : 0; \
+        cpu_tempc = (temp & (1 << (cpu_state.regs[cpu_reg].w & 15))) ? 1 : 0; \
         temp operation(1 << (cpu_state.regs[cpu_reg].w & 15));            \
         seteaw_noptr(temp);                                                     \
         if (cpu_state.abrt)                                               \
             return 1;                                                     \
         flags_rebuild();                                                  \
-        if (tempc)                                                        \
+        if (cpu_tempc)                                                        \
             cpu_state.flags |= C_FLAG;                                    \
         else                                                              \
             cpu_state.flags &= ~C_FLAG;                                   \
                                                                           \
         CLOCK_CYCLES(6);                                                  \
-        PREFETCH_RUN(6, 2, rmdat, 1, 0, 1, 0, 0);                         \
+        PREFETCH_RUN(6, 2, fetchdat, 1, 0, 1, 0, 0);                         \
         return 0;                                                         \
     }                                                                     \
     static int opBT##name##_w_r_a32(uint32_t fetchdat)                    \
     {                                                                     \
-        int      tempc;                                                   \
         uint16_t temp;                                                    \
                                                                           \
         fetch_ea_32(fetchdat);                                            \
@@ -133,24 +131,23 @@ opBT_l_r_a32(uint32_t fetchdat)
         temp          = geteaw_noptr();                                         \
         if (cpu_state.abrt)                                               \
             return 1;                                                     \
-        tempc = (temp & (1 << (cpu_state.regs[cpu_reg].w & 15))) ? 1 : 0; \
+        cpu_tempc = (temp & (1 << (cpu_state.regs[cpu_reg].w & 15))) ? 1 : 0; \
         temp operation(1 << (cpu_state.regs[cpu_reg].w & 15));            \
         seteaw_noptr(temp);                                                     \
         if (cpu_state.abrt)                                               \
             return 1;                                                     \
         flags_rebuild();                                                  \
-        if (tempc)                                                        \
+        if (cpu_tempc)                                                        \
             cpu_state.flags |= C_FLAG;                                    \
         else                                                              \
             cpu_state.flags &= ~C_FLAG;                                   \
                                                                           \
         CLOCK_CYCLES(6);                                                  \
-        PREFETCH_RUN(6, 2, rmdat, 1, 0, 1, 0, 1);                         \
+        PREFETCH_RUN(6, 2, fetchdat, 1, 0, 1, 0, 1);                         \
         return 0;                                                         \
     }                                                                     \
     static int opBT##name##_l_r_a16(uint32_t fetchdat)                    \
     {                                                                     \
-        int      tempc;                                                   \
         uint32_t temp;                                                    \
                                                                           \
         fetch_ea_16(fetchdat);                                            \
@@ -161,24 +158,23 @@ opBT_l_r_a32(uint32_t fetchdat)
         temp          = geteal_noptr();                                         \
         if (cpu_state.abrt)                                               \
             return 1;                                                     \
-        tempc = (temp & (1u << (cpu_state.regs[cpu_reg].l & 31))) ? 1 : 0; \
+        cpu_tempc = (temp & (1u << (cpu_state.regs[cpu_reg].l & 31))) ? 1 : 0; \
         temp operation(1u << (cpu_state.regs[cpu_reg].l & 31));            \
         seteal_noptr(temp);                                                     \
         if (cpu_state.abrt)                                               \
             return 1;                                                     \
         flags_rebuild();                                                  \
-        if (tempc)                                                        \
+        if (cpu_tempc)                                                        \
             cpu_state.flags |= C_FLAG;                                    \
         else                                                              \
             cpu_state.flags &= ~C_FLAG;                                   \
                                                                           \
         CLOCK_CYCLES(6);                                                  \
-        PREFETCH_RUN(6, 2, rmdat, 0, 1, 0, 1, 0);                         \
+        PREFETCH_RUN(6, 2, fetchdat, 0, 1, 0, 1, 0);                         \
         return 0;                                                         \
     }                                                                     \
     static int opBT##name##_l_r_a32(uint32_t fetchdat)                    \
     {                                                                     \
-        int      tempc;                                                   \
         uint32_t temp;                                                    \
                                                                           \
         fetch_ea_32(fetchdat);                                            \
@@ -189,19 +185,19 @@ opBT_l_r_a32(uint32_t fetchdat)
         temp          = geteal_noptr();                                         \
         if (cpu_state.abrt)                                               \
             return 1;                                                     \
-        tempc = (temp & (1u << (cpu_state.regs[cpu_reg].l & 31))) ? 1 : 0; \
+        cpu_tempc = (temp & (1u << (cpu_state.regs[cpu_reg].l & 31))) ? 1 : 0; \
         temp operation(1u << (cpu_state.regs[cpu_reg].l & 31));            \
         seteal_noptr(temp);                                                     \
         if (cpu_state.abrt)                                               \
             return 1;                                                     \
         flags_rebuild();                                                  \
-        if (tempc)                                                        \
+        if (cpu_tempc)                                                        \
             cpu_state.flags |= C_FLAG;                                    \
         else                                                              \
             cpu_state.flags &= ~C_FLAG;                                   \
                                                                           \
         CLOCK_CYCLES(6);                                                  \
-        PREFETCH_RUN(6, 2, rmdat, 0, 1, 0, 1, 1);                         \
+        PREFETCH_RUN(6, 2, fetchdat, 0, 1, 0, 1, 1);                         \
         return 0;                                                         \
     }
 
@@ -214,14 +210,13 @@ opBT(S, |=)
 static int
 opBA_w_a16(uint32_t fetchdat)
 {
-    int      tempc;
     int      count;
     uint16_t temp;
 
     fetch_ea_16(fetchdat);
-    ILLEGAL_ON(!(rmdat & 0x20)); /* /0-/3 are reserved: #UD before any access */
+    ILLEGAL_ON(!(fetchdat & 0x20)); /* /0-/3 are reserved: #UD before any access */
     if (cpu_mod != 3) {
-        if ((rmdat & 0x38) == 0x20) /*BT only reads*/
+        if ((fetchdat & 0x38) == 0x20) /*BT only reads*/
             SEG_CHECK_READ(cpu_state.ea_seg);
         else
             SEG_CHECK_WRITE(cpu_state.ea_seg);
@@ -231,16 +226,16 @@ opBA_w_a16(uint32_t fetchdat)
     count = getbyte() & 15; /*the bit offset is modulo the operand size*/
     if (cpu_state.abrt)
         return 1;
-    tempc = temp & (1 << count);
+    cpu_tempc = temp & (1 << count);
     flags_rebuild();
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x20: /*BT w,imm*/
-            if (tempc)
+            if (cpu_tempc)
                 cpu_state.flags |= C_FLAG;
             else
                 cpu_state.flags &= ~C_FLAG;
             CLOCK_CYCLES(3);
-            PREFETCH_RUN(3, 3, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+            PREFETCH_RUN(3, 3, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
             return 0;
         case 0x28: /*BTS w,imm*/
             temp |= (1 << count);
@@ -258,25 +253,24 @@ opBA_w_a16(uint32_t fetchdat)
     seteaw(temp);
     if (cpu_state.abrt)
         return 1;
-    if (tempc)
+    if (cpu_tempc)
         cpu_state.flags |= C_FLAG;
     else
         cpu_state.flags &= ~C_FLAG;
     CLOCK_CYCLES(6);
-    PREFETCH_RUN(6, 3, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
+    PREFETCH_RUN(6, 3, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
     return 0;
 }
 static int
 opBA_w_a32(uint32_t fetchdat)
 {
-    int      tempc;
     int      count;
     uint16_t temp;
 
     fetch_ea_32(fetchdat);
-    ILLEGAL_ON(!(rmdat & 0x20)); /* /0-/3 are reserved: #UD before any access */
+    ILLEGAL_ON(!(fetchdat & 0x20)); /* /0-/3 are reserved: #UD before any access */
     if (cpu_mod != 3) {
-        if ((rmdat & 0x38) == 0x20) /*BT only reads*/
+        if ((fetchdat & 0x38) == 0x20) /*BT only reads*/
             SEG_CHECK_READ(cpu_state.ea_seg);
         else
             SEG_CHECK_WRITE(cpu_state.ea_seg);
@@ -286,16 +280,16 @@ opBA_w_a32(uint32_t fetchdat)
     count = getbyte() & 15;
     if (cpu_state.abrt)
         return 1;
-    tempc = temp & (1 << count);
+    cpu_tempc = temp & (1 << count);
     flags_rebuild();
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x20: /*BT w,imm*/
-            if (tempc)
+            if (cpu_tempc)
                 cpu_state.flags |= C_FLAG;
             else
                 cpu_state.flags &= ~C_FLAG;
             CLOCK_CYCLES(3);
-            PREFETCH_RUN(3, 3, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
+            PREFETCH_RUN(3, 3, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 1);
             return 0;
         case 0x28: /*BTS w,imm*/
             temp |= (1 << count);
@@ -313,26 +307,25 @@ opBA_w_a32(uint32_t fetchdat)
     seteaw(temp);
     if (cpu_state.abrt)
         return 1;
-    if (tempc)
+    if (cpu_tempc)
         cpu_state.flags |= C_FLAG;
     else
         cpu_state.flags &= ~C_FLAG;
     CLOCK_CYCLES(6);
-    PREFETCH_RUN(6, 3, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
+    PREFETCH_RUN(6, 3, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
     return 0;
 }
 
 static int
 opBA_l_a16(uint32_t fetchdat)
 {
-    int      tempc;
     int      count;
     uint32_t temp;
 
     fetch_ea_16(fetchdat);
-    ILLEGAL_ON(!(rmdat & 0x20)); /* /0-/3 are reserved: #UD before any access */
+    ILLEGAL_ON(!(fetchdat & 0x20)); /* /0-/3 are reserved: #UD before any access */
     if (cpu_mod != 3) {
-        if ((rmdat & 0x38) == 0x20) /*BT only reads*/
+        if ((fetchdat & 0x38) == 0x20) /*BT only reads*/
             SEG_CHECK_READ(cpu_state.ea_seg);
         else
             SEG_CHECK_WRITE(cpu_state.ea_seg);
@@ -342,16 +335,16 @@ opBA_l_a16(uint32_t fetchdat)
     count = getbyte() & 31; /*the bit offset is modulo the operand size*/
     if (cpu_state.abrt)
         return 1;
-    tempc = (temp & (1u << count)) != 0;
+    cpu_tempc = (temp & (1u << count)) != 0;
     flags_rebuild();
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x20: /*BT w,imm*/
-            if (tempc)
+            if (cpu_tempc)
                 cpu_state.flags |= C_FLAG;
             else
                 cpu_state.flags &= ~C_FLAG;
             CLOCK_CYCLES(3);
-            PREFETCH_RUN(3, 3, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
+            PREFETCH_RUN(3, 3, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 0);
             return 0;
         case 0x28: /*BTS w,imm*/
             temp |= (1u << count);
@@ -369,25 +362,24 @@ opBA_l_a16(uint32_t fetchdat)
     seteal(temp);
     if (cpu_state.abrt)
         return 1;
-    if (tempc)
+    if (cpu_tempc)
         cpu_state.flags |= C_FLAG;
     else
         cpu_state.flags &= ~C_FLAG;
     CLOCK_CYCLES(6);
-    PREFETCH_RUN(6, 3, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
+    PREFETCH_RUN(6, 3, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
     return 0;
 }
 static int
 opBA_l_a32(uint32_t fetchdat)
 {
-    int      tempc;
     int      count;
     uint32_t temp;
 
     fetch_ea_32(fetchdat);
-    ILLEGAL_ON(!(rmdat & 0x20)); /* /0-/3 are reserved: #UD before any access */
+    ILLEGAL_ON(!(fetchdat & 0x20)); /* /0-/3 are reserved: #UD before any access */
     if (cpu_mod != 3) {
-        if ((rmdat & 0x38) == 0x20) /*BT only reads*/
+        if ((fetchdat & 0x38) == 0x20) /*BT only reads*/
             SEG_CHECK_READ(cpu_state.ea_seg);
         else
             SEG_CHECK_WRITE(cpu_state.ea_seg);
@@ -397,16 +389,16 @@ opBA_l_a32(uint32_t fetchdat)
     count = getbyte() & 31;
     if (cpu_state.abrt)
         return 1;
-    tempc = (temp & (1u << count)) != 0;
+    cpu_tempc = (temp & (1u << count)) != 0;
     flags_rebuild();
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x20: /*BT w,imm*/
-            if (tempc)
+            if (cpu_tempc)
                 cpu_state.flags |= C_FLAG;
             else
                 cpu_state.flags &= ~C_FLAG;
             CLOCK_CYCLES(3);
-            PREFETCH_RUN(3, 3, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
+            PREFETCH_RUN(3, 3, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 0, 1);
             return 0;
         case 0x28: /*BTS w,imm*/
             temp |= (1u << count);
@@ -424,11 +416,11 @@ opBA_l_a32(uint32_t fetchdat)
     seteal(temp);
     if (cpu_state.abrt)
         return 1;
-    if (tempc)
+    if (cpu_tempc)
         cpu_state.flags |= C_FLAG;
     else
         cpu_state.flags &= ~C_FLAG;
     CLOCK_CYCLES(6);
-    PREFETCH_RUN(6, 3, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
+    PREFETCH_RUN(6, 3, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
     return 0;
 }

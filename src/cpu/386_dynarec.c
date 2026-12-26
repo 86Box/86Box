@@ -55,10 +55,6 @@
 
 #define CPU_BLOCK_END() cpu_block_end = 1
 
-int inrecomp                = 0;
-int cpu_block_end           = 0;
-int cpu_end_block_after_ins = 0;
-
 #ifdef ENABLE_386_DYNAREC_LOG
 int x386_dynarec_do_log = ENABLE_386_DYNAREC_LOG;
 
@@ -78,12 +74,12 @@ x386_dynarec_log(const char *fmt, ...)
 #endif
 
 static __inline void
-fetch_ea_32_long(uint32_t rmdat)
+fetch_ea_32_long(uint32_t dat)
 {
     eal_r = eal_w = NULL;
     easeg         = cpu_state.ea_seg->base;
     if (cpu_rm == 4) {
-        uint8_t sib = rmdat >> 8;
+        uint8_t sib = dat >> 8;
 
         switch (cpu_mod) {
             case 0:
@@ -116,7 +112,7 @@ fetch_ea_32_long(uint32_t rmdat)
                 cpu_state.ea_seg = &cpu_state.seg_ss;
             }
             if (cpu_mod == 1) {
-                cpu_state.eaaddr += ((uint32_t) (int8_t) (rmdat >> 8));
+                cpu_state.eaaddr += ((uint32_t) (int8_t) (dat >> 8));
                 cpu_state.pc++;
             } else {
                 cpu_state.eaaddr += getlong();
@@ -135,7 +131,7 @@ fetch_ea_32_long(uint32_t rmdat)
 }
 
 static __inline void
-fetch_ea_16_long(uint32_t rmdat)
+fetch_ea_16_long(uint32_t dat)
 {
     eal_r = eal_w = NULL;
     easeg         = cpu_state.ea_seg->base;
@@ -147,7 +143,7 @@ fetch_ea_16_long(uint32_t rmdat)
                 cpu_state.eaaddr = 0;
                 break;
             case 1:
-                cpu_state.eaaddr = (uint16_t) (int8_t) (rmdat >> 8);
+                cpu_state.eaaddr = (uint16_t) (int8_t) (dat >> 8);
                 cpu_state.pc++;
                 break;
             case 2:
@@ -170,25 +166,25 @@ fetch_ea_16_long(uint32_t rmdat)
     }
 }
 
-#define fetch_ea_16(rmdat)       \
-    cpu_state.pc++;              \
-    cpu_mod = (rmdat >> 6) & 3;  \
-    cpu_reg = (rmdat >> 3) & 7;  \
-    cpu_rm  = rmdat & 7;         \
-    if (cpu_mod != 3) {          \
-        fetch_ea_16_long(rmdat); \
-        if (cpu_state.abrt)      \
-            return 1;            \
+#define fetch_ea_16(dat)       \
+    cpu_state.pc++;            \
+    cpu_mod = (dat >> 6) & 3;  \
+    cpu_reg = (dat >> 3) & 7;  \
+    cpu_rm  = dat & 7;         \
+    if (cpu_mod != 3) {        \
+        fetch_ea_16_long(dat); \
+        if (cpu_state.abrt)    \
+            return 1;          \
     }
-#define fetch_ea_32(rmdat)       \
-    cpu_state.pc++;              \
-    cpu_mod = (rmdat >> 6) & 3;  \
-    cpu_reg = (rmdat >> 3) & 7;  \
-    cpu_rm  = rmdat & 7;         \
-    if (cpu_mod != 3) {          \
-        fetch_ea_32_long(rmdat); \
-    }                            \
-    if (cpu_state.abrt)          \
+#define fetch_ea_32(dat)       \
+    cpu_state.pc++;            \
+    cpu_mod = (dat >> 6) & 3;  \
+    cpu_reg = (dat >> 3) & 7;  \
+    cpu_rm  = dat & 7;         \
+    if (cpu_mod != 3) {        \
+        fetch_ea_32_long(dat); \
+    }                          \
+    if (cpu_state.abrt)        \
     return 1
 
 #include "x86_flags.h"
@@ -238,14 +234,13 @@ const OpFn x86_fpu_illegal_op[2] = { FPU_ILLEGAL_a16, FPU_ILLEGAL_a32 };
 
 /* ES flat at the block's start, while no ES load has been compiled: its
    limit checks are left out (both recompilers) */
-int codegen_flat_es;
 
 /* ACPI clock control (cpu.h, acpi.c).  A break event, which returns
    the processor from C2/C3 to C0, is a request on INTR whether or not IF is
    set, NMI or SMI# (ACPI 1.0 figure 4-13, p. 4-55; PIIX4 11.2.1, p. 204).  An
    interrupt it brings is then taken, or not, as from C0. */
 static __inline int
-cpu_break_event(void)
+cpu_break_event(x86_cpu_t * const cpu_cur)
 {
     return smi_line || NMI_TAKEABLE() || x86_external_interrupt_pending();
 }
@@ -253,9 +248,9 @@ cpu_break_event(void)
 /* After an instruction or a block, and while stopped: a pending break event
    ends C2/C3 and, where it does, the throttling. */
 static __inline void
-cpu_clock_control_check(void)
+cpu_clock_control_check(x86_cpu_t * const cpu_cur)
 {
-    if ((cpu_stpclk || (cpu_throttle_run && cpu_throttle_break)) && cpu_break_event()) {
+    if ((cpu_stpclk || (cpu_throttle_run && cpu_throttle_break)) && cpu_break_event(cpu_cur)) {
         cpu_stpclk = 0;
         if (cpu_throttle_break)
             cpu_throttle_run = 0;
@@ -265,7 +260,7 @@ cpu_clock_control_check(void)
 /* STPCLK# held: time passes to the next timer event (or the end of the
    slice) without an instruction. */
 static __inline void
-cpu_stpclk_idle(void)
+cpu_stpclk_idle(x86_cpu_t * const cpu_cur)
 {
     int64_t idle = (int64_t) (timer_target - (uint64_t) tsc) + 1;
 
@@ -285,18 +280,17 @@ cpu_stpclk_idle(void)
    (period - run) / run more, as the duty cycle has it.  The remainder is
    kept, so that short blocks are not rounded away. */
 static __inline void
-cpu_throttle_stall(int32_t ran)
+cpu_throttle_stall(x86_cpu_t * const cpu_cur, int32_t ran)
 {
-    static int64_t rem = 0;
-    int64_t        acc;
-    int32_t        stall;
+    int64_t acc;
+    int32_t stall;
 
     if ((ran <= 0) || (cpu_throttle_run <= 0) || (cpu_throttle_run >= cpu_throttle_period))
         return;
 
-    acc   = ((int64_t) ran * (cpu_throttle_period - cpu_throttle_run)) + rem;
+    acc   = ((int64_t) ran * (cpu_throttle_period - cpu_throttle_run)) + cpu_cur->_throttle_rem;
     stall = (int32_t) (acc / cpu_throttle_run);
-    rem   = acc % cpu_throttle_run;
+    cpu_cur->_throttle_rem = acc % cpu_throttle_run;
 
     cycles -= stall;
 }
@@ -313,13 +307,13 @@ dr_blocks_cache(void)
 
     for (uint8_t i = 0; i < 4; i++) {
         /* Neither Ln nor Gn set - slot is disabled. */
-        if (!((dr[7] >> (i << 1)) & 0x03))
+        if (!((cpu_dr[7] >> (i << 1)) & 0x03))
             continue;
 
         /* RW 00 is execution; DR0-3 and cs + pc are both linear. An I/O
            breakpoint (RW 10) needs nothing of the recompiled code: the port
            access checks it, and the instruction ends the block (io_op_end). */
-        switch ((dr[7] >> (16 + (i << 2))) & 0x03) {
+        switch ((cpu_dr[7] >> (16 + (i << 2))) & 0x03) {
             case 0x00:
                 break;
             case 0x02:
@@ -328,7 +322,7 @@ dr_blocks_cache(void)
                 return 1;
         }
 
-        if (((dr[i] >> 12) == page) || ((dr[i] >> 12) == (page + 1)))
+        if (((cpu_dr[i] >> 12) == page) || ((cpu_dr[i] >> 12) == (page + 1)))
             return 1;
     }
 
@@ -340,16 +334,15 @@ dr_blocks_cache(void)
 #define CACHE_ON_DBG(dbg) (!(cr0 & (1 << 30)) && !(cpu_state.flags & T_FLAG) && !((dbg) && cpu_dr_armed && dr_blocks_cache()))
 #define CACHE_ON()        CACHE_ON_DBG(cpu_debug_regs_486)
 
-int32_t         cycles_main = 0;
-static int dynarec_executing;
+#define dynarec_executing (cpu_cur->_dynarec_executing)
 
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
 /* Slot pair returned by the last compiled block, while the loop has run
    nothing else since; NULL otherwise. */
-static codegen_link_slot_t *link_from = NULL;
+#define link_from (*(codegen_link_slot_t **) &(cpu_cur->_link_from))
 #    endif
 
-extern int codegen_record_faulted; /* 386_common.c */
+#define codegen_record_faulted (cpu_cur->_codegen_record_faulted) /* 386_common.c */
 
 int
 codegen_mmx_enter(void)
@@ -592,12 +585,12 @@ update_tsc_write(uint64_t new_tsc)
    gets a copy of the loop, and with the option off the debug register
    handling is not compiled in at all. */
 __attribute__((always_inline)) static inline void
-exec386_dynarec_int_common(const int dbg)
+exec386_dynarec_int_common(x86_cpu_t * const cpu_cur, const int dbg)
 {
     cpu_block_end = 0;
     x86_was_reset = 0;
 
-    if (trap == 2) {
+    if (cpu_trap == 2) {
         /* Handle the T bit in the new TSS first. */
         CPU_BLOCK_END();
         goto block_ended;
@@ -607,7 +600,7 @@ exec386_dynarec_int_common(const int dbg)
         oldcs  = CS;
         oldcpl = CPL;
         cpu_state.oldpc = cpu_state.pc;
-        cpu_state.op32  = use32;
+        cpu_state.op32  = cpu_use32;
 
         cpu_state.ea_seg = &cpu_state.seg_ds;
         cpu_state.ssegs  = 0;
@@ -618,11 +611,11 @@ exec386_dynarec_int_common(const int dbg)
            pending BS is always stale here - trap's TF bit is only set further
            down, once an instruction is about to retire - so it is dropped. */
         if (dbg && cpu_dr_armed && (cpu_state.abrt == 0) && is386 && cpu_386_check_instruction_fault()) {
-            if (trap & 2)
-                dr[6] |= 0x8000;
-            if (trap & 16)
-                dr[6] |= 0x2000;
-            trap = 0;
+            if (cpu_trap & 2)
+                cpu_dr[6] |= 0x8000;
+            if (cpu_trap & 16)
+                cpu_dr[6] |= 0x2000;
+            cpu_trap = 0;
             /* As the 80386 manual has it, RF is set in the EFLAGS image
                x86gen() pushes, so the handler's IRET resumes the instruction
                instead of faulting on it again. On P6-class CPUs and later the
@@ -636,10 +629,10 @@ exec386_dynarec_int_common(const int dbg)
             break;
         }
 
-        fetchdat = fastreadl_fetch(cs + cpu_state.pc);
+        rmdat = fastreadl_fetch(cs + cpu_state.pc);
 #    ifdef ENABLE_386_DYNAREC_LOG
         if (in_smm)
-            x386_dynarec_log("[%04X:%08X] fetchdat = %08X\n", CS, cpu_state.pc, fetchdat);
+            x386_dynarec_log("[%04X:%08X] rmdat = %08X\n", CS, cpu_state.pc, rmdat);
 #    endif
 
         if (!cpu_state.abrt) {
@@ -648,18 +641,18 @@ exec386_dynarec_int_common(const int dbg)
             cpu_state.temp_cs = cs;
             cpu_state.temp_pc = cpu_state.pc;
 
-            opcode = fetchdat & 0xFF;
-            fetchdat >>= 8;
+            cpu_opcode = rmdat & 0xFF;
+            rmdat >>= 8;
 
             if (dbg)
-                trap = (trap & ~1) | (!!(cpu_state.flags & T_FLAG));
+                cpu_trap = (cpu_trap & ~1) | (!!(cpu_state.flags & T_FLAG));
             else
-                trap = cpu_state.flags & T_FLAG;
+                cpu_trap = cpu_state.flags & T_FLAG;
 
             cpu_state.pc++;
             if (dbg)
                 cpu_state.eflags &= ~(RF_FLAG);
-            x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
+            x86_opcodes[(cpu_opcode | cpu_state.op32) & 0x3ff](rmdat);
         }
 
         if (cpu_flush_pending == 1)
@@ -696,7 +689,7 @@ exec386_dynarec_int_common(const int dbg)
             CPU_BLOCK_END();
         else if (new_ne)
             CPU_BLOCK_END();
-        else if (trap)
+        else if (cpu_trap)
             CPU_BLOCK_END();
         else if (NMI_TAKEABLE())
             CPU_BLOCK_END();
@@ -708,12 +701,12 @@ exec386_dynarec_int_common(const int dbg)
     }
 
 block_ended:
-    if (!cpu_state.abrt && !new_ne && trap) {
-        if (trap & 2) dr[6] |= 0x8000;
-        if (trap & 1) dr[6] |= 0x4000;
-        if (trap & 16) dr[6] |= 0x2000;
+    if (!cpu_state.abrt && !new_ne && cpu_trap) {
+        if (cpu_trap & 2) cpu_dr[6] |= 0x8000;
+        if (cpu_trap & 1) cpu_dr[6] |= 0x4000;
+        if (cpu_trap & 16) cpu_dr[6] |= 0x2000;
 
-        trap = 0;
+        cpu_trap = 0;
         oldcs = CS;
         cpu_state.oldpc = cpu_state.pc;
         x86_int(1);
@@ -727,16 +720,16 @@ block_ended:
 static __attribute__((noinline)) void
 exec386_dynarec_int_dbg(void)
 {
-    exec386_dynarec_int_common(1);
+    exec386_dynarec_int_common(cpu_cur_inline(), 1);
 }
 
 static __inline void
-exec386_dynarec_int(void)
+exec386_dynarec_int(x86_cpu_t * const cpu_cur)
 {
     if (UNLIKELY(cpu_debug_regs_486))
         exec386_dynarec_int_dbg();
     else
-        exec386_dynarec_int_common(0);
+        exec386_dynarec_int_common(cpu_cur, 0);
 }
 
 /* pc and _cs as one 64-bit value, so a lookup compares both at once. */
@@ -762,10 +755,10 @@ static inline void __attribute__((optimize("O2")))
 /* Inlined into the dispatch loop, which now comes in two copies. */
 __attribute__((always_inline)) static inline void
 #endif
-exec386_dynarec_dyn(const int dbg)
+exec386_dynarec_dyn(x86_cpu_t * const cpu_cur, const int dbg)
 {
-    uint32_t start_pc  = 0;
-    uint32_t phys_addr = get_phys(cs + cpu_state.pc);
+    uint32_t          start_pc  = 0;
+    uint32_t          phys_addr = get_phys(cs + cpu_state.pc);
     int      hash;
     codeblock_t *block;
     int valid_block = 0;
@@ -780,7 +773,7 @@ exec386_dynarec_dyn(const int dbg)
        fetched through the device's read handlers, and nothing tracks writes
        there, so it is interpreted every time rather than kept in a block. */
     if (!cpu_state.abrt && (_mem_exec[phys_addr >> MEM_GRANULARITY_BITS] == NULL)) {
-        exec386_dynarec_int();
+        exec386_dynarec_int(cpu_cur);
         return;
     }
     cpu_fetch_device = 0;
@@ -838,7 +831,7 @@ exec386_dynarec_dyn(const int dbg)
             const int check = codegen_block_check(block);
 
             if (check < 0) {
-                exec386_dynarec_int();
+                exec386_dynarec_int(cpu_cur);
                 return;
             }
             /* Put back runs as a block put back below does, untested */
@@ -871,7 +864,7 @@ exec386_dynarec_dyn(const int dbg)
                 (((block->flags & (CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST)) != CODEBLOCK_WAS_RECOMPILED) ||
                  (block->page_mask & *block->dirty_mask) ||
                  (block->page_mask2 && (block->page_mask2 & *block->dirty_mask2)))) {
-                exec386_dynarec_int();
+                exec386_dynarec_int(cpu_cur);
                 return;
             }
 
@@ -959,10 +952,16 @@ exec386_dynarec_dyn(const int dbg)
         }
     }
 
+#if defined(__x86_64__) || defined(_M_X64)
+#    define CODEGEN_CPU_ARG(c) ((uintptr_t) (c) + 128)
+#else
+#    define CODEGEN_CPU_ARG(c) ((uintptr_t) (c))
+#endif
+
     if (valid_block && (block->flags & CODEBLOCK_WAS_RECOMPILED))
     {
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-        codegen_link_slot_t *(*code)(void) = (void *) &block->data[BLOCK_START];
+        codegen_link_slot_t *(*code)(uintptr_t) = (void *) &block->data[BLOCK_START];
         /* Only codegen_init() and codegen_reset() change it. */
         const int link = codegen_block_link;
 
@@ -970,7 +969,7 @@ exec386_dynarec_dyn(const int dbg)
         if ((from != NULL) && link)
             codegen_link_patch(from, block, phys_addr);
 #    else
-        void (*code)(void) = (void *) &block->data[BLOCK_START];
+        void (*code)(uintptr_t) = (void *) &block->data[BLOCK_START];
 #    endif
 
         block->used   = 1; /* run: the eviction sweep passes it over once */
@@ -986,11 +985,11 @@ exec386_dynarec_dyn(const int dbg)
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
         /* A block compiled without links returns nothing. */
         if (link)
-            link_from = code();
+            link_from = code(CODEGEN_CPU_ARG(cpu_cur));
         else
-            code();
+            code(CODEGEN_CPU_ARG(cpu_cur));
 #    else
-        code();
+        code(CODEGEN_CPU_ARG(cpu_cur));
 #    endif
         inrecomp = 0;
         /* Only a reset raised inside the block defers, and it sets
@@ -1031,15 +1030,15 @@ exec386_dynarec_dyn(const int dbg)
             oldcs  = CS;
             oldcpl = CPL;
             cpu_state.oldpc = cpu_state.pc;
-            cpu_state.op32  = use32;
+            cpu_state.op32  = cpu_use32;
 
             cpu_state.ea_seg = &cpu_state.seg_ds;
             cpu_state.ssegs  = 0;
 
-            fetchdat = fastreadl_fetch(cs + cpu_state.pc);
+            rmdat = fastreadl_fetch(cs + cpu_state.pc);
 #    ifdef ENABLE_386_DYNAREC_LOG
             if (in_smm)
-                x386_dynarec_log("[%04X:%08X] fetchdat = %08X\n", CS, cpu_state.pc, fetchdat);
+                x386_dynarec_log("[%04X:%08X] rmdat = %08X\n", CS, cpu_state.pc, rmdat);
 #    endif
 
             if (!cpu_state.abrt) {
@@ -1048,17 +1047,17 @@ exec386_dynarec_dyn(const int dbg)
                 cpu_state.temp_cs = cs;
                 cpu_state.temp_pc = cpu_state.pc;
 
-                opcode = fetchdat & 0xFF;
-                fetchdat >>= 8;
+                cpu_opcode = rmdat & 0xFF;
+                rmdat >>= 8;
 
                 cpu_state.pc++;
 
-                codegen_generate_call(opcode, x86_opcodes[(opcode | cpu_state.op32) & 0x3ff], fetchdat, cpu_state.pc, cpu_state.pc - 1);
+                codegen_generate_call(cpu_opcode, x86_opcodes[(cpu_opcode | cpu_state.op32) & 0x3ff], rmdat, cpu_state.pc, cpu_state.pc - 1);
                 codegen_block_version_check_ins(cs + cpu_state.oldpc);
 
                 if (dbg)
                     cpu_state.eflags &= ~(RF_FLAG);
-                x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
+                x86_opcodes[(cpu_opcode | cpu_state.op32) & 0x3ff](rmdat);
 
                 if (x86_was_reset)
                     break;
@@ -1082,10 +1081,10 @@ exec386_dynarec_dyn(const int dbg)
 
             if (new_ne)
                 CPU_BLOCK_END();
-            if ((cpu_state.flags & T_FLAG) || (trap == 2))
+            if ((cpu_state.flags & T_FLAG) || (cpu_trap == 2))
                 CPU_BLOCK_END();
             /* An I/O breakpoint matched: #DB right after this instruction. */
-            if (trap & 4)
+            if (cpu_trap & 4)
                 CPU_BLOCK_END();
             if (smi_line)
                 CPU_BLOCK_END();
@@ -1165,7 +1164,7 @@ exec386_dynarec_dyn(const int dbg)
             oldcs  = CS;
             oldcpl = CPL;
             cpu_state.oldpc = cpu_state.pc;
-            cpu_state.op32  = use32;
+            cpu_state.op32  = cpu_use32;
 
             cpu_state.ea_seg = &cpu_state.seg_ds;
             cpu_state.ssegs  = 0;
@@ -1175,11 +1174,11 @@ exec386_dynarec_dyn(const int dbg)
                a long last instruction's tail is marked, on whichever page. */
             codegen_endpc = (cs + cpu_state.pc) + 14;
 
-            fetchdat      = fastreadl_fetch(cs + cpu_state.pc);
+            rmdat      = fastreadl_fetch(cs + cpu_state.pc);
 
 #    ifdef ENABLE_386_DYNAREC_LOG
             if (in_smm)
-                x386_dynarec_log("[%04X:%08X] fetchdat = %08X\n", CS, cpu_state.pc, fetchdat);
+                x386_dynarec_log("[%04X:%08X] rmdat = %08X\n", CS, cpu_state.pc, rmdat);
 #    endif
 
             if (!cpu_state.abrt) {
@@ -1188,14 +1187,14 @@ exec386_dynarec_dyn(const int dbg)
                 cpu_state.temp_cs = cs;
                 cpu_state.temp_pc = cpu_state.pc;
 
-                opcode = fetchdat & 0xFF;
-                fetchdat >>= 8;
+                cpu_opcode = rmdat & 0xFF;
+                rmdat >>= 8;
 
                 cpu_state.pc++;
 
                 if (dbg)
                     cpu_state.eflags &= ~(RF_FLAG);
-                x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
+                x86_opcodes[(cpu_opcode | cpu_state.op32) & 0x3ff](rmdat);
 
                 if (x86_was_reset)
                     break;
@@ -1290,7 +1289,7 @@ _Static_assert(offsetof(cpu_events_t, ne) == offsetof(cpu_events_t, init) + 4
                "the event words are pairs of adjacent fields");
 
 static __inline int
-cpu_events_due(void)
+cpu_events_due(x86_cpu_t * const cpu_cur)
 {
     uint64_t init_ne;
     uint64_t nmi_irq;
@@ -1306,7 +1305,7 @@ cpu_events_due(void)
 /*As cpu_events_due(), and the clock control: nonzero when anything the loop
   does after a block may have work*/
 static __inline int
-cpu_after_block_due(void)
+cpu_after_block_due(x86_cpu_t * const cpu_cur)
 {
     uint64_t init_ne;
     uint64_t nmi_irq;
@@ -1323,9 +1322,10 @@ cpu_after_block_due(void)
 
 /*Any source x86_external_interrupt_pending() can answer yes from*/
 static __inline int
-cpu_irq_sources(void)
+cpu_irq_sources(x86_cpu_t * const cpu_cur)
 {
-    return pic.int_pending || (!cascade && pic2.int_pending) || cpu_lapic_extint_live[0] || (cpu_lapic_irr_live & 1u);
+    uint8_t idx = cpu_cur->_lapic_index;
+    return pic.int_pending || (!cascade && pic2.int_pending) || cpu_lapic_extint_live[idx] || (cpu_lapic_irr_live & (1u << idx));
 }
 
 /*Only this thread clears cpu_events.irq; a writer on another thread may set
@@ -1333,21 +1333,28 @@ cpu_irq_sources(void)
   again is a read-modify-write so that a writer's release store stays in the
   sequence the next clear's exchange synchronizes with.*/
 static __inline void
-cpu_irq_drain(void)
+cpu_irq_drain(x86_cpu_t * const cpu_cur)
 {
-    if (cpu_events.irq && !cpu_irq_sources()) {
+    if (cpu_events.irq && !cpu_irq_sources(cpu_cur)) {
         (void) __atomic_exchange_n(&cpu_events.irq, 0, __ATOMIC_ACQ_REL);
-        if (cpu_irq_sources())
+        if (cpu_irq_sources(cpu_cur))
             (void) __atomic_fetch_or(&cpu_events.irq, 1, __ATOMIC_RELAXED);
     }
 }
 
 /* As exec386_dynarec_int_common(): dbg is cpu_debug_regs_486, a constant, and
    the copy without it carries no debug register test per block. */
+static __inline x86_cpu_t *
+dynarec_cpu_cur(void)
+{
+    return cpu_cur;
+}
+
 __attribute__((always_inline)) static inline void
 exec386_dynarec_common(int32_t cycs, const int dbg)
 {
-    int      vector;
+    x86_cpu_t * const cpu_cur = dynarec_cpu_cur();
+    int               vector;
     int      tempi;
     int32_t  cycdiff;
     int32_t  oldcyc;
@@ -1366,9 +1373,9 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
         while (cycles > 0) {
             /* STPCLK# held (C2/C3), no instruction runs. */
             if (cpu_stpclk) {
-                cpu_clock_control_check();
+                cpu_clock_control_check(cpu_cur);
                 if (cpu_stpclk) {
-                    cpu_stpclk_idle();
+                    cpu_stpclk_idle(cpu_cur);
                     continue;
                 }
             }
@@ -1386,9 +1393,9 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
                 link_from = NULL;
 #    endif
-                exec386_dynarec_int();
+                exec386_dynarec_int(cpu_cur);
             } else {
-                exec386_dynarec_dyn(dbg);
+                exec386_dynarec_dyn(cpu_cur, dbg);
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
                 /* Linked blocks moved the loop-top state on; time is counted
                    from the last link. */
@@ -1402,9 +1409,9 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
                    block (io_op_trap), and #DB comes right after it, as the
                    interpreted block does it (block_ended). Data and execution
                    breakpoints keep the code interpreted (dr_blocks_cache()). */
-                if (dbg && (trap & 4) && !cpu_state.abrt && !new_ne) {
+                if (dbg && (cpu_trap & 4) && !cpu_state.abrt && !new_ne) {
                     flags_rebuild();
-                    trap            = 0;
+                    cpu_trap            = 0;
                     oldcs           = CS;
                     cpu_state.oldpc = cpu_state.pc;
                     x86_int(1);
@@ -1415,8 +1422,8 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
 
             /* Every test below fails while none of its inputs is set, the
                clock control's included. */
-            if (cpu_after_block_due()) {
-                if (cpu_events_due()) {
+            if (cpu_after_block_due(cpu_cur)) {
+                if (cpu_events_due(cpu_cur)) {
                     if (cpu_init) {
                         cpu_init = 0;
                         resetx86();
@@ -1458,12 +1465,12 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
                    block that turned throttling on may have been entered
                    through a link. */
                 if (cpu_stpclk || cpu_throttle_run) {
-                    cpu_clock_control_check();
-                    cpu_throttle_stall(cpu_state.block_cycles - cycles);
+                    cpu_clock_control_check(cpu_cur);
+                    cpu_throttle_stall(cpu_cur, cpu_state.block_cycles - cycles);
                 }
 
                 /* Read again: the tests above can raise an event. */
-                if (cpu_events_due()) {
+                if (cpu_events_due(cpu_cur)) {
                     if (smi_line) {
                         const int before = in_smm;
 
@@ -1506,7 +1513,7 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
                         }
                     }
 
-                    cpu_irq_drain();
+                    cpu_irq_drain(cpu_cur);
                 }
             }
 
@@ -1615,6 +1622,31 @@ is_dynarec_active(void)
    fix-ups below are address-gated to this BIOS's and this option ROM's own code, but the
    segment-scoped ones (CS==0xC000, CS==0x0EAF) would otherwise be reachable by unrelated
    guests. */
+typedef struct inboard_post_state_t {
+    int c000_ws_saved;
+    int saved_io_ws;
+    int saved_regop_ws;
+    int saved_prefetch;
+    int saved_mem_prefetch;
+    int saved_rom_prefetch;
+    int saved_cycles_read;
+    int saved_cycles_read_l;
+    int saved_cycles_write;
+    int saved_cycles_write_l;
+    int saved_isa_cycles;
+    int in_irq_selftest;
+    int in_negative_test;
+    int patchint68_done;
+} inboard_post_state_t;
+
+static inboard_post_state_t inboard_post;
+
+void
+inboard_post_reset(void)
+{
+    memset(&inboard_post, 0, sizeof(inboard_post));
+}
+
 void
 inboard_post_fixups(void)
 {
@@ -1638,30 +1670,19 @@ inboard_post_fixups(void)
        against the real, uncompensated io_waitstates/reg_op_waitstates values)
        is completely unaffected. */
     {
-        static int c000_ws_saved        = 0;
-        static int saved_io_ws          = 0;
-        static int saved_regop_ws       = 0;
-        static int saved_prefetch       = 0;
-        static int saved_mem_prefetch   = 0;
-        static int saved_rom_prefetch   = 0;
-        static int saved_cycles_read    = 0;
-        static int saved_cycles_read_l  = 0;
-        static int saved_cycles_write   = 0;
-        static int saved_cycles_write_l = 0;
-        static int saved_isa_cycles     = 0;
         if (CS == 0xC000) {
-            if (!c000_ws_saved) {
-                c000_ws_saved           = 1;
-                saved_io_ws             = io_waitstates;
-                saved_regop_ws          = reg_op_waitstates;
-                saved_prefetch          = cpu_prefetch_cycles;
-                saved_mem_prefetch      = cpu_mem_prefetch_cycles;
-                saved_rom_prefetch      = cpu_rom_prefetch_cycles;
-                saved_cycles_read       = cpu_cycles_read;
-                saved_cycles_read_l     = cpu_cycles_read_l;
-                saved_cycles_write      = cpu_cycles_write;
-                saved_cycles_write_l    = cpu_cycles_write_l;
-                saved_isa_cycles        = isa_cycles;
+            if (!inboard_post.c000_ws_saved) {
+                inboard_post.c000_ws_saved        = 1;
+                inboard_post.saved_io_ws          = io_waitstates;
+                inboard_post.saved_regop_ws       = reg_op_waitstates;
+                inboard_post.saved_prefetch       = cpu_prefetch_cycles;
+                inboard_post.saved_mem_prefetch   = cpu_mem_prefetch_cycles;
+                inboard_post.saved_rom_prefetch   = cpu_rom_prefetch_cycles;
+                inboard_post.saved_cycles_read    = cpu_cycles_read;
+                inboard_post.saved_cycles_read_l  = cpu_cycles_read_l;
+                inboard_post.saved_cycles_write   = cpu_cycles_write;
+                inboard_post.saved_cycles_write_l = cpu_cycles_write_l;
+                inboard_post.saved_isa_cycles     = isa_cycles;
                 io_waitstates           = 0;
                 reg_op_waitstates       = 0;
                 cpu_prefetch_cycles     = 1;
@@ -1673,18 +1694,18 @@ inboard_post_fixups(void)
                 cpu_cycles_write_l      = 1;
                 isa_cycles              = 1;
             }
-        } else if (c000_ws_saved) {
-            c000_ws_saved           = 0;
-            io_waitstates           = saved_io_ws;
-            reg_op_waitstates       = saved_regop_ws;
-            cpu_prefetch_cycles     = saved_prefetch;
-            cpu_mem_prefetch_cycles = saved_mem_prefetch;
-            cpu_rom_prefetch_cycles = saved_rom_prefetch;
-            cpu_cycles_read         = saved_cycles_read;
-            cpu_cycles_read_l       = saved_cycles_read_l;
-            cpu_cycles_write        = saved_cycles_write;
-            cpu_cycles_write_l      = saved_cycles_write_l;
-            isa_cycles              = saved_isa_cycles;
+        } else if (inboard_post.c000_ws_saved) {
+            inboard_post.c000_ws_saved = 0;
+            io_waitstates              = inboard_post.saved_io_ws;
+            reg_op_waitstates          = inboard_post.saved_regop_ws;
+            cpu_prefetch_cycles        = inboard_post.saved_prefetch;
+            cpu_mem_prefetch_cycles    = inboard_post.saved_mem_prefetch;
+            cpu_rom_prefetch_cycles    = inboard_post.saved_rom_prefetch;
+            cpu_cycles_read            = inboard_post.saved_cycles_read;
+            cpu_cycles_read_l          = inboard_post.saved_cycles_read_l;
+            cpu_cycles_write           = inboard_post.saved_cycles_write;
+            cpu_cycles_write_l         = inboard_post.saved_cycles_write_l;
+            isa_cycles                 = inboard_post.saved_isa_cycles;
         }
     }
 
@@ -1728,10 +1749,8 @@ inboard_post_fixups(void)
        E3AE/E38E, missing E3AD, which left IRQ1 suppressed for the rest of execution
        whenever this exact ROM took that path). */
     {
-        static int in_irq_selftest = 0;
-        static int in_negative_test = 0;
-        if ((CS == 0xF000) && (cpu_state.pc == 0xE362) && !in_irq_selftest) {
-            in_irq_selftest = 1;
+        if ((CS == 0xF000) && (cpu_state.pc == 0xE362) && !inboard_post.in_irq_selftest) {
+            inboard_post.in_irq_selftest = 1;
         }
         /* Safety net: the explicit exit addresses below are reached via a data-dependent
            micro-branch, so the exact one taken varies with POST timing (e.g. whether a
@@ -1740,24 +1759,24 @@ inboard_post_fixups(void)
            IRQ1/IRQ0 suppressed for the rest of the session - a stuck gate silently breaks
            the keyboard for the whole run (observed as a POST keyboard error requiring F1).
            This can only ever shorten suppression, never extend it. */
-        if ((in_irq_selftest || in_negative_test) &&
+        if ((inboard_post.in_irq_selftest || inboard_post.in_negative_test) &&
             ((CS != 0xF000) || (cpu_state.pc < 0xE362) || (cpu_state.pc > 0xE3C6))) {
-            in_irq_selftest  = 0;
-            in_negative_test = 0;
+            inboard_post.in_irq_selftest  = 0;
+            inboard_post.in_negative_test = 0;
         }
-        if (in_irq_selftest) {
+        if (inboard_post.in_irq_selftest) {
             picintc(2); /* IRQ1 (keyboard) only - bit 1. IRQ0 (bit 0) untouched. */
             if ((CS == 0xF000) && ((cpu_state.pc == 0xE3AE) || (cpu_state.pc == 0xE38E)
                                     || (cpu_state.pc == 0xE3AD))) {
-                in_irq_selftest  = 0;
-                in_negative_test = (cpu_state.pc == 0xE3AE);
+                inboard_post.in_irq_selftest  = 0;
+                inboard_post.in_negative_test = (cpu_state.pc == 0xE3AE);
             }
         }
-        if (in_negative_test) {
+        if (inboard_post.in_negative_test) {
             picintc(1);
             picintc(2); /* both IRQ0 and IRQ1 - this test wants total silence. */
             if ((CS == 0xF000) && ((cpu_state.pc == 0xE3C6) || (cpu_state.pc == 0xE38E))) {
-                in_negative_test = 0;
+                inboard_post.in_negative_test = 0;
             }
         }
     }
@@ -1784,9 +1803,8 @@ inboard_post_fixups(void)
        firing earlier, e.g. at the very first instruction of boot, gets clobbered by
        ordinary BIOS POST/DOS kernel low-memory init before INT 68h is ever reached). */
     {
-        static int patchint68_done = 0;
-        if (!patchint68_done && (CS == 0x0EAF)) {
-            patchint68_done = 1;
+        if (!inboard_post.patchint68_done && (CS == 0x0EAF)) {
+            inboard_post.patchint68_done = 1;
             /* Point INT 68h at the BIOS's own IRET at F000:FF53. No stub is injected. */
             mem_writeb_phys(0x1A0, 0x53); /* INT 68h vector offset lo  = 0xFF53 */
             mem_writeb_phys(0x1A1, 0xFF); /* INT 68h vector offset hi */
@@ -1823,9 +1841,9 @@ exec386_common(int32_t cycs, const int dbg)
 
             /* STPCLK# held (C2/C3), no instruction runs. */
             if (cpu_stpclk) {
-                cpu_clock_control_check();
+                cpu_clock_control_check(cpu_cur);
                 if (cpu_stpclk) {
-                    cpu_stpclk_idle();
+                    cpu_stpclk_idle(cpu_cur);
                     cycdiff = oldcyc - cycles;
                     continue;
                 }
@@ -1837,7 +1855,7 @@ exec386_common(int32_t cycs, const int dbg)
             oldcs  = CS;
             oldcpl = CPL;
             cpu_state.oldpc = cpu_state.pc;
-            cpu_state.op32  = use32;
+            cpu_state.op32  = cpu_use32;
 
             cpu_state.ea_seg = &cpu_state.seg_ds;
             cpu_state.ssegs  = 0;
@@ -1860,7 +1878,7 @@ exec386_common(int32_t cycs, const int dbg)
                 goto block_ended;
             }
 
-            fetchdat = fastreadl_fetch(cs + cpu_state.pc);
+            rmdat = fastreadl_fetch(cs + cpu_state.pc);
 
             if (!cpu_state.abrt) {
                 /* Temp variables for FPU exception reporting. */
@@ -1870,19 +1888,19 @@ exec386_common(int32_t cycs, const int dbg)
 
 #ifdef ENABLE_386_LOG
                 if (in_smm)
-                    x386_dynarec_log("[%04X:%08X] %08X\n", CS, cpu_state.pc, fetchdat);
+                    x386_dynarec_log("[%04X:%08X] %08X\n", CS, cpu_state.pc, rmdat);
 #endif
-                opcode = fetchdat & 0xFF;
-                fetchdat >>= 8;
+                cpu_opcode = rmdat & 0xFF;
+                rmdat >>= 8;
                 if (dbg)
-                    trap = (trap & ~1) | (!!(cpu_state.flags & T_FLAG));
+                    cpu_trap = (cpu_trap & ~1) | (!!(cpu_state.flags & T_FLAG));
                 else
-                    trap = cpu_state.flags & T_FLAG;
+                    cpu_trap = cpu_state.flags & T_FLAG;
 
                 cpu_state.pc++;
                 if (dbg)
                     cpu_state.eflags &= ~(RF_FLAG);
-                x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
+                x86_opcodes[(cpu_opcode | cpu_state.op32) & 0x3ff](rmdat);
                 if (x86_was_reset)
                     break;
             }
@@ -1904,7 +1922,7 @@ exec386_common(int32_t cycs, const int dbg)
 block_ended:
             if (cpu_state.abrt) {
 #ifdef ENABLE_386_LOG
-                uint8_t oop    = opcode;
+                uint8_t oop    = cpu_opcode;
 #endif
                 flags_rebuild();
                 tempi          = cpu_state.abrt & ABRT_MASK;
@@ -1936,14 +1954,14 @@ block_ended:
                 oldcs = CS;
                 cpu_state.oldpc = cpu_state.pc;
                 x86_int(16);
-            } else if (trap) {
+            } else if (cpu_trap) {
                 flags_rebuild();
                 if (dbg) {
-                    if (trap & 2) dr[6] |= 0x8000;
-                    if (trap & 1) dr[6] |= 0x4000;
-                    if (trap & 16) dr[6] |= 0x2000;
+                    if (cpu_trap & 2) cpu_dr[6] |= 0x8000;
+                    if (cpu_trap & 1) cpu_dr[6] |= 0x4000;
+                    if (cpu_trap & 16) cpu_dr[6] |= 0x2000;
                 }
-                trap = 0;
+                cpu_trap = 0;
                 oldcs = CS;
                 cpu_state.oldpc = cpu_state.pc;
                 x86_int(1);
@@ -1951,8 +1969,8 @@ block_ended:
 
             /* A P_LVL2/P_LVL3 read, or throttling. */
             if (cpu_stpclk || cpu_throttle_run) {
-                cpu_clock_control_check();
-                cpu_throttle_stall(ins_cycles - cycles);
+                cpu_clock_control_check(cpu_cur);
+                cpu_throttle_stall(cpu_cur, ins_cycles - cycles);
             }
 
             if (smi_line)
@@ -1983,7 +2001,7 @@ block_ended:
                         cpu_state.oldpc = cpu_state.pc;
                         x86_int(is_p6 ? 0x0d : 0x08);
                     } else {
-                        if (stack32) {
+                        if (cpu_stack32) {
                             writememw(ss, ESP - 2, cpu_state.flags);
                             writememw(ss, ESP - 4, CS);
                             writememw(ss, ESP - 6, cpu_state.pc);

@@ -5,7 +5,6 @@
 #include "pc98_floppy_test.c"
 #undef main
 
-int             is286 = 1, is_nec, is386;
 bool
 xtce_active(void)
 {
@@ -200,6 +199,7 @@ main(void)
     CHECK(fclose(file) == 0);
     pc98_mb_t board;
     fdc_t     controller;
+    is286 = 1;
     dma_init_pc98();
     setup(&board, &controller);
     install_board_io(&board);

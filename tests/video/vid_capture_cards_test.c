@@ -59,7 +59,7 @@ int       dopause = 0;
 uint64_t  tsc = 0, TIMER_USEC = 1000;
 static monitor_t test_monitor;
 monitor_t *video_monitor_pending = &test_monitor;
-int       machines_count = 0, cpu_effective = 0, cpus_in_group = 0;
+int       machines_count = 0, cpus_in_group = 0;
 int      romspresent[256] = { 0 };
 int      pci_switch = 0;
 uint32_t svga_color_key = 0;
@@ -229,7 +229,7 @@ double   cpuclock = 0.0;
 uint32_t *video_16to32 = NULL, *video_6to8 = NULL, *video_8to32 = NULL, *video_8togs = NULL;
 uint8_t   edatlookup[4][4] = { { 0 } };
 dbcs_font_t *fontdatksc5601 = NULL, *fontdatksc5601_user = NULL;
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 
 /* Voodoo 2D/3D stubs */
 void *voodoo_2d3d_card_init(int type, monitor_t *monitor)

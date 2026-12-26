@@ -9,8 +9,8 @@ enum { precise = 1 };
 enum { precise = 0 };
 #endif
 
-int         machine, is_nec, is386, is286 = 1;
-cpu_state_t cpu_state;
+int         machine;
+CPU_DEFINE_TEST_STUB_INIT(._is286 = 1);
 double      cpu_busspeed;
 int
 machine_xt_ibm5550_init(const machine_t *model)

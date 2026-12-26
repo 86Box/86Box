@@ -14,7 +14,7 @@ opXCHG_b_a16(uint32_t fetchdat)
         return 1;
     setr8(cpu_reg, temp);
     CLOCK_CYCLES((cpu_mod == 3) ? 3 : 5);
-    PREFETCH_RUN((cpu_mod == 3) ? 3 : 5, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? 3 : 5, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
     return 0;
 }
 static int
@@ -33,7 +33,7 @@ opXCHG_b_a32(uint32_t fetchdat)
         return 1;
     setr8(cpu_reg, temp);
     CLOCK_CYCLES((cpu_mod == 3) ? 3 : 5);
-    PREFETCH_RUN((cpu_mod == 3) ? 3 : 5, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? 3 : 5, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
     return 0;
 }
 
@@ -53,7 +53,7 @@ opXCHG_w_a16(uint32_t fetchdat)
         return 1;
     cpu_state.regs[cpu_reg].w = temp;
     CLOCK_CYCLES((cpu_mod == 3) ? 3 : 5);
-    PREFETCH_RUN((cpu_mod == 3) ? 3 : 5, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? 3 : 5, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
     return 0;
 }
 static int
@@ -72,7 +72,7 @@ opXCHG_w_a32(uint32_t fetchdat)
         return 1;
     cpu_state.regs[cpu_reg].w = temp;
     CLOCK_CYCLES((cpu_mod == 3) ? 3 : 5);
-    PREFETCH_RUN((cpu_mod == 3) ? 3 : 5, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? 3 : 5, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
     return 0;
 }
 
@@ -99,10 +99,10 @@ opXCHG_l_a16(uint32_t fetchdat)
     cpu_state.regs[cpu_reg].l = temp;
     if (cpu_16bitbus) {
         CLOCK_CYCLES((cpu_mod == 3) ? 3 : 9);
-        PREFETCH_RUN((cpu_mod == 3) ? 3 : 9, 2, rmdat, (cpu_mod == 3) ? 0 : 2, 0, (cpu_mod == 3) ? 0 : 2, 0, 0);
+        PREFETCH_RUN((cpu_mod == 3) ? 3 : 9, 2, fetchdat, (cpu_mod == 3) ? 0 : 2, 0, (cpu_mod == 3) ? 0 : 2, 0, 0);
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 3 : 5);
-        PREFETCH_RUN((cpu_mod == 3) ? 3 : 5, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
+        PREFETCH_RUN((cpu_mod == 3) ? 3 : 5, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
     }
     return 0;
 }
@@ -129,10 +129,10 @@ opXCHG_l_a32(uint32_t fetchdat)
     cpu_state.regs[cpu_reg].l = temp;
     if (cpu_16bitbus) {
         CLOCK_CYCLES((cpu_mod == 3) ? 3 : 9);
-        PREFETCH_RUN((cpu_mod == 3) ? 3 : 9, 2, rmdat, (cpu_mod == 3) ? 0 : 2, 0, (cpu_mod == 3) ? 0 : 2, 0, 1);
+        PREFETCH_RUN((cpu_mod == 3) ? 3 : 9, 2, fetchdat, (cpu_mod == 3) ? 0 : 2, 0, (cpu_mod == 3) ? 0 : 2, 0, 1);
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 3 : 5);
-        PREFETCH_RUN((cpu_mod == 3) ? 3 : 5, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
+        PREFETCH_RUN((cpu_mod == 3) ? 3 : 5, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
     }
     return 0;
 }

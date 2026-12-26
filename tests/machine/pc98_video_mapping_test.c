@@ -18,7 +18,6 @@ config_get_ini(void)
 
 uint64_t        tsc, TIMER_USEC = 1ULL << 32, timer_target;
 uint64_t        xt_cpu_multi = 1;
-int             is286, is386, cpu_16bitbus = 1;
 static unsigned vram_stall_clocks;
 void
 cpu_bus_stall(int clocks)
@@ -1753,5 +1752,4 @@ machine_at_tandy_vis_init(const machine_t *model)
     abort();
 }
 
-CPU          *cpu_s;
-cpu_family_t *cpu_f;
+

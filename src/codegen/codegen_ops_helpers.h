@@ -4,7 +4,7 @@
 static inline int
 LOAD_SP_WITH_OFFSET(ir_data_t *ir, int offset)
 {
-    if (stack32) {
+    if (cpu_stack32) {
         if (offset) {
             uop_ADD_IMM(ir, IREG_eaaddr, IREG_ESP, offset);
             return IREG_eaaddr;
@@ -31,7 +31,7 @@ LOAD_SP(ir_data_t *ir)
 static inline void
 ADD_SP(ir_data_t *ir, int offset)
 {
-    if (stack32)
+    if (cpu_stack32)
         uop_ADD_IMM(ir, IREG_ESP, IREG_ESP, offset);
     else
         uop_ADD_IMM(ir, IREG_SP, IREG_SP, offset);
@@ -39,7 +39,7 @@ ADD_SP(ir_data_t *ir, int offset)
 static inline void
 SUB_SP(ir_data_t *ir, int offset)
 {
-    if (stack32)
+    if (cpu_stack32)
         uop_SUB_IMM(ir, IREG_ESP, IREG_ESP, offset);
     else
         uop_SUB_IMM(ir, IREG_SP, IREG_SP, offset);
@@ -151,7 +151,7 @@ CHECK_SEG_LIMITS(UNUSED(codeblock_t *block), ir_data_t *ir, x86seg *seg, int add
 static inline void
 CHECK_STACK_LIMITS(codeblock_t *block, ir_data_t *ir, int addr_reg, int n, int temp_reg)
 {
-    if (!stack32) {
+    if (!cpu_stack32) {
         CHECK_SEG_LIMITS(block, ir, &cpu_state.seg_ss, addr_reg, n - 1);
         return;
     }

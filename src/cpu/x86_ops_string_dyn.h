@@ -3,24 +3,24 @@ opMOVSB_a16(UNUSED(uint32_t fetchdat))
 {
     uint8_t temp;
 
-    addr64 = addr64_2 = 0x00000000;
+    cpu_addr64 = cpu_addr64_2 = 0x00000000;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, SI, SI);
     high_page = 0;
-    do_mmut_rb(cpu_state.ea_seg->base, SI, &addr64);
+    do_mmut_rb(cpu_state.ea_seg->base, SI, &cpu_addr64);
     if (cpu_state.abrt)
         return 1;
 
     SEG_CHECK_WRITE(&cpu_state.seg_es);
     CHECK_WRITE(&cpu_state.seg_es, DI, DI);
     high_page = 0;
-    do_mmut_wb(es, DI, &addr64_2);
+    do_mmut_wb(es, DI, &cpu_addr64_2);
     if (cpu_state.abrt)
         return 1;
 
-    temp = readmemb_n(cpu_state.ea_seg->base, SI, addr64);
-    writememb_n(es, DI, addr64_2, temp);
+    temp = readmemb_n(cpu_state.ea_seg->base, SI, cpu_addr64);
+    writememb_n(es, DI, cpu_addr64_2, temp);
     if (cpu_state.abrt)
         return 1;
 
@@ -40,24 +40,24 @@ opMOVSB_a32(UNUSED(uint32_t fetchdat))
 {
     uint8_t temp;
 
-    addr64 = addr64_2 = 0x00000000;
+    cpu_addr64 = cpu_addr64_2 = 0x00000000;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, ESI, ESI);
     high_page = 0;
-    do_mmut_rb(cpu_state.ea_seg->base, ESI, &addr64);
+    do_mmut_rb(cpu_state.ea_seg->base, ESI, &cpu_addr64);
     if (cpu_state.abrt)
         return 1;
 
     SEG_CHECK_WRITE(&cpu_state.seg_es);
     CHECK_WRITE(&cpu_state.seg_es, EDI, EDI);
     high_page = 0;
-    do_mmut_wb(es, EDI, &addr64_2);
+    do_mmut_wb(es, EDI, &cpu_addr64_2);
     if (cpu_state.abrt)
         return 1;
 
-    temp = readmemb_n(cpu_state.ea_seg->base, ESI, addr64);
-    writememb_n(es, EDI, addr64_2, temp);
+    temp = readmemb_n(cpu_state.ea_seg->base, ESI, cpu_addr64);
+    writememb_n(es, EDI, cpu_addr64_2, temp);
     if (cpu_state.abrt)
         return 1;
 
@@ -78,25 +78,25 @@ opMOVSW_a16(UNUSED(uint32_t fetchdat))
 {
     uint16_t temp;
 
-    addr64a[0] = addr64a[1] = 0x00000000;
-    addr64a_2[0] = addr64a_2[1] = 0x00000000;
+    cpu_addr64a[0] = cpu_addr64a[1] = 0x00000000;
+    cpu_addr64a_2[0] = cpu_addr64a_2[1] = 0x00000000;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, SI, SI + 1UL);
     high_page = 0;
-    do_mmut_rw(cpu_state.ea_seg->base, SI, addr64a);
+    do_mmut_rw(cpu_state.ea_seg->base, SI, cpu_addr64a);
     if (cpu_state.abrt)
         return 2;
 
     SEG_CHECK_WRITE(&cpu_state.seg_es);
     CHECK_WRITE(&cpu_state.seg_es, DI, DI + 1UL);
     high_page = 0;
-    do_mmut_ww(es, DI, addr64a_2);
+    do_mmut_ww(es, DI, cpu_addr64a_2);
     if (cpu_state.abrt)
         return 1;
 
-    temp = readmemw_n(cpu_state.ea_seg->base, SI, addr64a);
-    writememw_n(es, DI, addr64a_2, temp);
+    temp = readmemw_n(cpu_state.ea_seg->base, SI, cpu_addr64a);
+    writememw_n(es, DI, cpu_addr64a_2, temp);
     if (cpu_state.abrt)
         return 1;
 
@@ -116,25 +116,25 @@ opMOVSW_a32(UNUSED(uint32_t fetchdat))
 {
     uint16_t temp;
 
-    addr64a[0] = addr64a[1] = 0x00000000;
-    addr64a_2[0] = addr64a_2[1] = 0x00000000;
+    cpu_addr64a[0] = cpu_addr64a[1] = 0x00000000;
+    cpu_addr64a_2[0] = cpu_addr64a_2[1] = 0x00000000;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, ESI, ESI + 1UL);
     high_page = 0;
-    do_mmut_rw(cpu_state.ea_seg->base, ESI, addr64a);
+    do_mmut_rw(cpu_state.ea_seg->base, ESI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
 
     SEG_CHECK_WRITE(&cpu_state.seg_es);
     CHECK_WRITE(&cpu_state.seg_es, EDI, EDI + 1UL);
     high_page = 0;
-    do_mmut_ww(es, EDI, addr64a_2);
+    do_mmut_ww(es, EDI, cpu_addr64a_2);
     if (cpu_state.abrt)
         return 1;
 
-    temp = readmemw_n(cpu_state.ea_seg->base, ESI, addr64a);
-    writememw_n(es, EDI, addr64a_2, temp);
+    temp = readmemw_n(cpu_state.ea_seg->base, ESI, cpu_addr64a);
+    writememw_n(es, EDI, cpu_addr64a_2, temp);
     if (cpu_state.abrt)
         return 1;
 
@@ -155,25 +155,25 @@ opMOVSL_a16(UNUSED(uint32_t fetchdat))
 {
     uint32_t temp;
 
-    addr64a[0] = addr64a[1] = addr64a[2] = addr64a[3] = 0x00000000;
-    addr64a_2[0] = addr64a_2[1] = addr64a_2[2] = addr64a_2[3] = 0x00000000;
+    cpu_addr64a[0] = cpu_addr64a[1] = cpu_addr64a[2] = cpu_addr64a[3] = 0x00000000;
+    cpu_addr64a_2[0] = cpu_addr64a_2[1] = cpu_addr64a_2[2] = cpu_addr64a_2[3] = 0x00000000;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, SI, SI + 3UL);
     high_page = 0;
-    do_mmut_rl(cpu_state.ea_seg->base, SI, addr64a);
+    do_mmut_rl(cpu_state.ea_seg->base, SI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
 
     SEG_CHECK_WRITE(&cpu_state.seg_es);
     CHECK_WRITE(&cpu_state.seg_es, DI, DI + 3UL);
     high_page = 0;
-    do_mmut_wl(es, DI, addr64a_2);
+    do_mmut_wl(es, DI, cpu_addr64a_2);
     if (cpu_state.abrt)
         return 1;
 
-    temp = readmeml_n(cpu_state.ea_seg->base, SI, addr64a);
-    writememl_n(es, DI, addr64a_2, temp);
+    temp = readmeml_n(cpu_state.ea_seg->base, SI, cpu_addr64a);
+    writememl_n(es, DI, cpu_addr64a_2, temp);
     if (cpu_state.abrt)
         return 1;
 
@@ -193,25 +193,25 @@ opMOVSL_a32(UNUSED(uint32_t fetchdat))
 {
     uint32_t temp;
 
-    addr64a[0] = addr64a[1] = addr64a[2] = addr64a[3] = 0x00000000;
-    addr64a_2[0] = addr64a_2[1] = addr64a_2[2] = addr64a_2[3] = 0x00000000;
+    cpu_addr64a[0] = cpu_addr64a[1] = cpu_addr64a[2] = cpu_addr64a[3] = 0x00000000;
+    cpu_addr64a_2[0] = cpu_addr64a_2[1] = cpu_addr64a_2[2] = cpu_addr64a_2[3] = 0x00000000;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, ESI, ESI + 3UL);
     high_page = 0;
-    do_mmut_rl(cpu_state.ea_seg->base, ESI, addr64a);
+    do_mmut_rl(cpu_state.ea_seg->base, ESI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
 
     SEG_CHECK_WRITE(&cpu_state.seg_es);
     CHECK_WRITE(&cpu_state.seg_es, EDI, EDI + 3UL);
     high_page = 0;
-    do_mmut_wl(es, EDI, addr64a_2);
+    do_mmut_wl(es, EDI, cpu_addr64a_2);
     if (cpu_state.abrt)
         return 1;
 
-    temp = readmeml_n(cpu_state.ea_seg->base, ESI, addr64a);
-    writememl_n(es, EDI, addr64a_2, temp);
+    temp = readmeml_n(cpu_state.ea_seg->base, ESI, cpu_addr64a);
+    writememl_n(es, EDI, cpu_addr64a_2, temp);
     if (cpu_state.abrt)
         return 1;
 
@@ -233,25 +233,25 @@ opCMPSB_a16(UNUSED(uint32_t fetchdat))
     uint8_t src;
     uint8_t dst;
 
-    addr64 = addr64_2 = 0x00000000;
+    cpu_addr64 = cpu_addr64_2 = 0x00000000;
 
     SEG_CHECK_READ(&cpu_state.seg_es);
     CHECK_READ(&cpu_state.seg_es, DI, DI);
     high_page = 0;
-    do_mmut_rb(es, DI, &addr64);
+    do_mmut_rb(es, DI, &cpu_addr64);
     if (cpu_state.abrt)
         return 1;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, SI, SI);
     high_page = 0;
-    do_mmut_rb2(cpu_state.ea_seg->base, SI, &addr64_2);
+    do_mmut_rb2(cpu_state.ea_seg->base, SI, &cpu_addr64_2);
     if (cpu_state.abrt)
         return 1;
 
-    src = readmemb_n(es, DI, addr64);
+    src = readmemb_n(es, DI, cpu_addr64);
     is_compare = 1;
-    dst = readmemb_n2(cpu_state.ea_seg->base, SI, addr64_2);
+    dst = readmemb_n2(cpu_state.ea_seg->base, SI, cpu_addr64_2);
     is_compare = 0;
     if (cpu_state.abrt)
         return 1;
@@ -275,25 +275,25 @@ opCMPSB_a32(UNUSED(uint32_t fetchdat))
     uint8_t src;
     uint8_t dst;
 
-    addr64 = addr64_2 = 0x00000000;
+    cpu_addr64 = cpu_addr64_2 = 0x00000000;
 
     SEG_CHECK_READ(&cpu_state.seg_es);
     CHECK_READ(&cpu_state.seg_es, EDI, EDI);
     high_page = 0;
-    do_mmut_rb(es, EDI, &addr64);
+    do_mmut_rb(es, EDI, &cpu_addr64);
     if (cpu_state.abrt)
         return 1;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, ESI, ESI);
     high_page = 0;
-    do_mmut_rb2(cpu_state.ea_seg->base, ESI, &addr64_2);
+    do_mmut_rb2(cpu_state.ea_seg->base, ESI, &cpu_addr64_2);
     if (cpu_state.abrt)
         return 1;
 
-    src = readmemb_n(es, EDI, addr64);
+    src = readmemb_n(es, EDI, cpu_addr64);
     is_compare = 1;
-    dst = readmemb_n2(cpu_state.ea_seg->base, ESI, addr64_2);
+    dst = readmemb_n2(cpu_state.ea_seg->base, ESI, cpu_addr64_2);
     is_compare = 0;
     if (cpu_state.abrt)
         return 1;
@@ -318,26 +318,26 @@ opCMPSW_a16(UNUSED(uint32_t fetchdat))
     uint16_t src;
     uint16_t dst;
 
-    addr64a[0] = addr64a[1] = 0x00000000;
-    addr64a_2[0] = addr64a_2[1] = 0x00000000;
+    cpu_addr64a[0] = cpu_addr64a[1] = 0x00000000;
+    cpu_addr64a_2[0] = cpu_addr64a_2[1] = 0x00000000;
 
     SEG_CHECK_READ(&cpu_state.seg_es);
     CHECK_READ(&cpu_state.seg_es, DI, DI + 1UL);
     high_page = 0;
-    do_mmut_rw(es, DI, addr64a);
+    do_mmut_rw(es, DI, cpu_addr64a);
     if (cpu_state.abrt)
         return 2;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, SI, SI + 1UL);
     high_page = 0;
-    do_mmut_rw2(cpu_state.ea_seg->base, SI, addr64a_2);
+    do_mmut_rw2(cpu_state.ea_seg->base, SI, cpu_addr64a_2);
     if (cpu_state.abrt)
         return 1;
 
-    src = readmemw_n(es, DI, addr64a);
+    src = readmemw_n(es, DI, cpu_addr64a);
     is_compare = 1;
-    dst = readmemw_n2(cpu_state.ea_seg->base, SI, addr64a_2);
+    dst = readmemw_n2(cpu_state.ea_seg->base, SI, cpu_addr64a_2);
     is_compare = 0;
     if (cpu_state.abrt)
         return 1;
@@ -361,26 +361,26 @@ opCMPSW_a32(UNUSED(uint32_t fetchdat))
     uint16_t src;
     uint16_t dst;
 
-    addr64a[0] = addr64a[1] = 0x00000000;
-    addr64a_2[0] = addr64a_2[1] = 0x00000000;
+    cpu_addr64a[0] = cpu_addr64a[1] = 0x00000000;
+    cpu_addr64a_2[0] = cpu_addr64a_2[1] = 0x00000000;
 
     SEG_CHECK_READ(&cpu_state.seg_es);
     CHECK_READ(&cpu_state.seg_es, EDI, EDI + 1UL);
     high_page = 0;
-    do_mmut_rw(es, EDI, addr64a);
+    do_mmut_rw(es, EDI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, ESI, ESI + 1UL);
     high_page = 0;
-    do_mmut_rw2(cpu_state.ea_seg->base, ESI, addr64a_2);
+    do_mmut_rw2(cpu_state.ea_seg->base, ESI, cpu_addr64a_2);
     if (cpu_state.abrt)
         return 1;
 
-    src = readmemw_n(es, EDI, addr64a);
+    src = readmemw_n(es, EDI, cpu_addr64a);
     is_compare = 1;
-    dst = readmemw_n2(cpu_state.ea_seg->base, ESI, addr64a_2);
+    dst = readmemw_n2(cpu_state.ea_seg->base, ESI, cpu_addr64a_2);
     is_compare = 0;
     if (cpu_state.abrt)
         return 1;
@@ -405,26 +405,26 @@ opCMPSL_a16(UNUSED(uint32_t fetchdat))
     uint32_t src;
     uint32_t dst;
 
-    addr64a[0] = addr64a[1] = addr64a[2] = addr64a[3] = 0x00000000;
-    addr64a_2[0] = addr64a_2[1] = addr64a_2[2] = addr64a_2[3] = 0x00000000;
+    cpu_addr64a[0] = cpu_addr64a[1] = cpu_addr64a[2] = cpu_addr64a[3] = 0x00000000;
+    cpu_addr64a_2[0] = cpu_addr64a_2[1] = cpu_addr64a_2[2] = cpu_addr64a_2[3] = 0x00000000;
 
     SEG_CHECK_READ(&cpu_state.seg_es);
     CHECK_READ(&cpu_state.seg_es, DI, DI + 3UL);
     high_page = 0;
-    do_mmut_rl(es, DI, addr64a);
+    do_mmut_rl(es, DI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, SI, SI + 3UL);
     high_page = 0;
-    do_mmut_rl2(cpu_state.ea_seg->base, SI, addr64a_2);
+    do_mmut_rl2(cpu_state.ea_seg->base, SI, cpu_addr64a_2);
     if (cpu_state.abrt)
         return 1;
 
-    src = readmeml_n(es, DI, addr64a);
+    src = readmeml_n(es, DI, cpu_addr64a);
     is_compare = 1;
-    dst = readmeml_n2(cpu_state.ea_seg->base, SI, addr64a_2);
+    dst = readmeml_n2(cpu_state.ea_seg->base, SI, cpu_addr64a_2);
     is_compare = 0;
     if (cpu_state.abrt)
         return 1;
@@ -448,26 +448,26 @@ opCMPSL_a32(UNUSED(uint32_t fetchdat))
     uint32_t src;
     uint32_t dst;
 
-    addr64a[0] = addr64a[1] = addr64a[2] = addr64a[3] = 0x00000000;
-    addr64a_2[0] = addr64a_2[1] = addr64a_2[2] = addr64a_2[3] = 0x00000000;
+    cpu_addr64a[0] = cpu_addr64a[1] = cpu_addr64a[2] = cpu_addr64a[3] = 0x00000000;
+    cpu_addr64a_2[0] = cpu_addr64a_2[1] = cpu_addr64a_2[2] = cpu_addr64a_2[3] = 0x00000000;
 
     SEG_CHECK_READ(&cpu_state.seg_es);
     CHECK_READ(&cpu_state.seg_es, EDI, EDI + 3UL);
     high_page = 0;
-    do_mmut_rl(es, EDI, addr64a);
+    do_mmut_rl(es, EDI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, ESI, ESI + 3UL);
     high_page = 0;
-    do_mmut_rl2(cpu_state.ea_seg->base, ESI, addr64a_2);
+    do_mmut_rl2(cpu_state.ea_seg->base, ESI, cpu_addr64a_2);
     if (cpu_state.abrt)
         return 1;
 
-    src = readmeml_n(es, EDI, addr64a);
+    src = readmeml_n(es, EDI, cpu_addr64a);
     is_compare = 1;
-    dst = readmeml_n2(cpu_state.ea_seg->base, ESI, addr64a_2);
+    dst = readmeml_n2(cpu_state.ea_seg->base, ESI, cpu_addr64a_2);
     is_compare = 0;
     if (cpu_state.abrt)
         return 1;
@@ -855,26 +855,26 @@ opINSB_a16(UNUSED(uint32_t fetchdat))
 {
     uint8_t temp;
 
-    addr64 = 0x00000000;
+    cpu_addr64 = 0x00000000;
 
     check_io_perm(DX, 1);
 
     SEG_CHECK_WRITE(&cpu_state.seg_es);
     CHECK_WRITE(&cpu_state.seg_es, DI, DI);
     high_page = 0;
-    do_mmut_wb(es, DI, &addr64);
+    do_mmut_wb(es, DI, &cpu_addr64);
     if (cpu_state.abrt)
         return 1;
 
-    const uint32_t dr6 = dr[6];
-    const int      tr  = trap;
+    const uint32_t dr6 = cpu_dr[6];
+    const int      tr  = cpu_trap;
     temp = inb(DX);
-    writememb_n(es, DI, addr64, temp);
+    writememb_n(es, DI, cpu_addr64, temp);
     if (cpu_state.abrt) {
         /* The store faulted, so the instruction did not execute and its port
            read takes no I/O breakpoint trap (Intel 1999 vol. 3 p. 15-9). */
-        dr[6] = dr6;
-        trap  = tr;
+        cpu_dr[6] = dr6;
+        cpu_trap  = tr;
         return 1;
     }
 
@@ -891,26 +891,26 @@ opINSB_a32(UNUSED(uint32_t fetchdat))
 {
     uint8_t temp;
 
-    addr64 = 0x00000000;
+    cpu_addr64 = 0x00000000;
 
     check_io_perm(DX, 1);
 
     SEG_CHECK_WRITE(&cpu_state.seg_es);
     CHECK_WRITE(&cpu_state.seg_es, EDI, EDI);
     high_page = 0;
-    do_mmut_wb(es, EDI, &addr64);
+    do_mmut_wb(es, EDI, &cpu_addr64);
     if (cpu_state.abrt)
         return 1;
 
-    const uint32_t dr6 = dr[6];
-    const int      tr  = trap;
+    const uint32_t dr6 = cpu_dr[6];
+    const int      tr  = cpu_trap;
     temp = inb(DX);
-    writememb_n(es, EDI, addr64, temp);
+    writememb_n(es, EDI, cpu_addr64, temp);
     if (cpu_state.abrt) {
         /* The store faulted, so the instruction did not execute and its port
            read takes no I/O breakpoint trap (Intel 1999 vol. 3 p. 15-9). */
-        dr[6] = dr6;
-        trap  = tr;
+        cpu_dr[6] = dr6;
+        cpu_trap  = tr;
         return 1;
     }
 
@@ -928,26 +928,26 @@ opINSW_a16(UNUSED(uint32_t fetchdat))
 {
     uint16_t temp;
 
-    addr64a[0] = addr64a[1] = 0x00000000;
+    cpu_addr64a[0] = cpu_addr64a[1] = 0x00000000;
 
     check_io_perm(DX, 2);
 
     SEG_CHECK_WRITE(&cpu_state.seg_es);
     CHECK_WRITE(&cpu_state.seg_es, DI, DI + 1UL);
     high_page = 0;
-    do_mmut_ww(es, DI, addr64a);
+    do_mmut_ww(es, DI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
 
-    const uint32_t dr6 = dr[6];
-    const int      tr  = trap;
+    const uint32_t dr6 = cpu_dr[6];
+    const int      tr  = cpu_trap;
     temp = inw(DX);
-    writememw_n(es, DI, addr64a, temp);
+    writememw_n(es, DI, cpu_addr64a, temp);
     if (cpu_state.abrt) {
         /* The store faulted, so the instruction did not execute and its port
            read takes no I/O breakpoint trap (Intel 1999 vol. 3 p. 15-9). */
-        dr[6] = dr6;
-        trap  = tr;
+        cpu_dr[6] = dr6;
+        cpu_trap  = tr;
         return 1;
     }
 
@@ -964,26 +964,26 @@ opINSW_a32(UNUSED(uint32_t fetchdat))
 {
     uint16_t temp;
 
-    addr64a[0] = addr64a[1] = 0x00000000;
+    cpu_addr64a[0] = cpu_addr64a[1] = 0x00000000;
 
     check_io_perm(DX, 2);
 
     SEG_CHECK_WRITE(&cpu_state.seg_es);
     CHECK_WRITE(&cpu_state.seg_es, EDI, EDI + 1UL);
     high_page = 0;
-    do_mmut_ww(es, EDI, addr64a);
+    do_mmut_ww(es, EDI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
 
-    const uint32_t dr6 = dr[6];
-    const int      tr  = trap;
+    const uint32_t dr6 = cpu_dr[6];
+    const int      tr  = cpu_trap;
     temp = inw(DX);
-    writememw_n(es, EDI, addr64a, temp);
+    writememw_n(es, EDI, cpu_addr64a, temp);
     if (cpu_state.abrt) {
         /* The store faulted, so the instruction did not execute and its port
            read takes no I/O breakpoint trap (Intel 1999 vol. 3 p. 15-9). */
-        dr[6] = dr6;
-        trap  = tr;
+        cpu_dr[6] = dr6;
+        cpu_trap  = tr;
         return 1;
     }
 
@@ -1001,26 +1001,26 @@ opINSL_a16(UNUSED(uint32_t fetchdat))
 {
     uint32_t temp;
 
-    addr64a[0] = addr64a[1] = addr64a[2] = addr64a[3] = 0x00000000;
+    cpu_addr64a[0] = cpu_addr64a[1] = cpu_addr64a[2] = cpu_addr64a[3] = 0x00000000;
 
     check_io_perm(DX, 4);
 
     SEG_CHECK_WRITE(&cpu_state.seg_es);
     CHECK_WRITE(&cpu_state.seg_es, DI, DI + 3UL);
     high_page = 0;
-    do_mmut_wl(es, DI, addr64a);
+    do_mmut_wl(es, DI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
 
-    const uint32_t dr6 = dr[6];
-    const int      tr  = trap;
+    const uint32_t dr6 = cpu_dr[6];
+    const int      tr  = cpu_trap;
     temp = inl(DX);
-    writememl_n(es, DI, addr64a, temp);
+    writememl_n(es, DI, cpu_addr64a, temp);
     if (cpu_state.abrt) {
         /* The store faulted, so the instruction did not execute and its port
            read takes no I/O breakpoint trap (Intel 1999 vol. 3 p. 15-9). */
-        dr[6] = dr6;
-        trap  = tr;
+        cpu_dr[6] = dr6;
+        cpu_trap  = tr;
         return 1;
     }
 
@@ -1037,26 +1037,26 @@ opINSL_a32(UNUSED(uint32_t fetchdat))
 {
     uint32_t temp;
 
-    addr64a[0] = addr64a[1] = addr64a[2] = addr64a[3] = 0x00000000;
+    cpu_addr64a[0] = cpu_addr64a[1] = cpu_addr64a[2] = cpu_addr64a[3] = 0x00000000;
 
     check_io_perm(DX, 4);
 
     SEG_CHECK_WRITE(&cpu_state.seg_es);
     CHECK_WRITE(&cpu_state.seg_es, EDI, EDI + 3UL);
     high_page = 0;
-    do_mmut_wl(es, EDI, addr64a);
+    do_mmut_wl(es, EDI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
 
-    const uint32_t dr6 = dr[6];
-    const int      tr  = trap;
+    const uint32_t dr6 = cpu_dr[6];
+    const int      tr  = cpu_trap;
     temp = inl(DX);
-    writememl_n(es, EDI, addr64a, temp);
+    writememl_n(es, EDI, cpu_addr64a, temp);
     if (cpu_state.abrt) {
         /* The store faulted, so the instruction did not execute and its port
            read takes no I/O breakpoint trap (Intel 1999 vol. 3 p. 15-9). */
-        dr[6] = dr6;
-        trap  = tr;
+        cpu_dr[6] = dr6;
+        cpu_trap  = tr;
         return 1;
     }
 
@@ -1074,16 +1074,16 @@ opOUTSB_a16(UNUSED(uint32_t fetchdat))
 {
     uint8_t temp;
 
-    addr64 = 0x00000000;
+    cpu_addr64 = 0x00000000;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, SI, SI);
-    do_mmut_rb(cpu_state.ea_seg->base, SI, &addr64);
+    do_mmut_rb(cpu_state.ea_seg->base, SI, &cpu_addr64);
     if (cpu_state.abrt)
         return 1;
     check_io_perm(DX, 1);
 
-    temp = readmemb_n(cpu_state.ea_seg->base, SI, addr64);
+    temp = readmemb_n(cpu_state.ea_seg->base, SI, cpu_addr64);
     if (cpu_state.abrt)
         return 1;
     outb(DX, temp);
@@ -1101,16 +1101,16 @@ opOUTSB_a32(UNUSED(uint32_t fetchdat))
 {
     uint8_t temp;
 
-    addr64 = 0x00000000;
+    cpu_addr64 = 0x00000000;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, ESI, ESI);
-    do_mmut_rb(cpu_state.ea_seg->base, ESI, &addr64);
+    do_mmut_rb(cpu_state.ea_seg->base, ESI, &cpu_addr64);
     if (cpu_state.abrt)
         return 1;
     check_io_perm(DX, 1);
 
-    temp = readmemb_n(cpu_state.ea_seg->base, ESI, addr64);
+    temp = readmemb_n(cpu_state.ea_seg->base, ESI, cpu_addr64);
     if (cpu_state.abrt)
         return 1;
     outb(DX, temp);
@@ -1129,16 +1129,16 @@ opOUTSW_a16(UNUSED(uint32_t fetchdat))
 {
     uint16_t temp;
 
-    addr64a[0] = addr64a[1] = 0x00000000;
+    cpu_addr64a[0] = cpu_addr64a[1] = 0x00000000;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, SI, SI + 1UL);
-    do_mmut_rw(cpu_state.ea_seg->base, SI, addr64a);
+    do_mmut_rw(cpu_state.ea_seg->base, SI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
     check_io_perm(DX, 2);
 
-    temp = readmemw_n(cpu_state.ea_seg->base, SI, addr64a);
+    temp = readmemw_n(cpu_state.ea_seg->base, SI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
     outw(DX, temp);
@@ -1156,16 +1156,16 @@ opOUTSW_a32(UNUSED(uint32_t fetchdat))
 {
     uint16_t temp;
 
-    addr64a[0] = addr64a[1] = 0x00000000;
+    cpu_addr64a[0] = cpu_addr64a[1] = 0x00000000;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, ESI, ESI + 1UL);
-    do_mmut_rw(cpu_state.ea_seg->base, ESI, addr64a);
+    do_mmut_rw(cpu_state.ea_seg->base, ESI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
     check_io_perm(DX, 2);
 
-    temp = readmemw_n(cpu_state.ea_seg->base, ESI, addr64a);
+    temp = readmemw_n(cpu_state.ea_seg->base, ESI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
     outw(DX, temp);
@@ -1184,16 +1184,16 @@ opOUTSL_a16(UNUSED(uint32_t fetchdat))
 {
     uint32_t temp;
 
-    addr64a[0] = addr64a[1] = addr64a[2] = addr64a[3] = 0x00000000;
+    cpu_addr64a[0] = cpu_addr64a[1] = cpu_addr64a[2] = cpu_addr64a[3] = 0x00000000;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, SI, SI + 3UL);
-    do_mmut_rl(cpu_state.ea_seg->base, SI, addr64a);
+    do_mmut_rl(cpu_state.ea_seg->base, SI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
     check_io_perm(DX, 4);
 
-    temp = readmeml_n(cpu_state.ea_seg->base, SI, addr64a);
+    temp = readmeml_n(cpu_state.ea_seg->base, SI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
     outl(DX, temp);
@@ -1211,16 +1211,16 @@ opOUTSL_a32(UNUSED(uint32_t fetchdat))
 {
     uint32_t temp;
 
-    addr64a[0] = addr64a[1] = addr64a[2] = addr64a[3] = 0x00000000;
+    cpu_addr64a[0] = cpu_addr64a[1] = cpu_addr64a[2] = cpu_addr64a[3] = 0x00000000;
 
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, ESI, ESI + 3UL);
-    do_mmut_rl(cpu_state.ea_seg->base, ESI, addr64a);
+    do_mmut_rl(cpu_state.ea_seg->base, ESI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
     check_io_perm(DX, 4);
 
-    temp = readmeml_n(cpu_state.ea_seg->base, ESI, addr64a);
+    temp = readmeml_n(cpu_state.ea_seg->base, ESI, cpu_addr64a);
     if (cpu_state.abrt)
         return 1;
     outl(DX, temp);

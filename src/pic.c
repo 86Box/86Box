@@ -415,7 +415,7 @@ pic_notify(void)
 
     /* May run off the CPU thread: int_pending is stored before the flag. */
     if (pic.int_pending || pic2.int_pending)
-        __atomic_store_n(&cpu_events.irq, 1, __ATOMIC_RELEASE);
+        cpu_events_notify_irq_all();
 }
 
 static void

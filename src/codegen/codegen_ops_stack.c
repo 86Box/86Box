@@ -51,7 +51,7 @@ ropPOP_r16(UNUSED(codeblock_t *block), ir_data_t *ir, uint8_t opcode, UNUSED(uin
 {
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
 
-    if (stack32) {
+    if (cpu_stack32) {
         CHECK_STACK_LIMITS(block, ir, IREG_ESP, 2, IREG_temp3);
         uop_MEM_LOAD_REG(ir, IREG_16(opcode & 7), IREG_SS_base, IREG_ESP);
     } else {
@@ -69,7 +69,7 @@ ropPOP_r32(UNUSED(codeblock_t *block), ir_data_t *ir, uint8_t opcode, UNUSED(uin
 {
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
 
-    if (stack32) {
+    if (cpu_stack32) {
         CHECK_STACK_LIMITS(block, ir, IREG_ESP, 4, IREG_temp3);
         uop_MEM_LOAD_REG(ir, IREG_32(opcode & 7), IREG_SS_base, IREG_ESP);
     } else {
@@ -155,7 +155,7 @@ ropPOP_W(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
 
     codegen_mark_code_present(block, cs + op_pc, 1);
     if ((fetchdat & 0xc0) == 0xc0) {
-        if (stack32) {
+        if (cpu_stack32) {
             CHECK_STACK_LIMITS(block, ir, IREG_ESP, 2, IREG_temp3);
             uop_MEM_LOAD_REG(ir, IREG_16(fetchdat & 7), IREG_SS_base, IREG_ESP);
         } else {
@@ -170,7 +170,7 @@ ropPOP_W(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
           leaves SP moved on: the read first, then the walk the EA's marks
           would make, made with SP moved on for its exit. The value is kept
           in temp1, as the EA can take temp0*/
-        if (stack32) {
+        if (cpu_stack32) {
             CHECK_STACK_LIMITS(block, ir, IREG_ESP, 2, IREG_temp3);
             uop_MEM_LOAD_REG(ir, IREG_temp1_W, IREG_SS_base, IREG_ESP);
         } else {
@@ -208,7 +208,7 @@ ropPOP_L(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
 
     codegen_mark_code_present(block, cs + op_pc, 1);
     if ((fetchdat & 0xc0) == 0xc0) {
-        if (stack32) {
+        if (cpu_stack32) {
             CHECK_STACK_LIMITS(block, ir, IREG_ESP, 4, IREG_temp3);
             uop_MEM_LOAD_REG(ir, IREG_32(fetchdat & 7), IREG_SS_base, IREG_ESP);
         } else {
@@ -220,7 +220,7 @@ ropPOP_L(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
         x86seg *target_seg;
 
         /*As in ropPOP_W*/
-        if (stack32) {
+        if (cpu_stack32) {
             CHECK_STACK_LIMITS(block, ir, IREG_ESP, 4, IREG_temp3);
             uop_MEM_LOAD_REG(ir, IREG_temp1, IREG_SS_base, IREG_ESP);
         } else {
@@ -285,7 +285,7 @@ ropPOP_L(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
         codegen_accumulate_flush(ir); /*the cycles so far, before a load can fault*/              \
         uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);                                             \
                                                                                                   \
-        if (stack32) {                                                                            \
+        if (cpu_stack32) {                                                                            \
             CHECK_STACK_LIMITS(block, ir, IREG_ESP, 2, IREG_temp3);                               \
             uop_MEM_LOAD_REG(ir, IREG_temp0_W, IREG_SS_base, IREG_ESP);                           \
         } else {                                                                                  \
@@ -305,7 +305,7 @@ ropPOP_L(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
         uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);                                             \
                                                                                                   \
         /*the dword the op reads, its low word the selector: a fault on the upper half is taken*/ \
-        if (stack32) {                                                                            \
+        if (cpu_stack32) {                                                                            \
             CHECK_STACK_LIMITS(block, ir, IREG_ESP, 4, IREG_temp3);                               \
             uop_MEM_LOAD_REG(ir, IREG_temp0, IREG_SS_base, IREG_ESP);                             \
         } else {                                                                                  \
@@ -337,7 +337,7 @@ ropLEAVE_16(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), U
 {
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
 
-    if (stack32) {
+    if (cpu_stack32) {
         CHECK_STACK_LIMITS(block, ir, IREG_EBP, 2, IREG_temp3);
         uop_MEM_LOAD_REG(ir, IREG_temp0_W, IREG_SS_base, IREG_EBP);
     } else {
@@ -346,7 +346,7 @@ ropLEAVE_16(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), U
         uop_MEM_LOAD_REG(ir, IREG_temp0_W, IREG_SS_base, IREG_eaaddr);
     }
     /*The stack size picks SP or ESP, the operand size the pop*/
-    if (stack32)
+    if (cpu_stack32)
         uop_ADD_IMM(ir, IREG_ESP, IREG_EBP, 2);
     else
         uop_ADD_IMM(ir, IREG_SP, IREG_BP, 2);
@@ -359,7 +359,7 @@ ropLEAVE_32(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), U
 {
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
 
-    if (stack32) {
+    if (cpu_stack32) {
         CHECK_STACK_LIMITS(block, ir, IREG_EBP, 4, IREG_temp3);
         uop_MEM_LOAD_REG(ir, IREG_temp0, IREG_SS_base, IREG_EBP);
     } else {
@@ -368,7 +368,7 @@ ropLEAVE_32(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), U
         uop_MEM_LOAD_REG(ir, IREG_temp0, IREG_SS_base, IREG_eaaddr);
     }
     /*The stack size picks SP or ESP, the operand size the pop*/
-    if (stack32)
+    if (cpu_stack32)
         uop_ADD_IMM(ir, IREG_ESP, IREG_EBP, 4);
     else
         uop_ADD_IMM(ir, IREG_SP, IREG_BP, 4);
@@ -385,7 +385,7 @@ pusha_popa_fits(int versions, int reads)
 {
     const reg_version_t *ss_base = &reg_version[IREG_GET_REG(IREG_SS_base)][reg_last_version[IREG_GET_REG(IREG_SS_base)]];
 
-    if (!stack32 && ((reg_last_version[IREG_GET_REG(IREG_eaaddr)] + versions) > 255))
+    if (!cpu_stack32 && ((reg_last_version[IREG_GET_REG(IREG_eaaddr)] + versions) > 255))
         return 0;
     if ((ss_base->refcount - ss_base->uncounted + reads) > 255)
         return 0;
@@ -402,7 +402,7 @@ ropPUSHA_16(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), U
         return 0;
     }
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
-    if (stack32) {
+    if (cpu_stack32) {
         sp_reg = LOAD_SP_WITH_OFFSET(ir, -16);
         uop_MEM_STORE_REG_OFFSET(ir, IREG_SS_base, sp_reg, 14, IREG_AX);
         uop_MEM_STORE_REG_OFFSET(ir, IREG_SS_base, sp_reg, 12, IREG_CX);
@@ -444,7 +444,7 @@ ropPUSHA_32(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), U
         return 0;
     }
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
-    if (stack32) {
+    if (cpu_stack32) {
         sp_reg = LOAD_SP_WITH_OFFSET(ir, -32);
         uop_MEM_STORE_REG_OFFSET(ir, IREG_SS_base, sp_reg, 28, IREG_EAX);
         uop_MEM_STORE_REG_OFFSET(ir, IREG_SS_base, sp_reg, 24, IREG_ECX);
@@ -487,7 +487,7 @@ ropPOPA_16(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UN
         return 0;
     }
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
-    if (stack32) {
+    if (cpu_stack32) {
         sp_reg = LOAD_SP(ir);
         uop_MEM_LOAD_REG(ir, IREG_DI, IREG_SS_base, sp_reg);
         uop_MEM_LOAD_REG_OFFSET(ir, IREG_SI, IREG_SS_base, sp_reg, 2);
@@ -526,7 +526,7 @@ ropPOPA_32(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UN
         return 0;
     }
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
-    if (stack32) {
+    if (cpu_stack32) {
         sp_reg = LOAD_SP(ir);
         uop_MEM_LOAD_REG(ir, IREG_EDI, IREG_SS_base, sp_reg);
         uop_MEM_LOAD_REG_OFFSET(ir, IREG_ESI, IREG_SS_base, sp_reg, 4);
@@ -871,7 +871,7 @@ enter_common(codeblock_t *block, ir_data_t *ir, uint32_t op_pc, int is32)
     SUB_SP(ir, is32 ? 4 : 2);
     if (!is32)
         uop_MOV(ir, IREG_BP, IREG_SP);
-    else if (stack32)
+    else if (cpu_stack32)
         uop_MOV(ir, IREG_EBP, IREG_ESP);
     else
         uop_MOVZX(ir, IREG_EBP, IREG_SP);

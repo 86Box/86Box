@@ -99,16 +99,11 @@ static uint8_t   test_ram[RAM_SIZE];
 static uint32_t  fault_at = FAULT_NONE;
 static int       nr_misaligned;
 
-int        timing_misaligned;
-int        timing_misaligned_x87_state;
-int        cpu_block_end;
 int        fpu_type = FPU_INTERNAL;
 int        fpu_softfloat;
-uint32_t   easeg;
-cpu_state_t cpu_state;
-fpu_state_t fpu_state;
-uintptr_t   readlookup2[2097152];
-uintptr_t   writelookup2[1048576];
+static uintptr_t stub_readlookup2[2097152];
+static uintptr_t stub_writelookup2[1048576];
+CPU_DEFINE_TEST_STUB_INIT(._readlookup2 = stub_readlookup2, ._writelookup2 = stub_writelookup2);
 
 static void
 charge(uint32_t addr, uint32_t mask)
@@ -210,22 +205,9 @@ void     writememql_nh(uint32_t addr, uint64_t val) { writememql(addr, val); }
 /* The rest of what the opcode tables in x87_ops.h reach. None of it runs on
    the paths below except the tag word and control word helpers, whose values
    do not move the charge. */
-cpu_events_t cpu_events;
-uint32_t    *eal_r;
-uint32_t    *eal_w;
 double       exp_pow_table[0x800];
-int          fpu_ignne;
-int          is286 = 1;
-int          is486 = 1;
-int          isibm486;
-uint8_t      x87_sf_written;
 uint8_t      znptable8[256];
-/* What GCC also emits at -O0: the instruction-fetch helpers in 386_common.h. */
-uint32_t     pccache;
-uint8_t     *pccache2;
 int          opcode_length[256];
-int          mem_a20_reset_line;
-int          mem_a20_reset_line_fetch;
 
 void     codegen_set_rounding_mode(UNUSED(int mode)) { }
 uint16_t FPU_exception_raise(UNUSED(uint32_t fetchdat), UNUSED(uint16_t exceptions), UNUSED(int store)) { return 0; }
@@ -265,8 +247,7 @@ void     x87_ferr_clear(void) { }
 void     x87_ferr_raised(UNUSED(int was_es), UNUSED(uint16_t unmasked), UNUSED(uint16_t op)) { }
 void     x87_ferr_store_done(void) { }
 void     x87_ferr_store_hold(UNUSED(int was_es), UNUSED(uint16_t unmasked)) { }
-uint16_t x87_ferr_store_unmasked;
-int      x87_ferr_store_was_es;
+int      x87_ferr_store_held(void) { return 0; }
 uint16_t x87_gettag(void) { return 0xffff; }
 uint16_t x87_initial_control_word(void) { return 0x037f; }
 int      x87_legacy_divide(UNUSED(double *dest), UNUSED(double numerator), UNUSED(double denominator), UNUSED(int empty)) { return 0; }

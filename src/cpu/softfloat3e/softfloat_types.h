@@ -65,6 +65,8 @@ typedef struct uint128 float128_t;
 | named 'signif'.
 *----------------------------------------------------------------------------*/
 
+#ifndef _SOFTFLOAT_EXTFLOAT80M_DEFINED
+#define _SOFTFLOAT_EXTFLOAT80M_DEFINED
 struct extFloat80M {
   uint64_t signif;
   uint16_t signExp;
@@ -83,5 +85,6 @@ struct extFloat80M {
 | significand of the native type.
 *----------------------------------------------------------------------------*/
 typedef struct extFloat80M extFloat80_t, floatx80;
+#endif
 
 #endif

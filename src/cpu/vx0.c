@@ -230,15 +230,15 @@ const uint8_t opf_0f[256]  = {      0,      0,      0,      0,      0,      0,  
                                     0,      0,      0,      0,      0,      0,      0,      0,   /* F0 */
                                     0,      0,      0,      0,      0,      0,      0,      0 }; /* F8 */
 
-int                nx                    = 0;
-
-static int         started               = 0;
-static int         group_delay           = 0;
-static int         modrm_loaded          = 0;
-static int         in_0f                 = 0;
-static int         in_hlt                = 0;
-static int         retem                 = 0;
-static int         halted                = 0;
+#define started              (cpu_cur->_vx0.started)
+#define group_delay          (cpu_cur->_vx0.group_delay)
+#define modrm_loaded         (cpu_cur->_vx0.modrm_loaded)
+#define in_0f                (cpu_cur->_vx0.in_0f)
+#define in_hlt               (cpu_cur->_vx0.in_hlt)
+#define retem                (cpu_cur->_vx0.retem)
+#define halted               (cpu_cur->_vx0.halted)
+#define emulated_processor   (cpu_cur->_vx0.emulated_i8080)
+#define cpu_md_write_disable (cpu_cur->_vx0.md_write_disable)
 
 enum {
     MODRM_ADDR_BX_SI        = 0x00,
@@ -346,9 +346,6 @@ vx0_log(const char *fmt, ...)
 #    define vx0_log(fmt, ...)
 #endif
 
-static i8080 emulated_processor;
-static bool cpu_md_write_disable = 1;
-
 static void
 set_if(int cond)
 {
@@ -387,7 +384,7 @@ vx0_i8080_state(uint16_t *pc, uint16_t *sp, uint8_t *r, uint8_t *flags)
     if (xtce_active())
         return xtce_i8080_state(pc, sp, r, flags);
 
-    if (!is_nec || (cpu_state.flags & MD_FLAG))
+    if (!cpu_is_nec || (cpu_state.flags & MD_FLAG))
         return 0;
 
     if (pc)
@@ -413,7 +410,7 @@ vx0_i8080_state(uint16_t *pc, uint16_t *sp, uint8_t *r, uint8_t *flags)
 void
 sync_to_i8080(void)
 {
-    if (!is_nec)
+    if (!cpu_is_nec)
         return;
     emulated_processor.a  = AL;
     emulated_processor.h  = BH;
@@ -508,9 +505,10 @@ i8080_port_out(UNUSED(void* priv), uint8_t port, uint8_t val)
 void
 reset_vx0(int hard)
 {
-    i808x_hook_prefetch_queue(biu_pfq_set_pos, biu_pfq_set_ip, biu_pfq_set_prefetching,
-                              biu_pfq_get_pos, biu_pfq_get_ip, biu_pfq_get_prefetching,
-                              biu_pfq_get_size, wait_vx0);
+    i808x_hook_prefetch_queue_cpu(cpu_cur,
+                                  biu_pfq_set_pos_cpu, biu_pfq_set_ip_cpu, biu_pfq_set_prefetching_cpu,
+                                  biu_pfq_get_pos_cpu, biu_pfq_get_ip_cpu, biu_pfq_get_prefetching_cpu,
+                                  biu_pfq_get_size_cpu, wait_vx0_cpu);
 
     is_new_biu = 1;
     halted     = 0;
@@ -537,7 +535,7 @@ reset_vx0(int hard)
     load_cs(0xFFFF);
     cpu_state.pc = 0;
 
-    if (is_nec)
+    if (cpu_is_nec)
         cpu_state.flags |= MD_FLAG;
     rammask = 0xfffff;
 
@@ -733,11 +731,13 @@ seteaq(uint64_t val)
    complicates compiling. */
 #define FPU_8087
 #define FPU_NEC
-#define tempc tempc_fpu
+#undef cpu_tempc
+#define cpu_tempc tempc_fpu
 #include "x87_sf.h"
 #include "x87.h"
 #include "x87_ops.h"
-#undef tempc
+#undef cpu_tempc
+#define cpu_tempc (cpu_cur->_tempc)
 #undef FPU_NEC
 #undef FPU_8087
 
@@ -933,8 +933,8 @@ mul(uint16_t a, uint16_t b)
 
     size_mask = (1 << bit_count) - 1;
 
-    if (opcode != 0xd5) {
-        if (opcode & 1) {
+    if (cpu_opcode != 0xd5) {
+        if (cpu_opcode & 1) {
             bit_count = 16;
             high_bit  = 0x8000;
         } else
@@ -942,11 +942,11 @@ mul(uint16_t a, uint16_t b)
 
         size_mask = (1 << bit_count) - 1;
 
-        if ((rmdat & 0x38) == 0x28) {
+        if ((cpu_rmdat & 0x38) == 0x28) {
             if (!top_bit(a, bit_count)) {
                 if (top_bit(b, bit_count)) {
                     do_cycle();
-                    if ((b & size_mask) != ((opcode & 1) ? 0x8000 : 0x80))
+                    if ((b & size_mask) != ((cpu_opcode & 1) ? 0x8000 : 0x80))
                         do_cycle();
                     b      = ~b + 1;
                     negate = 1;
@@ -1016,7 +1016,7 @@ set_co_mul(UNUSED(int bits), int carry)
 static void
 push(uint16_t *val)
 {
-    if ((is186 && !is_nec) && (SP == 1)) {
+    if ((is186 && !cpu_is_nec) && (SP == 1)) {
         writememw(ss - 1, 0, *val);
         SP = cpu_state.eaaddr = 0xFFFF;
         return;
@@ -1062,11 +1062,11 @@ static void
 intr_routine(uint16_t intr, int skip_first)
 {
     uint16_t vector = intr * 4;
-    uint16_t tempf = cpu_state.flags & (is_nec ? 0x8fd7 : 0x0fd7);
+    uint16_t tempf = cpu_state.flags & (cpu_is_nec ? 0x8fd7 : 0x0fd7);
     uint16_t new_cs;
     uint16_t new_ip;
 
-    if (!(cpu_state.flags & MD_FLAG) && is_nec) {
+    if (!(cpu_state.flags & MD_FLAG) && cpu_is_nec) {
         sync_from_i8080();
         vx0_log("CALLN/INT#/NMI#\n");
     }
@@ -1085,7 +1085,7 @@ intr_routine(uint16_t intr, int skip_first)
     do_cycles_i(2);
     push(&tempf);
     cpu_state.flags &= ~(I_FLAG | T_FLAG);
-    if (is_nec)
+    if (cpu_is_nec)
         cpu_state.flags |= MD_FLAG;
     do_cycle_i();
 
@@ -1103,7 +1103,7 @@ x86_div(uint16_t l, uint16_t h)
     int      carry;
     uint16_t r;
 
-    if (opcode & 1) {
+    if (cpu_opcode & 1) {
         l         = AX;
         h         = DX;
         bit_count = 16;
@@ -1111,8 +1111,8 @@ x86_div(uint16_t l, uint16_t h)
 
     size_mask = (1 << bit_count) - 1;
 
-    if (opcode != 0xd4) {
-        if ((rmdat & 0x38) == 0x38) {
+    if (cpu_opcode != 0xd4) {
+        if ((cpu_rmdat & 0x38) == 0x38) {
             if (top_bit(h, bit_count)) {
                 h = ~h;
                 l = (~l + 1) & size_mask;
@@ -1135,12 +1135,12 @@ x86_div(uint16_t l, uint16_t h)
     do_cycles(8);
     cpu_src &= size_mask;
     if (h >= cpu_src) {
-        if (opcode != 0xd4)
+        if (cpu_opcode != 0xd4)
             do_cycle();
         intr_routine(0, 0);
         return 0;
     }
-    if (opcode != 0xd4)
+    if (cpu_opcode != 0xd4)
         do_cycle();
     do_cycles(2);
     carry = 1;
@@ -1168,7 +1168,7 @@ x86_div(uint16_t l, uint16_t h)
         }
     }
     l = ~((l << 1) + (carry ? 1 : 0));
-    if (opcode != 0xd4 && (rmdat & 0x38) == 0x38) {
+    if (cpu_opcode != 0xd4 && (cpu_rmdat & 0x38) == 0x38) {
         do_cycles(4);
         if (top_bit(l, bit_count)) {
             if (cpu_mod == 3)
@@ -1182,13 +1182,13 @@ x86_div(uint16_t l, uint16_t h)
         if (dividend_negative)
             h = ~h + 1;
     }
-    if (opcode == 0xd4) {
+    if (cpu_opcode == 0xd4) {
         AL = h & 0xff;
         AH = l & 0xff;
     } else {
         AH = h & 0xff;
         AL = l & 0xff;
-        if (opcode & 1) {
+        if (cpu_opcode & 1) {
             DX = h;
             AX = l;
         }
@@ -1244,7 +1244,7 @@ stos(int bits)
 static uint16_t
 get_ea(void)
 {
-    if (opcode & 1)
+    if (cpu_opcode & 1)
         return geteaw();
     else
         return (uint16_t) geteab();
@@ -1253,7 +1253,7 @@ get_ea(void)
 static uint16_t
 get_reg(uint8_t reg)
 {
-    if (opcode & 1)
+    if (cpu_opcode & 1)
         return cpu_state.regs[reg].w;
     else
         return (uint16_t) getr8(reg);
@@ -1262,7 +1262,7 @@ get_reg(uint8_t reg)
 static void
 set_ea(uint16_t val)
 {
-    if (opcode & 1)
+    if (cpu_opcode & 1)
         seteaw(val);
     else
         seteab((uint8_t) (val & 0xff));
@@ -1271,7 +1271,7 @@ set_ea(uint16_t val)
 static void
 set_reg(uint8_t reg, uint16_t val)
 {
-    if (opcode & 1)
+    if (cpu_opcode & 1)
         cpu_state.regs[reg].w = val;
     else
         setr8(reg, (uint8_t) (val & 0xff));
@@ -1280,7 +1280,7 @@ set_reg(uint8_t reg, uint16_t val)
 static void
 cpu_data_opff_rm(void)
 {
-    if (!(opcode & 1)) {
+    if (!(cpu_opcode & 1)) {
         if (cpu_mod != 3)
             cpu_data |= 0xff00;
         else
@@ -1306,12 +1306,12 @@ static void
 sw_int(uint16_t intr)
 {
     uint16_t vector = intr * 4;
-    uint16_t tempf = cpu_state.flags & (is_nec ? 0x8fd7 : 0x0fd7);
+    uint16_t tempf = cpu_state.flags & (cpu_is_nec ? 0x8fd7 : 0x0fd7);
     uint16_t new_cs;
     uint16_t new_ip;
     uint16_t old_ip;
 
-    if (!(cpu_state.flags & MD_FLAG) && is_nec) {
+    if (!(cpu_state.flags & MD_FLAG) && cpu_is_nec) {
         sync_from_i8080();
         vx0_log("CALLN/INT#/NMI#\n");
     }
@@ -1327,7 +1327,7 @@ sw_int(uint16_t intr)
     do_cycles_i(2);
     push(&tempf);
     cpu_state.flags &= ~(I_FLAG | T_FLAG);
-    if (is_nec)
+    if (cpu_is_nec)
         cpu_state.flags |= MD_FLAG;
 
     /* FARCALL2 */
@@ -1356,7 +1356,7 @@ int3(void)
 static void
 interrupt_brkem(uint16_t addr)
 {
-    uint16_t tempf = cpu_state.flags & (is_nec ? 0x8fd7 : 0x0fd7);
+    uint16_t tempf = cpu_state.flags & (cpu_is_nec ? 0x8fd7 : 0x0fd7);
     uint16_t new_cs;
     uint16_t new_ip;
     uint16_t old_ip;
@@ -1427,11 +1427,11 @@ interrupt_808x(uint16_t addr)
 static void
 custom_nmi(void)
 {
-    uint16_t tempf = cpu_state.flags & (is_nec ? 0x8fd7 : 0x0fd7);
+    uint16_t tempf = cpu_state.flags & (cpu_is_nec ? 0x8fd7 : 0x0fd7);
     uint16_t new_cs;
     uint16_t new_ip;
 
-    if (!(cpu_state.flags & MD_FLAG) && is_nec) {
+    if (!(cpu_state.flags & MD_FLAG) && cpu_is_nec) {
         sync_from_i8080();
         vx0_log("CALLN/INT#/NMI#\n");
     }
@@ -1451,7 +1451,7 @@ custom_nmi(void)
     do_cycles_i(2);
     push(&tempf);
     cpu_state.flags &= ~(I_FLAG | T_FLAG);
-    if (is_nec)
+    if (cpu_is_nec)
         cpu_state.flags |= MD_FLAG;
     do_cycle_i();
 
@@ -1530,7 +1530,7 @@ check_interrupts(void)
         if ((in_hlt || (cpu_state.flags & I_FLAG)) && x86_external_interrupt_pending() && !noint) {
             repeating = 0;
             completed = 1;
-            if (is_nec && in_hlt && !(cpu_state.flags & I_FLAG)) {
+            if (cpu_is_nec && in_hlt && !(cpu_state.flags & I_FLAG)) {
                 biu_queue_flush();
                 do_cycles_i(3);
             } else {
@@ -1545,7 +1545,7 @@ check_interrupts(void)
                 in_lock    = 0;
                 clear_lock = 0;
                 /* Here is where temp should be filled, but we cheat. */
-                opcode = 0x00;
+                cpu_opcode = 0x00;
                 hw_int(temp);
             }
         }
@@ -1556,7 +1556,7 @@ check_interrupts(void)
 static void
 farret(int far)
 {
-    uint8_t  far2 = !!(opcode & 0x08);
+    uint8_t  far2 = !!(cpu_opcode & 0x08);
 
     do_cycle_i();
     set_ip(pop());
@@ -1586,7 +1586,7 @@ iret_routine(void)
     do_cycle_i();
     farret(1);
     /* pop_flags() */
-    if (is_nec && cpu_md_write_disable)
+    if (cpu_is_nec && cpu_md_write_disable)
         cpu_state.flags = pop() | 0x8002;
     else
         cpu_state.flags = pop() | 0x0002;
@@ -1609,11 +1609,11 @@ rep_start(void)
     if (!repeating) {
         if (in_rep != 0) {
             if (CX == 0) {
-                do_cycles_i(is_nec ? 1 : 4);
+                do_cycles_i(cpu_is_nec ? 1 : 4);
                 rep_end();
                 return 0;
             } else
-                do_cycles_i(is_nec ? 1 : 7);
+                do_cycles_i(cpu_is_nec ? 1 : 7);
         }
     }
 
@@ -1629,7 +1629,7 @@ rep_interrupt(void)
     biu_queue_flush();
 
     int pc_sub = 2;
-    if (is_nec) {
+    if (cpu_is_nec) {
         if (ovr_seg != NULL)
             pc_sub++;
         if (in_lock)
@@ -1665,11 +1665,11 @@ sign_extend_ax(void)
 static void
 reljmp(uint16_t new_ip, int jump)
 {
-    if (!is_nec && jump)
+    if (!cpu_is_nec && jump)
         do_cycle_i();
 
     biu_suspend_fetch();
-    if (!is_nec)
+    if (!cpu_is_nec)
         do_cycles_i(3);
     set_ip(new_ip);
     biu_queue_flush();
@@ -1855,25 +1855,25 @@ finalize(void)
 static void
 do_mod_rm(void)
 {
-    rmdat   = biu_pfq_fetchb();
-    cpu_reg = (rmdat >> 3) & 7;
-    cpu_mod = (rmdat >> 6) & 3;
-    cpu_rm  = rmdat & 7;
+    cpu_rmdat   = biu_pfq_fetchb();
+    cpu_reg = (cpu_rmdat >> 3) & 7;
+    cpu_mod = (cpu_rmdat >> 6) & 3;
+    cpu_rm  = cpu_rmdat & 7;
 
     if (cpu_mod != 3) {
         do_cycle();
-        if (is_nec)
+        if (cpu_is_nec)
            do_cycle();
-        else if (modrm_cycs_pre[rmdat & 0xc7])
-            do_cycles(modrm_cycs_pre[rmdat & 0xc7]);
+        else if (modrm_cycs_pre[cpu_rmdat & 0xc7])
+            do_cycles(modrm_cycs_pre[cpu_rmdat & 0xc7]);
 
-        if ((rmdat & 0xc7) == 0x06) {
+        if ((cpu_rmdat & 0xc7) == 0x06) {
             cpu_state.eaaddr = biu_pfq_fetchw();
             easeg            = ovr_seg ? *ovr_seg : ds;
         } else {
             cpu_state.eaaddr = (*mod1add[0][cpu_rm]) + (*mod1add[1][cpu_rm]);
             easeg            = ovr_seg ? *ovr_seg : *mod1seg[cpu_rm];
-            switch (rmdat & 0xc0) {
+            switch (cpu_rmdat & 0xc0) {
                 default:
                     break;
                 case 0x40:
@@ -1886,8 +1886,8 @@ do_mod_rm(void)
             cpu_state.eaaddr &= 0xffff;
         }
 
-        if (!is_nec && modrm_cycs_post[rmdat & 0xc7])
-            do_cycles(modrm_cycs_post[rmdat & 0xc7]);
+        if (!cpu_is_nec && modrm_cycs_post[cpu_rmdat & 0xc7])
+            do_cycles(modrm_cycs_post[cpu_rmdat & 0xc7]);
     }
 }
 
@@ -1898,13 +1898,13 @@ decode_modrm(void)
 
     modrm_loaded = 0;
 
-    if (is_nec) {
+    if (cpu_is_nec) {
         if (in_0f)
-            op_f = (uint8_t) opf_0f[opcode];
+            op_f = (uint8_t) opf_0f[cpu_opcode];
         else
-            op_f = (uint8_t) opf_nec[opcode];
+            op_f = (uint8_t) opf_nec[cpu_opcode];
     } else
-        op_f = (uint8_t) opf[opcode];
+        op_f = (uint8_t) opf[cpu_opcode];
 
     if (op_f & OP_GRP) {
         do_mod_rm();
@@ -1912,7 +1912,7 @@ decode_modrm(void)
 
         op_f |= (OP_MRM | OP_EA);
 
-        if (opcode >= 0xf0) {
+        if (cpu_opcode >= 0xf0) {
             op_f |= OP_DELAY;
             group_delay = 1;
         }
@@ -1924,10 +1924,10 @@ decode_modrm(void)
     }
 
     if (modrm_loaded && !(op_f & OP_EA)) {
-        if (is_nec)
+        if (cpu_is_nec)
             do_cycle();
         else {
-            if (opcode == 0x8f) {
+            if (cpu_opcode == 0x8f) {
                 if (cpu_mod == 3)
                    do_cycles_i(2);
             } else
@@ -1942,14 +1942,14 @@ decode(void)
     uint8_t prefix = 0;
 
     if (halted)
-        opcode  = 0xf4;
+        cpu_opcode  = 0xf4;
     else {
         /* Temp variables for FPU exception reporting. */
         cpu_state.temp_CS = CS;
         cpu_state.temp_cs = cs;
         cpu_state.temp_pc = cpu_state.pc;
 
-        opcode  = biu_pfq_fetchb_common();
+        cpu_opcode  = biu_pfq_fetchb_common();
     }
 
     in_lock = 0;
@@ -1960,9 +1960,9 @@ decode(void)
     while (1) {
         prefix = 0;
 
-        switch (opcode) {
+        switch (cpu_opcode) {
             case 0x0f: /* NEC/186 */
-                if (is_nec) {
+                if (cpu_is_nec) {
                     in_0f      = 1;
                     prefix     = 1;
                 }
@@ -1971,13 +1971,13 @@ decode(void)
             case 0x2e: /* CS: */
             case 0x36: /* SS: */
             case 0x3e: /* DS: */
-                ovr_seg   = opseg[(opcode >> 3) & 0x03];
+                ovr_seg   = opseg[(cpu_opcode >> 3) & 0x03];
                 prefix = 1;
                 break;
             case 0x64: /* REPNC */
             case 0x65: /* REPC */
-                if (is_nec) {
-                    in_rep     = (opcode == 0x64 ? 1 : 2);
+                if (cpu_is_nec) {
+                    in_rep     = (cpu_opcode == 0x64 ? 1 : 2);
                     rep_c_flag = 1;
                     prefix     = 1;
                 }
@@ -1989,7 +1989,7 @@ decode(void)
                 break;
             case 0xf2: /* REPNE */
             case 0xf3: /* REPE */
-                in_rep     = (opcode == 0xf2 ? 1 : 2);
+                in_rep     = (cpu_opcode == 0xf2 ? 1 : 2);
                 rep_c_flag = 0;
                 prefix     = 1;
                 break;
@@ -2007,7 +2007,7 @@ decode(void)
         cpu_state.temp_cs = cs;
         cpu_state.temp_pc = cpu_state.pc;
 
-        opcode  = biu_pfq_fetchb_common();
+        cpu_opcode  = biu_pfq_fetchb_common();
     }
 }
 
@@ -2017,7 +2017,7 @@ string_op(int bits)
     uint16_t      tmpa;
     uint16_t      old_ax;
 
-    if ((opcode & 0xf0) == 0x60)  switch (opcode & 0x0e) {
+    if ((cpu_opcode & 0xf0) == 0x60)  switch (cpu_opcode & 0x0e) {
         case 0x0c:
             old_ax           = AX;
             cpu_data         = DX;
@@ -2038,7 +2038,7 @@ string_op(int bits)
             cpu_io_vx0(bits, 1, cpu_state.eaaddr);
             AX               = old_ax;
             break;
-    } else  switch (opcode & 0x0e) {
+    } else  switch (cpu_opcode & 0x0e) {
         case 0x04:
             lods(bits);
             do_cycle_i();
@@ -2046,7 +2046,7 @@ string_op(int bits)
             break;
         case 0x06:
             do_cycle_i();
-            if (is_nec) {
+            if (cpu_is_nec) {
                 if (in_rep) {
                     lods_di(bits);
                     tmpa = cpu_data;
@@ -2115,16 +2115,16 @@ execvx0_0f(void)
     uint32_t srcseg;
     uint32_t byteaddr;
 
-    switch (opcode) {
+    switch (cpu_opcode) {
         case 0x10:    /* TEST1 r8/m8, CL*/
         case 0x11:    /* TEST1 r16/m16, CL*/
         case 0x18:    /* TEST1 r8/m8, imm3 */
         case 0x19:    /* TEST1 r16/m16, imm4 */
-            bits = 8 << (opcode & 0x1);
+            bits = 8 << (cpu_opcode & 0x1);
             do_cycles(2);
 
-            bit = (opcode & 0x8) ? biu_pfq_fetchb() : CL;
-            bit &= ((1 << (3 + (opcode & 0x1))) - 1);
+            bit = (cpu_opcode & 0x8) ? biu_pfq_fetchb() : CL;
+            bit &= ((1 << (3 + (cpu_opcode & 0x1))) - 1);
             read_ea(0, bits);
 
             set_zf_ex(!(cpu_data & (1 << bit)));
@@ -2135,11 +2135,11 @@ execvx0_0f(void)
         case 0x13:    /* CLR1 r16/m16, CL*/
         case 0x1a:    /* CLR1 r8/m8, imm3 */
         case 0x1b:    /* CLR1 r16/m16, imm4 */
-            bits = 8 << (opcode & 0x1);
+            bits = 8 << (cpu_opcode & 0x1);
             do_cycles(2);
 
-            bit = (opcode & 0x8) ? biu_pfq_fetchb() : CL;
-            bit &= ((1 << (3 + (opcode & 0x1))) - 1);
+            bit = (cpu_opcode & 0x8) ? biu_pfq_fetchb() : CL;
+            bit &= ((1 << (3 + (cpu_opcode & 0x1))) - 1);
             read_ea(0, bits);
 
             if (bits == 8)
@@ -2152,11 +2152,11 @@ execvx0_0f(void)
         case 0x15:    /* SET1 r16/m16, CL*/
         case 0x1c:    /* SET1 r8/m8, imm3 */
         case 0x1d:    /* SET1 r16/m16, imm4 */
-            bits = 8 << (opcode & 0x1);
+            bits = 8 << (cpu_opcode & 0x1);
             do_cycles(2);
 
-            bit = (opcode & 0x8) ? biu_pfq_fetchb() : CL;
-            bit &= ((1 << (3 + (opcode & 0x1))) - 1);
+            bit = (cpu_opcode & 0x8) ? biu_pfq_fetchb() : CL;
+            bit &= ((1 << (3 + (cpu_opcode & 0x1))) - 1);
             read_ea(0, bits);
 
             if (bits == 8)
@@ -2169,11 +2169,11 @@ execvx0_0f(void)
         case 0x17:    /* NOT1 r16/m16, CL*/
         case 0x1e:    /* NOT1 r8/m8, imm3 */
         case 0x1f:    /* NOT1 r16/m16, imm4 */
-            bits = 8 << (opcode & 0x1);
+            bits = 8 << (cpu_opcode & 0x1);
             do_cycles(2);
 
-            bit = (opcode & 0x8) ? (biu_pfq_fetchb()) : (CL);
-            bit &= ((1 << (3 + (opcode & 0x1))) - 1);
+            bit = (cpu_opcode & 0x8) ? (biu_pfq_fetchb()) : (CL);
+            bit &= ((1 << (3 + (cpu_opcode & 0x1))) - 1);
             read_ea(0, bits);
 
             if (bits == 8)
@@ -2334,7 +2334,7 @@ execvx0_0f(void)
 
         case 0x31:    /* INS reg1, reg2 */
         case 0x39:    /* INS reg8, imm4 */
-            bit_length = ((opcode & 0x8) ? (biu_pfq_fetchb() & 0x0f) : (getr8(cpu_reg) & 0x0f)) + 1;
+            bit_length = ((cpu_opcode & 0x8) ? (biu_pfq_fetchb() & 0x0f) : (getr8(cpu_reg) & 0x0f)) + 1;
             bit_offset = getr8(cpu_rm) & 0x0f;
             byteaddr   = (es) + DI;
             i          = 0;
@@ -2361,7 +2361,7 @@ execvx0_0f(void)
 
         case 0x33:    /* EXT reg1, reg2 */
         case 0x3b:    /* EXT reg8, imm4 */
-            bit_length = ((opcode & 0x8) ? (biu_pfq_fetchb() & 0x0f) : (getr8(cpu_reg) & 0x0f)) + 1;
+            bit_length = ((cpu_opcode & 0x8) ? (biu_pfq_fetchb() & 0x0f) : (getr8(cpu_reg) & 0x0f)) + 1;
             bit_offset = getr8(cpu_rm) & 0x0f;
             byteaddr   = (ds) + SI;
             i          = 0;
@@ -2410,7 +2410,7 @@ execvx0_6x(uint16_t *jump)
     int      bits;
     int32_t  templ;
 
-    switch (opcode) {
+    switch (cpu_opcode) {
         case 0x60:    /* PUSHA/PUSH R */
             writememw(ss, ((SP -  2) & 0xffff), AX);
             biu_state_set_eu();
@@ -2463,7 +2463,7 @@ execvx0_6x(uint16_t *jump)
             break;
 
         case 0x63:
-            if (is_nec) {
+            if (cpu_is_nec) {
                 /* read_operand16() */
                 if (cpu_mod != 3)
                     do_cycles_i(2);    /* load_operand() */
@@ -2475,7 +2475,7 @@ execvx0_6x(uint16_t *jump)
 
         case 0x64:
         case 0x65:
-            if (!is_nec) {
+            if (!cpu_is_nec) {
                 do_cycles_nx_i(2);    /* Guess, based on NOP. */
             }
             break;
@@ -2533,7 +2533,7 @@ execvx0_6x(uint16_t *jump)
 
         case 0x6c:
         case 0x6d: /* INM dst, DW/INS dst, DX */
-            bits = 8 << (opcode & 1);
+            bits = 8 << (cpu_opcode & 1);
             if (rep_start()) {
                 string_op(bits);
                 do_cycle_i();
@@ -2562,7 +2562,7 @@ execvx0_6x(uint16_t *jump)
 
         case 0x6e:
         case 0x6f: /* OUTM DW, src/OUTS DX, src */
-            bits = 8 << (opcode & 1);
+            bits = 8 << (cpu_opcode & 1);
             if (rep_start()) {
                 string_op(bits);
                 do_cycles_i(3);
@@ -2648,10 +2648,10 @@ execute_instruction(void)
         nx = 0;
     }
 
-    if (!is_nec && (opcode >= 0xc0) && (opcode <= 0xc1))
-        opcode |= 0x02;
+    if (!cpu_is_nec && (cpu_opcode >= 0xc0) && (cpu_opcode <= 0xc1))
+        cpu_opcode |= 0x02;
 
-    if (is_nec && !(cpu_state.flags & MD_FLAG)) {
+    if (cpu_is_nec && !(cpu_state.flags & MD_FLAG)) {
         i8080_step(&emulated_processor);
         set_if(emulated_processor.iff);
         if (retem)
@@ -2659,11 +2659,11 @@ execute_instruction(void)
         retem = 0;
         do_cycles(emulated_processor.cyc);
         emulated_processor.cyc = 0;
-    } else if (is_nec && in_0f)
+    } else if (cpu_is_nec && in_0f)
         execvx0_0f();
-    else if (is_nec && ((opcode & 0xf0) == 0x60))
+    else if (cpu_is_nec && ((cpu_opcode & 0xf0) == 0x60))
         execvx0_6x(&jump);
-    else  switch (opcode) {
+    else  switch (cpu_opcode) {
         case 0x00: /* ADD r/m8, r8; r8, r/m8; al, imm8 */
         case 0x02:
         case 0x04:
@@ -2687,7 +2687,7 @@ execute_instruction(void)
         case 0x34:
             bits = 8;
             /* read_operand8() */
-            if (opcode & 0x04) {
+            if (cpu_opcode & 0x04) {
                 cpu_data   = biu_pfq_fetch();
                 cpu_dest   = get_accum(bits); /* AX/AL */
                 cpu_src    = cpu_data;
@@ -2695,7 +2695,7 @@ execute_instruction(void)
                 if (cpu_mod != 3)
                     do_cycles_i(2);    /* load_operand() */
                 tempw      = get_ea();
-                if (opcode & 2) {
+                if (cpu_opcode & 2) {
                     cpu_dest = get_reg(cpu_reg);
                     cpu_src  = tempw;
                 } else {
@@ -2704,16 +2704,16 @@ execute_instruction(void)
                 }
             }
             do_cycles_nx_i(2);
-            if (!(opcode & 0x06) && (cpu_mod != 3))
+            if (!(cpu_opcode & 0x06) && (cpu_mod != 3))
                 do_cycles_i(2);
 
             /* math_op8() */
-            math_op((opcode >> 3) & 7);
+            math_op((cpu_opcode >> 3) & 7);
             /* write_operand8() */
-            if (opcode & 0x04)
+            if (cpu_opcode & 0x04)
                 set_accum(bits, cpu_data);
             else {
-                if (opcode & 2)
+                if (cpu_opcode & 2)
                     set_reg(cpu_reg, cpu_data);
                 else
                     set_ea(cpu_data);
@@ -2744,15 +2744,15 @@ execute_instruction(void)
             bits = 16;
             nx = 1;
             /* read_operand16() */
-            if (opcode & 0x04) {
+            if (cpu_opcode & 0x04) {
                 cpu_data   = biu_pfq_fetch();
                 cpu_dest   = get_accum(bits); /* AX/AL */
                 cpu_src    = cpu_data;
             } else {
                 if (cpu_mod != 3)
-                    do_cycles_i(is_nec ? 1 : 2);    /* load_operand() */
+                    do_cycles_i(cpu_is_nec ? 1 : 2);    /* load_operand() */
                 tempw      = get_ea();
-                if (opcode & 2) {
+                if (cpu_opcode & 2) {
                     cpu_dest = get_reg(cpu_reg);
                     cpu_src  = tempw;
                 } else {
@@ -2761,16 +2761,16 @@ execute_instruction(void)
                 }
             }
             do_cycles_nx_i(2);
-            if (!(opcode & 0x06) && (cpu_mod != 3))
+            if (!(cpu_opcode & 0x06) && (cpu_mod != 3))
                 do_cycles_i(2);
 
             /* math_op16() */
-            math_op((opcode >> 3) & 7);
+            math_op((cpu_opcode >> 3) & 7);
             /* write_operand16() */
-            if (opcode & 0x04)
+            if (cpu_opcode & 0x04)
                 set_accum(bits, cpu_data);
             else {
-                if (opcode & 0x02)
+                if (cpu_opcode & 0x02)
                     set_reg(cpu_reg, cpu_data);
                 else
                     set_ea(cpu_data);
@@ -2782,19 +2782,19 @@ execute_instruction(void)
         case 0x16:
         case 0x1e: /* PUSH seg */
             do_cycles_i(3);
-            push(&(_opseg[(opcode >> 3) & 0x03]->seg));
+            push(&(_opseg[(cpu_opcode >> 3) & 0x03]->seg));
             break;
 
         case 0x07:
         case 0x17:
         case 0x1f: /* POP seg */
-            load_seg(pop(), _opseg[(opcode >> 3) & 0x03]);
+            load_seg(pop(), _opseg[(cpu_opcode >> 3) & 0x03]);
             /* All POP segment instructions suppress interrupts for one instruction. */
             noint = 1;
             break;
 
         case 0x0f:
-            if (!is_nec) {
+            if (!cpu_is_nec) {
                 load_cs(pop());
                 /* All POP segment instructions suppress interrupts for one instruction. */
                 noint = 1;
@@ -2826,7 +2826,7 @@ execute_instruction(void)
         case 0x3c:
             bits = 8;
             /* read_operand8() */
-            if (opcode & 0x04) {
+            if (cpu_opcode & 0x04) {
                 cpu_data   = biu_pfq_fetch();
                 cpu_dest   = get_accum(bits); /* AX/AL */
                 cpu_src    = cpu_data;
@@ -2834,7 +2834,7 @@ execute_instruction(void)
                 if (cpu_mod != 3)
                     do_cycles_i(2);    /* load_operand() */
                 tempw      = get_ea();
-                if (opcode & 2) {
+                if (cpu_opcode & 2) {
                     cpu_dest = get_reg(cpu_reg);
                     cpu_src  = tempw;
                 } else {
@@ -2854,7 +2854,7 @@ execute_instruction(void)
         case 0x3d:
             bits = 16;
             /* read_operand16() */
-            if (opcode & 0x04) {
+            if (cpu_opcode & 0x04) {
                 cpu_data   = biu_pfq_fetch();
                 cpu_dest   = get_accum(bits); /* AX/AL */
                 cpu_src    = cpu_data;
@@ -2862,7 +2862,7 @@ execute_instruction(void)
                 if (cpu_mod != 3)
                     do_cycles_i(2);    /* load_operand() */
                 tempw      = get_ea();
-                if (opcode & 2) {
+                if (cpu_opcode & 2) {
                     cpu_dest = get_reg(cpu_reg);
                     cpu_src  = tempw;
                 } else {
@@ -2871,7 +2871,7 @@ execute_instruction(void)
                 }
             }
 
-            do_cycles_nx_i((opcode == 0x3d) ? 1 : 2);
+            do_cycles_nx_i((cpu_opcode == 0x3d) ? 1 : 2);
 
             /* math_op16() */
             math_op(7);
@@ -2883,7 +2883,7 @@ execute_instruction(void)
 
         case 0x40 ... 0x47: /* INC r16 */
             /* read_operand16() */
-            cpu_dest = cpu_state.regs[opcode & 7].w;
+            cpu_dest = cpu_state.regs[cpu_opcode & 7].w;
             cpu_src  = 1;
             bits     = 16;
             /* math_op16() */
@@ -2892,14 +2892,14 @@ execute_instruction(void)
             do_af();
             set_pzs(16);
             /* write_operand16() */
-            cpu_state.regs[opcode & 7].w = cpu_data;
+            cpu_state.regs[cpu_opcode & 7].w = cpu_data;
 
             do_cycles_nx(1);
             break;
 
         case 0x48 ... 0x4f: /* DEC r16 */
             /* read_operand16() */
-            cpu_dest = cpu_state.regs[opcode & 7].w;
+            cpu_dest = cpu_state.regs[cpu_opcode & 7].w;
             cpu_src  = 1;
             bits     = 16;
             /* math_op16() */
@@ -2908,7 +2908,7 @@ execute_instruction(void)
             do_af();
             set_pzs(16);
             /* write_operand16() */
-            cpu_state.regs[opcode & 7].w = cpu_data;
+            cpu_state.regs[cpu_opcode & 7].w = cpu_data;
 
             do_cycles_nx(1);
             break;
@@ -2916,16 +2916,16 @@ execute_instruction(void)
         case 0x50 ... 0x57: /* PUSH r16 */
             do_cycles_i(3);
 
-            push(&(cpu_state.regs[opcode & 0x07].w));
+            push(&(cpu_state.regs[cpu_opcode & 0x07].w));
             break;
 
         case 0x58 ... 0x5f: /* POP r16 */
-            cpu_state.regs[opcode & 0x07].w = pop();
+            cpu_state.regs[cpu_opcode & 0x07].w = pop();
             do_cycle_nx_i();
             break;
 
         case 0x60 ... 0x7f: /* JMP rel8 */
-            switch ((opcode >> 1) & 0x07) {
+            switch ((cpu_opcode >> 1) & 0x07) {
                 case 0x00:
                     jump = cpu_state.flags & V_FLAG;
                     break;
@@ -2952,12 +2952,12 @@ execute_instruction(void)
                             ((!!(cpu_state.flags & N_FLAG)) != (!!(cpu_state.flags & V_FLAG)));
                     break;
             }
-            if (opcode & 1)
+            if (cpu_opcode & 1)
                 jump = !jump;
 
             rel8 = (int8_t) biu_pfq_fetchb();
             new_ip = cpu_state.pc + rel8;
-            if (!is_nec)
+            if (!cpu_is_nec)
                 do_cycle_i();
 
             if (jump)
@@ -2975,7 +2975,7 @@ execute_instruction(void)
             cpu_src = biu_pfq_fetchb() | 0xff00;
 
             do_cycle_nx();
-            math_op((rmdat & 0x38) >> 3);
+            math_op((cpu_rmdat & 0x38) >> 3);
 
             if (cpu_mod != 3)
                 do_cycles_i(2);
@@ -2995,7 +2995,7 @@ execute_instruction(void)
             cpu_src = biu_pfq_fetchw();
 
             do_cycle_nx();
-            math_op((rmdat & 0x38) >> 3);
+            math_op((cpu_rmdat & 0x38) >> 3);
 
             if (cpu_mod != 3) {
                 if (cpu_alu_op != 7)
@@ -3020,7 +3020,7 @@ execute_instruction(void)
             cpu_src = sign_extend(biu_pfq_fetchb());
 
             do_cycle_nx();
-            math_op((rmdat & 0x38) >> 3);
+            math_op((cpu_rmdat & 0x38) >> 3);
 
             if (cpu_mod != 3)
                 do_cycles_i(2);
@@ -3099,16 +3099,16 @@ execute_instruction(void)
                 do_cycles_i(2);    /* load_operand() */
             do_cycle_nx();
             /* read_operand8() */
-            if (opcode == 0x88)
+            if (cpu_opcode == 0x88)
                 tempb = get_reg(cpu_reg);
             else
                 tempb = get_ea();
 
-            if ((opcode == 0x88) && (cpu_mod != 3))
+            if ((cpu_opcode == 0x88) && (cpu_mod != 3))
                 do_cycles_i(2);
 
             /* write_operand8() */
-            if (opcode == 0x88)
+            if (cpu_opcode == 0x88)
                 set_ea(tempb);
             else
                 set_reg(cpu_reg, tempb);
@@ -3121,16 +3121,16 @@ execute_instruction(void)
                 do_cycles_i(2);    /* load_operand() */
             do_cycle_nx();
             /* read_operand16() */
-            if (opcode == 0x89)
+            if (cpu_opcode == 0x89)
                 tempw = get_reg(cpu_reg);
             else
                 tempw = get_ea();
 
-            if ((opcode == 0x89) && (cpu_mod != 3))
+            if ((cpu_opcode == 0x89) && (cpu_mod != 3))
                 do_cycles_i(2);
 
             /* write_operand16() */
-            if (opcode == 0x89)
+            if (cpu_opcode == 0x89)
                 set_ea(tempw);
             else
                 set_reg(cpu_reg, tempw);
@@ -3141,21 +3141,21 @@ execute_instruction(void)
             bits = 16;
             if (cpu_mod != 3)
                 do_cycles_i(2);    /* load_operand() */
-            if ((opcode == 0x8c) && (cpu_mod != 3))
+            if ((cpu_opcode == 0x8c) && (cpu_mod != 3))
                 do_cycle_i();
             /* read_operand16() */
-            if (opcode == 0x8c)
-                tempw = _opseg[(rmdat & 0x18) >> 3]->seg;
+            if (cpu_opcode == 0x8c)
+                tempw = _opseg[(cpu_rmdat & 0x18) >> 3]->seg;
             else
                 tempw = geteaw();
             /* write_operand16() */
-            if (opcode == 0x8c)
+            if (cpu_opcode == 0x8c)
                 seteaw(tempw);
             else {
-                if ((rmdat & 0x18) == 0x08)
+                if ((cpu_rmdat & 0x18) == 0x08)
                     load_cs(tempw);
                 else
-                    load_seg(tempw, _opseg[(rmdat & 0x18) >> 3]);
+                    load_seg(tempw, _opseg[(cpu_rmdat & 0x18) >> 3]);
                 noint = 1;
             }
             break;
@@ -3182,9 +3182,9 @@ execute_instruction(void)
             break;
 
         case 0x90 ... 0x97: /* XCHG AX, r */
-            cpu_data = cpu_state.regs[opcode & 7].w;
+            cpu_data = cpu_state.regs[cpu_opcode & 7].w;
             do_cycles_nx_i(2);
-            cpu_state.regs[opcode & 7].w = AX;
+            cpu_state.regs[cpu_opcode & 7].w = AX;
             AX = cpu_data;
             break;
 
@@ -3216,7 +3216,7 @@ execute_instruction(void)
         case 0x9c: /* PUSHF */
             do_cycles(3);
             /* push_flags() */
-            if (is_nec)
+            if (cpu_is_nec)
                 tempw = (cpu_state.flags & 0x8fd7) | 0x7000;
             else
                 tempw = (cpu_state.flags & 0x0fd7) | 0xf000;
@@ -3228,7 +3228,7 @@ execute_instruction(void)
 
             int old_i = cpu_state.flags & I_FLAG;
 
-            if (is_nec && cpu_md_write_disable)
+            if (cpu_is_nec && cpu_md_write_disable)
                 cpu_state.flags = pop() | 0x8002;
             else
                 cpu_state.flags = pop() | 0x0002;
@@ -3286,7 +3286,7 @@ execute_instruction(void)
 
         case 0xa4: /* MOVSB & MOVSW */
         case 0xa5:
-            bits = 8 << (opcode & 1);
+            bits = 8 << (cpu_opcode & 1);
 
             if (rep_start()) {
                 string_op(bits);
@@ -3319,7 +3319,7 @@ execute_instruction(void)
         case 0xa7:
         case 0xae:
         case 0xaf:
-            bits = 8 << (opcode & 1);
+            bits = 8 << (cpu_opcode & 1);
             if (rep_start()) {
                 string_op(bits);
 
@@ -3375,7 +3375,7 @@ execute_instruction(void)
 
         case 0xaa: /* STOSB & STOSW */
         case 0xab:
-            bits = 8 << (opcode & 1);
+            bits = 8 << (cpu_opcode & 1);
             if (rep_start()) {
                 string_op(bits);
                 do_cycle_i();
@@ -3404,7 +3404,7 @@ execute_instruction(void)
 
         case 0xac: /* LODSB * LODSW */
         case 0xad:
-            bits = 8 << (opcode & 1);
+            bits = 8 << (cpu_opcode & 1);
             if (rep_start()) {
                 string_op(bits);
                 do_cycles_i(3);
@@ -3437,10 +3437,10 @@ execute_instruction(void)
             /* read_operand8() */
             tempb = biu_pfq_fetchb();
             /* set_register8() */
-            if (opcode & 0x04)
-                cpu_state.regs[opcode & 0x03].b.h = tempb;
+            if (cpu_opcode & 0x04)
+                cpu_state.regs[cpu_opcode & 0x03].b.h = tempb;
             else
-                cpu_state.regs[opcode & 0x03].b.l = tempb;
+                cpu_state.regs[cpu_opcode & 0x03].b.l = tempb;
             do_cycle_i();
             break;
 
@@ -3449,19 +3449,19 @@ execute_instruction(void)
             /* read_operand16() */
             tempw = biu_pfq_fetchw();
             /* set_register16() */
-            cpu_state.regs[opcode & 0x07].w = tempw;
+            cpu_state.regs[cpu_opcode & 0x07].w = tempw;
             break;
 
         case 0xc0: /* rot imm8 */
         case 0xc1:
             /* rot rm */
-            bits = 8 << (opcode & 1);
+            bits = 8 << (cpu_opcode & 1);
             if (cpu_mod != 3)
-                do_cycles_i(is_nec ? 1 : 2);    /* load_operand() */
+                do_cycles_i(cpu_is_nec ? 1 : 2);    /* load_operand() */
             /* read_operand() */
             cpu_data = get_ea();
             cpu_src = biu_pfq_fetchb();
-            if (is186 && !is_nec)
+            if (is186 && !cpu_is_nec)
                 cpu_src &= 0x1F;
             do_cycles_i(6);
             if (cpu_src > 0) {
@@ -3474,7 +3474,7 @@ execute_instruction(void)
             while (cpu_src != 0) {
                 cpu_dest = cpu_data;
                 oldc     = cpu_state.flags & C_FLAG;
-                switch (rmdat & 0x38) {
+                switch (cpu_rmdat & 0x38) {
                     case 0x00: /* ROL */
                         set_cf(top_bit(cpu_data, bits));
                         cpu_data <<= 1;
@@ -3486,7 +3486,7 @@ execute_instruction(void)
                         set_cf((cpu_data & 1) != 0);
                         cpu_data >>= 1;
                         if (cpu_state.flags & C_FLAG)
-                            cpu_data |= (!(opcode & 1) ? 0x80 : 0x8000);
+                            cpu_data |= (!(cpu_opcode & 1) ? 0x80 : 0x8000);
                         set_of_rotate(bits);
                         set_af(0);
                         break;
@@ -3500,7 +3500,7 @@ execute_instruction(void)
                         set_cf((cpu_data & 1) != 0);
                          cpu_data >>= 1;
                         if (oldc)
-                            cpu_data |= (!(opcode & 0x01) ? 0x80 : 0x8000);
+                            cpu_data |= (!(cpu_opcode & 0x01) ? 0x80 : 0x8000);
                         set_cf((cpu_dest & 1) != 0);
                         set_of_rotate(bits);
                         set_af(0);
@@ -3529,7 +3529,7 @@ execute_instruction(void)
                     case 0x38: /* SAR */
                         set_cf((cpu_data & 1) != 0);
                         cpu_data >>= 1;
-                        if (!(opcode & 1))
+                        if (!(cpu_opcode & 1))
                             cpu_data |= (cpu_dest & 0x80);
                         else
                             cpu_data |= (cpu_dest & 0x8000);
@@ -3544,7 +3544,7 @@ execute_instruction(void)
                 --cpu_src;
             }
 
-            if (opcode <= 0xd1) {
+            if (cpu_opcode <= 0xd1) {
                 if (cpu_mod != 3)
                     do_cycle_i();
             }
@@ -3597,7 +3597,7 @@ execute_instruction(void)
             read_ea2(bits);
 
             /* write_operand16() */
-            load_seg(cpu_data, (opcode & 0x01) ? &cpu_state.seg_ds : &cpu_state.seg_es);
+            load_seg(cpu_data, (cpu_opcode & 0x01) ? &cpu_state.seg_ds : &cpu_state.seg_es);
             break;
 
         case 0xc6: /* MOV r/m8, imm8 */
@@ -3623,7 +3623,7 @@ execute_instruction(void)
             break;
 
         case 0xc8: /* RETF imm16 */
-            if (is_nec) {
+            if (cpu_is_nec) {
                 /* ENTER/PREPARE */
                 tempw_int = 0;
                 size      = biu_pfq_fetchw();
@@ -3657,7 +3657,7 @@ execute_instruction(void)
             break;
 
         case 0xc9: /* RETF */
-            if (is_nec) {
+            if (cpu_is_nec) {
                 /* LEAVE/DISPOSE */
                 SP      = BP;
                 BP      = pop();
@@ -3703,7 +3703,7 @@ execute_instruction(void)
 
         case 0xcf: /* IRET */
             iret_routine();
-            if (is_nec && !(cpu_state.flags & MD_FLAG))
+            if (cpu_is_nec && !(cpu_state.flags & MD_FLAG))
                 sync_to_i8080();
             jump = 1;
             break;
@@ -3713,18 +3713,18 @@ execute_instruction(void)
         case 0xd2: /* ROL, ROR, RCL, RCR, SHL, SHR, SAR:  r/m 8, cl */
         case 0xd3: /* ROL, ROR, RCL, RCR, SHL, SHR, SAR:  r/m 16, cl */
             /* rot rm */
-            bits = 8 << (opcode & 1);
+            bits = 8 << (cpu_opcode & 1);
             if (cpu_mod != 3)
-                do_cycles_i(is_nec ? 1 : 2);    /* load_operand() */
+                do_cycles_i(cpu_is_nec ? 1 : 2);    /* load_operand() */
             /* read_operand() */
             cpu_data = get_ea();
-            if ((opcode & 2) == 0)
+            if ((cpu_opcode & 2) == 0)
                 cpu_src = 1;
             else
                 cpu_src = CL;
-            if (is186 && !is_nec)
+            if (is186 && !cpu_is_nec)
                 cpu_src &= 0x1F;
-            if (opcode >= 0xd2) {
+            if (cpu_opcode >= 0xd2) {
                 do_cycles_i(6);
                 if (CL > 0) {
                     for (uint8_t i = 0; i < CL; i++)
@@ -3737,9 +3737,9 @@ execute_instruction(void)
             while (cpu_src != 0) {
                 cpu_dest = cpu_data;
                 oldc     = cpu_state.flags & C_FLAG;
-                if (is_nec && ((rmdat & 0x38) == 0x30))
-                    rmdat &= 0xef;    /* Make it 0x20, so it aliases to SHL. */
-                switch (rmdat & 0x38) {
+                if (cpu_is_nec && ((cpu_rmdat & 0x38) == 0x30))
+                    cpu_rmdat &= 0xef;    /* Make it 0x20, so it aliases to SHL. */
+                switch (cpu_rmdat & 0x38) {
                     case 0x00: /* ROL */
                         set_cf(top_bit(cpu_data, bits));
                         cpu_data <<= 1;
@@ -3751,7 +3751,7 @@ execute_instruction(void)
                         set_cf((cpu_data & 1) != 0);
                         cpu_data >>= 1;
                         if (cpu_state.flags & C_FLAG)
-                            cpu_data |= (!(opcode & 1) ? 0x80 : 0x8000);
+                            cpu_data |= (!(cpu_opcode & 1) ? 0x80 : 0x8000);
                         set_of_rotate(bits);
                         set_af(0);
                         break;
@@ -3765,7 +3765,7 @@ execute_instruction(void)
                         set_cf((cpu_data & 1) != 0);
                          cpu_data >>= 1;
                         if (oldc)
-                            cpu_data |= (!(opcode & 0x01) ? 0x80 : 0x8000);
+                            cpu_data |= (!(cpu_opcode & 0x01) ? 0x80 : 0x8000);
                         set_cf((cpu_dest & 1) != 0);
                         set_of_rotate(bits);
                         set_af(0);
@@ -3794,7 +3794,7 @@ execute_instruction(void)
                     case 0x38: /* SAR */
                         set_cf((cpu_data & 1) != 0);
                         cpu_data >>= 1;
-                        if (!(opcode & 1))
+                        if (!(cpu_opcode & 1))
                             cpu_data |= (cpu_dest & 0x80);
                         else
                             cpu_data |= (cpu_dest & 0x8000);
@@ -3809,7 +3809,7 @@ execute_instruction(void)
                 --cpu_src;
             }
 
-            if (opcode <= 0xd1) {
+            if (cpu_opcode <= 0xd1) {
                 if (cpu_mod != 3)
                     do_cycle_i();
             }
@@ -3822,7 +3822,7 @@ execute_instruction(void)
             /* read_operand8() */
             cpu_src = biu_pfq_fetchb();
 
-            if (is_nec) {
+            if (cpu_is_nec) {
                 if (!cpu_src)
                     cpu_src = 10;
                 AH = AL / cpu_src;
@@ -3846,7 +3846,7 @@ execute_instruction(void)
             /* read_operand8() */
             cpu_src = biu_pfq_fetchb();
 
-            if (is_nec) {
+            if (cpu_is_nec) {
                 cpu_src = 10;
                 AL = (AH * cpu_src) + AL;
                 AH = 0;
@@ -3854,7 +3854,7 @@ execute_instruction(void)
                 set_pzs(8);
                 do_cycles(4);
             } else {
-                if (is_nec)
+                if (cpu_is_nec)
                     cpu_src = 10;
                 /* aad() */
                 mul(cpu_src, AH);
@@ -3868,7 +3868,7 @@ execute_instruction(void)
             break;
 
         case 0xd6: /* SALC */
-            if (is_nec) {
+            if (cpu_is_nec) {
                 do_cycles(14);
                 fallthrough;
             } else {
@@ -3888,62 +3888,62 @@ execute_instruction(void)
             /* read_operand16() */
             do_cycles_i(2);
             tempw = cpu_state.pc;
-            x87_op = ((opcode & 0x07) << 8) | (rmdat & 0xff);
+            x87_op = ((cpu_opcode & 0x07) << 8) | (cpu_rmdat & 0xff);
             /* fpu_op() */
             if (!hasfpu)
                 geteaw();
-            else if (fpu_softfloat)  switch (opcode) {
+            else if (fpu_softfloat)  switch (cpu_opcode) {
                 case 0xd8:
-                    ops_sf_fpu_8087_d8[(rmdat >> 3) & 0x1f](rmdat);
+                    ops_sf_fpu_8087_d8[(cpu_rmdat >> 3) & 0x1f](cpu_rmdat);
                     break;
                 case 0xd9:
-                    ops_sf_fpu_8087_d9[rmdat & 0xff](rmdat);
+                    ops_sf_fpu_8087_d9[cpu_rmdat & 0xff](cpu_rmdat);
                     break;
                 case 0xda:
-                    ops_sf_fpu_8087_da[rmdat & 0xff](rmdat);
+                    ops_sf_fpu_8087_da[cpu_rmdat & 0xff](cpu_rmdat);
                     break;
                 case 0xdb:
-                    ops_sf_fpu_8087_db[rmdat & 0xff](rmdat);
+                    ops_sf_fpu_8087_db[cpu_rmdat & 0xff](cpu_rmdat);
                     break;
                 case 0xdc:
-                    ops_sf_fpu_8087_dc[(rmdat >> 3) & 0x1f](rmdat);
+                    ops_sf_fpu_8087_dc[(cpu_rmdat >> 3) & 0x1f](cpu_rmdat);
                     break;
                 case 0xdd:
-                    ops_sf_fpu_8087_dd[rmdat & 0xff](rmdat);
+                    ops_sf_fpu_8087_dd[cpu_rmdat & 0xff](cpu_rmdat);
                     break;
                 case 0xde:
-                    ops_sf_fpu_8087_de[rmdat & 0xff](rmdat);
+                    ops_sf_fpu_8087_de[cpu_rmdat & 0xff](cpu_rmdat);
                     break;
                 case 0xdf:
-                    ops_sf_fpu_8087_df[rmdat & 0xff](rmdat);
+                    ops_sf_fpu_8087_df[cpu_rmdat & 0xff](cpu_rmdat);
                     break;
 
                 default:
                     break;
-            } else  switch (opcode) {
+            } else  switch (cpu_opcode) {
                 case 0xd8:
-                    ops_fpu_8087_d8[(rmdat >> 3) & 0x1f](rmdat);
+                    ops_fpu_8087_d8[(cpu_rmdat >> 3) & 0x1f](cpu_rmdat);
                     break;
                 case 0xd9:
-                    ops_fpu_8087_d9[rmdat & 0xff](rmdat);
+                    ops_fpu_8087_d9[cpu_rmdat & 0xff](cpu_rmdat);
                     break;
                 case 0xda:
-                    ops_fpu_8087_da[rmdat & 0xff](rmdat);
+                    ops_fpu_8087_da[cpu_rmdat & 0xff](cpu_rmdat);
                     break;
                 case 0xdb:
-                    ops_fpu_8087_db[rmdat & 0xff](rmdat);
+                    ops_fpu_8087_db[cpu_rmdat & 0xff](cpu_rmdat);
                     break;
                 case 0xdc:
-                    ops_fpu_8087_dc[(rmdat >> 3) & 0x1f](rmdat);
+                    ops_fpu_8087_dc[(cpu_rmdat >> 3) & 0x1f](cpu_rmdat);
                     break;
                 case 0xdd:
-                    ops_fpu_8087_dd[rmdat & 0xff](rmdat);
+                    ops_fpu_8087_dd[cpu_rmdat & 0xff](cpu_rmdat);
                     break;
                 case 0xde:
-                    ops_fpu_8087_de[rmdat & 0xff](rmdat);
+                    ops_fpu_8087_de[cpu_rmdat & 0xff](cpu_rmdat);
                     break;
                 case 0xdf:
-                    ops_fpu_8087_df[rmdat & 0xff](rmdat);
+                    ops_fpu_8087_df[cpu_rmdat & 0xff](cpu_rmdat);
                     break;
 
                 default:
@@ -3969,7 +3969,7 @@ execute_instruction(void)
             do_cycles_i(2);
 
             zero_cond = !(cpu_state.flags & Z_FLAG);
-            if (opcode == 0xe1)
+            if (cpu_opcode == 0xe1)
                 zero_cond = !zero_cond;
 
             /* read_operand8() */
@@ -4179,7 +4179,7 @@ execute_instruction(void)
             break;
 
         case 0xf4: /* HLT */
-            if (is_nec)
+            if (cpu_is_nec)
                 in_hlt = 1;
 
             if (!repeating) {
@@ -4203,7 +4203,7 @@ execute_instruction(void)
                 halted    = 1;
             }
 
-            if (is_nec)
+            if (cpu_is_nec)
                  in_hlt = 0;
             break;
 
@@ -4214,10 +4214,10 @@ execute_instruction(void)
         case 0xf6: /* Miscellaneuous Opcode Extensions, r/m8, imm8 */
             bits = 8;
             if (cpu_mod != 3)
-                do_cycles_i(is_nec ? 1 : 2);    /* load_operand() */
+                do_cycles_i(cpu_is_nec ? 1 : 2);    /* load_operand() */
             negate = !!in_rep;
 
-            if (is_nec && ((rmdat & 0x38) >= 0x20))  switch (rmdat & 0x38) {
+            if (cpu_is_nec && ((cpu_rmdat & 0x38) >= 0x20))  switch (cpu_rmdat & 0x38) {
                 case 0x20: /* MUL */
                     /* read_operand8() */
                     cpu_data = get_ea();
@@ -4282,7 +4282,7 @@ execute_instruction(void)
 
                     do_cycles((cpu_mod == 3) ? 11 : 17);
                     break;
-            } else  switch (rmdat & 0x38) {
+            } else  switch (cpu_rmdat & 0x38) {
                 case 0x00: /* TEST */
                 case 0x08:
                     /* read_operand8() */
@@ -4290,7 +4290,7 @@ execute_instruction(void)
                     /* read_operand8() */
                     cpu_src = biu_pfq_fetch();
 
-                    do_cycles_i(is_nec ? 1 : 2);
+                    do_cycles_i(cpu_is_nec ? 1 : 2);
 
                     /* math_op8() */
                     test(bits, cpu_data, cpu_src);
@@ -4300,7 +4300,7 @@ execute_instruction(void)
                     /* read_operand8() */
                     cpu_data = get_ea();
                     /* math_op8() */
-                    if ((rmdat & 0x38) == 0x10)
+                    if ((cpu_rmdat & 0x38) == 0x10)
                         cpu_data = ~cpu_data;
                     else {
                         cpu_src  = cpu_data;
@@ -4331,14 +4331,14 @@ execute_instruction(void)
                     AL = (uint8_t) cpu_data;
                     AH = (uint8_t) cpu_dest;
                     set_co_mul(bits, AH != ((AL & 0x80) == 0 ||
-                               (rmdat & 0x38) == 0x20 ? 0 : 0xff));
-                    if (!is_nec)
+                               (cpu_rmdat & 0x38) == 0x20 ? 0 : 0xff));
+                    if (!cpu_is_nec)
                         cpu_data = AH;
                     set_sf(bits);
                     set_pf();
                     /* NOTE: When implementing the V20, care should be taken to not change
                              the zero flag. */
-                    if (is_nec)
+                    if (cpu_is_nec)
                         cpu_state.flags = (cpu_state.flags & ~Z_FLAG) | (old_flags & Z_FLAG);
                     break;
 
@@ -4349,7 +4349,7 @@ execute_instruction(void)
 
                     cpu_src = cpu_data;
                     if (x86_div(AL, AH)) {
-                        if (!is_nec && negate)
+                        if (!cpu_is_nec && negate)
                             AL = -AL;
                         do_cycle();
                     }
@@ -4360,10 +4360,10 @@ execute_instruction(void)
         case 0xf7: /* Miscellaneuous Opcode Extensions, r/m16, imm16 */
             bits = 16;
             if (cpu_mod != 3)
-                do_cycles_i(is_nec ? 1 : 2);    /* load_operand() */
+                do_cycles_i(cpu_is_nec ? 1 : 2);    /* load_operand() */
             negate = !!in_rep;
 
-            if (is_nec && ((rmdat & 0x38) >= 0x20))  switch (rmdat & 0x38) {
+            if (cpu_is_nec && ((cpu_rmdat & 0x38) >= 0x20))  switch (cpu_rmdat & 0x38) {
                 case 0x20: /* MUL */
                     /* read_operand16() */
                     cpu_data = get_ea();
@@ -4431,7 +4431,7 @@ execute_instruction(void)
 
                     do_cycles((cpu_mod == 3) ? 13 : 23);
                     break;
-            } else  switch (rmdat & 0x38) {
+            } else  switch (cpu_rmdat & 0x38) {
                 case 0x00: /* TEST */
                 case 0x08:
                     /* read_operand16() */
@@ -4449,7 +4449,7 @@ execute_instruction(void)
                     /* read_operand16() */
                     cpu_data = get_ea();
                     /* math_op16() */
-                    if ((rmdat & 0x38) == 0x10)
+                    if ((cpu_rmdat & 0x38) == 0x10)
                         cpu_data = ~cpu_data;
                     else {
                         cpu_src  = cpu_data;
@@ -4480,13 +4480,13 @@ execute_instruction(void)
                     AX = cpu_data;
                     DX = cpu_dest;
                     set_co_mul(bits, DX != ((AX & 0x8000) == 0 ||
-                               (rmdat & 0x38) == 0x20 ? 0 : 0xffff));
+                               (cpu_rmdat & 0x38) == 0x20 ? 0 : 0xffff));
                     cpu_data = DX;
                     set_sf(bits);
                     set_pf();
                     /* NOTE: When implementing the V20, care should be taken to not change
                              the zero flag. */
-                    if (is_nec)
+                    if (cpu_is_nec)
                         cpu_state.flags = (cpu_state.flags & ~Z_FLAG) | (old_flags & Z_FLAG);
                     break;
 
@@ -4497,7 +4497,7 @@ execute_instruction(void)
 
                     cpu_src = cpu_data;
                     if (x86_div(AX, DX)) {
-                        if (!is_nec && negate)
+                        if (!cpu_is_nec && negate)
                             AX = -AX;
                         do_cycle();
                     }
@@ -4507,35 +4507,35 @@ execute_instruction(void)
 
         case 0xf8: /* CLCSTC */
         case 0xf9:
-            set_cf(opcode & 1);
+            set_cf(cpu_opcode & 1);
             break;
 
         case 0xfa: /* CLISTI */
         case 0xfb:
-            if ((opcode & 1) && !(cpu_state.flags & I_FLAG))
+            if ((cpu_opcode & 1) && !(cpu_state.flags & I_FLAG))
                 noint = 1;
 
-            set_if(opcode & 1);
+            set_if(cpu_opcode & 1);
             break;
 
         case 0xfc: /* CLDSTD */
         case 0xfd:
-            set_df(opcode & 1);
+            set_df(cpu_opcode & 1);
             break;
 
         case 0xfe:
             bits = 8;
             if (cpu_mod != 3)
-                do_cycles_i(is_nec ? 1 : 2);    /* load_operand() */
-            read_ea(((rmdat & 0x38) == 0x18) || ((rmdat & 0x38) == 0x28), bits);
-            switch (rmdat & 0x38) {
+                do_cycles_i(cpu_is_nec ? 1 : 2);    /* load_operand() */
+            read_ea(((cpu_rmdat & 0x38) == 0x18) || ((cpu_rmdat & 0x38) == 0x28), bits);
+            switch (cpu_rmdat & 0x38) {
                 case 0x00: /* INC rm */
                 case 0x08: /* DEC rm */
                     /* read_operand8() */
                     /* math_op8() */
                     cpu_dest = cpu_data;
                     cpu_src  = 1;
-                    if ((rmdat & 0x38) == 0x00) {
+                    if ((cpu_rmdat & 0x38) == 0x00) {
                         cpu_data = cpu_dest + cpu_src;
                         set_of_add(bits);
                     } else {
@@ -4661,16 +4661,16 @@ execute_instruction(void)
         case 0xff:
             bits = 16;
             if (cpu_mod != 3)
-                do_cycles_i(is_nec ? 1 : 2);    /* load_operand() */
-            read_ea(((rmdat & 0x38) == 0x18) || ((rmdat & 0x38) == 0x28), bits);
-            switch (rmdat & 0x38) {
+                do_cycles_i(cpu_is_nec ? 1 : 2);    /* load_operand() */
+            read_ea(((cpu_rmdat & 0x38) == 0x18) || ((cpu_rmdat & 0x38) == 0x28), bits);
+            switch (cpu_rmdat & 0x38) {
                 case 0x00: /* INC rm */
                 case 0x08: /* DEC rm */
                     /* read_operand16() */
                     /* math_op16() */
                     cpu_dest = cpu_data;
                     cpu_src  = 1;
-                    if ((rmdat & 0x38) == 0x00) {
+                    if ((cpu_rmdat & 0x38) == 0x00) {
                         cpu_data = cpu_dest + cpu_src;
                         set_of_add(bits);
                     } else {
@@ -4797,7 +4797,7 @@ execute_instruction(void)
             break;
 
         default:
-            vx0_log("Illegal opcode: %02X\n", opcode);
+            vx0_log("Illegal opcode: %02X\n", cpu_opcode);
             biu_pfq_fetchb();
             do_cycles(8);
             break;
@@ -4818,7 +4818,7 @@ execvx0(int cycs)
 
 #ifdef DEBUG_INSTRUCTIONS
         if (repeating) {
-            if ((opcode >= MIN_INS) && (opcode <= MAX_INS) && (opcode != SKIP_INS)) {
+            if ((cpu_opcode >= MIN_INS) && (cpu_opcode <= MAX_INS) && (cpu_opcode != SKIP_INS)) {
                 execx86_instruction();
                 goto check_completed;
             }
@@ -4833,11 +4833,11 @@ execvx0(int cycs)
                 clear_lock = 0;
             }
 
-            if (!is_nec || (cpu_state.flags & MD_FLAG)) {
+            if (!cpu_is_nec || (cpu_state.flags & MD_FLAG)) {
                 decode();
 
 #ifdef DEBUG_INSTRUCTIONS
-                if ((opcode >= MIN_INS) && (opcode <= MAX_INS) && (opcode != SKIP_INS)) {
+                if ((cpu_opcode >= MIN_INS) && (cpu_opcode <= MAX_INS) && (cpu_opcode != SKIP_INS)) {
                     oldc    = cpu_state.flags & C_FLAG;
 
                     execx86_instruction();
@@ -4851,7 +4851,7 @@ execvx0(int cycs)
             oldc    = cpu_state.flags & C_FLAG;
         }
 
-        vx0_log("[%04X:%04X] Opcode: %02X\n", CS, cpu_state.pc, opcode);
+        vx0_log("[%04X:%04X] Opcode: %02X\n", CS, cpu_state.pc, cpu_opcode);
 
         execute_instruction();
 
@@ -4859,7 +4859,7 @@ execvx0(int cycs)
 check_completed:
 #endif
         if (completed) {
-            if (opcode != 0xf4)
+            if (cpu_opcode != 0xf4)
                 finalize();
 
             check_interrupts();

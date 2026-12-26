@@ -4,19 +4,9 @@
 
 /* ---- stand-ins: no machine, no PCI ----------------------------------- */
 
-cpu_state_t     cpu_state;
+CPU_DEFINE_TEST_STUB();
 const machine_t machines[1];
 int             machine;
-uint32_t        cr4;
-uint32_t        dr[8];
-int             trap;
-int             cpu_dr_io_armed;
-uint16_t        io_port;
-uint32_t        io_val;
-uint8_t         io_size;
-uint8_t         io_write;
-uint8_t         io_cycle;
-uint8_t         io_cycle_smi;
 uint32_t        amstrad_latch;
 int             cpu_pc98_hooks;
 int             io_delay;

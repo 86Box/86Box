@@ -22,6 +22,7 @@
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
 #include <wchar.h>
@@ -101,12 +102,318 @@ cpu_cpuid_apic_probe_flags(uint32_t edx)
    operation on 486 and later CPUs enabled. */
 #define CPUID_DE (cpu_debug_regs_486 ? (1 << 2) : 0)
 
-/* Make sure this is as low as possible. */
-cpu_state_t cpu_state;
-fpu_state_t fpu_state;
+/* Primary (BSP) CPU context and active CPU pointer. */
+x86_cpu_t     cpu_bsp = {
+    ._nmi_enable             = 1,
+    ._cpl_override_wp_exempt = CPL_OVERRIDE_ON | CPL_OVERRIDE_TSS_WRITE | CPL_OVERRIDE_TSS_BUSY,
+    ._mmut_hit_r             = (uintptr_t) LOOKUP_INV,
+    ._mmut_hit_r2            = (uintptr_t) LOOKUP_INV,
+    ._mmut_hit_w             = (uintptr_t) LOOKUP_INV,
+    ._pccache                = 0xffffffff,
+    ._fpu_irq                = 13,
+    ._smm = {
+        ._old_rammask = 0xffffffff,
+        ._io_size     = 1,
+    },
+    ._ctrl = {
+        .throttle_period = 8,
+    },
+    ._is_main_cpu = 1,
+    ._started     = 1,
+    ._is486       = 1,
+};
+x86_cpu_t    *cpu_cur                        = &cpu_bsp;
+cpu_events_t *cpu_events_cur                 = &cpu_bsp._events;
+uintptr_t     cpu_cur_rbp                    = (uintptr_t) &cpu_bsp + 128;
+x86_cpu_t    *cpu_instances[CPU_MAX_CPUS]    = { &cpu_bsp };
+int           cpu_count                      = 1;
 
-/* Place this immediately after. */
-uint32_t abrt_error;
+x86_cpu_t *
+cpu_get_current(void)
+{
+    return cpu_cur;
+}
+
+x86_cpu_t *
+cpu_get_instance(int index)
+{
+    if (index < 0 || index >= cpu_count)
+        return NULL;
+    return cpu_instances[index];
+}
+
+int
+cpu_get_count(void)
+{
+    return cpu_count;
+}
+
+void
+cpu_switch(x86_cpu_t *target)
+{
+    if ((target == NULL) || (target == cpu_cur))
+        return;
+
+    int32_t dbg = cpu_events_cur->debugger;
+    int32_t fi  = cpu_events_cur->force_interpreter;
+
+    cpu_cur        = target;
+    cpu_events_cur = &target->_events;
+    cpu_cur_rbp    = (uintptr_t) target + 128;
+
+    target->_events.debugger          = dbg;
+    target->_events.force_interpreter = fi;
+}
+
+void
+cpu_notify_irq(uint8_t lapic_index)
+{
+    if (lapic_index < (uint8_t) cpu_count && cpu_instances[lapic_index] != NULL)
+        __atomic_store_n(&cpu_instances[lapic_index]->_events.irq, 1, __ATOMIC_RELEASE);
+    else
+        __atomic_store_n(&cpu_bsp._events.irq, 1, __ATOMIC_RELEASE);
+}
+
+void
+cpu_notify_irq_all(void)
+{
+    for (int i = 0; i < cpu_count; i++) {
+        if (cpu_instances[i] != NULL)
+            __atomic_store_n(&cpu_instances[i]->_events.irq, 1, __ATOMIC_RELEASE);
+    }
+}
+
+cpu_irq_notify_fn_t cpu_irq_notify_all_fn = cpu_notify_irq_all;
+
+x86_cpu_t *
+cpu_ap_create(int ap_index, uint8_t lapic_id)
+{
+    x86_cpu_t  *saved;
+    x86_cpu_t  *ap;
+    cpu_mmu_t  *mmu;
+
+    if (ap_index <= 0 || ap_index >= CPU_MAX_CPUS)
+        return NULL;
+    if (cpu_instances[ap_index] != NULL)
+        return cpu_instances[ap_index];
+
+    ap = (x86_cpu_t *) calloc(1, sizeof(x86_cpu_t));
+    if (ap == NULL)
+        return NULL;
+
+    mmu = cpu_mmu_alloc();
+    if (mmu == NULL) {
+        free(ap);
+        return NULL;
+    }
+
+    /* Copy architectural model / capability / timing config from BSP. */
+    ap->_cpu_f                    = cpu_bsp._cpu_f;
+    ap->_cpu_s                    = cpu_bsp._cpu_s;
+    ap->_cpu_effective            = cpu_bsp._cpu_effective;
+    ap->_CPUID                    = cpu_bsp._CPUID;
+    ap->_features                 = cpu_bsp._features;
+    ap->_CR4_mask                 = cpu_bsp._CR4_mask;
+    ap->_CR4_ignore               = cpu_bsp._CR4_ignore;
+    ap->_is8086                   = cpu_bsp._is8086;
+    ap->_is80c88                  = cpu_bsp._is80c88;
+    ap->_is186                    = cpu_bsp._is186;
+    ap->_is286                    = cpu_bsp._is286;
+    ap->_is386                    = cpu_bsp._is386;
+    ap->_is486                    = cpu_bsp._is486;
+    ap->_is586                    = cpu_bsp._is586;
+    ap->_is6117                   = cpu_bsp._is6117;
+    ap->_is386ex                  = cpu_bsp._is386ex;
+    ap->_is_am486                 = cpu_bsp._is_am486;
+    ap->_is_am486dxl              = cpu_bsp._is_am486dxl;
+    ap->_is_pentium               = cpu_bsp._is_pentium;
+    ap->_is_k5                    = cpu_bsp._is_k5;
+    ap->_is_k6                    = cpu_bsp._is_k6;
+    ap->_is_p6                    = cpu_bsp._is_p6;
+    ap->_is_cxsmm                 = cpu_bsp._is_cxsmm;
+    ap->_is_cx6x86                = cpu_bsp._is_cx6x86;
+    ap->_is_gxm                   = cpu_bsp._is_gxm;
+    ap->_isibm486                 = cpu_bsp._isibm486;
+    ap->_is_mazovia               = cpu_bsp._is_mazovia;
+    ap->_is_nec                   = cpu_bsp._is_nec;
+    ap->_israpidcad               = cpu_bsp._israpidcad;
+    ap->_is_vpc                   = cpu_bsp._is_vpc;
+    ap->_cpu_isintel              = cpu_bsp._cpu_isintel;
+    ap->_cpu_iscyrix              = cpu_bsp._cpu_iscyrix;
+    ap->_cpu_16bitbus             = cpu_bsp._cpu_16bitbus;
+    ap->_cpu_64bitbus             = cpu_bsp._cpu_64bitbus;
+    ap->_cpu_cyrix_alignment      = cpu_bsp._cpu_cyrix_alignment;
+    ap->_cpu_cpurst_on_sr         = cpu_bsp._cpu_cpurst_on_sr;
+    ap->_hascache                 = cpu_bsp._hascache;
+    ap->_hasfpu                   = cpu_bsp._hasfpu;
+    ap->_cpu_old_paging           = cpu_bsp._cpu_old_paging;
+    ap->_cpu_cache_int_enabled    = cpu_bsp._cpu_cache_int_enabled;
+    ap->_cpu_cache_ext_enabled    = cpu_bsp._cpu_cache_ext_enabled;
+    ap->_cpu_use_exec             = cpu_bsp._cpu_use_exec;
+    ap->_debug_regs_486           = cpu_bsp._debug_regs_486;
+    ap->_cpl_override_wp_exempt   = cpu_bsp._cpl_override_wp_exempt;
+    ap->_retf_checks_eip_limit    = cpu_bsp._retf_checks_eip_limit;
+    ap->_retf_stack_test          = cpu_bsp._retf_stack_test;
+    ap->_call_far_stack_test      = cpu_bsp._call_far_stack_test;
+    ap->_call_far_checks_eip_limit = cpu_bsp._call_far_checks_eip_limit;
+    ap->_int_frame_fault_restores = cpu_bsp._int_frame_fault_restores;
+    ap->_call_gate_fault_restores = cpu_bsp._call_gate_fault_restores;
+    ap->_far_load_order           = cpu_bsp._far_load_order;
+    ap->_task_busy_undo           = cpu_bsp._task_busy_undo;
+    ap->_exec                     = cpu_bsp._exec;
+    ap->_fpu_ferr_timing          = cpu_bsp._fpu_ferr_timing;
+    ap->_fpu_irq                  = cpu_bsp._fpu_irq;
+    ap->_ctrl.throttle_period     = cpu_bsp._ctrl.throttle_period;
+    ap->_ctrl.throttle_break      = cpu_bsp._ctrl.throttle_break;
+    ap->_smm._old_rammask          = 0xffffffff;
+    ap->_smm._io_size              = 1;
+    ap->_nmi_enable               = 1;
+    ap->_mmut_hit_r               = (uintptr_t) LOOKUP_INV;
+    ap->_mmut_hit_r2              = (uintptr_t) LOOKUP_INV;
+    ap->_mmut_hit_w               = (uintptr_t) LOOKUP_INV;
+    ap->_pccache                  = 0xffffffff;
+
+    /* Copy timing scalars. */
+    ap->_timing_rr                = cpu_bsp._timing_rr;
+    ap->_timing_mr                = cpu_bsp._timing_mr;
+    ap->_timing_mrl               = cpu_bsp._timing_mrl;
+    ap->_timing_rm                = cpu_bsp._timing_rm;
+    ap->_timing_rml               = cpu_bsp._timing_rml;
+    ap->_timing_mm                = cpu_bsp._timing_mm;
+    ap->_timing_mml               = cpu_bsp._timing_mml;
+    ap->_timing_bt                = cpu_bsp._timing_bt;
+    ap->_timing_bnt               = cpu_bsp._timing_bnt;
+    ap->_timing_int               = cpu_bsp._timing_int;
+    ap->_timing_int_rm            = cpu_bsp._timing_int_rm;
+    ap->_timing_int_v86           = cpu_bsp._timing_int_v86;
+    ap->_timing_int_pm            = cpu_bsp._timing_int_pm;
+    ap->_timing_int_pm_outer      = cpu_bsp._timing_int_pm_outer;
+    ap->_timing_iret_rm           = cpu_bsp._timing_iret_rm;
+    ap->_timing_iret_v86          = cpu_bsp._timing_iret_v86;
+    ap->_timing_iret_pm           = cpu_bsp._timing_iret_pm;
+    ap->_timing_iret_pm_outer     = cpu_bsp._timing_iret_pm_outer;
+    ap->_timing_call_rm           = cpu_bsp._timing_call_rm;
+    ap->_timing_call_pm           = cpu_bsp._timing_call_pm;
+    ap->_timing_call_pm_gate      = cpu_bsp._timing_call_pm_gate;
+    ap->_timing_call_pm_gate_inner = cpu_bsp._timing_call_pm_gate_inner;
+    ap->_timing_retf_rm           = cpu_bsp._timing_retf_rm;
+    ap->_timing_retf_pm           = cpu_bsp._timing_retf_pm;
+    ap->_timing_retf_pm_outer     = cpu_bsp._timing_retf_pm_outer;
+    ap->_timing_jmp_rm            = cpu_bsp._timing_jmp_rm;
+    ap->_timing_jmp_pm            = cpu_bsp._timing_jmp_pm;
+    ap->_timing_jmp_pm_gate       = cpu_bsp._timing_jmp_pm_gate;
+    ap->_timing_misaligned        = cpu_bsp._timing_misaligned;
+    ap->_timing_misaligned_x87_state = cpu_bsp._timing_misaligned_x87_state;
+
+    ap->_id            = ap_index;
+    ap->_lapic_index   = (uint8_t) ap_index;
+    ap->_is_main_cpu   = 1;
+    ap->_wait_for_sipi = 1;
+    ap->_started       = 0;
+
+    cpu_mmu_bind(ap, mmu);
+    x86_init_mod1_tables(ap);
+    mmx_init_cpu(ap);
+
+    cpu_instances[ap_index] = ap;
+    if (ap_index >= cpu_count)
+        cpu_count = ap_index + 1;
+    cpu_lapic_register_context(ap, (uint8_t) ap_index);
+    (void) lapic_id;
+
+    saved = cpu_cur;
+    cpu_ap_reset(ap, 1);
+    cpu_switch(saved);
+
+    return ap;
+}
+
+void
+cpu_ap_reset(x86_cpu_t *ap, int hard)
+{
+    x86_cpu_t *saved;
+
+    if (ap == NULL)
+        return;
+
+    saved = cpu_cur;
+    cpu_switch(ap);
+
+    memset(&ap->_state, 0, sizeof(ap->_state));
+    ap->_state.seg_cs.seg        = 0xf000;
+    ap->_state.seg_cs.base       = 0xffff0000;
+    ap->_state.seg_cs.limit      = 0xffff;
+    ap->_state.seg_cs.limit_low  = 0;
+    ap->_state.seg_cs.limit_high = 0xffff;
+    ap->_state.seg_cs.access     = 0x93;
+    ap->_state.seg_ds.limit      = 0xffff;
+    ap->_state.seg_ds.limit_high = 0xffff;
+    ap->_state.seg_ds.access     = 0x93;
+    ap->_state.seg_es.limit      = 0xffff;
+    ap->_state.seg_es.limit_high = 0xffff;
+    ap->_state.seg_es.access     = 0x93;
+    ap->_state.seg_ss.limit      = 0xffff;
+    ap->_state.seg_ss.limit_high = 0xffff;
+    ap->_state.seg_ss.access     = 0x93;
+    ap->_state.seg_fs.limit      = 0xffff;
+    ap->_state.seg_fs.limit_high = 0xffff;
+    ap->_state.seg_fs.access     = 0x93;
+    ap->_state.seg_gs.limit      = 0xffff;
+    ap->_state.seg_gs.limit_high = 0xffff;
+    ap->_state.seg_gs.access     = 0x93;
+    ap->_state.ea_seg            = &ap->_state.seg_ds;
+    ap->_state.pc                = 0xfff0;
+    ap->_state.flags             = 0x0002;
+    ap->_state.CR0.l             = 0x60000010;
+    ap->_cur_status              = 0;
+    ap->_use32                   = 0;
+    ap->_stack32                 = 0;
+    ap->_nmi_enable              = 1;
+    ap->_cr2                     = 0;
+    ap->_cr3                     = 0;
+    ap->_cr4                     = 0;
+    memset(ap->_dr, 0, sizeof(ap->_dr));
+    ap->_dr[6] = 0xffff0ff0;
+    ap->_dr[7] = 0x00000400;
+    ap->_gdt.limit = 0xffff;
+    ap->_idt.limit = 0xffff;
+    ap->_ldt.limit = 0xffff;
+    ap->_seg_tr.limit = 0xffff;
+    if (hard) {
+        memset(&ap->_fpu, 0, sizeof(ap->_fpu));
+        memset(&ap->_msr, 0, sizeof(ap->_msr));
+        cpu_tr_reset();
+    }
+    ap->_wait_for_sipi = 1;
+    ap->_started       = 0;
+    resetreadlookup_cpu(ap);
+
+    cpu_switch(saved);
+}
+
+void
+cpu_ap_destroy_all(void)
+{
+    cpu_switch(&cpu_bsp);
+
+    for (int i = 1; i < CPU_MAX_CPUS; i++) {
+        x86_cpu_t *ap = cpu_instances[i];
+        if (ap == NULL)
+            continue;
+        cpu_car_close(ap);
+        if (ap->_tr_cache != NULL) {
+            free(ap->_tr_cache);
+            ap->_tr_cache = NULL;
+        }
+        if (ap->_mmu != NULL) {
+            cpu_mmu_free(ap->_mmu);
+            ap->_mmu = NULL;
+        }
+        free(ap);
+        cpu_instances[i] = NULL;
+    }
+    cpu_count = 1;
+}
 
 #ifdef USE_DYNAREC
 const OpFn *x86_dynarec_opcodes;
@@ -179,10 +486,6 @@ const OpFn *x86_2386_opcodes_REPNE_286;
 const OpFn *x86_2386_opcodes_REPE;
 const OpFn *x86_2386_opcodes_REPNE;
 
-uint16_t cpu_fast_off_count;
-uint16_t cpu_fast_off_val;
-uint16_t temp_seg_data[4] = { 0, 0, 0, 0 };
-
 int isa_cycles;
 int cpu_inited;
 
@@ -216,9 +519,6 @@ int reg_op_waitstates; /* Extra cycles added to pure register/branch instruction
 int cpu_dram_line_fill; /* CPU cycles a 32-byte cache-line fill from DRAM takes beyond its
                            leadoff, set by chipsets that implement a DRAM burst timing
                            register; charged by the REP LODS loops per line read. */
-int cpu_cache_int_enabled;
-int cpu_cache_ext_enabled;
-int cpu_old_paging;
 int cpu_isa_speed;
 int cpu_pci_speed;
 int cpu_isa_pci_div;
@@ -228,118 +528,17 @@ int cpu_alt_reset;
 int cpu_dyn_accurate_fpu_env;
 int cpu_dyn_block_link = 1;
 int cpu_override;
-int cpu_effective;
 int cpu_multi;
-int cpu_16bitbus;
-int cpu_64bitbus;
-int cpu_cyrix_alignment;
-int cpu_cpurst_on_sr;
-int cpu_use_exec = 0;
 int cpu_override_interpreter;
 int cpu_legacy_808x;
-int CPUID;
 
 /* Board-supplied control of a stoppable CPU clock. Consulted only for the
  * 80C88, the only supported part with a static clock that can be halted and
- * resumed without losing state. A board that can hold the clock sets
- * cpu_clock_gated while it does so, and may install a query reporting whether
- * the clock is currently stopped; the query may wake the clock as a side
- * effect. The board clears both when it is removed. */
-int  cpu_clock_gated              = 0;
+ * resumed without losing state. */
 int (*cpu_clock_stop_query)(void) = NULL;
-
-int is80c88;
-int is186;
-int is_mazovia;
-int is_nec;
-int is286;
-int is386;
-int is6117;
-int is386ex;
-int retf_checks_eip_limit;
-int retf_stack_test;
-int call_far_stack_test;
-int call_far_checks_eip_limit;
-int int_frame_fault_restores;
-int call_gate_fault_restores;
-int far_load_order;
-int task_busy_undo;
-int is486 = 1;
-int is586 = 0;
-int cpu_isintel;
-int cpu_iscyrix;
-int hascache;
-int isibm486;
-int israpidcad;
-int is_vpc;
-int is_am486;
-int is_am486dxl;
-int is_pentium;
-int is_k5;
-int is_k6;
-int is_p6;
-int is_cxsmm;
-int is_cx6x86;
-int is_gxm;
-gxm_t gxm;
-int hasfpu;
-
-int fpu_irq = 13;
-
-int timing_rr;
-int timing_mr;
-int timing_mrl;
-int timing_rm;
-int timing_rml;
-int timing_mm;
-int timing_mml;
-int timing_bt;
-int timing_bnt;
-int timing_int;
-int timing_int_rm;
-int timing_int_v86;
-int timing_int_pm;
-int timing_int_pm_outer;
-int timing_iret_rm;
-int timing_iret_v86;
-int timing_iret_pm;
-int timing_iret_pm_outer;
-int timing_call_rm;
-int timing_call_pm;
-int timing_call_pm_gate;
-int timing_call_pm_gate_inner;
-int timing_retf_rm;
-int timing_retf_pm;
-int timing_retf_pm_outer;
-int timing_jmp_rm;
-int timing_jmp_pm;
-int timing_jmp_pm_gate;
-int timing_misaligned;
-int timing_misaligned_x87_state;
-
-uint32_t cpu_features;
-uint32_t cpu_fast_off_flags;
-
-uint32_t _tr[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
-
-/* 486 on-chip cache, shared with the TR3-TR5 cache test registers. */
-static uint32_t tr_cache_tag[256][4];     /* Tag (bits 31-11) and valid bit (bit 10). */
-static uint32_t tr_cache_data[256][4][4];
-static uint32_t tr_cache_fill_buf[4];
-static uint32_t tr_cache_read_buf[4];
 
 /* An 8087's or 80187's error output, when the board routes it to a 8259 */
 void (*fpu_int_line)(int level) = NULL;
-
-uint64_t cpu_CR4_mask;
-/* CR4 bits a write may set without #GP, but which always read 0 */
-uint64_t cpu_CR4_ignore;
-/* IGNNE#, asserted by a write to port F0h while FERR# is active */
-int fpu_ignne;
-/* When an unmasked x87 exception asserts FERR# (FPU_FERR_*) */
-int fpu_ferr_timing;
-/* FERR# asserted for the error ES holds (x87_ferr_assert) */
-int fpu_ferr;
 
 void
 fpu_int_set(int level)
@@ -355,36 +554,8 @@ uint64_t tsc = 0;
 double cpu_dmulti;
 double cpu_busspeed;
 
-msr_t msr;
-
-cyrix_t cyrix;
-
-cpu_family_t *cpu_f;
-CPU          *cpu_s;
-
-uint8_t do_translate  = 0;
-uint8_t do_translate2 = 0;
-
-void (*cpu_exec)(int32_t cycs);
-
-uint8_t ccr0;
-uint8_t ccr1;
-uint8_t ccr2;
-uint8_t ccr3;
-uint8_t ccr4;
-uint8_t ccr5;
-uint8_t ccr6;
-uint8_t ccr7;
-uint8_t cxpmr;
-
-uint8_t reg_30 = 0x00;
-uint8_t arr[24] = { 0 };
-uint8_t rcr[8] = { 0 };
-
 /* Table for FXTRACT. */
 double exp_pow_table[0x800];
-
-static int cyrix_addr;
 
 static void    cpu_write(uint16_t addr, uint8_t val, void *priv);
 static uint8_t cpu_read(uint16_t addr, void *priv);
@@ -676,29 +847,29 @@ cpu_get_family(const char *internal_name)
 }
 
 static int
-cpu_is_486_upgrade(const cpu_family_t *cpu_family, const CPU *cpu_s)
+cpu_is_486_upgrade(const cpu_family_t *cpu_family, const CPU *cpu_entry)
 {
     const char *family   = cpu_family->internal_name;
-    const int   intel_sx = !strcmp(family, "i486sx") && cpu_s->cpu_type == CPU_i486SX;
-    const int   intel_dx = (!strcmp(family, "i486dx") || !strcmp(family, "i486dx2")) && cpu_s->cpu_type == CPU_i486DX;
+    const int   intel_sx = !strcmp(family, "i486sx") && cpu_entry->cpu_type == CPU_i486SX;
+    const int   intel_dx = (!strcmp(family, "i486dx") || !strcmp(family, "i486dx2")) && cpu_entry->cpu_type == CPU_i486DX;
     /* Intel DX4 uses the SL-enhanced core in the catalogue. Admit
        that requested family, but not the other enhanced families. */
-    const int      intel_dx4        = !strcmp(family, "idx4") && cpu_s->cpu_type == CPU_i486DX_SLENH;
-    const int      amd_sx           = !strcmp(family, "am486sx") && cpu_s->cpu_type == CPU_Am486SX;
-    const int      amd_dx           = (!strcmp(family, "am486dx") || !strcmp(family, "am486dx2") || !strcmp(family, "am486dx4")) && cpu_s->cpu_type == CPU_Am486DX;
+    const int      intel_dx4        = !strcmp(family, "idx4") && cpu_entry->cpu_type == CPU_i486DX_SLENH;
+    const int      amd_sx           = !strcmp(family, "am486sx") && cpu_entry->cpu_type == CPU_Am486SX;
+    const int      amd_dx           = (!strcmp(family, "am486dx") || !strcmp(family, "am486dx2") || !strcmp(family, "am486dx4")) && cpu_entry->cpu_type == CPU_Am486DX;
     const double   expected_multi   = (intel_dx4 || !strcmp(family, "am486dx4")) ? 3.0
                                     : (!strcmp(family, "i486dx2") || !strcmp(family, "am486dx2")) ? 2.0
                                                                                                   : 1.0;
     const uint32_t expected_package = !strcmp(family, "am486dx4") ? CPU_PKG_SOCKET3 : CPU_PKG_SOCKET1;
 
-    return (intel_sx || intel_dx || intel_dx4 || amd_sx || amd_dx) && (cpu_family->package & expected_package) && cpu_s->multi == expected_multi && cpu_s->rspeed >= 16000000 && cpu_s->rspeed <= 100000000;
+    return (intel_sx || intel_dx || intel_dx4 || amd_sx || amd_dx) && (cpu_family->package & expected_package) && cpu_entry->multi == expected_multi && cpu_entry->rspeed >= 16000000 && cpu_entry->rspeed <= 100000000;
 }
 
 uint8_t
 cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
 {
     const machine_t *machine_s = &machines[machine];
-    const CPU       *cpu_s     = &cpu_family->cpus[cpu];
+    const CPU       *cpu_entry     = &cpu_family->cpus[cpu];
     uint32_t         packages;
     uint32_t         bus_speed;
     uint8_t          i;
@@ -709,13 +880,13 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
 
     /* The VX has only 8 and 10 MHz clocks. The usual bus tolerance would
        also admit the 9.54 MHz V30. */
-    if (machine_s->init == machine_pc9801vx_init && ((cpu_s->rspeed != 8000000 && cpu_s->rspeed != 10000000) || cpu_s->multi != 1.0))
+    if (machine_s->init == machine_pc9801vx_init && ((cpu_entry->rspeed != 8000000 && cpu_entry->rspeed != 10000000) || cpu_entry->multi != 1.0))
         return 0;
 
     /* The EC 1834 runs its K1810WM86 at 4.9152 MHz. The bus tolerance can't
        tell that from the Mazovia 1016's 4.77 MHz. */
     if ((cpu_family->package & CPU_PKG_8086_MAZOVIA) &&
-        ((machine_s->init == machine_xt_ec1834_init) != (cpu_s->rspeed == 4915200)))
+        ((machine_s->init == machine_xt_ec1834_init) != (cpu_entry->rspeed == 4915200)))
         return 0;
 
     if (machine_s->init == machine_pc9801da_init) {
@@ -724,7 +895,7 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
 
         /* Keep the DA's 486 upgrade path gated by the same option as before;
            386SX and SX-package upgrades are excluded by the machine table. */
-        if (upgraded && cpu_is_486_upgrade(cpu_family, cpu_s))
+        if (upgraded && cpu_is_486_upgrade(cpu_family, cpu_entry))
             return 1;
     }
 
@@ -732,9 +903,9 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
         /* NEC's BX4/U2 has DX2-66; Intel DX4-100 is its documented ODP, and
          * the 83 MHz Pentium OverDrive (P24T) matches its 33 MHz bus.
          * Do not expose other Socket 3 CPUs merely because their package fits. */
-        const int dx2          = (!strcmp(cpu_family->internal_name, "i486dx2") || !strcmp(cpu_family->internal_name, "i486dx2_slenh")) && cpu_s->rspeed == 66666666 && cpu_s->multi == 2.0;
-        const int dx4          = !strcmp(cpu_family->internal_name, "idx4") && cpu_s->rspeed == 100000000 && cpu_s->multi == 3.0;
-        const int pentium_p24t = !strcmp(cpu_family->internal_name, "pentium_p24t") && (cpu_s->rspeed == 62500000 || cpu_s->rspeed == 83333333) && cpu_s->multi == 2.5;
+        const int dx2          = (!strcmp(cpu_family->internal_name, "i486dx2") || !strcmp(cpu_family->internal_name, "i486dx2_slenh")) && cpu_entry->rspeed == 66666666 && cpu_entry->multi == 2.0;
+        const int dx4          = !strcmp(cpu_family->internal_name, "idx4") && cpu_entry->rspeed == 100000000 && cpu_entry->multi == 3.0;
+        const int pentium_p24t = !strcmp(cpu_family->internal_name, "pentium_p24t") && (cpu_entry->rspeed == 62500000 || cpu_entry->rspeed == 83333333) && cpu_entry->multi == 2.5;
         if (!(dx2 || dx4 || pentium_p24t))
             return 0;
     }
@@ -743,9 +914,9 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
         /* The measured PC-9821Xe10's CPU is an Am486DX4 (reset signature
          * 0432h, no CPUID), which the firmware's 063Dh strap turns into a
          * DX4 at 100 MHz. */
-        const int idx4 = !strcmp(cpu_family->internal_name, "idx4") && cpu_s->rspeed == 100000000 && cpu_s->multi == 3.0;
-        const int am486dx4 = !strcmp(cpu_family->internal_name, "am486dx4") && cpu_s->rspeed == 100000000 && cpu_s->multi == 3.0;
-        const int pentium_p24t = !strcmp(cpu_family->internal_name, "pentium_p24t") && cpu_s->rspeed == 83333333 && cpu_s->multi == 2.5;
+        const int idx4 = !strcmp(cpu_family->internal_name, "idx4") && cpu_entry->rspeed == 100000000 && cpu_entry->multi == 3.0;
+        const int am486dx4 = !strcmp(cpu_family->internal_name, "am486dx4") && cpu_entry->rspeed == 100000000 && cpu_entry->multi == 3.0;
+        const int pentium_p24t = !strcmp(cpu_family->internal_name, "pentium_p24t") && cpu_entry->rspeed == 83333333 && cpu_entry->multi == 2.5;
         if (!(idx4 || am486dx4 || pentium_p24t))
             return 0;
     }
@@ -764,18 +935,18 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
          * (120 MHz) on an A20 interposer (MTSA-M1T, PK-686P125).  Upgrades
          * needing CPU speeds 86Box has no 60 MHz entry for are not offered. */
         const int p54c = !strcmp(cpu_family->internal_name, "pentium_p54c") &&
-                         (((cpu_s->rspeed == 90000000) && (cpu_s->multi == 1.5)) ||
-                          ((cpu_s->rspeed == 120000000) && (cpu_s->multi == 2.0)) ||
-                          ((cpu_s->rspeed == 150000000) && (cpu_s->multi == 2.5)));
+                         (((cpu_entry->rspeed == 90000000) && (cpu_entry->multi == 1.5)) ||
+                          ((cpu_entry->rspeed == 120000000) && (cpu_entry->multi == 2.0)) ||
+                          ((cpu_entry->rspeed == 150000000) && (cpu_entry->multi == 2.5)));
         const int wc   = (!strcmp(cpu_family->internal_name, "winchip") || !strcmp(cpu_family->internal_name, "winchip2")) &&
-                         cpu_s->rspeed == 240000000 && cpu_s->multi == 4.0;
+                         cpu_entry->rspeed == 240000000 && cpu_entry->multi == 4.0;
         const int k5   = (!strcmp(cpu_family->internal_name, "k5_ssa5") || !strcmp(cpu_family->internal_name, "k5_5k86")) &&
-                         (((cpu_s->rspeed == 90000000) && (cpu_s->multi == 1.5)) ||
-                          ((cpu_s->rspeed == 105000000) && (cpu_s->multi == 1.75)));
-        const int cx   = !strcmp(cpu_family->internal_name, "cx6x86") && cpu_s->rspeed == 120000000 && cpu_s->multi == 2.0;
+                         (((cpu_entry->rspeed == 90000000) && (cpu_entry->multi == 1.5)) ||
+                          ((cpu_entry->rspeed == 105000000) && (cpu_entry->multi == 1.75)));
+        const int cx   = !strcmp(cpu_family->internal_name, "cx6x86") && cpu_entry->rspeed == 120000000 && cpu_entry->multi == 2.0;
         /* 66 MHz parts on interposers, run at 60 MHz times their multiplier
          * (cpu_select_clock()); the interposer supplies their voltage. */
-        if (machine_pc98_cpu_board_speed(machine, cpu_family->internal_name, cpu_s->rspeed, cpu_s->multi))
+        if (machine_pc98_cpu_board_speed(machine, cpu_family->internal_name, cpu_entry->rspeed, cpu_entry->multi))
             return 1;
         if (!(p54c || wc || k5 || cx))
             return 0;
@@ -801,15 +972,15 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
         return 1;
 
     /* Cyrix 6x86MX on the NuPRO 592. */
-    if (((cpu_s->cyrix_id & 0xff00) == 0x0400) && (machine_s->init == machine_at_nupro592_init))
+    if (((cpu_entry->cyrix_id & 0xff00) == 0x0400) && (machine_s->init == machine_at_nupro592_init))
         return 0;
 
     /* Hardwired multipliers on Cobalt machines. */
-    if ((machine_s->init == machine_at_cobalt3k_init) && (cpu_s->multi != machine_s->cpu.min_multi) && (cpu_s->multi != machine_s->cpu.max_multi))
+    if ((machine_s->init == machine_at_cobalt3k_init) && (cpu_entry->multi != machine_s->cpu.min_multi) && (cpu_entry->multi != machine_s->cpu.max_multi))
         return 0;
 
     /* Tandy VIS only shipped with 12 MHz 286. */
-    if ((machine_s->init == machine_at_tandy_vis_init) && (cpu_s->rspeed != 12500000))
+    if ((machine_s->init == machine_at_tandy_vis_init) && (cpu_entry->rspeed != 12500000))
         return 0;
 
     /* Check CPU blocklist. */
@@ -817,15 +988,15 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
         i = 0;
 
         while (machine_s->cpu.block[i]) {
-            if (machine_s->cpu.block[i++] == cpu_s->cpu_type)
+            if (machine_s->cpu.block[i++] == cpu_entry->cpu_type)
                 return 0;
         }
     }
 
-    bus_speed = cpu_s->rspeed / cpu_s->multi;
+    bus_speed = cpu_entry->rspeed / cpu_entry->multi;
 
     /* Require a documented bus limit for overclocked Pentium OverDrive profiles. */
-    if ((cpu_s->cpu_type == CPU_P24T) && (cpu_s->rspeed > 83333333) &&
+    if ((cpu_entry->cpu_type == CPU_P24T) && (cpu_entry->rspeed > 83333333) &&
         (bus_speed > machine_s->cpu.max_bus))
         return 0;
 
@@ -838,37 +1009,37 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
         return 0;
 
     /* Minimum voltage with 0.1V tolerance. */
-    if (machine_s->cpu.min_voltage && (cpu_s->voltage < (machine_s->cpu.min_voltage - 100)))
+    if (machine_s->cpu.min_voltage && (cpu_entry->voltage < (machine_s->cpu.min_voltage - 100)))
         return 0;
 
     /* Maximum voltage with 0.1V tolerance. */
-    if (machine_s->cpu.max_voltage && (cpu_s->voltage > (machine_s->cpu.max_voltage + 100)))
+    if (machine_s->cpu.max_voltage && (cpu_entry->voltage > (machine_s->cpu.max_voltage + 100)))
         return 0;
 
     /* Account for CPUs which use a different internal multiplier than specified by jumpers. */
-    multi = cpu_s->multi;
+    multi = cpu_entry->multi;
 
     /* Don't care about multiplier compatibility on fixed multiplier CPUs. */
-    if (cpu_s->cpu_flags & CPU_FIXED_MULTIPLIER)
+    if (cpu_entry->cpu_flags & CPU_FIXED_MULTIPLIER)
         return 1;
     else if (cpu_family->package & CPU_PKG_SOCKET5_7) {
-        if ((multi == 1.5) && (cpu_s->cpu_type == CPU_5K86) && (machine_s->cpu.min_multi > 1.5)) /* K5 5k86 */
+        if ((multi == 1.5) && (cpu_entry->cpu_type == CPU_5K86) && (machine_s->cpu.min_multi > 1.5)) /* K5 5k86 */
             multi = 2.0;
         else if (multi == 1.75) /* K5 5k86 */
             multi = 2.5;
         else if (multi == 2.0) {
-            if (cpu_s->cpu_type == CPU_5K86) /* K5 5k86 */
+            if (cpu_entry->cpu_type == CPU_5K86) /* K5 5k86 */
                 multi = 3.0;
             /* K6-2+ / K6-3+ */
-            else if ((cpu_s->cpu_type == CPU_K6_2P) || (cpu_s->cpu_type == CPU_K6_3P))
+            else if ((cpu_entry->cpu_type == CPU_K6_2P) || (cpu_entry->cpu_type == CPU_K6_3P))
                 multi = 2.5;
-            else if (((cpu_s->cpu_type == CPU_WINCHIP) || (cpu_s->cpu_type == CPU_WINCHIP2)) && (machine_s->cpu.min_multi > 2.0)) /* WinChip (2) */
+            else if (((cpu_entry->cpu_type == CPU_WINCHIP) || (cpu_entry->cpu_type == CPU_WINCHIP2)) && (machine_s->cpu.min_multi > 2.0)) /* WinChip (2) */
                 multi = 2.5;
         } else if (multi == (7.0 / 3.0)) /* WinChip 2A - 2.33x */
             multi = 5.0;
         else if (multi == (8.0 / 3.0)) /* WinChip 2A - 2.66x */
             multi = 5.5;
-        else if ((multi == 3.0) && (cpu_s->cpu_type == CPU_Cx6x86 || cpu_s->cpu_type == CPU_Cx6x86L)) /* 6x86(L) */
+        else if ((multi == 3.0) && (cpu_entry->cpu_type == CPU_Cx6x86 || cpu_entry->cpu_type == CPU_Cx6x86L)) /* 6x86(L) */
             multi = 1.5;
         else if (multi == (10.0 / 3.0)) /* WinChip 2A - 3.33x */
             multi = 2.0;
@@ -876,16 +1047,16 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
             multi = 1.5;
         else if (multi == 4.0) {
             /* WinChip (2) */
-            if ((cpu_s->cpu_type == CPU_WINCHIP) || (cpu_s->cpu_type == CPU_WINCHIP2)) {
+            if ((cpu_entry->cpu_type == CPU_WINCHIP) || (cpu_entry->cpu_type == CPU_WINCHIP2)) {
                 if (machine_s->cpu.min_multi >= 1.5)
                     multi = 1.5;
                 else if (machine_s->cpu.min_multi >= 3.5)
                     multi = 3.5;
                 else if (machine_s->cpu.min_multi >= 4.5)
                     multi = 4.5;
-            } else if ((cpu_s->cpu_type == CPU_Cx6x86) || (cpu_s->cpu_type == CPU_Cx6x86L)) /* 6x86(L) */
+            } else if ((cpu_entry->cpu_type == CPU_Cx6x86) || (cpu_entry->cpu_type == CPU_Cx6x86L)) /* 6x86(L) */
                 multi = 3.0;
-        } else if ((multi == 5.0) && ((cpu_s->cpu_type == CPU_WINCHIP) || (cpu_s->cpu_type == CPU_WINCHIP2)) && (machine_s->cpu.min_multi > 5.0)) /* WinChip (2) */
+        } else if ((multi == 5.0) && ((cpu_entry->cpu_type == CPU_WINCHIP) || (cpu_entry->cpu_type == CPU_WINCHIP2)) && (machine_s->cpu.min_multi > 5.0)) /* WinChip (2) */
             multi = 5.5;
         else if (multi == 6.0) /* K6-2(+) / K6-3(+) */
             multi = 2.0;
@@ -980,6 +1151,9 @@ SF_FPU_reset(void)
 void
 cpu_set(void)
 {
+    cpu_mmu_init_bsp();
+    x86_init_mod1_tables(cpu_cur);
+
     if (cpu_f == NULL)
         return;
 
@@ -1014,7 +1188,7 @@ cpu_set(void)
     is80c88     = (cpu_s->cpu_type == CPU_80C88);
     is8086      = (cpu_s->cpu_type > CPU_8088) && !is80c88 && (cpu_s->cpu_type != CPU_V20) && (cpu_s->cpu_type != CPU_188);
     is_mazovia  = (cpu_s->cpu_type == CPU_8086_MAZOVIA);
-    is_nec      = (cpu_s->cpu_type == CPU_V20) || (cpu_s->cpu_type == CPU_V30);
+    cpu_is_nec      = (cpu_s->cpu_type == CPU_V20) || (cpu_s->cpu_type == CPU_V30);
     is186       = (cpu_s->cpu_type == CPU_186) || (cpu_s->cpu_type == CPU_188) || (cpu_s->cpu_type == CPU_V20) || (cpu_s->cpu_type == CPU_V30);
     is286       = (cpu_s->cpu_type >= CPU_286);
     is386       = (cpu_s->cpu_type >= CPU_386SX);
@@ -1662,7 +1836,7 @@ cpu_set(void)
     codegen_timing_set(&codegen_timing_486);
 #endif /* USE_DYNAREC */
 
-    memset(&msr, 0, sizeof(msr));
+    memset(&cpu_msr, 0, sizeof(cpu_msr));
 
     timing_misaligned   = 0;
     cpu_cyrix_alignment = 0;
@@ -2268,9 +2442,9 @@ cpu_set(void)
             cpu_features = CPU_FEATURE_RDTSC | CPU_FEATURE_MMX | CPU_FEATURE_MSR | CPU_FEATURE_CR4;
             if (cpu_s->cpu_type == CPU_WINCHIP2)
                 cpu_features |= CPU_FEATURE_3DNOW;
-            msr.fcr = (1 << 8) | (1 << 9) | (1 << 12) | (1 << 16) | (1 << 19) | (1 << 21);
+            cpu_msr.fcr = (1 << 8) | (1 << 9) | (1 << 12) | (1 << 16) | (1 << 19) | (1 << 21);
             if (cpu_s->cpu_type == CPU_WINCHIP2)
-                msr.fcr |= (1 << 18) | (1 << 20);
+                cpu_msr.fcr |= (1 << 18) | (1 << 20);
             cpu_CR4_mask = CR4_TSD | CR4_DE | CR4_MCE | CR4_PCE;
             /* VME, PVI and PSE are always 0, and setting them is no #GP */
             cpu_CR4_ignore = CR4_VME | CR4_PVI | CR4_PSE;
@@ -2772,7 +2946,7 @@ cpu_set(void)
             timing_misaligned = 2;
 
             cpu_features = CPU_FEATURE_RDTSC | CPU_FEATURE_MMX | CPU_FEATURE_MSR | CPU_FEATURE_CR4 | CPU_FEATURE_3DNOW;
-            msr.fcr      = (1 << 7) | (1 << 8) | (1 << 9) | (1 << 12) | (1 << 16) | (1 << 18) | (1 << 19) | (1 << 20) | (1 << 21);
+            cpu_msr.fcr      = (1 << 7) | (1 << 8) | (1 << 9) | (1 << 12) | (1 << 16) | (1 << 18) | (1 << 19) | (1 << 20) | (1 << 21);
             cpu_CR4_mask = CR4_TSD | CR4_DE | CR4_MCE | CR4_PCE | CR4_PGE;
             /* VME, PVI and PSE are always 0, and setting them is no #GP */
             cpu_CR4_ignore = CR4_VME | CR4_PVI | CR4_PSE;
@@ -2834,9 +3008,9 @@ cpu_set(void)
                 cpu_exec = exec386_2386;
     } else if (cpu_s->cpu_type >= CPU_286)
         cpu_exec = exec386_2386;
-    else if (is_nec && cpu_legacy_808x)
+    else if (cpu_is_nec && cpu_legacy_808x)
         cpu_exec = execvx0;
-    else if (!is186 || is_nec)
+    else if (!is186 || cpu_is_nec)
         cpu_exec = cpu_legacy_808x ? execx86 : execxtce;
     else
         cpu_exec = execx86;
@@ -2855,6 +3029,12 @@ void
 cpu_close(void)
 {
     cpu_inited = 0;
+    cpu_ap_destroy_all();
+    cpu_car_close(&cpu_bsp);
+    if (cpu_bsp._tr_cache != NULL) {
+        free(cpu_bsp._tr_cache);
+        cpu_bsp._tr_cache = NULL;
+    }
     cpu_lapic_reset_all();
     /* Drop callbacks on teardown so LAPIC does not retain stale CPU hooks. */
     lapic_set_index_source(NULL);
@@ -3050,25 +3230,25 @@ cpu_CPUID(void)
         case CPU_WINCHIP:
             if (!EAX) {
                 EAX = 0x00000001;
-                if (msr.fcr2 & (1 << 14)) {
-                    EBX = msr.fcr3 >> 32;
-                    ECX = msr.fcr3 & 0xffffffff;
-                    EDX = msr.fcr2 >> 32;
+                if (cpu_msr.fcr2 & (1 << 14)) {
+                    EBX = cpu_msr.fcr3 >> 32;
+                    ECX = cpu_msr.fcr3 & 0xffffffff;
+                    EDX = cpu_msr.fcr2 >> 32;
                 } else {
                     EBX = 0x746e6543; /* CentaurHauls */
                     ECX = 0x736c7561;
                     EDX = 0x48727561;
                 }
             } else if (EAX == 1) {
-                EAX = ((msr.fcr2 & 0x0ff0) ? ((msr.fcr2 & 0x0ff0) | (CPUID & 0xf00f)) : CPUID);
+                EAX = ((cpu_msr.fcr2 & 0x0ff0) ? ((cpu_msr.fcr2 & 0x0ff0) | (CPUID & 0xf00f)) : CPUID);
                 EBX = ECX = 0;
                 EDX       = CPUID_FPU | CPUID_DE | CPUID_TSC | CPUID_MSR;
                 if (cpu_has_feature(CPU_FEATURE_CX8))
                     EDX |= CPUID_CMPXCHG8B;
-                if (msr.fcr & (1 << 9))
+                if (cpu_msr.fcr & (1 << 9))
                     EDX |= CPUID_MMX;
                 /* MCE reports the FCR enable: set unless DMCE (bit 4) */
-                if (!(msr.fcr & (1 << 4)))
+                if (!(cpu_msr.fcr & (1 << 4)))
                     EDX |= CPUID_MCE;
             } else if (EAX == 0xc0000000) {
                 /* EAX is left as C0000000h: the machine-specific features
@@ -3085,10 +3265,10 @@ cpu_CPUID(void)
             switch (EAX) {
                 case 0:
                     EAX = 0x00000001;
-                    if (msr.fcr2 & (1 << 14)) {
-                        EBX = msr.fcr3 >> 32;
-                        ECX = msr.fcr3 & 0xffffffff;
-                        EDX = msr.fcr2 >> 32;
+                    if (cpu_msr.fcr2 & (1 << 14)) {
+                        EBX = cpu_msr.fcr3 >> 32;
+                        ECX = cpu_msr.fcr3 & 0xffffffff;
+                        EDX = cpu_msr.fcr2 >> 32;
                     } else {
                         EBX = 0x746e6543; /* CentaurHauls */
                         ECX = 0x736c7561;
@@ -3096,14 +3276,14 @@ cpu_CPUID(void)
                     }
                     break;
                 case 1:
-                    EAX = ((msr.fcr2 & 0x0ff0) ? ((msr.fcr2 & 0x0ff0) | (CPUID & 0xf00f)) : CPUID);
+                    EAX = ((cpu_msr.fcr2 & 0x0ff0) ? ((cpu_msr.fcr2 & 0x0ff0) | (CPUID & 0xf00f)) : CPUID);
                     EBX = ECX = 0;
                     EDX       = CPUID_FPU | CPUID_DE | CPUID_TSC | CPUID_MSR;
                     if (cpu_has_feature(CPU_FEATURE_CX8))
                         EDX |= CPUID_CMPXCHG8B;
-                    if (msr.fcr & (1 << 9))
+                    if (cpu_msr.fcr & (1 << 9))
                         EDX |= CPUID_MMX;
-                    if (!(msr.fcr & (1 << 4)))
+                    if (!(cpu_msr.fcr & (1 << 4)))
                         EDX |= CPUID_MCE;
                     break;
                 case 0x80000000:
@@ -3114,11 +3294,11 @@ cpu_CPUID(void)
                     EDX = CPUID_FPU | CPUID_DE | CPUID_TSC | CPUID_MSR;
                     if (cpu_has_feature(CPU_FEATURE_CX8))
                         EDX |= CPUID_CMPXCHG8B;
-                    if (msr.fcr & (1 << 9))
+                    if (cpu_msr.fcr & (1 << 9))
                         EDX |= CPUID_MMX;
                     if (cpu_has_feature(CPU_FEATURE_3DNOW))
                         EDX |= CPUID_3DNOW;
-                    if (!(msr.fcr & (1 << 4)))
+                    if (!(cpu_msr.fcr & (1 << 4)))
                         EDX |= CPUID_MCE;
                     break;
 
@@ -3127,7 +3307,7 @@ cpu_CPUID(void)
                     EBX = 0x436e6957;
                     ECX = 0x20706968;
                     /* "-3D" only while 3DNow! is enabled (FCR bit 20) */
-                    EDX = (msr.fcr & (1 << 20)) ? 0x44332d32 : 0x00000032;
+                    EDX = (cpu_msr.fcr & (1 << 20)) ? 0x44332d32 : 0x00000032;
                     break;
 
                 case 0x80000005:      /*Cache information*/
@@ -3554,7 +3734,7 @@ cpu_CPUID(void)
                    Return anything non-zero in bits 32-63 of the BIOS signature MSR
                    to indicate there has been an update.
                  */
-                msr.bbl_cr_dx[3] = 0xffffffff00000000ULL;
+                cpu_msr.bbl_cr_dx[3] = 0xffffffff00000000ULL;
             } else if (EAX == 2) {
                 EAX = 0x03020101; /* Instruction TLB: 4 KB pages, 4-way set associative, 32 entries
                                      Instruction TLB: 4 MB pages, fully associative, 2 entries
@@ -3584,7 +3764,7 @@ cpu_CPUID(void)
                    Return anything non-zero in bits 32-63 of the BIOS signature MSR
                    to indicate there has been an update.
                  */
-                msr.bbl_cr_dx[3] = 0xffffffff00000000ULL;
+                cpu_msr.bbl_cr_dx[3] = 0xffffffff00000000ULL;
             } else if (EAX == 2) {
                 EAX = 0x03020101; /* Instruction TLB: 4 KB pages, 4-way set associative, 32 entries
                                      Instruction TLB: 4 MB pages, fully associative, 2 entries
@@ -3614,7 +3794,7 @@ cpu_CPUID(void)
                    Return anything non-zero in bits 32-63 of the BIOS signature MSR
                    to indicate there has been an update.
                  */
-                msr.bbl_cr_dx[3] = 0xffffffff00000000ULL;
+                cpu_msr.bbl_cr_dx[3] = 0xffffffff00000000ULL;
             } else if (EAX == 2) {
                 EAX = 0x03020101; /* Instruction TLB: 4 KB pages, 4-way set associative, 32 entries
                                      Instruction TLB: 4 MB pages, fully associative, 2 entries
@@ -3640,10 +3820,10 @@ cpu_CPUID(void)
             switch (EAX) {
                 case 0:
                     EAX = 0x00000001;
-                    if (msr.fcr2 & (1 << 14)) {
-                        EBX = msr.fcr3 >> 32;
-                        ECX = msr.fcr3 & 0xffffffff;
-                        EDX = msr.fcr2 >> 32;
+                    if (cpu_msr.fcr2 & (1 << 14)) {
+                        EBX = cpu_msr.fcr3 >> 32;
+                        ECX = cpu_msr.fcr3 & 0xffffffff;
+                        EDX = cpu_msr.fcr2 >> 32;
                     } else {
                         EBX = 0x746e6543; /* CentaurHauls */
                         ECX = 0x736c7561;
@@ -3651,12 +3831,12 @@ cpu_CPUID(void)
                     }
                     break;
                 case 1:
-                    EAX = ((msr.fcr2 & 0x0ff0) ? ((msr.fcr2 & 0x0ff0) | (CPUID & 0xf00f)) : CPUID);
+                    EAX = ((cpu_msr.fcr2 & 0x0ff0) ? ((cpu_msr.fcr2 & 0x0ff0) | (CPUID & 0xf00f)) : CPUID);
                     EBX = ECX = 0;
                     EDX       = CPUID_FPU | CPUID_DE | CPUID_TSC | CPUID_MSR | CPUID_MCE | CPUID_MMX | CPUID_MTRR;
                     if (cpu_has_feature(CPU_FEATURE_CX8))
                         EDX |= CPUID_CMPXCHG8B;
-                    if (msr.fcr & (1 << 7))
+                    if (cpu_msr.fcr & (1 << 7))
                         EDX |= CPUID_PGE;
                     break;
                 case 0x80000000:
@@ -3667,7 +3847,7 @@ cpu_CPUID(void)
                     EDX = CPUID_FPU | CPUID_DE | CPUID_TSC | CPUID_MSR | CPUID_MCE | CPUID_MMX | CPUID_MTRR | CPUID_3DNOW;
                     if (cpu_has_feature(CPU_FEATURE_CX8))
                         EDX |= CPUID_CMPXCHG8B;
-                    if (msr.fcr & (1 << 7))
+                    if (cpu_msr.fcr & (1 << 7))
                         EDX |= CPUID_PGE;
                     break;
                 case 0x80000002:      /* Processor name string */
@@ -3713,18 +3893,18 @@ amd_k6_bf(void)
 void
 cpu_ven_reset(void)
 {
-    memset(&msr, 0, sizeof(msr));
+    memset(&cpu_msr, 0, sizeof(cpu_msr));
     /* Vendor reset resyncs CPU-owned LAPIC mirrors before model-specific MSRs. */
     cpu_lapic_ven_reset();
 
     switch (cpu_s->cpu_type) {
         case CPU_WINCHIP:
         case CPU_WINCHIP2:
-            msr.fcr      = (1 << 8) | (1 << 9) | (1 << 12) | (1 << 16) | (1 << 19) | (1 << 21);
-            msr.mcr_ctrl = 0xf8000000;
+            cpu_msr.fcr      = (1 << 8) | (1 << 9) | (1 << 12) | (1 << 16) | (1 << 19) | (1 << 21);
+            cpu_msr.mcr_ctrl = 0xf8000000;
             if (cpu_s->cpu_type == CPU_WINCHIP2) {
-                msr.fcr      |= (1 << 18) | (1 << 20);
-                msr.mcr_ctrl |= (1 << 17);
+                cpu_msr.fcr      |= (1 << 18) | (1 << 20);
+                cpu_msr.mcr_ctrl |= (1 << 17);
             }
             break;
 
@@ -3734,13 +3914,13 @@ cpu_ven_reset(void)
         case CPU_K6_2C:
             /* PSOR: NOL2 (no L2 on the K6-2 CXT), the stepping in bits 7-4,
                bit 3 clear and the BF pins in bits 2-0 (21329, Table 13) */
-            msr.amd_psor = ((cpu_s->cpu_type >= CPU_K6_3) ? 0x000ULL : 0x100ULL) | ((CPUID & 0xf) << 4) | amd_k6_bf();
+            cpu_msr.amd_psor = ((cpu_s->cpu_type >= CPU_K6_3) ? 0x000ULL : 0x100ULL) | ((CPUID & 0xf) << 4) | amd_k6_bf();
             fallthrough;
         case CPU_K6_2:
         case CPU_K5:
         case CPU_5K86:
         case CPU_K6:
-            msr.amd_efer = (cpu_s->cpu_type >= CPU_K6_2C) ? 2ULL : 0ULL;
+            cpu_msr.amd_efer = (cpu_s->cpu_type >= CPU_K6_2C) ? 2ULL : 0ULL;
             break;
 
         case CPU_Cx6x86MX:
@@ -3751,30 +3931,30 @@ cpu_ven_reset(void)
             ccr4 = 0x80;
             ccr5 = 0x00;
             ccr6 = 0x00;
-            memset(arr, 0x00, 24);
-            memset(rcr, 0x00, 3);
+            memset(cpu_cur->_cyrix_ctx.arr, 0x00, 24);
+            memset(cpu_cur->_cyrix_ctx.rcr, 0x00, 3);
             cyrix.arr[3].base = 0x00;
             cyrix.arr[3].size = 0; /* Disabled */
             cyrix.smhr &= ~SMHR_VALID;
             CPUID = cpu_s->cpuid_model;
-            reg_30 = 0xff;
+            cpu_cur->_cyrix_ctx.reg_30 = 0xff;
             break;
 
         case CPU_PENTIUMPRO:
         case CPU_PENTIUM2:
         case CPU_PENTIUM2D:
-            msr.mtrr_cap = 0x00000508ULL;
-            msr.ebl_cr_poweron = 0x04000000; /* Low Power Mode Enable */
+            cpu_msr.mtrr_cap = 0x00000508ULL;
+            cpu_msr.ebl_cr_poweron = 0x04000000; /* Low Power Mode Enable */
 
             /* 4 GB cacheable space on Deschutes 651h and later (including the 1632h
                Overdrive) according to the Pentium II Processor Specification Update.
                Covington 651h (no L2 cache) reports the same 512 MB value as Klamath. */
             if (CPUID >= (!strncmp(cpu_f->internal_name, "celeron", 7) ? 0x660 : 0x651))
-                msr.bbl_cr_ctl3 |= 0x00300000;
+                cpu_msr.bbl_cr_ctl3 |= 0x00300000;
             break;
 
         case CPU_CYRIX3S:
-            msr.fcr = (1 << 7) | (1 << 8) | (1 << 9) | (1 << 12) | (1 << 16) | (1 << 18) | (1 << 19) |
+            cpu_msr.fcr = (1 << 7) | (1 << 8) | (1 << 9) | (1 << 12) | (1 << 16) | (1 << 18) | (1 << 19) |
                       (1 << 20) | (1 << 21);
             break;
     }
@@ -3815,25 +3995,25 @@ cpu_RDMSR(void)
             switch (ECX) {
                 /* Processor Operation Register */
                 case 0x1000:
-                    EAX = msr.ibm_por & ((cpu_s->cpu_type > CPU_IBM386SLC) ? 0xffeff : 0xfeff);
+                    EAX = cpu_msr.ibm_por & ((cpu_s->cpu_type > CPU_IBM386SLC) ? 0xffeff : 0xfeff);
                     break;
 
                 /* Cache Region Control Register */
                 case 0x1001:
-                    EAX = msr.ibm_crcr & 0xffffffff;
-                    EDX = (msr.ibm_crcr >> 32) & 0x0000ffff;
+                    EAX = cpu_msr.ibm_crcr & 0xffffffff;
+                    EDX = (cpu_msr.ibm_crcr >> 32) & 0x0000ffff;
                     break;
 
                 /* Processor Operation Register */
                 case 0x1002:
                     if ((cpu_s->cpu_type > CPU_IBM386SLC) && cpu_s->multi)
-                        EAX = msr.ibm_por2 & 0x3f000000;
+                        EAX = cpu_msr.ibm_por2 & 0x3f000000;
                     break;
 
                 /* Processor Control Register */
                 case 0x1004:
                     if (cpu_s->cpu_type > CPU_IBM486SLC)
-                        EAX = msr.ibm_pcr & 0x00d6001a;
+                        EAX = cpu_msr.ibm_pcr & 0x00d6001a;
                     break;
             }
             break;
@@ -3844,41 +4024,44 @@ cpu_RDMSR(void)
             switch (ECX) {
                 /* Pentium Processor Parity Reversal Register */
                 case 0x02:
-                    EAX = msr.tr1;
+                    EAX = cpu_msr.tr1;
                     break;
                 /* Pentium Processor New Feature Control */
                 case 0x0e:
-                    EAX = msr.tr12;
+                    EAX = cpu_msr.tr12;
                     break;
                 /* Time Stamp Counter */
                 case 0x10:
                     if (tsc_msr_sync())
                         break;
-                    EAX = tsc & 0xffffffff;
-                    EDX = tsc >> 32;
+                    {
+                        uint64_t cpu_tsc = tsc + cpu_cur->_tsc_offset;
+                        EAX = cpu_tsc & 0xffffffff;
+                        EDX = cpu_tsc >> 32;
+                    }
                     break;
                 /* Performance Monitor - Control and Event Select */
                 case 0x11:
-                    EAX = msr.cesr;
+                    EAX = cpu_msr.cesr;
                     break;
                 /* Performance Monitor - Event Counter 0 */
                 case 0x12:
-                    EAX = msr.pmc[0] & 0xffffffff;
-                    EDX = msr.pmc[0] >> 32;
+                    EAX = cpu_msr.pmc[0] & 0xffffffff;
+                    EDX = cpu_msr.pmc[0] >> 32;
                     break;
                 /* Performance Monitor - Event Counter 1 */
                 case 0x13:
-                    EAX = msr.pmc[1] & 0xffffffff;
-                    EDX = msr.pmc[1] >> 32;
+                    EAX = cpu_msr.pmc[1] & 0xffffffff;
+                    EDX = cpu_msr.pmc[1] >> 32;
                     break;
                 /* Feature Control Register */
                 case 0x107:
-                    EAX = msr.fcr;
+                    EAX = cpu_msr.fcr;
                     break;
                 /* Feature Control Register 2 */
                 case 0x108:
-                    EAX = msr.fcr2 & 0xffffffff;
-                    EDX = msr.fcr2 >> 32;
+                    EAX = cpu_msr.fcr2 & 0xffffffff;
+                    EDX = cpu_msr.fcr2 >> 32;
                     break;
                 /* Feature Control Register 4 */
                 case 0x10a:
@@ -3886,7 +4069,7 @@ cpu_RDMSR(void)
                     break;
                 /* Memory Configuration Register Control */
                 case 0x120:
-                    EAX = msr.mcr_ctrl;
+                    EAX = cpu_msr.mcr_ctrl;
                     break;
                 /* Unknown */
                 case 0x131:
@@ -3910,8 +4093,11 @@ cpu_RDMSR(void)
                 case 0x10:
                     if (tsc_msr_sync())
                         break;
-                    EAX = tsc & 0xffffffff;
-                    EDX = tsc >> 32;
+                    {
+                        uint64_t cpu_tsc = tsc + cpu_cur->_tsc_offset;
+                        EAX = cpu_tsc & 0xffffffff;
+                        EDX = cpu_tsc >> 32;
+                    }
                     break;
                 /* EBL_CR_POWERON - Processor Hard Power-On Configuration */
                 case 0x2a:
@@ -3949,8 +4135,8 @@ cpu_RDMSR(void)
                     break;
                 /* PERFCTR1 - Performance Counter Register 1 */
                 case 0xc2:
-                    EAX = msr.perfctr[1] & 0xffffffff;
-                    EDX = msr.perfctr[1] >> 32;
+                    EAX = cpu_msr.perfctr[1] & 0xffffffff;
+                    EDX = cpu_msr.perfctr[1] >> 32;
                     break;
                 /* BBL_CR_CTL3 - L2 Cache Control Register 3 */
                 case 0x11e:
@@ -3962,53 +4148,53 @@ cpu_RDMSR(void)
                     break;
                 /* EVNTSEL1 - Performance Counter Event Select 1 */
                 case 0x187:
-                    EAX = msr.evntsel[1] & 0xffffffff;
-                    EDX = msr.evntsel[1] >> 32;
+                    EAX = cpu_msr.evntsel[1] & 0xffffffff;
+                    EDX = cpu_msr.evntsel[1] >> 32;
                     break;
                 /* Feature Control Register */
                 case 0x1107:
-                    EAX = msr.fcr;
+                    EAX = cpu_msr.fcr;
                     break;
                 /* Feature Control Register 2 */
                 case 0x1108:
-                    EAX = msr.fcr2 & 0xffffffff;
-                    EDX = msr.fcr2 >> 32;
+                    EAX = cpu_msr.fcr2 & 0xffffffff;
+                    EDX = cpu_msr.fcr2 >> 32;
                     break;
                 /* ECX & 0: MTRRphysBase0 ... MTRRphysBase7
                    ECX & 1: MTRRphysMask0 ... MTRRphysMask7 */
                 case 0x200 ... 0x20f:
                     if (ECX & 1) {
-                        EAX = msr.mtrr_physmask[(ECX - 0x200) >> 1] & 0xffffffff;
-                        EDX = msr.mtrr_physmask[(ECX - 0x200) >> 1] >> 32;
+                        EAX = cpu_msr.mtrr_physmask[(ECX - 0x200) >> 1] & 0xffffffff;
+                        EDX = cpu_msr.mtrr_physmask[(ECX - 0x200) >> 1] >> 32;
                     } else {
-                        EAX = msr.mtrr_physbase[(ECX - 0x200) >> 1] & 0xffffffff;
-                        EDX = msr.mtrr_physbase[(ECX - 0x200) >> 1] >> 32;
+                        EAX = cpu_msr.mtrr_physbase[(ECX - 0x200) >> 1] & 0xffffffff;
+                        EDX = cpu_msr.mtrr_physbase[(ECX - 0x200) >> 1] >> 32;
                     }
                     break;
                 /* MTRRfix64K_00000 */
                 case 0x250:
-                    EAX = msr.mtrr_fix64k_8000 & 0xffffffff;
-                    EDX = msr.mtrr_fix64k_8000 >> 32;
+                    EAX = cpu_msr.mtrr_fix64k_8000 & 0xffffffff;
+                    EDX = cpu_msr.mtrr_fix64k_8000 >> 32;
                     break;
                 /* MTRRfix16K_80000 */
                 case 0x258:
-                    EAX = msr.mtrr_fix16k_8000 & 0xffffffff;
-                    EDX = msr.mtrr_fix16k_8000 >> 32;
+                    EAX = cpu_msr.mtrr_fix16k_8000 & 0xffffffff;
+                    EDX = cpu_msr.mtrr_fix16k_8000 >> 32;
                     break;
                 /* MTRRfix16K_A0000 */
                 case 0x259:
-                    EAX = msr.mtrr_fix16k_a000 & 0xffffffff;
-                    EDX = msr.mtrr_fix16k_a000 >> 32;
+                    EAX = cpu_msr.mtrr_fix16k_a000 & 0xffffffff;
+                    EDX = cpu_msr.mtrr_fix16k_a000 >> 32;
                     break;
                 /* MTRRfix4K_C0000 ... MTRRfix4K_F8000 */
                 case 0x268 ... 0x26f:
-                    EAX = msr.mtrr_fix4k[ECX - 0x268] & 0xffffffff;
-                    EDX = msr.mtrr_fix4k[ECX - 0x268] >> 32;
+                    EAX = cpu_msr.mtrr_fix4k[ECX - 0x268] & 0xffffffff;
+                    EDX = cpu_msr.mtrr_fix4k[ECX - 0x268] >> 32;
                     break;
                 /* MTRRdefType */
                 case 0x2ff:
-                    EAX = msr.mtrr_deftype & 0xffffffff;
-                    EDX = msr.mtrr_deftype >> 32;
+                    EAX = cpu_msr.mtrr_deftype & 0xffffffff;
+                    EDX = cpu_msr.mtrr_deftype >> 32;
                     break;
             }
             break;
@@ -4028,19 +4214,19 @@ cpu_RDMSR(void)
             switch (ECX) {
                 /* Machine Check Address Register */
                 case 0x00000000:
-                    EAX = msr.mcar & 0xffffffff;
-                    EDX = msr.mcar >> 32;
+                    EAX = cpu_msr.mcar & 0xffffffff;
+                    EDX = cpu_msr.mcar >> 32;
                     break;
                 /* Machine Check Type Register */
                 case 0x00000001:
-                    EAX = msr.mctr & 0xffffffff;
-                    EDX = msr.mctr >> 32;
+                    EAX = cpu_msr.mctr & 0xffffffff;
+                    EDX = cpu_msr.mctr >> 32;
                     break;
                 /* Test Register 12 (not on the K5) */
                 case 0x0000000e:
                     if (cpu_s->cpu_type <= CPU_5K86)
                         goto amd_k_invalid_rdmsr;
-                    EAX = msr.tr12;
+                    EAX = cpu_msr.tr12;
                     break;
                 /* Time Stamp Counter */
                 case 0x00000010:
@@ -4053,93 +4239,93 @@ cpu_RDMSR(void)
                 case 0x00000082:
                     if (cpu_s->cpu_type > CPU_5K86)
                         goto amd_k_invalid_rdmsr;
-                    EAX = msr.amd_aar & 0xffffffff;
+                    EAX = cpu_msr.amd_aar & 0xffffffff;
                     /* EDX is left unchanged! */
                     break;
                 /* Hardware Configuration Register (the K5 only) */
                 case 0x00000083:
                     if (cpu_s->cpu_type > CPU_5K86)
                         goto amd_k_invalid_rdmsr;
-                    EAX = msr.amd_hwcr & 0xffffffff;
-                    EDX = msr.amd_hwcr >> 32;
+                    EAX = cpu_msr.amd_hwcr & 0xffffffff;
+                    EDX = cpu_msr.amd_hwcr >> 32;
                     break;
                 /* Write Allocate Top-of-Memory and Control Register */
                 case 0x00000085:
                     /* Models 1 to 3 from stepping 4 */
                     if ((cpu_s->cpu_type != CPU_5K86) || ((CPUID & 0xf) < 4))
                         goto amd_k_invalid_rdmsr;
-                    EAX = msr.amd_watmcr & 0xffffffff;
-                    EDX = msr.amd_watmcr >> 32;
+                    EAX = cpu_msr.amd_watmcr & 0xffffffff;
+                    EDX = cpu_msr.amd_watmcr >> 32;
                     break;
                 /* Write Allocate Programmable Memory Range Register */
                 case 0x00000086:
                     /* Models 1 to 3 from stepping 4 */
                     if ((cpu_s->cpu_type != CPU_5K86) || ((CPUID & 0xf) < 4))
                         goto amd_k_invalid_rdmsr;
-                    EAX = msr.amd_wapmrr & 0xffffffff;
-                    EDX = msr.amd_wapmrr >> 32;
+                    EAX = cpu_msr.amd_wapmrr & 0xffffffff;
+                    EDX = cpu_msr.amd_wapmrr >> 32;
                     break;
                 /* Extended Feature Enable Register (not on the K5) */
                 case 0xc0000080:
                     if (cpu_s->cpu_type <= CPU_5K86)
                         goto amd_k_invalid_rdmsr;
-                    EAX = msr.amd_efer & 0xffffffff;
-                    EDX = msr.amd_efer >> 32;
+                    EAX = cpu_msr.amd_efer & 0xffffffff;
+                    EDX = cpu_msr.amd_efer >> 32;
                     break;
                 /* SYSCALL Target Address Register */
                 case 0xc0000081:
                     if (cpu_s->cpu_type < CPU_K6_2)
                         goto amd_k_invalid_rdmsr;
 
-                    EAX = msr.amd_star & 0xffffffff;
-                    EDX = msr.amd_star >> 32;
+                    EAX = cpu_msr.amd_star & 0xffffffff;
+                    EDX = cpu_msr.amd_star >> 32;
                     break;
                 /* Write-Handling Control Register (not on the K5) */
                 case 0xc0000082:
                     if (cpu_s->cpu_type <= CPU_5K86)
                         goto amd_k_invalid_rdmsr;
-                    EAX = msr.amd_whcr & 0xffffffff;
-                    EDX = msr.amd_whcr >> 32;
+                    EAX = cpu_msr.amd_whcr & 0xffffffff;
+                    EDX = cpu_msr.amd_whcr >> 32;
                     break;
                 /* UC/WC Cacheability Control Register */
                 case 0xc0000085:
                     if (cpu_s->cpu_type < CPU_K6_2C)
                         goto amd_k_invalid_rdmsr;
 
-                    EAX = msr.amd_uwccr & 0xffffffff;
-                    EDX = msr.amd_uwccr >> 32;
+                    EAX = cpu_msr.amd_uwccr & 0xffffffff;
+                    EDX = cpu_msr.amd_uwccr >> 32;
                     break;
                 /* Enhanced Power Management Register */
                 case 0xc0000086:
                     if (cpu_s->cpu_type < CPU_K6_2P)
                         goto amd_k_invalid_rdmsr;
 
-                    EAX = msr.amd_epmr & 0xffffffff;
-                    EDX = msr.amd_epmr >> 32;
+                    EAX = cpu_msr.amd_epmr & 0xffffffff;
+                    EDX = cpu_msr.amd_epmr >> 32;
                     break;
                 /* Processor State Observability Register */
                 case 0xc0000087:
                     if (cpu_s->cpu_type < CPU_K6_2C)
                         goto amd_k_invalid_rdmsr;
 
-                    EAX = msr.amd_psor & 0xffffffff;
-                    EDX = msr.amd_psor >> 32;
+                    EAX = cpu_msr.amd_psor & 0xffffffff;
+                    EDX = cpu_msr.amd_psor >> 32;
                     break;
                 /* Page Flush/Invalidate Register */
                 case 0xc0000088:
                     if (cpu_s->cpu_type < CPU_K6_2C)
                         goto amd_k_invalid_rdmsr;
 
-                    EAX = msr.amd_pfir & 0xffffffff;
-                    EDX = msr.amd_pfir >> 32;
+                    EAX = cpu_msr.amd_pfir & 0xffffffff;
+                    EDX = cpu_msr.amd_pfir >> 32;
                     break;
                 /* Level-2 Cache Array Access Register */
                 case 0xc0000089:
                     if (cpu_s->cpu_type < CPU_K6_3)
                         goto amd_k_invalid_rdmsr;
 
-                    EAX = msr.amd_l2aar & 0xffffffff;
-                    EDX = msr.amd_l2aar >> 32;
+                    EAX = cpu_msr.amd_l2aar & 0xffffffff;
+                    EDX = cpu_msr.amd_l2aar >> 32;
                     break;
                 default:
 amd_k_invalid_rdmsr:
@@ -4161,72 +4347,72 @@ amd_k_invalid_rdmsr:
                 /* Machine Check Exception Address */
                 case 0x00000000:
                 case 0x80000000:
-                    EAX = msr.mcar & 0xffffffff;
-                    EDX = msr.mcar >> 32;
+                    EAX = cpu_msr.mcar & 0xffffffff;
+                    EDX = cpu_msr.mcar >> 32;
                     break;
                 /* Machine Check Exception Type */
                 case 0x00000001:
                 case 0x80000001:
-                    EAX = msr.mctr & 0xffffffff;
-                    EDX = msr.mctr >> 32;
-                    msr.mctr &= ~0x1; /* clear the machine check pending bit */
+                    EAX = cpu_msr.mctr & 0xffffffff;
+                    EDX = cpu_msr.mctr >> 32;
+                    cpu_msr.mctr &= ~0x1; /* clear the machine check pending bit */
                     break;
                 /* TR1 - Parity Reversal Test Register */
                 case 0x00000002:
                 case 0x80000002:
-                    EAX = msr.tr1;
+                    EAX = cpu_msr.tr1;
                     break;
                 /* TR2 - Instruction Cache End Bit */
                 case 0x00000004:
                 case 0x80000004:
                     if (cpu_s->cpu_type == CPU_PENTIUMMMX)
                         goto pentium_invalid_rdmsr;
-                    EAX = msr.tr2;
+                    EAX = cpu_msr.tr2;
                     break;
                 /* TR3 - Cache Test Data */
                 case 0x00000005:
                 case 0x80000005:
-                    EAX = msr.tr3;
+                    EAX = cpu_msr.tr3;
                     break;
                 /* TR4 - Cache Test Tag */
                 case 0x00000006:
                 case 0x80000006:
-                    EAX = msr.tr4;
+                    EAX = cpu_msr.tr4;
                     break;
                 /* TR5 - Cache Test Control */
                 case 0x00000007:
                 case 0x80000007:
-                    EAX = msr.tr5;
+                    EAX = cpu_msr.tr5;
                     break;
                 /* TR6 - TLB Test Command */
                 case 0x00000008:
                 case 0x80000008:
-                    EAX = msr.tr6;
+                    EAX = cpu_msr.tr6;
                     break;
                 /* TR7 - TLB Test Data */
                 case 0x00000009:
                 case 0x80000009:
-                    EAX = msr.tr7;
+                    EAX = cpu_msr.tr7;
                     break;
                 /* TR9 - Branch Target Buffer Tag */
                 case 0x0000000b:
                 case 0x8000000b:
-                    EAX = msr.tr9;
+                    EAX = cpu_msr.tr9;
                     break;
                 /* TR10 - Branch Target Buffer Target */
                 case 0x0000000c:
                 case 0x8000000c:
-                    EAX = msr.tr10;
+                    EAX = cpu_msr.tr10;
                     break;
                 /* TR11 - Branch Target Buffer Control */
                 case 0x0000000d:
                 case 0x8000000d:
-                    EAX = msr.tr11;
+                    EAX = cpu_msr.tr11;
                     break;
                 /* TR12 - New Feature Control */
                 case 0x0000000e:
                 case 0x8000000e:
-                    EAX = msr.tr12;
+                    EAX = cpu_msr.tr12;
                     break;
                 /* Time Stamp Counter */
                 case 0x00000010:
@@ -4239,19 +4425,19 @@ amd_k_invalid_rdmsr:
                 /* Performance Monitor - Control and Event Select */
                 case 0x00000011:
                 case 0x80000011:
-                    EAX = msr.cesr;
+                    EAX = cpu_msr.cesr;
                     break;
                 /* Performance Monitor - Event Counter 0 */
                 case 0x00000012:
                 case 0x80000012:
-                    EAX = msr.pmc[0] & 0xffffffff;
-                    EDX = msr.pmc[0] >> 32;
+                    EAX = cpu_msr.pmc[0] & 0xffffffff;
+                    EDX = cpu_msr.pmc[0] >> 32;
                     break;
                 /* Performance Monitor - Event Counter 1 */
                 case 0x00000013:
                 case 0x80000013:
-                    EAX = msr.pmc[1] & 0xffffffff;
-                    EDX = msr.pmc[1] >> 32;
+                    EAX = cpu_msr.pmc[1] & 0xffffffff;
+                    EDX = cpu_msr.pmc[1] >> 32;
                     break;
                 /* Unknown */
                 case 0x00000014:
@@ -4277,7 +4463,7 @@ amd_k_invalid_rdmsr:
                 /* Floating point - last non-control exception opcode - part
                    of FSTENV/FSAVE'd environment */
                 case 0x8000001b:
-                    EAX = msr.fp_last_xcpt;
+                    EAX = cpu_msr.fp_last_xcpt;
                     break;
                 /* Unknown */
                 case 0x8000001c:
@@ -4285,15 +4471,15 @@ amd_k_invalid_rdmsr:
                     break;
                 /* Probe Mode Control */
                 case 0x8000001d:
-                    EAX = msr.probe_ctl;
+                    EAX = cpu_msr.probe_ctl;
                     break;
                 /* Unknown, possibly scratchpad register */
                 case 0x8000001e:
-                    EAX = msr.ecx8000001e;
+                    EAX = cpu_msr.ecx8000001e;
                     break;
                 /* Unknown, possibly scratchpad register */
                 case 0x8000001f:
-                    EAX = msr.ecx8000001f;
+                    EAX = cpu_msr.ecx8000001f;
                     break;
                 /* Reserved/Unimplemented */
                 case 0x80000003:
@@ -4333,36 +4519,39 @@ pentium_invalid_rdmsr:
             switch (ECX) {
                 /* Test Data */
                 case 0x03:
-                    EAX = msr.tr3;
+                    EAX = cpu_msr.tr3;
                     break;
                 /* Test Address */
                 case 0x04:
-                    EAX = msr.tr4;
+                    EAX = cpu_msr.tr4;
                     break;
                 /* Test Command/Status */
                 case 0x05:
-                    EAX = msr.tr5;
+                    EAX = cpu_msr.tr5;
                     break;
                 /* Time Stamp Counter */
                 case 0x10:
                     if (tsc_msr_sync())
                         break;
-                    EAX = tsc & 0xffffffff;
-                    EDX = tsc >> 32;
+                    {
+                        uint64_t cpu_tsc = tsc + cpu_cur->_tsc_offset;
+                        EAX = cpu_tsc & 0xffffffff;
+                        EDX = cpu_tsc >> 32;
+                    }
                     break;
                 /* Performance Monitor - Control and Event Select */
                 case 0x11:
-                    EAX = msr.cesr;
+                    EAX = cpu_msr.cesr;
                     break;
                 /* Performance Monitor - Event Counter 0 */
                 case 0x12:
-                    EAX = msr.pmc[0] & 0xffffffff;
-                    EDX = msr.pmc[0] >> 32;
+                    EAX = cpu_msr.pmc[0] & 0xffffffff;
+                    EDX = cpu_msr.pmc[0] >> 32;
                     break;
                 /* Performance Monitor - Event Counter 1 */
                 case 0x13:
-                    EAX = msr.pmc[1] & 0xffffffff;
-                    EDX = msr.pmc[1] >> 32;
+                    EAX = cpu_msr.pmc[1] & 0xffffffff;
+                    EDX = cpu_msr.pmc[1] >> 32;
                     break;
             }
             cpu_log("RDMSR: ECX = %08X, val = %08X%08X\n", ECX, EDX, EAX);
@@ -4384,8 +4573,11 @@ pentium_invalid_rdmsr:
                 case 0x10:
                     if (tsc_msr_sync())
                         break;
-                    EAX = tsc & 0xffffffff;
-                    EDX = tsc >> 32;
+                    {
+                        uint64_t cpu_tsc = tsc + cpu_cur->_tsc_offset;
+                        EAX = cpu_tsc & 0xffffffff;
+                        EDX = cpu_tsc >> 32;
+                    }
                     break;
                 /* IA32_PLATFORM_ID - Platform ID */
                 case 0x17:
@@ -4409,15 +4601,15 @@ pentium_invalid_rdmsr:
                         EAX = apic_base_msr & 0xffffffff;
                         EDX = apic_base_msr >> 32;
                     } else {
-                        EAX = msr.apic_base & 0xffffffff;
-                        EDX = msr.apic_base >> 32;
+                        EAX = cpu_msr.apic_base & 0xffffffff;
+                        EDX = cpu_msr.apic_base >> 32;
                     }
                     cpu_log("APIC_BASE read : %08X%08X\n", EDX, EAX);
                     break;
                 /* Unknown (undocumented?) MSR used by the Hyper-V BIOS */
                 case 0x20:
-                    EAX = msr.ecx20 & 0xffffffff;
-                    EDX = msr.ecx20 >> 32;
+                    EAX = cpu_msr.ecx20 & 0xffffffff;
+                    EDX = cpu_msr.ecx20 >> 32;
                     break;
                 /* Unknown */
                 case 0x21:
@@ -4427,7 +4619,7 @@ pentium_invalid_rdmsr:
                 /* EBL_CR_POWERON - Processor Hard Power-On Configuration */
                 case 0x2a:
                     /* Bits 1-4, 6, 7 and 26 read back what was written */
-                    EAX = (0xc4000000 & ~0x040000de) | msr.ebl_cr_poweron;
+                    EAX = (0xc4000000 & ~0x040000de) | cpu_msr.ebl_cr_poweron;
                     EDX = 0;
                     if (cpu_dmulti == 2.5)
                         EAX |= ((0 << 25) | (1 << 24) | (1 << 23) | (1 << 22));
@@ -4467,7 +4659,7 @@ pentium_invalid_rdmsr:
                     break;
                 /* TEST_CTL - Test Control Register */
                 case 0x33:
-                    EAX = msr.test_ctl;
+                    EAX = cpu_msr.test_ctl;
                     break;
                 /* Unknown */
                 case 0x34:
@@ -4477,14 +4669,14 @@ pentium_invalid_rdmsr:
                     break;
                 /* BIOS_UPDT_TRIG - BIOS Update Trigger */
                 case 0x79:
-                    EAX = msr.bios_updt & 0xffffffff;
-                    EDX = msr.bios_updt >> 32;
+                    EAX = cpu_msr.bios_updt & 0xffffffff;
+                    EDX = cpu_msr.bios_updt >> 32;
                     break;
                 /* BBL_CR_D0 ... BBL_CR_D3 - Chunk 0..3 Data Register
                    8Bh: BIOS_SIGN - BIOS Update Signature */
                 case 0x88 ... 0x8b:
-                    EAX = msr.bbl_cr_dx[p6_msr - 0x88] & 0xffffffff;
-                    EDX = msr.bbl_cr_dx[p6_msr - 0x88] >> 32;
+                    EAX = cpu_msr.bbl_cr_dx[p6_msr - 0x88] & 0xffffffff;
+                    EDX = cpu_msr.bbl_cr_dx[p6_msr - 0x88] >> 32;
                     break;
                 /* Unknown */
                 case 0xae:
@@ -4493,43 +4685,43 @@ pentium_invalid_rdmsr:
                 case 0xc1:
                 /* PERFCTR1 - Performance Counter Register 1 */
                 case 0xc2:
-                    EAX = msr.perfctr[p6_msr - 0xC1] & 0xffffffff;
-                    EDX = msr.perfctr[p6_msr - 0xC1] >> 32;
+                    EAX = cpu_msr.perfctr[p6_msr - 0xC1] & 0xffffffff;
+                    EDX = cpu_msr.perfctr[p6_msr - 0xC1] >> 32;
                     break;
                 /* MTRRcap */
                 case 0xfe:
-                    EAX = msr.mtrr_cap & 0xffffffff;
-                    EDX = msr.mtrr_cap >> 32;
+                    EAX = cpu_msr.mtrr_cap & 0xffffffff;
+                    EDX = cpu_msr.mtrr_cap >> 32;
                     break;
                 /* BBL_CR_ADDR - L2 Cache Address Register */
                 case 0x116:
-                    EAX = msr.bbl_cr_addr & 0xffffffff;
-                    EDX = msr.bbl_cr_addr >> 32;
+                    EAX = cpu_msr.bbl_cr_addr & 0xffffffff;
+                    EDX = cpu_msr.bbl_cr_addr >> 32;
                     break;
                 /* BBL_CR_DECC - L2 Cache Date ECC Register */
                 case 0x118:
-                    EAX = msr.bbl_cr_decc & 0xffffffff;
-                    EDX = msr.bbl_cr_decc >> 32;
+                    EAX = cpu_msr.bbl_cr_decc & 0xffffffff;
+                    EDX = cpu_msr.bbl_cr_decc >> 32;
                     break;
                 /* BBL_CR_CTL - L2 Cache Control Register */
                 case 0x119:
-                    EAX = msr.bbl_cr_ctl & 0xffffffff;
-                    EDX = msr.bbl_cr_ctl >> 32;
+                    EAX = cpu_msr.bbl_cr_ctl & 0xffffffff;
+                    EDX = cpu_msr.bbl_cr_ctl >> 32;
                     break;
                 /* BBL_CR_TRIG - L2 Cache Trigger Register */
                 case 0x11a:
-                    EAX = msr.bbl_cr_trig & 0xffffffff;
-                    EDX = msr.bbl_cr_trig >> 32;
+                    EAX = cpu_msr.bbl_cr_trig & 0xffffffff;
+                    EDX = cpu_msr.bbl_cr_trig >> 32;
                     break;
                 /* BBL_CR_BUSY - L2 Cache Busy Register */
                 case 0x11b:
-                    EAX = msr.bbl_cr_busy & 0xffffffff;
-                    EDX = msr.bbl_cr_busy >> 32;
+                    EAX = cpu_msr.bbl_cr_busy & 0xffffffff;
+                    EDX = cpu_msr.bbl_cr_busy >> 32;
                     break;
                 /* BBL_CR_CTL3 - L2 Cache Control Register 3 */
                 case 0x11e:
-                    EAX = msr.bbl_cr_ctl3 & 0xffffffff;
-                    EDX = msr.bbl_cr_ctl3 >> 32;
+                    EAX = cpu_msr.bbl_cr_ctl3 & 0xffffffff;
+                    EDX = cpu_msr.bbl_cr_ctl3 >> 32;
                     break;
                 /* Unknown */
                 case 0x131:
@@ -4541,17 +4733,17 @@ pentium_invalid_rdmsr:
                 /* SYSENTER_CS - SYSENTER target CS */
                 case 0x174:
                     EAX &= 0xffff0000;
-                    EAX |= msr.sysenter_cs;
+                    EAX |= cpu_msr.sysenter_cs;
                     EDX = 0x00000000;
                     break;
                 /* SYSENTER_ESP - SYSENTER target ESP */
                 case 0x175:
-                    EAX = msr.sysenter_esp;
+                    EAX = cpu_msr.sysenter_esp;
                     EDX = 0x00000000;
                     break;
                 /* SYSENTER_EIP - SYSENTER target EIP */
                 case 0x176:
-                    EAX = msr.sysenter_eip;
+                    EAX = cpu_msr.sysenter_eip;
                     EDX = 0x00000000;
                     break;
                 /* MCG_CAP - Machine Check Global Capability */
@@ -4561,26 +4753,26 @@ pentium_invalid_rdmsr:
                     break;
                 /* MCG_STATUS - Machine Check Global Status */
                 case 0x17a:
-                    EAX = msr.mcg_status;
+                    EAX = cpu_msr.mcg_status;
                     break;
                 /* MCG_CTL - Machine Check Global Control */
                 case 0x17b:
-                    EAX = msr.mcg_ctl & 0xffffffff;
-                    EDX = msr.mcg_ctl >> 32;
+                    EAX = cpu_msr.mcg_ctl & 0xffffffff;
+                    EDX = cpu_msr.mcg_ctl >> 32;
                     break;
                 /* EVNTSEL0 - Performance Counter Event Select 0 */
                 case 0x186:
                 /* EVNTSEL1 - Performance Counter Event Select 1 */
                 case 0x187:
-                    EAX = msr.evntsel[p6_msr - 0x186] & 0xffffffff;
-                    EDX = msr.evntsel[p6_msr - 0x186] >> 32;
+                    EAX = cpu_msr.evntsel[p6_msr - 0x186] & 0xffffffff;
+                    EDX = cpu_msr.evntsel[p6_msr - 0x186] >> 32;
                     break;
                 /* Unknown */
                 case 0x1d3:
                     break;
                 /* DEBUGCTLMSR - Debugging Control Register */
                 case 0x1d9:
-                    EAX = msr.debug_ctl;
+                    EAX = cpu_msr.debug_ctl;
                     break;
                 /* LASTBRANCHFROMIP - address from which a branch was last taken */
                 case 0x1db:
@@ -4593,45 +4785,45 @@ pentium_invalid_rdmsr:
                     break;
                 /* ROB_CR_BKUPTMPDR6 */
                 case 0x1e0:
-                    EAX = msr.rob_cr_bkuptmpdr6;
+                    EAX = cpu_msr.rob_cr_bkuptmpdr6;
                     break;
                 /* ECX & 0: MTRRphysBase0 ... MTRRphysBase7
                    ECX & 1: MTRRphysMask0 ... MTRRphysMask7 */
                 case 0x200 ... 0x20f:
                     if (p6_msr & 1) {
-                        EAX = msr.mtrr_physmask[(p6_msr - 0x200) >> 1] & 0xffffffff;
-                        EDX = msr.mtrr_physmask[(p6_msr - 0x200) >> 1] >> 32;
+                        EAX = cpu_msr.mtrr_physmask[(p6_msr - 0x200) >> 1] & 0xffffffff;
+                        EDX = cpu_msr.mtrr_physmask[(p6_msr - 0x200) >> 1] >> 32;
                     } else {
-                        EAX = msr.mtrr_physbase[(p6_msr - 0x200) >> 1] & 0xffffffff;
-                        EDX = msr.mtrr_physbase[(p6_msr - 0x200) >> 1] >> 32;
+                        EAX = cpu_msr.mtrr_physbase[(p6_msr - 0x200) >> 1] & 0xffffffff;
+                        EDX = cpu_msr.mtrr_physbase[(p6_msr - 0x200) >> 1] >> 32;
                     }
                     break;
                 /* MTRRfix64K_00000 */
                 case 0x250:
-                    EAX = msr.mtrr_fix64k_8000 & 0xffffffff;
-                    EDX = msr.mtrr_fix64k_8000 >> 32;
+                    EAX = cpu_msr.mtrr_fix64k_8000 & 0xffffffff;
+                    EDX = cpu_msr.mtrr_fix64k_8000 >> 32;
                     break;
                 /* MTRRfix16K_80000 */
                 case 0x258:
-                    EAX = msr.mtrr_fix16k_8000 & 0xffffffff;
-                    EDX = msr.mtrr_fix16k_8000 >> 32;
+                    EAX = cpu_msr.mtrr_fix16k_8000 & 0xffffffff;
+                    EDX = cpu_msr.mtrr_fix16k_8000 >> 32;
                     break;
                 /* MTRRfix16K_A0000 */
                 case 0x259:
-                    EAX = msr.mtrr_fix16k_a000 & 0xffffffff;
-                    EDX = msr.mtrr_fix16k_a000 >> 32;
+                    EAX = cpu_msr.mtrr_fix16k_a000 & 0xffffffff;
+                    EDX = cpu_msr.mtrr_fix16k_a000 >> 32;
                     break;
                 /* MTRRfix4K_C0000 ... MTRRfix4K_F8000 */
                 case 0x268 ... 0x26f:
-                    EAX = msr.mtrr_fix4k[p6_msr - 0x268] & 0xffffffff;
-                    EDX = msr.mtrr_fix4k[p6_msr - 0x268] >> 32;
+                    EAX = cpu_msr.mtrr_fix4k[p6_msr - 0x268] & 0xffffffff;
+                    EDX = cpu_msr.mtrr_fix4k[p6_msr - 0x268] >> 32;
                     break;
                 /* Page Attribute Table */
                 case 0x277:
                     if (cpu_s->cpu_type < CPU_PENTIUM2D)
                         goto i686_invalid_rdmsr;
-                    EAX = msr.pat & 0xffffffff;
-                    EDX = msr.pat >> 32;
+                    EAX = cpu_msr.pat & 0xffffffff;
+                    EDX = cpu_msr.pat >> 32;
                     break;
                 /* Unknown */
                 case 0x280:
@@ -4640,8 +4832,8 @@ pentium_invalid_rdmsr:
                     break;
                 /* MTRRdefType */
                 case 0x2ff:
-                    EAX = msr.mtrr_deftype & 0xffffffff;
-                    EDX = msr.mtrr_deftype >> 32;
+                    EAX = cpu_msr.mtrr_deftype & 0xffffffff;
+                    EDX = cpu_msr.mtrr_deftype >> 32;
                     break;
                 /* MC0_CTL - Machine Check 0 Control */
                 case 0x400:
@@ -4653,8 +4845,8 @@ pentium_invalid_rdmsr:
                 case 0x40c:
                 /* MC3_CTL - Machine Check 3 Control */
                 case 0x410:
-                    EAX = msr.mca_ctl[(p6_msr - 0x400) >> 2] & 0xffffffff;
-                    EDX = msr.mca_ctl[(p6_msr - 0x400) >> 2] >> 32;
+                    EAX = cpu_msr.mca_ctl[(p6_msr - 0x400) >> 2] & 0xffffffff;
+                    EDX = cpu_msr.mca_ctl[(p6_msr - 0x400) >> 2] >> 32;
                     break;
                 /* MC0_STATUS - Machine Check 0 Status */
                 case 0x401:
@@ -4677,8 +4869,8 @@ pentium_invalid_rdmsr:
                     break;
                 /* Unknown */
                 case 0x570:
-                    EAX = msr.ecx570 & 0xffffffff;
-                    EDX = msr.ecx570 >> 32;
+                    EAX = cpu_msr.ecx570 & 0xffffffff;
+                    EDX = cpu_msr.ecx570 >> 32;
                     break;
                 /* Unknown, possibly debug registers? */
                 case 0x1000 ... 0x1007:
@@ -4741,22 +4933,22 @@ cpu_WRMSR(void)
             switch (ECX) {
                 /* Processor Operation Register */
                 case 0x1000:
-                    msr.ibm_por           = EAX & ((cpu_s->cpu_type > CPU_IBM386SLC) ? 0xffeff : 0xfeff);
+                    cpu_msr.ibm_por           = EAX & ((cpu_s->cpu_type > CPU_IBM386SLC) ? 0xffeff : 0xfeff);
                     cpu_cache_int_enabled = (EAX & (1 << 7));
                     break;
                 /* Cache Region Control Register */
                 case 0x1001:
-                    msr.ibm_crcr = EAX | ((uint64_t) (EDX & 0x0000ffff) << 32);
+                    cpu_msr.ibm_crcr = EAX | ((uint64_t) (EDX & 0x0000ffff) << 32);
                     break;
                 /* Processor Operation Register */
                 case 0x1002:
                     if ((cpu_s->cpu_type > CPU_IBM386SLC) && cpu_s->multi)
-                        msr.ibm_por2 = EAX & 0x3f000000;
+                        cpu_msr.ibm_por2 = EAX & 0x3f000000;
                     break;
                 /* Processor Control Register */
                 case 0x1004:
                     if (cpu_s->cpu_type > CPU_IBM486SLC)
-                        msr.ibm_pcr = EAX & 0x00d6001a;
+                        cpu_msr.ibm_pcr = EAX & 0x00d6001a;
                     break;
             }
             break;
@@ -4766,31 +4958,39 @@ cpu_WRMSR(void)
             switch (ECX) {
                 /* Pentium Processor Parity Reversal Register */
                 case 0x02:
-                    msr.tr1 = EAX & 2;
+                    cpu_msr.tr1 = EAX & 2;
                     break;
                 /* Pentium Processor New Feature Control */
                 case 0x0e:
-                    msr.tr12 = EAX & 0x248;
+                    cpu_msr.tr12 = EAX & 0x248;
                     break;
                 /* Time Stamp Counter */
                 case 0x10:
-                    timer_set_new_tsc(EAX | ((uint64_t) EDX << 32));
+                    {
+                        uint64_t val = EAX | ((uint64_t) EDX << 32);
+                        if (cpu_cur == &cpu_bsp) {
+                            cpu_cur->_tsc_offset = 0;
+                            timer_set_new_tsc(val);
+                        } else {
+                            cpu_cur->_tsc_offset = (int64_t) (val - tsc);
+                        }
+                    }
                     break;
                 /* Performance Monitor - Control and Event Select */
                 case 0x11:
-                    msr.cesr = EAX & 0xff00ff;
+                    cpu_msr.cesr = EAX & 0xff00ff;
                     break;
                 /* Performance Monitor - Event Counter 0 */
                 case 0x12:
-                    msr.pmc[0] = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.pmc[0] = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Performance Monitor - Event Counter 1 */
                 case 0x13:
-                    msr.pmc[1] = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.pmc[1] = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Feature Control Register */
                 case 0x107:
-                    msr.fcr = EAX;
+                    cpu_msr.fcr = EAX;
                     if (EAX & (1 << 9))
                         cpu_features |= CPU_FEATURE_MMX;
                     else
@@ -4810,26 +5010,26 @@ cpu_WRMSR(void)
                     break;
                 /* Feature Control Register 2 */
                 case 0x108:
-                    msr.fcr2 = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.fcr2 = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Feature Control Register 3 */
                 case 0x109:
-                    msr.fcr3 = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.fcr3 = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Memory Configuration Register 0..7 */
                 case 0x110 ... 0x117:
                     temp = ECX - 0x110;
                     if (cpu_s->cpu_type == CPU_WINCHIP2) {
                         if (EAX & 0x1f)
-                            msr.mcr_ctrl |= (1 << (temp + 9));
+                            cpu_msr.mcr_ctrl |= (1 << (temp + 9));
                         else
-                            msr.mcr_ctrl &= ~(1 << (temp + 9));
+                            cpu_msr.mcr_ctrl &= ~(1 << (temp + 9));
                     }
-                    msr.mcr[temp] = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.mcr[temp] = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Memory Configuration Register Control */
                 case 0x120:
-                    msr.mcr_ctrl = EAX & ((cpu_s->cpu_type == CPU_WINCHIP2) ? 0x1df : 0x1f);
+                    cpu_msr.mcr_ctrl = EAX & ((cpu_s->cpu_type == CPU_WINCHIP2) ? 0x1df : 0x1f);
                     break;
                 /* Unknown */
                 case 0x131:
@@ -4851,14 +5051,19 @@ cpu_WRMSR(void)
                 /* Time Stamp Counter */
                 case 0x10:
                     /* A write clears the upper 32 bits (datasheet 5.9) */
-                    timer_set_new_tsc(EAX);
+                    if (cpu_cur == &cpu_bsp) {
+                        cpu_cur->_tsc_offset = 0;
+                        timer_set_new_tsc(EAX);
+                    } else {
+                        cpu_cur->_tsc_offset = (int64_t) ((uint64_t) EAX - tsc);
+                    }
                     break;
                 /* PERFCTR0 - Performance Counter Register 0 - aliased to TSC */
                 case 0xc1:
                     break;
                 /* PERFCTR1 - Performance Counter Register 1: 32 bits, EDX is 0 */
                 case 0xc2:
-                    msr.perfctr[1] = EAX;
+                    cpu_msr.perfctr[1] = EAX;
                     break;
                 /* BBL_CR_CTL3 - L2 Cache Control Register 3 */
                 case 0x11e:
@@ -4867,11 +5072,11 @@ cpu_WRMSR(void)
                     break;
                 /* EVNTSEL1 - Performance Counter Event Select 1 */
                 case 0x187:
-                    msr.evntsel[1] = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.evntsel[1] = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Feature Control Register */
                 case 0x1107:
-                    msr.fcr = EAX;
+                    cpu_msr.fcr = EAX;
                     if (EAX & (1 << 1))
                         cpu_features |= CPU_FEATURE_CX8;
                     else
@@ -4891,40 +5096,40 @@ cpu_WRMSR(void)
                     break;
                 /* Feature Control Register 2 */
                 case 0x1108:
-                    msr.fcr2 = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.fcr2 = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Feature Control Register 3 */
                 case 0x1109:
-                    msr.fcr3 = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.fcr3 = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* ECX & 0: MTRRphysBase0 ... MTRRphysBase7
                    ECX & 1: MTRRphysMask0 ... MTRRphysMask7 */
                 case 0x200 ... 0x20f:
                     if (ECX & 1)
-                        msr.mtrr_physmask[(ECX - 0x200) >> 1] = EAX | ((uint64_t) EDX << 32);
+                        cpu_msr.mtrr_physmask[(ECX - 0x200) >> 1] = EAX | ((uint64_t) EDX << 32);
                     else
-                        msr.mtrr_physbase[(ECX - 0x200) >> 1] = EAX | ((uint64_t) EDX << 32);
+                        cpu_msr.mtrr_physbase[(ECX - 0x200) >> 1] = EAX | ((uint64_t) EDX << 32);
                     cpu_car_update();
                     break;
                 /* MTRRfix64K_00000 */
                 case 0x250:
-                    msr.mtrr_fix64k_8000 = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.mtrr_fix64k_8000 = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* MTRRfix16K_80000 */
                 case 0x258:
-                    msr.mtrr_fix16k_8000 = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.mtrr_fix16k_8000 = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* MTRRfix16K_A0000 */
                 case 0x259:
-                    msr.mtrr_fix16k_a000 = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.mtrr_fix16k_a000 = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* MTRRfix4K_C0000 ... MTRRfix4K_F8000 */
                 case 0x268 ... 0x26f:
-                    msr.mtrr_fix4k[ECX - 0x268] = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.mtrr_fix4k[ECX - 0x268] = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* MTRRdefType */
                 case 0x2ff:
-                    msr.mtrr_deftype = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.mtrr_deftype = EAX | ((uint64_t) EDX << 32);
                     cpu_car_update();
                     break;
             }
@@ -4942,18 +5147,18 @@ cpu_WRMSR(void)
                 /* Machine Check Address Register */
                 case 0x00000000:
                     if (cpu_s->cpu_type > CPU_5K86)
-                        msr.mcar = EAX | ((uint64_t) EDX << 32);
+                        cpu_msr.mcar = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Machine Check Type Register */
                 case 0x00000001:
                     if (cpu_s->cpu_type > CPU_5K86)
-                        msr.mctr = EAX | ((uint64_t) EDX << 32);
+                        cpu_msr.mctr = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Test Register 12 (not on the K5) */
                 case 0x0000000e:
                     if (cpu_s->cpu_type <= CPU_5K86)
                         goto amd_k_invalid_wrmsr;
-                    msr.tr12 = EAX & 0x8;
+                    cpu_msr.tr12 = EAX & 0x8;
                     break;
                 /* Time Stamp Counter */
                 case 0x00000010:
@@ -4963,27 +5168,27 @@ cpu_WRMSR(void)
                 case 0x00000082:
                     if (cpu_s->cpu_type > CPU_5K86)
                         goto amd_k_invalid_wrmsr;
-                    msr.amd_aar = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.amd_aar = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Hardware Configuration Register (the K5 only) */
                 case 0x00000083:
                     if (cpu_s->cpu_type > CPU_5K86)
                         goto amd_k_invalid_wrmsr;
-                    msr.amd_hwcr = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.amd_hwcr = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Write Allocate Top-of-Memory and Control Register */
                 case 0x00000085:
                     /* Models 1 to 3 from stepping 4 */
                     if ((cpu_s->cpu_type != CPU_5K86) || ((CPUID & 0xf) < 4))
                         goto amd_k_invalid_wrmsr;
-                    msr.amd_watmcr = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.amd_watmcr = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Write Allocate Programmable Memory Range Register */
                 case 0x00000086:
                     /* Models 1 to 3 from stepping 4 */
                     if ((cpu_s->cpu_type != CPU_5K86) || ((CPUID & 0xf) < 4))
                         goto amd_k_invalid_wrmsr;
-                    msr.amd_wapmrr = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.amd_wapmrr = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Extended Feature Enable Register */
                 case 0xc0000080:
@@ -4992,38 +5197,38 @@ cpu_WRMSR(void)
                     temp = EAX | ((uint64_t) EDX << 32);
                     if (cpu_s->cpu_type <= CPU_K6_2) {
                         /* K6 and K6-2 8/[7:0]: only SCE, the rest read-only 0 */
-                        msr.amd_efer = temp & 0x1ULL;
+                        cpu_msr.amd_efer = temp & 0x1ULL;
                     } else if (temp & ~((cpu_s->cpu_type == CPU_K6_2C) ? 0xfULL : 0x1fULL))
                         x86gpf(NULL, 0);
                     else
-                        msr.amd_efer = temp;
+                        cpu_msr.amd_efer = temp;
                     break;
                 /* SYSCALL Target Address Register */
                 case 0xc0000081:
                     if (cpu_s->cpu_type < CPU_K6_2)
                         goto amd_k_invalid_wrmsr;
 
-                    msr.amd_star = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.amd_star = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Write-Handling Control Register (not on the K5) */
                 case 0xc0000082:
                     if (cpu_s->cpu_type <= CPU_5K86)
                         goto amd_k_invalid_wrmsr;
-                    msr.amd_whcr = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.amd_whcr = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* UC/WC Cacheability Control Register */
                 case 0xc0000085:
                     if (cpu_s->cpu_type < CPU_K6_2C)
                         goto amd_k_invalid_wrmsr;
 
-                    msr.amd_uwccr = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.amd_uwccr = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Enhanced Power Management Register */
                 case 0xc0000086:
                     if (cpu_s->cpu_type < CPU_K6_2P)
                         goto amd_k_invalid_wrmsr;
 
-                    msr.amd_epmr = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.amd_epmr = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Processor State Observability Register */
                 case 0xc0000087:
@@ -5036,14 +5241,14 @@ cpu_WRMSR(void)
                     if (cpu_s->cpu_type < CPU_K6_2C)
                         goto amd_k_invalid_wrmsr;
 
-                    msr.amd_pfir = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.amd_pfir = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Level-2 Cache Array Access Register */
                 case 0xc0000089:
                     if (cpu_s->cpu_type < CPU_K6_3)
                         goto amd_k_invalid_wrmsr;
 
-                    msr.amd_l2aar = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.amd_l2aar = EAX | ((uint64_t) EDX << 32);
                     break;
                 default:
 amd_k_invalid_wrmsr:
@@ -5072,54 +5277,54 @@ amd_k_invalid_wrmsr:
                 /* TR1 - Parity Reversal Test Register */
                 case 0x00000002:
                 case 0x80000002:
-                    msr.tr1 = EAX & 0x3fff;
+                    cpu_msr.tr1 = EAX & 0x3fff;
                     break;
                 /* TR2 - Instruction Cache End Bit */
                 case 0x00000004:
                 case 0x80000004:
                     if (cpu_s->cpu_type == CPU_PENTIUMMMX)
                         goto pentium_invalid_wrmsr;
-                    msr.tr2 = EAX & 0xf;
+                    cpu_msr.tr2 = EAX & 0xf;
                     break;
                 /* TR3 - Cache Test Data */
                 case 0x00000005:
                 case 0x80000005:
-                    msr.tr3 = EAX;
+                    cpu_msr.tr3 = EAX;
                     break;
                 /* TR4 - Cache Test Tag */
                 case 0x00000006:
                 case 0x80000006:
-                    msr.tr4 = EAX & ((cpu_s->cpu_type == CPU_PENTIUMMMX) ? 0xffffff1f : 0xffffff07);
+                    cpu_msr.tr4 = EAX & ((cpu_s->cpu_type == CPU_PENTIUMMMX) ? 0xffffff1f : 0xffffff07);
                     break;
                 /* TR5 - Cache Test Control */
                 case 0x00000007:
                 case 0x80000007:
-                    msr.tr5 = EAX & ((cpu_s->cpu_type == CPU_PENTIUMMMX) ? 0x87fff : 0x7fff);
+                    cpu_msr.tr5 = EAX & ((cpu_s->cpu_type == CPU_PENTIUMMMX) ? 0x87fff : 0x7fff);
                     break;
                 /* TR6 - TLB Test Command */
                 case 0x00000008:
                 case 0x80000008:
-                    msr.tr6 = EAX & 0xffffff07;
+                    cpu_msr.tr6 = EAX & 0xffffff07;
                     break;
                 /* TR7 - TLB Test Data */
                 case 0x00000009:
                 case 0x80000009:
-                    msr.tr7 = EAX & ((cpu_s->cpu_type == CPU_PENTIUMMMX) ? 0xfffffc7f : 0xffffff9c);
+                    cpu_msr.tr7 = EAX & ((cpu_s->cpu_type == CPU_PENTIUMMMX) ? 0xfffffc7f : 0xffffff9c);
                     break;
                 /* TR9 - Branch Target Buffer Tag */
                 case 0x0000000b:
                 case 0x8000000b:
-                    msr.tr9 = EAX & ((cpu_s->cpu_type == CPU_PENTIUMMMX) ? 0xffffffff : 0xffffffc3);
+                    cpu_msr.tr9 = EAX & ((cpu_s->cpu_type == CPU_PENTIUMMMX) ? 0xffffffff : 0xffffffc3);
                     break;
                 /* TR10 - Branch Target Buffer Target */
                 case 0x0000000c:
                 case 0x8000000c:
-                    msr.tr10 = EAX;
+                    cpu_msr.tr10 = EAX;
                     break;
                 /* TR11 - Branch Target Buffer Control */
                 case 0x0000000d:
                 case 0x8000000d:
-                    msr.tr11 = EAX & ((cpu_s->cpu_type >= CPU_PENTIUMMMX) ? 0x3001fcf : 0xfcf);
+                    cpu_msr.tr11 = EAX & ((cpu_s->cpu_type >= CPU_PENTIUMMMX) ? 0x3001fcf : 0xfcf);
                     break;
                 /* TR12 - New Feature Control */
                 case 0x0000000e:
@@ -5132,7 +5337,7 @@ amd_k_invalid_wrmsr:
                         temp = EAX & 0x20035f;
                     else
                         temp = EAX & 0x20030f;
-                    msr.tr12 = temp;
+                    cpu_msr.tr12 = temp;
                     break;
                 /* Time Stamp Counter */
                 case 0x00000010:
@@ -5142,17 +5347,17 @@ amd_k_invalid_wrmsr:
                 /* Performance Monitor - Control and Event Select */
                 case 0x00000011:
                 case 0x80000011:
-                    msr.cesr = EAX & 0x3ff03ff;
+                    cpu_msr.cesr = EAX & 0x3ff03ff;
                     break;
                 /* Performance Monitor - Event Counter 0 */
                 case 0x00000012:
                 case 0x80000012:
-                    msr.pmc[0] = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.pmc[0] = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Performance Monitor - Event Counter 1 */
                 case 0x00000013:
                 case 0x80000013:
-                    msr.pmc[1] = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.pmc[1] = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Unknown */
                 case 0x00000014:
@@ -5173,22 +5378,22 @@ amd_k_invalid_wrmsr:
                 /* Floating point - last non-control exception opcode - part
                    of FSTENV/FSAVE'd environment */
                 case 0x8000001b:
-                    EAX = msr.fp_last_xcpt & 0x7ff;
+                    EAX = cpu_msr.fp_last_xcpt & 0x7ff;
                     break;
                 /* Unknown */
                 case 0x8000001c:
                     break;
                 /* Probe Mode Control */
                 case 0x8000001d:
-                    EAX = msr.probe_ctl & 0x7;
+                    EAX = cpu_msr.probe_ctl & 0x7;
                     break;
                 /* Unknown, possibly scratchpad register */
                 case 0x8000001e:
-                    msr.ecx8000001e = EAX;
+                    cpu_msr.ecx8000001e = EAX;
                     break;
                 /* Unknown, possibly scratchpad register */
                 case 0x8000001f:
-                    msr.ecx8000001f = EAX;
+                    cpu_msr.ecx8000001f = EAX;
                     break;
                 /* Reserved/Unimplemented */
                 case 0x80000003:
@@ -5219,31 +5424,39 @@ pentium_invalid_wrmsr:
             switch (ECX) {
                 /* Test Data */
                 case 0x03:
-                    msr.tr3 = EAX;
+                    cpu_msr.tr3 = EAX;
                     break;
                 /* Test Address */
                 case 0x04:
-                    msr.tr4 = EAX;
+                    cpu_msr.tr4 = EAX;
                     break;
                 /* Test Command/Status */
                 case 0x05:
-                    msr.tr5 = EAX & 0x008f0f3b;
+                    cpu_msr.tr5 = EAX & 0x008f0f3b;
                     break;
                 /* Time Stamp Counter */
                 case 0x10:
-                    timer_set_new_tsc(EAX | ((uint64_t) EDX << 32));
+                    {
+                        uint64_t val = EAX | ((uint64_t) EDX << 32);
+                        if (cpu_cur == &cpu_bsp) {
+                            cpu_cur->_tsc_offset = 0;
+                            timer_set_new_tsc(val);
+                        } else {
+                            cpu_cur->_tsc_offset = (int64_t) (val - tsc);
+                        }
+                    }
                     break;
                 /* Performance Monitor - Control and Event Select */
                 case 0x11:
-                    msr.cesr = EAX & 0x7ff07ff;
+                    cpu_msr.cesr = EAX & 0x7ff07ff;
                     break;
                 /* Performance Monitor - Event Counter 0 */
                 case 0x12:
-                    msr.pmc[0] = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.pmc[0] = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Performance Monitor - Event Counter 1 */
                 case 0x13:
-                    msr.pmc[1] = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.pmc[1] = EAX | ((uint64_t) EDX << 32);
                     break;
             }
             break;
@@ -5263,7 +5476,12 @@ pentium_invalid_wrmsr:
                     break;
                 /* Time Stamp Counter */
                 case 0x10: /* Only the low 32 bits are written; the high 32 clear (Pentium Pro vol. 3) */
-                    timer_set_new_tsc(EAX);
+                    if (cpu_cur == &cpu_bsp) {
+                        cpu_cur->_tsc_offset = 0;
+                        timer_set_new_tsc(EAX);
+                    } else {
+                        cpu_cur->_tsc_offset = (int64_t) ((uint64_t) EAX - tsc);
+                    }
                     break;
                 /* Unknown */
                 case 0x18:
@@ -5276,12 +5494,12 @@ pentium_invalid_wrmsr:
                         cpu_apic_base_msr_write_current(EAX | ((uint64_t) EDX << 32));
 #if 0
                     else
-                        msr.apic_base = EAX | ((uint64_t) EDX << 32);
+                        cpu_msr.apic_base = EAX | ((uint64_t) EDX << 32);
 #endif
                     break;
                 /* Unknown (undocumented?) MSR used by the Hyper-V BIOS */
                 case 0x20:
-                    msr.ecx20 = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.ecx20 = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Unknown */
                 case 0x21:
@@ -5290,7 +5508,7 @@ pentium_invalid_wrmsr:
                     break;
                 /* EBL_CR_POWERON - Processor Hard Power-On Configuration */
                 case 0x2a:
-                    msr.ebl_cr_poweron = EAX & 0x040000de;
+                    cpu_msr.ebl_cr_poweron = EAX & 0x040000de;
                     break;
                 /* Unknown */
                 case 0x32:
@@ -5299,7 +5517,7 @@ pentium_invalid_wrmsr:
                     break;
                 /* TEST_CTL - Test Control Register */
                 case 0x33:
-                    msr.test_ctl = EAX;
+                    cpu_msr.test_ctl = EAX;
                     break;
                 /* Unknown */
                 case 0x34:
@@ -5309,12 +5527,12 @@ pentium_invalid_wrmsr:
                     break;
                 /* BIOS_UPDT_TRIG - BIOS Update Trigger */
                 case 0x79:
-                    msr.bios_updt = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.bios_updt = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* BBL_CR_D0 ... BBL_CR_D3 - Chunk 0..3 Data Register
                    8Bh: BIOS_SIGN - BIOS Update Signature */
                 case 0x88 ... 0x8b:
-                    msr.bbl_cr_dx[p6_msr - 0x88] = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.bbl_cr_dx[p6_msr - 0x88] = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Unknown */
                 case 0xae:
@@ -5324,34 +5542,34 @@ pentium_invalid_wrmsr:
                 /* PERFCTR1 - Performance Counter Register 1 */
                 case 0xc2:
                     /* The low 32 bits are written; bits 39:32 copy bit 31 */
-                    msr.perfctr[p6_msr - 0xC1] = EAX | ((EAX & 0x80000000) ? 0xff00000000ULL : 0ULL);
+                    cpu_msr.perfctr[p6_msr - 0xC1] = EAX | ((EAX & 0x80000000) ? 0xff00000000ULL : 0ULL);
                     break;
                 /* MTRRcap: read-only, a write is #GP */
                 case 0xfe:
                     goto i686_invalid_wrmsr;
                 /* BBL_CR_ADDR - L2 Cache Address Register */
                 case 0x116:
-                    msr.bbl_cr_addr = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.bbl_cr_addr = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* BBL_CR_DECC - L2 Cache Date ECC Register */
                 case 0x118:
-                    msr.bbl_cr_decc = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.bbl_cr_decc = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* BBL_CR_CTL - L2 Cache Control Register */
                 case 0x119:
-                    msr.bbl_cr_ctl = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.bbl_cr_ctl = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* BBL_CR_TRIG - L2 Cache Trigger Register */
                 case 0x11a:
-                    msr.bbl_cr_trig = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.bbl_cr_trig = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* BBL_CR_BUSY - L2 Cache Busy Register */
                 case 0x11b:
-                    msr.bbl_cr_busy = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.bbl_cr_busy = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* BBL_CR_CTL3 - L2 Cache Control Register 3 */
                 case 0x11e:
-                    msr.bbl_cr_ctl3 = (msr.bbl_cr_ctl3 & 0x02f00000) | (EAX & ~0x02f00000) | ((uint64_t) EDX << 32);
+                    cpu_msr.bbl_cr_ctl3 = (cpu_msr.bbl_cr_ctl3 & 0x02f00000) | (EAX & ~0x02f00000) | ((uint64_t) EDX << 32);
                     break;
                 /* Unknown */
                 case 0x131:
@@ -5362,15 +5580,15 @@ pentium_invalid_wrmsr:
                     break;
                 /* SYSENTER_CS - SYSENTER target CS */
                 case 0x174:
-                    msr.sysenter_cs = EAX & 0xFFFF;
+                    cpu_msr.sysenter_cs = EAX & 0xFFFF;
                     break;
                 /* SYSENTER_ESP - SYSENTER target ESP */
                 case 0x175:
-                    msr.sysenter_esp = EAX;
+                    cpu_msr.sysenter_esp = EAX;
                     break;
                 /* SYSENTER_EIP - SYSENTER target EIP */
                 case 0x176:
-                    msr.sysenter_eip = EAX;
+                    cpu_msr.sysenter_eip = EAX;
                     break;
                 /* MCG_CAP - Machine Check Global Capability */
                 case 0x179:
@@ -5381,27 +5599,27 @@ pentium_invalid_wrmsr:
                     if ((EAX & ~4) || EDX)
                         x86gpf(NULL, 0);
                     else
-                        msr.mcg_status = EAX;
+                        cpu_msr.mcg_status = EAX;
                     break;
                 /* MCG_CTL - Machine Check Global Control */
                 case 0x17b:
-                    msr.mcg_ctl = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.mcg_ctl = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* EVNTSEL0 - Performance Counter Event Select 0 */
                 case 0x186:
                 /* EVNTSEL1 - Performance Counter Event Select 1 */
                 case 0x187:
-                    msr.evntsel[p6_msr - 0x186] = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.evntsel[p6_msr - 0x186] = EAX | ((uint64_t) EDX << 32);
                     break;
                 case 0x1d3:
                     break;
                 /* DEBUGCTLMSR - Debugging Control Register */
                 case 0x1d9:
-                    msr.debug_ctl = EAX;
+                    cpu_msr.debug_ctl = EAX;
                     break;
                 /* ROB_CR_BKUPTMPDR6 */
                 case 0x1e0:
-                    msr.rob_cr_bkuptmpdr6 = EAX;
+                    cpu_msr.rob_cr_bkuptmpdr6 = EAX;
                     break;
                 /* ECX & 0: MTRRphysBase0 ... MTRRphysBase7
                    ECX & 1: MTRRphysMask0 ... MTRRphysMask7 */
@@ -5411,11 +5629,11 @@ pentium_invalid_wrmsr:
                     if (p6_msr & 1) {
                         if ((EAX & 0x000007ff) || (EDX & ~0x0000000f))
                             goto i686_invalid_wrmsr;
-                        msr.mtrr_physmask[(p6_msr - 0x200) >> 1] = EAX | ((uint64_t) EDX << 32);
+                        cpu_msr.mtrr_physmask[(p6_msr - 0x200) >> 1] = EAX | ((uint64_t) EDX << 32);
                     } else {
                         if ((EAX & 0x00000f00) || (EDX & ~0x0000000f) || !mtrr_type_valid(EAX & 0xff))
                             goto i686_invalid_wrmsr;
-                        msr.mtrr_physbase[(p6_msr - 0x200) >> 1] = EAX | ((uint64_t) EDX << 32);
+                        cpu_msr.mtrr_physbase[(p6_msr - 0x200) >> 1] = EAX | ((uint64_t) EDX << 32);
                     }
                     cpu_car_update();
                     break;
@@ -5423,31 +5641,31 @@ pentium_invalid_wrmsr:
                 case 0x250:
                     if (!mtrr_fixed_valid(EAX, EDX))
                         goto i686_invalid_wrmsr;
-                    msr.mtrr_fix64k_8000 = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.mtrr_fix64k_8000 = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* MTRRfix16K_80000 */
                 case 0x258:
                     if (!mtrr_fixed_valid(EAX, EDX))
                         goto i686_invalid_wrmsr;
-                    msr.mtrr_fix16k_8000 = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.mtrr_fix16k_8000 = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* MTRRfix16K_A0000 */
                 case 0x259:
                     if (!mtrr_fixed_valid(EAX, EDX))
                         goto i686_invalid_wrmsr;
-                    msr.mtrr_fix16k_a000 = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.mtrr_fix16k_a000 = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* MTRRfix4K_C0000 ... MTRRfix4K_F8000 */
                 case 0x268 ... 0x26f:
                     if (!mtrr_fixed_valid(EAX, EDX))
                         goto i686_invalid_wrmsr;
-                    msr.mtrr_fix4k[p6_msr - 0x268] = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.mtrr_fix4k[p6_msr - 0x268] = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Page Attribute Table */
                 case 0x277:
                     if (cpu_s->cpu_type < CPU_PENTIUM2D)
                         goto i686_invalid_wrmsr;
-                    msr.pat = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.pat = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Unknown */
                 case 0x280:
@@ -5458,7 +5676,7 @@ pentium_invalid_wrmsr:
                 case 0x2ff:
                     if ((EAX & ~0x00000cff) || EDX || !mtrr_type_valid(EAX & 0xff))
                         goto i686_invalid_wrmsr;
-                    msr.mtrr_deftype = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.mtrr_deftype = EAX | ((uint64_t) EDX << 32);
                     cpu_car_update();
                     break;
                 /* MC0_CTL - Machine Check 0 Control */
@@ -5471,7 +5689,7 @@ pentium_invalid_wrmsr:
                 case 0x40c:
                 /* MC3_CTL - Machine Check 3 Control */
                 case 0x410:
-                    msr.mca_ctl[(p6_msr - 0x400) >> 2] = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.mca_ctl[(p6_msr - 0x400) >> 2] = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* MC0_STATUS - Machine Check 0 Status */
                 case 0x401:
@@ -5496,7 +5714,7 @@ pentium_invalid_wrmsr:
                     break;
                 /* Unknown */
                 case 0x570:
-                    msr.ecx570 = EAX | ((uint64_t) EDX << 32);
+                    cpu_msr.ecx570 = EAX | ((uint64_t) EDX << 32);
                     break;
                 /* Unknown, possibly debug registers? */
                 case 0x1000 ... 0x1007:
@@ -5521,9 +5739,9 @@ i686_invalid_wrmsr:
 static void
 gxm_smar_update(void)
 {
-    uint8_t code = arr[0xcf - 0xc4] & 0x0f;
+    uint8_t code = cpu_cur->_cyrix_ctx.arr[0xcf - 0xc4] & 0x0f;
 
-    cyrix.arr[3].base = (arr[0xcd - 0xc4] << 24) | (arr[0xce - 0xc4] << 16) | ((arr[0xcf - 0xc4] & 0xf0) << 8);
+    cyrix.arr[3].base = (cpu_cur->_cyrix_ctx.arr[0xcd - 0xc4] << 24) | (cpu_cur->_cyrix_ctx.arr[0xce - 0xc4] << 16) | ((cpu_cur->_cyrix_ctx.arr[0xcf - 0xc4] & 0xf0) << 8);
     /* 1111b is 4 KB, as 0001b is. */
     if (code == 0x0f)
         code = 0x01;
@@ -5540,7 +5758,7 @@ gxm_smar_update(void)
 void
 cpu_gxm_reset(void)
 {
-    arr[0xcd - 0xc4] = arr[0xce - 0xc4] = arr[0xcf - 0xc4] = 0x00;
+    cpu_cur->_cyrix_ctx.arr[0xcd - 0xc4] = cpu_cur->_cyrix_ctx.arr[0xce - 0xc4] = cpu_cur->_cyrix_ctx.arr[0xcf - 0xc4] = 0x00;
     cyrix.arr[3].base = 0x00000000;
     cyrix.arr[3].size = 0;
     cyrix.smhr        = 0x00000000;
@@ -5625,7 +5843,7 @@ gxm_cfg_write(uint8_t index, uint8_t val)
 
         case 0xcd ... 0xcf: /* SMAR */
             if (smi_ok) {
-                arr[index - 0xc4] = val;
+                cpu_cur->_cyrix_ctx.arr[index - 0xc4] = val;
                 gxm_smar_update();
             }
             break;
@@ -5696,7 +5914,7 @@ gxm_cfg_read(uint8_t index)
             break;
 
         case 0xcd ... 0xcf:
-            ret = arr[index - 0xc4];
+            ret = cpu_cur->_cyrix_ctx.arr[index - 0xc4];
             break;
 
         case 0xe8:
@@ -5735,19 +5953,19 @@ cpu_write(uint16_t addr, uint8_t val, UNUSED(void *priv))
         } else
             nmi = 0;
     } else if ((addr < 0xf1) && !(addr & 1))
-        cyrix_addr = val;
+        cpu_cur->_cyrix_ctx.addr = val;
     else if ((addr < 0xf1) && is_gxm)
-        gxm_cfg_write(cyrix_addr, val);
-    else if (addr < 0xf1)  switch (cyrix_addr) {
+        gxm_cfg_write(cpu_cur->_cyrix_ctx.addr, val);
+    else if (addr < 0xf1)  switch (cpu_cur->_cyrix_ctx.addr) {
         default:
             /* An index this model doesn't have: ignored, as below C0h (a guest
                can reach this, so no fatal()) */
-            if ((cyrix_addr >= 0xc0) && (cyrix_addr != 0xff) && (cyrix_addr != 0xf2))
-                cpu_log("Writing unimplemented Cyrix register %02X\n", cyrix_addr);
+            if ((cpu_cur->_cyrix_ctx.addr >= 0xc0) && (cpu_cur->_cyrix_ctx.addr != 0xff) && (cpu_cur->_cyrix_ctx.addr != 0xf2))
+                cpu_log("Writing unimplemented Cyrix register %02X\n", cpu_cur->_cyrix_ctx.addr);
             break;
 
         case 0x30: /* ???? */
-            reg_30 = val;
+            cpu_cur->_cyrix_ctx.reg_30 = val;
             break;
 
         case 0xc0: /* CCR0 */
@@ -5775,25 +5993,25 @@ cpu_write(uint16_t addr, uint8_t val, UNUSED(void *priv))
 
         case 0xc4 ... 0xcc:
             if (ccr5 & 0x20)
-                arr[cyrix_addr - 0xc4] = val;
+                cpu_cur->_cyrix_ctx.arr[cpu_cur->_cyrix_ctx.addr - 0xc4] = val;
             break;
         case 0xcd:
             if ((ccr5 & 0x20) || (!(ccr3 & CCR3_SMI_LOCK) || in_smm)) {
-                arr[cyrix_addr - 0xc4] = val;
+                cpu_cur->_cyrix_ctx.arr[cpu_cur->_cyrix_ctx.addr - 0xc4] = val;
                 cyrix.arr[3].base = (cyrix.arr[3].base & ~0xff000000) | (val << 24);
                 cyrix.smhr &= ~SMHR_VALID;
             }
             break;
         case 0xce:
             if ((ccr5 & 0x20) || (!(ccr3 & CCR3_SMI_LOCK) || in_smm)) {
-                arr[cyrix_addr - 0xc4] = val;
+                cpu_cur->_cyrix_ctx.arr[cpu_cur->_cyrix_ctx.addr - 0xc4] = val;
                 cyrix.arr[3].base = (cyrix.arr[3].base & ~0x00ff0000) | (val << 16);
                 cyrix.smhr &= ~SMHR_VALID;
             }
             break;
         case 0xcf:
             if ((ccr5 & 0x20) || (!(ccr3 & CCR3_SMI_LOCK) || in_smm)) {
-                arr[cyrix_addr - 0xc4] = val;
+                cpu_cur->_cyrix_ctx.arr[cpu_cur->_cyrix_ctx.addr - 0xc4] = val;
                 cyrix.arr[3].base = (cyrix.arr[3].base & ~0x0000f000) | ((val & 0xf0) << 8);
                 if ((val & 0xf) == 0xf)
                     cyrix.arr[3].size = 1ULL << 32; /* 4 GB */
@@ -5806,12 +6024,12 @@ cpu_write(uint16_t addr, uint8_t val, UNUSED(void *priv))
             break;
         case 0xd0 ... 0xdb:
             if (((ccr3 & 0xf0) == 0x10) && (ccr5 & 0x20))
-                arr[cyrix_addr - 0xc4] = val;
+                cpu_cur->_cyrix_ctx.arr[cpu_cur->_cyrix_ctx.addr - 0xc4] = val;
             break;
 
         case 0xdc ... 0xe3:
             if ((ccr3 & 0xf0) == 0x10)
-                rcr[cyrix_addr - 0xdc] = val;
+                cpu_cur->_cyrix_ctx.rcr[cpu_cur->_cyrix_ctx.addr - 0xdc] = val;
             break;
 
         case 0xe8: /* CCR4 */
@@ -5851,17 +6069,17 @@ cpu_read(uint16_t addr, UNUSED(void *priv))
     if (addr == 0xf007)
         ret = 0x7f;
     else if ((addr < 0xf0) && (addr & 1) && is_gxm)
-        ret = gxm_cfg_read(cyrix_addr);
-    else if ((addr < 0xf0) && (addr & 1))  switch (cyrix_addr) {
+        ret = gxm_cfg_read(cpu_cur->_cyrix_ctx.addr);
+    else if ((addr < 0xf0) && (addr & 1))  switch (cpu_cur->_cyrix_ctx.addr) {
         default:
             /* An index this model doesn't have: FFh, as below C0h (a guest can
                reach this, so no fatal()) */
-            if (cyrix_addr >= 0xc0)
-                cpu_log("Reading unimplemented Cyrix register %02X\n", cyrix_addr);
+            if (cpu_cur->_cyrix_ctx.addr >= 0xc0)
+                cpu_log("Reading unimplemented Cyrix register %02X\n", cpu_cur->_cyrix_ctx.addr);
             break;
 
         case 0x30: /* ???? */
-            ret = reg_30;
+            ret = cpu_cur->_cyrix_ctx.reg_30;
             break;
 
         case 0xc0:
@@ -5879,20 +6097,20 @@ cpu_read(uint16_t addr, UNUSED(void *priv))
 
         case 0xc4 ... 0xcc:
             if (ccr5 & 0x20)
-                ret = arr[cyrix_addr - 0xc4];
+                ret = cpu_cur->_cyrix_ctx.arr[cpu_cur->_cyrix_ctx.addr - 0xc4];
             break;
         case 0xcd ... 0xcf:
             if ((ccr5 & 0x20) || (!(ccr3 & CCR3_SMI_LOCK) || in_smm))
-                ret = arr[cyrix_addr - 0xc4];
+                ret = cpu_cur->_cyrix_ctx.arr[cpu_cur->_cyrix_ctx.addr - 0xc4];
             break;
         case 0xd0 ... 0xdb:
             if (((ccr3 & 0xf0) == 0x10) && (ccr5 & 0x20))
-                ret = arr[cyrix_addr - 0xc4];
+                ret = cpu_cur->_cyrix_ctx.arr[cpu_cur->_cyrix_ctx.addr - 0xc4];
             break;
 
         case 0xdc ... 0xe3:
             if ((ccr3 & 0xf0) == 0x10)
-                ret = rcr[cyrix_addr - 0xdc];
+                ret = cpu_cur->_cyrix_ctx.rcr[cpu_cur->_cyrix_ctx.addr - 0xdc];
             break;
 
         case 0xe8:
@@ -6004,14 +6222,20 @@ cpu_set_dram_burst(int clocks)
     cpu_dram_line_fill = (int) ((3.0 * clocks * cpu_dmulti) + 0.5);
 }
 
+static cpu_tr_cache_t *
+cpu_tr_cache_ensure(void)
+{
+    if (cpu_cur->_tr_cache == NULL)
+        cpu_cur->_tr_cache = (cpu_tr_cache_t *) calloc(1, sizeof(cpu_tr_cache_t));
+    return cpu_cur->_tr_cache;
+}
+
 void
 cpu_tr_reset(void)
 {
     memset(_tr, 0x00, sizeof(_tr));
-    memset(tr_cache_tag, 0x00, sizeof(tr_cache_tag));
-    memset(tr_cache_data, 0x00, sizeof(tr_cache_data));
-    memset(tr_cache_fill_buf, 0x00, sizeof(tr_cache_fill_buf));
-    memset(tr_cache_read_buf, 0x00, sizeof(tr_cache_read_buf));
+    if (cpu_cur->_tr_cache != NULL)
+        memset(cpu_cur->_tr_cache, 0x00, sizeof(*cpu_cur->_tr_cache));
 }
 
 /* TR5 bits 1-0 = CTL, bits 3-2 = ENT, bits 10-4 = SET (bits 11-4 on the
@@ -6026,8 +6250,10 @@ cpu_tr_cache_set_mask(void)
 uint32_t
 cpu_tr_read(int reg)
 {
-    if (reg == 3)
-        _tr[3] = tr_cache_read_buf[(_tr[5] >> 2) & 3];
+    if (reg == 3) {
+        cpu_tr_cache_t *tc = cpu_cur->_tr_cache;
+        _tr[3] = (tc != NULL) ? tc->read_buf[(_tr[5] >> 2) & 3] : 0;
+    }
 
     return _tr[reg];
 }
@@ -6035,11 +6261,12 @@ cpu_tr_read(int reg)
 void
 cpu_tr_write(int reg, uint32_t val)
 {
-    uint32_t set_mask;
-    uint32_t addr;
-    int      set;
-    int      ent;
-    uint8_t  valid = 0x00;
+    cpu_tr_cache_t *tc;
+    uint32_t        set_mask;
+    uint32_t        addr;
+    int             set;
+    int             ent;
+    uint8_t         valid = 0x00;
 
     _tr[reg] = val;
 
@@ -6050,11 +6277,17 @@ cpu_tr_write(int reg, uint32_t val)
 
         case 3:
             /* Writes go to the cache fill buffer, ENT selects the doubleword. */
-            tr_cache_fill_buf[(_tr[5] >> 2) & 3] = val;
+            tc = cpu_tr_cache_ensure();
+            if (tc != NULL)
+                tc->fill_buf[(_tr[5] >> 2) & 3] = val;
             break;
 
         case 5:
             if (_tr[5] & (1 << 19))
+                break;
+
+            tc = cpu_tr_cache_ensure();
+            if (tc == NULL)
                 break;
 
             set_mask = cpu_tr_cache_set_mask();
@@ -6070,8 +6303,8 @@ cpu_tr_write(int reg, uint32_t val)
                     /* Cache write: fill buffer and TR4 tag/valid into the entry. */
                     /* The MediaGX keeps the four dirty bits too (TR4[6:3]),
                        written as they are given. */
-                    tr_cache_tag[set][ent] = _tr[4] & (is_gxm ? 0xfffff478 : 0xfffffc00);
-                    memcpy(tr_cache_data[set][ent], tr_cache_fill_buf, sizeof(tr_cache_fill_buf));
+                    tc->tag[set][ent] = _tr[4] & (is_gxm ? 0xfffff478 : 0xfffffc00);
+                    memcpy(tc->data[set][ent], tc->fill_buf, sizeof(tc->fill_buf));
 
                     /* A valid line is returned on reads of its address, which
                        BIOSes use as cache-as-RAM (the J-Bond PCI400C-A Phoenix
@@ -6081,7 +6314,7 @@ cpu_tr_write(int reg, uint32_t val)
                     if (_tr[4] & (1 << 10)) {
                         addr = (_tr[4] & ~(set_mask | 0x7ff)) | (set << 4);
                         for (int i = 0; i < 4; i++)
-                            mem_writel_phys(addr + (i << 2), tr_cache_fill_buf[i]);
+                            mem_writel_phys(addr + (i << 2), tc->fill_buf[i]);
                     }
                     break;
 
@@ -6092,20 +6325,20 @@ cpu_tr_write(int reg, uint32_t val)
                     if (is_gxm)
                         /* Tag, valid and dirty bits of the entry; the LRU
                            bits (9-7) read as 0, as above. */
-                        _tr[4] = tr_cache_tag[set][ent];
+                        _tr[4] = tc->tag[set][ent];
                     else {
                         for (int i = 0; i < 4; i++)
-                            valid |= ((tr_cache_tag[set][i] >> 10) & 1) << i;
-                        _tr[4] = tr_cache_tag[set][ent] | (valid << 3);
+                            valid |= ((tc->tag[set][i] >> 10) & 1) << i;
+                        _tr[4] = tc->tag[set][ent] | (valid << 3);
                     }
-                    memcpy(tr_cache_read_buf, tr_cache_data[set][ent], sizeof(tr_cache_read_buf));
+                    memcpy(tc->read_buf, tc->data[set][ent], sizeof(tc->read_buf));
                     break;
 
                 case 3:
                     /* Cache flush: invalidate every entry. */
                     for (int i = 0; i < 256; i++)
                         for (int j = 0; j < 4; j++)
-                            tr_cache_tag[i][j] &= ~(1 << 10);
+                            tc->tag[i][j] &= ~(1 << 10);
                     break;
             }
             break;

@@ -76,10 +76,45 @@ typedef struct car_range_t {
     int           shown; /* The mapping and the cache access state are on. */
 } car_range_t;
 
-static struct {
+typedef struct cpu_car_t {
     car_range_t range[CAR_RANGES]; /* One per variable MTRR. */
     int         enabled;           /* The machine's firmware uses cache-as-RAM. */
-} car;
+} cpu_car_t;
+
+static cpu_car_t *
+car_get(void)
+{
+    return cpu_cur->_car;
+}
+
+static cpu_car_t *
+car_ensure(void)
+{
+    if (cpu_cur->_car == NULL)
+        cpu_cur->_car = (cpu_car_t *) calloc(1, sizeof(cpu_car_t));
+    return cpu_cur->_car;
+}
+
+void
+cpu_car_close(x86_cpu_t *cpu)
+{
+    cpu_car_t *c;
+
+    if ((cpu == NULL) || (cpu->_car == NULL))
+        return;
+
+    c = cpu->_car;
+    for (int i = 0; i < CAR_RANGES; i++) {
+        if (c->range[i].data != NULL) {
+            free(c->range[i].data);
+            c->range[i].data = NULL;
+        }
+    }
+    free(c);
+    cpu->_car = NULL;
+}
+
+#define car (*car_ensure())
 
 #ifdef ENABLE_CAR_LOG
 int car_do_log = ENABLE_CAR_LOG;
@@ -151,36 +186,36 @@ car_writel(uint32_t addr, uint32_t val, void *priv)
 static void
 car_find_ranges(uint32_t *base, uint32_t *size)
 {
-    int count = msr.mtrr_cap & 0xff;
+    int count = cpu_msr.mtrr_cap & 0xff;
 
     memset(base, 0, CAR_RANGES * sizeof(uint32_t));
     memset(size, 0, CAR_RANGES * sizeof(uint32_t));
 
-    if (!(msr.mtrr_deftype & MTRR_DEF_TYPE_EN))
+    if (!(cpu_msr.mtrr_deftype & MTRR_DEF_TYPE_EN))
         return;
 
     if (count > CAR_RANGES)
         count = CAR_RANGES;
 
     for (int i = 0; i < count; i++) {
-        uint32_t mask = msr.mtrr_physmask[i] & 0xfffff000;
-        uint32_t b    = msr.mtrr_physbase[i] & mask;
+        uint32_t mask = cpu_msr.mtrr_physmask[i] & 0xfffff000;
+        uint32_t b    = cpu_msr.mtrr_physbase[i] & mask;
         uint32_t sz   = ~mask + 1;
         int      skip = 0;
 
-        if (!(msr.mtrr_physmask[i] & MTRR_PHYS_VALID) || ((msr.mtrr_physbase[i] & 0xff) != MTRR_TYPE_WB) ||
-            (msr.mtrr_physbase[i] >> 32))
+        if (!(cpu_msr.mtrr_physmask[i] & MTRR_PHYS_VALID) || ((cpu_msr.mtrr_physbase[i] & 0xff) != MTRR_TYPE_WB) ||
+            (cpu_msr.mtrr_physbase[i] >> 32))
             continue;
         /* One contiguous range, which fits the cache. */
         if (!mask || (sz & (sz - 1)) || (sz > CAR_MAX_SIZE))
             continue;
 
         for (int j = 0; j < count; j++) {
-            uint32_t mask_j = msr.mtrr_physmask[j] & 0xfffff000;
+            uint32_t mask_j = cpu_msr.mtrr_physmask[j] & 0xfffff000;
 
-            if ((j != i) && (msr.mtrr_physmask[j] & MTRR_PHYS_VALID) &&
-                ((msr.mtrr_physbase[j] & 0xff) == MTRR_TYPE_UC) &&
-                !((b ^ (uint32_t) msr.mtrr_physbase[j]) & mask & mask_j))
+            if ((j != i) && (cpu_msr.mtrr_physmask[j] & MTRR_PHYS_VALID) &&
+                ((cpu_msr.mtrr_physbase[j] & 0xff) == MTRR_TYPE_UC) &&
+                !((b ^ (uint32_t) cpu_msr.mtrr_physbase[j]) & mask & mask_j))
                 skip = 1;
         }
 
@@ -224,7 +259,7 @@ cpu_car_update(void)
     uint32_t base[CAR_RANGES];
     uint32_t size[CAR_RANGES];
 
-    if (!car.enabled)
+    if ((car_get() == NULL) || !car_get()->enabled)
         return;
 
     car_find_ranges(base, size);
@@ -267,7 +302,7 @@ cpu_car_update(void)
 void
 cpu_car_invalidate(void)
 {
-    if (!car.enabled)
+    if ((car_get() == NULL) || !car_get()->enabled)
         return;
 
     for (int i = 0; i < CAR_RANGES; i++) {
@@ -285,6 +320,9 @@ cpu_car_invalidate(void)
 void
 cpu_car_reset(void)
 {
+    if (car_get() == NULL)
+        return;
+
     car.enabled = 0;
 
     for (int i = 0; i < CAR_RANGES; i++) {

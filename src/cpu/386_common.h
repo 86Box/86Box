@@ -65,56 +65,176 @@
 #    define readmemb_n2(s, a, b) mmut_readb(mmut_hit_r2, 1048576, s, a, b)
 #    define readmemw_n2(s, a, b) mmut_readw(mmut_hit_r2, 1048576, s, a, b)
 #    define readmeml_n2(s, a, b) mmut_readl(mmut_hit_r2, 1048576, s, a, b)
-#    define readmemb(s, a)       ((readlookup2[(uint32_t) ((s) + (a)) >> 12] == (uintptr_t) LOOKUP_INV || ((s) == 0xFFFFFFFF)) ? (((s) == 0xFFFFFFFF) ? readmembl_nh : readmembl)((s) + (a)) : *(uint8_t *) (readlookup2[(uint32_t) ((s) + (a)) >> 12] + (uintptr_t) ((s) + (a))))
-#    define readmemw(s, a)       ((readlookup2[(uint32_t) ((s) + (a)) >> 12] == (uintptr_t) LOOKUP_INV || ((s) == 0xFFFFFFFF) || (((s) + (a)) & 1)) ? (((s) == 0xFFFFFFFF) ? readmemwl_nh : readmemwl)((s) + (a)) : *(uint16_t *) (readlookup2[(uint32_t) ((s) + (a)) >> 12] + (uint32_t) ((s) + (a))))
-#    define readmeml(s, a)       ((readlookup2[(uint32_t) ((s) + (a)) >> 12] == (uintptr_t) LOOKUP_INV || ((s) == 0xFFFFFFFF) || (((s) + (a)) & 3)) ? (((s) == 0xFFFFFFFF) ? readmemll_nh : readmemll)((s) + (a)) : *(uint32_t *) (readlookup2[(uint32_t) ((s) + (a)) >> 12] + (uint32_t) ((s) + (a))))
-#    define readmemq(s, a)       ((readlookup2[(uint32_t) ((s) + (a)) >> 12] == (uintptr_t) LOOKUP_INV || ((s) == 0xFFFFFFFF) || (((s) + (a)) & 7)) ? (((s) == 0xFFFFFFFF) ? readmemql_nh : readmemql)((s) + (a)) : *(uint64_t *) (readlookup2[(uint32_t) ((s) + (a)) >> 12] + (uintptr_t) ((s) + (a))))
+static __inline uint8_t
+readmemb_cpu(x86_cpu_t * const cpu, uint32_t s, uint32_t a)
+{
+    const uint32_t  addr = s + a;
+    const uintptr_t e    = (s == 0xFFFFFFFF) ? (uintptr_t) LOOKUP_INV : cpu->_readlookup2[addr >> 12];
+
+    if (e != (uintptr_t) LOOKUP_INV)
+        return *(uint8_t *) (e + (uintptr_t) addr);
+    return ((s == 0xFFFFFFFF) ? readmembl_nh : readmembl)(addr);
+}
+static __inline uint16_t
+readmemw_cpu(x86_cpu_t * const cpu, uint32_t s, uint32_t a)
+{
+    const uint32_t  addr = s + a;
+    const uintptr_t e    = ((s == 0xFFFFFFFF) || (addr & 1)) ? (uintptr_t) LOOKUP_INV : cpu->_readlookup2[addr >> 12];
+
+    if (e != (uintptr_t) LOOKUP_INV)
+        return *(uint16_t *) (e + (uintptr_t) addr);
+    return ((s == 0xFFFFFFFF) ? readmemwl_nh : readmemwl)(addr);
+}
+static __inline uint32_t
+readmeml_cpu(x86_cpu_t * const cpu, uint32_t s, uint32_t a)
+{
+    const uint32_t  addr = s + a;
+    const uintptr_t e    = ((s == 0xFFFFFFFF) || (addr & 3)) ? (uintptr_t) LOOKUP_INV : cpu->_readlookup2[addr >> 12];
+
+    if (e != (uintptr_t) LOOKUP_INV)
+        return *(uint32_t *) (e + (uintptr_t) addr);
+    return ((s == 0xFFFFFFFF) ? readmemll_nh : readmemll)(addr);
+}
+static __inline uint64_t
+readmemq_cpu(x86_cpu_t * const cpu, uint32_t s, uint32_t a)
+{
+    const uint32_t  addr = s + a;
+    const uintptr_t e    = ((s == 0xFFFFFFFF) || (addr & 7)) ? (uintptr_t) LOOKUP_INV : cpu->_readlookup2[addr >> 12];
+
+    if (e != (uintptr_t) LOOKUP_INV)
+        return *(uint64_t *) (e + (uintptr_t) addr);
+    return ((s == 0xFFFFFFFF) ? readmemql_nh : readmemql)(addr);
+}
+static __inline uint8_t
+readmemb_ea_cpu(x86_cpu_t * const cpu, uint32_t s, uint32_t a)
+{
+    const uint32_t  addr = s + a;
+    const uintptr_t e    = (s == 0xFFFFFFFF) ? (uintptr_t) LOOKUP_INV : cpu->_readlookup2[addr >> 12];
+
+    if (e != (uintptr_t) LOOKUP_INV)
+        return *(uint8_t *) (e + (uintptr_t) addr);
+    return ((s == 0xFFFFFFFF) ? readmembl_nh : readmembl_eam)(addr);
+}
+static __inline uint16_t
+readmemw_ea_cpu(x86_cpu_t * const cpu, uint32_t s, uint32_t a)
+{
+    const uint32_t  addr = s + a;
+    const uintptr_t e    = ((s == 0xFFFFFFFF) || (addr & 1)) ? (uintptr_t) LOOKUP_INV : cpu->_readlookup2[addr >> 12];
+
+    if (e != (uintptr_t) LOOKUP_INV)
+        return *(uint16_t *) (e + (uintptr_t) addr);
+    return ((s == 0xFFFFFFFF) ? readmemwl_nh : readmemwl_eam)(addr);
+}
+static __inline uint32_t
+readmeml_ea_cpu(x86_cpu_t * const cpu, uint32_t s, uint32_t a)
+{
+    const uint32_t  addr = s + a;
+    const uintptr_t e    = ((s == 0xFFFFFFFF) || (addr & 3)) ? (uintptr_t) LOOKUP_INV : cpu->_readlookup2[addr >> 12];
+
+    if (e != (uintptr_t) LOOKUP_INV)
+        return *(uint32_t *) (e + (uintptr_t) addr);
+    return ((s == 0xFFFFFFFF) ? readmemll_nh : readmemll_eam)(addr);
+}
+static __inline void
+writememb_cpu(x86_cpu_t * const cpu, uint32_t s, uint32_t a, uint8_t v)
+{
+    const uint32_t  addr = s + a;
+    const uintptr_t e    = (s == 0xFFFFFFFF) ? (uintptr_t) LOOKUP_INV : cpu->_writelookup2[addr >> 12];
+
+    if (e != (uintptr_t) LOOKUP_INV)
+        *(uint8_t *) (e + (uintptr_t) addr) = v;
+    else
+        ((s == 0xFFFFFFFF) ? writemembl_nh : writemembl)(addr, v);
+}
+static __inline void
+writememw_cpu(x86_cpu_t * const cpu, uint32_t s, uint32_t a, uint16_t v)
+{
+    const uint32_t  addr = s + a;
+    const uintptr_t e    = ((s == 0xFFFFFFFF) || (addr & 1)) ? (uintptr_t) LOOKUP_INV : cpu->_writelookup2[addr >> 12];
+
+    if (e != (uintptr_t) LOOKUP_INV)
+        *(uint16_t *) (e + (uintptr_t) addr) = v;
+    else
+        ((s == 0xFFFFFFFF) ? writememwl_nh : writememwl)(addr, v);
+}
+static __inline void
+writememl_cpu(x86_cpu_t * const cpu, uint32_t s, uint32_t a, uint32_t v)
+{
+    const uint32_t  addr = s + a;
+    const uintptr_t e    = ((s == 0xFFFFFFFF) || (addr & 3)) ? (uintptr_t) LOOKUP_INV : cpu->_writelookup2[addr >> 12];
+
+    if (e != (uintptr_t) LOOKUP_INV)
+        *(uint32_t *) (e + (uintptr_t) addr) = v;
+    else
+        ((s == 0xFFFFFFFF) ? writememll_nh : writememll)(addr, v);
+}
+static __inline void
+writememq_cpu(x86_cpu_t * const cpu, uint32_t s, uint32_t a, uint64_t v)
+{
+    const uint32_t  addr = s + a;
+    const uintptr_t e    = ((s == 0xFFFFFFFF) || (addr & 7)) ? (uintptr_t) LOOKUP_INV : cpu->_writelookup2[addr >> 12];
+
+    if (e != (uintptr_t) LOOKUP_INV)
+        *(uint64_t *) (e + (uintptr_t) addr) = v;
+    else
+        ((s == 0xFFFFFFFF) ? writememql_nh : writememql)(addr, v);
+}
+static __inline void
+writememb_ea_cpu(x86_cpu_t * const cpu, uint32_t s, uint32_t a, uint8_t v)
+{
+    const uint32_t  addr = s + a;
+    const uintptr_t e    = (s == 0xFFFFFFFF) ? (uintptr_t) LOOKUP_INV : cpu->_writelookup2[addr >> 12];
+
+    if (e != (uintptr_t) LOOKUP_INV)
+        *(uint8_t *) (e + (uintptr_t) addr) = v;
+    else
+        ((s == 0xFFFFFFFF) ? writemembl_nh : writemembl_eam)(addr, v);
+}
+static __inline void
+writememw_ea_cpu(x86_cpu_t * const cpu, uint32_t s, uint32_t a, uint16_t v)
+{
+    const uint32_t  addr = s + a;
+    const uintptr_t e    = ((s == 0xFFFFFFFF) || (addr & 1)) ? (uintptr_t) LOOKUP_INV : cpu->_writelookup2[addr >> 12];
+
+    if (e != (uintptr_t) LOOKUP_INV)
+        *(uint16_t *) (e + (uintptr_t) addr) = v;
+    else
+        ((s == 0xFFFFFFFF) ? writememwl_nh : writememwl_eam)(addr, v);
+}
+static __inline void
+writememl_ea_cpu(x86_cpu_t * const cpu, uint32_t s, uint32_t a, uint32_t v)
+{
+    const uint32_t  addr = s + a;
+    const uintptr_t e    = ((s == 0xFFFFFFFF) || (addr & 3)) ? (uintptr_t) LOOKUP_INV : cpu->_writelookup2[addr >> 12];
+
+    if (e != (uintptr_t) LOOKUP_INV)
+        *(uint32_t *) (e + (uintptr_t) addr) = v;
+    else
+        ((s == 0xFFFFFFFF) ? writememll_nh : writememll_eam)(addr, v);
+}
+
+#    define readmemb(s, a)          readmemb_cpu(cpu_cur, (s), (a))
+#    define readmemw(s, a)          readmemw_cpu(cpu_cur, (s), (a))
+#    define readmeml(s, a)          readmeml_cpu(cpu_cur, (s), (a))
+#    define readmemq(s, a)          readmemq_cpu(cpu_cur, (s), (a))
 /* The same for geteab() and its like, which had no operand pointer to use:
    the call says so. */
-#    define readmemb_ea(s, a)    ((readlookup2[(uint32_t) ((s) + (a)) >> 12] == (uintptr_t) LOOKUP_INV || ((s) == 0xFFFFFFFF)) ? (((s) == 0xFFFFFFFF) ? readmembl_nh : readmembl_eam)((s) + (a)) : *(uint8_t *) (readlookup2[(uint32_t) ((s) + (a)) >> 12] + (uintptr_t) ((s) + (a))))
-#    define readmemw_ea(s, a)    ((readlookup2[(uint32_t) ((s) + (a)) >> 12] == (uintptr_t) LOOKUP_INV || ((s) == 0xFFFFFFFF) || (((s) + (a)) & 1)) ? (((s) == 0xFFFFFFFF) ? readmemwl_nh : readmemwl_eam)((s) + (a)) : *(uint16_t *) (readlookup2[(uint32_t) ((s) + (a)) >> 12] + (uint32_t) ((s) + (a))))
-#    define readmeml_ea(s, a)    ((readlookup2[(uint32_t) ((s) + (a)) >> 12] == (uintptr_t) LOOKUP_INV || ((s) == 0xFFFFFFFF) || (((s) + (a)) & 3)) ? (((s) == 0xFFFFFFFF) ? readmemll_nh : readmemll_eam)((s) + (a)) : *(uint32_t *) (readlookup2[(uint32_t) ((s) + (a)) >> 12] + (uint32_t) ((s) + (a))))
+#    define readmemb_ea(s, a)       readmemb_ea_cpu(cpu_cur, (s), (a))
+#    define readmemw_ea(s, a)       readmemw_ea_cpu(cpu_cur, (s), (a))
+#    define readmeml_ea(s, a)       readmeml_ea_cpu(cpu_cur, (s), (a))
 
 #    define writememb_n(s, a, b, v) mmut_writeb(s, a, b, v)
 #    define writememw_n(s, a, b, v) mmut_writew(s, a, b, v)
 #    define writememl_n(s, a, b, v) mmut_writel(s, a, b, v)
-#    define writememb(s, a, v)                                                                         \
-        if (writelookup2[(uint32_t) ((s) + (a)) >> 12] == (uintptr_t) LOOKUP_INV || (s) == 0xFFFFFFFF) \
-            (((s) == 0xFFFFFFFF) ? writemembl_nh : writemembl)((s) + (a), v);                                                                  \
-        else                                                                                           \
-            *(uint8_t *) (writelookup2[(uint32_t) ((s) + (a)) >> 12] + (uintptr_t) ((s) + (a))) = v
-#    define writememw(s, a, v)                                                                                              \
-        if (writelookup2[(uint32_t) ((s) + (a)) >> 12] == (uintptr_t) LOOKUP_INV || ((s) == 0xFFFFFFFF) || (((s) + (a)) & 1)) \
-            (((s) == 0xFFFFFFFF) ? writememwl_nh : writememwl)((s) + (a), v);                                                                                       \
-        else                                                                                                                \
-            *(uint16_t *) (writelookup2[(uint32_t) ((s) + (a)) >> 12] + (uintptr_t) ((s) + (a))) = v
-#    define writememl(s, a, v)                                                                                              \
-        if (writelookup2[(uint32_t) ((s) + (a)) >> 12] == (uintptr_t) LOOKUP_INV || ((s) == 0xFFFFFFFF) || (((s) + (a)) & 3)) \
-            (((s) == 0xFFFFFFFF) ? writememll_nh : writememll)((s) + (a), v);                                                                                       \
-        else                                                                                                                \
-            *(uint32_t *) (writelookup2[(uint32_t) ((s) + (a)) >> 12] + (uintptr_t) ((s) + (a))) = v
-#    define writememq(s, a, v)                                                                                              \
-        if (writelookup2[(uint32_t) ((s) + (a)) >> 12] == (uintptr_t) LOOKUP_INV || ((s) == 0xFFFFFFFF) || (((s) + (a)) & 7)) \
-            (((s) == 0xFFFFFFFF) ? writememql_nh : writememql)((s) + (a), v);                                                                                       \
-        else                                                                                                                \
-            *(uint64_t *) (writelookup2[(uint32_t) ((s) + (a)) >> 12] + (uintptr_t) ((s) + (a))) = v
+#    define writememb(s, a, v)      writememb_cpu(cpu_cur, (s), (a), (v))
+#    define writememw(s, a, v)      writememw_cpu(cpu_cur, (s), (a), (v))
+#    define writememl(s, a, v)      writememl_cpu(cpu_cur, (s), (a), (v))
+#    define writememq(s, a, v)      writememq_cpu(cpu_cur, (s), (a), (v))
 /* The same for seteab() and its like when fetch_ea left no operand pointer:
    the call says so. */
-#    define writememb_ea(s, a, v)                                                                      \
-        if (writelookup2[(uint32_t) ((s) + (a)) >> 12] == (uintptr_t) LOOKUP_INV || (s) == 0xFFFFFFFF) \
-            (((s) == 0xFFFFFFFF) ? writemembl_nh : writemembl_eam)((s) + (a), v);                       \
-        else                                                                                           \
-            *(uint8_t *) (writelookup2[(uint32_t) ((s) + (a)) >> 12] + (uintptr_t) ((s) + (a))) = v
-#    define writememw_ea(s, a, v)                                                                                           \
-        if (writelookup2[(uint32_t) ((s) + (a)) >> 12] == (uintptr_t) LOOKUP_INV || ((s) == 0xFFFFFFFF) || (((s) + (a)) & 1)) \
-            (((s) == 0xFFFFFFFF) ? writememwl_nh : writememwl_eam)((s) + (a), v);                                            \
-        else                                                                                                                \
-            *(uint16_t *) (writelookup2[(uint32_t) ((s) + (a)) >> 12] + (uintptr_t) ((s) + (a))) = v
-#    define writememl_ea(s, a, v)                                                                                           \
-        if (writelookup2[(uint32_t) ((s) + (a)) >> 12] == (uintptr_t) LOOKUP_INV || ((s) == 0xFFFFFFFF) || (((s) + (a)) & 3)) \
-            (((s) == 0xFFFFFFFF) ? writememll_nh : writememll_eam)((s) + (a), v);                                            \
-        else                                                                                                                \
-            *(uint32_t *) (writelookup2[(uint32_t) ((s) + (a)) >> 12] + (uintptr_t) ((s) + (a))) = v
+#    define writememb_ea(s, a, v)   writememb_ea_cpu(cpu_cur, (s), (a), (v))
+#    define writememw_ea(s, a, v)   writememw_ea_cpu(cpu_cur, (s), (a), (v))
+#    define writememl_ea(s, a, v)   writememl_ea_cpu(cpu_cur, (s), (a), (v))
 
 /* With paging off and no debug register breakpoint armed, do_mmutranslate()
    has nothing to do: the _no_mmut accessors only read the addresses it fills
@@ -454,9 +574,9 @@ static __inline uint8_t
 fastreadb(uint32_t a)
 {
     uint8_t ret;
-    read_type = 1;
+    cpu_read_type = 1;
     ret = readmembl_2386(a);
-    read_type = 4;
+    cpu_read_type = 4;
     if (cpu_state.abrt)
         return 0;
     return ret;
@@ -466,9 +586,9 @@ static __inline uint16_t
 fastreadw(uint32_t a)
 {
     uint16_t ret;
-    read_type = 1;
+    cpu_read_type = 1;
     ret = readmemwl_2386(a);
-    read_type = 4;
+    cpu_read_type = 4;
     if (cpu_state.abrt)
         return 0;
     return ret;
@@ -478,9 +598,9 @@ static __inline uint32_t
 fastreadl(uint32_t a)
 {
     uint32_t ret;
-    read_type = 1;
+    cpu_read_type = 1;
     ret = readmemll_2386(a);
-    read_type = 4;
+    cpu_read_type = 4;
     if (cpu_state.abrt)
         return 0;
     return ret;
@@ -529,15 +649,10 @@ readmemll_fetch(uint32_t a)
     return ret;
 }
 
-static __inline uint8_t
-fastreadb(uint32_t a)
+static __attribute__((noinline, unused)) uint8_t
+fastreadb_slow(uint32_t a)
 {
-    uint8_t *t;
-
-    if ((a >> 12) == pccache)
-        return *((uint8_t *) (((uintptr_t) &pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &pccache2[0] & 0xffffffff00000000ULL)));
-
-    t = getpccache(a);
+    uint8_t *t = getpccache(a);
     if (cpu_state.abrt)
         return 0;
     if (t == NULL)
@@ -548,8 +663,17 @@ fastreadb(uint32_t a)
     return *((uint8_t *) (((uintptr_t) &pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &pccache2[0] & 0xffffffff00000000ULL)));
 }
 
-static __inline uint16_t
-fastreadw(uint32_t a)
+static __attribute__((always_inline)) inline uint8_t
+fastreadb_cpu(x86_cpu_t * const cpu, uint32_t a)
+{
+    if ((a >> 12) == cpu->_pccache)
+        return *((uint8_t *) (((uintptr_t) &cpu->_pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &cpu->_pccache2[0] & 0xffffffff00000000ULL)));
+    return fastreadb_slow(a);
+}
+#define fastreadb(a) fastreadb_cpu(cpu_cur, (a))
+
+static __attribute__((noinline, unused)) uint16_t
+fastreadw_slow(uint32_t a)
 {
     uint8_t *t;
     uint16_t val;
@@ -558,9 +682,6 @@ fastreadw(uint32_t a)
         val |= (fastreadb(a + 1) << 8);
         return val;
     }
-    if ((a >> 12) == pccache)
-        return *((uint16_t *) (((uintptr_t) &pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &pccache2[0] & 0xffffffff00000000ULL)));
-
     t = getpccache(a);
     if (cpu_state.abrt)
         return 0;
@@ -573,28 +694,44 @@ fastreadw(uint32_t a)
     return *((uint16_t *) (((uintptr_t) &pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &pccache2[0] & 0xffffffff00000000ULL)));
 }
 
-static __inline uint32_t
-fastreadl(uint32_t a)
+static __attribute__((always_inline)) inline uint16_t
+fastreadw_cpu(x86_cpu_t * const cpu, uint32_t a)
+{
+    if (((a & 0xFFF) <= 0xFFE) && ((a >> 12) == cpu->_pccache))
+        return *((uint16_t *) (((uintptr_t) &cpu->_pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &cpu->_pccache2[0] & 0xffffffff00000000ULL)));
+    return fastreadw_slow(a);
+}
+#define fastreadw(a) fastreadw_cpu(cpu_cur, (a))
+
+static __attribute__((noinline, unused)) uint32_t
+fastreadl_slow(uint32_t a)
 {
     uint8_t *t;
     uint32_t val;
     if ((a & 0xFFF) < 0xFFD) {
-        if ((a >> 12) != pccache) {
-            t = getpccache(a);
-            if (cpu_state.abrt)
-                return 0;
-            if (t == NULL)
-                return readmemll_fetch(a);
-            pccache2 = t;
-            pccache  = a >> 12;
-        }
-        
+        t = getpccache(a);
+        if (cpu_state.abrt)
+            return 0;
+        if (t == NULL)
+            return readmemll_fetch(a);
+        pccache2 = t;
+        pccache  = a >> 12;
+
         return *((uint32_t *) (((uintptr_t) &pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &pccache2[0] & 0xffffffff00000000ULL)));
     }
     val = fastreadw(a);
     val |= (fastreadw(a + 2) << 16);
     return val;
 }
+
+static __attribute__((always_inline)) inline uint32_t
+fastreadl_cpu(x86_cpu_t * const cpu, uint32_t a)
+{
+    if (((a & 0xFFF) < 0xFFD) && ((a >> 12) == cpu->_pccache))
+        return *((uint32_t *) (((uintptr_t) &cpu->_pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &cpu->_pccache2[0] & 0xffffffff00000000ULL)));
+    return fastreadl_slow(a);
+}
+#define fastreadl(a) fastreadl_cpu(cpu_cur, (a))
 #endif
 
 static uint32_t get_ram_ptr_none[2];
@@ -617,7 +754,7 @@ get_ram_ptr(uint32_t a)
 extern int opcode_has_modrm[256];
 extern int opcode_length[256];
 extern int opcode_min_length[256];
-extern int x86_int_sw_iopl_exempt;
+#define x86_int_sw_iopl_exempt (cpu_cur->_x86_int_sw_iopl_exempt)
 
 #ifdef OPS_286_386
 static __inline uint16_t
@@ -633,9 +770,9 @@ fastreadw_fetch(uint32_t a)
     } else if (cpu_state.abrt)
         ret = 0;
     else {
-        read_type = 1;
+        cpu_read_type = 1;
         ret = readmemwl_2386(a);
-        read_type = 4;
+        cpu_read_type = 4;
     }
     cpu_old_paging = 0;
 
@@ -654,11 +791,11 @@ fastreadl_fetch(uint32_t a)
     } else if (cpu_state.abrt)
         ret = 0;
     else {
-        read_type = 1;
+        cpu_read_type = 1;
         cpu_old_paging = (cpu_flush_pending == 2);
         ret = readmemll_2386(a);
         cpu_old_paging = 0;
-        read_type = 4;
+        cpu_read_type = 4;
     }
 
     return ret;
@@ -717,12 +854,13 @@ fastreadl_fetch_slow(uint32_t a)
    the frame only a miss or a fetch at the page's end needs, and it tests the
    page again, so its path is unchanged. */
 static __attribute__((always_inline)) inline uint32_t
-fastreadl_fetch(uint32_t a)
+fastreadl_fetch_cpu(x86_cpu_t * const cpu, uint32_t a)
 {
-    if (((a & 0xFFF) < 0xFFD) && ((a >> 12) == pccache))
-        return *((uint32_t *) (((uintptr_t) &pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &pccache2[0] & 0xffffffff00000000ULL)));
+    if (((a & 0xFFF) < 0xFFD) && ((a >> 12) == cpu->_pccache))
+        return *((uint32_t *) (((uintptr_t) &cpu->_pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &cpu->_pccache2[0] & 0xffffffff00000000ULL)));
     return fastreadl_fetch_slow(a);
 }
+#define fastreadl_fetch(a) fastreadl_fetch_cpu(cpu_cur, (a))
 #endif
 
 /* A memory operand of n bytes must lie inside its segment, whatever the
@@ -730,7 +868,7 @@ fastreadl_fetch(uint32_t a)
    past the limit fault as a MOV does (243191, the exceptions of each
    instruction). Raises the fault and answers 1 when it doesn't. */
 static __inline int
-ea_outside_limit(uint32_t n)
+ea_outside_limit_cpu(x86_cpu_t * const cpu_cur, uint32_t n)
 {
     const x86seg  *s    = cpu_state.ea_seg;
     /* 64-bit so that an operand ending at or past 0xffffffff is correctly
@@ -742,6 +880,7 @@ ea_outside_limit(uint32_t n)
     SEG_LIMIT_FAULT(s);
     return 1;
 }
+#define ea_outside_limit(n) ea_outside_limit_cpu(cpu_cur, (n))
 
 #ifdef OPS_286_386
 static __inline uint8_t
@@ -914,118 +1053,132 @@ seteaq(uint64_t v)
 #    define seteaw_mem(v) writememwl_2386(easeg + cpu_state.eaaddr, v);
 #    define seteal_mem(v) writememll_2386(easeg + cpu_state.eaaddr, v);
 #else
-static __inline uint8_t
-getbyte(void)
+static __attribute__((always_inline)) inline uint8_t
+getbyte_cpu(x86_cpu_t * const cpu_cur)
 {
     cpu_state.pc++;
-    return fastreadb(cs + (cpu_state.pc - 1));
+    return fastreadb_cpu(cpu_cur, cs + (cpu_state.pc - 1));
 }
+#define getbyte() getbyte_cpu(cpu_cur)
 
-static __inline uint16_t
-getword(void)
+static __attribute__((always_inline)) inline uint16_t
+getword_cpu(x86_cpu_t * const cpu_cur)
 {
     cpu_state.pc += 2;
-    return fastreadw(cs + (cpu_state.pc - 2));
+    return fastreadw_cpu(cpu_cur, cs + (cpu_state.pc - 2));
 }
+#define getword() getword_cpu(cpu_cur)
 
-static __inline uint32_t
-getlong(void)
+static __attribute__((always_inline)) inline uint32_t
+getlong_cpu(x86_cpu_t * const cpu_cur)
 {
     cpu_state.pc += 4;
-    return fastreadl(cs + (cpu_state.pc - 4));
+    return fastreadl_cpu(cpu_cur, cs + (cpu_state.pc - 4));
 }
+#define getlong() getlong_cpu(cpu_cur)
 
-static __inline uint64_t
-getquad(void)
+static __attribute__((always_inline)) inline uint64_t
+getquad_cpu(x86_cpu_t * const cpu_cur)
 {
     cpu_state.pc += 8;
-    return fastreadl(cs + (cpu_state.pc - 8)) | ((uint64_t) fastreadl(cs + (cpu_state.pc - 4)) << 32);
+    return fastreadl_cpu(cpu_cur, cs + (cpu_state.pc - 8)) | ((uint64_t) fastreadl_cpu(cpu_cur, cs + (cpu_state.pc - 4)) << 32);
 }
+#define getquad() getquad_cpu(cpu_cur)
 
 static __inline uint8_t
-geteab(void)
+geteab_cpu(x86_cpu_t * const cpu_cur)
 {
     if (cpu_mod == 3)
         return (cpu_rm & 4) ? cpu_state.regs[cpu_rm & 3].b.h : cpu_state.regs[cpu_rm & 3].b.l;
-    if (ea_outside_limit(1))
+    if (ea_outside_limit_cpu(cpu_cur, 1))
         return 0;
     if (eal_r)
         return *(uint8_t *) eal_r;
-    return readmemb_ea(easeg, cpu_state.eaaddr);
+    return readmemb_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr);
 }
+#define geteab() geteab_cpu(cpu_cur)
 
 static __inline uint16_t
-geteaw(void)
+geteaw_cpu(x86_cpu_t * const cpu_cur)
 {
     if (cpu_mod == 3)
         return cpu_state.regs[cpu_rm].w;
-    if (ea_outside_limit(2))
+    if (ea_outside_limit_cpu(cpu_cur, 2))
         return 0;
     if (eal_r)
         return *(uint16_t *) eal_r;
-    return readmemw_ea(easeg, cpu_state.eaaddr);
+    return readmemw_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr);
 }
+#define geteaw() geteaw_cpu(cpu_cur)
 
 static __inline uint32_t
-geteal16(void)
+geteal16_cpu(x86_cpu_t * const cpu_cur)
 {
     if (cpu_mod == 3)
         return cpu_state.regs[cpu_rm].l;
-    if (ea_outside_limit(4))
+    if (ea_outside_limit_cpu(cpu_cur, 4))
         return 0;
     if (eal_r)
         return *eal_r;
-    return readmemw_ea(easeg, cpu_state.eaaddr) |
-           (readmemw_ea(easeg, cpu_state.eaaddr + 2) << 16);
+    return readmemw_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr) |
+           (readmemw_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr + 2) << 16);
 }
+#define geteal16() geteal16_cpu(cpu_cur)
 
 static __inline uint32_t
-geteal(void)
+geteal_cpu(x86_cpu_t * const cpu_cur)
 {
     if (cpu_mod == 3)
         return cpu_state.regs[cpu_rm].l;
-    if (ea_outside_limit(4))
+    if (ea_outside_limit_cpu(cpu_cur, 4))
         return 0;
     if (eal_r)
         return *eal_r;
-    return readmeml_ea(easeg, cpu_state.eaaddr);
+    return readmeml_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr);
 }
+#define geteal() geteal_cpu(cpu_cur)
 
 static __inline uint64_t
-geteaq(void)
+geteaq_cpu(x86_cpu_t * const cpu_cur)
 {
-    if (ea_outside_limit(8))
+    if (ea_outside_limit_cpu(cpu_cur, 8))
         return 0;
-    return readmemq(easeg, cpu_state.eaaddr);
+    return readmemq_cpu(cpu_cur, easeg, cpu_state.eaaddr);
 }
+#define geteaq() geteaq_cpu(cpu_cur)
 
 static __inline uint8_t
-geteab_mem(void)
+geteab_mem_cpu(x86_cpu_t * const cpu_cur)
 {
-    if (ea_outside_limit(1))
+    if (ea_outside_limit_cpu(cpu_cur, 1))
         return 0;
     if (eal_r)
         return *(uint8_t *) eal_r;
-    return readmemb_ea(easeg, cpu_state.eaaddr);
+    return readmemb_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr);
 }
+#define geteab_mem() geteab_mem_cpu(cpu_cur)
+
 static __inline uint16_t
-geteaw_mem(void)
+geteaw_mem_cpu(x86_cpu_t * const cpu_cur)
 {
-    if (ea_outside_limit(2))
+    if (ea_outside_limit_cpu(cpu_cur, 2))
         return 0;
     if (eal_r)
         return *(uint16_t *) eal_r;
-    return readmemw_ea(easeg, cpu_state.eaaddr);
+    return readmemw_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr);
 }
+#define geteaw_mem() geteaw_mem_cpu(cpu_cur)
+
 static __inline uint32_t
-geteal_mem(void)
+geteal_mem_cpu(x86_cpu_t * const cpu_cur)
 {
-    if (ea_outside_limit(4))
+    if (ea_outside_limit_cpu(cpu_cur, 4))
         return 0;
     if (eal_r)
         return *eal_r;
-    return readmeml_ea(easeg, cpu_state.eaaddr);
+    return readmeml_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr);
 }
+#define geteal_mem() geteal_mem_cpu(cpu_cur)
 
 static __inline int
 seteaq_cwc(void)
@@ -1253,6 +1406,5 @@ x86_lock_legal(int is_0f, uint8_t opcode, uint8_t modrm)
 #endif
 
 /* Resume Flag handling. */
-extern int rf_flag_no_clear;
 
 int cpu_386_check_instruction_fault(void);

@@ -1755,10 +1755,10 @@ codegen_LOAD_SEG(codeblock_t *block, uop_t *uop)
     }
 #    if _WIN64
     host_x86_MOVZX_REG_32_16(block, REG_ECX, src_reg);
-    host_x86_MOV64_REG_IMM(block, REG_EDX, (uint64_t) uop->p);
+    host_x86_MOV64_REG_ADDR(block, REG_EDX, uop->p);
 #    else
     host_x86_MOVZX_REG_32_16(block, REG_EDI, src_reg);
-    host_x86_MOV64_REG_IMM(block, REG_ESI, (uint64_t) uop->p);
+    host_x86_MOV64_REG_ADDR(block, REG_ESI, uop->p);
 #    endif
     if ((uop->p == &cpu_state.seg_ds) || (uop->p == &cpu_state.seg_es) || (uop->p == &cpu_state.seg_fs) || (uop->p == &cpu_state.seg_gs))
         host_x86_CALL(block, (void *) loadseg_pm_fast);
@@ -1999,7 +1999,7 @@ codegen_mem_load(codeblock_t *block, uop_t *uop, int kind, int dest_reg, void *r
 
     host_x86_MOV32_REG_REG(block, REG_ECX, REG_ESI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
-    host_x86_MOV64_REG_TABLE_INDEX(block, REG_RSI, REG_RDI, (uop->late_limits & LATE_LIMIT_LOW) ? readlookup2_hi : readlookup2, REG_RSI);
+    host_x86_MOV64_REG_CPU_TABLE_INDEX(block, REG_RSI, REG_RDI, (uop->late_limits & LATE_LIMIT_LOW) ? offsetof(x86_cpu_t, _readlookup2_hi) : offsetof(x86_cpu_t, _readlookup2), REG_RSI);
     if (mem_access_size(kind) != 1) {
         host_x86_TEST8_REG_IMM(block, REG_ECX, mem_access_size(kind) - 1);
         misaligned_p = host_x86_JNZ_long(block);
@@ -2034,7 +2034,7 @@ codegen_mem_store(codeblock_t *block, uop_t *uop, int kind, void *rout)
 
     host_x86_MOV32_REG_REG(block, REG_EDI, REG_ESI);
     host_x86_SHR32_IMM(block, REG_ESI, 12);
-    host_x86_MOV64_REG_TABLE_INDEX(block, REG_RSI, REG_R8, (uop->late_limits & LATE_LIMIT_LOW) ? writelookup2_hi : writelookup2, REG_RSI);
+    host_x86_MOV64_REG_CPU_TABLE_INDEX(block, REG_RSI, REG_R8, (uop->late_limits & LATE_LIMIT_LOW) ? offsetof(x86_cpu_t, _writelookup2_hi) : offsetof(x86_cpu_t, _writelookup2), REG_RSI);
     if (mem_access_size(kind) != 1) {
         host_x86_TEST8_REG_IMM(block, REG_EDI, mem_access_size(kind) - 1);
         misaligned_p = host_x86_JNZ_long(block);
@@ -2360,7 +2360,7 @@ codegen_MOV_IMM(codeblock_t *block, uop_t *uop)
 static int
 codegen_MOV_PTR(codeblock_t *block, uop_t *uop)
 {
-    host_x86_MOV64_REG_IMM(block, uop->dest_reg_a_real, (uint64_t) uop->p);
+    host_x86_MOV64_REG_ADDR(block, uop->dest_reg_a_real, uop->p);
     return 0;
 }
 static int
@@ -2372,7 +2372,7 @@ codegen_LOAD_PTR_IDX(codeblock_t *block, uop_t *uop)
 
     /*The pointer may be anywhere in the address space. The index register
       holds a 32-bit value, zero-extended, as every 32-bit op leaves it*/
-    host_x86_MOV64_REG_IMM(block, REG_ECX, (uint64_t) (uintptr_t) uop->p);
+    host_x86_MOV64_REG_ADDR(block, REG_ECX, uop->p);
     if ((uop->imm_data == 8) && (REG_IS_Q(dest_size) || REG_IS_D(dest_size)))
         host_x86_MOVQ_XREG_BASE_INDEX(block, dest_reg, REG_ECX, idx_reg);
     else if ((uop->imm_data == 4) && REG_IS_L(dest_size))
@@ -2393,7 +2393,7 @@ codegen_STORE_PTR_IDX(codeblock_t *block, uop_t *uop)
     int src_reg  = HOST_REG_GET(uop->src_reg_b_real);
     int src_size = IREG_GET_SIZE(uop->src_reg_b_real);
 
-    host_x86_MOV64_REG_IMM(block, REG_ECX, (uint64_t) (uintptr_t) uop->p);
+    host_x86_MOV64_REG_ADDR(block, REG_ECX, uop->p);
     if ((uop->imm_data == 8) && (REG_IS_Q(src_size) || REG_IS_D(src_size)))
         host_x86_MOVQ_BASE_INDEX_XREG(block, REG_ECX, idx_reg, src_reg);
     else if ((uop->imm_data == 4) && REG_IS_L(src_size))
@@ -2414,7 +2414,7 @@ codegen_STORE_PTR_REG(codeblock_t *block, uop_t *uop)
     int src_size = IREG_GET_SIZE(uop->src_reg_a_real);
 
     if ((uop->imm_data == 8) && (REG_IS_Q(src_size) || REG_IS_D(src_size))) {
-        host_x86_MOV64_REG_IMM(block, REG_ECX, (uint64_t) (uintptr_t) uop->p);
+        host_x86_MOV64_REG_ADDR(block, REG_ECX, uop->p);
         host_x86_MOVQ_BASE_OFFSET_XREG(block, REG_ECX, 0, src_reg);
     } else if ((uop->imm_data == 4) && REG_IS_L(src_size))
         host_x86_MOV32_ABS_REG(block, uop->p, src_reg);
@@ -2438,7 +2438,7 @@ codegen_MOV_REG_PTR(codeblock_t *block, uop_t *uop)
         host_x86_MOV32_REG_ABS(block, dest_reg, uop->p);
     } else if (REG_IS_Q(dest_size) || REG_IS_D(dest_size)) {
         /*The pointer may be anywhere in the address space*/
-        host_x86_MOV64_REG_IMM(block, REG_ECX, (uint64_t) (uintptr_t) uop->p);
+        host_x86_MOV64_REG_ADDR(block, REG_ECX, uop->p);
         host_x86_MOVQ_XREG_BASE_OFFSET(block, dest_reg, REG_ECX, 0);
     } else
         fatal("MOV_REG_PTR %02x\n", uop->dest_reg_a_real);

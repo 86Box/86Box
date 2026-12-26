@@ -80,11 +80,11 @@ x386_log(const char *fmt, ...)
     cpu_state.pc += 2
 
 static __inline void
-fetch_ea_32_long(uint32_t rmdat)
+fetch_ea_32_long(uint32_t dat)
 {
     easeg         = cpu_state.ea_seg->base;
     if (cpu_rm == 4) {
-        uint8_t sib = rmdat >> 8;
+        uint8_t sib = dat >> 8;
 
         switch (cpu_mod) {
             case 0:
@@ -117,7 +117,7 @@ fetch_ea_32_long(uint32_t rmdat)
                 cpu_state.ea_seg = &cpu_state.seg_ss;
             }
             if (cpu_mod == 1) {
-                cpu_state.eaaddr += ((uint32_t) (int8_t) (rmdat >> 8));
+                cpu_state.eaaddr += ((uint32_t) (int8_t) (dat >> 8));
                 cpu_state.pc++;
             } else {
                 cpu_state.eaaddr += getlong();
@@ -129,7 +129,7 @@ fetch_ea_32_long(uint32_t rmdat)
 }
 
 static __inline void
-fetch_ea_16_long(uint32_t rmdat)
+fetch_ea_16_long(uint32_t dat)
 {
     easeg         = cpu_state.ea_seg->base;
     if (!cpu_mod && cpu_rm == 6) {
@@ -140,7 +140,7 @@ fetch_ea_16_long(uint32_t rmdat)
                 cpu_state.eaaddr = 0;
                 break;
             case 1:
-                cpu_state.eaaddr = (uint16_t) (int8_t) (rmdat >> 8);
+                cpu_state.eaaddr = (uint16_t) (int8_t) (dat >> 8);
                 cpu_state.pc++;
                 break;
             case 2:
@@ -156,25 +156,25 @@ fetch_ea_16_long(uint32_t rmdat)
     }
 }
 
-#define fetch_ea_16(rmdat)       \
-    cpu_state.pc++;              \
-    cpu_mod = (rmdat >> 6) & 3;  \
-    cpu_reg = (rmdat >> 3) & 7;  \
-    cpu_rm  = rmdat & 7;         \
-    if (cpu_mod != 3) {          \
-        fetch_ea_16_long(rmdat); \
-        if (cpu_state.abrt)      \
-            return 1;            \
+#define fetch_ea_16(dat)       \
+    cpu_state.pc++;            \
+    cpu_mod = (dat >> 6) & 3;  \
+    cpu_reg = (dat >> 3) & 7;  \
+    cpu_rm  = dat & 7;         \
+    if (cpu_mod != 3) {        \
+        fetch_ea_16_long(dat); \
+        if (cpu_state.abrt)    \
+            return 1;          \
     }
-#define fetch_ea_32(rmdat)       \
-    cpu_state.pc++;              \
-    cpu_mod = (rmdat >> 6) & 3;  \
-    cpu_reg = (rmdat >> 3) & 7;  \
-    cpu_rm  = rmdat & 7;         \
-    if (cpu_mod != 3) {          \
-        fetch_ea_32_long(rmdat); \
-    }                            \
-    if (cpu_state.abrt)          \
+#define fetch_ea_32(dat)       \
+    cpu_state.pc++;            \
+    cpu_mod = (dat >> 6) & 3;  \
+    cpu_reg = (dat >> 3) & 7;  \
+    cpu_rm  = dat & 7;         \
+    if (cpu_mod != 3) {        \
+        fetch_ea_32_long(dat); \
+    }                          \
+    if (cpu_state.abrt)        \
     return 1
 
 #include "x86_flags.h"
@@ -282,7 +282,7 @@ exec386_2386(int32_t cycs)
             oldcs  = CS;
             oldcpl = CPL;
             cpu_state.oldpc = cpu_state.pc;
-            cpu_state.op32  = use32;
+            cpu_state.op32  = cpu_use32;
 
             cpu_state.ea_seg = &cpu_state.seg_ds;
             cpu_state.ssegs  = 0;
@@ -290,9 +290,9 @@ exec386_2386(int32_t cycs)
             if (inboard386_present)
                 inboard_post_fixups();
 
-            fetchdat = fastreadl_fetch(cs + cpu_state.pc);
-            ol = opcode_min_length[fetchdat & 0xff];
-            if ((ol == 3) && opcode_has_modrm[fetchdat & 0xff] && (((fetchdat >> 14) & 0x03) == 0x03))
+            rmdat = fastreadl_fetch(cs + cpu_state.pc);
+            ol = opcode_min_length[rmdat & 0xff];
+            if ((ol == 3) && opcode_has_modrm[rmdat & 0xff] && (((rmdat >> 14) & 0x03) == 0x03))
                 ol = 2;
 
             /* Breakpoint fault has priority over other faults. x86gen() delivers
@@ -301,11 +301,11 @@ exec386_2386(int32_t cycs)
                pending BS is always stale here - trap's TF bit is only set further
                down, once an instruction is about to retire - so it is dropped. */
             if ((cpu_state.abrt == 0) && is386 && cpu_386_check_instruction_fault()) {
-                if (trap & 2)
-                    dr[6] |= 0x8000;
-                if (trap & 16)
-                    dr[6] |= 0x2000;
-                trap = 0;
+                if (cpu_trap & 2)
+                    cpu_dr[6] |= 0x8000;
+                if (cpu_trap & 16)
+                    cpu_dr[6] |= 0x2000;
+                cpu_trap = 0;
                 /* RF must be set in the EFLAGS image x86gen() pushes, so the
                 handler's IRET resumes the instruction instead of faulting on it
                 again; delivery itself leaves RF clear for the handler. */
@@ -328,16 +328,16 @@ exec386_2386(int32_t cycs)
 
 #ifdef ENABLE_386_LOG
                 if (in_smm)
-                    x386_log("[%04X:%08X] %08X\n", CS, cpu_state.pc, fetchdat);
+                    x386_log("[%04X:%08X] %08X\n", CS, cpu_state.pc, rmdat);
 #endif
-                opcode = fetchdat & 0xFF;
-                fetchdat >>= 8;
-                trap = (trap & ~1) | (!!(cpu_state.flags & T_FLAG));
+                cpu_opcode = rmdat & 0xFF;
+                rmdat >>= 8;
+                cpu_trap = (cpu_trap & ~1) | (!!(cpu_state.flags & T_FLAG));
 
                 cpu_state.pc++;
-                if (opcode == 0xf0)
+                if (cpu_opcode == 0xf0)
                     in_lock = 1;
-                x86_2386_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
+                x86_2386_opcodes[(cpu_opcode | cpu_state.op32) & 0x3ff](rmdat);
                 in_lock = 0;
                 if (x86_was_reset)
                     break;
@@ -386,12 +386,12 @@ exec386_2386(int32_t cycs)
                 oldcs = CS;
                 cpu_state.oldpc = cpu_state.pc;
                 x86_int(16);
-            } else if (trap) {
+            } else if (cpu_trap) {
                 flags_rebuild();
-                if (trap & 2) dr[6] |= 0x8000;
-                if (trap & 1) dr[6] |= 0x4000;
-                if (trap & 16) dr[6] |= 0x2000;
-                trap = 0;
+                if (cpu_trap & 2) cpu_dr[6] |= 0x8000;
+                if (cpu_trap & 1) cpu_dr[6] |= 0x4000;
+                if (cpu_trap & 16) cpu_dr[6] |= 0x2000;
+                cpu_trap = 0;
                 oldcs = CS;
                 cpu_state.oldpc = cpu_state.pc;
                 x86_int(1);
@@ -425,7 +425,7 @@ exec386_2386(int32_t cycs)
                         cpu_state.oldpc = cpu_state.pc;
                         x86_int(is_p6 ? 0x0d : 0x08);
                     } else {
-                        if (stack32) {
+                        if (cpu_stack32) {
                             writememw(ss, ESP - 2, cpu_state.flags);
                             writememw(ss, ESP - 4, CS);
                             writememw(ss, ESP - 6, cpu_state.pc);

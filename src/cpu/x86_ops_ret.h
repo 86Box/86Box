@@ -12,7 +12,7 @@
         op_pmoderetf(0, stack_offset);                \
         return 1;                                     \
     }                                                 \
-    if (stack32) {                                    \
+    if (cpu_stack32) {                                    \
         cpu_state.pc = readmemw(ss, ESP);             \
         RETF_RM_IP_TEST();                            \
         op_loadcs(readmemw(ss, ESP + 2));             \
@@ -23,7 +23,7 @@
     }                                                 \
     if (cpu_state.abrt)                               \
         return 1;                                     \
-    if (stack32)                                      \
+    if (cpu_stack32)                                      \
         ESP += 4 + stack_offset;                      \
     else                                              \
         SP += 4 + stack_offset;                       \
@@ -34,7 +34,7 @@
         op_pmoderetf(1, stack_offset);                \
         return 1;                                     \
     }                                                 \
-    if (stack32) {                                    \
+    if (cpu_stack32) {                                    \
         cpu_state.pc = readmeml(ss, ESP);             \
         op_loadcs(readmeml(ss, ESP + 4) & 0xffff);    \
     } else {                                          \
@@ -43,7 +43,7 @@
     }                                                 \
     if (cpu_state.abrt)                               \
         return 1;                                     \
-    if (stack32)                                      \
+    if (cpu_stack32)                                      \
         ESP += 8 + stack_offset;                      \
     else                                              \
         SP += 8 + stack_offset;                       \
@@ -121,7 +121,7 @@ opIRET_186(UNUSED(uint32_t fetchdat))
         optype = 0;
     } else {
         uint16_t new_cs;
-        if (stack32) {
+        if (cpu_stack32) {
             cpu_state.pc    = readmemw(ss, ESP);
             new_cs          = readmemw(ss, ESP + 2);
             cpu_state.flags = (cpu_state.flags & 0x7000) | (readmemw(ss, ESP + 4) & 0xffd5) | 2;
@@ -161,7 +161,7 @@ opIRET_286(UNUSED(uint32_t fetchdat))
         optype = 0;
     } else {
         uint16_t new_cs;
-        if (stack32) {
+        if (cpu_stack32) {
             cpu_state.pc    = readmemw(ss, ESP);
             new_cs          = readmemw(ss, ESP + 2);
             cpu_state.flags = (cpu_state.flags & 0x7000) | (readmemw(ss, ESP + 4) & 0xffd5) | 2;
@@ -228,7 +228,7 @@ opIRET(UNUSED(uint32_t fetchdat))
             optype = 0;
         } else {
             uint16_t new_cs;
-            if (stack32) {
+            if (cpu_stack32) {
                 cpu_state.pc    = readmemw(ss, ESP);
                 new_cs          = readmemw(ss, ESP + 2);
                 cpu_state.flags = (readmemw(ss, ESP + 4) & 0xffd5) | 2;
@@ -269,7 +269,7 @@ opIRETD(UNUSED(uint32_t fetchdat))
         optype = 0;
     } else {
         uint16_t new_cs;
-        if (stack32) {
+        if (cpu_stack32) {
             cpu_state.pc     = readmeml(ss, ESP);
             new_cs           = readmemw(ss, ESP + 4);
             cpu_state.flags  = (readmemw(ss, ESP + 8) & 0xffd5) | 2;

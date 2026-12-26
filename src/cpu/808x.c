@@ -20,6 +20,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 #define HAVE_STDARG_H
@@ -45,62 +46,184 @@
 #include "vx0_biu.h"
 #include "xtce_86box.h"
 
-/* Is the CPU 8088 or 8086. */
-int is8086 = 0;
+/* Per-CPU bus/platform dispatch helpers. */
+static __inline uint8_t
+bus_read_mem_b(x86_cpu_t *cpu, uint32_t addr)
+{
+    if (cpu->_bus.read_mem_b != NULL)
+        return cpu->_bus.read_mem_b(addr, cpu->_bus.priv);
+    return read_mem_b(addr);
+}
 
-uint8_t  use_custom_nmi_vector = 0;
-uint32_t custom_nmi_vector     = 0x00000000;
+static __inline uint16_t
+bus_read_mem_w(x86_cpu_t *cpu, uint32_t addr)
+{
+    if (cpu->_bus.read_mem_w != NULL)
+        return cpu->_bus.read_mem_w(addr, cpu->_bus.priv);
+    return read_mem_w(addr);
+}
 
-/* The 80186's integrated controller halts DMA when it takes an NMI and lets it
-   run again when an IRET executes (270788-001 section 9.5.2.10). This core is
-   where both events happen; the peripheral control block reads them when it
-   next looks at its status register or moves a byte. */
-uint32_t cpu_dhlt_events     = 0;
-uint8_t  cpu_dhlt_last_event = 0;
+static __inline void
+bus_write_mem_b(x86_cpu_t *cpu, uint32_t addr, uint8_t val)
+{
+    if (cpu->_bus.write_mem_b != NULL)
+        cpu->_bus.write_mem_b(addr, val, cpu->_bus.priv);
+    else
+        write_mem_b(addr, val);
+}
 
-/* The prefetch queue (4 bytes for 8088, 6 bytes for 8086). */
-static uint8_t pfq[6];
+static __inline void
+bus_write_mem_w(x86_cpu_t *cpu, uint32_t addr, uint16_t val)
+{
+    if (cpu->_bus.write_mem_w != NULL)
+        cpu->_bus.write_mem_w(addr, val, cpu->_bus.priv);
+    else
+        write_mem_w(addr, val);
+}
 
-/* Variables to aid with the prefetch queue operation. */
-static int biu_cycles = 0;
-int        pfq_pos    = 0;
+static __inline uint8_t
+bus_inb(x86_cpu_t *cpu, uint16_t port)
+{
+    if (cpu->_bus.inb != NULL)
+        return cpu->_bus.inb(port, cpu->_bus.priv);
+    return inb(port);
+}
 
-int        oldc;
-int        cpu_alu_op;
-int        completed  = 1;
-int        in_rep     = 0;
-int        repeating  = 0;
-int        rep_c_flag = 0;
-int        noint      = 0;
-int        tempc_fpu  = 0;
-int        clear_lock = 0;
-int        is_new_biu = 0;
+static __inline uint16_t
+bus_inw(x86_cpu_t *cpu, uint16_t port)
+{
+    if (cpu->_bus.inw != NULL)
+        return cpu->_bus.inw(port, cpu->_bus.priv);
+    return inw(port);
+}
 
-uint32_t   cpu_src    = 0;
-uint32_t   cpu_dest   = 0;
+static __inline void
+bus_outb(x86_cpu_t *cpu, uint16_t port, uint8_t val)
+{
+    if (cpu->_bus.outb != NULL)
+        cpu->_bus.outb(port, val, cpu->_bus.priv);
+    else
+        outb(port, val);
+}
 
-uint32_t   cpu_data   = 0;
+static __inline void
+bus_outw(x86_cpu_t *cpu, uint16_t port, uint16_t val)
+{
+    if (cpu->_bus.outw != NULL)
+        cpu->_bus.outw(port, val, cpu->_bus.priv);
+    else
+        outw(port, val);
+}
 
-uint32_t * ovr_seg    = NULL;
+static __inline int
+bus_pcb_pending(x86_cpu_t *cpu)
+{
+    if (cpu->_i8018x_pcb != NULL)
+        return i8018x_pcb_icu_pending_dev(cpu->_i8018x_pcb);
+    if (cpu->_is_main_cpu && i8018x_pcb_current != NULL)
+        return i8018x_pcb_icu_pending();
+    return 0;
+}
 
-/* Pointer tables needed for segment overrides. */
-uint32_t *  opseg[4];
-x86seg   *  _opseg[4];
+static __inline int
+bus_pcb_take(x86_cpu_t *cpu, int *type)
+{
+    if (cpu->_i8018x_pcb != NULL)
+        return i8018x_pcb_icu_take_dev(cpu->_i8018x_pcb, type);
+    if (cpu->_is_main_cpu && i8018x_pcb_current != NULL)
+        return i8018x_pcb_icu_take(type);
+    return 0;
+}
 
-/* The IP equivalent of the current prefetch queue position. */
-static uint16_t pfq_ip;
+static __inline int
+bus_int_pending(x86_cpu_t *cpu)
+{
+    if (cpu->_bus.int_pending != NULL)
+        return cpu->_bus.int_pending(cpu->_bus.priv);
+    if (cpu->_is_main_cpu)
+        return x86_external_interrupt_pending();
+    return 0;
+}
 
-static int pfq_size;
+static __inline int
+bus_int_ack(x86_cpu_t *cpu)
+{
+    if (cpu->_bus.int_ack != NULL)
+        return cpu->_bus.int_ack(cpu->_bus.priv);
+    if (cpu->_is_main_cpu) {
+        if (!cascade)
+            return pic_irq_ack_instance(pic.int_pending ? &pic : &pic2);
+        return pic_irq_ack();
+    }
+    return 0;
+}
 
-uint16_t        last_addr = 0x0000;
+static __inline int
+bus_nmi_pending(x86_cpu_t *cpu)
+{
+    if (cpu->_bus.nmi_pending != NULL)
+        return cpu->_bus.nmi_pending(cpu->_bus.priv);
+    if (cpu->_is_main_cpu)
+        return nmi && cpu->_nmi_enable && nmi_mask;
+    return 0;
+}
 
-static int       prefetching = 1;
-static int       refresh = 0, cycdiff;
+static __inline void
+bus_nmi_clear(x86_cpu_t *cpu)
+{
+    if (cpu->_bus.nmi_clear != NULL)
+        cpu->_bus.nmi_clear(cpu->_bus.priv);
+    else if (cpu->_is_main_cpu) {
+#ifndef OLD_NMI_BEHAVIOR
+        nmi = 0;
+#endif
+    }
+}
 
-static i8080 emulated_processor;
-static bool cpu_md_write_disable = 1;
+static __inline void
+bus_fpu_int_set(x86_cpu_t *cpu, int level)
+{
+    if (cpu->_bus.fpu_int_line != NULL)
+        cpu->_bus.fpu_int_line(level, cpu->_bus.priv);
+    else if (cpu->_is_main_cpu)
+        fpu_int_set(level);
+}
 
-/* Various things needed for 8087. */
+static __inline void
+bus_clock_end(x86_cpu_t *cpu, int diff)
+{
+    if (cpu->_bus.clock_end != NULL) {
+        cpu->_bus.clock_end(diff, cpu->_bus.priv);
+    } else if (cpu->_is_main_cpu) {
+        /* On 808x systems, clock speed is usually crystal frequency divided by an integer. */
+        tsc += (uint64_t) diff * ((uint64_t) xt_cpu_multi >> 32ULL);
+        if (TIMER_VAL_LESS_THAN_VAL(timer_target, (uint64_t) tsc))
+            timer_process();
+    }
+}
+
+static __inline int
+bus_clock_stop_query(x86_cpu_t *cpu)
+{
+    if (cpu->_bus.clock_stop_query != NULL)
+        return cpu->_bus.clock_stop_query(cpu->_bus.priv);
+    if (cpu->_is_main_cpu && (cpu_clock_stop_query != NULL))
+        return cpu_clock_stop_query();
+    return 0;
+}
+
+/* Shorthands used inside transformed body for bus helpers. */
+#define bus_read_mem_b_c(addr)        bus_read_mem_b(cpu, (addr))
+#define bus_read_mem_w_c(addr)        bus_read_mem_w(cpu, (addr))
+#define bus_write_mem_b_c(addr, val)  bus_write_mem_b(cpu, (addr), (val))
+#define bus_write_mem_w_c(addr, val)  bus_write_mem_w(cpu, (addr), (val))
+#define bus_inb_c(port)               bus_inb(cpu, (port))
+#define bus_inw_c(port)               bus_inw(cpu, (port))
+#define bus_outb_c(port, val)         bus_outb(cpu, (port), (val))
+#define bus_outw_c(port, val)         bus_outw(cpu, (port), (val))
+#define bus_fpu_int_set_c(level)      bus_fpu_int_set(cpu, (level))
+
+/* Various things needed for 8087 (compiled against cpu_cur). */
 #define OP_TABLE(name) ops_##name
 
 #define CPU_BLOCK_END()
@@ -116,34 +239,15 @@ static bool cpu_md_write_disable = 1;
 #define fetch_ea_32(val)
 #define PREFETCH_RUN(a, b, c, d, e, f, g, h)
 
-#define CYCLES(val)        \
-    {                      \
-        wait_cycs(val, 0); \
-    }
+#define CYCLES(val)            {                              wait_cycs(val, 0);     }
 
-#define CLOCK_CYCLES_ALWAYS(val) \
-    {                            \
-        wait_cycs(val, 0);       \
-    }
+#define CLOCK_CYCLES_ALWAYS(val)     {                                    wait_cycs(val, 0);           }
 
-#    define CLOCK_CYCLES_FPU(val) \
-        {                         \
-            wait_cycs(val, 0);    \
-        }
+#define CLOCK_CYCLES_FPU(val)     {                                 wait_cycs(val, 0);        }
 
-#    define CLOCK_CYCLES(val)          \
-        {                              \
-            if (fpu_cycles > 0) {      \
-                fpu_cycles -= (val);   \
-                if (fpu_cycles < 0) {  \
-                    wait_cycs(val, 0); \
-                }                      \
-            } else {                   \
-                wait_cycs(val, 0);     \
-            }                          \
-        }
+#define CLOCK_CYCLES(val)              {                                      if (fpu_cycles > 0) {                  fpu_cycles -= (val);               if (fpu_cycles < 0) {                  wait_cycs(val, 0);             }                              } else {                               wait_cycs(val, 0);             }                              }
 
-#    define CONCURRENCY_CYCLES(c) fpu_cycles = (c)
+#define CONCURRENCY_CYCLES(c) fpu_cycles = (c)
 
 typedef int (*OpFn)(uint32_t fetchdat);
 
@@ -168,109 +272,292 @@ x808x_log(const char *fmt, ...)
 #    define x808x_log(fmt, ...)
 #endif
 
-static void pfq_add(int c, int add);
-static void set_pzs(int bits);
+static uint8_t  readmemb(x86_cpu_t *cpu, uint32_t s, uint32_t a);
+static uint16_t readmemw(x86_cpu_t *cpu, uint32_t s, uint16_t a);
+static uint32_t readmeml(x86_cpu_t *cpu, uint32_t s, uint16_t a);
+static uint64_t readmemq(x86_cpu_t *cpu, uint32_t s, uint16_t a);
+static void     writememb(x86_cpu_t *cpu, uint32_t s, uint32_t a, uint8_t v);
+static void     writememw(x86_cpu_t *cpu, uint32_t s, uint32_t a, uint16_t v);
+static void     writememl(x86_cpu_t *cpu, uint32_t s, uint32_t a, uint32_t v);
+static void     writememq(x86_cpu_t *cpu, uint32_t s, uint32_t a, uint64_t v);
+static uint8_t  geteab(x86_cpu_t *cpu);
+static uint16_t geteaw(x86_cpu_t *cpu);
+static uint32_t geteal(x86_cpu_t *cpu);
+static uint64_t geteaq(x86_cpu_t *cpu);
+static void     seteab(x86_cpu_t *cpu, uint8_t val);
+static void     seteaw(x86_cpu_t *cpu, uint16_t val);
+static void     seteal(x86_cpu_t *cpu, uint32_t val);
+static void     seteaq(x86_cpu_t *cpu, uint64_t val);
+
+/* Trampolines for x87_ops.h (compiled with cpu_cur as the active CPU). */
+static __inline uint16_t x87_readmemw(uint32_t s, uint16_t a) { return readmemw(cpu_cur, s, a); }
+static __inline uint32_t x87_readmeml(uint32_t s, uint16_t a) { return readmeml(cpu_cur, s, a); }
+static __inline uint64_t x87_readmemq(uint32_t s, uint16_t a) { return readmemq(cpu_cur, s, a); }
+static __inline void     x87_writememb(uint32_t s, uint32_t a, uint8_t v) { writememb(cpu_cur, s, a, v); }
+static __inline void     x87_writememw(uint32_t s, uint32_t a, uint16_t v) { writememw(cpu_cur, s, a, v); }
+static __inline void     x87_writememl(uint32_t s, uint32_t a, uint32_t v) { writememl(cpu_cur, s, a, v); }
+static __inline void     x87_writememq(uint32_t s, uint32_t a, uint64_t v) { writememq(cpu_cur, s, a, v); }
+static __inline uint16_t x87_geteaw(void) { return geteaw(cpu_cur); }
+static __inline uint32_t x87_geteal(void) { return geteal(cpu_cur); }
+static __inline uint64_t x87_geteaq(void) { return geteaq(cpu_cur); }
+static __inline void     x87_seteaw(uint16_t val) { seteaw(cpu_cur, val); }
+static __inline void     x87_seteal(uint32_t val) { seteal(cpu_cur, val); }
+static __inline void     x87_seteaq(uint64_t val) { seteaq(cpu_cur, val); }
+
+#undef readmemb
+#undef readmemw
+#undef readmeml
+#undef readmemq
+#define readmemw(s, a)     x87_readmemw(s, a)
+#define readmeml(s, a)     x87_readmeml(s, a)
+#define readmemq(s, a)     x87_readmemq(s, a)
+#define writememb(s, a, v) x87_writememb(s, a, v)
+#define writememw(s, a, v) x87_writememw(s, a, v)
+#define writememl(s, a, v) x87_writememl(s, a, v)
+#define writememq(s, a, v) x87_writememq(s, a, v)
+#define geteaw()           x87_geteaw()
+#define geteal()           x87_geteal()
+#define geteaq()           x87_geteaq()
+#define seteaw(v)          x87_seteaw(v)
+#define seteal(v)          x87_seteal(v)
+#define seteaq(v)          x87_seteaq(v)
+
+#define FPU_8087
+#define tempc cpu_cur->_x808x.tempc_fpu
+#include "x87_sf.h"
+#include "x87.h"
+#include "x87_ops.h"
+#undef tempc
+#undef FPU_8087
+
+#undef readmemb
+#undef readmemw
+#undef readmeml
+#undef readmemq
+#undef writememb
+#undef writememw
+#undef writememl
+#undef writememq
+#undef geteab
+#undef geteaw
+#undef geteal
+#undef geteaq
+#undef seteab
+#undef seteaw
+#undef seteal
+#undef seteaq
+
+/* Explicit per-CPU macro bindings for all functions below (use `cpu` param). */
+#undef cpu_state
+#define cpu_state             (cpu->_state)
+#undef fpu_state
+#define fpu_state             (cpu->_fpu)
+#undef cycles
+#define cycles                (cpu->_state._cycles)
+#undef cpu_opcode
+#define cpu_opcode            (cpu->_opcode)
+#undef rmdat
+#define rmdat                 (cpu->_rmdat)
+#undef cpu_rmdat
+#define cpu_rmdat             (cpu->_rmdat)
+#undef easeg
+#define easeg                 (cpu->_easeg)
+#undef in_lock
+#define in_lock               (cpu->_in_lock)
+#undef nmi_enable
+#define nmi_enable            (cpu->_nmi_enable)
+#undef fpu_cycles
+#define fpu_cycles            (cpu->_fpu_cycles)
+#undef is8086
+#define is8086                (cpu->_is8086)
+#undef is186
+#define is186                 (cpu->_is186)
+#undef is286
+#define is286                 (cpu->_is286)
+#undef is80c88
+#define is80c88               (cpu->_is80c88)
+#undef cpu_is_nec
+#define cpu_is_nec            (cpu->_is_nec)
+#undef is_mazovia
+#define is_mazovia            (cpu->_is_mazovia)
+#undef hasfpu
+#define hasfpu                (cpu->_hasfpu)
+#undef cpu_clock_gated
+#define cpu_clock_gated       (cpu->_ctrl.clock_gated)
+#undef mod1add
+#define mod1add               (cpu->_mod1add)
+#undef mod1seg
+#define mod1seg               (cpu->_mod1seg)
+#undef cpu_dhlt_events
+#define cpu_dhlt_events       (cpu->_x808x.dhlt_events)
+#undef cpu_dhlt_last_event
+#define cpu_dhlt_last_event   (cpu->_x808x.dhlt_last_event)
+#undef use_custom_nmi_vector
+#define use_custom_nmi_vector (cpu->_x808x._use_custom_nmi_vector)
+#undef custom_nmi_vector
+#define custom_nmi_vector     (cpu->_x808x._custom_nmi_vector)
+#undef pfq_pos
+#define pfq_pos               (cpu->_x808x._pfq_pos)
+#undef cpu_last_addr
+#define cpu_last_addr         (cpu->_x808x._last_addr)
+#undef pfq
+#define pfq                   (cpu->_x808x.pfq)
+#undef pfq_ip
+#define pfq_ip                (cpu->_x808x.pfq_ip)
+#undef pfq_size
+#define pfq_size              (cpu->_x808x.pfq_size)
+#undef biu_cycles
+#define biu_cycles            (cpu->_x808x.biu_cycles)
+#undef prefetching
+#define prefetching           (cpu->_x808x.prefetching)
+#undef refresh
+#define refresh               (cpu->_x808x.refresh)
+#undef cycdiff
+#define cycdiff               (cpu->_x808x.cycdiff)
+#undef oldc
+#define oldc                  (cpu->_x808x.oldc)
+#undef cpu_alu_op
+#define cpu_alu_op            (cpu->_x808x.cpu_alu_op)
+#undef completed
+#define completed             (cpu->_x808x.completed)
+#undef in_rep
+#define in_rep                (cpu->_x808x.in_rep)
+#undef repeating
+#define repeating             (cpu->_x808x.repeating)
+#undef rep_c_flag
+#define rep_c_flag            (cpu->_x808x.rep_c_flag)
+#undef noint
+#define noint                 (cpu->_x808x.noint)
+#undef tempc_fpu
+#define tempc_fpu             (cpu->_x808x.tempc_fpu)
+#undef clear_lock
+#define clear_lock            (cpu->_x808x.clear_lock)
+#undef is_new_biu
+#define is_new_biu            (cpu->_x808x.is_new_biu)
+#undef cpu_src
+#define cpu_src               (cpu->_x808x.cpu_src)
+#undef cpu_dest
+#define cpu_dest              (cpu->_x808x.cpu_dest)
+#undef cpu_data
+#define cpu_data              (cpu->_x808x.cpu_data)
+#undef ovr_seg
+#define ovr_seg               (cpu->_x808x.ovr_seg)
+#undef opseg
+#define opseg                 (cpu->_x808x.opseg)
+#undef _opseg
+#define _opseg                (cpu->_x808x._opseg)
+#undef emulated_processor
+#define emulated_processor    (cpu->_x808x.emulated_i8080)
+#undef cpu_md_write_disable
+#define cpu_md_write_disable  (cpu->_x808x.md_write_disable)
+
+#undef getr8
+#define getr8(r) ((r & 4) ? cpu_state.regs[r & 3].b.h : cpu_state.regs[r & 3].b.l)
+#undef setr8
+#define setr8(r, v)                    \
+    if (r & 4)                         \
+        cpu_state.regs[r & 3].b.h = v; \
+    else                               \
+        cpu_state.regs[r & 3].b.l = v;
+
+static void pfq_add(x86_cpu_t *cpu, int c, int add);
+static void set_pzs(x86_cpu_t *cpu, int bits);
+static void set_if(x86_cpu_t *cpu, int cond);
 
 static void
-pfq_set_pos(int pos)
+pfq_set_pos(x86_cpu_t *cpu, int pos)
 {
     pfq_pos = pos;
 }
 
 static void
-pfq_set_ip(uint16_t ip)
+pfq_set_ip(x86_cpu_t *cpu, uint16_t ip)
 {
     pfq_ip = ip;
 }
 
 void
-pfq_set_prefetching(int p)
+pfq_set_prefetching(x86_cpu_t *cpu, int p)
 {
     prefetching = p;
 }
 
 int
-pfq_get_pos(void)
+pfq_get_pos(x86_cpu_t *cpu)
 {
     return pfq_pos;
 }
 
 uint16_t
-pfq_get_ip(void)
+pfq_get_ip(x86_cpu_t *cpu)
 {
     return pfq_ip;
 }
 
 int
-pfq_get_prefetching(void)
+pfq_get_prefetching(x86_cpu_t *cpu)
 {
     return prefetching;
 }
 
 int
-pfq_get_size(void)
+pfq_get_size(x86_cpu_t *cpu)
 {
     return pfq_size;
 }
 
-static void set_if(int cond);
 
 uint16_t
 get_last_addr(void)
 {
-    return last_addr;
+    x86_cpu_t *cpu = cpu_cur;
+    return cpu_last_addr;
 }
 
 static void
-clock_end(void)
+clock_end(x86_cpu_t *cpu)
 {
     int diff = cycdiff - cycles;
 
-    /* On 808x systems, clock speed is usually crystal frequency divided by an integer. */
-    tsc += (uint64_t) diff * ((uint64_t) xt_cpu_multi >> 32ULL); /* Shift xt_cpu_multi by 32 bits to the right and then multiply. */
-    if (TIMER_VAL_LESS_THAN_VAL(timer_target, (uint64_t) tsc))
-        timer_process();
+    bus_clock_end(cpu, diff);
 }
 
 static void
-fetch_and_bus(int c, int bus)
+fetch_and_bus(x86_cpu_t *cpu, int c, int bus)
 {
     if (refresh > 0) {
         /* Finish the current fetch, if any. */
         cycles -= ((4 - (biu_cycles & 3)) & 3);
-        pfq_add((4 - (biu_cycles & 3)) & 3, 1);
+        pfq_add(cpu, (4 - (biu_cycles & 3)) & 3, 1);
 
-        int ref_cycs = 4;
-
-        if ((strcmp(machine_get_internal_name(), "ibmps2_m25") == 0) ||
-             (strcmp(machine_get_internal_name(), "ibmps2_m30") == 0))
-            ref_cycs = 9;
+        int ref_cycs = cpu->_x808x.refresh_cycles ? cpu->_x808x.refresh_cycles : 4;
 
         /* Add 4 memory access cycles. */
         cycles -= ref_cycs;
-        pfq_add(ref_cycs, 0);
+        pfq_add(cpu, ref_cycs, 0);
 
         refresh--;
     }
 
-    pfq_add(c, !bus);
+    pfq_add(cpu, c, !bus);
     if (bus < 2) {
-        clock_end();
+        clock_end(cpu);
         cycdiff = cycles;
     }
 }
 
 static void
-i808x_wait(int c, int bus)
+i808x_wait(x86_cpu_t *cpu, int c, int bus)
 {
     cycles -= c;
-    fetch_and_bus(c, bus);
+    fetch_and_bus(cpu, c, bus);
 }
 
 /* This is for external subtraction of cycles. */
 void
 sub_cycles(int c)
 {
+    x86_cpu_t *cpu = cpu_cur;
     if (xtce_active()) {
         xtce_sub_cycles(c);
         return;
@@ -282,12 +569,13 @@ sub_cycles(int c)
     cycles -= c;
 
     if (!is286)
-        fetch_and_bus(c, 2);
+        fetch_and_bus(cpu, c, 2);
 }
 
 void
 resub_cycles(int old_cycles)
 {
+    x86_cpu_t *cpu = cpu_cur;
     int cyc_diff = 0;
 
     if (old_cycles > cycles) {
@@ -297,23 +585,11 @@ resub_cycles(int old_cycles)
     }
 }
 
-#undef readmemb
-#undef readmemw
-#undef readmeml
-#undef readmemq
 
 static void
-cpu_io(int bits, int out, uint16_t port)
+cpu_io(x86_cpu_t *cpu, int bits, int out, uint16_t port)
 {
-    int cycs = 4;
-
-    if (machines[machine].cpu_io_cycles)
-        cycs = machines[machine].cpu_io_cycles;
-    else if (is_mazovia)
-        cycs = 5;
-    else if ((strcmp(machine_get_internal_name(), "ibmps2_m25") == 0) ||
-             (strcmp(machine_get_internal_name(), "ibmps2_m30") == 0))
-        cycs = 8;
+    int cycs = cpu->_x808x.io_cycles ? cpu->_x808x.io_cycles : 4;
 
     if (is_new_biu)
         cpu_io_vx0(bits, out, port);
@@ -321,36 +597,36 @@ cpu_io(int bits, int out, uint16_t port)
         int old_cycles = cycles;
 
         if (out) {
-            wait_cycs(cycs, 1);
+            wait_cycs_cpu(cpu, cycs, 1);
             if (bits == 16) {
                 if (is8086 && !(port & 1)) {
                     old_cycles = cycles;
-                    outw(port, AX);
+                    bus_outw_c(port, AX);
                 } else {
-                    wait_cycs(cycs, 1);
+                    wait_cycs_cpu(cpu, cycs, 1);
                     old_cycles = cycles;
-                    outb(port++, AL);
-                    outb(port, AH);
+                    bus_outb_c(port++, AL);
+                    bus_outb_c(port, AH);
                 }
             } else {
                 old_cycles = cycles;
-                outb(port, AL);
+                bus_outb_c(port, AL);
             }
         } else {
-            wait_cycs(cycs, 1);
+            wait_cycs_cpu(cpu, cycs, 1);
             if (bits == 16) {
                 if (is8086 && !(port & 1)) {
                     old_cycles = cycles;
-                    AX         = inw(port);
+                    AX         = bus_inw_c(port);
                 } else {
-                    wait_cycs(cycs, 1);
+                    wait_cycs_cpu(cpu, cycs, 1);
                     old_cycles = cycles;
-                    AL         = inb(port++);
-                    AH         = inb(port);
+                    AL         = bus_inb_c(port++);
+                    AH         = bus_inb_c(port);
                 }
             } else {
                 old_cycles = cycles;
-                AL         = inb(port);
+                AL         = bus_inb_c(port);
             }
         }
 
@@ -360,15 +636,15 @@ cpu_io(int bits, int out, uint16_t port)
 
 /* Reads a byte from the memory and advances the BIU. */
 static uint8_t
-readmemb(uint32_t s, uint32_t a)
+readmemb(x86_cpu_t *cpu, uint32_t s, uint32_t a)
 {
     if (is_new_biu)
         return readmemb_vx0(s, a);
     else {
         uint8_t ret;
 
-        wait_cycs(4, 1);
-        ret = read_mem_b(s + a);
+        wait_cycs_cpu(cpu, 4, 1);
+        ret = bus_read_mem_b_c(s + a);
 
         return ret;
     }
@@ -376,32 +652,32 @@ readmemb(uint32_t s, uint32_t a)
 
 /* Reads a byte from the memory but does not advance the BIU. */
 static uint8_t
-readmembf(uint32_t a)
+readmembf(x86_cpu_t *cpu, uint32_t a)
 {
     uint8_t ret;
 
     a   = cs + (a & 0xffff);
-    ret = read_mem_b(a);
+    ret = bus_read_mem_b_c(a);
 
     return ret;
 }
 
 /* Reads a word from the memory and advances the BIU. */
 static uint16_t
-readmemw(uint32_t s, uint16_t a)
+readmemw(x86_cpu_t *cpu, uint32_t s, uint16_t a)
 {
     if (is_new_biu)
         return readmemw_vx0(s, a);
     else {
         uint16_t ret;
 
-        wait_cycs(4, 1);
+        wait_cycs_cpu(cpu, 4, 1);
         if (is8086 && !(a & 1))
-            ret = read_mem_w(s + a);
+            ret = bus_read_mem_w_c(s + a);
         else {
-            wait_cycs(4, 1);
-            ret = read_mem_b(s + a);
-            ret |= read_mem_b(s + ((is186 && !is_nec) ? (a + 1) : (a + 1) & 0xffff)) << 8;
+            wait_cycs_cpu(cpu, 4, 1);
+            ret = bus_read_mem_b_c(s + a);
+            ret |= bus_read_mem_b_c(s + ((is186 && !cpu_is_nec) ? (a + 1) : (a + 1) & 0xffff)) << 8;
         }
 
         return ret;
@@ -409,53 +685,53 @@ readmemw(uint32_t s, uint16_t a)
 }
 
 static uint16_t
-readmemwf(uint16_t a)
+readmemwf(x86_cpu_t *cpu, uint16_t a)
 {
     uint16_t ret;
 
-    ret = read_mem_w(cs + (a & 0xffff));
+    ret = bus_read_mem_w_c(cs + (a & 0xffff));
 
     return ret;
 }
 
 static uint16_t
-readmem(uint32_t s)
+readmem(x86_cpu_t *cpu, uint32_t s)
 {
     if (is_new_biu)
         return readmem_vx0(s);
     else {
-        if (opcode & 1)
-            return readmemw(s, cpu_state.eaaddr);
+        if (cpu_opcode & 1)
+            return readmemw(cpu, s, cpu_state.eaaddr);
         else
-            return (uint16_t) readmemb(s, cpu_state.eaaddr);
+            return (uint16_t) readmemb(cpu, s, cpu_state.eaaddr);
     }
 }
 
 static uint32_t
-readmeml(uint32_t s, uint16_t a)
+readmeml(x86_cpu_t *cpu, uint32_t s, uint16_t a)
 {
     if (is_new_biu)
         return readmeml_vx0(s, a);
     else {
         uint32_t temp;
 
-        temp = (uint32_t) (readmemw(s, a + 2)) << 16;
-        temp |= readmemw(s, a);
+        temp = (uint32_t) (readmemw(cpu, s, a + 2)) << 16;
+        temp |= readmemw(cpu, s, a);
 
         return temp;
     }
 }
 
 static uint64_t
-readmemq(uint32_t s, uint16_t a)
+readmemq(x86_cpu_t *cpu, uint32_t s, uint16_t a)
 {
     if (is_new_biu)
         return readmemq_vx0(s, a);
     else {
         uint64_t temp;
 
-        temp = (uint64_t) (readmeml(s, a + 4)) << 32;
-        temp |= readmeml(s, a);
+        temp = (uint64_t) (readmeml(cpu, s, a + 4)) << 32;
+        temp |= readmeml(cpu, s, a);
 
         return temp;
     }
@@ -463,103 +739,103 @@ readmemq(uint32_t s, uint16_t a)
 
 /* Writes a byte to the memory and advances the BIU. */
 static void
-writememb(uint32_t s, uint32_t a, uint8_t v)
+writememb(x86_cpu_t *cpu, uint32_t s, uint32_t a, uint8_t v)
 {
     if (is_new_biu)
         writememb_vx0(s, a, v);
     else {
         uint32_t addr = s + a;
 
-        wait_cycs(4, 1);
-        write_mem_b(addr, v);
+        wait_cycs_cpu(cpu, 4, 1);
+        bus_write_mem_b_c(addr, v);
 
         if ((addr >= 0xf0000) && (addr <= 0xfffff))
-            last_addr = addr & 0xffff;
+            cpu_last_addr = addr & 0xffff;
     }
 }
 
 /* Writes a word to the memory and advances the BIU. */
 static void
-writememw(uint32_t s, uint32_t a, uint16_t v)
+writememw(x86_cpu_t *cpu, uint32_t s, uint32_t a, uint16_t v)
 {
     if (is_new_biu)
         writememw_vx0(s, a, v);
     else {
         uint32_t addr = s + a;
 
-        wait_cycs(4, 1);
+        wait_cycs_cpu(cpu, 4, 1);
         if (is8086 && !(a & 1))
-            write_mem_w(addr, v);
+            bus_write_mem_w_c(addr, v);
         else {
-            write_mem_b(addr, v & 0xff);
-            wait_cycs(4, 1);
-            addr = s + ((is186 && !is_nec) ? (a + 1) : ((a + 1) & 0xffff));
-            write_mem_b(addr, v >> 8);
+            bus_write_mem_b_c(addr, v & 0xff);
+            wait_cycs_cpu(cpu, 4, 1);
+            addr = s + ((is186 && !cpu_is_nec) ? (a + 1) : ((a + 1) & 0xffff));
+            bus_write_mem_b_c(addr, v >> 8);
         }
 
         if ((addr >= 0xf0000) && (addr <= 0xfffff))
-            last_addr = addr & 0xffff;
+            cpu_last_addr = addr & 0xffff;
     }
 }
 
 static void
-writemem(uint32_t s, uint16_t v)
+writemem(x86_cpu_t *cpu, uint32_t s, uint16_t v)
 {
     if (is_new_biu)
         writemem_vx0(s, v);
     else {
-        if (opcode & 1)
-            writememw(s, cpu_state.eaaddr, v);
+        if (cpu_opcode & 1)
+            writememw(cpu, s, cpu_state.eaaddr, v);
         else
-            writememb(s, cpu_state.eaaddr, (uint8_t) (v & 0xff));
+            writememb(cpu, s, cpu_state.eaaddr, (uint8_t) (v & 0xff));
     }
 }
 
 static void
-writememl(uint32_t s, uint32_t a, uint32_t v)
+writememl(x86_cpu_t *cpu, uint32_t s, uint32_t a, uint32_t v)
 {
     if (is_new_biu)
         writememl_vx0(s, a, v);
     else {
-        writememw(s, a, v & 0xffff);
-        writememw(s, a + 2, v >> 16);
+        writememw(cpu, s, a, v & 0xffff);
+        writememw(cpu, s, a + 2, v >> 16);
     }
 }
 
 static void
-writememq(uint32_t s, uint32_t a, uint64_t v)
+writememq(x86_cpu_t *cpu, uint32_t s, uint32_t a, uint64_t v)
 {
     if (is_new_biu)
         writememl_vx0(s, a, v);
     else {
-        writememl(s, a, v & 0xffffffff);
-        writememl(s, a + 4, v >> 32);
+        writememl(cpu, s, a, v & 0xffffffff);
+        writememl(cpu, s, a + 4, v >> 32);
     }
 }
 
 static void
-pfq_write(void)
+pfq_write(x86_cpu_t *cpu)
 {
     uint16_t tempw;
 
     if (is8086 && (pfq_pos < (pfq_size - 1))) {
         /* The 8086 fetches 2 bytes at a time, and only if there's at least 2 bytes
            free in the queue. */
-        tempw                         = readmemwf(pfq_ip);
+        tempw                         = readmemwf(cpu, pfq_ip);
         *(uint16_t *) &(pfq[pfq_pos]) = tempw;
         pfq_ip += 2;
         pfq_pos += 2;
     } else if (!is8086 && (pfq_pos < pfq_size)) {
         /* The 8088 fetches 1 byte at a time, and only if there's at least 1 byte
            free in the queue. */
-        pfq[pfq_pos] = readmembf(pfq_ip);
+        pfq[pfq_pos] = readmembf(cpu, pfq_ip);
         pfq_ip++;
         pfq_pos++;
     }
 }
 
 static uint8_t
-pfq_read(void)
+pfq_read(x86_cpu_t *cpu)
 {
     if (is_new_biu)
         return biu_pfq_read();
@@ -577,7 +853,7 @@ pfq_read(void)
 /* Fetches a byte from the prefetch queue, or from memory if the queue has
    been drained. */
 static uint8_t
-pfq_fetchb_common(void)
+pfq_fetchb_common(x86_cpu_t *cpu)
 {
     if (is_new_biu)
         return biu_pfq_fetchb_common();
@@ -588,25 +864,25 @@ pfq_fetchb_common(void)
             /* Reset prefetch queue internal position. */
             pfq_ip = cpu_state.pc;
             /* Fill the queue. */
-            wait_cycs(4 - (biu_cycles & 3), 0);
+            wait_cycs_cpu(cpu, 4 - (biu_cycles & 3), 0);
         }
 
         /* Fetch. */
-        temp = pfq_read();
+        temp = pfq_read(cpu);
         return temp;
     }
 }
 
 static uint8_t
-pfq_fetchb(void)
+pfq_fetchb(x86_cpu_t *cpu)
 {
     if (is_new_biu)
         return biu_pfq_fetchb();
     else {
         uint8_t ret;
 
-        ret = pfq_fetchb_common();
-        wait_cycs(1, 0);
+        ret = pfq_fetchb_common(cpu);
+        wait_cycs_cpu(cpu, 1, 0);
         return ret;
     }
 }
@@ -614,37 +890,37 @@ pfq_fetchb(void)
 /* Fetches a word from the prefetch queue, or from memory if the queue has
    been drained. */
 static uint16_t
-pfq_fetchw(void)
+pfq_fetchw(x86_cpu_t *cpu)
 {
     if (is_new_biu)
         return biu_pfq_fetchw();
     else {
         uint16_t temp;
 
-        temp = pfq_fetchb_common();
-        wait_cycs(1, 0);
-        temp |= (pfq_fetchb_common() << 8);
+        temp = pfq_fetchb_common(cpu);
+        wait_cycs_cpu(cpu, 1, 0);
+        temp |= (pfq_fetchb_common(cpu) << 8);
 
         return temp;
     }
 }
 
 static uint16_t
-pfq_fetch(void)
+pfq_fetch(x86_cpu_t *cpu)
 {
     if (is_new_biu)
         return biu_pfq_fetch();
     else {
-        if (opcode & 1)
-            return pfq_fetchw();
+        if (cpu_opcode & 1)
+            return pfq_fetchw(cpu);
         else
-            return (uint16_t) pfq_fetchb();
+            return (uint16_t) pfq_fetchb(cpu);
     }
 }
 
 /* Adds bytes to the prefetch queue based on the instruction's cycle count. */
 static void
-pfq_add(int c, int add)
+pfq_add(x86_cpu_t *cpu, int c, int add)
 {
     int d;
 
@@ -654,12 +930,12 @@ pfq_add(int c, int add)
     for (d = 0; d < c; d++) {
         biu_cycles = (biu_cycles + 1) & 0x03;
         if (prefetching && add && (biu_cycles == 0x00))
-            pfq_write();
+            pfq_write(cpu);
     }
 }
 
 static void
-pfq_clear_pos(void)
+pfq_clear_pos(x86_cpu_t *cpu)
 {
     if (is_new_biu)
         biu_queue_flush();
@@ -669,7 +945,7 @@ pfq_clear_pos(void)
 
 /* Clear the prefetch queue - called on reset and on anything that affects either CS or IP. */
 static void
-pfq_clear(void)
+pfq_clear(x86_cpu_t *cpu)
 {
     if (is_new_biu) {
         biu_suspend_fetch();
@@ -681,50 +957,55 @@ pfq_clear(void)
 }
 
 static void
-load_cs(uint16_t seg)
+load_cs(x86_cpu_t *cpu, uint16_t seg)
 {
     cpu_state.seg_cs.base = seg << 4;
     cpu_state.seg_cs.seg  = seg & 0xffff;
 }
 
 static void
-load_seg(uint16_t seg, x86seg *s)
+load_seg(x86_cpu_t *cpu, uint16_t seg, x86seg *s)
 {
     s->base = seg << 4;
     s->seg  = seg & 0xffff;
 }
 
-uint8_t fetch_i8080_opcode(UNUSED(void* priv), uint16_t addr)
+uint8_t fetch_i8080_opcode(void *priv, uint16_t addr)
 {
-    return readmemb(cs, addr);
+    x86_cpu_t *cpu = (x86_cpu_t *) priv;
+    return readmemb(cpu, cs, addr);
 }
 
-uint8_t fetch_i8080_data(UNUSED(void* priv), uint16_t addr)
+uint8_t fetch_i8080_data(void *priv, uint16_t addr)
 {
-    return readmemb(ds, addr);
+    x86_cpu_t *cpu = (x86_cpu_t *) priv;
+    return readmemb(cpu, ds, addr);
 }
 
-void put_i8080_data(UNUSED(void* priv), uint16_t addr, uint8_t val)
+void put_i8080_data(void *priv, uint16_t addr, uint8_t val)
 {
-    writememb(ds, addr, val);
+    x86_cpu_t *cpu = (x86_cpu_t *) priv;
+    writememb(cpu, ds, addr, val);
 }
 
-static uint8_t i8080_port_in(UNUSED(void* priv), uint8_t port)
+static uint8_t i8080_port_in(void *priv, uint8_t port)
 {
-    cpu_io(8, 0, port);
+    x86_cpu_t *cpu = (x86_cpu_t *) priv;
+    cpu_io(cpu, 8, 0, port);
     return AL;
 }
 
-static void i8080_port_out(UNUSED(void* priv), uint8_t port, uint8_t val)
+static void i8080_port_out(void *priv, uint8_t port, uint8_t val)
 {
+    x86_cpu_t *cpu = (x86_cpu_t *) priv;
     AL = val;
-    cpu_io(8, 1, port);
+    cpu_io(cpu, 8, 1, port);
 }
 
 void
-reset_808x(int hard)
+x86_808x_reset(x86_cpu_t *cpu, int hard)
 {
-    i808x_hook_prefetch_queue(pfq_set_pos, pfq_set_ip, pfq_set_prefetching,
+    i808x_hook_prefetch_queue_cpu(cpu, pfq_set_pos, pfq_set_ip, pfq_set_prefetching,
                               pfq_get_pos, pfq_get_ip, pfq_get_prefetching,
                               pfq_get_size, i808x_wait);
 
@@ -750,13 +1031,35 @@ reset_808x(int hard)
         pfq_size = (is8086) ? 6 : 4;
     }
 
-    pfq_clear();
+    pfq_clear(cpu);
 
-    load_cs(0xFFFF);
+    load_cs(cpu, 0xFFFF);
     cpu_state.pc = 0;
-    if (is_nec)
+    if (cpu_is_nec)
         cpu_state.flags |= MD_FLAG;
-    rammask = 0xfffff;
+    if (cpu->_is_main_cpu) {
+        rammask = 0xfffff;
+        if (machines[machine].cpu_io_cycles)
+            cpu->_x808x.io_cycles = machines[machine].cpu_io_cycles;
+        else if (is_mazovia)
+            cpu->_x808x.io_cycles = 5;
+        else if ((strcmp(machine_get_internal_name(), "ibmps2_m25") == 0) ||
+                 (strcmp(machine_get_internal_name(), "ibmps2_m30") == 0))
+            cpu->_x808x.io_cycles = 8;
+        else
+            cpu->_x808x.io_cycles = 4;
+
+        if ((strcmp(machine_get_internal_name(), "ibmps2_m25") == 0) ||
+            (strcmp(machine_get_internal_name(), "ibmps2_m30") == 0))
+            cpu->_x808x.refresh_cycles = 9;
+        else
+            cpu->_x808x.refresh_cycles = 4;
+    } else {
+        if (!cpu->_x808x.io_cycles)
+            cpu->_x808x.io_cycles = 4;
+        if (!cpu->_x808x.refresh_cycles)
+            cpu->_x808x.refresh_cycles = 4;
+    }
 
     prefetching = 1;
     cpu_alu_op  = 0;
@@ -766,6 +1069,7 @@ reset_808x(int hard)
 
     cpu_md_write_disable = 1;
     i8080_init(&emulated_processor);
+    emulated_processor.userdata      = cpu;
     emulated_processor.write_byte    = put_i8080_data;
     emulated_processor.read_byte     = fetch_i8080_data;
     emulated_processor.read_byte_seg = fetch_i8080_opcode;
@@ -774,7 +1078,7 @@ reset_808x(int hard)
 }
 
 static void
-set_ip(uint16_t new_ip)
+set_ip(x86_cpu_t *cpu, uint16_t new_ip)
 {
     if (is_new_biu)
         cpu_state.pc          = new_ip;
@@ -785,10 +1089,11 @@ set_ip(uint16_t new_ip)
 }
 
 /* The IP of the next instruction. Between instructions the new BIU already
-   holds that instruction's opcode (finalize()), and IP has moved past it. */
+   holds that instruction's cpu_opcode (finalize()), and IP has moved past it. */
 uint16_t
 ip_808x(void)
 {
+    x86_cpu_t *cpu = cpu_cur;
     if (xtce_active())
         return xtce_ip();
 
@@ -801,6 +1106,7 @@ ip_808x(void)
 void
 flush_prefetch_808x(void)
 {
+    x86_cpu_t *cpu = cpu_cur;
     if (xtce_active()) {
         xtce_flush_prefetch();
         return;
@@ -811,8 +1117,8 @@ flush_prefetch_808x(void)
         biu_suspend_fetch();
         biu_queue_flush();
     } else {
-        pfq_clear();
-        set_ip(cpu_state.pc);
+        pfq_clear(cpu);
+        set_ip(cpu, cpu_state.pc);
     }
 }
 
@@ -822,6 +1128,7 @@ flush_prefetch_808x(void)
 int
 queue_peek_808x(uint8_t *buf, int max)
 {
+    x86_cpu_t *cpu = cpu_cur;
     int n = 0;
 
     if (xtce_active())
@@ -840,6 +1147,7 @@ queue_peek_808x(uint8_t *buf, int max)
 void
 set_ip_808x(uint16_t new_ip)
 {
+    x86_cpu_t *cpu = cpu_cur;
     if (xtce_active()) {
         xtce_set_ip(new_ip);
         return;
@@ -854,6 +1162,7 @@ set_ip_808x(uint16_t new_ip)
 void
 refreshread(void)
 {
+    x86_cpu_t *cpu = cpu_cur;
     if (xtce_active()) {
         xtce_refresh();
         return;
@@ -863,13 +1172,13 @@ refreshread(void)
 }
 
 static uint16_t
-get_accum(int bits)
+get_accum(x86_cpu_t *cpu, int bits)
 {
     return (bits == 16) ? AX : AL;
 }
 
 static void
-set_accum(int bits, uint16_t val)
+set_accum(x86_cpu_t *cpu, int bits, uint16_t val)
 {
     if (bits == 16)
         AX = val;
@@ -878,16 +1187,16 @@ set_accum(int bits, uint16_t val)
 }
 
 static uint16_t
-sign_extend(uint8_t data)
+sign_extend(x86_cpu_t *cpu, uint8_t data)
 {
     return data + (data < 0x80 ? 0 : 0xff00);
 }
 
 /* Fetches the effective address from the prefetch queue according to MOD and R/M. */
 static void
-do_mod_rm(void)
+do_mod_rm(x86_cpu_t *cpu)
 {
-    rmdat   = pfq_fetchb();
+    rmdat   = pfq_fetchb(cpu);
     cpu_reg = (rmdat >> 3) & 7;
     cpu_mod = (rmdat >> 6) & 3;
     cpu_rm  = rmdat & 7;
@@ -895,102 +1204,92 @@ do_mod_rm(void)
     if (cpu_mod == 3)
         return;
 
-    wait_cycs(1, 0);
+    wait_cycs_cpu(cpu, 1, 0);
     if ((rmdat & 0xc7) == 0x06) {
-        wait_cycs(1, 0);
-        cpu_state.eaaddr = pfq_fetchw();
+        wait_cycs_cpu(cpu, 1, 0);
+        cpu_state.eaaddr = pfq_fetchw(cpu);
         easeg            = ovr_seg ? *ovr_seg : ds;
-        wait_cycs(1, 0);
+        wait_cycs_cpu(cpu, 1, 0);
         return;
     } else
         switch (cpu_rm) {
             case 0:
             case 3:
-                wait_cycs(2, 0);
+                wait_cycs_cpu(cpu, 2, 0);
                 break;
             case 1:
             case 2:
-                wait_cycs(3, 0);
+                wait_cycs_cpu(cpu, 3, 0);
                 break;
         }
     cpu_state.eaaddr = (*mod1add[0][cpu_rm]) + (*mod1add[1][cpu_rm]);
     easeg            = ovr_seg ? *ovr_seg : *mod1seg[cpu_rm];
     switch (rmdat & 0xc0) {
         case 0x40:
-            wait_cycs(3, 0);
-            cpu_state.eaaddr += sign_extend(pfq_fetchb());
+            wait_cycs_cpu(cpu, 3, 0);
+            cpu_state.eaaddr += sign_extend(cpu, pfq_fetchb(cpu));
             break;
         case 0x80:
-            wait_cycs(3, 0);
-            cpu_state.eaaddr += pfq_fetchw();
+            wait_cycs_cpu(cpu, 3, 0);
+            cpu_state.eaaddr += pfq_fetchw(cpu);
             break;
     }
     cpu_state.eaaddr &= 0xffff;
-    wait_cycs(2, 0);
+    wait_cycs_cpu(cpu, 2, 0);
 }
-
-#undef getr8
-#define getr8(r) ((r & 4) ? cpu_state.regs[r & 3].b.h : cpu_state.regs[r & 3].b.l)
-
-#undef setr8
-#define setr8(r, v)                    \
-    if (r & 4)                         \
-        cpu_state.regs[r & 3].b.h = v; \
-    else                               \
-        cpu_state.regs[r & 3].b.l = v;
 
 /* Reads a byte from the effective address. */
 static uint8_t
-geteab(void)
+geteab(x86_cpu_t *cpu)
 {
     if (cpu_mod == 3)
         return (getr8(cpu_rm));
 
-    return readmemb(easeg, cpu_state.eaaddr);
+    return readmemb(cpu, easeg, cpu_state.eaaddr);
 }
 
 /* Reads a word from the effective address. */
 static uint16_t
-geteaw(void)
+geteaw(x86_cpu_t *cpu)
 {
     if (cpu_mod == 3)
         return cpu_state.regs[cpu_rm].w;
 
-    return readmemw(easeg, cpu_state.eaaddr);
+    return readmemw(cpu, easeg, cpu_state.eaaddr);
 }
 
 /* Neede for 8087 - memory only. */
 static uint32_t
-geteal(void)
+geteal(x86_cpu_t *cpu)
 {
     if (cpu_mod == 3) {
-        fatal("808x register geteal()\n");
+        fatal("808x register geteal(cpu)\n");
         return 0xffffffff;
     }
 
-    return readmeml(easeg, cpu_state.eaaddr);
+    return readmeml(cpu, easeg, cpu_state.eaaddr);
 }
 
 /* Neede for 8087 - memory only. */
 static uint64_t
-geteaq(void)
+geteaq(x86_cpu_t *cpu)
 {
     if (cpu_mod == 3) {
-        fatal("808x register geteaq()\n");
+        fatal("808x register geteaq(cpu)\n");
         return 0xffffffff;
     }
 
-    return readmemq(easeg, cpu_state.eaaddr);
+    return readmemq(cpu, easeg, cpu_state.eaaddr);
 }
 
 static void
-read_ea(int memory_only, int bits)
+read_ea(x86_cpu_t *cpu, int memory_only, int bits)
 {
     if (cpu_mod != 3) {
         if (bits == 16)
-            cpu_data = readmemw(easeg, cpu_state.eaaddr);
+            cpu_data = readmemw(cpu, easeg, cpu_state.eaaddr);
         else
-            cpu_data = readmemb(easeg, cpu_state.eaaddr);
+            cpu_data = readmemb(cpu, easeg, cpu_state.eaaddr);
         return;
     }
     if (!memory_only) {
@@ -1002,64 +1301,56 @@ read_ea(int memory_only, int bits)
 }
 
 static void
-read_ea2(int bits)
+read_ea2(x86_cpu_t *cpu, int bits)
 {
     cpu_state.eaaddr = (cpu_state.eaaddr + 2) & 0xffff;
     if (bits == 16)
-        cpu_data = readmemw(easeg, cpu_state.eaaddr);
+        cpu_data = readmemw(cpu, easeg, cpu_state.eaaddr);
     else
-        cpu_data = readmemb(easeg, cpu_state.eaaddr);
+        cpu_data = readmemb(cpu, easeg, cpu_state.eaaddr);
 }
 
 /* Writes a byte to the effective address. */
 static void
-seteab(uint8_t val)
+seteab(x86_cpu_t *cpu, uint8_t val)
 {
     if (cpu_mod == 3) {
         setr8(cpu_rm, val);
     } else
-        writememb(easeg, cpu_state.eaaddr, val);
+        writememb(cpu, easeg, cpu_state.eaaddr, val);
 }
 
 /* Writes a word to the effective address. */
 static void
-seteaw(uint16_t val)
+seteaw(x86_cpu_t *cpu, uint16_t val)
 {
     if (cpu_mod == 3)
         cpu_state.regs[cpu_rm].w = val;
     else
-        writememw(easeg, cpu_state.eaaddr, val);
+        writememw(cpu, easeg, cpu_state.eaaddr, val);
 }
 
 static void
-seteal(uint32_t val)
+seteal(x86_cpu_t *cpu, uint32_t val)
 {
     if (cpu_mod == 3) {
-        fatal("808x register seteal()\n");
+        fatal("808x register seteal(cpu)\n");
         return;
     } else
-        writememl(easeg, cpu_state.eaaddr, val);
+        writememl(cpu, easeg, cpu_state.eaaddr, val);
 }
 
 static void
-seteaq(uint64_t val)
+seteaq(x86_cpu_t *cpu, uint64_t val)
 {
     if (cpu_mod == 3) {
-        fatal("808x register seteaq()\n");
+        fatal("808x register seteaq(cpu)\n");
         return;
     } else
-        writememq(easeg, cpu_state.eaaddr, val);
+        writememq(cpu, easeg, cpu_state.eaaddr, val);
 }
 
-/* Leave out the 686 stuff as it's not needed and
-   complicates compiling. */
-#define FPU_8087
-#define tempc tempc_fpu
-#include "x87_sf.h"
-#include "x87.h"
-#include "x87_ops.h"
-#undef tempc
-#undef FPU_8087
+/* x87_ops.h included above before per-CPU macros. */
 
 /* For the debugger: whether the 8087 tables hold nothing for ESC op (D8-DF)
    with ModR/M byte modrm. vx0.c dispatches through
@@ -1088,7 +1379,7 @@ fpu_8087_op_illegal(uint8_t op, uint8_t modrm)
 /* The 8087's INT output: an unmasked exception is pending and the interrupt
    enable mask is clear. */
 static int
-fpu_8087_int(void)
+fpu_8087_int(x86_cpu_t *cpu)
 {
     return fpu_softfloat && (fpu_state.swd & FPU_SW_Summary) && !(fpu_state.cwd & FPU_SW_Summary);
 }
@@ -1097,14 +1388,15 @@ fpu_8087_int(void)
 void
 fpu_8087_exec(uint8_t op, uint8_t modrm, uint16_t ea, uint32_t seg_base)
 {
-    const uint8_t  saved_opcode  = opcode;
+    x86_cpu_t *cpu = cpu_cur;
+    const uint8_t  saved_opcode  = cpu_opcode;
     const uint32_t saved_rmdat   = rmdat;
     const uint32_t saved_easeg   = easeg;
     const int32_t  saved_rm_data = cpu_state.rm_data.rm_mod_reg_data;
     const uint16_t saved_pc      = cpu_state.pc;
-    const int      saved_int     = hasfpu && fpu_8087_int();
+    const int      saved_int     = hasfpu && fpu_8087_int(cpu);
 
-    opcode           = op;
+    cpu_opcode           = op;
     rmdat            = modrm;
     cpu_mod          = (modrm >> 6) & 3;
     cpu_reg          = (modrm >> 3) & 7;
@@ -1116,7 +1408,7 @@ fpu_8087_exec(uint8_t op, uint8_t modrm, uint16_t ea, uint32_t seg_base)
 
     if (!hasfpu) {
         if (cpu_mod != 3)
-            (void) readmemw(easeg, ea);
+            (void) readmemw(cpu, easeg, ea);
     } else if (fpu_softfloat) {
         switch (op) {
             case 0xd8: ops_sf_fpu_8087_d8[(modrm >> 3) & 0x1f](modrm); break;
@@ -1145,8 +1437,8 @@ fpu_8087_exec(uint8_t op, uint8_t modrm, uint16_t ea, uint32_t seg_base)
 
     /* INT rises with the exception; it does not wait for the next numeric
        instruction. */
-    if (hasfpu && !saved_int && fpu_8087_int())
-        fpu_int_set(1);
+    if (hasfpu && !saved_int && fpu_8087_int(cpu))
+        bus_fpu_int_set_c(1);
 
     cpu_state.fpu_op = x87_op;
     cpu_state.fpu_CS = cpu_state.temp_CS;
@@ -1160,34 +1452,34 @@ fpu_8087_exec(uint8_t op, uint8_t modrm, uint16_t ea, uint32_t seg_base)
     cpu_state.rm_data.rm_mod_reg_data = saved_rm_data;
     easeg                             = saved_easeg;
     rmdat                             = saved_rmdat;
-    opcode                            = saved_opcode;
+    cpu_opcode                            = saved_opcode;
 }
 
 /* Pushes a word to the stack. */
 static void
-push(uint16_t *val)
+push(x86_cpu_t *cpu, uint16_t *val)
 {
-    if ((is186 && !is_nec) && (SP == 1)) {
-        writememw(ss - 1, 0, *val);
+    if ((is186 && !cpu_is_nec) && (SP == 1)) {
+        writememw(cpu, ss - 1, 0, *val);
         SP = cpu_state.eaaddr = 0xFFFF;
         return;
     }
     SP -= 2;
     cpu_state.eaaddr = (SP & 0xffff);
-    writememw(ss, cpu_state.eaaddr, *val);
+    writememw(cpu, ss, cpu_state.eaaddr, *val);
 }
 
 /* Pops a word from the stack. */
 static uint16_t
-pop(void)
+pop(x86_cpu_t *cpu)
 {
     cpu_state.eaaddr = (SP & 0xffff);
     SP += 2;
-    return readmemw(ss, cpu_state.eaaddr);
+    return readmemw(cpu, ss, cpu_state.eaaddr);
 }
 
 static void
-cpu_808x_access(int num, UNUSED(int bits))
+cpu_808x_access(x86_cpu_t *cpu, int num, UNUSED(int bits))
 {
     switch (num) {
         case  0:
@@ -1209,7 +1501,7 @@ cpu_808x_access(int num, UNUSED(int bits))
         case 62:
         case 66:
         case 68:
-            wait_cycs(1, 0);
+            wait_cycs_cpu(cpu, 1, 0);
             break;
         case  3:
         case 11:
@@ -1219,7 +1511,7 @@ cpu_808x_access(int num, UNUSED(int bits))
         case 35:
         case 44 ... 46:
         case 52 ... 54:
-            wait_cycs(2, 0);
+            wait_cycs_cpu(cpu, 2, 0);
             break;
         case 16:
         case 18 ... 19:
@@ -1227,7 +1519,7 @@ cpu_808x_access(int num, UNUSED(int bits))
         case 32:
         case 37:
         case 42:
-            wait_cycs(3, 0);
+            wait_cycs_cpu(cpu, 3, 0);
             break;
         case 10:
         case 12 ... 14:
@@ -1236,78 +1528,78 @@ cpu_808x_access(int num, UNUSED(int bits))
         case 39:
         case 41:
         case 60:
-            wait_cycs(4, 0);
+            wait_cycs_cpu(cpu, 4, 0);
             break;
         case  4:
         case 70:
-            wait_cycs(5, 0);
+            wait_cycs_cpu(cpu, 5, 0);
             break;
         case 31:
         case 38:
         case 40:
-            wait_cycs(6, 0);
+            wait_cycs_cpu(cpu, 6, 0);
             break;
         case 5:
-            if (opcode == 0xcc)
-                wait_cycs(7, 0);
+            if (cpu_opcode == 0xcc)
+                wait_cycs_cpu(cpu, 7, 0);
             else
-                wait_cycs(4, 0);
+                wait_cycs_cpu(cpu, 4, 0);
             break;
         case 36:
-            wait_cycs(1, 0);
+            wait_cycs_cpu(cpu, 1, 0);
             if (is_new_biu)
                 biu_suspend_fetch();
             else
-                pfq_clear();
-            wait_cycs(1, 0);
+                pfq_clear(cpu);
+            wait_cycs_cpu(cpu, 1, 0);
             if (cpu_mod != 3)
-                wait_cycs(1, 0);
-            wait_cycs(3, 0);
+                wait_cycs_cpu(cpu, 1, 0);
+            wait_cycs_cpu(cpu, 3, 0);
             break;
         case 43:
-            wait_cycs(2, 0);
+            wait_cycs_cpu(cpu, 2, 0);
             if (is_new_biu)
                 biu_suspend_fetch();
             else
-                pfq_clear();
-            wait_cycs(1, 0);
+                pfq_clear(cpu);
+            wait_cycs_cpu(cpu, 1, 0);
             break;
         case 57:
             if (cpu_mod != 3)
-                wait_cycs(2, 0);
-            wait_cycs(4, 0);
+                wait_cycs_cpu(cpu, 2, 0);
+            wait_cycs_cpu(cpu, 4, 0);
             break;
         case 58:
             if (cpu_mod != 3)
-                wait_cycs(1, 0);
-            wait_cycs(4, 0);
+                wait_cycs_cpu(cpu, 1, 0);
+            wait_cycs_cpu(cpu, 4, 0);
             break;
         case 59:
-            wait_cycs(2, 0);
+            wait_cycs_cpu(cpu, 2, 0);
             if (is_new_biu)
                 biu_suspend_fetch();
             else
-                pfq_clear();
+                pfq_clear(cpu);
             if (cpu_mod != 3)
-                wait_cycs(1, 0);
-            wait_cycs(3, 0);
+                wait_cycs_cpu(cpu, 1, 0);
+            wait_cycs_cpu(cpu, 3, 0);
             break;
         case 65:
-            wait_cycs(1, 0);
+            wait_cycs_cpu(cpu, 1, 0);
             if (is_new_biu)
                 biu_suspend_fetch();
             else
-                pfq_clear();
-            wait_cycs(2, 0);
+                pfq_clear(cpu);
+            wait_cycs_cpu(cpu, 2, 0);
             if (cpu_mod != 3)
-                wait_cycs(1, 0);
+                wait_cycs_cpu(cpu, 1, 0);
             break;
     }
 }
 
 /* Calls an interrupt. */
 static void
-interrupt(uint16_t addr)
+interrupt(x86_cpu_t *cpu, uint16_t addr)
 {
     uint16_t old_cs, old_ip;
     uint16_t new_cs, new_ip;
@@ -1316,50 +1608,50 @@ interrupt(uint16_t addr)
     addr <<= 2;
     cpu_state.eaaddr = addr;
     old_cs           = CS;
-    cpu_808x_access(5, 16);
-    new_ip = readmemw(0, cpu_state.eaaddr);
-    wait_cycs(1, 0);
+    cpu_808x_access(cpu, 5, 16);
+    new_ip = readmemw(cpu, 0, cpu_state.eaaddr);
+    wait_cycs_cpu(cpu, 1, 0);
     cpu_state.eaaddr = (cpu_state.eaaddr + 2) & 0xffff;
-    cpu_808x_access(6, 16);
-    new_cs      = readmemw(0, cpu_state.eaaddr);
+    cpu_808x_access(cpu, 6, 16);
+    new_cs      = readmemw(cpu, 0, cpu_state.eaaddr);
     if (is_new_biu)
         biu_suspend_fetch();
     else {
         prefetching = 0;
-        pfq_clear();
+        pfq_clear(cpu);
     }
     ovr_seg = NULL;
     if (is_new_biu)
-        wait_cycs(2, 0);
+        wait_cycs_cpu(cpu, 2, 0);
     else
-        cpu_808x_access(39, 16);
-    tempf = cpu_state.flags & (is_nec ? 0x8fd7 : 0x0fd7);
-    push(&tempf);
+        cpu_808x_access(cpu, 39, 16);
+    tempf = cpu_state.flags & (cpu_is_nec ? 0x8fd7 : 0x0fd7);
+    push(cpu, &tempf);
     cpu_state.flags &= ~(I_FLAG | T_FLAG);
-    if (is_nec)
+    if (cpu_is_nec)
         cpu_state.flags |= MD_FLAG;
     if (is_new_biu)
-        wait_cycs(4, 0);
+        wait_cycs_cpu(cpu, 4, 0);
     else
-        cpu_808x_access(40, 16);
-    push(&old_cs);
+        cpu_808x_access(cpu, 40, 16);
+    push(cpu, &old_cs);
     old_ip = cpu_state.pc;
-    load_cs(new_cs);
+    load_cs(cpu, new_cs);
     if (is_new_biu)
-        wait_cycs(3, 0);
+        wait_cycs_cpu(cpu, 3, 0);
     else
-        cpu_808x_access(68, 16);
-    set_ip(new_ip);
+        cpu_808x_access(cpu, 68, 16);
+    set_ip(cpu, new_ip);
     if (is_new_biu) {
         biu_queue_flush();
-        wait_cycs(4, 0);
+        wait_cycs_cpu(cpu, 4, 0);
     } else
-        cpu_808x_access(41, 16);
-    push(&old_ip);
+        cpu_808x_access(cpu, 41, 16);
+    push(cpu, &old_ip);
 }
 
 static void
-custom_nmi(void)
+custom_nmi(x86_cpu_t *cpu)
 {
     uint16_t old_cs, old_ip;
     uint16_t new_cs, new_ip;
@@ -1367,35 +1659,35 @@ custom_nmi(void)
 
     cpu_state.eaaddr = 0x0002;
     old_cs           = CS;
-    cpu_808x_access(5, 16);
-    (void) readmemw(0, cpu_state.eaaddr);
+    cpu_808x_access(cpu, 5, 16);
+    (void) readmemw(cpu, 0, cpu_state.eaaddr);
     new_ip = custom_nmi_vector & 0xffff;
-    wait_cycs(1, 0);
+    wait_cycs_cpu(cpu, 1, 0);
     cpu_state.eaaddr = (cpu_state.eaaddr + 2) & 0xffff;
-    cpu_808x_access(6, 16);
-    (void) readmemw(0, cpu_state.eaaddr);
+    cpu_808x_access(cpu, 6, 16);
+    (void) readmemw(cpu, 0, cpu_state.eaaddr);
     new_cs      = custom_nmi_vector >> 16;
     prefetching = 0;
-    pfq_clear();
+    pfq_clear(cpu);
     ovr_seg = NULL;
-    cpu_808x_access(39, 16);
-    tempf = cpu_state.flags & (is_nec ? 0x8fd7 : 0x0fd7);
-    push(&tempf);
+    cpu_808x_access(cpu, 39, 16);
+    tempf = cpu_state.flags & (cpu_is_nec ? 0x8fd7 : 0x0fd7);
+    push(cpu, &tempf);
     cpu_state.flags &= ~(I_FLAG | T_FLAG);
-    if (is_nec)
+    if (cpu_is_nec)
         cpu_state.flags |= MD_FLAG;
-    cpu_808x_access(40, 16);
-    push(&old_cs);
+    cpu_808x_access(cpu, 40, 16);
+    push(cpu, &old_cs);
     old_ip = cpu_state.pc;
-    load_cs(new_cs);
-    cpu_808x_access(68, 16);
-    set_ip(new_ip);
-    cpu_808x_access(41, 16);
-    push(&old_ip);
+    load_cs(cpu, new_cs);
+    cpu_808x_access(cpu, 68, 16);
+    set_ip(cpu, new_ip);
+    cpu_808x_access(cpu, 41, 16);
+    push(cpu, &old_ip);
 }
 
 static int
-irq_pending(int nec_hlt)
+irq_pending(x86_cpu_t *cpu, int nec_hlt)
 {
     uint8_t temp;
     int     i_flag = (cpu_state.flags & I_FLAG) || nec_hlt;
@@ -1404,127 +1696,123 @@ irq_pending(int nec_hlt)
      * instruction difference. Other CPU models retain the upstream predicates.
      * And 8018x's on-chip controller asks for service through the same maskable
      * path the 8259 does. */
-    temp = (nmi && nmi_enable && nmi_mask) || ((cpu_state.flags & T_FLAG) && !noint) ||
-           (i_flag && (x86_external_interrupt_pending() || (i8018x_pcb_current != NULL && i8018x_pcb_icu_pending())) && (is80c88 ? !(noint & 1) : !noint));
+    temp = bus_nmi_pending(cpu) || ((cpu_state.flags & T_FLAG) && !noint) ||
+           (i_flag && (bus_int_pending(cpu) || bus_pcb_pending(cpu)) && (is80c88 ? !(noint & 1) : !noint));
 
     return temp;
 }
 
 static void
-check_interrupts(int nec_hlt)
+check_interrupts(x86_cpu_t *cpu, int nec_hlt)
 {
     int temp;
     int     i_flag = (cpu_state.flags & I_FLAG) || nec_hlt;
 
-    if (irq_pending(nec_hlt)) {
+    if (irq_pending(cpu, nec_hlt)) {
         if ((cpu_state.flags & T_FLAG) && (is80c88 ? !noint : !(noint & 1))) {
-            interrupt(1);
+            interrupt(cpu, 1);
             return;
         }
-        if (nmi && nmi_enable && nmi_mask) {
+        if (bus_nmi_pending(cpu)) {
             nmi_enable = 0;
             if (use_custom_nmi_vector)
-                custom_nmi();
+                custom_nmi(cpu);
             else
-                interrupt(2);
-#ifndef OLD_NMI_BEHAVIOR
-            nmi = 0;
-#endif
+                interrupt(cpu, 2);
+            bus_nmi_clear(cpu);
             /* An 80186 stops DMA from here until the handler's IRET. */
             cpu_dhlt_events++;
             cpu_dhlt_last_event = 1;
             return;
         }
-        if (i_flag && (x86_external_interrupt_pending() || (i8018x_pcb_current != NULL && i8018x_pcb_icu_pending())) && (is80c88 ? !(noint & 1) : !noint)) {
-            int icu = (i8018x_pcb_current != NULL) && i8018x_pcb_icu_pending();
+        if (i_flag && (bus_int_pending(cpu) || bus_pcb_pending(cpu)) && (is80c88 ? !(noint & 1) : !noint)) {
+            int icu = bus_pcb_pending(cpu);
 
             repeating = 0;
             completed = 1;
             ovr_seg   = NULL;
-            wait_cycs(3, 0);
+            wait_cycs_cpu(cpu, 3, 0);
             /* The on-chip controller vectors internally, so it hands over the
                type itself and the 8259 runs no acknowledge cycle for it. */
             if (icu) {
                 /* A pulse that ended before the acknowledge leaves nothing to
                    hand over, and type 0 is not a source. */
-                if (!i8018x_pcb_icu_take(&temp))
+                if (!bus_pcb_take(cpu, &temp))
                     return;
-            } else if (!cascade)
-                temp = pic_irq_ack_instance(pic.int_pending ? &pic : &pic2);
-            else /* ACK to PIC */
-                temp = pic_irq_ack();
-            wait_cycs(4, 1);
-            wait_cycs(1, 0);
+            } else
+                temp = bus_int_ack(cpu);
+            wait_cycs_cpu(cpu, 4, 1);
+            wait_cycs_cpu(cpu, 1, 0);
             /* ACK to PIC */
-            if (!icu && cascade)
+            if (!icu && cpu->_bus.int_ack == NULL && cpu->_is_main_cpu && cascade)
                 temp = pic_irq_ack();
-            wait_cycs(4, 1);
-            wait_cycs(1, 0);
+            wait_cycs_cpu(cpu, 4, 1);
+            wait_cycs_cpu(cpu, 1, 0);
             in_lock    = 0;
             clear_lock = 0;
-            wait_cycs(1, 0);
+            wait_cycs_cpu(cpu, 1, 0);
             /* Here is where temp should be filled, but we cheat. */
-            wait_cycs(3, 0);
-            opcode = 0x00;
-            interrupt(temp);
+            wait_cycs_cpu(cpu, 3, 0);
+            cpu_opcode = 0x00;
+            interrupt(cpu, temp);
         }
     }
 }
 
 static int
-rep_action(int bits)
+rep_action(x86_cpu_t *cpu, int bits)
 {
     uint16_t t;
 
     if (in_rep == 0)
         return 0;
-    wait_cycs(2, 0);
+    wait_cycs_cpu(cpu, 2, 0);
     t = CX;
-    if (irq_pending(0) && (repeating != 0)) {
-        cpu_808x_access(71, bits);
-        pfq_clear();
-        if (is_nec && (ovr_seg != NULL))
-            set_ip(cpu_state.pc - 3);
+    if (irq_pending(cpu, 0) && (repeating != 0)) {
+        cpu_808x_access(cpu, 71, bits);
+        pfq_clear(cpu);
+        if (cpu_is_nec && (ovr_seg != NULL))
+            set_ip(cpu, cpu_state.pc - 3);
         else
-            set_ip(cpu_state.pc - 2);
+            set_ip(cpu, cpu_state.pc - 2);
         t = 0;
     }
     if (t == 0) {
-        wait_cycs(1, 0);
+        wait_cycs_cpu(cpu, 1, 0);
         completed = 1;
         repeating = 0;
         return 1;
     }
     --CX;
     completed = 0;
-    wait_cycs(2, 0);
+    wait_cycs_cpu(cpu, 2, 0);
     if (!repeating)
-        wait_cycs(2, 0);
+        wait_cycs_cpu(cpu, 2, 0);
     return 0;
 }
 
 static uint16_t
-jump(uint16_t delta)
+jump(x86_cpu_t *cpu, uint16_t delta)
 {
     uint16_t old_ip;
-    cpu_808x_access(67, 8);
+    cpu_808x_access(cpu, 67, 8);
     if (is_new_biu)
         biu_suspend_fetch();
     else if (is80c88) {
         /* Retain Convertible branch timing only on its model, not as a proven
          * CMOS-only difference: finish SUSP's outstanding fetch before CORR. */
         if (prefetching && (pfq_pos < pfq_size))
-            wait_cycs((4 - (biu_cycles & 3)) & 3, 0);
-        pfq_clear();
+            wait_cycs_cpu(cpu, (4 - (biu_cycles & 3)) & 3, 0);
+        pfq_clear(cpu);
         /* CORR occupies the address adder for two clocks; the shared
          * microcode delay below already includes one of them. */
-        wait_cycs(1, 0);
+        wait_cycs_cpu(cpu, 1, 0);
     }
     else
-        pfq_clear();
-    wait_cycs(5, 0);
+        pfq_clear(cpu);
+    wait_cycs_cpu(cpu, 5, 0);
     old_ip = cpu_state.pc;
-    set_ip((cpu_state.pc + delta) & 0xffff);
+    set_ip(cpu, (cpu_state.pc + delta) & 0xffff);
     if (is_new_biu)
         biu_queue_flush();
     else if (is80c88)
@@ -1533,109 +1821,109 @@ jump(uint16_t delta)
 }
 
 static void
-jump_short(void)
+jump_short(x86_cpu_t *cpu)
 {
-    jump(sign_extend((uint8_t) cpu_data));
+    jump(cpu, sign_extend(cpu, (uint8_t) cpu_data));
 }
 
 static uint16_t
-jump_near(void)
+jump_near(x86_cpu_t *cpu)
 {
-    return jump(pfq_fetchw());
+    return jump(cpu, pfq_fetchw(cpu));
 }
 
 /* Performs a conditional jump. */
 static void
-jcc(uint8_t opcode, int cond)
+jcc(x86_cpu_t *cpu, uint8_t op, int cond)
 {
     /* int8_t offset; */
 
-    wait_cycs(1, 0);
-    cpu_data = pfq_fetchb();
-    wait_cycs(1, 0);
-    if ((!cond) == !!(opcode & 0x01))
-        jump_short();
+    wait_cycs_cpu(cpu, 1, 0);
+    cpu_data = pfq_fetchb(cpu);
+    wait_cycs_cpu(cpu, 1, 0);
+    if ((!cond) == !!(op & 0x01))
+        jump_short(cpu);
 }
 
 static void
-set_cf(int cond)
+set_cf(x86_cpu_t *cpu, int cond)
 {
     cpu_state.flags = (cpu_state.flags & ~C_FLAG) | (cond ? C_FLAG : 0);
 }
 
 static void
-set_if(int cond)
+set_if(x86_cpu_t *cpu, int cond)
 {
     cpu_state.flags = (cpu_state.flags & ~I_FLAG) | (cond ? I_FLAG : 0);
 }
 
 static void
-set_df(int cond)
+set_df(x86_cpu_t *cpu, int cond)
 {
     cpu_state.flags = (cpu_state.flags & ~D_FLAG) | (cond ? D_FLAG : 0);
 }
 
 static void
-bitwise(int bits, uint16_t data)
+bitwise(x86_cpu_t *cpu, int bits, uint16_t data)
 {
     cpu_data = data;
     cpu_state.flags &= ~(C_FLAG | A_FLAG | V_FLAG);
-    set_pzs(bits);
+    set_pzs(cpu, bits);
 }
 
 static void
-test(int bits, uint16_t dest, uint16_t src)
+test(x86_cpu_t *cpu, int bits, uint16_t dest, uint16_t src)
 {
     cpu_dest = dest;
     cpu_src  = src;
-    bitwise(bits, (cpu_dest & cpu_src));
+    bitwise(cpu, bits, (cpu_dest & cpu_src));
 }
 
 static void
-set_of(int of)
+set_of(x86_cpu_t *cpu, int of)
 {
     cpu_state.flags = (cpu_state.flags & ~0x800) | (of ? 0x800 : 0);
 }
 
 static int
-top_bit(uint16_t w, int bits)
+top_bit(x86_cpu_t *cpu, uint16_t w, int bits)
 {
     return (w & (1 << (bits - 1)));
 }
 
 static void
-set_of_add(int bits)
+set_of_add(x86_cpu_t *cpu, int bits)
 {
-    set_of(top_bit((cpu_data ^ cpu_src) & (cpu_data ^ cpu_dest), bits));
+    set_of(cpu, top_bit(cpu, (cpu_data ^ cpu_src) & (cpu_data ^ cpu_dest), bits));
 }
 
 static void
-set_of_sub(int bits)
+set_of_sub(x86_cpu_t *cpu, int bits)
 {
-    set_of(top_bit((cpu_dest ^ cpu_src) & (cpu_data ^ cpu_dest), bits));
+    set_of(cpu, top_bit(cpu, (cpu_dest ^ cpu_src) & (cpu_data ^ cpu_dest), bits));
 }
 
 static void
-set_af(int af)
+set_af(x86_cpu_t *cpu, int af)
 {
     cpu_state.flags = (cpu_state.flags & ~0x10) | (af ? 0x10 : 0);
 }
 
 static void
-do_af(void)
+do_af(x86_cpu_t *cpu)
 {
-    set_af(((cpu_data ^ cpu_src ^ cpu_dest) & 0x10) != 0);
+    set_af(cpu, ((cpu_data ^ cpu_src ^ cpu_dest) & 0x10) != 0);
 }
 
 static void
-set_apzs(int bits)
+set_apzs(x86_cpu_t *cpu, int bits)
 {
-    set_pzs(bits);
-    do_af();
+    set_pzs(cpu, bits);
+    do_af(cpu);
 }
 
 static void
-add(int bits)
+add(x86_cpu_t *cpu, int bits)
 {
     int size_mask = (1 << bits) - 1;
     int special_case = 0;
@@ -1647,19 +1935,19 @@ add(int bits)
     cpu_data = cpu_dest + cpu_src;
     if ((cpu_alu_op == 2) && (cpu_state.flags & C_FLAG))
         cpu_src--;
-    set_apzs(bits);
-    set_of_add(bits);
+    set_apzs(cpu, bits);
+    set_of_add(cpu, bits);
 
     /* Anything - FF with carry on is basically anything + 0x100: value stays
        unchanged but carry goes on. */
     if (special_case)
         cpu_state.flags |= C_FLAG;
     else
-        set_cf((temp_src & size_mask) > (cpu_data & size_mask));
+        set_cf(cpu, (temp_src & size_mask) > (cpu_data & size_mask));
 }
 
 static void
-sub(int bits)
+sub(x86_cpu_t *cpu, int bits)
 {
     int size_mask = (1 << bits) - 1;
     int special_case = 0;
@@ -1671,30 +1959,30 @@ sub(int bits)
     cpu_data = cpu_dest - cpu_src;
     if ((cpu_alu_op == 3) && (cpu_state.flags & C_FLAG))
         cpu_src--;
-    set_apzs(bits);
-    set_of_sub(bits);
+    set_apzs(cpu, bits);
+    set_of_sub(cpu, bits);
 
     /* Anything - FF with carry on is basically anything - 0x100: value stays
        unchanged but carry goes on. */
     if (special_case)
         cpu_state.flags |= C_FLAG;
     else
-        set_cf((temp_src & size_mask) > (cpu_dest & size_mask));
+        set_cf(cpu, (temp_src & size_mask) > (cpu_dest & size_mask));
 }
 
 static void
-alu_op(int bits)
+alu_op(x86_cpu_t *cpu, int bits)
 {
     switch (cpu_alu_op) {
         case 1:
-            bitwise(bits, (cpu_dest | cpu_src));
+            bitwise(cpu, bits, (cpu_dest | cpu_src));
             break;
         case 2:
             if (cpu_state.flags & C_FLAG)
                 cpu_src++;
             /* Fall through. */
         case 0:
-            add(bits);
+            add(cpu, bits);
             break;
         case 3:
             if (cpu_state.flags & C_FLAG)
@@ -1702,31 +1990,31 @@ alu_op(int bits)
             /* Fall through. */
         case 5:
         case 7:
-            sub(bits);
+            sub(cpu, bits);
             break;
         case 4:
-            test(bits, cpu_dest, cpu_src);
+            test(cpu, bits, cpu_dest, cpu_src);
             break;
         case 6:
-            bitwise(bits, (cpu_dest ^ cpu_src));
+            bitwise(cpu, bits, (cpu_dest ^ cpu_src));
             break;
     }
 }
 
 static void
-set_sf(int bits)
+set_sf(x86_cpu_t *cpu, int bits)
 {
-    cpu_state.flags = (cpu_state.flags & ~0x80) | (top_bit(cpu_data, bits) ? 0x80 : 0);
+    cpu_state.flags = (cpu_state.flags & ~0x80) | (top_bit(cpu, cpu_data, bits) ? 0x80 : 0);
 }
 
 static void
-set_pf(void)
+set_pf(x86_cpu_t *cpu)
 {
     cpu_state.flags = (cpu_state.flags & ~4) | (!__builtin_parity(cpu_data & 0xFF) << 2);
 }
 
 static void
-mul(uint16_t a, uint16_t b)
+mul(x86_cpu_t *cpu, uint16_t a, uint16_t b)
 {
     int      negate    = 0;
     int      bit_count = 8;
@@ -1737,37 +2025,37 @@ mul(uint16_t a, uint16_t b)
 
     size_mask = (1 << bit_count) - 1;
 
-    if (opcode != 0xd5) {
-        if (opcode & 1) {
+    if (cpu_opcode != 0xd5) {
+        if (cpu_opcode & 1) {
             bit_count = 16;
             high_bit  = 0x8000;
         } else
-            wait_cycs(8, 0);
+            wait_cycs_cpu(cpu, 8, 0);
 
         size_mask = (1 << bit_count) - 1;
 
         if ((rmdat & 0x38) == 0x28) {
-            if (!top_bit(a, bit_count)) {
-                if (top_bit(b, bit_count)) {
-                    wait_cycs(1, 0);
-                    if ((b & size_mask) != ((opcode & 1) ? 0x8000 : 0x80))
-                        wait_cycs(1, 0);
+            if (!top_bit(cpu, a, bit_count)) {
+                if (top_bit(cpu, b, bit_count)) {
+                    wait_cycs_cpu(cpu, 1, 0);
+                    if ((b & size_mask) != ((cpu_opcode & 1) ? 0x8000 : 0x80))
+                        wait_cycs_cpu(cpu, 1, 0);
                     b      = ~b + 1;
                     negate = 1;
                 }
             } else {
-                wait_cycs(1, 0);
+                wait_cycs_cpu(cpu, 1, 0);
                 a      = ~a + 1;
                 negate = 1;
-                if (top_bit(b, bit_count)) {
+                if (top_bit(cpu, b, bit_count)) {
                     b      = ~b + 1;
                     negate = 0;
                 } else
-                    wait_cycs(4, 0);
+                    wait_cycs_cpu(cpu, 4, 0);
             }
-            wait_cycs(10, 0);
+            wait_cycs_cpu(cpu, 10, 0);
         }
-        wait_cycs(3, 0);
+        wait_cycs_cpu(cpu, 3, 0);
     }
 
     c = 0;
@@ -1775,13 +2063,13 @@ mul(uint16_t a, uint16_t b)
     carry = (a & 1) != 0;
     a >>= 1;
     for (i = 0; i < bit_count; ++i) {
-        wait_cycs(7, 0);
+        wait_cycs_cpu(cpu, 7, 0);
         if (carry) {
             cpu_src  = c;
             cpu_dest = b;
-            add(bit_count);
+            add(cpu, bit_count);
             c = cpu_data & size_mask;
-            wait_cycs(1, 0);
+            wait_cycs_cpu(cpu, 1, 0);
             carry = !!(cpu_state.flags & C_FLAG);
         }
         r     = (c >> 1) + (carry ? high_bit : 0);
@@ -1796,57 +2084,57 @@ mul(uint16_t a, uint16_t b)
         a = (~a + 1) & size_mask;
         if (a == 0)
             ++c;
-        wait_cycs(9, 0);
+        wait_cycs_cpu(cpu, 9, 0);
     }
     cpu_data = a;
     cpu_dest = c;
 
-    set_sf(bit_count);
-    set_pf();
-    set_af(0);
+    set_sf(cpu, bit_count);
+    set_pf(cpu);
+    set_af(cpu, 0);
 }
 
 static void
-set_of_rotate(int bits)
+set_of_rotate(x86_cpu_t *cpu, int bits)
 {
-    set_of(top_bit(cpu_data ^ cpu_dest, bits));
+    set_of(cpu, top_bit(cpu, cpu_data ^ cpu_dest, bits));
 }
 
 static void
-set_zf_ex(int zf)
+set_zf_ex(x86_cpu_t *cpu, int zf)
 {
     cpu_state.flags = (cpu_state.flags & ~0x40) | (zf ? 0x40 : 0);
 }
 
 static void
-set_zf(int bits)
+set_zf(x86_cpu_t *cpu, int bits)
 {
     int size_mask = (1 << bits) - 1;
 
-    set_zf_ex((cpu_data & size_mask) == 0);
+    set_zf_ex(cpu, (cpu_data & size_mask) == 0);
 }
 
 static void
-set_pzs(int bits)
+set_pzs(x86_cpu_t *cpu, int bits)
 {
-    set_pf();
-    set_zf(bits);
-    set_sf(bits);
+    set_pf(cpu);
+    set_zf(cpu, bits);
+    set_sf(cpu, bits);
 }
 
 static void
-set_co_mul(UNUSED(int bits), int carry)
+set_co_mul(x86_cpu_t *cpu, UNUSED(int bits), int carry)
 {
-    set_cf(carry);
-    set_of(carry);
-    set_zf_ex(!carry);
+    set_cf(cpu, carry);
+    set_of(cpu, carry);
+    set_zf_ex(cpu, !carry);
     if (!carry)
-        wait_cycs(1, 0);
+        wait_cycs_cpu(cpu, 1, 0);
 }
 
 /* Was div(), renamed to avoid conflicts with stdlib div(). */
 static int
-x86_div(uint16_t l, uint16_t h)
+x86_div(x86_cpu_t *cpu, uint16_t l, uint16_t h)
 {
     int      b, bit_count = 8;
     int      negative          = 0;
@@ -1854,7 +2142,7 @@ x86_div(uint16_t l, uint16_t h)
     int      size_mask, carry;
     uint16_t r;
 
-    if (opcode & 1) {
+    if (cpu_opcode & 1) {
         l         = AX;
         h         = DX;
         bit_count = 16;
@@ -1862,9 +2150,9 @@ x86_div(uint16_t l, uint16_t h)
 
     size_mask = (1 << bit_count) - 1;
 
-    if (opcode != 0xd4) {
+    if (cpu_opcode != 0xd4) {
         if ((rmdat & 0x38) == 0x38) {
-            if (top_bit(h, bit_count)) {
+            if (top_bit(cpu, h, bit_count)) {
                 h = ~h;
                 l = (~l + 1) & size_mask;
                 if (l == 0)
@@ -1872,74 +2160,74 @@ x86_div(uint16_t l, uint16_t h)
                 h &= size_mask;
                 negative          = 1;
                 dividend_negative = 1;
-                wait_cycs(4, 0);
+                wait_cycs_cpu(cpu, 4, 0);
             }
-            if (top_bit(cpu_src, bit_count)) {
+            if (top_bit(cpu, cpu_src, bit_count)) {
                 cpu_src  = ~cpu_src + 1;
                 negative = !negative;
             } else
-                wait_cycs(1, 0);
-            wait_cycs(9, 0);
+                wait_cycs_cpu(cpu, 1, 0);
+            wait_cycs_cpu(cpu, 9, 0);
         }
-        wait_cycs(3, 0);
+        wait_cycs_cpu(cpu, 3, 0);
     }
-    wait_cycs(8, 0);
+    wait_cycs_cpu(cpu, 8, 0);
     cpu_src &= size_mask;
     if (h >= cpu_src) {
-        if (opcode != 0xd4)
-            wait_cycs(1, 0);
-        interrupt(0);
+        if (cpu_opcode != 0xd4)
+            wait_cycs_cpu(cpu, 1, 0);
+        interrupt(cpu, 0);
         return 0;
     }
-    if (opcode != 0xd4)
-        wait_cycs(1, 0);
-    wait_cycs(2, 0);
+    if (cpu_opcode != 0xd4)
+        wait_cycs_cpu(cpu, 1, 0);
+    wait_cycs_cpu(cpu, 2, 0);
     carry = 1;
     for (b = 0; b < bit_count; ++b) {
         r     = (l << 1) + (carry ? 1 : 0);
-        carry = top_bit(l, bit_count);
+        carry = top_bit(cpu, l, bit_count);
         l     = r;
         r     = (h << 1) + (carry ? 1 : 0);
-        carry = top_bit(h, bit_count);
+        carry = top_bit(cpu, h, bit_count);
         h     = r;
-        wait_cycs(8, 0);
+        wait_cycs_cpu(cpu, 8, 0);
         if (carry) {
             carry = 0;
             h -= cpu_src;
             if (b == bit_count - 1)
-                wait_cycs(2, 0);
+                wait_cycs_cpu(cpu, 2, 0);
         } else {
             carry = cpu_src > h;
             if (!carry) {
                 h -= cpu_src;
-                wait_cycs(1, 0);
+                wait_cycs_cpu(cpu, 1, 0);
                 if (b == bit_count - 1)
-                    wait_cycs(2, 0);
+                    wait_cycs_cpu(cpu, 2, 0);
             }
         }
     }
     l = ~((l << 1) + (carry ? 1 : 0));
-    if (opcode != 0xd4 && (rmdat & 0x38) == 0x38) {
-        wait_cycs(4, 0);
-        if (top_bit(l, bit_count)) {
+    if (cpu_opcode != 0xd4 && (rmdat & 0x38) == 0x38) {
+        wait_cycs_cpu(cpu, 4, 0);
+        if (top_bit(cpu, l, bit_count)) {
             if (cpu_mod == 3)
-                wait_cycs(1, 0);
-            interrupt(0);
+                wait_cycs_cpu(cpu, 1, 0);
+            interrupt(cpu, 0);
             return 0;
         }
-        wait_cycs(7, 0);
+        wait_cycs_cpu(cpu, 7, 0);
         if (negative)
             l = ~l + 1;
         if (dividend_negative)
             h = ~h + 1;
     }
-    if (opcode == 0xd4) {
+    if (cpu_opcode == 0xd4) {
         AL = h & 0xff;
         AH = l & 0xff;
     } else {
         AH = h & 0xff;
         AL = l & 0xff;
-        if (opcode & 1) {
+        if (cpu_opcode & 1) {
             DX = h;
             AX = l;
         }
@@ -1948,7 +2236,7 @@ x86_div(uint16_t l, uint16_t h)
 }
 
 static uint16_t
-string_increment(int bits)
+string_increment(x86_cpu_t *cpu, int bits)
 {
     int d = bits >> 3;
     if (cpu_state.flags & D_FLAG)
@@ -1960,89 +2248,89 @@ string_increment(int bits)
 }
 
 static void
-lods(int bits)
+lods(x86_cpu_t *cpu, int bits)
 {
     cpu_state.eaaddr = SI;
     if (bits == 16)
-        cpu_data = readmemw((ovr_seg ? *ovr_seg : ds), cpu_state.eaaddr);
+        cpu_data = readmemw(cpu, (ovr_seg ? *ovr_seg : ds), cpu_state.eaaddr);
     else
-        cpu_data = readmemb((ovr_seg ? *ovr_seg : ds), cpu_state.eaaddr);
-    SI = string_increment(bits);
+        cpu_data = readmemb(cpu, (ovr_seg ? *ovr_seg : ds), cpu_state.eaaddr);
+    SI = string_increment(cpu, bits);
 }
 
 static void
-stos(int bits)
+stos(x86_cpu_t *cpu, int bits)
 {
     cpu_state.eaaddr = DI;
     if (bits == 16)
-        writememw(es, cpu_state.eaaddr, cpu_data);
+        writememw(cpu, es, cpu_state.eaaddr, cpu_data);
     else
-        writememb(es, cpu_state.eaaddr, (uint8_t) (cpu_data & 0xff));
-    DI = string_increment(bits);
+        writememb(cpu, es, cpu_state.eaaddr, (uint8_t) (cpu_data & 0xff));
+    DI = string_increment(cpu, bits);
 }
 
 static void
-aa(void)
+aa(x86_cpu_t *cpu)
 {
-    set_pzs(8);
+    set_pzs(cpu, 8);
     AL = cpu_data & 0x0f;
-    wait_cycs(6, 0);
+    wait_cycs_cpu(cpu, 6, 0);
 }
 
 static void
-set_ca(void)
+set_ca(x86_cpu_t *cpu)
 {
-    set_cf(1);
-    set_af(1);
+    set_cf(cpu, 1);
+    set_af(cpu, 1);
 }
 
 static void
-clear_ca(void)
+clear_ca(x86_cpu_t *cpu)
 {
-    set_cf(0);
-    set_af(0);
+    set_cf(cpu, 0);
+    set_af(cpu, 0);
 }
 
 static uint16_t
-get_ea(void)
+get_ea(x86_cpu_t *cpu)
 {
-    if (opcode & 1)
-        return geteaw();
+    if (cpu_opcode & 1)
+        return geteaw(cpu);
     else
-        return (uint16_t) geteab();
+        return (uint16_t) geteab(cpu);
 }
 
 static uint16_t
-get_reg(uint8_t reg)
+get_reg(x86_cpu_t *cpu, uint8_t reg)
 {
-    if (opcode & 1)
+    if (cpu_opcode & 1)
         return cpu_state.regs[reg].w;
     else
         return (uint16_t) getr8(reg);
 }
 
 static void
-set_ea(uint16_t val)
+set_ea(x86_cpu_t *cpu, uint16_t val)
 {
-    if (opcode & 1)
-        seteaw(val);
+    if (cpu_opcode & 1)
+        seteaw(cpu, val);
     else
-        seteab((uint8_t) (val & 0xff));
+        seteab(cpu, (uint8_t) (val & 0xff));
 }
 
 static void
-set_reg(uint8_t reg, uint16_t val)
+set_reg(x86_cpu_t *cpu, uint8_t reg, uint16_t val)
 {
-    if (opcode & 1)
+    if (cpu_opcode & 1)
         cpu_state.regs[reg].w = val;
     else
         setr8(reg, (uint8_t) (val & 0xff));
 }
 
 static void
-cpu_data_opff_rm(void)
+cpu_data_opff_rm(x86_cpu_t *cpu)
 {
-    if (!(opcode & 1)) {
+    if (!(cpu_opcode & 1)) {
         if (cpu_mod != 3)
             cpu_data |= 0xff00;
         else
@@ -2051,15 +2339,15 @@ cpu_data_opff_rm(void)
 }
 
 uint8_t
-cpu_inb(uint16_t port)
+cpu_inb(x86_cpu_t *cpu, uint16_t port)
 {
     int     old_cycles = cycles;
     uint8_t ret;
 
-    wait_cycs(is_mazovia ? 5 : 4, 1);
+    wait_cycs_cpu(cpu, is_mazovia ? 5 : 4, 1);
     old_cycles = cycles;
 
-    ret = inb(port);
+    ret = bus_inb_c(port);
 
     resub_cycles(old_cycles);
 
@@ -2067,20 +2355,20 @@ cpu_inb(uint16_t port)
 }
 
 uint16_t
-cpu_inw(uint16_t port)
+cpu_inw(x86_cpu_t *cpu, uint16_t port)
 {
     int      old_cycles = cycles;
     uint16_t ret;
 
-    wait_cycs(is_mazovia ? 5 : 4, 1);
+    wait_cycs_cpu(cpu, is_mazovia ? 5 : 4, 1);
     if (is8086 && !(port & 1)) {
         old_cycles = cycles;
-        ret = inw(port);
+        ret = bus_inw_c(port);
     } else {
-        wait_cycs(is_mazovia ? 5 : 4, 1);
+        wait_cycs_cpu(cpu, is_mazovia ? 5 : 4, 1);
         old_cycles = cycles;
-        ret = inb(port++);
-        ret |= (inb(port) << 8);
+        ret = bus_inb_c(port++);
+        ret |= (bus_inb_c(port) << 8);
     }
 
     resub_cycles(old_cycles);
@@ -2089,40 +2377,40 @@ cpu_inw(uint16_t port)
 }
 
 void
-cpu_outb(uint16_t port, uint16_t val)
+cpu_outb(x86_cpu_t *cpu, uint16_t port, uint16_t val)
 {
     int old_cycles = cycles;
 
-    wait_cycs(is_mazovia ? 5 : 4, 1);
+    wait_cycs_cpu(cpu, is_mazovia ? 5 : 4, 1);
     old_cycles = cycles;
 
-    outb(port, val);
+    bus_outb_c(port, val);
 
     resub_cycles(old_cycles);
 }
 
 void
-cpu_outw(uint16_t port, uint16_t val)
+cpu_outw(x86_cpu_t *cpu, uint16_t port, uint16_t val)
 {
     int old_cycles = cycles;
 
-    wait_cycs(is_mazovia ? 5 : 4, 1);
+    wait_cycs_cpu(cpu, is_mazovia ? 5 : 4, 1);
 
     if (is8086 && !(port & 1)) {
         old_cycles = cycles;
-        outw(port, val);
+        bus_outw_c(port, val);
     } else {
-        wait_cycs(is_mazovia ? 5 : 4, 1);
+        wait_cycs_cpu(cpu, is_mazovia ? 5 : 4, 1);
         old_cycles = cycles;
-        outb(port++, val);
-        outb(port, val >> 8);
+        bus_outb_c(port++, val);
+        bus_outb_c(port, val >> 8);
     }
 
     resub_cycles(old_cycles);
 }
 
 void
-execx86_instruction(void)
+x86_808x_exec_instruction(x86_cpu_t *cpu)
 {
     uint8_t  temp = 0, temp2, old_af, nests;
     uint16_t addr, tempw, new_cs, new_ip, handled = 0;
@@ -2135,33 +2423,33 @@ execx86_instruction(void)
         handled         = 0;
 
     completed = 1;
-    // pclog("[%04X:%04X] Opcode: %02X\n", CS, cpu_state.pc, opcode);
+    // pclog("[%04X:%04X] Opcode: %02X\n", CS, cpu_state.pc, cpu_opcode);
 
     if (is186) {
-        switch (opcode) {
+        switch (cpu_opcode) {
             case 0x60:             /* PUSHA/PUSH R */
                 orig_sp = SP;
-                wait_cycs(1, 0);
-                push(&AX);
-                push(&CX);
-                push(&DX);
-                push(&BX);
-                push(&orig_sp);
-                push(&BP);
-                push(&SI);
-                push(&DI);
+                wait_cycs_cpu(cpu, 1, 0);
+                push(cpu, &AX);
+                push(cpu, &CX);
+                push(cpu, &DX);
+                push(cpu, &BX);
+                push(cpu, &orig_sp);
+                push(cpu, &BP);
+                push(cpu, &SI);
+                push(cpu, &DI);
                 handled = 1;
                 break;
             case 0x61:             /* POPA/POP R */
-                wait_cycs(9, 0);
-                DI = pop();
-                SI = pop();
-                BP = pop();
-                (void) pop(); /* former orig_sp */
-                BX      = pop();
-                DX      = pop();
-                CX      = pop();
-                AX      = pop();
+                wait_cycs_cpu(cpu, 9, 0);
+                DI = pop(cpu);
+                SI = pop(cpu);
+                BP = pop(cpu);
+                (void) pop(cpu); /* former orig_sp */
+                BX      = pop(cpu);
+                DX      = pop(cpu);
+                CX      = pop(cpu);
+                AX      = pop(cpu);
                 handled = 1;
                 break;
 
@@ -2169,24 +2457,24 @@ execx86_instruction(void)
                 lowbound  = 0;
                 highbound = 0;
                 regval    = 0;
-                do_mod_rm();
+                do_mod_rm(cpu);
 
-                lowbound  = readmemw(easeg, cpu_state.eaaddr);
-                highbound = readmemw(easeg, cpu_state.eaaddr + 2);
-                regval    = get_reg(cpu_reg);
+                lowbound  = readmemw(cpu, easeg, cpu_state.eaaddr);
+                highbound = readmemw(cpu, easeg, cpu_state.eaaddr + 2);
+                regval    = get_reg(cpu, cpu_reg);
                 if (lowbound > regval || highbound < regval) {
                     cpu_state.pc = cpu_state.oldpc;
-                    interrupt(5);
+                    interrupt(cpu, 5);
                 }
                 handled = 1;
                 break;
 
             case 0x64:
             case 0x65:
-                if (is_nec) {
+                if (cpu_is_nec) {
                     /* REPC/REPNC */
-                    wait_cycs(1, 0);
-                    in_rep     = (opcode == 0x64 ? 1 : 2);
+                    wait_cycs_cpu(cpu, 1, 0);
+                    in_rep     = (cpu_opcode == 0x64 ? 1 : 2);
                     rep_c_flag = 1;
                     completed  = 0;
                     handled    = 1;
@@ -2194,58 +2482,58 @@ execx86_instruction(void)
                 break;
 
             case 0x68:
-                wordtopush = pfq_fetchw();
-                wait_cycs(1, 0);
-                push(&wordtopush);
+                wordtopush = pfq_fetchw(cpu);
+                wait_cycs_cpu(cpu, 1, 0);
+                push(cpu, &wordtopush);
                 handled = 1;
                 break;
 
             case 0x69:
                 immediate = 0;
                 bits      = 16;
-                do_mod_rm();
-                read_ea(0, 16);
-                immediate = pfq_fetchw();
-                mul(cpu_data & 0xFFFF, immediate);
-                set_reg(cpu_reg, cpu_data);
-                set_co_mul(16, cpu_dest != 0);
+                do_mod_rm(cpu);
+                read_ea(cpu, 0, 16);
+                immediate = pfq_fetchw(cpu);
+                mul(cpu, cpu_data & 0xFFFF, immediate);
+                set_reg(cpu, cpu_reg, cpu_data);
+                set_co_mul(cpu, 16, cpu_dest != 0);
                 handled = 1;
                 break;
 
             case 0x6a:
-                wordtopush = sign_extend(pfq_fetchb());
-                push(&wordtopush);
+                wordtopush = sign_extend(cpu, pfq_fetchb(cpu));
+                push(cpu, &wordtopush);
                 handled = 1;
                 break;
 
             case 0x6b:             /* IMUL reg16,reg16/mem16,imm8 */
                 immediate = 0;
                 bits      = 16;
-                do_mod_rm();
-                read_ea(0, 16);
-                immediate = pfq_fetchb();
-                mul(cpu_data & 0xFFFF, immediate);
-                set_reg(cpu_reg, cpu_data);
-                set_co_mul(16, cpu_dest != 0);
+                do_mod_rm(cpu);
+                read_ea(cpu, 0, 16);
+                immediate = pfq_fetchb(cpu);
+                mul(cpu, cpu_data & 0xFFFF, immediate);
+                set_reg(cpu, cpu_reg, cpu_data);
+                set_co_mul(cpu, 16, cpu_dest != 0);
                 handled = 1;
                 break;
 
             case 0x6c ... 0x6d:    /* INM dst, DW/INS dst, DX */
-                bits    = 8 << (opcode & 1);
+                bits    = 8 << (cpu_opcode & 1);
                 handled = 1;
                 if (!repeating)
-                    wait_cycs(2, 0);
+                    wait_cycs_cpu(cpu, 2, 0);
 
-                if (rep_action(bits))
+                if (rep_action(cpu, bits))
                     break;
                 else if (!repeating)
-                    wait_cycs(7, 0);
+                    wait_cycs_cpu(cpu, 7, 0);
 
                 if (bits == 16) {
-                    writememw(es, DI, cpu_inw(DX));
+                    writememw(cpu, es, DI, cpu_inw(cpu, DX));
                     DI += (cpu_state.flags & D_FLAG) ? -2 : 2;
                 } else {
-                    writememb(es, DI, cpu_inb(DX));
+                    writememb(cpu, es, DI, cpu_inb(cpu, DX));
                     DI += (cpu_state.flags & D_FLAG) ? -1 : 1;
                 }
 
@@ -2253,50 +2541,50 @@ execx86_instruction(void)
                     break;
 
                 repeating = 1;
-                clock_end();
+                clock_end(cpu);
                 break;
 
             case 0x6e ... 0x6f:    /* OUTM DW, src/OUTS DX, src */
                 dest_seg = ovr_seg ? *ovr_seg : ds;
-                bits     = 8 << (opcode & 1);
+                bits     = 8 << (cpu_opcode & 1);
                 handled  = 1;
                 if (!repeating)
-                    wait_cycs(2, 0);
+                    wait_cycs_cpu(cpu, 2, 0);
 
-                if (rep_action(bits))
+                if (rep_action(cpu, bits))
                     break;
                 else if (!repeating)
-                    wait_cycs(7, 0);
+                    wait_cycs_cpu(cpu, 7, 0);
 
                 if (bits == 16) {
-                    cpu_outw(DX, readmemw(dest_seg, SI));
+                    cpu_outw(cpu, DX, readmemw(cpu, dest_seg, SI));
                     SI += (cpu_state.flags & D_FLAG) ? -2 : 2;
                 } else {
-                    cpu_outb(DX, readmemb(dest_seg, SI));
+                    cpu_outb(cpu, DX, readmemb(cpu, dest_seg, SI));
                     SI += (cpu_state.flags & D_FLAG) ? -1 : 1;
                 }
                 if (in_rep == 0)
                     break;
 
                 repeating = 1;
-                clock_end();
+                clock_end(cpu);
                 break;
 
             case 0xc8:             /* ENTER/PREPARE */
                 tempw_int = 0;
-                size      = pfq_fetchw();
-                nests     = pfq_fetchb();
+                size      = pfq_fetchw(cpu);
+                nests     = pfq_fetchb(cpu);
 
-                push(&BP);
+                push(cpu, &BP);
                 tempw_int = SP;
                 if (nests > 0) {
                     while (--nests) {
                         tempbp = 0;
                         BP -= 2;
-                        tempbp = readmemw(ss, BP);
-                        push(&tempbp);
+                        tempbp = readmemw(cpu, ss, BP);
+                        push(cpu, &tempbp);
                     }
-                    push(&tempw_int);
+                    push(cpu, &tempw_int);
                 }
                 BP = tempw_int;
                 SP -= size;
@@ -2304,17 +2592,17 @@ execx86_instruction(void)
                 break;
 
             case 0xc0 ... 0xc1:    /* rot imm8 */
-                bits = 8 << (opcode & 1);
-                do_mod_rm();
+                bits = 8 << (cpu_opcode & 1);
+                do_mod_rm(cpu);
                 if (cpu_mod == 3)
-                    wait_cycs(1, 0);
-                cpu_808x_access(53, bits);
-                cpu_data = get_ea();
-                cpu_src  = pfq_fetchb();
+                    wait_cycs_cpu(cpu, 1, 0);
+                cpu_808x_access(cpu, 53, bits);
+                cpu_data = get_ea(cpu);
+                cpu_src  = pfq_fetchb(cpu);
 
-                wait_cycs((cpu_mod != 3) ? 9 : 6, 0);
+                wait_cycs_cpu(cpu, (cpu_mod != 3) ? 9 : 6, 0);
 
-                if (!is_nec)
+                if (!cpu_is_nec)
                     cpu_src &= 0x1f;
 
                 while (cpu_src != 0) {
@@ -2322,107 +2610,107 @@ execx86_instruction(void)
                     oldc     = cpu_state.flags & C_FLAG;
                     switch (rmdat & 0x38) {
                         case 0x00: /* ROL */
-                            set_cf(top_bit(cpu_data, bits));
+                            set_cf(cpu, top_bit(cpu, cpu_data, bits));
                             cpu_data <<= 1;
                             cpu_data |= ((cpu_state.flags & C_FLAG) ? 1 : 0);
-                            set_of_rotate(bits);
-                            set_af(0);
+                            set_of_rotate(cpu, bits);
+                            set_af(cpu, 0);
                             break;
                         case 0x08: /* ROR */
-                            set_cf((cpu_data & 1) != 0);
+                            set_cf(cpu, (cpu_data & 1) != 0);
                             cpu_data >>= 1;
                             if (cpu_state.flags & C_FLAG)
-                                cpu_data |= (!(opcode & 1) ? 0x80 : 0x8000);
-                            set_of_rotate(bits);
-                            set_af(0);
+                                cpu_data |= (!(cpu_opcode & 1) ? 0x80 : 0x8000);
+                            set_of_rotate(cpu, bits);
+                            set_af(cpu, 0);
                             break;
                         case 0x10: /* RCL */
-                            set_cf(top_bit(cpu_data, bits));
+                            set_cf(cpu, top_bit(cpu, cpu_data, bits));
                             cpu_data = (cpu_data << 1) | (oldc ? 1 : 0);
-                            set_of_rotate(bits);
-                            set_af(0);
+                            set_of_rotate(cpu, bits);
+                            set_af(cpu, 0);
                             break;
                         case 0x18: /* RCR */
-                            set_cf((cpu_data & 1) != 0);
+                            set_cf(cpu, (cpu_data & 1) != 0);
                             cpu_data >>= 1;
                             if (oldc)
-                                cpu_data |= (!(opcode & 0x01) ? 0x80 : 0x8000);
-                            set_cf((cpu_dest & 1) != 0);
-                            set_of_rotate(bits);
-                            set_af(0);
+                                cpu_data |= (!(cpu_opcode & 0x01) ? 0x80 : 0x8000);
+                            set_cf(cpu, (cpu_dest & 1) != 0);
+                            set_of_rotate(cpu, bits);
+                            set_af(cpu, 0);
                             break;
                         case 0x20: /* SHL */
-                            set_cf(top_bit(cpu_data, bits));
+                            set_cf(cpu, top_bit(cpu, cpu_data, bits));
                             cpu_data <<= 1;
-                            set_of_rotate(bits);
-                            set_af((cpu_data & 0x10) != 0);
-                            set_pzs(bits);
+                            set_of_rotate(cpu, bits);
+                            set_af(cpu, (cpu_data & 0x10) != 0);
+                            set_pzs(cpu, bits);
                             break;
                         case 0x28: /* SHR */
-                            set_cf((cpu_data & 1) != 0);
+                            set_cf(cpu, (cpu_data & 1) != 0);
                             cpu_data >>= 1;
-                            set_of_rotate(bits);
-                            set_af(0);
-                            set_pzs(bits);
+                            set_of_rotate(cpu, bits);
+                            set_af(cpu, 0);
+                            set_pzs(cpu, bits);
                             break;
                         case 0x30: /* SETMO - undocumented? */
-                            bitwise(bits, 0xffff);
-                            set_cf(0);
-                            set_of_rotate(bits);
-                            set_af(0);
-                            set_pzs(bits);
+                            bitwise(cpu, bits, 0xffff);
+                            set_cf(cpu, 0);
+                            set_of_rotate(cpu, bits);
+                            set_af(cpu, 0);
+                            set_pzs(cpu, bits);
                             break;
                         case 0x38: /* SAR */
-                            set_cf((cpu_data & 1) != 0);
+                            set_cf(cpu, (cpu_data & 1) != 0);
                             cpu_data >>= 1;
-                            if (!(opcode & 1))
+                            if (!(cpu_opcode & 1))
                                 cpu_data |= (cpu_dest & 0x80);
                             else
                                 cpu_data |= (cpu_dest & 0x8000);
-                            set_of_rotate(bits);
-                            set_af(0);
-                            set_pzs(bits);
+                            set_of_rotate(cpu, bits);
+                            set_af(cpu, 0);
+                            set_pzs(cpu, bits);
                             break;
                     }
-                    if ((opcode & 2) != 0)
-                        wait_cycs(4, 0);
+                    if ((cpu_opcode & 2) != 0)
+                        wait_cycs_cpu(cpu, 4, 0);
                     --cpu_src;
                 }
-                cpu_808x_access(17, bits);
-                set_ea(cpu_data);
+                cpu_808x_access(cpu, 17, bits);
+                set_ea(cpu, cpu_data);
                 handled = 1;
                 break;
 
             case 0xc9: /* LEAVE/DISPOSE */
                 SP      = BP;
-                BP      = pop();
+                BP      = pop(cpu);
                 handled = 1;
                 break;
         }
     }
     if (!handled) {
-        if (!is186 && !is_nec && (opcode >= 0x60) && (opcode <= 0x6f))
-            opcode |= 0x10;
+        if (!is186 && !cpu_is_nec && (cpu_opcode >= 0x60) && (cpu_opcode <= 0x6f))
+            cpu_opcode |= 0x10;
 
-        switch (opcode) {
+        switch (cpu_opcode) {
             case 0x06:
             case 0x0e:
             case 0x16:
             case 0x1e:             /* PUSH seg */
-                cpu_808x_access(29, 16);
-                push(&(_opseg[(opcode >> 3) & 0x03]->seg));
+                cpu_808x_access(cpu, 29, 16);
+                push(cpu, &(_opseg[(cpu_opcode >> 3) & 0x03]->seg));
                 break;
             case 0x07:
             case 0x0f:
             case 0x17:
             case 0x1f:             /* POP seg */
-                cpu_808x_access(22, 16);
-                if (opcode == 0x0f) {
-                    load_cs(pop());
+                cpu_808x_access(cpu, 22, 16);
+                if (cpu_opcode == 0x0f) {
+                    load_cs(cpu, pop(cpu));
                     pfq_pos = 0;
                 } else
-                    load_seg(pop(), _opseg[(opcode >> 3) & 0x03]);
-                wait_cycs(1, 0);
+                    load_seg(cpu, pop(cpu), _opseg[(cpu_opcode >> 3) & 0x03]);
+                wait_cycs_cpu(cpu, 1, 0);
                 /* All POP segment instructions suppress interrupts for one instruction. */
                 noint = 1;
                 break;
@@ -2431,8 +2719,8 @@ execx86_instruction(void)
             case 0x2e:             /* CS: */
             case 0x36:             /* SS: */
             case 0x3e:             /* DS: */
-                wait_cycs(1, 0);
-                ovr_seg   = opseg[(opcode >> 3) & 0x03];
+                wait_cycs_cpu(cpu, 1, 0);
+                ovr_seg   = opseg[(cpu_opcode >> 3) & 0x03];
                 completed = 0;
                 break;
 
@@ -2444,34 +2732,34 @@ execx86_instruction(void)
              case 0x28 ... 0x2b:
              case 0x30 ... 0x33:
              case 0x38 ... 0x3b:
-                bits = 8 << (opcode & 1);
-                do_mod_rm();
-                cpu_808x_access(46, bits);
-                tempw      = get_ea();
-                cpu_alu_op = (opcode >> 3) & 7;
-                if ((opcode & 2) == 0) {
+                bits = 8 << (cpu_opcode & 1);
+                do_mod_rm(cpu);
+                cpu_808x_access(cpu, 46, bits);
+                tempw      = get_ea(cpu);
+                cpu_alu_op = (cpu_opcode >> 3) & 7;
+                if ((cpu_opcode & 2) == 0) {
                     cpu_dest = tempw;
-                    cpu_src  = get_reg(cpu_reg);
+                    cpu_src  = get_reg(cpu, cpu_reg);
                 } else {
-                    cpu_dest = get_reg(cpu_reg);
+                    cpu_dest = get_reg(cpu, cpu_reg);
                     cpu_src  = tempw;
                 }
                 if (cpu_mod != 3)
-                    wait_cycs(2, 0);
-                wait_cycs(1, 0);
-                alu_op(bits);
+                    wait_cycs_cpu(cpu, 2, 0);
+                wait_cycs_cpu(cpu, 1, 0);
+                alu_op(cpu, bits);
                 if (cpu_alu_op != 7) {
-                    if ((opcode & 2) == 0) {
-                        cpu_808x_access(10, bits);
-                        set_ea(cpu_data);
+                    if ((cpu_opcode & 2) == 0) {
+                        cpu_808x_access(cpu, 10, bits);
+                        set_ea(cpu, cpu_data);
                         if (cpu_mod == 3)
-                            wait_cycs(1, 0);
+                            wait_cycs_cpu(cpu, 1, 0);
                     } else {
-                        set_reg(cpu_reg, cpu_data);
-                        wait_cycs(1, 0);
+                        set_reg(cpu, cpu_reg, cpu_data);
+                        wait_cycs_cpu(cpu, 1, 0);
                     }
                 } else
-                    wait_cycs(1, 0);
+                    wait_cycs_cpu(cpu, 1, 0);
                 break;
 
             case 0x04 ... 0x05:    /* alu A, imm */
@@ -2482,607 +2770,607 @@ execx86_instruction(void)
             case 0x2c ... 0x2d:
             case 0x34 ... 0x35:
             case 0x3c ... 0x3d:
-                bits = 8 << (opcode & 1);
-                wait_cycs(1, 0);
-                cpu_data   = pfq_fetch();
-                cpu_dest   = get_accum(bits); /* AX/AL */
+                bits = 8 << (cpu_opcode & 1);
+                wait_cycs_cpu(cpu, 1, 0);
+                cpu_data   = pfq_fetch(cpu);
+                cpu_dest   = get_accum(cpu, bits); /* AX/AL */
                 cpu_src    = cpu_data;
-                cpu_alu_op = (opcode >> 3) & 7;
-                alu_op(bits);
+                cpu_alu_op = (cpu_opcode >> 3) & 7;
+                alu_op(cpu, bits);
                 if (cpu_alu_op != 7)
-                    set_accum(bits, cpu_data);
-                wait_cycs(1, 0);
+                    set_accum(cpu, bits, cpu_data);
+                wait_cycs_cpu(cpu, 1, 0);
                 break;
 
             case 0x27:             /* DAA */
                 cpu_dest = AL;
-                set_of(0);
+                set_of(cpu, 0);
                 old_af = !!(cpu_state.flags & A_FLAG);
                 if ((cpu_state.flags & A_FLAG) || (AL & 0x0f) > 9) {
                     cpu_src  = 6;
                     cpu_data = cpu_dest + cpu_src;
-                    set_of_add(8);
+                    set_of_add(cpu, 8);
                     cpu_dest = cpu_data;
-                    set_af(1);
+                    set_af(cpu, 1);
                 }
                 if ((cpu_state.flags & C_FLAG) || AL > (old_af ? 0x9f : 0x99)) {
                     cpu_src  = 0x60;
                     cpu_data = cpu_dest + cpu_src;
-                    set_of_add(8);
+                    set_of_add(cpu, 8);
                     cpu_dest = cpu_data;
-                    set_cf(1);
+                    set_cf(cpu, 1);
                 }
                 AL = cpu_dest;
-                set_pzs(8);
-                wait_cycs(3, 0);
+                set_pzs(cpu, 8);
+                wait_cycs_cpu(cpu, 3, 0);
                 break;
             case 0x2f:             /* DAS */
                 cpu_dest = AL;
-                set_of(0);
+                set_of(cpu, 0);
                 old_af = !!(cpu_state.flags & A_FLAG);
                 if ((cpu_state.flags & A_FLAG) || ((AL & 0xf) > 9)) {
                     cpu_src  = 6;
                     cpu_data = cpu_dest - cpu_src;
-                    set_of_sub(8);
+                    set_of_sub(cpu, 8);
                     cpu_dest = cpu_data;
-                    set_af(1);
+                    set_af(cpu, 1);
                 }
                 if ((cpu_state.flags & C_FLAG) || AL > (old_af ? 0x9f : 0x99)) {
                     cpu_src  = 0x60;
                     cpu_data = cpu_dest - cpu_src;
-                    set_of_sub(8);
+                    set_of_sub(cpu, 8);
                     cpu_dest = cpu_data;
-                    set_cf(1);
+                    set_cf(cpu, 1);
                 }
                 AL = cpu_dest;
-                set_pzs(8);
-                wait_cycs(3, 0);
+                set_pzs(cpu, 8);
+                wait_cycs_cpu(cpu, 3, 0);
                 break;
             case 0x37:             /* AAA */
-                wait_cycs(1, 0);
+                wait_cycs_cpu(cpu, 1, 0);
                 if ((cpu_state.flags & A_FLAG) || ((AL & 0xf) > 9)) {
                     cpu_src = 6;
                     ++AH;
-                    set_ca();
+                    set_ca(cpu);
                 } else {
                     cpu_src = 0;
-                    clear_ca();
-                    wait_cycs(1, 0);
+                    clear_ca(cpu);
+                    wait_cycs_cpu(cpu, 1, 0);
                 }
                 cpu_dest = AL;
                 cpu_data = cpu_dest + cpu_src;
-                set_of_add(8);
-                aa();
+                set_of_add(cpu, 8);
+                aa(cpu);
                 break;
             case 0x3f:             /* AAS */
-                wait_cycs(1, 0);
+                wait_cycs_cpu(cpu, 1, 0);
                 if ((cpu_state.flags & A_FLAG) || ((AL & 0xf) > 9)) {
                     cpu_src = 6;
                     --AH;
-                    set_ca();
+                    set_ca(cpu);
                 } else {
                     cpu_src = 0;
-                    clear_ca();
-                    wait_cycs(1, 0);
+                    clear_ca(cpu);
+                    wait_cycs_cpu(cpu, 1, 0);
                 }
                 cpu_dest = AL;
                 cpu_data = cpu_dest - cpu_src;
-                set_of_sub(8);
-                aa();
+                set_of_sub(cpu, 8);
+                aa(cpu);
                 break;
 
             case 0x40 ... 0x4f:    /* INCDEC rw */
-                wait_cycs(1, 0);
-                cpu_dest = cpu_state.regs[opcode & 7].w;
+                wait_cycs_cpu(cpu, 1, 0);
+                cpu_dest = cpu_state.regs[cpu_opcode & 7].w;
                 cpu_src  = 1;
                 bits     = 16;
-                if ((opcode & 8) == 0) {
+                if ((cpu_opcode & 8) == 0) {
                     cpu_data = cpu_dest + cpu_src;
-                    set_of_add(bits);
+                    set_of_add(cpu, bits);
                 } else {
                     cpu_data = cpu_dest - cpu_src;
-                    set_of_sub(bits);
+                    set_of_sub(cpu, bits);
                 }
-                do_af();
-                set_pzs(16);
-                cpu_state.regs[opcode & 7].w = cpu_data;
+                do_af(cpu);
+                set_pzs(cpu, 16);
+                cpu_state.regs[cpu_opcode & 7].w = cpu_data;
                 break;
 
             case 0x50 ... 0x57:    /* PUSH r16 */
-                cpu_808x_access(30, 16);
-                push(&(cpu_state.regs[opcode & 0x07].w));
+                cpu_808x_access(cpu, 30, 16);
+                push(cpu, &(cpu_state.regs[cpu_opcode & 0x07].w));
                 break;
             case 0x58 ... 0x5f:    /* POP r16 */
-                cpu_808x_access(23, 16);
-                cpu_state.regs[opcode & 0x07].w = pop();
-                wait_cycs(1, 0);
+                cpu_808x_access(cpu, 23, 16);
+                cpu_state.regs[cpu_opcode & 0x07].w = pop(cpu);
+                wait_cycs_cpu(cpu, 1, 0);
                 break;
 
             case 0x70 ... 0x71:    /* JO, JNO */
-                jcc(opcode, cpu_state.flags & V_FLAG);
+                jcc(cpu, cpu_opcode, cpu_state.flags & V_FLAG);
                 break;
             case 0x72 ... 0x73:    /* JB, JNB */
-                jcc(opcode, cpu_state.flags & C_FLAG);
+                jcc(cpu, cpu_opcode, cpu_state.flags & C_FLAG);
                 break;
             case 0x74 ... 0x75:    /* JE, JNE */
-                jcc(opcode, cpu_state.flags & Z_FLAG);
+                jcc(cpu, cpu_opcode, cpu_state.flags & Z_FLAG);
                 break;
             case 0x76 ... 0x77:    /* JBE, JBBE */
-                jcc(opcode, cpu_state.flags & (C_FLAG | Z_FLAG));
+                jcc(cpu, cpu_opcode, cpu_state.flags & (C_FLAG | Z_FLAG));
                 break;
             case 0x78 ... 0x79:    /* JS, JNS */
-                jcc(opcode, cpu_state.flags & N_FLAG);
+                jcc(cpu, cpu_opcode, cpu_state.flags & N_FLAG);
                 break;
             case 0x7a ... 0x7b:    /* JP, JNP */
-                jcc(opcode, cpu_state.flags & P_FLAG);
+                jcc(cpu, cpu_opcode, cpu_state.flags & P_FLAG);
                 break;
             case 0x7c ... 0x7d:    /* JL, JNL */
                 temp  = (cpu_state.flags & N_FLAG) ? 1 : 0;
                 temp2 = (cpu_state.flags & V_FLAG) ? 1 : 0;
-                jcc(opcode, temp ^ temp2);
+                jcc(cpu, cpu_opcode, temp ^ temp2);
                 break;
             case 0x7e ... 0x7f:    /* JLE, JNLE */
                 temp  = (cpu_state.flags & N_FLAG) ? 1 : 0;
                 temp2 = (cpu_state.flags & V_FLAG) ? 1 : 0;
-                jcc(opcode, (cpu_state.flags & Z_FLAG) || (temp != temp2));
+                jcc(cpu, cpu_opcode, (cpu_state.flags & Z_FLAG) || (temp != temp2));
                 break;
 
             case 0x80 ... 0x83:    /* alu rm, imm */
-                bits = 8 << (opcode & 1);
-                do_mod_rm();
-                cpu_808x_access(47, bits);
-                cpu_data = get_ea();
+                bits = 8 << (cpu_opcode & 1);
+                do_mod_rm(cpu);
+                cpu_808x_access(cpu, 47, bits);
+                cpu_data = get_ea(cpu);
                 cpu_dest = cpu_data;
                 if (cpu_mod != 3)
-                    wait_cycs(3, 0);
-                if (opcode == 0x81) {
+                    wait_cycs_cpu(cpu, 3, 0);
+                if (cpu_opcode == 0x81) {
                     if (cpu_mod == 3)
-                        wait_cycs(1, 0);
-                    cpu_src = pfq_fetchw();
+                        wait_cycs_cpu(cpu, 1, 0);
+                    cpu_src = pfq_fetchw(cpu);
                 } else {
                     if (cpu_mod == 3)
-                        wait_cycs(1, 0);
-                    if (opcode == 0x83)
-                        cpu_src = sign_extend(pfq_fetchb());
+                        wait_cycs_cpu(cpu, 1, 0);
+                    if (cpu_opcode == 0x83)
+                        cpu_src = sign_extend(cpu, pfq_fetchb(cpu));
                     else
-                        cpu_src = pfq_fetchb() | 0xff00;
+                        cpu_src = pfq_fetchb(cpu) | 0xff00;
                 }
-                wait_cycs(1, 0);
+                wait_cycs_cpu(cpu, 1, 0);
                 cpu_alu_op = (rmdat & 0x38) >> 3;
-                alu_op(bits);
+                alu_op(cpu, bits);
                 if (cpu_alu_op != 7) {
-                    cpu_808x_access(11, bits);
-                    set_ea(cpu_data);
+                    cpu_808x_access(cpu, 11, bits);
+                    set_ea(cpu, cpu_data);
                 } else {
                     if (cpu_mod != 3)
-                        wait_cycs(1, 0);
+                        wait_cycs_cpu(cpu, 1, 0);
                 }
                 break;
 
             case 0x84 ... 0x85:
                 /* TEST rm, reg */
-                bits = 8 << (opcode & 1);
-                do_mod_rm();
-                cpu_808x_access(48, bits);
-                cpu_data = get_ea();
-                test(bits, cpu_data, get_reg(cpu_reg));
+                bits = 8 << (cpu_opcode & 1);
+                do_mod_rm(cpu);
+                cpu_808x_access(cpu, 48, bits);
+                cpu_data = get_ea(cpu);
+                test(cpu, bits, cpu_data, get_reg(cpu, cpu_reg));
                 if (cpu_mod == 3)
-                    wait_cycs(2, 0);
-                wait_cycs(2, 0);
+                    wait_cycs_cpu(cpu, 2, 0);
+                wait_cycs_cpu(cpu, 2, 0);
                 break;
             case 0x86 ... 0x87:
                 /* XCHG rm, reg */
-                bits = 8 << (opcode & 1);
-                do_mod_rm();
-                cpu_808x_access(49, bits);
-                cpu_data = get_ea();
-                cpu_src  = get_reg(cpu_reg);
-                set_reg(cpu_reg, cpu_data);
-                wait_cycs(3, 0);
-                cpu_808x_access(12, bits);
-                set_ea(cpu_src);
+                bits = 8 << (cpu_opcode & 1);
+                do_mod_rm(cpu);
+                cpu_808x_access(cpu, 49, bits);
+                cpu_data = get_ea(cpu);
+                cpu_src  = get_reg(cpu, cpu_reg);
+                set_reg(cpu, cpu_reg, cpu_data);
+                wait_cycs_cpu(cpu, 3, 0);
+                cpu_808x_access(cpu, 12, bits);
+                set_ea(cpu, cpu_src);
                 break;
 
             case 0x88 ... 0x89:
                 /* MOV rm, reg */
-                bits = 8 << (opcode & 1);
-                do_mod_rm();
-                wait_cycs(1, 0);
-                cpu_808x_access(13, bits);
-                set_ea(get_reg(cpu_reg));
+                bits = 8 << (cpu_opcode & 1);
+                do_mod_rm(cpu);
+                wait_cycs_cpu(cpu, 1, 0);
+                cpu_808x_access(cpu, 13, bits);
+                set_ea(cpu, get_reg(cpu, cpu_reg));
                 break;
             case 0x8a ... 0x8b:
                 /* MOV reg, rm */
-                bits = 8 << (opcode & 1);
-                do_mod_rm();
-                cpu_808x_access(50, bits);
-                set_reg(cpu_reg, get_ea());
-                wait_cycs(1, 0);
+                bits = 8 << (cpu_opcode & 1);
+                do_mod_rm(cpu);
+                cpu_808x_access(cpu, 50, bits);
+                set_reg(cpu, cpu_reg, get_ea(cpu));
+                wait_cycs_cpu(cpu, 1, 0);
                 if (cpu_mod != 3)
-                    wait_cycs(2, 0);
+                    wait_cycs_cpu(cpu, 2, 0);
                 break;
 
             case 0x8c:             /* MOV w,sreg */
-                do_mod_rm();
+                do_mod_rm(cpu);
                 if (cpu_mod == 3)
-                    wait_cycs(1, 0);
-                cpu_808x_access(14, 16);
-                seteaw(_opseg[(rmdat & 0x18) >> 3]->seg);
+                    wait_cycs_cpu(cpu, 1, 0);
+                cpu_808x_access(cpu, 14, 16);
+                seteaw(cpu, _opseg[(rmdat & 0x18) >> 3]->seg);
                 break;
 
             case 0x8d:             /* LEA */
-                do_mod_rm();
+                do_mod_rm(cpu);
                 cpu_state.regs[cpu_reg].w = cpu_state.eaaddr;
-                wait_cycs(1, 0);
+                wait_cycs_cpu(cpu, 1, 0);
                 if (cpu_mod != 3)
-                    wait_cycs(2, 0);
+                    wait_cycs_cpu(cpu, 2, 0);
                 break;
 
             case 0x8e:             /* MOV sreg,w */
-                do_mod_rm();
-                cpu_808x_access(51, 16);
-                tempw = geteaw();
+                do_mod_rm(cpu);
+                cpu_808x_access(cpu, 51, 16);
+                tempw = geteaw(cpu);
                 if ((rmdat & 0x18) == 0x08) {
-                    load_cs(tempw);
-                    pfq_clear_pos();
+                    load_cs(cpu, tempw);
+                    pfq_clear_pos(cpu);
                 } else
-                    load_seg(tempw, _opseg[(rmdat & 0x18) >> 3]);
-                wait_cycs(1, 0);
+                    load_seg(cpu, tempw, _opseg[(rmdat & 0x18) >> 3]);
+                wait_cycs_cpu(cpu, 1, 0);
                 if (cpu_mod != 3)
-                    wait_cycs(2, 0);
+                    wait_cycs_cpu(cpu, 2, 0);
                 if (((rmdat & 0x18) >> 3) == 2)
                     noint = 1;
                 break;
 
             case 0x8f:             /* POPW */
-                do_mod_rm();
-                wait_cycs(1, 0);
+                do_mod_rm(cpu);
+                wait_cycs_cpu(cpu, 1, 0);
                 cpu_src = cpu_state.eaaddr;
-                cpu_808x_access(24, 16);
+                cpu_808x_access(cpu, 24, 16);
                 if (cpu_mod != 3)
-                    wait_cycs(2, 0);
-                cpu_data         = pop();
+                    wait_cycs_cpu(cpu, 2, 0);
+                cpu_data         = pop(cpu);
                 cpu_state.eaaddr = cpu_src;
-                wait_cycs(2, 0);
-                cpu_808x_access(15, 16);
-                seteaw(cpu_data);
+                wait_cycs_cpu(cpu, 2, 0);
+                cpu_808x_access(cpu, 15, 16);
+                seteaw(cpu, cpu_data);
                 break;
 
             case 0x90 ... 0x97:    /* XCHG AX, rw */
-                wait_cycs(1, 0);
-                cpu_data                     = cpu_state.regs[opcode & 7].w;
-                cpu_state.regs[opcode & 7].w = AX;
+                wait_cycs_cpu(cpu, 1, 0);
+                cpu_data                     = cpu_state.regs[cpu_opcode & 7].w;
+                cpu_state.regs[cpu_opcode & 7].w = AX;
                 AX                           = cpu_data;
-                wait_cycs(1, 0);
+                wait_cycs_cpu(cpu, 1, 0);
                 break;
 
             case 0x98:             /* CBW */
-                wait_cycs(1, 0);
-                AX = sign_extend(AL);
+                wait_cycs_cpu(cpu, 1, 0);
+                AX = sign_extend(cpu, AL);
                 break;
             case 0x99:             /* CWD */
-                wait_cycs(4, 0);
-                if (!top_bit(AX, 16))
+                wait_cycs_cpu(cpu, 4, 0);
+                if (!top_bit(cpu, AX, 16))
                     DX = 0;
                 else {
-                    wait_cycs(1, 0);
+                    wait_cycs_cpu(cpu, 1, 0);
                     DX = 0xffff;
                 }
                 break;
             case 0x9a:             /* CALL FAR */
-                wait_cycs(1, 0);
-                new_ip = pfq_fetchw();
-                wait_cycs(1, 0);
-                new_cs = pfq_fetchw();
+                wait_cycs_cpu(cpu, 1, 0);
+                new_ip = pfq_fetchw(cpu);
+                wait_cycs_cpu(cpu, 1, 0);
+                new_cs = pfq_fetchw(cpu);
                 if (is_new_biu)
                     biu_suspend_fetch();
                 else {
-                    pfq_clear();
-                    cpu_808x_access(31, 16);
+                    pfq_clear(cpu);
+                    cpu_808x_access(cpu, 31, 16);
                 }
-                push(&(CS));
+                push(cpu, &(CS));
                 if (!is_new_biu)
-                    cpu_808x_access(60, 16);
+                    cpu_808x_access(cpu, 60, 16);
                 cpu_state.oldpc = cpu_state.pc;
-                load_cs(new_cs);
-                set_ip(new_ip);
+                load_cs(cpu, new_cs);
+                set_ip(cpu, new_ip);
                 if (is_new_biu) {
-                    wait_cycs(3, 0);
+                    wait_cycs_cpu(cpu, 3, 0);
                     biu_queue_flush();
                 }
-                cpu_808x_access(32, 16);
-                push((uint16_t *) &(cpu_state.oldpc));
+                cpu_808x_access(cpu, 32, 16);
+                push(cpu, (uint16_t *) &(cpu_state.oldpc));
                 break;
             case 0x9b:             /* WAIT */
                 if (!repeating)
-                    wait_cycs(2, 0);
-                wait_cycs(5, 0);
+                    wait_cycs_cpu(cpu, 2, 0);
+                wait_cycs_cpu(cpu, 5, 0);
 #ifdef NO_HACK
-                if (irq_pending(0)) {
-                    wait_cycs(7, 0);
-                    check_interrupts(0);
+                if (irq_pending(cpu, 0)) {
+                    wait_cycs_cpu(cpu, 7, 0);
+                    check_interrupts(cpu, 0);
                 } else {
                     repeating = 1;
                     completed = 0;
                     if (!is_new_biu)
-                        clock_end();
+                        clock_end(cpu);
                 }
 #else
-                wait_cycs(7, 0);
+                wait_cycs_cpu(cpu, 7, 0);
                 if (fpu_softfloat && (fpu_state.swd & FPU_SW_Summary) && !(fpu_state.cwd & FPU_SW_Summary))
-                    fpu_int_set(1);
-                check_interrupts(0);
+                    bus_fpu_int_set_c(1);
+                check_interrupts(cpu, 0);
 #endif
                 break;
             case 0x9c:             /* PUSHF */
-                cpu_808x_access(33, 16);
-                if (is_nec)
+                cpu_808x_access(cpu, 33, 16);
+                if (cpu_is_nec)
                     tempw = (cpu_state.flags & 0x8fd7) | 0x7000;
                 else
                     tempw = (cpu_state.flags & 0x0fd7) | 0xf000;
-                push(&tempw);
+                push(cpu, &tempw);
                 break;
             case 0x9d: {           /* POPF */
                 uint16_t old_flags = cpu_state.flags;
-                cpu_808x_access(25, 16);
-                if (is_nec && cpu_md_write_disable)
-                    cpu_state.flags = pop() | 0x8002;
+                cpu_808x_access(cpu, 25, 16);
+                if (cpu_is_nec && cpu_md_write_disable)
+                    cpu_state.flags = pop(cpu) | 0x8002;
                 else
-                    cpu_state.flags = pop() | 0x0002;
-                wait_cycs(1, 0);
+                    cpu_state.flags = pop(cpu) | 0x0002;
+                wait_cycs_cpu(cpu, 1, 0);
                 if ((old_flags ^ cpu_state.flags) & T_FLAG)
                     noint = 1;
                 break;
             } case 0x9e:           /* SAHF */
-                wait_cycs(1, 0);
+                wait_cycs_cpu(cpu, 1, 0);
                 cpu_state.flags = (cpu_state.flags & 0xff02) | AH;
-                wait_cycs(2, 0);
+                wait_cycs_cpu(cpu, 2, 0);
                 break;
             case 0x9f:             /* LAHF */
-                wait_cycs(1, 0);
+                wait_cycs_cpu(cpu, 1, 0);
                 AH = cpu_state.flags & 0xd7;
                 break;
 
             case 0xa0 ... 0xa1:    /* MOV A, [iw] */
-                bits = 8 << (opcode & 1);
-                wait_cycs(1, 0);
-                cpu_state.eaaddr = pfq_fetchw();
-                cpu_808x_access(1, bits);
-                set_accum(bits, readmem((ovr_seg ? *ovr_seg : ds)));
-                wait_cycs(1, 0);
+                bits = 8 << (cpu_opcode & 1);
+                wait_cycs_cpu(cpu, 1, 0);
+                cpu_state.eaaddr = pfq_fetchw(cpu);
+                cpu_808x_access(cpu, 1, bits);
+                set_accum(cpu, bits, readmem(cpu, (ovr_seg ? *ovr_seg : ds)));
+                wait_cycs_cpu(cpu, 1, 0);
                 break;
             case 0xa2 ... 0xa3:    /* MOV [iw], A */
-                bits = 8 << (opcode & 1);
-                wait_cycs(1, 0);
-                cpu_state.eaaddr = pfq_fetchw();
-                cpu_808x_access(7, bits);
-                writemem((ovr_seg ? *ovr_seg : ds), get_accum(bits));
+                bits = 8 << (cpu_opcode & 1);
+                wait_cycs_cpu(cpu, 1, 0);
+                cpu_state.eaaddr = pfq_fetchw(cpu);
+                cpu_808x_access(cpu, 7, bits);
+                writemem(cpu, (ovr_seg ? *ovr_seg : ds), get_accum(cpu, bits));
                 break;
 
             case 0xa4 ... 0xa5:    /* MOVS */
             case 0xac ... 0xad:    /* LODS */
-                bits = 8 << (opcode & 1);
+                bits = 8 << (cpu_opcode & 1);
                 if (!repeating) {
-                    wait_cycs(1, 0);
-                    if ((opcode & 8) == 0 && in_rep != 0)
-                        wait_cycs(1, 0);
+                    wait_cycs_cpu(cpu, 1, 0);
+                    if ((cpu_opcode & 8) == 0 && in_rep != 0)
+                        wait_cycs_cpu(cpu, 1, 0);
                 }
-                if (rep_action(bits)) {
-                    wait_cycs(1, 0);
-                    if ((opcode & 8) != 0)
-                         wait_cycs(1, 0);
+                if (rep_action(cpu, bits)) {
+                    wait_cycs_cpu(cpu, 1, 0);
+                    if ((cpu_opcode & 8) != 0)
+                         wait_cycs_cpu(cpu, 1, 0);
                     break;
                 }
-                if (in_rep != 0 && (opcode & 8) != 0)
-                    wait_cycs(1, 0);
-                cpu_808x_access(20, bits);
-                lods(bits);
-                if ((opcode & 8) == 0) {
-                    cpu_808x_access(27, bits);
-                    stos(bits);
+                if (in_rep != 0 && (cpu_opcode & 8) != 0)
+                    wait_cycs_cpu(cpu, 1, 0);
+                cpu_808x_access(cpu, 20, bits);
+                lods(cpu, bits);
+                if ((cpu_opcode & 8) == 0) {
+                    cpu_808x_access(cpu, 27, bits);
+                    stos(cpu, bits);
                 } else {
-                    set_accum(bits, cpu_data);
+                    set_accum(cpu, bits, cpu_data);
                     if (in_rep != 0)
-                        wait_cycs(2, 0);
+                        wait_cycs_cpu(cpu, 2, 0);
                 }
                 if (in_rep == 0) {
-                    wait_cycs(3, 0);
-                    if ((opcode & 8) != 0)
-                        wait_cycs(1, 0);
+                    wait_cycs_cpu(cpu, 3, 0);
+                    if ((cpu_opcode & 8) != 0)
+                        wait_cycs_cpu(cpu, 1, 0);
                     break;
                 }
                 repeating = 1;
                 if (!is_new_biu)
-                    clock_end();
+                    clock_end(cpu);
                 break;
 
             case 0xa6 ... 0xa7:    /* CMPS */
             case 0xae ... 0xaf:    /* SCAS */
-                bits = 8 << (opcode & 1);
+                bits = 8 << (cpu_opcode & 1);
                 if (!repeating)
-                    wait_cycs(1, 0);
-                if (rep_action(bits)) {
-                    wait_cycs(2, 0);
+                    wait_cycs_cpu(cpu, 1, 0);
+                if (rep_action(cpu, bits)) {
+                    wait_cycs_cpu(cpu, 2, 0);
                     break;
                 }
                 if (in_rep != 0)
-                    wait_cycs(1, 0);
-                wait_cycs(1, 0);
-                cpu_dest = get_accum(bits);
-                if ((opcode & 8) == 0) {
-                    cpu_808x_access(21, bits);
-                    lods(bits);
-                    wait_cycs(1, 0);
+                    wait_cycs_cpu(cpu, 1, 0);
+                wait_cycs_cpu(cpu, 1, 0);
+                cpu_dest = get_accum(cpu, bits);
+                if ((cpu_opcode & 8) == 0) {
+                    cpu_808x_access(cpu, 21, bits);
+                    lods(cpu, bits);
+                    wait_cycs_cpu(cpu, 1, 0);
                     cpu_dest = cpu_data;
                 }
-                cpu_808x_access(2, bits);
+                cpu_808x_access(cpu, 2, bits);
                 cpu_state.eaaddr = DI;
-                cpu_data         = readmem(es);
-                DI               = string_increment(bits);
+                cpu_data         = readmem(cpu, es);
+                DI               = string_increment(cpu, bits);
                 cpu_src          = cpu_data;
-                sub(bits);
-                wait_cycs(2, 0);
+                sub(cpu, bits);
+                wait_cycs_cpu(cpu, 2, 0);
                 if (in_rep == 0) {
-                    wait_cycs(3, 0);
+                    wait_cycs_cpu(cpu, 3, 0);
                     break;
                 }
                 if ((!!(cpu_state.flags & (rep_c_flag ? C_FLAG : Z_FLAG))) == (in_rep == 1)) {
                     completed = 1;
-                    wait_cycs(4, 0);
+                    wait_cycs_cpu(cpu, 4, 0);
                     break;
                 }
                 repeating = 1;
                 if (!is_new_biu)
-                    clock_end();
+                    clock_end(cpu);
                 break;
 
             case 0xa8 ... 0xa9:    /* TEST A, imm */
-                bits = 8 << (opcode & 1);
-                wait_cycs(1, 0);
-                cpu_data = pfq_fetch();
-                test(bits, get_accum(bits), cpu_data);
-                wait_cycs(1, 0);
+                bits = 8 << (cpu_opcode & 1);
+                wait_cycs_cpu(cpu, 1, 0);
+                cpu_data = pfq_fetch(cpu);
+                test(cpu, bits, get_accum(cpu, bits), cpu_data);
+                wait_cycs_cpu(cpu, 1, 0);
                 break;
 
             case 0xaa ... 0xab:    /* STOS */
-                bits = 8 << (opcode & 1);
+                bits = 8 << (cpu_opcode & 1);
                 if (!repeating) {
-                    wait_cycs(1, 0);
+                    wait_cycs_cpu(cpu, 1, 0);
                     if (in_rep != 0)
-                        wait_cycs(1, 0);
+                        wait_cycs_cpu(cpu, 1, 0);
                 }
-                if (rep_action(bits)) {
-                    wait_cycs(1, 0);
+                if (rep_action(cpu, bits)) {
+                    wait_cycs_cpu(cpu, 1, 0);
                     break;
                 }
                 cpu_data = AX;
-                cpu_808x_access(28, bits);
-                stos(bits);
+                cpu_808x_access(cpu, 28, bits);
+                stos(cpu, bits);
                 if (in_rep == 0) {
-                    wait_cycs(3, 0);
+                    wait_cycs_cpu(cpu, 3, 0);
                     break;
                 }
                 repeating = 1;
                 if (!is_new_biu)
-                    clock_end();
+                    clock_end(cpu);
                 break;
 
             case 0xb0 ... 0xb7:    /* MOV cpu_reg,#8 */
-                wait_cycs(1, 0);
-                if (opcode & 0x04)
-                    cpu_state.regs[opcode & 0x03].b.h = pfq_fetchb();
+                wait_cycs_cpu(cpu, 1, 0);
+                if (cpu_opcode & 0x04)
+                    cpu_state.regs[cpu_opcode & 0x03].b.h = pfq_fetchb(cpu);
                 else
-                    cpu_state.regs[opcode & 0x03].b.l = pfq_fetchb();
-                wait_cycs(1, 0);
+                    cpu_state.regs[cpu_opcode & 0x03].b.l = pfq_fetchb(cpu);
+                wait_cycs_cpu(cpu, 1, 0);
                 break;
 
             case 0xb8 ... 0xbf:    /* MOV cpu_reg,#16 */
-                wait_cycs(1, 0);
-                cpu_state.regs[opcode & 0x07].w = pfq_fetchw();
-                wait_cycs(1, 0);
+                wait_cycs_cpu(cpu, 1, 0);
+                cpu_state.regs[cpu_opcode & 0x07].w = pfq_fetchw(cpu);
+                wait_cycs_cpu(cpu, 1, 0);
                 break;
 
             case 0xc0 ... 0xc3:    /* RET */
             case 0xc8 ... 0xcb:
-                bits = 8 + (opcode & 0x08);
-                if ((opcode & 9) != 1)
-                    wait_cycs(1, 0);
-                if (!(opcode & 1)) {
-                    cpu_src = pfq_fetchw();
-                    wait_cycs(1, 0);
+                bits = 8 + (cpu_opcode & 0x08);
+                if ((cpu_opcode & 9) != 1)
+                    wait_cycs_cpu(cpu, 1, 0);
+                if (!(cpu_opcode & 1)) {
+                    cpu_src = pfq_fetchw(cpu);
+                    wait_cycs_cpu(cpu, 1, 0);
                 }
-                if ((opcode & 9) == 9)
-                    wait_cycs(1, 0);
+                if ((cpu_opcode & 9) == 9)
+                    wait_cycs_cpu(cpu, 1, 0);
                 if (is_new_biu)
                     biu_suspend_fetch();
                 else
-                    pfq_clear();
-                cpu_808x_access(26, bits);
-                new_ip = pop();
-                wait_cycs(2, 0);
-                if ((opcode & 8) == 0)
+                    pfq_clear(cpu);
+                cpu_808x_access(cpu, 26, bits);
+                new_ip = pop(cpu);
+                wait_cycs_cpu(cpu, 2, 0);
+                if ((cpu_opcode & 8) == 0)
                     new_cs = CS;
                 else {
-                    cpu_808x_access(42, bits);
-                    new_cs = pop();
-                    if (opcode & 1)
-                        wait_cycs(1, 0);
+                    cpu_808x_access(cpu, 42, bits);
+                    new_cs = pop(cpu);
+                    if (cpu_opcode & 1)
+                        wait_cycs_cpu(cpu, 1, 0);
                 }
-                if (!(opcode & 1)) {
+                if (!(cpu_opcode & 1)) {
                     SP += cpu_src;
-                    wait_cycs(1, 0);
+                    wait_cycs_cpu(cpu, 1, 0);
                 }
-                load_cs(new_cs);
-                cpu_808x_access(72, bits);
-                set_ip(new_ip);
+                load_cs(cpu, new_cs);
+                cpu_808x_access(cpu, 72, bits);
+                set_ip(cpu, new_ip);
                 if (is_new_biu)
                     biu_queue_flush();
                 break;
 
             case 0xc4 ... 0xc5:    /* LsS rw, rmd */
-                do_mod_rm();
+                do_mod_rm(cpu);
                 bits = 16;
-                cpu_808x_access(52, bits);
-                read_ea(1, bits);
+                cpu_808x_access(cpu, 52, bits);
+                read_ea(cpu, 1, bits);
                 cpu_state.regs[cpu_reg].w = cpu_data;
-                cpu_808x_access(57, bits);
-                read_ea2(bits);
-                load_seg(cpu_data, (opcode & 0x01) ? &cpu_state.seg_ds : &cpu_state.seg_es);
-                wait_cycs(1, 0);
+                cpu_808x_access(cpu, 57, bits);
+                read_ea2(cpu, bits);
+                load_seg(cpu, cpu_data, (cpu_opcode & 0x01) ? &cpu_state.seg_ds : &cpu_state.seg_es);
+                wait_cycs_cpu(cpu, 1, 0);
                 break;
 
             case 0xc6 ... 0xc7:    /* MOV rm, imm */
-                bits = 8 << (opcode & 1);
-                do_mod_rm();
-                wait_cycs(1, 0);
+                bits = 8 << (cpu_opcode & 1);
+                do_mod_rm(cpu);
+                wait_cycs_cpu(cpu, 1, 0);
                 if (cpu_mod != 3)
-                    wait_cycs(2, 0);
-                cpu_data = pfq_fetch();
+                    wait_cycs_cpu(cpu, 2, 0);
+                cpu_data = pfq_fetch(cpu);
                 if (cpu_mod == 3)
-                    wait_cycs(1, 0);
-                cpu_808x_access(16, bits);
-                set_ea(cpu_data);
+                    wait_cycs_cpu(cpu, 1, 0);
+                cpu_808x_access(cpu, 16, bits);
+                set_ea(cpu, cpu_data);
                 break;
 
             case 0xcc:             /* INT 3 */
 #ifdef USE_GDBSTUB
                 /* A debugger breakpoint: stop on it, and fetch from it
                    again once the original byte is back. */
-                if (gdbstub_int3()) {
+                if (cpu->_is_main_cpu && gdbstub_int3()) {
                     flush_prefetch_808x();
                     break;
                 }
 #endif
-                interrupt(3);
+                interrupt(cpu, 3);
                 break;
             case 0xcd:             /* INT */
-                wait_cycs(1, 0);
-                interrupt(pfq_fetchb());
+                wait_cycs_cpu(cpu, 1, 0);
+                interrupt(cpu, pfq_fetchb(cpu));
                 break;
             case 0xce:             /* INTO */
-                wait_cycs(3, 0);
+                wait_cycs_cpu(cpu, 3, 0);
                 if (cpu_state.flags & V_FLAG) {
-                    wait_cycs(2, 0);
-                    interrupt(4);
+                    wait_cycs_cpu(cpu, 2, 0);
+                    interrupt(cpu, 4);
                 }
                 break;
             case 0xcf:             /* IRET */
-                cpu_808x_access(43, 8);
-                new_ip = pop();
-                wait_cycs(3, 0);
-                cpu_808x_access(44, 8);
-                new_cs = pop();
-                load_cs(new_cs);
-                cpu_808x_access(62, 8);
-                set_ip(new_ip);
+                cpu_808x_access(cpu, 43, 8);
+                new_ip = pop(cpu);
+                wait_cycs_cpu(cpu, 3, 0);
+                cpu_808x_access(cpu, 44, 8);
+                new_cs = pop(cpu);
+                load_cs(cpu, new_cs);
+                cpu_808x_access(cpu, 62, 8);
+                set_ip(cpu, new_ip);
                 if (is_new_biu)
                     biu_queue_flush();
-                cpu_808x_access(45, 8);
-                if (is_nec && cpu_md_write_disable)
-                    cpu_state.flags = pop() | 0x8002;
+                cpu_808x_access(cpu, 45, 8);
+                if (cpu_is_nec && cpu_md_write_disable)
+                    cpu_state.flags = pop(cpu) | 0x8002;
                 else
-                    cpu_state.flags = pop() | 0x0002;
-                wait_cycs(5, 0);
+                    cpu_state.flags = pop(cpu) | 0x0002;
+                wait_cycs_cpu(cpu, 5, 0);
                 /* The 80C88 compatibility predicates delay TF, not INTR;
                  * legacy models keep their upstream interpretation of noint. */
                 noint      = 2;
@@ -3093,141 +3381,145 @@ execx86_instruction(void)
                 break;
 
             case 0xd0 ... 0xd3:    /* rot rm */
-                bits = 8 << (opcode & 1);
-                do_mod_rm();
+                bits = 8 << (cpu_opcode & 1);
+                do_mod_rm(cpu);
                 if (cpu_mod == 3)
-                    wait_cycs(1, 0);
-                cpu_808x_access(53, bits);
-                cpu_data = get_ea();
-                if ((opcode & 2) == 0) {
+                    wait_cycs_cpu(cpu, 1, 0);
+                cpu_808x_access(cpu, 53, bits);
+                cpu_data = get_ea(cpu);
+                if ((cpu_opcode & 2) == 0) {
                     cpu_src = 1;
-                    wait_cycs((cpu_mod != 3) ? 4 : 0, 0);
+                    wait_cycs_cpu(cpu, (cpu_mod != 3) ? 4 : 0, 0);
                 } else {
                     cpu_src = CL;
-                    wait_cycs((cpu_mod != 3) ? 9 : 6, 0);
+                    wait_cycs_cpu(cpu, (cpu_mod != 3) ? 9 : 6, 0);
                 }
-                if (is186 && !is_nec)
+                if (is186 && !cpu_is_nec)
                     cpu_src &= 0x1f;
                 while (cpu_src != 0) {
                     cpu_dest = cpu_data;
                     oldc     = cpu_state.flags & C_FLAG;
                     switch (rmdat & 0x38) {
                         case 0x00: /* ROL */
-                            set_cf(top_bit(cpu_data, bits));
+                            set_cf(cpu, top_bit(cpu, cpu_data, bits));
                             cpu_data <<= 1;
                             cpu_data |= ((cpu_state.flags & C_FLAG) ? 1 : 0);
-                            set_of_rotate(bits);
-                            set_af(0);
+                            set_of_rotate(cpu, bits);
+                            set_af(cpu, 0);
                             break;
                         case 0x08: /* ROR */
-                            set_cf((cpu_data & 1) != 0);
+                            set_cf(cpu, (cpu_data & 1) != 0);
                             cpu_data >>= 1;
                             if (cpu_state.flags & C_FLAG)
-                                cpu_data |= (!(opcode & 1) ? 0x80 : 0x8000);
-                            set_of_rotate(bits);
-                            set_af(0);
+                                cpu_data |= (!(cpu_opcode & 1) ? 0x80 : 0x8000);
+                            set_of_rotate(cpu, bits);
+                            set_af(cpu, 0);
                             break;
                         case 0x10: /* RCL */
-                            set_cf(top_bit(cpu_data, bits));
+                            set_cf(cpu, top_bit(cpu, cpu_data, bits));
                             cpu_data = (cpu_data << 1) | (oldc ? 1 : 0);
-                            set_of_rotate(bits);
-                            set_af(0);
+                            set_of_rotate(cpu, bits);
+                            set_af(cpu, 0);
                             break;
                         case 0x18: /* RCR */
-                            set_cf((cpu_data & 1) != 0);
+                            set_cf(cpu, (cpu_data & 1) != 0);
                             cpu_data >>= 1;
                             if (oldc)
-                                cpu_data |= (!(opcode & 0x01) ? 0x80 : 0x8000);
-                            set_cf((cpu_dest & 1) != 0);
-                            set_of_rotate(bits);
-                            set_af(0);
+                                cpu_data |= (!(cpu_opcode & 0x01) ? 0x80 : 0x8000);
+                            set_cf(cpu, (cpu_dest & 1) != 0);
+                            set_of_rotate(cpu, bits);
+                            set_af(cpu, 0);
                             break;
                         case 0x20: /* SHL */
-                            set_cf(top_bit(cpu_data, bits));
+                            set_cf(cpu, top_bit(cpu, cpu_data, bits));
                             cpu_data <<= 1;
-                            set_of_rotate(bits);
-                            set_af((cpu_data & 0x10) != 0);
-                            set_pzs(bits);
+                            set_of_rotate(cpu, bits);
+                            set_af(cpu, (cpu_data & 0x10) != 0);
+                            set_pzs(cpu, bits);
                             break;
                         case 0x28: /* SHR */
-                            set_cf((cpu_data & 1) != 0);
+                            set_cf(cpu, (cpu_data & 1) != 0);
                             cpu_data >>= 1;
-                            set_of_rotate(bits);
-                            set_af(0);
-                            set_pzs(bits);
+                            set_of_rotate(cpu, bits);
+                            set_af(cpu, 0);
+                            set_pzs(cpu, bits);
                             break;
                         case 0x30: /* SETMO - undocumented? */
-                            bitwise(bits, 0xffff);
-                            set_cf(0);
-                            set_of_rotate(bits);
-                            set_af(0);
-                            set_pzs(bits);
+                            bitwise(cpu, bits, 0xffff);
+                            set_cf(cpu, 0);
+                            set_of_rotate(cpu, bits);
+                            set_af(cpu, 0);
+                            set_pzs(cpu, bits);
                             break;
                         case 0x38: /* SAR */
-                            set_cf((cpu_data & 1) != 0);
+                            set_cf(cpu, (cpu_data & 1) != 0);
                             cpu_data >>= 1;
-                            if (!(opcode & 1))
+                            if (!(cpu_opcode & 1))
                                 cpu_data |= (cpu_dest & 0x80);
                             else
                                 cpu_data |= (cpu_dest & 0x8000);
-                            set_of_rotate(bits);
-                            set_af(0);
-                            set_pzs(bits);
+                            set_of_rotate(cpu, bits);
+                            set_af(cpu, 0);
+                            set_pzs(cpu, bits);
                             break;
                     }
-                    if ((opcode & 2) != 0)
-                        wait_cycs(4, 0);
+                    if ((cpu_opcode & 2) != 0)
+                        wait_cycs_cpu(cpu, 4, 0);
                     --cpu_src;
                 }
-                cpu_808x_access(17, bits);
-                set_ea(cpu_data);
+                cpu_808x_access(cpu, 17, bits);
+                set_ea(cpu, cpu_data);
                 break;
 
             case 0xd4:             /* AAM */
-                wait_cycs(1, 0);
-                cpu_src = pfq_fetchb();
-                if (x86_div(AL, 0)) {
+                wait_cycs_cpu(cpu, 1, 0);
+                cpu_src = pfq_fetchb(cpu);
+                if (x86_div(cpu, AL, 0)) {
                     cpu_data = AL;
-                    set_pzs(8);
+                    set_pzs(cpu, 8);
                 }
                 break;
             case 0xd5:             /* AAD */
-                wait_cycs(1, 0);
-                if (is_nec) {
-                    (void) pfq_fetchb();
-                    mul(10, AH);
+                wait_cycs_cpu(cpu, 1, 0);
+                if (cpu_is_nec) {
+                    (void) pfq_fetchb(cpu);
+                    mul(cpu, 10, AH);
                 } else
-                    mul(pfq_fetchb(), AH);
+                    mul(cpu, pfq_fetchb(cpu), AH);
                 cpu_dest = AL;
                 cpu_src  = cpu_data;
-                add(8);
+                add(cpu, 8);
                 AL = cpu_data;
                 AH = 0x00;
-                set_pzs(8);
+                set_pzs(cpu, 8);
                 break;
             case 0xd6:             /* SALC */
-                if (!is_nec) {
-                    wait_cycs(1, 0);
+                if (!cpu_is_nec) {
+                    wait_cycs_cpu(cpu, 1, 0);
                     AL = (cpu_state.flags & C_FLAG) ? 0xff : 0x00;
-                    wait_cycs(1, 0);
+                    wait_cycs_cpu(cpu, 1, 0);
                     break;
                 }
                 fallthrough;
             case 0xd7:             /* XLATB */
                 cpu_state.eaaddr = (BX + AL) & 0xffff;
-                cpu_808x_access(4, 8);
-                AL = readmemb((ovr_seg ? *ovr_seg : ds), cpu_state.eaaddr);
-                wait_cycs(1, 0);
+                cpu_808x_access(cpu, 4, 8);
+                AL = readmemb(cpu, (ovr_seg ? *ovr_seg : ds), cpu_state.eaaddr);
+                wait_cycs_cpu(cpu, 1, 0);
                 break;
 
             case 0xd8 ... 0xdf:    /* esc i, r, rm */
-                do_mod_rm();
-                cpu_808x_access(54, 16);
+                do_mod_rm(cpu);
+                cpu_808x_access(cpu, 54, 16);
                 tempw = cpu_state.pc;
-                x87_op = ((opcode & 0x07) << 8) | (rmdat & 0xff);
+                x87_op = ((cpu_opcode & 0x07) << 8) | (rmdat & 0xff);
                 if (!hasfpu)
-                    geteaw();
-                else if (fpu_softfloat)  switch (opcode) {
+                    geteaw(cpu);
+                else {
+                    x86_cpu_t *saved_cpu_cur = cpu_cur;
+                    if (cpu != cpu_cur)
+                        cpu_switch(cpu);
+                    if (fpu_softfloat)  switch (cpu_opcode) {
                     case 0xd8:
                         ops_sf_fpu_8087_d8[(rmdat >> 3) & 0x1f](rmdat);
                         break;
@@ -3255,7 +3547,7 @@ execx86_instruction(void)
 
                     default:
                         break;
-                } else  switch (opcode) {
+                } else  switch (cpu_opcode) {
                     case 0xd8:
                         ops_fpu_8087_d8[(rmdat >> 3) & 0x1f](rmdat);
                         break;
@@ -3284,6 +3576,9 @@ execx86_instruction(void)
                     default:
                         break;
                 }
+                    if (cpu != saved_cpu_cur)
+                        cpu_switch(saved_cpu_cur);
+                }
                 cpu_state.fpu_op = x87_op;
                 cpu_state.fpu_CS = cpu_state.temp_CS;
                 cpu_state.fpu_cs = cpu_state.temp_cs;
@@ -3293,20 +3588,20 @@ execx86_instruction(void)
                 cpu_state.fpu_ea = cpu_state.eaaddr;
                 cpu_state.pc = tempw; /* Do this as the x87 code advances it, which is needed on
                                          the 286+ core, but not here. */
-                wait_cycs(1, 0);
+                wait_cycs_cpu(cpu, 1, 0);
                 if (cpu_mod != 3)
-                    wait_cycs(2, 0);
+                    wait_cycs_cpu(cpu, 2, 0);
                 break;
 
             case 0xe0 ... 0xe3:    /* LOOP */
-                wait_cycs(3, 0);
-                cpu_data = pfq_fetchb();
-                if (opcode != 0xe2)
-                    wait_cycs(1, 0);
-                if (opcode != 0xe3) {
+                wait_cycs_cpu(cpu, 3, 0);
+                cpu_data = pfq_fetchb(cpu);
+                if (cpu_opcode != 0xe2)
+                    wait_cycs_cpu(cpu, 1, 0);
+                if (cpu_opcode != 0xe3) {
                     --CX;
                     oldc = (CX != 0);
-                    switch (opcode) {
+                    switch (cpu_opcode) {
                         case 0xe0:
                             if (cpu_state.flags & Z_FLAG)
                                 oldc = 0;
@@ -3319,286 +3614,393 @@ execx86_instruction(void)
                 } else
                     oldc = (CX == 0);
                 if (oldc)
-                    jump_short();
+                    jump_short(cpu);
                 break;
 
             case 0xe4 ... 0xe7:
             case 0xec ... 0xef:
-                bits = 8 << (opcode & 1);
-                if ((opcode & 0x0e) != 0x0c)
-                    wait_cycs(1, 0);
-                if ((opcode & 8) == 0)
-                    cpu_data = pfq_fetchb();
+                bits = 8 << (cpu_opcode & 1);
+                if ((cpu_opcode & 0x0e) != 0x0c)
+                    wait_cycs_cpu(cpu, 1, 0);
+                if ((cpu_opcode & 8) == 0)
+                    cpu_data = pfq_fetchb(cpu);
                 else
                     cpu_data = DX;
                 cpu_state.eaaddr = cpu_data;
-                if ((opcode & 2) == 0) {
-                    cpu_808x_access(3, bits);
-                    if (opcode & 1)
-                        cpu_io(16, 0, cpu_data);
+                if ((cpu_opcode & 2) == 0) {
+                    cpu_808x_access(cpu, 3, bits);
+                    if (cpu_opcode & 1)
+                        cpu_io(cpu, 16, 0, cpu_data);
                     else
-                        cpu_io(8, 0, cpu_data);
-                    wait_cycs(1, 0);
+                        cpu_io(cpu, 8, 0, cpu_data);
+                    wait_cycs_cpu(cpu, 1, 0);
                 } else {
-                    if ((opcode & 8) == 0)
-                        cpu_808x_access(8, bits);
+                    if ((cpu_opcode & 8) == 0)
+                        cpu_808x_access(cpu, 8, bits);
                     else
-                        cpu_808x_access(9, bits);
-                    if (opcode & 1)
-                        cpu_io(16, 1, cpu_data);
+                        cpu_808x_access(cpu, 9, bits);
+                    if (cpu_opcode & 1)
+                        cpu_io(cpu, 16, 1, cpu_data);
                     else
-                        cpu_io(8, 1, cpu_data);
+                        cpu_io(cpu, 8, 1, cpu_data);
                 }
                 break;
 
             case 0xe8:             /* CALL rel 16 */
-                wait_cycs(1, 0);
-                cpu_state.oldpc = jump_near();
-                cpu_808x_access(34, 8);
-                push((uint16_t *) &(cpu_state.oldpc));
+                wait_cycs_cpu(cpu, 1, 0);
+                cpu_state.oldpc = jump_near(cpu);
+                cpu_808x_access(cpu, 34, 8);
+                push(cpu, (uint16_t *) &(cpu_state.oldpc));
                 break;
             case 0xe9:             /* JMP rel 16 */
-                wait_cycs(1, 0);
-                jump_near();
+                wait_cycs_cpu(cpu, 1, 0);
+                jump_near(cpu);
                 break;
             case 0xea:             /* JMP far */
-                wait_cycs(1, 0);
-                addr = pfq_fetchw();
-                wait_cycs(1, 0);
-                tempw = pfq_fetchw();
-                load_cs(tempw);
-                cpu_808x_access(70, 8);
+                wait_cycs_cpu(cpu, 1, 0);
+                addr = pfq_fetchw(cpu);
+                wait_cycs_cpu(cpu, 1, 0);
+                tempw = pfq_fetchw(cpu);
+                load_cs(cpu, tempw);
+                cpu_808x_access(cpu, 70, 8);
                 if (is_new_biu)
                     biu_suspend_fetch();
                 else
-                    pfq_clear();
-                set_ip(addr);
+                    pfq_clear(cpu);
+                set_ip(cpu, addr);
                 if (is_new_biu)
                     biu_queue_flush();
                 break;
             case 0xeb:             /* JMP rel */
-                wait_cycs(1, 0);
-                cpu_data = (int8_t) pfq_fetchb();
-                jump_short();
-                wait_cycs(1, 0);
+                wait_cycs_cpu(cpu, 1, 0);
+                cpu_data = (int8_t) pfq_fetchb(cpu);
+                jump_short(cpu);
+                wait_cycs_cpu(cpu, 1, 0);
                 break;
 
             case 0xf0 ... 0xf1:    /*LOCK - F1 is alias*/
                 in_lock = 1;
-                wait_cycs(1, 0);
+                wait_cycs_cpu(cpu, 1, 0);
                 completed = 0;
                 break;
 
             case 0xf2 ... 0xf3:    /* REPNE, REPE */
-                wait_cycs(1, 0);
-                in_rep     = (opcode == 0xf2 ? 1 : 2);
+                wait_cycs_cpu(cpu, 1, 0);
+                in_rep     = (cpu_opcode == 0xf2 ? 1 : 2);
                 completed  = 0;
                 rep_c_flag = 0;
                 break;
 
             case 0xf4:             /* HLT */
                 if (!repeating) {
-                    wait_cycs(1, 0);
-                    pfq_clear();
+                    wait_cycs_cpu(cpu, 1, 0);
+                    pfq_clear(cpu);
                 }
-                wait_cycs(1, 0);
-                if (irq_pending(is_nec)) {
-                    wait_cycs(cycles & 1, 0);
-                    check_interrupts(is_nec);
+                wait_cycs_cpu(cpu, 1, 0);
+                if (irq_pending(cpu, cpu_is_nec)) {
+                    wait_cycs_cpu(cpu, cycles & 1, 0);
+                    check_interrupts(cpu, cpu_is_nec);
                 } else {
                     repeating = 1;
                     completed = 0;
-                    clock_end();
+                    clock_end(cpu);
                 }
                 break;
             case 0xf5:             /* CMC */
-                wait_cycs(1, 0);
+                wait_cycs_cpu(cpu, 1, 0);
                 cpu_state.flags ^= C_FLAG;
                 break;
 
             case 0xf6 ... 0xf7:
-                bits = 8 << (opcode & 1);
-                do_mod_rm();
-                cpu_808x_access(55, bits);
-                cpu_data = get_ea();
+                bits = 8 << (cpu_opcode & 1);
+                do_mod_rm(cpu);
+                cpu_808x_access(cpu, 55, bits);
+                cpu_data = get_ea(cpu);
                 switch (rmdat & 0x38) {
                     case 0x00: case 0x08:    /* TEST */
-                        wait_cycs(2, 0);
+                        wait_cycs_cpu(cpu, 2, 0);
                         if (cpu_mod != 3)
-                            wait_cycs(1, 0);
-                        cpu_src = pfq_fetch();
-                        wait_cycs(1, 0);
-                        test(bits, cpu_data, cpu_src);
+                            wait_cycs_cpu(cpu, 1, 0);
+                        cpu_src = pfq_fetch(cpu);
+                        wait_cycs_cpu(cpu, 1, 0);
+                        test(cpu, bits, cpu_data, cpu_src);
                         if (cpu_mod != 3)
-                            wait_cycs(1, 0);
+                            wait_cycs_cpu(cpu, 1, 0);
                         break;
                     case 0x10: case 0x18:    /* NOT, NEG */
-                        wait_cycs(2, 0);
+                        wait_cycs_cpu(cpu, 2, 0);
                         if ((rmdat & 0x38) == 0x10)
                             cpu_data = ~cpu_data;
                         else {
                             cpu_src  = cpu_data;
                             cpu_dest = 0;
-                            sub(bits);
+                            sub(cpu, bits);
                         }
-                        cpu_808x_access(18, bits);
-                        set_ea(cpu_data);
+                        cpu_808x_access(cpu, 18, bits);
+                        set_ea(cpu, cpu_data);
                         break;
                     case 0x20: case 0x28:    /* MUL, IMUL */
                         old_flags = cpu_state.flags;
-                        wait_cycs(1, 0);
-                        mul(get_accum(bits), cpu_data);
-                        if (opcode & 1) {
+                        wait_cycs_cpu(cpu, 1, 0);
+                        mul(cpu, get_accum(cpu, bits), cpu_data);
+                        if (cpu_opcode & 1) {
                             AX = cpu_data;
                             DX = cpu_dest;
-                            set_co_mul(bits, DX != ((AX & 0x8000) == 0 || (rmdat & 0x38) == 0x20 ? 0 : 0xffff));
+                            set_co_mul(cpu, bits, DX != ((AX & 0x8000) == 0 || (rmdat & 0x38) == 0x20 ? 0 : 0xffff));
                             cpu_data = DX;
                         } else {
                             AL = (uint8_t) cpu_data;
                             AH = (uint8_t) cpu_dest;
-                            set_co_mul(bits, AH != ((AL & 0x80) == 0 || (rmdat & 0x38) == 0x20 ? 0 : 0xff));
-                            if (!is_nec)
+                            set_co_mul(cpu, bits, AH != ((AL & 0x80) == 0 || (rmdat & 0x38) == 0x20 ? 0 : 0xff));
+                            if (!cpu_is_nec)
                                 cpu_data = AH;
                         }
-                        set_sf(bits);
-                        set_pf();
+                        set_sf(cpu, bits);
+                        set_pf(cpu);
                         if (cpu_mod != 3)
-                            wait_cycs(1, 0);
+                            wait_cycs_cpu(cpu, 1, 0);
                         /* NOTE: When implementing the V20, care should be taken to not change
                                  the zero flag. */
-                        if (is_nec)
+                        if (cpu_is_nec)
                             cpu_state.flags = (cpu_state.flags & ~Z_FLAG) | (old_flags & Z_FLAG);
                         break;
                     case 0x30: case 0x38:    /* DIV, IDIV */
                         if (cpu_mod != 3)
-                            wait_cycs(1, 0);
+                            wait_cycs_cpu(cpu, 1, 0);
                         cpu_src = cpu_data;
-                        if (x86_div(AL, AH))
-                            wait_cycs(1, 0);
+                        if (x86_div(cpu, AL, AH))
+                            wait_cycs_cpu(cpu, 1, 0);
                         break;
                 }
                 break;
 
             case 0xf8 ... 0xf9:    /* CLCSTC */
-                wait_cycs(1, 0);
-                set_cf(opcode & 1);
+                wait_cycs_cpu(cpu, 1, 0);
+                set_cf(cpu, cpu_opcode & 1);
                 break;
             case 0xfa ... 0xfb:    /* CLISTI */
-                wait_cycs(1, 0);
-                if ((opcode & 1) && !(cpu_state.flags & I_FLAG))
+                wait_cycs_cpu(cpu, 1, 0);
+                if ((cpu_opcode & 1) && !(cpu_state.flags & I_FLAG))
                     noint = 1;
-                set_if(opcode & 1);
+                set_if(cpu, cpu_opcode & 1);
                 break;
             case 0xfc ... 0xfd:    /* CLDSTD */
-                wait_cycs(1, 0);
-                set_df(opcode & 1);
+                wait_cycs_cpu(cpu, 1, 0);
+                set_df(cpu, cpu_opcode & 1);
                 break;
 
             case 0xfe ... 0xff:    /* misc */
-                bits = 8 << (opcode & 1);
-                do_mod_rm();
-                cpu_808x_access(56, bits);
-                read_ea(((rmdat & 0x38) == 0x18) || ((rmdat & 0x38) == 0x28), bits);
+                bits = 8 << (cpu_opcode & 1);
+                do_mod_rm(cpu);
+                cpu_808x_access(cpu, 56, bits);
+                read_ea(cpu, ((rmdat & 0x38) == 0x18) || ((rmdat & 0x38) == 0x28), bits);
                 switch (rmdat & 0x38) {
                     case 0x00: case 0x08:    /* INC rm, DEC rm */
                         cpu_dest = cpu_data;
                         cpu_src  = 1;
                         if ((rmdat & 0x38) == 0x00) {
                             cpu_data = cpu_dest + cpu_src;
-                            set_of_add(bits);
+                            set_of_add(cpu, bits);
                          } else {
                             cpu_data = cpu_dest - cpu_src;
-                            set_of_sub(bits);
+                            set_of_sub(cpu, bits);
                         }
-                        do_af();
-                        set_pzs(bits);
-                        wait_cycs(2, 0);
-                        cpu_808x_access(19, bits);
-                        set_ea(cpu_data);
+                        do_af(cpu);
+                        set_pzs(cpu, bits);
+                        wait_cycs_cpu(cpu, 2, 0);
+                        cpu_808x_access(cpu, 19, bits);
+                        set_ea(cpu, cpu_data);
                         break;
                     case 0x10:               /* CALL rm */
-                        cpu_data_opff_rm();
-                        cpu_808x_access(63, bits);
-                        wait_cycs(1, 0);
+                        cpu_data_opff_rm(cpu);
+                        cpu_808x_access(cpu, 63, bits);
+                        wait_cycs_cpu(cpu, 1, 0);
                         if (is_new_biu)
                             biu_suspend_fetch();
                         else
-                            pfq_clear();
-                        wait_cycs(4, 0);
+                            pfq_clear(cpu);
+                        wait_cycs_cpu(cpu, 4, 0);
                         if (cpu_mod != 3)
-                            wait_cycs(1, 0);
-                        wait_cycs(1, 0); /* Wait. */
+                            wait_cycs_cpu(cpu, 1, 0);
+                        wait_cycs_cpu(cpu, 1, 0); /* Wait. */
                         cpu_state.oldpc = cpu_state.pc;
-                        set_ip(cpu_data);
+                        set_ip(cpu, cpu_data);
                         if (is_new_biu)
                             biu_queue_flush();
-                        wait_cycs(2, 0);
-                        cpu_808x_access(35, bits);
-                        push((uint16_t *) &(cpu_state.oldpc));
+                        wait_cycs_cpu(cpu, 2, 0);
+                        cpu_808x_access(cpu, 35, bits);
+                        push(cpu, (uint16_t *) &(cpu_state.oldpc));
                         break;
                     case 0x18:               /* CALL rmd */
                         new_ip = cpu_data;
-                        cpu_808x_access(58, bits);
-                        read_ea2(bits);
-                        if (!(opcode & 1))
+                        cpu_808x_access(cpu, 58, bits);
+                        read_ea2(cpu, bits);
+                        if (!(cpu_opcode & 1))
                             cpu_data |= 0xff00;
                         new_cs = cpu_data;
-                        cpu_808x_access(36, bits);
-                        push(&(CS));
-                        cpu_808x_access(64, bits);
+                        cpu_808x_access(cpu, 36, bits);
+                        push(cpu, &(CS));
+                        cpu_808x_access(cpu, 64, bits);
                         if (!is_new_biu)
-                            wait_cycs(4, 0);
+                            wait_cycs_cpu(cpu, 4, 0);
                         cpu_state.oldpc = cpu_state.pc;
-                        load_cs(new_cs);
-                        set_ip(new_ip);
+                        load_cs(cpu, new_cs);
+                        set_ip(cpu, new_ip);
                         if (is_new_biu) {
-                            wait_cycs(3, 0);
+                            wait_cycs_cpu(cpu, 3, 0);
                             biu_queue_flush();
                         }
-                        cpu_808x_access(37, bits);
-                        push((uint16_t *) &(cpu_state.oldpc));
+                        cpu_808x_access(cpu, 37, bits);
+                        push(cpu, (uint16_t *) &(cpu_state.oldpc));
                         break;
                     case 0x20:               /* JMP rm */
-                        cpu_data_opff_rm();
-                        cpu_808x_access(65, bits);
-                        set_ip(cpu_data);
+                        cpu_data_opff_rm(cpu);
+                        cpu_808x_access(cpu, 65, bits);
+                        set_ip(cpu, cpu_data);
                         if (is_new_biu)
                             biu_queue_flush();
                         break;
                     case 0x28:               /* JMP rmd */
                         new_ip = cpu_data;
-                        cpu_808x_access(59, bits);
-                        read_ea2(bits);
-                        if (!(opcode & 1))
+                        cpu_808x_access(cpu, 59, bits);
+                        read_ea2(cpu, bits);
+                        if (!(cpu_opcode & 1))
                             cpu_data |= 0xff00;
                         new_cs = cpu_data;
-                        load_cs(new_cs);
-                        cpu_808x_access(66, bits);
-                        set_ip(new_ip);
+                        load_cs(cpu, new_cs);
+                        cpu_808x_access(cpu, 66, bits);
+                        set_ip(cpu, new_ip);
                         if (is_new_biu)
                             biu_queue_flush();
                         break;
                     case 0x30: case 0x38:    /* PUSH rm */
                         if (cpu_mod != 3)
-                            wait_cycs(1, 0);
-                        cpu_808x_access(38, bits);
-                        push((uint16_t *) &(cpu_data));
+                            wait_cycs_cpu(cpu, 1, 0);
+                        cpu_808x_access(cpu, 38, bits);
+                        push(cpu, (uint16_t *) &(cpu_data));
                         break;
                 }
                 break;
 
             default:
-                x808x_log("Illegal opcode: %02X\n", opcode);
-                pfq_fetchb();
-                wait_cycs(8, 0);
+                x808x_log("Illegal cpu_opcode: %02X\n", cpu_opcode);
+                pfq_fetchb(cpu);
+                wait_cycs_cpu(cpu, 8, 0);
                 break;
         }
     }
 }
 
-/* Executes instructions up to the specified number of cycles. */
+/* Multi-instance 808x / 80186 API. */
+#undef is8086
+#undef is186
+#undef is80c88
+#undef is_mazovia
+#undef hasfpu
+x86_cpu_t *
+x86_808x_create(const x86_808x_config_t *cfg, const cpu_bus_t *bus)
+{
+    x86_cpu_t *cpu = (x86_cpu_t *) calloc(1, sizeof(x86_cpu_t));
+    if (cpu == NULL)
+        return NULL;
+
+    cpu->_is_main_cpu = 0;
+    cpu->_started     = 1;
+    cpu->_nmi_enable  = 1;
+    cpu->_pccache     = 0xffffffff;
+    cpu->_mmut_hit_r  = (uintptr_t) LOOKUP_INV;
+    cpu->_mmut_hit_r2 = (uintptr_t) LOOKUP_INV;
+    cpu->_mmut_hit_w  = (uintptr_t) LOOKUP_INV;
+    cpu->_smm._old_rammask = 0xffffffff;
+    cpu->_smm._io_size     = 1;
+    cpu->_ctrl.throttle_period = 8;
+
+    if (cfg != NULL) {
+        cpu->_is8086     = cfg->is8086;
+        cpu->_is186      = cfg->is186;
+        cpu->_is80c88    = cfg->is80c88;
+        cpu->_is_nec     = cfg->is_nec;
+        cpu->_is_mazovia = cfg->is_mazovia;
+        cpu->_hasfpu     = cfg->hasfpu;
+        cpu->_x808x.io_cycles      = cfg->io_cycles ? cfg->io_cycles : (cfg->is_mazovia ? 5 : 4);
+        cpu->_x808x.refresh_cycles = cfg->refresh_cycles ? cfg->refresh_cycles : 4;
+    } else {
+        cpu->_is8086 = 1;
+        cpu->_is186  = 1;
+        cpu->_x808x.io_cycles      = 4;
+        cpu->_x808x.refresh_cycles = 4;
+    }
+
+    if (bus != NULL)
+        cpu->_bus = *bus;
+
+    x86_init_mod1_tables(cpu);
+    x86_808x_reset(cpu, 1);
+    return cpu;
+}
+
 void
-execx86(int cycs)
+x86_808x_destroy(x86_cpu_t *cpu)
+{
+    free(cpu);
+}
+
+void
+x86_808x_attach_i8018x_pcb(x86_cpu_t *cpu, struct i8018x_pcb_t *pcb)
+{
+    if (cpu != NULL)
+        cpu->_i8018x_pcb = pcb;
+}
+
+void
+x86_808x_nmi(x86_cpu_t *cpu)
+{
+    if (cpu == NULL)
+        return;
+    repeating  = 0;
+    completed  = 1;
+    ovr_seg    = NULL;
+    nmi_enable = 0;
+    if (use_custom_nmi_vector)
+        custom_nmi(cpu);
+    else
+        interrupt(cpu, 2);
+    cpu_dhlt_events++;
+    cpu_dhlt_last_event = 1;
+}
+
+void
+x86_808x_set_ip(x86_cpu_t *cpu, uint16_t ip)
+{
+    if (cpu == NULL)
+        return;
+    cpu_state.pc = ip;
+    pfq_clear(cpu);
+    set_ip(cpu, ip);
+}
+
+uint16_t
+x86_808x_get_ip(const x86_cpu_t *cpu)
+{
+    if (cpu == NULL)
+        return 0;
+    return (uint16_t) (cpu->_state.pc & 0xffff);
+}
+
+void
+x86_808x_interrupt(x86_cpu_t *cpu, uint16_t addr)
+{
+    if (cpu != NULL) {
+        repeating = 0;
+        completed = 1;
+        ovr_seg   = NULL;
+        interrupt(cpu, addr);
+    }
+}
+
+/* Executes instructions up to the specified number of cycles on `cpu`. */
+void
+x86_808x_exec(x86_cpu_t *cpu, int32_t cycs)
 {
     cycles += cycs;
 
@@ -3607,14 +4009,13 @@ execx86(int cycs)
 
         /* A board may hold the CPU clock on a part that supports it. Keep
          * continuous peripherals running; the CPU does not execute. */
-        if (is80c88 && cpu_clock_gated && (cpu_clock_stop_query != NULL)) {
-            if (cpu_clock_stop_query()) {
-                cycles -= cycles > 64 ? 64 : cycles;
-                clock_end();
-                continue;
-            }
-            check_interrupts(0);
+        if (cpu->_is80c88 && cpu_clock_gated && bus_clock_stop_query(cpu)) {
+            cycles -= cycles > 64 ? 64 : cycles;
+            clock_end(cpu);
+            continue;
         }
+        if (cpu->_is80c88 && cpu_clock_gated && (cpu->_bus.clock_stop_query != NULL || (cpu->_is_main_cpu && cpu_clock_stop_query != NULL)))
+            check_interrupts(cpu, 0);
 
         if (!repeating) {
             cpu_state.oldpc = cpu_state.pc;
@@ -3622,16 +4023,16 @@ execx86(int cycs)
             cpu_state.temp_CS = CS;
             cpu_state.temp_cs = cs;
             cpu_state.temp_pc = cpu_state.pc;
-            opcode            = pfq_fetchb();
+            cpu_opcode        = pfq_fetchb(cpu);
             oldc              = cpu_state.flags & C_FLAG;
             if (clear_lock) {
                 in_lock    = 0;
                 clear_lock = 0;
             }
-            wait_cycs(1, 0);
+            wait_cycs_cpu(cpu, 1, 0);
         }
 
-        execx86_instruction();
+        x86_808x_exec_instruction(cpu);
 
         if (completed) {
             repeating  = 0;
@@ -3640,8 +4041,8 @@ execx86(int cycs)
             rep_c_flag = 0;
             if (in_lock)
                 clear_lock = 1;
-            clock_end();
-            check_interrupts(0);
+            clock_end(cpu);
+            check_interrupts(cpu, 0);
 
             if (noint)
                 noint = 0;
@@ -3649,11 +4050,25 @@ execx86(int cycs)
             cpu_alu_op = 0;
         }
 
+        if (cpu->_is_main_cpu) {
 #ifdef USE_GDBSTUB
-        if (gdbstub_instruction())
-            return;
+            if (gdbstub_instruction())
+                return;
 #endif
-        if (DEBUGGER_INSTRUCTION_PASS(completed))
-            return;
+            if (DEBUGGER_INSTRUCTION_PASS(completed))
+                return;
+        }
     }
+}
+
+void
+reset_808x(int hard)
+{
+    x86_808x_reset(cpu_cur, hard);
+}
+
+void
+execx86(int cycs)
+{
+    x86_808x_exec(cpu_cur, cycs);
 }

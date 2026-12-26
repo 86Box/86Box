@@ -47,14 +47,12 @@
 #include "codegen_reg.h"
 
 /* What the handler and the IR helpers reach outside codegen_ops_mov.c. */
-cpu_state_t    cpu_state;
 x86seg        *op_ea_seg;
-uint16_t       cpu_cur_status;
+int            codegen_reg_in_place;
+unsigned int   cpu_bus_timestamp_users;
 int            codegen_block_cycles;
 int            codegen_page2_walked;
 int            codegen_fetch_walk_off;
-uint32_t       pccache;
-uint8_t       *pccache2;
 uint64_t       dirty_ir_regs[2];
 uint64_t       ireg_permanent_mask[2];
 uint64_t       reg_touched[(IREG_COUNT + 63) / 64];
@@ -64,26 +62,17 @@ uint16_t       reg_dead_list;
 ir_reg_t       invalid_ir_reg;
 uint8_t        codegen_op_priced;
 uint32_t       codegen_op_priced_pc;
-int            codegen_flat_ds;
-int            codegen_flat_es;
-int            codegen_flat_ss;
-int            codegen_wide_ds;
-int            codegen_wide_ss;
 int            codegen_v86_64k;
 uint8_t        codegen_fpu_tag_empty;
 uint8_t        codegen_fpu_tag_valid;
 void          *codegen_gpf_rout;
 void          *codegen_ss_rout;
-int            cpu_block_end;
 int            max_version_refcount;
 int            codegen_reg_in_place;
-int            mem_a20_reset_line;
-int            mem_a20_reset_line_fetch;
-int            timing_rr, timing_mr, timing_rm, timing_mm, timing_bnt, timing_int;
 
 /* The 486 model reads the CPU type at block start; drive it as a 486. */
 static CPU     harness_cpu = { .cpu_type = CPU_i486DX };
-CPU           *cpu_s       = &harness_cpu;
+CPU_DEFINE_TEST_STUB_INIT(._cpu_s = &harness_cpu);
 
 int
 cpu_has_feature(int feature)

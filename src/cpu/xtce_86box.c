@@ -105,48 +105,88 @@ enum {
 
 extern void fpu_8087_exec(uint8_t op, uint8_t modrm, uint16_t ea, uint32_t seg_base);
 
-static bool xtce_enabled = false;
-static bool xtce_is_nec  = false;
-static bool force_reload = true;
+typedef struct xtce_state_t {
+    bool         enabled;
+    bool         is_nec;
+    bool         force_reload;
 #ifdef ENABLE_XTCE_LOG
-static unsigned dbg_reloads;
+    unsigned     dbg_reloads;
 #endif
+    xtce_regs_t  snapshot;
+    uint32_t     acc_addr;
+    int          acc_status;
+    unsigned     acc_width;
+    int          acc_cycle;
+    int          acc_wait;
+    int          io_extra;
+    uint16_t     rd_data;
+    bool         wr_valid;
+    bool         wr_done;
+    uint16_t     wr_data;
+    int          conv_phase;
+    uint32_t     conv_addr;
+    unsigned     conv_lane;
+    uint16_t     conv_rd;
+    bool         in_callback;
+    int          dev_wait;
+    int          isa_base;
+    int          dma_state;
+    bool         dma_req;
+    void       (*dma_cb)(void *);
+    void        *dma_opaque;
+    bool         lock_pin;
+    bool         passive_pin;
+    bool         prev_passive_pin;
+    bool         last_non_dma_ready;
+    bool         nmi_line;
+} xtce_state_t;
 
-/* Architectural state as last exported to, or imported from, cpu_state. */
-static xtce_regs_t snapshot;
+static xtce_state_t xtce_st = {
+    .force_reload       = true,
+    .acc_status         = ST_PASSIVE,
+    .acc_width          = 1,
+    .conv_phase         = CONV_IDLE,
+    .isa_base           = 0xa0000,
+    .passive_pin        = true,
+    .prev_passive_pin   = true,
+    .last_non_dma_ready = true,
+};
 
-/* The bus access in progress. */
-static uint32_t acc_addr;
-static int      acc_status = ST_PASSIVE;
-static unsigned acc_width  = 1;
-static int      acc_cycle;
-static int      acc_wait; /* Clocks of Tw this byte transfer needs. */
-static int      io_extra;
-static uint16_t rd_data;
-static bool     wr_valid;
-static bool     wr_done;
-static uint16_t wr_data;
-static int      conv_phase = CONV_IDLE;
-static uint32_t conv_addr;
-static unsigned conv_lane;
-static uint16_t conv_rd;
+#define xtce_enabled       (xtce_st.enabled)
+#define xtce_is_nec        (xtce_st.is_nec)
+#define force_reload       (xtce_st.force_reload)
+#ifdef ENABLE_XTCE_LOG
+#    define dbg_reloads    (xtce_st.dbg_reloads)
+#endif
+#define snapshot           (xtce_st.snapshot)
+#define acc_addr           (xtce_st.acc_addr)
+#define acc_status         (xtce_st.acc_status)
+#define acc_width          (xtce_st.acc_width)
+#define acc_cycle          (xtce_st.acc_cycle)
+#define acc_wait           (xtce_st.acc_wait)
+#define io_extra           (xtce_st.io_extra)
+#define rd_data            (xtce_st.rd_data)
+#define wr_valid           (xtce_st.wr_valid)
+#define wr_done            (xtce_st.wr_done)
+#define wr_data            (xtce_st.wr_data)
+#define conv_phase         (xtce_st.conv_phase)
+#define conv_addr          (xtce_st.conv_addr)
+#define conv_lane          (xtce_st.conv_lane)
+#define conv_rd            (xtce_st.conv_rd)
+#define in_callback        (xtce_st.in_callback)
+#define dev_wait           (xtce_st.dev_wait)
+#define isa_base           (xtce_st.isa_base)
+#define dma_state          (xtce_st.dma_state)
+#define dma_req            (xtce_st.dma_req)
+#define dma_cb             (xtce_st.dma_cb)
+#define dma_opaque         (xtce_st.dma_opaque)
+#define lock_pin           (xtce_st.lock_pin)
+#define passive_pin        (xtce_st.passive_pin)
+#define prev_passive_pin   (xtce_st.prev_passive_pin)
+#define last_non_dma_ready (xtce_st.last_non_dma_ready)
+#define nmi_line           (xtce_st.nmi_line)
 
-/* While a device callback is running, deductions from the cycle count are
-   wait states to be captured, not time to be accounted for right away. */
-static bool in_callback;
-static int  dev_wait;
-int         xtce_isa_base = 0;
-static int  isa_base = 0xa0000;
-
-static int      dma_state;
-static bool     dma_req;
-static void   (*dma_cb)(void *);
-static void    *dma_opaque;
-static bool     lock_pin;
-static bool     passive_pin = true;
-static bool     prev_passive_pin = true;
-static bool     last_non_dma_ready = true;
-static bool     nmi_line;
+int xtce_isa_base = 0;
 
 static void
 host_cycle(void)
@@ -268,7 +308,7 @@ dev_write_byte(uint32_t addr, int status, uint8_t val)
     else {
         write_mem_b(addr, val);
         if ((addr >= 0xf0000) && (addr <= 0xfffff))
-            last_addr = addr & 0xffff;
+            cpu_last_addr = addr & 0xffff;
     }
     CAPTURE_END;
 }
@@ -279,7 +319,7 @@ dev_write_word(uint32_t addr, uint16_t val)
     CAPTURE_BEGIN;
     write_mem_w(addr, val);
     if ((addr >= 0xf0000) && (addr <= 0xfffff))
-        last_addr = addr & 0xffff;
+        cpu_last_addr = addr & 0xffff;
     CAPTURE_END;
 }
 
@@ -734,13 +774,20 @@ import_state(void)
     nmi_line   = false;
 }
 
+static void
+xtce_wait_cpu(x86_cpu_t *cpu, int c, int bus)
+{
+    (void) cpu;
+    xtce_wait(c, bus);
+}
+
 void
 xtce_reset(UNUSED(int hard))
 {
     int model;
 
-    xtce_is_nec = is_nec;
-    if (is_nec)
+    xtce_is_nec = cpu_is_nec;
+    if (cpu_is_nec)
         model = is8086 ? XTCE_MODEL_V30 : XTCE_MODEL_V20;
     else
         model = is8086 ? XTCE_MODEL_8086 : XTCE_MODEL_8088;
@@ -748,7 +795,7 @@ xtce_reset(UNUSED(int hard))
     xtce_core_create(model);
     xtce_enabled = true;
 
-    i808x_hook_prefetch_queue(NULL, NULL, NULL, NULL, NULL, NULL, NULL, xtce_wait);
+    i808x_hook_prefetch_queue_cpu(cpu_cur, NULL, NULL, NULL, NULL, NULL, NULL, NULL, xtce_wait_cpu);
 
     io_extra = 0;
     if (machines[machine].cpu_io_cycles > 5)
@@ -773,7 +820,7 @@ xtce_reset(UNUSED(int hard))
 
     set_seg(&cpu_state.seg_cs, 0xffff);
     cpu_state.pc = 0;
-    if (is_nec)
+    if (cpu_is_nec)
         cpu_state.flags |= MD_FLAG;
 
     force_reload = true;
@@ -904,7 +951,7 @@ xtce_set_ip(uint16_t new_ip)
 int
 xtce_i8080_state(uint16_t *pc, uint16_t *sp, uint8_t *r, uint8_t *flags)
 {
-    if (!xtce_active() || !is_nec || (cpu_state.flags & MD_FLAG))
+    if (!xtce_active() || !cpu_is_nec || (cpu_state.flags & MD_FLAG))
         return 0;
 
     if (pc)

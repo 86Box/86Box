@@ -1143,7 +1143,7 @@ automation_int_enter(uint8_t vector)
     if (!itr_ring)
         return;
 
-    sp32 = (mode == 2) && stack32;
+    sp32 = (mode == 2) && cpu_stack32;
     sp   = sp32 ? ESP : SP;
 
     /* The same INT again, from the same stack, as a call still waiting. After
@@ -3435,14 +3435,14 @@ handle_request(char *line)
             sb_seg(&resp, "gdtr", &gdt, 0, 0);
             sb_seg(&resp, "idtr", &idt, 0, 0);
             sb_seg(&resp, "ldtr", &ldt, 1, 1);
-            sb_seg(&resp, "tr", &tr, 1, 1);
+            sb_seg(&resp, "tr", &cpu_tr, 1, 1);
             sb_printf(&resp, ",\"cpl\":%u", (cr0 & 1) ? ((cpu_state.eflags & VM_FLAG) ? 3 : CPL) : 0);
         }
         if (is386) {
             sb_printf(&resp, ",\"cr2\":%u,\"cr3\":%u", cr2, cr3);
             for (int i = 0; i < 8; i++) {
                 if ((i != 4) && (i != 5))
-                    sb_printf(&resp, ",\"dr%d\":%u", i, dr[i]);
+                    sb_printf(&resp, ",\"dr%d\":%u", i, cpu_dr[i]);
             }
             sb_printf(&resp, ",\"smm\":%d", !!in_smm);
         }

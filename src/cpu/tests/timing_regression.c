@@ -87,22 +87,12 @@ fatal(const char *fmt, ...)
    These are the 486DX2 bus figures from cpu_table.c, chosen because they are
    the only ones every model can be driven with; a model that wanted its own
    would read them from the CPU entry rather than from these globals. */
-int timing_rr  = 1;
-int timing_rm  = 2;
-int timing_mr  = 3;
-int timing_mm  = 3;
-int timing_int = 4;
-int timing_bnt = 1;
-
-cpu_state_t cpu_state;
-uint32_t    pccache;
-uint8_t    *pccache2;
 
 /* Set per model before its run, so that the two models which branch on the
    CPU type take the branch belonging to the model being measured rather than
    whatever happened to be left behind. */
 static CPU  harness_cpu;
-CPU        *cpu_s = &harness_cpu;
+CPU_DEFINE_TEST_STUB_INIT(._cpu_s = &harness_cpu, ._timing_rr = 1, ._timing_rm = 2, ._timing_mr = 3, ._timing_mm = 3, ._timing_int = 4, ._timing_bnt = 1);
 
 /* No feature bits. MMX and 3DNow! forms are outside this corpus, and claiming
    them would send the Pentium model down its MMX pairing paths for a corpus
@@ -128,8 +118,6 @@ getpccache(UNUSED(uint32_t a))
    illegal LOCK chain, codegen_peekb(); neither is reached here, and these
    stand in for the emulator's definitions so the model links. */
 int codegen_timing_peek      = 0;
-int mem_a20_reset_line       = 0;
-int mem_a20_reset_line_fetch = 0;
 
 uint8_t
 codegen_peekb(UNUSED(uint32_t addr))

@@ -447,7 +447,6 @@ extern codegen_entry_check_t codegen_entry_check;
   will only be called when the allocator is out of memory*/
 extern void codegen_delete_random_block(int required_mem_block);
 
-extern int      cpu_block_end;
 extern uint32_t codegen_endpc;
 
 extern int cpu_reps;

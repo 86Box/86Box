@@ -2,15 +2,15 @@
 #include "../../src/mem/mem.c"
 
 uint32_t    mem_size;
-cpu_state_t cpu_state;
-int         cpu_16bitbus, is286 = 1, is6117, cpu_use_exec;
+CPU_DEFINE_TEST_STUB_INIT(._is286 = 1);
 int         cpu_pc98_hooks;
-int         is_pcjr, is_cxsmm;
-cpu_events_t cpu_events;
+int         cpu_prefetch_cycles, cpu_mem_prefetch_cycles, cpu_rom_prefetch_cycles;
+void        mem_debug_check_addr(uint32_t addr, int write) { (void) addr; (void) write; }
+int         agpgart_is_aperture(const mem_mapping_t *map) { (void) map; return 0; }
+const uint32_t *agpgart_cpu_entry(const mem_mapping_t *map, uint32_t addr, _Atomic uint32_t **gen, uint32_t *val, uint32_t *ra) { (void) map; (void) addr; (void) gen; (void) val; (void) ra; return NULL; }
+int         is_pcjr;
 __thread int is_cpu_thread = 1;
-int          cpl_override, cpl_override_wp_exempt, is386ex;
-uintptr_t    mmut_hit_r, mmut_hit_r2, mmut_hit_w;
-uint32_t     mmut_hit_r_page, mmut_hit_r2_page, mmut_hit_w_page;
+void         cpu_switch(x86_cpu_t *cpu) { cpu_cur = cpu; cpu_events_cur = &cpu->_events; cpu_cur_rbp = (uintptr_t) cpu + 128; }
 
 mutex_t *thread_create_mutex(void) { return NULL; }
 int thread_wait_mutex(mutex_t *mutex) { (void) mutex; return 1; }
@@ -20,7 +20,6 @@ void
 cpu_car_reset(void)
 {
 }
-uint8_t ccr1;
 void
 pcjr_waitstates(void *priv)
 {

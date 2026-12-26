@@ -32,7 +32,7 @@
 static monitor_t monitor;
 monitor_t *video_monitor_pending = &monitor;
 bool xtce_active(void) { return false; }
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 uint64_t    tsc;
 uint64_t    CGACONST;
 double      cpuclock;

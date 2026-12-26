@@ -31,6 +31,7 @@
 #include "x86_ops.h"
 #include "x86.h"
 #include "x86seg_common.h"
+#include "x86seg.h"
 #include <86box/machine.h>
 #include <86box/m_xt_xi8088.h>
 #include <86box/config.h>
@@ -83,101 +84,16 @@ uint8_t *rom; /* the virtual ROM */
 uint32_t biosmask;
 uint32_t biosaddr;
 
-uint32_t pccache;
-uint8_t *pccache2;
-int      cpu_fetch_device;
-
-int        readlnext[2];
-int        readlookup[512];
-uintptr_t  old_rl2;
-int        writelnext;
-int        writelookup[256];
-/* Slots filled since the last flush; the rings restart at 0 after a flush. */
-static int readl_used[2];
-static int writel_used;
-
-/* The lookup tables. */
-page_t *page_lookup[1048576] = { 0 };
-uintptr_t readlookup2[2097152] = { 0 };
-/* What a read entry may be used for besides reads, one byte per page.
-   READLOOKUP_FETCH: a code fetch may take the entry without a walk, its RAM
-   page being the bus page the processor's own walk translated the page to;
-   not one that get_phys_noabrt() made (the emulator checking a block's
-   pages) or one a remapping read handler made.
-   READLOOKUP_MOVED: the entry's RAM page is not its bus page (a remapping
-   read handler's, or get_phys()'s for remapped RAM), so get_phys() and
-   get_phys_noabrt() walk rather than take its RAM address for the bus
-   address. Never set together with READLOOKUP_FETCH. */
-uint8_t readlookup_flags[1048576];
-uintptr_t writelookup2[1048576] = { 0 };
-#ifdef LOOKUP_HI_FIRST
-uintptr_t readlookup2_hi[1048576];
-uintptr_t writelookup2_hi[1048576];
-
-/* Set once a compiled access uses them (mem_lookup_hi_start()). They are not
-   kept before that, which DOS programs need not pay for. */
-static int lookup_hi_used;
-#endif
-
-/* Every change of a lookup2 entry goes through these four, which make it in
-   the _hi tables too. A read index from 1048576 up is the compare set. */
-static __inline void
-readlookup2_set(uint32_t index, uintptr_t ptr)
-{
-    readlookup2[index] = ptr;
-#ifdef LOOKUP_HI_FIRST
-    if (lookup_hi_used && ((index - LOOKUP_HI_FIRST) < (1048576 - LOOKUP_HI_FIRST)))
-        readlookup2_hi[index] = ptr;
-#endif
-}
-
-static __inline void
-readlookup2_clear(uint32_t index)
-{
-    readlookup2[index] = LOOKUP_INV;
-#ifdef LOOKUP_HI_FIRST
-    if (lookup_hi_used && (index < 1048576))
-        readlookup2_hi[index] = LOOKUP_INV;
-#endif
-}
-
-static __inline void
-writelookup2_set(uint32_t page, uintptr_t ptr)
-{
-    writelookup2[page] = ptr;
-#ifdef LOOKUP_HI_FIRST
-    if (lookup_hi_used && (page >= LOOKUP_HI_FIRST))
-        writelookup2_hi[page] = ptr;
-#endif
-}
-
-static __inline void
-writelookup2_clear(uint32_t page)
-{
-    writelookup2[page] = LOOKUP_INV;
-#ifdef LOOKUP_HI_FIRST
-    if (lookup_hi_used)
-        writelookup2_hi[page] = LOOKUP_INV;
-#endif
-}
-
-uint32_t mem_logical_addr;
 
 int shadowbios = 0;
 int shadowbios_write;
-int readlnum  = 0;
-int writelnum = 0;
 int cachesize = 256;
-
-uint32_t get_phys_virt;
-uint32_t get_phys_phys;
 
 int mem_a20_key     = 0;
 int mem_a20_alt     = 0;
 int mem_a20_chipset = 0;
 int mem_a20_state   = 0;
 
-int mmuflush        = 0;
 int is_compare      = 0;
 
 uint64_t *byte_dirty_mask;
@@ -185,8 +101,6 @@ uint64_t *byte_code_present_mask;
 
 uint32_t purgable_page_list_head = 0;
 int      purgeable_page_count    = 0;
-
-uint8_t high_page = 0; /* if a high (> 4 gb) page was detected */
 
 mem_mapping_t        *read_mapping[MEM_MAPPINGS_NO];
 mem_mapping_t        *write_mapping[MEM_MAPPINGS_NO];
@@ -274,15 +188,6 @@ typedef struct mem_ap_entry_t {
     int               read_ok; /* read mapping reaches the same host page */
 } mem_ap_entry_t;
 
-static mem_ap_entry_t mem_ap[MEM_AP_ENTRIES];
-static int            mem_ap_used;
-
-/* The translation of linear pages behind a handler (a video card's memory and
-   registers), which the lookup tables never hold. As theirs, an entry stays
-   until a flush, and one for writes is made by a write's walk, which set the
-   dirty bit. Only pages that any CPL may write, so that a hit needs no check
-   of CPL or CR0.WP. The access still goes to the handler. CPU thread only.
-   [0] is for reads, [1] for writes. */
 #define MEM_HP_ENTRIES 64
 #define MEM_HP_VALID   0x00100000
 /* A card's register blocks lie at powers of two from each other. */
@@ -293,17 +198,265 @@ typedef struct mem_hp_entry_t {
     uint32_t phys; /* physical page */
 } mem_hp_entry_t;
 
-static mem_hp_entry_t mem_hp[2][MEM_HP_ENTRIES];
-static int            mem_hp_used;
+#ifndef SEG_LOAD_CACHE_SIZE
+#    define SEG_LOAD_CACHE_SIZE 256
+#endif
+#ifndef CS_LOAD_CACHE_SIZE
+#    define CS_LOAD_CACHE_SIZE 256
+#endif
+#ifndef SEG_LOAD_CACHE_T_DEFINED
+#    define SEG_LOAD_CACHE_T_DEFINED
+typedef struct seg_load_cache_t {
+    uint8_t opaque[64];
+} seg_load_cache_t;
+#endif
+#ifndef CS_LOAD_CACHE_T_DEFINED
+#    define CS_LOAD_CACHE_T_DEFINED
+typedef struct cs_load_cache_t {
+    uint8_t opaque[64];
+} cs_load_cache_t;
+#endif
 
-static void
-mem_hp_clear(void)
+struct cpu_mmu_t {
+    /* Small hot fields first so they share the same cache lines / TLB pages. */
+    uint32_t  mmu_walk_page;
+    uint32_t  mmu_walk_flags;
+    uint32_t  mmu_walk_prev_page;
+    uint32_t  mmu_walk_prev_flags;
+    uint64_t  mmu_walk_frame;
+    uint64_t  mmu_walk_prev_frame;
+
+    mem_ap_entry_t mem_ap[MEM_AP_ENTRIES];
+    int            mem_ap_used;
+    mem_hp_entry_t mem_hp[2][MEM_HP_ENTRIES];
+    int            mem_hp_used;
+
+    int       readlnext[2];
+    int       readl_used[2];
+    uintptr_t old_rl2;
+    int       writelnext;
+    int       writel_used;
+    int       readlnum;
+    int       writelnum;
+    int       mmuflush;
+#ifdef LOOKUP_HI_FIRST
+    /* Set once a compiled access uses the _hi tables (mem_lookup_hi_start()). */
+    int       lookup_hi_used;
+#endif
+
+    int       readlookup[512];
+    int       writelookup[256];
+
+    uint8_t   readlookup_ring3[512];
+    uint8_t   writelookup_ring3[256];
+    uint16_t  readlookup_ring0[512];
+    int       readlookup_ring0_num;
+    uint8_t   writelookup_ring0[256];
+    int       writelookup_ring0_num;
+
+    uint8_t   readlookup_held_slot[512];
+    uint8_t   writelookup_held_slot[256];
+    uintptr_t readlookup_held_ptr[512];
+    uintptr_t writelookup_held_ptr[256];
+    page_t   *writelookup_held_page[256];
+    uint16_t  mem_held_list[64];
+    int       mem_held_list_num;
+
+#ifdef _MSC_VER
+    __declspec(align(64)) seg_load_cache_t _seg_load_cache[SEG_LOAD_CACHE_SIZE];
+    __declspec(align(64)) cs_load_cache_t  _cs_load_cache[CS_LOAD_CACHE_SIZE];
+#else
+    seg_load_cache_t _seg_load_cache[SEG_LOAD_CACHE_SIZE] __attribute__((aligned(64)));
+    cs_load_cache_t  _cs_load_cache[CS_LOAD_CACHE_SIZE] __attribute__((aligned(64)));
+#endif
+
+    /* Large multi-megabyte tables last. */
+    uintptr_t _readlookup2[2097152];
+    uintptr_t _writelookup2[1048576];
+#ifdef LOOKUP_HI_FIRST
+    uintptr_t _readlookup2_hi[1048576];
+    uintptr_t _writelookup2_hi[1048576];
+#endif
+    page_t   *_page_lookup[1048576];
+    uint8_t   _readlookup_flags[1048576];
+    uint16_t  readlookup_held[2097152];
+    uint16_t  writelookup_held[1048576];
+};
+
+static cpu_mmu_t bsp_mmu = {
+    .mmu_walk_page       = 0xffffffff,
+    .mmu_walk_prev_page  = 0xffffffff,
+    .mmu_walk_frame      = 0xffffffffffffffffULL,
+    .mmu_walk_prev_frame = 0xffffffffffffffffULL,
+};
+
+void
+cpu_mmu_bind(x86_cpu_t *cpu, cpu_mmu_t *mmu)
 {
-    if (mem_hp_used) {
-        memset(mem_hp, 0x00, sizeof(mem_hp));
-        mem_hp_used = 0;
+    if (cpu == NULL || mmu == NULL)
+        return;
+
+    cpu->_mmu              = mmu;
+    cpu->_readlookup2      = mmu->_readlookup2;
+    cpu->_writelookup2     = mmu->_writelookup2;
+#ifdef LOOKUP_HI_FIRST
+    cpu->_readlookup2_hi   = mmu->_readlookup2_hi;
+    cpu->_writelookup2_hi  = mmu->_writelookup2_hi;
+#endif
+    cpu->_page_lookup      = mmu->_page_lookup;
+    cpu->_readlookup_flags = mmu->_readlookup_flags;
+    cpu->_seg_load_cache   = mmu->_seg_load_cache;
+    cpu->_cs_load_cache    = mmu->_cs_load_cache;
+}
+
+void
+cpu_mmu_init_bsp(void)
+{
+    if (cpu_bsp._mmu == NULL) {
+        cpu_mmu_bind(&cpu_bsp, &bsp_mmu);
+        bsp_mmu.mmu_walk_page       = 0xffffffff;
+        bsp_mmu.mmu_walk_prev_page  = 0xffffffff;
+        bsp_mmu.mmu_walk_frame      = 0xffffffffffffffffULL;
+        bsp_mmu.mmu_walk_prev_frame = 0xffffffffffffffffULL;
+        for (int c = 0; c < 512; c++) {
+            bsp_mmu.readlookup[c] = (int) 0xffffffff;
+            if (c < 256)
+                bsp_mmu.writelookup[c] = (int) 0xffffffff;
+        }
+        memset(bsp_mmu._readlookup2, 0xff, sizeof(bsp_mmu._readlookup2));
+        memset(bsp_mmu._writelookup2, 0xff, sizeof(bsp_mmu._writelookup2));
     }
 }
+
+cpu_mmu_t *
+cpu_mmu_alloc(void)
+{
+    cpu_mmu_t *mmu = (cpu_mmu_t *) calloc(1, sizeof(cpu_mmu_t));
+    if (mmu == NULL)
+        return NULL;
+
+    mmu->mmu_walk_page       = 0xffffffff;
+    mmu->mmu_walk_prev_page  = 0xffffffff;
+    mmu->mmu_walk_frame      = 0xffffffffffffffffULL;
+    mmu->mmu_walk_prev_frame = 0xffffffffffffffffULL;
+    for (int c = 0; c < 512; c++) {
+        mmu->readlookup[c] = (int) 0xffffffff;
+        if (c < 256)
+            mmu->writelookup[c] = (int) 0xffffffff;
+    }
+    memset(mmu->_readlookup2, 0xff, sizeof(mmu->_readlookup2));
+    memset(mmu->_writelookup2, 0xff, sizeof(mmu->_writelookup2));
+    return mmu;
+}
+
+void
+cpu_mmu_free(cpu_mmu_t *mmu)
+{
+    if (mmu != NULL && mmu != &bsp_mmu)
+        free(mmu);
+}
+
+#define cur_mmu               (cpu_cur->_mmu)
+#undef readlookup2
+#undef writelookup2
+#undef page_lookup
+#undef readlookup_flags
+#define readlookup2           (cur_mmu->_readlookup2)
+#define writelookup2          (cur_mmu->_writelookup2)
+#define page_lookup           (cur_mmu->_page_lookup)
+#define readlookup_flags      (cur_mmu->_readlookup_flags)
+#ifdef LOOKUP_HI_FIRST
+#undef readlookup2_hi
+#undef writelookup2_hi
+#define readlookup2_hi        (cur_mmu->_readlookup2_hi)
+#define writelookup2_hi       (cur_mmu->_writelookup2_hi)
+#endif
+
+/* Every change of a lookup2 entry goes through these four, which make it in
+   the _hi tables too. A read index from 1048576 up is the compare set. */
+static __inline void
+readlookup2_set_mmu(cpu_mmu_t * const mmu, uint32_t index, uintptr_t ptr)
+{
+    mmu->_readlookup2[index] = ptr;
+#ifdef LOOKUP_HI_FIRST
+    if (mmu->lookup_hi_used && ((index - LOOKUP_HI_FIRST) < (1048576 - LOOKUP_HI_FIRST)))
+        mmu->_readlookup2_hi[index] = ptr;
+#endif
+}
+
+static __inline void
+readlookup2_clear_mmu(cpu_mmu_t * const mmu, uint32_t index)
+{
+    mmu->_readlookup2[index] = LOOKUP_INV;
+#ifdef LOOKUP_HI_FIRST
+    if (mmu->lookup_hi_used && (index < 1048576))
+        mmu->_readlookup2_hi[index] = LOOKUP_INV;
+#endif
+}
+
+static __inline void
+writelookup2_set_mmu(cpu_mmu_t * const mmu, uint32_t page, uintptr_t ptr)
+{
+    mmu->_writelookup2[page] = ptr;
+#ifdef LOOKUP_HI_FIRST
+    if (mmu->lookup_hi_used && (page >= LOOKUP_HI_FIRST))
+        mmu->_writelookup2_hi[page] = ptr;
+#endif
+}
+
+static __inline void
+writelookup2_clear_mmu(cpu_mmu_t * const mmu, uint32_t page)
+{
+    mmu->_writelookup2[page] = LOOKUP_INV;
+#ifdef LOOKUP_HI_FIRST
+    if (mmu->lookup_hi_used)
+        mmu->_writelookup2_hi[page] = LOOKUP_INV;
+#endif
+}
+
+#ifdef LOOKUP_HI_FIRST
+#define lookup_hi_used        (cur_mmu->lookup_hi_used)
+#endif
+
+#define readlookup2_set(index, ptr)   readlookup2_set_mmu(cur_mmu, (index), (ptr))
+#define readlookup2_clear(index)      readlookup2_clear_mmu(cur_mmu, (index))
+#define writelookup2_set(page, ptr)   writelookup2_set_mmu(cur_mmu, (page), (ptr))
+#define writelookup2_clear(page)      writelookup2_clear_mmu(cur_mmu, (page))
+#define readlookup            (cur_mmu->readlookup)
+#define readlnext             (cur_mmu->readlnext)
+#define readl_used            (cur_mmu->readl_used)
+#define old_rl2               (cur_mmu->old_rl2)
+#define writelookup           (cur_mmu->writelookup)
+#define writelnext            (cur_mmu->writelnext)
+#define writel_used           (cur_mmu->writel_used)
+#define readlnum              (cur_mmu->readlnum)
+#define writelnum             (cur_mmu->writelnum)
+#define mmuflush              (cur_mmu->mmuflush)
+#define readlookup_held       (cur_mmu->readlookup_held)
+#define writelookup_held      (cur_mmu->writelookup_held)
+#define readlookup_held_slot  (cur_mmu->readlookup_held_slot)
+#define writelookup_held_slot (cur_mmu->writelookup_held_slot)
+#define readlookup_held_ptr   (cur_mmu->readlookup_held_ptr)
+#define writelookup_held_ptr  (cur_mmu->writelookup_held_ptr)
+#define writelookup_held_page (cur_mmu->writelookup_held_page)
+#define mem_held_list         (cur_mmu->mem_held_list)
+#define mem_held_list_num     (cur_mmu->mem_held_list_num)
+#define readlookup_ring3      (cur_mmu->readlookup_ring3)
+#define writelookup_ring3     (cur_mmu->writelookup_ring3)
+#define readlookup_ring0      (cur_mmu->readlookup_ring0)
+#define readlookup_ring0_num  (cur_mmu->readlookup_ring0_num)
+#define writelookup_ring0     (cur_mmu->writelookup_ring0)
+#define writelookup_ring0_num (cur_mmu->writelookup_ring0_num)
+#define mmu_walk_page         (cur_mmu->mmu_walk_page)
+#define mmu_walk_flags        (cur_mmu->mmu_walk_flags)
+#define mmu_walk_prev_page    (cur_mmu->mmu_walk_prev_page)
+#define mmu_walk_prev_flags   (cur_mmu->mmu_walk_prev_flags)
+#define mmu_walk_frame        (cur_mmu->mmu_walk_frame)
+#define mmu_walk_prev_frame   (cur_mmu->mmu_walk_prev_frame)
+#define mem_ap                (cur_mmu->mem_ap)
+#define mem_ap_used           (cur_mmu->mem_ap_used)
+#define mem_hp                (cur_mmu->mem_hp)
+#define mem_hp_used           (cur_mmu->mem_hp_used)
 
 static void
 mem_ap_clear(void)
@@ -315,37 +468,14 @@ mem_ap_clear(void)
     }
 }
 
-/* An entry added by an access made for ring 3 under cpl_override (descriptor
-   tables, the TSS) to a page ring 3 may not use takes its slot and is
-   charged as any other, but is held out of the tables, which carry no
-   user/supervisor bit. While the CPU stays in ring 3 only such accesses are
-   served from it, as the table would serve them, and a ring 3 access walks
-   and faults; when the CPU leaves ring 3 it goes into the tables
-   (mem_held_release()). Per page (read: per set), the slot + 1 of the entry
-   held, good only while that slot is marked held and still names the page:
-   a flush, which may come from a device thread, ends an entry by clearing
-   its slot as it always has, and writes nothing here. A write entry holds
-   what writelookup2 and page_lookup would. */
-static uint16_t  readlookup_held[2097152];
-static uint16_t  writelookup_held[1048576];
-static uint8_t   readlookup_held_slot[512];
-static uint8_t   writelookup_held_slot[256];
-static uintptr_t readlookup_held_ptr[512];
-static uintptr_t writelookup_held_ptr[256];
-static page_t   *writelookup_held_page[256];
-
-/* Not zero while an entry may be held: the entries held since the CPU last
-   left ring 3, up to INT_MAX, where the count stays until the CPU leaves
-   ring 3. Written by the CPU thread only, as is the list of their
-   slots (write slots from 512) for mem_held_promote(); one more than the
-   size means the list overflowed and the slots get scanned. */
-int              mem_held_num;
-static uint16_t  mem_held_list[64];
-static int       mem_held_list_num;
-
 void
 resetreadlookup(void)
 {
+    if (cur_mmu == NULL && cpu_cur == &cpu_bsp)
+        cpu_mmu_init_bsp();
+    if (cur_mmu == NULL)
+        return;
+
     mem_ap_clear();
     mmut_hit_r  = (uintptr_t) LOOKUP_INV;
     mmut_hit_r2 = (uintptr_t) LOOKUP_INV;
@@ -376,10 +506,12 @@ resetreadlookup(void)
     codegen_link_epoch_move();
 
     memset(writelookup2, 0xff, (1 << 20) * sizeof(uintptr_t));
+    memset(cur_mmu->_seg_load_cache, 0x00, sizeof(cur_mmu->_seg_load_cache));
+    memset(cur_mmu->_cs_load_cache, 0x00, sizeof(cur_mmu->_cs_load_cache));
 #ifdef LOOKUP_HI_FIRST
     if (lookup_hi_used) {
-        memset(readlookup2_hi, 0xff, sizeof(readlookup2_hi));
-        memset(writelookup2_hi, 0xff, sizeof(writelookup2_hi));
+        memset(cur_mmu->_readlookup2_hi, 0xff, sizeof(cur_mmu->_readlookup2_hi));
+        memset(cur_mmu->_writelookup2_hi, 0xff, sizeof(cur_mmu->_writelookup2_hi));
     }
 #endif
 
@@ -393,35 +525,18 @@ resetreadlookup(void)
     high_page     = 0;
 }
 
-/* Whether a ring 3 access may use each lookup entry: set when the entry is
-   added, from the page walk that translated it (flushmmucache_ring3()). */
-static uint8_t readlookup_ring3[512];
-static uint8_t writelookup_ring3[256];
-
-/* The slots of the entries ring 3 may not use, added since the last flush,
-   so that entering ring 3 visits only those and not the whole tables. A
-   slot may have been reused since, so its bit is checked again. One more
-   than the size means the list overflowed and the tables get scanned. */
-static uint16_t readlookup_ring0[512];
-static int      readlookup_ring0_num;
-static uint8_t  writelookup_ring0[256];
-static int      writelookup_ring0_num;
-
-/* The page of the last successful walk and its combined user (bit 2) and
-   writable (bit 1) bits, for the ring 3 bits of the lookup entries, and
-   MMU_WALK_WP_EXEMPT when the walk let a write through only because its
-   cpl_override kind is exempt from CR0.WP. */
-static uint32_t mmu_walk_page = 0xffffffff;
-static uint32_t mmu_walk_flags;
-
-/* The walk before it: an access across a page boundary walks both pages
-   before the first one's entry is added. */
-static uint32_t mmu_walk_prev_page = 0xffffffff;
-static uint32_t mmu_walk_prev_flags;
-
-/* The bus pages those two walks translated to. */
-static uint64_t mmu_walk_frame      = 0xffffffffffffffffULL;
-static uint64_t mmu_walk_prev_frame = 0xffffffffffffffffULL;
+void
+resetreadlookup_cpu(x86_cpu_t *cpu)
+{
+    x86_cpu_t *saved = cpu_cur;
+    if (cpu == NULL)
+        return;
+    if (cpu != cpu_cur)
+        cpu_switch(cpu);
+    resetreadlookup();
+    if (saved != cpu_cur)
+        cpu_switch(saved);
+}
 
 /* An access that reaches memory without a walk that records (the 386 loop's
    walks, the walk that raises nothing, physical accesses) leaves no frame,
@@ -539,6 +654,10 @@ mem_held_lock_drop(void)
 void
 mem_lookup_hi_start(void)
 {
+    if (cur_mmu == NULL && cpu_cur == &cpu_bsp)
+        cpu_mmu_init_bsp();
+    if (cur_mmu == NULL)
+        return;
     if (lookup_hi_used)
         return;
     mem_held_lock_take();
@@ -770,7 +889,7 @@ mem_ap_walked(const mem_ap_entry_t *e, uint32_t addr)
     mmu_walk_page    = addr >> 12;
     mmu_walk_flags   = 6;
     mmu_walk_frame   = e->pte & ~0xfff;
-    addr64a[0]       = (e->pte & ~0xfff) + (addr & 0xfff);
+    cpu_addr64a[0]       = (e->pte & ~0xfff) + (addr & 0xfff);
     mem_logical_addr = 0xffffffff;
 }
 
@@ -813,8 +932,19 @@ mem_hp_fill(uint32_t addr, uint32_t phys, const mem_mapping_t *map, int rw)
 static void
 flush_read_lookup(void)
 {
-    mem_ap_clear();
-    mem_hp_clear();
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    cpu_mmu_t * const mmu     = cpu_cur->_mmu;
+#undef cur_mmu
+#define cur_mmu mmu
+    if (mem_ap_used) {
+        for (int _i = 0; _i < MEM_AP_ENTRIES; _i++)
+            mem_ap[_i].tag = 0;
+        mem_ap_used = 0;
+    }
+    if (mem_hp_used) {
+        memset(mem_hp, 0, sizeof(mem_hp));
+        mem_hp_used = 0;
+    }
     /* The page tables may have changed (CR3 load, INVLPG), so the last walk
        no longer describes them. */
     mmu_walk_page        = 0xffffffff;
@@ -827,11 +957,14 @@ flush_read_lookup(void)
 
     mem_held_lock_take();
     for (int set = 0; set < 2; set++) {
-        for (int c = set << 8; c < ((set << 8) + readl_used[set]); c++) {
-            if (readlookup[c] != (int) 0xffffffff) {
-                readlookup2_clear(readlookup[c]);
-                readlookup2_clear(readlookup[c] | 1048576);
-                readlookup_flags[readlookup[c]] = 0;
+        const int base = set << 8;
+        const int end  = base + readl_used[set];
+        for (int c = base; c < end; c++) {
+            const int rl = readlookup[c];
+            if (rl != (int) 0xffffffff) {
+                readlookup2_clear_mmu(mmu, (uint32_t) rl);
+                readlookup2_clear_mmu(mmu, (uint32_t) rl | 1048576);
+                mmu->_readlookup_flags[rl] = 0;
                 readlookup[c]                   = 0xffffffff;
             }
         }
@@ -840,33 +973,50 @@ flush_read_lookup(void)
     }
     mem_held_lock_drop();
     codegen_link_epoch_move();
+#undef cur_mmu
+#define cur_mmu (cpu_cur->_mmu)
 }
 
 static void
 flush_write_lookup(void)
 {
-    mem_ap_clear();
-    mem_hp_clear();
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    cpu_mmu_t * const mmu     = cpu_cur->_mmu;
+#undef cur_mmu
+#define cur_mmu mmu
+    if (mem_ap_used) {
+        for (int _i = 0; _i < MEM_AP_ENTRIES; _i++)
+            mem_ap[_i].tag = 0;
+        mem_ap_used = 0;
+    }
+    if (mem_hp_used) {
+        memset(mem_hp, 0, sizeof(mem_hp));
+        mem_hp_used = 0;
+    }
     writelookup_ring0_num = 0;
     if (is_cpu_thread)
         mmut_hit_w = (uintptr_t) LOOKUP_INV;
 
     mem_held_lock_take();
     for (int c = 0; c < writel_used; c++) {
-        if (writelookup[c] != (int) 0xffffffff) {
-            page_lookup[writelookup[c]] = NULL;
-            writelookup2_clear(writelookup[c]);
+        const int wl = writelookup[c];
+        if (wl != (int) 0xffffffff) {
+            mmu->_page_lookup[wl] = NULL;
+            writelookup2_clear_mmu(mmu, (uint32_t) wl);
             writelookup[c] = 0xffffffff;
         }
     }
     writel_used = 0;
     writelnext  = 0;
     mem_held_lock_drop();
+#undef cur_mmu
+#define cur_mmu (cpu_cur->_mmu)
 }
 
 void
 flushmmucache(void)
 {
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
     flush_read_lookup();
     flush_write_lookup();
     mmuflush++;
@@ -877,6 +1027,46 @@ flushmmucache(void)
 #ifdef USE_DYNAREC
     codegen_flush();
 #endif
+}
+
+void
+flushmmucache_all(void)
+{
+    x86_cpu_t *saved = cpu_cur;
+    for (int i = 0; i < cpu_count; i++) {
+        if (cpu_instances[i] != NULL && cpu_instances[i]->_mmu != NULL) {
+            if (cpu_instances[i] != cpu_cur)
+                cpu_switch(cpu_instances[i]);
+            flush_read_lookup();
+            flush_write_lookup();
+            mmuflush++;
+            pccache  = (uint32_t) 0xffffffff;
+            pccache2 = (uint8_t *) 0xffffffff;
+            memset(cur_mmu->_seg_load_cache, 0x00, sizeof(cur_mmu->_seg_load_cache));
+            memset(cur_mmu->_cs_load_cache, 0x00, sizeof(cur_mmu->_cs_load_cache));
+        }
+    }
+    if (saved != cpu_cur)
+        cpu_switch(saved);
+#ifdef USE_DYNAREC
+    codegen_flush();
+#endif
+}
+
+void
+flushmmucache_write_all(void)
+{
+    x86_cpu_t *saved = cpu_cur;
+    for (int i = 0; i < cpu_count; i++) {
+        if (cpu_instances[i] != NULL && cpu_instances[i]->_mmu != NULL) {
+            if (cpu_instances[i] != cpu_cur)
+                cpu_switch(cpu_instances[i]);
+            flush_write_lookup();
+            mmuflush++;
+        }
+    }
+    if (saved != cpu_cur)
+        cpu_switch(saved);
 }
 
 void
@@ -907,27 +1097,35 @@ flushmmucache_nopc(void)
 }
 
 static void
-drop_ring0_read_entry(int c)
+drop_ring0_read_entry(cpu_mmu_t * const mmu, int c)
 {
+#undef cur_mmu
+#define cur_mmu mmu
     const uint32_t page = (uint32_t) readlookup[c];
-
     if ((page < 1048576) && !readlookup_ring3[c]) {
-        readlookup2_clear(page);
-        readlookup_flags[page] = 0;
-        readlookup2_clear(page | 1048576);
+        readlookup2_clear_mmu(mmu, page);
+        mmu->_readlookup_flags[page] = 0;
+        readlookup2_clear_mmu(mmu, page | 1048576);
         readlookup[c] = 0xffffffff;
         codegen_link_epoch_move_cpu();
     }
+#undef cur_mmu
+#define cur_mmu (cpu_cur->_mmu)
 }
 
 static void
-drop_ring0_write_entry(int c)
+drop_ring0_write_entry(cpu_mmu_t * const mmu, int c)
 {
-    if ((writelookup[c] != (int) 0xffffffff) && !writelookup_ring3[c]) {
-        page_lookup[writelookup[c]] = NULL;
-        writelookup2_clear(writelookup[c]);
+#undef cur_mmu
+#define cur_mmu mmu
+    const int wl = writelookup[c];
+    if ((wl != (int) 0xffffffff) && !writelookup_ring3[c]) {
+        mmu->_page_lookup[wl] = NULL;
+        writelookup2_clear_mmu(mmu, (uint32_t) wl);
         writelookup[c] = 0xffffffff;
     }
+#undef cur_mmu
+#define cur_mmu (cpu_cur->_mmu)
 }
 
 /* Entering ring 3. The lookup tables carry no user/supervisor bit, and an
@@ -942,48 +1140,61 @@ drop_ring0_write_entry(int c)
 void
 flushmmucache_ring3(void)
 {
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    cpu_mmu_t * const mmu     = cpu_cur->_mmu;
+#undef cur_mmu
+#define cur_mmu mmu
     mmut_hit_r  = (uintptr_t) LOOKUP_INV;
     mmut_hit_r2 = (uintptr_t) LOOKUP_INV;
     mmut_hit_w  = (uintptr_t) LOOKUP_INV;
     if (readlookup_ring0_num > 512) {
         for (int set = 0; set < 2; set++) {
-            for (int c = set << 8; c < ((set << 8) + readl_used[set]); c++)
-                drop_ring0_read_entry(c);
+            const int base = set << 8;
+            const int end  = base + readl_used[set];
+            for (int c = base; c < end; c++)
+                drop_ring0_read_entry(mmu, c);
         }
     } else {
         for (int i = 0; i < readlookup_ring0_num; i++)
-            drop_ring0_read_entry(readlookup_ring0[i]);
+            drop_ring0_read_entry(mmu, readlookup_ring0[i]);
     }
     readlookup_ring0_num = 0;
 
     if (writelookup_ring0_num > 256) {
         for (int c = 0; c < writel_used; c++)
-            drop_ring0_write_entry(c);
+            drop_ring0_write_entry(mmu, c);
     } else {
         for (int i = 0; i < writelookup_ring0_num; i++)
-            drop_ring0_write_entry(writelookup_ring0[i]);
+            drop_ring0_write_entry(mmu, writelookup_ring0[i]);
     }
     writelookup_ring0_num = 0;
+#undef cur_mmu
+#define cur_mmu (cpu_cur->_mmu)
 }
 
 void
 mem_flush_write_page(uint32_t addr, UNUSED(uint32_t virt))
 {
-    const page_t *page_target = &pages[addr >> 12];
+    x86_cpu_t * const cpu_cur     = cpu_cur_inline();
+    cpu_mmu_t * const mmu         = cpu_cur->_mmu;
+#undef cur_mmu
+#define cur_mmu mmu
+    const page_t     *page_target = &pages[addr >> 12];
     /* Where the page is stored, if not at ram[addr] (remapped RAM). */
-    const uint8_t *mem        = ((page_target->mem != NULL) && (page_target->mem != page_ff)) ? page_target->mem : NULL;
+    const uint8_t    *mem         = ((page_target->mem != NULL) && (page_target->mem != page_ff)) ? page_target->mem : NULL;
 
     mmut_hit_w = (uintptr_t) LOOKUP_INV;
 
     for (uint16_t c = 0; c < 256; c++) {
-        if (writelookup[c] != (int) 0xffffffff) {
+        const int wl = writelookup[c];
+        if (wl != (int) 0xffffffff) {
             /* Match every virtual alias of the physical page, not only the
                one being compiled, as each holds its own RAM offset. */
-            uintptr_t     virt_page = (uintptr_t) (uint32_t) writelookup[c] << 12;
+            uintptr_t     virt_page = (uintptr_t) (uint32_t) wl << 12;
             uintptr_t     target    = (uintptr_t) &ram[(uintptr_t) (addr & ~0xfff) - virt_page];
-            uintptr_t     w2        = writelookup2[writelookup[c]];
-            const page_t *pl        = page_lookup[writelookup[c]];
-            int           held      = mem_held_num ? writelookup_held_at(writelookup[c]) : -1;
+            uintptr_t     w2        = mmu->_writelookup2[wl];
+            const page_t *pl        = mmu->_page_lookup[wl];
+            int           held      = mem_held_num ? writelookup_held_at(wl) : -1;
 
             /* An entry held counts as what it would have put in the tables. */
             if (held >= 0) {
@@ -1009,6 +1220,8 @@ mem_flush_write_page(uint32_t addr, UNUSED(uint32_t virt))
             }
         }
     }
+#undef cur_mmu
+#define cur_mmu (cpu_cur->_mmu)
 }
 
 #define mmutranslate_read(addr)  mmutranslatereal(addr, 0)
@@ -1034,9 +1247,7 @@ static uint8_t mem_unbacked_pt_page[MEM_GRANULARITY_SIZE];
 #define rammap(x)                ((uint32_t *) rammap_backing(x))[((x) >> 2) & MEM_GRANULARITY_QMASK]
 #define rammap64(x)              ((uint64_t *) rammap_backing(x))[((x) >> 3) & MEM_GRANULARITY_PMASK]
 
-/* The PAE page-directory-pointer table entries, loaded with CR3 and kept
-   until CR3 is loaded again (Pentium Pro vol. 3, 3.8). */
-uint64_t pae_pdpte[4];
+/* The PAE page-directory-pointer table entries live in cpu_cur->_pae_pdpte. */
 
 /* A CR3 load with PAE on: #GP(0) for a present entry with reserved bits
    set (answers 1), otherwise the four entries are loaded. */
@@ -1118,14 +1329,18 @@ mmu_walk_denied(uint64_t f, int rw, int user, int wp)
 static __inline uint64_t
 mmutranslatereal_normal(uint32_t addr, int rw)
 {
-    uint32_t  temp;
-    uint32_t  temp2;
-    uint32_t  temp3;
-    uint32_t  addr2;
-    uint32_t *pde;
-    uint32_t *pte;
-    const int user = (CPL == 3) && !cpl_override;
-    const int wp   = (is486 || isibm486) && (cr0 & WP_FLAG);
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    cpu_mmu_t * const mmu     = cpu_cur->_mmu;
+    uint32_t          temp;
+    uint32_t          temp2;
+    uint32_t          temp3;
+    uint32_t          addr2;
+    uint32_t         *pde;
+    uint32_t         *pte;
+    const int         user = (CPL == 3) && !cpl_override;
+    const int         wp   = (is486 || isibm486) && (cr0 & WP_FLAG);
+#undef cur_mmu
+#define cur_mmu mmu
 
     if (cpu_state.abrt)
         return 0xffffffffffffffffULL;
@@ -1145,8 +1360,8 @@ mmutranslatereal_normal(uint32_t addr, int rw)
         mmu_walk_prev_page  = mmu_walk_page;
         mmu_walk_prev_flags = mmu_walk_flags;
         mmu_walk_prev_frame = mmu_walk_frame;
-        mmu_walk_page  = addr >> 12;
-        mmu_walk_flags = (temp & 6) | mmu_walk_wp_exempt(rw, temp);
+        mmu_walk_page       = addr >> 12;
+        mmu_walk_flags      = (temp & 6) | mmu_walk_wp_exempt(rw, temp);
 
         uint64_t page = temp & ~0x3fffff;
         if (cpu_features & CPU_FEATURE_PSE36)
@@ -1169,9 +1384,11 @@ mmutranslatereal_normal(uint32_t addr, int rw)
     mmu_walk_prev_page  = mmu_walk_page;
     mmu_walk_prev_flags = mmu_walk_flags;
     mmu_walk_prev_frame = mmu_walk_frame;
-    mmu_walk_page  = addr >> 12;
-    mmu_walk_flags = (temp3 & 6) | mmu_walk_wp_exempt(rw, temp3);
-    mmu_walk_frame = temp & ~0xfff;
+    mmu_walk_page       = addr >> 12;
+    mmu_walk_flags      = (temp3 & 6) | mmu_walk_wp_exempt(rw, temp3);
+    mmu_walk_frame      = temp & ~0xfff;
+#undef cur_mmu
+#define cur_mmu (cpu_cur->_mmu)
 
     return (uint64_t) ((temp & ~0xfff) + (addr & 0xfff));
 }
@@ -1242,9 +1459,16 @@ mmutranslatereal_pae(uint32_t addr, int rw)
     return ((temp & ~0xfffULL) + ((uint64_t) (addr & 0xfff))) & 0x000000ffffffffffULL;
 }
 
+static __inline x86_cpu_t *
+mem_cpu_cur(void)
+{
+    return cpu_cur_inline();
+}
+
 uint64_t
 mmutranslatereal(uint32_t addr, int rw)
 {
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
     /* Fast path to return invalid without any call if an exception has occurred beforehand. */
     if (cpu_state.abrt)
         return 0xffffffffffffffffULL;
@@ -1386,13 +1610,17 @@ mem_addr_translate(uint32_t addr, uint32_t chunk_start, uint32_t len)
 void
 addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
 {
-    uint32_t large_offset = is_compare ? 1048576 : 0;
-    uint32_t small_offset = is_compare ? 256 : 0;
-    uint32_t index        = large_offset | (virt >> 12);
-    int *    rln          = &(readlnext[is_compare]);
-    int      cur_rln      = *rln | (int) small_offset;
-    int      held         = -1;
-    uintptr_t ptr;
+    x86_cpu_t * const cpu_cur      = cpu_cur_inline();
+    cpu_mmu_t * const mmu          = cpu_cur->_mmu;
+#undef cur_mmu
+#define cur_mmu mmu
+    uint32_t          large_offset = is_compare ? 1048576 : 0;
+    uint32_t          small_offset = is_compare ? 256 : 0;
+    uint32_t          index        = large_offset | (virt >> 12);
+    int              *rln          = &(readlnext[is_compare]);
+    int               cur_rln      = *rln | (int) small_offset;
+    int               held         = -1;
+    uintptr_t         ptr;
 
     /* Nothing goes in while a debug register breakpoint is armed, so that
        every access is checked (cpu_dr7_update()). Nothing goes in from a
@@ -1405,7 +1633,7 @@ addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
     if (GDBSTUB_WATCHED(virt))
         return;
 
-    if (readlookup2[index] != (uintptr_t) LOOKUP_INV)
+    if (mmu->_readlookup2[index] != (uintptr_t) LOOKUP_INV)
         return;
 
     /* Held: the page is in already. An access that is not one of those the
@@ -1419,16 +1647,17 @@ addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
     }
 
     if (readlookup[cur_rln] != (int) 0xffffffff) {
+        const uint32_t old_v = (uint32_t) readlookup[cur_rln];
         /* An entry a string instruction saved for this page goes with it
            (386_common.h). */
-        if (is_cpu_thread && ((uint32_t) readlookup[cur_rln] == (is_compare ? mmut_hit_r2_page : mmut_hit_r_page)))
+        if (is_cpu_thread && (old_v == (is_compare ? mmut_hit_r2_page : mmut_hit_r_page)))
             *(is_compare ? &mmut_hit_r2 : &mmut_hit_r) = (uintptr_t) LOOKUP_INV;
-        readlookup2_clear(large_offset | readlookup[cur_rln]);
+        readlookup2_clear_mmu(mmu, large_offset | old_v);
         codegen_link_epoch_move_cpu();
         if (!large_offset)
-            readlookup_flags[readlookup[cur_rln]] = 0;
+            mmu->_readlookup_flags[old_v] = 0;
         if (mem_held_num)
-            readlookup_held[large_offset | readlookup[cur_rln]] = 0;
+            readlookup_held[large_offset | old_v] = 0;
     }
 
     /* Held when the page's own walk says ring 3 may not read it; the bit
@@ -1436,11 +1665,11 @@ addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
     ptr = (uintptr_t) &ram[(uintptr_t) (ram_addr & ~0xFFF) - (uintptr_t) (virt & ~0xfff)];
     if (!large_offset) {
         if ((phys ^ ram_addr) & ~0xfff)
-            readlookup_flags[index] = READLOOKUP_MOVED;
+            mmu->_readlookup_flags[index] = READLOOKUP_MOVED;
         else if ((cr0 >> 31) && (mmu_walk_frame_of(virt) == (uint64_t) ((ptr + (virt & ~0xfff)) - (uintptr_t) ram)))
-            readlookup_flags[index] = READLOOKUP_FETCH;
+            mmu->_readlookup_flags[index] = READLOOKUP_FETCH;
         else
-            readlookup_flags[index] = 0;
+            mmu->_readlookup_flags[index] = 0;
     }
     if (cpl_override && (CPL == 3) && mmu_walk_denies(virt, 4)) {
         readlookup_held_ptr[cur_rln]  = ptr;
@@ -1450,7 +1679,7 @@ addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
             mem_held_num++;
         mem_held_listed(cur_rln);
     } else {
-        readlookup2_set(index, ptr);
+        readlookup2_set_mmu(mmu, index, ptr);
         if (mem_held_num)
             readlookup_held_slot[cur_rln] = 0;
     }
@@ -1462,11 +1691,13 @@ addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
             readlookup_ring0[readlookup_ring0_num] = cur_rln;
         readlookup_ring0_num++;
     }
-    *rln                = (*rln + 1) & (cachesize - 1);
+    *rln = (*rln + 1) & (cachesize - 1);
     if (readl_used[is_compare] < cachesize)
         readl_used[is_compare]++;
 
     cycles -= 9;
+#undef cur_mmu
+#define cur_mmu (cpu_cur->_mmu)
 }
 
 void
@@ -1487,10 +1718,15 @@ addwritelookup(uint32_t virt, uint32_t phys)
 void
 addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
 {
-    page_t   *pl    = NULL;
-    uintptr_t ptr   = (uintptr_t) LOOKUP_INV;
-    uintptr_t carry = (uintptr_t) LOOKUP_INV;
-    int       held  = -1;
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    cpu_mmu_t * const mmu     = cpu_cur->_mmu;
+#undef cur_mmu
+#define cur_mmu mmu
+    const uint32_t    vpage   = virt >> 12;
+    page_t           *pl      = NULL;
+    uintptr_t         ptr     = (uintptr_t) LOOKUP_INV;
+    uintptr_t         carry   = (uintptr_t) LOOKUP_INV;
+    int               held    = -1;
 
     /* As in addreadlookup(), device threads included: a device-thread
        physical write has no linear address, mem_logical_addr then holds the
@@ -1503,7 +1739,7 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
     if (GDBSTUB_WATCHED(virt))
         return;
 
-    if (page_lookup[virt >> 12])
+    if (mmu->_page_lookup[vpage])
         return;
 
     /* No entry for a write that its walk let through only because its kind
@@ -1516,11 +1752,11 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
        a page held for writelookup2 alone gets a new entry as one in that
        table does; what it holds for writelookup2 stays with it. */
     if (mem_held_num)
-        held = writelookup_held_at(virt >> 12);
+        held = writelookup_held_at(vpage);
     if (held >= 0) {
         if (!cpl_override || (CPL != 3)) {
             mem_held_promote_write(held);
-            if (page_lookup[virt >> 12])
+            if (mmu->_page_lookup[vpage])
                 return;
         } else if (writelookup_held_page[held])
             return;
@@ -1528,17 +1764,19 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
             carry = writelookup_held_ptr[held];
     }
 
-    if (writelookup[writelnext] != -1) {
+    const int wln    = writelnext;
+    const int old_wl = writelookup[wln];
+    if (old_wl != -1) {
         /* An entry a string instruction saved for this page goes with it
            (386_common.h). */
-        if (is_cpu_thread && ((uint32_t) writelookup[writelnext] == mmut_hit_w_page))
+        if (is_cpu_thread && ((uint32_t) old_wl == mmut_hit_w_page))
             mmut_hit_w = (uintptr_t) LOOKUP_INV;
-        page_lookup[writelookup[writelnext]] = NULL;
-        writelookup2_clear(writelookup[writelnext]);
+        mmu->_page_lookup[old_wl] = NULL;
+        writelookup2_clear_mmu(mmu, (uint32_t) old_wl);
         if (mem_held_num)
-            writelookup_held[writelookup[writelnext]] = 0;
+            writelookup_held[old_wl] = 0;
     }
-    if ((carry != (uintptr_t) LOOKUP_INV) && (writelookup_held_at(virt >> 12) < 0))
+    if ((carry != (uintptr_t) LOOKUP_INV) && (writelookup_held_at(vpage) < 0))
         carry = (uintptr_t) LOOKUP_INV;
 
     /* A page holds code not only when a block starts in it (block) but also
@@ -1556,38 +1794,40 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
 
     /* Held when the page's own walk says ring 3 may not write it. */
     if (cpl_override && (CPL == 3) && mmu_walk_denies(virt, 6)) {
-        writelookup_held_page[writelnext] = pl;
-        writelookup_held_ptr[writelnext]  = pl ? carry : ptr;
-        writelookup_held[virt >> 12]      = writelnext + 1;
-        writelookup_held_slot[writelnext] = 1;
+        writelookup_held_page[wln] = pl;
+        writelookup_held_ptr[wln]  = pl ? carry : ptr;
+        writelookup_held[vpage]    = wln + 1;
+        writelookup_held_slot[wln] = 1;
         if (mem_held_num < INT_MAX)
             mem_held_num++;
-        mem_held_listed(512 + writelnext);
+        mem_held_listed(512 + wln);
     } else {
         if (pl) {
-            page_lookup[virt >> 12] = pl;
+            mmu->_page_lookup[vpage] = pl;
             if (carry != (uintptr_t) LOOKUP_INV)
-                writelookup2_set(virt >> 12, carry);
+                writelookup2_set_mmu(mmu, vpage, carry);
         } else
-            writelookup2_set(virt >> 12, ptr);
+            writelookup2_set_mmu(mmu, vpage, ptr);
         if (mem_held_num) {
-            writelookup_held_slot[writelnext] = 0;
-            writelookup_held[virt >> 12]      = 0;
+            writelookup_held_slot[wln] = 0;
+            writelookup_held[vpage]    = 0;
         }
     }
 
-    writelookup_ring3[writelnext] = mmu_ring3_may_use(virt, 6);
-    if (!writelookup_ring3[writelnext] && (writelookup_ring0_num <= 256)) {
+    writelookup_ring3[wln] = mmu_ring3_may_use(virt, 6);
+    if (!writelookup_ring3[wln] && (writelookup_ring0_num <= 256)) {
         if (writelookup_ring0_num < 256)
-            writelookup_ring0[writelookup_ring0_num] = writelnext;
+            writelookup_ring0[writelookup_ring0_num] = wln;
         writelookup_ring0_num++;
     }
-    writelookup[writelnext++] = virt >> 12;
-    writelnext &= (cachesize - 1);
+    writelookup[wln] = vpage;
+    writelnext       = (wln + 1) & (cachesize - 1);
     if (writel_used < cachesize)
         writel_used++;
 
     cycles -= 9;
+#undef cur_mmu
+#define cur_mmu (cpu_cur->_mmu)
 }
 
 /* The first code fetch after RESET on the Intel486 and the Am486DX/DX2:
@@ -1614,8 +1854,7 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
    - the CPU loop interprets (CPU_OVERRIDE_RESET_LINE in
      cpu_override_dynarec), so no block is compiled or looked up under the
      masked physical address, even if the code clears CR0.CD. */
-int mem_a20_reset_line       = 0;
-int mem_a20_reset_line_fetch = 0;
+/* mem_a20_reset_line and mem_a20_reset_line_fetch live in cpu_cur->_ctrl. */
 
 static void
 mem_a20_reset_line_close(void)
@@ -1855,7 +2094,8 @@ write_mem_w(uint32_t addr, uint16_t val)
 uint8_t
 readmembl(uint32_t addr)
 {
-    mem_mapping_t *map;
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
+    mem_mapping_t    *map;
     uint64_t       a;
 
     const mem_hp_entry_t *hp;
@@ -1874,25 +2114,25 @@ readmembl(uint32_t addr)
 
     GDBSTUB_MEM_ACCESS(addr, GDBSTUB_MEM_READ, 1);
     if (cpu_dr_armed)
-        mem_debug_check_addr(addr, read_type);
+        mem_debug_check_addr(addr, cpu_read_type);
 
-    addr64           = (uint64_t) addr;
+    cpu_addr64           = (uint64_t) addr;
     mem_logical_addr = addr;
 
     high_page = 0;
 
     if (cr0 >> 31) {
         a      = mmutranslate_read(addr);
-        addr64 = (uint32_t) a;
+        cpu_addr64 = (uint32_t) a;
 
         if (a > 0xffffffffULL)
             return 0xff;
     }
-    addr = (uint32_t) (addr64 & mem_read_rammask(addr));
+    addr = (uint32_t) (cpu_addr64 & mem_read_rammask(addr));
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
     if (map && map->read_b) {
-        mem_hp_fill(mem_logical_addr, addr64, map, 0);
+        mem_hp_fill(mem_logical_addr, cpu_addr64, map, 0);
         return map->read_b(addr, map->priv);
     }
 
@@ -1902,7 +2142,8 @@ readmembl(uint32_t addr)
 void
 writemembl(uint32_t addr, uint8_t val)
 {
-    mem_mapping_t *map;
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
+    mem_mapping_t    *map;
     uint64_t       a;
 
     const mem_hp_entry_t *hp;
@@ -1927,7 +2168,7 @@ writemembl(uint32_t addr, uint8_t val)
     if (cpu_dr_armed)
         mem_debug_check_addr(addr, 2);
 
-    addr64           = (uint64_t) addr;
+    cpu_addr64           = (uint64_t) addr;
     mem_logical_addr = addr;
 
     high_page = 0;
@@ -1939,16 +2180,16 @@ writemembl(uint32_t addr, uint8_t val)
 
     if (cr0 >> 31) {
         a      = mmutranslate_write(addr);
-        addr64 = (uint32_t) a;
+        cpu_addr64 = (uint32_t) a;
 
         if (a > 0xffffffffULL)
             return;
     }
-    addr = (uint32_t) (addr64 & rammask);
+    addr = (uint32_t) (cpu_addr64 & rammask);
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
     if (map && map->write_b) {
-        mem_hp_fill(mem_logical_addr, addr64, map, 1);
+        mem_hp_fill(mem_logical_addr, cpu_addr64, map, 1);
         map->write_b(addr, val, map->priv);
     }
 }
@@ -2121,7 +2362,8 @@ writemembl_no_mmut(uint32_t addr, uint32_t a64, uint8_t val)
 uint16_t
 readmemwl(uint32_t addr)
 {
-    mem_mapping_t *map;
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
+    mem_mapping_t    *map;
     uint64_t       a;
     uint32_t       va;
 
@@ -2139,13 +2381,13 @@ readmemwl(uint32_t addr)
     if (UNLIKELY(mem_held_num) && mem_held_before_call(addr, 1) && ((mem_held_hit = mem_held_r(addr)) != (uintptr_t) LOOKUP_INV))
         return *(uint16_t *) (mem_held_hit + addr);
 
-    addr64a[0] = addr;
-    addr64a[1] = addr + 1;
+    cpu_addr64a[0] = addr;
+    cpu_addr64a[1] = addr + 1;
     if (cpu_dr_armed) {
-        mem_debug_check_addr(addr, read_type);
-        mem_debug_check_addr(addr + 1, read_type);
+        mem_debug_check_addr(addr, cpu_read_type);
+        mem_debug_check_addr(addr + 1, cpu_read_type);
     }
-    GDBSTUB_MEM_ACCESS_FAST(addr64a, GDBSTUB_MEM_READ, 2);
+    GDBSTUB_MEM_ACCESS_FAST(cpu_addr64a, GDBSTUB_MEM_READ, 2);
 
     mem_logical_addr = addr;
 
@@ -2161,14 +2403,14 @@ readmemwl(uint32_t addr)
             if (cr0 >> 31) {
                 for (uint8_t i = 0; i < 2; i++) {
                     a          = mmutranslate_read(addr + i);
-                    addr64a[i] = (uint32_t) a;
+                    cpu_addr64a[i] = (uint32_t) a;
 
                     if (a > 0xffffffffULL)
                         return 0xffff;
                 }
             }
 
-            return readmembl_no_mmut_body(addr, addr64a[0]) | (((uint16_t) readmembl_no_mmut_body(addr + 1, addr64a[1])) << 8);
+            return readmembl_no_mmut_body(addr, cpu_addr64a[0]) | (((uint16_t) readmembl_no_mmut_body(addr + 1, cpu_addr64a[1])) << 8);
         } else if (*rl2 != (uintptr_t) LOOKUP_INV)
             return *(uint16_t *) (*rl2 + addr);
         else if (UNLIKELY(mem_held_num) && ((mem_held_hit = mem_held_r(addr)) != (uintptr_t) LOOKUP_INV))
@@ -2186,20 +2428,20 @@ readmemwl(uint32_t addr)
             return *(const uint16_t *) (ap->host + addr);
         }
         a          = mmutranslate_read(addr);
-        addr64a[0] = (uint32_t) a;
+        cpu_addr64a[0] = (uint32_t) a;
 
         if (a > 0xffffffffULL)
             return 0xffff;
     } else
-        addr64a[0] = (uint64_t) addr;
+        cpu_addr64a[0] = (uint64_t) addr;
 
     va   = addr;
-    addr = addr64a[0] & mem_read_rammask(addr);
+    addr = cpu_addr64a[0] & mem_read_rammask(addr);
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
 
     if (map && map->read_w) {
-        mem_hp_fill(va, addr64a[0], map, 0);
+        mem_hp_fill(va, cpu_addr64a[0], map, 0);
         const uint16_t val = map->read_w(addr, map->priv);
 
         if (!(va & 1) && (cr0 >> 31) && (map->flags & MEM_MAPPING_EXTERNAL) && agpgart_is_aperture(map))
@@ -2217,7 +2459,8 @@ readmemwl(uint32_t addr)
 void
 writememwl(uint32_t addr, uint16_t val)
 {
-    mem_mapping_t *map;
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
+    mem_mapping_t    *map;
     uint64_t       a;
     uint32_t       va;
 
@@ -2239,13 +2482,13 @@ writememwl(uint32_t addr, uint16_t val)
         return;
     }
 
-    addr64a[0] = addr;
-    addr64a[1] = addr + 1;
+    cpu_addr64a[0] = addr;
+    cpu_addr64a[1] = addr + 1;
     if (cpu_dr_armed) {
         mem_debug_check_addr(addr, 2);
         mem_debug_check_addr(addr + 1, 2);
     }
-    GDBSTUB_MEM_ACCESS_FAST(addr64a, GDBSTUB_MEM_WRITE, 2);
+    GDBSTUB_MEM_ACCESS_FAST(cpu_addr64a, GDBSTUB_MEM_WRITE, 2);
 
     mem_logical_addr = addr;
 
@@ -2262,10 +2505,10 @@ writememwl(uint32_t addr, uint16_t val)
                        the entry and the second half then falls back to addr64a[]. */
                     if (mem_page_lookup((addr + i) >> 12) && mem_page_lookup((addr + i) >> 12)->write_b) {
                         a          = ((uint64_t) (mem_page_lookup((addr + i) >> 12) - pages) << 12) | ((addr + i) & 0xfff);
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
                     } else {
                         a          = mmutranslate_write(addr + i);
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
 
                         if (a > 0xffffffffULL)
                             return;
@@ -2275,8 +2518,8 @@ writememwl(uint32_t addr, uint16_t val)
 
             /* No need to waste precious CPU host cycles on mmutranslate's that were already done, just pass
                their result as a parameter to be used if needed. */
-            writemembl_no_mmut_body(addr, addr64a[0], val);
-            writemembl_no_mmut_body(addr + 1, addr64a[1], val >> 8);
+            writemembl_no_mmut_body(addr, cpu_addr64a[0], val);
+            writemembl_no_mmut_body(addr + 1, cpu_addr64a[1], val >> 8);
             return;
         } else if (writelookup2[addr >> 12] != (uintptr_t) LOOKUP_INV) {
             *(uint16_t *) (writelookup2[addr >> 12] + addr) = val;
@@ -2303,19 +2546,19 @@ writememwl(uint32_t addr, uint16_t val)
         }
 
         a          = mmutranslate_write(addr);
-        addr64a[0] = (uint32_t) a;
+        cpu_addr64a[0] = (uint32_t) a;
 
         if (a > 0xffffffffULL)
             return;
     }
 
     va   = addr;
-    addr = addr64a[0] & rammask;
+    addr = cpu_addr64a[0] & rammask;
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
 
     if (map && map->write_w) {
-        mem_hp_fill(va, addr64a[0], map, 1);
+        mem_hp_fill(va, cpu_addr64a[0], map, 1);
         map->write_w(addr, val, map->priv);
         if ((map->flags & MEM_MAPPING_EXTERNAL) && (cr0 >> 31) && agpgart_is_aperture(map))
             mem_ap_fill(va, 0);
@@ -2467,7 +2710,8 @@ writememwl_no_mmut(uint32_t addr, uint32_t *a64, uint16_t val)
 uint32_t
 readmemll(uint32_t addr)
 {
-    mem_mapping_t *map;
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
+    mem_mapping_t    *map;
     int            i;
     uint64_t       a = 0x0000000000000000ULL;
 
@@ -2486,11 +2730,11 @@ readmemll(uint32_t addr)
         return *(uint32_t *) (mem_held_hit + addr);
 
     for (i = 0; i < 4; i++)
-        addr64a[i] = (uint64_t) (addr + i);
+        cpu_addr64a[i] = (uint64_t) (addr + i);
     if (cpu_dr_armed)
         for (i = 0; i < 4; i++)
-            mem_debug_check_addr(addr + i, read_type);
-    GDBSTUB_MEM_ACCESS_FAST(addr64a, GDBSTUB_MEM_READ, 4);
+            mem_debug_check_addr(addr + i, cpu_read_type);
+    GDBSTUB_MEM_ACCESS_FAST(cpu_addr64a, GDBSTUB_MEM_READ, 4);
 
     mem_logical_addr = addr;
 
@@ -2507,17 +2751,17 @@ readmemll(uint32_t addr)
                 for (i = 0; i < 4; i++) {
                     if (i == 0) {
                         a          = mmutranslate_read(addr + i);
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
                     } else if (!((addr + i) & 0xfff)) {
                         a          = mmutranslate_read(addr + 3);
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
                         if (!cpu_state.abrt) {
                             a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                            addr64a[i] = (uint32_t) a;
+                            cpu_addr64a[i] = (uint32_t) a;
                         }
                     } else {
                         a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
                     }
 
                     if (a > 0xffffffffULL)
@@ -2527,7 +2771,7 @@ readmemll(uint32_t addr)
 
             /* No need to waste precious CPU host cycles on mmutranslate's that were already done, just pass
                their result as a parameter to be used if needed. */
-            return readmemwl_no_mmut_body(addr, addr64a) | (((uint32_t) readmemwl_no_mmut_body(addr + 2, &(addr64a[2]))) << 16);
+            return readmemwl_no_mmut_body(addr, cpu_addr64a) | (((uint32_t) readmemwl_no_mmut_body(addr + 2, &(cpu_addr64a[2]))) << 16);
         } else if (*rl2 != (uintptr_t) LOOKUP_INV)
             return *(uint32_t *) (*rl2 + addr);
         else if (UNLIKELY(mem_held_num) && ((mem_held_hit = mem_held_r(addr)) != (uintptr_t) LOOKUP_INV))
@@ -2536,18 +2780,18 @@ readmemll(uint32_t addr)
 
     if (cr0 >> 31) {
         a          = mmutranslate_read(addr);
-        addr64a[0] = (uint32_t) a;
+        cpu_addr64a[0] = (uint32_t) a;
 
         if (a > 0xffffffffULL)
             return 0xffffffff;
     }
 
-    addr = addr64a[0] & mem_read_rammask(addr);
+    addr = cpu_addr64a[0] & mem_read_rammask(addr);
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
 
     if (map && map->read_l) {
-        mem_hp_fill(mem_logical_addr, addr64a[0], map, 0);
+        mem_hp_fill(mem_logical_addr, cpu_addr64a[0], map, 0);
         return map->read_l(addr, map->priv);
     }
 
@@ -2563,7 +2807,8 @@ readmemll(uint32_t addr)
 void
 writememll(uint32_t addr, uint32_t val)
 {
-    mem_mapping_t *map;
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
+    mem_mapping_t    *map;
     int            i;
     uint64_t       a = 0x0000000000000000ULL;
     uint32_t       va;
@@ -2587,11 +2832,11 @@ writememll(uint32_t addr, uint32_t val)
     }
 
     for (i = 0; i < 4; i++)
-        addr64a[i] = (uint64_t) (addr + i);
+        cpu_addr64a[i] = (uint64_t) (addr + i);
     if (cpu_dr_armed)
         for (i = 0; i < 4; i++)
             mem_debug_check_addr(addr + i, 2);
-    GDBSTUB_MEM_ACCESS_FAST(addr64a, GDBSTUB_MEM_WRITE, 4);
+    GDBSTUB_MEM_ACCESS_FAST(cpu_addr64a, GDBSTUB_MEM_WRITE, 4);
 
     mem_logical_addr = addr;
 
@@ -2608,21 +2853,21 @@ writememll(uint32_t addr, uint32_t val)
                        the entry and the rest then falls back to addr64a[]. */
                     if (mem_page_lookup((addr + i) >> 12) && mem_page_lookup((addr + i) >> 12)->write_b) {
                         a          = ((uint64_t) (mem_page_lookup((addr + i) >> 12) - pages) << 12) | ((addr + i) & 0xfff);
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
                     } else {
                         if (i == 0) {
                             a          = mmutranslate_write(addr + i);
-                            addr64a[i] = (uint32_t) a;
+                            cpu_addr64a[i] = (uint32_t) a;
                         } else if (!((addr + i) & 0xfff)) {
                             a          = mmutranslate_write(addr + 3);
-                            addr64a[i] = (uint32_t) a;
+                            cpu_addr64a[i] = (uint32_t) a;
                             if (!cpu_state.abrt) {
                                 a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                                addr64a[i] = (uint32_t) a;
+                                cpu_addr64a[i] = (uint32_t) a;
                             }
                         } else {
                             a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                            addr64a[i] = (uint32_t) a;
+                            cpu_addr64a[i] = (uint32_t) a;
                         }
 
                         if (a > 0xffffffffULL)
@@ -2633,8 +2878,8 @@ writememll(uint32_t addr, uint32_t val)
 
             /* No need to waste precious CPU host cycles on mmutranslate's that were already done, just pass
                their result as a parameter to be used if needed. */
-            writememwl_no_mmut_body(addr, &(addr64a[0]), val);
-            writememwl_no_mmut_body(addr + 2, &(addr64a[2]), val >> 16);
+            writememwl_no_mmut_body(addr, &(cpu_addr64a[0]), val);
+            writememwl_no_mmut_body(addr + 2, &(cpu_addr64a[2]), val >> 16);
             return;
         } else if (writelookup2[addr >> 12] != (uintptr_t) LOOKUP_INV) {
             *(uint32_t *) (writelookup2[addr >> 12] + addr) = val;
@@ -2661,19 +2906,19 @@ writememll(uint32_t addr, uint32_t val)
         }
 
         a          = mmutranslate_write(addr);
-        addr64a[0] = (uint32_t) a;
+        cpu_addr64a[0] = (uint32_t) a;
 
         if (a > 0xffffffffULL)
             return;
     }
 
     va   = addr;
-    addr = addr64a[0] & rammask;
+    addr = cpu_addr64a[0] & rammask;
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
 
     if (map && map->write_l) {
-        mem_hp_fill(va, addr64a[0], map, 1);
+        mem_hp_fill(va, cpu_addr64a[0], map, 1);
         map->write_l(addr, val, map->priv);
         if ((map->flags & MEM_MAPPING_EXTERNAL) && (cr0 >> 31) && agpgart_is_aperture(map))
             mem_ap_fill(va, 0);
@@ -2839,7 +3084,8 @@ writememll_no_mmut(uint32_t addr, uint32_t *a64, uint32_t val)
 uint64_t
 readmemql(uint32_t addr)
 {
-    mem_mapping_t *map;
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
+    mem_mapping_t    *map;
     int            i;
     uint64_t       a = 0x0000000000000000ULL;
 
@@ -2858,11 +3104,11 @@ readmemql(uint32_t addr)
         return *(uint64_t *) (mem_held_hit + addr);
 
     for (i = 0; i < 8; i++)
-        addr64a[i] = (uint64_t) (addr + i);
+        cpu_addr64a[i] = (uint64_t) (addr + i);
     if (cpu_dr_armed)
         for (i = 0; i < 8; i++)
-            mem_debug_check_addr(addr + i, read_type);
-    GDBSTUB_MEM_ACCESS_FAST(addr64a, GDBSTUB_MEM_READ, 8);
+            mem_debug_check_addr(addr + i, cpu_read_type);
+    GDBSTUB_MEM_ACCESS_FAST(cpu_addr64a, GDBSTUB_MEM_READ, 8);
 
     mem_logical_addr = addr;
 
@@ -2878,17 +3124,17 @@ readmemql(uint32_t addr)
                 for (i = 0; i < 8; i++) {
                     if (i == 0) {
                         a          = mmutranslate_read(addr + i);
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
                     } else if (!((addr + i) & 0xfff)) {
                         a          = mmutranslate_read(addr + 7);
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
                         if (!cpu_state.abrt) {
                             a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                            addr64a[i] = (uint32_t) a;
+                            cpu_addr64a[i] = (uint32_t) a;
                         }
                     } else {
                         a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
                     }
 
                     if (a > 0xffffffffULL)
@@ -2898,7 +3144,7 @@ readmemql(uint32_t addr)
 
             /* No need to waste precious CPU host cycles on mmutranslate's that were already done, just pass
                their result as a parameter to be used if needed. */
-            return readmemll_no_mmut_body(addr, addr64a) | (((uint64_t) readmemll_no_mmut_body(addr + 4, &(addr64a[4]))) << 32);
+            return readmemll_no_mmut_body(addr, cpu_addr64a) | (((uint64_t) readmemll_no_mmut_body(addr + 4, &(cpu_addr64a[4]))) << 32);
         } else if (*rl2 != (uintptr_t) LOOKUP_INV)
             return *(uint64_t *) (*rl2 + addr);
         else if (UNLIKELY(mem_held_num) && ((mem_held_hit = mem_held_r(addr)) != (uintptr_t) LOOKUP_INV))
@@ -2907,18 +3153,18 @@ readmemql(uint32_t addr)
 
     if (cr0 >> 31) {
         a          = mmutranslate_read(addr);
-        addr64a[0] = (uint32_t) a;
+        cpu_addr64a[0] = (uint32_t) a;
 
         if (a > 0xffffffffULL)
             return 0xffffffffffffffffULL;
     }
 
-    addr = addr64a[0] & rammask;
+    addr = cpu_addr64a[0] & rammask;
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
 
     if (map && map->read_l) {
-        mem_hp_fill(mem_logical_addr, addr64a[0], map, 0);
+        mem_hp_fill(mem_logical_addr, cpu_addr64a[0], map, 0);
         return map->read_l(addr, map->priv) |
                ((uint64_t) map->read_l(addr + 4, map->priv) << 32);
     }
@@ -2945,7 +3191,8 @@ readmemql(uint32_t addr)
 void
 writememql(uint32_t addr, uint64_t val)
 {
-    mem_mapping_t *map;
+    x86_cpu_t * const cpu_cur = mem_cpu_cur();
+    mem_mapping_t    *map;
     int            i;
     uint64_t       a = 0x0000000000000000ULL;
     uint32_t       va;
@@ -2970,11 +3217,11 @@ writememql(uint32_t addr, uint64_t val)
     }
 
     for (i = 0; i < 8; i++)
-        addr64a[i] = (uint64_t) (addr + i);
+        cpu_addr64a[i] = (uint64_t) (addr + i);
     if (cpu_dr_armed)
         for (i = 0; i < 8; i++)
             mem_debug_check_addr(addr + i, 2);
-    GDBSTUB_MEM_ACCESS_FAST(addr64a, GDBSTUB_MEM_WRITE, 8);
+    GDBSTUB_MEM_ACCESS_FAST(cpu_addr64a, GDBSTUB_MEM_WRITE, 8);
 
     mem_logical_addr = addr;
 
@@ -2990,21 +3237,21 @@ writememql(uint32_t addr, uint64_t val)
                        the entry and the rest then falls back to addr64a[]. */
                     if (mem_page_lookup((addr + i) >> 12) && mem_page_lookup((addr + i) >> 12)->write_b) {
                         a          = ((uint64_t) (mem_page_lookup((addr + i) >> 12) - pages) << 12) | ((addr + i) & 0xfff);
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
                     } else {
                         if (i == 0) {
                             a          = mmutranslate_write(addr + i);
-                            addr64a[i] = (uint32_t) a;
+                            cpu_addr64a[i] = (uint32_t) a;
                         } else if (!((addr + i) & 0xfff)) {
                             a          = mmutranslate_write(addr + 7);
-                            addr64a[i] = (uint32_t) a;
+                            cpu_addr64a[i] = (uint32_t) a;
                             if (!cpu_state.abrt) {
                                 a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                                addr64a[i] = (uint32_t) a;
+                                cpu_addr64a[i] = (uint32_t) a;
                             }
                         } else {
                             a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                            addr64a[i] = (uint32_t) a;
+                            cpu_addr64a[i] = (uint32_t) a;
                         }
 
                         if (a > 0xffffffffULL)
@@ -3015,8 +3262,8 @@ writememql(uint32_t addr, uint64_t val)
 
             /* No need to waste precious CPU host cycles on mmutranslate's that were already done, just pass
                their result as a parameter to be used if needed. */
-            writememll_no_mmut_body(addr, addr64a, val);
-            writememll_no_mmut_body(addr + 4, &(addr64a[4]), val >> 32);
+            writememll_no_mmut_body(addr, cpu_addr64a, val);
+            writememll_no_mmut_body(addr + 4, &(cpu_addr64a[4]), val >> 32);
             return;
         } else if (writelookup2[addr >> 12] != (uintptr_t) LOOKUP_INV) {
             *(uint64_t *) (writelookup2[addr >> 12] + addr) = val;
@@ -3054,16 +3301,16 @@ writememql(uint32_t addr, uint64_t val)
         a = mmutranslate_write(addr);
         if (a > 0xffffffffULL)
             return;
-        addr64a[0] = (uint32_t) a;
+        cpu_addr64a[0] = (uint32_t) a;
     }
 
     va   = addr;
-    addr = addr64a[0] & rammask;
+    addr = cpu_addr64a[0] & rammask;
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
 
     if (map && map->write_l) {
-        mem_hp_fill(va, addr64a[0], map, 1);
+        mem_hp_fill(va, cpu_addr64a[0], map, 1);
         map->write_l(addr, val, map->priv);
         map->write_l(addr + 4, val >> 32, map->priv);
         if (!(va & 7) && (map->flags & MEM_MAPPING_EXTERNAL) && (cr0 >> 31) && agpgart_is_aperture(map))
@@ -3110,7 +3357,7 @@ do_mmutranslate(uint32_t addr, uint32_t *a64, int num, int write)
         a64[i] = (uint64_t) (addr + i);
     if (cpu_dr_armed)
         for (i = 0; i < num; i++)
-            mem_debug_check_addr(addr + i, write ? 2 : read_type);
+            mem_debug_check_addr(addr + i, write ? 2 : cpu_read_type);
 
     if (cr0 >> 31)  for (i = 0; i < num; i++) {
         if (write && ((i == 0) || !(addr & 0xfff)))
@@ -4574,7 +4821,10 @@ mem_mapping_recalc(uint64_t base, uint64_t size, uint32_t base_ignore)
         }
     }
 
-    flushmmucache_nopc();
+    if (cpu_count > 1)
+        flushmmucache_all();
+    else
+        flushmmucache_nopc();
 
 #ifdef ENABLE_MEM_LOG
     pclog("\nMemory map:\n");
@@ -5060,6 +5310,7 @@ mem_reset(void)
     size_t m;
     uint8_t large_mem = 0;
 
+    cpu_mmu_init_bsp();
     memset(page_ff, 0xff, sizeof(page_ff));
 
     if (byte_dirty_mask) {
@@ -5209,6 +5460,7 @@ void
 mem_init(void)
 {
     /* Perform a one-time init. */
+    cpu_mmu_init_bsp();
     ram = rom = NULL;
     pages     = NULL;
 
@@ -5402,7 +5654,10 @@ mem_a20_recalc(void)
 
     if (!is286) {
         rammask = 0xfffff;
-        flushmmucache();
+        if (cpu_count > 1)
+            flushmmucache_all();
+        else
+            flushmmucache();
         mem_a20_key = mem_a20_alt = mem_a20_state = mem_a20_chipset = 0;
 
         return;
@@ -5423,12 +5678,18 @@ mem_a20_recalc(void)
         *mask = cpu_16bitbus ? 0xffffff : 0xffffffff;
         if (is6117 || is386ex)
             *mask |= 0x3000000;
-        flushmmucache();
+        if (cpu_count > 1)
+            flushmmucache_all();
+        else
+            flushmmucache();
     } else if (!state && mem_a20_state) {
         *mask = cpu_16bitbus ? 0xefffff : 0xffefffff;
         if (is6117 || is386ex)
             *mask |= 0x3000000;
-        flushmmucache();
+        if (cpu_count > 1)
+            flushmmucache_all();
+        else
+            flushmmucache();
     }
 
     mem_a20_state = state;

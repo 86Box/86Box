@@ -45,9 +45,6 @@
 #include <86box/video.h>
 #include <86box/vid_svga.h>
 
-/* The opcode of the instruction currently being executed. */
-uint8_t opcode;
-
 /* The tables to speed up the setting of the Z, N, and P cpu_state.flags. */
 uint8_t  znptable8[256];
 uint16_t znptable16[65536];
@@ -55,39 +52,19 @@ uint16_t znptable16[65536];
 /* A 16-bit zero, needed because some speed-up arrays contain pointers to it. */
 uint16_t zero = 0;
 
-/* MOD and R/M stuff. */
-uint16_t *mod1add[2][8];
-uint32_t *mod1seg[8];
-uint32_t  rmdat;
-
 /* XT CPU multiplier. */
 uint64_t xt_cpu_multi;
 
 /* Variables for handling the non-maskable interrupts (nmi in cpu_events). */
 int nmi_auto_clear = 0;
 
-int soft_reset_pci = 0;
-int soft_reset_387 = 0;
-
-/* Is the TRAP flag on? */
-int trap = 0;
-
-/* The current effective address's segment. */
-uint32_t easeg;
-
-/* This is for the OPTI 283 special reset handling mode. */
-int reset_on_hlt;
-int hlt_reset_pending;
+/* Called when HLT stops the CPU, for boards that act on the halt cycle. */
 void (*hlt_hook)(void *priv) = NULL;
 void  *hlt_hook_priv         = NULL;
 
 /* A board's own work at a soft reset (the INIT pin), after the processor's. */
 void (*soft_reset_hook)(void *priv) = NULL;
 void  *soft_reset_hook_priv         = NULL;
-
-int fpu_cycles = 0;
-
-int in_lock = 0;
 
 #ifdef ENABLE_X86_LOG
 #if 0
@@ -138,10 +115,10 @@ dumpregs(int force)
         x86_log("GDT : base=%06X limit=%04X\n", gdt.base, gdt.limit);
         x86_log("LDT : base=%06X limit=%04X\n", ldt.base, ldt.limit);
         x86_log("IDT : base=%06X limit=%04X\n", idt.base, idt.limit);
-        x86_log("TR  : base=%06X limit=%04X\n", tr.base, tr.limit);
+        x86_log("TR  : base=%06X limit=%04X\n", cpu_tr.base, cpu_tr.limit);
         x86_log("386 in %s mode: %i-bit data, %-i-bit stack\n",
                 (msw & 1) ? ((cpu_state.eflags & VM_FLAG) ? "V86" : "protected") : "real",
-                (use32) ? 32 : 16, (stack32) ? 32 : 16);
+                (cpu_use32) ? 32 : 16, (cpu_stack32) ? 32 : 16);
         x86_log("CR0=%08X CR2=%08X CR3=%08X CR4=%08x\n", cr0, cr2, cr3, cr4);
         x86_log("EAX=%08X EBX=%08X ECX=%08X EDX=%08X\nEDI=%08X ESI=%08X EBP=%08X ESP=%08X\n",
                 EAX, EBX, ECX, EDX, EDI, ESI, EBP, ESP);
@@ -163,30 +140,7 @@ dumpregs(int force)
 static void
 makemod1table(void)
 {
-    mod1add[0][0] = &BX;
-    mod1add[0][1] = &BX;
-    mod1add[0][2] = &BP;
-    mod1add[0][3] = &BP;
-    mod1add[0][4] = &SI;
-    mod1add[0][5] = &DI;
-    mod1add[0][6] = &BP;
-    mod1add[0][7] = &BX;
-    mod1add[1][0] = &SI;
-    mod1add[1][1] = &DI;
-    mod1add[1][2] = &SI;
-    mod1add[1][3] = &DI;
-    mod1add[1][4] = &zero;
-    mod1add[1][5] = &zero;
-    mod1add[1][6] = &zero;
-    mod1add[1][7] = &zero;
-    mod1seg[0]    = &ds;
-    mod1seg[1]    = &ds;
-    mod1seg[2]    = &ss;
-    mod1seg[3]    = &ss;
-    mod1seg[4]    = &ds;
-    mod1seg[5]    = &ds;
-    mod1seg[6]    = &ss;
-    mod1seg[7]    = &ds;
+    x86_init_mod1_tables(cpu_cur);
 }
 
 /* Prepare the ZNP table needed to speed up the setting of the Z, N, and P cpu_state.flags. */
@@ -249,15 +203,15 @@ extern void lapic_index_board_reset(uint8_t index);
 /* A soft reset on a processor with an INIT pin: what INIT keeps rather
    than what RESET sets (Pentium Vol. 3, Table 16-1; 16.2: the INIT pin
    resets "without altering the FPU state"). */
-static int reset_init;
+#define reset_init (cpu_cur->_ctrl.reset_init)
 
 /* Common reset function. */
 #ifdef USE_DYNAREC
 /* 1 soft, 2 hard: a reset raised inside a recompiled block, done once the
    block has returned (x86_reset_deferred), with the sources of its soft
    resets */
-static int reset_deferred;
-static int reset_deferred_src;
+#define reset_deferred     (cpu_cur->_ctrl.reset_deferred)
+#define reset_deferred_src (cpu_cur->_ctrl.reset_deferred_src)
 #endif
 
 /* A 387 beside the CPU, taken through RESET with it by the board. It comes
@@ -497,11 +451,11 @@ reset_common(int hard, int src)
     nmi            = 0;
     nmi_auto_clear = 0;
 
-    use32          = 0;
+    cpu_use32          = 0;
     cpu_cur_status = 0;
-    stack32        = 0;
+    cpu_stack32        = 0;
     if (!reset_init)
-        msr.fcr    = (1 << 8) | (1 << 9) | (1 << 12) | (1 << 16) | (1 << 19) | (1 << 21);
+        cpu_msr.fcr    = (1 << 8) | (1 << 9) | (1 << 12) | (1 << 16) | (1 << 19) | (1 << 21);
     msw            = 0;
     new_ne         = 0;
     fpu_ignne      = 0;
@@ -557,9 +511,9 @@ reset_common(int hard, int src)
     cgate32          = 0;
     if (is386 && (cpu_debug_regs_486 || !is486)) {
         for (uint8_t i = 0; i < 4; i++)
-            dr[i] = 0x00000000;
-        dr[6] = is586 ? 0xffff0ff0 : 0xffff1ff0;
-        dr[7] = 0x00000400;
+            cpu_dr[i] = 0x00000000;
+        cpu_dr[6] = is586 ? 0xffff0ff0 : 0xffff1ff0;
+        cpu_dr[7] = 0x00000400;
     }
     /* The Pentium's RESET and INIT columns alike: CR2 and CR3 0, DR0-3 0,
        DR6 FFFF0FF0h, DR7 400h (Vol. 3, Table 16-1). */
@@ -567,9 +521,9 @@ reset_common(int hard, int src)
         cr2 = 0;
         cr3 = 0;
         for (uint8_t i = 0; i < 4; i++)
-            dr[i] = 0x00000000;
-        dr[6] = 0xffff0ff0;
-        dr[7] = 0x00000400;
+            cpu_dr[i] = 0x00000000;
+        cpu_dr[6] = 0xffff0ff0;
+        cpu_dr[7] = 0x00000400;
     }
     cpu_dr7_update();
     if (is286) {
@@ -604,7 +558,7 @@ reset_common(int hard, int src)
     }
     idt.base        = 0;
     cpu_state.flags = 2;
-    trap            = 0;
+    cpu_trap            = 0;
 
     idt.limit = is386 ? 0x03ff : 0xffff;
     if (is586) {
@@ -616,9 +570,9 @@ reset_common(int hard, int src)
         ldt.seg   = 0;
         ldt.base  = 0;
         ldt.limit = 0xffff;
-        tr.seg    = 0;
-        tr.base   = 0;
-        tr.limit  = 0xffff;
+        cpu_tr.seg    = 0;
+        cpu_tr.base   = 0;
+        cpu_tr.limit  = 0xffff;
     }
     /* EDX: the processor's signature after RESET and INIT alike (386 DX PRM,
        1990, 10.1; Intel486 DX data sheet, Table 6.2; Pentium Vol. 1, Jul
@@ -678,7 +632,7 @@ reset_common(int hard, int src)
             smbase = is_am486dxl ? 0x00060000 : 0x00030000;
         ppi_reset();
     }
-    in_sys = 0;
+    cpu_in_sys = 0;
 
     shadowbios = shadowbios_write = 0;
     alt_access = cpu_end_block_after_ins = 0;
@@ -694,9 +648,9 @@ reset_common(int hard, int src)
         device_reset_all(DEVICE_SOFTRESET);
 
     if (!is286) {
-        if (is_nec && cpu_legacy_808x)
+        if (cpu_is_nec && cpu_legacy_808x)
             reset_vx0(hard);
-        else if ((!is186 || is_nec) && !cpu_legacy_808x)
+        else if ((!is186 || cpu_is_nec) && !cpu_legacy_808x)
             xtce_reset(hard);
         else
             reset_808x(hard);
@@ -713,6 +667,10 @@ reset_common(int hard, int src)
 void
 resetx86(void)
 {
+#ifdef USE_DYNAREC
+    extern void inboard_post_reset(void);
+    inboard_post_reset();
+#endif
     reset_common(1, 0);
 
     soft_reset_mask = 0;

@@ -281,12 +281,15 @@ extern uint8_t *rom;
 extern uint32_t biosmask;
 extern uint32_t biosaddr;
 
-extern int        readlookup[512];
-extern uintptr_t  old_rl2;
-extern int        readlnext[2];
-extern int        writelookup[256];
+#define MEM_READLOOKUP2_SIZE  2097152
+#define MEM_WRITELOOKUP2_SIZE 1048576
+#define MEM_PAGE_LOOKUP_SIZE  1048576
+#define MEM_READLOOKUP_SIZE   512
+#define MEM_WRITELOOKUP_SIZE  256
 
-extern int        writelnext;
+struct cpu_mmu_t;
+struct x86_cpu_t;
+
 extern uint32_t   ram_mapped_addr[64];
 extern uint8_t    page_ff[4096];
 
@@ -297,34 +300,41 @@ extern mem_mapping_t ram_high_mapping;
 extern mem_mapping_t bios_mapping;
 extern mem_mapping_t bios_high_mapping;
 
-extern uint32_t mem_logical_addr;
-
 extern page_t  *pages;
 
-/* The lookup tables. */
-extern page_t *page_lookup[1048576];
-extern uintptr_t readlookup2[2097152];
-extern uintptr_t writelookup2[1048576];
+/* Per-CPU lookup tables and MMU state (redirected through cpu_cur). */
+#define readlookup2      (cpu_cur->_readlookup2)
+#define writelookup2     (cpu_cur->_writelookup2)
+#define page_lookup      (cpu_cur->_page_lookup)
+#define readlookup_flags (cpu_cur->_readlookup_flags)
+#define mem_logical_addr (cpu_cur->_mem_logical_addr)
+#define mmut_hit_r       (cpu_cur->_mmut_hit_r)
+#define mmut_hit_r2      (cpu_cur->_mmut_hit_r2)
+#define mmut_hit_w       (cpu_cur->_mmut_hit_w)
+#define mmut_hit_r_page  (cpu_cur->_mmut_hit_r_page)
+#define mmut_hit_r2_page (cpu_cur->_mmut_hit_r2_page)
+#define mmut_hit_w_page  (cpu_cur->_mmut_hit_w_page)
+#define mem_held_num     (cpu_cur->_mem_held_num)
+#define get_phys_virt    (cpu_cur->_get_phys_virt)
+#define get_phys_phys    (cpu_cur->_get_phys_phys)
+#define high_page        (cpu_cur->_high_page)
+#define cpu_read_type    (cpu_cur->_read_type)
+#define pae_pdpte        (cpu_cur->_pae_pdpte)
+#define pccache          (cpu_cur->_pccache)
+#define pccache2         (cpu_cur->_pccache2)
+#define cpu_fetch_device (cpu_cur->_fetch_device)
+#define mem_a20_reset_line       (cpu_cur->_ctrl._mem_a20_reset_line)
+#define mem_a20_reset_line_fetch (cpu_cur->_ctrl._mem_a20_reset_line_fetch)
 
 /* The entries of readlookup2 (its first half) and writelookup2, without those
    of the first LOOKUP_HI_FIRST pages: for the compiled accesses that make
    their limit test on the slow path only (CPU_STATUS_NOTWIDE0DS). */
 #if defined(USE_DYNAREC) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64))
 #    define LOOKUP_HI_FIRST 16
-extern uintptr_t readlookup2_hi[1048576];
-extern uintptr_t writelookup2_hi[1048576];
-extern void      mem_lookup_hi_start(void);
+#    define readlookup2_hi  (cpu_cur->_readlookup2_hi)
+#    define writelookup2_hi (cpu_cur->_writelookup2_hi)
+extern void mem_lookup_hi_start(void);
 #endif
-
-/* The entries the string instructions' translate steps found (386_common.h)
-   and their virtual pages. A flush, or an eviction of that page, on the CPU
-   thread drops them; one from another thread does not. */
-extern uintptr_t mmut_hit_r;
-extern uintptr_t mmut_hit_r2;
-extern uintptr_t mmut_hit_w;
-extern uint32_t  mmut_hit_r_page;
-extern uint32_t  mmut_hit_r2_page;
-extern uint32_t  mmut_hit_w_page;
 
 /* What a translate step that walked nothing (its page was in a lookup table,
    or held) leaves as the operand's first walked address, with paging on. The
@@ -336,11 +346,16 @@ extern uint32_t  mmut_hit_w_page;
    (mem.c): how many, what the tables would hold for an access they are held
    for, and their move into the tables; whether a write to the page would
    look at an entry held, with nothing moved. */
-extern int       mem_held_num;
 extern int       mem_held_write_listed(uint32_t page);
 extern uintptr_t mem_held_read(uint32_t addr);
 extern page_t   *mem_held_write_page(uint32_t page);
 extern void      mem_held_promote(void);
+
+extern struct cpu_mmu_t *cpu_mmu_alloc(void);
+extern void              cpu_mmu_free(struct cpu_mmu_t *mmu);
+extern void              cpu_mmu_bind(struct x86_cpu_t *cpu, struct cpu_mmu_t *mmu);
+extern void              cpu_mmu_init_bsp(void);
+extern void              resetreadlookup_cpu(struct x86_cpu_t *cpu);
 
 /* The access functions for a segment base of FFFFFFFFh (386_common.h). */
 extern uint8_t  readmembl_nh(uint32_t addr);
@@ -371,6 +386,7 @@ extern void     writememwl_eam(uint32_t addr, uint16_t val);
 extern void     writememll_eam(uint32_t addr, uint32_t val);
 
 /* page_lookup, or what an entry held would have put there. */
+#ifdef EMU_CPU_TABLE_H
 static __inline page_t *
 mem_page_lookup(uint32_t page)
 {
@@ -380,6 +396,7 @@ mem_page_lookup(uint32_t page)
         p = mem_held_write_page(page);
     return p;
 }
+#endif
 
 /* After every change of CPL that can take the CPU out of ring 3. */
 #define mem_held_release()                   \
@@ -387,9 +404,6 @@ mem_page_lookup(uint32_t page)
         if (mem_held_num && (CPL != 3))      \
             mem_held_promote();              \
     } while (0)
-
-extern uint32_t get_phys_virt;
-extern uint32_t get_phys_phys;
 
 /* Called from any thread after a change to something the block link routines
    read about the block they link to (codegen_link.h). */
@@ -413,22 +427,15 @@ codegen_link_epoch_move_cpu(void)
 
 extern int shadowbios;
 extern int shadowbios_write;
-extern int readlnum;
-extern int writelnum;
 
 extern int memspeed[11];
-
-extern uint8_t high_page; /* if a high (> 4 gb) page was detected */
 
 extern uint8_t *_mem_exec[MEM_MAPPINGS_NO];
 /* readlookup_flags[] bits (mem.c). */
 #define READLOOKUP_FETCH 0x01
 #define READLOOKUP_MOVED 0x02
 
-extern uint8_t  readlookup_flags[1048576];
-
 extern uint32_t pages_sz; /* #pages in table */
-extern int      read_type;
 
 extern int mem_a20_state;
 extern int mem_a20_alt;
@@ -485,7 +492,6 @@ extern uint32_t mem_readl_map(uint32_t addr);
 extern void     mem_writel_map(uint32_t addr, uint32_t val);
 
 extern uint8_t *getpccache(uint32_t a);
-extern int      cpu_fetch_device;
 extern uint64_t mmutranslatereal(uint32_t addr, int rw);
 extern uint32_t mmutranslatereal32(uint32_t addr, int rw);
 extern void     addreadlookup(uint32_t virt, uint32_t phys);
@@ -617,7 +623,9 @@ extern void mem_flush_write_page(uint32_t addr, uint32_t virt);
 extern void mem_reset_page_blocks(void);
 
 extern void flushmmucache(void);
-extern uint64_t pae_pdpte[4];
+extern void flushmmucache_all(void);
+extern void flushmmucache_write_all(void);
+extern void resetreadlookup_cpu(struct x86_cpu_t *cpu);
 extern int      pae_check_load(uint32_t cr3_val);
 extern void     pae_load_pdptes(void);
 extern void flushmmucache_write(void);
@@ -630,8 +638,6 @@ extern void mem_debug_check_addr(uint32_t addr, int write);
 extern void mem_a20_init(void);
 extern void mem_a20_recalc(void);
 extern void mem_a20_reset_vector_bypass_once(void);
-extern int  mem_a20_reset_line;
-extern int  mem_a20_reset_line_fetch;
 extern void mem_a20_reset_line_arm(int open);
 
 extern void mem_init(void);

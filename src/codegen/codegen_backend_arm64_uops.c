@@ -21,6 +21,26 @@
 
 #    define OFFSET19(offset)  (((offset >> 2) << 5) & 0x00ffffe0)
 
+static void
+arm64_load_addr(codeblock_t *block, int reg, const void *p)
+{
+    uintptr_t base = (uintptr_t) cpu_cur;
+    uintptr_t addr = (uintptr_t) p;
+
+    if (addr >= base && addr < base + sizeof(x86_cpu_t)) {
+        size_t off = addr - base;
+        if (off < 4096) {
+            host_arm64_ADDX_IMM(block, reg, REG_CPUSTATE, (uint64_t) off);
+            return;
+        }
+        host_arm64_MOVX_IMM(block, reg, (uint64_t) off);
+        host_arm64_ADDX_REG_UXTW(block, reg, REG_CPUSTATE, reg);
+        return;
+    }
+    host_arm64_MOVX_IMM(block, reg, (uint64_t) addr);
+}
+
+
 #    define HOST_REG_GET(reg) (IREG_GET_REG(reg) & 0x1f)
 
 #    define REG_IS_L(size)    (size == IREG_SIZE_L)
@@ -1551,7 +1571,7 @@ codegen_LOAD_SEG(codeblock_t *block, uop_t *uop)
         codegen_exit_CBNZ(block, uop, REG_X0, codegen_exit_rout);
         return 0;
     }
-    host_arm64_MOVX_IMM(block, REG_ARG1, (uint64_t) uop->p);
+    arm64_load_addr(block, REG_ARG1, uop->p);
     host_arm64_AND_IMM(block, REG_ARG0, src_reg, 0xffff);
     if ((uop->p == &cpu_state.seg_ds) || (uop->p == &cpu_state.seg_es) || (uop->p == &cpu_state.seg_fs) || (uop->p == &cpu_state.seg_gs))
         host_arm64_call(block, (void *) loadseg_pm_fast);
@@ -1616,18 +1636,6 @@ typedef struct mem_cold_t {
 static mem_cold_t mem_cold[MEM_COLD_MAX];
 static int        nr_mem_cold;
 
-/*X<reg> = table, from the PC when it is in ADRP's reach*/
-static void
-mem_inl_table(codeblock_t *block, int reg, const uintptr_t *table)
-{
-    codegen_alloc(block, 8);
-    if (host_arm64_ADRP_in_range((uintptr_t) table)) {
-        host_arm64_ADRP(block, reg, (uintptr_t) table);
-        host_arm64_ADDX_IMM(block, reg, reg, (uintptr_t) table & 0xfff);
-    } else
-        host_arm64_MOVX_IMM(block, reg, (uint64_t) (uintptr_t) table);
-}
-
 /*The entry for W0 from readlookup2 (loads: X1, the page number in W1) or
   writelookup2 (stores: X3, the page number in W2), in the registers the
   routine has them in past its own lookup, where the cold path enters it; and
@@ -1641,10 +1649,10 @@ mem_inl_lookup(codeblock_t *block, int store, int size, int is_hi)
     int entry_reg = store ? REG_X3 : REG_X1;
 
     host_arm64_MOV_REG_LSR(block, page_reg, REG_W0, 12);
-    if (is_hi)
-        mem_inl_table(block, store ? REG_X3 : REG_X2, store ? writelookup2_hi : readlookup2_hi);
-    else
-        mem_inl_table(block, store ? REG_X3 : REG_X2, store ? writelookup2 : readlookup2);
+    host_arm64_LDR_IMM_X(block, store ? REG_X3 : REG_X2, REG_CPUSTATE,
+                         (int) (store
+                                    ? (is_hi ? offsetof(x86_cpu_t, _writelookup2_hi) : offsetof(x86_cpu_t, _writelookup2))
+                                    : (is_hi ? offsetof(x86_cpu_t, _readlookup2_hi) : offsetof(x86_cpu_t, _readlookup2))));
     host_arm64_LDRX_REG_LSL3(block, entry_reg, store ? REG_X3 : REG_X2, page_reg);
     if (size == 1)
         host_arm64_CMNX_IMM(block, entry_reg, 1);
@@ -2253,7 +2261,7 @@ codegen_MOV_IMM(codeblock_t *block, uop_t *uop)
 static int
 codegen_MOV_PTR(codeblock_t *block, uop_t *uop)
 {
-    host_arm64_MOVX_IMM(block, uop->dest_reg_a_real, (uint64_t) uop->p);
+    arm64_load_addr(block, uop->dest_reg_a_real, uop->p);
 
     return 0;
 }
@@ -2452,9 +2460,9 @@ codegen_FP_CONTROL_SET(codeblock_t *block, uop_t *uop)
         host_arm64_UBFX(block, REG_TEMP, src_reg, 10, 2);
         host_arm64_ORR_REG(block, REG_TEMP, REG_WZR, REG_TEMP, 3);
         host_arm64_STR_IMM_W(block, REG_TEMP, REG_CPUSTATE, (uintptr_t) &cpu_state.new_fp_control - (uintptr_t) &cpu_state);
-        host_arm64_MOVX_IMM(block, REG_TEMP2, (uint64_t) (uintptr_t) &fpu_ferr);
+        arm64_load_addr(block, REG_TEMP2, &fpu_ferr);
         host_arm64_STR_IMM_W(block, REG_WZR, REG_TEMP2, 0);
-        host_arm64_MOVX_IMM(block, REG_TEMP2, (uint64_t) (uintptr_t) &fpu_ignne);
+        arm64_load_addr(block, REG_TEMP2, &fpu_ignne);
         host_arm64_STR_IMM_W(block, REG_WZR, REG_TEMP2, 0);
     } else
         fatal("FP_CONTROL_SET %02x\n", uop->src_reg_a_real);
@@ -2469,7 +2477,7 @@ codegen_LOAD_PTR_IDX(codeblock_t *block, uop_t *uop)
     int idx_reg   = HOST_REG_GET(uop->src_reg_a_real);
 
     /*The offset register is read whole: its 32-bit value, zero-extended*/
-    host_arm64_MOVX_IMM(block, REG_TEMP, (uint64_t) uop->p);
+    arm64_load_addr(block, REG_TEMP, uop->p);
     if ((uop->imm_data == 8) && (REG_IS_Q(dest_size) || REG_IS_D(dest_size)))
         host_arm64_LDR_REG_F64(block, dest_reg, REG_TEMP, idx_reg);
     else if ((uop->imm_data == 4) && REG_IS_L(dest_size))
@@ -2490,7 +2498,7 @@ codegen_STORE_PTR_IDX(codeblock_t *block, uop_t *uop)
     int src_reg  = HOST_REG_GET(uop->src_reg_b_real);
     int src_size = IREG_GET_SIZE(uop->src_reg_b_real);
 
-    host_arm64_MOVX_IMM(block, REG_TEMP, (uint64_t) uop->p);
+    arm64_load_addr(block, REG_TEMP, uop->p);
     if ((uop->imm_data == 8) && (REG_IS_Q(src_size) || REG_IS_D(src_size)))
         host_arm64_STR_REG_F64(block, src_reg, REG_TEMP, idx_reg);
     else if ((uop->imm_data == 4) && REG_IS_L(src_size))
@@ -2516,7 +2524,7 @@ codegen_STORE_PTR_REG(codeblock_t *block, uop_t *uop)
       past it), else through the address*/
     if (((uop->imm_data == 8) && !in_range12_q(offset)) || ((uop->imm_data == 4) && !in_range12_w(offset)) ||
         ((uop->imm_data == 2) && !in_range12_h(offset)) || ((uop->imm_data == 1) && !in_range12_b(offset))) {
-        host_arm64_MOVX_IMM(block, REG_TEMP, (uint64_t) uop->p);
+        arm64_load_addr(block, REG_TEMP, uop->p);
         base_reg = REG_TEMP;
         offset   = 0;
     }
@@ -2541,7 +2549,7 @@ codegen_SWAP_PTR_IDX16(codeblock_t *block, uop_t *uop)
     int idx_b = HOST_REG_GET(uop->src_reg_b_real);
 
     /*V0 and V1 hold no IR register (codegen_host_fp_reg_list starts at V8)*/
-    host_arm64_MOVX_IMM(block, REG_TEMP, (uint64_t) uop->p);
+    arm64_load_addr(block, REG_TEMP, uop->p);
     host_arm64_ADDX_REG_UXTW(block, REG_TEMP2, REG_TEMP, idx_a);
     host_arm64_ADDX_REG_UXTW(block, REG_TEMP, REG_TEMP, idx_b);
     host_arm64_LDR_Q128_BASE(block, REG_V0, REG_TEMP2);
@@ -2558,7 +2566,7 @@ codegen_MOV_REG_PTR(codeblock_t *block, uop_t *uop)
     int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
     int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
 
-    host_arm64_MOVX_IMM(block, REG_TEMP, (uint64_t) uop->p);
+    arm64_load_addr(block, REG_TEMP, uop->p);
     if (REG_IS_L(dest_size)) {
         host_arm64_LDR_IMM_W(block, dest_reg, REG_TEMP, 0);
     } else if (REG_IS_Q(dest_size) || REG_IS_D(dest_size)) {
@@ -2574,7 +2582,7 @@ codegen_MOVZX_REG_PTR_8(codeblock_t *block, uop_t *uop)
     int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
     int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
 
-    host_arm64_MOVX_IMM(block, REG_TEMP, (uint64_t) uop->p);
+    arm64_load_addr(block, REG_TEMP, uop->p);
     if (REG_IS_L(dest_size)) {
         host_arm64_LDRB_IMM_W(block, dest_reg, REG_TEMP, 0);
     } else if (REG_IS_W(dest_size)) {
@@ -2594,7 +2602,7 @@ codegen_MOVZX_REG_PTR_16(codeblock_t *block, uop_t *uop)
     int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
     int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
 
-    host_arm64_MOVX_IMM(block, REG_TEMP, (uint64_t) uop->p);
+    arm64_load_addr(block, REG_TEMP, uop->p);
     if (REG_IS_L(dest_size)) {
         host_arm64_LDRH_IMM(block, dest_reg, REG_TEMP, 0);
     } else if (REG_IS_W(dest_size)) {

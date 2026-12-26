@@ -36,15 +36,7 @@
 #include <86box/plat_fallthrough.h>
 #include <86box/plat_unused.h>
 
-uint8_t opcode2;
-
-int cgate16;
-int cgate32;
-int cgate_task;
-
-int intgatesize;
-
-call_gate_undo_t call_gate_undo;
+#define CALL_GATE_UNDO_SAVE 1
 
 #define CALL_GATE_STATUS (CPU_STATUS_USE32 | CPU_STATUS_STACK32 | CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS | CPU_STATUS_NOT64K)
 
@@ -59,10 +51,10 @@ call_gate_undo_save(void)
     call_gate_undo.stack_seg = cpu_state.seg_ss;
     call_gate_undo.code_seg  = cpu_state.seg_cs;
     call_gate_undo.esp       = ESP;
-    call_gate_undo.stack32   = stack32;
-    call_gate_undo.use32     = use32;
+    call_gate_undo.stack32   = cpu_stack32;
+    call_gate_undo.use32     = cpu_use32;
     call_gate_undo.status    = cpu_cur_status;
-    call_gate_undo.oldcpl    = oldcpl;
+    call_gate_undo.saved_oldcpl = oldcpl;
     call_gate_undo.active    = 1;
 }
 
@@ -73,14 +65,14 @@ call_gate_undo_restore(void)
     cpu_state.seg_cs = call_gate_undo.code_seg;
     mem_held_release();
     ESP              = call_gate_undo.esp;
-    stack32          = call_gate_undo.stack32;
-    use32            = call_gate_undo.use32;
+    cpu_stack32          = call_gate_undo.stack32;
+    cpu_use32            = call_gate_undo.use32;
     cpu_cur_status   = (cpu_cur_status & ~CALL_GATE_STATUS) | (call_gate_undo.status & CALL_GATE_STATUS);
     /* Back in ring 3: what the transfer added to the lookup tables at the
        gate's level skipped the ring 3 checks of the page walk */
     if ((CPL == 3) && (oldcpl != 3))
         flushmmucache_ring3();
-    oldcpl           = call_gate_undo.oldcpl;
+    oldcpl           = call_gate_undo.saved_oldcpl;
     call_gate_undo.active = 0;
 }
 

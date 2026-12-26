@@ -161,8 +161,6 @@ typedef struct {
 
 /* Global variables. */
 extern const cpu_family_t cpu_families[];
-extern cpu_family_t *     cpu_f;
-extern CPU *              cpu_s;
 extern int                cpu_override;
 
 extern int                cpu_waitstates;
@@ -171,8 +169,6 @@ extern int                cpu_waitstates;
    processors run by the 486 interpreter and the recompiler; the 386
    interpreter always has it. Set from the configuration, a change takes
    effect on a hard reset. */
-extern int                cpu_debug_regs_486;
-
 extern cpu_family_t *     cpu_get_family(const char *internal_name);
 extern uint8_t            cpu_is_eligible(const cpu_family_t *cpu_family,
                                           int cpu, int machine);

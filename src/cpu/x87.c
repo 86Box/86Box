@@ -34,11 +34,7 @@ x87_initial_control_word(void)
     return 0x037f;
 }
 
-uint32_t x87_pc_off;
-uint32_t x87_op_off;
-uint16_t x87_pc_seg;
-uint16_t x87_op_seg;
-uint8_t  x87_sf_written;
+
 
 #ifdef ENABLE_FPU_X87_LOG
 int fpu_x87_do_log = ENABLE_FPU_X87_LOG;
@@ -310,7 +306,7 @@ FPU_write_eflags_fpu_compare(int float_relation)
     }
 }
 
-uint32_t sf_jit_guard;
+#define sf_jit_guard (cpu_cur->_sf_jit_guard)
 
 void
 sf_jit_guard_update(void)

@@ -19,43 +19,10 @@
 /* Definitions for what mem.c uses from the CPU, platform and machine code.
    Those paths are not run here. */
 __thread int is_cpu_thread;
-cpu_state_t  cpu_state;
-cpu_events_t cpu_events;
-uint32_t     abrt_error;
-uint32_t     addr64;
-uint32_t     addr64a[8];
-uint8_t      ccr1;
-int          cpl_override;
-int          cpl_override_wp_exempt;
-int          cpu_16bitbus;
-int          cpu_cyrix_alignment;
-uint32_t     cpu_features;
-int          cpu_mem_prefetch_cycles;
-int          cpu_pc98_hooks;
-int          cpu_prefetch_cycles;
-int          cpu_rom_prefetch_cycles;
-int          cpu_use_exec;
-uint32_t     cr2;
-uint32_t     cr3;
-uint32_t     cr4;
-int          is286;
-int          is386ex;
-int          is486;
-int          is6117;
-int          is_cxsmm;
-int          is_pcjr;
-int          isibm486;
+CPU_DEFINE_TEST_STUB();
+int          cpu_prefetch_cycles, cpu_mem_prefetch_cycles, cpu_rom_prefetch_cycles;
+void         cpu_switch(x86_cpu_t *cpu) { cpu_cur = cpu; cpu_events_cur = &cpu->_events; cpu_cur_rbp = (uintptr_t) cpu + 128; }
 uint32_t     mem_size;
-uintptr_t    mmut_hit_r;
-uintptr_t    mmut_hit_r2;
-uint32_t     mmut_hit_r2_page;
-uint32_t     mmut_hit_r_page;
-uintptr_t    mmut_hit_w;
-uint32_t     mmut_hit_w_page;
-uint32_t     old_rammask;
-int          read_type;
-int          timing_misaligned;
-int          unmask_a20_in_smm;
 
 const uint32_t *
 agpgart_cpu_entry(const mem_mapping_t *map, uint32_t addr, _Atomic uint32_t **gen, uint32_t *val, uint32_t *ra)
@@ -166,13 +133,14 @@ main(void)
     uint32_t       first_word;
     int            fails = 0;
 
+    cpu_mmu_init_bsp();
     is_cpu_thread = 1;
     cpu_use_exec  = 1;
     ram           = calloc(1, RAM_BYTES);
     ram_size      = RAM_BYTES;
     CHECK(ram != NULL);
     memset(readlookup, 0xff, sizeof(readlookup));
-    for (uint32_t i = 0; i < (sizeof(readlookup2) / sizeof(readlookup2[0])); i++)
+    for (uint32_t i = 0; i < MEM_READLOOKUP2_SIZE; i++)
         readlookup2[i] = (uintptr_t) LOOKUP_INV;
     memcpy(&ram[EXEC_PAGE], &exec_word, sizeof(exec_word));
     memcpy(&ram[HANDLER_PAGE], &handler_word, sizeof(handler_word));

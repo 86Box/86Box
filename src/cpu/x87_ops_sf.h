@@ -336,7 +336,7 @@ sf_FI(uint32_t fetchdat)
     cpu_state.pc++;
     if (fpu_type != FPU_80187) {
         fpu_state.cwd &= ~FPU_SW_Summary;
-        if (rmdat == 0xe1)
+        if (fetchdat == 0xe1)
             fpu_state.cwd |= FPU_SW_Summary;
     }
 #ifdef FPU_NEC

@@ -39,9 +39,6 @@
 #include <86box/rom.h>
 #include <86box/gdbstub.h>
 
-/* As below, 1 = exec, 4 = read. */
-int    read_type = 4;
-
 /* Set trap for data address breakpoints - 1 = exec, 2 = write, 4 = read. */
 void
 mem_debug_check_addr(uint32_t addr, int flags)
@@ -55,10 +52,10 @@ mem_debug_check_addr(uint32_t addr, int flags)
     if (cpu_state.abrt || ((flags == 1) && (cpu_state.eflags & RF_FLAG)))
         return;
 
-    if (dr[7] & 0x000000ff)  for (uint8_t i = 0; i < 4; i++) {
-        bp_addr = dr[i];
-        bp_enabled = (dr[7] >> (i << 1)) & 0x03;
-        len_type_pair = (dr[7] >> (16 + (i << 2))) & 0x0f;
+    if (cpu_dr[7] & 0x000000ff)  for (uint8_t i = 0; i < 4; i++) {
+        bp_addr = cpu_dr[i];
+        bp_enabled = (cpu_dr[7] >> (i << 1)) & 0x03;
+        len_type_pair = (cpu_dr[7] >> (16 + (i << 2))) & 0x0f;
         bp_mask = ~((len_type_pair >> 2) & 0x03);
 
         if ((flags & match_flags[len_type_pair & 0x03]) && ((bp_addr & bp_mask) == (addr & bp_mask))) {
@@ -70,9 +67,9 @@ mem_debug_check_addr(uint32_t addr, int flags)
                the breakpoint trap occurs due to an enabled condition other than n, Bn may
                be set, even though neither Gn nor Ln is set.)
              */
-            dr[6] |= (1 << i);
+            cpu_dr[6] |= (1 << i);
             if (bp_enabled)
-                trap |= (read_type == 1) ? 8 : 4;
+                cpu_trap |= (cpu_read_type == 1) ? 8 : 4;
         }
     }
 }
@@ -272,20 +269,20 @@ readmembl_2386(uint32_t addr)
 
     GDBSTUB_MEM_ACCESS(addr, GDBSTUB_MEM_READ, 1);
 
-    mem_debug_check_addr(addr, read_type);
-    addr64           = (uint64_t) addr;
+    mem_debug_check_addr(addr, cpu_read_type);
+    cpu_addr64           = (uint64_t) addr;
     mem_logical_addr = addr;
 
     high_page = 0;
 
     if (temp_cr0 >> 31) {
         a      = mmutranslate_read_2386(addr);
-        addr64 = (uint32_t) a;
+        cpu_addr64 = (uint32_t) a;
 
         if (a > 0xffffffffULL)
             return 0xff;
     }
-    addr = (uint32_t) (addr64 & rammask);
+    addr = (uint32_t) (cpu_addr64 & rammask);
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
     cpu_pc98_memory_wait(addr, 1);
@@ -305,19 +302,19 @@ writemembl_2386(uint32_t addr, uint8_t val)
     mem_debug_check_addr(addr, 2);
     GDBSTUB_MEM_ACCESS(addr, GDBSTUB_MEM_WRITE, 1);
 
-    addr64           = (uint64_t) addr;
+    cpu_addr64           = (uint64_t) addr;
     mem_logical_addr = addr;
 
     high_page = 0;
 
     if (temp_cr0 >> 31) {
         a      = mmutranslate_write_2386(addr);
-        addr64 = (uint32_t) a;
+        cpu_addr64 = (uint32_t) a;
 
         if (a > 0xffffffffULL)
             return;
     }
-    addr = (uint32_t) (addr64 & rammask);
+    addr = (uint32_t) (cpu_addr64 & rammask);
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
     cpu_pc98_memory_wait(addr, 1);
@@ -384,11 +381,11 @@ readmemwl_2386(uint32_t addr)
     uint64_t       a;
     uint32_t       temp_cr0 = cpu_old_paging ? (cr0 ^ 0x80000000) : cr0;
 
-    addr64a[0] = addr;
-    addr64a[1] = addr + 1;
-    mem_debug_check_addr(addr, read_type);
-    mem_debug_check_addr(addr + 1, read_type);
-    GDBSTUB_MEM_ACCESS_FAST(addr64a, GDBSTUB_MEM_READ, 2);
+    cpu_addr64a[0] = addr;
+    cpu_addr64a[1] = addr + 1;
+    mem_debug_check_addr(addr, cpu_read_type);
+    mem_debug_check_addr(addr + 1, cpu_read_type);
+    GDBSTUB_MEM_ACCESS_FAST(cpu_addr64a, GDBSTUB_MEM_READ, 2);
 
     mem_logical_addr = addr;
 
@@ -401,28 +398,28 @@ readmemwl_2386(uint32_t addr)
             if (temp_cr0 >> 31) {
                 for (uint8_t i = 0; i < 2; i++) {
                     a          = mmutranslate_read_2386(addr + i);
-                    addr64a[i] = (uint32_t) a;
+                    cpu_addr64a[i] = (uint32_t) a;
 
                     if (a > 0xffffffffULL)
                         return 0xffff;
                 }
             }
 
-            return readmembl_no_mmut_2386(addr, addr64a[0]) |
-                   (((uint16_t) readmembl_no_mmut_2386(addr + 1, addr64a[1])) << 8);
+            return readmembl_no_mmut_2386(addr, cpu_addr64a[0]) |
+                   (((uint16_t) readmembl_no_mmut_2386(addr + 1, cpu_addr64a[1])) << 8);
         }
     }
 
     if (temp_cr0 >> 31) {
         a          = mmutranslate_read_2386(addr);
-        addr64a[0] = (uint32_t) a;
+        cpu_addr64a[0] = (uint32_t) a;
 
         if (a > 0xffffffffULL)
             return 0xffff;
     } else
-        addr64a[0] = (uint64_t) addr;
+        cpu_addr64a[0] = (uint64_t) addr;
 
-    addr = addr64a[0] & rammask;
+    addr = cpu_addr64a[0] & rammask;
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
     cpu_pc98_memory_wait(addr, 2);
@@ -444,11 +441,11 @@ writememwl_2386(uint32_t addr, uint16_t val)
     uint64_t       a;
     uint32_t       temp_cr0 = cpu_old_paging ? (cr0 ^ 0x80000000) : cr0;
 
-    addr64a[0] = addr;
-    addr64a[1] = addr + 1;
+    cpu_addr64a[0] = addr;
+    cpu_addr64a[1] = addr + 1;
     mem_debug_check_addr(addr, 2);
     mem_debug_check_addr(addr + 1, 2);
-    GDBSTUB_MEM_ACCESS_FAST(addr64a, GDBSTUB_MEM_WRITE, 2);
+    GDBSTUB_MEM_ACCESS_FAST(cpu_addr64a, GDBSTUB_MEM_WRITE, 2);
 
     mem_logical_addr = addr;
 
@@ -464,7 +461,7 @@ writememwl_2386(uint32_t addr, uint16_t val)
                        and the whole purpose of the lookup is to avoid repeat identical translations. */
                     if (!mem_page_lookup((addr + i) >> 12) || !mem_page_lookup((addr + i) >> 12)->write_b) {
                         a          = mmutranslate_write_2386(addr + i);
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
 
                         if (a > 0xffffffffULL)
                             return;
@@ -474,21 +471,21 @@ writememwl_2386(uint32_t addr, uint16_t val)
 
             /* No need to waste precious CPU host cycles on mmutranslate's that were already done, just pass
                their result as a parameter to be used if needed. */
-            writemembl_no_mmut_2386(addr, addr64a[0], val);
-            writemembl_no_mmut_2386(addr + 1, addr64a[1], val >> 8);
+            writemembl_no_mmut_2386(addr, cpu_addr64a[0], val);
+            writemembl_no_mmut_2386(addr + 1, cpu_addr64a[1], val >> 8);
             return;
         }
     }
 
     if (temp_cr0 >> 31) {
         a          = mmutranslate_write_2386(addr);
-        addr64a[0] = (uint32_t) a;
+        cpu_addr64a[0] = (uint32_t) a;
 
         if (a > 0xffffffffULL)
             return;
     }
 
-    addr = addr64a[0] & rammask;
+    addr = cpu_addr64a[0] & rammask;
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
     cpu_pc98_memory_wait(addr, 2);
@@ -609,10 +606,10 @@ readmemll_2386(uint32_t addr)
     uint32_t       temp_cr0 = cpu_old_paging ? (cr0 ^ 0x80000000) : cr0;
 
     for (i = 0; i < 4; i++) {
-        addr64a[i] = (uint64_t) (addr + i);
-        mem_debug_check_addr(addr + i, read_type);
+        cpu_addr64a[i] = (uint64_t) (addr + i);
+        mem_debug_check_addr(addr + i, cpu_read_type);
     }
-    GDBSTUB_MEM_ACCESS_FAST(addr64a, GDBSTUB_MEM_READ, 4);
+    GDBSTUB_MEM_ACCESS_FAST(cpu_addr64a, GDBSTUB_MEM_READ, 4);
 
     mem_logical_addr = addr;
 
@@ -626,17 +623,17 @@ readmemll_2386(uint32_t addr)
                 for (i = 0; i < 4; i++) {
                     if (i == 0) {
                         a          = mmutranslate_read_2386(addr + i);
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
                     } else if (!((addr + i) & 0xfff)) {
                         a          = mmutranslate_read_2386(addr + 3);
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
                         if (!cpu_state.abrt) {
                             a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                            addr64a[i] = (uint32_t) a;
+                            cpu_addr64a[i] = (uint32_t) a;
                         }
                     } else {
                         a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
                     }
 
                     if (a > 0xffffffffULL)
@@ -646,20 +643,20 @@ readmemll_2386(uint32_t addr)
 
             /* No need to waste precious CPU host cycles on mmutranslate's that were already done, just pass
                their result as a parameter to be used if needed. */
-            return readmemwl_no_mmut_2386(addr, addr64a) |
-                   (((uint32_t) readmemwl_no_mmut_2386(addr + 2, &(addr64a[2]))) << 16);
+            return readmemwl_no_mmut_2386(addr, cpu_addr64a) |
+                   (((uint32_t) readmemwl_no_mmut_2386(addr + 2, &(cpu_addr64a[2]))) << 16);
         }
     }
 
     if (temp_cr0 >> 31) {
         a          = mmutranslate_read_2386(addr);
-        addr64a[0] = (uint32_t) a;
+        cpu_addr64a[0] = (uint32_t) a;
 
         if (a > 0xffffffffULL)
             return 0xffffffff;
     }
 
-    addr = addr64a[0] & rammask;
+    addr = cpu_addr64a[0] & rammask;
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
     cpu_pc98_memory_wait(addr, 4);
@@ -685,10 +682,10 @@ writememll_2386(uint32_t addr, uint32_t val)
     uint32_t       temp_cr0 = cpu_old_paging ? (cr0 ^ 0x80000000) : cr0;
 
     for (i = 0; i < 4; i++) {
-        addr64a[i] = (uint64_t) (addr + i);
+        cpu_addr64a[i] = (uint64_t) (addr + i);
         mem_debug_check_addr(addr + i, 2);
     }
-    GDBSTUB_MEM_ACCESS_FAST(addr64a, GDBSTUB_MEM_WRITE, 4);
+    GDBSTUB_MEM_ACCESS_FAST(cpu_addr64a, GDBSTUB_MEM_WRITE, 4);
 
     mem_logical_addr = addr;
 
@@ -705,17 +702,17 @@ writememll_2386(uint32_t addr, uint32_t val)
                     if (!mem_page_lookup((addr + i) >> 12) || !mem_page_lookup((addr + i) >> 12)->write_b) {
                         if (i == 0) {
                             a          = mmutranslate_write_2386(addr + i);
-                            addr64a[i] = (uint32_t) a;
+                            cpu_addr64a[i] = (uint32_t) a;
                         } else if (!((addr + i) & 0xfff)) {
                             a          = mmutranslate_write_2386(addr + 3);
-                            addr64a[i] = (uint32_t) a;
+                            cpu_addr64a[i] = (uint32_t) a;
                             if (!cpu_state.abrt) {
                                 a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                                addr64a[i] = (uint32_t) a;
+                                cpu_addr64a[i] = (uint32_t) a;
                             }
                         } else {
                             a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                            addr64a[i] = (uint32_t) a;
+                            cpu_addr64a[i] = (uint32_t) a;
                         }
 
                         if (a > 0xffffffffULL)
@@ -726,21 +723,21 @@ writememll_2386(uint32_t addr, uint32_t val)
 
             /* No need to waste precious CPU host cycles on mmutranslate's that were already done, just pass
                their result as a parameter to be used if needed. */
-            writememwl_no_mmut_2386(addr, &(addr64a[0]), val);
-            writememwl_no_mmut_2386(addr + 2, &(addr64a[2]), val >> 16);
+            writememwl_no_mmut_2386(addr, &(cpu_addr64a[0]), val);
+            writememwl_no_mmut_2386(addr + 2, &(cpu_addr64a[2]), val >> 16);
             return;
         }
     }
 
     if (temp_cr0 >> 31) {
         a          = mmutranslate_write_2386(addr);
-        addr64a[0] = (uint32_t) a;
+        cpu_addr64a[0] = (uint32_t) a;
 
         if (a > 0xffffffffULL)
             return;
     }
 
-    addr = addr64a[0] & rammask;
+    addr = cpu_addr64a[0] & rammask;
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
     cpu_pc98_memory_wait(addr, 4);
@@ -875,10 +872,10 @@ readmemql_2386(uint32_t addr)
     uint32_t       temp_cr0 = cpu_old_paging ? (cr0 ^ 0x80000000) : cr0;
 
     for (i = 0; i < 8; i++) {
-        addr64a[i] = (uint64_t) (addr + i);
-        mem_debug_check_addr(addr + i, read_type);
+        cpu_addr64a[i] = (uint64_t) (addr + i);
+        mem_debug_check_addr(addr + i, cpu_read_type);
     }
-    GDBSTUB_MEM_ACCESS_FAST(addr64a, GDBSTUB_MEM_READ, 8);
+    GDBSTUB_MEM_ACCESS_FAST(cpu_addr64a, GDBSTUB_MEM_READ, 8);
 
     mem_logical_addr = addr;
 
@@ -891,17 +888,17 @@ readmemql_2386(uint32_t addr)
                 for (i = 0; i < 8; i++) {
                     if (i == 0) {
                         a          = mmutranslate_read_2386(addr + i);
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
                     } else if (!((addr + i) & 0xfff)) {
                         a          = mmutranslate_read_2386(addr + 7);
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
                         if (!cpu_state.abrt) {
                             a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                            addr64a[i] = (uint32_t) a;
+                            cpu_addr64a[i] = (uint32_t) a;
                         }
                     } else {
                         a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                        addr64a[i] = (uint32_t) a;
+                        cpu_addr64a[i] = (uint32_t) a;
                     }
 
                     if (a > 0xffffffffULL)
@@ -911,20 +908,20 @@ readmemql_2386(uint32_t addr)
 
             /* No need to waste precious CPU host cycles on mmutranslate's that were already done, just pass
                their result as a parameter to be used if needed. */
-            return readmemll_no_mmut_2386(addr, addr64a) |
-                   (((uint64_t) readmemll_no_mmut_2386(addr + 4, &(addr64a[4]))) << 32);
+            return readmemll_no_mmut_2386(addr, cpu_addr64a) |
+                   (((uint64_t) readmemll_no_mmut_2386(addr + 4, &(cpu_addr64a[4]))) << 32);
         }
     }
 
     if (temp_cr0 >> 31) {
         a          = mmutranslate_read_2386(addr);
-        addr64a[0] = (uint32_t) a;
+        cpu_addr64a[0] = (uint32_t) a;
 
         if (a > 0xffffffffULL)
             return 0xffffffffffffffffULL;
     }
 
-    addr = addr64a[0] & rammask;
+    addr = cpu_addr64a[0] & rammask;
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
     cpu_pc98_memory_wait(addr, 8);
@@ -961,10 +958,10 @@ writememql_2386(uint32_t addr, uint64_t val)
     uint32_t       temp_cr0 = cpu_old_paging ? (cr0 ^ 0x80000000) : cr0;
 
     for (i = 0; i < 8; i++) {
-        addr64a[i] = (uint64_t) (addr + i);
+        cpu_addr64a[i] = (uint64_t) (addr + i);
         mem_debug_check_addr(addr + i, 2);
     }
-    GDBSTUB_MEM_ACCESS_FAST(addr64a, GDBSTUB_MEM_WRITE, 8);
+    GDBSTUB_MEM_ACCESS_FAST(cpu_addr64a, GDBSTUB_MEM_WRITE, 8);
 
     mem_logical_addr = addr;
 
@@ -980,17 +977,17 @@ writememql_2386(uint32_t addr, uint64_t val)
                     if (!mem_page_lookup((addr + i) >> 12) || !mem_page_lookup((addr + i) >> 12)->write_b) {
                         if (i == 0) {
                             a          = mmutranslate_write_2386(addr + i);
-                            addr64a[i] = (uint32_t) a;
+                            cpu_addr64a[i] = (uint32_t) a;
                         } else if (!((addr + i) & 0xfff)) {
                             a          = mmutranslate_write_2386(addr + 7);
-                            addr64a[i] = (uint32_t) a;
+                            cpu_addr64a[i] = (uint32_t) a;
                             if (!cpu_state.abrt) {
                                 a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                                addr64a[i] = (uint32_t) a;
+                                cpu_addr64a[i] = (uint32_t) a;
                             }
                         } else {
                             a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                            addr64a[i] = (uint32_t) a;
+                            cpu_addr64a[i] = (uint32_t) a;
                         }
 
                         if (a > 0xffffffffULL)
@@ -1001,8 +998,8 @@ writememql_2386(uint32_t addr, uint64_t val)
 
             /* No need to waste precious CPU host cycles on mmutranslate's that were already done, just pass
                their result as a parameter to be used if needed. */
-            writememll_no_mmut_2386(addr, addr64a, val);
-            writememll_no_mmut_2386(addr + 4, &(addr64a[4]), val >> 32);
+            writememll_no_mmut_2386(addr, cpu_addr64a, val);
+            writememll_no_mmut_2386(addr + 4, &(cpu_addr64a[4]), val >> 32);
             return;
         }
     }
@@ -1011,10 +1008,10 @@ writememql_2386(uint32_t addr, uint64_t val)
         a = mmutranslate_write_2386(addr);
         if (a > 0xffffffffULL)
             return;
-        addr64a[0] = (uint32_t) a;
+        cpu_addr64a[0] = (uint32_t) a;
     }
 
-    addr = addr64a[0] & rammask;
+    addr = cpu_addr64a[0] & rammask;
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
     cpu_pc98_memory_wait(addr, 8);
@@ -1054,7 +1051,7 @@ do_mmutranslate_2386(uint32_t addr, uint32_t *a64, int num, int write)
 
     for (i = 0; i < num; i++) {
         a64[i] = (uint64_t) (addr + i);
-        mem_debug_check_addr(addr + i, write ? 2 : read_type);
+        mem_debug_check_addr(addr + i, write ? 2 : cpu_read_type);
     }
 
     if (temp_cr0 >> 31)  for (i = 0; i < num; i++) {
