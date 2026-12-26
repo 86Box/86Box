@@ -14715,6 +14715,100 @@ vectors_vga_border_dac(rage128_t *dev)
     video_force_resize_set_monitor(0, svga->monitor);
 }
 
+/* ATTR11 is a palette index, and DAC_MASK masks it in a VGA mode as it does
+   a pixel's. The border follows the mask through every way there is to
+   change either of them. */
+static void
+vectors_vga_border_mask(rage128_t *dev)
+{
+    svga_t        *svga     = &dev->svga;
+    uint32_t       gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t       ext_save = rd(dev, RAGE128_CRTC_EXT_CNTL);
+    uint32_t       dac_save = rd(dev, RAGE128_DAC_CNTL);
+    uint32_t       clr_save = rd(dev, RAGE128_OVR_CLR);
+    uint32_t       color    = svga->overscan_color;
+    uint32_t       pal[4];
+    uint8_t        ar11     = svga->attrregs[0x11];
+    uint8_t        attraddr = svga->attraddr;
+    uint8_t        enable   = svga->attr_palette_enable;
+    int            ff       = svga->attrff;
+    int            old_cce;
+    const uint32_t ovr      = makecol32(0x12, 0x34, 0x56);
+    const uint32_t rgb      = (dac_save & 0x00ffffff & ~RAGE128_DAC_PDWN) | RAGE128_DAC_VGA_ADR_EN;
+
+    for (int i = 0; i < 4; i++) {
+        pal[i]           = svga->pallook[i];
+        svga->pallook[i] = makecol32(0x10 * (i + 1), 0, 0);
+    }
+    wr(dev, RAGE128_OVR_CLR, 0x00123456);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save & ~RAGE128_CRTC_VGA_XOVERSCAN);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    wr(dev, RAGE128_DAC_CNTL, rgb | 0xff000000u);
+    attr11_write(dev, 0x03);
+    check32("vga border mask: open, ATTR11's own entry", svga->overscan_color, svga->pallook[3]);
+
+    rage128_vga_out(0x3c6, 0x01, dev);
+    check32("vga border mask: a 3C6 mask alone moves the border", svga->overscan_color, svga->pallook[1]);
+    attr11_write(dev, 0x03);
+    check32("vga border mask: the same ATTR11 value stays masked", svga->overscan_color, svga->pallook[1]);
+    attr11_write(dev, 0x02);
+    check32("vga border mask: a new ATTR11 value is masked", svga->overscan_color, svga->pallook[0]);
+    svga_recalctimings(svga);
+    check32("vga border mask: a recalculation keeps it masked", svga->overscan_color, svga->pallook[0]);
+    wr(dev, RAGE128_DAC_CNTL, rgb | 0xff000000u);
+    check32("vga border mask: opening the mask in DAC_CNTL brings the entry back",
+            svga->overscan_color, svga->pallook[2]);
+    attr11_write(dev, 0x03);
+    wr(dev, RAGE128_DAC_CNTL, rgb | 0x02000000u);
+    check32("vga border mask: a DAC_CNTL mask alone moves the border", svga->overscan_color,
+            svga->pallook[2]);
+
+    /* A register write from a packet runs on the CCE thread, which must not
+       store the color: the CPU thread draws with it. */
+    old_cce               = rage128_on_cce_thread;
+    rage128_on_cce_thread = 1;
+    wr(dev, RAGE128_DAC_CNTL, rgb | 0x01000000u);
+    rage128_on_cce_thread = old_cce;
+    check32("vga border mask: a packet's mask write stores no color itself", svga->overscan_color,
+            svga->pallook[2]);
+    check32("vga border mask: nor the mask in effect", svga->dac_mask, 0x02);
+    rage128_display_sync(dev);
+    check32("vga border mask: the CPU thread then moves the border", svga->overscan_color,
+            svga->pallook[1]);
+
+    /* Neither a powered-down DAC nor an OVR_* border looks at the mask. */
+    wr(dev, RAGE128_DAC_CNTL, rgb | 0x01000000u | RAGE128_DAC_PDWN);
+    rage128_vga_out(0x3c6, 0x02, dev);
+    check32("vga border mask: no mask lights a powered-down DAC", svga->overscan_color,
+            makecol32(0, 0, 0));
+    wr(dev, RAGE128_DAC_CNTL, rgb | 0x02000000u);
+    check32("vga border mask: the returning DAC shows the masked entry", svga->overscan_color,
+            svga->pallook[2]);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save | RAGE128_CRTC_VGA_XOVERSCAN);
+    rage128_vga_out(0x3c6, 0x00, dev);
+    check32("vga border mask: OVR_CLR is not masked under CRTC_VGA_XOVERSCAN", svga->overscan_color, ovr);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save & ~RAGE128_CRTC_VGA_XOVERSCAN);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save | RAGE128_CRTC_EXT_DISP_EN);
+    wr(dev, RAGE128_DAC_CNTL, rgb | 0x01000000u);
+    check32("vga border mask: nor in an extended mode", svga->overscan_color, ovr);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    check32("vga border mask: the mask written there acts back in a VGA mode", svga->overscan_color,
+            svga->pallook[1]);
+
+    for (int i = 0; i < 4; i++)
+        svga->pallook[i] = pal[i];
+    svga->attrregs[0x11]      = ar11;
+    svga->attraddr            = attraddr;
+    svga->attr_palette_enable = enable;
+    svga->attrff              = ff;
+    wr(dev, RAGE128_DAC_CNTL, dac_save);
+    wr(dev, RAGE128_OVR_CLR, clr_save);
+    wr(dev, RAGE128_CRTC_EXT_CNTL, ext_save);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    svga->overscan_color = color;
+    video_force_resize_set_monitor(0, svga->monitor);
+}
+
 /* ------------------------------------------------------------------ */
 /* part 1: DAC_VGA_ADR_EN decodes the palette at the  */
 /* VGA I/O DAC addresses. Clear in an extended mode, 3C6-3C9 belong to   */
@@ -16617,6 +16711,7 @@ run_agp_32mb(void)
     vectors_vga_xoverscan(dev);
     vectors_ovr_clr_attr11(dev);
     vectors_vga_border_dac(dev);
+    vectors_vga_border_mask(dev);
     vectors_dac_output(dev);
     vectors_dac_pmi(dev);
     vectors_dac_crc(dev);
