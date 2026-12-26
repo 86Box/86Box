@@ -262,6 +262,7 @@ flags_op_computes(int op)
         case FLAGS_SBC8:
         case FLAGS_SBC16:
         case FLAGS_SBC32:
+        case FLAGS_CX5_SHRD16:
         case FLAGS_SHRD16:
         case FLAGS_SHRD32:
             return 0x8d5;

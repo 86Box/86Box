@@ -53,6 +53,7 @@ enum {
 
     /* SHRD: SHR's flags, but the bits shifted in come from the other
        operand, so OF (the sign changing) looks at the result. */
+    FLAGS_CX5_SHRD16,
     FLAGS_SHRD16,
     FLAGS_SHRD32
 };
@@ -75,6 +76,7 @@ ZF_SET(void)
         case FLAGS_SHL32:
         case FLAGS_SHR8:
         case FLAGS_SHR16:
+        case FLAGS_CX5_SHRD16:
         case FLAGS_SHRD16:
         case FLAGS_SHR32:
         case FLAGS_SHRD32:
@@ -129,6 +131,7 @@ NF_SET(void)
         case FLAGS_SUB16:
         case FLAGS_SHL16:
         case FLAGS_SHR16:
+        case FLAGS_CX5_SHRD16:
         case FLAGS_SHRD16:
         case FLAGS_SAR16:
         case FLAGS_INC16:
@@ -181,6 +184,7 @@ PF_SET(void)
         case FLAGS_SHL32:
         case FLAGS_SHR8:
         case FLAGS_SHR16:
+        case FLAGS_CX5_SHRD16:
         case FLAGS_SHRD16:
         case FLAGS_SHR32:
         case FLAGS_SHRD32:
@@ -266,9 +270,6 @@ VF_SET(void)
         case FLAGS_SHR32:
             return ((cpu_state.flags_op2 == 1) && (cpu_state.flags_op1 & 0x80000000));
         case FLAGS_SHRD16:
-            /* The Cx5x86 reports the sign change on the last bit shifted. */
-            if (cpu_s->cpu_type == CPU_Cx5x86)
-                return (cpu_state.flags_res ^ (cpu_state.flags_res >> 1)) & 0x4000;
             return ((cpu_state.flags_res ^ cpu_state.flags_op1) & 0x8000) ? 1 : 0;
         case FLAGS_SHRD32:
             return ((cpu_state.flags_res ^ cpu_state.flags_op1) & 0x80000000) ? 1 : 0;
@@ -282,6 +283,7 @@ VF_SET(void)
 
         case FLAGS_ROR8:
             return (cpu_state.flags_res ^ (cpu_state.flags_res >> 1)) & 0x40;
+        case FLAGS_CX5_SHRD16: /* Sign change on the final shift. */
         case FLAGS_ROR16:
             return (cpu_state.flags_res ^ (cpu_state.flags_res >> 1)) & 0x4000;
         case FLAGS_ROR32:
@@ -306,6 +308,7 @@ AF_SET(void)
         case FLAGS_SHL32:
         case FLAGS_SHR8:
         case FLAGS_SHR16:
+        case FLAGS_CX5_SHRD16:
         case FLAGS_SHRD16:
         case FLAGS_SHR32:
         case FLAGS_SHRD32:
@@ -392,6 +395,7 @@ CF_SET(void)
 
         case FLAGS_SHR8:
         case FLAGS_SHR16:
+        case FLAGS_CX5_SHRD16:
         case FLAGS_SHRD16:
         case FLAGS_SHR32:
         case FLAGS_SHRD32:

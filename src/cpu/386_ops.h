@@ -2758,6 +2758,37 @@ const OpFn OP_TABLE(386)[1024] = {
     // clang-format on
 };
 
+#ifndef OPS_286_386
+OpFn OP_TABLE(cx5x86)[1024];
+OpFn OP_TABLE(cx5x86_0f)[1024];
+
+void
+OP_TABLE(init_cx5x86)(void)
+{
+    static const OpFn bswap_w[] = {
+        opBSWAP_cx5x86_EAX, opBSWAP_cx5x86_ECX, opBSWAP_cx5x86_EDX, opBSWAP_cx5x86_EBX,
+        opBSWAP_cx5x86_ESP, opBSWAP_cx5x86_EBP, opBSWAP_cx5x86_ESI, opBSWAP_cx5x86_EDI
+    };
+    OpFn *ops    = OP_TABLE(cx5x86);
+    OpFn *ops_0f = OP_TABLE(cx5x86_0f);
+
+    memcpy(ops, OP_TABLE(386), sizeof(OP_TABLE(386)));
+    memcpy(ops_0f, OP_TABLE(c486_0f), sizeof(OP_TABLE(c486_0f)));
+
+    /* Bit 8 selects a dword operand, bit 9 a 32-bit address. */
+    for (int i = 0; i < 0x400; i += 0x100) {
+        ops[i | 0xd4] = opAAM_cx5x86;
+        ops[i | 0xd5] = opAAD_cx5x86;
+    }
+    for (int i = 0; i < 0x400; i += 0x200)
+        memcpy(&ops_0f[i | 0xc8], bswap_w, sizeof(bswap_w));
+    ops_0f[0x0ac] = opSHRD_w_cx5x86_i_a16;
+    ops_0f[0x0ad] = opSHRD_w_cx5x86_CL_a16;
+    ops_0f[0x2ac] = opSHRD_w_cx5x86_i_a32;
+    ops_0f[0x2ad] = opSHRD_w_cx5x86_CL_a32;
+}
+#endif
+
 #ifndef IS_DYNAREC
 const OpFn OP_TABLE(REPE_286)[1024] = {
     // clang-format off

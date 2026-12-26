@@ -1265,7 +1265,8 @@ ropSHRD_16_imm(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32
         return op_pc + 2;
 
     /* Shifting src:src rotates the word. Keep src and the reduced count for CF. */
-    int repeat_src = (imm > 16) && (cpu_s->cpu_type == CPU_Cx5x86);
+    int flags_op   = (cpu_s->cpu_type == CPU_Cx5x86) ? FLAGS_CX5_SHRD16 : FLAGS_SHRD16;
+    int repeat_src = (flags_op == FLAGS_CX5_SHRD16) && (imm > 16);
     if (repeat_src) {
         orig = IREG_16(src_reg);
         imm -= 16;
@@ -1287,7 +1288,7 @@ ropSHRD_16_imm(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32
             uop_OR(ir, IREG_16(dest_reg), IREG_temp0_W, IREG_temp1_W);
         }
         uop_MOV_IMM(ir, IREG_flags_op2, imm);
-        uop_MOV_IMM(ir, IREG_flags_op, FLAGS_SHRD16);
+        uop_MOV_IMM(ir, IREG_flags_op, flags_op);
         uop_MOVZX(ir, IREG_flags_res, IREG_16(dest_reg));
     } else {
         if (imm == 16) {
@@ -1306,7 +1307,7 @@ ropSHRD_16_imm(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32
         uop_MOVZX(ir, IREG_flags_op1, orig);
         uop_MOVZX(ir, IREG_flags_res, IREG_temp0_W);
         uop_MOV_IMM(ir, IREG_flags_op2, imm);
-        uop_MOV_IMM(ir, IREG_flags_op, FLAGS_SHRD16);
+        uop_MOV_IMM(ir, IREG_flags_op, flags_op);
     }
 
     return op_pc + 2;
@@ -1431,7 +1432,9 @@ shxd_variable_common(ir_data_t *ir, uint32_t fetchdat, x86seg *target_seg, int i
         uop_MOV(ir, IREG_flags_res, IREG_temp1);
     else
         uop_MOVZX(ir, IREG_flags_res, IREG_temp1_W);
-    if (is_shrd)
+    if (cx5_shrd16)
+        uop_MOV_IMM(ir, IREG_flags_op, FLAGS_CX5_SHRD16);
+    else if (is_shrd)
         uop_MOV_IMM(ir, IREG_flags_op, is32 ? FLAGS_SHRD32 : FLAGS_SHRD16);
     else
         uop_MOV_IMM(ir, IREG_flags_op, is32 ? FLAGS_SHL32 : FLAGS_SHL16);

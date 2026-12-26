@@ -18,19 +18,13 @@ opAAA(UNUSED(uint32_t fetchdat))
 static int
 opAAD(uint32_t fetchdat)
 {
-    int      base = getbytef();
-    uint16_t sum;
+    int base = getbytef();
 
-    if (!cpu_isintel && (cpu_s->cpu_type != CPU_Cx5x86))
+    if (!cpu_isintel)
         base = 10;
-    sum = (uint8_t) (AH * base) + AL;
-    AX  = (uint8_t) sum;
+    AL = (AH * base) + AL;
+    AH = 0;
     setznp8(AL);
-    /* The Cx5x86 reports carry from the final byte addition. */
-    if ((cpu_s->cpu_type == CPU_Cx5x86) && (sum & 0x100)) {
-        flags_rebuild();
-        cpu_state.flags |= C_FLAG;
-    }
     CLOCK_CYCLES((is486) ? 14 : 19);
     PREFETCH_RUN(is486 ? 14 : 19, 2, -1, 0, 0, 0, 0, 0);
     return 0;
@@ -42,14 +36,10 @@ opAAD(uint32_t fetchdat)
 #define AAM_CYCLES (((cpu_s->cpu_type == CPU_P24T) || (cpu_s->cpu_type == CPU_PENTIUM) || \
                      (cpu_s->cpu_type == CPU_PENTIUMMMX)) ? 18 : (is486 ? 15 : 17))
 
-static int
-opAAM(uint32_t fetchdat)
+static __inline int
+aam(int base)
 {
-    int base = getbytef();
-
-    if (!cpu_isintel && (cpu_s->cpu_type != CPU_Cx5x86))
-        base = 10;
-    else if (!base) {
+    if (!base) {
         /* A division by zero, like DIV: #DE. */
         x86_int(0);
         return 1;
@@ -61,6 +51,39 @@ opAAM(uint32_t fetchdat)
     PREFETCH_RUN(AAM_CYCLES, 2, -1, 0, 0, 0, 0, 0);
     return 0;
 }
+
+static int
+opAAM(uint32_t fetchdat)
+{
+    int base = getbytef();
+
+    return aam(cpu_isintel ? base : 10);
+}
+
+#ifndef OPS_286_386
+static int
+opAAM_cx5x86(uint32_t fetchdat)
+{
+    int base = getbytef();
+
+    return aam(base);
+}
+
+static int
+opAAD_cx5x86(uint32_t fetchdat)
+{
+    int      base = getbytef();
+    uint16_t sum  = (uint8_t) (AH * base) + AL;
+
+    /* Only the final byte addition contributes to carry. */
+    AX              = (uint8_t) sum;
+    cpu_state.flags = (cpu_state.flags & ~0x8d5) | znptable8[AL] | (sum >> 8);
+    flags_extract();
+    CLOCK_CYCLES(14);
+    PREFETCH_RUN(14, 2, -1, 0, 0, 0, 0, 0);
+    return 0;
+}
+#endif
 
 static int
 opAAS(UNUSED(uint32_t fetchdat))
