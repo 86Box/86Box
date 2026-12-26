@@ -939,6 +939,10 @@ cpu_machine_base_package(int machine)
         case MACHINE_TYPE_386DX:
         case MACHINE_TYPE_386DX_486:
             return CPU_PKG_386DX | CPU_PKG_386DX_DESKPRO386;
+        case MACHINE_TYPE_SLOT1:
+        case MACHINE_TYPE_SLOT1_2:
+        case MACHINE_TYPE_SLOT1_370:
+            return CPU_PKG_SLOT1;
         default:
             return machines[machine].cpu.package;
     }
