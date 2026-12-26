@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cstring>
 #include <deque>
+#include <iterator>
 #include <memory>
 #include <vector>
 
@@ -31,7 +32,9 @@
 using namespace courier_board;
 
 namespace {
-constexpr uint32_t CPU_CLOCK = 20160000;
+// By COURIER_MODEL_*. The signal processor's clock comes from an oscillator of
+// its own, and is the same on both.
+constexpr uint32_t CPU_CLOCKS[] = {20160000, 25804800};
 // An average over the firmware rather than Intel's table of each instruction:
 // the 5.93 CourierEmu found against the codec's sample count. In 1/65536ths.
 constexpr uint32_t CYCLES_PER_INSTRUCTION = 388628;
@@ -40,10 +43,13 @@ constexpr size_t BUFFER = 4096;
 // at it: 25 microseconds, a fifth of a codec sample.
 constexpr uint32_t DSP_SLICE = 512;
 constexpr uint32_t ROM_BASE = 0x80000;
+// Divides all the clocks, so that a ratio of two does not need large numbers.
+constexpr uint32_t CLOCK_STEP = 161280;
+static_assert(DSP_CLOCK % CLOCK_STEP == 0 && CPU_CLOCKS[0] % CLOCK_STEP == 0 && CPU_CLOCKS[1] % CLOCK_STEP == 0);
 } // namespace
 
 struct courier_modem {
-    explicit courier_modem(int board) : board_id(board), cpu(*this), memory(0x100000) {}
+    courier_modem(int model, int board) : clock(CPU_CLOCKS[model]), board_id(board), cpu(*this), memory(0x100000) {}
 
     // --- What the processor sees ---
     uint8_t read8(uint32_t a) { return in_registers(a) ? uint8_t(register_read(a & 0xfe) >> (a & 1 ? 8 : 0)) : memory[a]; }
@@ -140,7 +146,7 @@ struct courier_modem {
             uint8_t v = 0xff;
             // The ring detector follows the ringing current, 20 cycles a
             // second, and pulls low on one half of each.
-            if (ringing && cycles() / (CPU_CLOCK / 40) % 2) v &= uint8_t(~0x02);
+            if (ringing && cycles() / (clock / 40) % 2) v &= uint8_t(~0x02);
             if (signals & COURIER_DTR) v &= uint8_t(~0x01);
             if (!strap()) v &= uint8_t(~0x08);
             return v;
@@ -179,7 +185,7 @@ struct courier_modem {
     // INT0, and its return is the edge the 80186 takes.
     void catch_up() {
         if (!dsp) return;
-        if (dsp->advance(cycles() * (DSP_CLOCK / CPU_CLOCK))) {
+        if (dsp->advance(cycles() * (DSP_CLOCK / CLOCK_STEP) / (clock / CLOCK_STEP))) {
             interrupts.pin(Interrupts::INT0, false);
             interrupts.pin(Interrupts::INT0, true);
         }
@@ -251,6 +257,8 @@ struct courier_modem {
         schedule();
     }
 
+    const uint32_t clock;
+    uint64_t part = 0; // of a cycle that run() still owes, in millionths
     int board_id;
     unsigned signals = 0, switches = COURIER_SWITCHES_DEFAULT;
     bool ringing = false;
@@ -272,17 +280,29 @@ struct courier_modem {
 
 extern "C" {
 
-courier_t *courier_new(const uint8_t *rom, size_t size, const uint8_t *dsp_rom, size_t dsp_size,
-                       const uint8_t *settings, int board_id) {
+int courier_rom_model(const uint8_t *rom, size_t size) {
     static const char name[] = "USRobotics";
     // Every one opens the reset vector with CLI and MOV DX,0FFA4h.
     if (!rom || size != COURIER_ROM_SIZE || std::memcmp(rom + size - 16, "\xfa\xba\xa4\xff", 4) ||
         std::search(rom, rom + size, name, name + sizeof name - 1) == rom + size)
-        return nullptr;
+        return -1;
+    // The firmware sets timer 0 to 5 ms of its own board's clock, a quarter of
+    // which the timer counts: MOV word ptr [0FF32h],count.
+    static const uint8_t set[] = {0xc7, 0x06, 0x32, 0xff};
+    const uint8_t *at = std::search(rom, rom + size - 16, set, set + sizeof set);
+    const uint32_t count = at[4] | at[5] << 8;
+    for (size_t i = 0; i < std::size(CPU_CLOCKS); ++i)
+        if (count == CPU_CLOCKS[i] / 4 / 200) return int(i);
+    return -1;
+}
+courier_t *courier_new(const uint8_t *rom, size_t size, const uint8_t *dsp_rom, size_t dsp_size,
+                       const uint8_t *settings, int board_id) {
+    const int model = courier_rom_model(rom, size);
+    if (model < 0) return nullptr;
     // The DSP's starts with a branch, 7980, low byte first: this catches a dump
     // with its bytes swapped, which is otherwise a modem without a dial tone.
     if (dsp_rom && (dsp_size != COURIER_DSP_ROM_SIZE || dsp_rom[0] != 0x80 || dsp_rom[1] != 0x79)) return nullptr;
-    auto modem = std::make_unique<courier_modem>(board_id & 15);
+    auto modem = std::make_unique<courier_modem>(model, board_id & 15);
     std::memcpy(modem->memory.data() + ROM_BASE, rom, size);
     if (dsp_rom) modem->dsp = std::make_unique<SignalProcessor>(dsp_rom);
     std::memcpy(modem->eeprom.data.data(), settings ? settings : FACTORY_SETTINGS, COURIER_SETTINGS_SIZE);
@@ -291,10 +311,15 @@ courier_t *courier_new(const uint8_t *rom, size_t size, const uint8_t *dsp_rom, 
 }
 void courier_free(courier_t *m) { delete m; }
 void courier_reset(courier_t *m) { m->reset(); }
-void courier_run(courier_t *m, uint32_t us) { m->run((uint64_t(us) * (CPU_CLOCK / 10000) << 16) / 100); }
+void courier_run(courier_t *m, uint32_t us) {
+    m->part += uint64_t(us) * m->clock;
+    const uint64_t whole = m->part / 1000000;
+    m->part %= 1000000;
+    m->run(whole << 16);
+}
 
 void courier_set_line(courier_t *m, uint32_t baud, int data, int parity, int stop) {
-    if (baud) m->line.format(double(CPU_CLOCK) / baud, std::clamp(data, 5, 8), char(parity), std::clamp(stop, 1, 2));
+    if (baud) m->line.format(double(m->clock) / baud, std::clamp(data, 5, 8), char(parity), std::clamp(stop, 1, 2));
 }
 void courier_set_signals(courier_t *m, unsigned signals) {
     m->signals = signals;

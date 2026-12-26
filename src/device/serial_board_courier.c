@@ -118,7 +118,7 @@ courier_isa_init(const device_t *info)
         return NULL;
 
     courier_isa_t *dev   = (courier_isa_t *) calloc(1, sizeof(courier_isa_t));
-    const uint16_t model = device_get_config_hex16("model");
+    const uint16_t id    = device_get_config_hex16("pnp_id");
 
     snprintf(dev->port.name, sizeof(dev->port.name), "ISA");
     dev->modem = courier_internal_open(info, &dev->port, COURIER_SLOT);
@@ -133,8 +133,8 @@ courier_isa_init(const device_t *info)
     com_ports[COURIER_SLOT].hotunplug = CHAR_PORT_NOHOTUNPLUG;
 
     memcpy(dev->rom, courier_isa_rom, sizeof(dev->rom));
-    dev->rom[ROM_CARD_PRODUCT] = dev->rom[ROM_DEVICE_PRODUCT] = model >> 8;
-    dev->rom[ROM_CARD_PRODUCT + 1] = dev->rom[ROM_DEVICE_PRODUCT + 1] = model & 0xff;
+    dev->rom[ROM_CARD_PRODUCT] = dev->rom[ROM_DEVICE_PRODUCT] = id >> 8;
+    dev->rom[ROM_CARD_PRODUCT + 1] = dev->rom[ROM_DEVICE_PRODUCT + 1] = id & 0xff;
     dev->card = isapnp_add_card(dev->rom, sizeof(dev->rom), courier_isa_config_changed, NULL, NULL, NULL, dev);
 
     return dev;
@@ -144,8 +144,8 @@ courier_isa_init(const device_t *info)
 static const device_config_t courier_isa_config[] = {
     COURIER_FIRMWARE_CONFIG,
     {
-        .name           = "model",
-        .description    = "Model",
+        .name           = "pnp_id",
+        .description    = "Plug and Play ID",
         .type           = CONFIG_HEX16,
         .default_string = NULL,
         .default_int    = 0x0101,

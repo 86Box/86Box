@@ -59,6 +59,12 @@ typedef struct courier_modem courier_t;
 courier_t *courier_new(const uint8_t *rom, size_t rom_size,
                        const uint8_t *dsp_rom, size_t dsp_rom_size,
                        const uint8_t *settings, int board_id);
+/* The model a ROM is for, which courier_new() makes; -1 if it is not one of these. */
+#define COURIER_MODEL_20MHZ 0
+/* A faster 80186. Its codec is a TLC320AC03, which is run as the 20 MHz model's
+ * AC01: V.90 connects some 4000 to 6000 bit/s lower than on that model. */
+#define COURIER_MODEL_25MHZ 1
+int        courier_rom_model(const uint8_t *rom, size_t rom_size);
 void       courier_free(courier_t *modem);
 void       courier_reset(courier_t *modem);
 

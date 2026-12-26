@@ -94,7 +94,13 @@ enum {
     { .name = id, .description = text, .type = CONFIG_BINARY, .default_int = 0 }
 
 /* The versions of its firmware. The list has those whose files are there. This has to be
-   the first of the settings: the modem is then only offered if there is one. */
+   the first of the settings: the modem is then only offered if there is one.
+
+   Each is for one model of the modem, and the choice of it is that of the model too. What
+   its name here starts with says which: COURIER_MODELS has those, but for the first. */
+#define COURIER_MODELS \
+    { { "", "20 MHz" }, { "25_", "25 MHz" } }
+
 #define COURIER_FIRMWARE(text, id, file)                                                       \
     { .name = text, .internal_name = id, .bios_type = BIOS_NORMAL, .files_no = 2,              \
       .size = 524288, .files = { "roms/modem/courier/" file, COURIER_ROM_DSP, "" } }
@@ -110,6 +116,8 @@ enum {
                 COURIER_FIRMWARE("7.2.0, x2, June 1997", "v720", "courier720.bin"),            \
                 COURIER_FIRMWARE("7.1.4, x2, February 1997", "v714", "courier714.bin"),        \
                 COURIER_FIRMWARE("6.5.4, V.34, September 1996", "v654", "courier654.bin"),     \
+                COURIER_FIRMWARE("ID_SDL 4.03 (7.4.16), V.90 and x2, 2000", "25_v403", "courier403_25.bin"),\
+                COURIER_FIRMWARE("7.3.14, V.90 and x2, March 1998", "25_v7314", "courier7314_25.bin"),\
                 { .files_no = 0 } } }
 
 /* And what follows it. */
