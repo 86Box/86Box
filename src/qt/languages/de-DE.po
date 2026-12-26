@@ -1609,7 +1609,7 @@ msgstr ""
 msgid "Welcome to 86Box!"
 msgstr "Willkommen bei 86Box!"
 
-msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href="#newmachine">create a new machine</a>.</p></body></html>"
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
 msgstr ""
 
 msgid "Internal device"
