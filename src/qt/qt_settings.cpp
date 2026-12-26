@@ -83,6 +83,7 @@ extern "C" {
 #include "qt_settingsinput.hpp"
 #include "qt_settingssound.hpp"
 #include "qt_settingsnetwork.hpp"
+#include "qt_settingsphonebook.hpp"
 #include "qt_settingsports.hpp"
 #include "qt_settingsstoragecontrollers.hpp"
 #include "qt_settingsharddisks.hpp"
@@ -188,6 +189,7 @@ Settings::Settings(QWidget *parent, int layout)
     midiRouting        = nullptr;
     midiOutputRouting  = nullptr;
     networkRouting     = nullptr;
+    phoneBook          = nullptr;
     input              = nullptr;
     sound              = nullptr;
     network            = nullptr;
@@ -647,8 +649,10 @@ Settings::openPageDialog(int index, const QString &tab, int tabIndex)
                 focusDriveTab(w, dlg, {});
             if (expansion && pageStack()->currentWidget() == expansion)
                 expansion->refresh();
-            if (networkRouting)
+            if (networkRouting) {
                 networkRouting->refreshNetwork();
+                phoneBook->refresh();
+            }
         });
         pageDialogs.insert(index, dlg);
     }
@@ -786,10 +790,10 @@ Settings::ensurePage(int index)
                     if (main_window && !settings_only)
                         main_window->applyVideoOutputRoutes();
                 });
-                const auto addRoutingType = [this](const QString &type, const char *icon, SettingsInputRouting *inputPane,
-                                                   SettingsInputRouting *outputPane) {
+                using Pane = std::pair<QString, QWidget *>;
+                const auto addRoutingType = [this](const QString &type, const char *icon, const Pane &top, const Pane &bottom) {
                     auto *split = new QSplitter(Qt::Vertical, routingTabs);
-                    for (const auto &pane : { std::make_pair(tr("Input"), inputPane), std::make_pair(tr("Output"), outputPane) }) {
+                    for (const auto &pane : { top, bottom }) {
                         auto *group = new QGroupBox(pane.first);
                         auto *layout = new QVBoxLayout(group);
                         layout->setContentsMargins(8, 6, 8, 8);
@@ -800,13 +804,17 @@ Settings::ensurePage(int index)
                     split->setStretchFactor(0, 1);
                     split->setStretchFactor(1, 1);
                     routingTabs->addTab(split, QIcon(QStringLiteral(":/settings/qt/icons/%1.ico").arg(QLatin1String(icon))), type);
+                    return split;
                 };
-                addRoutingType(tr("Video"), "display", videoRouting, videoOutputRouting);
-                addRoutingType(tr("Audio"), "sound", audioRouting, audioOutputRouting);
-                addRoutingType(tr("MIDI"), "midi", midiRouting, midiOutputRouting);
+                addRoutingType(tr("Video"), "display", { tr("Input"), videoRouting }, { tr("Output"), videoOutputRouting });
+                addRoutingType(tr("Audio"), "sound", { tr("Input"), audioRouting }, { tr("Output"), audioOutputRouting });
+                addRoutingType(tr("MIDI"), "midi", { tr("Input"), midiRouting }, { tr("Output"), midiOutputRouting });
                 networkRouting = new SettingsInputRouting(InputGraph::Network, routingTabs);
                 networkRouting->setObjectName("networkRouting");
-                routingTabs->addTab(networkRouting, QIcon(QStringLiteral(":/settings/qt/icons/network.ico")), tr("Network"));
+                phoneBook = new SettingsPhoneBook(routingTabs);
+                /* The connections need more room than the phone book. */
+                addRoutingType(tr("Network"), "network", { tr("Connections"), networkRouting }, { tr("Phone book"), phoneBook })
+                    ->setSizes({ 1500, 1000 });
                 connect(networkRouting, &SettingsInputRouting::networkCardSettingsRequested, this,
                         [this](int card) { openPageDialog(PAGE_NETWORK, {}, card); });
                 connect(networkRouting, &SettingsInputRouting::pcCardSettingsRequested, this,
@@ -840,6 +848,7 @@ Settings::ensurePage(int index)
             audioOutputRouting->refreshSoundOutput();
             midiOutputRouting->refreshSoundOutput();
             networkRouting->setNetworkPages(network, pcmcia, ports);
+            phoneBook->setPorts(ports);
             videoOutputRouting->setDisplayOutputCards(display->displayCardName(0), display->displayCardName(1));
             break;
 
@@ -1185,6 +1194,7 @@ Settings::save(int soft)
     videoOutputRouting->save(soft);
     network->save(soft);
     ports->save(soft);
+    phoneBook->save();
     storageControllers->save(soft);
     harddisks->save(soft);
     floppyCdrom->save(soft);
@@ -1236,6 +1246,7 @@ Settings::accept()
     changed |= midiOutputRouting->changed();
     changed |= videoOutputRouting->changed();
     changed |= network->changed();
+    changed |= phoneBook->changed();
     changed |= ports->changed();
     changed |= storageControllers->changed();
     changed |= harddisks->changed();
@@ -1266,6 +1277,8 @@ Settings::accept()
         if (!confirm_save)
             config_save_global_setting("Emulator", "confirm_save");
     } else if (changed && !(changed & SETTINGS_REQUIRE_HARD_RESET) && live) {
+        if (!phoneBook->write())
+            return;
         save(1);
         config_changed = 2;
         main_window->emitVmmSignal();
@@ -1293,6 +1306,8 @@ Settings::accept()
 
     // All validation and save prompts have succeeded. On a filesystem error
     // leave the dialog open before any settings are applied.
+    if (!phoneBook->write())
+        return;
     if (expansion && !expansion->commitBatteryReset())
         return;
     QDialog::accept();

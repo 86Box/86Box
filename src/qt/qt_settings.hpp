@@ -14,6 +14,7 @@ class QTabWidget;
 class SettingsInput;
 class SettingsSound;
 class SettingsNetwork;
+class SettingsPhoneBook;
 class SettingsPorts;
 class SettingsStorageControllers;
 class SettingsHarddisks;
@@ -109,6 +110,7 @@ private:
     SettingsInputRouting       *midiRouting;
     SettingsInputRouting       *midiOutputRouting;
     SettingsInputRouting       *networkRouting;
+    SettingsPhoneBook          *phoneBook;
     SettingsInput              *input;
     SettingsSound              *sound;
     SettingsNetwork            *network;

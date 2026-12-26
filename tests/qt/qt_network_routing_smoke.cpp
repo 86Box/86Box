@@ -58,7 +58,10 @@ struct Smoke {
         page = dialog->findChild<QWidget *>("networkRouting");
         if (!page)
             fail("no Network tab");
-        dialog->findChild<QTabWidget *>("routingTypes")->setCurrentWidget(page);
+        auto *tabs = dialog->findChild<QTabWidget *>("routingTypes");
+        for (int i = 0; i < tabs->count(); i++)
+            if (tabs->widget(i)->isAncestorOf(page))
+                tabs->setCurrentIndex(i);
         view = page->findChild<QGraphicsView *>();
         settle();
     }
@@ -122,7 +125,10 @@ struct Smoke {
     /* From the card to an input. */
     void drag(const QString &card, const QString &host, int row = -1)
     {
-        drag(at(card, QPointF(block(card)->boundingRect().right() - 11, 31)), input(host, row));
+        const auto target = view->mapToScene(input(host, row));
+        /* This can scroll again, so the input is looked up after it. */
+        const auto from = at(card, QPointF(block(card)->boundingRect().right() - 11, 31));
+        drag(from, view->mapFromScene(target));
     }
 
     void drag(const QPoint &from, const QPoint &to, bool escape = false)

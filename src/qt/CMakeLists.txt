@@ -254,6 +254,8 @@ add_library(ui STATIC
     qt_slirpforwardingdialog.hpp
     qt_phonebook.cpp
     qt_phonebook.hpp
+    qt_settingsphonebook.cpp
+    qt_settingsphonebook.hpp
     qt_settingsports.cpp
     qt_settingsports.hpp
     qt_settingsports.ui
