@@ -279,13 +279,15 @@ opXCHG_EAX_ESP(UNUSED(uint32_t fetchdat))
     return 0;
 }
 
-/* With a 16-bit operand, swapping a zero-extended word and writing back
-   only the low word clears it. */
+/* The Cx5x86 swaps all four bytes even for a word operand, but only
+   writes back the low word. Other CPUs here swap a zero-extended word. */
 #define opBSWAP(reg)                                                                                          \
     static int opBSWAP_##reg(UNUSED(uint32_t fetchdat))                                                       \
     {                                                                                                         \
         if (cpu_state.op32 & 0x100)                                                                           \
             reg = (reg >> 24) | ((reg >> 8) & 0xff00) | ((reg << 8) & 0xff0000) | ((reg << 24) & 0xff000000); \
+        else if (cpu_s->cpu_type == CPU_Cx5x86)                                                               \
+            reg = (reg & 0xffff0000) | (reg >> 24) | ((reg >> 8) & 0xff00);                                   \
         else                                                                                                  \
             reg &= 0xffff0000;                                                                                \
         CLOCK_CYCLES(1);                                                                                      \

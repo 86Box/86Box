@@ -18,13 +18,19 @@ opAAA(UNUSED(uint32_t fetchdat))
 static int
 opAAD(uint32_t fetchdat)
 {
-    int base = getbytef();
+    int      base = getbytef();
+    uint16_t sum;
 
-    if (!cpu_isintel)
+    if (!cpu_isintel && (cpu_s->cpu_type != CPU_Cx5x86))
         base = 10;
-    AL = (AH * base) + AL;
-    AH = 0;
+    sum = (uint8_t) (AH * base) + AL;
+    AX  = (uint8_t) sum;
     setznp8(AL);
+    /* The Cx5x86 reports carry from the final byte addition. */
+    if ((cpu_s->cpu_type == CPU_Cx5x86) && (sum & 0x100)) {
+        flags_rebuild();
+        cpu_state.flags |= C_FLAG;
+    }
     CLOCK_CYCLES((is486) ? 14 : 19);
     PREFETCH_RUN(is486 ? 14 : 19, 2, -1, 0, 0, 0, 0, 0);
     return 0;
@@ -41,7 +47,7 @@ opAAM(uint32_t fetchdat)
 {
     int base = getbytef();
 
-    if (!cpu_isintel)
+    if (!cpu_isintel && (cpu_s->cpu_type != CPU_Cx5x86))
         base = 10;
     else if (!base) {
         /* A division by zero, like DIV: #DE. */

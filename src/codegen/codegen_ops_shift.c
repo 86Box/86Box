@@ -1240,6 +1240,7 @@ ropSHRD_16_imm(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32
 {
     x86seg *target_seg = NULL;
     int     src_reg    = (fetchdat >> 3) & 7;
+    int     orig       = IREG_16(fetchdat & 7);
     uint8_t imm;
 
     if (block->flags & CODEBLOCK_NO_IMMEDIATES)
@@ -1255,6 +1256,7 @@ ropSHRD_16_imm(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32
         codegen_fetch_walk_mark(block, cs + op_pc + 1, 1);
         CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, 1);
         uop_MEM_LOAD_REG(ir, IREG_temp2_W, ireg_seg_base(target_seg), IREG_eaaddr);
+        orig = IREG_temp2_W;
     }
     imm = fastreadb(cs + op_pc + 1) & 0x1f;
     codegen_mark_code_present(block, cs + op_pc + 1, 1);
@@ -1262,16 +1264,25 @@ ropSHRD_16_imm(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32
     if (!imm)
         return op_pc + 2;
 
+    /* Shifting src:src rotates the word. Keep src and the reduced count for CF. */
+    int repeat_src = (imm > 16) && (cpu_s->cpu_type == CPU_Cx5x86);
+    if (repeat_src) {
+        orig = IREG_16(src_reg);
+        imm -= 16;
+    }
+
     if ((fetchdat & 0xc0) == 0xc0) {
         int dest_reg = fetchdat & 7;
 
-        uop_MOVZX(ir, IREG_flags_op1, IREG_16(dest_reg));
+        uop_MOVZX(ir, IREG_flags_op1, orig);
         if (imm == 16) {
             uop_MOV(ir, IREG_16(dest_reg), IREG_16(src_reg));
+        } else if (repeat_src) {
+            uop_ROR_IMM(ir, IREG_16(dest_reg), orig, imm);
         } else if (imm >= 16) {
             uop_SHR_IMM(ir, IREG_16(dest_reg), IREG_16(src_reg), (imm - 16));
         } else {
-            uop_SHR_IMM(ir, IREG_temp0_W, IREG_16(dest_reg), imm);
+            uop_SHR_IMM(ir, IREG_temp0_W, orig, imm);
             uop_SHL_IMM(ir, IREG_temp1_W, IREG_16(src_reg), 16 - imm);
             uop_OR(ir, IREG_16(dest_reg), IREG_temp0_W, IREG_temp1_W);
         }
@@ -1281,16 +1292,18 @@ ropSHRD_16_imm(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32
     } else {
         if (imm == 16) {
             uop_MOV(ir, IREG_temp0_W, IREG_16(src_reg));
+        } else if (repeat_src) {
+            uop_ROR_IMM(ir, IREG_temp0_W, orig, imm);
         } else if (imm >= 16) {
             uop_SHR_IMM(ir, IREG_temp0_W, IREG_16(src_reg), (imm - 16));
         } else {
-            uop_SHR_IMM(ir, IREG_temp0_W, IREG_temp2_W, imm);
+            uop_SHR_IMM(ir, IREG_temp0_W, orig, imm);
             uop_SHL_IMM(ir, IREG_temp1_W, IREG_16(src_reg), 16 - imm);
             uop_OR(ir, IREG_temp0_W, IREG_temp0_W, IREG_temp1_W);
         }
         uop_MEM_STORE_REG(ir, ireg_seg_base(target_seg), IREG_eaaddr, IREG_temp0_W);
 
-        uop_MOVZX(ir, IREG_flags_op1, IREG_temp2_W);
+        uop_MOVZX(ir, IREG_flags_op1, orig);
         uop_MOVZX(ir, IREG_flags_res, IREG_temp0_W);
         uop_MOV_IMM(ir, IREG_flags_op2, imm);
         uop_MOV_IMM(ir, IREG_flags_op, FLAGS_SHRD16);
@@ -1370,9 +1383,16 @@ ropSHRD_32_imm(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32
 static void
 shxd_variable_common(ir_data_t *ir, uint32_t fetchdat, x86seg *target_seg, int is32, int is_shrd)
 {
-    int src_reg = (fetchdat >> 3) & 7;
+    int src_reg    = (fetchdat >> 3) & 7;
+    int cx5_shrd16 = !is32 && is_shrd && (cpu_s->cpu_type == CPU_Cx5x86);
 
-    if (is32) {
+    /* Shift src into src:dest and keep the low word. The combined
+       operand also supplies CF for counts above 16. */
+    if (cx5_shrd16) {
+        uop_SHL_IMM(ir, IREG_temp3, IREG_32(src_reg), 16);
+        uop_OR(ir, IREG_temp0, IREG_temp0, IREG_temp3);
+    }
+    if (is32 || cx5_shrd16) {
         uop_MOV_IMM(ir, IREG_temp3, 32);
         uop_SUB(ir, IREG_temp3, IREG_temp3, IREG_temp2);
         if (is_shrd) {

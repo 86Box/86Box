@@ -663,7 +663,13 @@ opD3_l_a32(uint32_t fetchdat)
         if (cpu_state.abrt)                                              \
             return 1;                                                    \
         if (count) {                                                     \
-            uint32_t templ = orig | ((uint32_t) cpu_state.regs[cpu_reg].w << 16); \
+            uint32_t src = cpu_state.regs[cpu_reg].w;                    \
+            /* The Cx5x86 repeats the source word past bit 31. */        \
+            if ((count > 16) && (cpu_s->cpu_type == CPU_Cx5x86)) {      \
+                orig = src;                                              \
+                count -= 16;                                             \
+            }                                                            \
+            uint32_t templ = orig | (src << 16);                         \
             uint16_t tempw = templ >> count;                             \
             seteaw(tempw);                                               \
             if (cpu_state.abrt)                                          \

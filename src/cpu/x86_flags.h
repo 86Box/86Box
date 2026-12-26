@@ -266,6 +266,9 @@ VF_SET(void)
         case FLAGS_SHR32:
             return ((cpu_state.flags_op2 == 1) && (cpu_state.flags_op1 & 0x80000000));
         case FLAGS_SHRD16:
+            /* The Cx5x86 reports the sign change on the last bit shifted. */
+            if (cpu_s->cpu_type == CPU_Cx5x86)
+                return (cpu_state.flags_res ^ (cpu_state.flags_res >> 1)) & 0x4000;
             return ((cpu_state.flags_res ^ cpu_state.flags_op1) & 0x8000) ? 1 : 0;
         case FLAGS_SHRD32:
             return ((cpu_state.flags_res ^ cpu_state.flags_op1) & 0x80000000) ? 1 : 0;
