@@ -919,6 +919,28 @@ voodoo_codegen_tex_alpha_used(const voodoo_params_t *params)
 int voodoo_recomp = 0;
 #endif
 
+/*Sets the iterators for a span that starts lines below and pixels to the right of the start values. They wrap around,
+  so the products are unsigned.*/
+static inline void
+voodoo_span_start(const voodoo_params_t *params, voodoo_state_t *state, int lines, int pixels)
+{
+    const uint64_t line = lines;
+    const uint64_t dx   = pixels;
+
+    state->ir     = state->base_r + params->dRdY * line + params->dRdX * dx;
+    state->ig     = state->base_g + params->dGdY * line + params->dGdX * dx;
+    state->ib     = state->base_b + params->dBdY * line + params->dBdX * dx;
+    state->ia     = state->base_a + params->dAdY * line + params->dAdX * dx;
+    state->z      = state->base_z + params->dZdY * line + params->dZdX * dx;
+    state->tmu0_s = state->tmu[0].base_s + params->tmu[0].dSdY * line + params->tmu[0].dSdX * dx;
+    state->tmu0_t = state->tmu[0].base_t + params->tmu[0].dTdY * line + params->tmu[0].dTdX * dx;
+    state->tmu0_w = state->tmu[0].base_w + params->tmu[0].dWdY * line + params->tmu[0].dWdX * dx;
+    state->tmu1_s = state->tmu[1].base_s + params->tmu[1].dSdY * line + params->tmu[1].dSdX * dx;
+    state->tmu1_t = state->tmu[1].base_t + params->tmu[1].dTdY * line + params->tmu[1].dTdX * dx;
+    state->tmu1_w = state->tmu[1].base_w + params->tmu[1].dWdY * line + params->tmu[1].dWdX * dx;
+    state->w      = state->base_w + params->dWdY * line + params->dWdX * dx;
+}
+
 static void
 voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *state, int ystart, int yend, int odd_even)
 {
@@ -953,6 +975,7 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
     int lod_bias[2];
     int tmu_needs_lod[2] = { 0, 0 };
     int lod_per_span_part;
+    const int first_line = ystart;
 #ifndef NO_CODEGEN
     uint8_t (*voodoo_draw)(voodoo_state_t * state, voodoo_params_t * params, int x, int real_y);
 #endif
@@ -963,8 +986,6 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
     state->clamp_t[0] = params->textureMode[0] & TEXTUREMODE_TCLAMPT;
     state->clamp_s[1] = params->textureMode[1] & TEXTUREMODE_TCLAMPS;
     state->clamp_t[1] = params->textureMode[1] & TEXTUREMODE_TCLAMPT;
-    //        int last_x;
-    //        voodoo_render_log("voodoo_triangle : bottom-half %X %X %X %X %X %i  %i %i %i\n", xstart, xend, dx1, dx2, dx2 * 36, xdir,  y, yend, ydir);
 
     for (uint8_t c = 0; c <= LOD_MAX; c++) {
         state->tex[0][c] = &voodoo->texture_cache[0][params->tex_entry[0]].data[texture_offset[c]];
@@ -997,26 +1018,8 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
     }
     lod_per_span_part = tmu_needs_lod[0] || tmu_needs_lod[1];
 
-    if ((params->fbzMode & 1) && (ystart < params->clipLowY)) {
-        int dy = params->clipLowY - ystart;
-
-        state->base_r += params->dRdY * dy;
-        state->base_g += params->dGdY * dy;
-        state->base_b += params->dBdY * dy;
-        state->base_a += params->dAdY * dy;
-        state->base_z += params->dZdY * dy;
-        state->tmu[0].base_s += params->tmu[0].dSdY * dy;
-        state->tmu[0].base_t += params->tmu[0].dTdY * dy;
-        state->tmu[0].base_w += params->tmu[0].dWdY * dy;
-        state->tmu[1].base_s += params->tmu[1].dSdY * dy;
-        state->tmu[1].base_t += params->tmu[1].dTdY * dy;
-        state->tmu[1].base_w += params->tmu[1].dWdY * dy;
-        state->base_w += params->dWdY * dy;
-        state->xstart += state->dx1 * dy;
-        state->xend += state->dx2 * dy;
-
+    if ((params->fbzMode & 1) && (ystart < params->clipLowY))
         ystart = params->clipLowY;
-    }
 
     if ((params->fbzMode & 1) && (yend >= params->clipHighY))
         yend = params->clipHighY;
@@ -1034,24 +1037,8 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
         else
             test_y = state->y;
 
-        if ((!(voodoo->initEnable & INITENABLE_SLI_MASTER_SLAVE) && (test_y & 1)) || ((voodoo->initEnable & INITENABLE_SLI_MASTER_SLAVE) && !(test_y & 1))) {
+        if ((!(voodoo->initEnable & INITENABLE_SLI_MASTER_SLAVE) && (test_y & 1)) || ((voodoo->initEnable & INITENABLE_SLI_MASTER_SLAVE) && !(test_y & 1)))
             state->y++;
-
-            state->base_r += params->dRdY;
-            state->base_g += params->dGdY;
-            state->base_b += params->dBdY;
-            state->base_a += params->dAdY;
-            state->base_z += params->dZdY;
-            state->tmu[0].base_s += params->tmu[0].dSdY;
-            state->tmu[0].base_t += params->tmu[0].dTdY;
-            state->tmu[0].base_w += params->tmu[0].dWdY;
-            state->tmu[1].base_s += params->tmu[1].dSdY;
-            state->tmu[1].base_t += params->tmu[1].dTdY;
-            state->tmu[1].base_w += params->tmu[1].dWdY;
-            state->base_w += params->dWdY;
-            state->xstart += state->dx1;
-            state->xend += state->dx2;
-        }
     }
 #ifndef NO_CODEGEN
     if (voodoo->use_recompiler) {
@@ -1069,7 +1056,8 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
     for (; state->y < yend; state->y += y_diff) {
         int       x;
         int       x2;
-        int       real_y = (state->y << 4) + 8;
+        int       line_y = (state->y << 4) + 8;
+        int       real_y;
         int       start_x;
         int       span_end_x;
         int       dx;
@@ -1078,40 +1066,25 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
         uint16_t *fb_mem;
         uint16_t *aux_mem;
 
-        state->ir     = state->base_r;
-        state->ig     = state->base_g;
-        state->ib     = state->base_b;
-        state->ia     = state->base_a;
-        state->z      = state->base_z;
-        state->tmu0_s = state->tmu[0].base_s;
-        state->tmu0_t = state->tmu[0].base_t;
-        state->tmu0_w = state->tmu[0].base_w;
-        state->tmu1_s = state->tmu[1].base_s;
-        state->tmu1_t = state->tmu[1].base_t;
-        state->tmu1_w = state->tmu[1].base_w;
-        state->w      = state->base_w;
-
-        x = (state->vertexAx << 12) + ((state->dxAC * (real_y - state->vertexAy)) >> 4);
-
-        if (real_y < state->vertexBy)
-            x2 = (state->vertexAx << 12) + ((state->dxAB * (real_y - state->vertexAy)) >> 4);
-        else
-            x2 = (state->vertexBx << 12) + ((state->dxBC * (real_y - state->vertexBy)) >> 4);
-
         if (params->fbzMode & (1 << 17))
-            real_y = y_origin - (real_y >> 4);
+            real_y = y_origin - (line_y >> 4);
         else
-            real_y >>= 4;
+            real_y = line_y >> 4;
 
         if (SLI_ENABLED) {
             if (((real_y >> 1) & voodoo->odd_even_mask) != odd_even)
-                goto next_line;
+                continue;
         } else {
             if ((real_y & voodoo->odd_even_mask) != odd_even)
-                goto next_line;
+                continue;
         }
 
-        start_x = x;
+        x = (state->vertexAx << 12) + ((state->dxAC * (line_y - state->vertexAy)) >> 4);
+
+        if (line_y < state->vertexBy)
+            x2 = (state->vertexAx << 12) + ((state->dxAB * (line_y - state->vertexAy)) >> 4);
+        else
+            x2 = (state->vertexBx << 12) + ((state->dxBC * (line_y - state->vertexBy)) >> 4);
 
         if (state->xdir > 0)
             x2 -= (1 << 16);
@@ -1122,24 +1095,6 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
            12 bits here cuts off the tips of Shadow Warrior's thin spans. */
         x  = (x + 0x7fff) >> 16;
         x2 = (x2 + 0x7fff) >> 16;
-        dx = x - ((state->vertexAx + 7) >> 4);
-
-        voodoo_render_log("%03i:%03i : Ax=%08x start_x=%08x  dSdX=%016llx dx=%08x  s=%08x -> ", x, state->y, state->vertexAx << 8, start_x, params->tmu[0].dTdX, dx, state->tmu0_t);
-
-        state->ir += (params->dRdX * dx);
-        state->ig += (params->dGdX * dx);
-        state->ib += (params->dBdX * dx);
-        state->ia += (params->dAdX * dx);
-        state->z += (params->dZdX * dx);
-        state->tmu0_s += (params->tmu[0].dSdX * dx);
-        state->tmu0_t += (params->tmu[0].dTdX * dx);
-        state->tmu0_w += (params->tmu[0].dWdX * dx);
-        state->tmu1_s += (params->tmu[1].dSdX * dx);
-        state->tmu1_t += (params->tmu[1].dTdX * dx);
-        state->tmu1_w += (params->tmu[1].dWdX * dx);
-        state->w += (params->dWdX * dx);
-
-        voodoo_render_log("%08llx %lli %lli\n", state->tmu0_t, state->tmu0_t >> (18 + state->lod), (state->tmu0_t + (1 << (17 + state->lod))) >> (18 + state->lod));
 
         /*With clipping off only the vertices limit the span, it still has to stay inside fb_mem*/
         clip_left  = (params->fbzMode & 1) ? params->clipLeft : 0;
@@ -1147,54 +1102,27 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
 
         if ((params->fbzMode & 1) || ((x | x2) & ~0xfff)) {
             if (state->xdir > 0) {
-                if (x < clip_left) {
-                    int dx = clip_left - x;
-
-                    state->ir += params->dRdX * dx;
-                    state->ig += params->dGdX * dx;
-                    state->ib += params->dBdX * dx;
-                    state->ia += params->dAdX * dx;
-                    state->z += params->dZdX * dx;
-                    state->tmu0_s += params->tmu[0].dSdX * dx;
-                    state->tmu0_t += params->tmu[0].dTdX * dx;
-                    state->tmu0_w += params->tmu[0].dWdX * dx;
-                    state->tmu1_s += params->tmu[1].dSdX * dx;
-                    state->tmu1_t += params->tmu[1].dTdX * dx;
-                    state->tmu1_w += params->tmu[1].dWdX * dx;
-                    state->w += params->dWdX * dx;
-
+                if (x < clip_left)
                     x = clip_left;
-                }
                 if (x2 >= clip_right)
                     x2 = clip_right - 1;
             } else {
-                if (x >= clip_right) {
-                    int dx = (clip_right - 1) - x;
-
-                    state->ir += params->dRdX * dx;
-                    state->ig += params->dGdX * dx;
-                    state->ib += params->dBdX * dx;
-                    state->ia += params->dAdX * dx;
-                    state->z += params->dZdX * dx;
-                    state->tmu0_s += params->tmu[0].dSdX * dx;
-                    state->tmu0_t += params->tmu[0].dTdX * dx;
-                    state->tmu0_w += params->tmu[0].dWdX * dx;
-                    state->tmu1_s += params->tmu[1].dSdX * dx;
-                    state->tmu1_t += params->tmu[1].dTdX * dx;
-                    state->tmu1_w += params->tmu[1].dWdX * dx;
-                    state->w += params->dWdX * dx;
-
+                if (x >= clip_right)
                     x = clip_right - 1;
-                }
                 if (x2 < clip_left)
                     x2 = clip_left;
             }
         }
 
         if (x2 < x && state->xdir > 0)
-            goto next_line;
+            continue;
         if (x2 > x && state->xdir < 0)
-            goto next_line;
+            continue;
+
+        dx = x - ((state->vertexAx + 7) >> 4);
+        voodoo_span_start(params, state, state->y - first_line, dx);
+
+        voodoo_render_log("%03i:%03i : Ax=%08x dSdX=%016llx dx=%08x  s=%08x\n", x, state->y, state->vertexAx << 8, params->tmu[0].dSdX, dx, state->tmu0_s);
 
         if (SLI_ENABLED) {
             state->fb_mem = fb_mem = (uint16_t *) &voodoo->fb_mem[(params->draw_offset + ((real_y >> 1) * params->row_width)) & voodoo->fb_mask];
@@ -1210,7 +1138,7 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
                 state->aux_mem = aux_mem = (uint16_t *) &voodoo->fb_mem[(params->aux_offset + (real_y * params->row_width)) & voodoo->fb_mask];
         }
 
-        voodoo_render_log("%03i: x=%08x x2=%08x xstart=%08x xend=%08x dx=%08x\n", state->y, x, x2, state->xstart, state->xend, dx);
+        voodoo_render_log("%03i: x=%08x x2=%08x dx=%08x\n", state->y, x, x2, dx);
 
         state->pixel_count = 0;
         state->texel_count = 0;
@@ -1695,38 +1623,6 @@ skip_pixel:
             if ((real_y >= 0) && (real_y < 2048))
                 voodoo->dirty_line[real_y] = 1;
         }
-
-next_line:
-        if (SLI_ENABLED) {
-            state->base_r += params->dRdY;
-            state->base_g += params->dGdY;
-            state->base_b += params->dBdY;
-            state->base_a += params->dAdY;
-            state->base_z += params->dZdY;
-            state->tmu[0].base_s += params->tmu[0].dSdY;
-            state->tmu[0].base_t += params->tmu[0].dTdY;
-            state->tmu[0].base_w += params->tmu[0].dWdY;
-            state->tmu[1].base_s += params->tmu[1].dSdY;
-            state->tmu[1].base_t += params->tmu[1].dTdY;
-            state->tmu[1].base_w += params->tmu[1].dWdY;
-            state->base_w += params->dWdY;
-            state->xstart += state->dx1;
-            state->xend += state->dx2;
-        }
-        state->base_r += params->dRdY;
-        state->base_g += params->dGdY;
-        state->base_b += params->dBdY;
-        state->base_a += params->dAdY;
-        state->base_z += params->dZdY;
-        state->tmu[0].base_s += params->tmu[0].dSdY;
-        state->tmu[0].base_t += params->tmu[0].dTdY;
-        state->tmu[0].base_w += params->tmu[0].dWdY;
-        state->tmu[1].base_s += params->tmu[1].dSdY;
-        state->tmu[1].base_t += params->tmu[1].dTdY;
-        state->tmu[1].base_w += params->tmu[1].dWdY;
-        state->base_w += params->dWdY;
-        state->xstart += state->dx1;
-        state->xend += state->dx2;
     }
 
     atomic_fetch_add(&voodoo->fbiPixelsIn, pixels_in);
