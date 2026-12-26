@@ -2030,8 +2030,9 @@ _Static_assert(offsetof(cpu_events_t, flush_pending) == 4 && offsetof(cpu_events
                    && offsetof(cpu_events_t, halted) == 28 && offsetof(cpu_events_t, stpclk) == 48
                    && offsetof(cpu_events_t, throttle_run) == 52 && sizeof(cpu_events_t) == 56,
                "cpu_events is loaded as two pairs of 64-bit words");
-_Static_assert(offsetof(codeblock_t, runs_left) == offsetof(codeblock_t, used) + 1 && !(offsetof(codeblock_t, used) & 1),
-               "used and runs_left are loaded as one halfword");
+_Static_assert(sizeof(((codeblock_t *) 0)->used) == 1 && sizeof(((codeblock_t *) 0)->runs_left) == 8
+                   && !(offsetof(codeblock_t, runs_left) & 7),
+               "used is loaded as a byte and runs_left as an aligned doubleword");
 
 /*Fields the routine loads together, with LDP or one wider load*/
 _Static_assert(offsetof(codegen_link_slot_t, exit_cs) == offsetof(codegen_link_slot_t, exit_pc) + 4
