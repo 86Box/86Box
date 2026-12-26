@@ -73,6 +73,7 @@
 #define FDC_FLAG_PNP                  0x80000000ULL /* FDC is PnP */
 #define FDC_FLAG_W83977              0x100000000ULL /* FDC is PnP */
 #define FDC_FLAG_DSR_RATE            0x200000000ULL /* Data rate is selected through the DSR */
+#define FDC_FLAG_RESULT_CLEARS_INT   0x400000000ULL /* Reading a result takes INT down */
 
 typedef struct sector_id_fields_t {
     uint8_t c;
