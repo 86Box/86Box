@@ -80,6 +80,16 @@ extern int video_vsync;
 extern int video_focus_dim;
 extern int video_refresh_rate;
 
+/* Errors while initializing are found handling an expose event. A message box
+   opened from there runs an event loop in which the renderer can be deleted
+   (exit, hard reset) or get another expose event, so have the main window open
+   it once the event has been handled. */
+static void
+show_error(const QString &header, const QString &message)
+{
+    emit main_window->showMessageForNonQtThread(MBX_ERROR, header, message, false, nullptr);
+}
+
 const char *vertex_shader_default_tex_src =
 #ifdef __APPLE__
     "#version 150\n"
@@ -206,7 +216,7 @@ OpenGLRenderer::create_program(struct shader_program *program)
         glw.glGetProgramiv(program->id, GL_INFO_LOG_LENGTH, &maxLength);
         char *log = (char *) malloc(maxLength);
         glw.glGetProgramInfoLog(program->id, maxLength, &length, log);
-        main_window->showMessage(MBX_ERROR, tr("GLSL Error"), tr("Program not linked:\n\n%1").arg(log), false);
+        show_error(tr("GLSL Error"), tr("Program not linked:\n\n%1").arg(log));
         // wx_simple_messagebox("GLSL Error", "Program not linked:\n%s", log);
         free(log);
         return 0;
@@ -260,7 +270,7 @@ OpenGLRenderer::compile_shader(GLenum shader_type, const char *prepend, const ch
         glw.glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &length);
         char *log = (char *) malloc(length);
         glw.glGetShaderInfoLog(shader, length, &length, log);
-        main_window->showMessage(MBX_ERROR, tr("GLSL Error"), tr("Could not compile shader:\n\n%1").arg(log), false);
+        show_error(tr("GLSL Error"), tr("Could not compile shader:\n\n%1").arg(log));
         // wx_simple_messagebox("GLSL Error", "Could not compile shader:\n%s", log);
 
         ogl3_log("Could not compile shader: %s\n", log);
@@ -661,7 +671,7 @@ OpenGLRenderer::load_glslp(glsl_t *glsl, int num_shader, const char *f)
 
             if (!load_texture(file, &tex->texture)) {
                 // QMessageBox::critical(main_window, tr("GLSL Error"), tr("Could not load texture: %s").arg(file));
-                main_window->showMessage(MBX_ERROR, tr("GLSL Error"), tr("Could not load texture: %1").arg(file), false);
+                show_error(tr("GLSL Error"), tr("Could not load texture: %1").arg(file));
                 ogl3_log("Could not load texture %s!\n", file);
                 failed = 1;
                 break;
@@ -711,7 +721,7 @@ OpenGLRenderer::load_glslp(glsl_t *glsl, int num_shader, const char *f)
                 ogl3_log("Creating pass %u (%s)\n", (i + 1), pass->alias);
                 ogl3_log("Loading shader %s...\n", shader->shader_fn);
                 if (!shader->shader_program) {
-                    main_window->showMessage(MBX_ERROR, tr("GLSL Error"), tr("Could not load shader: %1").arg(shader->shader_fn), false);
+                    show_error(tr("GLSL Error"), tr("Could not load shader: %1").arg(shader->shader_fn));
                     // wx_simple_messagebox("GLSL Error", "Could not load shader: %s", shader->shader_fn);
                     ogl3_log("Could not load shader %s\n", shader->shader_fn);
                     failed = 1;
@@ -1146,13 +1156,11 @@ OpenGLRenderer::initialize()
         for (auto &flag : buf_usage)
             flag.test_and_set();
 
-        /* Set these before the message box: its event loop can deliver
-           another expose event, which would otherwise call us again. */
         context->doneCurrent();
         isFinalized   = true;
         isInitialized = true;
 
-        main_window->showMessage(MBX_ERROR, QString(), tr("Error initializing OpenGL.") + QStringLiteral("\n") + e.what() + QStringLiteral("\n") + tr("Falling back to software rendering."), false);
+        show_error(QString(), tr("Error initializing OpenGL.") + QStringLiteral("\n") + e.what() + QStringLiteral("\n") + tr("Falling back to software rendering."));
 
         emit errorInitializing();
     }

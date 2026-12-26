@@ -1741,7 +1741,9 @@ skip_shaders:
         isFinalized   = true;
         isInitialized = true;
 
-        main_window->showMessage(MBX_ERROR, QString(), tr("Failed to initialize Vulkan renderer.") + QStringLiteral("\n") + e.what() + QStringLiteral("\n") + tr("Falling back to software rendering."), false);
+        /* Queued: a message box opened from here runs an event loop in which this
+           renderer can be deleted (exit, hard reset). */
+        emit main_window->showMessageForNonQtThread(MBX_ERROR, QString(), tr("Failed to initialize Vulkan renderer.") + QStringLiteral("\n") + e.what() + QStringLiteral("\n") + tr("Falling back to software rendering."), false, nullptr);
 
         emit errorInitializing();
     }
