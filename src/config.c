@@ -873,7 +873,20 @@ load_machine(void)
     }
 
     cpu_f                    = NULL;
-    p                        = ini_section_get_string(cat, "cpu_family", NULL);
+    p = ini_section_get_string(cat, "cpu_family", NULL);
+    if (machines[machine].init == machine_pc9801da_init) {
+        /* Older configurations only stored the core speed. Keep the 16 MHz
+           position for both the stock CPU and the clock-doubled DRx2. */
+        const char *section = machines[machine].device->name;
+        const int   clock   = config_get_int(section, "cpu_clock", 0);
+        if (clock != 16 && clock != 20) {
+            const int  old_speed = ini_section_get_int(cat, "cpu_speed", 0);
+            const int  low       = old_speed == 16000000 ||
+                                   (p && !strcmp(p, "cx486drx2") && old_speed == 32000000);
+            config_set_int(section, "cpu_clock", low ? 16 : 20);
+        }
+        config_delete_var(section, "skip_timer_checks");
+    }
     if (p) {
         /* Migrate CPU family changes. */
         if ((machines[machine].init == machine_at_deskpro386_init) && !strcmp(p, "i386dx"))
@@ -4493,7 +4506,9 @@ save_machine(void)
     ini_section_set_string(cat, "machine", p);
 
     ini_section_set_string(cat, "cpu_family", cpu_f->internal_name);
-    ini_section_set_uint(cat, "cpu_speed", cpu_f->cpus[cpu].rspeed);
+    ini_section_set_uint(cat, "cpu_speed", machines[machine].init == machine_pc9801da_init
+                                             ? cpu_board_speed(machine, cpu_f, &cpu_f->cpus[cpu])
+                                             : cpu_f->cpus[cpu].rspeed);
     ini_section_set_double(cat, "cpu_multi", cpu_f->cpus[cpu].multi);
     if (cpu_override)
         ini_section_set_int(cat, "cpu_override", cpu_override);

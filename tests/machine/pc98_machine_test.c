@@ -31,6 +31,9 @@ const device_t fdc_pc98_device        = { 0 };
 const device_t keyboard_pc98_device   = { 0 };
 const device_t pc9801_video_device    = { 0 };
 const device_t pc9801bx4_video_device = { 0 };
+const device_t pc9801da_video_device  = { 0 };
+const device_t pc98_26k_internal_device = { 0 };
+const device_t scsi_pc9801da_37_device = { 0 };
 const device_t pc9821xe10_video_device = { 0 };
 const device_t pc9821ap2_video_device = { 0 };
 const device_t ide_pc9821ap2_device  = { 0 };
@@ -73,7 +76,6 @@ machine_pc9821an_init(const machine_t *m)
     (void) m;
     return 0;
 }
-/* None of the tested machines runs a CPU off its rated clock. */
 uint32_t
 machine_pc98_cpu_board_speed(int m, const char *family, uint32_t rspeed, double multi)
 {
@@ -246,6 +248,49 @@ test_cpus(void)
 }
 
 static void
+test_da_cpus(void)
+{
+    const int da = 4;
+    CHECK(machines[da].init == machine_pc9801da_init);
+    CHECK(machines[da].cpu.package == CPU_PKG_386DX);
+    CHECK(machines[da].cpu.min_bus == 16000000 && machines[da].cpu.max_bus == 20000000);
+    const device_config_t *option = pc9801da_device.config;
+    for (; option->type != CONFIG_END; option++) {
+        CHECK(option->type != CONFIG_ADVANCED);
+        if (!strcmp(option->name, "cpu_clock"))
+            break;
+    }
+    CHECK(option->type == CONFIG_SELECTION && option->default_int == 20);
+    if (option->type != CONFIG_SELECTION)
+        return;
+    CHECK(option->selection[0].value == 20 && option->selection[1].value == 16);
+    CHECK(!option->selection[2].description[0]);
+
+    /* An obsolete compatibility flag and full override must not unlock Socket 1/3. */
+    config_set_int(pc9801da_device.name, "skip_timer_checks", 1);
+    for (int mhz = 16; mhz <= 20; mhz += 4) {
+        config_set_int(pc9801da_device.name, "cpu_clock", mhz);
+        for (cpu_override = 0; cpu_override <= 2; cpu_override++) {
+            for (const cpu_family_t *f = cpu_families; f->package; f++) {
+                const int doubled = !strcmp(f->internal_name, "cx486drx2");
+                int       count   = 0;
+                for (int c = 0; f->cpus[c].cpu_type; c++) {
+                    if (!cpu_is_eligible(f, c, da))
+                        continue;
+                    count++;
+                    const uint32_t hz = mhz * (doubled ? 2000000u : 1000000u);
+                    CHECK(cpu_board_speed(da, f, &f->cpus[c]) == hz);
+                    if (doubled || !strcmp(f->internal_name, "i386dx"))
+                        CHECK(f->cpus[c].rspeed == hz);
+                }
+                CHECK(count == !!(f->package & CPU_PKG_386DX));
+            }
+        }
+    }
+    cpu_override = 0;
+}
+
+static void
 test_bx4_cpus(void)
 {
     CHECK(machines[1].init == machine_pc9801bx4_init);
@@ -322,7 +367,7 @@ test_xe10_profile(void)
 static void
 test_ap2_profile(void)
 {
-    const int idx = sizeof(machines) / sizeof(machines[0]) - 2;
+    const int idx = 3;
     const machine_t *ap2 = &machines[idx];
     const cpu_family_t *dx2 = cpu_get_family("i486dx2");
     const cpu_family_t *i286 = cpu_get_family("286");
@@ -599,7 +644,8 @@ main(void)
     test_ini = ini_new();
     test_cpus();
     test_vx_config();
-    CHECK(sizeof(machines) / sizeof(machines[0]) == 5);
+    CHECK(sizeof(machines) / sizeof(machines[0]) == 6);
+    test_da_cpus();
     test_bx4_cpus();
     test_xe10_profile();
     test_ap2_profile();

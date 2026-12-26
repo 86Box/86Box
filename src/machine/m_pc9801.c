@@ -189,15 +189,15 @@ static const device_config_t pc9801da_config[] = {
         .default_int = 1
     },
     {
-        .name        = "",
-        .description = "Compatibility",
-        .type        = CONFIG_ADVANCED
-    },
-    {
-        .name        = "skip_timer_checks",
-        .description = "Skip BIOS timer checks (CPU upgrades)",
-        .type        = CONFIG_BINARY,
-        .default_int = 0
+        .name        = "cpu_clock",
+        .description = "Front panel CPU clock",
+        .type        = CONFIG_SELECTION,
+        .default_int = 20,
+        .selection   = {
+            { .description = "20 MHz", .value = 20 },
+            { .description = "16 MHz", .value = 16 },
+            { .description = ""                    }
+        }
     },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on

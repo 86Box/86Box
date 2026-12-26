@@ -9124,11 +9124,11 @@ const machine_t machines[] = {
         .available_flag    = MACHINE_AVAILABLE,
         .gpio_acpi_handler = NULL,
         .cpu               = {
-            /* 386DX socket: 386DX/Am386DX plus Cx486DLC/DRx2 and RapidCAD. */
+            /* The front switch selects the 386DX bus clock, before any CPU multiplier. */
             .package     = CPU_PKG_386DX,
             .block       = CPU_BLOCK_NONE,
             .min_bus     = 16000000,
-            .max_bus     = 40000000,
+            .max_bus     = 20000000,
             .min_voltage = 0,
             .max_voltage = 0,
             .min_multi   = 0,
