@@ -987,6 +987,11 @@ struct courier_board_t {
     Exchange::Line         *line  = nullptr;
     std::string             path; /* of the settings */
     std::vector<uint8_t>    saved;
+    std::string             rom_path; /* of the flash, once the modem has rewritten it */
+    size_t                  rom_size    = 0;
+    uint64_t                rom_changes = 0;
+    uint64_t                rom_saved   = 0;
+    int                     rom_still   = 0; /* ms since it last changed */
     int                     unsaved = 0; /* ms since the settings changed */
     bool                    lost    = false; /* they could not be written */
     std::thread             thread;
@@ -1098,6 +1103,35 @@ struct courier_board_t {
         std::copy_n(courier_settings(modem), saved.size(), saved.begin());
     }
 
+    /* New firmware takes minutes to arrive. What an update leaves half done is
+       kept only if the modem can start from it, to be sent the rest. */
+    void save_rom(bool now)
+    {
+        uint64_t       changes;
+        const uint8_t *rom = courier_rom(modem, &changes);
+
+        if (changes == rom_saved)
+            return;
+        if (changes != rom_changes) {
+            rom_changes = changes;
+            rom_still   = 0;
+        }
+        /* An update ends with the checksum. Switched off right after that, the
+           modem has its new firmware; before that, it keeps the old. */
+        const bool finished = (rom_size == COURIER_ROM_SIZE) && ((rom[0x77ffe] & rom[0x77fff]) != 0xff) && (rom[0x7fff0] != 0xff);
+        if ((++rom_still < 5000) && !(now && finished))
+            return;
+        rom_saved = changes;
+        if (courier_rom_model(rom, rom_size) < 0)
+            return;
+        FILE *fp      = plat_fopen(rom_path.c_str(), "wb");
+        bool  written = fp && (fwrite(rom, 1, rom_size, fp) == rom_size);
+        if (fp)
+            written = !fclose(fp) && written;
+        if (!written)
+            pclog("Courier: the new firmware could not be written to %s\n", rom_path.c_str());
+    }
+
     /* The modem is stopped, and data goes past it. */
     void pass_data()
     {
@@ -1171,7 +1205,7 @@ struct courier_board_t {
     /* On hook with nothing to do, the modem only waits. */
     bool asleep(bool stirred)
     {
-        if (stirred || ringing || (unsaved > 0) || courier_off_hook(modem))
+        if (stirred || ringing || (unsaved > 0) || (rom_changes != rom_saved) || courier_off_hook(modem))
             idle = std::min(idle, 0);
         else if (idle < DROWSY)
             idle++;
@@ -1212,6 +1246,7 @@ struct courier_board_t {
         if (line)
             ringing = exchange().step(*line, courier_off_hook(modem), said, heard, quit);
         save(false);
+        save_rom(false);
         if (line && line->direct) {
             watch(bytes > 0);
             if (bytes || std::any_of(sound, sound + samples, [](int16_t s) { return s != 0; }))
@@ -1326,6 +1361,15 @@ words(const char *text)
     return result;
 }
 
+/* The file with the firmware that a modem was sent, for the one it came with. */
+std::string
+updated_name(const std::string &nvr_name, const std::string &firmware)
+{
+    const size_t from = firmware.find_last_of("/\\") + 1;
+
+    return nvr_name.substr(0, nvr_name.rfind('.')) + "_" + firmware.substr(from);
+}
+
 /* Bit 1 of the software modem's inputs is its ring detector. */
 void
 outside_inputs(void *priv, uint16_t inputs)
@@ -1338,12 +1382,16 @@ outside_inputs(void *priv, uint16_t inputs)
 courier_board_t *
 courier_board_open(const char *firmware, const char *nvr_name, int internal, unsigned switches, const courier_line_t *line)
 {
-    const auto rom      = load(rom_fopen(firmware, const_cast<char *>("rb")), COURIER_ROM_SIZE);
+    auto       rom      = load(rom_fopen(firmware, const_cast<char *>("rb")), COURIER_ROM_SIZE);
     const auto dsp      = load(rom_fopen(COURIER_ROM_DSP, const_cast<char *>("rb")), COURIER_DSP_ROM_SIZE);
     auto       settings = load(nvr_fopen(const_cast<char *>(nvr_name), const_cast<char *>("rb")), COURIER_SETTINGS_SIZE);
 
     if (rom.empty() || dsp.empty())
         return nullptr;
+    const std::string rom_name = updated_name(nvr_name, firmware);
+    const auto        updated  = load(nvr_fopen(const_cast<char *>(rom_name.c_str()), const_cast<char *>("rb")), rom.size());
+    if (!rom.empty() && !updated.empty() && (courier_rom_model(updated.data(), updated.size()) == courier_rom_model(rom.data(), rom.size())))
+        rom = updated;
     if (settings.empty()) {
         settings.resize(COURIER_SETTINGS_SIZE);
         courier_settings_factory(settings.data());
@@ -1360,6 +1408,8 @@ courier_board_open(const char *firmware, const char *nvr_name, int internal, uns
     board->modem = modem;
     board->path  = nvr_path(const_cast<char *>(nvr_name));
     board->saved = settings;
+    board->rom_path = nvr_path(const_cast<char *>(rom_name.c_str()));
+    board->rom_size = rom.size();
     if (line != nullptr) {
         board->line         = exchange().attach(digits(line->number));
         board->line->direct = line->direct != 0;
@@ -1404,6 +1454,7 @@ courier_board_close(courier_board_t *board)
         exchange().detach(board->line);
     }
     board->save(true);
+    board->save_rom(true);
     courier_free(board->modem);
     delete board;
 }

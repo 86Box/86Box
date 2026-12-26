@@ -197,6 +197,8 @@ if(BUILD_TESTING)
     endif()
 
     add_modem_test(courier_tests courier_test.cpp
+        ../../../src/char/courier/c5x_core.cpp
+        ../../../src/char/courier/courier.cpp
         ../../../src/char/courier/settings.cpp
     )
     if(NOT WIN32)

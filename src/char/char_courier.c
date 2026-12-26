@@ -389,9 +389,14 @@ courier_switches(void)
         { "sw_noecho",      0x008 },
         { "sw_numeric",     0x002 },
         { "sw_quietanswer", 0x010 },
-        { "sw_factory",     0x080 }
+        { "sw_escape",      0x020 },
+        { "sw_factory",     0x080 },
+        { "sw_carrier",     0x200 }
     };
     unsigned mask = device_get_config_int("sw_quiet") ? 0x000 : 0x001;
+
+    if (!device_get_config_int("sw_dumb"))
+        mask |= 0x040;
 
     for (size_t i = 0; i < (sizeof(switches) / sizeof(switches[0])); i++)
         if (device_get_config_int(switches[i].name))
