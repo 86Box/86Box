@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-25 15:24+0000\n"
+"PO-Revision-Date: 2026-12-26 11:17+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -1020,19 +1020,19 @@ msgid "Cylinders:"
 msgstr "柱面(C):"
 
 msgid "Sector size:"
-msgstr ""
+msgstr "扇区大小:"
 
 msgid "Sector size in bytes"
-msgstr ""
+msgstr "扇区大小（字节）:"
 
 msgid "256-byte sector images are only offered on PC-98 machines"
-msgstr ""
+msgstr "仅在 PC-98 系列机型上提供扇区大小为 256 字节的镜像选项"
 
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
-msgstr ""
+msgstr "PC-9801-27内置硬盘使用256字节的扇区"
 
 msgid "Image creation on this interface uses 512-byte sectors"
-msgstr ""
+msgstr "在此界面创建的镜像文件将使用512字节的扇区"
 
 msgid "Size (MB):"
 msgstr "大小 (MB):"
@@ -1110,7 +1110,7 @@ msgid "MD DATA drives"
 msgstr "MD DATA 驱动器"
 
 msgid "MD DATA:"
-msgstr ""
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "可移动磁盘驱动器"
