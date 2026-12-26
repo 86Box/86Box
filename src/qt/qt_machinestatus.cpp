@@ -343,18 +343,22 @@ PixmapSetEmptyActive::load(const QIcon &icon)
 }
 }
 
-/* A board LED: a lit or dark green lamp. */
+/* A board LED: a lit or dark lamp in the machine's colour. */
 static QPixmap
-boardLedPixmap(bool on)
+boardLedPixmap(bool on, uint32_t color)
 {
-    QPixmap  pixmap(pixmap_size);
-    QPainter painter;
+    QPixmap      pixmap(pixmap_size);
+    QPainter     painter;
+    const QColor lit(static_cast<int>((color >> 16) & 0xff),
+                     static_cast<int>((color >> 8) & 0xff),
+                     static_cast<int>(color & 0xff));
+    const QColor dark = lit.darker(300);
 
     pixmap.fill(Qt::transparent);
     painter.begin(&pixmap);
+    painter.setBrush(on ? lit : dark);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(QPen(QColor(0x20, 0x20, 0x20), 1));
-    painter.setBrush(on ? QColor(0x40, 0xe0, 0x40) : QColor(0x20, 0x48, 0x20));
     painter.drawEllipse(QRectF(3.5, 3.5, pixmap_size.width() - 7, pixmap_size.height() - 7));
     painter.end();
 
@@ -362,15 +366,12 @@ boardLedPixmap(bool on)
 }
 
 struct MachineStatus::States {
-    Pixmaps pixmaps;
-    QPixmap board_led_on;
-    QPixmap board_led_off;
+    Pixmaps                            pixmaps;
+    std::array<QPixmap, BOARD_LED_MAX> board_led_on;
+    std::array<QPixmap, BOARD_LED_MAX> board_led_off;
 
     States(QObject *parent)
     {
-        board_led_on  = boardLedPixmap(true);
-        board_led_off = boardLedPixmap(false);
-
         pixmaps.cartridge.load(QIcon(":/settings/qt/icons/cartridge.ico"));
         pixmaps.cassette.load(QIcon(":/settings/qt/icons/cassette.ico"));
         pixmaps.floppy_disabled.normal                  = QIcon(":/settings/qt/icons/floppy_disabled.ico").pixmap(pixmap_size);
@@ -890,7 +891,7 @@ MachineStatus::refreshIcons()
     for (size_t i = 0; i < BOARD_LED_MAX; i++) {
         if (d->board_leds[i] && (d->board_led_shown[i] != board_led_get(i))) {
             d->board_led_shown[i] = board_led_get(i);
-            d->board_leds[i]->setPixmap(d->board_led_shown[i] ? d->board_led_on : d->board_led_off);
+            d->board_leds[i]->setPixmap(d->board_led_shown[i] ? d->board_led_on[i] : d->board_led_off[i]);
         }
     }
 
@@ -1400,9 +1401,12 @@ MachineStatus::refresh(QStatusBar *sbar)
     }
 
     for (int i = 0; i < board_led_count(); i++) {
+        const uint32_t color  = board_led_get_color(i);
+        d->board_led_on[i]    = boardLedPixmap(true, color);
+        d->board_led_off[i]   = boardLedPixmap(false, color);
         d->board_leds[i]      = std::make_unique<QLabel>();
         d->board_led_shown[i] = board_led_get(i);
-        d->board_leds[i]->setPixmap(d->board_led_shown[i] ? d->board_led_on : d->board_led_off);
+        d->board_leds[i]->setPixmap(d->board_led_shown[i] ? d->board_led_on[i] : d->board_led_off[i]);
         d->board_leds[i]->setToolTip((board_led_count() > 1) ? tr("Board LED %1").arg(i + 1) : tr("Board LED"));
         sbar->addWidget(d->board_leds[i].get());
     }

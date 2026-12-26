@@ -31,6 +31,7 @@
 #include <86box/86box.h>
 #include <86box/timer.h>
 #include <86box/device.h>
+#include <86box/board_led.h>
 #include <86box/i8018x.h>
 #include <86box/dma.h>
 #include <86box/fdc.h>
@@ -57,6 +58,14 @@
 /* Channel 1 of the 80186's own DMA unit moves the floppy's sector bytes from
    the controller's data port into memory. */
 #define MIND_FDC_DMA_CH   1
+
+#define MIND_LED_COUNT            3
+#define MIND_LED_RED              0
+#define MIND_LED_YELLOW           1
+#define MIND_LED_GREEN            2
+#define MIND_LED_COLOR_RED        0xe04040
+#define MIND_LED_COLOR_YELLOW     0xe0d040
+#define MIND_LED_COLOR_GREEN      0x40e040
 
 /* The keyboard's 8749 scans the matrix and shifts its scan codes to the
    system controller over a single wire: U5 P2.6 to U17 T0. */
@@ -184,6 +193,14 @@ mind_sys_display_device(int tv)
     mindset_video_set_display_device(tv);
 }
 
+static void
+mind_sys_front_leds(int red, int yellow, int green)
+{
+    board_led_set(MIND_LED_RED, red);
+    board_led_set(MIND_LED_YELLOW, yellow);
+    board_led_set(MIND_LED_GREEN, green);
+}
+
 static const kbc_mindset_hooks_t mind_sys_hooks = {
     .kbd_t0           = mind_sys_kbd_t0,
     .kbd_advance      = mind_sys_kbd_advance,
@@ -193,7 +210,8 @@ static const kbc_mindset_hooks_t mind_sys_hooks = {
     .gcp_irq          = mind_sys_gcp_irq,
     .irq_out          = mind_sys_irq_out,
     .display_device   = mind_sys_display_device,
-    .module_window_id = mind_sys_module_window
+    .module_window_id = mind_sys_module_window,
+    .front_leds       = mind_sys_front_leds
 };
 
 /* The display leaves two separate lines: INT1 is vertical blank, held as a
@@ -510,6 +528,12 @@ machine_mindset_init(const machine_t *model)
     /* Sets up the DMA core the 80186 unit registers itself with below; the
        board itself has no separate 8237 or 8259. */
     machine_common_init(model);
+
+    /* Three front LEDs: red power, yellow attention, green activity. */
+    device_add_params(&board_led_device, (void *) MIND_LED_COUNT);
+    board_led_set_color(MIND_LED_RED, MIND_LED_COLOR_RED);
+    board_led_set_color(MIND_LED_YELLOW, MIND_LED_COLOR_YELLOW);
+    board_led_set_color(MIND_LED_GREEN, MIND_LED_COLOR_GREEN);
 
     /* The display owns the 32 KB of display RAM and the GCP's ports. */
     device_add(&mindset_video_device);

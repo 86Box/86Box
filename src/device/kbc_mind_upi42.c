@@ -59,6 +59,10 @@
 #define KBC_MINDSET_CONFIG_TV   0x10 /* television, not RGB monitor */
 #define KBC_MINDSET_CONFIG_SET  0x20 /* the user has been through the screen */
 
+#define KBC_MINDSET_P2_LED_YELLOW (1 << 0)
+#define KBC_MINDSET_P2_LED_GREEN  (1 << 1)
+#define KBC_MINDSET_P2_LED_RED    (1 << 2)
+
 /* Where the firmware's main loop starts once it has cleared its RAM. */
 #define KBC_MINDSET_MAIN_LOOP   0x100
 
@@ -199,6 +203,11 @@ kbc_mindset_port_out(void *priv, int port, uint8_t val)
 
     if ((dev->hooks != NULL) && (dev->hooks->module_window_id != NULL))
         dev->hooks->module_window_id(!(val & 0x40));
+
+    if ((dev->hooks != NULL) && (dev->hooks->front_leds != NULL))
+        dev->hooks->front_leds(!(val & KBC_MINDSET_P2_LED_RED),
+                               !(val & KBC_MINDSET_P2_LED_YELLOW),
+                               !(val & KBC_MINDSET_P2_LED_GREEN));
 
     if (dev->p27 != !(val & 0x80)) {
         dev->p27 = !(val & 0x80);
