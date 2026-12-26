@@ -9,8 +9,7 @@ card when using software written for it.
 ## Firmware
 
 Place dumps of the NEC VFZ02 and VFZ01 ROMs in `roms/sound/pc9801_14/` in an
-86Box ROM root. The checksums below were verified against the files used to
-test the board. A pre-interleaved 16 KiB `music14.rom` also works.
+86Box ROM root. The loader also accepts a pre-interleaved 16 KiB `music14.rom`.
 
 | File | Bus lane | Size | CRC32 | SHA-1 |
 | --- | --- | ---: | --- | --- |
@@ -75,19 +74,9 @@ firmware where published descriptions differ. The reset mask is initialized
 to zero. UME-3 reports a different mask read immediately after physical
 power-on. [Undocumented 9801/9821 I/O record](https://www.webtech.co.jp/company/doc/undocumented_mem/io_music.txt) · [UME-3 hardware notes](https://5inch.floppy.jp/tmp/PC-9801-14.txt)
 
-## Test programs
+## Software
 
-- **Kirameki (キラメキ)** on an early N88-BASIC(86) system disk exercises the
-  original music BIOS. For BASIC playback, enable the sound-board memory
-  switch before rebooting. [Physical hardware demo](https://www.youtube.com/watch?v=F9IViUjdprw)
-- **Flappy** and **Galaga**, in their PC-9801 releases, are documented
-  users of this board. [Famitsu PC-98 retrospective](https://www.famitsu.com/news/202310/22321283.html)
-
-The standalone sound tests exercise the production device with bus and mixer
-adapters, including relocated ports, address mirrors, ROM lane order, 8255
-bit set/reset, SYNC, masking, stereo envelope timing, center-channel bypass,
-and the BIOS timer divisor on all four supported interrupt settings. An x86
-test harness also executed function 00h from the verified NEC dump with the
-production device handling its IN and OUT instructions. The routine returned
-at both the factory I/O base and `24A8h`, installed the selected interrupt
-handler and programmed a running PIT.
+[Kirameki (キラメキ)](https://www.youtube.com/watch?v=F9IViUjdprw) uses the
+music BIOS on an early N88-BASIC(86) system disk. BASIC requires the
+sound-board memory switch to be enabled at boot. [Famitsu](https://www.famitsu.com/news/202310/22321283.html)
+also lists the PC-9801 releases of Flappy and Galaga.
