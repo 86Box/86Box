@@ -108,17 +108,11 @@ enum {
 #define PARAM_MASK       (PARAM_SIZE - 1)
 #define PARAM_ENTRY_SIZE (1 << 31)
 
-/* On ARM64, params/busy fields are cache-line padded to prevent false sharing
+/* The params/busy fields are cache-line padded to prevent false sharing
    between render threads. These accessors hide the .value indirection. */
-#if (defined __aarch64__ || defined _M_ARM64)
 #define PARAMS_READ_IDX(v, x)       ((v)->params_read_idx[x].value)
 #define PARAMS_WRITE_IDX(v)         ((v)->params_write_idx.value)
 #define RENDER_VOODOO_BUSY(v, x)    ((v)->render_voodoo_busy[x].value)
-#else
-#define PARAMS_READ_IDX(v, x)       ((v)->params_read_idx[x])
-#define PARAMS_WRITE_IDX(v)         ((v)->params_write_idx)
-#define RENDER_VOODOO_BUSY(v, x)    ((v)->render_voodoo_busy[x])
-#endif
 
 #define PARAM_ENTRIES(x) (PARAMS_WRITE_IDX(voodoo) - PARAMS_READ_IDX(voodoo, x))
 #define PARAM_FULL(x)    ((PARAMS_WRITE_IDX(voodoo) - PARAMS_READ_IDX(voodoo, x)) >= PARAM_SIZE)
@@ -402,16 +396,12 @@ typedef struct voodoo_t {
     event_t  *render_not_full_event[4];
     event_t  *wake_render_thread[4];
 
-#if (defined __aarch64__ || defined _M_ARM64)
-    /* Each render_voodoo_busy entry is on its own 128-byte cache line to
-       prevent false sharing between render threads on Apple Silicon. */
+    /* Each render_voodoo_busy entry is on its own cache line, 128 bytes on
+       Apple Silicon, to prevent false sharing between render threads. */
     struct {
         int value;
         char pad[128 - sizeof(int)];
     } render_voodoo_busy[4];
-#else
-    int render_voodoo_busy[4];
-#endif
 
     int render_threads;
     int odd_even_mask;
@@ -457,6 +447,7 @@ typedef struct voodoo_t {
     uint32_t    cmdfifo_amin_2;
     uint32_t    cmdfifo_amax_2;
     int         cmdfifo_holecount_2;
+    uint32_t    last_write_addr;
 
     char fifo_thread_pad[128];
 
@@ -481,8 +472,33 @@ typedef struct voodoo_t {
 
     char fifo_thread_end_pad[128];
 
+    /* Set up once, then read by both threads for every command. */
+    uint32_t   cmdfifo_base;
+    uint32_t   cmdfifo_end;
+    uint32_t   cmdfifo_size;
+    ATOMIC_INT cmdfifo_enabled;
+
+    uint32_t   cmdfifo_base_2;
+    uint32_t   cmdfifo_end_2;
+    uint32_t   cmdfifo_size_2;
+    ATOMIC_INT cmdfifo_enabled_2;
+
+    char cmdfifo_setup_pad[128];
+
+    /* Each render thread's place in the cache of compiled drawing code (ARM64). */
+    struct {
+        int      last_block;
+        uint64_t generation;
+        char     pad[128 - 2 * sizeof(uint64_t)];
+    } jit[4];
+
+    /* All render threads add to this one, so it needs a real atomic add:
+       ATOMIC_ADD is a plain one on x86. */
+    atomic_uint fbiPixelsIn;
+
+    char render_thread_pad[128];
+
     voodoo_params_t params_buffer[PARAM_SIZE];
-#if (defined __aarch64__ || defined _M_ARM64)
     /* Each params index is on its own 128-byte cache line to prevent false
        sharing between render threads and the FIFO/CPU thread. */
     struct {
@@ -493,20 +509,6 @@ typedef struct voodoo_t {
         ATOMIC_INT value;
         char       pad[128 - sizeof(ATOMIC_INT)];
     } params_write_idx;
-#else
-    ATOMIC_INT      params_read_idx[4];
-    ATOMIC_INT      params_write_idx;
-#endif
-
-    uint32_t   cmdfifo_base;
-    uint32_t   cmdfifo_end;
-    uint32_t   cmdfifo_size;
-    ATOMIC_INT cmdfifo_enabled;
-
-    uint32_t   cmdfifo_base_2;
-    uint32_t   cmdfifo_end_2;
-    uint32_t   cmdfifo_size_2;
-    ATOMIC_INT cmdfifo_enabled_2;
 
     uint32_t     sSetupMode;
     vert_t       verts[4];
@@ -522,11 +524,6 @@ typedef struct voodoo_t {
     int scrfilterThreshold;
     int scrfilterThresholdOld;
 
-    uint32_t last_write_addr;
-
-    /* All render threads add to this one, so it needs a real atomic add:
-       ATOMIC_ADD is a plain one on x86. */
-    atomic_uint fbiPixelsIn;
     uint32_t fbiChromaFail;
     uint32_t fbiZFuncFail;
     uint32_t fbiAFuncFail;
@@ -772,9 +769,6 @@ typedef struct voodoo_t {
     int   use_recompiler;
     void *codegen_data;
 
-    /* JIT cache state -- per-instance to avoid races between render threads */
-    int jit_last_block[4];
-    uint64_t jit_generation[4];
     struct voodoo_set_t *set;
 
     uint32_t launch_pending;
