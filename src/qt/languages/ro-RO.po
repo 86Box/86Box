@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-26 20:27+0000\n"
+"PO-Revision-Date: 2026-12-26 21:21+0000\n"
 "Last-Translator: MayuriNanako <gordonkoopaplays@gmail.com>\n"
 "Language-Team: Romanian <https://weblate.86box.net/projects/86box/86box/ro/>"
 "\n"
@@ -797,73 +797,78 @@ msgid "SAASound (more accurate)"
 msgstr "SAASound (mai precis)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Moștenit"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "Posturi radio FM"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
 msgstr ""
+"Posturi transmise către tunerele FM a acestei mașini. Fișierele audio și "
+"fluxurile de rețea sunt decodate cu FFmpeg (configurat în setările de "
+"intrare video)."
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "Frecvență (MHz)"
 
 msgid "Program"
-msgstr ""
+msgstr "Program"
 
 msgid "Stereo"
-msgstr ""
+msgstr "Stereo"
 
 msgid "Stereo Sound Module"
-msgstr ""
+msgstr "Modul sunet stereo"
 
 msgid "&Add"
-msgstr ""
+msgstr "%Adaugă"
 
 msgid "Audio file"
-msgstr ""
+msgstr "Fișier audio"
 
 msgid "Audio and video files"
-msgstr ""
+msgstr "Fișiere audio și video"
 
 msgid "Network stream"
-msgstr ""
+msgstr "Flux de rețea"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "Audio intrare video"
 
 msgid "Test tone"
-msgstr ""
+msgstr "Ton de test"
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "Fișier audio sau video"
 
 msgid "Stream URL (http://, https://, rtp://…)"
-msgstr ""
+msgstr "URL flux (http://, https://, rtp://...)"
 
 msgid "Audio of the video input set in the display settings"
-msgstr ""
+msgstr "Audio-ul intrării video setat în setările de afișaj"
 
 msgid "Tone frequency in Hz (1000 if empty)"
-msgstr ""
+msgstr "Frecvența tonului în Hz (1000 dacă este gol)"
 
 msgid "Select audio file"
-msgstr ""
+msgstr "Selectează fișierul audio"
 
 msgid "Two stations are on %1 MHz. Give each station its own frequency."
-msgstr ""
+msgstr "Două posturi sunt pe %1 MHz. Alocă fiecărui post propria frecvență."
 
 msgid "The station on %1 MHz has no file or stream to play."
-msgstr ""
+msgstr "Postul de pe %1 MHz nu are niciun fișier sau flux de redat."
 
 msgid "FM radio stations:"
-msgstr ""
+msgstr "Posturi radio FM:"
 
 msgid "FM Radio…"
-msgstr ""
+msgstr "Radio FM…"
 
 msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
 msgstr ""
+"Posturi radio FM virtuale recepționate de tunerele FM emulate,\n"
+"precum cel de pe 3dfx Voodoo3 3500 TV (NTSC)."
 
 msgid "Internal LPT ECP DMA:"
 msgstr "DMA ECP LPT intern:"
@@ -872,19 +877,19 @@ msgid "Floppy disk controller:"
 msgstr "Controler de dischete:"
 
 msgid "Floppy disk controller"
-msgstr ""
+msgstr "Controler dischetă"
 
 msgid "CD-ROM controller:"
 msgstr "Controler de CD-ROM:"
 
 msgid "CD-ROM interface"
-msgstr ""
+msgstr "Interfață CD-ROM"
 
 msgid "CD-ROM interface address"
-msgstr ""
+msgstr "Adresa interfeței CD-ROM"
 
 msgid "Enable Creative CD-ROM interface (MKE)"
-msgstr ""
+msgstr "Activează interfața CD-ROM Creative (MKE)"
 
 msgid "Mitsumi interface"
 msgstr "Interfață Mitsumi"
@@ -953,15 +958,16 @@ msgid "Cassette"
 msgstr "Casetă"
 
 msgid "Turbo IDE"
-msgstr ""
+msgstr "Turbo IDE"
 
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
 msgstr ""
+"Elimină limita de viteză a modului de transfer IDE. Temporizările pentru "
+"hard disk și unitatea CD-ROM se aplică în continuare."
 
 msgid "DSP Version"
 msgstr "Versiunea DSP"
 
-#, fuzzy
 msgid "&Add new…"
 msgstr "&Nou…"
 
@@ -970,7 +976,7 @@ msgid "Add &existing…"
 msgstr "&Existent…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "%Adaugă…"
 
 msgid "&Remove"
 msgstr "&Elimină"
@@ -982,22 +988,22 @@ msgid "Channel:"
 msgstr "Canal:"
 
 msgid "%1 (Onboard)"
-msgstr ""
+msgstr "%1 (integrat)"
 
 msgid "(none)"
-msgstr ""
+msgstr "(niciunul)"
 
 msgid "Onboard"
-msgstr ""
+msgstr "Integrat"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "Integrat %1"
 
 msgid "Onboard S3 86C928 (1 MB, An/U8W)"
-msgstr ""
+msgstr "S3 86C928 integrat (1 MB, An/U8W)"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
-msgstr ""
+msgstr "Placă MPEG WSN-V (MELCO MBO-D, S3 Scenic/MX2)"
 
 msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
 msgstr ""
