@@ -1761,7 +1761,7 @@ cmi8x38_init(const device_t *info)
     cmi8x38_log("CMI8x38: init(%06X)\n", dev->type);
 
     /* Initialize Sound Blaster 16. */
-    dev->sb                           = device_add_inst(device_get_config_int("receive_input") ? &sb_16_compat_device : &sb_16_compat_nompu_device, 1);
+    dev->sb                           = device_add_inst(device_get_config_int("receive_input") ? &sb_16_compat_device : &sb_16_compat_nompu_device, -1);
     dev->sb->opl_enabled              = 1; /* let snd_sb.c handle the OPL3 */
     dev->sb->mixer_sb16.output_filter = 0; /* no output filtering */
 

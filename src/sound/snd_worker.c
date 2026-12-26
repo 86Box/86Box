@@ -55,6 +55,12 @@ struct snd_worker_t {
     atomic_int  waiting;  /* The emulation thread waits for the worker. */
     uint32_t    queued;   /* The emulation thread's copy of head. */
 
+    /* When to wake the worker for an advance, emulation thread only. */
+    int      block;       /* Position of the last sync, the length of a block. */
+    int      last_pos;    /* Position of the last advance. */
+    int      wake_pos;    /* Position and commands queued at the last one that */
+    uint32_t wake_queued; /* was passed on. */
+
     void               *priv;
     snd_worker_render_t render;
     snd_worker_apply_t  apply;
@@ -217,15 +223,28 @@ snd_worker_write_data(snd_worker_t *w, const int pos, const uint32_t addr, const
     snd_worker_push(w, SND_CMD_WRITE_DATA, pos, addr, 0, len, 0);
 }
 
+/* Every wake-up costs the emulation thread time, so samples gather up to a
+   quarter of a block, except shortly before the block's end, where the
+   emulation thread is going to wait for them. */
 void
 snd_worker_advance(snd_worker_t *w, const int pos)
 {
+    const int step = pos - w->last_pos;
+
+    w->last_pos = pos;
+    if (((pos - w->wake_pos) < (w->block / 4)) && ((pos + 2 * step) < w->block) &&
+        ((w->queued - w->wake_queued) < (SND_WORKER_RING / 4)))
+        return;
+
     snd_worker_push(w, SND_CMD_RENDER, pos, 0, 0, 0, 1);
+    w->wake_pos    = pos;
+    w->wake_queued = w->queued;
 }
 
 void
 snd_worker_sync(snd_worker_t *w, const int pos)
 {
+    w->block = pos;
     snd_worker_push(w, SND_CMD_RENDER, pos, 0, 0, 0, 1);
     snd_worker_wait(w, w->queued);
 }
@@ -234,6 +253,8 @@ void
 snd_worker_reset(snd_worker_t *w)
 {
     snd_worker_push(w, SND_CMD_RESET, 0, 0, 0, 0, 1);
+    w->last_pos = 0;
+    w->wake_pos = 0;
 }
 
 snd_worker_t *

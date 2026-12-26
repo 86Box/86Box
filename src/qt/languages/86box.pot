@@ -840,7 +840,19 @@ msgstr ""
 msgid "Floppy disk controller:"
 msgstr ""
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
+msgstr ""
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
 msgstr ""
 
 msgid "Mitsumi interface"
@@ -948,6 +960,15 @@ msgstr ""
 msgid "Onboard %1"
 msgstr ""
 
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
+
 msgid "Onboard controller"
 msgstr ""
 
@@ -979,6 +1000,21 @@ msgid "Heads:"
 msgstr ""
 
 msgid "Cylinders:"
+msgstr ""
+
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
 msgstr ""
 
 msgid "Size (MB):"
@@ -1050,10 +1086,13 @@ msgstr ""
 msgid "MO drives"
 msgstr ""
 
+msgid "MO:"
+msgstr ""
+
 msgid "MD DATA drives"
 msgstr ""
 
-msgid "MO:"
+msgid "MD DATA:"
 msgstr ""
 
 msgid "Removable disk drives"
@@ -1248,6 +1287,18 @@ msgstr ""
 msgid "Serial ports:"
 msgstr ""
 
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
+
 msgid "COM1:"
 msgstr ""
 
@@ -1329,13 +1380,13 @@ msgstr ""
 msgid "Could not use %1 as a CompactFlash image."
 msgstr ""
 
-msgid "PCMCIA"
+msgid "PCMCIA:"
 msgstr ""
 
 msgid "PC Card bridge:"
 msgstr ""
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
 
 msgid "Network:"
@@ -1499,6 +1550,9 @@ msgid "None"
 msgstr ""
 
 msgid "%1 MB (CHS: %2, %3, %4)"
+msgstr ""
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
 msgstr ""
 
 msgid "Floppy %1 (%2): %3"
@@ -2584,6 +2638,9 @@ msgstr ""
 msgid "Device"
 msgstr ""
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr ""
 
@@ -3166,6 +3223,9 @@ msgstr ""
 msgid "RTC IRQ"
 msgstr ""
 
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
 msgid "RTC Port Address"
 msgstr ""
 
@@ -3368,6 +3428,15 @@ msgid "260H (default)"
 msgstr ""
 
 msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr ""
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
 msgstr ""
 
 msgid "Extended memory start (KB)"
@@ -4352,7 +4421,7 @@ msgstr ""
 msgid "Allow Flash BIOS Updates"
 msgstr ""
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr ""
 
 msgid "Paper Size"
@@ -5052,6 +5121,12 @@ msgstr ""
 msgid "Handshake Modem Standard"
 msgstr ""
 
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
+
 msgid "Automatic (from DTE speed)"
 msgstr ""
 
@@ -5145,7 +5220,10 @@ msgstr ""
 msgid "Card:"
 msgstr ""
 
-msgid "Hub:"
+msgid "Hub 1:"
+msgstr ""
+
+msgid "Hub 2:"
 msgstr ""
 
 msgid "Mass storage:"
@@ -5167,6 +5245,9 @@ msgid "4-port USB 1.1 hub"
 msgstr ""
 
 msgid "USB Mass Storage"
+msgstr ""
+
+msgid "USB Hub"
 msgstr ""
 
 msgid "Mount folder as a temporary floppy"
@@ -6156,6 +6237,9 @@ msgstr ""
 msgid "Video capture"
 msgstr ""
 
+msgid "Video capture:"
+msgstr ""
+
 msgid "Direct V-Port input"
 msgstr ""
 
@@ -6514,9 +6598,6 @@ msgid "No drives"
 msgstr ""
 
 msgid "No free channels"
-msgstr ""
-
-msgid "Parallel port"
 msgstr ""
 
 msgid "Mitsumi interface (hosted)"

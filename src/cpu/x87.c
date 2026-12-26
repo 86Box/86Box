@@ -310,6 +310,14 @@ FPU_write_eflags_fpu_compare(int float_relation)
     }
 }
 
+uint32_t sf_jit_guard;
+
+void
+sf_jit_guard_update(void)
+{
+    sf_jit_guard = (fpu_state.swd & FPU_SW_Summary) | fpu_ignne | (cr0 & 0xc);
+}
+
 static uint16_t
 FPU_exception_record(uint16_t exceptions, int store)
 {
@@ -330,6 +338,7 @@ FPU_exception_record(uint16_t exceptions, int store)
     /* Set summary bits if exception isn't masked */
     if (unmasked) {
         fpu_state.swd |= (FPU_SW_Summary | FPU_SW_Backward);
+        sf_jit_guard = 1;
     }
 
     if (exceptions & FPU_EX_Invalid) {
@@ -576,7 +585,7 @@ x87_dumpregs(void)
 #endif
 
 /* The common divide of x87_legacy_divide without the software arithmetic:
-   two operands well inside the double range, round to nearest. The host
+   two operands well inside the double range. The host
    quotient q is rounded once to 53 bits, and r = num - q * den is exact, so
    x - q = r / den places the true quotient x against the grid of each
    precision. An exact quotient is exact at every precision (its odd part is
@@ -585,7 +594,10 @@ x87_dumpregs(void)
    q only when the 64-bit value lands on a 53-bit midpoint; at 24 bits, only
    when q is a 24-bit midpoint. Those, near-ties and a power-of-two q (whose
    lower neighbours are closer) go to the software divide: 0 is returned.
-   C1 is the round-up of the rounding at the control word's precision.*/
+   C1 is the round-up of the rounding at the control word's precision.
+   With a directed RC q and the sign of r give x chopped to 53 bits, and
+   that the result: the 64-bit rounding and the one to the register's 53
+   bits go the same way, so the two are one.*/
 static int
 x87_divide_fast(double num, double den, double *res, unsigned *flags)
 {
@@ -595,10 +607,11 @@ x87_divide_fast(double num, double den, double *res, unsigned *flags)
     union { double d; uint64_t u; } a = { .d = num }, b = { .d = den }, q, ulp;
     const unsigned ea = (unsigned) (a.u >> 52) & 0x7ff;
     const unsigned eb = (unsigned) (b.u >> 52) & 0x7ff;
+    const int      rc = (cpu_state.npxc >> 10) & 3;
     double r;
     int    up;
 
-    if ((cpu_state.npxc & 0xc00) || (ea < 553) || (ea > 1493) || (eb < 553) || (eb > 1493))
+    if ((ea < 553) || (ea > 1493) || (eb < 553) || (eb > 1493))
         return 0;
     q.d = num / den;
     if (!(q.u & UINT64_C(0x000fffffffffffff)))
@@ -624,6 +637,21 @@ x87_divide_fast(double num, double den, double *res, unsigned *flags)
 #    endif
     /* |x| > |q|: x - q has the quotient's sign */
     up = (r != 0.0) && (signbit(r) != signbit(num));
+
+    if (rc != X87_ROUNDING_NEAREST) {
+        const uint64_t below = (cpu_state.npxc & 0x300) ? 0 : 0x1fffffff;
+        int            inexact;
+
+        q.u -= up; /* x chopped to 53 bits */
+        inexact = (r != 0.0) || (q.u & below);
+        q.u &= ~below;
+        up = inexact && (rc == (signbit(q.d) ? X87_ROUNDING_DOWN : X87_ROUNDING_UP));
+        if (up)
+            q.u += below + 1;
+        *res   = q.d;
+        *flags = inexact ? (FPU_SW_Precision | (up ? FPU_SW_C1 : 0)) : 0;
+        return 1;
+    }
 
     switch (cpu_state.npxc & 0x300) {
         case 0x000: /* 24 bits */
@@ -738,7 +766,7 @@ x87_legacy_pending(void)
     }
     if (!fpu_ignne) {
         cpu_state.pc = cpu_state.oldpc;
-        x87_ferr_assert();
+        x87_ferr_wait();
         return 1;
     }
     return 0;

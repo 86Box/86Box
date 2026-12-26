@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-23 04:35+0000\n"
-"Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
+"PO-Revision-Date: 2026-12-25 16:11+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
 "Language: zh-TW\n"
@@ -856,8 +856,20 @@ msgstr "內建 LPT 埠 ECP 模式的 DMA:"
 msgid "Floppy disk controller:"
 msgstr "軟碟控制器:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "光碟機控制器:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Mitsumi 介面"
@@ -964,6 +976,15 @@ msgstr "內建"
 msgid "Onboard %1"
 msgstr "內建 %1"
 
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
+
 msgid "Onboard controller"
 msgstr "內建控制器"
 
@@ -996,6 +1017,21 @@ msgstr "磁頭(H):"
 
 msgid "Cylinders:"
 msgstr "磁柱(C):"
+
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
 
 msgid "Size (MB):"
 msgstr "大小 (MB):"
@@ -1066,11 +1102,14 @@ msgstr "光碟:"
 msgid "MO drives"
 msgstr "磁光碟機"
 
+msgid "MO:"
+msgstr "磁光碟:"
+
 msgid "MD DATA drives"
 msgstr "MD DATA 磁光碟機"
 
-msgid "MO:"
-msgstr "磁光碟:"
+msgid "MD DATA:"
+msgstr ""
 
 msgid "Removable disk drives"
 msgstr "抽取式磁碟機"
@@ -1273,6 +1312,18 @@ msgstr "序列埠"
 msgid "Serial ports:"
 msgstr "序列埠:"
 
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
+
 msgid "COM1:"
 msgstr "COM1:"
 
@@ -1354,17 +1405,14 @@ msgstr "移除 CompactFlash 卡(&R)"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "%1 無法做為 CompactFlash 映像使用。"
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr "PC 卡橋接器:"
 
-msgid "An Intel 82365SL-compatible PC Card (PCMCIA) controller with two sockets, as found in laptops and on PC Card adapter cards.\nDOS card and socket services, Windows 95/98 and Linux find it."
-msgstr ""
-"帶有兩個插槽的英特爾 82365SL 相容 PC (PCMCIA) 卡控制器，常見於膝上型電腦及 "
-"PC 卡轉接卡。\n"
-"DOS 的 PC 卡服務常式、Windows 95/98 及 Linux 驅動程式可驅動。"
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
+msgstr "英特爾 82365SL 相容 PC (PCMCIA) 卡控制器，常見於膝上型電腦及 PC 卡轉接卡。"
 
 msgid "Network:"
 msgstr "網路:"
@@ -1528,6 +1576,9 @@ msgstr "無"
 
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS: %2, %3, %4)"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
 
 msgid "Floppy %1 (%2): %3"
 msgstr "軟碟 %1 (%2): %3"
@@ -2655,6 +2706,9 @@ msgstr "插槽 %1 中的 GamePad-I 之後不能串接其他控制器。插槽 %2
 msgid "Device"
 msgstr "裝置"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
 msgstr "%1 (X 軸)"
 
@@ -3243,6 +3297,9 @@ msgstr "使用 EEPROM 中的設定"
 msgid "RTC IRQ"
 msgstr "實時時鐘 IRQ"
 
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
 msgid "RTC Port Address"
 msgstr "實時時鐘埠位址"
 
@@ -3446,6 +3503,15 @@ msgstr "260H (預設)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "充填基本記憶體起始自 (KB，0 = 不充填)"
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
+msgstr ""
 
 msgid "Extended memory start (KB)"
 msgstr "延伸記憶體起始自 (KB)"
@@ -4436,7 +4502,7 @@ msgstr "右聲道"
 msgid "Allow Flash BIOS Updates"
 msgstr "允許更新 BIOS 快閃記憶體"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "並列埠"
 
 msgid "Paper Size"
@@ -5176,6 +5242,12 @@ msgstr "日本"
 msgid "Handshake Modem Standard"
 msgstr "數據機交握標準"
 
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
+
 msgid "Automatic (from DTE speed)"
 msgstr "自動 (由 DTE 速率)"
 
@@ -5269,8 +5341,11 @@ msgstr "TCP 傳送逾時"
 msgid "Card:"
 msgstr "介面卡:"
 
-msgid "Hub:"
-msgstr "集線器:"
+msgid "Hub 1:"
+msgstr "集線器 1:"
+
+msgid "Hub 2:"
+msgstr "集線器 2:"
 
 msgid "Mass storage:"
 msgstr "大容量儲存裝置:"
@@ -5295,6 +5370,9 @@ msgstr "四埠 USB 1.1 集線器"
 
 msgid "USB Mass Storage"
 msgstr "USB 大容量儲存裝置"
+
+msgid "USB Hub"
+msgstr "USB 集線器"
 
 msgid "Mount folder as a temporary floppy"
 msgstr "將資料夾載掛成臨時軟碟機"
@@ -6297,6 +6375,9 @@ msgstr "關閉 (CPU 渲染器)"
 msgid "Video capture"
 msgstr "視訊擷取"
 
+msgid "Video capture:"
+msgstr "視訊擷取:"
+
 msgid "Direct V-Port input"
 msgstr "直接 V-Port 輸入"
 
@@ -6656,9 +6737,6 @@ msgstr "無磁碟機"
 
 msgid "No free channels"
 msgstr "無閒置通道"
-
-msgid "Parallel port"
-msgstr "並列埠"
 
 msgid "Mitsumi interface (hosted)"
 msgstr "Mitsumi 介面 (介面卡)"

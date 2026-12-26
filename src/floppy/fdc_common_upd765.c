@@ -1450,7 +1450,10 @@ fdc_write(uint16_t addr, uint8_t val, void *priv)
                         timer_set_delay_u64(&fdc->timer, 8 * TIMER_USEC);
                         fdc->interrupt = -6;
                     }
-                    if (fdc->power_down || ((val & 0x80) && !(fdc->dsr & 0x80)))
+                    /* The software reset bit clears itself on the NatSemi
+                       controllers, so every write with it set resets them.
+                       Linux relies on this to reset the controller again. */
+                    if (fdc->power_down || ((val & 0x80) && ((fdc->flags & FDC_FLAG_NSC) || !(fdc->dsr & 0x80))))
                         fdc_soft_reset(fdc);
                 }
                 if (fdc->flags & FDC_FLAG_DSR_RATE)

@@ -296,6 +296,70 @@ test_fm1236_differs(void)
     video_input_apply();
 }
 
+/* Alps TSBH1 (S3 Live, RFMTUNER.INI): write address C2h (7-bit 61h),
+   control CEh (62.5 kHz step), band bytes 01h (low), 02h (mid), 08h (high),
+   45.75 MHz M/N IF, no FM radio. */
+static void
+test_alps_tsbh1(void)
+{
+    video_input_standard   = VIDEO_INPUT_NTSC_M;
+    video_input_rf_channel = 2; /* 55.25 MHz -> div 1616 (0650h), band 01h */
+    video_input_apply();
+    advance(1000);
+
+    video_input_consumer_t *c     = video_input_consumer_attach(NULL, NULL);
+    philips_tuner_t        *tuner = philips_tuner_init(g_bus, 0x61, PHILIPS_TUNER_ALPS_TSBH1, c, false);
+    assert(status(0x61) == 0x80);
+
+    /* Low band (ch 2: RFMTUNER.INI 0x01ce5006). */
+    tune(0x61, 1616, 0xce, 0x01);
+    advance(2000);
+    assert(philips_tuner_is_tuned(tuner));
+    assert((status(0x61) & 0x47) == 0x42);
+
+    /* Wrong band (mid 02h for ch 2) does not lock onto ch 2. */
+    tune(0x61, 1616, 0xce, 0x02);
+    advance(2000);
+    assert(!philips_tuner_is_tuned(tuner));
+
+    /* Mid band (ch 7: 175.25 MHz, RFMTUNER.INI 0x02ced00d). */
+    video_input_rf_channel = 7;
+    video_input_apply();
+    tune(0x61, 3536, 0xce, 0x02);
+    advance(2000);
+    assert(philips_tuner_is_tuned(tuner));
+
+    /* High band (ch 14: 471.25 MHz, RFMTUNER.INI 0x08ce5020). */
+    video_input_rf_channel = 14;
+    video_input_apply();
+    tune(0x61, 8272, 0xce, 0x08);
+    advance(2000);
+    assert(philips_tuner_is_tuned(tuner));
+    /* Philips band byte 30h is rejected. */
+    tune(0x61, 8272, 0xce, 0x30);
+    advance(2000);
+    assert(!philips_tuner_is_tuned(tuner));
+
+    /* No FM radio receiver. */
+    tune(0x61, 1616, 0xce, 0x05);
+    assert(!philips_tuner_radio_receiver(tuner));
+
+    /* M/N only: PAL-B/G station is rejected. */
+    video_input_standard   = VIDEO_INPUT_PAL;
+    video_input_rf_channel = 14;
+    video_input_apply();
+    tune(0x61, 8272, 0xce, 0x08);
+    advance(2000);
+    assert(!philips_tuner_is_tuned(tuner));
+
+    printf("Alps TSBH1: low/mid/high bands 01h/02h/08h, M/N only, no FM\n");
+    philips_tuner_close(tuner);
+    video_input_consumer_detach(c);
+    video_input_standard   = VIDEO_INPUT_NTSC_M;
+    video_input_rf_channel = 0;
+    video_input_apply();
+}
+
 int
 main(void)
 {
@@ -307,6 +371,7 @@ main(void)
     video_input_apply();
     test_fi1236();
     test_fm1236_differs();
+    test_alps_tsbh1();
     video_input_consumer_detach(c);
 
     i2c_removebus(g_bus);

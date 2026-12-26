@@ -32,6 +32,7 @@ public:
      * @param port Port number, 0 for LPT1.
      */
     bool lptEnabled(int port) const;
+    void updateDevicePortControls();
 
 public slots:
     void onCurrentMachineChanged(int machineId);
@@ -85,6 +86,7 @@ private:
     void updateLptPortTracking(int i);
     void updateLptPortControls(int i);
     void updateComPortControls(int i);
+    bool portUsedByNetworkOrMouse(bool parallel, int port) const;
     void updateSerialBoardControls();
     void updateUsbHubList();
     void updateUsbMsdList();

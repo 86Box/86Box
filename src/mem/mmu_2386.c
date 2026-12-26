@@ -171,6 +171,22 @@ mem_writel_map(uint32_t addr, uint32_t val)
 #define mmutranslate_read_2386(addr) mmutranslatereal_2386(addr,0)
 #define mmutranslate_write_2386(addr) mmutranslatereal_2386(addr,1)
 
+/* Raise the page fault; `present` is the P bit of the entry that stopped the walk. */
+static __attribute__((noinline, cold)) uint64_t
+mmu_walk_fault_2386(uint32_t addr, int rw, uint32_t present)
+{
+    uint32_t error = present & 1;
+
+    cr2 = addr;
+    if (CPL == 3)
+        error |= 4;
+    if (rw)
+        error |= 2;
+    cpu_state.abrt = ABRT_PF;
+    abrt_error     = error;
+    return 0xffffffffffffffffULL;
+}
+
 uint64_t
 mmutranslatereal_2386(uint32_t addr, int rw)
 {
@@ -185,32 +201,13 @@ mmutranslatereal_2386(uint32_t addr, int rw)
 
     addr2 = ((cr3 & ~0xfff) + ((addr >> 20) & 0xffc));
     temp = temp2 = mem_readl_map(addr2);
-    if (!(temp & 1)) {
-        cr2 = addr;
-        temp &= 1;
-        if (CPL == 3)
-            temp |= 4;
-        if (rw)
-            temp |= 2;
-        cpu_state.abrt = ABRT_PF;
-        abrt_error     = temp;
-        return 0xffffffffffffffffULL;
-    }
+    if (!(temp & 1))
+        return mmu_walk_fault_2386(addr, rw, 0);
 
     if ((temp & 0x80) && (cr4 & CR4_PSE)) {
         /*4MB page*/
-        if (((CPL == 3) && !(temp & 4) && !cpl_override) || (rw && !cpl_override && !(temp & 2) && (((CPL == 3) && !cpl_override) || ((is486 || isibm486) && (cr0 & WP_FLAG))))) {
-            cr2 = addr;
-            temp &= 1;
-            if (CPL == 3)
-                temp |= 4;
-            if (rw)
-                temp |= 2;
-            cpu_state.abrt = ABRT_PF;
-            abrt_error     = temp;
-
-            return 0xffffffffffffffffULL;
-        }
+        if (((CPL == 3) && !(temp & 4) && !cpl_override) || (rw && !cpl_override && !(temp & 2) && (((CPL == 3) && !cpl_override) || ((is486 || isibm486) && (cr0 & WP_FLAG)))))
+            return mmu_walk_fault_2386(addr, rw, 1);
 
         mem_writel_map(addr2, mem_readl_map(addr2) | (rw ? 0x60 : 0x20));
 
@@ -219,17 +216,10 @@ mmutranslatereal_2386(uint32_t addr, int rw)
 
     temp = mem_readl_map((temp & ~0xfff) + ((addr >> 10) & 0xffc));
     temp3 = temp & temp2;
-    if (!(temp & 1) || ((CPL == 3) && !(temp3 & 4) && !cpl_override) || (rw && !cpl_override && !(temp3 & 2) && (((CPL == 3) && !cpl_override) || ((is486 || isibm486) && (cr0 & WP_FLAG))))) {
-        cr2 = addr;
-        temp &= 1;
-        if (CPL == 3)
-            temp |= 4;
-        if (rw)
-            temp |= 2;
-        cpu_state.abrt = ABRT_PF;
-        abrt_error     = temp;
-        return 0xffffffffffffffffULL;
-    }
+    if (!(temp & 1))
+        return mmu_walk_fault_2386(addr, rw, 0);
+    if (((CPL == 3) && !(temp3 & 4) && !cpl_override) || (rw && !cpl_override && !(temp3 & 2) && (((CPL == 3) && !cpl_override) || ((is486 || isibm486) && (cr0 & WP_FLAG)))))
+        return mmu_walk_fault_2386(addr, rw, 1);
 
     mem_writel_map(addr2, mem_readl_map(addr2) | 0x20);
     mem_writel_map((temp2 & ~0xfff) + ((addr >> 10) & 0xffc),

@@ -260,11 +260,13 @@ void     x86gpf(UNUSED(char *s), UNUSED(uint16_t error)) { cpu_state.abrt = 1; }
 void     x86illegal(void) { cpu_state.abrt = 1; }
 void     x86np(UNUSED(char *s), UNUSED(uint16_t error)) { cpu_state.abrt = 1; }
 void     x86ss(UNUSED(char *s), UNUSED(uint16_t error)) { cpu_state.abrt = 1; }
-void     x87_ferr_assert(void) { }
+void     x87_ferr_wait(void) { }
 void     x87_ferr_clear(void) { }
 void     x87_ferr_raised(UNUSED(int was_es), UNUSED(uint16_t unmasked), UNUSED(uint16_t op)) { }
 void     x87_ferr_store_done(void) { }
 void     x87_ferr_store_hold(UNUSED(int was_es), UNUSED(uint16_t unmasked)) { }
+uint16_t x87_ferr_store_unmasked;
+int      x87_ferr_store_was_es;
 uint16_t x87_gettag(void) { return 0xffff; }
 uint16_t x87_initial_control_word(void) { return 0x037f; }
 int      x87_legacy_divide(UNUSED(double *dest), UNUSED(double numerator), UNUSED(double denominator), UNUSED(int empty)) { return 0; }

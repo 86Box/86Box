@@ -43,6 +43,10 @@
 
 #define POSTSCRIPT_BUFFER_LENGTH 65536
 
+/* Universal exit language sequence */
+#define UEL        "\x1b%-12345X"
+#define UEL_LENGTH (sizeof(UEL) - 1)
+
 enum {
     LANG_RAW    = 0,
     LANG_PS,
@@ -65,16 +69,19 @@ typedef struct ps_t {
     bool        pending;
     bool        pjl;
     bool        pjl_command;
+    bool        ctrl_a;
+    bool        tbcp;
 
     uint8_t     data;
 
-    char        printer_path[260];
+    char        printer_path[sizeof(usr_path) + sizeof("printer/")];
     char        filename[260];
 
     uint8_t     buffer[POSTSCRIPT_BUFFER_LENGTH];
 
     uint8_t     ctrl;
     uint8_t     pcl_escape;
+    uint8_t     uel_pos;
 
     uint16_t    pjl_command_start;
 
@@ -130,8 +137,8 @@ convert_to_pdf(ps_t *dev)
 {
     volatile int code, arg = 0;
     void        *instance = NULL;
-    char         input_fn[1024];
-    char         output_fn[1024];
+    char         input_fn[sizeof(dev->printer_path) + sizeof(dev->filename)];
+    char         output_fn[sizeof(input_fn) + 1];
     char        *gsargv[13];
 #ifdef __APPLE__ // adds the macOS-specific GhostScript variables for loading the gsbase, includes and ICC profiles
     char         gs_base[2048];
@@ -139,12 +146,14 @@ convert_to_pdf(ps_t *dev)
     char         gs_icc[2200];
 #endif
 
-    strcpy(input_fn, dev->printer_path);
-    path_slash(input_fn);
-    strcat(input_fn, dev->filename);
+    const size_t ext_len = dev->pcl ? 4 : 3;
+    if ((strlen(dev->filename) < ext_len) ||
+        !path_join(input_fn, sizeof(input_fn), dev->printer_path, dev->filename))
+        return -1;
 
-    strcpy(output_fn, input_fn);
-    strcpy(output_fn + strlen(output_fn) - (dev->pcl ? 4 : 3), ".pdf");
+    const size_t stem_len = strlen(input_fn) - ext_len;
+    memcpy(output_fn, input_fn, stem_len);
+    memcpy(output_fn + stem_len, ".pdf", sizeof(".pdf"));
 
     gsargv[arg++] = "";
     gsargv[arg++] = "-dNOPAUSE";
@@ -219,6 +228,14 @@ convert_to_pdf(ps_t *dev)
 }
 
 static void
+reset_tbcp(ps_t *dev)
+{
+    dev->ctrl_a  = false;
+    dev->tbcp    = false;
+    dev->uel_pos = 0;
+}
+
+static void
 reset_ps(ps_t *dev)
 {
     dev->ack = false;
@@ -232,8 +249,13 @@ reset_ps(ps_t *dev)
         dev->pending     = false;
     }
 
-    dev->buffer[0]  = 0;
-    dev->buffer_pos = 0;
+    dev->buffer[0]         = 0;
+    dev->buffer_pos        = 0;
+    dev->pcl_escape        = 0;
+    dev->pjl               = false;
+    dev->pjl_command       = false;
+    dev->pjl_command_start = 0;
+    reset_tbcp(dev);
 
     timer_disable(&dev->pulse_timer);
     timer_stop(&dev->timeout_timer);
@@ -242,7 +264,7 @@ reset_ps(ps_t *dev)
 static void
 write_buffer(ps_t *dev, bool finish)
 {
-    char  path[1024];
+    char  path[sizeof(dev->printer_path) + sizeof(dev->filename)];
     FILE *fp;
 
     if (dev->buffer_pos == 0)
@@ -257,25 +279,25 @@ write_buffer(ps_t *dev, bool finish)
             plat_tempfile(dev->filename, NULL, ".ps");
     }
 
-    strcpy(path, dev->printer_path);
-    path_slash(path);
-    strcat(path, dev->filename);
-
-    fp = plat_fopen(path, dev->pcl ? "ab" : "a");
-    if (fp == NULL)
+    fp = path_join(path, sizeof(path), dev->printer_path, dev->filename) ? plat_fopen(path, "ab") : NULL;
+    if (fp == NULL) {
+        dev->buffer[0]         = 0;
+        dev->buffer_pos        = 0;
+        dev->pjl_command       = false;
+        dev->pjl_command_start = 0;
         return;
+    }
 
     fseek(fp, 0, SEEK_END);
 
-    if (dev->pcl)
-        fwrite(dev->buffer, 1, dev->buffer_pos, fp);
-    else
-        fprintf(fp, "%.*s", POSTSCRIPT_BUFFER_LENGTH, (const char *) dev->buffer);
+    fwrite(dev->buffer, 1, dev->buffer_pos, fp);
 
     fclose(fp);
 
-    dev->buffer[0]  = 0;
-    dev->buffer_pos = 0;
+    dev->buffer[0]         = 0;
+    dev->buffer_pos        = 0;
+    dev->pjl_command       = false;
+    dev->pjl_command_start = 0;
 
     if (finish) {
         if ((dev->lang != LANG_RAW) && (ghostscript_handle != NULL))
@@ -304,6 +326,8 @@ timeout_timer(void *priv)
         dev->pending     = false;
     }
 
+    reset_tbcp(dev);
+
     timer_stop(&dev->timeout_timer);
 }
 
@@ -316,6 +340,19 @@ ps_write_data(uint8_t val, void *priv)
         return;
 
     dev->data = val;
+}
+
+static void
+append_buffer(ps_t *dev, uint8_t val)
+{
+    /* Flush the buffer if we have run to its end. */
+    if (dev->buffer_pos >= POSTSCRIPT_BUFFER_LENGTH - 1)
+        write_buffer(dev, false);
+
+    if (dev->buffer_pos < POSTSCRIPT_BUFFER_LENGTH - 1) {
+        dev->buffer[dev->buffer_pos++] = val;
+        dev->buffer[dev->buffer_pos]   = 0;
+    }
 }
 
 static int
@@ -355,8 +392,7 @@ process_escape(ps_t *dev, int do_pjl)
                 if (do_pjl)
                     dev->pjl = true;
 
-                dev->buffer[dev->buffer_pos++] = dev->data;
-                dev->buffer[dev->buffer_pos]   = 0;
+                append_buffer(dev, dev->data);
 
                 /* Wipe the slate clean so that there won't be a bogus empty page output to PDF. */
                 dev->pending  = false;
@@ -366,6 +402,61 @@ process_escape(ps_t *dev, int do_pjl)
     }
 
     return ret;
+}
+
+static void
+process_tbcp(ps_t *dev)
+{
+    /* The universal exit code ends the document and leaves TBCP. */
+    if (dev->data == UEL[dev->uel_pos]) {
+        if (++dev->uel_pos == UEL_LENGTH) {
+            write_buffer(dev, true);
+            reset_tbcp(dev);
+        }
+        return;
+    }
+
+    /* Not the universal exit code after all, output what was held back. */
+    for (uint8_t i = 0; i < dev->uel_pos; i++)
+        append_buffer(dev, UEL[i]);
+    dev->uel_pos = 0;
+
+    if (dev->ctrl_a) {
+        /* Quoted characters have bit 6 inverted. */
+        dev->ctrl_a = false;
+        append_buffer(dev, dev->data ^ 0x40);
+        return;
+    }
+
+    switch (dev->data) {
+        /* Ctrl+A (0x01) quotes the next character */
+        case 0x01:
+            dev->ctrl_a = true;
+            break;
+
+        /* Ctrl+D (0x04) marks the end of the document */
+        case 0x04:
+            write_buffer(dev, true);
+            reset_tbcp(dev);
+            break;
+
+        /* The other control characters of the protocol are not data */
+        case 0x03:
+        case 0x05:
+        case 0x11:
+        case 0x13:
+        case 0x14:
+        case 0x1c:
+            break;
+
+        case 0x1b:
+            dev->uel_pos = 1;
+            break;
+
+        default:
+            append_buffer(dev, dev->data);
+            break;
+    }
 }
 
 static void
@@ -380,31 +471,56 @@ process_data(ps_t *dev)
         /* On PCL, check for escape sequences. */
         if (dev->pcl) {
             if (dev->pjl) {
-                dev->buffer[dev->buffer_pos++] = dev->data;
-
                 /* Filter out any PJL commands. */
-                if (dev->pjl_command && (dev->data == '\n')) {
-                    dev->pjl_command = false;
-                    if (!memcmp(&(dev->buffer[dev->pjl_command_start]), "@PJL ENTER LANGUAGE=PCL", 0x17))
-                        dev->pjl = false;
-                    else if (!memcmp(&(dev->buffer[dev->pjl_command_start]), "@PJL ENTER LANGUAGE=POSTSCRIPT", 0x1e))
-                        fatal("Printing PostScript using the PCL printer is not (yet) supported!\n");
-                    dev->buffer[dev->buffer_pos] = 0x00;
-                    dev->buffer_pos = dev->pjl_command_start;
-                } else if (!dev->pjl_command && (dev->buffer_pos >= 0x05) && !memcmp(&(dev->buffer[dev->buffer_pos - 0x5]), "@PJL ", 0x05)) {
-                    dev->pjl_command = true;
+                if (dev->pjl_command) {
+                    if (dev->data == '\n') {
+                        size_t cmd_len = (dev->buffer_pos >= dev->pjl_command_start)
+                            ? (dev->buffer_pos - dev->pjl_command_start)
+                            : 0;
+
+                        dev->pjl_command = false;
+                        if ((cmd_len >= 0x17) &&
+                            !memcmp(&(dev->buffer[dev->pjl_command_start]), "@PJL ENTER LANGUAGE=PCL", 0x17))
+                            dev->pjl = false;
+                        else if ((cmd_len >= 0x1e) &&
+                                 !memcmp(&(dev->buffer[dev->pjl_command_start]), "@PJL ENTER LANGUAGE=POSTSCRIPT", 0x1e))
+                            fatal("Printing PostScript using the PCL printer is not (yet) supported!\n");
+
+                        dev->buffer_pos              = dev->pjl_command_start;
+                        dev->buffer[dev->buffer_pos] = 0x00;
+                    } else if (dev->buffer_pos < POSTSCRIPT_BUFFER_LENGTH - 1) {
+                        dev->buffer[dev->buffer_pos++] = dev->data;
+                        dev->buffer[dev->buffer_pos]   = 0x00;
+                    }
+                    return;
+                }
+
+                append_buffer(dev, dev->data);
+
+                if ((dev->buffer_pos >= 0x05) &&
+                    !memcmp(&(dev->buffer[dev->buffer_pos - 0x05]), "@PJL ", 0x05)) {
+                    dev->pjl_command       = true;
                     dev->pjl_command_start = dev->buffer_pos - 0x05;
-                } else if (!dev->pjl_command && (dev->data == 0x1b))
+                } else if (dev->data == 0x1b)
                     /* The universal exit code is also valid in PJL. */
                     dev->pcl_escape = 1;
 
-                dev->buffer[dev->buffer_pos]   = 0;
                 return;
             } else if ((dev->data == 0x1b) || (dev->pcl_escape > 0)) {
                 if (process_escape(dev, 1))
                     return;
             }
+        } else if (dev->tbcp) {
+            process_tbcp(dev);
+            return;
+        } else if (dev->ctrl_a && (dev->data == 'M')) {
+            /* Ctrl+A M enters the Tagged Binary Communications Protocol. */
+            dev->ctrl_a = false;
+            dev->tbcp   = true;
+            return;
         } else if ((dev->data < 0x20) || (dev->data == 0x7f)) {
+            dev->ctrl_a = (dev->data == 0x01);
+
             /* On PostScript, check for non-printable characters. */
             switch (dev->data) {
                 /* The following characters are considered white-space
@@ -429,15 +545,11 @@ process_data(ps_t *dev)
                 default:
                     return;
             }
-        }
+        } else
+            dev->ctrl_a = false;
     }
 
-    /* Flush the buffer if we have run to its end */
-    if (dev->buffer_pos == POSTSCRIPT_BUFFER_LENGTH - 1)
-        write_buffer(dev, false);
-
-    dev->buffer[dev->buffer_pos++] = dev->data;
-    dev->buffer[dev->buffer_pos]   = 0;
+    append_buffer(dev, dev->data);
 }
 
 static void
@@ -562,11 +674,9 @@ ps_init(const device_t *info)
     }
 
     /* Cache print folder path. */
-    memset(dev->printer_path, 0x00, sizeof(dev->printer_path));
-    path_append_filename(dev->printer_path, usr_path, "printer");
+    path_join(dev->printer_path, sizeof(dev->printer_path), usr_path, "printer");
     if (!plat_dir_check(dev->printer_path))
         plat_dir_create(dev->printer_path);
-    path_slash(dev->printer_path);
 
     timer_add(&dev->pulse_timer, pulse_timer, dev, 0);
     timer_add(&dev->timeout_timer, timeout_timer, dev, 0);
@@ -628,11 +738,9 @@ pcl_init(const device_t *info)
     }
 
     /* Cache print folder path. */
-    memset(dev->printer_path, 0x00, sizeof(dev->printer_path));
-    path_append_filename(dev->printer_path, usr_path, "printer");
+    path_join(dev->printer_path, sizeof(dev->printer_path), usr_path, "printer");
     if (!plat_dir_check(dev->printer_path))
         plat_dir_create(dev->printer_path);
-    path_slash(dev->printer_path);
 
     timer_add(&dev->pulse_timer, pulse_timer, dev, 0);
     timer_add(&dev->timeout_timer, timeout_timer, dev, 0);
@@ -650,7 +758,7 @@ ps_close(void *priv)
     if (dev == NULL)
         return;
 
-    if (dev->buffer[0] != 0)
+    if (dev->buffer_pos != 0)
         write_buffer(dev, true);
 
     if (ghostscript_handle != NULL) {

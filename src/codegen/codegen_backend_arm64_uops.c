@@ -11,12 +11,13 @@
 #    include "x86seg.h"
 #    include "x87_sf.h"
 #    include "x87.h"
+#    include "x87_add_rc.h"
 #    include "386_common.h"
 #    include "codegen.h"
 #    include "codegen_backend.h"
 #    include "codegen_backend_arm64_defs.h"
 #    include "codegen_backend_arm64_ops.h"
-#    include "codegen_ir_defs.h"
+#    include "codegen_ir.h"
 
 #    define OFFSET19(offset)  (((offset >> 2) << 5) & 0x00ffffe0)
 
@@ -1192,6 +1193,52 @@ codegen_FADD(codeblock_t *block, uop_t *uop)
 
     return 0;
 }
+static double
+codegen_add_rc(double a, double b)
+{
+    return x87_add_rc(a, b, (cpu_state.new_fp_control >> 3) & 3);
+}
+/*The sum rounded to nearest, s, is at most one unit from the directed one, so
+  both give the same single unless s is a single's midpoint or next to one.
+  Those are added by the RC, as is an s of zero (its sign is the RC's) or
+  below the single's normal range (its midpoints are elsewhere): x87_add_rc.*/
+static int
+codegen_FADD_RC_S(codeblock_t *block, uop_t *uop)
+{
+    int       dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int       src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int       src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int       dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int       src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int       src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+    uint32_t *near_mid;
+    uint32_t *done;
+
+    if (REG_IS_D(dest_size) && REG_IS_D(src_size_a) && REG_IS_D(src_size_b)) {
+        host_arm64_FADD_D(block, REG_V_TEMP, src_reg_a, src_reg_b);
+        /*fraction bits 28..0 = 0x0fffffff to 0x10000002*/
+        host_arm64_FMOV_Q_D(block, REG_TEMP, REG_V_TEMP);
+        host_arm64_ADD_IMM(block, REG_TEMP2, REG_TEMP, 1);
+        host_arm64_EOR_IMM(block, REG_TEMP2, REG_TEMP2, 0x10000000);
+        host_arm64_TST_IMM(block, REG_TEMP2, 0x1ffffffc);
+        near_mid = host_arm64_BEQ_(block);
+        host_arm64_UBFX_X(block, REG_TEMP, REG_TEMP, 52, 11);
+        host_arm64_CMP_IMM(block, REG_TEMP, 1023 - 126);
+        done = host_arm64_BCS_(block);
+
+        host_arm64_branch_set_offset(near_mid, &block_write_data[block_pos]);
+        host_arm64_FMOV_D_D(block, REG_V0, src_reg_a);
+        host_arm64_FMOV_D_D(block, REG_V1, src_reg_b);
+        host_arm64_call(block, codegen_add_rc); /*in REG_V_TEMP*/
+
+        host_arm64_branch_set_offset(done, &block_write_data[block_pos]);
+        host_arm64_FCVT_S_D(block, REG_V_TEMP, REG_V_TEMP);
+        host_arm64_FCVT_D_S(block, dest_reg, REG_V_TEMP);
+    } else
+        fatal("codegen_FADD_RC_S %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
 static int
 codegen_FCOM(codeblock_t *block, uop_t *uop)
 {
@@ -1556,6 +1603,8 @@ typedef struct mem_cold_t {
     uint32_t            *branch;
     void                *ret;
     void                *rout;
+    void                *late;  /*codegen_mem_late_rout, or NULL*/
+    int                  is_hi; /*Looked up in the _hi table*/
     codegen_lazy_list_t *lazy;
     int                  add;
     int                  kind;
@@ -1583,15 +1632,19 @@ mem_inl_table(codeblock_t *block, int reg, const uintptr_t *table)
   writelookup2 (stores: X3, the page number in W2), in the registers the
   routine has them in past its own lookup, where the cold path enters it; and
   a B.EQ to the cold path, taken when there is no entry (-1) or W0 is not
-  aligned to size. Returns the branch.*/
+  aligned to size. is_hi: from readlookup2_hi or writelookup2_hi. Returns the
+  branch.*/
 static uint32_t *
-mem_inl_lookup(codeblock_t *block, int store, int size)
+mem_inl_lookup(codeblock_t *block, int store, int size, int is_hi)
 {
     int page_reg  = store ? REG_W2 : REG_W1;
     int entry_reg = store ? REG_X3 : REG_X1;
 
     host_arm64_MOV_REG_LSR(block, page_reg, REG_W0, 12);
-    mem_inl_table(block, store ? REG_X3 : REG_X2, store ? writelookup2 : readlookup2);
+    if (is_hi)
+        mem_inl_table(block, store ? REG_X3 : REG_X2, store ? writelookup2_hi : readlookup2_hi);
+    else
+        mem_inl_table(block, store ? REG_X3 : REG_X2, store ? writelookup2 : readlookup2);
     host_arm64_LDRX_REG_LSL3(block, entry_reg, store ? REG_X3 : REG_X2, page_reg);
     if (size == 1)
         host_arm64_CMNX_IMM(block, entry_reg, 1);
@@ -1678,29 +1731,56 @@ mem_cold_store_data(codeblock_t *block, const mem_cold_t *cold)
     }
 }
 
-/*The routine call past its lookup and its abort exit, and a load's result
+/*The branch of an access looked up in a _hi table to where it calls the
+  whole routine: its page may have an entry in the other table. NULL for
+  another access*/
+static uint32_t *
+mem_cold_low_page(codeblock_t *block, const mem_cold_t *cold)
+{
+    if (!cold->is_hi)
+        return NULL;
+    host_arm64_TST_IMM(block, REG_W0, ~((LOOKUP_HI_FIRST << 12) - 1));
+    return host_arm64_BEQ_(block);
+}
+
+/*The two branches come here, where the access calls the routine with its
+  limit test, or past the lookup when it makes none*/
+static void
+mem_cold_whole(codeblock_t *block, const mem_cold_t *cold, uint32_t *misaligned, uint32_t *low_page)
+{
+    codegen_alloc(block, 4);
+    if (misaligned)
+        host_arm64_branch_set_offset(misaligned, &block_write_data[block_pos]);
+    if (low_page)
+        host_arm64_branch_set_offset(low_page, &block_write_data[block_pos]);
+    host_arm64_call(block, cold->late ? cold->late : codegen_mem_routine_entry(cold->rout, 0));
+}
+
+/*The routine call (mem_cold_whole) and its abort exit, and a load's result
   moved where the fast path puts it*/
 static void
 mem_cold_body(codeblock_t *block, const mem_cold_t *cold)
 {
     if (cold->store)
         mem_cold_store_data(block, cold);
-    host_arm64_call(block, codegen_mem_routine_entry(cold->rout, 0));
+    mem_cold_whole(block, cold, NULL, NULL);
     mem_cold_abort_exit(block, cold);
     if (!cold->store)
         mem_cold_load_result(block, cold, 0);
 }
 
 /*A store with no entry for an aligned address goes straight to where the
-  routine takes it, a misaligned one to the routine past its lookup; both
-  share the abort exit*/
+  routine takes it, a misaligned one and one on a page the _hi table never
+  holds to mem_cold_whole; both share the abort exit*/
 static void
 mem_cold_store(codeblock_t *block, const mem_cold_t *cold)
 {
     uint32_t *misaligned = NULL;
+    uint32_t *low_page;
     void     *join;
 
     mem_cold_store_data(block, cold);
+    low_page = mem_cold_low_page(block, cold);
     if (mem_inl_size(cold->kind) != 1) {
         host_arm64_TST_IMM(block, REG_W0, mem_inl_size(cold->kind) - 1);
         misaligned = host_arm64_BNE_(block);
@@ -1710,23 +1790,23 @@ mem_cold_store(codeblock_t *block, const mem_cold_t *cold)
     join = &block_write_data[block_pos];
     mem_cold_abort_exit(block, cold);
     host_arm64_jump(block, (uintptr_t) cold->ret);
-    if (misaligned) {
-        codegen_alloc(block, 4);
-        host_arm64_branch_set_offset(misaligned, &block_write_data[block_pos]);
-        host_arm64_call(block, codegen_mem_routine_entry(cold->rout, 0));
+    if (misaligned || low_page) {
+        mem_cold_whole(block, cold, misaligned, low_page);
         host_arm64_jump(block, (uintptr_t) join);
     }
 }
 
 /*A load with no entry for an aligned address calls the C function the
   routine calls there, as the routine does, without the routine's call and
-  tests; a misaligned one goes to the routine past its lookup, and leaves its
-  result where the C function does for the shared abort exit and move*/
+  tests; a misaligned one and one on a page the _hi table never holds go to
+  mem_cold_whole, and leave their result where the C function does for the
+  shared abort exit and move*/
 static void
 mem_cold_load(codeblock_t *block, const mem_cold_t *cold)
 {
     int       size       = mem_inl_size(cold->kind);
     uint32_t *misaligned = NULL;
+    uint32_t *low_page   = mem_cold_low_page(block, cold);
     void     *c_fn;
     void     *join;
 
@@ -1749,10 +1829,8 @@ mem_cold_load(codeblock_t *block, const mem_cold_t *cold)
     mem_cold_abort_exit(block, cold);
     mem_cold_load_result(block, cold, 1);
     host_arm64_jump(block, (uintptr_t) cold->ret);
-    if (misaligned) {
-        codegen_alloc(block, 4);
-        host_arm64_branch_set_offset(misaligned, &block_write_data[block_pos]);
-        host_arm64_call(block, codegen_mem_routine_entry(cold->rout, 0));
+    if (misaligned || low_page) {
+        mem_cold_whole(block, cold, misaligned, low_page);
         if (cold->kind == MEM_INL_SINGLE)
             host_arm64_FMOV_W_S(block, REG_W0, REG_V_TEMP);
         else if (size == 8)
@@ -1771,6 +1849,8 @@ mem_cold_add(codeblock_t *block, uop_t *uop, uint32_t *branch, int kind, int sto
 
     cold->branch = branch;
     cold->rout   = rout;
+    cold->late   = codegen_mem_late_rout(rout, uop);
+    cold->is_hi  = uop->late_limits & LATE_LIMIT_LOW;
     cold->lazy   = codegen_lazy_site;
     cold->add    = uop->imm_data2;
     cold->kind   = kind;
@@ -1813,7 +1893,7 @@ codegen_mem_cold_emit(codeblock_t *block)
 static void
 codegen_mem_load(codeblock_t *block, uop_t *uop, int kind, int dest_reg, void *rout)
 {
-    uint32_t *branch = mem_inl_lookup(block, 0, mem_inl_size(kind));
+    uint32_t *branch = mem_inl_lookup(block, 0, mem_inl_size(kind), uop->late_limits & LATE_LIMIT_LOW);
 
     switch (kind) {
         case MEM_INL_B:
@@ -1846,7 +1926,7 @@ codegen_mem_store(codeblock_t *block, uop_t *uop, int kind, int src_reg, uint32_
     uint32_t *branch;
     int       data_reg = src_reg;
 
-    branch = mem_inl_lookup(block, 1, mem_inl_size(kind));
+    branch = mem_inl_lookup(block, 1, mem_inl_size(kind), uop->late_limits & LATE_LIMIT_LOW);
     if (src_reg < 0) {
         if (imm) {
             host_arm64_mov_imm(block, REG_W2, imm);
@@ -2381,6 +2461,97 @@ codegen_FP_CONTROL_SET(codeblock_t *block, uop_t *uop)
 
     return 0;
 }
+static int
+codegen_LOAD_PTR_IDX(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int idx_reg   = HOST_REG_GET(uop->src_reg_a_real);
+
+    /*The offset register is read whole: its 32-bit value, zero-extended*/
+    host_arm64_MOVX_IMM(block, REG_TEMP, (uint64_t) uop->p);
+    if ((uop->imm_data == 8) && (REG_IS_Q(dest_size) || REG_IS_D(dest_size)))
+        host_arm64_LDR_REG_F64(block, dest_reg, REG_TEMP, idx_reg);
+    else if ((uop->imm_data == 4) && REG_IS_L(dest_size))
+        host_arm64_LDR_REG(block, dest_reg, REG_TEMP, idx_reg);
+    else if ((uop->imm_data == 2) && REG_IS_L(dest_size))
+        host_arm64_LDRH_REG(block, dest_reg, REG_TEMP, idx_reg);
+    else if ((uop->imm_data == 1) && REG_IS_L(dest_size))
+        host_arm64_LDRB_REG(block, dest_reg, REG_TEMP, idx_reg);
+    else
+        fatal("LOAD_PTR_IDX %02x %i\n", uop->dest_reg_a_real, (int) uop->imm_data);
+
+    return 0;
+}
+static int
+codegen_STORE_PTR_IDX(codeblock_t *block, uop_t *uop)
+{
+    int idx_reg  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg  = HOST_REG_GET(uop->src_reg_b_real);
+    int src_size = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    host_arm64_MOVX_IMM(block, REG_TEMP, (uint64_t) uop->p);
+    if ((uop->imm_data == 8) && (REG_IS_Q(src_size) || REG_IS_D(src_size)))
+        host_arm64_STR_REG_F64(block, src_reg, REG_TEMP, idx_reg);
+    else if ((uop->imm_data == 4) && REG_IS_L(src_size))
+        host_arm64_STR_REG(block, src_reg, REG_TEMP, idx_reg);
+    else if ((uop->imm_data == 2) && REG_IS_L(src_size))
+        host_arm64_STRH_REG(block, src_reg, REG_TEMP, idx_reg);
+    else if ((uop->imm_data == 1) && REG_IS_L(src_size))
+        host_arm64_STRB_REG(block, src_reg, REG_TEMP, idx_reg);
+    else
+        fatal("STORE_PTR_IDX %02x %i\n", uop->src_reg_b_real, (int) uop->imm_data);
+
+    return 0;
+}
+static int
+codegen_STORE_PTR_REG(codeblock_t *block, uop_t *uop)
+{
+    int       src_reg  = HOST_REG_GET(uop->src_reg_a_real);
+    int       src_size = IREG_GET_SIZE(uop->src_reg_a_real);
+    intptr_t  offset   = (intptr_t) ((uintptr_t) uop->p - (uintptr_t) &cpu_state);
+    int       base_reg = REG_CPUSTATE;
+
+    /*From cpu_state when the scaled offset reaches it (fpu_state lies just
+      past it), else through the address*/
+    if (((uop->imm_data == 8) && !in_range12_q(offset)) || ((uop->imm_data == 4) && !in_range12_w(offset)) ||
+        ((uop->imm_data == 2) && !in_range12_h(offset)) || ((uop->imm_data == 1) && !in_range12_b(offset))) {
+        host_arm64_MOVX_IMM(block, REG_TEMP, (uint64_t) uop->p);
+        base_reg = REG_TEMP;
+        offset   = 0;
+    }
+    if ((uop->imm_data == 8) && (REG_IS_Q(src_size) || REG_IS_D(src_size)))
+        host_arm64_STR_IMM_F64(block, src_reg, base_reg, offset);
+    else if ((uop->imm_data == 4) && REG_IS_L(src_size))
+        host_arm64_STR_IMM_W(block, src_reg, base_reg, offset);
+    else if ((uop->imm_data == 2) && REG_IS_L(src_size))
+        host_arm64_STRH_IMM(block, src_reg, base_reg, offset);
+    else if ((uop->imm_data == 1) && REG_IS_L(src_size))
+        host_arm64_STRB_IMM(block, src_reg, base_reg, offset);
+    else
+        fatal("STORE_PTR_REG %02x %i\n", uop->src_reg_a_real, (int) uop->imm_data);
+
+    return 0;
+}
+
+static int
+codegen_SWAP_PTR_IDX16(codeblock_t *block, uop_t *uop)
+{
+    int idx_a = HOST_REG_GET(uop->src_reg_a_real);
+    int idx_b = HOST_REG_GET(uop->src_reg_b_real);
+
+    /*V0 and V1 hold no IR register (codegen_host_fp_reg_list starts at V8)*/
+    host_arm64_MOVX_IMM(block, REG_TEMP, (uint64_t) uop->p);
+    host_arm64_ADDX_REG_UXTW(block, REG_TEMP2, REG_TEMP, idx_a);
+    host_arm64_ADDX_REG_UXTW(block, REG_TEMP, REG_TEMP, idx_b);
+    host_arm64_LDR_Q128_BASE(block, REG_V0, REG_TEMP2);
+    host_arm64_LDR_Q128_BASE(block, REG_V1, REG_TEMP);
+    host_arm64_STR_Q128_BASE(block, REG_V1, REG_TEMP2);
+    host_arm64_STR_Q128_BASE(block, REG_V0, REG_TEMP);
+
+    return 0;
+}
+
 static int
 codegen_MOV_REG_PTR(codeblock_t *block, uop_t *uop)
 {
@@ -4460,6 +4631,10 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_MOV_REG_PTR &
         UOP_MASK]
     = codegen_MOV_REG_PTR,
+    [UOP_LOAD_PTR_IDX & UOP_MASK]  = codegen_LOAD_PTR_IDX,
+    [UOP_STORE_PTR_IDX & UOP_MASK] = codegen_STORE_PTR_IDX,
+    [UOP_STORE_PTR_REG & UOP_MASK] = codegen_STORE_PTR_REG,
+    [UOP_SWAP_PTR_IDX16 & UOP_MASK] = codegen_SWAP_PTR_IDX16,
     [UOP_MOVZX_REG_PTR_8 &
         UOP_MASK]
     = codegen_MOVZX_REG_PTR_8,
@@ -4664,6 +4839,9 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_FADD &
         UOP_MASK]
     = codegen_FADD,
+    [UOP_FADD_RC_S &
+        UOP_MASK]
+    = codegen_FADD_RC_S,
     [UOP_FCOM &
         UOP_MASK]
     = codegen_FCOM,

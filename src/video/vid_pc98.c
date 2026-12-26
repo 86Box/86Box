@@ -31,6 +31,7 @@
 #include "vid_pc98_internal.h"
 
 #define PC98_FONT_PATH            "roms/machines/pc9801/font.rom"
+#define PC9821_FONT_PATH          "roms/machines/pc9821/font.rom"
 #define PC98_KANJI_X01_PATH       "roms/machines/pc9801/24256c-x01.bin"
 #define PC98_KANJI_X02_PATH       "roms/machines/pc9801/24256c-x02.bin"
 #define PC98_KANJI_X03_PATH       "roms/machines/pc9801/24256c-x03.bin"
@@ -209,6 +210,17 @@ gvram_ems_offset(const pc98_plane_map_t *m, uint32_t addr)
     return ((m->plane == PC98_PLANE_G) ? 0x8000u : 0u) + (addr & 0x7fffu);
 }
 
+/* The fourth plane is on the CPU bus only in 16-color mode (6Ah 00h/01h): its
+ * buffer is not enabled in 8-color mode (PC-9800 Series Technical Data Book,
+ * HARDWARE, 1993, p. 178, note 2).  A PC-9821Xe10 then reads E0000h-E7FFFh as
+ * FFh whatever was written.  256-color mode puts the PEGC registers there and
+ * is handled first. */
+static bool
+gvram_e_plane_off(const pc98_plane_map_t *m)
+{
+    return (m->plane == 3) && !m->dev->core.ex_video_ff[0x00];
+}
+
 static void
 pc98_pegc_sync_linear_map(pc98_86box_t *d)
 {
@@ -238,6 +250,9 @@ gvram_rb(uint32_t addr, void *priv)
             return pc98_pegc_mmio_read8(&m->dev->core, addr & 0x7fffu);
         return pc98_pegc_vram_read8(&m->dev->core, addr - 0xa8000u);
     }
+
+    if (gvram_e_plane_off(m))
+        return 0xff;
 
     pc98_vram_begin(m->dev, 1, 0);
     uint16_t off   = (uint16_t) (addr & 0x7fffu);
@@ -272,6 +287,9 @@ gvram_rw(uint32_t addr, void *priv)
         uint8_t hi = mem_readb_phys(addr + 1u);
         return (uint16_t) (lo | ((uint16_t) hi << 8));
     }
+    if (gvram_e_plane_off(m))
+        return 0xffff;
+
     pc98_vram_begin(m->dev, 1, 0);
     uint16_t off   = (uint16_t) ((addr & 0x7fffu) >> 1);
     uint16_t value = pc98_gvram_read16(&m->dev->core, m->plane, off, 0xffff);
@@ -315,6 +333,9 @@ gvram_wb(uint32_t addr, uint8_t val, void *priv)
         return;
     }
 
+    if (gvram_e_plane_off(m))
+        return;
+
     pc98_vram_begin(m->dev, 1, 1);
     uint16_t off = (uint16_t) (addr & 0x7fffu);
     pc98_graph_write(m, off >> 1, (off & 1) ? (uint16_t) val << 8 : val,
@@ -352,6 +373,9 @@ gvram_ww(uint32_t addr, uint16_t val, void *priv)
         mem_writeb_phys(addr + 1u, (uint8_t) (val >> 8));
         return;
     }
+    if (gvram_e_plane_off(m))
+        return;
+
     pc98_vram_begin(m->dev, 1, 1);
     uint16_t off = (uint16_t) ((addr & 0x7fffu) >> 1);
     pc98_graph_write(m, off, val, 0xffff);
@@ -592,18 +616,27 @@ pc98_ems_bank_out(uint16_t port, uint8_t val, void *priv)
 static int
 load_font_from_rom_path(pc98_video_t *v)
 {
-    uint8_t                 *dump     = (uint8_t *) malloc(PC98_FONT_DUMP_SIZE);
-    uint8_t                 *raw      = (uint8_t *) malloc(PC98_RAW_KANJI_SIZE);
-    uint8_t                 *part     = (uint8_t *) malloc(0x8000u);
-    static const char *const paths[4] = {
+    const bool               pc9821_cg = pc98_has(v->model, PC98_FEAT_9821_CG);
+    uint8_t                 *dump      = (uint8_t *) malloc(PC98_FONT_DUMP_SIZE);
+    uint8_t                 *raw       = NULL;
+    uint8_t                 *part      = NULL;
+    static const char *const paths[4]  = {
         PC98_KANJI_X01_PATH, PC98_KANJI_X02_PATH,
         PC98_KANJI_X03_PATH, PC98_KANJI_X04_PATH
     };
     int ok = 0;
 
-    if (!dump || !raw || !part)
+    if (!dump || !pc98_rom_read_exact(pc9821_cg ? PC9821_FONT_PATH : PC98_FONT_PATH, dump, PC98_FONT_DUMP_SIZE))
         goto done;
-    if (!pc98_rom_read_exact(PC98_FONT_PATH, dump, PC98_FONT_DUMP_SIZE))
+    if (pc9821_cg) {
+        /* The PC-9821V200 dump includes the symbol and kana rows. */
+        ok = pc98_video_install_font_set(v, dump, PC98_FONT_DUMP_SIZE, NULL, 0) == 0;
+        goto done;
+    }
+
+    raw  = (uint8_t *) malloc(PC98_RAW_KANJI_SIZE);
+    part = (uint8_t *) malloc(0x8000u);
+    if (!raw || !part)
         goto done;
 
     /* Reproduce MAME's ROM_LOAD16_BYTE + ROM_CONTINUE layout.  X01/X02
@@ -945,8 +978,15 @@ pc98_set_override(void *priv, int val)
 int
 pc9801_video_firmware_available_for_model(pc98_model_t model)
 {
-    int have_ipl = pc98_ipl_available_for_model(model);
-    return have_ipl && pc98_rom_has_size(PC98_FONT_PATH, PC98_FONT_DUMP_SIZE) && pc98_rom_has_size(PC98_KANJI_X01_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X02_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X03_PATH, 0x8000u) && pc98_rom_has_size(PC98_KANJI_X04_PATH, 0x8000u);
+    if (!pc98_ipl_available_for_model(model))
+        return 0;
+    if (pc98_has(model, PC98_FEAT_9821_CG))
+        return pc98_rom_has_size(PC9821_FONT_PATH, PC98_FONT_DUMP_SIZE);
+    return pc98_rom_has_size(PC98_FONT_PATH, PC98_FONT_DUMP_SIZE) &&
+           pc98_rom_has_size(PC98_KANJI_X01_PATH, 0x8000u) &&
+           pc98_rom_has_size(PC98_KANJI_X02_PATH, 0x8000u) &&
+           pc98_rom_has_size(PC98_KANJI_X03_PATH, 0x8000u) &&
+           pc98_rom_has_size(PC98_KANJI_X04_PATH, 0x8000u);
 }
 
 static int
@@ -1118,6 +1158,7 @@ pc98_init(const device_t *info)
         return NULL;
 
     pc98_video_init(&d->core);
+    d->core.model = (pc98_model_t) info->local;
 
     if (!load_font_from_rom_path(&d->core)) {
         pc98_video_destroy(&d->core);
@@ -1125,13 +1166,13 @@ pc98_init(const device_t *info)
         return NULL;
     }
 
-    d->core.model = (pc98_model_t) info->local;
     pc98_memsw_load(d);
     /* The BX4 has the PEGC too: its ITF turns on 256-colour mode (6Ah <- 07h,
      * 21h), sets E0102h = 1 and tests 512 KiB of linear VRAM at F00000h
      * (F800:1416, EXTENDED GVRAM ERROR if absent), and its BIOS switches to
      * 256 colours itself (bank 6 offsets 6231h and 7D4Fh, BDA 054Dh bit 7). */
-    d->core.has_pegc = pc98_has(d->core.model, PC98_FEAT_PEGC);
+    d->core.has_pegc        = pc98_has(d->core.model, PC98_FEAT_PEGC);
+    d->core.has_pegc_planar = pc98_has(d->core.model, PC98_FEAT_PEGC_PLANAR);
 
     d->odd_line_level = (uint16_t) ((machine_get_config_int("odd_line_brightness") * 256) / 100);
     if (device_get_config_int("linear_line_doubling")) {

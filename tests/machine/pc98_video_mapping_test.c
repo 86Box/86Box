@@ -30,6 +30,7 @@ static monitor_t     test_monitor;
 monitor_t           *video_monitor_pending = &test_monitor;
 int                   frames;
 static int            vx_roms, da_roms, bx4_roms, ap2_roms, an_roms, font_roms = 1;
+static size_t         pc9821_font_size = PC98_FONT_DUMP_SIZE;
 static unsigned       bank_opens;
 static unsigned       vrtc_raises;
 static int            timer_patch_option;
@@ -144,7 +145,10 @@ rom_fopen(const char *path, char *mode)
     } else if (strstr(path, "pc9821ap2/phd0104.rom") && ap2_roms) {
         bank_opens++;
         size = 0x80000;
-    } else if (font_roms && strstr(path, "/font.rom"))
+    } else if (!strcmp(path, "roms/machines/pc9821/font.rom")) {
+        size = pc9821_font_size;
+        seed = 5;
+    } else if (font_roms && !strcmp(path, "roms/machines/pc9801/font.rom"))
         size = PC98_FONT_DUMP_SIZE;
     else if (font_roms && strstr(path, "24256c-x"))
         size = 0x8000;
@@ -1026,7 +1030,11 @@ test_vram_stock_waits_and_upgrades(void)
         CHECK(bus_readw(0xa8000) == 0xffff);
         CHECK(bus_readw(0xb0000) == 0xffff);
         CHECK(bus_readw(0xb8000) == 0xffff);
+        io_out(0x6a, 1); /* The fourth plane needs 16-color mode. */
         CHECK(bus_readw(0xe0000) == 0xffff);
+        bus_writew(0xe0000, 0x1234);
+        CHECK(bus_readw(0xe0000) == 0x1234);
+        io_out(0x6a, 0);
         io_out(0x7c, 0xc0); /* GRCG RMW retains its functional mask. */
         for (unsigned i = 0; i < 4; i++)
             io_out(0x7e, 0);
@@ -1105,6 +1113,40 @@ test_vram_stock_waits_and_upgrades(void)
     is286      = 0;
     tsc        = saved_tsc;
     TIMER_USEC = saved_usec;
+}
+
+static void
+test_font_selection(void)
+{
+    const device_t *boards[] = { &pc9821ap2_video_device, &pc9821an_video_device,
+                                 &pc9801bx4_video_device, &pc9821xe10_video_device };
+
+    vx_roms = da_roms = ap2_roms = an_roms = bx4_roms = 1;
+    pc9821_font_size = 0;
+    CHECK(pc9801_video_device.available() && pc9801da_video_device.available());
+    for (unsigned i = 0; i < sizeof(boards) / sizeof(boards[0]); i++) {
+        CHECK(!boards[i]->available());
+        CHECK(boards[i]->init(boards[i]) == NULL);
+    }
+    pc9821_font_size = PC98_FONT_DUMP_SIZE - 1;
+    CHECK(!pc9821ap2_video_device.available());
+    CHECK(pc9821ap2_video_device.init(&pc9821ap2_video_device) == NULL);
+
+    pc9821_font_size = PC98_FONT_DUMP_SIZE;
+    font_roms = 0; /* No VX/DA font or 24256C chips. */
+    CHECK(!pc9801_video_device.available() && !pc9801da_video_device.available());
+    for (unsigned i = 0; i < sizeof(boards) / sizeof(boards[0]); i++) {
+        pc98_86box_t *d = open_video(boards[i]);
+        CHECK(boards[i]->available());
+        if (d) {
+            /* Row 01h comes from the complete dump, as does Heisei at 0D5Fh. */
+            CHECK(pc98_text_glyph_row(&d->core, 0x2101, 0, 0, 16) == (uint8_t) (5 * 31 + 0x18 + 0x20));
+            CHECK(pc98_text_glyph_row(&d->core, 0x5f0d, 0, 1, 16) == (uint8_t) (5 * 31 + 0xaf + 0xf0));
+            close_video(boards[i], d);
+        }
+    }
+    font_roms = 1;
+    vx_roms = da_roms = ap2_roms = an_roms = bx4_roms = 0;
 }
 
 static void
@@ -1248,6 +1290,36 @@ test_ap2_ems_select(void)
     reset_video(&pc9821ap2_video_device, d);
     CHECK(d->core.ems_selected == 0);
     close_video(&pc9821ap2_video_device, d);
+}
+
+/* In 8-color mode E0000h-E7FFFh reads FFh and keeps nothing (MiSTer_PC9821
+ * docs/probes/VRAM2.TXT and DMAROUTE-XE10.TXT, real PC-9821Xe10). */
+static void
+test_e_plane_window(const device_t *dev)
+{
+    pc98_86box_t *d = open_video(dev);
+    if (!d)
+        return;
+
+    CHECK(mapped(0xe0000, 0x8000));
+    CHECK(bus_readb(0xe0000) == 0xff && bus_readl(0xe7ffc) == 0xffffffffu);
+
+    io_out(0x6a, 1);
+    CHECK(bus_readl(0xe0000) == 0); /* the plane itself is clear */
+    bus_writel(0xe0000, 0x44332211u);
+    CHECK(bus_readl(0xe0000) == 0x44332211u && bus_readw(0xe0001) == 0x3322);
+
+    io_out(0x6a, 0);
+    bus_writeb(0xe0000, 0);
+    bus_writew(0xe0001, 0);
+    bus_writel(0xe0000, 0);
+    CHECK(bus_readl(0xe0000) == 0xffffffffu && bus_readw(0xe0001) == 0xffff);
+    bus_writew(0xb8000, 0x5aa5); /* the other planes stay */
+    CHECK(bus_readw(0xb8000) == 0x5aa5);
+
+    io_out(0x6a, 1);
+    CHECK(bus_readl(0xe0000) == 0x44332211u);
+    close_video(dev, d);
 }
 
 static void
@@ -1633,6 +1705,10 @@ main(void)
     test_model(&pc9801bx4_video_device, 3, 14);
     CHECK(timer_patch_errors == 1); /* The DA timer patch does not affect the BX4. */
     timer_patch_option = 0;
+    test_e_plane_window(&pc9801_video_device);
+    test_e_plane_window(&pc9801da_video_device);
+    test_e_plane_window(&pc9821ap2_video_device);
+    test_e_plane_window(&pc9801bx4_video_device);
     test_ide_bios_window();
     test_text_partitions();
     test_raster_page_switch();
@@ -1641,6 +1717,7 @@ main(void)
     test_gdc_pram_burst();
     test_gdc_vertical_blank_status();
     test_vram_stock_waits_and_upgrades();
+    test_font_selection();
     test_amate_firmware();
     test_ap2_backup_ram();
     test_ap2_sound_bios();

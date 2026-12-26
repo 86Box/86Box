@@ -64,7 +64,9 @@ enum {
                                          * board (pc98_bx4_xe10.c), and its power-on values */
     PC98_FEAT_IEEE1284       = 1 << 12, /* 36-pin printer port with IEEE 1284 registers, 0140h-014Eh */
     PC98_FEAT_ECP            = 1 << 13, /* ECP mode on that port */
-    PC98_FEAT_RS_FIFO        = 1 << 14  /* RS-232C with 16-byte FIFOs, 0130h-0138h */
+    PC98_FEAT_RS_FIFO        = 1 << 14, /* RS-232C with 16-byte FIFOs, 0130h-0138h */
+    PC98_FEAT_PEGC_PLANAR    = 1 << 15, /* the PEGC's planar mode, E0100h and E0104h-E019Fh */
+    PC98_FEAT_9821_CG        = 1 << 16  /* PC-9821 character generator and font ROM */
 };
 
 static inline int
@@ -73,17 +75,19 @@ pc98_features(pc98_model_t model)
     switch (model) {
         case PC98_MODEL_AP2:
             return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_ONBOARD_86 | PC98_FEAT_S3 |
-                   PC98_FEAT_SDIP_CG | PC98_FEAT_MEMSW_NVR | PC98_FEAT_IEEE1284;
+                   PC98_FEAT_SDIP_CG | PC98_FEAT_MEMSW_NVR | PC98_FEAT_IEEE1284 |
+                   PC98_FEAT_PEGC_PLANAR | PC98_FEAT_9821_CG;
         case PC98_MODEL_AN:
             return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_ONBOARD_86 | PC98_FEAT_S3 |
                    PC98_FEAT_SDIP_CG | PC98_FEAT_MEMSW_NVR | PC98_FEAT_SIMM |
-                   PC98_FEAT_IEEE1284 | PC98_FEAT_ECP | PC98_FEAT_RS_FIFO;
+                   PC98_FEAT_IEEE1284 | PC98_FEAT_ECP | PC98_FEAT_RS_FIFO |
+                   PC98_FEAT_PEGC_PLANAR | PC98_FEAT_9821_CG;
         case PC98_MODEL_BX4:
         case PC98_MODEL_XE10:
             return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_GD5430 | PC98_FEAT_MBCFG |
                    PC98_FEAT_BIOS_SHADOW | PC98_FEAT_KBD_119 | PC98_FEAT_SIMM |
                    PC98_FEAT_BX4_XE10_BOARD | PC98_FEAT_IEEE1284 | PC98_FEAT_ECP |
-                   PC98_FEAT_RS_FIFO;
+                   PC98_FEAT_RS_FIFO | PC98_FEAT_9821_CG;
         default:
             return 0;
     }

@@ -125,6 +125,17 @@ selectMapping(QComboBox *cbox, int mapping)
     cbox->setCurrentIndex((row != -1) ? row : cbox->findData(JOY_MAP_NONE));
 }
 
+/* Both triggers as one axis, offered where the backend knows which host axes
+   they are. */
+static void
+addTriggersEntry(QAbstractItemModel *model, const plat_joystick_state_t *host)
+{
+    int value;
+
+    if (joystick_get_host_triggers(host, &value))
+        Models::AddEntry(model, JoystickConfiguration::tr("Triggers (combined)"), JOY_MAP_TRIGGERS);
+}
+
 void
 JoystickConfiguration::on_comboBoxDevice_currentIndexChanged(int index)
 {
@@ -152,6 +163,7 @@ JoystickConfiguration::on_comboBoxDevice_currentIndexChanged(int index)
         for (int d = 0; d < plat_joystick_state[joystick].nr_axes; d++) {
             Models::AddEntry(model, plat_joystick_state[joystick].axis[d].name, d);
         }
+        addTriggersEntry(model, &plat_joystick_state[joystick]);
 
         for (int d = 0; d < plat_joystick_state[joystick].nr_povs; d++) {
             Models::AddEntry(model, tr("%1 (X axis)").arg(plat_joystick_state[joystick].pov[d].name), (int) (POV_X | d));
@@ -239,6 +251,7 @@ JoystickConfiguration::on_comboBoxDevice_currentIndexChanged(int index)
         for (int d = 0; d < plat_joystick_state[joystick].nr_axes; d++) {
             Models::AddEntry(model, plat_joystick_state[joystick].axis[d].name, d);
         }
+        addTriggersEntry(model, &plat_joystick_state[joystick]);
 
         selectMapping(cbox, joystick_state[gameport_nr][joystick_nr].pov_mapping[c / 2][c & 1]);
 

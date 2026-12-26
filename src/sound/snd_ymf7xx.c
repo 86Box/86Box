@@ -817,6 +817,69 @@ ymf_fm_write(uint16_t addr, uint8_t val, void *priv)
 #define SCAN_SBPDR     0x01
 #define SCAN_SBPDA     0x80
 
+/* The DS-1 has no SB mixer circuit: the SBPro mixer's master, MIDI and
+   voice volumes become DSP coefficients (YMF724F data sheet, 2-2-2, the
+   same in the YMF740C, YMF744B and YMF754 data sheets). Their conversion
+   tables are the sum of these attenuations for the master's and the source's
+   setting, with 4 dB more for the voice, as a 14-bit coefficient. Setting 0
+   mutes. */
+static const double ymf_sb_level_db[8] = { 0.0, -26.0, -16.0, -10.0, -6.0, -4.0, -2.0, 0.0 };
+
+#define YMF_SB_VOICE_DB (-4.0)
+
+static double
+ymf_sb_coef(const uint8_t master, const uint8_t source, const double offset)
+{
+    if (!master || !source)
+        return 0.0;
+
+    return (double) lrint(16383.0 * pow(10.0, (ymf_sb_level_db[master] + ymf_sb_level_db[source] + offset) / 20.0)) / 16383.0;
+}
+
+/* Puts the SBPro mixer's volumes in effect after a write to it. */
+static void
+ymf_sb_mixer_apply(ymf7xx_t *dev)
+{
+    sb_ct1345_mixer_t *mixer = &dev->sb->mixer_sbpro;
+    const uint8_t      ml    = (mixer->regs[0x22] >> 5) & 7;
+    const uint8_t      mr    = (mixer->regs[0x22] >> 1) & 7;
+
+    mixer->voice_l = ymf_sb_coef(ml, (mixer->regs[0x04] >> 5) & 7, YMF_SB_VOICE_DB);
+    mixer->voice_r = ymf_sb_coef(mr, (mixer->regs[0x04] >> 1) & 7, YMF_SB_VOICE_DB);
+    mixer->fm_l    = ymf_sb_coef(ml, (mixer->regs[0x26] >> 5) & 7, 0.0);
+    mixer->fm_r    = ymf_sb_coef(mr, (mixer->regs[0x26] >> 1) & 7, 0.0);
+
+    /* On the chip the CD and line volume registers have no function, the
+       software sets the AC'97 codec's volumes instead. Not emulated: CD
+       audio and line in keep following these registers and the master
+       volume, which goes into their levels here. */
+    mixer->cd_l *= mixer->master_l;
+    mixer->cd_r *= mixer->master_r;
+    mixer->line_l *= mixer->master_l;
+    mixer->line_r *= mixer->master_r;
+
+    /* The master volume is in the levels above. */
+    mixer->master_l = mixer->master_r = 1.0;
+}
+
+/* Resets the SBPro mixer to the DS-1's defaults: master, MIDI and voice at
+   4 (MIDI -12 dB, voice -16 dB). */
+static void
+ymf_sb_mixer_reset(ymf7xx_t *dev)
+{
+    static const uint8_t defaults[] = { 0x04, 0x22, 0x26 };
+    const uint8_t        index      = dev->sb->mixer_sbpro.index;
+
+    sb_ct1345_mixer_reset(dev->sb);
+    for (uint8_t i = 0; i < sizeof(defaults); i++) {
+        sb_ct1345_mixer_write(4, defaults[i], dev->sb);
+        sb_ct1345_mixer_write(5, 0x99, dev->sb);
+    }
+    sb_ct1345_mixer_write(4, index, dev->sb);
+
+    ymf_sb_mixer_apply(dev);
+}
+
 static void
 ymf_sb_mixer_write(uint16_t addr, uint8_t val, void *priv)
 {
@@ -839,6 +902,13 @@ ymf_sb_mixer_write(uint16_t addr, uint8_t val, void *priv)
     }
 
     sb_ct1345_mixer_write(addr, val, dev->sb);
+
+    if (addr & 1) {
+        if (dev->sb_mixer_index == 0x00)
+            ymf_sb_mixer_reset(dev);
+        else
+            ymf_sb_mixer_apply(dev);
+    }
 }
 
 static uint8_t
@@ -865,6 +935,17 @@ ymf_sb_mixer_read(uint16_t addr, void *priv)
             if (ret)
                 ymf7xx_log("YMF7xx: SB mixer [R] %03X reg F8 = %02X\n", addr, ret);
             return ret;
+        case 0x04:
+        case 0x0a:
+        case 0x0c:
+        case 0x0e:
+        case 0x22:
+        case 0x26:
+        case 0x28:
+        case 0x2e:
+            /* Bits 4 and 0 of these registers read 1. */
+            ret = sb_ct1345_mixer_read(addr, dev->sb) | 0x11;
+            break;
         default:
             ret = sb_ct1345_mixer_read(addr, dev->sb);
             break;
@@ -2403,7 +2484,7 @@ ymf7xx_reset(void *priv)
     ymf_update_irq(dev);
 
     ymf_remap_mmio(dev);
-    sb_ct1345_mixer_reset(dev->sb);
+    ymf_sb_mixer_reset(dev);
     ymf_remap_legacy(dev);
 }
 
@@ -2435,7 +2516,7 @@ ymf7xx_init(const device_t *info)
 
     /* Legacy SB Pro + OPL3 + MPU-401 core. The compat device registers the
        wave output handler but not the FM one, so add that here. */
-    dev->sb = device_add_inst(&sb_pro_compat_device, 1);
+    dev->sb = device_add_inst(&sb_pro_compat_device, -1);
     /* sb_pro_compat_init only adds the FM source when OPL is enabled at
        init, which it never is here, so add it as the CS423x does. */
     dev->sb->src_music = sound_source_add_stream(I_MUSIC, sb_get_music_buffer_sbpro, dev->sb);

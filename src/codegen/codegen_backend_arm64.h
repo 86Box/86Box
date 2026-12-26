@@ -34,6 +34,9 @@
    CHKCOP case. A backend without it compiles them with FCOM (FCOMPP with
    FCOM_SIGNED_ZERO), which leave that case out. */
 #define CODEGEN_BACKEND_HAS_FCOM_CHKCOP
+/* FADD_RC_S, FADD of memory with RC other than nearest at 24-bit precision.
+   A backend without it leaves that to the interpreter. */
+#define CODEGEN_BACKEND_HAS_FADD_RC_S
 /* The exits of the uops that can leave the block charge what imm_data2 adds
    to cycles on their exit path (codegen_exit_cycles). A backend without it
    leaves those cycles uncharged there, but for codegen_exit_on_one's, which
@@ -56,6 +59,10 @@
    the block (codegen_lazy_stubs_emit). A backend without it writes them
    back before each of those uops. */
 #define CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
+/* Accesses can make the limit test of a segment with base 0 on their slow
+   path (uop_t's late_limits). A backend without it makes every test before
+   the access. */
+#define CODEGEN_BACKEND_HAS_LATE_LIMITS
 void codegen_lazy_stubs_emit(codeblock_t *block);
 /* The slow paths of the loads and stores the block makes in place, emitted
    after its last exit and before the lazy stubs (codegen_mem_cold_emit). */
@@ -70,6 +77,11 @@ void *codegen_mem_routine_entry(void *routine, int no_entry);
    back before those branches (CMP_IMM_JZ_DEST, FCMP_JWITHIN_DEST), and makes
    the no-wait FERR# call unconditionally. */
 #define CODEGEN_BACKEND_HAS_COLD_REGION
+/*LOAD_PTR_IDX, STORE_PTR_IDX and STORE_PTR_REG: what compiles softfloat x87
+  instructions (codegen_ops_fpu_sf.c)*/
+#define CODEGEN_BACKEND_HAS_PTR_IDX
+/*SWAP_PTR_IDX16*/
+#define CODEGEN_BACKEND_HAS_SWAP16
 
 /* Blocks jump straight to their successor when nothing between them needs
    the C loop (codegen_link.h). The option below adds work to every loop
@@ -89,15 +101,15 @@ void *codegen_mem_routine_entry(void *routine, int no_entry);
 void codegen_link_exit(codeblock_t *block);
 /* 0: blocks end with the plain return and the loop never links them. */
 extern int codegen_block_link;
-/* The emitters report every call and every store to cpu_state: what a block
-   does decides whether its exits can take the link routine's short way
-   (build_link_routine()). */
+/* The emitters report every call and every store to cpu_state: one that may
+   change what the link routine's short way leaves out first clears
+   cpu_state.link_short (build_link_routine()). */
 #    define CODEGEN_BACKEND_HAS_LINK_SHORT
 void codegen_link_call(codeblock_t *block, const void *dest, int is_local);
-void codegen_link_store(int offset, int size);
+void codegen_link_store(codeblock_t *block, int offset, int size);
 #else
 #    define codegen_link_call(block, dest, is_local) ((void) 0)
-#    define codegen_link_store(offset, size)         ((void) 0)
+#    define codegen_link_store(block, offset, size)       ((void) 0)
 #endif
 
 void host_arm64_BLR(codeblock_t *block, int addr_reg);

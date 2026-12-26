@@ -266,6 +266,31 @@ i387cw_to_sf_status(uint16_t control_word)
     return status;
 }
 
+/* A softfloat instruction the recompiler compiles: its function, and the
+   operand's size in bytes, 0 for a register form. Operands pass through
+   sf_jit_operand. A store answers the status word to leave after the write,
+   plus SF_JIT_STORE_FERR, or SF_JIT_STORE_SKIP to write nothing. fast: the
+   block makes the common case itself */
+#define SF_JIT_STORE      1
+#define SF_JIT_STORE_POP  2
+#define SF_JIT_STORE_SKIP (-1)
+#define SF_JIT_STORE_FERR 0x10000
+typedef struct sf_jit_op_t {
+    int (*fn)(uint32_t fetchdat);
+    int size;
+    int store;
+    int fast;
+} sf_jit_op_t;
+const sf_jit_op_t *sf_jit_lookup(int (*handler)(uint32_t fetchdat));
+extern uint64_t    sf_jit_operand;
+/* Nonzero when a softfloat instruction has to go to its handler: ES set,
+   IGNNE# asserted, EM or TS. A block works it out at its first such
+   instruction, and again after LMSW or an interpreted one not the FPU's;
+   later ones only test it (codegen_ops_fpu_sf.c). What sets ES sets it, and
+   the call of a handler from the block is followed by its update */
+extern uint32_t    sf_jit_guard;
+extern void        sf_jit_guard_update(void);
+
 uint16_t              FPU_exception_raise(uint32_t fetchdat, uint16_t exceptions, int store);
 int                   FPU_status_word_flags_fpu_compare(int float_relation);
 void                  FPU_write_eflags_fpu_compare(int float_relation);
@@ -381,6 +406,17 @@ FPU_save_regi_tag(extFloat80_t reg, int tag, int stnr)
    store exception and return 0. That much is done here, in the handler. */
 void x87_ferr_store_hold(int was_es, uint16_t unmasked);
 
+/* x87_ferr_store_hold(0, 0), inline */
+extern uint16_t x87_ferr_store_unmasked;
+extern int      x87_ferr_store_was_es;
+
+static __inline void
+x87_ferr_store_clear(void)
+{
+    x87_ferr_store_unmasked = 0;
+    x87_ferr_store_was_es   = 0;
+}
+
 static __inline uint16_t
 FPU_exception(uint32_t fetchdat, uint16_t exceptions, int store)
 {
@@ -390,7 +426,7 @@ FPU_exception(uint32_t fetchdat, uint16_t exceptions, int store)
         fpu_state.swd |= exceptions;
         if ((exceptions & (FPU_EX_Precision | FPU_SW_C1)) == FPU_EX_Precision)
             fpu_state.swd &= ~FPU_SW_C1;
-        x87_ferr_store_hold(0, 0);
+        x87_ferr_store_clear();
         return 0;
     }
     return FPU_exception_raise(fetchdat, exceptions, store);
@@ -421,7 +457,7 @@ FPU_exception(uint32_t fetchdat, uint16_t exceptions, int store)
             return 1;                          \
         } else if (!fpu_ignne) {               \
             cpu_state.pc = cpu_state.oldpc;    \
-            x87_ferr_assert();                 \
+            x87_ferr_wait();                   \
             x87_op |= X87_OP_NOT_EXECUTED;     \
             return 1;                          \
         }                                      \
@@ -443,12 +479,14 @@ int x87_legacy_pending(void);
 int x87_legacy_pending_entry(void);
 
 void x87_ferr_assert(void);
+void x87_ferr_wait(void);
 void x87_ferr_raised(int was_es, uint16_t unmasked, uint16_t op);
 void x87_ferr_nowait(uint16_t op);
 void x87_ferr_clear(void);
 void x87_ferr_loaded(int was_es, int es_now);
 void x87_ferr_store_hold(int was_es, uint16_t unmasked);
 void x87_ferr_store_done(void);
+int  x87_ferr_store_held(void);
 void x87_legacy_status_es(int was_es, uint16_t op);
 void x87_sf_status_es(int was_es, uint16_t op);
 

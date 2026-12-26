@@ -4164,9 +4164,10 @@ ide_callback(void *priv)
             break;
 
         case WIN_SET_MULTIPLE_MODE:
+            /* A sector count of 0 disables READ/WRITE MULTIPLE (ATA-2). */
             if (ide->cf ? (ide->tf->secount > IDE_CF_MAX_MULTIPLE ||
                           (ide->tf->secount & (ide->tf->secount - 1))) :
-                         ((ide->type == IDE_ATAPI) || (ide->tf->secount < 2) ||
+                         ((ide->type == IDE_ATAPI) || (ide->tf->secount == 1) ||
                           (ide->tf->secount > hdd[ide->hdd_num].max_multiple_block)))
                 err = ABRT_ERR;
             else {
@@ -4472,6 +4473,9 @@ ide_board_close(int board)
         return;
 
     ide_log("IDE: Closing board %i...\n", board);
+
+    /* The ports must not reach the board after it is freed. */
+    ide_handlers(board, 0);
 
     if (ide_boards[board]->inited) {
         timer_stop(&ide_boards[board]->timer);

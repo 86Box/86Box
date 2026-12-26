@@ -1371,15 +1371,13 @@ scsi_cdrom_illegal_mode(scsi_cdrom_t *dev)
 static void
 scsi_cdrom_dump(scsi_cdrom_t *dev, const char *what, const uint8_t *buf, const int len)
 {
-    char line[128 + 1];
+    char line[16 * 3 + 1];
 
     scsi_cdrom_log(dev->log, "%s (%i bytes):\n", what, len);
 
     for (int i = 0; i < len; i += 16) {
-        int pos = 0;
-
-        for (int j = i; (j < (i + 16)) && (j < len); j++)
-            pos += snprintf(&(line[pos]), sizeof(line) - pos, "%02X ", buf[j]);
+        for (int j = 0; (j < 16) && (j < len - i); j++)
+            snprintf(&line[3 * j], 4, "%02X ", buf[i + j]);
 
         scsi_cdrom_log(dev->log, "    %04X: %s\n", i, line);
     }
@@ -1743,6 +1741,23 @@ scsi_cdrom_swap_in_progress(const scsi_cdrom_t *dev)
     return ((tsc - dev->transition_start) < (((TIMER_USEC >> 16) * SCSI_CDROM_SWAP_US) >> 16));
 }
 
+/*
+   A disc swapped for another is reported as a drive without a disc first,
+   then as the UNIT ATTENTION condition, so that a host polling the drive
+   (Windows does for AutoPlay, every 4 seconds on 2000) sees the old disc go.
+   A host which doesn't poll would find the new disc already there. Drivers
+   which only look at the drive when it's accessed (XDVD2) take a drive
+   without a disc at that point as a read error, so go straight to the
+   UNIT ATTENTION condition if nothing was heard from the host for this long.
+ */
+#define SCSI_CDROM_POLL_US 5000000ULL
+
+static int
+scsi_cdrom_host_silent(const uint64_t since)
+{
+    return ((tsc - since) >= (((TIMER_USEC >> 16) * SCSI_CDROM_POLL_US) >> 16));
+}
+
 static void
 scsi_cdrom_insert(void *priv)
 {
@@ -1772,6 +1787,7 @@ scsi_cdrom_insert(void *priv)
         dev->drv->cd_status |= CD_STATUS_TRANSITION;
         dev->transition_start = tsc;
         dev->swap_hold        = dev->drv->swapped;
+        dev->host_silent      = scsi_cdrom_host_silent(dev->last_command);
         dev->drv->swapped     = 0;
         scsi_cdrom_log(dev->log, "Media transition\n");
     }
@@ -1819,6 +1835,8 @@ scsi_cdrom_pre_execution_check(scsi_cdrom_t *dev, const uint8_t *cdb)
 {
     int       ready;
 
+    dev->last_command = tsc;
+
     if ((dev->pd == NULL) && (cdb[0] != GPCMD_REQUEST_SENSE) &&
         (dev->cur_lun == SCSI_LUN_USE_CDB) && (cdb[1] & 0xe0)) {
         scsi_cdrom_log(dev->log, "Attempting to execute a unknown command targeted "
@@ -1856,6 +1874,10 @@ scsi_cdrom_pre_execution_check(scsi_cdrom_t *dev, const uint8_t *cdb)
         ready = 1;
         goto skip_ready_check;
     }
+
+    if ((dev->drv->cd_status & CD_STATUS_TRANSITION) && !scsi_cdrom_swap_in_progress(dev) &&
+        (dev->host_silent || scsi_cdrom_host_silent(dev->transition_start)))
+        scsi_cdrom_insert((void *) dev);
 
     if (dev->drv->cd_status & CD_STATUS_TRANSITION) {
         if ((cdb[0] == GPCMD_TEST_UNIT_READY) || (cdb[0] == GPCMD_REQUEST_SENSE) ||
@@ -3050,10 +3072,10 @@ scsi_cdrom_command_nec(void *sc, const uint8_t *cdb, int32_t *BufLen)
                 len = 22;
 
             scsi_cdrom_buf_alloc(dev, len);
+            memset(dev->buffer, 0x00, len);
 
             if (dev->drv->ops == NULL) {
                 /* No disc: report an empty TOC instead of failing, the PC-98 driver probes with this. */
-                memset(dev->buffer, 0x00, len);
                 len = 4;
                 scsi_cdrom_set_buf_len(dev, BufLen, &len);
                 scsi_cdrom_data_command_finish(dev, len, len, len, 0);
@@ -4980,11 +5002,11 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                     alloc_length += 4;
                     b += 4;
 
-                    for (uint8_t i = 0; i < max_profiles; i++) {
+                    for (int i = 0; i < max_profiles; i++) {
                         b[0] = (local_profiles[i] >> 8) & 0xff;
                         b[1] = local_profiles[i] & 0xff;
 
-                        if (ret == (int)i)
+                        if (ret == i)
                             b[2] |= 1;
 
                         alloc_length += 4;
@@ -5679,8 +5701,11 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                 dev->buffer[1] = 0x80;    /* Removable */
 
                 if (dev->drv->bus_type == CDROM_BUS_SCSI) {
-                    dev->buffer[2] = (dev->ven_cmd == scsi_cdrom_command_nec) ?
-                                     0x00 : cdrom_get_scsi_std(dev->drv->type);
+                    dev->buffer[2] = cdrom_get_scsi_std(dev->drv->type);
+
+                    /* The NEC -75 and -77 manuals give the version of these SCSI-1 drives as 0. */
+                    if ((dev->ven_cmd == scsi_cdrom_command_nec) && (dev->buffer[2] < 0x02))
+                        dev->buffer[2] = 0x00;
 
                     if (dev->drv->is_toshiba)
                         /* Linked Command and Relative Addressing supported */

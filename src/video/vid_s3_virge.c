@@ -34,6 +34,7 @@
 #include <86box/device.h>
 #include <86box/plat.h>
 #include <86box/thread.h>
+#include <86box/sound.h>
 #include <86box/video.h>
 #include <86box/i2c.h>
 #include <86box/vid_ddc.h>
@@ -41,6 +42,8 @@
 #include <86box/vid_svga.h>
 #include <86box/vid_svga_render.h>
 #include <86box/vid_video_input.h>
+#include <86box/vid_philips_tuner.h>
+#include <86box/vid_saa7110.h>
 #include <86box/vid_s3_scenic_mx2.h>
 
 #ifdef MIN
@@ -581,8 +584,13 @@ typedef struct virge_lpb_t {
         uint8_t  swap_hold;
     } r;
 
-    video_input_field_t input;
-    pc_timer_t timer;
+    video_input_field_t        input;
+    video_input_audio_reader_t audio_reader;
+    saa7110_t                  saa7110;
+    philips_tuner_t           *tuner;
+    int                        saa7110_width;
+    bool                       has_saa7110;
+    pc_timer_t                 timer;
 } virge_lpb_t;
 
 #define LPB_ENABLE      (1 << 0)
@@ -594,6 +602,7 @@ typedef struct virge_lpb_t {
 #define LPB_RESET       (1 << 4)
 #define LPB_SKIP_FRAMES (1 << 5)
 #define LPB_NO_SWAP     (1 << 6)
+#define LPB_NEW_HDECIM  (1 << 7)
 #define LPB_CPU_VSYNC   (1 << 11)
 #define LPB_CPU_HSYNC   (1 << 12)
 #define LPB_LOAD_BASE   (1 << 13)
@@ -765,6 +774,23 @@ s3_virge_serialport_ddc_read(virge_t *virge, uint8_t reg)
     return temp;
 }
 
+/* A non-zero CR6A selects the CPU bank and overrides the older CR35 bits 3-0 and
+   CR51 bits 3-2 fields. With CR6A at zero, the older fields are in effect. */
+static void
+s3_virge_update_bank(virge_t *virge, int chain4)
+{
+    svga_t *svga = &virge->svga;
+
+    virge->bank = svga->crtc[0x6a] & 0x7f;
+    if (!virge->bank)
+        virge->bank = (svga->crtc[0x35] & 0x0f) | ((svga->crtc[0x51] & 0x0c) << 2);
+
+    if (chain4)
+        svga->write_bank = svga->read_bank = virge->bank << 16;
+    else
+        svga->write_bank = svga->read_bank = virge->bank << 14;
+}
+
 static void
 s3_virge_out(uint16_t addr, uint8_t val, void *priv)
 {
@@ -784,10 +810,7 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
                 return;
             }
             if (svga->seqaddr == 4) { /*Chain-4 - update banking*/
-                if (val & 8)
-                    svga->write_bank = svga->read_bank = virge->bank << 16;
-                else
-                    svga->write_bank = svga->read_bank = virge->bank << 14;
+                s3_virge_update_bank(virge, val & 8);
             } else if (svga->seqaddr == 0x08) {
                 svga->seqregs[svga->seqaddr] = val & 0x0f;
                 return;
@@ -836,30 +859,18 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
                     break;
 
                 case 0x69:
+                    /* CR31 and CR51 write the same address bits, so an unchanged CR69 can still move the start. */
+                    if (virge->ma_ext != (val & 0x1f))
+                        old = ~val;
                     virge->ma_ext = val & 0x1f;
                     break;
 
-                case 0x35:
-                    virge->bank = (virge->bank & 0x70) | (val & 0xf);
-                    if (svga->chain4)
-                        svga->write_bank = svga->read_bank = virge->bank << 16;
-                    else
-                        svga->write_bank = svga->read_bank = virge->bank << 14;
-                    break;
                 case 0x51:
-                    virge->bank = (virge->bank & 0x4f) | ((val & 0xc) << 2);
-                    if (svga->chain4)
-                        svga->write_bank = svga->read_bank = virge->bank << 16;
-                    else
-                        svga->write_bank = svga->read_bank = virge->bank << 14;
                     virge->ma_ext = (virge->ma_ext & ~0xc) | ((val & 3) << 2);
-                    break;
+                    fallthrough;
+                case 0x35:
                 case 0x6a:
-                    virge->bank = val;
-                    if (svga->chain4)
-                        svga->write_bank = svga->read_bank = virge->bank << 16;
-                    else
-                        svga->write_bank = svga->read_bank = virge->bank << 14;
+                    s3_virge_update_bank(virge, svga->chain4);
                     break;
 
                 case 0x3a:
@@ -1063,15 +1074,12 @@ s3_virge_in(uint16_t addr, void *priv)
                 case 0x33:
                     ret = (svga->crtc[0x33] | 0x04);
                     break;
-                case 0x35:
-                    ret = (svga->crtc[0x35] & 0xf0) | (virge->bank & 0xf);
-                    break;
                 case 0x45:
                     virge->hwc_col_stack_pos = 0;
                     ret                      = svga->crtc[0x45];
                     break;
                 case 0x51:
-                    ret = (svga->crtc[0x51] & 0xf0) | ((virge->bank >> 2) & 0xc) | ((virge->ma_ext >> 2) & 3);
+                    ret = (svga->crtc[0x51] & 0xfc) | ((virge->ma_ext >> 2) & 3);
                     break;
                 case 0x5c: /* General Output Port Register */
                     ret = svga->crtc[svga->crtcreg] & 0xa0;
@@ -1088,9 +1096,6 @@ s3_virge_in(uint16_t addr, void *priv)
                     break;
                 case 0x69:
                     ret = virge->ma_ext;
-                    break;
-                case 0x6a:
-                    ret = virge->bank;
                     break;
 
                 case 0xaa: /* DDC */
@@ -1820,7 +1825,9 @@ s3_virge_lpb_source_changed(void *priv, bool active, bool pal)
     virge_t *virge = priv;
 
     video_input_field_reset(&virge->lpb->input);
-    if (active)
+    virge->lpb->saa7110.signal = false;
+    virge->lpb->saa7110.snow   = false;
+    if (active || virge->lpb->tuner)
         timer_on_auto(&virge->lpb->timer, video_input_field_period(pal));
     else
         timer_disable(&virge->lpb->timer);
@@ -1850,9 +1857,44 @@ s3_virge_lpb_take_frame(virge_t *virge, int unit, int lines, int linelen,
             if ((lpb->r.vmask >> (l & 31)) & 1)
                 continue; /* the line mask counts from VSYNC */
 
-            for (int b = 0; (b < width) && ((hoff + b) < linelen); b++) {
-                if (!((lpb->r.hmask >> ((b / unit) & 31)) & 1))
-                    s3_virge_lpb_store(virge, line[hoff + b]);
+            if ((lpb->r.mode & LPB_NEW_HDECIM) &&
+                ((LPB_MODE(virge) == LPB_MODE_V8) || (LPB_MODE(virge) == LPB_MODE_V16))) {
+                /* Trio64V2/ViRGE/DX MMFF00 bit 7 = 1: each bit of MMFF2C masks
+                   one YU or YV luma pixel (1 drops Y, 0 keeps Y paired with U/V). */
+                uint8_t last_u = ((hoff >= 2) && (hoff & 2)) ? line[hoff - 1] : 0x80;
+                uint8_t last_v = 0x80;
+                uint8_t pair_v = 0x80;
+                bool    have_v = false;
+                int     out_p  = 0;
+
+                for (int p = 0; ((p * 2 + 1) < width) && ((hoff + p * 2 + 1) < linelen); p++) {
+                    const int     idx  = hoff + p * 2;
+                    const bool    is_v = (idx & 2) != 0;
+                    const uint8_t y    = line[idx];
+                    const uint8_t c    = line[idx + 1];
+
+                    if (is_v)
+                        last_v = c;
+                    else
+                        last_u = c;
+
+                    if (!((lpb->r.hmask >> (p & 31)) & 1)) {
+                        s3_virge_lpb_store(virge, y);
+                        if (out_p & 1)
+                            s3_virge_lpb_store(virge, have_v ? pair_v : last_v);
+                        else {
+                            s3_virge_lpb_store(virge, last_u);
+                            have_v = is_v;
+                            pair_v = c;
+                        }
+                        out_p++;
+                    }
+                }
+            } else {
+                for (int b = 0; (b < width) && ((hoff + b) < linelen); b++) {
+                    if (!((lpb->r.hmask >> ((b / unit) & 31)) & 1))
+                        s3_virge_lpb_store(virge, line[hoff + b]);
+                }
             }
             written++;
             s3_virge_lpb_hsync(virge);
@@ -1873,14 +1915,71 @@ s3_virge_lpb_input_line(void *src, int line, uint8_t *buf)
     return video_input_field_yuyv_line(&lpb->input, line, buf, lpb->input.frame.width);
 }
 
+static int
+s3_virge_lpb_saa7110_line(void *src, int line, uint8_t *buf)
+{
+    virge_lpb_t *lpb = (virge_lpb_t *) src;
+
+    saa7110_render_line(&lpb->saa7110, &lpb->input, line, (unsigned) lpb->saa7110_width, true, buf);
+    return 1;
+}
+
+#define S3_VIRGE_AUDIO_CHUNK 1024
+
+static void
+s3_virge_lpb_audio(int16_t *buffer, int frames, int rate, void *priv)
+{
+    virge_t     *virge = (virge_t *) priv;
+    virge_lpb_t *lpb   = virge->lpb;
+    int16_t      in[S3_VIRGE_AUDIO_CHUNK * 2];
+
+    if (!lpb || !lpb->input.consumer || frames <= 0 || rate <= 0)
+        return;
+    for (int done = 0; done < frames;) {
+        const int     n    = (frames - done) > S3_VIRGE_AUDIO_CHUNK ? S3_VIRGE_AUDIO_CHUNK : (frames - done);
+        const int64_t lead = sound_in_line_lead_us() + ((int64_t) done * 1000000) / rate;
+        const size_t  got  = video_input_consumer_audio_read(lpb->input.consumer, &lpb->audio_reader, in,
+                                                             (size_t) n, (uint32_t) rate, lead);
+        if (!got)
+            return;
+        for (int i = 0; i < n * 2; i++) {
+            const int32_t s = buffer[done * 2 + i] + in[i];
+
+            buffer[done * 2 + i] = (int16_t) (s > 32767 ? 32767 : s < -32768 ? -32768 : s);
+        }
+        done += n;
+    }
+}
+
 static void
 s3_virge_lpb_timer(void *priv)
 {
     virge_t     *virge = (virge_t *) priv;
     virge_lpb_t *lpb   = virge->lpb;
+    const bool   pal   = video_input_is_50hz();
 
-    timer_on_auto(&lpb->timer, video_input_field_period(video_input_is_50hz()));
-    if (!video_input_field_next(&lpb->input))
+    timer_on_auto(&lpb->timer, video_input_field_period(pal));
+    const bool rf     = lpb->tuner && saa7110_rf_selected(&lpb->saa7110);
+    const bool source = lpb->tuner ? philips_tuner_select(lpb->tuner, rf) : true;
+    const bool signal = video_input_field_next(&lpb->input) && source;
+    if (lpb->has_saa7110) {
+        int  width = 0;
+        bool emit  = saa7110_field(&lpb->saa7110, signal, pal, &width);
+        if (!emit && rf && !signal)
+            emit = saa7110_snow_field(&lpb->saa7110, pal, &width);
+        if (!emit || !width)
+            return;
+        lpb->saa7110_width = width;
+        if (!(lpb->r.mode & LPB_ENABLE) || ((LPB_MODE(virge) != LPB_MODE_V8) && (LPB_MODE(virge) != LPB_MODE_V16)))
+            return;
+        const int lines = lpb->saa7110.snow
+                              ? (int) ((pal ? VIDEO_INPUT_PAL_HEIGHT : VIDEO_INPUT_NTSC_HEIGHT) / 2u)
+                              : (int) (lpb->input.frame.height / 2u);
+        s3_virge_lpb_take_frame(virge, (LPB_MODE(virge) == LPB_MODE_V16) ? 2 : 1, lines,
+                                width * 2, s3_virge_lpb_saa7110_line, lpb);
+        return;
+    }
+    if (!signal)
         return;
 
     if (!(lpb->r.mode & LPB_ENABLE) || ((LPB_MODE(virge) != LPB_MODE_V8) && (LPB_MODE(virge) != LPB_MODE_V16)))
@@ -7151,6 +7250,10 @@ s3_virge_reset(void *priv)
 
         /* the LPB registers back to their power-on values */
         memset(&dev->lpb->r, 0, sizeof(dev->lpb->r));
+        if (dev->lpb->has_saa7110)
+            saa7110_reset(&dev->lpb->saa7110);
+        if (dev->lpb->tuner)
+            philips_tuner_reset(dev->lpb->tuner);
         dev->mx2_inta = 0;
         if (dev->mx2)
             scenic_mx2_reset(dev->mx2);
@@ -7440,13 +7543,24 @@ s3_virge_init(const device_t *info)
     virge->lpb = calloc(1, sizeof(*virge->lpb));
     timer_add(&virge->lpb->timer, s3_virge_lpb_timer, virge, 0);
     const int digitizer = device_get_config_int("scenic_mx2_vpx");
-    if ((info->flags & DEVICE_VIDEO_IN) && digitizer == SCENIC_MX2_DIGITIZER_NONE)
+    if ((info->flags & DEVICE_VIDEO_IN) &&
+        (digitizer == SCENIC_MX2_DIGITIZER_NONE || digitizer == S3_VIDEO_INPUT_SAA7110_TUNER))
         virge->lpb->input.consumer = video_input_consumer_attach(s3_virge_lpb_source_changed, virge);
+    if ((info->flags & DEVICE_VIDEO_IN) && digitizer == S3_VIDEO_INPUT_SAA7110_TUNER) {
+        void *bus = i2c_gpio_get_bus(virge->i2c);
+        virge->lpb->has_saa7110 = true;
+        saa7110_init(&virge->lpb->saa7110);
+        saa7110_i2c_attach(bus, SAA7110_I2C_ADDR, &virge->lpb->saa7110);
+        /* S3 Live (RFMTUNER.INI): Alps TSBH1 tuner at C2h/C3h (7-bit 61h). */
+        virge->lpb->tuner = philips_tuner_init(bus, 0x61, PHILIPS_TUNER_ALPS_TSBH1,
+                                               virge->lpb->input.consumer, false);
+        sound_in_add_source(s3_virge_lpb_audio, virge);
+        timer_on_auto(&virge->lpb->timer, video_input_field_period(video_input_is_50hz()));
+    }
 
     for (const device_config_t *c = info->config; c && (c->type != CONFIG_END); c++) {
         if (!strcmp(c->name, "scenic_mx2")) {
-            const int mx2_irq = device_get_config_int("scenic_mx2");
-            if (mx2_irq) {
+            if (device_get_config_int("scenic_mx2") > 0) {
                 const scenic_mx2_host_t host = {
                     .priv        = virge,
                     .set_pci_irq = s3_virge_mx2_set_irq,
@@ -7454,7 +7568,8 @@ s3_virge_init(const device_t *info)
                     .i2c_bus     = i2c_gpio_get_bus(virge->i2c),
                     .video_in    = s3_virge_mx2_video_in
                 };
-                virge->mx2 = scenic_mx2_init(&host, mx2_irq, digitizer);
+                /* PCI shares INTA with the video card. */
+                virge->mx2 = scenic_mx2_init(&host, 0, digitizer);
             }
             break;
         }
@@ -7482,6 +7597,12 @@ s3_virge_close(void *priv)
     svga_close(&virge->svga);
 
     scenic_mx2_close(virge->mx2);
+    if (virge->lpb->tuner) {
+        sound_in_remove_source(s3_virge_lpb_audio, virge);
+        philips_tuner_close(virge->lpb->tuner);
+    }
+    if (virge->lpb->has_saa7110)
+        saa7110_i2c_detach(i2c_gpio_get_bus(virge->i2c), SAA7110_I2C_ADDR, &virge->lpb->saa7110);
     ddc_close(virge->ddc);
     i2c_gpio_close(virge->i2c);
 
@@ -7564,6 +7685,7 @@ s3_virge_force_redraw(void *priv)
     S3_VIRGE_VIDEO_INPUT_CONFIG( \
         { .description = "ITT VPX 3220A (Scenic/MX2)", .value = SCENIC_MX2_DIGITIZER_VPX }, \
         { .description = "Philips SAA7110 (Scenic/MX2)", .value = SCENIC_MX2_DIGITIZER_SAA7110 }, \
+        { .description = "Philips SAA7110 + TV tuner (S3 Live)", .value = S3_VIDEO_INPUT_SAA7110_TUNER }, \
         { .description = "" })
 
 static const device_config_t s3_virge_config[] = {
@@ -7617,22 +7739,12 @@ static const device_config_t s3_virge_config[] = {
     {
         .name           = "scenic_mx2",
         .description    = "S3 Scenic/MX2 MPEG decoder",
-        .type           = CONFIG_SELECTION,
+        .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
         .file_filter    = NULL,
         .spinner        = { 0 },
-        .selection      = {
-            { .description = "None",   .value =  0 },
-            { .description = "IRQ 5",  .value =  5 },
-            { .description = "IRQ 7",  .value =  7 },
-            { .description = "IRQ 9",  .value =  9 },
-            { .description = "IRQ 10", .value = 10 },
-            { .description = "IRQ 11", .value = 11 },
-            { .description = "IRQ 12", .value = 12 },
-            { .description = "IRQ 15", .value = 15 },
-            { .description = ""                    }
-        },
+        .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
     S3_VIRGE_MX2_VIDEO_INPUT_CONFIG,
@@ -7733,22 +7845,12 @@ static const device_config_t s3_virge_pci_config[] = {
     {
         .name           = "scenic_mx2",
         .description    = "S3 Scenic/MX2 MPEG decoder",
-        .type           = CONFIG_SELECTION,
+        .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
         .file_filter    = NULL,
         .spinner        = { 0 },
-        .selection      = {
-            { .description = "None",   .value =  0 },
-            { .description = "IRQ 5",  .value =  5 },
-            { .description = "IRQ 7",  .value =  7 },
-            { .description = "IRQ 9",  .value =  9 },
-            { .description = "IRQ 10", .value = 10 },
-            { .description = "IRQ 11", .value = 11 },
-            { .description = "IRQ 12", .value = 12 },
-            { .description = "IRQ 15", .value = 15 },
-            { .description = ""                    }
-        },
+        .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
     S3_VIRGE_MX2_VIDEO_INPUT_CONFIG,
@@ -7889,22 +7991,12 @@ static const device_config_t s3_virge_vx_pci_config[] = {
     {
         .name           = "scenic_mx2",
         .description    = "S3 Scenic/MX2 MPEG decoder",
-        .type           = CONFIG_SELECTION,
+        .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
         .file_filter    = NULL,
         .spinner        = { 0 },
-        .selection      = {
-            { .description = "None",   .value =  0 },
-            { .description = "IRQ 5",  .value =  5 },
-            { .description = "IRQ 7",  .value =  7 },
-            { .description = "IRQ 9",  .value =  9 },
-            { .description = "IRQ 10", .value = 10 },
-            { .description = "IRQ 11", .value = 11 },
-            { .description = "IRQ 12", .value = 12 },
-            { .description = "IRQ 15", .value = 15 },
-            { .description = ""                    }
-        },
+        .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
     S3_VIRGE_MX2_VIDEO_INPUT_CONFIG,
@@ -7995,22 +8087,12 @@ static const device_config_t s3_virge_dx_pci_config[] = {
     {
         .name           = "scenic_mx2",
         .description    = "S3 Scenic/MX2 MPEG decoder",
-        .type           = CONFIG_SELECTION,
+        .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,
         .file_filter    = NULL,
         .spinner        = { 0 },
-        .selection      = {
-            { .description = "None",   .value =  0 },
-            { .description = "IRQ 5",  .value =  5 },
-            { .description = "IRQ 7",  .value =  7 },
-            { .description = "IRQ 9",  .value =  9 },
-            { .description = "IRQ 10", .value = 10 },
-            { .description = "IRQ 11", .value = 11 },
-            { .description = "IRQ 12", .value = 12 },
-            { .description = "IRQ 15", .value = 15 },
-            { .description = ""                    }
-        },
+        .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
     S3_VIRGE_MX2_VIDEO_INPUT_CONFIG,

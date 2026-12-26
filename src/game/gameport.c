@@ -179,7 +179,9 @@ static const struct {
     { &joystick_logitech_wingman_gamepad_extreme_usb    },
     { &joystick_logitech_wingman_gamepad_usb            },
     { &joystick_gravis_gamepad_pro                      },
+#if 0
     { &joystick_gravis_gamepad_pro_rudder               },
+#endif
     { &joystick_gravis_blackhawk_digital                },
 #if 0
     { &joystick_gravis_xterminator_digital              },
@@ -325,6 +327,36 @@ joystick_get_host_button(const plat_joystick_state_t *host, int mapping)
     return host->b[mapping];
 }
 
+/* The two triggers of host pad `host` as one axis, for JOY_MAP_TRIGGERS: the
+   center with neither or both pulled, the maximum with the left one fully
+   pulled and the minimum with the right one. Windows gives an Xbox pad's
+   triggers to programs that do not use XInput this way, as the Z axis. On a
+   guest's Y axis the right trigger is then up, which driving games take as the
+   accelerator, and the left one is down, the brake.
+
+   Returns 0, and leaves `value` alone, when the backend does not report which
+   axes are the pad's two triggers. */
+int
+joystick_get_host_triggers(const plat_joystick_state_t *host, int *value)
+{
+    int left  = -1;
+    int right = -1;
+
+    for (int d = 0; d < host->nr_axes; d++) {
+        if (host->axis[d].role == JOY_AXIS_ROLE_LEFT_TRIGGER)
+            left = host->axis[d].id;
+        else if (host->axis[d].role == JOY_AXIS_ROLE_RIGHT_TRIGGER)
+            right = host->axis[d].id;
+    }
+    if ((left < 0) || (right < 0))
+        return 0;
+
+    /* Each trigger spans the whole axis range, so half their difference
+       spans it once. */
+    *value = (host->a[left] - host->a[right]) / 2;
+    return 1;
+}
+
 /* The host axis each guest axis of joystick type `type` takes by default
    on host pad `plat_nr` (1-based). A guest axis with a role takes the host
    axis the backend reports with that role, so a pad whose backend lists its
@@ -450,7 +482,9 @@ joystick_get_pov_name(int js, int id)
 const device_t *
 joystick_get_usb_device(int js)
 {
-    return joysticks[js].joystick->usb_device[0];
+    if ((js >= 0) && (js < (int) (sizeof(joysticks) / sizeof(joysticks[0]))))
+        return joysticks[js].joystick->usb_device[0];
+    return NULL;
 }
 
 static void

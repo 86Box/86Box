@@ -50,6 +50,7 @@ debugger_segment_changed(x86seg *s)
     cpu_cur_status &= ~flat_bit;
     if (s->base || s->limit_low || s->limit_high != UINT32_MAX)
         cpu_cur_status |= flat_bit;
+    cpu_set_wide_status(s);
     flushmmucache();
 }
 

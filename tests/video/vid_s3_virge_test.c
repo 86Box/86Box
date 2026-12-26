@@ -35,6 +35,7 @@
 #define VRAM_SIZE (4 << 20)
 
 double      cpuclock = 233333333.0;
+double      pci_timing = 0.0;
 uint32_t   *video_15to32, *video_16to32;
 int         xga_active;
 cpu_state_t cpu_state;
@@ -65,7 +66,29 @@ static const struct {
 
 // clang-format off
 /* Outside the tested paths. */
+#include <86box/vid_saa7110.h>
+#include <86box/vid_philips_tuner.h>
 void fatal(const char *fmt, ...) { abort(); }
+void sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv) { (void) mix; (void) priv; }
+void sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv), void *priv) { (void) mix; (void) priv; }
+int64_t sound_in_line_lead_us(void) { return 0; }
+size_t video_input_consumer_audio_read(video_input_consumer_t *consumer, video_input_audio_reader_t *reader,
+                                       int16_t *out, size_t frames, uint32_t out_rate, int64_t lead_us)
+{ (void) consumer; (void) reader; (void) out; (void) frames; (void) out_rate; (void) lead_us; return 0; }
+void saa7110_init(saa7110_t *dev) { (void) dev; }
+void saa7110_reset(saa7110_t *dev) { (void) dev; }
+void saa7110_i2c_attach(void *bus, uint8_t addr7, saa7110_t *dev) { (void) bus; (void) addr7; (void) dev; }
+void saa7110_i2c_detach(void *bus, uint8_t addr7, saa7110_t *dev) { (void) bus; (void) addr7; (void) dev; }
+bool saa7110_rf_selected(const saa7110_t *dev) { (void) dev; return false; }
+bool saa7110_field(saa7110_t *dev, bool signal, bool is_50hz, int *width) { (void) dev; (void) signal; (void) is_50hz; (void) width; return false; }
+bool saa7110_snow_field(saa7110_t *dev, bool is_50hz, int *width) { (void) dev; (void) is_50hz; (void) width; return false; }
+void saa7110_render_line(const saa7110_t *dev, const video_input_field_t *input, int line, unsigned width, bool yfirst, uint8_t *buf)
+{ (void) dev; (void) input; (void) line; (void) width; (void) yfirst; (void) buf; }
+philips_tuner_t *philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model_t model, video_input_consumer_t *source, bool fm_radio)
+{ (void) bus; (void) addr; (void) model; (void) source; (void) fm_radio; return NULL; }
+void philips_tuner_close(philips_tuner_t *tuner) { (void) tuner; }
+void philips_tuner_reset(philips_tuner_t *tuner) { (void) tuner; }
+bool philips_tuner_select(const philips_tuner_t *tuner, bool rf) { (void) tuner; (void) rf; return true; }
 uint8_t i2c_gpio_get_scl(void *dev_handle) { abort(); }
 uint8_t i2c_gpio_get_sda(void *dev_handle) { abort(); }
 void i2c_gpio_set(void *dev_handle, uint8_t scl, uint8_t sda) { abort(); }
@@ -470,6 +493,59 @@ test_own_mode_log_d(void)
     }
 }
 
+static int
+lpb_test_line(void *src, int line, uint8_t *buf)
+{
+    (void) line;
+    memcpy(buf, src, 16);
+    return 1;
+}
+
+static void
+test_lpb_new_hdecim(void)
+{
+    /* Y0 U01 Y1 V01 Y2 U23 Y3 V23 Y4 U45 Y5 V45 Y6 U67 Y7 V67 */
+    static const uint8_t src[16] = {
+        0x10, 0x20, 0x11, 0x30, 0x12, 0x40, 0x13, 0x50,
+        0x14, 0x60, 0x15, 0x70, 0x16, 0x80, 0x17, 0x90
+    };
+    static const struct {
+        uint32_t hmask;
+        uint32_t hoff;
+        uint8_t  expected[16];
+        int      len;
+        const char *name;
+    } cases[] = {
+        { 0x55555555u, 0, { 0x11, 0x20, 0x13, 0x30, 0x15, 0x60, 0x17, 0x70 }, 8,  "drop even Y" },
+        { 0xaaaaaaaau, 0, { 0x10, 0x20, 0x12, 0x30, 0x14, 0x60, 0x16, 0x70 }, 8,  "drop odd Y"  },
+        { 0x00000000u, 0, { 0x10, 0x20, 0x11, 0x30, 0x12, 0x40, 0x13, 0x50,
+                            0x14, 0x60, 0x15, 0x70, 0x16, 0x80, 0x17, 0x90 }, 16, "identity"    },
+        { 0x55555555u, 2, { 0x12, 0x40, 0x14, 0x50, 0x16, 0x80 },             6,  "hoff=2 drop even" },
+        { 0xaaaaaaaau, 2, { 0x11, 0x20, 0x13, 0x30, 0x15, 0x60, 0x17, 0x70 }, 8,  "hoff=2 drop odd"  },
+    };
+    virge_lpb_t lpb;
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        memset(&virge, 0, sizeof(virge));
+        memset(&lpb, 0, sizeof(lpb));
+        memset(vram, 0xee, 64);
+        memset(changed, 0, sizeof(changed));
+        monitor.mon_changeframecount = 1;
+        virge.svga.vram        = vram;
+        virge.svga.vram_mask   = VRAM_SIZE - 1;
+        virge.svga.changedvram = changed;
+        virge.svga.monitor     = &monitor;
+        virge.lpb              = &lpb;
+        lpb.r.mode             = LPB_ENABLE | (LPB_MODE_V8 << 1) | LPB_NO_SWAP | LPB_NEW_HDECIM;
+        lpb.r.window           = 14; /* 16 bytes wide, 1 line tall */
+        lpb.r.offsets          = cases[i].hoff;
+        lpb.r.hmask            = cases[i].hmask;
+
+        s3_virge_lpb_take_frame(&virge, 1, 1, 16, lpb_test_line, (void *) src);
+        report("lpb", cases[i].name, "ViRGE/DX", memcmp(vram, cases[i].expected, (size_t) cases[i].len) == 0);
+    }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -478,6 +554,7 @@ main(int argc, char **argv)
     test_vectors();
     test_own_mode_uv();
     test_own_mode_log_d();
+    test_lpb_new_hdecim();
 
     if (failures)
         printf("%d failed\n", failures);

@@ -197,17 +197,13 @@ dac_iir(int i, float NewSample)
     return y[i][0];
 }
 
-
-/* The bass/treble and SB filters are 2nd order Butterworth filters, designed for
-   the rate their user runs at, which is set per user with filters_set_rate(). */
+/* The SB filter (a 2nd order Butterworth low-pass) and the bass and treble
+   shelves are designed for the rate their user runs at, which is set per user
+   with filters_set_rate(). */
 #define FILTER_USERS 6
 
 enum {
-    FILTER_LOW = 0,
-    FILTER_LOW_CUT,
-    FILTER_HIGH,
-    FILTER_HIGH_CUT,
-    FILTER_SB,
+    FILTER_SB = 0,
     FILTER_KINDS
 };
 
@@ -230,10 +226,9 @@ filters_set_rate(const int c, const double rate)
 static inline const filter_coefs_t *
 filter_get_coefs(const int kind, const int c)
 {
-    static const double fcs[FILTER_KINDS]  = { 350.0, 350.0, 3500.0, 3500.0, 3200.0 };
-    static const int    highs[FILTER_KINDS] = { 0, 1, 1, 0, 0 };
-    filter_coefs_t *    f                  = &filter_coefs[kind][c];
-    const double        fs                 = filter_user_rate[c];
+    static const double fcs[FILTER_KINDS] = { 3200.0 };
+    filter_coefs_t     *f                 = &filter_coefs[kind][c];
+    const double        fs                = filter_user_rate[c];
 
     if (f->rate != fs) {
         double fc = fcs[kind];
@@ -250,13 +245,8 @@ filter_get_coefs(const int kind, const int c)
         cosw    = cos(w);
         a0    = 1.0 + alpha;
 
-        if (highs[kind]) {
-            f->a[0] = ((1.0 + cosw) / 2.0) / a0;
-            f->a[1] = -(1.0 + cosw) / a0;
-        } else {
-            f->a[0] = ((1.0 - cosw) / 2.0) / a0;
-            f->a[1] = (1.0 - cosw) / a0;
-        }
+        f->a[0] = ((1.0 - cosw) / 2.0) / a0;
+        f->a[1] = (1.0 - cosw) / a0;
         f->a[2] = f->a[0];
         f->b[0] = 1.0;
         f->b[1] = (-2.0 * cosw) / a0;
@@ -285,6 +275,19 @@ tone_shelf_gain2(const int treble, const double fc, const double g2, const doubl
     const double w2 = (f / fc) * (f / fc);
 
     return treble ? (((w2 * g2) + 1.0) / ((w2 / g2) + 1.0)) : ((w2 + g2) / (w2 + (1.0 / g2)));
+}
+
+/* The shelf gain in dB with which tone_shelf_iir()'s shelf with corner fc has
+   the gain db at frequency f: for controls whose data sheet gives the gain of
+   a setting at one frequency (40 Hz, 15 kHz), short of the end of the shelf. */
+static inline double
+tone_shelf_db_at(const int treble, const double fc, const double f, const double db)
+{
+    const double w2 = treble ? ((fc / f) * (fc / f)) : ((f / fc) * (f / fc));
+    const double n2 = pow(10.0, db / 10.0);
+    const double b  = w2 * (1.0 - n2);
+
+    return 20.0 * log10((sqrt((b * b) + (4.0 * n2)) - b) / 2.0);
 }
 
 /* Bass or treble control: a 1st order shelf without ripple, whose cut mirrors
@@ -334,116 +337,6 @@ tone_shelf_iir(const int treble, const int c, const int i, const double fc, cons
 
 #undef NCoef
 #define NCoef 2
-
-/* fc=350Hz */
-static inline double
-low_iir(int c, int i, double NewSample)
-{
-    const filter_coefs_t *coefs = filter_get_coefs(FILTER_LOW, c);
-    const double *       ACoef  = coefs->a;
-    const double *       BCoef  = coefs->b;
-
-    static double y[6][2][NCoef + 1]; /* output samples */
-    static double x[6][2][NCoef + 1]; /* input samples */
-    int           n;
-
-    /* shift the old samples */
-    for (n = NCoef; n > 0; n--) {
-        x[c][i][n] = x[c][i][n - 1];
-        y[c][i][n] = y[c][i][n - 1];
-    }
-
-    /* Calculate the new output */
-    x[c][i][0] = NewSample;
-    y[c][i][0] = ACoef[0] * x[c][i][0];
-    for (n = 1; n <= NCoef; n++)
-        y[c][i][0] += ACoef[n] * x[c][i][n] - BCoef[n] * y[c][i][n];
-    y[c][i][0] = filter_flush(y[c][i][0]);
-
-    return y[c][i][0];
-}
-
-/* fc=350Hz */
-static inline double
-low_cut_iir(int c, int i, double NewSample)
-{
-    const filter_coefs_t *coefs = filter_get_coefs(FILTER_LOW_CUT, c);
-    const double *       ACoef  = coefs->a;
-    const double *       BCoef  = coefs->b;
-
-    static double y[6][2][NCoef + 1]; /* output samples */
-    static double x[6][2][NCoef + 1]; /* input samples */
-    int           n;
-
-    /* shift the old samples */
-    for (n = NCoef; n > 0; n--) {
-        x[c][i][n] = x[c][i][n - 1];
-        y[c][i][n] = y[c][i][n - 1];
-    }
-
-    /* Calculate the new output */
-    x[c][i][0] = NewSample;
-    y[c][i][0] = ACoef[0] * x[c][i][0];
-    for (n = 1; n <= NCoef; n++)
-        y[c][i][0] += ACoef[n] * x[c][i][n] - BCoef[n] * y[c][i][n];
-    y[c][i][0] = filter_flush(y[c][i][0]);
-
-    return y[c][i][0];
-}
-
-/* fc=3.5kHz */
-static inline double
-high_iir(int c, int i, double NewSample)
-{
-    const filter_coefs_t *coefs = filter_get_coefs(FILTER_HIGH, c);
-    const double *       ACoef  = coefs->a;
-    const double *       BCoef  = coefs->b;
-    static double y[6][2][NCoef + 1]; /* output samples */
-    static double x[6][2][NCoef + 1]; /* input samples */
-    int           n;
-
-    /* shift the old samples */
-    for (n = NCoef; n > 0; n--) {
-        x[c][i][n] = x[c][i][n - 1];
-        y[c][i][n] = y[c][i][n - 1];
-    }
-
-    /* Calculate the new output */
-    x[c][i][0] = NewSample;
-    y[c][i][0] = ACoef[0] * x[c][i][0];
-    for (n = 1; n <= NCoef; n++)
-        y[c][i][0] += ACoef[n] * x[c][i][n] - BCoef[n] * y[c][i][n];
-    y[c][i][0] = filter_flush(y[c][i][0]);
-
-    return y[c][i][0];
-}
-
-/* fc=3.5kHz */
-static inline double
-high_cut_iir(int c, int i, double NewSample)
-{
-    const filter_coefs_t *coefs = filter_get_coefs(FILTER_HIGH_CUT, c);
-    const double *       ACoef  = coefs->a;
-    const double *       BCoef  = coefs->b;
-    static double y[6][2][NCoef + 1]; /* output samples */
-    static double x[6][2][NCoef + 1]; /* input samples */
-    int           n;
-
-    /* shift the old samples */
-    for (n = NCoef; n > 0; n--) {
-        x[c][i][n] = x[c][i][n - 1];
-        y[c][i][n] = y[c][i][n - 1];
-    }
-
-    /* Calculate the new output */
-    x[c][i][0] = NewSample;
-    y[c][i][0] = ACoef[0] * x[c][i][0];
-    for (n = 1; n <= NCoef; n++)
-        y[c][i][0] += ACoef[n] * x[c][i][n] - BCoef[n] * y[c][i][n];
-    y[c][i][0] = filter_flush(y[c][i][0]);
-
-    return y[c][i][0];
-}
 
 /* fc=5.283kHz, gain=-9.477dB, width=0.4845 */
 static inline double

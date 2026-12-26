@@ -45,6 +45,8 @@ pegc_pattern_read_bits(const pc98_video_t *v, unsigned slot, unsigned lane_bit, 
 static void
 pegc_pattern_write_bits(pc98_video_t *v, unsigned slot, unsigned lane_bit, unsigned bit_count, uint32_t data)
 {
+    if (!v->has_pegc_planar)
+        return;
     const uint16_t rop = (uint16_t) (v->pegc_regs[0x08] | ((uint16_t) v->pegc_regs[0x09] << 8));
     if (rop & 0x8000u) {
         if (slot < 32u && lane_bit == 0u)
@@ -108,6 +110,11 @@ pc98_pegc_mmio_read32(pc98_video_t *v, uint32_t off)
            ((uint32_t) pc98_pegc_mmio_read16(v, off + 2u) << 16);
 }
 
+/* A real PC-9821Xe10 has only the packed mode: E0100h and E0104h-E019Fh read 0
+ * whatever is written, while the banks and E0102h work (MiSTer_PC9821
+ * docs/probes/XAUTO2-XE10-PEGCR.TXT).  The PC-9801BX4 shares its board and
+ * firmware, so it is assumed to be the same.  Without has_pegc_planar those
+ * registers drop writes and keep their reset value, 0. */
 void
 pc98_pegc_mmio_write8(pc98_video_t *v, uint32_t off, uint8_t val)
 {
@@ -117,6 +124,8 @@ pc98_pegc_mmio_write8(pc98_video_t *v, uint32_t off, uint8_t val)
     } else if (off == 0x0006u) {
         v->pegc_bank[1] = val & 0x0fu;
     } else if (off == 0x0100u) {
+        if (!v->has_pegc_planar)
+            return;
         v->pegc_packed_mode = !(val & 0x01u);
         v->pegc_remain      = 0;
         v->pegc_shift_cnt   = 0;
@@ -125,7 +134,8 @@ pc98_pegc_mmio_write8(pc98_video_t *v, uint32_t off, uint8_t val)
     } else if (off == 0x0102u) {
         v->pegc_linear_enabled = (val & 0x01u) != 0;
     } else if (off >= 0x0104u && off <= 0x011fu) {
-        v->pegc_regs[off - 0x0100u] = val;
+        if (v->has_pegc_planar)
+            v->pegc_regs[off - 0x0100u] = val;
     } else if (off >= 0x0120u && off <= 0x019fu) {
         const unsigned rel = off - 0x0120u;
         pegc_pattern_write_bits(v, rel >> 2, (rel & 3u) * 8u, 8u, val);

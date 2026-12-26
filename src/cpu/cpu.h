@@ -330,12 +330,23 @@ typedef struct {
     uint32_t handover_walk;
     uint32_t handover_walk_part;
 
-#    if defined(__aarch64__) || defined(_M_ARM64)
-    /* 0 once C may have run since the ARM64 link routine last made every
-       check, else what lets it take its short way (build_link_routine()). */
+#    if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64)
+    /* For the block link routines (codegen_link.h). link_short is 0 once C
+       may have run since they last made every check, else the state they
+       found, and link_floor then is how many cycles must be left for no
+       timer to be due. link_epoch is moved by codegen_link_epoch_move(),
+       and compared with link_short as one 64-bit word. */
     uint32_t link_short;
+    uint32_t link_epoch;
+    int32_t  link_floor;
 #    endif
 #endif
+
+    /* The start of the block that runs: the cycles left there, and the TSC
+       at which they run out (the TSC there plus them), which a linked block
+       does not change. */
+    int32_t  block_cycles;
+    uint64_t tsc_end;
 } cpu_state_t;
 
 #define in_smm   cpu_state._in_smm
@@ -357,9 +368,9 @@ typedef struct {
    ADD/SUB/MUL/DIV/SQRT results to single, so such blocks are compiled
    with a round-to-single uop after each of those ops. */
 #define CPU_STATUS_FPU_PC24 (1 << 5)
-/* x87 rounding control != nearest: only FADD's memory-operand form
-   bails to the interpreter for it (other FPU arith always rounds to
-   nearest); such blocks must not be reused once RC changes. */
+/* x87 rounding control != nearest: FADD's memory-operand form and the
+   FDIV family compile differently for it (other FPU arith always rounds
+   to nearest); such blocks must not be reused once RC is nearest. */
 #define CPU_STATUS_FPU_RC_NZ (1 << 6)
 #define CPU_STATUS_FLAGS 0xff
 
@@ -382,6 +393,12 @@ typedef struct {
    interrupt's stack switch undone after a faulting frame push puts back
    the value from before the switch. */
 #define CPU_STATUS_NOT64K    (1 << 13)
+/* DS (SS) not "wide0": wide, with base 0 and a limit_low of at most
+   CPU_WIDE0_LOW_MAX. An offset below the low limit is then on one of the
+   pages readlookup2_hi and writelookup2_hi never hold (mem.h), so an access
+   through those tests it on its slow path only. */
+#define CPU_STATUS_NOTWIDE0DS (1 << 14)
+#define CPU_STATUS_NOTWIDE0SS (1 << 15)
 #define CPU_STATUS_MASK      0xff00
 
 
@@ -538,24 +555,26 @@ extern int cpu_soft_reset_keeps_fpu(void);
 
 extern uint16_t cpu_cur_status;
 
-/* The NOTWIDEDS/NOTWIDESS bit of a segment just loaded, set wherever its
-   NOTFLAT bit is: status with that bit updated */
+#define CPU_WIDE0_LOW_MAX 0x10000
+
+/* The NOTWIDEDS/NOTWIDESS and NOTWIDE0DS/NOTWIDE0SS bits of a segment just
+   loaded, set wherever its NOTFLAT bit is: status with those bits updated */
 __attribute__((always_inline)) static inline uint16_t
 cpu_wide_status(const x86seg *s, uint16_t status)
 {
+    const int is_wide0 = (s->base == 0) && (s->limit_low <= CPU_WIDE0_LOW_MAX);
+
     if (s == &cpu_state.seg_ds) {
+        status |= CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS;
         /*A null selector (access 80h) is never wide. A descriptor with the
           base a null selector also has, 0xffffffff, is left on the checked
           paths*/
         if ((s->limit_high == 0xffffffff) && ((s->access & 0x0a) == 0x02) && (s->base != 0xffffffff))
-            status &= ~CPU_STATUS_NOTWIDEDS;
-        else
-            status |= CPU_STATUS_NOTWIDEDS;
+            status &= is_wide0 ? ~(CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS) : ~CPU_STATUS_NOTWIDEDS;
     } else if (s == &cpu_state.seg_ss) {
+        status |= CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS;
         if (s->limit_high == 0xffffffff)
-            status &= ~CPU_STATUS_NOTWIDESS;
-        else
-            status |= CPU_STATUS_NOTWIDESS;
+            status &= is_wide0 ? ~(CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS) : ~CPU_STATUS_NOTWIDESS;
     }
     return status;
 }
