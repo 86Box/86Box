@@ -2514,32 +2514,6 @@ codegen_PF2ID(codeblock_t *block, uop_t *uop)
     return 0;
 }
 static int
-codegen_PF2IW(codeblock_t *block, uop_t *uop)
-{
-    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
-    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
-    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
-    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
-    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
-    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
-
-    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
-        /*dst[15:0] = (int16) trunc(src_b.f[0]), dst[31:16] = (int16)
-          trunc(src_b.f[1]), dst[63:32] unchanged from src_a. The
-          conversions go through a GPR word so the insert keeps dest's
-          high half (vinsgr2vr.w leaves the other words alone).*/
-        host_loong64_LSX_2R(block, 0x729e4800, REG_V_TEMP, src_reg_b);              /* vftintrz.w.s */
-        host_loong64_LSX_3R(block, 0x711e8000, REG_V_TEMP, REG_V_TEMP, REG_V_TEMP); /* vpickev.h: low 16 of each word */
-        host_loong64_LSX_2RI(block, 0x72efe000, REG_TEMP, REG_V_TEMP, 0);          /* vpickve2gr.w */
-        if (dest_reg != src_reg_a)
-            host_loong64_VMOV_F(block, dest_reg, src_reg_a);
-        host_loong64_LSX_2RI(block, 0x72ebe000, dest_reg, REG_TEMP, 0);            /* vinsgr2vr.w: dst word0 */
-    } else
-        fatal("PF2IW %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
-
-    return 0;
-}
-static int
 codegen_PI2FD(codeblock_t *block, uop_t *uop)
 {
     int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
@@ -2554,26 +2528,6 @@ codegen_PI2FD(codeblock_t *block, uop_t *uop)
         host_loong64_LSX_2R(block, 0x729e0000, dest_reg, src_reg_a); /* vffint.s.w */
     } else
         fatal("PI2FD %02x\n", uop->dest_reg_a_real);
-
-    return 0;
-}
-static int
-codegen_PI2FW(codeblock_t *block, uop_t *uop)
-{
-    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
-    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
-    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
-    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
-
-    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
-        /*dst[0] = (float) sext16(src[15:0]), dst[1] = (float)
-          sext16(src[31:16]); vsllwil.w.h sign-extends the low halfwords
-          into words in one step. The snapshot in REG_V_TEMP keeps dest
-          aliasing src safe.*/
-        host_loong64_LSX_2RI(block, 0x73084000, REG_V_TEMP, src_reg_a, 0); /* vsllwil.w.h 0 */
-        host_loong64_LSX_2R(block, 0x729e0000, dest_reg, REG_V_TEMP);     /* vffint.s.w */
-    } else
-        fatal("PI2FW %02x\n", uop->dest_reg_a_real);
 
     return 0;
 }
@@ -2828,9 +2782,7 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_PFMAX & UOP_MASK]  = codegen_PFMAX,
     [UOP_PFMIN & UOP_MASK]  = codegen_PFMIN,
     [UOP_PF2ID & UOP_MASK]  = codegen_PF2ID,
-    [UOP_PF2IW & UOP_MASK]  = codegen_PF2IW,
     [UOP_PI2FD & UOP_MASK]  = codegen_PI2FD,
-    [UOP_PI2FW & UOP_MASK]  = codegen_PI2FW,
     [UOP_PFRCP & UOP_MASK]  = codegen_PFRCP,
     [UOP_PFRSQRT & UOP_MASK] = codegen_PFRSQRT,
     [UOP_PSWAPD & UOP_MASK] = codegen_PSWAPD,

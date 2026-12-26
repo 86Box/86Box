@@ -189,9 +189,13 @@ ropPF2IW(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
 
     uop_MMX_ENTER(ir);
     codegen_mark_code_present(block, cs + op_pc, 1);
+    /* AMD 22466 / AMD64 APM Vol. 5 PF2IW: truncate to signed 16-bit with
+       saturation ([-32768, 32767]), sign-extended to 32 bits in each lane.
+       PF2ID saturates to 32-bit, PACKSSDW saturates to 16-bit, and
+       PUNPCKLWD + PSRAD 16 sign-extends the two 16-bit results to 32 bits. */
     if ((fetchdat & 0xc0) == 0xc0) {
         int src_reg = fetchdat & 7;
-        uop_PF2IW(ir, IREG_MM(dest_reg), IREG_MM(dest_reg), IREG_MM(src_reg));
+        uop_PF2ID(ir, IREG_MM(dest_reg), IREG_MM(src_reg));
     } else {
         x86seg *target_seg;
 
@@ -200,9 +204,13 @@ ropPF2IW(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
         codegen_fetch_walk_mark(block, cs + op_pc + 1, 1);
         codegen_check_seg_read(block, ir, target_seg);
         CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, 7);
-        uop_MEM_LOAD_REG(ir, IREG_temp0_Q, ireg_seg_base(target_seg), IREG_eaaddr);
-        uop_PF2IW(ir, IREG_MM(dest_reg), IREG_MM(dest_reg), IREG_temp0_Q);
+        /* PF2IW depends only on source, so memory operand can load directly into dst. */
+        uop_MEM_LOAD_REG(ir, IREG_MM(dest_reg), ireg_seg_base(target_seg), IREG_eaaddr);
+        uop_PF2ID(ir, IREG_MM(dest_reg), IREG_MM(dest_reg));
     }
+    uop_PACKSSDW(ir, IREG_MM(dest_reg), IREG_MM(dest_reg), IREG_MM(dest_reg));
+    uop_PUNPCKLWD(ir, IREG_MM(dest_reg), IREG_MM(dest_reg), IREG_MM(dest_reg));
+    uop_PSRAD_IMM(ir, IREG_MM(dest_reg), IREG_MM(dest_reg), 16);
 
     codegen_mark_code_present(block, cs + op_pc + 1, 1);
     return op_pc + 2;
@@ -352,9 +360,13 @@ ropPI2FW(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
 
     uop_MMX_ENTER(ir);
     codegen_mark_code_present(block, cs + op_pc, 1);
+    /* AMD 22466 / AMD64 APM Vol. 5 PI2FW: sign-extend the low 16-bit word of
+       each 32-bit doubleword ([15:0] and [47:32]) via PSLLD 16 + PSRAD 16,
+       then convert to single-precision float with PI2FD. */
     if ((fetchdat & 0xc0) == 0xc0) {
         int src_reg = fetchdat & 7;
-        uop_PI2FW(ir, IREG_MM(dest_reg), IREG_MM(src_reg));
+        if (src_reg != dest_reg)
+            uop_MOV(ir, IREG_MM(dest_reg), IREG_MM(src_reg));
     } else {
         x86seg *target_seg;
 
@@ -365,8 +377,10 @@ ropPI2FW(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
         CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, 7);
         /* PI2FW depends only on source, so memory operand can load directly into dst. */
         uop_MEM_LOAD_REG(ir, IREG_MM(dest_reg), ireg_seg_base(target_seg), IREG_eaaddr);
-        uop_PI2FW(ir, IREG_MM(dest_reg), IREG_MM(dest_reg));
     }
+    uop_PSLLD_IMM(ir, IREG_MM(dest_reg), IREG_MM(dest_reg), 16);
+    uop_PSRAD_IMM(ir, IREG_MM(dest_reg), IREG_MM(dest_reg), 16);
+    uop_PI2FD(ir, IREG_MM(dest_reg), IREG_MM(dest_reg));
 
     codegen_mark_code_present(block, cs + op_pc + 1, 1);
     return op_pc + 2;
