@@ -367,6 +367,138 @@ voodoo_update_span_part_lod(const int tmu_needs_lod[2], const voodoo_params_t *p
     }
 }
 
+/*What voodoo_span_level() needs of a texture unit, the same for the whole triangle, and the mip level it found last.
+  The gradients in voodoo_span_part_lod_base() are dSdX - S / W * dWdX and so on. Multiplied by W they are linear: the X
+  gradients are the same in a whole line, the Y gradients in a whole column.*/
+typedef struct voodoo_span_level_t {
+    int    usable;
+    int    lod_min, lod_max;     /*from tLOD*/
+    int    level;
+    double level_low;            /*4 ^ LOD without the bias is in this range for level*/
+    double level_high;
+    double bias_scale;           /*4 ^ LOD bias*/
+    double dsdx_w, dtdx_w;       /*X gradients * W in the line of the start values*/
+    double dsdy_w, dtdy_w;       /*Y gradients * W in the column of the start values*/
+    double s_change, t_change;   /*what the X gradients gain with every line and the Y gradients lose with every column*/
+    double rounding;             /*far above the rounding errors here and in voodoo_span_part_lod_base(), squared*/
+} voodoo_span_level_t;
+
+static void
+voodoo_span_level_set(voodoo_span_level_t *span_level, int level)
+{
+    /*4 ^ (8 / 256), more than twice what the LOD of a pixel can be off. In units of 1 / 256 the term from the gradients is cut off by
+      less than 1. fastlog((1 << 48) / W) uses the 8 bits below the highest one and is cut off too: together less than 2.4.*/
+    const double lod_error = 1.0442737824274138;
+
+    span_level->level      = level;
+    span_level->level_low  = (level == span_level->lod_min >> 8) ? -HUGE_VAL : ((double) (1 << (2 * level)) * lod_error / span_level->bias_scale);
+    span_level->level_high = (level == span_level->lod_max >> 8) ? HUGE_VAL : ((double) (4 << (2 * level)) / (span_level->bias_scale * lod_error));
+}
+
+static void
+voodoo_span_level_init(voodoo_span_level_t *span_level, const voodoo_params_t *params, const voodoo_state_t *state, int tmu, int lod_bias)
+{
+    const double max_steps       = 16384.0;                /*no pixel is more lines and columns away from the start values*/
+    const double max_stw         = (double) (1ULL << 62);  /*S, T and W cannot overflow*/
+    /*Doubles are rounded by 2 ^ -53 of their value. A difference like dSdX * W - S * dWdX can cancel out, and what is left is off
+      by that part of its terms, times the few dozen steps here and in voodoo_span_part_lod_base(): far below 2 ^ -40.*/
+    const double max_error       = 1.0 / (double) (1ULL << 40);
+    const int    bias_shift      = (lod_bias >> 7) + 16;   /*4 ^ (lod_bias / 256) = 2 ^ (lod_bias / 128), at least 2 ^ -16*/
+    const double s               = (double) state->tmu[tmu].base_s;
+    const double t               = (double) state->tmu[tmu].base_t;
+    const double w               = (double) state->tmu[tmu].base_w;
+    const double dsdx            = (double) params->tmu[tmu].dSdX;
+    const double dtdx            = (double) params->tmu[tmu].dTdX;
+    const double dwdx            = (double) params->tmu[tmu].dWdX;
+    const double dsdy            = (double) params->tmu[tmu].dSdY;
+    const double dtdy            = (double) params->tmu[tmu].dTdY;
+    const double dwdy            = (double) params->tmu[tmu].dWdY;
+    const double max_st_gradient = MAX(MAX(fabs(dsdx), fabs(dtdx)), MAX(fabs(dsdy), fabs(dtdy)));
+    const double max_w_gradient  = MAX(fabs(dwdx), fabs(dwdy));
+    const double max_st          = MAX(fabs(s), fabs(t)) + max_st_gradient * max_steps;
+    const double max_w           = fabs(w) + max_w_gradient * max_steps;
+    const double rounding        = (max_st_gradient * max_w + max_st * max_w_gradient) * max_error;
+
+    span_level->lod_min    = state->lod_min[tmu];
+    span_level->lod_max    = state->lod_max[tmu];
+    span_level->usable     = span_level->lod_min <= span_level->lod_max && max_st < max_stw && max_w < max_stw;
+    span_level->bias_scale = (double) (1U << bias_shift) / 65536.0 * ((lod_bias & 0x40) ? 1.4142135623730951 : 1.0);
+    span_level->dsdx_w     = dsdx * w - s * dwdx;
+    span_level->dtdx_w     = dtdx * w - t * dwdx;
+    span_level->dsdy_w     = dsdy * w - s * dwdy;
+    span_level->dtdy_w     = dtdy * w - t * dwdy;
+    span_level->s_change   = dsdx * dwdy - dsdy * dwdx;
+    span_level->t_change   = dtdx * dwdy - dtdy * dwdx;
+    span_level->rounding   = rounding * rounding;
+    voodoo_span_level_set(span_level, span_level->lod_min >> 8);
+}
+
+/*The lowest square of the values from a to b*/
+static inline double
+voodoo_lowest_square(double a, double b)
+{
+    return (a * b <= 0.0) ? 0.0 : MIN(a * a, b * b);
+}
+
+/*The mip level of a span if all its pixels are sure to get the same one, else -1. Nearly all spans have one, and then neither
+  a LOD for every part is needed nor the parts.
+
+  4 ^ LOD is (longer gradient * W) ^ 2 / W ^ 4. While W is positive, the values at both ends of the span limit it for all
+  pixels in between. line, start_x and end_x count from the start values.*/
+static inline int
+voodoo_span_level(voodoo_span_level_t *span_level, int line, int start_x, int end_x, int64_t start_w, int64_t end_w)
+{
+    const uint64_t max_w = 1ULL << 40; /*leaves 8 bits of (1 << 48) / W, enough for its log2*/
+    double         dsdx_w, dtdx_w;
+    double         start_dsdy_w, start_dtdy_w;
+    double         end_dsdy_w, end_dtdy_w;
+    double         x_squared, start_y_squared, end_y_squared, lowest_y_squared;
+    double         start_w2, end_w2;
+    double         min_w4, max_w4;
+    double         highest, lowest;
+
+    if (((uint64_t) start_w - 1) >= max_w || ((uint64_t) end_w - 1) >= max_w)
+        return -1;
+
+    dsdx_w       = span_level->dsdx_w + span_level->s_change * line;
+    dtdx_w       = span_level->dtdx_w + span_level->t_change * line;
+    start_dsdy_w = span_level->dsdy_w - span_level->s_change * start_x;
+    start_dtdy_w = span_level->dtdy_w - span_level->t_change * start_x;
+    end_dsdy_w   = span_level->dsdy_w - span_level->s_change * end_x;
+    end_dtdy_w   = span_level->dtdy_w - span_level->t_change * end_x;
+
+    x_squared        = dsdx_w * dsdx_w + dtdx_w * dtdx_w;
+    start_y_squared  = start_dsdy_w * start_dsdy_w + start_dtdy_w * start_dtdy_w;
+    end_y_squared    = end_dsdy_w * end_dsdy_w + end_dtdy_w * end_dtdy_w;
+    lowest_y_squared = voodoo_lowest_square(start_dsdy_w, end_dsdy_w) + voodoo_lowest_square(start_dtdy_w, end_dtdy_w);
+    highest          = MAX(x_squared, MAX(start_y_squared, end_y_squared)) + span_level->rounding;
+    lowest           = MAX(x_squared, lowest_y_squared) - span_level->rounding;
+
+    start_w2 = (double) start_w * (double) start_w;
+    end_w2   = (double) end_w * (double) end_w;
+    min_w4   = MIN(start_w2, end_w2) * MIN(start_w2, end_w2);
+    max_w4   = MAX(start_w2, end_w2) * MAX(start_w2, end_w2);
+
+    /*Try the level of the span before first, that saves the division*/
+    if (!(highest < min_w4 * span_level->level_high && lowest >= max_w4 * span_level->level_low)) {
+        const double scale = highest / min_w4 * span_level->bias_scale;
+        uint64_t     bits;
+        int          level;
+
+        /*The exponent is twice the level*/
+        memcpy(&bits, &scale, sizeof(bits));
+        level = ((int) (bits >> 52) - 1023) >> 1;
+        level = MAX(level, span_level->lod_min >> 8);
+        level = MIN(level, span_level->lod_max >> 8);
+
+        voodoo_span_level_set(span_level, level);
+        if (!(highest < min_w4 * span_level->level_high && lowest >= max_w4 * span_level->level_low))
+            return -1;
+    }
+
+    return span_level->level;
+}
+
 typedef struct voodoo_texture_state_t {
     int s, t;
     int w_mask, h_mask;
@@ -975,6 +1107,7 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
     int lod_bias[2];
     int tmu_needs_lod[2] = { 0, 0 };
     int lod_per_span_part;
+    voodoo_span_level_t span_level[2];
     const int first_line = ystart;
 #ifndef NO_CODEGEN
     uint8_t (*voodoo_draw)(voodoo_state_t * state, voodoo_params_t * params, int x, int real_y);
@@ -1006,6 +1139,7 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
     for (uint8_t tmu = 0; tmu < 2; tmu++) {
         triangle_lod_base[tmu] = voodoo_triangle_lod_base(params, tmu);
         lod_bias[tmu]          = voodoo_lod_bias(params, tmu);
+        state->tmu[tmu].lod    = triangle_lod_base[tmu] + lod_bias[tmu];
     }
 
     /*Only for the units the pixels are sampled from, see voodoo_tmu_fetch_and_blend() and its callers*/
@@ -1016,7 +1150,19 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
         tmu_needs_lod[0] = !only_tmu1 && (params->textureMode[0] & TEXTUREMODE_TPERSP_ST);
         tmu_needs_lod[1] = !only_tmu0 && (params->textureMode[1] & TEXTUREMODE_TPERSP_ST);
     }
-    lod_per_span_part = tmu_needs_lod[0] || tmu_needs_lod[1];
+
+    for (uint8_t tmu = 0; tmu < 2; tmu++) {
+        /*Without mipmaps the limits are the same, and the LOD does not matter*/
+        if (state->lod_min[tmu] == state->lod_max[tmu])
+            tmu_needs_lod[tmu] = 0;
+        if (tmu_needs_lod[tmu])
+            voodoo_span_level_init(&span_level[tmu], params, state, tmu, lod_bias[tmu]);
+    }
+    /*Blending with the fraction of the LOD needs more than the level*/
+    if (tc_mselect == TC_MSELECT_LOD_FRAC || tca_mselect == TCA_MSELECT_LOD_FRAC)
+        span_level[0].usable = 0;
+    if (tc_mselect_1 == TC_MSELECT_LOD_FRAC || tca_mselect_1 == TCA_MSELECT_LOD_FRAC)
+        span_level[1].usable = 0;
 
     if ((params->fbzMode & 1) && (ystart < params->clipLowY))
         ystart = params->clipLowY;
@@ -1144,8 +1290,32 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
         state->texel_count = 0;
         span_end_x         = x2;
 
-        /*Draw the span in parts, perspective-corrected textures get a base LOD for every part, see voodoo_update_span_part_lod().
-          The recompiled code reads state->x, state->x2 and state->tmu[].lod on every call, so it draws one part per call.*/
+        lod_per_span_part = 0;
+        for (uint8_t tmu = 0; tmu < 2; tmu++) {
+            const int64_t start_w = tmu ? state->tmu1_w : state->tmu0_w;
+            const int     length  = x2 - x;
+            int           level   = -1;
+
+            if (!tmu_needs_lod[tmu])
+                continue;
+
+            if (span_level[tmu].usable)
+                level = voodoo_span_level(&span_level[tmu], state->y - first_line, dx, dx + length, start_w, start_w + params->tmu[tmu].dWdX * length);
+
+            if (level >= 0) {
+                /*With both limits at the level the LOD does not matter*/
+                state->lod_min[tmu] = level << 8;
+                state->lod_max[tmu] = level << 8;
+            } else {
+                state->lod_min[tmu] = span_level[tmu].lod_min;
+                state->lod_max[tmu] = span_level[tmu].lod_max;
+                lod_per_span_part   = 1;
+            }
+        }
+
+        /*Unless every unit has one mip level, draw the span in parts: perspective-corrected textures get a base LOD for
+          every part, see voodoo_update_span_part_lod(). The recompiled code reads state->x, state->x2 and state->tmu[].lod
+          on every call, so it draws one part per call.*/
         do {
             if (lod_per_span_part) {
                 const int span_part_last_offset = VOODOO_LOD_SPAN_PART_PIXELS - 1;
@@ -1640,9 +1810,6 @@ voodoo_triangle(voodoo_t *voodoo, voodoo_params_t *params, int odd_even)
     int            dx;
     int            dy;
 
-    int      LOD;
-    int      lodbias;
-
     state.dx1 = state.dx2 = 0;
 
     dx = 8 - (params->vertexAx & 0xf);
@@ -1746,15 +1913,6 @@ voodoo_render_log("voodoo_triangle %i %i %i : vA %f, %f  vB %f, %f  vC %f, %f f 
     state.y    = (state.vertexAy + 8) >> 4;
     state.ydir = 1;
 
-    LOD     = voodoo_triangle_lod_base(params, 0);
-    lodbias = voodoo_lod_bias(params, 0);
-
-    state.tmu[0].lod = LOD + lodbias;
-
-    LOD     = voodoo_triangle_lod_base(params, 1);
-    lodbias = voodoo_lod_bias(params, 1);
-
-    state.tmu[1].lod = LOD + lodbias;
     state.stipple = params->stipple;
 
     voodoo_half_triangle(voodoo, params, &state, vertexAy_adjusted, vertexCy_adjusted, odd_even);
