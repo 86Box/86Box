@@ -4757,7 +4757,7 @@ msgstr ""
 msgid "Commands"
 msgstr ""
 
-msgid "Show or hide debugger commands (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
 msgstr ""
 
 msgid "Hex bytes"
@@ -4781,13 +4781,13 @@ msgstr ""
 msgid "Memory search"
 msgstr ""
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
 
 msgid "Find previous"
 msgstr ""
 
-msgid "Search upwards from the selection (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
 msgstr ""
 
 msgid "Find next"

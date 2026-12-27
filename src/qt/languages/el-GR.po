@@ -4970,8 +4970,8 @@ msgstr "Εξαγωγή…"
 msgid "Commands"
 msgstr "Εντολές"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Εμφάνιση ή απόκρυψη εντολών αποσφαλμάτωσης (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Εμφάνιση ή απόκρυψη εντολών αποσφαλμάτωσης (%1)"
 
 msgid "Hex bytes"
 msgstr "Δεκαεξαδικά bytes"
@@ -4997,16 +4997,16 @@ msgstr ""
 msgid "Memory search"
 msgstr "Αναζήτηση μνήμης"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
-"Το Ctrl+F εστιάζει σε αυτό το πλαίσιο; Το Enter ή το F3 εντοπίζει την "
-"επόμενη αντιστοίχιση, ενώ το Shift+F3 την προηγούμενη."
+"Το %1 εστιάζει σε αυτό το πλαίσιο; Το Enter ή το F3 εντοπίζει την "
+"επόμενη αντιστοίχιση, ενώ το %2 την προηγούμενη."
 
 msgid "Find previous"
 msgstr "Εύρεση προηγούμενου"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Αναζήτηση προς τα πάνω από την επιλογή (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Αναζήτηση προς τα πάνω από την επιλογή (%1)"
 
 msgid "Find next"
 msgstr "Εύρεση επόμενου"

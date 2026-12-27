@@ -4851,8 +4851,8 @@ msgstr "傾印…"
 msgid "Commands"
 msgstr "命令"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "顯示或隱藏除錯器命令 (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "顯示或隱藏除錯器命令 (%1)"
 
 msgid "Hex bytes"
 msgstr "16 進制位元組"
@@ -4875,14 +4875,14 @@ msgstr "查找何者: 16 進制位元組、文字、或小端序 16 進制值 (�
 msgid "Memory search"
 msgstr "記憶體搜尋"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr "Ctrl+F 移焦至此輸入框；Enter 或 F3 找尋下一個匹配，Shift+F3 找上一個。"
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "%1 移焦至此輸入框；Enter 或 F3 找尋下一個匹配，%2 找上一個。"
 
 msgid "Find previous"
 msgstr "找尋上一個"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "在選取中往回搜尋 (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "在選取中往回搜尋 (%1)"
 
 msgid "Find next"
 msgstr "找尋下一個"

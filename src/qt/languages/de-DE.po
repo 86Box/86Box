@@ -4825,8 +4825,8 @@ msgstr "Datensatzausgabe…"
 msgid "Commands"
 msgstr "Befehle"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Debugger-Befehle ein- oder ausblenden (Strg+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Debugger-Befehle ein- oder ausblenden (%1)"
 
 msgid "Hex bytes"
 msgstr "Hexadezimal-Bytes"
@@ -4849,14 +4849,14 @@ msgstr "Worauf Sie achten sollten: Rohe Hexadezimal-Bytes, Text oder ein im Litt
 msgid "Memory search"
 msgstr "Speichersuche"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr "Mit Strg+F wird dieses Feld markiert; mit Enter oder F3 wird die nächste Übereinstimmung gesucht, mit Umschalt+F3 die vorherige."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "Mit %1 wird dieses Feld markiert; mit Enter oder F3 wird die nächste Übereinstimmung gesucht, mit %2 die vorherige."
 
 msgid "Find previous"
 msgstr "Vorherige anzeigen"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Von der Auswahl aus nach oben suchen (Umschalt+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Von der Auswahl aus nach oben suchen (%1)"
 
 msgid "Find next"
 msgstr "Weiter suchen"

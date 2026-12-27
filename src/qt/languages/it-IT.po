@@ -4922,8 +4922,8 @@ msgstr "Esporta…"
 msgid "Commands"
 msgstr "Comandi"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Mostra o nascondi i comandi del debugger (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Mostra o nascondi i comandi del debugger (%1)"
 
 msgid "Hex bytes"
 msgstr "Byte hex"
@@ -4946,14 +4946,14 @@ msgstr "Specifica cosa cercare: byte esadecimali grezzi, testo o un valore esade
 msgid "Memory search"
 msgstr "Ricerca nella memoria"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr "Ctrl+F seleziona questa casella; Invio o F3 trova la corrispondenza successiva, Maiusc+F3 quella precedente."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "%1 seleziona questa casella; Invio o F3 trova la corrispondenza successiva, %2 quella precedente."
 
 msgid "Find previous"
 msgstr "Trova prec."
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Cerca verso l'alto a partire dalla selezione (Maiusc+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Cerca verso l'alto a partire dalla selezione (%1)"
 
 msgid "Find next"
 msgstr "Trova succ."

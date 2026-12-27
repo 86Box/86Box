@@ -4852,8 +4852,8 @@ msgstr "转储…"
 msgid "Commands"
 msgstr "命令"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "显示或隐藏调试器命令(Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "显示或隐藏调试器命令(%1)"
 
 msgid "Hex bytes"
 msgstr "十六进制"
@@ -4877,14 +4877,14 @@ msgstr "查找内容: 原始十六进制字节、文本，或按小端序存放�
 msgid "Memory search"
 msgstr "内存搜索"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr "Ctrl+F 聚焦此框， Enter 或 F3 查找下一个匹配，Shift+F3 查找上一个。"
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "%1 聚焦此框， Enter 或 F3 查找下一个匹配，%2 查找上一个。"
 
 msgid "Find previous"
 msgstr "查找上一个"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "从选块向上搜索(Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "从选块向上搜索(%1)"
 
 msgid "Find next"
 msgstr "查找下一个"

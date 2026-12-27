@@ -4792,8 +4792,8 @@ msgstr "Výpis…"
 msgid "Commands"
 msgstr "Príkazy"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Zobraziť alebo skryť príkazy debuggera (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Zobraziť alebo skryť príkazy debuggera (%1)"
 
 msgid "Hex bytes"
 msgstr "Hex bajty"
@@ -4816,14 +4816,14 @@ msgstr "Čo hľadať: surové hex bajty, text alebo hex hodnotu uloženú v litt
 msgid "Memory search"
 msgstr "Vyhľadávanie v pamäti"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr "Ctrl+F presunie fokus na toto pole; Enter alebo F3 nájde ďalšiu zhodu, Shift+F3 predchádzajúcu."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "%1 presunie fokus na toto pole; Enter alebo F3 nájde ďalšiu zhodu, %2 predchádzajúcu."
 
 msgid "Find previous"
 msgstr "Nájsť predchádzajúce"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Hľadať smerom nahor od výberu (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Hľadať smerom nahor od výberu (%1)"
 
 msgid "Find next"
 msgstr "Nájsť ďalšie"

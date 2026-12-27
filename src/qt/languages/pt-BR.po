@@ -4847,8 +4847,8 @@ msgstr "Despejo…"
 msgid "Commands"
 msgstr "Comandos"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Mostrar ou esconder comandos do depurador (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Mostrar ou esconder comandos do depurador (%1)"
 
 msgid "Hex bytes"
 msgstr "Bytes hex"
@@ -4871,14 +4871,14 @@ msgstr "O que procurar: bytes hex brutos, texto, ou um valor hex armazenado em f
 msgid "Memory search"
 msgstr "Pesquisa de memória"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr "Ctrl+F foca nesse campo; Enter ou F3 encontra a próxima correspondência, Shift+F3 a anterior."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "%1 foca nesse campo; Enter ou F3 encontra a próxima correspondência, %2 a anterior."
 
 msgid "Find previous"
 msgstr "Encontrar anterior"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Procurar para cima da seleção (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Procurar para cima da seleção (%1)"
 
 msgid "Find next"
 msgstr "Encontrar próximo"

@@ -4908,8 +4908,8 @@ msgstr "Tallenna muisti…"
 msgid "Commands"
 msgstr "Komennot"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Näytä tai piilota virheenjäljityskomennot (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Näytä tai piilota virheenjäljityskomennot (%1)"
 
 msgid "Hex bytes"
 msgstr "Tavut heksalukuina"
@@ -4935,16 +4935,16 @@ msgstr ""
 msgid "Memory search"
 msgstr "Haku muistista"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
-"Ctrl+F siirtää kohdistimen tähän kenttään. Enter tai F3 hakee seuraavan "
-"osuman ja Vaihto+F3 edellisen."
+"%1 siirtää kohdistimen tähän kenttään. Enter tai F3 hakee seuraavan "
+"osuman ja %2 edellisen."
 
 msgid "Find previous"
 msgstr "Etsi edellinen"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Hae valinnasta ylöspäin (Vaihto+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Hae valinnasta ylöspäin (%1)"
 
 msgid "Find next"
 msgstr "Etsi seuraava"

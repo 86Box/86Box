@@ -4773,8 +4773,8 @@ msgstr "ダンプ…"
 msgid "Commands"
 msgstr "コマンド"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "デバッガーコマンドの表示/非表示 (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "デバッガーコマンドの表示/非表示 (%1)"
 
 msgid "Hex bytes"
 msgstr "16進バイト"
@@ -4797,14 +4797,14 @@ msgstr "検索対象: 生の16進バイト、テキスト、または16進表示
 msgid "Memory search"
 msgstr "メモリ検索"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr "Ctrl+Fでこのボックスにフォーカスします。EnterまたはF3で次の一致、Shift+F3で前の一致を検索します。"
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "%1でこのボックスにフォーカスします。EnterまたはF3で次の一致、%2で前の一致を検索します。"
 
 msgid "Find previous"
 msgstr "前を検索"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "選択範囲から上方向に検索 (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "選択範囲から上方向に検索 (%1)"
 
 msgid "Find next"
 msgstr "次を検索"

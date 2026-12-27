@@ -4801,8 +4801,8 @@ msgstr "Izvozi…"
 msgid "Commands"
 msgstr "Ukazi"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Pokaži ali skrij ukaze razhroščevalnika (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Pokaži ali skrij ukaze razhroščevalnika (%1)"
 
 msgid "Hex bytes"
 msgstr "Šestnajstiški bajti"
@@ -4825,14 +4825,14 @@ msgstr "Kaj iskati: surove šestnajstiške bajte, besedilo ali šestnajstiško v
 msgid "Memory search"
 msgstr "Iskanje po pomnilniku"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr "Ctrl+F izbere to polje; Enter ali F3 poišče naslednji zadetek, Shift+F3 prejšnjega."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "%1 izbere to polje; Enter ali F3 poišče naslednji zadetek, %2 prejšnjega."
 
 msgid "Find previous"
 msgstr "Najdi prejšnji"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Išči navzgor od izbora (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Išči navzgor od izbora (%1)"
 
 msgid "Find next"
 msgstr "Najdi naslednji"

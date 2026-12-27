@@ -4784,8 +4784,8 @@ msgstr "Volcar…"
 msgid "Commands"
 msgstr "Comandos"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Mostrar u ocultar los comandos del depurador (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Mostrar u ocultar los comandos del depurador (%1)"
 
 msgid "Hex bytes"
 msgstr "Bytes hexadecimales"
@@ -4808,14 +4808,14 @@ msgstr "Qué buscar: bytes hexadecimales sin procesar, texto o un valor hexadeci
 msgid "Memory search"
 msgstr "Búsqueda en memoria"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr "Ctrl+F da el foco a este cuadro; Intro o F3 busca la siguiente coincidencia, Shift+F3 la anterior."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "%1 da el foco a este cuadro; Intro o F3 busca la siguiente coincidencia, %2 la anterior."
 
 msgid "Find previous"
 msgstr "Buscar anterior"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Buscar hacia arriba desde la selección (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Buscar hacia arriba desde la selección (%1)"
 
 msgid "Find next"
 msgstr "Buscar siguiente"

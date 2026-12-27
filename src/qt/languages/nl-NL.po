@@ -4924,8 +4924,8 @@ msgstr "Dump…"
 msgid "Commands"
 msgstr "Opdrachten"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Toon of verberg debuggeropdrachten (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Toon of verberg debuggeropdrachten (%1)"
 
 msgid "Hex bytes"
 msgstr "Hexadecimale bytes"
@@ -4950,16 +4950,16 @@ msgstr ""
 msgid "Memory search"
 msgstr "Geheugen doorzoeken"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
-"Ctrl+F voor focus op dit veld; Enter of F3 voor de volgende "
-"zoekovereenkomst, Shift+F3 voor de vorige."
+"%1 voor focus op dit veld; Enter of F3 voor de volgende "
+"zoekovereenkomst, %2 voor de vorige."
 
 msgid "Find previous"
 msgstr "Vind vorige"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Vooruit zoeken vanaf de selectie (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Vooruit zoeken vanaf de selectie (%1)"
 
 msgid "Find next"
 msgstr "Vind volgende"

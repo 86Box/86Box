@@ -4854,8 +4854,8 @@ msgstr "Дамп…"
 msgid "Commands"
 msgstr "Команды"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Показать или скрыть команды отладчика (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Показать или скрыть команды отладчика (%1)"
 
 msgid "Hex bytes"
 msgstr "Hex-байты"
@@ -4878,14 +4878,14 @@ msgstr "Что искать: сырые hex-байты, текст или hex-з
 msgid "Memory search"
 msgstr "Поиск в памяти"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr "Ctrl+F переводит фокус в это поле; Enter или F3 — следующее совпадение, Shift+F3 — предыдущее."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "%1 переводит фокус в это поле; Enter или F3 — следующее совпадение, %2 — предыдущее."
 
 msgid "Find previous"
 msgstr "Найти предыдущее"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Искать вверх от выделения (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Искать вверх от выделения (%1)"
 
 msgid "Find next"
 msgstr "Найти следующее"

@@ -4827,8 +4827,8 @@ msgstr "Bolca…"
 msgid "Commands"
 msgstr "Ordres"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Mostra o amaga les ordres del depurador (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Mostra o amaga les ordres del depurador (%1)"
 
 msgid "Hex bytes"
 msgstr "Bytes hex"
@@ -4851,14 +4851,14 @@ msgstr "Què cercar: bytes hexadecimals en brut, text, o un valor hexadecimal em
 msgid "Memory search"
 msgstr "Cerca a la memòria"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr "Ctrl+F posa el focus en aquest quadre; Retorn o F3 cerca la coincidència següent, Shift+F3 l'anterior."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "%1 posa el focus en aquest quadre; Retorn o F3 cerca la coincidència següent, %2 l'anterior."
 
 msgid "Find previous"
 msgstr "Cerca l'anterior"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Cerca cap amunt des de la selecció (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Cerca cap amunt des de la selecció (%1)"
 
 msgid "Find next"
 msgstr "Cerca el següent"

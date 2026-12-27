@@ -4929,8 +4929,8 @@ msgstr "Вивантажити…"
 msgid "Commands"
 msgstr "Команди"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Показати або приховати команди налагоджувача (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Показати або приховати команди налагоджувача (%1)"
 
 msgid "Hex bytes"
 msgstr "Hex-байти"
@@ -4955,16 +4955,16 @@ msgstr ""
 msgid "Memory search"
 msgstr "Пошук в пам'яті"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
-"Ctrl+F встановлює фокус у це поле; Enter або F3 знаходить наступний збіг, а "
-"Shift+F3 — попередній."
+"%1 встановлює фокус у це поле; Enter або F3 знаходить наступний збіг, а "
+"%2 — попередній."
 
 msgid "Find previous"
 msgstr "Знайти попередній"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Шукати вгору від вибору (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Шукати вгору від вибору (%1)"
 
 msgid "Find next"
 msgstr "Знайти наступний"
