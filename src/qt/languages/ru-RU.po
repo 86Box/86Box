@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-27 20:31+0000\n"
-"Last-Translator: lcpmd <141961472+lcpmd@users.noreply.github.com>\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -2731,7 +2731,7 @@ msgid "Expansion bus devices"
 msgstr "Устройства шины расширения"
 
 msgid "&Expansion bus devices…"
-msgstr "&Устройства шины расширения"
+msgstr "&Устройства шины расширения…"
 
 msgid "Download file"
 msgstr "Скачать файл"
