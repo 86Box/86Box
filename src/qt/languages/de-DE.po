@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-27 08:52+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: German <https://weblate.86box.net/projects/86box/86box/de/>\n"
 "Language: de-DE\n"
 "MIME-Version: 1.0\n"
@@ -4314,7 +4314,7 @@ msgid "Export EDID"
 msgstr "EDID exportieren"
 
 msgid "EDID file \"%s\" is invalid."
-msgstr "Die EDID-Datei \"%\" ist ungültig."
+msgstr "Die EDID-Datei \"%s\" ist ungültig."
 
 msgid "EDID file \"%s\" is too large."
 msgstr "Die EDID-Datei \"%s\" ist zu groß."
@@ -5046,8 +5046,8 @@ msgstr "geleert"
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
-msgstr[0] "%1 Haltepunkt, lineare Adressen:"
-msgstr[1] "%1 Haltepunkte, lineare Adressen:"
+msgstr[0] "%n Haltepunkt, lineare Adressen:"
+msgstr[1] "%n Haltepunkte, lineare Adressen:"
 
 msgid "Pause the processor before accessing I/O ports."
 msgstr "Halten Sie den Prozessor an, bevor auf I/O-Anschlüsse zugreifen wird."
