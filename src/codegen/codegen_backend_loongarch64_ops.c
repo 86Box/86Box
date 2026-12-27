@@ -113,6 +113,7 @@
 #    define OPCODE_XORI              0x03c00000
 #    define OPCODE_LU12I_W           0x14000000
 #    define OPCODE_LU32I_D           0x16000000
+#    define OPCODE_PCALAU12I         0x1a000000
 
 #    define OPCODE_SLLI_W            0x00408000
 #    define OPCODE_SLLI_D            0x00410000
@@ -326,6 +327,11 @@ void
 host_loong64_LU52I_D(codeblock_t *block, int dst_reg, int src_reg, uint32_t imm_data)
 {
     codegen_addlong(block, OPCODE_LU52I_D | Rd(dst_reg) | Rj(src_reg) | IMM12(imm_data));
+}
+void
+host_loong64_PCALAU12I(codeblock_t *block, int dst_reg, int32_t imm_data)
+{
+    codegen_addlong(block, OPCODE_PCALAU12I | Rd(dst_reg) | IMM20(imm_data));
 }
 
 /*Moves / field ops.*/

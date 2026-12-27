@@ -34,7 +34,9 @@
 #    include "codegen_backend.h"
 #    include "codegen_backend_loongarch64_defs.h"
 #    include "codegen_backend_loongarch64.h"
+#    include "codegen_ir.h"
 #    include "codegen_ir_defs.h"
+#    include "codegen_reg.h"
 
 #    define HOST_REG_GET(reg) (IREG_GET_REG(reg) &0x1f)
 
@@ -289,36 +291,152 @@ codegen_exit_arm(codeblock_t *block, int add, void *route)
     host_loong64_jump(block, (uintptr_t) route);
 }
 
+/*A lazy site's exit (codegen_lazy_site): the branch goes to a stub after the
+  block that makes the site's stores, then leaves as the exit would.
+  Identical stubs are emitted once.*/
+typedef struct lazy_stub_t {
+    uint32_t                  *patch;
+    const codegen_lazy_list_t *list;
+    void                      *route;
+    int                        add;
+    void                      *addr;
+} lazy_stub_t;
+
+static lazy_stub_t lazy_stubs[CODEGEN_LAZY_SITES_MAX];
+static int         nr_lazy_stubs;
+
 static void
-codegen_exit_branch_ne(codeblock_t *block, uop_t *uop, int reg, void *route)
+codegen_lazy_exit(int add, uint32_t *patch, void *route)
 {
-    void     *dest = codegen_exit_dest(route, uop->imm_data2);
+    lazy_stub_t *stub;
+
+    if (nr_lazy_stubs == CODEGEN_LAZY_SITES_MAX)
+        fatal("codegen_lazy_exit - out of stubs\n");
+    stub        = &lazy_stubs[nr_lazy_stubs++];
+    stub->patch = patch;
+    stub->list  = codegen_lazy_site;
+    stub->route = route;
+    stub->add   = add;
+}
+
+static int
+lazy_stubs_match(const lazy_stub_t *a, const lazy_stub_t *b)
+{
+    if ((a->route != b->route) || (a->add != b->add) || (a->list->nr != b->list->nr))
+        return 0;
+    for (int i = 0; i < a->list->nr; i++) {
+        const codegen_lazy_store_t *sa = &a->list->stores[i];
+        const codegen_lazy_store_t *sb = &b->list->stores[i];
+
+        if ((sa->ireg != sb->ireg) || (sa->host_reg != sb->host_reg) || (sa->imm != sb->imm))
+            return 0;
+    }
+    return 1;
+}
+
+#    define LAZY_STUB_HASH_BITS 6
+static uint32_t
+lazy_stub_hash(const lazy_stub_t *stub)
+{
+    uint64_t h = ((uintptr_t) stub->route ^ ((uint64_t) (uint32_t) stub->add << 32) ^ (uint64_t) stub->list->nr) * 0x9e3779b97f4a7c15ull;
+
+    for (int i = 0; i < stub->list->nr; i++) {
+        const codegen_lazy_store_t *store = &stub->list->stores[i];
+
+        h = (h ^ store->imm ^ ((uint64_t) store->ireg << 32) ^ ((uint64_t) store->host_reg << 40)) * 0x9e3779b97f4a7c15ull;
+    }
+    return (uint32_t) (h >> (64 - LAZY_STUB_HASH_BITS));
+}
+
+void
+codegen_lazy_stubs_emit(codeblock_t *block)
+{
+    int16_t first[1 << LAZY_STUB_HASH_BITS];
+    int16_t next[CODEGEN_LAZY_SITES_MAX];
+
+    for (int h = 0; h < (1 << LAZY_STUB_HASH_BITS); h++)
+        first[h] = -1;
+    for (int i = 0; i < nr_lazy_stubs; i++) {
+        lazy_stub_t   *stub = &lazy_stubs[i];
+        const uint32_t h    = lazy_stub_hash(stub);
+        int            j;
+
+        for (j = first[h]; j >= 0; j = next[j]) {
+            if (lazy_stubs_match(stub, &lazy_stubs[j]))
+                break;
+        }
+        if (j >= 0)
+            stub->addr = lazy_stubs[j].addr;
+        else {
+            void *dest = codegen_exit_dest(stub->route, stub->add);
+
+            next[i]  = first[h];
+            first[h] = i;
+            codegen_alloc(block, 4);
+            stub->addr = &block_write_data[block_pos];
+            codegen_reg_lazy_stores(block, stub->list);
+            if (dest)
+                host_loong64_jump(block, (uintptr_t) dest);
+            else {
+                codegen_alloc(block, EXIT_ARM_SIZE);
+                codegen_exit_arm(block, stub->add, stub->route);
+            }
+        }
+        host_loong64_branch_set_offset(stub->patch, stub->addr);
+    }
+    nr_lazy_stubs = 0;
+}
+
+static void
+codegen_exit_branch_ne_add(codeblock_t *block, int add, int reg, void *route)
+{
+    void     *dest = codegen_exit_dest(route, add);
     uint32_t *skip;
 
+    if (codegen_lazy_site && codegen_lazy_site->nr) {
+        codegen_lazy_exit(add, host_loong64_BNE_(block, reg, REG_ZERO), route);
+        return;
+    }
     if (dest) {
         host_loong64_branch_reg_ne(block, reg, REG_ZERO, dest);
         return;
     }
     codegen_alloc(block, EXIT_ARM_SIZE);
     skip = host_loong64_BEQ_(block, reg, REG_ZERO);
-    codegen_exit_arm(block, uop->imm_data2, route);
+    codegen_exit_arm(block, add, route);
     host_loong64_branch_set_offset(skip, &block_write_data[block_pos]);
 }
 
 static void
-codegen_exit_branch_eq(codeblock_t *block, uop_t *uop, int reg, void *route)
+codegen_exit_branch_ne(codeblock_t *block, uop_t *uop, int reg, void *route)
 {
-    void     *dest = codegen_exit_dest(route, uop->imm_data2);
+    codegen_exit_branch_ne_add(block, uop->imm_data2, reg, route);
+}
+
+static void
+codegen_exit_branch_eq_add(codeblock_t *block, int add, int reg, void *route)
+{
+    void     *dest = codegen_exit_dest(route, add);
     uint32_t *skip;
 
+    if (codegen_lazy_site && codegen_lazy_site->nr) {
+        codegen_lazy_exit(add, host_loong64_BEQ_(block, reg, REG_ZERO), route);
+        return;
+    }
     if (dest) {
         host_loong64_branch_reg_eq(block, reg, REG_ZERO, dest);
         return;
     }
     codegen_alloc(block, EXIT_ARM_SIZE);
     skip = host_loong64_BNE_(block, reg, REG_ZERO);
-    codegen_exit_arm(block, uop->imm_data2, route);
+    codegen_exit_arm(block, add, route);
     host_loong64_branch_set_offset(skip, &block_write_data[block_pos]);
+}
+
+static void
+codegen_exit_branch_eq(codeblock_t *block, uop_t *uop, int reg, void *route)
+{
+    codegen_exit_branch_eq_add(block, uop->imm_data2, reg, route);
 }
 
 static int
@@ -526,6 +644,24 @@ codegen_CMP_IMM_JZ_DEST(codeblock_t *block, uop_t *uop)
         host_loong64_XOR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
     } else
         fatal("CMP_IMM_JZ_DEST %02x\n", uop->src_reg_a_real);
+
+    uop->p = host_loong64_BEQ_(block, REG_TEMP, REG_ZERO);
+
+    return 0;
+}
+
+static int
+codegen_TEST_IMM_JZ_DEST(codeblock_t *block, uop_t *uop)
+{
+    int src_reg  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_size = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_L(src_size) || REG_IS_W(src_size)) {
+        uint64_t mask = REG_IS_W(src_size) ? ((uint64_t) uop->imm_data & 0xffff) : (uint64_t) (uint32_t) uop->imm_data;
+
+        host_loong64_AND_IMM(block, REG_TEMP, src_reg, mask);
+    } else
+        fatal("TEST_IMM_JZ_DEST %02x\n", uop->src_reg_a_real);
 
     uop->p = host_loong64_BEQ_(block, REG_TEMP, REG_ZERO);
 
@@ -1092,6 +1228,407 @@ codegen_LOAD_SEG(codeblock_t *block, uop_t *uop)
     return 0;
 }
 
+enum {
+    MEM_INL_B,
+    MEM_INL_BH,
+    MEM_INL_W,
+    MEM_INL_L,
+    MEM_INL_Q,
+    MEM_INL_SINGLE,
+    MEM_INL_DOUBLE
+};
+
+static int
+mem_inl_size(int kind)
+{
+    switch (kind) {
+        case MEM_INL_B:
+        case MEM_INL_BH:
+            return 1;
+        case MEM_INL_W:
+            return 2;
+        case MEM_INL_L:
+        case MEM_INL_SINGLE:
+            return 4;
+        default:
+            return 8;
+    }
+}
+
+/*A cold path, emitted after the block (codegen_mem_cold_emit). With more
+  accesses in a block than entries, the rest get theirs in place behind a
+  branch over it.*/
+#    define MEM_COLD_MAX 256
+
+typedef struct mem_cold_t {
+    uint32_t            *branch;
+    void                *ret;
+    void                *rout;
+    void                *late;  /*codegen_mem_late_rout, or NULL*/
+    int                  is_hi; /*Looked up in the _hi table*/
+    codegen_lazy_list_t *lazy;
+    int                  add;
+    int                  kind;
+    int                  store;
+    int                  reg; /*Load destination, store source, or -1 for imm*/
+    uint32_t             imm;
+} mem_cold_t;
+
+static mem_cold_t mem_cold[MEM_COLD_MAX];
+static int        nr_mem_cold;
+
+/*GR[reg] = table, via pcalau12i [+ ori] when within +-2 GiB of PC.*/
+static void
+mem_inl_table(codeblock_t *block, int reg, const uintptr_t *table)
+{
+    uint8_t *pc;
+    int64_t  page_delta;
+
+    codegen_alloc(block, 8);
+    pc         = &block_write_data[block_pos];
+    page_delta = ((int64_t) ((uintptr_t) table & ~(uintptr_t) 0xfff) -
+                  (int64_t) ((uintptr_t) pc & ~(uintptr_t) 0xfff)) >> 12;
+    if (page_delta >= -0x80000 && page_delta <= 0x7ffff) {
+        host_loong64_PCALAU12I(block, reg, (int32_t) page_delta);
+        if ((uintptr_t) table & 0xfff)
+            host_loong64_ORI(block, reg, reg, (uint32_t) ((uintptr_t) table & 0xfff));
+    } else
+        host_loong64_MOVX_IMM(block, reg, (uint64_t) (uintptr_t) table);
+}
+
+/*The entry for A0 (zero-extended 32-bit address) from readlookup2 (loads: A1)
+  or writelookup2 (stores: A3, page number in A2), in the registers the
+  routine expects past its own lookup; and a BEQ_ to the cold path when there
+  is no entry (-1) or A0 is not aligned to size. is_hi: use the _hi table.*/
+static uint32_t *
+mem_inl_lookup(codeblock_t *block, int store, int size, int is_hi)
+{
+    int page_reg  = store ? REG_A2 : REG_A1;
+    int entry_reg = store ? REG_A3 : REG_A1;
+    int tbl_reg   = store ? REG_A3 : REG_A2;
+    int scr_a     = store ? REG_A4 : REG_A2;
+    int scr_b     = store ? REG_A5 : REG_A3;
+
+    host_loong64_SHR_D_IMM(block, page_reg, REG_A0, 12);
+    if (is_hi)
+        mem_inl_table(block, tbl_reg, store ? writelookup2_hi : readlookup2_hi);
+    else
+        mem_inl_table(block, tbl_reg, store ? writelookup2 : readlookup2);
+    host_loong64_ALSL_D(block, tbl_reg, page_reg, tbl_reg, 3);
+    host_loong64_LDRX_IMM(block, entry_reg, tbl_reg, 0);
+    host_loong64_ADDI_D(block, scr_a, entry_reg, 1);
+    if (size != 1) {
+        host_loong64_ANDI(block, scr_b, REG_A0, size - 1);
+        host_loong64_MASKNEZ(block, scr_a, scr_a, scr_b);
+    }
+    return host_loong64_BEQ_(block, scr_a, REG_ZERO);
+}
+
+/*A load's result moved where the fast path puts it, from where the routine
+  (from_c = 0) or the C function (from_c = 1) leaves it.*/
+static void
+mem_cold_load_result(codeblock_t *block, const mem_cold_t *cold, int from_c)
+{
+    switch (cold->kind) {
+        case MEM_INL_B:
+            host_loong64_BFI_W(block, cold->reg, REG_A0, 0, 8);
+            break;
+        case MEM_INL_BH:
+            host_loong64_BFI_W(block, cold->reg, REG_A0, 8, 8);
+            break;
+        case MEM_INL_W:
+            host_loong64_BFI_W(block, cold->reg, REG_A0, 0, 16);
+            break;
+        case MEM_INL_L:
+            host_loong64_MOV_REG(block, cold->reg, REG_A0);
+            break;
+        case MEM_INL_SINGLE:
+            if (from_c)
+                host_loong64_MOVGR2FR_W(block, REG_V_TEMP, REG_A0);
+            host_loong64_FCVT_D_S(block, cold->reg, REG_V_TEMP);
+            break;
+        default:
+            if (from_c)
+                host_loong64_MOVGR2FR_D(block, cold->reg, REG_A0);
+            else
+                host_loong64_VMOV_F(block, cold->reg, REG_V_TEMP);
+            break;
+    }
+}
+
+static void
+mem_cold_abort_exit(codeblock_t *block, const mem_cold_t *cold)
+{
+    codegen_lazy_site = cold->lazy;
+    codegen_exit_branch_ne_add(block, cold->add, REG_A1, codegen_exit_rout);
+    codegen_lazy_site = NULL;
+}
+
+/*The store's data where the routine takes it (A1 or REG_V_TEMP).*/
+static void
+mem_cold_store_data(codeblock_t *block, const mem_cold_t *cold)
+{
+    switch (cold->kind) {
+        case MEM_INL_B:
+            if (cold->reg < 0)
+                host_loong64_mov_imm_w(block, REG_A1, cold->imm & 0xff);
+            else
+                host_loong64_ANDI(block, REG_A1, cold->reg, 0xff);
+            break;
+        case MEM_INL_BH:
+            host_loong64_UBFX_D(block, REG_A1, cold->reg, 8, 8);
+            break;
+        case MEM_INL_W:
+            if (cold->reg < 0)
+                host_loong64_mov_imm_w(block, REG_A1, cold->imm & 0xffff);
+            else
+                host_loong64_UBFX_D(block, REG_A1, cold->reg, 0, 16);
+            break;
+        case MEM_INL_L:
+            if (cold->reg < 0)
+                host_loong64_mov_imm_w(block, REG_A1, cold->imm);
+            else
+                host_loong64_MOV_REG(block, REG_A1, cold->reg);
+            break;
+        case MEM_INL_SINGLE:
+            host_loong64_FCVT_S_D(block, REG_V_TEMP, cold->reg);
+            break;
+        default:
+            host_loong64_VMOV_F(block, REG_V_TEMP, cold->reg);
+            break;
+    }
+}
+
+_Static_assert(LOOKUP_HI_FIRST == 16, "mem_cold_low_page shifts address by 16");
+
+/*The branch of an access looked up in a _hi table to where it calls the
+  whole routine: its page may have an entry in the full table (or violate
+  limit_low). NULL for another access.*/
+static uint32_t *
+mem_cold_low_page(codeblock_t *block, const mem_cold_t *cold)
+{
+    if (!cold->is_hi)
+        return NULL;
+    host_loong64_SHR_D_IMM(block, REG_TEMP, REG_A0, 16);
+    return host_loong64_BEQ_(block, REG_TEMP, REG_ZERO);
+}
+
+/*The two branches come here, where the access calls the routine with its
+  limit test, or past the lookup when it makes none.*/
+static void
+mem_cold_whole(codeblock_t *block, const mem_cold_t *cold, uint32_t *misaligned, uint32_t *low_page)
+{
+    codegen_alloc(block, 4);
+    if (misaligned)
+        host_loong64_branch_set_offset(misaligned, &block_write_data[block_pos]);
+    if (low_page)
+        host_loong64_branch_set_offset(low_page, &block_write_data[block_pos]);
+    host_loong64_call(block, cold->late ? cold->late : codegen_mem_routine_entry(cold->rout, 0));
+}
+
+static void
+mem_cold_body(codeblock_t *block, const mem_cold_t *cold)
+{
+    if (cold->store)
+        mem_cold_store_data(block, cold);
+    mem_cold_whole(block, cold, NULL, NULL);
+    mem_cold_abort_exit(block, cold);
+    if (!cold->store)
+        mem_cold_load_result(block, cold, 0);
+}
+
+/*A store with no entry for an aligned address goes straight to where the
+  routine takes it (tracked store / C path); a misaligned one and one on a
+  page the _hi table never holds go to mem_cold_whole; both share the abort
+  exit.*/
+static void
+mem_cold_store(codeblock_t *block, const mem_cold_t *cold)
+{
+    int       size       = mem_inl_size(cold->kind);
+    uint32_t *misaligned = NULL;
+    uint32_t *low_page;
+    void     *join;
+
+    mem_cold_store_data(block, cold);
+    low_page = mem_cold_low_page(block, cold);
+    if (size != 1) {
+        host_loong64_ANDI(block, REG_TEMP, REG_A0, size - 1);
+        misaligned = host_loong64_BNE_(block, REG_TEMP, REG_ZERO);
+    }
+    host_loong64_call(block, codegen_mem_routine_entry(cold->rout, 1));
+    codegen_alloc(block, 4);
+    join = &block_write_data[block_pos];
+    mem_cold_abort_exit(block, cold);
+    host_loong64_jump(block, (uintptr_t) cold->ret);
+    if (misaligned || low_page) {
+        mem_cold_whole(block, cold, misaligned, low_page);
+        host_loong64_jump(block, (uintptr_t) join);
+    }
+}
+
+/*A load with no entry for an aligned address calls the C function directly;
+  a misaligned one and one on a page the _hi table never holds go to
+  mem_cold_whole and leave their result in A0 for the shared abort exit and
+  move.*/
+static void
+mem_cold_load(codeblock_t *block, const mem_cold_t *cold)
+{
+    int       size       = mem_inl_size(cold->kind);
+    uint32_t *misaligned = NULL;
+    uint32_t *low_page   = mem_cold_low_page(block, cold);
+    void     *c_fn;
+    void     *join;
+
+    if (size == 1)
+        c_fn = (void *) readmembl;
+    else if (size == 2)
+        c_fn = (void *) readmemwl;
+    else if (size == 4)
+        c_fn = (void *) readmemll;
+    else
+        c_fn = (void *) readmemql;
+    if (size != 1) {
+        host_loong64_ANDI(block, REG_TEMP, REG_A0, size - 1);
+        misaligned = host_loong64_BNE_(block, REG_TEMP, REG_ZERO);
+    }
+    host_loong64_call(block, c_fn);
+    codegen_direct_read_8(block, REG_A1, &cpu_state.abrt);
+    codegen_alloc(block, 4);
+    join = &block_write_data[block_pos];
+    mem_cold_abort_exit(block, cold);
+    mem_cold_load_result(block, cold, 1);
+    host_loong64_jump(block, (uintptr_t) cold->ret);
+    if (misaligned || low_page) {
+        mem_cold_whole(block, cold, misaligned, low_page);
+        if (cold->kind == MEM_INL_SINGLE)
+            host_loong64_MOVFR2GR_S(block, REG_A0, REG_V_TEMP);
+        else if (size == 8)
+            host_loong64_MOVFR2GR_D(block, REG_A0, REG_V_TEMP);
+        host_loong64_jump(block, (uintptr_t) join);
+    }
+}
+
+/*The fast path ends here.*/
+static void
+mem_cold_add(codeblock_t *block, uop_t *uop, uint32_t *branch, int kind, int store, int reg, uint32_t imm, void *rout)
+{
+    mem_cold_t  local;
+    mem_cold_t *cold = (nr_mem_cold < MEM_COLD_MAX) ? &mem_cold[nr_mem_cold++] : &local;
+    uint32_t   *skip;
+
+    cold->branch = branch;
+    cold->rout   = rout;
+    cold->late   = codegen_mem_late_rout(rout, uop);
+    cold->is_hi  = uop->late_limits & LATE_LIMIT_LOW;
+    cold->lazy   = codegen_lazy_site;
+    cold->add    = uop->imm_data2;
+    cold->kind   = kind;
+    cold->store  = store;
+    cold->reg    = reg;
+    cold->imm    = imm;
+    if (cold != &local) {
+        cold->ret = &block_write_data[block_pos];
+        return;
+    }
+    skip = host_loong64_B_(block);
+    codegen_alloc(block, 4);
+    host_loong64_branch_set_offset(branch, &block_write_data[block_pos]);
+    mem_cold_body(block, cold);
+    host_loong64_branch_set_offset(skip, &block_write_data[block_pos]);
+}
+
+void
+codegen_mem_cold_reset(void)
+{
+    nr_mem_cold   = 0;
+    nr_lazy_stubs = 0;
+}
+
+/*After the block's last exit, and before the lazy stubs, which the abort
+  exits add to.*/
+void
+codegen_mem_cold_emit(codeblock_t *block)
+{
+    for (int c = 0; c < nr_mem_cold; c++) {
+        codegen_alloc(block, 4);
+        host_loong64_branch_set_offset(mem_cold[c].branch, &block_write_data[block_pos]);
+        if (mem_cold[c].store)
+            mem_cold_store(block, &mem_cold[c]);
+        else
+            mem_cold_load(block, &mem_cold[c]);
+    }
+    nr_mem_cold = 0;
+}
+
+static void
+codegen_mem_load(codeblock_t *block, uop_t *uop, int kind, int dest_reg, void *rout)
+{
+    uint32_t *branch = mem_inl_lookup(block, 0, mem_inl_size(kind), uop->late_limits & LATE_LIMIT_LOW);
+
+    switch (kind) {
+        case MEM_INL_B:
+        case MEM_INL_BH:
+            host_loong64_LDRB_REG(block, REG_A2, REG_A1, REG_A0);
+            host_loong64_BFI_W(block, dest_reg, REG_A2, (kind == MEM_INL_BH) ? 8 : 0, 8);
+            break;
+        case MEM_INL_W:
+            host_loong64_LDRH_REG(block, REG_A2, REG_A1, REG_A0);
+            host_loong64_BFI_W(block, dest_reg, REG_A2, 0, 16);
+            break;
+        case MEM_INL_L:
+            host_loong64_LDR_REG(block, dest_reg, REG_A1, REG_A0);
+            break;
+        case MEM_INL_SINGLE:
+            host_loong64_FLD_S_REG(block, REG_V_TEMP, REG_A1, REG_A0);
+            host_loong64_FCVT_D_S(block, dest_reg, REG_V_TEMP);
+            break;
+        default:
+            host_loong64_FLD_D_REG(block, dest_reg, REG_A1, REG_A0);
+            break;
+    }
+    mem_cold_add(block, uop, branch, kind, 0, dest_reg, 0, rout);
+}
+
+/*src_reg < 0: store imm.*/
+static void
+codegen_mem_store(codeblock_t *block, uop_t *uop, int kind, int src_reg, uint32_t imm, void *rout)
+{
+    uint32_t *branch;
+    int       data_reg = src_reg;
+
+    branch = mem_inl_lookup(block, 1, mem_inl_size(kind), uop->late_limits & LATE_LIMIT_LOW);
+    if (src_reg < 0) {
+        if (imm) {
+            host_loong64_mov_imm_w(block, REG_A4, imm);
+            data_reg = REG_A4;
+        } else
+            data_reg = REG_ZERO;
+    } else if (kind == MEM_INL_BH) {
+        host_loong64_UBFX_D(block, REG_A4, src_reg, 8, 8);
+        data_reg = REG_A4;
+    }
+    switch (kind) {
+        case MEM_INL_B:
+        case MEM_INL_BH:
+            host_loong64_STRB_REG(block, data_reg, REG_A3, REG_A0);
+            break;
+        case MEM_INL_W:
+            host_loong64_STRH_REG(block, data_reg, REG_A3, REG_A0);
+            break;
+        case MEM_INL_L:
+            host_loong64_STR_REG(block, data_reg, REG_A3, REG_A0);
+            break;
+        case MEM_INL_SINGLE:
+            host_loong64_FCVT_S_D(block, REG_V_TEMP, src_reg);
+            host_loong64_FST_S_REG(block, REG_V_TEMP, REG_A3, REG_A0);
+            break;
+        default:
+            host_loong64_FST_D_REG(block, src_reg, REG_A3, REG_A0);
+            break;
+    }
+    mem_cold_add(block, uop, branch, kind, 1, src_reg, imm, rout);
+}
+
 static int
 codegen_MEM_LOAD_ABS(codeblock_t *block, uop_t *uop)
 {
@@ -1100,27 +1637,17 @@ codegen_MEM_LOAD_ABS(codeblock_t *block, uop_t *uop)
     int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
 
     host_loong64_ADD_W_IMM(block, REG_A0, seg_reg, (uint32_t) uop->imm_data);
-    /*32-bit guest address - canonicalise to zero-extended so the stub's
-      page calculation (srli.d by 12) sees the right page number.*/
     host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
-    if (REG_IS_B(dest_size) || REG_IS_BH(dest_size)) {
-        host_loong64_call(block, codegen_mem_load_byte);
-    } else if (REG_IS_W(dest_size)) {
-        host_loong64_call(block, codegen_mem_load_word);
-    } else if (REG_IS_L(dest_size)) {
-        host_loong64_call(block, codegen_mem_load_long);
-    } else
+    if (REG_IS_B(dest_size))
+        codegen_mem_load(block, uop, MEM_INL_B, dest_reg, codegen_mem_load_byte);
+    else if (REG_IS_BH(dest_size))
+        codegen_mem_load(block, uop, MEM_INL_BH, dest_reg, codegen_mem_load_byte);
+    else if (REG_IS_W(dest_size))
+        codegen_mem_load(block, uop, MEM_INL_W, dest_reg, codegen_mem_load_word);
+    else if (REG_IS_L(dest_size))
+        codegen_mem_load(block, uop, MEM_INL_L, dest_reg, codegen_mem_load_long);
+    else
         fatal("MEM_LOAD_ABS - %02x\n", uop->dest_reg_a_real);
-    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
-    if (REG_IS_B(dest_size)) {
-        host_loong64_BFI_W(block, dest_reg, REG_A0, 0, 8);
-    } else if (REG_IS_BH(dest_size)) {
-        host_loong64_BFI_W(block, dest_reg, REG_A0, 8, 8);
-    } else if (REG_IS_W(dest_size)) {
-        host_loong64_BFI_W(block, dest_reg, REG_A0, 0, 16);
-    } else if (REG_IS_L(dest_size)) {
-        host_loong64_MOV_REG(block, dest_reg, REG_A0);
-    }
 
     return 0;
 }
@@ -1132,7 +1659,7 @@ codegen_MEM_LOAD_REG_EA(codeblock_t *block, uop_t *uop)
     int addr_reg  = HOST_REG_GET(uop->src_reg_b_real);
     int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
 
-    host_loong64_ADDX_REG(block, REG_A0, seg_reg, addr_reg);
+    host_loong64_ADD_W_REG(block, REG_A0, seg_reg, addr_reg);
     if (uop->imm_data)
         host_loong64_ADD_W_IMM(block, REG_A0, REG_A0, (uint32_t) uop->imm_data);
     if (uop->is_a16)
@@ -1161,35 +1688,25 @@ codegen_MEM_LOAD_REG(codeblock_t *block, uop_t *uop)
     int addr_reg  = HOST_REG_GET(uop->src_reg_b_real);
     int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
 
-    host_loong64_ADDX_REG(block, REG_A0, seg_reg, addr_reg);
+    host_loong64_ADD_W_REG(block, REG_A0, seg_reg, addr_reg);
     if (uop->imm_data)
         host_loong64_ADD_W_IMM(block, REG_A0, REG_A0, (uint32_t) uop->imm_data);
     if (uop->is_a16)
         host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 16);
     else
         host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
-    if (REG_IS_B(dest_size) || REG_IS_BH(dest_size)) {
-        host_loong64_call(block, codegen_mem_load_byte);
-    } else if (REG_IS_W(dest_size)) {
-        host_loong64_call(block, codegen_mem_load_word);
-    } else if (REG_IS_L(dest_size)) {
-        host_loong64_call(block, codegen_mem_load_long);
-    } else if (REG_IS_Q(dest_size)) {
-        host_loong64_call(block, codegen_mem_load_quad);
-    } else
+    if (REG_IS_B(dest_size))
+        codegen_mem_load(block, uop, MEM_INL_B, dest_reg, codegen_mem_load_byte);
+    else if (REG_IS_BH(dest_size))
+        codegen_mem_load(block, uop, MEM_INL_BH, dest_reg, codegen_mem_load_byte);
+    else if (REG_IS_W(dest_size))
+        codegen_mem_load(block, uop, MEM_INL_W, dest_reg, codegen_mem_load_word);
+    else if (REG_IS_L(dest_size))
+        codegen_mem_load(block, uop, MEM_INL_L, dest_reg, codegen_mem_load_long);
+    else if (REG_IS_Q(dest_size))
+        codegen_mem_load(block, uop, MEM_INL_Q, dest_reg, codegen_mem_load_quad);
+    else
         fatal("MEM_LOAD_REG - %02x\n", uop->dest_reg_a_real);
-    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
-    if (REG_IS_B(dest_size)) {
-        host_loong64_BFI_W(block, dest_reg, REG_A0, 0, 8);
-    } else if (REG_IS_BH(dest_size)) {
-        host_loong64_BFI_W(block, dest_reg, REG_A0, 8, 8);
-    } else if (REG_IS_W(dest_size)) {
-        host_loong64_BFI_W(block, dest_reg, REG_A0, 0, 16);
-    } else if (REG_IS_L(dest_size)) {
-        host_loong64_MOV_REG(block, dest_reg, REG_A0);
-    } else if (REG_IS_Q(dest_size)) {
-        host_loong64_VMOV_F(block, dest_reg, REG_V_TEMP);
-    }
 
     return 0;
 }
@@ -1203,21 +1720,16 @@ codegen_MEM_STORE_ABS(codeblock_t *block, uop_t *uop)
 
     host_loong64_ADD_W_IMM(block, REG_A0, seg_reg, (uint32_t) uop->imm_data);
     host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
-    if (REG_IS_B(src_size)) {
-        host_loong64_ANDI(block, REG_A1, src_reg, 0xff);
-        host_loong64_call(block, codegen_mem_store_byte);
-    } else if (REG_IS_BH(src_size)) {
-        host_loong64_UBFX_D(block, REG_A1, src_reg, 8, 8);
-        host_loong64_call(block, codegen_mem_store_byte);
-    } else if (REG_IS_W(src_size)) {
-        host_loong64_UBFX_D(block, REG_A1, src_reg, 0, 16);
-        host_loong64_call(block, codegen_mem_store_word);
-    } else if (REG_IS_L(src_size)) {
-        host_loong64_MOV_REG(block, REG_A1, src_reg);
-        host_loong64_call(block, codegen_mem_store_long);
-    } else
+    if (REG_IS_B(src_size))
+        codegen_mem_store(block, uop, MEM_INL_B, src_reg, 0, codegen_mem_store_byte);
+    else if (REG_IS_BH(src_size))
+        codegen_mem_store(block, uop, MEM_INL_BH, src_reg, 0, codegen_mem_store_byte);
+    else if (REG_IS_W(src_size))
+        codegen_mem_store(block, uop, MEM_INL_W, src_reg, 0, codegen_mem_store_word);
+    else if (REG_IS_L(src_size))
+        codegen_mem_store(block, uop, MEM_INL_L, src_reg, 0, codegen_mem_store_long);
+    else
         fatal("MEM_STORE_ABS - %02x\n", uop->src_reg_b_real);
-    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
 
     return 0;
 }
@@ -1236,24 +1748,18 @@ codegen_MEM_STORE_REG(codeblock_t *block, uop_t *uop)
         host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 16);
     else
         host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
-    if (REG_IS_B(src_size)) {
-        host_loong64_ANDI(block, REG_A1, src_reg, 0xff);
-        host_loong64_call(block, codegen_mem_store_byte);
-    } else if (REG_IS_BH(src_size)) {
-        host_loong64_UBFX_D(block, REG_A1, src_reg, 8, 8);
-        host_loong64_call(block, codegen_mem_store_byte);
-    } else if (REG_IS_W(src_size)) {
-        host_loong64_UBFX_D(block, REG_A1, src_reg, 0, 16);
-        host_loong64_call(block, codegen_mem_store_word);
-    } else if (REG_IS_L(src_size)) {
-        host_loong64_MOV_REG(block, REG_A1, src_reg);
-        host_loong64_call(block, codegen_mem_store_long);
-    } else if (REG_IS_Q(src_size)) {
-        host_loong64_VMOV_F(block, REG_V_TEMP, src_reg);
-        host_loong64_call(block, codegen_mem_store_quad);
-    } else
+    if (REG_IS_B(src_size))
+        codegen_mem_store(block, uop, MEM_INL_B, src_reg, 0, codegen_mem_store_byte);
+    else if (REG_IS_BH(src_size))
+        codegen_mem_store(block, uop, MEM_INL_BH, src_reg, 0, codegen_mem_store_byte);
+    else if (REG_IS_W(src_size))
+        codegen_mem_store(block, uop, MEM_INL_W, src_reg, 0, codegen_mem_store_word);
+    else if (REG_IS_L(src_size))
+        codegen_mem_store(block, uop, MEM_INL_L, src_reg, 0, codegen_mem_store_long);
+    else if (REG_IS_Q(src_size))
+        codegen_mem_store(block, uop, MEM_INL_Q, src_reg, 0, codegen_mem_store_quad);
+    else
         fatal("MEM_STORE_REG - %02x\n", uop->src_reg_c_real);
-    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
 
     return 0;
 }
@@ -1266,9 +1772,7 @@ codegen_MEM_STORE_IMM_8(codeblock_t *block, uop_t *uop)
 
     host_loong64_ADD_W_REG(block, REG_A0, seg_reg, addr_reg);
     host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
-    host_loong64_mov_imm(block, REG_A1, uop->imm_data);
-    host_loong64_call(block, codegen_mem_store_byte);
-    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
+    codegen_mem_store(block, uop, MEM_INL_B, -1, uop->imm_data, codegen_mem_store_byte);
 
     return 0;
 }
@@ -1280,9 +1784,7 @@ codegen_MEM_STORE_IMM_16(codeblock_t *block, uop_t *uop)
 
     host_loong64_ADD_W_REG(block, REG_A0, seg_reg, addr_reg);
     host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
-    host_loong64_mov_imm(block, REG_A1, uop->imm_data);
-    host_loong64_call(block, codegen_mem_store_word);
-    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
+    codegen_mem_store(block, uop, MEM_INL_W, -1, uop->imm_data, codegen_mem_store_word);
 
     return 0;
 }
@@ -1294,9 +1796,7 @@ codegen_MEM_STORE_IMM_32(codeblock_t *block, uop_t *uop)
 
     host_loong64_ADD_W_REG(block, REG_A0, seg_reg, addr_reg);
     host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
-    host_loong64_mov_imm_w(block, REG_A1, (uint32_t) uop->imm_data);
-    host_loong64_call(block, codegen_mem_store_long);
-    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
+    codegen_mem_store(block, uop, MEM_INL_L, -1, uop->imm_data, codegen_mem_store_long);
 
     return 0;
 }
@@ -2885,15 +3385,11 @@ codegen_MEM_LOAD_SINGLE(codeblock_t *block, uop_t *uop)
     if (!REG_IS_D(dest_size))
         fatal("MEM_LOAD_SINGLE - %02x\n", uop->dest_reg_a_real);
 
-    host_loong64_ADDX_REG(block, REG_A0, seg_reg, addr_reg);
+    host_loong64_ADD_W_REG(block, REG_A0, seg_reg, addr_reg);
     if (uop->imm_data)
         host_loong64_ADD_W_IMM(block, REG_A0, REG_A0, (uint32_t) uop->imm_data);
     host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
-    host_loong64_call(block, codegen_mem_load_single);
-    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
-    /*The stub returns the raw f32 bits in V_TEMP; convert here like the
-      arm64 backend does.*/
-    host_loong64_FCVT_D_S(block, dest_reg, REG_V_TEMP);
+    codegen_mem_load(block, uop, MEM_INL_SINGLE, dest_reg, codegen_mem_load_single);
 
     return 0;
 }
@@ -2908,13 +3404,11 @@ codegen_MEM_LOAD_DOUBLE(codeblock_t *block, uop_t *uop)
     if (!REG_IS_D(dest_size))
         fatal("MEM_LOAD_DOUBLE - %02x\n", uop->dest_reg_a_real);
 
-    host_loong64_ADDX_REG(block, REG_A0, seg_reg, addr_reg);
+    host_loong64_ADD_W_REG(block, REG_A0, seg_reg, addr_reg);
     if (uop->imm_data)
         host_loong64_ADD_W_IMM(block, REG_A0, REG_A0, (uint32_t) uop->imm_data);
     host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
-    host_loong64_call(block, codegen_mem_load_double);
-    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
-    host_loong64_VMOV_F(block, dest_reg, REG_V_TEMP);
+    codegen_mem_load(block, uop, MEM_INL_DOUBLE, dest_reg, codegen_mem_load_double);
 
     return 0;
 }
@@ -2929,13 +3423,11 @@ codegen_MEM_STORE_SINGLE(codeblock_t *block, uop_t *uop)
     if (!REG_IS_D(src_size))
         fatal("MEM_STORE_SINGLE - %02x\n", uop->src_reg_c_real);
 
-    host_loong64_ADDX_REG(block, REG_A0, seg_reg, addr_reg);
+    host_loong64_ADD_W_REG(block, REG_A0, seg_reg, addr_reg);
     if (uop->imm_data)
         host_loong64_ADD_W_IMM(block, REG_A0, REG_A0, (uint32_t) uop->imm_data);
     host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
-    host_loong64_FCVT_S_D(block, REG_V_TEMP, src_reg);
-    host_loong64_call(block, codegen_mem_store_single);
-    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
+    codegen_mem_store(block, uop, MEM_INL_SINGLE, src_reg, 0, codegen_mem_store_single);
 
     return 0;
 }
@@ -2950,13 +3442,11 @@ codegen_MEM_STORE_DOUBLE(codeblock_t *block, uop_t *uop)
     if (!REG_IS_D(src_size))
         fatal("MEM_STORE_DOUBLE - %02x\n", uop->src_reg_c_real);
 
-    host_loong64_ADDX_REG(block, REG_A0, seg_reg, addr_reg);
+    host_loong64_ADD_W_REG(block, REG_A0, seg_reg, addr_reg);
     if (uop->imm_data)
         host_loong64_ADD_W_IMM(block, REG_A0, REG_A0, (uint32_t) uop->imm_data);
     host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
-    host_loong64_VMOV_F(block, REG_V_TEMP, src_reg);
-    host_loong64_call(block, codegen_mem_store_double);
-    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
+    codegen_mem_store(block, uop, MEM_INL_DOUBLE, src_reg, 0, codegen_mem_store_double);
 
     return 0;
 }
@@ -3859,14 +4349,17 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_MOV_INT_DOUBLE & UOP_MASK]    = codegen_MOV_INT_DOUBLE,
     [UOP_MOV_INT_DOUBLE_64 & UOP_MASK] = codegen_MOV_INT_DOUBLE_64,
 
-    [UOP_CMP_IMM_JZ_DEST & UOP_MASK]    = codegen_CMP_IMM_JZ_DEST,
-    [UOP_CMP_IMM_JNZ_DEST & UOP_MASK]   = codegen_CMP_IMM_JNZ_DEST,
-    [UOP_CMP_JB & UOP_MASK]             = codegen_CMP_JB,
-    [UOP_CMP_JNBE & UOP_MASK]           = codegen_CMP_JNBE,
+    [UOP_CMP_IMM_JZ_DEST & UOP_MASK]       = codegen_CMP_IMM_JZ_DEST,
+    [UOP_CMP_IMM_JZ_DEST_COLD & UOP_MASK]  = codegen_CMP_IMM_JZ_DEST,
+    [UOP_TEST_IMM_JZ_DEST_COLD & UOP_MASK] = codegen_TEST_IMM_JZ_DEST,
+    [UOP_CMP_IMM_JNZ_DEST & UOP_MASK]      = codegen_CMP_IMM_JNZ_DEST,
+    [UOP_CMP_JB & UOP_MASK]                = codegen_CMP_JB,
+    [UOP_CMP_JNBE & UOP_MASK]              = codegen_CMP_JNBE,
     [UOP_CMP_JNWITHIN & UOP_MASK]          = codegen_CMP_JNWITHIN,
     [UOP_CMN_IMM_JC & UOP_MASK]            = codegen_CMN_IMM_JC,
     [UOP_CMP_JNWITHIN_TOP & UOP_MASK]      = codegen_CMP_JNWITHIN_TOP,
     [UOP_FCMP_JWITHIN_DEST & UOP_MASK]     = codegen_FCMP_JWITHIN_DEST,
+    [UOP_FCMP_JWITHIN_DEST_COLD & UOP_MASK] = codegen_FCMP_JWITHIN_DEST,
     [UOP_FDIV_JSLOW_DEST & UOP_MASK]       = codegen_FDIV_JSLOW_DEST,
     [UOP_FDIV_FLAGS_JSLOW_DEST & UOP_MASK] = codegen_FDIV_FLAGS_JSLOW_DEST,
 

@@ -100,79 +100,197 @@ host_reg_def_t codegen_host_fp_reg_list[CODEGEN_HOST_FP_REGS] = {
     { REG_F31, 0}
 };
 
-/*In - A0 = address
-  Out - A0 = data, A1 = abrt
+/*A misaligned load that stays inside its page and has a read lookup: what
+  readmemwl(), readmemll() and readmemql() do on their in-page branch, the
+  timing_misaligned charge under the same Cyrix alignment rule and the load
+  through the lookup. A page crossing or a missing lookup branches to the C
+  path through to_c[0] and to_c[1].
+  In - A0 = zero-extended 32-bit address, A1 = readlookup2[] entry*/
+static void
+build_load_misaligned(codeblock_t *block, int size, int is_float, uint32_t **to_c)
+{
+    uint32_t *skip   = NULL;
+    uint32_t *charge = NULL;
 
-  SRLI.D  T0, A0, 12          ;page
-  SLLI.D  T0, T0, 3
-  MOV     T1, readlookup2
-  LDX.D   T1, T1, T0          ;entry
-  * (size > 1) ANDI T2, A0, size-1 ;BNE -> misaligned/slow
-  ADDI.D  T2, T1, 1           ;entry == -1 ?
-  BEQ     T2, zero, -> slow
-  LDX.[BU/HU/WU] A0, T1, A0   ;or ADD.D + FLD for the float forms
-  MOV     A1, 0
-  RET
-  slow:
-  ADDI.D  sp, sp, -16
-  ST.D    ra, sp, 0
-  BL      readmembl / readmemwl / readmemll / readmemql (float forms reuse
-          readmemll/writememll - the value travels as raw bits in A0/A1)
-  [float: MOVGR2FR V_TEMP, A0]
-  LDRBU   A1, cpu_state.abrt
-  LD.D    ra, sp, 0
-  ADDI.D  sp, sp, 16
-  JIRL    zero, ra, 0
-*/
+    /*The last byte is in the next page when bit 12 differs.*/
+    host_loong64_ADDI_W(block, REG_A2, REG_A0, size - 1);
+    host_loong64_XOR_REG(block, REG_A2, REG_A2, REG_A0);
+    host_loong64_UBFX_D(block, REG_A2, REG_A2, 12, 1);
+    to_c[0] = host_loong64_BNE_(block, REG_A2, REG_ZERO);
+    host_loong64_ADDI_D(block, REG_A2, REG_A1, 1);
+    to_c[1] = host_loong64_BEQ_(block, REG_A2, REG_ZERO);
+
+    /*readmem*l() clears high_page on every call; checkio()'s I/O map read
+      through readmemw_n() does not and would see a stale one.*/
+    host_loong64_MOVX_IMM(block, REG_A2, (uint64_t) (uintptr_t) &high_page);
+    host_loong64_STRB_IMM(block, REG_ZERO, REG_A2, 0);
+
+    if (size != 8) {
+        host_loong64_MOVX_IMM(block, REG_A2, (uint64_t) (uintptr_t) &cpu_cyrix_alignment);
+        host_loong64_LDR_W_IMM(block, REG_A2, REG_A2, 0);
+        charge = host_loong64_BEQ_(block, REG_A2, REG_ZERO);
+        host_loong64_ANDI(block, REG_A2, REG_A0, 7);
+        if (size == 2) {
+            host_loong64_ORI(block, REG_A3, REG_ZERO, 7);
+            skip = host_loong64_BNE_(block, REG_A2, REG_A3);
+        } else {
+            host_loong64_ORI(block, REG_A3, REG_ZERO, 4);
+            skip = host_loong64_BGEU_(block, REG_A3, REG_A2);
+        }
+        host_loong64_branch_set_offset(charge, &block_write_data[block_pos]);
+    }
+    host_loong64_MOVX_IMM(block, REG_A2, (uint64_t) (uintptr_t) &timing_misaligned);
+    host_loong64_LDR_W_IMM(block, REG_A2, REG_A2, 0);
+    codegen_direct_read_32(block, REG_A3, &cpu_state._cycles);
+    host_loong64_SUB_W_REG(block, REG_A3, REG_A3, REG_A2);
+    codegen_direct_write_32(block, &cpu_state._cycles, REG_A3);
+    if (skip)
+        host_loong64_branch_set_offset(skip, &block_write_data[block_pos]);
+
+    if (size == 2)
+        host_loong64_LDRH_REG(block, REG_A0, REG_A1, REG_A0);
+    else if (size == 4 && !is_float)
+        host_loong64_LDR_REG(block, REG_A0, REG_A1, REG_A0);
+    else if (size == 4 && is_float)
+        host_loong64_FLD_S_REG(block, REG_V_TEMP, REG_A1, REG_A0);
+    else
+        host_loong64_FLD_D_REG(block, REG_V_TEMP, REG_A1, REG_A0);
+    host_loong64_MOV_REG(block, REG_A1, REG_ZERO);
+    host_loong64_RET(block);
+}
+
+/*Where each routine goes on past its table lookup, and where a store
+  routine takes an aligned address with no entry, for blocks that make the
+  lookup themselves and enter there (codegen_mem_routine_entry()): loads
+  with A0 = address and A1 = entry, stores with A0 = address, A1 = data
+  (or V_TEMP), A2 = page number and A3 = entry.*/
+static struct {
+    void *routine;
+    void *looked_up;
+    void *no_entry;
+} mem_routine_entries[16];
+static int nr_mem_routine_entries;
+
+static void
+mem_routine_looked_up(void *routine)
+{
+    if (nr_mem_routine_entries == 16)
+        fatal("mem_routine_looked_up - table full\n");
+    mem_routine_entries[nr_mem_routine_entries].routine     = routine;
+    mem_routine_entries[nr_mem_routine_entries++].looked_up = &block_write_data[block_pos];
+}
+
+static void
+mem_routine_no_entry(void)
+{
+    mem_routine_entries[nr_mem_routine_entries - 1].no_entry = &block_write_data[block_pos];
+}
+
+void *
+codegen_mem_routine_entry(void *routine, int no_entry)
+{
+    for (int c = 0; c < nr_mem_routine_entries; c++) {
+        if (mem_routine_entries[c].routine == routine)
+            return no_entry ? mem_routine_entries[c].no_entry : mem_routine_entries[c].looked_up;
+    }
+    fatal("codegen_mem_routine_entry - unknown routine %p\n", routine);
+    return NULL;
+}
+
+/*In, out - as routine, whose lookup it leaves to it.
+  Preserves A0, A1, and REG_V_TEMP across the check before tail-jumping.*/
+void *
+codegen_build_late_routine(codeblock_t *block, void *routine, int kind, int size)
+{
+    const x86seg *seg = (kind == LATE_DS) ? &cpu_state.seg_ds : &cpu_state.seg_ss;
+    uint32_t     *fault[2];
+    void         *entry;
+
+    codegen_alloc(block, 128);
+    entry = &block_write_data[block_pos];
+    host_loong64_LDR_W_IMM(block, REG_A2, REG_CPUSTATE, (int) ((uintptr_t) &seg->limit_low - (uintptr_t) &cpu_state));
+    fault[0] = host_loong64_BLTU_(block, REG_A0, REG_A2);
+    if (kind == LATE_SS_TOP) {
+        host_loong64_ADDI_D(block, REG_A2, REG_A0, size - 1);
+        host_loong64_SHR_D_IMM(block, REG_A2, REG_A2, 32);
+        fault[1] = host_loong64_BNE_(block, REG_A2, REG_ZERO);
+    }
+    host_loong64_jump(block, (uintptr_t) routine);
+    for (int c = 0; c < ((kind == LATE_SS_TOP) ? 2 : 1); c++)
+        host_loong64_branch_set_offset(fault[c], &block_write_data[block_pos]);
+    host_loong64_ADDI_D(block, REG_R3, REG_R3, -16);
+    host_loong64_STRX_IMM(block, REG_RA, REG_R3, 0);
+    host_loong64_mov_imm(block, REG_ARG0, 0);
+    host_loong64_mov_imm(block, REG_ARG1, 0);
+    host_loong64_call(block, (kind == LATE_DS) ? (void *) x86gpf : (void *) x86ss);
+    codegen_direct_read_8(block, REG_A1, &cpu_state.abrt);
+    host_loong64_LDRX_IMM(block, REG_RA, REG_R3, 0);
+    host_loong64_ADDI_D(block, REG_R3, REG_R3, 16);
+    host_loong64_RET(block);
+    return entry;
+}
+
+/*In - A0 = zero-extended 32-bit address
+  Out - A0 = data (or V_TEMP for float/double/quad), A1 = abrt
+  ea_rule: take the direct load whenever aligned or at most 0xffc into its
+  page, matching geteaw()/geteal().*/
 static void *
 build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule)
 {
     uint32_t *branch_offset;
     uint32_t *misaligned_offset = NULL;
     uint32_t *aligned_offset;
+    uint32_t *to_c[2];
     void     *entry;
+    int       has_misaligned = !ea_rule && (size != 1);
 
-    codegen_alloc(block, ea_rule ? 160 : 140);
+    codegen_alloc(block, 128);
     entry = &block_write_data[block_pos];
-    host_loong64_SHR_D_IMM(block, REG_TEMP, REG_A0, 12);
-    host_loong64_SHL_D_IMM(block, REG_TEMP, REG_TEMP, 3);
-    host_loong64_mov_imm(block, REG_TEMP2, (uint64_t) (uintptr_t) readlookup2);
-    host_loong64_LDRX_REG(block, REG_TEMP2, REG_TEMP2, REG_TEMP);
+    host_loong64_SHR_D_IMM(block, REG_A1, REG_A0, 12);
+    host_loong64_MOVX_IMM(block, REG_A2, (uint64_t) (uintptr_t) readlookup2);
+    host_loong64_ALSL_D(block, REG_A2, REG_A1, REG_A2, 3);
+    host_loong64_LDRX_IMM(block, REG_A1, REG_A2, 0);
+    codegen_alloc(block, 4);
+    mem_routine_looked_up(entry);
     if (ea_rule) {
-        host_loong64_ANDI(block, REG_TEMP3, REG_A0, size - 1);
-        aligned_offset = host_loong64_BEQ_(block, REG_TEMP3, REG_ZERO);
-        host_loong64_ANDI(block, REG_TEMP3, REG_A0, 0xfff);
-        host_loong64_ORI(block, REG_TEMP, REG_ZERO, 0xffc);
-        misaligned_offset = host_loong64_BLTU_(block, REG_TEMP, REG_TEMP3);
+        host_loong64_ANDI(block, REG_A2, REG_A0, size - 1);
+        aligned_offset = host_loong64_BEQ_(block, REG_A2, REG_ZERO);
+        host_loong64_ANDI(block, REG_A2, REG_A0, 0xfff);
+        host_loong64_ORI(block, REG_A3, REG_ZERO, 0xffc);
+        misaligned_offset = host_loong64_BLTU_(block, REG_A3, REG_A2);
         host_loong64_branch_set_offset(aligned_offset, &block_write_data[block_pos]);
     } else if (size != 1) {
-        host_loong64_ANDI(block, REG_TEMP3, REG_A0, size - 1);
-        misaligned_offset = host_loong64_BNE_(block, REG_TEMP3, REG_ZERO);
+        host_loong64_ANDI(block, REG_A2, REG_A0, size - 1);
+        misaligned_offset = host_loong64_BNE_(block, REG_A2, REG_ZERO);
     }
-    host_loong64_ADDI_D(block, REG_TEMP3, REG_TEMP2, 1);
-    branch_offset = host_loong64_BEQ_(block, REG_TEMP3, REG_ZERO);
+    host_loong64_ADDI_D(block, REG_A2, REG_A1, 1);
+    branch_offset = host_loong64_BEQ_(block, REG_A2, REG_ZERO);
     if (size == 1 && !is_float)
-        host_loong64_LDRB_REG(block, REG_A0, REG_TEMP2, REG_A0);
+        host_loong64_LDRB_REG(block, REG_A0, REG_A1, REG_A0);
     else if (size == 2 && !is_float)
-        host_loong64_LDRH_REG(block, REG_A0, REG_TEMP2, REG_A0);
+        host_loong64_LDRH_REG(block, REG_A0, REG_A1, REG_A0);
     else if (size == 4 && !is_float)
-        host_loong64_LDR_REG(block, REG_A0, REG_TEMP2, REG_A0);
-    else if ((size == 4 && is_float) || size == 8) {
-        host_loong64_ADDX_REG(block, REG_TEMP3, REG_TEMP2, REG_A0);
-        if (size == 4)
-            host_loong64_FLD_S_IMM(block, REG_V_TEMP, REG_TEMP3, 0);
-        else
-            host_loong64_FLD_D_IMM(block, REG_V_TEMP, REG_TEMP3, 0);
-    } else
+        host_loong64_LDR_REG(block, REG_A0, REG_A1, REG_A0);
+    else if (size == 4 && is_float)
+        host_loong64_FLD_S_REG(block, REG_V_TEMP, REG_A1, REG_A0);
+    else if (size == 8)
+        host_loong64_FLD_D_REG(block, REG_V_TEMP, REG_A1, REG_A0);
+    else
         fatal("build_load_routine - unknown size %i\n", size);
-    host_loong64_MOV_W(block, REG_A1, REG_ZERO);
-    /*Fast-path exit: return here. Falling through re-runs the C mem op and
-      overwrites A1 with cpu_state.abrt, so the block's abort check would
-      test garbage instead of the stub's success flag. */
+    host_loong64_MOV_REG(block, REG_A1, REG_ZERO);
     host_loong64_RET(block);
 
+    if (has_misaligned) {
+        codegen_alloc(block, 4);
+        host_loong64_branch_set_offset(misaligned_offset, &block_write_data[block_pos]);
+        build_load_misaligned(block, size, is_float, to_c);
+        codegen_alloc(block, 4);
+        host_loong64_branch_set_offset(to_c[0], &block_write_data[block_pos]);
+        host_loong64_branch_set_offset(to_c[1], &block_write_data[block_pos]);
+    }
+    codegen_alloc(block, 4);
     host_loong64_branch_set_offset(branch_offset, &block_write_data[block_pos]);
-    if (size != 1)
+    if (ea_rule)
         host_loong64_branch_set_offset(misaligned_offset, &block_write_data[block_pos]);
 
     host_loong64_ADDI_D(block, REG_R3, REG_R3, -16);
@@ -198,51 +316,345 @@ build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule)
     return entry;
 }
 
+#    if !defined(USE_GDBSTUB)
+static void
+build_store_logical_addr(codeblock_t *block)
+{
+    host_loong64_MOVX_IMM(block, REG_T3, (uint64_t) (uintptr_t) &mem_logical_addr);
+    host_loong64_STR_W_IMM(block, REG_A0, REG_T3, 0);
+    host_loong64_MOVX_IMM(block, REG_T3, (uint64_t) (uintptr_t) &high_page);
+    host_loong64_STRB_IMM(block, REG_ZERO, REG_T3, 0);
+}
+
+/*The store when it changes no mask: A5 = page->mem.*/
+static void
+build_store_fast_data(codeblock_t *block, int size)
+{
+    host_loong64_MOVX_IMM(block, REG_T5, (uint64_t) (uintptr_t) &high_page);
+    host_loong64_STRB_IMM(block, REG_ZERO, REG_T5, 0);
+    host_loong64_ANDI(block, REG_T6, REG_A0, 0xfff);
+    if (size == 1)
+        host_loong64_STRB_REG(block, REG_A1, REG_A5, REG_T6);
+    else if (size == 2)
+        host_loong64_STRH_REG(block, REG_A1, REG_A5, REG_T6);
+    else
+        host_loong64_STR_REG(block, REG_A1, REG_A5, REG_T6);
+    host_loong64_MOV_REG(block, REG_A1, REG_ZERO);
+    host_loong64_RET(block);
+}
+
+/*An aligned byte, word or dword store to a RAM page whose writes are tracked
+  (page_lookup): what writemem*l() and mem_write_ram*_page() do, without the
+  two calls. The store never reaches the next 64-byte chunk, so only one dirty
+  bit and one byte-mask word change. Anything else returns through to_c[] to
+  the C path.
+  In - A0 = zero-extended 32-bit address, A1 = data, A2 = page number.
+  Returns the number of to_c[] branches.*/
+static int
+build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
+{
+    uint32_t *done[3];
+    uint32_t *not_full;
+    uint32_t *marked[2];
+    uint32_t *fast_skip[4];
+    uint32_t *full_skip;
+    uint32_t *add_evict;
+#        ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    uint32_t *same_epoch;
+#        endif
+    int       nr_to_c   = 0;
+    int       byte_mask = (1 << size) - 1;
+    void     *write_fn;
+    int       write_offset;
+
+    if (size == 1) {
+        write_fn     = (void *) mem_write_ramb_page;
+        write_offset = (int) offsetof(page_t, write_b);
+    } else if (size == 2) {
+        write_fn     = (void *) mem_write_ramw_page;
+        write_offset = (int) offsetof(page_t, write_w);
+    } else {
+        write_fn     = (void *) mem_write_raml_page;
+        write_offset = (int) offsetof(page_t, write_l);
+    }
+
+    /*A4 = page_lookup[A2].*/
+    host_loong64_MOVX_IMM(block, REG_A3, (uint64_t) (uintptr_t) page_lookup);
+    host_loong64_ALSL_D(block, REG_A3, REG_A2, REG_A3, 3);
+    host_loong64_LDRX_IMM(block, REG_A4, REG_A3, 0);
+    to_c[nr_to_c++] = host_loong64_BEQ_(block, REG_A4, REG_ZERO);
+
+    /*A5 = page->mem, A6 = 64-byte chunk (0..63).*/
+    host_loong64_LDRX_IMM(block, REG_A5, REG_A4, (int) offsetof(page_t, mem));
+    host_loong64_LDRX_IMM(block, REG_T3, REG_A4, (int) offsetof(page_t, store_full_mask));
+    host_loong64_UBFX_D(block, REG_A6, REG_A0, 6, 6);
+    host_loong64_SHR_D_REG(block, REG_T4, REG_T3, REG_A6);
+    host_loong64_ANDI(block, REG_T4, REG_T4, 1);
+    not_full = host_loong64_BEQ_(block, REG_T4, REG_ZERO);
+    build_store_fast_data(block, size);
+
+    host_loong64_branch_set_offset(not_full, &block_write_data[block_pos]);
+    host_loong64_LDRX_IMM(block, REG_T3, REG_A4, (int) offsetof(page_t, store_fast_mask));
+    host_loong64_SHR_D_REG(block, REG_T4, REG_T3, REG_A6);
+    host_loong64_ANDI(block, REG_T4, REG_T4, 1);
+    marked[0] = host_loong64_BEQ_(block, REG_T4, REG_ZERO);
+    host_loong64_LDRX_IMM(block, REG_T5, REG_A4, (int) offsetof(page_t, byte_dirty_mask));
+    host_loong64_ALSL_D(block, REG_T5, REG_A6, REG_T5, 3);
+    host_loong64_LDRX_IMM(block, REG_T4, REG_T5, 0);
+    host_loong64_ORI(block, REG_T6, REG_ZERO, byte_mask);
+    host_loong64_SHL_D_REG(block, REG_T6, REG_T6, REG_A0);
+    host_loong64_OR_REG(block, REG_T3, REG_T4, REG_T6);
+    marked[1] = host_loong64_BNE_(block, REG_T3, REG_T4);
+    build_store_fast_data(block, size);
+
+    for (int c = 0; c < 2; c++)
+        host_loong64_branch_set_offset(marked[c], &block_write_data[block_pos]);
+    host_loong64_LDRX_IMM(block, REG_T3, REG_A4, write_offset);
+    host_loong64_MOVX_IMM(block, REG_T4, (uint64_t) (uintptr_t) write_fn);
+    to_c[nr_to_c++] = host_loong64_BNE_(block, REG_T3, REG_T4);
+
+    /*A5 still holds page->mem.*/
+    to_c[nr_to_c++] = host_loong64_BEQ_(block, REG_A5, REG_ZERO);
+    host_loong64_MOVX_IMM(block, REG_T4, (uint64_t) (uintptr_t) page_ff);
+    to_c[nr_to_c++] = host_loong64_BEQ_(block, REG_A5, REG_T4);
+    host_loong64_MOVX_IMM(block, REG_T3, (uint64_t) (uintptr_t) &codegen_in_recompile);
+    host_loong64_LDR_W_IMM(block, REG_T3, REG_T3, 0);
+    to_c[nr_to_c++] = host_loong64_BNE_(block, REG_T3, REG_ZERO);
+    build_store_logical_addr(block);
+
+    /*Unchanged data: no store and no dirty bits. Canonicalise A1 to the
+      zero-extended operand width so 64-bit beq compares only those bits.*/
+    host_loong64_ANDI(block, REG_T6, REG_A0, 0xfff);
+    if (size == 1) {
+        host_loong64_ANDI(block, REG_A1, REG_A1, 0xff);
+        host_loong64_LDRB_REG(block, REG_T7, REG_A5, REG_T6);
+    } else if (size == 2) {
+        host_loong64_UBFX_D(block, REG_A1, REG_A1, 0, 16);
+        host_loong64_LDRH_REG(block, REG_T7, REG_A5, REG_T6);
+    } else {
+        host_loong64_UBFX_D(block, REG_A1, REG_A1, 0, 32);
+        host_loong64_LDR_REG(block, REG_T7, REG_A5, REG_T6);
+    }
+    done[0] = host_loong64_BEQ_(block, REG_T7, REG_A1);
+#        ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    /*T2 = next link_epoch; its wrap is left to C.*/
+    host_loong64_LDR_W_IMM(block, REG_T2, REG_CPUSTATE, (int) ((uintptr_t) &cpu_state.link_epoch - (uintptr_t) &cpu_state));
+    host_loong64_ADDI_W(block, REG_T2, REG_T2, 1);
+    to_c[nr_to_c++] = host_loong64_BEQ_(block, REG_T2, REG_ZERO);
+#        endif
+    if (size == 1)
+        host_loong64_STRB_REG(block, REG_A1, REG_A5, REG_T6);
+    else if (size == 2)
+        host_loong64_STRH_REG(block, REG_A1, REG_A5, REG_T6);
+    else
+        host_loong64_STR_REG(block, REG_A1, REG_A5, REG_T6);
+
+    /*A6 = 64-byte chunk, A7 = its dirty_mask bit.*/
+    host_loong64_ORI(block, REG_A7, REG_ZERO, 1);
+    host_loong64_SHL_D_REG(block, REG_A7, REG_A7, REG_A6);
+    host_loong64_LDRX_IMM(block, REG_T3, REG_A4, (int) offsetof(page_t, dirty_mask));
+    host_loong64_OR_REG(block, REG_T4, REG_T3, REG_A7);
+#        ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    host_loong64_XOR_REG(block, REG_A5, REG_T4, REG_T3);
+#        endif
+    host_loong64_STRX_IMM(block, REG_T4, REG_A4, (int) offsetof(page_t, dirty_mask));
+
+    /*T6 = chunk * 8, T4 = updated byte_dirty_mask[chunk].*/
+    host_loong64_SHL_D_IMM(block, REG_T6, REG_A6, 3);
+    host_loong64_ORI(block, REG_T7, REG_ZERO, byte_mask);
+    host_loong64_SHL_D_REG(block, REG_T7, REG_T7, REG_A0);
+    host_loong64_LDRX_IMM(block, REG_T5, REG_A4, (int) offsetof(page_t, byte_dirty_mask));
+    host_loong64_ADDX_REG(block, REG_T5, REG_T5, REG_T6);
+    host_loong64_LDRX_IMM(block, REG_T3, REG_T5, 0);
+    host_loong64_OR_REG(block, REG_T4, REG_T3, REG_T7);
+#        ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    host_loong64_XOR_REG(block, REG_T3, REG_T4, REG_T3);
+    host_loong64_OR_REG(block, REG_A5, REG_A5, REG_T3);
+#        endif
+    host_loong64_STRX_IMM(block, REG_T4, REG_T5, 0);
+#        ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    same_epoch = host_loong64_BEQ_(block, REG_A5, REG_ZERO);
+    host_loong64_STR_W_IMM(block, REG_T2, REG_CPUSTATE, (int) ((uintptr_t) &cpu_state.link_epoch - (uintptr_t) &cpu_state));
+    host_loong64_branch_set_offset(same_epoch, &block_write_data[block_pos]);
+#        endif
+
+    /*Promote a clean-of-code chunk on a page with its own byte masks into
+      store_fast_mask.*/
+    host_loong64_LDRX_IMM(block, REG_T3, REG_A4, (int) offsetof(page_t, store_fast_mask));
+    host_loong64_SHR_D_REG(block, REG_T5, REG_T3, REG_A6);
+    host_loong64_ANDI(block, REG_T5, REG_T5, 1);
+    fast_skip[0] = host_loong64_BNE_(block, REG_T5, REG_ZERO);
+    host_loong64_LDRB_IMM(block, REG_T5, REG_A4, (int) offsetof(page_t, byte_masks_own));
+    fast_skip[1] = host_loong64_BEQ_(block, REG_T5, REG_ZERO);
+    host_loong64_LDRX_IMM(block, REG_T5, REG_A4, (int) offsetof(page_t, code_present_mask));
+    host_loong64_SHR_D_REG(block, REG_T5, REG_T5, REG_A6);
+    host_loong64_ANDI(block, REG_T5, REG_T5, 1);
+    fast_skip[2] = host_loong64_BNE_(block, REG_T5, REG_ZERO);
+    host_loong64_LDRX_IMM(block, REG_T5, REG_A4, (int) offsetof(page_t, byte_code_present_mask));
+    host_loong64_LDRX_REG(block, REG_T5, REG_T5, REG_T6);
+    fast_skip[3] = host_loong64_BNE_(block, REG_T5, REG_ZERO);
+    host_loong64_OR_REG(block, REG_T3, REG_T3, REG_A7);
+    host_loong64_STRX_IMM(block, REG_T3, REG_A4, (int) offsetof(page_t, store_fast_mask));
+
+    /*A chunk in store_fast_mask whose bytes are all dirty (T4 == ~0ULL)
+      goes into store_full_mask.*/
+    host_loong64_branch_set_offset(fast_skip[0], &block_write_data[block_pos]);
+    host_loong64_ADDI_D(block, REG_T5, REG_T4, 1);
+    full_skip = host_loong64_BNE_(block, REG_T5, REG_ZERO);
+    host_loong64_LDRX_IMM(block, REG_T3, REG_A4, (int) offsetof(page_t, store_full_mask));
+    host_loong64_OR_REG(block, REG_T3, REG_T3, REG_A7);
+    host_loong64_STRX_IMM(block, REG_T3, REG_A4, (int) offsetof(page_t, store_full_mask));
+    host_loong64_branch_set_offset(full_skip, &block_write_data[block_pos]);
+    for (int c = 1; c < 4; c++)
+        host_loong64_branch_set_offset(fast_skip[c], &block_write_data[block_pos]);
+
+    /*A page not yet on the evict list goes on it when the store hits code.*/
+    host_loong64_LDRSW_IMM(block, REG_T4, REG_A4, (int) offsetof(page_t, evict_prev));
+    host_loong64_ADDI_W(block, REG_T4, REG_T4, 1);
+    done[1] = host_loong64_BNE_(block, REG_T4, REG_ZERO);
+    host_loong64_LDRX_IMM(block, REG_T4, REG_A4, (int) offsetof(page_t, code_present_mask));
+    host_loong64_SHR_D_REG(block, REG_T4, REG_T4, REG_A6);
+    host_loong64_ANDI(block, REG_T4, REG_T4, 1);
+    add_evict = host_loong64_BNE_(block, REG_T4, REG_ZERO);
+    host_loong64_LDRX_IMM(block, REG_T4, REG_A4, (int) offsetof(page_t, byte_code_present_mask));
+    host_loong64_LDRX_REG(block, REG_T4, REG_T4, REG_T6);
+    host_loong64_SHR_D_REG(block, REG_T4, REG_T4, REG_A0);
+    host_loong64_ANDI(block, REG_T4, REG_T4, byte_mask);
+    done[2] = host_loong64_BEQ_(block, REG_T4, REG_ZERO);
+    host_loong64_branch_set_offset(add_evict, &block_write_data[block_pos]);
+    host_loong64_ADDI_D(block, REG_R3, REG_R3, -16);
+    host_loong64_STRX_IMM(block, REG_RA, REG_R3, 0);
+    host_loong64_MOV_REG(block, REG_A0, REG_A4);
+    host_loong64_call(block, (void *) page_add_to_evict_list);
+    host_loong64_LDRX_IMM(block, REG_RA, REG_R3, 0);
+    host_loong64_ADDI_D(block, REG_R3, REG_R3, 16);
+
+    for (int c = 0; c < 3; c++)
+        host_loong64_branch_set_offset(done[c], &block_write_data[block_pos]);
+    host_loong64_MOV_REG(block, REG_A1, REG_ZERO);
+    host_loong64_RET(block);
+
+    return nr_to_c;
+}
+#    endif
+
+/*A misaligned store that stays inside its page and has a write lookup:
+  high_page cleared, timing_misaligned charged under the Cyrix alignment
+  rule, and the store through writelookup2. A page crossing or missing
+  lookup branches back to c_path.
+  In - A0 = zero-extended 32-bit address, A1 or V_TEMP = data,
+       A3 = writelookup2[] entry.*/
+static void
+build_store_misaligned(codeblock_t *block, int size, int is_float, uint32_t *misaligned_offset, void *c_path)
+{
+    uint32_t *skip   = NULL;
+    uint32_t *charge = NULL;
+
+    codegen_alloc(block, 16);
+    host_loong64_branch_set_offset(misaligned_offset, &block_write_data[block_pos]);
+
+    /*The last byte is in the next page when bit 12 differs.*/
+    host_loong64_ADDI_W(block, REG_A2, REG_A0, size - 1);
+    host_loong64_XOR_REG(block, REG_A2, REG_A2, REG_A0);
+    host_loong64_UBFX_D(block, REG_A2, REG_A2, 12, 1);
+    host_loong64_branch_reg_ne(block, REG_A2, REG_ZERO, c_path);
+    host_loong64_ADDI_D(block, REG_A2, REG_A3, 1);
+    host_loong64_branch_reg_eq(block, REG_A2, REG_ZERO, c_path);
+
+    host_loong64_MOVX_IMM(block, REG_A2, (uint64_t) (uintptr_t) &high_page);
+    host_loong64_STRB_IMM(block, REG_ZERO, REG_A2, 0);
+
+    if (size != 8) {
+        host_loong64_MOVX_IMM(block, REG_A2, (uint64_t) (uintptr_t) &cpu_cyrix_alignment);
+        host_loong64_LDR_W_IMM(block, REG_A2, REG_A2, 0);
+        charge = host_loong64_BEQ_(block, REG_A2, REG_ZERO);
+        host_loong64_ANDI(block, REG_A2, REG_A0, 7);
+        if (size == 2) {
+            host_loong64_ORI(block, REG_A4, REG_ZERO, 7);
+            skip = host_loong64_BNE_(block, REG_A2, REG_A4);
+        } else {
+            host_loong64_ORI(block, REG_A4, REG_ZERO, 4);
+            skip = host_loong64_BGEU_(block, REG_A4, REG_A2);
+        }
+        host_loong64_branch_set_offset(charge, &block_write_data[block_pos]);
+    }
+    host_loong64_MOVX_IMM(block, REG_A2, (uint64_t) (uintptr_t) &timing_misaligned);
+    host_loong64_LDR_W_IMM(block, REG_A2, REG_A2, 0);
+    codegen_direct_read_32(block, REG_A4, &cpu_state._cycles);
+    host_loong64_SUB_W_REG(block, REG_A4, REG_A4, REG_A2);
+    codegen_direct_write_32(block, &cpu_state._cycles, REG_A4);
+    if (skip)
+        host_loong64_branch_set_offset(skip, &block_write_data[block_pos]);
+
+    if (size == 2)
+        host_loong64_STRH_REG(block, REG_A1, REG_A3, REG_A0);
+    else if (size == 4 && !is_float)
+        host_loong64_STR_REG(block, REG_A1, REG_A3, REG_A0);
+    else if (size == 4 && is_float)
+        host_loong64_FST_S_REG(block, REG_V_TEMP, REG_A3, REG_A0);
+    else
+        host_loong64_FST_D_REG(block, REG_V_TEMP, REG_A3, REG_A0);
+    host_loong64_MOV_REG(block, REG_A1, REG_ZERO);
+    host_loong64_RET(block);
+}
+
 static void *
 build_store_routine(codeblock_t *block, int size, int is_float)
 {
     uint32_t *branch_offset;
     uint32_t *misaligned_offset = NULL;
+    void     *c_path;
     void     *entry;
+#    if !defined(USE_GDBSTUB)
+    int       has_tracked = (size <= 4 && !is_float);
+#    endif
 
-    /*In - A0 = address, A1 = data (or V_TEMP for the float forms)
+    /*In - A0 = zero-extended 32-bit address, A1 = data (or V_TEMP for float/double/quad)
       Out - A1 = abrt*/
-    codegen_alloc(block, 140);
+    codegen_alloc(block, 128);
     entry = &block_write_data[block_pos];
-    host_loong64_SHR_D_IMM(block, REG_TEMP, REG_A0, 12);
-    host_loong64_SHL_D_IMM(block, REG_TEMP, REG_TEMP, 3);
-    host_loong64_mov_imm(block, REG_TEMP2, (uint64_t) (uintptr_t) writelookup2);
-    host_loong64_LDRX_REG(block, REG_TEMP2, REG_TEMP2, REG_TEMP);
+    host_loong64_SHR_D_IMM(block, REG_A2, REG_A0, 12);
+    host_loong64_MOVX_IMM(block, REG_A3, (uint64_t) (uintptr_t) writelookup2);
+    host_loong64_ALSL_D(block, REG_A3, REG_A2, REG_A3, 3);
+    host_loong64_LDRX_IMM(block, REG_A3, REG_A3, 0);
+    codegen_alloc(block, 4);
+    mem_routine_looked_up(entry);
     if (size != 1) {
-        host_loong64_ANDI(block, REG_TEMP3, REG_A0, size - 1);
-        misaligned_offset = host_loong64_BNE_(block, REG_TEMP3, REG_ZERO);
+        host_loong64_ANDI(block, REG_A4, REG_A0, size - 1);
+        misaligned_offset = host_loong64_BNE_(block, REG_A4, REG_ZERO);
     }
-    host_loong64_ADDI_D(block, REG_TEMP3, REG_TEMP2, 1);
-    branch_offset = host_loong64_BEQ_(block, REG_TEMP3, REG_ZERO);
+    host_loong64_ADDI_D(block, REG_A4, REG_A3, 1);
+    branch_offset = host_loong64_BEQ_(block, REG_A4, REG_ZERO);
     if (size == 1 && !is_float)
-        host_loong64_STRB_REG(block, REG_A1, REG_TEMP2, REG_A0);
+        host_loong64_STRB_REG(block, REG_A1, REG_A3, REG_A0);
     else if (size == 2 && !is_float)
-        host_loong64_STRH_REG(block, REG_A1, REG_TEMP2, REG_A0);
+        host_loong64_STRH_REG(block, REG_A1, REG_A3, REG_A0);
     else if (size == 4 && !is_float)
-        host_loong64_STR_REG(block, REG_A1, REG_TEMP2, REG_A0);
-    else if ((size == 4 && is_float) || size == 8) {
-        host_loong64_ADDX_REG(block, REG_TEMP3, REG_TEMP2, REG_A0);
-        if (size == 4)
-            host_loong64_FST_S_IMM(block, REG_V_TEMP, REG_TEMP3, 0);
-        else
-            host_loong64_FST_D_IMM(block, REG_V_TEMP, REG_TEMP3, 0);
-    } else
+        host_loong64_STR_REG(block, REG_A1, REG_A3, REG_A0);
+    else if (size == 4 && is_float)
+        host_loong64_FST_S_REG(block, REG_V_TEMP, REG_A3, REG_A0);
+    else if (size == 8)
+        host_loong64_FST_D_REG(block, REG_V_TEMP, REG_A3, REG_A0);
+    else
         fatal("build_store_routine - unknown size %i\n", size);
-    host_loong64_MOV_W(block, REG_A1, REG_ZERO);
-    /*Fast-path exit: return here. Falling through re-runs the C mem op and
-      overwrites A1 with cpu_state.abrt, so the block's abort check would
-      test garbage instead of the stub's success flag. */
+    host_loong64_MOV_REG(block, REG_A1, REG_ZERO);
     host_loong64_RET(block);
 
+    codegen_alloc(block, 4);
     host_loong64_branch_set_offset(branch_offset, &block_write_data[block_pos]);
-    if (size != 1)
-        host_loong64_branch_set_offset(misaligned_offset, &block_write_data[block_pos]);
+    mem_routine_no_entry();
+#    if !defined(USE_GDBSTUB)
+    if (has_tracked) {
+        uint32_t *to_c[6];
+        int       nr_to_c = build_store_tracked(block, size, to_c);
 
+        codegen_alloc(block, 4);
+        for (int c = 0; c < nr_to_c; c++)
+            host_loong64_branch_set_offset(to_c[c], &block_write_data[block_pos]);
+    }
+#    endif
+    codegen_alloc(block, 4);
+    c_path = &block_write_data[block_pos];
     host_loong64_ADDI_D(block, REG_R3, REG_R3, -16);
     host_loong64_STRX_IMM(block, REG_RA, REG_R3, 0);
     if (size == 4 && is_float)
@@ -263,20 +675,24 @@ build_store_routine(codeblock_t *block, int size, int is_float)
     host_loong64_LDRX_IMM(block, REG_RA, REG_R3, 0);
     host_loong64_ADDI_D(block, REG_R3, REG_R3, 16);
     host_loong64_RET(block);
+
+    if (size != 1)
+        build_store_misaligned(block, size, is_float, misaligned_offset, c_path);
     return entry;
 }
 
 static void
 build_loadstore_routines(codeblock_t *block)
 {
+    nr_mem_routine_entries   = 0;
     codegen_mem_load_byte    = build_load_routine(block, 1, 0, 0);
     codegen_mem_load_word    = build_load_routine(block, 2, 0, 0);
     codegen_mem_load_long    = build_load_routine(block, 4, 0, 0);
-    codegen_mem_load_word_ea = build_load_routine(block, 2, 0, 1);
-    codegen_mem_load_long_ea = build_load_routine(block, 4, 0, 1);
     codegen_mem_load_quad    = build_load_routine(block, 8, 0, 0);
     codegen_mem_load_single  = build_load_routine(block, 4, 1, 0);
     codegen_mem_load_double  = build_load_routine(block, 8, 1, 0);
+    codegen_mem_load_word_ea = build_load_routine(block, 2, 0, 1);
+    codegen_mem_load_long_ea = build_load_routine(block, 4, 0, 1);
 
     codegen_mem_store_byte   = build_store_routine(block, 1, 0);
     codegen_mem_store_word   = build_store_routine(block, 2, 0);
@@ -284,6 +700,14 @@ build_loadstore_routines(codeblock_t *block)
     codegen_mem_store_quad   = build_store_routine(block, 8, 0);
     codegen_mem_store_single = build_store_routine(block, 4, 1);
     codegen_mem_store_double = build_store_routine(block, 8, 1);
+
+    void *const late[LATE_ROUTINES] = {
+        codegen_mem_load_byte, codegen_mem_load_word, codegen_mem_load_long, codegen_mem_load_quad,
+        codegen_mem_load_single, codegen_mem_load_double, codegen_mem_store_byte, codegen_mem_store_word,
+        codegen_mem_store_long, codegen_mem_store_quad, codegen_mem_store_single, codegen_mem_store_double
+    };
+
+    codegen_late_routines_init(block, late);
 }
 
 /*JIT-built x87 rounding tables: decode cpu_state.new_fp_control (the raw
@@ -1623,6 +2047,7 @@ void
 codegen_backend_prologue(codeblock_t *block)
 {
     block_pos = BLOCK_START;
+    codegen_mem_cold_reset();
 
     host_loong64_ADDI_D(block, REG_R3, REG_R3, -LOONG64_PROLOGUE_FRAME);
     host_loong64_STRX_IMM(block, REG_RA, REG_R3, LOONG64_STACKOFF_RA);
@@ -1648,6 +2073,8 @@ codegen_backend_epilogue(codeblock_t *block)
     host_loong64_ADDI_D(block, REG_R3, REG_R3, LOONG64_PROLOGUE_FRAME);
     host_loong64_RET(block);
 
+    codegen_mem_cold_emit(block);
+    codegen_lazy_stubs_emit(block);
     codegen_allocator_clean_blocks(block->head_mem_block);
 }
 

@@ -38,6 +38,22 @@
 #define CODEGEN_BACKEND_HAS_FAR_ROUT
 /* Real/V86-mode compiled CALL far and RETF CS loads. */
 #define CODEGEN_BACKEND_HAS_CALL_FAR_RM
+/* Lazy writeback on faulting exits (codegen_uop_is_lazy,
+   codegen_lazy_stubs_emit). */
+#define CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
+/* Late base-0 segment limit checks on memory slow paths (uop->late_limits). */
+#define CODEGEN_BACKEND_HAS_LATE_LIMITS
+void  codegen_lazy_stubs_emit(codeblock_t *block);
+/* Cold slow paths for inline memory accesses, emitted after the block's last
+   exit and before lazy stubs. */
+void  codegen_mem_cold_reset(void);
+void  codegen_mem_cold_emit(codeblock_t *block);
+/* Memory routine entry past its table lookup, or (no_entry) where a store
+   routine handles an aligned address with no writelookup2 entry. */
+void *codegen_mem_routine_entry(void *routine, int no_entry);
+/* Cold-region branches (CMP_IMM_JZ_DEST_COLD, TEST_IMM_JZ_DEST_COLD,
+   FCMP_JWITHIN_DEST_COLD). */
+#define CODEGEN_BACKEND_HAS_COLD_REGION
 
 /* Host frame used by the block prologue/epilogue.
    16 bytes at the bottom hold $ra and REG_CPUSTATE, SP+16..SP+56 is left
@@ -120,6 +136,7 @@ void host_loong64_ADDI_D(codeblock_t *block, int dst_reg, int src_reg, int32_t i
 void host_loong64_LU12I_W(codeblock_t *block, int dst_reg, uint32_t imm_data);
 void host_loong64_LU32I_D(codeblock_t *block, int dst_reg, uint32_t imm_data);
 void host_loong64_LU52I_D(codeblock_t *block, int dst_reg, int src_reg, uint32_t imm_data);
+void host_loong64_PCALAU12I(codeblock_t *block, int dst_reg, int32_t imm_data);
 
 /*Integer ALU.*/
 

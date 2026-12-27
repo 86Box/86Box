@@ -309,7 +309,7 @@ extern uintptr_t writelookup2[1048576];
 /* The entries of readlookup2 (its first half) and writelookup2, without those
    of the first LOOKUP_HI_FIRST pages: for the compiled accesses that make
    their limit test on the slow path only (CPU_STATUS_NOTWIDE0DS). */
-#if defined(USE_DYNAREC) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64))
+#if defined(USE_DYNAREC) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64) || defined(__loongarch_lp64))
 #    define LOOKUP_HI_FIRST 16
 extern uintptr_t readlookup2_hi[1048576];
 extern uintptr_t writelookup2_hi[1048576];
