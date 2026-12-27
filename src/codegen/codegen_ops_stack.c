@@ -676,10 +676,13 @@ ropPUSHFD(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNU
         uop_OR_IMM(ir, IREG_temp2, IREG_temp2, 4);
         uop_AND(ir, IREG_temp0_W, IREG_eflags, IREG_temp2_W);
     }
+    uop_MOVZX(ir, IREG_temp0, IREG_temp0_W);
+    uop_SHL_IMM(ir, IREG_temp0, IREG_temp0, 16);
+    uop_MOVZX(ir, IREG_temp1, IREG_flags);
+    uop_OR(ir, IREG_temp0, IREG_temp0, IREG_temp1);
     sp_reg = LOAD_SP_WITH_OFFSET(ir, -4);
     CHECK_STACK_LIMITS(block, ir, sp_reg, 4, IREG_temp3);
-    uop_MEM_STORE_REG(ir, IREG_SS_base, sp_reg, IREG_flags);
-    uop_MEM_STORE_REG_OFFSET(ir, IREG_SS_base, sp_reg, 2, IREG_temp0_W);
+    uop_MEM_STORE_REG(ir, IREG_SS_base, sp_reg, IREG_temp0);
     SUB_SP(ir, 4);
 
     return op_pc;

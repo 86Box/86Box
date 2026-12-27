@@ -500,10 +500,29 @@
 #define UOP_SAR_IMM_JCC_DEST         (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xf3 | UOP_TYPE_COLD | UOP_TYPE_JUMP)
 #define UOP_CMN_JCC_DEST             (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xf4 | UOP_TYPE_ORDER_BARRIER | UOP_TYPE_JUMP)
 #define UOP_CMN_SET                  (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xf5)
+/*M10.1a: cold JBE check (CLI/STI) and native host SHLD/SHRD*/
+#define UOP_CMP_JBE_DEST_COLD        (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xf6 | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_SHLD_IMM                 (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xf7)
+#define UOP_SHRD_IMM                 (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xf8)
+#define UOP_SHLD                     (UOP_TYPE_PARAMS_REGS | 0xf9)
+#define UOP_SHRD                     (UOP_TYPE_PARAMS_REGS | 0xfa)
+/*M10.1b: DIV/IDIV with cold #DE guard and branchless CMOVNZ*/
+#define UOP_DIV_JOK_DEST_COLD        (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xfb | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_CMOVNZ                   (UOP_TYPE_PARAMS_REGS | 0xfc)
+/*M10.1b Priority-2: MMX variable shifts & FRNDINT*/
+#define UOP_PSRLW                    (UOP_TYPE_PARAMS_REGS | 0xfd)
+#define UOP_PSRLD                    (UOP_TYPE_PARAMS_REGS | 0xfe)
+#define UOP_PSRLQ                    (UOP_TYPE_PARAMS_REGS | 0xff)
+#define UOP_PSRAW                    (UOP_TYPE_PARAMS_REGS | 0x100)
+#define UOP_PSRAD                    (UOP_TYPE_PARAMS_REGS | 0x101)
+#define UOP_PSLLW                    (UOP_TYPE_PARAMS_REGS | 0x102)
+#define UOP_PSLLD                    (UOP_TYPE_PARAMS_REGS | 0x103)
+#define UOP_PSLLQ                    (UOP_TYPE_PARAMS_REGS | 0x104)
+#define UOP_FRNDINT                  (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0x105)
 
-#define UOP_MAX     0xf6
+#define UOP_MAX     0x106
 
-#define UOP_INVALID 0xff
+#define UOP_INVALID 0xffff
 
 #define UOP_MASK    0xffff
 
@@ -1530,6 +1549,22 @@ uop_CMN_JCC_DEST(ir_data_t *ir, int src_reg_a, int src_reg_b, uint8_t cc)
     return idx;
 }
 #define uop_CMN_SET(ir, dst_reg, src_reg_a, src_reg_b, cc)               uop_gen_reg_dst_src2_imm(UOP_CMN_SET, ir, dst_reg, src_reg_a, src_reg_b, cc)
+#define uop_CMP_JBE_DEST_COLD(ir, src_reg_a, src_reg_b)                  uop_gen_reg_src2(UOP_CMP_JBE_DEST_COLD, ir, src_reg_a, src_reg_b)
+#define uop_SHLD_IMM(ir, dst_reg, src_reg_a, src_reg_b, imm)             uop_gen_reg_dst_src2_imm(UOP_SHLD_IMM, ir, dst_reg, src_reg_a, src_reg_b, imm)
+#define uop_SHRD_IMM(ir, dst_reg, src_reg_a, src_reg_b, imm)             uop_gen_reg_dst_src2_imm(UOP_SHRD_IMM, ir, dst_reg, src_reg_a, src_reg_b, imm)
+#define uop_SHLD(ir, dst_reg, src_reg_a, src_reg_b, src_reg_c)           uop_gen_reg_dst_src3(UOP_SHLD, ir, dst_reg, src_reg_a, src_reg_b, src_reg_c)
+#define uop_SHRD(ir, dst_reg, src_reg_a, src_reg_b, src_reg_c)           uop_gen_reg_dst_src3(UOP_SHRD, ir, dst_reg, src_reg_a, src_reg_b, src_reg_c)
+#define uop_DIV_JOK_DEST_COLD(ir, dst_reg, src_a, src_b, src_c, imm)     uop_gen_reg_dst_src3_imm(UOP_DIV_JOK_DEST_COLD, ir, dst_reg, src_a, src_b, src_c, imm)
+#define uop_CMOVNZ(ir, dst_reg, src_a, src_b, cond_reg)                  uop_gen_reg_dst_src3(UOP_CMOVNZ, ir, dst_reg, src_a, src_b, cond_reg)
+#define uop_PSRLW(ir, dst_reg, src_a, src_b)                             uop_gen_reg_dst_src2(UOP_PSRLW, ir, dst_reg, src_a, src_b)
+#define uop_PSRLD(ir, dst_reg, src_a, src_b)                             uop_gen_reg_dst_src2(UOP_PSRLD, ir, dst_reg, src_a, src_b)
+#define uop_PSRLQ(ir, dst_reg, src_a, src_b)                             uop_gen_reg_dst_src2(UOP_PSRLQ, ir, dst_reg, src_a, src_b)
+#define uop_PSRAW(ir, dst_reg, src_a, src_b)                             uop_gen_reg_dst_src2(UOP_PSRAW, ir, dst_reg, src_a, src_b)
+#define uop_PSRAD(ir, dst_reg, src_a, src_b)                             uop_gen_reg_dst_src2(UOP_PSRAD, ir, dst_reg, src_a, src_b)
+#define uop_PSLLW(ir, dst_reg, src_a, src_b)                             uop_gen_reg_dst_src2(UOP_PSLLW, ir, dst_reg, src_a, src_b)
+#define uop_PSLLD(ir, dst_reg, src_a, src_b)                             uop_gen_reg_dst_src2(UOP_PSLLD, ir, dst_reg, src_a, src_b)
+#define uop_PSLLQ(ir, dst_reg, src_a, src_b)                             uop_gen_reg_dst_src2(UOP_PSLLQ, ir, dst_reg, src_a, src_b)
+#define uop_FRNDINT(ir, dst_reg, src_reg, rc_known_nearest)              uop_gen_reg_dst_src1_imm(UOP_FRNDINT, ir, dst_reg, src_reg, rc_known_nearest)
 #define uop_BSWAP(ir, dst_reg, src_reg)                                  uop_gen_reg_dst_src1(UOP_BSWAP, ir, dst_reg, src_reg)
 #define uop_IMUL(ir, dst_reg, src_reg_a, src_reg_b)                      uop_gen_reg_dst_src2(UOP_IMUL, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_IMUL_OV(ir, dst_reg, src_reg_a, src_reg_b)                   uop_gen_reg_dst_src2(UOP_IMUL_OV, ir, dst_reg, src_reg_a, src_reg_b)

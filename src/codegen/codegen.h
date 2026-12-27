@@ -466,6 +466,8 @@ extern void codegen_delete_random_block(int required_mem_block);
 
 extern int      cpu_block_end;
 extern uint32_t codegen_endpc;
+extern int      codegen_trace_follow_jmp;
+extern int      codegen_trace_jmp_count;
 
 extern int cpu_reps;
 extern int cpu_notreps;

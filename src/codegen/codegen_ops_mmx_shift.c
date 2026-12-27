@@ -121,3 +121,47 @@ ropPSxxQ_imm(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t
 
     return op_pc + 2;
 }
+
+#if defined __amd64__ || defined _M_X64
+#    define ropPshift_var(func)                                                                        \
+        uint32_t rop##func(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode),                  \
+                           uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)                          \
+        {                                                                                              \
+            int dest_reg = (fetchdat >> 3) & 7;                                                        \
+                                                                                                       \
+            uop_MMX_ENTER(ir);                                                                         \
+            codegen_mark_code_present(block, cs + op_pc, 1);                                           \
+            if ((fetchdat & 0xc0) == 0xc0) {                                                           \
+                int src_reg = fetchdat & 7;                                                            \
+                uop_##func(ir, IREG_MM(dest_reg), IREG_MM(dest_reg), IREG_MM(src_reg));                \
+            } else {                                                                                   \
+                x86seg *target_seg;                                                                    \
+                                                                                                       \
+                uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);                                          \
+                target_seg = codegen_generate_ea(ir, op_ea_seg, fetchdat, op_ssegs, &op_pc, op_32, 0); \
+                codegen_check_seg_read(block, ir, target_seg);                                         \
+                CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, 7);                               \
+                uop_MEM_LOAD_REG(ir, IREG_temp0_Q, ireg_seg_base(target_seg), IREG_eaaddr);            \
+                uop_##func(ir, IREG_MM(dest_reg), IREG_MM(dest_reg), IREG_temp0_Q);                    \
+            }                                                                                          \
+                                                                                                       \
+            codegen_mmx_written(ir, dest_reg);                                                         \
+            return op_pc + 1;                                                                          \
+        }
+#else
+#    define ropPshift_var(func)                                                                        \
+        uint32_t rop##func(UNUSED(codeblock_t *block), UNUSED(ir_data_t *ir), UNUSED(uint8_t opcode),  \
+                           UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), UNUSED(uint32_t op_pc))  \
+        {                                                                                              \
+            return 0;                                                                                  \
+        }
+#endif
+
+ropPshift_var(PSRLW)
+ropPshift_var(PSRLD)
+ropPshift_var(PSRLQ)
+ropPshift_var(PSRAW)
+ropPshift_var(PSRAD)
+ropPshift_var(PSLLW)
+ropPshift_var(PSLLD)
+ropPshift_var(PSLLQ)

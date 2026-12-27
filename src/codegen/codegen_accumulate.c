@@ -164,6 +164,12 @@ codegen_accumulate_unroll(ir_data_t *ir, int first, int start, int branch)
             case ACC_ROUTE:
                 copy_cycles[event->pos].imm_data2 = deferred;
                 break;
+            case ACC_BLOCK_BOUNDARY:
+                codegen_timing_block_end();
+                pending -= codegen_block_cycles;
+                codegen_block_cycles = 0;
+                codegen_timing_block_start();
+                break;
             case ACC_END:
                 taken = pending + deferred - credit;
                 codegen_timing_block_end();

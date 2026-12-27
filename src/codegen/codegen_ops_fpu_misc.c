@@ -15,8 +15,18 @@
 #include "codegen_accumulate.h"
 #include "codegen_ir.h"
 #include "codegen_ops.h"
+#include "codegen_ops_branch.h"
 #include "codegen_ops_fpu_misc.h"
 #include "codegen_ops_helpers.h"
+#if defined __amd64__ || defined _M_X64
+#    include "codegen_backend_x86-64_defs.h"
+#endif
+
+static void __attribute__((noinline))
+jit_x87_ferr_clear(void)
+{
+    x87_ferr_clear();
+}
 
 uint32_t
 ropFFREE(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, UNUSED(uint32_t op_32), uint32_t op_pc)
@@ -216,4 +226,102 @@ ropFXCH(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), uint3
     codegen_fpu_tag_valid |= pair_m;
 
     return op_pc;
+}
+
+static uint32_t
+fcmovcc_common(ir_data_t *ir, uint32_t fetchdat, uint32_t op_32, uint32_t op_pc, int is_db)
+{
+#if defined __amd64__ || defined _M_X64
+    static const uint8_t cc_map[2][4] = {
+        { UOP_CC_B,  UOP_CC_Z,  UOP_CC_BE,  UOP_CC_P  }, /* DA C0/C8/D0/D8: B, E, BE, U */
+        { UOP_CC_NB, UOP_CC_NZ, UOP_CC_NBE, UOP_CC_NP }, /* DB C0/C8/D0/D8: NB, NE, NBE, NU */
+    };
+    const int src_reg  = fetchdat & 7;
+    const int sub      = (fetchdat >> 3) & 3;
+    const int st0_slot = (cpu_state.TOP + 0) & 7;
+    const int src_slot = (cpu_state.TOP + src_reg) & 7;
+
+    if (fpu_softfloat)
+        return 0;
+
+    uop_FP_ENTER(ir);
+    codegen_fpu_guard_stack(ir, fetchdat, op_32, op_pc - 1, NULL, FPU_GUARD_ST(0) | FPU_GUARD_ST(src_reg));
+    codegen_setcc_value(ir, cc_map[is_db ? 1 : 0][sub]);
+    if (src_reg != 0) {
+        uop_CMOVNZ(ir, IREG_ST(0), IREG_ST(0), IREG_ST(src_reg), IREG_temp0);
+        if (!((codegen_fpu_tag_no_i64 & (1u << st0_slot)) && (codegen_fpu_tag_no_i64 & (1u << src_slot)))) {
+            uop_CMOVNZ(ir, IREG_ST_i64(0), IREG_ST_i64(0), IREG_ST_i64(src_reg), IREG_temp0);
+            uop_CMOVNZ(ir, IREG_tag(0), IREG_tag(0), IREG_tag(src_reg), IREG_temp0);
+            if (!(codegen_fpu_tag_no_i64 & (1u << src_slot)))
+                codegen_fpu_tag_no_i64 &= (uint8_t) ~(1u << st0_slot);
+        }
+    }
+    codegen_fpu_tag_valid |= (uint8_t) ((1u << st0_slot) | (1u << src_slot));
+    return op_pc;
+#else
+    return 0;
+#endif
+}
+
+uint32_t
+ropFCMOVcc_DA(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
+{
+    return fcmovcc_common(ir, fetchdat, op_32, op_pc, 0);
+}
+
+uint32_t
+ropFCMOVcc_DB(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
+{
+    return fcmovcc_common(ir, fetchdat, op_32, op_pc, 1);
+}
+
+uint32_t
+ropFNOP(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
+{
+    uop_FP_ENTER(ir);
+    return op_pc;
+}
+
+uint32_t
+ropFNCLEX(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
+{
+    if (fpu_softfloat || (fpu_type < FPU_287))
+        return 0;
+    uop_FP_ENTER_NOWAIT(ir);
+    uop_AND_IMM(ir, IREG_NPXS, IREG_NPXS, 0xff00);
+    uop_CALL_FUNC_ORDERED(ir, jit_x87_ferr_clear);
+    return op_pc;
+}
+
+uint32_t
+ropFFREEP(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, UNUSED(uint32_t op_32), uint32_t op_pc)
+{
+    int dest_reg = fetchdat & 7;
+
+    uop_FP_ENTER(ir);
+    uop_MOV(ir, IREG_temp0_B, IREG_tag(dest_reg));
+    uop_AND_IMM(ir, IREG_temp0_B, IREG_temp0_B, TAG_DENORMAL);
+    uop_MOV(ir, IREG_tag(dest_reg), IREG_temp0_B);
+    fpu_POP(block, ir);
+
+    return op_pc;
+}
+
+uint32_t
+ropFRNDINT(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
+{
+#if defined __amd64__ || defined _M_X64
+    if (!codegen_x86_64_has_sse41 || fpu_softfloat)
+        return 0;
+
+    uop_FP_ENTER(ir);
+    codegen_fpu_guard_stack(ir, fetchdat, op_32, op_pc - 1, NULL, FPU_GUARD_ST(0));
+    uop_FRNDINT(ir, IREG_ST(0), IREG_ST(0), (!(block->status & CPU_STATUS_FPU_RC_NZ) && !codegen_fpu_rc_modified) ? 1 : 0);
+    uop_MOV_IMM(ir, IREG_tag(0), TAG_VALID);
+    codegen_fpu_tag_valid  |= (uint8_t) (1u << (cpu_state.TOP & 7));
+    codegen_fpu_tag_no_i64 |= (uint8_t) (1u << (cpu_state.TOP & 7));
+    return op_pc;
+#else
+    return 0;
+#endif
 }

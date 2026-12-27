@@ -251,12 +251,14 @@ extern void codegen_direct_ibtb_populate(codeblock_t *target);
 #    define CODEGEN_LINK_ENTRY_OFFSET 40
 #elif defined(_WIN64)
 /*Eight pushes, the frame (imm32), the XMM6-XMM15 saves, MOV RBP, &cpu_state + 128,
-  and 10 bytes of multi-byte NOP padding so the link entry is 64-byte aligned.*/
-#    define CODEGEN_LINK_ENTRY_OFFSET 128
+  persistent GPR loads (RBX=EAX, R13=ESP, R14=ESI, R15=EDI), and NOP padding so
+  the link entry is 32-byte aligned.*/
+#    define CODEGEN_LINK_ENTRY_OFFSET 160
 #else
-/*Six pushes, the frame, MOV RBP, &cpu_state + 128, and 8-byte NOP padding
-  so the link entry is 32-byte aligned for DSB/OpCache fetch.*/
-#    define CODEGEN_LINK_ENTRY_OFFSET 32
+/*Six pushes, the frame, MOV RBP, &cpu_state + 128, persistent GPR loads
+  (RBX=EAX, R13=ESP, R14=ESI, R15=EDI), and NOP padding so the link entry
+  is 64-byte aligned for DSB/OpCache fetch.*/
+#    define CODEGEN_LINK_ENTRY_OFFSET 64
 #endif
 
 /*Fill a slot of the pair the previous block returned, for the block about

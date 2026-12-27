@@ -562,6 +562,11 @@ void codegen_reg_disable_host_reg(int host_reg);
 uint16_t codegen_reg_live_host_mask(void);
 /*Return host integer register number holding ireg, or -1 if not currently loaded*/
 int codegen_reg_find_loaded_host_reg(int ireg);
+#ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
+/*Return persistent host GPR number for cross-block pinned guest regs
+  (IREG_EAX->RBX, IREG_ESP->R13, IREG_ESI->R14, IREG_EDI->R15), or -1.*/
+int codegen_reg_persistent_host_reg(int ireg);
+#endif
 /*Return 1 and store deferred immediate if ireg is currently pending in lazy_pending[]*/
 int codegen_reg_find_lazy_imm(int ireg, uint32_t *imm_out);
 /*Invalidate x87 tag/TOP/ST host slots overlapped by UOP_MMX_ENTER (keeps GPRs and MM0..7)*/
@@ -638,6 +643,11 @@ void codegen_reg_discard_oldpc(void);
   dirty/pending flags_{op,res,op1,op2} stores into sunk_flags for direct exits.*/
 void codegen_reg_flush_invalidate_sink_flags(struct ir_data_t *ir, codeblock_t *block, codegen_lazy_list_t *sunk_flags, int avoid_eax);
 extern codegen_lazy_list_t codegen_exit_sunk_flags;
+/*True in-block backward loop register pinning helpers.*/
+int  codegen_reg_is_pinned(int ireg);
+void codegen_reg_loop_prepare(codeblock_t *block, const uint64_t hot_mask[2], const uint64_t written_mask[2], const uint8_t in_ver[IREG_COUNT], int pin_slot_out[IREG_COUNT]);
+void codegen_reg_loop_backedge_flush(codeblock_t *block, int *cycles_hreg_out, int keep_flags_for_exit);
+void codegen_reg_loop_unpin(void);
 #    endif
 /*Drop dead flags_* (bit 0=flags_op, 1=flags_res, 2=flags_op1, 3=flags_op2) from
   lazy_pending and dead host slots without storing them.*/

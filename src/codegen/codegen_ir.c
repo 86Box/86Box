@@ -29,6 +29,9 @@ static int codegen_unroll_start;
 static int codegen_unroll_count;
 static int codegen_unroll_first_instruction;
 static int codegen_unroll_branch;
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+static int true_loop_barrier = -1;
+#endif
 
 extern int codegen_get_loop_timing(int first_instruction);
 
@@ -949,6 +952,10 @@ codegen_ir_forward_flags(ir_data_t *ir)
             jump_in_deg[u->jump_dest_uop]++;
         }
     }
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    if ((true_loop_barrier > 0) && (true_loop_barrier < n))
+        jump_in_deg[true_loop_barrier]++;
+#    endif
 
     for (int r = 0; r < IREG_COUNT; r++) {
         def_uop[r] = -1;
@@ -1305,6 +1312,10 @@ codegen_flags_liveness_pass(ir_data_t *ir)
             jump_in_deg[u->jump_dest_uop]++;
         }
     }
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    if ((true_loop_barrier > 0) && (true_loop_barrier < n))
+        jump_in_deg[true_loop_barrier]++;
+#    endif
 
     /* Forward pass: track known flags_op constant at each uop */
     {
@@ -1491,6 +1502,10 @@ codegen_ir_fuse_alu_and_sink(ir_data_t *ir)
             jump_in_deg[u->jump_dest_uop]++;
         }
     }
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    if ((true_loop_barrier > 0) && (true_loop_barrier < n))
+        jump_in_deg[true_loop_barrier]++;
+#    endif
 
     for (int c = 0; c < n; c++) {
         uop_t   *u  = &ir->uops[c];
@@ -2645,12 +2660,522 @@ link_pc_track(const uop_t *uop)
 }
 #endif
 
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+static inline int
+is_loop_excluded_ireg(int r)
+{
+    switch (r) {
+        case IREG_pc:
+        case IREG_oldpc:
+        case IREG_cycles:
+        case IREG_eaaddr:
+        case IREG_op32:
+        case IREG_ea_seg:
+        case IREG_ssegsx:
+        case IREG_rm_mod_reg:
+        case IREG_x87_op:
+        case IREG_flags_op:
+        case IREG_flags_res:
+        case IREG_flags_op1:
+        case IREG_flags_op2:
+        case IREG_flagsx:
+        case IREG_fpu_op:
+        case IREG_fpu_CS:
+        case IREG_fpu_cs:
+        case IREG_fpu_pc:
+        case IREG_sf_exc:
+            return 1;
+        default:
+#    ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
+            if (codegen_reg_persistent_host_reg(r) >= 0)
+                return 1;
+#    endif
+            return !ireg_is_permanent(r);
+    }
+}
+
+static inline int
+is_loop_fp_ireg(int r)
+{
+    return ((r >= IREG_ST0) && (r <= IREG_ST7)) ||
+           ((r >= IREG_ST0_i64) && (r <= IREG_ST7_i64)) ||
+           ((r >= IREG_MM0x) && (r <= IREG_MM7x)) ||
+           ((r >= IREG_SF_MM0x) && (r <= IREG_SF_MM7x)) ||
+           (r == IREG_x87_operandx);
+}
+
+static inline void
+loop_mask_set(uint64_t mask[2], int r)
+{
+    mask[r >> 6] |= 1ull << (r & 0x3f);
+}
+
+static inline int
+loop_mask_has(const uint64_t mask[2], int r)
+{
+    return (mask[r >> 6] & (1ull << (r & 0x3f))) != 0;
+}
+
+/* Pre-check before unroll duplication whether Iteration 1 is eligible for a
+   true in-block backward loop (peel-1 + native backedge) instead of 10x static
+   unrolling. */
+static int
+codegen_true_loop_precheck(const ir_data_t *ir, const codeblock_t *block,
+                           int unroll_start, int unroll_end, const uint8_t *unroll_skip,
+                           const codegen_flags_read_t *rd_sites, int nr_rd)
+{
+    uint64_t hot_mask[2]  = { 0, 0 };
+    uint64_t excl_wr[2]   = { 0, 0 };
+    int      n_gprs       = 0;
+    int      n_xmms       = 0;
+
+    if (!codegen_block_link || !codegen_block_direct_ok || codegen_fpu_rc_modified || is_k5)
+        return 0;
+    if (block->flags & (CODEBLOCK_BYTE_MASK | CODEBLOCK_NO_IMMEDIATES | CODEBLOCK_CHECKED))
+        return 0;
+    if (unroll_end <= unroll_start)
+        return 0;
+
+    /* Reject if a flag read in the loop was compiled from a flags_op before
+       the loop (duplicate_flags_read would turn it into a C call in Iter 1). */
+    for (int i = 0; i < nr_rd; i++) {
+        if ((rd_sites[i].uop >= unroll_start) && (rd_sites[i].uop < unroll_end) &&
+            (rd_sites[i].producer >= 0) && (rd_sites[i].producer < unroll_start))
+            return 0;
+    }
+
+    for (int c = unroll_start; c < unroll_end; c++) {
+        const uop_t   *u  = &ir->uops[c];
+        const uint32_t op = u->type & UOP_MASK;
+
+        if (unroll_skip[c] || (op == UOP_INVALID))
+            continue;
+        if (u->type & UOP_TYPE_COLD) {
+            if ((u->jump_dest_uop <= c) || (u->jump_dest_uop > unroll_end) || codegen_cold_rejoins(ir, c))
+                return 0;
+            c = u->jump_dest_uop - 1;
+            continue;
+        }
+        /* Single-branch Jcc exit region (will be promoted to UOP_TYPE_COLD by Transform A3). */
+        if ((u->type & UOP_TYPE_JUMP) && is_jcc_dest_uop(op)) {
+            int dest = u->jump_dest_uop;
+            int ok   = (dest > c + 1) && (dest <= unroll_end);
+            int last = -1;
+
+            for (int d = c + 1; ok && (d < dest); d++) {
+                const uop_t   *ud   = &ir->uops[d];
+                const uint32_t udop = ud->type & UOP_MASK;
+                if (unroll_skip[d] || (udop == UOP_INVALID))
+                    continue;
+                if ((udop == (UOP_MOV_IMM & UOP_MASK)) && ir_reg_is(ud->dest_reg_a, IREG_pc))
+                    last = d;
+                else if ((udop == (UOP_JMP & UOP_MASK)) && (ud->p == codegen_exit_rout))
+                    last = d;
+                else
+                    ok = 0;
+            }
+            if (!ok || (last < 0) || ((ir->uops[last].type & UOP_MASK) != (UOP_JMP & UOP_MASK)))
+                return 0;
+            /* Check sources of the branch itself. */
+            const ir_reg_t bsrcs[2] = { u->src_reg_a, u->src_reg_b };
+            for (int si = 0; si < 2; si++) {
+                if (!ir_reg_is_invalid(bsrcs[si])) {
+                    int r = IREG_GET_REG(bsrcs[si].reg);
+                    if (is_loop_excluded_ireg(r)) {
+                        if (flag_reg_bit(r) && !loop_mask_has(excl_wr, r))
+                            return 0;
+                    } else if (!loop_mask_has(hot_mask, r)) {
+                        loop_mask_set(hot_mask, r);
+                        if (is_loop_fp_ireg(r))
+                            n_xmms++;
+                        else
+                            n_gprs++;
+                    }
+                }
+            }
+            c = dest - 1;
+            continue;
+        }
+        if (u->type & (UOP_TYPE_BARRIER | UOP_TYPE_JUMP))
+            return 0;
+        if ((u->type & UOP_TYPE_ORDER_BARRIER) && !codegen_uop_is_lazy(u))
+            return 0;
+
+        const ir_reg_t srcs[3] = { u->src_reg_a, u->src_reg_b, u->src_reg_c };
+        for (int si = 0; si < 3; si++) {
+            if (ir_reg_is_invalid(srcs[si]))
+                continue;
+            int r = IREG_GET_REG(srcs[si].reg);
+            if (is_loop_excluded_ireg(r)) {
+                if ((flag_reg_bit(r) || (r == IREG_eaaddr)) && !loop_mask_has(excl_wr, r))
+                    return 0;
+            } else if (!loop_mask_has(hot_mask, r)) {
+                loop_mask_set(hot_mask, r);
+                if (is_loop_fp_ireg(r))
+                    n_xmms++;
+                else
+                    n_gprs++;
+            }
+        }
+        if (!ir_reg_is_invalid(u->dest_reg_a)) {
+            int r = IREG_GET_REG(u->dest_reg_a.reg);
+            if (is_loop_excluded_ireg(r)) {
+                loop_mask_set(excl_wr, r);
+            } else if (!loop_mask_has(hot_mask, r)) {
+                loop_mask_set(hot_mask, r);
+                if (is_loop_fp_ireg(r))
+                    n_xmms++;
+                else
+                    n_gprs++;
+            }
+        }
+    }
+
+#    ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
+    return (n_gprs <= 3) && (n_xmms <= 12);
+#    else
+    return (n_gprs <= 6) && (n_xmms <= 12);
+#    endif
+}
+
+/* Determine whether the true loop body [loop_start .. n) unconditionally
+   overwrites all 6 guest flags before any flag read, memory op, barrier, or
+   branch (same rule as compute_block_kills_all_flags). */
+static int
+true_loop_kills_all_flags(const ir_data_t *ir, int loop_start)
+{
+    uint8_t written     = 0;
+    uint8_t written_any = 0;
+
+    for (int c = loop_start; c < ir->wr_pos; c++) {
+        const uop_t   *u  = &ir->uops[c];
+        const uint32_t op = u->type & UOP_MASK;
+
+        if (op == UOP_INVALID)
+            continue;
+        if (((c > loop_start) && flags_jump_dest[c]) ||
+            (u->type & (UOP_TYPE_BARRIER | UOP_TYPE_ORDER_BARRIER | UOP_TYPE_JUMP | UOP_TYPE_COLD | UOP_TYPE_JUMP_DEST)))
+            return 0;
+        if (ir_reg_is(u->src_reg_a, IREG_flags) || ir_reg_is(u->src_reg_b, IREG_flags) || ir_reg_is(u->src_reg_c, IREG_flags) ||
+            ir_reg_is(u->src_reg_a, IREG_flags_op) || ir_reg_is(u->src_reg_b, IREG_flags_op) || ir_reg_is(u->src_reg_c, IREG_flags_op))
+            return 0;
+        if (!(written_any & FLIVE_RES) &&
+            (ir_reg_is(u->src_reg_a, IREG_flags_res) || ir_reg_is(u->src_reg_b, IREG_flags_res) || ir_reg_is(u->src_reg_c, IREG_flags_res)))
+            return 0;
+        if (!(written_any & FLIVE_OP1) &&
+            (ir_reg_is(u->src_reg_a, IREG_flags_op1) || ir_reg_is(u->src_reg_b, IREG_flags_op1) || ir_reg_is(u->src_reg_c, IREG_flags_op1)))
+            return 0;
+        if (!(written_any & FLIVE_OP2) &&
+            (ir_reg_is(u->src_reg_a, IREG_flags_op2) || ir_reg_is(u->src_reg_b, IREG_flags_op2) || ir_reg_is(u->src_reg_c, IREG_flags_op2)))
+            return 0;
+        if (!ir_reg_is_invalid(u->dest_reg_a)) {
+            const int dr     = IREG_GET_REG(u->dest_reg_a.reg);
+            const int native = reg_is_native_size(u->dest_reg_a);
+            if (dr == IREG_flags_res) {
+                written_any |= FLIVE_RES;
+                if (native)
+                    written |= FLIVE_RES;
+            } else if (dr == IREG_flags_op1) {
+                written_any |= FLIVE_OP1;
+                if (native)
+                    written |= FLIVE_OP1;
+            } else if (dr == IREG_flags_op2) {
+                written_any |= FLIVE_OP2;
+                if (native)
+                    written |= FLIVE_OP2;
+            } else if (dr == IREG_flags_op) {
+                if (!native || (op != (UOP_MOV_IMM & UOP_MASK)))
+                    return 0;
+                switch (u->imm_data) {
+                    case FLAGS_ZN8:
+                    case FLAGS_ZN16:
+                    case FLAGS_ZN32:
+                        return (written & FLIVE_RES) != 0;
+                    case FLAGS_ADD8:
+                    case FLAGS_ADD16:
+                    case FLAGS_ADD32:
+                    case FLAGS_SUB8:
+                    case FLAGS_SUB16:
+                    case FLAGS_SUB32:
+                        return (written & (FLIVE_RES | FLIVE_OP1 | FLIVE_OP2)) == (FLIVE_RES | FLIVE_OP1 | FLIVE_OP2);
+                    default:
+                        return 0;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+/* Final post-optimization verification on Iteration 1 [loop_start .. ir->wr_pos).
+   Returns 1 if safe to emit as a true in-block backward loop, filling out
+   hot_mask, written_mask, in_ver, pc_uop_out, and dest_pc_out. */
+static int
+codegen_true_loop_finalize(ir_data_t *ir, const codeblock_t *block, int loop_start,
+                           uint64_t hot_mask[2], uint64_t written_mask[2],
+                           uint8_t in_ver[IREG_COUNT], int *pc_uop_out, uint32_t *dest_pc_out)
+{
+    int      n          = ir->wr_pos;
+    uint64_t excl_wr[2] = { 0, 0 };
+    uint8_t  cur_v[IREG_COUNT];
+    int      n_gprs     = 0;
+    int      n_hb_gprs  = 0;
+    int      unpin_hb   = 0;
+    int      n_xmms     = 0;
+    int32_t  cyc_delta  = 0;
+    int      pc_uop     = -1;
+    uint32_t dest_pc    = 0;
+
+    hot_mask[0] = hot_mask[1] = 0;
+    written_mask[0] = written_mask[1] = 0;
+    memset(in_ver, 0, IREG_COUNT);
+
+    if (!codegen_block_link || !codegen_block_direct_ok || codegen_fpu_rc_modified || is_k5)
+        return 0;
+    if (block->flags & (CODEBLOCK_BYTE_MASK | CODEBLOCK_NO_IMMEDIATES | CODEBLOCK_CHECKED))
+        return 0;
+    if ((loop_start <= 0) || (loop_start >= n))
+        return 0;
+
+    /* Check pre-loop cold regions do not straddle loop_start, no jump lands at
+       ir->wr_pos, and compute live SSA version entering loop_start. */
+    {
+        int pre_cold_dest = -1;
+
+        for (int c = 0; c < loop_start; c++) {
+            const uop_t   *u  = &ir->uops[c];
+            const uint32_t op = u->type & UOP_MASK;
+
+            if (c == pre_cold_dest)
+                pre_cold_dest = -1;
+            if (op == UOP_INVALID)
+                continue;
+            if ((u->type & UOP_TYPE_JUMP) && (u->jump_dest_uop >= loop_start))
+                return 0;
+            if (u->type & UOP_TYPE_COLD) {
+                if (u->jump_dest_uop >= loop_start)
+                    return 0;
+                pre_cold_dest = u->jump_dest_uop;
+                continue;
+            }
+            if (pre_cold_dest >= 0)
+                continue;
+            if (!ir_reg_is_invalid(u->dest_reg_a))
+                in_ver[IREG_GET_REG(u->dest_reg_a.reg)] = u->dest_reg_a.version;
+        }
+        if (pre_cold_dest >= 0)
+            return 0;
+    }
+
+    memcpy(cur_v, in_ver, IREG_COUNT);
+
+    /* Walk Iteration 1 [loop_start .. n): verify structure, collect hot/written
+       masks, verify single-version pinning invariant and negative cycle delta. */
+    for (int c = loop_start; c < n; c++) {
+        const uop_t   *u  = &ir->uops[c];
+        const uint32_t op = u->type & UOP_MASK;
+
+        if (op == UOP_INVALID)
+            continue;
+
+        if (u->type & UOP_TYPE_COLD) {
+            if ((u->jump_dest_uop <= c) || (u->jump_dest_uop >= n) || codegen_cold_rejoins(ir, c))
+                return 0;
+            /* Check branch sources + cold sunk uop + cold region reads. */
+            const ir_reg_t bsrcs[3] = { u->src_reg_a, u->src_reg_b, u->src_reg_c };
+            for (int si = 0; si < 3; si++) {
+                if (ir_reg_is_invalid(bsrcs[si]))
+                    continue;
+                int r = IREG_GET_REG(bsrcs[si].reg);
+                if (is_loop_excluded_ireg(r)) {
+                    if ((flag_reg_bit(r) || (r == IREG_eaaddr)) && !loop_mask_has(excl_wr, r))
+                        return 0;
+                    if (!is_loop_fp_ireg(r) && ireg_is_high_byte_accessed(r))
+                        unpin_hb = 1;
+                } else {
+                    if (bsrcs[si].version != cur_v[r])
+                        return 0;
+                    if (!loop_mask_has(hot_mask, r)) {
+                        loop_mask_set(hot_mask, r);
+                        if (is_loop_fp_ireg(r))
+                            n_xmms++;
+                        else {
+                            n_gprs++;
+                            if (ireg_is_high_byte_accessed(r))
+                                n_hb_gprs++;
+                        }
+                    }
+                }
+            }
+            if (!ir_reg_is_invalid(u->dest_reg_a)) {
+                int r = IREG_GET_REG(u->dest_reg_a.reg);
+                if (is_loop_excluded_ireg(r)) {
+                    loop_mask_set(excl_wr, r);
+                    if (!is_loop_fp_ireg(r) && ireg_is_high_byte_accessed(r))
+                        unpin_hb = 1;
+                } else {
+                    if (!loop_mask_has(hot_mask, r)) {
+                        loop_mask_set(hot_mask, r);
+                        if (is_loop_fp_ireg(r))
+                            n_xmms++;
+                        else {
+                            n_gprs++;
+                            if (ireg_is_high_byte_accessed(r))
+                                n_hb_gprs++;
+                        }
+                    }
+                    loop_mask_set(written_mask, r);
+                    cur_v[r] = u->dest_reg_a.version;
+                }
+            }
+            /* Check any cold-sunk uop or cold body reads against pinned regs. */
+            if (cold_sink_uop[c] >= 0) {
+                const uop_t   *su     = &ir->uops[cold_sink_uop[c]];
+                const ir_reg_t ssr[2] = { su->src_reg_a, su->src_reg_b };
+                for (int si = 0; si < 2; si++) {
+                    if (!ir_reg_is_invalid(ssr[si])) {
+                        int r = IREG_GET_REG(ssr[si].reg);
+                        if (!is_loop_excluded_ireg(r) && (ssr[si].version != cur_v[r]))
+                            return 0;
+                    }
+                }
+            }
+            for (int d = c + 1; d < u->jump_dest_uop; d++) {
+                const uop_t *ud = &ir->uops[d];
+                if ((ud->type & UOP_MASK) == UOP_INVALID)
+                    continue;
+                if ((ud->type & UOP_TYPE_JUMP) && (ud->jump_dest_uop >= u->jump_dest_uop))
+                    return 0;
+                const ir_reg_t csrcs[3] = { ud->src_reg_a, ud->src_reg_b, ud->src_reg_c };
+                for (int si = 0; si < 3; si++) {
+                    if (!ir_reg_is_invalid(csrcs[si])) {
+                        int r = IREG_GET_REG(csrcs[si].reg);
+                        if (!is_loop_excluded_ireg(r) && (csrcs[si].version != cur_v[r]))
+                            return 0;
+                    }
+                }
+            }
+            c = u->jump_dest_uop - 1;
+            continue;
+        }
+
+        if (u->type & (UOP_TYPE_BARRIER | UOP_TYPE_JUMP))
+            return 0;
+        if ((u->type & UOP_TYPE_ORDER_BARRIER) && !codegen_uop_is_lazy(u))
+            return 0;
+
+        if ((op == (UOP_ADD_IMM & UOP_MASK)) && ir_reg_is(u->dest_reg_a, IREG_cycles) && ir_reg_is(u->src_reg_a, IREG_cycles))
+            cyc_delta += (int32_t) u->imm_data;
+
+        if ((op == (UOP_MOV_IMM & UOP_MASK)) && ir_reg_is(u->dest_reg_a, IREG_pc) && reg_is_native_size(u->dest_reg_a)) {
+            pc_uop  = c;
+            dest_pc = (uint32_t) u->imm_data;
+        }
+
+        const ir_reg_t srcs[3] = { u->src_reg_a, u->src_reg_b, u->src_reg_c };
+        for (int si = 0; si < 3; si++) {
+            if (ir_reg_is_invalid(srcs[si]))
+                continue;
+            int r = IREG_GET_REG(srcs[si].reg);
+            if (is_loop_excluded_ireg(r)) {
+                if ((flag_reg_bit(r) || (r == IREG_eaaddr)) && !loop_mask_has(excl_wr, r))
+                    return 0;
+                if (!is_loop_fp_ireg(r) && ireg_is_high_byte_accessed(r))
+                    unpin_hb = 1;
+            } else {
+                if (srcs[si].version != cur_v[r])
+                    return 0;
+                if (!loop_mask_has(hot_mask, r)) {
+                    loop_mask_set(hot_mask, r);
+                    if (is_loop_fp_ireg(r))
+                        n_xmms++;
+                    else {
+                        n_gprs++;
+                        if (ireg_is_high_byte_accessed(r))
+                            n_hb_gprs++;
+                    }
+                }
+            }
+        }
+        if (!ir_reg_is_invalid(u->dest_reg_a)) {
+            int r = IREG_GET_REG(u->dest_reg_a.reg);
+            if (is_loop_excluded_ireg(r)) {
+                loop_mask_set(excl_wr, r);
+                if (!is_loop_fp_ireg(r) && ireg_is_high_byte_accessed(r))
+                    unpin_hb = 1;
+            } else {
+                if (!loop_mask_has(hot_mask, r)) {
+                    loop_mask_set(hot_mask, r);
+                    if (is_loop_fp_ireg(r))
+                        n_xmms++;
+                    else {
+                        n_gprs++;
+                        if (ireg_is_high_byte_accessed(r))
+                            n_hb_gprs++;
+                    }
+                }
+                loop_mask_set(written_mask, r);
+                cur_v[r] = u->dest_reg_a.version;
+            }
+        }
+    }
+
+    if ((cyc_delta >= 0) || (pc_uop < 0))
+        return 0;
+#    ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
+    if ((n_gprs > (unpin_hb ? 2 : 3)) || (n_hb_gprs > 2) || (n_xmms > 12))
+        return 0;
+#    else
+    if ((n_gprs > (unpin_hb ? 5 : 6)) || (n_hb_gprs > 3) || (n_xmms > 12))
+        return 0;
+#    endif
+
+    /* Verify nothing after pc_uop can fault or exit, and kill redundant
+       codegen_set_loop_start writes (op32/ea_seg/ssegs) in Iteration 1. */
+    for (int c = pc_uop + 1; c < n; c++) {
+        uop_t         *u  = &ir->uops[c];
+        const uint32_t op = u->type & UOP_MASK;
+
+        if (op == UOP_INVALID)
+            continue;
+        if ((op == (UOP_ADD_IMM & UOP_MASK)) && ir_reg_is(u->dest_reg_a, IREG_cycles))
+            continue;
+        if (((op == (UOP_MOV_IMM & UOP_MASK)) || (op == (UOP_MOV_PTR & UOP_MASK))) &&
+            !ir_reg_is_invalid(u->dest_reg_a) &&
+            (ir_reg_is(u->dest_reg_a, IREG_op32) || ir_reg_is(u->dest_reg_a, IREG_ea_seg) || ir_reg_is(u->dest_reg_a, IREG_ssegsx)) &&
+            (reg_version[IREG_GET_REG(u->dest_reg_a.reg)][u->dest_reg_a.version].refcount == 0)) {
+            u->type = UOP_INVALID;
+            continue;
+        }
+        return 0;
+    }
+
+    *pc_uop_out  = pc_uop;
+    *dest_pc_out = dest_pc;
+    return 1;
+}
+#endif
+
 void
 codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
 {
     int jump_target_at_end = -1;
     int c;
     int unroll_end         = 0;
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    int      true_loop_start      = -1;
+    int      true_loop_body_copies = 1;
+    int      true_loop_kills_flags = 0;
+    int      use_true_loop        = 0;
+    int      in_true_loop         = 0;
+    int      true_loop_pc_uop     = -1;
+    uint32_t true_loop_dest_pc    = 0;
+    void    *true_loop_header     = NULL;
+    uint64_t true_loop_hot[2]     = { 0, 0 };
+    uint64_t true_loop_wr[2]      = { 0, 0 };
+    uint8_t  true_loop_in_ver[IREG_COUNT];
+    int      true_loop_pins[IREG_COUNT];
+#endif
 #ifdef CODEGEN_BACKEND_HAS_COLD_REGION
     /*The destination of the cold region being compiled, and whether the
       region goes on there*/
@@ -2753,7 +3278,30 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
             }
         }
 
-        for (int unroll_count = 1; unroll_count < codegen_unroll_count; unroll_count++) {
+        int unroll_limit = codegen_unroll_count;
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+        if ((codegen_unroll_count > 1) &&
+            codegen_true_loop_precheck(ir, block, codegen_unroll_start, unroll_end, unroll_skip, rd_sites, nr_rd)) {
+            /* Peel Iteration 0 and unroll the steady-state loop body up to 4x
+               (bounded by codegen_unroll_count - 1 and 400 uops) so dead-flag
+               elimination and cycle/backedge checks amortize 4x while keeping
+               GPRs/XMMs pinned across all iterations and code ~2x smaller than
+               10x static unrolling. */
+            const int iter_uops = unroll_end - codegen_unroll_start;
+            int       copies    = (iter_uops > 0) ? (400 / iter_uops) : 1;
+            if (copies > 4)
+                copies = 4;
+            if (copies > (codegen_unroll_count - 1))
+                copies = codegen_unroll_count - 1;
+            if (copies < 1)
+                copies = 1;
+            true_loop_body_copies = copies;
+            unroll_limit          = 1 + copies;
+            true_loop_start       = unroll_end;
+        }
+#endif
+
+        for (int unroll_count = 1; unroll_count < unroll_limit; unroll_count++) {
             int offset   = ir->wr_pos - codegen_unroll_start;
             int rd       = 0;
             int pair_reg = -1;
@@ -2801,6 +3349,11 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
     codegen_flags_dead_note_ops(ir);
     codegen_reg_process_dead_list(ir);
     codegen_flags_dead_pass(ir, codegen_unroll_count ? codegen_unroll_start : 0, unroll_end);
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    true_loop_barrier = true_loop_start;
+    if ((true_loop_start > 0) && (true_loop_start < ir->wr_pos))
+        flags_jump_dest[true_loop_start] = 1;
+#endif
 #ifdef CODEGEN_BACKEND_HAS_HOST_EFLAGS
 #    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
     compute_block_kills_all_flags(ir, block);
@@ -2817,6 +3370,9 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
     codegen_known_align_pass(ir);
 #if defined(__amd64__) || defined(_M_X64)
     codegen_mem_cse_pass(ir);
+#endif
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    true_loop_barrier = -1;
 #endif
     {
         /* Pre-scan all live and cold-sunk uops to compute the exact 4-bit
@@ -2887,6 +3443,15 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                     ((u->dest_reg_a.reg != IREG_INVALID) && (IREG_GET_REG(u->dest_reg_a.reg) == IREG_pc)))
                     break;
             }
+        }
+    }
+    if (true_loop_start > 0) {
+        use_true_loop = codegen_true_loop_finalize(ir, block, true_loop_start,
+                                                   true_loop_hot, true_loop_wr, true_loop_in_ver,
+                                                   &true_loop_pc_uop, &true_loop_dest_pc);
+        if (use_true_loop) {
+            codegen_ir_end_is_direct = 1;
+            true_loop_kills_flags    = true_loop_kills_all_flags(ir, true_loop_start);
         }
     }
 #elif defined(CODEGEN_BACKEND_HAS_BLOCK_LINK)
@@ -3006,6 +3571,17 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
         if (uop->type & UOP_TYPE_JUMP_DEST)
             codegen_link_pc_known = 0;
 #endif
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+        if (use_true_loop && (c == true_loop_start)) {
+            const int loop_insns = (block->ins - codegen_unroll_first_instruction) * true_loop_body_copies;
+            codegen_reg_loop_prepare(block, true_loop_hot, true_loop_wr, true_loop_in_ver, true_loop_pins);
+            true_loop_header = codegen_backend_loop_header(block, (loop_insns > 0) ? loop_insns : 1);
+            in_true_loop     = 1;
+            pc_is_const      = 0;
+        }
+        if (use_true_loop && (c == true_loop_pc_uop))
+            continue;
+#endif
 
         if ((uop->type & UOP_MASK) == UOP_INVALID)
             continue;
@@ -3037,7 +3613,15 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
             /* Deferred zero-cost copy into flags_{res,op1,op2} */
         } else
 #endif
-            if ((uop->type & UOP_MASK) == (UOP_MOV & UOP_MASK) && reg_version[IREG_GET_REG(uop->src_reg_a.reg)][uop->src_reg_a.version].refcount <= 1 && reg_is_native_size(uop->src_reg_a) && reg_is_native_size(uop->dest_reg_a) && (ireg_is_high_byte_accessed(IREG_GET_REG(uop->src_reg_a.reg)) || !ireg_is_high_byte_accessed(IREG_GET_REG(uop->dest_reg_a.reg)))) {
+            if ((uop->type & UOP_MASK) == (UOP_MOV & UOP_MASK) && reg_version[IREG_GET_REG(uop->src_reg_a.reg)][uop->src_reg_a.version].refcount <= 1 && reg_is_native_size(uop->src_reg_a) && reg_is_native_size(uop->dest_reg_a) && (ireg_is_high_byte_accessed(IREG_GET_REG(uop->src_reg_a.reg)) || !ireg_is_high_byte_accessed(IREG_GET_REG(uop->dest_reg_a.reg)))
+#ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
+                && (codegen_reg_persistent_host_reg(IREG_GET_REG(uop->src_reg_a.reg)) < 0)
+                && (codegen_reg_persistent_host_reg(IREG_GET_REG(uop->dest_reg_a.reg)) < 0)
+#endif
+#ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+                && !(in_true_loop && (codegen_reg_is_pinned(IREG_GET_REG(uop->src_reg_a.reg)) || codegen_reg_is_pinned(IREG_GET_REG(uop->dest_reg_a.reg))))
+#endif
+            ) {
             /*Special case for UOP_MOV - if source register won't be used again then
               just rename it to dest register instead of moving. Not when that could
               leave a register accessed via AH-BH in a host register without high-byte forms*/
@@ -3200,7 +3784,17 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
     }
 
 #if defined(CODEGEN_BACKEND_HAS_HOST_EFLAGS) && defined(CODEGEN_BACKEND_HAS_DIRECT_LINK)
-    {
+    if (use_true_loop && in_true_loop && (jump_target_at_end == -1)) {
+        int cyc_hreg = -1;
+
+        codegen_reg_loop_backedge_flush(block, &cyc_hreg, true_loop_kills_flags);
+        codegen_backend_loop_backedge(block, true_loop_header, cyc_hreg);
+        codegen_reg_loop_unpin();
+        codegen_reg_discard_oldpc();
+        codegen_reg_flush_invalidate(ir, block);
+        codegen_direct_write_32_imm(block, &cpu_state.pc, true_loop_dest_pc);
+        codegen_ir_end_is_true_loop = 1;
+    } else {
         const int self_nonkill = (pc_const_val == (block->pc - block->_cs)) &&
                                  !(block->flags & CODEBLOCK_KILLS_ALL_FLAGS);
         if (codegen_block_link && codegen_block_direct_ok && pc_is_const && !codegen_fpu_rc_modified && !self_nonkill && (jump_target_at_end == -1)) {

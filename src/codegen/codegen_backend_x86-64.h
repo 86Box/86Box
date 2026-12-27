@@ -83,6 +83,9 @@ void codegen_backend_align(codeblock_t *block, int align);
 #define CODEGEN_BACKEND_HAS_PTR_IDX
 /* UOP_LEA: single-uop x86 32-bit addressing mode (base + index<<scale + disp32). */
 #define CODEGEN_BACKEND_HAS_LEA
+/* Cross-block persistent guest GPR pinning in callee-saved host registers
+   common to SysV AMD64 and Win64 (RBX=EAX, R13=ESP, R14=ESI, R15=EDI). */
+#define CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
 
 /* Blocks jump straight to their successor when nothing between them needs
    the C loop (codegen_link.h). The option below adds work to every loop
@@ -114,8 +117,11 @@ extern int codegen_block_link;
 extern int      codegen_block_direct_ok;
 extern uint16_t codegen_block_entry_npxc;
 extern int      codegen_ir_end_is_direct;
+extern int      codegen_ir_end_is_true_loop;
 extern int      codegen_exit_pc_is_const;
 extern uint32_t codegen_exit_pc_const;
+void           *codegen_backend_loop_header(codeblock_t *block, int loop_insns);
+void            codegen_backend_loop_backedge(codeblock_t *block, void *header, int cycles_hreg);
 extern void    *codegen_mem_call_save_xmm;
 extern void    *codegen_cvtsd2si_rc12_32;
 extern void    *codegen_cvtsd2si_rc12_64;

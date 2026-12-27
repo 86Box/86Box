@@ -585,6 +585,119 @@ host_x86_UNPCKLPS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
 {
     emit_rr(block, 0, 0, 0, 2, 0x0f14, dst_reg, src_reg); /*UNPCKLPS dst_reg, src_reg*/
 }
+void
+host_x86_PUNPCKLQDQ_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0x66, 0, 0, 2, 0x0f6c, dst_reg, src_reg); /*PUNPCKLQDQ dst_reg, src_reg*/
+}
+void
+host_x86_HADDPS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0xf2, 0, 0, 2, 0x0f7c, dst_reg, src_reg); /*HADDPS dst_reg, src_reg*/
+}
+void
+host_x86_HSUBPS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0xf2, 0, 0, 2, 0x0f7d, dst_reg, src_reg); /*HSUBPS dst_reg, src_reg*/
+}
+
+static inline void
+emit_vex3_xmm(codeblock_t *block, uint8_t mmmmm, uint8_t pp, int w, uint8_t op, int dst_reg, int src_a, int src_b)
+{
+    uint8_t vex1  = (uint8_t) (((dst_reg & 8) ? 0 : 0x80) | 0x40 | ((src_b & 8) ? 0 : 0x20) | (mmmmm & 0x1f));
+    uint8_t vex2  = (uint8_t) (((w & 1) << 7) | (((~src_a) & 0x0f) << 3) | (pp & 3));
+    uint8_t modrm = (uint8_t) (0xc0 | ((dst_reg & 7) << 3) | (src_b & 7));
+
+    codegen_alloc_bytes(block, 5);
+    codegen_addbyte4(block, 0xc4, vex1, vex2, op);
+    codegen_addbyte(block, modrm);
+}
+
+void
+host_x86_VADDSD_XREG_XREG_XREG(codeblock_t *block, int dst_reg, int src_a, int src_b)
+{
+    emit_vex3_xmm(block, 0x01, 0x03, 0, 0x58, dst_reg, src_a, src_b);
+}
+void
+host_x86_VSUBSD_XREG_XREG_XREG(codeblock_t *block, int dst_reg, int src_a, int src_b)
+{
+    emit_vex3_xmm(block, 0x01, 0x03, 0, 0x5c, dst_reg, src_a, src_b);
+}
+void
+host_x86_VMULSD_XREG_XREG_XREG(codeblock_t *block, int dst_reg, int src_a, int src_b)
+{
+    emit_vex3_xmm(block, 0x01, 0x03, 0, 0x59, dst_reg, src_a, src_b);
+}
+void
+host_x86_VDIVSD_XREG_XREG_XREG(codeblock_t *block, int dst_reg, int src_a, int src_b)
+{
+    emit_vex3_xmm(block, 0x01, 0x03, 0, 0x5e, dst_reg, src_a, src_b);
+}
+void
+host_x86_VMAXPS_XREG_XREG_XREG(codeblock_t *block, int dst_reg, int src_a, int src_b)
+{
+    emit_vex3_xmm(block, 0x01, 0x00, 0, 0x5f, dst_reg, src_a, src_b);
+}
+void
+host_x86_VMINPS_XREG_XREG_XREG(codeblock_t *block, int dst_reg, int src_a, int src_b)
+{
+    emit_vex3_xmm(block, 0x01, 0x00, 0, 0x5d, dst_reg, src_a, src_b);
+}
+void
+host_x86_VPUNPCKLQDQ_XREG_XREG_XREG(codeblock_t *block, int dst_reg, int src_a, int src_b)
+{
+    emit_vex3_xmm(block, 0x01, 0x01, 0, 0x6c, dst_reg, src_a, src_b);
+}
+void
+host_x86_VHADDPS_XREG_XREG_XREG(codeblock_t *block, int dst_reg, int src_a, int src_b)
+{
+    emit_vex3_xmm(block, 0x01, 0x03, 0, 0x7c, dst_reg, src_a, src_b);
+}
+void
+host_x86_VHSUBPS_XREG_XREG_XREG(codeblock_t *block, int dst_reg, int src_a, int src_b)
+{
+    emit_vex3_xmm(block, 0x01, 0x03, 0, 0x7d, dst_reg, src_a, src_b);
+}
+void
+host_x86_PSRLW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0x66, 0, 0, 2, 0x0fd1, dst_reg, src_reg);
+}
+void
+host_x86_PSRLD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0x66, 0, 0, 2, 0x0fd2, dst_reg, src_reg);
+}
+void
+host_x86_PSRLQ_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0x66, 0, 0, 2, 0x0fd3, dst_reg, src_reg);
+}
+void
+host_x86_PSRAW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0x66, 0, 0, 2, 0x0fe1, dst_reg, src_reg);
+}
+void
+host_x86_PSRAD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0x66, 0, 0, 2, 0x0fe2, dst_reg, src_reg);
+}
+void
+host_x86_PSLLW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0x66, 0, 0, 2, 0x0ff1, dst_reg, src_reg);
+}
+void
+host_x86_PSLLD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0x66, 0, 0, 2, 0x0ff2, dst_reg, src_reg);
+}
+void
+host_x86_PSLLQ_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0x66, 0, 0, 2, 0x0ff3, dst_reg, src_reg);
+}
 
 /* VFNMADD213SD dst_reg, src_reg_a, src_reg_b:
    dst_reg[63:0] = -(dst_reg[63:0] * src_reg_a[63:0]) + src_reg_b[63:0]

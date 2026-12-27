@@ -16,11 +16,41 @@
 #include "codegen_ops_helpers.h"
 #include "codegen_ops_mov.h"
 
+static void
+jmp_try_trace_follow(codeblock_t *block, ir_data_t *ir, uint32_t dest_addr)
+{
+    int dummy_fi;
+    int dummy_top;
+
+    if (codegen_ir_unrolling() || codegen_timing_jump_cycles)
+        return;
+    if (block->flags & (CODEBLOCK_BYTE_MASK | CODEBLOCK_NO_IMMEDIATES | CODEBLOCK_CHECKED))
+        return;
+    if (block->page_mask2 || cpu_dr_armed || (cpu_state.flags & T_FLAG))
+        return;
+    if ((codegen_trace_jmp_count >= 2) || (block->ins >= 24) || (ir->wr_pos >= 300))
+        return;
+    if ((((cs + dest_addr) ^ block->pc) & ~0xfffu) || (((cs + dest_addr) & 0xfffu) >= 0xfd0u))
+        return;
+    if (dest_addr == cpu_state.oldpc)
+        return;
+    if (codegen_get_instruction_uop(block, dest_addr, &dummy_fi, &dummy_top) != -1)
+        return;
+
+    /* Preserve exact timing model block boundary across the followed JMP. */
+    codegen_timing_block_end();
+    codegen_accumulate_timing(ir);
+    codegen_timing_block_start();
+    codegen_accumulate_record(ACC_BLOCK_BOUNDARY, 0, 0, 0, 0, 0);
+    codegen_trace_follow_jmp = 1;
+    codegen_trace_jmp_count++;
+}
+
 uint32_t
 ropJMP_r8(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), uint32_t op_32, uint32_t op_pc)
 {
-    uint32_t offset    = (int32_t) (int8_t) fastreadb(cs + op_pc);
-    uint32_t dest_addr = op_pc + 1 + offset;
+    int32_t  offset    = (int32_t) (int8_t) fastreadb(cs + op_pc);
+    uint32_t dest_addr = op_pc + 1 + (uint32_t) offset;
 
     if (!(op_32 & 0x100))
         dest_addr &= 0xffff;
@@ -28,30 +58,31 @@ ropJMP_r8(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint
     if (offset < 0)
         codegen_can_unroll(block, ir, op_pc + 1, dest_addr);
     codegen_mark_code_present(block, cs + op_pc, 1);
+    jmp_try_trace_follow(block, ir, dest_addr);
     return dest_addr;
 }
 uint32_t
 ropJMP_r16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
 {
-    uint32_t offset    = (int32_t) (int16_t) fastreadw(cs + op_pc);
-    uint32_t dest_addr = op_pc + 2 + offset;
-
-    dest_addr &= 0xffff;
+    int32_t  offset    = (int32_t) (int16_t) fastreadw(cs + op_pc);
+    uint32_t dest_addr = (op_pc + 2 + (uint32_t) offset) & 0xffff;
 
     if (offset < 0)
-        codegen_can_unroll(block, ir, op_pc + 1, dest_addr);
+        codegen_can_unroll(block, ir, op_pc + 2, dest_addr);
     codegen_mark_code_present(block, cs + op_pc, 2);
+    jmp_try_trace_follow(block, ir, dest_addr);
     return dest_addr;
 }
 uint32_t
 ropJMP_r32(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
 {
-    uint32_t offset    = fastreadl(cs + op_pc);
-    uint32_t dest_addr = op_pc + 4 + offset;
+    int32_t  offset    = (int32_t) fastreadl(cs + op_pc);
+    uint32_t dest_addr = op_pc + 4 + (uint32_t) offset;
 
     if (offset < 0)
-        codegen_can_unroll(block, ir, op_pc + 1, dest_addr);
+        codegen_can_unroll(block, ir, op_pc + 4, dest_addr);
     codegen_mark_code_present(block, cs + op_pc, 4);
+    jmp_try_trace_follow(block, ir, dest_addr);
     return dest_addr;
 }
 
