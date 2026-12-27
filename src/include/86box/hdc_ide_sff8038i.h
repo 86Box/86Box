@@ -47,6 +47,9 @@ typedef struct sff8038i_t {
     uint32_t addr_mask;
     int      count;
     int      eot;
+    int      resume_done;
+    int      resume_len;
+    uint8_t *resume_data;
     int      slot;
     int      irq_mode;
     int      irq_level;
