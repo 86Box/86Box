@@ -192,6 +192,8 @@ void net_tap_close(void *priv)
     tap_log("TAP: waiting for poll thread to exit.\n");
     thread_wait(tap->poll_tid);
     tap_log("TAP: poll thread exited.\n");
+    net_event_close(&tap->tx_event);
+    net_event_close(&tap->stop_event);
     for(int i = 0; i < NET_QUEUE_LEN; i++) {
         free(tap->pkts_tx[i].data);
     }
