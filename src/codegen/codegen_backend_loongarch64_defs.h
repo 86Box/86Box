@@ -149,7 +149,8 @@
 #define REG_TEMP2  REG_T1
 #define REG_TEMP3  REG_T2
 
-#define REG_V_TEMP REG_F0
+#define REG_V_TEMP  REG_F0
+#define REG_V_TEMP2 REG_F1
 
 #define CODEGEN_HOST_REGS    9
 #define CODEGEN_HOST_FP_REGS 8

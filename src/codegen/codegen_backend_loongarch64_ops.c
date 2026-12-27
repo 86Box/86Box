@@ -150,11 +150,19 @@
 #    define OPCODE_LDX_HU            0x38240000
 #    define OPCODE_LDX_WU            0x38280000
 
-/*FP loads/stores and GPR<->FPR moves (fld/fst use si12 only).*/
+/*FP and LSX loads/stores, plus GPR<->FPR moves.*/
 #    define OPCODE_FLD_S             0x2b000000
 #    define OPCODE_FLD_D             0x2b800000
 #    define OPCODE_FST_S             0x2b400000
 #    define OPCODE_FST_D             0x2bc00000
+#    define OPCODE_FLDX_S            0x38300000
+#    define OPCODE_FLDX_D            0x38340000
+#    define OPCODE_FSTX_S            0x38380000
+#    define OPCODE_FSTX_D            0x383c0000
+#    define OPCODE_VLD               0x2c000000
+#    define OPCODE_VST               0x2c400000
+#    define OPCODE_VLDX              0x38400000
+#    define OPCODE_VSTX              0x38440000
 #    define OPCODE_MOVGR2FR_W        0x0114a400
 #    define OPCODE_MOVGR2FR_D        0x0114a800
 #    define OPCODE_MOVFR2GR_S        0x0114b400
@@ -797,39 +805,80 @@ host_loong64_STRX_REG(codeblock_t *block, int src_reg, int base_reg, int offset_
     codegen_addlong(block, OPCODE_STX_D | Rd(src_reg) | Rj(base_reg) | Rk(offset_reg));
 }
 
-/*FP loads/stores have no ldptr or indexed forms - si12 directly, or
-  materialise the address into REG_TEMP2 and use offset 0.*/
+/*FP/LSX immediate loads and stores: si12 directly, or materialise the
+  offset into REG_TEMP2 and use the indexed fldx/fstx/vldx/vstx form.*/
 static void
-emit_fp_ldst(codeblock_t *block, int op, int freg, int base_reg, int64_t offset)
+emit_fp_ldst(codeblock_t *block, int op_si12, int op_idx, int freg, int base_reg, int64_t offset)
 {
     if (IN_RANGE_SI12(offset)) {
-        codegen_addlong(block, op | Rd(freg) | Rj(base_reg) | IMM12(offset));
+        codegen_addlong(block, op_si12 | Rd(freg) | Rj(base_reg) | IMM12(offset));
     } else {
         host_loong64_mov_imm(block, REG_TEMP2, (uint64_t) offset);
-        codegen_addlong(block, OPCODE_ADD_D | Rd(REG_TEMP2) | Rj(REG_TEMP2) | Rk(base_reg));
-        codegen_addlong(block, op | Rd(freg) | Rj(REG_TEMP2) | IMM12(0));
+        codegen_addlong(block, op_idx | Rd(freg) | Rj(base_reg) | Rk(REG_TEMP2));
     }
 }
 
 void
 host_loong64_FLD_S_IMM(codeblock_t *block, int dst_freg, int base_reg, int offset)
 {
-    emit_fp_ldst(block, OPCODE_FLD_S, dst_freg, base_reg, offset);
+    emit_fp_ldst(block, OPCODE_FLD_S, OPCODE_FLDX_S, dst_freg, base_reg, offset);
 }
 void
 host_loong64_FLD_D_IMM(codeblock_t *block, int dst_freg, int base_reg, int offset)
 {
-    emit_fp_ldst(block, OPCODE_FLD_D, dst_freg, base_reg, offset);
+    emit_fp_ldst(block, OPCODE_FLD_D, OPCODE_FLDX_D, dst_freg, base_reg, offset);
 }
 void
 host_loong64_FST_S_IMM(codeblock_t *block, int src_freg, int base_reg, int offset)
 {
-    emit_fp_ldst(block, OPCODE_FST_S, src_freg, base_reg, offset);
+    emit_fp_ldst(block, OPCODE_FST_S, OPCODE_FSTX_S, src_freg, base_reg, offset);
 }
 void
 host_loong64_FST_D_IMM(codeblock_t *block, int src_freg, int base_reg, int offset)
 {
-    emit_fp_ldst(block, OPCODE_FST_D, src_freg, base_reg, offset);
+    emit_fp_ldst(block, OPCODE_FST_D, OPCODE_FSTX_D, src_freg, base_reg, offset);
+}
+
+void
+host_loong64_FLD_S_REG(codeblock_t *block, int dst_freg, int base_reg, int offset_reg)
+{
+    codegen_addlong(block, OPCODE_FLDX_S | Rd(dst_freg) | Rj(base_reg) | Rk(offset_reg));
+}
+void
+host_loong64_FLD_D_REG(codeblock_t *block, int dst_freg, int base_reg, int offset_reg)
+{
+    codegen_addlong(block, OPCODE_FLDX_D | Rd(dst_freg) | Rj(base_reg) | Rk(offset_reg));
+}
+void
+host_loong64_FST_S_REG(codeblock_t *block, int src_freg, int base_reg, int offset_reg)
+{
+    codegen_addlong(block, OPCODE_FSTX_S | Rd(src_freg) | Rj(base_reg) | Rk(offset_reg));
+}
+void
+host_loong64_FST_D_REG(codeblock_t *block, int src_freg, int base_reg, int offset_reg)
+{
+    codegen_addlong(block, OPCODE_FSTX_D | Rd(src_freg) | Rj(base_reg) | Rk(offset_reg));
+}
+
+void
+host_loong64_VLD_IMM(codeblock_t *block, int dst_vreg, int base_reg, int offset)
+{
+    emit_fp_ldst(block, OPCODE_VLD, OPCODE_VLDX, dst_vreg, base_reg, offset);
+}
+void
+host_loong64_VST_IMM(codeblock_t *block, int src_vreg, int base_reg, int offset)
+{
+    emit_fp_ldst(block, OPCODE_VST, OPCODE_VSTX, src_vreg, base_reg, offset);
+}
+void
+host_loong64_VLD_REG(codeblock_t *block, int dst_vreg, int base_reg, int offset_reg)
+{
+    codegen_addlong(block, OPCODE_VLDX | Rd(dst_vreg) | Rj(base_reg) | Rk(offset_reg));
+}
+void
+host_loong64_VST_REG(codeblock_t *block, int src_vreg, int base_reg, int offset_reg)
+{
+    codegen_addlong(block, OPCODE_VSTX | Rd(src_vreg) | Rj(base_reg) | Rk(offset_reg));
 }
 
 void
@@ -1324,7 +1373,8 @@ codegen_direct_read_32(codeblock_t *block, int host_reg, void *p)
 void
 codegen_direct_read_64(codeblock_t *block, int host_reg, void *p)
 {
-    host_loong64_FLD_D_IMM(block, host_reg, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
+    emit_fp_ldst(block, OPCODE_FLD_D, OPCODE_FLDX_D, host_reg, REG_CPUSTATE,
+                 (intptr_t) ((uintptr_t) p - (uintptr_t) &cpu_state));
 }
 void
 codegen_direct_read_pointer(codeblock_t *block, int host_reg, void *p)
@@ -1334,7 +1384,8 @@ codegen_direct_read_pointer(codeblock_t *block, int host_reg, void *p)
 void
 codegen_direct_read_double(codeblock_t *block, int host_reg, void *p)
 {
-    host_loong64_FLD_D_IMM(block, host_reg, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
+    emit_fp_ldst(block, OPCODE_FLD_D, OPCODE_FLDX_D, host_reg, REG_CPUSTATE,
+                 (intptr_t) ((uintptr_t) p - (uintptr_t) &cpu_state));
 }
 void
 codegen_direct_read_st_8(codeblock_t *block, int host_reg, void *base, int reg_idx)
@@ -1412,7 +1463,8 @@ codegen_direct_write_32(codeblock_t *block, void *p, int host_reg)
 void
 codegen_direct_write_64(codeblock_t *block, void *p, int host_reg)
 {
-    host_loong64_FST_D_IMM(block, host_reg, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
+    emit_fp_ldst(block, OPCODE_FST_D, OPCODE_FSTX_D, host_reg, REG_CPUSTATE,
+                 (intptr_t) ((uintptr_t) p - (uintptr_t) &cpu_state));
 }
 void
 codegen_direct_write_pointer(codeblock_t *block, void *p, int host_reg)
@@ -1427,7 +1479,8 @@ codegen_direct_write_ptr(codeblock_t *block, void *p, int host_reg)
 void
 codegen_direct_write_double(codeblock_t *block, void *p, int host_reg)
 {
-    host_loong64_FST_D_IMM(block, host_reg, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
+    emit_fp_ldst(block, OPCODE_FST_D, OPCODE_FSTX_D, host_reg, REG_CPUSTATE,
+                 (intptr_t) ((uintptr_t) p - (uintptr_t) &cpu_state));
 }
 void
 codegen_direct_write_st_8(codeblock_t *block, void *base, int reg_idx, int host_reg)

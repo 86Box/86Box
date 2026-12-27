@@ -1349,6 +1349,122 @@ codegen_MOVZX(codeblock_t *block, uop_t *uop)
     return 0;
 }
 
+/*Compute a base register holding host pointer p without touching REG_TEMP2 or
+  REG_TEMP3: reuse REG_CPUSTATE directly or via si12 addi.d when p is within
+  +-2 KiB of cpu_state, otherwise materialise the full 64-bit address.*/
+static int
+emit_ptr_base(codeblock_t *block, void *p)
+{
+    intptr_t offset = (intptr_t) ((uintptr_t) p - (uintptr_t) &cpu_state);
+
+    if (offset == 0)
+        return REG_CPUSTATE;
+    if (offset >= -0x800 && offset <= 0x7ff) {
+        host_loong64_ADDI_D(block, REG_TEMP, REG_CPUSTATE, (int32_t) offset);
+        return REG_TEMP;
+    }
+    host_loong64_MOVX_IMM(block, REG_TEMP, (uint64_t) (uintptr_t) p);
+    return REG_TEMP;
+}
+
+static int
+codegen_LOAD_PTR_IDX(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int idx_reg   = HOST_REG_GET(uop->src_reg_a_real);
+    int base_reg;
+
+    /*The index register holds a 32-bit byte offset; zero-extend it because
+      32-bit operations on LoongArch64 sign-extend into [63:32].*/
+    base_reg = emit_ptr_base(block, uop->p);
+    host_loong64_UBFX_D(block, REG_TEMP2, idx_reg, 0, 32);
+    if ((uop->imm_data == 8) && (REG_IS_Q(dest_size) || REG_IS_D(dest_size)))
+        host_loong64_FLD_D_REG(block, dest_reg, base_reg, REG_TEMP2);
+    else if ((uop->imm_data == 4) && REG_IS_L(dest_size))
+        host_loong64_LDR_REG(block, dest_reg, base_reg, REG_TEMP2);
+    else if ((uop->imm_data == 2) && REG_IS_L(dest_size))
+        host_loong64_LDRH_REG(block, dest_reg, base_reg, REG_TEMP2);
+    else if ((uop->imm_data == 1) && REG_IS_L(dest_size))
+        host_loong64_LDRB_REG(block, dest_reg, base_reg, REG_TEMP2);
+    else
+        fatal("LOAD_PTR_IDX %02x %i\n", uop->dest_reg_a_real, (int) uop->imm_data);
+
+    return 0;
+}
+static int
+codegen_STORE_PTR_IDX(codeblock_t *block, uop_t *uop)
+{
+    int idx_reg  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg  = HOST_REG_GET(uop->src_reg_b_real);
+    int src_size = IREG_GET_SIZE(uop->src_reg_b_real);
+    int base_reg;
+
+    base_reg = emit_ptr_base(block, uop->p);
+    host_loong64_UBFX_D(block, REG_TEMP2, idx_reg, 0, 32);
+    if ((uop->imm_data == 8) && (REG_IS_Q(src_size) || REG_IS_D(src_size)))
+        host_loong64_FST_D_REG(block, src_reg, base_reg, REG_TEMP2);
+    else if ((uop->imm_data == 4) && REG_IS_L(src_size))
+        host_loong64_STR_REG(block, src_reg, base_reg, REG_TEMP2);
+    else if ((uop->imm_data == 2) && REG_IS_L(src_size))
+        host_loong64_STRH_REG(block, src_reg, base_reg, REG_TEMP2);
+    else if ((uop->imm_data == 1) && REG_IS_L(src_size))
+        host_loong64_STRB_REG(block, src_reg, base_reg, REG_TEMP2);
+    else
+        fatal("STORE_PTR_IDX %02x %i\n", uop->src_reg_b_real, (int) uop->imm_data);
+
+    return 0;
+}
+static int
+codegen_STORE_PTR_REG(codeblock_t *block, uop_t *uop)
+{
+    int      src_reg  = HOST_REG_GET(uop->src_reg_a_real);
+    int      src_size = IREG_GET_SIZE(uop->src_reg_a_real);
+    intptr_t offset   = (intptr_t) ((uintptr_t) uop->p - (uintptr_t) &cpu_state);
+    int      base_reg = REG_CPUSTATE;
+
+    /*From cpu_state when a single immediate store reaches it (si12 for all
+      sizes, or stptr.w +-32 KiB 4-aligned for size 4), else through the
+      direct address.*/
+    if (!((offset >= -0x800 && offset <= 0x7ff) ||
+          ((uop->imm_data == 4) && !(offset & 3) && (offset >= -0x8000 && offset <= 0x7ffc)))) {
+        host_loong64_MOVX_IMM(block, REG_TEMP, (uint64_t) (uintptr_t) uop->p);
+        base_reg = REG_TEMP;
+        offset   = 0;
+    }
+    if ((uop->imm_data == 8) && (REG_IS_Q(src_size) || REG_IS_D(src_size)))
+        host_loong64_FST_D_IMM(block, src_reg, base_reg, (int) offset);
+    else if ((uop->imm_data == 4) && REG_IS_L(src_size))
+        host_loong64_STR_W_IMM(block, src_reg, base_reg, (int) offset);
+    else if ((uop->imm_data == 2) && REG_IS_L(src_size))
+        host_loong64_STRH_IMM(block, src_reg, base_reg, (int) offset);
+    else if ((uop->imm_data == 1) && REG_IS_L(src_size))
+        host_loong64_STRB_IMM(block, src_reg, base_reg, (int) offset);
+    else
+        fatal("STORE_PTR_REG %02x %i\n", uop->src_reg_a_real, (int) uop->imm_data);
+
+    return 0;
+}
+static int
+codegen_SWAP_PTR_IDX16(codeblock_t *block, uop_t *uop)
+{
+    int idx_a    = HOST_REG_GET(uop->src_reg_a_real);
+    int idx_b    = HOST_REG_GET(uop->src_reg_b_real);
+    int base_reg;
+
+    /*REG_V_TEMP (v0) and REG_V_TEMP2 (v1) hold no IR register
+      (codegen_host_fp_reg_list starts at f24).*/
+    base_reg = emit_ptr_base(block, uop->p);
+    host_loong64_UBFX_D(block, REG_TEMP2, idx_a, 0, 32);
+    host_loong64_UBFX_D(block, REG_TEMP3, idx_b, 0, 32);
+    host_loong64_VLD_REG(block, REG_V_TEMP, base_reg, REG_TEMP2);
+    host_loong64_VLD_REG(block, REG_V_TEMP2, base_reg, REG_TEMP3);
+    host_loong64_VST_REG(block, REG_V_TEMP2, base_reg, REG_TEMP2);
+    host_loong64_VST_REG(block, REG_V_TEMP, base_reg, REG_TEMP3);
+
+    return 0;
+}
+
 static int
 codegen_MOV_REG_PTR(codeblock_t *block, uop_t *uop)
 {
@@ -3512,8 +3628,12 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_LOAD_FUNC_ARG_2_IMM & UOP_MASK] = codegen_LOAD_FUNC_ARG2_IMM,
     [UOP_LOAD_FUNC_ARG_3_IMM & UOP_MASK] = codegen_LOAD_FUNC_ARG3_IMM,
 
-    [UOP_STORE_P_IMM & UOP_MASK]   = codegen_STORE_PTR_IMM,
-    [UOP_STORE_P_IMM_8 & UOP_MASK] = codegen_STORE_PTR_IMM_8,
+    [UOP_STORE_P_IMM & UOP_MASK]    = codegen_STORE_PTR_IMM,
+    [UOP_STORE_P_IMM_8 & UOP_MASK]  = codegen_STORE_PTR_IMM_8,
+    [UOP_LOAD_PTR_IDX & UOP_MASK]   = codegen_LOAD_PTR_IDX,
+    [UOP_STORE_PTR_IDX & UOP_MASK]  = codegen_STORE_PTR_IDX,
+    [UOP_STORE_PTR_REG & UOP_MASK]  = codegen_STORE_PTR_REG,
+    [UOP_SWAP_PTR_IDX16 & UOP_MASK] = codegen_SWAP_PTR_IDX16,
 
     [UOP_MEM_LOAD_ABS & UOP_MASK]    = codegen_MEM_LOAD_ABS,
     [UOP_MEM_LOAD_REG & UOP_MASK]    = codegen_MEM_LOAD_REG,

@@ -28,6 +28,10 @@
 #define CODEGEN_BACKEND_HAS_FCOM_SIGNED_ZERO
 #define CODEGEN_BACKEND_HAS_FCOM_CHKCOP
 #define CODEGEN_BACKEND_HAS_FADD_RC_S
+/* LOAD_PTR_IDX, STORE_PTR_IDX, STORE_PTR_REG, and SWAP_PTR_IDX16: softfloat
+   x87 and MMX-on-softfloat uops. */
+#define CODEGEN_BACKEND_HAS_PTR_IDX
+#define CODEGEN_BACKEND_HAS_SWAP16
 
 /* Host frame used by the block prologue/epilogue.
    16 bytes at the bottom hold $ra and REG_CPUSTATE, SP+16..SP+56 is left
@@ -196,12 +200,20 @@ void host_loong64_STRH_REG(codeblock_t *block, int src_reg, int base_reg, int of
 void host_loong64_STR_REG(codeblock_t *block, int src_reg, int base_reg, int offset_reg);
 void host_loong64_STRX_REG(codeblock_t *block, int src_reg, int base_reg, int offset_reg);
 
-/*FP loads/stores (si12 only - no indexed FP forms; callers needing a
-  computed address add it into a scratch GPR first).*/
+/*FP / LSX 128-bit loads and stores (immediate si12 with fallback, plus
+  indexed fldx/fstx/vldx/vstx forms).*/
 void host_loong64_FLD_S_IMM(codeblock_t *block, int dst_freg, int base_reg, int offset);
 void host_loong64_FLD_D_IMM(codeblock_t *block, int dst_freg, int base_reg, int offset);
 void host_loong64_FST_S_IMM(codeblock_t *block, int src_freg, int base_reg, int offset);
 void host_loong64_FST_D_IMM(codeblock_t *block, int src_freg, int base_reg, int offset);
+void host_loong64_FLD_S_REG(codeblock_t *block, int dst_freg, int base_reg, int offset_reg);
+void host_loong64_FLD_D_REG(codeblock_t *block, int dst_freg, int base_reg, int offset_reg);
+void host_loong64_FST_S_REG(codeblock_t *block, int src_freg, int base_reg, int offset_reg);
+void host_loong64_FST_D_REG(codeblock_t *block, int src_freg, int base_reg, int offset_reg);
+void host_loong64_VLD_IMM(codeblock_t *block, int dst_vreg, int base_reg, int offset);
+void host_loong64_VST_IMM(codeblock_t *block, int src_vreg, int base_reg, int offset);
+void host_loong64_VLD_REG(codeblock_t *block, int dst_vreg, int base_reg, int offset_reg);
+void host_loong64_VST_REG(codeblock_t *block, int src_vreg, int base_reg, int offset_reg);
 
 /*GPR <-> FPR bit copies, and the FP<->FP register copy.*/
 void host_loong64_MOVGR2FR_W(codeblock_t *block, int dst_freg, int src_greg);
