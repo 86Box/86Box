@@ -1644,7 +1644,10 @@ isamem_init(const device_t *info)
         }
 
         /* Skip to high memory if needed. */
-        if ((addr == RAM_TOPMEM) && (tot >= RAM_UMAMEM)) {
+        if ((addr == RAM_TOPMEM) && (dev->board == ISAMEM_RAMPAGEAT_CARD) && (tot > 0)) {
+            /* One linear block: it jumps over the 384 KB hole without using any board RAM for it. */
+            addr = 0x100000;
+        } else if ((addr == RAM_TOPMEM) && (tot >= RAM_UMAMEM)) {
             /*
              * We have more RAM available, but we are at the
              * top of conventional RAM. So, the next 384K are
