@@ -3168,17 +3168,15 @@ chips_69000_conv_16to32(svga_t* svga, uint16_t color, uint8_t bpp)
     uint32_t ret = 0x00000000;
 
     if (svga->lut_map) {
-        if (bpp == 15) {
-            uint8_t b = getcolr(svga->pallook[(color & 0x1f) << 3]);
-            uint8_t g = getcolg(svga->pallook[(color & 0x3e0) >> 2]);
-            uint8_t r = getcolb(svga->pallook[(color & 0x7c00) >> 7]);
-            ret = (video_15to32[color] & 0xFF000000) | makecol(r, g, b);
-        } else {
-            uint8_t b = getcolr(svga->pallook[(color & 0x1f) << 3]);
-            uint8_t g = getcolg(svga->pallook[(color & 0x7e0) >> 3]);
-            uint8_t r = getcolb(svga->pallook[(color & 0xf800) >> 8]);
-            ret = (video_16to32[color] & 0xFF000000) | makecol(r, g, b);
-        }
+        /* Each field indexes the palette widened by repeating its top bits. */
+        const uint32_t *pal = svga->pallook;
+        const uint32_t  b5  = color & 0x1f;
+        const uint32_t  r5  = (color >> ((bpp == 15) ? 10 : 11)) & 0x1f;
+        const uint32_t  gi  = (bpp == 15) ? (((color >> 2) & 0xf8) | ((color >> 7) & 0x07)) :
+                                            (((color >> 3) & 0xfc) | ((color >> 9) & 0x03));
+
+        ret = (((bpp == 15) ? video_15to32[color] : video_16to32[color]) & 0xff000000) |
+              (pal[(r5 << 3) | (r5 >> 2)] & 0xff0000) | (pal[gi] & 0x00ff00) | (pal[(b5 << 3) | (b5 >> 2)] & 0x0000ff);
     } else
         ret = (bpp == 15) ? video_15to32[color] : video_16to32[color];
 
