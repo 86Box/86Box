@@ -171,18 +171,6 @@ def readPolledCommit() {
 	}
 }
 
-def findDuplicateBuild(commit) {
-	/* Look for the last build which was not itself skipped as a duplicate. */
-	def build = currentBuild.previousBuild
-	while (build != null && build.result == 'NOT_BUILT')
-		build = build.previousBuild
-
-	/* A failed or aborted build does not count, so that the commit can be built again. */
-	if (build != null && build.result in [null, 'SUCCESS', 'UNSTABLE'] && build.buildVariables.BUILD_COMMIT == commit)
-		return build.number
-	return null
-}
-
 def removeDir(dir) {
 	if (isUnix())
 		return sh(returnStatus: true, script: "rm -rf '$dir'")
@@ -201,35 +189,6 @@ def failStage() {
 	/* Force this stage to fail. */
 	catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
 		def x = 1 / 0
-	}
-}
-
-def sendNotifications(commitBrowser) {
-	/* Branch builds have no commit browser set. */
-	if (!commitBrowser)
-		return
-
-	try {
-		/* Notify Discord. */
-		def result = currentBuild.currentResult.toLowerCase()
-		discordSend webhookURL: env.DISCORD_WEBHOOK_URL,
-			    title: "${env.JOB_BASE_NAME} #${env.BUILD_NUMBER}",
-			    link: "https://86box.net/builds#${env.BUILD_NUMBER}",
-			    result: currentBuild.currentResult,
-			    description: "**Status:** ${result}\n\u2060", /* word joiner character forces a blank line */
-			    enableArtifactsList: false,
-			    showChangeset: true,
-			    scmWebUrl: commitBrowser
-
-		/* Notify IRC, which needs a node for whatever reason. */
-		node('citadel || newkomi || master') {
-			ircNotify()
-		}
-	} catch (e) {
-		/* Force this stage to fail. */
-		catchError(buildResult: currentBuild.result, stageResult: 'FAILURE') {
-			throw e;
-		}
 	}
 }
 
@@ -261,7 +220,6 @@ pipeline {
 					   Extract the commit from the polling log, then stick to it for the entire build no matter what is
 					   pushed in the meantime. The master node has a single executor, which also makes sure that builds
 					   started close together go through here in order, as each one's changelog starts from the last. */
-					def duplicateOf = null
 					retry(10) {
 						node('master') { /* must run on master node to read polling log */
 							if (!env.BUILD_COMMIT) {
@@ -269,27 +227,15 @@ pipeline {
 								if (polledCommit) {
 									env.BUILD_COMMIT = polledCommit
 									println "[-] Read git commit [${env.BUILD_COMMIT}] from polling log"
-
-									/* A webhook delivered before the previous build's checkout
-									   is done can trigger another build for the same commit. */
-									duplicateOf = findDuplicateBuild(polledCommit)
 								}
 							}
 
-							if (duplicateOf == null) {
-								/* Run git clone. */
-								gitClone(repository[buildBranch], branch[buildBranch])
+							/* Run git clone. */
+							gitClone(repository[buildBranch], branch[buildBranch])
 
-								/* Clean workspace, as this is a non-build node. */
-								cleanWs(disableDeferredWipeout: true, deleteDirs: true, notFailBuild: true)
-							}
+							/* Clean workspace, as this is a non-build node. */
+							cleanWs(disableDeferredWipeout: true, deleteDirs: true, notFailBuild: true)
 						}
-					}
-					if (duplicateOf != null) {
-						println "[-] Build #$duplicateOf already covers this commit, skipping"
-						currentBuild.description = "Duplicate of #$duplicateOf"
-						currentBuild.result = 'NOT_BUILT'
-						return
 					}
 
 					/* Determine build metadata. */
@@ -391,26 +337,33 @@ pipeline {
 	}
 
 	post {
-		/* Don't use "always" here. A build skipped as a duplicate must not have a
-		   post stage, as the different stage order would mess up the stage view. */
-		success {
+		always {
 			script {
-				sendNotifications(commitBrowser[buildBranch])
-			}
-		}
-		unstable {
-			script {
-				sendNotifications(commitBrowser[buildBranch])
-			}
-		}
-		failure {
-			script {
-				sendNotifications(commitBrowser[buildBranch])
-			}
-		}
-		aborted {
-			script {
-				sendNotifications(commitBrowser[buildBranch])
+				/* Send out build notifications. */
+				if (commitBrowser[buildBranch]) {
+					try {
+						/* Notify Discord. */
+						def result = currentBuild.currentResult.toLowerCase()
+						discordSend webhookURL: DISCORD_WEBHOOK_URL,
+							    title: "${env.JOB_BASE_NAME} #${env.BUILD_NUMBER}",
+							    link: "https://86box.net/builds#${env.BUILD_NUMBER}",
+							    result: currentBuild.currentResult,
+							    description: "**Status:** ${result}\n\u2060", /* word joiner character forces a blank line */
+							    enableArtifactsList: false,
+							    showChangeset: true,
+							    scmWebUrl: commitBrowser[buildBranch]
+
+						/* Notify IRC, which needs a node for whatever reason. */
+						node('citadel || newkomi || master') {
+							ircNotify()
+						}
+					} catch (e) {
+						/* Force this stage to fail. */
+						catchError(buildResult: currentBuild.result, stageResult: 'FAILURE') {
+							throw e;
+						}
+					}
+				}
 			}
 		}
 	}
