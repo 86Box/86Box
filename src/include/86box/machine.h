@@ -778,6 +778,7 @@ extern int             machine_at_wd76c10_init(const machine_t *);
 /* Intel 386EX-based embedded systems */
 #ifdef EMU_DEVICE_H
 extern const device_t  ts3x00_device;
+extern const device_t  ts3100_device;
 #endif
 extern uint32_t        machine_at_ts3x00_gpio_handler(uint8_t write, uint32_t val);
 extern int             machine_at_ts3100_init(const machine_t *);

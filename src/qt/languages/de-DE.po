@@ -6398,6 +6398,12 @@ msgstr "JP4: Reduzierte Taktrate"
 msgid "JP5: User jumper"
 msgstr "JP5: Benutzer-Jumper"
 
+msgid "PC/104 ROM card"
+msgstr ""
+
+msgid "ROM image (8 KB to 512 KB)"
+msgstr ""
+
 msgid "Initialize EISA configuration store"
 msgstr "EISA-Konfigurationsspeicher initialisieren"
 

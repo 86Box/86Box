@@ -6456,6 +6456,12 @@ msgstr "JP4: Пониженная тактовая частота"
 msgid "JP5: User jumper"
 msgstr "JP5: Пользовательская перемычка"
 
+msgid "PC/104 ROM card"
+msgstr ""
+
+msgid "ROM image (8 KB to 512 KB)"
+msgstr ""
+
 msgid "Initialize EISA configuration store"
 msgstr "Инициализировать хранилище конфигурации EISA"
 

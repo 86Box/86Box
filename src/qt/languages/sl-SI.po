@@ -6371,6 +6371,12 @@ msgstr "JP4: Znižana frekvenca ure"
 msgid "JP5: User jumper"
 msgstr "JP5: Uporabniški mostiček"
 
+msgid "PC/104 ROM card"
+msgstr ""
+
+msgid "ROM image (8 KB to 512 KB)"
+msgstr ""
+
 msgid "Initialize EISA configuration store"
 msgstr "Inicializiraj shrambo konfiguracije EISA"
 
