@@ -31,21 +31,24 @@
 
 struct _device_;
 
-#define CD_STATUS_EMPTY             0
-#define CD_STATUS_DATA_ONLY         1
-#define CD_STATUS_DVD               2
-#define CD_STATUS_HDDVD             3
-#define CD_STATUS_BLURAY            9
-#define CD_STATUS_PAUSED            4
-#define CD_STATUS_PLAYING           5
-#define CD_STATUS_STOPPED           6
-#define CD_STATUS_PLAYING_COMPLETED 7
-#define CD_STATUS_HOLD              8
-#define CD_STATUS_HDDVD_REJECTED    16
-#define CD_STATUS_BLURAY_REJECTED   17
-#define CD_STATUS_DVD_REJECTED      18
-#define CD_STATUS_HAS_AUDIO         0xc
+#define CD_STATUS_EMPTY              0
+#define CD_STATUS_DATA_ONLY          1
+#define CD_STATUS_DVD                2
+#define CD_STATUS_HDDVD              3
+#define CD_STATUS_BLURAY             4
+#define CD_STATUS_PAUSED             8
+#define CD_STATUS_PLAYING            9
+#define CD_STATUS_STOPPED           10
+#define CD_STATUS_PLAYING_COMPLETED 11
+#define CD_STATUS_HOLD              12
+#define CD_STATUS_DVD_REJECTED      16
+#define CD_STATUS_HDDVD_REJECTED    17
+#define CD_STATUS_BLURAY_REJECTED   18
+#define CD_STATUS_HAS_AUDIO          8
 #define CD_STATUS_MASK              0x3f
+/* A CD that has audio, playing or not: PAUSED to HOLD. */
+#define CD_STATUS_IS_AUDIO(status)  (((status) & CD_STATUS_MASK) >= CD_STATUS_PAUSED && \
+                                     ((status) & CD_STATUS_MASK) <= CD_STATUS_HOLD)
 
 #define CD_BLANK_NOT 0x00
 #define CD_BLANK_CDR 0x01

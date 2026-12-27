@@ -2248,8 +2248,9 @@ cdrom_audio_restart(cdrom_t *dev)
 void
 cdrom_stop(cdrom_t *dev)
 {
-    if (dev->cd_status > CD_STATUS_DVD)
-        dev->cd_status = CD_STATUS_STOPPED;
+    /* Only a CD stops: other discs keep their type, and a disc just put in stays new. */
+    if (CD_STATUS_IS_AUDIO(dev->cd_status))
+        dev->cd_status = CD_STATUS_STOPPED | (dev->cd_status & CD_STATUS_TRANSITION);
 
     /* Sectors still on their way to the audio thread are not played. */
     __atomic_add_fetch(&dev->audio_gen, 1, __ATOMIC_RELEASE);
