@@ -764,7 +764,7 @@ load_machine(void)
         { .old = "deskpro386_05_1988", .new = "deskpro386", .new_bios = "deskpro386_05_1988" },
         { .old = "mr495", .new = "ami495", .new_bios = "mr495" },
         { .old = "403tg_d", .new = "403tg", .new_bios = "403tg_d" },
-        { .old = "403tg_d_mr", .new = "403tg", .new_bios = "403tg_d_mr" },
+        { .old = "403tg_d_mr", .new = "403tg", .new_bios = "403tg_mr" },
         { .old = "aptiva510", .new = "pc330_6573", .new_bios = "aptiva510" },
         { .old = "ambradp60", .new = "batman", .new_bios = "ambradp60" },
         { .old = "dellxp60", .new = "batman", .new_bios = "dellxp60" },
