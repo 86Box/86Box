@@ -1790,10 +1790,18 @@ mystique_ctrl_read_b(uint32_t addr, void *priv)
             case 0x1e51:
             case 0x1e52:
             case 0x1e53:
+                break;
+
             case REG_ICLEAR:
             case REG_ICLEAR + 1:
             case REG_ICLEAR + 2:
             case REG_ICLEAR + 3:
+                /* Write-only, reads as 0 on a real MGA-2164W. msi95.dll reads it and
+                   writes the value back with bit 2 cleared: reading FFh made that
+                   write clear the vertical line and soft trap pending bits. */
+                ret = 0x00;
+                break;
+
             case 0x2c30:
             case 0x2c31:
             case 0x2c32:
