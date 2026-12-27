@@ -22,9 +22,10 @@ endfunction()
 pc98_registration(pc9801vx vx_profile)
 pc98_registration(pc9801bx4 bx4_profile)
 pc98_registration(pc9821xe10 xe10_profile)
+pc98_registration(pc9801da da_profile)
 pc98_registration(pc9821ap2 ap2_profile)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_profiles.inc"
-    "const machine_t machines[] = {\n${vx_profile}\n${bx4_profile}\n${xe10_profile}\n${ap2_profile}\n{ .cpu = { .package = CPU_PKG_286, .min_bus = 8000000, .max_bus = 10000000 } }\n};\n")
+    "const machine_t machines[] = {\n${vx_profile}\n${bx4_profile}\n${xe10_profile}\n${ap2_profile}\n${da_profile}\n{ .cpu = { .package = CPU_PKG_286, .min_bus = 8000000, .max_bus = 10000000 } }\n};\n")
 
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/include/86box/m_pc98.h" pc98_header)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/machine/m_pc9801.c" pc98_9801)
@@ -52,6 +53,8 @@ function(pc98_definition declaration output)
 endfunction()
 pc98_definition("static const device_config_t pc9801vx_config[]" vx_config)
 pc98_definition("const device_t pc9801vx_device" vx_device)
+pc98_definition("static const device_config_t pc9801da_config[]" da_config)
+pc98_definition("const device_t pc9801da_device = {" da_device)
 pc98_definition("static const device_config_t pc9801bx4_config[] = {" bx4_config)
 pc98_definition("const device_t pc9801bx4_device" bx4_device)
 pc98_definition("const device_t pc9821xe10_device" xe10_device)
@@ -66,7 +69,7 @@ if(NOT host_keyboard_layout)
     message(FATAL_ERROR "Cannot find PC-9801VX host keyboard layout values")
 endif()
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_config.inc"
-    "#ifndef EMU_M_PC98_H\n${floppy_density}\n${host_keyboard_layout}\n#endif\n${vx_config}\n${vx_device}\n${bx4_config}\n${bx4_device}\n${xe10_device}\n${ap2_config}\n${ap2_device}\n")
+    "#ifndef EMU_M_PC98_H\n${floppy_density}\n${host_keyboard_layout}\n#endif\n${vx_config}\n${vx_device}\n${bx4_config}\n${bx4_device}\n${xe10_device}\n${ap2_config}\n${ap2_device}\n${da_config}\n${da_device}\n")
 
 add_executable(pc98_machine_tests
     ../pc98_machine_test.c
@@ -88,7 +91,6 @@ add_executable(pc98_video_mapping_tests ../pc98_video_mapping_test.c
     ../../../src/cpu/pc98_wait.c
     ../../../src/utils/ini.c
     ../../../src/mem/pc98_rom.c
-    ../../../src/mem/pc98_bios_patch.c
     ../../../src/video/vid_cga.c
     ../../../src/video/vid_pc98_core.c
     ../../../src/video/vid_pc98_cg.c

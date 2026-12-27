@@ -439,7 +439,7 @@ typedef struct voodoo_t {
        what is still pending. */
     ATOMIC_UINT queued_fb_writes_buf[VOODOO_BUF_COUNT];
     ATOMIC_UINT queued_draw_cmds_buf[VOODOO_BUF_COUNT];
-    ATOMIC_INT  cmdfifo_depth_wr;
+    int         cmdfifo_pending; /* Written, but not yet in cmdfifo_depth_wr. */
     uint32_t    cmdfifo_amin;
     uint32_t    cmdfifo_amax;
     int         cmdfifo_holecount;
@@ -448,6 +448,12 @@ typedef struct voodoo_t {
     uint32_t    cmdfifo_amax_2;
     int         cmdfifo_holecount_2;
     uint32_t    last_write_addr;
+
+    char cmdfifo_depth_wr_pad[128];
+
+    /* The FIFO thread reads it for every dword, the CPU thread adds to it for
+       many at once (voodoo_cmdfifo_publish()). */
+    ATOMIC_INT cmdfifo_depth_wr;
 
     char fifo_thread_pad[128];
 

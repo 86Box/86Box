@@ -1865,8 +1865,8 @@ msgstr "1 MB (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr "BIOSのタイマーチェックをスキップ (CPUアップグレード)"
+msgid "Front panel CPU clock"
+msgstr ""
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 5インチ固定ディスクインタフェースボード"

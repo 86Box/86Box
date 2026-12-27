@@ -5,6 +5,8 @@
 #include <stdlib.h>
 
 #include <86box/86box.h>
+#include <86box/ini.h>
+#include <86box/config.h>
 #include "cpu.h"
 #include <86box/device.h>
 #include <86box/timer.h>
@@ -26,6 +28,7 @@ struct pc98_mouse_t {
     uint8_t           irq_ctrl; /* 98D7h: interrupt vector & enable */
     uint8_t           dsw1;
     uint8_t           dsw3;
+    uint8_t           da_clock;
     pc_timer_t        timer;
 };
 
@@ -109,13 +112,12 @@ pc98_mouse_port_a_in(void *priv)
 static uint8_t
 pc98_mouse_port_b_in(void *priv)
 {
-    /* Port B (7FDBh):
-     * Bit 1: SPDSW (80286 clock switch) is only driven on the
-     *        RX2/RX21/EX/LX/DX; unused on this model.
-     * Bit 6: DIP SW3-6 (internal RAM: 0 = 640KB, 1 = 512KB).
-     * The DIP byte stores SW3-6 inverted in bit 5, relocated to PB6.
-     */
-    return (uint8_t) ((((const pc98_mouse_t *) priv)->dsw3 & 0x20u) << 1);
+    const pc98_mouse_t *d = (const pc98_mouse_t *) priv;
+
+    /* 7FDBh: PB1 selects 16 MHz. V has its own input on PC2,
+     * independent of CPU multiplication. PB6 is inverted SW3-6
+     * (0 = 640 KB, 1 = 512 KB). */
+    return (uint8_t) (((d->dsw3 & 0x20u) << 1) | (d->da_clock == 16 ? 0x02u : 0));
 }
 
 static uint8_t
@@ -127,10 +129,8 @@ pc98_mouse_port_c_in(void *priv)
      * Bit 0: DIP SW1-5 (RS-232C)
      * Bit 1: DIP SW1-6 (RS-232C)
      * Bit 2: DIP SW3-8 (CPU mode: 0 = 80x86, 1 = 70116/V30).
-     *        Follows the selected CPU so the firmware's CPU-specific
-     *        initialization matches the core that is running. Must
-     *        be 0 for 80286 (PC-9801VX) so firmware runs
-     *        protected-mode RAM sizing!
+     *        On the DA this is the V position, independent of the CPU
+     *        and of the parity bit in the software DIP register.
      * Bit 3: Machine mode (1 = normal mode)
      * Bits 4..7: 0
      */
@@ -139,8 +139,8 @@ pc98_mouse_port_c_in(void *priv)
         val |= 0x01u;
     if (d->dsw1 & PC98_SW1_6)
         val |= 0x02u;
-    if ((d->dsw3 & 0x80u) || (cpu_s && (cpu_s->cpu_type < CPU_286)))
-        val |= 0x04u; /* SW3-8: 0 for 80286 */
+    if (d->da_clock == 8 || (d->dsw3 & 0x80u) || (cpu_s && (cpu_s->cpu_type < CPU_286)))
+        val |= 0x04u;
     return val;
 }
 
@@ -217,6 +217,8 @@ pc98_mouse_init(const device_t *info)
     if (!d)
         return NULL;
     d->model = (pc98_model_t) info->local;
+    if (d->model == PC98_MODEL_DA)
+        d->da_clock = config_get_int("NEC PC-9801DA", "cpu_clock", 20);
 
     timer_add(&d->timer, pc98_mouse_tick, d, 0);
     if (mouse_type == MOUSE_TYPE_INTERNAL) {

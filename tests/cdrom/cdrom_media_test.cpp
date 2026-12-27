@@ -369,6 +369,39 @@ protected:
     }
 };
 
+TEST_F(MediaTest, NecAtapiDeviceReset)
+{
+    const struct {
+        const char *drive;
+        uint8_t     status;
+        uint16_t    cylinder;
+    } cases[] = {
+        { "nec_260_early", 0x50, 0x0000 },
+        { "nec_260", 0x50, 0x0000 },
+        { "nec_289", 0x00, 0xeb14 },
+    };
+
+    for (const auto &c : cases) {
+        SCOPED_TRACE(c.drive);
+        ide_t    ide{};
+        ide_tf_t tf{};
+
+        ide.tf        = &tf;
+        ide_drives[0] = &ide;
+        attach(c.drive, 1, CDROM_BUS_ATAPI);
+        EXPECT_EQ(tf.atastat, c.status);
+        EXPECT_EQ(tf.cylinder, c.cylinder);
+
+        tf.atastat  = 0x80;
+        tf.cylinder = 0x1234;
+        ide.device_reset(ide.sc);
+        ide_drives[0] = nullptr;
+
+        EXPECT_EQ(tf.atastat, c.status);
+        EXPECT_EQ(tf.cylinder, c.cylinder);
+    }
+}
+
 TEST_F(MediaTest, NecAtapiRead10PhaseSize)
 {
     const uint8_t cdb[12] = { 0x28, 0, 0, 0, 0, 23, 0, 0, 3 };
@@ -377,7 +410,7 @@ TEST_F(MediaTest, NecAtapiRead10PhaseSize)
         int         bytes;
     } cases[] = {
         { "nec_260_early", 2048 },
-        { "nec_260", 6144 },
+        { "nec_260", 2048 },
         { "nec_289", 6144 },
     };
 

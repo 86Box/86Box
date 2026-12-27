@@ -1899,8 +1899,8 @@ msgstr "1 MB (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr "跳过 BIOS 定时器检查 (处理器升级)"
+msgid "Front panel CPU clock"
+msgstr "前面板 CPU 时钟"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI 卡"
