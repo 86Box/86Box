@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-26 04:50+0000\n"
+"PO-Revision-Date: 2026-12-27 08:52+0000\n"
 "Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: German <https://weblate.86box.net/projects/86box/86box/de/>\n"
 "Language: de-DE\n"
@@ -970,10 +970,10 @@ msgid "Onboard S3 86C928 (1 MB, An/U8W)"
 msgstr "Integrierter S3 86C928 (1 MB, An/U8W)"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
-msgstr "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr "WSN-V MPEG-Karte (MELCO MBO-D, S3 Scenic/MX2)"
 
 msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
-msgstr "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr "WSN-V FM-Soundkarte (MELCO SRO-F, YMF288)"
 
 msgid "Onboard controller"
 msgstr "Integrierter Controller"
@@ -1866,7 +1866,7 @@ msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
 msgid "Front panel CPU clock"
-msgstr ""
+msgstr "Frontblenden-CPU-Takt"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI-Schnittstelle"
@@ -5602,7 +5602,7 @@ msgid "Master"
 msgstr "Master"
 
 msgid "&Continue"
-msgstr "&Fortsetzen"
+msgstr "&Fortfahren"
 
 msgid "Slang shaders"
 msgstr "Slang-Shader"
@@ -6139,7 +6139,7 @@ msgid "Improved-contrast LCD"
 msgstr "LCD mit verbessertem Kontrast"
 
 msgid "IBM 5144 monochrome CRT"
-msgstr "IBM 5144 monochrome CRT"
+msgstr "IBM 5144 monochrom-CRT"
 
 msgid "IBM 5145 color CRT"
 msgstr "IBM 5145 Farb-CRT"
