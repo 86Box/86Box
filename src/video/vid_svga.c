@@ -1081,6 +1081,10 @@ svga_recalctimings(svga_t *svga)
     } else
         svga->dots_per_clock = 1;
 
+    /* A card whose 24-bit pixels take three clocks sets this to 3: a character clock is
+       then 8/3 pixels, which dots_per_clock alone can't hold. */
+    svga->clocks_per_dot = 1;
+
     svga->multiplier = 1.0;
 
     svga->hsync_ext  = 0;
@@ -1153,13 +1157,13 @@ svga_recalctimings(svga_t *svga)
         }
 
         const uint32_t hd = svga->hdisp;
-        svga->hdisp -= (svga->hblank_sub * svga->dots_per_clock);
+        svga->hdisp -= (svga->hblank_sub * svga->dots_per_clock) / svga->clocks_per_dot;
 
-        const uint32_t non_blanked = (svga->hblankstart + 1 - svga->hblank_sub) * svga->dots_per_clock;
+        const uint32_t non_blanked = ((svga->hblankstart + 1 - svga->hblank_sub) * svga->dots_per_clock) / svga->clocks_per_dot;
         svga->hdisp = MIN(svga->hdisp, non_blanked);
 
-        svga->left_overscan = svga->x_add = (int) ((uint32_t) svga->htotal - adj_dot - hadj - 1) * svga->dots_per_clock;
-        svga->monitor->mon_overscan_x = (int) ((uint32_t) svga->x_add + ((uint32_t) svga->hblankstart * (uint32_t) svga->dots_per_clock) - hd + (uint32_t) svga->dots_per_clock);
+        svga->left_overscan = svga->x_add = ((int) ((uint32_t) svga->htotal - adj_dot - hadj - 1) * svga->dots_per_clock) / svga->clocks_per_dot;
+        svga->monitor->mon_overscan_x = (int) ((uint32_t) svga->x_add + ((((uint32_t) svga->hblankstart + 1) * (uint32_t) svga->dots_per_clock) / (uint32_t) svga->clocks_per_dot) - hd);
         /* Compensate for the HDISP code above. */
         if (svga->crtc[1] & 1)
             svga->monitor->mon_overscan_x++;

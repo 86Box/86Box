@@ -131,6 +131,7 @@ typedef struct svga_t {
     int pan;
     int vidclock;
     int dots_per_clock;
+    int clocks_per_dot; /* dots_per_clock is divided by this: 3 where a pixel takes three byte clocks */
     int hwcursor_on;
     int dac_hwcursor_on;
     int overlay_on;
