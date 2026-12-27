@@ -2999,7 +2999,8 @@ codegen_true_loop_finalize(ir_data_t *ir, const codeblock_t *block, int loop_sta
             if ((u->jump_dest_uop <= c) || (u->jump_dest_uop >= n) || codegen_cold_rejoins(ir, c))
                 return 0;
             /* Check branch sources + cold sunk uop + cold region reads. */
-            const ir_reg_t bsrcs[3] = { u->src_reg_a, u->src_reg_b, u->src_reg_c };
+            const ir_reg_t bsrcs[3]  = { u->src_reg_a, u->src_reg_b, u->src_reg_c };
+            int            bunpin_op = 0;
             for (int si = 0; si < 3; si++) {
                 if (ir_reg_is_invalid(bsrcs[si]))
                     continue;
@@ -3009,6 +3010,12 @@ codegen_true_loop_finalize(ir_data_t *ir, const codeblock_t *block, int loop_sta
                         return 0;
                     if (!is_loop_fp_ireg(r) && ireg_is_high_byte_accessed(r))
                         unpin_hb = 1;
+                    if (!is_loop_fp_ireg(r)
+#    ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
+                        && (codegen_reg_persistent_host_reg(r) < 0)
+#    endif
+                    )
+                        bunpin_op++;
                 } else {
                     if (bsrcs[si].version != cur_v[r])
                         return 0;
@@ -3030,6 +3037,12 @@ codegen_true_loop_finalize(ir_data_t *ir, const codeblock_t *block, int loop_sta
                     loop_mask_set(excl_wr, r);
                     if (!is_loop_fp_ireg(r) && ireg_is_high_byte_accessed(r))
                         unpin_hb = 1;
+                    if (!is_loop_fp_ireg(r)
+#    ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
+                        && (codegen_reg_persistent_host_reg(r) < 0)
+#    endif
+                    )
+                        bunpin_op++;
                 } else {
                     if (!loop_mask_has(hot_mask, r)) {
                         loop_mask_set(hot_mask, r);
@@ -3045,17 +3058,35 @@ codegen_true_loop_finalize(ir_data_t *ir, const codeblock_t *block, int loop_sta
                     cur_v[r] = u->dest_reg_a.version;
                 }
             }
+            if (bunpin_op > max_unpin_op)
+                max_unpin_op = bunpin_op;
             /* Check any cold-sunk uop or cold body reads against pinned regs. */
             if (cold_sink_uop[c] >= 0) {
-                const uop_t   *su     = &ir->uops[cold_sink_uop[c]];
-                const ir_reg_t ssr[2] = { su->src_reg_a, su->src_reg_b };
-                for (int si = 0; si < 2; si++) {
+                const uop_t   *su        = &ir->uops[cold_sink_uop[c]];
+                const ir_reg_t ssr[3]    = { su->src_reg_a, su->src_reg_b, su->dest_reg_a };
+                int            sunpin_op = 0;
+                for (int si = 0; si < 3; si++) {
                     if (!ir_reg_is_invalid(ssr[si])) {
                         int r = IREG_GET_REG(ssr[si].reg);
-                        if (!is_loop_excluded_ireg(r) && (ssr[si].version != cur_v[r]))
-                            return 0;
+                        if (!is_loop_excluded_ireg(r)) {
+                            if ((si < 2) && (ssr[si].version != cur_v[r]))
+                                return 0;
+                            if (!loop_mask_has(hot_mask, r))
+                                return 0;
+                        } else {
+                            if (!is_loop_fp_ireg(r) && ireg_is_high_byte_accessed(r))
+                                unpin_hb = 1;
+                            if (!is_loop_fp_ireg(r)
+#    ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
+                                && (codegen_reg_persistent_host_reg(r) < 0)
+#    endif
+                            )
+                                sunpin_op++;
+                        }
                     }
                 }
+                if (sunpin_op > max_unpin_op)
+                    max_unpin_op = sunpin_op;
             }
             for (int d = c + 1; d < u->jump_dest_uop; d++) {
                 const uop_t *ud = &ir->uops[d];
@@ -3063,14 +3094,41 @@ codegen_true_loop_finalize(ir_data_t *ir, const codeblock_t *block, int loop_sta
                     continue;
                 if ((ud->type & UOP_TYPE_JUMP) && (ud->jump_dest_uop >= u->jump_dest_uop))
                     return 0;
-                const ir_reg_t csrcs[3] = { ud->src_reg_a, ud->src_reg_b, ud->src_reg_c };
+                const ir_reg_t csrcs[3]  = { ud->src_reg_a, ud->src_reg_b, ud->src_reg_c };
+                int            cunpin_op = 0;
                 for (int si = 0; si < 3; si++) {
                     if (!ir_reg_is_invalid(csrcs[si])) {
                         int r = IREG_GET_REG(csrcs[si].reg);
-                        if (!is_loop_excluded_ireg(r) && (csrcs[si].version != cur_v[r]))
-                            return 0;
+                        if (!is_loop_excluded_ireg(r)) {
+                            if (csrcs[si].version != cur_v[r])
+                                return 0;
+                            if (!loop_mask_has(hot_mask, r))
+                                return 0;
+                        } else {
+                            if (!is_loop_fp_ireg(r) && ireg_is_high_byte_accessed(r))
+                                unpin_hb = 1;
+                            if (!is_loop_fp_ireg(r)
+#    ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
+                                && (codegen_reg_persistent_host_reg(r) < 0)
+#    endif
+                            )
+                                cunpin_op++;
+                        }
                     }
                 }
+                if (!ir_reg_is_invalid(ud->dest_reg_a)) {
+                    int r = IREG_GET_REG(ud->dest_reg_a.reg);
+                    if (!is_loop_fp_ireg(r) && !loop_mask_has(hot_mask, r)) {
+                        if (ireg_is_high_byte_accessed(r))
+                            unpin_hb = 1;
+#    ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
+                        if (codegen_reg_persistent_host_reg(r) < 0)
+#    endif
+                            cunpin_op++;
+                    }
+                }
+                if (cunpin_op > max_unpin_op)
+                    max_unpin_op = cunpin_op;
             }
             c = u->jump_dest_uop - 1;
             continue;
@@ -3155,8 +3213,14 @@ codegen_true_loop_finalize(ir_data_t *ir, const codeblock_t *block, int loop_sta
     if ((cyc_delta >= 0) || (pc_uop < 0) || unpin_hb)
         return 0;
 #    ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
-    if ((n_gprs > 3) || ((n_gprs + max_unpin_op) > 6) || (n_hb_gprs > 2) || (n_xmms > 12))
-        return 0;
+    {
+        const int no_imm      = (block->flags & CODEBLOCK_NO_IMMEDIATES) ? 1 : 0;
+        const int avail_total = 6 - no_imm;
+        const int avail_no_hb = 4 - no_imm;
+        if ((n_gprs > 3) || ((n_gprs + max_unpin_op) > avail_total) || (n_hb_gprs > 2) ||
+            ((n_hb_gprs > 0) && (((n_gprs - n_hb_gprs) + max_unpin_op) > avail_no_hb)) || (n_xmms > 12))
+            return 0;
+    }
 #    else
     if ((n_gprs > 6) || ((n_gprs + max_unpin_op) > 10) || (n_hb_gprs > 3) || (n_xmms > 12))
         return 0;

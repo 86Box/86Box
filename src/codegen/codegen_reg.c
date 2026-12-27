@@ -361,9 +361,11 @@ codegen_reg_mark_as_required(void)
 /*Per-block bitmask of guest EAX..EBX (bits 0..3) actually read or written via
   IREG_SIZE_BH (AH/CH/DH/BH). Computed after unrolling over all live & sunk uops.*/
 static uint8_t block_hb_mask = 0x0f;
-/*Set during a uop that accesses BH/CH/DH (IREG_SIZE_BH) so its non-BH operands
-  allocate strictly from NO_HIGH_BYTE slots, guaranteeing EAX/EDX stay free.*/
-static int host_reg_forbid_hb_for_non_bh = 0;
+/*Per-uop bitmask of dynamic guest GPRs accessed via IREG_SIZE_BH (BH/CH/DH) by
+  the current uop. Any operand touching a reg in this mask (even via BL/BX/EBX)
+  allocates strictly in EAX/EDX; all other operands of that uop allocate strictly
+  in NO_HIGH_BYTE slots so EAX/EDX stay free.*/
+static uint32_t host_reg_uop_bh_mask = 0;
 
 void
 codegen_reg_set_high_byte_mask(uint8_t mask)
@@ -385,9 +387,10 @@ host_reg_can_hold(const host_reg_set_t *reg_set, int c, ir_reg_t ir_reg)
     if (reg_set->disabled & (1 << c))
         return 0;
     if (reg_set == &host_reg_set) {
-        if (IREG_GET_SIZE(ir_reg.reg) == IREG_SIZE_BH)
+        const int r = IREG_GET_REG(ir_reg.reg);
+        if ((IREG_GET_SIZE(ir_reg.reg) == IREG_SIZE_BH) || ((r < 32) && (host_reg_uop_bh_mask & (1u << r))))
             return !(reg_set->reg_list[c].flags & HOST_REG_FLAG_NO_HIGH_BYTE);
-        if (host_reg_forbid_hb_for_non_bh && !(reg_set->reg_list[c].flags & HOST_REG_FLAG_NO_HIGH_BYTE))
+        if (host_reg_uop_bh_mask && !(reg_set->reg_list[c].flags & HOST_REG_FLAG_NO_HIGH_BYTE))
             return 0;
     }
     return 1;
@@ -600,9 +603,9 @@ codegen_reg_reset(void)
 
     codegen_reg_in_place = 0;
     dirty_ir_regs[0] = dirty_ir_regs[1] = 0;
-    block_hb_mask                 = 0x0f;
-    host_reg_forbid_hb_for_non_bh = 0;
-    codegen_cycles_host_reg       = -1;
+    block_hb_mask           = 0x0f;
+    host_reg_uop_bh_mask    = 0;
+    codegen_cycles_host_reg = -1;
     codegen_pc_host_reg           = -1;
 
     for (int w = 0; w < (int) (sizeof(reg_touched) / sizeof(reg_touched[0])); w++) {
@@ -1568,8 +1571,8 @@ codegen_reg_loop_prepare(codeblock_t *block, const uint64_t hot_mask[2], const u
         pin_slot_out[r] = -1;
 
     lazy_pending_store_all(block);
-    host_reg_forbid_hb_for_non_bh = 0;
-    host_reg_set.pinned           = 0;
+    host_reg_uop_bh_mask   = 0;
+    host_reg_set.pinned    = 0;
     host_fp_reg_set.pinned        = 0;
     host_reg_set.locked           = 0;
     host_fp_reg_set.locked        = 0;
@@ -1900,17 +1903,19 @@ host_reg_needs_writeback(const host_reg_set_t *reg_set, int c)
 /*Ensure every dynamic BH/CH/DH operand of the upcoming uop can reside in a
   high-byte-capable host GPR (EAX/EDX) without exhausting slots when 3 dynamic
   HB regs are live in the same block:
-  1. Vacate any unpinned HB slot holding a non-BH register.
-  2. Flush/evict any BH operand currently sitting in a NO_HIGH_BYTE slot so
-     alloc_read_reg/alloc_write_reg reloads it directly into EAX/EDX.
-  3. Restrict non-BH operands of this uop to NO_HIGH_BYTE slots.*/
+  1. Vacate any unpinned HB slot holding a register outside bh_mask.
+  2. Flush/evict any bh_mask register currently sitting in a NO_HIGH_BYTE slot
+     so alloc_read_reg/alloc_write_reg reloads it directly into EAX/EDX.
+  3. Record host_reg_uop_bh_mask = bh_mask so all operands touching a bh_mask
+     register (even via BL/BX/EBX in e.g. ADD BL, BH or MOV BH, BL) allocate in
+     EAX/EDX while all other operands allocate strictly in NO_HIGH_BYTE slots.*/
 void
 codegen_reg_prepare_bh(codeblock_t *block, ir_reg_t dest_reg_a, ir_reg_t src_reg_a, ir_reg_t src_reg_b, ir_reg_t src_reg_c)
 {
     const ir_reg_t ops[4]  = { src_reg_a, src_reg_b, src_reg_c, dest_reg_a };
     uint32_t       bh_mask = 0;
 
-    host_reg_forbid_hb_for_non_bh = 0;
+    host_reg_uop_bh_mask = 0;
     for (int i = 0; i < 4; i++) {
         if (!ir_reg_is_invalid(ops[i]) && (IREG_GET_SIZE(ops[i].reg) == IREG_SIZE_BH)) {
             int r = IREG_GET_REG(ops[i].reg);
@@ -1918,19 +1923,28 @@ codegen_reg_prepare_bh(codeblock_t *block, ir_reg_t dest_reg_a, ir_reg_t src_reg
             if (codegen_reg_persistent_host_reg(r) >= 0)
                 continue;
 #endif
-            bh_mask |= 1u << r;
+            if ((unsigned) r < 32u)
+                bh_mask |= 1u << r;
         }
     }
     if (!bh_mask)
         return;
 
     for (int s = 0; s < host_reg_set.nr_regs; s++) {
-        if ((host_reg_set.pinned & (1u << s)) || ir_reg_is_invalid(host_reg_set.regs[s]))
+        if (ir_reg_is_invalid(host_reg_set.regs[s]))
             continue;
-        int r = IREG_GET_REG(host_reg_set.regs[s].reg);
+        int r      = IREG_GET_REG(host_reg_set.regs[s].reg);
+        int in_bh  = ((unsigned) r < 32u) && ((bh_mask & (1u << r)) != 0);
+        if (host_reg_set.pinned & (1u << s)) {
+#ifndef RELEASE_BUILD
+            if (in_bh && (host_reg_set.reg_list[s].flags & HOST_REG_FLAG_NO_HIGH_BYTE))
+                fatal("codegen_reg_prepare_bh: pinned BH ireg %i in NO_HIGH_BYTE slot %i\n", r, s);
+#endif
+            continue;
+        }
         if (!(host_reg_set.reg_list[s].flags & HOST_REG_FLAG_NO_HIGH_BYTE)) {
             /*HB slot holding a non-BH register: vacate it for this uop.*/
-            if (!(bh_mask & (1u << r))) {
+            if (!in_bh) {
 #ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
                 lazy_pending_flush_src_slot(block, s);
 #endif
@@ -1941,7 +1955,7 @@ codegen_reg_prepare_bh(codeblock_t *block, ir_reg_t dest_reg_a, ir_reg_t src_reg
                     host_reg_set.dirty[s] = 0;
                 }
             }
-        } else if (bh_mask & (1u << r)) {
+        } else if (in_bh) {
             /*BH operand currently in a NO_HIGH_BYTE slot: evict so it reloads into EAX/EDX.*/
 #ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
             lazy_pending_flush_src_slot(block, s);
@@ -1954,13 +1968,13 @@ codegen_reg_prepare_bh(codeblock_t *block, ir_reg_t dest_reg_a, ir_reg_t src_reg
             }
         }
     }
-    host_reg_forbid_hb_for_non_bh = 1;
+    host_reg_uop_bh_mask = bh_mask;
 }
 
 void
 codegen_reg_end_bh(void)
 {
-    host_reg_forbid_hb_for_non_bh = 0;
+    host_reg_uop_bh_mask = 0;
 }
 
 void
@@ -2010,7 +2024,7 @@ host_reg_pick_victim(const host_reg_set_t *reg_set, ir_reg_t ir_reg)
 
     /*Prefer free high-byte slots first for high-byte-accessed registers so
       normal 1-2 HB blocks stay in EAX/EDX with zero migrations.*/
-    if ((reg_set == &host_reg_set) && incoming_hb && !host_reg_forbid_hb_for_non_bh) {
+    if ((reg_set == &host_reg_set) && incoming_hb && !host_reg_uop_bh_mask) {
         for (c = 0; c < reg_set->nr_regs; c++) {
             if (ir_reg_is_invalid(reg_set->regs[c]) && !(reg_set->reg_list[c].flags & HOST_REG_FLAG_NO_HIGH_BYTE) && host_reg_can_hold(reg_set, c, ir_reg))
                 return c;
@@ -2131,6 +2145,13 @@ codegen_reg_alloc_read_reg(codeblock_t *block, ir_reg_t ir_reg, int *host_reg_id
 #ifndef RELEASE_BUILD
     if (reg_version[IREG_GET_REG(reg_set->regs[c].reg)][reg_set->regs[c].version].refcount == (uint16_t) -1)
         fatal("codegen_reg_alloc_read_reg - refcount < 0\n");
+#endif
+
+#ifndef RELEASE_BUILD
+    if ((reg_set == &host_reg_set) && (IREG_GET_SIZE(ir_reg.reg) == IREG_SIZE_BH) &&
+        (reg_set->reg_list[c].flags & HOST_REG_FLAG_NO_HIGH_BYTE))
+        fatal("codegen_reg_alloc_read_reg: BH ireg %i in NO_HIGH_BYTE slot %i (hreg %i)\n",
+              IREG_GET_REG(ir_reg.reg), c, reg_set->reg_list[c].reg);
 #endif
 
     if (host_reg_idx)

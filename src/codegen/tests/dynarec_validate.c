@@ -3178,6 +3178,15 @@ setup_pm32_m10_sigsegv_regress(void)
         xb_u8(&s, 0x39); xb_u8(&s, 0xcb);                       /* CMP EBX, ECX */
         xb_u8(&s, 0x0f); xb_u8(&s, 0x45); xb_u8(&s, 0xd3);      /* CMOVNE EDX, EBX */
         xb_u8(&s, 0x0f); xb_u8(&s, 0xa5); xb_u8(&s, 0xda);      /* SHLD EDX, EBX, CL */
+        /* Same-register low+high byte mixes after 32-bit ops put EBX/ECX/EDX in R8..R12 */
+        xb_u8(&s, 0x88); xb_u8(&s, 0xdf);                       /* MOV BH, BL */
+        xb_u8(&s, 0x00); xb_u8(&s, 0xfb);                       /* ADD BL, BH */
+        xb_u8(&s, 0x30); xb_u8(&s, 0xe9);                       /* XOR CL, CH */
+        xb_u8(&s, 0x28); xb_u8(&s, 0xf2);                       /* SUB DL, DH */
+        xb_u8(&s, 0x38); xb_u8(&s, 0xfb);                       /* CMP BL, BH */
+        xb_u8(&s, 0x0f); xb_u8(&s, 0xb6); xb_u8(&s, 0xdf);      /* MOVZX EBX, BH */
+        xb_u8(&s, 0x0f); xb_u8(&s, 0xb6); xb_u8(&s, 0xcf);      /* MOVZX ECX, BH */
+        xb_u8(&s, 0x86); xb_u8(&s, 0xfb);                       /* XCHG BL, BH */
         xb_u8(&s, 0x30); xb_u8(&s, 0xf5);                       /* XOR CH, DH */
         xb_u8(&s, 0x01); xb_u8(&s, 0xd0);                       /* ADD EAX, EDX */
         xb_u8(&s, 0xc3);                                         /* RET */
@@ -3230,20 +3239,42 @@ setup_pm32_m10_sigsegv_regress(void)
     xb_u8(&b, 0x0f); xb_u8(&b, 0x77);                           /* EMMS */
     xb_u8(&b, 0xa3); xb_u32(&b, 0x00200414u);                   /* EAX preserved = 0x12345678 */
 
-    /* Part 3: True loop with BH/CH AND true loop with 4-operand SHLD/CMOVcc */
+    /* Part 3: True loop with BH/CH/DH, mixed BL/BH, MEM_STORE/LOAD BH, and 4-op SHLD/CMOVcc */
     xb_u8(&b, 0xb8); xb_u32(&b, 0x13572468u);
     xb_u8(&b, 0xbb); xb_u32(&b, 0x24681357u);
-    xb_u8(&b, 0xb9); xb_u32(&b, 64u);
+    xb_u8(&b, 0xb9); xb_u32(&b, 0x55aa3311u);
     xb_u8(&b, 0xba); xb_u32(&b, 0x99887766u);
+    xb_u8(&b, 0xbe); xb_u32(&b, 64u);                           /* ESI = loop counter (persistent R14) */
     uint32_t lp1 = xb_here(&b);
     xb_u8(&b, 0x00); xb_u8(&b, 0xef);                           /* ADD BH, CH */
+    xb_u8(&b, 0x00); xb_u8(&b, 0xfb);                           /* ADD BL, BH */
+    xb_u8(&b, 0x88); xb_u8(&b, 0xdf);                           /* MOV BH, BL */
     xb_u8(&b, 0x00); xb_u8(&b, 0xfc);                           /* ADD AH, BH */
+    xb_u8(&b, 0x88); xb_u8(&b, 0x3d); xb_u32(&b, 0x00200640u);  /* MOV [0x200640], BH (src_reg_c BH!) */
+    xb_u8(&b, 0x8a); xb_u8(&b, 0x2d); xb_u32(&b, 0x00200640u);  /* MOV CH, [0x200640] */
     xb_u8(&b, 0x0f); xb_u8(&b, 0xa5); xb_u8(&b, 0xda);          /* SHLD EDX, EBX, CL (4-operand!) */
     xb_u8(&b, 0x0f); xb_u8(&b, 0x45); xb_u8(&b, 0xd8);          /* CMOVNE EBX, EAX */
-    xb_u8(&b, 0x49);                                             /* DEC ECX */
+    xb_u8(&b, 0x4e);                                             /* DEC ESI */
     xb_u8(&b, 0x75); uint32_t j_lp1 = xb_here(&b); xb_u8(&b, 0);
     xb_patch_rel8(&b, j_lp1, lp1);
     xb_u8(&b, 0x89); xb_u8(&b, 0x15); xb_u32(&b, 0x00200418u);
+
+    /* Part 4: Non-SMC straight-line mixed low+high byte ops after 32-bit ops place EBX/ECX/EDX in R8..R12 */
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x12345678u);
+    xb_u8(&b, 0xb9); xb_u32(&b, 0x9abcdef0u);
+    xb_u8(&b, 0xba); xb_u32(&b, 0x0fedcba9u);
+    xb_u8(&b, 0x01); xb_u8(&b, 0xcb);                           /* ADD EBX, ECX */
+    xb_u8(&b, 0x01); xb_u8(&b, 0xd1);                           /* ADD ECX, EDX */
+    xb_u8(&b, 0x01); xb_u8(&b, 0xda);                           /* ADD EDX, EBX */
+    xb_u8(&b, 0x88); xb_u8(&b, 0xdf);                           /* MOV BH, BL */
+    xb_u8(&b, 0x00); xb_u8(&b, 0xfb);                           /* ADD BL, BH */
+    xb_u8(&b, 0x88); xb_u8(&b, 0xcd);                           /* MOV CH, CL */
+    xb_u8(&b, 0x30); xb_u8(&b, 0xe9);                           /* XOR CL, CH */
+    xb_u8(&b, 0x88); xb_u8(&b, 0xd6);                           /* MOV DH, DL */
+    xb_u8(&b, 0x28); xb_u8(&b, 0xf2);                           /* SUB DL, DH */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x1d); xb_u32(&b, 0x00200430u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x0d); xb_u32(&b, 0x00200434u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x15); xb_u32(&b, 0x00200438u);
 
     xb_exit(&b, 0);
 }
@@ -3269,7 +3300,7 @@ static const validate_case_t g_validate_cases[] = {
     { "pm32_m8_mem_cse_rmw",    "pentium_p55c", setup_pm32_m8_mem_cse_rmw,         0x00200200u, 200, 0, 0, 5000000 },
     { "pm32_m9_ibtb_smc_eflags","pentium_p55c", setup_pm32_m9_ibtb_smc_eflags,     0x00200300u, 64,  1, 0, 5000000 },
     { "pm32_m10_opcodes_loops", "pentium2_deschutes", setup_pm32_m10_opcodes_loops_pinning, 0x00200400u, 172, 1, 0, 5000000 },
-    { "pm32_m10_sigsegv_regr",  "pentium2_deschutes", setup_pm32_m10_sigsegv_regress,       0x00200400u, 48,  1, 0, 5000000 },
+    { "pm32_m10_sigsegv_regr",  "pentium2_deschutes", setup_pm32_m10_sigsegv_regress,       0x00200400u, 64,  1, 0, 5000000 },
 };
 
 static int
