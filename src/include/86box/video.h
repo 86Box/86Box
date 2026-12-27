@@ -715,6 +715,9 @@ extern const device_t p9100_viper_se_vlb_device; /* Not yet ready */
 extern const device_t p9100_viper_se_pci_device;
 extern const device_t p9100_papilio_pci_device;
 
+/* Number Nine Ticket to Ride */
+extern const device_t number9_revolution3d_pci_device;
+
 /* IBM PS/1 (S)VGA */
 extern const device_t ibm_ps1_2121_device;
 
