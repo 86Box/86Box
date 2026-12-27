@@ -284,5 +284,6 @@ if(SERIALPORT_FOUND OR DEFINED LIBSERIALPORT_ROOT)
 endif()
 
 add_subdirectory(resid-fp)
-set_property(SOURCE snd_resid.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/resid-fp")
+# snd_pc98_opn.cpp uses reSID-fp's resampler.
+set_property(SOURCE snd_resid.cpp snd_pc98_opn.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/resid-fp")
 target_link_libraries(86Box resid-fp)
