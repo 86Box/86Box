@@ -176,7 +176,7 @@ build_store_routine(codeblock_t *block, int size, int is_float)
 
     /*In - A0 = address, A1 = data (or V_TEMP for the float forms)
       Out - A1 = abrt*/
-    codegen_alloc(block, 96);
+    codegen_alloc(block, 140);
     host_loong64_SHR_D_IMM(block, REG_TEMP, REG_A0, 12);
     host_loong64_SHL_D_IMM(block, REG_TEMP, REG_TEMP, 3);
     host_loong64_mov_imm(block, REG_TEMP2, (uint64_t) (uintptr_t) writelookup2);
@@ -377,7 +377,7 @@ codegen_backend_init(void)
     codegen_fp_round_quad = &block_write_data[block_pos];
     build_fp_round_routine(block, 1);
 
-    codegen_alloc(block, 80);
+    codegen_alloc(block, 128);
     codegen_gpf_rout = &block_write_data[block_pos];
     host_loong64_mov_imm(block, REG_ARG0, 0);
     host_loong64_mov_imm(block, REG_ARG1, 0);

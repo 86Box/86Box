@@ -108,7 +108,7 @@ void host_loong64_ADDX_REG(codeblock_t *block, int dst_reg, int src_a_reg, int s
 void host_loong64_SUBX_REG(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 void host_loong64_ADDX_IMM(codeblock_t *block, int dst_reg, int src_reg, uint64_t imm_data);
 void host_loong64_SUBX_IMM(codeblock_t *block, int dst_reg, int src_reg, uint64_t imm_data);
-/*dst = a + (b << shift), shift in 1..4 (alsl.d; shift 0 degenerates to add.d).*/
+/*dst = (a << shift) + b, shift in 1..4 (alsl.d; shift 0 degenerates to add.d).*/
 void host_loong64_ALSL_D(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg, int shift);
 /*64-bit logic ops (and/or/xor have no 32-bit form on LA64).*/
 void host_loong64_AND_REG(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);

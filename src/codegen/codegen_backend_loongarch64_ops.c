@@ -55,6 +55,9 @@
 #    define OPCODE_BLTU              0x68000000
 #    define OPCODE_BGEU              0x6c000000
 #    define OPCODE_B                 0x50000000
+/*Unpatched standalone B_ sentinel: marks a patchable unconditional branch so
+  host_loong64_branch_set_offset() never inspects opcode[-1].*/
+#    define OPCODE_B_UNCOND_SENTINEL (OPCODE_B | 1u)
 #    define OPCODE_BL                0x54000000
 #    define OPCODE_JIRL              0x4c000000
 
@@ -203,7 +206,7 @@ can_branch_sk16(const uint8_t *src_insn_addr, const void *dst)
 
     if (offset & 3)
         return 0;
-    return offset >= -(1 << 15) && offset <= ((1 << 15) - 4);
+    return offset >= -(1 << 17) && offset <= ((1 << 17) - 4);
 }
 
 static void codegen_allocate_new_block(codeblock_t *block);
@@ -589,7 +592,8 @@ host_loong64_ROTR_D_IMM(codeblock_t *block, int dst_reg, int src_reg, int shift)
 /*Loads / stores.*/
 
 /*Selects si12, ldptr/stptr (4-aligned +-32 KiB) or mov_imm+add+ldx/stx.
-  op_ldptr is 0 for the access sizes ldptr does not cover (b/h).*/
+  op_ldptr is 0 for the access sizes ldptr does not cover (b/h, and unsigned
+  32-bit loads since ldptr.w sign-extends).*/
 static void
 emit_ld_gpr(codeblock_t *block, int op_si12, int op_ldptr, int op_ldx, int dst_reg, int base_reg, int64_t offset)
 {
@@ -641,7 +645,8 @@ host_loong64_LDRSH_IMM(codeblock_t *block, int dst_reg, int base_reg, int offset
 void
 host_loong64_LDR_W_IMM(codeblock_t *block, int dst_reg, int base_reg, int offset)
 {
-    emit_ld_gpr(block, OPCODE_LD_WU, OPCODE_LDPTR_W, OPCODE_LDX_WU, dst_reg, base_reg, offset);
+    /*ldptr.w sign-extends to 64 bits; do not use it for zero-extending loads.*/
+    emit_ld_gpr(block, OPCODE_LD_WU, 0, OPCODE_LDX_WU, dst_reg, base_reg, offset);
 }
 void
 host_loong64_LDRSW_IMM(codeblock_t *block, int dst_reg, int base_reg, int offset)
@@ -1028,13 +1033,13 @@ host_loong64_BNE_(codeblock_t *block, int src_a_reg, int src_b_reg)
     return branch_template(block, OPCODE_BNE, src_a_reg, src_b_reg);
 }
 
-/*Patchable unconditional B (no inverse-cond template - branch_set_offset
-  just writes the B/br26 pair).*/
+/*Patchable unconditional B (no inverse-cond template - sentinel bit tells
+  branch_set_offset not to touch opcode[-1]).*/
 uint32_t *
 host_loong64_B_(codeblock_t *block)
 {
     codegen_alloc(block, 4);
-    codegen_addlong(block, OPCODE_B);
+    codegen_addlong(block, OPCODE_B_UNCOND_SENTINEL);
     return (uint32_t *) &block_write_data[block_pos - 4];
 }
 uint32_t *
@@ -1061,39 +1066,47 @@ host_loong64_BGEU_(codeblock_t *block, int src_a_reg, int src_b_reg)
 void
 host_loong64_branch_set_offset(uint32_t *opcode, void *dest)
 {
-    uint32_t *cond_opcode = opcode - 1;
-    uint32_t  cond_insn   = *cond_opcode;
-    intptr_t  offset26    = (intptr_t) dest - (intptr_t) opcode;
+    uint32_t insn     = *opcode;
+    intptr_t offset26 = (intptr_t) dest - (intptr_t) opcode;
 
-    /*Collapse the 'inverse-cond +8; B' template into a direct SK16 branch
-      when possible (mirrors the arm64 backend).*/
-    switch (cond_insn & 0xfc000000u) {
-        case OPCODE_BEQ:
-        case OPCODE_BNE:
-        case OPCODE_BLT:
-        case OPCODE_BGE:
-        case OPCODE_BLTU:
-        case OPCODE_BGEU:
-            if (((cond_insn >> 10) & 0xffffu) == 2) {
-                uint8_t *cond_src = (uint8_t *) cond_opcode;
+    if (insn == OPCODE_B) {
+        uint32_t *cond_opcode = opcode - 1;
+        uint32_t  cond_insn   = *cond_opcode;
 
-                if (can_branch_sk16(cond_src, dest)) {
-                    int offset16 = (int) ((intptr_t) dest - (intptr_t) cond_opcode);
+        /*Collapse the 'inverse-cond +8; B' template into a direct SK16 branch
+          when possible (mirrors the arm64 backend).*/
+        switch (cond_insn & 0xfc000000u) {
+            case OPCODE_BEQ:
+            case OPCODE_BNE:
+            case OPCODE_BLT:
+            case OPCODE_BGE:
+            case OPCODE_BLTU:
+            case OPCODE_BGEU:
+                if (((cond_insn >> 10) & 0xffffu) == 2) {
+                    uint8_t *cond_src = (uint8_t *) cond_opcode;
 
-                    /*Clear the template's stale SK16 field (BR16(8)) before
-                      OR-ing in the real offset - OR-ing over it leaves the
-                      old bits set and makes the collapsed branch overshoot
-                      its target by up to 8 bytes.*/
-                    *cond_opcode = ((cond_insn ^ 0x04000000u) & 0xfc0003ffu) | BR16(offset16);
-                    *opcode      = OPCODE_NOP;
-                    return;
+                    if (can_branch_sk16(cond_src, dest)) {
+                        int offset16 = (int) ((intptr_t) dest - (intptr_t) cond_opcode);
+
+                        /*Clear the template's stale SK16 field (BR16(8)) before
+                          OR-ing in the real offset - OR-ing over it leaves the
+                          old bits set and makes the collapsed branch overshoot
+                          its target by up to 8 bytes.*/
+                        *cond_opcode = ((cond_insn ^ 0x04000000u) & 0xfc0003ffu) | BR16(offset16);
+                        *opcode      = OPCODE_NOP;
+                        return;
+                    }
                 }
-            }
-            break;
-        default:
-            break;
+                break;
+            default:
+                break;
+        }
+    } else if (insn != OPCODE_B_UNCOND_SENTINEL) {
+        fatal("host_loong64_branch_set_offset - unexpected opcode %08x\n", insn);
     }
 
+    if (!codegen_allocator_can_branch_imm26((uint8_t *) opcode, dest))
+        fatal("host_loong64_branch_set_offset - offset out of range\n");
     *opcode = OPCODE_B | br26_packed(offset26);
 }
 
@@ -1192,7 +1205,7 @@ codegen_direct_read_st_64(codeblock_t *block, int host_reg, void *base, int reg_
     host_loong64_ADD_W_IMM(block, REG_TEMP, REG_TEMP, reg_idx);
     host_loong64_ADDX_IMM(block, REG_TEMP2, REG_CPUSTATE, (uintptr_t) base - (uintptr_t) &cpu_state);
     host_loong64_ANDI(block, REG_TEMP, REG_TEMP, 7);
-    host_loong64_ADDX_REG(block, REG_TEMP2, REG_TEMP2, REG_TEMP);
+    host_loong64_ALSL_D(block, REG_TEMP2, REG_TEMP, REG_TEMP2, 3);
     host_loong64_FLD_D_IMM(block, host_reg, REG_TEMP2, 0);
 }
 void
@@ -1202,7 +1215,7 @@ codegen_direct_read_st_double(codeblock_t *block, int host_reg, void *base, int 
     host_loong64_ADD_W_IMM(block, REG_TEMP, REG_TEMP, reg_idx);
     host_loong64_ADDX_IMM(block, REG_TEMP2, REG_CPUSTATE, (uintptr_t) base - (uintptr_t) &cpu_state);
     host_loong64_ANDI(block, REG_TEMP, REG_TEMP, 7);
-    host_loong64_ADDX_REG(block, REG_TEMP2, REG_TEMP2, REG_TEMP);
+    host_loong64_ALSL_D(block, REG_TEMP2, REG_TEMP, REG_TEMP2, 3);
     host_loong64_FLD_D_IMM(block, host_reg, REG_TEMP2, 0);
 }
 
@@ -1285,7 +1298,7 @@ codegen_direct_write_st_64(codeblock_t *block, void *base, int reg_idx, int host
     host_loong64_ADD_W_IMM(block, REG_TEMP, REG_TEMP, reg_idx);
     host_loong64_ADDX_IMM(block, REG_TEMP2, REG_CPUSTATE, (uintptr_t) base - (uintptr_t) &cpu_state);
     host_loong64_ANDI(block, REG_TEMP, REG_TEMP, 7);
-    host_loong64_ADDX_REG(block, REG_TEMP2, REG_TEMP2, REG_TEMP);
+    host_loong64_ALSL_D(block, REG_TEMP2, REG_TEMP, REG_TEMP2, 3);
     host_loong64_FST_D_IMM(block, host_reg, REG_TEMP2, 0);
 }
 void
@@ -1295,7 +1308,7 @@ codegen_direct_write_st_double(codeblock_t *block, void *base, int reg_idx, int 
     host_loong64_ADD_W_IMM(block, REG_TEMP, REG_TEMP, reg_idx);
     host_loong64_ADDX_IMM(block, REG_TEMP2, REG_CPUSTATE, (uintptr_t) base - (uintptr_t) &cpu_state);
     host_loong64_ANDI(block, REG_TEMP, REG_TEMP, 7);
-    host_loong64_ADDX_REG(block, REG_TEMP2, REG_TEMP2, REG_TEMP);
+    host_loong64_ALSL_D(block, REG_TEMP2, REG_TEMP, REG_TEMP2, 3);
     host_loong64_FST_D_IMM(block, host_reg, REG_TEMP2, 0);
 }
 
@@ -1325,27 +1338,28 @@ codegen_direct_write_double_stack(codeblock_t *block, int stack_offset, int host
 void
 codegen_direct_write_8_imm(codeblock_t *block, void *p, uint8_t imm_data)
 {
-    /*Used by MOV_IMM-style uops to skip temp register materialization in the IR layer.*/
-    host_loong64_mov_imm(block, REG_TEMP2, imm_data);
-    host_loong64_STRB_IMM(block, REG_TEMP2, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
+    /*Used by MOV_IMM-style uops to skip temp register materialization in the IR layer.
+      Use REG_TEMP because emit_st_gpr() clobbers REG_TEMP2 on far offsets.*/
+    host_loong64_mov_imm(block, REG_TEMP, imm_data);
+    host_loong64_STRB_IMM(block, REG_TEMP, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
 }
 void
 codegen_direct_write_16_imm(codeblock_t *block, void *p, uint16_t imm_data)
 {
-    host_loong64_mov_imm(block, REG_TEMP2, imm_data);
-    host_loong64_STRH_IMM(block, REG_TEMP2, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
+    host_loong64_mov_imm(block, REG_TEMP, imm_data);
+    host_loong64_STRH_IMM(block, REG_TEMP, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
 }
 void
 codegen_direct_write_32_imm(codeblock_t *block, void *p, uint32_t imm_data)
 {
-    host_loong64_mov_imm_w(block, REG_TEMP2, imm_data);
-    host_loong64_STR_W_IMM(block, REG_TEMP2, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
+    host_loong64_mov_imm_w(block, REG_TEMP, imm_data);
+    host_loong64_STR_W_IMM(block, REG_TEMP, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
 }
 void
 codegen_direct_write_32_imm_stack(codeblock_t *block, int stack_offset, uint32_t imm_data)
 {
-    host_loong64_mov_imm_w(block, REG_TEMP2, imm_data);
-    host_loong64_STR_W_IMM(block, REG_TEMP2, REG_R3, stack_offset);
+    host_loong64_mov_imm_w(block, REG_TEMP, imm_data);
+    host_loong64_STR_W_IMM(block, REG_TEMP, REG_R3, stack_offset);
 }
 
 /*Branch patch-up used by codegen_ir_compile().*/
