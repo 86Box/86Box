@@ -68,13 +68,14 @@ pc98_sdip_translate(pc98_mb_t *d)
          * bytes and stores 881Eh/8B1Eh as two more.  It has no bank latch.
          * dsw1 bit 0 is the physical display-type switch and reads as the
          * DA high-resolution default; 841Eh bit 0 is parity, not SW1-1.
+         * 841Eh bits 5:4 encode asynchronous RS-232C as 11, whereas
+         * 7FDDh reads both switches off (00) in that mode.
          * 861Eh bit 0/1 have the opposite polarity to 86Box's dsw3 FDD
-         * mode bits.  861Eh bit 5 is the internal-RAM-space switch; it
-         * drives dsw3 bit 5 inverted so 7FDBh bit 6 reads 0 for 640KB
-         * (real DADIP 02h) and 1 for 512KB.  Bit 7 is parity, not SW3-8. */
-        d->dsw1 = (uint8_t) ((d->sdip[0] & 0xfeu) | 1u);
+         * mode bits.  861Eh bit 5 drives RAMKL at 7FDBh bit 6
+         * (1 = 640 KB, 0 = 512 KB). Bit 7 is parity, not SW3-8. */
+        d->dsw1 = (uint8_t) ((d->sdip[0] ^ (PC98_SW1_5 | PC98_SW1_6)) | PC98_SW1_1);
         d->dsw2 = (uint8_t) (d->sdip[1] & 0xefu);
-        d->dsw3 = (uint8_t) (((~d->sdip[2]) & 0x23u) | (d->sdip[2] & 0x1cu));
+        d->dsw3 = (uint8_t) ((d->sdip[2] ^ 0x03u) & 0x3fu);
         nec_pc98_set_da_ram_hole(d->chipset, !(d->sdip[2] & 0x20u));
     } else {
         d->dsw1 = d->sdip[0] | 1u;

@@ -8,29 +8,20 @@
 #include "../../src/device/serial_pc98.c"
 #include "../../src/device/pc98_timer.c"
 #include "../../src/device/keyboard_pc98x1.c"
-#include <86box/ini.h>
-#include <86box/config.h>
-
-static int da_test_clock = 20;
-
-static int
-test_mouse_config(const char *section, const char *name, int def)
-{
-    if (!strcmp(section, "NEC PC-9801DA") && !strcmp(name, "cpu_clock"))
-        return da_test_clock;
-    return def;
-}
-
-#pragma push_macro("config_get_int")
-#undef config_get_int
-#define config_get_int test_mouse_config
 #include "../../src/device/mouse_pc98.c"
-#pragma pop_macro("config_get_int")
 #include "../../src/pic.c"
 #include "../pc98_pic_stubs.h"
 
 #include "../pc98_io.h"
 #include "../pc98_pit_stubs.h"
+
+static int da_test_mode = 20;
+
+int
+machine_get_config_int(char *name)
+{
+    return !strcmp(name, "cpu_clock") ? da_test_mode : 0;
+}
 
 uint64_t              TIMER_USEC = 1ULL << 32, tsc, timer_target;
 double                cpuclock;
@@ -766,29 +757,37 @@ add_mouse(pc98_model_t model)
 }
 
 static void
-test_da_panel_clock(void)
+test_da_panel_mode(void)
 {
-    const int clocks[] = { 20, 16, 8 };
-    for (unsigned i = 0; i < sizeof(clocks) / sizeof(clocks[0]); i++) {
-        const int mhz = clocks[i];
-        da_test_clock = mhz;
-        pc98_mouse_t *da = add_mouse(PC98_MODEL_DA);
-        const uint8_t speed = (mhz == 16) ? 0x02u : 0;
+    const int modes[] = { 20, 16, 8 };
+    for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+        da_test_mode       = modes[i];
+        pc98_mouse_t *da   = add_mouse(PC98_MODEL_DA);
+        const uint8_t mode = modes[i] == 8 ? 0x04 : 0;
 
+        CHECK(pc98_pit_clock(PC98_MODEL_DA) == (modes[i] == 20 ? 2457600u : 1996800u));
         pc98_mouse_set_switches(da, 0, 0);
-        CHECK(io_in(0x7fdb) == speed);
-        const uint8_t mode = mhz == 8 ? 0x0c : 0x08;
+        CHECK(io_in(0x7fdb) == 0xbf);
         CHECK(io_in(0x7fdd) == mode);
         pc98_mouse_set_switches(da, 0, 0x20);
-        CHECK(io_in(0x7fdb) == (speed | 0x40u));
+        CHECK(io_in(0x7fdb) == 0xff);
         CHECK(io_in(0x7fdd) == mode);
         mouse_pc98_device.reset(da);
         CHECK(io_in(0x7fdd) == mode);
-        CHECK(io_in(0x7fdb) == (speed | 0x40u));
+        CHECK(io_in(0x7fdb) == 0xff);
         mouse_pc98_device.close(da);
         io_bus_reset();
+
+        /* Same PIT divisor and 8251 mode in all three positions. */
+        pc98_serial_t *serial = add_serial(PC98_MODEL_DA);
+        i8251_write_ctl(serial->usart, 1, 0x4e); /* 8N1, x16 */
+        pc98_serial_set_pit_count(serial, 16);
+        const int baud = (int) (10000000.0 / i8251_get_char_period(serial->usart) + 0.5);
+        CHECK(baud == (modes[i] == 20 ? 9600 : 7800));
+        close_serial(serial);
+        io_bus_reset();
     }
-    da_test_clock = 20;
+    da_test_mode = 20;
 }
 
 static uint8_t
@@ -1168,14 +1167,14 @@ main(void)
     test_keyboard();
     test_soft_keyboard();
 
-    test_da_panel_clock();
+    test_da_panel_mode();
 
     pc98_mb_t board;
     memset(&board, 0, sizeof(board));
     pc98_ppi_init(&board);
-    da_test_clock = 16;
+    da_test_mode = 16;
     pc98_mouse_t *other = add_mouse(PC98_MODEL_VX);
-    da_test_clock = 20;
+    da_test_mode = 20;
     CHECK(io_in(0x7fdb) == 0x00);
     io_bus_reset();
     pc98_mouse_t *mouse = add_mouse(PC98_MODEL_VX);

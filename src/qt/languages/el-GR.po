@@ -1939,8 +1939,8 @@ msgstr "1 MB (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
-msgid "Front panel CPU clock"
-msgstr "Συχνότητα CPU μπροστινού πίνακα"
+msgid "CPU mode"
+msgstr "Λειτουργία CPU"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Διεπαφή SASI NEC PC-9801-27"

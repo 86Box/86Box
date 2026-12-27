@@ -190,13 +190,13 @@ static const device_config_t pc9801da_config[] = {
     },
     {
         .name        = "cpu_clock",
-        .description = "Front panel CPU clock",
+        .description = "CPU mode",
         .type        = CONFIG_SELECTION,
-        .default_int = 20,
+        .default_int = PC98_DA_MODE_20,
         .selection   = {
-            { .description = "20 MHz", .value = 20 },
-            { .description = "16 MHz", .value = 16 },
-            { .description = "V (V30)", .value = 8 },
+            { .description = "20 MHz",  .value = PC98_DA_MODE_20 },
+            { .description = "16 MHz",  .value = PC98_DA_MODE_16 },
+            { .description = "V (V30)", .value = PC98_DA_MODE_V  },
             { .description = ""                    }
         }
     },

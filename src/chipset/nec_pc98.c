@@ -474,7 +474,7 @@ pc98_configure_ram_map(pc98_model_t model)
 {
     /* V hides extended RAM, including the relocated 384 KiB. Leave the
      * installed size, conventional RAM switch and high ROM windows intact. */
-    if (model == PC98_MODEL_DA && machine_get_config_int("cpu_clock") == 8) {
+    if (model == PC98_MODEL_DA && machine_get_config_int("cpu_clock") == PC98_DA_MODE_V) {
         if (mem_size > 1024)
             mem_mapping_disable(&ram_high_mapping);
         return;
