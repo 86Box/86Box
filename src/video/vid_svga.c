@@ -1476,6 +1476,7 @@ svga_recalctimings(svga_t *svga)
         video_force_resize_set_monitor(1, svga->monitor);
 
     svga->force_shifter_bypass = 0;
+    svga->hdisp_doubled        = 0;
     /* A double-scanned low resolution mode (320 pixels on 400 or more lines,
        or 400 on 600 scanned twice: the 320x200, 320x240 and 400x300 VESA
        modes of the Mach64 BIOSes) is drawn twice as wide, keeping 4:3. */
@@ -1483,6 +1484,7 @@ svga_recalctimings(svga_t *svga)
         (((svga->hdisp == 320) && (svga->dispend >= 400)) ||
          ((svga->hdisp == 400) && (svga->dispend >= 600) && ((svga->rowcount == 1) || svga->linedbl)))) {
         svga->hdisp <<= 1;
+        svga->hdisp_doubled = 1;
         if (svga->render == svga_render_8bpp_clone_highres)
             svga->render = svga_render_8bpp_clone_lowres;
         else if (svga->render == svga_render_16bpp_highres)
@@ -1499,8 +1501,10 @@ svga_recalctimings(svga_t *svga)
             svga->render = svga_render_8bpp_lowres;
             svga->force_shifter_bypass = 1;
         }
-        else
+        else {
             svga->hdisp >>= 1;
+            svga->hdisp_doubled = 0;
+        }
     }
 
     if (disable_doubling) {
@@ -1584,6 +1588,33 @@ svga_recalctimings(svga_t *svga)
         svga->y_add = 240;
 }
 
+/* The cards draw their pointer a pixel a dot. Where svga_recalctimings() has a mode drawn twice as
+   wide, the line is halved for the card, and what it changed there is put back twice as wide. */
+static void
+svga_draw_pointer(svga_t *svga, void (*draw)(svga_t *svga, int displine), int displine)
+{
+    uint32_t *line = svga->monitor->target_buffer->line[displine];
+    uint32_t  wide[2048];
+    uint32_t  half[1024];
+    const int x0 = svga->x_add;
+    const int w  = svga->hdisp >> 1;
+
+    if (!svga->hdisp_doubled || (x0 < 0) || ((x0 + svga->hdisp) > 2048)) {
+        draw(svga, displine);
+        return;
+    }
+
+    memcpy(wide, line, sizeof(wide));
+    for (int x = 0; x < w; x++)
+        half[x] = line[x0 + x] = wide[x0 + (x << 1)];
+    draw(svga, displine);
+    for (int x = 0; x < w; x++) {
+        if (line[x0 + x] != half[x])
+            wide[x0 + (x << 1)] = wide[x0 + (x << 1) + 1] = line[x0 + x];
+    }
+    memcpy(line, wide, sizeof(wide));
+}
+
 static void
 svga_do_render(svga_t *svga)
 {
@@ -1635,7 +1666,7 @@ svga_do_render(svga_t *svga)
 
     if (svga->dac_hwcursor_on) {
         if (!hidden && !SVGA_SCREEN_OFF(svga) && svga->dac_hwcursor_draw)
-            svga->dac_hwcursor_draw(svga, (svga->displine + svga->y_add + ((svga->dac_hwcursor_latch.y >= 0) ? 0 : svga->dac_hwcursor_latch.y)) & 2047);
+            svga_draw_pointer(svga, svga->dac_hwcursor_draw, (svga->displine + svga->y_add + ((svga->dac_hwcursor_latch.y >= 0) ? 0 : svga->dac_hwcursor_latch.y)) & 2047);
         svga->dac_hwcursor_on--;
         if (svga->dac_hwcursor_on && svga->interlace)
             svga->dac_hwcursor_on--;
@@ -1643,7 +1674,7 @@ svga_do_render(svga_t *svga)
 
     if (svga->hwcursor_on) {
         if (!hidden && !SVGA_SCREEN_OFF(svga) && svga->hwcursor_draw)
-            svga->hwcursor_draw(svga, (svga->displine + svga->y_add + ((svga->hwcursor_latch.y >= 0) ? 0 : svga->hwcursor_latch.y)) & 2047);
+            svga_draw_pointer(svga, svga->hwcursor_draw, (svga->displine + svga->y_add + ((svga->hwcursor_latch.y >= 0) ? 0 : svga->hwcursor_latch.y)) & 2047);
 
         svga->hwcursor_on--;
         if (svga->hwcursor_on && svga->interlace)
