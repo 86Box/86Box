@@ -1526,11 +1526,14 @@ mach64_blit(uint32_t cpu_dat, int count, mach64_t *mach64)
                 }
             }
         }
-        /* In packed 24 bpp (DST_24_ROT_EN) a mono host bit is a
-           whole pixel, its three bytes, as the pattern's bits are (PRG 4-7).
-           ATI's NT 4.0 miniport sends 32 bits for a 96-byte-wide glyph row and
-           then waits for the engine. */
-        if ((mach64->accel.source_mix == MONO_SRC_HOST) && (mach64->dst_cntl & DST_24_ROT_EN) && (mach64->accel.op == OP_RECT)) {
+        /* In packed 24 bpp a mono host bit is one byte: the rotation only affects
+           the colours, the write mask and the 8x8 patterns, and ATI's Windows 3.1
+           driver sends each bit three times. The Rage IIC and Rage Pro can do that
+           themselves, DP_HOST_TRIPLE_EN (DP_PIX_WIDTH bit 13): ATI's NT 4.0
+           miniport sends them 32 bits for a 96-byte-wide glyph row and then waits
+           for the engine. */
+        if ((mach64->accel.source_mix == MONO_SRC_HOST) && (mach64->ragepro || mach64->rage2c) &&
+            (mach64->dp_pix_width & DP_HOST_TRIPLE_EN) && (mach64->accel.op == OP_RECT)) {
             for (int k = 0; (k < 3) && mach64->accel.busy; k++)
                 mach64_pixel(mach64, pix[i]);
         } else
