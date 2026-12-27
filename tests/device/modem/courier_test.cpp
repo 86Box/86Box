@@ -99,6 +99,60 @@ TEST(CourierSettings, KeepsTelephoneNumbers)
     EXPECT_TRUE(courier_settings_valid(settings.data()));
 }
 
+/* What a modem was sold with. */
+TEST(CourierSettings, KeepsFeaturesAndCountry)
+{
+    const int  all      = COURIER_FEATURE_FAX | COURIER_FEATURE_TERBO | COURIER_FEATURE_V90;
+    auto       settings = factory();
+    const auto before   = settings;
+
+    EXPECT_EQ(courier_settings_get(settings.data(), "FEATURES"), all);
+    EXPECT_EQ(courier_settings_get(settings.data(), "COUNTRY"), 0);
+    for (const int value : { 1, 8, -2 })
+        EXPECT_EQ(courier_settings_set(settings.data(), "FEATURES", value), -1);
+    for (const int value : { -1, 256 })
+        EXPECT_EQ(courier_settings_set(settings.data(), "COUNTRY", value), -1);
+    EXPECT_EQ(settings, before);
+
+    for (const int country : { 16, 1, 255, 0 }) {
+        EXPECT_EQ(courier_settings_set(settings.data(), "COUNTRY", country), 0);
+        for (const int value : { 0, COURIER_FEATURE_FAX, COURIER_FEATURE_TERBO, COURIER_FEATURE_V90, all }) {
+            EXPECT_EQ(courier_settings_set(settings.data(), "FEATURES", value), 0);
+            EXPECT_EQ(courier_settings_get(settings.data(), "FEATURES"), value);
+            EXPECT_EQ(courier_settings_get(settings.data(), "COUNTRY"), country);
+            EXPECT_TRUE(courier_settings_valid(settings.data()));
+        }
+    }
+    EXPECT_EQ(settings, before);
+
+    /* There are three copies, and one of them can be damaged. */
+    courier_settings_set(settings.data(), "COUNTRY", 16);
+    for (const int at : { 0xcb, 0xcc, 0xcd }) {
+        auto damaged = settings;
+        damaged[at] ^= 0x55;
+        EXPECT_EQ(courier_settings_get(damaged.data(), "COUNTRY"), 16);
+    }
+}
+
+/* The tones of the telephone line, in samples. */
+TEST(CourierTones, FollowTheCountry)
+{
+    using courier_board::country_tones;
+
+    const auto &uk = country_tones("UK");
+    EXPECT_TRUE(uk.dial.on(0) && uk.dial.on(1000000));
+    for (const int from : { 0, 3000 * 8 }) {
+        EXPECT_TRUE(uk.ring.on(from) && uk.ring.on(from + 399 * 8) && uk.ring.on(from + 600 * 8) && uk.ring.on(from + 999 * 8));
+        EXPECT_FALSE(uk.ring.on(from + 400 * 8) || uk.ring.on(from + 1000 * 8) || uk.ring.on(from + 2999 * 8));
+    }
+    EXPECT_EQ(uk.ring.first(), 8000u);
+    EXPECT_EQ(country_tones("US/Canada").ring.first(), 16000u);
+    EXPECT_EQ(country_tones("Czech Rep").dial.a, country_tones("Czech/Slovakia").dial.a);
+    EXPECT_FALSE(country_tones("Czech Rep").dial.on(400 * 8));
+    EXPECT_EQ(country_tones("CTR21").dial.a, 425);
+    EXPECT_NE(country_tones("India").dial.a, country_tones("Indonesia").dial.a);
+}
+
 TEST(CourierLine, HearsEachDigitOnce)
 {
     static const double         rows[]    = { 697, 770, 852, 941 };
@@ -242,8 +296,60 @@ TEST(CourierBoard, RewritesItsFlash)
     EXPECT_EQ(flash.changes, 3u);
 }
 
+/* The countries of a firmware, which end where no name follows. */
+TEST(CourierBoard, FindsTheCountriesOfItsFirmware)
+{
+    static const uint8_t reset[] = { 0xfa, 0xba, 0xa4, 0xff };
+    static const uint8_t timer[] = { 0xc7, 0x06, 0x32, 0xff, 0x70, 0x62 };
+    char                 name[COURIER_COUNTRY_LENGTH + 1];
+
+    /* An entry was shorter before 7.4.16, whose other countries are of no use. */
+    for (const int entry : { 121, 110 }) {
+        std::vector<uint8_t> rom(COURIER_ROM_SIZE, 0);
+
+        std::memcpy(&rom[0], "USRobotics", 10);
+        std::memcpy(&rom[0x100], timer, sizeof timer);
+        std::memcpy(&rom[COURIER_ROM_SIZE - 16], reset, sizeof reset);
+        EXPECT_EQ(courier_rom_country(rom.data(), rom.size(), 0, name), -1);
+
+        std::memcpy(&rom[0x1000], "US/Canada!!!!!!!", 16);
+        std::memcpy(&rom[0x1000 + entry], "Japan!!!!!!!!!!!", 16);
+        std::memcpy(&rom[0x1000 + 2 * entry], "New Zealand!!!!!", 16);
+        EXPECT_EQ(courier_rom_country(rom.data(), rom.size(), -1, name), -1);
+        EXPECT_EQ(courier_rom_country(rom.data(), rom.size(), 0, name), 0);
+        EXPECT_STREQ(name, "US/Canada");
+        EXPECT_EQ(courier_rom_country(rom.data(), rom.size(), 2, name), (entry == 121) ? 0 : -1);
+        EXPECT_STREQ(name, (entry == 121) ? "New Zealand" : "US/Canada");
+        EXPECT_EQ(courier_rom_country(rom.data(), rom.size(), 3, name), -1);
+        EXPECT_EQ(courier_rom_country(rom.data(), rom.size(), 255, name), -1);
+
+        /* With its S6, S7, S8 and S11. */
+        auto settings = factory();
+        rom[0x1000 + entry + 23] = 4;
+        rom[0x1000 + entry + 26] = 55;
+        rom[0x1000 + entry + 30] = 3;
+        rom[0x1000 + entry + 37] = 85;
+        rom[0x1000 + entry + 49] = 13;
+        EXPECT_EQ(courier_settings_set_country(settings.data(), rom.data(), rom.size(), 3), -1);
+        EXPECT_EQ(settings, factory());
+        if (entry != 121)
+            continue;
+        EXPECT_EQ(courier_settings_set_country(settings.data(), rom.data(), rom.size(), 1), 0);
+        EXPECT_EQ(courier_settings_get(settings.data(), "COUNTRY"), 1);
+        EXPECT_EQ(courier_settings_get(settings.data(), "S6"), 4);
+        EXPECT_EQ(courier_settings_get(settings.data(), "S7"), 55);
+        EXPECT_EQ(courier_settings_get(settings.data(), "S8"), 3);
+        EXPECT_EQ(courier_settings_get(settings.data(), "S11"), 85);
+        EXPECT_EQ(courier_settings_get(settings.data(), "S39"), 13);
+        EXPECT_EQ(courier_settings_set_country(settings.data(), rom.data(), rom.size(), 0), 0);
+        EXPECT_EQ(courier_settings_get(settings.data(), "S39"), 8); /* the table has 0 */
+        EXPECT_TRUE(courier_settings_valid(settings.data()));
+    }
+}
+
 /* A program that pulses the watchdog once, goes off hook half a second later
- * and hangs. A second after that the board has to start it again. */
+ * and hangs. A second after that the board has to start it again. All ones in the
+ * latch with the hook relay are off hook too, once the program has written them. */
 TEST(CourierBoard, StartsAgainWhenItsFirmwareHangs)
 {
     static const uint8_t reset[]   = { 0xfa, 0xba, 0xa4, 0xff,         /* cli; mov dx,0ffa4h */
@@ -263,14 +369,17 @@ TEST(CourierBoard, StartsAgainWhenItsFirmwareHangs)
     std::memcpy(&rom[COURIER_ROM_SIZE - 0x10000], program, sizeof program);
     std::memcpy(&rom[COURIER_ROM_SIZE - 16], reset, sizeof reset);
 
-    courier_t *modem = courier_new(rom.data(), rom.size(), nullptr, 0, nullptr, COURIER_BOARD_INTERNAL);
-    ASSERT_NE(modem, nullptr);
-    for (int start = 0; start < 3; start++) {
-        courier_run(modem, 250000);
-        EXPECT_FALSE(courier_off_hook(modem));
-        courier_run(modem, 1000000);
-        EXPECT_TRUE(courier_off_hook(modem));
-        courier_run(modem, 250000);
+    for (const uint8_t relays : { 0x01, 0xff }) {
+        rom[COURIER_ROM_SIZE - 0x10000 + 19] = relays;
+        courier_t *modem = courier_new(rom.data(), rom.size(), nullptr, 0, nullptr, COURIER_BOARD_INTERNAL);
+        ASSERT_NE(modem, nullptr);
+        for (int start = 0; start < 3; start++) {
+            courier_run(modem, 250000);
+            EXPECT_FALSE(courier_off_hook(modem));
+            courier_run(modem, 1000000);
+            EXPECT_TRUE(courier_off_hook(modem));
+            courier_run(modem, 250000);
+        }
+        courier_free(modem);
     }
-    courier_free(modem);
 }

@@ -37,7 +37,7 @@ typedef struct {
                              through the modems */
     int         others;   /* COURIER_OTHERS_*, the machines whose modems can be called */
     int         russian;  /* the exchange says who calls when the modem asks for it, not
-                             between the rings */
+                             between the rings, and sounds as in Russia */
     const char *hosts;    /* the addresses of other computers to look for them on */
     /* The account with a SIP server that other numbers go to; NULL if there is none. */
     const char *sip_server; /* host or host:port */

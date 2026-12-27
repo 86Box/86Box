@@ -88,6 +88,7 @@ public:
         bool               paced = false; /* the last step took as long as a millisecond of its sound */
         std::atomic<bool>  bell { false }; /* it has a call for this line */
         bool               direct = false; /* data need not go through the modems */
+        const courier_board::CountryTones *sound = &courier_board::country_tones(""); /* of its modem's country */
         bool               russian = false; /* who calls is said when the modem asks */
         bool               linked = false; /* to the exchanges of other machines */
         std::vector<std::string> hosts;    /* other computers to look for those on */
@@ -208,10 +209,10 @@ public:
                 send_id(line, to);
                 return line.bell;
             case Line::RINGING:
-                if (!line.told && (in > RING + SECOND / 2))
+                if (!line.told && (in > line.sound->ring.first() + SECOND / 2))
                     say_caller(line);
                 send_id(line, to);
-                return in % CADENCE < RING;
+                return line.sound->ring.on(in);
             case Line::DIAL_TONE:
             case Line::DIALING:
                 for (int i = 0; i < BLOCK; i++)
@@ -219,7 +220,7 @@ public:
                         dial(line, digit);
                 if (line.state == Line::DIAL_TONE) {
                     if (in > SECOND / 5)
-                        tone(line, to, 350, 440);
+                        tone(line.sound->dial, in - SECOND / 5, to);
                 } else if ((line.state == Line::DIALING) && !line.pulses && ((line.time - line.last) > 3 * SECOND)) {
                     if (line.linked)
                         line.enter(Line::ASKING);
@@ -230,12 +231,10 @@ public:
             case Line::ASKING: /* serve_links() takes it from here */
                 break;
             case Line::CALLING:
-                if (in % CADENCE < RING)
-                    tone(line, to, 440, 480);
+                tone(line.sound->ring, in, to);
                 break;
             case Line::BUSY:
-                if (in % SECOND < SECOND / 2)
-                    tone(line, to, 480, 620);
+                tone(line.sound->busy, in, to);
                 break;
             case Line::TALKING:
                 /* Both ends go at the machine's pace but not in step. Waiting
@@ -288,8 +287,8 @@ public:
                 lock.lock();
                 for (int i = 0; i < BLOCK; i++)
                     to[i] = scale(to[i], LOSS * FROM_G711);
-                if ((now == SipLine::RINGING) && (in % CADENCE < RING))
-                    tone(line, to, 440, 480);
+                if (now == SipLine::RINGING)
+                    tone(line.sound->ring, in, to);
                 else if (now == SipLine::FAILED)
                     line.enter(Line::BUSY);
                 else if (now == SipLine::ENDED)
@@ -830,7 +829,6 @@ private:
 
     static constexpr uint64_t SECOND  = COURIER_LINE_RATE;
     static constexpr uint64_t CADENCE = 6 * SECOND;
-    static constexpr uint64_t RING    = 2 * SECOND;
     static constexpr double   LOSS    = 0.708; /* 3 dB, two short loops */
     static constexpr size_t   DELAY   = 80;    /* samples, each way */
     static constexpr size_t   THERE_AND_BACK = 320; /* samples, to the software modem */
@@ -843,10 +841,10 @@ private:
     std::condition_variable changed;
     std::list<Line>         lines;
 
-    static void tone(const Line &line, int16_t *to, double a, double b)
+    static void tone(const courier_board::Tone &tone, uint64_t time, int16_t *to)
     {
         for (int i = 0; i < BLOCK; i++)
-            to[i] = courier_board::tones(line.time + i, a, b);
+            to[i] = tone.sample(time + i);
     }
 
     static void refuse_both(Line &line)
@@ -1496,6 +1494,13 @@ courier_board_open(const char *firmware, const char *nvr_name, int internal, uns
         courier_settings_factory(settings.data());
     }
 
+    /* Firmware without that country would not obey any command. */
+    char country[COURIER_COUNTRY_LENGTH + 1] = "";
+    if (courier_rom_country(rom.data(), rom.size(), courier_settings_get(settings.data(), "COUNTRY"), country)) {
+        courier_settings_set(settings.data(), "COUNTRY", 0);
+        courier_rom_country(rom.data(), rom.size(), 0, country);
+    }
+
     courier_t *modem = courier_new(rom.data(), rom.size(), dsp.data(), dsp.size(), settings.data(),
                                    internal ? COURIER_BOARD_INTERNAL : COURIER_BOARD_EXTERNAL);
     if (modem == nullptr)
@@ -1511,6 +1516,7 @@ courier_board_open(const char *firmware, const char *nvr_name, int internal, uns
     board->rom_size = rom.size();
     if (line != nullptr) {
         board->line         = exchange().attach(digits(line->number));
+        board->line->sound  = &courier_board::country_tones(line->russian ? "Russia" : country);
         board->line->direct = line->direct != 0;
         board->line->russian = line->russian != 0;
         if (line->internet != nullptr) {
