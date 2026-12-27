@@ -1629,6 +1629,18 @@ ad1848_record_aa_step(ad1848_t *ad1848, int ch, double x)
     return y;
 }
 
+/* LMGE/RMGE (I0/I1 bit 5) give the microphone 20 dB. The CS4236B and later
+   have them in MODES 1 and 2 only; the InterWave's bit is a plain read/write one. */
+int
+ad1848_mic_boost(const ad1848_t *ad1848, int channel)
+{
+    if (ad1848->type == AD1848_TYPE_INTERWAVE)
+        return 1;
+    if ((ad1848->type >= AD1848_TYPE_CS4236B) && ((ad1848->regs[12] & 0x60) == 0x60))
+        return 1;
+    return (ad1848->regs[channel ? 1 : 0] & 0x20) ? 10 : 1;
+}
+
 /* WSS ADC input handling shared by board frontends. Uses the CS423x
  * capture resampler and anti-alias filter, without requiring an SBPro DSP. */
 void
@@ -1658,7 +1670,7 @@ ad1848_capture_split(ad1848_t *ad1848, const int16_t *host, const int16_t *line,
         int32_t mic = host ? ((int32_t) host[2*frame] + host[2*frame+1]) / 2 : 0;
         for (unsigned ch = 0; ch < 2; ch++) {
             unsigned sel = ad1848->regs[ch] & 0xc0;
-            double value = sel == 0x80 ? mic : (sel == 0 && line ? line[2*frame+ch] : 0);
+            double value = sel == 0x80 ? mic * ad1848_mic_boost(ad1848, ch) : (sel == 0 && line ? line[2*frame+ch] : 0);
             if (ad1848->record_aa_active_mic)
                 value = ad1848_record_aa_step(ad1848, ch, value);
             value *= gain[ch];

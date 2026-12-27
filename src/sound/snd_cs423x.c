@@ -751,10 +751,10 @@ cs423x_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
         sel_r_liner = (((cs423x->ad1848.regs[3] & 0x40) == 0x40) ? 0 : 1);
     } else {
         /* The line in jack is on AUX1 (select 01), LINE (00) carries the FM. */
-        sel_l_mic   = (((cs423x->ad1848.regs[0] & 0xc0) == 0x80) ? 1 : 0);
+        sel_l_mic   = (((cs423x->ad1848.regs[0] & 0xc0) == 0x80) ? ad1848_mic_boost(&cs423x->ad1848, 0) : 0);
         sel_l_linel = (((cs423x->ad1848.regs[0] & 0xc0) == 0x40) ? 1 : 0);
 
-        sel_r_mic   = (((cs423x->ad1848.regs[1] & 0xc0) == 0x80) ? 1 : 0);
+        sel_r_mic   = (((cs423x->ad1848.regs[1] & 0xc0) == 0x80) ? ad1848_mic_boost(&cs423x->ad1848, 1) : 0);
         sel_r_liner = (((cs423x->ad1848.regs[1] & 0xc0) == 0x40) ? 1 : 0);
     }
 
