@@ -56,6 +56,7 @@ public:
     virtual void set_output_enabled(bool enabled)                = 0;
     virtual void set_output_gain(int32_t gain)                   = 0;
     virtual void set_ssg_gain(int32_t gain)                      = 0;
+    virtual void set_ssg_levels(const int16_t *levels)           = 0;
     virtual bool set_adpcm_ram(bool enabled)                     = 0;
 
     uint8_t port_a = 0xffu;
@@ -221,6 +222,15 @@ public:
             return;
         update_to(now());
         m_ssg_gain = gain;
+    }
+
+    void
+    set_ssg_levels(const int16_t *levels) override
+    {
+        if constexpr (std::is_same_v<ChipType, ymfm::ym2608>) {
+            update_to(now());
+            m_chip.ssg_amplitudes(levels);
+        }
     }
 
     bool
@@ -632,6 +642,13 @@ pc98_opn_set_ssg_gain(pc98_opn_t *chip, int32_t gain)
 {
     if (chip && chip->chip)
         chip->chip->set_ssg_gain(gain);
+}
+
+void
+pc98_opn_set_ssg_levels(pc98_opn_t *chip, const int16_t *levels)
+{
+    if (chip && chip->chip)
+        chip->chip->set_ssg_levels(levels);
 }
 
 int

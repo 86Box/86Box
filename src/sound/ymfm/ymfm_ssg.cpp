@@ -66,6 +66,16 @@ void ssg_registers::save_restore(ymfm_saved_state &state)
 //  ssg_engine - constructor
 //-------------------------------------------------
 
+// volume to amplitude table, taken from MAME's implementation but biased
+// so that 0 == 0
+static int16_t const s_amplitudes[32] =
+{
+	     0,   32,   78,  141,  178,  222,  262,  306,
+	   369,  441,  509,  585,  701,  836,  965, 1112,
+	  1334, 1595, 1853, 2146, 2576, 3081, 3576, 4135,
+	  5000, 6006, 7023, 8155, 9963,11976,14132,16382
+};
+
 ssg_engine::ssg_engine(ymfm_interface &intf) :
 	m_intf(intf),
 	m_tone_count{ 0,0,0 },
@@ -74,7 +84,8 @@ ssg_engine::ssg_engine(ymfm_interface &intf) :
 	m_envelope_state(0),
 	m_noise_count(0),
 	m_noise_state(1),
-	m_override(nullptr)
+	m_override(nullptr),
+	m_amplitudes(s_amplitudes)
 {
 }
 
@@ -172,16 +183,6 @@ void ssg_engine::clock()
 
 void ssg_engine::output(output_data &output)
 {
-	// volume to amplitude table, taken from MAME's implementation but biased
-	// so that 0 == 0
-	static int16_t const s_amplitudes[32] =
-	{
-		     0,   32,   78,  141,  178,  222,  262,  306,
-		   369,  441,  509,  585,  701,  836,  965, 1112,
-		  1334, 1595, 1853, 2146, 2576, 3081, 3576, 4135,
-		  5000, 6006, 7023, 8155, 9963,11976,14132,16382
-	};
-
 	// compute the envelope volume
 	uint32_t envelope_volume;
 	if ((m_regs.envelope_hold() | (m_regs.envelope_continue() ^ 1)) && m_envelope_state >= 32)
@@ -225,7 +226,7 @@ void ssg_engine::output(output_data &output)
 		}
 
 		// convert to amplitude
-		output.data[chan] = s_amplitudes[volume];
+		output.data[chan] = m_amplitudes[volume];
 	}
 }
 

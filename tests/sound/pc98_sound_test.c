@@ -1024,6 +1024,54 @@ test_86_opna_mask(void)
 }
 
 static void
+test_86_ssg_levels(void)
+{
+    /* Each volume against volume 15, as recorded from a real board. */
+    static const double level[16] = {
+        0.0, 0.00704, 0.01340, 0.01881, 0.02720, 0.03793, 0.05553, 0.07303,
+        0.10508, 0.14077, 0.20230, 0.27040, 0.38637, 0.51701, 0.74645, 1.00000
+    };
+    const uint16_t base = 0x188;
+    int32_t        full = 0;
+
+    config_base = 0;
+    config_irq  = 0;
+    void *dev   = pc98_86_device.init(&pc98_86_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+    reg(base, 0, 0x00, 0x40);
+    reg(base, 0, 0x01, 0x00);
+    reg(base, 0, 0x07, 0x3f); /* No tone or noise: a steady level. */
+    /* Reach full volume by the envelope as well: it holds at level 31. */
+    reg(base, 0, 0x0b, 0x01);
+    reg(base, 0, 0x0c, 0x00);
+    reg(base, 0, 0x0d, 0x0d);
+    for (int volume = 16; volume >= 0; volume--) {
+        int32_t buffer[SOUNDBUFLEN * 2];
+
+        reg(base, 0, 0x08, (uint8_t) volume);
+        for (unsigned pass = 0; pass < 2; pass++) { /* The first settles the step. */
+            memset(buffer, 0, sizeof(buffer));
+            sound_pos_global = SOUNDBUFLEN;
+            first_mix(buffer, SOUNDBUFLEN, mix_priv);
+            sound_pos_global = 0;
+        }
+        const int32_t peak = stereo_peak(buffer, 0, SOUNDBUFLEN, 0);
+        CHECK(peak == stereo_peak(buffer, 0, SOUNDBUFLEN, 1));
+        if (volume == 16) {
+            full = peak;
+        } else {
+            const double want = full * level[volume];
+            CHECK(peak >= want - 1.5 && peak <= want + 1.5);
+        }
+    }
+    CHECK(full >= 2006 && full <= 2012); /* 16382 * 2/3 * the SSG gain / 8 */
+    pc98_86_device.close(dev);
+    config_irq = 3;
+}
+
+static void
 test_86_opna_with_internal_pcm(void)
 {
     /* The Xe10 firmware writes 73h to A460h with the built-in sound on, and
@@ -1836,6 +1884,7 @@ main(void)
     test_86_internal();
     test_pcm_internal_86_id();
     test_86_opna_mask();
+    test_86_ssg_levels();
     test_86_opna_with_internal_pcm();
     test_wsn_internal_pcm_id();
     test_86_joystick(0, 0x188);
