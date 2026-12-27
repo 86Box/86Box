@@ -1045,6 +1045,7 @@ t2r_line(t2r_t *t2r, int opc)
     int        inc_minor;
     int        inc_major;
     int        ymajor;
+    int        tie;
     int        count;
     int        entered = 0;
 
@@ -1061,6 +1062,13 @@ t2r_line(t2r_t *t2r, int opc)
     sy     = (ey >= y) ? 1 : -1;
     ymajor = dy > dx;
     major  = ymajor ? dy : dx;
+
+    /* LINE steps on an exact tie only when drawing to the right (measured).
+       ELINE goes by the direction of the major axis instead. This is not
+       measured but inferred from the error terms that the NT 4.0 and 2000
+       drivers give: only then do lines in all eight directions get the
+       pixels that GDI asks for. */
+    tie = ((opc == OPC_ELINE) && ymajor) ? (sy > 0) : (sx > 0);
 
     if (opc == OPC_ELINE) {
         err       = REG_X(t2r->de[DE_XY2]);
@@ -1094,7 +1102,7 @@ t2r_line(t2r_t *t2r, int opc)
         }
 
         err += inc_minor;
-        if ((err > 0) || (!err && (sx > 0))) {
+        if ((err > 0) || (!err && tie)) {
             err -= inc_major;
             if (ymajor)
                 x += sx;
