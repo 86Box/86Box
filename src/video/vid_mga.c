@@ -5777,6 +5777,21 @@ blit_texture_trap(mystique_t *mystique)
                             if (!(mystique->dwgreg.dr[12] & (1 << 23)))
                                 i_b = (mystique->dwgreg.dr[12] >> 15) & 0xff;
 
+                            /* A modulated texture whose colour start value is exactly 256.0 (bit 23 set,
+                               bits 22:15 clear) is drawn at full brightness on real hardware, not black as
+                               a negative value would be. Tomb Raider's Mystique patch sets DR4/DR8/DR12
+                               to 0x00800000 for its text labels. Other values with bit 23 set stay
+                               negative and give 0. With TMODULATE set, the iterated colours are only
+                               used as the multiplier below, where 256 is (texel * 256) >> 8. */
+                            if (mystique->dwgreg.texctl & TEXCTL_TMODULATE) {
+                                if (((mystique->dwgreg.dr[4] >> 15) & 0x1ff) == 0x100)
+                                    i_r = 256;
+                                if (((mystique->dwgreg.dr[8] >> 15) & 0x1ff) == 0x100)
+                                    i_g = 256;
+                                if (((mystique->dwgreg.dr[12] >> 15) & 0x1ff) == 0x100)
+                                    i_b = 256;
+                            }
+
                             if (mystique->type >= MGA_G100)
                             {
                                 if (!(mystique->dwgreg.alphastart & (1 << 23)))
