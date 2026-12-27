@@ -66,12 +66,16 @@ uint16_t aha_ports[] = {
     0x0130, 0x0134, 0x0000, 0x0000
 };
 
-static uint8_t *aha1542cp_pnp_rom = NULL;
+/* Each card's own (dev->ven_data), as the cards share none of it. */
+typedef struct aha_card_t {
+    uint8_t  pnp_rom[256];
+    char     fw_rev[16];
+    uint16_t fw_chksum;
+} aha_card_t;
 
-// static char    *aha1542cp_rev     = "F001";
-static char     aha1542cp_rev[16] = { 0 };
-
-static uint16_t fw_chksum         = 0x0000;
+/* The card whose floppy controller is fitted: the floppy drives are for two
+   controllers, the machine's and one more, so a second card goes without its own. */
+static x54x_t *aha_fdc_owner = NULL;
 
 #pragma pack(push, 1)
 typedef struct aha_setup_t {
@@ -470,8 +474,8 @@ aha_setup_data(void *priv)
     U32_TO_ADDR(aha_setup->BIOSMailboxAddress, dev->BIOSMailboxOutAddr);
     // aha_setup->uChecksum = 0xA3;
     // aha_setup->uUnknown  = 0xC2;
-    aha_setup->uChecksum = fw_chksum >> 8;
-    aha_setup->uUnknown  = fw_chksum & 0xff;
+    aha_setup->uChecksum = ((aha_card_t *) dev->ven_data)->fw_chksum >> 8;
+    aha_setup->uUnknown  = ((aha_card_t *) dev->ven_data)->fw_chksum & 0xff;
 }
 
 static void
@@ -686,6 +690,9 @@ aha_pnp_config_changed(uint8_t ld, isapnp_device_config_t *config, void *priv)
             break;
 
         case 1:
+            if (dev->fdc == NULL)
+                break;
+
             if (dev->fdc_address) {
                 fdc_remove(dev->fdc);
                 dev->fdc_address = 0;
@@ -825,6 +832,7 @@ aha_setbios(x54x_t *dev)
 static void
 aha_setmcode(x54x_t *dev)
 {
+    aha_card_t *card = (aha_card_t *) dev->ven_data;
     uint32_t temp;
     FILE    *fp;
     uint16_t tempb = 0x00;
@@ -860,34 +868,30 @@ aha_setmcode(x54x_t *dev)
     fseek(fp, 0x3136, SEEK_SET);
     (void) !fread(dev->fw_rev, 4, 1, fp);
 
-    /* Allocate the buffer and then read the real PnP ROM into it. */
-    if (aha1542cp_pnp_rom != NULL) {
-        free(aha1542cp_pnp_rom);
-        aha1542cp_pnp_rom = NULL;
-    }
-    aha1542cp_pnp_rom = (uint8_t *) calloc(1, dev->pnp_len + 7);
+    /* Read the real PnP ROM into the card's own buffer. */
+    memset(card->pnp_rom, 0x00, sizeof(card->pnp_rom));
     fseek(fp, dev->pnp_offset, SEEK_SET);
-    (void) !fread(aha1542cp_pnp_rom, 4, 1, fp);
-    memset(&(aha1542cp_pnp_rom[4]), 0x00, 5);
+    (void) !fread(card->pnp_rom, 4, 1, fp);
+    memset(&(card->pnp_rom[4]), 0x00, 5);
     fseek(fp, dev->pnp_offset + 4, SEEK_SET);
-    (void) !fread(&(aha1542cp_pnp_rom[9]), dev->pnp_len - 4, 1, fp);
+    (void) !fread(&(card->pnp_rom[9]), dev->pnp_len - 4, 1, fp);
     /* Patch determined from Dizzy's AHA-1542CP PNP ROM dump. */
-    aha1542cp_pnp_rom[0x26] = 0x03;
+    card->pnp_rom[0x26] = 0x03;
     /* Insert the terminator and the checksum byte that will later
        be filled in by the isapnp code. */
-    aha1542cp_pnp_rom[dev->pnp_len + 5] = 0x79;
-    aha1542cp_pnp_rom[dev->pnp_len + 6] = 0x00;
+    card->pnp_rom[dev->pnp_len + 5] = 0x79;
+    card->pnp_rom[dev->pnp_len + 6] = 0x00;
 
     /* Load the SCSISelect decompression code. */
     fseek(fp, dev->cmd_33_offset, SEEK_SET);
     (void) !fread(dev->cmd_33_buf, dev->cmd_33_len, 1, fp);
 
-    fw_chksum = 0x0000;
+    card->fw_chksum = 0x0000;
 
     for (uint16_t i = 0; i < 32768; i++) {
         (void) fseek(fp, i, SEEK_SET);
         (void) !fread(&tempb, 1, 1, fp);
-        fw_chksum += tempb;
+        card->fw_chksum += tempb;
     }
 
     (void) fclose(fp);
@@ -941,13 +945,23 @@ aha_setnvr(x54x_t *dev)
     }
 }
 
-void
-aha1542cp_close(void *priv)
+static fdc_t *
+aha_add_fdc(x54x_t *dev)
 {
-    if (aha1542cp_pnp_rom != NULL) {
-        free(aha1542cp_pnp_rom);
-        aha1542cp_pnp_rom = NULL;
+    if (aha_fdc_owner != NULL) {
+        aha_log("%s: another card has the second floppy controller, this one's is off\n", dev->name);
+        return NULL;
     }
+
+    aha_fdc_owner = dev;
+    return (fdc_t *) device_add_inst_params(&fdc_at_nsc_device, 1, (void *) (FDC_FLAG_SEC | FDC_FLAG_PNP));
+}
+
+static void
+aha_close(void *priv)
+{
+    if (aha_fdc_owner == priv)
+        aha_fdc_owner = NULL;
 
     x54x_close(priv);
 }
@@ -956,12 +970,16 @@ aha1542cp_close(void *priv)
 static void *
 aha_init(const device_t *info)
 {
-    x54x_t *dev;
+    x54x_t     *dev;
+    aha_card_t *card;
     const char *bios_rev = NULL;
 
     /* Call common initializer. */
     dev      = x54x_init(info);
     dev->bus = scsi_get_bus();
+
+    card          = (aha_card_t *) calloc(1, sizeof(aha_card_t));
+    dev->ven_data = card; /* x54x_close() frees it */
 
     /*
      * Set up the (initial) I/O address, IRQ and DMA info.
@@ -997,7 +1015,7 @@ aha_init(const device_t *info)
 
     strcpy(dev->vendor, "Adaptec");
 
-    fw_chksum          = 0xa3c2;
+    card->fw_chksum    = 0xa3c2;
 
     /* Perform per-board initialization. */
     switch (dev->type) {
@@ -1070,8 +1088,11 @@ aha_init(const device_t *info)
             dev->ven_get_dma     = aha_get_dma;     /* function to return DMA channel from EEPROM */
             dev->ha_bps          = 10000000.0;      /* fast SCSI */
             if (dev->fdc_address > 0) {
-                dev->fdc = device_add_inst_params(&fdc_at_nsc_device, 1, (void *) (FDC_FLAG_SEC | FDC_FLAG_PNP));
-                fdc_set_base(dev->fdc, (int) dev->fdc_address);
+                dev->fdc = aha_add_fdc(dev);
+                if (dev->fdc != NULL)
+                    fdc_set_base(dev->fdc, (int) dev->fdc_address);
+                else
+                    dev->fdc_address = 0;
             }
             break;
 
@@ -1081,7 +1102,7 @@ aha_init(const device_t *info)
             dev->bios_path   = (char *) device_get_bios_file(info, bios_rev, 0);
             dev->mcode_path  = (char *) device_get_bios_file(info, bios_rev, 1);
             sprintf(dev->nvr_path, "aha1542cp_%i.nvr", device_get_instance());
-            dev->fw_rev      = aha1542cp_rev;
+            dev->fw_rev      = card->fw_rev;
             dev->rom_shram   = 0x3F80; /* shadow RAM address base */
             dev->rom_shramsz = 128;    /* size of shadow RAM */
             dev->rom_ioaddr  = 0x3F7E; /* [2:0] idx into addr table */
@@ -1103,9 +1124,9 @@ aha_init(const device_t *info)
             dev->cmd_33_offset   = 0x7000;          /* offset of the SCSISelect code expansion routine
                                                        in the microcode ROM */
             aha_setmcode(dev);
-            if (aha1542cp_pnp_rom)
-                isapnp_add_card(aha1542cp_pnp_rom, dev->pnp_len + 7, aha_pnp_config_changed, NULL, NULL, NULL, dev);
-            dev->fdc = device_add_inst_params(&fdc_at_nsc_device, 1, (void *) (FDC_FLAG_SEC | FDC_FLAG_PNP));
+            if (card->pnp_rom[0])
+                isapnp_add_card(card->pnp_rom, dev->pnp_len + 7, aha_pnp_config_changed, NULL, NULL, NULL, dev);
+            dev->fdc = aha_add_fdc(dev);
             break;
 
         case AHA_1640:
@@ -1723,7 +1744,7 @@ const device_t aha154xcf_device = {
     .flags         = DEVICE_ISA16,
     .local         = AHA_154xCF,
     .init          = aha_init,
-    .close         = x54x_close,
+    .close         = aha_close,
     .reset         = NULL,
     .available     = NULL,
     .speed_changed = NULL,
@@ -1738,7 +1759,7 @@ const device_t aha154xcp_device = {
     .flags         = DEVICE_ISA16,
     .local         = AHA_154xCP,
     .init          = aha_init,
-    .close         = aha1542cp_close,
+    .close         = aha_close,
     .reset         = NULL,
     .available     = NULL,
     .speed_changed = NULL,
