@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-27 10:02+0000\n"
-"Last-Translator: lcpmd <141961472+lcpmd@users.noreply.github.com>\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -843,7 +843,7 @@ msgstr ""
 "частоту."
 
 msgid "The station on %1 MHz has no file or stream to play."
-msgstr "На станции %1 МГц не выбран файл или поток для воспроизведения."
+msgstr "У станции %1 МГц не выбран файл или поток для воспроизведения."
 
 msgid "FM radio stations:"
 msgstr "FM-радиостанции:"
