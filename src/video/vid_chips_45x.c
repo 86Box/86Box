@@ -40,6 +40,9 @@
 #define BIOS_PC5086_PATH "roms/machines/pc5086/c000.bin"
 #define BIOS_PC5286_PATH "roms/machines/pc5286/c000.bin"
 
+/* Dots per line above which a 256-color mode is the extended one. */
+#define CHIPS_45X_VGA_DOTS 800
+
 enum {
     CHIPS_82C450 = 0,
     CHIPS_82C451,
@@ -313,12 +316,11 @@ chips_45x_update_mapping(chips_45x_t *chips)
         }
     }
 
+    /* The CPU's side alone: the picture stays as it is. */
     if (svga->packed_chain4 != packed) {
         svga->packed_chain4 = packed;
         svga->fast          = (svga->gdcreg[8] == 0xff && !(svga->gdcreg[3] & 0x18) && !svga->gdcreg[1]) &&
                               ((svga->chain4 && (svga->packed_chain4 || svga->force_old_addr)) || svga->fb_only);
-        svga->fullchange    = svga->monitor->mon_changeframecount;
-        svga_recalctimings(svga);
     }
 }
 
@@ -338,8 +340,6 @@ chips_45x_herc_64k(const chips_45x_t *chips)
     return (chips_45x_emu_mode(chips) == EMU_HERC) && (chips->herc_config & 0x02);
 }
 
-static uint32_t
-chips_45x_decode(chips_45x_t *chips, uint32_t addr)
 /* A 256 KB 82C450 card in extended mode is seen by the chip as 512 KB. */
 static uint32_t
 chips_45x_wrap(const chips_45x_t *chips, uint32_t addr, int shift)
@@ -352,6 +352,8 @@ chips_45x_wrap(const chips_45x_t *chips, uint32_t addr, int shift)
     return (addr > (svga->vram_mask >> (2 - shift))) ? 0xffffffff : addr;
 }
 
+static uint32_t
+chips_45x_decode(chips_45x_t *chips, uint32_t addr)
 {
     const svga_t *svga = &chips->svga;
     uint32_t      half;
@@ -1279,10 +1281,12 @@ chips_45x_recalctimings(svga_t *svga)
 
     /*
        The extended 256-color modes keep the VGA timing of two dot clocks per
-       pixel but run a byte-mode CRTC over packed memory; render them at their
-       real width.
+       pixel: 640 pixels are 1280 dots. Render them at their real width. The
+       packed chain 4 (XR0B bit 2, the 82C451's XR04 bit 2) doesn't tell them
+       apart: it is the CPU's side, and the Windows 3.1 driver of the 82C452
+       turns it off and on while it draws.
     */
-    if (svga->packed_chain4 && (svga->render == svga_render_8bpp_lowres)) {
+    if ((svga->hdisp > CHIPS_45X_VGA_DOTS) && (svga->render == svga_render_8bpp_lowres)) {
         svga->render = svga_render_8bpp_highres;
         svga->hdisp >>= 1;
         svga->dots_per_clock >>= 1;
