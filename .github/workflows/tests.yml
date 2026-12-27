@@ -42,18 +42,18 @@ jobs:
             qt6-l10n-tools qt6-translations-l10n libevdev-dev libxkbcommon-x11-dev
 
       - name: Configure tests
-        run: cmake --preset development -B build -DUSE_QT6=ON -DBUILD_TESTING=ON
+        run: cmake --preset development -B build -DUSE_QT6=ON -DBUILD_TESTING=ON -DTIMING_TESTS=ON
 
-      # The two Qt test targets live under src/qt, outside tests/all.
+      # CPU timing tests and the two Qt test targets live outside tests/all.
       - name: Build tests
-        run: cmake --build build --target tests/all debugger_commands_tests pc98_118_deviceconfig_tests -- -k 0
+        run: cmake --build build --target tests/all src/cpu/tests/all debugger_commands_tests pc98_118_deviceconfig_tests -- -k 0
 
       - name: Package test binaries
         id: package
         shell: bash
         working-directory: build
         run: |
-          find tests src/qt -type f ! -path '*/CMakeFiles/*' \( -executable -o -name '*.spv' \) -print0 |
+          find tests src/cpu/tests src/qt -type f ! -path '*/CMakeFiles/*' \( -executable -o -name '*.spv' \) -print0 |
             tar --null -czf tests-linux-x86_64.tar.gz -T -
 
       # Compile all Rage 128 harnesses above, but leave the long runs to developers.

@@ -97,8 +97,8 @@ codegen_addr_bound(ir_data_t *ir, int addr_reg, uint32_t *bound, int *is_const)
 {
     (void) ir;
     (void) addr_reg;
-    (void) bound;
-    (void) is_const;
+    *bound    = 0;
+    *is_const = 0;
     return 0;
 }
 
