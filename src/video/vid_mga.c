@@ -7465,13 +7465,11 @@ millennium_ii_agp_available(void)
     return rom_present(ROM_MILLENNIUM_II_AGP);
 }
 
-#ifdef USE_G100
 static int
 matrox_g100_available(void)
 {
     return rom_present(ROM_G100);
 }
-#endif
 
 static void
 mystique_speed_changed(void *priv)
@@ -7533,7 +7531,6 @@ static const device_config_t millennium_ii_config[] = {
   // clang-format on
 };
 
-#ifdef USE_G100
 static const device_config_t g100_config[] = {
   // clang-format off
     {
@@ -7556,7 +7553,6 @@ static const device_config_t g100_config[] = {
     { .name = "", .description = "", .type = CONFIG_END }
   // clang-format on
 };
-#endif
 
 const device_t millennium_device = {
     .name          = "Matrox Millennium",
@@ -7628,7 +7624,6 @@ const device_t millennium_ii_agp_device = {
     .config        = millennium_ii_config
 };
 
-#ifdef USE_G100
 const device_t productiva_g100_device = {
     .name          = "Matrox Productiva G100",
     .internal_name = "productiva_g100",
@@ -7642,4 +7637,3 @@ const device_t productiva_g100_device = {
     .force_redraw  = mystique_force_redraw,
     .config        = g100_config
 };
-#endif

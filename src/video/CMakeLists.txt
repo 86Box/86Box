@@ -251,10 +251,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     target_include_directories(vid PRIVATE /usr/local/include)
 endif()
 
-if(G100)
-    target_compile_definitions(vid PRIVATE USE_G100)
-endif()
-
 # PowerVR PCX: chip, revision, interrupt-ack, render-time and debug settings
 # for testing against hardware; ordinary builds use the measured m3D values.
 if(POWERVR_PCX_DEV)
