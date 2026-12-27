@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-27 11:05+0000\n"
+"PO-Revision-Date: 2026-12-27 11:44+0000\n"
 "Last-Translator: MayuriNanako <gordonkoopaplays@gmail.com>\n"
 "Language-Team: Romanian <https://weblate.86box.net/projects/86box/86box/ro/>"
 "\n"
@@ -4422,271 +4422,284 @@ msgid "Check for updates on startup"
 msgstr "Verifică actualizări la pornire"
 
 msgid "Unable to determine release information"
-msgstr ""
+msgstr "Nu s-au putut determina informațiile despre versiune"
 
 msgid "There was an error checking for updates:\n\n%1\n\nPlease try again later."
 msgstr ""
+"A apărut o eroare la verificarea actualizărilor:\n"
+"\n"
+"%1\n"
+"\n"
+"Te rugăm să încerci din nou mai târziu."
 
 msgid "Update check complete"
-msgstr ""
+msgstr "Verificarea actualizărilor este completă"
 
 msgid "stable"
-msgstr ""
+msgstr "stabil"
 
 msgid "beta"
-msgstr ""
+msgstr "beta"
 
 msgid "You are running the latest %1 version of 86Box: %2"
-msgstr ""
+msgstr "Rulezi cea mai recentă versiune %1 de 86Box: %2"
 
 msgid "version"
-msgstr ""
+msgstr "versiune"
 
 msgid "build"
-msgstr ""
+msgstr "build"
 
 msgid "You are currently running version <b>%1</b>."
-msgstr ""
+msgstr "Rulezi în prezent versiunea <b>%1</b>."
 
 msgid "<b>Version %1</b> is now available."
-msgstr ""
+msgstr "<b>Versiunea %1</b> este acum disponibilă."
 
 msgid "You are currently running build <b>%1</b>."
-msgstr ""
+msgstr "Rulezi în prezent build-ul<b>%1</b>."
 
 msgid "<b>Build %1</b> is now available."
-msgstr ""
+msgstr "<b>Build %1</b> este acum disponibil."
 
 msgid "Would you like to visit the download page?"
-msgstr ""
+msgstr "Dorești să vizitezi pagina de descărcare?"
 
 msgid "Visit download page"
-msgstr ""
+msgstr "Vizitează pagina de descărcare"
 
 msgid "Update check"
-msgstr ""
+msgstr "Verificare actualizări"
 
 msgid "Checking for updates…"
-msgstr ""
+msgstr "Se verifică actualizările…"
 
 msgid "86Box Update"
-msgstr ""
+msgstr "Actualizare 86Box"
 
 msgid "Release notes:"
-msgstr ""
+msgstr "Note de lansare:"
 
 msgid "%1 Hz"
-msgstr ""
+msgstr "%1 Hz"
 
 msgid "Virtual machine crash"
-msgstr ""
+msgstr "Prăbușire a mașinii virtuale"
 
 msgid "The virtual machine \"%1\"'s process has unexpectedly terminated with exit code %2."
 msgstr ""
+"Procesul mașinii virtuale „%1” s-a încheiat neașteptat cu codul de ieșire %2."
 
 msgid "The system will not be added."
-msgstr ""
+msgstr "Sistemul nu va fi adăugat."
 
 msgid "&Update mouse every CPU frame"
-msgstr ""
+msgstr "&Actualizează mouse-ul la fiecare cadru CPU"
 
 msgid "Hue"
-msgstr ""
+msgstr "Nuanță"
 
 msgid "Saturation"
-msgstr ""
+msgstr "Saturație"
 
 msgid "Contrast"
-msgstr ""
+msgstr "Contrast"
 
 msgid "Brightness"
-msgstr ""
+msgstr "Luminozitate"
 
 msgid "Sharpness"
-msgstr ""
+msgstr "Claritate"
 
 msgid "&CGA composite settings…"
-msgstr ""
+msgstr "&Setări compozite CGA…"
 
 msgid "CGA composite settings"
-msgstr ""
+msgstr "Setări compozite CGA"
 
 msgid "Monitor EDID"
-msgstr ""
+msgstr "Monitor EDID"
 
 msgid "VGA Interrupt"
-msgstr ""
+msgstr "Întrerupere VGA"
 
 msgid "Export…"
-msgstr ""
+msgstr "Exportează…"
 
 msgid "Export EDID"
-msgstr ""
+msgstr "Exportează EDID"
 
 msgid "EDID file \"%s\" is invalid."
-msgstr ""
+msgstr "Fișierul EDID \"%s\" nu este valid."
 
 msgid "EDID file \"%s\" is too large."
-msgstr ""
+msgstr "Fișierul EDID „%s” este prea mare."
 
 msgid "OpenGL input scale"
-msgstr ""
+msgstr "Scalare intrare OpenGL"
 
 msgid "OpenGL input stretch mode"
-msgstr ""
+msgstr "Mod de întindere a intrării OpenGL"
 
 msgid "Color scheme"
-msgstr ""
+msgstr "Schemă de culori"
 
 msgid "Light"
-msgstr ""
+msgstr "Deschisă"
 
 msgid "Dark"
-msgstr ""
+msgstr "Întunecat"
 
 msgid "Style:"
-msgstr ""
+msgstr "Stil:"
 
 msgid "Windows Native"
-msgstr ""
+msgstr "Nativ Windows"
 
 msgid "Windows Classic"
-msgstr ""
+msgstr "Windows clasic"
 
 msgid "Force interpretation"
-msgstr ""
+msgstr "Forțează interpretarea"
 
 msgid "Allow recompilation"
-msgstr ""
+msgstr "Permite recompilarea"
 
 msgid "&Force interpretation"
-msgstr ""
+msgstr "&Forțează interpretarea"
 
 msgid "&Allow recompilation"
-msgstr ""
+msgstr "Permite &recompilarea"
 
 msgid "&Fast forward"
-msgstr ""
+msgstr "&Derulare rapidă"
 
 msgid "Fast forward"
-msgstr ""
+msgstr "Derulare rapidă"
 
 msgid "&Non-maskable interrupt"
-msgstr ""
+msgstr "&Întrerupere nemascabilă"
 
 msgid "Non-maskable interrupt"
-msgstr ""
+msgstr "Întrerupere nemascabilă"
 
 msgid "To change the system directory, stop all running machines."
 msgstr ""
+"Pentru a schimba directorul de sistem, oprește toate mașinile care rulează."
 
 msgid "Raw"
-msgstr ""
+msgstr "Brut"
 
 msgid "Use EDC/ECC emulation"
-msgstr ""
+msgstr "Folosește emulare EDC/ECC"
 
 msgid "Audio output device:"
-msgstr ""
+msgstr "Dispozitiv de ieșire audio:"
 
 msgid "System Default"
-msgstr ""
+msgstr "Implicit de sistem"
 
 msgid "Resampler:"
-msgstr ""
+msgstr "Resampler:"
 
 msgid "fastest, lowest quality"
-msgstr ""
+msgstr "cel mai rapid, calitate cea mai scăzută"
 
 msgid "slowest, best quality"
-msgstr ""
+msgstr "cel mai lent, calitate cea mai bună"
 
 msgid "Unable to open image or folder \"%s\"."
-msgstr ""
+msgstr "Nu s-a putut deschide imaginea sau directorul „%s”."
 
 msgid "Unable to open cue sheet \"%s\"."
-msgstr ""
+msgstr "Nu s-a putut deschide fișierul cue „%s”."
 
 msgid "Unable to open MDS file \"%s\"."
-msgstr ""
+msgstr "Nu s-a putut deschide fișierul MDS „%s”."
 
 msgid "Unable to load CD-ROM image \"%s\"."
-msgstr ""
+msgstr "Nu s-a putut încărca imaginea CD-ROM „%s”."
 
 msgid "Unable to load image \"%s\": %1 is missing, which is required for Daemon Tools MDS v2 and MDX image support."
 msgstr ""
+"Nu s-a putut încărca imaginea „%s”: lipsește %1, necesar pentru suportul "
+"imaginilor Daemon Tools MDS v2 și MDX."
 
 msgid "Unable to load image \"%s\": %1 is missing, which is required for Aaru format image support."
 msgstr ""
+"Nu s-a putut încărca imaginea „%s”: lipsește %1, necesar pentru suportul "
+"imaginilor formatului Aaru."
 
 msgid "The DVD image \"%s\" has been inserted into a drive that does not support DVD media and will be ignored."
 msgstr ""
+"Imaginea DVD „%s” a fost introdusă într-o unitate care nu acceptă suport DVD "
+"și va fi ignorată."
 
 msgid "%s: Could not connect to %s: %s"
-msgstr ""
+msgstr "%s: Nu s-a putut conecta la %s: %s"
 
 msgid "%s: Could not create %s: %s"
-msgstr ""
+msgstr "%s: Nu s-a putut crea %s: %s"
 
 msgid "%s: Attached to %s"
-msgstr ""
+msgstr "%s: Atașat la %s"
 
 msgid "%s: Virtual console already in use by %s"
-msgstr ""
+msgstr "%s: Consola virtuală este deja folosită de %s"
 
 msgid "%s: Could not create terminal: %s"
-msgstr ""
+msgstr "%s: Nu s-a putut crea terminal: %s"
 
 msgid "Auto-detect"
-msgstr ""
+msgstr "Autodetectare"
 
 msgid "Channel"
-msgstr ""
+msgstr "Canal"
 
 msgid "Both Channels"
-msgstr ""
+msgstr "Ambele canale"
 
 msgid "Left Channel"
-msgstr ""
+msgstr "Canal stâng"
 
 msgid "Right Channel"
-msgstr ""
+msgstr "Canal drept"
 
 msgid "Allow Flash BIOS Updates"
-msgstr ""
+msgstr "Permite actualizări Flash BIOS"
 
 msgid "Parallel port"
-msgstr ""
+msgstr "Port paralel"
 
 msgid "Paper Size"
-msgstr ""
+msgstr "Dimensiunea hârtiei"
 
 msgid "Letter"
-msgstr ""
+msgstr "Letter"
 
 msgid "Legal (sideways)"
-msgstr ""
+msgstr "Legal (orizontal)"
 
 msgid "B4 (sideways)"
-msgstr ""
+msgstr "B4 (orizontal)"
 
 msgid "A4 (sideways)"
-msgstr ""
+msgstr "A4 (orizontal)"
 
 msgid "Continuous, 10 x 11 inches"
-msgstr ""
+msgstr "Continuă, 10 × 11 inchi"
 
 msgid "Continuous, 15 x 11 inches"
-msgstr ""
+msgstr "Continuă, 15 × 11 inchi"
 
 msgid "Quality"
-msgstr ""
+msgstr "Calitate"
 
 msgid "Draft"
-msgstr ""
+msgstr "Ciornă"
 
 msgid "(Near) Letter"
-msgstr ""
+msgstr "(Aproape) Letter"
 
 msgid "Draft font"
 msgstr ""
