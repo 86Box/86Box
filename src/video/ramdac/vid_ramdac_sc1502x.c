@@ -207,7 +207,7 @@ sc1502x_ramdac_in(uint16_t addr, void *priv, svga_t *svga)
 
     switch (addr) {
         case 0x3C6:
-            if (ramdac->state == 4) {
+            if ((ramdac->state == 4) || (ramdac->ctrl & 0x10)) {
                 temp = ramdac->ctrl;
                 break;
             }
