@@ -2577,10 +2577,14 @@ kbc_at_process_cmd(void *priv)
                 dev->mem[0x2b] = 0x20;
                 dev->mem[0x2c] = 0x15;
 
-                if (dev->ports[0] != NULL)
-                    dev->ports[0]->out_new = -1;
-                if (dev->ports[1] != NULL)
-                    dev->ports[1]->out_new = -1;
+                /* On PS/2 controllers, a byte the device has not sent yet (such as the
+                   keyboard's power-on AAh) survives the self-test. */
+                if (!machine_has_flags_ex(MACHINE_PS2_KBC)) {
+                    if (dev->ports[0] != NULL)
+                        dev->ports[0]->out_new = -1;
+                    if (dev->ports[1] != NULL)
+                        dev->ports[1]->out_new = -1;
+                }
                 kbc_at_queue_reset(dev);
 
                 kbc_at_queue_add(dev, 0x55);
