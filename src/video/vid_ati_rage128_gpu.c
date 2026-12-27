@@ -119,6 +119,25 @@ rage128_gpu_mode(void)
 #        include <pthread/qos.h>
 #    endif
 
+/* NVIDIA's Windows driver (seen with 610.47) starts a worker thread with the
+   first device and frees that thread's data when the last instance goes, even
+   if the thread has not run yet; on a busy host it then starts on freed memory
+   and the program crashes. While one instance is left the driver keeps the
+   data, so the first instance of the process is never destroyed. */
+static inline int
+vk_keep_instance(void *inst)
+{
+#    ifdef _WIN32
+    static _Atomic(void *) kept;
+    void                  *none = NULL;
+
+    return inst && atomic_compare_exchange_strong(&kept, &none, inst);
+#    else
+    (void) inst;
+    return 0;
+#    endif
+}
+
 /* Tester telemetry. With R128_GPU_TELEMETRY set, every line this file
    logs is also written to a telemetry file in the VM folder, flushed per
    line: a report then needs no -L launch, and a hang still leaves
@@ -12755,7 +12774,7 @@ gpu_init_abort(rage128_t *dev, r128_gpu_t *g, int ifn_ok, const char *why)
                 vkDestroySemaphore(g->dev, g->tl_sem, NULL);
             vkDestroyDevice(g->dev, NULL);
         }
-        if (g->inst)
+        if (g->inst && !vk_keep_instance(g->inst))
             vkDestroyInstance(g->inst, NULL);
     }
     free(g->bk_cell);
@@ -13690,7 +13709,8 @@ gpu_close_vk(r128_gpu_t *g)
         vkFreeMemory(g->dev, g->zstage_mem, NULL);
     }
     vkDestroyDevice(g->dev, NULL);
-    vkDestroyInstance(g->inst, NULL);
+    if (!vk_keep_instance(g->inst)) /* the first one stays open */
+        vkDestroyInstance(g->inst, NULL);
 }
 
 void
