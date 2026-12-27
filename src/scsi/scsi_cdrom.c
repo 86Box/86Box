@@ -465,6 +465,7 @@ scsi_cdrom_init(scsi_cdrom_t *dev)
         scsi_cdrom_info      = 0x00000000;
         dev->drv->cd_status &= ~CD_STATUS_TRANSITION;
         dev->drv->cur_speed  = dev->drv->real_speed;
+        dev->drv->disc_speed = 0;
         if (cdrom_is_writable(dev->drv->type))
             dev->drv->cur_write_speed = 16;
         scsi_cdrom_mode_sense_load(dev);
@@ -641,6 +642,31 @@ scsi_cdrom_mode_sense_read(const scsi_cdrom_t *dev, const uint8_t pgctl,
     }
 
     return ret;
+}
+
+/* What 1x is for the disc in the drive, in 1000 bytes/s. */
+static int
+scsi_cdrom_1x_kbs(const scsi_cdrom_t *dev)
+{
+    switch (dev->drv->cd_status) {
+        case CD_STATUS_DVD:
+            return 1385;
+        case CD_STATUS_HDDVD:
+        case CD_STATUS_BLURAY:
+            return 4500;
+        default:
+            return 176;
+    }
+}
+
+/* A speed as the capabilities page gives it, in 1000 bytes/s of the disc in the drive. */
+static int
+scsi_cdrom_kbs(const scsi_cdrom_t *dev, const int speed)
+{
+    if (scsi_cdrom_1x_kbs(dev) == 176)
+        return MIN((int) round(speed * 176.4), 0xffff);
+
+    return MIN(speed * scsi_cdrom_1x_kbs(dev), 0xffff);
 }
 
 static uint32_t
@@ -2219,11 +2245,14 @@ scsi_cdrom_set_speed(scsi_cdrom_t *dev, const uint8_t *cdb)
     /* Stop the audio playing. */
     cdrom_stop(dev->drv);
 
-    dev->drv->cur_speed = (cdb[3] | (cdb[2] << 8)) / 176;
-    if (dev->drv->cur_speed < 1)
-        dev->drv->cur_speed = 1;
-    else if (dev->drv->cur_speed > dev->drv->real_speed)
-        dev->drv->cur_speed = dev->drv->real_speed;
+    /* The read speed is in 1000 bytes/s: how many times 1x that is depends on the disc. */
+    const int base  = scsi_cdrom_1x_kbs(dev);
+    const int speed = MAX((cdb[3] | (cdb[2] << 8)) / base, 1);
+
+    if (base == 176)
+        dev->drv->cur_speed = MIN(speed, dev->drv->real_speed);
+    else
+        dev->drv->disc_speed = MIN(speed, cdrom_get_full_speed(dev->drv));
     if (cdrom_is_writable(dev->drv->type)) {
         dev->drv->cur_write_speed = (cdb[5] | (cdb[4] << 8)) / 176;
         if (dev->drv->cur_write_speed < 1)
