@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-27 14:13+0000\n"
-"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
+"PO-Revision-Date: 2026-12-27 20:28+0000\n"
+"Last-Translator: lcpmd <141961472+lcpmd@users.noreply.github.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -1644,7 +1644,7 @@ msgid "Internal device"
 msgstr "Встроенное устройство"
 
 msgid "Do not touch unless you know what you're doing."
-msgstr "Не трогайте, если не уверены в своих действиях."
+msgstr "Не трогайте, если не знаете, что делаете."
 
 msgid "Clear a switch to use the corresponding datasheet behavior."
 msgstr "Снимите переключатель, чтобы использовать поведение, описанное в документации."
