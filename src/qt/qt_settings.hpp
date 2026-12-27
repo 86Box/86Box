@@ -53,8 +53,8 @@ private:
         PAGE_HARDDISKS,
         PAGE_FLOPPYCDROM,
         PAGE_REMOVABLE,
-        PAGE_OTHER,
         PAGE_PCMCIA,
+        PAGE_OTHER,
         PAGE_COUNT
     };
 
@@ -73,8 +73,8 @@ private:
     SettingsHarddisks          *harddisks;
     SettingsFloppyCDROM        *floppyCdrom;
     SettingsOtherRemovable     *otherRemovable;
-    SettingsOtherPeripherals   *otherPeripherals;
     SettingsPcmcia             *pcmcia;
+    SettingsOtherPeripherals   *otherPeripherals;
 
     friend class SettingsMachine;
     friend class SettingsDisplay;
@@ -86,8 +86,8 @@ private:
     friend class SettingsHarddisks;
     friend class SettingsFloppyCDROM;
     friend class SettingsOtherRemovable;
-    friend class SettingsOtherPeripherals;
     friend class SettingsPcmcia;
+    friend class SettingsOtherPeripherals;
     friend class DeviceConfig;
 };
 
