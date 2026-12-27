@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-27 12:39+0000\n"
-"Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
+"PO-Revision-Date: 2026-12-27 14:13+0000\n"
+"Last-Translator: lcpmd <141961472+lcpmd@users.noreply.github.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -2743,7 +2743,7 @@ msgid "Show non-&primary monitors"
 msgstr "&Показывать неосновные мониторы"
 
 msgid "Non-primary monitors"
-msgstr "Неосновные мониторы"
+msgstr "Дополнительные мониторы"
 
 msgid "Open screenshots &folder…"
 msgstr "Открыть папку &скриншотов…"
@@ -4438,13 +4438,13 @@ msgid "System Default"
 msgstr "Системный"
 
 msgid "Resampler:"
-msgstr "Ресэмплер:"
+msgstr "Ресемплер:"
 
 msgid "fastest, lowest quality"
 msgstr "самый быстрый, низкое качество"
 
 msgid "slowest, best quality"
-msgstr "самый медленный, лучшее качество"
+msgstr "самый медленный, высокое качество"
 
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Невозможно открыть образ или папку «%s»."
@@ -4844,7 +4844,7 @@ msgid "Step"
 msgstr "Шаг"
 
 msgid "Run the given number of instructions (F11)"
-msgstr "Выполнить заданное число инструкций (F11)"
+msgstr "Выполнить указанное количество инструкций (F11)"
 
 msgid "Instructions per step"
 msgstr "Инструкций за шаг"
@@ -4859,7 +4859,7 @@ msgid "Go"
 msgstr "Перейти"
 
 msgid "Live update"
-msgstr "Обновление в реальном времени"
+msgstr "Обновлять в реальном времени"
 
 msgid "Dump…"
 msgstr "Дамп…"
@@ -5513,7 +5513,10 @@ msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTEN
 msgstr "Поддерживает актуальными в рекомпилированном коде указатели последней инструкции и операнда FPU, сохраняемые FNSTENV и FNSAVE. Они нужны некоторым обработчикам исключений FPU и средствам диагностики."
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
-msgstr "Заставляет срабатывать точки останова, заданные в регистрах отладки (DR0–DR7), на процессорах 486 и новее. Нужно только отладчикам и ПО, которое на них полагается."
+msgstr ""
+"Обеспечивает срабатывание точек остановки, установленных в отладочных "
+"регистрах (DR0–DR7), на процессорах 486 и новее. Требуется только для "
+"отладчиков и программам, которые от них зависят."
 
 msgid "Invalid disk image header or unsupported sector size."
 msgstr "Недопустимый заголовок образа диска или неподдерживаемый размер сектора."
@@ -6749,7 +6752,7 @@ msgid "ECC"
 msgstr "ECC"
 
 msgid "Correctable error rate:"
-msgstr "Частота исправимых ошибок:"
+msgstr "Частота исправляемых ошибок:"
 
 msgid " per hour"
 msgstr " в час"
@@ -6779,7 +6782,7 @@ msgid "&Layout"
 msgstr "&Раскладка"
 
 msgid "&Release all held keys"
-msgstr "&Отпустить все удерживаемые клавиши"
+msgstr "&Отпустить все зажатые клавиши"
 
 msgid "PC-9801 (Classic / Katakana)"
 msgstr "PC-9801 (классическая / катакана)"
