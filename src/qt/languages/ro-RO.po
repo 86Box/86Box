@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-27 10:02+0000\n"
+"PO-Revision-Date: 2026-12-27 11:05+0000\n"
 "Last-Translator: MayuriNanako <gordonkoopaplays@gmail.com>\n"
 "Language-Team: Romanian <https://weblate.86box.net/projects/86box/86box/ro/>"
 "\n"
@@ -3944,464 +3944,482 @@ msgid "IBM 8512/13 (640x480, Color)"
 msgstr "IBM 8512/13 (640x480, culori)"
 
 msgid "Green"
-msgstr ""
+msgstr "Verde"
 
 msgid "Amber"
-msgstr ""
+msgstr "Chihlimbar"
 
 msgid "Gray"
-msgstr ""
+msgstr "Gri"
 
 msgid "Grayscale"
-msgstr ""
+msgstr "Tonuri de gri"
 
 msgid "Color"
-msgstr ""
+msgstr "Culori"
 
 msgid "Scandinavian"
-msgstr ""
+msgstr "Scandinavă"
 
 msgid "Other languages"
-msgstr ""
+msgstr "Alte limbi"
 
 msgid "Bochs latest"
-msgstr ""
+msgstr "Bochs (cea mai recentă)"
 
 msgid "Apply overscan deltas"
-msgstr ""
+msgstr "Aplică diferențele de overscan"
 
 msgid "Mono Interlaced"
-msgstr ""
+msgstr "Monocrom întrețesut"
 
 msgid "Mono Non-Interlaced"
-msgstr ""
+msgstr "Monocrom neîntrețesut"
 
 msgid "Color Interlaced"
-msgstr ""
+msgstr "Culori întrețesut"
 
 msgid "Color Non-Interlaced"
-msgstr ""
+msgstr "Culori neîntrețesut"
 
 msgid "3Dfx Voodoo Graphics"
-msgstr ""
+msgstr "3Dfx Voodoo Graphics"
 
 msgid "3Dfx Voodoo 2"
-msgstr ""
+msgstr "3Dfx Voodoo 2"
 
 msgid "Obsidian SB50 + Amethyst (2 TMUs)"
-msgstr ""
+msgstr "Obsidian SB50 + Amethyst (2 TMU)"
 
 msgid "8-bit"
-msgstr ""
+msgstr "8 biți"
 
 msgid "16-bit"
-msgstr ""
+msgstr "16 biți"
 
 msgid "Standard (150ns)"
-msgstr ""
+msgstr "Standard (150 ns)"
 
 msgid "High-Speed (120ns)"
-msgstr ""
+msgstr "Mare viteză (120 ns)"
 
 msgid "Enabled"
-msgstr ""
+msgstr "Activată"
 
 msgid "Standard"
-msgstr ""
+msgstr "Standard"
 
 msgid "High-Speed"
-msgstr ""
+msgstr "Mare viteză"
 
 msgid "LPT DAC / Covox Speech Thing"
-msgstr ""
+msgstr "DAC LPT / Covox Speech Thing"
 
 msgid "Stereo LPT DAC"
-msgstr ""
+msgstr "DAC LPT stereo"
 
 msgid "Generic Text Printer"
-msgstr ""
+msgstr "Imprimantă text generică"
 
 msgid "Generic ESC/P 2 Dot-Matrix Printer"
-msgstr ""
+msgstr "Imprimantă matriceală ESC/P 2 generică"
 
 msgid "Generic PostScript Printer"
-msgstr ""
+msgstr "Imprimantă PostScript generică"
 
 msgid "Generic PCL Printer"
-msgstr ""
+msgstr "Imprimantă PCL generică"
 
 msgid "Parallel Line Internet Protocol"
-msgstr ""
+msgstr "Protocol Internet pe linie paralelă"
 
 msgid "Protection Dongle for Savage Quest"
-msgstr ""
+msgstr "Dongle de protecție pentru Savage Quest"
 
 msgid "Loopback Plug"
-msgstr ""
+msgstr "Conector loopback"
 
 msgid "Serial Passthrough"
-msgstr ""
+msgstr "Transfer serial direct"
 
 msgid "Host serial device"
-msgstr ""
+msgstr "Dispozitiv serial gazdă"
 
 msgid "Named Pipe"
-msgstr ""
+msgstr "Pipe numit"
 
 msgid "Output file"
-msgstr ""
+msgstr "Fișier de ieșire"
 
 msgid "Append to file if it exists"
-msgstr ""
+msgstr "Adaugă la fișier dacă există"
 
 msgid "Input file"
-msgstr ""
+msgstr "Fișier de intrare"
 
 msgid "Loop input file"
-msgstr ""
+msgstr "Buclă fișier intrare"
 
 msgid "Require STROBE signal"
-msgstr ""
+msgstr "Necesită semnal STROBE"
 
 msgid "Loopback Type"
-msgstr ""
+msgstr "Tip loopback"
 
 msgid "Parallel cable"
-msgstr ""
+msgstr "Cablu paralel"
 
 msgid "Unidirectional (8-bit) / LapLink (4-bit)"
-msgstr ""
+msgstr "Unidirecțional (8 biți) / LapLink (4 biți)"
 
 msgid "Bidirectional (8-bit)"
-msgstr ""
+msgstr "Bidirecțional (8 biți)"
 
 msgid "Pipe path"
-msgstr ""
+msgstr "Calea către pipe"
 
 msgid "FIFO / terminal"
-msgstr ""
+msgstr "Terminal / FIFO"
 
 msgid "Mode"
-msgstr ""
+msgstr "Mod"
 
 msgid "Server"
-msgstr ""
+msgstr "Server"
 
 msgid "Client"
-msgstr ""
+msgstr "Client"
 
 msgid "Reconnect automatically"
-msgstr ""
+msgstr "Reconectează automat"
 
 msgid "Use standard input/output"
-msgstr ""
+msgstr "Folosește intrarea/ieșirea standard"
 
 msgid "Create pseudoterminal"
-msgstr ""
+msgstr "Creează pseudoterminal"
 
 msgid "Start terminal emulator"
-msgstr ""
+msgstr "Pornește terminal emulator"
 
 msgid "Run custom command"
-msgstr ""
+msgstr "Rulează o comandă personalizată"
 
 msgid "Custom command"
-msgstr ""
+msgstr "Comandă personalizată"
 
 msgid "Run custom command in terminal"
-msgstr ""
+msgstr "Rulează comanda personalizată în terminal"
 
 msgid "Virtual Console"
-msgstr ""
+msgstr "Consolă virtuală"
 
 msgid "E&ject %1"
-msgstr ""
+msgstr "&Scoate %1"
 
 msgid "&Unmute"
-msgstr ""
+msgstr "&Activează sunetul"
 
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr ""
+msgstr "Aritmetică FPU exactă pe 80 de biți (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
-msgstr ""
+msgstr "[Generic] Disk RAM (viteză max.)"
 
 msgid "[Generic] 1983 MFM (3600 RPM)"
-msgstr ""
+msgstr "[Generic] MFM 1983 (3600 RPM)"
 
 msgid "[Generic] 1983 RLL (3600 RPM)"
-msgstr ""
+msgstr "[Generic] RLL 1983 (3600 RPM)"
 
 msgid "[Generic] 1989 (3500 RPM)"
-msgstr ""
+msgstr "[Generic] 1989 (3500 RPM)"
 
 msgid "[Generic] 1992 (3600 RPM)"
-msgstr ""
+msgstr "[Generic] 1992 (3600 RPM)"
 
 msgid "[Generic] 1993 (4000 RPM)"
-msgstr ""
+msgstr "[Generic] 1993 (4000 RPM)"
 
 msgid "[Generic] 1994 (4500 RPM)"
-msgstr ""
+msgstr "[Generic] 1994 (4500 RPM)"
 
 msgid "[Generic] 1995 (5200 RPM)"
-msgstr ""
+msgstr "[Generic] 1995 (5200 RPM)"
 
 msgid "[Generic] 1996 (5400 RPM)"
-msgstr ""
+msgstr "[Generic] 1996 (5400 RPM)"
 
 msgid "[Generic] 1997 (5400 RPM)"
-msgstr ""
+msgstr "[Generic] 1997 (5400 RPM)"
 
 msgid "[Generic] 1998 (5400 RPM)"
-msgstr ""
+msgstr "[Generic] 1998 (5400 RPM)"
 
 msgid "[Generic] 2000 (7200 RPM)"
-msgstr ""
+msgstr "[Generic] 2000 (7200 RPM)"
 
 msgid "[Generic] 2004 (10000 RPM)"
-msgstr ""
+msgstr "[Generic] 2004 (10000 RPM)"
 
 msgid "IBM 8514/A clone"
-msgstr ""
+msgstr "Clonă IBM 8514/A"
 
 msgid "Vendor"
-msgstr ""
+msgstr "Producător"
 
 msgid "30 Hz (JMP2 = 1)"
-msgstr ""
+msgstr "30 Hz (JMP2 = 1)"
 
 msgid "60 Hz (JMP2 = 2)"
-msgstr ""
+msgstr "60 Hz (JMP2 = 2)"
 
 msgid "Generic PC/XT Memory Expansion"
-msgstr ""
+msgstr "Extensie de memorie PC/XT generică"
 
 msgid "Generic PC/AT Memory Expansion"
-msgstr ""
+msgstr "Extensie de memorie PC/AT generică"
 
 msgid "Generic MM58167 RTC"
-msgstr ""
+msgstr "MM58167 RTC generic"
 
 msgid "OPL2Board (External Device)"
-msgstr ""
+msgstr "OPL2Board (Dispozitiv extern)"
 
 msgid "Unable to find Dot-Matrix fonts. TrueType fonts in the \"roms/printer/fonts\" directory are required for the emulation of the Generic ESC/P 2 Dot-Matrix Printer."
 msgstr ""
+"Nu s-au putut găsi fonturi Dot-Matrix. Sunt necesare fonturi TrueType în "
+"dosarul „roms/printer/fonts” pentru emularea imprimantei matriceale ESC/P 2 "
+"generice."
 
 msgid "Inhibit multimedia keys"
-msgstr ""
+msgstr "Blochează tastele multimedia"
 
 msgid "Ask for confirmation before saving settings"
-msgstr ""
+msgstr "Cere confirmare înainte de salvarea setărilor"
 
 msgid "Ask for confirmation before hard resetting"
-msgstr ""
+msgstr "Cere confirmare înainte de repornire brută"
 
 msgid "Ask for confirmation before quitting"
-msgstr ""
+msgstr "Cere confirmare înainte de ieșire"
 
 msgid "Precache CHD files into memory"
-msgstr ""
+msgstr "Preîncarcă fișierele CHD în memorie"
 
 msgid "Options"
-msgstr ""
+msgstr "Opțiuni"
 
 msgid "Model"
-msgstr ""
+msgstr "Model"
 
 msgid "Model:"
-msgstr ""
+msgstr "Model:"
 
 msgid "Brand:"
-msgstr ""
+msgstr "Marcă:"
 
 msgid "Revision:"
-msgstr ""
+msgstr "Revizie:"
 
 msgid "[Generic HDD] Device Configuration"
-msgstr ""
+msgstr "[Generic HDD] Configurare dispozitiv"
 
 msgid "Failed to initialize Vulkan renderer."
-msgstr ""
+msgstr "Inițializarea motorului de randare Vulkan a eșuat."
 
 msgid "Failed to create Vulkan 1.3 instance."
-msgstr ""
+msgstr "Nu s-a putut crea instanța Vulkan 1.3."
 
 msgid "No usable Vulkan physical devices found."
-msgstr ""
+msgstr "Nu a fost găsit niciun dispozitiv fizic Vulkan utilizabil."
 
 msgid "No Vulkan-capable physical devices found."
-msgstr ""
+msgstr "Nu a fost găsit niciun dispozitiv fizic compatibil cu Vulkan."
 
 msgid "librashader not found. Shaders will not be available."
-msgstr ""
+msgstr "librashader nu a fost găsit. Shaderele nu vor fi disponibile."
 
 msgid "Vulkan device lost."
-msgstr ""
+msgstr "Dispozitivul Vulkan s-a pierdut."
 
 msgid "Vulkan surface lost."
-msgstr ""
+msgstr "Suprafața de randare Vulkan s-a pierdut."
 
 msgid "GLSL Error"
-msgstr ""
+msgstr "Eroare GLSL"
 
 msgid "Could not load shader: %1"
-msgstr ""
+msgstr "Nu s-a putut încărca shaderul: %1"
 
 msgid "Could not load texture: %1"
-msgstr ""
+msgstr "Nu s-a putut încărca textura: %1"
 
 msgid "Could not compile shader:\n\n%1"
 msgstr ""
+"Nu s-a putut compila shaderul:\n"
+"\n"
+"%1"
 
 msgid "Program not linked:\n\n%1"
 msgstr ""
+"Programul nu a putut fi legat:\n"
+"\n"
+"%1"
 
 msgid "Shader Manager"
-msgstr ""
+msgstr "Manager shadere"
 
 msgid "Shader Configuration"
-msgstr ""
+msgstr "Configurare shadere"
 
 msgid "GPU:"
-msgstr ""
+msgstr "GPU:"
 
 msgid "Add"
-msgstr ""
+msgstr "Adaugă"
 
 msgid "Move up"
-msgstr ""
+msgstr "Mută în sus"
 
 msgid "Move down"
-msgstr ""
+msgstr "Mută în jos"
 
 msgid "Could not load file %1"
-msgstr ""
+msgstr "Nu s-a putut încărca fișierul %1"
 
 msgid "Emulator"
-msgstr ""
+msgstr "Emulator"
 
 msgid "Input"
-msgstr ""
+msgstr "Intrare"
 
 msgid "Key bindings"
-msgstr ""
+msgstr "Asocieri de taste"
 
 msgid "VM Manager"
-msgstr ""
+msgstr "Gestionar VM"
 
 msgid "Action"
-msgstr ""
+msgstr "Acțiune"
 
 msgid "Keybind"
-msgstr ""
+msgstr "Asociere de taste"
 
 msgid "Clear binding"
-msgstr ""
+msgstr "Șterge asocierea"
 
 msgid "Bind"
-msgstr ""
+msgstr "Asociază"
 
 msgid "Bind Key"
-msgstr ""
+msgstr "Asociază tastă"
 
 msgid "Enter key combo:"
-msgstr ""
+msgstr "Introdu combinația de taste:"
 
 msgid "Bind conflict"
-msgstr ""
+msgstr "Conflict de asociere"
 
 msgid "This key combo is already in use."
-msgstr ""
+msgstr "Această combinație de taste este deja folosită."
 
 msgid "Send Control+Alt+Del"
-msgstr ""
+msgstr "Trimite Control+Alt+Del"
 
 msgid "Send Control+Alt+Escape"
-msgstr ""
+msgstr "Trimite Control+Alt+Escape"
 
 msgid "Toggle fullscreen"
-msgstr ""
+msgstr "Comută ecranul complet"
 
 msgid "Toggle UI in fullscreen"
-msgstr ""
+msgstr "Comută interfața în ecran complet"
 
 msgid "Release mouse pointer"
-msgstr ""
+msgstr "Eliberează cursorul mouse-ului"
 
 msgid "Toggle pause"
-msgstr ""
+msgstr "Comută pauza"
 
 msgid "Toggle mute"
-msgstr ""
+msgstr "Comută sunetul"
 
 msgid "Toggle on-screen display"
-msgstr ""
+msgstr "Comută afișarea pe ecran"
 
 msgid "Toggle &on-screen display"
-msgstr ""
+msgstr "Comută afișarea pe &ecran"
 
 msgid "Text files"
-msgstr ""
+msgstr "Fișiere text"
 
 msgid "ROM files"
-msgstr ""
+msgstr "Fișiere ROM"
 
 msgid "SoundFont files"
-msgstr ""
+msgstr "Fișiere SoundFont"
 
 msgid "Local Switch"
-msgstr ""
+msgstr "Switch local"
 
 msgid "Remote Switch"
-msgstr ""
+msgstr "Switch la distanță"
 
 msgid "Shared secret:"
-msgstr ""
+msgstr "Secret partajat:"
 
 msgid "Hub Mode"
-msgstr ""
+msgstr "Mod Hub"
 
 msgid "Hostname:"
-msgstr ""
+msgstr "Nume de gazdă:"
 
 msgid "ISA RAM:"
-msgstr ""
+msgstr "RAM ISA:"
 
 msgid "ISA ROM:"
-msgstr ""
+msgstr "ROM ISA:"
 
 msgid "&Wipe NVRAM"
-msgstr ""
+msgstr "&Șterge NVRAM"
 
 msgid "This will delete all NVRAM (and related) files of the virtual machine located in the \"nvr\" subdirectory. You'll have to reconfigure the BIOS (and possibly other devices inside the VM) settings again if applicable.\n\nAre you sure you want to wipe all NVRAM contents of the virtual machine \"%1\"?"
 msgstr ""
+"Aceasta va șterge toate fișierele NVRAM (și pe cele asociate) ale mașinii "
+"virtuale aflate în subdirectorul „nvr”. Va trebui să reconfigurezi BIOS-ul "
+"(și, eventual, alte dispozitive din setările VM-ului), dacă este cazul.\n"
+"\n"
+"Sigur vrei să ștergi tot conținutul NVRAM al mașinii virtuale „%1”?"
 
 msgid "Success"
-msgstr ""
+msgstr "Succes"
 
 msgid "Successfully wiped the NVRAM contents of the virtual machine \"%1\""
-msgstr ""
+msgstr "Conținutul NVRAM al mașinii virtuale „%1” a fost șters cu succes"
 
 msgid "An error occurred trying to wipe the NVRAM contents of the virtual machine \"%1\""
 msgstr ""
+"A apărut o eroare la încercarea de a șterge conținutul NVRAM al mașinii "
+"virtuale „%1”"
 
 msgid "%1 VM Manager"
-msgstr ""
+msgstr "%1 Gestionar VM"
 
 msgid "%n disk(s)"
 msgid_plural "%n disks"
-msgstr[0] ""
+msgstr[0] "%n disk"
+msgstr[1] "%n discuri"
+msgstr[2] "%n de discuri"
 
 msgid "Unknown Status"
-msgstr ""
+msgstr "Stare necunoscută"
 
 msgid "No Machines Found!"
-msgstr ""
+msgstr "Nu s-a găsit nicio mașină virtuală!"
 
 msgid "Check for updates on startup"
-msgstr ""
+msgstr "Verifică actualizări la pornire"
 
 msgid "Unable to determine release information"
 msgstr ""
