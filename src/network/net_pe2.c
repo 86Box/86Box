@@ -870,9 +870,7 @@ pe2_close(void *priv)
 
     pe2_log(dev->log, "close()\n");
 
-    if (dev->card)
-        netcard_close(dev->card);
-
+    /* The DP8390 closes the network connection. */
     log_close(dev->log);
 
     free(dev);
