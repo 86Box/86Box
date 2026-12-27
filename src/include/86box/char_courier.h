@@ -52,13 +52,14 @@ enum {
 };
 
 /* The NVR file with the settings of the built-in modem on a COM port, counting
-   from 1, or of the internal one for 0. */
-#define COURIER_NVR_NAME(str, port)                             \
-    do {                                                        \
-        if ((port) > 0)                                         \
-            snprintf(str, sizeof(str), "courier_com%i.nvr", (port)); \
-        else                                                    \
-            snprintf(str, sizeof(str), "courier_isa.nvr");      \
+   from 1, or of the internal one for 0. Those of the I-modem are not like the
+   others', and have a file of their own. */
+#define COURIER_NVR_NAME(str, port, imodem)                                                       \
+    do {                                                                                          \
+        if ((port) > 0)                                                                           \
+            snprintf(str, sizeof(str), "courier_com%i%s.nvr", (port), (imodem) ? "_imodem" : ""); \
+        else                                                                                      \
+            snprintf(str, sizeof(str), "courier_isa%s.nvr", (imodem) ? "_imodem" : "");           \
     } while (0)
 
 #ifdef __cplusplus
@@ -101,11 +102,16 @@ enum {
    Each is for one model of the modem, and the choice of it is that of the model too. What
    its name here starts with says which: COURIER_MODELS has those, but for the first. */
 #define COURIER_MODELS \
-    { { "", "20 MHz" }, { "25_", "25 MHz" } }
+    { { "", "20 MHz" }, { "25_", "25 MHz" }, { COURIER_IMODEM, "I-modem, for ISDN" } }
+#define COURIER_IMODEM "imodem_"
 
 #define COURIER_FIRMWARE(text, id, file)                                                       \
     { .name = text, .internal_name = id, .bios_type = BIOS_NORMAL, .files_no = 2,              \
       .size = 524288, .files = { "roms/modem/courier/" file, COURIER_ROM_DSP, "" } }
+
+#define COURIER_FIRMWARE_IMODEM(text, id, file)                                                \
+    { .name = text, .internal_name = COURIER_IMODEM id, .bios_type = BIOS_NORMAL, .files_no = 2, \
+      .size = 753664, .files = { "roms/modem/courier/" file, COURIER_ROM_DSP, "" } }
 
 #define COURIER_FIRMWARE_CONFIG                                                                \
     { .name = "firmware", .description = "Firmware", .type = CONFIG_BIOS,                      \
@@ -120,6 +126,7 @@ enum {
                 COURIER_FIRMWARE("6.5.4, V.34, September 1996", "v654", "courier654.bin"),     \
                 COURIER_FIRMWARE("ID_SDL 4.03 (7.4.16), V.90 and x2, 2000", "25_v403", "courier403_25.bin"),\
                 COURIER_FIRMWARE("7.3.14, V.90 and x2, March 1998", "25_v7314", "courier7314_25.bin"),\
+                COURIER_FIRMWARE_IMODEM("3.0.2, V.90 and x2", "v302", "imodem302.bin"),        \
                 { .files_no = 0 } } }
 
 /* And what follows it. */

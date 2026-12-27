@@ -75,6 +75,40 @@ scale(int16_t sample, double by)
     return int16_t(std::clamp(sample * by, -32767.0, 32767.0));
 }
 
+/* An octet of A-law, which is how an ISDN line has sound, with G.711's full scale. */
+int16_t
+alaw_decode(int16_t octet)
+{
+    const int code    = octet ^ 0x55;
+    const int segment = (code >> 4) & 7;
+    int       value   = ((code & 15) << 4) + 8;
+
+    if (segment)
+        value = (value + 0x100) << (segment - 1);
+    return int16_t((code & 0x80) ? value : -value);
+}
+
+int16_t
+alaw_encode(int16_t sample)
+{
+    const int mask    = (sample < 0) ? 0x55 : 0xd5;
+    const int value   = ((sample < 0) ? -(sample + 1) : sample) >> 3;
+    int       segment = 0;
+
+    while (value >= (0x20 << segment))
+        segment++;
+    return int16_t(((segment << 4) | ((value >> std::max(segment, 1)) & 15)) ^ mask);
+}
+
+/* A call from a line that is not digital, as one that is has it. */
+constexpr courier_isdn_call_t SOUND = { {}, COURIER_BEARER_AUDIO, 0, {}, 0 };
+
+bool
+is_data(const courier_isdn_call_t &call)
+{
+    return (call.bearer == COURIER_BEARER_DATA) || (call.bearer == COURIER_BEARER_DATA_56K);
+}
+
 /* A telephone exchange. Each line is stepped by its own modem's thread. */
 class Exchange {
 public:
@@ -92,6 +126,9 @@ public:
         bool               russian = false; /* who calls is said when the modem asks */
         bool               linked = false; /* to the exchanges of other machines */
         std::vector<std::string> hosts;    /* other computers to look for those on */
+        /* An ISDN line: what step() has for it is the octets of its B channel. By
+           G.711 they are A-law in a call with sound, whatever the other end has. */
+        bool               digital = false;
 
     private:
         friend class Exchange;
@@ -107,6 +144,7 @@ public:
         std::deque<int16_t>         heard; /* from the other end */
         std::vector<int16_t>        said;  /* to the outside */
         bool                        connected = false; /* to the outside */
+        bool                        there     = false; /* the far end of a call by SIP */
         uint64_t                    rang      = 0;     /* when bell last was on */
         std::string                 caller;            /* the number, if known; "P" if withheld */
         bool                        told      = false; /* of who calls, in this call */
@@ -130,6 +168,10 @@ public:
         uint32_t                    asked_at     = 0;
         std::vector<HostLookup>     lookups; /* of those hosts */
         courier_board::DtmfReceiver receiver;
+        courier_isdn_call_t         wants {};              /* what a digital line's call is for */
+        unsigned                    cause = 0;             /* why it did not get it, by Q.850 */
+
+        bool data() const { return digital && is_data(wants); }
 
         void enter(State next)
         {
@@ -139,8 +181,9 @@ public:
             lookups.clear();
         }
 
-        void ring(const std::string &from)
+        void ring(const std::string &from, const courier_isdn_call_t &call = SOUND)
         {
+            wants  = call;
             caller = from;
             told   = false;
             id.clear();
@@ -190,7 +233,7 @@ public:
     {
         std::unique_lock<std::mutex> lock(mutex);
 
-        std::fill_n(to, BLOCK, int16_t(0));
+        std::fill_n(to, BLOCK, silence(line));
         line.time += BLOCK;
         line.paced = false;
         hook(line, off_hook);
@@ -240,7 +283,7 @@ public:
                 /* Both ends go at the machine's pace but not in step. Waiting
                    for the other keeps every sample, which modems need. */
                 for (int i = 0; i < BLOCK; i++)
-                    line.peer->heard.push_back(int16_t(from[i] * LOSS));
+                    line.peer->heard.push_back(carry(line, *line.peer, from[i]));
                 changed.notify_all();
                 while ((line.state == Line::TALKING) && (line.heard.size() < BLOCK) && !quit)
                     changed.wait_for(lock, std::chrono::milliseconds(50));
@@ -251,18 +294,18 @@ public:
                 break;
             case Line::OUTSIDE:
                 for (int i = 0; i < BLOCK; i++)
-                    line.said.push_back(scale(from[i], LOSS * TO_G711));
+                    line.said.push_back(line.digital ? alaw_decode(from[i]) : scale(from[i], LOSS * TO_G711));
                 while ((line.heard.size() < BLOCK) && !quit)
                     changed.wait_for(lock, std::chrono::milliseconds(50));
                 if (line.heard.size() >= BLOCK) {
                     for (int i = 0; i < BLOCK; i++)
-                        to[i] = scale(line.heard[i], LOSS * FROM_G711);
+                        to[i] = line.digital ? alaw_encode(line.heard[i]) : scale(line.heard[i], LOSS * FROM_G711);
                     line.heard.erase(line.heard.begin(), line.heard.begin() + BLOCK);
                 }
                 break;
             case Line::REMOTE: {
                 for (int i = 0; i < BLOCK; i++)
-                    line.said.push_back(int16_t(from[i] * LOSS));
+                    line.said.push_back(line.digital ? scale(alaw_decode(from[i]), LOSS * FROM_G711) : int16_t(from[i] * LOSS));
                 const auto patience = std::chrono::steady_clock::now() + std::chrono::seconds(5);
                 while ((line.state == Line::REMOTE) && (line.heard.size() < BLOCK) && !quit) {
                     changed.wait_for(lock, std::chrono::milliseconds(50));
@@ -271,7 +314,8 @@ public:
                         lose(line);
                 }
                 if (line.heard.size() >= BLOCK) {
-                    std::copy_n(line.heard.begin(), BLOCK, to);
+                    for (int i = 0; i < BLOCK; i++)
+                        to[i] = line.digital ? alaw_encode(scale(line.heard[i], TO_G711)) : line.heard[i];
                     line.heard.erase(line.heard.begin(), line.heard.begin() + BLOCK);
                 }
                 break;
@@ -280,14 +324,15 @@ public:
                 /* Its state changes on this thread only, and so does the line's. */
                 int16_t sent[BLOCK];
                 for (int i = 0; i < BLOCK; i++)
-                    sent[i] = scale(from[i], LOSS * TO_G711);
+                    sent[i] = line.digital ? alaw_decode(from[i]) : scale(from[i], LOSS * TO_G711);
                 lock.unlock();
                 line.paced = line.sip->exchange(sent, to, BLOCK);
                 const SipLine::State now = line.sip->state();
                 lock.lock();
                 for (int i = 0; i < BLOCK; i++)
-                    to[i] = scale(to[i], LOSS * FROM_G711);
-                if (now == SipLine::RINGING)
+                    to[i] = line.digital ? alaw_encode(to[i]) : scale(to[i], LOSS * FROM_G711);
+                line.there = now == SipLine::TALKING;
+                if ((now == SipLine::RINGING) && !line.digital)
                     tone(line.sound->ring, in, to);
                 else if (now == SipLine::FAILED)
                     line.enter(Line::BUSY);
@@ -303,6 +348,90 @@ public:
         if (line.russian && line.answered && (in < 10 * SECOND))
             tell_who_asks(line, from, to);
         return false;
+    }
+
+    /* A digital line's modem makes a call. */
+    void place(Line &line, const courier_isdn_call_t &call)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+
+        if (line.state != Line::ON_HOOK)
+            hang_up(line);
+        line.loop   = true;
+        line.turned = line.time;
+        line.rang   = 0;
+        line.cause  = 0;
+        line.wants  = call;
+        line.dialed.clear();
+        for (const char *c = call.number; *c; c++)
+            if (((*c >= '0') && (*c <= '9')) || (*c == '*') || (*c == '#'))
+                line.dialed += *c;
+        /* A modem that has not been told its number takes calls without one only. */
+        line.wants.number[0] = 0;
+        if (connect(line))
+            return;
+        if (line.data()) { /* only the modems of this machine can have such a call */
+            line.cause = INCOMPATIBLE;
+            line.enter(Line::BUSY);
+        } else if (line.linked)
+            line.enter(Line::ASKING);
+        else
+            not_here(line);
+    }
+
+    /* How the call of a digital line is. cause is set if it is over. */
+    enum Progress { TRYING, THERE, OVER };
+    Progress progress(const Line &line, unsigned &cause)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+
+        switch (line.state) {
+            case Line::ASKING:
+            case Line::CALLING:
+                return TRYING;
+            case Line::TALKING:
+            case Line::OUTSIDE:
+            case Line::REMOTE:
+                return THERE;
+            case Line::SERVICE:
+                return line.there ? THERE : TRYING;
+            case Line::BUSY:
+                cause = line.cause ? line.cause : unsigned(USER_BUSY);
+                return OVER;
+            default:
+                cause = NORMAL_CLEARING;
+                return OVER;
+        }
+    }
+
+    /* Whether there is a call for a digital line, and what for and from where. */
+    bool offered(Line &line, courier_isdn_call_t &call, std::string &from)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+
+        if (line.state == Line::RINGING) {
+            call = line.wants;
+            from = line.caller;
+            return true;
+        }
+        if ((line.state != Line::ON_HOOK) || !(line.bell || rung(line)))
+            return false;
+        call = line.wants = SOUND;
+        from              = line.sip ? line.sip->caller() : "";
+        return true;
+    }
+
+    /* And its modem refuses that. */
+    void decline(Line &line, unsigned cause)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+
+        if (line.peer)
+            line.peer->cause = cause;
+        else if (line.sip && (line.state == Line::ON_HOOK))
+            line.sip->hang_up();
+        hang_up(line);
+        line.rang = 0;
     }
 
     /* Whether this call's data can go without the modems. */
@@ -823,8 +952,24 @@ private:
             line.sip->call(line.dialed);
         } else if (line.outside)
             go_outside(line);
-        else
+        else {
+            line.cause = NO_SUCH_NUMBER;
             line.enter(Line::BUSY);
+        }
+    }
+
+    enum { NO_SUCH_NUMBER = 1, NORMAL_CLEARING = 16, USER_BUSY = 17, INCOMPATIBLE = 88 }; /* of Q.850 */
+
+    /* What a B channel has while there is nothing. */
+    static int16_t silence(const Line &line) { return !line.digital ? 0 : line.data() ? 0xff : 0xd5; }
+
+    /* From one line to another of this exchange. Between two digital ones nothing may
+       change, as it need not be sound. */
+    static int16_t carry(const Line &from, const Line &to, int16_t sample)
+    {
+        if (from.digital == to.digital)
+            return from.digital ? sample : int16_t(sample * LOSS);
+        return from.digital ? scale(alaw_decode(sample), LOSS * FROM_G711) : alaw_encode(scale(sample, LOSS * TO_G711));
     }
 
     static constexpr uint64_t SECOND  = COURIER_LINE_RATE;
@@ -915,7 +1060,7 @@ private:
     static void say_caller(Line &line)
     {
         line.told = true;
-        if (line.russian)
+        if (line.russian || line.digital)
             return;
 
         const std::time_t now = std::time(nullptr);
@@ -986,13 +1131,13 @@ private:
                 } else if (rung(line))
                     go_outside(line);
                 else
-                    line.enter(Line::DIAL_TONE);
+                    line.enter(line.digital ? Line::LEFT : Line::DIAL_TONE); /* it took a call that is gone */
                 line.rang = 0;
             } else if (off_hook && (line.state == Line::RINGING) && line.remote) {
                 start_far(line);
             } else if (off_hook && (line.state == Line::RINGING)) {
                 for (Line *end : { &line, line.peer }) {
-                    end->heard.assign(DELAY, 0);
+                    end->heard.assign(DELAY, silence(*end));
                     end->clear_direct();
                     end->enter(Line::TALKING);
                 }
@@ -1015,25 +1160,39 @@ private:
             return;
         line.dialed += digit;
         line.last = line.time;
+        connect(line);
+    }
+
+    /* Calls the number dialed so far, if it is known. False if not. */
+    bool connect(Line &line)
+    {
         /* If the user left all numbers as they were, the number of this line is that
            of another as well. */
         bool found = false;
+        line.there = false;
         for (Line &other : lines) {
             if ((&other == &line) || other.number.empty() || (other.number != line.dialed))
                 continue;
             found = true;
+            if (line.data() && !other.digital) {
+                line.cause = INCOMPATIBLE;
+                continue;
+            }
             if ((other.state == Line::ON_HOOK) && !rung(other)) {
                 line.peer  = &other;
                 other.peer = &line;
                 line.enter(Line::CALLING);
-                other.ring(line.number);
-                return;
+                other.ring(line.number, line.digital ? line.wants : SOUND);
+                return true;
             }
         }
         if (found)
             line.enter(Line::BUSY);
-        else if (line.outside && (line.dialed == line.internet))
+        else if (line.outside && !line.data() && (line.dialed == line.internet)) {
             go_outside(line);
+            return true;
+        }
+        return found;
     }
 };
 
@@ -1137,6 +1296,10 @@ struct courier_board_t {
     bool                 behind  = false;   /* the machine does not take what the modem sends */
     bool                 wake    = false;
     int                  idle    = -AWAKE;
+
+    /* An I-modem's calls. */
+    int  call    = COURIER_CALL_NONE;
+    bool offered = false; /* one is at the modem, or was refused by it */
 
     void put(uint8_t tag, uint8_t val)
     {
@@ -1309,6 +1472,53 @@ struct courier_board_t {
         return idle >= DROWSY;
     }
 
+    /* A millisecond of an ISDN line, after that of its modem. */
+    void step_isdn()
+    {
+        courier_isdn_call_t is {};
+        const int           was = call;
+        uint8_t             octets[BLOCK];
+        int16_t             said[BLOCK];
+
+        call               = courier_isdn_call(modem, &is);
+        const bool   data  = is_data(is);
+        const size_t count = courier_isdn_read(modem, octets, BLOCK);
+        for (size_t i = 0; i < BLOCK; i++)
+            said[i] = (i < count) ? octets[i] : (data ? 0xff : 0xd5);
+
+        if ((call == COURIER_CALL_DIALLED) && (was != COURIER_CALL_DIALLED))
+            exchange().place(*line, is);
+        const bool taken = (call == COURIER_CALL_DIALLED) || (call == COURIER_CALL_CONNECTING) || (call == COURIER_CALL_ACTIVE);
+        ringing          = exchange().step(*line, taken, said, heard, quit) && (call == COURIER_CALL_RINGING);
+
+        unsigned cause = 0;
+        if (taken)
+            switch (exchange().progress(*line, cause)) {
+                case Exchange::TRYING:
+                    break;
+                case Exchange::THERE:
+                    if (call == COURIER_CALL_DIALLED)
+                        courier_isdn_answer(modem);
+                    break;
+                case Exchange::OVER:
+                    courier_isdn_clear(modem, cause);
+                    break;
+            }
+
+        std::string         from;
+        courier_isdn_call_t offer {};
+        const bool          calls = exchange().offered(*line, offer, from);
+        if (calls && !offered)
+            offered = !courier_isdn_offer(modem, from.c_str(), &offer);
+        else if (calls && (call == COURIER_CALL_NONE))
+            exchange().decline(*line, is.cause);
+        else if (!calls && offered) {
+            if ((call == COURIER_CALL_OFFERED) || (call == COURIER_CALL_RINGING))
+                courier_isdn_clear(modem, 16);
+            offered = false;
+        }
+    }
+
     void millisecond(const std::vector<uint8_t> &records)
     {
         int16_t said[BLOCK] {};
@@ -1327,8 +1537,15 @@ struct courier_board_t {
             ringing = exchange().step(*line, false, said, heard, quit);
             return;
         }
-        courier_line_write(modem, heard, BLOCK);
-        courier_set_ring(modem, ringing);
+        const bool isdn = line && line->digital;
+        if (isdn) {
+            uint8_t octets[BLOCK];
+            std::copy_n(heard, BLOCK, octets);
+            courier_isdn_write(modem, octets, BLOCK);
+        } else {
+            courier_line_write(modem, heard, BLOCK);
+            courier_set_ring(modem, ringing);
+        }
         courier_run(modem, 1000);
         if (!failed) {
             courier_stats_t stats;
@@ -1340,7 +1557,9 @@ struct courier_board_t {
         courier_line_read(modem, said, BLOCK);
         const size_t samples = courier_speaker_read(modem, sound, BLOCK);
         const size_t bytes   = courier_read(modem, data, sizeof(data));
-        if (line)
+        if (isdn)
+            step_isdn();
+        else if (line)
             ringing = exchange().step(*line, courier_off_hook(modem), said, heard, quit);
         save(false);
         save_rom(false);
@@ -1480,7 +1699,10 @@ outside_inputs(void *priv, uint16_t inputs)
 static std::vector<uint8_t>
 load_firmware(const char *firmware, const char *nvr_name)
 {
-    auto       rom     = load(rom_fopen(firmware, const_cast<char *>("rb")), COURIER_ROM_SIZE);
+    /* The I-modem's is the larger. */
+    auto rom = load(rom_fopen(firmware, const_cast<char *>("rb")), COURIER_IMODEM_ROM_SIZE);
+    if (rom.empty())
+        rom = load(rom_fopen(firmware, const_cast<char *>("rb")), COURIER_ROM_SIZE);
     const auto updated = load(nvr_fopen(const_cast<char *>(updated_name(nvr_name, firmware).c_str()), const_cast<char *>("rb")), rom.size());
 
     if (!rom.empty() && !updated.empty() && (courier_rom_model(updated.data(), updated.size()) == courier_rom_model(rom.data(), rom.size())))
@@ -1502,21 +1724,24 @@ courier_board_firmware(const char *firmware, const char *nvr_name, uint8_t *rom,
 courier_board_t *
 courier_board_open(const char *firmware, const char *nvr_name, int internal, unsigned switches, const courier_line_t *line)
 {
-    const auto rom      = load_firmware(firmware, nvr_name);
-    const auto dsp      = load(rom_fopen(COURIER_ROM_DSP, const_cast<char *>("rb")), COURIER_DSP_ROM_SIZE);
-    auto       settings = load(nvr_fopen(const_cast<char *>(nvr_name), const_cast<char *>("rb")), COURIER_SETTINGS_SIZE);
+    const auto   rom           = load_firmware(firmware, nvr_name);
+    const int    model         = courier_rom_model(rom.data(), rom.size());
+    const size_t settings_size = courier_settings_size(model);
+    const auto   dsp           = load(rom_fopen(COURIER_ROM_DSP, const_cast<char *>("rb")), COURIER_DSP_ROM_SIZE);
+    auto         settings      = load(nvr_fopen(const_cast<char *>(nvr_name), const_cast<char *>("rb")), settings_size);
 
-    if (rom.empty() || dsp.empty())
+    if (rom.empty() || dsp.empty() || (model < 0))
         return nullptr;
     if (settings.empty()) {
-        settings.resize(COURIER_SETTINGS_SIZE);
-        courier_settings_factory(settings.data());
+        settings.resize(settings_size);
+        courier_settings_factory(settings.data(), settings.size());
     }
 
     /* Firmware without that country would not obey any command. */
     char country[COURIER_COUNTRY_LENGTH + 1] = "";
-    if (courier_rom_country(rom.data(), rom.size(), courier_settings_get(settings.data(), "COUNTRY"), country)) {
-        courier_settings_set_country(settings.data(), rom.data(), rom.size(), 0);
+    if ((model != COURIER_MODEL_IMODEM) &&
+        courier_rom_country(rom.data(), rom.size(), courier_settings_get(settings.data(), settings.size(), "COUNTRY"), country)) {
+        courier_settings_set_country(settings.data(), settings.size(), rom.data(), rom.size(), 0);
         courier_rom_country(rom.data(), rom.size(), 0, country);
     }
 
@@ -1536,7 +1761,8 @@ courier_board_open(const char *firmware, const char *nvr_name, int internal, uns
     if (line != nullptr) {
         board->line         = exchange().attach(digits(line->number));
         board->line->sound  = &courier_board::country_tones(line->russian ? "Russia" : country);
-        board->line->direct = line->direct != 0;
+        board->line->digital = model == COURIER_MODEL_IMODEM;
+        board->line->direct = (line->direct != 0) && !board->line->digital;
         board->line->russian = line->russian != 0;
         if (line->internet != nullptr) {
             board->line->internet = digits(line->internet);

@@ -785,6 +785,12 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
             model->setCurrentIndex(model->findData(model_of(config->bios[chosen.toInt()].internal_name)));
             list_versions(chosen);
             connect(model, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc, [list_versions] { list_versions({}); });
+            /* The I-modem's are not known well enough: it is set up by commands. */
+            const auto enable_settings = [model, button] {
+                button->setEnabled(strcmp(models[model->currentData().toInt()].prefix, COURIER_IMODEM) != 0);
+            };
+            connect(model, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc, enable_settings);
+            enable_settings();
         }
         dc.ui->formLayout->insertRow(0, tr("Model").append(Preferences::labelColon()), model);
 

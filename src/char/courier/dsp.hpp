@@ -29,6 +29,7 @@
 namespace courier_board {
 
 constexpr uint32_t DSP_CLOCK = 40320000;
+constexpr uint64_t RESET_CYCLES = 17;
 constexpr uint32_t LINE_RATE = 8000;
 constexpr uint32_t CYCLES_PER_LINE_SAMPLE = DSP_CLOCK / LINE_RATE;
 
@@ -128,14 +129,24 @@ class SignalProcessor {
 public:
     Mailbox mailbox;
     std::deque<int16_t> line_in, line_out, speaker_out;
-    bool off_hook = false;
+    bool off_hook = false, ringing = false;
+    // Register 18 of the Si3034 has its ring detector rectify both halves.
+    bool rectifies_ring() const { return core_.codec_register(18) & 0x02; }
     double speaker_gain = 0;
 
-    explicit SignalProcessor(const uint8_t *rom) {
-        uint16_t words[0x2000];
-        for (int i = 0; i < 0x2000; ++i) words[i] = uint16_t(rom[i * 2] | rom[i * 2 + 1] << 8);
-        core_.configure_rom_codec(true);
-        core_.load_rom(words, 0x2000);
+    // The V.92 board has a C52 with an Si3034, its RAM in both of the C52's
+    // spaces, and the ASIC at 8050 rather than 50.
+    SignalProcessor(const uint8_t *rom, bool v92) : v92_(v92), core_(v92 ? courier::C5xCore::Model::C52 : courier::C5xCore::Model::C51) {
+        const size_t size = v92 ? 0x1000 : 0x2000;
+        std::vector<uint16_t> words(size);
+        for (size_t i = 0; i < size; ++i) words[i] = uint16_t(rom[i * 2] | rom[i * 2 + 1] << 8);
+        if (v92) {
+            core_.configure_si3034_codec();
+            core_.set_shared_window(0x1000, 0x7fff);
+            core_.set_host_io_base(0x8000);
+        } else
+            core_.configure_rom_codec(true);
+        core_.load_rom(words.data(), size);
         core_.set_mpmc_pin(0);
         core_.set_io_callbacks([this](uint16_t port) { return mailbox.dsp_read(port); },
                                [this](uint16_t port, uint16_t v) { mailbox.dsp_write(port, v); });
@@ -145,6 +156,10 @@ public:
     // Pins from the 80186's port 1, all active low.
     void pins(bool reset, bool nmi, bool int1) {
         if (reset && !reset_) restart();
+        // It starts 17 cycles after the pin rises (SPRU056D 4.9). The 3453's
+        // 80186 pulses NMI about 30 cycles after it, and the handler returns with
+        // no saved registers: the ROM's loader must not have set ARP by then.
+        if (!reset && reset_) origin_ = now_ + RESET_CYCLES;
         reset_ = reset;
         if (!reset) {
             if (nmi && !nmi_) core_.nmi();
@@ -160,6 +175,7 @@ public:
         while (now_ < target) {
             const uint64_t stop = std::min(target, next_line_);
             if (reset_ || stopped_) now_ = stop;
+            else if (now_ < origin_) now_ = std::min(stop, origin_);
             else if (stop > now_) {
                 // Runs whole instructions, so it can end a little late.
                 try {
@@ -188,7 +204,11 @@ private:
     static constexpr size_t KEEP = LINE_RATE;
     // 11.4 dB from the codec to the line, CourierEmu's figure from the parts.
     static constexpr double TRANSMIT_LOSS = 0.2692;
+    // The line's full scale is the AC01's, +8.75 dBm. The Si3034's is 1 V peak,
+    // -0.79 dBm, which it receives as 0.9 dB below full scale.
+    static constexpr double SI_TRANSMIT = 0.3334, SI_RECEIVE = 2.704;
 
+    const bool v92_;
     courier::C5xCore core_;
     Resampler transmit_, monitor_;
     uint64_t now_ = 0, origin_ = 0;
@@ -226,8 +246,9 @@ private:
     }
     void line_sample() {
         next_line_ += CYCLES_PER_LINE_SAMPLE;
+        if (v92_) core_.set_si3034_line(true, off_hook, ringing);
         const int16_t sent = transmit_.take(spacing_), heard = monitor_.take(spacing_);
-        push(line_out, off_hook ? int16_t(std::lround(sent * TRANSMIT_LOSS)) : int16_t(0));
+        push(line_out, off_hook ? int16_t(std::lround(sent * (v92_ ? SI_TRANSMIT : TRANSMIT_LOSS))) : int16_t(0));
         push(speaker_out, int16_t(heard * speaker_gain));
         int16_t in = 0;
         if (!line_in.empty()) { in = line_in.front(); line_in.pop_front(); }
@@ -235,9 +256,13 @@ private:
         // On hook the transmitter comes straight back to the receiver, which
         // is what the self test listens for. Off hook the line takes most of
         // it; the 20 dB is CourierEmu's assumption, not a measurement.
-        core_.set_hybrid_return(off_hook ? 26 : 256, 0);
-        // On hook the line is still heard, which is how Caller ID arrives.
-        const uint16_t word = uint16_t(in);
+        // The Si3034's filters hold up a sample by 12 each way, or by 1.6 with
+        // the ones that register 16 selects. The AC01 has next to no delay.
+        core_.set_hybrid_return(off_hook ? 26 : 256, !v92_ ? 0 : core_.codec_register(16) & 0x10 ? 3 : 24);
+        if (v92_) in = int16_t(std::lround(std::clamp(in * SI_RECEIVE, -32768.0, 32767.0)));
+        // On hook the line is still heard, which is how Caller ID arrives. The
+        // Si3034 only does that when told to, by bit 3 of register 5.
+        const uint16_t word = uint16_t(off_hook || !v92_ || (core_.codec_register(5) & 0x08) ? in : int16_t(0));
         core_.queue_line_rx(&word, 1);
     }
     static void push(std::deque<int16_t> &q, int16_t v) {
