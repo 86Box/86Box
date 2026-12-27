@@ -785,12 +785,19 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
             model->setCurrentIndex(model->findData(model_of(config->bios[chosen.toInt()].internal_name)));
             list_versions(chosen);
             connect(model, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc, [list_versions] { list_versions({}); });
-            /* The I-modem's are not known well enough: it is set up by commands. */
-            const auto enable_settings = [model, button] {
-                button->setEnabled(strcmp(models[model->currentData().toInt()].prefix, COURIER_IMODEM) != 0);
+            /* The I-modem is set up by commands, as what it stores is not known well
+               enough, and these options mean nothing to it. */
+            const auto enable_options = [&dc, model, button] {
+                const bool analog = strcmp(models[model->currentData().toInt()].prefix, COURIER_IMODEM) != 0;
+
+                button->setEnabled(analog);
+                for (const char *name : { "direct", "caller_id", "sw_dtr", "sw_noanswer", "sw_noecho", "sw_numeric",
+                                          "sw_quiet", "sw_quietanswer", "sw_escape", "sw_carrier" })
+                    if (auto *widget = dc.findChild<QWidget *>(name))
+                        widget->setEnabled(analog);
             };
-            connect(model, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc, enable_settings);
-            enable_settings();
+            connect(model, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc, enable_options);
+            enable_options();
         }
         dc.ui->formLayout->insertRow(0, tr("Model").append(Preferences::labelColon()), model);
 
