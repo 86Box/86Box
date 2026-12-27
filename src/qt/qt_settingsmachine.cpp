@@ -582,6 +582,11 @@ SettingsMachine::on_comboBoxSpeed_currentIndexChanged(int index)
         else
             ui->checkBoxOverrideInterpreter->setEnabled(true);
 
+        if (cpuType >= CPU_286)
+            ui->checkBoxLegacy808x->setEnabled(false);
+        else
+            ui->checkBoxLegacy808x->setEnabled(true);
+
         // win_settings_machine_recalc_fpu
         // A board without an FPU socket only offers the CPU's own FPU.
         bool  noFpuSocket = machine_has_flags(machineId, MACHINE_NO_FPU_SOCKET);
