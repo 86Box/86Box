@@ -741,4 +741,31 @@ get_phys_noabrt(uint32_t addr)
 }
 #endif
 
+/* The VGA window at A0000 while a write there does nothing but store its
+   bytes, mark their 4 KB of video memory as changed and take its cycles:
+   compiled code then does it without C. A byte at offset d goes to
+   vram[d + 3 * (d & spread)]. set() fills it in after two writes in C, and
+   vga_window_drop() ends it before anything that can change a card runs: a
+   port access, a timer, a handler of another mapping. */
+typedef struct vga_window_t {
+    uint8_t             *vram;
+    uint8_t             *changed;
+    uint32_t             len;       /* 0 while writes go through C */
+    uint32_t             spread;    /* bit 0 set: a word's bytes are 4 apart */
+    uint32_t             frames;    /* for changed[] */
+    int32_t              charge[3]; /* cycles of a byte, a word, a dword */
+    int                  seen;      /* writes in C since the last drop, up to 2 */
+    int                  whole;     /* map has all of A0000-AFFFF */
+    const mem_mapping_t *map;       /* the mapping last looked at */
+    void               (*set)(const mem_mapping_t *map); /* svga_window_set() */
+} vga_window_t;
+extern vga_window_t vga_window;
+
+static __inline void
+vga_window_drop(void)
+{
+    vga_window.len  = 0;
+    vga_window.seen = 0;
+}
+
 #endif /*EMU_MEM_H*/

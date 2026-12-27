@@ -47,6 +47,7 @@ int             frames;
 int             machine;
 int             ibm8514_active;
 int             xga_active;
+vga_window_t    vga_window;
 uint64_t        VGACONST1;
 uint64_t        VGACONST2;
 cpu_state_t     cpu_state;

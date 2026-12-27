@@ -46,6 +46,7 @@
 
 void svga_doblit(int wx, int wy, svga_t *svga);
 void svga_poll(void *priv);
+static void svga_window_set(const mem_mapping_t *map);
 
 svga_t *svga_8514;
 
@@ -2075,6 +2076,8 @@ svga_init(const device_t *info, svga_t *svga, void *priv, int memsize,
     svga->info    = info;
     svga->monitor = video_monitor_pending;
 
+    vga_window.set = svga_window_set;
+
     svga->readmode = 0;
 
     svga->attrregs[0x11] = 0;
@@ -2616,12 +2619,25 @@ svga_plain_vram(svga_t *svga, uint32_t addr)
     return &svga->vram[addr];
 }
 
+/* Write mode 0, set/reset off, no rotation or operation, bit mask FFh, the
+   64 KiB window in a graphics mode, RAM enabled. */
+static __inline int
+svga_is_plain(const svga_t *svga)
+{
+    if (svga->writemode | svga->gdcreg[1] | (svga->gdcreg[3] & 0x1f) | (svga->gdcreg[8] ^ 0xff) |
+        ((svga->gdcreg[6] & 0x0d) ^ 0x05) | (~svga->miscout & 0x02) | svga->chain2_write |
+        (svga->adv_flags & (FLAG_ADDR_BY8 | FLAG_LATCH8)) | xga_active)
+        return 0;
+
+    return !svga->translate_address && (svga->timing.generation == video_timing_generation);
+}
+
 /* The short way for a write to A0000-AFFFF in mode 13h, Mode X and the like,
    where only the plane mask stands between the value and the planes. Does
    what one svga_write_common() call per byte does, with the bus charge of
    the access; or returns 0 with nothing done if the write is of another
    kind. The cards change these registers in many places, so they are looked
-   at each time instead of keeping a state that could be out of date. */
+   at each time; only vga_window keeps them, until anything else has run. */
 static inline __attribute__((always_inline)) int
 svga_write_plain(svga_t *svga, uint32_t addr, uint32_t val, const int nbytes)
 {
@@ -2629,14 +2645,7 @@ svga_write_plain(svga_t *svga, uint32_t addr, uint32_t val, const int nbytes)
     uint8_t               planes = svga->writemask;
     uint8_t              *vram;
 
-    /* Write mode 0, set/reset off, no rotation or operation, bit mask FFh,
-       the 64 KiB window in a graphics mode, RAM enabled. */
-    if (svga->writemode | svga->gdcreg[1] | (svga->gdcreg[3] & 0x1f) | (svga->gdcreg[8] ^ 0xff) |
-        ((svga->gdcreg[6] & 0x0d) ^ 0x05) | (~svga->miscout & 0x02) | svga->chain2_write |
-        (svga->adv_flags & (FLAG_ADDR_BY8 | FLAG_LATCH8)) | xga_active)
-        return 0;
-
-    if (svga->translate_address || (timing->generation != video_timing_generation))
+    if (!svga_is_plain(svga))
         return 0;
 
     addr &= 0x1ffff;
@@ -2691,6 +2700,67 @@ svga_write_plain(svga_t *svga, uint32_t addr, uint32_t val, const int nbytes)
         cycles -= svga_slow_charge(svga, (nbytes == 2) ? timing->write_w : timing->write_l, timing->write_b);
 
     return 1;
+}
+
+/* Lets compiled code do the writes to A0000-AFFFF (vga_window), if every
+   aligned one is as svga_write_plain() or, with svga->fast set, the direct
+   store of svga_writew_common() does it: to all planes in the chain-4 modes
+   and to one plane in the others, in memory the card has. */
+static void
+svga_window_set(const mem_mapping_t *map)
+{
+    const svga_t         *svga   = (const svga_t *) map->priv;
+    const video_timing_t *timing = &svga->timing;
+    uint32_t              span   = 0x40000;
+    uint32_t              spread = 0;
+    uint32_t              planes;
+    uint32_t              bank;
+    uint32_t              base;
+    uint32_t              bits;
+
+    if ((map->write_b != svga_write) || (map->write_w != svga_writew) || (map->write_l != svga_writel))
+        return;
+
+    planes = svga->writemask & 0x0f;
+    bank   = svga->write_bank;
+    base   = bank;
+    if (!svga_is_plain(svga) || (bank >> 28))
+        return;
+
+    if (svga->chain4 || svga->fb_only) {
+        if (planes != 0x0f)
+            return;
+        if (svga->packed_chain4 || svga->force_old_addr || svga->fb_only) {
+            if (bank & 0xfff)
+                return;
+            span = 0x10000;
+        } else {
+            if ((bank & 0xffff) || svga->fast)
+                return;
+            base   = (bank & ~0x3ffff) | ((bank & 0x30000) >> 14);
+            spread = ~3;
+        }
+    } else {
+        if (!planes || (planes & (planes - 1)) || (bank & 0x3ff) || svga->fast)
+            return;
+        base   = (bank << 2) + ((planes == 8) ? 3 : (planes >> 1));
+        spread = ~0;
+    }
+
+    /* The last byte, and all address bits up to its highest. */
+    span += (base & ~0xfff) - 1;
+    bits  = 0xffffffff >> __builtin_clz(span);
+    if ((span >= svga->vram_max) || ((svga->decode_mask & svga->vram_mask & bits) != bits))
+        return;
+
+    vga_window.vram      = &svga->vram[base];
+    vga_window.changed   = &svga->changedvram[base >> 12];
+    vga_window.spread    = spread;
+    vga_window.frames    = svga->monitor->mon_changeframecount;
+    vga_window.charge[0] = timing->write_b;
+    vga_window.charge[1] = svga->fast ? timing->write_w : svga_slow_charge(svga, timing->write_w, timing->write_b);
+    vga_window.charge[2] = svga->fast ? timing->write_l : svga_slow_charge(svga, timing->write_l, timing->write_b);
+    vga_window.len       = 0x10000;
 }
 
 void

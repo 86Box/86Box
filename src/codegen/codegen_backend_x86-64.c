@@ -329,6 +329,69 @@ build_store_data(codeblock_t *block, int size)
     host_x86_RET(block);
 }
 
+/*An aligned byte, word or dword store to the VGA window while vga_window
+  holds it: what the card's handler does, without a call. Anything else takes
+  the jump returned, to the C path, with EDI and ECX unchanged.
+  In - EDI = address, ECX = data
+  Corrupts RSI, R8-R11, and RCX and RDI once the data is stored*/
+static uint32_t *
+build_store_vga(codeblock_t *block, int size)
+{
+    uint32_t *to_c;
+    uint32_t *apart = NULL;
+
+    /*RSI = place in vram, R10 = spread*/
+    host_x86_MOV64_REG_IMM(block, REG_R9, (uint64_t) (uintptr_t) &vga_window);
+    host_x86_MOV32_REG_REG(block, REG_ESI, REG_EDI);
+    host_x86_SUB32_REG_IMM(block, REG_ESI, 0xa0000);
+    host_x86_MOV32_REG_BASE_OFFSET(block, REG_R8, REG_R9, offsetof(vga_window_t, len));
+    host_x86_CMP32_REG_REG(block, REG_ESI, REG_R8);
+    to_c = host_x86_JNB_long(block);
+    host_x86_MOV32_REG_BASE_OFFSET(block, REG_R10, REG_R9, offsetof(vga_window_t, spread));
+    host_x86_MOV32_REG_REG(block, REG_R8, REG_ESI);
+    host_x86_AND32_REG_REG(block, REG_R8, REG_R10);
+    host_x86_ADD32_REG_REG(block, REG_ESI, REG_R8);
+    host_x86_ADD32_REG_REG(block, REG_R8, REG_R8);
+    host_x86_ADD32_REG_REG(block, REG_ESI, REG_R8);
+
+    host_x86_MOV32_REG_BASE_OFFSET(block, REG_R8, REG_R9, offsetof(vga_window_t, charge) + ((size >> 1) * sizeof(int32_t)));
+    host_x86_SUB32_ABS_REG(block, &cpu_state._cycles, REG_R8);
+    host_x86_MOV8_ABS_IMM(block, &high_page, 0);
+
+    host_x86_MOV64_REG_BASE_OFFSET(block, REG_R11, REG_R9, offsetof(vga_window_t, changed));
+    host_x86_MOV32_REG_BASE_OFFSET(block, REG_R8, REG_R9, offsetof(vga_window_t, frames));
+    host_x86_MOV32_REG_REG(block, REG_EDI, REG_ESI);
+    host_x86_SHR32_IMM(block, REG_EDI, 12);
+    host_x86_MOV8_BASE_INDEX_REG(block, REG_R11, REG_RDI, REG_R8);
+
+    host_x86_MOV64_REG_BASE_OFFSET(block, REG_R9, REG_R9, offsetof(vga_window_t, vram));
+    if (size != 1) {
+        host_x86_TEST32_REG_IMM(block, REG_R10, 1);
+        apart = host_x86_JNZ_long(block);
+    }
+    if (size == 1)
+        host_x86_MOV8_BASE_INDEX_REG(block, REG_R9, REG_RSI, REG_ECX);
+    else if (size == 2)
+        host_x86_MOV16_BASE_INDEX_REG(block, REG_R9, REG_RSI, REG_ECX);
+    else
+        host_x86_MOV32_BASE_INDEX_REG(block, REG_R9, REG_RSI, REG_ECX);
+    host_x86_XOR32_REG_REG(block, REG_ESI, REG_ESI);
+    host_x86_RET(block);
+
+    if (apart) {
+        jump_long_here(apart);
+        for (int c = 0; c < size; c++) {
+            host_x86_MOV8_BASE_INDEX_REG(block, REG_R9, REG_RSI, REG_ECX);
+            host_x86_SHR32_IMM(block, REG_ECX, 8);
+            host_x86_ADD32_REG_IMM(block, REG_ESI, 4);
+        }
+        host_x86_XOR32_REG_REG(block, REG_ESI, REG_ESI);
+        host_x86_RET(block);
+    }
+
+    return to_c;
+}
+
 /*An aligned byte, word or dword store to a RAM page whose writes are tracked
   (page_lookup): what writemem*l() and mem_write_ram*_page() do, without the
   two calls. The store never reaches the next 64-byte chunk, so only one dirty
@@ -720,6 +783,9 @@ build_store_routine(codeblock_t *block, int size, int is_float)
         *branch_offset = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) branch_offset) - 1;
         nr_to_c = build_store_tracked(block, size, to_c);
 
+        /*No page_lookup entry*/
+        jump_long_here(to_c[0]);
+        to_c[0] = build_store_vga(block, size);
         for (int c = 0; c < nr_to_c; c++)
             jump_long_here(to_c[c]);
     } else
