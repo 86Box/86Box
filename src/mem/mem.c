@@ -1873,24 +1873,68 @@ mem_handler_map(mem_mapping_t *map)
     return map;
 }
 
-/* After a guest write to physical addr by a handler of map: the second one
-   to the VGA window since the last drop has it looked at. The first does not:
-   programs that write one byte for each port access would only lose by it.
-   The map cannot change without a flush, which clears vga_window.map. */
-static __inline void
-mem_vga_window_written(const mem_mapping_t *map, uint32_t addr)
+/* The rare writes to A0000-AFFFF: the first by a handler of map, and the
+   second since the last drop, which has the window looked at. The first does
+   not: programs that write one byte for each port access would only lose by
+   it. The map cannot change without a flush, which clears vga_window.map. */
+static __attribute__((noinline)) void
+mem_vga_window_look(const mem_mapping_t *map)
 {
-    if (((addr >> 16) != 0x000a) || (vga_window.seen == 2))
-        return;
-
     if (map != vga_window.map) {
+        vga_window_drop();
         vga_window.map   = map;
         vga_window.whole = 1;
         for (uint32_t c = 0xa0000; c < 0xb0000; c += MEM_GRANULARITY_SIZE)
             vga_window.whole &= (write_mapping[c >> MEM_GRANULARITY_BITS] == map);
     }
-    if ((++vga_window.seen == 2) && vga_window.whole && vga_window.set && !(cr0 >> 31) && !cpu_dr_armed && is_cpu_thread)
+    if ((++vga_window.seen == 2) && vga_window.whole && vga_window.set && is_cpu_thread)
         vga_window.set(map);
+}
+
+/* For the handler of a write to physical addr. set() comes before it: if it
+   takes the window, that write changes nothing it looked at. */
+static __inline mem_mapping_t *
+mem_write_handler_map(uint32_t addr)
+{
+    mem_mapping_t *map = write_mapping[addr >> MEM_GRANULARITY_BITS];
+
+    if (map && ((addr >> 16) == 0x000a) && !(cr0 >> 31) && !cpu_dr_armed) {
+        mem_vga_window_look(map);
+        return map;
+    }
+
+    return mem_handler_map(map);
+}
+
+/* The mapping whose handler an aligned guest write to *addr can go to without
+   anything else writemem*l() does, or NULL: a mem_hp hit, or paging off and
+   no RAM page. *addr becomes the physical address. The rare writes above go
+   the long way: a call here would have every write save registers for it. */
+static inline __attribute__((always_inline)) mem_mapping_t *
+mem_quick_write_map(uint32_t *addr)
+{
+    const mem_hp_entry_t *hp = mem_hp_lookup(*addr, 1);
+    mem_mapping_t        *map;
+
+    if (hp != NULL) {
+        *addr = (hp->phys | (*addr & 0xfff)) & rammask;
+        return write_mapping[*addr >> MEM_GRANULARITY_BITS];
+    }
+
+    if ((cr0 >> 31) || cpu_dr_armed || mem_held_num || page_lookup[*addr >> 12] || GDBSTUB_WATCHED(*addr))
+        return NULL;
+
+    mem_logical_addr = *addr;
+    high_page        = 0;
+    *addr &= rammask;
+    map = write_mapping[*addr >> MEM_GRANULARITY_BITS];
+    if ((map == vga_window.map) && (vga_window.seen != 1))
+        vga_window.seen++;
+    else if ((*addr >> 16) == 0x000a)
+        return NULL;
+    else
+        vga_window_drop();
+    return map;
 }
 
 uint8_t
@@ -1940,23 +1984,11 @@ readmembl(uint32_t addr)
     return 0xff;
 }
 
-void
-writemembl(uint32_t addr, uint8_t val)
+static __attribute__((noinline)) void
+writemembl_slow(uint32_t addr, uint8_t val)
 {
     mem_mapping_t *map;
     uint64_t       a;
-
-    const mem_hp_entry_t *hp;
-
-    if (((hp = mem_hp_lookup(addr, 1)) != NULL)) {
-        const uint32_t hp_addr = (hp->phys | (addr & 0xfff)) & rammask;
-
-        map = write_mapping[hp_addr >> MEM_GRANULARITY_BITS];
-        if (map && map->write_b) {
-            map->write_b(hp_addr, val, map->priv);
-            return;
-        }
-    }
 
     /* A held entry, as the table's hit before the call. */
     if (UNLIKELY(mem_held_num) && mem_held_before_call(addr, 0) && ((mem_held_hit = mem_held_w(addr)) != (uintptr_t) LOOKUP_INV)) {
@@ -1987,12 +2019,23 @@ writemembl(uint32_t addr, uint8_t val)
     }
     addr = (uint32_t) (addr64 & rammask);
 
-    map = mem_handler_map(write_mapping[addr >> MEM_GRANULARITY_BITS]);
+    map = mem_write_handler_map(addr);
     if (map && map->write_b) {
         mem_hp_fill(mem_logical_addr, addr64, map, 1);
         map->write_b(addr, val, map->priv);
-        mem_vga_window_written(map, addr);
     }
+}
+
+void
+writemembl(uint32_t addr, uint8_t val)
+{
+    uint32_t             phys = addr;
+    const mem_mapping_t *map  = mem_quick_write_map(&phys);
+
+    if (map && map->write_b)
+        map->write_b(phys, val, map->priv);
+    else
+        writemembl_slow(addr, val);
 }
 
 /* The physical address of an aligned access whose translate step walked
@@ -2256,24 +2299,12 @@ readmemwl(uint32_t addr)
     return 0xffff;
 }
 
-void
-writememwl(uint32_t addr, uint16_t val)
+static __attribute__((noinline)) void
+writememwl_slow(uint32_t addr, uint16_t val)
 {
     mem_mapping_t *map;
     uint64_t       a;
     uint32_t       va;
-
-    const mem_hp_entry_t *hp;
-
-    if (!(addr & 1) && ((hp = mem_hp_lookup(addr, 1)) != NULL)) {
-        const uint32_t hp_addr = (hp->phys | (addr & 0xfff)) & rammask;
-
-        map = write_mapping[hp_addr >> MEM_GRANULARITY_BITS];
-        if (map && map->write_w) {
-            map->write_w(hp_addr, val, map->priv);
-            return;
-        }
-    }
 
     /* A held entry, as the table's hit before the call. */
     if (UNLIKELY(mem_held_num) && mem_held_before_call(addr, 1) && ((mem_held_hit = mem_held_w(addr)) != (uintptr_t) LOOKUP_INV)) {
@@ -2354,12 +2385,11 @@ writememwl(uint32_t addr, uint16_t val)
     va   = addr;
     addr = addr64a[0] & rammask;
 
-    map = mem_handler_map(write_mapping[addr >> MEM_GRANULARITY_BITS]);
+    map = mem_write_handler_map(addr);
 
     if (map && map->write_w) {
         mem_hp_fill(va, addr64a[0], map, 1);
         map->write_w(addr, val, map->priv);
-        mem_vga_window_written(map, addr);
         if ((map->flags & MEM_MAPPING_EXTERNAL) && (cr0 >> 31) && agpgart_is_aperture(map))
             mem_ap_fill(va, 0);
         return;
@@ -2370,6 +2400,18 @@ writememwl(uint32_t addr, uint16_t val)
         map->write_b(addr + 1, val >> 8, map->priv);
         return;
     }
+}
+
+void
+writememwl(uint32_t addr, uint16_t val)
+{
+    uint32_t             phys = addr;
+    const mem_mapping_t *map  = (!(addr & 1)) ? mem_quick_write_map(&phys) : NULL;
+
+    if (map && map->write_w)
+        map->write_w(phys, val, map->priv);
+    else
+        writememwl_slow(addr, val);
 }
 
 /* Read a word from memory without MMU translation - results of previous MMU translation passed as array. */
@@ -2603,25 +2645,13 @@ readmemll(uint32_t addr)
     return 0xffffffff;
 }
 
-void
-writememll(uint32_t addr, uint32_t val)
+static __attribute__((noinline)) void
+writememll_slow(uint32_t addr, uint32_t val)
 {
     mem_mapping_t *map;
     int            i;
     uint64_t       a = 0x0000000000000000ULL;
     uint32_t       va;
-
-    const mem_hp_entry_t *hp;
-
-    if (!(addr & 3) && ((hp = mem_hp_lookup(addr, 1)) != NULL)) {
-        const uint32_t hp_addr = (hp->phys | (addr & 0xfff)) & rammask;
-
-        map = write_mapping[hp_addr >> MEM_GRANULARITY_BITS];
-        if (map && map->write_l) {
-            map->write_l(hp_addr, val, map->priv);
-            return;
-        }
-    }
 
     /* A held entry, as the table's hit before the call. */
     if (UNLIKELY(mem_held_num) && mem_held_before_call(addr, 3) && ((mem_held_hit = mem_held_w(addr)) != (uintptr_t) LOOKUP_INV)) {
@@ -2713,12 +2743,11 @@ writememll(uint32_t addr, uint32_t val)
     va   = addr;
     addr = addr64a[0] & rammask;
 
-    map = mem_handler_map(write_mapping[addr >> MEM_GRANULARITY_BITS]);
+    map = mem_write_handler_map(addr);
 
     if (map && map->write_l) {
         mem_hp_fill(va, addr64a[0], map, 1);
         map->write_l(addr, val, map->priv);
-        mem_vga_window_written(map, addr);
         if ((map->flags & MEM_MAPPING_EXTERNAL) && (cr0 >> 31) && agpgart_is_aperture(map))
             mem_ap_fill(va, 0);
         return;
@@ -2735,6 +2764,18 @@ writememll(uint32_t addr, uint32_t val)
         map->write_b(addr + 3, val >> 24, map->priv);
         return;
     }
+}
+
+void
+writememll(uint32_t addr, uint32_t val)
+{
+    uint32_t             phys = addr;
+    const mem_mapping_t *map  = (!(addr & 3)) ? mem_quick_write_map(&phys) : NULL;
+
+    if (map && map->write_l)
+        map->write_l(phys, val, map->priv);
+    else
+        writememll_slow(addr, val);
 }
 
 /* Read a long from memory without MMU translation - results of previous MMU translation passed as array. */

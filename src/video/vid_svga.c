@@ -2619,17 +2619,26 @@ svga_plain_vram(svga_t *svga, uint32_t addr)
     return &svga->vram[addr];
 }
 
-/* Write mode 0, set/reset off, no rotation or operation, bit mask FFh, the
-   64 KiB window in a graphics mode, RAM enabled. */
+/* The 64 KiB window in a graphics mode, RAM enabled, nothing odd about its
+   addresses. */
 static __inline int
-svga_is_plain(const svga_t *svga)
+svga_is_direct(const svga_t *svga)
 {
-    if (svga->writemode | svga->gdcreg[1] | (svga->gdcreg[3] & 0x1f) | (svga->gdcreg[8] ^ 0xff) |
-        ((svga->gdcreg[6] & 0x0d) ^ 0x05) | (~svga->miscout & 0x02) | svga->chain2_write |
+    if (((svga->gdcreg[6] & 0x0d) ^ 0x05) | (~svga->miscout & 0x02) | svga->chain2_write |
         (svga->adv_flags & (FLAG_ADDR_BY8 | FLAG_LATCH8)) | xga_active)
         return 0;
 
     return !svga->translate_address && (svga->timing.generation == video_timing_generation);
+}
+
+/* And write mode 0, set/reset off, no rotation or operation, bit mask FFh. */
+static __inline int
+svga_is_plain(const svga_t *svga)
+{
+    if (svga->writemode | svga->gdcreg[1] | (svga->gdcreg[3] & 0x1f) | (svga->gdcreg[8] ^ 0xff))
+        return 0;
+
+    return svga_is_direct(svga);
 }
 
 /* The short way for a write to A0000-AFFFF in mode 13h, Mode X and the like,
@@ -2702,6 +2711,36 @@ svga_write_plain(svga_t *svga, uint32_t addr, uint32_t val, const int nbytes)
     return 1;
 }
 
+/* The same for writes with a bit mask, latches, set/reset and so on in the
+   16-colour modes. */
+static inline __attribute__((always_inline)) int
+svga_write_latched(svga_t *svga, uint32_t addr, uint32_t val, const int nbytes)
+{
+    const video_timing_t *timing = &svga->timing;
+    const uint8_t         planes = svga->writemask & 0x0f;
+    const latched_write_t lw     = svga_latched_write_setup(svga);
+    uint8_t              *vram;
+
+    addr &= 0x1ffff;
+    if (!svga_is_direct(svga) || (lw.mode > 3) || svga->chain4 || svga->fb_only || !planes || (addr > (0x10000U - nbytes)))
+        return 0;
+    addr += svga->write_bank;
+    if (addr > (0xffffffffU - nbytes))
+        return 0;
+
+    for (int i = 0; i < nbytes; i++, val >>= 8) {
+        if ((vram = svga_plain_vram(svga, (addr + i) << 2)) != NULL)
+            svga_store_planes(vram, 0, svga_latched_write_value(&lw, val & 0xff), planes, 4);
+    }
+
+    if (nbytes == 1)
+        cycles -= timing->write_b;
+    else
+        cycles -= svga_slow_charge(svga, (nbytes == 2) ? timing->write_w : timing->write_l, timing->write_b);
+
+    return 1;
+}
+
 /* Lets compiled code do the writes to A0000-AFFFF (vga_window), if every
    aligned one is as svga_write_plain() or, with svga->fast set, the direct
    store of svga_writew_common() does it: to all planes in the chain-4 modes
@@ -2763,11 +2802,19 @@ svga_window_set(const mem_mapping_t *map)
     vga_window.len       = 0x10000;
 }
 
+/* Not inlined, so that plain writes save no registers for it. */
+static __attribute__((noinline)) void
+svga_write_other(uint32_t addr, uint8_t val, void *priv)
+{
+    if (!svga_write_latched((svga_t *) priv, addr, val, 1))
+        svga_write_common(addr, val, 0, priv);
+}
+
 void
 svga_write(uint32_t addr, uint8_t val, void *priv)
 {
     if (!svga_write_plain((svga_t *) priv, addr, val, 1))
-        svga_write_common(addr, val, 0, priv);
+        svga_write_other(addr, val, priv);
 }
 
 void
@@ -3072,7 +3119,7 @@ svga_writew_common(uint32_t addr, uint16_t val, uint8_t linear, void *priv)
     svga_t *svga = (svga_t *) priv;
 
     if (!svga->fast) {
-        if (!linear && svga_write_plain(svga, addr, val, 2))
+        if (!linear && (svga_write_plain(svga, addr, val, 2) || svga_write_latched(svga, addr, val, 2)))
             return;
 
         int bus_cycles = cycles - svga_slow_charge(svga, video_timing_get(&svga->timing)->write_w, video_timing_get(&svga->timing)->write_b);
@@ -3137,7 +3184,7 @@ svga_writel_common(uint32_t addr, uint32_t val, uint8_t linear, void *priv)
     svga_t *svga = (svga_t *) priv;
 
     if (!svga->fast) {
-        if (!linear && svga_write_plain(svga, addr, val, 4))
+        if (!linear && (svga_write_plain(svga, addr, val, 4) || svga_write_latched(svga, addr, val, 4)))
             return;
 
         int bus_cycles = cycles - svga_slow_charge(svga, video_timing_get(&svga->timing)->write_l, video_timing_get(&svga->timing)->write_b);

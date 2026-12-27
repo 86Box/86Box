@@ -381,12 +381,13 @@ build_store_vga(codeblock_t *block, int size)
     uint32_t *to_c;
     uint32_t *apart = NULL;
 
-    /*X9 = place in vram, W6 = spread*/
+    /*len alone: a drop may have just stored it. X9 = place in vram, W6 = spread*/
     host_arm64_MOVX_IMM(block, REG_X3, (uint64_t) &vga_window);
     host_arm64_SUB_IMM(block, REG_W4, REG_W0, 0xa0000);
-    host_arm64_LDP_IMM_W(block, REG_W5, REG_W6, REG_X3, offsetof(vga_window_t, len));
+    host_arm64_LDR_IMM_W(block, REG_W5, REG_X3, offsetof(vga_window_t, len));
     host_arm64_CMP_REG(block, REG_W4, REG_W5);
     to_c = host_arm64_BCS_(block);
+    host_arm64_LDR_IMM_W(block, REG_W6, REG_X3, offsetof(vga_window_t, spread));
     host_arm64_AND_REG(block, REG_W8, REG_W4, REG_W6, 0);
     host_arm64_ADD_REG(block, REG_W9, REG_W4, REG_W8, 0);
     host_arm64_ADD_REG(block, REG_W9, REG_W9, REG_W8, 1);
@@ -428,9 +429,8 @@ build_store_vga(codeblock_t *block, int size)
     return to_c;
 }
 
-_Static_assert(offsetof(vga_window_t, changed) == offsetof(vga_window_t, vram) + 8
-                   && offsetof(vga_window_t, spread) == offsetof(vga_window_t, len) + 4,
-               "vga_window's vram and changed, len and spread are loaded as pairs");
+_Static_assert(offsetof(vga_window_t, changed) == offsetof(vga_window_t, vram) + 8,
+               "vga_window's vram and changed are loaded as a pair");
 
 /*An aligned byte, word or dword store to a RAM page whose writes are tracked
   (page_lookup): what writemem*l() and mem_write_ram*_page() do, without the
