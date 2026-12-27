@@ -340,6 +340,11 @@ int courier_settings_set_country(uint8_t *settings, const uint8_t *rom, size_t r
     const uint8_t *entry = country_entry(rom, rom_size, country);
     if (!entry || courier_settings_set(settings, "COUNTRY", country) < 0) return -1;
     for (const auto &x : TIMES) courier_settings_set(settings, x.name, entry[x.at]);
+    // The byte before S39 has the signal made louder by up to 15 dB, which S39 takes
+    // back. Where it is 0 the level is the usual one.
+    uint8_t factory[COURIER_SETTINGS_SIZE];
+    courier_settings_factory(factory);
+    courier_settings_set(settings, "S39", entry[49] ? entry[49] : courier_settings_get(factory, "S39"));
     return 0;
 }
 

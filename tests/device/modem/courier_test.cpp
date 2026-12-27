@@ -329,6 +329,7 @@ TEST(CourierBoard, FindsTheCountriesOfItsFirmware)
         rom[0x1000 + entry + 26] = 55;
         rom[0x1000 + entry + 30] = 3;
         rom[0x1000 + entry + 37] = 85;
+        rom[0x1000 + entry + 49] = 13;
         EXPECT_EQ(courier_settings_set_country(settings.data(), rom.data(), rom.size(), 3), -1);
         EXPECT_EQ(settings, factory());
         if (entry != 121)
@@ -339,6 +340,9 @@ TEST(CourierBoard, FindsTheCountriesOfItsFirmware)
         EXPECT_EQ(courier_settings_get(settings.data(), "S7"), 55);
         EXPECT_EQ(courier_settings_get(settings.data(), "S8"), 3);
         EXPECT_EQ(courier_settings_get(settings.data(), "S11"), 85);
+        EXPECT_EQ(courier_settings_get(settings.data(), "S39"), 13);
+        EXPECT_EQ(courier_settings_set_country(settings.data(), rom.data(), rom.size(), 0), 0);
+        EXPECT_EQ(courier_settings_get(settings.data(), "S39"), 8); /* the table has 0 */
         EXPECT_TRUE(courier_settings_valid(settings.data()));
     }
 }
