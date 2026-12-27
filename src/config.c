@@ -764,7 +764,7 @@ load_machine(void)
         { .old = "deskpro386_05_1988", .new = "deskpro386", .new_bios = "deskpro386_05_1988" },
         { .old = "mr495", .new = "ami495", .new_bios = "mr495" },
         { .old = "403tg_d", .new = "403tg", .new_bios = "403tg_d" },
-        { .old = "403tg_d_mr", .new = "403tg", .new_bios = "403tg_d_mr" },
+        { .old = "403tg_d_mr", .new = "403tg", .new_bios = "403tg_mr" },
         { .old = "aptiva510", .new = "pc330_6573", .new_bios = "aptiva510" },
         { .old = "ambradp60", .new = "batman", .new_bios = "ambradp60" },
         { .old = "dellxp60", .new = "batman", .new_bios = "dellxp60" },
@@ -1040,6 +1040,10 @@ load_video(void)
             p = (char *) malloc((strlen("cl_gd5422_boca_isa") + 1) * sizeof(char));
             strcpy(p, "cl_gd5422_boca_isa");
             free_p = 1;
+        } else if (!strcmp(p, "radius_isa")) {
+            p = (char *) malloc((strlen("v7_vram_2_ergo") + 1) * sizeof(char));
+            strcpy(p, "v7_vram_2_ergo");
+            free_p = 1;
         }
         const device_t *gfx_dev = video_get_video_from_old_internal_name(p);
         if (gfx_dev == NULL) {
@@ -1125,6 +1129,8 @@ load_video(void)
         char key[32];
         snprintf(key, sizeof(key), "gfxcard_%d", i + 1);
         p = ini_section_get_string(cat, key, "none");
+        if (!strcmp(p, "radius_isa"))
+            p = "v7_vram_2_ergo";
         const device_t *gfx_dev = video_get_video_from_old_internal_name(p);
         if (gfx_dev == NULL)
             gfxcard[i] = config_known(video_get_video_from_internal_name(p), STRING_UNSUPPORTED_VIDEO, p);
@@ -2436,7 +2442,8 @@ load_hard_disks(void)
                 break;
         }
         p                   = ini_section_get_string(cat, temp, tmp2);
-        hdd[c].speed_preset = hdd_preset_get_from_internal_name(p);
+        /* Migrate the old name of the Toshiba MK2101MAN from v6.0. */
+        hdd[c].speed_preset = hdd_preset_get_from_internal_name(!strcmp(p, "HDD2616") ? "MK2101MAN" : p);
 
         /* Audio Profile */
         sprintf(temp, "hdd_%02i_audio", c + 1);
@@ -2758,7 +2765,11 @@ load_floppy_and_cdrom_drives(void)
                                        cdrom[c].bus_type == CDROM_BUS_HITACHI ? "hitachi_1503s" :
                                        cdrom[c].bus_type == CDROM_BUS_MKE ? "cr563" : "86cd");
         /* TODO: Configuration migration, remove when no longer needed. */
-        int cdrom_type = cdrom_get_from_internal_name(!strcmp(p, "goldstar") ? "goldstar_r560b" : p);
+        if (!strcmp(p, "goldstar"))
+            p = "goldstar_r560b";
+        else if (!strcmp(p, "toshiba_6720b"))
+            p = "toshiba_6702b";
+        int cdrom_type = cdrom_get_from_internal_name(p);
         if (cdrom_type == -1) {
             cdrom_type = cdrom_get_from_name(p);
             if (cdrom_type == -1)

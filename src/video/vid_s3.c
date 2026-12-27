@@ -15264,7 +15264,7 @@ static const device_config_t s3_vision968_pci_config[] = {
             },
             {
                 .name          = "miroVIDEO 40SV Ergo",
-                .internal_name = "mirovideo40sv_pcii",
+                .internal_name = "mirovideo40sv_pci",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,
                 .local         = S3_MIROVIDEO40SV_ERGO_968,
