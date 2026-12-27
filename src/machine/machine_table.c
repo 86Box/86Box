@@ -26502,7 +26502,7 @@ const machine_t machines[] = {
             .max_multi   = 8.0
         },
         .bus_flags = MACHINE_PS2_AGP | MACHINE_BUS_USB,
-        .flags     = MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_NIC | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has (optional) internal video: ATI 3D Rage Pro PCI */
+        .flags     = MACHINE_VIDEO | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_APM | MACHINE_ACPI | MACHINE_NIC | MACHINE_USB | MACHINE_UART_DUAL, /* Machine has (optional) internal video: ATI 3D Rage Pro, on the AGP bus */
         .ram       = {
             .min  = 8192,
             .max  = 786432,
@@ -26523,7 +26523,7 @@ const machine_t machines[] = {
         .device                   = NULL,
         .kbd_device               = NULL,
         .fdc_device               = NULL,
-        .vid_device               = NULL,
+        .vid_device               = &mach64ragepro_onboard_device,
         .snd_device               = &cs4235_onboard_device,
         .net_device               = &i82558b_onboard_device,
         .aliases                  = { "Fujitsu ErgoPro x564", "Fujitsu ErgoPro x565", "" }

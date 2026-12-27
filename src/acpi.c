@@ -3300,6 +3300,11 @@ acpi_reset(void *priv)
            - Bit 5: Must be cleared to avoid the password violated error.
            - Bit 6: OEM mode(?) - Hides Acer logo and copyright string in POST when cleared. */
         dev->regs.gpireg[1] = 0xdf;
+    else if (machines[machine].init == machine_at_ergox365_init)
+        /* Fujitsu ErgoPro x365:
+           - Bit 5 (GPI13): On-board video populated when clear - the BIOS copies the video BIOS
+                            out of its flash (for the device at bus 1, device 0) only then. */
+        dev->regs.gpireg[1] = (gfxcard[0] == VID_INTERNAL) ? 0xdf : 0xff;
     else
         dev->regs.gpireg[1] = 0xff;
     /* A-Trend ATC7020BXII:
