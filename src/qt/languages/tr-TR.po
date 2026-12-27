@@ -1,14 +1,14 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 15:05+0000\n"
-"Last-Translator: Hisuzu <185547947+sentogahara@users.noreply.github.com>\n"
+"PO-Revision-Date: 2026-12-27 08:52+0000\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Turkish <https://weblate.86box.net/projects/86box/86box/tr/>\n"
 "Language: tr-TR\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: tr_TR\n"
 "X-Source-Language: en_US\n"
 
@@ -2295,7 +2295,7 @@ msgid "Virtual machine \"%1\" (%2) will be cloned into:"
 msgstr "Sanal makine \"%1\" (%2) şuraya klonlanacaktır:"
 
 msgid "Directory %1 already exists"
-msgstr "Dizin &1 zaten var"
+msgstr "Dizin %1 zaten var"
 
 msgid "You cannot use the following characters in the name: %1"
 msgstr "İsimde şu karakterleri kullanamazsınız: %1"
@@ -2498,7 +2498,7 @@ msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads,
 msgstr ""
 "Tespit edilen blok aygıtı: %1\n"
 "Boyut: %2 MB\n"
-"Geometri: &3 silindir, %4 kafa, %5 sektör"
+"Geometri: %3 silindir, %4 kafa, %5 sektör"
 
 msgid "Failed to write the disk image."
 msgstr "Disk görüntüsüne yazma başarısız."
@@ -2763,10 +2763,10 @@ msgid "Triggers (combined)"
 msgstr ""
 
 msgid "%1 (X axis)"
-msgstr "1 (X ekseni)"
+msgstr "%1 (X ekseni)"
 
 msgid "%1 (Y axis)"
-msgstr "1 (Y ekseni)"
+msgstr "%1 (Y ekseni)"
 
 msgid "No devices."
 msgstr "Herhangi bir aygıt yok."

@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-20 11:47+0000\n"
-"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
+"PO-Revision-Date: 2026-12-27 09:02+0000\n"
+"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
 "Language-Team: Japanese <https://weblate.86box.net/projects/86box/86box/ja/>"
 "\n"
 "Language: ja-JP\n"
@@ -968,10 +968,10 @@ msgid "Onboard %1"
 msgstr "内蔵%1"
 
 msgid "Onboard S3 86C928 (1 MB, An/U8W)"
-msgstr "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr "内蔵 S3 86C928 (1 MB, An/U8W)"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
-msgstr "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr "WSN-V MPEG ボード (MELCO MBO-D, S3 Scenic/MX2)"
 
 msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
 msgstr "WSN-V FM sound board (MELCO SRO-F, YMF288)"
@@ -1866,7 +1866,7 @@ msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
 msgid "Front panel CPU clock"
-msgstr ""
+msgstr "フロントパネル CPU クロック"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 5インチ固定ディスクインタフェースボード"
@@ -2102,7 +2102,7 @@ msgstr[0] "%n 台のマシンがアクティブ"
 
 msgid " (+%n more)"
 msgid_plural " (+%n more)"
-msgstr[0] "(さらに +%n 台)"
+msgstr[0] " (さらに +%n 台)"
 
 msgid "%n machine(s) are currently active. Are you sure you want to exit the VM manager anyway?"
 msgid_plural "%n machines are currently active. Are you sure you want to exit the VM manager anyway?"
