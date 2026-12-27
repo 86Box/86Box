@@ -1918,6 +1918,9 @@ msgstr "Αρχικοποίηση διακόπτη μνήμης κατά την �
 msgid "Onboard FM sound (SW7)"
 msgstr "Ενσωματωμένος ήχος FM (SW7)"
 
+msgid "Cache error with newer AMD K6 CPUs"
+msgstr ""
+
 msgid "Floppy port switching (SW3-1)"
 msgstr "Εναλλαγή θύρας μονάδας δισκέτας (SW3-1)"
 

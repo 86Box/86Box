@@ -517,6 +517,14 @@ SettingsMachine::updateCpuSpeeds(int preferredSpeed)
                                : QString::fromUtf8(entry->name);
             uint8_t cpuFlags = entry->cpu_flags;
 
+            /* A board that runs the CPU off its rated clock (PC-9821An): show
+               the clock it gets. The flags are about the rated one. */
+            const uint32_t boardSpeed = cpu_board_speed(machineId, cpuFamily, entry);
+            if ((machines[machineId].init == machine_pc9821an_init) && (boardSpeed != entry->rspeed)) {
+                cpuName = cpuName.append(" (%1 MHz)").arg(boardSpeed / 1000000);
+                cpuFlags &= ~(CPU_UNDERCLOCK | CPU_OVERCLOCK);
+            }
+
             if (cpuFlags & CPU_UNDERCLOCK)
                 cpuName = cpuName.append(" (%1)").arg(tr("Underclocked"));
             else if (cpuFlags & CPU_OVERCLOCK)

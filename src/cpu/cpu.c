@@ -464,7 +464,21 @@ cpu_select_clock(void)
     else {
         cpu_slowed        = *base;
         cpu_slowed.rspeed = speed;
-        cpu_s             = &cpu_slowed;
+
+        /* If the board runs the CPU at another multiple of its bus than the
+           entry's, memory and the external cache stay at the bus's speed: 6
+           and 3 bus clocks. */
+        const uint32_t board = machine_pc98_cpu_board_speed(machine, cpu_f->internal_name, base->rspeed, base->multi);
+        const double   multi = board ? ((double) board / machines[machine].cpu.max_bus) : base->multi;
+        if (multi != base->multi) {
+            cpu_slowed.multi              = multi;
+            cpu_slowed.mem_read_cycles    = (int8_t) ceil(multi * 6.0);
+            cpu_slowed.mem_write_cycles   = cpu_slowed.mem_read_cycles;
+            cpu_slowed.cache_read_cycles  = (int8_t) ceil(multi * 3.0);
+            cpu_slowed.cache_write_cycles = cpu_slowed.cache_read_cycles;
+        }
+
+        cpu_s = &cpu_slowed;
     }
 }
 
@@ -758,8 +772,7 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
          * Owners also fitted these on interposers, offered as 86Box offers
          * slotkets: a P54C 120 or 150, or a K5 PR150 (105 MHz, 1.75x), on a
          * multiplier interposer (MTC-40001), and a Cyrix 6x86 PR150+
-         * (120 MHz) on an A20 interposer (MTSA-M1T, PK-686P125).  Upgrades
-         * needing CPU speeds 86Box has no 60 MHz entry for are not offered. */
+         * (120 MHz) on an A20 interposer (MTSA-M1T, PK-686P125). */
         const int p54c = !strcmp(cpu_family->internal_name, "pentium_p54c") &&
                          (((cpu_s->rspeed == 90000000) && (cpu_s->multi == 1.5)) ||
                           ((cpu_s->rspeed == 120000000) && (cpu_s->multi == 2.0)) ||
@@ -770,8 +783,8 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
                          (((cpu_s->rspeed == 90000000) && (cpu_s->multi == 1.5)) ||
                           ((cpu_s->rspeed == 105000000) && (cpu_s->multi == 1.75)));
         const int cx   = !strcmp(cpu_family->internal_name, "cx6x86") && cpu_s->rspeed == 120000000 && cpu_s->multi == 2.0;
-        /* 66 MHz parts on interposers, run at 60 MHz times their multiplier
-         * (cpu_select_clock()); the interposer supplies their voltage. */
+        /* Parts run off their rated clock (pc9821an_cpus[] in m_pc9821.c,
+         * cpu_select_clock()); interposers supply their voltage. */
         if (machine_pc98_cpu_board_speed(machine, cpu_family->internal_name, cpu_s->rspeed, cpu_s->multi))
             return 1;
         if (!(p54c || wc || k5 || cx))
@@ -1436,7 +1449,7 @@ cpu_set(void)
     else
         cpu_busspeed = cpu_s->rspeed;
     cpu_multi  = (int) ceil(cpu_s->multi);
-    cpu_dmulti = cpu_s->multi;
+    cpu_dmulti = cpu_f->cpus[cpu_effective].multi; /* the CPU's own, for amd_k6_bf() */
     ccr0 = ccr1 = ccr2 = ccr3 = ccr4 = ccr5 = ccr6 = ccr7 = 0;
     ccr4 = 0x85;
 

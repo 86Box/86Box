@@ -116,6 +116,13 @@ static const device_config_t pc9821an_config[] = {
             { .description = ""                         }
         }
     },
+    /* Off: the new-core K6s pass the ITF's cache test (pc9821_cache.c). */
+    {
+        .name        = "k6_cache_error",
+        .description = "Cache error with newer AMD K6 CPUs",
+        .type        = CONFIG_BINARY,
+        .default_int = 1
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -148,29 +155,57 @@ static const device_t pc9821an_motherboard_device = {
     .config        = NULL
 };
 
-/* The PC-9821An's bus runs at 60 MHz whatever CPU is fitted.  Owners ran
- * 66 MHz parts on multiplier and voltage interposers, at 60 MHz times their
- * multiplier: a Pentium 200 at 180 MHz, a WinChip 2A 233 or Cyrix MII
- * PR300 at 210 MHz, an old-core AMD K6-2 333 (66 MHz x 5) at 300 MHz.  The
- * new-core K6-2s give CACHE ERROR on a real An, so are not offered.  The An offers those CPU table entries
- * (cpu_is_eligible()) and cpu_select_clock() runs them at the clock
- * returned here; 0 means the entry's own clock. */
+/* CPUs the PC-9821An takes only off their rated clock.  Its bus is fixed at
+ * 60 MHz, so each CPU table entry here runs at 60 MHz times "board_multi",
+ * as owners ran it (doc/specifications/pc98-an-experimental.md).  Those
+ * marked N4 or NV4 stand for a CPU on that Melco accelerator, which feeds it
+ * twice the board's clock: 120 MHz x 4 is 8 times the board's.
+ * The new-core K6-2s, the K6-III and the "+" versions give CACHE ERROR and
+ * run with the L1 off, as on a real An (pc9821_cache.c), unless the machine's
+ * "k6_cache_error" setting is off. */
+static const struct {
+    const char *family;
+    uint32_t    rspeed;
+    double      multi;
+    double      board_multi;
+} pc9821an_cpus[] = {
+    // clang-format off
+    { "pentium_p54c", 200000000, 3.0, 3.0 },
+    { "pentium_p55c", 200000000, 3.0, 3.0 },
+    { "pentium_p55c", 233333333, 3.5, 3.5 },
+    { "winchip2a",    233333333, 3.5, 3.5 },
+    { "mii",          233333333, 3.5, 3.5 },
+    { "k6_m6",        233333333, 3.5, 3.5 },
+    { "k6_m7",        233333333, 3.5, 3.5 },
+    { "k6_2",         300000000, 3.0, 5.0 }, /* old core */
+    { "k6_2",         333333333, 5.0, 5.5 }, /* old core */
+    { "k6_2",         366666666, 5.5, 5.5 },
+    { "k6_2",         400000000, 6.0, 6.0 },
+    { "k6_2p",        366666666, 5.5, 5.5 },
+    { "k6_2p",        400000000, 6.0, 6.0 },
+    { "k6_2p",        450000000, 4.5, 9.0 }, /* NV4 */
+    { "k6_3",         300000000, 3.0, 6.0 },
+    { "k6_3",         350000000, 3.5, 7.0 }, /* N4 */
+    { "k6_3",         366666666, 5.5, 5.5 },
+    { "k6_3",         400000000, 4.0, 8.0 }, /* N4 */
+    { "k6_3",         450000000, 4.5, 9.0 }, /* N4 */
+    { "k6_3p",        300000000, 3.0, 6.0 },
+    { "k6_3p",        366666666, 5.5, 5.5 },
+    { "k6_3p",        450000000, 4.5, 9.0 }  /* NV4 */
+    // clang-format on
+};
+
+/* The clock the machine runs a CPU table entry at, or 0 for the entry's own. */
 uint32_t
 machine_pc98_cpu_board_speed(int m, const char *family, uint32_t rspeed, double multi)
 {
-    if ((machines[m].init != machine_pc9821an_init) || (family == NULL) || (multi == 0.0))
+    if ((machines[m].init != machine_pc9821an_init) || (family == NULL))
         return 0;
 
-    /* Only entries rated for a 66 MHz bus. */
-    const double bus = rspeed / multi;
-    if ((bus < 66000000.0) || (bus > 67000000.0))
-        return 0;
-
-    if ((!strcmp(family, "pentium_p54c") && (multi == 3.0)) ||
-        (!strcmp(family, "winchip2a") && (multi == 3.5)) ||
-        (!strcmp(family, "mii") && (multi == 3.5)) ||
-        (!strcmp(family, "k6_2") && (multi == 5.0)))
-        return (uint32_t) (60000000.0 * multi);
+    for (size_t i = 0; i < (sizeof(pc9821an_cpus) / sizeof(pc9821an_cpus[0])); i++) {
+        if (!strcmp(family, pc9821an_cpus[i].family) && (rspeed == pc9821an_cpus[i].rspeed) && (multi == pc9821an_cpus[i].multi))
+            return (uint32_t) (60000000.0 * pc9821an_cpus[i].board_multi);
+    }
 
     return 0;
 }

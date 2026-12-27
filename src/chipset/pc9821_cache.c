@@ -35,6 +35,18 @@
  *          bit 0 of the byte read back from 56h:28h through ports A1h-A9h is
  *          set.
  *
+ *          The new-core AMD K6-2 (model 8, steppings 8-F), K6-III and their "+"
+ *          versions give CACHE ERROR on a real PC-9821An; the old-core K6-2
+ *          does not.  Their data prefetch explains it: with EFER.DPE set, the
+ *          default after reset, a read miss is "conditionally followed" by a
+ *          fetch of the other line of the 64-byte sector (AMD 21850J Table 13,
+ *          21918B), so the second line's first read is a hit where the ITF
+ *          expects a miss.  Measured on a K6-2+ (05D4h) in a PC-9821V200: the
+ *          other line, first or second, was cached after every miss with DPE
+ *          set and after none with it clear.  That board has no miss latch, so
+ *          the effect on the An's test is inferred from the ITF's code.  The
+ *          An's "k6_cache_error" machine setting turns this off.
+ *
  *          Ports 063Dh/063Fh (optional 2nd cache board) are left unclaimed so
  *          reads return FFh (no L2 cache board installed).
  *
@@ -48,6 +60,7 @@
 #include <string.h>
 
 #include <86box/86box.h>
+#include "cpu.h"
 #include <86box/device.h>
 #include <86box/io.h>
 #include <86box/mem.h>
@@ -64,6 +77,7 @@ typedef struct pc9821_cache_t {
     uint8_t       lines[PC9821_CACHE_MAX_LINES / 8];
     uint8_t       miss;
     uint8_t       line_shift;
+    uint8_t       k6_prefetch;
     mem_mapping_t mon_map;
 } pc9821_cache_t;
 
@@ -81,6 +95,14 @@ pc9821_cache_set_mon(pc9821_cache_t *dev, int enable)
     flushmmucache();
 }
 
+/* Whether a read miss on one line of a 64-byte sector also fills the other.
+ * This follows the prefetch enable bit, not the CPU's signature. */
+static int
+pc9821_cache_prefetches(const pc9821_cache_t *dev)
+{
+    return dev->k6_prefetch && is_k6 && (msr.amd_efer & 0x02ULL) && !(cr0 & 0x40000000);
+}
+
 static uint8_t
 pc9821_cache_read_b(uint32_t addr, void *priv)
 {
@@ -91,6 +113,10 @@ pc9821_cache_read_b(uint32_t addr, void *priv)
     if (!(dev->lines[line >> 3] & bit)) {
         dev->lines[line >> 3] |= bit;
         dev->miss              = 1;
+
+        /* Both lines of a sector are in the same byte. */
+        if (pc9821_cache_prefetches(dev))
+            dev->lines[line >> 3] |= (uint8_t) (1u << ((line ^ 1u) & 7u));
     }
 
     /* MEM_MAPPING_CPU_ONLY leaves read_mapping_bus on ram_low_mapping, and
@@ -154,9 +180,10 @@ pc9821_cache_init(const device_t *info)
     /* local 0: Ap2 ITF, 8 KiB at 8000h.  local 1: BX4 ITF, up to 32 KiB at
      * 58000h.  local 2: An ITF, 8000h..49FFFh in the Pentium's 32-byte
      * lines. */
-    dev->base       = (info->local == 1) ? 0x00058000u : 0x00008000u;
-    dev->size       = (info->local == 1) ? 0x00008000u : ((info->local == 2) ? 0x00042000u : 0x00002000u);
-    dev->line_shift = (info->local == 2) ? 5u : 4u;
+    dev->base        = (info->local == 1) ? 0x00058000u : 0x00008000u;
+    dev->size        = (info->local == 1) ? 0x00008000u : ((info->local == 2) ? 0x00042000u : 0x00002000u);
+    dev->line_shift  = (info->local == 2) ? 5u : 4u;
+    dev->k6_prefetch = (info->local == 2) && machine_get_config_int("k6_cache_error");
     mem_mapping_add(&dev->mon_map, dev->base, dev->size,
                     pc9821_cache_read_b, NULL, NULL,
                     NULL, NULL, NULL,
