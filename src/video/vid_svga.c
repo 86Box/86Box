@@ -2302,7 +2302,7 @@ typedef struct latched_write_t {
     uint8_t  plain; /* write mode 0 stores the rotated byte as it is */
 } latched_write_t;
 
-static __inline latched_write_t
+static inline __attribute__((always_inline)) latched_write_t
 svga_latched_write_setup(const svga_t *svga)
 {
     latched_write_t lw;
@@ -2620,7 +2620,7 @@ svga_plain_vram(svga_t *svga, uint32_t addr)
 }
 
 /* The 64 KiB window in a graphics mode, RAM enabled, nothing odd about its
-   addresses. */
+   addresses but translate_address(). */
 static __inline int
 svga_is_direct(const svga_t *svga)
 {
@@ -2628,7 +2628,7 @@ svga_is_direct(const svga_t *svga)
         (svga->adv_flags & (FLAG_ADDR_BY8 | FLAG_LATCH8)) | xga_active)
         return 0;
 
-    return !svga->translate_address && (svga->timing.generation == video_timing_generation);
+    return svga->timing.generation == video_timing_generation;
 }
 
 /* And write mode 0, set/reset off, no rotation or operation, bit mask FFh. */
@@ -2638,7 +2638,7 @@ svga_is_plain(const svga_t *svga)
     if (svga->writemode | svga->gdcreg[1] | (svga->gdcreg[3] & 0x1f) | (svga->gdcreg[8] ^ 0xff))
         return 0;
 
-    return svga_is_direct(svga);
+    return !svga->translate_address && svga_is_direct(svga);
 }
 
 /* The short way for a write to A0000-AFFFF in mode 13h, Mode X and the like,
@@ -2711,26 +2711,33 @@ svga_write_plain(svga_t *svga, uint32_t addr, uint32_t val, const int nbytes)
     return 1;
 }
 
-/* The same for writes with a bit mask, latches, set/reset and so on in the
-   16-colour modes. */
+/* The same for the 16-colour modes: with a bit mask, latches, set/reset and
+   so on, and for cards that translate addresses. */
 static inline __attribute__((always_inline)) int
 svga_write_latched(svga_t *svga, uint32_t addr, uint32_t val, const int nbytes)
 {
     const video_timing_t *timing = &svga->timing;
     const uint8_t         planes = svga->writemask & 0x0f;
-    const latched_write_t lw     = svga_latched_write_setup(svga);
-    uint8_t              *vram;
+    latched_write_t       lw;
 
     addr &= 0x1ffff;
-    if (!svga_is_direct(svga) || (lw.mode > 3) || svga->chain4 || svga->fb_only || !planes || (addr > (0x10000U - nbytes)))
+    if (svga->chain4 || svga->fb_only || (svga->writemode > 3) || !planes || !svga_is_direct(svga) || (addr > (0x10000U - nbytes)))
         return 0;
     addr += svga->write_bank;
     if (addr > (0xffffffffU - nbytes))
         return 0;
 
+    lw = svga_latched_write_setup(svga);
     for (int i = 0; i < nbytes; i++, val >>= 8) {
-        if ((vram = svga_plain_vram(svga, (addr + i) << 2)) != NULL)
-            svga_store_planes(vram, 0, svga_latched_write_value(&lw, val & 0xff), planes, 4);
+        uint32_t a = ((addr + i) << 2) & svga->decode_mask;
+
+        if (svga->translate_address)
+            a = svga->translate_address(a, svga);
+        if (a >= svga->vram_max)
+            continue;
+        a &= svga->vram_mask;
+        svga->changedvram[a >> 12] = svga->monitor->mon_changeframecount;
+        svga_store_planes(svga->vram, a, svga_latched_write_value(&lw, val & 0xff), planes, 4);
     }
 
     if (nbytes == 1)
@@ -2757,7 +2764,8 @@ svga_window_set(const mem_mapping_t *map)
     uint32_t              base;
     uint32_t              bits;
 
-    if ((map->write_b != svga_write) || (map->write_w != svga_writew) || (map->write_l != svga_writel))
+    /* A card without a handler for words or dwords gets them in parts. */
+    if ((map->write_b != svga_write) || (map->write_w && (map->write_w != svga_writew)) || (map->write_l && (map->write_l != svga_writel)))
         return;
 
     planes = svga->writemask & 0x0f;
@@ -2799,6 +2807,10 @@ svga_window_set(const mem_mapping_t *map)
     vga_window.charge[0] = timing->write_b;
     vga_window.charge[1] = svga->fast ? timing->write_w : svga_slow_charge(svga, timing->write_w, timing->write_b);
     vga_window.charge[2] = svga->fast ? timing->write_l : svga_slow_charge(svga, timing->write_l, timing->write_b);
+    if (!map->write_w)
+        vga_window.charge[1] = 2 * vga_window.charge[0];
+    if (!map->write_l)
+        vga_window.charge[2] = 2 * vga_window.charge[1];
     vga_window.len       = 0x10000;
 }
 
