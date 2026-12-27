@@ -3551,7 +3551,7 @@ static void
 banshee_overlay_put_line(const svga_t *svga, uint32_t *restrict p, const uint32_t *restrict line, const int displine)
 {
     banshee_t     *banshee = (banshee_t *) svga->priv;
-    const int      count   = svga->overlay_latch.cur_xsize;
+    int            count   = svga->overlay_latch.cur_xsize;
     const uint32_t y       = displine - svga->y_add;
     const int      bpp     = VIDPROCCFG_DESKTOP_PIX_FORMAT + 1;
     const bool     tiled   = (bpp == 2) && (banshee->vidProcCfg & VIDPROCCFG_DESKTOP_TILE);
@@ -3559,6 +3559,11 @@ banshee_overlay_put_line(const svga_t *svga, uint32_t *restrict p, const uint32_
     const int      half    = (banshee->vidProcCfg & VIDPROCCFG_HALF_MODE) ? 1 : 0;
     uint32_t       base    = banshee->desktop_addr + y * (banshee->vidDesktopOverlayStride & 0x3fff);
     int            run;
+
+    /* Without horizontal scaling the source line may end before the overlay
+       does. Format 0 has no pixels. */
+    if (!(banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE))
+        count = banshee->overlay_pix_fmt ? MIN(count, (banshee->voodoo->overlay.overlay_bytes + 1) / 2) : 0;
 
     if (tiled)
         base = banshee->desktop_addr + ((row >> half) & 31) * 128 + (row >> (5 + half)) * banshee->desktop_stride_tiled;
@@ -3742,7 +3747,6 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
     uint8_t        *src       = &svga->vram[src_addr & svga->vram_mask];
     uint32_t        src_x     = 0;
     unsigned int    y_coeff   = (voodoo->overlay.src_y & 0xfffff) >> 4;
-    int             skip_filtering;
     uint32_t        out[4096];
     const uint32_t *line = out;
     const uint32_t *kept;
@@ -3761,16 +3765,7 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
 #endif
     p = &(svga->monitor->target_buffer->line[displine])[svga->overlay_latch.x + svga->x_add];
 
-    if (banshee->voodoo->scrfilter && banshee->voodoo->scrfilterEnabled)
-        skip_filtering = ((banshee->vidProcCfg & VIDPROCCFG_FILTER_MODE_MASK) != VIDPROCCFG_FILTER_MODE_BILINEAR && !(banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE) && !(banshee->vidProcCfg & VIDPROCCFG_FILTER_MODE_DITHER_4X4) && !(banshee->vidProcCfg & VIDPROCCFG_FILTER_MODE_DITHER_2X2));
-    else
-        skip_filtering = ((banshee->vidProcCfg & VIDPROCCFG_FILTER_MODE_MASK) != VIDPROCCFG_FILTER_MODE_BILINEAR && !(banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE));
-
-    if (skip_filtering) {
-        /*No scaling or filtering required, just write straight to output buffer*/
-        if (banshee_chroma_key(banshee, svga->overlay_latch.x, displine - svga->y_add))
-            OVERLAY_SAMPLE(p, src_addr);
-    } else if ((kept = banshee_overlay_kept_line(banshee, src, &svga->vram[src_addr2 & svga->vram_mask], y_coeff, displine)) != NULL) {
+    if ((kept = banshee_overlay_kept_line(banshee, src, &svga->vram[src_addr2 & svga->vram_mask], y_coeff, displine)) != NULL) {
         banshee_overlay_put_line(svga, p, kept, displine);
     } else {
         OVERLAY_SAMPLE(banshee->overlay_buffer[0], src_addr);
@@ -3783,8 +3778,8 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
                     banshee_overlay_bilinear(out, banshee->overlay_buffer[0], banshee->overlay_buffer[1], svga->overlay_latch.cur_xsize, voodoo->overlay.vidOverlayDudx, y_coeff);
                 } else {
                     for (x = 0; x < svga->overlay_latch.cur_xsize; x++) {
-                        uint32_t samp0     = banshee->overlay_buffer[0][src_x >> 20];
-                        uint32_t samp1     = banshee->overlay_buffer[1][src_x >> 20];
+                        uint32_t samp0     = banshee->overlay_buffer[0][x];
+                        uint32_t samp1     = banshee->overlay_buffer[1][x];
                         int      r         = (((samp0 >> 16) & 0xff) * (0x10000 - y_coeff) + ((samp1 >> 16) & 0xff) * y_coeff) >> 16;
                         int      g         = (((samp0 >> 8) & 0xff) * (0x10000 - y_coeff) + ((samp1 >> 8) & 0xff) * y_coeff) >> 16;
                         int      b         = ((samp0 & 0xff) * (0x10000 - y_coeff) + (samp1 & 0xff) * y_coeff) >> 16;
