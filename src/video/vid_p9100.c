@@ -899,8 +899,10 @@ p9100_in(uint16_t addr, void *priv)
             }
             break;
 
-        case 0x3c6:
         case 0x3c7:
+            /* The VGA's DAC state, not the RAMDAC's address register. */
+            return svga->dac_status;
+        case 0x3c6:
         case 0x3c8:
         case 0x3c9:
             return ibm_rgb528_ramdac_in(addr, 0, svga->ramdac, svga);

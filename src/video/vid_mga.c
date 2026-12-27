@@ -856,8 +856,11 @@ mystique_in(uint16_t addr, void *priv)
                 temp = svga->attrregs[svga->attraddr];
             break;
 
-        case 0x3c6:
         case 0x3c7:
+            /* The VGA's DAC state, not the TVP3026's address register. */
+            temp = svga->dac_status;
+            break;
+        case 0x3c6:
         case 0x3c8:
         case 0x3c9:
             if (mystique->type == MGA_2064W || mystique->type == MGA_2164W)
