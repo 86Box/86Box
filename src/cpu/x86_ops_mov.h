@@ -330,6 +330,8 @@ opMOV_AL_a32(UNUSED(uint32_t fetchdat))
 {
     uint8_t  temp;
     uint32_t addr = getlong();
+    if (cpu_state.abrt)
+        return 1;
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, addr, addr);
     temp = readmemb(cpu_state.ea_seg->base, addr);
@@ -360,6 +362,8 @@ opMOV_AX_a32(UNUSED(uint32_t fetchdat))
 {
     uint16_t temp;
     uint32_t addr = getlong();
+    if (cpu_state.abrt)
+        return 1;
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, addr, addr + 1);
     temp = readmemw(cpu_state.ea_seg->base, addr);
@@ -390,6 +394,8 @@ opMOV_EAX_a32(UNUSED(uint32_t fetchdat))
 {
     uint32_t temp;
     uint32_t addr = getlong();
+    if (cpu_state.abrt)
+        return 1;
     SEG_CHECK_READ(cpu_state.ea_seg);
     CHECK_READ(cpu_state.ea_seg, addr, addr + 3);
     temp = readmeml(cpu_state.ea_seg->base, addr);
@@ -416,6 +422,8 @@ static int
 opMOV_a32_AL(UNUSED(uint32_t fetchdat))
 {
     uint32_t addr = getlong();
+    if (cpu_state.abrt)
+        return 1;
     SEG_CHECK_WRITE(cpu_state.ea_seg);
     CHECK_WRITE_COMMON(cpu_state.ea_seg, addr, addr);
     writememb(cpu_state.ea_seg->base, addr, AL);

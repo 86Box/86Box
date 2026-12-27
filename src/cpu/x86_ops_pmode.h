@@ -468,6 +468,8 @@ op0F01_common(UNUSED(uint32_t fetchdat), int is32, int is286, UNUSED(int ea32))
             SEG_CHECK_WRITE(cpu_state.ea_seg);
             CHECK_WRITE_EA(6); /* the limit and the base */
             seteaw(gdt.limit);
+            if (cpu_state.abrt)
+                return 1;
             base = gdt.base; // is32 ? gdt.base : (gdt.base & 0xffffff);
             if (is286)
                 base |= 0xff000000;
@@ -480,6 +482,8 @@ op0F01_common(UNUSED(uint32_t fetchdat), int is32, int is286, UNUSED(int ea32))
             SEG_CHECK_WRITE(cpu_state.ea_seg);
             CHECK_WRITE_EA(6); /* the limit and the base */
             seteaw(idt.limit);
+            if (cpu_state.abrt)
+                return 1;
             base = idt.base;
             if (is286)
                 base |= 0xff000000;
