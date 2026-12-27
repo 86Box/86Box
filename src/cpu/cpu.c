@@ -422,14 +422,25 @@ static int        cpu_clock_divider = 1;  /* clock divider set by the guest */
 static int        cpu_turbo_pressed = 1;  /* state of the turbo button in effect */
 static ATOMIC_INT cpu_turbo_button  = 1;  /* state of the turbo button, set by the UI thread */
 
+/* The DA has no second CPU. Approximate the V30-compatible position
+   with an 8 MHz board clock; the installed processor keeps its multiplier. */
+static int
+cpu_da_panel_clock(int machine_id)
+{
+    if (machines[machine_id].init != machine_pc9801da_init)
+        return 0;
+
+    const int mhz = config_get_int(machines[machine_id].device->name, "cpu_clock", 20);
+    return (mhz == 8 || mhz == 16) ? mhz : 20;
+}
+
 /* The DA front switch selects the bus clock, not the core clock. */
 uint32_t
 cpu_board_speed(int machine_id, const cpu_family_t *family, const CPU *c)
 {
-    if (machines[machine_id].init == machine_pc9801da_init) {
-        const int mhz = config_get_int(machines[machine_id].device->name, "cpu_clock", 20);
-        return (uint32_t) ((mhz == 16 ? 16000000 : 20000000) * c->multi);
-    }
+    const int mhz = cpu_da_panel_clock(machine_id);
+    if (mhz)
+        return (uint32_t) (mhz * 1000000 * c->multi);
 
     const uint32_t board = machine_pc98_cpu_board_speed(machine_id, family->internal_name, c->rspeed, c->multi);
 
@@ -1965,7 +1976,7 @@ cpu_set(void)
             timing_jmp_pm_gate        = 45;
 
             if (cpu_s->cpu_type == CPU_386DX)
-                cpu_cache_ext_enabled = 1;
+                cpu_cache_ext_enabled = cpu_da_panel_clock(machine) != 8;
             break;
 
         case CPU_486SLC:
@@ -2048,7 +2059,7 @@ cpu_set(void)
 
             timing_misaligned = 3;
 
-            cpu_cache_ext_enabled = 1;
+            cpu_cache_ext_enabled = cpu_da_panel_clock(machine) != 8;
             break;
 
         case CPU_i486SX_SLENH:
@@ -5943,6 +5954,12 @@ cpu_update_waitstates(void)
             cpu_prefetch_width = 16;
         else
             cpu_prefetch_width = cpu_16bitbus ? 2 : 4;
+
+        /* V inhibits cache timing even after RESET or a guest CR0 write. */
+        if (cpu_da_panel_clock(machine) == 8) {
+            cpu_cache_int_enabled = 0;
+            cpu_cache_ext_enabled = 0;
+        }
 
         if (cpu_cache_int_enabled) {
             /* Disable prefetch emulation */

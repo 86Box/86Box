@@ -109,9 +109,13 @@ device_get_config_int(const char *name)
     return 0;
 }
 
+static int da_clock = 20;
+
 int
 machine_get_config_int(char *name)
 {
+    if (!strcmp(name, "cpu_clock"))
+        return da_clock;
     if (!strcmp(name, "onboard_sound"))
         return onboard_sound;
     return 0;
@@ -1708,6 +1712,22 @@ main(void)
     ram_remaps = 0;
     test_bx4_simm();
     test_board_memory_ports();
+
+    /* A hard reset recreates the generic RAM map before chipset init. */
+    const uint32_t installed = mem_size;
+    const int remaps = ram_remaps;
+    for (int i = 0; i < 2; i++) {
+        da_clock = i ? 16 : 8;
+        ram_high_mapping.enable = 1;
+        pc98_86box_t *da = open_video(&pc9801da_video_device);
+        CHECK(!!ram_high_mapping.enable == i && ram_remaps == remaps + i);
+        reset_video(&pc9801da_video_device, da);
+        nec_pc98_reset_board(chipset);
+        CHECK(!!ram_high_mapping.enable == i && ram_remaps == remaps + i);
+        CHECK(mem_size == installed);
+        close_video(&pc9801da_video_device, da);
+    }
+    da_clock = 20;
     printf("PC-98 video mappings and rendering: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }
