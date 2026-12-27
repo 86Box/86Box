@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-25 16:11+0000\n"
-"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
+"PO-Revision-Date: 2026-12-27 08:52+0000\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
 "Language: zh-TW\n"
@@ -1680,7 +1680,7 @@ msgid "Hardware in this machine profile is not supported by this current build o
 msgstr "此機器描述中的硬體不被本建置版本的 86Box 所支援。"
 
 msgid "(and %i others)"
-msgstr "(及其他 %1)"
+msgstr "(及其他 %i)"
 
 msgid "Loading the configuration anyway will replace the machine and overwrite the existing configuration."
 msgstr "繼續載入此組態將取代虛擬機器並覆寫既有組態。"
@@ -4686,7 +4686,7 @@ msgid "VFIO: These devices must be bound to vfio-pci, which requires administrat
 msgstr ""
 "VFIO: 這些裝置必須繫結至 vfio-pci，這要求管理員權限:\n"
 "\n"
-"％s\n"
+"%s\n"
 "現在進行繫結？"
 
 msgid "VFIO: Administrator rights are required to give 86Box access to the passed-through devices. Continue?"
@@ -5098,7 +5098,7 @@ msgstr "已清除"
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
-msgstr[0] "%1 中斷點，線性位址:"
+msgstr[0] "%n 中斷點，線性位址:"
 
 msgid "Pause the processor before accessing I/O ports."
 msgstr "存取 I/O 埠前暫停處理器。"
