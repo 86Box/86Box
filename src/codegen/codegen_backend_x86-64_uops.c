@@ -5811,7 +5811,7 @@ static codeblock_t *mul_esi_block = NULL;
 static const uop_t *mul_esi_next  = NULL;
 static ir_reg_t     mul_esi_src_a;
 static ir_reg_t     mul_esi_src_b;
-static int          mul_esi_end_pos = -1;
+static uint8_t     *mul_esi_end_ptr = NULL;
 
 static int
 codegen_IMUL(codeblock_t *block, uop_t *uop)
@@ -5826,7 +5826,7 @@ codegen_IMUL(codeblock_t *block, uop_t *uop)
     if (!REG_IS_L(dest_size) || !REG_IS_L(src_size_a) || !REG_IS_L(src_size_b))
         fatal("IMUL %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
 
-    if ((block == mul_esi_block) && (uop == mul_esi_next) && (block_pos == mul_esi_end_pos) &&
+    if ((block == mul_esi_block) && (uop == mul_esi_next) && (&block_write_data[block_pos] == mul_esi_end_ptr) &&
         (uop->src_reg_a.reg == mul_esi_src_a.reg) && (uop->src_reg_a.version == mul_esi_src_a.version) &&
         (uop->src_reg_b.reg == mul_esi_src_b.reg) && (uop->src_reg_b.version == mul_esi_src_b.version)) {
         mul_esi_block = NULL;
@@ -5868,7 +5868,7 @@ codegen_IMUL_OV(codeblock_t *block, uop_t *uop)
     mul_esi_next    = uop + 1;
     mul_esi_src_a   = uop->src_reg_a;
     mul_esi_src_b   = uop->src_reg_b;
-    mul_esi_end_pos = block_pos;
+    mul_esi_end_ptr = &block_write_data[block_pos];
 
     return 0;
 }
@@ -5901,7 +5901,7 @@ codegen_MUL_HI_common(codeblock_t *block, uop_t *uop, int is_signed)
     mul_esi_next    = uop + 1;
     mul_esi_src_a   = uop->src_reg_a;
     mul_esi_src_b   = uop->src_reg_b;
-    mul_esi_end_pos = block_pos;
+    mul_esi_end_ptr = &block_write_data[block_pos];
 
     return 0;
 }
@@ -6220,6 +6220,7 @@ codegen_CMOVNZ(codeblock_t *block, uop_t *uop)
         if (dest_reg != src_reg_a)
             host_x86_MOV8_REG_REG(block, dest_reg, src_reg_a);
         if (dest_reg != src_reg_b) {
+            codegen_alloc(block, 16);
             host_x86_TEST32_REG(block, cond_reg, cond_reg);
             skip = host_x86_JZ_short(block);
             host_x86_MOV8_REG_REG(block, dest_reg, src_reg_b);
@@ -6235,6 +6236,7 @@ codegen_CMOVNZ(codeblock_t *block, uop_t *uop)
         if (dest_reg != src_reg_a)
             host_x86_MOVQ_XREG_XREG(block, dest_reg, src_reg_a);
         if (dest_reg != src_reg_b) {
+            codegen_alloc(block, 16);
             host_x86_TEST32_REG(block, cond_reg, cond_reg);
             skip = host_x86_JZ_short(block);
             host_x86_MOVQ_XREG_XREG(block, dest_reg, src_reg_b);

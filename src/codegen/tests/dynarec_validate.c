@@ -21,6 +21,7 @@
 #include "cpu.h"
 #include "codegen.h"
 #include "codegen_backend.h"
+#include "codegen_backend_x86-64_ops.h"
 #include "codegen_backend_x86-64_ops_sse.h"
 
 typedef struct validate_case_t {
@@ -979,6 +980,12 @@ validate_sse_xmm8_15_encodings(void)
     /* VFNMADD213SD XMM12, XMM3, XMM15: C4 42 E1 AD E7 */
     CHECK_EMIT("VFNMADD213SD_12_3_15", host_x86_VFNMADD213SD_XREG_XREG_XREG(&dummy_block, REG_XMM12, REG_XMM3, REG_XMM15),
                0xc4, 0x42, 0xe1, 0xad, 0xe7);
+    CHECK_EMIT("DIV32_ECX", host_x86_DIV32_REG(&dummy_block, REG_ECX),
+               0xf7, 0xf1);
+    CHECK_EMIT("IDIV32_ECX", host_x86_IDIV32_REG(&dummy_block, REG_ECX),
+               0xf7, 0xf9);
+    CHECK_EMIT("IDIV64_RCX", host_x86_IDIV64_REG(&dummy_block, REG_RCX),
+               0x48, 0xf7, 0xf9);
 #undef CHECK_EMIT
 
     block_write_data = saved_write_data;
@@ -2650,9 +2657,16 @@ setup_pm32_m10_opcodes_loops_pinning(void)
         xb_u8(&f2, 0xc3);                                         /* RET */
     }
 
-    /* Main test code at 0x00100000 (use 8192-byte buffer; keep same-page JMPs inside 0x100xxx) */
+    /* Main test code at 0x00100000 (use 8192-byte buffer; keep same-page JMPs inside 0x100xxx).
+       Wrap the entire test in a 3-iteration outer loop via [0x2003E8] so pass 0 compiles
+       every block and passes 1..2 execute every compiled M10 block natively in JIT code! */
     x86_buf_t b;
     xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 8192);
+
+    xb_u8(&b, 0xc7); xb_u8(&b, 0x05); xb_u32(&b, 0x002003e8u); xb_u32(&b, 3u); /* MOV dword [0x2003E8], 3 */
+    uint32_t m10_outer_top = xb_here(&b);
+    xb_u8(&b, 0xc7); xb_u8(&b, 0x05); xb_u32(&b, 0x00200420u); xb_u32(&b, 0u); /* reset #DE count */
+    xb_u8(&b, 0xc7); xb_u8(&b, 0x05); xb_u32(&b, 0x0020042cu); xb_u32(&b, 0u); /* reset #PF count */
 
     /* ==================== PART 1: DIV / IDIV + #DE ==================== */
     /* 1a: 8-bit DIV (0x0123 / 0x11 -> AL=0x11, AH=0x02) */
@@ -3123,6 +3137,12 @@ setup_pm32_m10_opcodes_loops_pinning(void)
     xb_u8(&b, 0x89); xb_u8(&b, 0x3d); xb_u32(&b, 0x002004a0u);
     xb_u8(&b, 0x89); xb_u8(&b, 0x25); xb_u32(&b, 0x002004a4u);
 
+    xb_u8(&b, 0xff); xb_u8(&b, 0x0d); xb_u32(&b, 0x002003e8u);    /* DEC dword [0x2003E8] */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x85);
+    uint32_t m10_outer_jnz = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, m10_outer_jnz, m10_outer_top);
+
     xb_exit(&b, 0);
 }
 
@@ -3194,6 +3214,12 @@ setup_pm32_m10_sigsegv_regress(void)
 
     x86_buf_t b;
     xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 2048);
+
+    /* Run 3 outer passes via [0x2003E8] so pass 0 compiles every block and
+       passes 1..2 execute every compiled block natively in JIT code. */
+    xb_u8(&b, 0xc7); xb_u8(&b, 0x05); xb_u32(&b, 0x002003e8u); xb_u32(&b, 3u);
+    uint32_t regr_outer_top = xb_here(&b);
+    xb_u8(&b, 0xc7); xb_u8(&b, 0x05); xb_u32(&b, 0x0020041cu); xb_u32(&b, 0u); /* reset #NM count */
 
     /* Part 1: Direct 3-HB-reg block + SMC loop triggering CODEBLOCK_NO_IMMEDIATES */
     xb_u8(&b, 0xb8); xb_u32(&b, 0x11223344u);
@@ -3275,6 +3301,12 @@ setup_pm32_m10_sigsegv_regress(void)
     xb_u8(&b, 0x89); xb_u8(&b, 0x1d); xb_u32(&b, 0x00200430u);
     xb_u8(&b, 0x89); xb_u8(&b, 0x0d); xb_u32(&b, 0x00200434u);
     xb_u8(&b, 0x89); xb_u8(&b, 0x15); xb_u32(&b, 0x00200438u);
+
+    xb_u8(&b, 0xff); xb_u8(&b, 0x0d); xb_u32(&b, 0x002003e8u);    /* DEC dword [0x2003E8] */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x85);
+    uint32_t regr_outer_jnz = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, regr_outer_jnz, regr_outer_top);
 
     xb_exit(&b, 0);
 }

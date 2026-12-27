@@ -1720,19 +1720,19 @@ host_x86_CQO(codeblock_t *block)
 void
 host_x86_DIV32_REG(codeblock_t *block, int reg)
 {
-    emit_ext(block, 0, 0, 0, 1, 0xf7, 6, reg, 0, 0);
+    emit_ext(block, 0, 0, 0, 1, 0xf7, 6 << 3, reg, 0, 0);
 }
 
 void
 host_x86_IDIV32_REG(codeblock_t *block, int reg)
 {
-    emit_ext(block, 0, 0, 0, 1, 0xf7, 7, reg, 0, 0);
+    emit_ext(block, 0, 0, 0, 1, 0xf7, 7 << 3, reg, 0, 0);
 }
 
 void
 host_x86_IDIV64_REG(codeblock_t *block, int reg)
 {
-    emit_ext(block, 0, 1, 0, 1, 0xf7, 7, reg, 0, 0);
+    emit_ext(block, 0, 1, 0, 1, 0xf7, 7 << 3, reg, 0, 0);
 }
 
 void
