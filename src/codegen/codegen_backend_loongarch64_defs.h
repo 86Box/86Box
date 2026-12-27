@@ -177,5 +177,14 @@ extern void *codegen_fp_round_quad;
 extern void *codegen_gpf_rout;
 extern void *codegen_ss_rout;
 extern void *codegen_exit_rout;
+void        *codegen_exit_dest(void *route, int add);
+
+/*REP MOVS/STOS routines: [is_stos][shift: 0=b 1=w 2=l][a32].*/
+extern void *codegen_rep_rout[2][3][2];
+/*Protected-mode segment load cache routines: DS, ES, FS, GS, SS.*/
+extern void *codegen_load_seg_rout[5];
+/*Protected-mode RETF and CALL far fast-path routines: [is32][stack_32].*/
+extern void *codegen_retf_rout[2][2];
+extern void *codegen_call_far_rout[2][2];
 
 #endif

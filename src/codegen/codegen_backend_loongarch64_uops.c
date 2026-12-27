@@ -268,12 +268,88 @@ codegen_CALL_FUNC_RESULT(codeblock_t *block, uop_t *uop)
     return 0;
 }
 
+/*An exit that adds add to cpu_state._cycles first (uop->imm_data2), used when
+  no charged trampoline entry exists in codegen_exit_dest().*/
+#    define EXIT_ARM_SIZE 80
+
+static void
+codegen_exit_add(codeblock_t *block, int add)
+{
+    const int offset = (int) ((uintptr_t) &cpu_state._cycles - (uintptr_t) &cpu_state);
+
+    host_loong64_LDR_W_IMM(block, REG_TEMP, REG_CPUSTATE, offset);
+    host_loong64_ADD_W_IMM(block, REG_TEMP, REG_TEMP, (uint32_t) add);
+    host_loong64_STR_W_IMM(block, REG_TEMP, REG_CPUSTATE, offset);
+}
+
+static void
+codegen_exit_arm(codeblock_t *block, int add, void *route)
+{
+    codegen_exit_add(block, add);
+    host_loong64_jump(block, (uintptr_t) route);
+}
+
+static void
+codegen_exit_branch_ne(codeblock_t *block, uop_t *uop, int reg, void *route)
+{
+    void     *dest = codegen_exit_dest(route, uop->imm_data2);
+    uint32_t *skip;
+
+    if (dest) {
+        host_loong64_branch_reg_ne(block, reg, REG_ZERO, dest);
+        return;
+    }
+    codegen_alloc(block, EXIT_ARM_SIZE);
+    skip = host_loong64_BEQ_(block, reg, REG_ZERO);
+    codegen_exit_arm(block, uop->imm_data2, route);
+    host_loong64_branch_set_offset(skip, &block_write_data[block_pos]);
+}
+
+static void
+codegen_exit_branch_eq(codeblock_t *block, uop_t *uop, int reg, void *route)
+{
+    void     *dest = codegen_exit_dest(route, uop->imm_data2);
+    uint32_t *skip;
+
+    if (dest) {
+        host_loong64_branch_reg_eq(block, reg, REG_ZERO, dest);
+        return;
+    }
+    codegen_alloc(block, EXIT_ARM_SIZE);
+    skip = host_loong64_BNE_(block, reg, REG_ZERO);
+    codegen_exit_arm(block, uop->imm_data2, route);
+    host_loong64_branch_set_offset(skip, &block_write_data[block_pos]);
+}
+
 static int
 codegen_CALL_INSTRUCTION_FUNC(codeblock_t *block, uop_t *uop)
 {
     host_loong64_mov_imm(block, REG_ARG0, uop->imm_data);
     host_loong64_call(block, uop->p);
-    host_loong64_branch_reg_ne(block, REG_A0, REG_ZERO, codegen_exit_rout);
+    codegen_exit_branch_ne(block, uop, REG_A0, codegen_exit_rout);
+
+    return 0;
+}
+
+/*Leave the block for an SMI raised by a MediaGX trapped write, with pc set
+  after it (from uop->imm_data for UOP_SMI_EXIT_IMM).*/
+static int
+codegen_SMI_EXIT_IMM(codeblock_t *block, uop_t *uop)
+{
+    void     *dest = codegen_exit_dest(codegen_exit_rout, uop->imm_data2);
+    uint32_t *branch_ptr;
+
+    host_loong64_LDRB_IMM(block, REG_TEMP, REG_CPUSTATE, (int) ((uintptr_t) &cpu_state._smi_line - (uintptr_t) &cpu_state));
+    branch_ptr = host_loong64_BEQ_(block, REG_TEMP, REG_ZERO);
+    if (uop->type & UOP_TYPE_PARAMS_IMM) {
+        host_loong64_mov_imm_w(block, REG_TEMP, (uint32_t) uop->imm_data);
+        host_loong64_STR_W_IMM(block, REG_TEMP, REG_CPUSTATE, (int) ((uintptr_t) &cpu_state.pc - (uintptr_t) &cpu_state));
+    }
+    if (dest)
+        host_loong64_B(block, dest);
+    else
+        codegen_exit_arm(block, uop->imm_data2, codegen_exit_rout);
+    host_loong64_branch_set_offset(branch_ptr, &block_write_data[block_pos]);
 
     return 0;
 }
@@ -294,7 +370,7 @@ codegen_CMP_IMM_JZ(codeblock_t *block, uop_t *uop)
         host_loong64_XOR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
     } else
         fatal("CMP_IMM_JZ %02x\n", uop->src_reg_a_real);
-    host_loong64_branch_reg_eq(block, REG_TEMP, REG_ZERO, uop->p);
+    codegen_exit_branch_eq(block, uop, REG_TEMP, uop->p);
 
     return 0;
 }
@@ -302,7 +378,13 @@ codegen_CMP_IMM_JZ(codeblock_t *block, uop_t *uop)
 static int
 codegen_JMP(codeblock_t *block, uop_t *uop)
 {
-    host_loong64_jump(block, (uintptr_t) uop->p);
+    void *dest = codegen_exit_dest(uop->p, uop->imm_data2);
+
+    if (!dest) {
+        codegen_exit_add(block, uop->imm_data2);
+        dest = uop->p;
+    }
+    host_loong64_jump(block, (uintptr_t) dest);
 
     return 0;
 }
@@ -464,7 +546,7 @@ codegen_CMP_JB(codeblock_t *block, uop_t *uop)
         host_loong64_SLTU(block, REG_TEMP, REG_TEMP, REG_TEMP2);
     } else
         fatal("CMP_JB %02x\n", uop->src_reg_a_real);
-    host_loong64_branch_reg_ne(block, REG_TEMP, REG_ZERO, uop->p);
+    codegen_exit_branch_ne(block, uop, REG_TEMP, uop->p);
 
     return 0;
 }
@@ -482,7 +564,7 @@ codegen_CMP_JNBE(codeblock_t *block, uop_t *uop)
         host_loong64_SLTU(block, REG_TEMP, REG_TEMP2, REG_TEMP);
     } else
         fatal("CMP_JNBE %02x\n", uop->src_reg_a_real);
-    host_loong64_branch_reg_ne(block, REG_TEMP, REG_ZERO, uop->p);
+    codegen_exit_branch_ne(block, uop, REG_TEMP, uop->p);
 
     return 0;
 }
@@ -512,7 +594,7 @@ codegen_CMP_JNWITHIN(codeblock_t *block, uop_t *uop)
     } else
         fatal("CMP_JNWITHIN %02x %02x %02x\n", uop->src_reg_a_real, uop->src_reg_b_real, uop->src_reg_c_real);
 
-    host_loong64_branch_reg_ne(block, REG_TEMP, REG_ZERO, uop->p);
+    codegen_exit_branch_ne(block, uop, REG_TEMP, uop->p);
 
     return 0;
 }
@@ -531,7 +613,7 @@ codegen_CMN_IMM_JC(codeblock_t *block, uop_t *uop)
     } else
         fatal("CMN_IMM_JC %02x\n", uop->src_reg_a_real);
 
-    host_loong64_branch_reg_ne(block, REG_TEMP, REG_ZERO, uop->p);
+    codegen_exit_branch_ne(block, uop, REG_TEMP, uop->p);
 
     return 0;
 }
@@ -554,7 +636,7 @@ codegen_CMP_JNWITHIN_TOP(codeblock_t *block, uop_t *uop)
     } else
         fatal("CMP_JNWITHIN_TOP %02x %02x\n", uop->src_reg_a_real, uop->src_reg_b_real);
 
-    host_loong64_branch_reg_ne(block, REG_TEMP, REG_ZERO, uop->p);
+    codegen_exit_branch_ne(block, uop, REG_TEMP, uop->p);
 
     return 0;
 }
@@ -986,10 +1068,26 @@ codegen_LOAD_SEG(codeblock_t *block, uop_t *uop)
     if (!REG_IS_W(src_size))
         fatal("LOAD_SEG %02x %p\n", uop->src_reg_a_real, uop->p);
 
+    /*seg_load_cache is populated only on processors following IA load order
+      in protected mode outside V86; the routine checks mode again at runtime.*/
+    if ((far_load_order == FAR_LOAD_ORDER_IA) && ((block->status & (CPU_STATUS_PMODE | CPU_STATUS_V86)) == CPU_STATUS_PMODE) &&
+        ((uop->p == &cpu_state.seg_ds) || (uop->p == &cpu_state.seg_es) || (uop->p == &cpu_state.seg_fs) || (uop->p == &cpu_state.seg_gs) ||
+         (uop->p == &cpu_state.seg_ss))) {
+        int nr = (uop->p == &cpu_state.seg_ds) ? 0 : (uop->p == &cpu_state.seg_es) ? 1 : (uop->p == &cpu_state.seg_fs) ? 2 : (uop->p == &cpu_state.seg_gs) ? 3 : 4;
+
+        host_loong64_UBFX_D(block, REG_ARG0, src_reg, 0, 16);
+        host_loong64_call(block, codegen_load_seg_rout[nr]);
+        codegen_exit_branch_ne(block, uop, REG_A0, codegen_exit_rout);
+        return 0;
+    }
+
     host_loong64_MOVX_IMM(block, REG_ARG1, (uint64_t) (uintptr_t) uop->p);
     host_loong64_UBFX_D(block, REG_ARG0, src_reg, 0, 16);
-    host_loong64_call(block, (void *) loadseg);
-    host_loong64_branch_reg_ne(block, REG_A0, REG_ZERO, codegen_exit_rout);
+    if ((uop->p == &cpu_state.seg_ds) || (uop->p == &cpu_state.seg_es) || (uop->p == &cpu_state.seg_fs) || (uop->p == &cpu_state.seg_gs))
+        host_loong64_call(block, (void *) loadseg_pm_fast);
+    else
+        host_loong64_call(block, (void *) loadseg);
+    codegen_exit_branch_ne(block, uop, REG_A0, codegen_exit_rout);
 
     return 0;
 }
@@ -1013,7 +1111,7 @@ codegen_MEM_LOAD_ABS(codeblock_t *block, uop_t *uop)
         host_loong64_call(block, codegen_mem_load_long);
     } else
         fatal("MEM_LOAD_ABS - %02x\n", uop->dest_reg_a_real);
-    host_loong64_branch_reg_ne(block, REG_A1, REG_ZERO, codegen_exit_rout);
+    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
     if (REG_IS_B(dest_size)) {
         host_loong64_BFI_W(block, dest_reg, REG_A0, 0, 8);
     } else if (REG_IS_BH(dest_size)) {
@@ -1047,7 +1145,7 @@ codegen_MEM_LOAD_REG_EA(codeblock_t *block, uop_t *uop)
         host_loong64_call(block, codegen_mem_load_long_ea);
     else
         fatal("MEM_LOAD_REG_EA - %02x\n", uop->dest_reg_a_real);
-    host_loong64_branch_reg_ne(block, REG_A1, REG_ZERO, codegen_exit_rout);
+    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
     if (REG_IS_W(dest_size))
         host_loong64_BFI_W(block, dest_reg, REG_A0, 0, 16);
     else
@@ -1080,7 +1178,7 @@ codegen_MEM_LOAD_REG(codeblock_t *block, uop_t *uop)
         host_loong64_call(block, codegen_mem_load_quad);
     } else
         fatal("MEM_LOAD_REG - %02x\n", uop->dest_reg_a_real);
-    host_loong64_branch_reg_ne(block, REG_A1, REG_ZERO, codegen_exit_rout);
+    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
     if (REG_IS_B(dest_size)) {
         host_loong64_BFI_W(block, dest_reg, REG_A0, 0, 8);
     } else if (REG_IS_BH(dest_size)) {
@@ -1119,7 +1217,7 @@ codegen_MEM_STORE_ABS(codeblock_t *block, uop_t *uop)
         host_loong64_call(block, codegen_mem_store_long);
     } else
         fatal("MEM_STORE_ABS - %02x\n", uop->src_reg_b_real);
-    host_loong64_branch_reg_ne(block, REG_A1, REG_ZERO, codegen_exit_rout);
+    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
 
     return 0;
 }
@@ -1155,7 +1253,7 @@ codegen_MEM_STORE_REG(codeblock_t *block, uop_t *uop)
         host_loong64_call(block, codegen_mem_store_quad);
     } else
         fatal("MEM_STORE_REG - %02x\n", uop->src_reg_c_real);
-    host_loong64_branch_reg_ne(block, REG_A1, REG_ZERO, codegen_exit_rout);
+    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
 
     return 0;
 }
@@ -1170,7 +1268,7 @@ codegen_MEM_STORE_IMM_8(codeblock_t *block, uop_t *uop)
     host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
     host_loong64_mov_imm(block, REG_A1, uop->imm_data);
     host_loong64_call(block, codegen_mem_store_byte);
-    host_loong64_branch_reg_ne(block, REG_A1, REG_ZERO, codegen_exit_rout);
+    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
 
     return 0;
 }
@@ -1184,7 +1282,7 @@ codegen_MEM_STORE_IMM_16(codeblock_t *block, uop_t *uop)
     host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
     host_loong64_mov_imm(block, REG_A1, uop->imm_data);
     host_loong64_call(block, codegen_mem_store_word);
-    host_loong64_branch_reg_ne(block, REG_A1, REG_ZERO, codegen_exit_rout);
+    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
 
     return 0;
 }
@@ -1198,7 +1296,7 @@ codegen_MEM_STORE_IMM_32(codeblock_t *block, uop_t *uop)
     host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
     host_loong64_mov_imm_w(block, REG_A1, (uint32_t) uop->imm_data);
     host_loong64_call(block, codegen_mem_store_long);
-    host_loong64_branch_reg_ne(block, REG_A1, REG_ZERO, codegen_exit_rout);
+    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
 
     return 0;
 }
@@ -2792,7 +2890,7 @@ codegen_MEM_LOAD_SINGLE(codeblock_t *block, uop_t *uop)
         host_loong64_ADD_W_IMM(block, REG_A0, REG_A0, (uint32_t) uop->imm_data);
     host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
     host_loong64_call(block, codegen_mem_load_single);
-    host_loong64_branch_reg_ne(block, REG_A1, REG_ZERO, codegen_exit_rout);
+    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
     /*The stub returns the raw f32 bits in V_TEMP; convert here like the
       arm64 backend does.*/
     host_loong64_FCVT_D_S(block, dest_reg, REG_V_TEMP);
@@ -2815,7 +2913,7 @@ codegen_MEM_LOAD_DOUBLE(codeblock_t *block, uop_t *uop)
         host_loong64_ADD_W_IMM(block, REG_A0, REG_A0, (uint32_t) uop->imm_data);
     host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
     host_loong64_call(block, codegen_mem_load_double);
-    host_loong64_branch_reg_ne(block, REG_A1, REG_ZERO, codegen_exit_rout);
+    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
     host_loong64_VMOV_F(block, dest_reg, REG_V_TEMP);
 
     return 0;
@@ -2837,7 +2935,7 @@ codegen_MEM_STORE_SINGLE(codeblock_t *block, uop_t *uop)
     host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
     host_loong64_FCVT_S_D(block, REG_V_TEMP, src_reg);
     host_loong64_call(block, codegen_mem_store_single);
-    host_loong64_branch_reg_ne(block, REG_A1, REG_ZERO, codegen_exit_rout);
+    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
 
     return 0;
 }
@@ -2858,7 +2956,7 @@ codegen_MEM_STORE_DOUBLE(codeblock_t *block, uop_t *uop)
     host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
     host_loong64_VMOV_F(block, REG_V_TEMP, src_reg);
     host_loong64_call(block, codegen_mem_store_double);
-    host_loong64_branch_reg_ne(block, REG_A1, REG_ZERO, codegen_exit_rout);
+    codegen_exit_branch_ne(block, uop, REG_A1, codegen_exit_rout);
 
     return 0;
 }
@@ -3612,6 +3710,9 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_CALL_FUNC_RESULT & UOP_MASK]         = codegen_CALL_FUNC_RESULT,
     [UOP_CALL_FUNC_RESULT_ORDERED & UOP_MASK] = codegen_CALL_FUNC_RESULT,
     [UOP_CALL_INSTRUCTION_FUNC & UOP_MASK]    = codegen_CALL_INSTRUCTION_FUNC,
+    [UOP_CALL_REP_STRING & UOP_MASK]          = codegen_CALL_INSTRUCTION_FUNC,
+    [UOP_SMI_EXIT_IMM & UOP_MASK]             = codegen_SMI_EXIT_IMM,
+    [UOP_SMI_EXIT & UOP_MASK]                 = codegen_SMI_EXIT_IMM,
 
     [UOP_JMP & UOP_MASK]      = codegen_JMP,
     [UOP_JMP_DEST & UOP_MASK] = codegen_JMP_DEST,

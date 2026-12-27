@@ -32,6 +32,12 @@
    x87 and MMX-on-softfloat uops. */
 #define CODEGEN_BACKEND_HAS_PTR_IDX
 #define CODEGEN_BACKEND_HAS_SWAP16
+/* Cycle-charged exits (uop->imm_data2 via codegen_exit_dest). */
+#define CODEGEN_BACKEND_HAS_EXIT_CYCLES
+/* Protected-mode RETF and CALL far fast-path routines (cs_load_cache). */
+#define CODEGEN_BACKEND_HAS_FAR_ROUT
+/* Real/V86-mode compiled CALL far and RETF CS loads. */
+#define CODEGEN_BACKEND_HAS_CALL_FAR_RM
 
 /* Host frame used by the block prologue/epilogue.
    16 bytes at the bottom hold $ra and REG_CPUSTATE, SP+16..SP+56 is left
@@ -167,11 +173,13 @@ void host_loong64_SLTUI(codeblock_t *block, int dst_reg, int src_reg, int32_t im
 /*Conditional zeroing (maskeqz: rk==0 ? 0 : rj; masknez: rk!=0 ? 0 : rj).*/
 void host_loong64_MASKEQZ(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 void host_loong64_MASKNEZ(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
-/*32-bit multiplies (low word, signed/unsigned high word, full signed 64-bit).*/
+/*32-bit multiplies (low word, signed/unsigned high word, full signed 64-bit)
+  and unsigned 32-bit divide.*/
 void host_loong64_MUL_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 void host_loong64_MULH_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 void host_loong64_MULH_WU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 void host_loong64_MULW_D_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
+void host_loong64_DIV_WU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 
 /*Loads / stores. GPR destinations. Offsets are byte displacements from the
   base register; si12, ldptr and mov_imm+ldx fallbacks are selected
