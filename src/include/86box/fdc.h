@@ -214,6 +214,7 @@ typedef struct fdc_t {
     pc_timer_t ready_poll_timer;
 
     void *fdd[4];
+    void *no_drives; /* Own drives when the drive table was full, else NULL. */
 
     const fdc_host_t *host;
     void             *host_priv;

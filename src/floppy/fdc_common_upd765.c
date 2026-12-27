@@ -137,7 +137,7 @@ volatile int   fdcinited            = 0;
 static uint8_t current_drive        = 0;
 int            fdc_current[FDC_MAX] = { FDC_INTERNAL, 0 };
 
-static int     next_bus             = 0;
+static fdc_t  *bus_owner[FDD_NUM / 4];
 
 #ifdef ENABLE_FDC_LOG
 int fdc_do_log = ENABLE_FDC_LOG;
@@ -866,7 +866,8 @@ fdc_rate(fdc_t *fdc, int drive)
     fdc_log("FDD %c: [%i] Setting rate: %i, %i, %i (%i, %i, %i)\n", 0x41 + drive,
             fdc->enh_mode, fdc->drvrate[drive], fdc->rate, fdc_get_densel(fdc, drive),
             fdc->rwc[drive], fdc->densel_force, fdc->densel_polarity);
-    fdd_set_densel(fdc->bus, fdc_get_densel(fdc, drive));
+    if (fdc->no_drives == NULL)
+        fdd_set_densel(fdc->bus, fdc_get_densel(fdc, drive));
     fdc_log("FDD %c: [%i] Densel: %i\n", 0x41 + drive, fdc->enh_mode,
             fdc_get_densel(fdc, drive));
 }
@@ -3661,7 +3662,8 @@ fdc_close(void *priv)
 
     fdcinited = 0;
 
-    next_bus = 0;
+    if (fdc->no_drives == NULL)
+        bus_owner[fdc->bus / 4] = NULL;
 
     for (int i = 0; i < 4; i++) {
         fdd_drive_t *drv = (fdd_drive_t *) fdc->fdd[i];
@@ -3673,8 +3675,14 @@ fdc_close(void *priv)
         timer_disable(&drv->ready_timer);
         drv->seek_in_progress = 0;
         memset(&drv->pending, 0, sizeof(drv->pending));
-        drives[fdc->bus + i].ctrl      = NULL;
-        drives[fdc->bus + i].ctrl_priv = NULL;
+        drv->ctrl      = NULL;
+        drv->ctrl_priv = NULL;
+    }
+
+    if (fdc->no_drives != NULL) {
+        for (int i = 0; i < 4; i++)
+            timer_disable(&((fdd_drive_t *) fdc->no_drives)[i].poll_time);
+        free(fdc->no_drives);
     }
 
     free(fdc);
@@ -3685,13 +3693,22 @@ fdc_init(const device_t *info)
 {
     fdc_t *fdc = (fdc_t *) calloc(1, sizeof(fdc_t));
 
-    fdc->bus = next_bus * 4;
-    next_bus++;
+    /* The drive table has room for FDD_NUM / 4 controllers; any further one gets
+       four empty drives of its own. */
+    while ((fdc->bus < FDD_NUM) && (bus_owner[fdc->bus / 4] != NULL))
+        fdc->bus += 4;
+
+    if (fdc->bus < FDD_NUM)
+        bus_owner[fdc->bus / 4] = fdc;
+    else
+        fdc->no_drives = fdd_no_drives_init();
 
     for (int i = 0; i < 4; i++) {
-        fdc->fdd[i] = &(drives[fdc->bus + i]);
-        drives[fdc->bus + i].ctrl      = &fdc_ctrl;
-        drives[fdc->bus + i].ctrl_priv = fdc;
+        fdd_drive_t *drv = fdc->no_drives ? &((fdd_drive_t *) fdc->no_drives)[i] : &drives[fdc->bus + i];
+
+        fdc->fdd[i]    = drv;
+        drv->ctrl      = &fdc_ctrl;
+        drv->ctrl_priv = fdc;
     }
 
     fdc->flags = (uint64_t) info->local;
