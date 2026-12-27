@@ -5510,7 +5510,11 @@ msgid "Emulates the FPU's 80-bit arithmetic, rounding and exceptions exactly, in
 msgstr "Точно эмулирует 80-битную арифметику, округление и исключения FPU вместо более быстрого, но менее точного 64-битного приближения."
 
 msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTENV and FNSAVE, up to date in recompiled code. Some FPU exception handlers and diagnostics need them."
-msgstr "Поддерживает актуальными в рекомпилированном коде указатели последней инструкции и операнда FPU, сохраняемые FNSTENV и FNSAVE. Они нужны некоторым обработчикам исключений FPU и средствам диагностики."
+msgstr ""
+"Обеспечивает актуальность указателей на последнюю инструкцию и операнду FPU, "
+"сохранённых с помощью инструкций FNSTENV и FNSAVE, в перекомпилированном "
+"коде. Они необходимы некоторым обработчикам исключений FPU и средствам "
+"диагностики."
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
 msgstr ""
