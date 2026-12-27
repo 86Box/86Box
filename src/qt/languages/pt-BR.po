@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-26 21:27+0000\n"
-"Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
+"PO-Revision-Date: 2026-12-27 08:52+0000\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
 "Language: pt-BR\n"
@@ -1683,7 +1683,7 @@ msgid "Hardware in this machine profile is not supported by this current build o
 msgstr "O hardware neste perfil de máquina não é suportado por esta versão atual do 86Box."
 
 msgid "(and %i others)"
-msgstr "(e %1 outros)"
+msgstr "(e %i outros)"
 
 msgid "Loading the configuration anyway will replace the machine and overwrite the existing configuration."
 msgstr "Carregar a configuração mesmo assim, substituirá a máquina e sobrescreverá a configuração existente."
@@ -5097,8 +5097,8 @@ msgstr "limpo"
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
-msgstr[0] "%1 breakpoint, endereços lineares:"
-msgstr[1] "%1 breakpoints, endereços lineares:"
+msgstr[0] "%n breakpoint, endereços lineares:"
+msgstr[1] "%n breakpoints, endereços lineares:"
 
 msgid "Pause the processor before accessing I/O ports."
 msgstr "Pause o processador antes de acessar portas de I/O."
