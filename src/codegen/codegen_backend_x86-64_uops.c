@@ -2081,13 +2081,18 @@ codegen_FP_ENTER(codeblock_t *block, uop_t *uop)
         host_x86_ADD32_REG_IMM(block, REG_ECX, uop->imm_data2);
         host_x86_MOV32_ABS_REG(block, &cpu_state._cycles, REG_ECX);
     }
+    codegen_emit_store_persistent_gprs(block);
 #    if _WIN64
     host_x86_MOV32_REG_IMM(block, REG_ECX, 7);
 #    else
     host_x86_MOV32_REG_IMM(block, REG_EDI, 7);
 #    endif
     host_x86_CALL(block, x86_int);
-    host_x86_JMP(block, codegen_exit_rout);
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    host_x86_JMP(block, codegen_exit_rout_no_sync);
+#    else
+    host_x86_JMP(block, codegen_exit_rout_already_stored);
+#    endif
     *branch_offset = (uint32_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) branch_offset) - 4;
 
     return 0;
@@ -2107,8 +2112,13 @@ codegen_MMX_ENTER(codeblock_t *block, uop_t *uop)
         host_x86_ADD32_REG_IMM(block, REG_ECX, uop->imm_data2);
         host_x86_MOV32_ABS_REG(block, &cpu_state._cycles, REG_ECX);
     }
+    codegen_emit_store_persistent_gprs(block);
     host_x86_CALL(block, codegen_mmx_unavailable);
-    host_x86_JMP(block, codegen_exit_rout);
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    host_x86_JMP(block, codegen_exit_rout_no_sync);
+#    else
+    host_x86_JMP(block, codegen_exit_rout_already_stored);
+#    endif
     *branch_offset = (uint32_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) branch_offset) - 4;
     host_x86_MOV32_ABS_IMM(block, &cpu_state.tag[0], 0x01010101);
     host_x86_MOV32_ABS_IMM(block, &cpu_state.tag[4], 0x01010101);

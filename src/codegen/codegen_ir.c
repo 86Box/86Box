@@ -2726,8 +2726,9 @@ codegen_true_loop_precheck(const ir_data_t *ir, const codeblock_t *block,
 {
     uint64_t hot_mask[2]  = { 0, 0 };
     uint64_t excl_wr[2]   = { 0, 0 };
-    int      n_gprs       = 0;
-    int      n_xmms       = 0;
+    int      n_gprs          = 0;
+    int      max_unpin_op    = 0;
+    int      n_xmms          = 0;
 
     if (!codegen_block_link || !codegen_block_direct_ok || codegen_fpu_rc_modified || is_k5)
         return 0;
@@ -2802,6 +2803,7 @@ codegen_true_loop_precheck(const ir_data_t *ir, const codeblock_t *block,
             return 0;
 
         const ir_reg_t srcs[3] = { u->src_reg_a, u->src_reg_b, u->src_reg_c };
+        int            unpin_op = 0;
         for (int si = 0; si < 3; si++) {
             if (ir_reg_is_invalid(srcs[si]))
                 continue;
@@ -2809,6 +2811,12 @@ codegen_true_loop_precheck(const ir_data_t *ir, const codeblock_t *block,
             if (is_loop_excluded_ireg(r)) {
                 if ((flag_reg_bit(r) || (r == IREG_eaaddr)) && !loop_mask_has(excl_wr, r))
                     return 0;
+                if (!is_loop_fp_ireg(r)
+#    ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
+                    && (codegen_reg_persistent_host_reg(r) < 0)
+#    endif
+                )
+                    unpin_op++;
             } else if (!loop_mask_has(hot_mask, r)) {
                 loop_mask_set(hot_mask, r);
                 if (is_loop_fp_ireg(r))
@@ -2821,6 +2829,12 @@ codegen_true_loop_precheck(const ir_data_t *ir, const codeblock_t *block,
             int r = IREG_GET_REG(u->dest_reg_a.reg);
             if (is_loop_excluded_ireg(r)) {
                 loop_mask_set(excl_wr, r);
+                if (!is_loop_fp_ireg(r)
+#    ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
+                    && (codegen_reg_persistent_host_reg(r) < 0)
+#    endif
+                )
+                    unpin_op++;
             } else if (!loop_mask_has(hot_mask, r)) {
                 loop_mask_set(hot_mask, r);
                 if (is_loop_fp_ireg(r))
@@ -2829,12 +2843,14 @@ codegen_true_loop_precheck(const ir_data_t *ir, const codeblock_t *block,
                     n_gprs++;
             }
         }
+        if (unpin_op > max_unpin_op)
+            max_unpin_op = unpin_op;
     }
 
 #    ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
-    return (n_gprs <= 3) && (n_xmms <= 12);
+    return (n_gprs <= 3) && ((n_gprs + max_unpin_op) <= 6) && (n_xmms <= 12);
 #    else
-    return (n_gprs <= 6) && (n_xmms <= 12);
+    return (n_gprs <= 6) && ((n_gprs + max_unpin_op) <= 10) && (n_xmms <= 12);
 #    endif
 }
 
@@ -2918,10 +2934,11 @@ codegen_true_loop_finalize(ir_data_t *ir, const codeblock_t *block, int loop_sta
     int      n          = ir->wr_pos;
     uint64_t excl_wr[2] = { 0, 0 };
     uint8_t  cur_v[IREG_COUNT];
-    int      n_gprs     = 0;
-    int      n_hb_gprs  = 0;
-    int      unpin_hb   = 0;
-    int      n_xmms     = 0;
+    int      n_gprs       = 0;
+    int      n_hb_gprs    = 0;
+    int      unpin_hb     = 0;
+    int      max_unpin_op = 0;
+    int      n_xmms       = 0;
     int32_t  cyc_delta  = 0;
     int      pc_uop     = -1;
     uint32_t dest_pc    = 0;
@@ -3073,6 +3090,7 @@ codegen_true_loop_finalize(ir_data_t *ir, const codeblock_t *block, int loop_sta
         }
 
         const ir_reg_t srcs[3] = { u->src_reg_a, u->src_reg_b, u->src_reg_c };
+        int            unpin_op = 0;
         for (int si = 0; si < 3; si++) {
             if (ir_reg_is_invalid(srcs[si]))
                 continue;
@@ -3082,6 +3100,12 @@ codegen_true_loop_finalize(ir_data_t *ir, const codeblock_t *block, int loop_sta
                     return 0;
                 if (!is_loop_fp_ireg(r) && ireg_is_high_byte_accessed(r))
                     unpin_hb = 1;
+                if (!is_loop_fp_ireg(r)
+#    ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
+                    && (codegen_reg_persistent_host_reg(r) < 0)
+#    endif
+                )
+                    unpin_op++;
             } else {
                 if (srcs[si].version != cur_v[r])
                     return 0;
@@ -3103,6 +3127,12 @@ codegen_true_loop_finalize(ir_data_t *ir, const codeblock_t *block, int loop_sta
                 loop_mask_set(excl_wr, r);
                 if (!is_loop_fp_ireg(r) && ireg_is_high_byte_accessed(r))
                     unpin_hb = 1;
+                if (!is_loop_fp_ireg(r)
+#    ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
+                    && (codegen_reg_persistent_host_reg(r) < 0)
+#    endif
+                )
+                    unpin_op++;
             } else {
                 if (!loop_mask_has(hot_mask, r)) {
                     loop_mask_set(hot_mask, r);
@@ -3118,15 +3148,17 @@ codegen_true_loop_finalize(ir_data_t *ir, const codeblock_t *block, int loop_sta
                 cur_v[r] = u->dest_reg_a.version;
             }
         }
+        if (unpin_op > max_unpin_op)
+            max_unpin_op = unpin_op;
     }
 
-    if ((cyc_delta >= 0) || (pc_uop < 0))
+    if ((cyc_delta >= 0) || (pc_uop < 0) || unpin_hb)
         return 0;
 #    ifdef CODEGEN_BACKEND_HAS_PERSISTENT_GPRS
-    if ((n_gprs > (unpin_hb ? 2 : 3)) || (n_hb_gprs > 2) || (n_xmms > 12))
+    if ((n_gprs > 3) || ((n_gprs + max_unpin_op) > 6) || (n_hb_gprs > 2) || (n_xmms > 12))
         return 0;
 #    else
-    if ((n_gprs > (unpin_hb ? 5 : 6)) || (n_hb_gprs > 3) || (n_xmms > 12))
+    if ((n_gprs > 6) || ((n_gprs + max_unpin_op) > 10) || (n_hb_gprs > 3) || (n_xmms > 12))
         return 0;
 #    endif
 
@@ -3632,6 +3664,7 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                 codegen_reg_flush(ir, block);
         } else {
             if (uop->type & UOP_TYPE_PARAMS_REGS) {
+                codegen_reg_prepare_bh(block, uop->dest_reg_a, uop->src_reg_a, uop->src_reg_b, uop->src_reg_c);
                 codegen_reg_alloc_register(uop->dest_reg_a, uop->src_reg_a, uop->src_reg_b, uop->src_reg_c);
                 if (uop->src_reg_a.reg != IREG_INVALID) {
                     uop->src_reg_a_real = codegen_reg_alloc_read_reg(block, uop->src_reg_a, NULL);
@@ -3682,6 +3715,7 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                 if (uop->dest_reg_a.reg != IREG_INVALID) {
                     uop->dest_reg_a_real = codegen_reg_alloc_write_reg(block, uop->dest_reg_a);
                 }
+                codegen_reg_end_bh();
             }
 #ifndef RELEASE_BUILD
             if (!uop_handlers[uop->type & UOP_MASK])
@@ -3717,6 +3751,7 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                         reg_version[IREG_GET_REG(sunk.src_reg_a.reg)][sunk.src_reg_a.version].refcount++;
                     if (!ir_reg_is_invalid(sunk.src_reg_b))
                         reg_version[IREG_GET_REG(sunk.src_reg_b.reg)][sunk.src_reg_b.version].refcount++;
+                    codegen_reg_prepare_bh(block, sunk.dest_reg_a, sunk.src_reg_a, sunk.src_reg_b, invalid_ir_reg);
                     codegen_reg_alloc_register(sunk.dest_reg_a, sunk.src_reg_a, sunk.src_reg_b, invalid_ir_reg);
                     if (!ir_reg_is_invalid(sunk.src_reg_a))
                         sunk.src_reg_a_real = codegen_reg_alloc_read_reg(block, sunk.src_reg_a, NULL);
@@ -3724,6 +3759,7 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                         sunk.src_reg_b_real = codegen_reg_alloc_read_reg(block, sunk.src_reg_b, NULL);
                     if (!ir_reg_is_invalid(sunk.dest_reg_a))
                         sunk.dest_reg_a_real = codegen_reg_alloc_write_reg(block, sunk.dest_reg_a);
+                    codegen_reg_end_bh();
                     uop_handlers[sunk.type & UOP_MASK](block, &sunk);
                 }
 #    endif

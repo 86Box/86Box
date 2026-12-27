@@ -1803,20 +1803,20 @@ ropRDTSC(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNUS
     if (!cpu_has_feature(CPU_FEATURE_RDTSC))
         return 0;
 
-    /*Check (cr4 & CR4_TSD) && CPL -> #GP(0), as opRDTSC.*/
+    /*Check (cr4 & CR4_TSD) && CPL -> #GP(0), as opRDTSC. Use a single non-nested
+      cold region so codegen_ir's single cold_dest/cold_state invariant holds.*/
     if (cpu_cur_status & CPU_STATUS_PMODE) {
         uop_MOV_REG_PTR(ir, IREG_temp0, &cr4);
         uop_AND_IMM(ir, IREG_temp0, IREG_temp0, CR4_TSD);
+        uop_TEST_SET(ir, IREG_temp0, IREG_temp0, UOP_CC_NZ);
         uop_MOVZX_REG_PTR_8(ir, IREG_temp1, &cpu_state.seg_cs.access);
         uop_AND_IMM(ir, IREG_temp1, IREG_temp1, 0x60);
+        uop_TEST_SET(ir, IREG_temp1, IREG_temp1, UOP_CC_NZ);
+        uop_AND(ir, IREG_temp0, IREG_temp0, IREG_temp1);
         jump_ok = uop_CMP_IMM_JZ_DEST_COLD(ir, IREG_temp0, 0);
-        {
-            int j_cpl0 = uop_CMP_IMM_JZ_DEST_COLD(ir, IREG_temp1, 0);
-            uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
-            uop_JMP(ir, codegen_gpf_rout);
-            codegen_exit_stamp(ir, 1);
-            uop_set_jump_dest(ir, j_cpl0);
-        }
+        uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
+        uop_JMP(ir, codegen_gpf_rout);
+        codegen_exit_stamp(ir, 1);
         uop_set_jump_dest(ir, jump_ok);
     }
 

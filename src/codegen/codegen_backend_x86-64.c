@@ -103,8 +103,8 @@ codegen_link_slot_t codegen_link_slots[BLOCK_SIZE][CODEGEN_LINK_SLOTS] __attribu
 
 static void *codegen_link_rout;
 static void *codegen_exit_rout_keep_rax;
-static void *codegen_exit_rout_no_sync;
-static void *codegen_exit_rout_already_stored;
+void        *codegen_exit_rout_no_sync;
+void        *codegen_exit_rout_already_stored;
 /*Exits emitted so far for the block being compiled; each gets its own slot*/
 static int link_site;
 #        ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
@@ -983,34 +983,34 @@ codegen_backend_align(codeblock_t *block, int align)
 static void
 build_loadstore_routines(codeblock_t *block)
 {
-    codegen_mem_load_byte = routine_start(block, 0xa0);
+    codegen_mem_load_byte = routine_start(block, 0xd0);
     build_load_routine(block, 1, 0, 0, NULL, &codegen_mem_load_byte_c_path);
-    codegen_mem_load_word = routine_start(block, 0xf0);
+    codegen_mem_load_word = routine_start(block, 0x130);
     build_load_routine(block, 2, 0, 0, &codegen_mem_load_word_slow, &codegen_mem_load_word_c_path);
-    codegen_mem_load_long = routine_start(block, 0xf0);
+    codegen_mem_load_long = routine_start(block, 0x130);
     build_load_routine(block, 4, 0, 0, &codegen_mem_load_long_slow, &codegen_mem_load_long_c_path);
-    codegen_mem_load_quad = routine_start(block, 0xf0);
+    codegen_mem_load_quad = routine_start(block, 0x130);
     build_load_routine(block, 8, 0, 0, &codegen_mem_load_quad_slow, &codegen_mem_load_quad_c_path);
-    codegen_mem_load_single = routine_start(block, 0xf0);
+    codegen_mem_load_single = routine_start(block, 0x130);
     build_load_routine(block, 4, 1, 0, &codegen_mem_load_single_slow, &codegen_mem_load_single_c_path);
-    codegen_mem_load_double = routine_start(block, 0xf0);
+    codegen_mem_load_double = routine_start(block, 0x130);
     build_load_routine(block, 8, 1, 0, &codegen_mem_load_double_slow, &codegen_mem_load_double_c_path);
-    codegen_mem_load_word_ea = routine_start(block, 0xa0);
+    codegen_mem_load_word_ea = routine_start(block, 0xd0);
     build_load_routine(block, 2, 0, 1, NULL, NULL);
-    codegen_mem_load_long_ea = routine_start(block, 0xa0);
+    codegen_mem_load_long_ea = routine_start(block, 0xd0);
     build_load_routine(block, 4, 0, 1, NULL, NULL);
 
-    codegen_mem_store_byte = routine_start(block, 0xa0);
+    codegen_mem_store_byte = routine_start(block, 0xd0);
     build_store_routine(block, 1, 0);
-    codegen_mem_store_word = routine_start(block, 0x100);
+    codegen_mem_store_word = routine_start(block, 0x140);
     build_store_routine(block, 2, 0);
-    codegen_mem_store_long = routine_start(block, 0x100);
+    codegen_mem_store_long = routine_start(block, 0x140);
     build_store_routine(block, 4, 0);
-    codegen_mem_store_quad = routine_start(block, 0x100);
+    codegen_mem_store_quad = routine_start(block, 0x140);
     build_store_routine(block, 8, 0);
-    codegen_mem_store_single = routine_start(block, 0x100);
+    codegen_mem_store_single = routine_start(block, 0x140);
     build_store_routine(block, 4, 1);
-    codegen_mem_store_double = routine_start(block, 0x100);
+    codegen_mem_store_double = routine_start(block, 0x140);
     build_store_routine(block, 8, 1);
     void *const late[LATE_ROUTINES] = {
         codegen_mem_load_byte, codegen_mem_load_word, codegen_mem_load_long, codegen_mem_load_quad,
@@ -1268,7 +1268,7 @@ codegen_build_late_routine(codeblock_t *block, void *routine, int kind, int size
     else if ((routine != codegen_mem_store_quad) && (routine != codegen_mem_store_single) && (routine != codegen_mem_store_double))
         addr_reg = REG_ECX;
 
-    entry = routine_start(block, 0xc0);
+    entry = routine_start(block, 0xe0);
     rx_rm(block, 0, 0, 0x3b, addr_reg, REG_RBP, rx_state((void *) &seg->limit_low));
     fault[0] = rx_jcc(block, RX_CC_B);
     if (kind == LATE_SS_TOP) {
@@ -1286,6 +1286,7 @@ codegen_build_late_routine(codeblock_t *block, void *routine, int kind, int size
 
     for (int c = 0; c < ((kind == LATE_SS_TOP) ? 2 : 1); c++)
         rx_patch(fault[c], rx_here());
+    codegen_emit_store_persistent_gprs(block);
     /*Entry RSP%16==8; 5 pushes (RAX, RDX, R8-R10) align RSP to 16 and preserve
       all allocatable caller-saved GPRs for the lazy-writeback fault stub.*/
     host_x86_PUSH(block, REG_RAX);

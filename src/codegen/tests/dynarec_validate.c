@@ -3126,6 +3126,128 @@ setup_pm32_m10_opcodes_loops_pinning(void)
     xb_exit(&b, 0);
 }
 
+/* --------------------------------------------------------------------------
+ * 21. 32-bit PM M10 post-BIOS regression tests:
+ *     - 3 dynamic high-byte regs (BH/CH/DH) + AH with 3-op {EBX,ECX,EDX} uops
+ *       (LEA, MEM_STORE_REG, CMOVcc, SHLD, DIV) both normally & under SMC
+ *       (CODEBLOCK_NO_IMMEDIATES disabling R12).
+ *     - #NM (vector 7, CR0.TS=1) on both FP_ENTER (FLD1) and MMX_ENTER (PXOR),
+ *       verifying persistent GPRs (EAX/ESP/ESI/EDI) are preserved across #NM.
+ *     - True loops with BH/CH and 4-operand SHLD/CMOVcc.
+ * -------------------------------------------------------------------------- */
+static void
+setup_pm32_m10_sigsegv_regress(void)
+{
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 1, 0x00400000u, 0x00002000u);
+    harness_install_idt_gate32(0x00002000u, 7, 0x08, 0x00103000u, 0); /* #NM */
+
+    memset(harness_ram_ptr(0x00200400u), 0, 0x100u);
+
+    /* #NM handler at 0x00103000:
+     * Records EAX^ESI^EDI and ESP into [0x200420 + cnt*8], increments [0x20041C],
+     * executes CLTS (0F 06), and IRETDs with all GPRs preserved. */
+    {
+        x86_buf_t h;
+        xb_init(&h, harness_ram_ptr(0x00103000u), 0x00103000u, 128);
+        xb_u8(&h, 0x50);                                         /* PUSH EAX */
+        xb_u8(&h, 0x53);                                         /* PUSH EBX */
+        xb_u8(&h, 0x8b); xb_u8(&h, 0x1d); xb_u32(&h, 0x0020041cu); /* MOV EBX, [0x20041C] */
+        xb_u8(&h, 0x31); xb_u8(&h, 0xf0);                       /* XOR EAX, ESI */
+        xb_u8(&h, 0x31); xb_u8(&h, 0xf8);                       /* XOR EAX, EDI */
+        xb_u8(&h, 0x89); xb_u8(&h, 0x84); xb_u8(&h, 0xdd); xb_u32(&h, 0x00200420u); /* MOV [0x200420 + EBX*8], EAX */
+        xb_u8(&h, 0x89); xb_u8(&h, 0xa4); xb_u8(&h, 0xdd); xb_u32(&h, 0x00200424u); /* MOV [0x200424 + EBX*8], ESP */
+        xb_u8(&h, 0x43);                                         /* INC EBX */
+        xb_u8(&h, 0x89); xb_u8(&h, 0x1d); xb_u32(&h, 0x0020041cu);
+        xb_u8(&h, 0x0f); xb_u8(&h, 0x06);                       /* CLTS */
+        xb_u8(&h, 0x5b);                                         /* POP EBX */
+        xb_u8(&h, 0x58);                                         /* POP EAX */
+        xb_u8(&h, 0xcf);                                         /* IRETD */
+    }
+
+    /* SMC target at 0x00102000: exercises BH/CH/DH + 3-op LEA/ADD/MEM_STORE/CMOV/SHLD
+       under CODEBLOCK_NO_IMMEDIATES (only 5 dynamic GPRs, 2 HB slots EAX/EDX!). */
+    {
+        x86_buf_t s;
+        xb_init(&s, harness_ram_ptr(0x00102000u), 0x00102000u, 128);
+        xb_u8(&s, 0x05); xb_u32(&s, 0x00000001u);               /* +0: ADD EAX, imm32 (patched by SMC) */
+        xb_u8(&s, 0x00); xb_u8(&s, 0xef);                       /* ADD BH, CH */
+        xb_u8(&s, 0x28); xb_u8(&s, 0xfe);                       /* SUB DH, BH */
+        xb_u8(&s, 0x00); xb_u8(&s, 0xf4);                       /* ADD AH, DH */
+        xb_u8(&s, 0x8d); xb_u8(&s, 0x14); xb_u8(&s, 0x0b);      /* LEA EDX, [EBX + ECX] (3 HB regs in 1 uop!) */
+        xb_u8(&s, 0x88); xb_u8(&s, 0xb4); xb_u8(&s, 0x0b); xb_u32(&s, 0x00200600u); /* MOV [EBX+ECX+0x200600], DH */
+        xb_u8(&s, 0x39); xb_u8(&s, 0xcb);                       /* CMP EBX, ECX */
+        xb_u8(&s, 0x0f); xb_u8(&s, 0x45); xb_u8(&s, 0xd3);      /* CMOVNE EDX, EBX */
+        xb_u8(&s, 0x0f); xb_u8(&s, 0xa5); xb_u8(&s, 0xda);      /* SHLD EDX, EBX, CL */
+        xb_u8(&s, 0x30); xb_u8(&s, 0xf5);                       /* XOR CH, DH */
+        xb_u8(&s, 0x01); xb_u8(&s, 0xd0);                       /* ADD EAX, EDX */
+        xb_u8(&s, 0xc3);                                         /* RET */
+    }
+
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 2048);
+
+    /* Part 1: Direct 3-HB-reg block + SMC loop triggering CODEBLOCK_NO_IMMEDIATES */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x11223344u);
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x00000010u);
+    xb_u8(&b, 0xb9); xb_u32(&b, 0x00000020u);
+    xb_u8(&b, 0xba); xb_u32(&b, 0x00000030u);
+    xb_u8(&b, 0xbe); xb_u32(&b, 16u);
+    uint32_t smc_top = xb_here(&b);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x35); xb_u32(&b, 0x00102001u);  /* patch imm32 at 0x102001 -> SMC! */
+    xb_u8(&b, 0x81); xb_u8(&b, 0xe3); xb_u32(&b, 0x0000007fu);  /* keep EBX small for [EBX+ECX+0x200600] */
+    xb_u8(&b, 0x81); xb_u8(&b, 0xe1); xb_u32(&b, 0x0000007fu);
+    xb_u8(&b, 0xe8);
+    uint32_t c_smc = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_smc, 0x00102000u - 0x00100000u);
+    xb_u8(&b, 0x4e);                                             /* DEC ESI */
+    xb_u8(&b, 0x75); uint32_t j_smc = xb_here(&b); xb_u8(&b, 0);
+    xb_patch_rel8(&b, j_smc, smc_top);
+    xb_u8(&b, 0xa3); xb_u32(&b, 0x00200400u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x1d); xb_u32(&b, 0x00200404u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x0d); xb_u32(&b, 0x00200408u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x15); xb_u32(&b, 0x0020040cu);
+
+    /* Part 2: #NM (CR0.TS=1) on FP_ENTER (FLD1) and MMX_ENTER (PXOR MM0, MM0) */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0xdead1111u);
+    xb_u8(&b, 0xbe); xb_u32(&b, 0xbeef2222u);
+    xb_u8(&b, 0xbf); xb_u32(&b, 0xcafe3333u);
+    /* Set CR0.TS (bit 3) */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x20); xb_u8(&b, 0xc2);          /* MOV EDX, CR0 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xca); xb_u8(&b, 0x08);          /* OR EDX, 8 (TS=1) */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x22); xb_u8(&b, 0xc2);          /* MOV CR0, EDX */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0xe8);                           /* FLD1 -> #NM #1! Handler CLTS + IRETD -> retries FLD1 */
+    xb_u8(&b, 0xdb); xb_u8(&b, 0x1d); xb_u32(&b, 0x00200410u);  /* FISTP dword [0x200410] = 1 */
+
+    /* Now set CR0.TS again and trigger #NM on MMX_ENTER! */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x12345678u);
+    xb_u8(&b, 0xbe); xb_u32(&b, 0x87654321u);
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x55aa55aau);
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x20); xb_u8(&b, 0xc2);          /* MOV EDX, CR0 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xca); xb_u8(&b, 0x08);          /* OR EDX, 8 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x22); xb_u8(&b, 0xc2);          /* MOV CR0, EDX */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0xef); xb_u8(&b, 0xc0);          /* PXOR MM0, MM0 -> #NM #2! */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x77);                           /* EMMS */
+    xb_u8(&b, 0xa3); xb_u32(&b, 0x00200414u);                   /* EAX preserved = 0x12345678 */
+
+    /* Part 3: True loop with BH/CH AND true loop with 4-operand SHLD/CMOVcc */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x13572468u);
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x24681357u);
+    xb_u8(&b, 0xb9); xb_u32(&b, 64u);
+    xb_u8(&b, 0xba); xb_u32(&b, 0x99887766u);
+    uint32_t lp1 = xb_here(&b);
+    xb_u8(&b, 0x00); xb_u8(&b, 0xef);                           /* ADD BH, CH */
+    xb_u8(&b, 0x00); xb_u8(&b, 0xfc);                           /* ADD AH, BH */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0xa5); xb_u8(&b, 0xda);          /* SHLD EDX, EBX, CL (4-operand!) */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x45); xb_u8(&b, 0xd8);          /* CMOVNE EBX, EAX */
+    xb_u8(&b, 0x49);                                             /* DEC ECX */
+    xb_u8(&b, 0x75); uint32_t j_lp1 = xb_here(&b); xb_u8(&b, 0);
+    xb_patch_rel8(&b, j_lp1, lp1);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x15); xb_u32(&b, 0x00200418u);
+
+    xb_exit(&b, 0);
+}
+
 static const validate_case_t g_validate_cases[] = {
     { "real_alu_flags",        "pentium_p55c", setup_real_alu_flags,        0x00002000u, 8,   0, 0, 5000000 },
     { "pm16_seg_branch",       "pentium_p55c", setup_pm16_seg_branch,       0x00020000u, 128, 0, 0, 5000000 },
@@ -3147,6 +3269,7 @@ static const validate_case_t g_validate_cases[] = {
     { "pm32_m8_mem_cse_rmw",    "pentium_p55c", setup_pm32_m8_mem_cse_rmw,         0x00200200u, 200, 0, 0, 5000000 },
     { "pm32_m9_ibtb_smc_eflags","pentium_p55c", setup_pm32_m9_ibtb_smc_eflags,     0x00200300u, 64,  1, 0, 5000000 },
     { "pm32_m10_opcodes_loops", "pentium2_deschutes", setup_pm32_m10_opcodes_loops_pinning, 0x00200400u, 172, 1, 0, 5000000 },
+    { "pm32_m10_sigsegv_regr",  "pentium2_deschutes", setup_pm32_m10_sigsegv_regress,       0x00200400u, 48,  1, 0, 5000000 },
 };
 
 static int
@@ -3404,6 +3527,18 @@ dynarec_run_validation_suite(void)
                         "  FAIL [%s]: semantic mismatch de=(%u,0x%x) pf=(%u,0x%x,0x%x) cmps_ecx=%u neg0=0x%016llx sw=0x%x rdtsc=%u jmp=0x%x\n",
                         tc->name, de_cnt, de_reg_xor, pf_cnt, pf_cr2, cmov_eax, cmps_ecx,
                         (unsigned long long) neg_zero_bits, fnclex_sw, rdtsc_ok, jmp_chain);
+                errs++;
+            }
+        }
+
+        if (errs == 0 && strcmp(tc->name, "pm32_m10_sigsegv_regr") == 0) {
+            uint32_t fld1_v, eax_v, nm_cnt;
+            memcpy(&fld1_v, dyn_mem + 0x10, 4);
+            memcpy(&eax_v, dyn_mem + 0x14, 4);
+            memcpy(&nm_cnt, dyn_mem + 0x1c, 4);
+            if (fld1_v != 1u || eax_v != 0x12345678u || nm_cnt != 2u) {
+                fprintf(stderr, "  FAIL [%s]: semantic mismatch fld1=%u eax=0x%x nm_cnt=%u\n",
+                        tc->name, fld1_v, eax_v, nm_cnt);
                 errs++;
             }
         }
