@@ -1147,6 +1147,7 @@ threec501_nic_close(void *priv)
     threec501_log("3Com501: closed\n");
 #endif
 
+    netcard_close(dev->netcard);
     free(dev);
 }
 

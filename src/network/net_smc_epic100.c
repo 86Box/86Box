@@ -1272,7 +1272,10 @@ epic100_init(const device_t *info)
 static void
 epic100_close(void *priv)
 {
-    free(priv);
+    epic100_t *dev = (epic100_t *) priv;
+
+    netcard_close(dev->nic);
+    free(dev);
 }
 
 /* --- Device config and definition --- */

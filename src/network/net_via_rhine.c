@@ -2023,6 +2023,7 @@ rhine_close(void *priv)
     timer_disable(&dev->timer0);
     timer_disable(&dev->timer1);
     timer_disable(&dev->pause_timer);
+    netcard_close(dev->nic);
     free(dev);
 }
 
