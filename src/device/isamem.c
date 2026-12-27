@@ -344,6 +344,23 @@ rampage_update_mappings(memdev_t *dev)
         (dev->board == ISAMEM_RAMPAGEAT_CARD)) {
         const int windows_enabled = !!(dev->rampage_map_select & 0x80);
 
+        const int paged_backfill = (dev->board != ISAMEM_RAMPAGEXTV1_CARD) &&
+                                   (dev->low_mapping.size != 0);
+
+        /*
+         * On the XT and AT models that share the same RAM for linear
+         * backfill and EMS, the mapping registers take over the backfilled
+         * range when paging is enabled. An unmapped window must read as
+         * open bus there so REMM can find it. The /V=1 model keeps its
+         * conventional RAM separate from EMS page numbering.
+         */
+        if (paged_backfill && (windows_enabled == !!dev->low_mapping.enable)) {
+            if (windows_enabled)
+                mem_mapping_disable(&dev->low_mapping);
+            else
+                mem_mapping_enable(&dev->low_mapping);
+        }
+
         dev->frame_addr[0] = (uint32_t) first * EMS_PGSIZE;
 
         isamem_log(dev->log, "[%04X:%08X] RAMpage selector=%02X enabled=%u\n",
@@ -355,7 +372,12 @@ rampage_update_mappings(memdev_t *dev)
             const uint8_t page    = val & 0x7f;
             const int     in_frame = (i >= first) && (i < (first + EMS_MAXPAGE));
             const int     video    = (i >= 0x28) && (i < 0x30);
-            const int     live     = in_frame ||
+            const uint32_t window_addr = (uint32_t) i * EMS_PGSIZE;
+            /* Older REMM versions program backfill before enabling paging. */
+            const int     in_backfill = paged_backfill &&
+                                        (window_addr >= dev->low_mapping.base) &&
+                                        (window_addr - dev->low_mapping.base < dev->low_mapping.size);
+            const int     live     = in_frame || in_backfill ||
                                      (dev->rampage_live[bank + i] && !video);
             const int     enabled  = windows_enabled && live && !!(val & 0x80) &&
                                      (page < dev->ems_pages[0]);
