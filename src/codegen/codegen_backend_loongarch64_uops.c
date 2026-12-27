@@ -2504,10 +2504,12 @@ codegen_PF2ID(codeblock_t *block, uop_t *uop)
     int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
 
     if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
-        /*The interpreter's (int32_t) cast: round toward zero, per lane.
-          The dead upper lanes convert garbage but only words 0-1 are
-          ever read back.*/
-        host_loong64_LSX_2R(block, 0x729e4800, dest_reg, src_reg_a); /* vftintrz.w.s */
+        /* VFTINTRZ.W.S converts NaNs to zero. Clear the 23 fraction bits
+           of NaNs to get infinities that saturate by sign as on the Athlon. */
+        host_loong64_LSX_3R(block, 0x0c540000, REG_V_TEMP, src_reg_a, src_reg_a);  /* vfcmp.cun.s */
+        host_loong64_LSX_2RI(block, 0x73308000, REG_V_TEMP, REG_V_TEMP, 9);        /* vsrli.w */
+        host_loong64_LSX_3R(block, 0x71280000, REG_V_TEMP, REG_V_TEMP, src_reg_a); /* vandn.v */
+        host_loong64_LSX_2R(block, 0x729e4800, dest_reg, REG_V_TEMP);              /* vftintrz.w.s */
     } else
         fatal("PF2ID %02x\n", uop->dest_reg_a_real);
 
