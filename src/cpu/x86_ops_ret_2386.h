@@ -114,6 +114,8 @@ opIRET_186(UNUSED(uint32_t fetchdat))
         optype = IRET;
         op_pmodeiret(0);
         optype = 0;
+        if (cpu_state.abrt)
+            return 1;
     } else {
         uint16_t new_cs;
         if (stack32) {
@@ -154,6 +156,8 @@ opIRET_286(UNUSED(uint32_t fetchdat))
         optype = IRET;
         op_pmodeiret(0);
         optype = 0;
+        if (cpu_state.abrt)
+            return 1;
     } else {
         uint16_t new_cs;
         if (stack32) {
@@ -221,6 +225,8 @@ opIRET(UNUSED(uint32_t fetchdat))
             optype = IRET;
             op_pmodeiret(0);
             optype = 0;
+            if (cpu_state.abrt)
+                return 1;
         } else {
             uint16_t new_cs;
             if (stack32) {
@@ -262,6 +268,8 @@ opIRETD(UNUSED(uint32_t fetchdat))
         optype = IRET;
         op_pmodeiret(1);
         optype = 0;
+        if (cpu_state.abrt)
+            return 1;
     } else {
         uint16_t new_cs;
         if (stack32) {
