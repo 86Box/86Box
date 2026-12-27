@@ -140,11 +140,14 @@ const OpFn dynarec_fpu_illegal_a32 = FPU_ILLEGAL_a32;
 void
 dynarec_iret_pm(int is32)
 {
-    optype = IRET;
+    /* NMIs are unblocked before the stack is read, so also if IRET faults */
+    nmi_enable = 1;
+    optype     = IRET;
     op_pmodeiret(is32);
     optype = 0;
+    if (cpu_state.abrt)
+        return;
     flags_extract();
-    nmi_enable       = 1;
     rf_flag_no_clear = 1;
     if (cpu_debug_regs_486)
         dynarec_rf_after_op();
