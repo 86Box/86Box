@@ -244,10 +244,12 @@ pipeline {
 							presets.each { preset ->
 								def combination = "$os $arch $preset"
 								combinations[combination] = {
-									catchError(buildResult: 'FAILURE', stageResult: 'SUCCESS') {
-										retry(10) {
-											node("$os && ($arch || all)") {
-												stage(combination) {
+									/* Start the stage before waiting for a node. The stage view orders columns by start time,
+									   and starts a new table whenever that order is different from the previous build's. */
+									stage(combination) {
+										catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+											retry(10) {
+												node("$os && ($arch || all)") {
 													/* Run git clone. */
 													gitClone(repository[buildBranch], branch[buildBranch])
 
