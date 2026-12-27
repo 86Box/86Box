@@ -656,7 +656,7 @@ qvision_in(uint16_t port, void *priv)
     if (port >= 0x3b0 && port <= 0x3df) {
         port = qvision_vga_port(s, port);
         if (port == 0x3cf)
-            return svga->gdcreg[svga->gdcaddr];
+            return svga->gdcreg[((svga->gdcreg[0x0f] & 15) == 5) ? svga->gdcaddr : (svga->gdcaddr & 15)];
         if (port == 0x3d4)
             return svga->crtcreg;
         if (port == 0x3d5)
@@ -758,6 +758,8 @@ qvision_out(uint16_t port, uint8_t value, void *priv)
             s->pattern_count = 0;
         if (port == 0x33ca + (s->pattern_count & 3))
             s->pattern[s->pattern_count++] = value;
+        /* Locked, the index has the standard VGA's four bits: Windows 95 and 98 look for
+           the card by reading GR1 through index 41h with GR0F = 0Fh. */
         return;
     }
     if (port == 0x63ca) {
