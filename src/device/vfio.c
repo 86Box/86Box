@@ -234,7 +234,7 @@ static event_t        *irq_thread_resume;
 static pc_timer_t      irq_timer;
 static const device_t  vfio_device;
 
-#define ENABLE_VFIO_LOG 1
+/*#define ENABLE_VFIO_LOG 1*/
 #ifdef ENABLE_VFIO_LOG
 int vfio_do_log = ENABLE_VFIO_LOG;
 

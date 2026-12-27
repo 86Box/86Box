@@ -25,7 +25,7 @@
 #define EMU_FDD_TAPE_H
 
 /* For logging detailed QIC-117 debugging into the emulator log. */
-#if 1
+#if 0
 #    define ENABLE_FDD_TAPE_LOG 1
 #endif
 

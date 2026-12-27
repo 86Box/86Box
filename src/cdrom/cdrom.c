@@ -5195,6 +5195,10 @@ cdrom_get_data_block_size(int data_block_type)
     int block_size      = 0;
 
     switch (data_block_type) {
+        case 0x40:
+            /* SAO lead-in, of which the host only sends the 96-byte sub-channel. */
+            block_size = 96;
+            break;
         case 0:
             block_size = 2352;
             break;
@@ -5241,6 +5245,9 @@ cdrom_get_data_block_size_sao(int data_block_type)
     if (data_block_type & 0x20)
         block_size = 2352;
     else  switch (data_block_type) {
+        case 0x40:
+            block_size = 96;
+            break;
         case 0:
             block_size = 2352;
             break;

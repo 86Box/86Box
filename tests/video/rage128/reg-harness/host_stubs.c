@@ -930,8 +930,18 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
     if (!svga->attrff) {
         svga->attraddr            = val & 0x1f;
         svga->attr_palette_enable = val & 0x20;
-    } else
+    } else {
+        const uint8_t old = svga->attrregs[svga->attraddr];
+
         svga->attrregs[svga->attraddr] = val;
+        /* As in the core: every ATTR11 write loads the border color,
+           whatever the mode, and only a changed value recalculates. */
+        if (svga->attraddr == 0x11) {
+            svga->overscan_color = svga->pallook[val];
+            if (old != val)
+                svga_recalctimings(svga);
+        }
+    }
     svga->attrff ^= 1;
 }
 

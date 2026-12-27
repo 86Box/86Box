@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-26 21:27+0000\n"
+"PO-Revision-Date: 2026-12-27 01:48+0000\n"
 "Last-Translator: MayuriNanako <gordonkoopaplays@gmail.com>\n"
 "Language-Team: Romanian <https://weblate.86box.net/projects/86box/86box/ro/>"
 "\n"
@@ -969,11 +969,10 @@ msgid "DSP Version"
 msgstr "Versiunea DSP"
 
 msgid "&Add new…"
-msgstr "&Nou…"
+msgstr "Adaugă &nou…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "&Existent…"
+msgstr "Adaugă &existent…"
 
 msgid "&Add…"
 msgstr "%Adaugă…"
@@ -1012,25 +1011,27 @@ msgid "Onboard controller"
 msgstr "Controler integrat"
 
 msgid "No controller"
-msgstr ""
+msgstr "Fără controler"
 
 msgid "Size"
 msgstr "Dimensiune"
 
 msgid "%1: no free channels"
-msgstr ""
+msgstr "%1: nu mai sunt canale disponibile"
 
 msgid "%1: channels %2 in use"
-msgstr ""
+msgstr "%1: canalele %2 sunt în uz"
 
 msgid "IDE Conflict"
-msgstr ""
+msgstr "Conflict IDE"
 
 msgid "These IDE controllers need channels that another device already has, and will not work:"
 msgstr ""
+"Aceste controlere IDE au nevoie de canale pe care le folosește deja un alt "
+"dispozitiv și nu vor funcționa:"
 
 msgid "Do you want to save the configuration anyway?"
-msgstr ""
+msgstr "Doriți să salvați oricum configurația?"
 
 msgid "Sectors:"
 msgstr "Sectoare:"
@@ -1042,19 +1043,22 @@ msgid "Cylinders:"
 msgstr "Cilindri:"
 
 msgid "Sector size:"
-msgstr ""
+msgstr "Mărimea sectorului:"
 
 msgid "Sector size in bytes"
-msgstr ""
+msgstr "Mărimea sectorului în octeți"
 
 msgid "256-byte sector images are only offered on PC-98 machines"
 msgstr ""
+"Imaginile cu sectoare de 256 de octeți sunt oferite doar pe mașinile PC-98"
 
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
 msgstr ""
+"PC+9801+27 folosește sectoare de 256 de octeți pentru hard diskurile SASI"
 
 msgid "Image creation on this interface uses 512-byte sectors"
 msgstr ""
+"Crearea imaginilor pe această interfață folosește sectoare de 512 de octeți"
 
 msgid "Size (MB):"
 msgstr "Dimensiune (MB):"
@@ -1066,10 +1070,10 @@ msgid "Image Format:"
 msgstr "Format de imagine:"
 
 msgid "Allocation:"
-msgstr ""
+msgstr "Alocare:"
 
 msgid "Cluster size:"
-msgstr ""
+msgstr "Dimensiunea clusterului:"
 
 msgid "Block Size:"
 msgstr "Dimensiune blocuri:"
@@ -1129,7 +1133,7 @@ msgid "MO:"
 msgstr "MO:"
 
 msgid "MD DATA drives"
-msgstr ""
+msgstr "Unități MD DATA"
 
 msgid "MD DATA:"
 msgstr "MD DATA:"
@@ -1172,24 +1176,26 @@ msgstr "Placă de ROM ISA generică"
 
 msgid "No devices found. Make sure VT-d or IOMMU is enabled on your system."
 msgstr ""
+"Nu a fost găsit nici un dispozitiv. Asigurați-vă că VT-d sau IOMMU este "
+"activat în sistem."
 
 msgid "Custom ROM:"
-msgstr ""
+msgstr "ROM personalizat:"
 
 msgid "Group"
-msgstr ""
+msgstr "Grup"
 
 msgid "Location"
-msgstr ""
+msgstr "Locație"
 
 msgid "Name"
-msgstr ""
+msgstr "Nume"
 
 msgid "ROM images"
-msgstr ""
+msgstr "Imagini ROM"
 
 msgid "Unknown device"
-msgstr ""
+msgstr "Dispozitiv necunoscut"
 
 msgid "Generic Dual ISA ROM Board"
 msgstr "Placă dublă ROM ISA generică"
@@ -1247,7 +1253,7 @@ msgid "(empty)"
 msgstr "(gol)"
 
 msgid "(not available)"
-msgstr ""
+msgstr "(indisponibil)"
 
 msgid "All files"
 msgstr "Toate fișierele"
@@ -1301,25 +1307,31 @@ msgid "Sound"
 msgstr "Sunet"
 
 msgid "%1 (not detected)"
-msgstr ""
+msgstr "%1 (nu a fost detectat)"
 
 msgid "Network"
 msgstr "Rețea"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
-msgstr ""
+msgstr "Recepționează IPv4 și ARP ca 802.3 LLC/SNAP"
 
 msgid "Subnet:"
-msgstr ""
+msgstr "Subrețea:"
 
 msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
 msgstr ""
+"Subrețea /24 personalizată pentru acest adaptor SLiRP; aici se specifică "
+"doar primii trei octeți. Lăsați gol pentru valoarea implicită."
 
 msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
 msgstr ""
+"Prefixele loopback (127.0.0.0/8), clasa D/E (224.0.0.0/3) și această rețea "
+"(0.0.0.0/24) nu sunt permise."
 
 msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
 msgstr ""
+"Acest prefix este în afara intervalelor private (10.0.0.0/8, 172.16.0.0/12, "
+"192.168.0.0/16). Accesul la internet poate fi afectat."
 
 msgid "Ports (COM & LPT)"
 msgstr "Porturi (COM și LPT)"
@@ -1337,16 +1349,16 @@ msgid "Serial ports:"
 msgstr "Porturi seriale:"
 
 msgid "Adapters"
-msgstr ""
+msgstr "Adaptori"
 
 msgid "Primary (COM1, COM2)"
-msgstr ""
+msgstr "Primar (COM1, COM2)"
 
 msgid "Secondary (COM3, COM4)"
-msgstr ""
+msgstr "Secundar (COM3, COM4)"
 
 msgid "Both"
-msgstr ""
+msgstr "Ambele"
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1403,67 +1415,69 @@ msgid "Other peripherals"
 msgstr "Alte periferice"
 
 msgid "CompactFlash: %1 (write-protected)"
-msgstr ""
+msgstr "CompactFlash: %1 (protejat la scriere)"
 
 msgid "CompactFlash: %1"
-msgstr ""
+msgstr "CompactFlash: %1"
 
 msgid "Empty (take the card out)"
-msgstr ""
+msgstr "Gol (scoate cardul)"
 
 msgid "CompactFlash"
-msgstr ""
+msgstr "CompactFlash"
 
 msgid "&New CompactFlash card…"
-msgstr ""
+msgstr "&Card CompactFlash nou…"
 
 msgid "New CompactFlash card"
-msgstr ""
+msgstr "Card CompactFlash nou"
 
 msgid "Insert CompactFlash card"
-msgstr ""
+msgstr "Introduceți card CompactFlash"
 
 msgid "&Remove CompactFlash card"
-msgstr ""
+msgstr "&Scoate cardul CompactFlash"
 
 msgid "Could not use %1 as a CompactFlash image."
-msgstr ""
+msgstr "Nu s-a putut utiliza %1 ca imagine CompactFlash."
 
 msgid "PCMCIA:"
 msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
-msgstr ""
+msgstr "Punte PC Card:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Controlere PC Card compatibile Intel 82365SL, întâlnite pe laptopuri și pe "
+"plăci adaptoare PC Card."
 
 msgid "Network:"
-msgstr ""
+msgstr "Rețea:"
 
 msgid "Socket %1"
-msgstr ""
+msgstr "Socket %1"
 
 msgid "Socket %1: %2"
-msgstr ""
+msgstr "Socket %1: %2"
 
 msgid "PC Cards"
-msgstr ""
+msgstr "PC Card-uri"
 
 msgid "PC Card &%1 (%2) %3"
-msgstr ""
+msgstr "PC Card &%1 (%2) %3"
 
 msgid "PC Card %1 (%2) %3"
-msgstr ""
+msgstr "PC Card %1 (%2) %3"
 
 msgid "Interrupt wiring"
-msgstr ""
+msgstr "Cablat întreruperi"
 
 msgid "ISA IRQs (laptop)"
-msgstr ""
+msgstr "IRQ-uri ISA (laptop)"
 
 msgid "PCI INTA# (add-in card)"
-msgstr ""
+msgstr "PCI INTA# (placă de extensie)"
 
 msgid "Other devices"
 msgstr "Alte dispozitive"
@@ -1472,13 +1486,13 @@ msgid "Click to capture mouse"
 msgstr "Clic pentru a captura maus-ul"
 
 msgid "Click to capture input"
-msgstr ""
+msgstr "Clic pentru a captura intrarea"
 
 msgid "Press %1 to release mouse"
 msgstr "Apasă pe %1 pentru a elibera maus-ul"
 
 msgid "Press %1 to release input"
-msgstr ""
+msgstr "Apasă pe %1 pentru a elibera intrarea"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Apasă pe %1 sau butonul din mijloc pentru a elibera maus-ul"
@@ -1654,43 +1668,47 @@ msgid "MO images"
 msgstr "Imagini MO"
 
 msgid "MD DATA images"
-msgstr ""
+msgstr "Imagini MD DATA"
 
 msgid "&MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "&MD DATA %1 (%2): %3"
 
 msgid "MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "MD DATA %1 (%2): %3"
 
 msgid "Welcome to 86Box!"
-msgstr "Bun venit la 86Box!"
+msgstr "Bun venit în 86Box!"
 
 msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
 msgstr ""
+"<html><head/><body><h1>Bun venit în 86Box!</h1><p>Pentru a începe, <a "
+"href=\"#newmachine\">creează o mașină nouă</a>.</p></body></html>"
 
 msgid "Internal device"
 msgstr "Dispozitiv intern"
 
 msgid "Do not touch unless you know what you're doing."
-msgstr ""
+msgstr "Nu atinge decât dacă știi ce faci."
 
 msgid "Clear a switch to use the corresponding datasheet behavior."
 msgstr ""
+"Debifează un comutator pentru a folosi comportamentul corespunzător din fișa "
+"tehnică."
 
 msgid "I know what I'm doing"
-msgstr ""
+msgstr "Confirm că știu ce fac"
 
 msgid "Driver compatibility"
-msgstr ""
+msgstr "Compatibilitate drivere"
 
 msgid "Advanced settings differ from their defaults."
-msgstr ""
+msgstr "Setările avansate diferă față de valorile implicite."
 
 msgid "NEC PC-9872 mouse"
-msgstr ""
+msgstr "Maus NEC PC-9872"
 
 msgid "External"
-msgstr ""
+msgstr "Extern"
 
 msgid "&File"
 msgstr "&Fișier"
@@ -1714,94 +1732,107 @@ msgid "No ROMs found"
 msgstr "Nu s-au găsit fișiere ROM"
 
 msgid "Unsupported Hardware"
-msgstr ""
+msgstr "Hardware nesuportat"
 
 msgid "Hardware in this machine profile is not supported by this current build of 86Box."
 msgstr ""
+"Hardware-ul din acest profil de mașină nu este suportat de această versiune "
+"a 86Box."
 
 msgid "(and %i others)"
-msgstr ""
+msgstr "(și %i altele)"
 
 msgid "Loading the configuration anyway will replace the machine and overwrite the existing configuration."
 msgstr ""
+"Încărcarea acestei configurații va înlocui mașina și va suprascrie "
+"configurația existentă."
 
 msgid "Loading the configuration anyway will remove these components and overwrite the existing configuration."
 msgstr ""
+"Încărcarea acestei configurații va elimina aceste componente și va "
+"suprascrie configurația existentă."
 
 msgid "Loading the configuration anyway will replace the machine, remove the other components and overwrite the existing configuration."
 msgstr ""
+"Încărcarea acestei configurații va înlocui mașina, va elimina celelalte "
+"componente și va suprascrie configurația existentă."
 
 msgid "Do you want to continue?"
-msgstr ""
+msgstr "Dorești să continui?"
 
 msgid "Machine type \"%s\""
-msgstr ""
+msgstr "Tipul de mașină \"%s\""
 
 msgid "Video card \"%s\""
-msgstr ""
+msgstr "Placa video \"%s\""
 
 msgid "Keyboard \"%s\""
-msgstr ""
+msgstr "Tastatura \"%s\""
 
 msgid "Mouse \"%s\""
-msgstr ""
+msgstr "Maus \"%s\""
 
 msgid "Tablet \"%s\""
-msgstr ""
+msgstr "Tablet \"%s\""
 
 msgid "Joystick \"%s\""
-msgstr ""
+msgstr "Joystick \"%s\""
 
 msgid "Sound card \"%s\""
-msgstr ""
+msgstr "Placă sunet \"%s\""
 
 msgid "MIDI output device \"%s\""
-msgstr ""
+msgstr "Dispozitivul de ieșire MIDI \"%s\""
 
 msgid "MIDI input device \"%s\""
-msgstr ""
+msgstr "Dispozitivul de intrare MIDI \"%s\""
 
 msgid "Network card \"%s\""
-msgstr ""
+msgstr "Placa rețea \"%s\""
 
 msgid "Serial port device \"%s\""
-msgstr ""
+msgstr "Dispozitiv port serial \"%s\""
 
 msgid "Parallel port device \"%s\""
-msgstr ""
+msgstr "Dispozitiv port paralel \"%s\""
 
 msgid "Game port \"%s\""
-msgstr ""
+msgstr "Port de joc \"%s\""
 
 msgid "SCSI card \"%s\""
-msgstr ""
+msgstr "Placă SCSI \"%s\""
 
 msgid "Floppy controller \"%s\""
-msgstr ""
+msgstr "Controler dischetă \"%s\""
 
 msgid "Disk controller \"%s\""
-msgstr ""
+msgstr "Controler disk \"%s\""
 
 msgid "CD-ROM interface \"%s\""
-msgstr ""
+msgstr "Interfață CD-ROM \"%s\""
 
 msgid "Memory expansion card \"%s\""
-msgstr ""
+msgstr "Placă de expansiune a memoriei \"%s\""
 
 msgid "ROM expansion card \"%s\""
-msgstr ""
+msgstr "Placă de expansiune ROM \"%s\""
 
 msgid "RTC card \"%s\""
-msgstr ""
+msgstr "Placă RTC \"%s\""
 
 msgid "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored."
 msgstr ""
+"Imaginea \"%s\" depășește capacitatea maximă a acestei unități și va fi "
+"ignorată."
 
 msgid "%s was not connected: every USB port of this machine is in use."
 msgstr ""
+"%s nu a fost conectat: toate porturile USB ale acestei mașini sunt ocupate."
 
 msgid "%s was not connected: this machine has no USB controller that can take devices."
 msgstr ""
+"%s nu a fost conectat: această mașină nu are niciun controler USB care poate "
+"să preia dispozitive."
 
 msgid "Do you want to save the settings?"
 msgstr "Dorești să salvezi aceste setări?"
@@ -1845,193 +1876,197 @@ msgid "CD-ROM images"
 msgstr "Imagini CD-ROM"
 
 msgid "DVD-RAM images"
-msgstr ""
+msgstr "Imagini DVD-RAM"
 
 msgid "DVD-RAM image"
-msgstr ""
+msgstr "Imagine DVD-RAM"
 
 msgid "ISO DVD-RAM images"
-msgstr ""
+msgstr "Imagini ISO DVD-RAM"
 
 msgid "Raw DVD-RAM images"
-msgstr ""
+msgstr "Imagini DVD-RAM brute"
 
 msgid "PD cartridge image"
-msgstr ""
+msgstr "Imagine cartelă PD"
 
 msgid "PD cartridge images"
-msgstr ""
+msgstr "Imagini cartelă PD"
 
 msgid "&New CD-R image…"
-msgstr ""
+msgstr "Imagine CD-R &nouă…"
 
 msgid "New CD-R&W image…"
-msgstr ""
+msgstr "Imagine CD-R&W nouă…"
 
 msgid "New &DVD-RAM image…"
-msgstr ""
+msgstr "Imagine &DVD-RAM nouă…"
 
 msgid "New &PD cartridge image…"
-msgstr ""
+msgstr "Imagine cartelă &PD nouă…"
 
 msgid "CD-RW image"
-msgstr ""
+msgstr "Imagine CD-RW"
 
 msgid "CD-R image"
-msgstr ""
+msgstr "Imagine CD-R"
 
 msgid "Aaru images"
-msgstr ""
+msgstr "Imagini Aaru"
 
 msgid "Unable to create image"
-msgstr ""
+msgstr "Nu s-a putut crea imaginea"
 
 msgid "The DVD-RAM image could not be created:\n%1"
 msgstr ""
+"Nu s-a putut crea imaginea DVD-RAM:\n"
+"%1"
 
 msgid "The PD cartridge image could not be created:\n%1"
 msgstr ""
+"Nu s-a putut crea imaginea cartelă PD:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "Configurare dispozitiv %1"
 
 msgid "Advanced"
-msgstr ""
+msgstr "Avansat"
 
 msgid "Compatibility"
-msgstr ""
+msgstr "Compatibilitate"
 
 msgid "Host keyboard mapping"
-msgstr ""
+msgstr "Maparea tastaturii gazdă"
 
 msgid "PC-98 key positions"
-msgstr ""
+msgstr "Poziția tastelor PC-98"
 
 msgid "US ANSI symbols (PC-98 keymap)"
-msgstr ""
+msgstr "Simboluri US ANSI (Mapare de taste PC-98)"
 
 msgid "US ANSI symbols (Plamo Linux)"
-msgstr ""
+msgstr "Simboluri US ANSI (Plamo Linux)"
 
 msgid "Initialize memory switch on boot (SW3)"
-msgstr ""
+msgstr "Inițializează comutatorul de memorie la pornire (SW3)"
 
 msgid "Onboard FM sound (SW7)"
-msgstr ""
+msgstr "Sunet FM integrat (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
-msgstr ""
+msgstr "Comutare port dischetă (SW3-1)"
 
 msgid "Automatic port exchange"
-msgstr ""
+msgstr "Comutare automată a porturilor"
 
 msgid "Fixed port range"
-msgstr ""
+msgstr "Interval fix de porturi"
 
 msgid "Floppy density preference (SW3-2)"
-msgstr ""
+msgstr "Preferință densitate dischetă (SW3-2)"
 
 msgid "From configured drives"
-msgstr ""
+msgstr "Din unitățile configurate"
 
 msgid "1 MB (2HD)"
-msgstr ""
+msgstr "1 MB (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr ""
+msgstr "640 KB (2DD)"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr ""
+msgstr "Sari peste verificările de temporizator BIOS (upgrade-uri CPU)"
 
 msgid "NEC PC-9801-27 SASI interface"
-msgstr ""
+msgstr "Interfață NEC PC-9801-27 SASI"
 
 msgid "I/O base"
-msgstr ""
+msgstr "Bază I/O"
 
 msgid "FreeDOS(98) boot compatibility"
-msgstr ""
+msgstr "Compatibilitate la pornire FreeDOS(98)"
 
 msgid "Unit 0 drive type switches"
-msgstr ""
+msgstr "Comutatoare tip unitate 0"
 
 msgid "Automatic from image"
-msgstr ""
+msgstr "Automat din imagine"
 
 msgid "Disconnected"
-msgstr ""
+msgstr "Deconectat"
 
 msgid "Unit 1 drive type switches"
-msgstr ""
+msgstr "Comutatoare tip unitate 1"
 
 msgid "BIOS ROM address switches"
-msgstr ""
+msgstr "Comutatoare adresă ROM BIOS"
 
 msgid "IRQ 13 (PC-98 mouse clock)"
-msgstr ""
+msgstr "IRQ 13 (ceas mouse PC-98)"
 
 msgid "Host SCSI ID"
-msgstr ""
+msgstr "ID SCSI gazdă"
 
 msgid "DMA channel"
-msgstr ""
+msgstr "Canal DMA"
 
 msgid "Channel 0"
-msgstr ""
+msgstr "Canal 0"
 
 msgid "Channel 2"
-msgstr ""
+msgstr "Canal 2"
 
 msgid "Channel 3"
-msgstr ""
+msgstr "Canal 3"
 
 msgid "Port base (JP6A4)"
-msgstr ""
+msgstr "Port de bază (JP6A4)"
 
 msgid "Interrupt level (JP6A1/JP6A3)"
-msgstr ""
+msgstr "Nivel de întrerupere (JP6A1/JP6A3)"
 
 msgid "Sound BIOS address (JP6A2)"
-msgstr ""
+msgstr "Adresă de sunet BIOS (JP6A2)"
 
 msgid "Port base (SW1)"
-msgstr ""
+msgstr "Port de bază (SW1)"
 
 msgid "Interrupt level (SW3/SW4)"
-msgstr ""
+msgstr "Nivel de întrerupere (SW3/SW4)"
 
 msgid "Chibi-oto ADPCM memory (256 KiB)"
-msgstr ""
+msgstr "Memorie ADPCM Chibi-oto (256 KiB)"
 
 msgid "Sound BIOS at CC000H (SW2)"
-msgstr ""
+msgstr "BIOS de sunet la CC000H (SW2)"
 
 msgid "Port base"
-msgstr ""
+msgstr "Port de bază"
 
 msgid "Interrupt level"
-msgstr ""
+msgstr "Nivel de întrerupere"
 
 msgid "20 MB (8-head)"
-msgstr ""
+msgstr "20 MB (8 capete)"
 
 msgid "20 MB (4-head)"
-msgstr ""
+msgstr "20 MB (4 capete)"
 
 msgid "Graphics GDC clock (SW2-8)"
-msgstr ""
+msgstr "Ceas GDC grafic (SW2-8)"
 
 msgid "2.5 MHz"
-msgstr ""
+msgstr "2.5 MHz"
 
 msgid "5 MHz"
-msgstr ""
+msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
 msgstr "Monitorul în modul de repaus"
 
 msgid "No signal"
-msgstr ""
+msgstr "Fără semnal"
 
 msgid "GLSL shaders"
 msgstr "Shadere GLSL"
@@ -2167,33 +2202,37 @@ msgid "Delete virtual machines to Recycle Bin"
 msgstr "Șterge toate mașinile virtuale în Coșul de Reciclare"
 
 msgid "Discord"
-msgstr ""
+msgstr "Discord"
 
 msgid "Show running machines in my Discord status"
-msgstr ""
+msgstr "Afișează mașinile active în statusul meu de Discord"
 
 msgid "Details shown:"
-msgstr ""
+msgstr "Detalii afișate:"
 
 msgid "Machine name and hardware"
-msgstr ""
+msgstr "Numele mașinii și hardware-ul"
 
 msgid "Hardware only"
-msgstr ""
+msgstr "Doar hardware-ul"
 
 msgid "No details"
-msgstr ""
+msgstr "Fără detalii"
 
 msgid "Using %1"
-msgstr ""
+msgstr "Folosind %1"
 
 msgid "%n machine(s) active"
 msgid_plural "%n machines active"
-msgstr[0] ""
+msgstr[0] "%n mașină activă"
+msgstr[1] "%n mașini active"
+msgstr[2] "%n de mașini active"
 
 msgid " (+%n more)"
 msgid_plural " (+%n more)"
-msgstr[0] ""
+msgstr[0] " (+%n în plus)"
+msgstr[1] " (+%n în plus)"
+msgstr[2] " (+%n în plus)"
 
 msgid "%n machine(s) are currently active. Are you sure you want to exit the VM manager anyway?"
 msgid_plural "%n machines are currently active. Are you sure you want to exit the VM manager anyway?"
@@ -2303,10 +2342,10 @@ msgid "Select an icon"
 msgstr "Selectează o pictogramă"
 
 msgid "Use a custom icon:"
-msgstr ""
+msgstr "Folosește o pictogramă personalizată:"
 
 msgid "Could not open the icon file."
-msgstr ""
+msgstr "Nu s-a putut deschide fișierul de pictogramă."
 
 msgid "C&lone…"
 msgstr "Cl&onează…"
@@ -2433,10 +2472,10 @@ msgid "Power &off"
 msgstr "&Oprire"
 
 msgid "Suspen&d"
-msgstr ""
+msgstr "Suspen&dare"
 
 msgid "Suspend"
-msgstr ""
+msgstr "Suspendare"
 
 msgid "Powering off the emulated machine may cause data loss. Are you sure you want to continue?"
 msgstr ""
@@ -2447,10 +2486,10 @@ msgid "Hard disk (%1)"
 msgstr "Disc dur (%1)"
 
 msgid "Board LED"
-msgstr ""
+msgstr "LED de placă"
 
 msgid "Board LED %1"
-msgstr ""
+msgstr "LED de placă %1"
 
 msgid "Custom…"
 msgstr "Personalizat…"
@@ -2548,7 +2587,7 @@ msgid "HDX image"
 msgstr "Imagine HDX"
 
 msgid "Dynamic VHD images"
-msgstr ""
+msgstr "Imagini VHD dinamice"
 
 msgid "Fixed-size VHD"
 msgstr "VHD de dimensiune fixă"
@@ -2560,13 +2599,13 @@ msgid "Differencing VHD"
 msgstr "VHD diferențial"
 
 msgid "QCOW2 image"
-msgstr ""
+msgstr "Imagine QCOW2"
 
 msgid "QCOW2 images"
-msgstr ""
+msgstr "Imagini QCOW2"
 
 msgid "Differencing QCOW2 image"
-msgstr ""
+msgstr "Imagine QCOW2 diferențială"
 
 msgid "(N/A)"
 msgstr "(N/A)"
@@ -2590,16 +2629,20 @@ msgid "Differencing VHD (.vhd)"
 msgstr "VHD diferențial (.vhd)"
 
 msgid "QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "Imagine QCOW2 (.qcow2)"
 
 msgid "Differencing QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "Imagine QCOW2 diferențială (.qcow2)"
 
 msgid "Safe writes (QCOW2): order every write on the host disk; slower"
 msgstr ""
+"Scrieri sigure (QCOW2): ordonează fiecare scriere pe discul gazdă; mai lent"
 
 msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
 msgstr ""
+"Păstrează imaginea coerentă dacă gazda cade sau pierde alimentarea și face "
+"ca golirile de cache ale oaspetelui să aștepte până când datele sunt pe "
+"discul gazdă."
 
 msgid "Large blocks (2 MB)"
 msgstr "Blocuri mari (2 MB)"
@@ -2778,22 +2821,26 @@ msgid "Joystick configuration"
 msgstr "Configurare joystick"
 
 msgid "GamePad model"
-msgstr ""
+msgstr "Model GamePad"
 
 msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
 msgstr ""
+"Sloturile 3 și 4 sunt înlănțuite în spatele sloturilor 1 și 2. Un GamePad-I "
+"nu poate găzdui un controler înlănțuit."
 
 msgid "GamePad configuration"
-msgstr ""
+msgstr "Configurație GamePad"
 
 msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
 msgstr ""
+"GamePad-I din slotul %1 nu poate găzdui un controler înlănțuit. Controlerul "
+"din slotul %2 nu va fi disponibil."
 
 msgid "Device"
 msgstr "Dispozitiv"
 
 msgid "Triggers (combined)"
-msgstr ""
+msgstr "Triggere (combinate)"
 
 msgid "%1 (X axis)"
 msgstr "%1 (X axe)"
@@ -2802,25 +2849,25 @@ msgid "%1 (Y axis)"
 msgstr "%1 (Y axe)"
 
 msgid "No devices."
-msgstr ""
+msgstr "Fără dispozitive."
 
 msgid "Expansion bus devices"
-msgstr ""
+msgstr "Dispozitive de magistrală de expansiune"
 
 msgid "&Expansion bus devices…"
-msgstr ""
+msgstr "Dispozitive de magistrală de &expansiune…"
 
 msgid "Download file"
-msgstr ""
+msgstr "Descarcă fișier"
 
 msgid "Main window monitor"
-msgstr ""
+msgstr "Monitorul ferestrei principale"
 
 msgid "Show non-&primary monitors"
 msgstr "Afișați monitoarele ne&primare"
 
 msgid "Non-primary monitors"
-msgstr ""
+msgstr "Monitoare secundare"
 
 msgid "Open screenshots &folder…"
 msgstr "Deschide &directorul de capturi de ecran…"
@@ -2851,9 +2898,13 @@ msgstr "Unitate CD/DVD gazdă (%1)"
 
 msgid "The drive is in use by another application. Close it and select the drive again."
 msgstr ""
+"Unitatea este folosită de o altă aplicație. Închide-o și selectează din nou "
+"unitatea."
 
 msgid "The drive cannot be opened. See the log for more information."
 msgstr ""
+"Unitatea nu a putut fi deschisă. Consultă jurnalul pentru mai multe "
+"informații."
 
 msgid "Unknown Bus"
 msgstr "Magistrală necunoscută"
@@ -2995,7 +3046,7 @@ msgid "PS/55 Keyboard"
 msgstr "Tastatură PS/55"
 
 msgid "USB Keyboard"
-msgstr ""
+msgstr "Tastatură USB"
 
 msgid "Keys"
 msgstr "Taste"
@@ -3028,13 +3079,13 @@ msgid "PS/2 QuickPort Mouse"
 msgstr "Maus PS/2 QuickPort"
 
 msgid "USB Mouse"
-msgstr ""
+msgstr "Maus USB"
 
 msgid "3M MicroTouch (Serial)"
 msgstr "3M MicroTouch (Serial)"
 
 msgid "USB Tablet"
-msgstr ""
+msgstr "Tabletă USB"
 
 msgid "Default Baud rate"
 msgstr "Rata baud implicită"
@@ -3061,13 +3112,13 @@ msgid "System MIDI"
 msgstr "Sistem MIDI"
 
 msgid "USB Speaker"
-msgstr ""
+msgstr "Difuzor USB"
 
 msgid "MIDI Input Device"
 msgstr "Dispozitiv de intrare MIDI"
 
 msgid "Emulate MIDI cable delay"
-msgstr ""
+msgstr "Emulează întârzierea cablului MIDI"
 
 msgid "BIOS file"
 msgstr "Fișier BIOS"
@@ -3214,7 +3265,7 @@ msgid "Output Gain"
 msgstr "Amplificare ieșire"
 
 msgid "ROM folder"
-msgstr ""
+msgstr "Dosar ROM"
 
 msgid "Chorus"
 msgstr "Chorus"
@@ -3358,22 +3409,22 @@ msgid "SB Address"
 msgstr "Adresă SB"
 
 msgid "SB Address (SW1-3)"
-msgstr ""
+msgstr "Adresă SB (SW1-3)"
 
 msgid "SB IRQ (SW4-5)"
-msgstr ""
+msgstr "IRQ SB (SW4-5)"
 
 msgid "Initial DMA"
-msgstr ""
+msgstr "DMA inițial"
 
 msgid "Enable OPN (SW6, JP4/JP5)"
-msgstr ""
+msgstr "Activează OPN (SW6, JP4/JP5)"
 
 msgid "OPN Address (SW7)"
-msgstr ""
+msgstr "Adresă OPN (SW7)"
 
 msgid "OPN IRQ (SW8-9)"
-msgstr ""
+msgstr "IRQ OPN (SW8-9)"
 
 msgid "Enable ASP (JP2/JP3)"
 msgstr ""

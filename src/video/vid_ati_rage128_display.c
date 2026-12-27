@@ -163,18 +163,33 @@ rage128_dot_clock_hz(const rage128_t *dev)
     return src_hz / rage128_ppll_post_div[(div >> RAGE128_PPLL_POST_DIV_SHIFT) & 7];
 }
 
+static void rage128_overscan_color_apply(rage128_t *dev, svga_t *svga);
+
 /* DAC_MASK acts only in VGA modes and has no effect in VESA or extended
    display modes (RRG: DAC_CNTL, p. 3-125 / PDF 143). The svga core's
    8 bpp renderer, which extended mode also uses, applies svga->dac_mask
    to every palette index, so the mask it sees is forced to 0xff while
    CRTC_EXT_DISP_EN is set. The value software wrote stays in
-   dac_mask_prog and reads back through port 3C6 and DAC_CNTL. */
+   dac_mask_prog and reads back through port 3C6 and DAC_CNTL. The core
+   applies the mask as it draws a line and skips a line whose VRAM did not
+   change, so a change of the mask in effect forces a redraw. It also
+   changes which entry ATTR11 selects for the border. Every timing
+   recalculation runs this too, and one that leaves the mask alone does
+   not redraw. CPU thread only, because the renderers read the mask and the
+   border color without a lock. */
 void
 rage128_dac_mask_apply(rage128_t *dev)
 {
-    dev->svga.dac_mask = (dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN)
+    svga_t       *svga = &dev->svga;
+    const uint8_t mask = (dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN)
         ? 0xff
         : dev->dac_mask_prog;
+
+    if (svga->dac_mask == mask)
+        return;
+    svga->dac_mask   = mask;
+    svga->fullchange = svga->monitor->mon_changeframecount;
+    rage128_overscan_color_apply(dev, svga);
 }
 
 /* XPLL and MPLL: PllClk = 2 * N * Xtalin / M. The two share M,
@@ -640,7 +655,15 @@ rage128_pll_write(rage128_t *dev, uint32_t val, uint32_t mask)
    changes neither an entry nor the picture. The core's own RAMDAC width
    stays unused, because its 6-bit form keeps raw 6-bit values in vgapal
    and spreads them over 0-255 for display, which this DAC does not do:
-   its brightest 6-bit level is FCh. */
+   its brightest 6-bit level is FCh.
+
+   A plain VGA mode's border shows the entry that ATTR11 selects through
+   DAC_MASK. The core keeps that color apart from the palette, so a write
+   to that entry sets it again. ATTR11, the mask in effect and the border
+   color belong to the CPU thread; a packet's PALETTE_DATA write runs on
+   the CCE thread and only asks for a recalculation, which sets the color,
+   whichever entry it wrote. The requests of a whole palette load merge
+   into one. */
 void
 rage128_palette_store(rage128_t *dev, uint8_t idx, uint8_t r, uint8_t g, uint8_t b)
 {
@@ -660,6 +683,14 @@ rage128_palette_store(rage128_t *dev, uint8_t idx, uint8_t r, uint8_t g, uint8_t
     svga->fullchange = svga->monitor->mon_changeframecount;
     dev->lut_dirty   = 1;
     atomic_store(&dev->conv_stale, 1);
+
+    if ((dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN)
+        || (dev->crtc_ext_cntl & RAGE128_CRTC_VGA_XOVERSCAN))
+        return; /* the border is OVR_CLR's */
+    if (rage128_on_cce_thread)
+        rage128_recalctimings_apply(dev);
+    else if (idx == (svga->attrregs[0x11] & svga->dac_mask))
+        rage128_overscan_color_apply(dev, svga);
 }
 
 static void
@@ -1461,16 +1492,25 @@ rage128_vga_xoverscan(const rage128_t *dev)
         && (dev->crtc_ext_cntl & RAGE128_CRTC_VGA_XOVERSCAN);
 }
 
-/* The border is drawn to the DAC like everything else, so a powered-down
-   or forced DAC replaces its color too. */
+/* The border color of every mode. The border is drawn to the DAC like
+   everything else, so a powered-down or forced DAC replaces its color
+   first. Then OVR_CLR has it wherever the OVR_* registers own the border,
+   and ATTR11, an index into the palette, in a plain VGA mode. DAC_MASK
+   masks "individual palette index bits before pixel index is looked-up in
+   the palette" (RRG: VGA DAC Registers, p. 3-19 / PDF 37). The guide does
+   not name the border there; ATTR11 goes through the same lookup as a
+   pixel index, so it is masked the same way (modeled). */
 static void
 rage128_overscan_color_apply(rage128_t *dev, svga_t *svga)
 {
-    svga->overscan_color = dev->dac_const_on
-        ? dev->dac_const_color
-        : makecol32((dev->ovr_clr >> 16) & 0xff,
-                    (dev->ovr_clr >> 8) & 0xff,
-                    dev->ovr_clr & 0xff);
+    if (dev->dac_const_on)
+        svga->overscan_color = dev->dac_const_color;
+    else if ((dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN) || rage128_vga_xoverscan(dev))
+        svga->overscan_color = makecol32((dev->ovr_clr >> 16) & 0xff,
+                                         (dev->ovr_clr >> 8) & 0xff,
+                                         dev->ovr_clr & 0xff);
+    else
+        svga->overscan_color = svga->pallook[svga->attrregs[0x11] & svga->dac_mask];
 }
 
 static void
@@ -1541,25 +1581,31 @@ rage128_vga_doubling_shift(const svga_t *svga)
             && (svga->dots_per_clock == 16)) ? 2 : 1;
 }
 
-/* Put the OVR_* border of a VGA mode back in place after the core has
-   worked on it. The core splits the totals evenly between the sides after
-   every timing calculation, and loads the border color from ATTR11 when
-   that register is written; the border shows OVR_CLR instead, "in all
-   display modes the 24 bit color" (RRG: Overscan, p. 3-79 / PDF 97).
-   Moving x_add with the left edge keeps the pixel panning it carries. */
+/* Put the border back in place after the core has worked on it. The
+   core loads the border color from ATTR11 on every write of that register,
+   whatever the mode. Where the OVR_* registers own the border, in an
+   extended mode and in a VGA mode with CRTC_VGA_XOVERSCAN set, it shows
+   OVR_CLR instead, a 24-bit color that is not mapped through the palette
+   (RRG: Overscan, p. 3-79 / PDF 97). A powered-down or forced DAC shows
+   its one color in every mode. Otherwise a plain VGA mode shows ATTR11's
+   entry, through DAC_MASK, which the core leaves out. An extended mode
+   needs only the color, since rage128_vsync_callback sets its edges. For
+   an OVR_* border in a VGA mode the core also splits the totals evenly
+   between the sides after every timing calculation, so the edges are set
+   here; moving x_add with the left edge keeps the pixel panning it
+   carries. */
 void
 rage128_vga_border_apply(rage128_t *dev)
 {
     svga_t *svga = &dev->svga;
     int     left;
 
-    if (!rage128_vga_xoverscan(dev))
-        return;
-
-    left = (int) dev->ovr_left >> rage128_vga_doubling_shift(svga);
-    svga->x_add += left - svga->left_overscan;
-    svga->left_overscan = left;
-    svga->y_add         = (int) dev->ovr_top;
+    if (rage128_vga_xoverscan(dev)) {
+        left = (int) dev->ovr_left >> rage128_vga_doubling_shift(svga);
+        svga->x_add += left - svga->left_overscan;
+        svga->left_overscan = left;
+        svga->y_add         = (int) dev->ovr_top;
+    }
     rage128_overscan_color_apply(dev, svga);
 }
 
@@ -2735,18 +2781,21 @@ rage128_recalctimings(svga_t *svga)
             svga->render = rage128_render_dac_const;
         /* CRTC_VGA_XOVERSCAN: the OVR_* registers set the border, and
            hoverride keeps the core from working one out from the VGA
-           blanking registers. When they let go of it, here or by a
-           return from an extended mode, the color goes back to ATTR11's;
-           the core sets that only when ATTR11 is written. */
+           blanking registers. The color is worked out here in either
+           case, for when the OVR_* registers let go of the border or the
+           DAC goes off or comes back; the core sets it only when ATTR11
+           is written. */
         if (rage128_vga_xoverscan(dev)) {
             svga->hoverride = 1;
             rage128_overscan_apply(dev, svga);
-        } else if (svga->hoverride) {
-            svga->hoverride      = 0;
-            svga->overscan_color = svga->pallook[svga->attrregs[0x11] & svga->dac_mask];
-            if (dev->vga_ovr_total != 0xffffffffu)
-                video_force_resize_set_monitor(1, svga->monitor);
-            dev->vga_ovr_total = 0xffffffffu;
+        } else {
+            rage128_overscan_color_apply(dev, svga);
+            if (svga->hoverride) {
+                svga->hoverride = 0;
+                if (dev->vga_ovr_total != 0xffffffffu)
+                    video_force_resize_set_monitor(1, svga->monitor);
+                dev->vga_ovr_total = 0xffffffffu;
+            }
         }
         return;
     }
@@ -3360,11 +3409,18 @@ rage128_display_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t m
                 if ((dac_old ^ dev->dac_cntl) & RAGE128_DAC_CRC_EN)
                     dev->dac_crc_state = (dev->dac_cntl & RAGE128_DAC_CRC_EN) ? 1 : 0;
                 if (mask & 0xff000000) {
-                    uint8_t m = (uint8_t) (mask >> 24);
+                    const uint8_t m   = (uint8_t) (mask >> 24);
+                    const uint8_t old = dev->dac_mask_prog;
 
-                    dev->dac_mask_prog = (uint8_t) ((dev->dac_mask_prog & ~m)
-                                                    | ((val >> 24) & m));
-                    rage128_dac_mask_apply(dev);
+                    dev->dac_mask_prog = (uint8_t) ((old & ~m) | ((val >> 24) & m));
+                    /* The recalculation puts the new mask into effect. A
+                       packet's write runs on the CCE thread, where that is
+                       only a request to the CPU thread. An extended mode
+                       does not use the mask, and the recalculation on the
+                       way out of it picks up the value stored here. */
+                    if ((dev->dac_mask_prog != old)
+                        && !(dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN))
+                        rage128_recalctimings_apply(dev);
                 }
                 return 1;
             }
