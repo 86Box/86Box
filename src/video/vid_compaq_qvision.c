@@ -747,6 +747,9 @@ qvision_in(uint16_t port, void *priv)
         return s->option_select;
     if (port >= 0x3b0 && port <= 0x3df && !qvision_vga_enabled(s))
         return 0xff;
+    /* 3C7h reads the VGA's DAC state, not the DAC's address register. */
+    if (port == 0x3c7)
+        return svga->dac_status;
     if (rs >= 0)
         return bt48x_ramdac_in(((rs & 2) ? 0x3c4 : 0x3c8) + (rs & 3), rs & 4, rs & 8, svga->ramdac, svga);
     if (port == 0x63ca)

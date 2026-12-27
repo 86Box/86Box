@@ -4682,6 +4682,12 @@ s3_in(uint16_t addr, void *priv)
                 case 0x35:
                     return svga->crtc[0x35];
                 case 0x45:
+            /* With RS3 and RS2 at 0, 3C7h reads the DAC status register, which is in the S3 chip
+               and not in the RAMDAC. */
+            if ((addr == 0x3c7) && !(svga->crtc[0x55] & 0x03) && !(svga->crtc[0x43] & 0x02) &&
+                ((s3->ramdac_type == BT48X) || (s3->ramdac_type == TVP3026) || (s3->ramdac_type == IBM_RGB)))
+                return svga->dac_status;
+
                     s3->hwc_col_stack_fg_pos = 0;
                     s3->hwc_col_stack_bg_pos = 0;
                     return svga->crtc[0x45];
