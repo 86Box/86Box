@@ -2515,11 +2515,11 @@ msgstr ""
 msgid "Block device detected"
 msgstr "Виявлено блоковий пристрій"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Виявлено блоковий пристрій: %1\n"
 "Розмір: %2 МБ\n"
-"Геометрія: %3 циліндрів, %4 голівок, %5 секторів"
+"Геометрія (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Не вдалося записати образ диска."

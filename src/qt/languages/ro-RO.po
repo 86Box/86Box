@@ -2562,7 +2562,7 @@ msgstr ""
 msgid "Block device detected"
 msgstr "Dispozitiv bloc detectat"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CCS): %3, %4, %5"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Dispozitiv block detectat: %1\n"
 "Dimensiune: %2 MB\n"
