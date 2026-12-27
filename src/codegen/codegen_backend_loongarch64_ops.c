@@ -60,6 +60,8 @@
 #    define OPCODE_B_UNCOND_SENTINEL (OPCODE_B | 1u)
 #    define OPCODE_BL                0x54000000
 #    define OPCODE_JIRL              0x4c000000
+#    define OPCODE_BCEQZ             0x48000000
+#    define OPCODE_BCNEZ             0x48000100
 
 /*3-register ALU.*/
 #    define OPCODE_ADD_W             0x00100000
@@ -163,14 +165,20 @@
   insns.decode; field layout is fd=[4:0], fj=[9:5], fk=[14:10] like the
   GPR 3R forms. FCMP takes fcond at [18:15] and the FCC destination at
   [2:0] (mask 0xffff8018).*/
+#    define OPCODE_FADD_S            0x01008000
 #    define OPCODE_FADD_D            0x01010000
 #    define OPCODE_FSUB_D            0x01030000
 #    define OPCODE_FMUL_D            0x01050000
 #    define OPCODE_FDIV_D            0x01070000
+#    define OPCODE_FNMSUB_D          0x08e00000
+#    define OPCODE_FSEL              0x0d000000
 #    define OPCODE_FABS_D            0x01140800
 #    define OPCODE_FNEG_D            0x01141800
+#    define OPCODE_FCLASS_D          0x01143800
 #    define OPCODE_FSQRT_D           0x01144800
 #    define OPCODE_FMOV_D            0x01149800
+#    define OPCODE_MOVGR2FCSR        0x0114c000
+#    define OPCODE_MOVFCSR2GR        0x0114c800
 #    define OPCODE_FCVT_S_D          0x01191800
 #    define OPCODE_FCVT_D_S          0x01192400
 #    define OPCODE_FTINTRM_W_D       0x011a0800
@@ -193,8 +201,10 @@
 #    define OPCODE_NOP               0x03400000
 
 /*Branch offsets are byte deltas; SK16 fields hold delta>>2 in bits
-  [25:10], B/BL split delta>>2 across [25:10] and [9:0].*/
+  [25:10], BCEQZ/BCNEZ split 21-bit delta>>2 across [25:10] and [4:0],
+  B/BL split 26-bit delta>>2 across [25:10] and [9:0].*/
 #    define BR16(x)                  ((((x) >> 2) & 0xffff) << 10)
+#    define BR21(x)                  (((((x) >> 2) & 0xffff) << 10) | (((x) >> 18) & 0x1f))
 #    define BR26(x)                  (((((x) >> 2) & 0xffff) << 10) | (((x) >> 18) & 0x3ff))
 
 /*Invert a DJSk16 condition: BEQ<->BNE, BLT<->BGE, BLTU<->BGEU all differ
@@ -216,6 +226,17 @@ can_branch_sk16(const uint8_t *src_insn_addr, const void *dst)
     if (offset & 3)
         return 0;
     return offset >= -(1 << 17) && offset <= ((1 << 17) - 4);
+}
+
+/*SK21 FCC conditional branch range (bceqz/bcnez): +-4 MiB, 4-aligned.*/
+static inline int
+can_branch_sk21(const uint8_t *src_insn_addr, const void *dst)
+{
+    intptr_t offset = (intptr_t) dst - (intptr_t) src_insn_addr;
+
+    if (offset & 3)
+        return 0;
+    return offset >= -(1 << 22) && offset <= ((1 << 22) - 4);
 }
 
 static void codegen_allocate_new_block(codeblock_t *block);
@@ -878,8 +899,13 @@ host_loong64_LSX_4R(codeblock_t *block, uint32_t opcode, int vd, int vj, int vk,
     block_pos += 4;
 }
 
-/*Scalar FP arithmetic, D-form (true 3-operand: dst may differ from both
-  sources, no staging register needed).*/
+/*Scalar FP arithmetic, S/D-form (true 3-operand: dst may differ from both
+  sources, no staging register needed) and 4-operand fused/select forms.*/
+void
+host_loong64_FADD_S(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg)
+{
+    codegen_addlong(block, OPCODE_FADD_S | Rd(dst_freg) | Rj(src_a_freg) | Rk(src_b_freg));
+}
 void
 host_loong64_FADD_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg)
 {
@@ -900,6 +926,19 @@ host_loong64_FDIV_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_
 {
     codegen_addlong(block, OPCODE_FDIV_D | Rd(dst_freg) | Rj(src_a_freg) | Rk(src_b_freg));
 }
+void
+host_loong64_FNMSUB_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg, int src_c_freg)
+{
+    /*fd = -(fj * fk - fa) = fa - fj * fk (single rounding).*/
+    codegen_addlong(block, OPCODE_FNMSUB_D | Rd(dst_freg) | Rj(src_a_freg) | Rk(src_b_freg) | (((uint32_t) src_c_freg & 0x1f) << 15));
+}
+void
+host_loong64_FSEL(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg, int ca)
+{
+    if (ca < 0 || ca > 7)
+        fatal("host_loong64_FSEL - bad FCC %i\n", ca);
+    codegen_addlong(block, OPCODE_FSEL | Rd(dst_freg) | Rj(src_a_freg) | Rk(src_b_freg) | ((uint32_t) ca << 15));
+}
 
 /*2R unary FP ops (fd, fj).*/
 void
@@ -911,6 +950,11 @@ void
 host_loong64_FNEG_D(codeblock_t *block, int dst_freg, int src_freg)
 {
     codegen_addlong(block, OPCODE_FNEG_D | Rd(dst_freg) | Rj(src_freg));
+}
+void
+host_loong64_FCLASS_D(codeblock_t *block, int dst_freg, int src_freg)
+{
+    codegen_addlong(block, OPCODE_FCLASS_D | Rd(dst_freg) | Rj(src_freg));
 }
 void
 host_loong64_FSQRT_D(codeblock_t *block, int dst_freg, int src_freg)
@@ -1013,6 +1057,20 @@ void
 host_loong64_MOVCF2GR(codeblock_t *block, int dst_greg, int cj)
 {
     codegen_addlong(block, OPCODE_MOVCF2GR | Rd(dst_greg) | Rj(cj));
+}
+void
+host_loong64_MOVGR2FCSR(codeblock_t *block, int fcsr, int src_greg)
+{
+    if (fcsr < 0 || fcsr > 3)
+        fatal("host_loong64_MOVGR2FCSR - bad FCSR %i\n", fcsr);
+    codegen_addlong(block, OPCODE_MOVGR2FCSR | Rd(fcsr) | Rj(src_greg));
+}
+void
+host_loong64_MOVFCSR2GR(codeblock_t *block, int dst_greg, int fcsr)
+{
+    if (fcsr < 0 || fcsr > 3)
+        fatal("host_loong64_MOVFCSR2GR - bad FCSR %i\n", fcsr);
+    codegen_addlong(block, OPCODE_MOVFCSR2GR | Rd(dst_greg) | Rj(fcsr));
 }
 
 /*Branches / jumps.*/
@@ -1117,6 +1175,28 @@ host_loong64_BGEU_(codeblock_t *block, int src_a_reg, int src_b_reg)
     return branch_template(block, OPCODE_BGEU, src_a_reg, src_b_reg);
 }
 
+static uint32_t *
+branch_template_fcc(codeblock_t *block, uint32_t opc, int cj)
+{
+    if (cj < 0 || cj > 7)
+        fatal("branch_template_fcc - bad FCC %i\n", cj);
+    codegen_alloc(block, 12);
+    codegen_addlong(block, (opc ^ 0x00000100u) | Rj(cj) | BR21(8));
+    codegen_addlong(block, OPCODE_B);
+    return (uint32_t *) &block_write_data[block_pos - 4];
+}
+
+uint32_t *
+host_loong64_BCEQZ_(codeblock_t *block, int cj)
+{
+    return branch_template_fcc(block, OPCODE_BCEQZ, cj);
+}
+uint32_t *
+host_loong64_BCNEZ_(codeblock_t *block, int cj)
+{
+    return branch_template_fcc(block, OPCODE_BCNEZ, cj);
+}
+
 void
 host_loong64_branch_set_offset(uint32_t *opcode, void *dest)
 {
@@ -1127,8 +1207,8 @@ host_loong64_branch_set_offset(uint32_t *opcode, void *dest)
         uint32_t *cond_opcode = opcode - 1;
         uint32_t  cond_insn   = *cond_opcode;
 
-        /*Collapse the 'inverse-cond +8; B' template into a direct SK16 branch
-          when possible (mirrors the arm64 backend).*/
+        /*Collapse the 'inverse-cond +8; B' template into a direct SK16/SK21
+          branch when possible (mirrors the arm64 backend).*/
         switch (cond_insn & 0xfc000000u) {
             case OPCODE_BEQ:
             case OPCODE_BNE:
@@ -1147,6 +1227,19 @@ host_loong64_branch_set_offset(uint32_t *opcode, void *dest)
                           old bits set and makes the collapsed branch overshoot
                           its target by up to 8 bytes.*/
                         *cond_opcode = ((cond_insn ^ 0x04000000u) & 0xfc0003ffu) | BR16(offset16);
+                        *opcode      = OPCODE_NOP;
+                        return;
+                    }
+                }
+                break;
+            case OPCODE_BCEQZ:
+                if (!(cond_insn & 0x00000200u) && (((cond_insn >> 10) & 0xffffu) == 2) && !(cond_insn & 0x1fu)) {
+                    uint8_t *cond_src = (uint8_t *) cond_opcode;
+
+                    if (can_branch_sk21(cond_src, dest)) {
+                        intptr_t offset21 = (intptr_t) dest - (intptr_t) cond_opcode;
+
+                        *cond_opcode = ((cond_insn ^ 0x00000100u) & 0xfc0003e0u) | BR21(offset21);
                         *opcode      = OPCODE_NOP;
                         return;
                     }

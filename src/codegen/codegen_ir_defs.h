@@ -1136,7 +1136,7 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
   would on the exit path only (codegen_exit_cycles): imm_data2 of the uop, or
   codegen_exit_on_one after a helper. The path that goes on leaves the cycles
   to the next flush.*/
-#if defined __aarch64__ || defined _M_ARM64
+#if defined __aarch64__ || defined _M_ARM64 || defined __loongarch_lp64
 #define uop_FP_ENTER_NOWAIT(ir)                             \
     do {                                                    \
         if (!codegen_fpu_entered) {                         \

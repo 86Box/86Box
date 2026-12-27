@@ -1038,7 +1038,7 @@ codegen_fpu_guard_int_range(ir_data_t *ir, uint32_t fetchdat, uint32_t op_32, ui
     int jump_uop;
 
     codegen_accumulate_flush(ir);
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
     uop_MOV_REG_PTR(ir, IREG_temp1_D, (void *) &bounds[0]);
     uop_MOV_REG_PTR(ir, IREG_temp2_D, (void *) &bounds[1]);
 #    ifdef CODEGEN_BACKEND_HAS_COLD_REGION

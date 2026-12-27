@@ -24,6 +24,10 @@
 #define CODEGEN_BACKEND_HAS_INT_UOPS
 /* Stack/segment carry limit uops: CMN_IMM_JC and CMP_JNWITHIN_TOP. */
 #define CODEGEN_BACKEND_HAS_STACK_LIMIT_UOPS
+/* FCOM_SIGNED_ZERO, FCOM_CHKCOP, and FADD_RC_S x87 accuracy uops. */
+#define CODEGEN_BACKEND_HAS_FCOM_SIGNED_ZERO
+#define CODEGEN_BACKEND_HAS_FCOM_CHKCOP
+#define CODEGEN_BACKEND_HAS_FADD_RC_S
 
 /* Host frame used by the block prologue/epilogue.
    16 bytes at the bottom hold $ra and REG_CPUSTATE, SP+16..SP+56 is left
@@ -56,6 +60,8 @@ uint32_t *host_loong64_BLT_(codeblock_t *block, int src_a_reg, int src_b_reg);
 uint32_t *host_loong64_BGE_(codeblock_t *block, int src_a_reg, int src_b_reg);
 uint32_t *host_loong64_BLTU_(codeblock_t *block, int src_a_reg, int src_b_reg);
 uint32_t *host_loong64_BGEU_(codeblock_t *block, int src_a_reg, int src_b_reg);
+uint32_t *host_loong64_BCEQZ_(codeblock_t *block, int cj);
+uint32_t *host_loong64_BCNEZ_(codeblock_t *block, int cj);
 
 /*Patchable unconditional B (no inverse-cond template).*/
 uint32_t *host_loong64_B_(codeblock_t *block);
@@ -216,15 +222,19 @@ void host_loong64_LSX_2R(codeblock_t *block, uint32_t opcode, int vd, int vj);
 /*Four-vector-operand forms: selector register at [19:15] (vbitsel.v).*/
 void host_loong64_LSX_4R(codeblock_t *block, uint32_t opcode, int vd, int vj, int vk, int va);
 
-/*Scalar FP arithmetic (D-form, true 3-operand).*/
+/*Scalar FP arithmetic (S/D-form, true 3-operand, and fused 4-operand).*/
+void host_loong64_FADD_S(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg);
 void host_loong64_FADD_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg);
 void host_loong64_FSUB_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg);
 void host_loong64_FMUL_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg);
 void host_loong64_FDIV_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg);
+void host_loong64_FNMSUB_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg, int src_c_freg);
+void host_loong64_FSEL(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg, int ca);
 
 /*2R unary FP ops (fd, fj).*/
 void host_loong64_FABS_D(codeblock_t *block, int dst_freg, int src_freg);
 void host_loong64_FNEG_D(codeblock_t *block, int dst_freg, int src_freg);
+void host_loong64_FCLASS_D(codeblock_t *block, int dst_freg, int src_freg);
 void host_loong64_FSQRT_D(codeblock_t *block, int dst_freg, int src_freg);
 void host_loong64_FMOV_D(codeblock_t *block, int dst_freg, int src_freg);
 void host_loong64_FCVT_S_D(codeblock_t *block, int dst_freg, int src_freg);
@@ -247,9 +257,11 @@ void host_loong64_FFINT_D_W(codeblock_t *block, int dst_freg, int src_freg);
 void host_loong64_FFINT_D_L(codeblock_t *block, int dst_freg, int src_freg);
 
 /*Quiet compare cond(fj, fk) -> FCC dst_fcc (cond: 2=clt, 4=ceq, 8=cun),
-  and FCC -> GPR bit move (rd = zero-extended 0/1).*/
+  and FCC/FCSR <-> GPR moves.*/
 void host_loong64_FCMP_D(codeblock_t *block, int dst_fcc, int src_a_freg, int src_b_freg, int cond);
 void host_loong64_MOVCF2GR(codeblock_t *block, int dst_greg, int cj);
+void host_loong64_MOVGR2FCSR(codeblock_t *block, int fcsr, int src_greg);
+void host_loong64_MOVFCSR2GR(codeblock_t *block, int dst_greg, int fcsr);
 
 /*Block allocation chaining (mirrors the arm64 backend).*/
 void codegen_alloc(codeblock_t *block, int size);
