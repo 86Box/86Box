@@ -1040,6 +1040,10 @@ load_video(void)
             p = (char *) malloc((strlen("cl_gd5422_boca_isa") + 1) * sizeof(char));
             strcpy(p, "cl_gd5422_boca_isa");
             free_p = 1;
+        } else if (!strcmp(p, "radius_isa")) {
+            p = (char *) malloc((strlen("v7_vram_2_ergo") + 1) * sizeof(char));
+            strcpy(p, "v7_vram_2_ergo");
+            free_p = 1;
         }
         const device_t *gfx_dev = video_get_video_from_old_internal_name(p);
         if (gfx_dev == NULL) {
@@ -1125,6 +1129,8 @@ load_video(void)
         char key[32];
         snprintf(key, sizeof(key), "gfxcard_%d", i + 1);
         p = ini_section_get_string(cat, key, "none");
+        if (!strcmp(p, "radius_isa"))
+            p = "v7_vram_2_ergo";
         const device_t *gfx_dev = video_get_video_from_old_internal_name(p);
         if (gfx_dev == NULL)
             gfxcard[i] = config_known(video_get_video_from_internal_name(p), STRING_UNSUPPORTED_VIDEO, p);
