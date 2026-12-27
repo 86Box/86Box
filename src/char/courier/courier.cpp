@@ -477,6 +477,15 @@ int courier_rom_model(const uint8_t *rom, size_t size) {
         if (count == CPU_CLOCKS[i] / 4 / 200) return int(i);
     return -1;
 }
+int courier_rom_whole(const uint8_t *rom, size_t size) {
+    if (courier_rom_model(rom, size) != COURIER_MODEL_IMODEM) return 0;
+    unsigned crc = 0xffff; // as in HDLC, and "Calculating CRC..." is of this
+    for (size_t i = 0; i < size - 2; ++i) {
+        crc ^= rom[i];
+        for (int bit = 0; bit < 8; ++bit) crc = crc >> 1 ^ (crc & 1 ? 0x8408 : 0);
+    }
+    return (rom[size - 2] | rom[size - 1] << 8) == (crc ^ 0xffff);
+}
 courier_t *courier_new(const uint8_t *rom, size_t size, const uint8_t *dsp_rom, size_t dsp_size,
                        const uint8_t *settings, int board_id) {
     const int model = courier_rom_model(rom, size);

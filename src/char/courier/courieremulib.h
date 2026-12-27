@@ -84,6 +84,10 @@ courier_t *courier_new(const uint8_t *rom, size_t rom_size,
  * and among them AT*W=, the kind of exchange, 2A (National ISDN-1, A-law) in a new modem. */
 #define COURIER_MODEL_IMODEM 3
 int        courier_rom_model(const uint8_t *rom, size_t rom_size);
+/* Whether an I-modem's firmware agrees with the CRC at its end. After an update that
+ * was broken off it does not, and as the loader that would wait for another is not in
+ * the ROM, the modem does not start again: go back to the firmware from before it. */
+int        courier_rom_whole(const uint8_t *rom, size_t rom_size);
 /* The countries that its firmware can be set for, by the number COUNTRY has in
  * the settings: 0, US/Canada, and up. -1 from the first that there is not. The
  * versions before 7.4.16 have others too, but obey no command there, so that

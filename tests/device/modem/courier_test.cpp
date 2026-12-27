@@ -296,6 +296,32 @@ TEST(CourierBoard, RewritesItsFlash)
     EXPECT_EQ(flash.changes, 3u);
 }
 
+/* An I-modem's firmware ends with a CRC, which one that came only in part has not. */
+TEST(CourierBoard, KnowsAWholeImodemFirmware)
+{
+    std::vector<uint8_t> rom(COURIER_IMODEM_ROM_SIZE, 0xff);
+    const uint8_t        start[] = { 0xb8, 0xe0, 0x0c, 0x8e, 0xd8 };
+    const char           name[]  = "I-Modem";
+
+    std::copy(std::begin(start), std::end(start), rom.begin() + 0x300);
+    std::copy(name, name + 7, rom.begin() + 0x90000);
+    ASSERT_EQ(courier_rom_model(rom.data(), rom.size()), COURIER_MODEL_IMODEM);
+    EXPECT_FALSE(courier_rom_whole(rom.data(), rom.size()));
+
+    unsigned crc = 0xffff;
+    for (size_t i = 0; i < rom.size() - 2; i++)
+        for (int bit = 0; bit < 8; bit++) {
+            const bool one = ((crc ^ (rom[i] >> bit)) & 1) != 0;
+            crc            = (crc >> 1) ^ (one ? 0x8408 : 0);
+        }
+    rom[rom.size() - 2] = uint8_t(~crc);
+    rom[rom.size() - 1] = uint8_t(~crc >> 8);
+    EXPECT_TRUE(courier_rom_whole(rom.data(), rom.size()));
+    rom[0x1000] = 0;
+    EXPECT_FALSE(courier_rom_whole(rom.data(), rom.size()));
+    EXPECT_FALSE(courier_rom_whole(rom.data(), COURIER_ROM_SIZE));
+}
+
 /* The countries of a firmware, which end where no name follows. */
 TEST(CourierBoard, FindsTheCountriesOfItsFirmware)
 {

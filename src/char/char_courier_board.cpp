@@ -1425,7 +1425,8 @@ struct courier_board_t {
     }
 
     /* New firmware takes minutes to arrive. What an update leaves half done is
-       kept only if the modem can start from it, to be sent the rest. */
+       kept only if the modem can start from it, to be sent the rest. The I-modem
+       cannot: that takes its loader, which is not in its ROM file. */
     void save_rom(bool now)
     {
         uint64_t       changes;
@@ -1439,11 +1440,16 @@ struct courier_board_t {
         }
         /* An update ends with the checksum. Switched off right after that, the
            modem has its new firmware; before that, it keeps the old. */
-        const bool finished = (rom_size == COURIER_ROM_SIZE) && ((rom[0x77ffe] & rom[0x77fff]) != 0xff) && (rom[0x7fff0] != 0xff);
-        if ((++rom_still < 5000) && !(now && finished))
+        const bool imodem   = rom_size == COURIER_IMODEM_ROM_SIZE;
+        const auto finished = [&] {
+            if (imodem)
+                return courier_rom_whole(rom, rom_size) != 0;
+            return (rom_size == COURIER_ROM_SIZE) && ((rom[0x77ffe] & rom[0x77fff]) != 0xff) && (rom[0x7fff0] != 0xff);
+        };
+        if ((++rom_still < 5000) && !(now && finished()))
             return;
         rom_saved = changes;
-        if (courier_rom_model(rom, rom_size) < 0)
+        if (imodem ? !finished() : (courier_rom_model(rom, rom_size) < 0))
             return;
         FILE *fp      = plat_fopen(rom_path.c_str(), "wb");
         bool  written = fp && (fwrite(rom, 1, rom_size, fp) == rom_size);
@@ -1764,7 +1770,10 @@ load_firmware(const char *firmware, const char *nvr_name)
         rom = load(rom_fopen(firmware, const_cast<char *>("rb")), COURIER_ROM_SIZE);
     const auto updated = load(nvr_fopen(const_cast<char *>(updated_name(nvr_name, firmware).c_str()), const_cast<char *>("rb")), rom.size());
 
-    if (!rom.empty() && !updated.empty() && (courier_rom_model(updated.data(), updated.size()) == courier_rom_model(rom.data(), rom.size())))
+    const int  model   = courier_rom_model(rom.data(), rom.size());
+
+    if (!rom.empty() && !updated.empty() && (courier_rom_model(updated.data(), updated.size()) == model) &&
+        ((model != COURIER_MODEL_IMODEM) || courier_rom_whole(updated.data(), updated.size())))
         return updated;
     return rom;
 }
