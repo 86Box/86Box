@@ -804,6 +804,10 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
 
     switch (addr) {
         case 0x3c5:
+            /* SR09 up take writes only with SR08 = x6h. What a locked read returns is not known:
+               here it returns the register. Nor is it known of the Trio3D/2X, which is left without the lock. */
+            if ((svga->seqaddr >= 0x09) && ((svga->seqregs[0x08] & 0x0f) != 0x06) && (virge->chip != S3_TRIO3D2X))
+                return;
             if (svga->seqaddr >= 0x10) {
                 svga->seqregs[svga->seqaddr] = val;
                 svga_recalctimings(svga);
