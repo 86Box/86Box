@@ -27,12 +27,10 @@
 #include <86box/machine.h>
 #include <86box/mem.h>
 #include <86box/nec_pc98.h>
-#include <86box/pc98_bios_patch.h>
 #include <86box/pc98_log.h>
 #include <86box/pc98_rom.h>
 #include <86box/rom.h>
 #include <86box/sound.h>
-#include <86box/ui.h>
 #include <86box/vid_pc98.h>
 
 #define PC98_SIMM_ROWS       10u
@@ -1224,16 +1222,6 @@ nec_pc98_init(const device_t *info)
         free(d);
         return NULL;
     }
-    if ((d->model == PC98_MODEL_DA) && machine_get_config_int("skip_timer_checks") &&
-        (pc98_bios_patch_da_timer(d->ipl + 0x10000u, 0x8000u) == PC98_BIOS_PATCH_UNSUPPORTED)) {
-        ui_msgbox_header(MBX_ERROR, "PC-9801DA BIOS timer patch",
-                         "The loaded DA BIOS revision is not supported by the timer patch. "
-                         "Disable Skip BIOS timer checks to start with the original firmware.");
-        free(d->ipl);
-        free(d);
-        return NULL;
-    }
-
     d->ipl_bank   = 0; /* hardware reset enters the ITF bank */
     d->flash_bank = 0xffu;
 #if PC98_LOG_ENABLED

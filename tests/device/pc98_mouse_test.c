@@ -1,4 +1,5 @@
 /* Exercise production PC-98 keyboard, mouse, PIC and printer with host services mocked. */
+#include <string.h>
 #include "../../src/device/pc98_board.c"
 #include "../../src/device/pc98_bx4_xe10.c"
 #include <86box/dma.h>
@@ -7,7 +8,24 @@
 #include "../../src/device/serial_pc98.c"
 #include "../../src/device/pc98_timer.c"
 #include "../../src/device/keyboard_pc98x1.c"
+#include <86box/ini.h>
+#include <86box/config.h>
+
+static int da_test_clock = 20;
+
+static int
+test_mouse_config(const char *section, const char *name, int def)
+{
+    if (!strcmp(section, "NEC PC-9801DA") && !strcmp(name, "cpu_clock"))
+        return da_test_clock;
+    return def;
+}
+
+#pragma push_macro("config_get_int")
+#undef config_get_int
+#define config_get_int test_mouse_config
 #include "../../src/device/mouse_pc98.c"
+#pragma pop_macro("config_get_int")
 #include "../../src/pic.c"
 #include "../pc98_pic_stubs.h"
 
@@ -747,6 +765,25 @@ add_mouse(pc98_model_t model)
     return dev.init(&dev);
 }
 
+static void
+test_da_panel_clock(void)
+{
+    for (int mhz = 16; mhz <= 20; mhz += 4) {
+        da_test_clock = mhz;
+        pc98_mouse_t *da = add_mouse(PC98_MODEL_DA);
+        const uint8_t speed = (mhz == 16) ? 0x02u : 0;
+
+        pc98_mouse_set_switches(da, 0, 0);
+        CHECK(io_in(0x7fdb) == speed);
+        const uint8_t mode = io_in(0x7fdd);
+        pc98_mouse_set_switches(da, 0, 0x20);
+        CHECK(io_in(0x7fdb) == (speed | 0x40u));
+        CHECK(io_in(0x7fdd) == mode);
+        mouse_pc98_device.close(da);
+        io_bus_reset();
+    }
+}
+
 static uint8_t
 read_nibble(uint8_t select)
 {
@@ -1124,10 +1161,14 @@ main(void)
     test_keyboard();
     test_soft_keyboard();
 
+    test_da_panel_clock();
+
     pc98_mb_t board;
     memset(&board, 0, sizeof(board));
     pc98_ppi_init(&board);
+    da_test_clock = 16;
     pc98_mouse_t *other = add_mouse(PC98_MODEL_VX);
+    da_test_clock = 20;
     CHECK(io_in(0x7fdb) == 0x00);
     io_bus_reset();
     pc98_mouse_t *mouse = add_mouse(PC98_MODEL_VX);

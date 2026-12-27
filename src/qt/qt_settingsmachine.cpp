@@ -509,8 +509,11 @@ SettingsMachine::updateCpuSpeeds(int preferredSpeed)
     Models::Batch rows(model);
     for (int i = 0; cpuFamily->cpus[i].cpu_type != 0; ++i) {
         if (cpu_is_eligible(cpuFamily, i, machineId)) {
-            auto    cpuName  = QString::fromUtf8(cpuFamily->cpus[i].name);
-            uint8_t cpuFlags = cpuFamily->cpus[i].cpu_flags;
+            const CPU *entry = &cpuFamily->cpus[i];
+            auto cpuName = machines[machineId].init == machine_pc9801da_init
+                               ? QString::number(cpu_board_speed(machineId, cpuFamily, entry) / 1000000)
+                               : QString::fromUtf8(entry->name);
+            uint8_t cpuFlags = entry->cpu_flags;
 
             if (cpuFlags & CPU_UNDERCLOCK)
                 cpuName = cpuName.append(" (%1)").arg(tr("Underclocked"));
@@ -648,14 +651,13 @@ SettingsMachine::on_pushButtonConfigure_clicked()
                 original.insert(option->name, config_get_string(device->name, option->name, nullptr));
         }
     }
-    const bool skipTimerChecks = config_get_int(device->name, "skip_timer_checks", 0) != 0;
     if (!DeviceConfig::ConfigureDevice(device))
         return;
 
     if (remember)
         originalMachineConfig.insert(device, original);
-    if (skipTimerChecks != (config_get_int(device->name, "skip_timer_checks", 0) != 0))
-        updateCpuChoices(machineId);
+    if (machines[machineId].init == machine_pc9801da_init)
+        updateCpuSpeeds(0);
 
     /* The PB810 BIOS choice affects video and the IBM 5140's optional
        serial/parallel adapter determines whether COM1 is present. */

@@ -5,6 +5,8 @@
 #include <stdlib.h>
 
 #include <86box/86box.h>
+#include <86box/ini.h>
+#include <86box/config.h>
 #include "cpu.h"
 #include <86box/device.h>
 #include <86box/timer.h>
@@ -26,6 +28,7 @@ struct pc98_mouse_t {
     uint8_t           irq_ctrl; /* 98D7h: interrupt vector & enable */
     uint8_t           dsw1;
     uint8_t           dsw3;
+    uint8_t           da_spdsw;
     pc_timer_t        timer;
 };
 
@@ -109,13 +112,12 @@ pc98_mouse_port_a_in(void *priv)
 static uint8_t
 pc98_mouse_port_b_in(void *priv)
 {
-    /* Port B (7FDBh):
-     * Bit 1: SPDSW (80286 clock switch) is only driven on the
-     *        RX2/RX21/EX/LX/DX; unused on this model.
-     * Bit 6: DIP SW3-6 (internal RAM: 0 = 640KB, 1 = 512KB).
-     * The DIP byte stores SW3-6 inverted in bit 5, relocated to PB6.
-     */
-    return (uint8_t) ((((const pc98_mouse_t *) priv)->dsw3 & 0x20u) << 1);
+    const pc98_mouse_t *d = (const pc98_mouse_t *) priv;
+
+    /* 7FDBh: PB1 is the DA panel switch (1 = 16 MHz, 0 = 20 MHz),
+     * independent of CPU multiplication. PB6 is inverted SW3-6
+     * (0 = 640 KB, 1 = 512 KB). */
+    return (uint8_t) (((d->dsw3 & 0x20u) << 1) | d->da_spdsw);
 }
 
 static uint8_t
@@ -217,6 +219,8 @@ pc98_mouse_init(const device_t *info)
     if (!d)
         return NULL;
     d->model = (pc98_model_t) info->local;
+    if (d->model == PC98_MODEL_DA && config_get_int("NEC PC-9801DA", "cpu_clock", 20) == 16)
+        d->da_spdsw = 0x02u;
 
     timer_add(&d->timer, pc98_mouse_tick, d, 0);
     if (mouse_type == MOUSE_TYPE_INTERNAL) {
