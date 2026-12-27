@@ -1476,19 +1476,38 @@ outside_inputs(void *priv, uint16_t inputs)
 
 } // namespace
 
+/* The firmware as the modem that keeps its settings in nvr_name has it. */
+static std::vector<uint8_t>
+load_firmware(const char *firmware, const char *nvr_name)
+{
+    auto       rom     = load(rom_fopen(firmware, const_cast<char *>("rb")), COURIER_ROM_SIZE);
+    const auto updated = load(nvr_fopen(const_cast<char *>(updated_name(nvr_name, firmware).c_str()), const_cast<char *>("rb")), rom.size());
+
+    if (!rom.empty() && !updated.empty() && (courier_rom_model(updated.data(), updated.size()) == courier_rom_model(rom.data(), rom.size())))
+        return updated;
+    return rom;
+}
+
+size_t
+courier_board_firmware(const char *firmware, const char *nvr_name, uint8_t *rom, size_t size)
+{
+    const auto data = load_firmware(firmware, nvr_name);
+
+    if (data.size() > size)
+        return 0;
+    std::copy(data.begin(), data.end(), rom);
+    return data.size();
+}
+
 courier_board_t *
 courier_board_open(const char *firmware, const char *nvr_name, int internal, unsigned switches, const courier_line_t *line)
 {
-    auto       rom      = load(rom_fopen(firmware, const_cast<char *>("rb")), COURIER_ROM_SIZE);
+    const auto rom      = load_firmware(firmware, nvr_name);
     const auto dsp      = load(rom_fopen(COURIER_ROM_DSP, const_cast<char *>("rb")), COURIER_DSP_ROM_SIZE);
     auto       settings = load(nvr_fopen(const_cast<char *>(nvr_name), const_cast<char *>("rb")), COURIER_SETTINGS_SIZE);
 
     if (rom.empty() || dsp.empty())
         return nullptr;
-    const std::string rom_name = updated_name(nvr_name, firmware);
-    const auto        updated  = load(nvr_fopen(const_cast<char *>(rom_name.c_str()), const_cast<char *>("rb")), rom.size());
-    if (!rom.empty() && !updated.empty() && (courier_rom_model(updated.data(), updated.size()) == courier_rom_model(rom.data(), rom.size())))
-        rom = updated;
     if (settings.empty()) {
         settings.resize(COURIER_SETTINGS_SIZE);
         courier_settings_factory(settings.data());
@@ -1497,7 +1516,7 @@ courier_board_open(const char *firmware, const char *nvr_name, int internal, uns
     /* Firmware without that country would not obey any command. */
     char country[COURIER_COUNTRY_LENGTH + 1] = "";
     if (courier_rom_country(rom.data(), rom.size(), courier_settings_get(settings.data(), "COUNTRY"), country)) {
-        courier_settings_set(settings.data(), "COUNTRY", 0);
+        courier_settings_set_country(settings.data(), rom.data(), rom.size(), 0);
         courier_rom_country(rom.data(), rom.size(), 0, country);
     }
 
@@ -1512,7 +1531,7 @@ courier_board_open(const char *firmware, const char *nvr_name, int internal, uns
     board->modem = modem;
     board->path  = nvr_path(const_cast<char *>(nvr_name));
     board->saved = settings;
-    board->rom_path = nvr_path(const_cast<char *>(rom_name.c_str()));
+    board->rom_path = nvr_path(const_cast<char *>(updated_name(nvr_name, firmware).c_str()));
     board->rom_size = rom.size();
     if (line != nullptr) {
         board->line         = exchange().attach(digits(line->number));

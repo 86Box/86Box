@@ -59,6 +59,11 @@ extern courier_board_t *courier_board_open(const char *firmware, const char *nvr
                                            unsigned switches, const courier_line_t *line);
 extern void             courier_board_close(courier_board_t *board);
 
+/* The flash that a modem would start with: the file firmware, or what the modem made of it
+   with an update, which is kept beside its settings. Returns its size, 0 if it is not there
+   or larger than size. */
+extern size_t courier_board_firmware(const char *firmware, const char *nvr_name, uint8_t *rom, size_t size);
+
 /* A millisecond of the machine's time has passed. Waits if the modem, which
    has a thread of its own, is too far behind. */
 extern void courier_board_tick(courier_board_t *board);

@@ -45,11 +45,10 @@
 
 extern "C" {
 #include <86box/86box.h>
-#include <86box/mem.h>
 #include <86box/nvr.h>
-#include <86box/rom.h>
 }
 #include <86box/char_courier.h>
+#include <86box/char_courier_board.h>
 
 #include "../char/courier/courieremulib.h"
 
@@ -103,14 +102,13 @@ CourierSettings::save(int port, const QByteArray &image)
 }
 
 QByteArray
-CourierSettings::loadFirmware(const char *file)
+CourierSettings::loadFirmware(int port, const char *file)
 {
     QByteArray rom(COURIER_ROM_SIZE, 0);
-    FILE      *fp = (file != nullptr) ? rom_fopen(file, const_cast<char *>("rb")) : nullptr;
+    char       name[32];
 
-    rom.resize((fp != nullptr) ? static_cast<int>(fread(rom.data(), 1, rom.size(), fp)) : 0);
-    if (fp != nullptr)
-        fclose(fp);
+    COURIER_NVR_NAME(name, port);
+    rom.resize((file != nullptr) ? static_cast<int>(courier_board_firmware(file, name, bytes(rom), rom.size())) : 0);
     return rom;
 }
 
