@@ -415,6 +415,7 @@ device_add_common(const device_t *dev, void *p, void *params, int inst)
 {
     device_t *init_dev = NULL;
     void     *priv     = NULL;
+    device_context_t outer;
     int16_t   c;
 
     /*
@@ -502,7 +503,9 @@ device_add_common(const device_t *dev, void *p, void *params, int inst)
         fatal("Attempting to add dummy device of type: %s\n", dev->name);
 
     if (p == NULL) {
-        memcpy(&device_prev, &device_current, sizeof(device_context_t));
+        /* Kept here, not in device_prev: that holds one context only, and an
+           init that adds devices, or calls device_context(), overwrites it. */
+        memcpy(&outer, &device_current, sizeof(device_context_t));
         device_set_context(&device_current, dev, inst);
 
         if (dev->init != NULL) {
@@ -516,6 +519,8 @@ device_add_common(const device_t *dev, void *p, void *params, int inst)
                 else
                     device_log("DEVICE: device init failed\n");
 #endif
+
+                memcpy(&device_current, &outer, sizeof(device_context_t));
 
                 devices[c]     = NULL;
                 device_priv[c] = NULL;
@@ -536,7 +541,7 @@ device_add_common(const device_t *dev, void *p, void *params, int inst)
             device_log("DEVICE: device init successful\n");
 #endif
 
-        memcpy(&device_current, &device_prev, sizeof(device_context_t));
+        memcpy(&device_current, &outer, sizeof(device_context_t));
         device_priv[c] = priv;
     } else
         device_priv[c] = p;
