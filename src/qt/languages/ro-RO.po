@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-27 01:48+0000\n"
+"PO-Revision-Date: 2026-12-27 10:02+0000\n"
 "Last-Translator: MayuriNanako <gordonkoopaplays@gmail.com>\n"
 "Language-Team: Romanian <https://weblate.86box.net/projects/86box/86box/ro/>"
 "\n"
@@ -1976,7 +1976,7 @@ msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
 msgid "Front panel CPU clock"
-msgstr ""
+msgstr "Ceas CPU panou frontal"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Interfață NEC PC-9801-27 SASI"
@@ -3427,7 +3427,7 @@ msgid "OPN IRQ (SW8-9)"
 msgstr "IRQ OPN (SW8-9)"
 
 msgid "Enable ASP (JP2/JP3)"
-msgstr ""
+msgstr "Activează ASP (JP2/JP3)"
 
 msgid "Adlib Address"
 msgstr "Adresă Adlib"
@@ -3439,7 +3439,7 @@ msgid "RTC IRQ"
 msgstr "IRQ RTC"
 
 msgid "GLaTICK BIOS extension"
-msgstr ""
+msgstr "Extensie BIOS GLaTICK"
 
 msgid "RTC Port Address"
 msgstr "Adresă port RTC"
@@ -3484,10 +3484,10 @@ msgid "Codec"
 msgstr "Codec"
 
 msgid "Enable legacy audio at power-on"
-msgstr ""
+msgstr "Activează audio legacy la pornire"
 
 msgid "Connect SB-Link cable with supported boards"
-msgstr ""
+msgstr "Conectează cablul SB-Link la plăcile suportate"
 
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Activează comanda 0x04 \"Ieșire 86Box\""
@@ -3508,7 +3508,7 @@ msgid "Snow emulation"
 msgstr "Emulare de zăpadă"
 
 msgid "Display Enhancement Board (GO329)"
-msgstr ""
+msgstr "Placă de îmbunătățire a afișajului (GO329)"
 
 msgid "Monitor type"
 msgstr "Tip monitor"
@@ -3565,7 +3565,7 @@ msgid "Start Address"
 msgstr "Adresă de pornire"
 
 msgid "Allow RAM up to the system ROM"
-msgstr ""
+msgstr "Permite RAM-ul până la ROM-ul de sistem"
 
 msgid "Contiguous Size"
 msgstr "Dimensiune contiguă"
@@ -3598,115 +3598,115 @@ msgid "EMS 2 Memory Size"
 msgstr "Dimensiunea memorieI EMS 2"
 
 msgid "Range 1 start address (KB)"
-msgstr ""
+msgstr "Adresă de început interval 1 (KB)"
 
 msgid "Range 1 size (KB, 0 = none)"
-msgstr ""
+msgstr "Dimensiunea intervalului 1 (KB, 0 = fără)"
 
 msgid "Range 2 start address (KB)"
-msgstr ""
+msgstr "Adresă de început interval 2 (KB)"
 
 msgid "Range 2 size (KB, 0 = none)"
-msgstr ""
+msgstr "Dimensiunea intervalului 2 (KB, 0 = fără)"
 
 msgid "EMS Fast Mode (16-bit EMS)"
-msgstr ""
+msgstr "Mod rapid EMS (EMS pe 16 biți)"
 
 msgid "Off (8-bit)"
-msgstr ""
+msgstr "Dezactivat (8 biți)"
 
 msgid "On (16-bit)"
-msgstr ""
+msgstr "Activat (16 biți)"
 
 msgid "Dual Page Mode"
-msgstr ""
+msgstr "Mod pagină dublă"
 
 msgid "Conventional Memory Starting Address"
-msgstr ""
+msgstr "Adresă de început a memoriei convenționale"
 
 msgid "Memory used for Base 640K"
-msgstr ""
+msgstr "Memorie utilizată pentru baza de 640K"
 
 msgid "Up to 256K"
-msgstr ""
+msgstr "Până la 256K"
 
 msgid "Up to 512K"
-msgstr ""
+msgstr "Până la 512K"
 
 msgid "Up to 768K"
-msgstr ""
+msgstr "Până la 768K"
 
 msgid "Conventional Memory"
-msgstr ""
+msgstr "Memorie convențională"
 
 msgid "260H (default)"
-msgstr ""
+msgstr "260H (implicit)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr ""
+msgstr "Umple memoria de bază de la (KB, 0 = fără umplere)"
 
 msgid "Fill base memory from (KB)"
-msgstr ""
+msgstr "Umple memoria de bază de la (KB)"
 
 msgid "Conventional memory start KB (640 = none)"
-msgstr ""
+msgstr "Începutul memoriei convenționale în KB (640 = fără)"
 
 msgid "Conventional fill"
-msgstr ""
+msgstr "Umplere convențională"
 
 msgid "Extended memory start (KB)"
-msgstr ""
+msgstr "Începutul memoriei extinse (KB)"
 
 msgid "Extended memory size (KB)"
-msgstr ""
+msgstr "Dimensiunea memorie extinse (KB)"
 
 msgid "EMS transfer width"
-msgstr ""
+msgstr "Lățimea transferului EMS"
 
 msgid "Board control address"
-msgstr ""
+msgstr "Adresă de control a plăcii"
 
 msgid "I/O address (switches)"
-msgstr ""
+msgstr "Adresă I/0 (comutatoare)"
 
 msgid "I/O address (new EEPROM)"
-msgstr ""
+msgstr "Adresă I/O (EEPROM nou)"
 
 msgid "268H (factory)"
-msgstr ""
+msgstr "268H (din fabrică)"
 
 msgid "Bus (PC selection plug)"
-msgstr ""
+msgstr "Magistrală (fișă de selecție PC)"
 
 msgid "8-bit (plug fitted)"
-msgstr ""
+msgstr "8 biți (fișă montată)"
 
 msgid "16-bit (no plug)"
-msgstr ""
+msgstr "16 biți (fără fișă)"
 
 msgid "Conventional fill (new EEPROM)"
-msgstr ""
+msgstr "Umplere convențională (EEPROM nou)"
 
 msgid "Extended memory start KB (new EEPROM, 0 = none)"
-msgstr ""
+msgstr "Începutul memoriei extinse în KB (EEPROM nou, 0 = fără)"
 
 msgid "Extended memory size KB (new EEPROM)"
-msgstr ""
+msgstr "Dimensiunea memoriei extinse în KB (EEPROM nou)"
 
 msgid "ASIC revision"
-msgstr ""
+msgstr "Revizie ASIC"
 
 msgid "Rev 1 (512K extended granularity)"
-msgstr ""
+msgstr "Rev 1 (granularitate extinsă de 512K)"
 
 msgid "Rev 2 (128K extended granularity)"
-msgstr ""
+msgstr "Rev 2 (granularitate extinsă de 128K)"
 
 msgid "6MB Piggyback Option"
-msgstr ""
+msgstr "Opțiune piggyback de 6MB"
 
 msgid "Board number (jumper E9-E12)"
-msgstr ""
+msgstr "Numărul plăcii (jumper E9-E12)"
 
 msgid "Address for > 2 MB"
 msgstr "Adresă pentru > 2 MB"
@@ -3932,16 +3932,16 @@ msgid "Enhanced Color - Enhanced Mode (5154/ECD)"
 msgstr "Culoare îmbunătățită - Modul îmbunătățit (5154/ECD)"
 
 msgid "IBM 8507 (1024x768, Monochrome)"
-msgstr ""
+msgstr "IBM 8507 (1024x768, monocrom)"
 
 msgid "IBM 8514 (1024x768, Color)"
-msgstr ""
+msgstr "IBM 8514 (1024x768, culori)"
 
 msgid "IBM 8503 (640x480, Monochrome)"
-msgstr ""
+msgstr "IBM 8503 (640x480, monocrom)"
 
 msgid "IBM 8512/13 (640x480, Color)"
-msgstr ""
+msgstr "IBM 8512/13 (640x480, culori)"
 
 msgid "Green"
 msgstr ""
