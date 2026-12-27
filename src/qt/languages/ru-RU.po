@@ -5507,7 +5507,10 @@ msgid "Runs these processors on the faster interpreter used for the 486 instead 
 msgstr "Запускает эти процессоры на более быстром интерпретаторе, используемом для 486, вместо собственного, более точного. Не действует, пока включён динамический рекомпилятор."
 
 msgid "Emulates the FPU's 80-bit arithmetic, rounding and exceptions exactly, instead of the faster but less precise 64-bit approximation."
-msgstr "Точно эмулирует 80-битную арифметику, округление и исключения FPU вместо более быстрого, но менее точного 64-битного приближения."
+msgstr ""
+"Точно эмулирует 80-битную арифметику, округление и обработку исключений, "
+"свойственную модулю операций с плавающей запятой (FPU), — в отличие от более "
+"быстрого, но менее точного 64-битного приближения."
 
 msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTENV and FNSAVE, up to date in recompiled code. Some FPU exception handlers and diagnostics need them."
 msgstr ""
