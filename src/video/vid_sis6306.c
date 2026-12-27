@@ -1269,13 +1269,49 @@ sis6306_overlay_uv_base(const uint8_t *cr, int v_plane)
     return dword_address << 2;
 }
 
+static int
+sis6306_key_range(uint32_t v, uint32_t lo, uint32_t hi,
+                  unsigned s0, unsigned w0, unsigned s1, unsigned w1,
+                  unsigned s2, unsigned w2)
+{
+    const uint32_t m0 = (1U << w0) - 1U, m1 = (1U << w1) - 1U, m2 = (1U << w2) - 1U;
+    const uint32_t c0 = (v >> s0) & m0, c1 = (v >> s1) & m1, c2 = (v >> s2) & m2;
+
+    return (c0 >= ((lo >> s0) & m0)) && (c0 <= ((hi >> s0) & m0)) &&
+           (c1 >= ((lo >> s1) & m1)) && (c1 <= ((hi >> s1) & m1)) &&
+           (c2 >= ((lo >> s2) & m2)) && (c2 <= ((hi >> s2) & m2));
+}
+
+/* The window counts the lines the CRTC scans: in an interlaced mode those of
+   a field, half the picture's, as the drivers halve its top and bottom there. */
+static int
+sis6306_overlay_row(const svga_t *svga, int y)
+{
+    return svga->interlace ? (y >> 1) : y;
+}
+
+/* CRA9 is a truth table: bit 0 for colour key and chroma key, bit 1 colour key
+   only, bit 2 chroma key only and bit 3 neither. The drivers use 3 (destination
+   key), Ah (source key), 2 (both) and Fh (no key). Selected pixels show the
+   graphics times CRA7 D[7:4] plus the video times CRA8 D[7:4], 15 being the
+   whole; with both zero the video is shown as it is. */
 static void
-sis6306_overlay_scanline(svga_t *svga)
+sis6306_overlay_scanline(svga_t *svga, uint32_t line_addr)
 {
     sis6306_t *dev = (sis6306_t *) svga->priv;
     const uint8_t *cr = dev->ext_crtc;
     bitmap_t *dst = svga->monitor->target_buffer;
     const int y = svga->displine;
+    const int wy = sis6306_overlay_row(svga, y);
+    const unsigned mode = cr[0xa9] & 15;
+    const int yuv_key = !!(cr[0x9d] & 0x04);
+    const uint32_t ck_lo = cr[0x95] | ((uint32_t) cr[0x96] << 8) | ((uint32_t) cr[0x97] << 16);
+    const uint32_t ck_hi = cr[0xa1] | ((uint32_t) cr[0xa2] << 8) | ((uint32_t) cr[0xa3] << 16);
+    const uint32_t ch_lo = cr[0x9a] | ((uint32_t) cr[0x9b] << 8) | ((uint32_t) cr[0x9c] << 16);
+    const uint32_t ch_hi = cr[0xa4] | ((uint32_t) cr[0xa5] << 8) | ((uint32_t) cr[0xa6] << 16);
+    const unsigned ga = cr[0xa7] >> 4;
+    const unsigned va = cr[0xa8] >> 4;
+    const unsigned gbytes = ((unsigned) svga->bpp + 7) >> 3;
     const int xstart = (int) cr[0x81] | ((int) (cr[0x83] & 7) << 8);
     const int xend   = (int) cr[0x82] | ((int) ((cr[0x83] >> 4) & 7) << 8);
     const int ystart = (int) cr[0x84] | ((int) (cr[0x86] & 7) << 8);
@@ -1294,10 +1330,10 @@ sis6306_overlay_scanline(svga_t *svga)
     const int format = (cr[0x93] >> 6) & 3;
     int left, right;
 
-    if (!(cr[0x98] & 2) || ((cr[0xa9] & 15) != 15) || !dst || !dst->dat ||
+    if (!(cr[0x98] & 2) || !mode || !dst || !dst->dat ||
         !svga->vram || !stride || (planar_yuv420 && !uv_stride) ||
         !hfactor || xend <= xstart ||
-        yend <= ystart || y < ystart || y >= yend ||
+        yend <= ystart || wy < ystart || wy >= yend ||
         y + svga->y_add < 0 || y + svga->y_add >= dst->h)
         return;
 
@@ -1312,7 +1348,7 @@ sis6306_overlay_scanline(svga_t *svga)
 
     /* CR93[5:0] is a six-bit (1/64) vertical scale factor. Advance in
      * whole source rows; fractional byte offsets skew packed YUV pairs. */
-    const uint32_t src_y = (uint32_t) (((uint64_t) (y - ystart) * vfactor) >> 6);
+    const uint32_t src_y = (uint32_t) (((uint64_t) (wy - ystart) * vfactor) >> 6);
     const uint64_t base = (uint64_t) fb_addr + (uint64_t) src_y * stride;
     const uint64_t uv_row = (uint64_t) (src_y >> 1) * uv_stride;
     const uint64_t u_base = planar_yuv420 ?
@@ -1325,7 +1361,16 @@ sis6306_overlay_scanline(svga_t *svga)
 
     for (int x = left; x < right; x++) {
         const uint32_t src_x = (uint32_t) (((uint64_t) (x - xstart) * hfactor) >> 6);
-        uint32_t rgb;
+        const uint32_t gaddr = (line_addr + (uint32_t) x * gbytes) & svga->vram_display_mask;
+        uint32_t graw = svga->vram[gaddr];
+        uint32_t rgb = 0, vkey = 0;
+        uint8_t yy = 0, uu = 0, vv = 0;
+        int ck, chk;
+
+        if (gbytes > 1)
+            graw |= (uint32_t) svga->vram[(gaddr + 1) & svga->vram_display_mask] << 8;
+        if (gbytes > 2)
+            graw |= (uint32_t) svga->vram[(gaddr + 2) & svga->vram_display_mask] << 16;
 
         if (planar_yuv420) {
             const uint32_t luma_x = (src_x < stride) ? src_x : (stride - 1);
@@ -1339,9 +1384,9 @@ sis6306_overlay_scanline(svga_t *svga)
                 v_addr >= svga->vram_max)
                 continue;
 
-            rgb = sis6306_overlay_yuv_to_rgb(svga->vram[(size_t) y_addr],
-                                             svga->vram[(size_t) u_addr],
-                                             svga->vram[(size_t) v_addr]);
+            yy = svga->vram[(size_t) y_addr];
+            uu = svga->vram[(size_t) u_addr];
+            vv = svga->vram[(size_t) v_addr];
         } else if (cr[0x98] & 0x40) {
             /* Four consecutive bytes encode two packed YUV422 pixels. */
             const uint32_t src_x_clamped = (stride > 3) ?
@@ -1350,7 +1395,6 @@ sis6306_overlay_scanline(svga_t *svga)
             if (addr + 3 >= svga->vram_max)
                 continue;
             const uint8_t *sample = svga->vram + (size_t) addr;
-            uint8_t yy, uu, vv;
             switch (format) {
                 case 0: /* UYVY */
                     uu = sample[0]; vv = sample[2];
@@ -1369,7 +1413,6 @@ sis6306_overlay_scanline(svga_t *svga)
                     vv = sample[1]; uu = sample[3];
                     break;
             }
-            rgb = sis6306_overlay_yuv_to_rgb(yy, uu, vv);
         } else {
             /* RGB555/RGB565 overlay surfaces use two bytes per pixel. */
             const uint32_t src_x_clamped = (stride > 1) ?
@@ -1380,6 +1423,45 @@ sis6306_overlay_scanline(svga_t *svga)
             const uint16_t colour = (uint16_t) (svga->vram[addr] |
                                                  ((uint16_t) svga->vram[addr + 1] << 8));
             rgb = (format & 1) ? video_16to32[colour] : video_15to32[colour & 0x7fff];
+        }
+        if (planar_yuv420 || (cr[0x98] & 0x40)) {
+            if (cr[0x9d] & 0x02) {
+                /* CR9D D1: two's complement U/V. */
+                uu ^= 0x80;
+                vv ^= 0x80;
+            }
+            rgb  = sis6306_overlay_yuv_to_rgb(yy, uu, vv);
+            vkey = yy | ((uint32_t) uu << 8) | ((uint32_t) vv << 16); /* Y low, U middle, V high */
+        }
+        if (!yuv_key || !(planar_yuv420 || (cr[0x98] & 0x40)))
+            vkey = rgb & 0xffffff; /* B in the low byte, G in the middle, R in the high */
+
+        switch (gbytes) {
+            case 1:
+                ck = ((graw & 0xff) >= (ck_lo & 0xff)) && ((graw & 0xff) <= (ck_hi & 0xff));
+                break;
+            case 2:
+                ck = (svga->bpp == 15) ? sis6306_key_range(graw, ck_lo, ck_hi, 0, 5, 5, 5, 10, 5) :
+                                         sis6306_key_range(graw, ck_lo, ck_hi, 0, 5, 5, 6, 11, 5);
+                break;
+            default:
+                ck = sis6306_key_range(graw, ck_lo, ck_hi, 0, 8, 8, 8, 16, 8);
+                break;
+        }
+        chk = sis6306_key_range(vkey, ch_lo, ch_hi, 0, 8, 8, 8, 16, 8);
+
+        if (!((mode >> (((!ck) << 1) | !chk)) & 1))
+            continue;
+
+        if (ga || va) {
+            const uint32_t g = pixels[x + svga->x_add];
+            uint32_t out = 0;
+
+            for (int c = 0; c < 24; c += 8) {
+                const unsigned v = (((g >> c) & 0xff) * ga + ((rgb >> c) & 0xff) * va) / 15;
+                out |= (uint32_t) ((v > 255) ? 255 : v) << c;
+            }
+            rgb = out;
         }
         pixels[x + svga->x_add] = dev->gamma_active ? sis6306_gamma_rgb(dev, rgb) : rgb;
     }
@@ -1434,6 +1516,8 @@ sis6306_render_packed_base(svga_t *svga)
         svga->fullchange = svga->monitor->mon_changeframecount;
     const int apply_gamma = dev->gamma_active && (svga->bpp >= 24) &&
                             sis6306_gamma_scanline_dirty(svga);
+    const uint32_t line_addr = (svga->force_old_addr || !svga->remap_required) ?
+                               svga->memaddr : svga->remap_func(svga, svga->memaddr);
 
     switch (svga->bpp) {
         case 32:
@@ -1467,7 +1551,7 @@ sis6306_render_packed_base(svga_t *svga)
     if (svga->bpp >= 15 ||
         (svga->bpp == 8 && (dev->ext_crtc[0xb6] & 0x04) &&
          (dev->ext_crtc[0x98] & 0x40)))
-        sis6306_overlay_scanline(svga);
+        sis6306_overlay_scanline(svga, line_addr);
 }
 
 static void
