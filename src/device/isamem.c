@@ -336,8 +336,9 @@ rampage_update_mappings(memdev_t *dev)
      * written while selector bit 7 was set.  The second condition is a model
      * that fits the AST drivers, not documented hardware: REMM 2.08 leaves an
      * identity map in all 64 registers (written with bit 7 clear) and then
-     * expects empty upper memory when it looks for a page frame.  A0000h to
-     * BFFFFh is left to the video card.
+     * expects empty upper memory when it looks for a page frame.  Video
+     * mappings are installed after ISA memory and take precedence wherever
+     * the video adapter decodes memory.
      */
     if ((dev->board == ISAMEM_RAMPAGEXT_CARD) ||
         (dev->board == ISAMEM_RAMPAGEXTV1_CARD) ||
@@ -371,14 +372,12 @@ rampage_update_mappings(memdev_t *dev)
             const uint8_t val     = dev->rampage_map[bank + i];
             const uint8_t page    = val & 0x7f;
             const int     in_frame = (i >= first) && (i < (first + EMS_MAXPAGE));
-            const int     video    = (i >= 0x28) && (i < 0x30);
             const uint32_t window_addr = (uint32_t) i * EMS_PGSIZE;
             /* Older REMM versions program backfill before enabling paging. */
             const int     in_backfill = paged_backfill &&
                                         (window_addr >= dev->low_mapping.base) &&
                                         (window_addr - dev->low_mapping.base < dev->low_mapping.size);
-            const int     live     = in_frame || in_backfill ||
-                                     (dev->rampage_live[bank + i] && !video);
+            const int     live     = in_frame || in_backfill || dev->rampage_live[bank + i];
             const int     enabled  = windows_enabled && live && !!(val & 0x80) &&
                                      (page < dev->ems_pages[0]);
             uint8_t      *addr    = enabled ?
