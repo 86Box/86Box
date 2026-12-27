@@ -68,6 +68,8 @@
 #    define OPCODE_SUB_D             0x00118000
 #    define OPCODE_SLT               0x00120000
 #    define OPCODE_SLTU              0x00128000
+#    define OPCODE_MASKEQZ           0x00130000
+#    define OPCODE_MASKNEZ           0x00138000
 #    define OPCODE_NOR               0x00140000
 #    define OPCODE_AND               0x00148000
 #    define OPCODE_OR                0x00150000
@@ -80,9 +82,16 @@
 #    define OPCODE_SRA_D             0x00198000
 #    define OPCODE_ROTR_W            0x001b0000
 #    define OPCODE_ROTR_D            0x001b8000
+#    define OPCODE_MUL_W             0x001c0000
+#    define OPCODE_MULH_W            0x001c8000
+#    define OPCODE_MULH_WU           0x001d0000
+#    define OPCODE_MULW_D_W          0x001f0000
 #    define OPCODE_ALSL_D            0x002c0000
 
 /*Register formats with only two operands.*/
+#    define OPCODE_CLZ_W             0x00001400
+#    define OPCODE_CTZ_W             0x00001c00
+#    define OPCODE_REVB_2W           0x00003800
 #    define OPCODE_EXT_W_H           0x00005800
 #    define OPCODE_EXT_W_B           0x00005c00
 #    define OPCODE_BSTRINS_W         0x00600000
@@ -333,6 +342,21 @@ host_loong64_SEXT_H(codeblock_t *block, int dst_reg, int src_reg)
 {
     codegen_addlong(block, OPCODE_EXT_W_H | Rd(dst_reg) | Rj(src_reg));
 }
+void
+host_loong64_CLZ_W(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_addlong(block, OPCODE_CLZ_W | Rd(dst_reg) | Rj(src_reg));
+}
+void
+host_loong64_CTZ_W(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_addlong(block, OPCODE_CTZ_W | Rd(dst_reg) | Rj(src_reg));
+}
+void
+host_loong64_REVB_2W(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_addlong(block, OPCODE_REVB_2W | Rd(dst_reg) | Rj(src_reg));
+}
 
 /*Integer ALU.*/
 
@@ -399,6 +423,36 @@ void
 host_loong64_SLTUI(codeblock_t *block, int dst_reg, int src_reg, int32_t imm_data)
 {
     codegen_addlong(block, OPCODE_SLTUI | Rd(dst_reg) | Rj(src_reg) | IMM12(imm_data));
+}
+void
+host_loong64_MASKEQZ(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_MASKEQZ | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_MASKNEZ(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_MASKNEZ | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_MUL_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_MUL_W | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_MULH_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_MULH_W | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_MULH_WU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_MULH_WU | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_MULW_D_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_MULW_D_W | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
 }
 
 void

@@ -306,6 +306,14 @@ codegen_JMP(codeblock_t *block, uop_t *uop)
     return 0;
 }
 
+static int
+codegen_JMP_DEST(codeblock_t *block, uop_t *uop)
+{
+    uop->p = host_loong64_B_(block);
+
+    return 0;
+}
+
 /*Compare helpers - LA64 has no flags register, so every conditional uop
   canonicalises its operands (32-bit values may be held zero-extended or
   sign-extended) and materialises the condition in a register before
@@ -473,6 +481,78 @@ codegen_CMP_JNBE(codeblock_t *block, uop_t *uop)
         host_loong64_SLTU(block, REG_TEMP, REG_TEMP2, REG_TEMP);
     } else
         fatal("CMP_JNBE %02x\n", uop->src_reg_a_real);
+    host_loong64_branch_reg_ne(block, REG_TEMP, REG_ZERO, uop->p);
+
+    return 0;
+}
+
+static int
+codegen_CMP_JNWITHIN(codeblock_t *block, uop_t *uop)
+{
+    int src_reg  = HOST_REG_GET(uop->src_reg_a_real);
+    int lo_reg   = HOST_REG_GET(uop->src_reg_b_real);
+    int hi_reg   = HOST_REG_GET(uop->src_reg_c_real);
+    int src_size = IREG_GET_SIZE(uop->src_reg_a_real);
+    int lo_size  = IREG_GET_SIZE(uop->src_reg_b_real);
+    int hi_size  = IREG_GET_SIZE(uop->src_reg_c_real);
+
+    if (REG_IS_L(src_size) && REG_IS_L(lo_size) && REG_IS_L(hi_size)) {
+        /*Fault if (uint32_t)src < (uint32_t)lo || (uint32_t)(src + imm) > (uint32_t)hi.*/
+        host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 32);
+        host_loong64_UBFX_D(block, REG_TEMP2, lo_reg, 0, 32);
+        host_loong64_SLTU(block, REG_TEMP3, REG_TEMP, REG_TEMP2);
+        if (uop->imm_data) {
+            host_loong64_ADD_W_IMM(block, REG_TEMP, REG_TEMP, (uint32_t) uop->imm_data);
+            host_loong64_UBFX_D(block, REG_TEMP, REG_TEMP, 0, 32);
+        }
+        host_loong64_UBFX_D(block, REG_TEMP2, hi_reg, 0, 32);
+        host_loong64_SLTU(block, REG_TEMP, REG_TEMP2, REG_TEMP);
+        host_loong64_OR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP3);
+    } else
+        fatal("CMP_JNWITHIN %02x %02x %02x\n", uop->src_reg_a_real, uop->src_reg_b_real, uop->src_reg_c_real);
+
+    host_loong64_branch_reg_ne(block, REG_TEMP, REG_ZERO, uop->p);
+
+    return 0;
+}
+
+static int
+codegen_CMN_IMM_JC(codeblock_t *block, uop_t *uop)
+{
+    int src_reg  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_size = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_L(src_size)) {
+        /*Zero-extend both 32-bit operands into 64 bits; bit 32 is the 32-bit carry.*/
+        host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 32);
+        host_loong64_ADDX_IMM(block, REG_TEMP, REG_TEMP, (uint64_t) (uint32_t) uop->imm_data);
+        host_loong64_SHR_D_IMM(block, REG_TEMP, REG_TEMP, 32);
+    } else
+        fatal("CMN_IMM_JC %02x\n", uop->src_reg_a_real);
+
+    host_loong64_branch_reg_ne(block, REG_TEMP, REG_ZERO, uop->p);
+
+    return 0;
+}
+
+static int
+codegen_CMP_JNWITHIN_TOP(codeblock_t *block, uop_t *uop)
+{
+    int src_reg  = HOST_REG_GET(uop->src_reg_a_real);
+    int lo_reg   = HOST_REG_GET(uop->src_reg_b_real);
+    int src_size = IREG_GET_SIZE(uop->src_reg_a_real);
+    int lo_size  = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_L(src_size) && REG_IS_L(lo_size)) {
+        host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 32);
+        host_loong64_UBFX_D(block, REG_TEMP2, lo_reg, 0, 32);
+        host_loong64_SLTU(block, REG_TEMP3, REG_TEMP, REG_TEMP2);
+        host_loong64_ADDX_IMM(block, REG_TEMP, REG_TEMP, (uint64_t) (uint32_t) uop->imm_data);
+        host_loong64_SHR_D_IMM(block, REG_TEMP, REG_TEMP, 32);
+        host_loong64_OR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP3);
+    } else
+        fatal("CMP_JNWITHIN_TOP %02x %02x\n", uop->src_reg_a_real, uop->src_reg_b_real);
+
     host_loong64_branch_reg_ne(block, REG_TEMP, REG_ZERO, uop->p);
 
     return 0;
@@ -783,6 +863,35 @@ codegen_MEM_LOAD_ABS(codeblock_t *block, uop_t *uop)
     } else if (REG_IS_L(dest_size)) {
         host_loong64_MOV_REG(block, dest_reg, REG_A0);
     }
+
+    return 0;
+}
+static int
+codegen_MEM_LOAD_REG_EA(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int seg_reg   = HOST_REG_GET(uop->src_reg_a_real);
+    int addr_reg  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+
+    host_loong64_ADDX_REG(block, REG_A0, seg_reg, addr_reg);
+    if (uop->imm_data)
+        host_loong64_ADD_W_IMM(block, REG_A0, REG_A0, (uint32_t) uop->imm_data);
+    if (uop->is_a16)
+        host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 16);
+    else
+        host_loong64_UBFX_D(block, REG_A0, REG_A0, 0, 32);
+    if (REG_IS_W(dest_size))
+        host_loong64_call(block, codegen_mem_load_word_ea);
+    else if (REG_IS_L(dest_size))
+        host_loong64_call(block, codegen_mem_load_long_ea);
+    else
+        fatal("MEM_LOAD_REG_EA - %02x\n", uop->dest_reg_a_real);
+    host_loong64_branch_reg_ne(block, REG_A1, REG_ZERO, codegen_exit_rout);
+    if (REG_IS_W(dest_size))
+        host_loong64_BFI_W(block, dest_reg, REG_A0, 0, 16);
+    else
+        host_loong64_MOV_REG(block, dest_reg, REG_A0);
 
     return 0;
 }
@@ -1657,6 +1766,318 @@ codegen_ROR_IMM(codeblock_t *block, uop_t *uop)
         fatal("ROR_IMM %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
 
     return 0;
+}
+
+static int
+codegen_CMP_SET(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+    int ra, rb, t;
+
+    if (!REG_IS_L(dest_size))
+        fatal("CMP_SET dest %02x\n", uop->dest_reg_a_real);
+    if (src_size_a != src_size_b || !(REG_IS_L(src_size_a) || REG_IS_W(src_size_a) || REG_IS_B(src_size_a)))
+        fatal("CMP_SET %02x %02x\n", uop->src_reg_a_real, uop->src_reg_b_real);
+
+    switch (uop->imm_data & 0xf) {
+        case UOP_CC_O:
+            t = cmp_overflow_reg(block, src_size_a, src_size_b, src_reg_a, src_reg_b);
+            host_loong64_SHR_D_IMM(block, dest_reg, t, 63);
+            break;
+        case UOP_CC_NO:
+            t = cmp_overflow_reg(block, src_size_a, src_size_b, src_reg_a, src_reg_b);
+            host_loong64_SHR_D_IMM(block, REG_TEMP, t, 63);
+            host_loong64_XOR_IMM(block, dest_reg, REG_TEMP, 1);
+            break;
+        case UOP_CC_B:
+            cmp_zext_pair(block, src_size_a, src_size_b, src_reg_a, src_reg_b, &ra, &rb);
+            host_loong64_SLTU(block, dest_reg, ra, rb);
+            break;
+        case UOP_CC_NB:
+            cmp_zext_pair(block, src_size_a, src_size_b, src_reg_a, src_reg_b, &ra, &rb);
+            host_loong64_SLTU(block, REG_TEMP, ra, rb);
+            host_loong64_XOR_IMM(block, dest_reg, REG_TEMP, 1);
+            break;
+        case UOP_CC_Z:
+            t = cmp_equal_reg(block, src_size_a, src_size_b, src_reg_a, src_reg_b);
+            host_loong64_SLTUI(block, dest_reg, t, 1);
+            break;
+        case UOP_CC_NZ:
+            t = cmp_equal_reg(block, src_size_a, src_size_b, src_reg_a, src_reg_b);
+            host_loong64_SLTU(block, dest_reg, REG_ZERO, t);
+            break;
+        case UOP_CC_BE:
+            cmp_zext_pair(block, src_size_a, src_size_b, src_reg_a, src_reg_b, &ra, &rb);
+            host_loong64_SLTU(block, REG_TEMP, rb, ra);
+            host_loong64_XOR_IMM(block, dest_reg, REG_TEMP, 1);
+            break;
+        case UOP_CC_NBE:
+            cmp_zext_pair(block, src_size_a, src_size_b, src_reg_a, src_reg_b, &ra, &rb);
+            host_loong64_SLTU(block, dest_reg, rb, ra);
+            break;
+        case UOP_CC_S:
+        case UOP_CC_NS:
+            host_loong64_SUB_W_REG(block, REG_TEMP, src_reg_a, src_reg_b);
+            if (REG_IS_W(src_size_a))
+                host_loong64_SHL_D_IMM(block, REG_TEMP, REG_TEMP, 48);
+            else if (REG_IS_B(src_size_a))
+                host_loong64_SHL_D_IMM(block, REG_TEMP, REG_TEMP, 56);
+            if ((uop->imm_data & 0xf) == UOP_CC_S) {
+                host_loong64_SHR_D_IMM(block, dest_reg, REG_TEMP, 63);
+            } else {
+                host_loong64_SHR_D_IMM(block, REG_TEMP, REG_TEMP, 63);
+                host_loong64_XOR_IMM(block, dest_reg, REG_TEMP, 1);
+            }
+            break;
+        case UOP_CC_L:
+            cmp_sext_pair(block, src_size_a, src_size_b, src_reg_a, src_reg_b, &ra, &rb);
+            host_loong64_SLT(block, dest_reg, ra, rb);
+            break;
+        case UOP_CC_NL:
+            cmp_sext_pair(block, src_size_a, src_size_b, src_reg_a, src_reg_b, &ra, &rb);
+            host_loong64_SLT(block, REG_TEMP, ra, rb);
+            host_loong64_XOR_IMM(block, dest_reg, REG_TEMP, 1);
+            break;
+        case UOP_CC_LE:
+            cmp_sext_pair(block, src_size_a, src_size_b, src_reg_a, src_reg_b, &ra, &rb);
+            host_loong64_SLT(block, REG_TEMP, rb, ra);
+            host_loong64_XOR_IMM(block, dest_reg, REG_TEMP, 1);
+            break;
+        case UOP_CC_NLE:
+            cmp_sext_pair(block, src_size_a, src_size_b, src_reg_a, src_reg_b, &ra, &rb);
+            host_loong64_SLT(block, dest_reg, rb, ra);
+            break;
+        default:
+            fatal("CMP_SET cc %x\n", (unsigned) uop->imm_data);
+    }
+
+    return 0;
+}
+
+static int
+codegen_TEST_SET(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg   = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (!REG_IS_L(dest_size))
+        fatal("TEST_SET dest %02x\n", uop->dest_reg_a_real);
+    if (!(REG_IS_L(src_size) || REG_IS_W(src_size) || REG_IS_B(src_size)))
+        fatal("TEST_SET %02x\n", uop->src_reg_a_real);
+
+    switch (uop->imm_data & 0xf) {
+        case UOP_CC_O:
+        case UOP_CC_B:
+            host_loong64_MOV_REG(block, dest_reg, REG_ZERO);
+            break;
+        case UOP_CC_NO:
+        case UOP_CC_NB:
+            host_loong64_ORI(block, dest_reg, REG_ZERO, 1);
+            break;
+        case UOP_CC_Z:
+        case UOP_CC_BE:
+            if (REG_IS_L(src_size))
+                host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 32);
+            else if (REG_IS_W(src_size))
+                host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 16);
+            else
+                host_loong64_ANDI(block, REG_TEMP, src_reg, 0xff);
+            host_loong64_SLTUI(block, dest_reg, REG_TEMP, 1);
+            break;
+        case UOP_CC_NZ:
+        case UOP_CC_NBE:
+            if (REG_IS_L(src_size))
+                host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 32);
+            else if (REG_IS_W(src_size))
+                host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 16);
+            else
+                host_loong64_ANDI(block, REG_TEMP, src_reg, 0xff);
+            host_loong64_SLTU(block, dest_reg, REG_ZERO, REG_TEMP);
+            break;
+        case UOP_CC_S:
+        case UOP_CC_L:
+            if (REG_IS_L(src_size))
+                host_loong64_SHL_D_IMM(block, REG_TEMP, src_reg, 32);
+            else if (REG_IS_W(src_size))
+                host_loong64_SHL_D_IMM(block, REG_TEMP, src_reg, 48);
+            else
+                host_loong64_SHL_D_IMM(block, REG_TEMP, src_reg, 56);
+            host_loong64_SHR_D_IMM(block, dest_reg, REG_TEMP, 63);
+            break;
+        case UOP_CC_NS:
+        case UOP_CC_NL:
+            if (REG_IS_L(src_size))
+                host_loong64_SHL_D_IMM(block, REG_TEMP, src_reg, 32);
+            else if (REG_IS_W(src_size))
+                host_loong64_SHL_D_IMM(block, REG_TEMP, src_reg, 48);
+            else
+                host_loong64_SHL_D_IMM(block, REG_TEMP, src_reg, 56);
+            host_loong64_SHR_D_IMM(block, REG_TEMP, REG_TEMP, 63);
+            host_loong64_XOR_IMM(block, dest_reg, REG_TEMP, 1);
+            break;
+        case UOP_CC_LE:
+            if (REG_IS_L(src_size))
+                host_loong64_MOV_W(block, REG_TEMP, src_reg);
+            else if (REG_IS_W(src_size))
+                host_loong64_SEXT_H(block, REG_TEMP, src_reg);
+            else
+                host_loong64_SEXT_B(block, REG_TEMP, src_reg);
+            host_loong64_SLT(block, REG_TEMP, REG_ZERO, REG_TEMP);
+            host_loong64_XOR_IMM(block, dest_reg, REG_TEMP, 1);
+            break;
+        case UOP_CC_NLE:
+            if (REG_IS_L(src_size))
+                host_loong64_MOV_W(block, REG_TEMP, src_reg);
+            else if (REG_IS_W(src_size))
+                host_loong64_SEXT_H(block, REG_TEMP, src_reg);
+            else
+                host_loong64_SEXT_B(block, REG_TEMP, src_reg);
+            host_loong64_SLT(block, dest_reg, REG_ZERO, REG_TEMP);
+            break;
+        default:
+            fatal("TEST_SET cc %x\n", (unsigned) uop->imm_data);
+    }
+
+    return 0;
+}
+
+static int
+codegen_BSWAP(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg   = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (!REG_IS_L(dest_size) || !REG_IS_L(src_size))
+        fatal("BSWAP %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
+
+    host_loong64_REVB_2W(block, dest_reg, src_reg);
+
+    return 0;
+}
+
+static int
+codegen_IMUL(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (!REG_IS_L(dest_size) || !REG_IS_L(src_size_a) || !REG_IS_L(src_size_b))
+        fatal("IMUL %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    host_loong64_MUL_W(block, dest_reg, src_reg_a, src_reg_b);
+
+    return 0;
+}
+
+static int
+codegen_IMUL_OV(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (!REG_IS_L(dest_size) || !REG_IS_L(src_size_a) || !REG_IS_L(src_size_b))
+        fatal("IMUL_OV %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    /*Full signed 64-bit product vs sign-extended low 32 bits.*/
+    host_loong64_MULW_D_W(block, REG_TEMP, src_reg_a, src_reg_b);
+    host_loong64_MOV_W(block, REG_TEMP2, REG_TEMP);
+    host_loong64_XOR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+    host_loong64_SLTU(block, dest_reg, REG_ZERO, REG_TEMP);
+
+    return 0;
+}
+
+static int
+codegen_MUL_HI(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (!REG_IS_L(dest_size) || !REG_IS_L(src_size_a) || !REG_IS_L(src_size_b))
+        fatal("MUL_HI %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    host_loong64_MULH_WU(block, dest_reg, src_reg_a, src_reg_b);
+
+    return 0;
+}
+
+static int
+codegen_IMUL_HI(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (!REG_IS_L(dest_size) || !REG_IS_L(src_size_a) || !REG_IS_L(src_size_b))
+        fatal("IMUL_HI %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    host_loong64_MULH_W(block, dest_reg, src_reg_a, src_reg_b);
+
+    return 0;
+}
+
+static int
+codegen_BS_common(codeblock_t *block, uop_t *uop, int reverse)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (!REG_IS_L(dest_size) || !REG_IS_L(src_size_a) || !REG_IS_L(src_size_b))
+        fatal("BSF/BSR %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    /*Canonicalise src_reg_a to 32 bits so maskeqz/masknez test only [31:0].*/
+    host_loong64_MOV_W(block, REG_TEMP3, src_reg_a);
+    if (reverse) {
+        host_loong64_CLZ_W(block, REG_TEMP, REG_TEMP3);
+        host_loong64_XOR_IMM(block, REG_TEMP, REG_TEMP, 31);
+    } else {
+        host_loong64_CTZ_W(block, REG_TEMP, REG_TEMP3);
+    }
+    host_loong64_MASKEQZ(block, REG_TEMP, REG_TEMP, REG_TEMP3);
+    host_loong64_MASKNEZ(block, REG_TEMP2, src_reg_b, REG_TEMP3);
+    host_loong64_OR_REG(block, dest_reg, REG_TEMP, REG_TEMP2);
+
+    return 0;
+}
+
+static int
+codegen_BSF(codeblock_t *block, uop_t *uop)
+{
+    return codegen_BS_common(block, uop, 0);
+}
+
+static int
+codegen_BSR(codeblock_t *block, uop_t *uop)
+{
+    return codegen_BS_common(block, uop, 1);
 }
 
 static int
@@ -2678,11 +3099,14 @@ const uOpFn uop_handlers[UOP_MAX] = {
       debug and release builds.*/
     [0 ... UOP_MAX - 1] = codegen_UOP_UNIMPLEMENTED,
 
-    [UOP_CALL_FUNC & UOP_MASK]         = codegen_CALL_FUNC,
-    [UOP_CALL_FUNC_RESULT & UOP_MASK]  = codegen_CALL_FUNC_RESULT,
-    [UOP_CALL_INSTRUCTION_FUNC & UOP_MASK] = codegen_CALL_INSTRUCTION_FUNC,
+    [UOP_CALL_FUNC & UOP_MASK]                = codegen_CALL_FUNC,
+    [UOP_CALL_FUNC_ORDERED & UOP_MASK]        = codegen_CALL_FUNC,
+    [UOP_CALL_FUNC_RESULT & UOP_MASK]         = codegen_CALL_FUNC_RESULT,
+    [UOP_CALL_FUNC_RESULT_ORDERED & UOP_MASK] = codegen_CALL_FUNC_RESULT,
+    [UOP_CALL_INSTRUCTION_FUNC & UOP_MASK]    = codegen_CALL_INSTRUCTION_FUNC,
 
-    [UOP_JMP & UOP_MASK] = codegen_JMP,
+    [UOP_JMP & UOP_MASK]      = codegen_JMP,
+    [UOP_JMP_DEST & UOP_MASK] = codegen_JMP_DEST,
 
     [UOP_LOAD_SEG & UOP_MASK] = codegen_LOAD_SEG,
 
@@ -2699,8 +3123,9 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_STORE_P_IMM & UOP_MASK]   = codegen_STORE_PTR_IMM,
     [UOP_STORE_P_IMM_8 & UOP_MASK] = codegen_STORE_PTR_IMM_8,
 
-    [UOP_MEM_LOAD_ABS & UOP_MASK] = codegen_MEM_LOAD_ABS,
-    [UOP_MEM_LOAD_REG & UOP_MASK] = codegen_MEM_LOAD_REG,
+    [UOP_MEM_LOAD_ABS & UOP_MASK]    = codegen_MEM_LOAD_ABS,
+    [UOP_MEM_LOAD_REG & UOP_MASK]    = codegen_MEM_LOAD_REG,
+    [UOP_MEM_LOAD_REG_EA & UOP_MASK] = codegen_MEM_LOAD_REG_EA,
 
     [UOP_MEM_STORE_ABS & UOP_MASK] = codegen_MEM_STORE_ABS,
     [UOP_MEM_STORE_REG & UOP_MASK] = codegen_MEM_STORE_REG,
@@ -2820,6 +3245,9 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_CMP_IMM_JNZ_DEST & UOP_MASK]   = codegen_CMP_IMM_JNZ_DEST,
     [UOP_CMP_JB & UOP_MASK]             = codegen_CMP_JB,
     [UOP_CMP_JNBE & UOP_MASK]           = codegen_CMP_JNBE,
+    [UOP_CMP_JNWITHIN & UOP_MASK]       = codegen_CMP_JNWITHIN,
+    [UOP_CMN_IMM_JC & UOP_MASK]         = codegen_CMN_IMM_JC,
+    [UOP_CMP_JNWITHIN_TOP & UOP_MASK]   = codegen_CMP_JNWITHIN_TOP,
 
     [UOP_CMP_JNB_DEST & UOP_MASK]  = codegen_CMP_JNB_DEST,
     [UOP_CMP_JNBE_DEST & UOP_MASK] = codegen_CMP_JNBE_DEST,
@@ -2836,6 +3264,16 @@ const uOpFn uop_handlers[UOP_MAX] = {
 
     [UOP_TEST_JNS_DEST & UOP_MASK] = codegen_TEST_JNS_DEST,
     [UOP_TEST_JS_DEST & UOP_MASK]  = codegen_TEST_JS_DEST,
+
+    [UOP_CMP_SET & UOP_MASK]  = codegen_CMP_SET,
+    [UOP_TEST_SET & UOP_MASK] = codegen_TEST_SET,
+    [UOP_BSWAP & UOP_MASK]    = codegen_BSWAP,
+    [UOP_IMUL & UOP_MASK]     = codegen_IMUL,
+    [UOP_IMUL_OV & UOP_MASK]  = codegen_IMUL_OV,
+    [UOP_MUL_HI & UOP_MASK]   = codegen_MUL_HI,
+    [UOP_IMUL_HI & UOP_MASK]  = codegen_IMUL_HI,
+    [UOP_BSF & UOP_MASK]      = codegen_BSF,
+    [UOP_BSR & UOP_MASK]      = codegen_BSR,
 
     [UOP_SAR & UOP_MASK]       = codegen_SAR,
     [UOP_SAR_IMM & UOP_MASK]   = codegen_SAR_IMM,

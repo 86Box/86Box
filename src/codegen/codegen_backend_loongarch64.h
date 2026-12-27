@@ -19,6 +19,11 @@
 
 /* Let generic uop emitters use backend-specific immediate store helpers. */
 #define CODEGEN_BACKEND_HAS_MOV_IMM
+/* Integer UOPs: BSWAP, BSF/BSR, IMUL/IMUL_HI/MUL_HI/IMUL_OV, CMP_SET/TEST_SET,
+   and MEM_LOAD_REG_EA. */
+#define CODEGEN_BACKEND_HAS_INT_UOPS
+/* Stack/segment carry limit uops: CMN_IMM_JC and CMP_JNWITHIN_TOP. */
+#define CODEGEN_BACKEND_HAS_STACK_LIMIT_UOPS
 
 /* Host frame used by the block prologue/epilogue.
    16 bytes at the bottom hold $ra and REG_CPUSTATE, SP+16..SP+56 is left
@@ -76,6 +81,10 @@ void host_loong64_UBFX_D(codeblock_t *block, int dst_reg, int src_reg, int lsb, 
 /*Sign-extend the low byte / halfword to 64 bits (ext.w.b / ext.w.h).*/
 void host_loong64_SEXT_B(codeblock_t *block, int dst_reg, int src_reg);
 void host_loong64_SEXT_H(codeblock_t *block, int dst_reg, int src_reg);
+/*2-register bit/byte ops (clz.w / ctz.w / revb.2w).*/
+void host_loong64_CLZ_W(codeblock_t *block, int dst_reg, int src_reg);
+void host_loong64_CTZ_W(codeblock_t *block, int dst_reg, int src_reg);
+void host_loong64_REVB_2W(codeblock_t *block, int dst_reg, int src_reg);
 
 /*Immediates.*/
 
@@ -145,6 +154,14 @@ void host_loong64_SLT(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_
 void host_loong64_SLTU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 void host_loong64_SLTI(codeblock_t *block, int dst_reg, int src_reg, int32_t imm_data);
 void host_loong64_SLTUI(codeblock_t *block, int dst_reg, int src_reg, int32_t imm_data);
+/*Conditional zeroing (maskeqz: rk==0 ? 0 : rj; masknez: rk!=0 ? 0 : rj).*/
+void host_loong64_MASKEQZ(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
+void host_loong64_MASKNEZ(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
+/*32-bit multiplies (low word, signed/unsigned high word, full signed 64-bit).*/
+void host_loong64_MUL_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
+void host_loong64_MULH_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
+void host_loong64_MULH_WU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
+void host_loong64_MULW_D_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 
 /*Loads / stores. GPR destinations. Offsets are byte displacements from the
   base register; si12, ldptr and mov_imm+ldx fallbacks are selected

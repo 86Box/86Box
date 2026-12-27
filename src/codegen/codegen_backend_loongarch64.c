@@ -38,6 +38,8 @@
 void *codegen_mem_load_byte;
 void *codegen_mem_load_word;
 void *codegen_mem_load_long;
+void *codegen_mem_load_word_ea;
+void *codegen_mem_load_long_ea;
 void *codegen_mem_load_quad;
 void *codegen_mem_load_single;
 void *codegen_mem_load_double;
@@ -105,18 +107,28 @@ host_reg_def_t codegen_host_fp_reg_list[CODEGEN_HOST_FP_REGS] = {
   ADDI.D  sp, sp, 16
   JIRL    zero, ra, 0
 */
-static void
-build_load_routine(codeblock_t *block, int size, int is_float)
+static void *
+build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule)
 {
     uint32_t *branch_offset;
     uint32_t *misaligned_offset = NULL;
+    uint32_t *aligned_offset;
+    void     *entry;
 
-    codegen_alloc(block, 140);
+    codegen_alloc(block, ea_rule ? 160 : 140);
+    entry = &block_write_data[block_pos];
     host_loong64_SHR_D_IMM(block, REG_TEMP, REG_A0, 12);
     host_loong64_SHL_D_IMM(block, REG_TEMP, REG_TEMP, 3);
     host_loong64_mov_imm(block, REG_TEMP2, (uint64_t) (uintptr_t) readlookup2);
     host_loong64_LDRX_REG(block, REG_TEMP2, REG_TEMP2, REG_TEMP);
-    if (size != 1) {
+    if (ea_rule) {
+        host_loong64_ANDI(block, REG_TEMP3, REG_A0, size - 1);
+        aligned_offset = host_loong64_BEQ_(block, REG_TEMP3, REG_ZERO);
+        host_loong64_ANDI(block, REG_TEMP3, REG_A0, 0xfff);
+        host_loong64_ORI(block, REG_TEMP, REG_ZERO, 0xffc);
+        misaligned_offset = host_loong64_BLTU_(block, REG_TEMP, REG_TEMP3);
+        host_loong64_branch_set_offset(aligned_offset, &block_write_data[block_pos]);
+    } else if (size != 1) {
         host_loong64_ANDI(block, REG_TEMP3, REG_A0, size - 1);
         misaligned_offset = host_loong64_BNE_(block, REG_TEMP3, REG_ZERO);
     }
@@ -151,9 +163,9 @@ build_load_routine(codeblock_t *block, int size, int is_float)
     if (size == 1)
         host_loong64_call(block, (void *) readmembl);
     else if (size == 2)
-        host_loong64_call(block, (void *) readmemwl);
+        host_loong64_call(block, ea_rule ? (void *) readmemwl_eam : (void *) readmemwl);
     else if (size == 4)
-        host_loong64_call(block, (void *) readmemll);
+        host_loong64_call(block, ea_rule ? (void *) readmemll_eam : (void *) readmemll);
     else if (size == 8)
         host_loong64_call(block, (void *) readmemql);
     else
@@ -166,17 +178,20 @@ build_load_routine(codeblock_t *block, int size, int is_float)
     host_loong64_LDRX_IMM(block, REG_RA, REG_R3, 0);
     host_loong64_ADDI_D(block, REG_R3, REG_R3, 16);
     host_loong64_RET(block);
+    return entry;
 }
 
-static void
+static void *
 build_store_routine(codeblock_t *block, int size, int is_float)
 {
     uint32_t *branch_offset;
     uint32_t *misaligned_offset = NULL;
+    void     *entry;
 
     /*In - A0 = address, A1 = data (or V_TEMP for the float forms)
       Out - A1 = abrt*/
     codegen_alloc(block, 140);
+    entry = &block_write_data[block_pos];
     host_loong64_SHR_D_IMM(block, REG_TEMP, REG_A0, 12);
     host_loong64_SHL_D_IMM(block, REG_TEMP, REG_TEMP, 3);
     host_loong64_mov_imm(block, REG_TEMP2, (uint64_t) (uintptr_t) writelookup2);
@@ -231,36 +246,27 @@ build_store_routine(codeblock_t *block, int size, int is_float)
     host_loong64_LDRX_IMM(block, REG_RA, REG_R3, 0);
     host_loong64_ADDI_D(block, REG_R3, REG_R3, 16);
     host_loong64_RET(block);
+    return entry;
 }
 
 static void
 build_loadstore_routines(codeblock_t *block)
 {
-    codegen_mem_load_byte = &block_write_data[block_pos];
-    build_load_routine(block, 1, 0);
-    codegen_mem_load_word = &block_write_data[block_pos];
-    build_load_routine(block, 2, 0);
-    codegen_mem_load_long = &block_write_data[block_pos];
-    build_load_routine(block, 4, 0);
-    codegen_mem_load_quad = &block_write_data[block_pos];
-    build_load_routine(block, 8, 0);
-    codegen_mem_load_single = &block_write_data[block_pos];
-    build_load_routine(block, 4, 1);
-    codegen_mem_load_double = &block_write_data[block_pos];
-    build_load_routine(block, 8, 1);
+    codegen_mem_load_byte    = build_load_routine(block, 1, 0, 0);
+    codegen_mem_load_word    = build_load_routine(block, 2, 0, 0);
+    codegen_mem_load_long    = build_load_routine(block, 4, 0, 0);
+    codegen_mem_load_word_ea = build_load_routine(block, 2, 0, 1);
+    codegen_mem_load_long_ea = build_load_routine(block, 4, 0, 1);
+    codegen_mem_load_quad    = build_load_routine(block, 8, 0, 0);
+    codegen_mem_load_single  = build_load_routine(block, 4, 1, 0);
+    codegen_mem_load_double  = build_load_routine(block, 8, 1, 0);
 
-    codegen_mem_store_byte = &block_write_data[block_pos];
-    build_store_routine(block, 1, 0);
-    codegen_mem_store_word = &block_write_data[block_pos];
-    build_store_routine(block, 2, 0);
-    codegen_mem_store_long = &block_write_data[block_pos];
-    build_store_routine(block, 4, 0);
-    codegen_mem_store_quad = &block_write_data[block_pos];
-    build_store_routine(block, 8, 0);
-    codegen_mem_store_single = &block_write_data[block_pos];
-    build_store_routine(block, 4, 1);
-    codegen_mem_store_double = &block_write_data[block_pos];
-    build_store_routine(block, 8, 1);
+    codegen_mem_store_byte   = build_store_routine(block, 1, 0);
+    codegen_mem_store_word   = build_store_routine(block, 2, 0);
+    codegen_mem_store_long   = build_store_routine(block, 4, 0);
+    codegen_mem_store_quad   = build_store_routine(block, 8, 0);
+    codegen_mem_store_single = build_store_routine(block, 4, 1);
+    codegen_mem_store_double = build_store_routine(block, 8, 1);
 }
 
 /*JIT-built x87 rounding tables: decode cpu_state.new_fp_control (the raw
