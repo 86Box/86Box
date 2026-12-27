@@ -719,29 +719,28 @@ scsi_cdrom_mode_sense(const scsi_cdrom_t *dev, uint8_t *buf, uint32_t pos,
                             else
                                 buf[pos++] = scsi_cdrom_mode_sense_read(dev, pgctl,
                                                                         i, 2 + j);
-                        } else if (cdrom_is_dvdram(dev->drv->type) && cdrom_is_dvd(dev->drv->type) &&
-                                   (i == GPMODE_CAPABILITIES_PAGE) && (j <= 1))
-                            /* DVD-RAM read (byte 2) and write (byte 3). */
-                            buf[pos++] = scsi_cdrom_mode_sense_read(dev, pgctl, i, 2 + j) | 0x20;
-                        else if ((i == GPMODE_CAPABILITIES_PAGE) && (j == 4))
+                        } else if ((i == GPMODE_CAPABILITIES_PAGE) && (j == 0)) {
+                            /* DVD-ROM read (bit 3) and DVD-RAM read (bit 5), from the drive table. */
+                            buf[pos++] = (scsi_cdrom_mode_sense_read(dev, pgctl, i, 2 + j) & ~0x28) |
+                                         (cdrom_is_dvd(dev->drv->type) ? 0x08 : 0x00) |
+                                         (cdrom_reads_media(dev->drv->type, CDROM_MEDIA_DVD_RAM) ? 0x20 : 0x00);
+                        } else if ((i == GPMODE_CAPABILITIES_PAGE) && (j == 1)) {
+                            /* DVD-RAM write (bit 5). */
+                            buf[pos++] = (scsi_cdrom_mode_sense_read(dev, pgctl, i, 2 + j) & ~0x20) |
+                                         (cdrom_is_dvdram(dev->drv->type) ? 0x20 : 0x00);
+                        } else if ((i == GPMODE_CAPABILITIES_PAGE) && (j == 4))
                             buf[pos++] = (scsi_cdrom_mode_sense_read(dev, pgctl, i, 2 + j) & 0x1f) |
                                          (cdrom_is_caddy(dev->drv->type) ? 0x00 : 0x20);
                         else if ((i == GPMODE_CAPABILITIES_PAGE) && (j >= 6) &&
                                    (j <= 7)) {
-                            double dsp    = ((double) dev->drv->speed * 176400.0) / 1000.0;
-                            int    isp    = (int) round(dsp);
-                            if (j & 1)
-                                buf[pos++] = (isp & 0xff);
-                            else
-                                buf[pos++] = (isp >> 8);
+                            const int max_kbs = scsi_cdrom_kbs(dev, (scsi_cdrom_1x_kbs(dev) == 176) ?
+                                                                    dev->drv->speed : cdrom_get_full_speed(dev->drv));
+                            buf[pos++]        = (j & 1) ? (max_kbs & 0xff) : (max_kbs >> 8);
                         } else if ((i == GPMODE_CAPABILITIES_PAGE) && (j >= 12) &&
                                    (j <= 13)) {
-                            double dsp    = ((double) dev->drv->cur_speed * 176400.0) / 1000.0;
-                            int    isp    = (int) round(dsp);
-                            if (j & 1)
-                                buf[pos++] = (isp & 0xff);
-                            else
-                                buf[pos++] = (isp >> 8);
+                            const int cur_kbs = scsi_cdrom_kbs(dev, (scsi_cdrom_1x_kbs(dev) == 176) ?
+                                                                    dev->drv->cur_speed : cdrom_get_active_speed(dev->drv));
+                            buf[pos++]        = (j & 1) ? (cur_kbs & 0xff) : (cur_kbs >> 8);
                         } else if (cdrom_is_writable(dev->drv->type) &&
                                    (i == GPMODE_CAPABILITIES_PAGE) && (j >= 16) &&
                                    (j <= 17)) {
