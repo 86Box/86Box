@@ -10,7 +10,8 @@
  *          as used on the TMC-850M host adapter.
  *
  *          The card is an 8 KB memory window with no I/O ports and no DMA:
- *            0000-1BFF  BIOS
+ *            0000-17FF  BIOS
+ *            1800-1BFF  RAM
  *            1C00-1DFF  control (write) / bus status (read), one register
  *            1E00-1FFF  SCSI data, one register
  *
@@ -56,6 +57,8 @@
 typedef struct tmc950_t {
     rom_t         bios_rom;
     mem_mapping_t mapping;
+
+    uint8_t ram[0x0400];
 
     uint8_t bus;
     uint8_t ctrl;
@@ -262,6 +265,8 @@ tmc950_read(uint32_t addr, void *priv)
         ret = tmc950_data_read(dev);
     else if (addr >= 0x1c00)
         ret = tmc950_status(dev);
+    else if (addr >= 0x1800)
+        return dev->ram[addr & 0x03ff];
     else
         return dev->bios_rom.rom[addr];
 
@@ -283,6 +288,8 @@ tmc950_write(uint32_t addr, uint8_t val, void *priv)
         tmc950_data_write(dev, val);
     else if (addr >= 0x1c00)
         tmc950_ctrl_write(dev, val);
+    else if (addr >= 0x1800)
+        dev->ram[addr & 0x03ff] = val;
 }
 
 static void
