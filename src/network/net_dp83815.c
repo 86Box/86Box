@@ -1537,6 +1537,7 @@ dp83815_close(void *priv)
                          dp83815_io_writeb, dp83815_io_writew, dp83815_io_writel,
                          dev);
     mem_mapping_disable(&dev->mmio_mapping);
+    netcard_close(dev->nic);
     free(dev);
 }
 
