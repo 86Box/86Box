@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-27 11:44+0000\n"
+"PO-Revision-Date: 2026-12-27 12:39+0000\n"
 "Last-Translator: MayuriNanako <gordonkoopaplays@gmail.com>\n"
 "Language-Team: Romanian <https://weblate.86box.net/projects/86box/86box/ro/>"
 "\n"
@@ -4702,121 +4702,126 @@ msgid "(Near) Letter"
 msgstr "(Aproape) Letter"
 
 msgid "Draft font"
-msgstr ""
+msgstr "Font ciornă"
 
 msgid "Auto LF"
-msgstr ""
+msgstr "LF automat"
 
 msgid "Mincho font"
-msgstr ""
+msgstr "Font Mincho"
 
 msgid "Gothic font"
-msgstr ""
+msgstr "Font gotic"
 
 msgid "ESC/P (Japanese)"
-msgstr ""
+msgstr "ESC/PĂ (japoneză)"
 
 msgid "Tandy PSSJ Clone"
-msgstr ""
+msgstr "Clonă Tandy PSSJ"
 
 msgid "PC-CM (Color)"
-msgstr ""
+msgstr "PC-CM (culori)"
 
 msgid "PC-MM (Monochrome)"
-msgstr ""
+msgstr "PC-MM (monocrom)"
 
 msgid "White Monochrome"
-msgstr ""
+msgstr "Alb monocrom"
 
 msgid "Hardware font"
-msgstr ""
+msgstr "Font hardware"
 
 msgid "Diagnostic mode"
-msgstr ""
+msgstr "Mod diagnostic"
 
 msgid "CGA monitor"
-msgstr ""
+msgstr "Monitor CGA"
 
 msgid "MDA monitor"
-msgstr ""
+msgstr "Monitor MDA"
 
 msgid "Television"
-msgstr ""
+msgstr "Televiziune"
 
 msgid "Invert LCD colors"
-msgstr ""
+msgstr "Inversează culorile LCD-ului"
 
 msgid "LCD (CGA mode)"
-msgstr ""
+msgstr "LCD (modul CGA)"
 
 msgid "LCD (MDA mode)"
-msgstr ""
+msgstr "LCD (modul MDA)"
 
 msgid "Disabled (250h)"
-msgstr ""
+msgstr "Dezactivat (250h)"
 
 msgid "Enabled (350h)"
-msgstr ""
+msgstr "Activat (350h)"
 
 msgid "Test mode"
-msgstr ""
+msgstr "Mod de testare"
 
 msgid "32 MB"
-msgstr ""
+msgstr "32 MB"
 
 msgid "64 MB"
-msgstr ""
+msgstr "64 MB"
 
 msgid "2048 MB"
-msgstr ""
+msgstr "2048 MB"
 
 msgid "Refresh rate"
-msgstr ""
+msgstr "Rată de împrospătare"
 
 msgid "US (CP 437)"
-msgstr ""
+msgstr "US (CP 437)"
 
 msgid "IBM Nordic (CP 437-Nordic)"
-msgstr ""
+msgstr "IBM Nordic (CP 437-Nordic)"
 
 msgid "Czech Kamenicky (CP 895) #1"
-msgstr ""
+msgstr "Cehă Kamenicky (CP 895) #1"
 
 msgid "Czech Kamenicky (CP 895) #2"
-msgstr ""
+msgstr "Cehă Kamenicky (CP 895) #2"
 
 msgid "932 (Japanese)"
-msgstr ""
+msgstr "932 (japoneză)"
 
 msgid "938 (Traditional Chinese)"
-msgstr ""
+msgstr "938 (chineză tradițională)"
 
 msgid "Enable audio input (mic/line-in)"
-msgstr ""
+msgstr "Activează intrarea audio (microfon / linie)"
 
 msgid "Audio input device:"
-msgstr ""
+msgstr "Dispozitiv de intrare audio:"
 
 msgid "Audio input sample rate:"
-msgstr ""
+msgstr "Rată de eșantionare a intrării audio:"
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
 msgstr ""
+"Rata la care este deschis dispozitivul de captură audio de pe gazdă.\n"
+"\n"
+"44100 se împarte exact la ratele SB16/AWE32 de 44,1/22/11 kHz."
 
 msgid "CGA lightpen"
-msgstr ""
+msgstr "Creion optic CGA"
 
 msgid "Luminance threshold (%)"
-msgstr ""
+msgstr "Prag de luminanță (%)"
 
 msgid "VFIO: Could not open /dev/vfio/vfio: %s. Make sure the vfio-pci module is loaded."
 msgstr ""
+"VFIO: Nu s-a putut deschide /dev/vfio/vfio: %s. Asigură-te că modulul vfio-"
+"pci este încărcat."
 
 msgid "VFIO %s: Invalid device location."
-msgstr ""
+msgstr "VFIO %s: Locație de dispozitiv nevalidă."
 
 msgid "VFIO %s: Device not found."
-msgstr ""
+msgstr "VFIO %s: Nu a fost găsit dispozitivul."
 
 msgid "VFIO %s: Device has no IOMMU group. Make sure VT-d or IOMMU is enabled on your system."
 msgstr ""
