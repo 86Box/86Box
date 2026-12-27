@@ -27,6 +27,80 @@ inline int16_t tones(uint64_t time, double a, double b) {
     return int16_t(4000 * (std::sin(a * t) + std::sin(b * t)));
 }
 
+// A tone of an exchange: one frequency, two together, or the first with its loudness
+// going up and down by the second. Then how long it is on and off, in ms, for up to
+// two of each, if it is not on all the time.
+struct Tone {
+    int a, b;
+    bool modulated;
+    int cadence[4];
+
+    // `time` is since it began, in samples.
+    bool on(uint64_t time) const {
+        const int all = cadence[0] + cadence[1] + cadence[2] + cadence[3];
+        if (!all) return true;
+        const int at = int(time / 8 % uint64_t(all)), again = cadence[0] + cadence[1];
+        return at < cadence[0] || (at >= again && at < again + cadence[2]);
+    }
+    // The first ring, or pair of them, in samples.
+    uint64_t first() const { return 8 * uint64_t(cadence[2] ? cadence[0] + cadence[1] + cadence[2] : cadence[0]); }
+    int16_t sample(uint64_t time) const {
+        if (!on(time)) return 0;
+        if (b && !modulated) return tones(time, a, b);
+        const double t = double(time % 8000) * 6.283185307179586 / 8000;
+        return int16_t(5657 * std::sin(a * t) * (modulated ? (1 + 0.9 * std::sin(b * t)) / 1.9 : 1));
+    }
+};
+struct CountryTones {
+    const char *name;
+    Tone dial, busy, ring; // the bell rings as the last does
+};
+
+// The tones of a country by its name in the firmware. From the ITU's "Various tones
+// used in national networks", 2010, where the first of several is taken; what it
+// leaves out, and Taiwan, is as in Asterisk. Those that have the most usual tones are
+// not in the list: Bulgaria, Denmark, Indonesia, the Netherlands, Norway, Poland,
+// Switzerland, and also "CTR21" and "International".
+inline const CountryTones &country_tones(const std::string &name) {
+    static const CountryTones COUNTRIES[] = {
+        {"US/Canada", {350, 440, false, {}}, {480, 620, false, {500, 500}}, {440, 480, false, {2000, 4000}}},
+        {"Argentina", {425, 0, false, {}}, {425, 0, false, {300, 200}}, {425, 0, false, {1000, 4000}}},
+        {"Australia", {425, 25, true, {}}, {425, 0, false, {375, 375}}, {400, 425, false, {400, 200, 400, 2000}}},
+        {"Austria", {420, 0, false, {}}, {420, 0, false, {400, 400}}, {420, 0, false, {1000, 5000}}},
+        {"Belgium", {425, 0, false, {}}, {425, 0, false, {500, 500}}, {425, 0, false, {1000, 3000}}},
+        {"Brazil", {425, 0, false, {}}, {425, 0, false, {250, 250}}, {425, 0, false, {1000, 4000}}},
+        {"China", {450, 0, false, {}}, {450, 0, false, {350, 350}}, {450, 0, false, {1000, 4000}}},
+        {"Czech", {425, 0, false, {330, 330, 660, 660}}, {425, 0, false, {330, 330}}, {425, 0, false, {1000, 4000}}},
+        {"Finland", {425, 0, false, {}}, {425, 0, false, {300, 300}}, {425, 0, false, {1000, 4000}}},
+        {"France", {440, 0, false, {}}, {440, 0, false, {500, 500}}, {440, 0, false, {1500, 3500}}},
+        {"Germany", {425, 0, false, {}}, {425, 0, false, {480, 480}}, {425, 0, false, {1000, 4000}}},
+        {"Hong Kong", {350, 440, false, {}}, {480, 620, false, {500, 500}}, {440, 480, false, {400, 200, 400, 3000}}},
+        {"Hungary", {425, 0, false, {}}, {425, 0, false, {300, 300}}, {425, 0, false, {1250, 3750}}},
+        {"India", {400, 25, true, {}}, {400, 0, false, {750, 750}}, {400, 25, true, {400, 200, 400, 2000}}},
+        {"Ireland", {425, 0, false, {}}, {425, 0, false, {500, 500}}, {400, 450, false, {400, 200, 400, 2000}}},
+        {"Italy", {425, 0, false, {200, 200, 600, 1000}}, {425, 0, false, {500, 500}}, {425, 0, false, {1000, 4000}}},
+        {"Japan", {400, 0, false, {}}, {400, 0, false, {500, 500}}, {400, 16, true, {1000, 2000}}},
+        {"Korea", {350, 440, false, {}}, {480, 620, false, {500, 500}}, {440, 480, false, {1000, 2000}}},
+        {"South Korea", {350, 440, false, {}}, {480, 620, false, {500, 500}}, {440, 480, false, {1000, 2000}}},
+        {"Malaysia", {425, 0, false, {}}, {425, 0, false, {500, 500}}, {425, 0, false, {400, 200, 400, 2000}}},
+        {"Mexico", {425, 0, false, {}}, {425, 0, false, {250, 250}}, {425, 0, false, {1000, 4000}}},
+        {"New Zealand", {400, 0, false, {}}, {400, 0, false, {500, 500}}, {400, 450, false, {400, 200, 400, 2000}}},
+        {"Portugal", {425, 0, false, {}}, {425, 0, false, {500, 500}}, {425, 0, false, {1000, 5000}}},
+        {"Romania", {450, 0, false, {}}, {450, 0, false, {170, 170}}, {450, 0, false, {1850, 4150}}},
+        {"Russia", {425, 0, false, {}}, {425, 0, false, {400, 400}}, {425, 0, false, {800, 3200}}},
+        {"Singapore", {425, 0, false, {}}, {425, 0, false, {750, 750}}, {425, 24, true, {400, 200, 400, 2000}}},
+        {"South Africa", {400, 33, true, {}}, {400, 0, false, {500, 500}}, {400, 33, true, {400, 200, 400, 2000}}},
+        {"Spain", {425, 0, false, {}}, {425, 0, false, {200, 200}}, {425, 0, false, {1500, 3000}}},
+        {"Sweden", {425, 0, false, {}}, {425, 0, false, {250, 250}}, {425, 0, false, {1000, 5000}}},
+        {"Taiwan", {350, 440, false, {}}, {480, 620, false, {500, 500}}, {440, 480, false, {1000, 2000}}},
+        {"Turkey", {450, 0, false, {}}, {450, 0, false, {500, 500}}, {450, 0, false, {2000, 4000}}},
+        {"UK", {350, 440, false, {}}, {400, 0, false, {375, 375}}, {400, 450, false, {400, 200, 400, 2000}}},
+    }, USUAL = {"", {425, 0, false, {}}, {425, 0, false, {500, 500}}, {425, 0, false, {1000, 4000}}};
+    for (const auto &x : COUNTRIES)
+        if (name.compare(0, std::string(x.name).size(), x.name) == 0) return x; // "Czech Rep", "Czech/Slovakia"
+    return USUAL;
+}
+
 class DtmfReceiver {
 public:
     void reset() { filled_ = runs_ = 0; last_ = 0; }

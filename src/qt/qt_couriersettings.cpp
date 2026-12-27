@@ -38,13 +38,16 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <utility>
 
 #include "qt_preferences.hpp"
 #include "qt_util.hpp"
 
 extern "C" {
 #include <86box/86box.h>
+#include <86box/mem.h>
 #include <86box/nvr.h>
+#include <86box/rom.h>
 }
 #include <86box/char_courier.h>
 
@@ -97,6 +100,18 @@ CourierSettings::save(int port, const QByteArray &image)
     QSaveFile file(fileName(port));
 
     return file.open(QIODevice::WriteOnly) && (file.write(image) == image.size()) && file.commit();
+}
+
+QByteArray
+CourierSettings::loadFirmware(const char *file)
+{
+    QByteArray rom(COURIER_ROM_SIZE, 0);
+    FILE      *fp = (file != nullptr) ? rom_fopen(file, const_cast<char *>("rb")) : nullptr;
+
+    rom.resize((fp != nullptr) ? static_cast<int>(fread(rom.data(), 1, rom.size(), fp)) : 0);
+    if (fp != nullptr)
+        fclose(fp);
+    return rom;
 }
 
 int
@@ -232,6 +247,59 @@ CourierSettings::connectionPage()
     addFlag(form, tr("V.32terbo"), "S34", 128, true);
     addChoice(form, tr("Guard tone"), "&G", { { tr("None"), 0 }, { tr("550 Hz"), 1 }, { tr("1800 Hz"), 2 } });
     addFlag(form, tr("Leased line"), "&L", 1);
+
+    return page;
+}
+
+void
+CourierSettings::addCountry(QFormLayout *form)
+{
+    char    name[COURIER_COUNTRY_LENGTH + 1];
+    Choices choices;
+
+    while (!courier_rom_country(bytes(std::as_const(rom)), rom.size(), static_cast<int>(choices.size()), name))
+        choices.append({ QString::fromLatin1(name), static_cast<int>(choices.size()) });
+    /* The first versions are for one country only. */
+    if (choices.size() < 2)
+        return;
+    std::sort(choices.begin() + 1, choices.end());
+
+    auto *box = new QComboBox;
+    box->setObjectName("COUNTRY");
+    for (const auto &choice : choices)
+        box->addItem(choice.first, choice.second);
+    form->addRow(tr("Country") + Preferences::labelColon(), box);
+    connect(box, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, box](int index) {
+        if (showing || (index < 0))
+            return;
+        courier_settings_set_country(bytes(settings), bytes(std::as_const(rom)), rom.size(), box->itemData(index).toInt());
+        showSettings();
+    });
+    fields.append([this, box] { box->setCurrentIndex(box->findData(get("COUNTRY"))); });
+
+    auto *about = new QLabel(tr("The telephone line sounds and rings as in this country too. S registers for dialling change with it, and AT&F1 loads the rest of its settings."));
+    about->setTextFormat(Qt::PlainText);
+    about->setWordWrap(true);
+    form->addRow(about);
+}
+
+QWidget *
+CourierSettings::featuresPage()
+{
+    auto *page = new QWidget;
+    auto *form = new QFormLayout(page);
+
+    auto *about = new QLabel(tr("What the modem was sold with. The commands on the other pages can only choose among these."));
+    about->setWordWrap(true);
+    form->addRow(about);
+    addFlag(form, tr("Fax"), "FEATURES", COURIER_FEATURE_FAX);
+    addFlag(form, tr("V.32terbo"), "FEATURES", COURIER_FEATURE_TERBO);
+    addFlag(form, tr("x2 and V.90"), "FEATURES", COURIER_FEATURE_V90);
+    auto *always = new QLabel(tr("Firmware from April 1998 on always has x2 and V.90."));
+    always->setWordWrap(true);
+    form->addRow(always);
+
+    addCountry(form);
 
     return page;
 }
@@ -411,9 +479,10 @@ CourierSettings::exportFile()
         QMessageBox::critical(this, tr("Export modem settings"), tr("The file could not be written."));
 }
 
-CourierSettings::CourierSettings(const QByteArray &image, QWidget *parent)
+CourierSettings::CourierSettings(const QByteArray &image, const QByteArray &rom, QWidget *parent)
     : QDialog(parent)
     , settings(image)
+    , rom(rom)
 {
     setWindowTitle(tr("Modem settings"));
 
@@ -423,8 +492,10 @@ CourierSettings::CourierSettings(const QByteArray &image, QWidget *parent)
         settings = factorySettings();
 
     auto *tabs = new QTabWidget;
+    tabs->setUsesScrollButtons(false); /* The window is as wide as they are. */
     tabs->addTab(callsPage(), tr("Calls"));
     tabs->addTab(connectionPage(), tr("Connection"));
+    tabs->addTab(featuresPage(), tr("Features"));
     tabs->addTab(serialPage(), tr("Computer"));
     tabs->addTab(phonesPage(), tr("Numbers"));
     tabs->addTab(registersPage(), tr("Registers"));

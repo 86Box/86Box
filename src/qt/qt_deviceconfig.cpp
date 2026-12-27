@@ -730,8 +730,11 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
     if (is_courier) {
         auto *button = new QPushButton(tr("Modem settings…"));
         button->setObjectName(QStringLiteral("courier_settings"));
-        connect(button, &QPushButton::clicked, &dc, [&dc, &courier_image, instance] {
-            CourierSettings editor(courier_image.isEmpty() ? CourierSettings::load(instance) : courier_image, &dc);
+        connect(button, &QPushButton::clicked, &dc, [&dc, &courier_image, device, instance] {
+            const auto version = dc.findChild<QComboBox *>("firmware")->currentData().toString().toUtf8();
+
+            CourierSettings editor(courier_image.isEmpty() ? CourierSettings::load(instance) : courier_image,
+                                   CourierSettings::loadFirmware(device_get_bios_file(device, version.constData(), 0)), &dc);
             if (editor.exec() == QDialog::Accepted)
                 courier_image = editor.image();
         });

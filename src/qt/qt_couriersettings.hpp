@@ -28,8 +28,9 @@ class CourierSettings : public QDialog {
     Q_OBJECT
 
 public:
-    /* The contents of the modem's settings EEPROM. */
-    explicit CourierSettings(const QByteArray &image, QWidget *parent = nullptr);
+    /* The contents of the modem's settings EEPROM, and of the file with its firmware,
+       which has the countries that it can be set for. */
+    CourierSettings(const QByteArray &image, const QByteArray &rom, QWidget *parent = nullptr);
 
     QByteArray image() const { return settings; }
 
@@ -37,11 +38,13 @@ public:
        internal one for 0. A modem never used has the factory settings. */
     static QByteArray load(int port);
     static bool       save(int port, const QByteArray &image);
+    static QByteArray loadFirmware(const char *file);
 
 private:
     using Choices = QList<QPair<QString, int>>;
 
     QByteArray                   settings;
+    QByteArray                   rom;
     QList<std::function<void()>> fields; /* each shows its setting again */
     bool                         showing = false;
 
@@ -53,8 +56,11 @@ private:
     void addNumber(QFormLayout *form, const QString &label, const char *name, const QString &suffix, double scale = 1);
     void addFlag(QFormLayout *form, const QString &text, const char *name, int mask, bool inverted = false);
 
+    void addCountry(QFormLayout *form);
+
     QWidget *callsPage();
     QWidget *connectionPage();
+    QWidget *featuresPage();
     QWidget *serialPage();
     QWidget *phonesPage();
     QWidget *registersPage();

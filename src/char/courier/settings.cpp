@@ -58,6 +58,24 @@ uint8_t checksum(const uint8_t *s) {
     return uint8_t(sum);
 }
 
+// What the modem was sold with, which its firmware reads when it starts: records of a
+// byte each, kept three times, every time in another code, and two must agree. ATY14
+// shows them. Fax is bit 0 of the one after FEATURES. FEATURES also has bits for HST,
+// 1, and fax, 2, which no firmware we have looks at, and for V.34 and V.FC, 8: without
+// that ATI7 leaves them out, but calls use V.34 as before.
+constexpr size_t FEATURES = 0xbc, COUNTRY = 0xcb;
+constexpr int FIRST = COURIER_FEATURE_TERBO | COURIER_FEATURE_V90;
+uint8_t decoded(const uint8_t *r) {
+    const uint8_t a = uint8_t((r[0] >> 2 | r[0] << 6) + 5), b = uint8_t((r[1] << 1 | r[1] >> 7) - 15), c = r[2] ^ 0x1d;
+    return a == b || a == c ? a : b == c ? b : 0;
+}
+void encode(uint8_t *r, uint8_t value) {
+    const uint8_t a = uint8_t(value - 5), b = uint8_t(value + 15);
+    r[0] = uint8_t(a << 2 | a >> 6);
+    r[1] = uint8_t(b >> 1 | b << 7);
+    r[2] = value ^ 0x1d;
+}
+
 // Numbers are packed five bits to a character, and zero ends one.
 constexpr char CHARACTERS[] = " 0123456789@,!#*?/PRTW()-;";
 constexpr int phone_at(int slot) { return 0xfd + 24 * slot; }
@@ -70,11 +88,26 @@ void courier_settings_factory(uint8_t *s) { std::memcpy(s, courier_board::FACTOR
 int courier_settings_valid(const uint8_t *s) { return s[511] == checksum(s); }
 
 int courier_settings_get(const uint8_t *s, const char *name) {
+    if (!std::strcmp(name, "FEATURES")) return (decoded(s + FEATURES) & FIRST) | (decoded(s + FEATURES + 3) & 1 ? COURIER_FEATURE_FAX : 0);
+    if (!std::strcmp(name, "COUNTRY")) return decoded(s + COUNTRY);
     if (!std::strcmp(name, "&T")) return s[0x08] & 0x20 ? 4 : 5;
     Field f;
     return find(name, f) ? s[f.at] >> f.shift & f.mask : -1;
 }
 int courier_settings_set(uint8_t *s, const char *name, int value) {
+    if (!std::strcmp(name, "FEATURES")) {
+        if (value & ~(FIRST | COURIER_FEATURE_FAX)) return -1;
+        encode(s + FEATURES, uint8_t((decoded(s + FEATURES) & ~FIRST) | (value & FIRST)));
+        encode(s + FEATURES + 3, uint8_t((decoded(s + FEATURES + 3) & ~1) | (value & COURIER_FEATURE_FAX ? 1 : 0)));
+        s[511] = checksum(s);
+        return 0;
+    }
+    if (!std::strcmp(name, "COUNTRY")) {
+        if (value < 0 || value > 0xff) return -1;
+        encode(s + COUNTRY, uint8_t(value));
+        s[511] = checksum(s);
+        return 0;
+    }
     Field f{"&T", 0x08, 5, 0x01, 1};
     if (!std::strcmp(name, "&T")) {
         if (value != 4 && value != 5) return -1;
