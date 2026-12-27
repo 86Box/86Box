@@ -98,8 +98,8 @@ codegen_ANDN(codeblock_t *block, uop_t *uop)
     if (REG_IS_Q(IREG_GET_SIZE(uop->dest_reg_a_real)) &&
         REG_IS_Q(IREG_GET_SIZE(uop->src_reg_a_real)) &&
         REG_IS_Q(IREG_GET_SIZE(uop->src_reg_b_real))) {
-        /* x86 PANDN is (~a) & b; LSX vandn.v is a & ~b. */
-        host_loong64_LSX_3R(block, 0x71280000, dest_reg, src_b, src_a);
+        /* LSX vandn.v, like x86 PANDN, complements the first source. */
+        host_loong64_LSX_3R(block, 0x71280000, dest_reg, src_a, src_b);
     } else
         fatal("ANDN %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
     return 0;
