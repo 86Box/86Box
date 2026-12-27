@@ -353,8 +353,9 @@ enum chip_flags {
 #define RTL8139_PCI_REVID_8139      0x10
 #define RTL8139_PCI_REVID_8139CPLUS 0x20
 
-/* Return 0x10 - the RTL8139C+ datasheet and Windows 2000 driver both confirm this. */
-#define RTL8139_PCI_REVID           RTL8139_PCI_REVID_8139
+/* The C+ is revision 20h: Realtek's INF lists REV_10 and REV_20 apart, Linux's
+   8139cp wants 20h or more, and ArcaOS's driver does not load with 10h. */
+#define RTL8139_PCI_REVID           RTL8139_PCI_REVID_8139CPLUS
 
 #pragma pack(push, 1)
 typedef struct RTL8139TallyCounters {
