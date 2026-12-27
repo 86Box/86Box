@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-27 12:39+0000\n"
-"Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
+"PO-Revision-Date: 2026-12-27 14:13+0000\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
 "MIME-Version: 1.0\n"
@@ -2743,7 +2743,7 @@ msgid "Show non-&primary monitors"
 msgstr "&Показывать неосновные мониторы"
 
 msgid "Non-primary monitors"
-msgstr "Неосновные мониторы"
+msgstr "Дополнительные мониторы"
 
 msgid "Open screenshots &folder…"
 msgstr "Открыть папку &скриншотов…"
@@ -4438,13 +4438,13 @@ msgid "System Default"
 msgstr "Системный"
 
 msgid "Resampler:"
-msgstr "Ресэмплер:"
+msgstr "Ресемплер:"
 
 msgid "fastest, lowest quality"
 msgstr "самый быстрый, низкое качество"
 
 msgid "slowest, best quality"
-msgstr "самый медленный, лучшее качество"
+msgstr "самый медленный, высокое качество"
 
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Невозможно открыть образ или папку «%s»."
@@ -4844,7 +4844,7 @@ msgid "Step"
 msgstr "Шаг"
 
 msgid "Run the given number of instructions (F11)"
-msgstr "Выполнить заданное число инструкций (F11)"
+msgstr "Выполнить указанное количество инструкций (F11)"
 
 msgid "Instructions per step"
 msgstr "Инструкций за шаг"
@@ -4859,7 +4859,7 @@ msgid "Go"
 msgstr "Перейти"
 
 msgid "Live update"
-msgstr "Обновление в реальном времени"
+msgstr "Обновлять в реальном времени"
 
 msgid "Dump…"
 msgstr "Дамп…"
@@ -4943,7 +4943,9 @@ msgid "Inaccessible"
 msgstr "Недоступно"
 
 msgid "Inaccessible: only device handlers answer there (reading would have side effects), or the linear page is not present."
-msgstr "Недоступно: там отвечают только обработчики устройств (чтение имело бы побочные эффекты), либо линейная страница отсутствует."
+msgstr ""
+"Недоступна: здесь отвечают только обработчики устройств (чтение может "
+"вызвать побочные эффекты), либо линейная страница памяти отсутствует."
 
 msgid "Linear address, register or seg:off"
 msgstr "Линейный адрес, регистр или seg:off"
@@ -4988,7 +4990,9 @@ msgid "help — commands; Up/Down — history; . — selected address"
 msgstr "help — команды; Вверх/Вниз — история; . — выбранный адрес"
 
 msgid "Commands share the memory viewer's address space and selection. Type help for commands."
-msgstr "Команды используют адресное пространство и выделение просмотра памяти. Введите help для списка команд."
+msgstr ""
+"Команды используют адресное пространство и выделение просмотра памяти. "
+"Введите help, чтобы получить список команд."
 
 msgid "Let the processor run (F5)"
 msgstr "Запустить процессор (F5)"
@@ -5492,7 +5496,9 @@ msgid "Track FPU instruction and data pointers"
 msgstr "Отслеживать указатели инструкций и данных FPU"
 
 msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
-msgstr "Запускает 8088, 8086, V20 и V30 на старых ядрах 86Box вместо потактово точных XTCE. Быстрее, но менее точно."
+msgstr ""
+"Запускает 8088, 8086, V20 и V30 на старых ядрах 86Box вместо тактово-"
+"корректных XTCE. Быстрее, но менее точно."
 
 msgid "Use the legacy 8088/8086/V20/V30 cores"
 msgstr "Использовать устаревшие ядра 8088/8086/V20/V30"
@@ -5507,13 +5513,21 @@ msgid "Runs these processors on the faster interpreter used for the 486 instead 
 msgstr "Запускает эти процессоры на более быстром интерпретаторе, используемом для 486, вместо собственного, более точного. Не действует, пока включён динамический рекомпилятор."
 
 msgid "Emulates the FPU's 80-bit arithmetic, rounding and exceptions exactly, instead of the faster but less precise 64-bit approximation."
-msgstr "Точно эмулирует 80-битную арифметику, округление и исключения FPU вместо более быстрого, но менее точного 64-битного приближения."
+msgstr ""
+"Точно эмулирует 80-битную арифметику, округление и обработку исключений FPU, "
+"в отличие от более быстрого, но менее точного 64-битного приближения."
 
 msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTENV and FNSAVE, up to date in recompiled code. Some FPU exception handlers and diagnostics need them."
-msgstr "Поддерживает актуальными в рекомпилированном коде указатели последней инструкции и операнда FPU, сохраняемые FNSTENV и FNSAVE. Они нужны некоторым обработчикам исключений FPU и средствам диагностики."
+msgstr ""
+"Обеспечивает актуальность указателей на последнюю инструкцию и операнд FPU, "
+"сохранённых с помощью инструкций FNSTENV и FNSAVE, в рекомпилированном коде. "
+"Они необходимы некоторым обработчикам исключений FPU и средствам диагностики."
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
-msgstr "Заставляет срабатывать точки останова, заданные в регистрах отладки (DR0–DR7), на процессорах 486 и новее. Нужно только отладчикам и ПО, которое на них полагается."
+msgstr ""
+"Обеспечивает срабатывание точек останова, установленных в отладочных "
+"регистрах (DR0–DR7), на процессорах 486 и новее. Требуется только для "
+"отладчиков и программ, которые от них зависят."
 
 msgid "Invalid disk image header or unsupported sector size."
 msgstr "Недопустимый заголовок образа диска или неподдерживаемый размер сектора."
@@ -6749,7 +6763,7 @@ msgid "ECC"
 msgstr "ECC"
 
 msgid "Correctable error rate:"
-msgstr "Частота исправимых ошибок:"
+msgstr "Частота исправляемых ошибок:"
 
 msgid " per hour"
 msgstr " в час"
@@ -6779,7 +6793,7 @@ msgid "&Layout"
 msgstr "&Раскладка"
 
 msgid "&Release all held keys"
-msgstr "&Отпустить все удерживаемые клавиши"
+msgstr "&Отпустить все зажатые клавиши"
 
 msgid "PC-9801 (Classic / Katakana)"
 msgstr "PC-9801 (классическая / катакана)"

@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-26 14:38+0000\n"
+"PO-Revision-Date: 2026-12-27 14:13+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -1940,7 +1940,7 @@ msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
 msgid "Front panel CPU clock"
-msgstr ""
+msgstr "Συχνότητα CPU μπροστινού πίνακα"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Διεπαφή SASI NEC PC-9801-27"
