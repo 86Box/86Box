@@ -982,6 +982,10 @@ exec386_dynarec_dyn(const int dbg)
 
         block->used   = 1; /* run: the eviction sweep passes it over once */
         block->runs_left >>= 1; /* reached via block->data */
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+        if (UNLIKELY(codegen_direct_ibtb_active))
+            codegen_direct_ibtb_sync_ctx();
+#    endif
 #    ifdef CODEGEN_PROFILE
         codegen_profile.blocks_executed++;
         codegen_profile.guest_insns_executed += block->ins;

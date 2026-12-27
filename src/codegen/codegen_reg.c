@@ -561,6 +561,7 @@ codegen_reg_reset(void)
     dirty_ir_regs[0] = dirty_ir_regs[1] = 0;
     block_hb_mask           = 0x0f;
     codegen_cycles_host_reg = -1;
+    codegen_pc_host_reg     = -1;
 
     for (int w = 0; w < (int) (sizeof(reg_touched) / sizeof(reg_touched[0])); w++) {
         uint64_t touched = reg_touched[w];
@@ -1260,6 +1261,132 @@ codegen_reg_defer_copy(codeblock_t *block, ir_reg_t dest_ir, ir_reg_t src_ir, in
     lazy_copy_src_slots |= (uint16_t) (1u << s);
     return 1;
 }
+
+void
+codegen_reg_discard_oldpc(void)
+{
+    lazy_pending_drop(IREG_oldpc);
+    for (uint16_t slots = host_reg_set.slots[IREG_oldpc]; slots; slots &= slots - 1) {
+        int c = __builtin_ctz(slots);
+        if (!ir_get_refcount(host_reg_set.regs[c]) && !(lazy_copy_src_slots & (1u << c))) {
+            host_reg_set.dirty[c] = 0;
+            host_reg_assign(&host_reg_set, c, invalid_ir_reg);
+        }
+    }
+}
+
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+codegen_lazy_list_t codegen_exit_sunk_flags;
+
+static inline int
+ireg_is_sinkable_flag(int ireg)
+{
+    return (ireg == IREG_flags_op) || (ireg == IREG_flags_res) ||
+           (ireg == IREG_flags_op1) || (ireg == IREG_flags_op2);
+}
+
+static inline int host_reg_needs_writeback(const host_reg_set_t *reg_set, int c);
+
+void
+codegen_reg_flush_invalidate_sink_flags(UNUSED(ir_data_t *ir), codeblock_t *block,
+                                        codegen_lazy_list_t *sunk_flags, int avoid_eax)
+{
+    host_reg_set_t *reg_set;
+    int             c;
+    int             cycles_reg = -1;
+    int             cycles_cnt = 0;
+    int             pc_reg     = -1;
+    int             pc_cnt     = 0;
+
+    sunk_flags->nr = 0;
+    reg_set        = &host_reg_set;
+    for (c = 0; c < reg_set->nr_regs; c++) {
+        if (!ir_reg_is_invalid(reg_set->regs[c])) {
+            const int r = IREG_GET_REG(reg_set->regs[c].reg);
+            if (r == IREG_cycles) {
+                cycles_reg = reg_set->reg_list[c].reg;
+                cycles_cnt++;
+            } else if (r == IREG_pc) {
+                pc_reg = reg_set->reg_list[c].reg;
+                pc_cnt++;
+            }
+        }
+    }
+    const int skip_eax = avoid_eax || (cycles_cnt != 1);
+
+    /* Partition lazy_pending[]: sink flags_{op,res,op1,op2} into sunk_flags,
+       store everything else eagerly. */
+    {
+        int i = 0;
+        while (i < nr_lazy_pending) {
+            const int ireg = lazy_pending[i].ireg;
+            if (ireg_is_sinkable_flag(ireg) && (sunk_flags->nr < CODEGEN_LAZY_STORES_MAX)) {
+                if (lazy_pending[i].kind == LAZY_KIND_COPY) {
+                    const int hreg = host_reg_set.reg_list[lazy_pending[i].src_slot].reg;
+                    if (skip_eax && (hreg == 0)) {
+                        lazy_pending_store(block, i);
+                        continue;
+                    }
+                    sunk_flags->stores[sunk_flags->nr].ireg      = ireg;
+                    sunk_flags->stores[sunk_flags->nr].host_reg  = hreg;
+                    sunk_flags->stores[sunk_flags->nr].imm       = 0;
+                    sunk_flags->stores[sunk_flags->nr].copy_size = lazy_pending[i].src_size;
+                    sunk_flags->nr++;
+                } else {
+                    sunk_flags->stores[sunk_flags->nr].ireg      = ireg;
+                    sunk_flags->stores[sunk_flags->nr].host_reg  = CODEGEN_LAZY_IMM;
+                    sunk_flags->stores[sunk_flags->nr].imm       = lazy_pending[i].imm;
+                    sunk_flags->stores[sunk_flags->nr].copy_size = 0;
+                    sunk_flags->nr++;
+                }
+                lazy_pending_remove(i);
+            } else {
+                lazy_pending_store(block, i);
+            }
+        }
+    }
+
+    for (c = 0; c < reg_set->nr_regs; c++) {
+        if (host_reg_needs_writeback(reg_set, c)) {
+            const int ireg = IREG_GET_REG(reg_set->regs[c].reg);
+            const int hreg = reg_set->reg_list[c].reg;
+            if (ireg_is_sinkable_flag(ireg) && !(skip_eax && (hreg == 0)) &&
+                (sunk_flags->nr < CODEGEN_LAZY_STORES_MAX)) {
+                sunk_flags->stores[sunk_flags->nr].ireg      = ireg;
+                sunk_flags->stores[sunk_flags->nr].host_reg  = hreg;
+                sunk_flags->stores[sunk_flags->nr].imm       = 0;
+                sunk_flags->stores[sunk_flags->nr].copy_size = 0;
+                sunk_flags->nr++;
+            } else {
+#ifdef CODEGEN_PROFILE
+                codegen_profile.gpr_flushes++;
+#endif
+                codegen_reg_writeback(reg_set, block, c, 1);
+            }
+        }
+        host_reg_assign(reg_set, c, invalid_ir_reg);
+        reg_set->dirty[c] = 0;
+    }
+    codegen_cycles_host_reg = (cycles_cnt == 1) ? cycles_reg : -1;
+    codegen_pc_host_reg     = (pc_cnt == 1) ? pc_reg : -1;
+
+    reg_set = &host_fp_reg_set;
+    for (c = 0; c < reg_set->nr_regs; c++) {
+        if (host_reg_needs_writeback(reg_set, c)) {
+#ifdef CODEGEN_PROFILE
+            codegen_profile.xmm_flushes++;
+#endif
+            codegen_reg_writeback(reg_set, block, c, 1);
+        }
+#ifdef CODEGEN_PROFILE
+        if (!ir_reg_is_invalid(reg_set->regs[c]))
+            codegen_profile.xmm_evictions++;
+#endif
+        host_reg_assign(reg_set, c, invalid_ir_reg);
+        reg_set->dirty[c] = 0;
+    }
+}
+#    endif
 
 void
 codegen_reg_kill_dead_flags(uint8_t kill_mask)
@@ -2070,6 +2197,7 @@ codegen_reg_cold_rejoin(codeblock_t *block)
 #endif
 
 int codegen_cycles_host_reg = -1;
+int codegen_pc_host_reg     = -1;
 
 void
 codegen_reg_flush_invalidate(UNUSED(ir_data_t *ir), codeblock_t *block)
@@ -2078,15 +2206,23 @@ codegen_reg_flush_invalidate(UNUSED(ir_data_t *ir), codeblock_t *block)
     int             c;
     int             cycles_reg = -1;
     int             cycles_cnt = 0;
+    int             pc_reg     = -1;
+    int             pc_cnt     = 0;
 
 #ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
     lazy_pending_store_all(block);
 #endif
     reg_set = &host_reg_set;
     for (c = 0; c < reg_set->nr_regs; c++) {
-        if (!ir_reg_is_invalid(reg_set->regs[c]) && (IREG_GET_REG(reg_set->regs[c].reg) == IREG_cycles)) {
-            cycles_reg = reg_set->reg_list[c].reg;
-            cycles_cnt++;
+        if (!ir_reg_is_invalid(reg_set->regs[c])) {
+            const int r = IREG_GET_REG(reg_set->regs[c].reg);
+            if (r == IREG_cycles) {
+                cycles_reg = reg_set->reg_list[c].reg;
+                cycles_cnt++;
+            } else if (r == IREG_pc) {
+                pc_reg = reg_set->reg_list[c].reg;
+                pc_cnt++;
+            }
         }
         if (host_reg_needs_writeback(reg_set, c)) {
 #ifdef CODEGEN_PROFILE
@@ -2098,6 +2234,7 @@ codegen_reg_flush_invalidate(UNUSED(ir_data_t *ir), codeblock_t *block)
         reg_set->dirty[c] = 0;
     }
     codegen_cycles_host_reg = (cycles_cnt == 1) ? cycles_reg : -1;
+    codegen_pc_host_reg     = (pc_cnt == 1) ? pc_reg : -1;
 
     reg_set = &host_fp_reg_set;
     for (c = 0; c < reg_set->nr_regs; c++) {

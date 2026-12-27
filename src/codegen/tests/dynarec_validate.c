@@ -2180,6 +2180,351 @@ setup_pm32_m8_mem_cse_rmw(void)
     xb_exit(&b, 0);
 }
 
+/* --------------------------------------------------------------------------
+ * 19. M9 Comprehensive Test: Direct IBTB (polymorphic CALL/JMP/RET, SMC
+ *     invalidation, FLDCW + FPU target), CODEBLOCK_CHECKED 4-way in-JIT chain
+ *     + 5th-opcode fallback + immediate patch fast skip, expanded host-EFLAGS
+ *     fusion (SUB/ADD/OR/XOR/SHL/SHR/SAR + Jcc/SETcc, SHL 0, ZN+JLE/JNLE,
+ *     JP/JNP, LOOPE/LOOPNE), and inter-block CODEBLOCK_KILLS_ALL_FLAGS sinking
+ *     vs non-killing ADC target.
+ * -------------------------------------------------------------------------- */
+static void
+setup_pm32_m9_ibtb_smc_eflags(void)
+{
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180000u, 0, 0, 0);
+
+    /* Output array at 0x00200300 (64 bytes) */
+    memset(harness_ram_ptr(0x00200300u), 0, 64);
+
+    /* Jump table for 8 polymorphic targets at 0x00201000 */
+    for (uint32_t i = 0; i < 8u; i++) {
+        uint32_t taddr = 0x00101000u + i * 0x40u;
+        harness_mem_w32(0x00201000u + i * 4u, taddr);
+
+        x86_buf_t tb;
+        xb_init(&tb, harness_ram_ptr(taddr), taddr, 64);
+        /* Distinct arithmetic per target, then RET (exercises polymorphic RET!) */
+        xb_u8(&tb, 0x05); xb_u32(&tb, 0x11110001u + i * 0x01010101u); /* ADD EAX, const */
+        xb_u8(&tb, 0xc1); xb_u8(&tb, 0xc0); xb_u8(&tb, (uint8_t) (i + 1u)); /* ROL EAX, i+1 */
+        xb_u8(&tb, 0x35); xb_u32(&tb, 0xa5a50000u ^ (i << 8));        /* XOR EAX, const */
+        xb_u8(&tb, 0xc3);                                              /* RET */
+    }
+
+    /* FPU indirect target at 0x00101400: FLD qword [0x201100]; FISTP dword [0x201108]; RET */
+    {
+        double val = 123.75;
+        memcpy(harness_ram_ptr(0x00201100u), &val, 8);
+        harness_mem_w16(0x00201110u, 0x037fu); /* round to nearest */
+        harness_mem_w16(0x00201112u, 0x0f7fu); /* round toward zero (chop) */
+
+        x86_buf_t fb;
+        xb_init(&fb, harness_ram_ptr(0x00101400u), 0x00101400u, 64);
+        xb_u8(&fb, 0xdd); xb_u8(&fb, 0x05); xb_u32(&fb, 0x00201100u); /* FLD qword [0x201100] */
+        xb_u8(&fb, 0xdb); xb_u8(&fb, 0x1d); xb_u32(&fb, 0x00201108u); /* FISTP dword [0x201108] */
+        xb_u8(&fb, 0xc3);                                             /* RET */
+    }
+
+    /* M9.2 SMC callee at 0x00102000: <op_imm32 EAX, imm32>; RET */
+    {
+        x86_buf_t sb;
+        xb_init(&sb, harness_ram_ptr(0x00102000u), 0x00102000u, 64);
+        xb_u8(&sb, 0x05); xb_u32(&sb, 0x00000001u); /* ADD EAX, imm32 (opcode patched at +0, imm at +1) */
+        xb_u8(&sb, 0xc3);                           /* RET */
+    }
+    /* Sibling non-checked callee on SAME page at 0x00102400: ADD EAX, 0x1234; RET */
+    {
+        x86_buf_t sib;
+        xb_init(&sib, harness_ram_ptr(0x00102400u), 0x00102400u, 64);
+        xb_u8(&sib, 0x05); xb_u32(&sib, 0x00001234u); /* ADD EAX, 0x1234 (patched to SUB 0x2d later) */
+        xb_u8(&sib, 0xc3);                            /* RET */
+    }
+
+    /* M9.3 inter-block targets at 0x00103000 (KILLS_ALL_FLAGS) and 0x00103040 (non-killing SETO+ADC) */
+    {
+        x86_buf_t ka;
+        xb_init(&ka, harness_ram_ptr(0x00103000u), 0x00103000u, 64);
+        xb_u8(&ka, 0x31); xb_u8(&ka, 0xd2); /* XOR EDX, EDX (kills all 6 flags before any fault!) */
+        xb_u8(&ka, 0x01); xb_u8(&ka, 0xc2); /* ADD EDX, EAX */
+        xb_u8(&ka, 0xc3);                   /* RET */
+
+        x86_buf_t nk;
+        xb_init(&nk, harness_ram_ptr(0x00103040u), 0x00103040u, 64);
+        xb_u8(&nk, 0x0f); xb_u8(&nk, 0x90); xb_u8(&nk, 0xc2); /* SETO DL (reads incoming OF, preserves CF!) */
+        xb_u8(&nk, 0x83); xb_u8(&nk, 0xd6); xb_u8(&nk, 0x00); /* ADC ESI, 0 (reads incoming CF!) */
+        xb_u8(&nk, 0x0f); xb_u8(&nk, 0xb6); xb_u8(&nk, 0xd2); /* MOVZX EDX, DL */
+        xb_u8(&nk, 0x01); xb_u8(&nk, 0xd6);                   /* ADD ESI, EDX */
+        xb_u8(&nk, 0xc3);                                     /* RET */
+    }
+
+    /* Array for LOOPE/LOOPNE at 0x00201200 */
+    {
+        static const uint8_t arr[16] = { 5, 5, 5, 5, 9, 1, 2, 3, 4, 7, 8, 9, 0, 0, 0, 0 };
+        memcpy(harness_ram_ptr(0x00201200u), arr, sizeof(arr));
+    }
+
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 4096);
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x00200300u); /* EDI = out base */
+
+    /* ---- Part 1: M9.1 Polymorphic CALL r/m + polymorphic RET + SMC eviction ---- */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x12345678u); /* EAX = acc */
+    xb_u8(&b, 0xb9); xb_u32(&b, 64u);         /* ECX = 64 */
+    uint32_t p1_top = xb_here(&b);
+    xb_u8(&b, 0x89); xb_u8(&b, 0xca);         /* MOV EDX, ECX */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xe2); xb_u8(&b, 7); /* AND EDX, 7 */
+    /* Call site 1 */
+    xb_u8(&b, 0xff); xb_u8(&b, 0x14); xb_u8(&b, 0x95); xb_u32(&b, 0x00201000u); /* CALL [EDX*4 + 0x201000] */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc2); xb_u8(&b, 3); /* ADD EDX, 3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xe2); xb_u8(&b, 7); /* AND EDX, 7 */
+    /* Call site 2 (same targets return to a different return address -> polymorphic RET!) */
+    xb_u8(&b, 0xff); xb_u8(&b, 0x14); xb_u8(&b, 0x95); xb_u32(&b, 0x00201000u); /* CALL [EDX*4 + 0x201000] */
+    xb_u8(&b, 0x49);                          /* DEC ECX */
+    xb_u8(&b, 0x75);
+    uint32_t j_p1 = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_p1, p1_top);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x07);         /* [EDI+0x00] = EAX before SMC */
+
+    /* Patch target #3 (0x001010C0) opcode 0x05 (ADD) -> 0x2d (SUB) and re-run 16 iters */
+    xb_u8(&b, 0xc6); xb_u8(&b, 0x05); xb_u32(&b, 0x001010c0u); xb_u8(&b, 0x2du);
+    xb_u8(&b, 0xb9); xb_u32(&b, 16u);
+    uint32_t p1b_top = xb_here(&b);
+    xb_u8(&b, 0x89); xb_u8(&b, 0xca);
+    xb_u8(&b, 0x83); xb_u8(&b, 0xe2); xb_u8(&b, 7);
+    xb_u8(&b, 0xff); xb_u8(&b, 0x14); xb_u8(&b, 0x95); xb_u32(&b, 0x00201000u);
+    xb_u8(&b, 0x49);
+    xb_u8(&b, 0x75);
+    uint32_t j_p1b = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_p1b, p1b_top);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x04); /* [EDI+0x04] = EAX after SMC */
+
+    /* Indirect CALL to FPU block across FLDCW nearest vs chop */
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x00101400u);                  /* EBX = FPU target */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0x2d); xb_u32(&b, 0x00201110u); /* FLDCW nearest */
+    xb_u8(&b, 0xff); xb_u8(&b, 0xd3);                          /* CALL EBX -> FISTP nearest (124) */
+    xb_u8(&b, 0xa1); xb_u32(&b, 0x00201108u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x08);         /* [EDI+0x08] = 124 */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0x2d); xb_u32(&b, 0x00201112u); /* FLDCW chop */
+    xb_u8(&b, 0xff); xb_u8(&b, 0xd3);                          /* CALL EBX -> FISTP chop (123) */
+    xb_u8(&b, 0xa1); xb_u32(&b, 0x00201108u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x0c);         /* [EDI+0x0C] = 123 */
+    xb_u8(&b, 0xd9); xb_u8(&b, 0x2d); xb_u32(&b, 0x00201110u); /* restore FLDCW nearest */
+
+    /* ---- Part 2: M9.2 CODEBLOCK_CHECKED 4-way chain + 5th opcode + imm patch + sibling SMC ---- */
+    static const uint8_t smc_ops[4] = { 0x05, 0x2d, 0x35, 0x0d }; /* ADD, SUB, XOR, OR */
+    for (int i = 0; i < 4; i++)
+        harness_mem_w8(0x00201180u + (uint32_t) i, smc_ops[i]);
+
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x00f00d00u);          /* EAX = acc */
+    xb_u8(&b, 0xb9); xb_u32(&b, 80u);                  /* ECX = 80 (promotes & cycles all 4 chained versions) */
+    uint32_t p2_top = xb_here(&b);
+    xb_u8(&b, 0x89); xb_u8(&b, 0xca);
+    xb_u8(&b, 0x83); xb_u8(&b, 0xe2); xb_u8(&b, 3);    /* EDX = ECX & 3 */
+    xb_u8(&b, 0x8a); xb_u8(&b, 0x92); xb_u32(&b, 0x00201180u); /* MOV DL, [EDX + 0x201180] */
+    xb_u8(&b, 0x88); xb_u8(&b, 0x15); xb_u32(&b, 0x00102000u); /* patch opcode byte */
+    xb_u8(&b, 0x8d); xb_u8(&b, 0x51); xb_u8(&b, 0x17);         /* LEA EDX, [ECX + 0x17] */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x15); xb_u32(&b, 0x00102001u); /* patch imm32 (NO_IMMEDIATES fast skip!) */
+    xb_u8(&b, 0xe8);
+    uint32_t c_smc = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_smc, 0x00102000u - 0x00100000u);
+    xb_u8(&b, 0x49);
+    xb_u8(&b, 0x75);
+    uint32_t j_p2 = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_p2, p2_top);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x10); /* [EDI+0x10] = EAX after 4-way chain */
+
+    /* 5th unseen opcode: 0x25 (AND EAX, 0x0f0f0f0f) -> must miss 4-way chain and execute cleanly! */
+    xb_u8(&b, 0xc6); xb_u8(&b, 0x05); xb_u32(&b, 0x00102000u); xb_u8(&b, 0x25u);
+    xb_u8(&b, 0xc7); xb_u8(&b, 0x05); xb_u32(&b, 0x00102001u); xb_u32(&b, 0x0f0f0f0fu);
+    xb_u8(&b, 0xe8);
+    uint32_t c_smc5 = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_smc5, 0x00102000u - 0x00100000u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x14); /* [EDI+0x14] = EAX after 5th opcode AND */
+
+    /* Sibling non-checked block on SAME 4KB page (0x00102400): run, patch ADD->SUB, run again */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x00010000u);
+    xb_u8(&b, 0xe8);
+    uint32_t c_sib1 = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_sib1, 0x00102400u - 0x00100000u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x18); /* [EDI+0x18] = 0x11234 */
+    xb_u8(&b, 0xc6); xb_u8(&b, 0x05); xb_u32(&b, 0x00102400u); xb_u8(&b, 0x2du); /* ADD -> SUB */
+    xb_u8(&b, 0xe8);
+    uint32_t c_sib2 = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_sib2, 0x00102400u - 0x00100000u);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x1c); /* [EDI+0x1C] = 0x10000 */
+
+    /* ---- Part 3: M9.3 Expanded Host-EFLAGS Fusion ---- */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xed); /* EBP = hash acc */
+    xb_u8(&b, 0xbe); xb_u32(&b, 0u);  /* ESI = iter 0..15 */
+    uint32_t p3_top = xb_here(&b);
+
+    /* 3a: SUB reg-reg + ALL 16 Jcc (exercises binary SUB_JCC_DEST for all cc) */
+    for (int cc = 0; cc < 16; cc++) {
+        xb_u8(&b, 0x89); xb_u8(&b, 0xf0);                       /* MOV EAX, ESI */
+        xb_u8(&b, 0x69); xb_u8(&b, 0xc0); xb_u32(&b, 0x27182819u);
+        xb_u8(&b, 0x05); xb_u32(&b, 0x7ffffff8u);
+        xb_u8(&b, 0xbb); xb_u32(&b, 0x7ffffffcu);
+        xb_u8(&b, 0x29); xb_u8(&b, 0xd8);                       /* SUB EAX, EBX */
+        xb_u8(&b, (uint8_t) (0x70 + cc)); xb_u8(&b, 0x03);      /* Jcc +3 */
+        xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 1);         /* ADD EBP, 1 */
+        xb_u8(&b, 0xc1); xb_u8(&b, 0xc5); xb_u8(&b, 1);         /* ROL EBP, 1 */
+    }
+    /* 3b: SUB_IMM (32-bit) + JL/JLE/JB/JBE/JO/JP */
+    const uint8_t subi_jccs[6] = { 0x7c, 0x7e, 0x72, 0x76, 0x70, 0x7a };
+    for (int i = 0; i < 6; i++) {
+        xb_u8(&b, 0x89); xb_u8(&b, 0xf0);
+        xb_u8(&b, 0xc1); xb_u8(&b, 0xe0); xb_u8(&b, 28);        /* SHL EAX, 28 */
+        xb_u8(&b, 0x2d); xb_u32(&b, 0x10000000u);               /* SUB EAX, 0x10000000 */
+        xb_u8(&b, subi_jccs[i]); xb_u8(&b, 0x03);
+        xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 3);
+        xb_u8(&b, 0xc1); xb_u8(&b, 0xc5); xb_u8(&b, 1);
+    }
+    /* 3c: ADD reg-reg & ADD_IMM + JC/JNC/JO/JNO + SETO (32-bit & 8-bit) */
+    xb_u8(&b, 0x89); xb_u8(&b, 0xf0);
+    xb_u8(&b, 0xc1); xb_u8(&b, 0xe0); xb_u8(&b, 29);            /* EAX = ESI << 29 */
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x60000000u);
+    xb_u8(&b, 0x01); xb_u8(&b, 0xd8);                           /* ADD EAX, EBX */
+    xb_u8(&b, 0x72); xb_u8(&b, 0x03);                           /* JC +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 5);
+    xb_u8(&b, 0x89); xb_u8(&b, 0xf0);
+    xb_u8(&b, 0xc1); xb_u8(&b, 0xe0); xb_u8(&b, 29);
+    xb_u8(&b, 0x01); xb_u8(&b, 0xd8);                           /* ADD EAX, EBX */
+    xb_u8(&b, 0x70); xb_u8(&b, 0x03);                           /* JO +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 7);
+    xb_u8(&b, 0x89); xb_u8(&b, 0xf0);
+    xb_u8(&b, 0xc1); xb_u8(&b, 0xe0); xb_u8(&b, 29);
+    xb_u8(&b, 0x05); xb_u32(&b, 0x60000000u);                   /* ADD EAX, imm32 */
+    xb_u8(&b, 0x73); xb_u8(&b, 0x03);                           /* JNC +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 11);
+    xb_u8(&b, 0x89); xb_u8(&b, 0xf0);
+    xb_u8(&b, 0xc1); xb_u8(&b, 0xe0); xb_u8(&b, 29);
+    xb_u8(&b, 0x01); xb_u8(&b, 0xd8);                           /* ADD EAX, EBX */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x90); xb_u8(&b, 0xc1);          /* SETO CL */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0xb6); xb_u8(&b, 0xd1);
+    xb_u8(&b, 0x01); xb_u8(&b, 0xd5);
+    /* 8-bit ADD AL, BL + JNO + JC */
+    xb_u8(&b, 0x89); xb_u8(&b, 0xf0);
+    xb_u8(&b, 0xc0); xb_u8(&b, 0xe0); xb_u8(&b, 5);             /* SHL AL, 5 */
+    xb_u8(&b, 0xb3); xb_u8(&b, 0x60);                           /* MOV BL, 0x60 */
+    xb_u8(&b, 0x00); xb_u8(&b, 0xd8);                           /* ADD AL, BL */
+    xb_u8(&b, 0x71); xb_u8(&b, 0x03);                           /* JNO +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 13);
+    xb_u8(&b, 0x00); xb_u8(&b, 0xd8);                           /* ADD AL, BL */
+    xb_u8(&b, 0x72); xb_u8(&b, 0x03);                           /* JC +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 17);
+
+    /* 3d: OR_IMM, XOR_IMM, SHL_IMM, SHR_IMM, SAR_IMM + JZ/JNZ/JS/JNS/JP/JNP + ZN JLE/JNLE/SETLE/SETP */
+    xb_u8(&b, 0x89); xb_u8(&b, 0xf0);
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc8); xb_u8(&b, 0x00);          /* OR EAX, 0 */
+    xb_u8(&b, 0x74); xb_u8(&b, 0x03);                           /* JZ +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 19);
+    xb_u8(&b, 0x89); xb_u8(&b, 0xf0);
+    xb_u8(&b, 0x83); xb_u8(&b, 0xf0); xb_u8(&b, 0x05);          /* XOR EAX, 5 */
+    xb_u8(&b, 0x7a); xb_u8(&b, 0x03);                           /* JP +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 23);
+    xb_u8(&b, 0x89); xb_u8(&b, 0xf0);
+    xb_u8(&b, 0xc1); xb_u8(&b, 0xe0); xb_u8(&b, 28);            /* SHL EAX, 28 */
+    xb_u8(&b, 0x78); xb_u8(&b, 0x03);                           /* JS +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 29);
+    xb_u8(&b, 0xc1); xb_u8(&b, 0xf8); xb_u8(&b, 30);            /* SAR EAX, 30 */
+    xb_u8(&b, 0x7b); xb_u8(&b, 0x03);                           /* JNP +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 31);
+    xb_u8(&b, 0xc1); xb_u8(&b, 0xe8); xb_u8(&b, 2);             /* SHR EAX, 2 */
+    xb_u8(&b, 0x75); xb_u8(&b, 0x03);                           /* JNZ +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 37);
+
+    /* SHL EAX, 0 MUST preserve prior flags (ZF=1 from XOR EDX, EDX)! */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xd2);                           /* XOR EDX, EDX (ZF=1) */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x12345678u);                   /* MOV EAX, nonzero */
+    xb_u8(&b, 0xc1); xb_u8(&b, 0xe0); xb_u8(&b, 0);             /* SHL EAX, 0 -> MUST KEEP ZF=1! */
+    xb_u8(&b, 0x75); xb_u8(&b, 0x03);                           /* JNZ +3 (must NOT be taken!) */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 41);
+
+    /* FLAGS_ZN32 + JLE/JNLE/SETLE/SETP (negative, zero, positive) */
+    xb_u8(&b, 0x8d); xb_u8(&b, 0x46); xb_u8(&b, 0xf8);          /* LEA EAX, [ESI - 8] (-8..+7) */
+    xb_u8(&b, 0x85); xb_u8(&b, 0xc0);                           /* TEST EAX, EAX */
+    xb_u8(&b, 0x7e); xb_u8(&b, 0x03);                           /* JLE +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 43);
+    xb_u8(&b, 0x09); xb_u8(&b, 0xc0);                           /* OR EAX, EAX */
+    xb_u8(&b, 0x7f); xb_u8(&b, 0x03);                           /* JNLE +3 */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xc5); xb_u8(&b, 47);
+    xb_u8(&b, 0x09); xb_u8(&b, 0xc0);                           /* OR EAX, EAX */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x9e); xb_u8(&b, 0xc1);          /* SETLE CL */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0xb6); xb_u8(&b, 0xd1);
+    xb_u8(&b, 0x01); xb_u8(&b, 0xd5);
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x9a); xb_u8(&b, 0xc1);          /* SETP CL */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0xb6); xb_u8(&b, 0xd1);
+    xb_u8(&b, 0x01); xb_u8(&b, 0xd5);
+
+    xb_u8(&b, 0x46);                                            /* INC ESI */
+    xb_u8(&b, 0x83); xb_u8(&b, 0xfe); xb_u8(&b, 16);            /* CMP ESI, 16 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x82);
+    uint32_t j_p3 = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, j_p3, p3_top);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x6f); xb_u8(&b, 0x20);          /* [EDI+0x20] = EBP (EFLAGS fusion hash) */
+
+    /* 3e: LOOPE and LOOPNE */
+    xb_u8(&b, 0xbe); xb_u32(&b, 0x00201200u);
+    xb_u8(&b, 0xb9); xb_u32(&b, 12u);
+    uint32_t lp_e = xb_here(&b);
+    xb_u8(&b, 0x80); xb_u8(&b, 0x3e); xb_u8(&b, 5);             /* CMP byte [ESI], 5 */
+    xb_u8(&b, 0x8d); xb_u8(&b, 0x76); xb_u8(&b, 0x01);          /* LEA ESI, [ESI+1] */
+    xb_u8(&b, 0xe1);                                            /* LOOPE lp_e */
+    uint32_t j_lpe = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_lpe, lp_e);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x4f); xb_u8(&b, 0x24);          /* [EDI+0x24] = ECX after LOOPE (expect 7) */
+
+    xb_u8(&b, 0xb9); xb_u32(&b, 10u);
+    uint32_t lp_ne = xb_here(&b);
+    xb_u8(&b, 0x80); xb_u8(&b, 0x3e); xb_u8(&b, 7);             /* CMP byte [ESI], 7 */
+    xb_u8(&b, 0x8d); xb_u8(&b, 0x76); xb_u8(&b, 0x01);          /* LEA ESI, [ESI+1] */
+    xb_u8(&b, 0xe0);                                            /* LOOPNE lp_ne */
+    uint32_t j_lpne = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_lpne, lp_ne);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x4f); xb_u8(&b, 0x28);          /* [EDI+0x28] = ECX after LOOPNE (expect 5) */
+
+    /* ---- Part 4: M9.3 Inter-block CODEBLOCK_KILLS_ALL_FLAGS vs non-killing SETO+ADC target ---- */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xf6);                           /* ESI = 0 (CF+OF counter) */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xed);                           /* EBP = 0 (kill-target acc) */
+    xb_u8(&b, 0xb9); xb_u32(&b, 200u);                          /* ECX = 200 (warms direct edges + crosses slice) */
+    uint32_t p4_top = xb_here(&b);
+    /* Block ending in ADD EAX, ECX -> direct CALL to KILLS_ALL_FLAGS target (0x00103000) */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x7fffffffu);
+    xb_u8(&b, 0x01); xb_u8(&b, 0xc8);                           /* ADD EAX, ECX (sets OF=1, CF=0) */
+    xb_u8(&b, 0xe8);
+    uint32_t c_ka = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_ka, 0x00103000u - 0x00100000u);
+    xb_u8(&b, 0x01); xb_u8(&b, 0xd5);                           /* ADD EBP, EDX */
+
+    /* Block ending in ADD EAX, EBX -> direct CALL to NON-KILLING SETO+ADC target (0x00103040) */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x80000000u);
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x80000000u);
+    xb_u8(&b, 0x01); xb_u8(&b, 0xd8);                           /* ADD EAX, EBX -> CF=1 AND OF=1! */
+    xb_u8(&b, 0xe8);
+    uint32_t c_nk = xb_here(&b);
+    xb_u32(&b, 0);
+    xb_patch_rel32(&b, c_nk, 0x00103040u - 0x00100000u);
+    xb_u8(&b, 0x49);                                            /* DEC ECX */
+    xb_u8(&b, 0x75);
+    uint32_t j_p4 = xb_here(&b);
+    xb_u8(&b, 0x00);
+    xb_patch_rel8(&b, j_p4, p4_top);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x6f); xb_u8(&b, 0x2c);          /* [EDI+0x2C] = EBP */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x77); xb_u8(&b, 0x30);          /* [EDI+0x30] = ESI (expect 200*2 = 400!) */
+
+    xb_exit(&b, 0);
+}
+
 static const validate_case_t g_validate_cases[] = {
     { "real_alu_flags",        "pentium_p55c", setup_real_alu_flags,        0x00002000u, 8,   0, 0, 5000000 },
     { "pm16_seg_branch",       "pentium_p55c", setup_pm16_seg_branch,       0x00020000u, 128, 0, 0, 5000000 },
@@ -2198,7 +2543,8 @@ static const validate_case_t g_validate_cases[] = {
     { "pm32_m5_flags_eflags",  "pentium_p55c", setup_pm32_m5_flags_eflags_stress, 0x00200000u, 144, 0, 0, 5000000 },
     { "pm32_m6_3dnow_parity",  "k6_2p",        setup_pm32_m6_3dnow_parity,        0x00200080u, 200, 1, 1, 5000000 },
     { "pm32_m7_surgical",      "k6_2p",        setup_pm32_m7_surgical,            0x00200200u, 160, 1, 1, 5000000 },
-    { "pm32_m8_mem_cse_rmw",   "pentium_p55c", setup_pm32_m8_mem_cse_rmw,         0x00200200u, 200, 0, 0, 5000000 },
+    { "pm32_m8_mem_cse_rmw",    "pentium_p55c", setup_pm32_m8_mem_cse_rmw,         0x00200200u, 200, 0, 0, 5000000 },
+    { "pm32_m9_ibtb_smc_eflags","pentium_p55c", setup_pm32_m9_ibtb_smc_eflags,     0x00200300u, 64,  1, 0, 5000000 },
 };
 
 static int
@@ -2414,6 +2760,24 @@ dynarec_run_validation_suite(void)
                 fprintf(stderr,
                         "  FAIL [%s]: semantic mismatch remap=0x%08x smc=0x%08x->0x%08x pf_cnt=%u pf0=(0x%08x,%u) pf1=0x%08x esp=0x%08x\n",
                         tc->name, remap_v, smc_before, smc_after, pf_cnt, pf0_cr2, pf0_err, pf1_cr2, pusha_esp);
+                errs++;
+            }
+        }
+
+        if (errs == 0 && strcmp(tc->name, "pm32_m9_ibtb_smc_eflags") == 0) {
+            uint32_t fpu_near, fpu_chop, sib1, sib2, lpe, lpne, adc_sum;
+            memcpy(&fpu_near, dyn_mem + 0x08, 4);
+            memcpy(&fpu_chop, dyn_mem + 0x0c, 4);
+            memcpy(&sib1, dyn_mem + 0x18, 4);
+            memcpy(&sib2, dyn_mem + 0x1c, 4);
+            memcpy(&lpe, dyn_mem + 0x24, 4);
+            memcpy(&lpne, dyn_mem + 0x28, 4);
+            memcpy(&adc_sum, dyn_mem + 0x30, 4);
+            if (fpu_near != 124u || fpu_chop != 123u || sib1 != 0x11234u || sib2 != 0x10000u ||
+                lpe != 7u || lpne != 5u || adc_sum != 400u) {
+                fprintf(stderr,
+                        "  FAIL [%s]: semantic mismatch fpu=(%u,%u) sib=(0x%x,0x%x) loop=(%u,%u) adc_sum=%u\n",
+                        tc->name, fpu_near, fpu_chop, sib1, sib2, lpe, lpne, adc_sum);
                 errs++;
             }
         }

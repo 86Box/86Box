@@ -859,6 +859,12 @@ is_jcc_dest_uop(uint32_t op)
         case UOP_CMP_IMM_JCC_DEST & UOP_MASK:
         case UOP_TEST_REG_JCC_DEST & UOP_MASK:
         case UOP_TEST_IMM_JCC_DEST & UOP_MASK:
+        case UOP_CMN_JCC_DEST & UOP_MASK:
+        case UOP_OR_IMM_JCC_DEST & UOP_MASK:
+        case UOP_XOR_IMM_JCC_DEST & UOP_MASK:
+        case UOP_SHL_IMM_JCC_DEST & UOP_MASK:
+        case UOP_SHR_IMM_JCC_DEST & UOP_MASK:
+        case UOP_SAR_IMM_JCC_DEST & UOP_MASK:
             return 1;
         default:
             return 0;
@@ -962,10 +968,12 @@ codegen_ir_forward_flags(ir_data_t *ir)
         if (op == UOP_INVALID)
             continue;
 
-        /* Transform A1: CMP_<cc>_DEST and CMP_SET reading flags_op1/flags_op2 */
-        if ((cmp_dest_to_cc(op) >= 0) || (op == (UOP_CMP_SET & UOP_MASK))) {
-            int      is_set = (op == (UOP_CMP_SET & UOP_MASK));
-            int      cc     = is_set ? (int) u->imm_data : cmp_dest_to_cc(op);
+        /* Transform A1: CMP_<cc>_DEST, CMP_SET, CMN_JCC_DEST, CMN_SET reading flags_op1/op2/res */
+        if ((cmp_dest_to_cc(op) >= 0) || (op == (UOP_CMP_SET & UOP_MASK)) ||
+            (op == (UOP_CMN_JCC_DEST & UOP_MASK)) || (op == (UOP_CMN_SET & UOP_MASK))) {
+            int      is_cmn = (op == (UOP_CMN_JCC_DEST & UOP_MASK)) || (op == (UOP_CMN_SET & UOP_MASK));
+            int      is_set = (op == (UOP_CMP_SET & UOP_MASK)) || (op == (UOP_CMN_SET & UOP_MASK));
+            int      cc     = is_set ? (int) u->imm_data : (is_cmn ? (int) u->cc : cmp_dest_to_cc(op));
             int      sz     = IREG_GET_SIZE(u->src_reg_a.reg);
             ir_reg_t new_a  = u->src_reg_a;
             ir_reg_t new_b  = u->src_reg_b;
@@ -974,31 +982,91 @@ codegen_ir_forward_flags(ir_data_t *ir)
             int      b_imm  = 0;
             uint32_t imm_v  = 0;
 
-            if (ir_reg_is(u->src_reg_a, IREG_flags_op1) && (def_uop[IREG_flags_op1] >= 0)) {
-                const uop_t *da = &ir->uops[def_uop[IREG_flags_op1]];
-                uint32_t     do_a = da->type & UOP_MASK;
+            /* Special case: ADD + JC/JNC emits CMP(flags_res, flags_op1).
+               Since CF = (res < op1) == (res < op2) for ADD, forward flags_res
+               and either flags_op1 or flags_op2 (when flags_op is FLAGS_ADD*). */
+            if (!is_cmn && ((cc == UOP_CC_B) || (cc == UOP_CC_NB)) &&
+                ir_reg_is(u->src_reg_a, IREG_flags_res) && ir_reg_is(u->src_reg_b, IREG_flags_op1) &&
+                (def_uop[IREG_flags_op] >= 0) && (def_uop[IREG_flags_res] >= 0)) {
+                const uop_t *dfop = &ir->uops[def_uop[IREG_flags_op]];
+                int          add_sz = -1;
 
-                if ((da->dest_reg_a.version == u->src_reg_a.version) &&
-                    (((sz == IREG_SIZE_L) && (do_a == (UOP_MOV & UOP_MASK)) && (IREG_GET_SIZE(da->src_reg_a.reg) == IREG_SIZE_L)) ||
-                     ((sz != IREG_SIZE_L) && (do_a == (UOP_MOVZX & UOP_MASK)) && size_matches_width(IREG_GET_SIZE(da->src_reg_a.reg), sz))) &&
-                    ireg_can_forward(da->src_reg_a, cur_ver)) {
-                    new_a = da->src_reg_a;
-                    got_a = 1;
+                if (((dfop->type & UOP_MASK) == (UOP_MOV_IMM & UOP_MASK)) && reg_is_native_size(dfop->dest_reg_a)) {
+                    if (dfop->imm_data == FLAGS_ADD8)
+                        add_sz = IREG_SIZE_B;
+                    else if (dfop->imm_data == FLAGS_ADD16)
+                        add_sz = IREG_SIZE_W;
+                    else if (dfop->imm_data == FLAGS_ADD32)
+                        add_sz = IREG_SIZE_L;
                 }
-            }
-            if (ir_reg_is(u->src_reg_b, IREG_flags_op2) && (def_uop[IREG_flags_op2] >= 0)) {
-                const uop_t *db   = &ir->uops[def_uop[IREG_flags_op2]];
-                uint32_t     do_b = db->type & UOP_MASK;
+                if ((add_sz >= 0) && (def_uop[IREG_flags_res] < def_uop[IREG_flags_op])) {
+                    const uop_t *da   = &ir->uops[def_uop[IREG_flags_res]];
+                    uint32_t     do_a = da->type & UOP_MASK;
 
-                if (db->dest_reg_a.version == u->src_reg_b.version) {
-                    if ((do_b == (UOP_MOV_IMM & UOP_MASK)) && reg_is_native_size(db->dest_reg_a)) {
-                        b_imm = 1;
-                        imm_v = db->imm_data;
-                    } else if ((((sz == IREG_SIZE_L) && (do_b == (UOP_MOV & UOP_MASK)) && (IREG_GET_SIZE(db->src_reg_a.reg) == IREG_SIZE_L)) ||
-                                ((sz != IREG_SIZE_L) && (do_b == (UOP_MOVZX & UOP_MASK)) && size_matches_width(IREG_GET_SIZE(db->src_reg_a.reg), sz))) &&
-                               ireg_can_forward(db->src_reg_a, cur_ver)) {
-                        new_b = db->src_reg_a;
-                        got_b = 1;
+                    if ((da->dest_reg_a.version == u->src_reg_a.version) &&
+                        (((add_sz == IREG_SIZE_L) && (do_a == (UOP_MOV & UOP_MASK)) && (IREG_GET_SIZE(da->src_reg_a.reg) == IREG_SIZE_L)) ||
+                         ((add_sz != IREG_SIZE_L) && (do_a == (UOP_MOVZX & UOP_MASK)) && size_matches_width(IREG_GET_SIZE(da->src_reg_a.reg), add_sz))) &&
+                        ireg_can_forward(da->src_reg_a, cur_ver)) {
+                        new_a = da->src_reg_a;
+                        got_a = 1;
+                    }
+                    /* Try flags_op1 first, then commutative flags_op2 */
+                    const int op_regs[2] = { IREG_flags_op1, IREG_flags_op2 };
+                    for (int oi = 0; oi < 2 && !got_b && !b_imm; oi++) {
+                        int d_idx = def_uop[op_regs[oi]];
+                        if ((d_idx < 0) || (d_idx >= def_uop[IREG_flags_op]))
+                            continue;
+                        const uop_t *db   = &ir->uops[d_idx];
+                        uint32_t     do_b = db->type & UOP_MASK;
+                        if ((oi == 0) && (db->dest_reg_a.version != u->src_reg_b.version))
+                            continue;
+                        if ((do_b == (UOP_MOV_IMM & UOP_MASK)) && reg_is_native_size(db->dest_reg_a)) {
+                            if (got_a || (add_sz == IREG_SIZE_L)) {
+                                b_imm = 1;
+                                imm_v = db->imm_data;
+                            }
+                        } else if ((((add_sz == IREG_SIZE_L) && (do_b == (UOP_MOV & UOP_MASK)) && (IREG_GET_SIZE(db->src_reg_a.reg) == IREG_SIZE_L)) ||
+                                    ((add_sz != IREG_SIZE_L) && (do_b == (UOP_MOVZX & UOP_MASK)) && size_matches_width(IREG_GET_SIZE(db->src_reg_a.reg), add_sz))) &&
+                                   ireg_can_forward(db->src_reg_a, cur_ver)) {
+                            new_b = db->src_reg_a;
+                            got_b = 1;
+                        }
+                    }
+                    /* For 8/16-bit ADD, both operands must match width */
+                    if ((add_sz != IREG_SIZE_L) && !b_imm && !(got_a && got_b && size_matches_width(IREG_GET_SIZE(new_a.reg), IREG_GET_SIZE(new_b.reg)))) {
+                        got_a = 0;
+                        got_b = 0;
+                    }
+                }
+            } else {
+                if (ir_reg_is(u->src_reg_a, IREG_flags_op1) && (def_uop[IREG_flags_op1] >= 0)) {
+                    const uop_t *da   = &ir->uops[def_uop[IREG_flags_op1]];
+                    uint32_t     do_a = da->type & UOP_MASK;
+
+                    if ((da->dest_reg_a.version == u->src_reg_a.version) &&
+                        (((sz == IREG_SIZE_L) && (do_a == (UOP_MOV & UOP_MASK)) && (IREG_GET_SIZE(da->src_reg_a.reg) == IREG_SIZE_L)) ||
+                         ((sz != IREG_SIZE_L) && (do_a == (UOP_MOVZX & UOP_MASK)) &&
+                          (is_cmn ? (IREG_GET_SIZE(da->src_reg_a.reg) == sz) : size_matches_width(IREG_GET_SIZE(da->src_reg_a.reg), sz)))) &&
+                        ireg_can_forward(da->src_reg_a, cur_ver)) {
+                        new_a = da->src_reg_a;
+                        got_a = 1;
+                    }
+                }
+                if (ir_reg_is(u->src_reg_b, IREG_flags_op2) && (def_uop[IREG_flags_op2] >= 0)) {
+                    const uop_t *db   = &ir->uops[def_uop[IREG_flags_op2]];
+                    uint32_t     do_b = db->type & UOP_MASK;
+
+                    if (db->dest_reg_a.version == u->src_reg_b.version) {
+                        if (!is_cmn && (do_b == (UOP_MOV_IMM & UOP_MASK)) && reg_is_native_size(db->dest_reg_a)) {
+                            b_imm = 1;
+                            imm_v = db->imm_data;
+                        } else if ((((sz == IREG_SIZE_L) && (do_b == (UOP_MOV & UOP_MASK)) && (IREG_GET_SIZE(db->src_reg_a.reg) == IREG_SIZE_L)) ||
+                                    ((sz != IREG_SIZE_L) && (do_b == (UOP_MOVZX & UOP_MASK)) &&
+                                     (is_cmn ? (IREG_GET_SIZE(db->src_reg_a.reg) == sz) : size_matches_width(IREG_GET_SIZE(db->src_reg_a.reg), sz)))) &&
+                                   ireg_can_forward(db->src_reg_a, cur_ver)) {
+                            new_b = db->src_reg_a;
+                            got_b = 1;
+                        }
                     }
                 }
             }
@@ -1027,23 +1095,30 @@ codegen_ir_forward_flags(ir_data_t *ir)
                 }
             }
         }
-        /* Transform A2: CMP_IMM_JZ/JNZ(flags_res, 0), TEST_JS/JNS(flags_res), TEST_SET(flags_res) */
+        /* Transform A2: CMP_IMM_JZ/JNZ(flags_res, 0), TEST_JS/JNS(flags_res),
+           TEST_SET(flags_res), TEST_REG_JCC_DEST(flags_res, flags_res, cc) */
         else if ((((op == (UOP_CMP_IMM_JZ_DEST & UOP_MASK)) || (op == (UOP_CMP_IMM_JNZ_DEST & UOP_MASK))) && (u->imm_data == 0) &&
                   ir_reg_is(u->src_reg_a, IREG_flags_res)) ||
                  (((op == (UOP_TEST_JS_DEST & UOP_MASK)) || (op == (UOP_TEST_JNS_DEST & UOP_MASK)) || (op == (UOP_TEST_SET & UOP_MASK))) &&
-                  ir_reg_is(u->src_reg_a, IREG_flags_res))) {
+                  ir_reg_is(u->src_reg_a, IREG_flags_res)) ||
+                 ((op == (UOP_TEST_REG_JCC_DEST & UOP_MASK)) && ir_reg_is(u->src_reg_a, IREG_flags_res) &&
+                  (u->src_reg_a.reg == u->src_reg_b.reg) && (u->src_reg_a.version == u->src_reg_b.version))) {
             int def_idx = def_uop[IREG_flags_res];
 
             if ((def_idx >= 0) && (ir->uops[def_idx].dest_reg_a.version == u->src_reg_a.version)) {
-                const uop_t *dr     = &ir->uops[def_idx];
-                uint32_t     dr_op  = dr->type & UOP_MASK;
-                int          is_set = (op == (UOP_TEST_SET & UOP_MASK));
-                int          cc     = is_set ? (int) u->imm_data :
-                                      (op == (UOP_CMP_IMM_JZ_DEST & UOP_MASK))  ? UOP_CC_Z :
-                                      (op == (UOP_CMP_IMM_JNZ_DEST & UOP_MASK)) ? UOP_CC_NZ :
-                                      (op == (UOP_TEST_JS_DEST & UOP_MASK))     ? UOP_CC_S : UOP_CC_NS;
-                int          is_z   = (cc == UOP_CC_Z) || (cc == UOP_CC_NZ);
-                int          u_sz   = IREG_GET_SIZE(u->src_reg_a.reg);
+                const uop_t *dr        = &ir->uops[def_idx];
+                uint32_t     dr_op     = dr->type & UOP_MASK;
+                int          is_set    = (op == (UOP_TEST_SET & UOP_MASK));
+                int          is_self   = (op == (UOP_TEST_REG_JCC_DEST & UOP_MASK));
+                int          dec_cnt   = is_self ? 2 : 1;
+                int          cc        = is_set  ? (int) u->imm_data :
+                                         is_self ? (int) u->cc :
+                                         (op == (UOP_CMP_IMM_JZ_DEST & UOP_MASK))  ? UOP_CC_Z :
+                                         (op == (UOP_CMP_IMM_JNZ_DEST & UOP_MASK)) ? UOP_CC_NZ :
+                                         (op == (UOP_TEST_JS_DEST & UOP_MASK))     ? UOP_CC_S : UOP_CC_NS;
+                int          is_z      = (cc == UOP_CC_Z) || (cc == UOP_CC_NZ);
+                int          is_p      = (cc == UOP_CC_P) || (cc == UOP_CC_NP);
+                int          u_sz      = IREG_GET_SIZE(u->src_reg_a.reg);
 
                 /* Chase through UOP_MOVZX(flags_res, flags_res_B/W) to the producing SUB/AND */
                 if ((dr_op == (UOP_MOVZX & UOP_MASK)) && ir_reg_is(dr->src_reg_a, IREG_flags_res)) {
@@ -1069,7 +1144,7 @@ codegen_ir_forward_flags(ir_data_t *ir)
                 }
 
                 if (is_z && (dr_op == (UOP_SUB & UOP_MASK)) && ireg_can_forward(dr->src_reg_a, cur_ver) && ireg_can_forward(dr->src_reg_b, cur_ver)) {
-                    reg_version[IREG_flags_res][u->src_reg_a.version].refcount--;
+                    reg_version[IREG_flags_res][u->src_reg_a.version].refcount -= dec_cnt;
                     reg_version[IREG_GET_REG(dr->src_reg_a.reg)][dr->src_reg_a.version].refcount++;
                     reg_version[IREG_GET_REG(dr->src_reg_b.reg)][dr->src_reg_b.version].refcount++;
                     u->src_reg_a = dr->src_reg_a;
@@ -1079,15 +1154,16 @@ codegen_ir_forward_flags(ir_data_t *ir)
                     else
                         u->type = (u->type & ~UOP_MASK) | (((cc == UOP_CC_Z) ? UOP_CMP_JZ_DEST : UOP_CMP_JNZ_DEST) & UOP_MASK);
                 } else if (is_z && (dr_op == (UOP_SUB_IMM & UOP_MASK)) && ireg_can_forward(dr->src_reg_a, cur_ver)) {
-                    reg_version[IREG_flags_res][u->src_reg_a.version].refcount--;
+                    reg_version[IREG_flags_res][u->src_reg_a.version].refcount -= dec_cnt;
                     reg_version[IREG_GET_REG(dr->src_reg_a.reg)][dr->src_reg_a.version].refcount++;
                     u->src_reg_a = dr->src_reg_a;
+                    u->src_reg_b = invalid_ir_reg;
                     u->imm_data  = dr->imm_data;
                     u->cc        = (uint8_t) cc;
                     u->type      = is_set ? UOP_CMP_IMM_SET : ((u->type & ~UOP_MASK) | (UOP_CMP_IMM_JCC_DEST & UOP_MASK));
                 } else if ((dr_op == (UOP_AND & UOP_MASK)) && ireg_can_forward(dr->src_reg_a, cur_ver) && ireg_can_forward(dr->src_reg_b, cur_ver) &&
-                           (is_z || (cc == UOP_CC_P) || (cc == UOP_CC_NP) || size_matches_width(IREG_GET_SIZE(dr->src_reg_a.reg), u_sz))) {
-                    reg_version[IREG_flags_res][u->src_reg_a.version].refcount--;
+                           (is_z || is_p || size_matches_width(IREG_GET_SIZE(dr->src_reg_a.reg), u_sz))) {
+                    reg_version[IREG_flags_res][u->src_reg_a.version].refcount -= dec_cnt;
                     reg_version[IREG_GET_REG(dr->src_reg_a.reg)][dr->src_reg_a.version].refcount++;
                     reg_version[IREG_GET_REG(dr->src_reg_b.reg)][dr->src_reg_b.version].refcount++;
                     u->src_reg_a = dr->src_reg_a;
@@ -1095,20 +1171,26 @@ codegen_ir_forward_flags(ir_data_t *ir)
                     u->cc        = (uint8_t) cc;
                     u->type      = is_set ? UOP_TEST_REG_SET : ((u->type & ~UOP_MASK) | (UOP_TEST_REG_JCC_DEST & UOP_MASK));
                 } else if ((dr_op == (UOP_AND_IMM & UOP_MASK)) && ireg_can_forward(dr->src_reg_a, cur_ver) &&
-                           (is_z || (cc == UOP_CC_P) || (cc == UOP_CC_NP) || size_matches_width(IREG_GET_SIZE(dr->src_reg_a.reg), u_sz))) {
-                    reg_version[IREG_flags_res][u->src_reg_a.version].refcount--;
+                           (is_z || is_p || size_matches_width(IREG_GET_SIZE(dr->src_reg_a.reg), u_sz))) {
+                    reg_version[IREG_flags_res][u->src_reg_a.version].refcount -= dec_cnt;
                     reg_version[IREG_GET_REG(dr->src_reg_a.reg)][dr->src_reg_a.version].refcount++;
                     u->src_reg_a = dr->src_reg_a;
+                    u->src_reg_b = invalid_ir_reg;
                     u->imm_data  = dr->imm_data;
                     u->cc        = (uint8_t) cc;
                     u->type      = is_set ? UOP_TEST_IMM_SET : ((u->type & ~UOP_MASK) | (UOP_TEST_IMM_JCC_DEST & UOP_MASK));
                 } else if (((dr_op == (UOP_MOV & UOP_MASK)) || (dr_op == (UOP_MOVZX & UOP_MASK))) && ireg_can_forward(dr->src_reg_a, cur_ver) &&
-                           (is_z || size_matches_width(IREG_GET_SIZE(dr->src_reg_a.reg), u_sz))) {
-                    /* Note: for UOP_CC_P/NP, TEST8 on low byte requires matching byte or wider;
-                       only forward when sizes match or is_z (since MOVZX preserves zero-ness). */
-                    reg_version[IREG_flags_res][u->src_reg_a.version].refcount--;
-                    reg_version[IREG_GET_REG(dr->src_reg_a.reg)][dr->src_reg_a.version].refcount++;
-                    u->src_reg_a = dr->src_reg_a;
+                           (reg_version[IREG_GET_REG(dr->src_reg_a.reg)][dr->src_reg_a.version].refcount + dec_cnt <= 253) &&
+                           (is_z || is_p || size_matches_width(IREG_GET_SIZE(dr->src_reg_a.reg), u_sz))) {
+                    ir_reg_t fwd = dr->src_reg_a;
+
+                    if (is_p && !size_matches_width(IREG_GET_SIZE(fwd.reg), IREG_SIZE_B))
+                        fwd.reg = IREG_GET_REG(fwd.reg) | IREG_SIZE_B;
+                    reg_version[IREG_flags_res][u->src_reg_a.version].refcount -= dec_cnt;
+                    reg_version[IREG_GET_REG(fwd.reg)][fwd.version].refcount += dec_cnt;
+                    u->src_reg_a = fwd;
+                    if (is_self)
+                        u->src_reg_b = fwd;
                 }
             }
         }
@@ -1332,8 +1414,62 @@ codegen_flags_liveness_pass(ir_data_t *ir)
     }
 }
 
-/* Pass 3: Fuse destructive ALU + UOP_TYPE_COLD Jcc and sink cold-only
-   flags_res computations (e.g. CMP's SUB or TEST's AND) into cold exits. */
+static inline int
+uop_is_fused_jcc_sized(const uop_t *up)
+{
+    int dsz = IREG_GET_SIZE(up->dest_reg_a.reg);
+
+    if ((dsz != IREG_SIZE_L) && (dsz != IREG_SIZE_W) && (dsz != IREG_SIZE_B))
+        return 0;
+    if (!ir_reg_is_invalid(up->src_reg_a) && (IREG_GET_SIZE(up->src_reg_a.reg) != dsz))
+        return 0;
+    if (!ir_reg_is_invalid(up->src_reg_b) && (IREG_GET_SIZE(up->src_reg_b.reg) != dsz))
+        return 0;
+    return 1;
+}
+
+static inline uint32_t
+ireg_size_mask(int sz)
+{
+    if ((sz == IREG_SIZE_B) || (sz == IREG_SIZE_BH))
+        return 0xffu;
+    if (sz == IREG_SIZE_W)
+        return 0xffffu;
+    return 0xffffffffu;
+}
+
+/* Check whether branch operand `cand` represents `target` either directly or
+   via a MOV/MOVZX into a flags_op1/flags_op2/flags_res temporary produced
+   before `c` with no control-flow join in between. */
+static int
+branch_op_matches(const ir_data_t *ir, const uint16_t *jump_in_deg, int c, ir_reg_t cand, ir_reg_t target, int flag_ireg)
+{
+    if (ir_reg_is_invalid(cand) || ir_reg_is_invalid(target))
+        return 0;
+    if ((cand.reg == target.reg) && (cand.version == target.version))
+        return 1;
+    if (flag_ireg >= 0 && ir_reg_is(cand, flag_ireg) && size_matches_width(IREG_GET_SIZE(cand.reg), IREG_GET_SIZE(target.reg))) {
+        int pu = reg_version[flag_ireg][cand.version].parent_uop;
+        if ((pu >= 0) && (pu < c)) {
+            const uop_t *up  = &ir->uops[pu];
+            uint32_t     uop = up->type & UOP_MASK;
+            if (((uop == (UOP_MOV & UOP_MASK)) || (uop == (UOP_MOVZX & UOP_MASK))) &&
+                ir_reg_is(up->dest_reg_a, flag_ireg) && (up->dest_reg_a.version == cand.version) &&
+                (up->src_reg_a.reg == target.reg) && (up->src_reg_a.version == target.version)) {
+                for (int k = pu + 1; k <= c; k++) {
+                    if (jump_in_deg[k] > 0)
+                        return 0;
+                }
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/* Pass 3: Sink cold-only flags_res computations (CMP's SUB, TEST's AND, or
+   ALU's MOV/MOVZX into flags_res) into cold exits, then fuse destructive ALU
+   + UOP_TYPE_COLD Jcc (unary Z/S/P/LE and binary SUB/SUB_IMM/ADD/ADD_IMM). */
 static void
 codegen_ir_fuse_alu_and_sink(ir_data_t *ir)
 {
@@ -1363,81 +1499,8 @@ codegen_ir_fuse_alu_and_sink(ir_data_t *ir)
         if ((op == UOP_INVALID) || !(u->type & UOP_TYPE_COLD) || (u->jump_dest_uop >= n) || codegen_cold_rejoins(ir, c))
             continue;
 
-        /* 3a. Fuse destructive ALU + UOP_TYPE_COLD Jcc when no intervening uop reads Z */
-        if (((op == (UOP_CMP_IMM_JZ_DEST & UOP_MASK)) && (u->imm_data == 0)) ||
-            ((op == (UOP_CMP_IMM_JNZ_DEST & UOP_MASK)) && (u->imm_data == 0)) ||
-            (op == (UOP_TEST_JS_DEST & UOP_MASK)) || (op == (UOP_TEST_JNS_DEST & UOP_MASK))) {
-            ir_reg_t z  = u->src_reg_a;
-            int      zr = IREG_GET_REG(z.reg);
-            int      cc = (op == (UOP_CMP_IMM_JZ_DEST & UOP_MASK))  ? UOP_CC_Z :
-                          (op == (UOP_CMP_IMM_JNZ_DEST & UOP_MASK)) ? UOP_CC_NZ :
-                          (op == (UOP_TEST_JS_DEST & UOP_MASK))     ? UOP_CC_S : UOP_CC_NS;
-
-            if (!ir_reg_is_invalid(z) && !flag_reg_bit(zr) && (zr != IREG_cycles)) {
-                int p = -1;
-
-                for (int k = c - 1; k >= 0; k--) {
-                    const uop_t *uk   = &ir->uops[k];
-                    uint32_t     ukop = uk->type & UOP_MASK;
-
-                    if (jump_in_deg[k + 1] > 0)
-                        break;
-                    if (ukop == UOP_INVALID)
-                        continue;
-                    if (!ir_reg_is_invalid(uk->dest_reg_a) && (IREG_GET_REG(uk->dest_reg_a.reg) == zr)) {
-                        if ((uk->dest_reg_a.reg == z.reg) && (uk->dest_reg_a.version == z.version))
-                            p = k;
-                        break;
-                    }
-                    /* Allow only pure IREG_cycles update or non-Z-reading pure flag writes in between */
-                    if ((uk->type & (UOP_TYPE_BARRIER | UOP_TYPE_ORDER_BARRIER | UOP_TYPE_JUMP | UOP_TYPE_COLD)) ||
-                        ir_reg_is(uk->src_reg_a, zr) || ir_reg_is(uk->src_reg_b, zr) || ir_reg_is(uk->src_reg_c, zr))
-                        break;
-                    if (!ir_reg_is(uk->dest_reg_a, IREG_cycles) && !flag_reg_bit(IREG_GET_REG(uk->dest_reg_a.reg)))
-                        break;
-                }
-
-                if (p >= 0) {
-                    uop_t   *up   = &ir->uops[p];
-                    uint32_t upop = up->type & UOP_MASK;
-                    uint32_t fused = 0;
-
-                    switch (upop) {
-                        case UOP_ADD & UOP_MASK:     fused = UOP_ADD_JCC_DEST;     break;
-                        case UOP_SUB & UOP_MASK:     fused = UOP_SUB_JCC_DEST;     break;
-                        case UOP_AND & UOP_MASK:     fused = UOP_AND_JCC_DEST;     break;
-                        case UOP_OR & UOP_MASK:      fused = UOP_OR_JCC_DEST;      break;
-                        case UOP_XOR & UOP_MASK:     fused = UOP_XOR_JCC_DEST;     break;
-                        case UOP_ADD_IMM & UOP_MASK: fused = UOP_ADD_IMM_JCC_DEST; break;
-                        case UOP_SUB_IMM & UOP_MASK: fused = UOP_SUB_IMM_JCC_DEST; break;
-                        case UOP_AND_IMM & UOP_MASK: fused = UOP_AND_IMM_JCC_DEST; break;
-                        default: break;
-                    }
-                    /* Make sure up's sources aren't written between p and c */
-                    if (fused) {
-                        int sa = ir_reg_is_invalid(up->src_reg_a) ? -1 : IREG_GET_REG(up->src_reg_a.reg);
-                        int sb = ir_reg_is_invalid(up->src_reg_b) ? -1 : IREG_GET_REG(up->src_reg_b.reg);
-
-                        if ((sa == IREG_cycles) || (sb == IREG_cycles) || ((sa >= 0) && flag_reg_bit(sa)) || ((sb >= 0) && flag_reg_bit(sb)))
-                            fused = 0;
-                    }
-                    if (fused) {
-                        reg_version[zr][z.version].refcount--;
-                        reg_version[zr][z.version].parent_uop = (uint16_t) c;
-                        u->type       = fused;
-                        u->cc         = (uint8_t) cc;
-                        u->dest_reg_a = up->dest_reg_a;
-                        u->src_reg_a  = up->src_reg_a;
-                        u->src_reg_b  = up->src_reg_b;
-                        u->src_reg_c  = invalid_ir_reg;
-                        u->imm_data   = up->imm_data;
-                        up->type      = UOP_INVALID;
-                    }
-                }
-            }
-        }
-
-        /* 3b. Sink cold-only SUB/AND producing flags_res into the cold exit region */
+        /* 3b (first): Sink cold-only flags_res write (SUB/AND/MOV/MOVZX) into
+           the cold exit region so it doesn't block Pass 3a ALU+Jcc fusion. */
         if (cold_kill_after[c] & FLIVE_RES) {
             for (int k = c - 1; k >= 0; k--) {
                 uop_t   *uk   = &ir->uops[k];
@@ -1450,10 +1513,12 @@ codegen_ir_fuse_alu_and_sink(ir_data_t *ir)
                 if (uk->type & (UOP_TYPE_BARRIER | UOP_TYPE_ORDER_BARRIER | UOP_TYPE_JUMP | UOP_TYPE_COLD))
                     break;
                 if (ir_reg_is(uk->dest_reg_a, IREG_flags_res)) {
+                    const int is_mov = (ukop == (UOP_MOV & UOP_MASK)) || (ukop == (UOP_MOVZX & UOP_MASK));
+                    const int is_alu = (ukop == (UOP_SUB & UOP_MASK)) || (ukop == (UOP_SUB_IMM & UOP_MASK)) ||
+                                       (ukop == (UOP_AND & UOP_MASK)) || (ukop == (UOP_AND_IMM & UOP_MASK));
                     if (reg_is_native_size(uk->dest_reg_a) && (reg_version[IREG_flags_res][uk->dest_reg_a.version].refcount == 0) &&
-                        ((ukop == (UOP_SUB & UOP_MASK)) || (ukop == (UOP_SUB_IMM & UOP_MASK)) || (ukop == (UOP_AND & UOP_MASK)) ||
-                         (ukop == (UOP_AND_IMM & UOP_MASK)))) {
-                        const ir_reg_t srcs[2] = { uk->src_reg_a, uk->src_reg_b };
+                        (is_alu || is_mov)) {
+                        const ir_reg_t srcs[2]  = { uk->src_reg_a, uk->src_reg_b };
                         int            can_sink = 1;
 
                         for (int si = 0; si < 2; si++) {
@@ -1462,7 +1527,10 @@ codegen_ir_fuse_alu_and_sink(ir_data_t *ir)
                             if (ir_reg_is_invalid(srcs[si]))
                                 continue;
                             sr = IREG_GET_REG(srcs[si].reg);
-                            /* Must be permanent or directly read by branch c (so resident at c) */
+                            if (is_mov && (flag_reg_bit(sr) || (sr == IREG_cycles) || !ireg_is_permanent(sr))) {
+                                can_sink = 0;
+                                break;
+                            }
                             if (!ireg_is_permanent(sr)) {
                                 int read_by_c = (!ir_reg_is_invalid(u->src_reg_a) && (IREG_GET_REG(u->src_reg_a.reg) == sr) &&
                                                  (u->src_reg_a.version == srcs[si].version)) ||
@@ -1473,7 +1541,6 @@ codegen_ir_fuse_alu_and_sink(ir_data_t *ir)
                                     break;
                                 }
                             }
-                            /* Must not be written between k and c (inclusive of c) */
                             for (int m = k + 1; m <= c; m++) {
                                 if (((ir->uops[m].type & UOP_MASK) != UOP_INVALID) && ir_reg_is(ir->uops[m].dest_reg_a, sr)) {
                                     can_sink = 0;
@@ -1495,8 +1562,272 @@ codegen_ir_fuse_alu_and_sink(ir_data_t *ir)
                 }
             }
         }
+
+        /* 3a-1: Unary result-test fusion:
+           CMP_IMM_JZ/JNZ(z, 0), TEST_JS/JNS(z), TEST_REG_JCC_DEST(z, z, cc) */
+        if (((op == (UOP_CMP_IMM_JZ_DEST & UOP_MASK)) && (u->imm_data == 0)) ||
+            ((op == (UOP_CMP_IMM_JNZ_DEST & UOP_MASK)) && (u->imm_data == 0)) ||
+            (op == (UOP_TEST_JS_DEST & UOP_MASK)) || (op == (UOP_TEST_JNS_DEST & UOP_MASK)) ||
+            ((op == (UOP_TEST_REG_JCC_DEST & UOP_MASK)) && !ir_reg_is_invalid(u->src_reg_a) &&
+             (u->src_reg_a.reg == u->src_reg_b.reg) && (u->src_reg_a.version == u->src_reg_b.version))) {
+            ir_reg_t z            = u->src_reg_a;
+            int      zr           = IREG_GET_REG(z.reg);
+            int      is_self_test = (op == (UOP_TEST_REG_JCC_DEST & UOP_MASK));
+            int      cc           = is_self_test                              ? (int) u->cc :
+                                    (op == (UOP_CMP_IMM_JZ_DEST & UOP_MASK))  ? UOP_CC_Z :
+                                    (op == (UOP_CMP_IMM_JNZ_DEST & UOP_MASK)) ? UOP_CC_NZ :
+                                    (op == (UOP_TEST_JS_DEST & UOP_MASK))     ? UOP_CC_S : UOP_CC_NS;
+            int      is_p         = (cc == UOP_CC_P) || (cc == UOP_CC_NP);
+            int      is_le        = (cc == UOP_CC_LE) || (cc == UOP_CC_NLE);
+
+            if (!ir_reg_is_invalid(z) && !flag_reg_bit(zr) && (zr != IREG_cycles)) {
+                int p = -1;
+
+                for (int k = c - 1; k >= 0; k--) {
+                    const uop_t *uk   = &ir->uops[k];
+                    uint32_t     ukop = uk->type & UOP_MASK;
+
+                    if (jump_in_deg[k + 1] > 0)
+                        break;
+                    if (ukop == UOP_INVALID)
+                        continue;
+                    if (!ir_reg_is_invalid(uk->dest_reg_a) && (IREG_GET_REG(uk->dest_reg_a.reg) == zr)) {
+                        int sz_ok = (uk->dest_reg_a.reg == z.reg) ||
+                                    (is_p && (IREG_GET_SIZE(z.reg) == IREG_SIZE_B) && (IREG_GET_SIZE(uk->dest_reg_a.reg) != IREG_SIZE_BH));
+                        if (sz_ok && (uk->dest_reg_a.version == z.version))
+                            p = k;
+                        break;
+                    }
+                    if ((uk->type & (UOP_TYPE_BARRIER | UOP_TYPE_ORDER_BARRIER | UOP_TYPE_JUMP | UOP_TYPE_COLD)) ||
+                        ir_reg_is(uk->src_reg_a, zr) || ir_reg_is(uk->src_reg_b, zr) || ir_reg_is(uk->src_reg_c, zr))
+                        break;
+                    if (!ir_reg_is(uk->dest_reg_a, IREG_cycles) && !flag_reg_bit(IREG_GET_REG(uk->dest_reg_a.reg)))
+                        break;
+                }
+
+                if (p >= 0) {
+                    uop_t   *up    = &ir->uops[p];
+                    uint32_t upop  = up->type & UOP_MASK;
+                    uint32_t fused = 0;
+
+                    if (uop_is_fused_jcc_sized(up)) {
+                        switch (upop) {
+                            case UOP_AND & UOP_MASK:     fused = UOP_AND_JCC_DEST;     break;
+                            case UOP_OR & UOP_MASK:      fused = UOP_OR_JCC_DEST;      break;
+                            case UOP_XOR & UOP_MASK:     fused = UOP_XOR_JCC_DEST;     break;
+                            case UOP_AND_IMM & UOP_MASK: fused = UOP_AND_IMM_JCC_DEST; break;
+                            case UOP_OR_IMM & UOP_MASK:  fused = UOP_OR_IMM_JCC_DEST;  break;
+                            case UOP_XOR_IMM & UOP_MASK: fused = UOP_XOR_IMM_JCC_DEST; break;
+                            case UOP_ADD & UOP_MASK:     if (!is_le) fused = UOP_ADD_JCC_DEST;     break;
+                            case UOP_SUB & UOP_MASK:     if (!is_le) fused = UOP_SUB_JCC_DEST;     break;
+                            case UOP_ADD_IMM & UOP_MASK: if (!is_le) fused = UOP_ADD_IMM_JCC_DEST; break;
+                            case UOP_SUB_IMM & UOP_MASK: if (!is_le) fused = UOP_SUB_IMM_JCC_DEST; break;
+                            case UOP_SHL_IMM & UOP_MASK: if (!is_le && (up->imm_data & 31u)) fused = UOP_SHL_IMM_JCC_DEST; break;
+                            case UOP_SHR_IMM & UOP_MASK: if (!is_le && (up->imm_data & 31u)) fused = UOP_SHR_IMM_JCC_DEST; break;
+                            case UOP_SAR_IMM & UOP_MASK: if (!is_le && (up->imm_data & 31u)) fused = UOP_SAR_IMM_JCC_DEST; break;
+                            default: break;
+                        }
+                    }
+                    if (fused) {
+                        int sa = ir_reg_is_invalid(up->src_reg_a) ? -1 : IREG_GET_REG(up->src_reg_a.reg);
+                        int sb = ir_reg_is_invalid(up->src_reg_b) ? -1 : IREG_GET_REG(up->src_reg_b.reg);
+
+                        if ((sa == IREG_cycles) || (sb == IREG_cycles) || ((sa >= 0) && flag_reg_bit(sa)) || ((sb >= 0) && flag_reg_bit(sb)))
+                            fused = 0;
+                    }
+                    if (fused) {
+                        reg_version[zr][z.version].refcount -= is_self_test ? 2 : 1;
+                        reg_version[zr][z.version].parent_uop = (uint16_t) c;
+                        u->type       = fused;
+                        u->cc         = (uint8_t) cc;
+                        u->dest_reg_a = up->dest_reg_a;
+                        u->src_reg_a  = up->src_reg_a;
+                        u->src_reg_b  = up->src_reg_b;
+                        u->src_reg_c  = invalid_ir_reg;
+                        u->imm_data   = up->imm_data;
+                        up->type      = UOP_INVALID;
+                    }
+                }
+            }
+        }
+        /* 3a-2: Binary SUB/SUB_IMM/ADD/ADD_IMM + CMP/CMN cold Jcc fusion for all conditions */
+        else if ((cmp_dest_to_cc(op) >= 0) || (op == (UOP_CMP_IMM_JCC_DEST & UOP_MASK)) || (op == (UOP_CMN_JCC_DEST & UOP_MASK))) {
+            int is_cmp_imm = (op == (UOP_CMP_IMM_JCC_DEST & UOP_MASK));
+            int is_cmn     = (op == (UOP_CMN_JCC_DEST & UOP_MASK));
+            int cc         = is_cmp_imm ? (int) u->cc : is_cmn ? (int) u->cc : cmp_dest_to_cc(op);
+
+            for (int k = c - 1; k >= 0; k--) {
+                uop_t   *up    = &ir->uops[k];
+                uint32_t upop  = up->type & UOP_MASK;
+                uint32_t fused = 0;
+
+                if (jump_in_deg[k + 1] > 0)
+                    break;
+                if (upop == UOP_INVALID)
+                    continue;
+                if (up->type & (UOP_TYPE_BARRIER | UOP_TYPE_ORDER_BARRIER | UOP_TYPE_JUMP | UOP_TYPE_COLD))
+                    break;
+                if (ir_reg_is_invalid(up->dest_reg_a))
+                    break;
+
+                int dr = IREG_GET_REG(up->dest_reg_a.reg);
+                if (flag_reg_bit(dr) || (dr == IREG_cycles))
+                    continue;
+
+                if (uop_is_fused_jcc_sized(up)) {
+                    int      dsz  = IREG_GET_SIZE(up->dest_reg_a.reg);
+                    uint32_t mask = ireg_size_mask(dsz);
+
+                    if (!is_cmp_imm && !is_cmn && (upop == (UOP_SUB & UOP_MASK)) &&
+                        branch_op_matches(ir, jump_in_deg, c, u->src_reg_a, up->src_reg_a, IREG_flags_op1) &&
+                        branch_op_matches(ir, jump_in_deg, c, u->src_reg_b, up->src_reg_b, IREG_flags_op2)) {
+                        fused = UOP_SUB_JCC_DEST;
+                    } else if (is_cmp_imm && (upop == (UOP_SUB_IMM & UOP_MASK)) &&
+                               ((u->imm_data & mask) == (up->imm_data & mask)) &&
+                               branch_op_matches(ir, jump_in_deg, c, u->src_reg_a, up->src_reg_a, IREG_flags_op1)) {
+                        fused = UOP_SUB_IMM_JCC_DEST;
+                    } else if (is_cmn && (upop == (UOP_ADD & UOP_MASK)) &&
+                               ((branch_op_matches(ir, jump_in_deg, c, u->src_reg_a, up->src_reg_a, IREG_flags_op1) &&
+                                 branch_op_matches(ir, jump_in_deg, c, u->src_reg_b, up->src_reg_b, IREG_flags_op2)) ||
+                                (branch_op_matches(ir, jump_in_deg, c, u->src_reg_a, up->src_reg_b, IREG_flags_op1) &&
+                                 branch_op_matches(ir, jump_in_deg, c, u->src_reg_b, up->src_reg_a, IREG_flags_op2)))) {
+                        fused = UOP_ADD_JCC_DEST;
+                    } else if (!is_cmp_imm && !is_cmn && ((cc == UOP_CC_B) || (cc == UOP_CC_NB)) &&
+                               (upop == (UOP_ADD & UOP_MASK)) &&
+                               branch_op_matches(ir, jump_in_deg, c, u->src_reg_a, up->dest_reg_a, IREG_flags_res) &&
+                               (branch_op_matches(ir, jump_in_deg, c, u->src_reg_b, up->src_reg_a, IREG_flags_op1) ||
+                                branch_op_matches(ir, jump_in_deg, c, u->src_reg_b, up->src_reg_b, IREG_flags_op2))) {
+                        fused = UOP_ADD_JCC_DEST;
+                    } else if (is_cmp_imm && ((cc == UOP_CC_B) || (cc == UOP_CC_NB)) &&
+                               (upop == (UOP_ADD_IMM & UOP_MASK)) &&
+                               ((u->imm_data & mask) == (up->imm_data & mask)) &&
+                               branch_op_matches(ir, jump_in_deg, c, u->src_reg_a, up->dest_reg_a, IREG_flags_res)) {
+                        fused = UOP_ADD_IMM_JCC_DEST;
+                    }
+                }
+
+                if (fused) {
+                    int sa = ir_reg_is_invalid(up->src_reg_a) ? -1 : IREG_GET_REG(up->src_reg_a.reg);
+                    int sb = ir_reg_is_invalid(up->src_reg_b) ? -1 : IREG_GET_REG(up->src_reg_b.reg);
+                    int ok = (sa != IREG_cycles) && (sb != IREG_cycles) &&
+                             ((sa < 0) || !flag_reg_bit(sa)) && ((sb < 0) || !flag_reg_bit(sb));
+
+                    for (int m = k + 1; ok && (m < c); m++) {
+                        const uop_t *um = &ir->uops[m];
+                        if ((um->type & UOP_MASK) == UOP_INVALID)
+                            continue;
+                        if (ir_reg_is(um->src_reg_a, dr) || ir_reg_is(um->src_reg_b, dr) || ir_reg_is(um->src_reg_c, dr))
+                            ok = 0;
+                        if ((sa >= 0) && ir_reg_is(um->dest_reg_a, sa))
+                            ok = 0;
+                        if ((sb >= 0) && ir_reg_is(um->dest_reg_a, sb))
+                            ok = 0;
+                    }
+                    if (ok) {
+                        flags_dead_unread(u->src_reg_a);
+                        flags_dead_unread(u->src_reg_b);
+                        reg_version[dr][up->dest_reg_a.version].parent_uop = (uint16_t) c;
+                        u->type       = fused;
+                        u->cc         = (uint8_t) cc;
+                        u->dest_reg_a = up->dest_reg_a;
+                        u->src_reg_a  = up->src_reg_a;
+                        u->src_reg_b  = up->src_reg_b;
+                        u->src_reg_c  = invalid_ir_reg;
+                        u->imm_data   = up->imm_data;
+                        up->type      = UOP_INVALID;
+                    }
+                }
+                break;
+            }
+        }
     }
 }
+
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+/* Determine whether this block unconditionally overwrites all 6 guest flags
+   (CF, PF, AF, ZF, SF, OF) in cpu_state.flags_{op,res,op1,op2} before any
+   read of flags, fault/memory/call barrier, or branch. When set, direct-link
+   predecessors with sunk flag stores can bypass their flush_stub and jump
+   straight to this block's entry. */
+static void
+compute_block_kills_all_flags(const ir_data_t *ir, codeblock_t *block)
+{
+    uint8_t written     = 0;
+    uint8_t written_any = 0;
+
+    block->flags &= ~CODEBLOCK_KILLS_ALL_FLAGS;
+    if (block->flags & (CODEBLOCK_CHECKED | CODEBLOCK_STATIC_TOP))
+        return;
+
+    for (int c = 0; c < ir->wr_pos; c++) {
+        const uop_t   *u  = &ir->uops[c];
+        const uint32_t op = u->type & UOP_MASK;
+
+        if (op == UOP_INVALID)
+            continue;
+        if (flags_jump_dest[c] ||
+            (u->type & (UOP_TYPE_BARRIER | UOP_TYPE_ORDER_BARRIER | UOP_TYPE_JUMP | UOP_TYPE_COLD | UOP_TYPE_JUMP_DEST)))
+            return;
+        if (ir_reg_is(u->src_reg_a, IREG_flags) || ir_reg_is(u->src_reg_b, IREG_flags) || ir_reg_is(u->src_reg_c, IREG_flags) ||
+            ir_reg_is(u->src_reg_a, IREG_flags_op) || ir_reg_is(u->src_reg_b, IREG_flags_op) || ir_reg_is(u->src_reg_c, IREG_flags_op))
+            return;
+        if (!(written_any & FLIVE_RES) &&
+            (ir_reg_is(u->src_reg_a, IREG_flags_res) || ir_reg_is(u->src_reg_b, IREG_flags_res) || ir_reg_is(u->src_reg_c, IREG_flags_res)))
+            return;
+        if (!(written_any & FLIVE_OP1) &&
+            (ir_reg_is(u->src_reg_a, IREG_flags_op1) || ir_reg_is(u->src_reg_b, IREG_flags_op1) || ir_reg_is(u->src_reg_c, IREG_flags_op1)))
+            return;
+        if (!(written_any & FLIVE_OP2) &&
+            (ir_reg_is(u->src_reg_a, IREG_flags_op2) || ir_reg_is(u->src_reg_b, IREG_flags_op2) || ir_reg_is(u->src_reg_c, IREG_flags_op2)))
+            return;
+        if (((op == (UOP_MOV_REG_PTR & UOP_MASK)) || (op == (UOP_MOVZX_REG_PTR_8 & UOP_MASK)) || (op == (UOP_MOVZX_REG_PTR_16 & UOP_MASK))) &&
+            ((u->p == (void *) &cpu_state.flags) || (u->p == (void *) &cpu_state.flags_op) ||
+             (u->p == (void *) &cpu_state.flags_res) || (u->p == (void *) &cpu_state.flags_op1) || (u->p == (void *) &cpu_state.flags_op2)))
+            return;
+
+        if (!ir_reg_is_invalid(u->dest_reg_a)) {
+            const int dr     = IREG_GET_REG(u->dest_reg_a.reg);
+            const int native = reg_is_native_size(u->dest_reg_a);
+
+            if (dr == IREG_flags_res) {
+                written_any |= FLIVE_RES;
+                if (native)
+                    written |= FLIVE_RES;
+            } else if (dr == IREG_flags_op1) {
+                written_any |= FLIVE_OP1;
+                if (native)
+                    written |= FLIVE_OP1;
+            } else if (dr == IREG_flags_op2) {
+                written_any |= FLIVE_OP2;
+                if (native)
+                    written |= FLIVE_OP2;
+            } else if (dr == IREG_flags_op) {
+                if (!native || (op != (UOP_MOV_IMM & UOP_MASK)))
+                    return;
+                switch (u->imm_data) {
+                    case FLAGS_ZN8:
+                    case FLAGS_ZN16:
+                    case FLAGS_ZN32:
+                        if (written & FLIVE_RES)
+                            block->flags |= CODEBLOCK_KILLS_ALL_FLAGS;
+                        return;
+                    case FLAGS_ADD8:
+                    case FLAGS_ADD16:
+                    case FLAGS_ADD32:
+                    case FLAGS_SUB8:
+                    case FLAGS_SUB16:
+                    case FLAGS_SUB32:
+                        if ((written & (FLIVE_RES | FLIVE_OP1 | FLIVE_OP2)) == (FLIVE_RES | FLIVE_OP1 | FLIVE_OP2))
+                            block->flags |= CODEBLOCK_KILLS_ALL_FLAGS;
+                        return;
+                    default:
+                        return;
+                }
+            }
+        }
+    }
+}
+#    endif
 #endif
 
 #ifdef CODEGEN_BACKEND_HAS_LATE_LIMITS
@@ -2043,6 +2374,7 @@ uop_preserves_rsi(uint32_t op)
         case UOP_CMP_IMM_SET & UOP_MASK:
         case UOP_TEST_REG_SET & UOP_MASK:
         case UOP_TEST_IMM_SET & UOP_MASK:
+        case UOP_CMN_SET & UOP_MASK:
             return 1;
         default:
             return 0;
@@ -2470,6 +2802,10 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
     codegen_reg_process_dead_list(ir);
     codegen_flags_dead_pass(ir, codegen_unroll_count ? codegen_unroll_start : 0, unroll_end);
 #ifdef CODEGEN_BACKEND_HAS_HOST_EFLAGS
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+    compute_block_kills_all_flags(ir, block);
+    codegen_exit_sunk_flags.nr = 0;
+#    endif
     codegen_ir_forward_flags(ir);
     codegen_flags_liveness_pass(ir);
     codegen_ir_fuse_alu_and_sink(ir);
@@ -2612,8 +2948,23 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
 #    endif
         }
 #endif
-        if (uop->type & UOP_TYPE_BARRIER)
-            codegen_reg_flush_invalidate(ir, block);
+        if (uop->type & UOP_TYPE_BARRIER) {
+#if defined(CODEGEN_BACKEND_HAS_HOST_EFLAGS) && defined(CODEGEN_BACKEND_HAS_DIRECT_LINK)
+            const int is_normal_exit = ((uop->type & UOP_MASK) == (UOP_JMP & UOP_MASK)) &&
+                                       (uop->p == codegen_exit_rout) && codegen_block_link &&
+                                       codegen_block_direct_ok && !((uop->type & UOP_TYPE_JUMP_DEST) && !at_cold);
+            const int self_nonkill   = (pc_const_val == (block->pc - block->_cs)) &&
+                                       !(block->flags & CODEBLOCK_KILLS_ALL_FLAGS);
+            if (is_normal_exit && pc_is_const && !codegen_fpu_rc_modified && !self_nonkill) {
+                codegen_reg_discard_oldpc();
+                codegen_reg_flush_invalidate_sink_flags(ir, block, &codegen_exit_sunk_flags, 1);
+            } else if (is_normal_exit) {
+                codegen_reg_discard_oldpc();
+                codegen_reg_flush_invalidate(ir, block);
+            } else
+#endif
+                codegen_reg_flush_invalidate(ir, block);
+        }
 #ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
         /*The jumps left memory current: what the path that falls through
           holds back since then is stored on that path, before the join*/
@@ -2645,6 +2996,7 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
                 codegen_set_jump_dest(block, uop_dest->p);
             }
             codegen_cycles_host_reg = -1;
+            codegen_pc_host_reg     = -1;
 #ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
             pc_is_const = 0;
 #endif
@@ -2847,7 +3199,22 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
         }
     }
 
+#if defined(CODEGEN_BACKEND_HAS_HOST_EFLAGS) && defined(CODEGEN_BACKEND_HAS_DIRECT_LINK)
+    {
+        const int self_nonkill = (pc_const_val == (block->pc - block->_cs)) &&
+                                 !(block->flags & CODEBLOCK_KILLS_ALL_FLAGS);
+        if (codegen_block_link && codegen_block_direct_ok && pc_is_const && !codegen_fpu_rc_modified && !self_nonkill && (jump_target_at_end == -1)) {
+            codegen_reg_discard_oldpc();
+            codegen_reg_flush_invalidate_sink_flags(ir, block, &codegen_exit_sunk_flags, 1);
+        } else if (codegen_block_link && codegen_block_direct_ok && (jump_target_at_end == -1)) {
+            codegen_reg_discard_oldpc();
+            codegen_reg_flush_invalidate(ir, block);
+        } else
+            codegen_reg_flush_invalidate(ir, block);
+    }
+#else
     codegen_reg_flush_invalidate(ir, block);
+#endif
 
     if (jump_target_at_end != -1) {
         uop_t *uop_dest = &ir->uops[jump_target_at_end];
@@ -2862,6 +3229,7 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
             uop_dest = &ir->uops[uop_dest->jump_list_next];
         }
         codegen_cycles_host_reg = -1;
+        codegen_pc_host_reg     = -1;
 #ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
         pc_is_const = 0;
 #endif

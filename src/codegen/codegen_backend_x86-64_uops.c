@@ -20,6 +20,7 @@
 #    include "codegen_backend_x86-64_ops_sse.h"
 #    include "codegen_ir.h"
 #    include "codegen_ir_defs.h"
+#    include "codegen_link.h"
 
 #    define STACK_ARG0        (0)
 #    define STACK_ARG1        (4)
@@ -5456,6 +5457,206 @@ codegen_AND_IMM_JCC_DEST(codeblock_t *block, uop_t *uop)
     uop->p = host_x86_Jcc_long(block, uop->cc);
     return 0;
 }
+
+static int
+codegen_OR_IMM_JCC_DEST(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg   = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_L(dest_size) && REG_IS_L(src_size)) {
+        if (dest_reg != src_reg)
+            host_x86_MOV32_REG_REG(block, dest_reg, src_reg);
+        host_x86_OR32_REG_IMM(block, dest_reg, uop->imm_data);
+    } else if (REG_IS_W(dest_size) && REG_IS_W(src_size)) {
+        if (dest_reg != src_reg)
+            host_x86_MOV16_REG_REG(block, dest_reg, src_reg);
+        host_x86_OR16_REG_IMM(block, dest_reg, (uint16_t) uop->imm_data);
+    } else if (REG_IS_B(dest_size) && REG_IS_B(src_size)) {
+        if (dest_reg != src_reg)
+            host_x86_MOV8_REG_REG(block, dest_reg, src_reg);
+        host_x86_OR8_REG_IMM(block, dest_reg, (uint8_t) uop->imm_data);
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("OR_IMM_JCC_DEST %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
+#    endif
+    uop->p = host_x86_Jcc_long(block, uop->cc);
+    return 0;
+}
+
+static int
+codegen_XOR_IMM_JCC_DEST(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg   = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_L(dest_size) && REG_IS_L(src_size)) {
+        if (dest_reg != src_reg)
+            host_x86_MOV32_REG_REG(block, dest_reg, src_reg);
+        host_x86_XOR32_REG_IMM(block, dest_reg, uop->imm_data);
+    } else if (REG_IS_W(dest_size) && REG_IS_W(src_size)) {
+        if (dest_reg != src_reg)
+            host_x86_MOV16_REG_REG(block, dest_reg, src_reg);
+        host_x86_XOR16_REG_IMM(block, dest_reg, (uint16_t) uop->imm_data);
+    } else if (REG_IS_B(dest_size) && REG_IS_B(src_size)) {
+        if (dest_reg != src_reg)
+            host_x86_MOV8_REG_REG(block, dest_reg, src_reg);
+        host_x86_XOR8_REG_IMM(block, dest_reg, (uint8_t) uop->imm_data);
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("XOR_IMM_JCC_DEST %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
+#    endif
+    uop->p = host_x86_Jcc_long(block, uop->cc);
+    return 0;
+}
+
+static int
+codegen_SHL_IMM_JCC_DEST(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg   = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_L(dest_size) && REG_IS_L(src_size)) {
+        if (dest_reg != src_reg)
+            host_x86_MOV32_REG_REG(block, dest_reg, src_reg);
+        host_x86_SHL32_IMM(block, dest_reg, uop->imm_data);
+    } else if (REG_IS_W(dest_size) && REG_IS_W(src_size)) {
+        if (dest_reg != src_reg)
+            host_x86_MOV16_REG_REG(block, dest_reg, src_reg);
+        host_x86_SHL16_IMM(block, dest_reg, uop->imm_data);
+    } else if (REG_IS_B(dest_size) && REG_IS_B(src_size)) {
+        if (dest_reg != src_reg)
+            host_x86_MOV8_REG_REG(block, dest_reg, src_reg);
+        host_x86_SHL8_IMM(block, dest_reg, uop->imm_data);
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("SHL_IMM_JCC_DEST %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
+#    endif
+    uop->p = host_x86_Jcc_long(block, uop->cc);
+    return 0;
+}
+
+static int
+codegen_SHR_IMM_JCC_DEST(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg   = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_L(dest_size) && REG_IS_L(src_size)) {
+        if (dest_reg != src_reg)
+            host_x86_MOV32_REG_REG(block, dest_reg, src_reg);
+        host_x86_SHR32_IMM(block, dest_reg, uop->imm_data);
+    } else if (REG_IS_W(dest_size) && REG_IS_W(src_size)) {
+        if (dest_reg != src_reg)
+            host_x86_MOV16_REG_REG(block, dest_reg, src_reg);
+        host_x86_SHR16_IMM(block, dest_reg, uop->imm_data);
+    } else if (REG_IS_B(dest_size) && REG_IS_B(src_size)) {
+        if (dest_reg != src_reg)
+            host_x86_MOV8_REG_REG(block, dest_reg, src_reg);
+        host_x86_SHR8_IMM(block, dest_reg, uop->imm_data);
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("SHR_IMM_JCC_DEST %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
+#    endif
+    uop->p = host_x86_Jcc_long(block, uop->cc);
+    return 0;
+}
+
+static int
+codegen_SAR_IMM_JCC_DEST(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg   = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_L(dest_size) && REG_IS_L(src_size)) {
+        if (dest_reg != src_reg)
+            host_x86_MOV32_REG_REG(block, dest_reg, src_reg);
+        host_x86_SAR32_IMM(block, dest_reg, uop->imm_data);
+    } else if (REG_IS_W(dest_size) && REG_IS_W(src_size)) {
+        if (dest_reg != src_reg)
+            host_x86_MOV16_REG_REG(block, dest_reg, src_reg);
+        host_x86_SAR16_IMM(block, dest_reg, uop->imm_data);
+    } else if (REG_IS_B(dest_size) && REG_IS_B(src_size)) {
+        if (dest_reg != src_reg)
+            host_x86_MOV8_REG_REG(block, dest_reg, src_reg);
+        host_x86_SAR8_IMM(block, dest_reg, uop->imm_data);
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("SAR_IMM_JCC_DEST %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
+#    endif
+    uop->p = host_x86_Jcc_long(block, uop->cc);
+    return 0;
+}
+
+static int
+codegen_CMN_JCC_DEST(codeblock_t *block, uop_t *uop)
+{
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_L(src_size_a) && REG_IS_L(src_size_b)) {
+        host_x86_MOV32_REG_REG(block, REG_ECX, src_reg_a);
+        host_x86_ADD32_REG_REG(block, REG_ECX, src_reg_b);
+    } else if (REG_IS_W(src_size_a) && REG_IS_W(src_size_b)) {
+        host_x86_MOV16_REG_REG(block, REG_ECX, src_reg_a);
+        host_x86_ADD16_REG_REG(block, REG_ECX, src_reg_b);
+    } else if (REG_IS_B(src_size_a) && REG_IS_B(src_size_b)) {
+        host_x86_MOV8_REG_REG(block, REG_ECX, src_reg_a);
+        host_x86_ADD8_REG_REG(block, REG_ECX, src_reg_b);
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("CMN_JCC_DEST %02x %02x\n", uop->src_reg_a_real, uop->src_reg_b_real);
+#    endif
+    uop->p = host_x86_Jcc_long(block, uop->cc);
+    return 0;
+}
+
+static int
+codegen_CMN_SET(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_L(src_size_a) && REG_IS_L(src_size_b)) {
+        host_x86_MOV32_REG_REG(block, REG_ECX, src_reg_a);
+        host_x86_ADD32_REG_REG(block, REG_ECX, src_reg_b);
+    } else if (REG_IS_W(src_size_a) && REG_IS_W(src_size_b)) {
+        host_x86_MOV16_REG_REG(block, REG_ECX, src_reg_a);
+        host_x86_ADD16_REG_REG(block, REG_ECX, src_reg_b);
+    } else if (REG_IS_B(src_size_a) && REG_IS_B(src_size_b)) {
+        host_x86_MOV8_REG_REG(block, REG_ECX, src_reg_a);
+        host_x86_ADD8_REG_REG(block, REG_ECX, src_reg_b);
+    } else
+        fatal("CMN_SET %02x %02x\n", uop->src_reg_a_real, uop->src_reg_b_real);
+    if (!REG_IS_L(dest_size))
+        fatal("CMN_SET dest %02x\n", uop->dest_reg_a_real);
+
+    host_x86_SETcc_REG(block, uop->imm_data, REG_ECX);
+    host_x86_MOVZX_REG_32_8(block, dest_reg, REG_ECX);
+    return 0;
+}
 static int
 codegen_TEST_SET(codeblock_t *block, uop_t *uop)
 {
@@ -6018,6 +6219,27 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_AND_IMM_JCC_DEST &
         UOP_MASK]
     = codegen_AND_IMM_JCC_DEST,
+    [UOP_OR_IMM_JCC_DEST &
+        UOP_MASK]
+    = codegen_OR_IMM_JCC_DEST,
+    [UOP_XOR_IMM_JCC_DEST &
+        UOP_MASK]
+    = codegen_XOR_IMM_JCC_DEST,
+    [UOP_SHL_IMM_JCC_DEST &
+        UOP_MASK]
+    = codegen_SHL_IMM_JCC_DEST,
+    [UOP_SHR_IMM_JCC_DEST &
+        UOP_MASK]
+    = codegen_SHR_IMM_JCC_DEST,
+    [UOP_SAR_IMM_JCC_DEST &
+        UOP_MASK]
+    = codegen_SAR_IMM_JCC_DEST,
+    [UOP_CMN_JCC_DEST &
+        UOP_MASK]
+    = codegen_CMN_JCC_DEST,
+    [UOP_CMN_SET &
+        UOP_MASK]
+    = codegen_CMN_SET,
     [UOP_CMP_IMM_SET &
         UOP_MASK]
     = codegen_CMP_IMM_SET,

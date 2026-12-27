@@ -185,26 +185,30 @@ extern codegen_link_slot_t codegen_link_targets[CODEGEN_LINK_TARGETS];
 #    define DIRECT_EDGE_CROSS_PAGE   (1u << 2)
 #    define DIRECT_EDGE_PATCHED      (1u << 3)
 #    define DIRECT_EDGE_FALLBACK     (1u << 4)
+#    define DIRECT_EDGE_SIBLING      (1u << 5)
 
 typedef struct codegen_direct_edge_t {
-    uint8_t *patch_jmp;     /* Ptr to 4-byte rel32 in JMP rel32 */
-    uint8_t *patch_imm;     /* For MRU edge: ptr to 4-byte imm32 in CMP [RBP+pc], imm32; else NULL */
-    uint8_t *resolve_stub;  /* Unpatched target: cold_resolve_stub or cold_indirect_slow */
-    uint8_t *fallback_stub; /* Permanent-ineligible target: cold_link_fallback */
-    uint32_t src_block;     /* Owning source block number */
-    uint32_t dst_block;     /* Patched target block number (0 if unpatched) */
-    uint32_t target_pc;     /* Static target EIP (or 0xffffffff for MRU) */
-    uint16_t expected_npxc; /* Expected cpu_state.npxc & 0x0f00 if CHECK_NPXC */
-    uint8_t  slot_idx;      /* Associated slot index 0..CODEGEN_LINK_SLOTS-1 */
-    uint8_t  flags;         /* DIRECT_EDGE_* */
-    uint32_t src_next;      /* Outgoing list per src_block */
-    uint32_t dst_prev;      /* Incoming doubly-linked list per dst_block */
+    uint8_t *patch_jmp;      /* Ptr to 4-byte rel32 in hot JMP rel32 */
+    uint8_t *patch_jmp_slow; /* When flags sunk: ptr to rel32 after flush_stub; else NULL */
+    uint8_t *flush_stub;     /* When flags sunk: stub flushing flags before patch_jmp_slow; else NULL */
+    uint8_t *patch_imm;      /* For MRU/CHECK_NPXC edge: ptr to 4-byte imm32; else NULL */
+    uint8_t *resolve_stub;   /* Unpatched target: cold_resolve_stub or ibtb_probe */
+    uint8_t *fallback_stub;  /* Permanent-ineligible target: cold_link_fallback */
+    uint32_t src_block;      /* Owning source block number */
+    uint32_t dst_block;      /* Patched target block number (0 if unpatched) */
+    uint32_t target_pc;      /* Static target EIP (or 0xffffffff for MRU) */
+    uint16_t expected_npxc;  /* Expected cpu_state.npxc & 0x0f00 if CHECK_NPXC */
+    uint8_t  slot_idx;       /* Associated slot index 0..CODEGEN_LINK_SLOTS-1 */
+    uint8_t  flags;          /* DIRECT_EDGE_* */
+    uint32_t src_next;       /* Outgoing list per src_block */
+    uint32_t dst_prev;       /* Incoming doubly-linked list per dst_block */
     uint32_t dst_next;
-    uint32_t xpage_prev;    /* Active cross-page patched edges doubly-linked list */
+    uint32_t xpage_prev;     /* Active cross-page patched edges doubly-linked list */
     uint32_t xpage_next;
 } codegen_direct_edge_t;
 
-extern uint32_t codegen_direct_edge_register(codeblock_t *src, uint8_t *patch_jmp, uint8_t *patch_imm,
+extern uint32_t codegen_direct_edge_register(codeblock_t *src, uint8_t *patch_jmp, uint8_t *patch_jmp_slow,
+                                             uint8_t *flush_stub, uint8_t *patch_imm,
                                              uint8_t *resolve_stub, uint8_t *fallback_stub,
                                              uint32_t target_pc, uint16_t expected_npxc,
                                              uint8_t slot_idx, uint8_t flags);
@@ -214,6 +218,30 @@ extern void     codegen_direct_unlink_cross_page(void);
 extern void     codegen_direct_unlink_page(struct page_t *page);
 extern void     codegen_direct_unlink_all(void);
 extern void     codegen_direct_reset(void);
+
+#    define CODEGEN_DIRECT_IBTB_BITS 11
+#    define CODEGEN_DIRECT_IBTB_SIZE (1u << CODEGEN_DIRECT_IBTB_BITS)
+#    define CODEGEN_DIRECT_IBTB_MASK (CODEGEN_DIRECT_IBTB_SIZE - 1u)
+
+typedef struct codegen_direct_ibtb_entry_t {
+    uint32_t expected_pc; /* guest cpu_state.pc, or 0xffffffff = empty */
+    uint32_t direct_gen;  /* matches codegen_direct_ibtb.gen (0 = invalid) */
+    void    *entry;       /* target direct_entry */
+} codegen_direct_ibtb_entry_t;
+
+typedef struct codegen_direct_ibtb_state_t {
+    uint32_t                    pad0[14];                          /* offset 0  (56 B) */
+    uint32_t                    gen;                               /* offset 56 (entries - 8) */
+    uint32_t                    pad1;                              /* offset 60 (entries - 4) */
+    codegen_direct_ibtb_entry_t entries[CODEGEN_DIRECT_IBTB_SIZE]; /* offset 64 (64B aligned) */
+} codegen_direct_ibtb_state_t;
+
+extern codegen_direct_ibtb_state_t codegen_direct_ibtb;
+extern uint8_t                     codegen_direct_ibtb_active;
+
+extern void codegen_direct_ibtb_invalidate(void);
+extern void codegen_direct_ibtb_sync_ctx(void);
+extern void codegen_direct_ibtb_populate(codeblock_t *target);
 #endif
 
 /*Byte offset of the link entry from &block->data[BLOCK_START]: the first

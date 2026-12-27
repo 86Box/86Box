@@ -133,6 +133,18 @@ ropJO_common(UNUSED(codeblock_t *block), ir_data_t *ir, uint32_t dest_addr, UNUS
             jump_uop = uop_CMP_JNO_DEST(ir, IREG_flags_op1, IREG_flags_op2);
             break;
 
+#ifdef CODEGEN_BACKEND_HAS_HOST_EFLAGS
+        case FLAGS_ADD8:
+            jump_uop = uop_CMN_JCC_DEST(ir, IREG_flags_op1_B, IREG_flags_op2_B, UOP_CC_NO);
+            break;
+        case FLAGS_ADD16:
+            jump_uop = uop_CMN_JCC_DEST(ir, IREG_flags_op1_W, IREG_flags_op2_W, UOP_CC_NO);
+            break;
+        case FLAGS_ADD32:
+            jump_uop = uop_CMN_JCC_DEST(ir, IREG_flags_op1, IREG_flags_op2, UOP_CC_NO);
+            break;
+#endif
+
         case FLAGS_UNKNOWN:
         default:
             uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_VF_SET);
@@ -172,6 +184,18 @@ ropJNO_common(UNUSED(codeblock_t *block), ir_data_t *ir, uint32_t dest_addr, UNU
         case FLAGS_DEC32:
             jump_uop = uop_CMP_JO_DEST(ir, IREG_flags_op1, IREG_flags_op2);
             break;
+
+#ifdef CODEGEN_BACKEND_HAS_HOST_EFLAGS
+        case FLAGS_ADD8:
+            jump_uop = uop_CMN_JCC_DEST(ir, IREG_flags_op1_B, IREG_flags_op2_B, UOP_CC_O);
+            break;
+        case FLAGS_ADD16:
+            jump_uop = uop_CMN_JCC_DEST(ir, IREG_flags_op1_W, IREG_flags_op2_W, UOP_CC_O);
+            break;
+        case FLAGS_ADD32:
+            jump_uop = uop_CMN_JCC_DEST(ir, IREG_flags_op1, IREG_flags_op2, UOP_CC_O);
+            break;
+#endif
 
         case FLAGS_UNKNOWN:
         default:
@@ -738,8 +762,16 @@ ropJP_common(UNUSED(codeblock_t *block), ir_data_t *ir, uint32_t dest_addr, UNUS
 {
     int jump_uop;
 
-    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_PF_SET);
-    jump_uop = uop_CMP_IMM_JZ_DEST(ir, IREG_temp0, 0);
+#ifdef CODEGEN_BACKEND_HAS_HOST_EFLAGS
+    if (codegen_flags_changed && flags_res_valid()) {
+        codegen_flags_known_use(ir, 0);
+        jump_uop = uop_TEST_REG_JCC_DEST(ir, IREG_flags_res_B, IREG_flags_res_B, UOP_CC_NP);
+    } else
+#endif
+    {
+        uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_PF_SET);
+        jump_uop = uop_CMP_IMM_JZ_DEST(ir, IREG_temp0, 0);
+    }
     jcc_exit(ir, dest_addr);
     uop_set_jump_dest(ir, jump_uop);
     return 0;
@@ -749,8 +781,16 @@ ropJNP_common(UNUSED(codeblock_t *block), ir_data_t *ir, uint32_t dest_addr, UNU
 {
     int jump_uop;
 
-    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_PF_SET);
-    jump_uop = uop_CMP_IMM_JNZ_DEST(ir, IREG_temp0, 0);
+#ifdef CODEGEN_BACKEND_HAS_HOST_EFLAGS
+    if (codegen_flags_changed && flags_res_valid()) {
+        codegen_flags_known_use(ir, 0);
+        jump_uop = uop_TEST_REG_JCC_DEST(ir, IREG_flags_res_B, IREG_flags_res_B, UOP_CC_P);
+    } else
+#endif
+    {
+        uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_PF_SET);
+        jump_uop = uop_CMP_IMM_JNZ_DEST(ir, IREG_temp0, 0);
+    }
     jcc_exit(ir, dest_addr);
     uop_set_jump_dest(ir, jump_uop);
     return 0;
@@ -909,6 +949,18 @@ ropJLE_common(codeblock_t *block, ir_data_t *ir, uint32_t dest_addr, uint32_t ne
     if (codegen_flags_changed && (cpu_state.flags_op != FLAGS_UNKNOWN))
         codegen_flags_known_use(ir, 0);
     switch (codegen_flags_changed ? cpu_state.flags_op : FLAGS_UNKNOWN) {
+#ifdef CODEGEN_BACKEND_HAS_HOST_EFLAGS
+        case FLAGS_ZN8:
+            /*V is always 0: TEST r, r sets SF/ZF and clears OF, so JLE/JNLE is exact*/
+            jump_uop = uop_TEST_REG_JCC_DEST(ir, IREG_flags_res_B, IREG_flags_res_B, do_unroll ? UOP_CC_LE : UOP_CC_NLE);
+            break;
+        case FLAGS_ZN16:
+            jump_uop = uop_TEST_REG_JCC_DEST(ir, IREG_flags_res_W, IREG_flags_res_W, do_unroll ? UOP_CC_LE : UOP_CC_NLE);
+            break;
+        case FLAGS_ZN32:
+            jump_uop = uop_TEST_REG_JCC_DEST(ir, IREG_flags_res, IREG_flags_res, do_unroll ? UOP_CC_LE : UOP_CC_NLE);
+            break;
+#endif
         case FLAGS_SUB8:
         case FLAGS_DEC8:
             if (do_unroll)
@@ -979,6 +1031,17 @@ ropJNLE_common(codeblock_t *block, ir_data_t *ir, uint32_t dest_addr, uint32_t n
     if (codegen_flags_changed && (cpu_state.flags_op != FLAGS_UNKNOWN))
         codegen_flags_known_use(ir, 0);
     switch (codegen_flags_changed ? cpu_state.flags_op : FLAGS_UNKNOWN) {
+#ifdef CODEGEN_BACKEND_HAS_HOST_EFLAGS
+        case FLAGS_ZN8:
+            jump_uop = uop_TEST_REG_JCC_DEST(ir, IREG_flags_res_B, IREG_flags_res_B, do_unroll ? UOP_CC_NLE : UOP_CC_LE);
+            break;
+        case FLAGS_ZN16:
+            jump_uop = uop_TEST_REG_JCC_DEST(ir, IREG_flags_res_W, IREG_flags_res_W, do_unroll ? UOP_CC_NLE : UOP_CC_LE);
+            break;
+        case FLAGS_ZN32:
+            jump_uop = uop_TEST_REG_JCC_DEST(ir, IREG_flags_res, IREG_flags_res, do_unroll ? UOP_CC_NLE : UOP_CC_LE);
+            break;
+#endif
         case FLAGS_SUB8:
         case FLAGS_DEC8:
             if (do_unroll)
@@ -1198,8 +1261,8 @@ ropLOOPE(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint3
     if (codegen_flags_changed && flags_res_valid())
         codegen_flags_known_use(ir, 0);
     if (!codegen_flags_changed || !flags_res_valid()) {
-        uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_ZF_SET);
-        jump_uop2 = uop_CMP_IMM_JZ_DEST(ir, IREG_temp0, 0);
+        int zf_reg = codegen_flags_jcc_read(ir, Z_FLAG);
+        jump_uop2  = uop_CMP_IMM_JZ_DEST(ir, zf_reg, 0);
     } else {
         jump_uop2 = uop_CMP_IMM_JNZ_DEST(ir, IREG_flags_res, 0);
     }
@@ -1233,8 +1296,8 @@ ropLOOPNE(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint
     if (codegen_flags_changed && flags_res_valid())
         codegen_flags_known_use(ir, 0);
     if (!codegen_flags_changed || !flags_res_valid()) {
-        uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_ZF_SET);
-        jump_uop2 = uop_CMP_IMM_JNZ_DEST(ir, IREG_temp0, 0);
+        int zf_reg = codegen_flags_jcc_read(ir, Z_FLAG);
+        jump_uop2  = uop_CMP_IMM_JNZ_DEST(ir, zf_reg, 0);
     } else {
         jump_uop2 = uop_CMP_IMM_JZ_DEST(ir, IREG_flags_res, 0);
     }
@@ -1281,8 +1344,19 @@ setcc_value(ir_data_t *ir, int cc)
                 case FLAGS_DEC32:
                     uop_CMP_SET(ir, IREG_temp0, IREG_flags_op1, IREG_flags_op2, UOP_CC_O ^ neg);
                     return;
+#ifdef CODEGEN_BACKEND_HAS_HOST_EFLAGS
+                case FLAGS_ADD8:
+                    uop_CMN_SET(ir, IREG_temp0, IREG_flags_op1_B, IREG_flags_op2_B, UOP_CC_O ^ neg);
+                    return;
+                case FLAGS_ADD16:
+                    uop_CMN_SET(ir, IREG_temp0, IREG_flags_op1_W, IREG_flags_op2_W, UOP_CC_O ^ neg);
+                    return;
+                case FLAGS_ADD32:
+                    uop_CMN_SET(ir, IREG_temp0, IREG_flags_op1, IREG_flags_op2, UOP_CC_O ^ neg);
+                    return;
+#endif
                 default:
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp0, jit_VF_SET);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_VF_SET);
                     uop_TEST_SET(ir, IREG_temp0, IREG_temp0, UOP_CC_NZ ^ neg);
                     return;
             }
@@ -1304,8 +1378,13 @@ setcc_value(ir_data_t *ir, int cc)
                 case FLAGS_SUB32:
                     uop_CMP_SET(ir, IREG_temp0, IREG_flags_op1, IREG_flags_op2, UOP_CC_B ^ neg);
                     return;
+                case FLAGS_ADD8:
+                case FLAGS_ADD16:
+                case FLAGS_ADD32:
+                    uop_CMP_SET(ir, IREG_temp0, IREG_flags_res, IREG_flags_op1, UOP_CC_B ^ neg);
+                    return;
                 default:
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp0, jit_CF_SET);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_CF_SET);
                     uop_TEST_SET(ir, IREG_temp0, IREG_temp0, UOP_CC_NZ ^ neg);
                     return;
             }
@@ -1314,7 +1393,7 @@ setcc_value(ir_data_t *ir, int cc)
             if (codegen_flags_changed && flags_res_valid())
                 uop_TEST_SET(ir, IREG_temp0, IREG_flags_res, UOP_CC_Z ^ neg);
             else {
-                uop_CALL_FUNC_RESULT(ir, IREG_temp0, jit_ZF_SET);
+                uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_ZF_SET);
                 uop_TEST_SET(ir, IREG_temp0, IREG_temp0, UOP_CC_NZ ^ neg);
             }
             return;
@@ -1337,8 +1416,8 @@ setcc_value(ir_data_t *ir, int cc)
                     uop_CMP_SET(ir, IREG_temp0, IREG_flags_op1, IREG_flags_op2, UOP_CC_BE ^ neg);
                     return;
                 default:
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp1, jit_CF_SET);
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp2, jit_ZF_SET);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp1, jit_CF_SET);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp2, jit_ZF_SET);
                     uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp2);
                     uop_TEST_SET(ir, IREG_temp0, IREG_temp1, UOP_CC_NZ ^ neg);
                     return;
@@ -1377,13 +1456,19 @@ setcc_value(ir_data_t *ir, int cc)
                     uop_TEST_SET(ir, IREG_temp0, IREG_flags_res, UOP_CC_S ^ neg);
                     return;
                 default:
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp0, jit_NF_SET);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_NF_SET);
                     uop_TEST_SET(ir, IREG_temp0, IREG_temp0, UOP_CC_NZ ^ neg);
                     return;
             }
 
         case 0xa: /*P*/
-            uop_CALL_FUNC_RESULT(ir, IREG_temp0, jit_PF_SET);
+#ifdef CODEGEN_BACKEND_HAS_HOST_EFLAGS
+            if (codegen_flags_changed && flags_res_valid()) {
+                uop_TEST_SET(ir, IREG_temp0, IREG_flags_res_B, UOP_CC_P ^ neg);
+                return;
+            }
+#endif
+            uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_PF_SET);
             uop_TEST_SET(ir, IREG_temp0, IREG_temp0, UOP_CC_NZ ^ neg);
             return;
 
@@ -1412,8 +1497,8 @@ setcc_value(ir_data_t *ir, int cc)
                     uop_CMP_SET(ir, IREG_temp0, IREG_flags_op1, IREG_flags_op2, UOP_CC_L ^ neg);
                     return;
                 default:
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp1, NF_SET_01);
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp2, VF_SET_01);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp1, NF_SET_01);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp2, VF_SET_01);
                     uop_CMP_SET(ir, IREG_temp0, IREG_temp1, IREG_temp2, UOP_CC_NZ ^ neg);
                     return;
             }
@@ -1421,6 +1506,17 @@ setcc_value(ir_data_t *ir, int cc)
         case UOP_CC_LE:
         default:
             switch (flags_op) {
+#ifdef CODEGEN_BACKEND_HAS_HOST_EFLAGS
+                case FLAGS_ZN8:
+                    uop_TEST_SET(ir, IREG_temp0, IREG_flags_res_B, UOP_CC_LE ^ neg);
+                    return;
+                case FLAGS_ZN16:
+                    uop_TEST_SET(ir, IREG_temp0, IREG_flags_res_W, UOP_CC_LE ^ neg);
+                    return;
+                case FLAGS_ZN32:
+                    uop_TEST_SET(ir, IREG_temp0, IREG_flags_res, UOP_CC_LE ^ neg);
+                    return;
+#endif
                 case FLAGS_SUB8:
                 case FLAGS_DEC8:
                     uop_CMP_SET(ir, IREG_temp0, IREG_flags_op1_B, IREG_flags_op2_B, UOP_CC_LE ^ neg);
@@ -1435,9 +1531,9 @@ setcc_value(ir_data_t *ir, int cc)
                     return;
                 default:
                     /*Z, or N != V*/
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp1, NF_SET_01);
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp2, VF_SET_01);
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp3, jit_ZF_SET);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp1, NF_SET_01);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp2, VF_SET_01);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp3, jit_ZF_SET);
                     uop_XOR(ir, IREG_temp1, IREG_temp1, IREG_temp2);
                     uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp3);
                     uop_TEST_SET(ir, IREG_temp0, IREG_temp1, UOP_CC_NZ ^ neg);

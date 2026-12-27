@@ -107,15 +107,21 @@ uint32_t codegen_exit_pc_const    = 0;
 
 #            define DIRECT_STUBS_MAX 64
 typedef struct direct_stub_rec_t {
-    int32_t *patch_jmp;
-    uint8_t *patch_imm;
-    int32_t *npxc_miss;
-    int32_t *mru_miss;
-    uint32_t target_pc;
-    uint16_t expected_npxc;
-    uint8_t  slot_idx;
-    uint8_t  is_mru;
-    uint8_t  check_npxc;
+    int32_t            *patch_jmp;
+    int32_t            *patch_jmp_slow;
+    int32_t            *exit_jle;
+    uint8_t            *inline_flush;
+    uint8_t            *patch_imm;
+    int32_t            *npxc_miss;
+    int32_t            *mru_miss;
+    int32_t            *ibtb_miss;
+    uint8_t            *ibtb_probe;
+    uint32_t            target_pc;
+    uint16_t            expected_npxc;
+    uint8_t             slot_idx;
+    uint8_t             is_mru;
+    uint8_t             check_npxc;
+    codegen_lazy_list_t sunk_flags;
 } direct_stub_rec_t;
 
 static direct_stub_rec_t direct_stubs[DIRECT_STUBS_MAX];
@@ -460,7 +466,7 @@ build_store_data(codeblock_t *block, int size)
 static int
 build_store_tracked(codeblock_t *block, int size, uint32_t **to_c, uint32_t **to_c_nopop)
 {
-    uint32_t *done[3];
+    uint32_t *done[4];
     uint32_t *marked[2];
     uint32_t *fast_skip[4];
     uint32_t *tier2;
@@ -616,6 +622,31 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c, uint32_t **to
     host_x86_AND32_REG_IMM(block, REG_ECX, 63);
     host_x86_MOV32_REG_IMM(block, REG_R11, byte_mask);
     host_x86_SHL64_CL(block, REG_R11);
+
+    /*Fast skip for pure immediate/data patches inside a byte-mask code chunk
+      (e.g. CODEBLOCK_NO_IMMEDIATES): when this page owns its byte masks, has
+      no coarse block in chunk R8, has byte-mask code in chunk R8, and NONE of
+      the written bytes R11 overlap byte_code_present_mask[R8], skip setting
+      dirty_mask / byte_dirty_mask and evict_list completely.*/
+    {
+        uint32_t *need_dirty[3];
+
+        host_x86_MOV32_REG_BASE_OFFSET(block, REG_ECX, REG_RSI, offsetof(page_t, byte_masks_own));
+        host_x86_TEST8_REG_IMM(block, REG_ECX, 0xff);
+        need_dirty[0] = host_x86_JZ_long(block);
+        host_x86_MOV64_REG_BASE_OFFSET(block, REG_R9, REG_RSI, offsetof(page_t, code_present_mask));
+        host_x86_TEST64_REG(block, REG_R9, REG_R10);
+        need_dirty[1] = host_x86_JNZ_long(block);
+        host_x86_MOV64_REG_BASE_OFFSET(block, REG_R9, REG_RSI, offsetof(page_t, byte_code_present_mask));
+        host_x86_MOV64_REG_BASE_INDEX_SHIFT(block, REG_R9, REG_R9, REG_R8, 3);
+        host_x86_TEST64_REG(block, REG_R9, REG_R9);
+        need_dirty[2] = host_x86_JZ_long(block); /* pure data chunk: fall through to populate store_fast_mask */
+        host_x86_TEST64_REG(block, REG_R9, REG_R11);
+        done[3] = host_x86_JZ_long(block);
+        for (int c = 0; c < 3; c++)
+            jump_long_here(need_dirty[c]);
+    }
+
     host_x86_MOV64_REG_BASE_OFFSET(block, REG_R9, REG_RSI, offsetof(page_t, byte_dirty_mask));
 #    ifdef CODEGEN_BACKEND_HAS_LINK_SHORT
     /*The link epoch moves if either sets a bit that was clear*/
@@ -691,7 +722,7 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c, uint32_t **to
     host_x86_POP(block, REG_RDX);
     host_x86_POP(block, REG_RAX);
 
-    for (int c = 0; c < 3; c++)
+    for (int c = 0; c < 4; c++)
         jump_long_here(done[c]);
     host_x86_XOR32_REG_REG(block, REG_ESI, REG_ESI);
     host_x86_POP(block, REG_R10);
@@ -3038,25 +3069,27 @@ entry_check_emit(codeblock_t *block)
 {
     const codegen_entry_check_t *c = &codegen_entry_check;
 
-    rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) c->dirty);
-    rx_mov_ri64(block, REG_RAX, c->dirty_bits[0]);
-    rx_rm(block, 0, 1, 0x23, REG_RAX, REG_R9, 0); /*AND RAX, dirty[0]*/
-    if (c->dirty_bits[1]) {
-        rx_mov_ri64(block, REG_R8, c->dirty_bits[1]);
-        rx_rm(block, 0, 1, 0x23, REG_R8, REG_R9, 8); /*AND R8, dirty[1]*/
-        rx_rr(block, 0, 1, 0x09, REG_R8, REG_RAX);   /*OR RAX, R8*/
-    }
-    rx_patch(rx_jcc(block, RX_CC_NZ), codegen_exit_rout);
+    /*Keep the entire entry check in one allocator chunk so all patchable
+      version-miss branches stay contiguous.*/
+    codegen_alloc(block, 48 + c->nr * 32);
     lx_abs(block, 0, 1, 0x8b, REG_R8, c->exec_slot);
     rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) c->exec);
     rx_rr(block, 0, 1, 0x39, REG_R9, REG_R8); /*CMP R8, R9*/
     rx_patch(rx_jcc(block, RX_CC_NZ), codegen_exit_rout);
+    /*Chained sibling entry: caller already verified R8 == c->exec.*/
+    if (c->chain_entry_out)
+        *c->chain_entry_out = rx_here();
     rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) c->chk);
     for (int n = 0; n < c->nr; n++) {
+        int32_t *jm;
+
         rx_rm(block, 0, 1, 0x8b, REG_RAX, REG_R8, (int32_t) (c->offset + c->word[n] * 8));
         rx_rm(block, 0, 1, 0x33, REG_RAX, REG_R9, n * 16);     /*XOR RAX, the bytes*/
         rx_rm(block, 0, 1, 0x85, REG_RAX, REG_R9, n * 16 + 8); /*TEST RAX, the mask*/
-        rx_patch(rx_jcc(block, RX_CC_NZ), codegen_exit_rout);
+        jm = rx_jcc(block, RX_CC_NZ);
+        rx_patch(jm, codegen_exit_rout);
+        if (c->miss_jmps)
+            c->miss_jmps[n] = jm;
     }
 }
 #    endif
@@ -3161,27 +3194,38 @@ void
 codegen_link_direct_exit(codeblock_t *block, uint32_t target_pc)
 {
     if (direct_stubs_nr >= DIRECT_STUBS_MAX) {
+        if (codegen_exit_sunk_flags.nr) {
+            codegen_reg_lazy_stores(block, &codegen_exit_sunk_flags);
+            codegen_exit_sunk_flags.nr = 0;
+        }
         codegen_link_exit(block);
         return;
     }
 
     const uint8_t slot_idx   = (uint8_t) (link_site++ % CODEGEN_LINK_SLOTS);
     const int     check_npxc = codegen_fpu_rc_modified ? 1 : 0;
+    const int     has_sunk   = codegen_exit_sunk_flags.nr != 0;
     uint8_t      *patch_imm  = NULL;
     int32_t      *npxc_miss  = NULL;
+    int32_t      *exit_jle   = NULL;
+    int32_t      *patch_jmp_slow = NULL;
+    uint8_t      *inline_flush   = NULL;
 
     /* Keep all exit instructions in one chunk so patch_jmp never splits. */
-    codegen_alloc(block, check_npxc ? 64 : 36);
+    codegen_alloc(block, (check_npxc ? 64 : 44) + (has_sunk ? codegen_exit_sunk_flags.nr * 24 : 0));
 
     const int cyc_reg = codegen_cycles_host_reg;
     codegen_cycles_host_reg = -1;
+    codegen_pc_host_reg     = -1;
     if (cyc_reg >= 0) {
         lx_abs(block, 0, 0, 0x3b, cyc_reg, (void *) &cpu_events.direct_limit);
     } else {
         host_x86_MOV32_REG_ABS(block, REG_EAX, &cpu_state._cycles);
         lx_abs(block, 0, 0, 0x3b, REG_RAX, (void *) &cpu_events.direct_limit);
     }
-    rx_patch(rx_jcc(block, LX_CC_LE), codegen_exit_rout);
+    exit_jle = rx_jcc(block, LX_CC_LE);
+    if (!has_sunk)
+        rx_patch(exit_jle, codegen_exit_rout);
 
     if (check_npxc) {
         /* MOVZX EAX, word [RBP + npxc]; AND EAX, 0x0f00; CMP EAX, imm32(patchable); JNE resolve */
@@ -3193,17 +3237,34 @@ codegen_link_direct_exit(codeblock_t *block, uint32_t target_pc)
     }
 
     int32_t *patch_jmp = rx_jmp(block);
+    if (has_sunk) {
+        /* Inline sunk flag stores: when the linked target does NOT kill all
+           flags, patch_jmp is overwritten with a 5-byte NOP so execution falls
+           straight through into these stores and patch_jmp_slow (zero extra
+           taken branches). When the target kills all flags, patch_jmp jumps
+           directly over them to target_entry. */
+        inline_flush = rx_here();
+        codegen_reg_lazy_stores(block, &codegen_exit_sunk_flags);
+        patch_jmp_slow = rx_jmp(block);
+    }
 
     direct_stub_rec_t *s = &direct_stubs[direct_stubs_nr++];
     s->patch_jmp         = patch_jmp;
+    s->patch_jmp_slow    = patch_jmp_slow;
+    s->exit_jle          = exit_jle;
+    s->inline_flush      = inline_flush;
     s->patch_imm         = patch_imm;
     s->npxc_miss         = npxc_miss;
     s->mru_miss          = NULL;
+    s->ibtb_miss         = NULL;
+    s->ibtb_probe        = NULL;
     s->target_pc         = target_pc;
     s->expected_npxc     = 0xffffu;
     s->slot_idx          = slot_idx;
     s->is_mru            = 0;
     s->check_npxc        = (uint8_t) check_npxc;
+    s->sunk_flags        = codegen_exit_sunk_flags;
+    codegen_exit_sunk_flags.nr = 0;
 }
 
 void
@@ -3217,33 +3278,75 @@ codegen_link_mru_exit(codeblock_t *block)
     const uint8_t slot_idx = (uint8_t) (link_site++ % CODEGEN_LINK_SLOTS);
     const int32_t pc_disp  = rx_state(&cpu_state.pc);
 
-    codegen_alloc(block, 48);
+    codegen_alloc(block, 128);
     const int cyc_reg = codegen_cycles_host_reg;
+    int       pc_reg  = codegen_pc_host_reg;
     codegen_cycles_host_reg = -1;
+    codegen_pc_host_reg     = -1;
     if (cyc_reg >= 0) {
         lx_abs(block, 0, 0, 0x3b, cyc_reg, (void *) &cpu_events.direct_limit);
     } else {
         host_x86_MOV32_REG_ABS(block, REG_EAX, &cpu_state._cycles);
         lx_abs(block, 0, 0, 0x3b, REG_RAX, (void *) &cpu_events.direct_limit);
+        if (pc_reg == REG_RAX)
+            pc_reg = -1;
     }
     rx_patch(rx_jcc(block, LX_CC_LE), codegen_exit_rout);
-    /* CMP dword ptr [RBP + disp8(cpu_state.pc)], imm32(0xffffffff) */
+
+    /* Monomorphic MRU fast path: CMP dword [RBP + pc], imm32; JNE +5; JMP rel32(target) */
     uint8_t cmp_pc[7] = { 0x81, 0x7d, (uint8_t) (int8_t) pc_disp, 0xff, 0xff, 0xff, 0xff };
     rx_bytes(block, cmp_pc, 7);
     uint8_t *patch_imm = &block_write_data[block_pos - 4];
-    int32_t *mru_miss  = rx_jcc(block, RX_CC_NZ);
-    int32_t *patch_jmp = rx_jmp(block);
+    uint8_t  jne_short[2] = { 0x75, 0x05 }; /* JNE short +5 -> falls into ibtb_probe */
+    rx_bytes(block, jne_short, 2);
+    int32_t *patch_jmp  = rx_jmp(block);
+    uint8_t *ibtb_probe = rx_here();
 
-    direct_stub_rec_t *s = &direct_stubs[direct_stubs_nr++];
-    s->patch_jmp         = patch_jmp;
-    s->patch_imm         = patch_imm;
-    s->npxc_miss         = NULL;
-    s->mru_miss          = mru_miss;
-    s->target_pc         = 0xffffffffu;
-    s->expected_npxc     = 0;
-    s->slot_idx          = slot_idx;
-    s->is_mru            = 1;
-    s->check_npxc        = 0;
+    /* Inline polymorphic fast path: 2048-entry L1 Direct IBTB */
+    if (pc_reg >= 0) {
+        if (pc_reg != REG_RAX)
+            rx_rr(block, 0, 0, 0x89, pc_reg, REG_RAX); /* MOV EAX, pc_reg (zero-ext to RAX, avoids STLF!) */
+        else
+            rx_rr(block, 0, 0, 0x89, REG_RAX, REG_RAX); /* zero-extend EAX -> RAX */
+    } else {
+        rx_rm(block, 0, 0, 0x8b, REG_RAX, REG_RBP, pc_disp); /* EAX = pc (zero-ext to RAX) */
+    }
+    rx_mov_ri64(block, REG_R11, (uint64_t) (uintptr_t) &codegen_direct_ibtb.entries[0]);
+    rx_rm(block, 0, 0, 0x8b, REG_RDX, REG_R11, -8); /* EDX = direct_gen */
+    host_x86_SHL64_IMM(block, REG_RDX, 32);
+    rx_rr(block, 0, 1, 0x09, REG_RDX, REG_RAX); /* RAX = pc | (gen << 32) */
+
+    /* Direct IBTB lookup: idx = ((EAX ^ (EAX >> 6)) & MASK) << 4 */
+    rx_rr(block, 0, 0, 0x89, REG_RAX, REG_RCX);
+    rx_shift_ri(block, 5, REG_RCX, 6);
+    rx_rr(block, 0, 0, 0x31, REG_RAX, REG_RCX);
+    rx_alu_ri(block, 0, 4, REG_RCX, CODEGEN_DIRECT_IBTB_MASK);
+    rx_shift_ri(block, 4, REG_RCX, 4);
+    {
+        static const uint8_t cmp_ibtb[4] = { 0x49, 0x3b, 0x04, 0x0b };       /* CMP RAX, [R11+RCX] */
+        static const uint8_t jmp_ibtb[5] = { 0x41, 0xff, 0x64, 0x0b, 0x08 }; /* JMP [R11+RCX+8] */
+
+        rx_bytes(block, cmp_ibtb, 4);
+        int32_t *ibtb_miss = rx_jcc(block, RX_CC_NZ);
+        rx_bytes(block, jmp_ibtb, 5);
+
+        direct_stub_rec_t *s = &direct_stubs[direct_stubs_nr++];
+        s->patch_jmp         = patch_jmp;
+        s->patch_jmp_slow    = NULL;
+        s->exit_jle          = NULL;
+        s->inline_flush      = NULL;
+        s->patch_imm         = patch_imm;
+        s->npxc_miss         = NULL;
+        s->mru_miss          = NULL;
+        s->ibtb_miss         = ibtb_miss;
+        s->ibtb_probe        = ibtb_probe;
+        s->target_pc         = 0xffffffffu;
+        s->expected_npxc     = 0;
+        s->slot_idx          = slot_idx;
+        s->is_mru            = 1;
+        s->check_npxc        = 0;
+        s->sunk_flags.nr     = 0;
+    }
 }
 
 void
@@ -3260,11 +3363,38 @@ codegen_direct_stubs_emit(codeblock_t *block)
             uint8_t *slow_stub = rx_here();
             host_x86_MOV64_REG_ADDR(block, REG_RAX, slot);
             host_x86_JMP(block, codegen_link_rout);
-            rx_patch(s->mru_miss, slow_stub);
-            rx_patch(s->patch_jmp, slow_stub);
-            codegen_direct_edge_register(block, (uint8_t *) s->patch_jmp, s->patch_imm,
-                                         slow_stub, slow_stub, 0xffffffffu, 0,
-                                         s->slot_idx, DIRECT_EDGE_INDIRECT_MRU);
+            if (s->mru_miss)
+                rx_patch(s->mru_miss, slow_stub);
+            if (s->ibtb_miss)
+                rx_patch(s->ibtb_miss, slow_stub);
+            rx_patch(s->patch_jmp, s->ibtb_probe ? s->ibtb_probe : slow_stub);
+            codegen_direct_edge_register(block, (uint8_t *) s->patch_jmp, NULL, NULL, s->patch_imm,
+                                         s->ibtb_probe ? s->ibtb_probe : slow_stub, slow_stub,
+                                         0xffffffffu, 0, s->slot_idx, DIRECT_EDGE_INDIRECT_MRU);
+        } else if (s->sunk_flags.nr) {
+            static const uint8_t nop5[5] = { 0x0f, 0x1f, 0x44, 0x00, 0x00 };
+
+            codegen_alloc(block, 56 + s->sunk_flags.nr * 24);
+            uint8_t *exit_flags_stub = rx_here();
+            codegen_reg_lazy_stores(block, &s->sunk_flags);
+            host_x86_JMP(block, codegen_exit_rout);
+            rx_patch(s->exit_jle, exit_flags_stub);
+
+            uint8_t *resolve_stub = rx_here();
+            rx_mov_ri64(block, REG_RAX, (uint64_t) ((uintptr_t) slot | 1u));
+            host_x86_JMP(block, codegen_exit_rout_keep_rax);
+            uint8_t *fallback_stub = rx_here();
+            host_x86_MOV64_REG_ADDR(block, REG_RAX, slot);
+            host_x86_JMP(block, codegen_link_rout);
+
+            memcpy(((uint8_t *) s->patch_jmp) - 1, nop5, 5);
+            rx_patch(s->patch_jmp_slow, resolve_stub);
+            const uint8_t flags = s->check_npxc ? DIRECT_EDGE_CHECK_NPXC : 0;
+            if (!codegen_direct_edge_register(block, (uint8_t *) s->patch_jmp, (uint8_t *) s->patch_jmp_slow,
+                                              s->inline_flush, s->patch_imm, resolve_stub, fallback_stub,
+                                              s->target_pc, s->expected_npxc, s->slot_idx, flags)) {
+                rx_patch(s->patch_jmp_slow, fallback_stub);
+            }
         } else {
             codegen_alloc(block, 40);
             uint8_t *resolve_stub = rx_here();
@@ -3277,8 +3407,8 @@ codegen_direct_stubs_emit(codeblock_t *block)
                 rx_patch(s->npxc_miss, resolve_stub);
             rx_patch(s->patch_jmp, resolve_stub);
             const uint8_t flags = s->check_npxc ? DIRECT_EDGE_CHECK_NPXC : 0;
-            if (!codegen_direct_edge_register(block, (uint8_t *) s->patch_jmp, s->patch_imm,
-                                              resolve_stub, fallback_stub, s->target_pc,
+            if (!codegen_direct_edge_register(block, (uint8_t *) s->patch_jmp, NULL, NULL,
+                                              s->patch_imm, resolve_stub, fallback_stub, s->target_pc,
                                               s->expected_npxc, s->slot_idx, flags)) {
                 if (s->npxc_miss)
                     rx_patch(s->npxc_miss, fallback_stub);

@@ -492,8 +492,16 @@
 #define UOP_TEST_IMM_JNZ_DEST_COLD   (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xed | UOP_TYPE_COLD | UOP_TYPE_JUMP)
 /*UOP_LEA - dest_reg = (src_reg_a ? src_reg_a : 0) + (src_reg_b ? (src_reg_b << cc) : 0) + imm_data*/
 #define UOP_LEA                      (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xee)
+/*Additional fused ALU/shift + Jcc and ADD-flags (CMN) uops (M9.3)*/
+#define UOP_OR_IMM_JCC_DEST          (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xef | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_XOR_IMM_JCC_DEST         (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xf0 | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_SHL_IMM_JCC_DEST         (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xf1 | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_SHR_IMM_JCC_DEST         (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xf2 | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_SAR_IMM_JCC_DEST         (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xf3 | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+#define UOP_CMN_JCC_DEST             (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xf4 | UOP_TYPE_ORDER_BARRIER | UOP_TYPE_JUMP)
+#define UOP_CMN_SET                  (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xf5)
 
-#define UOP_MAX     0xef
+#define UOP_MAX     0xf6
 
 #define UOP_INVALID 0xff
 
@@ -1507,6 +1515,21 @@ uop_gen_mem_src3_imm(uint32_t uop_type, ir_data_t *ir, int seg_reg, int src_reg_
 #define uop_TEST_JS_DEST(ir, src_reg)                                    uop_gen_reg_src1(UOP_TEST_JS_DEST, ir, src_reg)
 #define uop_CMP_SET(ir, dst_reg, src_reg_a, src_reg_b, cc)               uop_gen_reg_dst_src2_imm(UOP_CMP_SET, ir, dst_reg, src_reg_a, src_reg_b, cc)
 #define uop_TEST_SET(ir, dst_reg, src_reg, cc)                           uop_gen_reg_dst_src1_imm(UOP_TEST_SET, ir, dst_reg, src_reg, cc)
+static inline int
+uop_TEST_REG_JCC_DEST(ir_data_t *ir, int src_reg_a, int src_reg_b, uint8_t cc)
+{
+    int idx = uop_gen_reg_src2(UOP_TEST_REG_JCC_DEST, ir, src_reg_a, src_reg_b);
+    ir->uops[idx].cc = cc;
+    return idx;
+}
+static inline int
+uop_CMN_JCC_DEST(ir_data_t *ir, int src_reg_a, int src_reg_b, uint8_t cc)
+{
+    int idx = uop_gen_reg_src2(UOP_CMN_JCC_DEST, ir, src_reg_a, src_reg_b);
+    ir->uops[idx].cc = cc;
+    return idx;
+}
+#define uop_CMN_SET(ir, dst_reg, src_reg_a, src_reg_b, cc)               uop_gen_reg_dst_src2_imm(UOP_CMN_SET, ir, dst_reg, src_reg_a, src_reg_b, cc)
 #define uop_BSWAP(ir, dst_reg, src_reg)                                  uop_gen_reg_dst_src1(UOP_BSWAP, ir, dst_reg, src_reg)
 #define uop_IMUL(ir, dst_reg, src_reg_a, src_reg_b)                      uop_gen_reg_dst_src2(UOP_IMUL, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_IMUL_OV(ir, dst_reg, src_reg_a, src_reg_b)                   uop_gen_reg_dst_src2(UOP_IMUL_OV, ir, dst_reg, src_reg_a, src_reg_b)

@@ -568,6 +568,7 @@ int codegen_reg_find_lazy_imm(int ireg, uint32_t *imm_out);
 void codegen_reg_invalidate_x87_for_mmx(void);
 /*Host GPR still holding cpu_state._cycles immediately after codegen_reg_flush_invalidate(), or -1*/
 extern int codegen_cycles_host_reg;
+extern int codegen_pc_host_reg;
 /*Bitmask of host FP register numbers (1 << reg) currently holding a valid IR register*/
 uint16_t codegen_reg_live_fp_host_mask(void);
 /*Bitmask of host FP register numbers (1 << reg) currently live and HOST_REG_FLAG_CALL_VOLATILE*/
@@ -630,6 +631,14 @@ int  codegen_reg_drop_and_defer_imm(codeblock_t *block, ir_reg_t ir_reg, uint32_
 /*Defer a MOV/MOVZX into IREG_flags_res/op1/op2 (refcount==0) when src is in a host GPR.
   Returns 1 if deferred, 0 if caller should emit normally.*/
 int  codegen_reg_defer_copy(codeblock_t *block, ir_reg_t dest_ir, ir_reg_t src_ir, int is_movzx);
+/*Discard any pending/dirty IREG_oldpc before a normal non-faulting exit.*/
+void codegen_reg_discard_oldpc(void);
+#    ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
+/*Flush/invalidate all registers as codegen_reg_flush_invalidate(), but sink
+  dirty/pending flags_{op,res,op1,op2} stores into sunk_flags for direct exits.*/
+void codegen_reg_flush_invalidate_sink_flags(struct ir_data_t *ir, codeblock_t *block, codegen_lazy_list_t *sunk_flags, int avoid_eax);
+extern codegen_lazy_list_t codegen_exit_sunk_flags;
+#    endif
 /*Drop dead flags_* (bit 0=flags_op, 1=flags_res, 2=flags_op1, 3=flags_op2) from
   lazy_pending and dead host slots without storing them.*/
 void codegen_reg_kill_dead_flags(uint8_t kill_mask);

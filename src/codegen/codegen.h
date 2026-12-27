@@ -160,6 +160,10 @@ extern uint8_t codegen_peekb(uint32_t addr);
   writes do not mark it and the check compares its bytes with memory on every
   entry instead (CODEGEN_BACKEND_HAS_ENTRY_CHECK)*/
 #define CODEBLOCK_CHECKED 0x200
+/*Code block's first flag-touching op overwrites all 6 arithmetic flags before
+  any flag read or potential fault/exit, allowing direct-link callers to skip
+  flushing dirty flags_{op,res,op1,op2} on hot direct transitions.*/
+#define CODEBLOCK_KILLS_ALL_FLAGS 0x400
 
 #define BLOCK_PC_INVALID        0xffffffff
 
@@ -450,6 +454,10 @@ typedef struct codegen_entry_check_t {
     int             nr;
     const uint8_t  *word;
     const uint64_t *chk;
+#if defined(__amd64__) || defined(_M_X64)
+    int32_t       **miss_jmps;
+    uint8_t       **chain_entry_out;
+#endif
 } codegen_entry_check_t;
 extern codegen_entry_check_t codegen_entry_check;
 /*Delete a random code block to free memory. This is obviously quite expensive, and
