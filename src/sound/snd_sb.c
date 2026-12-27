@@ -7794,6 +7794,7 @@ ess_solo1_legacy_init(void)
     sb_dsp_setdma16_supported(&ess->dsp, 0);
     sb_dsp_irq_attach(&ess->dsp, ess_solo1_legacy_dsp_irq, ess);
     ess_solo1_mixer_reset(ess);
+    ess->mixer_ess.regs[0x7d] = 0x08;
 
     ess->mixer_ess.input_filter  = 1;
     ess->mixer_ess.output_filter = 1;
@@ -8167,6 +8168,7 @@ sb_close(void *priv)
         sb->aic6360 = NULL;
     }
 
+    free(sb->mpu);
     free(sb);
 }
 

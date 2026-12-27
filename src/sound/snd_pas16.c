@@ -3979,6 +3979,7 @@ pas16_close(void *priv)
     sound_source_remove(pas16->src_music);
     sound_line_monitor_remove(pas16->line_mon);
 
+    free(pas16->mpu);
     free(pas16);
 
     pas16_next = 0;
