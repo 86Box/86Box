@@ -734,7 +734,7 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
             const auto version = dc.findChild<QComboBox *>("firmware")->currentData().toString().toUtf8();
 
             CourierSettings editor(courier_image.isEmpty() ? CourierSettings::load(instance) : courier_image,
-                                   CourierSettings::loadFirmware(device_get_bios_file(device, version.constData(), 0)), &dc);
+                                   CourierSettings::loadFirmware(instance, device_get_bios_file(device, version.constData(), 0)), &dc);
             if (editor.exec() == QDialog::Accepted)
                 courier_image = editor.image();
         });

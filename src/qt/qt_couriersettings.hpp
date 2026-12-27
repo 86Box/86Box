@@ -38,7 +38,8 @@ public:
        internal one for 0. A modem never used has the factory settings. */
     static QByteArray load(int port);
     static bool       save(int port, const QByteArray &image);
-    static QByteArray loadFirmware(const char *file);
+    /* Its firmware, from that file, or as the modem has updated it. */
+    static QByteArray loadFirmware(int port, const char *file);
 
 private:
     using Choices = QList<QPair<QString, int>>;
