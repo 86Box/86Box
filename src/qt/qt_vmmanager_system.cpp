@@ -1443,6 +1443,11 @@ VMManagerSystem::processStatusChanged()
         process_status  = VMManagerSystem::ProcessStatus::Stopped;
         window_obscured = false;
         settingsOnly    = false;
+        // Clean up the manager socket after the VM process exits
+        if (socket_server && serverIsRunning) {
+            socket_server->stopServer();
+            serverIsRunning = false;
+        }
     }
     emit itemDataChanged();
     emit clientProcessStatusChanged();
