@@ -25,6 +25,9 @@
 
 #include "resid-fp/resample/TwoPassSincResampler.h"
 #include "resid-fp/resample/ZeroOrderResampler.h"
+/* siddefs-fp.h and 86box.h each define these. */
+#undef LIKELY
+#undef UNLIKELY
 #include "ymfm/ymfm.h"
 #include "ymfm/ymfm_opn.h"
 
