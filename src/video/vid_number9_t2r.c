@@ -1045,6 +1045,7 @@ t2r_line(t2r_t *t2r, int opc)
     int        inc_minor;
     int        inc_major;
     int        ymajor;
+    int        tie;
     int        count;
     int        entered = 0;
 
@@ -1061,6 +1062,13 @@ t2r_line(t2r_t *t2r, int opc)
     sy     = (ey >= y) ? 1 : -1;
     ymajor = dy > dx;
     major  = ymajor ? dy : dx;
+
+    /* LINE steps on an exact tie only when drawing to the right (measured).
+       ELINE goes by the direction of the major axis instead. This is not
+       measured but inferred from the error terms that the NT 4.0 and 2000
+       drivers give: only then do lines in all eight directions get the
+       pixels that GDI asks for. */
+    tie = ((opc == OPC_ELINE) && ymajor) ? (sy > 0) : (sx > 0);
 
     if (opc == OPC_ELINE) {
         err       = REG_X(t2r->de[DE_XY2]);
@@ -1094,7 +1102,7 @@ t2r_line(t2r_t *t2r, int opc)
         }
 
         err += inc_minor;
-        if ((err > 0) || (!err && (sx > 0))) {
+        if ((err > 0) || (!err && tie)) {
             err -= inc_major;
             if (ymajor)
                 x += sx;
@@ -1603,11 +1611,14 @@ t2r_decal(uint32_t texel, uint32_t col, int chip)
     return m;
 }
 
-/* Fog changes alpha too unless AMSK is set (measured at 32 bpp). */
+/* Fog changes alpha too at 32 bpp, unless AMSK is set (measured). At 16 bpp
+   it does not: on screenshots of a real card, fogged cut-out textures keep
+   their holes (the status bar of Turok), which a fogged alpha would carry
+   past the alpha test. */
 static __inline int
-t2r_fog_alpha(const t2r_t *t2r, const t2r_tri_t *t)
+t2r_fog_alpha(const t2r_tri_t *t)
 {
-    return !(t->c3d & C3D_AMSK) && (t2r->chipblend || (t->d.fmt == 2));
+    return !(t->c3d & C3D_AMSK) && (t->d.fmt == 2);
 }
 
 /* A colour in 1/256 of a step, 0 to 255.996. */
@@ -1766,7 +1777,7 @@ t2r_shade(const t2r_t *t2r, const t2r_tri_t *t, const double *v, uint32_t base, 
         uint32_t m = 0;
 
         for (int i = 0; i < 32; i += 8) {
-            if ((i == 24) && !t2r_fog_alpha(t2r, t))
+            if ((i == 24) && !t2r_fog_alpha(t))
                 m |= col & 0xff000000;
             else
                 m |= t2r_lerp8((col >> i) & 0xff, (t->fog >> i) & 0xff, f) << i;
@@ -2087,7 +2098,7 @@ t2r_span(t2r_t *t2r, const t2r_tri_t *t, int xmin, int xmax, int y, const double
         } else if ((acn & 0x03000000) == 0x03000000)
             alpha = 0;
 
-        if ((acn & 0x00080000) && !t2r_cmp(acn >> 16, (c3d & C3D_FEN) && t2r_fog_alpha(t2r, t) ? t2r_lerp8(alpha, t->fog >> 24, t2r_clamp8(v[VF])) : alpha, (t->alpha >> 16) & 0xff))
+        if ((acn & 0x00080000) && !t2r_cmp(acn >> 16, (c3d & C3D_FEN) && t2r_fog_alpha(t) ? t2r_lerp8(alpha, t->fog >> 24, t2r_clamp8(v[VF])) : alpha, (t->alpha >> 16) & 0xff))
             goto next;
 
         if (c3d & C3D_SPE) {
@@ -2101,7 +2112,7 @@ t2r_span(t2r_t *t2r, const t2r_tri_t *t, int xmin, int xmax, int y, const double
             uint32_t f = t2r_clamp8(v[VF]);
 
             col = (t2r_lerp8((col >> 16) & 0xff, (t->fog >> 16) & 0xff, f) << 16) | (t2r_lerp8((col >> 8) & 0xff, (t->fog >> 8) & 0xff, f) << 8) | t2r_lerp8(col & 0xff, t->fog & 0xff, f);
-            if (t2r_fog_alpha(t2r, t))
+            if (t2r_fog_alpha(t))
                 alpha = t2r_lerp8(alpha, t->fog >> 24, f);
         }
         col = (col & 0xffffff) | (alpha << 24);
