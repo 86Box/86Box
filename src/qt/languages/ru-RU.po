@@ -4943,7 +4943,9 @@ msgid "Inaccessible"
 msgstr "Недоступно"
 
 msgid "Inaccessible: only device handlers answer there (reading would have side effects), or the linear page is not present."
-msgstr "Недоступно: там отвечают только обработчики устройств (чтение имело бы побочные эффекты), либо линейная страница отсутствует."
+msgstr ""
+"Недоступна: только обработчики могут отвечать здесь (чтение может вызвать "
+"побочные эффекты), либо линейная страница памяти отсутствует."
 
 msgid "Linear address, register or seg:off"
 msgstr "Линейный адрес, регистр или seg:off"
