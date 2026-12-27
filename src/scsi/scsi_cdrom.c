@@ -791,7 +791,7 @@ scsi_cdrom_update_request_length(scsi_cdrom_t *dev, int len, const int block_len
                 const double dlen     = ((double) dev->max_transfer_len) / ((double) block_len);
                 dev->max_transfer_len = ((uint16_t) floor(dlen)) * block_len;
             } else if ((dev->drv->bus_type == CDROM_BUS_ATAPI) && cdrom_drive_types[dev->drv->type].single_sector_pio) {
-                /* NECCDD.SYS expects a fresh DRQ after each sector on the early NEC 260. */
+                /* NEC_IDE.SYS and NECCDD.SYS expect a fresh DRQ for each CDR-260 sector. */
                 dev->max_transfer_len = block_len;
             } else {
                 /* Round it to the nearest 2048 bytes. */
@@ -2058,12 +2058,15 @@ scsi_cdrom_reset(scsi_common_t *sc)
     scsi_cdrom_t *dev = (scsi_cdrom_t *) sc;
 
     if (dev != NULL) {
+        const int legacy_atapi = scsi_cdrom_on_ide(dev->drv) && cdrom_is_legacy_atapi(dev->drv->type);
+
         scsi_cdrom_rezero(dev);
-        dev->tf->status   = 0;
-        dev->callback     = 0.0;
+        /* The CDR-260 shares the IDE task file and resets with an ATA signature. */
+        dev->tf->status = legacy_atapi ? (READY_STAT | DSC_STAT) : 0;
+        dev->callback   = 0.0;
         scsi_cdrom_set_callback(dev);
         dev->tf->phase          = 1;
-        dev->tf->request_length = 0xeb14;
+        dev->tf->request_length = legacy_atapi ? 0 : 0xeb14;
         dev->packet_status      = PHASE_NONE;
         dev->unit_attention     = 0xff;
         dev->cur_lun            = SCSI_LUN_USE_CDB;
