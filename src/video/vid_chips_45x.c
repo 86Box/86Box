@@ -340,6 +340,18 @@ chips_45x_herc_64k(const chips_45x_t *chips)
 
 static uint32_t
 chips_45x_decode(chips_45x_t *chips, uint32_t addr)
+/* A 256 KB 82C450 card in extended mode is seen by the chip as 512 KB. */
+static uint32_t
+chips_45x_wrap(const chips_45x_t *chips, uint32_t addr, int shift)
+{
+    const svga_t  *svga = &chips->svga;
+    const uint32_t mask = ((chips->type == CHIPS_82C450) && (chips->vram_size == 256) &&
+                           (chips->xr[0x04] & 0x01)) ? 0x7ffff : svga->vram_mask;
+
+    addr &= mask >> (2 - shift);
+    return (addr > (svga->vram_mask >> (2 - shift))) ? 0xffffffff : addr;
+}
+
 {
     const svga_t *svga = &chips->svga;
     uint32_t      half;
@@ -377,7 +389,7 @@ chips_45x_decode(chips_45x_t *chips, uint32_t addr)
 
     /* Display memory addresses wrap around at the installed size; drivers rely on
        this when copying bottom-up, where a map base goes "negative". */
-    return addr & (svga->vram_mask >> (2 - shift));
+    return chips_45x_wrap(chips, addr, shift);
 }
 
 static void
