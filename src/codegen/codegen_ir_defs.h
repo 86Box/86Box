@@ -490,8 +490,10 @@
 #define UOP_REBUILD_C_JOK_DEST_COLD  (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xeb | UOP_TYPE_COLD | UOP_TYPE_JUMP)
 #define UOP_CMP_IMM_JNZ_DEST_COLD    (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xec | UOP_TYPE_COLD | UOP_TYPE_JUMP)
 #define UOP_TEST_IMM_JNZ_DEST_COLD   (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xed | UOP_TYPE_COLD | UOP_TYPE_JUMP)
+/*UOP_LEA - dest_reg = (src_reg_a ? src_reg_a : 0) + (src_reg_b ? (src_reg_b << cc) : 0) + imm_data*/
+#define UOP_LEA                      (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xee)
 
-#define UOP_MAX     0xee
+#define UOP_MAX     0xef
 
 #define UOP_INVALID 0xff
 
@@ -537,6 +539,12 @@ typedef struct uop_t {
     ir_host_reg_t src_reg_a_real, src_reg_b_real, src_reg_c_real;
     int           is_a16;
     uint8_t       cc;
+    /*Bitmask (0, 1, 3, or 7) of contiguous low address bits statically proven
+      to be zero on flat-segment memory ops (codegen_known_align_pass).*/
+    uint8_t       known_align;
+    /*Intra-block page-base CSE / single-lookup RMW metadata (MEM_CSE_*).*/
+    uint8_t       mem_cse_flags;
+    uint8_t       mem_cse_span;
     /*On a limit test: the parts of it that may move to the slow path of its
       access. On an access: the parts it makes there (LATE_LIMIT_*,
       codegen_late_limits_pass)*/
@@ -551,6 +559,14 @@ typedef struct uop_t {
 #define LATE_LIMIT_LOW 1
 /*A push or pop whose end passes 4 GB on a stack with base 0*/
 #define LATE_LIMIT_TOP 2
+
+/*Intra-block page-base CSE & single-lookup RMW flags (uop->mem_cse_flags)*/
+#define MEM_CSE_PRODUCER     0x01
+#define MEM_CSE_CONSUMER     0x02
+#define MEM_CSE_WRITE_LOOKUP 0x04
+#define MEM_CSE_SKIP_ALIGN   0x08
+#define MEM_CSE_SPAN_CHECK   0x10
+#define MEM_CSE_KEEP_RSI     0x20
 
 #define UOP_NR_MAX 4096
 
@@ -1101,6 +1117,21 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_LOAD_FUNC_ARG_REG(ir, arg, reg)                      uop_gen_reg_src1(UOP_LOAD_FUNC_ARG_0 + arg, ir, reg)
 
 #define uop_LOAD_FUNC_ARG_IMM(ir, arg, imm)                      uop_gen_imm(UOP_LOAD_FUNC_ARG_0_IMM + arg, ir, imm)
+
+static inline void
+uop_LEA(ir_data_t *ir, int dest_reg, int base_reg, int index_reg, uint8_t scale, uint32_t disp)
+{
+    uop_t *uop = uop_alloc(ir, UOP_LEA);
+
+    uop->type     = UOP_LEA;
+    uop->imm_data = disp;
+    uop->cc       = scale;
+    if (base_reg != IREG_INVALID)
+        uop->src_reg_a = codegen_reg_read(base_reg);
+    if (index_reg != IREG_INVALID)
+        uop->src_reg_b = codegen_reg_read(index_reg);
+    uop->dest_reg_a = codegen_reg_write(dest_reg, ir->wr_pos - 1);
+}
 
 #define uop_ADD(ir, dst_reg, src_reg_a, src_reg_b)               uop_gen_reg_dst_src2(UOP_ADD, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_ADD_IMM(ir, dst_reg, src_reg, imm)                   uop_gen_reg_dst_src_imm(UOP_ADD_IMM, ir, dst_reg, src_reg, imm)

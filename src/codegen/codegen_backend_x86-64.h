@@ -81,6 +81,8 @@ void codegen_backend_align(codeblock_t *block, int align);
 /* LOAD_PTR_IDX, STORE_PTR_IDX and STORE_PTR_REG: what compiles softfloat x87
    instructions (codegen_ops_fpu_sf.c). */
 #define CODEGEN_BACKEND_HAS_PTR_IDX
+/* UOP_LEA: single-uop x86 32-bit addressing mode (base + index<<scale + disp32). */
+#define CODEGEN_BACKEND_HAS_LEA
 
 /* Blocks jump straight to their successor when nothing between them needs
    the C loop (codegen_link.h). The option below adds work to every loop

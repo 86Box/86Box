@@ -296,6 +296,66 @@ typedef struct mem_hp_entry_t {
 static mem_hp_entry_t mem_hp[2][MEM_HP_ENTRIES];
 static int            mem_hp_used;
 
+static uint8_t  writelookup_has_page[256];
+static uint64_t page_has_code_bitmap[1048576 / 64];
+
+void
+mem_page_mark_code(uint32_t page_nr)
+{
+    if (page_nr < 1048576U)
+        page_has_code_bitmap[page_nr >> 6] |= (uint64_t) 1 << (page_nr & 63);
+}
+
+void
+mem_page_update_code(uint32_t page_nr)
+{
+    if (page_nr < pages_sz) {
+        const page_t *p = &pages[page_nr];
+        if (p->block || p->block_2 || p->code_present_mask)
+            page_has_code_bitmap[page_nr >> 6] |= (uint64_t) 1 << (page_nr & 63);
+        else
+            page_has_code_bitmap[page_nr >> 6] &= ~((uint64_t) 1 << (page_nr & 63));
+    }
+}
+
+/* L2 software TLB for plain-RAM paged translations (4096 entries x 2 = 64 KB).
+   Refills the exact 256-entry L1 readlookup/writelookup rings and charges the
+   exact cycles -= 9 on every L1 miss while skipping repeated PDE/PTE walks and
+   read_mapping/write_mapping probes. Invalidated on flush_read_lookup /
+   flush_write_lookup / mem_mapping_gen changes / mem_reset. */
+#define MEM_L2_TLB_SIZE  4096U
+#define MEM_L2_TLB_MASK  (MEM_L2_TLB_SIZE - 1U)
+#define MEM_L2_TLB_VALID 0x80000000U
+
+typedef struct mem_l2_tlb_entry_t {
+    uint32_t tag;       /* (virt >> 12) | MEM_L2_TLB_VALID */
+    uint32_t phys_meta; /* (phys & ~0xfffU) | (mmu_walk_flags & 7) */
+} mem_l2_tlb_entry_t;
+
+static mem_l2_tlb_entry_t mem_l2_tlb[2][MEM_L2_TLB_SIZE];
+static int                mem_l2_tlb_used[2];
+static uint32_t           mem_l2_tlb_gen;
+
+static void
+mem_l2_tlb_clear(int rw)
+{
+    if (mem_l2_tlb_used[rw]) {
+        memset(mem_l2_tlb[rw], 0, sizeof(mem_l2_tlb[rw]));
+        mem_l2_tlb_used[rw] = 0;
+    }
+}
+
+static __inline void
+mem_l2_tlb_sync_gen(void)
+{
+    const uint32_t gen = atomic_load_explicit(&mem_mapping_gen, memory_order_relaxed);
+    if (UNLIKELY(mem_l2_tlb_gen != gen)) {
+        mem_l2_tlb_clear(0);
+        mem_l2_tlb_clear(1);
+        mem_l2_tlb_gen = gen;
+    }
+}
+
 static void
 mem_hp_clear(void)
 {
@@ -692,8 +752,10 @@ mem_held_promote_write_locked(int slot)
         return;
     page = (uint32_t) writelookup[slot];
     if (writelookup_held[page] == (slot + 1)) {
-        if (writelookup_held_page[slot])
-            page_lookup[page] = writelookup_held_page[slot];
+        if (writelookup_held_page[slot]) {
+            page_lookup[page]          = writelookup_held_page[slot];
+            writelookup_has_page[slot] = 1;
+        }
         if (writelookup_held_ptr[slot] != (uintptr_t) LOOKUP_INV)
             writelookup2_set(page, writelookup_held_ptr[slot]);
         writelookup_held[page] = 0;
@@ -748,6 +810,9 @@ static void mem_ap_fill(uint32_t addr, int read);
 static __inline const mem_ap_entry_t *
 mem_ap_lookup(uint32_t addr)
 {
+    if (LIKELY(!mem_ap_used))
+        return NULL;
+
     const mem_ap_entry_t *e = &mem_ap[(addr >> 12) & (MEM_AP_ENTRIES - 1)];
 
     if ((e->tag != ((addr >> 12) | MEM_AP_VALID)) || cpu_state.abrt || cpu_dr_armed)
@@ -779,6 +844,9 @@ mem_ap_walked(const mem_ap_entry_t *e, uint32_t addr)
 static __inline const mem_hp_entry_t *
 mem_hp_lookup(uint32_t addr, int rw)
 {
+    if (LIKELY(!mem_hp_used))
+        return NULL;
+
     const mem_hp_entry_t *e = &mem_hp[rw][MEM_HP_INDEX(addr)];
 
     if ((e->tag != ((addr >> 12) | MEM_HP_VALID)) || cpu_state.abrt || cpu_dr_armed || GDBSTUB_WATCHED(addr))
@@ -810,11 +878,56 @@ mem_hp_fill(uint32_t addr, uint32_t phys, const mem_mapping_t *map, int rw)
     mem_hp_used = 1;
 }
 
+static __inline void
+mem_l2_tlb_fill(uint32_t virt, uint32_t phys, int rw)
+{
+    if (UNLIKELY(!(cr0 >> 31) || (cr4 & CR4_PAE) || !is_cpu_thread || cpl_override || cpu_dr_armed || mem_held_num || mem_a20_reset_line))
+        return;
+    if (UNLIKELY((mmu_walk_page != (virt >> 12)) || (mmu_walk_flags & MMU_WALK_WP_EXEMPT)))
+        return;
+    if (rw && !(mmu_walk_flags & 2))
+        return;
+    mem_l2_tlb_sync_gen();
+    mem_l2_tlb_entry_t *e = &mem_l2_tlb[rw][(virt >> 12) & MEM_L2_TLB_MASK];
+    e->tag                = (virt >> 12) | MEM_L2_TLB_VALID;
+    e->phys_meta          = (phys & ~0xfffU) | (mmu_walk_flags & 7U);
+    mem_l2_tlb_used[rw]   = 1;
+}
+
+/* Returns physical address on L2 plain-RAM TLB hit (updating walk state), or
+   0xffffffffU on miss. */
+static __inline uint32_t
+mem_l2_tlb_lookup(uint32_t virt, int rw)
+{
+    if (UNLIKELY(!mem_l2_tlb_used[rw] || !(cr0 >> 31) || cpu_state.abrt || cpu_dr_armed || mem_held_num || cpl_override || mem_a20_reset_line || !is_cpu_thread || GDBSTUB_WATCHED(virt)))
+        return 0xffffffffU;
+    if (UNLIKELY(mem_l2_tlb_gen != atomic_load_explicit(&mem_mapping_gen, memory_order_relaxed))) {
+        mem_l2_tlb_sync_gen();
+        return 0xffffffffU;
+    }
+    const uint32_t            vpage = virt >> 12;
+    const mem_l2_tlb_entry_t *e     = &mem_l2_tlb[rw][vpage & MEM_L2_TLB_MASK];
+    if (LIKELY(e->tag == (vpage | MEM_L2_TLB_VALID))) {
+        const uint32_t meta = e->phys_meta;
+        if (UNLIKELY((CPL == 3) && !(meta & 4U)))
+            return 0xffffffffU;
+        mmu_walk_prev_page  = mmu_walk_page;
+        mmu_walk_prev_flags = mmu_walk_flags;
+        mmu_walk_prev_frame = mmu_walk_frame;
+        mmu_walk_page       = vpage;
+        mmu_walk_flags      = meta & 7U;
+        mmu_walk_frame      = meta & ~0xfffU;
+        return (meta & ~0xfffU) | (virt & 0xfffU);
+    }
+    return 0xffffffffU;
+}
+
 static void
 flush_read_lookup(void)
 {
     mem_ap_clear();
     mem_hp_clear();
+    mem_l2_tlb_clear(0);
     /* The page tables may have changed (CR3 load, INVLPG), so the last walk
        no longer describes them. */
     mmu_walk_page        = 0xffffffff;
@@ -847,6 +960,7 @@ flush_write_lookup(void)
 {
     mem_ap_clear();
     mem_hp_clear();
+    mem_l2_tlb_clear(1);
     writelookup_ring0_num = 0;
     if (is_cpu_thread)
         mmut_hit_w = (uintptr_t) LOOKUP_INV;
@@ -855,6 +969,7 @@ flush_write_lookup(void)
     for (int c = 0; c < writel_used; c++) {
         if (writelookup[c] != (int) 0xffffffff) {
             page_lookup[writelookup[c]] = NULL;
+            writelookup_has_page[c]     = 0;
             writelookup2_clear(writelookup[c]);
             writelookup[c] = 0xffffffff;
         }
@@ -925,6 +1040,7 @@ drop_ring0_write_entry(int c)
 {
     if ((writelookup[c] != (int) 0xffffffff) && !writelookup_ring3[c]) {
         page_lookup[writelookup[c]] = NULL;
+        writelookup_has_page[c]     = 0;
         writelookup2_clear(writelookup[c]);
         writelookup[c] = 0xffffffff;
     }
@@ -1001,6 +1117,7 @@ mem_flush_write_page(uint32_t addr, UNUSED(uint32_t virt))
                 if ((writelookup2[writelookup[c]] != (uintptr_t) LOOKUP_INV) || (page_lookup[writelookup[c]] != NULL)) {
                     writelookup2_clear(writelookup[c]);
                     page_lookup[writelookup[c]] = (page_t *) page_target;
+                    writelookup_has_page[c]     = (page_target != NULL);
                 }
                 if (held >= 0) {
                     writelookup_held_page[held] = (page_t *) page_target;
@@ -1242,17 +1359,36 @@ mmutranslatereal_pae(uint32_t addr, int rw)
     return ((temp & ~0xfffULL) + ((uint64_t) (addr & 0xfff))) & 0x000000ffffffffffULL;
 }
 
+static int mem_ram_alias_active = 0;
+int        mem_asymmetric_rw    = 0;
+
+static __inline int
+mem_ram_page_untracked(uint32_t addr)
+{
+    const page_t *page = &pages[addr >> 12];
+#ifdef USE_DYNAREC
+    return !page->block && !page->block_2 && !page->code_present_mask &&
+           !mem_ram_alias_active && !codegen_in_recompile && ((addr & ~0xfff) != recomp_page);
+#else
+    return !page->block && !page->block_2 && !page->code_present_mask && !mem_ram_alias_active;
+#endif
+}
+
+static __inline uint64_t
+mmutranslatereal_fast(uint32_t addr, int rw)
+{
+    if (UNLIKELY(cpu_state.abrt))
+        return 0xffffffffffffffffULL;
+
+    if (UNLIKELY(cr4 & CR4_PAE))
+        return mmutranslatereal_pae(addr, rw);
+    return mmutranslatereal_normal(addr, rw);
+}
+
 uint64_t
 mmutranslatereal(uint32_t addr, int rw)
 {
-    /* Fast path to return invalid without any call if an exception has occurred beforehand. */
-    if (cpu_state.abrt)
-        return 0xffffffffffffffffULL;
-
-    if (cr4 & CR4_PAE)
-        return mmutranslatereal_pae(addr, rw);
-    else
-        return mmutranslatereal_normal(addr, rw);
+    return mmutranslatereal_fast(addr, rw);
 }
 
 /* This is needed because the old recompiler calls this to check for page fault. */
@@ -1475,6 +1611,132 @@ addreadlookup(uint32_t virt, uint32_t phys)
     addreadlookup_remapped(virt, phys, phys);
 }
 
+/* Fast inline software-TLB refill for the common plain-RAM read miss path
+   (CPU thread, no compare set, no held entries, no CPL override, no _hi
+   tables, no watchpoints). Preserves exact cachesize=256 and cycles -= 9. */
+static __inline void
+addreadlookup_fast_ram(uint32_t virt, uint32_t phys)
+{
+    if (UNLIKELY(!is_cpu_thread || (virt == 0xffffffff) || cpu_dr_armed || is_compare || mem_held_num || cpl_override || GDBSTUB_WATCHED(virt))) {
+        addreadlookup_remapped(virt, phys, phys);
+        return;
+    }
+#ifdef LOOKUP_HI_FIRST
+    if (UNLIKELY(lookup_hi_used)) {
+        addreadlookup_remapped(virt, phys, phys);
+        return;
+    }
+#endif
+    const uint32_t index = virt >> 12;
+    if (UNLIKELY(readlookup2[index] != (uintptr_t) LOOKUP_INV))
+        return;
+
+    const int cur_rln  = readlnext[0];
+    const int old_page = readlookup[cur_rln];
+    if (LIKELY(old_page != (int) 0xffffffff)) {
+        if (UNLIKELY((uint32_t) old_page == mmut_hit_r_page))
+            mmut_hit_r = (uintptr_t) LOOKUP_INV;
+        readlookup2[old_page]      = LOOKUP_INV;
+        readlookup_flags[old_page] = 0;
+        codegen_link_epoch_move_cpu();
+    }
+
+    const uint32_t  phys_page = phys & ~0xfffU;
+    const uintptr_t ptr       = (uintptr_t) &ram[(uintptr_t) phys_page - (uintptr_t) (virt & ~0xfffU)];
+    readlookup_flags[index]   = ((cr0 >> 31) && (mmu_walk_frame_of(virt) == (uint64_t) phys_page)) ? READLOOKUP_FETCH : 0;
+    readlookup2[index]        = ptr;
+    readlookup[cur_rln]       = (int) index;
+    readlookup_ring3[cur_rln] = mmu_ring3_may_use(virt, 4);
+    if (!readlookup_ring3[cur_rln] && (readlookup_ring0_num <= 512)) {
+        if (readlookup_ring0_num < 512)
+            readlookup_ring0[readlookup_ring0_num] = cur_rln;
+        readlookup_ring0_num++;
+    }
+    readlnext[0] = (cur_rln + 1) & (cachesize - 1);
+    if (UNLIKELY(readl_used[0] < cachesize))
+        readl_used[0]++;
+
+    cycles -= 9;
+}
+
+/* Fast inline software-TLB refill for the common plain-RAM write miss path.
+   Returns non-zero if the physical page has no compiled code and may be
+   written directly into ram[] without touching dirty masks. Preserves exact
+   cachesize=256 and cycles -= 9. */
+static __inline int
+addwritelookup_fast_ram(uint32_t virt, uint32_t phys)
+{
+    if (UNLIKELY(!is_cpu_thread || (virt == 0xffffffff) || cpu_dr_armed || mem_held_num || cpl_override || GDBSTUB_WATCHED(virt))) {
+        addwritelookup_remapped(virt, phys, phys);
+        return mem_ram_page_untracked(phys);
+    }
+#ifdef LOOKUP_HI_FIRST
+    if (UNLIKELY(lookup_hi_used)) {
+        addwritelookup_remapped(virt, phys, phys);
+        return mem_ram_page_untracked(phys);
+    }
+#endif
+    const uint32_t index = virt >> 12;
+    if (UNLIKELY(page_lookup[index] != NULL))
+        return 0;
+
+    const int old_page = writelookup[writelnext];
+    if (LIKELY(old_page != -1)) {
+        if (UNLIKELY((uint32_t) old_page == mmut_hit_w_page))
+            mmut_hit_w = (uintptr_t) LOOKUP_INV;
+        if (UNLIKELY(writelookup_has_page[writelnext])) {
+            page_lookup[old_page]            = NULL;
+            writelookup_has_page[writelnext] = 0;
+        }
+        writelookup2[old_page] = LOOKUP_INV;
+    }
+
+    const uint32_t phys_page = phys >> 12;
+#ifdef USE_DYNAREC
+    const int maybe_code = ((page_has_code_bitmap[phys_page >> 6] >> (phys_page & 63)) & 1ULL) || ((phys & ~0xfffU) == recomp_page);
+#else
+    const int maybe_code = (int) ((page_has_code_bitmap[phys_page >> 6] >> (phys_page & 63)) & 1ULL);
+#endif
+    int has_code  = 0;
+    int untracked = 1;
+    if (UNLIKELY(maybe_code)) {
+        page_t *const page = &pages[phys_page];
+#ifdef USE_DYNAREC
+        has_code  = (page->block || page->block_2 || (phys & ~0xfffU) == recomp_page);
+        untracked = !has_code && !page->code_present_mask && !mem_ram_alias_active && !codegen_in_recompile;
+#else
+        has_code  = (page->block || page->block_2);
+        untracked = !has_code && !page->code_present_mask && !mem_ram_alias_active;
+#endif
+        if (has_code) {
+            page_lookup[index]               = page;
+            writelookup_has_page[writelnext] = 1;
+        } else
+            writelookup2[index] = (uintptr_t) &ram[(uintptr_t) (phys & ~0xfffU) - (uintptr_t) (virt & ~0xfffU)];
+    } else {
+        writelookup2[index] = (uintptr_t) &ram[(uintptr_t) (phys & ~0xfffU) - (uintptr_t) (virt & ~0xfffU)];
+#ifdef USE_DYNAREC
+        untracked = !mem_ram_alias_active && !codegen_in_recompile;
+#else
+        untracked = !mem_ram_alias_active;
+#endif
+    }
+
+    writelookup_ring3[writelnext] = mmu_ring3_may_use(virt, 6);
+    if (!writelookup_ring3[writelnext] && (writelookup_ring0_num <= 256)) {
+        if (writelookup_ring0_num < 256)
+            writelookup_ring0[writelookup_ring0_num] = writelnext;
+        writelookup_ring0_num++;
+    }
+    writelookup[writelnext++] = (int) index;
+    writelnext &= (cachesize - 1);
+    if (UNLIKELY(writel_used < cachesize))
+        writel_used++;
+
+    cycles -= 9;
+    return LIKELY(untracked);
+}
+
 void
 addwritelookup(uint32_t virt, uint32_t phys)
 {
@@ -1534,6 +1796,7 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
         if (is_cpu_thread && ((uint32_t) writelookup[writelnext] == mmut_hit_w_page))
             mmut_hit_w = (uintptr_t) LOOKUP_INV;
         page_lookup[writelookup[writelnext]] = NULL;
+        writelookup_has_page[writelnext]     = 0;
         writelookup2_clear(writelookup[writelnext]);
         if (mem_held_num)
             writelookup_held[writelookup[writelnext]] = 0;
@@ -1565,11 +1828,14 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
         mem_held_listed(512 + writelnext);
     } else {
         if (pl) {
-            page_lookup[virt >> 12] = pl;
+            page_lookup[virt >> 12]          = pl;
+            writelookup_has_page[writelnext] = 1;
             if (carry != (uintptr_t) LOOKUP_INV)
                 writelookup2_set(virt >> 12, carry);
-        } else
+        } else {
+            writelookup_has_page[writelnext] = 0;
             writelookup2_set(virt >> 12, ptr);
+        }
         if (mem_held_num) {
             writelookup_held_slot[writelnext] = 0;
             writelookup_held[virt >> 12]      = 0;
@@ -1857,6 +2123,24 @@ readmembl(uint32_t addr)
 {
     mem_mapping_t *map;
     uint64_t       a;
+    uint32_t       va = addr;
+
+#ifndef ENABLE_MEM_LOG
+    {
+        const uint32_t l2_phys = mem_l2_tlb_lookup(addr, 0);
+        if (LIKELY(l2_phys != 0xffffffffU)) {
+            __builtin_prefetch(&ram[l2_phys], 0, 1);
+            addr64           = l2_phys;
+            mem_logical_addr = va;
+            high_page        = 0;
+            if (UNLIKELY(is_pcjr))
+                pcjr_waitstates(NULL);
+            if (LIKELY(cpu_use_exec))
+                addreadlookup_fast_ram(va, l2_phys);
+            return ram[l2_phys];
+        }
+    }
+#endif
 
     const mem_hp_entry_t *hp;
 
@@ -1873,7 +2157,7 @@ readmembl(uint32_t addr)
         return *(uint8_t *) (mem_held_hit + addr);
 
     GDBSTUB_MEM_ACCESS(addr, GDBSTUB_MEM_READ, 1);
-    if (cpu_dr_armed)
+    if (UNLIKELY(cpu_dr_armed))
         mem_debug_check_addr(addr, read_type);
 
     addr64           = (uint64_t) addr;
@@ -1882,17 +2166,28 @@ readmembl(uint32_t addr)
     high_page = 0;
 
     if (cr0 >> 31) {
-        a      = mmutranslate_read(addr);
+        a      = mmutranslatereal_fast(addr, 0);
         addr64 = (uint32_t) a;
 
-        if (a > 0xffffffffULL)
+        if (UNLIKELY(a > 0xffffffffULL))
             return 0xff;
     }
     addr = (uint32_t) (addr64 & mem_read_rammask(addr));
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
+#ifndef ENABLE_MEM_LOG
+    if (LIKELY(map && (map->read_b == mem_read_ram))) {
+        __builtin_prefetch(&ram[addr], 0, 1);
+        if (UNLIKELY(is_pcjr))
+            pcjr_waitstates(NULL);
+        mem_l2_tlb_fill(va, addr, 0);
+        if (LIKELY(cpu_use_exec))
+            addreadlookup_fast_ram(va, addr);
+        return ram[addr];
+    }
+#endif
     if (map && map->read_b) {
-        mem_hp_fill(mem_logical_addr, addr64, map, 0);
+        mem_hp_fill(va, addr64, map, 0);
         return map->read_b(addr, map->priv);
     }
 
@@ -1904,6 +2199,29 @@ writemembl(uint32_t addr, uint8_t val)
 {
     mem_mapping_t *map;
     uint64_t       a;
+    uint32_t       va = addr;
+
+#ifndef ENABLE_MEM_LOG
+    if (LIKELY(!page_lookup[addr >> 12])) {
+        const uint32_t l2_phys = mem_l2_tlb_lookup(addr, 1);
+        if (LIKELY(l2_phys != 0xffffffffU)) {
+            __builtin_prefetch(&ram[l2_phys], 1, 1);
+            addr64           = l2_phys;
+            mem_logical_addr = va;
+            high_page        = 0;
+            if (UNLIKELY(is_pcjr))
+                pcjr_waitstates(NULL);
+            if (LIKELY(cpu_use_exec)) {
+                if (LIKELY(addwritelookup_fast_ram(va, l2_phys)))
+                    ram[l2_phys] = val;
+                else
+                    mem_write_ramb_page(l2_phys, val, &pages[l2_phys >> 12]);
+            } else
+                ram[l2_phys] = val;
+            return;
+        }
+    }
+#endif
 
     const mem_hp_entry_t *hp;
 
@@ -1924,7 +2242,7 @@ writemembl(uint32_t addr, uint8_t val)
     }
 
     GDBSTUB_MEM_ACCESS(addr, GDBSTUB_MEM_WRITE, 1);
-    if (cpu_dr_armed)
+    if (UNLIKELY(cpu_dr_armed))
         mem_debug_check_addr(addr, 2);
 
     addr64           = (uint64_t) addr;
@@ -1932,23 +2250,39 @@ writemembl(uint32_t addr, uint8_t val)
 
     high_page = 0;
 
-    if (mem_page_lookup(addr >> 12) && mem_page_lookup(addr >> 12)->write_b) {
+    if (UNLIKELY(mem_page_lookup(addr >> 12) && mem_page_lookup(addr >> 12)->write_b)) {
         mem_page_lookup(addr >> 12)->write_b(addr, val, mem_page_lookup(addr >> 12));
         return;
     }
 
     if (cr0 >> 31) {
-        a      = mmutranslate_write(addr);
+        a      = mmutranslatereal_fast(addr, 1);
         addr64 = (uint32_t) a;
 
-        if (a > 0xffffffffULL)
+        if (UNLIKELY(a > 0xffffffffULL))
             return;
     }
     addr = (uint32_t) (addr64 & rammask);
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
+#ifndef ENABLE_MEM_LOG
+    if (LIKELY(map && (map->write_b == mem_write_ram))) {
+        __builtin_prefetch(&ram[addr], 1, 1);
+        if (UNLIKELY(is_pcjr))
+            pcjr_waitstates(NULL);
+        mem_l2_tlb_fill(va, addr, 1);
+        if (LIKELY(cpu_use_exec)) {
+            if (LIKELY(addwritelookup_fast_ram(va, addr)))
+                ram[addr] = val;
+            else
+                mem_write_ramb_page(addr, val, &pages[addr >> 12]);
+        } else
+            ram[addr] = val;
+        return;
+    }
+#endif
     if (map && map->write_b) {
-        mem_hp_fill(mem_logical_addr, addr64, map, 1);
+        mem_hp_fill(va, addr64, map, 1);
         map->write_b(addr, val, map->priv);
     }
 }
@@ -2125,6 +2459,21 @@ readmemwl(uint32_t addr)
     uint64_t       a;
     uint32_t       va;
 
+#ifndef ENABLE_MEM_LOG
+    if (LIKELY(!(addr & 1))) {
+        const uint32_t l2_phys = mem_l2_tlb_lookup(addr, 0);
+        if (LIKELY(l2_phys != 0xffffffffU)) {
+            __builtin_prefetch(&ram[l2_phys], 0, 1);
+            addr64a[0]       = l2_phys;
+            mem_logical_addr = addr;
+            high_page        = 0;
+            if (LIKELY(cpu_use_exec))
+                addreadlookup_fast_ram(addr, l2_phys);
+            return *(const uint16_t *) &ram[l2_phys];
+        }
+    }
+#endif
+
     const mem_hp_entry_t *hp;
 
     if (!(addr & 1) && ((hp = mem_hp_lookup(addr, 0)) != NULL)) {
@@ -2178,17 +2527,17 @@ readmemwl(uint32_t addr)
     if (cr0 >> 31) {
         const mem_ap_entry_t *ap = (!(addr & 1) && cpu_use_exec && !(cr4 & CR4_PAE) && !GDBSTUB_WATCHED(addr)) ? mem_ap_lookup(addr) : NULL;
 
-        if (ap && ap->read_ok) {
+        if (UNLIKELY(ap && ap->read_ok)) {
             mem_ap_walked(ap, addr);
             /* The aperture read uses mem_readw_phys(), which forgets both
                recorded walk frames and clears the logical address. */
             mmu_walk_forget();
             return *(const uint16_t *) (ap->host + addr);
         }
-        a          = mmutranslate_read(addr);
+        a          = mmutranslatereal_fast(addr, 0);
         addr64a[0] = (uint32_t) a;
 
-        if (a > 0xffffffffULL)
+        if (UNLIKELY(a > 0xffffffffULL))
             return 0xffff;
     } else
         addr64a[0] = (uint64_t) addr;
@@ -2197,7 +2546,15 @@ readmemwl(uint32_t addr)
     addr = addr64a[0] & mem_read_rammask(addr);
 
     map = read_mapping[addr >> MEM_GRANULARITY_BITS];
-
+#ifndef ENABLE_MEM_LOG
+    if (LIKELY(map && (map->read_w == mem_read_ramw))) {
+        __builtin_prefetch(&ram[addr], 0, 1);
+        mem_l2_tlb_fill(va, addr, 0);
+        if (LIKELY(cpu_use_exec))
+            addreadlookup_fast_ram(va, addr);
+        return *(const uint16_t *) &ram[addr];
+    }
+#endif
     if (map && map->read_w) {
         mem_hp_fill(va, addr64a[0], map, 0);
         const uint16_t val = map->read_w(addr, map->priv);
@@ -2220,6 +2577,26 @@ writememwl(uint32_t addr, uint16_t val)
     mem_mapping_t *map;
     uint64_t       a;
     uint32_t       va;
+
+#ifndef ENABLE_MEM_LOG
+    if (LIKELY(!(addr & 1) && !page_lookup[addr >> 12])) {
+        const uint32_t l2_phys = mem_l2_tlb_lookup(addr, 1);
+        if (LIKELY(l2_phys != 0xffffffffU)) {
+            __builtin_prefetch(&ram[l2_phys], 1, 1);
+            addr64a[0]       = l2_phys;
+            mem_logical_addr = addr;
+            high_page        = 0;
+            if (LIKELY(cpu_use_exec)) {
+                if (LIKELY(addwritelookup_fast_ram(addr, l2_phys)))
+                    *(uint16_t *) &ram[l2_phys] = val;
+                else
+                    mem_write_ramw_page(l2_phys, val, &pages[l2_phys >> 12]);
+            } else
+                *(uint16_t *) &ram[l2_phys] = val;
+            return;
+        }
+    }
+#endif
 
     const mem_hp_entry_t *hp;
 
@@ -2295,17 +2672,17 @@ writememwl(uint32_t addr, uint16_t val)
     if (cr0 >> 31) {
         const mem_ap_entry_t *ap = mem_ap_lookup(addr);
 
-        if (ap) {
+        if (UNLIKELY(ap != NULL)) {
             mem_ap_walked(ap, addr);
             *(uint16_t *) (ap->host + addr) = val;
             mem_phys_written(ap->ra | (addr & 0xfff), 2);
             return;
         }
 
-        a          = mmutranslate_write(addr);
+        a          = mmutranslatereal_fast(addr, 1);
         addr64a[0] = (uint32_t) a;
 
-        if (a > 0xffffffffULL)
+        if (UNLIKELY(a > 0xffffffffULL))
             return;
     }
 
@@ -2313,7 +2690,20 @@ writememwl(uint32_t addr, uint16_t val)
     addr = addr64a[0] & rammask;
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
-
+#ifndef ENABLE_MEM_LOG
+    if (LIKELY(map && (map->write_w == mem_write_ramw))) {
+        __builtin_prefetch(&ram[addr], 1, 1);
+        mem_l2_tlb_fill(va, addr, 1);
+        if (LIKELY(cpu_use_exec)) {
+            if (LIKELY(addwritelookup_fast_ram(va, addr)))
+                *(uint16_t *) &ram[addr] = val;
+            else
+                mem_write_ramw_page(addr, val, &pages[addr >> 12]);
+        } else
+            *(uint16_t *) &ram[addr] = val;
+        return;
+    }
+#endif
     if (map && map->write_w) {
         mem_hp_fill(va, addr64a[0], map, 1);
         map->write_w(addr, val, map->priv);
@@ -2471,6 +2861,21 @@ readmemll(uint32_t addr)
     int            i;
     uint64_t       a = 0x0000000000000000ULL;
 
+#ifndef ENABLE_MEM_LOG
+    if (LIKELY(!(addr & 3))) {
+        const uint32_t l2_phys = mem_l2_tlb_lookup(addr, 0);
+        if (LIKELY(l2_phys != 0xffffffffU)) {
+            __builtin_prefetch(&ram[l2_phys], 0, 1);
+            addr64a[0]       = l2_phys;
+            mem_logical_addr = addr;
+            high_page        = 0;
+            if (LIKELY(cpu_use_exec))
+                addreadlookup_fast_ram(addr, l2_phys);
+            return *(const uint32_t *) &ram[l2_phys];
+        }
+    }
+#endif
+
     const mem_hp_entry_t *hp;
 
     if (!(addr & 3) && ((hp = mem_hp_lookup(addr, 0)) != NULL)) {
@@ -2485,9 +2890,13 @@ readmemll(uint32_t addr)
     if (UNLIKELY(mem_held_num) && mem_held_before_call(addr, 3) && ((mem_held_hit = mem_held_r(addr)) != (uintptr_t) LOOKUP_INV))
         return *(uint32_t *) (mem_held_hit + addr);
 
+#ifdef USE_GDBSTUB
     for (i = 0; i < 4; i++)
         addr64a[i] = (uint64_t) (addr + i);
-    if (cpu_dr_armed)
+#else
+    addr64a[0] = (uint64_t) addr;
+#endif
+    if (UNLIKELY(cpu_dr_armed))
         for (i = 0; i < 4; i++)
             mem_debug_check_addr(addr + i, read_type);
     GDBSTUB_MEM_ACCESS_FAST(addr64a, GDBSTUB_MEM_READ, 4);
@@ -2496,13 +2905,17 @@ readmemll(uint32_t addr)
 
     high_page = 0;
 
-    if (addr & 3) {
+    if (UNLIKELY(addr & 3)) {
         uint32_t       large_offset = is_compare ? 1048576 : 0;
         uintptr_t     *rl2 = &(readlookup2[large_offset | (addr >> 12)]);
 
         if (!cpu_cyrix_alignment || (addr & 7) > 4)
             cycles -= mem_read_misaligned_cycles(addr);
         if ((addr & 0xfff) > 0xffc) {
+#ifndef USE_GDBSTUB
+            for (i = 1; i < 4; i++)
+                addr64a[i] = (uint64_t) (addr + i);
+#endif
             if (cr0 >> 31) {
                 for (i = 0; i < 4; i++) {
                     if (i == 0) {
@@ -2535,20 +2948,31 @@ readmemll(uint32_t addr)
     }
 
     if (cr0 >> 31) {
-        a          = mmutranslate_read(addr);
+        a          = mmutranslatereal_fast(addr, 0);
         addr64a[0] = (uint32_t) a;
 
-        if (a > 0xffffffffULL)
+        if (UNLIKELY(a > 0xffffffffULL))
             return 0xffffffff;
     }
 
-    addr = addr64a[0] & mem_read_rammask(addr);
+    {
+        const uint32_t va = addr;
+        addr              = addr64a[0] & mem_read_rammask(addr);
 
-    map = read_mapping[addr >> MEM_GRANULARITY_BITS];
-
-    if (map && map->read_l) {
-        mem_hp_fill(mem_logical_addr, addr64a[0], map, 0);
-        return map->read_l(addr, map->priv);
+        map = read_mapping[addr >> MEM_GRANULARITY_BITS];
+#ifndef ENABLE_MEM_LOG
+        if (LIKELY(map && (map->read_l == mem_read_raml))) {
+            __builtin_prefetch(&ram[addr], 0, 1);
+            mem_l2_tlb_fill(va, addr, 0);
+            if (LIKELY(cpu_use_exec))
+                addreadlookup_fast_ram(va, addr);
+            return *(const uint32_t *) &ram[addr];
+        }
+#endif
+        if (map && map->read_l) {
+            mem_hp_fill(va, addr64a[0], map, 0);
+            return map->read_l(addr, map->priv);
+        }
     }
 
     if (map && map->read_w)
@@ -2568,6 +2992,26 @@ writememll(uint32_t addr, uint32_t val)
     uint64_t       a = 0x0000000000000000ULL;
     uint32_t       va;
 
+#ifndef ENABLE_MEM_LOG
+    if (LIKELY(!(addr & 3) && !page_lookup[addr >> 12])) {
+        const uint32_t l2_phys = mem_l2_tlb_lookup(addr, 1);
+        if (LIKELY(l2_phys != 0xffffffffU)) {
+            __builtin_prefetch(&ram[l2_phys], 1, 1);
+            addr64a[0]       = l2_phys;
+            mem_logical_addr = addr;
+            high_page        = 0;
+            if (LIKELY(cpu_use_exec)) {
+                if (LIKELY(addwritelookup_fast_ram(addr, l2_phys)))
+                    *(uint32_t *) &ram[l2_phys] = val;
+                else
+                    mem_write_raml_page(l2_phys, val, &pages[l2_phys >> 12]);
+            } else
+                *(uint32_t *) &ram[l2_phys] = val;
+            return;
+        }
+    }
+#endif
+
     const mem_hp_entry_t *hp;
 
     if (!(addr & 3) && ((hp = mem_hp_lookup(addr, 1)) != NULL)) {
@@ -2586,9 +3030,13 @@ writememll(uint32_t addr, uint32_t val)
         return;
     }
 
+#ifdef USE_GDBSTUB
     for (i = 0; i < 4; i++)
         addr64a[i] = (uint64_t) (addr + i);
-    if (cpu_dr_armed)
+#else
+    addr64a[0] = (uint64_t) addr;
+#endif
+    if (UNLIKELY(cpu_dr_armed))
         for (i = 0; i < 4; i++)
             mem_debug_check_addr(addr + i, 2);
     GDBSTUB_MEM_ACCESS_FAST(addr64a, GDBSTUB_MEM_WRITE, 4);
@@ -2597,10 +3045,14 @@ writememll(uint32_t addr, uint32_t val)
 
     high_page = 0;
 
-    if (addr & 3) {
+    if (UNLIKELY(addr & 3)) {
         if (!cpu_cyrix_alignment || (addr & 7) > 4)
             cycles -= timing_misaligned;
         if ((addr & 0xfff) > 0xffc) {
+#ifndef USE_GDBSTUB
+            for (i = 1; i < 4; i++)
+                addr64a[i] = (uint64_t) (addr + i);
+#endif
             if (cr0 >> 31) {
                 for (i = 0; i < 4; i++) {
                     /* A page with a valid lookup is already translated: take its physical
@@ -2645,7 +3097,7 @@ writememll(uint32_t addr, uint32_t val)
         }
     }
 
-    if (mem_page_lookup(addr >> 12) && mem_page_lookup(addr >> 12)->write_l) {
+    if (UNLIKELY(mem_page_lookup(addr >> 12) && mem_page_lookup(addr >> 12)->write_l)) {
         mem_page_lookup(addr >> 12)->write_l(addr, val, mem_page_lookup(addr >> 12));
         return;
     }
@@ -2653,17 +3105,17 @@ writememll(uint32_t addr, uint32_t val)
     if (cr0 >> 31) {
         const mem_ap_entry_t *ap = mem_ap_lookup(addr);
 
-        if (ap) {
+        if (UNLIKELY(ap != NULL)) {
             mem_ap_walked(ap, addr);
             *(uint32_t *) (ap->host + addr) = val;
             mem_phys_written(ap->ra | (addr & 0xfff), 4);
             return;
         }
 
-        a          = mmutranslate_write(addr);
+        a          = mmutranslatereal_fast(addr, 1);
         addr64a[0] = (uint32_t) a;
 
-        if (a > 0xffffffffULL)
+        if (UNLIKELY(a > 0xffffffffULL))
             return;
     }
 
@@ -2671,7 +3123,20 @@ writememll(uint32_t addr, uint32_t val)
     addr = addr64a[0] & rammask;
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
-
+#ifndef ENABLE_MEM_LOG
+    if (LIKELY(map && (map->write_l == mem_write_raml))) {
+        __builtin_prefetch(&ram[addr], 1, 1);
+        mem_l2_tlb_fill(va, addr, 1);
+        if (LIKELY(cpu_use_exec)) {
+            if (LIKELY(addwritelookup_fast_ram(va, addr)))
+                *(uint32_t *) &ram[addr] = val;
+            else
+                mem_write_raml_page(addr, val, &pages[addr >> 12]);
+        } else
+            *(uint32_t *) &ram[addr] = val;
+        return;
+    }
+#endif
     if (map && map->write_l) {
         mem_hp_fill(va, addr64a[0], map, 1);
         map->write_l(addr, val, map->priv);
@@ -2843,6 +3308,21 @@ readmemql(uint32_t addr)
     int            i;
     uint64_t       a = 0x0000000000000000ULL;
 
+#ifndef ENABLE_MEM_LOG
+    if (LIKELY(!(addr & 7))) {
+        const uint32_t l2_phys = mem_l2_tlb_lookup(addr, 0);
+        if (LIKELY(l2_phys != 0xffffffffU)) {
+            __builtin_prefetch(&ram[l2_phys], 0, 1);
+            addr64a[0]       = l2_phys;
+            mem_logical_addr = addr;
+            high_page        = 0;
+            if (LIKELY(cpu_use_exec))
+                addreadlookup_fast_ram(addr, l2_phys);
+            return *(const uint64_t *) &ram[l2_phys];
+        }
+    }
+#endif
+
     const mem_hp_entry_t *hp;
 
     if (!(addr & 7) && ((hp = mem_hp_lookup(addr, 0)) != NULL)) {
@@ -2906,21 +3386,32 @@ readmemql(uint32_t addr)
     }
 
     if (cr0 >> 31) {
-        a          = mmutranslate_read(addr);
+        a          = mmutranslatereal_fast(addr, 0);
         addr64a[0] = (uint32_t) a;
 
-        if (a > 0xffffffffULL)
+        if (UNLIKELY(a > 0xffffffffULL))
             return 0xffffffffffffffffULL;
     }
 
-    addr = addr64a[0] & rammask;
+    {
+        const uint32_t va = addr;
+        addr              = addr64a[0] & rammask;
 
-    map = read_mapping[addr >> MEM_GRANULARITY_BITS];
-
-    if (map && map->read_l) {
-        mem_hp_fill(mem_logical_addr, addr64a[0], map, 0);
-        return map->read_l(addr, map->priv) |
-               ((uint64_t) map->read_l(addr + 4, map->priv) << 32);
+        map = read_mapping[addr >> MEM_GRANULARITY_BITS];
+#ifndef ENABLE_MEM_LOG
+        if (LIKELY(map && (map->read_l == mem_read_raml))) {
+            __builtin_prefetch(&ram[addr], 0, 1);
+            mem_l2_tlb_fill(va, addr, 0);
+            if (LIKELY(cpu_use_exec))
+                addreadlookup_fast_ram(va, addr);
+            return *(const uint64_t *) &ram[addr];
+        }
+#endif
+        if (map && map->read_l) {
+            mem_hp_fill(va, addr64a[0], map, 0);
+            return map->read_l(addr, map->priv) |
+                   ((uint64_t) map->read_l(addr + 4, map->priv) << 32);
+        }
     }
 
     if (map && map->read_w)
@@ -2949,6 +3440,29 @@ writememql(uint32_t addr, uint64_t val)
     int            i;
     uint64_t       a = 0x0000000000000000ULL;
     uint32_t       va;
+
+#ifndef ENABLE_MEM_LOG
+    if (LIKELY(!(addr & 7) && !page_lookup[addr >> 12])) {
+        const uint32_t l2_phys = mem_l2_tlb_lookup(addr, 1);
+        if (LIKELY(l2_phys != 0xffffffffU)) {
+            __builtin_prefetch(&ram[l2_phys], 1, 1);
+            addr64a[0]       = l2_phys;
+            mem_logical_addr = addr;
+            high_page        = 0;
+            if (LIKELY(cpu_use_exec)) {
+                if (LIKELY(addwritelookup_fast_ram(addr, l2_phys)))
+                    *(uint64_t *) &ram[l2_phys] = val;
+                else {
+                    page_t *const page = &pages[l2_phys >> 12];
+                    mem_write_raml_page(l2_phys, (uint32_t) val, page);
+                    mem_write_raml_page(l2_phys + 4, (uint32_t) (val >> 32), page);
+                }
+            } else
+                *(uint64_t *) &ram[l2_phys] = val;
+            return;
+        }
+    }
+#endif
 
     const mem_hp_entry_t *hp;
 
@@ -3051,8 +3565,8 @@ writememql(uint32_t addr, uint64_t val)
             return;
         }
 
-        a = mmutranslate_write(addr);
-        if (a > 0xffffffffULL)
+        a = mmutranslatereal_fast(addr, 1);
+        if (UNLIKELY(a > 0xffffffffULL))
             return;
         addr64a[0] = (uint32_t) a;
     }
@@ -3061,7 +3575,23 @@ writememql(uint32_t addr, uint64_t val)
     addr = addr64a[0] & rammask;
 
     map = write_mapping[addr >> MEM_GRANULARITY_BITS];
-
+#ifndef ENABLE_MEM_LOG
+    if (LIKELY(map && (map->write_l == mem_write_raml))) {
+        __builtin_prefetch(&ram[addr], 1, 1);
+        mem_l2_tlb_fill(va, addr, 1);
+        if (LIKELY(cpu_use_exec)) {
+            if (LIKELY(addwritelookup_fast_ram(va, addr)))
+                *(uint64_t *) &ram[addr] = val;
+            else {
+                page_t *const page = &pages[addr >> 12];
+                mem_write_raml_page(addr, (uint32_t) val, page);
+                mem_write_raml_page(addr + 4, (uint32_t) (val >> 32), page);
+            }
+        } else
+            *(uint64_t *) &ram[addr] = val;
+        return;
+    }
+#endif
     if (map && map->write_l) {
         mem_hp_fill(va, addr64a[0], map, 1);
         map->write_l(addr, val, map->priv);
@@ -3789,46 +4319,49 @@ mem_write_phys_block(const void *src, uint32_t addr, uint32_t len)
 uint8_t
 mem_read_ram(uint32_t addr, UNUSED(void *priv))
 {
+    const uint8_t val = ram[addr];
 #ifdef ENABLE_MEM_LOG
     if ((addr >= 0xa0000) && (addr <= 0xbffff))
-        mem_log("Read  B       %02X from %08X\n", ram[addr], addr);
+        mem_log("Read  B       %02X from %08X\n", val, addr);
 #endif
 
-    if (is_pcjr)
+    if (UNLIKELY(is_pcjr))
         pcjr_waitstates(NULL);
 
-    if (cpu_use_exec)
-        addreadlookup(mem_logical_addr, addr);
+    if (LIKELY(cpu_use_exec))
+        addreadlookup_fast_ram(mem_logical_addr, addr);
 
-    return ram[addr];
+    return val;
 }
 
 uint16_t
 mem_read_ramw(uint32_t addr, UNUSED(void *priv))
 {
+    const uint16_t val = *(const uint16_t *) &ram[addr];
 #ifdef ENABLE_MEM_LOG
     if ((addr >= 0xa0000) && (addr <= 0xbffff))
-        mem_log("Read  W     %04X from %08X\n", *(uint16_t *) &ram[addr], addr);
+        mem_log("Read  W     %04X from %08X\n", val, addr);
 #endif
 
-    if (cpu_use_exec)
-        addreadlookup(mem_logical_addr, addr);
+    if (LIKELY(cpu_use_exec))
+        addreadlookup_fast_ram(mem_logical_addr, addr);
 
-    return *(uint16_t *) &ram[addr];
+    return val;
 }
 
 uint32_t
 mem_read_raml(uint32_t addr, UNUSED(void *priv))
 {
+    const uint32_t val = *(const uint32_t *) &ram[addr];
 #ifdef ENABLE_MEM_LOG
     if ((addr >= 0xa0000) && (addr <= 0xbffff))
-        mem_log("Read  L %08X from %08X\n", *(uint32_t *) &ram[addr], addr);
+        mem_log("Read  L %08X from %08X\n", val, addr);
 #endif
 
-    if (cpu_use_exec)
-        addreadlookup(mem_logical_addr, addr);
+    if (LIKELY(cpu_use_exec))
+        addreadlookup_fast_ram(mem_logical_addr, addr);
 
-    return *(uint32_t *) &ram[addr];
+    return val;
 }
 
 static inline int
@@ -4050,12 +4583,14 @@ mem_write_ram(uint32_t addr, uint8_t val, UNUSED(void *priv))
     if ((addr >= 0xa0000) && (addr <= 0xbffff))
         mem_log("Write B       %02X to   %08X\n", val, addr);
 #endif
-    if (is_pcjr)
+    if (UNLIKELY(is_pcjr))
         pcjr_waitstates(NULL);
 
-    if (cpu_use_exec) {
-        addwritelookup(mem_logical_addr, addr);
-        mem_write_ramb_page(addr, val, &pages[addr >> 12]);
+    if (LIKELY(cpu_use_exec)) {
+        if (LIKELY(addwritelookup_fast_ram(mem_logical_addr, addr)))
+            ram[addr] = val;
+        else
+            mem_write_ramb_page(addr, val, &pages[addr >> 12]);
     } else
         ram[addr] = val;
 }
@@ -4067,9 +4602,11 @@ mem_write_ramw(uint32_t addr, uint16_t val, UNUSED(void *priv))
     if ((addr >= 0xa0000) && (addr <= 0xbffff))
         mem_log("Write W     %04X to   %08X\n", val, addr);
 #endif
-    if (cpu_use_exec) {
-        addwritelookup(mem_logical_addr, addr);
-        mem_write_ramw_page(addr, val, &pages[addr >> 12]);
+    if (LIKELY(cpu_use_exec)) {
+        if (LIKELY(addwritelookup_fast_ram(mem_logical_addr, addr)))
+            *(uint16_t *) &ram[addr] = val;
+        else
+            mem_write_ramw_page(addr, val, &pages[addr >> 12]);
     } else
         *(uint16_t *) &ram[addr] = val;
 }
@@ -4081,9 +4618,11 @@ mem_write_raml(uint32_t addr, uint32_t val, UNUSED(void *priv))
     if ((addr >= 0xa0000) && (addr <= 0xbffff))
         mem_log("Write L %08X to   %08X\n", val, addr);
 #endif
-    if (cpu_use_exec) {
-        addwritelookup(mem_logical_addr, addr);
-        mem_write_raml_page(addr, val, &pages[addr >> 12]);
+    if (LIKELY(cpu_use_exec)) {
+        if (LIKELY(addwritelookup_fast_ram(mem_logical_addr, addr)))
+            *(uint32_t *) &ram[addr] = val;
+        else
+            mem_write_raml_page(addr, val, &pages[addr >> 12]);
     } else
         *(uint32_t *) &ram[addr] = val;
 }
@@ -4232,6 +4771,8 @@ mem_set_page_byte_masks(page_t *page, uint32_t mask_page)
     page->store_fast_mask = 0;
     page->store_full_mask = 0;
     page->byte_masks_own  = (mask_page == (uint32_t) (page - pages));
+    if (!page->byte_masks_own)
+        mem_ram_alias_active = 1;
     if ((page->byte_dirty_mask == dirty) && (page->byte_code_present_mask == present))
         return;
 
@@ -4631,6 +5172,20 @@ mem_mapping_recalc(uint64_t base, uint64_t size, uint32_t base_ignore)
     }
     pclog("\n");
 #endif
+
+    if (!mem_asymmetric_rw && (o_e == 0x00000000ULL)) {
+        for (c = base; c < base + size; c += MEM_GRANULARITY_SIZE) {
+            const uint32_t       g = (uint32_t) (c >> MEM_GRANULARITY_BITS);
+            const mem_mapping_t *w = write_mapping[g];
+            if (w && ((w->write_b == mem_write_ram) || (w->write_b == mem_write_remapped) || (w->write_b == mem_write_remapped2))) {
+                const mem_mapping_t *r = read_mapping[g];
+                if (!r || (r->read_b != mem_read_ram)) {
+                    mem_asymmetric_rw = 1;
+                    break;
+                }
+            }
+        }
+    }
 
     thread_release_mutex(mem_mapping_mutex);
 }
@@ -5067,6 +5622,12 @@ mem_reset(void)
     uint8_t large_mem = 0;
 
     memset(page_ff, 0xff, sizeof(page_ff));
+    mem_ram_alias_active = 0;
+    mem_asymmetric_rw    = 0;
+    memset(page_has_code_bitmap, 0, sizeof(page_has_code_bitmap));
+    memset(writelookup_has_page, 0, sizeof(writelookup_has_page));
+    mem_l2_tlb_clear(0);
+    mem_l2_tlb_clear(1);
 
     if (byte_dirty_mask) {
         free(byte_dirty_mask);

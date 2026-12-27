@@ -1954,6 +1954,232 @@ setup_pm32_m7_surgical(void)
     xb_exit(&b, 0);
 }
 
+/* --------------------------------------------------------------------------
+ * 18. 32-bit PM M8 memory overhaul validation:
+ *     - M8.1: L2 software TLB across >300 paged pages, CR3 reload invalidation,
+ *             and CR0.WP=1 read-only page #PF (verifying L2 read TLB never
+ *             leaks into writes)
+ *     - M8.2: UOP_LEA (scales 1/2/4/8, disp8/disp32, index-only, dest==base),
+ *             direct flat-segment indexing, static alignment elision, cross-page
+ *             unaligned loads/stores, and 64-bit MOVQ tracked-store SMC
+ *     - M8.3: Single-lookup RMW (aligned, cross-page, read-only #PF, SMC RMW),
+ *             PUSHA/POPA (aligned, misaligned, cross-page, cross-page #PF),
+ *             EA CSE + disp folding + post_span cross-page fallback
+ * -------------------------------------------------------------------------- */
+static void
+setup_pm32_m8_mem_cse_rmw(void)
+{
+    /* Enable paging, unmap 0x00403000 (for cross-page PUSHA #PF), IDT at 0x2000 */
+    harness_setup_pm32(0x00001000u, 0x00100000u, 0x00180040u, 1, 0x00403000u, 0x00002000u);
+    harness_install_idt_gate32(0x00002000u, 14, 0x08, 0x00101000u, 0);
+
+    /* Mark 0x00402000 present + read-only (clear R/W bit 1 in PTE at 0x22008) */
+    harness_mem_w32(0x00022008u, 0x00402005u); /* P=1, R/W=0, U/S=1 */
+
+    /* Seed 336 pages at 0x00404000..0x00553FFF (exceeds 256-entry L1 ring) */
+    harness_mem_w32(0x00400000u, 0x1111aaaaU);
+    harness_mem_w32(0x00401000u, 0x2222bbbbU);
+    harness_mem_w32(0x00402000u, 0x3333ccccU);
+    for (uint32_t p = 0; p < 320u; p++)
+        harness_mem_w32(0x00405000u + p * 0x1000u, 0x50000000u + p * 17u);
+
+    /* Seed data buffer at 0x00201000..0x002020FF (including cross-page 0x201FF8..0x202008) */
+    for (uint32_t i = 0; i < 64u; i++)
+        harness_mem_w32(0x00201000u + i * 4u, 0x10001001u + i * 0x01020304u);
+    harness_mem_w32(0x00201ff8u, 0x76543210u);
+    harness_mem_w32(0x00201ffcu, 0xfedcba98u);
+    harness_mem_w32(0x00202000u, 0x89abcdefu);
+    harness_mem_w32(0x00202004u, 0x01234567u);
+    /* Output area 0x00200200..0x002002FF zeroed */
+    memset(harness_ram_ptr(0x00200200u), 0, 256);
+
+    /* 64-bit SMC target kernel at 0x00100800 (8-byte aligned):
+       Initially: MOV EAX, 0x12345678 (B8 78 56 34 12) + NOP NOP RET (90 90 C3)
+       Patched via MOVQ [0x100800], MM0 to: MOV EAX, 0xCAFEBABE (B8 BE BA FE CA) + NOP NOP RET */
+    {
+        uint8_t *k = harness_ram_ptr(0x00100800u);
+        k[0] = 0xb8; k[1] = 0x78; k[2] = 0x56; k[3] = 0x34;
+        k[4] = 0x12; k[5] = 0x90; k[6] = 0x90; k[7] = 0xc3;
+    }
+    /* Patched 8-byte payload stored at 0x00200100 */
+    {
+        uint8_t *p = harness_ram_ptr(0x00200100u);
+        p[0] = 0xb8; p[1] = 0xbe; p[2] = 0xba; p[3] = 0xfe;
+        p[4] = 0xca; p[5] = 0x90; p[6] = 0x90; p[7] = 0xc3;
+    }
+
+    /* #PF handler at 0x00101000: records (CR2, err_code, fault_esp) into
+       [0x2002A0 + pf_count*12], increments pf_count at [0x20029C], and advances
+       saved EIP to resume_eip stored at [0x200298] (restoring saved ESP from [0x200294]
+       if non-zero) before IRETD. */
+    x86_buf_t pf;
+    xb_init(&pf, harness_ram_ptr(0x00101000u), 0x00101000u, 256);
+    /* Stack on entry: [ESP+0]=err, [ESP+4]=EIP, [ESP+8]=CS, [ESP+12]=EFLAGS */
+    xb_u8(&pf, 0x50); /* PUSH EAX */
+    xb_u8(&pf, 0x52); /* PUSH EDX */
+    xb_u8(&pf, 0x8b); xb_u8(&pf, 0x15); xb_u32(&pf, 0x0020029cu); /* MOV EDX, [0x20029C] (pf_count) */
+    xb_u8(&pf, 0x6b); xb_u8(&pf, 0xd2); xb_u8(&pf, 12);           /* IMUL EDX, EDX, 12 */
+    xb_u8(&pf, 0x0f); xb_u8(&pf, 0x20); xb_u8(&pf, 0xd0);         /* MOV EAX, CR2 */
+    xb_u8(&pf, 0x89); xb_u8(&pf, 0x82); xb_u32(&pf, 0x002002a0u); /* MOV [EDX+0x2002A0], EAX (CR2) */
+    xb_u8(&pf, 0x8b); xb_u8(&pf, 0x44); xb_u8(&pf, 0x24); xb_u8(&pf, 8); /* MOV EAX, [ESP+8] (err) */
+    xb_u8(&pf, 0x89); xb_u8(&pf, 0x82); xb_u32(&pf, 0x002002a4u); /* MOV [EDX+0x2002A4], EAX */
+    xb_u8(&pf, 0x8d); xb_u8(&pf, 0x44); xb_u8(&pf, 0x24); xb_u8(&pf, 24); /* LEA EAX, [ESP+24] (pre-fault ESP) */
+    xb_u8(&pf, 0x89); xb_u8(&pf, 0x82); xb_u32(&pf, 0x002002a8u); /* MOV [EDX+0x2002A8], EAX */
+    xb_u8(&pf, 0xff); xb_u8(&pf, 0x05); xb_u32(&pf, 0x0020029cu); /* INC dword [0x20029C] */
+    xb_u8(&pf, 0x8b); xb_u8(&pf, 0x05); xb_u32(&pf, 0x00200298u); /* MOV EAX, [0x200298] (resume_eip) */
+    xb_u8(&pf, 0x89); xb_u8(&pf, 0x44); xb_u8(&pf, 0x24); xb_u8(&pf, 12); /* MOV [ESP+12], EAX */
+    xb_u8(&pf, 0x5a); /* POP EDX */
+    xb_u8(&pf, 0x58); /* POP EAX */
+    xb_u8(&pf, 0x83); xb_u8(&pf, 0xc4); xb_u8(&pf, 4); /* ADD ESP, 4 (pop err) */
+    xb_u8(&pf, 0xcf); /* IRETD */
+
+    x86_buf_t b;
+    xb_init(&b, harness_ram_ptr(0x00100000u), 0x00100000u, 2048);
+
+    /* Enable CR0.WP (bit 16) so ring-0 writes to R/W=0 pages fault */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x20); xb_u8(&b, 0xc0); /* MOV EAX, CR0 */
+    xb_u8(&b, 0x0d); xb_u32(&b, 0x00010000u);          /* OR EAX, 0x10000 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x22); xb_u8(&b, 0xc0); /* MOV CR0, EAX */
+
+    xb_u8(&b, 0xbf); xb_u32(&b, 0x00200200u); /* EDI = output base */
+
+    /* 1. M8.1: Walk 320 pages twice (forces L1 256-entry evictions & L2 hits) */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xc0);         /* XOR EAX, EAX */
+    xb_u8(&b, 0xba); xb_u32(&b, 2u);          /* EDX = 2 passes */
+    uint32_t l2_outer = xb_here(&b);
+    xb_u8(&b, 0xbe); xb_u32(&b, 0x00405000u); /* ESI = 0x405000 */
+    xb_u8(&b, 0xb9); xb_u32(&b, 320u);        /* ECX = 320 pages */
+    uint32_t l2_inner = xb_here(&b);
+    xb_u8(&b, 0x03); xb_u8(&b, 0x06);         /* ADD EAX, [ESI] */
+    xb_u8(&b, 0x01); xb_u8(&b, 0x06);         /* ADD [ESI], EAX (RMW!) */
+    xb_u8(&b, 0x81); xb_u8(&b, 0xc6); xb_u32(&b, 0x1000u); /* ADD ESI, 0x1000 */
+    xb_u8(&b, 0x49);                          /* DEC ECX */
+    xb_u8(&b, 0x75); uint32_t j_l2i = xb_here(&b); xb_u8(&b, 0);
+    xb_patch_rel8(&b, j_l2i, l2_inner);
+    xb_u8(&b, 0x4a);                          /* DEC EDX */
+    xb_u8(&b, 0x75); uint32_t j_l2o = xb_here(&b); xb_u8(&b, 0);
+    xb_patch_rel8(&b, j_l2o, l2_outer);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x07);         /* MOV [EDI+0x00], EAX */
+
+    /* 2. M8.1: Populate L2 read TLB for 0x400000, remap PTE->0x401000, reload CR3 */
+    xb_u8(&b, 0xa1); xb_u32(&b, 0x00400000u); /* MOV EAX, [0x400000] */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x04); /* MOV [EDI+0x04], EAX (0x1111aaaa) */
+    xb_u8(&b, 0xc7); xb_u8(&b, 0x05); xb_u32(&b, 0x00022000u); xb_u32(&b, 0x00401007u); /* PTE[0x400]=0x401000 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x20); xb_u8(&b, 0xd8); /* MOV EAX, CR3 */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x22); xb_u8(&b, 0xd8); /* MOV CR3, EAX (must flush L2 TLB!) */
+    xb_u8(&b, 0xa1); xb_u32(&b, 0x00400000u); /* MOV EAX, [0x400000] -> must read 0x2222bbbb! */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x08); /* MOV [EDI+0x08], EAX */
+
+    /* 3. M8.1 + M8.3: Read from RO page 0x402000 (warms L2 read TLB), then RMW write -> #PF(err=3) */
+    xb_u8(&b, 0xbe); xb_u32(&b, 0x00402000u);
+    xb_u8(&b, 0x8b); xb_u8(&b, 0x06);         /* MOV EAX, [ESI] */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x0c); /* MOV [EDI+0x0C], EAX (0x3333cccc) */
+    uint32_t ro_resume_patch = xb_here(&b) + 6;
+    xb_u8(&b, 0xc7); xb_u8(&b, 0x05); xb_u32(&b, 0x00200298u); xb_u32(&b, 0u); /* MOV [resume_eip], ro_resume */
+    xb_u8(&b, 0x83); xb_u8(&b, 0x06); xb_u8(&b, 1); /* ADD dword [ESI], 1 -> MUST #PF! */
+    uint32_t ro_resume = xb_here(&b);
+    harness_mem_w32(0x00100000u + ro_resume_patch, 0x00100000u + ro_resume);
+    xb_u8(&b, 0x8b); xb_u8(&b, 0x06);         /* Verify [0x402000] still 0x3333cccc */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x10); /* MOV [EDI+0x10], EAX */
+
+    /* 4. M8.2: UOP_LEA addressing modes (all scales, index-only, negative disp, dest==base) */
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x00100000u); /* EBX */
+    xb_u8(&b, 0xb9); xb_u32(&b, 0x00000015u); /* ECX */
+    xb_u8(&b, 0x8d); xb_u8(&b, 0x44); xb_u8(&b, 0x0b); xb_u8(&b, 0x10); /* LEA EAX, [EBX+ECX*1+0x10] */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x14);
+    xb_u8(&b, 0x8d); xb_u8(&b, 0x54); xb_u8(&b, 0x4b); xb_u8(&b, 0xf0); /* LEA EDX, [EBX+ECX*2-0x10] */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x57); xb_u8(&b, 0x18);
+    xb_u8(&b, 0x8d); xb_u8(&b, 0x84); xb_u8(&b, 0x8b); xb_u32(&b, 0x00001234u); /* LEA EAX, [EBX+ECX*4+0x1234] */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x1c);
+    xb_u8(&b, 0x8d); xb_u8(&b, 0x14); xb_u8(&b, 0xcd); xb_u32(&b, 0x00201000u); /* LEA EDX, [ECX*8+0x201000] */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x57); xb_u8(&b, 0x20);
+    xb_u8(&b, 0x8d); xb_u8(&b, 0x5c); xb_u8(&b, 0x8b); xb_u8(&b, 0x0c); /* LEA EBX, [EBX+ECX*4+0x0C] (dest==base) */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x5f); xb_u8(&b, 0x24);
+
+    /* 5. M8.2: Statically aligned loads/stores + 64-bit tracked store SMC (MOVQ to code page) */
+    xb_u8(&b, 0xb9); xb_u32(&b, 5u);
+    xb_u8(&b, 0x8b); xb_u8(&b, 0x04); xb_u8(&b, 0x8d); xb_u32(&b, 0x00201000u); /* MOV EAX, [ECX*4+0x201000] */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x28);
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x6f); xb_u8(&b, 0x04); xb_u8(&b, 0xcd); xb_u32(&b, 0x00201000u); /* MOVQ MM0, [ECX*8+0x201000] */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x7f); xb_u8(&b, 0x47); xb_u8(&b, 0x30); /* MOVQ [EDI+0x30], MM0 */
+
+    /* Call SMC kernel at 0x100800 -> returns 0x12345678, patch via 64-bit MOVQ, call again -> 0xCAFEBABE */
+    xb_u8(&b, 0xbe); xb_u32(&b, 0x00100800u);
+    xb_u8(&b, 0xff); xb_u8(&b, 0xd6); /* CALL ESI */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x38); /* MOV [EDI+0x38], EAX (0x12345678) */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x6f); xb_u8(&b, 0x05); xb_u32(&b, 0x00200100u); /* MOVQ MM0, [0x200100] */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x7f); xb_u8(&b, 0x06); /* MOVQ [ESI], MM0 (64-bit tracked store!) */
+    xb_u8(&b, 0xff); xb_u8(&b, 0xd6); /* CALL ESI */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x3c); /* MOV [EDI+0x3C], EAX (0xCAFEBABE) */
+    xb_u8(&b, 0x0f); xb_u8(&b, 0x77); /* EMMS */
+
+    /* 6. M8.3: Single-lookup RMW (aligned & cross-page) + EA CSE + post_span cross-page */
+    xb_u8(&b, 0xbe); xb_u32(&b, 0x00201040u); /* aligned */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0x00010203u);
+    xb_u8(&b, 0x01); xb_u8(&b, 0x06);         /* ADD [ESI], EAX */
+    xb_u8(&b, 0xff); xb_u8(&b, 0x06);         /* INC dword [ESI] */
+    xb_u8(&b, 0x31); xb_u8(&b, 0x06);         /* XOR [ESI], EAX */
+    xb_u8(&b, 0xd1); xb_u8(&b, 0x26);         /* SHL dword [ESI], 1 */
+    xb_u8(&b, 0xf7); xb_u8(&b, 0x16);         /* NOT dword [ESI] */
+    xb_u8(&b, 0x8b); xb_u8(&b, 0x06);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x40); /* MOV [EDI+0x40], EAX */
+
+    /* Cross-page RMW + multi-offset EA CSE at 0x201FFE (byte +0 on page 0x201, word +2 on page 0x202!) */
+    xb_u8(&b, 0xbe); xb_u32(&b, 0x00201000u);
+    xb_u8(&b, 0xbb); xb_u32(&b, 0x00000ffeu);
+    xb_u8(&b, 0x0f); xb_u8(&b, 0xb6); xb_u8(&b, 0x14); xb_u8(&b, 0x1e); /* MOVZX EDX, byte [ESI+EBX] */
+    xb_u8(&b, 0x01); xb_u8(&b, 0xd0);
+    xb_u8(&b, 0x66); xb_u8(&b, 0x8b); xb_u8(&b, 0x54); xb_u8(&b, 0x1e); xb_u8(&b, 0x02); /* MOV DX, word [ESI+EBX+2] (next page!) */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xd0);
+    xb_u8(&b, 0x88); xb_u8(&b, 0x04); xb_u8(&b, 0x1e); /* MOV byte [ESI+EBX], AL */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x44); /* MOV [EDI+0x44], EAX */
+    xb_u8(&b, 0x01); xb_u8(&b, 0x04); xb_u8(&b, 0x1e); /* Cross-page dword ADD [ESI+EBX], EAX */
+    xb_u8(&b, 0x8b); xb_u8(&b, 0x04); xb_u8(&b, 0x1e); /* Cross-page dword MOV EAX, [ESI+EBX] */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x48); /* MOV [EDI+0x48], EAX */
+
+    /* 7. M8.3: PUSHA / POPA (aligned, misaligned, cross-page, and cross-page #PF!) */
+    xb_u8(&b, 0xb8); xb_u32(&b, 0xa1a2a3a4u);
+    xb_u8(&b, 0xb9); xb_u32(&b, 0xc1c2c3c4u);
+    xb_u8(&b, 0xba); xb_u32(&b, 0xd1d2d3d4u);
+    xb_u8(&b, 0xbb); xb_u32(&b, 0xb1b2b3b4u);
+    xb_u8(&b, 0xbe); xb_u32(&b, 0x51525354u);
+    /* 7a: Aligned in-page PUSHA/POPA (ESP = 0x180040) */
+    xb_u8(&b, 0x60); /* PUSHA */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xc0); xb_u8(&b, 0x31); xb_u8(&b, 0xd2); /* clobber EAX, EDX */
+    xb_u8(&b, 0x61); /* POPA */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x4c); /* MOV [EDI+0x4C], EAX */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x57); xb_u8(&b, 0x50); /* MOV [EDI+0x50], EDX */
+
+    /* 7b: Misaligned in-page PUSHA/POPA (ESP = 0x180042) */
+    xb_u8(&b, 0xbc); xb_u32(&b, 0x00180042u);
+    xb_u8(&b, 0x60); /* PUSHA */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xc9); xb_u8(&b, 0x31); xb_u8(&b, 0xdb);
+    xb_u8(&b, 0x61); /* POPA */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x4f); xb_u8(&b, 0x54); /* MOV [EDI+0x54], ECX */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x5f); xb_u8(&b, 0x58); /* MOV [EDI+0x58], EBX */
+
+    /* 7c: Cross-page PUSHA/POPA (ESP = 0x180010 -> ESP-32 = 0x17FFF0!) */
+    xb_u8(&b, 0xbc); xb_u32(&b, 0x00180010u);
+    xb_u8(&b, 0x60); /* PUSHA (spans 0x17FFF0..0x18000F) */
+    xb_u8(&b, 0x31); xb_u8(&b, 0xc0); xb_u8(&b, 0x31); xb_u8(&b, 0xf6);
+    xb_u8(&b, 0x61); /* POPA (spans 0x17FFF0..0x18000F) */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x47); xb_u8(&b, 0x5c); /* MOV [EDI+0x5C], EAX */
+    xb_u8(&b, 0x89); xb_u8(&b, 0x77); xb_u8(&b, 0x60); /* MOV [EDI+0x60], ESI */
+
+    /* 7d: Cross-page PUSHA #PF (ESP = 0x404018; page 0x403000 is UNMAPPED -> must #PF at 0x403FFC, ESP unchanged!
+           Note: 0x404018 leaves 24 bytes on valid page 0x404000 so #PF delivery (16B) + handler PUSHes (8B) stay in-page.) */
+    uint32_t pusha_resume_patch = xb_here(&b) + 6;
+    xb_u8(&b, 0xc7); xb_u8(&b, 0x05); xb_u32(&b, 0x00200298u); xb_u32(&b, 0u);
+    xb_u8(&b, 0xbc); xb_u32(&b, 0x00404018u);
+    xb_u8(&b, 0x60); /* PUSHA -> writes 0x404014..0x404000 OK, faults on 0x403FFC! */
+    uint32_t pusha_resume = xb_here(&b);
+    harness_mem_w32(0x00100000u + pusha_resume_patch, 0x00100000u + pusha_resume);
+    xb_u8(&b, 0x89); xb_u8(&b, 0x67); xb_u8(&b, 0x64); /* MOV [EDI+0x64], ESP (must still be 0x404018!) */
+    xb_u8(&b, 0xbc); xb_u32(&b, 0x00180040u);          /* restore valid stack */
+
+    xb_exit(&b, 0);
+}
+
 static const validate_case_t g_validate_cases[] = {
     { "real_alu_flags",        "pentium_p55c", setup_real_alu_flags,        0x00002000u, 8,   0, 0, 5000000 },
     { "pm16_seg_branch",       "pentium_p55c", setup_pm16_seg_branch,       0x00020000u, 128, 0, 0, 5000000 },
@@ -1972,6 +2198,7 @@ static const validate_case_t g_validate_cases[] = {
     { "pm32_m5_flags_eflags",  "pentium_p55c", setup_pm32_m5_flags_eflags_stress, 0x00200000u, 144, 0, 0, 5000000 },
     { "pm32_m6_3dnow_parity",  "k6_2p",        setup_pm32_m6_3dnow_parity,        0x00200080u, 200, 1, 1, 5000000 },
     { "pm32_m7_surgical",      "k6_2p",        setup_pm32_m7_surgical,            0x00200200u, 160, 1, 1, 5000000 },
+    { "pm32_m8_mem_cse_rmw",   "pentium_p55c", setup_pm32_m8_mem_cse_rmw,         0x00200200u, 200, 0, 0, 5000000 },
 };
 
 static int
@@ -2169,6 +2396,26 @@ dynarec_run_validation_suite(void)
             errs += compare_snapshots(tc, &snap_interp, interp_mem, &snap_nofma, nofma_mem);
             if (errs == 0)
                 printf("  PASS [pm32_m7_nofma_fdiv64  ] non-FMA3 Dekker 64-bit FDIV bit-exact\n");
+        }
+
+        if (errs == 0 && strcmp(tc->name, "pm32_m8_mem_cse_rmw") == 0) {
+            uint32_t remap_v, smc_before, smc_after, pf_cnt, pf0_cr2, pf0_err, pf1_cr2, pusha_esp;
+            memcpy(&remap_v, dyn_mem + 0x08, 4);
+            memcpy(&smc_before, dyn_mem + 0x38, 4);
+            memcpy(&smc_after, dyn_mem + 0x3c, 4);
+            memcpy(&pusha_esp, dyn_mem + 0x64, 4);
+            memcpy(&pf_cnt, dyn_mem + 0x9c, 4);
+            memcpy(&pf0_cr2, dyn_mem + 0xa0, 4);
+            memcpy(&pf0_err, dyn_mem + 0xa4, 4);
+            memcpy(&pf1_cr2, dyn_mem + 0xac, 4);
+            if (remap_v != 0x2222bbbbU || smc_before != 0x12345678u || smc_after != 0xcafebabeU ||
+                pf_cnt != 2u || pf0_cr2 != 0x00402000u || pf0_err != 3u ||
+                pf1_cr2 != 0x00403ffcu || pusha_esp != 0x00404018u) {
+                fprintf(stderr,
+                        "  FAIL [%s]: semantic mismatch remap=0x%08x smc=0x%08x->0x%08x pf_cnt=%u pf0=(0x%08x,%u) pf1=0x%08x esp=0x%08x\n",
+                        tc->name, remap_v, smc_before, smc_after, pf_cnt, pf0_cr2, pf0_err, pf1_cr2, pusha_esp);
+                errs++;
+            }
         }
 
         if (errs) {

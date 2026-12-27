@@ -392,7 +392,10 @@ extern uint32_t get_phys_virt;
 extern uint32_t get_phys_phys;
 
 /* Called from any thread after a change to something the block link routines
-   read about the block they link to (codegen_link.h). */
+   read about the block they link to (codegen_link.h). On x86-64 (which uses
+   direct links instead of CODEGEN_BACKEND_HAS_LINK_SHORT), link_epoch is not
+   read by JIT code, so the CPU-thread fast path is a no-op while cross-thread
+   calls still trigger link_stop / cpu_direct_break() via codegen_link_epoch_move(). */
 #if defined(USE_DYNAREC) && !defined(USE_GDBSTUB) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64))
 extern void codegen_link_epoch_move(void);
 extern void codegen_link_epoch_wrap(void);
@@ -402,8 +405,10 @@ extern void codegen_link_epoch_wrap(void);
 static __inline void
 codegen_link_epoch_move_cpu(void)
 {
+#        if defined(__aarch64__) || defined(_M_ARM64)
     if (!++cpu_state.link_epoch)
         codegen_link_epoch_wrap();
+#        endif
 }
 #    endif
 #else
@@ -606,6 +611,9 @@ extern uint64_t mmutranslate_noabrt(uint32_t addr, int rw);
 extern void mem_invalidate_range(uint32_t start_addr, uint32_t end_addr);
 extern int  mem_phys_has_code(uint32_t addr, uint32_t len);
 extern void mem_phys_written(uint32_t addr, uint32_t len);
+extern void mem_page_mark_code(uint32_t page_nr);
+extern void mem_page_update_code(uint32_t page_nr);
+extern int  mem_asymmetric_rw;
 extern void mem_set_page_byte_masks(page_t *page, uint32_t mask_page);
 extern void mem_set_ram_alias(uint32_t base, uint32_t ram_addr, uint32_t size, int set);
 

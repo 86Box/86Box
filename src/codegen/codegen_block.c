@@ -1658,6 +1658,7 @@ add_to_block_list(codeblock_t *block)
         block->next                    = BLOCK_INVALID;
         pages[block->phys >> 12].block = block_nr;
     }
+    mem_page_mark_code(block->phys >> 12);
     block->flags |= CODEBLOCK_IN_PAGE_LIST;
 
     if (block->next) {
@@ -1680,6 +1681,7 @@ add_to_block_list(codeblock_t *block)
             block->next_2                      = BLOCK_INVALID;
             pages[block->phys_2 >> 12].block_2 = block_nr;
         }
+        mem_page_mark_code(block->phys_2 >> 12);
     }
     add_to_chunk_lists(block);
 }
@@ -1709,6 +1711,7 @@ remove_from_block_list(codeblock_t *block, UNUSED(uint32_t pc))
         else {
             mem_flush_write_page(block->phys, 0);
             block_chunk_lists_release(block->phys >> 12);
+            mem_page_update_code(block->phys >> 12);
         }
     }
 
@@ -1733,6 +1736,7 @@ remove_from_block_list(codeblock_t *block, UNUSED(uint32_t pc))
         else {
             mem_flush_write_page(block->phys_2, 0);
             block_chunk_lists_release(block->phys_2 >> 12);
+            mem_page_update_code(block->phys_2 >> 12);
         }
     }
 }
@@ -2290,8 +2294,10 @@ codegen_block_generate_end_mask_recompile(void)
         p->byte_code_present_mask[offset] |= block->page_mask;
         block->dirty_mask = untracked ? &block_untracked_mask : &p->byte_dirty_mask[offset];
         block_chk_dirty_sync(block);
-    } else
+    } else {
         p->code_present_mask |= block->page_mask;
+        mem_page_mark_code(block->phys >> 12);
+    }
 
     if ((*(block->dirty_mask) & block->page_mask) && !page_in_evict_list(p))
         page_add_to_evict_list(p);
@@ -2318,6 +2324,7 @@ codegen_block_generate_end_mask_recompile(void)
                 block->dirty_mask2 = untracked ? &block_untracked_mask : &page_2->byte_dirty_mask[offset];
             } else {
                 page_2->code_present_mask |= block->page_mask2;
+                mem_page_mark_code(block->phys_2 >> 12);
                 block->dirty_mask2 = &page_2->dirty_mask;
             }
             if (((*block->dirty_mask2) & block->page_mask2) && !page_in_evict_list(page_2))
@@ -2376,6 +2383,7 @@ codegen_block_generate_end_mask_mark(void)
     p = &pages[block->phys >> 12];
     page_store_fast_clear(p);
     p->code_present_mask |= block->page_mask;
+    mem_page_mark_code(block->phys >> 12);
     if ((p->dirty_mask & block->page_mask) && !page_in_evict_list(p))
         page_add_to_evict_list(p);
 
@@ -2394,6 +2402,7 @@ codegen_block_generate_end_mask_mark(void)
 
             page_store_fast_clear(page_2);
             page_2->code_present_mask |= block->page_mask2;
+            mem_page_mark_code(block->phys_2 >> 12);
             if ((page_2->dirty_mask & block->page_mask2) && !page_in_evict_list(page_2))
                 page_add_to_evict_list(page_2);
 

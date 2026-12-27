@@ -65,6 +65,19 @@ extern void *codegen_mem_load_long_ea;
 extern void *codegen_mem_load_quad;
 extern void *codegen_mem_load_single;
 extern void *codegen_mem_load_double;
+/*Entries of load routines behind their readlookup2 test (In: ECX = address),
+  avoiding a redundant readlookup2 probe on inline slow-path misses.*/
+extern void *codegen_mem_load_byte_c_path;
+extern void *codegen_mem_load_word_c_path;
+extern void *codegen_mem_load_long_c_path;
+extern void *codegen_mem_load_quad_c_path;
+extern void *codegen_mem_load_single_c_path;
+extern void *codegen_mem_load_double_c_path;
+extern void *codegen_mem_load_word_slow;
+extern void *codegen_mem_load_long_slow;
+extern void *codegen_mem_load_quad_slow;
+extern void *codegen_mem_load_single_slow;
+extern void *codegen_mem_load_double_slow;
 
 extern void *codegen_mem_store_byte;
 extern void *codegen_mem_store_word;
@@ -75,6 +88,8 @@ extern void *codegen_mem_store_long;
 extern void *codegen_mem_store_byte_tracked;
 extern void *codegen_mem_store_word_tracked;
 extern void *codegen_mem_store_long_tracked;
+extern void *codegen_mem_store_quad_tracked;
+extern void *codegen_mem_store_double_tracked;
 extern void *codegen_mem_store_quad;
 extern void *codegen_mem_store_single;
 extern void *codegen_mem_store_double;
