@@ -12,11 +12,13 @@
  *          Miran Grca, <mgrca8@gmail.com>
  *          win2kgamer
  *          mr b0nk 500, <b0nk@b0nk.xyz>
+ *          Andreas Zdziarstek (https://github.com/gmcn42)
  *
  *          Copyright 2010-2020 Sarah Walker.
  *          Copyright 2016-2025 Miran Grca.
  *          Copyright      2026 win2kgamer
  *          Copyright      2026 mr b0nk 500
+ *          Copyright      2026 Andreas Zdziarstek
  */
 
 
@@ -53,6 +55,7 @@
 #include <86box/rom.h>
 #include <86box/i2c.h>
 #include <86box/filters.h>
+#include <86box/snd_resample.h>
 
 #define GUS_PNP_ROM   "roms/sound/gravis/OLDGRAV.ROM" /* Gravis UltraSound PnP ROM, old with MPU401 IRQ */
 #define GUS_PNP_ROM_N "roms/sound/gravis/GRAVIS.ROM" /* Gravis UltraSound PnP ROM, new with no MPU401 IRQ */
@@ -198,7 +201,24 @@ typedef struct gus_t {
 
     pc_timer_t samp_timer;
     uint64_t   samp_latch;
-    uint64_t   samp_latch_cur; /* period the sample timer runs at */
+    uint64_t   frame_latch; /* period of the frame that is being played */
+
+    /* The frames on their way to the source (gus_update()): those that are
+       not taken yet, and the last ones that were, for the conversion to the
+       source's rate. */
+#define GUS_FRAME_FIFO 64
+    struct {
+        float    l;
+        float    r;
+        uint64_t latch;
+    } frame_fifo[GUS_FRAME_FIFO];
+    uint32_t frame_wr;
+    uint32_t frame_rd;
+    float    frame_hist[2][2 * SOUND_RESAMPLE_TAPS]; /* per side, each written twice */
+    uint64_t frame_hist_latch[2 * SOUND_RESAMPLE_TAPS];
+    int      frame_hpos;
+    int      frame_zeros; /* consecutive silent frames */
+    double   frame_phase; /* where the source is between two frames */
 
     uint8_t *ram;
     uint8_t *rom;
@@ -387,7 +407,12 @@ int gusfreqs[] = {
 };
 
 /* The GF1 mixes at a rate that drops with the number of active voices (the
-   InterWave's enhanced mode stays at 44.1 kHz), and its source runs at it. */
+   InterWave's enhanced mode stays at 44.1 kHz). Its source does not follow:
+   it stays at 44.1 kHz, the rate at up to 14 voices, and gus_update() brings
+   the frames to it. Software that changes the voice count all the time
+   (Impulse Tracker does, several times a second) would otherwise make the
+   host start a new stream at every change, and changes that follow each other
+   within a few blocks left gaps in the sound. */
 static void
 gus_update_samp_rate(gus_t *gus)
 {
@@ -397,7 +422,7 @@ gus_update_samp_rate(gus_t *gus)
         rate = (double) gusfreqs[gus->voices - 14];
 
     gus->samp_latch = (uint64_t) (TIMER_USEC * (1000000.0 / rate));
-    sound_source_set_rate(gus->src_snd, rate);
+    sound_source_set_rate(gus->src_snd, 44100.0);
 }
 
 double vol16bit[4096];
@@ -2330,27 +2355,108 @@ gus_poll_timer_2(void *priv)
     gus_update_int_status(gus);
 }
 
-/* The source runs at the GF1 rate (gus_update_samp_rate()): one GF1 sample
-   per output sample. */
+/* A finished frame, which lasted latch timer units, for the source. */
+static void
+gus_frame_put(gus_t *gus, const int32_t l, const int32_t r, const uint64_t latch)
+{
+    if ((gus->frame_wr - gus->frame_rd) >= GUS_FRAME_FIFO)
+        gus->frame_rd++;
+
+    gus->frame_fifo[gus->frame_wr % GUS_FRAME_FIFO].l     = (float) l;
+    gus->frame_fifo[gus->frame_wr % GUS_FRAME_FIFO].r     = (float) r;
+    gus->frame_fifo[gus->frame_wr % GUS_FRAME_FIFO].latch = latch;
+    gus->frame_wr++;
+}
+
+/* The source's next sample, one period of src_latch timer units after the
+   last one. The source reads the frames SOUND_RESAMPLE_TAPS / 2 frames behind
+   the newest one, each for as long as it lasted: at the GF1's own 44.1 kHz it
+   gets them as they are, at a lower rate (more than 14 voices) what lies
+   between them, through a windowed sinc. */
+static void
+gus_frame_get(gus_t *gus, const uint64_t src_latch, double *l, double *r)
+{
+    const int mid   = (SOUND_RESAMPLE_TAPS / 2) - 1;
+    uint64_t  latch = gus->frame_hist_latch[gus->frame_hpos + mid];
+    double    phase;
+
+    if (latch == 0)
+        latch = src_latch;
+    phase = gus->frame_phase + ((double) src_latch / (double) latch);
+
+    while (phase >= 1.0) {
+        uint64_t next;
+
+        if (gus->frame_rd == gus->frame_wr) {
+            /* The frame that would come in is not made yet (the two timers
+               can be due at the same moment): the last sample once more. */
+            phase = gus->frame_phase;
+            break;
+        }
+
+        gus->frame_hist[0][gus->frame_hpos] = gus->frame_hist[0][gus->frame_hpos + SOUND_RESAMPLE_TAPS] = gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].l;
+        gus->frame_hist[1][gus->frame_hpos] = gus->frame_hist[1][gus->frame_hpos + SOUND_RESAMPLE_TAPS] = gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].r;
+        gus->frame_hist_latch[gus->frame_hpos] = gus->frame_hist_latch[gus->frame_hpos + SOUND_RESAMPLE_TAPS] = gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].latch;
+        if ((gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].l == 0.0f) && (gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].r == 0.0f))
+            gus->frame_zeros++;
+        else
+            gus->frame_zeros = 0;
+        gus->frame_rd++;
+        gus->frame_hpos = (gus->frame_hpos + 1) % SOUND_RESAMPLE_TAPS;
+
+        /* What is left of the step is that much of the next frame, which can
+           be of another length. */
+        next = gus->frame_hist_latch[gus->frame_hpos + mid];
+        if (next == 0)
+            next = src_latch;
+        phase = ((phase - 1.0) * (double) latch) / (double) next;
+        latch = next;
+
+        /* In silence the source goes back onto the frames themselves, where
+           they are as long as its samples, and lets go of silent frames that
+           have piled up. */
+        if (gus->frame_zeros >= SOUND_RESAMPLE_TAPS) {
+            if (latch == src_latch)
+                phase = 0.0;
+            if (((gus->frame_wr - gus->frame_rd) > 1) && (gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].l == 0.0f) && (gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].r == 0.0f))
+                gus->frame_rd++;
+        }
+    }
+    gus->frame_phase = phase;
+
+    if ((phase == 0.0) && (latch == src_latch)) {
+        *l = (double) gus->frame_hist[0][gus->frame_hpos + mid];
+        *r = (double) gus->frame_hist[1][gus->frame_hpos + mid];
+    } else {
+        *l = (double) sound_resample_at(&gus->frame_hist[0][gus->frame_hpos], phase);
+        *r = (double) sound_resample_at(&gus->frame_hist[1][gus->frame_hpos], phase);
+    }
+}
+
+/* The source runs at 44.1 kHz (gus_update_samp_rate()). */
 static void
 gus_update(gus_t *gus)
 {
+    const uint64_t src_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) sound_source_get_rate(gus->src_snd)));
+
     for (; gus->pos < SOUND_CLOCK(gus->clock, sound_pos_global); gus->pos++) {
-        const double l = gus->out_l;
-        const double r = gus->out_r;
+        double l;
+        double r;
+
+        gus_frame_get(gus, src_latch, &l, &r);
 
         if (l < -32768.0)
             gus->buffer[0][gus->pos] = -32768;
         else if (l > 32767.0)
             gus->buffer[0][gus->pos] = 32767;
         else
-            gus->buffer[0][gus->pos] = (int16_t) l;
+            gus->buffer[0][gus->pos] = (int16_t) lrint(l);
         if (r < -32768.0)
             gus->buffer[1][gus->pos] = -32768;
         else if (r > 32767.0)
             gus->buffer[1][gus->pos] = 32767;
         else
-            gus->buffer[1][gus->pos] = (int16_t) r;
+            gus->buffer[1][gus->pos] = (int16_t) lrint(r);
     }
 }
 
@@ -2385,17 +2491,13 @@ gus_poll_wave(void *priv)
     int      update_irqs = 0;
     uint32_t gus_addr_mask = (gus->type == GUS_INTERWAVE && gus->iw_enhanced) ? 0xffffff : 0xfffff;
 
+    /* The frame that ends here goes to the source. */
+    if (gus->frame_latch != 0)
+        gus_frame_put(gus, gus->out_l, gus->out_r, gus->frame_latch);
     gus_update(gus);
 
-    /* The guest changes the period by changing the voice count, and the source
-       follows it. Re-phase the timer then: on the source's period, at a phase
-       where both timers are due on the same integer timestamp, they swap order
-       on every tick, which makes gus_update() write two samples, then none. */
-    if (gus->samp_latch != gus->samp_latch_cur) {
-        gus->samp_latch_cur = gus->samp_latch;
-        timer_advance_u64(&gus->samp_timer, sound_source_phase_delay(gus->src_snd, &gus->samp_timer, gus->samp_latch));
-    } else
-        timer_advance_u64(&gus->samp_timer, gus->samp_latch);
+    gus->frame_latch = gus->samp_latch;
+    timer_advance_u64(&gus->samp_timer, gus->samp_latch);
 
     gus->out_l = gus->out_r = 0;
 
@@ -3694,6 +3796,16 @@ gus_reset(void *priv)
         gus->rfreq[c] = 63 * 512;
     }
 
+    gus->out_l       = 0;
+    gus->out_r       = 0;
+    gus->frame_wr    = 0;
+    gus->frame_rd    = 0;
+    gus->frame_hpos  = 0;
+    gus->frame_zeros = 0;
+    gus->frame_phase = 0.0;
+    memset(gus->frame_hist, 0x00, sizeof(gus->frame_hist));
+    memset(gus->frame_hist_latch, 0x00, sizeof(gus->frame_hist_latch));
+
     for (c = 4095; c >= 0; c--) {
         vol16bit[c] = out;
         out /= 1.002709201; /* 0.0235 dB Steps */
@@ -3907,6 +4019,7 @@ gus_init(UNUSED(const device_t *info))
     sound_source_set_label(gus->src_snd, "Wavetable");
     gus->line_mon  = sound_line_monitor_add(gus_line_gain, gus);
     gus->clock     = sound_source_get_pos_ptr(gus->src_snd);
+    sound_resample_init();
     gus_update_samp_rate(gus);
     if ((gus->type == GUS_MAX) || gus->daughter) {
         /* After the other sources, so that their saved gains keep their meaning. */
@@ -4057,6 +4170,7 @@ gus_extreme_init(UNUSED(const device_t *info))
     sound_source_set_label(gus->src_snd, "Wavetable");
     gus->line_mon  = sound_line_monitor_add(gus_line_gain, gus);
     gus->clock   = sound_source_get_pos_ptr(gus->src_snd);
+    sound_resample_init();
     gus_update_samp_rate(gus);
     sound_in_add_split_handler(ess_put_buffer, gus->ess);
     sound_in_start_input();
@@ -4239,6 +4353,7 @@ gus_pnp_init(const device_t *info)
     sound_source_set_label(gus->src_snd, "Wavetable");
     gus->line_mon  = sound_line_monitor_add(gus_line_gain, gus);
     gus->clock     = sound_source_get_pos_ptr(gus->src_snd);
+    sound_resample_init();
     gus_update_samp_rate(gus);
     /* After the other sources, so that their saved gains keep their meaning. */
     gus->src_codec = sound_source_add_stream(I_NORMAL, gus_get_codec_buffer, gus);

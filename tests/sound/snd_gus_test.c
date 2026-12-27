@@ -50,6 +50,13 @@ static void (*test_get_buffer)(int32_t *buffer, uint16_t len, void *priv);
 static void *test_get_buffer_priv;
 static int   test_clock;
 static int   test_frames;
+static int   test_samples;
+
+static uint64_t test_frame_time;
+static uint64_t test_source_time;
+static int32_t  test_out[2];
+static double   test_rate_min = 1e9;
+static double   test_rate_max;
 
 /* What the card needs to come up and to play. */
 void
@@ -152,8 +159,12 @@ sound_source_set_label(UNUSED(void *src), UNUSED(const char *what))
 }
 
 void
-sound_source_set_rate(UNUSED(void *src), UNUSED(double rate))
+sound_source_set_rate(UNUSED(void *src), double rate)
 {
+    if (rate < test_rate_min)
+        test_rate_min = rate;
+    if (rate > test_rate_max)
+        test_rate_max = rate;
 }
 
 int
@@ -300,11 +311,33 @@ poke(const uint32_t addr, const uint8_t val)
     port_out(0x307, val);
 }
 
+/* A frame of the GF1. The source takes its samples at 44.1 kHz of the same
+   emulated time, a block of one each: one a frame at up to 14 voices, more
+   when the frames get longer. */
 static void
 count_frame(void *priv)
 {
+    const uint64_t period = (uint64_t) ((double) TIMER_USEC * (1000000.0 / 44100.0));
+    const uint64_t now    = (gus->samp_timer.ts_integer << 32) | gus->samp_timer.ts_frac;
+
+    if (test_frames > 0)
+        test_source_time += now - test_frame_time;
+    test_frame_time = now;
+
     gus_poll_wave(priv);
     test_frames++;
+
+    while (test_source_time >= period) {
+        int32_t buffer[2] = { 0, 0 };
+
+        test_source_time -= period;
+        test_clock = 1;
+        test_get_buffer(buffer, 1, test_get_buffer_priv);
+        test_clock  = 0;
+        test_out[0] = buffer[0];
+        test_out[1] = buffer[1];
+        test_samples++;
+    }
 }
 
 static void
@@ -318,17 +351,14 @@ run_frames(const int n)
     }
 }
 
-/* The sample the card is playing now, as the mixer gets it. */
+/* The sample the card is playing now, as the mixer gets it: the source has it
+   half the length of its filter later. */
 static void
 playing(int32_t *l, int32_t *r)
 {
-    int32_t buffer[2] = { 0, 0 };
-
-    test_clock = 1;
-    test_get_buffer(buffer, 1, test_get_buffer_priv);
-    test_clock = 0;
-    *l         = buffer[0];
-    *r         = buffer[1];
+    run_frames(SOUND_RESAMPLE_TAPS);
+    *l = test_out[0];
+    *r = test_out[1];
 }
 
 static void
@@ -429,6 +459,117 @@ low_byte_counts(void)
     CHECK(level_of(1, 0x4100, 0x400) == level_of(0, 0x41, 0x400));
 }
 
+static void
+voices(const int n)
+{
+    reg8(0x0e, 0xc0 | (n - 1));
+}
+
+/* Eight different samples, one a frame: at 14 voices the source gets every
+   frame as the GF1 made it, in their order. */
+static int
+frames_as_made(void)
+{
+    static const uint8_t samples[8] = { 0x10, 0x30, 0x7f, 0x00, 0x80, 0xc0, 0xff, 0x40 };
+    const uint32_t       ram        = 0x2000;
+    int32_t              level[8];
+    int32_t              out[16];
+    int                  ok = 0;
+
+    for (int i = 0; i < 8; i++)
+        level[i] = level_of(0, samples[i], 0x400);
+    for (int i = 0; i < 8; i++)
+        poke(ram + i, samples[i]);
+
+    voice(0);
+    address(0x02, ram, 0);
+    address(0x04, ram + 8, 0);
+    address(0x0a, ram, 0);
+    reg16(0x01, 0x400);
+    reg16(0x09, 0xfff0);
+    reg8(0x0c, 0);
+    reg8(0x0d, 0x03);
+    reg8(0x00, 0x08);
+    run_frames(SOUND_RESAMPLE_TAPS + 8);
+    for (int i = 0; i < 16; i++) {
+        run_frames(1);
+        out[i] = test_out[0];
+    }
+    reg8(0x00, 0x03);
+    run_frames(1);
+
+    for (int first = 0; (first < 8) && !ok; first++) {
+        ok = 1;
+        for (int i = 0; i < 16; i++) {
+            if (out[i] != level[(first + i) % 8])
+                ok = 0;
+        }
+    }
+    return ok;
+}
+
+/* More than 14 voices make the GF1's frames longer. The source stays at
+   44.1 kHz all the same, a steady voice stays as loud through any change of
+   the voice count, and after a silence at 14 voices the source is back on
+   the frames themselves. */
+static void
+more_voices(void)
+{
+    static const int counts[] = { 20, 14, 32, 17, 15, 28, 14, 31, 30, 29, 32, 14 };
+    const int32_t    level    = level_of(0, 0x40, 0x400);
+    int32_t          low;
+    int32_t          high;
+    int32_t          l;
+    int32_t          r;
+
+    CHECK(frames_as_made());
+
+    /* a voice on one sample value, left running */
+    for (int i = 0; i < 16; i++)
+        poke(0x1000 + i, 0x40);
+    voice(0);
+    address(0x02, 0x1002, 0);
+    address(0x04, 0x100a, 0);
+    address(0x0a, 0x1002, 0);
+    reg16(0x01, 0x400);
+    reg16(0x09, 0xfff0);
+    reg8(0x0c, 0);
+    reg8(0x0d, 0x03);
+    reg8(0x00, 0x08);
+    playing(&l, &r);
+    CHECK(l == level);
+
+    low = high = l;
+    for (int pass = 0; pass < 4; pass++) {
+        for (unsigned int i = 0; i < (sizeof(counts) / sizeof(counts[0])); i++) {
+            voices(counts[i]);
+            /* also changes that follow each other within a few frames */
+            for (int f = 0; f < ((pass & 1) ? 3 : 150); f++) {
+                run_frames(1);
+                if (test_out[0] < low)
+                    low = test_out[0];
+                if (test_out[0] > high)
+                    high = test_out[0];
+            }
+        }
+    }
+    CHECK((level - low) <= 1);
+    CHECK((high - level) <= 1);
+
+    for (int n = 15; n <= 32; n++) {
+        voices(n);
+        playing(&l, &r);
+        CHECK((l >= (level - 1)) && (l <= (level + 1)));
+    }
+    CHECK(test_rate_min == 44100.0);
+    CHECK(test_rate_max == 44100.0);
+
+    reg8(0x00, 0x03);
+    voices(14);
+    run_frames(2 * SOUND_RESAMPLE_TAPS);
+    CHECK(frames_as_made());
+}
+
 int
 main(void)
 {
@@ -445,6 +586,7 @@ main(void)
     card_reset();
     wide_as_narrow();
     low_byte_counts();
+    more_voices();
 
     printf("%u checks, %u failures\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
