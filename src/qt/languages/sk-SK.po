@@ -936,13 +936,11 @@ msgstr "Odstráni obmedzenie rýchlosti prenosového režimu IDE. Časovanie pev
 msgid "DSP Version"
 msgstr "Verzia DSP-u"
 
-#, fuzzy
 msgid "&Add new…"
-msgstr "&Nový…"
+msgstr "&Pridať nový…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "&Existujúcý…"
+msgstr "Pridať &existujúcý…"
 
 msgid "&Add…"
 msgstr "&Pridať…"
@@ -3935,9 +3933,8 @@ msgstr "&Vystrihnúť %1"
 msgid "&Unmute"
 msgstr "&Roztíšiť"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "Softfloat FPU"
+msgstr "Presná 80-bitová aritmetika FPU (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Všeobecný] Disk RAM (max. rýchlosť)"

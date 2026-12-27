@@ -939,13 +939,11 @@ msgstr ""
 msgid "DSP Version"
 msgstr "Versão de DSP"
 
-#, fuzzy
 msgid "&Add new…"
-msgstr "&Novo…"
+msgstr "&Adicionar novo…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "&Existente…"
+msgstr "Adicionar &existente…"
 
 msgid "&Add…"
 msgstr "&Adicionar…"
@@ -3934,9 +3932,8 @@ msgstr "E&jetar %1"
 msgid "&Unmute"
 msgstr "&Reativar som"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "FPU Softfloat"
+msgstr "Aritmética exata da FPU de 80 bits (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Genérico] Disco RAM (velocidade máxima)"

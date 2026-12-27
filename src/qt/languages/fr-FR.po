@@ -936,13 +936,11 @@ msgstr "Supprime la limite de vitesse du mode de transfert IDE. Les temporisatio
 msgid "DSP Version"
 msgstr "Version du DSP"
 
-#, fuzzy
 msgid "&Add new…"
-msgstr "&Nouveau…"
+msgstr "&Ajouter nouveau…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "&Existant…"
+msgstr "Ajouter &existant…"
 
 msgid "&Add…"
 msgstr "&Ajouter…"
@@ -3949,9 +3947,8 @@ msgstr "É&jecter %1"
 msgid "&Unmute"
 msgstr "&Réactiver son"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "FPU Softfloat"
+msgstr "Arithmétique FPU précise sur 80 bits (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Générique] Disque RAM (vitesse maximale)"

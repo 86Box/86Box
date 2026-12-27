@@ -938,13 +938,11 @@ msgstr "Rimuove il limite di velocità del trasferimento dei dati sull'interfacc
 msgid "DSP Version"
 msgstr "Versione DSP"
 
-#, fuzzy
 msgid "&Add new…"
-msgstr "&Nuovo…"
+msgstr "&Aggiungi nuovo…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "&Esistente…"
+msgstr "Aggiungi &esistente…"
 
 msgid "&Add…"
 msgstr "&Aggiungi…"
@@ -4018,9 +4016,8 @@ msgstr "&Espelli %1"
 msgid "&Unmute"
 msgstr "&Riattiva l'audio"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "FPU Softfloat"
+msgstr "Aritmetica FPU a 80 bit esatta (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Generico] Disco RAM (velocità massima)"

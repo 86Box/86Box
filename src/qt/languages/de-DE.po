@@ -936,13 +936,11 @@ msgstr "Hebt die Geschwindigkeitsbegrenzung des IDE-Übertragungsmodus auf. Die 
 msgid "DSP Version"
 msgstr "DSP-Version"
 
-#, fuzzy
 msgid "&Add new…"
-msgstr "&Neu…"
+msgstr "&Neu hinzufügen…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "&Vorhanden…"
+msgstr "&Vorhandenes hinzufügen…"
 
 msgid "&Add…"
 msgstr "&Hinzufügen…"

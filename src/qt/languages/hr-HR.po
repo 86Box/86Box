@@ -938,13 +938,11 @@ msgstr "Uklanja ograničenje brzine IDE načina prijenosa. Vremena tvrdog diska 
 msgid "DSP Version"
 msgstr "Verzija DSP-a"
 
-#, fuzzy
 msgid "&Add new…"
-msgstr "&Novi…"
+msgstr "&Dodaj novi…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "&Postojeći…"
+msgstr "Dodaj &postojeći…"
 
 msgid "&Add…"
 msgstr "&Dodaj…"
@@ -3938,9 +3936,8 @@ msgstr "&Izbaci %1"
 msgid "&Unmute"
 msgstr "&Uključi zvuk"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "Softfloat FPU"
+msgstr "Precizna 80-bitna FPU aritmetika (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Generični] Disk RAM (najviša brzina)"

@@ -950,13 +950,11 @@ msgstr ""
 msgid "DSP Version"
 msgstr "Версия DSP"
 
-#, fuzzy
 msgid "&Add new…"
-msgstr "&Создать…"
+msgstr "&Добавить новый…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "&Выбрать…"
+msgstr "Добавить &существующий…"
 
 msgid "&Add…"
 msgstr "&Добавить…"

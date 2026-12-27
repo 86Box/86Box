@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-17 23:03+0000\n"
+"PO-Revision-Date: 2026-12-17 23:03+0000\n" 
 "Last-Translator: OBattler <oubattler@gmail.com>\n"
 "Language-Team: Catalan <https://weblate.86box.net/projects/86box/86box/ca/>\n"
 "Language: ca-ES\n"
@@ -3971,9 +3971,8 @@ msgstr "E&xpulsa %1"
 msgid "&Unmute"
 msgstr "&Reactiva so"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "FPU Softfloat"
+msgstr "Àlgebra exacta de 80 bits en FPU (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Genèric] Disc RAM (velocitat màxima)"
