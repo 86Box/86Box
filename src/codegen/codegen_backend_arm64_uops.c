@@ -2950,7 +2950,12 @@ codegen_PF2ID(codeblock_t *block, uop_t *uop)
     int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
 
     if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
-        host_arm64_FCVTZS_V2S(block, dest_reg, src_reg_a);
+        /* FCVTZS converts NaNs to zero. Keeping only the top byte of each
+           NaN gives +/-2^127, which saturates by sign as on the Athlon. */
+        host_arm64_FCMEQ_V2S(block, REG_V_TEMP, src_reg_a, src_reg_a);
+        host_arm64_ORR_IMM_V2S(block, REG_V_TEMP, 0xff, 24);
+        host_arm64_AND_REG_V(block, REG_V_TEMP, src_reg_a, REG_V_TEMP);
+        host_arm64_FCVTZS_V2S(block, dest_reg, REG_V_TEMP);
     } else
         fatal("PF2ID %02x\n", uop->dest_reg_a_real);
 
