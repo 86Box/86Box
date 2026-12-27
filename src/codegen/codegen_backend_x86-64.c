@@ -79,12 +79,8 @@ void *codegen_call_far_rout[2][2];
 void *codegen_mem_call_save_xmm;
 void *codegen_cvtsd2si_rc12_32;
 void *codegen_cvtsd2si_rc12_64;
-int   codegen_x86_64_has_sse3  = 0;
-int   codegen_x86_64_has_ssse3 = 0;
 int   codegen_x86_64_has_sse41 = 0;
-int   codegen_x86_64_has_avx   = 0;
 int   codegen_x86_64_has_fma   = 0;
-int   codegen_x86_64_has_bmi2  = 0;
 
 /*Entries to the exit routines that take 1..n cycles off cycles first, one
   per routine and count, so an exit that charges them keeps its single
@@ -103,14 +99,11 @@ codegen_link_slot_t codegen_link_slots[BLOCK_SIZE][CODEGEN_LINK_SLOTS] __attribu
 
 static void *codegen_link_rout;
 static void *codegen_exit_rout_keep_rax;
-void        *codegen_exit_rout_no_sync;
-void        *codegen_exit_rout_already_stored;
 /*Exits emitted so far for the block being compiled; each gets its own slot*/
 static int link_site;
 #        ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
-int      codegen_exit_pc_is_const   = 0;
-uint32_t codegen_exit_pc_const      = 0;
-int      codegen_ir_end_is_true_loop = 0;
+int      codegen_exit_pc_is_const = 0;
+uint32_t codegen_exit_pc_const    = 0;
 
 #            define DIRECT_STUBS_MAX 64
 typedef struct direct_stub_rec_t {
@@ -137,35 +130,22 @@ static int               direct_stubs_nr;
 #    endif
 
 host_reg_def_t codegen_host_reg_list[CODEGEN_HOST_REGS] = {
-  /*RBX=EAX, R13=ESP, R14=ESI, R15=EDI are persistently pinned across blocks.
-    Remaining 6 dynamic GPRs: R12 (disabled under CODEBLOCK_NO_IMMEDIATES),
-    caller-saved R8-R10, and high-byte-capable EAX/EDX (saved/restored across
-    ordered calls).*/
+  /*Callee-saved NO_HIGH_BYTE registers first (R14/R15 ahead of R13/R12 to avoid
+    disp8=0/SIB encoding overhead on hot addressing regs; R12 is disabled per-block
+    when CODEBLOCK_NO_IMMEDIATES), followed by caller-saved R8-R10.*/
+    { REG_R14, HOST_REG_FLAG_NO_HIGH_BYTE },
+    { REG_R15, HOST_REG_FLAG_NO_HIGH_BYTE },
+    { REG_R13, HOST_REG_FLAG_NO_HIGH_BYTE },
     { REG_R12, HOST_REG_FLAG_NO_HIGH_BYTE },
     { REG_R8,  HOST_REG_FLAG_NO_HIGH_BYTE },
     { REG_R9,  HOST_REG_FLAG_NO_HIGH_BYTE },
     { REG_R10, HOST_REG_FLAG_NO_HIGH_BYTE },
+  /*High-byte-capable registers (AH-BH) last. While EAX and EDX are volatile
+    under x86-64 ABIs, the recompiler saves and restores them across calls.*/
+    { REG_EBX, 0                          },
     { REG_EAX, 0                          },
     { REG_EDX, 0                          }
 };
-
-void
-codegen_emit_load_persistent_gprs(codeblock_t *block)
-{
-    host_x86_MOV32_REG_ABS(block, REG_EBX, &EAX);
-    host_x86_MOV32_REG_ABS(block, REG_R13, &ESP);
-    host_x86_MOV32_REG_ABS(block, REG_R14, &ESI);
-    host_x86_MOV32_REG_ABS(block, REG_R15, &EDI);
-}
-
-void
-codegen_emit_store_persistent_gprs(codeblock_t *block)
-{
-    host_x86_MOV32_ABS_REG(block, &EAX, REG_EBX);
-    host_x86_MOV32_ABS_REG(block, &ESP, REG_R13);
-    host_x86_MOV32_ABS_REG(block, &ESI, REG_R14);
-    host_x86_MOV32_ABS_REG(block, &EDI, REG_R15);
-}
 
 /* The Windows x64 frame: the 32 bytes of home space a called function may
    store its arguments in, the block temporaries above them (codegen_reg.c,
@@ -398,9 +378,6 @@ build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule, void
     c_path = &block_write_data[block_pos];
     if (c_path_out)
         *c_path_out = c_path;
-    /*Sync persistent GPRs before C readmem* so MMIO/SMM/debug handlers see
-      exact guest EAX/ESP/ESI/EDI. C ABI preserves RBX/R13/R14/R15.*/
-    codegen_emit_store_persistent_gprs(block);
     /*Entry RSP%16==8 (after CALL from JIT block); 5 pushes align RSP to 16.
       Live call-volatile XMMs (if any) are saved by the caller's out-of-line
       codegen_mem_slow stub, keeping integer-only page misses zero-overhead.*/
@@ -899,9 +876,6 @@ build_store_routine(codeblock_t *block, int size, int is_float)
 #    endif
         *branch_offset = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) branch_offset) - 1;
     c_path = &block_write_data[block_pos];
-    /*Sync persistent GPRs before C writemem* so MMIO/SMM handlers see exact
-      guest EAX/ESP/ESI/EDI. C ABI preserves RBX/R13/R14/R15.*/
-    codegen_emit_store_persistent_gprs(block);
     /*Entry RSP%16==8 (after CALL from JIT block); 5 pushes align RSP to 16.*/
     host_x86_PUSH(block, REG_RAX);
     host_x86_PUSH(block, REG_RDX);
@@ -983,34 +957,34 @@ codegen_backend_align(codeblock_t *block, int align)
 static void
 build_loadstore_routines(codeblock_t *block)
 {
-    codegen_mem_load_byte = routine_start(block, 0xd0);
+    codegen_mem_load_byte = routine_start(block, 0xa0);
     build_load_routine(block, 1, 0, 0, NULL, &codegen_mem_load_byte_c_path);
-    codegen_mem_load_word = routine_start(block, 0x130);
+    codegen_mem_load_word = routine_start(block, 0xf0);
     build_load_routine(block, 2, 0, 0, &codegen_mem_load_word_slow, &codegen_mem_load_word_c_path);
-    codegen_mem_load_long = routine_start(block, 0x130);
+    codegen_mem_load_long = routine_start(block, 0xf0);
     build_load_routine(block, 4, 0, 0, &codegen_mem_load_long_slow, &codegen_mem_load_long_c_path);
-    codegen_mem_load_quad = routine_start(block, 0x130);
+    codegen_mem_load_quad = routine_start(block, 0xf0);
     build_load_routine(block, 8, 0, 0, &codegen_mem_load_quad_slow, &codegen_mem_load_quad_c_path);
-    codegen_mem_load_single = routine_start(block, 0x130);
+    codegen_mem_load_single = routine_start(block, 0xf0);
     build_load_routine(block, 4, 1, 0, &codegen_mem_load_single_slow, &codegen_mem_load_single_c_path);
-    codegen_mem_load_double = routine_start(block, 0x130);
+    codegen_mem_load_double = routine_start(block, 0xf0);
     build_load_routine(block, 8, 1, 0, &codegen_mem_load_double_slow, &codegen_mem_load_double_c_path);
-    codegen_mem_load_word_ea = routine_start(block, 0xd0);
+    codegen_mem_load_word_ea = routine_start(block, 0xa0);
     build_load_routine(block, 2, 0, 1, NULL, NULL);
-    codegen_mem_load_long_ea = routine_start(block, 0xd0);
+    codegen_mem_load_long_ea = routine_start(block, 0xa0);
     build_load_routine(block, 4, 0, 1, NULL, NULL);
 
-    codegen_mem_store_byte = routine_start(block, 0xd0);
+    codegen_mem_store_byte = routine_start(block, 0xa0);
     build_store_routine(block, 1, 0);
-    codegen_mem_store_word = routine_start(block, 0x140);
+    codegen_mem_store_word = routine_start(block, 0x100);
     build_store_routine(block, 2, 0);
-    codegen_mem_store_long = routine_start(block, 0x140);
+    codegen_mem_store_long = routine_start(block, 0x100);
     build_store_routine(block, 4, 0);
-    codegen_mem_store_quad = routine_start(block, 0x140);
+    codegen_mem_store_quad = routine_start(block, 0x100);
     build_store_routine(block, 8, 0);
-    codegen_mem_store_single = routine_start(block, 0x140);
+    codegen_mem_store_single = routine_start(block, 0x100);
     build_store_routine(block, 4, 1);
-    codegen_mem_store_double = routine_start(block, 0x140);
+    codegen_mem_store_double = routine_start(block, 0x100);
     build_store_routine(block, 8, 1);
     void *const late[LATE_ROUTINES] = {
         codegen_mem_load_byte, codegen_mem_load_word, codegen_mem_load_long, codegen_mem_load_quad,
@@ -1268,7 +1242,7 @@ codegen_build_late_routine(codeblock_t *block, void *routine, int kind, int size
     else if ((routine != codegen_mem_store_quad) && (routine != codegen_mem_store_single) && (routine != codegen_mem_store_double))
         addr_reg = REG_ECX;
 
-    entry = routine_start(block, 0xe0);
+    entry = routine_start(block, 0xc0);
     rx_rm(block, 0, 0, 0x3b, addr_reg, REG_RBP, rx_state((void *) &seg->limit_low));
     fault[0] = rx_jcc(block, RX_CC_B);
     if (kind == LATE_SS_TOP) {
@@ -1286,7 +1260,6 @@ codegen_build_late_routine(codeblock_t *block, void *routine, int kind, int size
 
     for (int c = 0; c < ((kind == LATE_SS_TOP) ? 2 : 1); c++)
         rx_patch(fault[c], rx_here());
-    codegen_emit_store_persistent_gprs(block);
     /*Entry RSP%16==8; 5 pushes (RAX, RDX, R8-R10) align RSP to 16 and preserve
       all allocatable caller-saved GPRs for the lazy-writeback fault stub.*/
     host_x86_PUSH(block, REG_RAX);
@@ -1514,27 +1487,6 @@ rx_lookup(codeblock_t *block, int lin_reg, uintptr_t *lookup, int32_t **slow, in
     rx_rr(block, 0, 1, 0x01, REG_RDX, lin_reg); /*ADD lin_reg, RDX*/
 }
 
-/*Compute max_elems = (CYCLES - END < 0) ? 1 : ((CYCLES - END) / ELEMCYC) + 1
-  and store at [RSP + 0x18]. Clobbers RAX and RDX.*/
-static void
-rx_calc_max_elems(codeblock_t *block)
-{
-    int32_t *neg;
-    int32_t *done;
-
-    rx_rr(block, 0, 0, 0x89, RX_CYCLES, REG_RAX);
-    rx_rr(block, 0, 0, 0x29, RX_END, REG_RAX);
-    neg = rx_jcc(block, RX_CC_S);
-    rx_rr(block, 0, 0, 0x31, REG_RDX, REG_RDX);
-    rx_rr(block, 0, 0, 0xf7, 6, RX_ELEMCYC); /*DIV ELEMCYC*/
-    rx_alu_ri(block, 0, 0, REG_RAX, 1);
-    done = rx_jmp(block);
-    rx_patch(neg, rx_here());
-    rx_mov_ri(block, REG_RAX, 1);
-    rx_patch(done, rx_here());
-    host_x86_MOV32_BASE_OFFSET_REG(block, REG_RSP, 0x18, REG_EAX);
-}
-
 static void
 rx_epilogue(codeblock_t *block)
 {
@@ -1652,10 +1604,6 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
     if (!is_stos)
         rx_seg_check(block, RX_SEG, 0, 0);
 
-    /*Precompute remaining element budget for the cycle limit once before the
-      page loop (avoiding a 25-cycle hardware DIV on every 4 KB page).*/
-    rx_calc_max_elems(block);
-
     /*Top of the loop*/
     loop = rx_here();
     rx_rr(block, 0, 0, 0x85, RX_CNT, RX_CNT);
@@ -1663,8 +1611,18 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
     rx_rr(block, 0, 0, 0x85, RX_SLOW, RX_SLOW);
     slow[nr_slow++] = rx_jcc(block, RX_CC_NZ);
 
-    /*EAX = run length, first limited to the precomputed cycle budget*/
-    host_x86_MOV32_REG_BASE_OFFSET(block, REG_EAX, REG_RSP, 0x18);
+    /*EAX = run length, first limited to the cycle budget: the element that
+      takes the count below the end is the last one*/
+    rx_rr(block, 0, 0, 0x89, RX_CYCLES, REG_RAX);
+    rx_rr(block, 0, 0, 0x29, RX_END, REG_RAX);
+    branch = rx_jcc(block, RX_CC_S);
+    rx_rr(block, 0, 0, 0x31, REG_RDX, REG_RDX);
+    rx_rr(block, 0, 0, 0xf7, 6, RX_ELEMCYC); /*DIV ELEMCYC*/
+    rx_alu_ri(block, 0, 0, REG_RAX, 1);
+    branch2 = rx_jmp(block);
+    rx_patch(branch, rx_here());
+    rx_mov_ri(block, REG_RAX, 1);
+    rx_patch(branch2, rx_here());
     rx_rr(block, 0, 0, 0x89, RX_CNT, REG_RCX);
     rx_min(block);
 
@@ -1727,9 +1685,6 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
 
     /*Nothing in the run can fault now, so step the registers past it*/
     rx_rr(block, 0, 0, 0x29, REG_RAX, RX_CNT);
-    host_x86_MOV32_REG_BASE_OFFSET(block, REG_ECX, REG_RSP, 0x18);
-    host_x86_SUB32_REG_REG(block, REG_ECX, REG_EAX);
-    host_x86_MOV32_BASE_OFFSET_REG(block, REG_RSP, 0x18, REG_ECX);
     rx_rr(block, 0, 0, 0x89, REG_RAX, REG_RCX);
     rx_rr(block, 0, 0, 0x0faf, REG_RCX, RX_STEP); /*IMUL ECX, STEP*/
     rx_step_offset(block, RX_DST, REG_RCX, a32);
@@ -1739,7 +1694,7 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
     rx_rr(block, 0, 0, 0x0faf, REG_RCX, RX_ELEMCYC);
     rx_rr(block, 0, 0, 0x29, REG_RCX, RX_CYCLES);
 
-    /*Copy ECX elements; skip STD/CLD completely on the common forward path (DF == 0)*/
+    /*Copy ECX elements, downwards with the direction flag set*/
     rx_rr(block, 0, 0, 0x89, REG_RAX, REG_RCX);
     if (is_stos) {
         if (size == 1)
@@ -1749,23 +1704,21 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
         else
             rx_rm(block, 0, 0, 0x8b, REG_RAX, REG_RBP, rx_state(&EAX));
     }
+    rx_rr(block, 0, 0, 0x85, RX_STEP, RX_STEP);
+    branch = rx_jcc(block, RX_CC_NS);
+    {
+        static const uint8_t std = 0xfd;
+
+        rx_bytes(block, &std, 1);
+    }
+    rx_patch(branch, rx_here());
     {
         static const uint8_t movs[3][3] = { { 0xf3, 0xa4 }, { 0x66, 0xf3, 0xa5 }, { 0xf3, 0xa5 } };
         static const uint8_t stos[3][3] = { { 0xf3, 0xaa }, { 0x66, 0xf3, 0xab }, { 0xf3, 0xab } };
-        static const uint8_t std        = 0xfd;
         static const uint8_t cld        = 0xfc;
-        const uint8_t       *ins_bytes  = is_stos ? stos[shift] : movs[shift];
-        const int            ins_len    = (shift == 1) ? 3 : 2;
 
-        rx_rr(block, 0, 0, 0x85, RX_STEP, RX_STEP);
-        branch = rx_jcc(block, RX_CC_S);
-        rx_bytes(block, ins_bytes, ins_len);
-        branch2 = rx_jmp(block);
-        rx_patch(branch, rx_here());
-        rx_bytes(block, &std, 1);
-        rx_bytes(block, ins_bytes, ins_len);
+        rx_bytes(block, is_stos ? stos[shift] : movs[shift], (shift == 1) ? 3 : 2);
         rx_bytes(block, &cld, 1);
-        rx_patch(branch2, rx_here());
     }
     rx_rr(block, 0, 0, 0x39, RX_END, RX_CYCLES); /*CMP CYCLES, END*/
     to_break[0] = rx_jcc(block, RX_CC_L);
@@ -1799,7 +1752,6 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
     to_smi = rx_jcc(block, RX_CC_NZ);
     rx_rr(block, 0, 0, 0x39, RX_END, RX_CYCLES);
     to_break[1] = rx_jcc(block, RX_CC_L);
-    rx_calc_max_elems(block);
     rx_patch(rx_jmp(block), loop);
 
     /*Count ran out*/
@@ -2501,7 +2453,7 @@ lx_abs(codeblock_t *block, int p66, int w, uint16_t op, int reg, void *p)
 static void
 build_link_routine(codeblock_t *block)
 {
-    static const uint8_t jmp_r11[3]     = { 0x41, 0xff, 0xe3 };       /*JMP R11*/
+    static const uint8_t jmp_r15[3]     = { 0x41, 0xff, 0xe7 };       /*JMP R15*/
     static const uint8_t load_xlat[4]   = { 0x49, 0x8b, 0x14, 0xd3 }; /*MOV RDX, [R11 + RDX*8]*/
     static const uint8_t load_hash32[4] = { 0x41, 0x8b, 0x14, 0x93 }; /*MOV EDX, [R11 + RDX*4]*/
     int32_t *miss[LINK_MAX_MISS];
@@ -2526,15 +2478,12 @@ build_link_routine(codeblock_t *block)
     void    *two_page_done;
     void    *xlat_2_done;
     void    *miss_dest;
-    void    *hit_jump;
     int32_t *key_miss[2];
     void    *key_done;
 
     /*Start in a fresh chunk, so the hit path has no chunk-linking jumps*/
     codegen_alloc(block, BLOCK_MAX - JMP_LEN_BYTES);
     codegen_link_rout = rx_here();
-    /*Store persistent GPRs before clobbering RBX/R13/R14/R15; RAX holds slot.*/
-    codegen_emit_store_persistent_gprs(block);
 #        ifdef CODEGEN_PROFILE
     rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_profile.link_entries);
     rx_rm(block, 0, 1, 0xff, 0, REG_R9, 0); /*INC qword [R9]*/
@@ -2608,7 +2557,7 @@ build_link_routine(codeblock_t *block)
       NULL via codegen_exit_rout instead of invoking codegen_link_patch().*/
     rx_rm(block, 0, 0, 0x8b, REG_R14, REG_RBP, rx_state(&cpu_state._cycles));
     lx_abs(block, 0, 0, 0x3b, REG_R14, (void *) &cpu_events.direct_limit);
-    rx_patch(rx_jcc(block, LX_CC_LE), codegen_exit_rout_no_sync);
+    rx_patch(rx_jcc(block, LX_CC_LE), codegen_exit_rout);
 
     /*Paging and cache-disable bits as when the slot was filled. R9D = them
       from here on, R12D = phys_page*/
@@ -2695,10 +2644,7 @@ build_link_routine(codeblock_t *block)
     rx_rm(block, 0, 0, 0x0fb7, REG_RDX, REG_RDI, LINK_BLOCK(used)); /*MOVZX EDX, used and runs_left*/
     rx_alu_ri(block, 0, 7, REG_RDX, 1);
     used_set = rx_jcc(block, RX_CC_NZ);
-    hit_jump = rx_here();
-    rx_rr(block, 0, 1, 0x89, REG_R15, REG_R11); /*MOV R11, R15*/
-    codegen_emit_load_persistent_gprs(block);
-    rx_bytes(block, jmp_r11, 3);
+    rx_bytes(block, jmp_r15, 3);
 
     /*Miss: the block's own epilogue, RAX still the primary slot*/
     miss_dest = rx_here();
@@ -2740,7 +2686,7 @@ build_link_routine(codeblock_t *block)
     rx_mov_ri(block, REG_RCX, 1);
     rx_rm(block, 0, 0, 0x88, REG_RCX, REG_RDI, LINK_BLOCK(used)); /*MOV block->used, CL*/
     rx_rm(block, 0, 0, 0xd0, 5, REG_RDI, LINK_BLOCK(runs_left)); /*SHR byte, 1*/
-    rx_patch(rx_jmp(block), hit_jump);
+    rx_bytes(block, jmp_r15, 3);
 
     /*get_phys() cache miss: translate through readlookup2[ESI >> 12] or rammask*/
     rx_patch(uncached, rx_here());
@@ -2921,7 +2867,6 @@ codegen_backend_init(void)
     build_loadstore_routines(&codeblock[block_current]);
 
     codegen_gpf_rout = routine_start(block, 0x100);
-    codegen_emit_store_persistent_gprs(block);
 #    if _WIN64
     host_x86_XOR32_REG_REG(block, REG_ECX, REG_ECX);
     host_x86_XOR32_REG_REG(block, REG_EDX, REG_EDX);
@@ -2930,24 +2875,12 @@ codegen_backend_init(void)
     host_x86_XOR32_REG_REG(block, REG_ESI, REG_ESI);
 #    endif
     host_x86_CALL(block, (void *) x86gpf);
-#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-    codegen_exit_rout_no_sync = &block_write_data[block_pos];
-    host_x86_XOR32_REG_REG(block, REG_EAX, REG_EAX);
-    uint32_t *gpf_to_ret = host_x86_JMP_long(block);
-#    else
-    uint32_t *gpf_to_ret = host_x86_JMP_long(block);
-#    endif
     codegen_exit_rout = &block_write_data[block_pos];
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     /*No slots: a block leaving from here is never linked*/
     host_x86_XOR32_REG_REG(block, REG_EAX, REG_EAX);
     codegen_exit_rout_keep_rax = &block_write_data[block_pos];
 #    endif
-    codegen_emit_store_persistent_gprs(block);
-#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-    codegen_exit_rout_already_stored = &block_write_data[block_pos];
-#    endif
-    *gpf_to_ret = (uint32_t) ((uintptr_t) &block_write_data[block_pos] - ((uintptr_t) gpf_to_ret + 4));
 #ifdef _WIN64
     /* XMM6-XMM15 hold guest FPU/MMX values in blocks, and the Windows
        x64 ABI makes them the caller's: put back what the caller had. */
@@ -2970,7 +2903,6 @@ codegen_backend_init(void)
 
     /*#SS(0): an operand through SS outside its limit (CHECK_SEG_LIMITS)*/
     codegen_ss_rout = routine_start(block, 0x80);
-    codegen_emit_store_persistent_gprs(block);
 #    if _WIN64
     host_x86_XOR32_REG_REG(block, REG_ECX, REG_ECX);
     host_x86_XOR32_REG_REG(block, REG_EDX, REG_EDX);
@@ -2979,11 +2911,7 @@ codegen_backend_init(void)
     host_x86_XOR32_REG_REG(block, REG_ESI, REG_ESI);
 #    endif
     host_x86_CALL(block, (void *) x86ss);
-#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-    host_x86_JMP(block, codegen_exit_rout_no_sync);
-#    else
-    host_x86_JMP(block, codegen_exit_rout_already_stored);
-#    endif
+    host_x86_JMP(block, codegen_exit_rout);
 
     build_exit_charged(block, codegen_exit_charged, EXIT_CHARGED_EXIT, codegen_exit_rout);
     build_exit_charged(block, codegen_gpf_charged, EXIT_CHARGED_GPF, codegen_gpf_rout);
@@ -3021,28 +2949,18 @@ codegen_backend_init(void)
 #    endif
 
     {
-        uint32_t max_leaf = 0, eax = 0, ebx = 0, ecx = 0, edx = 0;
+        uint32_t eax = 1, ebx = 0, ecx = 0, edx = 0;
 #    ifdef _MSC_VER
         int regs[4];
-        __cpuid(regs, 0);
-        max_leaf = (uint32_t) regs[0];
         __cpuid(regs, 1);
         ecx = (uint32_t) regs[2];
 #    else
         __asm__ volatile("cpuid"
                          : "+a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx));
-        max_leaf = eax;
-        eax = 1;
-        __asm__ volatile("cpuid"
-                         : "+a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx));
 #    endif
-        codegen_x86_64_has_sse3  = (ecx & (1u << 0)) ? 1 : 0;
-        codegen_x86_64_has_ssse3 = (ecx & (1u << 9)) ? 1 : 0;
         codegen_x86_64_has_sse41 = (ecx & (1u << 19)) ? 1 : 0;
-        codegen_x86_64_has_avx   = 0;
         codegen_x86_64_has_fma   = 0;
-        codegen_x86_64_has_bmi2  = 0;
-        if ((ecx & ((1u << 27) | (1u << 28))) == ((1u << 27) | (1u << 28))) {
+        if ((ecx & ((1u << 12) | (1u << 27) | (1u << 28))) == ((1u << 12) | (1u << 27) | (1u << 28))) {
             uint32_t xcr0_lo = 0, xcr0_hi = 0;
 #    ifdef _MSC_VER
             xcr0_lo = (uint32_t) _xgetbv(0);
@@ -3052,23 +2970,8 @@ codegen_backend_init(void)
                              : "=a"(xcr0_lo), "=d"(xcr0_hi)
                              : "c"(0));
 #    endif
-            if ((xcr0_lo & 0x6u) == 0x6u) {
-                codegen_x86_64_has_avx = 1;
-                if (ecx & (1u << 12))
-                    codegen_x86_64_has_fma = 1;
-            }
-        }
-        if (max_leaf >= 7) {
-            uint32_t eax7 = 7, ebx7 = 0, ecx7 = 0, edx7 = 0;
-#    ifdef _MSC_VER
-            int regs7[4];
-            __cpuidex(regs7, 7, 0);
-            ebx7 = (uint32_t) regs7[1];
-#    else
-            __asm__ volatile("cpuid"
-                             : "+a"(eax7), "=b"(ebx7), "+c"(ecx7), "=d"(edx7));
-#    endif
-            codegen_x86_64_has_bmi2 = (ebx7 & (1u << 8)) ? 1 : 0;
+            if ((xcr0_lo & 0x6u) == 0x6u)
+                codegen_x86_64_has_fma = 1;
         }
     }
 
@@ -3216,15 +3119,16 @@ codegen_backend_prologue(codeblock_t *block)
     host_x86_SUB64_REG_IMM(block, REG_RSP, 0x48);
 #endif
     /* RBP is preserved across linked block transitions (codegen_link_rout uses
-       it as &cpu_state + 128), and RBX/R13/R14/R15 hold persistent guest
-       EAX/ESP/ESI/EDI across direct/IBTB links. Initialize them once before
-       the link entry and pad with multi-byte NOPs to CODEGEN_LINK_ENTRY_OFFSET. */
+       it as &cpu_state + 128), so initialize it once before the link entry.
+       Pad with multi-byte NOPs so the hot link entry is 32-byte aligned
+       (64-byte aligned on Win64); the padding only runs on cold C entry. */
     host_x86_MOV64_REG_IMM(block, REG_RBP, ((uintptr_t) &cpu_state) + 128);
-    codegen_emit_load_persistent_gprs(block);
+#ifdef _WIN64
+    host_x86_NOP_pad(block, 10);
+#else
+    host_x86_NOP_pad(block, 8);
+#endif
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-    if (block_pos > BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET)
-        fatal("codegen_backend_prologue - link entry overflow at %i\n", block_pos);
-    host_x86_NOP_pad(block, (BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET) - block_pos);
     if (block_pos != BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET)
         fatal("codegen_backend_prologue - link entry at %i\n", block_pos);
     link_site = 0;
@@ -3517,45 +3421,13 @@ codegen_direct_stubs_emit(codeblock_t *block)
 #        endif
 #    endif
 
-void *
-codegen_backend_loop_header(codeblock_t *block, int loop_insns)
-{
-    host_x86_align(block, 16);
-    void *hdr = &block_write_data[block_pos];
-#        ifdef CODEGEN_PROFILE
-    codegen_alloc(block, 32);
-    rx_mov_ri64(block, REG_RSI, (uint64_t) (uintptr_t) &codegen_profile.guest_insns_executed);
-    rx_mov_ri(block, REG_RDI, (uint32_t) loop_insns);
-    rx_rm(block, 0, 1, 0x01, REG_RDI, REG_RSI, 0); /* ADD qword [RSI], RDI */
-#        else
-    (void) loop_insns;
-#        endif
-    return hdr;
-}
-
-void
-codegen_backend_loop_backedge(codeblock_t *block, void *header, int cycles_hreg)
-{
-    codegen_alloc(block, 32);
-    if (cycles_hreg >= 0) {
-        lx_abs(block, 0, 0, 0x3b, cycles_hreg, (void *) &cpu_events.direct_limit);
-    } else {
-        rx_rm(block, 0, 0, 0x8b, REG_RSI, REG_RBP, rx_state(&cpu_state._cycles));
-        lx_abs(block, 0, 0, 0x3b, REG_RSI, (void *) &cpu_events.direct_limit);
-    }
-    rx_patch(rx_jcc(block, 0xf /* JG */), header);
-}
-
 void
 codegen_backend_epilogue(codeblock_t *block)
 {
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     if (codegen_block_link) {
 #        ifdef CODEGEN_BACKEND_HAS_DIRECT_LINK
-        if (codegen_ir_end_is_true_loop) {
-            codegen_ir_end_is_true_loop = 0;
-            host_x86_JMP(block, codegen_exit_rout);
-        } else if (codegen_block_direct_ok && codegen_exit_pc_is_const)
+        if (codegen_block_direct_ok && codegen_exit_pc_is_const)
             codegen_link_direct_exit(block, codegen_exit_pc_const);
         else if (codegen_block_direct_ok)
             codegen_link_mru_exit(block);
@@ -3581,7 +3453,6 @@ codegen_backend_epilogue(codeblock_t *block)
         return;
     }
 #    endif
-    codegen_emit_store_persistent_gprs(block);
 #ifdef _WIN64
     /* XMM6-XMM15 hold guest FPU/MMX values in blocks, and the Windows
        x64 ABI makes them the caller's: put back what the caller had. */

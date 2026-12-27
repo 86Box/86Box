@@ -54,7 +54,7 @@
 
 #define REG_XMM_TEMP         REG_XMM0
 
-#define CODEGEN_HOST_REGS    6
+#define CODEGEN_HOST_REGS    10
 #define CODEGEN_HOST_FP_REGS 15
 
 extern void *codegen_mem_load_byte;
@@ -97,8 +97,6 @@ extern void *codegen_mem_store_double;
 extern void *codegen_gpf_rout;
 extern void *codegen_ss_rout;
 extern void *codegen_exit_rout;
-extern void *codegen_exit_rout_no_sync;
-extern void *codegen_exit_rout_already_stored;
 /*Where an exit to one of the three routines above goes when it first adds
   add (uop->imm_data2, negative for a charge) to cycles: the routine itself
   for 0, an entry that charges it on the way, or NULL when there is none*/
@@ -114,19 +112,9 @@ extern void *codegen_load_seg_rout[5];
 /*Protected-mode RETF at the same level (cs_load_cache), indexed by
   [32-bit operand][32-bit stack]*/
 extern void *codegen_retf_rout[2][2];
-extern int codegen_x86_64_has_sse3;
-extern int codegen_x86_64_has_ssse3;
 extern int codegen_x86_64_has_sse41;
-extern int codegen_x86_64_has_avx;
 extern int codegen_x86_64_has_fma;
-extern int codegen_x86_64_has_bmi2;
-extern uint32_t codegen_x86_64_div_rem;
 
 /*Protected-mode CALL far at the same level (cs_load_cache), indexed by
   [32-bit operand][32-bit stack]*/
 extern void *codegen_call_far_rout[2][2];
-
-/*Sync persistent cross-block guest GPRs (RBX=EAX, R13=ESP, R14=ESI, R15=EDI)
-  with cpu_state.regs[] across C-ABI and runtime routine boundaries.*/
-void codegen_emit_load_persistent_gprs(codeblock_t *block);
-void codegen_emit_store_persistent_gprs(codeblock_t *block);

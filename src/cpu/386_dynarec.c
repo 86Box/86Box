@@ -1108,11 +1108,6 @@ exec386_dynarec_dyn(const int dbg)
 
                 if (x86_was_reset)
                     break;
-                if (codegen_trace_follow_jmp) {
-                    codegen_trace_follow_jmp = 0;
-                    if (!cpu_state.abrt)
-                        cpu_block_end = 0;
-                }
             }
 
             if (dbg && !cpu_state.abrt) {
@@ -1125,10 +1120,7 @@ exec386_dynarec_dyn(const int dbg)
                    will prevent any block from spanning more than
                    2 pages. In practice this limit will never be
                    hit, as host block size is only 2kB*/
-            if (codegen_trace_jmp_count) {
-                if ((((cs + cpu_state.pc) ^ start_pc) & ~0xfffu) || (((cs + cpu_state.pc) & 0xfffu) >= 0xfd0u) || (block->ins >= 32))
-                    CPU_BLOCK_END();
-            } else if (((cs + cpu_state.pc) - start_pc) >= max_block_size)
+            if (((cs + cpu_state.pc) - start_pc) >= max_block_size)
                 CPU_BLOCK_END();
 
             if (cpu_init)

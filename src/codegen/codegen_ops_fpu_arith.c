@@ -17,7 +17,6 @@
 #include "codegen_ops.h"
 #include "codegen_ops_fpu_arith.h"
 #include "codegen_ops_helpers.h"
-#include "codegen_ops_jit_wrappers.h"
 
 /* Precision control 24-bit: the chip rounds every ADD/SUB/MUL/DIV/SQRT
    result to single. This resolves at compile time: the block key
@@ -664,54 +663,6 @@ ropFUCOMPP(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t f
     fpu_POP2(block, ir);
 
     return op_pc;
-}
-
-static uint32_t
-fcomi_common(codeblock_t *block, ir_data_t *ir, uint32_t fetchdat, uint32_t op_32, uint32_t op_pc, int ordered, int pop)
-{
-    int src_reg = fetchdat & 7;
-
-    if (fpu_softfloat)
-        return 0;
-
-    uop_FP_ENTER(ir);
-    call_flags_rebuild(ir, jit_flags_rebuild);
-    codegen_fpu_guard_stack(ir, fetchdat, op_32, op_pc - 1, NULL, FPU_GUARD_ST(0) | FPU_GUARD_ST(src_reg));
-    if (ordered)
-        uop_FCOM_X87(ir, IREG_temp0_W, IREG_ST(0), IREG_ST(src_reg));
-    else
-        uop_FCOM(ir, IREG_temp0_W, IREG_ST(0), IREG_ST(src_reg));
-    /*C3 (bit 14), C2 (bit 10), C0 (bit 8) shift right by 8 directly into
-      EFLAGS ZF (bit 6), PF (bit 2), CF (bit 0); OF/SF/AF are cleared.*/
-    uop_SHR_IMM(ir, IREG_temp0_W, IREG_temp0_W, 8);
-    uop_AND_IMM(ir, IREG_flags, IREG_flags, (uint16_t) ~(V_FLAG | N_FLAG | A_FLAG | Z_FLAG | P_FLAG | C_FLAG));
-    uop_OR(ir, IREG_flags, IREG_flags, IREG_temp0_W);
-    codegen_flags_changed = 0;
-    if (pop)
-        fpu_POP(block, ir);
-
-    return op_pc;
-}
-
-uint32_t
-ropFCOMI(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
-{
-    return fcomi_common(block, ir, fetchdat, op_32, op_pc, 1, 0);
-}
-uint32_t
-ropFUCOMI(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
-{
-    return fcomi_common(block, ir, fetchdat, op_32, op_pc, 0, 0);
-}
-uint32_t
-ropFCOMIP(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
-{
-    return fcomi_common(block, ir, fetchdat, op_32, op_pc, 1, 1);
-}
-uint32_t
-ropFUCOMIP(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
-{
-    return fcomi_common(block, ir, fetchdat, op_32, op_pc, 0, 1);
 }
 
 /* FADD and FIADD of memory: ST(0) = ST(0) + IREG_temp0_D in the control

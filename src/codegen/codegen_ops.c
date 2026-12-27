@@ -91,9 +91,9 @@ RecompOpFn recomp_opcodes_0f[512] = {
 /*00*/  NULL,           rop0F01_16,     NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ARM64_ROP_PREFETCH, ARM64_ROP_FEMMS, NULL,
 /*10*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*20*/  rop0F20,        rop0F21,        rop0F22,        rop0F23,        NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
-/*30*/  NULL,           ropRDTSC,       NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*30*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 
-/*40*/  ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,
+/*40*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*50*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*60*/  ropPUNPCKLBW,   ropPUNPCKLWD,   ropPUNPCKLDQ,   ropPACKSSWB,    ropPCMPGTB,     ropPCMPGTW,     ropPCMPGTD,     ropPACKUSWB,    ropPUNPCKHBW,   ropPUNPCKHWD,   ropPUNPCKHDQ,   ropPACKSSDW,    NULL,           NULL,           ropMOVD_r_d,    ropMOVQ_r_q,
 /*70*/  NULL,           ropPSxxW_imm,   ropPSxxD_imm,   ropPSxxQ_imm,   ropPCMPEQB,     ropPCMPEQW,     ropPCMPEQD,     ropEMMS,        NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropMOVD_d_r,    ropMOVQ_q_r,
@@ -104,18 +104,18 @@ RecompOpFn recomp_opcodes_0f[512] = {
 /*b0*/  ropCMPXCHG_b,   ropCMPXCHG_w,   ropLSS_16,      ropBTR_w_r,     ropLFS_16,      ropLGS_16,      ropMOVZX_16_8,  ropMOV_r_w,     NULL,           NULL,           ropBA_w,        ropBTC_w_r,     ropBSF_w,       ropBSR_w,       ropMOVSX_16_8,  ropMOV_r_w,
 
 /*c0*/  ropXADD_b,      ropXADD_w,      NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,
-/*d0*/  NULL,           ropPSRLW,       ropPSRLD,       ropPSRLQ,       NULL,           ropPMULLW,      NULL,           NULL,           ropPSUBUSB,     ropPSUBUSW,     NULL,           ropPAND,        ropPADDUSB,     ropPADDUSW,     NULL,           ropPANDN,
-/*e0*/  NULL,           ropPSRAW,       ropPSRAD,       NULL,           NULL,           ropPMULHW,      NULL,           NULL,           ropPSUBSB,      ropPSUBSW,      NULL,           ropPOR,         ropPADDSB,      ropPADDSW,      NULL,           ropPXOR,
-/*f0*/  NULL,           ropPSLLW,       ropPSLLD,       ropPSLLQ,       NULL,           ropPMADDWD,     NULL,           NULL,           ropPSUBB,       ropPSUBW,       ropPSUBD,       NULL,           ropPADDB,       ropPADDW,       ropPADDD,       NULL,
+/*d0*/  NULL,           NULL,           NULL,           NULL,           NULL,           ropPMULLW,      NULL,           NULL,           ropPSUBUSB,     ropPSUBUSW,     NULL,           ropPAND,        ropPADDUSB,     ropPADDUSW,     NULL,           ropPANDN,
+/*e0*/  NULL,           NULL,           NULL,           NULL,           NULL,           ropPMULHW,      NULL,           NULL,           ropPSUBSB,      ropPSUBSW,      NULL,           ropPOR,         ropPADDSB,      ropPADDSW,      NULL,           ropPXOR,
+/*f0*/  NULL,           NULL,           NULL,           NULL,           NULL,           ropPMADDWD,     NULL,           NULL,           ropPSUBB,       ropPSUBW,       ropPSUBD,       NULL,           ropPADDB,       ropPADDW,       ropPADDD,       NULL,
 
         /*32-bit data*/
 /*      00              01              02              03              04              05              06              07              08              09              0a              0b              0c              0d              0e              0f*/
 /*00*/  NULL,           rop0F01_32,     NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ARM64_ROP_PREFETCH, ARM64_ROP_FEMMS, NULL,
 /*10*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*20*/  rop0F20,        rop0F21,        rop0F22,        rop0F23,        NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
-/*30*/  NULL,           ropRDTSC,       NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*30*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 
-/*40*/  ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,
+/*40*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*50*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*60*/  ropPUNPCKLBW,   ropPUNPCKLWD,   ropPUNPCKLDQ,   ropPACKSSWB,    ropPCMPGTB,     ropPCMPGTW,     ropPCMPGTD,     ropPACKUSWB,    ropPUNPCKHBW,   ropPUNPCKHWD,   ropPUNPCKHDQ,   ropPACKSSDW,    NULL,           NULL,           ropMOVD_r_d,    ropMOVQ_r_q,
 /*70*/  NULL,           ropPSxxW_imm,   ropPSxxD_imm,   ropPSxxQ_imm,   ropPCMPEQB,     ropPCMPEQW,     ropPCMPEQD,     ropEMMS,        NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropMOVD_d_r,    ropMOVQ_q_r,
@@ -126,9 +126,9 @@ RecompOpFn recomp_opcodes_0f[512] = {
 /*b0*/  ropCMPXCHG_b,   ropCMPXCHG_l,   ropLSS_32,      ropBTR_l_r,     ropLFS_32,      ropLGS_32,      ropMOVZX_32_8,  ropMOVZX_32_16, NULL,           NULL,           ropBA_l,        ropBTC_l_r,     ropBSF_l,       ropBSR_l,       ropMOVSX_32_8,  ropMOVSX_32_16,
 
 /*c0*/  ropXADD_b,      ropXADD_l,      NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,       ropBSWAP,
-/*d0*/  NULL,           ropPSRLW,       ropPSRLD,       ropPSRLQ,       NULL,           ropPMULLW,      NULL,           NULL,           ropPSUBUSB,     ropPSUBUSW,     NULL,           ropPAND,        ropPADDUSB,     ropPADDUSW,     NULL,           ropPANDN,
-/*e0*/  NULL,           ropPSRAW,       ropPSRAD,       NULL,           NULL,           ropPMULHW,      NULL,           NULL,           ropPSUBSB,      ropPSUBSW,      NULL,           ropPOR,         ropPADDSB,      ropPADDSW,      NULL,           ropPXOR,
-/*f0*/  NULL,           ropPSLLW,       ropPSLLD,       ropPSLLQ,       NULL,           ropPMADDWD,     NULL,           NULL,           ropPSUBB,       ropPSUBW,       ropPSUBD,       NULL,           ropPADDB,       ropPADDW,       ropPADDD,       NULL,
+/*d0*/  NULL,           NULL,           NULL,           NULL,           NULL,           ropPMULLW,      NULL,           NULL,           ropPSUBUSB,     ropPSUBUSW,     NULL,           ropPAND,        ropPADDUSB,     ropPADDUSW,     NULL,           ropPANDN,
+/*e0*/  NULL,           NULL,           NULL,           NULL,           NULL,           ropPMULHW,      NULL,           NULL,           ropPSUBSB,      ropPSUBSW,      NULL,           ropPOR,         ropPADDSB,      ropPADDSW,      NULL,           ropPXOR,
+/*f0*/  NULL,           NULL,           NULL,           NULL,           NULL,           ropPMADDWD,     NULL,           NULL,           ropPSUBB,       ropPSUBW,       ropPSUBD,       NULL,           ropPADDB,       ropPADDW,       ropPADDD,       NULL,
     // clang-format on
 };
 
@@ -139,9 +139,9 @@ RecompOpFn recomp_opcodes_0f_no_mmx[512] = {
 /*00*/  NULL,           rop0F01_16,     NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ARM64_ROP_PREFETCH, ARM64_ROP_FEMMS, NULL,
 /*10*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*20*/  rop0F20,        rop0F21,        rop0F22,        rop0F23,        NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
-/*30*/  NULL,           ropRDTSC,       NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*30*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 
-/*40*/  ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,   ropCMOVcc_16,
+/*40*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*50*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*60*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*70*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
@@ -161,9 +161,9 @@ RecompOpFn recomp_opcodes_0f_no_mmx[512] = {
 /*00*/  NULL,           rop0F01_32,     NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ARM64_ROP_PREFETCH, ARM64_ROP_FEMMS, NULL,
 /*10*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*20*/  rop0F20,        rop0F21,        rop0F22,        rop0F23,        NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
-/*30*/  NULL,           ropRDTSC,       NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*30*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 
-/*40*/  ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,   ropCMOVcc_32,
+/*40*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*50*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*60*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*70*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
@@ -236,47 +236,23 @@ RecompOpFn recomp_opcodes_3DNOW[256] = {
 RecompOpFn recomp_opcodes_REPE[512] = {
     [0x0a4] = ropREP_MOVSB,
     [0x0a5] = ropREP_MOVSW,
-    [0x0a6] = ropREPE_CMPSB,
-    [0x0a7] = ropREPE_CMPSW,
     [0x0aa] = ropREP_STOSB,
     [0x0ab] = ropREP_STOSW,
-    [0x0ac] = ropREP_LODSB,
-    [0x0ad] = ropREP_LODSW,
-    [0x0ae] = ropREPE_SCASB,
-    [0x0af] = ropREPE_SCASW,
     [0x1a4] = ropREP_MOVSB,
     [0x1a5] = ropREP_MOVSL,
-    [0x1a6] = ropREPE_CMPSB,
-    [0x1a7] = ropREPE_CMPSL,
     [0x1aa] = ropREP_STOSB,
     [0x1ab] = ropREP_STOSL,
-    [0x1ac] = ropREP_LODSB,
-    [0x1ad] = ropREP_LODSL,
-    [0x1ae] = ropREPE_SCASB,
-    [0x1af] = ropREPE_SCASL,
 };
 
 RecompOpFn recomp_opcodes_REPNE[512] = {
     [0x0a4] = ropREP_MOVSB,
     [0x0a5] = ropREP_MOVSW,
-    [0x0a6] = ropREPNE_CMPSB,
-    [0x0a7] = ropREPNE_CMPSW,
     [0x0aa] = ropREP_STOSB,
     [0x0ab] = ropREP_STOSW,
-    [0x0ac] = ropREP_LODSB,
-    [0x0ad] = ropREP_LODSW,
-    [0x0ae] = ropREPNE_SCASB,
-    [0x0af] = ropREPNE_SCASW,
     [0x1a4] = ropREP_MOVSB,
     [0x1a5] = ropREP_MOVSL,
-    [0x1a6] = ropREPNE_CMPSB,
-    [0x1a7] = ropREPNE_CMPSL,
     [0x1aa] = ropREP_STOSB,
     [0x1ab] = ropREP_STOSL,
-    [0x1ac] = ropREP_LODSB,
-    [0x1ad] = ropREP_LODSL,
-    [0x1ae] = ropREPNE_SCASB,
-    [0x1af] = ropREPNE_SCASL,
 };
 
 RecompOpFn recomp_opcodes_d8[512] = {
@@ -347,9 +323,9 @@ RecompOpFn recomp_opcodes_d9[512] = {
 /*b0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFSTCW,       ropFSTCW,       ropFSTCW,       ropFSTCW,       ropFSTCW,       ropFSTCW,       ropFSTCW,       ropFSTCW,
 
 /*c0*/  ropFLD,         ropFLD,         ropFLD,         ropFLD,         ropFLD,         ropFLD,         ropFLD,         ropFLD,         ropFXCH,        ropFXCH,        ropFXCH,        ropFXCH,        ropFXCH,        ropFXCH,        ropFXCH,        ropFXCH,
-/*d0*/  ropFNOP,        NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,
-/*e0*/  ropFCHS,        ropFABS,        NULL,           NULL,           ropFTST,        NULL,           NULL,           NULL,           ropFLD1,        ropFLDL2T,      ropFLDL2E,      ropFLDPI,       ropFLDEG2,      ropFLDLN2,      ropFLDZ,        NULL,
-/*f0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFSQRT,       NULL,           ropFRNDINT,     NULL,           NULL,           NULL,
+/*d0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,
+/*e0*/  ropFCHS,        ropFABS,        NULL,           NULL,           ropFTST,        NULL,           NULL,           NULL,           ropFLD1,        NULL,           NULL,           NULL,           NULL,           NULL,           ropFLDZ,        NULL,
+/*f0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFSQRT,       NULL,           NULL,           NULL,           NULL,           NULL,
 
         /*32-bit data*/
 /*      00              01              02              03              04              05              06              07              08              09              0a              0b              0c              0d              0e              0f*/
@@ -369,9 +345,9 @@ RecompOpFn recomp_opcodes_d9[512] = {
 /*b0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFSTCW,       ropFSTCW,       ropFSTCW,       ropFSTCW,       ropFSTCW,       ropFSTCW,       ropFSTCW,       ropFSTCW,
 
 /*c0*/  ropFLD,         ropFLD,         ropFLD,         ropFLD,         ropFLD,         ropFLD,         ropFLD,         ropFLD,         ropFXCH,        ropFXCH,        ropFXCH,        ropFXCH,        ropFXCH,        ropFXCH,        ropFXCH,        ropFXCH,
-/*d0*/  ropFNOP,        NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,
-/*e0*/  ropFCHS,        ropFABS,        NULL,           NULL,           ropFTST,        NULL,           NULL,           NULL,           ropFLD1,        ropFLDL2T,      ropFLDL2E,      ropFLDPI,       ropFLDEG2,      ropFLDLN2,      ropFLDZ,        NULL,
-/*f0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFSQRT,       NULL,           ropFRNDINT,     NULL,           NULL,           NULL,
+/*d0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,        ropFSTP,
+/*e0*/  ropFCHS,        ropFABS,        NULL,           NULL,           ropFTST,        NULL,           NULL,           NULL,           ropFLD1,        NULL,           NULL,           NULL,           NULL,           NULL,           ropFLDZ,        NULL,
+/*f0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFSQRT,       NULL,           NULL,           NULL,           NULL,           NULL,
     // clang-format on
 };
 
@@ -394,8 +370,8 @@ RecompOpFn recomp_opcodes_da[512] = {
 /*a0*/  ropFISUBl,      ropFISUBl,      ropFISUBl,      ropFISUBl,      ropFISUBl,      ropFISUBl,      ropFISUBl,      ropFISUBl,      ropFISUBRl,     ropFISUBRl,     ropFISUBRl,     ropFISUBRl,     ropFISUBRl,     ropFISUBRl,     ropFISUBRl,     ropFISUBRl,
 /*b0*/  ropFIDIVl,      ropFIDIVl,      ropFIDIVl,      ropFIDIVl,      ropFIDIVl,      ropFIDIVl,      ropFIDIVl,      ropFIDIVl,      ropFIDIVRl,     ropFIDIVRl,     ropFIDIVRl,     ropFIDIVRl,     ropFIDIVRl,     ropFIDIVRl,     ropFIDIVRl,     ropFIDIVRl,
 
-/*c0*/  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,
-/*d0*/  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,
+/*c0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*d0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*e0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFUCOMPP,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*f0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 
@@ -416,8 +392,8 @@ RecompOpFn recomp_opcodes_da[512] = {
 /*a0*/  ropFISUBl,      ropFISUBl,      ropFISUBl,      ropFISUBl,      ropFISUBl,      ropFISUBl,      ropFISUBl,      ropFISUBl,      ropFISUBRl,     ropFISUBRl,     ropFISUBRl,     ropFISUBRl,     ropFISUBRl,     ropFISUBRl,     ropFISUBRl,     ropFISUBRl,
 /*b0*/  ropFIDIVl,      ropFIDIVl,      ropFIDIVl,      ropFIDIVl,      ropFIDIVl,      ropFIDIVl,      ropFIDIVl,      ropFIDIVl,      ropFIDIVRl,     ropFIDIVRl,     ropFIDIVRl,     ropFIDIVRl,     ropFIDIVRl,     ropFIDIVRl,     ropFIDIVRl,     ropFIDIVRl,
 
-/*c0*/  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,
-/*d0*/  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,  ropFCMOVcc_DA,
+/*c0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*d0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*e0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFUCOMPP,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*f0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
     // clang-format on
@@ -442,10 +418,10 @@ RecompOpFn recomp_opcodes_db[512] = {
 /*a0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*b0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 
-/*c0*/  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,
-/*d0*/  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,
-/*e0*/  NULL,           NULL,           ropFNCLEX,      NULL,           NULL,           NULL,           NULL,           NULL,           ropFUCOMI,      ropFUCOMI,      ropFUCOMI,      ropFUCOMI,      ropFUCOMI,      ropFUCOMI,      ropFUCOMI,      ropFUCOMI,
-/*f0*/  ropFCOMI,       ropFCOMI,       ropFCOMI,       ropFCOMI,       ropFCOMI,       ropFCOMI,       ropFCOMI,       ropFCOMI,       NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*c0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*d0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*e0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*f0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 
         /*32-bit data*/
 /*      00              01              02              03              04              05              06              07              08              09              0a              0b              0c              0d              0e              0f*/
@@ -464,10 +440,10 @@ RecompOpFn recomp_opcodes_db[512] = {
 /*a0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*b0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 
-/*c0*/  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,
-/*d0*/  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,  ropFCMOVcc_DB,
-/*e0*/  NULL,           NULL,           ropFNCLEX,      NULL,           NULL,           NULL,           NULL,           NULL,           ropFUCOMI,      ropFUCOMI,      ropFUCOMI,      ropFUCOMI,      ropFUCOMI,      ropFUCOMI,      ropFUCOMI,      ropFUCOMI,
-/*f0*/  ropFCOMI,       ropFCOMI,       ropFCOMI,       ropFCOMI,       ropFCOMI,       ropFCOMI,       ropFCOMI,       ropFCOMI,       NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*c0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*d0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*e0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*f0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
     // clang-format on
 };
 
@@ -634,10 +610,10 @@ RecompOpFn recomp_opcodes_df[512] = {
 /*a0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFILDq,       ropFILDq,       ropFILDq,       ropFILDq,       ropFILDq,       ropFILDq,       ropFILDq,       ropFILDq,
 /*b0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFISTPq,      ropFISTPq,      ropFISTPq,      ropFISTPq,      ropFISTPq,      ropFISTPq,      ropFISTPq,      ropFISTPq,
 
-/*c0*/  ropFFREEP,      ropFFREEP,      ropFFREEP,      ropFFREEP,      ropFFREEP,      ropFFREEP,      ropFFREEP,      ropFFREEP,      NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*c0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*d0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
-/*e0*/  ropFSTSW_AX,    NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFUCOMIP,     ropFUCOMIP,     ropFUCOMIP,     ropFUCOMIP,     ropFUCOMIP,     ropFUCOMIP,     ropFUCOMIP,     ropFUCOMIP,
-/*f0*/  ropFCOMIP,      ropFCOMIP,      ropFCOMIP,      ropFCOMIP,      ropFCOMIP,      ropFCOMIP,      ropFCOMIP,      ropFCOMIP,      NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*e0*/  ropFSTSW_AX,    NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*f0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 
         /*32-bit data*/
 /*      00              01              02              03              04              05              06              07              08              09              0a              0b              0c              0d              0e              0f*/
@@ -656,9 +632,9 @@ RecompOpFn recomp_opcodes_df[512] = {
 /*a0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFILDq,       ropFILDq,       ropFILDq,       ropFILDq,       ropFILDq,       ropFILDq,       ropFILDq,       ropFILDq,
 /*b0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFISTPq,      ropFISTPq,      ropFISTPq,      ropFISTPq,      ropFISTPq,      ropFISTPq,      ropFISTPq,      ropFISTPq,
 
-/*c0*/  ropFFREEP,      ropFFREEP,      ropFFREEP,      ropFFREEP,      ropFFREEP,      ropFFREEP,      ropFFREEP,      ropFFREEP,      NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*c0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*d0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
-/*e0*/  ropFSTSW_AX,    NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           ropFUCOMIP,     ropFUCOMIP,     ropFUCOMIP,     ropFUCOMIP,     ropFUCOMIP,     ropFUCOMIP,     ropFUCOMIP,     ropFUCOMIP,
-/*f0*/  ropFCOMIP,      ropFCOMIP,      ropFCOMIP,      ropFCOMIP,      ropFCOMIP,      ropFCOMIP,      ropFCOMIP,      ropFCOMIP,      NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*e0*/  ropFSTSW_AX,    NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
+/*f0*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
     // clang-format on
 };

@@ -23,7 +23,6 @@ enum {
     ACC_FLUSH,
     ACC_EXIT,
     ACC_ROUTE,
-    ACC_BLOCK_BOUNDARY,
     ACC_END
 };
 

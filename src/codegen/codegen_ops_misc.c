@@ -19,83 +19,8 @@
 #include "codegen_ops_helpers.h"
 #include "codegen_ops_jit_wrappers.h"
 #include "codegen_ops_misc.h"
-#if defined __amd64__ || defined _M_X64
-#    include "codegen_backend_x86-64_defs.h"
-#endif
 
 extern int x87_legacy_pending(void);
-
-#if (defined __amd64__ || defined _M_X64) && defined CODEGEN_BACKEND_HAS_COLD_REGION
-static int
-jit_raise_de(UNUSED(uint32_t fetchdat))
-{
-    x86_int(0);
-    return 1;
-}
-
-static void
-div_one_operand(ir_data_t *ir, int size, int is_signed, int src, uint32_t next_pc)
-{
-    int jump_uop;
-
-    if (size == 8) {
-        if (is_signed) {
-            uop_MOVSX(ir, IREG_temp2, IREG_AX);
-            uop_MOVSX(ir, IREG_temp3, src);
-        } else {
-            uop_MOVZX(ir, IREG_temp2, IREG_AX);
-            uop_MOVZX(ir, IREG_temp3, src);
-        }
-        jump_uop = uop_DIV_JOK_DEST_COLD(ir, IREG_temp1, IREG_temp2, IREG_temp3, IREG_temp3, 8 | (is_signed ? 0x40 : 0));
-    } else if (size == 16) {
-        uop_MOVZX(ir, IREG_temp2, IREG_DX);
-        uop_SHL_IMM(ir, IREG_temp2, IREG_temp2, 16);
-        uop_MOVZX(ir, IREG_temp3, IREG_AX);
-        uop_OR(ir, IREG_temp2, IREG_temp2, IREG_temp3);
-        if (is_signed)
-            uop_MOVSX(ir, IREG_temp3, src);
-        else
-            uop_MOVZX(ir, IREG_temp3, src);
-        jump_uop = uop_DIV_JOK_DEST_COLD(ir, IREG_temp1, IREG_temp2, IREG_temp3, IREG_temp3, 16 | (is_signed ? 0x40 : 0));
-    } else {
-        jump_uop = uop_DIV_JOK_DEST_COLD(ir, IREG_temp1, IREG_EAX, IREG_EDX, src, 32 | (is_signed ? 0x40 : 0));
-    }
-
-    uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
-    uop_MOV_IMM(ir, IREG_pc, next_pc);
-    uop_CALL_INSTRUCTION_FUNC(ir, jit_raise_de, 0);
-    uop_JMP(ir, codegen_exit_rout);
-    codegen_exit_stamp(ir, 1);
-    uop_set_jump_dest(ir, jump_uop);
-
-    if (size == 8) {
-        uop_MOV(ir, IREG_AX, IREG_temp1_W);
-        if (!cpu_iscyrix && !is6117) {
-            call_flags_rebuild(ir, jit_flags_rebuild);
-            uop_OR_IMM(ir, IREG_flags, IREG_flags, 0x8d5);
-            uop_AND_IMM(ir, IREG_flags, IREG_flags, (uint16_t) ~1);
-            codegen_flags_changed = 0;
-        }
-    } else if (size == 16) {
-        uop_MOV(ir, IREG_AX, IREG_temp1_W);
-        uop_SHR_IMM(ir, IREG_temp2, IREG_temp1, 16);
-        uop_MOV(ir, IREG_DX, IREG_temp2_W);
-        if (!cpu_iscyrix && !is6117) {
-            uop_MOVZX(ir, IREG_flags_res, IREG_AX);
-            uop_MOV_IMM(ir, IREG_flags_op, FLAGS_ZN16);
-            codegen_flags_changed = 1;
-        }
-    } else {
-        uop_MOV(ir, IREG_EAX, IREG_temp1);
-        uop_MOV_REG_PTR(ir, IREG_EDX, &codegen_x86_64_div_rem);
-        if (!cpu_iscyrix && !is6117) {
-            uop_MOV(ir, IREG_flags_res, IREG_EAX);
-            uop_MOV_IMM(ir, IREG_flags_op, FLAGS_ZN32);
-            codegen_flags_changed = 1;
-        }
-    }
-}
-#endif
 
 uint32_t
 ropLEA_16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
@@ -132,7 +57,8 @@ ropLEA_32(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fe
 static void
 mul_one_operand(ir_data_t *ir, int size, int is_signed, int src)
 {
-    call_flags_rebuild(ir, jit_flags_rebuild);
+    if (!codegen_flags_rebuild_known(ir, 0))
+        uop_CALL_FUNC(ir, jit_flags_rebuild);
 
     if (size == 32) {
         if (is_signed)
@@ -190,10 +116,8 @@ ropF6(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchd
     uint8_t imm_data;
     int     reg;
 
-#if !((defined __amd64__ || defined _M_X64) && defined CODEGEN_BACKEND_HAS_COLD_REGION)
     if ((fetchdat & 0x30) == 0x30) /*DIV/IDIV*/
         return 0;
-#endif
 #ifndef CODEGEN_BACKEND_HAS_INT_UOPS
     if ((fetchdat & 0x30) == 0x20) /*MUL/IMUL*/
         return 0;
@@ -264,13 +188,6 @@ ropF6(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchd
             mul_one_operand(ir, 8, (fetchdat & 0x08) ? 1 : 0, reg);
             return op_pc + 1;
 
-#if (defined __amd64__ || defined _M_X64) && defined CODEGEN_BACKEND_HAS_COLD_REGION
-        case 0x30: /*DIV*/
-        case 0x38: /*IDIV*/
-            div_one_operand(ir, 8, (fetchdat & 0x08) ? 1 : 0, reg, op_pc + 1);
-            return op_pc + 1;
-#endif
-
         default:
             break;
     }
@@ -283,10 +200,8 @@ ropF7_16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
     uint16_t imm_data;
     int      reg;
 
-#if !((defined __amd64__ || defined _M_X64) && defined CODEGEN_BACKEND_HAS_COLD_REGION)
     if ((fetchdat & 0x30) == 0x30) /*DIV/IDIV*/
         return 0;
-#endif
 #ifndef CODEGEN_BACKEND_HAS_INT_UOPS
     if ((fetchdat & 0x30) == 0x20) /*MUL/IMUL*/
         return 0;
@@ -357,13 +272,6 @@ ropF7_16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
             mul_one_operand(ir, 16, (fetchdat & 0x08) ? 1 : 0, reg);
             return op_pc + 1;
 
-#if (defined __amd64__ || defined _M_X64) && defined CODEGEN_BACKEND_HAS_COLD_REGION
-        case 0x30: /*DIV*/
-        case 0x38: /*IDIV*/
-            div_one_operand(ir, 16, (fetchdat & 0x08) ? 1 : 0, reg, op_pc + 1);
-            return op_pc + 1;
-#endif
-
         default:
             break;
     }
@@ -376,10 +284,8 @@ ropF7_32(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
     uint32_t imm_data;
     int      reg;
 
-#if !((defined __amd64__ || defined _M_X64) && defined CODEGEN_BACKEND_HAS_COLD_REGION)
     if ((fetchdat & 0x30) == 0x30) /*DIV/IDIV*/
         return 0;
-#endif
 #ifndef CODEGEN_BACKEND_HAS_INT_UOPS
     if ((fetchdat & 0x30) == 0x20) /*MUL/IMUL*/
         return 0;
@@ -448,13 +354,6 @@ ropF7_32(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
         case 0x28: /*IMUL*/
             mul_one_operand(ir, 32, (fetchdat & 0x08) ? 1 : 0, reg);
             return op_pc + 1;
-
-#if (defined __amd64__ || defined _M_X64) && defined CODEGEN_BACKEND_HAS_COLD_REGION
-        case 0x30: /*DIV*/
-        case 0x38: /*IDIV*/
-            div_one_operand(ir, 32, (fetchdat & 0x08) ? 1 : 0, reg, op_pc + 1);
-            return op_pc + 1;
-#endif
 
         default:
             break;
@@ -908,11 +807,7 @@ ropCLI_STI(ir_data_t *ir, uint8_t opcode, uint32_t fetchdat, uint32_t op_32, uin
         uop_MOVZX(ir, IREG_temp1, IREG_flags);
         uop_SHR_IMM(ir, IREG_temp1, IREG_temp1, 12);
         uop_AND_IMM(ir, IREG_temp1, IREG_temp1, 3);
-#ifdef CODEGEN_BACKEND_HAS_COLD_REGION
-        jump_uop = uop_CMP_JBE_DEST_COLD(ir, IREG_temp0, IREG_temp1);
-#else
         jump_uop = uop_CMP_JBE_DEST(ir, IREG_temp0, IREG_temp1);
-#endif
 
         uop_MOV_IMM(ir, IREG_pc, op_pc);
         uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
@@ -1786,56 +1681,3 @@ ropARPL(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetc
 
     return op_pc + 1;
 }
-
-#if (defined __amd64__ || defined _M_X64) && defined CODEGEN_BACKEND_HAS_COLD_REGION
-static int __attribute__((noinline))
-jit_rdtsc_sync(void)
-{
-    update_tsc();
-    return x86_was_reset ? 1 : 0;
-}
-
-uint32_t
-ropRDTSC(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), uint32_t op_pc)
-{
-    int jump_ok;
-
-    if (!cpu_has_feature(CPU_FEATURE_RDTSC))
-        return 0;
-
-    /*Check (cr4 & CR4_TSD) && CPL -> #GP(0), as opRDTSC. Use a single non-nested
-      cold region so codegen_ir's single cold_dest/cold_state invariant holds.*/
-    if (cpu_cur_status & CPU_STATUS_PMODE) {
-        uop_MOV_REG_PTR(ir, IREG_temp0, &cr4);
-        uop_AND_IMM(ir, IREG_temp0, IREG_temp0, CR4_TSD);
-        uop_TEST_SET(ir, IREG_temp0, IREG_temp0, UOP_CC_NZ);
-        uop_MOVZX_REG_PTR_8(ir, IREG_temp1, &cpu_state.seg_cs.access);
-        uop_AND_IMM(ir, IREG_temp1, IREG_temp1, 0x60);
-        uop_TEST_SET(ir, IREG_temp1, IREG_temp1, UOP_CC_NZ);
-        uop_AND(ir, IREG_temp0, IREG_temp0, IREG_temp1);
-        jump_ok = uop_CMP_IMM_JZ_DEST_COLD(ir, IREG_temp0, 0);
-        uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
-        uop_JMP(ir, codegen_gpf_rout);
-        codegen_exit_stamp(ir, 1);
-        uop_set_jump_dest(ir, jump_ok);
-    }
-
-    codegen_accumulate_flush(ir);
-    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_rdtsc_sync);
-    jump_ok = uop_CMP_IMM_JZ_DEST_COLD(ir, IREG_temp0, 0);
-    uop_MOV_IMM(ir, IREG_pc, op_pc);
-    uop_JMP(ir, codegen_exit_rout);
-    codegen_exit_stamp(ir, 1);
-    uop_set_jump_dest(ir, jump_ok);
-
-    uop_MOV_REG_PTR(ir, IREG_EAX, (uint32_t *) &tsc);
-    uop_MOV_REG_PTR(ir, IREG_EDX, ((uint32_t *) &tsc) + 1);
-    return op_pc;
-}
-#else
-uint32_t
-ropRDTSC(UNUSED(codeblock_t *block), UNUSED(ir_data_t *ir), UNUSED(uint8_t opcode), UNUSED(uint32_t fetchdat), UNUSED(uint32_t op_32), UNUSED(uint32_t op_pc))
-{
-    return 0;
-}
-#endif

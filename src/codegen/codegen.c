@@ -206,8 +206,6 @@ codegen_timing_set(codegen_timing_t *timing)
 }
 
 int codegen_in_recompile;
-int codegen_trace_follow_jmp;
-int codegen_trace_jmp_count;
 
 static int      last_op_ssegs;
 static x86seg  *last_op_ea_seg;
@@ -216,12 +214,10 @@ static uint32_t last_op_32;
 void
 codegen_generate_reset(void)
 {
-    last_op_ssegs            = -1;
-    last_op_ea_seg           = NULL;
-    last_op_32               = -1;
-    has_ea                   = 0;
-    codegen_trace_follow_jmp = 0;
-    codegen_trace_jmp_count  = 0;
+    last_op_ssegs  = -1;
+    last_op_ea_seg = NULL;
+    last_op_32     = -1;
+    has_ea         = 0;
     codegen_fpu_sf_reset();
 }
 

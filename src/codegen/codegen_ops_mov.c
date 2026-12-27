@@ -13,7 +13,6 @@
 #include "codegen_accumulate.h"
 #include "codegen_ir.h"
 #include "codegen_ops.h"
-#include "codegen_ops_branch.h"
 #include "codegen_ops_helpers.h"
 #include "codegen_ops_mov.h"
 
@@ -1160,49 +1159,4 @@ uint32_t
 ropSCAS(codeblock_t *block, ir_data_t *ir, uint8_t opcode, UNUSED(uint32_t fetchdat), uint32_t op_32, uint32_t op_pc)
 {
     return string_compare(block, ir, opcode, op_32, op_pc, 0);
-}
-
-static uint32_t
-cmovcc_common(codeblock_t *block, ir_data_t *ir, uint8_t opcode, uint32_t fetchdat, uint32_t op_32, uint32_t op_pc, int is32)
-{
-#if defined __amd64__ || defined _M_X64
-    int dest_reg = (fetchdat >> 3) & 7;
-    int src;
-
-    codegen_mark_code_present(block, cs + op_pc, 1);
-    if ((fetchdat & 0xc0) == 0xc0) {
-        src = is32 ? IREG_32(fetchdat & 7) : IREG_16(fetchdat & 7);
-    } else {
-        x86seg *target_seg;
-
-        /*Read memory unconditionally before evaluating the predicate so #PF/#GP
-          fires even when the condition is false (matching Intel SDM & opCMOV).*/
-        uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
-        target_seg = codegen_generate_ea(ir, op_ea_seg, fetchdat, op_ssegs, &op_pc, op_32, 0);
-        codegen_check_seg_read(block, ir, target_seg);
-        CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, is32 ? 3 : 1);
-        src = is32 ? IREG_temp3 : IREG_temp3_W;
-        uop_MEM_LOAD_REG_EA(ir, src, ireg_seg_base(target_seg), IREG_eaaddr);
-    }
-    codegen_setcc_value(ir, opcode & 0xf);
-    if (is32)
-        uop_CMOVNZ(ir, IREG_32(dest_reg), IREG_32(dest_reg), src, IREG_temp0);
-    else
-        uop_CMOVNZ(ir, IREG_16(dest_reg), IREG_16(dest_reg), src, IREG_temp0);
-    return op_pc + 1;
-#else
-    return 0;
-#endif
-}
-
-uint32_t
-ropCMOVcc_16(codeblock_t *block, ir_data_t *ir, uint8_t opcode, uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
-{
-    return cmovcc_common(block, ir, opcode, fetchdat, op_32, op_pc, 0);
-}
-
-uint32_t
-ropCMOVcc_32(codeblock_t *block, ir_data_t *ir, uint8_t opcode, uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
-{
-    return cmovcc_common(block, ir, opcode, fetchdat, op_32, op_pc, 1);
 }
