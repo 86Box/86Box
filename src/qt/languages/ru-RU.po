@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-25 15:24+0000\n"
+"PO-Revision-Date: 2026-12-27 10:02+0000\n"
 "Last-Translator: lcpmd <141961472+lcpmd@users.noreply.github.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
@@ -832,16 +832,18 @@ msgid "Audio of the video input set in the display settings"
 msgstr "Звук видеовхода, выбранного в настройках дисплея"
 
 msgid "Tone frequency in Hz (1000 if empty)"
-msgstr "Частота тона в Гц (1000, если пусто)"
+msgstr "Частота тона в Гц (1000, если не указано)"
 
 msgid "Select audio file"
 msgstr "Выбрать аудиофайл"
 
 msgid "Two stations are on %1 MHz. Give each station its own frequency."
-msgstr "Две станции работают на частоте %1 МГц. Назначьте каждой станции собственную частоту."
+msgstr ""
+"Две станции работают на частоте %1 МГц. Назначьте каждой станции отдельную "
+"частоту."
 
 msgid "The station on %1 MHz has no file or stream to play."
-msgstr "У станции на %1 МГц нет файла или потока для воспроизведения."
+msgstr "На станции %1 МГц не выбран файл или поток для воспроизведения."
 
 msgid "FM radio stations:"
 msgstr "FM-радиостанции:"
