@@ -32,8 +32,8 @@ static pc98_pit_t *pc98_baud_pit;
 
 /* MOD (port 42h bit 5) and BDA 0501h bit 7 select the system clock family.
  * The 8 MHz position clocks the 8253 at X1/16 = 1.9968 MHz and the 10 MHz
- * position at X1/13 = 2.4576 MHz.  Only the 286/V30 stock speeds select
- * a family; anything else keeps the 8 MHz default.
+ * position at X1/13 = 2.4576 MHz. On the DA, PIT channel 2 counted
+ * 43559 ticks per frame at 20 and 35392 at both 16 and V.
  *
  * The Ap2, An, BX4 and Xe10 always clock the 8253 at 2.4576 MHz. */
 uint32_t
@@ -41,6 +41,9 @@ pc98_pit_clock(pc98_model_t model)
 {
     if (pc98_has(model, PC98_FEAT_EXT_IO))
         return PC98_PIT_CLOCK_10M;
+
+    if (model == PC98_MODEL_DA)
+        return pc98_da_board_mhz(machine_get_config_int("cpu_clock")) == 20 ? PC98_PIT_CLOCK_10M : PC98_PIT_CLOCK_8M;
 
     uint32_t rspeed = (cpu_s && (cpu_s->cpu_type <= CPU_286)) ? cpu_s->rspeed : 0u;
 

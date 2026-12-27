@@ -55,7 +55,7 @@ typedef struct pc98_mb_t {
     uint8_t      sdip[24];
     uint8_t      sdip_bank;
     uint8_t      display_frequency;
-    uint8_t      vx_f0_mode; /* 00F0h readback bits 1 and 2 */
+    uint8_t      f0_mode; /* VX/DA: 00F0h readback bits 1 and 2 */
     uint8_t      bx4_clock_ctrl[2]; /* [0] 9894h, [1] 9892h */
     uint8_t      bx4_cpu_mode; /* 0534h, see pc98_bx4_cpu_mode_out() */
     uint8_t      bx4_cpu_mode_reset; /* bit 0 changed: CLI/HLT resets the CPU */

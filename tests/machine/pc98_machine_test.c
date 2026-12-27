@@ -13,6 +13,7 @@
 #include <86box/ini.h>
 #include <86box/config.h>
 #include <86box/machine.h>
+#include <86box/m_pc98.h>
 #include <86box/pc98_rom.h>
 #include <86box/rom.h>
 #include <86box/sound.h>
@@ -269,10 +270,10 @@ test_da_cpus(void)
 
     /* An obsolete compatibility flag and full override must not unlock Socket 1/3. */
     config_set_int(pc9801da_device.name, "skip_timer_checks", 1);
-    const int clocks[] = { 8, 16, 20 };
-    for (unsigned i = 0; i < sizeof(clocks) / sizeof(clocks[0]); i++) {
-        const int mhz = clocks[i];
-        config_set_int(pc9801da_device.name, "cpu_clock", mhz);
+    const int modes[] = { 8, 16, 20 };
+    for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+        const int mhz = modes[i] == 20 ? 20 : 16;
+        config_set_int(pc9801da_device.name, "cpu_clock", modes[i]);
         for (cpu_override = 0; cpu_override <= 2; cpu_override++) {
             for (const cpu_family_t *f = cpu_families; f->package; f++) {
                 const int doubled = !strcmp(f->internal_name, "cx486drx2");
@@ -283,7 +284,7 @@ test_da_cpus(void)
                     count++;
                     const uint32_t hz = mhz * (doubled ? 2000000u : 1000000u);
                     CHECK(cpu_board_speed(da, f, &f->cpus[c]) == hz);
-                    if (mhz != 8 && (doubled || !strcmp(f->internal_name, "i386dx")))
+                    if (doubled || !strcmp(f->internal_name, "i386dx"))
                         CHECK(f->cpus[c].rspeed == hz);
                 }
                 CHECK(count == !!(f->package & CPU_PKG_386DX));
@@ -300,7 +301,7 @@ test_da_cpus(void)
     config_set_int(pc9801da_device.name, "cpu_clock", 8);
     cpu_cache_ext_enabled = cpu_cache_int_enabled = 1;
     cpu_update_waitstates();
-    CHECK(cpu_s->cpu_type == CPU_386DX && cpu_s->rspeed == 8000000);
+    CHECK(cpu_s->cpu_type == CPU_386DX && cpu_s->rspeed == 16000000);
     CHECK(!cpu_cache_ext_enabled && !cpu_cache_int_enabled);
     CHECK(cpu_cycles_read == cpu_s->mem_read_cycles);
     config_set_int(pc9801da_device.name, "cpu_clock", 20);

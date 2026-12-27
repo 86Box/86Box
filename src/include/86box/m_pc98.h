@@ -66,6 +66,20 @@ typedef struct pc98_serial_t pc98_serial_t;
 #define PC98_PIT_CLOCK_8M  1996800u /* X1 / 16, 8 MHz position */
 #define PC98_PIT_CLOCK_10M 2457600u /* X1 / 13, 10 MHz position */
 
+/* The DA's cpu_clock setting identifies the switch position. V is
+ * labelled for V30 compatibility, not an 8 MHz clock on the 386. */
+enum {
+    PC98_DA_MODE_20 = 20,
+    PC98_DA_MODE_16 = 16,
+    PC98_DA_MODE_V  = 8
+};
+
+static inline int
+pc98_da_board_mhz(int mode)
+{
+    return (mode == PC98_DA_MODE_16 || mode == PC98_DA_MODE_V) ? 16 : 20;
+}
+
 #define PC98_KBD_CFG_486 0x01u
 #define PC98_KBD_CFG_119 0x02u
 
@@ -95,6 +109,7 @@ extern const device_t serial_pc98_device;
  * DIP switch SW1, read back through the printer PPI. */
 void pc98_lpt_set_strobe_mask(pc98_lpt_t *lpt, int masked);
 void pc98_lpt_set_switches(pc98_lpt_t *lpt, uint8_t dsw1);
+void pc98_lpt_set_acpu(pc98_lpt_t *lpt, int active);
 
 /* The board's DIP switches SW1 and SW3, read back through the mouse PPI. */
 void pc98_mouse_set_switches(pc98_mouse_t *mouse, uint8_t dsw1, uint8_t dsw3);

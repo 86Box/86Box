@@ -2577,7 +2577,31 @@ test_model_cpu_ports(void)
 
     b.model = PC98_MODEL_DA;
     install_board_io(&b);
+    pc98_mb_reset(&b);
+    b.sdip[2] = 0x7f; /* 640 KB */
+    for (unsigned rs = 0; rs < 4; rs++) {
+        b.sdip[0] = (uint8_t) (rs << 4);
+        pc98_sdip_translate(&b);
+        CHECK(io_in(0x7fdd) == (rs ^ 3u));
+        CHECK(io_in(0x7fdb) == 0xff);
+    }
+    b.sdip[2] = 0xdf; /* 512 KB */
+    pc98_sdip_translate(&b);
+    CHECK(io_in(0x7fdb) == 0xbf);
     CHECK(io_in(0xf0) == 0xe9); /* No internal SASI or SCSI. */
+    CHECK(!(io_in(0x42) & 2));
+    io_out(0xf0, 0x07); /* DA ITF enters V after checking 7FDDh. */
+    CHECK(io_in(0xf0) == 0xef);
+    CHECK(io_in(0x42) & 2);
+    io_out(0xf0, 0);
+    CHECK(io_in(0xf0) == 0xe9);
+    CHECK(!(io_in(0x42) & 2));
+    io_out(0xf0, 0x07);
+    pc98_mb_reset(&b);
+    lpt_pc98_device.reset(b.lpt);
+    CHECK(io_in(0xf0) == 0xe9);
+    CHECK(!(io_in(0x42) & 2));
+
     b.model = PC98_MODEL_AP2;
     install_board_io(&b);
     CHECK(io_in(0xf0) == 0x40);
