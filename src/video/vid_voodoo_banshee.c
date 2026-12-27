@@ -1894,10 +1894,13 @@ banshee_status(banshee_t *banshee)
     int           fifo_entries = FIFO_ENTRIES;
     int           swap_count   = voodoo->swap_count;
     int           written      = voodoo->cmd_written + voodoo->cmd_written_fifo;
+    int           busy;
+    uint32_t      ret          = 0;
+
+    voodoo_cmdfifo_publish(voodoo);
     /* What waits in the register FIFO counts too: until its thread wakes up,
        voodoo_busy is still 0 and a queued 2D command would read as done. */
-    int           busy         = (written - voodoo->cmd_read) || !FIFO_EMPTY || (voodoo->cmdfifo_depth_rd != voodoo->cmdfifo_depth_wr) || (voodoo->cmdfifo_depth_rd_2 != voodoo->cmdfifo_depth_wr_2) || RENDER_VOODOO_BUSY(voodoo, 0) || RENDER_VOODOO_BUSY(voodoo, 1) || RENDER_VOODOO_BUSY(voodoo, 2) || RENDER_VOODOO_BUSY(voodoo, 3) || voodoo->voodoo_busy;
-    uint32_t      ret          = 0;
+    busy = (written - voodoo->cmd_read) || !FIFO_EMPTY || (voodoo->cmdfifo_depth_rd != voodoo->cmdfifo_depth_wr) || (voodoo->cmdfifo_depth_rd_2 != voodoo->cmdfifo_depth_wr_2) || RENDER_VOODOO_BUSY(voodoo, 0) || RENDER_VOODOO_BUSY(voodoo, 1) || RENDER_VOODOO_BUSY(voodoo, 2) || RENDER_VOODOO_BUSY(voodoo, 3) || voodoo->voodoo_busy;
 
     if (fifo_entries < 0x20)
         ret |= 0x1f - fifo_entries;
@@ -2280,8 +2283,10 @@ banshee_reg_readl(uint32_t addr, void *priv)
         case 0x0000000: /*IO remap*/
             if (!(addr & 0x80000))
                 ret = banshee_ext_inl(addr & 0xff, banshee);
-            else
+            else {
+                voodoo_cmdfifo_publish(voodoo);
                 ret = banshee_cmd_read(banshee, addr);
+            }
             break;
 
         case 0x0100000: /*2D registers*/
@@ -2687,8 +2692,10 @@ banshee_reg_writel(uint32_t addr, uint32_t val, void *priv)
         case 0x0000000: /*IO remap*/
             if (!(addr & 0x80000))
                 banshee_ext_outl(addr & 0xff, val, banshee);
-            else
+            else {
+                voodoo_cmdfifo_publish(voodoo);
                 banshee_cmd_write(banshee, addr, val);
+            }
 #if 0
             banshee_log("CMD!!! write %08x %08x\n", addr, val);
 #endif
@@ -2802,6 +2809,7 @@ banshee_reg_writel(uint32_t addr, uint32_t val, void *priv)
 static void
 banshee_read_wait(voodoo_t *voodoo, uint32_t addr)
 {
+    voodoo_cmdfifo_publish(voodoo);
     if (FIFO_EMPTY && (voodoo->cmdfifo_depth_rd == voodoo->cmdfifo_depth_wr) &&
         (voodoo->cmdfifo_depth_rd_2 == voodoo->cmdfifo_depth_wr_2) && !voodoo->voodoo_busy &&
         !RENDER_VOODOO_BUSY(voodoo, 0) && !RENDER_VOODOO_BUSY(voodoo, 1) &&
@@ -3010,6 +3018,17 @@ banshee_write_linear_w(uint32_t addr, uint16_t val, void *priv)
     *(uint16_t *) &svga->vram[addr & svga->vram_mask] = val;
 }
 
+/* The count is handed over in batches: one per dword would make both threads
+   wait for its cache line. The wake timer hands over what is left. */
+static __inline void
+banshee_cmdfifo_add(voodoo_t *voodoo, int num)
+{
+    voodoo->cmdfifo_pending += num;
+    if (voodoo->cmdfifo_pending >= 32)
+        voodoo_cmdfifo_publish(voodoo);
+    voodoo_wake_fifo_thread(voodoo);
+}
+
 static void
 banshee_write_linear_l(uint32_t addr, uint32_t val, void *priv)
 {
@@ -3069,8 +3088,7 @@ banshee_write_linear_l(uint32_t addr, uint32_t val, void *priv)
             /*Reset pointers*/
             voodoo->cmdfifo_amin = voodoo->cmdfifo_base;
             voodoo->cmdfifo_amax = voodoo->cmdfifo_base;
-            voodoo->cmdfifo_depth_wr++;
-            voodoo_wake_fifo_thread(voodoo);
+            banshee_cmdfifo_add(voodoo, 1);
         } else if (voodoo->cmdfifo_holecount) {
 #if 0
             if ((addr <= voodoo->cmdfifo_amin && voodoo->cmdfifo_amin != -4) || addr >= voodoo->cmdfifo_amax)
@@ -3080,9 +3098,8 @@ banshee_write_linear_l(uint32_t addr, uint32_t val, void *priv)
             voodoo->cmdfifo_holecount--;
             if (!voodoo->cmdfifo_holecount) {
                 /*Filled in holes, resume normal operation*/
-                voodoo->cmdfifo_depth_wr += ((voodoo->cmdfifo_amax - voodoo->cmdfifo_amin) >> 2);
+                banshee_cmdfifo_add(voodoo, (voodoo->cmdfifo_amax - voodoo->cmdfifo_amin) >> 2);
                 voodoo->cmdfifo_amin = voodoo->cmdfifo_amax;
-                voodoo_wake_fifo_thread(voodoo);
 #if 0
                 banshee_log("hole filled! amin=%08x amax=%08x added %i words\n", voodoo->cmdfifo_amin, voodoo->cmdfifo_amax, words_to_add);
 #endif
@@ -3091,8 +3108,7 @@ banshee_write_linear_l(uint32_t addr, uint32_t val, void *priv)
             /*In-order write*/
             voodoo->cmdfifo_amin = addr;
             voodoo->cmdfifo_amax = addr;
-            voodoo->cmdfifo_depth_wr++;
-            voodoo_wake_fifo_thread(voodoo);
+            banshee_cmdfifo_add(voodoo, 1);
         } else {
             /*Out-of-order write*/
             if (addr < voodoo->cmdfifo_amin) {

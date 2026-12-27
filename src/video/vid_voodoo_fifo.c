@@ -165,9 +165,22 @@ voodoo_wake_fifo_thread(voodoo_t *voodoo)
     }
 }
 
+/* Hands the dwords counted in cmdfifo_pending to the FIFO thread. Called by the
+   CPU thread only: always before the guest can see the depth, and when it waits
+   for the FIFO thread, which may itself wait for the rest of a packet. */
+void
+voodoo_cmdfifo_publish(voodoo_t *voodoo)
+{
+    if (voodoo->cmdfifo_pending) {
+        ATOMIC_ADD(voodoo->cmdfifo_depth_wr, voodoo->cmdfifo_pending);
+        voodoo->cmdfifo_pending = 0;
+    }
+}
+
 void
 voodoo_wake_fifo_thread_now(voodoo_t *voodoo)
 {
+    voodoo_cmdfifo_publish(voodoo);
     thread_set_event(voodoo->wake_fifo_thread); /*Wake up FIFO thread if moving from idle*/
 }
 
@@ -176,6 +189,7 @@ voodoo_wake_timer(void *priv)
 {
     voodoo_t *voodoo = (voodoo_t *) priv;
 
+    voodoo_cmdfifo_publish(voodoo);
     thread_set_event(voodoo->wake_fifo_thread); /*Wake up FIFO thread if moving from idle*/
 }
 
