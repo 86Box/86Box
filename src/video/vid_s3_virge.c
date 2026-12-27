@@ -4510,8 +4510,8 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
             /* Every part of a polygon starts at Y START, unlike the books say (measured on a ViRGE/VX). */
             virge->s3d.dest_y = virge->s3d.pystart;
             while (virge->s3d.h) {
-                int x    = virge->s3d.dest_l >> 20;
-                int xend = virge->s3d.dest_r >> 20;
+                int x    = (int32_t) virge->s3d.dest_l >> 20;
+                int xend = (int32_t) virge->s3d.dest_r >> 20;
                 int y    = virge->s3d.dest_y;
                 int xdir = (x < xend) ? 1 : -1;
 
@@ -4539,7 +4539,7 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
                         WRITE(dest_addr, out);
                     }
 
-                    x = (x + xdir) & 0x7ff;
+                    x += xdir;
                 }
 
                 virge->s3d.dest_l += virge->s3d.pldx;
