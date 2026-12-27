@@ -1371,10 +1371,8 @@ acpi_reg_write_common_regs(UNUSED(int size), uint16_t addr, uint8_t val, void *p
                 }
 
                 if (sus_typ & SUS_SUSPEND) {
-                    if (sus_typ & SUS_NVR) {
-                        /* Suspend to RAM. */
-                        nvr_reg_write(0x000f, 0xff, dev->nvr);
-                    }
+                    /* Suspend to RAM writes nothing to the RTC's shutdown byte (0Fh):
+                       a BIOS finds the resume in SLP_TYP, and the chipset writes no CMOS. */
 
                     /* The machine sleeps: from the end
                        of this block of CPU time, the CPU no longer runs and
