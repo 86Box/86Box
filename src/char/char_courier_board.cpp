@@ -1270,6 +1270,12 @@ struct courier_board_t {
        RTS goes off, and with less than LITTLE it is as the machine has it. */
     static constexpr size_t MUCH   = 1024;
     static constexpr size_t LITTLE = 256;
+    /* But what comes while the machine is paused is kept for it, as an I-modem that is
+       held up for more than 5 seconds loses data. That is for so long, in ms, and for
+       as much as the port can take in that time. */
+    static constexpr int    LONGEST = 5 * 60 * 1000;
+    static constexpr size_t MOST    = LONGEST / 1000 * 11520;
+    static constexpr int    PAUSED  = 250; /* without a tick, in ms */
 
     courier_t              *modem = nullptr;
     Exchange::Line         *line  = nullptr;
@@ -1294,6 +1300,10 @@ struct courier_board_t {
     std::deque<uint8_t>     out;
     size_t                  waiting = 0; /* bytes of data in out */
     size_t                  unread  = 0; /* and in the port */
+    std::chrono::steady_clock::time_point ticked; /* when the machine last ran */
+    bool                    keeping = false; /* from a pause until the machine has it all */
+    bool                    asks    = false; /* it had RTS on then, so off means wait */
+    bool                    wait    = false; /* and it is off */
 
     std::atomic<uint32_t> speed { 9600 }; /* of the port */
 
@@ -1335,7 +1345,7 @@ struct courier_board_t {
 
     void put(uint8_t tag, uint8_t val)
     {
-        if (out.size() < FULL) {
+        if (out.size() < 2 * MOST + FULL) {
             out.push_back(tag);
             out.push_back(val);
             waiting += (tag == 0);
@@ -1345,6 +1355,25 @@ struct courier_board_t {
     void set_signals()
     {
         courier_set_signals(modem, signals & (behind ? COURIER_DTR : (COURIER_DTR | COURIER_RTS)));
+    }
+
+    /* Whether the modem has the far end wait, as it does for a computer that is busy. */
+    bool hold_up()
+    {
+        const size_t size   = waiting + unread;
+        const auto   since  = std::chrono::steady_clock::now() - ticked;
+        const bool   paused = since > std::chrono::milliseconds(PAUSED);
+
+        if (!live || (size <= LITTLE))
+            keeping = false;
+        else if (paused && !keeping) {
+            keeping = true;
+            asks    = signals & COURIER_RTS;
+        }
+        wait = keeping && asks && !(signals & COURIER_RTS);
+        if (keeping)
+            return (size > MOST) || (since > std::chrono::milliseconds(LONGEST));
+        return live && (size > (behind ? LITTLE : MUCH));
     }
 
     void take(uint8_t tag, uint8_t val)
@@ -1646,9 +1675,7 @@ struct courier_board_t {
                 changed.wait(lock, [this] { return quit || live || (due > 0); });
                 if (quit)
                     break;
-                /* When the machine is paused or slow the modem has the far end wait,
-                   as it does for a computer that is busy. */
-                if (behind != (live && ((waiting + unread) > (behind ? LITTLE : MUCH)))) {
+                if (behind != hold_up()) {
                     behind = !behind;
                     set_signals();
                 }
@@ -1854,6 +1881,7 @@ courier_board_tick(courier_board_t *board)
     std::unique_lock<std::mutex> lock(board->mutex);
 
     board->due++;
+    board->ticked = std::chrono::steady_clock::now();
     board->changed.notify_all();
     /* Two modems in a call can only go on if both are given time, so this
        does not wait for ever. */
@@ -1882,6 +1910,13 @@ courier_board_receive(courier_board_t *board, uint8_t *records, size_t len, size
     std::lock_guard<std::mutex> lock(board->mutex);
 
     len = std::min(len, board->out.size()) & ~size_t(1);
+    /* From what was kept, only a little that is on its way when RTS goes off. */
+    if (board->keeping) {
+        size_t room = (board->wait || (unread >= 16)) ? 0 : 16 - unread;
+        for (size_t i = 0; i < len; i += 2)
+            if ((board->out[i] == 0) && !room--)
+                len = i;
+    }
     std::copy_n(board->out.begin(), len, records);
     board->out.erase(board->out.begin(), board->out.begin() + len);
     for (size_t i = 0; i < len; i += 2)
