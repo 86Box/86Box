@@ -197,7 +197,8 @@ public:
     static constexpr uint32_t SIZE = 0x80000;
     // Leaves out the settings, from 78000 up.
     uint64_t changes = 0;
-    explicit SectorFlash(uint8_t *data) : data_(data) {}
+    // Of the lower chip the processor only sees what is above the RAM.
+    explicit SectorFlash(uint8_t *data, uint32_t first = 0, uint32_t settings = 0x78000) : data_(data), first_(first), settings_(settings) {}
     void reset() { step_ = 0; identify_ = program_ = erase_ = false; }
     bool array() const { return !identify_; }
     uint8_t read(uint32_t a) const {
@@ -214,7 +215,7 @@ public:
             v |= uint16_t(~mask);
             data_[a] &= uint8_t(v);
             data_[a + 1] &= uint8_t(v >> 8);
-            changes += a < 0x78000;
+            changes += a < settings_;
             return;
         }
         if (step_ == 2) {
@@ -233,14 +234,15 @@ public:
 
 private:
     uint8_t *data_;
+    uint32_t first_, settings_;
     int step_ = 0;
     bool identify_ = false, program_ = false, erase_ = false;
     void erase(uint32_t a, bool whole) {
         static constexpr uint32_t starts[] = {0, 0x10000, 0x20000, 0x30000, 0x40000, 0x50000, 0x60000, 0x70000, 0x78000, 0x7a000, 0x7c000, SIZE};
         const uint32_t *end = std::upper_bound(starts, starts + 11, a);
-        if (whole) std::fill(data_, data_ + SIZE, uint8_t(0xff));
+        if (whole) std::fill(data_ + first_, data_ + SIZE, uint8_t(0xff));
         else std::fill(data_ + end[-1], data_ + end[0], uint8_t(0xff));
-        changes += whole || a < 0x78000;
+        changes += whole || a < settings_;
     }
 };
 
@@ -258,19 +260,23 @@ public:
     }
 
     // --- What the processor sees ---
-    uint8_t read8(uint32_t a) { return a >= 0x100000 ? 0xff : a >= CHIP && !flash.array() ? flash.read(a) : memory[a]; }
+    uint8_t read8(uint32_t a) {
+        if (a >= 0x100000) return 0xff;
+        if (a >= ROM_BASE) { const SectorFlash &chip = a >= CHIP ? flash : lower; if (!chip.array()) return chip.read(a); }
+        return memory[a];
+    }
     uint16_t read16(uint32_t a) { return uint16_t(read8(a) | read8(a + 1) << 8); }
     void write8(uint32_t a, uint8_t v) {
         if (a < ROM_BASE) memory[a] = v;
-        else if (a >= CHIP && a < 0x100000) flash.write(a, uint16_t(a & 1 ? v << 8 : v), a & 1 ? 0xff00 : 0xff, writable());
+        else if (a < 0x100000) (a >= CHIP ? flash : lower).write(a, uint16_t(a & 1 ? v << 8 : v), a & 1 ? 0xff00 : 0xff, writable());
     }
     void write16(uint32_t a, uint16_t v) {
-        if (a >= CHIP && a < 0xfffff && !(a & 1)) { flash.write(a, v, 0xffff, writable()); return; }
+        if (a >= ROM_BASE && a < 0xfffff && !(a & 1)) { (a >= CHIP ? flash : lower).write(a, v, 0xffff, writable()); return; }
         write8(a, uint8_t(v));
         write8(a + 1, uint8_t(v >> 8));
     }
-    // P2.7 low lets the flash be written.
-    bool writable() const { return !(pins[0x6a] & 0x80); }
+    // P2.7 low is the programming voltage for Intel's chips. With AMD's the firmware does without.
+    bool writable() const { return true; }
 
     uint16_t in(uint16_t port, int size) {
         settle();
@@ -423,6 +429,7 @@ public:
         panel = 0;
         watchdog = NEVER;
         flash.reset();
+        lower.reset();
         interrupts.reset();
         counters.reset(now);
         dma.reset();
@@ -449,7 +456,7 @@ public:
     static constexpr uint32_t SLICE = 320; // about 13 us
     I386<Imodem> cpu;
     std::vector<uint8_t> memory;
-    SectorFlash flash{memory.data() + CHIP};
+    SectorFlash flash{memory.data() + CHIP}, lower{memory.data(), ROM_BASE, SectorFlash::SIZE};
     InterruptPair interrupts;
     Counters counters;
     Dma dma;

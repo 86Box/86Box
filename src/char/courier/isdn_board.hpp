@@ -82,7 +82,7 @@ public:
     }
     const uint8_t *settings() const override { return board_.memory.data() + SETTINGS; }
     const uint8_t *rom(uint64_t &changes) const override {
-        changes = board_.flash.changes;
+        changes = board_.flash.changes + board_.lower.changes;
         return board_.memory.data() + Imodem::ROM_BASE;
     }
     uint8_t peek(uint32_t address) const override { return board_.memory[address]; }
