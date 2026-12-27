@@ -268,6 +268,8 @@ reg(uint16_t base, unsigned bank, uint8_t addr, uint8_t value)
     outb(base + bank * 4 + 2, value);
 }
 #include "../../src/sound/snd_mpu401.c"
+cpu_state_t cpu_state;
+int io_delay;
 static unsigned output_count;
 static uint8_t output[1024];
 static int input_attached;
