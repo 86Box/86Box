@@ -109,6 +109,7 @@ add_library(snd OBJECT
     snd_ymf701.c
     snd_ymf71x.c
     snd_ymf7xx.c
+    snd_resample.c
     sound_util.c
     # NEC PC-9801-26K / PC-9801-86
     snd_pc98_opn.cpp

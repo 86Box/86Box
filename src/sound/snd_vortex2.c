@@ -50,6 +50,7 @@
 #include <86box/plat.h>
 #include <86box/path.h>
 #include <86box/snd_opl.h>
+#include <86box/snd_resample.h>
 #include <86box/snd_worker.h>
 
 #include "snd_vortex2_core.h"
@@ -111,7 +112,7 @@ typedef struct vortex2_t {
     volatile uint32_t cd_wr, cd_rd;
     int16_t           cd_pend;
     double            cd_phase;
-#define CD_TAPS 64
+#define CD_TAPS SOUND_RESAMPLE_TAPS
     float             cd_hist[2][2 * CD_TAPS]; /* the last CD_TAPS input frames per side, each written twice */
     int               cd_hpos;
     int               cd_zeros;  /* consecutive silent input frames */
@@ -1163,51 +1164,11 @@ host_codec_write(void *priv, uint8_t reg, uint16_t val)
 
 /* On the card the CD arrives as an analog signal, which the codec samples at
    48 kHz. Here it arrives as 44.1 kHz frames, so they are converted with a
-   windowed sinc (CD_TAPS taps, Kaiser window, cut-off 20.5 kHz, CD_PHASES
-   phases with the coefficients interpolated between neighbouring phases):
-   linear interpolation left images of the treble only 11-21 dB down (a 15 kHz
-   tone at 18.9 kHz, a 10 kHz tone at 13.9 kHz) and lost 3.4 dB at 15 kHz. The
-   output lies CD_TAPS / 2 input frames (0.73 ms) behind the newest frame. */
-#define CD_PHASES 256
-static float cd_fir[CD_PHASES + 1][CD_TAPS];
-
-static double
-bessel_i0(double x)
-{
-    double s = 1.0, t = 1.0;
-
-    for (int k = 1; k < 50; k++) {
-        t *= (x / (2.0 * k)) * (x / (2.0 * k));
-        s += t;
-        if (t < 1e-12 * s)
-            break;
-    }
-    return s;
-}
-
-static void
-cd_fir_init(void)
-{
-    const double fc   = 20500.0 / 44100.0; /* cut-off, cycles per input frame */
-    const double beta = 8.0;
-
-    if (cd_fir[0][CD_TAPS / 2 - 1] != 0.0f)
-        return;
-    for (int p = 0; p <= CD_PHASES; p++) {
-        /* phase p: the output point lies p / CD_PHASES of the way from input
-           frame CD_TAPS / 2 - 1 to frame CD_TAPS / 2 of the history */
-        double c[CD_TAPS], sum = 0.0;
-        for (int t = 0; t < CD_TAPS; t++) {
-            double d = (double) t - (CD_TAPS / 2 - 1) - (double) p / CD_PHASES;
-            double w = d / (CD_TAPS / 2);
-            double s = (d == 0.0) ? 1.0 : sin(2.0 * M_PI * fc * d) / (2.0 * M_PI * fc * d);
-            c[t]     = (fabs(w) < 1.0) ? s * bessel_i0(beta * sqrt(1.0 - w * w)) / bessel_i0(beta) : 0.0;
-            sum += c[t];
-        }
-        for (int t = 0; t < CD_TAPS; t++)
-            cd_fir[p][t] = (float) (c[t] / sum);
-    }
-}
+   windowed sinc (sound_resample_at(): CD_TAPS taps, Kaiser window, cut-off
+   20.5 kHz): linear interpolation left images of the treble only 11-21 dB
+   down (a 15 kHz tone at 18.9 kHz, a 10 kHz tone at 13.9 kHz) and lost 3.4 dB
+   at 15 kHz. The output lies CD_TAPS / 2 input frames (0.73 ms) behind the
+   newest frame. */
 
 static void
 host_codec_adc(void *priv, float *l, float *r, int n)
@@ -1256,21 +1217,8 @@ host_codec_adc(void *priv, float *l, float *r, int n)
             /* a history of silence converts to exact silence */
             l[i] = r[i] = 0.0f;
         } else {
-            /* in double: a phase just below 1 rounds to 1.0 as a float */
-            double       pf = dev->cd_phase * CD_PHASES;
-            int          p  = (pf < CD_PHASES - 1) ? (int) pf : CD_PHASES - 1;
-            float        m  = (float) (pf - p);
-            const float *c0 = cd_fir[p], *c1 = cd_fir[p + 1];
-            const float *hl = &dev->cd_hist[0][dev->cd_hpos], *hr = &dev->cd_hist[1][dev->cd_hpos];
-            float        l0 = 0.0f, l1 = 0.0f, r0 = 0.0f, r1 = 0.0f;
-            for (int t = 0; t < CD_TAPS; t++) {
-                l0 += hl[t] * c0[t];
-                l1 += hl[t] * c1[t];
-                r0 += hr[t] * c0[t];
-                r1 += hr[t] * c1[t];
-            }
-            l[i] = (l0 + (l1 - l0) * m) * gl;
-            r[i] = (r0 + (r1 - r0) * m) * gr;
+            l[i] = sound_resample_at(&dev->cd_hist[0][dev->cd_hpos], dev->cd_phase) * gl;
+            r[i] = sound_resample_at(&dev->cd_hist[1][dev->cd_hpos], dev->cd_phase) * gr;
         }
         if (host_in) {
             float hl, hr, mic;
@@ -1901,7 +1849,7 @@ vortex2_init(UNUSED(const device_t *info))
     dev->rear_mix   = device_get_config_int("rear_mix");
     dev->cd_level   = powf(10.0f, device_get_config_int("cd_level") / 20.0f);
     dev->cd_zeros   = CD_TAPS;
-    cd_fir_init();
+    sound_resample_init();
 #ifdef ENABLE_VORTEX2_LOG
     dev->log_routes = device_get_config_int("log");
     if (dev->log_routes) {
