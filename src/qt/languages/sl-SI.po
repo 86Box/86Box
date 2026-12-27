@@ -2429,11 +2429,11 @@ msgstr "Naprava je prevelika za uporabo kot trdi disk."
 msgid "Block device detected"
 msgstr "Najdena blokovna naprava"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Najdena blokovna naprava: %1\n"
 "Velikost: %2 MB\n"
-"Geometrija: %3 cilindrov, %4 glav, %5 sektorjev"
+"Geometrija (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Ni bilo mogoče zapisati slike diska."

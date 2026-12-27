@@ -2499,11 +2499,11 @@ msgstr ""
 msgid "Block device detected"
 msgstr "Εντοπίστηκε συσκευή block"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Εντοπίστηκε συσκευή block: %1\n"
 "Μέγεθος: %2 MB\n"
-"Γεωμετρία: %3 κύλινδροι, %4 κεφαλές, %5 τομείς"
+"Γεωμετρία (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Αποτυχία εγγραφής εικόνας δίσκου."

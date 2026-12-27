@@ -2461,11 +2461,11 @@ msgstr "Blockenhet är för stor för att användas som hårddisk."
 msgid "Block device detected"
 msgstr "Blockenhet upptäckt"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Upptäckt blockenhet: %1\n"
 "Storlek: %2 MB\n"
-"Geometri: %3 cylindrar, %4 huvuden, %5 sektorer"
+"Geometri (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Skrivning av diskavbildning misslyckades."

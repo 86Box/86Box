@@ -2408,11 +2408,11 @@ msgstr "ブロックデバイスのサイズが大きすぎるため、ハード
 msgid "Block device detected"
 msgstr "ブロックデバイスが検出されました"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "検出されたブロックデバイス: %1\n"
 "サイズ: %2 MB\n"
-"構成: %3 シリンダ、%4 ヘッド、%5 セクタ"
+"構成 (CHS): %3、%4、%5"
 
 msgid "Failed to write the disk image."
 msgstr "ディスクイメージの書き込みに失敗しました。"

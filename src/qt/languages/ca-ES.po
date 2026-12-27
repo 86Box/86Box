@@ -2459,11 +2459,11 @@ msgstr "El dispositiu de bloc és massa gran per utilitzar-lo com a disc dur."
 msgid "Block device detected"
 msgstr "Dispositiu de bloc detectat"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Dispositiu de bloc detectat: %1\n"
 "Mida: %2 MB\n"
-"Geometria: %3 cilindres, %4 caps, %5 sectors"
+"Geometria (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "No ha estat possible gravar la imatge del disc."

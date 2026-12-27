@@ -2437,11 +2437,11 @@ msgstr ""
 msgid "Block device detected"
 msgstr "Dispositivo de bloco detectado"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CCS): %3, %4, %5"
 msgstr ""
 "Dispositivo de bloco detectado: %1\n"
 "Tamanho: %2 MB\n"
-"Geometria: %3 cilindros, %4 cabeças, %5 setores"
+"Geometria (CCS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Não foi possível gravar a imagem de disco."

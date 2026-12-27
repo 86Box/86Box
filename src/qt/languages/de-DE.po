@@ -2417,11 +2417,11 @@ msgstr "Das Blockgerät ist zu groß, um als Festplatte verwendet zu werden."
 msgid "Block device detected"
 msgstr "Blockgerät erkannt"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Erkanntes Blockgerät: %1\n"
 "Größe: %2 MB\n"
-"Geometrie: %3 Zylinder, %4 Köpfe, %5 Sektoren"
+"Geometrie (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Das Schreiben des Festplattenabbild ist fehlgeschlagen."

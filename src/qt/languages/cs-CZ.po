@@ -2492,11 +2492,11 @@ msgstr ""
 msgid "Block device detected"
 msgstr "Bylo detekováno blokové zařízení"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Detekované blokové zařízení: %1\n"
 "Velikost: %2 MB\n"
-"Geometrie: %3 cylindrů, %4 hlav, %5 sektorů"
+"Geometrie (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Zápis obrazu disku se nezdařil."

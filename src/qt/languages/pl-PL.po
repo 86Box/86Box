@@ -2485,11 +2485,11 @@ msgstr "Urządzenie blokowe jest zbyt duże, by użyć jako dysk twardy."
 msgid "Block device detected"
 msgstr "Wykryto urządzenie blokowe"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Wykryte urządzenie blokowe: %1\n"
 "Rozmiar: %2 MB\n"
-"Geometria: cylindry - %3, głowice - %4, sektory - %5"
+"Geometria (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Nie udało się zapisać obrazu dysku."

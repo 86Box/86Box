@@ -2485,8 +2485,8 @@ msgstr "Blokapparaat is te groot voor gebruik als harde schijf."
 msgid "Block device detected"
 msgstr "Blokapparaat gedetecteerd"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
-msgstr "Gedetecteerd blokapparaat: %1\nGrootte: %2 MB\nGeometrie: %3 cilinders, %4 koppen, %5 sectoren"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
+msgstr "Gedetecteerd blokapparaat: %1\nGrootte: %2 MB\nGeometrie (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Schrijven van de schijfkopie mislukt."

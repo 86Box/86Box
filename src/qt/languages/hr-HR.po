@@ -2424,11 +2424,11 @@ msgstr "Blokovni uređaj je prevelik da bi se koristio kao tvrdi disk."
 msgid "Block device detected"
 msgstr "Detektiran blokovni uređaj"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Otkriven blokovni uređaj: %1\n"
 "Veličina: %2 MB\n"
-"Geometrija: %3 cilindara, %4 glava, %5 sektora"
+"Geometrija (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Nije bilo moguće zapisati sliku diska."

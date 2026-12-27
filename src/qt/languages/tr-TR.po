@@ -2494,11 +2494,11 @@ msgstr "Blok aygıtı, sabit disk olarak kullanılabilmesi için çok büyük."
 msgid "Block device detected"
 msgstr "Blok aygıtı tespit edildi"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Tespit edilen blok aygıtı: %1\n"
 "Boyut: %2 MB\n"
-"Geometri: %3 silindir, %4 kafa, %5 sektör"
+"Geometri (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Disk görüntüsüne yazma başarısız."

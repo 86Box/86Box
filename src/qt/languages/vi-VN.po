@@ -2446,11 +2446,11 @@ msgstr "Thiết bị block quá lớn không thể dùng như ổ cứng."
 msgid "Block device detected"
 msgstr "Phát hiện thiết bị block"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Thiết bị được phát hiện: %1\n"
 "Kích thước: %2 MB\n"
-"Hình thái: %3 trụ, %4 đầu ghi, %5 sector"
+"Hình thái (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Không thể ghi vào ảnh đĩa."

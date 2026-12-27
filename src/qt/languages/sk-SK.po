@@ -2421,11 +2421,11 @@ msgstr ""
 msgid "Block device detected"
 msgstr "Zistené blokové zariadenie"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Zistené blokové zariadenie: %1\n"
 "Veľkosť: %2 MB\n"
-"Geometria: %3 valcov, %4 hláv, %5 sektorov"
+"Geometria (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Zlyhal zápis obrazu disku."

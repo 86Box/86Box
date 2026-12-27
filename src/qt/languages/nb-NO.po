@@ -2414,11 +2414,11 @@ msgstr "Blokkenheten er for stor til å brukes som harddisk."
 msgid "Block device detected"
 msgstr "Blokkenhet oppdaget"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Oppdaget blokkenhet: %1\n"
 "Størrelse: %2 MB\n"
-"Geometri: %3 sylindere, %4 hoder, %5 sektorer"
+"Geometri (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Opptaket av diskbildet mislyktes."

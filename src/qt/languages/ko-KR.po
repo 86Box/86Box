@@ -2450,11 +2450,11 @@ msgstr "블록 장치가 너무 커서 하드 디스크로 사용할 수 없습�
 msgid "Block device detected"
 msgstr "블록 장치 감지됨"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "감지된 블록 장치: %1\n"
 "크기: %2 MB\n"
-"지오메트리: %3 실린더, %4 헤드, %5 섹터"
+"지오메트리 (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "디스크 이미지에 쓰는 데 실패했습니다."

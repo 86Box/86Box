@@ -2452,11 +2452,11 @@ msgstr "區塊裝置過大，無法做為硬碟使用。"
 msgid "Block device detected"
 msgstr "偵測到區塊裝置"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "偵測到的區塊裝置: %1\n"
 "大小: %2 MB\n"
-"參數: %3 磁柱, %4 磁頭, %5 磁區"
+"參數 (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "寫入磁碟映像失敗。"

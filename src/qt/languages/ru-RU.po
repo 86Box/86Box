@@ -2472,8 +2472,8 @@ msgstr "Блочное устройство слишком большое для
 msgid "Block device detected"
 msgstr "Обнаружено блочное устройство"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
-msgstr "Обнаружено блочное устройство: %1\nРазмер: %2 МБ\nГеометрия: %3 цилиндра, %4 головок, %5 секторов"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
+msgstr "Обнаружено блочное устройство: %1\nРазмер: %2 МБ\nГеометрия (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Не удалось записать образ диска."

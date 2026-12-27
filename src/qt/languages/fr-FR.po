@@ -1564,7 +1564,7 @@ msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 Mo (CTS : %2, %3, %4)"
 
 msgid " (%1 MB, CHS: %2, %3, %4)"
-msgstr " (%1 Mo, CHS : %2, %3, %4)"
+msgstr " (%1 Mo, CTS : %2, %3, %4)"
 
 msgid "Floppy %1 (%2): %3"
 msgstr "Disquette %1 (%2) : %3"
@@ -2435,11 +2435,11 @@ msgstr ""
 msgid "Block device detected"
 msgstr "Dispositif de blocs detecté"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Dispositif de blocs detecté : %1\n"
-"Taille : %2 MB\n"
-"Géométrie : %3 cylindres, %4 têtes, %5 secteurs"
+"Taille : %2 Mo\n"
+"Géométrie (CTS) : %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Ne faut pas possible écrire l'image disque."

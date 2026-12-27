@@ -382,7 +382,7 @@ HarddiskDialog::onCreateNewFile()
         ui->lineEditSize->setText(QString::number(info.size_bytes >> 20));
 
         QMessageBox::information(this, tr("Block device detected"),
-                                 tr("Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors")
+                                 tr("Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5")
                                      .arg(fileName)
                                      .arg(info.size_bytes >> 20)
                                      .arg(cylinders_)

@@ -2445,11 +2445,11 @@ msgstr "块设备太大，无法用作硬盘。"
 msgid "Block device detected"
 msgstr "检测到块设备"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "检测到块设备: %1\n"
 "大小: %2 MB\n"
-"几何结构: %3 柱头, %4 磁头, %5 扇区"
+"几何结构 (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "写入磁盘镜像失败。"
