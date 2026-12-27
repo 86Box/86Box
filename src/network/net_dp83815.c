@@ -942,11 +942,7 @@ static int
 dp83815_set_link_status(void *priv, uint32_t link_state)
 {
     dp83815_t *dev = (dp83815_t *) priv;
-#ifdef NET_LINK_DOWN
-    bool up = !(link_state & NET_LINK_DOWN);
-#else
-    bool up = (link_state != 0);
-#endif
+    bool       up  = !(link_state & NET_LINK_DOWN);
 
     dp83815_log("DP83815: set_link_status(%08X) -> %s\n", link_state, up ? "up" : "down");
 
