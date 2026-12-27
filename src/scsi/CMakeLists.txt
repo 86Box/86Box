@@ -42,5 +42,6 @@ add_library(scsi OBJECT
     scsi_iodata_sc98.c
     scsi_ql1xxx.c
     scsi_spock.c
+    scsi_tmc950.c
     scsi_t128.c
 )
