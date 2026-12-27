@@ -2436,7 +2436,8 @@ load_hard_disks(void)
                 break;
         }
         p                   = ini_section_get_string(cat, temp, tmp2);
-        hdd[c].speed_preset = hdd_preset_get_from_internal_name(p);
+        /* Migrate the old name of the Toshiba MK2101MAN from v6.0. */
+        hdd[c].speed_preset = hdd_preset_get_from_internal_name(!strcmp(p, "HDD2616") ? "MK2101MAN" : p);
 
         /* Audio Profile */
         sprintf(temp, "hdd_%02i_audio", c + 1);
@@ -2758,7 +2759,11 @@ load_floppy_and_cdrom_drives(void)
                                        cdrom[c].bus_type == CDROM_BUS_HITACHI ? "hitachi_1503s" :
                                        cdrom[c].bus_type == CDROM_BUS_MKE ? "cr563" : "86cd");
         /* TODO: Configuration migration, remove when no longer needed. */
-        int cdrom_type = cdrom_get_from_internal_name(!strcmp(p, "goldstar") ? "goldstar_r560b" : p);
+        if (!strcmp(p, "goldstar"))
+            p = "goldstar_r560b";
+        else if (!strcmp(p, "toshiba_6720b"))
+            p = "toshiba_6702b";
+        int cdrom_type = cdrom_get_from_internal_name(p);
         if (cdrom_type == -1) {
             cdrom_type = cdrom_get_from_name(p);
             if (cdrom_type == -1)
