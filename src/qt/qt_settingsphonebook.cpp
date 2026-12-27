@@ -2,6 +2,7 @@
 /* The phone books of the modems, under Routing > Network. */
 #include "qt_settingsphonebook.hpp"
 #include "qt_defs.hpp"
+#include "qt_preferences.hpp"
 #include "qt_settings_completer.hpp"
 #include "qt_settingsports.hpp"
 #include "qt_util.hpp"
@@ -17,6 +18,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSaveFile>
@@ -83,8 +85,8 @@ editEntry(QWidget *parent, const QString &title, PhoneBook::Entry &entry, const 
     number->setObjectName("number");
     address->setObjectName("address");
     name->setObjectName("name");
-    number->setPlaceholderText(QStringLiteral("5551234"));
-    address->setPlaceholderText(QStringLiteral("bbs.example.com:23"));
+    number->setPlaceholderText(SettingsPhoneBook::tr("5551234"));
+    address->setPlaceholderText(SettingsPhoneBook::tr("bbs.example.com:23"));
     address->setMinimumWidth(280);
     form->addRow(SettingsPhoneBook::tr("Number"), number);
     form->addRow(SettingsPhoneBook::tr("Address"), address);
@@ -312,7 +314,7 @@ SettingsPhoneBook::refresh()
         const auto  folder = QDir(QString::fromUtf8(usr_path)).absolutePath() + '/';
         const auto  entries = shown.content.entries();
         if (!hasInternetNumber(entries)) {
-            auto *internet = new QTreeWidgetItem(list, { InternetNumber, QStringLiteral("SLiRP"), tr("Internet (built in)") });
+            auto *internet = new QTreeWidgetItem(list, { InternetNumber, tr("SLiRP"), tr("Internet (built in)") });
             internet->setFlags(Qt::NoItemFlags);
             internet->setData(0, Qt::UserRole, -1);
         }
@@ -331,8 +333,13 @@ SettingsPhoneBook::refresh()
                 others.append(tr("COM%1").arg(i + 1));
         if (!book(current).readable)
             note->setText(tr("This file cannot be read."));
-        else if (!others.isEmpty())
-            note->setText(tr("Also used by the modem on %1").arg(others.join(QStringLiteral(", "))));
+        else if (!others.isEmpty()) {
+            const auto code = Preferences::languageIdToCode(lang_id);
+            const auto locale = code == "system" ? QLocale::system() : QLocale(code);
+            //: %1 lists the COM ports of the other modems sharing this phone book.
+            note->setText(tr("Also used by %n other modem(s) on %1", nullptr, others.size())
+                              .arg(locale.createSeparatedList(others)));
+        }
     }
     /* Without a modem it is only told why the page is grey. */
     warning->setVisible((current >= 0) && !note->text().isEmpty());
@@ -476,7 +483,7 @@ SettingsPhoneBook::write()
         QSaveFile  out(book.path);
         out.setDirectWriteFallback(true);
         if (!out.open(QIODevice::WriteOnly) || (out.write(data) != data.size()) || !out.commit()) {
-            QMessageBox::critical(this, tr("Unable to write file"), name + '\n' + out.errorString());
+            QMessageBox::critical(this, tr("Unable to write file"), tr("%1\n%2").arg(name, out.errorString()));
             return false;
         }
     }

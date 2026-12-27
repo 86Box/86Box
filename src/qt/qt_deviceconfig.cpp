@@ -1103,7 +1103,7 @@ DeviceConfig::DeviceName(const _device_ *device, const char *internalName, const
             device_get_name(device, -1, temp);
             tempbus = device_get_bus_name(device);
             if (tempbus != nullptr)
-                return QString("[%1] %2").arg(tr(tempbus), tr((const char *) temp));
+                return tr("[%1] %2").arg(tr(tempbus), tr((const char *) temp));
             else
                 return tr((const char *) temp);
         } else {

@@ -157,7 +157,7 @@ Expansion::Tree::placeName(int bus, int unit)
         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Master"),
         QT_TRANSLATE_NOOP("ExpansionTreeBinding", "Slave"),
     };
-    return QStringLiteral("%1 · %2").arg(Harddrives::channelName(HDD_BUS_IDE, unit), ExpansionTreeBinding::tr(roles[unit < 8 ? unit : 8 + unit % 2]));
+    return ExpansionTreeBinding::tr("%1 · %2").arg(Harddrives::channelName(HDD_BUS_IDE, unit), ExpansionTreeBinding::tr(roles[unit < 8 ? unit : 8 + unit % 2]));
 }
 
 /* The slots of a board under the buses they are on, with any secondary
@@ -816,7 +816,7 @@ ExpansionTreeBinding::addPcmcia(QVector<TreeEntry> &entries)
         socket.icon   = icon("pcmcia");
         socket.name   = tr("Socket %1").arg(QChar('A' + s));
         if (card > 0) {
-            socket.value        = QString::fromUtf8(pcmcia_card_get_name(card));
+            socket.value        = tr(pcmcia_card_get_name(card));
             socket.categoryId = category;
             if (pcmcia_card_is_network(card)) {
                 socket.categoryId = TreeCategory::Network;

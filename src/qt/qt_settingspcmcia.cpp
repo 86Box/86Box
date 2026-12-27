@@ -159,8 +159,7 @@ SettingsPcmcia::updateInternalItem(int m)
         if (card.id == PCMCIA_CONTROLLER_INTERNAL) {
             if (internal == nullptr)
                 continue;
-            controller->addItem(tr("Internal device") +
-                                    QStringLiteral(" (%1)").arg(DeviceConfig::DeviceName(internal, internal->internal_name, 0)),
+            controller->addItem(tr("Internal device (%1)").arg(DeviceConfig::DeviceName(internal, internal->internal_name, 0)),
                                 card.id);
         } else if ((card.id == PCMCIA_CONTROLLER_NONE) || device_is_valid(card.dev, m))
             controller->addItem(card.name, card.id);

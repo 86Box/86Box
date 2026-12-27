@@ -606,19 +606,19 @@ SettingsNetwork::initializeHostOptions()
         auto model      = cbox->model();
         Models::Batch typeRows(model);
         typeRows.add(tr("Null Driver"), NET_TYPE_NONE);
-        typeRows.add("SLiRP", NET_TYPE_SLIRP);
+        typeRows.add(tr("SLiRP"), NET_TYPE_SLIRP);
 
         if (network_ndev > 1)
-            typeRows.add("PCap", NET_TYPE_PCAP);
+            typeRows.add(tr("PCap"), NET_TYPE_PCAP);
 
 #ifdef HAS_VDE
         if (network_devmap.has_vde)
-            typeRows.add("VDE", NET_TYPE_VDE);
+            typeRows.add(tr("VDE"), NET_TYPE_VDE);
 #endif
 
 #ifdef HAS_TAP
         if (network_devmap.has_tap)
-            typeRows.add("TAP", NET_TYPE_TAP);
+            typeRows.add(tr("TAP"), NET_TYPE_TAP);
 #endif
 
         typeRows.add(tr("Local Switch"), NET_TYPE_NLSWITCH);

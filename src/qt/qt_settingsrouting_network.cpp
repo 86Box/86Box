@@ -97,7 +97,7 @@ SettingsInputRouting::refreshNetwork()
             addCard(i, networkCards->netCardName(i), tr("Card %1").arg(i + 1));
     for (int s = 0; s < NET_CONF_MAX - NET_CARD_MAX; s++)
         if (const auto name = pcCards->netCardName(s); !name.isEmpty())
-            addCard(NET_CARD_MAX + s, QStringLiteral("[PCMCIA] ") + name, tr("Socket %1").arg(QChar('A' + s)));
+            addCard(NET_CARD_MAX + s, tr("[PCMCIA] %1").arg(name), tr("Socket %1").arg(QChar('A' + s)));
     for (int port : modems->modemPorts())
         addCard(ModemSlotBase + port, DeviceConfig::DeviceName(&char_modem_device, nullptr, 1), tr("COM%1").arg(port + 1));
 
@@ -130,7 +130,7 @@ SettingsInputRouting::refreshNetwork()
             listed++;
         }
         std::sort(pcapInterfaces.begin(), pcapInterfaces.end());
-        auto *host = addHost(NET_TYPE_PCAP, QStringLiteral("PCap"), tr("Host interfaces"));
+        auto *host = addHost(NET_TYPE_PCAP, tr("PCap"), tr("Host interfaces"));
         for (int i : pcapInterfaces)
             host->sockets.append(interfaceName(i));
         if (network_ndev - 1 > ShortInterfaceList)
@@ -138,13 +138,13 @@ SettingsInputRouting::refreshNetwork()
         y += (host->sockets.size() + !host->link.isEmpty()) * 20;
     }
     addHost(NET_TYPE_NLSWITCH, QCoreApplication::translate("SettingsNetwork", "Local Switch"), tr("Shared with VMs on your network"));
-    addHost(NET_TYPE_SLIRP, QStringLiteral("SLiRP"), tr("A separate network for each card"));
+    addHost(NET_TYPE_SLIRP, tr("SLiRP"), tr("A separate network for each card"));
     /* These need a name, which is given on the page of the card. */
     const QString named = tr("Set up in Properties");
     if (uses(NET_TYPE_VDE))
-        addHost(NET_TYPE_VDE, QStringLiteral("VDE"), named);
+        addHost(NET_TYPE_VDE, tr("VDE"), named);
     if (uses(NET_TYPE_TAP))
-        addHost(NET_TYPE_TAP, QStringLiteral("TAP"), named);
+        addHost(NET_TYPE_TAP, tr("TAP"), named);
     if (uses(NET_TYPE_NRSWITCH))
         addHost(NET_TYPE_NRSWITCH, QCoreApplication::translate("SettingsNetwork", "Remote Switch"), named);
 

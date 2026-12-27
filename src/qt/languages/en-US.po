@@ -54,3 +54,9 @@ msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
 msgstr[0] "%n breakpoint, linear addresses:"
 msgstr[1] "%n breakpoints, linear addresses:"
+
+#. %1 lists the COM ports of the other modems sharing this phone book.
+msgid "Also used by %n other modem(s) on %1"
+msgid_plural "Also used by %n other modems on %1"
+msgstr[0] "Also used by %n other modem on %1"
+msgstr[1] "Also used by %n other modems on %1"

@@ -1992,7 +1992,7 @@ MediaMenu::nicUpdateMenu(int i)
             break;
     }
 
-    QString devName = pccard ? QString::fromUtf8(pcmcia_card_get_name(pcmcia_card_type[socket])) :
+    QString devName = pccard ? tr(pcmcia_card_get_name(pcmcia_card_type[socket])) :
                                DeviceConfig::DeviceName(network_card_getdevice(net_cards_conf[i].device_num), network_card_get_internal_name(net_cards_conf[i].device_num), 1);
 
     auto *menu            = netMenus[i];

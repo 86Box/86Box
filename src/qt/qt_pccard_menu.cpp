@@ -69,7 +69,7 @@ PcCardMenu::socketCardName(int socket) const
         const QString name = QFileInfo(QString::fromUtf8(fn)).fileName();
         return wp ? tr("CompactFlash: %1 (write-protected)").arg(name) : tr("CompactFlash: %1").arg(name);
     }
-    return type > 0 ? QString::fromUtf8(pcmcia_card_get_name(type)) : tr("(empty)");
+    return type > 0 ? tr(pcmcia_card_get_name(type)) : tr("(empty)");
 }
 
 void
@@ -85,7 +85,7 @@ PcCardMenu::buildMenu()
         for (int t = 0; t < pcmcia_card_count(); t++) {
             if (pcmcia_card_is_cf(t))
                 continue;
-            QAction *a = sub->addAction((t == 0) ? tr("Empty (take the card out)") : QString::fromUtf8(pcmcia_card_get_name(t)));
+            QAction *a = sub->addAction((t == 0) ? tr("Empty (take the card out)") : tr(pcmcia_card_get_name(t)));
             a->setCheckable(true);
             a->setChecked(t == cur);
             grp->addAction(a);

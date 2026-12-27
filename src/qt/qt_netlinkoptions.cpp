@@ -62,16 +62,16 @@ NetLinkOptions::NetLinkOptions(int slot, QWidget *parent)
     mode = new QComboBox;
     mode->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     mode->addItem(tr("Null Driver"), NET_TYPE_NONE);
-    mode->addItem("SLiRP", NET_TYPE_SLIRP);
+    mode->addItem(tr("SLiRP"), NET_TYPE_SLIRP);
     if (network_ndev > 1)
-        mode->addItem("PCap", NET_TYPE_PCAP);
+        mode->addItem(tr("PCap"), NET_TYPE_PCAP);
 #ifdef HAS_VDE
     if (network_devmap.has_vde)
-        mode->addItem("VDE", NET_TYPE_VDE);
+        mode->addItem(tr("VDE"), NET_TYPE_VDE);
 #endif
 #ifdef HAS_TAP
     if (network_devmap.has_tap)
-        mode->addItem("TAP", NET_TYPE_TAP);
+        mode->addItem(tr("TAP"), NET_TYPE_TAP);
 #endif
     mode->addItem(tr("Local Switch"), NET_TYPE_NLSWITCH);
 #ifdef ENABLE_NET_NRSWITCH
@@ -161,7 +161,7 @@ NetLinkOptions::NetLinkOptions(int slot, QWidget *parent)
     subnetLayout->setContentsMargins(0, 0, 0, 0);
     subnet = new QLineEdit;
     subnet->setMaxLength(15);
-    subnet->setPlaceholderText("10.0.2");
+    subnet->setPlaceholderText(tr("10.0.2"));
     static const QRegularExpression subnetRe(
         R"(^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){2}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$)");
     subnet->setValidator(new QRegularExpressionValidator(subnetRe, this));

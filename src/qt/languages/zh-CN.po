@@ -6831,3 +6831,245 @@ msgstr "SCSI 地址"
 
 msgid "SCSI IRQ"
 msgstr "SCSI IRQ"
+
+#. %1 is the bus name and %2 is the device name.
+msgid "[%1] %2"
+msgstr ""
+
+msgid "Properties…"
+msgstr ""
+
+msgid "Primary Master"
+msgstr ""
+
+msgid "Primary Slave"
+msgstr ""
+
+msgid "Secondary Master"
+msgstr ""
+
+msgid "Secondary Slave"
+msgstr ""
+
+msgid "Tertiary Master"
+msgstr ""
+
+msgid "Tertiary Slave"
+msgstr ""
+
+msgid "Quaternary Master"
+msgstr ""
+
+msgid "Quaternary Slave"
+msgstr ""
+
+msgid "%1 · %2"
+msgstr ""
+
+msgid "COM%1"
+msgstr ""
+
+msgid "Onboard SCSI"
+msgstr ""
+
+msgid "Built-in SCSI"
+msgstr ""
+
+msgid "Onboard floppy controller"
+msgstr ""
+
+msgid "Not selected (may still be active)"
+msgstr ""
+
+msgid "Always on for this machine"
+msgstr ""
+
+msgid "Output"
+msgstr ""
+
+msgid "Host network"
+msgstr ""
+
+msgid "MIDI"
+msgstr ""
+
+msgid "SLiRP"
+msgstr ""
+
+msgid "PCap"
+msgstr ""
+
+msgid "VDE"
+msgstr ""
+
+msgid "TAP"
+msgstr ""
+
+msgid "10.0.2"
+msgstr ""
+
+msgid "Shared with VMs on your network"
+msgstr ""
+
+msgid "Video"
+msgstr ""
+
+msgid "Connections"
+msgstr ""
+
+msgid "Phone book"
+msgstr ""
+
+msgid "Routing…"
+msgstr ""
+
+msgid "Disconnect"
+msgstr ""
+
+msgid "Set up in Properties"
+msgstr ""
+
+msgid "Network connections"
+msgstr ""
+
+msgid "Input routing blocks"
+msgstr ""
+
+msgid "Output routing blocks"
+msgstr ""
+
+msgid "%1 · SLiRP, fixed"
+msgstr ""
+
+msgid "%1 · Not connected"
+msgstr ""
+
+msgid "%1 · TFTP boot"
+msgstr ""
+
+msgid "%1 · SLiRP only"
+msgstr ""
+
+msgid "Card %1"
+msgstr ""
+
+#. %1 is the network card name.
+msgid "[PCMCIA] %1"
+msgstr ""
+
+msgid "Host interfaces"
+msgstr ""
+
+msgid "Show less"
+msgstr ""
+
+msgid "Show all"
+msgstr ""
+
+msgid "A separate network for each card"
+msgstr ""
+
+msgid "A modem always uses SLiRP."
+msgstr ""
+
+msgid "This card can only use SLiRP."
+msgstr ""
+
+msgid "Choose this connection in the properties of the card."
+msgstr ""
+
+msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
+msgstr ""
+
+#. %1 is the built-in controller name.
+msgid "Internal device (%1)"
+msgstr ""
+
+msgid "5551234"
+msgstr ""
+
+msgid "bbs.example.com:23"
+msgstr ""
+
+msgid "Number"
+msgstr ""
+
+msgid "A number can have digits and * = , ; # + > in it, without spaces."
+msgstr ""
+
+msgid "This number is already in the list."
+msgstr ""
+
+msgid "An address cannot have spaces in it."
+msgstr ""
+
+msgid "&Modem:"
+msgstr ""
+
+msgid "&Edit…"
+msgstr ""
+
+msgid "&Change…"
+msgstr ""
+
+msgid "&Save a copy…"
+msgstr ""
+
+msgid "There is no modem on a COM port."
+msgstr ""
+
+msgid "Internet (built in)"
+msgstr ""
+
+msgid "This file cannot be read."
+msgstr ""
+
+#. %1 lists the COM ports of the other modems sharing this phone book.
+msgid "Also used by %n other modem(s) on %1"
+msgid_plural "Also used by %n other modems on %1"
+msgstr[0] ""
+
+msgid "%1\n%2"
+msgstr ""
+
+msgid "Edit phone number"
+msgstr ""
+
+msgid "Add phone number"
+msgstr ""
+
+msgid "%1 was changed by another program in the meantime. Do you want to overwrite it?"
+msgstr ""
+
+msgid "Routing"
+msgstr ""
+
+msgid "Expansion"
+msgstr ""
+
+msgid "PC Card bridge"
+msgstr ""
+
+msgid "Slave"
+msgstr ""
+
+msgid "Dual Cirrus Logic CL-PD6729 (4 sockets)"
+msgstr ""
+
+msgid "Cirrus Logic CL-PD6722 PC Card controller"
+msgstr ""
+
+msgid "Cirrus Logic CL-PD6729 PC Card controller"
+msgstr ""
+
+msgid "Vadem VG-469 PC Card controller"
+msgstr ""
+
+msgid "TRENDnet TE100-PC16 Fast Ethernet"
+msgstr ""
+
+msgid "3Com EtherLink III LAN PC Card (3C589D)"
+msgstr ""
+
+msgid "Adaptec APA-1460 SlimSCSI"
+msgstr ""

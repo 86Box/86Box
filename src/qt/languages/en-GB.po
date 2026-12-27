@@ -204,3 +204,9 @@ msgstr "IBM 5272 colour"
 
 msgid "Initialize memory switch on boot (SW3)"
 msgstr "Initialise memory switch on boot (SW3)"
+
+#. %1 lists the COM ports of the other modems sharing this phone book.
+msgid "Also used by %n other modem(s) on %1"
+msgid_plural "Also used by %n other modems on %1"
+msgstr[0] "Also used by %n other modem on %1"
+msgstr[1] "Also used by %n other modems on %1"
