@@ -5492,7 +5492,9 @@ msgid "Track FPU instruction and data pointers"
 msgstr "Отслеживать указатели инструкций и данных FPU"
 
 msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
-msgstr "Запускает 8088, 8086, V20 и V30 на старых ядрах 86Box вместо потактово точных XTCE. Быстрее, но менее точно."
+msgstr ""
+"Запускает 8088, 8086, V20 и V30 на старых ядрах 86Box вместо тактово-"
+"корректных XTCE. Быстрее, менее точно."
 
 msgid "Use the legacy 8088/8086/V20/V30 cores"
 msgstr "Использовать устаревшие ядра 8088/8086/V20/V30"
