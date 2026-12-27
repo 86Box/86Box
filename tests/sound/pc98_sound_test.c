@@ -1071,6 +1071,89 @@ test_86_ssg_levels(void)
     config_irq = 3;
 }
 
+/* Point the ADPCM unit at a start address, up to the top of memory. */
+static void
+opna_adpcm_setup(uint16_t base, uint8_t control, uint16_t start)
+{
+    reg(base, 1, 0x00, 0x01);
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 1, 0x00, 0x20);
+    reg(base, 1, 0x01, control);
+    reg(base, 1, 0x02, start & 0xff);
+    reg(base, 1, 0x03, start >> 8);
+    reg(base, 1, 0x04, 0xff);
+    reg(base, 1, 0x05, 0xff);
+    reg(base, 1, 0x0c, 0xff);
+    reg(base, 1, 0x0d, 0xff);
+}
+
+static void
+test_86_adpcm_without_ram(void)
+{
+    /* Start in 32-byte units, and the byte 8-bit mode reads there. */
+    static const struct {
+        uint16_t start;
+        uint8_t  want;
+    } page[] = {
+        { 0x0000, 0x01 }, { 0x0010, 0x01 }, { 0x0020, 0x03 }, { 0x0080, 0x09 },
+        { 0x0550, 0x55 }, { 0x0aa0, 0xab }, { 0x0ff0, 0xff }, { 0x1000, 0x01 },
+        { 0x1230, 0x23 }, { 0x1ff0, 0xff }
+    };
+    const uint16_t base = 0x188;
+
+    config_base = 0;
+    config_irq  = 0;
+    void *dev   = pc98_86_device.init(&pc98_86_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+    outb(0xa460, 0x01);
+    for (unsigned n = 0; n < sizeof(page) / sizeof(page[0]); n++) {
+        opna_adpcm_setup(base, 0x02, page[n].start);
+        (void) read_reg(base, 1, 0x08); /* Two dummy reads. */
+        (void) read_reg(base, 1, 0x08);
+        for (unsigned i = 0; i < 512; i++)
+            CHECK(read_reg(base, 1, 0x08) == page[n].want);
+        /* 1-bit DRAM and ROM modes read FFh. */
+        for (unsigned control = 0; control < 4; control++) {
+            if (control == 2)
+                continue;
+            opna_adpcm_setup(base, control, page[n].start);
+            (void) read_reg(base, 1, 0x08);
+            (void) read_reg(base, 1, 0x08);
+            CHECK(read_reg(base, 1, 0x08) == 0xff);
+        }
+    }
+
+    /* Data written does not come back, so software finds no RAM. */
+    opna_adpcm_setup(base, 0x02, 0);
+    reg(base, 1, 0x00, 0x60);
+    for (unsigned i = 0; i < 32; i++)
+        reg(base, 1, 0x08, 0x5a);
+    opna_adpcm_setup(base, 0x02, 0);
+    (void) read_reg(base, 1, 0x08);
+    (void) read_reg(base, 1, 0x08);
+    CHECK(read_reg(base, 1, 0x08) == 0x01);
+
+    /* Playback sees the same bytes: 01h climbs, where FFh falls. */
+    for (unsigned control = 0; control <= 2; control += 2) {
+        int32_t buffer[SOUNDBUFLEN * 2] = { 0 };
+
+        opna_adpcm_setup(base, 0xc0 | control, 0);
+        reg(base, 1, 0x09, 0x00);
+        reg(base, 1, 0x0a, 0x80);
+        reg(base, 1, 0x0b, 0xff);
+        reg(base, 1, 0x00, 0xa0);
+        sound_pos_global = SOUNDBUFLEN;
+        first_mix(buffer, SOUNDBUFLEN, mix_priv);
+        sound_pos_global = 0;
+        const int32_t last = buffer[SOUNDBUFLEN * 2 - 2];
+        CHECK(control ? (last > 100) : (last < -100));
+    }
+    pc98_86_device.close(dev);
+    config_irq = 3;
+}
+
 static void
 test_86_opna_with_internal_pcm(void)
 {
@@ -1885,6 +1968,7 @@ main(void)
     test_pcm_internal_86_id();
     test_86_opna_mask();
     test_86_ssg_levels();
+    test_86_adpcm_without_ram();
     test_86_opna_with_internal_pcm();
     test_wsn_internal_pcm_id();
     test_86_joystick(0, 0x188);

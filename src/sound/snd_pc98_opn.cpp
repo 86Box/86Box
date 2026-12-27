@@ -128,6 +128,7 @@ public:
         m_address_port   = 0;
         m_address_data   = 0;
         m_irq_enable     = 0x1f;
+        m_adpcm_control  = 0;
         m_chip.reset();
         if constexpr (ChipType::OUTPUTS == 2) {
             /* ymfm's YM2612/YM3438 reset only resets the FM engine. The
@@ -170,6 +171,10 @@ public:
                 m_irq_enable = data;
                 data         = (data & 0x7fu) | (m_extended ? 0x80u : 0u);
             }
+        }
+        if constexpr (std::is_same_v<ChipType, ymfm::ym2608>) {
+            if ((addr == 3u) && (m_address_port == 2u) && (m_address_data == 0x01u))
+                m_adpcm_control = data;
         }
         m_chip.write(addr, data);
     }
@@ -412,7 +417,19 @@ public:
                 return 0u;
 
             case ymfm::ACCESS_ADPCM_B:
-                return m_ram ? m_ram[address & (PC98_OPNA_RAM_SIZE - 1u)] : 0xffu;
+                if (m_ram)
+                    return m_ram[address & (PC98_OPNA_RAM_SIZE - 1u)];
+                /*
+                 * With no RAM, 8-bit DRAM mode (control 2 bits 1:0 = 10b)
+                 * reads back the address: the data pins keep the column
+                 * (address >> 9) the chip has just driven on them. Bit 0 has
+                 * a pin of its own, DT0, which floats high. A real -86's
+                 * playback matches this. Its CPU reads also turn some 0s
+                 * into 1s, which is not modelled.
+                 */
+                if ((m_adpcm_control & 0x03u) == 0x02u)
+                    return (uint8_t) (((address >> 9) & 0xfeu) | 0x01u);
+                return 0xffu;
 
             default:
                 return 0u;
@@ -525,6 +542,7 @@ private:
     uint32_t       m_address_port   = 0u;
     uint8_t        m_address_data   = 0u;
     uint8_t        m_irq_enable     = 0x1fu;
+    uint8_t        m_adpcm_control  = 0u;
     uint8_t        m_board_irq      = 3u;
 
     static constexpr uint32_t TIMER_COUNT =
