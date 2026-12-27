@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-27 08:52+0000\n"
-"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
+"PO-Revision-Date: 2026-12-27 12:39+0000\n"
+"Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
 "Language: uk-UA\n"
@@ -1961,7 +1961,7 @@ msgid "640 KB (2DD)"
 msgstr "640 КБ (2DD)"
 
 msgid "Front panel CPU clock"
-msgstr ""
+msgstr "Тактова частота ЦП на передній панелі"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Інтерфейс SASI NEC PC-9801-27"

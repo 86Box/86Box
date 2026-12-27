@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-27 08:52+0000\n"
-"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
+"PO-Revision-Date: 2026-12-27 10:02+0000\n"
+"Last-Translator: toshineon <pettersson.mk11@gmail.com>\n"
 "Language-Team: Swedish <https://weblate.86box.net/projects/86box/86box/sv/>\n"
 "Language: sv-SE\n"
 "MIME-Version: 1.0\n"
@@ -25,10 +25,12 @@ msgid "&Hard reset"
 msgstr "&Hård omstart"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "Hård omstart till &inställningar (håll ner HELP)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
 msgstr ""
+"Hård omstart medans HELP-tangenten hålls ner, för att öppna menyn för "
+"inställningar"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -190,130 +192,140 @@ msgid "Disable pixel and line doubling"
 msgstr "Avaktivera pixel- och linjefördubbling"
 
 msgid "Video capture card:"
-msgstr ""
+msgstr "Videoupptagningskort:"
 
 msgid "Video input"
-msgstr ""
+msgstr "Videoingång"
 
 msgid "Source:"
-msgstr ""
+msgstr "Källa:"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "Standard för delbild:"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "RF-kanal:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
+"Kanalen som TV-mottagare tar emot video-indata på, så som en RF-modulator av "
+"standardens region hade matat ut den när inga TV-stationer är inställda."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Bildformat:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
 msgstr ""
+"Hur bilder från bildfiler, videofiler och strömmar passar in i bildrutan i "
+"4:3."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Letterbox"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Sträck till 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "Sträck till 16:9 med letterbox"
 
 msgid "Image file:"
-msgstr ""
+msgstr "Bildfil:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Videofil:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "URL till ström:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "TV-kanaler:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "TV-kanaler…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Testbild"
 
 msgid "Image"
-msgstr ""
+msgstr "Bild"
 
 msgid "Local video"
-msgstr ""
+msgstr "Lokal video"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Rå YUYV-fil"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japan (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 delbilder/s)"
 
 msgid "Images"
-msgstr ""
+msgstr "Bilder"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"Virtuella TV-kanaler mottagna av emulerade TV-mottagare,\n"
+"så som de som finns på 3dfx Voodoo3 3500 TV och Bt848-kort."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Rå YUYV-video"
 
 msgid "Video files"
-msgstr ""
+msgstr "Videofiler"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Kanal %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Kabel %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "TV-kanaler"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
+"Kanaler sänder till de emulerade TV-mottagarna på denna maskin, på kanalerna "
+"av den videostandard inställd i inställningarna för videoindata. Videofiler "
+"och nätverksströmmar avkodas med FFmpeg. Utan kanaler så sänds videoindatan "
+"på sin RF-kanal."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (ej i denna standard)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Videofil"
 
 msgid "Image file"
-msgstr ""
+msgstr "Bildfil"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Färgband, eller #RRGGBB för en enkel färg"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "Videoindatan inställd i bildinställningar"
 
 msgid "Select image"
-msgstr ""
+msgstr "Välj bild"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Välj videofil"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "Två kanaler finns på %1. Ge varje TV-kanal sin egen kanal."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
-msgstr ""
+msgstr "%1 och %2 finns på samma frekvens. Ge varje kanal sin egen frekvens."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
-msgstr ""
+msgstr "Kanalen på %1 har inget att sända. Välj dens fil, ström eller bild."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
-msgstr ""
+msgstr "Testbilden på %1 tar en färg som #RRGGBB, eller inget till färgband."
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "Kanalen på %1: %2"
 
 msgid "&Media"
 msgstr "&Media"
@@ -445,16 +457,16 @@ msgid "E&xport to 86F…"
 msgstr "E&xportera till 86F…"
 
 msgid "Nex&t disk"
-msgstr ""
+msgstr "Näst&a disk"
 
 msgid "Nex&t disc"
-msgstr ""
+msgstr "Näst&a disk"
 
 msgid "Pre&vious disk"
-msgstr ""
+msgstr "Före&gående disk"
 
 msgid "Pre&vious disc"
-msgstr ""
+msgstr "Före&gående disk"
 
 msgid "&Mute"
 msgstr "&Tysta"
@@ -466,10 +478,10 @@ msgid "Mount &folder…"
 msgstr "Montera &mapp…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Montera mapp (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Montera mapp (&Endast UDF)…"
 
 msgid "Preferences"
 msgstr "Preferenser"
@@ -556,13 +568,13 @@ msgid "Frequency:"
 msgstr "Frekvens:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "Underklockad"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "Överklockad"
 
 msgid "Engineering Sample"
-msgstr ""
+msgstr "Tekniskt provexemplar"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -683,13 +695,16 @@ msgid "Keyboard:"
 msgstr "Tangentbord:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Repetera tangent:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
 msgstr ""
+"Hurvida nedhållna tangenter repeterar så som det emulerade tangentbordet "
+"repeterar dem, på emulerad tid, eller så som värdens tangentrepetering "
+"skickar dem."
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "Emulerat tangentbord"
 
 msgid "Keyboard"
 msgstr "Tangentbord"
@@ -761,7 +776,7 @@ msgid "FM synth driver:"
 msgstr "Drivrutin för FM-synt:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "Drivrutin för C/MS synth:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (mer exakt)"
@@ -770,19 +785,22 @@ msgid "YMFM (faster)"
 msgstr "YMFM (snabbare)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (mer exakt)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Äldre"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "FM-radiokanal"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
 msgstr ""
+"Kanaler sända till de emulerade FM-mottagarna på denna maskin. Ljudfiler och "
+"nätverksströmmar avkodas med FFmpeg (inställd i inställningarna för "
+"videoindata)."
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "Frekvens (MHz)"
 
 msgid "Program"
 msgstr ""
