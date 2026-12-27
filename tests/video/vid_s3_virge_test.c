@@ -493,6 +493,40 @@ test_own_mode_log_d(void)
     }
 }
 
+/* Polygons with an edge at the left end of the screen or beyond it, not measured on a real chip. S3's Windows 98
+   driver draws the first one. The edges are taken as signed, as for lines. */
+static void
+test_polygon_left_end(void)
+{
+    static const struct {
+        const char *name;
+        uint32_t    right;
+        uint32_t    left;
+    } cases[] = {
+        { "x 6 to 0",  0x00080000, 0x00680000 },
+        { "x 0 to 6",  0x00680000, 0x00080000 },
+        { "x 6 to -2", 0xffe80000, 0x00680000 },
+        { "x -2 to 6", 0x00680000, 0xffe80000 }
+    };
+
+    for (size_t c = 0; c < NUM_CHIPS; c++) {
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            reset_engine(chips[c].chip);
+            run_script("geom 256 1 0x100000\n"
+                       "region 0 8 23 10\n"
+                       "fill 0x11\n"
+                       "nlr 0xacd4 0x100000 0x100000 0x16 0x11 0x1000100\n"
+                       "nlr 0xace8 0xffffffff 0xffffffff 0x5a 0xc3\n"
+                       "nl 0xad78 9\n"
+                       "nl 0xad00 0x2fe00123\n");
+            write_reg(0xad6c, cases[i].right);
+            write_reg(0xad74, cases[i].left);
+            write_reg(0xad7c, 0x30000001);
+            report("polygon_2d", cases[i].name, chips[c].name, compare("8: 11*24\n9: C3*6 11*18\n10: 11*24\n"));
+        }
+    }
+}
+
 static int
 lpb_test_line(void *src, int line, uint8_t *buf)
 {
@@ -552,6 +586,7 @@ main(int argc, char **argv)
     verbose = (argc > 1) && !strcmp(argv[1], "-v");
 
     test_vectors();
+    test_polygon_left_end();
     test_own_mode_uv();
     test_own_mode_log_d();
     test_lpb_new_hdecim();
