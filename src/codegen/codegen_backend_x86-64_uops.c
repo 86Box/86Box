@@ -4842,15 +4842,17 @@ const uOpFn uop_handlers[UOP_MAX] = {
     = codegen_NOP
 };
 
+/*MOVZX, as a load into part of a register makes Zen 5 restart its pipeline when
+  a neighbouring byte, such as the tag of another x87 register, was just stored*/
 void
 codegen_direct_read_8(codeblock_t *block, int host_reg, void *p)
 {
-    host_x86_MOV8_REG_ABS(block, host_reg, p);
+    host_x86_MOVZX_REG_ABS_32_8(block, host_reg, p);
 }
 void
 codegen_direct_read_16(codeblock_t *block, int host_reg, void *p)
 {
-    host_x86_MOV16_REG_ABS(block, host_reg, p);
+    host_x86_MOVZX_REG_ABS_32_16(block, host_reg, p);
 }
 void
 codegen_direct_read_32(codeblock_t *block, int host_reg, void *p)
@@ -4880,7 +4882,7 @@ codegen_direct_read_st_8(codeblock_t *block, int host_reg, void *base, int reg_i
     host_x86_MOV32_REG_BASE_OFFSET(block, REG_ECX, REG_RSP, IREG_TOP_diff_stack_offset);
     host_x86_ADD32_REG_IMM(block, REG_ECX, reg_idx);
     host_x86_AND32_REG_IMM(block, REG_ECX, 7);
-    host_x86_MOV8_REG_ABS_REG_REG_SHIFT(block, host_reg, offset, REG_RBP, REG_ECX, 0);
+    host_x86_MOVZX_REG_ABS_REG_REG_SHIFT_32_8(block, host_reg, offset, REG_RBP, REG_ECX, 0);
 }
 void
 codegen_direct_read_st_64(codeblock_t *block, int host_reg, void *base, int reg_idx)
