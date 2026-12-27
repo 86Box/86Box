@@ -879,7 +879,7 @@ load_machine(void)
            position for both the stock CPU and the clock-doubled DRx2. */
         const char *section = machines[machine].device->name;
         const int   clock   = config_get_int(section, "cpu_clock", 0);
-        if (clock != 16 && clock != 20) {
+        if (clock != 8 && clock != 16 && clock != 20) {
             const int  old_speed = ini_section_get_int(cat, "cpu_speed", 0);
             const int  low       = old_speed == 16000000 ||
                                    (p && !strcmp(p, "cx486drx2") && old_speed == 32000000);

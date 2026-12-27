@@ -768,20 +768,27 @@ add_mouse(pc98_model_t model)
 static void
 test_da_panel_clock(void)
 {
-    for (int mhz = 16; mhz <= 20; mhz += 4) {
+    const int clocks[] = { 20, 16, 8 };
+    for (unsigned i = 0; i < sizeof(clocks) / sizeof(clocks[0]); i++) {
+        const int mhz = clocks[i];
         da_test_clock = mhz;
         pc98_mouse_t *da = add_mouse(PC98_MODEL_DA);
         const uint8_t speed = (mhz == 16) ? 0x02u : 0;
 
         pc98_mouse_set_switches(da, 0, 0);
         CHECK(io_in(0x7fdb) == speed);
-        const uint8_t mode = io_in(0x7fdd);
+        const uint8_t mode = mhz == 8 ? 0x0c : 0x08;
+        CHECK(io_in(0x7fdd) == mode);
         pc98_mouse_set_switches(da, 0, 0x20);
         CHECK(io_in(0x7fdb) == (speed | 0x40u));
         CHECK(io_in(0x7fdd) == mode);
+        mouse_pc98_device.reset(da);
+        CHECK(io_in(0x7fdd) == mode);
+        CHECK(io_in(0x7fdb) == (speed | 0x40u));
         mouse_pc98_device.close(da);
         io_bus_reset();
     }
+    da_test_clock = 20;
 }
 
 static uint8_t

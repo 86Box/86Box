@@ -264,11 +264,14 @@ test_da_cpus(void)
     if (option->type != CONFIG_SELECTION)
         return;
     CHECK(option->selection[0].value == 20 && option->selection[1].value == 16);
-    CHECK(!option->selection[2].description[0]);
+    CHECK(option->selection[2].value == 8 && option->selection[2].description[0] == 'V');
+    CHECK(!option->selection[3].description[0]);
 
     /* An obsolete compatibility flag and full override must not unlock Socket 1/3. */
     config_set_int(pc9801da_device.name, "skip_timer_checks", 1);
-    for (int mhz = 16; mhz <= 20; mhz += 4) {
+    const int clocks[] = { 8, 16, 20 };
+    for (unsigned i = 0; i < sizeof(clocks) / sizeof(clocks[0]); i++) {
+        const int mhz = clocks[i];
         config_set_int(pc9801da_device.name, "cpu_clock", mhz);
         for (cpu_override = 0; cpu_override <= 2; cpu_override++) {
             for (const cpu_family_t *f = cpu_families; f->package; f++) {
@@ -280,7 +283,7 @@ test_da_cpus(void)
                     count++;
                     const uint32_t hz = mhz * (doubled ? 2000000u : 1000000u);
                     CHECK(cpu_board_speed(da, f, &f->cpus[c]) == hz);
-                    if (doubled || !strcmp(f->internal_name, "i386dx"))
+                    if (mhz != 8 && (doubled || !strcmp(f->internal_name, "i386dx")))
                         CHECK(f->cpus[c].rspeed == hz);
                 }
                 CHECK(count == !!(f->package & CPU_PKG_386DX));
@@ -288,6 +291,27 @@ test_da_cpus(void)
         }
     }
     cpu_override = 0;
+
+    /* Recalculate timing as after a guest attempt to enable caching. */
+    const int saved_machine = machine;
+    machine = da;
+    cpu_f = cpu_get_family("i386dx");
+    cpu_effective = 0;
+    config_set_int(pc9801da_device.name, "cpu_clock", 8);
+    cpu_cache_ext_enabled = cpu_cache_int_enabled = 1;
+    cpu_update_waitstates();
+    CHECK(cpu_s->cpu_type == CPU_386DX && cpu_s->rspeed == 8000000);
+    CHECK(!cpu_cache_ext_enabled && !cpu_cache_int_enabled);
+    CHECK(cpu_cycles_read == cpu_s->mem_read_cycles);
+    config_set_int(pc9801da_device.name, "cpu_clock", 20);
+    cpu_cache_ext_enabled = 1;
+    cpu_update_waitstates();
+    CHECK(cpu_s->rspeed == 20000000 && cpu_cache_ext_enabled);
+    CHECK(cpu_cycles_read == cpu_s->cache_read_cycles);
+    cpu_cache_ext_enabled = 0;
+    cpu_f = NULL;
+    cpu_s = NULL;
+    machine = saved_machine;
 }
 
 static void

@@ -472,6 +472,14 @@ nec_pc98_update_sound_switch(nec_pc98_t *d)
 static void
 pc98_configure_ram_map(pc98_model_t model)
 {
+    /* V hides extended RAM, including the relocated 384 KiB. Leave the
+     * installed size, conventional RAM switch and high ROM windows intact. */
+    if (model == PC98_MODEL_DA && machine_get_config_int("cpu_clock") == 8) {
+        if (mem_size > 1024)
+            mem_mapping_disable(&ram_high_mapping);
+        return;
+    }
+
     /* The BX4 keeps the RAM under A0000h-FFFFFh for its BIOS shadow (see
      * window_bank_out()) and reports installed memory less 1 MiB as extended; its
      * ITF sizes the DRAM by address wrap-around (see pc98_simm_*), which a
