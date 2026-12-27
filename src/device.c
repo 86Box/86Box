@@ -322,6 +322,7 @@ device_set_context_section(device_context_t *ctx, const device_t *dev, int inst)
         { .old = "Tseng Labs ET4000AX (ISA)", .new = "Tseng Labs ET4000AX" },
         { .old = "Tseng Labs ET4000AX (MCA)", .new = "Tseng Labs ET4000AX" },
         { .old = "Video 7 VGA 1024i (HT208)", .new = "Headland HT208 (Video 7 VGA 1024i)" },
+        { .old = "ESS AudioDrive ES1688", .new = "ESS AudioDrive ES1688 (Compaq)" }, /* on-board only */
         { 0 }
     };
 
