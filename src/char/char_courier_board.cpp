@@ -322,20 +322,24 @@ public:
             }
             case Line::SERVICE: {
                 /* Its state changes on this thread only, and so does the line's. */
-                int16_t sent[BLOCK];
+                const bool octets = line.data();
+                int16_t    sent[BLOCK];
                 for (int i = 0; i < BLOCK; i++)
-                    sent[i] = line.digital ? alaw_decode(from[i]) : scale(from[i], LOSS * TO_G711);
+                    sent[i] = octets ? from[i] : line.digital ? alaw_decode(from[i]) : scale(from[i], LOSS * TO_G711);
                 lock.unlock();
                 line.paced = line.sip->exchange(sent, to, BLOCK);
                 const SipLine::State now = line.sip->state();
                 lock.lock();
                 for (int i = 0; i < BLOCK; i++)
-                    to[i] = line.digital ? alaw_encode(to[i]) : scale(to[i], LOSS * FROM_G711);
+                    if (!octets)
+                        to[i] = line.digital ? alaw_encode(to[i]) : scale(to[i], LOSS * FROM_G711);
                 line.there = now == SipLine::TALKING;
                 if ((now == SipLine::RINGING) && !line.digital)
                     tone(line.sound->ring, in, to);
-                else if (now == SipLine::FAILED)
+                else if (now == SipLine::FAILED) {
+                    line.cause = cause_of(line.sip->refusal());
                     line.enter(Line::BUSY);
+                }
                 else if (now == SipLine::ENDED)
                     line.enter(Line::LEFT);
                 break;
@@ -370,10 +374,10 @@ public:
         line.wants.number[0] = 0;
         if (connect(line))
             return;
-        if (line.data()) { /* only the modems of this machine can have such a call */
+        if (line.data() && !line.sip) { /* those of other machines cannot have such a call */
             line.cause = INCOMPATIBLE;
             line.enter(Line::BUSY);
-        } else if (line.linked)
+        } else if (line.linked && !line.data())
             line.enter(Line::ASKING);
         else
             not_here(line);
@@ -416,8 +420,11 @@ public:
         }
         if ((line.state != Line::ON_HOOK) || !(line.bell || rung(line)))
             return false;
-        call = line.wants = SOUND;
-        from              = line.sip ? line.sip->caller() : "";
+        line.wants = SOUND;
+        if (line.sip && line.sip->clear())
+            line.wants.bearer = COURIER_BEARER_DATA;
+        call = line.wants;
+        from = line.sip ? line.sip->caller() : "";
         return true;
     }
 
@@ -428,8 +435,12 @@ public:
 
         if (line.peer)
             line.peer->cause = cause;
-        else if (line.sip && (line.state == Line::ON_HOOK))
-            line.sip->hang_up();
+        else if (line.sip && (line.state == Line::ON_HOOK)) {
+            if (cause == INCOMPATIBLE)
+                line.sip->refuse();
+            else
+                line.sip->hang_up();
+        }
         hang_up(line);
         line.rang = 0;
     }
@@ -949,7 +960,7 @@ private:
             line.enter(Line::BUSY);
         else if (line.sip) {
             line.enter(Line::SERVICE);
-            line.sip->call(line.dialed);
+            line.sip->call(line.dialed, line.data());
         } else if (line.outside)
             go_outside(line);
         else {
@@ -958,7 +969,28 @@ private:
         }
     }
 
-    enum { NO_SUCH_NUMBER = 1, NORMAL_CLEARING = 16, USER_BUSY = 17, INCOMPATIBLE = 88 }; /* of Q.850 */
+    enum { NO_SUCH_NUMBER = 1, NORMAL_CLEARING = 16, USER_BUSY = 17, NO_ANSWER = 18, INCOMPATIBLE = 88 }; /* of Q.850 */
+
+    /* Why a call failed, from its SIP status. */
+    static unsigned cause_of(int status)
+    {
+        switch (status) {
+            case 0: /* none came */
+            case 408:
+            case 480:
+                return NO_ANSWER;
+            case 404:
+            case 484:
+            case 604:
+                return NO_SUCH_NUMBER;
+            case 415:
+            case 488:
+            case 606:
+                return INCOMPATIBLE;
+            default:
+                return USER_BUSY;
+        }
+    }
 
     /* What a B channel has while there is nothing. */
     static int16_t silence(const Line &line) { return !line.digital ? 0 : line.data() ? 0xff : 0xd5; }
@@ -1775,6 +1807,7 @@ courier_board_open(const char *firmware, const char *nvr_name, int internal, uns
             account.password = line->sip_password ? line->sip_password : "";
             account.port     = line->sip_port;
             account.alaw     = line->sip_alaw != 0;
+            account.octets   = board->line->digital;
             if (!account.server.empty())
                 board->line->sip.reset(new SipLine(account, board->line->bell));
         }
