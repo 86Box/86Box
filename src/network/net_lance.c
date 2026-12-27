@@ -975,8 +975,12 @@ lance_close(void *priv)
 {
     lance_t *dev = (lance_t *) priv;
 
-    if (dev != NULL)
-        free(dev);
+    if (dev == NULL)
+        return;
+
+    if (dev->card != NULL)
+        netcard_close(dev->card);
+    free(dev);
 }
 
 /* DEC interface logic (board glue) gates the interrupt line. */
