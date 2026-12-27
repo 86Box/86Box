@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-27 20:28+0000\n"
+"PO-Revision-Date: 2026-12-27 20:31+0000\n"
 "Last-Translator: lcpmd <141961472+lcpmd@users.noreply.github.com>\n"
 "Language-Team: Russian <https://weblate.86box.net/projects/86box/86box/ru/>\n"
 "Language: ru-RU\n"
@@ -2701,13 +2701,13 @@ msgid "Joystick configuration"
 msgstr "Конфигурация джойстика"
 
 msgid "GamePad model"
-msgstr "Модель GamePad"
+msgstr "Модель геймпада"
 
 msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
 msgstr "Слоты 3 и 4 подключаются каскадом за слотами 1 и 2. GamePad-I не может принимать каскадный контроллер."
 
 msgid "GamePad configuration"
-msgstr "Конфигурация GamePad"
+msgstr "Настройка геймпада"
 
 msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
 msgstr "GamePad-I в слоте %1 не может принимать каскадный контроллер. Контроллер в слоте %2 будет недоступен."
@@ -2731,7 +2731,7 @@ msgid "Expansion bus devices"
 msgstr "Устройства шины расширения"
 
 msgid "&Expansion bus devices…"
-msgstr "&Устройства шины расширения…"
+msgstr "&Устройства шины расширения"
 
 msgid "Download file"
 msgstr "Скачать файл"
@@ -4850,7 +4850,7 @@ msgid "Instructions per step"
 msgstr "Инструкций за шаг"
 
 msgid "Physical"
-msgstr "Физическое"
+msgstr "Физический"
 
 msgid "Address, register or seg:off"
 msgstr "Адрес, регистр или seg:off"
@@ -4931,7 +4931,7 @@ msgid "to"
 msgstr "до"
 
 msgid "RAM"
-msgstr "RAM"
+msgstr "ОЗУ"
 
 msgid "Mapped, not RAM"
 msgstr "Отображено, не RAM"
