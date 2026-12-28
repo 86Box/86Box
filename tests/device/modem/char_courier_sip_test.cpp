@@ -323,7 +323,8 @@ TEST_F(CourierSip, CarriesOctets)
     const std::string invite = expect("INVITE ");
     const std::string type   = between(invite, "RTP/AVP ", "\r\n");
     EXPECT_NE(invite.find("a=rtpmap:" + type + " CLEARMODE/8000"), std::string::npos);
-    reply(invite, "200 OK", "", sdp("97\r\na=rtpmap:97 CLEARMODE/8000\r\n"));
+    /* This far end has another number for it, and may use either. */
+    reply(invite, "200 OK", "", sdp("98\r\na=rtpmap:98 CLEARMODE/8000\r\n"));
     expect("ACK ");
     EXPECT_TRUE(eventually([this] { return line->state() == SipLine::TALKING; }));
     EXPECT_TRUE(line->clear());
@@ -336,7 +337,7 @@ TEST_F(CourierSip, CarriesOctets)
     for (int i = 0; i < 1280; i += 160) {
         std::string packet(12, 0);
         packet[0] = char(0x80);
-        packet[1] = 97;
+        packet[1] = char((i / 160) % 2 ? 98 : 97);
         packet[3] = char(i / 160);
         packet[6] = char(i >> 8);
         packet[7] = char(i);
@@ -362,7 +363,7 @@ TEST_F(CourierSip, CarriesOctets)
     EXPECT_TRUE(all);
     const std::string packet = media.receive();
     ASSERT_EQ(packet.size(), 172u);
-    EXPECT_EQ(packet[1] & 0x7f, 97);
+    EXPECT_EQ(packet[1] & 0x7f, 98);
     for (int i = 1; i < 80; i++)
         EXPECT_EQ(uint8_t(packet[12 + i]), uint8_t(packet[12] + i));
 }

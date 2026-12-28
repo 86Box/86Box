@@ -1008,7 +1008,8 @@ struct SipLine::Work {
             return;
         const int type = data[1] & 0x7f;
         size_t    head = 12 + 4 * size_t(data[0] & 15);
-        if (d->clear ? (type != d->type) : ((type != 0) && (type != 8)))
+        /* Octets can come by the number that this end offered, or the far end's own. */
+        if (d->clear ? ((type != d->type) && (d->incoming || (type != CLEARMODE))) : ((type != 0) && (type != 8)))
             return;
         if ((data[0] & 0x10) && (len >= head + 4))
             head += 4 + 4 * size_t((data[head + 2] << 8) | data[head + 3]);
