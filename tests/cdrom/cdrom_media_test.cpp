@@ -782,6 +782,40 @@ TEST_F(MediaTest, DiscTypeComesFromTheBackendAndTheRecorder)
     }
 }
 
+TEST_F(MediaTest, ReadSubchannelAudioStatus)
+{
+    const struct {
+        uint8_t status;
+        uint8_t standard;
+        uint8_t chinon;
+    } cases[] = {
+        { CD_STATUS_EMPTY,             0x13, 0x00 },
+        { CD_STATUS_DATA_ONLY,         0x15, 0x00 },
+        { CD_STATUS_DVD,               0x15, 0x00 },
+        { CD_STATUS_HDDVD,             0x15, 0x00 },
+        { CD_STATUS_BLURAY,            0x15, 0x00 },
+        { CD_STATUS_PAUSED,            0x12, 0x15 },
+        { CD_STATUS_PLAYING,           0x11, 0x11 },
+        { CD_STATUS_STOPPED,           0x13, 0x00 },
+        { CD_STATUS_PLAYING_COMPLETED, 0x13, 0x00 },
+        { CD_STATUS_HOLD,              0x12, 0x15 },
+        { CD_STATUS_DVD_REJECTED,      0x15, 0x00 },
+        { CD_STATUS_HDDVD_REJECTED,    0x15, 0x00 },
+        { CD_STATUS_BLURAY_REJECTED,   0x15, 0x00 },
+    };
+
+    for (const auto &c : cases) {
+        for (const int flags : { 0, CD_STATUS_TRANSITION | CD_STATUS_MEDIUM_CHANGED }) {
+            SCOPED_TRACE(c.status | flags);
+            drv->cd_status = c.status | flags;
+            drv->is_chinon = 0;
+            EXPECT_EQ(cdrom_get_current_status(drv), c.standard);
+            drv->is_chinon = 1;
+            EXPECT_EQ(cdrom_get_current_status(drv), c.chinon);
+        }
+    }
+}
+
 TEST_F(MediaTest, DrivesRejectDiscTypesTheyDoNotRead)
 {
     const struct {
