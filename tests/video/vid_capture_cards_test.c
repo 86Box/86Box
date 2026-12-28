@@ -275,6 +275,7 @@ const device_t s3_trio64vplus_vlb_device         = { .name = "Trio64V+ VLB", .in
 
 /* Include real I2C + device implementations */
 #include "../../src/video/vid_voodoo_banshee.c"
+#undef CLAMP
 #undef DECODE_RGB565
 #undef OVERLAY_SAMPLE
 #include "../../src/video/vid_cl54xx.c"
