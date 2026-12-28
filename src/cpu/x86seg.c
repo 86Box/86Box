@@ -1223,7 +1223,7 @@ POPL(void)
 
     if (cpu_16bitbus) {
         templ = POPW();
-        templ |= (POPW() << 16);
+        templ |= ((uint32_t) POPW() << 16);
     } else {
         if (stack32) {
             templ = readmeml(ss, ESP);
