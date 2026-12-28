@@ -116,6 +116,13 @@ static const device_config_t pc9821an_config[] = {
             { .description = ""                         }
         }
     },
+    /* Off: the new-core K6s pass the ITF's cache test (pc9821_cache.c). */
+    {
+        .name        = "k6_cache_error",
+        .description = "Cache error with newer AMD K6 CPUs",
+        .type        = CONFIG_BINARY,
+        .default_int = 1
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -148,16 +155,37 @@ static const device_t pc9821an_motherboard_device = {
     .config        = NULL
 };
 
-/* The PC-9821An's bus runs at 60 MHz whatever CPU is fitted.  Owners ran
- * 66 MHz parts on multiplier and voltage interposers, at 60 MHz times their
- * multiplier: a Pentium 200 at 180 MHz, a WinChip 2A 233 or Cyrix MII
- * PR300 at 210 MHz, an old-core AMD K6-2 333 (66 MHz x 5) at 300 MHz.  The
- * new-core K6-2s give CACHE ERROR on a real An, so are not offered.  The An offers those CPU table entries
- * (cpu_is_eligible()) and cpu_select_clock() runs them at the clock
- * returned here; 0 means the entry's own clock. */
+/* The PC-9821An's bus runs at 60 MHz whatever CPU is fitted.  Owners also ran
+ * 66 MHz parts, most of them on multiplier and voltage interposers, at 60 MHz
+ * times their multiplier (doc/specifications/pc98-an-experimental.md).  The An
+ * offers those CPU table entries (cpu_is_eligible()) and cpu_select_clock()
+ * runs them at the clock returned here; 0 means the entry's own clock.  The
+ * new-core K6-2, K6-III and "+" entries give CACHE ERROR (pc9821_cache.c). */
 uint32_t
 machine_pc98_cpu_board_speed(int m, const char *family, uint32_t rspeed, double multi)
 {
+    static const struct {
+        const char *family;
+        double      multi;
+    } cpus[] = {
+        // clang-format off
+        { "pentium_p54c", 3.0 },
+        { "pentium_p55c", 3.0 },
+        { "pentium_p55c", 3.5 },
+        { "winchip2a",    3.5 },
+        { "mii",          3.5 },
+        { "k6_m6",        3.5 },
+        { "k6_m7",        3.5 },
+        { "k6_2",         5.0 },
+        { "k6_2",         5.5 },
+        { "k6_2",         6.0 },
+        { "k6_2p",        5.5 },
+        { "k6_2p",        6.0 },
+        { "k6_3",         5.5 },
+        { "k6_3p",        5.5 }
+        // clang-format on
+    };
+
     if ((machines[m].init != machine_pc9821an_init) || (family == NULL) || (multi == 0.0))
         return 0;
 
@@ -166,11 +194,10 @@ machine_pc98_cpu_board_speed(int m, const char *family, uint32_t rspeed, double 
     if ((bus < 66000000.0) || (bus > 67000000.0))
         return 0;
 
-    if ((!strcmp(family, "pentium_p54c") && (multi == 3.0)) ||
-        (!strcmp(family, "winchip2a") && (multi == 3.5)) ||
-        (!strcmp(family, "mii") && (multi == 3.5)) ||
-        (!strcmp(family, "k6_2") && (multi == 5.0)))
-        return (uint32_t) (60000000.0 * multi);
+    for (size_t i = 0; i < (sizeof(cpus) / sizeof(cpus[0])); i++) {
+        if (!strcmp(family, cpus[i].family) && (multi == cpus[i].multi))
+            return (uint32_t) (60000000.0 * multi);
+    }
 
     return 0;
 }
