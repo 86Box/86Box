@@ -7,13 +7,19 @@
  *          This file is part of the 86Box distribution.
  *
  *          Implementation of the Future Domain TMC-950 8-bit SCSI chip,
- *          as used on the TMC-850M host adapter.
+ *          as used on the TMC-850M host adapter, and of the Seagate ST01,
+ *          whose chip has the same registers at other addresses.
  *
- *          The card is an 8 KB memory window with no I/O ports and no DMA:
- *            0000-17FF  BIOS
- *            1800-1BFF  RAM
- *            1C00-1DFF  control (write) / bus status (read), one register
- *            1E00-1FFF  SCSI data, one register
+ *          The cards are a memory window with no I/O ports and no DMA:
+ *
+ *              TMC-850M     ST01
+ *            0000-17FF    0000-17FF  BIOS
+ *            1800-1BFF    1800-19FF  RAM (1 KB; 128 bytes on the ST01)
+ *            1C00-1DFF    1A00-1BFF  control (write) / bus status (read)
+ *            1E00-1FFF    1C00-1FFF  SCSI data, one register
+ *
+ *          The ST01 modelled has a 16 KB ROM. Its upper half has the same
+ *          layout: more BIOS, then the RAM and registers a second time.
  *
  *          The card interrupts only when a target reselects it. The SCSI bus
  *          code has no reselection, so no interrupt is modelled.
@@ -36,6 +42,10 @@
 #include <86box/scsi_tmc950.h>
 
 #define TMC850M_ROM     "roms/scsi/futuredomain/TMC850M.BIN"
+#define ST01_ROM        "roms/scsi/seagate/ST01_V32.BIN"
+
+#define CARD_TMC850M    0
+#define CARD_ST01       1
 
 #define CTRL_RST        0x01
 #define CTRL_SEL        0x02
@@ -58,7 +68,11 @@ typedef struct tmc950_t {
     rom_t         bios_rom;
     mem_mapping_t mapping;
 
-    uint8_t ram[0x0400];
+    uint8_t  ram[0x0400];
+    uint32_t ram_mask;
+    uint32_t ctrl_base;
+    uint32_t data_base;
+    uint32_t rom_mask;
 
     uint8_t bus;
     uint8_t ctrl;
@@ -260,40 +274,38 @@ tmc950_ctrl_write(tmc950_t *dev, uint8_t val)
 static uint8_t
 tmc950_read(uint32_t addr, void *priv)
 {
-    tmc950_t *dev = (tmc950_t *) priv;
-    uint8_t   ret;
+    tmc950_t      *dev = (tmc950_t *) priv;
+    const uint32_t reg = addr & 0x1fff;
+    uint8_t        ret;
 
-    addr &= 0x1fff;
-
-    if (addr >= 0x1e00)
+    if (reg >= dev->data_base)
         ret = tmc950_data_read(dev);
-    else if (addr >= 0x1c00)
+    else if (reg >= dev->ctrl_base)
         ret = tmc950_status(dev);
-    else if (addr >= 0x1800)
-        return dev->ram[addr & 0x03ff];
+    else if (reg >= 0x1800)
+        return dev->ram[reg & dev->ram_mask];
     else
-        return dev->bios_rom.rom[addr];
+        return dev->bios_rom.rom[addr & dev->rom_mask];
 
-    tmc950_log("TMC950: read %04x = %02x\n", addr, ret);
+    tmc950_log("TMC950: read %04x = %02x\n", reg, ret);
     return ret;
 }
 
 static void
 tmc950_write(uint32_t addr, uint8_t val, void *priv)
 {
-    tmc950_t *dev = (tmc950_t *) priv;
+    tmc950_t      *dev = (tmc950_t *) priv;
+    const uint32_t reg = addr & 0x1fff;
 
-    addr &= 0x1fff;
+    if (reg >= dev->ctrl_base)
+        tmc950_log("TMC950: write %04x = %02x\n", reg, val);
 
-    if (addr >= 0x1c00)
-        tmc950_log("TMC950: write %04x = %02x\n", addr, val);
-
-    if (addr >= 0x1e00)
+    if (reg >= dev->data_base)
         tmc950_data_write(dev, val);
-    else if (addr >= 0x1c00)
+    else if (reg >= dev->ctrl_base)
         tmc950_ctrl_write(dev, val);
-    else if (addr >= 0x1800)
-        dev->ram[addr & 0x03ff] = val;
+    else if (reg >= 0x1800)
+        dev->ram[reg & dev->ram_mask] = val;
 }
 
 static void
@@ -313,19 +325,26 @@ tmc950_bus_timer(void *priv, double period)
 }
 
 static void *
-tmc950_init(UNUSED(const device_t *info))
+tmc950_init(const device_t *info)
 {
     tmc950_t      *dev      = calloc(1, sizeof(tmc950_t));
     scsi_bus_t    *scsi_bus = &dev->scsibus;
     const uint32_t addr     = device_get_config_hex20("bios_addr");
+    const int      st01     = info->local == CARD_ST01;
+    const uint32_t size     = st01 ? 0x4000 : 0x2000;
 
     dev->bus = scsi_get_bus();
 
-    rom_init(&dev->bios_rom, TMC850M_ROM, addr, 0x2000, 0x1fff, 0, MEM_MAPPING_EXTERNAL);
+    dev->rom_mask  = size - 1;
+    dev->ram_mask  = st01 ? 0x007f : 0x03ff;
+    dev->ctrl_base = st01 ? 0x1a00 : 0x1c00;
+    dev->data_base = dev->ctrl_base + 0x0200;
+
+    rom_init(&dev->bios_rom, st01 ? ST01_ROM : TMC850M_ROM, addr, size, size - 1, 0, MEM_MAPPING_EXTERNAL);
     mem_mapping_disable(&dev->bios_rom.mapping);
     if (!device_get_config_int("boot"))
-        memset(dev->bios_rom.rom, 0xff, 0x2000);
-    mem_mapping_add(&dev->mapping, addr, 0x2000,
+        memset(dev->bios_rom.rom, 0xff, size);
+    mem_mapping_add(&dev->mapping, addr, size,
                     tmc950_read, NULL, NULL,
                     tmc950_write, NULL, NULL,
                     NULL, MEM_MAPPING_EXTERNAL, dev);
@@ -362,6 +381,12 @@ tmc950_available(void)
     return rom_present(TMC850M_ROM);
 }
 
+static int
+st01_available(void)
+{
+    return rom_present(ST01_ROM);
+}
+
 // clang-format off
 static const device_config_t tmc950_config[] = {
     {
@@ -394,13 +419,44 @@ static const device_config_t tmc950_config[] = {
     },
     { .name = "", .description = "", .type = CONFIG_END }
 };
+
+static const device_config_t st01_config[] = {
+    {
+        .name           = "bios_addr",
+        .description    = "BIOS address",
+        .type           = CONFIG_HEX20,
+        .default_string = NULL,
+        .default_int    = 0xc8000,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "C800H", .value = 0xc8000 },
+            { .description = "CC00H", .value = 0xcc000 },
+            { .description = "DC00H", .value = 0xdc000 },
+            { .description = ""                        }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "boot",
+        .description    = "Enable BIOS",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
 // clang-format on
 
 const device_t scsi_tmc850m_device = {
     .name          = "Future Domain TMC-850M",
     .internal_name = "tmc850m",
     .flags         = DEVICE_ISA,
-    .local         = 0,
+    .local         = CARD_TMC850M,
     .init          = tmc950_init,
     .close         = tmc950_close,
     .reset         = NULL,
@@ -409,4 +465,19 @@ const device_t scsi_tmc850m_device = {
     .force_redraw  = NULL,
     .config        = tmc950_config,
     .short_name    = "TMC-850M"
+};
+
+const device_t scsi_st01_device = {
+    .name          = "Seagate ST01",
+    .internal_name = "st01",
+    .flags         = DEVICE_ISA,
+    .local         = CARD_ST01,
+    .init          = tmc950_init,
+    .close         = tmc950_close,
+    .reset         = NULL,
+    .available     = st01_available,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = st01_config,
+    .short_name    = "ST01"
 };
