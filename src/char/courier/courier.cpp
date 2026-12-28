@@ -573,11 +573,16 @@ int courier_isdn_call(courier_t *m, courier_isdn_call_t *call) {
 int courier_isdn_offer(courier_t *m, const char *from, const courier_isdn_call_t *call) {
     IsdnExchange *x = m->exchange();
     if (!x || call->compatibility_size > sizeof call->compatibility) return -1;
-    const std::string to(call->number, std::find(call->number, std::end(call->number), 0));
+    // The network knows the line's number. With a 5ESS a modem that was told its own
+    // takes no call that is not for it.
+    std::string to(call->number, std::find(call->number, std::end(call->number), 0));
+    if (to.empty()) to = courier_board::imodem_number(m->settings());
     // The line is of the kind that the modem has been set for.
-    const auto law = courier_settings_get(m->settings(), COURIER_IMODEM_SETTINGS_SIZE, "*W") >= 4 ? IsdnExchange::A_LAW : IsdnExchange::MU_LAW;
-    return x->offer(from ? from : "", to, call->bearer, {call->compatibility, call->compatibility + call->compatibility_size}, law) ? 0 : -1;
+    const int type = courier_settings_get(m->settings(), COURIER_IMODEM_SETTINGS_SIZE, "*W");
+    const auto kind = type == 5 ? IsdnExchange::GERMAN : type >= 4 ? IsdnExchange::EUROPEAN : IsdnExchange::AMERICAN;
+    return x->offer(from ? from : "", to, call->bearer, {call->compatibility, call->compatibility + call->compatibility_size}, kind) ? 0 : -1;
 }
+void courier_isdn_ringing(courier_t *m) { if (m->exchange()) m->exchange()->ringing(); }
 void courier_isdn_answer(courier_t *m) { if (m->exchange()) m->exchange()->answer(); }
 void courier_isdn_clear(courier_t *m, unsigned cause) { if (m->exchange()) m->exchange()->clear(cause); }
 size_t courier_isdn_write(courier_t *m, const uint8_t *octets, size_t count) {

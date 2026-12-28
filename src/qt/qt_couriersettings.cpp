@@ -290,11 +290,10 @@ CourierSettings::isdnPage()
     auto *page = new QWidget;
     auto *form = new QFormLayout(page);
 
-    /* Those that the network here works with, and that need nothing else. */
-    addChoice(form, tr("Line type"), "*W", { { "US National ISDN-1", 2 }, { "ETSI NET3", 4 }, { tr("France VNx"), 6 } });
+    addChoice(form, tr("Line type"), "*W", { { "AT&T 5ESS", 0 }, { "Northern Telecom DMS-100", 1 }, { "US National ISDN-1", 2 }, { "US National ISDN-2", 3 }, { "ETSI NET3", 4 }, { tr("Germany 1TR6"), 5 }, { tr("France VNx"), 6 } });
     addCountry(form);
 
-    auto *about = new QLabel(tr("On a European line, ETSI NET3 or France VNx, the modem only makes calls if its country is not US/Canada, and rings for calls from modems only after ATS67=8, as they go to its telephone socket. The rest is set by commands."));
+    auto *about = new QLabel(tr("On a European line, ETSI NET3, 1TR6 or VNx, the modem only makes calls if its country is not US/Canada, and rings for calls from modems only after ATS67=8, as they go to its telephone socket. On a National ISDN-2 line it only makes calls after AT*S1= with any number, and on a 5ESS after AT*S1=, AT*S2=, AT*P1= and AT*P2=, then AT&W and a hard reset. The rest is set by commands."));
     about->setTextFormat(Qt::PlainText);
     about->setWordWrap(true);
     form->addRow(about);

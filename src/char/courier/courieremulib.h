@@ -169,11 +169,13 @@ typedef struct {
  * stays when it has ended, until the next. */
 int  courier_isdn_call(courier_t *modem, courier_isdn_call_t *call);
 /* Call the modem, `from` a number or NULL. `cause` is not used. It refuses, with 88,
- * a `number` that is not empty or its own, which AT*P1= and AT*P2= give it. -1 if it has a call
- * or the line is not up. */
+ * a `number` that is not its own, which AT*P1= and AT*P2= give it; with an empty one
+ * the call is for what it has stored of AT*P2=. -1 if it has a call or the line is not up. */
 int  courier_isdn_offer(courier_t *modem, const char *from, const courier_isdn_call_t *call);
-/* The far end answers the call the modem has made, or ends or refuses any. After a
- * refusal it dials twice more, the last time with a modem's call, before it says so. */
+/* The far end rings, or answers, for the call the modem has made, or ends or refuses
+ * any. After a refusal it dials once or twice more, as a modem's call at the last, before it says
+ * so. It says RINGING for the first of these, but not with 1TR6. */
+void courier_isdn_ringing(courier_t *modem);
 void courier_isdn_answer(courier_t *modem);
 void courier_isdn_clear(courier_t *modem, unsigned cause);
 /* The call's channel, 8000 octets a second each way while it is active, FFh if there

@@ -20,6 +20,7 @@
 #include <cstring>
 
 #include "factory_settings.hpp"
+#include "modem.hpp"
 
 namespace {
 
@@ -80,6 +81,7 @@ void seal(uint8_t *r) {
 // CourierEmu, docs/imodem-config-sector.md.
 constexpr unsigned IMODEM_SEED = 0x169e;
 constexpr size_t LINE_TYPE = 0x1b0; // *W, as a digit
+constexpr size_t DATA_NUMBER = 0x1f1, NUMBER_LENGTH = 21; // *P2
 void imodem_seal(uint8_t *r) {
     const uint16_t c = crc(r, CRC, IMODEM_SEED);
     r[CRC] = uint8_t(c);
@@ -218,6 +220,13 @@ constexpr char CHARACTERS[] = " 0123456789@,!#*?/PRTW()-;";
 constexpr int PHONE = 24;
 
 } // namespace
+
+std::string courier_board::imodem_number(const uint8_t *settings) {
+    std::string digits;
+    if (const uint8_t *r = imodem_record(settings))
+        for (const uint8_t *c = r + DATA_NUMBER; c < r + DATA_NUMBER + NUMBER_LENGTH && *c >= '0' && *c <= '9'; ++c) digits += char(*c);
+    return digits;
+}
 
 extern "C" {
 

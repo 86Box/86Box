@@ -33,7 +33,7 @@ public:
     enum Call { NONE, OFFERED, RINGING, DIALLED, CONNECTING, ACTIVE, CLEARING };
     // What a call carries, as Q.931's transfer capability has it.
     enum Bearer { SPEECH = 0x00, DATA = 0x08, DATA_56K = 0x09, AUDIO = 0x10 };
-    enum { NORMAL_CLEARING = 16, BUSY = 17, NO_ANSWER = 19 };
+    enum { NORMAL_CLEARING = 16, BUSY = 17, NO_ANSWER = 19, REJECTED = 21 };
 
     // `clock` is what `now` counts, in Hz.
     IsdnExchange(IsdnController &chip, uint64_t clock) : chip_(chip), clock_(clock) {}
@@ -59,11 +59,12 @@ public:
         forget();
     }
 
-    // The law of speech and audio calls, as Q.931 has it: American exchanges say mu-law
-    // and European ones A-law, and the modem takes only what goes with its *W.
-    enum Law { MU_LAW = 0xa2, A_LAW = 0xa3 };
+    // Speech and audio calls are mu-law with American exchanges and A-law with European
+    // ones, and the modem takes only what goes with its *W. GERMAN is what Germany had
+    // before that, with a protocol of its own, 1TR6.
+    enum Kind { AMERICAN, EUROPEAN, GERMAN };
     // Offer the modem a call. False if it has one.
-    bool offer(const std::string &from, const std::string &to, unsigned bearer, const Frame &compatibility = {}, Law law = MU_LAW) {
+    bool offer(const std::string &from, const std::string &to, unsigned bearer, const Frame &compatibility = {}, Kind kind = AMERICAN) {
         if (call_ != NONE || !chip_.activated()) return false;
         ours_ = true;
         reference_ = 1;
@@ -72,22 +73,48 @@ public:
         number_ = to;
         bearer_ = bearer;
         cause_ = 0;
+        ended_ = NORMAL_CLEARING;
         tries_ = 0;
+        german_ = kind == GERMAN;
+        if (german_) {
+            setup_ = message(SETUP, true);
+            add(setup_, CHANNEL, {0x89});
+            add(setup_, CALLING, from.empty() ? Frame{} : text({0x81}, from));
+            if (!to.empty()) add(setup_, CALLED, text({0x81}, to));
+            setup_.push_back(OTHER_SET);
+            add(setup_, SERVICE, service(bearer, compatibility));
+            send_setup();
+            return true;
+        }
         Frame capability{uint8_t(0x80 | bearer), 0x90};
-        if (bearer == SPEECH || bearer == AUDIO) capability.push_back(law);
+        if (bearer == SPEECH || bearer == AUDIO) capability.push_back(kind == AMERICAN ? 0xa2 : 0xa3);
         setup_ = message(SETUP, true);
         add(setup_, CAPABILITY, capability);
         add(setup_, CHANNEL, {0x89});
-        if (!from.empty()) add(setup_, CALLING, text({0x01, 0x80}, from));
+        // Of no numbering plan, or with a DMS-100 the modem does not show it.
+        if (!from.empty()) add(setup_, CALLING, text({0x00, 0x83}, from));
         if (!to.empty()) add(setup_, CALLED, text({0x81}, to));
         if (!compatibility.empty()) add(setup_, COMPATIBILITY, compatibility);
         send_setup();
         return true;
     }
+    // The far end rings.
+    void ringing() {
+        if (call_ != DIALLED || alerted_) return;
+        alerted_ = true;
+        Frame m = message(ALERTING, false);
+        // With a DMS-100 the modem gives the call up if this is not said, and it says
+        // RINGING only for this.
+        if (!german_) add(m, SIGNAL, {0x01});
+        say(m);
+    }
     // The far end has answered the call the modem made.
     void answer() {
         if (call_ != DIALLED) return;
-        say(message(CONNECT, false));
+        Frame m = message(CONNECT, false);
+        // The date and time, which the modem does not read but gives the call up without.
+        if (german_) { m.push_back(OTHER_SET); add(m, DATE, {}); }
+        say(m);
         // Not every modem acknowledges it, and by Q.931 the network does not wait for that:
         // with France's VNx this one does not.
         connected();
@@ -96,9 +123,10 @@ public:
     void clear(unsigned cause = NORMAL_CLEARING) {
         if (call_ == NONE || call_ == CLEARING) return;
         cause_ = cause;
+        ended_ = cause;
         if (call_ == OFFERED) { forget(); return; }
         Frame m = message(DISCONNECT, ours_);
-        add(m, CAUSE, {0x82, uint8_t(0x80 | cause)});
+        add_cause(m, cause);
         say(m);
         call_ = CLEARING;
         call_timer_ = now_ + T305 * clock_;
@@ -129,10 +157,13 @@ public:
 private:
     enum { SABME = 0x6f, UA = 0x63, DISC = 0x43, DM = 0x0f, UI = 0x03, POLL = 0x10 };
     enum { RR = 1, RNR = 5, REJ = 9 };
-    enum { ALERTING = 1, PROCEEDING = 2, SETUP = 5, CONNECT = 7, CONNECT_ACKNOWLEDGE = 0x0f, DISCONNECT = 0x45,
+    enum { ALERTING = 1, PROCEEDING = 2, SETUP = 5, CONNECT = 7, SETUP_ACKNOWLEDGE = 0x0d, CONNECT_ACKNOWLEDGE = 0x0f, DISCONNECT = 0x45,
            RELEASE = 0x4d, RELEASE_COMPLETE = 0x5a, STATUS_ENQUIRY = 0x75, INFORMATION = 0x7b, STATUS = 0x7d };
-    enum { CAPABILITY = 0x04, CAUSE = 0x08, CALL_STATE = 0x14, CHANNEL = 0x18, KEYPAD = 0x2c, ENDPOINT = 0x3a, CALLING = 0x6c, CALLED = 0x70, COMPATIBILITY = 0x7c };
+    enum { CAPABILITY = 0x04, CAUSE = 0x08, CALL_STATE = 0x14, CHANNEL = 0x18, KEYPAD = 0x2c, SIGNAL = 0x34, ENDPOINT = 0x3a, CALLING = 0x6c, CALLED = 0x70, COMPATIBILITY = 0x7c };
     enum { EVERYONE = 127, MANAGEMENT = 63 };
+    enum { Q931 = 0x08, GERMANY = 0x41 };
+    // 1TR6 says what a call is for in an element of the sixth set.
+    enum { OTHER_SET = 0x9e, SERVICE = 0x01, DATE = 0x03, TELEPHONY = 1, FROM_ANALOG = 2, DATA_SERVICE = 7, V110_SERVICE = 0xc7 };
     // Seconds, and how often.
     enum { T200 = 1, N200 = 3, T303 = 4, T305 = 30 };
 
@@ -153,8 +184,8 @@ private:
     std::map<int, Link> links_;
     std::map<unsigned, int> terminals_; // the number each was given, by its own reference
     Call call_ = NONE;
-    bool ours_ = false;
-    unsigned reference_ = 0, bearer_ = 0, cause_ = 0;
+    bool ours_ = false, german_ = false, alerted_ = false;
+    unsigned reference_ = 0, bearer_ = 0, cause_ = 0, ended_ = NORMAL_CLEARING;
     int terminal_ = 0, channel_ = 0;
     std::string number_;
     Frame setup_, compatibility_;
@@ -256,12 +287,33 @@ private:
     }
 
     // --- Messages ---
-    Frame message(int kind, bool originator) const { return {0x08, 0x01, uint8_t((originator ? 0 : 0x80) | reference_), uint8_t(kind)}; }
+    Frame message(int kind, bool originator) const { return {uint8_t(german_ ? GERMANY : Q931), 0x01, uint8_t((originator ? 0 : 0x80) | reference_), uint8_t(kind)}; }
     static void add(Frame &m, int element, const Frame &contents) {
         m.push_back(uint8_t(element));
         m.push_back(uint8_t(contents.size()));
         m.insert(m.end(), contents.begin(), contents.end());
     }
+    // 1TR6 has its own numbers for the causes.
+    struct Cause { uint8_t q850, german; };
+    static constexpr Cause CAUSES[] = {{NORMAL_CLEARING, 0x5a}, {BUSY, 0x3b}, {NO_ANSWER, 0x3a}, {18, 0x3a}, {REJECTED, 0x3e},
+                                       {1, 0x35}, {22, 0x38}, {27, 0x39}, {34, 0x0a}, {65, 0x03}, {88, 0x03}};
+    void add_cause(Frame &m, unsigned cause) const {
+        if (!german_) { add(m, CAUSE, {0x82, uint8_t(0x80 | cause)}); return; }
+        uint8_t german = 0x59; // the network's fault
+        for (const Cause &c : CAUSES) if (c.q850 == cause) german = c.german;
+        add(m, CAUSE, {uint8_t(0x80 | german)});
+    }
+    static unsigned german_cause(unsigned cause) {
+        for (const Cause &c : CAUSES) if (c.german == cause) return c.q850;
+        return NORMAL_CLEARING;
+    }
+    static Frame service(unsigned bearer, const Frame &compatibility) {
+        if (bearer == AUDIO) return {TELEPHONY, FROM_ANALOG};
+        if (bearer == SPEECH) return {TELEPHONY, 1};
+        return {DATA_SERVICE, uint8_t(compatibility.size() > 2 && compatibility[2] == v110()[2] ? V110_SERVICE : 0)};
+    }
+    // What the modem says of its V.110 on the other kinds of line.
+    static Frame v110() { return {0x88, 0x90, 0x21, 0x4b, 0x60, 0xbb}; }
     static Frame text(Frame start, const std::string &s) { start.insert(start.end(), s.begin(), s.end()); return start; }
     void say(const Frame &m) {
         Link &link = links_[terminal_];
@@ -285,7 +337,8 @@ private:
     }
     void message(int tei, const Frame &f) {
         size_t at = 4;
-        if (f[at++] != 0x08) return;
+        const uint8_t protocol = f[at++];
+        if (protocol != Q931 && protocol != GERMANY) return;
         const size_t length = f[at++] & 15;
         if (at + length >= f.size()) return;
         unsigned reference = 0;
@@ -303,7 +356,10 @@ private:
         if (kind == INFORMATION) {
             // A terminal gives its service profile, and is told that it will do.
             if (elements.count(ENDPOINT)) {
-                Frame m{0x08, 0x01, 0x80, INFORMATION};
+                // It may have asked without a reference, and then it has the answer so.
+                Frame m{Q931, uint8_t(length ? 1 : 0)};
+                if (length) m.push_back(uint8_t((theirs ? 0x80 : 0) | reference));
+                m.push_back(INFORMATION);
                 add(m, ENDPOINT, {0, 0});
                 links_[tei].queue.push_back(m);
             }
@@ -313,30 +369,40 @@ private:
             const bool free = call_ == NONE;
             const unsigned current = reference_;
             const int terminal = terminal_;
+            const bool german = german_;
             reference_ = reference;
             terminal_ = tei;
+            german_ = protocol == GERMANY;
             if (!free) {
                 Frame m = message(RELEASE_COMPLETE, false);
-                add(m, CAUSE, {0x82, 0x80 | BUSY});
+                add_cause(m, BUSY);
                 say(m);
                 reference_ = current;
                 terminal_ = terminal;
+                german_ = german;
                 return;
             }
             const Frame &capability = elements[CAPABILITY], &channel = elements[CHANNEL], &called = elements[CALLED], &keypad = elements[KEYPAD];
             ours_ = false;
             cause_ = 0;
+            ended_ = NORMAL_CLEARING;
             bearer_ = capability.empty() ? unsigned(AUDIO) : capability[0] & 0x1fu;
             channel_ = !channel.empty() && (channel[0] & 3) == 2 ? 1 : 0;
             compatibility_ = elements[COMPATIBILITY];
+            const Frame &use = elements[SERVICE];
+            if (german_ && use.size() > 1) {
+                bearer_ = use[0] == DATA_SERVICE ? DATA : use[1] == FROM_ANALOG ? AUDIO : SPEECH;
+                if (use[0] == DATA_SERVICE && use[1] == V110_SERVICE) compatibility_ = v110();
+            }
             number_.clear();
             if (called.size() > 1) number_.assign(called.begin() + (called[0] & 0x80 ? 1 : 2), called.end());
             else number_.assign(keypad.begin(), keypad.end());
             call_ = DIALLED;
-            Frame m = message(PROCEEDING, false);
+            alerted_ = false;
+            Frame m = message(german_ ? SETUP_ACKNOWLEDGE : PROCEEDING, false);
             add(m, CHANNEL, {uint8_t(0x89 + channel_)});
             say(m);
-            say(message(ALERTING, false));
+            if (german_) say(message(PROCEEDING, false));
             return;
         }
         if (kind == STATUS_ENQUIRY) {
@@ -349,11 +415,12 @@ private:
         if (call_ == NONE || !reference || reference != reference_ || theirs == ours_) {
             // A call that is over here has to be over there.
             if (kind == RELEASE || kind == DISCONNECT)
-                links_[tei].queue.push_back({0x08, 0x01, uint8_t((theirs ? 0x80 : 0) | reference), RELEASE_COMPLETE});
+                links_[tei].queue.push_back({protocol, 0x01, uint8_t((theirs ? 0x80 : 0) | reference), RELEASE_COMPLETE});
             return;
         }
         if (call_ == OFFERED) terminal_ = tei;
-        if (elements.count(CAUSE) && elements[CAUSE].size() > 1) cause_ = elements[CAUSE].back() & 0x7f;
+        if (elements.count(CAUSE) && elements[CAUSE].size() > 1 && !german_) cause_ = elements[CAUSE].back() & 0x7f;
+        if (elements.count(CAUSE) && !elements[CAUSE].empty() && german_) cause_ = german_cause(elements[CAUSE][0] & 0x7f);
         switch (kind) {
         case ALERTING: case PROCEEDING:
             if (call_ == OFFERED || call_ == RINGING) { call_ = RINGING; call_timer_ = NEVER_; }
@@ -369,7 +436,13 @@ private:
             call_ = CLEARING;
             call_timer_ = now_ + T303 * clock_;
             break;
-        case RELEASE: say(message(RELEASE_COMPLETE, ours_)); forget(); break;
+        case RELEASE: {
+            Frame m = message(RELEASE_COMPLETE, ours_);
+            if (german_) add_cause(m, ended_); // where the modem looks for it
+            say(m);
+            forget();
+            break;
+        }
         case RELEASE_COMPLETE: forget(); break;
         }
     }

@@ -16,12 +16,15 @@
 #pragma once
 #include <cstdint>
 #include <deque>
+#include <string>
 
 #include "courieremulib.h"
 
 namespace courier_board {
 class IsdnExchange;
 class SignalProcessor;
+// The number for data calls in an I-modem's settings, *P2, or an empty one.
+std::string imodem_number(const uint8_t *settings);
 } // namespace courier_board
 
 struct courier_modem {

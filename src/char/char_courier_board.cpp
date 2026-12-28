@@ -384,21 +384,22 @@ public:
     }
 
     /* How the call of a digital line is. cause is set if it is over. */
-    enum Progress { TRYING, THERE, OVER };
+    enum Progress { TRYING, RINGS, THERE, OVER };
     Progress progress(const Line &line, unsigned &cause)
     {
         std::lock_guard<std::mutex> lock(mutex);
 
         switch (line.state) {
             case Line::ASKING:
-            case Line::CALLING:
                 return TRYING;
+            case Line::CALLING:
+                return RINGS;
             case Line::TALKING:
             case Line::OUTSIDE:
             case Line::REMOTE:
                 return THERE;
             case Line::SERVICE:
-                return line.there ? THERE : TRYING;
+                return line.there ? THERE : (line.sip->state() == SipLine::RINGING) ? RINGS : TRYING;
             case Line::BUSY:
                 cause = line.cause ? line.cause : unsigned(USER_BUSY);
                 return OVER;
@@ -1562,6 +1563,9 @@ struct courier_board_t {
         if (taken)
             switch (exchange().progress(*line, cause)) {
                 case Exchange::TRYING:
+                    break;
+                case Exchange::RINGS:
+                    courier_isdn_ringing(modem);
                     break;
                 case Exchange::THERE:
                     if (call == COURIER_CALL_DIALLED)
