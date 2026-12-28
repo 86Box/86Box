@@ -4565,7 +4565,7 @@ ibm8514_poll(void *priv)
                         svga->cursoron = svga->blink & (16 + (16 * blink_delay));
 
                     if (!(svga->blink & 15))
-                        svga->fullchange = 2;
+                        svga->fullchange = svga->monitor->mon_changeframecount;
 
                     svga->blink = (svga->blink + 1) & 0x7f;
 
@@ -5091,10 +5091,17 @@ void
 ibm8514_redraw(svga_t *svga)
 {
     const ibm8514_t *dev = (ibm8514_t *) svga->dev8514;
+    const xga_t     *xga = (xga_t *) svga->xga;
 
+    /* The count every request for a redraw uses is only set at the next vertical
+       sync: make it that of the mode on the screen now, or a write to a palette
+       or to text memory before then asks for too few frames. */
     if (dev && dev->on && !dev->output)
-        svga->fullchange = ibm8514_changeframecount(svga);
+        svga->monitor->mon_changeframecount = ibm8514_changeframecount(svga);
     else
+        svga->monitor->mon_changeframecount = ((xga && xga->on) ? xga->interlace : svga->interlace) ? 3 : 2;
+
+    if (svga->fullchange < svga->monitor->mon_changeframecount)
         svga->fullchange = svga->monitor->mon_changeframecount;
 
     if (dev && dev->output)

@@ -1183,7 +1183,7 @@ ht216_dm_write(ht216_t *ht216, uint32_t addr, uint8_t cpu_dat, uint8_t cpu_dat_u
         writemask2 = svga->seqregs[2];
 
     if (!(svga->gdcreg[6] & 1))
-        svga->fullchange = 2;
+        svga->fullchange = svga->monitor->mon_changeframecount;
 
     if (svga->chain4) {
         writemask2 = 1 << (addr & 3);
