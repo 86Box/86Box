@@ -615,6 +615,8 @@ extern uint32_t instr_counts[256 * 256];
 extern void dynarec_iret_pm(int is32);
 extern void dynarec_iret_cs(uint16_t seg);
 extern int  dynarec_dtr(uint32_t op);
+extern int  dynarec_pusha_16(void);
+extern int  dynarec_pusha_32(void);
 extern int  dynarec_popa_16(void);
 extern int  dynarec_popa_32(void);
 extern void dynarec_lmsw(uint16_t tempw);

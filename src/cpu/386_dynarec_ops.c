@@ -268,6 +268,8 @@ dynarec_popa_16(void)
 {
     uint16_t di, si, bp, bx, dx, cx, ax;
 
+    if (stack_frame_fault(stack32 ? ESP : SP, 2))
+        return 1;
     if (stack32) {
         di = readmemw(ss, ESP);
         if (cpu_state.abrt)
@@ -330,6 +332,8 @@ dynarec_popa_32(void)
 {
     uint32_t edi, esi, ebp, ebx, edx, ecx, eax;
 
+    if (stack_frame_fault(stack32 ? ESP : SP, 4))
+        return 1;
     if (stack32) {
         edi = readmeml(ss, ESP);
         if (cpu_state.abrt)
@@ -385,6 +389,20 @@ dynarec_popa_32(void)
     ECX = ecx;
     EAX = eax;
     return 0;
+}
+
+/*Compiled PUSHA/PUSHAD with a 16-bit stack, where the limit test may have to
+  take the eight items one by one. Returns 1 on abort.*/
+int
+dynarec_pusha_16(void)
+{
+    return !!opPUSHA_w(0);
+}
+
+int
+dynarec_pusha_32(void)
+{
+    return !!opPUSHA_l(0);
 }
 
 /*The compiled CALL far, direct and indirect: the interpreter's CALL_FAR

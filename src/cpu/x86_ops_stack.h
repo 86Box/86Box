@@ -79,6 +79,8 @@ POP_L_OP(ESP)
 static int
 opPUSHA_w(UNUSED(uint32_t fetchdat))
 {
+    if (stack_frame_fault(stack32 ? (ESP - 16) : ((SP - 16) & 0xffff), 2))
+        return 1;
     if (stack32) {
         writememw(ss, ESP - 2, AX);
         writememw(ss, ESP - 4, CX);
@@ -109,6 +111,8 @@ opPUSHA_w(UNUSED(uint32_t fetchdat))
 static int
 opPUSHA_l(UNUSED(uint32_t fetchdat))
 {
+    if (stack_frame_fault(stack32 ? (ESP - 32) : ((SP - 32) & 0xffff), 4))
+        return 1;
     if (stack32) {
         writememl(ss, ESP - 4, EAX);
         writememl(ss, ESP - 8, ECX);
@@ -142,6 +146,8 @@ opPOPA_w(UNUSED(uint32_t fetchdat))
 {
     uint16_t di, si, bp, bx, dx, cx, ax;
 
+    if (stack_frame_fault(stack32 ? ESP : SP, 2))
+        return 1;
     if (stack32) {
         di = readmemw(ss, ESP);
         if (cpu_state.abrt)
@@ -205,6 +211,8 @@ opPOPA_l(UNUSED(uint32_t fetchdat))
 {
     uint32_t edi, esi, ebp, ebx, edx, ecx, eax;
 
+    if (stack_frame_fault(stack32 ? ESP : SP, 4))
+        return 1;
     if (stack32) {
         edi = readmeml(ss, ESP);
         if (cpu_state.abrt)
