@@ -1016,7 +1016,7 @@ loadcsjmp(uint16_t seg, uint32_t old_pc)
             type  = segdat[2] & 0x0f00;
             newpc = segdat[0];
             if (type & 0x0800)
-                newpc |= (segdat[3] << 16);
+                newpc |= ((uint32_t) segdat[3] << 16);
             switch (type) {
                 case 0x0400: /* Call gate */
                 case 0x0c00:
@@ -1353,7 +1353,7 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
         type  = segdat[2] & 0x0f00;
         newpc = segdat[0];
         if (type & 0x0800)
-            newpc |= segdat[3] << 16;
+            newpc |= (uint32_t) segdat[3] << 16;
 
         x86seg_log("Code seg call - %04X - %04X %04X %04X\n", seg, segdat[0], segdat[1], segdat[2]);
         if (segdat[2] & 0x1000) {
@@ -2735,7 +2735,7 @@ pmodeint(int num, int soft)
                 flushmmucache_ring3();
             oldcpl = CPL;
             if (type > 0x0800)
-                cpu_state.pc = segdat[0] | (segdat[3] << 16);
+                cpu_state.pc = segdat[0] | ((uint32_t) segdat[3] << 16);
             else
                 cpu_state.pc = segdat[0];
             set_use32(segdat2[3] & 0x40);
