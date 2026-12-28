@@ -56,10 +56,6 @@ enum {
 
 #define FIFO_SIZE      16
 
-/* The self-test after a reset command, in device polls of 100 us: 300 ms, the
-   short end of what real mice take between the FAh and the AAh. */
-#define BAT_POLLS      3000
-
 /* IBM TrackPoint extended commands, reached through the E2h prefix. The
    BIOS of the ThinkPad 380D uses E2h 7Fh (power-on reset) [B]; the other
    sub-commands and the RAM map follow the documented TrackPoint protocol as
@@ -124,6 +120,10 @@ tp_active(const atkbc_dev_t *dev)
 
     return !!(dev->type & MOUSE_TYPE_TRACKPOINT);
 }
+
+/* The self-test after a reset command, in device polls of 100 us: 300 ms, the
+   short end of what real mice take between the FAh and the AAh. */
+#define BAT_POLLS      3000
 
 int mouse_scan = 0;
 
