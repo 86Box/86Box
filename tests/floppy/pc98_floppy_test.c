@@ -2417,6 +2417,37 @@ read_ready_attention(pc98_mb_t *b, unsigned bank)
     return res[0];
 }
 
+/* READY was sampled while idle, but the delayed IRQ can fall inside a
+ * subsequent SENSE DRIVE STATUS. The BIOS must be able to read ST3 first. */
+static void
+test_ready_irq_during_sense(void)
+{
+    for (unsigned bank = 0; bank < 2; bank++) {
+        pc98_mb_t     b;
+        fdc_t         f;
+        const uint8_t sense[] = { 0x04, 0 };
+        uint8_t       res[7];
+
+        setup(&b, &f);
+        select_bank(&b, bank);
+        pc98_fdc_queue_sis(b.fdc, bank, 0xc8, 0);
+        /* Start polling just before the READY interrupt is due. */
+        tsc = b.fdc->seek_irq_timer[bank].ts_integer - 1;
+        command(&b, bank, sense, sizeof(sense));
+        asserted_irqs = 0;
+        fire(&b.fdc->seek_irq_timer[bank]);
+        CHECK(!(asserted_irqs & (1u << (bank ? 11 : 10))));
+        fire(&f.timer);
+        fire(&b.fdc->seek_irq_timer[bank]);
+        CHECK(!(asserted_irqs & (1u << (bank ? 11 : 10))));
+        CHECK(result(&b, bank, res) == 1);
+        CHECK(!(res[0] & 0x20)); /* No floppy inserted. */
+        CHECK(read_ready_attention(&b, bank) == 0xc8);
+        CHECK(!b.fdc->sis_q_n[bank]);
+        fifo_close(f.fifo_p);
+    }
+}
+
 /* An ordinary insertion or removal queues at most one attention. */
 static uint8_t
 ready_attention(pc98_mb_t *b)
@@ -2799,6 +2830,7 @@ main(void)
     test_floppy_interface();
     test_real_media_resets();
     test_ready_change_attention();
+    test_ready_irq_during_sense();
     test_rtc_reset();
     test_dma_address_gate();
     test_model_cpu_ports();
