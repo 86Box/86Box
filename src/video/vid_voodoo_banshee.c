@@ -3691,6 +3691,21 @@ banshee_overlay_kept_line(banshee_t *banshee, const uint8_t *src0, const uint8_t
     return kept->out;
 }
 
+/* The filters also read the pixel right of the last one: repeat the last one
+   there, or they would get what an earlier line has left. */
+static void
+banshee_overlay_line_end(banshee_t *banshee)
+{
+    const int  bytes = banshee->voodoo->overlay.overlay_bytes;
+    const bool yuv   = (banshee->overlay_pix_fmt == OVERLAY_FMT_YUYV422) || (banshee->overlay_pix_fmt == OVERLAY_FMT_UYVY422);
+    const int  count = yuv ? ((bytes + 3) / 4 * 2) : ((bytes + 1) / 2);
+
+    if (count > 0) {
+        for (int i = 0; i < 2; i++)
+            banshee->overlay_buffer[i][count] = banshee->overlay_buffer[i][count - 1];
+    }
+}
+
 /* With bit 31 of vidProcCfg set, an overlay showing a video-in buffer is bob
    deinterlaced: a field that came from the even (upper) lines is read half a
    source line further down, so the two fields of a frame land half a line
@@ -3775,6 +3790,7 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
             case VIDPROCCFG_FILTER_MODE_BILINEAR:
                 src = &svga->vram[src_addr2 & svga->vram_mask];
                 OVERLAY_SAMPLE(banshee->overlay_buffer[1], src_addr2);
+                banshee_overlay_line_end(banshee);
                 if (banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE) {
                     banshee_overlay_bilinear(out, banshee->overlay_buffer[0], banshee->overlay_buffer[1], svga->overlay_latch.cur_xsize, voodoo->overlay.vidOverlayDudx, y_coeff);
                 } else {
@@ -3795,6 +3811,7 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
                     uint8_t fil[4096 * 3];
                     uint8_t fil3[4096 * 3];
 
+                    banshee_overlay_line_end(banshee);
                     if (banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE) /* leilei HACK - don't know of real 4x1 hscaled behavior yet, double for now */
                     {
                         for (x = 0; x < svga->overlay_latch.cur_xsize; x++) {
@@ -3873,8 +3890,16 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
                     if (banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE)
                         count = MIN((((uint64_t) (count - 1) * voodoo->overlay.vidOverlayDudx) >> 20) + 1, 4096);
 
+                    /* The card takes the right and bottom edges of the window for
+                       those of the picture and filters nothing from beyond them. */
+                    if (svga->overlay_on <= (svga->interlace ? 2 : 1))
+                        src_addr2 = src_addr;
+
                     src = &svga->vram[src_addr2 & svga->vram_mask];
                     OVERLAY_SAMPLE(banshee->overlay_buffer[1], src_addr2);
+                    banshee_overlay_line_end(banshee);
+                    for (int i = 0; i < 2; i++)
+                        banshee->overlay_buffer[i][count] = banshee->overlay_buffer[i][count - 1];
                     for (x = 0; x < count; x++) {
                         samp1[0] = (banshee->overlay_buffer[0][x]);
                         samp1[1] = (banshee->overlay_buffer[0][x] >> 8);
