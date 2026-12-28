@@ -2396,6 +2396,31 @@ test_bx4_sdip(void)
     }
     CHECK(remove(sdip_test_file) == 0);
     sdip_test_file[0] = 0;
+
+    /* DA 861Eh bits 1:0 match Setup: 0=640K fixed, 1=auto(640K), 2=1M fixed,
+     * 3=auto(1M). BEh reports D3=SW3-2 (1=1M) and D2=SW3-1 (1=fixed). */
+    b.model = PC98_MODEL_DA;
+    static const uint8_t da_beh_sw3[4] = { 0x04, 0x00, 0x0c, 0x08 };
+    for (unsigned mode = 0; mode < 4; mode++) {
+        b.sdip[2] = (uint8_t) (0x7cu | mode);
+        pc98_sdip_translate(&b);
+        CHECK((io_in(0xbe) & 0x0c) == da_beh_sw3[mode]);
+    }
+    b.sdip[2] = 0x7f; /* auto (1M): fixed mode disabled, SW3-2=1 */
+    pc98_sdip_translate(&b);
+    io_out(0xbe, 0x03);
+    CHECK(fdc_in(0x90, b.fdc) != 0xff && fdc_in(0xc8, b.fdc) == 0xff);
+    CHECK(f.dma_ch == 2 && f.irq == 11);
+    b.sdip[2] = 0x7e; /* 1M fixed: PE ignored, stays on 90h */
+    pc98_sdip_translate(&b);
+    io_out(0xbe, 0x00);
+    CHECK(fdc_in(0x90, b.fdc) != 0xff && fdc_in(0xc8, b.fdc) == 0xff);
+    CHECK(f.dma_ch == 2 && f.irq == 11);
+    b.sdip[2] = 0x7c; /* 640K fixed: PE ignored, stays on C8h */
+    pc98_sdip_translate(&b);
+    io_out(0xbe, 0x03);
+    CHECK(fdc_in(0x90, b.fdc) == 0xff && fdc_in(0xc8, b.fdc) != 0xff);
+    CHECK(f.dma_ch == 3 && f.irq == 10);
     fifo_close(f.fifo_p);
 }
 

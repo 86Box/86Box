@@ -70,12 +70,13 @@ pc98_sdip_translate(pc98_mb_t *d)
          * DA high-resolution default; 841Eh bit 0 is parity, not SW1-1.
          * 841Eh bits 5:4 encode asynchronous RS-232C as 11, whereas
          * 7FDDh reads both switches off (00) in that mode.
-         * 861Eh bit 0/1 have the opposite polarity to 86Box's dsw3 FDD
-         * mode bits.  861Eh bit 5 drives RAMKL at 7FDBh bit 6
+         * 861Eh bit 0 has the opposite polarity to 86Box's dsw3 SW3-1
+         * (fixed/auto) bit, while bit 1 matches SW3-2 (1 = 1MB, 0 = 640KB),
+         * as on the other SDIP models.  861Eh bit 5 drives RAMKL at 7FDBh bit 6
          * (1 = 640 KB, 0 = 512 KB). Bit 7 is parity, not SW3-8. */
         d->dsw1 = (uint8_t) ((d->sdip[0] ^ (PC98_SW1_5 | PC98_SW1_6)) | PC98_SW1_1);
         d->dsw2 = (uint8_t) (d->sdip[1] & 0xefu);
-        d->dsw3 = (uint8_t) ((d->sdip[2] ^ 0x03u) & 0x3fu);
+        d->dsw3 = (uint8_t) ((d->sdip[2] ^ 0x01u) & 0x3fu);
         nec_pc98_set_da_ram_hole(d->chipset, !(d->sdip[2] & 0x20u));
     } else {
         d->dsw1 = d->sdip[0] | 1u;
