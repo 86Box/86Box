@@ -963,7 +963,7 @@ static void
 loadall_load_segment(uint32_t addr, x86seg *s)
 {
     uint32_t segdat2 = readmemw(0, addr) |
-                       (readmemw(0, addr + 2) << 16);
+                       ((uint32_t) readmemw(0, addr + 2) << 16);
     s->base          = segdat2 & 0x00ffffff;
     s->access        = segdat2 >> 24;
     s->ar_high       = 0x00;
