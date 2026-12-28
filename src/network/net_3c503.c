@@ -126,7 +126,8 @@ threec503_log(const char *fmt, ...)
 
 /*
    There are no jumpers for the IRQ: the guest picks it in IDCFR, and the card
-   drives only that line, with the DP8390's interrupt unless GACFR masks it.
+   drives only that line, with the DP8390's interrupt and that of the DMA's
+   terminal count, unless GACFR masks them.
    With none picked, it drives none, and the pull-up on the line it lets go of
    takes that high. Drivers look for a free IRQ by watching for that edge.
  */
@@ -134,7 +135,8 @@ static void
 threec503_update_irq(threec503_t *dev)
 {
     int line = 0;
-    int out  = dev->nic_irq && !(dev->regs.gacfr & 0x80);
+    int out  = (dev->nic_irq && !(dev->regs.gacfr & 0x80)) ||
+               ((dev->regs.streg & STREG_DTC) && !(dev->regs.gacfr & 0x40));
 
     switch (dev->regs.idcfr & 0xf0) {
         case 0x10:
@@ -291,6 +293,7 @@ threec503_dma_callback(void *priv)
         if (ret & DMA_OVER) {
             dev->dma_done = 1;
             dev->regs.streg |= STREG_DTC;
+            threec503_update_irq(dev);
         }
         left--;
     }
@@ -643,12 +646,14 @@ threec503_nic_hi_write(uint16_t addr, uint8_t val, void *priv)
                 dev->dma_done = 0;
             }
             dev->regs.ctrl = val;
+            threec503_update_irq(dev);
             threec503_update_drq(dev);
             break;
 
         case 0x07:
             /* Any value will do. A transfer that is over stays so. */
             dev->regs.streg &= ~STREG_DTC;
+            threec503_update_irq(dev);
             break;
 
         case 0x08:

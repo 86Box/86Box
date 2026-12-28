@@ -1159,6 +1159,62 @@ test_dma_programmed_io(void)
     stop();
 }
 
+/* Terminal count interrupts, unless GACFR masks that, until the status register
+ * is written or the start bit cleared. */
+static void
+test_dma_irq(void)
+{
+    for (int how = 0; how < 3; how++) {
+        start_dma(1);
+        ga(5, 0x89); /* Only this one: not the DP8390's. */
+        dmac_program(1, SINGLE | TO_MEM, 0x1000, 24);
+        dmac[1].masked = 0;
+        ga(6, 0x82);
+        run(30);
+        CHECK(dmac[1].moved && !level[5]);
+        run_to_tc(1);
+        CHECK(level[5] && (edges[5] == 1) && !edges[2] && !edges[3] && !edges[4]);
+        CHECK((ga_in(7) & 0xf8) == 0x98); /* Reading that does not clear it. */
+        CHECK(level[5]);
+        ga(5, 0xc9);
+        CHECK(!level[5]);
+        ga(5, 0x89);
+        CHECK(level[5] && (edges[5] == 2));
+        if (how == 0)
+            ga(7, 0xff);
+        else if (how == 1)
+            ga(6, 0x02);
+        else {
+            ga(8, 0x20); /* To another line. */
+            CHECK(level[3] && level[5]);
+            ga(6, 0x03);
+            ga(6, 0x02);
+            ga(5, 0x89);
+            ga(8, 0x20);
+            CHECK(!level[3]);
+            ga(8, 0x80);
+        }
+        CHECK(!level[5]);
+        stop();
+    }
+
+    /* Masked, it does not interrupt, and the DP8390 still does. */
+    start_dma(1);
+    dmac_program(1, SINGLE | TO_MEM, 0x1000, 24);
+    dmac[1].masked = 0;
+    ga(6, 0x82);
+    run_to_tc(1);
+    CHECK(!level[5] && !edges[5] && (ga_in(7) & 0x10));
+    nic_irq(1);
+    CHECK(level[5]);
+    ga(5, 0x09); /* Both of them hold the line. */
+    nic_irq(0);
+    CHECK(level[5] && (edges[5] == 1));
+    ga(7, 0x00);
+    CHECK(!level[5]);
+    stop();
+}
+
 int
 main(void)
 {
@@ -1188,6 +1244,7 @@ main(void)
     test_dma_status();
     test_dma_wrap();
     test_dma_programmed_io();
+    test_dma_irq();
 
     if (!failures)
         printf("All 3C503 tests passed\n");
