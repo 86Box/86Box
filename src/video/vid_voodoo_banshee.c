@@ -158,7 +158,8 @@ typedef struct banshee_t {
 
     uint32_t intrCtrl;
 
-    uint32_t overlay_buffer[2][4096];
+    /* One more than the widest line, as filters read the next pixel too. */
+    uint32_t overlay_buffer[2][4096 + 1];
 
     mem_mapping_t linear_mapping;
 
@@ -3791,8 +3792,8 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
 
             case VIDPROCCFG_FILTER_MODE_DITHER_4X4:
                 if (banshee->voodoo->scrfilter && banshee->voodoo->scrfilterEnabled) {
-                    uint8_t fil[2048 * 3];
-                    uint8_t fil3[2048 * 3];
+                    uint8_t fil[4096 * 3];
+                    uint8_t fil3[4096 * 3];
 
                     if (banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE) /* leilei HACK - don't know of real 4x1 hscaled behavior yet, double for now */
                     {
@@ -3838,12 +3839,14 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
                         fil3[x * 3 + 1] = vb_filter_v1_g[fil[x * 3 + 1]][fil[(x - 1) * 3 + 1]];
                         fil3[x * 3 + 2] = vb_filter_v1_rb[fil[x * 3 + 2]][fil[(x - 1) * 3 + 2]];
                     }
-                    for (x = 0; x < svga->overlay_latch.cur_xsize; x++) {
-                        fil[x * 3]         = vb_filter_v1_rb[fil[x * 3]][fil3[(x + 1) * 3]];
-                        fil[x * 3 + 1]     = vb_filter_v1_g[fil[x * 3 + 1]][fil3[(x + 1) * 3 + 1]];
-                        fil[x * 3 + 2]     = vb_filter_v1_rb[fil[x * 3 + 2]][fil3[(x + 1) * 3 + 2]];
-                        out[x]         = (fil[x * 3 + 2] << 16) | (fil[x * 3 + 1] << 8) | fil[x * 3];
+                    /* The last pixel has no right neighbour. */
+                    for (x = 0; x < svga->overlay_latch.cur_xsize - 1; x++) {
+                        fil[x * 3]     = vb_filter_v1_rb[fil[x * 3]][fil3[(x + 1) * 3]];
+                        fil[x * 3 + 1] = vb_filter_v1_g[fil[x * 3 + 1]][fil3[(x + 1) * 3 + 1]];
+                        fil[x * 3 + 2] = vb_filter_v1_rb[fil[x * 3 + 2]][fil3[(x + 1) * 3 + 2]];
                     }
+                    for (x = 0; x < svga->overlay_latch.cur_xsize; x++)
+                        out[x] = (fil[x * 3 + 2] << 16) | (fil[x * 3 + 1] << 8) | fil[x * 3];
                 } else /* filter disabled by emulator option */
                 {
                     if (banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE)
@@ -3855,49 +3858,49 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
 
             case VIDPROCCFG_FILTER_MODE_DITHER_2X2:
                 if (banshee->voodoo->scrfilter && banshee->voodoo->scrfilterEnabled) {
-                    uint8_t fil[2048 * 3];
-                    uint8_t soak[2048 * 3];
-                    uint8_t soak2[2048 * 3];
+                    uint8_t fil[4096 * 3];
+                    uint8_t soak[3];
+                    uint8_t soak2[3];
 
-                    uint8_t samp1[2048 * 3];
-                    uint8_t samp2[2048 * 3];
-                    uint8_t samp3[2048 * 3];
-                    uint8_t samp4[2048 * 3];
+                    uint8_t samp1[3];
+                    uint8_t samp2[3];
+                    uint8_t samp3[3];
+                    uint8_t samp4[3];
 
                     src = &svga->vram[src_addr2 & svga->vram_mask];
                     OVERLAY_SAMPLE(banshee->overlay_buffer[1], src_addr2);
                     for (x = 0; x < svga->overlay_latch.cur_xsize; x++) {
-                        samp1[x * 3]     = (banshee->overlay_buffer[0][x]);
-                        samp1[x * 3 + 1] = (banshee->overlay_buffer[0][x] >> 8);
-                        samp1[x * 3 + 2] = (banshee->overlay_buffer[0][x] >> 16);
+                        samp1[0] = (banshee->overlay_buffer[0][x]);
+                        samp1[1] = (banshee->overlay_buffer[0][x] >> 8);
+                        samp1[2] = (banshee->overlay_buffer[0][x] >> 16);
 
-                        samp2[x * 3 + 0] = (banshee->overlay_buffer[0][x + 1]);
-                        samp2[x * 3 + 1] = (banshee->overlay_buffer[0][x + 1] >> 8);
-                        samp2[x * 3 + 2] = (banshee->overlay_buffer[0][x + 1] >> 16);
+                        samp2[0] = (banshee->overlay_buffer[0][x + 1]);
+                        samp2[1] = (banshee->overlay_buffer[0][x + 1] >> 8);
+                        samp2[2] = (banshee->overlay_buffer[0][x + 1] >> 16);
 
-                        samp3[x * 3 + 0] = (banshee->overlay_buffer[1][x]);
-                        samp3[x * 3 + 1] = (banshee->overlay_buffer[1][x] >> 8);
-                        samp3[x * 3 + 2] = (banshee->overlay_buffer[1][x] >> 16);
+                        samp3[0] = (banshee->overlay_buffer[1][x]);
+                        samp3[1] = (banshee->overlay_buffer[1][x] >> 8);
+                        samp3[2] = (banshee->overlay_buffer[1][x] >> 16);
 
-                        samp4[x * 3 + 0] = (banshee->overlay_buffer[1][x + 1]);
-                        samp4[x * 3 + 1] = (banshee->overlay_buffer[1][x + 1] >> 8);
-                        samp4[x * 3 + 2] = (banshee->overlay_buffer[1][x + 1] >> 16);
+                        samp4[0] = (banshee->overlay_buffer[1][x + 1]);
+                        samp4[1] = (banshee->overlay_buffer[1][x + 1] >> 8);
+                        samp4[2] = (banshee->overlay_buffer[1][x + 1] >> 16);
 
                         /* sample two lines */
 
-                        soak[x * 3 + 0] = vb_filter_bx_rb[samp1[x * 3 + 0]][samp2[x * 3 + 0]];
-                        soak[x * 3 + 1] = vb_filter_bx_g[samp1[x * 3 + 1]][samp2[x * 3 + 1]];
-                        soak[x * 3 + 2] = vb_filter_bx_rb[samp1[x * 3 + 2]][samp2[x * 3 + 2]];
+                        soak[0] = vb_filter_bx_rb[samp1[0]][samp2[0]];
+                        soak[1] = vb_filter_bx_g[samp1[1]][samp2[1]];
+                        soak[2] = vb_filter_bx_rb[samp1[2]][samp2[2]];
 
-                        soak2[x * 3 + 0] = vb_filter_bx_rb[samp3[x * 3 + 0]][samp4[x * 3 + 0]];
-                        soak2[x * 3 + 1] = vb_filter_bx_g[samp3[x * 3 + 1]][samp4[x * 3 + 1]];
-                        soak2[x * 3 + 2] = vb_filter_bx_rb[samp3[x * 3 + 2]][samp4[x * 3 + 2]];
+                        soak2[0] = vb_filter_bx_rb[samp3[0]][samp4[0]];
+                        soak2[1] = vb_filter_bx_g[samp3[1]][samp4[1]];
+                        soak2[2] = vb_filter_bx_rb[samp3[2]][samp4[2]];
 
                         /* then pour it on the rest */
 
-                        fil[x * 3 + 0] = vb_filter_v1_rb[soak[x * 3 + 0]][soak2[x * 3 + 0]];
-                        fil[x * 3 + 1] = vb_filter_v1_g[soak[x * 3 + 1]][soak2[x * 3 + 1]];
-                        fil[x * 3 + 2] = vb_filter_v1_rb[soak[x * 3 + 2]][soak2[x * 3 + 2]];
+                        fil[x * 3 + 0] = vb_filter_v1_rb[soak[0]][soak2[0]];
+                        fil[x * 3 + 1] = vb_filter_v1_g[soak[1]][soak2[1]];
+                        fil[x * 3 + 2] = vb_filter_v1_rb[soak[2]][soak2[2]];
                     }
 
                     if (banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE) /* 2x2 on a scaled low res */
