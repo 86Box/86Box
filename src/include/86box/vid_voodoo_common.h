@@ -474,7 +474,7 @@ typedef struct voodoo_t {
     int         cmdfifo_in_agp_2;
     ATOMIC_INT  cmdfifo_depth_rd_2;
     ATOMIC_UINT cmd_status, cmd_status_2;
-    int         voodoo_busy;
+    ATOMIC_INT  voodoo_busy;
 
     char fifo_thread_end_pad[128];
 
