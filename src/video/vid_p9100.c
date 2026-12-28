@@ -1709,7 +1709,7 @@ p9100_cmd_next_pixels(p9100_t *p9100, uint32_t val)
     p9100->x[0] = p9100->x[2];
     p9100->x[1] = p9100->x[2];
     p9100->y[1] = p9100->y[2];
-    p9100->x[2] += (int32_t) val;
+    p9100->x[2] += val;
 }
 
 static void
