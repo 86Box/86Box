@@ -121,10 +121,6 @@ tp_active(const atkbc_dev_t *dev)
     return !!(dev->type & MOUSE_TYPE_TRACKPOINT);
 }
 
-/* The self-test after a reset command, in device polls of 100 us: 300 ms, the
-   short end of what real mice take between the FAh and the AAh. */
-#define BAT_POLLS      3000
-
 int mouse_scan = 0;
 
 #ifdef ENABLE_MOUSE_PS2_LOG
