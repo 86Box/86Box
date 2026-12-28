@@ -29,7 +29,7 @@ class SettingsPcmcia : public QWidget {
 
 public:
     explicit SettingsPcmcia(QWidget *parent = nullptr);
-    ~SettingsPcmcia();
+    ~SettingsPcmcia() override;
 
     int  changed();
     void save(int soft);
