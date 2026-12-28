@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-26 10:43+0000\n"
+"PO-Revision-Date: 2026-12-28 11:17+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -1936,7 +1936,7 @@ msgid "640 KB (2DD)"
 msgstr "640 kB (2DD)"
 
 msgid "CPU mode"
-msgstr ""
+msgstr "CPU-modus"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI-interface"
