@@ -132,7 +132,7 @@ opF6_a16(uint32_t fetchdat)
                 AH = src16 % dst;
                 AL = (src16 / dst) & 0xff;
                 if (!cpu_iscyrix && !is6117) {
-                    flags_rebuild();
+                    flags_extract();
                     cpu_state.flags |= 0x8D5; /*Not a Cyrix*/
                     cpu_state.flags &= ~1;
                 }
@@ -152,7 +152,7 @@ opF6_a16(uint32_t fetchdat)
                 AH = (tempws % (int) ((int8_t) dst)) & 0xff;
                 AL = tempws2 & 0xff;
                 if (!cpu_iscyrix && !is6117) {
-                    flags_rebuild();
+                    flags_extract();
                     cpu_state.flags |= 0x8D5; /*Not a Cyrix*/
                     cpu_state.flags &= ~1;
                 }
@@ -250,7 +250,7 @@ opF6_a32(uint32_t fetchdat)
                 AH = src16 % dst;
                 AL = (src16 / dst) & 0xff;
                 if (!cpu_iscyrix && !is6117) {
-                    flags_rebuild();
+                    flags_extract();
                     cpu_state.flags |= 0x8D5; /*Not a Cyrix*/
                     cpu_state.flags &= ~1;
                 }
@@ -270,7 +270,7 @@ opF6_a32(uint32_t fetchdat)
                 AH = (tempws % (int) ((int8_t) dst)) & 0xff;
                 AL = tempws2 & 0xff;
                 if (!cpu_iscyrix && !is6117) {
-                    flags_rebuild();
+                    flags_extract();
                     cpu_state.flags |= 0x8D5; /*Not a Cyrix*/
                     cpu_state.flags &= ~1;
                 }
