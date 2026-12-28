@@ -94,6 +94,7 @@ void netcard_close(UNUSED(netcard_t *c)) { closed++; }
 void fatal(const char *fmt, ...) { puts(fmt); abort(); }
 void rivatimer_init(void) { }
 void update_tsc_write(UNUSED(uint64_t new_tsc)) { }
+void video_record_tsc_changed(UNUSED(uint64_t new_tsc)) { }
 int machine_has_bus(int m, uintptr_t bus_flags) { return !!(machines[m].bus_flags & bus_flags); }
 void mem_mapping_add(UNUSED(mem_mapping_t *m), UNUSED(uint32_t base), UNUSED(uint32_t size), UNUSED(uint8_t (*rb)(uint32_t, void *)), UNUSED(uint16_t (*rw)(uint32_t, void *)), UNUSED(uint32_t (*rl)(uint32_t, void *)), UNUSED(void (*wb)(uint32_t, uint8_t, void *)), UNUSED(void (*ww)(uint32_t, uint16_t, void *)), UNUSED(void (*wl)(uint32_t, uint32_t, void *)), UNUSED(uint8_t *exec), UNUSED(uint32_t flags), UNUSED(void *priv)) { mappings++; }
 void mem_mapping_disable(UNUSED(mem_mapping_t *m)) { window_base = 0; }
