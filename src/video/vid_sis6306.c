@@ -1801,6 +1801,10 @@ sis6306_update_graphics_mode(sis6306_t *dev)
 
     dev->svga.fb_only       = packed;
     dev->svga.packed_chain4 = packed;
+    /* svga_out() works this out only on writes to the sequencer or the graphics controller */
+    dev->svga.fast          = (dev->svga.gdcreg[8] == 0xff) && !(dev->svga.gdcreg[3] & 0x18) && !dev->svga.gdcreg[1] &&
+                              (packed || (dev->svga.chain4 && dev->svga.force_old_addr)) &&
+                              !(dev->svga.adv_flags & FLAG_ADDR_BY8);
 
     /* Clear the enhanced-mode colour depth before VGA timing calculation. */
     if (!packed)
