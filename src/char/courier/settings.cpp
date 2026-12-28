@@ -79,10 +79,18 @@ void seal(uint8_t *r) {
 // The I-modem has four such records too, whose CRC starts from another value. See
 // CourierEmu, docs/imodem-config-sector.md.
 constexpr unsigned IMODEM_SEED = 0x169e;
-bool imodem_valid(const uint8_t *s) {
-    for (int i = 0; i < 4; ++i, s += RECORD)
-        if (crc(s, CRC, IMODEM_SEED) == (s[CRC] | s[CRC + 1] << 8)) return true;
-    return false;
+constexpr size_t LINE_TYPE = 0x1b0; // *W, as a digit
+void imodem_seal(uint8_t *r) {
+    const uint16_t c = crc(r, CRC, IMODEM_SEED);
+    r[CRC] = uint8_t(c);
+    r[CRC + 1] = uint8_t(c >> 8);
+}
+// The one in use, or NULL.
+const uint8_t *imodem_record(const uint8_t *s) {
+    const uint8_t *best = nullptr;
+    for (const uint8_t *r = s; r < s + 4 * RECORD; r += RECORD)
+        if (crc(r, CRC, IMODEM_SEED) == (r[CRC] | r[CRC + 1] << 8) && (!best || number(r) > number(best))) best = r;
+    return best;
 }
 void imodem_factory(uint8_t *s) {
     using namespace courier_board;
@@ -98,7 +106,7 @@ void imodem_factory(uint8_t *s) {
     // The line: National ISDN-1, *W=2, one modem, *M=0, en bloc, *O=0, and any TEI,
     // *T1=0 and *T2=0. The SPIDs and numbers between are empty. That one of the
     // switch types makes and takes calls without them.
-    s[0x1b0] = '2';
+    s[LINE_TYPE] = '2';
     s[0x1b1] = '0';
     std::memset(s + 0x1b2, 0, 0x206 - 0x1b2);
     std::memset(s + 0x206, '0', 5);
@@ -108,9 +116,26 @@ void imodem_factory(uint8_t *s) {
     s[0x25e] = 0x06; // &C1&D2, which this one stores: the others start so
     static constexpr uint8_t number[] = {1, 0, 1, 0};
     std::memcpy(s + NUMBER, number, sizeof number);
-    const uint16_t c = crc(s, CRC, IMODEM_SEED);
-    s[CRC] = uint8_t(c);
-    s[CRC + 1] = uint8_t(c >> 8);
+    imodem_seal(s);
+}
+// Its country is the third byte, given if bit 1 of the first is clear.
+int imodem_get(const uint8_t *s, const char *name) {
+    const uint8_t *r = imodem_record(s);
+    if (r && !std::strcmp(name, "COUNTRY")) return r[0] & 2 ? 0 : r[2];
+    if (r && !std::strcmp(name, "*W") && r[LINE_TYPE] >= '0' && r[LINE_TYPE] <= '6') return r[LINE_TYPE] - '0';
+    return -1;
+}
+int imodem_set(uint8_t *s, const char *name, int value) {
+    const uint8_t *used = imodem_record(s);
+    if (!used || value < 0) return -1;
+    uint8_t *r = s + (used - s);
+    if (!std::strcmp(name, "COUNTRY") && value <= 0xff) {
+        r[0] &= uint8_t(~0x02);
+        r[2] = uint8_t(value);
+    } else if (!std::strcmp(name, "*W") && value <= 6) r[LINE_TYPE] = uint8_t('0' + value);
+    else return -1;
+    imodem_seal(r);
+    return 0;
 }
 
 // The profile of either model, from its first byte.
@@ -224,12 +249,13 @@ void courier_settings_factory(uint8_t *s, size_t size) {
     seal(s);
 }
 int courier_settings_valid(const uint8_t *s, size_t size) {
-    if (size == COURIER_IMODEM_SETTINGS_SIZE) return imodem_valid(s);
+    if (size == COURIER_IMODEM_SETTINGS_SIZE) return imodem_record(s) != nullptr;
     const Profile p = profile(s, size);
     return p.at && (size != COURIER_SETTINGS_SIZE || s[511] == sum(s, 510));
 }
 
 int courier_settings_get(const uint8_t *s, size_t size, const char *name) {
+    if (size == COURIER_IMODEM_SETTINGS_SIZE) return imodem_get(s, name);
     const Profile p = profile(s, size);
     if (!p.at) return -1;
     if (!std::strcmp(name, "FEATURES")) return features(s, size, p);
@@ -239,6 +265,7 @@ int courier_settings_get(const uint8_t *s, size_t size, const char *name) {
     return find(name, f) ? p.at[f.at] >> f.shift & f.mask : -1;
 }
 int courier_settings_set(uint8_t *s, size_t size, const char *name, int value) {
+    if (size == COURIER_IMODEM_SETTINGS_SIZE) return imodem_set(s, name, value);
     const Profile p = profile(s, size);
     if (!p.at) return -1;
     if (!std::strcmp(name, "FEATURES")) {

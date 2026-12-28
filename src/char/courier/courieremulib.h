@@ -79,9 +79,11 @@ courier_t *courier_new(const uint8_t *rom, size_t rom_size,
 #define COURIER_MODEL_V92   2
 /* The I-modem, on an ISDN line. It has no telephone line, so that
  * courier_line_*(), courier_speaker_read() and courier_set_ring() do nothing with
- * it. Of the option switches it has COMMANDS and FACTORY. Its settings can be stored,
- * but not read or changed with courier_settings_get() and the like: use commands,
- * and among them AT*W=, the kind of exchange, 2A (National ISDN-1, A-law) in a new modem. */
+ * it. Of the option switches it has COMMANDS and FACTORY. Of its settings
+ * courier_settings_get() and the like have only COUNTRY and *W, the kind of exchange: 0
+ * AT&T 5ESS, 1 DMS-100, 2 National ISDN-1, as in a new modem, 3 National ISDN-2, 4 ETSI
+ * NET3, 5 Germany's 1TR6 and 6 France's VNx. With 4 and up it makes no call in the first
+ * country, US/Canada. The network here does not speak 1TR6. For the rest use commands. */
 #define COURIER_MODEL_IMODEM 3
 int        courier_rom_model(const uint8_t *rom, size_t rom_size);
 /* Whether an I-modem's firmware agrees with the CRC at its end. After an update that
@@ -216,7 +218,7 @@ int  courier_settings_get(const uint8_t *settings, size_t size, const char *name
 int  courier_settings_set(uint8_t *settings, size_t size, const char *name, int value);
 /* COUNTRY, with the times for dialling that this firmware has for it, S6, S7, S8
  * and S11, and the level, S39: with those of US/Canada it does not find the dial
- * tone as Germany, or sends too loud.
+ * tone as Germany, or sends too loud. The I-modem needs only COUNTRY.
  * AT&F1 loads what else is different. -1 if it does not have that country. */
 int  courier_settings_set_country(uint8_t *settings, size_t size, const uint8_t *rom, size_t rom_size, int country);
 /* The stored telephone numbers, AT&Z0 to AT&Z5: digits and * # , ; ! @ - ( ) /

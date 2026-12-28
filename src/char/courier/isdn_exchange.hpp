@@ -59,8 +59,11 @@ public:
         forget();
     }
 
+    // The law of speech and audio calls, as Q.931 has it: American exchanges say mu-law
+    // and European ones A-law, and the modem takes only what goes with its *W.
+    enum Law { MU_LAW = 0xa2, A_LAW = 0xa3 };
     // Offer the modem a call. False if it has one.
-    bool offer(const std::string &from, const std::string &to, unsigned bearer, const Frame &compatibility = {}) {
+    bool offer(const std::string &from, const std::string &to, unsigned bearer, const Frame &compatibility = {}, Law law = MU_LAW) {
         if (call_ != NONE || !chip_.activated()) return false;
         ours_ = true;
         reference_ = 1;
@@ -71,7 +74,7 @@ public:
         cause_ = 0;
         tries_ = 0;
         Frame capability{uint8_t(0x80 | bearer), 0x90};
-        if (bearer == SPEECH || bearer == AUDIO) capability.push_back(MU_LAW);
+        if (bearer == SPEECH || bearer == AUDIO) capability.push_back(law);
         setup_ = message(SETUP, true);
         add(setup_, CAPABILITY, capability);
         add(setup_, CHANNEL, {0x89});
@@ -127,7 +130,7 @@ private:
     enum { ALERTING = 1, PROCEEDING = 2, SETUP = 5, CONNECT = 7, CONNECT_ACKNOWLEDGE = 0x0f, DISCONNECT = 0x45,
            RELEASE = 0x4d, RELEASE_COMPLETE = 0x5a, STATUS_ENQUIRY = 0x75, INFORMATION = 0x7b, STATUS = 0x7d };
     enum { CAPABILITY = 0x04, CAUSE = 0x08, CALL_STATE = 0x14, CHANNEL = 0x18, KEYPAD = 0x2c, ENDPOINT = 0x3a, CALLING = 0x6c, CALLED = 0x70, COMPATIBILITY = 0x7c };
-    enum { EVERYONE = 127, MANAGEMENT = 63, MU_LAW = 0xa2 };
+    enum { EVERYONE = 127, MANAGEMENT = 63 };
     // Seconds, and how often.
     enum { T200 = 1, N200 = 3, T303 = 4, T305 = 30 };
 

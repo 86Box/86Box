@@ -65,49 +65,50 @@ bytes(const QByteArray &image)
 }
 
 static QByteArray
-factorySettings()
+factorySettings(int size)
 {
-    QByteArray image(COURIER_SETTINGS_SIZE, 0);
+    QByteArray image(size, 0);
     courier_settings_factory(bytes(image), image.size());
     return image;
 }
 
 static QString
-fileName(int port)
+fileName(int port, bool imodem)
 {
     char name[32];
-    COURIER_NVR_NAME(name, port, false);
+    COURIER_NVR_NAME(name, port, imodem);
     return QString::fromUtf8(nvr_path(name));
 }
 
 QByteArray
-CourierSettings::load(int port)
+CourierSettings::load(int port, bool imodem)
 {
-    QFile file(fileName(port));
+    const int size = imodem ? COURIER_IMODEM_SETTINGS_SIZE : COURIER_SETTINGS_SIZE;
+    QFile     file(fileName(port, imodem));
 
     if (file.open(QIODevice::ReadOnly)) {
         const QByteArray image = file.readAll();
-        if (image.size() == COURIER_SETTINGS_SIZE)
+        if (image.size() == size)
             return image;
     }
-    return factorySettings();
+    return factorySettings(size);
 }
 
 bool
 CourierSettings::save(int port, const QByteArray &image)
 {
-    QSaveFile file(fileName(port));
+    QSaveFile file(fileName(port, image.size() == COURIER_IMODEM_SETTINGS_SIZE));
 
     return file.open(QIODevice::WriteOnly) && (file.write(image) == image.size()) && file.commit();
 }
 
 QByteArray
-CourierSettings::loadFirmware(int port, const char *file)
+CourierSettings::loadFirmware(int port, const char *file, bool imodem)
 {
-    QByteArray rom(COURIER_ROM_SIZE, 0);
+    QByteArray rom(imodem ? COURIER_IMODEM_ROM_SIZE : COURIER_ROM_SIZE, 0);
     char       name[32];
 
-    COURIER_NVR_NAME(name, port, false);
+    COURIER_NVR_NAME(name, port, imodem);
     rom.resize((file != nullptr) ? static_cast<int>(courier_board_firmware(file, name, bytes(rom), rom.size())) : 0);
     return rom;
 }
@@ -275,10 +276,30 @@ CourierSettings::addCountry(QFormLayout *form)
     });
     fields.append([this, box] { box->setCurrentIndex(box->findData(get("COUNTRY"))); });
 
+    if (settings.size() == COURIER_IMODEM_SETTINGS_SIZE)
+        return;
     auto *about = new QLabel(tr("The telephone line sounds and rings as in this country too. S registers for dialling change with it, and AT&F1 loads the rest of its settings."));
     about->setTextFormat(Qt::PlainText);
     about->setWordWrap(true);
     form->addRow(about);
+}
+
+QWidget *
+CourierSettings::isdnPage()
+{
+    auto *page = new QWidget;
+    auto *form = new QFormLayout(page);
+
+    /* Those that the network here works with, and that need nothing else. */
+    addChoice(form, tr("Line type"), "*W", { { "US National ISDN-1", 2 }, { "ETSI NET3", 4 } });
+    addCountry(form);
+
+    auto *about = new QLabel(tr("On a European line, ETSI NET3, the modem only makes calls if its country is not US/Canada, and rings for calls from modems only after ATS67=8, as they go to its telephone socket. The rest is set by commands."));
+    about->setTextFormat(Qt::PlainText);
+    about->setWordWrap(true);
+    form->addRow(about);
+
+    return page;
 }
 
 QWidget *
@@ -455,8 +476,8 @@ CourierSettings::importFile()
         return;
 
     QFile            file(name);
-    const QByteArray image = file.open(QIODevice::ReadOnly) ? file.read(COURIER_SETTINGS_SIZE + 1) : QByteArray();
-    if ((image.size() != COURIER_SETTINGS_SIZE) || !courier_settings_valid(bytes(image), image.size())) {
+    const QByteArray image = file.open(QIODevice::ReadOnly) ? file.read(settings.size() + 1) : QByteArray();
+    if ((image.size() != settings.size()) || !courier_settings_valid(bytes(image), image.size())) {
         QMessageBox::critical(this, tr("Import modem settings"), tr("This is not a copy of a Courier modem's settings."));
         return;
     }
@@ -487,23 +508,27 @@ CourierSettings::CourierSettings(const QByteArray &image, const QByteArray &rom,
     auto *layout = new QVBoxLayout(this);
     /* The firmware ignores a store it finds damaged. */
     if (!courier_settings_valid(bytes(settings), settings.size()))
-        settings = factorySettings();
+        settings = factorySettings(settings.size());
 
     auto *tabs = new QTabWidget;
     tabs->setUsesScrollButtons(false); /* The window is as wide as they are. */
-    tabs->addTab(callsPage(), tr("Calls"));
-    tabs->addTab(connectionPage(), tr("Connection"));
-    tabs->addTab(featuresPage(), tr("Features"));
-    tabs->addTab(serialPage(), tr("Computer"));
-    tabs->addTab(phonesPage(), tr("Numbers"));
-    tabs->addTab(registersPage(), tr("Registers"));
+    if (settings.size() == COURIER_IMODEM_SETTINGS_SIZE) {
+        tabs->addTab(isdnPage(), tr("ISDN line"));
+    } else {
+        tabs->addTab(callsPage(), tr("Calls"));
+        tabs->addTab(connectionPage(), tr("Connection"));
+        tabs->addTab(featuresPage(), tr("Features"));
+        tabs->addTab(serialPage(), tr("Computer"));
+        tabs->addTab(phonesPage(), tr("Numbers"));
+        tabs->addTab(registersPage(), tr("Registers"));
+    }
     layout->addWidget(tabs);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::RestoreDefaults);
     connect(buttons->addButton(tr("Import…"), QDialogButtonBox::ActionRole), &QPushButton::clicked, this, &CourierSettings::importFile);
     connect(buttons->addButton(tr("Export…"), QDialogButtonBox::ActionRole), &QPushButton::clicked, this, &CourierSettings::exportFile);
     connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, this, [this] {
-        settings = factorySettings();
+        settings = factorySettings(settings.size());
         showSettings();
     });
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);

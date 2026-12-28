@@ -426,16 +426,18 @@ template <typename T> static size_t take(std::deque<T> &from, T *to, size_t coun
 extern "C" {
 
 // Its table has a name in 16 bytes, filled up with ! and spaces, and what goes with it. In
-// versions before 7.4.16 an entry is 110 bytes. NULL if there is no such country.
+// versions before 7.4.16 an entry is 110 bytes. The I-modem's has a ! before most names,
+// but not all, and an entry is from there. NULL if there is no such country.
 static const uint8_t *country_entry(const uint8_t *rom, size_t size, int country) {
     static const char first[] = "US/Canada!";
     const int model = courier_rom_model(rom, size);
-    const size_t entry = model == COURIER_MODEL_V92 ? 128 : 121;
-    if (model < 0 || model == COURIER_MODEL_IMODEM || country < 0 || country > 0xff) return nullptr;
+    const size_t entry = model == COURIER_MODEL_V92 ? 128 : model == COURIER_MODEL_IMODEM ? 114 : 121;
+    if (model < 0 || country < 0 || country > 0xff) return nullptr;
     const uint8_t *at = std::search(rom, rom + size, first, first + sizeof first - 1);
     if (size_t(rom + size - at) < entry * size_t(country + 1)) return nullptr;
     if (country && at[entry] != 'J' && at[entry] != 'U') return nullptr; // Japan or UK is the second
     at += entry * size_t(country);
+    if (model == COURIER_MODEL_IMODEM && at[-1] != '!') --at;
     int length = 0;
     while (length < COURIER_COUNTRY_LENGTH && at[length] >= ' ' && at[length] < 0x7f && at[length] != '!') ++length;
     return length >= 2 && length < COURIER_COUNTRY_LENGTH && at[length] == '!' ? at : nullptr;
@@ -451,6 +453,7 @@ int courier_settings_set_country(uint8_t *settings, size_t size, const uint8_t *
     static const struct { const char *name; int at; } TIMES[] = {{"S6", 23}, {"S7", 26}, {"S8", 30}, {"S11", 37}};
     const uint8_t *entry = country_entry(rom, rom_size, country);
     if (!entry || courier_settings_set(settings, size, "COUNTRY", country) < 0) return -1;
+    if (size == COURIER_IMODEM_SETTINGS_SIZE) return 0; // it does not dial with tones
     for (const auto &x : TIMES) courier_settings_set(settings, size, x.name, entry[x.at]);
     // The byte before S39 has the signal made louder by up to 15 dB, which S39 takes
     // back. Where it is 0 the level is the usual one.
@@ -571,7 +574,9 @@ int courier_isdn_offer(courier_t *m, const char *from, const courier_isdn_call_t
     IsdnExchange *x = m->exchange();
     if (!x || call->compatibility_size > sizeof call->compatibility) return -1;
     const std::string to(call->number, std::find(call->number, std::end(call->number), 0));
-    return x->offer(from ? from : "", to, call->bearer, {call->compatibility, call->compatibility + call->compatibility_size}) ? 0 : -1;
+    // The line is of the kind that the modem has been set for.
+    const auto law = courier_settings_get(m->settings(), COURIER_IMODEM_SETTINGS_SIZE, "*W") >= 4 ? IsdnExchange::A_LAW : IsdnExchange::MU_LAW;
+    return x->offer(from ? from : "", to, call->bearer, {call->compatibility, call->compatibility + call->compatibility_size}, law) ? 0 : -1;
 }
 void courier_isdn_answer(courier_t *m) { if (m->exchange()) m->exchange()->answer(); }
 void courier_isdn_clear(courier_t *m, unsigned cause) { if (m->exchange()) m->exchange()->clear(cause); }

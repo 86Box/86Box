@@ -35,11 +35,12 @@ public:
     QByteArray image() const { return settings; }
 
     /* The EEPROM of the modem on a COM port, counting from 1, or of the
-       internal one for 0. A modem never used has the factory settings. */
-    static QByteArray load(int port);
+       internal one for 0, or what the I-modem has instead. A modem never used
+       has the factory settings. */
+    static QByteArray load(int port, bool imodem);
     static bool       save(int port, const QByteArray &image);
     /* Its firmware, from that file, or as the modem has updated it. */
-    static QByteArray loadFirmware(int port, const char *file);
+    static QByteArray loadFirmware(int port, const char *file, bool imodem);
 
 private:
     using Choices = QList<QPair<QString, int>>;
@@ -59,6 +60,7 @@ private:
 
     void addCountry(QFormLayout *form);
 
+    QWidget *isdnPage(); /* the only one for the I-modem */
     QWidget *callsPage();
     QWidget *connectionPage();
     QWidget *featuresPage();
