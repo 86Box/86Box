@@ -2115,6 +2115,13 @@ static const char *const usb_slot_names[] = {
 };
 
 static usb_slot_t usb_slots[USB_SLOTS];
+/* Emulation thread only: the port label a device was on when its CardBus
+   card came out ("" for none). It goes back there, and only there, when the
+   port is back; the user plugging, unplugging or moving it ends the wait. */
+static char usb_slot_parked[USB_SLOTS][USB_PORT_LABEL];
+/* Emulation thread only: hard reset with a CardBus USB card set, whose
+   controller comes with the PC Card slots, after the other USB devices. */
+static int  usb_attach_deferred;
 static atomic_int usb_slot_unplugged[USB_SLOTS];
 static atomic_int usb_hotplug_pending;
 
@@ -2536,6 +2543,15 @@ usb_ports_refresh(void)
     usb_slots_update();
 }
 
+static void
+usb_slot_park(const usb_dev_t *udev, const char *label)
+{
+    for (int i = 0; i < USB_SLOTS; i++) {
+        if (usb_slots[i].dev == udev)
+            snprintf(usb_slot_parked[i], USB_PORT_LABEL, "%.*s", USB_PORT_LABEL - 1, label);
+    }
+}
+
 /* Devices are plugged in at power-on, before the BIOS has decided which USB
    functions to keep: a BIOS can turn one off for good (the MSI MS-6318's
    hides "OnChip USB 2" and sets VIA Rx48 bit 2). The devices on the root
@@ -2912,6 +2928,7 @@ usb_hotplug_process(void)
         if (!usb_slot_take_move(i, to) || (dev == NULL))
             continue;
 
+        usb_slot_parked[i][0] = '\0';
         if (dev->port != NULL)
             usb_unplug(dev);
         usb_slot_aim(dev, to);
@@ -2925,8 +2942,14 @@ usb_hotplug_process(void)
         if ((dev == NULL) || (usb_slots[i].move_timer.flags & TIMER_ENABLED))
             continue;
 
+        if (!usb_slot_wanted(i))
+            usb_slot_parked[i][0] = '\0';
+
         if (usb_slot_wanted(i) && (dev->port == NULL)) {
-            usb_slot_attach(dev, i);
+            if (usb_slot_parked[i][0] == '\0')
+                usb_slot_attach(dev, i);
+            else if (usb_port_attach(dev, usb_slot_parked[i]))
+                usb_slot_parked[i][0] = '\0';
         } else if (!usb_slot_wanted(i) && (dev->port != NULL)) {
             usb_unplug(dev);
         }
@@ -2940,6 +2963,37 @@ void
 usb_hotplug_kick(void)
 {
     atomic_store(&usb_hotplug_pending, 1);
+}
+
+/* On a hard reset with a CardBus USB card set, the devices are made as
+   always but plugged in only once the PC Card slots have opened the cards,
+   so that the ports saved on the card are there: in slot order, the hub
+   first, then the flash drives, as without a card. */
+void
+usb_attach_defer(int defer)
+{
+    if (defer) {
+        usb_attach_deferred = 1;
+        return;
+    }
+    if (!usb_attach_deferred)
+        return;
+
+    usb_attach_deferred = 0;
+    for (int i = 0; i < USB_SLOTS; i++) {
+        usb_dev_t *dev = usb_slots[i].dev;
+
+        if ((dev != NULL) && (dev->port == NULL) && usb_slot_wanted(i))
+            usb_slot_attach(dev, i);
+    }
+    usb_flash_reconcile(1);
+    usb_slots_update();
+}
+
+int
+usb_attach_is_deferred(void)
+{
+    return usb_attach_deferred;
 }
 
 void
@@ -2966,7 +3020,9 @@ usb_dev_add(usb_dev_t *dev, const device_t *info)
         timer_add(&usb_slots[slot].move_timer, usb_slot_move_land, &usb_slots[slot], 0);
     }
 
-    if ((slot < 0) || usb_slot_wanted(slot))
+    if (slot >= 0)
+        usb_slot_parked[slot][0] = '\0';
+    if (((slot < 0) || usb_slot_wanted(slot)) && ((slot < 0) || !usb_attach_deferred))
         usb_slot_attach(dev, slot);
 
     usb_slots_update();
@@ -4641,17 +4697,46 @@ ohci_mmio_writel(uint32_t addr, uint32_t val, void *priv)
 void
 ohci_update_mem_mapping(usb_t *dev, uint8_t base1, uint8_t base2, uint8_t base3, int enable)
 {
-    if (dev->ohci_enable && (dev->ohci_mem_base != 0x00000000))
+    if (!dev->cardbus && dev->ohci_enable && (dev->ohci_mem_base != 0x00000000))
         mem_mapping_disable(&dev->ohci_mmio_mapping);
 
     dev->ohci_mem_base = ((base1 << 8) | (base2 << 16) | ((uint32_t) base3 << 24)) & 0xfffff000;
     dev->ohci_enable   = enable;
 
-    if (dev->ohci_enable && (dev->ohci_mem_base != 0x00000000))
+    /* A CardBus card's registers are reached through its bridge's windows
+       (ohci_mmio_access()), never by a mapping of their own. */
+    if (!dev->cardbus && dev->ohci_enable && (dev->ohci_mem_base != 0x00000000))
         mem_mapping_set_addr(&dev->ohci_mmio_mapping, dev->ohci_mem_base, 0x1000);
 
     dev->ohci->mem_access = !!enable;
     ohci_update_irq(dev->ohci);
+}
+
+/* A cycle a CardBus bridge passed on (pcmcia.h, cardbus_card_t): claimed
+   inside the 4 KB register window while Memory Access is on, else a master
+   abort. len is 1, 2 or 4, at any alignment the mapping would take. */
+int
+ohci_mmio_access(usb_t *dev, uint32_t addr, int len, int write, uint32_t *val)
+{
+    if (!dev->ohci_enable || (dev->ohci_mem_base == 0x00000000) ||
+        (addr < dev->ohci_mem_base) || ((addr - dev->ohci_mem_base) > (0x1000 - (uint32_t) len)))
+        return 0;
+
+    if (write) {
+        if (len == 1)
+            ohci_mmio_writeb(addr, *val, dev->ohci);
+        else if (len == 2)
+            ohci_mmio_writew(addr, *val, dev->ohci);
+        else
+            ohci_mmio_writel(addr, *val, dev->ohci);
+    } else if (len == 1)
+        *val = ohci_mmio_readb(addr, dev->ohci);
+    else if (len == 2)
+        *val = ohci_mmio_readw(addr, dev->ohci);
+    else
+        *val = ohci_mmio_readl(addr, dev->ohci);
+
+    return 1;
 }
 
 void
@@ -4757,7 +4842,8 @@ usb_reset(void *priv)
         io_removehandler(dev->uhci_io_base, 0x20, uhci_inb, uhci_inw, uhci_inl, uhci_outb, uhci_outw, uhci_outl, dev->uhci);
     dev->uhci_enable = 0;
 
-    mem_mapping_disable(&dev->ohci_mmio_mapping);
+    if (!dev->cardbus)
+        mem_mapping_disable(&dev->ohci_mmio_mapping);
     dev->ohci_enable = 0;
 }
 
@@ -4792,8 +4878,8 @@ usb_close(void *priv)
     free(dev);
 }
 
-static void *
-usb_init(UNUSED(const device_t *info))
+static usb_t *
+usb_new(int cardbus)
 {
     usb_t *dev;
 
@@ -4801,6 +4887,8 @@ usb_init(UNUSED(const device_t *info))
     if (dev == NULL)
         return (NULL);
     memset(dev, 0x00, sizeof(usb_t));
+    dev->cardbus = !!cardbus;
+    dev->card    = dev->cardbus;
 
     dev->uhci = (uhci_t *) calloc(1, sizeof(uhci_t));
     timer_add(&dev->uhci->frame_timer, uhci_frame_end, dev->uhci, 0);
@@ -4831,13 +4919,78 @@ usb_init(UNUSED(const device_t *info))
         }
     }
 
-    mem_mapping_add(&dev->ohci_mmio_mapping, 0, 0,
-                    ohci_mmio_readb, ohci_mmio_readw, ohci_mmio_readl,
-                    ohci_mmio_writeb, ohci_mmio_writew, ohci_mmio_writel,
-                    NULL, MEM_MAPPING_EXTERNAL, dev->ohci);
+    if (!dev->cardbus)
+        mem_mapping_add(&dev->ohci_mmio_mapping, 0, 0,
+                        ohci_mmio_readb, ohci_mmio_readw, ohci_mmio_readl,
+                        ohci_mmio_writeb, ohci_mmio_writew, ohci_mmio_writel,
+                        NULL, MEM_MAPPING_EXTERNAL, dev->ohci);
     usb_reset(dev);
 
     return dev;
+}
+
+static void *
+usb_init(UNUSED(const device_t *info))
+{
+    return usb_new(0);
+}
+
+/* The OHCI of a CardBus card, made when the card goes into its socket and
+   freed when it comes out, while the machine runs. It has no host mapping
+   and no device-list entry. Its root ports are listed after the board's
+   and the PCI cards', so their labels do not move. */
+usb_t *
+usb_cardbus_ohci_new(void)
+{
+    return usb_new(1);
+}
+
+/* CRST#: the chip's reset, as usb_device's reset on PCIRST#. */
+void
+usb_cardbus_ohci_reset(usb_t *dev)
+{
+    usb_reset(dev);
+}
+
+/* The card is out, and the cable of each device on its ports goes with it:
+   the device loses its port and bus power. It goes back to the same port
+   label once a controller has that port again (the card put back), and
+   stays out without a message until then. Devices on a hub on one of its
+   ports stay in that hub. */
+void
+usb_cardbus_ohci_free(usb_t *dev)
+{
+    char labels[OHCI_MAX_PORTS][USB_PORT_LABEL];
+
+    if (dev == NULL)
+        return;
+
+    /* The labels while the ports are still listed; then no interrupt from
+       the card's last moments reaches its empty socket. */
+    for (int i = 0; i < OHCI_MAX_PORTS; i++) {
+        labels[i][0] = '\0';
+        if (dev->ohci->port[i].usb != NULL)
+            usb_port_label(dev->ohci->port[i].usb, labels[i], USB_PORT_LABEL);
+    }
+    dev->ohci->set_irq = NULL;
+    dev->ohci->set_smi = NULL;
+
+    for (int i = 0; i < OHCI_MAX_PORTS; i++) {
+        usb_dev_t *udev = dev->ohci->port[i].usb;
+
+        if (udev == NULL)
+            continue;
+
+        usb_unplug(udev);
+        udev->home_port   = NULL;
+        udev->home_parent = NULL;
+        usb_slot_park(udev, labels[i]);
+    }
+
+    usb_close(dev);
+    usb_slots_update();
+    /* Sticks and devices of a card put back are found by the next poll. */
+    usb_hotplug_kick();
 }
 
 const device_t usb_device = {

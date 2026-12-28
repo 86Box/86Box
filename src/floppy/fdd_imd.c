@@ -317,8 +317,13 @@ imd_seek(void *priv, int track)
     dev->track           = track;
     dev->current_data[0] = dev->current_data[1] = NULL;
 
-    dev->current_side_flags[0] = dev->tracks[track][0].side_flags;
-    dev->current_side_flags[1] = dev->tracks[track][1].side_flags;
+    if ((track < 0) || (track >= dev->track_count)) {
+        dev->current_side_flags[0] = 0;
+        dev->current_side_flags[1] = 0;
+    } else {
+        dev->current_side_flags[0] = dev->tracks[track][0].side_flags;
+        dev->current_side_flags[1] = dev->tracks[track][1].side_flags;
+    }
 
     d86f_reset_index_hole_pos(drv, 0);
     d86f_reset_index_hole_pos(drv, 1);
@@ -328,7 +333,7 @@ imd_seek(void *priv, int track)
 
     d86f_zero_track(drv);
 
-    if (track > dev->track_count)
+    if ((track < 0) || (track >= dev->track_count))
         return;
 
     for (int side = 0; side < dev->sides; side++) {
@@ -1013,18 +1018,20 @@ imd_load(void *priv, char *fn)
     }
     imd_log("empty_tracks = %i\n", empty_tracks);
 
-    if (empty_tracks >= (dev->track_count >> 1)) {
+    if ((dev->track_count > 1) && (empty_tracks >= (dev->track_count >> 1))) {
+        const int new_track_count = (dev->track_count + 1) >> 1;
+
         for (int i = 0; i < dev->track_count; i += 2) {
             imd_log("Thick %02X = Thin %02X\n", i >> 1, i);
             dev->tracks[i >> 1][0] = dev->tracks[i][0];
             dev->tracks[i >> 1][1] = dev->tracks[i][1];
         }
-        for (int i = (dev->track_count >> 1); i < dev->track_count; i++) {
+        for (int i = new_track_count; i < dev->track_count; i++) {
             imd_log("Emptying %02X....\n", i);
             memset(&(dev->tracks[i][0]), 0, sizeof(imd_track_t));
             memset(&(dev->tracks[i][1]), 0, sizeof(imd_track_t));
         }
-        dev->track_count >>= 1;
+        dev->track_count = new_track_count;
     }
     imd_log("Out: dev->track_count = %i\n", dev->track_count);
 

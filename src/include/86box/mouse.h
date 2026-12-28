@@ -43,6 +43,7 @@
 #define MOUSE_TYPE_MSBPOINT  15 /* Microsoft Serial BallPoint mouse */
 #define MOUSE_TYPE_PS2_QPORT 27 /* PS/2 QuickPort series Bus Mouse */
 
+#define MOUSE_TYPE_TRACKPOINT 0x20 /* PS/2 mouse is an IBM TrackPoint (E2h extended commands) */
 #define MOUSE_TYPE_QPORT     0x40 /* Mouse is an on-board version of one of the above. */
 #define MOUSE_TYPE_ONBOARD   0x80 /* Mouse is an on-board version of one of the above. */
 
@@ -73,6 +74,8 @@ extern double mouse_y_abs;
 extern int    tablet_tool_type;
 extern double mouse_sensitivity;
 
+extern void mouse_ps2_trackpoint_wire(int present, int connected);
+
 #ifdef EMU_DEVICE_H
 extern void           *mouse_ps2_init(const device_t *);
 
@@ -88,6 +91,7 @@ extern const device_t mouse_msserial_device;
 extern const device_t mouse_msserial_ballpoint_device;
 extern const device_t mouse_ltserial_device;
 extern const device_t mouse_ps2_device;
+extern const device_t mouse_trackpoint_device;
 extern const device_t mouse_usb_device;
 extern const device_t tablet_usb_device;
 extern const device_t mouse_upc_device;

@@ -31,7 +31,9 @@
 #    define FLAG_PRECISETIME  2048 /* Needed for Copper demo if on dynarec. */
 #    define FLAG_PANNING_ATI  4096
 #    define FLAG_EXT_AR 8192
-#    define FLAG_NO_SCRBLANK 16384 /* SR01 bit 5 does not reach the display. */
+#    define FLAG_CHAIN2_LATCH 16384 /* Odd/even reads load latches from the decoded address. */
+#    define FLAG_NM_WIDE_READ 32768 /* NM2093 planar read lanes and latch selection. */
+#    define FLAG_NO_SCRBLANK 65536 /* SR01 bit 5 does not reach the display. */
 
 #    define SVGA_SCREEN_OFF(svga) ((svga)->scrblank && !((svga)->adv_flags & FLAG_NO_SCRBLANK))
 struct monitor_t;
@@ -131,6 +133,7 @@ typedef struct svga_t {
     int pan;
     int vidclock;
     int dots_per_clock;
+    int clocks_per_dot; /* dots_per_clock is divided by this: 3 where a pixel takes three byte clocks */
     int hwcursor_on;
     int dac_hwcursor_on;
     int overlay_on;
@@ -220,6 +223,7 @@ typedef struct svga_t {
     void (*dac_hwcursor_draw)(struct svga_t *svga, int displine);
 
     void (*overlay_draw)(struct svga_t *svga, int displine);
+    int  (*panel_blit)(struct svga_t *svga, int x_start, int y_start, int w, int h);
 
     void (*vblank_start)(struct svga_t *svga);
 
@@ -307,6 +311,7 @@ typedef struct svga_t {
     uint16_t ksc5601_english_font_type;
 
     int vertical_linedbl;
+    int hdisp_doubled;    /* a 320 or 400 pixel mode is drawn twice as wide: the pointers are widened too */
     int doubling_swapped; /* a lowres renderer was replaced by its highres counterpart */
     int doubling_disabled; /* disable_doubling as last applied by recalctimings */
 
@@ -468,6 +473,7 @@ uint8_t svga_in(uint16_t addr, void *priv);
 svga_t *svga_get_pri(void);
 int     svga_text_mode(uint32_t *base);
 void    svga_set_override(svga_t *svga, int val);
+void    svga_save_attached(svga_t *reset_state, const svga_t *svga);
 
 void svga_set_ramdac_type(svga_t *svga, int type);
 void svga_close(svga_t *svga);
@@ -613,6 +619,7 @@ extern const device_t bt485_ramdac_device;
 extern const device_t att20c505_ramdac_device;
 extern const device_t bt485a_ramdac_device;
 extern const device_t gendac_ramdac_device;
+extern const device_t ibm_rgb526_ramdac_device;
 extern const device_t ibm_rgb525_ramdac_device;
 extern const device_t ibm_rgb528_ramdac_device;
 extern const device_t ch9201_device;

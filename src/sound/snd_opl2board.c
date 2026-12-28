@@ -126,6 +126,9 @@ opl2board_device_init(UNUSED(const device_t *info))
     opl2board_device_t *serial = calloc(1, sizeof(opl2board_device_t));
 
     opl2board_device_log("opl2board_device_init\n");
+#ifdef USE_LIBSERIALPORT
+    opl2board_set_port_name(device_get_config_string("host_serial_path"));
+#endif
     fm_driver_get_cs(FM_OPL2BOARD, &serial->opl);
     io_sethandler(0x0388, 0x0002,
                   serial->opl.read, NULL, NULL,

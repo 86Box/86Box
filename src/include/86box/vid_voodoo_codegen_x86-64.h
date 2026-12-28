@@ -1299,6 +1299,12 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         addbyte(0x2a);
         addlong(VOODOO_CONST(xmm_dither_d[dither2x2 ? 1 : 0]));
     }
+    if ((params->fbzMode & (FBZ_STIPPLE | FBZ_STIPPLE_PATT)) == (FBZ_STIPPLE | FBZ_STIPPLE_PATT)) {
+        addbyte(0x44); /*MOV state->real_y, R14D*/
+        addbyte(0x89);
+        addbyte(0xb7);
+        addlong(offsetof(voodoo_state_t, real_y));
+    }
     /*state->x_end = the position behind the last pixel, for the end of the loop*/
     addbyte(0x8b); /*MOV EAX, state->x2*/
     addbyte(0x87);
@@ -1369,6 +1375,12 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             addbyte(0x83); /*AND ECX, 7*/
             addbyte(0xe1);
             addbyte(0x07);
+            addbyte(0x8b); /*MOV EAX, state->real_y*/
+            addbyte(0x87);
+            addlong(offsetof(voodoo_state_t, real_y));
+            addbyte(0x8d); /*LEA ECX, [RCX+RAX*8] - the shift takes the lowest 5 bits*/
+            addbyte(0x0c);
+            addbyte(0xc1);
             addbyte(0xb8); /*MOV EAX, 1*/
             addlong(1);
             addbyte(0xd3); /*SHL EAX, CL*/

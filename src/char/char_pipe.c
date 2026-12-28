@@ -64,7 +64,6 @@ typedef struct {
     unsigned int reconnect : 1;
     unsigned int server    : 1;
 #ifdef _WIN32
-    unsigned int connected     : 1;
     unsigned int block_connect : 1;
     char         path[257]; /* "The entire pipe name string can be up to 256 characters long." */
     HANDLE       fd;
@@ -85,10 +84,19 @@ char_pipe_disconnect(char_pipe_t *dev, int fds)
 {
 #ifdef _WIN32
     if (fds && CHAR_FD_VALID(dev->fd)) {
-        FlushFileBuffers(dev->fd);
-        DisconnectNamedPipe(dev->fd);
-        CloseHandle(dev->fd);
-        dev->fd = INVALID_HANDLE_VALUE;
+        /* If the client is gone, keep the server pipe and listen for another client on it. Recreating
+           the pipe would allow the other end to find it missing or to take over the server role. */
+        int keep = (fds != 3) && dev->server && !dev->block_connect && DisconnectNamedPipe(dev->fd);
+        if (keep && !ConnectNamedPipe(dev->fd, NULL)) {
+            DWORD err = GetLastError();
+            keep      = (err == ERROR_PIPE_LISTENING) || (err == ERROR_PIPE_CONNECTED);
+        }
+        if (!keep) {
+            /* Don't flush, as that blocks until the other end reads everything, which may never happen.
+               The other end can still read any remaining data as long as the pipe is not disconnected. */
+            CloseHandle(dev->fd);
+            dev->fd = INVALID_HANDLE_VALUE;
+        }
     }
 
     int prev           = dev->block_connect;
@@ -122,6 +130,12 @@ char_pipe_disconnect(char_pipe_t *dev, int fds)
 static int
 char_pipe_connect(char_pipe_t *dev, int startup)
 {
+#ifdef _WIN32
+    /* Stop if the server pipe was kept after a disconnection. */
+    if (CHAR_FD_VALID(dev->fd))
+        return 1;
+#endif
+
     /* Limit the connection attempt rate. */
     uint32_t now = plat_get_ticks();
     if (LIKELY(!startup) && ((now - dev->last_connect_attempt) < CHAR_RECONNECT_MS))
@@ -145,6 +159,7 @@ char_pipe_connect(char_pipe_t *dev, int startup)
     /* Connect or create pipe. */
     char  fmt[512];
     DWORD create_err = 0;
+retry:
     if (dev->mode != CHAR_PIPE_MODE_CLIENT) {
         dev->fd = CreateNamedPipeA(dev->path, PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_NOWAIT, 1, 65536, 65536, NMPWAIT_USE_DEFAULT_WAIT, NULL);
         if (CHAR_FD_VALID(dev->fd)) {
@@ -178,11 +193,16 @@ client:
             DWORD err = GetLastError();
             char_pipe_log(dev->log, "CreateFileA failed (%08X)\n", err);
 
-            if (dev->mode != CHAR_PIPE_MODE_CLIENT) {                              /* on auto mode, delay connect failed message to here */
-                if ((create_err == ERROR_PIPE_BUSY) && (err == ERROR_PIPE_BUSY)) { /* special case to mitigate race condition when switching modes after the other end hard resets (by deferring a retry) */
-                    msg[0] = '\0';
-                    goto errmsg;
-                }
+            /* A server which is still running may take a moment to notice that we disconnected from
+               it by hard resetting. Give it some time to do so and start listening again. On auto
+               mode, also try again if the server went away after preventing us from becoming one. */
+            uint32_t elapsed = plat_get_ticks() - now;
+            if (startup && (elapsed < CHAR_RECONNECT_MS) && ((err == ERROR_PIPE_BUSY) || ((err == ERROR_FILE_NOT_FOUND) && (create_err == ERROR_PIPE_BUSY)))) {
+                WaitNamedPipeA(dev->path, CHAR_RECONNECT_MS - elapsed);
+                goto retry;
+            }
+
+            if ((dev->mode != CHAR_PIPE_MODE_CLIENT) && (err != ERROR_PIPE_BUSY)) { /* on auto mode, delay create failed message to here */
                 if (startup)
                     ui_msgbox(MBX_ERROR, msg);
                 else
@@ -313,11 +333,9 @@ retry:
         BOOL result = PeekNamedPipe(dev->fd, NULL, len, NULL, &ret, NULL);
         if (result && (ret > 0))
             result = ReadFile(dev->fd, buf, MIN(len, ret), &ret, NULL);
-        if (result && !dev->connected) {
-            dev->connected = 1;
-        } else if (!result && (!dev->server || dev->connected)) {
+        if (!result && (!dev->server || (GetLastError() != ERROR_BAD_PIPE))) { /* ERROR_BAD_PIPE = waiting for a client */
             char_pipe_log(dev->log, "ReadFile failed (%08X)\n", GetLastError());
-            dev->connected = 0;
+            ret = 0;
             char_pipe_disconnect(dev, 1);
             if (!dev->block_connect && !connect)
 #else
@@ -355,11 +373,9 @@ char_pipe_write(uint8_t *buf, size_t len, void *priv)
 retry:
     if (CHAR_FD_VALID(dev->fd)) {
         BOOL result = WriteFile(dev->fd, buf, len, &ret, NULL);
-        if (result && !dev->connected) {
-            dev->connected = 1;
-        } else if (!result && (!dev->server || dev->connected)) {
+        if (!result && (!dev->server || (GetLastError() != ERROR_PIPE_LISTENING))) { /* ERROR_PIPE_LISTENING = waiting for a client */
             char_pipe_log(dev->log, "WriteFile failed (%08X)\n", GetLastError());
-            dev->connected = 0;
+            ret = 0;
             char_pipe_disconnect(dev, 2);
             if (!dev->block_connect && !connect)
 #else

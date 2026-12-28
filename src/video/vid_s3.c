@@ -1140,6 +1140,48 @@ s3_cpu_dest(s3_t *s3)
     return 1;
 }
 
+/* The V7 Mirage 801 and 805 keep the monitor settings in an EEPROM of 64 words, on the General
+   Output Port (CR5C bit 7 clock, bit 6 select, bit 4 data in) and a 3C8h read (bit 0 data out,
+   see s3_in()): how their BIOSes read word 0 at POST, for CR52 and CR41 bit 0. The BIOS sends the
+   93C46's 9-bit read command; the part's name is inferred from that. */
+static int
+s3_mirage_eeprom(const s3_t *s3)
+{
+    return (s3->card_type == S3_SPEA_MIRAGE_86C801) || (s3->card_type == S3_SPEA_MIRAGE_86C805);
+}
+
+/* An image read across the plane (CMD bit 1 with the CPU reading): a bit a pixel, at 8 bits a pixel or less. */
+static int
+s3_read_across(s3_t *s3)
+{
+    return (s3->accel.cmd & 0x02) && (s3->bpp == 0) && s3_cpu_dest(s3);
+}
+
+/* Its next byte (8-bit bus size) or word (16-bit): 1 for a pixel with all the planes RD_MASK
+   enables set, the first pixel in the top bit, the word's bytes exchanged with CMD bit 12.
+   A line's end takes the rest of the byte or word. */
+static uint16_t
+s3_read_across_next(s3_t *s3)
+{
+    const int      n    = (s3->accel.cmd & 0x200) ? 16 : 8;
+    const int      dir  = (s3->accel.cmd & 0x20) ? 1 : -1;
+    const uint32_t mask = s3->accel.rd_mask & (s3_accel_packed4(s3) ? 0x0f : 0xff);
+    uint16_t       ret  = 0;
+
+    for (int i = 0; i < n; i++) {
+        const uint32_t x = (s3->accel.cx + (i * dir)) & 0xfff;
+
+        ret = (ret << 1) | ((s3_accel_read_pixel(s3, s3->accel.dest + x) & mask) == mask);
+    }
+    if (n == 8)
+        ret |= ret << 8;
+    else if (s3->accel.cmd & 0x1000)
+        ret = (ret >> 8) | (ret << 8);
+
+    s3->accel_start(n, 1, 0xffffffff, 0, s3);
+    return ret;
+}
+
 static int
 s3_enable_fifo(s3_t *s3)
 {
@@ -3963,6 +4005,40 @@ s3_update_decoding(s3_t *s3)
     s3_updatemapping(s3);
 }
 
+/* Colour mode 12 of the Trio32 and Trio64V+: packed 24 bits a pixel over 3 DCLKs, with SRB bits 7-3 = 01111 and CR67
+   bits 7-4 = 0. ELSA's Winner 1000Trio/V BIOS uses it for 112h. */
+static int
+s3_trio_mode12(const s3_t *s3)
+{
+    return ((s3->chip == S3_TRIO32) || (s3->chip == S3_TRIO64V)) && ((s3->svga.seqregs[0x0b] & 0xf8) == 0x78) &&
+           !(s3->svga.crtc[0x67] & 0xf0);
+}
+
+/* The Trios' colour mode: CR67 bits 7-4, and SRB for mode 12. */
+static void
+s3_trio_bpp(s3_t *s3)
+{
+    svga_t *svga = &s3->svga;
+
+    switch (svga->crtc[0x67] >> 4) {
+        case 3:
+            svga->bpp = 15;
+            break;
+        case 5:
+            svga->bpp = 16;
+            break;
+        case 7:
+            svga->bpp = 24;
+            break;
+        case 13:
+            svga->bpp = 32;
+            break;
+        default:
+            svga->bpp = s3_trio_mode12(s3) ? 24 : 8;
+            break;
+    }
+}
+
 static void
 s3_out(uint16_t addr, uint8_t val, void *priv)
 {
@@ -4060,6 +4136,11 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
             } else if (s3->chip >= S3_VISION964) {
                 if (svga->seqaddr == 8) {
                     svga->seqregs[8] = val & 0x0f;
+                    return;
+                } else if ((svga->seqaddr == 0x0b) && (s3->chip >= S3_TRIO32)) {
+                    svga->seqregs[0x0b] = val;
+                    s3_trio_bpp(s3);
+                    svga_recalctimings(svga);
                     return;
                 } else if ((svga->seqaddr == 0xd) && (svga->seqregs[8] == 0x06)) {
                     svga->seqregs[0xd] = val;
@@ -4258,6 +4339,8 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                 case 0x5c:
                     if (s3->elsa_eeprom)
                         nmc93cxx_eeprom_write(s3->eeprom, !!(val & 0x80), !!(val & 0x40), !!(val & 0x10));
+                    else if (s3_mirage_eeprom(s3))
+                        nmc93cxx_eeprom_write(s3->eeprom, !!(val & 0x40), !!(val & 0x80), !!(val & 0x10));
 
                     if ((s3->card_type == S3_PHOENIX_VISION868) || (s3->card_type == S3_PHOENIX_VISION968) || (s3->card_type == S3_SPEA_MERCURY_P64V_RGB525)) {
                         /* The Phoenix Vision868/968 BIOSes, and the SPEA BIOS built on them,
@@ -4393,13 +4476,10 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                     s3_log("[%04X:%08X]: Write CRTC%02x=%02x.\n", CS, cpu_state.pc, svga->crtcreg, svga->crtc[svga->crtcreg]);
                     if (s3->chip == S3_86C928) {
                         if (s3->ramdac_type == BT48X) {
-                            if (val & 0x28) {
-                                svga->hwcursor_draw     = NULL;
-                                svga->dac_hwcursor_draw = bt48x_hwcursor_draw;
-                            } else {
-                                svga->hwcursor_draw     = s3_hwcursor_draw;
-                                svga->dac_hwcursor_draw = NULL;
-                            }
+                            /* The Bt485's own pointer goes by its CR2 bits 1-0 alone, CR55 bit 5 only
+                               sends the S3's to its pins (S3's Windows driver uses the DAC's in 16 colours
+                               with CR55 = 0). */
+                            svga->hwcursor_draw = (val & 0x28) ? NULL : s3_hwcursor_draw;
                         }
                     }
                     break;
@@ -4438,23 +4518,7 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
 
                 case 0x67:
                     if (s3->chip >= S3_TRIO32) {
-                        switch (val >> 4) {
-                            case 3:
-                                svga->bpp = 15;
-                                break;
-                            case 5:
-                                svga->bpp = 16;
-                                break;
-                            case 7:
-                                svga->bpp = 24;
-                                break;
-                            case 13:
-                                svga->bpp = 32;
-                                break;
-                            default:
-                                svga->bpp = 8;
-                                break;
-                        }
+                        s3_trio_bpp(s3);
                     } else if (s3->chip == S3_VISION864) {
                         switch (val >> 4) {
                             case 2:
@@ -4593,6 +4657,12 @@ s3_in(uint16_t addr, void *priv)
             /* CR55 bit 2 turns a 3C8h read into a General Input Port read, where
                the cards that drive DDC from the General Output Port read the lines
                back: SDA on bit 0, and SCL on bit 1 (miro) or bit 5 (Phoenix). */
+            if ((addr == 0x3c8) && (s3->card_type == S3_SPEA_MIRAGE_86C805) && (svga->crtc[0x5c] & 0x20)) {
+                /* The V7 Mirage VL: its settings EEPROM's data out. The BIOS reads it here with
+                   CR5C bit 5 set, and leaves CR55 and CR40 alone on the local bus (CR36 bit 1
+                   clear): the board's own select is inferred from that. */
+                return 0xfe | nmc93cxx_eeprom_read(s3->eeprom);
+            }
             if ((addr == 0x3c8) && (svga->crtc[0x55] & 0x04)) {
                 switch (s3->card_type) {
                     case S3_MIRO_TRIO64V:
@@ -4602,10 +4672,21 @@ s3_in(uint16_t addr, void *priv)
                     case S3_PHOENIX_VISION968:
                     case S3_SPEA_MERCURY_P64V_RGB525:
                         return 0xde | (i2c_gpio_get_scl(s3->i2c) << 5) | i2c_gpio_get_sda(s3->i2c);
+                    case S3_SPEA_MIRAGE_86C801:
+                        /* The settings EEPROM's data out (CR40 bit 1 enables the port with CR55's bit). */
+                        if (svga->crtc[0x40] & 0x02)
+                            return 0xfe | nmc93cxx_eeprom_read(s3->eeprom);
+                        break;
                     default:
                         break;
                 }
             }
+
+            /* With RS3 and RS2 at 0, 3C7h reads the DAC status register, which is in the S3 chip
+               and not in the RAMDAC. */
+            if ((addr == 0x3c7) && !(svga->crtc[0x55] & 0x03) && !(svga->crtc[0x43] & 0x02) &&
+                ((s3->ramdac_type == BT48X) || (s3->ramdac_type == TVP3026) || (s3->ramdac_type == IBM_RGB)))
+                return svga->dac_status;
 
             rs2 = (svga->crtc[0x55] & 0x01) || !!(svga->crtc[0x43] & 2);
             switch (s3->ramdac_type) {
@@ -4916,6 +4997,39 @@ s3_render_4bpp_highres(svga_t *svga)
     svga->crtc[0x17] = cr17;
 }
 
+/* CR43 bit 7 doubles the horizontal counts (CR00 to CR05) on the 928, the 801/805 and later, in every
+   mode: a character clock is 16 DCLKs instead of 8. CR33 bit 5 only picks the blanking, and the streams
+   processor is no exception. */
+static int
+s3_hctr_x2(const s3_t *s3)
+{
+    return (s3->chip >= S3_86C928) && (s3->svga.crtc[0x43] & 0x80);
+}
+
+/* The 928 with a Bt485: the table of the enhanced modes already counts the modes of ELSA's BIOS that set
+   CR43 bit 7 and CR33 bit 5 (101h, 103h, 112h) with the doubling. */
+static int
+s3_bt485_928(const s3_t *s3)
+{
+    return (s3->chip == S3_86C928) && (s3->ramdac_type == BT48X);
+}
+
+/* The enhanced modes that BIOSes run with CR43 bit 7 (mostly 112h), where the table of the enhanced modes
+   gives the doubled line its time itself. */
+static int
+s3_enh_x2_timed(const s3_t *s3)
+{
+    const int bpp = s3->svga.bpp;
+
+    if (s3_bt485_928(s3))
+        return 1;
+    if (s3->chip > S3_86C805I)
+        return 0;
+    if (bpp == 24) /* not the PC-9821Ap2's 928, nor the 928 PCI boards with an AV9194 */
+        return (s3->chip >= S3_86C801) || ((s3->chip == S3_86C928PCI) && (s3->svga.getclock == icd2061_getclock));
+    return (bpp > 8) && (s3->chip != S3_86C805I);
+}
+
 static void
 s3_recalctimings(svga_t *svga)
 {
@@ -4930,13 +5044,19 @@ s3_recalctimings(svga_t *svga)
         /* In this mode, the dots per clock are always 8 or 16, never 9 or 18. */
         if (!svga->scrblank && svga->attr_palette_enable)
             svga->dots_per_clock = (svga->seqregs[1] & 8) ? 16 : 8;
-    } else {
-        if (!svga->scrblank && svga->attr_palette_enable && (svga->crtc[0x43] & 0x80)) {
-            /* TODO: In case of bug reports, disable 9-dots-wide character clocks in graphics modes. */
-            svga->dots_per_clock = ((svga->seqregs[1] & 1) ? 16 : 18);
-            /* CR43 bit 7 doubles all the horizontal parameters, the display width too. */
+    }
+
+    /* CR43 bit 7 doubles the horizontal parameters, the display width and the line's length in time
+       too (the dot clock stays the clock chip's). */
+    if (s3_hctr_x2(s3)) {
+        const int enh = svga->crtc[0x3a] & 0x10;
+
+        if (!(enh && s3_bt485_928(s3) && (svga->crtc[0x33] & 0x20))) {
+            svga->dots_per_clock <<= 1;
             svga->hdisp <<= 1;
         }
+        if (!(enh && s3_enh_x2_timed(s3)))
+            svga->char_width <<= 1;
     }
 
     svga->memaddr_latch |= (s3_ma_ext(s3) << 16);
@@ -5739,12 +5859,12 @@ s3_recalctimings(svga_t *svga)
                             case SC1502X: /*SC15025 RAMDAC*/
                                 if (svga->getclock == icd2061_getclock) { /*ICD2061 clock chip*/
                                     if (svga->dots_per_clock == 16) {
-                                        svga->dots_per_clock >>= 1;
-                                        svga->hdisp = (svga->hdisp << 1) / 3;
-                                        svga->dots_per_clock = (svga->dots_per_clock << 1) / 3;
-                                        svga->clock = (svga->clock * 4.0) / 3.0;
-                                        if (svga->hdisp == 640)
-                                            s3->width = 640;
+                                        /* CR43 bit 7 has doubled the width already (ELSA's 112h on the
+                                           Winner 1000: 640 packed 24-bit pixels, 60 Hz, 2048 bytes a line, so
+                                           CR50's engine width stays). */
+                                        svga->hdisp /= 3;
+                                        svga->dots_per_clock /= 3;
+                                        svga->clock *= 2.0;
                                     }
                                 } else if (svga->getclock == av9194_getclock) { /*AV9194 clock chip*/
                                     svga->hdisp = (svga->hdisp << 1) / 3;
@@ -5794,7 +5914,8 @@ s3_recalctimings(svga_t *svga)
                     case S3_TRIO64:
                     case S3_TRIO32:
                         svga->hdisp /= 3;
-                        svga->dots_per_clock /= 3;
+                        if (!s3_trio_mode12(s3))
+                            svga->dots_per_clock /= 3;
                         break;
 
                     default:
@@ -5885,19 +6006,19 @@ s3_recalctimings(svga_t *svga)
                         svga->dots_per_clock >>= 2;
                         break;
                     case S3_VISION868:
-                        /* HCTR x2 (CR43 bit 7) has already doubled dots_per_clock but not
-                           hdisp, so undo that doubling too, or the blanking (and overscan)
-                           widths come out twice as large as the active display. */
+                        /* Two bytes a DCLK, as at 15/16 bpp. */
                         switch (s3->ramdac_type) {
                             case ATT498: /*AT&T 498 RAMDAC*/
                                 if (svga->getclock == icd2061_getclock) { /*ICD2061 clock chip*/
                                     svga->hdisp >>= 2;
-                                    svga->dots_per_clock >>= (svga->dots_per_clock == 16) ? 2 : 1;
+                                    svga->dots_per_clock >>= 2;
+                                    svga->clock /= 2.0;
                                 }
                                 break;
                             case S3_SDAC: /*S3 SDAC/GENDAC RAMDAC with its clock chip*/
                                 svga->hdisp >>= 2;
-                                svga->dots_per_clock >>= (svga->dots_per_clock == 16) ? 2 : 1;
+                                svga->dots_per_clock >>= 2;
+                                svga->clock /= 2.0;
                                 break;
                             default:
                                 break;
@@ -6017,11 +6138,6 @@ s3_trio64v_recalctimings(svga_t *svga)
     int   clk_sel             = (svga->miscout >> 2) & 3;
     int   enhanced_8bpp_modes = 0;
 
-    if (!svga->scrblank && svga->attr_palette_enable && (svga->crtc[0x43] & 0x80)) {
-        /* TODO: In case of bug reports, disable 9-dots-wide character clocks in graphics modes. */
-        svga->dots_per_clock = ((svga->seqregs[1] & 1) ? 16 : 18);
-    }
-
     if ((svga->crtc[0x33] & 0x20) ||((svga->crtc[0x67] & 0xc) == 0xc)) {
         /* In this mode, the dots per clock are always 8 or 16, never 9 or 18. */
         if (!svga->scrblank && svga->attr_palette_enable)
@@ -6029,6 +6145,12 @@ s3_trio64v_recalctimings(svga_t *svga)
     }
 
     svga->hdisp = svga->hdisp_old;
+    if (s3_hctr_x2(s3)) {
+        /* CR43 bit 7 doubles the horizontal counts, the line's length in time too. */
+        svga->dots_per_clock <<= 1;
+        svga->hdisp <<= 1;
+        svga->char_width <<= 1;
+    }
     if (svga->crtc[0x5d] & 0x01)
         svga->htotal |= 0x100;
     if (svga->crtc[0x5d] & 0x02) {
@@ -6146,6 +6268,12 @@ s3_trio64v_recalctimings(svga_t *svga)
                     break;
                 case 24:
                     svga->render = svga_render_24bpp_highres;
+                    if (s3_trio_mode12(s3)) {
+                        /* Three DCLKs a pixel; CR43 bit 7 doubles the counts (ELSA's 112h). */
+                        svga->hdisp          = (svga->hdisp_time * ((svga->crtc[0x43] & 0x80) ? 16 : 8)) / 3;
+                        svga->dots_per_clock = (svga->crtc[0x43] & 0x80) ? 16 : 8;
+                        break;
+                    }
                     svga->hdisp /= 3;
                     svga->dots_per_clock /= 3;
                     break;
@@ -6784,9 +6912,13 @@ s3_accel_in(uint16_t port, void *priv)
                 temp |= 0x02;
                 s3->force_busy = 0;
             }
+            /* RDT AVA stays set until the last of the image is read: a driver may poll it before
+               each read. */
             if (s3->data_available) {
-                temp |= 0x01;
-                s3->data_available = 0;
+                if (s3_cpu_dest(s3) && (s3->accel.sy >= 0))
+                    temp |= 0x01;
+                else
+                    s3->data_available = 0;
             }
             s3_log("Read port=%04x, val=%02x.\n", port, temp);
             return temp;
@@ -7576,6 +7708,13 @@ s3_accel_in(uint16_t port, void *priv)
         case 0xe2e8:
             if (!s3_cpu_dest(s3))
                 break;
+            if (s3_read_across(s3)) {
+                const uint16_t bits = s3_read_across_next(s3);
+
+                s3->accel.pix_trans[0] = bits & 0xff;
+                s3->accel.pix_trans[1] = bits >> 8;
+                return s3->accel.pix_trans[0];
+            }
             READ_PIXTRANS_BYTE_IO(0);
             if (s3->accel.cmd & 0x100) {
                 switch (s3->accel.cmd & 0x600) {
@@ -7608,6 +7747,12 @@ s3_accel_in(uint16_t port, void *priv)
         case 0xe2e9:
             if (!s3_cpu_dest(s3))
                 break;
+            if (s3_read_across(s3)) {
+                /* A 16-bit bus size: the word's other byte. */
+                if (!(s3->accel.cmd & 0x200))
+                    s3->accel.pix_trans[1] = s3_read_across_next(s3) & 0xff;
+                return s3->accel.pix_trans[1];
+            }
             READ_PIXTRANS_BYTE_IO(1);
             if (s3->accel.cmd & 0x100) {
                 switch (s3->accel.cmd & 0x600) {
@@ -7720,7 +7865,9 @@ s3_accel_in_w(uint16_t port, void *priv)
         return 0xffff;
 
     if (port_pixtrans) {
-        if (s3_cpu_dest(s3)) {
+        if (s3_read_across(s3))
+            temp = s3_read_across_next(s3);
+        else if (s3_cpu_dest(s3)) {
             READ_PIXTRANS_WORD
 
             s3_log("PIXTRANS WORD READ=%04x.\n", s3->accel.cmd);
@@ -7774,7 +7921,10 @@ s3_accel_in_l(UNUSED(uint16_t port), void *priv)
     if (!s3->enable_8514)
         return 0xffffffff;
 
-    if (s3_cpu_dest(s3)) {
+    if (s3_read_across(s3)) {
+        temp = s3_read_across_next(s3);
+        temp |= (uint32_t) s3_read_across_next(s3) << 16;
+    } else if (s3_cpu_dest(s3)) {
         READ_PIXTRANS_LONG
 
         s3_log("PIXTRANS LONG READ=%04x.\n", s3->accel.cmd);
@@ -8154,6 +8304,8 @@ s3_accel_read(uint32_t addr, void *priv)
     } else {
         if (addr & 0x8000) {
             temp = s3_accel_in(addr & 0xffff, priv);
+        } else if (s3_read_across(s3)) {
+            temp = s3_read_across_next(s3) & 0xff;
         } else if (s3_cpu_dest(s3)) {
             READ_PIXTRANS_BYTE_MM
 
@@ -8229,6 +8381,8 @@ s3_accel_read_w(uint32_t addr, void *priv)
                 temp = s3_accel_read((addr & 0xfffe), priv);
                 temp |= s3_accel_read((addr & 0xfffe) + 1, priv) << 8;
             }
+        } else if (s3_read_across(s3)) {
+            temp = s3_read_across_next(s3);
         } else if (s3_cpu_dest(s3)) {
             READ_PIXTRANS_WORD
 
@@ -8417,6 +8571,9 @@ s3_accel_read_l(uint32_t addr, void *priv)
             temp |= s3_accel_read((addr & 0xfffc) + 1, priv) << 8;
             temp |= s3_accel_read((addr & 0xfffc) + 2, priv) << 16;
             temp |= s3_accel_read((addr & 0xfffc) + 3, priv) << 24;
+        } else if (s3_read_across(s3)) {
+            temp = s3_read_across_next(s3);
+            temp |= (uint32_t) s3_read_across_next(s3) << 16;
         } else if (s3_cpu_dest(s3)) {
             READ_PIXTRANS_LONG
 
@@ -9961,7 +10118,7 @@ s3_accel_start(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_data, vo
     if ((s3->accel.cmd & 0x100) && (s3_cpu_src(s3) || (s3_cpu_dest(s3))) && (!cpu_input || (s3_enable_fifo(s3) == 0)))
         s3->force_busy = 1;
 
-    if (cpu_input && s3_accel_packed4(s3) &&
+    if (cpu_input && !s3_read_across(s3) && s3_accel_packed4(s3) &&
         ((((s3->accel.multifunc[0xa] & 0xc0) != 0x80) && !(s3->accel.cmd & 0x02)) ||
          (((s3->accel.frgd_mix & 0x60) == 0x40) && ((s3->accel.bkgd_mix & 0x60) == 0x40)))) {
         /* Expand up to eight nibbles for the byte-oriented drawing loops. */
@@ -11758,6 +11915,7 @@ s3_disable_handlers(s3_t *s3)
     s3->reset_state->bios_rom.mapping = s3->bios_rom.mapping;
 
     s3->reset_state->svga.timer       = s3->svga.timer;
+    svga_save_attached(&s3->reset_state->svga, &s3->svga);
 
     memset(s3->svga.vram, 0x00, s3->svga.vram_max + 8);
     memset(s3->svga.changedvram, 0x00, (s3->svga.vram_max >> 12) + 1);
@@ -12788,6 +12946,7 @@ s3_init(const device_t *info)
             svga->crtc[0x5a]  = 0x0a;
             svga->ramdac      = device_add(&bt485_ramdac_device);
             s3->ramdac_type   = BT48X;
+            svga->dac_hwcursor_draw = bt48x_hwcursor_draw;
             svga->clock_gen   = device_add(&ics9161_device);
             svga->getclock    = ics9161_getclock;
             s3->elsa_eeprom   = 1;
@@ -12805,6 +12964,7 @@ s3_init(const device_t *info)
             svga->crtc[0x5a]  = 0x0a;
             svga->ramdac      = device_add(&bt485_ramdac_device);
             s3->ramdac_type   = BT48X;
+            svga->dac_hwcursor_draw = bt48x_hwcursor_draw;
             svga->clock_gen   = device_add(&ics2494an_305_device);
             svga->getclock    = ics2494_getclock;
             break;
@@ -13127,6 +13287,15 @@ s3_init(const device_t *info)
         params.type             = NMC_93C46_x16_64;
         params.default_content  = s3->eeprom_data;
         params.filename         = fn;
+        snprintf(fn, sizeof(fn), "nmc93cxx_eeprom_%s_%d.nvr", info->internal_name, s3->eeprom_inst);
+        s3->eeprom = device_add_inst_params(&nmc93cxx_device, s3->eeprom_inst, &params);
+    } else if (s3_mirage_eeprom(s3)) {
+        /* Blank: the BIOS then takes its default refresh rates. */
+        s3->eeprom_inst = device_get_instance();
+        memset(s3->eeprom_data, 0xff, sizeof(s3->eeprom_data));
+        params.type            = NMC_93C46_x16_64;
+        params.default_content = s3->eeprom_data;
+        params.filename        = fn;
         snprintf(fn, sizeof(fn), "nmc93cxx_eeprom_%s_%d.nvr", info->internal_name, s3->eeprom_inst);
         s3->eeprom = device_add_inst_params(&nmc93cxx_device, s3->eeprom_inst, &params);
     }

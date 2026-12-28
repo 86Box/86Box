@@ -26,6 +26,7 @@ add_library(dev OBJECT
     cartridge.c
     cassette.c
     clock_ics9xxx.c
+    courier_isa.c
     dell_jumper.c
     gal16v8.c
     hasp.c
@@ -127,10 +128,17 @@ add_library(dev OBJECT
     unittester.c
     zenith_scratchpad.c
     lightpen_pxl380.c
+    virtio/virtio.c
+    virtio/virtio_balloon.c
+    virtio/virtio_blk.c
+    virtio/virtio_net.c
+    virtio/virtio_rng.c
+    virtio/virtio_scsi.c
     ../pcmcia/pcmcia.c
     ../pcmcia/pcic_exca.c
     ../pcmcia/pcic_pd6722.c
     ../pcmcia/pcic_pd6729.c
+    ../pcmcia/pcic_pci1131.c
     ../pcmcia/pcic_vg469.c
     ../pcmcia/net_te100pc16.c
     ../pcmcia/pccard_cis.c

@@ -139,6 +139,25 @@ svga_set_poll(svga_t *svga)
         timer_enable(&svga->timer);
 }
 
+/* For a card whose reset puts back a copy of its state from when it was
+   created: save in that copy what an 8514/A or XGA attached to the card since
+   then has put into its SVGA state. */
+void
+svga_save_attached(svga_t *reset_state, const svga_t *svga)
+{
+    reset_state->dev8514       = svga->dev8514;
+    reset_state->ext8514       = svga->ext8514;
+    reset_state->clock_gen8514 = svga->clock_gen8514;
+    reset_state->getclock8514  = svga->getclock8514;
+    reset_state->clock_8514    = svga->clock_8514;
+    reset_state->render8514    = svga->render8514;
+
+    reset_state->timing     = svga->timing; /* the XGA puts its own there */
+    reset_state->xga        = svga->xga;
+    reset_state->clock_xga  = svga->clock_xga;
+    reset_state->render_xga = svga->render_xga;
+}
+
 void
 svga_set_override(svga_t *svga, int val)
 {
@@ -1081,6 +1100,10 @@ svga_recalctimings(svga_t *svga)
     } else
         svga->dots_per_clock = 1;
 
+    /* A card whose 24-bit pixels take three clocks sets this to 3: a character clock is
+       then 8/3 pixels, which dots_per_clock alone can't hold. */
+    svga->clocks_per_dot = 1;
+
     svga->multiplier = 1.0;
 
     svga->hsync_ext  = 0;
@@ -1096,6 +1119,11 @@ svga_recalctimings(svga_t *svga)
 
     if (xga_active && (svga->xga != NULL))
         xga_recalctimings(svga);
+
+    /* Only lines whose memory changes are drawn, so after a mode change the
+       others would keep what was on the screen before. */
+    if (ibm8514_active && (svga->dev8514 != NULL))
+        ibm8514_redraw(svga);
 
     svga->vblankend = (int) (((uint32_t) svga->vblankstart & 0xffffff80) | (svga->crtc[0x16] & 0x7f));
     if (svga->vblankend <= svga->vblankstart)
@@ -1153,13 +1181,13 @@ svga_recalctimings(svga_t *svga)
         }
 
         const uint32_t hd = svga->hdisp;
-        svga->hdisp -= (svga->hblank_sub * svga->dots_per_clock);
+        svga->hdisp -= (svga->hblank_sub * svga->dots_per_clock) / svga->clocks_per_dot;
 
-        const uint32_t non_blanked = (svga->hblankstart + 1 - svga->hblank_sub) * svga->dots_per_clock;
+        const uint32_t non_blanked = ((svga->hblankstart + 1 - svga->hblank_sub) * svga->dots_per_clock) / svga->clocks_per_dot;
         svga->hdisp = MIN(svga->hdisp, non_blanked);
 
-        svga->left_overscan = svga->x_add = (int) ((uint32_t) svga->htotal - adj_dot - hadj - 1) * svga->dots_per_clock;
-        svga->monitor->mon_overscan_x = (int) ((uint32_t) svga->x_add + ((uint32_t) svga->hblankstart * (uint32_t) svga->dots_per_clock) - hd + (uint32_t) svga->dots_per_clock);
+        svga->left_overscan = svga->x_add = ((int) ((uint32_t) svga->htotal - adj_dot - hadj - 1) * svga->dots_per_clock) / svga->clocks_per_dot;
+        svga->monitor->mon_overscan_x = (int) ((uint32_t) svga->x_add + ((((uint32_t) svga->hblankstart + 1) * (uint32_t) svga->dots_per_clock) / (uint32_t) svga->clocks_per_dot) - hd);
         /* Compensate for the HDISP code above. */
         if (svga->crtc[1] & 1)
             svga->monitor->mon_overscan_x++;
@@ -1476,6 +1504,7 @@ svga_recalctimings(svga_t *svga)
         video_force_resize_set_monitor(1, svga->monitor);
 
     svga->force_shifter_bypass = 0;
+    svga->hdisp_doubled        = 0;
     /* A double-scanned low resolution mode (320 pixels on 400 or more lines,
        or 400 on 600 scanned twice: the 320x200, 320x240 and 400x300 VESA
        modes of the Mach64 BIOSes) is drawn twice as wide, keeping 4:3. */
@@ -1483,6 +1512,7 @@ svga_recalctimings(svga_t *svga)
         (((svga->hdisp == 320) && (svga->dispend >= 400)) ||
          ((svga->hdisp == 400) && (svga->dispend >= 600) && ((svga->rowcount == 1) || svga->linedbl)))) {
         svga->hdisp <<= 1;
+        svga->hdisp_doubled = 1;
         if (svga->render == svga_render_8bpp_clone_highres)
             svga->render = svga_render_8bpp_clone_lowres;
         else if (svga->render == svga_render_16bpp_highres)
@@ -1499,8 +1529,10 @@ svga_recalctimings(svga_t *svga)
             svga->render = svga_render_8bpp_lowres;
             svga->force_shifter_bypass = 1;
         }
-        else
+        else {
             svga->hdisp >>= 1;
+            svga->hdisp_doubled = 0;
+        }
     }
 
     if (disable_doubling) {
@@ -1584,6 +1616,33 @@ svga_recalctimings(svga_t *svga)
         svga->y_add = 240;
 }
 
+/* The cards draw their pointer a pixel a dot. Where svga_recalctimings() has a mode drawn twice as
+   wide, the line is halved for the card, and what it changed there is put back twice as wide. */
+static void
+svga_draw_pointer(svga_t *svga, void (*draw)(svga_t *svga, int displine), int displine)
+{
+    uint32_t *line = svga->monitor->target_buffer->line[displine];
+    uint32_t  wide[2048];
+    uint32_t  half[1024];
+    const int x0 = svga->x_add;
+    const int w  = svga->hdisp >> 1;
+
+    if (!svga->hdisp_doubled || (x0 < 0) || ((x0 + svga->hdisp) > 2048)) {
+        draw(svga, displine);
+        return;
+    }
+
+    memcpy(wide, line, sizeof(wide));
+    for (int x = 0; x < w; x++)
+        half[x] = line[x0 + x] = wide[x0 + (x << 1)];
+    draw(svga, displine);
+    for (int x = 0; x < w; x++) {
+        if (line[x0 + x] != half[x])
+            wide[x0 + (x << 1)] = wide[x0 + (x << 1) + 1] = line[x0 + x];
+    }
+    memcpy(line, wide, sizeof(wide));
+}
+
 static void
 svga_do_render(svga_t *svga)
 {
@@ -1635,7 +1694,7 @@ svga_do_render(svga_t *svga)
 
     if (svga->dac_hwcursor_on) {
         if (!hidden && !SVGA_SCREEN_OFF(svga) && svga->dac_hwcursor_draw)
-            svga->dac_hwcursor_draw(svga, (svga->displine + svga->y_add + ((svga->dac_hwcursor_latch.y >= 0) ? 0 : svga->dac_hwcursor_latch.y)) & 2047);
+            svga_draw_pointer(svga, svga->dac_hwcursor_draw, (svga->displine + svga->y_add + ((svga->dac_hwcursor_latch.y >= 0) ? 0 : svga->dac_hwcursor_latch.y)) & 2047);
         svga->dac_hwcursor_on--;
         if (svga->dac_hwcursor_on && svga->interlace)
             svga->dac_hwcursor_on--;
@@ -1643,7 +1702,7 @@ svga_do_render(svga_t *svga)
 
     if (svga->hwcursor_on) {
         if (!hidden && !SVGA_SCREEN_OFF(svga) && svga->hwcursor_draw)
-            svga->hwcursor_draw(svga, (svga->displine + svga->y_add + ((svga->hwcursor_latch.y >= 0) ? 0 : svga->hwcursor_latch.y)) & 2047);
+            svga_draw_pointer(svga, svga->hwcursor_draw, (svga->displine + svga->y_add + ((svga->hwcursor_latch.y >= 0) ? 0 : svga->hwcursor_latch.y)) & 2047);
 
         svga->hwcursor_on--;
         if (svga->hwcursor_on && svga->interlace)
@@ -2416,7 +2475,7 @@ svga_write_common(uint32_t addr, uint8_t val, uint8_t linear, void *priv)
     }
 
     if (!(svga->gdcreg[6] & 1))
-        svga->fullchange = 2;
+        svga->fullchange = svga->monitor->mon_changeframecount;
 
     if ((svga->adv_flags & FLAG_ADDR_BY16) && (svga->writemode == 4 || svga->writemode == 5))
         addr <<= 4;
@@ -2551,7 +2610,8 @@ svga_read_common(uint32_t addr, uint8_t linear, void *priv)
         if (svga->chain2_read)
             readplane = (readplane & 2) | (addr & 1);
         addr = svga_planar_address(svga, addr, svga->chain2_read, linear);
-        if (svga_ibm_128k(svga, linear) || (svga->chain2_read && svga->chain2_page_select))
+        if (svga_ibm_128k(svga, linear) ||
+            (svga->chain2_read && (svga->chain2_page_select || (svga->adv_flags & FLAG_CHAIN2_LATCH))))
             latch_addr = addr;
     }
 
@@ -2858,6 +2918,12 @@ svga_doblit(int wx, int wy, svga_t *svga)
     if (ys_temp < 32)
         ys_temp = 200;
 
+    if (svga->panel_blit && svga->panel_blit(svga, x_start, y_start, xs_temp, ys_temp)) {
+        if (svga->vertical_linedbl)
+            svga->y_add >>= 1;
+        return;
+    }
+
     if ((svga->crtc[0x17] & 0x80) && ((xs_temp != svga->monitor->mon_xsize) || (ys_temp != svga->monitor->mon_ysize) || video_force_resize_get_monitor(svga->monitor))) {
         /* Screen res has changed.. fix up, and let them know. */
         svga->monitor->mon_xsize = xs_temp;
@@ -2961,7 +3027,7 @@ svga_write_planar(svga_t *svga, uint32_t addr, uint32_t val, int nbytes, uint8_t
         }
 
         if (text)
-            svga->fullchange = 2;
+            svga->fullchange = svga->monitor->mon_changeframecount;
 
         if (chain4_byte) {
             writemask2 &= 1 << (a & 3);
@@ -3156,6 +3222,39 @@ svga_readb_linear(uint32_t addr, void *priv)
     return svga->vram[addr & svga->vram_mask];
 }
 
+/* On the NM2093 each part of a planar read within an aligned dword
+   selects one latch group. A single byte selects itself, multiple bytes
+   select the high byte of the last word touched. Process the high part
+   first so the low part supplies the latches for a subsequent VGA write.
+   The caller accounts for the timing of the entire access. */
+static uint32_t
+svga_nm_read_planar(svga_t *svga, uint32_t addr, unsigned int width)
+{
+    uint32_t value = 0;
+
+    while (width) {
+        const uint32_t last  = addr + width - 1;
+        const uint32_t first = (last & ~3u) > addr ? (last & ~3u) : addr;
+        const uint32_t lane  = first == last ? last : (last | 1u);
+
+        if (svga->readmode) {
+            /* Color compare is shared by all bytes in this part. */
+            const uint32_t compare = svga_read_common(lane, 0, svga);
+
+            for (uint32_t i = first; i <= last; i++)
+                value |= compare << ((i - addr) * 8);
+        } else {
+            for (uint32_t i = first; i <= last; i++)
+                value |= (uint32_t) svga_read_common(i, 0, svga) << ((i - addr) * 8);
+            if (lane != last)
+                (void) svga_read_common(lane, 0, svga);
+        }
+        width = first - addr;
+    }
+
+    return value;
+}
+
 uint16_t
 svga_readw_common(uint32_t addr, uint8_t linear, void *priv)
 {
@@ -3163,7 +3262,12 @@ svga_readw_common(uint32_t addr, uint8_t linear, void *priv)
 
     if (!svga->fast) {
         int      bus_cycles = cycles - svga_slow_charge(svga, video_timing_get(&svga->timing)->read_w, video_timing_get(&svga->timing)->read_b);
-        uint16_t ret        = svga_read_common(addr, linear, priv) | (svga_read_common(addr + 1, linear, priv) << 8);
+        uint16_t ret;
+
+        if ((svga->adv_flags & FLAG_NM_WIDE_READ) && !linear && !svga->chain4 && !svga->fb_only)
+            ret = svga_nm_read_planar(svga, addr, 2);
+        else
+            ret = svga_read_common(addr, linear, priv) | (svga_read_common(addr + 1, linear, priv) << 8);
         cycles              = bus_cycles;
         return ret;
     }
@@ -3215,7 +3319,12 @@ svga_readl_common(uint32_t addr, uint8_t linear, void *priv)
 
     if (!svga->fast) {
         int      bus_cycles = cycles - svga_slow_charge(svga, video_timing_get(&svga->timing)->read_l, video_timing_get(&svga->timing)->read_b);
-        uint32_t ret        = svga_read_common(addr, linear, priv) | (svga_read_common(addr + 1, linear, priv) << 8) | (svga_read_common(addr + 2, linear, priv) << 16) | (svga_read_common(addr + 3, linear, priv) << 24);
+        uint32_t ret;
+
+        if ((svga->adv_flags & FLAG_NM_WIDE_READ) && !linear && !svga->chain4 && !svga->fb_only)
+            ret = svga_nm_read_planar(svga, addr, 4);
+        else
+            ret = svga_read_common(addr, linear, priv) | (svga_read_common(addr + 1, linear, priv) << 8) | (svga_read_common(addr + 2, linear, priv) << 16) | (svga_read_common(addr + 3, linear, priv) << 24);
         cycles              = bus_cycles;
         return ret;
     }

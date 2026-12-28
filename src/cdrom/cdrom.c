@@ -127,10 +127,6 @@ static char *               cdrom_modes[4]        = { "Mode 1", "Mode 2", "CD-I/
 static uint8_t              cdrom_mode_masks[14]  = { 0x0f, 0x00, 0x01, 0x02, 0x04, 0x08, 0x00, 0x00,
                                                       0x05, 0x05, 0x04, 0x04, 0x0c, 0x0c };
 
-static uint8_t              status_codes[2][16]   = { { 0x13, 0x15, 0x15, 0x15, 0x12, 0x11, 0x13, 0x13,
-                                                        0x12, 0x15, 0x15, 0x15, 0x15, 0x15, 0x15, 0x15 },
-                                                      { 0x00, 0x00, 0x00, 0x00, 0x15, 0x11, 0x00, 0x00,
-                                                        0x15, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } };
 static int                  mult                  = 1;
 static int                  part                  = 0;
 static int                  ecc_diff              = 288;
@@ -1429,6 +1425,7 @@ cdrom_drive_reset(cdrom_t *dev)
         dev->real_speed  = dev->speed;
     else
         dev->real_speed  = cdrom_get_speed(dev->type);
+    dev->disc_speed = 0;
 
     dev->write_speed = cdrom_get_write_speed(dev->type);
 }
@@ -1855,10 +1852,9 @@ cdrom_get_disc_read_speed(const cdrom_t *dev)
     return speed;
 }
 
-/* Returns the speed that should be used for transfer-rate calculations
-   given the currently inserted media. */
+/* The most the drive does with the disc in it, counted in that disc's own 1x. */
 int
-cdrom_get_active_speed(const cdrom_t *dev)
+cdrom_get_full_speed(const cdrom_t *dev)
 {
     const int speed = cdrom_get_disc_read_speed(dev);
 
@@ -1884,14 +1880,34 @@ cdrom_get_active_speed(const cdrom_t *dev)
         case CD_STATUS_HOLD:
             /* A CD-R or CD-RW the drive reads slower than a pressed CD. */
             if ((speed > 0) && (speed < cdrom_get_speed(dev->type)))
-                return MIN(dev->cur_speed, speed);
+                return speed;
             break;
         default:
             break;
     }
 
-    /* Use the currently selected CD speed.*/
-    return dev->cur_speed;
+    return (cdrom_get_speed(dev->type) == -1) ? dev->speed : cdrom_get_speed(dev->type);
+}
+
+/* Returns the speed that should be used for transfer-rate calculations
+   given the currently inserted media. */
+int
+cdrom_get_active_speed(const cdrom_t *dev)
+{
+    const int full = cdrom_get_full_speed(dev);
+
+    switch (dev->cd_status) {
+        case CD_STATUS_DVD:
+        case CD_STATUS_HDDVD:
+        case CD_STATUS_BLURAY:
+            return (dev->disc_speed > 0) ? MIN(dev->disc_speed, full) : full;
+        default:
+            break;
+    }
+
+    /* A CD-R or CD-RW the drive reads slower than a pressed CD. */
+    const int cd = (cdrom_get_speed(dev->type) == -1) ? dev->speed : cdrom_get_speed(dev->type);
+    return (full < cd) ? MIN(dev->cur_speed, full) : dev->cur_speed;
 }
 
 /** @return The speed a write to the disc in the drive goes at. */
@@ -2165,15 +2181,18 @@ cdrom_dpm_period(cdrom_t *dev, const int num)
 
     const double now  = cdrom_now_us();
     double       turn_us_1x;
+    int          speed = cdrom_get_active_speed(dev);
 
     if ((dev->cd_status == CD_STATUS_HDDVD) || (dev->cd_status == CD_STATUS_BLURAY))
         turn_us_1x = 74700.0;
     else if (dev->cd_status == CD_STATUS_DVD)
         turn_us_1x = 104000.0;
-    else
+    else {
         turn_us_1x = 260000.0;
+        speed      = dev->cur_speed;
+    }
 
-    const double turn_us = turn_us_1x / (double) dev->cur_speed;
+    const double turn_us = turn_us_1x / (double) MAX(speed, 1);
 
     /* Rotational latency (in us) to reach seek_lba from current head angle, plus extra turns for long seeks. */
     double seek = 0.0;
@@ -2248,8 +2267,9 @@ cdrom_audio_restart(cdrom_t *dev)
 void
 cdrom_stop(cdrom_t *dev)
 {
-    if (dev->cd_status > CD_STATUS_DVD)
-        dev->cd_status = CD_STATUS_STOPPED;
+    /* Only a CD stops: other discs keep their type, and a disc just put in stays new. */
+    if (CD_STATUS_IS_AUDIO(dev->cd_status))
+        dev->cd_status = CD_STATUS_STOPPED | (dev->cd_status & CD_STATUS_TRANSITION);
 
     /* Sectors still on their way to the audio thread are not played. */
     __atomic_add_fetch(&dev->audio_gen, 1, __ATOMIC_RELEASE);
@@ -2799,10 +2819,22 @@ cdrom_audio_pause_resume(cdrom_t *dev, const uint8_t resume)
 uint8_t
 cdrom_get_current_status(const cdrom_t *dev)
 {
-    const uint8_t ret = status_codes[dev->is_chinon]
-                                    [dev->cd_status & CD_STATUS_MASK];
+    switch (dev->cd_status & CD_STATUS_MASK) {
+        case CD_STATUS_PLAYING:
+            return 0x11;
 
-    return ret;
+        case CD_STATUS_PAUSED:
+        case CD_STATUS_HOLD:
+            return dev->is_chinon ? 0x15 : 0x12;
+
+        case CD_STATUS_EMPTY:
+        case CD_STATUS_STOPPED:
+        case CD_STATUS_PLAYING_COMPLETED:
+            return dev->is_chinon ? 0x00 : 0x13;
+
+        default:
+            return dev->is_chinon ? 0x00 : 0x15;
+    }
 }
 
 /* Policenauts waits for relative Q time to decrease after the logo jingle.
@@ -4920,6 +4952,7 @@ cdrom_insert(const uint8_t id)
 
     dev->cached_sector = -1;
     dev->subc_sector = -1;
+    dev->disc_speed = 0; /* a new disc runs as fast as it goes */
 
     if (dev->bus_type && dev->insert)
         dev->insert(dev->priv);

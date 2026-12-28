@@ -446,6 +446,176 @@ TEST_F(MediaTest, NecAtapiRead10PhaseSize)
     }
 }
 
+/*
+ * Reads at the end of the disc. The backend, like an image, has nothing past
+ * the last block. Windows 9x reads 8 KB at a time, also across the end, and
+ * took a read that ended there without data or an error for a good one.
+ */
+class DiscEndTest : public MediaTest {
+protected:
+    enum Transfer { SCSI, PIO, DMA };
+
+    const uint32_t last = kCd.sectors;
+    ide_t          ide{};
+    ide_tf_t       tf{};
+    Transfer       how = SCSI;
+
+    void setUp(const Transfer transfer)
+    {
+        how           = transfer;
+        ide           = {};
+        tf            = {};
+        ide.tf        = &tf;
+        ide_drives[0] = &ide;
+        attach("86cd", 1, (how == SCSI) ? CDROM_BUS_SCSI : CDROM_BUS_ATAPI);
+        insert(kCd);
+        ops.read_sector = [](const void *, uint8_t *buffer, uint32_t lba) {
+            if (lba > kCd.sectors)
+                return 0;
+            std::memset(buffer, static_cast<int>(lba & 0xff), RAW_SECTOR_SIZE);
+            buffer[15] = 1; /* Mode 1 */
+            return 2;       /* Synthesized sector without EDC. */
+        };
+        /* Past UNIT ATTENTION. */
+        command({ 0x00 });
+        command({ 0x00 });
+    }
+
+    ~DiscEndTest() override
+    {
+        ide_drives[0] = nullptr;
+    }
+
+    void command(const std::array<uint8_t, 12> &cdb)
+    {
+        tf.request_length = 65534;
+        tf.features       = (how == DMA) ? 1 : 0;
+        if (how == SCSI) {
+            scsi_devices[0][0].buffer_length = -1;
+            scsi_devices[0][0].command(reinterpret_cast<scsi_common_t *>(dev), cdb.data());
+        } else
+            ide.packet_command(ide.sc, cdb.data());
+    }
+
+    void read10(const uint32_t lba, const int count)
+    {
+        command({ 0x28, 0, static_cast<uint8_t>(lba >> 24), static_cast<uint8_t>(lba >> 16),
+                  static_cast<uint8_t>(lba >> 8), static_cast<uint8_t>(lba), 0,
+                  static_cast<uint8_t>(count >> 8), static_cast<uint8_t>(count) });
+    }
+
+    void read12(const uint32_t lba, const uint32_t count)
+    {
+        command({ 0xa8, 0, static_cast<uint8_t>(lba >> 24), static_cast<uint8_t>(lba >> 16),
+                  static_cast<uint8_t>(lba >> 8), static_cast<uint8_t>(lba),
+                  static_cast<uint8_t>(count >> 24), static_cast<uint8_t>(count >> 16),
+                  static_cast<uint8_t>(count >> 8), static_cast<uint8_t>(count) });
+    }
+
+    /* The drive has the whole read, block for block. */
+    void expectData(const uint32_t lba, const int count, const int size = 2048)
+    {
+        ASSERT_EQ(dev->packet_status, (how == PIO) ? PHASE_DATA_IN : PHASE_DATA_IN_DMA);
+        while ((how == DMA) && (dev->sector_len > 0)) { /* A sector for each transfer. */
+            ide.read(ide.sc);
+            ASSERT_EQ(dev->packet_status, PHASE_DATA_IN_DMA);
+        }
+        EXPECT_EQ(dev->buffer_pos, static_cast<uint32_t>(count * size));
+        for (int i = 0; i < count; i++) {
+            const uint8_t want = ((lba + i) * size / 2048) & 0xff;
+
+            EXPECT_EQ(dev->buffer[i * size], want) << "block " << i;
+            EXPECT_EQ(dev->buffer[((i + 1) * size) - 1], want) << "block " << i;
+        }
+        command({ 0x00 }); /* Done with it. */
+    }
+
+    void expectError(const int key, const int asc)
+    {
+        EXPECT_EQ(dev->packet_status, PHASE_ERROR);
+        EXPECT_TRUE(dev->tf->status & ERR_STAT);
+        EXPECT_EQ(dev->sense[2] & 0x0f, key);
+        EXPECT_EQ(dev->sense[12], asc);
+        EXPECT_EQ(dev->buffer_pos, 0u) << "data before the error";
+    }
+
+    void expectOutOfRange(const uint32_t first)
+    {
+        expectError(SENSE_ILLEGAL_REQUEST, ASC_LBA_OUT_OF_RANGE);
+        EXPECT_EQ((dev->sense[3] << 24) | (dev->sense[4] << 16) | (dev->sense[5] << 8) | dev->sense[6],
+                  static_cast<int>(first));
+    }
+};
+
+TEST_F(DiscEndTest, ReadsUpToTheLastBlock)
+{
+    for (const Transfer t : { SCSI, PIO, DMA }) {
+        SCOPED_TRACE(t);
+        setUp(t);
+        read10(last, 1);
+        expectData(last, 1);
+        read10(last - 3, 4);
+        expectData(last - 3, 4);
+        read12(last - 15, 16);
+        expectData(last - 15, 16);
+    }
+}
+
+TEST_F(DiscEndTest, ReadsAcrossTheEndFailWithoutData)
+{
+    for (const Transfer t : { SCSI, PIO, DMA }) {
+        SCOPED_TRACE(t);
+        for (const auto &[lba, count] : std::vector<std::pair<uint32_t, int>> {
+                 { last - 2, 4 }, { last, 2 }, { last - 14, 16 }, { last + 1, 1 }, { last + 100, 4 } }) {
+            SCOPED_TRACE(lba);
+            setUp(t);
+            read10(lba, count);
+            expectOutOfRange(std::max(lba, last + 1));
+            /* Then the guest reads what there is, block by block. */
+            if (lba <= last) {
+                read10(lba, 1);
+                expectData(lba, 1);
+            }
+        }
+        setUp(t);
+        read12(last, 0xffffffff);
+        expectOutOfRange(last + 1);
+    }
+}
+
+TEST_F(DiscEndTest, SmallBlocksReachTheEndOfTheDisc)
+{
+    for (const Transfer t : { SCSI, PIO, DMA }) {
+        SCOPED_TRACE(t);
+        const uint32_t end = (last + 1) * 4;
+
+        setUp(t);
+        drv->sector_size  = 512;
+        dev->sector_type  = 0x48;
+        dev->sector_flags = 0x0010;
+        read10(end - 4, 4);
+        expectData(end - 4, 4, 512);
+        read10(end - 1, 2);
+        expectOutOfRange(end);
+    }
+}
+
+/* Whatever the reason, a read that fails says so. */
+TEST_F(DiscEndTest, FailedReadsNeverEndAsGood)
+{
+    for (const Transfer t : { SCSI, PIO, DMA }) {
+        SCOPED_TRACE(t);
+        setUp(t);
+        ops.read_sector = [](const void *, uint8_t *, uint32_t) { return 0; };
+        read10(100, 1);
+        expectError(SENSE_ILLEGAL_REQUEST, ASC_ILLEGAL_MODE_FOR_THIS_TRACK);
+        ops.read_sector = [](const void *, uint8_t *, uint32_t) { return -1; };
+        read10(200, 1);
+        EXPECT_EQ(dev->packet_status, PHASE_ERROR);
+        EXPECT_NE(dev->sense[2] & 0x0f, SENSE_NONE);
+    }
+}
+
 TEST_F(MediaTest, NecScsiInquiryVersion)
 {
     const uint8_t cdb[12] = { 0x12, 0, 0, 0, 36 };
@@ -609,6 +779,40 @@ TEST_F(MediaTest, DiscTypeComesFromTheBackendAndTheRecorder)
         insert(*c.disc);
         EXPECT_EQ(drv->media_type, c.media);
         EXPECT_FALSE(rejected());
+    }
+}
+
+TEST_F(MediaTest, ReadSubchannelAudioStatus)
+{
+    const struct {
+        uint8_t status;
+        uint8_t standard;
+        uint8_t chinon;
+    } cases[] = {
+        { CD_STATUS_EMPTY,             0x13, 0x00 },
+        { CD_STATUS_DATA_ONLY,         0x15, 0x00 },
+        { CD_STATUS_DVD,               0x15, 0x00 },
+        { CD_STATUS_HDDVD,             0x15, 0x00 },
+        { CD_STATUS_BLURAY,            0x15, 0x00 },
+        { CD_STATUS_PAUSED,            0x12, 0x15 },
+        { CD_STATUS_PLAYING,           0x11, 0x11 },
+        { CD_STATUS_STOPPED,           0x13, 0x00 },
+        { CD_STATUS_PLAYING_COMPLETED, 0x13, 0x00 },
+        { CD_STATUS_HOLD,              0x12, 0x15 },
+        { CD_STATUS_DVD_REJECTED,      0x15, 0x00 },
+        { CD_STATUS_HDDVD_REJECTED,    0x15, 0x00 },
+        { CD_STATUS_BLURAY_REJECTED,   0x15, 0x00 },
+    };
+
+    for (const auto &c : cases) {
+        for (const int flags : { 0, CD_STATUS_TRANSITION | CD_STATUS_MEDIUM_CHANGED }) {
+            SCOPED_TRACE(c.status | flags);
+            drv->cd_status = c.status | flags;
+            drv->is_chinon = 0;
+            EXPECT_EQ(cdrom_get_current_status(drv), c.standard);
+            drv->is_chinon = 1;
+            EXPECT_EQ(cdrom_get_current_status(drv), c.chinon);
+        }
     }
 }
 

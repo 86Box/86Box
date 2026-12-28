@@ -305,6 +305,8 @@ typedef struct local_t {
 
     uint8_t  wp[2];
     uint8_t  bank[8];
+    /* Optional second 128-byte bank that replaces the data port while set (nvr_at_set_alt_bank()). */
+    uint8_t *alt_data;
     uint8_t *lock;
 
     /* National PC873xx RTC: registers 40h-7Fh of banks 1 and 2, unless the
@@ -465,40 +467,54 @@ timer_update_irq(nvr_t *nvr)
     }
 }
 
+/* Update the time registers with the current time from the internal clock.
+   Returns whether it is the time of the alarm. */
+static int
+time_update(void *priv)
+{
+    nvr_t         *nvr   = (nvr_t *) priv;
+    const local_t *local = (local_t *) nvr->data;
+    struct tm      tm;
+
+    nvr_time_get(&tm);
+
+    /*
+       The PS/2 century byte is ordinary battery-backed RAM maintained by
+       firmware, rather than a live RTC field.  Rewriting it every second
+       also corrupts the Model 70/80 reference-disk NVRAM test while it
+       exercises CMOS 0Eh-3Fh.
+
+       This is actually true for all the AT+ machines - the century byte
+       is ordinary batter-backed RAM.
+     */
+    const uint8_t old_cent = (local->cent == 0xff) ? 0x00 : nvr->regs[local->cent];
+    time_set(nvr, &tm);
+    if (local->cent != 0xff)
+        nvr->regs[local->cent] = old_cent;
+
+    /* The PC873xx's date and month alarms are relocatable, so its Super I/O
+       checks them. */
+    return check_alarm(nvr, RTC_SECONDS) && check_alarm(nvr, RTC_MINUTES) && check_alarm(nvr, RTC_HOURS) &&
+           ((local->bank_alarm != NULL) ? local->bank_alarm(local->bank_priv) :
+            (check_alarm_via(nvr, RTC_DOM, RTC_ALDAY) && check_alarm_via(nvr, RTC_MONTH, RTC_ALMONTH))) /* &&
+           check_alarm_via(nvr, RTC_DOM, RTC_ALDAY_SIS) && check_alarm_via(nvr, RTC_MONTH, RTC_ALMONTH_SIS) */;
+}
+
 /* Update the NVR registers from the internal clock. */
 static void
 timer_update(void *priv)
 {
-    nvr_t    *nvr   = (nvr_t *) priv;
-    local_t  *local = (local_t *) nvr->data;
-    struct tm tm;
+    nvr_t   *nvr   = (nvr_t *) priv;
+    local_t *local = (local_t *) nvr->data;
 
     if (local->ecount == (244ULL * TIMER_USEC)) {
+        /* An alarm in the time a sync with the host left out comes now. */
+        const int skipped = nvr_time_skipped(time_update, nvr);
+
         rtc_tick();
 
-        /* Get the current time from the internal clock. */
-        nvr_time_get(&tm);
-
-        /*
-           Update registers with the current time.  The PS/2 century byte is
-           ordinary battery-backed RAM maintained by firmware, rather than a
-           live RTC field.  Rewriting it every second also corrupts the Model
-           70/80 reference-disk NVRAM test while it exercises CMOS 0Eh-3Fh.
-
-           This is actually true for all the AT+ machines - the century byte
-           is ordinary batter-backed RAM.
-         */
-        const uint8_t old_cent = (local->cent == 0xff) ? 0x00 : nvr->regs[local->cent];
-        time_set(nvr, &tm);
-        if (local->cent != 0xff)
-            nvr->regs[local->cent] = old_cent;
-
-        /* Check for any alarms we need to handle. The PC873xx's date and
-           month alarms are relocatable, so its Super I/O checks them. */
-        if (check_alarm(nvr, RTC_SECONDS) && check_alarm(nvr, RTC_MINUTES) && check_alarm(nvr, RTC_HOURS) &&
-            ((local->bank_alarm != NULL) ? local->bank_alarm(local->bank_priv) :
-             (check_alarm_via(nvr, RTC_DOM, RTC_ALDAY) && check_alarm_via(nvr, RTC_MONTH, RTC_ALMONTH))) /* &&
-            check_alarm_via(nvr, RTC_DOM, RTC_ALDAY_SIS) && check_alarm_via(nvr, RTC_MONTH, RTC_ALMONTH_SIS) */) {
+        /* Update the registers and check for any alarms we need to handle. */
+        if (time_update(nvr) || skipped) {
             nvr->regs[RTC_REGC] |= REGC_AF;
             timer_update_irq(nvr);
         }
@@ -744,6 +760,11 @@ nvr_write(uint16_t addr, uint8_t val, void *priv)
     if (local->bank[addr_id] == 0xff)
         return;
 
+    if ((addr & 1) && (local->alt_data != NULL)) {
+        local->alt_data[local->addr[addr_id] & 0x7f] = val;
+        return;
+    }
+
     if (addr & 1) {
 #if 0
         if (local->bank[addr_id] == 0xff)
@@ -802,6 +823,8 @@ nvr_read(uint16_t addr, void *priv)
 
     if (local->bank[addr_id] == 0xff)
         ret = 0xff;
+    else if ((addr & 1) && (local->alt_data != NULL))
+        ret = local->alt_data[local->addr[addr_id] & 0x7f];
     else if ((addr & 1) && (nvr_rtc_bank_reg(nvr, (local_t *) local, local->addr[addr_id]) != NULL)) {
         if (local->bank_read != NULL)
             ret = local->bank_read(nvr_rtc_bank(nvr, local), local->addr[addr_id], local->bank_priv);
@@ -1189,6 +1212,18 @@ nvr_via_wp_set(int set, int reg, nvr_t *nvr)
         local->wp_0d = set;
     else
         local->wp_32 = set;
+}
+
+/* While data is not NULL, the data port reads and writes these 128 bytes
+   instead of the RTC/CMOS (index port unchanged); NULL restores the CMOS.
+   For a machine that switches the port to a second memory with a chipset
+   output pin, such as the ThinkPad 380D's MPIIX SMOUT bit 3. */
+void
+nvr_at_set_alt_bank(nvr_t *nvr, uint8_t *data)
+{
+    local_t *local = (local_t *) nvr->data;
+
+    local->alt_data = data;
 }
 
 void

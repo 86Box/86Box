@@ -4336,6 +4336,8 @@ gus_close(void *priv)
     if (gus->ess != NULL) {
         sound_source_remove(gus->ess->src_snd);
         sound_source_remove(gus->ess->src_music);
+        free(gus->ess->mpu);
+        free(gus->ess);
     }
 
     if (gus->log != NULL) {

@@ -13,6 +13,9 @@ qt64-qttools
 qt64-qttranslations
 wget
 fluidsynth
+libvpx
+libwebm
+libopus
 ghostscript
 libslirp
 vde2

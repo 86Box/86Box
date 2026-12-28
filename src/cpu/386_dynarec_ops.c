@@ -140,11 +140,14 @@ const OpFn dynarec_fpu_illegal_a32 = FPU_ILLEGAL_a32;
 void
 dynarec_iret_pm(int is32)
 {
-    optype = IRET;
+    /* NMIs are unblocked before the stack is read, so also if IRET faults */
+    nmi_enable = 1;
+    optype     = IRET;
     op_pmodeiret(is32);
     optype = 0;
+    if (cpu_state.abrt)
+        return;
     flags_extract();
-    nmi_enable       = 1;
     rf_flag_no_clear = 1;
     if (cpu_debug_regs_486)
         dynarec_rf_after_op();
@@ -216,6 +219,8 @@ dynarec_dtr_access(uint32_t op)
             CHECK_WRITE_EA(6);
             CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 1);
             seteaw_mem((op & 0x08) ? idt.limit : gdt.limit);
+            if (cpu_state.abrt)
+                return 1;
             writememl(easeg, cpu_state.eaaddr + 2, (op & 0x08) ? idt.base : gdt.base);
             break;
         default: /*LGDT, LIDT*/
@@ -253,6 +258,151 @@ dynarec_dtr(uint32_t op)
     ret              = dynarec_dtr_access(op);
     cpu_state.ea_seg = ea_seg;
     return ret;
+}
+
+/*Compiled POPA/POPAD: read all seven values before modifying any register or
+  SP/ESP so a faulting stack read leaves the GPRs untouched. Returns 1 on
+  abort.*/
+int
+dynarec_popa_16(void)
+{
+    uint16_t di, si, bp, bx, dx, cx, ax;
+
+    if (stack_frame_fault(stack32 ? ESP : SP, 2))
+        return 1;
+    if (stack32) {
+        di = readmemw(ss, ESP);
+        if (cpu_state.abrt)
+            return 1;
+        si = readmemw(ss, ESP + 2);
+        if (cpu_state.abrt)
+            return 1;
+        bp = readmemw(ss, ESP + 4);
+        if (cpu_state.abrt)
+            return 1;
+        bx = readmemw(ss, ESP + 8);
+        if (cpu_state.abrt)
+            return 1;
+        dx = readmemw(ss, ESP + 10);
+        if (cpu_state.abrt)
+            return 1;
+        cx = readmemw(ss, ESP + 12);
+        if (cpu_state.abrt)
+            return 1;
+        ax = readmemw(ss, ESP + 14);
+        if (cpu_state.abrt)
+            return 1;
+        ESP += 16;
+    } else {
+        di = readmemw(ss, ((SP) & 0xFFFF));
+        if (cpu_state.abrt)
+            return 1;
+        si = readmemw(ss, ((SP + 2) & 0xFFFF));
+        if (cpu_state.abrt)
+            return 1;
+        bp = readmemw(ss, ((SP + 4) & 0xFFFF));
+        if (cpu_state.abrt)
+            return 1;
+        bx = readmemw(ss, ((SP + 8) & 0xFFFF));
+        if (cpu_state.abrt)
+            return 1;
+        dx = readmemw(ss, ((SP + 10) & 0xFFFF));
+        if (cpu_state.abrt)
+            return 1;
+        cx = readmemw(ss, ((SP + 12) & 0xFFFF));
+        if (cpu_state.abrt)
+            return 1;
+        ax = readmemw(ss, ((SP + 14) & 0xFFFF));
+        if (cpu_state.abrt)
+            return 1;
+        SP += 16;
+    }
+    DI = di;
+    SI = si;
+    BP = bp;
+    BX = bx;
+    DX = dx;
+    CX = cx;
+    AX = ax;
+    return 0;
+}
+
+int
+dynarec_popa_32(void)
+{
+    uint32_t edi, esi, ebp, ebx, edx, ecx, eax;
+
+    if (stack_frame_fault(stack32 ? ESP : SP, 4))
+        return 1;
+    if (stack32) {
+        edi = readmeml(ss, ESP);
+        if (cpu_state.abrt)
+            return 1;
+        esi = readmeml(ss, ESP + 4);
+        if (cpu_state.abrt)
+            return 1;
+        ebp = readmeml(ss, ESP + 8);
+        if (cpu_state.abrt)
+            return 1;
+        ebx = readmeml(ss, ESP + 16);
+        if (cpu_state.abrt)
+            return 1;
+        edx = readmeml(ss, ESP + 20);
+        if (cpu_state.abrt)
+            return 1;
+        ecx = readmeml(ss, ESP + 24);
+        if (cpu_state.abrt)
+            return 1;
+        eax = readmeml(ss, ESP + 28);
+        if (cpu_state.abrt)
+            return 1;
+        ESP += 32;
+    } else {
+        edi = readmeml(ss, ((SP) & 0xFFFF));
+        if (cpu_state.abrt)
+            return 1;
+        esi = readmeml(ss, ((SP + 4) & 0xFFFF));
+        if (cpu_state.abrt)
+            return 1;
+        ebp = readmeml(ss, ((SP + 8) & 0xFFFF));
+        if (cpu_state.abrt)
+            return 1;
+        ebx = readmeml(ss, ((SP + 16) & 0xFFFF));
+        if (cpu_state.abrt)
+            return 1;
+        edx = readmeml(ss, ((SP + 20) & 0xFFFF));
+        if (cpu_state.abrt)
+            return 1;
+        ecx = readmeml(ss, ((SP + 24) & 0xFFFF));
+        if (cpu_state.abrt)
+            return 1;
+        eax = readmeml(ss, ((SP + 28) & 0xFFFF));
+        if (cpu_state.abrt)
+            return 1;
+        SP += 32;
+    }
+    EDI = edi;
+    ESI = esi;
+    EBP = ebp;
+    EBX = ebx;
+    EDX = edx;
+    ECX = ecx;
+    EAX = eax;
+    return 0;
+}
+
+/*Compiled PUSHA/PUSHAD with a 16-bit stack, where the limit test may have to
+  take the eight items one by one. Returns 1 on abort.*/
+int
+dynarec_pusha_16(void)
+{
+    return !!opPUSHA_w(0);
+}
+
+int
+dynarec_pusha_32(void)
+{
+    return !!opPUSHA_l(0);
 }
 
 /*The compiled CALL far, direct and indirect: the interpreter's CALL_FAR
@@ -441,7 +591,7 @@ dynarec_mov_drx(uint32_t op)
         else if ((dr_nr == 4) || (dr_nr == 6))
             dr[6] = (dr[6] & 0xffff0ff0) | (cpu_state.regs[rm].l & (is586 ? 0x0000e00f : 0x0000f00f));
         else {
-            dr[7] = (cpu_state.regs[rm].l | 0x00000400) & (is586 ? ~0x0000d800 : ~0);
+            dr[7] = cpu_dr7_value(cpu_state.regs[rm].l);
             cpu_dr7_update();
         }
     } else {

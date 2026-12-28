@@ -87,6 +87,7 @@
  *   x21     = aminuslookup pointer
  *   x22     = 1 << 48
  *   x23     = state->tex_level
+ *   x24     = -8, half a texel with 4 bits below the point
  *   x25     = bilinear_lookup ptr
  *   x26     = rgb565 table pointer
  *   x27     = pixels left after this one
@@ -305,9 +306,6 @@ arm64_codegen_check_emit_bounds(int block_pos, int emit_size)
 /* MOV Wd, Ws -- alias for ORR Wd, WZR, Ws (32-bit) */
 #define ARM64_MOV_REG(d, s) (0x2A0003E0 | Rm(s) | Rd(d))
 
-/* MOVN Xd, #imm16 -- ~imm16 */
-#define ARM64_MOVN_X(d, imm16) (0x92800000 | IMM16(imm16) | Rd(d))
-
 /* MOV Xd, Xs -- alias for ORR Xd, XZR, Xs (64-bit) */
 #define ARM64_MOV_REG_X(d, s) (0xAA0003E0 | Rm(s) | Rd(d))
 
@@ -384,9 +382,6 @@ arm64_codegen_check_emit_bounds(int block_pos, int emit_size)
 
 /* MADD Xd, Xn, Xm, Xa */
 #define ARM64_MADD_X(d, n, m, a) (0x9B000000 | Rm(m) | ((a) << 10) | Rn(n) | Rd(d))
-
-/* MUL Xd, Xn, Xm (64-bit) */
-#define ARM64_MUL_X(d, n, m) (0x9B007C00 | Rm(m) | Rn(n) | Rd(d))
 
 /* SDIV Xd, Xn, Xm (64-bit signed divide) */
 #define ARM64_SDIV_X(d, n, m) (0x9AC00C00 | Rm(m) | Rn(n) | Rd(d))
@@ -916,8 +911,10 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 /* Unsigned shift right and add to the destination */
 #define ARM64_USRA_V8H(d, n, imm) (0x6F001400 | ((32 - (imm)) << 16) | Rn(n) | Rd(d))
 
+/* Signed rounding shift right */
+#define ARM64_SRSHR_V2D(d, n, imm) (0x4F002400 | ((128 - (imm)) << 16) | Rn(n) | Rd(d))
+
 /* Shift left */
-#define ARM64_SSHR_V2D(d, n, imm) (0x4F000400 | ((128 - (imm)) << 16) | Rn(n) | Rd(d))
 #define ARM64_SHL_V2D(d, n, imm)  (0x4F005400 | ((64 + (imm)) << 16) | Rn(n) | Rd(d))
 #define ARM64_SHL_V4H(d, n, imm)  (0x0F005400 | SHIFT_IMM_V4H(imm) | Rn(n) | Rd(d))
 #define ARM64_SHL_V8H(d, n, imm)  (0x4F005400 | SHIFT_IMM_V4H(imm) | Rn(n) | Rd(d))
@@ -1401,9 +1398,23 @@ voodoo_codegen_texture_levels(const voodoo_params_t *params, voodoo_state_t *sta
         return;
 
     for (int tmu = 0; tmu < 2; tmu++) {
-        const int first = state->lod_min[tmu] >> 8;
-        const int last  = state->lod_max[tmu] >> 8;
+        int first, last;
 
+        /* Without perspective the LOD is the same for the whole triangle */
+        if (!(params->textureMode[tmu] & TEXTUREMODE_TPERSP_ST)) {
+            int lod = state->tmu[tmu].lod;
+
+            if (lod < state->lod_min[tmu])
+                lod = state->lod_min[tmu];
+            else if (lod > state->lod_max[tmu])
+                lod = state->lod_max[tmu];
+            state->lod_min[tmu]  = lod;
+            state->lod_max[tmu]  = lod;
+            state->lod_frac[tmu] = lod & 0xff;
+        }
+
+        first = state->lod_min[tmu] >> 8;
+        last  = state->lod_max[tmu] >> 8;
         for (int c = (first < last) ? first : last; c <= ((first < last) ? last : first); c++) {
             const int level = params->tex_lod[tmu][c];
 
@@ -1421,7 +1432,7 @@ _Static_assert(offsetof(voodoo_state_t, tex_level) < 4096, "The offset has to fi
  * codegen_texture_lod() -- perspective division and LOD
  *
  * From W in x7:
- *   x2      = (1 << 48) / W, or 1 << 48 if W is zero, << (high - 30)
+ *   x2      = (1 << 48) / W, or 0 if W is zero or negative, << (high - 30)
  *   x10     = the clamped LODs in 8.8 fixed point, two 32-bit lanes
  * lane_tmu is the unit of the lower lane. Without the code for W <= 0, which
  * codegen_texture_rare() emits.
@@ -1477,7 +1488,7 @@ codegen_texture_lod(uint8_t *code_block, int block_pos, int high, int lane_tmu, 
  *
  * Register plan:
  *   x3 or x14 = the mip level, state->tex_level[LOD][tmu] for TMU 0
- *   x4 = S, x5 = T, x13 = -half a texel, x12 = texels
+ *   x4 = S, x5 = T, x10 and x13 = what is added to them, x12 = texels
  *   x16 = shift, x7 = row_shift (in the lowest 6 bits), w15 = w_mask, w11 = h_mask
  *   w17 = offset into bilinear_lookup
  *   x5/x10 = offsets of the two rows, x4 = offset of S
@@ -1490,6 +1501,8 @@ codegen_texture_fetch(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *pa
     const int mirror_s    = params->tLOD[tmu] & LOD_TMIRROR_S;
     const int mirror_t    = params->tLOD[tmu] & LOD_TMIRROR_T;
     const int high        = voodoo_arm64_coord_shift(params);
+    const int half        = 1 << (high - 1 - 16); /* in bits 16-31, where -half a texel is 0 */
+    const int one_add     = perspective && bilinear && !mirror_s && !mirror_t;
     const int level       = tmu ? 14 : 3;
     const int level_tmu   = tmu * 16;
     const int lod_used    = (params->textureMode[tmu] & TEXTUREMODE_TRILINEAR)
@@ -1497,7 +1510,7 @@ codegen_texture_fetch(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *pa
                 : (tc_mselect == TC_MSELECT_DETAIL || tca_mselect == TCA_MSELECT_DETAIL));
 
     if (!perspective) {
-        /* No perspective correction: LOD = lod_min */
+        /* No perspective correction: voodoo_codegen_texture_levels() put the LOD into lod_min */
         addlong(ARM64_LDR_W(10, 0, STATE_lod_min_n(tmu)));
         addlong(ARM64_UBFX(10, 10, 8, 4));
         addlong(ARM64_ADD_REG_X_LSL(level, 23, 10, 5));
@@ -1538,29 +1551,26 @@ codegen_texture_fetch(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *pa
     addlong(ARM64_LSR_IMM_X(7, 16, 8));
     addlong(ARM64_UBFX(15, 16, 16, 16));
     addlong(ARM64_LSR_IMM_X(11, 16, 32));
-    if (bilinear) {
-        /* x13 = -half a texel */
-        addlong(ARM64_MOVN_X(13, 7));
-        addlong(ARM64_LSL_REG_X(13, 13, 16));
-    }
+    /* x13 = -half a texel, x10 = 0.5. If possible both are in x13; a mirrored
+     * coordinate is inverted between the two. */
+    if (bilinear)
+        addlong(ARM64_LSL_REG_X(13, 24, 16));
+    if (one_add)
+        addlong(ARM64_MOVK_X(13, half, 1));
+    else if (perspective)
+        addlong(ARM64_MOVZ_X_HW(10, half, 1));
 
-    /* S and T in x4 and x5: ((S >> 14) * (x2 >> (high - 30))) >> 30, or S >> 28 */
-    addlong(perspective ? ARM64_SSHR_V2D(0, 19 + tmu, 14) : ARM64_SHL_V2D(0, 19 + tmu, high - 28));
+    /* S and T in x4 and x5: ((S >> 14) * (x2 >> (high - 30))) >> 30, both shifts
+     * rounding, or S >> 28 */
+    addlong(perspective ? ARM64_SRSHR_V2D(0, 19 + tmu, 14) : ARM64_SHL_V2D(0, 19 + tmu, high - 28));
     addlong(ARM64_FMOV_X_D(4, 0));
     addlong(ARM64_UMOV_X_D1(5, 0));
     for (int coord = 0; coord < 2; coord++) {
-        const int reg       = 4 + coord;
-        const int mirror    = coord ? mirror_t : mirror_s;
-        int       half_done = !bilinear;
+        const int reg    = 4 + coord;
+        const int mirror = coord ? mirror_t : mirror_s;
 
-        if (perspective) {
-            if (mirror || half_done)
-                addlong(ARM64_MUL_X(reg, reg, 2));
-            else {
-                addlong(ARM64_MADD_X(reg, reg, 2, 13));
-                half_done = 1;
-            }
-        }
+        if (perspective)
+            addlong(ARM64_MADD_X(reg, reg, 2, one_add ? 13 : 10));
         /* Mirror: invert if bit 12 is set */
         if (mirror) {
             int mirror_skip = block_pos;
@@ -1568,7 +1578,7 @@ codegen_texture_fetch(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *pa
             addlong(ARM64_MVN_X(reg, reg));
             PATCH_FORWARD_TBxZ(mirror_skip);
         }
-        if (!half_done)
+        if (bilinear && !one_add)
             addlong(ARM64_ADD_REG_X(reg, reg, 13));
     }
 
@@ -1637,20 +1647,20 @@ codegen_texture_fetch(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *pa
         addlong(ARM64_EXT_16B(1, 0, 0, 8));
         addlong(ARM64_ADDHN_8B_8H(dest, 0, 1));
     } else {
-        /* Point-sampled texture lookup. The shifts are unsigned: when clamping,
-         * a negative coordinate is a large one */
-        addlong(ARM64_LSR_REG_X(4, 4, 16));
-        addlong(ARM64_LSR_REG_X(5, 5, 7));
+        /* Point-sampled texture lookup */
+        addlong(ARM64_ASR_REG_X(4, 4, 16));
+        addlong(ARM64_ASR_REG_X(5, 5, 7));
 
         if (state->clamp_s[tmu]) {
-            addlong(ARM64_LSR_IMM(15, 15, 2));
-            addlong(ARM64_LSR_IMM(4, 4, 4));
+            addlong(ARM64_ASR_IMM(4, 4, 2));
+            addlong(ARM64_BIC_REG_ASR(4, 4, 4, 31)); /* zero if negative */
             addlong(ARM64_CMP_REG(4, 15));
             addlong(ARM64_CSEL(4, 15, 4, COND_CS));
-            addlong(ARM64_LSL_IMM(4, 4, 2));
+            addlong(ARM64_AND_REG(4, 4, 15));
         } else
             addlong(ARM64_AND_REG_LSR(4, 15, 4, 2));
         if (state->clamp_t[tmu]) {
+            addlong(ARM64_BIC_REG_X_ASR(5, 5, 5, 63));
             addlong(ARM64_CMP_REG_X(5, 11));
             addlong(ARM64_CSEL_X(5, 11, 5, COND_CS));
         }
@@ -1665,32 +1675,18 @@ codegen_texture_fetch(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *pa
 
 /* The rare cases of a fetch, see voodoo_arm64_edge_t. */
 static inline int
-codegen_texture_rare(uint8_t *code_block, voodoo_state_t *state, int block_pos, int high, int tmu, const voodoo_arm64_edge_t *edge)
+codegen_texture_rare(uint8_t *code_block, voodoo_state_t *state, int block_pos, int tmu, const voodoo_arm64_edge_t *edge)
 {
     int32_t return_offset;
 
     if (edge->w_branch_pos) {
-        int div_skip_pos;
+        /* As in voodoo_tmu_fetch(): 0 for 1 / W, and its log2 is what fastlog(0) returns */
+        const uint32_t log2_of_zero = 0x80000000 - (W_RECIPROCAL_LOG2_OFFSET << 8);
 
         PATCH_FORWARD_BCOND(edge->w_branch_pos);
-        addlong(ARM64_MOV_REG_X(2, 22));
-        div_skip_pos = block_pos;
-        addlong(ARM64_CBZ_X_PLACEHOLDER(7));
-        addlong(ARM64_SDIV_X(2, 22, 7));
-        PATCH_FORWARD_CBxZ(div_skip_pos);
-
-        /* w12 = 63 - CLZ(x2) = position of the highest bit, w11 = the 8 bits below it. Of a
-         * negative x2 only the highest one counts. */
-        addlong(ARM64_CLZ_X(10, 2));
-        addlong(ARM64_MOVZ_W(11, 63));
-        addlong(ARM64_SUB_REG(12, 11, 10));
-        addlong(ARM64_LSL_IMM_X(11, 2, 8));
-        addlong(ARM64_LSR_REG_X(11, 11, 12));
-        addlong(ARM64_UXTB(11, 11));
-        addlong(ARM64_LDRH_REG_LSL1(11, 19, 11));
-        addlong(ARM64_SUB_REG_LSL(11, 11, 10, 8));
-        if (high > 30)
-            addlong(ARM64_LSL_IMM_X(2, 2, 2));
+        addlong(ARM64_MOVZ_X(2, 0));
+        addlong(ARM64_MOVZ_W(11, log2_of_zero & 0xffff));
+        addlong(ARM64_MOVK_W_16(11, log2_of_zero >> 16));
         return_offset = edge->w_return_pos - block_pos;
         addlong(ARM64_B(return_offset));
     }
@@ -1850,7 +1846,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     int stipple_skip_pos = 0;
     int chroma_skip_pos  = 0;
     int loop_jump_pos    = 0;
-    int alpha_used       = (params->alphaMode & ((1 << 0) | (1 << 4))) && voodoo_codegen_alpha_used(params);
+    int alpha_used       = voodoo_codegen_combined_alpha_used(params);
     int tex_alpha_used   = voodoo_codegen_tex_alpha_used(params);
     /* TMU0 can take TMU1's alpha for its own or as the factor for the colour */
     int tex_alpha_used_1 = tex_alpha_used || tc_mselect == TC_MSELECT_AOTHER;
@@ -1910,11 +1906,11 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     int vec_w_small    = 0;
 
     /* What the colour and alpha combine read */
-    const int cc_local_used  = cc_sub_clocal || cc_mselect == CC_MSELECT_CLOCAL || cc_add == 1;
+    const int cc_local_used  = cc_sub_clocal || cc_mselect == CC_MSELECT_CLOCAL || cc_add == CC_ADD_CLOCAL;
     const int cc_other_used  = !cc_zero_other || (params->fbzMode & FBZ_CHROMAKEY);
     const int cca_multiply   = !(cca_mselect == CCA_MSELECT_ZERO && !cca_reverse_blend);
-    const int a_other_used   = alpha_used && (!cca_zero_other || (cca_multiply && cca_mselect == CCA_MSELECT_AOTHER) || (params->fbzMode & FBZ_ALPHA_MASK));
-    const int a_local_used   = (alpha_used && (cca_sub_clocal || cca_add || (cca_multiply && (cca_mselect == CCA_MSELECT_ALOCAL || cca_mselect == CCA_MSELECT_ALOCAL2)))) || cc_mselect == CC_MSELECT_ALOCAL;
+    const int a_other_used   = (alpha_used && (!cca_zero_other || (cca_multiply && cca_mselect == CCA_MSELECT_AOTHER))) || cc_mselect == CC_MSELECT_AOTHER || (params->fbzMode & FBZ_ALPHA_MASK);
+    const int a_local_used   = (alpha_used && (cca_sub_clocal || cca_add || (cca_multiply && (cca_mselect == CCA_MSELECT_ALOCAL || cca_mselect == CCA_MSELECT_ALOCAL2)))) || cc_mselect == CC_MSELECT_ALOCAL || cc_add == CC_ADD_ALOCAL;
     const int fog_alpha      = (params->fogMode & (FOG_ENABLE | FOG_CONSTANT | FOG_Z | FOG_ALPHA)) == (FOG_ENABLE | FOG_ALPHA);
     const int iter_rgba_used = (cc_other_used && _rgb_sel == CC_LOCALSELECT_ITER_RGB) || (cc_local_used && (!cc_localselect || cc_localselect_override))
         || (a_other_used && a_sel == A_SEL_ITER_A) || (a_local_used && cca_localselect == CCA_LOCALSELECT_ITER_A) || fog_alpha;
@@ -1984,6 +1980,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     if (tmu0_w_used || tmu1_w_used)
         USE_CONST(19, reciprocal_log2);
     if (bilinear_used) {
+        USE_CONST(24, -8LL);
         USE_CONST(25, bilinear_lookup);
         if (VOODOO_ARM64_DOTPROD)
             USE_CONST(5, bilinear_dot_order);
@@ -2209,7 +2206,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * Pattern stipple: bit = (real_y & 3) * 8 | (~x & 7)
      *   test state->stipple with (1 << bit), skip pixel if zero
      *
-     * Rotating stipple: ROR state->stipple by 1, test bit 31
+     * Rotating stipple: rotate state->stipple left by 1, test bit 31
      * ================================================================== */
     if (params->fbzMode & FBZ_STIPPLE) {
         if (params->fbzMode & FBZ_STIPPLE_PATT) {
@@ -2243,14 +2240,14 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             stipple_skip_pos = block_pos;
             addlong(ARM64_BCOND_PLACEHOLDER(COND_EQ));
         } else {
-            /* Rotating stipple: ROR state->stipple by 1, test bit 31.
+            /* Rotating stipple: rotate state->stipple left by 1, test bit 31.
              * LDR w4, [x0, #STATE_stipple]
-             * ROR w4, w4, #1
+             * ROR w4, w4, #31
              * STR w4, [x0, #STATE_stipple]
              * TBZ w4, #31, skip
              */
             addlong(ARM64_LDR_W(4, 0, STATE_stipple));
-            addlong(ARM64_ROR_IMM(4, 4, 1));
+            addlong(ARM64_ROR_IMM(4, 4, 31));
             addlong(ARM64_STR_W(4, 0, STATE_stipple));
             /* TBZ w4, #31, stipple_skip (forward, patch later) */
             stipple_skip_pos = block_pos;
@@ -2472,14 +2469,13 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
 
             const int tmu1_unpacked = tc_sub_clocal_1 || (tca_sub_clocal_1 && tex_alpha_used_1);
 
+            /* w13 = TMU1's alpha, for its own combine */
+            if (tmu1_unpacked && tex_alpha_used_1)
+                addlong(ARM64_UMOV_W_B(13, 3, 3));
+
             /* ---- TMU1 texture combine (tc_*_1 / tca_*_1 vars) ---- */
-            if ((params->textureMode[1] & TEXTUREMODE_TRILINEAR) && tc_sub_clocal_1) {
-                /* Trilinear LOD blend for TMU1 */
+            if ((params->textureMode[1] & TEXTUREMODE_TRILINEAR) && tmu1_unpacked)
                 block_pos = codegen_trilinear_masks(code_block, block_pos, tc_reverse_blend_1, tca_reverse_blend_1);
-            } else if ((params->textureMode[1] & TEXTUREMODE_TRILINEAR) && tca_sub_clocal_1) {
-                /* The blend of the alpha alone does not look at tca_reverse_blend_1 */
-                block_pos = codegen_trilinear_masks(code_block, block_pos, 1, 1);
-            }
 
             /* Unpack TMU1 result: UXTL v3.8H, v3.8B */
             if (tmu1_unpacked)
@@ -2566,35 +2562,29 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                     addlong(ARM64_ADD_V4H(1, 1, 0));
                 }
 
-                /* Pack result back to bytes (v3), then unpack again for alpha combine */
+                /* Pack the result to bytes to clamp it, then unpack it again */
                 addlong(ARM64_SQXTUN_8B_8H(3, 1));
-
-                /* If tca_sub_clocal_1, extract alpha from packed result */
-                if (tca_sub_clocal_1 && tex_alpha_used_1) {
-                    addlong(ARM64_FMOV_W_S(5, 3));  /* w5 = packed BGRA */
-                }
-
-                /* Unpack v3 back to 16-bit for further processing */
                 addlong(ARM64_UXTL_8H_8B(3, 3));
+
+                /* Only the colour is combined, the alpha stays */
+                if (!tca_sub_clocal_1 && tex_alpha_used_1)
+                    addlong(ARM64_INS_H(3, 3, 13));
             }
 
             /* ---- TCA (texture combine alpha) for TMU1 ---- */
             if (tca_sub_clocal_1 && tex_alpha_used_1) {
-                /* w5 = packed result (from FMOV above), extract alpha */
-                addlong(ARM64_LSR_IMM(5, 5, 24));
-
                 switch (tca_mselect_1) {
                     case TCA_MSELECT_ZERO:
                         addlong(ARM64_MOV_ZERO(4));
                         break;
                     case TCA_MSELECT_CLOCAL:
-                        addlong(ARM64_MOV_REG(4, 5));
+                        addlong(ARM64_MOV_REG(4, 13));
                         break;
                     case TCA_MSELECT_AOTHER:
                         addlong(ARM64_MOV_ZERO(4));
                         break;
                     case TCA_MSELECT_ALOCAL:
-                        addlong(ARM64_MOV_REG(4, 5));
+                        addlong(ARM64_MOV_REG(4, 13));
                         break;
                     case TCA_MSELECT_DETAIL:
                         addlong(ARM64_MOVZ_W(4, params->detail_bias[1] & 0xFFFF));
@@ -2625,24 +2615,25 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                 /* ADD w4, w4, #1 */
                 addlong(ARM64_ADD_IMM(4, 4, 1));
 
-                /* MUL w4, w4, w5 */
-                addlong(ARM64_MUL(4, 4, 5));
+                /* MUL w4, w4, w13 */
+                addlong(ARM64_MUL(4, 4, 13));
                 /* NEG w4, w4 */
                 addlong(ARM64_NEG(4, 4));
                 /* ASR w4, w4, #8 */
                 addlong(ARM64_ASR_IMM(4, 4, 8));
 
                 if (tca_add_clocal_1 || tca_add_alocal_1) {
-                    addlong(ARM64_ADD_REG(4, 4, 5));
+                    addlong(ARM64_ADD_REG(4, 4, 13));
                 }
 
                 /* Clamp alpha to [0, 0xFF] */
                 addlong(ARM64_MOVZ_W(10, 0xFF));
-                addlong(ARM64_CMP_REG(10, 4));
-                addlong(ARM64_CSEL(10, 4, 10, COND_HI));  /* min(0xFF, alpha) */
+                addlong(ARM64_BIC_REG_ASR(4, 4, 4, 31));   /* zero if negative */
+                addlong(ARM64_CMP_IMM(4, 0xFF));
+                addlong(ARM64_CSEL(4, 10, 4, COND_HI));    /* cap at 0xFF */
 
                 /* Insert alpha into v3 lane 3 */
-                addlong(ARM64_INS_H(3, 3, 10));
+                addlong(ARM64_INS_H(3, 3, 4));
             }
 
             /* ---- Now fetch TMU0 ---- */
@@ -2771,13 +2762,9 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                     addlong(ARM64_ADD_V4H(1, 1, 4));
                 }
 
-                /* tc_invert_output */
-                if (tc_invert_output) {
-                    addlong(ARM64_MOVI_V4H(16, 0xff));
-                    addlong(ARM64_EOR_V(1, 1, 16));  /* XOR with 0xFF */
-                }
-
                 addlong(ARM64_SQXTUN_8B_8H(0, 1));   /* v0 = packed combined RGB */
+                if (tc_invert_output)                /* of the clamped colour */
+                    addlong(ARM64_NOT_V8B(0, 0));
                 if (tex_alpha_used)
                     addlong(ARM64_SQXTUN_8B_8H(3, 3)); /* v3 = packed TMU1 */
             }
@@ -3002,10 +2989,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
 
     /* ----------------------------------------------------------------
      * Alpha select (a_other) and alpha mask test
-     * ----------------------------------------------------------------
-     *
-     * Only needed if alpha test or alpha blend is enabled.
-     * alphaMode bit 0 = alpha test enable, bit 4 = alpha blend enable.
      * ---------------------------------------------------------------- */
     if (a_other_used) {
         switch (a_sel) {
@@ -3100,19 +3083,6 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
         }
     }
 
-    /* The factor of the colour combine is this alpha before a_local is added */
-    const int cc_factor_signed = cc_mselect == CC_MSELECT_AOTHER && alpha_used && cca_sub_clocal;
-
-    if (cc_mselect == CC_MSELECT_AOTHER && alpha_used) {
-        if (!cc_factor_signed)
-            addlong(ARM64_DUP_V8B_GPR(3, alpha_reg));
-        else {
-            if (!cc_reverse_blend)
-                addlong(ARM64_EOR_MASK(4, alpha_reg, 8));
-            addlong(ARM64_DUP_V4H_GPR(3, cc_reverse_blend ? alpha_reg : 4));
-        }
-    }
-
     if (alpha_used) {
         if (cca_add) {
             addlong(ARM64_ADD_REG(12, alpha_reg, a_local_reg));
@@ -3134,7 +3104,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * Color local select
      * ----------------------------------------------------------------
      *
-     * Only needed if cc_sub_clocal, cc_mselect==CLOCAL, or cc_add==1
+     * Only needed if cc_sub_clocal, cc_mselect==CLOCAL, or cc_add==CLOCAL
      * ---------------------------------------------------------------- */
     if (cc_local_used) {
         if (cc_localselect_override) {
@@ -3169,9 +3139,12 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
      * ----------------------------------------------------------------
      *
      * (cother - (sub_clocal ? clocal : 0)) * factor >> 8, plus clocal
+     * or a_local
      * ---------------------------------------------------------------- */
     {
         const int multiply   = !(cc_mselect == CC_MSELECT_ZERO && !cc_reverse_blend);
+        const int add        = cc_add == CC_ADD_CLOCAL || cc_add == CC_ADD_ALOCAL;
+        const int add_reg    = cc_add == CC_ADD_ALOCAL ? 16 : local_reg;
         int       factor_reg = 3;
 
         if (multiply) {
@@ -3184,9 +3157,8 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                     addlong(ARM64_DUP_V8B_GPR(3, a_local_reg));
                     break;
                 case CC_MSELECT_AOTHER:
-                    /* In v3 from the alpha combine */
-                    if (!alpha_used)
-                        addlong(ARM64_MOVI_V2D_ZERO(3));
+                    /* Broadcast a_other to all lanes */
+                    addlong(ARM64_DUP_V8B_GPR(3, a_other_reg));
                     break;
                 case CC_MSELECT_TEX:
                     /* Broadcast tex_a to all lanes */
@@ -3201,39 +3173,40 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
             }
         }
 
-        if (!cc_sub_clocal && !cc_factor_signed) {
+        if (!cc_sub_clocal) {
             /* Bytes with a factor of 1 to 256 stay bytes */
-            const int dest = cc_add == 1 ? 3 : 0;
+            const int dest = add ? 3 : 0;
 
             if (multiply) {
                 block_pos = codegen_scale_bytes(code_block, block_pos, dest, other_reg, factor_reg, !cc_reverse_blend);
                 other_reg = dest;
             }
-            if (cc_add == 1)
-                addlong(ARM64_UQADD_V8B(0, other_reg, local_reg));
+            if (cc_add == CC_ADD_ALOCAL)
+                addlong(ARM64_DUP_V8B_GPR(16, a_local_reg));
+            if (add)
+                addlong(ARM64_UQADD_V8B(0, other_reg, add_reg));
             else if (other_reg != 0)
                 addlong(ARM64_MOV_V(0, other_reg));
         } else {
             /* Factor first, v0 can be the factor and the other colour */
-            if (multiply && !cc_factor_signed) {
+            if (multiply) {
                 if (!cc_reverse_blend) {
                     addlong(ARM64_NOT_V8B(3, factor_reg));
                     factor_reg = 3;
                 }
                 addlong(ARM64_UXTL_8H_8B(3, factor_reg));
             }
-            if (cc_sub_clocal)
-                addlong(ARM64_USUBL_8H_8B(0, other_reg, local_reg));
-            else
-                addlong(ARM64_UXTL_8H_8B(0, other_reg));
+            addlong(ARM64_USUBL_8H_8B(0, other_reg, local_reg));
             if (multiply) {
                 addlong(ARM64_SMULL_4S_4H(17, 0, 3));
                 addlong(ARM64_SADDW_4S_4H(17, 17, 0)); /* the factor is 1 more */
                 addlong(ARM64_SQSHRN_4H(0, 17, 8));
             }
-            /* cc_add: add clocal back */
-            if (cc_add == 1)
-                addlong(ARM64_UADDW_8H_8B(0, 0, local_reg));
+            /* cc_add: add clocal back, or a_local */
+            if (cc_add == CC_ADD_ALOCAL)
+                addlong(ARM64_DUP_V8B_GPR(16, a_local_reg));
+            if (add)
+                addlong(ARM64_UADDW_8H_8B(0, 0, add_reg));
             /* Pack to unsigned bytes (with saturation) */
             addlong(ARM64_SQXTUN_8B_8H(0, 0));
         }
@@ -3788,7 +3761,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     addlong(ARM64_RET);
 
     for (int tmu = 0; tmu < 2; tmu++)
-        block_pos = codegen_texture_rare(code_block, state, block_pos, voodoo_arm64_coord_shift(params), tmu, &edge[tmu]);
+        block_pos = codegen_texture_rare(code_block, state, block_pos, tmu, &edge[tmu]);
 
     /* The values loaded at the start, aligned to 8 bytes */
     if (const_count || vec_const_count) {

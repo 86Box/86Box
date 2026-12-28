@@ -24,7 +24,9 @@
 extern "C" {
 #endif
 
-#define PCMCIA_SOCKETS 2
+/* Sockets A-D: a machine's controllers have two each (a ThinkPad 380D's
+   own, and its port replicator's). */
+#define PCMCIA_SOCKETS 4
 
 /* A 16-bit PC Card as the socket sees it.  Addresses are card addresses:
    attribute and common memory from 0, I/O as the host port (a card decodes
@@ -48,11 +50,15 @@ typedef struct pccard_t {
 } pccard_t;
 
 /* The controller: added once, by the PCMCIA settings or by an I/O board that
-   carries PC Card slots (the Merit MAXX), whichever comes first. */
+   carries PC Card slots (the Merit MAXX), whichever comes first.  A machine
+   may add a second one (a docking station's); it has sockets C and D. */
 extern void pcmcia_controller_add(void);
 extern int  pcmcia_controller_present(void);
+/* The sockets the machine's controllers have, 2 when there are none: A to
+   the letter before 'A' + the count.  Settings for the others are kept. */
+extern int  pcmcia_socket_count(void);
 
-/* A card device plugs itself into its socket (0 = A, 1 = B) when it is
+/* A card device plugs itself into its socket (0 = A, 1 = B, ...) when it is
    created, and takes itself out (NULL) when it is closed.  A card may
    arrive before the controller does; it is picked up when the controller
    is created. */
@@ -69,6 +75,44 @@ extern void        pcmcia_request_reinsert(int socket);
 extern int         pcmcia_slots_active(void);
 extern void        pcmcia_slots_poll(void);
 extern const char *pcmcia_socket_card_name(int socket);   /* NULL: an empty socket */
+
+/* ------------------------------------------------ CardBus cards --- */
+
+/* A 32-bit CardBus card is a PCI device on the bus behind a CardBus bridge
+   (pcic_pci1131.c): device 0, functions 0-7, configuration cycles reaching it
+   through pci_read/pci_write while it is powered and out of CRST#.  It does
+   not map itself into the host's address space: the bridge claims host
+   cycles inside its memory and I/O windows and passes them on through
+   io_read/io_write/mem_read/mem_write (address as on the host bus, len 1, 2
+   or 4, data in the low bytes).  The card decodes them by its own BARs and
+   Command register and returns 1 if it claims the cycle; 0 is a master
+   abort on the CardBus side.  Its CIS is what its CIS pointer
+   (configuration register 28h) points to; the card provides it. */
+#define CARDBUS_5V 0x01 /* voltages the card can run on: the socket's    */
+#define CARDBUS_3V 0x02 /* Present State bits 10-13                      */
+#define CARDBUS_XV 0x04
+#define CARDBUS_YV 0x08
+
+typedef struct cardbus_card_t {
+    const char *name;     /* for the PC Card menu */
+    uint8_t     voltages; /* CARDBUS_* */
+    uint8_t (*pci_read)(int func, int addr, int len, void *priv);
+    void (*pci_write)(int func, int addr, int len, uint8_t val, void *priv);
+    void (*reset)(void *priv); /* CRST# asserted or power lost */
+    int (*io_read)(uint32_t addr, int len, uint32_t *val, void *priv);
+    int (*io_write)(uint32_t addr, int len, uint32_t val, void *priv);
+    int (*mem_read)(uint32_t addr, int len, uint32_t *val, void *priv);
+    int (*mem_write)(uint32_t addr, int len, uint32_t val, void *priv);
+    void *priv;
+} cardbus_card_t;
+
+/* Like pcmcia_insert() for a CardBus card (NULL takes it out).  A socket
+   holds one card, of either kind: a CardBus card is refused while a 16-bit
+   card is in the socket. */
+extern void cardbus_insert(int socket, const cardbus_card_t *card);
+
+/* The card's functional interrupt (CINT#): 1 = asserted. */
+extern void cardbus_card_irq(int socket, int level);
 
 /* The card's IREQ line: 1 = interrupt requested.  The controller steers it
    to the ISA IRQ the driver chose, once the card is in I/O mode. */
@@ -101,6 +145,27 @@ extern int         pcmcia_card_get_from_internal_name(const char *s);
 extern int         pcmcia_card_has_config(int card);
 extern int         pcmcia_card_is_network(int card);
 extern int         pcmcia_card_is_scsi(int card);
+extern int         pcmcia_card_is_cardbus(int card);   /* a 32-bit card */
+extern int         pcmcia_card_is_usb(int card);       /* a USB host controller card */
+/* The sockets machine m has with controller ctl fitted, and whether card type
+   `card` can go in socket s of them.  Both answer from the settings, not from
+   the controllers that are running: for the Settings dialog, and before a
+   hard reset has made them. */
+extern int         pcmcia_config_sockets(int m, int ctl);
+extern int         pcmcia_config_card_fits(int card, int s, int m, int ctl);
+/* A USB card is saved for a socket that can take it. */
+extern int         pcmcia_usb_card_set(void);
+/* Whether the machine gets a USB bus from the slots, as device_is_valid()
+   judges it: by the Settings dialog's choice while it is open
+   (pcmcia_usb_card_pending, -1 when closed), else by the saved settings,
+   as usb_card_pending does for a PCI USB card. */
+extern int         pcmcia_usb_card_pending;
+extern int         pcmcia_usb_bus_offered(void);
+/* Socket s can take a CardBus card: a CardBus controller (the PCI1131) owns it.
+   The 16-bit-only controllers' sockets cannot. */
+extern int         pcmcia_socket_is_cardbus(int socket);
+/* Card type `card` can go in socket s: any card in a CardBus socket, 16-bit cards only elsewhere. */
+extern int         pcmcia_card_fits_socket(int card, int socket);
 extern int         pcmcia_card_is_cf(int card);
 
 /* CompactFlash media settings and hot-plug requests. */
@@ -121,6 +186,7 @@ extern uint8_t     pcmcia_scsi_bus(int socket);
 extern const device_t *pcmcia_card_get_device(int card);
 extern const device_t *pcmcia_controller_get_device(int c);
 extern const device_t pcic_pd6729_onboard_device;
+extern const device_t pcic_pci1131_device;   /* also a machine's dock controller */
 extern const device_t pcic_vg469_onboard_device;
 #endif
 

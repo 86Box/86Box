@@ -308,6 +308,22 @@ test_identify(void)
     CHECK(ext(0, 0x45) == 0xff, "extended indexes from 40h read FFh");
 }
 
+/* Timer sets 0 and 1 (data sheet 11.1-11.3): Setup, Command and Recovery
+   Timing at 3Ah-3Fh, read/write and per socket.  The ThinkPad 380D's POST
+   fails with error 08082 when 3Ch does not read back. */
+static void
+test_timing(void)
+{
+    CHECK(reg(0, 0x3c) == 0x00 && reg(1, 0x3c) == 0x00, "Recovery Timing 0 resets to 00h");
+    for (int r = 0x3a; r <= 0x3f; r++) {
+        setreg(0, r, 0xa5 ^ r);
+        setreg(1, r, 0x5a ^ r);
+    }
+    for (int r = 0x3a; r <= 0x3f; r++)
+        CHECK(reg(0, r) == (0xa5 ^ r) && reg(1, r) == (0x5a ^ r),
+              "timing register %02Xh reads back per socket (%02X %02X)", r, reg(0, r), reg(1, r));
+}
+
 static void
 power_up(void)
 {
@@ -454,6 +470,7 @@ main(void)
     dev = controller_up(1);
     test_config_space();
     test_identify();
+    test_timing();
     test_windows();
     test_isa_irqs();
     pcic_pd6729_device.close(dev);

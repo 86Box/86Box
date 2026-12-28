@@ -61,6 +61,11 @@ typedef struct ad1848_t {
     uint8_t mce;
     uint8_t wten : 1;
 
+    /* The ThinkPad 380D's codec reads I18/I19 back as they stand, rather than
+       as the FM or wavetable volume those writes are remapped to. */
+    uint8_t line_reads_own : 1;
+    uint8_t line_readback[2];
+
     int16_t out_l;
     int16_t out_r;
     int8_t  cd_vol_reg;
@@ -151,6 +156,8 @@ extern void ad1848_update(ad1848_t *ad1848);
 /* Feed interleaved host microphone and cabled Line In to the ADC ring. */
 extern void ad1848_capture_split(ad1848_t *ad1848, const int16_t *host,
                                  const int16_t *line, int frames, int input_rate);
+/* Microphone gain ahead of the ADC input selector: 10 with LMGE/RMGE set, else 1. */
+extern int  ad1848_mic_boost(const ad1848_t *ad1848, int channel);
 extern void ad1848_speed_changed(ad1848_t *ad1848);
 extern void ad1848_set_cd_audio_channel(void *priv, int channel);
 extern void ad1848_filter_cd_audio(int channel, double *buffer, void *priv);

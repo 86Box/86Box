@@ -31,6 +31,8 @@ extern void speaker_set_out(int out);
 extern void speaker_set_input(int gated, int enable);
 /* PC-98: /BUZ and PIT OUT1. */
 extern void speaker_set_pc98_state(int enabled, int output);
+/* Mindset: fixed-tone beeper enable. */
+extern void speaker_set_mindset_state(int on);
 
 /* Mix the speaker into another sound source (Tandy 1000 76496 AUDIO IN):
    the speaker follows that source's clock, and its buffer callback calls

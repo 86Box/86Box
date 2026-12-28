@@ -36,6 +36,9 @@ public:
 
 public slots:
     void onCurrentMachineChanged(int machineId);
+    /* The USB bus came or went elsewhere (a CardBus USB card): the hub and
+       mass storage lists again. */
+    void refreshUsbLists();
 
 signals:
     /* The USB card choice changed which USB devices the machine can take. */

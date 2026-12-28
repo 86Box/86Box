@@ -158,7 +158,8 @@ typedef struct banshee_t {
 
     uint32_t intrCtrl;
 
-    uint32_t overlay_buffer[2][4096];
+    /* One more than the widest line, as filters read the next pixel too. */
+    uint32_t overlay_buffer[2][4096 + 1];
 
     mem_mapping_t linear_mapping;
 
@@ -1886,6 +1887,18 @@ banshee_ext_inw(uint16_t addr, void *priv)
     return ret;
 }
 
+/* Whether the card still works on what it was given. What waits in the register
+   FIFO counts too: until its thread wakes up, voodoo_busy is still 0 and a
+   queued 2D command would read as done. The render threads come last, as the
+   FIFO thread gives them work until it goes idle. */
+static int
+banshee_busy(const voodoo_t *voodoo)
+{
+    return !FIFO_EMPTY || (voodoo->cmdfifo_depth_rd != voodoo->cmdfifo_depth_wr) ||
+           (voodoo->cmdfifo_depth_rd_2 != voodoo->cmdfifo_depth_wr_2) ||
+           voodoo->voodoo_busy || voodoo_render_busy(voodoo);
+}
+
 static uint32_t
 banshee_status(banshee_t *banshee)
 {
@@ -1898,9 +1911,7 @@ banshee_status(banshee_t *banshee)
     uint32_t      ret          = 0;
 
     voodoo_cmdfifo_publish(voodoo);
-    /* What waits in the register FIFO counts too: until its thread wakes up,
-       voodoo_busy is still 0 and a queued 2D command would read as done. */
-    busy = (written - voodoo->cmd_read) || !FIFO_EMPTY || (voodoo->cmdfifo_depth_rd != voodoo->cmdfifo_depth_wr) || (voodoo->cmdfifo_depth_rd_2 != voodoo->cmdfifo_depth_wr_2) || RENDER_VOODOO_BUSY(voodoo, 0) || RENDER_VOODOO_BUSY(voodoo, 1) || RENDER_VOODOO_BUSY(voodoo, 2) || RENDER_VOODOO_BUSY(voodoo, 3) || voodoo->voodoo_busy;
+    busy = (written - voodoo->cmd_read) || banshee_busy(voodoo);
 
     if (fifo_entries < 0x20)
         ret |= 0x1f - fifo_entries;
@@ -2810,10 +2821,7 @@ static void
 banshee_read_wait(voodoo_t *voodoo, uint32_t addr)
 {
     voodoo_cmdfifo_publish(voodoo);
-    if (FIFO_EMPTY && (voodoo->cmdfifo_depth_rd == voodoo->cmdfifo_depth_wr) &&
-        (voodoo->cmdfifo_depth_rd_2 == voodoo->cmdfifo_depth_wr_2) && !voodoo->voodoo_busy &&
-        !RENDER_VOODOO_BUSY(voodoo, 0) && !RENDER_VOODOO_BUSY(voodoo, 1) &&
-        !RENDER_VOODOO_BUSY(voodoo, 2) && !RENDER_VOODOO_BUSY(voodoo, 3))
+    if (!banshee_busy(voodoo))
         return;
     if ((voodoo->cmdfifo_enabled && (addr >= voodoo->cmdfifo_base) && (addr < voodoo->cmdfifo_end)) ||
         (voodoo->cmdfifo_enabled_2 && (addr >= voodoo->cmdfifo_base_2) && (addr < voodoo->cmdfifo_end_2)))
@@ -3551,7 +3559,7 @@ static void
 banshee_overlay_put_line(const svga_t *svga, uint32_t *restrict p, const uint32_t *restrict line, const int displine)
 {
     banshee_t     *banshee = (banshee_t *) svga->priv;
-    const int      count   = svga->overlay_latch.cur_xsize;
+    int            count   = svga->overlay_latch.cur_xsize;
     const uint32_t y       = displine - svga->y_add;
     const int      bpp     = VIDPROCCFG_DESKTOP_PIX_FORMAT + 1;
     const bool     tiled   = (bpp == 2) && (banshee->vidProcCfg & VIDPROCCFG_DESKTOP_TILE);
@@ -3559,6 +3567,14 @@ banshee_overlay_put_line(const svga_t *svga, uint32_t *restrict p, const uint32_
     const int      half    = (banshee->vidProcCfg & VIDPROCCFG_HALF_MODE) ? 1 : 0;
     uint32_t       base    = banshee->desktop_addr + y * (banshee->vidDesktopOverlayStride & 0x3fff);
     int            run;
+
+    /* Without horizontal scaling the source line may end before the overlay
+       does. Format 0 has no pixels. */
+    if (!(banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE))
+        count = banshee->overlay_pix_fmt ? MIN(count, (banshee->voodoo->overlay.overlay_bytes + 1) / 2) : 0;
+
+    /* What is right of the picture must not get into its next line. */
+    count = MIN(count, 2048 - (svga->overlay_latch.x + svga->x_add));
 
     if (tiled)
         base = banshee->desktop_addr + ((row >> half) & 31) * 128 + (row >> (5 + half)) * banshee->desktop_stride_tiled;
@@ -3685,6 +3701,21 @@ banshee_overlay_kept_line(banshee_t *banshee, const uint8_t *src0, const uint8_t
     return kept->out;
 }
 
+/* The filters also read the pixel right of the last one: repeat the last one
+   there, or they would get what an earlier line has left. */
+static void
+banshee_overlay_line_end(banshee_t *banshee)
+{
+    const int  bytes = banshee->voodoo->overlay.overlay_bytes;
+    const bool yuv   = (banshee->overlay_pix_fmt == OVERLAY_FMT_YUYV422) || (banshee->overlay_pix_fmt == OVERLAY_FMT_UYVY422);
+    const int  count = yuv ? ((bytes + 3) / 4 * 2) : ((bytes + 1) / 2);
+
+    if (count > 0) {
+        for (int i = 0; i < 2; i++)
+            banshee->overlay_buffer[i][count] = banshee->overlay_buffer[i][count - 1];
+    }
+}
+
 /* With bit 31 of vidProcCfg set, an overlay showing a video-in buffer is bob
    deinterlaced: a field that came from the even (upper) lines is read half a
    source line further down, so the two fields of a frame land half a line
@@ -3742,7 +3773,6 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
     uint8_t        *src       = &svga->vram[src_addr & svga->vram_mask];
     uint32_t        src_x     = 0;
     unsigned int    y_coeff   = (voodoo->overlay.src_y & 0xfffff) >> 4;
-    int             skip_filtering;
     uint32_t        out[4096];
     const uint32_t *line = out;
     const uint32_t *kept;
@@ -3761,16 +3791,7 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
 #endif
     p = &(svga->monitor->target_buffer->line[displine])[svga->overlay_latch.x + svga->x_add];
 
-    if (banshee->voodoo->scrfilter && banshee->voodoo->scrfilterEnabled)
-        skip_filtering = ((banshee->vidProcCfg & VIDPROCCFG_FILTER_MODE_MASK) != VIDPROCCFG_FILTER_MODE_BILINEAR && !(banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE) && !(banshee->vidProcCfg & VIDPROCCFG_FILTER_MODE_DITHER_4X4) && !(banshee->vidProcCfg & VIDPROCCFG_FILTER_MODE_DITHER_2X2));
-    else
-        skip_filtering = ((banshee->vidProcCfg & VIDPROCCFG_FILTER_MODE_MASK) != VIDPROCCFG_FILTER_MODE_BILINEAR && !(banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE));
-
-    if (skip_filtering) {
-        /*No scaling or filtering required, just write straight to output buffer*/
-        if (banshee_chroma_key(banshee, svga->overlay_latch.x, displine - svga->y_add))
-            OVERLAY_SAMPLE(p, src_addr);
-    } else if ((kept = banshee_overlay_kept_line(banshee, src, &svga->vram[src_addr2 & svga->vram_mask], y_coeff, displine)) != NULL) {
+    if ((kept = banshee_overlay_kept_line(banshee, src, &svga->vram[src_addr2 & svga->vram_mask], y_coeff, displine)) != NULL) {
         banshee_overlay_put_line(svga, p, kept, displine);
     } else {
         OVERLAY_SAMPLE(banshee->overlay_buffer[0], src_addr);
@@ -3779,12 +3800,13 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
             case VIDPROCCFG_FILTER_MODE_BILINEAR:
                 src = &svga->vram[src_addr2 & svga->vram_mask];
                 OVERLAY_SAMPLE(banshee->overlay_buffer[1], src_addr2);
+                banshee_overlay_line_end(banshee);
                 if (banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE) {
                     banshee_overlay_bilinear(out, banshee->overlay_buffer[0], banshee->overlay_buffer[1], svga->overlay_latch.cur_xsize, voodoo->overlay.vidOverlayDudx, y_coeff);
                 } else {
                     for (x = 0; x < svga->overlay_latch.cur_xsize; x++) {
-                        uint32_t samp0     = banshee->overlay_buffer[0][src_x >> 20];
-                        uint32_t samp1     = banshee->overlay_buffer[1][src_x >> 20];
+                        uint32_t samp0     = banshee->overlay_buffer[0][x];
+                        uint32_t samp1     = banshee->overlay_buffer[1][x];
                         int      r         = (((samp0 >> 16) & 0xff) * (0x10000 - y_coeff) + ((samp1 >> 16) & 0xff) * y_coeff) >> 16;
                         int      g         = (((samp0 >> 8) & 0xff) * (0x10000 - y_coeff) + ((samp1 >> 8) & 0xff) * y_coeff) >> 16;
                         int      b         = ((samp0 & 0xff) * (0x10000 - y_coeff) + (samp1 & 0xff) * y_coeff) >> 16;
@@ -3796,9 +3818,10 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
 
             case VIDPROCCFG_FILTER_MODE_DITHER_4X4:
                 if (banshee->voodoo->scrfilter && banshee->voodoo->scrfilterEnabled) {
-                    uint8_t fil[2048 * 3];
-                    uint8_t fil3[2048 * 3];
+                    uint8_t fil[4096 * 3];
+                    uint8_t fil3[4096 * 3];
 
+                    banshee_overlay_line_end(banshee);
                     if (banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE) /* leilei HACK - don't know of real 4x1 hscaled behavior yet, double for now */
                     {
                         for (x = 0; x < svga->overlay_latch.cur_xsize; x++) {
@@ -3843,12 +3866,14 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
                         fil3[x * 3 + 1] = vb_filter_v1_g[fil[x * 3 + 1]][fil[(x - 1) * 3 + 1]];
                         fil3[x * 3 + 2] = vb_filter_v1_rb[fil[x * 3 + 2]][fil[(x - 1) * 3 + 2]];
                     }
-                    for (x = 0; x < svga->overlay_latch.cur_xsize; x++) {
-                        fil[x * 3]         = vb_filter_v1_rb[fil[x * 3]][fil3[(x + 1) * 3]];
-                        fil[x * 3 + 1]     = vb_filter_v1_g[fil[x * 3 + 1]][fil3[(x + 1) * 3 + 1]];
-                        fil[x * 3 + 2]     = vb_filter_v1_rb[fil[x * 3 + 2]][fil3[(x + 1) * 3 + 2]];
-                        out[x]         = (fil[x * 3 + 2] << 16) | (fil[x * 3 + 1] << 8) | fil[x * 3];
+                    /* The last pixel has no right neighbour. */
+                    for (x = 0; x < svga->overlay_latch.cur_xsize - 1; x++) {
+                        fil[x * 3]     = vb_filter_v1_rb[fil[x * 3]][fil3[(x + 1) * 3]];
+                        fil[x * 3 + 1] = vb_filter_v1_g[fil[x * 3 + 1]][fil3[(x + 1) * 3 + 1]];
+                        fil[x * 3 + 2] = vb_filter_v1_rb[fil[x * 3 + 2]][fil3[(x + 1) * 3 + 2]];
                     }
+                    for (x = 0; x < svga->overlay_latch.cur_xsize; x++)
+                        out[x] = (fil[x * 3 + 2] << 16) | (fil[x * 3 + 1] << 8) | fil[x * 3];
                 } else /* filter disabled by emulator option */
                 {
                     if (banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE)
@@ -3860,49 +3885,63 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
 
             case VIDPROCCFG_FILTER_MODE_DITHER_2X2:
                 if (banshee->voodoo->scrfilter && banshee->voodoo->scrfilterEnabled) {
-                    uint8_t fil[2048 * 3];
-                    uint8_t soak[2048 * 3];
-                    uint8_t soak2[2048 * 3];
+                    uint8_t fil[4096 * 3];
+                    uint8_t soak[3];
+                    uint8_t soak2[3];
 
-                    uint8_t samp1[2048 * 3];
-                    uint8_t samp2[2048 * 3];
-                    uint8_t samp3[2048 * 3];
-                    uint8_t samp4[2048 * 3];
+                    uint8_t samp1[3];
+                    uint8_t samp2[3];
+                    uint8_t samp3[3];
+                    uint8_t samp4[3];
+
+                    int     count = svga->overlay_latch.cur_xsize;
+
+                    /* A scaled line needs all source pixels up to the last one it shows. */
+                    if (banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE)
+                        count = MIN((((uint64_t) (count - 1) * voodoo->overlay.vidOverlayDudx) >> 20) + 1, 4096);
+
+                    /* The card takes the right and bottom edges of the window for
+                       those of the picture and filters nothing from beyond them. */
+                    if (svga->overlay_on <= (svga->interlace ? 2 : 1))
+                        src_addr2 = src_addr;
 
                     src = &svga->vram[src_addr2 & svga->vram_mask];
                     OVERLAY_SAMPLE(banshee->overlay_buffer[1], src_addr2);
-                    for (x = 0; x < svga->overlay_latch.cur_xsize; x++) {
-                        samp1[x * 3]     = (banshee->overlay_buffer[0][x]);
-                        samp1[x * 3 + 1] = (banshee->overlay_buffer[0][x] >> 8);
-                        samp1[x * 3 + 2] = (banshee->overlay_buffer[0][x] >> 16);
+                    banshee_overlay_line_end(banshee);
+                    for (int i = 0; i < 2; i++)
+                        banshee->overlay_buffer[i][count] = banshee->overlay_buffer[i][count - 1];
+                    for (x = 0; x < count; x++) {
+                        samp1[0] = (banshee->overlay_buffer[0][x]);
+                        samp1[1] = (banshee->overlay_buffer[0][x] >> 8);
+                        samp1[2] = (banshee->overlay_buffer[0][x] >> 16);
 
-                        samp2[x * 3 + 0] = (banshee->overlay_buffer[0][x + 1]);
-                        samp2[x * 3 + 1] = (banshee->overlay_buffer[0][x + 1] >> 8);
-                        samp2[x * 3 + 2] = (banshee->overlay_buffer[0][x + 1] >> 16);
+                        samp2[0] = (banshee->overlay_buffer[0][x + 1]);
+                        samp2[1] = (banshee->overlay_buffer[0][x + 1] >> 8);
+                        samp2[2] = (banshee->overlay_buffer[0][x + 1] >> 16);
 
-                        samp3[x * 3 + 0] = (banshee->overlay_buffer[1][x]);
-                        samp3[x * 3 + 1] = (banshee->overlay_buffer[1][x] >> 8);
-                        samp3[x * 3 + 2] = (banshee->overlay_buffer[1][x] >> 16);
+                        samp3[0] = (banshee->overlay_buffer[1][x]);
+                        samp3[1] = (banshee->overlay_buffer[1][x] >> 8);
+                        samp3[2] = (banshee->overlay_buffer[1][x] >> 16);
 
-                        samp4[x * 3 + 0] = (banshee->overlay_buffer[1][x + 1]);
-                        samp4[x * 3 + 1] = (banshee->overlay_buffer[1][x + 1] >> 8);
-                        samp4[x * 3 + 2] = (banshee->overlay_buffer[1][x + 1] >> 16);
+                        samp4[0] = (banshee->overlay_buffer[1][x + 1]);
+                        samp4[1] = (banshee->overlay_buffer[1][x + 1] >> 8);
+                        samp4[2] = (banshee->overlay_buffer[1][x + 1] >> 16);
 
                         /* sample two lines */
 
-                        soak[x * 3 + 0] = vb_filter_bx_rb[samp1[x * 3 + 0]][samp2[x * 3 + 0]];
-                        soak[x * 3 + 1] = vb_filter_bx_g[samp1[x * 3 + 1]][samp2[x * 3 + 1]];
-                        soak[x * 3 + 2] = vb_filter_bx_rb[samp1[x * 3 + 2]][samp2[x * 3 + 2]];
+                        soak[0] = vb_filter_bx_rb[samp1[0]][samp2[0]];
+                        soak[1] = vb_filter_bx_g[samp1[1]][samp2[1]];
+                        soak[2] = vb_filter_bx_rb[samp1[2]][samp2[2]];
 
-                        soak2[x * 3 + 0] = vb_filter_bx_rb[samp3[x * 3 + 0]][samp4[x * 3 + 0]];
-                        soak2[x * 3 + 1] = vb_filter_bx_g[samp3[x * 3 + 1]][samp4[x * 3 + 1]];
-                        soak2[x * 3 + 2] = vb_filter_bx_rb[samp3[x * 3 + 2]][samp4[x * 3 + 2]];
+                        soak2[0] = vb_filter_bx_rb[samp3[0]][samp4[0]];
+                        soak2[1] = vb_filter_bx_g[samp3[1]][samp4[1]];
+                        soak2[2] = vb_filter_bx_rb[samp3[2]][samp4[2]];
 
                         /* then pour it on the rest */
 
-                        fil[x * 3 + 0] = vb_filter_v1_rb[soak[x * 3 + 0]][soak2[x * 3 + 0]];
-                        fil[x * 3 + 1] = vb_filter_v1_g[soak[x * 3 + 1]][soak2[x * 3 + 1]];
-                        fil[x * 3 + 2] = vb_filter_v1_rb[soak[x * 3 + 2]][soak2[x * 3 + 2]];
+                        fil[x * 3 + 0] = vb_filter_v1_rb[soak[0]][soak2[0]];
+                        fil[x * 3 + 1] = vb_filter_v1_g[soak[1]][soak2[1]];
+                        fil[x * 3 + 2] = vb_filter_v1_rb[soak[2]][soak2[2]];
                     }
 
                     if (banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE) /* 2x2 on a scaled low res */
@@ -4746,6 +4785,20 @@ banshee_close(void *priv)
     free(banshee);
 }
 
+/* PCI RST# (a warm restart): without this, a generated vertical sync or VMI
+   interrupt kept INTA asserted into the next boot, with no driver to clear it. */
+static void
+banshee_reset(void *priv)
+{
+    banshee_t *banshee = (banshee_t *) priv;
+
+    banshee->intrCtrl    = 0;
+    banshee->vidInFormat = 0;
+    if (banshee->vblank_irq > 0)
+        banshee->vblank_irq = 0;
+    banshee_update_irqs(banshee);
+}
+
 static void
 banshee_speed_changed(void *priv)
 {
@@ -5363,7 +5416,7 @@ const device_t voodoo_banshee_pci_device = {
     .local         = 0,
     .init          = banshee_bios_init,
     .close         = banshee_close,
-    .reset         = NULL,
+    .reset         = banshee_reset,
     .available     = NULL,
     .speed_changed = banshee_speed_changed,
     .force_redraw  = banshee_force_redraw,
@@ -5377,7 +5430,7 @@ const device_t voodoo_banshee_agp_device = {
     .local         = 0,
     .init          = banshee_bios_agp_init,
     .close         = banshee_close,
-    .reset         = NULL,
+    .reset         = banshee_reset,
     .available     = NULL,
     .speed_changed = banshee_speed_changed,
     .force_redraw  = banshee_force_redraw,
@@ -5391,7 +5444,7 @@ const device_t voodoo_3_1000_device = {
     .local         = 0,
     .init          = v3_1000_init,
     .close         = banshee_close,
-    .reset         = NULL,
+    .reset         = banshee_reset,
     .available     = v3_1000_available,
     .speed_changed = banshee_speed_changed,
     .force_redraw  = banshee_force_redraw,
@@ -5405,7 +5458,7 @@ const device_t voodoo_3_1000_agp_device = {
     .local         = 0,
     .init          = v3_1000_agp_init,
     .close         = banshee_close,
-    .reset         = NULL,
+    .reset         = banshee_reset,
     .available     = v3_1000_agp_available,
     .speed_changed = banshee_speed_changed,
     .force_redraw  = banshee_force_redraw,
@@ -5419,7 +5472,7 @@ const device_t voodoo_3_2000_device = {
     .local         = 0,
     .init          = v3_2000_init,
     .close         = banshee_close,
-    .reset         = NULL,
+    .reset         = banshee_reset,
     .available     = v3_2000_available,
     .speed_changed = banshee_speed_changed,
     .force_redraw  = banshee_force_redraw,
@@ -5433,7 +5486,7 @@ const device_t voodoo_3_2000_agp_device = {
     .local         = 0,
     .init          = v3_2000_agp_init,
     .close         = banshee_close,
-    .reset         = NULL,
+    .reset         = banshee_reset,
     .available     = v3_2000_agp_available,
     .speed_changed = banshee_speed_changed,
     .force_redraw  = banshee_force_redraw,
@@ -5447,7 +5500,7 @@ const device_t voodoo_3_2000_agp_onboard_8m_device = {
     .local         = 8,
     .init          = v3_2000_agp_onboard_init,
     .close         = banshee_close,
-    .reset         = NULL,
+    .reset         = banshee_reset,
     .available     = NULL,
     .speed_changed = banshee_speed_changed,
     .force_redraw  = banshee_force_redraw,
@@ -5461,7 +5514,7 @@ const device_t voodoo_3_3000_device = {
     .local         = 0,
     .init          = v3_3000_init,
     .close         = banshee_close,
-    .reset         = NULL,
+    .reset         = banshee_reset,
     .available     = v3_3000_available,
     .speed_changed = banshee_speed_changed,
     .force_redraw  = banshee_force_redraw,
@@ -5475,7 +5528,7 @@ const device_t voodoo_3_3000_agp_device = {
     .local         = 0,
     .init          = v3_3000_agp_init,
     .close         = banshee_close,
-    .reset         = NULL,
+    .reset         = banshee_reset,
     .available     = v3_3000_agp_available,
     .speed_changed = banshee_speed_changed,
     .force_redraw  = banshee_force_redraw,
@@ -5489,7 +5542,7 @@ const device_t voodoo_3_3500_agp_device = {
     .local         = 0,
     .init          = v3_3500_agp_bios_init,
     .close         = banshee_close,
-    .reset         = NULL,
+    .reset         = banshee_reset,
     .available     = NULL,
     .speed_changed = banshee_speed_changed,
     .force_redraw  = banshee_force_redraw,
@@ -5503,7 +5556,7 @@ const device_t velocity_100_agp_device = {
     .local         = 0,
     .init          = velocity_100_agp_init,
     .close         = banshee_close,
-    .reset         = NULL,
+    .reset         = banshee_reset,
     .available     = velocity_100_available,
     .speed_changed = banshee_speed_changed,
     .force_redraw  = banshee_force_redraw,
@@ -5517,7 +5570,7 @@ const device_t velocity_200_agp_device = {
     .local         = 0,
     .init          = velocity_200_agp_init,
     .close         = banshee_close,
-    .reset         = NULL,
+    .reset         = banshee_reset,
     .available     = velocity_200_available,
     .speed_changed = banshee_speed_changed,
     .force_redraw  = banshee_force_redraw,

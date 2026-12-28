@@ -872,7 +872,10 @@ ropBSWAP(UNUSED(codeblock_t *block), ir_data_t *ir, uint8_t opcode, UNUSED(uint3
 #endif
     if (op_32 & 0x100)
         uop_BSWAP(ir, IREG_32(opcode & 7), IREG_32(opcode & 7));
-    else
+    else if (cpu_s->cpu_type == CPU_Cx5x86) {
+        uop_BSWAP(ir, IREG_temp0, IREG_32(opcode & 7));
+        uop_MOV(ir, IREG_16(opcode & 7), IREG_temp0_W);
+    } else
         uop_MOV_IMM(ir, IREG_16(opcode & 7), 0);
     return op_pc;
 }

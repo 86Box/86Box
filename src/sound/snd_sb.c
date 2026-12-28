@@ -857,15 +857,21 @@ ess_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
        record level (ES1879 data sheet, register B4h). */
     const double boost = sel_mic ? pow(10.0, 6.0 / 20.0) : 1.0;
 
+    /* 1Ch bit 4: "Mutes the input to the filters for recording" (ES1869). */
+    const double open  = ((ess->dsp.sb_subtype == SB_SUBTYPE_ESS_ES1869) && (mixer->regs[0x1c] & 0x10)) ? 0.0 : 1.0;
+    /* 7Dh bit 3: the ES1869's +26 dB microphone preamplifier, on after a
+       hardware reset. The host's input is taken as the preamplified level. */
+    const double preamp = ((ess->dsp.sb_subtype == SB_SUBTYPE_ESS_ES1869) && !(mixer->regs[0x7d] & 0x08)) ? pow(10.0, -26.0 / 20.0) : 1.0;
+
     for (c = 0; c < len * 2; c += 2) {
         const int32_t cap_l = (int32_t) line[c];
         const int32_t cap_r = (int32_t) line[c + 1];
 
         /* mic is the host's input, mixed to mono. truncating division for dc symmetry */
-        const int32_t mic = ((int32_t) host[c] + (int32_t) host[c + 1]) / 2;
+        const int32_t mic = (int32_t) ((((int32_t) host[c] + (int32_t) host[c + 1]) / 2) * preamp);
 
-        int32_t mix_l = (mic * sel_mic) + (cap_l * sel_line);
-        int32_t mix_r = (mic * sel_mic) + (cap_r * sel_line);
+        int32_t mix_l = (int32_t) (((mic * sel_mic) + (cap_l * sel_line)) * open);
+        int32_t mix_r = (int32_t) (((mic * sel_mic) + (cap_r * sel_line)) * open);
         int32_t in_l;
         int32_t in_r;
 
@@ -2622,7 +2628,7 @@ ess_mixer_write(uint16_t addr, uint8_t val, void *priv)
                     break;
 
                 case 0x1C:
-                    mixer->regs[mixer->index] = val & 0x2f;
+                    mixer->regs[mixer->index] = val & ((ess->dsp.sb_subtype == SB_SUBTYPE_ESS_ES1869) ? 0x3f : 0x2f);
                     if ((mixer->regs[0x1C] & 0x07) == 0x07) {
                         mixer->input_selector = INPUT_MIXER_L | INPUT_MIXER_R;
                     } else if ((mixer->regs[0x1C] & 0x07) == 0x06) {
@@ -2797,9 +2803,6 @@ ess_mixer_write(uint16_t addr, uint8_t val, void *priv)
                     if (ess->dsp.sb_subtype >= SB_SUBTYPE_ESS_ES1888) {
                         mixer->regs[mixer->index] = val;
                         sb_log("ESS DAC2 filter reg write, val = %02X\n", val);
-                        const double dac2_freq = (7160000.0 / (256.0 - ((double) val))) * 41.0;
-                        const int    temp      = (int) dac2_freq;
-                        ess->ess_dac2_freq = temp;
                     }
                     break;
                 case 0x74: /* DAC 2 DMA Reload Counter low byte */
@@ -3159,7 +3162,9 @@ ess_mixer_read(uint16_t addr, void *priv)
 
             /* Bit 1 always set, bits 7-6 always clear on both the real ES688 and ES1688. */
             case 0x1c:
-                ret = mixer->regs[mixer->index] | 0x10;
+                ret = mixer->regs[mixer->index];
+                if (ess->dsp.sb_subtype != SB_SUBTYPE_ESS_ES1869) /* there bit 4 is the recording mute, read/write */
+                    ret |= 0x10;
                 break;
 
             /*
@@ -6263,6 +6268,7 @@ sb_ct2720_close(void *priv)
     }
     dev->sb_irq_state = dev->opn_irq_state = 0;
     sb_ct2720_update_irq(dev);
+    dev->sb.mpu = NULL; /* part of dev: not sb_close()'s to free */
     sb_close(&dev->sb);
 }
 
@@ -7536,6 +7542,7 @@ ess_186x_init(const device_t *info)
         sb_dsp_init(&ess->dsp, SBPRO_DSP_301, SB_SUBTYPE_ESS_ES1868, ess);
     sb_dsp_setdma16_supported(&ess->dsp, 0);
     ess_mixer_reset(ess);
+    ess->mixer_ess.regs[0x7d] = 0x08; /* microphone preamplifier on at hardware reset (not at mixer reset) */
 
     /* Filters are always enabled on ES1688 and higher */
     ess->mixer_ess.input_filter = 1;
@@ -7787,6 +7794,7 @@ ess_solo1_legacy_init(void)
     sb_dsp_setdma16_supported(&ess->dsp, 0);
     sb_dsp_irq_attach(&ess->dsp, ess_solo1_legacy_dsp_irq, ess);
     ess_solo1_mixer_reset(ess);
+    ess->mixer_ess.regs[0x7d] = 0x08;
 
     ess->mixer_ess.input_filter  = 1;
     ess->mixer_ess.output_filter = 1;
@@ -8160,6 +8168,7 @@ sb_close(void *priv)
         sb->aic6360 = NULL;
     }
 
+    free(sb->mpu);
     free(sb);
 }
 

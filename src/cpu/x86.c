@@ -81,6 +81,10 @@ int hlt_reset_pending;
 void (*hlt_hook)(void *priv) = NULL;
 void  *hlt_hook_priv         = NULL;
 
+/* A board's own work at a soft reset (the INIT pin), after the processor's. */
+void (*soft_reset_hook)(void *priv) = NULL;
+void  *soft_reset_hook_priv         = NULL;
+
 int fpu_cycles = 0;
 
 int in_lock = 0;
@@ -486,6 +490,9 @@ reset_common(int hard, int src)
        being serviced is gone with the state it was taken in. Only the
        blocking and the pending request are the processor's; the chipset's
        NMI mask (port 70h) is not, and stays where it is. */
+    if (!hard && (soft_reset_hook != NULL))
+        soft_reset_hook(soft_reset_hook_priv);
+
     nmi_enable     = 1;
     nmi            = 0;
     nmi_auto_clear = 0;
@@ -552,7 +559,7 @@ reset_common(int hard, int src)
         for (uint8_t i = 0; i < 4; i++)
             dr[i] = 0x00000000;
         dr[6] = is586 ? 0xffff0ff0 : 0xffff1ff0;
-        dr[7] = 0x00000400;
+        dr[7] = cpu_dr7_value(0);
     }
     /* The Pentium's RESET and INIT columns alike: CR2 and CR3 0, DR0-3 0,
        DR6 FFFF0FF0h, DR7 400h (Vol. 3, Table 16-1). */

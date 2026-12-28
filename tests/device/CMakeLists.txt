@@ -176,3 +176,17 @@ if(BUILD_TESTING)
 endif()
 
 add_subdirectory(modem)
+
+if(BUILD_TESTING)
+    add_executable(virtio_tests
+        virtio_test.c
+    )
+
+    target_include_directories(virtio_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+
+    add_test(NAME virtio COMMAND virtio_tests)
+endif()

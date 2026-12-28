@@ -1019,16 +1019,11 @@ voodoo_codegen_blend_used(const voodoo_params_t *params)
     return src_afunc != AFUNC_AONE || dest_afunc != AFUNC_AZERO || voodoo_codegen_alpha_written(params);
 }
 
-/*Whether a block needs a_other, a_local and the combined alpha: for the alpha test, the blend factors,
-  the alpha mask, the colour combine, or the alpha planes.*/
+/*Whether a block needs the combined alpha: for the alpha test, the blend factors or the alpha planes.*/
 static inline int
-voodoo_codegen_alpha_used(const voodoo_params_t *params)
+voodoo_codegen_combined_alpha_used(const voodoo_params_t *params)
 {
     if ((params->alphaMode & (1 << 0)) && alpha_func != AFUNC_NEVER && alpha_func != AFUNC_ALWAYS)
-        return 1;
-    if (params->fbzMode & FBZ_ALPHA_MASK)
-        return 1;
-    if (cc_mselect == CC_MSELECT_AOTHER || cc_mselect == CC_MSELECT_ALOCAL || cc_add == CC_ADD_ALOCAL)
         return 1;
     if (voodoo_codegen_blend_used(params)) {
         if (src_afunc == AFUNC_ASRC_ALPHA || src_afunc == AFUNC_AOMSRC_ALPHA || src_afunc == AFUNC_ASATURATE)
@@ -1037,6 +1032,18 @@ voodoo_codegen_alpha_used(const voodoo_params_t *params)
             return 1;
     }
     return voodoo_codegen_alpha_written(params);
+}
+
+/*Whether a block needs a_other, a_local or the combined alpha: besides the above, the alpha mask and the
+  colour combine take one of the first two.*/
+static inline int
+voodoo_codegen_alpha_used(const voodoo_params_t *params)
+{
+    if (params->fbzMode & FBZ_ALPHA_MASK)
+        return 1;
+    if (cc_mselect == CC_MSELECT_AOTHER || cc_mselect == CC_MSELECT_ALOCAL || cc_add == CC_ADD_ALOCAL)
+        return 1;
+    return voodoo_codegen_combined_alpha_used(params);
 }
 
 /*Whether a block needs the alpha of the texture units' output.*/

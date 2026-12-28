@@ -804,6 +804,10 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
 
     switch (addr) {
         case 0x3c5:
+            /* SR09 up take writes only with SR08 = x6h. What a locked read returns is not known:
+               here it returns the register. Nor is it known of the Trio3D/2X, which is left without the lock. */
+            if ((svga->seqaddr >= 0x09) && ((svga->seqregs[0x08] & 0x0f) != 0x06) && (virge->chip != S3_TRIO3D2X))
+                return;
             if (svga->seqaddr >= 0x10) {
                 svga->seqregs[svga->seqaddr] = val;
                 svga_recalctimings(svga);
@@ -1162,14 +1166,16 @@ s3_virge_recalctimings(svga_t *svga)
     }
 
     if (!svga->scrblank) {
-        if (svga->crtc[0x43] & 0x80)
-            /* TODO: In case of bug reports, disable 9-dots-wide character clocks in graphics modes. */
-                svga->dots_per_clock = ((svga->seqregs[1] & 1) ? 16 : 18);
-
         if ((svga->crtc[0x33] & 0x20) || s3_virge_streams_on(virge))
             /* In this mode, the dots per clock are always 8 or 16, never 9 or 18. */
                 svga->dots_per_clock = (svga->seqregs[1] & 8) ? 16 : 8;
+
+        /* CR43 bit 7 doubles the horizontal counts in every mode, on top of all that. */
+        if (svga->crtc[0x43] & 0x80)
+            svga->dots_per_clock <<= 1;
     }
+    if (svga->crtc[0x43] & 0x80)
+        svga->char_width <<= 1; /* the line's length in time */
 
     svga->htotal = svga->crtc[0] + ((svga->crtc[0x5d] & 0x01) ? 0x100 : 0);
     /* +5 has been verified by Sergi to be correct - +6 must have been an off by one error. */
@@ -7223,6 +7229,7 @@ s3_virge_disable_handlers(virge_t *dev)
     dev->reset_state->svga.timer_8514 = dev->svga.timer_8514;
     dev->reset_state->svga.timer_xga = dev->svga.timer_xga;
     dev->reset_state->irq_timer      = dev->irq_timer;
+    svga_save_attached(&dev->reset_state->svga, &dev->svga);
 }
 
 static void

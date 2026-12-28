@@ -171,6 +171,7 @@ extern int   nvr_save(void);
 extern int  nvr_is_leap(int year);
 extern int  nvr_get_days(int month, int year);
 extern void nvr_time_sync(void);
+extern int  nvr_time_skipped(int (*matches)(void *priv), void *priv);
 extern void nvr_time_get(void *priv);
 extern void nvr_time_set(void *priv);
 extern void nvr_time_set_date(void *priv);
@@ -193,6 +194,7 @@ extern void nvr_at_data_port(int set, nvr_t *nvr);
 extern void nvr_wp_set(int set, int h, nvr_t *nvr);
 extern void nvr_via_wp_set(int set, int reg, nvr_t *nvr);
 extern void nvr_bank_set(int base, uint8_t bank, nvr_t *nvr);
+extern void    nvr_at_set_alt_bank(nvr_t *nvr, uint8_t *data);
 extern void nvr_lock_set(int base, int size, int lock, nvr_t *nvr);
 extern void nvr_irq_set(int irq, nvr_t *nvr);
 extern void nvr_at_set_pc873xx_banks(nvr_t *nvr,

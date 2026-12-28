@@ -821,7 +821,10 @@ usb_flash_reconcile(int at_reset)
         if (!keep) {
             usb_flash_sticks[k] = NULL;
             usb_flash_free(s);
-        }
+        } else if ((s->bot.usb.port == NULL) && (s->bot.usb.parent == NULL))
+            /* Its CardBus card came out with it (usb_cardbus_ohci_free()):
+               back into its port once that is there again. */
+            usb_port_attach(&s->bot.usb, s->label);
     }
 
     for (int i = 0; i < USB_PORTS_MAX; i++) {
@@ -889,7 +892,10 @@ usb_flash_mgr_init(UNUSED(const device_t *info))
     if (usb_flash_mutex == NULL)
         usb_flash_mutex = thread_create_mutex();
 
-    usb_flash_reconcile(1);
+    /* With a CardBus USB card set, usb_attach_defer(0) does this once the
+       card is in. */
+    if (!usb_attach_is_deferred())
+        usb_flash_reconcile(1);
 
     return usb_flash_sticks;
 }

@@ -1183,7 +1183,7 @@ ht216_dm_write(ht216_t *ht216, uint32_t addr, uint8_t cpu_dat, uint8_t cpu_dat_u
         writemask2 = svga->seqregs[2];
 
     if (!(svga->gdcreg[6] & 1))
-        svga->fullchange = 2;
+        svga->fullchange = svga->monitor->mon_changeframecount;
 
     if (svga->chain4) {
         writemask2 = 1 << (addr & 3);
@@ -1896,6 +1896,7 @@ ht216_disable_handlers(ht216_t *ht216)
     ht216->reset_state->svga.mapping     = ht216->svga.mapping;
 
     ht216->reset_state->svga.timer       = ht216->svga.timer;
+    svga_save_attached(&ht216->reset_state->svga, &ht216->svga);
 
     memset(ht216->svga.vram, 0x00, ht216->svga.vram_max + 8);
     memset(ht216->svga.changedvram, 0x00, (ht216->svga.vram_max >> 12) + 1);

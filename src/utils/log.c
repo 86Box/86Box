@@ -345,5 +345,10 @@ log_close(void *priv)
 {
     log_t *log = (log_t *) priv;
 
+    if ((log != NULL) && (log->cyclic_buff != NULL)) {
+        for (int i = 0; i < LOG_SIZE_BUFFER_CYCLIC_LINES; i++)
+            free(log->cyclic_buff[i]);
+        free(log->cyclic_buff);
+    }
     free(log);
 }

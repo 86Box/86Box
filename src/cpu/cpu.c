@@ -2171,10 +2171,12 @@ cpu_set(void)
             break;
 
         case CPU_Cx5x86:
+            ops_init_cx5x86();
 #ifdef USE_DYNAREC
-            x86_setopcodes(ops_386, ops_c486_0f, dynarec_ops_386, dynarec_ops_c486_0f);
+            dynarec_ops_init_cx5x86();
+            x86_setopcodes(ops_cx5x86, ops_cx5x86_0f, dynarec_ops_cx5x86, dynarec_ops_cx5x86_0f);
 #else
-            x86_setopcodes(ops_386, ops_c486_0f);
+            x86_setopcodes(ops_cx5x86, ops_cx5x86_0f);
 #endif /* USE_DYNAREC */
 
             timing_rr  = 1; /* register dest - register src */
@@ -2828,7 +2830,7 @@ cpu_set(void)
             } else
                 cpu_exec = exec386_2386;
     } else if (cpu_s->cpu_type >= CPU_286)
-        cpu_exec = exec386_2386;
+        cpu_exec = cpu_override_interpreter ? exec386 : exec386_2386;
     else if (is_nec && cpu_legacy_808x)
         cpu_exec = execvx0;
     else if (!is186 || is_nec)

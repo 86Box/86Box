@@ -79,6 +79,8 @@ POP_L_OP(ESP)
 static int
 opPUSHA_w(UNUSED(uint32_t fetchdat))
 {
+    if (stack_frame_fault(stack32 ? (ESP - 16) : ((SP - 16) & 0xffff), 2))
+        return 1;
     if (stack32) {
         writememw(ss, ESP - 2, AX);
         writememw(ss, ESP - 4, CX);
@@ -109,6 +111,8 @@ opPUSHA_w(UNUSED(uint32_t fetchdat))
 static int
 opPUSHA_l(UNUSED(uint32_t fetchdat))
 {
+    if (stack_frame_fault(stack32 ? (ESP - 32) : ((SP - 32) & 0xffff), 4))
+        return 1;
     if (stack32) {
         writememl(ss, ESP - 4, EAX);
         writememl(ss, ESP - 8, ECX);
@@ -140,53 +144,64 @@ opPUSHA_l(UNUSED(uint32_t fetchdat))
 static int
 opPOPA_w(UNUSED(uint32_t fetchdat))
 {
+    uint16_t di, si, bp, bx, dx, cx, ax;
+
+    if (stack_frame_fault(stack32 ? ESP : SP, 2))
+        return 1;
     if (stack32) {
-        DI = readmemw(ss, ESP);
+        di = readmemw(ss, ESP);
         if (cpu_state.abrt)
             return 1;
-        SI = readmemw(ss, ESP + 2);
+        si = readmemw(ss, ESP + 2);
         if (cpu_state.abrt)
             return 1;
-        BP = readmemw(ss, ESP + 4);
+        bp = readmemw(ss, ESP + 4);
         if (cpu_state.abrt)
             return 1;
-        BX = readmemw(ss, ESP + 8);
+        bx = readmemw(ss, ESP + 8);
         if (cpu_state.abrt)
             return 1;
-        DX = readmemw(ss, ESP + 10);
+        dx = readmemw(ss, ESP + 10);
         if (cpu_state.abrt)
             return 1;
-        CX = readmemw(ss, ESP + 12);
+        cx = readmemw(ss, ESP + 12);
         if (cpu_state.abrt)
             return 1;
-        AX = readmemw(ss, ESP + 14);
+        ax = readmemw(ss, ESP + 14);
         if (cpu_state.abrt)
             return 1;
         ESP += 16;
     } else {
-        DI = readmemw(ss, ((SP) &0xFFFF));
+        di = readmemw(ss, ((SP) &0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        SI = readmemw(ss, ((SP + 2) & 0xFFFF));
+        si = readmemw(ss, ((SP + 2) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        BP = readmemw(ss, ((SP + 4) & 0xFFFF));
+        bp = readmemw(ss, ((SP + 4) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        BX = readmemw(ss, ((SP + 8) & 0xFFFF));
+        bx = readmemw(ss, ((SP + 8) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        DX = readmemw(ss, ((SP + 10) & 0xFFFF));
+        dx = readmemw(ss, ((SP + 10) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        CX = readmemw(ss, ((SP + 12) & 0xFFFF));
+        cx = readmemw(ss, ((SP + 12) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        AX = readmemw(ss, ((SP + 14) & 0xFFFF));
+        ax = readmemw(ss, ((SP + 14) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
         SP += 16;
     }
+    DI = di;
+    SI = si;
+    BP = bp;
+    BX = bx;
+    DX = dx;
+    CX = cx;
+    AX = ax;
     CLOCK_CYCLES((is486) ? 9 : 24);
     PREFETCH_RUN(24, 1, -1, 7, 0, 0, 0, 0);
     return 0;
@@ -194,53 +209,64 @@ opPOPA_w(UNUSED(uint32_t fetchdat))
 static int
 opPOPA_l(UNUSED(uint32_t fetchdat))
 {
+    uint32_t edi, esi, ebp, ebx, edx, ecx, eax;
+
+    if (stack_frame_fault(stack32 ? ESP : SP, 4))
+        return 1;
     if (stack32) {
-        EDI = readmeml(ss, ESP);
+        edi = readmeml(ss, ESP);
         if (cpu_state.abrt)
             return 1;
-        ESI = readmeml(ss, ESP + 4);
+        esi = readmeml(ss, ESP + 4);
         if (cpu_state.abrt)
             return 1;
-        EBP = readmeml(ss, ESP + 8);
+        ebp = readmeml(ss, ESP + 8);
         if (cpu_state.abrt)
             return 1;
-        EBX = readmeml(ss, ESP + 16);
+        ebx = readmeml(ss, ESP + 16);
         if (cpu_state.abrt)
             return 1;
-        EDX = readmeml(ss, ESP + 20);
+        edx = readmeml(ss, ESP + 20);
         if (cpu_state.abrt)
             return 1;
-        ECX = readmeml(ss, ESP + 24);
+        ecx = readmeml(ss, ESP + 24);
         if (cpu_state.abrt)
             return 1;
-        EAX = readmeml(ss, ESP + 28);
+        eax = readmeml(ss, ESP + 28);
         if (cpu_state.abrt)
             return 1;
         ESP += 32;
     } else {
-        EDI = readmeml(ss, ((SP) &0xFFFF));
+        edi = readmeml(ss, ((SP) &0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        ESI = readmeml(ss, ((SP + 4) & 0xFFFF));
+        esi = readmeml(ss, ((SP + 4) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        EBP = readmeml(ss, ((SP + 8) & 0xFFFF));
+        ebp = readmeml(ss, ((SP + 8) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        EBX = readmeml(ss, ((SP + 16) & 0xFFFF));
+        ebx = readmeml(ss, ((SP + 16) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        EDX = readmeml(ss, ((SP + 20) & 0xFFFF));
+        edx = readmeml(ss, ((SP + 20) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        ECX = readmeml(ss, ((SP + 24) & 0xFFFF));
+        ecx = readmeml(ss, ((SP + 24) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        EAX = readmeml(ss, ((SP + 28) & 0xFFFF));
+        eax = readmeml(ss, ((SP + 28) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
         SP += 32;
     }
+    EDI = edi;
+    ESI = esi;
+    EBP = ebp;
+    EBX = ebx;
+    EDX = edx;
+    ECX = ecx;
+    EAX = eax;
     CLOCK_CYCLES((is486) ? 9 : 24);
     PREFETCH_RUN(24, 1, -1, 0, 7, 0, 0, 0);
     return 0;
@@ -307,7 +333,17 @@ opPOPW_a16(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
 
-    fetch_ea_16(fetchdat);
+    cpu_state.pc++;
+    cpu_mod = (fetchdat >> 6) & 3;
+    cpu_reg = (fetchdat >> 3) & 7;
+    cpu_rm  = fetchdat & 7;
+    if (cpu_mod != 3) {
+        fetch_ea_16_long(fetchdat);
+        if (cpu_state.abrt) {
+            ESP = temp_esp;
+            return 1;
+        }
+    }
     if (cpu_mod == 3) {
         seteaw(temp);
     } else {
@@ -340,7 +376,16 @@ opPOPW_a32(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
 
-    fetch_ea_32(fetchdat);
+    cpu_state.pc++;
+    cpu_mod = (fetchdat >> 6) & 3;
+    cpu_reg = (fetchdat >> 3) & 7;
+    cpu_rm  = fetchdat & 7;
+    if (cpu_mod != 3)
+        fetch_ea_32_long(fetchdat);
+    if (cpu_state.abrt) {
+        ESP = temp_esp;
+        return 1;
+    }
     if (cpu_mod == 3) {
         seteaw(temp);
     } else {
@@ -374,7 +419,17 @@ opPOPL_a16(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
 
-    fetch_ea_16(fetchdat);
+    cpu_state.pc++;
+    cpu_mod = (fetchdat >> 6) & 3;
+    cpu_reg = (fetchdat >> 3) & 7;
+    cpu_rm  = fetchdat & 7;
+    if (cpu_mod != 3) {
+        fetch_ea_16_long(fetchdat);
+        if (cpu_state.abrt) {
+            ESP = temp_esp;
+            return 1;
+        }
+    }
     if (cpu_mod == 3) {
         seteal(temp);
     } else {
@@ -407,7 +462,16 @@ opPOPL_a32(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
 
-    fetch_ea_32(fetchdat);
+    cpu_state.pc++;
+    cpu_mod = (fetchdat >> 6) & 3;
+    cpu_reg = (fetchdat >> 3) & 7;
+    cpu_rm  = fetchdat & 7;
+    if (cpu_mod != 3)
+        fetch_ea_32_long(fetchdat);
+    if (cpu_state.abrt) {
+        ESP = temp_esp;
+        return 1;
+    }
     if (cpu_mod == 3) {
         seteal(temp);
     } else {

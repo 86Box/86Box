@@ -36,7 +36,8 @@ int v90m_put_space(void) { return 8192 - line_used; }
 int v90m_put_used(void) { return line_used; }
 bool v90m_is_hungup(void) { return false; }
 void v90m_end_call(void) { line_ended++; }
-void v90m_init(UNUSED(const v90m_callbacks_t *cbs), UNUSED(int verbose)) { }
+void v90m_init(UNUSED(int verbose)) { }
+bool v90m_claim(UNUSED(const v90m_callbacks_t *cbs)) { return true; }
 void v90m_destroy(void) { }
 void v90m_set_v8bis(UNUSED(bool enabled)) { }
 void v90m_start_call(UNUSED(int law), UNUSED(const char *mode), UNUSED(bool originate)) { }
@@ -142,6 +143,7 @@ int modem_sound_resolve_region(int region) { return region; }
 void modem_sound_softmodem(UNUSED(int active)) { }
 
 int device_get_config_int(UNUSED(const char *name)) { return 0; }
+int device_get_config_int_ex(UNUSED(const char *name), int def) { return def; }
 const char *device_get_config_string(UNUSED(const char *name)) { return NULL; }
 FILE *plat_fopen(UNUSED(const char *path), UNUSED(const char *mode)) { return NULL; }
 void timer_add(UNUSED(pc_timer_t *timer), UNUSED(void (*callback)(void *priv)), UNUSED(void *priv), UNUSED(int start_timer)) { }
@@ -181,6 +183,7 @@ online(bool local_ip)
     sm->clientsocket = local_ip ? (SOCKET) -1 : (SOCKET) 1;
     sm->serversocket = sm->waitingclientsocket = (SOCKET) -1;
     sm->tcp_connected = !local_ip;
+    sm->v90m_active   = true;
     return sm;
 }
 

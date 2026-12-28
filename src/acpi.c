@@ -51,6 +51,10 @@ int        acpi_rtc_status     = 0;
 atomic_int acpi_pwrbut_pressed = 0;
 int        acpi_enabled        = 0;
 int        acpi_sleeping       = 0;
+/* Set while a chipset without ACPI is suspended (acpi_sleep_external()). */
+static int (*acpi_ext_poll)(void *priv) = NULL;
+static void *acpi_ext_priv              = NULL;
+int          acpi_external_resume       = 0;
 
 /* The machine's ACPI device, for the global power button, sleep and GPE
    calls; a hold request from another thread. */
@@ -1371,10 +1375,8 @@ acpi_reg_write_common_regs(UNUSED(int size), uint16_t addr, uint8_t val, void *p
                 }
 
                 if (sus_typ & SUS_SUSPEND) {
-                    if (sus_typ & SUS_NVR) {
-                        /* Suspend to RAM. */
-                        nvr_reg_write(0x000f, 0xff, dev->nvr);
-                    }
+                    /* Suspend to RAM writes nothing to the RTC's shutdown byte (0Fh):
+                       a BIOS finds the resume in SLP_TYP, and the chipset writes no CMOS. */
 
                     /* The machine sleeps: from the end
                        of this block of CPU time, the CPU no longer runs and
@@ -3062,11 +3064,34 @@ acpi_wake_now(acpi_t *dev)
     acpi_smi_edge(dev, 0);
 }
 
+/* A chipset without ACPI that can stop the CPU (the MPIIX's suspend) sleeps
+   through here too: only the timers run until its poll() says it has woken
+   the machine. A NULL poll() ends the sleep. */
+void
+acpi_sleep_external(int (*poll)(void *priv), void *priv)
+{
+    acpi_ext_poll = poll;
+    acpi_ext_priv = priv;
+    acpi_sleeping = (poll != NULL);
+}
+
 void
 acpi_sleep_run(int32_t cycs)
 {
     acpi_t        *dev = acpi_active;
     const uint64_t end = tsc + (uint64_t) ((cycs > 0) ? cycs : 0);
+
+    if (acpi_ext_poll != NULL) {
+        while (TIMER_VAL_LESS_THAN_VAL(timer_target, end)) {
+            if (!TIMER_VAL_LESS_THAN_VAL(timer_target, tsc))
+                tsc = timer_target;
+            timer_process();
+        }
+        tsc = end;
+        if (acpi_ext_poll(acpi_ext_priv))
+            acpi_sleep_external(NULL, NULL);
+        return;
+    }
 
     /* The CPU is stopped: time passes for the timers alone. */
     while ((dev != NULL) && dev->sleeping) {
@@ -3302,6 +3327,11 @@ acpi_reset(void *priv)
            - Bit 5: Must be cleared to avoid the password violated error.
            - Bit 6: OEM mode(?) - Hides Acer logo and copyright string in POST when cleared. */
         dev->regs.gpireg[1] = 0xdf;
+    else if (machines[machine].init == machine_at_ergox365_init)
+        /* Fujitsu ErgoPro x365:
+           - Bit 5 (GPI13): On-board video populated when clear - the BIOS copies the video BIOS
+                            out of its flash (for the device at bus 1, device 0) only then. */
+        dev->regs.gpireg[1] = (gfxcard[0] == VID_INTERNAL) ? 0xdf : 0xff;
     else
         dev->regs.gpireg[1] = 0xff;
     /* A-Trend ATC7020BXII:

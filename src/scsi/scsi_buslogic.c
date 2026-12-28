@@ -220,6 +220,8 @@ typedef struct buslogic_data_t {
     uint32_t   bios_addr;
     uint32_t   bios_size;
     uint32_t   bios_mask;
+    uint8_t    pci_regs[256];
+    bar_t      pci_bar[3];
     uint8_t    AutoSCSIROM[32768];
     uint8_t    SCAMData[65536];
 } buslogic_data_t;
@@ -254,7 +256,11 @@ buslogic_log(const char *fmt, ...)
 #    define buslogic_log(fmt, ...)
 #endif
 
-static x54x_t reset_state = { 0 };
+/* The card as it started, which a reset puts back, one for each card. */
+typedef struct buslogic_card_t {
+    buslogic_data_t data; /* first: ven_data points here */
+    x54x_t          reset_state;
+} buslogic_card_t;
 
 static char *
 BuslogicGetNVRFileName(buslogic_data_t *bl)
@@ -1094,13 +1100,10 @@ buslogic_ven_reset(void *priv)
     bl->ExtendedLUNCCBFormat = 0;
 }
 
-uint8_t buslogic_pci_regs[256];
-bar_t   buslogic_pci_bar[3];
-
 static void
 BuslogicBIOSUpdate(buslogic_data_t *bl)
 {
-    int bios_enabled = buslogic_pci_bar[2].addr_regs[0] & 0x01;
+    int bios_enabled = bl->pci_bar[2].addr_regs[0] & 0x01;
 
     if (!bl->has_bios) {
         return;
@@ -1121,10 +1124,8 @@ BuslogicBIOSUpdate(buslogic_data_t *bl)
 static uint8_t
 BuslogicPCIRead(UNUSED(int func), int addr, UNUSED(int len), void *priv)
 {
-    const x54x_t *dev = (x54x_t *) priv;
-#ifdef ENABLE_BUSLOGIC_LOG
-    buslogic_data_t *bl = (buslogic_data_t *) dev->ven_data;
-#endif
+    const x54x_t          *dev = (x54x_t *) priv;
+    const buslogic_data_t *bl  = (buslogic_data_t *) dev->ven_data;
 
     buslogic_log("BT-958D: Reading register %02X\n", addr & 0xff);
 
@@ -1138,7 +1139,7 @@ BuslogicPCIRead(UNUSED(int func), int addr, UNUSED(int len), void *priv)
         case 0x03:
             return 0x10;
         case 0x04:
-            return buslogic_pci_regs[0x04] & 0x03; /*Respond to IO and memory accesses*/
+            return bl->pci_regs[0x04] & 0x03; /*Respond to IO and memory accesses*/
         case 0x05:
             return 0;
         case 0x07:
@@ -1154,24 +1155,24 @@ BuslogicPCIRead(UNUSED(int func), int addr, UNUSED(int len), void *priv)
         case 0x0E:
             return 0; /*Header type */
         case 0x10:
-            return (buslogic_pci_bar[0].addr_regs[0] & 0xe0) | 1; /*I/O space*/
+            return (bl->pci_bar[0].addr_regs[0] & 0xe0) | 1; /*I/O space*/
         case 0x11:
-            return buslogic_pci_bar[0].addr_regs[1];
+            return bl->pci_bar[0].addr_regs[1];
         case 0x12:
-            return buslogic_pci_bar[0].addr_regs[2];
+            return bl->pci_bar[0].addr_regs[2];
         case 0x13:
-            return buslogic_pci_bar[0].addr_regs[3];
+            return bl->pci_bar[0].addr_regs[3];
         case 0x14:
 #if 0
-            return (buslogic_pci_bar[1].addr_regs[0] & 0xe0); /*Memory space*/
+            return (bl->pci_bar[1].addr_regs[0] & 0xe0); /*Memory space*/
 #endif
             return 0x00;
         case 0x15:
-            return buslogic_pci_bar[1].addr_regs[1] & 0xc0;
+            return bl->pci_bar[1].addr_regs[1] & 0xc0;
         case 0x16:
-            return buslogic_pci_bar[1].addr_regs[2];
+            return bl->pci_bar[1].addr_regs[2];
         case 0x17:
-            return buslogic_pci_bar[1].addr_regs[3];
+            return bl->pci_bar[1].addr_regs[3];
         case 0x2C:
             return 0x4b;
         case 0x2D:
@@ -1181,17 +1182,17 @@ BuslogicPCIRead(UNUSED(int func), int addr, UNUSED(int len), void *priv)
         case 0x2F:
             return 0x10;
         case 0x30: /* PCI_ROMBAR */
-            buslogic_log("BT-958D: BIOS BAR 00 = %02X\n", buslogic_pci_bar[2].addr_regs[0] & 0x01);
-            return buslogic_pci_bar[2].addr_regs[0] & 0x01;
+            buslogic_log("BT-958D: BIOS BAR 00 = %02X\n", bl->pci_bar[2].addr_regs[0] & 0x01);
+            return bl->pci_bar[2].addr_regs[0] & 0x01;
         case 0x31: /* PCI_ROMBAR 15:11 */
-            buslogic_log("BT-958D: BIOS BAR 01 = %02X\n", (buslogic_pci_bar[2].addr_regs[1] & bl->bios_mask));
-            return buslogic_pci_bar[2].addr_regs[1];
+            buslogic_log("BT-958D: BIOS BAR 01 = %02X\n", (bl->pci_bar[2].addr_regs[1] & bl->bios_mask));
+            return bl->pci_bar[2].addr_regs[1];
         case 0x32: /* PCI_ROMBAR 23:16 */
-            buslogic_log("BT-958D: BIOS BAR 02 = %02X\n", buslogic_pci_bar[2].addr_regs[2]);
-            return buslogic_pci_bar[2].addr_regs[2];
+            buslogic_log("BT-958D: BIOS BAR 02 = %02X\n", bl->pci_bar[2].addr_regs[2]);
+            return bl->pci_bar[2].addr_regs[2];
         case 0x33: /* PCI_ROMBAR 31:24 */
-            buslogic_log("BT-958D: BIOS BAR 03 = %02X\n", buslogic_pci_bar[2].addr_regs[3]);
-            return buslogic_pci_bar[2].addr_regs[3];
+            buslogic_log("BT-958D: BIOS BAR 03 = %02X\n", bl->pci_bar[2].addr_regs[3]);
+            return bl->pci_bar[2].addr_regs[3];
         case 0x3C:
             return dev->Irq;
         case 0x3D:
@@ -1216,7 +1217,7 @@ BuslogicPCIWrite(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void 
 
     switch (addr) {
         case 0x04:
-            valxor = (val & 0x27) ^ buslogic_pci_regs[addr];
+            valxor = (val & 0x27) ^ bl->pci_regs[addr];
             if (valxor & PCI_COMMAND_IO) {
                 x54x_io_remove(dev, bl->PCIBase, 32);
                 if ((bl->PCIBase != 0) && (val & PCI_COMMAND_IO)) {
@@ -1229,7 +1230,7 @@ BuslogicPCIWrite(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void 
                     x54x_mem_set_addr(dev, bl->MMIOBase);
                 }
             }
-            buslogic_pci_regs[addr] = val & 0x27;
+            bl->pci_regs[addr] = val & 0x27;
             break;
 
         case 0x10:
@@ -1244,13 +1245,13 @@ BuslogicPCIWrite(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void 
             /* First, remove the old I/O. */
             x54x_io_remove(dev, bl->PCIBase, 32);
             /* Then let's set the PCI regs. */
-            buslogic_pci_bar[0].addr_regs[addr & 3] = val;
+            bl->pci_bar[0].addr_regs[addr & 3] = val;
             /* Then let's calculate the new I/O base. */
-            bl->PCIBase = buslogic_pci_bar[0].addr & 0xffe0;
+            bl->PCIBase = bl->pci_bar[0].addr & 0xffe0;
             /* Log the new base. */
             buslogic_log("BusLogic PCI: New I/O base is %04X\n", bl->PCIBase);
             /* We're done, so get out of the here. */
-            if (buslogic_pci_regs[4] & PCI_COMMAND_IO) {
+            if (bl->pci_regs[4] & PCI_COMMAND_IO) {
                 if (bl->PCIBase != 0) {
                     x54x_io_set(dev, bl->PCIBase, 32);
                 }
@@ -1268,18 +1269,18 @@ BuslogicPCIWrite(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void 
             /* First, remove the old I/O. */
             x54x_mem_disable(dev);
             /* Then let's set the PCI regs. */
-            buslogic_pci_bar[1].addr_regs[addr & 3] = val;
+            bl->pci_bar[1].addr_regs[addr & 3] = val;
             /* Then let's calculate the new I/O base. */
 #if 0
-            bl->MMIOBase = buslogic_pci_bar[1].addr & 0xffffffe0;
+            bl->MMIOBase = bl->pci_bar[1].addr & 0xffffffe0;
 #endif
             /* Give it a 4 kB alignment as that's this emulator's granularity. */
-            buslogic_pci_bar[1].addr &= 0xffffc000;
-            bl->MMIOBase = buslogic_pci_bar[1].addr & 0xffffc000;
+            bl->pci_bar[1].addr &= 0xffffc000;
+            bl->MMIOBase = bl->pci_bar[1].addr & 0xffffc000;
             /* Log the new base. */
             buslogic_log("BusLogic PCI: New MMIO base is %04X\n", bl->MMIOBase);
             /* We're done, so get out of the here. */
-            if (buslogic_pci_regs[4] & PCI_COMMAND_MEM) {
+            if (bl->pci_regs[4] & PCI_COMMAND_MEM) {
                 if (bl->MMIOBase != 0) {
                     x54x_mem_set_addr(dev, bl->MMIOBase);
                 }
@@ -1290,15 +1291,15 @@ BuslogicPCIWrite(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void 
         case 0x31: /* PCI_ROMBAR */
         case 0x32: /* PCI_ROMBAR */
         case 0x33: /* PCI_ROMBAR */
-            buslogic_pci_bar[2].addr_regs[addr & 3] = val;
-            buslogic_pci_bar[2].addr &= 0xffffc001;
-            bl->bios_addr = buslogic_pci_bar[2].addr & 0xffffc000;
-            buslogic_log("BT-958D: BIOS BAR %02X = NOW %02X (%02X)\n", addr & 3, buslogic_pci_bar[2].addr_regs[addr & 3], val);
+            bl->pci_bar[2].addr_regs[addr & 3] = val;
+            bl->pci_bar[2].addr &= 0xffffc001;
+            bl->bios_addr = bl->pci_bar[2].addr & 0xffffc000;
+            buslogic_log("BT-958D: BIOS BAR %02X = NOW %02X (%02X)\n", addr & 3, bl->pci_bar[2].addr_regs[addr & 3], val);
             BuslogicBIOSUpdate(bl);
             return;
 
         case 0x3C:
-            buslogic_pci_regs[addr] = val;
+            bl->pci_regs[addr] = val;
             if (val != 0xFF) {
                 buslogic_log("BusLogic IRQ now: %i\n", val);
                 dev->Irq = val;
@@ -1532,6 +1533,7 @@ buslogic_reset(void *priv)
 {
     x54x_t          *dev = (x54x_t *) priv;
     buslogic_data_t *bl  = (buslogic_data_t *) dev->ven_data;
+    x54x_t          *rst = &((buslogic_card_t *) dev->ven_data)->reset_state;
 
     x54x_io_remove(dev, dev->Base, 4);
 
@@ -1542,17 +1544,17 @@ buslogic_reset(void *priv)
     timer_disable(&dev->timer);
     timer_disable(&dev->ResetCB);
 
-    reset_state.mmio_mapping     = dev->mmio_mapping;
+    rst->mmio_mapping            = dev->mmio_mapping;
 
-    reset_state.bios.mapping     = dev->bios.mapping;
-    reset_state.uppersck.mapping = dev->uppersck.mapping;
+    rst->bios.mapping            = dev->bios.mapping;
+    rst->uppersck.mapping        = dev->uppersck.mapping;
 
-    reset_state.timer            = dev->timer;
-    reset_state.ResetCB          = dev->ResetCB;
+    rst->timer                   = dev->timer;
+    rst->ResetCB                 = dev->ResetCB;
 
-    reset_state.pci_slot         = dev->pci_slot;
+    rst->pci_slot                = dev->pci_slot;
 
-    memcpy(dev, &reset_state, sizeof(x54x_t));
+    memcpy(dev, rst, sizeof(x54x_t));
 
     dev->timer.period            = 10.0;
     timer_set_delay_u64(&dev->timer, (uint64_t) (dev->timer.period * ((double) TIMER_USEC)));
@@ -1582,7 +1584,7 @@ buslogic_init(const device_t *info)
     dev      = x54x_init(info);
     dev->bus = scsi_get_bus();
 
-    dev->ven_data = calloc(1, sizeof(buslogic_data_t));
+    dev->ven_data = calloc(1, sizeof(buslogic_card_t));
 
     bl = (buslogic_data_t *) dev->ven_data;
 
@@ -1783,15 +1785,15 @@ buslogic_init(const device_t *info)
     if (bl->chip == CHIP_BUSLOGIC_PCI_958D_1995_12_30) {
         pci_add_card(PCI_ADD_NORMAL, BuslogicPCIRead, BuslogicPCIWrite, dev, &dev->pci_slot);
 
-        buslogic_pci_bar[0].addr_regs[0] = 1;
-        buslogic_pci_bar[1].addr_regs[0] = 0;
-        buslogic_pci_regs[0x04]          = 3;
+        bl->pci_bar[0].addr_regs[0] = 1;
+        bl->pci_bar[1].addr_regs[0] = 0;
+        bl->pci_regs[0x04]          = 3;
 
         /* Enable our BIOS space in PCI, if needed. */
         if (bl->has_bios) {
-            buslogic_pci_bar[2].addr = 0xFFFFC000;
+            bl->pci_bar[2].addr = 0xFFFFC000;
         } else {
-            buslogic_pci_bar[2].addr = 0;
+            bl->pci_bar[2].addr = 0;
         }
 
         x54x_mem_init(dev, 0xfffd0000);
@@ -1810,7 +1812,7 @@ buslogic_init(const device_t *info)
         BuslogicInitializeAutoSCSIRam(dev);
     }
 
-    memcpy(&reset_state, dev, sizeof(x54x_t));
+    memcpy(&((buslogic_card_t *) dev->ven_data)->reset_state, dev, sizeof(x54x_t));
 
     return dev;
 }

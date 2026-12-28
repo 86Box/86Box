@@ -236,6 +236,8 @@ add_library(ui STATIC
     qt_deviceconfig.cpp
     qt_deviceconfig.hpp
     qt_deviceconfig.ui
+    qt_couriersettings.cpp
+    qt_couriersettings.hpp
     qt_deviceconfig_pc98_118.cpp
     qt_deviceconfig_pc98_118.hpp
     qt_joystickconfiguration.cpp
@@ -297,6 +299,8 @@ add_library(ui STATIC
     qt_util.cpp
     qt_video_input.hpp
     qt_video_input.cpp
+    qt_videorecorddialog.hpp
+    qt_videorecorddialog.cpp
 
     qt_unixmanagerfilter.cpp
     qt_unixmanagerfilter.hpp

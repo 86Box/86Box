@@ -198,6 +198,8 @@ typedef struct _device_ {
     const char *short_name;                           /* Short label, as on an IDE channel; name if NULL. */
     uint32_t  (*ide_boards)(const struct _device_ *); /* The IDE boards the device claims, with its
                                                          configuration as the current context. */
+    uint32_t  (*ide_channels)(const struct _device_ *); /* Usable IDE channels mask (bit (board << 1) | dev);
+                                                           NULL means both channels on every claimed board. */
     uint32_t  (*scsi_buses)(const struct _device_ *); /* How many SCSI buses it takes, the same way;
                                                          one for a SCSI card without it. */
 } device_t;

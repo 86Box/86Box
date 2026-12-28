@@ -138,6 +138,7 @@ extern const device_t esfm_esfmu_device;
 
 #ifdef USE_LIBSERIALPORT
 extern const device_t ym_opl2board_device;
+extern void           opl2board_set_port_name(const char *name);
 #endif
 
 #endif

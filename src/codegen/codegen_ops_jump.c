@@ -771,7 +771,7 @@ iret_real(ir_data_t *ir, int is32)
         sp_reg = LOAD_SP_WITH_OFFSET(ir, 4);
         uop_MEM_LOAD_REG(ir, IREG_temp2_W, IREG_SS_base, sp_reg);
     }
-    uop_AND_IMM(ir, IREG_temp2_W, IREG_temp2_W, 0xffd5);
+    uop_AND_IMM(ir, IREG_temp2_W, IREG_temp2_W, 0x7fd5);
     uop_OR_IMM(ir, IREG_temp2_W, IREG_temp2_W, 2);
     uop_MOV(ir, IREG_flags, IREG_temp2_W);
     uop_MOV_IMM(ir, IREG_flags_op, FLAGS_UNKNOWN);

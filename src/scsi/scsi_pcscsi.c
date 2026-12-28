@@ -181,6 +181,8 @@ typedef struct esp_t {
     int           MMIOBase;
     rom_t         bios;
     int           PCIBase;
+    uint8_t       pci_regs[256];
+    bar_t         pci_bar[2];
 
     uint8_t  rregs[ESP_REGS];
     uint8_t  wregs[ESP_REGS];
@@ -228,15 +230,13 @@ typedef struct esp_t {
     uint8_t eeprom_data[128];
 
     nmc93cxx_eeprom_t *eeprom;
-} esp_t;
 
-static esp_t *reset_state = NULL;
+    /* The card as it started, which a reset puts back, one for each card. */
+    struct esp_t *reset_state;
+} esp_t;
 
 #define READ_FROM_DEVICE 1
 #define WRITE_TO_DEVICE  0
-
-uint8_t esp_pci_regs[256];
-bar_t   esp_pci_bar[2];
 
 #ifdef ENABLE_ESP_LOG
 int esp_do_log = ENABLE_ESP_LOG;
@@ -2045,11 +2045,11 @@ esp_pci_read(UNUSED(int func), int addr, int len, void *priv)
         case 0x03:
             return 0x20;
         case 0x04:
-            return esp_pci_regs[0x04] | 0x80; /*Respond to IO*/
+            return dev->pci_regs[0x04] | 0x80; /*Respond to IO*/
         case 0x05:
-            return esp_pci_regs[0x05];
+            return dev->pci_regs[0x05];
         case 0x07:
-            return esp_pci_regs[0x07] | 0x02;
+            return dev->pci_regs[0x07] | 0x02;
         case 0x08:
             return (dev->local == 1) ? 0 : 0x10; /*Revision ID*/
         case 0x09:
@@ -2059,33 +2059,33 @@ esp_pci_read(UNUSED(int func), int addr, int len, void *priv)
         case 0x0B:
             return 1; /*Class code*/
         case 0x0C:
-            return esp_pci_regs[0x0c];
+            return dev->pci_regs[0x0c];
         case 0x0E:
             return 0; /*Header type */
         case 0x10:
-            return esp_pci_bar[0].addr_regs[0] | 0x01; /*I/O space*/
+            return dev->pci_bar[0].addr_regs[0] | 0x01; /*I/O space*/
         case 0x11:
-            return esp_pci_bar[0].addr_regs[1];
+            return dev->pci_bar[0].addr_regs[1];
         case 0x12:
-            return esp_pci_bar[0].addr_regs[2];
+            return dev->pci_bar[0].addr_regs[2];
         case 0x13:
-            return esp_pci_bar[0].addr_regs[3];
+            return dev->pci_bar[0].addr_regs[3];
         case 0x30:
             if (!dev->has_bios)
                 return 0;
-            return esp_pci_bar[1].addr_regs[0];
+            return dev->pci_bar[1].addr_regs[0];
         case 0x31:
             if (!dev->has_bios)
                 return 0;
-            return esp_pci_bar[1].addr_regs[1];
+            return dev->pci_bar[1].addr_regs[1];
         case 0x32:
             if (!dev->has_bios)
                 return 0;
-            return esp_pci_bar[1].addr_regs[2];
+            return dev->pci_bar[1].addr_regs[2];
         case 0x33:
             if (!dev->has_bios)
                 return 0;
-            return esp_pci_bar[1].addr_regs[3];
+            return dev->pci_bar[1].addr_regs[3];
         case 0x3C:
             return dev->irq;
         case 0x3D:
@@ -2095,7 +2095,7 @@ esp_pci_read(UNUSED(int func), int addr, int len, void *priv)
         case 0x3F:
             return dev->am79c974 ? 0x00 : 0x28;
         case 0x40 ... 0x4f:
-            return esp_pci_regs[addr];
+            return dev->pci_regs[addr];
 
         default:
             break;
@@ -2127,7 +2127,7 @@ esp_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void *pr
 
     switch (addr) {
         case 0x04:
-            valxor = (val & 0x01) ^ esp_pci_regs[addr];
+            valxor = (val & 0x01) ^ dev->pci_regs[addr];
             if (valxor & PCI_COMMAND_IO) {
                 esp_io_remove(dev, dev->PCIBase, 0x80);
                 if ((val & PCI_COMMAND_IO) && (dev->PCIBase != 0))
@@ -2135,24 +2135,24 @@ esp_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void *pr
             }
             if (dev->has_bios && (valxor & PCI_COMMAND_MEM)) {
                 esp_bios_disable(dev);
-                if ((val & PCI_COMMAND_MEM) && (esp_pci_bar[1].addr & 0x00000001))
+                if ((val & PCI_COMMAND_MEM) && (dev->pci_bar[1].addr & 0x00000001))
                     esp_bios_set_addr(dev, dev->BIOSBase);
             }
             if (dev->has_bios)
-                esp_pci_regs[addr] = val & 0x47;
+                dev->pci_regs[addr] = val & 0x47;
             else
-                esp_pci_regs[addr] = val & 0x45;
+                dev->pci_regs[addr] = val & 0x45;
             break;
         case 0x05:
-            esp_pci_regs[addr] = val & 0x01;
+            dev->pci_regs[addr] = val & 0x01;
             break;
 
         case 0x07:
-            esp_pci_regs[addr] &= ~(val & 0xf9);
+            dev->pci_regs[addr] &= ~(val & 0xf9);
             break;
 
         case 0x0c:
-            esp_pci_regs[addr] = val;
+            dev->pci_regs[addr] = val;
             break;
 
         case 0x10:
@@ -2163,14 +2163,14 @@ esp_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void *pr
             /* First, remove the old I/O. */
             esp_io_remove(dev, dev->PCIBase, 0x80);
             /* Then let's set the PCI regs. */
-            esp_pci_bar[0].addr_regs[addr & 3] = val;
+            dev->pci_bar[0].addr_regs[addr & 3] = val;
             /* Then let's calculate the new I/O base. */
-            esp_pci_bar[0].addr &= 0xff80;
-            dev->PCIBase = esp_pci_bar[0].addr;
+            dev->pci_bar[0].addr &= 0xff80;
+            dev->PCIBase = dev->pci_bar[0].addr;
             /* Log the new base. */
             // esp_log("ESP PCI: New I/O base is %04X\n" , dev->PCIBase);
             /* We're done, so get out of the here. */
-            if (esp_pci_regs[4] & PCI_COMMAND_IO) {
+            if (dev->pci_regs[4] & PCI_COMMAND_IO) {
                 if (dev->PCIBase != 0) {
                     esp_io_set(dev, dev->PCIBase, 0x80);
                 }
@@ -2187,25 +2187,25 @@ esp_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, void *pr
             /* First, remove the old I/O. */
             esp_bios_disable(dev);
             /* Then let's set the PCI regs. */
-            esp_pci_bar[1].addr_regs[addr & 3] = val;
+            dev->pci_bar[1].addr_regs[addr & 3] = val;
             /* Then let's calculate the new I/O base. */
-            esp_pci_bar[1].addr &= 0xffff0001;
-            dev->BIOSBase = esp_pci_bar[1].addr & 0xffff0000;
+            dev->pci_bar[1].addr &= 0xffff0001;
+            dev->BIOSBase = dev->pci_bar[1].addr & 0xffff0000;
             /* Log the new base. */
             // esp_log("ESP PCI: New BIOS base is %08X\n" , dev->BIOSBase);
             /* We're done, so get out of the here. */
-            if ((esp_pci_regs[0x04] & PCI_COMMAND_MEM) && (esp_pci_bar[1].addr & 0x00000001))
+            if ((dev->pci_regs[0x04] & PCI_COMMAND_MEM) && (dev->pci_bar[1].addr & 0x00000001))
                 esp_bios_set_addr(dev, dev->BIOSBase);
             return;
 
         case 0x3c:
-            esp_pci_regs[addr] = val;
-            dev->irq           = val;
+            dev->pci_regs[addr] = val;
+            dev->irq            = val;
             esp_log("ESP IRQ now: %i\n", val);
             return;
 
         case 0x40 ... 0x4f:
-            esp_pci_regs[addr] = val;
+            dev->pci_regs[addr] = val;
             return;
 
         default:
@@ -2218,16 +2218,16 @@ esp_pci_reset(void *priv)
 {
     esp_t *dev = (esp_t *) priv;
 
-    if (reset_state != NULL) {
+    if (dev->reset_state != NULL) {
         esp_io_remove(dev, dev->PCIBase, 0x80);
         esp_bios_disable(dev);
         timer_stop(&dev->timer);
 
-        reset_state->bios.mapping     = dev->bios.mapping;
-        reset_state->timer            = dev->timer;
-        reset_state->pci_slot         = dev->pci_slot;
+        dev->reset_state->bios.mapping = dev->bios.mapping;
+        dev->reset_state->timer        = dev->timer;
+        dev->reset_state->pci_slot     = dev->pci_slot;
 
-        *dev = *reset_state;
+        *dev = *dev->reset_state;
 
         esp_pci_soft_reset(dev);
         esp_log("PCI Reset.\n");
@@ -2239,7 +2239,7 @@ static void *
 dc390_init(const device_t *info)
 {
     esp_t *dev = calloc(1, sizeof(esp_t));
-    reset_state = calloc(1, sizeof(esp_t));
+    dev->reset_state = calloc(1, sizeof(esp_t));
     const char *bios_rev = NULL;
     uint32_t mask = 0;
     uint32_t size = 0x8000;
@@ -2263,8 +2263,8 @@ dc390_init(const device_t *info)
 
     pci_add_card(PCI_ADD_NORMAL, esp_pci_read, esp_pci_write, dev, &dev->pci_slot);
 
-    esp_pci_bar[0].addr_regs[0] = 1;
-    esp_pci_regs[0x04]          = 3;
+    dev->pci_bar[0].addr_regs[0] = 1;
+    dev->pci_regs[0x04]          = 3;
 
     if (dev->am79c974)
         dev->has_bios = !!(info->local & 0x200); /* The PCnet-SCSI's own option */
@@ -2291,9 +2291,9 @@ dc390_init(const device_t *info)
 
     /* Enable our BIOS space in PCI, if needed. */
     if (dev->has_bios)
-        esp_pci_bar[1].addr = 0xffff0000;
+        dev->pci_bar[1].addr = 0xffff0000;
     else
-        esp_pci_bar[1].addr = 0;
+        dev->pci_bar[1].addr = 0;
 
     if (dev->has_bios)
         esp_bios_disable(dev);
@@ -2330,6 +2330,7 @@ dc390_init(const device_t *info)
         snprintf(filename, sizeof(filename), "nmc93cxx_eeprom_%s_%d.nvr", info->internal_name, dev->eeprom_inst);
         dev->eeprom = device_add_inst_params(&nmc93cxx_device, dev->eeprom_inst, &params);
         if (dev->eeprom == NULL) {
+            free(dev->reset_state);
             free(dev);
             return NULL;
         }
@@ -2344,7 +2345,7 @@ dc390_init(const device_t *info)
 
     scsi_bus_set_speed(dev->bus, 10000000.0);
 
-    *reset_state = *dev;
+    *dev->reset_state = *dev;
 
     return dev;
 }
@@ -2540,10 +2541,7 @@ esp_close(void *priv)
         fifo8_destroy(&dev->fifo);
         fifo8_destroy(&dev->cmdfifo);
 
-        if (reset_state != NULL) {
-            free(reset_state);
-            reset_state = NULL;
-        }
+        free(dev->reset_state);
 
         free(dev);
         dev = NULL;

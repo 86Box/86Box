@@ -2487,6 +2487,12 @@ dma_eisa_init(void)
     dma_eisa          = 1;
 }
 
+uint8_t
+dma_get_command(int controller)
+{
+    return dma_command[controller & 1];
+}
+
 void
 dma_reset(void)
 {

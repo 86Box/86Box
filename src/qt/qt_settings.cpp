@@ -142,6 +142,20 @@ void
 Settings::aboutToShowPage(int index)
 {
     ensurePage(index);
+    /* A machine setting can add or take away the PC Card dock. */
+    if (pcmcia != nullptr)
+        pcmcia->refresh();
+}
+
+void
+Settings::refreshUsbPages(int id)
+{
+    if (input != nullptr)
+        input->onCurrentMachineChanged(id);
+    if (sound != nullptr)
+        sound->onCurrentMachineChanged(id);
+    if (storageControllers != nullptr)
+        storageControllers->onCurrentMachineChanged(id);
 }
 
 /* A page takes the place of its placeholder in the stack. */
@@ -215,14 +229,7 @@ Settings::ensurePage(int index)
                         &SettingsPorts::onCurrentMachineChanged);
                 /* A USB card gives the machine a USB bus, so a change of card
                    refreshes the pages that list USB devices. */
-                connect(ports, &SettingsPorts::usbBusChanged, this, [this](int id) {
-                    if (input != nullptr)
-                        input->onCurrentMachineChanged(id);
-                    if (sound != nullptr)
-                        sound->onCurrentMachineChanged(id);
-                    if (storageControllers != nullptr)
-                        storageControllers->onCurrentMachineChanged(id);
-                });
+                connect(ports, &SettingsPorts::usbBusChanged, this, &Settings::refreshUsbPages);
                 connect(ports, &SettingsPorts::drivePageRequested, this, [this](SettingsPorts::DrivePage page) {
                     switch (page) {
                         case SettingsPorts::DrivePage::HardDisks:
@@ -357,6 +364,13 @@ Settings::ensurePage(int index)
                 placePage(PAGE_PCMCIA, pcmcia);
                 connect(machine, &SettingsMachine::currentMachineChanged, pcmcia,
                         &SettingsPcmcia::onCurrentMachineChanged);
+                /* A CardBus USB card gives the machine a USB bus too, and the
+                   Ports page lists USB devices as well. */
+                connect(pcmcia, &SettingsPcmcia::usbBusChanged, this, [this](int id) {
+                    refreshUsbPages(id);
+                    if (ports != nullptr)
+                        ports->refreshUsbLists();
+                });
                 if (machineId != ::machine)
                     pcmcia->onCurrentMachineChanged(machineId);
             }

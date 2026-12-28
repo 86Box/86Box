@@ -32,7 +32,8 @@ typedef struct usb_t {
     int           ohci_enable;
     uint32_t      ohci_mem_base;
     mem_mapping_t ohci_mmio_mapping;
-    uint8_t       card; /* on a PCI USB card, not on the board */
+    uint8_t       card;    /* on a PCI USB card, not on the board */
+    uint8_t       cardbus; /* on a CardBus card: no host mapping, see usb_cardbus_ohci_new() */
 } usb_t;
 
 /* Global variables. */
@@ -155,6 +156,7 @@ extern void            usb_hub_reset(void);
 /* PCI USB host controller cards, listed on the Ports page; usb_card_type 0
    is none. */
 extern const device_t usb_opti_82c861_device;
+extern const device_t usb_belkin_f5u022_device; /* a CardBus card (pcmcia.c) */
 extern int            usb_card_type;
 /* The settings dialog's card choice before it is saved, -1 outside it. */
 extern int            usb_card_pending;
@@ -220,6 +222,19 @@ extern void uhci_set_babble_keep_port(usb_t *dev, int keep);
    root ports of a function turned off move to another controller. */
 extern void uhci_set_present(usb_t *dev, int present);
 extern void ohci_update_mem_mapping(usb_t *dev, uint8_t base1, uint8_t base2, uint8_t base3, int enable);
+/* A CardBus card's OHCI (usb.c): made and freed with the card, while the
+   machine runs, its registers reached only through ohci_mmio_access(): 1 if
+   addr is inside the register window set by ohci_update_mem_mapping() with
+   Memory Access on, else 0, a master abort. len is 1, 2 or 4. */
+extern usb_t *usb_cardbus_ohci_new(void);
+extern void   usb_cardbus_ohci_free(usb_t *dev);
+extern void   usb_cardbus_ohci_reset(usb_t *dev);
+extern int    ohci_mmio_access(usb_t *dev, uint32_t addr, int len, int write, uint32_t *val);
+/* Hard reset with a CardBus USB card set: usb_attach_defer(1) before the USB
+   devices are made, usb_attach_defer(0) once the PC Card slots have opened
+   the cards; the devices and flash drives go into their ports then. */
+extern void usb_attach_defer(int defer);
+extern int  usb_attach_is_deferred(void);
 /* The chipset routes the OHCI interrupt; level is the controller's INT output. */
 extern void ohci_set_irq_handler(usb_t *dev, void (*set_irq)(void *priv, int level), void *priv);
 /* The chipset takes the OHCI's SMI output; level is the SMI pin. */

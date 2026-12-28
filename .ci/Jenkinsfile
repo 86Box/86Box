@@ -74,52 +74,126 @@ def presetFlags = [
 	'Dev': '--preset=experimental -D CMAKE_BUILD_TYPE=Debug -D VNC=OFF -D STATIC_BUILD=OFF'
 ]
 
-def gitClone(repository, branch) {
-	/* Clean workspace. */
-	cleanWs(disableDeferredWipeout: true, deleteDirs: true, notFailBuild: true)
+@NonCPS
+def addPause(flowNode, startTime, endTime) {
+	def pause = new org.jenkinsci.plugins.workflow.support.actions.PauseAction('Waiting for node')
+	pause.setStartTime(startTime)
+	pause.setEndTime(endTime)
+	flowNode.addAction(pause)
+}
 
+def pausedNode(label, body) {
+	/* Stages are started before waiting for a node. Mark the time spent waiting
+	   as a pause, which the stage view leaves out of the stage's duration. */
+	def startTime = System.currentTimeMillis()
+	node(label) {
+		def endTime = System.currentTimeMillis()
+		try {
+			addPause(getContext(org.jenkinsci.plugins.workflow.graph.FlowNode), startTime, endTime)
+		} catch (e) {
+			/* Not critical, but the signatures used here must be approved on Jenkins. */
+			println "[!] Could not mark time spent waiting for a node: $e"
+		}
+
+		body()
+	}
+}
+
+def gitCheckout(repository, branch) {
+	/* Only the first checkout of a build feeds the changelog and polling. */
+	def first = env.GIT_STASHED != 'true'
+	def remoteConfig = [url: repository]
+
+	if (env.BUILD_COMMIT) {
+		/* Fetch the commit being built as if it were the tip of its branch. Asking for a commit hash
+		   directly would make Jenkins lose track of the branch, and the changelog along with it. */
+		def branchName = env.BUILD_BRANCH ?: branch.replaceFirst('^(refs/heads/|\\*/|origin/)', '')
+		remoteConfig.refspec = "+${env.BUILD_COMMIT}:refs/remotes/origin/$branchName"
+
+		/* Polling for the next build reuses the first checkout's refspecs,
+		   and ignores any branches which are not covered by them. */
+		if (first)
+			remoteConfig.refspec = "+refs/heads/$branchName:refs/jenkins/$branchName ${remoteConfig.refspec}"
+	}
+
+	def scmVars = checkout(poll: first,
+			       changelog: first,
+			       scm: [$class: 'GitSCM',
+				     branches: [[name: branch]],
+				     userRemoteConfigs: [remoteConfig]])
+
+	/* Make sure all further checkouts use the same commit. */
+	if (!env.BUILD_COMMIT) {
+		env.BUILD_COMMIT = scmVars.GIT_COMMIT
+		env.BUILD_BRANCH = scmVars.GIT_BRANCH.replaceFirst('^origin/', '')
+	} else if (env.BUILD_COMMIT != scmVars.GIT_COMMIT) {
+		error("Checked out ${scmVars.GIT_COMMIT} instead of ${env.BUILD_COMMIT}")
+	}
+	println "[-] Using git commit [${env.BUILD_COMMIT}]"
+}
+
+def gitClone(repository, branch) {
 	/* Perform git clone if stashed data isn't available yet, or if
 	   this is not debian.citadel where stash is faster than clone. */
 	if (env.GIT_STASHED != 'true' || env.NODE_NAME != 'debian.citadel') {
-		/* Catch network issues in clone. */
-		try {
-			/* Perform clone/checkout, making sure to set poll and changelog only
-			   once to avoid interference from new commits pushed inbetween clones. */
-			def scmVars = checkout(poll: env.GIT_STASHED != 'true',
-					       changelog: env.GIT_STASHED != 'true',
-					       scm: [$class: 'GitSCM',
-						     branches: [[name: branch]],
-						     userRemoteConfigs: [[url: repository]]])
+		def attempts = 3
+		for (int attempt = 1; attempt <= attempts; attempt++) {
+			/* Clean workspace, including any leftovers from a failed attempt. */
+			cleanWs(disableDeferredWipeout: true, deleteDirs: true, notFailBuild: true)
 
-			if (env.GIT_COMMIT == null) {
-				/* Save the current HEAD commit. */
-				env.GIT_COMMIT = scmVars.GIT_COMMIT
-			} else if (env.GIT_COMMIT != scmVars.GIT_COMMIT) {
-				/* Checkout the commit read from the polling log. */
+			try {
+				/* Some connections to GitHub are extremely slow. Have git drop any which stay under 2 MB/s for
+				   15 seconds, so that the next attempt gets a new one. The git plugin ignores environment
+				   variables set by the pipeline, but it does use an existing repository's configuration.
+				   Accept any speed on the last attempt if there is no stashed data to fall back to. */
+				def speedLimit = (attempt < attempts || env.GIT_STASHED == 'true') ? 2000000 : 0
+				def command = "git init -q && git config http.lowSpeedLimit $speedLimit && git config http.lowSpeedTime 15"
 				if (isUnix())
-					sh(returnStatus: true, script: "git checkout ${env.GIT_COMMIT}")
+					sh(command)
 				else
-					bat(returnStatus: true, script: "git checkout ${env.GIT_COMMIT}")
-			}
-			println "[-] Using git commit [${env.GIT_COMMIT}]"
+					bat(command)
 
-			/* Stash data if required, marking it as stashed. */
-			if (env.GIT_STASHED != 'true') {
-				stash(name: 'git', useDefaultExcludes: false)
-				env.GIT_STASHED = 'true'
-			}
+				gitCheckout(repository, branch)
 
-			/* No need to use stashed data. */
-			return;
-		} catch (e) {
-			/* If clone fails, use stashed data if available, or re-throw exception otherwise. */
-			if (env.GIT_STASHED != 'true')
-				throw e;
+				/* Stash data if required, marking it as stashed. */
+				if (env.GIT_STASHED != 'true') {
+					stash(name: 'git', useDefaultExcludes: false)
+					env.GIT_STASHED = 'true'
+				}
+
+				/* No need to use stashed data. */
+				return
+			} catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+				/* Build aborted or node lost. */
+				throw e
+			} catch (e) {
+				println "[!] Git clone attempt $attempt of $attempts failed: $e"
+
+				/* If all attempts fail, use stashed data if available, or re-throw exception otherwise. */
+				if (attempt == attempts && env.GIT_STASHED != 'true')
+					throw e
+			}
 		}
 	}
-	
+
 	/* Unstash data. */
+	cleanWs(disableDeferredWipeout: true, deleteDirs: true, notFailBuild: true)
 	unstash(name: 'git')
+}
+
+def readPolledCommit() {
+	/* Ignore exceptions as this is not really critical. */
+	try {
+		/* Switch to this build's directory. */
+		dir("${env.JENKINS_HOME}/jobs/${env.JOB_NAME}/builds/${env.BUILD_NUMBER}") {
+			/* Parse polling log, which only exists on builds triggered by a webhook.
+			   Commits marked as already built are not the ones which triggered this. */
+			def match = readFile(file: 'polling.log') =~ /(?m)Latest remote head revision on [^ ]+ is: ([0-9a-f]{40})\s*$/
+			return match ? match[0][1] : null
+		}
+	} catch (e) {
+		return null
+	}
 }
 
 def removeDir(dir) {
@@ -134,6 +208,26 @@ def runBuild(args) {
 		return sh(returnStatus: true, script: "chmod u+x '$WORKSPACE/.ci/build.sh' && exec '$WORKSPACE/.ci/build.sh' $args")
 	else
 		return bat(returnStatus: true, script: "C:\\msys64\\msys2_shell.cmd -ucrt64 -defterm -here -no-start -c 'exec \"\$(cygpath -u \\'%WORKSPACE%\\')/.ci/build.sh\" $args'")
+}
+
+def archiveOutput(args) {
+	/* Unlike the build process, archiving does not survive a node's connection to Jenkins being lost.
+	   Try again once the node is back, as the outer retry would run the entire build all over again. */
+	def attempts = 5
+	for (int attempt = 1; attempt <= attempts; attempt++) {
+		try {
+			archiveArtifacts(args)
+			return
+		} catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+			/* Build aborted or node lost for good. */
+			throw e
+		} catch (e) {
+			println "[!] Archive attempt $attempt of $attempts failed: $e"
+			if (attempt == attempts)
+				throw e
+			sleep(30)
+		}
+	}
 }
 
 def failStage() {
@@ -167,34 +261,24 @@ pipeline {
 
 			steps {
 				script {
-					/* Extract the polled commit from the polling log, so that git checkout
-					   can be used to avoid JENKINS-20518 race conditions caused by the
-					   webhook being triggered more than once in a short period of time.
-					   This is a backup strategy for FilterProxy's webhook queuing. */
-					node('master') { /* must run on master node to read polling log */
-						/* Ignore exceptions as this is not really critical. */
-						try {
-							/* Switch to this build's directory. */
-							dir("${env.JENKINS_HOME}/jobs/${env.JOB_NAME}/builds/${env.BUILD_NUMBER}") {
-								/* Parse polling log. */
-								def pollingLog = readFile file: 'polling.log'
-								def match = pollingLog =~ /Latest remote head revision on [^ ]+ is: ([a-zA-Z0-9]+)/
-								if (match && match[0]) {
-									env.GIT_COMMIT = match[0][1]
-									println "[-] Read git commit [${env.GIT_COMMIT}] from polling log"
+					/* The webhook only tells Jenkins to poll, without passing the pushed commit along (JENKINS-20518).
+					   Extract the commit from the polling log, then stick to it for the entire build no matter what is
+					   pushed in the meantime. The master node has a single executor, which also makes sure that builds
+					   started close together go through here in order, as each one's changelog starts from the last. */
+					retry(10) {
+						pausedNode('master') { /* must run on master node to read polling log */
+							if (!env.BUILD_COMMIT) {
+								def polledCommit = readPolledCommit()
+								if (polledCommit) {
+									env.BUILD_COMMIT = polledCommit
+									println "[-] Read git commit [${env.BUILD_COMMIT}] from polling log"
 								}
 							}
-						} catch (e) {}
-					}
 
-					/* Adding to the above, run a git clone as soon as possible on any node
-					   to further avoid race conditions caused by busy node executor delays. */
-					retry(10) {
-						node('!Windows') {
 							/* Run git clone. */
 							gitClone(repository[buildBranch], branch[buildBranch])
 
-							/* Clean workspace, in case this is running in a non-build node. */
+							/* Clean workspace, as this is a non-build node. */
 							cleanWs(disableDeferredWipeout: true, deleteDirs: true, notFailBuild: true)
 						}
 					}
@@ -211,7 +295,7 @@ pipeline {
 					/* Create source tarball. */
 					try {
 						retry(10) {
-							node('Linux || macOS') {
+							pausedNode('Linux || macOS') {
 								/* Run git clone. */
 								gitClone(repository[buildBranch], branch[buildBranch])
 
@@ -221,7 +305,7 @@ pipeline {
 									def packageName = "${env.JOB_BASE_NAME}-Source$buildSuffix"
 									if (runBuild("-s \"$packageName\" ${tarballFlags[buildBranch]}") == 0) {
 										/* Archive resulting artifacts. */
-										archiveArtifacts artifacts: "$packageName*"
+										archiveOutput(artifacts: "$packageName*")
 									} else {
 										/* Fail this stage. */
 										failStage()
@@ -244,10 +328,12 @@ pipeline {
 							presets.each { preset ->
 								def combination = "$os $arch $preset"
 								combinations[combination] = {
-									catchError(buildResult: 'FAILURE', stageResult: 'SUCCESS') {
-										retry(10) {
-											node("$os && ($arch || all)") {
-												stage(combination) {
+									/* Start the stage before waiting for a node. The stage view orders columns by start time,
+									   and starts a new table whenever that order is different from the previous build's. */
+									stage(combination) {
+										catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+											retry(10) {
+												pausedNode("$os && ($arch || all)") {
 													/* Run git clone. */
 													gitClone(repository[buildBranch], branch[buildBranch])
 
@@ -265,7 +351,7 @@ pipeline {
 
 														if (ret == 0 || ret == 50) {
 															/* Archive resulting artifacts. */
-															archiveArtifacts artifacts: "**/$packageName*", defaultExcludes: false
+															archiveOutput(artifacts: "**/$packageName*", defaultExcludes: false)
 
 															/* Notify about macOS notarization failures. */
 															if (ret == 50) {
