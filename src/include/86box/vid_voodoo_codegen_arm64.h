@@ -87,6 +87,7 @@
  *   x21     = aminuslookup pointer
  *   x22     = 1 << 48
  *   x23     = state->tex_level
+ *   x24     = -8, half a texel with 4 bits below the point
  *   x25     = bilinear_lookup ptr
  *   x26     = rgb565 table pointer
  *   x27     = pixels left after this one
@@ -305,9 +306,6 @@ arm64_codegen_check_emit_bounds(int block_pos, int emit_size)
 /* MOV Wd, Ws -- alias for ORR Wd, WZR, Ws (32-bit) */
 #define ARM64_MOV_REG(d, s) (0x2A0003E0 | Rm(s) | Rd(d))
 
-/* MOVN Xd, #imm16 -- ~imm16 */
-#define ARM64_MOVN_X(d, imm16) (0x92800000 | IMM16(imm16) | Rd(d))
-
 /* MOV Xd, Xs -- alias for ORR Xd, XZR, Xs (64-bit) */
 #define ARM64_MOV_REG_X(d, s) (0xAA0003E0 | Rm(s) | Rd(d))
 
@@ -384,9 +382,6 @@ arm64_codegen_check_emit_bounds(int block_pos, int emit_size)
 
 /* MADD Xd, Xn, Xm, Xa */
 #define ARM64_MADD_X(d, n, m, a) (0x9B000000 | Rm(m) | ((a) << 10) | Rn(n) | Rd(d))
-
-/* MUL Xd, Xn, Xm (64-bit) */
-#define ARM64_MUL_X(d, n, m) (0x9B007C00 | Rm(m) | Rn(n) | Rd(d))
 
 /* SDIV Xd, Xn, Xm (64-bit signed divide) */
 #define ARM64_SDIV_X(d, n, m) (0x9AC00C00 | Rm(m) | Rn(n) | Rd(d))
@@ -916,8 +911,10 @@ arm64_codegen_check_branch_offset(const char *kind, int32_t off, int imm_bits)
 /* Unsigned shift right and add to the destination */
 #define ARM64_USRA_V8H(d, n, imm) (0x6F001400 | ((32 - (imm)) << 16) | Rn(n) | Rd(d))
 
+/* Signed rounding shift right */
+#define ARM64_SRSHR_V2D(d, n, imm) (0x4F002400 | ((128 - (imm)) << 16) | Rn(n) | Rd(d))
+
 /* Shift left */
-#define ARM64_SSHR_V2D(d, n, imm) (0x4F000400 | ((128 - (imm)) << 16) | Rn(n) | Rd(d))
 #define ARM64_SHL_V2D(d, n, imm)  (0x4F005400 | ((64 + (imm)) << 16) | Rn(n) | Rd(d))
 #define ARM64_SHL_V4H(d, n, imm)  (0x0F005400 | SHIFT_IMM_V4H(imm) | Rn(n) | Rd(d))
 #define ARM64_SHL_V8H(d, n, imm)  (0x4F005400 | SHIFT_IMM_V4H(imm) | Rn(n) | Rd(d))
@@ -1477,7 +1474,7 @@ codegen_texture_lod(uint8_t *code_block, int block_pos, int high, int lane_tmu, 
  *
  * Register plan:
  *   x3 or x14 = the mip level, state->tex_level[LOD][tmu] for TMU 0
- *   x4 = S, x5 = T, x13 = -half a texel, x12 = texels
+ *   x4 = S, x5 = T, x10 and x13 = what is added to them, x12 = texels
  *   x16 = shift, x7 = row_shift (in the lowest 6 bits), w15 = w_mask, w11 = h_mask
  *   w17 = offset into bilinear_lookup
  *   x5/x10 = offsets of the two rows, x4 = offset of S
@@ -1490,6 +1487,8 @@ codegen_texture_fetch(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *pa
     const int mirror_s    = params->tLOD[tmu] & LOD_TMIRROR_S;
     const int mirror_t    = params->tLOD[tmu] & LOD_TMIRROR_T;
     const int high        = voodoo_arm64_coord_shift(params);
+    const int half        = 1 << (high - 1 - 16); /* in bits 16-31, where -half a texel is 0 */
+    const int one_add     = perspective && bilinear && !mirror_s && !mirror_t;
     const int level       = tmu ? 14 : 3;
     const int level_tmu   = tmu * 16;
     const int lod_used    = (params->textureMode[tmu] & TEXTUREMODE_TRILINEAR)
@@ -1538,29 +1537,26 @@ codegen_texture_fetch(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *pa
     addlong(ARM64_LSR_IMM_X(7, 16, 8));
     addlong(ARM64_UBFX(15, 16, 16, 16));
     addlong(ARM64_LSR_IMM_X(11, 16, 32));
-    if (bilinear) {
-        /* x13 = -half a texel */
-        addlong(ARM64_MOVN_X(13, 7));
-        addlong(ARM64_LSL_REG_X(13, 13, 16));
-    }
+    /* x13 = -half a texel, x10 = 0.5. If possible both are in x13; a mirrored
+     * coordinate is inverted between the two. */
+    if (bilinear)
+        addlong(ARM64_LSL_REG_X(13, 24, 16));
+    if (one_add)
+        addlong(ARM64_MOVK_X(13, half, 1));
+    else if (perspective)
+        addlong(ARM64_MOVZ_X_HW(10, half, 1));
 
-    /* S and T in x4 and x5: ((S >> 14) * (x2 >> (high - 30))) >> 30, or S >> 28 */
-    addlong(perspective ? ARM64_SSHR_V2D(0, 19 + tmu, 14) : ARM64_SHL_V2D(0, 19 + tmu, high - 28));
+    /* S and T in x4 and x5: ((S >> 14) * (x2 >> (high - 30))) >> 30, both shifts
+     * rounding, or S >> 28 */
+    addlong(perspective ? ARM64_SRSHR_V2D(0, 19 + tmu, 14) : ARM64_SHL_V2D(0, 19 + tmu, high - 28));
     addlong(ARM64_FMOV_X_D(4, 0));
     addlong(ARM64_UMOV_X_D1(5, 0));
     for (int coord = 0; coord < 2; coord++) {
-        const int reg       = 4 + coord;
-        const int mirror    = coord ? mirror_t : mirror_s;
-        int       half_done = !bilinear;
+        const int reg    = 4 + coord;
+        const int mirror = coord ? mirror_t : mirror_s;
 
-        if (perspective) {
-            if (mirror || half_done)
-                addlong(ARM64_MUL_X(reg, reg, 2));
-            else {
-                addlong(ARM64_MADD_X(reg, reg, 2, 13));
-                half_done = 1;
-            }
-        }
+        if (perspective)
+            addlong(ARM64_MADD_X(reg, reg, 2, one_add ? 13 : 10));
         /* Mirror: invert if bit 12 is set */
         if (mirror) {
             int mirror_skip = block_pos;
@@ -1568,7 +1564,7 @@ codegen_texture_fetch(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *pa
             addlong(ARM64_MVN_X(reg, reg));
             PATCH_FORWARD_TBxZ(mirror_skip);
         }
-        if (!half_done)
+        if (bilinear && !one_add)
             addlong(ARM64_ADD_REG_X(reg, reg, 13));
     }
 
@@ -1984,6 +1980,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     if (tmu0_w_used || tmu1_w_used)
         USE_CONST(19, reciprocal_log2);
     if (bilinear_used) {
+        USE_CONST(24, -8LL);
         USE_CONST(25, bilinear_lookup);
         if (VOODOO_ARM64_DOTPROD)
             USE_CONST(5, bilinear_dot_order);
