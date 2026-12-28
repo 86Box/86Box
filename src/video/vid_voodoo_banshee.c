@@ -3867,9 +3867,15 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
                     uint8_t samp3[3];
                     uint8_t samp4[3];
 
+                    int     count = svga->overlay_latch.cur_xsize;
+
+                    /* A scaled line needs all source pixels up to the last one it shows. */
+                    if (banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE)
+                        count = MIN((((uint64_t) (count - 1) * voodoo->overlay.vidOverlayDudx) >> 20) + 1, 4096);
+
                     src = &svga->vram[src_addr2 & svga->vram_mask];
                     OVERLAY_SAMPLE(banshee->overlay_buffer[1], src_addr2);
-                    for (x = 0; x < svga->overlay_latch.cur_xsize; x++) {
+                    for (x = 0; x < count; x++) {
                         samp1[0] = (banshee->overlay_buffer[0][x]);
                         samp1[1] = (banshee->overlay_buffer[0][x] >> 8);
                         samp1[2] = (banshee->overlay_buffer[0][x] >> 16);
