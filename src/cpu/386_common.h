@@ -896,13 +896,17 @@ seteaq(uint64_t v)
             writememwl_2386(easeg + cpu_state.eaaddr, v);                                 \
         } else                                                                            \
             cpu_state.regs[cpu_rm].w = v
-#    define seteal16(v)                                                                   \
-        if (cpu_mod != 3) {                                                               \
-            CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \
-            writememwl_2386(easeg + cpu_state.eaaddr, v);                                 \
-            writememwl_2386(easeg + cpu_state.eaaddr + 2, v >> 16);                       \
-        } else                                                                            \
-            cpu_state.regs[cpu_rm].l = v
+#    define seteal16(v)                                                                       \
+        do {                                                                                  \
+            if (cpu_mod != 3) {                                                               \
+                CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \
+                writememwl_2386(easeg + cpu_state.eaaddr, v);                                 \
+                if (!cpu_state.abrt) {                                                        \
+                    writememwl_2386(easeg + cpu_state.eaaddr + 2, v >> 16);                   \
+                }                                                                             \
+            } else                                                                            \
+                cpu_state.regs[cpu_rm].l = v;                                                 \
+        } while (0)
 #    define seteal(v)                                                                     \
         if (cpu_mod != 3) {                                                               \
             CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \
@@ -1063,17 +1067,21 @@ seteaq(uint64_t v)
                 writememw_ea(easeg, cpu_state.eaaddr, v);                                 \
         } else                                                                            \
             cpu_state.regs[cpu_rm].w = v
-#    define seteal16(v)                                                                   \
-        if (cpu_mod != 3) {                                                               \
-            CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \
-            if (eal_w)                                                                    \
-                *eal_w = v;                                                               \
-            else {                                                                        \
-                writememw_ea(easeg, cpu_state.eaaddr, v);                                 \
-                writememw_ea(easeg, cpu_state.eaaddr + 2, v >> 16);                       \
-            }                                                                             \
-        } else                                                                            \
-            cpu_state.regs[cpu_rm].l = v
+#    define seteal16(v)                                                                       \
+        do {                                                                                  \
+            if (cpu_mod != 3) {                                                               \
+                CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \
+                if (eal_w)                                                                    \
+                    *eal_w = v;                                                               \
+                else {                                                                        \
+                    writememw_ea(easeg, cpu_state.eaaddr, v);                                 \
+                    if (!cpu_state.abrt) {                                                    \
+                        writememw_ea(easeg, cpu_state.eaaddr + 2, v >> 16);                   \
+                    }                                                                         \
+                }                                                                             \
+            } else                                                                            \
+                cpu_state.regs[cpu_rm].l = v;                                                 \
+        } while (0)
 #    define seteal(v)                                                                     \
         if (cpu_mod != 3) {                                                               \
             CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \

@@ -112,7 +112,7 @@ typedef struct pc98_video_t {
     pc98_model_t model;
 } pc98_video_t;
 
-void pc98_video_init(pc98_video_t *v);
+void pc98_video_init(pc98_video_t *v, pc98_model_t model);
 void pc98_video_destroy(pc98_video_t *v);
 void pc98_video_reset(pc98_video_t *v);
 
@@ -183,7 +183,7 @@ void     pc98_pegc_vram_write32(pc98_video_t *v, uint32_t off, uint32_t val);
 uint8_t  pc98_video_ext2_ff_in(const pc98_video_t *v);
 void     pc98_video_ext2_ff_out(pc98_video_t *v, uint8_t data);
 
-/* Helpers exposed for unit testing and a future 86Box memory-map wrapper. */
+/* EGC raster operations and VRAM bus cycles. */
 uint16_t pc98_egc_rop(uint8_t truth, uint16_t src, uint16_t pat, uint16_t dst);
 enum { PC98_VRAM_READ  = 1,
        PC98_VRAM_WRITE = 2 };

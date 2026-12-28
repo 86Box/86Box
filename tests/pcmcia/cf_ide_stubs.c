@@ -37,6 +37,7 @@
 int machine;
 const machine_t machines[1];
 cpu_state_t cpu_state;
+int is_vpc;
 double cpuclock;
 uint64_t tsc;
 hard_disk_t hdd[HDD_SLOTS];

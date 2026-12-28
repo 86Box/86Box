@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-25 13:50+0000\n"
-"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
+"PO-Revision-Date: 2026-12-27 14:13+0000\n"
+"Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
 "MIME-Version: 1.0\n"
@@ -883,19 +883,19 @@ msgid "Floppy disk controller:"
 msgstr "Ελεγκτής δισκέτας:"
 
 msgid "Floppy disk controller"
-msgstr ""
+msgstr "Ελεγκτής μονάδας δισκέτας"
 
 msgid "CD-ROM controller:"
 msgstr "Ελεγκτής CD-ROM:"
 
 msgid "CD-ROM interface"
-msgstr ""
+msgstr "Διεπαφή CD-ROM"
 
 msgid "CD-ROM interface address"
-msgstr ""
+msgstr "Διεύθυνση διεπαφής CD-ROM"
 
 msgid "Enable Creative CD-ROM interface (MKE)"
-msgstr ""
+msgstr "Ενεργοποίηση διεπαφής Creative CD-ROM (MKE)"
 
 msgid "Mitsumi interface"
 msgstr "Διεπαφή Mitsumi"
@@ -1005,13 +1005,13 @@ msgid "Onboard %1"
 msgstr "Ενσωματωμένο %1"
 
 msgid "Onboard S3 86C928 (1 MB, An/U8W)"
-msgstr ""
+msgstr "Ενσωματωμένη S3 86C928 (1 MB, An/U8W)"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
-msgstr ""
+msgstr "Πλακέτα MPEG WSN-V (MELCO MBO-D, S3 Scenic/MX2)"
 
 msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
-msgstr ""
+msgstr "Κάρτα ήχου FM WSN-V (MELCO SRO-F, YMF288)"
 
 msgid "Onboard controller"
 msgstr "Ενσωματωμένος ελεγκτής"
@@ -1049,19 +1049,20 @@ msgid "Cylinders:"
 msgstr "Κύλινδροι:"
 
 msgid "Sector size:"
-msgstr ""
+msgstr "Μέγεθος τομέα:"
 
 msgid "Sector size in bytes"
-msgstr ""
+msgstr "Μέγεθος τομέα σε bytes"
 
 msgid "256-byte sector images are only offered on PC-98 machines"
-msgstr ""
+msgstr "Τα αρχεία εικόνας με τομείς 256 byte προσφέρονται μόνο σε μηχανές PC-98"
 
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
-msgstr ""
+msgstr "Ο PC-9801-27 χρησιμοποιεί τομείς 256 byte για σκληρούς δίσκους SASI"
 
 msgid "Image creation on this interface uses 512-byte sectors"
 msgstr ""
+"Η δημιουργία αρχείου εικόνας σε αυτή τη διεπαφή χρησιμοποιεί τομείς 512 byte"
 
 msgid "Size (MB):"
 msgstr "Μέγεθος (MB):"
@@ -1343,16 +1344,16 @@ msgid "Serial ports:"
 msgstr "Σειριακές θύρες:"
 
 msgid "Adapters"
-msgstr ""
+msgstr "Προσαρμογείς"
 
 msgid "Primary (COM1, COM2)"
-msgstr ""
+msgstr "Πρωτεύων (COM1, COM2)"
 
 msgid "Secondary (COM3, COM4)"
-msgstr ""
+msgstr "Δευτερεύων (COM3, COM4)"
 
 msgid "Both"
-msgstr ""
+msgstr "Και τα δύο"
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1443,6 +1444,8 @@ msgstr "Γέφυρα Κάρτας PC:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Ελεγκτές PC Card συμβατοί με Intel 82365SL, όπως αυτοί που συναντώνται σε "
+"φορητούς υπολογιστές και σε κάρτες προσαρμογέα PC Card."
 
 msgid "Network:"
 msgstr "Δίκτυο:"
@@ -1657,6 +1660,11 @@ msgstr "MD DATA %1 (%2): %3"
 
 msgid "Welcome to 86Box!"
 msgstr "Καλως ορίσατε στο 86Box!"
+
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
+"<html><head/><body><h1>Καλώς ήρθατε στο 86Box!</h1><p>Για να ξεκινήσετε, <a "
+"href=\"#newmachine\">δημιουργήστε μια νέα μηχανή</a>.</p></body></html>"
 
 msgid "Internal device"
 msgstr "Εσωτερική συσκευή"
@@ -1931,8 +1939,8 @@ msgstr "1 MB (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr "Παράλειψη ελέγχων χρονομέτρου BIOS (για αναβαθμίσεις επεξεργαστή)"
+msgid "CPU mode"
+msgstr "Λειτουργία CPU"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Διεπαφή SASI NEC PC-9801-27"
@@ -2491,11 +2499,11 @@ msgstr ""
 msgid "Block device detected"
 msgstr "Εντοπίστηκε συσκευή block"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Εντοπίστηκε συσκευή block: %1\n"
 "Μέγεθος: %2 MB\n"
-"Γεωμετρία: %3 κύλινδροι, %4 κεφαλές, %5 τομείς"
+"Γεωμετρία (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Αποτυχία εγγραφής εικόνας δίσκου."
@@ -2762,7 +2770,7 @@ msgid "Device"
 msgstr "Συσκευή"
 
 msgid "Triggers (combined)"
-msgstr ""
+msgstr "Σκανδάλες (συνδυασμένες)"
 
 msgid "%1 (X axis)"
 msgstr "%1 (άξονας X)"
@@ -3632,7 +3640,7 @@ msgid "RTC IRQ"
 msgstr "RTC IRQ"
 
 msgid "GLaTICK BIOS extension"
-msgstr ""
+msgstr "Επέκταση BIOS GLaTICK"
 
 msgid "RTC Port Address"
 msgstr "Διεύθυνση Θύρας RTC"
@@ -3839,13 +3847,13 @@ msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "Συμπλήρωση βασικής μνήμης από (KB, 0 = χωρίς συμπλήρωση)"
 
 msgid "Fill base memory from (KB)"
-msgstr ""
+msgstr "Συμπλήρωση βασικής μνήμης από (KB)"
 
 msgid "Conventional memory start KB (640 = none)"
-msgstr ""
+msgstr "Αρχή συμβατικής μνήμης σε KB (640 = καμία)"
 
 msgid "Conventional fill"
-msgstr ""
+msgstr "Συμπλήρωση συμβατικής μνήμης"
 
 msgid "Extended memory start (KB)"
 msgstr "Έναρξη εκτεταμένης μνήμης (KB)"
@@ -4892,6 +4900,9 @@ msgstr "Προσχέδιο"
 msgid "(Near) Letter"
 msgstr "(Near) Letter"
 
+msgid "Draft font"
+msgstr "Γραμματοσειρά πρόχειρης εκτύπωσης"
+
 msgid "Auto LF"
 msgstr "Αυτόματο LF"
 
@@ -5232,8 +5243,8 @@ msgstr "Εξαγωγή…"
 msgid "Commands"
 msgstr "Εντολές"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Εμφάνιση ή απόκρυψη εντολών αποσφαλμάτωσης (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Εμφάνιση ή απόκρυψη εντολών αποσφαλμάτωσης (%1)"
 
 msgid "Hex bytes"
 msgstr "Δεκαεξαδικά bytes"
@@ -5259,16 +5270,16 @@ msgstr ""
 msgid "Memory search"
 msgstr "Αναζήτηση μνήμης"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
-"Το Ctrl+F εστιάζει σε αυτό το πλαίσιο; Το Enter ή το F3 εντοπίζει την "
-"επόμενη αντιστοίχιση, ενώ το Shift+F3 την προηγούμενη."
+"Το %1 εστιάζει σε αυτό το πλαίσιο; Το Enter ή το F3 εντοπίζει την "
+"επόμενη αντιστοίχιση, ενώ το %2 την προηγούμενη."
 
 msgid "Find previous"
 msgstr "Εύρεση προηγούμενου"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Αναζήτηση προς τα πάνω από την επιλογή (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Αναζήτηση προς τα πάνω από την επιλογή (%1)"
 
 msgid "Find next"
 msgstr "Εύρεση επόμενου"
@@ -5677,10 +5688,10 @@ msgid "Handshake Modem Standard"
 msgstr "Πρότυπο συγχρονισμού μόντεμ"
 
 msgid "Modem Standard"
-msgstr ""
+msgstr "Πρότυπο Modem"
 
 msgid "V.8bis negotiation"
-msgstr ""
+msgstr "Διαπραγμάτευση V.8bis"
 
 msgid "Automatic (from DTE speed)"
 msgstr "Αυτόματο (από την ταχύτητα DTE)"
@@ -5814,7 +5825,7 @@ msgid "USB Mass Storage"
 msgstr "Μαζική αποθήκευση USB"
 
 msgid "USB Hub"
-msgstr ""
+msgstr "Διανομέας USB"
 
 msgid "Mount folder as a temporary floppy"
 msgstr "Προσάρτηση φακέλου ως προσωρινή δισκέτα"

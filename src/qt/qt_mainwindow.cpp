@@ -2500,7 +2500,7 @@ MainWindow::showMessage_(int flags, const QString &header, const QString &messag
         *done = true;
     }
     if (cpu_thread_run == 0)
-        QApplication::exit(-1);
+        QApplication::exit((flags & MBX_FATAL) ? -1 : 0);
 }
 
 void

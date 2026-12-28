@@ -1452,7 +1452,10 @@ sound_reset(void)
 void
 sound_card_reset(void)
 {
-    device_add(IS_ARCH(machine, MACHINE_PC98) ? &speaker_pc98_device : &speaker_device);
+    if (strcmp(machine_get_internal_name(), "mindset") == 0)
+        device_add(&speaker_mindset_device);
+    else
+        device_add(IS_ARCH(machine, MACHINE_PC98) ? &speaker_pc98_device : &speaker_device);
 
     sound_card_init();
 

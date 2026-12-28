@@ -1610,6 +1610,9 @@ msgstr ""
 msgid "Welcome to 86Box!"
 msgstr "Velkommen til 86Box!"
 
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
+
 msgid "Internal device"
 msgstr "Intern enhet"
 
@@ -1865,7 +1868,7 @@ msgstr ""
 msgid "640 KB (2DD)"
 msgstr ""
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
+msgid "CPU mode"
 msgstr ""
 
 msgid "NEC PC-9801-27 SASI interface"
@@ -2411,11 +2414,11 @@ msgstr "Blokkenheten er for stor til å brukes som harddisk."
 msgid "Block device detected"
 msgstr "Blokkenhet oppdaget"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Oppdaget blokkenhet: %1\n"
 "Størrelse: %2 MB\n"
-"Geometri: %3 sylindere, %4 hoder, %5 sektorer"
+"Geometri (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Opptaket av diskbildet mislyktes."
@@ -4752,6 +4755,9 @@ msgstr "Utkast"
 msgid "(Near) Letter"
 msgstr "(Nær) Letter"
 
+msgid "Draft font"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Automatisk radmating"
 
@@ -5049,7 +5055,7 @@ msgstr ""
 msgid "Commands"
 msgstr ""
 
-msgid "Show or hide debugger commands (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
 msgstr ""
 
 msgid "Hex bytes"
@@ -5073,13 +5079,13 @@ msgstr ""
 msgid "Memory search"
 msgstr ""
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
 
 msgid "Find previous"
 msgstr ""
 
-msgid "Search upwards from the selection (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
 msgstr ""
 
 msgid "Find next"

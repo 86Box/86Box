@@ -1836,6 +1836,7 @@ extern int             machine_europc_init(const machine_t *);
 #ifdef EMU_DEVICE_H
 extern const device_t  m19_vid_device;
 extern const device_t  m24_kbd_device;
+extern const device_t  m24_device;
 #endif
 extern int             machine_xt_m19_init(const machine_t *);
 extern int             machine_xt_m24_init(const machine_t *);

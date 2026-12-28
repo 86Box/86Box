@@ -685,7 +685,8 @@ machine_at_morrison64_gpio_init(void)
     if (cpu_dmulti <= 1.5)
         gpio |= 0xffff01af;
     else if (cpu_dmulti <= 2.0)
-        gpio |= 0xffffe2af;
+        /* Clear bit 1 so soft-off capable power supply stays present. */
+        gpio |= 0xffff00af;
     else if ((cpu_dmulti > 2.0) && (cpu_dmulti <= 2.5))
         gpio |= 0xffffe5cf;
 
@@ -715,7 +716,7 @@ machine_at_pc330_65x6_init(const machine_t *model)
     pci_register_slot(0x13, PCI_CARD_NORMAL, 	  2, 1, 3, 4);
     device_add(&i430fx_device);
     device_add(&piix_device);
-    device_add_params(&pc87306_device, (void *) PCX730X_AMI);
+    device_add_params(&pc87306_device, (void *) (PCX730X_AMI | PC87306_CS1_POWER_OFF));
     device_add(&intel_flash_bxt_ami_device);
 	
 	if (gfxcard[0] == VID_INTERNAL)

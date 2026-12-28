@@ -1265,8 +1265,9 @@ ac97_via_filter_cd_audio(int channel, double *buffer, void *priv)
     const ac97_via_t *dev = (ac97_via_t *) priv;
     double            c;
     double            volume = channel ? dev->cd_vol_r : dev->cd_vol_l;
+    const double      master = channel ? dev->master_vol_r : dev->master_vol_l;
 
-    c       = ((*buffer) * volume) / 65536.0;
+    c       = (((*buffer) * volume) / 65536.0) * (master / 32767.0);
     *buffer = c;
 }
 

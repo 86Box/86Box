@@ -744,7 +744,7 @@ ec1834_col_init(UNUSED(const device_t *info))
     timer_add(&dev->gdc_timer, col_gdc_timer, dev, 0);
     timer_add(&dev->dma_timer, col_dma_timer, dev, 0);
 
-    upd7220_init(&dev->gdc, dev, col_gdc_read, col_gdc_write);
+    upd7220_init(&dev->gdc, upd7220, dev, col_gdc_read, col_gdc_write);
     dev->gdc.drq_changed = col_drq_changed;
     upd7220_set_options(&dev->gdc, UPD7220_OPT_DMA_ALL_VBLANK);
     upd7220_enable_bus_timing(&dev->gdc, 1);

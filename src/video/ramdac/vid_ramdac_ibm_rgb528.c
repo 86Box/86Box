@@ -847,7 +847,7 @@ ibm_rgb528_ramdac_in(uint16_t addr, int rs2, void *priv, svga_t *svga)
         case 0x03: /* Palette Read Index Register (RS value = 0011) */
             temp = svga->dac_addr & 0xff;
             if (ramdac->indexed_data[0x070] & 0x20)
-                temp = (temp & 0xfc) | svga->dac_status;
+                temp = svga->dac_status;
             break;
         case 0x04:
             temp = ramdac->index & 0xff;

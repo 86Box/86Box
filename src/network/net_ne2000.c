@@ -1420,7 +1420,7 @@ nic_mca_write(const uint16_t port, uint8_t val, void *priv)
 
     /* This is always necessary so that the old handler doesn't remain. */
     /* Get the new assigned I/O base address. */
-    dev->base_address = base[(dev->pos_regs[2] & 0xE0) >> 4];
+    dev->base_address = base[(dev->pos_regs[2] & 0xE0) >> 5];
 
     /* Save the new IRQ values. */
     dev->base_irq = irq[(dev->pos_regs[2] & 0xE) >> 1];

@@ -73,6 +73,9 @@ private:
     QPushButton *controllerConfigure;
     int          controllerCfgChanged = 0;
     Socket       sock[PCMCIA_SOCKETS];
+
+    SettingsCompleter *scController;
+    SettingsCompleter *scSockets[PCMCIA_SOCKETS];
 };
 
 #endif // QT_SETTINGSPCMCIA_HPP

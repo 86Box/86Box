@@ -21,7 +21,7 @@
 #define PC98_PRN_B_SW13  0x10u
 #define PC98_PRN_B_SW18  0x08u
 #define PC98_PRN_B_BSY   0x04u /* printer BUSY input, active low */
-#define PC98_PRN_B_ACPU  0x02u /* 1 on V30 machines only */
+#define PC98_PRN_B_ACPU  0x02u /* V30 or V30-compatible mode */
 
 struct pc98_lpt_t {
     pc98_model_t model;
@@ -29,6 +29,7 @@ struct pc98_lpt_t {
     i8255_t      ppi;
     uint8_t      quiet; /* suppress pin callbacks during reset */
     uint8_t      dsw1;
+    uint8_t      acpu;
     uint8_t      strobe_masked; /* PSTM, system PPI port C bit 6 */
     /* IEEE 1284 printer interface, see pc98_xprn_in(). */
     uint8_t      xprn_mode;   /* 0149h */
@@ -58,6 +59,12 @@ void
 pc98_lpt_set_switches(pc98_lpt_t *d, uint8_t dsw1)
 {
     d->dsw1 = dsw1;
+}
+
+void
+pc98_lpt_set_acpu(pc98_lpt_t *d, int active)
+{
+    d->acpu = active ? PC98_PRN_B_ACPU : 0;
 }
 
 /* IEEE 1284 printer interface, 0140h-014Eh.  The same printer
@@ -157,11 +164,11 @@ pc98_lpt_port_b_in(void *priv)
      * Both follow the selected CPU clock, so the firmware's timing
      * constants match the PIT it is actually counting.  BSY is the
      * printer BUSY input and is active low, so no printer reads as
-     * not busy.  ACPU reflects the CPU the board is switched to,
-     * so an 8086-class selection reports itself as such. */
+     * not busy. The DA ITF checks ACPU before entering V mode, so
+     * it must follow the F0h latch rather than the physical switch. */
     return (uint8_t) (PC98_PRN_B_FIXED |
                       ((pc98_pit_clock(d->model) == PC98_PIT_CLOCK_8M) ? PC98_PRN_B_MOD : 0u) |
-                      ((cpu_s && (cpu_s->cpu_type < CPU_286)) ? PC98_PRN_B_ACPU : 0u) |
+                      ((cpu_s && (cpu_s->cpu_type < CPU_286)) ? PC98_PRN_B_ACPU : d->acpu) |
                       ((!d->port || (lpt_read_status(d->port) & 0x80u)) ? PC98_PRN_B_BSY : 0u) |
                       ((d->dsw1 & PC98_SW1_3) ? PC98_PRN_B_SW13 : 0u) |
                       ((d->dsw1 & PC98_SW1_8) ? PC98_PRN_B_SW18 : 0u));
@@ -206,6 +213,7 @@ pc98_lpt_reset(void *priv)
     i8255_reset(&d->ppi);
     d->quiet         = 0;
     d->strobe_masked = 0;
+    d->acpu          = 0;
     pc98_lpt_update_strobe(d);
     d->xprn_mode   = 0x00;
     d->xprn_ecp[0] = 0xff;

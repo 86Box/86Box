@@ -176,6 +176,9 @@ int mem_a20_key     = 0;
 int mem_a20_alt     = 0;
 int mem_a20_chipset = 0;
 int mem_a20_state   = 0;
+/* A chipset that can only force A20 low, whatever the requests say (the
+   NEAT's RB12 bit 1): while set, A20 stays masked. */
+int mem_a20_inhibit = 0;
 
 int mmuflush        = 0;
 int is_compare      = 0;
@@ -3149,6 +3152,60 @@ do_mmutranslate(uint32_t addr, uint32_t *a64, int num, int write)
     }
 }
 
+/* Keeps in w the page table entries that translate addr, if a walk for a read
+   or a write at any CPL would pass and set no bit in them; 0 if not, and for
+   the large pages and PAE, whose walks are not kept. */
+int
+mem_walk_keep(mem_walk_t *w, uint32_t addr, int write)
+{
+    const uint32_t bits = write ? 0x67 : 0x27;
+    uint32_t       entry_addr;
+
+    if (!(cr0 >> 31) || (cr4 & CR4_PAE))
+        return 0;
+
+    w->gen     = mem_mapping_gen;
+    entry_addr = (cr3 & ~0xfff) + ((addr >> 20) & 0xffc);
+    if (_mem_exec[entry_addr >> MEM_GRANULARITY_BITS] == NULL)
+        return 0;
+    w->pde_ptr = &rammap(entry_addr);
+    w->pde     = *w->pde_ptr;
+    if ((w->pde & 0xa7) != 0x27)
+        return 0;
+
+    entry_addr = (w->pde & ~0xfff) + ((addr >> 10) & 0xffc);
+    if (_mem_exec[entry_addr >> MEM_GRANULARITY_BITS] == NULL)
+        return 0;
+    w->pte_ptr = &rammap(entry_addr);
+    w->pte     = *w->pte_ptr;
+    return (w->pte & bits) == bits;
+}
+
+/* Whether a walk would still find what w keeps, and set no bit: the entries,
+   and the memory they are in, are as they were. */
+int
+mem_walk_holds(const mem_walk_t *w)
+{
+    return (*w->pde_ptr == w->pde) && (*w->pte_ptr == w->pte) && (mem_mapping_gen == w->gen);
+}
+
+/* do_mmutranslate() of a dword that lies in the page of w, while that holds:
+   what the walk leaves behind. */
+void
+mem_walk_again(const mem_walk_t *w, uint32_t addr, uint32_t *a64)
+{
+    const uint32_t frame = w->pte & ~0xfff;
+
+    mmu_walk_prev_page  = mmu_walk_page;
+    mmu_walk_prev_flags = mmu_walk_flags;
+    mmu_walk_prev_frame = mmu_walk_frame;
+    mmu_walk_page       = addr >> 12;
+    mmu_walk_flags      = 6;
+    mmu_walk_frame      = frame;
+    for (int i = 0; i < 4; i++)
+        a64[i] = frame + (addr & 0xfff) + i;
+}
+
 /* The same accesses for the memory macros when the segment base is
    FFFFFFFFh: they call these whatever the tables hold. */
 #define MEM_HELD_NH_R(type, name, params, args) \
@@ -5416,6 +5473,9 @@ mem_a20_recalc(void)
         }
         state = mem_a20_gate;
     }
+
+    if (mem_a20_inhibit)
+        state = 0;
 
     /* In SMM with A20 unmasked there, the mask is the one RSM puts back. */
     mask = (in_smm && unmask_a20_in_smm) ? &old_rammask : &rammask;

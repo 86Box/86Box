@@ -209,12 +209,15 @@ pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     (void) port;
 
-    /* VX ITFs write 00h for the 286 and 07h for the V30. Undocumented
-     * 9801/9821 (io_cpu.txt) maps write bit 0 to read bit 1 and suggests
-     * bit 2 selects the refresh mode. Latch the request across CPU reset
-     * without switching the running CPU core or changing DRAM timing. */
-    if (d->model == PC98_MODEL_VX)
-        d->vx_f0_mode = (uint8_t) (((val & 1u) << 1) | (val & 4u));
+    /* The VX and DA ITFs write 00h or 07h. The DA tests 7FDDh bit 2
+     * at F800:18C5 and writes 07h at F800:1F91 for V. A DA with a DA-35
+     * reads C9h at 20/16 and CFh in V. As on the VX, map write bit 0
+     * to read bit 1 and mirror bit 2 (refresh mode, io_cpu.txt). */
+    if (d->model == PC98_MODEL_VX || d->model == PC98_MODEL_DA) {
+        d->f0_mode = (uint8_t) (((val & 1u) << 1) | (val & 4u));
+        if (d->model == PC98_MODEL_DA)
+            pc98_lpt_set_acpu(d->lpt, val & 1u);
+    }
 
     if (pc9801_video_memsw_commit(d->video_dev))
         nec_pc98_update_sound_switch(d->chipset);
@@ -343,14 +346,14 @@ pc98_cpu_itf_in(uint16_t port, void *priv)
     /* APC ITF F800:128A tests bit 0 after a RAM write. Assume standard
      * onboard RAM (bits 3 and 0) and leave the unverified high bits clear. */
     if (d->model == PC98_MODEL_VX)
-        return 0x09 | d->vx_f0_mode;
+        return 0x09 | d->f0_mode;
 
     /* A DA with the DA-35 interface but no drive reads C9h in DOS.
      * The DA ITF (F800:185B) tests active-low internal SASI (bit 5)
      * and SCSI (bit 6) presence. The optional DA-37 pulls bit 6 low
      * through its own port handler. C-Bus cards do not change these signals. */
     if (d->model == PC98_MODEL_DA)
-        return 0xe9;
+        return 0xe9 | d->f0_mode;
 
     /* BX4: bits 5 and 6 are active-low drive presence for the two IDE banks
      * (0432h).  ITF F800:19DF turns them into the IDE BIOS's drive bitmap
@@ -412,8 +415,7 @@ pc98_mb_reset(void *priv)
     pc98_mb_t *d = (pc98_mb_t *) priv;
     pc9801_video_memsw_commit(d->video_dev);
     d->sdip_bank = d->display_frequency = 0;
-    if (d->model == PC98_MODEL_VX)
-        d->vx_f0_mode = (cpu_s && (cpu_s->cpu_type < CPU_286)) ? 0x06 : 0x00;
+    d->f0_mode = (d->model == PC98_MODEL_VX && cpu_s && cpu_s->cpu_type < CPU_286) ? 0x06 : 0x00;
     pc98_bx4_reset(d);
     nec_pc98_reset_board(d->chipset);
     pc9801_video_set_display_freq(d->video_dev, 0);

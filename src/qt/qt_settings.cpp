@@ -102,8 +102,8 @@ static const QVector<PagedDialog::Page> settingsPages = {
     { "Hard disks",              "hard_disk"               },
     { "Floppy & CD-ROM drives",  "floppy_and_cdrom_drives" },
     { "Other removable devices", "other_removable_devices" },
-    { "Other peripherals",       "other_peripherals"       },
     { "PCMCIA",                  "pcmcia"                  },
+    { "Other peripherals",       "other_peripherals"       },
 };
 
 Settings *Settings::settings = nullptr;
@@ -125,8 +125,8 @@ Settings::Settings(QWidget *parent)
     harddisks          = nullptr;
     floppyCdrom        = nullptr;
     otherRemovable     = nullptr;
-    otherPeripherals   = nullptr;
     pcmcia             = nullptr;
+    otherPeripherals   = nullptr;
 
     pageStack()->addWidget(machine);
     for (int i = PAGE_DISPLAY; i < PAGE_COUNT; i++)
@@ -471,8 +471,8 @@ Settings::save(int soft)
     harddisks->save(soft);
     floppyCdrom->save(soft);
     otherRemovable->save(soft);
-    otherPeripherals->save(soft);
     pcmcia->save(soft);
+    otherPeripherals->save(soft);
 }
 
 void
@@ -513,8 +513,8 @@ Settings::accept()
     changed |= harddisks->changed();
     changed |= floppyCdrom->changed();
     changed |= otherRemovable->changed();
-    changed |= otherPeripherals->changed();
     changed |= pcmcia->changed();
+    changed |= otherPeripherals->changed();
 
     if ((changed & SETTINGS_REQUIRE_HARD_RESET) && confirm_save && !settings_only) {
         QMessageBox questionbox(QMessageBox::Icon::Question, "86Box",

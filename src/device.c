@@ -97,9 +97,38 @@ device_init(void)
     memset(devices, 0x00, sizeof(devices));
 }
 
+/* Get the current internal name of a BIOS which has been renamed or removed. */
+static const char *
+device_migrate_bios_name(const device_t *dev, const char *bios)
+{
+    static const struct {
+        const char *dev;
+        const char *old;
+        const char *new;
+    } bios_migrations[] = {
+        { .dev = "ibmxt", .old = "ibm5160_1501512_6359116", .new = "ibm5160_1501512_5000027" },
+        { .dev = "ibmxt86", .old = "ibm5160_011086_alt", .new = "ibm5160_011086" },
+        { .dev = "403tg", .old = "403tg_d_mr", .new = "403tg_mr" }, /* set by the machine migration in 6.0 */
+        { .dev = "s3_86c911_isa", .old = "stealthvram_isa", .new = "stealthvram911_isa" },
+        { .dev = "s3_vision968_pci", .old = "mirovideo40sv_pcii", .new = "mirovideo40sv_pci" },
+        { 0 }
+    };
+
+    if ((dev->internal_name != NULL) && (bios != NULL)) {
+        for (int i = 0; bios_migrations[i].dev; i++) {
+            if (!strcmp(dev->internal_name, bios_migrations[i].dev) && !strcmp(bios, bios_migrations[i].old))
+                return bios_migrations[i].new;
+        }
+    }
+
+    return bios;
+}
+
 void
 device_video_config_migrate(const device_t *dev, const char *old_internal_name, int inst)
 {
+    old_internal_name = device_migrate_bios_name(dev, old_internal_name);
+
     /* Migrate the old section (new bios internal name = old gfxcard internal name) */
     const void *sec             = config_find_section(dev->name);
     const char *bios            = device_get_bios_name(dev, old_internal_name);
@@ -160,8 +189,8 @@ device_video_config_migrate(const device_t *dev, const char *old_internal_name, 
     }
 }
 
-void
-device_set_context(device_context_t *ctx, const device_t *dev, int inst)
+static void
+device_set_context_section(device_context_t *ctx, const device_t *dev, int inst)
 {
     static const struct {
         const char *old;
@@ -294,6 +323,7 @@ device_set_context(device_context_t *ctx, const device_t *dev, int inst)
         { .old = "Tseng Labs ET4000AX (ISA)", .new = "Tseng Labs ET4000AX" },
         { .old = "Tseng Labs ET4000AX (MCA)", .new = "Tseng Labs ET4000AX" },
         { .old = "Video 7 VGA 1024i (HT208)", .new = "Headland HT208 (Video 7 VGA 1024i)" },
+        { .old = "ESS AudioDrive ES1688", .new = "ESS AudioDrive ES1688 (Compaq)" }, /* on-board only */
         { 0 }
     };
 
@@ -344,6 +374,18 @@ device_set_context(device_context_t *ctx, const device_t *dev, int inst)
     }
 }
 
+void
+device_set_context(device_context_t *ctx, const device_t *dev, int inst)
+{
+    device_set_context_section(ctx, dev, inst);
+
+    /* Migrate renamed BIOSes. */
+    const char *old_bios = config_get_string(ctx->name, "bios", NULL);
+    const char *new_bios = device_migrate_bios_name(dev, old_bios);
+    if (new_bios != old_bios)
+        config_set_string(ctx->name, "bios", new_bios);
+}
+
 static void
 device_context_common(const device_t *dev, int inst)
 {
@@ -374,6 +416,7 @@ device_add_common(const device_t *dev, void *p, void *params, int inst)
 {
     device_t *init_dev = NULL;
     void     *priv     = NULL;
+    device_context_t outer;
     int16_t   c;
 
     /*
@@ -461,7 +504,9 @@ device_add_common(const device_t *dev, void *p, void *params, int inst)
         fatal("Attempting to add dummy device of type: %s\n", dev->name);
 
     if (p == NULL) {
-        memcpy(&device_prev, &device_current, sizeof(device_context_t));
+        /* Kept here, not in device_prev: that holds one context only, and an
+           init that adds devices, or calls device_context(), overwrites it. */
+        memcpy(&outer, &device_current, sizeof(device_context_t));
         device_set_context(&device_current, dev, inst);
 
         if (dev->init != NULL) {
@@ -475,6 +520,8 @@ device_add_common(const device_t *dev, void *p, void *params, int inst)
                 else
                     device_log("DEVICE: device init failed\n");
 #endif
+
+                memcpy(&device_current, &outer, sizeof(device_context_t));
 
                 devices[c]     = NULL;
                 device_priv[c] = NULL;
@@ -495,7 +542,7 @@ device_add_common(const device_t *dev, void *p, void *params, int inst)
             device_log("DEVICE: device init successful\n");
 #endif
 
-        memcpy(&device_current, &device_prev, sizeof(device_context_t));
+        memcpy(&device_current, &outer, sizeof(device_context_t));
         device_priv[c] = priv;
     } else
         device_priv[c] = p;

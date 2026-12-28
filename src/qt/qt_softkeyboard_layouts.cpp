@@ -195,17 +195,20 @@ addIsoMainBlock(SoftLayoutSpec &out, int r, bool hasMetaKeys, bool abnt2 = false
     static const char *const numL[12] = {
         "!\n1", "\"\n2", "#\n3", "$\n4", "%\n5", "&\n6", "/\n7", "(\n8", ")\n9", "=\n0", "?\n-", "+\n="
     };
+    static const char *const numLAbnt2[12] = {
+        "!\n1", "@\n2", "#\n3", "$\n4", "%\n5", "\u00a8\n6", "&\n7", "*\n8", "(\n9", ")\n0", "_\n-", "+\n="
+    };
     static const char *const numN[12] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=" };
     addK(out, 0, r, 8, 2, 0x029, abnt2 ? "' \"" : "` ~", abnt2 ? "\"\n'" : "~\n`");
     for (int i = 0; i < 12; i++)
-        addK(out, 8 + i * 8, r, 8, 2, static_cast<uint16_t>(0x002 + i), numN[i], numL[i]);
+        addK(out, 8 + i * 8, r, 8, 2, static_cast<uint16_t>(0x002 + i), numN[i], abnt2 ? numLAbnt2[i] : numL[i]);
     addK(out, 104, r, 16, 2, 0x00e, "Backspace", "BkSp");
 
     static const char *const qRow[10] = { "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P" };
     addK(out, 0, r + 2, 12, 2, 0x00f, "Tab", "Tab");
     for (int i = 0; i < 10; i++)
         addK(out, 12 + i * 8, r + 2, 8, 2, static_cast<uint16_t>(0x010 + i), qRow[i], qRow[i]);
-    addK(out, 92, r + 2, 8, 2, 0x01a, abnt2 ? "` '" : "[", abnt2 ? "`\n'" : "{\n[");
+    addK(out, 92, r + 2, 8, 2, 0x01a, abnt2 ? "\u00b4 `" : "[", abnt2 ? "`\n\u00b4" : "{\n[");
     addK(out, 100, r + 2, 10, 2, 0x01b, abnt2 ? "[" : "]", abnt2 ? "{\n[" : "}\n]");
     addK(out, 110, r + 2, 10, 4, 0x01c, "Enter", "Enter");
 
@@ -214,7 +217,7 @@ addIsoMainBlock(SoftLayoutSpec &out, int r, bool hasMetaKeys, bool abnt2 = false
     for (int i = 0; i < 9; i++)
         addK(out, 14 + i * 8, r + 4, 8, 2, static_cast<uint16_t>(0x01e + i), aRow[i], aRow[i]);
     addK(out, 86, r + 4, 8, 2, 0x027, abnt2 ? "\u00c7" : ";", abnt2 ? "\u00c7" : ":\n;");
-    addK(out, 94, r + 4, 8, 2, 0x028, abnt2 ? "^ ~" : "'", abnt2 ? "^\n~" : "\"\n'");
+    addK(out, 94, r + 4, 8, 2, 0x028, abnt2 ? "~ ^" : "'", abnt2 ? "^\n~" : "\"\n'");
     addK(out, 102, r + 4, 8, 2, 0x02b, abnt2 ? "] }" : "# ~", abnt2 ? "}\n]" : "~\n#");
 
     static const char *const zRow[7] = { "Z", "X", "C", "V", "B", "N", "M" };

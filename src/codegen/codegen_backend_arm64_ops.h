@@ -224,6 +224,7 @@ void host_arm64_MUL_W(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_
 void host_arm64_NOP(codeblock_t *block);
 
 void host_arm64_ORR_IMM(codeblock_t *block, int dst_reg, int src_n_reg, uint32_t imm_data);
+void host_arm64_ORR_IMM_V2S(codeblock_t *block, int dst_reg, uint8_t imm, int shift);
 void host_arm64_ORR_REG(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg, int shift);
 void host_arm64_ORR_REG_V(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 void host_arm64_ORRX_REG(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg, int shift);

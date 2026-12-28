@@ -204,3 +204,18 @@ msgstr "IBM 5272 colour"
 
 msgid "Initialize memory switch on boot (SW3)"
 msgstr "Initialise memory switch on boot (SW3)"
+
+msgid "Invert LCD colors"
+msgstr "Invert LCD colours"
+
+msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
+msgstr "These settings are only needed by software that depends on very specific hardware behaviour. They can greatly reduce performance."
+
+msgid "Scenic/MX2 video digitizer"
+msgstr "Scenic/MX2 video digitiser"
+
+msgid "Video input digitizer"
+msgstr "Video input digitiser"
+
+msgid "Alternate monochrome contrast"
+msgstr "Alternative monochrome contrast"

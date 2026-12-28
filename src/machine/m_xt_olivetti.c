@@ -118,6 +118,15 @@ enum MM58274_ADDR {
 
 static struct tm intclk;
 
+/* Keyboard IDs, as the keyboard answers command 05h. The BIOS checks bit 0:
+   set, it reads the keys through the Deluxe keyboard's columns of its table,
+   whose legends follow Olivetti's own layout (Shift+2 is ", : and * share the
+   key right of ;, @ and ` the key right of P); clear, through the IBM PC
+   columns, which match the 83-key keyboard and US scan codes. */
+#define M24_KBD_ID_DELUXE 0x01
+#define M24_KBD_ID_83     0x02
+#define M24_KBD_ID_M240   0x10
+
 typedef struct m24_kbd_t {
     /* Keyboard stuff. */
     int     wantirq;
@@ -1919,8 +1928,14 @@ m24_kbd_init(m24_kbd_t *kbd)
         mouse_set_poll(ms_poll, kbd);
     }
 
-    keyboard_set_table((kbd->id == 0x01) ? scancode_olivetti_m24_deluxe : scancode_olivetti_m240);
-    keyboard_set_soft_layout(KBD_SOFT_OLIVETTI);
+    if (kbd->id == M24_KBD_ID_83) {
+        /* The 83-key keyboard has the IBM PC layout and sends its codes. */
+        keyboard_set_table(scancode_xt);
+        keyboard_set_soft_layout(KBD_SOFT_XT_83);
+    } else {
+        keyboard_set_table((kbd->id == M24_KBD_ID_DELUXE) ? scancode_olivetti_m24_deluxe : scancode_olivetti_m240);
+        keyboard_set_soft_layout(KBD_SOFT_OLIVETTI);
+    }
     keyboard_set_is_amstrad(0);
 }
 
@@ -2343,8 +2358,45 @@ m240_read(uint16_t port, UNUSED(void *priv))
     return ret;
 }
 
+static const device_config_t m24_config[] = {
+    // clang-format off
+    {
+        .name           = "keyboard",
+        .description    = "Keyboard",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = M24_KBD_ID_83,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "83-key (IBM PC layout)",             .value = M24_KBD_ID_83     },
+            { .description = "102-key Deluxe (Olivetti layout)",   .value = M24_KBD_ID_DELUXE },
+            { .description = ""                                                               }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t m24_device = {
+    .name          = "Olivetti M24",
+    .internal_name = "m24",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = m24_config
+};
+
 /*
- * Uses M21/M24/M240 keyboard controller and M24 102/103-key Deluxe keyboard.
+ * Uses M21/M24/M240 keyboard controller and either the 83-key keyboard
+ * (IBM PC layout, the default: the one AT&T and Xerox sold with the machine)
+ * or the 102/103-key Deluxe keyboard.
  */
 int
 machine_xt_m24_init(const machine_t *model)
@@ -2352,6 +2404,11 @@ machine_xt_m24_init(const machine_t *model)
     int        ret;
     m24_kbd_t *m24_kbd;
     nvr_t     *nvr;
+    int        kbd_id;
+
+    device_context(model->device);
+    kbd_id = machine_get_config_int("keyboard");
+    device_context_restore();
 
     ret = bios_load_interleaved("roms/machines/m24/olivetti_m24_bios_version_1.44_low_even.bin",
                                 "roms/machines/m24/olivetti_m24_bios_version_1.44_high_odd.bin",
@@ -2391,7 +2448,7 @@ machine_xt_m24_init(const machine_t *model)
 
     io_sethandler(0x0062, 1, m24_read, NULL, NULL, NULL, NULL, NULL, NULL);
 
-    m24_kbd->id = 0x01;
+    m24_kbd->id = (kbd_id == M24_KBD_ID_DELUXE) ? M24_KBD_ID_DELUXE : M24_KBD_ID_83;
 
     m24_kbd_init(m24_kbd);
     device_add_ex(&m24_kbd_device, m24_kbd);
@@ -2434,7 +2491,7 @@ machine_xt_m240_init(const machine_t *model)
      * bit 7 - use BIOS HD on mainboard (on) / on controller (off)
      * bit 6 - use OCG/CGA display adapter (on) / other display adapter (off)
      */
-    m24_kbd->id = 0x10;
+    m24_kbd->id = M24_KBD_ID_M240;
 
     m24_kbd_init(m24_kbd);
     device_add_ex(&m24_kbd_device, m24_kbd);

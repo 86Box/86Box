@@ -899,8 +899,10 @@ p9100_in(uint16_t addr, void *priv)
             }
             break;
 
-        case 0x3c6:
         case 0x3c7:
+            /* The VGA's DAC state, not the RAMDAC's address register. */
+            return svga->dac_status;
+        case 0x3c6:
         case 0x3c8:
         case 0x3c9:
             return ibm_rgb528_ramdac_in(addr, 0, svga->ramdac, svga);
@@ -1526,8 +1528,9 @@ p9100_cmd_quad(p9100_t *p9100)
     if (ymin > ymax)
         return;
 
+    /* Pixel centres lie at whole coordinates; one exactly on an edge is drawn when
+       the inside is to its right, or below a level edge. */
     for (int y = ymin; y <= ymax; y++) {
-        double yc = y + 0.5;
         double xl = 0.0;
         double xr = 0.0;
         int    n  = 0;
@@ -1540,9 +1543,9 @@ p9100_cmd_quad(p9100_t *p9100)
             int    b = (i + 1) & 3;
             double xi;
 
-            if ((yc >= vy[a]) == (yc >= vy[b]))
+            if ((y >= vy[a]) == (y >= vy[b]))
                 continue;
-            xi = vx[a] + ((yc - vy[a]) * (vx[b] - vx[a])) / (double) (vy[b] - vy[a]);
+            xi = vx[a] + ((double) (y - vy[a]) * (vx[b] - vx[a])) / (double) (vy[b] - vy[a]);
             if (!n || (xi < xl))
                 xl = xi;
             if (!n || (xi > xr))
@@ -1551,8 +1554,8 @@ p9100_cmd_quad(p9100_t *p9100)
         }
 
         if (n >= 2) {
-            int xs = (int) ceil(xl - 0.5);
-            int xe = (int) ceil(xr - 0.5) - 1;
+            int xs = (int) ceil(xl);
+            int xe = (int) ceil(xr) - 1;
 
             if (xs <= xe) {
                 lo[y - ymin] = xs;

@@ -515,6 +515,7 @@ text_screen(text_info_t *ti)
 {
     uint32_t base;
     int      page;
+    int      svga_base = 0;
 
     if (is_pc98()) {
         ti->mode = -1;
@@ -535,6 +536,7 @@ text_screen(text_info_t *ti)
             case 0:
                 return 0;
             case 1:
+                svga_base = 1;
                 break;
             default:
                 if (ti->mode > 3)
@@ -552,7 +554,11 @@ text_screen(text_info_t *ti)
     page        = peek_phys(0x462) & 7;
     ti->cur_col = peek_phys(0x450 + (page * 2));
     ti->cur_row = peek_phys(0x451 + (page * 2));
-    ti->base    = base + (peek_phys(0x44e) | (peek_phys(0x44f) << 8));
+    /* An SVGA's base already holds its start address (svga_text_mode()); for
+       the others, the BIOS's page offset. */
+    if (!svga_base)
+        base += peek_phys(0x44e) | (peek_phys(0x44f) << 8);
+    ti->base    = base;
     for (int r = 0; r < ti->rows; r++) {
         for (int c = 0; c < ti->cols; c++) {
             screen_chars[r][c] = peek_phys(ti->base + (((r * ti->cols) + c) * 2));

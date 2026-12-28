@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-25 18:48+0000\n"
+"PO-Revision-Date: 2026-12-27 12:39+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -1046,19 +1046,19 @@ msgid "Cylinders:"
 msgstr "Циліндри:"
 
 msgid "Sector size:"
-msgstr ""
+msgstr "Розмір сектору:"
 
 msgid "Sector size in bytes"
-msgstr ""
+msgstr "Розмір сектору в байтах"
 
 msgid "256-byte sector images are only offered on PC-98 machines"
-msgstr ""
+msgstr "Образи дисків з секторами 256 байт доступні лише для комп'ютерів PC-98"
 
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
-msgstr ""
+msgstr "PC-9801-27 використовує сектори 256 байт для жорстких дисків SASI"
 
 msgid "Image creation on this interface uses 512-byte sectors"
-msgstr ""
+msgstr "Створення образів для цього інтерфейсу використовує сектори 512 байтів"
 
 msgid "Size (MB):"
 msgstr "Розмір (МБ):"
@@ -1665,6 +1665,11 @@ msgstr "MD DATA %1 (%2): %3"
 msgid "Welcome to 86Box!"
 msgstr "Ласкаво просимо до 86Box!"
 
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
+"<html><head/><body><h1>Ласкаво просимо до 86Box!</h1><p>Щоб розпочати, <a "
+"href=\"#newmachine\">створіть новий комп'ютер</a>.</p></body></html>"
+
 msgid "Internal device"
 msgstr "Вбудований пристрій"
 
@@ -1955,8 +1960,8 @@ msgstr "1 МБ (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 КБ (2DD)"
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr "Пропускати перевірки таймера BIOS (для оновлення ЦП)"
+msgid "CPU mode"
+msgstr "Режим ЦП"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Інтерфейс SASI NEC PC-9801-27"
@@ -2510,11 +2515,11 @@ msgstr ""
 msgid "Block device detected"
 msgstr "Виявлено блоковий пристрій"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Виявлено блоковий пристрій: %1\n"
 "Розмір: %2 МБ\n"
-"Геометрія: %3 циліндрів, %4 голівок, %5 секторів"
+"Геометрія (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Не вдалося записати образ диска."
@@ -4863,6 +4868,9 @@ msgstr "Чернетка"
 msgid "(Near) Letter"
 msgstr "Висока"
 
+msgid "Draft font"
+msgstr "Чернетковий шрифт"
+
 msgid "Auto LF"
 msgstr "Автоматичне перенесення"
 
@@ -5038,12 +5046,12 @@ msgstr ""
 
 msgid "VFIO: Could not prepare the devices for passthrough:\n%s"
 msgstr ""
-"VFIO %s: Не вдалося приготувати пристрої для прокидання:\n"
+"VFIO: Не вдалося приготувати пристрої для прокидання:\n"
 "%s"
 
 msgid "VFIO: Administrator rights could not be requested. To prepare the devices for passthrough, run this command, then hard reset:\n\n%s"
 msgstr ""
-"VFIO %s: Права адміністратора не можуть бути запрошені. Для підготування "
+"VFIO: Права адміністратора не можуть бути запрошені. Для підготування "
 "пристроїв для прокидання, виконайте дану команду та перезавантажте систему.\n"
 "\n"
 "%s"
@@ -5194,8 +5202,8 @@ msgstr "Вивантажити…"
 msgid "Commands"
 msgstr "Команди"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Показати або приховати команди налагоджувача (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Показати або приховати команди налагоджувача (%1)"
 
 msgid "Hex bytes"
 msgstr "Hex-байти"
@@ -5220,16 +5228,16 @@ msgstr ""
 msgid "Memory search"
 msgstr "Пошук в пам'яті"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
-"Ctrl+F встановлює фокус у це поле; Enter або F3 знаходить наступний збіг, а "
-"Shift+F3 — попередній."
+"%1 встановлює фокус у це поле; Enter або F3 знаходить наступний збіг, а "
+"%2 — попередній."
 
 msgid "Find previous"
 msgstr "Знайти попередній"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Шукати вгору від вибору (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Шукати вгору від вибору (%1)"
 
 msgid "Find next"
 msgstr "Знайти наступний"
@@ -5341,7 +5349,7 @@ msgid "Too many breakpoints."
 msgstr "Забагато точок зупину."
 
 msgid "Stopped: %1"
-msgstr "Зупинено: &1"
+msgstr "Зупинено: %1"
 
 msgid "The emulator is busy; the view was not updated."
 msgstr "Емулятор зайнятий, тому представлення не було оновлено."

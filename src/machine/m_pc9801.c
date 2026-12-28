@@ -189,15 +189,16 @@ static const device_config_t pc9801da_config[] = {
         .default_int = 1
     },
     {
-        .name        = "",
-        .description = "Compatibility",
-        .type        = CONFIG_ADVANCED
-    },
-    {
-        .name        = "skip_timer_checks",
-        .description = "Skip BIOS timer checks (CPU upgrades)",
-        .type        = CONFIG_BINARY,
-        .default_int = 0
+        .name        = "cpu_clock",
+        .description = "CPU mode",
+        .type        = CONFIG_SELECTION,
+        .default_int = PC98_DA_MODE_20,
+        .selection   = {
+            { .description = "20 MHz",  .value = PC98_DA_MODE_20 },
+            { .description = "16 MHz",  .value = PC98_DA_MODE_16 },
+            { .description = "V (V30)", .value = PC98_DA_MODE_V  },
+            { .description = ""                    }
+        }
     },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on

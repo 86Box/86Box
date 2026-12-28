@@ -596,7 +596,7 @@ pri_format(void *priv, int side, int rate, uint8_t fill)
             dev->max_cyl = dev->cur_track;
         const int    is_mfm   = drv->ctrl->is_mfm(drv->ctrl_priv);
         const int    bit_rate = drv->ctrl->get_bit_rate(drv->ctrl_priv);
-        const int    rpm      = fdd_getrpm(&drives[drv->ctrl->real_drive(drv->ctrl_priv, drv->id)]);
+        const int    rpm      = fdd_getrpm(drv);
         const uint16_t sf     = (uint16_t) ((bit_rate & 7) | (is_mfm ? 0x08 : 0x00) | (rpm == 360 ? 0x20 : 0x00));
         const uint32_t bits   = pce_default_track_bits(sf);
 

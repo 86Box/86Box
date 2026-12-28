@@ -33,6 +33,7 @@
 #include <86box/fdd.h>
 #include <86box/fdc.h>
 #include <86box/sio.h>
+#include <86box/plat.h>
 #include <86box/plat_unused.h>
 #include <86box/machine.h>
 
@@ -41,6 +42,11 @@ typedef struct pc87306_t {
     uint8_t   cfg_lock;
     uint8_t   regs[29];
     uint8_t   gpio[2];
+    uint8_t   cs1_in;
+    uint8_t   cs1_out;
+    uint8_t   cs1_power_off;
+    uint16_t  cs1_base;
+    uint16_t  cs1_size;
     uint16_t  gpioba;
     uint16_t  kbc_type;
     int       cur_reg;
@@ -50,6 +56,63 @@ typedef struct pc87306_t {
     lpt_t    *lpt;
     nvr_t    *nvr;
 } pc87306_t;
+
+static uint8_t
+pc87306_cs1_read(UNUSED(uint16_t port), UNUSED(void *priv))
+{
+    plat_power_off();
+    return 0xff;
+}
+
+static void
+pc87306_cs1_write(UNUSED(uint16_t port), UNUSED(uint8_t val), UNUSED(void *priv))
+{
+    plat_power_off();
+}
+
+static void
+pc87306_cs1_remove(pc87306_t *dev)
+{
+    if (dev->cs1_size != 0) {
+        io_removehandler(dev->cs1_base, dev->cs1_size,
+                         dev->cs1_in ? pc87306_cs1_read : NULL, NULL, NULL,
+                         dev->cs1_out ? pc87306_cs1_write : NULL, NULL, NULL, dev);
+        dev->cs1_size = 0;
+        dev->cs1_in   = 0;
+        dev->cs1_out  = 0;
+    }
+}
+
+static void
+pc87306_cs1_init(pc87306_t *dev)
+{
+    uint8_t cf = dev->regs[0x0d];
+
+    /* CS1CF: bit 7 = CS1 enable, bit 5 = assert on read, bit 4 = assert on write,
+       bit 3 = 0 for 16-bit decode (CS1HA:CS1LA), 1 for A15-A2 decode. */
+    if (!dev->cs1_power_off || !(cf & 0x80) || !(cf & 0x30))
+        return;
+
+    dev->cs1_base = ((uint16_t) dev->regs[0x11] << 8) | dev->regs[0x0c];
+    if (cf & 0x08) {
+        dev->cs1_base &= 0xfffc;
+        dev->cs1_size = 4;
+    } else
+        dev->cs1_size = 1;
+
+    dev->cs1_in  = !!(cf & 0x20);
+    dev->cs1_out = !!(cf & 0x10);
+    io_sethandler(dev->cs1_base, dev->cs1_size,
+                  dev->cs1_in ? pc87306_cs1_read : NULL, NULL, NULL,
+                  dev->cs1_out ? pc87306_cs1_write : NULL, NULL, NULL, dev);
+}
+
+static void
+pc87306_cs1_handler(pc87306_t *dev)
+{
+    pc87306_cs1_remove(dev);
+    pc87306_cs1_init(dev);
+}
 
 /* The bits the Selective Lock (PMC bit 5) covers: FER bit 4, FAR, PTR bits
    2-3, FCR bit 1, KRR bit 5 (RAMSEL) and PMC bit 5 itself. */
@@ -361,6 +424,12 @@ pc87306_write(uint16_t port, uint8_t val, void *priv)
             if (valxor & 0x20)
                 lpt_set_cnfga_readout(dev->lpt, (val & 0x20) ? 0x18 : 0x10);
             break;
+        case 0x0c:
+        case 0x0d:
+        case 0x11:
+            if (valxor)
+                pc87306_cs1_handler(dev);
+            break;
         case 0x0f:
             if (valxor)
                 pc87306_gpio_handler(dev);
@@ -462,6 +531,7 @@ pc87306_reset_common(void *priv)
         fdc_set_base(dev->fdc, (dev->regs[0x00] & 0x20) ? FDC_SECONDARY_ADDR : FDC_PRIMARY_ADDR);
     fdc_set_power_down(dev->fdc, dev->regs[0x02] & 0x01);
     pc87306_gpio_init(dev);
+    pc87306_cs1_handler(dev);
     if (!dump_missing)
         nvr_lock_set(0x00, 256, 0, dev->nvr);
     nvr_at_handler(0, 0x0070, dev->nvr);
@@ -496,9 +566,13 @@ pc87306_init(UNUSED(const device_t *info))
 {
     pc87306_t *dev = (pc87306_t *) calloc(1, sizeof(pc87306_t));
 
-    dev->kbc_type  = info->local & PCX730X_KBC;
+    dev->kbc_type      = info->local & PCX730X_KBC;
+    dev->cs1_power_off = !!(info->local & PC87306_CS1_POWER_OFF);
 
     dev->fdc = device_add_params(&fdc_at_nsc_device, (void *) FDC_FLAG_PNP);
+    /* [D] The data rate is whatever was last written to the CCR or the DSR,
+       and reading the first result byte takes INT down. */
+    fdc_set_flags(dev->fdc, FDC_FLAG_DSR_RATE | FDC_FLAG_RESULT_CLEARS_INT);
 
     dev->uart[0x00] = device_add_inst(&ns16550_device, 1);
     dev->uart[0x01] = device_add_inst(&ns16550_device, 2);

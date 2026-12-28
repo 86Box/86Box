@@ -201,6 +201,25 @@ typedef struct aha1740_t {
     uint32_t   pending_ecb;
     uint8_t    pending_target;
     uint8_t    busy;
+
+    uint8_t    target;
+    uint32_t   ecb_addr;
+    uint8_t    ecb[ECB_SIZE];
+    uint8_t    cdb[16];
+    uint16_t   cmdw;
+    uint16_t   flags1;
+    uint16_t   flags2;
+    uint32_t   statusptr;
+    uint32_t   senseptr;
+    uint8_t    lun;
+    uint8_t    cdblen;
+    uint8_t    sense[18];
+    uint8_t    senselen_tx;
+    uint8_t    senselen;
+    uint8_t    callback_sub_phase;
+
+    double     media_period;
+    uint64_t   temp_period;
 } aha1740_t;
 
 /* The identifier of each member of the family. The product number is what
@@ -448,110 +467,134 @@ aha1740_move(const uint8_t *ecb, uint16_t flags1, uint8_t *buf, uint32_t len,
     }
 }
 
+static void
+aha1740_add_to_period(aha1740_t *dev, int TransferLength)
+{
+    dev->temp_period += (uint64_t) TransferLength;
+}
+
 /* Run one control block. */
 static void
 aha1740_run_ecb(aha1740_t *dev, uint32_t addr, uint8_t target)
 {
-    uint8_t        ecb[ECB_SIZE];
-    uint8_t        cdb[16];
     scsi_device_t *sd;
-    uint16_t       cmdw;
-    uint16_t       flags1;
-    uint16_t       flags2;
-    uint32_t       statusptr;
-    uint32_t       senseptr;
-    uint32_t       want;
-    uint8_t        lun;
-    uint8_t        cdblen;
-    uint8_t        read_from_host;
-    uint8_t        write_to_host;
-    uint8_t        sense[18];
-    uint8_t        senselen_tx;
-    uint8_t        senselen;
 
-    dma_bm_read(addr, ecb, ECB_SIZE, 4);
+    dma_bm_read(addr, dev->ecb, ECB_SIZE, 4);
+    aha1740_add_to_period(dev, ECB_SIZE);
 
-    cmdw      = *(uint16_t *) &ecb[ECB_CMDW];
-    flags1    = *(uint16_t *) &ecb[ECB_FLAGS1];
-    flags2    = *(uint16_t *) &ecb[ECB_FLAGS2];
-    statusptr = *(uint32_t *) &ecb[ECB_STATUSPTR];
-    senseptr  = *(uint32_t *) &ecb[ECB_SENSEPTR];
-    senselen_tx = ecb[ECB_SENSELEN];
-    cdblen    = ecb[ECB_CDBLEN];
-    lun       = (uint8_t) (flags2 & F2_LUN);
+    dev->ecb_addr  = addr;
+    dev->cmdw      = *(uint16_t *) &dev->ecb[ECB_CMDW];
+    dev->flags1    = *(uint16_t *) &dev->ecb[ECB_FLAGS1];
+    dev->flags2    = *(uint16_t *) &dev->ecb[ECB_FLAGS2];
+    dev->statusptr = *(uint32_t *) &dev->ecb[ECB_STATUSPTR];
+    dev->senseptr  = *(uint32_t *) &dev->ecb[ECB_SENSEPTR];
+    dev->senselen_tx = dev->ecb[ECB_SENSELEN];
+    dev->cdblen    = dev->ecb[ECB_CDBLEN];
+    dev->lun  = (uint8_t) (dev->flags2 & F2_LUN);
+    dev->target = target;
 
-    memset(sense, 0, sizeof(sense));
-    senselen = senselen_tx;
-    if (senselen > sizeof(sense))
-        senselen = sizeof(sense);
+    memset(dev->sense, 0, sizeof(dev->sense));
+    dev->senselen = dev->senselen_tx;
+    if (dev->senselen > sizeof(dev->sense))
+        dev->senselen = sizeof(dev->sense);
 
-    if (cdblen > 16)
-        cdblen = 16;
-    memset(cdb, 0, sizeof(cdb));
-    memcpy(cdb, &ecb[ECB_CDB], cdblen);
+    if (dev->cdblen > 16)
+        dev->cdblen = 16;
+
+    memset(dev->cdb, 0, sizeof(dev->cdb));
+    memcpy(dev->cdb, &dev->ecb[ECB_CDB], dev->cdblen);
 
     aha1740_log("AHA1740: ecb %08x cmd %02x target %i lun %i cdb %02x len %i\n",
-                addr, cmdw, target, lun, cdb[0], cdblen);
+                dev->ecb_addr, dev->cmdw, dev->target, dev->lun, dev->cdb[0], dev->cdblen);
 
     /* Anything that is not an initiator command is answered without
        going near the bus. The drivers do not issue them, but the card
        does have them and a diagnostic might. */
-    if (cmdw != CMD_INIT) {
-        if (flags1 & F1_DSB)
-            aha1740_status(dev, statusptr, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, cdb);
+    if (dev->cmdw != CMD_INIT) {
+        if (dev->flags1 & F1_DSB)
+            aha1740_status(dev, dev->statusptr, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, dev->cdb);
         else
-            aha1740_status(dev, statusptr, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00, cdb);
-        aha1740_interrupt(dev, G2INTST_CCBGOOD, addr);
+            aha1740_status(dev, dev->statusptr, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00, dev->cdb);
+
+        aha1740_interrupt(dev, G2INTST_CCBGOOD, dev->ecb_addr);
+        dev->callback_sub_phase = 3;
         return;
     }
 
-    if (target > 15) {
-        aha1740_status(dev, statusptr, 0x00, 0x18, 0x0a, 0x00, sizeof(sense), senselen, cdb);
-        aha1740_interrupt(dev, G2INTST_CCBERROR, addr);
+    if (dev->target > 15) {
+        aha1740_status(dev, dev->statusptr, 0x00, 0x18, 0x0a, 0x00, sizeof(dev->sense), dev->senselen, dev->cdb);
+        aha1740_interrupt(dev, G2INTST_CCBERROR, dev->ecb_addr);
+        dev->callback_sub_phase = 3;
         return;
     }
 
-    sd = &scsi_devices[dev->bus][target];
+    sd = &scsi_devices[dev->bus][dev->target];
 
-    if (!scsi_device_lun_present(sd, lun)) {
+    if (!scsi_device_lun_present(sd, dev->lun)) {
         /* Nothing there: selection timed out, which the decoder reads as
            a bad target. */
-        aha1740_status(dev, statusptr, 0x00, 0x18, 0x0a, 0x00, sizeof(sense), senselen, cdb);
-        aha1740_interrupt(dev, G2INTST_CCBERROR, addr);
+        aha1740_status(dev, dev->statusptr, 0x00, 0x18, 0x0a, 0x00, sizeof(dev->sense), dev->senselen, dev->cdb);
+        aha1740_interrupt(dev, G2INTST_CCBERROR, dev->ecb_addr);
+        dev->callback_sub_phase = 3;
         return;
     }
 
-    scsi_device_identify(sd, lun);
-    sd->buffer_length = -1;
-    scsi_device_command_phase0(sd, cdb);
+    scsi_device_identify(sd, dev->lun);
+    sd->buffer_length = aha1740_datalen(dev->ecb, dev->flags1);
+    scsi_device_command_phase0(sd, dev->cdb);
 
-    want = aha1740_datalen(ecb, flags1);
-    read_from_host = ((sd->phase == SCSI_PHASE_DATA_OUT) && (((flags2 & (F2_DAT | F2_DIR)) == F2_DAT) || !(flags2 & F2_DAT)));
-    write_to_host  = ((sd->phase == SCSI_PHASE_DATA_IN) && (((flags2 & (F2_DAT | F2_DIR)) == (F2_DAT | F2_DIR)) || !(flags2 & F2_DAT)));
+    if (sd->phase == SCSI_PHASE_STATUS)
+        dev->callback_sub_phase = 2;
+    else
+        dev->callback_sub_phase = 1;
+}
 
-    aha1740_log("FLAGS2=%04x, FLAGS1=%04x, target=%d, cmd=%02x, status=%02x, phase=%02x, readfrom=%x, writeto=%x, len=%d, want=%d, senseptr=%08x, senselen=%d.\n", flags2, flags1, target, cdb[0], sd->status, sd->phase, read_from_host, write_to_host, sd->buffer_length, want, senseptr, senselen);
+static void
+aha1740_scsi_cmd_phase1(aha1740_t *dev)
+{
+    uint8_t        read_from_host;
+    uint8_t        write_to_host;
+    double         p;
+    scsi_device_t *sd = &scsi_devices[dev->bus][dev->target];
+
+    read_from_host = ((sd->phase == SCSI_PHASE_DATA_OUT) && (((dev->flags2 & (F2_DAT | F2_DIR)) == F2_DAT) || !(dev->flags2 & F2_DAT)));
+    write_to_host  = ((sd->phase == SCSI_PHASE_DATA_IN) && (((dev->flags2 & (F2_DAT | F2_DIR)) == (F2_DAT | F2_DIR)) || !(dev->flags2 & F2_DAT)));
+
+    aha1740_log("CDB0=%02x, writetohost=%x, readfromhost=%x, buflen=%d, flags2ST=%02x, flags1DSB=%04x, status=%02x, phase=%02x.\n", dev->cdb[0], write_to_host, read_from_host, sd->buffer_length, dev->flags2 & F2_ST, dev->flags1 & F1_DSB, sd->status, sd->phase);
 
     if (sd->phase != SCSI_PHASE_STATUS) {
         if (write_to_host && (sd->buffer_length > 0)) {
-            uint32_t len = (uint32_t) sd->buffer_length;
+            if (!(dev->flags2 & F2_ST)) {
+                p = scsi_device_get_callback(sd);
+                if (p <= 0.0)
+                    aha1740_add_to_period(dev, sd->buffer_length);
+                else
+                    dev->media_period += p;
 
-            if (len > want)
-                len = want;
-            if ((len > 0) && !(flags2 & F2_ST))
-                aha1740_move(ecb, flags1, sd->sc->temp_buffer, len, 1);
-
+                aha1740_move(dev->ecb, dev->flags1, sd->sc->temp_buffer, sd->buffer_length, 1);
+            }
             scsi_device_command_phase1(sd);
         } else if (read_from_host && (sd->buffer_length > 0)) {
-            uint32_t len = (uint32_t) sd->buffer_length;
+            if (!(dev->flags2 & F2_ST)) {
+                p = scsi_device_get_callback(sd);
+                if (p <= 0.0)
+                    aha1740_add_to_period(dev, sd->buffer_length);
+                else
+                    dev->media_period += p;
 
-            if (len > want)
-                len = want;
-            if ((len > 0) && !(flags2 & F2_ST))
-                aha1740_move(ecb, flags1, sd->sc->temp_buffer, len, 0);
-
+                aha1740_move(dev->ecb, dev->flags1, sd->sc->temp_buffer, sd->buffer_length, 0);
+            }
             scsi_device_command_phase1(sd);
         }
     }
+
+    dev->callback_sub_phase = 2;
+}
+
+static void
+aha1740_notify(aha1740_t *dev)
+{
+    scsi_device_t *sd = &scsi_devices[dev->bus][dev->target];
 
     if (sd->status == SCSI_STATUS_OK) {
         if (sd->type != SCSI_NONE)
@@ -559,30 +602,29 @@ aha1740_run_ecb(aha1740_t *dev, uint32_t addr, uint8_t target)
 
         /* Done, no error. Bit zero of the first status byte is what the
            driver looks at before anything else. */
-        if (!(flags1 & F1_DSB))
-            aha1740_status(dev, statusptr, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00, cdb);
+        if (!(dev->flags1 & F1_DSB))
+            aha1740_status(dev, dev->statusptr, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00, dev->cdb);
 
-        aha1740_interrupt(dev, G2INTST_CCBGOOD, addr);
-        return;
+        aha1740_interrupt(dev, G2INTST_CCBGOOD, dev->ecb_addr);
+    } else {
+        /* Something to report. The card fetches the sense itself when asked
+           to, which is why the driver never issues REQUEST SENSE. */
+        if ((dev->flags1 & F1_ARS) && (dev->senseptr != 0) && (dev->senselen > 0)) {
+            scsi_device_request_sense(sd, dev->sense, dev->senselen);
+            dma_bm_write(dev->senseptr, dev->sense, dev->senselen, 4);
+            aha1740_add_to_period(dev, dev->senselen);
+
+            if (sd->type != SCSI_NONE)
+                scsi_device_identify(sd, SCSI_LUN_USE_CDB);
+            /* Not done; additional status available and sense stored; no
+               adapter level fault, so the target's own status is what
+               matters. */
+            aha1740_status(dev, dev->statusptr, (dev->flags1 & F1_DSB) ? 0x00 : 0x80, 0x03, 0x00, sd->status, sizeof(dev->sense), dev->senselen, dev->cdb);
+        } else
+            aha1740_status(dev, dev->statusptr, (dev->flags1 & F1_DSB) ? 0x00 : 0x80, 0x00, 0x00, sd->status, sizeof(dev->sense), dev->senselen, dev->cdb);
+
+        aha1740_interrupt(dev, G2INTST_CCBERROR, dev->ecb_addr);
     }
-
-    /* Something to report. The card fetches the sense itself when asked
-       to, which is why the driver never issues REQUEST SENSE. */
-    if ((flags1 & F1_ARS) && (senseptr != 0) && (senselen > 0)) {
-        scsi_device_request_sense(sd, sense, senselen);
-        dma_bm_write(senseptr, sense, senselen, 4);
-
-        if (sd->type != SCSI_NONE)
-            scsi_device_identify(sd, SCSI_LUN_USE_CDB);
-
-        /* Not done; additional status available and sense stored; no
-           adapter level fault, so the target's own status is what
-           matters. */
-        aha1740_status(dev, statusptr, (flags1 & F1_DSB) ? 0x00 : 0x80, 0x03, 0x00, sd->status, sizeof(sense), senselen, cdb);
-    } else
-        aha1740_status(dev, statusptr, (flags1 & F1_DSB) ? 0x00 : 0x80, 0x00, 0x00, sd->status, sizeof(sense), senselen, cdb);
-
-    aha1740_interrupt(dev, G2INTST_CCBERROR, addr);
 }
 
 /* The card takes a moment over a command, which is also what keeps the
@@ -590,19 +632,59 @@ aha1740_run_ecb(aha1740_t *dev, uint32_t addr, uint8_t target)
 static void
 aha1740_callback(void *priv)
 {
+    double  period;
     aha1740_t *dev = (aha1740_t *) priv;
+    int mailboxes_present;
 
-    dev->busy = 0;
-    dev->g2stat &= ~G2STAT_BUSY;
-    dev->g2stat |= G2STAT_MBXOUT;
+    mailboxes_present = dev->busy && (dev->g2stat & G2STAT_BUSY);
 
-    if (dev->pending_ecb != 0) {
-        uint32_t ecb    = dev->pending_ecb;
-        uint8_t  target = dev->pending_target;
+    dev->temp_period  = 0;
+    dev->media_period = 0.0;
 
-        dev->pending_ecb = 0;
-        aha1740_run_ecb(dev, ecb, target);
+    switch (dev->callback_sub_phase) {
+        case 0:
+            /* Sub-phase 0 - Look for mailbox. */
+            if (mailboxes_present) {
+                aha1740_log("%s: Callback: Look for mailbox\n");
+                dev->busy = 0;
+                dev->g2stat &= ~G2STAT_BUSY;
+                dev->g2stat |= G2STAT_MBXOUT;
+                if (dev->pending_ecb != 0) {
+                    uint32_t ecb = dev->pending_ecb;
+                    uint8_t  target = dev->pending_target;
+
+                    dev->pending_ecb = 0;
+                    aha1740_run_ecb(dev, ecb, target);
+                }
+            }
+            break;
+        case 1:
+            /* Sub-phase 1 - Do SCSI command phase 1. */
+            aha1740_log("AHA1740: Callback: Process SCSI request\n");
+            aha1740_scsi_cmd_phase1(dev);
+            break;
+        case 2:
+            /* Sub-phase 2 - Notify. */
+            aha1740_log("AHA1740: Callback: Send incoming mailbox\n");
+            aha1740_notify(dev);
+
+            dev->callback_sub_phase = 3;
+            break;
+        case 3:
+            aha1740_log("AHA1740: Finish\n");
+            /* Go back to lookup phase. */
+            dev->callback_sub_phase = 0;
+
+            /* Add to period and raise the IRQ if needed. */
+            aha1740_add_to_period(dev, 1);
+            break;
+        default:
+            aha1740_log("Invalid sub-phase: %02X\n", dev->callback_sub_phase);
+            break;
     }
+
+    period = 0.1 * ((double) dev->temp_period);
+    timer_on_auto(&dev->timer, dev->media_period + period + 10.0);
 }
 
 static void
@@ -618,7 +700,9 @@ aha1740_reset_card(aha1740_t *dev)
     dev->busy        = 0;
 
     aha1740_irq(dev, 0);
-    timer_disable(&dev->timer);
+    dev->callback_sub_phase = 0;
+    timer_stop(&dev->timer);
+    timer_set_delay_u64(&dev->timer, (uint64_t) (dev->timer.period * ((double) TIMER_USEC)));
 }
 
 static uint8_t
@@ -702,7 +786,6 @@ aha1740_write(uint16_t port, uint8_t val, void *priv)
                     dev->pending_target = (uint8_t) (val & 0x0f);
                     dev->busy           = 1;
                     dev->g2stat |= G2STAT_BUSY;
-                    timer_set_delay_u64(&dev->timer, 10ULL * TIMER_USEC);
                     break;
 
                 case ATTN_ABORT:
@@ -814,8 +897,6 @@ aha1740_init(const device_t *info)
         slot = 1;
     dev->slot = slot;
 
-    aha1740_reset(dev);
-
     eisa_make_id(id, "ADP", aha1740_product[dev->board], 0);
 
     if (!eisa_add(dev->slot, id, aha1740_read, aha1740_write, aha1740_reset,
@@ -849,7 +930,9 @@ aha1740_init(const device_t *info)
             aha1740_log("AHA1740: could not read %s\n", fn);
     }
 
-    timer_add(&dev->timer, aha1740_callback, dev, 0);
+    timer_add(&dev->timer, aha1740_callback, dev, 1);
+    dev->timer.period = 10.0;
+    timer_set_delay_u64(&dev->timer, (uint64_t) (dev->timer.period * ((double) TIMER_USEC)));
 
     aha1740_log("AHA1740: slot %i, id %02x%02x%02x%02x\n", dev->slot, id[0],
                 id[1], id[2], id[3]);

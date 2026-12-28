@@ -1157,8 +1157,7 @@ pc98_init(const device_t *info)
     if (!d)
         return NULL;
 
-    pc98_video_init(&d->core);
-    d->core.model = (pc98_model_t) info->local;
+    pc98_video_init(&d->core, (pc98_model_t) info->local);
 
     if (!load_font_from_rom_path(&d->core)) {
         pc98_video_destroy(&d->core);

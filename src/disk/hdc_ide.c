@@ -959,14 +959,23 @@ ide_hdd_sectors(const ide_t *ide)
 
 /* The 48-bit Address feature set (ATA-6). A drive claims it with the rest of
    ATA-6, on a bus mastering controller, and always when it is too big for
-   28-bit addressing, since 28-bit commands cannot reach the rest of it. */
+   28-bit addressing, since 28-bit commands cannot reach the rest of it.
+
+   Virtual PC's disks never claim it (they stop at 127 GB, the 28-bit limit),
+   and its AMIBIOS 8.00.02 gets INT 13h AH=48h wrong for a drive that does: the
+   48-bit branch stores EAX as the low dword of the sector count, but the count
+   is in DX:AX from a 16-bit MUL, so a 4 GB disk came out as 0000007C0000FC20h
+   and DOS FDISK saw 32 MB. */
 static int
 ide_lba48_supported(const ide_t *ide)
 {
     if (!ide_is_fixed_hdd(ide))
         return 0;
 
-    return ide_is_ata4(ide_drive_board(ide)) || (ide_hdd_sectors(ide) > 0x0fffffffULL);
+    if (ide_hdd_sectors(ide) > 0x0fffffffULL)
+        return 1;
+
+    return ide_is_ata4(ide_drive_board(ide)) && !is_vpc;
 }
 
 /* The 28-bit command a 48-bit one runs as, or -1 if val is not a 48-bit command. */
@@ -5692,6 +5701,31 @@ ide_plan(ide_owner_t owners[IDE_BUS_MAX], int mach, const int hdc[], const int s
     }
 
     return shown;
+}
+
+/* Whether an IDE channel (board << 1 | dev) is usable on the controller that
+   owns its board. Unowned boards are not usable; a device without
+   ide_channels() allows both channels on every board it owns. */
+int
+ide_channel_usable(const ide_owner_t owners[IDE_BUS_MAX], int count, int channel)
+{
+    const int board = channel >> 1;
+
+    if ((channel < 0) || (board >= count) || (board >= IDE_BUS_MAX))
+        return 0;
+
+    const ide_owner_t *owner = &owners[board];
+    if (!owner->onboard && (owner->device == NULL))
+        return 0;
+
+    if ((owner->device != NULL) && (owner->device->ide_channels != NULL)) {
+        device_context_inst(owner->device, owner->instance);
+        const uint32_t mask = owner->device->ide_channels(owner->device);
+        device_context_restore();
+        return (mask & (1u << channel)) != 0;
+    }
+
+    return 1;
 }
 
 /* Whether the boards the machine brought up are the ones the plan gives,

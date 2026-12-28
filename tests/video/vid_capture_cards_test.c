@@ -244,6 +244,7 @@ void voodoo_generate_filter_v1(voodoo_t *v) { (void) v; }
 void voodoo_threshold_check(voodoo_t *v) { (void) v; }
 void voodoo_queue_command(voodoo_t *v, uint32_t a, uint32_t d) { (void) v; (void) a; (void) d; }
 void voodoo_flush(voodoo_t *v) { (void) v; }
+void voodoo_cmdfifo_publish(voodoo_t *v) { (void) v; }
 void voodoo_wake_fifo_thread(voodoo_t *v) { (void) v; }
 void voodoo_wake_fifo_threads(voodoo_set_t *s, voodoo_t *v) { (void) s; (void) v; }
 void voodoo_2d_reg_writel(voodoo_t *v, uint32_t a, uint32_t d) { (void) v; (void) a; (void) d; }

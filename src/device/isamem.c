@@ -336,13 +336,31 @@ rampage_update_mappings(memdev_t *dev)
      * written while selector bit 7 was set.  The second condition is a model
      * that fits the AST drivers, not documented hardware: REMM 2.08 leaves an
      * identity map in all 64 registers (written with bit 7 clear) and then
-     * expects empty upper memory when it looks for a page frame.  A0000h to
-     * BFFFFh is left to the video card.
+     * expects empty upper memory when it looks for a page frame.  Video
+     * mappings are installed after ISA memory and take precedence wherever
+     * the video adapter decodes memory.
      */
     if ((dev->board == ISAMEM_RAMPAGEXT_CARD) ||
         (dev->board == ISAMEM_RAMPAGEXTV1_CARD) ||
         (dev->board == ISAMEM_RAMPAGEAT_CARD)) {
         const int windows_enabled = !!(dev->rampage_map_select & 0x80);
+
+        const int paged_backfill = (dev->board != ISAMEM_RAMPAGEXTV1_CARD) &&
+                                   (dev->low_mapping.size != 0);
+
+        /*
+         * On the XT and AT models that share the same RAM for linear
+         * backfill and EMS, the mapping registers take over the backfilled
+         * range when paging is enabled. An unmapped window must read as
+         * open bus there so REMM can find it. The /V=1 model keeps its
+         * conventional RAM separate from EMS page numbering.
+         */
+        if (paged_backfill && (windows_enabled == !!dev->low_mapping.enable)) {
+            if (windows_enabled)
+                mem_mapping_disable(&dev->low_mapping);
+            else
+                mem_mapping_enable(&dev->low_mapping);
+        }
 
         dev->frame_addr[0] = (uint32_t) first * EMS_PGSIZE;
 
@@ -354,9 +372,12 @@ rampage_update_mappings(memdev_t *dev)
             const uint8_t val     = dev->rampage_map[bank + i];
             const uint8_t page    = val & 0x7f;
             const int     in_frame = (i >= first) && (i < (first + EMS_MAXPAGE));
-            const int     video    = (i >= 0x28) && (i < 0x30);
-            const int     live     = in_frame ||
-                                     (dev->rampage_live[bank + i] && !video);
+            const uint32_t window_addr = (uint32_t) i * EMS_PGSIZE;
+            /* Older REMM versions program backfill before enabling paging. */
+            const int     in_backfill = paged_backfill &&
+                                        (window_addr >= dev->low_mapping.base) &&
+                                        (window_addr - dev->low_mapping.base < dev->low_mapping.size);
+            const int     live     = in_frame || in_backfill || dev->rampage_live[bank + i];
             const int     enabled  = windows_enabled && live && !!(val & 0x80) &&
                                      (page < dev->ems_pages[0]);
             uint8_t      *addr    = enabled ?
@@ -1623,7 +1644,10 @@ isamem_init(const device_t *info)
         }
 
         /* Skip to high memory if needed. */
-        if ((addr == RAM_TOPMEM) && (tot >= RAM_UMAMEM)) {
+        if ((addr == RAM_TOPMEM) && (dev->board == ISAMEM_RAMPAGEAT_CARD) && (tot > 0)) {
+            /* One linear block: it jumps over the 384 KB hole without using any board RAM for it. */
+            addr = 0x100000;
+        } else if ((addr == RAM_TOPMEM) && (tot >= RAM_UMAMEM)) {
             /*
              * We have more RAM available, but we are at the
              * top of conventional RAM. So, the next 384K are

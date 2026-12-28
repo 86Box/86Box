@@ -1654,6 +1654,9 @@ msgstr ""
 msgid "Welcome to 86Box!"
 msgstr "Tervetuloa 86Boxiin!"
 
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
+
 msgid "Internal device"
 msgstr "Sisäinen laite"
 
@@ -1928,8 +1931,8 @@ msgstr "1 Mt (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 kt (2DD)"
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr "Ohita BIOS-ajastintarkistukset (prosessoripäivitykset)"
+msgid "CPU mode"
+msgstr ""
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 -SASI-liitäntäkortti"
@@ -2482,11 +2485,11 @@ msgstr "Lohkolaite on liian suuri kovalevynä käytettäväksi."
 msgid "Block device detected"
 msgstr "Lohkolaite havaittu"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Havaittu lohkolaite: %1\n"
-"Koko: %2 MT\n"
-"Geometria: %3 sylinteriä, %4 päätä, %5 sektoria"
+"Koko: %2 Mt\n"
+"Geometria (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Levykuvan kirjoittaminen ei onnistunut."
@@ -4834,6 +4837,9 @@ msgstr "Luonnos"
 msgid "(Near) Letter"
 msgstr "(Near) Letter"
 
+msgid "Draft font"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Automaattinen LF"
 
@@ -5175,8 +5181,8 @@ msgstr "Tallenna muisti…"
 msgid "Commands"
 msgstr "Komennot"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Näytä tai piilota virheenjäljityskomennot (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Näytä tai piilota virheenjäljityskomennot (%1)"
 
 msgid "Hex bytes"
 msgstr "Tavut heksalukuina"
@@ -5202,16 +5208,16 @@ msgstr ""
 msgid "Memory search"
 msgstr "Haku muistista"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
-"Ctrl+F siirtää kohdistimen tähän kenttään. Enter tai F3 hakee seuraavan "
-"osuman ja Vaihto+F3 edellisen."
+"%1 siirtää kohdistimen tähän kenttään. Enter tai F3 hakee seuraavan "
+"osuman ja %2 edellisen."
 
 msgid "Find previous"
 msgstr "Etsi edellinen"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Hae valinnasta ylöspäin (Vaihto+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Hae valinnasta ylöspäin (%1)"
 
 msgid "Find next"
 msgstr "Etsi seuraava"

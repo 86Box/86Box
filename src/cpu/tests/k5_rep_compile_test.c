@@ -100,6 +100,7 @@ uint32_t       addr64a_2[8];
 cpu_events_t   cpu_events;
 uint8_t        high_page;
 int            mem_held_num;
+uint32_t       mem_logical_addr;
 uintptr_t      mmut_hit_r;
 uintptr_t      mmut_hit_w;
 uint32_t       mmut_hit_r_page;
@@ -144,6 +145,31 @@ page_t *
 mem_held_write_page(uint32_t page)
 {
     (void) page;
+    abort();
+}
+
+int
+mem_walk_keep(mem_walk_t *w, uint32_t addr, int write)
+{
+    (void) w;
+    (void) addr;
+    (void) write;
+    abort();
+}
+
+int
+mem_walk_holds(const mem_walk_t *w)
+{
+    (void) w;
+    abort();
+}
+
+void
+mem_walk_again(const mem_walk_t *w, uint32_t addr, uint32_t *a64)
+{
+    (void) w;
+    (void) addr;
+    (void) a64;
     abort();
 }
 

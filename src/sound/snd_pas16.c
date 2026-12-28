@@ -2332,6 +2332,17 @@ pas16_out(uint16_t port, uint8_t val, void *priv)
                     mv508_mixer->regs[bank][mv508_mixer->index | MV508_RIGHT] = val & mask;
                 }
 
+                /* A channel has one route: written to the output mixer, it has
+                   left the input mixer, so the record path no longer takes it. */
+                if ((mv508_mixer->index & MV508_MIXER) && !bank) {
+                    if (mv508_mixer->index & MV508_CHANNEL)
+                        mv508_mixer->regs[1][mv508_mixer->index] &= ~MV508_INPUT_MIX;
+                    else {
+                        mv508_mixer->regs[1][mv508_mixer->index | MV508_LEFT] &= ~MV508_INPUT_MIX;
+                        mv508_mixer->regs[1][mv508_mixer->index | MV508_RIGHT] &= ~MV508_INPUT_MIX;
+                    }
+                }
+
                 mv508_mixer_recalc(mv508_mixer);
             }
             break;
@@ -3341,8 +3352,8 @@ pas16_put_buffer(int16_t *host, int16_t *line, int len, void *priv)
     gain_r = 8;
 
     if (pas16->type) {
-        sel_l_mic   = (mv508_mixer->regs[1][0x54] & 0x20) ? 1 : 0;
-        sel_l_linel = (mv508_mixer->regs[1][0x52] & 0x20) ? 1 : 0;
+        sel_l_mic   = (mv508_mixer->regs[1][0x34] & 0x20) ? 1 : 0;
+        sel_l_linel = (mv508_mixer->regs[1][0x32] & 0x20) ? 1 : 0;
 
         sel_r_mic   = (mv508_mixer->regs[1][0x54] & 0x20) ? 1 : 0;
         sel_r_liner = (mv508_mixer->regs[1][0x52] & 0x20) ? 1 : 0;
@@ -3968,6 +3979,7 @@ pas16_close(void *priv)
     sound_source_remove(pas16->src_music);
     sound_line_monitor_remove(pas16->line_mon);
 
+    free(pas16->mpu);
     free(pas16);
 
     pas16_next = 0;

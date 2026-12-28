@@ -217,6 +217,8 @@ typedef struct ncr53c8xx_t {
     mem_mapping_t mmio_mapping;
     int           RAMBase;
     mem_mapping_t ram_mapping;
+    uint8_t       pci_regs[256];
+    bar_t         pci_bar[4];
 
     int carry; /* ??? Should this be an a visible register somewhere?  */
     int status;
@@ -2301,9 +2303,6 @@ ncr53c8xx_bios_disable(ncr53c8xx_t *dev)
     mem_mapping_disable(&dev->bios.mapping);
 }
 
-uint8_t ncr53c8xx_pci_regs[256];
-bar_t   ncr53c8xx_pci_bar[4];
-
 static uint8_t
 ncr53c8xx_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
 {
@@ -2324,9 +2323,9 @@ ncr53c8xx_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
         case 0x03:
             return 0x00;
         case 0x04:
-            return ncr53c8xx_pci_regs[0x04] & 0x57; /*Respond to IO and memory accesses*/
+            return dev->pci_regs[0x04] & 0x57; /*Respond to IO and memory accesses*/
         case 0x05:
-            return ncr53c8xx_pci_regs[0x05] & 0x01;
+            return dev->pci_regs[0x05] & 0x01;
         case 0x07:
             return 2;
         case 0x08:
@@ -2339,39 +2338,39 @@ ncr53c8xx_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
             return 1; /*Class code*/
         case 0x0C:
         case 0x0D:
-            return ncr53c8xx_pci_regs[addr];
+            return dev->pci_regs[addr];
         case 0x0E:
             return 0; /*Header type */
         case 0x10:
             return 1; /*I/O space*/
         case 0x11:
-            return ncr53c8xx_pci_bar[0].addr_regs[1];
+            return dev->pci_bar[0].addr_regs[1];
         case 0x12:
-            return ncr53c8xx_pci_bar[0].addr_regs[2];
+            return dev->pci_bar[0].addr_regs[2];
         case 0x13:
-            return ncr53c8xx_pci_bar[0].addr_regs[3];
+            return dev->pci_bar[0].addr_regs[3];
         case 0x14:
             return 0; /*Memory space*/
         case 0x15:
-            return ncr53c8xx_pci_bar[1].addr_regs[1];
+            return dev->pci_bar[1].addr_regs[1];
         case 0x16:
-            return ncr53c8xx_pci_bar[1].addr_regs[2];
+            return dev->pci_bar[1].addr_regs[2];
         case 0x17:
-            return ncr53c8xx_pci_bar[1].addr_regs[3];
+            return dev->pci_bar[1].addr_regs[3];
         case 0x18:
             return 0; /*Memory space*/
         case 0x19:
             if (!dev->wide)
                 return 0;
-            return ncr53c8xx_pci_bar[2].addr_regs[1];
+            return dev->pci_bar[2].addr_regs[1];
         case 0x1A:
             if (!dev->wide)
                 return 0;
-            return ncr53c8xx_pci_bar[2].addr_regs[2];
+            return dev->pci_bar[2].addr_regs[2];
         case 0x1B:
             if (!dev->wide)
                 return 0;
-            return ncr53c8xx_pci_bar[2].addr_regs[3];
+            return dev->pci_bar[2].addr_regs[3];
         case 0x2C:
             return 0x00;
         case 0x2D:
@@ -2385,13 +2384,13 @@ ncr53c8xx_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
         case 0x2F:
             return 0x00;
         case 0x30:
-            return ncr53c8xx_pci_bar[3].addr_regs[0] & 0x01;
+            return dev->pci_bar[3].addr_regs[0] & 0x01;
         case 0x31:
-            return ncr53c8xx_pci_bar[3].addr_regs[1];
+            return dev->pci_bar[3].addr_regs[1];
         case 0x32:
-            return ncr53c8xx_pci_bar[3].addr_regs[2];
+            return dev->pci_bar[3].addr_regs[2];
         case 0x33:
-            return ncr53c8xx_pci_bar[3].addr_regs[3];
+            return dev->pci_bar[3].addr_regs[3];
         case 0x3C:
             return dev->irq;
         case 0x3D:
@@ -2423,7 +2422,7 @@ ncr53c8xx_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, vo
 
     switch (addr) {
         case 0x04:
-            valxor = (val & 0x57) ^ ncr53c8xx_pci_regs[addr];
+            valxor = (val & 0x57) ^ dev->pci_regs[addr];
             if (valxor & PCI_COMMAND_IO) {
                 ncr53c8xx_io_remove(dev, dev->PCIBase, 0x0100);
                 if ((dev->PCIBase != 0) && (val & PCI_COMMAND_IO))
@@ -2439,16 +2438,16 @@ ncr53c8xx_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, vo
                         ncr53c8xx_ram_set_addr(dev, dev->RAMBase);
                 }
             }
-            ncr53c8xx_pci_regs[addr] = val & 0x57;
+            dev->pci_regs[addr] = val & 0x57;
             break;
 
         case 0x05:
-            ncr53c8xx_pci_regs[addr] = val & 0x01;
+            dev->pci_regs[addr] = val & 0x01;
             break;
 
         case 0x0C:
         case 0x0D:
-            ncr53c8xx_pci_regs[addr] = val;
+            dev->pci_regs[addr] = val;
             break;
 
         case 0x10:
@@ -2459,14 +2458,14 @@ ncr53c8xx_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, vo
             /* First, remove the old I/O. */
             ncr53c8xx_io_remove(dev, dev->PCIBase, 0x0100);
             /* Then let's set the PCI regs. */
-            ncr53c8xx_pci_bar[0].addr_regs[addr & 3] = val;
+            dev->pci_bar[0].addr_regs[addr & 3] = val;
             /* Then let's calculate the new I/O base. */
-            ncr53c8xx_pci_bar[0].addr &= 0xff00;
-            dev->PCIBase = ncr53c8xx_pci_bar[0].addr;
+            dev->pci_bar[0].addr &= 0xff00;
+            dev->PCIBase = dev->pci_bar[0].addr;
             /* Log the new base. */
             ncr53c8xx_log("NCR53c8xx: New I/O base is %04X\n", dev->PCIBase);
             /* We're done, so get out of the here. */
-            if (ncr53c8xx_pci_regs[4] & PCI_COMMAND_IO) {
+            if (dev->pci_regs[4] & PCI_COMMAND_IO) {
                 if (dev->PCIBase != 0) {
                     ncr53c8xx_io_set(dev, dev->PCIBase, 0x0100);
                 }
@@ -2480,14 +2479,14 @@ ncr53c8xx_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, vo
             /* First, remove the old I/O. */
             ncr53c8xx_mem_disable(dev);
             /* Then let's set the PCI regs. */
-            ncr53c8xx_pci_bar[1].addr_regs[addr & 3] = val;
+            dev->pci_bar[1].addr_regs[addr & 3] = val;
             /* Then let's calculate the new I/O base. */
-            ncr53c8xx_pci_bar[1].addr &= 0xffffc000;
-            dev->MMIOBase = ncr53c8xx_pci_bar[1].addr & 0xffffc000;
+            dev->pci_bar[1].addr &= 0xffffc000;
+            dev->MMIOBase = dev->pci_bar[1].addr & 0xffffc000;
             /* Log the new base. */
             ncr53c8xx_log("NCR53c8xx: New MMIO base is %08X\n", dev->MMIOBase);
             /* We're done, so get out of the here. */
-            if (ncr53c8xx_pci_regs[4] & PCI_COMMAND_MEM) {
+            if (dev->pci_regs[4] & PCI_COMMAND_MEM) {
                 if (dev->MMIOBase != 0)
                     ncr53c8xx_mem_set_addr(dev, dev->MMIOBase);
             }
@@ -2502,14 +2501,14 @@ ncr53c8xx_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, vo
             /* First, remove the old I/O. */
             ncr53c8xx_ram_disable(dev);
             /* Then let's set the PCI regs. */
-            ncr53c8xx_pci_bar[2].addr_regs[addr & 3] = val;
+            dev->pci_bar[2].addr_regs[addr & 3] = val;
             /* Then let's calculate the new I/O base. */
-            ncr53c8xx_pci_bar[2].addr &= 0xfffff000;
-            dev->RAMBase = ncr53c8xx_pci_bar[2].addr & 0xfffff000;
+            dev->pci_bar[2].addr &= 0xfffff000;
+            dev->RAMBase = dev->pci_bar[2].addr & 0xfffff000;
             /* Log the new base. */
             ncr53c8xx_log("NCR53c8xx: New RAM base is %08X\n", dev->RAMBase);
             /* We're done, so get out of the here. */
-            if (ncr53c8xx_pci_regs[4] & PCI_COMMAND_MEM) {
+            if (dev->pci_regs[4] & PCI_COMMAND_MEM) {
                 if (dev->RAMBase != 0)
                     ncr53c8xx_ram_set_addr(dev, dev->RAMBase);
             }
@@ -2525,21 +2524,21 @@ ncr53c8xx_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, vo
             /* First, remove the old I/O. */
             ncr53c8xx_bios_disable(dev);
             /* Then let's set the PCI regs. */
-            ncr53c8xx_pci_bar[3].addr_regs[addr & 3] = val;
+            dev->pci_bar[3].addr_regs[addr & 3] = val;
             /* Then let's calculate the new I/O base. */
-            ncr53c8xx_pci_bar[3].addr &= (dev->bios_mask | 0x00000001);
-            dev->BIOSBase = ncr53c8xx_pci_bar[3].addr & dev->bios_mask;
-            ncr53c8xx_log("BIOS BAR: %08X\n", dev->BIOSBase | ncr53c8xx_pci_bar[3].addr_regs[0]);
+            dev->pci_bar[3].addr &= (dev->bios_mask | 0x00000001);
+            dev->BIOSBase = dev->pci_bar[3].addr & dev->bios_mask;
+            ncr53c8xx_log("BIOS BAR: %08X\n", dev->BIOSBase | dev->pci_bar[3].addr_regs[0]);
             /* Log the new base. */
             ncr53c8xx_log("NCR53c8xx: New BIOS base is %08X\n", dev->BIOSBase);
             /* We're done, so get out of the here. */
-            if (ncr53c8xx_pci_bar[3].addr_regs[0] & 0x01)
+            if (dev->pci_bar[3].addr_regs[0] & 0x01)
                 ncr53c8xx_bios_set_addr(dev, dev->BIOSBase);
             return;
 
         case 0x3C:
-            ncr53c8xx_pci_regs[addr] = val;
-            dev->irq                 = val;
+            dev->pci_regs[addr] = val;
+            dev->irq            = val;
             return;
 
         default:
@@ -2641,28 +2640,28 @@ ncr53c8xx_init(const device_t *info)
             break;
     }
 
-    ncr53c8xx_pci_bar[0].addr_regs[0] = 1;
-    ncr53c8xx_pci_bar[1].addr_regs[0] = 0;
-    ncr53c8xx_pci_regs[0x04]          = 3;
+    dev->pci_bar[0].addr_regs[0] = 1;
+    dev->pci_bar[1].addr_regs[0] = 0;
+    dev->pci_regs[0x04]          = 3;
 
     if (dev->has_bios == 2) {
-        ncr53c8xx_pci_bar[3].addr = 0xffff0000;
-        dev->bios_mask            = 0xffff0000;
+        dev->pci_bar[3].addr = 0xffff0000;
+        dev->bios_mask       = 0xffff0000;
     } else if (dev->has_bios >= 3) {
-        ncr53c8xx_pci_bar[3].addr = 0xffff8000;
-        dev->bios_mask            = 0xffff8000;
+        dev->pci_bar[3].addr = 0xffff8000;
+        dev->bios_mask       = 0xffff8000;
     } else if (dev->has_bios == 1) {
-        ncr53c8xx_pci_bar[3].addr = 0xffffc000;
-        dev->bios_mask            = 0xffffc000;
+        dev->pci_bar[3].addr = 0xffffc000;
+        dev->bios_mask       = 0xffffc000;
     } else {
-        ncr53c8xx_pci_bar[3].addr = 0x00000000;
-        dev->bios_mask            = 0x00000000;
+        dev->pci_bar[3].addr = 0x00000000;
+        dev->bios_mask       = 0x00000000;
     }
 
     ncr53c8xx_mem_init(dev, 0x0fffff00);
     ncr53c8xx_mem_disable(dev);
 
-    ncr53c8xx_pci_bar[2].addr_regs[0] = 0;
+    dev->pci_bar[2].addr_regs[0] = 0;
 
     if (dev->wide) {
         ncr53c8xx_ram_init(dev, 0x0ffff000);

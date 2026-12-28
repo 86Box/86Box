@@ -35,6 +35,7 @@
 #include <86box/ini.h>
 #include <86box/config.h>
 #include <86box/machine.h>
+#include <86box/m_pc98.h>
 #include <86box/io.h>
 #include "x86_ops.h"
 #include "x86seg_common.h"
@@ -422,12 +423,26 @@ static int        cpu_clock_divider = 1;  /* clock divider set by the guest */
 static int        cpu_turbo_pressed = 1;  /* state of the turbo button in effect */
 static ATOMIC_INT cpu_turbo_button  = 1;  /* state of the turbo button, set by the UI thread */
 
-/* The clock the board runs a CPU table entry at: its rated clock, unless the
-   machine runs it off it (machine_pc98_cpu_board_speed()). */
-static uint32_t
-cpu_board_speed(const cpu_family_t *family, const CPU *c)
+static int
+cpu_da_panel_mode(int machine_id)
 {
-    const uint32_t board = machine_pc98_cpu_board_speed(machine, family->internal_name, c->rspeed, c->multi);
+    if (machines[machine_id].init != machine_pc9801da_init)
+        return 0;
+
+    const int mode = config_get_int(machines[machine_id].device->name, "cpu_clock", PC98_DA_MODE_20);
+    return (mode == PC98_DA_MODE_16 || mode == PC98_DA_MODE_V) ? mode : PC98_DA_MODE_20;
+}
+
+uint32_t
+cpu_board_speed(int machine_id, const cpu_family_t *family, const CPU *c)
+{
+    /* V keeps the installed CPU. Use the 16 MHz bus as an approximation
+       until the extra slowdown in this mode is better understood. */
+    const int mode = cpu_da_panel_mode(machine_id);
+    if (mode)
+        return (uint32_t) (pc98_da_board_mhz(mode) * 1000000 * c->multi);
+
+    const uint32_t board = machine_pc98_cpu_board_speed(machine_id, family->internal_name, c->rspeed, c->multi);
 
     return board ? board : c->rspeed;
 }
@@ -439,7 +454,7 @@ static void
 cpu_select_clock(void)
 {
     const CPU *base  = &cpu_f->cpus[cpu_effective];
-    uint32_t   speed = cpu_board_speed(cpu_f, base) / cpu_clock_divider;
+    uint32_t   speed = cpu_board_speed(machine, cpu_f, base) / cpu_clock_divider;
 
     if ((base->cpu_type < CPU_286) && (!cpu_turbo || !cpu_turbo_pressed) && (speed > CPU_XT_SLOW_SPEED))
         speed = CPU_XT_SLOW_SPEED;
@@ -675,25 +690,6 @@ cpu_get_family(const char *internal_name)
     return NULL;
 }
 
-static int
-cpu_is_486_upgrade(const cpu_family_t *cpu_family, const CPU *cpu_s)
-{
-    const char *family   = cpu_family->internal_name;
-    const int   intel_sx = !strcmp(family, "i486sx") && cpu_s->cpu_type == CPU_i486SX;
-    const int   intel_dx = (!strcmp(family, "i486dx") || !strcmp(family, "i486dx2")) && cpu_s->cpu_type == CPU_i486DX;
-    /* Intel DX4 uses the SL-enhanced core in the catalogue. Admit
-       that requested family, but not the other enhanced families. */
-    const int      intel_dx4        = !strcmp(family, "idx4") && cpu_s->cpu_type == CPU_i486DX_SLENH;
-    const int      amd_sx           = !strcmp(family, "am486sx") && cpu_s->cpu_type == CPU_Am486SX;
-    const int      amd_dx           = (!strcmp(family, "am486dx") || !strcmp(family, "am486dx2") || !strcmp(family, "am486dx4")) && cpu_s->cpu_type == CPU_Am486DX;
-    const double   expected_multi   = (intel_dx4 || !strcmp(family, "am486dx4")) ? 3.0
-                                    : (!strcmp(family, "i486dx2") || !strcmp(family, "am486dx2")) ? 2.0
-                                                                                                  : 1.0;
-    const uint32_t expected_package = !strcmp(family, "am486dx4") ? CPU_PKG_SOCKET3 : CPU_PKG_SOCKET1;
-
-    return (intel_sx || intel_dx || intel_dx4 || amd_sx || amd_dx) && (cpu_family->package & expected_package) && cpu_s->multi == expected_multi && cpu_s->rspeed >= 16000000 && cpu_s->rspeed <= 100000000;
-}
-
 uint8_t
 cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
 {
@@ -719,13 +715,14 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
         return 0;
 
     if (machine_s->init == machine_pc9801da_init) {
-        const device_t *cfg_device = machine_get_device(machine);
-        const int       upgraded   = cfg_device && config_get_int(cfg_device->name, "skip_timer_checks", 0);
+        if (!(cpu_family->package & machine_s->cpu.package))
+            return 0;
 
-        /* Keep the DA's 486 upgrade path gated by the same option as before;
-           386SX and SX-package upgrades are excluded by the machine table. */
-        if (upgraded && cpu_is_486_upgrade(cpu_family, cpu_s))
-            return 1;
+        /* One speed per socket-compatible family. Use the lowest rated part
+           covering the selected clock (DLC, Am386DX and RapidCAD start at
+           25 MHz). DRx2 has native entries at both doubled clocks. */
+        const uint32_t clock = cpu_board_speed(machine, cpu_family, cpu_s);
+        return cpu_s->rspeed >= clock && (!cpu || cpu_family->cpus[cpu - 1].rspeed < clock);
     }
 
     if (machine_s->init == machine_pc9801bx4_init) {
@@ -1979,7 +1976,7 @@ cpu_set(void)
             timing_jmp_pm_gate        = 45;
 
             if (cpu_s->cpu_type == CPU_386DX)
-                cpu_cache_ext_enabled = 1;
+                cpu_cache_ext_enabled = cpu_da_panel_mode(machine) != PC98_DA_MODE_V;
             break;
 
         case CPU_486SLC:
@@ -2062,7 +2059,7 @@ cpu_set(void)
 
             timing_misaligned = 3;
 
-            cpu_cache_ext_enabled = 1;
+            cpu_cache_ext_enabled = cpu_da_panel_mode(machine) != PC98_DA_MODE_V;
             break;
 
         case CPU_i486SX_SLENH:
@@ -2833,7 +2830,7 @@ cpu_set(void)
             } else
                 cpu_exec = exec386_2386;
     } else if (cpu_s->cpu_type >= CPU_286)
-        cpu_exec = exec386_2386;
+        cpu_exec = cpu_override_interpreter ? exec386 : exec386_2386;
     else if (is_nec && cpu_legacy_808x)
         cpu_exec = execvx0;
     else if (!is186 || is_nec)
@@ -5959,6 +5956,12 @@ cpu_update_waitstates(void)
             cpu_prefetch_width = 16;
         else
             cpu_prefetch_width = cpu_16bitbus ? 2 : 4;
+
+        /* V inhibits cache timing even after RESET or a guest CR0 write. */
+        if (cpu_da_panel_mode(machine) == PC98_DA_MODE_V) {
+            cpu_cache_int_enabled = 0;
+            cpu_cache_ext_enabled = 0;
+        }
 
         if (cpu_cache_int_enabled) {
             /* Disable prefetch emulation */

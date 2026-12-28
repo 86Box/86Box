@@ -1014,10 +1014,14 @@ s3_savage_recalctimings(svga_t *svga)
         } else
             svga->dots_per_clock = (svga->seqregs[1] & 8) ? 16 : 8;
     }
-    if (svga->crtc[0x43] & 0x80)
-        svga->dots_per_clock = ((svga->seqregs[1] & 1) ? 16 : 18);
     if ((svga->crtc[0x33] & 0x20) || (streams_mode == 3))
         svga->dots_per_clock = (svga->seqregs[1] & 8) ? 16 : 8;
+    /* CR43 bit 7 doubles the horizontal counts in every mode, as on the other S3s: the width and the
+       line's length in time. */
+    if (svga->crtc[0x43] & 0x80) {
+        svga->dots_per_clock <<= 1;
+        svga->char_width <<= 1;
+    }
 
     svga->htotal = svga->crtc[0] + ((svga->crtc[0x5d] & 0x01) ? 0x100 : 0);
     svga->htotal += 5;

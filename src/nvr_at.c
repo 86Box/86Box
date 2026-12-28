@@ -467,40 +467,54 @@ timer_update_irq(nvr_t *nvr)
     }
 }
 
+/* Update the time registers with the current time from the internal clock.
+   Returns whether it is the time of the alarm. */
+static int
+time_update(void *priv)
+{
+    nvr_t         *nvr   = (nvr_t *) priv;
+    const local_t *local = (local_t *) nvr->data;
+    struct tm      tm;
+
+    nvr_time_get(&tm);
+
+    /*
+       The PS/2 century byte is ordinary battery-backed RAM maintained by
+       firmware, rather than a live RTC field.  Rewriting it every second
+       also corrupts the Model 70/80 reference-disk NVRAM test while it
+       exercises CMOS 0Eh-3Fh.
+
+       This is actually true for all the AT+ machines - the century byte
+       is ordinary batter-backed RAM.
+     */
+    const uint8_t old_cent = (local->cent == 0xff) ? 0x00 : nvr->regs[local->cent];
+    time_set(nvr, &tm);
+    if (local->cent != 0xff)
+        nvr->regs[local->cent] = old_cent;
+
+    /* The PC873xx's date and month alarms are relocatable, so its Super I/O
+       checks them. */
+    return check_alarm(nvr, RTC_SECONDS) && check_alarm(nvr, RTC_MINUTES) && check_alarm(nvr, RTC_HOURS) &&
+           ((local->bank_alarm != NULL) ? local->bank_alarm(local->bank_priv) :
+            (check_alarm_via(nvr, RTC_DOM, RTC_ALDAY) && check_alarm_via(nvr, RTC_MONTH, RTC_ALMONTH))) /* &&
+           check_alarm_via(nvr, RTC_DOM, RTC_ALDAY_SIS) && check_alarm_via(nvr, RTC_MONTH, RTC_ALMONTH_SIS) */;
+}
+
 /* Update the NVR registers from the internal clock. */
 static void
 timer_update(void *priv)
 {
-    nvr_t    *nvr   = (nvr_t *) priv;
-    local_t  *local = (local_t *) nvr->data;
-    struct tm tm;
+    nvr_t   *nvr   = (nvr_t *) priv;
+    local_t *local = (local_t *) nvr->data;
 
     if (local->ecount == (244ULL * TIMER_USEC)) {
+        /* An alarm in the time a sync with the host left out comes now. */
+        const int skipped = nvr_time_skipped(time_update, nvr);
+
         rtc_tick();
 
-        /* Get the current time from the internal clock. */
-        nvr_time_get(&tm);
-
-        /*
-           Update registers with the current time.  The PS/2 century byte is
-           ordinary battery-backed RAM maintained by firmware, rather than a
-           live RTC field.  Rewriting it every second also corrupts the Model
-           70/80 reference-disk NVRAM test while it exercises CMOS 0Eh-3Fh.
-
-           This is actually true for all the AT+ machines - the century byte
-           is ordinary batter-backed RAM.
-         */
-        const uint8_t old_cent = (local->cent == 0xff) ? 0x00 : nvr->regs[local->cent];
-        time_set(nvr, &tm);
-        if (local->cent != 0xff)
-            nvr->regs[local->cent] = old_cent;
-
-        /* Check for any alarms we need to handle. The PC873xx's date and
-           month alarms are relocatable, so its Super I/O checks them. */
-        if (check_alarm(nvr, RTC_SECONDS) && check_alarm(nvr, RTC_MINUTES) && check_alarm(nvr, RTC_HOURS) &&
-            ((local->bank_alarm != NULL) ? local->bank_alarm(local->bank_priv) :
-             (check_alarm_via(nvr, RTC_DOM, RTC_ALDAY) && check_alarm_via(nvr, RTC_MONTH, RTC_ALMONTH))) /* &&
-            check_alarm_via(nvr, RTC_DOM, RTC_ALDAY_SIS) && check_alarm_via(nvr, RTC_MONTH, RTC_ALMONTH_SIS) */) {
+        /* Update the registers and check for any alarms we need to handle. */
+        if (time_update(nvr) || skipped) {
             nvr->regs[RTC_REGC] |= REGC_AF;
             timer_update_irq(nvr);
         }

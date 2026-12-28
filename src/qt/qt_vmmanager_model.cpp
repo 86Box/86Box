@@ -18,7 +18,6 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QDirIterator>
-#include <QApplication>
 #include <QThread>
 #include <QTimer>
 #include <QSet>
@@ -221,6 +220,8 @@ VMManagerModel::getActiveMachineCount()
 }
 
 
+/* Do not process events while adding machines: this runs while the application is
+   still starting, and doing so then can leave it not responding on macOS. */
 void
 VMManagerModel::loadFromCache(const QString &selectName)
 {
@@ -244,8 +245,6 @@ VMManagerModel::loadFromCache(const QString &selectName)
                 const QModelIndex idx = index(machines.size() - 1);
                 emit selectionRestored(idx);
             }
-            // Let the view update so the list fills in as each VM is loaded
-            QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
         } else {
             delete sys;
         }
@@ -305,7 +304,6 @@ VMManagerModel::startBackgroundDiscovery()
                 if (sys->isValid()) {
                     addConfigToModel(sys);
                     existingPaths.insert(canonical);
-                    QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
                 } else {
                     delete sys;
                 }

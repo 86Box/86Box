@@ -59,6 +59,9 @@ opPAVGUSB(UNUSED(uint32_t fetchdat))
 
     return 0;
 }
+
+/* On an AMD Athlon (CPUID 0681h), PF2ID and PF2IW saturate both quiet
+   and signaling NaNs by sign. Compare the magnitude bits before conversion. */
 static int
 opPF2ID(UNUSED(uint32_t fetchdat))
 {
@@ -67,8 +70,13 @@ opPF2ID(UNUSED(uint32_t fetchdat))
 
     MMX_GETSRC();
 
-    dst->sl[0] = (int32_t) src.f[0];
-    dst->sl[1] = (int32_t) src.f[1];
+    /* AMD 21928, Table 5: truncate toward zero with signed 32-bit saturation. */
+    for (int lane = 0; lane < 2; lane++) {
+        if ((src.l[lane] & 0x7fffffff) >= 0x4f000000) /* 2^31 */
+            dst->sl[lane] = (src.sl[lane] < 0) ? INT32_MIN : INT32_MAX;
+        else
+            dst->sl[lane] = (int32_t) src.f[lane];
+    }
 
     MMX_SETEXP(cpu_reg);
 
@@ -82,8 +90,13 @@ opPF2IW(UNUSED(uint32_t fetchdat))
 
     MMX_GETSRC();
 
-    dst->sw[0] = (int32_t) src.f[0];
-    dst->sw[1] = (int32_t) src.f[1];
+    /* AMD 22466: saturate to a signed word and sign-extend to 32 bits. */
+    for (int lane = 0; lane < 2; lane++) {
+        if ((src.l[lane] & 0x7fffffff) >= 0x47000000) /* 2^15 */
+            dst->sl[lane] = (src.sl[lane] < 0) ? INT16_MIN : INT16_MAX;
+        else
+            dst->sl[lane] = (int32_t) src.f[lane];
+    }
 
     MMX_SETEXP(cpu_reg);
 
@@ -442,8 +455,10 @@ opPI2FW(UNUSED(uint32_t fetchdat))
 
     MMX_GETSRC();
 
+    /* AMD 22466 / AMD64 APM Vol. 5 PI2FW: convert low 16-bit signed word
+       of each 32-bit doubleword (bits [15:0] and [47:32]) to float. */
     dst->f[0] = (float) src.sw[0];
-    dst->f[1] = (float) src.sw[1];
+    dst->f[1] = (float) src.sw[2];
 
     MMX_SETEXP(cpu_reg);
 

@@ -668,6 +668,21 @@ extern uint32_t _tr[8];
 extern int  cpu_dr_io_armed;
 extern void cpu_dr7_update(void);
 
+/* DR7 as the CPU holds it. From the Pentium on bit 10 reads 1, and bits 11,
+   12, 14 and 15 read 0. On the 386 (230985, Figure 12-1), the 486
+   (273021, Table 9-8: 0 after RESET) and the Am486 (Hardware Reference
+   Manual, Table 6-2: the same) bit 10 is not fixed. It is 1 on the Cyrix
+   CPUs (Cx486SLC/e data sheet, Table 2-1: 400h after RESET) and on the
+   Enhanced Am486 and Am5x86 (19225 and 19751, Table 11: 400h on entry to
+   SMM). */
+static __inline uint32_t
+cpu_dr7_value(uint32_t val)
+{
+    if (is586)
+        return (val | 0x00000400) & ~0x0000d800;
+    return (cpu_iscyrix || is_am486) ? (val | 0x00000400) : val;
+}
+
 /* For the Cyrix 6x86(MX) */
 extern uint8_t ccr0;
 extern uint8_t ccr1;

@@ -1203,6 +1203,16 @@ sis_5513_pci_to_isa_reset(void *priv)
         case 0x81:
         case 0xb0:
             sis_5513_b0_pci_to_isa_reset(dev);
+            /* 86Box starts (and hard-resets) a machine the way its power
+               button does, and that press goes to the APC, not the ACPI
+               block (see acpi_reset()): APC 06h, the wake status the BIOS
+               clears by writing FFh, records it in bit 0. The Compaq
+               Mustang-S POST ORs 06h into the same bits as PM1_STS
+               PWRBTN_STS and, when neither is set and CMOS 1Fh bit 4 says
+               the OS last switched the machine off, goes straight back to
+               S5: without the bit, the first start after Windows' Shut
+               Down powered off before the BIOS showed anything. */
+            dev->apc_regs[0x06] |= 0x01;
             break;
     }
 

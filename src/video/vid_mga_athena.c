@@ -635,8 +635,10 @@ athena_vga_in(uint16_t addr, athena_t *athena)
         addr ^= 0x60;
 
     switch (addr) {
-        case 0x3c6:
         case 0x3c7:
+            /* The VGA's DAC state, not the RAMDAC's address register. */
+            return svga->dac_status;
+        case 0x3c6:
         case 0x3c8:
         case 0x3c9:
             return athena_ramdac_in(athena, addr, 0, 0);

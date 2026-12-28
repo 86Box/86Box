@@ -156,6 +156,30 @@ POP_L(void)
     return ret;
 }
 
+/* PUSHA and POPA use eight items of n bytes from sp up. Each has to lie in the
+   limits as that of a PUSH or POP does, a 16-bit stack wrapping between two of
+   them. #SS(0) comes before the first access here, as on a 286; a 386 has
+   already moved the items before the one that faults (SingleStepTests/80386). */
+static __inline int
+stack_frame_fault(uint32_t sp, uint32_t n)
+{
+    int ok;
+
+    if (stack32 || (sp <= (0x10000 - (8 * n))))
+        ok = (sp >= cpu_state.seg_ss.limit_low) && (((uint64_t) sp + (8 * n) - 1) <= cpu_state.seg_ss.limit_high);
+    else {
+        ok = 1;
+        for (uint32_t i = 0; i < 8; i++) {
+            const uint32_t a = (sp + (i * n)) & 0xffff;
+
+            ok &= (a >= cpu_state.seg_ss.limit_low) && ((a + n - 1) <= cpu_state.seg_ss.limit_high);
+        }
+    }
+    if (!ok)
+        x86ss(NULL, 0);
+    return !ok;
+}
+
 static __inline uint16_t
 POP_W_seg(uint32_t seg)
 {

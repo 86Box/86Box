@@ -2396,6 +2396,31 @@ test_bx4_sdip(void)
     }
     CHECK(remove(sdip_test_file) == 0);
     sdip_test_file[0] = 0;
+
+    /* DA 861Eh bits 1:0 match Setup: 0=640K fixed, 1=auto(640K), 2=1M fixed,
+     * 3=auto(1M). BEh reports D3=SW3-2 (1=1M) and D2=SW3-1 (1=fixed). */
+    b.model = PC98_MODEL_DA;
+    static const uint8_t da_beh_sw3[4] = { 0x04, 0x00, 0x0c, 0x08 };
+    for (unsigned mode = 0; mode < 4; mode++) {
+        b.sdip[2] = (uint8_t) (0x7cu | mode);
+        pc98_sdip_translate(&b);
+        CHECK((io_in(0xbe) & 0x0c) == da_beh_sw3[mode]);
+    }
+    b.sdip[2] = 0x7f; /* auto (1M): fixed mode disabled, SW3-2=1 */
+    pc98_sdip_translate(&b);
+    io_out(0xbe, 0x03);
+    CHECK(fdc_in(0x90, b.fdc) != 0xff && fdc_in(0xc8, b.fdc) == 0xff);
+    CHECK(f.dma_ch == 2 && f.irq == 11);
+    b.sdip[2] = 0x7e; /* 1M fixed: PE ignored, stays on 90h */
+    pc98_sdip_translate(&b);
+    io_out(0xbe, 0x00);
+    CHECK(fdc_in(0x90, b.fdc) != 0xff && fdc_in(0xc8, b.fdc) == 0xff);
+    CHECK(f.dma_ch == 2 && f.irq == 11);
+    b.sdip[2] = 0x7c; /* 640K fixed: PE ignored, stays on C8h */
+    pc98_sdip_translate(&b);
+    io_out(0xbe, 0x03);
+    CHECK(fdc_in(0x90, b.fdc) == 0xff && fdc_in(0xc8, b.fdc) != 0xff);
+    CHECK(f.dma_ch == 3 && f.irq == 10);
     fifo_close(f.fifo_p);
 }
 
@@ -2415,6 +2440,37 @@ read_ready_attention(pc98_mb_t *b, unsigned bank)
     command(b, bank, sis, sizeof(sis));
     CHECK(result(b, bank, res) == 2);
     return res[0];
+}
+
+/* READY was sampled while idle, but the delayed IRQ can fall inside a
+ * subsequent SENSE DRIVE STATUS. The BIOS must be able to read ST3 first. */
+static void
+test_ready_irq_during_sense(void)
+{
+    for (unsigned bank = 0; bank < 2; bank++) {
+        pc98_mb_t     b;
+        fdc_t         f;
+        const uint8_t sense[] = { 0x04, 0 };
+        uint8_t       res[7];
+
+        setup(&b, &f);
+        select_bank(&b, bank);
+        pc98_fdc_queue_sis(b.fdc, bank, 0xc8, 0);
+        /* Start polling just before the READY interrupt is due. */
+        tsc = b.fdc->seek_irq_timer[bank].ts_integer - 1;
+        command(&b, bank, sense, sizeof(sense));
+        asserted_irqs = 0;
+        fire(&b.fdc->seek_irq_timer[bank]);
+        CHECK(!(asserted_irqs & (1u << (bank ? 11 : 10))));
+        fire(&f.timer);
+        fire(&b.fdc->seek_irq_timer[bank]);
+        CHECK(!(asserted_irqs & (1u << (bank ? 11 : 10))));
+        CHECK(result(&b, bank, res) == 1);
+        CHECK(!(res[0] & 0x20)); /* No floppy inserted. */
+        CHECK(read_ready_attention(&b, bank) == 0xc8);
+        CHECK(!b.fdc->sis_q_n[bank]);
+        fifo_close(f.fifo_p);
+    }
 }
 
 /* An ordinary insertion or removal queues at most one attention. */
@@ -2577,7 +2633,31 @@ test_model_cpu_ports(void)
 
     b.model = PC98_MODEL_DA;
     install_board_io(&b);
+    pc98_mb_reset(&b);
+    b.sdip[2] = 0x7f; /* 640 KB */
+    for (unsigned rs = 0; rs < 4; rs++) {
+        b.sdip[0] = (uint8_t) (rs << 4);
+        pc98_sdip_translate(&b);
+        CHECK(io_in(0x7fdd) == (rs ^ 3u));
+        CHECK(io_in(0x7fdb) == 0xff);
+    }
+    b.sdip[2] = 0xdf; /* 512 KB */
+    pc98_sdip_translate(&b);
+    CHECK(io_in(0x7fdb) == 0xbf);
     CHECK(io_in(0xf0) == 0xe9); /* No internal SASI or SCSI. */
+    CHECK(!(io_in(0x42) & 2));
+    io_out(0xf0, 0x07); /* DA ITF enters V after checking 7FDDh. */
+    CHECK(io_in(0xf0) == 0xef);
+    CHECK(io_in(0x42) & 2);
+    io_out(0xf0, 0);
+    CHECK(io_in(0xf0) == 0xe9);
+    CHECK(!(io_in(0x42) & 2));
+    io_out(0xf0, 0x07);
+    pc98_mb_reset(&b);
+    lpt_pc98_device.reset(b.lpt);
+    CHECK(io_in(0xf0) == 0xe9);
+    CHECK(!(io_in(0x42) & 2));
+
     b.model = PC98_MODEL_AP2;
     install_board_io(&b);
     CHECK(io_in(0xf0) == 0x40);
@@ -2775,6 +2855,7 @@ main(void)
     test_floppy_interface();
     test_real_media_resets();
     test_ready_change_attention();
+    test_ready_irq_during_sense();
     test_rtc_reset();
     test_dma_address_gate();
     test_model_cpu_ports();

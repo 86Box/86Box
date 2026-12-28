@@ -38,6 +38,7 @@ extern "C" {
 #include <QTabWidget>
 #include <QVBoxLayout>
 
+#include "qt_settings_completer.hpp"
 #include "qt_settingspcmcia.hpp"
 #include "qt_netlinkoptions.hpp"
 #include "qt_deviceconfig.hpp"
@@ -64,6 +65,7 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
     controller->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     controller->setToolTip(tr("Intel 82365SL-compatible PC Card controllers, "
                               "as found in laptops and on PC Card adapter cards."));
+    scController = new SettingsCompleter(controller, nullptr);
     updateInternalItem(::machine);
     controller->setCurrentIndex(qMax(0, controller->findData(pcmcia_controller_type)));
     ctlRow->addWidget(ctlLabel);
@@ -91,6 +93,7 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
         k.card      = new QComboBox;
         k.configure = new QPushButton(tr("Configure"));
         k.card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        scSockets[s] = new SettingsCompleter(k.card, nullptr);
         row->addWidget(new QLabel(tr("Card:")));
         row->addWidget(k.card);
         row->addWidget(k.configure);
@@ -126,6 +129,13 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
     onCurrentMachineChanged(::machine);
 }
 
+SettingsPcmcia::~SettingsPcmcia()
+{
+    delete scController;
+    for (uint8_t i = 0; i < PCMCIA_SOCKETS; ++i)
+        delete scSockets[i];
+}
+
 void
 SettingsPcmcia::onCurrentMachineChanged(int machineId)
 {
@@ -153,6 +163,7 @@ SettingsPcmcia::updateInternalItem(int m)
     const auto          *internal = (m >= 0) ? machine_get_pcmcia_device(m) : nullptr;
 
     controller->clear();
+    scController->removeRows();
     for (const auto &card : Models::Devices(pcmcia_controller_get_device, pcmcia_controller_get_internal_name,
                                             pcmcia_controller_available, 1)) {
         if (!card.available)
@@ -163,8 +174,10 @@ SettingsPcmcia::updateInternalItem(int m)
             controller->addItem(tr("Internal device") +
                                     QStringLiteral(" (%1)").arg(DeviceConfig::DeviceName(internal, internal->internal_name, 0)),
                                 card.id);
-        } else if ((card.id == PCMCIA_CONTROLLER_NONE) || device_is_valid(card.dev, m))
+        } else if ((card.id == PCMCIA_CONTROLLER_NONE) || device_is_valid(card.dev, m)) {
             controller->addItem(card.name, card.id);
+            scController->addDevice(card.dev, card.name);
+        }
     }
     controller->setCurrentIndex(qMax(0, controller->findData(current)));
 }

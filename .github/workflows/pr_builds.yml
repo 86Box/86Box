@@ -92,6 +92,10 @@ jobs:
 
     runs-on: ${{ matrix.target.runner }}
 
+    # Link against the same Debian release that .ci/AppImageBuilder.yml
+    # uses for the libraries shipped in the AppImage.
+    container: ${{ matrix.target.os == 'Linux' && 'debian:trixie' || '' }}
+
     defaults:
       run:
         shell: ${{ matrix.target.shell }}
@@ -133,6 +137,13 @@ jobs:
             shell: bash
 
     steps:
+      - name: Install prerequisites for checkout and build.sh
+        if: matrix.target.os == 'Linux'
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates fakeroot git sudo
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -220,6 +231,15 @@ jobs:
           elif [ $status -ne 0 ]; then
             exit $status
           fi
+
+      - name: Check AppImage startup
+        if: matrix.target.os == 'Linux'
+        working-directory: _output
+        env:
+          PACKAGE: ${{ steps.build.outputs.package }}
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          QT_QPA_PLATFORM: offscreen
+        run: timeout 60s "./$PACKAGE.AppImage" --help
 
       - name: Upload artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

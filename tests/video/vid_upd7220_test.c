@@ -1,6 +1,4 @@
-/* uPD7220 behaviour measured on a Robotron EC 1834 COL adapter, and the
- * display-line helpers its front end uses. The PC-98 graphics tests cover the
- * command set and the drawing engine. */
+/* GDC model differences and uPD7220 behaviour measured on an EC 1834 COL. */
 #include <86box/vid_upd7220.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,7 +21,7 @@ static unsigned checks;
 #define COL_LINE_CLOCKS 104u
 
 static upd7220_t g;
-static uint16_t  ram[0x40000];
+static uint16_t  ram[0x100000];
 static unsigned  writes;
 static int       drq;
 
@@ -105,7 +103,7 @@ col_mode(uint8_t p1, unsigned al, unsigned vfp, unsigned vbp, uint8_t pitch)
     memset(ram, 0, sizeof(ram));
     writes = 0;
     drq    = 0;
-    upd7220_init(&g, NULL, rd, wr);
+    upd7220_init(&g, upd7220, NULL, rd, wr);
     g.drq_changed = drq_changed;
     cmd(0x00, sync, sizeof(sync));
     cmd(0x6b, NULL, 0);
@@ -278,7 +276,7 @@ dma_raster_lines(void)
     }
     upd7220_reset(&g);
     CHECK(g.options == UPD7220_OPT_DMA_ALL_VBLANK && !drq);
-    upd7220_init(&g, NULL, rd, wr);
+    upd7220_init(&g, upd7220, NULL, rd, wr);
     CHECK(g.options == 0);
 }
 
@@ -437,9 +435,271 @@ text_lines_and_cursor(void)
     CHECK(upd7220_get_display_line(&g, 32, &l) && l.addr == 480 && l.row_line == 0);
 }
 
+/* NEC uPD7220 User's Manual, Appendix E. */
+static void
+model_commands(void)
+{
+    const upd7220_model_t models[] = { upd7220, upd7220a, upd72020 };
+    const uint8_t sync[] = { 2, 0x26, 0x82, 0x0c, 0xc4, 0xc1, 0xe0, 0x55 };
+    const uint8_t curs[] = { 0x34, 0x12, 0x78 };
+    const uint8_t wmask[] = { 0x55, 0xaa, 0x80 };
+
+    for (unsigned i = 0; i < sizeof(models) / sizeof(models[0]); i++) {
+        int original = models[i] == upd7220;
+        int enhanced = models[i] == upd72020;
+        upd7220_init(&g, models[i], NULL, rd, wr);
+        cmd(0x0f, sync, sizeof(sync));
+        CHECK(g.pitch == (original ? 40 : 296));
+        CHECK(g.draw_wait_enabled == !original && g.vh == !original && g.vl == !original);
+        param(0x4b, 0x40);
+        CHECK(g.ce == !original);
+        send(0x49, curs, sizeof(curs));
+        upd7220_advance(&g, 14);
+        CHECK(g.busy_clocks == (original ? 28u : 0u));
+        upd7220_advance(&g, 28);
+        CHECK(g.ead == 0x1234 && g.mask == 0x80 && g.wg == !original);
+        cmd(0x5a, wmask, sizeof(wmask));
+        CHECK(g.wmask == (enhanced ? 0xaa55 : 0xffff));
+        CHECK(g.wmask_control == (enhanced ? 0x80 : 0));
+        cmd(0x05, NULL, 0);
+        CHECK(g.de == original);
+        cmd(0x01, NULL, 0);
+        CHECK(g.ead == (original ? 0x1234 : 0) && g.wmask == 0xffff && !g.wmask_control);
+        cmd(0x0c, NULL, 0);
+        cmd(0x09, NULL, 0);
+        CHECK(g.de == !original);
+        upd7220_reset(&g);
+        CHECK(g.model == models[i] && g.wmask == 0xffff && !g.wmask_control);
+    }
+}
+
+static void
+check_readback(uint8_t op, uint32_t address, uint16_t expected_mask)
+{
+    const uint8_t bytes[] = { (uint8_t) address, (uint8_t) (address >> 8), (uint8_t) (address >> 16),
+                              (uint8_t) expected_mask, (uint8_t) (expected_mask >> 8) };
+    send(op, NULL, 0);
+    upd7220_advance(&g, 32);
+    for (unsigned i = 0; i < (op == 0xe0 ? 5u : 3u); i++) {
+        CHECK(upd7220_read(&g, 0) & UPD7220_SR_DRDY);
+        CHECK(upd7220_read(&g, 1) == bytes[i]);
+        upd7220_advance(&g, 4);
+    }
+    CHECK(!(upd7220_read(&g, 0) & UPD7220_SR_DRDY));
+}
+
+/* Address widths with and without the uPD72020 address extension. */
+static void
+expanded_addresses(void)
+{
+    static const struct {
+        uint8_t  mode;
+        uint32_t last;
+    } modes[] = { { 0x20, 0x1fff }, { 0, 0xffff }, { 2, 0x3ffff } };
+    const uint8_t curs[] = { 0xff, 0xff, 0x3f, 0x80 };
+    const uint8_t area[] = { 0xff, 0xff, 0x2f, 0x80 };
+    upd7220_display_line_t line;
+    upd7220_partition_t    p;
+
+    for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+        for (unsigned pn = 0; pn <= 1; pn++) {
+            const uint8_t  wmask[] = { 0xff, 0xff, (uint8_t) (pn << 7) };
+            const uint32_t last = pn ? (modes[i].last << 2) | 3 : modes[i].last;
+            upd7220_init(&g, upd72020, NULL, rd, wr);
+            param(0x0f, modes[i].mode);
+            cmd(0x5a, wmask, sizeof(wmask));
+            param(0x47, 2);
+            cmd(0x70, area, sizeof(area));
+            upd7220_latch_partitions(&g, 1);
+            if (modes[i].mode == 2)
+                upd7220_get_graphics_partition(&g, 0, &p);
+            else
+                upd7220_get_text_partition(&g, 0, &p);
+            CHECK(p.sad == last && p.len == 2 && p.wd && !p.im);
+            CHECK(upd7220_get_display_line(&g, 0, &line) && line.addr == last);
+            CHECK(upd7220_get_display_line(&g, 1, &line) && line.addr == 1);
+            cmd(0x49, curs, modes[i].mode == 0x20 ? 2 : 3 + pn);
+            CHECK(g.ead == last);
+            check_readback(0xe0, last, modes[i].mode == 0x20 ? 0xffff : 8);
+            upd7220_lpen(&g, 1, 0xfffff);
+            upd7220_lpen(&g, 0, 0);
+            upd7220_set_retrace(&g, 0, 1, 1);
+            upd7220_set_retrace(&g, 0, 0, 0);
+            upd7220_lpen(&g, 1, 0xfffff);
+            CHECK(g.sr & UPD7220_SR_LPEN);
+            check_readback(0xc0, last, 0);
+        }
+    }
+}
+
+static void
+mixed_character_areas(void)
+{
+    const uint8_t wmask[] = { 0xff, 0xff, 0x80 };
+    const uint8_t addr[] = { 0x34, 0x12, 3 };
+    upd7220_display_line_t row;
+    upd7220_init(&g, upd72020, NULL, rd, wr);
+    cmd(0x5a, wmask, sizeof(wmask));
+    mask(0x55aa);
+    cmd(0x49, addr, sizeof(addr));
+    CHECK(g.ead == 0x31234 && g.mask == 0x55aa);
+    for (unsigned i = 0; i < 4; i++)
+        pram(i << 16, 10, 0, 0, i);
+    upd7220_latch_partitions(&g, 0x0f);
+    CHECK(upd7220_get_display_line(&g, 30, &row) && row.character && row.addr == 0x30000);
+    pram(0, 10, 1, 0, 1);
+    upd7220_latch_partitions(&g, 2);
+    CHECK(!upd7220_get_display_line(&g, 20, &row));
+}
+
+static void
+write_mask_and_dma(void)
+{
+    const uint8_t wmask[] = { 0xf0, 0x0f, 0x80 };
+    const uint8_t curs[] = { 0xff, 0xff, 0x0f, 0x80 };
+    const uint8_t raw[] = { 0x30, 0x12 };
+    upd7220_init(&g, upd72020, NULL, rd, wr);
+    param(0x0f, 2);
+    cmd(0x5a, wmask, sizeof(wmask));
+    cmd(0x49, curs, sizeof(curs));
+    CHECK(g.wg && g.ead == 0xfffff);
+    mask(0xf0ff);
+    figs(2, 1, 0);
+    ram[0xfffff] = ram[0] = 0xaaaa;
+    cmd(0x20, raw, sizeof(raw));
+    CHECK(ram[0xfffff] == 0xaa3a && ram[0] == 0xaa3a && g.ead == 1);
+    CHECK(g.mask == 0xf0ff && g.wmask == 0x0ff0);
+    /* With PN=1, P3 bit 3 selects A19, not the write gate. */
+    const uint8_t bitmap[] = { 0, 0, 8, 0 };
+    cmd(0x49, bitmap, sizeof(bitmap));
+    CHECK(!g.wg && g.ead == 0x80000);
+    mask(0xffff);
+    ram[0x80000] = 0xffff;
+    cmd(0x20, raw, sizeof(raw));
+    CHECK(ram[0x80000] == 0xf00f);
+    /* A static write mask must not rotate with the figure mask. */
+    const uint8_t pattern[] = { 0xff, 0xff };
+    const uint8_t point[] = { 0, 0, 0, 0 };
+    cmd(0x78, pattern, sizeof(pattern));
+    cmd(0x49, point, sizeof(point));
+    figs(2, 15, 0);
+    ram[0] = 0;
+    cmd(0x6c, NULL, 0);
+    CHECK(ram[0] == 0x0ff0 && g.wmask == 0x0ff0);
+    cmd(0x24, NULL, 0);
+    CHECK(!(g.sr & UPD7220_SR_DMA) && !g.dma_drq);
+    cmd(0xa4, NULL, 0);
+    CHECK(!(g.sr & UPD7220_SR_DMA) && !g.dma_drq);
+    cmd(0x00, NULL, 0);
+    CHECK(!g.wg && !g.wmask_control && g.wmask == 0xffff);
+    cmd(0x24, NULL, 0);
+    CHECK((g.sr & UPD7220_SR_DMA) && g.dma_drq);
+    cmd(0x00, NULL, 0);
+    const uint8_t dma_mask[] = { 0x0f, 0xf0, 0 };
+    cmd(0x5a, dma_mask, sizeof(dma_mask));
+    mask(0xffff);
+    figs(2, 0, 1);
+    ram[0] = 0xaaaa;
+    cmd(0x24, NULL, 0);
+    upd7220_dack_write(&g, 0x55);
+    upd7220_dack_write(&g, 0x55);
+    CHECK(ram[0] == 0x5aa5 && !g.dma_drq);
+}
+
+/* Arrange for the first RMW to be requested at the specified display
+ * word after the 18 clocks taken to decode FIGD. */
+static void
+dt_draw(unsigned word, unsigned line, unsigned wait)
+{
+    unsigned h = word * 2;
+    if (h < 18) {
+        h += COL_LINE_CLOCKS;
+        line--;
+    }
+    upd7220_set_bus_position(&g, h - 18, (uint16_t) line);
+    writes = 0;
+    send(0x6c, NULL, 0);
+    upd7220_advance(&g, 18 + wait + 3);
+    CHECK(!writes);
+    upd7220_advance(&g, 1);
+    CHECK(writes == 1 && !(g.sr & UPD7220_SR_DRAW));
+}
+
+static void
+dual_port_vram(void)
+{
+    const uint8_t sync[] = { 0x12, 0x26, 0x82, 0x0c, 4, 1, 0xe0, 0x55 };
+    uint8_t       wmask[] = { 0xff, 0xff, 0x20 };
+    upd7220_init(&g, upd72020, NULL, rd, wr);
+    cmd(0x0f, sync, sizeof(sync));
+    upd7220_enable_bus_timing(&g, 1);
+    pram(0xf8, 480, 0, 0, 0);
+    cmd(0x5a, wmask, sizeof(wmask));
+    upd7220_lpen(&g, 1, 0x1234);
+    CHECK(!g.lpen_level && g.lpen_age == 2);
+    dt_draw(0, g.vbp, 4); /* DT followed by one dummy display cycle */
+    dt_draw(4, g.vbp, 0); /* drawing during flashless display */
+    dt_draw(7, g.vbp, 6); /* a two-word RMW would overlap DT at DAD=100h */
+    dt_draw(8, g.vbp, 4);
+    dt_draw(8, 1, 0);     /* no DT in VBP in mode 0 */
+    pram(0xfe, 480, 0, 1, 0);
+    dt_draw(0, g.vbp, 6); /* successive DTs for FEh and 00h */
+    pram(0xf8, 480, 1, 1, 0);
+    dt_draw(8, g.vbp, 4); /* DAD repeats 00h, only one DT */
+    wmask[2] = 0x30;
+    cmd(0x5a, wmask, sizeof(wmask));
+    dt_draw(4, 1, 4);
+    wmask[2] = 0x38;
+    cmd(0x5a, wmask, sizeof(wmask));
+    dt_draw(4, 1, 0);
+    dt_draw(8, 1, 4);
+
+    param(0x0f, 2);
+    for (unsigned i = 0; i < 2; i++) {
+        wmask[2] = (uint8_t) (i << 3);
+        cmd(0x5a, wmask, sizeof(wmask));
+        send(0x6c, NULL, 0);
+        upd7220_advance(&g, 18);
+        CHECK(upd7220_blank_active(&g) == !i);
+        CHECK(!(upd7220_read(&g, 0) & UPD7220_SR_HBLANK));
+        upd7220_advance(&g, 4);
+    }
+}
+
+static void
+external_sync(void)
+{
+    const uint8_t sync[] = { 0x0b, 0x26, 0x82, 0x0c, 4, 1, 0xe0, 0x55 };
+    const uint8_t wmask[] = { 0xff, 0xff, 0x40 };
+    upd7220_init(&g, upd72020, NULL, rd, wr);
+    cmd(0x0f, sync, sizeof(sync));
+    upd7220_enable_bus_timing(&g, 1);
+    param(0x4b, 0x40);
+    upd7220_set_retrace(&g, 0, 1, 1);
+    upd7220_set_retrace(&g, 0, 0, 1);
+    CHECK(g.bus_hclock == 80 && !g.bus_line && g.field);
+    cmd(0x5a, wmask, sizeof(wmask));
+    for (unsigned i = 0; i < 2; i++) {
+        upd7220_set_retrace(&g, 0, 1, 1);
+        upd7220_set_retrace(&g, 0, 0, 1);
+        CHECK(g.bus_hclock == 88 && !g.bus_line && !g.field);
+    }
+    cmd(0x6f, NULL, 0);
+    upd7220_set_bus_position(&g, 14, 5);
+    upd7220_set_retrace(&g, 0, 1, 1);
+    upd7220_set_retrace(&g, 0, 0, 1);
+    CHECK(g.bus_hclock == 14 && g.bus_line == 5);
+}
+
 int
 main(void)
 {
+    model_commands();
+    expanded_addresses();
+    mixed_character_areas();
+    write_mask_and_dma();
+    dual_port_vram();
+    external_sync();
     sync_and_pitch();
     cursor_and_mask();
     word_writes();

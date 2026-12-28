@@ -2518,7 +2518,6 @@ execvx0_6x(uint16_t *jump)
         case 0x6b:    /* IMUL reg16,reg16/mem16,imm8 */
             read_ea(0, 16);
             immediate = biu_pfq_fetchb();
-            immediate = geteaw();
             if (immediate & 0x80)
                 immediate |= 0xff00;
 

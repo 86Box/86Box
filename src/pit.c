@@ -85,6 +85,7 @@ int64_t firsttime = 1;
 #define PIT_CUSTOM_CLOCK 64  /* The PIT uses custom clock inputs provided by another provider. */
 #define PIT_SECONDARY    128 /* The PIT is secondary (ports 0048-004B). */
 
+
 #ifdef ENABLE_PIT_LOG
 int pit_do_log = ENABLE_PIT_LOG;
 
@@ -1305,6 +1306,13 @@ pit_write(uint16_t addr, uint8_t val, void *priv)
                     ctr->null_count = 1;
                     ctr->bcd        = (ctr->ctrl & 0x01);
                     ctr_set_out(ctr, !!ctr->m, dev);
+                    /* Reprogramming counter 0 drops OUT0 to the mode's starting level, which
+                       withdraws an IRQ0 request pit_irq0_timer() kept while IRQ0 was masked. The
+                       IBM PS/1 2121's POST masks IRQ0, sets mode 0, unmasks IRQ0 and waits for the
+                       terminal count: a stale tick came in at the unmask instead, and it stopped
+                       at "103" (system timer interrupt). */
+                    if (!ctr->out && (t == 0) && (dev == pit_devs[0].data))
+                        picintc(1);
                     ctr->state = 0;
                     if (ctr->latched) {
                         if ((dev->flags & (PIT_8254 | PIT_EXT_IO))) {
