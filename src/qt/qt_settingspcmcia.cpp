@@ -107,7 +107,6 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
             scSockets[s]->addDevice(card.dev, card.name);
         }
         k.card->setCurrentIndex(k.card->findData(pcmcia_card_type[s]));
-        k.wanted = pcmcia_card_type[s]; /* listed by updateCards() */
 
         /* A network card links as an adapter of the Network settings does:
            the NET_CARD_MAX + socket entry of net_cards_conf. */
