@@ -1,6 +1,14 @@
 /* Register-level tests for the 3C501 emulation. The driver is included
  * directly, with DMA, timers and the network replaced by stubs. */
+#include <string.h>
+#include <wchar.h>
+
+static void *checked_memcpy(void *dst, const void *src, size_t len);
+
+#undef memcpy /* A macro on some systems. */
+#define memcpy checked_memcpy
 #include "../../src/network/net_3c501.c"
+#undef memcpy
 
 static int          cards_closed;
 static int          irq_line;
@@ -83,6 +91,17 @@ network_attach(void *drv, UNUSED(uint8_t *mac), NETRXCB rx, NETSETLINKSTATE link
     net_rx   = rx;
     net_link = link;
     return &card;
+}
+
+/* The driver may not use memcpy() on memory that overlaps. */
+static void *
+checked_memcpy(void *dst, const void *src, size_t len)
+{
+    uintptr_t d = (uintptr_t) dst;
+    uintptr_t s = (uintptr_t) src;
+
+    CHECK((d + len <= s) || (s + len <= d));
+    return memmove(dst, src, len);
 }
 
 /* clang-format off */
@@ -634,6 +653,37 @@ test_frame_data(void)
     stop();
 }
 
+/* A frame that is looped back moves within the packet buffer. A long one
+ * overlaps itself. */
+static void
+test_loopback_long(void)
+{
+    static const int sizes[4] = { 1024, 1025, 1514, 1518 };
+
+    start();
+    out(6, 0x20 | 0x40);
+    for (int i = 0; i < 4; i++) {
+        int bad = 0;
+
+        load(sizes[i]);
+        for (int j = 0; j < sizes[i]; j++)
+            out(15, (j * 7) ^ (j >> 8));
+        load(sizes[i]);
+        out(10, 0);
+        out(14, AUX_LOOP);
+        CHECK((in(1) & 0x08) && irq_line);
+        CHECK(received() == sizes[i]);
+        CHECK(in(6) == 0x30);
+        out(14, AUX_SYS);
+        out(8, 0);
+        out(9, 0);
+        for (int j = 0; j < sizes[i]; j++)
+            bad += in(15) != (uint8_t) ((j * 7) ^ (j >> 8));
+        CHECK(!bad);
+    }
+    stop();
+}
+
 /* Loopback is immediate, and does not go out. */
 static void
 test_loopback(void)
@@ -945,6 +995,7 @@ main(void)
     test_address_filter();
     test_frame_data();
     test_loopback();
+    test_loopback_long();
     test_loopback_errors();
     test_short_frame();
     test_dma();

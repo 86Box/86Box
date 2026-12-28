@@ -614,9 +614,10 @@ elnkReceiveLocked(threec501_t *dev, uint8_t *src, int size, bool fLoopback)
         /* All packets that passed the address filter are copied to the buffer. */
 
         /* Copy incoming data to the packet buffer. NB: Starts at the current
-         * Receive Buffer Pointer position.
+         * Receive Buffer Pointer position. A frame that is looped back comes from
+         * the same buffer, and may overlap.
          */
-        memcpy(dst, src, cbCopy);
+        memmove(dst, src, cbCopy);
 
         /* Packet length is indicated via the receive buffer pointer. */
         dev->uRCVBufPtr = (dev->uRCVBufPtr + cbCopy) & ELNK_GP_MASK;
