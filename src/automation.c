@@ -919,6 +919,13 @@ cmd_info(void)
     sb_printf(&resp, ",\"sound\":");
     sb_json_string(&resp, sound_card_get_internal_name(sound_card_current[0]));
 
+    static const char *buttons[] = {
+        [POWER_BUTTON_ACPI]                = "\"acpi\"",
+        [POWER_BUTTON_CONVERTIBLE_SUSPEND] = "\"suspend\"",
+    };
+    const int button = machine_power_button_type();
+    sb_printf(&resp, ",\"power_button\":%s", (button >= 0) ? buttons[button] : "null");
+
     sb_printf(&resp, ",\"hdd\":[");
     first = 1;
     for (int i = 0; i < HDD_NUM; i++) {
