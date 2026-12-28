@@ -397,6 +397,33 @@ test_registers(void)
     stop();
 }
 
+/* The vector pointer is a 20-bit address: its high 8 bits, its middle 8, and
+ * its low 4 in the high half of the last register. */
+static void
+test_vector_pointer(void)
+{
+    static const uint8_t order[6][3] = {
+        { 0, 1, 2 }, { 0, 2, 1 }, { 1, 0, 2 }, { 1, 2, 0 }, { 2, 0, 1 }, { 2, 1, 0 }
+    };
+    static const uint8_t vals[3][3] = { { 0x12, 0x34, 0x56 }, { 0xed, 0xcb, 0xa9 }, { 0x12, 0x34, 0x56 } };
+
+    for (int i = 0; i < 6; i++) {
+        uint8_t want[3] = { 0, 0, 0 };
+
+        start();
+        for (int j = 0; j < 9; j++) {
+            int reg = order[i][j % 3];
+
+            ga(11 + reg, vals[j / 3][reg]);
+            want[reg] = vals[j / 3][reg] & ((reg == 2) ? 0xf0 : 0xff);
+            for (int k = 0; k < 3; k++)
+                CHECK(ga_in(11 + k) == want[k]);
+        }
+        CHECK(nic->regs.vptr == 0x12345);
+        stop();
+    }
+}
+
 /* The low registers are the DP8390's, or the address PROM's. */
 static void
 test_low_registers(void)
@@ -453,6 +480,7 @@ main(void)
     test_frames();
     test_window();
     test_registers();
+    test_vector_pointer();
     test_low_registers();
     test_made_address();
 

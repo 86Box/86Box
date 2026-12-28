@@ -535,7 +535,7 @@ threec503_nic_hi_write(uint16_t addr, uint8_t val, void *priv)
             break;
 
         case 0x0d:
-            dev->regs.vptr = (val << 4) | (dev->regs.vptr & 0xffff0);
+            dev->regs.vptr = (val >> 4) | (dev->regs.vptr & 0xffff0);
             break;
 
         case 0x0e:
