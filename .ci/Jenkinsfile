@@ -74,6 +74,31 @@ def presetFlags = [
 	'Dev': '--preset=experimental -D CMAKE_BUILD_TYPE=Debug -D VNC=OFF -D STATIC_BUILD=OFF'
 ]
 
+@NonCPS
+def addPause(flowNode, startTime, endTime) {
+	def pause = new org.jenkinsci.plugins.workflow.support.actions.PauseAction('Waiting for node')
+	pause.setStartTime(startTime)
+	pause.setEndTime(endTime)
+	flowNode.addAction(pause)
+}
+
+def pausedNode(label, body) {
+	/* Stages are started before waiting for a node. Mark the time spent waiting
+	   as a pause, which the stage view leaves out of the stage's duration. */
+	def startTime = System.currentTimeMillis()
+	node(label) {
+		def endTime = System.currentTimeMillis()
+		try {
+			addPause(getContext(org.jenkinsci.plugins.workflow.graph.FlowNode), startTime, endTime)
+		} catch (e) {
+			/* Not critical, but the signatures used here must be approved on Jenkins. */
+			println "[!] Could not mark time spent waiting for a node: $e"
+		}
+
+		body()
+	}
+}
+
 def gitCheckout(repository, branch) {
 	/* Only the first checkout of a build feeds the changelog and polling. */
 	def first = env.GIT_STASHED != 'true'
@@ -221,7 +246,7 @@ pipeline {
 					   pushed in the meantime. The master node has a single executor, which also makes sure that builds
 					   started close together go through here in order, as each one's changelog starts from the last. */
 					retry(10) {
-						node('master') { /* must run on master node to read polling log */
+						pausedNode('master') { /* must run on master node to read polling log */
 							if (!env.BUILD_COMMIT) {
 								def polledCommit = readPolledCommit()
 								if (polledCommit) {
@@ -250,7 +275,7 @@ pipeline {
 					/* Create source tarball. */
 					try {
 						retry(10) {
-							node('Linux || macOS') {
+							pausedNode('Linux || macOS') {
 								/* Run git clone. */
 								gitClone(repository[buildBranch], branch[buildBranch])
 
@@ -288,7 +313,7 @@ pipeline {
 									stage(combination) {
 										catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
 											retry(10) {
-												node("$os && ($arch || all)") {
+												pausedNode("$os && ($arch || all)") {
 													/* Run git clone. */
 													gitClone(repository[buildBranch], branch[buildBranch])
 
