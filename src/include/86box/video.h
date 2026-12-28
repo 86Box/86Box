@@ -600,6 +600,8 @@ extern const device_t millennium_ii_agp_device;
 #ifdef USE_G100
 extern const device_t productiva_g100_device;
 #endif /* USE_G100 */
+extern const device_t millennium_g200_pci_device;
+extern const device_t millennium_g200_agp_device;
 
 /* JEGA */
 extern const device_t if386jega_device;

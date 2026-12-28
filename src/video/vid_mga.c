@@ -38,533 +38,16 @@
 #include <86box/vid_xga.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_svga_render.h>
-
-#define ROM_MILLENNIUM        "roms/video/matrox/matrox2064wr2.BIN"
-#define ROM_MILLENNIUM_II     "roms/video/matrox/matrox2164wpc.BIN"
-#define ROM_MILLENNIUM_II_AGP "roms/video/matrox/865-4.bin"
-#define ROM_MYSTIQUE          "roms/video/matrox/MYSTIQUE.VBI"
-#define ROM_MYSTIQUE_220      "roms/video/matrox/Myst220_66-99mhz.vbi"
-#define ROM_G100              "roms/video/matrox/productiva8mbsdr.BIN"
-
-#define FIFO_SIZE        65536
-#define FIFO_MASK        (FIFO_SIZE - 1)
-#define FIFO_ENTRY_SIZE  (UINT32_C(1) << 31)
-#define FIFO_THRESHOLD   0xe000
-
-#define WAKE_DELAY       (100 * TIMER_USEC) /* 100us */
-
-#define FIFO_ENTRIES     (mystique->fifo_write_idx - mystique->fifo_read_idx)
-#define FIFO_FULL        ((mystique->fifo_write_idx - mystique->fifo_read_idx) >= (FIFO_SIZE - 1))
-#define FIFO_EMPTY       mystique_fifo_empty(mystique)
-
-#define FIFO_TYPE        0xff000000
-#define FIFO_ADDR        0x00ffffff
-
-#define DMA_POLL_TIME_US 100 /*100us*/
-#define DMA_MAX_WORDS    (20 * 14) /*280 quad words per 100us poll*/
-
-/*These registers are also mirrored into 0x1dxx, with the mirrored versions starting
-  the blitter*/
-#define REG_DWGCTL       0x1c00
-#define REG_MACCESS      0x1c04
-#define REG_MCTLWTST     0x1c08
-#define REG_ZORG         0x1c0c
-#define REG_PAT0         0x1c10
-#define REG_PAT1         0x1c14
-#define REG_PLNWT        0x1c1c
-#define REG_BCOL         0x1c20
-#define REG_FCOL         0x1c24
-#define REG_SRC0         0x1c30
-#define REG_SRC1         0x1c34
-#define REG_SRC2         0x1c38
-#define REG_SRC3         0x1c3c
-#define REG_XYSTRT       0x1c40
-#define REG_XYEND        0x1c44
-#define REG_SHIFT        0x1c50
-#define REG_DMAPAD       0x1c54
-#define REG_SGN          0x1c58
-#define REG_LEN          0x1c5c
-#define REG_AR0          0x1c60
-#define REG_AR1          0x1c64
-#define REG_AR2          0x1c68
-#define REG_AR3          0x1c6c
-#define REG_AR4          0x1c70
-#define REG_AR5          0x1c74
-#define REG_AR6          0x1c78
-#define REG_CXBNDRY      0x1c80
-#define REG_FXBNDRY      0x1c84
-#define REG_YDSTLEN      0x1c88
-#define REG_PITCH        0x1c8c
-#define REG_YDST         0x1c90
-#define REG_YDSTORG      0x1c94
-#define REG_YTOP         0x1c98
-#define REG_YBOT         0x1c9c
-#define REG_CXLEFT       0x1ca0
-#define REG_CXRIGHT      0x1ca4
-#define REG_FXLEFT       0x1ca8
-#define REG_FXRIGHT      0x1cac
-#define REG_XDST         0x1cb0
-#define REG_DR0          0x1cc0
-#define REG_DR2          0x1cc8
-#define REG_DR3          0x1ccc
-#define REG_DR4          0x1cd0
-#define REG_DR6          0x1cd8
-#define REG_DR7          0x1cdc
-#define REG_DR8          0x1ce0
-#define REG_DR10         0x1ce8
-#define REG_DR11         0x1cec
-#define REG_DR12         0x1cf0
-#define REG_DR14         0x1cf8
-#define REG_DR15         0x1cfc
-
-#define REG_DR0_Z32LSB      0x2c50
-#define REG_DR0_Z32MSB      0x2c54
-#define REG_DR2_Z32LSB      0x2c60
-#define REG_DR2_Z32MSB      0x2c64
-#define REG_DR3_Z32LSB      0x2c68
-#define REG_DR3_Z32MSB      0x2c6c
-#define REG_TEXFILTER       0x2c58
-
-#define REG_FIFOSTATUS   0x1e10
-#define REG_STATUS       0x1e14
-#define REG_ICLEAR       0x1e18
-#define REG_IEN          0x1e1c
-#define REG_VCOUNT       0x1e20
-#define REG_DMAMAP       0x1e30
-#define REG_RST          0x1e40
-#define REG_OPMODE       0x1e54
-#define REG_PRIMADDRESS  0x1e58
-#define REG_PRIMEND      0x1e5c
-#define REG_DWG_INDIR_WT 0x1e80
-
-#define REG_ATTR_IDX     0x1fc0
-#define REG_ATTR_DATA    0x1fc1
-#define REG_INSTS0       0x1fc2
-#define REG_MISC         0x1fc2
-#define REG_SEQ_IDX      0x1fc4
-#define REG_SEQ_DATA     0x1fc5
-#define REG_MISCREAD     0x1fcc
-#define REG_GCTL_IDX     0x1fce
-#define REG_GCTL_DATA    0x1fcf
-#define REG_CRTC_IDX     0x1fd4
-#define REG_CRTC_DATA    0x1fd5
-#define REG_INSTS1       0x1fda
-#define REG_CRTCEXT_IDX  0x1fde
-#define REG_CRTCEXT_DATA 0x1fdf
-#define REG_CACHEFLUSH   0x1fff
-
-/*Mystique only*/
-#define REG_TMR0       0x2c00
-#define REG_TMR1       0x2c04
-#define REG_TMR2       0x2c08
-#define REG_TMR3       0x2c0c
-#define REG_TMR4       0x2c10
-#define REG_TMR5       0x2c14
-#define REG_TMR6       0x2c18
-#define REG_TMR7       0x2c1c
-#define REG_TMR8       0x2c20
-#define REG_TEXORG     0x2c24
-#define REG_TEXWIDTH   0x2c28
-#define REG_TEXHEIGHT  0x2c2c
-#define REG_TEXCTL     0x2c30
-#define REG_TEXTRANS   0x2c34
-#define REG_SECADDRESS 0x2c40
-#define REG_SECEND     0x2c44
-#define REG_SOFTRAP    0x2c48
-#define REG_ALPHASTART 0x2c70
-#define REG_ALPHACTRL  0x2c7c
-#define REG_ALPHAXINC  0x2c74
-#define REG_ALPHAYINC  0x2c78
-#define REG_FOGSTART   0x1cc4
-#define REG_FOGXINC    0x1cd4
-#define REG_FOGYINC    0x1ce4
-#define REG_FOGCOL     0x1cf4
-
-/*Mystique only*/
-#define REG_PALWTADD                  0x3c00
-#define REG_PALDATA                   0x3c01
-#define REG_PIXRDMSK                  0x3c02
-#define REG_PALRDADD                  0x3c03
-#define REG_X_DATAREG                 0x3c0a
-#define REG_CURPOSX                   0x3c0c
-#define REG_CURPOSY                   0x3c0e
-
-#define REG_STATUS_VSYNCSTS           (1 << 3)
-
-#define CRTCX_R0_STARTADD_MASK        (0xf << 0)
-#define CRTCX_R0_OFFSET_MASK          (3 << 4)
-
-#define CRTCX_R1_HTOTAL8              (1 << 0)
-#define CRTCX_R1_HBLKSTRT8            (1 << 1)
-#define CRTCX_R1_HBLKEND6             (1 << 6)
-
-#define CRTCX_R2_VTOTAL10             (1 << 0)
-#define CRTCX_R2_VTOTAL11             (1 << 1)
-#define CRTCX_R2_VDISPEND10           (1 << 2)
-#define CRTCX_R2_VBLKSTR10            (1 << 3)
-#define CRTCX_R2_VBLKSTR11            (1 << 4)
-#define CRTCX_R2_VSYNCSTR10           (1 << 5)
-#define CRTCX_R2_VSYNCSTR11           (1 << 6)
-#define CRTCX_R2_LINECOMP10           (1 << 7)
-
-#define CRTCX_R3_MGAMODE              (1 << 7)
-
-#define XREG_XCURADDL                 0x04
-#define XREG_XCURADDH                 0x05
-#define XREG_XCURCTRL                 0x06
-
-#define XREG_XCURCOL0R                0x08
-#define XREG_XCURCOL0G                0x09
-#define XREG_XCURCOL0B                0x0a
-
-#define XREG_XCURCOL1R                0x0c
-#define XREG_XCURCOL1G                0x0d
-#define XREG_XCURCOL1B                0x0e
-
-#define XREG_XCURCOL2R                0x10
-#define XREG_XCURCOL2G                0x11
-#define XREG_XCURCOL2B                0x12
-
-#define XREG_XVREFCTRL                0x18
-#define XREG_XMULCTRL                 0x19
-#define XREG_XPIXCLKCTRL              0x1a
-#define XREG_XGENCTRL                 0x1d
-#define XREG_XMISCCTRL                0x1e
-
-#define XREG_XGENIOCTRL               0x2a
-#define XREG_XGENIODATA               0x2b
-
-#define XREG_XSYSPLLM                 0x2c
-#define XREG_XSYSPLLN                 0x2d
-#define XREG_XSYSPLLP                 0x2e
-#define XREG_XSYSPLLSTAT              0x2f
-
-#define XREG_XZOOMCTRL                0x38
-
-#define XREG_XSENSETEST               0x3a
-
-#define XREG_XCRCREML                 0x3c
-#define XREG_XCRCREMH                 0x3d
-#define XREG_XCRCBITSEL               0x3e
-
-#define XREG_XCOLKEYMSKL              0x40
-#define XREG_XCOLKEYMSKH              0x41
-#define XREG_XCOLKEYL                 0x42
-#define XREG_XCOLKEYH                 0x43
-
-#define XREG_XPIXPLLCM                0x4c
-#define XREG_XPIXPLLCN                0x4d
-#define XREG_XPIXPLLCP                0x4e
-#define XREG_XPIXPLLSTAT              0x4f
-
-#define XMISCCTRL_VGA8DAC             (1 << 3)
-#define XMISCCTRL_RAMCS               (1 << 4)
-
-#define XMULCTRL_DEPTH_MASK           (7 << 0)
-#define XMULCTRL_DEPTH_8              (0 << 0)
-#define XMULCTRL_DEPTH_15             (1 << 0)
-#define XMULCTRL_DEPTH_16             (2 << 0)
-#define XMULCTRL_DEPTH_24             (3 << 0)
-#define XMULCTRL_DEPTH_32_OVERLAYED   (4 << 0)
-#define XMULCTRL_DEPTH_2G8V16         (5 << 0)
-#define XMULCTRL_DEPTH_G16V16         (6 << 0)
-#define XMULCTRL_DEPTH_32             (7 << 0)
-
-#define XSYSPLLSTAT_SYSLOCK           (1 << 6)
-
-#define XPIXPLLSTAT_SYSLOCK           (1 << 6)
-
-#define XCURCTRL_CURMODE_MASK         (3 << 0)
-#define XCURCTRL_CURMODE_3COL         (1 << 0)
-#define XCURCTRL_CURMODE_XGA          (2 << 0)
-#define XCURCTRL_CURMODE_XWIN         (3 << 0)
-
-#define DWGCTRL_OPCODE_MASK           (0xf << 0)
-#define DWGCTRL_OPCODE_LINE_OPEN      (0x0 << 0)
-#define DWGCTRL_OPCODE_AUTOLINE_OPEN  (0x1 << 0)
-#define DWGCTRL_OPCODE_LINE_CLOSE     (0x2 << 0)
-#define DWGCTRL_OPCODE_AUTOLINE_CLOSE (0x3 << 0)
-#define DWGCTRL_OPCODE_TRAP           (0x4 << 0)
-#define DWGCTRL_OPCODE_TEXTURE_TRAP   (0x6 << 0)
-#define DWGCTRL_OPCODE_ILOAD_HIGH     (0x7 << 0)
-#define DWGCTRL_OPCODE_BITBLT         (0x8 << 0)
-#define DWGCTRL_OPCODE_ILOAD          (0x9 << 0)
-#define DWGCTRL_OPCODE_IDUMP          (0xa << 0)
-#define DWGCTRL_OPCODE_FBITBLT        (0xc << 0)
-#define DWGCTRL_OPCODE_ILOAD_SCALE    (0xd << 0)
-#define DWGCTRL_OPCODE_ILOAD_HIGHV    (0xe << 0)
-#define DWGCTRL_OPCODE_ILOAD_FILTER   (0xf << 0)
-#define DWGCTRL_ATYPE_MASK            (7 << 4)
-#define DWGCTRL_ATYPE_RPL             (0 << 4)
-#define DWGCTRL_ATYPE_RSTR            (1 << 4)
-#define DWGCTRL_ATYPE_ZI              (3 << 4)
-#define DWGCTRL_ATYPE_BLK             (4 << 4)
-#define DWGCTRL_ATYPE_I               (7 << 4)
-#define DWGCTRL_LINEAR                (1 << 7)
-#define DWGCTRL_ZMODE_MASK            (7 << 8)
-#define DWGCTRL_ZMODE_NOZCMP          (0 << 8)
-#define DWGCTRL_ZMODE_ZE              (2 << 8)
-#define DWGCTRL_ZMODE_ZNE             (3 << 8)
-#define DWGCTRL_ZMODE_ZLT             (4 << 8)
-#define DWGCTRL_ZMODE_ZLTE            (5 << 8)
-#define DWGCTRL_ZMODE_ZGT             (6 << 8)
-#define DWGCTRL_ZMODE_ZGTE            (7 << 8)
-#define DWGCTRL_SOLID                 (1 << 11)
-#define DWGCTRL_ARZERO                (1 << 12)
-#define DWGCTRL_SGNZERO               (1 << 13)
-#define DWGCTRL_SHTZERO               (1 << 14)
-#define DWGCTRL_BOP_MASK              (0xf << 16)
-#define DWGCTRL_TRANS_SHIFT           (20)
-#define DWGCTRL_TRANS_MASK            (0xf << DWGCTRL_TRANS_SHIFT)
-#define DWGCTRL_BLTMOD_MASK           (0xf << 25)
-#define DWGCTRL_BLTMOD_BMONOLEF       (0x0 << 25)
-#define DWGCTRL_BLTMOD_BPLAN          (0x1 << 25)
-#define DWGCTRL_BLTMOD_BFCOL          (0x2 << 25)
-#define DWGCTRL_BLTMOD_BU32BGR        (0x3 << 25)
-#define DWGCTRL_BLTMOD_BMONOWF        (0x4 << 25)
-#define DWGCTRL_BLTMOD_BU32RGB        (0x7 << 25)
-#define DWGCTRL_BLTMOD_BUYUV          (0xe << 25)
-#define DWGCTRL_BLTMOD_BU24RGB        (0xf << 25)
-#define DWGCTRL_PATTERN               (1 << 29)
-#define DWGCTRL_TRANSC                (1 << 30)
-#define BOP(x)                        ((x) << 16)
-
-#define MACCESS_PWIDTH_MASK           (3 << 0)
-#define MACCESS_PWIDTH_8              (0 << 0)
-#define MACCESS_PWIDTH_16             (1 << 0)
-#define MACCESS_PWIDTH_32             (2 << 0)
-#define MACCESS_PWIDTH_24             (3 << 0)
-#define MACCESS_ZWIDTH                (1 << 3)
-#define MACCESS_FOGEN                 (1 << 26)
-#define MACCESS_TLUTLOAD              (1 << 29)
-#define MACCESS_NODITHER              (1 << 30)
-#define MACCESS_DIT555                (UINT32_C(1) << 31)
-
-#define PITCH_MASK                    0xfe0
-#define PITCH_YLIN                    (1 << 15)
-
-#define SGN_SDYDXL                    (1 << 0)
-#define SGN_SCANLEFT                  (1 << 0)
-#define SGN_SDXL                      (1 << 1)
-#define SGN_SDY                       (1 << 2)
-#define SGN_SDXR                      (1 << 5)
-
-#define DMA_ADDR_MASK                 0xfffffffc
-#define DMA_MODE_MASK                 3
-
-#define DMA_MODE_REG                  0
-#define DMA_MODE_BLIT                 1
-#define DMA_MODE_VECTOR               2
-#define DMA_MODE_RESERVED             3
-
-#define STATUS_SOFTRAPEN              (1 << 0)
-#define STATUS_VSYNCPEN               (1 << 4)
-#define STATUS_VLINEPEN               (1 << 5)
-#define STATUS_DWGENGSTS              (1 << 16)
-#define STATUS_ENDPRDMASTS            (1 << 17)
-
-#define ICLEAR_SOFTRAPICLR            (1 << 0)
-#define ICLEAR_VLINEICLR              (1 << 5)
-
-#define IEN_SOFTRAPEN                 (1 << 0)
-
-#define TEXCTL_TEXFORMAT_MASK         (7 << 0)
-#define TEXCTL_TEXFORMAT_TW4          (0 << 0)
-#define TEXCTL_TEXFORMAT_TW8          (1 << 0)
-#define TEXCTL_TEXFORMAT_TW15         (2 << 0)
-#define TEXCTL_TEXFORMAT_TW16         (3 << 0)
-#define TEXCTL_TEXFORMAT_TW12         (4 << 0)
-#define TEXCTL_PALSEL_MASK            (0xf << 4)
-#define TEXCTL_TPITCH_SHIFT           (16)
-#define TEXCTL_TPITCH_MASK            (7 << TEXCTL_TPITCH_SHIFT)
-#define TEXCTL_TPITCHLIN              (1 << 8)
-#define TEXCTL_TPITCHEXT_MASK         (0x7ff << 9)
-#define TEXCTL_NPCEN                  (1 << 21)
-#define TEXCTL_AZEROEXTEND            (1 << 23)
-#define TEXCTL_DECALCKEY              (1 << 24)
-#define TEXCTL_TAKEY                  (1 << 25)
-#define TEXCTL_TAMASK                 (1 << 26)
-#define TEXCTL_CLAMPV                 (1 << 27)
-#define TEXCTL_CLAMPU                 (1 << 28)
-#define TEXCTL_TMODULATE              (1 << 29)
-#define TEXCTL_STRANS                 (1 << 30)
-#define TEXCTL_ITRANS                 (UINT32_C(1) << 31)
-
-#define TEXHEIGHT_TH_MASK             (0x3f << 0)
-#define TEXHEIGHT_THMASK_SHIFT        (18)
-#define TEXHEIGHT_THMASK_MASK         (0x7ff << TEXHEIGHT_THMASK_SHIFT)
-
-#define TEXWIDTH_TW_MASK              (0x3f << 0)
-#define TEXWIDTH_TWMASK_SHIFT         (18)
-#define TEXWIDTH_TWMASK_MASK          (0x7ff << TEXWIDTH_TWMASK_SHIFT)
-
-#define TEXTRANS_TCKEY_MASK           (0xffff)
-#define TEXTRANS_TKMASK_SHIFT         (16)
-#define TEXTRANS_TKMASK_MASK          (0xffff << TEXTRANS_TKMASK_SHIFT)
-
-#define DITHER_565                    0
-#define DITHER_NONE_565               1
-#define DITHER_555                    2
-#define DITHER_NONE_555               3
-
-/*PCI configuration registers*/
-#define OPTION_INTERLEAVE (1 << 12)
-
-enum {
-    MGA_2064W,  /*Millennium*/
-    MGA_1064SG, /*Mystique*/
-    MGA_1164SG, /*Mystique 220*/
-    MGA_2164W, /*Millennium II*/
-    MGA_G100,  /*Productiva G100*/
-};
-
-enum {
-    FIFO_INVALID          = (0x00 << 24),
-    FIFO_WRITE_CTRL_BYTE  = (0x01 << 24),
-    FIFO_WRITE_CTRL_LONG  = (0x02 << 24),
-    FIFO_WRITE_ILOAD_LONG = (0x03 << 24)
-};
-
-enum {
-    MGA_DMA_STATE_IDLE = 0,
-    MGA_DMA_STATE_PRI,
-    MGA_DMA_STATE_SEC
-};
-
-typedef struct {
-    uint32_t addr_type;
-    uint32_t val;
-} fifo_entry_t;
-
-typedef struct mystique_t {
-    svga_t svga;
-
-    rom_t bios_rom;
-
-    int type, is_agp;
-
-    float pll_ref_clock;
-
-    mem_mapping_t lfb_mapping, ctrl_mapping,
-        iload_mapping;
-
-    uint8_t int_line, xcurctrl,
-        xsyspllm, xsysplln, xsyspllp,
-        xgenioctrl, xgeniodata,
-        xmulctrl, xgenctrl,
-        xmiscctrl, xpixclkctrl,
-        xvrefctrl, ien, dmamod,
-        dmadatasiz, dirdatasiz,
-        xcolkeymskl, xcolkeymskh,
-        xcolkeyl, xcolkeyh,
-        xcrcbitsel;
-
-    uint8_t pci_slot, irq_state, pad, pad0;
-
-    uint8_t pci_regs[256], crtcext_regs[6],
-        xreg_regs[256], dmamap[16];
-
-    int vram_size, crtcext_idx, xreg_idx, xzoomctrl;
-
-    atomic_int busy, blitter_submit_refcount,
-        blitter_submit_dma_refcount, blitter_complete_refcount,
-        endprdmasts_pending, softrap_pending,
-        fifo_read_idx, fifo_write_idx;
-
-    uint32_t vram_mask, vram_mask_w, vram_mask_l,
-        lfb_base, ctrl_base, iload_base,
-        ma_latch_old, maccess, mctlwtst, maccess_running,
-        softrap_pending_val;
-
-    atomic_uint status;
-    atomic_bool softrap_status_read;
-
-    uint64_t blitter_time, status_time;
-
-    pc_timer_t softrap_pending_timer, wake_timer;
-
-    fifo_entry_t fifo[FIFO_SIZE];
-
-    thread_t *fifo_thread;
-
-    event_t *wake_fifo_thread, *fifo_not_full_event;
-
-    struct {
-        int m, n, p, s;
-    } xpixpll[3];
-
-    struct {
-        uint8_t funcnt : 7, stylelen,
-            dmamod;
-
-        int16_t fxleft, fxright,
-            xdst;
-
-        uint16_t cxleft, cxright,
-            length;
-
-        int xoff, yoff, selline, ydst,
-            length_cur, iload_rem_count, idump_end_of_line, words,
-            ta_key, ta_mask, lastpix_r, lastpix_g,
-            lastpix_b, highv_line, beta, dither, err, k1, k2,
-            filter_have_prev;
-
-        bool pattern[8][16];
-
-        uint32_t dwgctrl, dwgctrl_running, bcol, fcol,
-            pitch, plnwt, ybot, ydstorg,
-            ytop, texorg, texwidth, texheight,
-            texctl, textrans, zorg, ydst_lin,
-            src_addr, z_base, iload_rem_data, highv_data,
-            fogcol, fogxinc : 24, fogyinc : 24, fogstart : 24,
-            alphactrl, alphaxinc : 24, alphayinc : 24, alphastart : 24,
-            texfilter;
-
-        uint32_t src[4], ar[7],
-            dr[16], tmr[9];
-
-        uint64_t extended_dr[4];
-
-        struct {
-            int sdydxl, scanleft, sdxl, sdy,
-                sdxr;
-        } sgn;
-    } dwgreg;
-
-    struct {
-        uint8_t r, g, b;
-    } lut[256];
-
-    struct {
-        uint16_t pos_x, pos_y,
-            addr;
-        uint32_t col[3];
-    } cursor;
-
-    struct {
-        atomic_int pri_state, sec_state, iload_state, state;
-
-        atomic_uint primaddress, primend, secaddress, secend,
-            pri_header, sec_header,
-            iload_header;
-
-        atomic_uint words_expected;
-
-        mutex_t *lock;
-    } dma;
-
-    uint8_t thread_run;
-
-    void *i2c, *i2c_ddc, *ddc;
-} mystique_t;
-
-static inline int
-mystique_fifo_empty(const mystique_t *mystique)
-{
-    return mystique->fifo_read_idx == mystique->fifo_write_idx;
-}
-
-static const uint8_t trans_masks[16][16] = {
+#include "vid_mga.h"
+
+#define trans_masks            mga_trans_masks
+#define bayer_mat              mga_bayer_mat
+#define bitop                  mga_bitop
+#define dither(m, r, g, b, x, y) mga_dither((m), (r), (g), (b), (x), (y))
+#define z_check                mga_z_check
+#define z_check_32             mga_z_check_32
+
+const uint8_t mga_trans_masks[16][16] = {
   // clang-format off
     {
         1, 1, 1, 1,
@@ -667,13 +150,26 @@ static const uint8_t trans_masks[16][16] = {
 
 static int8_t dither5[256][2][2];
 static int8_t dither6[256][2][2];
-static double bayer_mat[4][4] =
+const double  mga_bayer_mat[4][4] =
 {
     { 0.0, 8. / 16., 2. / 16., 10. / 16.},
     { 12. / 16., 4. / 16., 14. / 16., 6. / 16.},
     { 3. / 16., 11. / 16., 1. / 16., 9. / 16.},
     { 15. / 16., 7. / 16., 13. / 16., 5. / 16.},
 };
+
+static inline uint32_t
+mga_get_startadd(const mystique_t *mystique)
+{
+    const svga_t *svga     = &mystique->svga;
+    uint32_t      startadd = (((uint32_t) (mystique->crtcext_regs[0] & CRTCX_R0_STARTADD_MASK)) << 16) |
+                             ((uint32_t) svga->crtc[0xc] << 8) | svga->crtc[0xd];
+
+    if (mystique->type >= MGA_G200)
+        startadd |= ((uint32_t) (mystique->crtcext_regs[0] & CRTCX_R0_STARTADD_BIT20)) << 14;
+
+    return startadd;
+}
 
 static video_timings_t timing_matrox_millennium     = { .type = VIDEO_PCI, .write_b = 2, .write_w = 2, .write_l = 1, .read_b = 10, .read_w = 10, .read_l = 10 };
 static video_timings_t timing_matrox_mystique       = { .type = VIDEO_PCI, .write_b = 4, .write_w = 4, .write_l = 4, .read_b = 10, .read_w = 10, .read_l = 10 };
@@ -749,8 +245,9 @@ mystique_out(uint16_t addr, uint8_t val, void *priv)
                 if ((svga->crtcreg & 0x3f) < 0xE || (svga->crtcreg & 0x3f) > 0x10) {
                     if (((svga->crtcreg & 0x3f) == 0xc) || ((svga->crtcreg & 0x3f) == 0xd)) {
                         svga->fullchange = 3;
-                        svga->memaddr_latch      = (((mystique->crtcext_regs[0] & CRTCX_R0_STARTADD_MASK) << 16) |
-                                                     (svga->crtc[0xc] << 8) | svga->crtc[0xd]) + ((svga->crtc[8] & 0x60) >> 5);
+                        svga->memaddr_latch = mga_get_startadd(mystique) + ((svga->crtc[8] & 0x60) >> 5);
+                        if ((mystique->type >= MGA_G200) && (mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE))
+                            svga->memaddr_latch <<= 1;
                     } else {
                         svga->fullchange = svga->monitor->mon_changeframecount;
                         svga_recalctimings(svga);
@@ -770,7 +267,7 @@ mystique_out(uint16_t addr, uint8_t val, void *priv)
         case 0x3df:
             if (mystique->crtcext_idx == 1)
                 svga->dpms = !!(val & 0x30);
-            if (mystique->crtcext_idx >= sizeof(mystique->crtcext_regs))
+            if (mystique->crtcext_idx >= ((mystique->type >= MGA_G200) ? 8 : 6))
                 break;
             old = mystique->crtcext_regs[mystique->crtcext_idx];
             mystique->crtcext_regs[mystique->crtcext_idx] = val;
@@ -780,17 +277,16 @@ mystique_out(uint16_t addr, uint8_t val, void *priv)
                 svga->rowoffset     = svga->crtc[0x13] |
                                       ((mystique->crtcext_regs[0] & CRTCX_R0_OFFSET_MASK) << 4);
 
-                if (!(mystique->type >= MGA_2164W))
+                if (!(mystique->type >= MGA_2164W) || (mystique->type >= MGA_G200))
                     svga->rowoffset <<= 1;
 
-                svga->memaddr_latch      = (((mystique->crtcext_regs[0] & CRTCX_R0_STARTADD_MASK) << 16) |
-                                             (svga->crtc[0xc] << 8) | svga->crtc[0xd]) + ((svga->crtc[8] & 0x60) >> 5);
-                if ((mystique->pci_regs[0x41] & (OPTION_INTERLEAVE >> 8))) {
+                svga->memaddr_latch = mga_get_startadd(mystique) + ((svga->crtc[8] & 0x60) >> 5);
+                if ((mystique->type < MGA_G200) && (mystique->pci_regs[0x41] & (OPTION_INTERLEAVE >> 8))) {
                     svga->rowoffset <<= 1;
                     svga->memaddr_latch <<= 1;
                 }
 
-                if (!(mystique->type >= MGA_2164W))
+                if (!(mystique->type >= MGA_2164W) || (mystique->type >= MGA_G200))
                     svga->memaddr_latch <<= 1;
 
                 if (svga->memaddr_latch != mystique->ma_latch_old) {
@@ -881,7 +377,7 @@ mystique_in(uint16_t addr, void *priv)
             break;
 
         case 0x3df:
-            if (mystique->crtcext_idx < 6)
+            if (mystique->crtcext_idx < ((mystique->type >= MGA_G200) ? 8 : 6))
                 temp = mystique->crtcext_regs[mystique->crtcext_idx];
             break;
 
@@ -894,7 +390,7 @@ mystique_in(uint16_t addr, void *priv)
 }
 
 /* Limit diagnostics from unsupported guest commands, including per-pixel modes. */
-static void
+void
 mystique_unsupported(const char *fmt, ...)
 {
     static atomic_uint count;
@@ -930,8 +426,10 @@ mystique_vblank_start(svga_t *svga)
     mystique_t *mystique = (mystique_t *) svga->priv;
 
     if (mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE) {
-        svga->memaddr_latch      = ((mystique->crtcext_regs[0] & CRTCX_R0_STARTADD_MASK) << 16) | (svga->crtc[0xc] << 8) | svga->crtc[0xd];
-        if (mystique->pci_regs[0x41] & (OPTION_INTERLEAVE >> 8))
+        svga->memaddr_latch = mga_get_startadd(mystique);
+        if ((mystique->type < MGA_G200) && (mystique->pci_regs[0x41] & (OPTION_INTERLEAVE >> 8)))
+            svga->memaddr_latch <<= 1;
+        else if (mystique->type >= MGA_G200)
             svga->memaddr_latch <<= 1;
     }
 }
@@ -951,18 +449,26 @@ static float
 mystique_getclock(int clock, void *priv)
 {
     const mystique_t *mystique = (mystique_t *) priv;
+    int               idx;
 
-    if (clock == 0)
-        return 25175000.0f;
-    if (clock == 1)
-        return 28322000.0f;
+    if (mystique->type >= MGA_G200) {
+        idx = (clock <= 1) ? clock : 2;
+        if (idx < 2 && mystique->xpixpll[idx].n == 0)
+            return (idx == 0) ? 25175000.0f : 28322000.0f;
+    } else {
+        if (clock == 0)
+            return 25175000.0f;
+        if (clock == 1)
+            return 28322000.0f;
+        idx = 2;
+    }
 
-    int m  = mystique->xpixpll[2].m;
-    int n  = mystique->xpixpll[2].n;
-    int pl = mystique->xpixpll[2].p;
+    int m  = mystique->xpixpll[idx].m;
+    int n  = mystique->xpixpll[idx].n;
+    int pl = mystique->xpixpll[idx].p;
 
     float fvco = mystique->pll_ref_clock * ((float) n + 1.0f) / ((float) m + 1.0f);
-    float fo   = fvco / ((float) pl + 1.0);
+    float fo   = fvco / ((float) pl + 1.0f);
 
     return fo;
 }
@@ -1024,9 +530,9 @@ mystique_recalctimings(svga_t *svga)
             svga->lut_map = !!(mystique->xmiscctrl & XMISCCTRL_RAMCS);
 
         if (mystique->type >= MGA_1064SG)
-            svga->memaddr_latch = ((mystique->crtcext_regs[0] & CRTCX_R0_STARTADD_MASK) << 16) | (svga->crtc[0xc] << 8) | svga->crtc[0xd];
+            svga->memaddr_latch = mga_get_startadd(mystique);
 
-        if ((mystique->pci_regs[0x41] & (OPTION_INTERLEAVE >> 8))) {
+        if ((mystique->type < MGA_G200) && (mystique->pci_regs[0x41] & (OPTION_INTERLEAVE >> 8))) {
             svga->rowoffset <<= 1;
             if (mystique->type >= MGA_1064SG)
                 svga->memaddr_latch <<= 1;
@@ -1035,7 +541,7 @@ mystique_recalctimings(svga_t *svga)
         if (mystique->type >= MGA_1064SG) {
             /*Mystique and later, unlike most SVGA cards, allows display start to take
               effect mid-screen*/
-            if (!(mystique->type >= MGA_2164W))
+            if (!(mystique->type >= MGA_2164W) || (mystique->type >= MGA_G200))
                 svga->memaddr_latch <<= 1;
             /* Only change memaddr_backup so the new display start will take effect on the next
                horizontal retrace. */
@@ -1049,7 +555,7 @@ mystique_recalctimings(svga_t *svga)
                 mystique->ma_latch_old = svga->memaddr_latch;
             }
 
-            if (!(mystique->type >= MGA_2164W))
+            if (!(mystique->type >= MGA_2164W) || (mystique->type >= MGA_G200))
                 svga->rowoffset <<= 1;
             if (mystique->type != MGA_2164W) {
                 switch (mystique->xmulctrl & XMULCTRL_DEPTH_MASK) {
@@ -1239,9 +745,7 @@ mystique_update_irqs(mystique_t *mystique)
     const svga_t *svga = &mystique->svga;
     int           irq  = 0;
 
-    if ((mystique->status & mystique->ien) & STATUS_SOFTRAPEN)
-        irq = 1;
-    if ((mystique->status & mystique->ien) & STATUS_VLINEPEN)
+    if ((mystique->status & mystique->ien) & (STATUS_SOFTRAPEN | STATUS_VLINEPEN | STATUS_PICKPEN | STATUS_EXTPEN | STATUS_WPEN | STATUS_WCPEN))
         irq = 1;
     if ((mystique->status & STATUS_VSYNCPEN) && (svga->crtc[0x11] & 0x30) == 0x10)
         irq = 1;
@@ -1250,6 +754,16 @@ mystique_update_irqs(mystique_t *mystique)
         pci_set_irq(mystique->pci_slot, PCI_INTA, &mystique->irq_state);
     else
         pci_clear_irq(mystique->pci_slot, PCI_INTA, &mystique->irq_state);
+}
+
+void
+mga_primptr_writeback(mystique_t *mystique)
+{
+    uint32_t pair[2];
+
+    pair[0] = atomic_load(&mystique->dma.primaddress);
+    pair[1] = atomic_load(&mystique->dwgsync);
+    dma_bm_write(mystique->primptr & ~7u, (const uint8_t *) pair, sizeof(pair), 4);
 }
 
 #define READ8(addr, var)                \
@@ -1332,6 +846,11 @@ mystique_read_xreg(mystique_t *mystique, int reg)
             ret = mystique->xvrefctrl;
             break;
 
+        case XREG_XGENIOCTRL2:
+            if (mystique->type >= MGA_G200)
+                ret = mystique->xgenioctrl2;
+            break;
+
         case XREG_XGENIOCTRL:
             ret = mystique->xgenioctrl;
             break;
@@ -1406,6 +925,32 @@ mystique_read_xreg(mystique_t *mystique, int reg)
             ret = XPIXPLLSTAT_SYSLOCK;
             break;
 
+        case XREG_XPIXPLLAM:
+            if (mystique->type >= MGA_G200)
+                ret = mystique->xpixpll[0].m;
+            break;
+        case XREG_XPIXPLLAN:
+            if (mystique->type >= MGA_G200)
+                ret = mystique->xpixpll[0].n;
+            break;
+        case XREG_XPIXPLLAP:
+            if (mystique->type >= MGA_G200)
+                ret = mystique->xpixpll[0].p | (mystique->xpixpll[0].s << 3);
+            break;
+
+        case XREG_XPIXPLLBM:
+            if (mystique->type >= MGA_G200)
+                ret = mystique->xpixpll[1].m;
+            break;
+        case XREG_XPIXPLLBN:
+            if (mystique->type >= MGA_G200)
+                ret = mystique->xpixpll[1].n;
+            break;
+        case XREG_XPIXPLLBP:
+            if (mystique->type >= MGA_G200)
+                ret = mystique->xpixpll[1].p | (mystique->xpixpll[1].s << 3);
+            break;
+
         case XREG_XPIXPLLCM:
             ret = mystique->xpixpll[2].m;
             break;
@@ -1416,6 +961,23 @@ mystique_read_xreg(mystique_t *mystique, int reg)
             ret = mystique->xpixpll[2].p | (mystique->xpixpll[2].s << 3);
             break;
 
+        case XREG_XKEYOPMODE:
+            if (mystique->type >= MGA_G200)
+                ret = mystique->xkeyopmode;
+            break;
+        case XREG_XCOLMSK0R:
+        case XREG_XCOLMSK0G:
+        case XREG_XCOLMSK0B:
+            if (mystique->type >= MGA_G200)
+                ret = mystique->xcolmsk0[reg - XREG_XCOLMSK0R];
+            break;
+        case XREG_XCOLKEY0R:
+        case XREG_XCOLKEY0G:
+        case XREG_XCOLKEY0B:
+            if (mystique->type >= MGA_G200)
+                ret = mystique->xcolkey0[reg - XREG_XCOLKEY0R];
+            break;
+
         case 0x00:
         case 0x20:
         case 0x3f:
@@ -1423,7 +985,11 @@ mystique_read_xreg(mystique_t *mystique, int reg)
             break;
 
         default:
-            if (reg >= 0x50)
+            if (mystique->type >= MGA_G200 && reg >= XREG_XCURCOL3R && reg <= XREG_XCURCOL15B) {
+                int idx  = 3 + (reg - XREG_XCURCOL3R) / 3;
+                int comp = (reg - XREG_XCURCOL3R) % 3;
+                READ8(comp, mystique->cursor.col[idx]);
+            } else if (reg >= 0x50)
                 ret = 0xff;
             break;
     }
@@ -1438,17 +1004,20 @@ mystique_write_xreg(mystique_t *mystique, int reg, uint8_t val)
 
     switch (reg) {
         case XREG_XCURADDL:
-            mystique->cursor.addr = (mystique->cursor.addr & 0x1f00) | val;
+            mystique->cursor.addr = (mystique->cursor.addr & 0x3f00) | val;
             svga->hwcursor.addr   = mystique->cursor.addr << 10;
             break;
         case XREG_XCURADDH:
-            mystique->cursor.addr = (mystique->cursor.addr & 0x00ff) | ((val & 0x1f) << 8);
+            mystique->cursor.addr = (mystique->cursor.addr & 0x00ff) | ((val & ((mystique->type >= MGA_G200) ? 0x3f : 0x1f)) << 8);
             svga->hwcursor.addr   = mystique->cursor.addr << 10;
             break;
 
         case XREG_XCURCTRL:
             mystique->xcurctrl = val;
-            svga->hwcursor.ena = (val & 3) ? 1 : 0;
+            if (mystique->type >= MGA_G200)
+                svga->hwcursor.ena = (val & XCURCTRL_CURMODE_MASK_G200) ? 1 : 0;
+            else
+                svga->hwcursor.ena = (val & XCURCTRL_CURMODE_MASK) ? 1 : 0;
             break;
 
         case XREG_XCURCOL0R:
@@ -1490,6 +1059,11 @@ mystique_write_xreg(mystique_t *mystique, int reg, uint8_t val)
             mystique->xvrefctrl = val;
             break;
 
+        case XREG_XGENIOCTRL2:
+            if (mystique->type >= MGA_G200)
+                mystique->xgenioctrl2 = val;
+            break;
+
         case XREG_XGENIOCTRL:
             mystique->xgenioctrl = val;
             i2c_gpio_set(mystique->i2c_ddc, !(mystique->xgenioctrl & 0x08) || (mystique->xgeniodata & 0x08), !(mystique->xgenioctrl & 0x02) || (mystique->xgeniodata & 0x02));
@@ -1497,6 +1071,10 @@ mystique_write_xreg(mystique_t *mystique, int reg, uint8_t val)
             break;
         case XREG_XGENIODATA:
             mystique->xgeniodata = val;
+            if (mystique->type >= MGA_G200) {
+                i2c_gpio_set(mystique->i2c_ddc, !(mystique->xgenioctrl & 0x08) || (mystique->xgeniodata & 0x08), !(mystique->xgenioctrl & 0x02) || (mystique->xgeniodata & 0x02));
+                i2c_gpio_set(mystique->i2c, !(mystique->xgenioctrl & 0x04) || (mystique->xgeniodata & 0x04), !(mystique->xgenioctrl & 0x01) || (mystique->xgeniodata & 0x01));
+            }
             break;
 
         case XREG_XSYSPLLM:
@@ -1545,17 +1123,70 @@ mystique_write_xreg(mystique_t *mystique, int reg, uint8_t val)
 
         case XREG_XPIXCLKCTRL:
             mystique->xpixclkctrl = val;
+            if (mystique->type >= MGA_G200)
+                svga_recalctimings(svga);
+            break;
+
+        case XREG_XPIXPLLAM:
+            if (mystique->type >= MGA_G200)
+                mystique->xpixpll[0].m = val & 0x1f;
+            break;
+        case XREG_XPIXPLLAN:
+            if (mystique->type >= MGA_G200)
+                mystique->xpixpll[0].n = val & 0x7f;
+            break;
+        case XREG_XPIXPLLAP:
+            if (mystique->type >= MGA_G200) {
+                mystique->xpixpll[0].p = val & 7;
+                mystique->xpixpll[0].s = (val >> 3) & 3;
+                svga_recalctimings(svga);
+            }
+            break;
+
+        case XREG_XPIXPLLBM:
+            if (mystique->type >= MGA_G200)
+                mystique->xpixpll[1].m = val & 0x1f;
+            break;
+        case XREG_XPIXPLLBN:
+            if (mystique->type >= MGA_G200)
+                mystique->xpixpll[1].n = val & 0x7f;
+            break;
+        case XREG_XPIXPLLBP:
+            if (mystique->type >= MGA_G200) {
+                mystique->xpixpll[1].p = val & 7;
+                mystique->xpixpll[1].s = (val >> 3) & 3;
+                svga_recalctimings(svga);
+            }
             break;
 
         case XREG_XPIXPLLCM:
-            mystique->xpixpll[2].m = val;
+            mystique->xpixpll[2].m = (mystique->type >= MGA_G200) ? (val & 0x1f) : val;
             break;
         case XREG_XPIXPLLCN:
-            mystique->xpixpll[2].n = val;
+            mystique->xpixpll[2].n = (mystique->type >= MGA_G200) ? (val & 0x7f) : val;
             break;
         case XREG_XPIXPLLCP:
             mystique->xpixpll[2].p = val & 7;
             mystique->xpixpll[2].s = (val >> 3) & 3;
+            if (mystique->type >= MGA_G200)
+                svga_recalctimings(svga);
+            break;
+
+        case XREG_XKEYOPMODE:
+            if (mystique->type >= MGA_G200)
+                mystique->xkeyopmode = val;
+            break;
+        case XREG_XCOLMSK0R:
+        case XREG_XCOLMSK0G:
+        case XREG_XCOLMSK0B:
+            if (mystique->type >= MGA_G200)
+                mystique->xcolmsk0[reg - XREG_XCOLMSK0R] = val;
+            break;
+        case XREG_XCOLKEY0R:
+        case XREG_XCOLKEY0G:
+        case XREG_XCOLKEY0B:
+            if (mystique->type >= MGA_G200)
+                mystique->xcolkey0[reg - XREG_XCOLKEY0R] = val;
             break;
 
         case 0x00:
@@ -1581,6 +1212,11 @@ mystique_write_xreg(mystique_t *mystique, int reg, uint8_t val)
             break;
 
         default:
+            if (mystique->type >= MGA_G200 && reg >= XREG_XCURCOL3R && reg <= XREG_XCURCOL15B) {
+                int idx  = 3 + (reg - XREG_XCURCOL3R) / 3;
+                int comp = (reg - XREG_XCURCOL3R) % 3;
+                WRITE8(comp, mystique->cursor.col[idx], val);
+            }
             break;
     }
 }
@@ -1622,6 +1258,15 @@ mystique_ctrl_read_b(uint32_t addr, void *priv)
         }
 
         ret = tvp3026_ramdac_in(addr_0x03, rs2, rs3, svga->ramdac, svga);
+    } else if (mystique->type >= MGA_G200 && (addr & 0x3f00) == 0x3d00) {
+        ret = mga_bes_read_b(mystique, addr & 0x3fff);
+    } else if (mystique->type >= MGA_G200 &&
+               (((addr & 0x3fff) >= REG_WIADDR && (addr & 0x3fff) <= REG_WVRTXSZ + 3) ||
+                ((addr & 0x3fff) >= REG_WIADDRNB && (addr & 0x3fff) <= REG_WMISC + 3) ||
+                ((addr & 0x3fff) >= REG_WIMEMDATA_START && (addr & 0x3fff) <= REG_WIMEMDATA_END) ||
+                ((addr & 0x3fff) >= REG_SETUPADDRESS && (addr & 0x3fff) <= REG_SETUPEND + 3) ||
+                ((addr & 0x3fff) >= REG_WR0 && (addr & 0x3fff) <= REG_WR63 + 3))) {
+        ret = mga_warp_read_b(mystique, addr & 0x3fff);
     } else
         switch (addr & 0x3fff) {
             case REG_FIFOSTATUS:
@@ -1662,16 +1307,52 @@ mystique_ctrl_read_b(uint32_t addr, void *priv)
                     ret |= (STATUS_DWGENGSTS >> 16);
                 break;
             case REG_STATUS + 3:
-                ret = (mystique->status >> 24) & 0xff;
+                ret = ((mystique->status >> 24) & 0x0f) | ((mystique->type >= MGA_G200) ? ((mystique->status_swflag & 0x0f) << 4) : 0);
                 break;
 
             case REG_IEN:
-                ret = mystique->ien & 0x65;
+                ret = mystique->ien & ((mystique->type >= MGA_G200) ? 0xe5 : 0x65);
                 break;
             case REG_IEN + 1:
+                ret = (mystique->type >= MGA_G200) ? ((mystique->ien >> 8) & 0x01) : 0;
+                break;
             case REG_IEN + 2:
             case REG_IEN + 3:
                 ret = 0;
+                break;
+
+            case REG_MEMRDBK:
+            case REG_MEMRDBK + 1:
+            case REG_MEMRDBK + 2:
+            case REG_MEMRDBK + 3:
+                if (mystique->type >= MGA_G200)
+                    READ8(addr, mystique->memrdbk);
+                break;
+
+            case REG_AGP_PLL:
+            case REG_AGP_PLL + 1:
+            case REG_AGP_PLL + 2:
+            case REG_AGP_PLL + 3:
+                if (mystique->type >= MGA_G200)
+                    READ8(addr, mystique->agp_pll);
+                break;
+
+            case REG_PRIMPTR:
+            case REG_PRIMPTR + 1:
+            case REG_PRIMPTR + 2:
+            case REG_PRIMPTR + 3:
+                if (mystique->type >= MGA_G200)
+                    READ8(addr, mystique->primptr);
+                break;
+
+            case REG_DWGSYNC:
+            case REG_DWGSYNC + 1:
+            case REG_DWGSYNC + 2:
+            case REG_DWGSYNC + 3:
+                if (mystique->type >= MGA_G200) {
+                    uint32_t sync = atomic_load(&mystique->dwgsync);
+                    READ8(addr, sync);
+                }
                 break;
 
             case REG_OPMODE:
@@ -1786,10 +1467,6 @@ mystique_ctrl_read_b(uint32_t addr, void *priv)
             case 0x1d45:
             case 0x1d46:
             case 0x1d47:
-            case 0x1e50:
-            case 0x1e51:
-            case 0x1e52:
-            case 0x1e53:
             case REG_ICLEAR:
             case REG_ICLEAR + 1:
             case REG_ICLEAR + 2:
@@ -1822,6 +1499,14 @@ mystique_accel_ctrl_write_b(uint32_t addr, uint8_t val, void *priv)
 {
     mystique_t *mystique   = (mystique_t *) priv;
     int         start_blit = 0;
+
+    if (mystique->type >= MGA_G200 &&
+        (((addr & 0x3fff) >= REG_WIADDR && (addr & 0x3fff) <= REG_WVRTXSZ + 3) ||
+         ((addr & 0x3fff) >= REG_SETUPADDRESS && (addr & 0x3fff) <= REG_SETUPEND + 3) ||
+         ((addr & 0x3fff) >= REG_WR0 && (addr & 0x3fff) <= REG_WR63 + 3))) {
+        mga_warp_write_b(mystique, addr & 0x3fff, val);
+        return;
+    }
 
     if ((addr & 0x300) == 0x100) {
         addr &= ~0x100;
@@ -1877,7 +1562,7 @@ mystique_accel_ctrl_write_b(uint32_t addr, uint8_t val, void *priv)
             else
                 mystique->dwgreg.ar[6] &= ~0xffff8000;
             WRITE8(addr & 1, mystique->dwgreg.ydst, val);
-            mystique->dwgreg.ydst_lin = ((int32_t) (int16_t) mystique->dwgreg.ydst * (mystique->dwgreg.pitch & PITCH_MASK)) + mystique->dwgreg.ydstorg;
+            mystique->dwgreg.ydst_lin = ((int32_t) (int16_t) mystique->dwgreg.ydst * (mystique->dwgreg.pitch & mga_pitch_mask(mystique))) + mystique->dwgreg.ydstorg;
             break;
 
         case REG_XYEND:
@@ -1950,7 +1635,7 @@ mystique_accel_ctrl_write_b(uint32_t addr, uint8_t val, void *priv)
             if (mystique->dwgreg.pitch & PITCH_YLIN)
                 mystique->dwgreg.ydst_lin = (mystique->dwgreg.ydst << 5) + mystique->dwgreg.ydstorg;
             else {
-                mystique->dwgreg.ydst_lin = ((int32_t) (int16_t) mystique->dwgreg.ydst * (mystique->dwgreg.pitch & PITCH_MASK)) + mystique->dwgreg.ydstorg;
+                mystique->dwgreg.ydst_lin = ((int32_t) (int16_t) mystique->dwgreg.ydst * (mystique->dwgreg.pitch & mga_pitch_mask(mystique))) + mystique->dwgreg.ydstorg;
                 mystique->dwgreg.selline  = val & 7;
             }
             break;
@@ -1959,7 +1644,7 @@ mystique_accel_ctrl_write_b(uint32_t addr, uint8_t val, void *priv)
             if (mystique->dwgreg.pitch & PITCH_YLIN)
                 mystique->dwgreg.ydst_lin = (mystique->dwgreg.ydst << 5) + mystique->dwgreg.ydstorg;
             else
-                mystique->dwgreg.ydst_lin = ((int32_t) (int16_t) mystique->dwgreg.ydst * (mystique->dwgreg.pitch & PITCH_MASK)) + mystique->dwgreg.ydstorg;
+                mystique->dwgreg.ydst_lin = ((int32_t) (int16_t) mystique->dwgreg.ydst * (mystique->dwgreg.pitch & mga_pitch_mask(mystique))) + mystique->dwgreg.ydstorg;
             break;
 
         case REG_XDST:
@@ -2115,6 +1800,60 @@ mystique_accel_ctrl_write_b(uint32_t addr, uint8_t val, void *priv)
         case REG_TEXTRANS + 3:
             WRITE8(addr, mystique->dwgreg.textrans, val);
             break;
+        case REG_TEXTRANSHIGH:
+        case REG_TEXTRANSHIGH + 1:
+        case REG_TEXTRANSHIGH + 2:
+        case REG_TEXTRANSHIGH + 3:
+            WRITE8(addr, mystique->dwgreg.textranshigh, val);
+            break;
+        case REG_TEXCTL2:
+        case REG_TEXCTL2 + 1:
+        case REG_TEXCTL2 + 2:
+        case REG_TEXCTL2 + 3:
+            WRITE8(addr, mystique->dwgreg.texctl2, val);
+            break;
+        case REG_TEXBORDERCOL:
+        case REG_TEXBORDERCOL + 1:
+        case REG_TEXBORDERCOL + 2:
+        case REG_TEXBORDERCOL + 3:
+            WRITE8(addr, mystique->dwgreg.texbordercol, val);
+            break;
+        case REG_TEXORG1:
+        case REG_TEXORG1 + 1:
+        case REG_TEXORG1 + 2:
+        case REG_TEXORG1 + 3:
+            WRITE8(addr, mystique->dwgreg.texorg_mip[0], val);
+            break;
+        case REG_TEXORG2:
+        case REG_TEXORG2 + 1:
+        case REG_TEXORG2 + 2:
+        case REG_TEXORG2 + 3:
+            WRITE8(addr, mystique->dwgreg.texorg_mip[1], val);
+            break;
+        case REG_TEXORG3:
+        case REG_TEXORG3 + 1:
+        case REG_TEXORG3 + 2:
+        case REG_TEXORG3 + 3:
+            WRITE8(addr, mystique->dwgreg.texorg_mip[2], val);
+            break;
+        case REG_TEXORG4:
+        case REG_TEXORG4 + 1:
+        case REG_TEXORG4 + 2:
+        case REG_TEXORG4 + 3:
+            WRITE8(addr, mystique->dwgreg.texorg_mip[3], val);
+            break;
+        case REG_SRCORG:
+        case REG_SRCORG + 1:
+        case REG_SRCORG + 2:
+        case REG_SRCORG + 3:
+            WRITE8(addr, mystique->dwgreg.srcorg, val);
+            break;
+        case REG_DSTORG:
+        case REG_DSTORG + 1:
+        case REG_DSTORG + 2:
+        case REG_DSTORG + 3:
+            WRITE8(addr, mystique->dwgreg.dstorg, val);
+            break;
 
         case 0x1c18:
         case 0x1c19:
@@ -2199,40 +1938,103 @@ mystique_ctrl_write_b(uint32_t addr, uint8_t val, void *priv)
         return;
     }
 
+    if (mystique->type >= MGA_G200 && (addr & 0x3f00) == 0x3d00) {
+        mga_bes_write_b(mystique, addr & 0x3fff, val);
+        return;
+    }
+
+    if (mystique->type >= MGA_G200 &&
+        (((addr & 0x3fff) >= REG_WIADDRNB && (addr & 0x3fff) <= REG_WMISC + 3) ||
+         ((addr & 0x3fff) >= REG_WIMEMDATA_START && (addr & 0x3fff) <= REG_WIMEMDATA_END))) {
+        mga_warp_write_b(mystique, addr & 0x3fff, val);
+        return;
+    }
+
     if ((addr & 0x3fff) < 0x1c00) {
         mystique_iload_write_b(addr, val, priv);
         return;
     }
     if ((addr & 0x3e00) == 0x1c00 || (addr & 0x3e00) == 0x2c00) {
-        if ((addr & 0x300) == 0x100)
+        int is_warp_reg = (mystique->type >= MGA_G200) &&
+                          (((addr & 0x3fff) >= REG_WIADDR && (addr & 0x3fff) <= REG_WVRTXSZ + 3) ||
+                           ((addr & 0x3fff) >= REG_WR0 && (addr & 0x3fff) <= REG_WR63 + 3));
+        if (!is_warp_reg && (addr & 0x300) == 0x100)
             mystique->blitter_submit_refcount++;
         mystique_queue(mystique, addr & 0x3fff, val, FIFO_WRITE_CTRL_BYTE);
         return;
     }
 
     switch (addr & 0x3fff) {
+        case REG_STATUS + 3:
+            if (mystique->type >= MGA_G200)
+                mystique->status_swflag = (val >> 4) & 0x0f;
+            break;
+
         case REG_ICLEAR:
             if (val & ICLEAR_SOFTRAPICLR) {
                 //pclog("softrapiclr\n");
                 mystique->status &= ~STATUS_SOFTRAPEN;
                 mystique_update_irqs(mystique);
             }
+            if (val & ICLEAR_PICKICLR) {
+                mystique->status &= ~STATUS_PICKPEN;
+                mystique_update_irqs(mystique);
+            }
             if (val & ICLEAR_VLINEICLR) {
                 mystique->status &= ~STATUS_VLINEPEN;
                 mystique_update_irqs(mystique);
             }
+            if (val & ICLEAR_WICLR) {
+                mystique->status &= ~STATUS_WPEN;
+                mystique_update_irqs(mystique);
+            }
             break;
         case REG_ICLEAR + 1:
+            if (mystique->type >= MGA_G200 && (val & (ICLEAR_WCICLR >> 8))) {
+                mystique->status &= ~STATUS_WCPEN;
+                mystique_update_irqs(mystique);
+            }
+            break;
         case REG_ICLEAR + 2:
         case REG_ICLEAR + 3:
             break;
 
         case REG_IEN:
-            mystique->ien = val & 0x65;
+            mystique->ien = (mystique->ien & 0xff00) | (val & ((mystique->type >= MGA_G200) ? 0xe5 : 0x65));
+            mystique_update_irqs(mystique);
             break;
         case REG_IEN + 1:
+            if (mystique->type >= MGA_G200) {
+                mystique->ien = (mystique->ien & 0x00ff) | ((uint16_t) (val & 0x01) << 8);
+                mystique_update_irqs(mystique);
+            }
+            break;
         case REG_IEN + 2:
         case REG_IEN + 3:
+            break;
+
+        case REG_MEMRDBK:
+        case REG_MEMRDBK + 1:
+        case REG_MEMRDBK + 2:
+        case REG_MEMRDBK + 3:
+            if (mystique->type >= MGA_G200)
+                WRITE8(addr, mystique->memrdbk, val);
+            break;
+
+        case REG_AGP_PLL:
+        case REG_AGP_PLL + 1:
+        case REG_AGP_PLL + 2:
+        case REG_AGP_PLL + 3:
+            if (mystique->type >= MGA_G200)
+                WRITE8(addr, mystique->agp_pll, val);
+            break;
+
+        case REG_PRIMPTR:
+        case REG_PRIMPTR + 1:
+        case REG_PRIMPTR + 2:
+        case REG_PRIMPTR + 3:
+            if (mystique->type >= MGA_G200)
+                WRITE8(addr, mystique->primptr, val);
             break;
 
         case REG_OPMODE:
@@ -2301,6 +2103,11 @@ mystique_ctrl_write_b(uint32_t addr, uint8_t val, void *priv)
             mystique->dma.state                   = MGA_DMA_STATE_IDLE;
             mystique->dma.words_expected          = 0;
             thread_release_mutex(mystique->dma.lock);
+            if (mystique->type >= MGA_G200) {
+                atomic_store(&mystique->dwgsync, 0);
+                mga_bes_reset(mystique);
+                mga_warp_reset(mystique);
+            }
             break;
 
         case REG_ATTR_IDX:
@@ -2374,10 +2181,6 @@ mystique_ctrl_write_b(uint32_t addr, uint8_t val, void *priv)
             svga->hwcursor.y = mystique->cursor.pos_y - 64;
             break;
 
-        case 0x1e50:
-        case 0x1e51:
-        case 0x1e52:
-        case 0x1e53:
         case 0x3c0b:
         case 0x3e02:
         case 0x3e08:
@@ -2413,6 +2216,14 @@ mystique_accel_ctrl_write_l(uint32_t addr, uint32_t val, void *priv)
 {
     mystique_t *mystique   = (mystique_t *) priv;
     int         start_blit = 0;
+
+    if (mystique->type >= MGA_G200 &&
+        (((addr & 0x3ffc) >= REG_WIADDR && (addr & 0x3ffc) <= REG_WVRTXSZ) ||
+         ((addr & 0x3ffc) >= REG_SETUPADDRESS && (addr & 0x3ffc) <= REG_SETUPEND) ||
+         ((addr & 0x3ffc) >= REG_WR0 && (addr & 0x3ffc) <= REG_WR63))) {
+        mga_warp_accel_write_l(mystique, addr & 0x3ffc, val);
+        return;
+    }
 
     if ((addr & 0x300) == 0x100) {
         addr &= ~0x100;
@@ -2477,7 +2288,7 @@ mystique_accel_ctrl_write_l(uint32_t addr, uint32_t val, void *priv)
             if (mystique->dwgreg.pitch & PITCH_YLIN)
                 mystique->dwgreg.ydst_lin = (mystique->dwgreg.ydst << 5) + mystique->dwgreg.ydstorg;
             else
-                mystique->dwgreg.ydst_lin = ((int32_t) (int16_t) mystique->dwgreg.ydst * (mystique->dwgreg.pitch & PITCH_MASK)) + mystique->dwgreg.ydstorg;
+                mystique->dwgreg.ydst_lin = ((int32_t) (int16_t) mystique->dwgreg.ydst * (mystique->dwgreg.pitch & mga_pitch_mask(mystique))) + mystique->dwgreg.ydstorg;
             break;
 
         case REG_YDST:
@@ -2486,7 +2297,7 @@ mystique_accel_ctrl_write_l(uint32_t addr, uint32_t val, void *priv)
                 mystique->dwgreg.ydst_lin = (mystique->dwgreg.ydst << 5) + mystique->dwgreg.ydstorg;
                 mystique->dwgreg.selline  = val >> 29;
             } else {
-                mystique->dwgreg.ydst_lin = ((int32_t) (int16_t) mystique->dwgreg.ydst * (mystique->dwgreg.pitch & PITCH_MASK)) + mystique->dwgreg.ydstorg;
+                mystique->dwgreg.ydst_lin = ((int32_t) (int16_t) mystique->dwgreg.ydst * (mystique->dwgreg.pitch & mga_pitch_mask(mystique))) + mystique->dwgreg.ydstorg;
                 mystique->dwgreg.selline  = val & 7;
             }
             break;
@@ -2668,6 +2479,82 @@ mystique_accel_ctrl_write_l(uint32_t addr, uint32_t val, void *priv)
             mystique->endprdmasts_pending = 1;
             mystique->softrap_pending_val = val;
             mystique->softrap_pending     += 1;
+            if (mystique->type >= MGA_G200 && (mystique->primptr & 1))
+                mga_primptr_writeback(mystique);
+            break;
+
+        case REG_DWGSYNC:
+            if (mystique->type >= MGA_G200) {
+                atomic_store(&mystique->dwgsync, val & ~3u);
+                if (mystique->primptr & 2)
+                    mga_primptr_writeback(mystique);
+            }
+            break;
+
+        case REG_SRCORG:
+            mystique->dwgreg.srcorg = val;
+            break;
+
+        case REG_DSTORG:
+            mystique->dwgreg.dstorg = val;
+            break;
+
+        case REG_TEXCTL2:
+            mystique->dwgreg.texctl2 = val;
+            break;
+
+        case REG_TEXTRANSHIGH:
+            mystique->dwgreg.textranshigh = val;
+            break;
+
+        case REG_TEXBORDERCOL:
+            mystique->dwgreg.texbordercol = val;
+            break;
+
+        case REG_TEXORG1:
+            mystique->dwgreg.texorg_mip[0] = val;
+            break;
+
+        case REG_TEXORG2:
+            mystique->dwgreg.texorg_mip[1] = val;
+            break;
+
+        case REG_TEXORG3:
+            mystique->dwgreg.texorg_mip[2] = val;
+            break;
+
+        case REG_TEXORG4:
+            mystique->dwgreg.texorg_mip[3] = val;
+            break;
+
+        case REG_SPECRSTART:
+            mystique->dwgreg.spec_r[0] = val & 0xffffff;
+            break;
+        case REG_SPECRXINC:
+            mystique->dwgreg.spec_r[1] = val & 0xffffff;
+            break;
+        case REG_SPECRYINC:
+            mystique->dwgreg.spec_r[2] = val & 0xffffff;
+            break;
+
+        case REG_SPECGSTART:
+            mystique->dwgreg.spec_g[0] = val & 0xffffff;
+            break;
+        case REG_SPECGXINC:
+            mystique->dwgreg.spec_g[1] = val & 0xffffff;
+            break;
+        case REG_SPECGYINC:
+            mystique->dwgreg.spec_g[2] = val & 0xffffff;
+            break;
+
+        case REG_SPECBSTART:
+            mystique->dwgreg.spec_b[0] = val & 0xffffff;
+            break;
+        case REG_SPECBXINC:
+            mystique->dwgreg.spec_b[1] = val & 0xffffff;
+            break;
+        case REG_SPECBYINC:
+            mystique->dwgreg.spec_b[2] = val & 0xffffff;
             break;
 
         case REG_ALPHACTRL:
@@ -2724,13 +2611,28 @@ mystique_ctrl_write_l(uint32_t addr, uint32_t val, void *priv)
     mystique_t *mystique = (mystique_t *) priv;
     uint32_t    reg_addr;
 
+    if (mystique->type >= MGA_G200 && (addr & 0x3f00) == 0x3d00) {
+        mga_bes_write_l(mystique, addr & 0x3ffc, val);
+        return;
+    }
+
+    if (mystique->type >= MGA_G200 &&
+        (((addr & 0x3ffc) >= REG_WIADDRNB && (addr & 0x3ffc) <= REG_WMISC) ||
+         ((addr & 0x3ffc) >= REG_WIMEMDATA_START && (addr & 0x3ffc) <= REG_WIMEMDATA_END))) {
+        mga_warp_write_l(mystique, addr & 0x3ffc, val);
+        return;
+    }
+
     if ((addr & 0x3fff) < 0x1c00) {
         mystique_iload_write_l(addr, val, priv);
         return;
     }
 
     if ((addr & 0x3e00) == 0x1c00 || (addr & 0x3e00) == 0x2c00) {
-        if ((addr & 0x300) == 0x100)
+        int is_warp_reg = (mystique->type >= MGA_G200) &&
+                          (((addr & 0x3ffc) >= REG_WIADDR && (addr & 0x3ffc) <= REG_WVRTXSZ) ||
+                           ((addr & 0x3ffc) >= REG_WR0 && (addr & 0x3ffc) <= REG_WR63));
+        if (!is_warp_reg && (addr & 0x300) == 0x100)
             mystique->blitter_submit_refcount++;
         mystique_queue(mystique, addr & 0x3fff, val, FIFO_WRITE_CTRL_LONG);
         return;
@@ -2740,6 +2642,11 @@ mystique_ctrl_write_l(uint32_t addr, uint32_t val, void *priv)
         case REG_PRIMEND:
             thread_wait_mutex(mystique->dma.lock);
             mystique->dma.primend = val;
+            if (mystique->type >= MGA_G200 && (val & 1)) {
+                /* primnostart: update PRIMEND without starting DMA */
+                thread_release_mutex(mystique->dma.lock);
+                break;
+            }
             //pclog("PRIMADDRESS = 0x%08X, PRIMEND = 0x%08X\n", mystique->dma.primaddress, mystique->dma.primend);
             if (mystique->dma.state == MGA_DMA_STATE_IDLE && (mystique->dma.primaddress & DMA_ADDR_MASK) != (mystique->dma.primend & DMA_ADDR_MASK)) {
                 mystique->endprdmasts_pending = 0;
@@ -2790,7 +2697,10 @@ mystique_ctrl_write_l(uint32_t addr, uint32_t val, void *priv)
             else
                 reg_addr += 0x1c00;
 
-            if ((reg_addr & 0x300) == 0x100)
+            if (!((mystique->type >= MGA_G200) &&
+                  ((reg_addr >= REG_WIADDR && reg_addr <= REG_WVRTXSZ) ||
+                   (reg_addr >= REG_WR0 && reg_addr <= REG_WR63))) &&
+                (reg_addr & 0x300) == 0x100)
                 mystique->blitter_submit_refcount++;
 
             mystique_queue(mystique, reg_addr, val, FIFO_WRITE_CTRL_LONG);
@@ -2863,7 +2773,10 @@ mystique_accel_iload_write_l(UNUSED(uint32_t addr), uint32_t val, void *priv)
                 else
                     reg_addr += 0x1c00;
 
-                if ((reg_addr & 0x300) == 0x100)
+                if (!((mystique->type >= MGA_G200) &&
+                      ((reg_addr >= REG_WIADDR && reg_addr <= REG_WVRTXSZ) ||
+                       (reg_addr >= REG_WR0 && reg_addr <= REG_WR63))) &&
+                    (reg_addr & 0x300) == 0x100)
                     mystique->blitter_submit_dma_refcount++;
                 mystique_accel_ctrl_write_l(reg_addr, val, mystique);
 
@@ -3176,7 +3089,10 @@ run_dma(mystique_t *mystique)
                             else
                                 reg_addr += 0x1c00;
 
-                            if ((reg_addr & 0x300) == 0x100)
+                            if (!((mystique->type >= MGA_G200) &&
+                                  ((reg_addr >= REG_WIADDR && reg_addr <= REG_WVRTXSZ) ||
+                                   (reg_addr >= REG_WR0 && reg_addr <= REG_WR63))) &&
+                                (reg_addr & 0x300) == 0x100)
                                 mystique->blitter_submit_dma_refcount++;
 
                             //pclog("DMA value: 0x%08X to reg 0x%04X\n", val, reg_addr);
@@ -3258,7 +3174,10 @@ run_dma(mystique_t *mystique)
                         else
                             reg_addr += 0x1c00;
 
-                        if ((reg_addr & 0x300) == 0x100)
+                        if (!((mystique->type >= MGA_G200) &&
+                              ((reg_addr >= REG_WIADDR && reg_addr <= REG_WVRTXSZ) ||
+                               (reg_addr >= REG_WR0 && reg_addr <= REG_WR63))) &&
+                            (reg_addr & 0x300) == 0x100)
                             mystique->blitter_submit_dma_refcount++;
 
                         mystique_accel_ctrl_write_l(reg_addr, val, mystique);
@@ -3479,8 +3398,8 @@ mystique_queue(mystique_t *mystique, uint32_t addr, uint32_t val, uint32_t type)
         wake_fifo_thread(mystique);
 }
 
-static uint32_t
-bitop(uint32_t src, uint32_t dst, uint32_t dwgctrl)
+uint32_t
+mga_bitop(uint32_t src, uint32_t dst, uint32_t dwgctrl)
 {
     switch (dwgctrl & DWGCTRL_BOP_MASK) {
         case BOP(0x0):
@@ -3523,8 +3442,8 @@ bitop(uint32_t src, uint32_t dst, uint32_t dwgctrl)
     return 0;
 }
 
-static uint16_t
-dither(mystique_t *mystique, int r, int g, int b, int x, int y)
+uint16_t
+mga_dither(mystique_t *mystique, int r, int g, int b, int x, int y)
 {
     switch (mystique->dwgreg.dither) {
         case DITHER_NONE_555:
@@ -3545,7 +3464,6 @@ dither(mystique_t *mystique, int r, int g, int b, int x, int y)
 static uint32_t
 blit_idump_idump(mystique_t *mystique)
 {
-    svga_t  *svga  = &mystique->svga;
     uint64_t val64 = 0;
     uint32_t val   = 0;
     int      count = 0;
@@ -3559,7 +3477,7 @@ blit_idump_idump(mystique_t *mystique)
                     switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
                         case MACCESS_PWIDTH_8:
                             while (count < 32) {
-                                val |= (svga->vram[mystique->dwgreg.src_addr & mystique->vram_mask] << count);
+                                val |= ((uint32_t) mga_surf_read_b(mystique, mystique->dwgreg.srcorg, mystique->dwgreg.src_addr) << count);
 
                                 if (mystique->dwgreg.src_addr == mystique->dwgreg.ar[0]) {
                                     mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
@@ -3586,7 +3504,7 @@ blit_idump_idump(mystique_t *mystique)
 
                         case MACCESS_PWIDTH_16:
                             while (count < 32) {
-                                val |= (((uint16_t *) svga->vram)[mystique->dwgreg.src_addr & mystique->vram_mask_w] << count);
+                                val |= ((uint32_t) mga_surf_read_w(mystique, mystique->dwgreg.srcorg, mystique->dwgreg.src_addr * 2) << count);
 
                                 if (mystique->dwgreg.src_addr == mystique->dwgreg.ar[0]) {
                                     mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
@@ -3628,7 +3546,7 @@ blit_idump_idump(mystique_t *mystique)
                             val64 = mystique->dwgreg.iload_rem_data;
 
                             while ((count < 32) && !mystique->dwgreg.idump_end_of_line) {
-                                val64 |= (uint64_t) ((*(uint32_t *) &svga->vram[(mystique->dwgreg.src_addr * 3) & mystique->vram_mask]) & 0xffffff) << count;
+                                val64 |= (uint64_t) (mga_surf_read_24(mystique, mystique->dwgreg.srcorg, mystique->dwgreg.src_addr * 3) & 0xffffff) << count;
 
                                 if (mystique->dwgreg.src_addr == mystique->dwgreg.ar[0]) {
                                     mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
@@ -3672,7 +3590,7 @@ blit_idump_idump(mystique_t *mystique)
                             break;
 
                         case MACCESS_PWIDTH_32:
-                            val = (((uint32_t *) svga->vram)[mystique->dwgreg.src_addr & mystique->vram_mask_l] << count);
+                            val = (mga_surf_read_l(mystique, mystique->dwgreg.srcorg, mystique->dwgreg.src_addr * 4) << count);
 
                             if (mystique->dwgreg.src_addr == mystique->dwgreg.ar[0]) {
                                 mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
@@ -3730,13 +3648,9 @@ blit_idump_read(mystique_t *mystique)
     return ret;
 }
 
-/* Drawing writes only change the bits set in the plane write mask. */
-#define MGA_PLNWT(new_val, cur_val) (((new_val) & mystique->dwgreg.plnwt) | ((cur_val) & ~mystique->dwgreg.plnwt))
-
 static void
 blit_fbitblt(mystique_t *mystique)
 {
-    svga_t  *svga = &mystique->svga;
     uint32_t src_addr;
     int      x_dir   = mystique->dwgreg.sgn.scanleft ? -1 : 1;
     int16_t  x_start = mystique->dwgreg.sgn.scanleft ? mystique->dwgreg.fxright : mystique->dwgreg.fxleft;
@@ -3746,38 +3660,34 @@ blit_fbitblt(mystique_t *mystique)
         int16_t x = x_start;
         src_addr  = mystique->dwgreg.ar[3];
         while (1) {
-            if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot) {
+            if (mga_clip_test(mystique, x, mystique->dwgreg.ydst_lin)) {
+                uint32_t dst_pix = (uint32_t) (mystique->dwgreg.ydst_lin + x);
                 uint32_t src;
                 uint32_t old_dst;
 
                 switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
                     case MACCESS_PWIDTH_8:
-                        src = svga->vram[src_addr & mystique->vram_mask];
-
-                        svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask] = MGA_PLNWT(src, svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask]);
-                        svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                        src     = mga_surf_read_b(mystique, mystique->dwgreg.srcorg, src_addr);
+                        old_dst = mga_surf_read_b(mystique, mystique->dwgreg.dstorg, dst_pix);
+                        mga_surf_write_b(mystique, mystique->dwgreg.dstorg, dst_pix, MGA_PLNWT(src, old_dst));
                         break;
 
                     case MACCESS_PWIDTH_16:
-                        src = ((uint16_t *) svga->vram)[src_addr & mystique->vram_mask_w];
-
-                        ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w] = MGA_PLNWT(src, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w]);
-                        svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
+                        src     = mga_surf_read_w(mystique, mystique->dwgreg.srcorg, src_addr * 2);
+                        old_dst = mga_surf_read_w(mystique, mystique->dwgreg.dstorg, dst_pix * 2);
+                        mga_surf_write_w(mystique, mystique->dwgreg.dstorg, dst_pix * 2, MGA_PLNWT(src, old_dst));
                         break;
 
                     case MACCESS_PWIDTH_24:
-                        src     = *(uint32_t *) &svga->vram[(src_addr * 3) & mystique->vram_mask];
-                        old_dst = *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask];
-
-                        *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask] = MGA_PLNWT((src & 0xffffff) | (old_dst & 0xff000000), *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask]);
-                        svga->changedvram[(((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                        src     = mga_surf_read_24(mystique, mystique->dwgreg.srcorg, src_addr * 3);
+                        old_dst = mga_surf_read_24(mystique, mystique->dwgreg.dstorg, dst_pix * 3);
+                        mga_surf_write_24(mystique, mystique->dwgreg.dstorg, dst_pix * 3, MGA_PLNWT(src, old_dst));
                         break;
 
                     case MACCESS_PWIDTH_32:
-                        src = ((uint32_t *) svga->vram)[src_addr & mystique->vram_mask_l];
-
-                        ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l] = MGA_PLNWT(src, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l]);
-                        svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
+                        src     = mga_surf_read_l(mystique, mystique->dwgreg.srcorg, src_addr * 4);
+                        old_dst = mga_surf_read_l(mystique, mystique->dwgreg.dstorg, dst_pix * 4);
+                        mga_surf_write_l(mystique, mystique->dwgreg.dstorg, dst_pix * 4, MGA_PLNWT(src, old_dst));
                         break;
 
                     default:
@@ -3796,9 +3706,9 @@ blit_fbitblt(mystique_t *mystique)
         mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
 
         if (mystique->dwgreg.sgn.sdy)
-            mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & PITCH_MASK);
+            mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
         else
-            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
     }
 
     mystique->blitter_complete_refcount++;
@@ -3821,26 +3731,16 @@ dither_24_to_8(int r, int g, int b)
 static void
 blit_iload_write_24bpp(mystique_t *mystique, uint32_t src)
 {
-    svga_t  *svga    = &mystique->svga;
     uint32_t addr    = ((uint32_t) mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) * 3;
-    uint32_t old_dst = 0;
-    uint32_t dst;
+    uint32_t old_dst = mga_surf_read_24(mystique, mystique->dwgreg.dstorg, addr);
+    uint32_t dst     = MGA_PLNWT(bitop(src & 0xffffff, old_dst, mystique->dwgreg.dwgctrl_running), old_dst);
 
-    for (unsigned int i = 0; i < 3; i++)
-        old_dst |= (uint32_t) svga->vram[(addr + i) & mystique->vram_mask] << (i * 8);
-
-    dst = MGA_PLNWT(bitop(src & 0xffffff, old_dst, mystique->dwgreg.dwgctrl_running), old_dst);
-    for (unsigned int i = 0; i < 3; i++) {
-        uint32_t byte_addr = (addr + i) & mystique->vram_mask;
-        svga->vram[byte_addr] = dst >> (i * 8);
-        svga->changedvram[byte_addr >> 12] = svga->monitor->mon_changeframecount;
-    }
+    mga_surf_write_24(mystique, mystique->dwgreg.dstorg, addr, dst);
 }
 
 static void
 blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
 {
-    svga_t              *svga = &mystique->svga;
     uint32_t             src;
     uint32_t             dst;
     uint32_t             dst2;
@@ -3959,12 +3859,11 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
 
                         switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
                             case MACCESS_PWIDTH_8:
-                                if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && draw) {
-                                    dst = svga->vram[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask];
-
-                                    dst                                                                                                  = bitop(data & 0xff, dst, mystique->dwgreg.dwgctrl_running);
-                                    svga->vram[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask] = MGA_PLNWT(dst, svga->vram[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                                if (mga_clip_test(mystique, mystique->dwgreg.xdst, mystique->dwgreg.ydst_lin) && draw) {
+                                    uint32_t pix = (uint32_t) (mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst);
+                                    uint32_t old_dst = mga_surf_read_b(mystique, mystique->dwgreg.dstorg, pix);
+                                    dst = bitop(data & 0xff, old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_b(mystique, mystique->dwgreg.dstorg, pix, MGA_PLNWT(dst, old_dst));
                                 }
 
                                 data >>= 8;
@@ -3972,12 +3871,11 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
                                 break;
 
                             case MACCESS_PWIDTH_16:
-                                if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && draw) {
-                                    dst = ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w];
-
-                                    dst                                                                                                    = bitop(data & 0xffff, dst, mystique->dwgreg.dwgctrl_running);
-                                    ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
+                                if (mga_clip_test(mystique, mystique->dwgreg.xdst, mystique->dwgreg.ydst_lin) && draw) {
+                                    uint32_t pix = (uint32_t) (mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst);
+                                    uint32_t old_dst = mga_surf_read_w(mystique, mystique->dwgreg.dstorg, pix * 2);
+                                    dst = bitop(data & 0xffff, old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_w(mystique, mystique->dwgreg.dstorg, pix * 2, MGA_PLNWT(dst, old_dst));
                                 }
 
                                 data >>= 16;
@@ -3985,12 +3883,11 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
                                 break;
 
                             case MACCESS_PWIDTH_24:
-                                if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot) {
-                                    uint32_t old_dst = AS_U32(svga->vram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) * 3) & mystique->vram_mask]);
-
-                                    dst                                                                                                          = bitop(data64, old_dst, mystique->dwgreg.dwgctrl_running);
-                                    AS_U32(svga->vram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) * 3) & mystique->vram_mask]) = MGA_PLNWT((dst & 0xffffff) | (old_dst & 0xff000000), AS_U32(svga->vram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) * 3) & mystique->vram_mask]));
-                                    svga->changedvram[(((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) * 3) & mystique->vram_mask) >> 12]   = svga->monitor->mon_changeframecount;
+                                if (mga_clip_test(mystique, mystique->dwgreg.xdst, mystique->dwgreg.ydst_lin)) {
+                                    uint32_t pix = (uint32_t) (mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst);
+                                    uint32_t old_dst = mga_surf_read_24(mystique, mystique->dwgreg.dstorg, pix * 3);
+                                    dst = bitop(data64, old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_24(mystique, mystique->dwgreg.dstorg, pix * 3, MGA_PLNWT(dst & 0xffffff, old_dst));
                                 }
 
                                 data64 >>= 24;
@@ -3998,12 +3895,11 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
                                 break;
 
                             case MACCESS_PWIDTH_32:
-                                if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && draw) {
-                                    dst = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l];
-
-                                    dst                                                                                                    = bitop(data, dst, mystique->dwgreg.dwgctrl_running);
-                                    ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
+                                if (mga_clip_test(mystique, mystique->dwgreg.xdst, mystique->dwgreg.ydst_lin) && draw) {
+                                    uint32_t pix = (uint32_t) (mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst);
+                                    uint32_t old_dst = mga_surf_read_l(mystique, mystique->dwgreg.dstorg, pix * 4);
+                                    dst = bitop(data, old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_l(mystique, mystique->dwgreg.dstorg, pix * 4, MGA_PLNWT(dst, old_dst));
                                 }
 
                                 size = 0;
@@ -4015,7 +3911,7 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
 
                         if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
                             mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
                             mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
                             mystique->dwgreg.length_cur--;
                             if (!mystique->dwgreg.length_cur) {
@@ -4038,45 +3934,34 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
                     data_mask = (UINT32_C(1) << 31);
                 case DWGCTRL_BLTMOD_BMONOLEF:
                     while (size) {
-                        if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && ((data & data_mask) || !(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC)) && trans[mystique->dwgreg.xdst & 3]) {
+                        if (mga_clip_test(mystique, mystique->dwgreg.xdst, mystique->dwgreg.ydst_lin) && ((data & data_mask) || !(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC)) && trans[mystique->dwgreg.xdst & 3]) {
+                            uint32_t pix = (uint32_t) (mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst);
                             uint32_t old_dst;
 
                             src = (data & data_mask) ? mystique->dwgreg.fcol : mystique->dwgreg.bcol;
                             switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
                                 case MACCESS_PWIDTH_8:
-                                    dst = svga->vram[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask];
-
-                                    dst = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-
-                                    svga->vram[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask] = MGA_PLNWT(dst, svga->vram[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                                    old_dst = mga_surf_read_b(mystique, mystique->dwgreg.dstorg, pix);
+                                    dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_b(mystique, mystique->dwgreg.dstorg, pix, MGA_PLNWT(dst, old_dst));
                                     break;
 
                                 case MACCESS_PWIDTH_16:
-                                    dst = ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w];
-
-                                    dst = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
+                                    old_dst = mga_surf_read_w(mystique, mystique->dwgreg.dstorg, pix * 2);
+                                    dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_w(mystique, mystique->dwgreg.dstorg, pix * 2, MGA_PLNWT(dst, old_dst));
                                     break;
 
                                 case MACCESS_PWIDTH_24:
-                                    old_dst = *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) * 3) & mystique->vram_mask];
-
-                                    dst = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
-
-                                    *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) * 3) & mystique->vram_mask] = MGA_PLNWT((dst & 0xffffff) | (old_dst & 0xff000000), *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) * 3) & mystique->vram_mask]);
-                                    svga->changedvram[(((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) * 3) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                                    old_dst = mga_surf_read_24(mystique, mystique->dwgreg.dstorg, pix * 3);
+                                    dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_24(mystique, mystique->dwgreg.dstorg, pix * 3, MGA_PLNWT(dst & 0xffffff, old_dst));
                                     break;
 
                                 case MACCESS_PWIDTH_32:
-                                    dst = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l];
-
-                                    dst = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
+                                    old_dst = mga_surf_read_l(mystique, mystique->dwgreg.dstorg, pix * 4);
+                                    dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_l(mystique, mystique->dwgreg.dstorg, pix * 4, MGA_PLNWT(dst, old_dst));
                                     break;
 
                                 default:
@@ -4086,7 +3971,7 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
 
                         if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
                             mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
                             mystique->dwgreg.length_cur--;
                             if (!mystique->dwgreg.length_cur) {
                                 mystique->busy = 0;
@@ -4105,44 +3990,42 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
                     }
                     break;
 
+                case DWGCTRL_BLTMOD_BU24BGR:
                 case DWGCTRL_BLTMOD_BU24RGB:
                     size += mystique->dwgreg.iload_rem_count;
                     data64 = mystique->dwgreg.iload_rem_data | ((uint64_t) data << mystique->dwgreg.iload_rem_count);
 
                     while (size >= 24) {
-                        if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot) {
+                        uint32_t rgb24 = (uint32_t) (data64 & 0xffffff);
+                        if ((mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) == DWGCTRL_BLTMOD_BU24BGR)
+                            rgb24 = ((rgb24 & 0xff) << 16) | (rgb24 & 0x00ff00) | ((rgb24 >> 16) & 0xff);
+                        if (mga_clip_test(mystique, mystique->dwgreg.xdst, mystique->dwgreg.ydst_lin)) {
+                            uint32_t pix = (uint32_t) (mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst);
                             switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
                                 case MACCESS_PWIDTH_16:
                                 {
-                                    dst = ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w];
-
-                                    dst = bitop(dither(mystique, (data64 >> 16) & 0xFF, (data64 >> 8) & 0xFF, data64 & 0xFF, mystique->dwgreg.xdst & 1, mystique->dwgreg.selline & 1), dst, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
+                                    uint32_t old_dst = mga_surf_read_w(mystique, mystique->dwgreg.dstorg, pix * 2);
+                                    dst = bitop(dither(mystique, (rgb24 >> 16) & 0xFF, (rgb24 >> 8) & 0xFF, rgb24 & 0xFF, mystique->dwgreg.xdst & 1, mystique->dwgreg.selline & 1), old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_w(mystique, mystique->dwgreg.dstorg, pix * 2, MGA_PLNWT(dst, old_dst));
                                     break;
                                 }
                                 case MACCESS_PWIDTH_8:
                                 {
-                                    dst = ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask];
-
-                                    dst = bitop(dither_24_to_8((data64 >> 16) & 0xFF, (data64 >> 8) & 0xFF, data64 & 0xFF), dst, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask] = MGA_PLNWT(dst, ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                                    uint32_t old_dst = mga_surf_read_b(mystique, mystique->dwgreg.dstorg, pix);
+                                    dst = bitop(dither_24_to_8((rgb24 >> 16) & 0xFF, (rgb24 >> 8) & 0xFF, rgb24 & 0xFF), old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_b(mystique, mystique->dwgreg.dstorg, pix, MGA_PLNWT(dst, old_dst));
                                     break;
                                 }
                                 case MACCESS_PWIDTH_32:
-                                    dst = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l];
-
-                                    dst = bitop(data64 & 0xffffff, dst, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
+                                {
+                                    uint32_t old_dst = mga_surf_read_l(mystique, mystique->dwgreg.dstorg, pix * 4);
+                                    dst = bitop(rgb24, old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_l(mystique, mystique->dwgreg.dstorg, pix * 4, MGA_PLNWT(dst, old_dst));
                                     break;
+                                }
 
                                 case MACCESS_PWIDTH_24:
-                                    blit_iload_write_24bpp(mystique, data64 & 0xffffff);
+                                    blit_iload_write_24bpp(mystique, rgb24);
                                     break;
 
                                 default:
@@ -4154,7 +4037,7 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
                         size -= 24;
                         if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
                             mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
                             mystique->dwgreg.length_cur--;
                             if (!mystique->dwgreg.length_cur) {
                                 mystique->busy = 0;
@@ -4178,26 +4061,21 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
                     while (size >= 32) {
                         int draw = (!transc || (data & bltcmsk) != bltckey) && trans[mystique->dwgreg.xdst & 3];
 
-                        if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && draw) {
+                        if (mga_clip_test(mystique, mystique->dwgreg.xdst, mystique->dwgreg.ydst_lin) && draw) {
+                            uint32_t pix = (uint32_t) (mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst);
                             switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
                                 case MACCESS_PWIDTH_16:
                                 {
-                                    dst = ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w];
-
-                                    dst = bitop(dither(mystique, (data64 >> 16) & 0xFF, (data64 >> 8) & 0xFF, data64 & 0xFF, mystique->dwgreg.xdst & 1, mystique->dwgreg.selline & 1), dst, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
+                                    uint32_t old_dst = mga_surf_read_w(mystique, mystique->dwgreg.dstorg, pix * 2);
+                                    dst = bitop(dither(mystique, (data64 >> 16) & 0xFF, (data64 >> 8) & 0xFF, data64 & 0xFF, mystique->dwgreg.xdst & 1, mystique->dwgreg.selline & 1), old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_w(mystique, mystique->dwgreg.dstorg, pix * 2, MGA_PLNWT(dst, old_dst));
                                     break;
                                 }
                                 case MACCESS_PWIDTH_8:
                                 {
-                                    dst = ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask];
-
-                                    dst = bitop(dither_24_to_8((data64 >> 16) & 0xFF, (data64 >> 8) & 0xFF, data64 & 0xFF), dst, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask] = MGA_PLNWT(dst, ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                                    uint32_t old_dst = mga_surf_read_b(mystique, mystique->dwgreg.dstorg, pix);
+                                    dst = bitop(dither_24_to_8((data64 >> 16) & 0xFF, (data64 >> 8) & 0xFF, data64 & 0xFF), old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_b(mystique, mystique->dwgreg.dstorg, pix, MGA_PLNWT(dst, old_dst));
                                     break;
                                 }
                                 case MACCESS_PWIDTH_24:
@@ -4205,11 +4083,9 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
                                     break;
 
                                 default: {
-                                    dst = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l];
-
-                                    dst                                                                                                    = bitop(data, dst, mystique->dwgreg.dwgctrl_running);
-                                    ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
+                                    uint32_t old_dst = mga_surf_read_l(mystique, mystique->dwgreg.dstorg, pix * 4);
+                                    dst = bitop(data, old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_l(mystique, mystique->dwgreg.dstorg, pix * 4, MGA_PLNWT(dst, old_dst));
                                     break;
                                 }
                             }
@@ -4219,7 +4095,7 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
 
                         if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
                             mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
                             mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
                             mystique->dwgreg.length_cur--;
                             if (!mystique->dwgreg.length_cur) {
@@ -4240,26 +4116,21 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
                 case DWGCTRL_BLTMOD_BUYUV:
                     while (size >= 32) {
                         int draw = (!transc || (data & bltcmsk) != bltckey) && trans[mystique->dwgreg.xdst & 3];
-                        if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && draw) {
+                        if (mga_clip_test(mystique, mystique->dwgreg.xdst, mystique->dwgreg.ydst_lin) && draw) {
+                            uint32_t pix = (uint32_t) (mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst);
                             switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
                                 case MACCESS_PWIDTH_16:
                                 {
-                                    dst = ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w];
-
-                                    dst = bitop(dither(mystique, (data64 >> 16) & 0xFF, (data64 >> 8) & 0xFF, data64 & 0xFF, mystique->dwgreg.xdst & 1, mystique->dwgreg.selline & 1), dst, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
+                                    uint32_t old_dst = mga_surf_read_w(mystique, mystique->dwgreg.dstorg, pix * 2);
+                                    dst = bitop(dither(mystique, (data64 >> 16) & 0xFF, (data64 >> 8) & 0xFF, data64 & 0xFF, mystique->dwgreg.xdst & 1, mystique->dwgreg.selline & 1), old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_w(mystique, mystique->dwgreg.dstorg, pix * 2, MGA_PLNWT(dst, old_dst));
                                     break;
                                 }
                                 case MACCESS_PWIDTH_8:
                                 {
-                                    dst = ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask];
-
-                                    dst = bitop(dither_24_to_8((data64 >> 16) & 0xFF, (data64 >> 8) & 0xFF, data64 & 0xFF), dst, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask] = MGA_PLNWT(dst, ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                                    uint32_t old_dst = mga_surf_read_b(mystique, mystique->dwgreg.dstorg, pix);
+                                    dst = bitop(dither_24_to_8((data64 >> 16) & 0xFF, (data64 >> 8) & 0xFF, data64 & 0xFF), old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_b(mystique, mystique->dwgreg.dstorg, pix, MGA_PLNWT(dst, old_dst));
                                     break;
                                 }
                                 case MACCESS_PWIDTH_24:
@@ -4267,11 +4138,9 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
                                     break;
 
                                 default: {
-                                    dst = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l];
-
-                                    dst                                                                                                    = bitop(data64 & 0xffffff, dst, mystique->dwgreg.dwgctrl_running);
-                                    ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
+                                    uint32_t old_dst = mga_surf_read_l(mystique, mystique->dwgreg.dstorg, pix * 4);
+                                    dst = bitop(data64 & 0xffffff, old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_l(mystique, mystique->dwgreg.dstorg, pix * 4, MGA_PLNWT(dst, old_dst));
                                     break;
                                 }
                             }
@@ -4282,7 +4151,7 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
 
                         if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
                             mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
                             mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
                             mystique->dwgreg.length_cur--;
                             if (!mystique->dwgreg.length_cur) {
@@ -4303,16 +4172,14 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
                 case DWGCTRL_BLTMOD_BU32BGR:
                     size += mystique->dwgreg.iload_rem_count;
                     while (size >= 32) {
-                        if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot) {
+                        if (mga_clip_test(mystique, mystique->dwgreg.xdst, mystique->dwgreg.ydst_lin)) {
+                            uint32_t pix = (uint32_t) (mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst);
                             switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
                                 case MACCESS_PWIDTH_32:
-                                    dst  = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l];
+                                    dst  = mga_surf_read_l(mystique, mystique->dwgreg.dstorg, pix * 4);
                                     dst2 = ((dst >> 16) & 0xff) | (dst & 0xff00) | ((dst & 0xff) << 16); /* BGR to RGB */
-
-                                    dst = bitop(data, dst2, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
+                                    dst  = bitop(data, dst2, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_l(mystique, mystique->dwgreg.dstorg, pix * 4, MGA_PLNWT(dst, mga_surf_read_l(mystique, mystique->dwgreg.dstorg, pix * 4)));
                                     break;
 
                                 default:
@@ -4323,7 +4190,7 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
                         size = 0;
                         if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
                             mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
                             mystique->dwgreg.length_cur--;
                             if (!mystique->dwgreg.length_cur) {
                                 mystique->busy = 0;
@@ -4434,7 +4301,7 @@ blit_iload_iload_scale(mystique_t *mystique, uint32_t data, int size)
                 mystique->dwgreg.xdst = (mystique->dwgreg.xdst + 1) & 0xffff;
                 if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
                     mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-                    mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                    mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
                     mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                     mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                     mystique->dwgreg.ar[6] = mystique->dwgreg.ar[2] - (mystique->dwgreg.fxright - mystique->dwgreg.fxleft);
@@ -4468,7 +4335,7 @@ blit_iload_iload_scale(mystique_t *mystique, uint32_t data, int size)
                 mystique->dwgreg.xdst = (mystique->dwgreg.xdst + 1) & 0xffff;
                 if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
                     mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-                    mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                    mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
                     mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                     mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                     mystique->dwgreg.ar[6] = mystique->dwgreg.ar[2] - (mystique->dwgreg.fxright - mystique->dwgreg.fxleft);
@@ -4600,7 +4467,7 @@ blit_iload_iload_high(mystique_t *mystique, uint32_t data, int size)
 
         if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
             mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
             mystique->dwgreg.ar[6]     = mystique->dwgreg.ar[2] - (mystique->dwgreg.fxright - mystique->dwgreg.fxleft);
             mystique->dwgreg.lastpix_r = 0;
             mystique->dwgreg.lastpix_g = 0;
@@ -4686,7 +4553,7 @@ blit_iload_filter_pixel(mystique_t *mystique, int r, int g, int b)
         if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
             /* End of the line: the rest of its data is padding. */
             mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
             mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
             mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
             mystique->dwgreg.ar[6]            = mystique->dwgreg.ar[2] - (mystique->dwgreg.fxright - mystique->dwgreg.fxleft);
@@ -4804,8 +4671,8 @@ blit_iload_write(mystique_t *mystique, uint32_t data, int size)
     }
 }
 
-static int
-z_check(uint16_t z, uint16_t old_z, uint32_t z_mode) // mystique->dwgreg.dwgctrl & DWGCTRL_ZMODE_MASK)
+int
+mga_z_check(uint16_t z, uint16_t old_z, uint32_t z_mode) // mystique->dwgreg.dwgctrl & DWGCTRL_ZMODE_MASK)
 {
     switch (z_mode) {
         case DWGCTRL_ZMODE_ZE:
@@ -4827,8 +4694,8 @@ z_check(uint16_t z, uint16_t old_z, uint32_t z_mode) // mystique->dwgreg.dwgctrl
     }
 }
 
-static int
-z_check_32(uint32_t z, uint32_t old_z, uint32_t z_mode) // mystique->dwgreg.dwgctrl & DWGCTRL_ZMODE_MASK)
+int
+mga_z_check_32(uint32_t z, uint32_t old_z, uint32_t z_mode) // mystique->dwgreg.dwgctrl & DWGCTRL_ZMODE_MASK)
 {
     switch (z_mode) {
         case DWGCTRL_ZMODE_ZE:
@@ -4866,81 +4733,44 @@ blit_line(mystique_t *mystique, int closed, int autoline)
         case DWGCTRL_ATYPE_RSTR:
         case DWGCTRL_ATYPE_RPL:
             while (mystique->dwgreg.length >= 0) {
-                if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot) {
+                if (mga_clip_test(mystique, x, mystique->dwgreg.ydst_lin)) {
                     pattern_y = ((mystique->dwgreg.funcnt % (mystique->dwgreg.stylelen + 1)) >> 4) & 0x7;
                     pattern_x = (mystique->dwgreg.funcnt % (mystique->dwgreg.stylelen + 1)) & 0xf;
-                    if (!transc || (mystique->dwgreg.pattern[pattern_y][pattern_x]))
-                    switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
-                        case MACCESS_PWIDTH_8:
+                    if (!transc || (mystique->dwgreg.pattern[pattern_y][pattern_x])) {
+                        const int draw_pix = closed ||
+                                             (!closed && (mystique->dwgreg.length > 0) && ((mystique->dwgreg.err != 0) || autoline));
+                        if (draw_pix) {
+                            uint32_t pix = (uint32_t) (mystique->dwgreg.ydst_lin + x);
                             src = mystique->dwgreg.pattern[pattern_y][pattern_x] ? mystique->dwgreg.fcol : mystique->dwgreg.bcol;
-                            dst = svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask];
+                            switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
+                                case MACCESS_PWIDTH_8:
+                                    old_dst = mga_surf_read_b(mystique, mystique->dwgreg.dstorg, pix);
+                                    dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_b(mystique, mystique->dwgreg.dstorg, pix, MGA_PLNWT(dst, old_dst));
+                                    break;
 
-                            dst                                                                              = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-                            if (closed) {
-                                svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask] = MGA_PLNWT(dst, svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                            } else if (!closed && (mystique->dwgreg.length > 0) && ((mystique->dwgreg.err > 0) || (mystique->dwgreg.err < 0)) && !autoline) {
-                                svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask] = MGA_PLNWT(dst, svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                            } else if (!closed && (mystique->dwgreg.length > 0) && autoline) {
-                                svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask] = MGA_PLNWT(dst, svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                                case MACCESS_PWIDTH_16:
+                                    old_dst = mga_surf_read_w(mystique, mystique->dwgreg.dstorg, pix * 2);
+                                    dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_w(mystique, mystique->dwgreg.dstorg, pix * 2, MGA_PLNWT(dst, old_dst));
+                                    break;
+
+                                case MACCESS_PWIDTH_24:
+                                    old_dst = mga_surf_read_24(mystique, mystique->dwgreg.dstorg, pix * 3);
+                                    dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_24(mystique, mystique->dwgreg.dstorg, pix * 3, MGA_PLNWT(dst & 0xffffff, old_dst));
+                                    break;
+
+                                case MACCESS_PWIDTH_32:
+                                    old_dst = mga_surf_read_l(mystique, mystique->dwgreg.dstorg, pix * 4);
+                                    dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                    mga_surf_write_l(mystique, mystique->dwgreg.dstorg, pix * 4, MGA_PLNWT(dst, old_dst));
+                                    break;
+
+                                default:
+                                    mystique_unsupported("LINE RSTR/RPL PWIDTH %x %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK, mystique->dwgreg.dwgctrl_running);
                             }
-                            break;
-
-                        case MACCESS_PWIDTH_16:
-                            src = mystique->dwgreg.pattern[pattern_y][pattern_x] ? mystique->dwgreg.fcol : mystique->dwgreg.bcol;
-                            dst = ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w];
-
-                            dst                                                                                = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-                            if (closed) {
-                                ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
-                            } else if (!closed && (mystique->dwgreg.length > 0) && ((mystique->dwgreg.err > 0) || (mystique->dwgreg.err < 0)) && !autoline) {
-                                ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
-                            } else if (!closed && (mystique->dwgreg.length > 0) && autoline) {
-                                ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
-                            }
-                            break;
-
-                        case MACCESS_PWIDTH_24:
-                            src = mystique->dwgreg.pattern[pattern_y][pattern_x] ? mystique->dwgreg.fcol : mystique->dwgreg.bcol;
-                            old_dst = *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask];
-
-                            dst                                                                                    = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
-                            if (closed) {
-                                *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask] = MGA_PLNWT((dst & 0xffffff) | (old_dst & 0xff000000), *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask]);
-                                svga->changedvram[(((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                            } else if (!closed && (mystique->dwgreg.length > 0) && ((mystique->dwgreg.err > 0) || (mystique->dwgreg.err < 0)) && !autoline) {
-                                *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask] = MGA_PLNWT((dst & 0xffffff) | (old_dst & 0xff000000), *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask]);
-                                svga->changedvram[(((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                            } else if (!closed && (mystique->dwgreg.length > 0) && autoline) {
-                                *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask] = MGA_PLNWT((dst & 0xffffff) | (old_dst & 0xff000000), *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask]);
-                                svga->changedvram[(((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                            }
-                            break;
-
-                        case MACCESS_PWIDTH_32:
-                            src = mystique->dwgreg.pattern[pattern_y][pattern_x] ? mystique->dwgreg.fcol : mystique->dwgreg.bcol;
-                            dst = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l];
-
-                            dst                                                                                = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-                            if (closed) {
-                                ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
-                            } else if (!closed && (mystique->dwgreg.length > 0) && ((mystique->dwgreg.err > 0) || (mystique->dwgreg.err < 0)) && !autoline) {
-                                ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
-                            } else if (!closed && (mystique->dwgreg.length > 0) && autoline) {
-                                ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
-                            }
-                            break;
-
-                        default:
-                            mystique_unsupported("LINE RSTR/RPL PWIDTH %x %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK, mystique->dwgreg.dwgctrl_running);
+                        }
                     }
                 }
 
@@ -4952,14 +4782,14 @@ blit_line(mystique_t *mystique, int closed, int autoline)
                 else {
                     mystique->dwgreg.ydst += (mystique->dwgreg.sgn.sdy ? -1 : 1);
                     mystique->dwgreg.ydst &= 0x7fffff;
-                    mystique->dwgreg.ydst_lin += (mystique->dwgreg.sgn.sdy ? -(mystique->dwgreg.pitch & PITCH_MASK) : (mystique->dwgreg.pitch & PITCH_MASK));
+                    mystique->dwgreg.ydst_lin += (mystique->dwgreg.sgn.sdy ? -(mystique->dwgreg.pitch & mga_pitch_mask(mystique)) : (mystique->dwgreg.pitch & mga_pitch_mask(mystique)));
                 }
                 if (mystique->dwgreg.err >= 0) {
                     mystique->dwgreg.err += mystique->dwgreg.k2;
                     if (mystique->dwgreg.sgn.sdydxl) {
                         mystique->dwgreg.ydst += (mystique->dwgreg.sgn.sdy ? -1 : 1);
                         mystique->dwgreg.ydst &= 0x7fffff;
-                        mystique->dwgreg.ydst_lin += (mystique->dwgreg.sgn.sdy ? -(mystique->dwgreg.pitch & PITCH_MASK) : (mystique->dwgreg.pitch & PITCH_MASK));
+                        mystique->dwgreg.ydst_lin += (mystique->dwgreg.sgn.sdy ? -(mystique->dwgreg.pitch & mga_pitch_mask(mystique)) : (mystique->dwgreg.pitch & mga_pitch_mask(mystique)));
                     } else
                         x += (mystique->dwgreg.sgn.sdxl ? -1 : 1);
                 } else
@@ -4972,6 +4802,10 @@ blit_line(mystique_t *mystique, int closed, int autoline)
 
         case DWGCTRL_ATYPE_I:
         case DWGCTRL_ATYPE_ZI:
+            if (mystique->type >= MGA_G200) {
+                mga_g200_blit_trap_i(mystique);
+                return;
+            }
             z_write = ((mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK) == DWGCTRL_ATYPE_ZI);
             while (mystique->dwgreg.length > 0) {
                 if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot) {
@@ -5062,7 +4896,7 @@ blit_line(mystique_t *mystique, int closed, int autoline)
                 if (mystique->dwgreg.sgn.sdydxl)
                     x += (mystique->dwgreg.sgn.sdxl ? -1 : 1);
                 else
-                    mystique->dwgreg.ydst_lin += (mystique->dwgreg.sgn.sdy ? -(mystique->dwgreg.pitch & PITCH_MASK) : (mystique->dwgreg.pitch & PITCH_MASK));
+                    mystique->dwgreg.ydst_lin += (mystique->dwgreg.sgn.sdy ? -(mystique->dwgreg.pitch & mga_pitch_mask(mystique)) : (mystique->dwgreg.pitch & mga_pitch_mask(mystique)));
 
                 if (mystique->maccess_running & MACCESS_ZWIDTH) {
                     mystique->dwgreg.extended_dr[0] += mystique->dwgreg.extended_dr[2];
@@ -5079,7 +4913,7 @@ blit_line(mystique_t *mystique, int closed, int autoline)
                     mystique->dwgreg.err += mystique->dwgreg.k2;
 
                     if (mystique->dwgreg.sgn.sdydxl)
-                        mystique->dwgreg.ydst_lin += (mystique->dwgreg.sgn.sdy ? -(mystique->dwgreg.pitch & PITCH_MASK) : (mystique->dwgreg.pitch & PITCH_MASK));
+                        mystique->dwgreg.ydst_lin += (mystique->dwgreg.sgn.sdy ? -(mystique->dwgreg.pitch & mga_pitch_mask(mystique)) : (mystique->dwgreg.pitch & mga_pitch_mask(mystique)));
                     else
                         x += (mystique->dwgreg.sgn.sdxl ? -1 : 1);
 
@@ -5149,7 +4983,7 @@ blit_line_start(mystique_t *mystique, int closed, int autoline)
         mystique->dwgreg.xdst     = end_x;
         mystique->dwgreg.ar[6]    = end_y;
         mystique->dwgreg.ydst     = end_y;
-        mystique->dwgreg.ydst_lin = ((int32_t) (int16_t) mystique->dwgreg.ydst * (mystique->dwgreg.pitch & PITCH_MASK)) + mystique->dwgreg.ydstorg;
+        mystique->dwgreg.ydst_lin = ((int32_t) (int16_t) mystique->dwgreg.ydst * (mystique->dwgreg.pitch & mga_pitch_mask(mystique))) + mystique->dwgreg.ydstorg;
     }
 }
 
@@ -5185,32 +5019,33 @@ blit_trap(mystique_t *mystique)
                     len = x_r - x_l;
 
                 while (len > 0) {
-                    if (x_l >= mystique->dwgreg.cxleft && x_l <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && trans[x_l & 3]) {
+                    if (mga_clip_test(mystique, x_l, mystique->dwgreg.ydst_lin) && trans[x_l & 3]) {
                         int      xoff    = (mystique->dwgreg.xoff + (x_l & 7)) & 15;
                         int      pattern = mystique->dwgreg.pattern[yoff][xoff];
-                        uint32_t dst;
+                        uint32_t pix     = (uint32_t) (mystique->dwgreg.ydst_lin + x_l);
+                        uint32_t src     = pattern ? mystique->dwgreg.fcol : mystique->dwgreg.bcol;
+                        uint32_t old_dst;
 
                         if (!transc || pattern)
                         switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
                             case MACCESS_PWIDTH_8:
-                                svga->vram[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask] = MGA_PLNWT((pattern ? mystique->dwgreg.fcol : mystique->dwgreg.bcol) & 0xff, svga->vram[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                                old_dst = mga_surf_read_b(mystique, mystique->dwgreg.dstorg, pix);
+                                mga_surf_write_b(mystique, mystique->dwgreg.dstorg, pix, MGA_PLNWT(src & 0xff, old_dst));
                                 break;
 
                             case MACCESS_PWIDTH_16:
-                                ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w] = MGA_PLNWT((pattern ? mystique->dwgreg.fcol : mystique->dwgreg.bcol) & 0xffff, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
+                                old_dst = mga_surf_read_w(mystique, mystique->dwgreg.dstorg, pix * 2);
+                                mga_surf_write_w(mystique, mystique->dwgreg.dstorg, pix * 2, MGA_PLNWT(src & 0xffff, old_dst));
                                 break;
 
                             case MACCESS_PWIDTH_24:
-                                dst                                                                                        = *(uint32_t *) (&svga->vram[((mystique->dwgreg.ydst_lin + x_l) * 3) & mystique->vram_mask]) & 0xff000000;
-                                *(uint32_t *) (&svga->vram[((mystique->dwgreg.ydst_lin + x_l) * 3) & mystique->vram_mask]) = MGA_PLNWT(((pattern ? mystique->dwgreg.fcol : mystique->dwgreg.bcol) & 0xffffff) | dst, *(uint32_t *) (&svga->vram[((mystique->dwgreg.ydst_lin + x_l) * 3) & mystique->vram_mask]));
-                                svga->changedvram[(((mystique->dwgreg.ydst_lin + x_l) * 3) & mystique->vram_mask) >> 12]   = svga->monitor->mon_changeframecount;
+                                old_dst = mga_surf_read_24(mystique, mystique->dwgreg.dstorg, pix * 3);
+                                mga_surf_write_24(mystique, mystique->dwgreg.dstorg, pix * 3, MGA_PLNWT(src & 0xffffff, old_dst));
                                 break;
 
                             case MACCESS_PWIDTH_32:
-                                ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_l] = MGA_PLNWT(pattern ? mystique->dwgreg.fcol : mystique->dwgreg.bcol, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_l]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
+                                old_dst = mga_surf_read_l(mystique, mystique->dwgreg.dstorg, pix * 4);
+                                mga_surf_write_l(mystique, mystique->dwgreg.dstorg, pix * 4, MGA_PLNWT(src, old_dst));
                                 break;
 
                             default:
@@ -5235,7 +5070,7 @@ blit_trap(mystique_t *mystique)
 
                 mystique->dwgreg.ydst++;
                 mystique->dwgreg.ydst &= 0x7fffff;
-                mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
 
                 mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
             }
@@ -5255,45 +5090,38 @@ blit_trap(mystique_t *mystique)
                     len = x_r - x_l;
 
                 while (len > 0) {
-                    if (x_l >= mystique->dwgreg.cxleft && x_l <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && trans[x_l & 3]) {
+                    if (mga_clip_test(mystique, x_l, mystique->dwgreg.ydst_lin) && trans[x_l & 3]) {
                         int      xoff    = (mystique->dwgreg.xoff + (x_l & 7)) & 15;
                         int      pattern = mystique->dwgreg.pattern[yoff][xoff];
                         uint32_t src     = pattern ? mystique->dwgreg.fcol : mystique->dwgreg.bcol;
+                        uint32_t pix     = (uint32_t) (mystique->dwgreg.ydst_lin + x_l);
                         uint32_t dst;
                         uint32_t old_dst;
 
                         if (!transc || pattern)
                         switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
                             case MACCESS_PWIDTH_8:
-                                dst = svga->vram[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask];
-
-                                dst                                                                                = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-                                svga->vram[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask] = MGA_PLNWT(dst, svga->vram[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                                old_dst = mga_surf_read_b(mystique, mystique->dwgreg.dstorg, pix);
+                                dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                mga_surf_write_b(mystique, mystique->dwgreg.dstorg, pix, MGA_PLNWT(dst, old_dst));
                                 break;
 
                             case MACCESS_PWIDTH_16:
-                                dst = ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w];
-
-                                dst                                                                                  = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-                                ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
+                                old_dst = mga_surf_read_w(mystique, mystique->dwgreg.dstorg, pix * 2);
+                                dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                mga_surf_write_w(mystique, mystique->dwgreg.dstorg, pix * 2, MGA_PLNWT(dst, old_dst));
                                 break;
 
                             case MACCESS_PWIDTH_24:
-                                old_dst = *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x_l) * 3) & mystique->vram_mask];
-
-                                dst                                                                                      = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
-                                *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x_l) * 3) & mystique->vram_mask] = MGA_PLNWT((dst & 0xffffff) | (old_dst & 0xff000000), *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x_l) * 3) & mystique->vram_mask]);
-                                svga->changedvram[(((mystique->dwgreg.ydst_lin + x_l) * 3) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                                old_dst = mga_surf_read_24(mystique, mystique->dwgreg.dstorg, pix * 3);
+                                dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                mga_surf_write_24(mystique, mystique->dwgreg.dstorg, pix * 3, MGA_PLNWT(dst & 0xffffff, old_dst));
                                 break;
 
                             case MACCESS_PWIDTH_32:
-                                dst = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_l];
-
-                                dst                                                                                  = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-                                ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_l]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
+                                old_dst = mga_surf_read_l(mystique, mystique->dwgreg.dstorg, pix * 4);
+                                dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                mga_surf_write_l(mystique, mystique->dwgreg.dstorg, pix * 4, MGA_PLNWT(dst, old_dst));
                                 break;
 
                             default:
@@ -5318,7 +5146,7 @@ blit_trap(mystique_t *mystique)
 
                 mystique->dwgreg.ydst++;
                 mystique->dwgreg.ydst &= 0x7fffff;
-                mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
 
                 mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
             }
@@ -5326,6 +5154,10 @@ blit_trap(mystique_t *mystique)
 
         case DWGCTRL_ATYPE_I:
         case DWGCTRL_ATYPE_ZI:
+            if (mystique->type >= MGA_G200) {
+                mga_g200_blit_trap_i(mystique);
+                return;
+            }
             z_write = ((mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK) == DWGCTRL_ATYPE_ZI);
 
             for (y = 0; y < mystique->dwgreg.length; y++) {
@@ -5461,7 +5293,7 @@ blit_trap(mystique_t *mystique)
 
                 mystique->dwgreg.ydst++;
                 mystique->dwgreg.ydst &= 0x7fffff;
-                mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
 
                 mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
             }
@@ -5704,6 +5536,11 @@ texture_read(mystique_t *mystique, int *tex_r, int *tex_g, int *tex_b, int *atra
 static void
 blit_texture_trap(mystique_t *mystique)
 {
+    if (mystique->type >= MGA_G200) {
+        mga_g200_blit_texture_trap(mystique);
+        return;
+    }
+
     svga_t   *svga = &mystique->svga;
     int       y;
     int       z_write;
@@ -5713,6 +5550,10 @@ blit_texture_trap(mystique_t *mystique)
     switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK) {
         case DWGCTRL_ATYPE_I:
         case DWGCTRL_ATYPE_ZI:
+            if (mystique->type >= MGA_G200) {
+                mga_g200_blit_trap_i(mystique);
+                return;
+            }
             z_write = ((mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK) == DWGCTRL_ATYPE_ZI);
 
             for (y = 0; y < mystique->dwgreg.length; y++) {
@@ -5977,7 +5818,7 @@ skip_pixel:
 
                 mystique->dwgreg.ydst++;
                 mystique->dwgreg.ydst &= 0x7fffff;
-                mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
 
                 mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
             }
@@ -5993,7 +5834,6 @@ skip_pixel:
 static void
 blit_bitblt(mystique_t *mystique)
 {
-    svga_t   *svga = &mystique->svga;
     uint32_t  src_addr;
     int       y;
     int       x_dir     = mystique->dwgreg.sgn.scanleft ? -1 : 1;
@@ -6025,51 +5865,39 @@ blit_bitblt(mystique_t *mystique)
                         int16_t x = x_start;
 
                         while (1) {
-                            if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot) {
-                                uint32_t byte_addr  = (src_addr >> 3) & mystique->vram_mask;
+                            if (mga_clip_test(mystique, x, mystique->dwgreg.ydst_lin)) {
+                                uint8_t  src_byte   = mga_surf_read_b(mystique, mystique->dwgreg.srcorg, src_addr >> 3);
                                 int      bit_offset = ((mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) == DWGCTRL_BLTMOD_BMONOWF) ? (7 - (src_addr & 7)) : (src_addr & 7);
+                                int      bit_set    = !!(src_byte & (1 << bit_offset));
+                                uint32_t pix        = (uint32_t) (mystique->dwgreg.ydst_lin + x);
                                 uint32_t old_dst;
 
-                                switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
-                                    case MACCESS_PWIDTH_8:
-                                        if (mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC) {
-                                            if (svga->vram[byte_addr] & (1 << bit_offset))
-                                                svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask] = MGA_PLNWT(mystique->dwgreg.fcol, svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask]);
-                                        } else
-                                            svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask] = MGA_PLNWT((svga->vram[byte_addr] & (1 << bit_offset)) ? mystique->dwgreg.fcol : mystique->dwgreg.bcol, svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask]);
-                                        svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                                        break;
+                                if (bit_set || !(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC)) {
+                                    uint32_t col = bit_set ? mystique->dwgreg.fcol : mystique->dwgreg.bcol;
+                                    switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
+                                        case MACCESS_PWIDTH_8:
+                                            old_dst = mga_surf_read_b(mystique, mystique->dwgreg.dstorg, pix);
+                                            mga_surf_write_b(mystique, mystique->dwgreg.dstorg, pix, MGA_PLNWT(col, old_dst));
+                                            break;
 
-                                    case MACCESS_PWIDTH_16:
-                                        if (mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC) {
-                                            if (svga->vram[byte_addr] & (1 << bit_offset))
-                                                ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w] = MGA_PLNWT(mystique->dwgreg.fcol, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w]);
-                                        } else
-                                            ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w] = MGA_PLNWT((svga->vram[byte_addr] & (1 << bit_offset)) ? mystique->dwgreg.fcol : mystique->dwgreg.bcol, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w]);
-                                        svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
-                                        break;
+                                        case MACCESS_PWIDTH_16:
+                                            old_dst = mga_surf_read_w(mystique, mystique->dwgreg.dstorg, pix * 2);
+                                            mga_surf_write_w(mystique, mystique->dwgreg.dstorg, pix * 2, MGA_PLNWT(col, old_dst));
+                                            break;
 
-                                    case MACCESS_PWIDTH_24:
-                                        old_dst = *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask];
-                                        if (mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC) {
-                                            if (svga->vram[byte_addr] & (1 << bit_offset))
-                                                *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask] = MGA_PLNWT((old_dst & 0xff000000) | (mystique->dwgreg.fcol & 0xffffff), *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask]);
-                                        } else
-                                            *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask] = MGA_PLNWT((old_dst & 0xff000000) | (((svga->vram[byte_addr] & (1 << bit_offset)) ? mystique->dwgreg.fcol : mystique->dwgreg.bcol) & 0xffffff), *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask]);
-                                        svga->changedvram[(((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                                        break;
+                                        case MACCESS_PWIDTH_24:
+                                            old_dst = mga_surf_read_24(mystique, mystique->dwgreg.dstorg, pix * 3);
+                                            mga_surf_write_24(mystique, mystique->dwgreg.dstorg, pix * 3, MGA_PLNWT(col & 0xffffff, old_dst));
+                                            break;
 
-                                    case MACCESS_PWIDTH_32:
-                                        if (mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC) {
-                                            if (svga->vram[byte_addr] & (1 << bit_offset))
-                                                ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l] = MGA_PLNWT(mystique->dwgreg.fcol, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l]);
-                                        } else
-                                            ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l] = MGA_PLNWT((svga->vram[byte_addr] & (1 << bit_offset)) ? mystique->dwgreg.fcol : mystique->dwgreg.bcol, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l]);
-                                        svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l) >> 11] = svga->monitor->mon_changeframecount;
-                                        break;
+                                        case MACCESS_PWIDTH_32:
+                                            old_dst = mga_surf_read_l(mystique, mystique->dwgreg.dstorg, pix * 4);
+                                            mga_surf_write_l(mystique, mystique->dwgreg.dstorg, pix * 4, MGA_PLNWT(col, old_dst));
+                                            break;
 
-                                    default:
-                                        mystique_unsupported("BITBLT DWGCTRL_ATYPE_BLK unknown MACCESS %i\n", mystique->maccess_running & MACCESS_PWIDTH_MASK);
+                                        default:
+                                            mystique_unsupported("BITBLT DWGCTRL_ATYPE_BLK unknown MACCESS %i\n", mystique->maccess_running & MACCESS_PWIDTH_MASK);
+                                    }
                                 }
                             }
 
@@ -6093,9 +5921,9 @@ blit_bitblt(mystique_t *mystique)
                         }
 
                         if (mystique->dwgreg.sgn.sdy)
-                            mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
                         else
-                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
                     }
                     break;
 
@@ -6112,7 +5940,7 @@ blit_bitblt(mystique_t *mystique)
                 y = mystique->dwgreg.ydst;
 
                 while (mystique->dwgreg.length) {
-                    uint16_t src = ((uint16_t *) svga->vram)[src_addr & mystique->vram_mask_w];
+                    uint16_t src = mga_surf_read_w(mystique, mystique->dwgreg.srcorg, src_addr * 2);
 
                     mystique->lut[y & 0xff].r = (src >> 11) << 3;
                     mystique->lut[y & 0xff].g = ((src >> 5) & 0x3f) << 2;
@@ -6137,48 +5965,37 @@ blit_bitblt(mystique_t *mystique)
                         int16_t              x     = x_start;
 
                         while (1) {
-                            uint32_t byte_addr = src_addr & mystique->vram_mask;
+                            uint8_t src_byte = mga_surf_read_b(mystique, mystique->dwgreg.srcorg, src_addr);
 
-                            if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && ((svga->vram[byte_addr] & 1) || !(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC)) && trans[x & 3]) {
-                                uint32_t src = (svga->vram[byte_addr] & 1) ? mystique->dwgreg.fcol : mystique->dwgreg.bcol;
+                            if (mga_clip_test(mystique, x, mystique->dwgreg.ydst_lin) && ((src_byte & 1) || !(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC)) && trans[x & 3]) {
+                                uint32_t src = (src_byte & 1) ? mystique->dwgreg.fcol : mystique->dwgreg.bcol;
+                                uint32_t pix = (uint32_t) (mystique->dwgreg.ydst_lin + x);
                                 uint32_t dst;
                                 uint32_t old_dst;
 
                                 switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
                                     case MACCESS_PWIDTH_8:
-                                        dst = svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask];
-
-                                        dst = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-
-                                        svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask] = MGA_PLNWT(dst, svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask]);
-                                        svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                                        old_dst = mga_surf_read_b(mystique, mystique->dwgreg.dstorg, pix);
+                                        dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                        mga_surf_write_b(mystique, mystique->dwgreg.dstorg, pix, MGA_PLNWT(dst, old_dst));
                                         break;
 
                                     case MACCESS_PWIDTH_16:
-                                        dst = ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w];
-
-                                        dst = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-
-                                        ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w]);
-                                        svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
+                                        old_dst = mga_surf_read_w(mystique, mystique->dwgreg.dstorg, pix * 2);
+                                        dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                        mga_surf_write_w(mystique, mystique->dwgreg.dstorg, pix * 2, MGA_PLNWT(dst, old_dst));
                                         break;
 
                                     case MACCESS_PWIDTH_24:
-                                        old_dst = *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask];
-
-                                        dst = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running); // & DWGCTRL_BOP_MASK
-
-                                        *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask] = MGA_PLNWT((dst & 0xffffff) | (old_dst & 0xff000000), *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask]);
-                                        svga->changedvram[(((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                                        old_dst = mga_surf_read_24(mystique, mystique->dwgreg.dstorg, pix * 3);
+                                        dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                        mga_surf_write_24(mystique, mystique->dwgreg.dstorg, pix * 3, MGA_PLNWT(dst & 0xffffff, old_dst));
                                         break;
 
                                     case MACCESS_PWIDTH_32:
-                                        dst = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l];
-
-                                        dst = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-
-                                        ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l]);
-                                        svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
+                                        old_dst = mga_surf_read_l(mystique, mystique->dwgreg.dstorg, pix * 4);
+                                        dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                        mga_surf_write_l(mystique, mystique->dwgreg.dstorg, pix * 4, MGA_PLNWT(dst, old_dst));
                                         break;
 
                                     default:
@@ -6206,9 +6023,9 @@ blit_bitblt(mystique_t *mystique)
                         }
 
                         if (mystique->dwgreg.sgn.sdy)
-                            mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
                         else
-                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
                     }
                     break;
                 case DWGCTRL_BLTMOD_BMONOLEF:
@@ -6223,49 +6040,38 @@ blit_bitblt(mystique_t *mystique)
                         int16_t              x     = x_start;
 
                         while (1) {
-                            uint32_t byte_addr  = (src_addr >> 3) & mystique->vram_mask;
-                            int      bit_offset = ((mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) == DWGCTRL_BLTMOD_BMONOWF) ? (7 - (src_addr & 7)) : (src_addr & 7);
+                            uint8_t src_byte   = mga_surf_read_b(mystique, mystique->dwgreg.srcorg, src_addr >> 3);
+                            int     bit_offset = ((mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) == DWGCTRL_BLTMOD_BMONOWF) ? (7 - (src_addr & 7)) : (src_addr & 7);
 
-                            if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && ((svga->vram[byte_addr] & (1 << bit_offset)) || !(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC)) && trans[x & 3]) {
-                                uint32_t src = (svga->vram[byte_addr] & (1 << bit_offset)) ? mystique->dwgreg.fcol : mystique->dwgreg.bcol;
+                            if (mga_clip_test(mystique, x, mystique->dwgreg.ydst_lin) && ((src_byte & (1 << bit_offset)) || !(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC)) && trans[x & 3]) {
+                                uint32_t src = (src_byte & (1 << bit_offset)) ? mystique->dwgreg.fcol : mystique->dwgreg.bcol;
+                                uint32_t pix = (uint32_t) (mystique->dwgreg.ydst_lin + x);
                                 uint32_t dst;
                                 uint32_t old_dst;
 
                                 switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
                                     case MACCESS_PWIDTH_8:
-                                        dst = svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask];
-
-                                        dst = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-
-                                        svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask] = MGA_PLNWT(dst, svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask]);
-                                        svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                                        old_dst = mga_surf_read_b(mystique, mystique->dwgreg.dstorg, pix);
+                                        dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                        mga_surf_write_b(mystique, mystique->dwgreg.dstorg, pix, MGA_PLNWT(dst, old_dst));
                                         break;
 
                                     case MACCESS_PWIDTH_16:
-                                        dst = ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w];
-
-                                        dst = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-
-                                        ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w]);
-                                        svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
+                                        old_dst = mga_surf_read_w(mystique, mystique->dwgreg.dstorg, pix * 2);
+                                        dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                        mga_surf_write_w(mystique, mystique->dwgreg.dstorg, pix * 2, MGA_PLNWT(dst, old_dst));
                                         break;
 
                                     case MACCESS_PWIDTH_24:
-                                        old_dst = *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask];
-
-                                        dst = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running); // & DWGCTRL_BOP_MASK
-
-                                        *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask] = MGA_PLNWT((dst & 0xffffff) | (old_dst & 0xff000000), *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask]);
-                                        svga->changedvram[(((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                                        old_dst = mga_surf_read_24(mystique, mystique->dwgreg.dstorg, pix * 3);
+                                        dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                        mga_surf_write_24(mystique, mystique->dwgreg.dstorg, pix * 3, MGA_PLNWT(dst & 0xffffff, old_dst));
                                         break;
 
                                     case MACCESS_PWIDTH_32:
-                                        dst = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l];
-
-                                        dst = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-
-                                        ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l]);
-                                        svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
+                                        old_dst = mga_surf_read_l(mystique, mystique->dwgreg.dstorg, pix * 4);
+                                        dst     = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                        mga_surf_write_l(mystique, mystique->dwgreg.dstorg, pix * 4, MGA_PLNWT(dst, old_dst));
                                         break;
 
                                     default:
@@ -6293,9 +6099,9 @@ blit_bitblt(mystique_t *mystique)
                         }
 
                         if (mystique->dwgreg.sgn.sdy)
-                            mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
                         else
-                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
                     }
                     break;
 
@@ -6309,58 +6115,51 @@ blit_bitblt(mystique_t *mystique)
                         int16_t              x            = x_start;
 
                         while (1) {
-                            if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && trans[x & 3]) {
+                            if (mga_clip_test(mystique, x, mystique->dwgreg.ydst_lin) && trans[x & 3]) {
+                                uint32_t pix = (uint32_t) (mystique->dwgreg.ydst_lin + x);
                                 uint32_t src;
                                 uint32_t dst;
                                 uint32_t old_dst;
 
                                 switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
                                     case MACCESS_PWIDTH_8:
-                                        src = svga->vram[src_addr & mystique->vram_mask];
-                                        dst = svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask];
-                                        if (!((!(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC) || (src & bltcmsk) != bltckey)))
-                                            break;
-
-                                        dst = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-
-                                        svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask] = MGA_PLNWT(dst, svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask]);
-                                        svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                                        break;
-
-                                    case MACCESS_PWIDTH_16:
-                                        src = ((uint16_t *) svga->vram)[src_addr & mystique->vram_mask_w];
-                                        dst = ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w];
-                                        if (!((!(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC) || (src & bltcmsk) != bltckey)))
-                                            break;
-
-                                        dst = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-
-                                        ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w]);
-                                        svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
-                                        break;
-
-                                    case MACCESS_PWIDTH_24:
-                                        src     = *(uint32_t *) &svga->vram[(src_addr * 3) & mystique->vram_mask];
-                                        old_dst = *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask];
+                                        src     = mga_surf_read_b(mystique, mystique->dwgreg.srcorg, src_addr);
+                                        old_dst = mga_surf_read_b(mystique, mystique->dwgreg.dstorg, pix);
                                         if (!((!(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC) || (src & bltcmsk) != bltckey)))
                                             break;
 
                                         dst = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
-
-                                        *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask] = MGA_PLNWT((dst & 0xffffff) | (old_dst & 0xff000000), *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask]);
-                                        svga->changedvram[(((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
+                                        mga_surf_write_b(mystique, mystique->dwgreg.dstorg, pix, MGA_PLNWT(dst, old_dst));
                                         break;
 
-                                    case MACCESS_PWIDTH_32:
-                                        src = ((uint32_t *) svga->vram)[src_addr & mystique->vram_mask_l];
-                                        dst = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l];
+                                    case MACCESS_PWIDTH_16:
+                                        src     = mga_surf_read_w(mystique, mystique->dwgreg.srcorg, src_addr * 2);
+                                        old_dst = mga_surf_read_w(mystique, mystique->dwgreg.dstorg, pix * 2);
                                         if (!((!(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC) || (src & bltcmsk) != bltckey)))
                                             break;
 
-                                        dst = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
+                                        dst = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                        mga_surf_write_w(mystique, mystique->dwgreg.dstorg, pix * 2, MGA_PLNWT(dst, old_dst));
+                                        break;
 
-                                        ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l]);
-                                        svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
+                                    case MACCESS_PWIDTH_24:
+                                        src     = mga_surf_read_24(mystique, mystique->dwgreg.srcorg, src_addr * 3);
+                                        old_dst = mga_surf_read_24(mystique, mystique->dwgreg.dstorg, pix * 3);
+                                        if (!((!(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC) || (src & bltcmsk) != bltckey)))
+                                            break;
+
+                                        dst = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                        mga_surf_write_24(mystique, mystique->dwgreg.dstorg, pix * 3, MGA_PLNWT(dst & 0xffffff, old_dst));
+                                        break;
+
+                                    case MACCESS_PWIDTH_32:
+                                        src     = mga_surf_read_l(mystique, mystique->dwgreg.srcorg, src_addr * 4);
+                                        old_dst = mga_surf_read_l(mystique, mystique->dwgreg.dstorg, pix * 4);
+                                        if (!((!(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC) || (src & bltcmsk) != bltckey)))
+                                            break;
+
+                                        dst = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
+                                        mga_surf_write_l(mystique, mystique->dwgreg.dstorg, pix * 4, MGA_PLNWT(dst, old_dst));
                                         break;
 
                                     default:
@@ -6398,9 +6197,9 @@ blit_bitblt(mystique_t *mystique)
                         }
 
                         if (mystique->dwgreg.sgn.sdy)
-                            mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
                         else
-                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & mga_pitch_mask(mystique));
                     }
                     break;
 
@@ -6433,6 +6232,7 @@ blit_iload(mystique_t *mystique)
                 case DWGCTRL_BLTMOD_BFCOL:
                 case DWGCTRL_BLTMOD_BMONOLEF:
                 case DWGCTRL_BLTMOD_BMONOWF:
+                case DWGCTRL_BLTMOD_BU24BGR:
                 case DWGCTRL_BLTMOD_BU24RGB:
                 case DWGCTRL_BLTMOD_BU32BGR:
                 case DWGCTRL_BLTMOD_BU32RGB:
@@ -6702,64 +6502,91 @@ static void
 mystique_hwcursor_draw(svga_t *svga, int displine)
 {
     const mystique_t *mystique = (mystique_t *) svga->priv;
-    uint64_t          dat[2];
+    uint64_t          dat[6];
     int               offset = svga->hwcursor_latch.x - svga->hwcursor_latch.xoff;
-    uint32_t          col[3];
+    uint32_t          col[16];
+    const int         curmode = mystique->xcurctrl & ((mystique->type >= MGA_G200) ? XCURCTRL_CURMODE_MASK_G200 : XCURCTRL_CURMODE_MASK);
+    const int         num_cols = (curmode == XCURCTRL_CURMODE_16COL) ? 16 : 3;
+    const uint32_t    line_bytes = (curmode == XCURCTRL_CURMODE_16COL) ? 48 : 16;
 
     /* The colour registers have red in the lowest byte. */
-    for (uint8_t c = 0; c < 3; c++)
+    for (int c = 0; c < num_cols; c++)
         col[c] = makecol32(mystique->cursor.col[c] & 0xff, (mystique->cursor.col[c] >> 8) & 0xff, (mystique->cursor.col[c] >> 16) & 0xff);
 
     if (svga->interlace && svga->hwcursor_oddeven)
-        svga->hwcursor_latch.addr += 16;
+        svga->hwcursor_latch.addr += line_bytes;
 
-    dat[0] = *(uint64_t *) (&svga->vram[svga->hwcursor_latch.addr]);
-    dat[1] = *(uint64_t *) (&svga->vram[svga->hwcursor_latch.addr + 8]);
-    svga->hwcursor_latch.addr += 16;
-    switch (mystique->xcurctrl & XCURCTRL_CURMODE_MASK) {
-        case XCURCTRL_CURMODE_3COL:
-            for (uint8_t x = 0; x < 64; x++) {
-                const int c = ((dat[1] >> 63) << 1) | (dat[0] >> 63);
+    if (curmode == XCURCTRL_CURMODE_16COL) {
+        for (int s = 0; s < 6; s++)
+            memcpy(&dat[s], &svga->vram[(svga->hwcursor_latch.addr + (uint32_t) s * 8) & mystique->vram_mask], sizeof(uint64_t));
+        svga->hwcursor_latch.addr += 48;
 
-                if (c)
-                    svga->monitor->target_buffer->line[displine][(offset + svga->x_add) & 2047] = svga_lookup_lut_ram(svga, col[c - 1]);
-
-                offset++;
-                dat[0] <<= 1;
-                dat[1] <<= 1;
-            }
-            break;
-
-        case XCURCTRL_CURMODE_XGA:
-            for (uint8_t x = 0; x < 64; x++) {
-                if (!(dat[1] & (1ULL << 63)))
-                    svga->monitor->target_buffer->line[displine][(offset + svga->x_add) & 2047] = (dat[0] & (1ULL << 63)) ? svga_lookup_lut_ram(svga, col[1]) : svga_lookup_lut_ram(svga, col[0]);
-                else if (dat[0] & (1ULL << 63))
+        for (uint8_t x = 0; x < 64; x++) {
+            const uint64_t mask = UINT64_C(1) << 63;
+            if (!(dat[5] & mask)) {
+                if (dat[4] & mask)
                     svga->monitor->target_buffer->line[displine][(offset + svga->x_add) & 2047] ^= 0xffffff;
-
-                offset++;
-                dat[0] <<= 1;
-                dat[1] <<= 1;
+                else {
+                    const int c = (((dat[3] >> 63) & 1) << 3) |
+                                  (((dat[2] >> 63) & 1) << 2) |
+                                  (((dat[1] >> 63) & 1) << 1) |
+                                  ((dat[0] >> 63) & 1);
+                    svga->monitor->target_buffer->line[displine][(offset + svga->x_add) & 2047] = svga_lookup_lut_ram(svga, col[c]);
+                }
             }
-            break;
+            offset++;
+            for (int s = 0; s < 6; s++)
+                dat[s] <<= 1;
+        }
+    } else {
+        memcpy(&dat[0], &svga->vram[svga->hwcursor_latch.addr & mystique->vram_mask], sizeof(uint64_t));
+        memcpy(&dat[1], &svga->vram[(svga->hwcursor_latch.addr + 8) & mystique->vram_mask], sizeof(uint64_t));
+        svga->hwcursor_latch.addr += 16;
+        switch (curmode) {
+            case XCURCTRL_CURMODE_3COL:
+                for (uint8_t x = 0; x < 64; x++) {
+                    const int c = ((dat[1] >> 63) << 1) | (dat[0] >> 63);
 
-        case XCURCTRL_CURMODE_XWIN:
-            for (uint8_t x = 0; x < 64; x++) {
-                if ((dat[1] & (1ULL << 63)))
-                    svga->monitor->target_buffer->line[displine][(offset + svga->x_add) & 2047] = (dat[0] & (1ULL << 63)) ? col[1] : col[0];
+                    if (c)
+                        svga->monitor->target_buffer->line[displine][(offset + svga->x_add) & 2047] = svga_lookup_lut_ram(svga, col[c - 1]);
 
-                offset++;
-                dat[0] <<= 1;
-                dat[1] <<= 1;
-            }
-            break;
+                    offset++;
+                    dat[0] <<= 1;
+                    dat[1] <<= 1;
+                }
+                break;
 
-        default:
-            break;
+            case XCURCTRL_CURMODE_XGA:
+                for (uint8_t x = 0; x < 64; x++) {
+                    if (!(dat[1] & (1ULL << 63)))
+                        svga->monitor->target_buffer->line[displine][(offset + svga->x_add) & 2047] = (dat[0] & (1ULL << 63)) ? svga_lookup_lut_ram(svga, col[1]) : svga_lookup_lut_ram(svga, col[0]);
+                    else if (dat[0] & (1ULL << 63))
+                        svga->monitor->target_buffer->line[displine][(offset + svga->x_add) & 2047] ^= 0xffffff;
+
+                    offset++;
+                    dat[0] <<= 1;
+                    dat[1] <<= 1;
+                }
+                break;
+
+            case XCURCTRL_CURMODE_XWIN:
+                for (uint8_t x = 0; x < 64; x++) {
+                    if ((dat[1] & (1ULL << 63)))
+                        svga->monitor->target_buffer->line[displine][(offset + svga->x_add) & 2047] = (dat[0] & (1ULL << 63)) ? col[1] : col[0];
+
+                    offset++;
+                    dat[0] <<= 1;
+                    dat[1] <<= 1;
+                }
+                break;
+
+            default:
+                break;
+        }
     }
 
     if (svga->interlace && !svga->hwcursor_oddeven)
-        svga->hwcursor_latch.addr += 16;
+        svga->hwcursor_latch.addr += line_bytes;
 }
 
 static uint8_t
@@ -6801,7 +6628,9 @@ mystique_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
                 break;
 
             case 0x02:
-                if (mystique->type == MGA_G100)
+                if (mystique->type == MGA_G200)
+                    ret = mystique->is_agp ? 0x21 : 0x20;
+                else if (mystique->type == MGA_G100)
                     ret = 0x01;
                 else
                     ret = (mystique->type == MGA_2164W) ? (mystique->is_agp ? 0x1f : 0x1b) : ((mystique->type == MGA_2064W) ? 0x19 : 0x1a);
@@ -6821,14 +6650,17 @@ mystique_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
                 break;
 
             case 0x06:
-                ret = PCI_STATUS_L_FAST_B2B | (mystique->is_agp ? PCI_STATUS_L_CAPAB : 0);
+                ret = PCI_STATUS_L_FAST_B2B | ((mystique->is_agp || mystique->type >= MGA_G200) ? PCI_STATUS_L_CAPAB : 0);
                 break;
             case 0x07:
                 ret = mystique->pci_regs[0x07];
-                break; /*Fast DEVSEL timing*/
+                break; /*Fast/Medium DEVSEL timing*/
 
             case 0x08:
-                ret = (mystique->type == MGA_1164SG) ? 3 : 0;
+                if (mystique->type == MGA_G200)
+                    ret = 1;
+                else
+                    ret = (mystique->type == MGA_1164SG) ? 3 : 0;
                 break; /*Revision ID*/
             case 0x09:
                 ret = 0;
@@ -6841,9 +6673,14 @@ mystique_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
                 ret = 0x03;
                 break;
 
+            case 0x0c:
+            case 0x0d:
+                ret = mystique->pci_regs[addr];
+                break;
+
             case 0x10:
-                ret = 0x00;
-                break; /*Control aperture for Millennium and Mystique, LFB for Mystique 220 and later*/
+                ret = (mystique->type >= MGA_G200) ? 0x08 : 0x00;
+                break; /*Control aperture for Millennium and Mystique, LFB (prefetchable on G200) for Mystique 220 and later*/
             case 0x11:
                 if (mystique->type >= MGA_1164SG)
                     ret = 0x00;
@@ -6922,7 +6759,7 @@ mystique_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
                 break;
 
             case 0x34:
-                ret = mystique->is_agp ? 0xdc : 0x00;
+                ret = (mystique->is_agp || mystique->type >= MGA_G200) ? 0xdc : 0x00;
                 break;
 
             case 0x3c:
@@ -6930,6 +6767,12 @@ mystique_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
                 break;
             case 0x3d:
                 ret = PCI_INTA;
+                break;
+            case 0x3e:
+                ret = (mystique->type >= MGA_G200) ? 0x10 : 0x00;
+                break;
+            case 0x3f:
+                ret = (mystique->type >= MGA_G200) ? 0x20 : 0x00;
                 break;
 
             case 0x40:
@@ -6960,25 +6803,33 @@ mystique_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
                 ret  = mystique_ctrl_read_b(addr, mystique);
                 break;
 
+            case 0x50:
+            case 0x51:
+            case 0x52:
+            case 0x53:
+                if (mystique->type >= MGA_G200)
+                    READ8(addr, mystique->option2);
+                break;
+
             case 0xdc:
-                ret = 0x01;
+                ret = (mystique->is_agp || mystique->type >= MGA_G200) ? 0x01 : 0x00;
                 break;
 
             case 0xdd:
-                ret = 0xf0;
+                ret = mystique->is_agp ? 0xf0 : 0x00;
                 break;
 
             case 0xde:
-                ret = 0x21;
+                ret = (mystique->type >= MGA_G200) ? 0x01 : (mystique->is_agp ? 0x21 : 0x00);
                 break;
 
-            /* No support for turning off the video adapter yet. */
+            /* Power Management CSR */
             case 0xe0:
-                ret = 0x0;
+                ret = mystique->pci_regs[0xe0] & 0x03;
                 break;
 
             case 0xf0:
-                ret = 0x02;
+                ret = mystique->is_agp ? 0x02 : 0x00;
                 break;
 
             case 0xf1:
@@ -6986,31 +6837,31 @@ mystique_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
                 break;
 
             case 0xf2:
-                ret = 0x10;
+                ret = mystique->is_agp ? 0x10 : 0x00;
                 break;
 
             case 0xf4:
-                ret = 0x1;
+                ret = mystique->is_agp ? ((mystique->type >= MGA_G200) ? 0x03 : 0x01) : 0x00;
                 break;
 
             case 0xf5:
-                ret = 0x2;
+                ret = mystique->is_agp ? 0x02 : 0x00;
                 break;
 
             case 0xf7:
-                ret = 0x1;
+                ret = mystique->is_agp ? ((mystique->type >= MGA_G200) ? 0x1f : 0x01) : 0x00;
                 break;
 
             case 0xf8:
-                ret = mystique->pci_regs[0xf8] & 0x1;
+                ret = mystique->is_agp ? (mystique->pci_regs[0xf8] & ((mystique->type >= MGA_G200) ? 0x03 : 0x01)) : 0x00;
                 break;
 
             case 0xf9:
-                ret = mystique->pci_regs[0xf9] & 0x3;
+                ret = mystique->is_agp ? (mystique->pci_regs[0xf9] & 0x03) : 0x00;
                 break;
 
             case 0xfb:
-                ret = mystique->pci_regs[0xfb];
+                ret = mystique->is_agp ? (mystique->pci_regs[0xfb] & ((mystique->type >= MGA_G200) ? 0x1f : 0xff)) : 0x00;
                 break;
 
             default:
@@ -7033,6 +6884,10 @@ mystique_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, voi
 
         case 0x07:
             mystique->pci_regs[0x07] &= ~(val & 0x38);
+            break;
+
+        case 0x0c:
+            mystique->pci_regs[0x0c] = val;
             break;
 
         case 0x0d:
@@ -7127,13 +6982,14 @@ mystique_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, voi
             return;
 
         case 0x40:
-            mystique->pci_regs[0x40] = val & 0x3f;
+            mystique->pci_regs[0x40] = (mystique->type >= MGA_G200) ? val : (val & 0x3f);
             break;
         case 0x41:
             mystique->pci_regs[0x41] = val;
+            mystique_recalc_mapping(mystique);
             break;
         case 0x42:
-            mystique->pci_regs[0x42] = val & 0x1f;
+            mystique->pci_regs[0x42] = (mystique->type >= MGA_G200) ? val : (val & 0x1f);
             break;
         case 0x43:
             mystique->pci_regs[0x43] = val;
@@ -7151,7 +7007,17 @@ mystique_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, voi
         case 0x4d:
         case 0x4e:
         case 0x4f:
+            if (mystique->type >= MGA_G200 && (mystique->pci_regs[0x43] & 0x20))
+                break; /* OPTION.nowrite */
             mystique->pci_regs[addr - 0x20] = val;
+            break;
+
+        case 0x50:
+        case 0x51:
+        case 0x52:
+        case 0x53:
+            if (mystique->type >= MGA_G200)
+                WRITE8(addr, mystique->option2, val);
             break;
 
         case 0x44:
@@ -7172,18 +7038,25 @@ mystique_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, voi
             mystique_ctrl_write_b(addr, val, mystique);
             break;
 
+        case 0xe0:
+            if (mystique->type >= MGA_G200)
+                mystique->pci_regs[0xe0] = val & 0x03;
+            break;
+
         case 0xf8:
-            /* AGP command DATA_RATE takes 1x only, the one rate the
-               status (F4h) offers (AGP 2.0 6.1.10: unimplemented fields read 0). */
-            mystique->pci_regs[0xf8] = val & 0x1;
+            /* AGP command DATA_RATE: G200 supports 1x/2x (bits 1:0); earlier AGP cards 1x only. */
+            if (mystique->is_agp)
+                mystique->pci_regs[0xf8] = val & ((mystique->type >= MGA_G200) ? 0x03 : 0x01);
             break;
 
         case 0xf9:
-            mystique->pci_regs[0xf9] = val & 0x3;
+            if (mystique->is_agp)
+                mystique->pci_regs[0xf9] = val & 0x03;
             break;
 
         case 0xfb:
-            mystique->pci_regs[0xfb] = val;
+            if (mystique->is_agp)
+                mystique->pci_regs[0xfb] = val & ((mystique->type >= MGA_G200) ? 0x1f : 0xff);
             break;
 
         default:
@@ -7232,7 +7105,9 @@ mystique_init(const device_t *info)
     mystique->type   = info->local;
     mystique->is_agp = !!(info->flags & DEVICE_AGP);
 
-    if (mystique->type == MGA_G100)
+    if (mystique->type == MGA_G200)
+        mystique->pll_ref_clock = 27050000.0f;
+    else if (mystique->type == MGA_G100)
         mystique->pll_ref_clock = 27000000.0f;
     else
         mystique->pll_ref_clock = 14318181.0f;
@@ -7245,6 +7120,8 @@ mystique_init(const device_t *info)
         romfn = ROM_MYSTIQUE;
     else if (mystique->type == MGA_G100)
         romfn = ROM_G100;
+    else if (mystique->type == MGA_G200)
+        romfn = mystique->is_agp ? ROM_MILLENNIUM_G200_AGP : ROM_MILLENNIUM_G200_PCI;
     else
         romfn = ROM_MYSTIQUE_220;
 
@@ -7254,7 +7131,22 @@ mystique_init(const device_t *info)
         rom_init(&mystique->bios_rom, romfn, 0xc0000, 0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
     mem_mapping_disable(&mystique->bios_rom.mapping);
 
+    if (mystique->type == MGA_G200 && mystique->bios_rom.rom != NULL &&
+        mystique->bios_rom.rom[0] == 0x55 && mystique->bios_rom.rom[1] == 0xaa &&
+        memcmp(&mystique->bios_rom.rom[45], "MATROX", 6) == 0) {
+        uint16_t pins_off = mystique->bios_rom.rom[0x7ffc] | ((uint16_t) mystique->bios_rom.rom[0x7ffd] << 8);
+        if ((uint32_t) pins_off + 64 <= 0x8000 &&
+            mystique->bios_rom.rom[pins_off] == 0x2e && mystique->bios_rom.rom[pins_off + 1] == 0x41) {
+            uint8_t ver = mystique->bios_rom.rom[pins_off + 5];
+            if (ver == 3 && (mystique->bios_rom.rom[pins_off + 52] & 0x20))
+                mystique->pll_ref_clock = 14318181.0f;
+            else if (ver == 4 && (uint32_t) pins_off + 128 <= 0x8000 && (mystique->bios_rom.rom[pins_off + 92] & 0x01))
+                mystique->pll_ref_clock = 14318181.0f;
+        }
+    }
+
     mystique->vram_size   = device_get_config_int("memory");
+    mystique->is_sgram    = (mystique->type == MGA_G200) ? device_get_config_int("sgram") : 1;
     mystique->vram_mask   = (mystique->vram_size << 20) - 1;
     mystique->vram_mask_w = mystique->vram_mask >> 1;
     mystique->vram_mask_l = mystique->vram_mask >> 2;
@@ -7278,15 +7170,15 @@ mystique_init(const device_t *info)
 
         tvp3026_gpio(mystique_tvp3026_gpio_read, mystique_tvp3026_gpio_write, mystique, mystique->svga.ramdac);
     } else {
-        video_inform_card(&mystique->svga.timing, &timing_matrox_mystique, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
+        video_inform_card(&mystique->svga.timing, (mystique->type == MGA_G200 && mystique->is_agp) ? &timing_matrox_mystique_agp : &timing_matrox_mystique, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
         svga_init(info, &mystique->svga, mystique, mystique->vram_size << 20,
                   mystique_recalctimings,
                   mystique_in, mystique_out,
                   mystique_hwcursor_draw,
-                  NULL);
+                  (mystique->type >= MGA_G200) ? mga_bes_overlay_draw : NULL);
         mystique->svga.clock_gen = mystique;
         mystique->svga.getclock  = mystique_getclock;
-        if (mystique->type == MGA_G100)
+        if (mystique->type >= MGA_G100)
             mystique->svga.decode_mask = 0xffffff;
     }
 
@@ -7324,16 +7216,49 @@ mystique_init(const device_t *info)
     else
         pci_add_card((info->flags & DEVICE_AGP) ? PCI_ADD_AGP : PCI_ADD_NORMAL, mystique_pci_read, mystique_pci_write, mystique, &mystique->pci_slot);
     mystique->pci_regs[0x06] = 0x80;
-    mystique->pci_regs[0x07] = 0 << 1;
+    mystique->pci_regs[0x07] = (mystique->type >= MGA_G200) ? (1 << 1) : (0 << 1);
     mystique->pci_regs[0x2c] = mystique->bios_rom.rom[0x7ff8];
     mystique->pci_regs[0x2d] = mystique->bios_rom.rom[0x7ff9];
     mystique->pci_regs[0x2e] = mystique->bios_rom.rom[0x7ffa];
     mystique->pci_regs[0x2f] = mystique->bios_rom.rom[0x7ffb];
+    if (mystique->type >= MGA_G200) {
+        uint32_t subsys = (uint32_t) mystique->pci_regs[0x2c] |
+                          ((uint32_t) mystique->pci_regs[0x2d] << 8) |
+                          ((uint32_t) mystique->pci_regs[0x2e] << 16) |
+                          ((uint32_t) mystique->pci_regs[0x2f] << 24);
+        if (subsys == 0x00000000 || subsys == 0xffffffff) {
+            /* Default to Matrox Millennium G200 (SUBSYS_FF03102B) so Windows G200.inf matches. */
+            mystique->pci_regs[0x2c] = 0x2b;
+            mystique->pci_regs[0x2d] = 0x10;
+            mystique->pci_regs[0x2e] = 0x03;
+            mystique->pci_regs[0x2f] = 0xff;
+        }
+    }
 
     mystique->svga.miscout    = 1;
     mystique->svga.adv_flags |= FLAG_PANNING_ATI;
     mystique->pci_regs[0x41]  = 0x01; /* vgaboot = 1 */
+    if (mystique->type >= MGA_G200 && mystique->is_sgram)
+        mystique->pci_regs[0x41] |= (OPTION_HARDPWMSK >> 8);
     mystique->pci_regs[0x43]  = 0x40; /* biosen = 1 */
+    mystique->option2         = 0x00008000;
+    mystique->memrdbk         = 0x00000108;
+
+    if (mystique->type >= MGA_G200) {
+        /* G200 DAC pixel PLL reset values (Sets A & B: ~25.175 MHz, ~28.322 MHz) */
+        mystique->xpixpll[0].m = 21;
+        mystique->xpixpll[0].n = 40;
+        mystique->xpixpll[0].p = 1;
+        mystique->xpixpll[0].s = 0;
+
+        mystique->xpixpll[1].m = 30;
+        mystique->xpixpll[1].n = 64;
+        mystique->xpixpll[1].p = 1;
+        mystique->xpixpll[1].s = 0;
+
+        mga_bes_reset(mystique);
+        mga_warp_reset(mystique);
+    }
 
     for (uint16_t c = 0; c < 256; c++) {
         dither5[c][0][0] = c >> 3;
@@ -7447,6 +7372,18 @@ matrox_g100_available(void)
 }
 #endif
 
+static int
+millennium_g200_pci_available(void)
+{
+    return rom_present(ROM_MILLENNIUM_G200_PCI);
+}
+
+static int
+millennium_g200_agp_available(void)
+{
+    return rom_present(ROM_MILLENNIUM_G200_AGP);
+}
+
 static void
 mystique_speed_changed(void *priv)
 {
@@ -7531,6 +7468,43 @@ static const device_config_t g100_config[] = {
   // clang-format on
 };
 #endif
+
+static const device_config_t g200_config[] = {
+  // clang-format off
+    {
+        .name           = "memory",
+        .description    = "Memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 8,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description =  "4 MB", .value =  4 },
+            { .description =  "8 MB", .value =  8 },
+            { .description = "16 MB", .value = 16 },
+            { .description = ""                   }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "sgram",
+        .description    = "Memory type",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "SGRAM", .value = 1 },
+            { .description = "SDRAM", .value = 0 },
+            { .description = ""                  }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+  // clang-format on
+};
 
 const device_t millennium_device = {
     .name          = "Matrox Millennium",
@@ -7617,3 +7591,31 @@ const device_t productiva_g100_device = {
     .config        = g100_config
 };
 #endif
+
+const device_t millennium_g200_pci_device = {
+    .name          = "Matrox Millennium G200 PCI",
+    .internal_name = "millennium_g200_pci",
+    .flags         = DEVICE_PCI,
+    .local         = MGA_G200,
+    .init          = mystique_init,
+    .close         = mystique_close,
+    .reset         = NULL,
+    .available     = millennium_g200_pci_available,
+    .speed_changed = mystique_speed_changed,
+    .force_redraw  = mystique_force_redraw,
+    .config        = g200_config
+};
+
+const device_t millennium_g200_agp_device = {
+    .name          = "Matrox Millennium G200 AGP",
+    .internal_name = "millennium_g200_agp",
+    .flags         = DEVICE_AGP,
+    .local         = MGA_G200,
+    .init          = mystique_init,
+    .close         = mystique_close,
+    .reset         = NULL,
+    .available     = millennium_g200_agp_available,
+    .speed_changed = mystique_speed_changed,
+    .force_redraw  = mystique_force_redraw,
+    .config        = g200_config
+};

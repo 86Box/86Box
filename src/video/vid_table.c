@@ -223,6 +223,7 @@ video_cards[] = {
     { .device = &mga_impression_plus_pci_device,                .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &millennium_device,                             .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &millennium_ii_device,                          .flags = VIDEO_FLAG_TYPE_SEC       },
+    { .device = &millennium_g200_pci_device,                    .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &mystique_device,                               .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &mystique_220_device,                           .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &s3_86c928_pci_device,                          .flags = VIDEO_FLAG_TYPE_NONE      },
@@ -266,6 +267,7 @@ video_cards[] = {
 #ifdef USE_G100
     { .device = &productiva_g100_device,                        .flags = VIDEO_FLAG_TYPE_SEC       },
 #endif /*USE_G100 */
+    { .device = &millennium_g200_agp_device,                    .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &s3_savage4_agp_device,                         .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &s3_trio3d2x_agp_device,                        .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &s3_virge_gx2_agp_device,                       .flags = VIDEO_FLAG_TYPE_NONE      },

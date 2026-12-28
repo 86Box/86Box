@@ -235,6 +235,9 @@ add_library(vid OBJECT
 
     # Matrox
     vid_mga.c
+    vid_mga_bes.c
+    vid_mga_g200_3d.c
+    vid_mga_warp.c
     vid_mga_athena.c
 
     # NVidia (pending)
