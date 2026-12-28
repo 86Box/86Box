@@ -527,6 +527,51 @@ test_polygon_left_end(void)
     }
 }
 
+/* MM8200, MM8204, MM8208 and MM820C keep what is written (DB019 and DB025 section 21). The ViRGE/GX2 book doesn't
+   have them. */
+static void
+test_mem_port(void)
+{
+    static const uint32_t defaults[4] = { 0x00010400, 0x00000000, 0x00000808, 0x08080810 };
+    static const uint32_t values[4]   = { 0x0000c000, 0x00000504, 0x00011020, 0x12345678 };
+
+    for (size_t c = 0; c < NUM_CHIPS; c++) {
+        const int has = chips[c].chip < S3_VIRGEGX2;
+        int       ok  = 1;
+
+        reset_engine(chips[c].chip);
+        s3_virge_mem_port_reset(&virge);
+        for (uint32_t i = 0; i < 4; i++) {
+            const uint32_t def = ((i == 1) && (chips[c].chip == S3_VIRGEDX)) ? 0x60000000 : defaults[i];
+
+            ok &= s3_virge_mmio_read_l(0x8200 + (4 * i), &virge) == (has ? def : 0xffffffff);
+        }
+        report("mem_port", "power-on", chips[c].name, ok);
+
+        ok = 1;
+        for (uint32_t i = 0; i < 4; i++)
+            s3_virge_mmio_write_l(0x8200 + (4 * i), values[i], &virge);
+        for (uint32_t i = 0; i < 4; i++) {
+            const uint32_t addr = 0x8200 + (4 * i);
+            const uint32_t val  = has ? values[i] : 0xffffffff;
+
+            ok &= s3_virge_mmio_read_l(addr, &virge) == val;
+            ok &= s3_virge_mmio_read_w(addr + 2, &virge) == (val >> 16);
+            ok &= s3_virge_mmio_read(addr + 1, &virge) == ((val >> 8) & 0xff);
+        }
+        report("mem_port", "read back", chips[c].name, ok);
+
+        s3_virge_mmio_write_w(0x820c, 0xaabb, &virge);
+        s3_virge_mmio_write(0x820f, 0xcc, &virge);
+        ok = s3_virge_mmio_read_l(0x820c, &virge) == (has ? 0xcc34aabb : 0xffffffff);
+        report("mem_port", "byte and word", chips[c].name, ok);
+
+        s3_virge_mmio_write_l(0x8204, 0xe0000000, &virge);
+        ok = s3_virge_mmio_read_l(0x8204, &virge) == (has ? ((chips[c].chip == S3_VIRGEDX) ? 0x60000000 : 0xe0000000) : 0xffffffff);
+        report("mem_port", "MM8204 bit 31", chips[c].name, ok);
+    }
+}
+
 static int
 lpb_test_line(void *src, int line, uint8_t *buf)
 {
@@ -587,6 +632,7 @@ main(int argc, char **argv)
 
     test_vectors();
     test_polygon_left_end();
+    test_mem_port();
     test_own_mode_uv();
     test_own_mode_log_d();
     test_lpb_new_hdecim();

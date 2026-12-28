@@ -455,6 +455,8 @@ typedef struct virge_t {
     ATOMIC_INT   virge_busy;
     ATOMIC_UINT  irq_pending;
 
+    uint32_t mem_port[4]; /* MM8200, MM8204, MM8208 and MM820C */
+
     uint8_t subsys_stat;
     uint8_t subsys_cntl;
 
@@ -2136,6 +2138,29 @@ s3_virge_writel_linear(uint32_t addr, uint32_t val, void *priv)
     svga_writel_linear(addr, val, priv);
 }
 
+/* The memory port controller registers: FIFO control, MIU control and the two timeout registers (DB019 and DB025
+   section 21). They are stored and read back only, the memory arbitration they control is not emulated. The ViRGE/DX
+   and GX keep them (booklet section 4), the ViRGE/GX2 and MX books don't have them. */
+static bool
+s3_virge_has_mem_port(const virge_t *virge)
+{
+    return virge->chip < S3_VIRGEGX2;
+}
+
+static void
+s3_virge_mem_port_write(virge_t *virge, uint32_t addr, uint32_t val, uint32_t mask)
+{
+    uint32_t *reg = &virge->mem_port[(addr >> 2) & 3];
+
+    if (!s3_virge_has_mem_port(virge))
+        return;
+
+    /* ViRGE/DX & GX: MM8204 bit 31 starts an SGRAM mode programming cycle and clears itself after it. */
+    if ((virge->chip == S3_VIRGEDX) && (reg == &virge->mem_port[1]))
+        val &= 0x7fffffff;
+    *reg = (*reg & ~mask) | (val & mask);
+}
+
 static uint8_t
 s3_virge_mmio_read(uint32_t addr, void *priv)
 {
@@ -2146,6 +2171,11 @@ s3_virge_mmio_read(uint32_t addr, void *priv)
     cycles -= video_timing_get(&virge->svga.timing)->read_b;
 
     switch (addr & 0xffff) {
+        case 0x8200 ... 0x820f:
+            if (!s3_virge_has_mem_port(virge))
+                break;
+            return virge->mem_port[(addr >> 2) & 3] >> ((addr & 3) << 3);
+
         case 0x8504:
             if (!virge->virge_busy)
                 wake_fifo_thread(virge);
@@ -2303,6 +2333,11 @@ s3_virge_mmio_read_l(uint32_t addr, void *priv)
             break;
         case 0x81fc:
             ret = virge->streams.sec_size;
+            break;
+
+        case 0x8200 ... 0x820f:
+            if (s3_virge_has_mem_port(virge))
+                ret = virge->mem_port[(addr >> 2) & 3];
             break;
 
         case 0x8504:
@@ -2966,6 +3001,14 @@ s3_virge_mmio_write(uint32_t addr, uint8_t val, void *priv)
                 s3_virge_out(addr & 0x3ff, val, priv);
                 break;
 
+            case 0x8200 ... 0x820f:
+                {
+                    const int sh = (addr & 3) << 3;
+
+                    s3_virge_mem_port_write(virge, addr, (uint32_t) val << sh, 0xffu << sh);
+                }
+                break;
+
             case 0xff20:
                 s3_virge_serialport_ddc_write(virge, &virge->serialport, val);
                 break;
@@ -3161,6 +3204,10 @@ s3_virge_mmio_write_l(uint32_t addr, uint32_t val, void *priv)
                 virge->streams.sec_h    = val & 0x7ff;
                 svga_recalctimings(svga);
                 svga->fullchange = svga->monitor->mon_changeframecount;
+                break;
+
+            case 0x8200 ... 0x820f:
+                s3_virge_mem_port_write(virge, addr, val, 0xffffffff);
                 break;
 
             case 0x8504:
@@ -7206,6 +7253,20 @@ s3_virge_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, voi
     }
 }
 
+/* Power-on values (DB019 pp. 21-2 to 21-5). DB025 has the same, but gives MM8204 as undefined. */
+static void
+s3_virge_mem_port_reset(virge_t *virge)
+{
+    virge->mem_port[0] = 0x00010400;
+    virge->mem_port[1] = 0x00000000;
+    virge->mem_port[2] = 0x00000808;
+    virge->mem_port[3] = 0x08080810;
+
+    /* ViRGE/DX & GX booklet p. 4-3: TRRD (bit 29) and the reserved bit 30 default to 1. */
+    if (virge->chip == S3_VIRGEDX)
+        virge->mem_port[1] = 0x60000000;
+}
+
 static void
 s3_virge_disable_handlers(virge_t *dev)
 {
@@ -7473,6 +7534,8 @@ s3_virge_init(const device_t *info)
             video_inform_card(&virge->svga.timing, &timing_virge_dx_pci, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
             break;
     }
+
+    s3_virge_mem_port_reset(virge);
 
     virge->svga.vblank_start    = s3_virge_vblank_start;
     virge->svga.vert_int_update = s3_virge_vert_int_update;
