@@ -454,6 +454,9 @@ load_general(void)
     video_vk_device = ini_section_get_int(cat, "video_vk_device", 0);
     video_framerate = ini_section_get_int(cat, "video_gl_framerate", -1);
     video_vsync     = ini_section_get_int(cat, "video_gl_vsync", 0);
+    video_refresh_cap = ini_section_get_int(cat, "video_refresh_cap", 0);
+    if ((video_refresh_cap < 0) || (video_refresh_cap > 240))
+        video_refresh_cap = 0;
 
     video_gl_input_scale      = ini_section_get_double(cat, "video_gl_input_scale", 1.0);
     video_gl_input_scale_mode = ini_section_get_int(cat, "video_gl_input_scale_mode", FULLSCR_SCALE_FULL);
@@ -3787,6 +3790,10 @@ save_general(void)
         ini_section_set_int(cat, "video_gl_vsync", video_vsync);
     else
         ini_section_delete_var(cat, "video_gl_vsync");
+    if (video_refresh_cap != 0)
+        ini_section_set_int(cat, "video_refresh_cap", video_refresh_cap);
+    else
+        ini_section_delete_var(cat, "video_refresh_cap");
 
     if (video_gl_input_scale != 1.0) {
         ini_section_set_double(cat, "video_gl_input_scale", video_gl_input_scale);

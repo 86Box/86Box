@@ -857,6 +857,8 @@ video_monitor_close(int monitor_index)
     if (monitors[monitor_index].target_buffer == NULL) {
         return;
     }
+    /* video closes before the cards do, so a card's scan-out worker may still hold lines for this bitmap */
+    svga_scanout_drain_all();
     monitors[monitor_index].mon_blit_data_ptr->thread_run = 0;
     thread_set_event(monitors[monitor_index].mon_blit_data_ptr->wake_blit_thread);
     thread_wait(monitors[monitor_index].mon_blit_data_ptr->blit_thread);

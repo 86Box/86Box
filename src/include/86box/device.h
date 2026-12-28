@@ -173,6 +173,7 @@ typedef struct _device_config_ {
     const device_config_bios_t       bios[32];
     int                              live; /* applied to the running device through its config_changed,
                                               with no reset */
+    int                              hidden; /* read from the config file but left out of the settings window */
 } device_config_t;
 
 typedef struct _device_ {

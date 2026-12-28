@@ -186,7 +186,7 @@ typedef struct monitor_settings_t {
     int mon_window_maximized;
 } monitor_settings_t;
 
-#define MONITORS_NUM 2
+#define MONITORS_NUM 3 /* the primary card, a second card, and the NV11 MX400's head B beside both */
 extern monitor_t          monitors[MONITORS_NUM];
 extern monitor_settings_t monitor_settings[MONITORS_NUM];
 extern atomic_bool        doresize_monitors[MONITORS_NUM];

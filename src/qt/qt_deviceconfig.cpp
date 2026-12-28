@@ -232,6 +232,9 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
     for (; config->type != CONFIG_END; ++config) {
         const int config_type = config->type & CONFIG_TYPE_MASK;
 
+        if (config->hidden)
+            continue;
+
         if (config_type == CONFIG_ADVANCED && !is_dep) {
             if (!configTabs) {
                 configTabs = new QTabWidget(this);
@@ -654,7 +657,7 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         config = device->config;
         while (config->type != CONFIG_END) {
             const int config_type       = config->type & CONFIG_TYPE_MASK;
-            if (config_type == CONFIG_ADVANCED) {
+            if (config_type == CONFIG_ADVANCED || config->hidden) {
                 ++config;
                 continue;
             }

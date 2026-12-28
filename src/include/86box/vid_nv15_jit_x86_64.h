@@ -172,6 +172,7 @@ nv_x64_alu_imm(nv_x64_buf_t *b, int ext, int w, int r, int32_t v)
 #define nv_x64_and_imm(b, w, r, v) nv_x64_alu_imm((b), 4, (w), (r), (v))
 #define nv_x64_sub_imm(b, w, r, v) nv_x64_alu_imm((b), 5, (w), (r), (v))
 #define nv_x64_cmp_imm(b, w, r, v) nv_x64_alu_imm((b), 7, (w), (r), (v))
+#define nv_x64_xor_imm(b, w, r, v) nv_x64_alu_imm((b), 6, (w), (r), (v))
 
 /* imul dst, src; imul dst, src, imm32 */
 static void
@@ -296,30 +297,8 @@ nv_x64_epilogue(nv_x64_buf_t *b)
     nv_x64_b(b, 0xc3);
 }
 
-/* ---- the span emitter ----
+/* The span emitter: builds one row routine for a draw state, or refuses a state it cannot draw. */
 
-   Handled: any general and final combiner program whose variables use the unsigned identity or unsigned invert
-   mapping, read any register but spare0 plus secondary, and whose stages write their AB, CD and sum outputs to
-   spare0, spare1, texture 2 or texture 3 or discard them, with no dot product, mux, bias or scale; units 0 and 1
-   with any format and filter; fog; any alpha test; any depth function with Z16 or Z24 and depth writes on or off;
-   no blend, DST_COLOR by ZERO, SRC_ALPHA by ONE_MINUS_SRC_ALPHA or ONE by ONE, all with FUNC_ADD; every channel
-   written; X8R8G8B8 or A8R8G8B8.
-
-   Under those mappings every register value stays in 0..255, so a mapping is the value or 255 minus it, a stage's
-   sum saturates at 255, and the final combiner's A * B + (1 - A) * C + D is three products and one saturation. A
-   product rounded over 255, (a * b + 127) / 255 for a, b in 0..255, is (a * b + 127) * 0x8081 >> 23, exact over
-   that range; a constant 0 or 255 operand folds away. The fragment's register file is rc in the row: setup
-   fills the constant colours and the fog colour, the block stores the interpolated colours, nv15_jit_tex samples
-   both units and nv15_jit_fog computes the fog factor with the interpreter's own expressions, so every format,
-   filter and the float fog are exact by construction. A stage computes all its outputs into st before writing
-   any, so both portions read the registers as the stage found them, and a spare register read before this
-   pixel writes it reads as the zero the interpreter starts each fragment with. With the alpha test on, the
-   combiners run before the depth test, so a fragment the alpha test kills writes no depth. The colour and depth
-   interpolants step their quotient and remainder, prepared by nv15_jit_row_setup, so the block never divides.
-   Registers: rbx the row, r12 VRAM, r13 the VRAM mask, r14 the pixels left, r15 the changed-page marks, r8-r11
-   the fragment colour; rsi, rdi and xmm6-15 are left alone, which Win64 needs. */
-
-static void nv15_jit_tex(nv_jit_row_t *r);
 static void nv15_jit_fog(nv_jit_row_t *r);
 
 /* What a combiner program reads, from nv15_jit_x64_plan: registers 4 primary, 5 secondary, 8 and 9 the texels and
@@ -333,9 +312,11 @@ nv15_jit_x64_sel_ok(uint8_t sel, nv_rcplan_t *p)
 {
     int in = sel & 15, c = (sel & 0x10) ? 3 : 0;
 
-    if ((sel >> 5) > 1 || in == 14)
+    if ((sel >> 5) > 1)
         return 0;
     p->reads |= 1 << in;
+    if (in == 14)
+        p->reads |= 1 << 5; /* spare0 plus secondary reads the secondary colour */
     if (in == 3 && c == 3)
         p->fog = 1;
     return 1;
@@ -346,7 +327,7 @@ nv15_jit_x64_sel_ok(uint8_t sel, nv_rcplan_t *p)
 static int
 nv15_jit_x64_stage_ok(uint32_t in, uint32_t out, nv_rcplan_t *p)
 {
-    if (out & ~0x38000fffu)
+    if (out & ~0x38003fffu)
         return 0;
     for (int n = 0; n < 3; n++) {
         int o = (out >> (4 * n)) & 15;
@@ -390,15 +371,29 @@ nv15_jit_x64_plan(const nv_dkey_t *k, nv_rcplan_t *p)
     return 1;
 }
 
+/* Blend factors the block computes: ZERO, ONE and the source and destination colour and alpha factors. */
+static int
+nv15_jit_x64_factor_ok(uint32_t fn)
+{
+    return fn == NV_GL_ZERO || fn == NV_GL_ONE || (fn >= NV_GL_SRC_COLOR && fn <= NV_GL_ONE_MINUS_DST_COLOR);
+}
+
 static int
 nv15_jit_x64_blend(const nv_dkey_t *k)
 {
     if (!k->blend)
         return 1;
-    if (k->beq != 0x8006)
+    if (k->beq != NV_GL_FUNC_ADD)
         return 0;
-    return (k->bsrc == 0x0306 && k->bdst == 0) || (k->bsrc == 0x0302 && k->bdst == 0x0303)
-        || (k->bsrc == 1 && k->bdst == 1);
+    return nv15_jit_x64_factor_ok(k->bsrc) && nv15_jit_x64_factor_ok(k->bdst);
+}
+
+/* Colour mask the block writes as if every channel were on: all four, or R G B on a target with no alpha byte,
+   whose packed pixel the alpha never reaches. */
+static int
+nv15_jit_x64_mask_ok(const nv_dkey_t *k)
+{
+    return k->mask == 0x01010101 || (k->mask == 0x00010101 && k->cfmt != NV_RT_FMT_A8R8G8B8);
 }
 
 static int
@@ -406,8 +401,31 @@ nv15_jit_x64_can(const nv_dkey_t *k)
 {
     nv_rcplan_t p;
 
-    return nv15_jit_x64_plan(k, &p) && nv15_jit_x64_blend(k) && k->mask == 0x01010101 && (k->cfmt == 4 || k->cfmt == 8)
+    return nv15_jit_x64_plan(k, &p) && nv15_jit_x64_blend(k) && nv15_jit_x64_mask_ok(k)
+        && (k->cfmt == NV_RT_FMT_R5G6B5 || k->cfmt == NV_RT_FMT_X8R8G8B8_D3D || k->cfmt == NV_RT_FMT_A8R8G8B8)
         && (!k->ztest || k->zbpp == 2 || k->zbpp == 4);
+}
+
+/* The first check of nv15_jit_x64_can that key k fails, as a short word for the refusal log; "emit" when all
+   pass and the emitter ran out of room. */
+static const char *
+nv15_jit_x64_why(const nv_dkey_t *k)
+{
+    nv_rcplan_t p;
+
+    if (!nv15_jit_x64_plan(k, &p))
+        return "combiner";
+    if (k->blend && k->beq != NV_GL_FUNC_ADD)
+        return "blend_eq";
+    if (!nv15_jit_x64_blend(k))
+        return "blend_factor";
+    if (!nv15_jit_x64_mask_ok(k))
+        return "mask";
+    if (k->cfmt != NV_RT_FMT_R5G6B5 && k->cfmt != NV_RT_FMT_X8R8G8B8_D3D && k->cfmt != NV_RT_FMT_A8R8G8B8)
+        return "cfmt";
+    if (k->ztest && k->zbpp != 2 && k->zbpp != 4)
+        return "zbpp";
+    return "emit";
 }
 
 #define NV_ROW(f) ((int32_t) offsetof(nv_jit_row_t, f))
@@ -530,6 +548,21 @@ nv15_jit_x64_var(nv_x64_buf_t *b, const uint8_t *wr, uint8_t sel, int rgb, int c
     int in = sel & 15, inv = sel >> 5, c = (sel & 0x10) ? 3 : rgb ? ch : 2;
     int spare = in == 6 || in == 7 || in >= 10;
 
+    if (in == 14) {
+        nv_x64_load(b, 0, dst, X_BX, NV_RC(5, c));
+        if (wr[12] & (1 << c)) {
+            int skip;
+
+            nv_x64_add_load(b, 0, dst, X_BX, NV_RC(12, c));
+            nv_x64_cmp_imm(b, 0, dst, 255);
+            skip = nv_x64_jcc(b, 0x6); /* jbe */
+            nv_x64_mov_imm32(b, dst, 255);
+            nv_x64_here(b, skip);
+        }
+        if (inv)
+            nv_x64_alu_imm(b, 6, 0, dst, 255);
+        return nv_val_reg(dst);
+    }
     if (in == 0 || (spare && !(wr[in] & (1 << c))))
         return nv_val_const(inv ? 255 : 0);
     nv_x64_load(b, 0, dst, X_BX, NV_RC(in, c));
@@ -593,12 +626,33 @@ nv15_jit_x64_addsat(nv_x64_buf_t *b, nv_val_t x, nv_val_t y, int dst, int tmp)
     return nv_val_reg(dst);
 }
 
+/* RGB dot product of selectors sa, sb into st slot j for all three channels: the products' sum saturated at 255. */
+static void
+nv15_jit_x64_dot(nv_x64_buf_t *b, const uint8_t *wr, uint8_t sa, uint8_t sb, int j)
+{
+    for (int ch = 0; ch < 3; ch++)
+        nv_val_store(b,
+                     nv15_jit_x64_mul(b, nv15_jit_x64_var(b, wr, sa, 1, ch, X_AX), nv15_jit_x64_var(b, wr, sb, 1, ch, X_CX),
+                                      X_AX),
+                     NV_ST(j, ch));
+    nv_x64_load(b, 0, X_DX, X_BX, NV_ST(j, 0));
+    nv_x64_add_load(b, 0, X_DX, X_BX, NV_ST(j, 1));
+    nv_x64_add_load(b, 0, X_DX, X_BX, NV_ST(j, 2));
+    nv_x64_min255(b, X_DX, X_CX);
+    for (int ch = 0; ch < 3; ch++)
+        nv_x64_store(b, 0, X_DX, X_BX, NV_ST(j, ch));
+}
+
 /* One general stage: both portions into st, then their outputs into rc. */
 static void
 nv15_jit_x64_stage(nv_x64_buf_t *b, uint8_t *wr, uint32_t ic, uint32_t oc, uint32_t ia, uint32_t oa)
 {
     uint8_t got[3] = { 0 };
 
+    if ((oc & 0x2000) && (oc & 0xff0))
+        nv15_jit_x64_dot(b, wr, (uint8_t) (ic >> 24), (uint8_t) (ic >> 16), 0);
+    if ((oc & 0x1000) && (oc & 0xf0f))
+        nv15_jit_x64_dot(b, wr, (uint8_t) (ic >> 8), (uint8_t) ic, 1);
     for (int ch = 0; ch < 4; ch++) {
         int      rgb = ch < 3;
         uint32_t in = rgb ? ic : ia, out = rgb ? oc : oa;
@@ -607,10 +661,16 @@ nv15_jit_x64_stage(nv_x64_buf_t *b, uint8_t *wr, uint32_t ic, uint32_t oc, uint3
 
         if (!(out & 0xfff))
             continue;
-        if (abo || sumo)
+        if ((abo || sumo) && rgb && (out & 0x2000)) {
+            nv_x64_load(b, 0, X_AX, X_BX, NV_ST(0, ch));
+            ab = nv_val_reg(X_AX);
+        } else if (abo || sumo)
             ab = nv15_jit_x64_mul(b, nv15_jit_x64_var(b, wr, (uint8_t) (in >> 24), rgb, ch, X_AX),
                                   nv15_jit_x64_var(b, wr, (uint8_t) (in >> 16), rgb, ch, X_CX), X_AX);
-        if (cdo || sumo)
+        if ((cdo || sumo) && rgb && (out & 0x1000)) {
+            nv_x64_load(b, 0, X_DX, X_BX, NV_ST(1, ch));
+            cd = nv_val_reg(X_DX);
+        } else if (cdo || sumo)
             cd = nv15_jit_x64_mul(b, nv15_jit_x64_var(b, wr, (uint8_t) (in >> 8), rgb, ch, X_DX),
                                   nv15_jit_x64_var(b, wr, (uint8_t) in, rgb, ch, X_BP), X_DX);
         if (abo)
@@ -641,10 +701,13 @@ nv15_jit_x64_combine(nv_x64_buf_t *b, const nv_dkey_t *k, const nv_rcplan_t *p, 
     uint8_t  wr[16] = { 0 };
     uint32_t f0 = k->rc_final[0], f1 = k->rc_final[1];
 
-    if (p->reads & 0x300) {
-        nv_x64_mov_rr(b, 1, NV_JIT_ABI_WIN ? X_CX : X_DI, X_BX);
-        nv_x64_call(b, (const void *) nv15_jit_tex);
-    }
+    /* each unit a combiner reads, through the sampler its key word picks */
+    for (int u = 0; u < 2; u++)
+        if (p->reads & (1 << (8 + u))) {
+            nv_x64_mov_rr(b, 1, NV_JIT_ABI_WIN ? X_CX : X_DI, X_BX);
+            nv_x64_mov_imm32(b, NV_JIT_ABI_WIN ? X_DX : X_SI, (uint32_t) u);
+            nv_x64_call(b, (const void *) nv15_jit_tex_pick(k->tex[u]));
+        }
     if (p->fog) {
         nv_x64_mov_rr(b, 1, NV_JIT_ABI_WIN ? X_CX : X_DI, X_BX);
         nv_x64_call(b, (const void *) nv15_jit_fog);
@@ -706,6 +769,125 @@ nv15_jit_x64_failjmp(nv_x64_buf_t *b, int func)
     return (cc == 0x10) ? nv_x64_jmp(b) : nv_x64_jcc(b, cc);
 }
 
+/* edx = channel i of the stored pixel in ebp, unpacked as nv15_3d_unpack does; clobbers ecx */
+static void
+nv15_jit_x64_dchan(nv_x64_buf_t *b, const nv_dkey_t *k, int i)
+{
+    static const int sh[3][5] = { { 11, 0, 3, 13, 7 }, { 5, 63, 2, 9, 3 }, { 0, 31, 3, 2, 7 } };
+
+    if (k->cfmt != NV_RT_FMT_R5G6B5) {
+        nv_x64_chan(b, X_DX, X_BP, (i < 3) ? 16 - 8 * i : 24);
+        return;
+    }
+    nv_x64_mov_rr(b, 0, X_DX, X_BP);
+    if (sh[i][0])
+        nv_x64_shr(b, 0, X_DX, sh[i][0]);
+    if (sh[i][1])
+        nv_x64_and_imm(b, 0, X_DX, sh[i][1]);
+    nv_x64_shl(b, 0, X_DX, sh[i][2]);
+    nv_x64_mov_rr(b, 0, X_CX, X_BP);
+    nv_x64_shr(b, 0, X_CX, sh[i][3]);
+    nv_x64_and_imm(b, 0, X_CX, sh[i][4]);
+    nv_x64_or_rr(b, 0, X_DX, X_CX);
+}
+
+/* r = blend factor fn for channel i. sreg = source channel, [rsp] = source alpha, edx = destination channel, ebp =
+   stored pixel. */
+static void
+nv15_jit_x64_factor(nv_x64_buf_t *b, const nv_dkey_t *k, uint32_t fn, int sreg, int r)
+{
+    uint32_t base = (fn >= NV_GL_SRC_COLOR) ? (fn & ~1u) : fn;
+
+    if (base == NV_GL_SRC_COLOR)
+        nv_x64_mov_rr(b, 0, r, sreg);
+    else if (base == NV_GL_SRC_COLOR + 2)
+        nv_x64_load(b, 0, r, X_SP, 0);
+    else if (base == NV_GL_DST_ALPHA) {
+        if (k->cfmt == NV_RT_FMT_A8R8G8B8)
+            nv_x64_chan(b, r, X_BP, 24);
+        else
+            nv_x64_mov_imm32(b, r, 255);
+    } else if (base == NV_GL_DST_COLOR)
+        nv_x64_mov_rr(b, 0, r, X_DX);
+    if (fn >= NV_GL_SRC_COLOR && (fn & 1))
+        nv_x64_xor_imm(b, 0, r, 255);
+}
+
+/* Stack slots past the Win64 shadow space: the depth surface word as the fragment found it. */
+#define NV_X64_ZW 0x20
+
+/* Whether stencil op op changes the stencil byte under write mask wm: KEEP, an unknown op or mask 0 do not. */
+static int
+nv15_jit_x64_sop_writes(uint32_t op, uint32_t wm)
+{
+    return wm && (op == NV_GL_ZERO || op == NV_GL_REPLACE || op == NV_GL_INCR || op == NV_GL_DECR
+                  || op == NV_GL_INVERT || op == NV_GL_INCR_WRAP || op == NV_GL_DECR_WRAP);
+}
+
+/* ebp = the Z24S8 word in ebp with its stencil byte after op under the write mask, as nv15_stencil_upd; clobbers
+   ecx. */
+static void
+nv15_jit_x64_sop(nv_x64_buf_t *b, const nv_dkey_t *k, uint32_t op)
+{
+    int skip = -1;
+
+    if (!nv15_jit_x64_sop_writes(op, k->swmask))
+        return;
+    if (op == NV_GL_ZERO)
+        nv_x64_xor_rr(b, 0, X_CX, X_CX);
+    else if (op == NV_GL_REPLACE)
+        nv_x64_mov_imm32(b, X_CX, k->sref);
+    else {
+        nv_x64_mov_rr(b, 0, X_CX, X_BP);
+        nv_x64_and_imm(b, 0, X_CX, 255);
+        if (op == NV_GL_INCR) {
+            nv_x64_cmp_imm(b, 0, X_CX, 255);
+            skip = nv_x64_jcc(b, 0x4); /* je: saturated */
+            nv_x64_add_imm(b, 0, X_CX, 1);
+        } else if (op == NV_GL_DECR) {
+            nv_x64_cmp_imm(b, 0, X_CX, 0);
+            skip = nv_x64_jcc(b, 0x4); /* je: already 0 */
+            nv_x64_sub_imm(b, 0, X_CX, 1);
+        } else if (op == NV_GL_INVERT)
+            nv_x64_xor_imm(b, 0, X_CX, 255);
+        else if (op == NV_GL_INCR_WRAP) {
+            nv_x64_add_imm(b, 0, X_CX, 1);
+            nv_x64_and_imm(b, 0, X_CX, 255);
+        } else {
+            nv_x64_sub_imm(b, 0, X_CX, 1);
+            nv_x64_and_imm(b, 0, X_CX, 255);
+        }
+        if (skip >= 0)
+            nv_x64_here(b, skip);
+    }
+    nv_x64_and_imm(b, 0, X_CX, (int32_t) k->swmask);
+    nv_x64_and_imm(b, 0, X_BP, (int32_t) ~k->swmask);
+    nv_x64_or_rr(b, 0, X_BP, X_CX);
+}
+
+/* Stores ebp at [rdx] and marks the page when the word changed. Returns the skip jump for the caller to patch. */
+static int
+nv15_jit_x64_zstore(nv_x64_buf_t *b)
+{
+    int same;
+
+    nv_x64_op_load(b, 0x3b, 0, X_BP, X_SP, NV_X64_ZW); /* cmp ebp, [rsp + zw] */
+    same = nv_x64_jcc(b, 0x4);                          /* je */
+    nv_x64_store(b, 0, X_BP, X_DX, 0);
+    nv_x64_mark(b);
+    return same;
+}
+
+/* eax = the depth offset, rdx its host address */
+static void
+nv15_jit_x64_zaddr(nv_x64_buf_t *b)
+{
+    nv_x64_load(b, 0, X_AX, X_BX, NV_ROW(za));
+    nv_x64_and_rr(b, 0, X_AX, X_R13);
+    nv_x64_mov_rr(b, 1, X_DX, X_AX);
+    nv_x64_add_rr(b, 1, X_DX, X_R12);
+}
+
 /* Writes the block for key k into code, at most cap bytes. Returns its length, or 0 when refused, and the
    key's rows then run on the interpreter. The block draws one covered run of a row and must write exactly the
    bytes nv15_3d_span writes for that run. Its one argument is a pointer to an nv_jit_row_t, in rdi under the
@@ -716,14 +898,15 @@ nv15_jit_x64_emit(uint8_t *code, int cap, const nv_dkey_t *k)
     nv_x64_buf_t b  = { code, 0, cap, 0 };
     nv_rcplan_t  p;
     int          zf = k->zfunc & 7, top, fail[2] = { -1, -1 };
-    int          usez = k->ztest && !(zf == 7 && !k->zwrite);
+    int          usez = !k->sten && k->ztest && !(zf == 7 && !k->zwrite);
     int          s[4] = { X_R8, X_R9, X_R10, X_R11 };
-    int          needw;
+    int          needw, sfail = -1, zfail = -1, nj = 0, next[8], over;
 
     if (!nv15_jit_x64_can(k))
         return 0;
     nv15_jit_x64_plan(k, &p);
-    needw = (p.reads & 0x300) || p.fog;
+    /* edge weights: textures, fog, and colour, which nv15_jit_pcol reads on a perspective triangle */
+    needw = (p.reads & 0x300) || p.fog || (!k->flat && (p.reads & 0x30));
     nv_x64_prologue(&b);
     nv_x64_load(&b, 1, X_R12, X_BX, NV_ROW(vram));
     nv_x64_load(&b, 0, X_R13, X_BX, NV_ROW(vmask));
@@ -752,6 +935,10 @@ nv15_jit_x64_emit(uint8_t *code, int cap, const nv_dkey_t *k)
             nv_x64_shr(&b, 0, X_CX, 8);
         }
         nv_x64_load(&b, 0, X_BP, X_BX, NV_ROW(q[8]));
+        if (k->zbpp == 2) {
+            nv_x64_add_imm(&b, 0, X_BP, NV_Z16_SUB_HALF);
+            nv_x64_shr(&b, 0, X_BP, NV_Z16_SUB_SHIFT);
+        }
         nv_x64_cmp_rr(&b, 0, X_BP, X_CX); /* z against the stored zs, unsigned */
         fail[1] = nv15_jit_x64_failjmp(&b, zf);
         if (k->zwrite) {
@@ -768,6 +955,42 @@ nv15_jit_x64_emit(uint8_t *code, int cap, const nv_dkey_t *k)
         }
     }
 
+    /* stencil and depth tests, then one store of the Z24S8 word; the word as found stays at [rsp + zw] */
+    if (k->sten) {
+        nv15_jit_x64_zaddr(&b);
+        nv_x64_load(&b, 0, X_CX, X_DX, 0);
+        nv_x64_store(&b, 0, X_CX, X_SP, NV_X64_ZW);
+        if ((k->sfunc & 7) != 7) {
+            nv_x64_mov_rr(&b, 0, X_BP, X_CX);
+            nv_x64_and_imm(&b, 0, X_BP, (int32_t) k->smask);
+            nv_x64_mov_imm32(&b, X_CX, k->sref & k->smask);
+            nv_x64_cmp_rr(&b, 0, X_CX, X_BP); /* ref & mask against stored & mask, unsigned */
+            sfail = nv15_jit_x64_failjmp(&b, (int) k->sfunc);
+        }
+        if (k->ztest && zf != 7) {
+            nv_x64_load(&b, 0, X_CX, X_SP, NV_X64_ZW);
+            nv_x64_shr(&b, 0, X_CX, 8);
+            nv_x64_load(&b, 0, X_BP, X_BX, NV_ROW(q[8]));
+            nv_x64_cmp_rr(&b, 0, X_BP, X_CX);
+            zfail = nv15_jit_x64_failjmp(&b, zf);
+        }
+        if (k->ztest && k->zwrite) {
+            nv_x64_load(&b, 0, X_BP, X_BX, NV_ROW(q[8]));
+            nv_x64_shl(&b, 0, X_BP, 8);
+            nv_x64_load(&b, 0, X_CX, X_SP, NV_X64_ZW);
+            nv_x64_and_imm(&b, 0, X_CX, 255);
+            nv_x64_or_rr(&b, 0, X_BP, X_CX);
+        } else
+            nv_x64_load(&b, 0, X_BP, X_SP, NV_X64_ZW);
+        nv15_jit_x64_sop(&b, k, k->szpass);
+        if ((k->ztest && k->zwrite) || nv15_jit_x64_sop_writes(k->szpass, k->swmask)) {
+            /* nv_x64_here reads b.len: the store must be emitted before the patch is called */
+            int same = nv15_jit_x64_zstore(&b);
+
+            nv_x64_here(&b, same);
+        }
+    }
+
     if (!k->atest)
         nv15_jit_x64_combine(&b, k, &p, s);
 
@@ -775,31 +998,35 @@ nv15_jit_x64_emit(uint8_t *code, int cap, const nv_dkey_t *k)
     nv_x64_load(&b, 0, X_AX, X_BX, NV_ROW(ca));
     nv_x64_and_rr(&b, 0, X_AX, X_R13);
     if (k->blend) {
+        uint32_t fs = k->bsrc, fd = k->bdst;
+
         nv_x64_mov_rr(&b, 1, X_DX, X_AX);
         nv_x64_add_rr(&b, 1, X_DX, X_R12);
-        nv_x64_load(&b, 0, X_BP, X_DX, 0); /* old */
-        nv_x64_mov_rr(&b, 0, X_CX, X_R11); /* ecx = source alpha, unchanged by channel 3 */
+        if (k->cfmt == NV_RT_FMT_R5G6B5)
+            nv_x64_movzx16_load(&b, X_BP, X_DX, 0); /* old */
+        else
+            nv_x64_load(&b, 0, X_BP, X_DX, 0);
+        nv_x64_mov_rr(&b, 0, X_CX, X_R11); /* source alpha, kept while channel 3 changes r11 */
         nv_x64_store(&b, 0, X_CX, X_SP, 0);
-        for (int i = 0; i < 4; i++) {
-            if (i < 3)
-                nv_x64_chan(&b, X_DX, X_BP, 16 - 8 * i);
-            else if (k->cfmt == 8)
-                nv_x64_chan(&b, X_DX, X_BP, 24);
-            else
-                nv_x64_mov_imm32(&b, X_DX, 255);
-            if (k->bsrc == 0x0306)
-                nv_x64_mul255(&b, s[i], X_DX);
-            else if (k->bsrc == 0x0302) {
-                nv_x64_load(&b, 0, X_CX, X_SP, 0);
-                nv_x64_mul255(&b, s[i], X_CX);
-                nv_x64_mov_imm32(&b, X_AX, 255);
-                nv_x64_sub_rr(&b, 0, X_AX, X_CX);
+        /* only A8R8G8B8 stores alpha, so the other formats skip channel 3 */
+        for (int i = 0; i < ((k->cfmt == NV_RT_FMT_A8R8G8B8) ? 4 : 3); i++) {
+            nv15_jit_x64_dchan(&b, k, i);
+            if (fd > NV_GL_ONE)
+                nv15_jit_x64_factor(&b, k, fd, s[i], X_AX);
+            if (fs > NV_GL_ONE)
+                nv15_jit_x64_factor(&b, k, fs, s[i], X_CX);
+            if (fd == NV_GL_ZERO)
+                nv_x64_xor_rr(&b, 0, X_DX, X_DX);
+            else if (fd > NV_GL_ONE)
                 nv_x64_mul255(&b, X_DX, X_AX);
+            if (fs == NV_GL_ZERO)
+                nv_x64_xor_rr(&b, 0, s[i], s[i]);
+            else if (fs > NV_GL_ONE)
+                nv_x64_mul255(&b, s[i], X_CX);
+            if (fd != NV_GL_ZERO) {
                 nv_x64_add_rr(&b, 0, s[i], X_DX);
-                nv_x64_min255(&b, s[i], X_CX);
-            } else {
-                nv_x64_add_rr(&b, 0, s[i], X_DX);
-                nv_x64_min255(&b, s[i], X_CX);
+                if (fs != NV_GL_ZERO)
+                    nv_x64_min255(&b, s[i], X_CX);
             }
         }
         nv_x64_load(&b, 0, X_AX, X_BX, NV_ROW(ca));
@@ -807,37 +1034,110 @@ nv15_jit_x64_emit(uint8_t *code, int cap, const nv_dkey_t *k)
     }
 
     /* pack, store, mark, count */
-    nv_x64_mov_rr(&b, 0, X_CX, s[0]);
-    nv_x64_shl(&b, 0, X_CX, 16);
-    nv_x64_mov_rr(&b, 0, X_DX, s[1]);
-    nv_x64_shl(&b, 0, X_DX, 8);
-    nv_x64_or_rr(&b, 0, X_CX, X_DX);
-    nv_x64_or_rr(&b, 0, X_CX, s[2]);
-    if (k->cfmt == 8) {
-        nv_x64_mov_rr(&b, 0, X_DX, s[3]);
-        nv_x64_shl(&b, 0, X_DX, 24);
+    if (k->cfmt == NV_RT_FMT_R5G6B5 && k->dither) {
+        /* nv15_dither565 on each channel: ebp = dth[(ca / 2) mod 4], R and B (32 c + 2 ebp) >> 8 up to 31,
+           G (32 c + ebp) >> 7 up to 63 */
+        nv_x64_mov_rr(&b, 0, X_BP, X_AX);
+        nv_x64_shr(&b, 0, X_BP, 1);
+        nv_x64_and_imm(&b, 0, X_BP, 3);
+        nv_x64_shl(&b, 0, X_BP, 2);
+        nv_x64_add_rr(&b, 1, X_BP, X_BX);
+        nv_x64_load(&b, 0, X_BP, X_BP, NV_ROW(dth[0]));
+        for (int i = 0; i < 3; i++) {
+            int r = (i == 0) ? X_CX : X_DX, top = (i == 1) ? 63 : 31;
+
+            nv_x64_mov_rr(&b, 0, r, s[i]);
+            nv_x64_shl(&b, 0, r, 5);
+            nv_x64_add_rr(&b, 0, r, X_BP);
+            if (i != 1)
+                nv_x64_add_rr(&b, 0, r, X_BP);
+            nv_x64_shr(&b, 0, r, (i == 1) ? 7 : 8);
+            nv_x64_mov_imm32(&b, s[i], (uint32_t) top);
+            nv_x64_cmp_imm(&b, 0, r, top);
+            nv_x64_cmov(&b, 0xf, 0, r, s[i]); /* cmovg */
+            if (i == 0)
+                nv_x64_shl(&b, 0, X_CX, NV_PX565_R_SHIFT);
+            else {
+                if (i == 1)
+                    nv_x64_shl(&b, 0, X_DX, NV_PX565_G_SHIFT);
+                nv_x64_or_rr(&b, 0, X_CX, X_DX);
+            }
+        }
+        nv_x64_mov_rr(&b, 1, X_DX, X_AX);
+        nv_x64_add_rr(&b, 1, X_DX, X_R12);
+        nv_x64_store16(&b, X_CX, X_DX, 0);
+    } else if (k->cfmt == NV_RT_FMT_R5G6B5) {
+        nv_x64_mov_rr(&b, 0, X_CX, s[0]);
+        nv_x64_shr(&b, 0, X_CX, 3);
+        nv_x64_shl(&b, 0, X_CX, NV_PX565_R_SHIFT);
+        nv_x64_mov_rr(&b, 0, X_DX, s[1]);
+        nv_x64_shr(&b, 0, X_DX, 2);
+        nv_x64_shl(&b, 0, X_DX, NV_PX565_G_SHIFT);
         nv_x64_or_rr(&b, 0, X_CX, X_DX);
+        nv_x64_mov_rr(&b, 0, X_DX, s[2]);
+        nv_x64_shr(&b, 0, X_DX, 3);
+        nv_x64_or_rr(&b, 0, X_CX, X_DX);
+        nv_x64_mov_rr(&b, 1, X_DX, X_AX);
+        nv_x64_add_rr(&b, 1, X_DX, X_R12);
+        nv_x64_store16(&b, X_CX, X_DX, 0);
+    } else {
+        nv_x64_mov_rr(&b, 0, X_CX, s[0]);
+        nv_x64_shl(&b, 0, X_CX, 16);
+        nv_x64_mov_rr(&b, 0, X_DX, s[1]);
+        nv_x64_shl(&b, 0, X_DX, 8);
+        nv_x64_or_rr(&b, 0, X_CX, X_DX);
+        nv_x64_or_rr(&b, 0, X_CX, s[2]);
+        if (k->cfmt == NV_RT_FMT_A8R8G8B8) {
+            nv_x64_mov_rr(&b, 0, X_DX, s[3]);
+            nv_x64_shl(&b, 0, X_DX, 24);
+            nv_x64_or_rr(&b, 0, X_CX, X_DX);
+        }
+        nv_x64_mov_rr(&b, 1, X_DX, X_AX);
+        nv_x64_add_rr(&b, 1, X_DX, X_R12);
+        nv_x64_store(&b, 0, X_CX, X_DX, 0);
     }
-    nv_x64_mov_rr(&b, 1, X_DX, X_AX);
-    nv_x64_add_rr(&b, 1, X_DX, X_R12);
-    nv_x64_store(&b, 0, X_CX, X_DX, 0);
     nv_x64_mark(&b);
     nv_x64_load(&b, 0, X_AX, X_BX, NV_ROW(pixels));
     nv_x64_add_imm(&b, 0, X_AX, 1);
     nv_x64_store(&b, 0, X_AX, X_BX, NV_ROW(pixels));
 
-    /* the next pixel */
+    /* stencil and depth fail paths: their stencil op, then the next pixel */
     for (int i = 0; i < 2; i++)
         if (fail[i] >= 0)
-            nv_x64_here(&b, fail[i]);
+            next[nj++] = fail[i];
+    over = (sfail >= 0 || zfail >= 0) ? nv_x64_jmp(&b) : -1;
+    for (int i = 0; i < 2; i++) {
+        int      j  = i ? zfail : sfail;
+        uint32_t op = i ? k->szfail : k->sfail;
+
+        if (j < 0)
+            continue;
+        if (!nv15_jit_x64_sop_writes(op, k->swmask)) {
+            next[nj++] = j;
+            continue;
+        }
+        nv_x64_here(&b, j);
+        nv15_jit_x64_zaddr(&b);
+        nv_x64_load(&b, 0, X_BP, X_SP, NV_X64_ZW);
+        nv15_jit_x64_sop(&b, k, op);
+        next[nj++] = nv15_jit_x64_zstore(&b);
+        next[nj++] = nv_x64_jmp(&b);
+    }
+    if (over >= 0)
+        nv_x64_here(&b, over);
+
+    /* the next pixel */
+    for (int i = 0; i < nj; i++)
+        nv_x64_here(&b, next[i]);
     nv_x64_load(&b, 0, X_AX, X_BX, NV_ROW(ca));
-    nv_x64_add_imm(&b, 0, X_AX, 4);
+    nv_x64_add_imm(&b, 0, X_AX, (k->cfmt == NV_RT_FMT_R5G6B5) ? 2 : 4);
     nv_x64_store(&b, 0, X_AX, X_BX, NV_ROW(ca));
-    if (usez) {
+    if (usez || k->sten) {
         nv_x64_load(&b, 0, X_AX, X_BX, NV_ROW(za));
-        nv_x64_add_imm(&b, 0, X_AX, (int32_t) k->zbpp);
+        nv_x64_add_imm(&b, 0, X_AX, k->sten ? 4 : (int32_t) k->zbpp);
         nv_x64_store(&b, 0, X_AX, X_BX, NV_ROW(za));
-        nv_x64_dda(&b, 8);
+        if (usez || k->ztest)
+            nv_x64_dda(&b, 8);
     }
     if (needw) {
         nv_x64_load(&b, 1, X_DX, X_BX, NV_ROW(t));
@@ -846,11 +1146,23 @@ nv15_jit_x64_emit(uint8_t *code, int cap, const nv_dkey_t *k)
             nv_x64_op_load(&b, 0x01, 1, X_AX, X_BX, NV_ROW(w[0]) + 8 * i); /* add [w + 8i], rax */
         }
     }
-    if (!k->flat)
+    /* colour for the next pixel: nv15_jit_pcol on a perspective triangle, else the integer steps */
+    if (!k->flat && (p.reads & 0x30)) {
+        int lin, done;
+
+        nv_x64_load(&b, 0, X_AX, X_BX, NV_ROW(pcol));
+        nv_x64_cmp_imm(&b, 0, X_AX, 0);
+        lin = nv_x64_jcc(&b, 0x4); /* je */
+        nv_x64_mov_rr(&b, 1, NV_JIT_ABI_WIN ? X_CX : X_DI, X_BX);
+        nv_x64_call(&b, (const void *) nv15_jit_pcol);
+        done = nv_x64_jmp(&b);
+        nv_x64_here(&b, lin);
         for (int reg = 4; reg <= 5; reg++)
             if (p.reads & (1 << reg))
                 for (int c = 0; c < 4; c++)
                     nv_x64_dda(&b, 4 * (reg - 4) + c);
+        nv_x64_here(&b, done);
+    }
     nv_x64_sub_imm(&b, 1, X_R14, 1);
     nv_x64_patch(&b, nv_x64_jcc(&b, 0x5), top); /* jnz */
     nv_x64_epilogue(&b);

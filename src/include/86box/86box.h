@@ -196,6 +196,7 @@ extern int      force_43;                   /* (C) video */
 extern int      force_device_aspect;        /* (C) video */
 extern int      video_filter_method;        /* (C) video */
 extern int      video_vsync;                /* (C) video */
+extern int      video_refresh_cap;          /* (C) video */
 extern int      video_framerate;            /* (C) video */
 extern int      video_vk_device;            /* (C) video */
 extern double   video_gl_input_scale;       /* (C) OpenGL 3.x input scale */

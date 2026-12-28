@@ -1514,15 +1514,21 @@ svga_recalctimings(svga_t *svga)
         svga->y_add = 240;
 }
 
-/* Scan-out worker: copies 32 bpp linear lines to the bitmap on a worker thread for a card that turns it on. */
+/* Scan-out worker: copies 32 bpp and simple 8 bpp lines to the bitmap, and draws overlay lines, on its own thread. */
 #define SVGA_SO_MAX   4
 #define SVGA_SO_RING  4096
 #define SVGA_SO_BATCH 64
+
+#define SVGA_SO_COPY    0
+#define SVGA_SO_OVERLAY 1
 
 typedef struct svga_so_line_t {
     uint32_t *p;
     uint32_t  addr;
     int       n;
+    int       lin8;
+    int       kind;
+    uint64_t  job[SVGA_SO_JOB_BYTES / 8];
 } svga_so_line_t;
 
 typedef struct svga_so_t {
@@ -1560,6 +1566,15 @@ svga_so_copy(svga_t *svga, const svga_so_line_t *l)
     uint32_t  mask = svga->vram_display_mask;
     int       x;
 
+    if (l->kind == SVGA_SO_OVERLAY) {
+        svga->overlay_run(svga, p, l->job);
+        return;
+    }
+    if (l->lin8) {
+        for (x = 0; x < l->n; x++, addr++)
+            p[x] = svga->map8[svga->vram[addr & mask] & svga->dac_mask];
+        return;
+    }
     if (svga->lut_map) {
         for (x = 0; x < l->n; x++, addr += 4)
             p[x] = svga_lookup_lut_ram(svga, *(uint32_t *) &svga->vram[addr & mask] & 0xffffff);
@@ -1605,6 +1620,18 @@ svga_scanout_drain(svga_t *svga)
     thread_set_event(so->wake);
     while (__atomic_load_n(&so->tail, __ATOMIC_ACQUIRE) != so->head)
         thread_wait_event(so->done, 1);
+}
+
+/* Finish the queued lines of every card: called before a monitor's bitmap, which they are copied to, is freed. */
+void
+svga_scanout_drain_all(void)
+{
+    int i;
+
+    for (i = 0; i < SVGA_SO_MAX; i++) {
+        if (svga_so[i] != NULL)
+            svga_scanout_drain(svga_so[i]->svga);
+    }
 }
 
 void
@@ -1653,17 +1680,110 @@ svga_so_close(svga_t *svga)
     free(so);
 }
 
-/* The 32 bpp linear line render with its copy queued: returns 0 when the line must be drawn here. */
+/* An 8 bpp highres line that is one palette lookup per VRAM byte. */
+static int
+svga_so_lin8(svga_t *svga)
+{
+    if ((svga->render != svga_render_8bpp_highres) || svga->packed_4bpp || svga->ati_4color || svga->half_pixel ||
+        (svga->plane_mask != 0x0f) || svga->render_line_offset)
+        return 0;
+    if (!svga->disable_blink && (svga->attrregs[0x10] & 0x08))
+        return 0;
+    if (svga->packed_chain4)
+        return 1;
+    return !(svga->seqregs[0x01] & 0x14) && !(svga->crtc[0x17] & 0x08) && !(svga->crtc[0x14] & 0x20);
+}
+
+/* SVGA_SO_CHECK=<file>: draws each 8 bpp worker line on this thread too and counts the differences. */
+static FILE    *svga_so_chk_f;
+static int      svga_so_chk_on = -1;
+static uint64_t svga_so_chk_lines;
+static uint64_t svga_so_chk_bad;
+static uint64_t svga_so_chk_raced;
+static uint64_t svga_so_chk_unstable;
+static uint32_t svga_so_chk_px[4096];
+static char     svga_so_chk_last[160];
+void (*svga_so_check_quiesce)(svga_t *svga);
+
+static int
+svga_so_check8_diff(svga_t *svga, const uint32_t *p, uint32_t addr, int n, int *at)
+{
+    int x;
+
+    for (x = 0; x < n; x++) {
+        if (p[x] != svga->map8[svga->vram[(addr + x) & svga->vram_display_mask] & svga->dac_mask]) {
+            *at = x;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int
+svga_so_check8(svga_t *svga, uint32_t *p, int n)
+{
+    const char *path;
+    uint32_t    addr = svga->memaddr;
+    int         x;
+    int         bad = 0;
+
+    if (svga_so_chk_on < 0) {
+        path           = getenv("SVGA_SO_CHECK");
+        svga_so_chk_on = (path != NULL) && *path;
+        if (svga_so_chk_on)
+            svga_so_chk_f = fopen(path, "w");
+    }
+    if (!svga_so_chk_on || (n > 4096))
+        return 0;
+    if (svga_so_check_quiesce)
+        svga_so_check_quiesce(svga);
+    for (x = 0; x < n; x++, addr++)
+        svga_so_chk_px[x] = svga->map8[svga->vram[addr & svga->vram_display_mask] & svga->dac_mask];
+    svga->render(svga);
+    if (svga->lastline_draw != svga->displine)
+        return 1;
+    for (x = 0; x < n; x++)
+        bad |= (p[x] != svga_so_chk_px[x]);
+    svga_so_chk_lines++;
+    if (bad) {
+        int at = 0;
+
+        if (!svga_so_check8_diff(svga, p, addr - n, n, &at))
+            svga_so_chk_raced++;
+        else {
+            uint32_t post = svga->map8[svga->vram[(addr - n + at) & svga->vram_display_mask] & svga->dac_mask];
+
+            svga_so_chk_bad++;
+            svga_so_chk_unstable += (post != svga_so_chk_px[at]);
+            snprintf(svga_so_chk_last, sizeof(svga_so_chk_last),
+                     "last line %d x %d drawn %08x copy %08x before %08x addr %08x\n", svga->displine, at, p[at],
+                     post, svga_so_chk_px[at], (addr - n) & svga->vram_display_mask);
+        }
+    }
+    if (svga_so_chk_f && (bad || !(svga_so_chk_lines & 1023))) {
+        rewind(svga_so_chk_f);
+        fprintf(svga_so_chk_f, "svga_so_check lines %llu differ %llu raced %llu unstable %llu hdisp %d\n%s",
+                (unsigned long long) svga_so_chk_lines, (unsigned long long) svga_so_chk_bad,
+                (unsigned long long) svga_so_chk_raced, (unsigned long long) svga_so_chk_unstable, n,
+                svga_so_chk_last);
+        fflush(svga_so_chk_f);
+    }
+    return 1;
+}
+
+/* The 32 bpp linear or plain 8 bpp line render with its copy queued: returns 0 when the line must be drawn here. */
 static int
 svga_so_line(svga_t *svga, svga_so_t *so)
 {
     int      y = svga->displine + svga->y_add;
     int      n;
+    int      lin8;
     uint32_t h;
     uint32_t changed_addr;
 
-    if ((svga->render != svga_render_32bpp_highres) || svga->force_old_addr || svga->remap_required ||
-        svga->scrollcache || svga->hwcursor_on || svga->dac_hwcursor_on || svga->overlay_on)
+    lin8 = svga_so_lin8(svga);
+    if (((svga->render != svga_render_32bpp_highres) && !lin8) || svga->force_old_addr || svga->remap_required ||
+        svga->scrollcache || svga->hwcursor_on || svga->dac_hwcursor_on || (svga->overlay_on && !svga->overlay_run))
         return 0;
     if ((y < 0) || (svga->monitor->target_buffer->line[y] == NULL))
         return 1;
@@ -1676,20 +1796,49 @@ svga_so_line(svga_t *svga, svga_so_t *so)
     if (!svga->changedvram[changed_addr >> 12] && !svga->changedvram[(changed_addr >> 12) + 1] && !svga->fullchange)
         return 1;
 
+    /* The copy stops before the last pixel, which the overscan fill writes. */
+    n = svga->hdisp;
+    if (lin8 && svga_so_check8(svga, &svga->monitor->target_buffer->line[y][svga->x_add], n))
+        return 1;
+
     if (svga->firstline_draw == 2000)
         svga->firstline_draw = svga->displine;
     svga->lastline_draw = svga->displine;
 
-    /* The copy stops before the last pixel, which the overscan fill writes. */
-    n = svga->hdisp;
     so->q[h & (SVGA_SO_RING - 1)].p    = &svga->monitor->target_buffer->line[y][svga->x_add];
     so->q[h & (SVGA_SO_RING - 1)].addr = svga->memaddr;
     so->q[h & (SVGA_SO_RING - 1)].n    = n;
+    so->q[h & (SVGA_SO_RING - 1)].lin8 = lin8;
+    so->q[h & (SVGA_SO_RING - 1)].kind = SVGA_SO_COPY;
     __atomic_store_n(&so->head, h + 1, __ATOMIC_RELEASE);
     if (((h + 1) & (SVGA_SO_BATCH - 1)) == 0)
         thread_set_event(so->wake);
 
-    svga->memaddr = (svga->memaddr + ((n + 1) << 2)) & svga->vram_display_mask;
+    /* the indexed render steps 4 bytes per 4 pixels for x = 0 to hdisp; the 32 bpp one 4 bytes per pixel */
+    if (lin8)
+        svga->memaddr = (svga->memaddr + (((n >> 2) + 1) << 2)) & svga->vram_display_mask;
+    else
+        svga->memaddr = (svga->memaddr + ((n + 1) << 2)) & svga->vram_display_mask;
+    return 1;
+}
+
+/* Queues the overlay of display line y on the worker, after the line: returns 0 when it must be drawn here. */
+static int
+svga_so_overlay(svga_t *svga, svga_so_t *so, int y)
+{
+    uint32_t h = so->head;
+
+    if ((h - __atomic_load_n(&so->tail, __ATOMIC_ACQUIRE)) >= SVGA_SO_RING)
+        return 0;
+    if ((y < 0) || (svga->monitor->target_buffer->line[y] == NULL))
+        return 1;
+    if (!svga->overlay_prep(svga, y, so->q[h & (SVGA_SO_RING - 1)].job))
+        return 1;
+    so->q[h & (SVGA_SO_RING - 1)].p    = svga->monitor->target_buffer->line[y];
+    so->q[h & (SVGA_SO_RING - 1)].kind = SVGA_SO_OVERLAY;
+    __atomic_store_n(&so->head, h + 1, __ATOMIC_RELEASE);
+    if (((h + 1) & (SVGA_SO_BATCH - 1)) == 0)
+        thread_set_event(so->wake);
     return 1;
 }
 
@@ -1721,8 +1870,14 @@ svga_do_render(svga_t *svga)
     }
 
     if (svga->overlay_on) {
-        if (!svga->override && on_bitmap && svga->overlay_draw)
-            svga->overlay_draw(svga, svga->displine + svga->y_add);
+        so = (svga->overlay_run && svga->overlay_prep) ? svga_so_find(svga) : NULL;
+        if (!svga->override && on_bitmap && ((so == NULL) || !svga_so_overlay(svga, so, svga->displine + svga->y_add))) {
+            /* drawn here: the worker's queued lines, this one's copy included, go first */
+            if (so != NULL)
+                svga_scanout_drain(svga);
+            if (svga->overlay_draw)
+                svga->overlay_draw(svga, svga->displine + svga->y_add);
+        }
         svga->overlay_on--;
         if (svga->overlay_on && svga->interlace)
             svga->overlay_on--;
@@ -1809,6 +1964,25 @@ svga_skip_repeated_line(svga_t *svga)
         return 0;
 
     return svga->linecountff || (!text && (svga->scanline != 0));
+}
+
+/*Holds the display in vertical blank until 1 / video_refresh_cap s have passed since the last frame start.*/
+static void
+svga_refresh_hold(svga_t *svga)
+{
+    uint64_t now = timer_get_ts_int(&svga->timer);
+    uint64_t period;
+    uint64_t elapsed;
+
+    if (video_refresh_cap > 0) {
+        period  = (TIMER_USEC * (uint64_t) (1000000 / video_refresh_cap)) >> 32;
+        elapsed = now - svga->frame_ts;
+        if (elapsed < period) {
+            timer_advance_u64(&svga->timer, (period - elapsed) << 32);
+            now += period - elapsed;
+        }
+    }
+    svga->frame_ts = now;
 }
 
 void
@@ -2024,6 +2198,8 @@ svga_poll(void *priv)
             }
         }
         if (svga->vc == svga->dispend) {
+            /* Every displayed line is read from VRAM before the vblank lets the guest flip and reuse the buffer. */
+            svga_scanout_drain(svga);
             if (svga->vert_int_update && (svga->crtc[0x11] & 0x10)) {
                 svga->vert_int = 1;
                 svga->vert_int_update(svga);
@@ -2145,6 +2321,8 @@ svga_poll(void *priv)
 
             svga->overlay_on    = 0;
             svga->overlay_latch = svga->overlay;
+
+            svga_refresh_hold(svga);
         }
         if (svga->scanline == (svga->crtc[10] & 31))
             svga->cursorvisible = 1;
@@ -2624,9 +2802,20 @@ svga_read_common(uint32_t addr, uint8_t linear, void *priv)
     return ret;
 }
 
+/* Counts a CPU write through the legacy window, for the card's debug log. */
+static inline void
+svga_count_win_write(svga_t *svga, uint32_t addr)
+{
+    svga->win_wr_n++;
+    if ((addr & 0x1ffff) >= 0x18000)
+        svga->win_wr_b8_n++;
+    svga->win_wr_last = addr;
+}
+
 void
 svga_write(uint32_t addr, uint8_t val, void *priv)
 {
+    svga_count_win_write((svga_t *) priv, addr);
     svga_write_common(addr, val, 0, priv);
 }
 
@@ -3062,6 +3251,7 @@ svga_writew_common(uint32_t addr, uint16_t val, uint8_t linear, void *priv)
 void
 svga_writew(uint32_t addr, uint16_t val, void *priv)
 {
+    svga_count_win_write((svga_t *) priv, addr);
     svga_writew_common(addr, val, 0, priv);
 }
 
@@ -3139,6 +3329,7 @@ svga_writel_common(uint32_t addr, uint32_t val, uint8_t linear, void *priv)
 void
 svga_writel(uint32_t addr, uint32_t val, void *priv)
 {
+    svga_count_win_write((svga_t *) priv, addr);
     svga_writel_common(addr, val, 0, priv);
 }
 

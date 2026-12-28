@@ -144,6 +144,8 @@ typedef struct svga_t {
     int pan_latched; /* panning latched at the end of vertical retrace this frame */
     int render_line_offset;
     int start_retrace_latch;
+    /*Timer tick of the last frame start, for the refresh cap.*/
+    uint64_t frame_ts;
     int vga_mode;
     int half_pixel;
     int clock_multiplier;
@@ -215,6 +217,11 @@ typedef struct svga_t {
     void (*dac_hwcursor_draw)(struct svga_t *svga, int displine);
 
     void (*overlay_draw)(struct svga_t *svga, int displine);
+
+    /* Optional split of overlay_draw for the scan-out worker: overlay_prep fills a job on the emulation thread, 0
+       for none, and overlay_run draws it on the worker. */
+    int  (*overlay_prep)(struct svga_t *svga, int displine, void *job);
+    void (*overlay_run)(struct svga_t *svga, uint32_t *line, const void *job);
 
     void (*vblank_start)(struct svga_t *svga);
 
@@ -292,6 +299,10 @@ typedef struct svga_t {
     uint8_t colournocare;
     uint8_t dac_mask;
     uint8_t dac_status;
+    /* CPU writes through the A0000-BFFFF window: all, those at B8000 and up, and the last address */
+    uint32_t win_wr_n;
+    uint32_t win_wr_b8_n;
+    uint32_t win_wr_last;
     uint8_t dpms;
     uint8_t color_2bpp;
     uint8_t ksc5601_sbyte_mask;
@@ -407,6 +418,7 @@ extern void     xga_recalctimings(svga_t *svga);
 
 extern uint32_t svga_decode_addr(svga_t *svga, uint32_t addr, int write);
 
+extern uint32_t svga_conv_16to32(struct svga_t *svga, uint16_t color, uint8_t bpp);
 extern int  svga_init(const device_t *info, svga_t *svga, void *priv, int memsize,
                       void (*recalctimings_ex)(struct svga_t *svga),
                       uint8_t (*video_in)(uint16_t addr, void *priv),
@@ -417,6 +429,9 @@ extern void svga_recalctimings(svga_t *svga);
 extern void svga_vert_int_crtc_write(svga_t *svga);
 extern int  svga_vert_int_active(const svga_t *svga);
 extern void svga_close(svga_t *svga);
+/* Set by a card whose engine writes VRAM off the emulation thread; SVGA_SO_CHECK calls it so a line is compared
+   against still VRAM. */
+extern void (*svga_so_check_quiesce)(svga_t *svga);
 
 uint8_t  svga_read(uint32_t addr, void *priv);
 uint16_t svga_readw(uint32_t addr, void *priv);
@@ -463,8 +478,10 @@ enum {
 uint32_t svga_lookup_lut_ram(svga_t* svga, uint32_t val);
 
 /* Scan-out worker: 32 bpp linear lines are copied to the target bitmap by a worker thread. */
+#define SVGA_SO_JOB_BYTES 64
 extern void svga_scanout_async(svga_t *svga);
 extern void svga_scanout_drain(svga_t *svga);
+extern void svga_scanout_drain_all(void);
 
 /* We need a way to add a device with a pointer to a parent device so it can attach itself to it, and
    possibly also a second ATi 68860 RAM DAC type that auto-sets SVGA render on RAM DAC render change. */

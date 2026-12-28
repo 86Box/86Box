@@ -36,6 +36,9 @@ typedef struct nv15_gpu_tex_t {
     uint32_t lofs[12];
 } nv15_gpu_tex_t;
 
+/* lod bit of a unit that is not on, set when the driver turned it off: the kernel reads the unit as white */
+#define NV_GPU_TEX_OFF_WHITE 0x10000
+
 /* Set-up triangle as the kernel reads it; layout matches struct Tri of vid_nv15_gpu_tri.comp. */
 typedef struct nv15_gpu_tri_t {
     int64_t        area, dx[3], dy[3];
@@ -50,20 +53,25 @@ typedef struct nv15_gpu_tri_t {
     uint32_t       cbase, zbase, fmt, cpitch, zpitch, cbpp, zbpp, swz, lw, lh;
     nv15_gpu_tex_t tx[2];
     float          twf[36];
+    uint64_t       td[12];  /* unit k, x then y, s t q: index 6 k + 3 a + c, the triangle's steps, double bits */
+    float          tdf[24]; /* td j as a float pair, high then low, at 2 j */
 } nv15_gpu_tri_t;
 
 #define NV15_GPU_TRI_FLAT 1u
 #define NV15_GPU_TRI_WBUF 2u
 #define NV15_GPU_TRI_TL0  4u  /* edge 0 is top or left; TL1 and TL2 follow */
 #define NV15_GPU_TRI_NOZ  32u /* no depth surface */
-#define NV15_GPU_TRI_FUV0 64u /* unit 0's twf pairs are in the float-pair range: zero or 2^-50 to 2^50 in size */
+#define NV15_GPU_TRI_FUV0 64u /* unit 0's twf and tdf pairs are in the float-pair range: zero or 2^-50 to 2^50 in size */
 #define NV15_GPU_TRI_FUV1 128u
 
 /* Pixel-stage registers of one interned draw state */
 typedef struct nv15_gpu_state_t {
     uint32_t ia[2], ic[2], kc[2], oa[2], oc[2], f0, f1, fogc, fogon;
     uint32_t atest, afunc, aref, ztest, zfunc, zwrite, blend, bsf, bdf, bkc, beq, mask;
-    uint32_t pad[6];
+    uint32_t dither; /* DITHER_ENABLE: 16 bpp targets write each masked colour channel through the 4x4 pattern */
+    /* stencil, on Z24S8 targets only: STENCIL_ENABLE, FUNC_FUNC, then FUNC_REF | FUNC_MASK << 8 | write mask << 16,
+       OP_FAIL, OP_ZFAIL | OP_ZPASS << 16 */
+    uint32_t son, sfunc, sref, sfail, szop;
 } nv15_gpu_state_t;
 
 #define NV15_GPU_MAX_TRIS   16384
@@ -92,6 +100,10 @@ extern int nv15_gpu_rects(nv15_gpu_t *g, const nv15_gpu_rect_t *r, uint32_t n);
 extern nv15_gpu_tri_t   *nv15_gpu_tri_buf(nv15_gpu_t *g, int slot);
 extern nv15_gpu_state_t *nv15_gpu_state_buf(nv15_gpu_t *g, int slot);
 
+/* Whether the slot's next batch holds a stencil-test triangle: 0 runs the pipeline built without the stencil code.
+   A slot starts at 1. */
+extern void nv15_gpu_tri_stencil(nv15_gpu_t *g, int slot, int on);
+
 /* Queue triangles 0 to n - 1 of the slot without waiting; 0 when the caller must draw them. One submitting thread. */
 extern int nv15_gpu_tris_submit(nv15_gpu_t *g, int slot, uint32_t n, uint32_t nrec, int x0, int y0, int x1, int y1);
 
@@ -112,7 +124,7 @@ extern void nv15_gpu_tri_verified(nv15_gpu_t *g, uint64_t bytes, uint64_t bad);
 /* Statistics line through the log function */
 extern void nv15_gpu_stats(nv15_gpu_t *g);
 
-/* The dispatch timing as key=value lines for the perf RMM space; returns the length written. */
+/* The dispatch timing as key=value lines; returns the length written. */
 extern int nv15_gpu_perf_text(nv15_gpu_t *g, char *buf, int size);
 
 /* Zero the dispatch timing. */

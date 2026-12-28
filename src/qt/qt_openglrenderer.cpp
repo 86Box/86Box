@@ -861,7 +861,7 @@ OpenGLRenderer::OpenGLRenderer(QWidget *parent)
 #endif
     format.setProfile(QSurfaceFormat::OpenGLContextProfile::CoreProfile);
     format.setRenderableType(QSurfaceFormat::OpenGL);
-    format.setSwapInterval(video_vsync ? 1 : 0);
+    format.setSwapInterval((video_vsync || video_refresh_cap) ? 1 : 0);
     format.setAlphaBufferSize(0);
 
     setFormat(format);

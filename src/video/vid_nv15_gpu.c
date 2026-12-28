@@ -18,6 +18,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <86box/86box.h>
+#include <86box/path.h>
+#include <86box/plat.h>
 #include <86box/vid_nv15_gpu.h>
 
 int
@@ -115,6 +118,7 @@ nv_setenv(const char *k, const char *v)
         X(vkEndCommandBuffer)                       \
         X(vkQueueSubmit)                            \
         X(vkWaitForFences)                          \
+        X(vkGetFenceStatus)                         \
         X(vkResetFences)                            \
         X(vkDeviceWaitIdle)                         \
         X(vkCreateQueryPool)                        \
@@ -146,6 +150,14 @@ static struct {
 #define NV_BIN_MAX_TILES 65536
 #define NV_BIN_WORDS     (1u << 20)
 
+/* One slice of the wait for a triangle dispatch */
+#define NV_FENCE_SLICE_NS 2000000000ull
+
+/* Path counters of the triangle kernel, NST in vid_nv15_gpu_tri.comp, kept in counts after the records */
+#define NV_NST 16
+static const char *const nv_st_name[NV_NST] = { "test",  "in",    "wbuf",  "zrej", "gour", "texu", "lod",   "twf",
+                                                "twff",  "twd",   "texel", "dxt",  "fog",  "arej", "blend", "write" };
+
 struct nv15_gpu_t {
     int             mode;
     nv15_gpu_log_fn log;
@@ -161,12 +173,16 @@ struct nv15_gpu_t {
     VkDeviceMemory        vmem, rmem, tmem[NV15_GPU_SLOTS], smem[NV15_GPU_SLOTS], cmem[NV15_GPU_SLOTS];
     int                   bin_mode; /* NV15_GPU_BIN: 0 every tile walks every triangle, 1 and 2 tile lists */
     int                   host_uncached; /* host buffers that fell back to a memory type without HOST_CACHED */
+    int                   stats;         /* NV15_GPU_STATS: the triangle kernel sums its path counters */
     VkBuffer              bbuf[NV15_GPU_SLOTS];
     VkDeviceMemory        bmem[NV15_GPU_SLOTS];
     uint32_t             *bmap[NV15_GPU_SLOTS];
     nv15_gpu_rect_t      *rmap;
     nv15_gpu_tri_t       *tmap[NV15_GPU_SLOTS];
     nv15_gpu_state_t     *smap[NV15_GPU_SLOTS];
+    uint32_t              sub_ny[NV15_GPU_SLOTS];
+    uint32_t              sub_pc[NV15_GPU_SLOTS][7]; /* push constants of the slot's dispatch */
+    int                   stuck;                     /* stuck dispatch written to a file */
     uint32_t             *cmap[NV15_GPU_SLOTS];
     uint32_t              t_nrec[NV15_GPU_SLOTS];
     int                   has_i64, has_f64;
@@ -174,6 +190,8 @@ struct nv15_gpu_t {
     VkDescriptorSetLayout dsl;
     VkPipelineLayout      pl;
     VkPipeline            rect_pipe, tri_pipe;
+    VkPipeline            tri_pipe_ns;              /* the triangle kernel with STENCIL_ON false */
+    int                   t_sten[NV15_GPU_SLOTS];   /* the slot's next batch tests stencil */
     VkDescriptorPool      dpool;
     /* index NV15_GPU_SLOTS is the rect kernel's, the others one per triangle slot */
     VkDescriptorSet       ds[NV15_GPU_SLOTS + 1];
@@ -185,6 +203,7 @@ struct nv15_gpu_t {
     uint64_t t_batches, t_tris, t_px, t_fallbacks, tv_bytes, tv_bad;
     uint64_t p_tris, p_px, p_tiles; /* triangle dispatches since the perf reset: triangles, pixels, 8 by 8 tiles */
     uint64_t p_bin_n, p_bin_ent;    /* of those, dispatches with tile lists and their tile-triangle entries */
+    uint64_t p_st[NV_NST];          /* of those, the kernel's path counters when stats is on */
 
     /* Per-slot dispatch timing for nv15_gpu_perf_text; index NV15_GPU_SLOTS is the rect kernel's. */
     VkQueryPool qpool;
@@ -499,7 +518,7 @@ nv_rect_buffer(nv15_gpu_t *g)
                             (void **) &g->tmap[k])
             || !nv_host_buffer(g, sizeof(nv15_gpu_state_t) * NV15_GPU_MAX_STATES, &g->sbuf[k], &g->smem[k],
                                (void **) &g->smap[k])
-            || !nv_host_buffer(g, sizeof(uint32_t) * NV15_GPU_MAX_RECS, &g->cbuf[k], &g->cmem[k],
+            || !nv_host_buffer(g, sizeof(uint32_t) * (NV15_GPU_MAX_RECS + NV_NST), &g->cbuf[k], &g->cmem[k],
                                (void **) &g->cmap[k])
             || !nv_host_buffer(g, sizeof(uint32_t) * NV_BIN_WORDS, &g->bbuf[k], &g->bmem[k], (void **) &g->bmap[k]))
             return "triangle buffers failed";
@@ -511,7 +530,7 @@ nv_pipeline(nv15_gpu_t *g)
 {
     VkDescriptorSetLayoutBinding b[6];
     VkDescriptorSetLayoutCreateInfo dl  = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-    VkPushConstantRange             pcr = { VK_SHADER_STAGE_COMPUTE_BIT, 0, 24 };
+    VkPushConstantRange             pcr = { VK_SHADER_STAGE_COMPUTE_BIT, 0, 28 };
     VkPipelineLayoutCreateInfo      pli = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
     VkShaderModuleCreateInfo        smi = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
     VkComputePipelineCreateInfo     cpi = { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
@@ -559,10 +578,35 @@ nv_pipeline(nv15_gpu_t *g)
                        : g->safe_math ? sizeof(nv15_gpu_trisafe_spv)
                                       : sizeof(nv15_gpu_tri_spv);
         smi.pCode    = g->has_f64 ? nv15_gpu_tri64_spv : g->safe_math ? nv15_gpu_trisafe_spv : nv15_gpu_tri_spv;
+        /* TEST_DEBUG: NV15_GPU_SPV=FILE takes the triangle kernel from a SPIR-V file */
+        if (getenv("NV15_GPU_SPV")) {
+            static uint32_t words[1 << 17];
+            FILE           *sf = fopen(getenv("NV15_GPU_SPV"), "rb");
+            size_t          nw = sf ? fread(words, 4, sizeof(words) / 4, sf) : 0;
+
+            if (sf)
+                fclose(sf);
+            if (nw > 5 && nw < sizeof(words) / 4 && words[0] == 0x07230203u) {
+                smi.codeSize = nw * 4;
+                smi.pCode    = words;
+            }
+            g->log("NV15 GPU: triangle kernel file %s: %u words\n", getenv("NV15_GPU_SPV"), (unsigned) nw);
+        }
         if (nvk.vkCreateShaderModule(g->dev, &smi, NULL, &sm) == VK_SUCCESS) {
             cpi.stage.module = sm;
             if (nvk.vkCreateComputePipelines(g->dev, VK_NULL_HANDLE, 1, &cpi, NULL, &g->tri_pipe) != VK_SUCCESS)
                 g->tri_pipe = VK_NULL_HANDLE;
+            else {
+                /* the same kernel with specialisation constant 0, STENCIL_ON, false */
+                VkSpecializationMapEntry me  = { 0, 0, sizeof(VkBool32) };
+                VkBool32                 off = VK_FALSE;
+                VkSpecializationInfo     spi = { 1, &me, sizeof(off), &off };
+
+                cpi.stage.pSpecializationInfo = &spi;
+                if (nvk.vkCreateComputePipelines(g->dev, VK_NULL_HANDLE, 1, &cpi, NULL, &g->tri_pipe_ns) != VK_SUCCESS)
+                    g->tri_pipe_ns = VK_NULL_HANDLE;
+                cpi.stage.pSpecializationInfo = NULL;
+            }
             nvk.vkDestroyShaderModule(g->dev, sm, NULL);
         }
         if (!g->tri_pipe)
@@ -695,6 +739,8 @@ nv_destroy(nv15_gpu_t *g)
             nvk.vkDestroyPipeline(g->dev, g->rect_pipe, NULL);
         if (g->tri_pipe)
             nvk.vkDestroyPipeline(g->dev, g->tri_pipe, NULL);
+        if (g->tri_pipe_ns)
+            nvk.vkDestroyPipeline(g->dev, g->tri_pipe_ns, NULL);
         for (int k = 0; k < NV15_GPU_SLOTS; k++) {
             if (g->tbuf[k])
                 nvk.vkDestroyBuffer(g->dev, g->tbuf[k], NULL);
@@ -749,6 +795,8 @@ nv_unseat(nv15_gpu_t *g, uint8_t **vram, uint32_t vram_size)
     g->vram = NULL;
 }
 
+static void nv_replay(nv15_gpu_t *g, const char *file);
+
 nv15_gpu_t *
 nv15_gpu_init(int mode, uint8_t **vram, uint32_t vram_size, nv15_gpu_log_fn log)
 {
@@ -764,9 +812,13 @@ nv15_gpu_init(int mode, uint8_t **vram, uint32_t vram_size, nv15_gpu_log_fn log)
     g       = (nv15_gpu_t *) calloc(1, sizeof(*g));
     g->mode = mode;
     g->log  = log;
-    /* tile lists for the triangle kernel: NV15_GPU_BIN 1 walks each list in every lane, 2 in chunks of 64 */
-    g->bin_mode = getenv("NV15_GPU_BIN") ? atoi(getenv("NV15_GPU_BIN")) : 0;
+    for (int k = 0; k < NV15_GPU_SLOTS; k++)
+        g->t_sten[k] = 1;
+    /* tile lists for the triangle kernel: NV15_GPU_BIN 0 has every tile walk every triangle, 1, the default, walks
+       each tile's list in every lane, 2 in chunks of 64 */
+    g->bin_mode = getenv("NV15_GPU_BIN") ? atoi(getenv("NV15_GPU_BIN")) : 1;
     g->bin_mode = (g->bin_mode == 1 || g->bin_mode == 2) ? g->bin_mode : 0;
+    g->stats    = getenv("NV15_GPU_STATS") ? (atoi(getenv("NV15_GPU_STATS")) != 0) : 0;
     /* 16 KB pages on Apple silicon; the svga core reads 4 KB past the end */
     g->vram_size = vram_size;
     g->map_size  = (vram_size + 4096 + 16383) & ~16383u;
@@ -788,16 +840,22 @@ nv15_gpu_init(int mode, uint8_t **vram, uint32_t vram_size, nv15_gpu_log_fn log)
         free(g);
         return NULL;
     }
+    if (getenv("NV15_GPU_REPLAY")) {
+        /* the device may be stuck now, so nothing of it is freed */
+        nv_replay(g, getenv("NV15_GPU_REPLAY"));
+        log("NV15 GPU: off: replay run; the render workers draw\n");
+        return NULL;
+    }
     free(*vram);
     *vram = g->vram;
     log("NV15 GPU: on%s: solid rects%s run as compute dispatches, VRAM imported in place, %u KB, tile lists %d, "
-        "host buffers %s\n",
+        "path counters %d, host buffers %s\n",
         mode == NV15_GPU_VERIFY ? ", verify" : "",
         !g->tri_pipe     ? ""
         : g->has_f64     ? " and triangles, native doubles,"
         : g->safe_math   ? " and triangles, integer doubles, safe math,"
                          : " and triangles, integer doubles,",
-        g->map_size >> 10, g->bin_mode, g->host_uncached ? "uncached" : "cached");
+        g->map_size >> 10, g->bin_mode, g->stats, g->host_uncached ? "uncached" : "cached");
     return g;
 }
 
@@ -959,13 +1017,20 @@ nv_bin(nv15_gpu_t *g, int slot, uint32_t n, int x0, int y0, uint32_t nx, uint32_
     return sum ? (uint32_t) sum : 1;
 }
 
+void
+nv15_gpu_tri_stencil(nv15_gpu_t *g, int slot, int on)
+{
+    if (g && slot >= 0 && slot < NV15_GPU_SLOTS)
+        g->t_sten[slot] = on;
+}
+
 int
 nv15_gpu_tris_submit(nv15_gpu_t *g, int slot, uint32_t n, uint32_t nrec, int x0, int y0, int x1, int y1)
 {
     VkSubmitInfo    si = { VK_STRUCTURE_TYPE_SUBMIT_INFO };
     VkMemoryBarrier mb = { VK_STRUCTURE_TYPE_MEMORY_BARRIER };
     VkCommandBuffer cb;
-    uint32_t        pc[6], nx, ny, ent;
+    uint32_t        pc[7], nx, ny, ent;
 
     if (!g || !g->tri_pipe || slot < 0 || slot >= NV15_GPU_SLOTS || !n || n > NV15_GPU_MAX_TRIS
         || nrec > NV15_GPU_MAX_RECS || x1 < x0 || y1 < y0) {
@@ -975,6 +1040,8 @@ nv15_gpu_tris_submit(nv15_gpu_t *g, int slot, uint32_t n, uint32_t nrec, int x0,
     }
     cb = g->cb[slot];
     memset(g->cmap[slot], 0, sizeof(uint32_t) * (nrec ? nrec : 1));
+    if (g->stats)
+        memset(g->cmap[slot] + NV15_GPU_MAX_RECS, 0, sizeof(uint32_t) * NV_NST);
     pc[0] = n;
     pc[1] = g->vram_size - 1;
     pc[2] = (uint32_t) x0;
@@ -984,13 +1051,16 @@ nv15_gpu_tris_submit(nv15_gpu_t *g, int slot, uint32_t n, uint32_t nrec, int x0,
     ent   = g->bin_mode ? nv_bin(g, slot, n, x0, y0, nx, ny) : 0;
     pc[4] = nx;
     pc[5] = ent ? (uint32_t) g->bin_mode : 0u;
+    pc[6] = g->stats ? (uint32_t) NV15_GPU_MAX_RECS : 0u;
     if (ent) {
         g->p_bin_n++;
         g->p_bin_ent += ent;
     }
     nv_begin(cb);
     nv_ts_begin(g, cb, slot);
-    nvk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g->tri_pipe);
+    nvk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE,
+                          (!g->t_sten[slot] && g->tri_pipe_ns) ? g->tri_pipe_ns : g->tri_pipe);
+    g->t_sten[slot] = 1;
     nvk.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g->pl, 0, 1, &g->ds[slot], 0, NULL);
     nvk.vkCmdPushConstants(cb, g->pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
     nvk.vkCmdDispatch(cb, nx, ny, 1);
@@ -1002,6 +1072,8 @@ nv15_gpu_tris_submit(nv15_gpu_t *g, int slot, uint32_t n, uint32_t nrec, int x0,
     nvk.vkEndCommandBuffer(cb);
     si.commandBufferCount = 1;
     si.pCommandBuffers    = &cb;
+    memcpy(g->sub_pc[slot], pc, sizeof(pc));
+    g->sub_ny[slot]       = ny;
     g->sub_ns[slot]       = nv_now();
     if (nvk.vkQueueSubmit(g->queue, 1, &si, g->fence[slot]) != VK_SUCCESS) {
         g->t_fallbacks++;
@@ -1015,20 +1087,150 @@ nv15_gpu_tris_submit(nv15_gpu_t *g, int slot, uint32_t n, uint32_t nrec, int x0,
     return 1;
 }
 
+/* TEST_DEBUG: writes a dispatch that does not finish to nv15_gpu_stuck.bin. */
+static void
+nv_stuck_dump(nv15_gpu_t *g, int slot)
+{
+    const uint32_t *pc = g->sub_pc[slot];
+    uint32_t        nt = pc[4] * g->sub_ny[slot];
+    uint32_t        h[13] = { 0x3531564eu };
+    char            path[1024];
+    FILE           *f;
+
+    if (g->stuck)
+        return;
+    path_append_filename(path, usr_path, "nv15_gpu_stuck.bin");
+    if (!(f = plat_fopen(path, "wb")))
+        return;
+    g->stuck = 1;
+    memcpy(&h[1], pc, sizeof(g->sub_pc[slot]));
+    h[8]  = g->sub_ny[slot];
+    h[9]  = (uint32_t) (sizeof(nv15_gpu_tri_t) * pc[0]);
+    h[10] = (uint32_t) (sizeof(nv15_gpu_state_t) * NV15_GPU_MAX_STATES);
+    h[11] = (pc[5] && g->bmap[slot]) ? 4u * g->bmap[slot][nt] : 0u;
+    h[12] = g->vram_size;
+    fwrite(h, sizeof(h), 1, f);
+    fwrite(g->tmap[slot], h[9], 1, f);
+    fwrite(g->smap[slot], h[10], 1, f);
+    if (h[11] && h[11] <= 4u * NV_BIN_WORDS)
+        fwrite(g->bmap[slot], h[11], 1, f);
+    fwrite(g->vram, h[12], 1, f);
+    fclose(f);
+    g->log("NV15 GPU: slot %d stuck dispatch written: %u triangles, %u x %u tiles from %d,%d, tile lists %u, %u words\n",
+           slot, pc[0], pc[4], h[8], (int) pc[2], (int) pc[3], pc[5], h[11] / 4);
+}
+
+/* Pixels the slot's dispatch has counted so far: it grows while the kernel runs. */
+static uint64_t
+nv_slot_px(const nv15_gpu_t *g, int slot)
+{
+    uint64_t n = 0;
+
+    for (uint32_t i = 0; i < g->t_nrec[slot]; i++)
+        n += ((const volatile uint32_t *) g->cmap[slot])[i];
+    return n;
+}
+
+/* Waits for a submitted fence in slices, logging its state after each slice. Returns early on a lost device. */
+static void
+nv_fence_wait(nv15_gpu_t *g, int slot)
+{
+    for (unsigned n = 1;; n++) {
+        VkResult r = nvk.vkWaitForFences(g->dev, 1, &g->fence[slot], VK_TRUE, NV_FENCE_SLICE_NS);
+
+        if (r == VK_SUCCESS) {
+            if (n > 1)
+                g->log("NV15 GPU: slot %d fence done after %u slices\n", slot, n);
+            return;
+        }
+        if (!(n & (n - 1)))
+            g->log("NV15 GPU: slot %d fence not done after %u slices of 2 s, wait %d, status %d, %llu pixels counted\n",
+                   slot, n, (int) r, (int) nvk.vkGetFenceStatus(g->dev, g->fence[slot]),
+                   (unsigned long long) nv_slot_px(g, slot));
+        if (n == 2)
+            nv_stuck_dump(g, slot);
+        if (r != VK_TIMEOUT)
+            return;
+    }
+}
+
 const uint32_t *
 nv15_gpu_tris_wait(nv15_gpu_t *g, int slot)
 {
     const uint32_t *c = g->cmap[slot];
     uint64_t        t = nv_now();
 
-    nvk.vkWaitForFences(g->dev, 1, &g->fence[slot], VK_TRUE, UINT64_MAX);
+    nv_fence_wait(g, slot);
     nv_ts_done(g, slot, 0, nv_now() - t);
     nvk.vkResetFences(g->dev, 1, &g->fence[slot]);
     for (uint32_t i = 0; i < g->t_nrec[slot]; i++) {
         g->t_px += c[i];
         g->p_px += c[i];
     }
+    if (g->stats)
+        for (int i = 0; i < NV_NST; i++)
+            g->p_st[i] += c[NV15_GPU_MAX_RECS + i];
     return c;
+}
+
+/* TEST_DEBUG: one replay dispatch of n triangles in slot 0, logged after; 0 when it is not done in 8 s. */
+static int
+nv_replay_one(nv15_gpu_t *g, const char *what, uint32_t i, const nv15_gpu_tri_t *t, uint32_t n, int x0, int y0, int x1,
+              int y1)
+{
+    uint64_t t0 = nv_now();
+    VkResult r;
+
+    memcpy(g->tmap[0], t, sizeof(*t) * n);
+    if (!nv15_gpu_tris_submit(g, 0, n, NV15_GPU_MAX_RECS, x0, y0, x1, y1)) {
+        g->log("NV15 GPU: replay: %s %u not submitted\n", what, i);
+        return 1;
+    }
+    r = nvk.vkWaitForFences(g->dev, 1, &g->fence[0], VK_TRUE, 8000000000ull);
+    g->log("NV15 GPU: replay: %s %u, box %d,%d to %d,%d: %s, wait %d, %.1f ms, %llu pixels\n", what, i, x0, y0, x1, y1,
+           (r == VK_SUCCESS) ? "done" : "STUCK", (int) r, (double) (nv_now() - t0) / 1e6,
+           (unsigned long long) nv_slot_px(g, 0));
+    if (r != VK_SUCCESS)
+        return 0;
+    nvk.vkResetFences(g->dev, 1, &g->fence[0]);
+    return 1;
+}
+
+/* TEST_DEBUG: NV15_GPU_REPLAY=FILE replays the dispatch nv_stuck_dump wrote, in the way NV15_GPU_REPLAY_HOW names. */
+static void
+nv_replay(nv15_gpu_t *g, const char *file)
+{
+    const char     *how = getenv("NV15_GPU_REPLAY_HOW") ? getenv("NV15_GPU_REPLAY_HOW") : "each";
+    FILE           *f   = fopen(file, "rb");
+    uint32_t        h[13], n;
+    nv15_gpu_tri_t *t = NULL;
+    int             x0, y0, x1, y1, ok = 1;
+
+    if (!f || !g->tri_pipe || fread(h, sizeof(h), 1, f) != 1 || h[0] != 0x3531564eu || !h[1] || h[1] > NV15_GPU_MAX_TRIS
+        || h[9] != sizeof(*t) * h[1] || h[10] != sizeof(nv15_gpu_state_t) * NV15_GPU_MAX_STATES || h[12] != g->vram_size
+        || !(t = (nv15_gpu_tri_t *) malloc(h[9])) || fread(t, h[9], 1, f) != 1 || fread(g->smap[0], h[10], 1, f) != 1
+        || fseek(f, (long) h[11], SEEK_CUR) || fread(g->vram, h[12], 1, f) != 1) {
+        g->log("NV15 GPU: replay: %s is not a stuck dispatch of this build\n", file);
+        if (f)
+            fclose(f);
+        free(t);
+        return;
+    }
+    fclose(f);
+    n  = h[1];
+    x0 = (int) h[3], y0 = (int) h[4], x1 = x0 + (int) h[5] * 8 - 1, y1 = y0 + (int) h[8] * 8 - 1;
+    g->log("NV15 GPU: replay: %u triangles, tile lists %d, %s\n", n, g->bin_mode, how);
+    if (!strcmp(how, "each"))
+        for (uint32_t i = 0; ok && i < n; i++)
+            if (t[i].x1 >= t[i].x0 && t[i].y1 >= t[i].y0)
+                ok = nv_replay_one(g, "triangle", i, &t[i], 1, t[i].x0, t[i].y0, t[i].x1, t[i].y1);
+    if (!strcmp(how, "grow"))
+        for (uint32_t i = 1; ok && i <= n; i++)
+            ok = nv_replay_one(g, "first", i, t, i, x0, y0, x1, y1);
+    for (uint32_t i = 0; ok && i < (strcmp(how, "all") ? 1u : 5u); i++)
+        ok = nv_replay_one(g, "whole batch", i, t, n, x0, y0, x1, y1);
+    g->log("NV15 GPU: replay: %s\n", ok ? "every dispatch ended" : "a dispatch did not end");
+    free(t);
 }
 
 uint64_t
@@ -1095,6 +1297,8 @@ nv15_gpu_perf_text(nv15_gpu_t *g, char *buf, int size)
                       "gpu.tri.bin_entries=%llu\n",
                       (unsigned long long) g->p_tris, (unsigned long long) g->p_px, (unsigned long long) g->p_tiles,
                       (unsigned long long) g->p_bin_n, (unsigned long long) g->p_bin_ent);
+    for (int i = 0; g->stats && i < NV_NST && n < size; i++)
+        n += snprintf(buf + n, size - n, "gpu.tri.st.%s=%llu\n", nv_st_name[i], (unsigned long long) g->p_st[i]);
     return (n < size) ? n : size - 1;
 }
 
@@ -1106,6 +1310,7 @@ nv15_gpu_perf_reset(nv15_gpu_t *g)
     for (int w = 0; w < 2; w++)
         g->p_n[w] = g->p_lat[w] = g->p_lat_max[w] = g->p_wait[w] = g->p_dev[w] = g->p_dev_max[w] = g->p_dev_n[w] = 0;
     g->p_tris = g->p_px = g->p_tiles = g->p_bin_n = g->p_bin_ent = 0;
+    memset(g->p_st, 0, sizeof(g->p_st));
 }
 
 void
@@ -1154,6 +1359,14 @@ nv15_gpu_state_buf(nv15_gpu_t *g, int slot)
     (void) g;
     (void) slot;
     return NULL;
+}
+
+void
+nv15_gpu_tri_stencil(nv15_gpu_t *g, int slot, int on)
+{
+    (void) g;
+    (void) slot;
+    (void) on;
 }
 
 int

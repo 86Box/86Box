@@ -184,6 +184,7 @@ int      force_43                               = 0;              /* (C) video *
 int      force_device_aspect                    = 0;              /* (C) video */
 int      video_filter_method                    = 1;              /* (C) video */
 int      video_vsync                            = 0;              /* (C) video */
+int      video_refresh_cap                      = 0;              /* (C) video, Hz the emulated display refreshes at most, 0 = mode timing */
 int      video_framerate                        = -1;             /* (C) video */
 int      video_vk_device                        = 0;              /* (C) video */
 int      bugger_enabled                         = 0;              /* (C) enable ISAbugger */
