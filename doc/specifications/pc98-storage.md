@@ -18,6 +18,19 @@ Holding RESET clears REQ, BSY, ACK and the completion interrupt, discards
 the transfer and inhibits data writes. Releasing RESET preserves the
 adapter control value written by the guest.
 
+For a supported MS-DOS image with a non-native layout, 86Box relocates
+the FAT volumes to a new `<filename>.sasi.hdi` and directs guest writes
+to that copy. Import requires one active partition containing `IO.SYS`,
+`MSDOS.SYS` and `COMMAND.COM`. The importer accepts up to eight FAT12 or FAT16
+partitions within the 40 MB limit. 86Box reuses a copy only if its import
+marker matches the source. Move a mismatched copy aside to import again.
+
+The optional `FreeDOS(98) boot compatibility` setting patches the loaded
+copy of the controller ROM to return drive geometry for extended SENSE
+(`INT 1Bh`, `AH=84h`). The original routine can report success without
+returning the geometry that FreeDOS expects. This setting leaves the
+ROM file and guest kernel unchanged.
+
 ## NEC PC-9801-55 (WD33C93)
 
 The default resources are I/O base 0CC0h, ROM base DC000h, IRQ5, DMA
