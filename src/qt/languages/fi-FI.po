@@ -5636,6 +5636,9 @@ msgstr "Käyttäjätunnus"
 msgid "Password"
 msgstr "Salasana"
 
+msgid "PPP and SLIP"
+msgstr "PPP ja SLIP"
+
 msgid "PPP Compression and Encryption"
 msgstr "PPP-yhteyden pakkaus ja salaus"
 
@@ -5680,6 +5683,9 @@ msgstr "Pakollinen (soittajan on hyväksyttävä)"
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr "PPP-yhteyden ylläpitoviestien väli (sekunteina, 0 = ei käytössä)"
+
+msgid "Calls"
+msgstr "Puhelut"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr "Ilmoita vastaanotetut DTMF-äänet emuloidulle tietokoneelle (<DLE>merkki)"

@@ -5643,6 +5643,9 @@ msgstr "Gebruikersnaam"
 msgid "Password"
 msgstr "Wachtwoord"
 
+msgid "PPP and SLIP"
+msgstr "PPP en SLIP"
+
 msgid "PPP Compression and Encryption"
 msgstr "PPP Compressie en Encryptie"
 
@@ -5687,6 +5690,9 @@ msgstr "Verplicht (de beller moet accepteren)"
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr "PPP-keepalive-interval (seconden, 0 = uitgeschakeld)"
+
+msgid "Calls"
+msgstr "Oproepen"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr "Ontvangen DTMF-tonen doorgeven aan de host(<DLE>cijfer)"

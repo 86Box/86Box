@@ -5620,6 +5620,9 @@ msgstr "Nazwa użytkownika"
 msgid "Password"
 msgstr "Hasło"
 
+msgid "PPP and SLIP"
+msgstr "PPP i SLIP"
+
 msgid "PPP Compression and Encryption"
 msgstr "Kompresja i szyfrowanie w protokole PPP"
 
@@ -5664,6 +5667,9 @@ msgstr "Wymagane (dzwoniący musi zaakceptować)"
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr ""
+
+msgid "Calls"
+msgstr "Połączenia telefoniczne"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr ""

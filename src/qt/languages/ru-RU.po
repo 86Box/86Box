@@ -5511,6 +5511,9 @@ msgstr "Имя пользователя"
 msgid "Password"
 msgstr "Пароль"
 
+msgid "PPP and SLIP"
+msgstr "PPP и SLIP"
+
 msgid "PPP Compression and Encryption"
 msgstr "Сжатие и шифрование PPP"
 
@@ -5555,6 +5558,9 @@ msgstr ""
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr ""
+
+msgid "Calls"
+msgstr "Звонки"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr ""

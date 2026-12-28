@@ -5510,6 +5510,9 @@ msgstr ""
 msgid "Password"
 msgstr ""
 
+msgid "PPP and SLIP"
+msgstr "PPP 및 SLIP"
+
 msgid "PPP Compression and Encryption"
 msgstr ""
 
@@ -5554,6 +5557,9 @@ msgstr ""
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr ""
+
+msgid "Calls"
+msgstr "통화"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr ""

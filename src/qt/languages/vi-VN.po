@@ -5484,6 +5484,9 @@ msgstr ""
 msgid "Password"
 msgstr ""
 
+msgid "PPP and SLIP"
+msgstr "PPP và SLIP"
+
 msgid "PPP Compression and Encryption"
 msgstr ""
 
@@ -5528,6 +5531,9 @@ msgstr ""
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr ""
+
+msgid "Calls"
+msgstr "Cuộc gọi"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr ""
