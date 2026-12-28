@@ -152,6 +152,7 @@ Build `isamem_ec1834_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir 
 | [Removable disks and MO](disk/removable/CMakeLists.txt) | `removable_disk_tests` | `removable_disk` |
 | [PCE, SCP and KryoFlux images](floppy/pce/CMakeLists.txt) | `pce_floppy_tests` | `pce_floppy` |
 | [ImageDisk](floppy/imd/CMakeLists.txt) | `fdd_imd_tests` | `fdd_imd` |
+| [Floppy tape](floppy/tape/CMakeLists.txt) | `fdd_tape_tests` | `fdd_tape` |
 | [NSC floppy controller](floppy/nsc/CMakeLists.txt) | `nsc_fdc_tests` | `nsc_fdc` |
 | [SCSI tape](scsi/tape/CMakeLists.txt), not on Windows | `scsi_tape_tests` | `scsi_tape` |
 | [Adaptec AIC-6360](../doc/hardware/aic6360.md) | `aic6360_tests` | `Aic6360.` |
