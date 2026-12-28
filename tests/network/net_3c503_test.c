@@ -60,7 +60,7 @@ network_tx(UNUSED(netcard_t *c), uint8_t *buf, int len)
 /* clang-format off */
 void netcard_close(UNUSED(netcard_t *c)) { }
 void io_sethandler(UNUSED(uint16_t base), UNUSED(uint16_t size), UNUSED(uint8_t (*inb)(uint16_t, void *)), UNUSED(uint16_t (*inw)(uint16_t, void *)), UNUSED(uint32_t (*inl)(uint16_t, void *)), UNUSED(void (*outb)(uint16_t, uint8_t, void *)), UNUSED(void (*outw)(uint16_t, uint16_t, void *)), UNUSED(void (*outl)(uint16_t, uint32_t, void *)), UNUSED(void *priv)) { }
-void mem_mapping_add(UNUSED(mem_mapping_t *m), UNUSED(uint32_t base), UNUSED(uint32_t size), UNUSED(uint8_t (*rb)(uint32_t, void *)), UNUSED(uint16_t (*rw)(uint32_t, void *)), UNUSED(uint32_t (*rl)(uint32_t, void *)), UNUSED(void (*wb)(uint32_t, uint8_t, void *)), UNUSED(void (*ww)(uint32_t, uint16_t, void *)), UNUSED(void (*wl)(uint32_t, uint32_t, void *)), UNUSED(uint8_t *exec), UNUSED(uint32_t flags), UNUSED(void *priv)) { }
+void mem_mapping_add(UNUSED(mem_mapping_t *m), UNUSED(uint32_t base), UNUSED(uint32_t size), UNUSED(uint8_t (*rb)(uint32_t, void *)), UNUSED(uint16_t (*rw)(uint32_t, void *)), UNUSED(uint32_t (*rl)(uint32_t, void *)), UNUSED(void (*wb)(uint32_t, uint8_t, void *)), UNUSED(void (*ww)(uint32_t, uint16_t, void *)), UNUSED(void (*wl)(uint32_t, uint32_t, void *)), UNUSED(uint8_t *exec), UNUSED(uint32_t flags), UNUSED(void *priv)) { ram_mapped = 1; }
 void mem_mapping_disable(UNUSED(mem_mapping_t *m)) { ram_mapped = 0; }
 void mem_mapping_enable(UNUSED(mem_mapping_t *m)) { ram_mapped = 1; }
 uint8_t random_generate(void) { return 0xa5; }
@@ -96,7 +96,7 @@ dp_in(int reg)
 }
 
 static void
-start(void)
+power_on(void)
 {
     /* Nothing drives the lines, so the pull-ups have them high. */
     for (int i = 0; i < 16; i++) {
@@ -104,6 +104,12 @@ start(void)
         edges[i] = 0;
     }
     nic = threec503_nic_init(&threec503_device);
+}
+
+static void
+start(void)
+{
+    power_on();
     ga(6, 0x03); /* Reset, */
     ga(6, 0x02); /* and let the DP8390 be seen. */
 }
@@ -347,6 +353,32 @@ test_window(void)
     stop();
 }
 
+/* From power-on or a reset, it is off until the driver turns it on. */
+static void
+test_window_off(void)
+{
+    power_on();
+    CHECK(!ram_mapped && (ga_in(5) == 0x00));
+    ga(5, 0x49);
+    CHECK(ram_mapped && (ga_in(5) == 0x49));
+
+    for (int machine = 0; machine < 2; machine++) {
+        if (machine) {
+            /* What device_reset_all() does. */
+            if (threec503_device.reset)
+                threec503_device.reset(nic);
+        } else {
+            ga(6, 0x03);
+            CHECK(!ram_mapped && (ga_in(5) == 0x00));
+            ga(6, 0x02);
+        }
+        CHECK(!ram_mapped && (ga_in(5) == 0x00));
+        ga(5, 0x49);
+        CHECK(ram_mapped && (ga_in(5) == 0x49));
+    }
+    stop();
+}
+
 static void
 test_registers(void)
 {
@@ -397,6 +429,33 @@ test_registers(void)
     stop();
 }
 
+/* The vector pointer is a 20-bit address: its high 8 bits, its middle 8, and
+ * its low 4 in the high half of the last register. */
+static void
+test_vector_pointer(void)
+{
+    static const uint8_t order[6][3] = {
+        { 0, 1, 2 }, { 0, 2, 1 }, { 1, 0, 2 }, { 1, 2, 0 }, { 2, 0, 1 }, { 2, 1, 0 }
+    };
+    static const uint8_t vals[3][3] = { { 0x12, 0x34, 0x56 }, { 0xed, 0xcb, 0xa9 }, { 0x12, 0x34, 0x56 } };
+
+    for (int i = 0; i < 6; i++) {
+        uint8_t want[3] = { 0, 0, 0 };
+
+        start();
+        for (int j = 0; j < 9; j++) {
+            int reg = order[i][j % 3];
+
+            ga(11 + reg, vals[j / 3][reg]);
+            want[reg] = vals[j / 3][reg] & ((reg == 2) ? 0xf0 : 0xff);
+            for (int k = 0; k < 3; k++)
+                CHECK(ga_in(11 + k) == want[k]);
+        }
+        CHECK(nic->regs.vptr == 0x12345);
+        stop();
+    }
+}
+
 /* The low registers are the DP8390's, or the address PROM's. */
 static void
 test_low_registers(void)
@@ -415,7 +474,7 @@ test_low_registers(void)
     }
     ga(6, 0x06);
     for (int i = 0; i < 6; i++)
-        CHECK(dp_in(i) == nic->dp8390->macaddr[i]);
+        CHECK(dp_in(i) == nic->maclocal[i]);
     dp(0x00, 0x22); /* This does not reach the DP8390. */
     ga(6, 0x0a);
     CHECK(dp_in(0x0f) == nic->dp8390->macaddr[0x1f]);
@@ -424,6 +483,37 @@ test_low_registers(void)
     ga(6, 0x02);
     CHECK(dp_in(0x00) == 0xe1);
     stop();
+}
+
+/* The PROM keeps the card's address, whatever the DP8390 was told to use, and
+ * the DP8390 keeps that over a reset. */
+static void
+test_prom(void)
+{
+    static const uint8_t other[6] = { 0xaa, 0x00, 0x04, 0x00, 0x01, 0x04 };
+
+    for (int machine = 0; machine < 2; machine++) {
+        start();
+        dp(0x00, 0x62); /* Page 1, started. */
+        for (int i = 0; i < 6; i++)
+            dp(0x01 + i, other[i]);
+        if (machine) {
+            if (threec503_device.reset)
+                threec503_device.reset(nic);
+            CHECK(ga_in(6) == 0x0a);
+        } else
+            ga(6, 0x03);
+        ga(6, 0x02);
+        CHECK(dp_in(0x00) == 0x21); /* Page 0, stopped. */
+        ga(6, 0x06);
+        for (int i = 0; i < 6; i++)
+            CHECK(dp_in(i) == nic->maclocal[i]);
+        ga(6, 0x02);
+        dp(0x00, 0x61);
+        for (int i = 0; i < 6; i++)
+            CHECK(dp_in(0x01 + i) == other[i]);
+        stop();
+    }
 }
 
 /* A station address is made up if there is none in the settings. */
@@ -452,8 +542,11 @@ main(void)
     test_reset();
     test_frames();
     test_window();
+    test_window_off();
     test_registers();
+    test_vector_pointer();
     test_low_registers();
+    test_prom();
     test_made_address();
 
     if (!failures)
