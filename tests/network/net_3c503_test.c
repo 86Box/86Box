@@ -362,12 +362,20 @@ test_window_off(void)
     ga(5, 0x49);
     CHECK(ram_mapped && (ga_in(5) == 0x49));
 
-    ga(6, 0x03);
-    CHECK(!ram_mapped && (ga_in(5) == 0x00));
-    ga(6, 0x02);
-    CHECK(!ram_mapped && (ga_in(5) == 0x00));
-    ga(5, 0x49);
-    CHECK(ram_mapped && (ga_in(5) == 0x49));
+    for (int machine = 0; machine < 2; machine++) {
+        if (machine) {
+            /* What device_reset_all() does. */
+            if (threec503_device.reset)
+                threec503_device.reset(nic);
+        } else {
+            ga(6, 0x03);
+            CHECK(!ram_mapped && (ga_in(5) == 0x00));
+            ga(6, 0x02);
+        }
+        CHECK(!ram_mapped && (ga_in(5) == 0x00));
+        ga(5, 0x49);
+        CHECK(ram_mapped && (ga_in(5) == 0x49));
+    }
     stop();
 }
 
@@ -484,19 +492,28 @@ test_prom(void)
 {
     static const uint8_t other[6] = { 0xaa, 0x00, 0x04, 0x00, 0x01, 0x04 };
 
-    start();
-    dp(0x00, 0x61); /* Page 1. */
-    for (int i = 0; i < 6; i++)
-        dp(0x01 + i, other[i]);
-    ga(6, 0x03);
-    ga(6, 0x06);
-    for (int i = 0; i < 6; i++)
-        CHECK(dp_in(i) == nic->maclocal[i]);
-    ga(6, 0x02);
-    dp(0x00, 0x61);
-    for (int i = 0; i < 6; i++)
-        CHECK(dp_in(0x01 + i) == other[i]);
-    stop();
+    for (int machine = 0; machine < 2; machine++) {
+        start();
+        dp(0x00, 0x62); /* Page 1, started. */
+        for (int i = 0; i < 6; i++)
+            dp(0x01 + i, other[i]);
+        if (machine) {
+            if (threec503_device.reset)
+                threec503_device.reset(nic);
+            CHECK(ga_in(6) == 0x0a);
+        } else
+            ga(6, 0x03);
+        ga(6, 0x02);
+        CHECK(dp_in(0x00) == 0x21); /* Page 0, stopped. */
+        ga(6, 0x06);
+        for (int i = 0; i < 6; i++)
+            CHECK(dp_in(i) == nic->maclocal[i]);
+        ga(6, 0x02);
+        dp(0x00, 0x61);
+        for (int i = 0; i < 6; i++)
+            CHECK(dp_in(0x01 + i) == other[i]);
+        stop();
+    }
 }
 
 /* A station address is made up if there is none in the settings. */
