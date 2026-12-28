@@ -393,7 +393,7 @@ extern uint32_t get_phys_phys;
 
 /* Called from any thread after a change to something the block link routines
    read about the block they link to (codegen_link.h). */
-#if defined(USE_DYNAREC) && !defined(USE_GDBSTUB) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64))
+#if defined(USE_DYNAREC) && !defined(USE_GDBSTUB) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64) || defined(__loongarch_lp64))
 extern void codegen_link_epoch_move(void);
 extern void codegen_link_epoch_wrap(void);
 

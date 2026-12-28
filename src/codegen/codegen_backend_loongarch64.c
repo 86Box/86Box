@@ -17,6 +17,7 @@
 #    include <stddef.h>
 #    include <stdint.h>
 #    include <stdlib.h>
+#    include <string.h>
 #    include <86box/86box.h>
 #    include "cpu.h"
 #    include <86box/mem.h>
@@ -29,6 +30,7 @@
 #    include "codegen_backend_loongarch64_defs.h"
 #    include "codegen_backend_loongarch64.h"
 #    include "codegen_ir.h"
+#    include "codegen_link.h"
 #    include "codegen_ops_rep.h"
 #    include "codegen_reg.h"
 #    include "codegen_ir_defs.h"
@@ -37,6 +39,10 @@
 #    include "x86seg.h"
 #    include "x87_sf.h"
 #    include "x87.h"
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+#        include <86box/nmi.h>
+#        include <86box/timer.h>
+#    endif
 
 void *codegen_mem_load_byte;
 void *codegen_mem_load_word;
@@ -74,6 +80,20 @@ void *codegen_call_far_rout[2][2];
 static void *codegen_exit_charged[EXIT_CHARGED_EXIT];
 static void *codegen_gpf_charged[EXIT_CHARGED_GPF];
 static void *codegen_ss_charged[EXIT_CHARGED_SS];
+
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+codegen_link_slot_t codegen_link_slots[BLOCK_SIZE][CODEGEN_LINK_SLOTS];
+/*[1] is the short way (build_link_routine())*/
+static void *codegen_link_rout[2];
+static void *codegen_link_direct_rout[CODEGEN_LINK_KINDS];
+/*The block epilogue that returns A0 as it is*/
+static void *codegen_link_miss_rout;
+/*Exits emitted so far for the block being compiled; each gets its own slot*/
+static int link_site;
+/*Each way's branch to the set lookup, and where that comes back to*/
+static uint32_t *link_set_branch[3];
+static uint8_t  *link_set_return[3];
+#    endif
 
 host_reg_def_t codegen_host_reg_list[CODEGEN_HOST_REGS] = {
     { REG_S0, 0},
@@ -1887,6 +1907,817 @@ build_call_far_routine(codeblock_t *block, int is32, int stack_32)
     return entry;
 }
 
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+#        define LINK_SLOT(field) ((int) offsetof(codegen_link_slot_t, field))
+#        define LINK_MAX_MISS    32
+/*The third link routine with a set routine, after every check and short*/
+#        define LINK_SET_DIRECT  2
+
+/*Globals the link routines read and write, addressed via pcalau12i when all
+  fall within +-2 GiB of the routine, or loaded in one instruction from an
+  8-byte address pool at the end of the routine via LINK_POOL_REG (REG_S8).*/
+static const void *const link_globals[] = {
+    &cpu_events, &nmi_enable, &nmi_mask, &cpu_cur_status, &tsc, &timer_target, &get_phys_virt, &get_phys_phys,
+    &oldcs, &oldcpl, &cpu_fetch_device, &rammask, readlookup2, &ram
+};
+static int link_pcala;
+
+/*Hit-path globals cached in callee-saved registers S0..S7 (free to clobber
+  in link routines: everything was written back before exit, the next block
+  starts with no register allocated, and a miss restores S0..S8 from the
+  frame). S8 is reserved for the address pool base when !link_pcala.*/
+static const void *const link_hit_globals[] = {
+    &cpu_events, &tsc, &timer_target, &get_phys_virt, &get_phys_phys, &cpu_cur_status, &oldcs, &oldcpl,
+    &cpu_fetch_device
+};
+#        define LINK_SHORT_GLOBALS 5
+#        define LINK_POOL_REG      REG_S8
+static const int link_base_regs[] = { REG_S0, REG_S1, REG_S2, REG_S3, REG_S4, REG_S5, REG_S6, REG_S7 };
+#        define LINK_MAX_BASES     ((int) (sizeof(link_base_regs) / sizeof(link_base_regs[0])))
+static uintptr_t link_base_key[LINK_MAX_BASES];
+static int       link_base_nr;
+
+#        define LINK_MAX_POOL 32
+static uint32_t   *link_pool_pcaddi;
+static const void *link_pool_ptr[LINK_MAX_POOL];
+static int         link_pool_nr;
+
+static int
+link_pcala_in_range(const void *ptr)
+{
+    intptr_t pc_page  = (intptr_t) ((uintptr_t) &block_write_data[block_pos] & ~(uintptr_t) 0xfff);
+    intptr_t tgt_page = (intptr_t) (((uintptr_t) ptr + 0x800) & ~(uintptr_t) 0xfff);
+    intptr_t diff     = tgt_page - pc_page;
+
+    return (diff >= (-(intptr_t) 0x7fffe000LL)) && (diff <= (intptr_t) 0x7fffd000LL);
+}
+
+static void
+link_addr_start(const void *const *globals, int nr)
+{
+    link_pcala = 1;
+    for (int c = 0; c < nr; c++) {
+        if (!link_pcala_in_range(globals[c]))
+            link_pcala = 0;
+    }
+    link_pool_pcaddi = NULL;
+    link_pool_nr     = 0;
+}
+
+static void
+link_pool_init_reg(codeblock_t *block)
+{
+    if (!link_pcala)
+        link_pool_pcaddi = host_loong64_PCADDI_(block, LINK_POOL_REG);
+}
+
+/*reg = pcalau12i page of ptr (with si12 offset returned) or ptr loaded from
+  the routine's literal pool (with offset 0 returned).*/
+static int
+link_addr(codeblock_t *block, int reg, const void *ptr)
+{
+    if (link_pcala) {
+        uintptr_t pc_page  = (uintptr_t) &block_write_data[block_pos] & ~(uintptr_t) 0xfff;
+        uintptr_t tgt_page = ((uintptr_t) ptr + 0x800) & ~(uintptr_t) 0xfff;
+        int32_t   si20     = (int32_t) (((intptr_t) tgt_page - (intptr_t) pc_page) >> 12);
+
+        host_loong64_PCALAU12I(block, reg, si20);
+        return (int) ((intptr_t) ptr - (intptr_t) tgt_page);
+    }
+    int slot;
+
+    for (slot = 0; slot < link_pool_nr; slot++) {
+        if (link_pool_ptr[slot] == ptr)
+            break;
+    }
+    if (slot == link_pool_nr) {
+        if (link_pool_nr >= LINK_MAX_POOL)
+            fatal("build_link_routine - too many pooled addresses\n");
+        link_pool_ptr[link_pool_nr++] = ptr;
+    }
+    host_loong64_LDRX_IMM(block, reg, LINK_POOL_REG, slot * 8);
+    return 0;
+}
+
+static void
+link_pool_emit(void)
+{
+    uint8_t *pool_start;
+
+    if (!link_pool_nr)
+        return;
+    if (!link_pool_pcaddi)
+        fatal("build_link_routine - pool used without pcaddi base\n");
+    block_pos  = (block_pos + 7) & ~7;
+    pool_start = &block_write_data[block_pos];
+    if (block_pos + link_pool_nr * 8 > BLOCK_MAX)
+        fatal("build_link_routine - address pool does not fit in the allocator block\n");
+    for (int c = 0; c < link_pool_nr; c++) {
+        const uint64_t addr = (uintptr_t) link_pool_ptr[c];
+
+        memcpy(&block_write_data[block_pos], &addr, 8);
+        block_pos += 8;
+    }
+    host_loong64_pcaddi_set_offset(link_pool_pcaddi, pool_start);
+}
+
+static void
+link_addr_exact(codeblock_t *block, int reg, const void *ptr)
+{
+    int offset = link_addr(block, reg, ptr);
+
+    if (offset)
+        host_loong64_ADDI_D(block, reg, reg, offset);
+}
+
+static uintptr_t
+link_base_of(const void *ptr)
+{
+    return link_pcala ? (((uintptr_t) ptr + 0x800) & ~(uintptr_t) 0xfff) : (uintptr_t) ptr;
+}
+
+static void
+link_bases_load(codeblock_t *block, int nr)
+{
+    link_base_nr = 0;
+    for (int c = 0; c < nr; c++) {
+        const uintptr_t key = link_base_of(link_hit_globals[c]);
+        int             d;
+
+        for (d = 0; d < link_base_nr; d++) {
+            if (link_base_key[d] == key)
+                break;
+        }
+        if ((d < link_base_nr) || (link_base_nr == LINK_MAX_BASES))
+            continue;
+        link_base_key[link_base_nr] = key;
+        (void) link_addr(block, link_base_regs[link_base_nr], link_hit_globals[c]);
+        link_base_nr++;
+    }
+}
+
+static int
+link_base(codeblock_t *block, int reg, const void *ptr, int *offset)
+{
+    const uintptr_t key = link_base_of(ptr);
+
+    for (int d = 0; d < link_base_nr; d++) {
+        if (link_base_key[d] == key) {
+            *offset = link_pcala ? (int) ((intptr_t) ptr - (intptr_t) key) : 0;
+            return link_base_regs[d];
+        }
+    }
+    *offset = link_addr(block, reg, ptr);
+    return reg;
+}
+
+/*Emit T8 = codegen_link_miss_rout in one pcaddi when in +-2 MiB (always true
+  within block 0), else mov_imm.*/
+static void
+link_emit_miss_target(codeblock_t *block)
+{
+    intptr_t offset = (intptr_t) codegen_link_miss_rout - (intptr_t) &block_write_data[block_pos];
+
+    if (!(offset & 3) && (offset >= -(1 << 21)) && (offset < (1 << 21))) {
+        uint32_t *ins = host_loong64_PCADDI_(block, REG_T8);
+
+        host_loong64_pcaddi_set_offset(ins, codegen_link_miss_rout);
+    } else {
+        host_loong64_mov_imm(block, REG_T8, (uint64_t) (uintptr_t) codegen_link_miss_rout);
+    }
+}
+
+_Static_assert(offsetof(cpu_events_t, flush_pending) == 4 && offsetof(cpu_events_t, init) == 8
+                   && offsetof(cpu_events_t, ne) == 12 && offsetof(cpu_events_t, force_interpreter) == 16
+                   && offsetof(cpu_events_t, override_dynarec) == 20 && offsetof(cpu_events_t, dr_armed) == 24
+                   && offsetof(cpu_events_t, halted) == 28 && offsetof(cpu_events_t, stpclk) == 48
+                   && offsetof(cpu_events_t, throttle_run) == 52 && sizeof(cpu_events_t) == 56,
+               "cpu_events is loaded as four 64-bit words");
+_Static_assert(offsetof(codeblock_t, runs_left) == offsetof(codeblock_t, used) + 1 && !(offsetof(codeblock_t, used) & 1),
+               "used and runs_left are loaded as one halfword");
+_Static_assert(offsetof(codegen_link_slot_t, exit_cs) == offsetof(codegen_link_slot_t, exit_pc) + 4
+                   && offsetof(codegen_link_slot_t, state) == offsetof(codegen_link_slot_t, exit_pc) + 8
+                   && offsetof(codegen_link_slot_t, entry) == 16,
+               "exit_pc/exit_cs, state/epoch, and entry offsets");
+_Static_assert(offsetof(codegen_link_slot_t, epoch) == offsetof(codegen_link_slot_t, state) + 4
+                   && offsetof(cpu_state_t, link_epoch) == offsetof(cpu_state_t, link_short) + 4
+                   && !(offsetof(cpu_state_t, link_short) & 7),
+               "state/epoch compared with link_short/link_epoch as one 64-bit word");
+_Static_assert((offsetof(cpu_state_t, link_short) <= 0x7ffc) && !(offsetof(cpu_state_t, link_short) & 3),
+               "link_short_clear emits a single store without clobbering REG_TEMP2");
+_Static_assert(offsetof(cpu_events_t, link_stop) == offsetof(cpu_events_t, irq) + 1 && !(offsetof(cpu_events_t, irq) & 1),
+               "irq and link_stop are loaded as one halfword");
+_Static_assert(offsetof(codegen_link_slot_t, top_mask) == offsetof(codegen_link_slot_t, block_nr) + 2
+                   && offsetof(codegen_link_slot_t, top) == offsetof(codegen_link_slot_t, block_nr) + 3
+                   && offsetof(codegen_link_slot_t, two_page) == offsetof(codegen_link_slot_t, block_nr) + 4
+                   && !(offsetof(codegen_link_slot_t, block_nr) & 7),
+               "block_nr, top_mask, top and two_page are loaded as one 64-bit word");
+_Static_assert(offsetof(cpu_state_t, _smi_line) == offsetof(cpu_state_t, abrt) + 1
+                   && !(offsetof(cpu_state_t, abrt) & 1),
+               "abrt and _smi_line are loaded as one halfword");
+_Static_assert(offsetof(cpu_state_t, flags) == offsetof(cpu_state_t, CR0) + 4 && !(offsetof(cpu_state_t, CR0) & 7),
+               "CR0 and flags are loaded as one 64-bit word");
+_Static_assert(offsetof(x86seg, seg) == offsetof(x86seg, access) + 2 && !(offsetof(cpu_state_t, seg_cs.access) & 3),
+               "CS access and selector are loaded as one word");
+_Static_assert(T_FLAG == (1 << 8) && I_FLAG == (1 << 9) && CODEBLOCK_BYTE_MASK == (1 << 5)
+                   && CPU_STATUS_FPU_PC24 == (1 << 5) && CPU_STATUS_FPU_RC_NZ == (1 << 6),
+               "flag bits tested by position");
+_Static_assert(BLOCK_SIZE <= 0x10000, "block numbers and codeblock_hash entries are compared as 16 bits");
+
+/*Called from the end of a block: A0 = exit's slot, REG_CPUSTATE = &cpu_state.
+  Repeats the C loop's checks and returns the next block's link entry (or
+  codegen_link_miss_rout on any miss) in REG_T8, preserving A0.*/
+static void
+build_link_routine(codeblock_t *block, int is_short)
+{
+    uint8_t  *start_data;
+    uint32_t *miss[LINK_MAX_MISS];
+    int       nr_miss = 0;
+    uint32_t *key_miss;
+    uint32_t *nmi_set = NULL;
+    uint32_t *nmi_ok;
+    uint32_t *irq_ok;
+    uint32_t *used_set;
+    uint32_t *uncached;
+    uint32_t *no_paging;
+    uint32_t *xlat_bad;
+    uint32_t *cached;
+    uint32_t *two_page;
+    uint32_t *one_page;
+    uint32_t *byte_mask;
+    uint32_t *no_paging_2;
+    uint32_t *chk_none;
+    uint32_t *same_epoch;
+    uint32_t *every_check = NULL;
+    uint8_t  *nmi_done    = NULL;
+    uint8_t  *xlat_cmp;
+    uint8_t  *xlat_done;
+    uint8_t  *two_page_done;
+    uint8_t  *xlat_2_done;
+    uint8_t  *miss_dest;
+    int       off_tsc;
+    int       off_virt;
+    int       off_phys;
+    int       off_events;
+    int       offset;
+    int       base;
+    int       base_tsc;
+    int       base_virt;
+    int       base_phys;
+
+    /*Start a fresh allocator block so all short branches and the address pool
+      stay within one chunk.*/
+    codegen_alloc(block, BLOCK_MAX - 4);
+    start_data = block_write_data;
+
+    link_addr_start(link_globals, sizeof(link_globals) / sizeof(link_globals[0]));
+    codegen_link_rout[is_short] = &block_write_data[block_pos];
+
+    /*A1 = slot, T8 = slot->entry, A2 = (uint32_t)(cs + pc), A4 = pc | cs<<32.*/
+    host_loong64_LDR_W_IMM(block, REG_A2, REG_CPUSTATE, rep_state_offset(&cpu_state.pc));
+    host_loong64_LDR_W_IMM(block, REG_A3, REG_CPUSTATE, rep_state_offset(&cpu_state.seg_cs.base));
+    host_loong64_LDRX_IMM(block, REG_T0, REG_A0, LINK_SLOT(exit_pc));
+    host_loong64_LDRX_IMM(block, REG_T8, REG_A0, LINK_SLOT(entry));
+    host_loong64_SHL_D_IMM(block, REG_A4, REG_A3, 32);
+    host_loong64_OR_REG(block, REG_A4, REG_A4, REG_A2);
+    host_loong64_ADD_W_REG(block, REG_A2, REG_A2, REG_A3);
+    host_loong64_MOV_REG(block, REG_A1, REG_A0);
+    key_miss                  = host_loong64_BNE_SHORT_(block, REG_T0, REG_A4);
+    link_set_return[is_short] = &block_write_data[block_pos];
+    if (is_short) {
+        /*A3 = the state the last link with every check compared.*/
+        host_loong64_LDR_W_IMM(block, REG_A3, REG_CPUSTATE, rep_state_offset(&cpu_state.link_short));
+        every_check = host_loong64_BEQ_SHORT_(block, REG_A3, REG_ZERO);
+    }
+    link_pool_init_reg(block);
+    link_bases_load(block, is_short ? LINK_SHORT_GLOBALS : (int) (sizeof(link_hit_globals) / sizeof(link_hit_globals[0])));
+    miss[nr_miss++] = host_loong64_BEQ_SHORT_(block, REG_T8, REG_ZERO);
+
+    /*T7 = target block, A6 = slot->state | slot->epoch<<32, T6 = signed cycles.*/
+    host_loong64_LDRX_IMM(block, REG_T7, REG_A1, LINK_SLOT(block));
+    host_loong64_LDRX_IMM(block, REG_A6, REG_A1, LINK_SLOT(state));
+    host_loong64_LDRSW_IMM(block, REG_T6, REG_CPUSTATE, rep_state_offset(&cpu_state._cycles));
+
+    if (!is_short) {
+        host_loong64_LDRH_IMM(block, REG_T0, REG_CPUSTATE, rep_state_offset(&cpu_state.abrt));
+        base = link_base(block, REG_A7, &cpu_events, &off_events);
+        if (off_events)
+            host_loong64_ADDI_D(block, REG_A7, base, off_events);
+        else if (base != REG_A7)
+            host_loong64_MOV_REG(block, REG_A7, base);
+        host_loong64_LDRX_IMM(block, REG_A3, REG_A7, 0);
+        host_loong64_LDRX_IMM(block, REG_A4, REG_A7, 8);
+        host_loong64_LDRX_IMM(block, REG_A5, REG_A7, 16);
+        host_loong64_LDRX_IMM(block, REG_T2, REG_A7, 24);
+        host_loong64_LDR_W_IMM(block, REG_T5, REG_A7, (int) offsetof(cpu_events_t, nmi_req));
+        host_loong64_LDRH_IMM(block, REG_T4, REG_A7, (int) offsetof(cpu_events_t, irq));
+        host_loong64_LDRX_IMM(block, REG_T3, REG_A7, (int) offsetof(cpu_events_t, stpclk));
+        host_loong64_SHL_D_IMM(block, REG_T2, REG_T2, 32);
+        host_loong64_OR_REG(block, REG_A3, REG_A3, REG_T3);
+        host_loong64_OR_REG(block, REG_A3, REG_A3, REG_A4);
+        host_loong64_OR_REG(block, REG_A5, REG_A5, REG_T0);
+        host_loong64_OR_REG(block, REG_A3, REG_A3, REG_T2);
+        host_loong64_OR_REG(block, REG_A3, REG_A3, REG_A5);
+        miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_A3, REG_ZERO);
+
+        nmi_set  = host_loong64_BNE_SHORT_(block, REG_T5, REG_ZERO);
+        nmi_done = &block_write_data[block_pos];
+    }
+
+    /*Trap flag, link_stop, and maskable IRQ when IF is set. T3 = CR0 | flags<<32.*/
+    host_loong64_LDRX_IMM(block, REG_T3, REG_CPUSTATE, rep_state_offset(&cpu_state.CR0.l));
+    if (is_short) {
+        base = link_base(block, REG_A7, &cpu_events.irq, &off_events);
+        host_loong64_LDRH_IMM(block, REG_T4, base, off_events);
+    }
+    host_loong64_UBFX_D(block, REG_T0, REG_T3, 32 + 8, 1);
+    miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_T0, REG_ZERO);
+    host_loong64_ANDI(block, REG_T0, REG_T4, 0x100);
+    miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_T0, REG_ZERO);
+    host_loong64_UBFX_D(block, REG_T0, REG_T3, 32 + 9, 1);
+    irq_ok          = host_loong64_BEQ_SHORT_(block, REG_T0, REG_ZERO);
+    miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_T4, REG_ZERO);
+    host_loong64_short_branch_set_offset(irq_ok, &block_write_data[block_pos]);
+
+    /*Status, FPU rounding, paging and cache-disable bits vs slot->state.*/
+    if (!is_short) {
+        base = link_base(block, REG_A4, &cpu_cur_status, &offset);
+        host_loong64_LDRH_IMM(block, REG_A3, base, offset);
+        host_loong64_LDRH_IMM(block, REG_A5, REG_CPUSTATE, rep_state_offset(&cpu_state.npxc));
+        host_loong64_ANDI(block, REG_A5, REG_A5, 0x0f00);
+        host_loong64_SHL_W_IMM(block, REG_A5, REG_A5, 16);
+        host_loong64_OR_REG(block, REG_A3, REG_A3, REG_A5);
+        host_loong64_UBFX_D(block, REG_T0, REG_T3, 30, 2);
+        host_loong64_BFI_W(block, REG_A3, REG_T0, 30, 2);
+    }
+    host_loong64_XOR_REG(block, REG_A4, REG_A3, REG_A6);
+    /*Clear CPU_STATUS_FPU_PC24 (bit 5) and CPU_STATUS_FPU_RC_NZ (bit 6) and
+      sign-extend bits 31:0 to 64 bits.*/
+    host_loong64_BFI_W(block, REG_A4, REG_ZERO, 5, 2);
+    miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_A4, REG_ZERO);
+    if (!is_short)
+        host_loong64_STR_W_IMM(block, REG_A6, REG_CPUSTATE, rep_state_offset(&cpu_state.link_short));
+
+    /*Slice not used up (cycles > 0).*/
+    miss[nr_miss++] = host_loong64_BGE_SHORT_(block, REG_ZERO, REG_T6);
+    /*New TSC > old TSC; T5 = new_tsc.*/
+    base_tsc = link_base(block, REG_A3, &tsc, &off_tsc);
+    host_loong64_LDRX_IMM(block, REG_A4, base_tsc, off_tsc);
+    host_loong64_LDRX_IMM(block, REG_T5, REG_CPUSTATE, rep_state_offset(&cpu_state.tsc_end));
+    host_loong64_SUBX_REG(block, REG_T5, REG_T5, REG_T6);
+    miss[nr_miss++] = host_loong64_BGE_SHORT_(block, REG_A4, REG_T5);
+    /*No timer due at new_tsc.*/
+    base = link_base(block, REG_A4, &timer_target, &offset);
+    host_loong64_LDRX_IMM(block, REG_T0, base, offset);
+    host_loong64_SUBX_REG(block, REG_T0, REG_T0, REG_T5);
+    miss[nr_miss++] = host_loong64_BGE_SHORT_(block, REG_ZERO, REG_T0);
+    if (!is_short) {
+        host_loong64_SLT(block, REG_A4, REG_T0, REG_T6);
+        host_loong64_SUB_W_REG(block, REG_T0, REG_T6, REG_T0);
+        host_loong64_MASKEQZ(block, REG_T0, REG_T0, REG_A4);
+        host_loong64_STR_W_IMM(block, REG_T0, REG_CPUSTATE, rep_state_offset(&cpu_state.link_floor));
+    }
+
+    /*T4 = phys_page, A5 = epoch to store, T2 = 0 iff slot epoch matches.*/
+    host_loong64_LDR_W_IMM(block, REG_T4, REG_A1, LINK_SLOT(phys_page));
+    host_loong64_LDR_W_IMM(block, REG_A5, REG_CPUSTATE, rep_state_offset(&cpu_state.link_epoch));
+    host_loong64_SHR_D_IMM(block, REG_A6, REG_A6, 32);
+    host_loong64_XOR_REG(block, REG_T2, REG_A5, REG_A6);
+
+    /*get_phys(cs + pc) == phys_page; A3 = nonzero iff get_phys() cache missed.*/
+    base_virt = link_base(block, REG_A6, &get_phys_virt, &off_virt);
+    base_phys = link_base(block, REG_A7, &get_phys_phys, &off_phys);
+    host_loong64_LDR_W_IMM(block, REG_A3, base_virt, off_virt);
+    host_loong64_XOR_REG(block, REG_A3, REG_A3, REG_A2);
+    host_loong64_SHR_W_IMM(block, REG_A3, REG_A3, 12);
+    uncached = host_loong64_BNE_SHORT_(block, REG_A3, REG_ZERO);
+    host_loong64_LDR_W_IMM(block, REG_T0, base_phys, off_phys);
+    miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_T0, REG_T4);
+    host_loong64_short_branch_set_offset(uncached, &block_write_data[block_pos]);
+
+    host_loong64_MOV_W(block, REG_T0, REG_T3);
+    no_paging = host_loong64_BGE_SHORT_(block, REG_T0, REG_ZERO);
+    host_loong64_LDRX_IMM(block, REG_T0, REG_A1, LINK_SLOT(xlat));
+    host_loong64_LDRX_IMM(block, REG_A4, REG_A1, LINK_SLOT(xlat_val));
+    host_loong64_LDRX_IMM(block, REG_T0, REG_T0, 0);
+    xlat_cmp  = &block_write_data[block_pos];
+    xlat_bad  = host_loong64_BNE_SHORT_(block, REG_T0, REG_A4);
+    xlat_done = &block_write_data[block_pos];
+
+    /*TOP check. A7 = block_nr | top_mask<<16 | top<<24 | two_page<<32.*/
+    host_loong64_LDRX_IMM(block, REG_A7, REG_A1, LINK_SLOT(block_nr));
+    host_loong64_LDR_W_IMM(block, REG_T0, REG_CPUSTATE, rep_state_offset(&cpu_state.TOP));
+    host_loong64_UBFX_D(block, REG_A4, REG_A7, 16, 8);
+    host_loong64_AND_REG(block, REG_T0, REG_T0, REG_A4);
+    host_loong64_UBFX_D(block, REG_A4, REG_A7, 24, 8);
+    miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_T0, REG_A4);
+
+    /*Target's own checks (skipped while epoch matches).*/
+    same_epoch = host_loong64_BEQ_SHORT_(block, REG_T2, REG_ZERO);
+    host_loong64_LDR_W_IMM(block, REG_T0, REG_A1, LINK_SLOT(gen));
+    host_loong64_LDR_W_IMM(block, REG_A4, REG_T7, (int) offsetof(codeblock_t, link_gen));
+    miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_T0, REG_A4);
+    host_loong64_LDRX_IMM(block, REG_T0, REG_A1, LINK_SLOT(mem_exec));
+    host_loong64_LDRX_IMM(block, REG_A4, REG_A1, LINK_SLOT(hash));
+    host_loong64_LDRX_IMM(block, REG_T0, REG_T0, 0);
+    miss[nr_miss++] = host_loong64_BEQ_SHORT_(block, REG_T0, REG_ZERO);
+    host_loong64_LDRH_IMM(block, REG_T0, REG_A4, 0);
+    host_loong64_UBFX_D(block, REG_A4, REG_A7, 0, 16);
+    miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_T0, REG_A4);
+    host_loong64_LDRX_IMM(block, REG_T0, REG_A1, LINK_SLOT(page_mask));
+    host_loong64_LDRX_IMM(block, REG_A4, REG_A1, LINK_SLOT(dirty_mask));
+    host_loong64_LDRX_IMM(block, REG_A4, REG_A4, 0);
+    host_loong64_AND_REG(block, REG_T0, REG_T0, REG_A4);
+    miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_T0, REG_ZERO);
+    host_loong64_LDRX_IMM(block, REG_A4, REG_T7, (int) offsetof(codeblock_t, chk_dirty));
+    chk_none = host_loong64_BEQ_SHORT_(block, REG_A4, REG_ZERO);
+    host_loong64_LDRX_IMM(block, REG_T0, REG_T7, (int) offsetof(codeblock_t, page_mask));
+    host_loong64_LDRX_IMM(block, REG_T1, REG_A4, 0);
+    host_loong64_AND_REG(block, REG_T0, REG_T0, REG_T1);
+    miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_T0, REG_ZERO);
+    host_loong64_LDRX_IMM(block, REG_T0, REG_T7, (int) offsetof(codeblock_t, page_mask2));
+    host_loong64_LDRX_IMM(block, REG_T1, REG_A4, 8);
+    host_loong64_AND_REG(block, REG_T0, REG_T0, REG_T1);
+    miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_T0, REG_ZERO);
+    host_loong64_short_branch_set_offset(chk_none, &block_write_data[block_pos]);
+    host_loong64_UBFX_D(block, REG_T0, REG_A7, 32, 1);
+    two_page      = host_loong64_BNE_SHORT_(block, REG_T0, REG_ZERO);
+    two_page_done = &block_write_data[block_pos];
+    host_loong64_short_branch_set_offset(same_epoch, two_page_done);
+
+    /*Every check passed: commit C loop stores.*/
+    host_loong64_STRX_IMM(block, REG_T5, base_tsc, off_tsc);
+    host_loong64_STR_W_IMM(block, REG_T6, REG_CPUSTATE, rep_state_offset(&cpu_state.block_cycles));
+    if (!is_short) {
+        host_loong64_LDR_W_IMM(block, REG_T0, REG_CPUSTATE, rep_state_offset(&cpu_state.seg_cs.access));
+        base = link_base(block, REG_A4, &oldcs, &offset);
+        host_loong64_UBFX_D(block, REG_A6, REG_T0, 16, 16);
+        host_loong64_STRH_IMM(block, REG_A6, base, offset);
+        base = link_base(block, REG_A4, &oldcpl, &offset);
+        host_loong64_UBFX_D(block, REG_T0, REG_T0, 5, 2);
+        host_loong64_STR_W_IMM(block, REG_T0, base, offset);
+    }
+    cached = host_loong64_BEQ_SHORT_(block, REG_A3, REG_ZERO);
+    host_loong64_STR_W_IMM(block, REG_A2, base_virt, off_virt);
+    host_loong64_STR_W_IMM(block, REG_T4, base_phys, off_phys);
+    host_loong64_short_branch_set_offset(cached, &block_write_data[block_pos]);
+    if (!is_short) {
+        base = link_base(block, REG_A4, &cpu_fetch_device, &offset);
+        host_loong64_STR_W_IMM(block, REG_ZERO, base, offset);
+        base = link_base(block, REG_A4, &cpu_events, &offset);
+        host_loong64_STR_W_IMM(block, REG_ZERO, base, offset + (int) offsetof(cpu_events_t, halted));
+    }
+    host_loong64_LDRH_IMM(block, REG_A4, REG_T7, (int) offsetof(codeblock_t, used));
+    host_loong64_ADDI_W(block, REG_A4, REG_A4, -1);
+    used_set = host_loong64_BNE_SHORT_(block, REG_A4, REG_ZERO);
+    host_loong64_STR_W_IMM(block, REG_A5, REG_A1, LINK_SLOT(epoch));
+    host_loong64_RET(block);
+
+    /*Miss: return codegen_link_miss_rout in T8, A0 still the exit's slot.*/
+    miss_dest = &block_write_data[block_pos];
+    link_emit_miss_target(block);
+    host_loong64_RET(block);
+
+    /*Key mismatch -> set lookup routine.*/
+    host_loong64_short_branch_set_offset(key_miss, &block_write_data[block_pos]);
+    link_set_branch[is_short] = host_loong64_B_(block);
+
+    if (is_short) {
+        host_loong64_short_branch_set_offset(every_check, &block_write_data[block_pos]);
+        host_loong64_B(block, link_set_return[0]);
+    } else {
+        /*NMI set: miss if (nmi & 2 || nmi_mask) && nmi_enable.*/
+        host_loong64_short_branch_set_offset(nmi_set, &block_write_data[block_pos]);
+        host_loong64_ANDI(block, REG_A3, REG_T5, 2);
+        offset = link_addr(block, REG_A5, &nmi_mask);
+        host_loong64_LDR_W_IMM(block, REG_A5, REG_A5, offset);
+        host_loong64_OR_REG(block, REG_A3, REG_A3, REG_A5);
+        nmi_ok = host_loong64_BEQ_SHORT_(block, REG_A3, REG_ZERO);
+        host_loong64_short_branch_set_offset(nmi_ok, nmi_done);
+        offset = link_addr(block, REG_A3, &nmi_enable);
+        host_loong64_LDR_W_IMM(block, REG_A3, REG_A3, offset);
+        miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_A3, REG_ZERO);
+        host_loong64_B(block, nmi_done);
+    }
+
+    /*Update used=1 and runs_left>>=1 (without recording epoch yet).*/
+    host_loong64_short_branch_set_offset(used_set, &block_write_data[block_pos]);
+    host_loong64_ORI(block, REG_A4, REG_ZERO, 1);
+    host_loong64_STRB_IMM(block, REG_A4, REG_T7, (int) offsetof(codeblock_t, used));
+    host_loong64_LDRB_IMM(block, REG_A4, REG_T7, (int) offsetof(codeblock_t, runs_left));
+    host_loong64_SHR_W_IMM(block, REG_A4, REG_A4, 1);
+    host_loong64_STRB_IMM(block, REG_A4, REG_T7, (int) offsetof(codeblock_t, runs_left));
+    host_loong64_RET(block);
+
+    /*Translation mismatch or paging off.*/
+    host_loong64_short_branch_set_offset(xlat_bad, &block_write_data[block_pos]);
+    miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_A3, REG_ZERO);
+    host_loong64_MOV_REG(block, REG_A5, REG_ZERO);
+    host_loong64_B(block, xlat_done);
+    host_loong64_short_branch_set_offset(no_paging, &block_write_data[block_pos]);
+    offset = link_addr(block, REG_T0, &rammask);
+    host_loong64_LDR_W_IMM(block, REG_T0, REG_T0, offset);
+    host_loong64_LDR_W_IMM(block, REG_A4, REG_A1, LINK_SLOT(rammask));
+    host_loong64_B(block, xlat_cmp);
+
+    /*Two-page target: check second page's dirty mask and physical page.*/
+    host_loong64_short_branch_set_offset(two_page, &block_write_data[block_pos]);
+    host_loong64_LDRX_IMM(block, REG_A6, REG_T7, (int) offsetof(codeblock_t, page_mask2));
+    one_page = host_loong64_BEQ_SHORT_(block, REG_A6, REG_ZERO);
+    host_loong64_short_branch_set_offset(one_page, two_page_done);
+    host_loong64_LDRX_IMM(block, REG_A7, REG_T7, (int) offsetof(codeblock_t, dirty_mask2));
+    host_loong64_LDRX_IMM(block, REG_A7, REG_A7, 0);
+    host_loong64_AND_REG(block, REG_A6, REG_A6, REG_A7);
+    miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_A6, REG_ZERO);
+    host_loong64_LDR_W_IMM(block, REG_A6, REG_T7, (int) offsetof(codeblock_t, pc));
+    host_loong64_LDRH_IMM(block, REG_A7, REG_T7, (int) offsetof(codeblock_t, flags));
+    host_loong64_ADDI_W(block, REG_A6, REG_A6, 0x400);
+    host_loong64_ANDI(block, REG_A7, REG_A7, CODEBLOCK_BYTE_MASK);
+    byte_mask = host_loong64_BEQ_SHORT_(block, REG_A7, REG_ZERO);
+    host_loong64_ADDI_W(block, REG_A6, REG_A6, -(0x400 - 0x40));
+    host_loong64_short_branch_set_offset(byte_mask, &block_write_data[block_pos]);
+    host_loong64_UBFX_D(block, REG_A6, REG_A6, 0, 32);
+    host_loong64_LDRSW_IMM(block, REG_A7, REG_CPUSTATE, rep_state_offset(&cpu_state.CR0.l));
+    no_paging_2 = host_loong64_BGE_SHORT_(block, REG_A7, REG_ZERO);
+    link_addr_exact(block, REG_A7, readlookup2);
+    host_loong64_SHR_D_IMM(block, REG_T0, REG_A6, 12);
+    host_loong64_ALSL_D(block, REG_A7, REG_T0, REG_A7, 3);
+    host_loong64_LDRX_IMM(block, REG_A7, REG_A7, 0);
+    host_loong64_ADDI_W(block, REG_T0, REG_A7, 1);
+    miss[nr_miss++] = host_loong64_BEQ_SHORT_(block, REG_T0, REG_ZERO);
+    offset = link_addr(block, REG_T0, &ram);
+    host_loong64_LDRX_IMM(block, REG_T0, REG_T0, offset);
+    host_loong64_ADDX_REG(block, REG_A7, REG_A7, REG_A6);
+    host_loong64_SUBX_REG(block, REG_A7, REG_A7, REG_T0);
+    xlat_2_done = &block_write_data[block_pos];
+    host_loong64_LDR_W_IMM(block, REG_T0, REG_T7, (int) offsetof(codeblock_t, phys_2));
+    host_loong64_XOR_REG(block, REG_T0, REG_T0, REG_A7);
+    host_loong64_SHR_W_IMM(block, REG_T0, REG_T0, 12);
+    miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_T0, REG_ZERO);
+    host_loong64_B(block, two_page_done);
+    host_loong64_short_branch_set_offset(no_paging_2, &block_write_data[block_pos]);
+    offset = link_addr(block, REG_T0, &rammask);
+    host_loong64_LDR_W_IMM(block, REG_T0, REG_T0, offset);
+    host_loong64_AND_REG(block, REG_A7, REG_A6, REG_T0);
+    host_loong64_B(block, xlat_2_done);
+
+    link_pool_emit();
+
+    if (nr_miss > LINK_MAX_MISS)
+        fatal("build_link_routine - too many miss branches\n");
+    if (block_write_data != start_data)
+        fatal("build_link_routine - routine does not fit in one allocator block\n");
+    for (int c = 0; c < nr_miss; c++)
+        host_loong64_short_branch_set_offset(miss[c], miss_dest);
+}
+
+/*Direct link fast path called from codegen_link_exit() with A0 = slot,
+  REG_CPUSTATE = &cpu_state. Any failed check falls back to codegen_link_rout[1]
+  (or link_set_return[1] for CODEGEN_LINK_ANY).*/
+static void
+build_link_direct_routine(codeblock_t *block, codegen_link_kind_t kind)
+{
+    const int slot     = (kind == CODEGEN_LINK_ANY) ? REG_A1 : REG_A0;
+    uint32_t *key_miss = NULL;
+    uint32_t *cached   = NULL;
+    uint32_t *slow[3];
+    uint8_t  *start_data;
+    int       off_virt = 0;
+    int       offset;
+
+    codegen_alloc(block, (kind == CODEGEN_LINK_ANY) ? 320 : 224);
+    start_data = block_write_data;
+    link_addr_start(link_globals, sizeof(link_globals) / sizeof(link_globals[0]));
+    codegen_link_direct_rout[kind] = &block_write_data[block_pos];
+
+    if (kind == CODEGEN_LINK_ANY) {
+        host_loong64_LDR_W_IMM(block, REG_A2, REG_CPUSTATE, rep_state_offset(&cpu_state.pc));
+        host_loong64_LDR_W_IMM(block, REG_A3, REG_CPUSTATE, rep_state_offset(&cpu_state.seg_cs.base));
+        host_loong64_LDRX_IMM(block, REG_T0, REG_A0, LINK_SLOT(exit_pc));
+        host_loong64_LDRX_IMM(block, REG_T8, REG_A0, LINK_SLOT(entry));
+        host_loong64_SHL_D_IMM(block, REG_A4, REG_A3, 32);
+        host_loong64_OR_REG(block, REG_A4, REG_A4, REG_A2);
+        host_loong64_ADD_W_REG(block, REG_A2, REG_A2, REG_A3);
+        host_loong64_MOV_REG(block, REG_A1, REG_A0);
+        key_miss                         = host_loong64_BNE_SHORT_(block, REG_T0, REG_A4);
+        link_set_return[LINK_SET_DIRECT] = &block_write_data[block_pos];
+    }
+    link_pool_init_reg(block);
+
+    /*No timer due and slice not used up (cycles > link_floor); no IRQ/link_stop;
+      state|epoch matches link_short|link_epoch. Preserves A0, A1, A2, T8 on slow.*/
+    host_loong64_LDRSW_IMM(block, REG_T6, REG_CPUSTATE, rep_state_offset(&cpu_state._cycles));
+    host_loong64_LDRSW_IMM(block, REG_T3, REG_CPUSTATE, rep_state_offset(&cpu_state.link_floor));
+    offset = link_addr(block, REG_T0, &cpu_events.irq);
+    host_loong64_LDRH_IMM(block, REG_T4, REG_T0, offset);
+    host_loong64_LDRX_IMM(block, REG_A3, REG_CPUSTATE, rep_state_offset(&cpu_state.link_short));
+    host_loong64_LDRX_IMM(block, REG_A5, slot, LINK_SLOT(state));
+    host_loong64_LDRX_IMM(block, REG_T8, slot, LINK_SLOT(entry));
+    slow[0] = host_loong64_BGE_SHORT_(block, REG_T3, REG_T6);
+    slow[1] = host_loong64_BNE_SHORT_(block, REG_T4, REG_ZERO);
+    slow[2] = host_loong64_BNE_SHORT_(block, REG_A3, REG_A5);
+
+    /*Fast hit stores.*/
+    host_loong64_LDRX_IMM(block, REG_T5, REG_CPUSTATE, rep_state_offset(&cpu_state.tsc_end));
+    host_loong64_SUBX_REG(block, REG_T5, REG_T5, REG_T6);
+    offset = link_addr(block, REG_T0, &tsc);
+    host_loong64_STRX_IMM(block, REG_T5, REG_T0, offset);
+    host_loong64_STR_W_IMM(block, REG_T6, REG_CPUSTATE, rep_state_offset(&cpu_state.block_cycles));
+    if (kind != CODEGEN_LINK_SAME_PAGE) {
+        off_virt = link_addr(block, REG_T0, &get_phys_virt);
+        if (kind == CODEGEN_LINK_ANY) {
+            host_loong64_LDR_W_IMM(block, REG_T2, REG_T0, off_virt);
+            host_loong64_XOR_REG(block, REG_T2, REG_T2, REG_A2);
+            host_loong64_SHR_W_IMM(block, REG_T2, REG_T2, 12);
+            cached = host_loong64_BEQ_SHORT_(block, REG_T2, REG_ZERO);
+        } else {
+            host_loong64_LDR_W_IMM(block, REG_A2, slot, LINK_SLOT(exit_pc));
+            host_loong64_LDR_W_IMM(block, REG_A3, slot, LINK_SLOT(exit_cs));
+            host_loong64_ADD_W_REG(block, REG_A2, REG_A2, REG_A3);
+        }
+        host_loong64_LDR_W_IMM(block, REG_T4, slot, LINK_SLOT(phys_page));
+        host_loong64_STR_W_IMM(block, REG_A2, REG_T0, off_virt);
+        offset = link_addr(block, REG_T2, &get_phys_phys);
+        host_loong64_STR_W_IMM(block, REG_T4, REG_T2, offset);
+        if (cached)
+            host_loong64_short_branch_set_offset(cached, &block_write_data[block_pos]);
+    }
+    host_loong64_RET(block);
+
+    for (int c = 0; c < 3; c++)
+        host_loong64_short_branch_set_offset(slow[c], &block_write_data[block_pos]);
+    host_loong64_B(block, (kind == CODEGEN_LINK_ANY) ? (void *) link_set_return[1] : codegen_link_rout[1]);
+    if (key_miss) {
+        host_loong64_short_branch_set_offset(key_miss, &block_write_data[block_pos]);
+        link_set_branch[LINK_SET_DIRECT] = host_loong64_B_(block);
+    }
+    link_pool_emit();
+    if (block_write_data != start_data)
+        fatal("build_link_direct_routine - routine does not fit in one allocator block\n");
+}
+
+/*Shared routines that change nothing the short way leaves out except via C
+  (which clears cpu_state.link_short before calling into C).*/
+static int
+link_short_routine(const void *dest)
+{
+    void *const routines[] = {
+        codegen_mem_load_byte, codegen_mem_load_word, codegen_mem_load_long, codegen_mem_load_word_ea,
+        codegen_mem_load_long_ea, codegen_mem_load_quad, codegen_mem_load_single, codegen_mem_load_double,
+        codegen_mem_store_byte, codegen_mem_store_word, codegen_mem_store_long, codegen_mem_store_quad,
+        codegen_mem_store_single, codegen_mem_store_double, codegen_fp_round, codegen_fp_round_quad
+    };
+
+    for (size_t c = 0; c < sizeof(routines) / sizeof(routines[0]); c++) {
+        if (dest == routines[c])
+            return 1;
+    }
+    for (int c = 0; c < nr_mem_routine_entries; c++) {
+        if ((dest == mem_routine_entries[c].looked_up) || (dest == mem_routine_entries[c].no_entry))
+            return 1;
+    }
+    if (codegen_is_late_routine(dest))
+        return 1;
+    for (int c = 0; c < 12; c++) {
+        if (dest == codegen_rep_rout[c / 6][(c / 2) % 3][c & 1])
+            return 1;
+    }
+    return 0;
+}
+
+static void
+link_short_clear(codeblock_t *block)
+{
+    host_loong64_STR_W_IMM(block, REG_ZERO, REG_CPUSTATE, rep_state_offset(&cpu_state.link_short));
+}
+
+void
+codegen_link_call(codeblock_t *block, const void *dest, int is_local)
+{
+    if (is_local ? !link_short_routine(dest) : !codegen_flags_is_helper(dest))
+        link_short_clear(block);
+}
+
+void
+codegen_link_store(codeblock_t *block, int offset, int size)
+{
+#        define LINK_IN(first, last) ((offset + size > rep_state_offset(&cpu_state.first)) && (offset < rep_state_offset(&cpu_state.last + 1)))
+    if (LINK_IN(seg_cs, seg_gs) || LINK_IN(npxc, npxc) || LINK_IN(eflags, eflags) || LINK_IN(CR0, CR0) || LINK_IN(abrt, _smi_line))
+        link_short_clear(block);
+#        undef LINK_IN
+}
+
+_Static_assert(offsetof(codegen_link_slot_t, set) == 86 && offsetof(codegen_link_slot_t, page_mask) == 88
+                   && sizeof(codegen_link_slot_t) == 104 && sizeof(codegen_link_set_t) == 320,
+               "the set lookup copies 13 8-byte words and scales set index by 320");
+#        define LINK_SET_E(n) ((int) offsetof(codegen_link_set_t, e[n]))
+
+/*Entered on key mismatch with A0 = A1 = slot, A2 = cs + pc, A4 = pc | cs<<32.*/
+static void
+build_link_set_routine(codeblock_t *block, int rout_nr)
+{
+    static const void *const set_globals[] = { codegen_link_sets, codegen_link_set_mtf, codegen_link_targets };
+    uint8_t                 *start_data;
+    uint32_t                *no_set;
+    uint32_t                *found[3];
+    uint32_t                *no_entry;
+    uint32_t                *no_target;
+    uint8_t                 *rout;
+
+    codegen_alloc(block, BLOCK_MAX - 4);
+    start_data = block_write_data;
+
+    link_addr_start(set_globals, sizeof(set_globals) / sizeof(set_globals[0]));
+    rout = &block_write_data[block_pos];
+    link_pool_init_reg(block);
+
+    /*A5 = &codegen_link_sets[slot->set] (stride 320 = 5 * 64).*/
+    host_loong64_LDRH_IMM(block, REG_A3, REG_A0, LINK_SLOT(set));
+    no_set = host_loong64_BEQ_SHORT_(block, REG_A3, REG_ZERO);
+    link_addr_exact(block, REG_A5, codegen_link_sets);
+    host_loong64_ALSL_D(block, REG_A3, REG_A3, REG_A3, 2);
+    host_loong64_SHL_D_IMM(block, REG_A3, REG_A3, 6);
+    host_loong64_ADDX_REG(block, REG_A5, REG_A5, REG_A3);
+
+    /*Search e[0..2] for key A4; T2 = &set->e[n], T3 = n.*/
+    host_loong64_LDRX_IMM(block, REG_A6, REG_A5, LINK_SET_E(0) + LINK_SLOT(exit_pc));
+    host_loong64_LDRX_IMM(block, REG_A7, REG_A5, LINK_SET_E(1) + LINK_SLOT(exit_pc));
+    host_loong64_LDRX_IMM(block, REG_T0, REG_A5, LINK_SET_E(2) + LINK_SLOT(exit_pc));
+    host_loong64_ADDI_D(block, REG_T2, REG_A5, LINK_SET_E(0));
+    host_loong64_MOV_REG(block, REG_T3, REG_ZERO);
+    found[0] = host_loong64_BEQ_SHORT_(block, REG_A6, REG_A4);
+    host_loong64_ADDI_D(block, REG_T2, REG_A5, LINK_SET_E(1));
+    host_loong64_ORI(block, REG_T3, REG_ZERO, 1);
+    found[1] = host_loong64_BEQ_SHORT_(block, REG_A7, REG_A4);
+    host_loong64_ADDI_D(block, REG_T2, REG_A5, LINK_SET_E(2));
+    host_loong64_ORI(block, REG_T3, REG_ZERO, 2);
+    found[2] = host_loong64_BEQ_SHORT_(block, REG_T0, REG_A4);
+    no_entry = host_loong64_BEQ_SHORT_(block, REG_ZERO, REG_ZERO);
+
+    for (int c = 0; c < 3; c++)
+        host_loong64_short_branch_set_offset(found[c], &block_write_data[block_pos]);
+
+    /*order = codegen_link_set_mtf[order][T3].*/
+    host_loong64_LDRB_IMM(block, REG_A3, REG_A5, (int) offsetof(codegen_link_set_t, order));
+    link_addr_exact(block, REG_A6, codegen_link_set_mtf);
+    host_loong64_ALSL_D(block, REG_A3, REG_A3, REG_T3, 2);
+    host_loong64_LDRB_REG(block, REG_A3, REG_A6, REG_A3);
+    host_loong64_STRB_IMM(block, REG_A3, REG_A5, (int) offsetof(codegen_link_set_t, order));
+
+    /*Swap the 13 8-byte words of *A0 and *T2; T8 = new slot->entry (word 2).*/
+    {
+        static const int swp_a[7] = { REG_A3, REG_A5, REG_A6, REG_A7, REG_T0, REG_T1, REG_T3 };
+        static const int swp_b[7] = { REG_T4, REG_T5, REG_T6, REG_T7, REG_S0, REG_S1, REG_S2 };
+
+        for (int i = 0; i < 6; i++)
+            host_loong64_LDRX_IMM(block, swp_a[i], REG_T2, i * 8);
+        for (int i = 0; i < 6; i++)
+            host_loong64_LDRX_IMM(block, swp_b[i], REG_A0, i * 8);
+        for (int i = 0; i < 6; i++)
+            host_loong64_STRX_IMM(block, swp_a[i], REG_A0, i * 8);
+        for (int i = 0; i < 6; i++)
+            host_loong64_STRX_IMM(block, swp_b[i], REG_T2, i * 8);
+        host_loong64_MOV_REG(block, REG_T8, swp_a[2]);
+
+        for (int i = 0; i < 7; i++)
+            host_loong64_LDRX_IMM(block, swp_a[i], REG_T2, (6 + i) * 8);
+        for (int i = 0; i < 7; i++)
+            host_loong64_LDRX_IMM(block, swp_b[i], REG_A0, (6 + i) * 8);
+        for (int i = 0; i < 7; i++)
+            host_loong64_STRX_IMM(block, swp_a[i], REG_A0, (6 + i) * 8);
+        for (int i = 0; i < 7; i++)
+            host_loong64_STRX_IMM(block, swp_b[i], REG_T2, (6 + i) * 8);
+    }
+    host_loong64_MOV_REG(block, REG_A1, REG_A0);
+    host_loong64_B(block, link_set_return[rout_nr]);
+
+    /*Fallback to shared target table codegen_link_targets[].*/
+    host_loong64_short_branch_set_offset(no_set, &block_write_data[block_pos]);
+    host_loong64_short_branch_set_offset(no_entry, &block_write_data[block_pos]);
+    link_addr_exact(block, REG_A5, codegen_link_targets);
+    host_loong64_SHR_W_IMM(block, REG_A3, REG_A2, 12);
+    host_loong64_XOR_REG(block, REG_A3, REG_A3, REG_A2);
+    host_loong64_ANDI(block, REG_A3, REG_A3, CODEGEN_LINK_TARGETS - 1);
+    host_loong64_ORI(block, REG_A6, REG_ZERO, (uint32_t) sizeof(codegen_link_slot_t));
+    host_loong64_MUL_W(block, REG_A3, REG_A3, REG_A6);
+    host_loong64_ADDX_REG(block, REG_A1, REG_A5, REG_A3);
+    host_loong64_LDRX_IMM(block, REG_A6, REG_A1, LINK_SLOT(exit_pc));
+    host_loong64_LDRX_IMM(block, REG_T8, REG_A1, LINK_SLOT(entry));
+    no_target = host_loong64_BNE_SHORT_(block, REG_A6, REG_A4);
+    host_loong64_B(block, link_set_return[rout_nr]);
+
+    host_loong64_short_branch_set_offset(no_target, &block_write_data[block_pos]);
+    link_emit_miss_target(block);
+    host_loong64_RET(block);
+
+    link_pool_emit();
+
+    if (block_write_data != start_data)
+        fatal("build_link_set_routine - routine does not fit in one allocator block\n");
+    host_loong64_branch_set_offset(link_set_branch[rout_nr], rout);
+}
+#    endif
+
 static void
 build_exit_charged(codeblock_t *block, void **entries, int nr, void *route)
 {
@@ -1969,13 +2800,18 @@ codegen_backend_init(void)
     codegen_fp_round_quad = &block_write_data[block_pos];
     build_fp_round_routine(block, 1);
 
-    codegen_alloc(block, 128);
+    codegen_alloc(block, 160);
     codegen_gpf_rout = &block_write_data[block_pos];
     host_loong64_mov_imm(block, REG_ARG0, 0);
     host_loong64_mov_imm(block, REG_ARG1, 0);
     host_loong64_call(block, (void *) x86gpf);
 
     codegen_exit_rout = &block_write_data[block_pos];
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    /*No slots: a block leaving from here is never linked.*/
+    host_loong64_MOV_REG(block, REG_A0, REG_ZERO);
+    codegen_link_miss_rout = &block_write_data[block_pos];
+#    endif
     codegen_backend_restore_saves(block);
     host_loong64_ADDI_D(block, REG_R3, REG_R3, LOONG64_PROLOGUE_FRAME);
     host_loong64_RET(block);
@@ -2015,6 +2851,16 @@ codegen_backend_init(void)
         }
     }
 
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    for (int is_short = 0; is_short < 2; is_short++) {
+        build_link_routine(block, is_short);
+        build_link_set_routine(block, is_short);
+    }
+    for (int kind = 0; kind < CODEGEN_LINK_KINDS; kind++)
+        build_link_direct_routine(block, kind);
+    build_link_set_routine(block, LINK_SET_DIRECT);
+#    endif
+
     block_write_data = NULL;
 
     codegen_allocator_clean_blocks(block->head_mem_block);
@@ -2040,6 +2886,56 @@ codegen_set_rounding_mode(int mode)
     cpu_state.new_fp_control = mode;
 }
 
+#    ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
+/*Compares a checked block's bytes against memory through _mem_exec[] after
+  checking its chunk dirty words; any mismatch leaves via codegen_exit_rout
+  before guest state is touched.*/
+static void
+entry_check_emit(codeblock_t *block)
+{
+    const codegen_entry_check_t *c = &codegen_entry_check;
+    uint32_t                    *fail[3 + 16];
+    uint32_t                    *pass;
+    uint8_t                     *fail_dest;
+    int                          nr_fail = 0;
+
+    /*Keep all short branches inside one allocator block.*/
+    codegen_alloc(block, (44 + 6 * c->nr) * 4);
+    host_loong64_mov_imm(block, REG_A1, (uint64_t) (uintptr_t) c->dirty);
+    host_loong64_LDRX_IMM(block, REG_A3, REG_A1, 0);
+    host_loong64_LDRX_IMM(block, REG_A4, REG_A1, 8);
+    host_loong64_mov_imm(block, REG_A5, c->dirty_bits[0]);
+    host_loong64_AND_REG(block, REG_A3, REG_A3, REG_A5);
+    fail[nr_fail++] = host_loong64_BNE_SHORT_(block, REG_A3, REG_ZERO);
+    if (c->dirty_bits[1]) {
+        host_loong64_mov_imm(block, REG_A5, c->dirty_bits[1]);
+        host_loong64_AND_REG(block, REG_A4, REG_A4, REG_A5);
+        fail[nr_fail++] = host_loong64_BNE_SHORT_(block, REG_A4, REG_ZERO);
+    }
+    host_loong64_mov_imm(block, REG_A1, (uint64_t) (uintptr_t) c->exec_slot);
+    host_loong64_LDRX_IMM(block, REG_A1, REG_A1, 0);
+    host_loong64_mov_imm(block, REG_A2, (uint64_t) (uintptr_t) c->exec);
+    fail[nr_fail++] = host_loong64_BNE_SHORT_(block, REG_A1, REG_A2);
+    if (c->offset)
+        host_loong64_ADDX_IMM(block, REG_A1, REG_A1, c->offset);
+    host_loong64_mov_imm(block, REG_A2, (uint64_t) (uintptr_t) c->chk);
+    for (int n = 0; n < c->nr; n++) {
+        host_loong64_LDRX_IMM(block, REG_A3, REG_A1, (int) c->word[n] * 8);
+        host_loong64_LDRX_IMM(block, REG_A4, REG_A2, n * 16);
+        host_loong64_LDRX_IMM(block, REG_A5, REG_A2, n * 16 + 8);
+        host_loong64_XOR_REG(block, REG_A3, REG_A3, REG_A4);
+        host_loong64_AND_REG(block, REG_A3, REG_A3, REG_A5);
+        fail[nr_fail++] = host_loong64_BNE_SHORT_(block, REG_A3, REG_ZERO);
+    }
+    pass      = host_loong64_B_(block);
+    fail_dest = &block_write_data[block_pos];
+    host_loong64_B(block, codegen_exit_rout);
+    host_loong64_branch_set_offset(pass, &block_write_data[block_pos]);
+    for (int n = 0; n < nr_fail; n++)
+        host_loong64_short_branch_set_offset(fail[n], fail_dest);
+}
+#    endif
+
 /*Save set: $ra, REG_CPUSTATE ($r22), $s0-$s8 and $fs0-$fs7. SP+16..56 is
   left free for the generic IREG_temp / TOP-diff stack slots; see
   LOONG64_PROLOGUE_FRAME in the backend header.*/
@@ -2057,18 +2953,57 @@ codegen_backend_prologue(codeblock_t *block)
     for (int freg = REG_F24; freg <= REG_F31; freg++)
         host_loong64_FST_D_IMM(block, freg, REG_R3, LOONG64_STACKOFF_FP(freg));
 
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    if (block_pos != BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET)
+        fatal("codegen_backend_prologue - link entry at %i\n", block_pos);
+    link_site = 0;
+#    endif
     host_loong64_mov_imm(block, REG_CPUSTATE, (uint64_t) (uintptr_t) &cpu_state);
+
+#    ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
+    if (codegen_entry_check.nr)
+        entry_check_emit(block);
+#    endif
 
     if (block->flags & CODEBLOCK_HAS_FPU) {
         host_loong64_LDR_W_IMM(block, REG_TEMP, REG_CPUSTATE, (uintptr_t) &cpu_state.TOP - (uintptr_t) &cpu_state);
         host_loong64_ADD_W_IMM(block, REG_TEMP, REG_TEMP, -(block->TOP));
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+        if (block->flags & CODEBLOCK_STATIC_TOP) {
+            host_loong64_ANDI(block, REG_TEMP2, REG_TEMP, 7);
+            host_loong64_branch_reg_ne(block, REG_TEMP2, REG_ZERO, codegen_exit_rout);
+        }
+#    endif
         host_loong64_STR_W_IMM(block, REG_TEMP, REG_R3, IREG_TOP_diff_stack_offset);
     }
 }
 
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+void
+codegen_link_exit(codeblock_t *block)
+{
+    codegen_link_kind_t  kind;
+    codegen_link_slot_t *slot = codegen_link_exit_slot(block, link_site++, &kind);
+
+    codegen_alloc(block, 28);
+    host_loong64_mov_imm(block, REG_A0, (uint64_t) (uintptr_t) slot);
+    host_loong64_BL(block, codegen_link_direct_rout[kind]);
+    host_loong64_JR(block, REG_T8);
+}
+#    endif
+
 void
 codegen_backend_epilogue(codeblock_t *block)
 {
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    if (codegen_block_link) {
+        codegen_link_exit(block);
+        codegen_mem_cold_emit(block);
+        codegen_lazy_stubs_emit(block);
+        codegen_allocator_clean_blocks(block->head_mem_block);
+        return;
+    }
+#    endif
     codegen_backend_restore_saves(block);
     host_loong64_ADDI_D(block, REG_R3, REG_R3, LOONG64_PROLOGUE_FRAME);
     host_loong64_RET(block);

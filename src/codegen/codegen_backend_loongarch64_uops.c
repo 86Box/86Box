@@ -496,8 +496,20 @@ codegen_CMP_IMM_JZ(codeblock_t *block, uop_t *uop)
 static int
 codegen_JMP(codeblock_t *block, uop_t *uop)
 {
-    void *dest = codegen_exit_dest(uop->p, uop->imm_data2);
+    void *dest;
 
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    /*An unconditional jump out of the block is an ordinary hand-off (UOP_JMP
+      writes registers back), so it can link like the block's end. Fault
+      paths reach codegen_exit_rout by conditional branches instead.*/
+    if (codegen_block_link && (uop->p == codegen_exit_rout)) {
+        if (uop->imm_data2)
+            codegen_exit_add(block, uop->imm_data2);
+        codegen_link_exit(block);
+        return 0;
+    }
+#    endif
+    dest = codegen_exit_dest(uop->p, uop->imm_data2);
     if (!dest) {
         codegen_exit_add(block, uop->imm_data2);
         dest = uop->p;
@@ -3722,77 +3734,56 @@ codegen_MMX_UNPACK(codeblock_t *block, uop_t *uop)
     return 0;
 }
 
-static uint64_t
-mmx_packsswb(uint64_t a, uint64_t b)
-{
-    uint64_t r = 0;
-    for (int i = 0; i < 8; i++) {
-        int16_t v = (int16_t) ((i < 4 ? a : b) >> ((i & 3) * 16));
-        int n = v < -128 ? -128 : (v > 127 ? 127 : v);
-        r |= (uint64_t) (uint8_t) n << (i * 8);
-    }
-    return r;
-}
-
-static uint64_t
-mmx_packssdw(uint64_t a, uint64_t b)
-{
-    uint64_t r = 0;
-    for (int i = 0; i < 4; i++) {
-        int32_t v = (int32_t) ((i < 2 ? a : b) >> ((i & 1) * 32));
-        int32_t n = v < -32768 ? -32768 : (v > 32767 ? 32767 : v);
-        r |= (uint64_t) (uint16_t) n << (i * 16);
-    }
-    return r;
-}
-
-static uint64_t
-mmx_packuswb(uint64_t a, uint64_t b)
-{
-    uint64_t r = 0;
-    for (int i = 0; i < 8; i++) {
-        int16_t v = (int16_t) ((i < 4 ? a : b) >> ((i & 3) * 16));
-        int n = v < 0 ? 0 : (v > 255 ? 255 : v);
-        r |= (uint64_t) n << (i * 8);
-    }
-    return r;
-}
-
-static uint64_t
-mmx_pmaddwd(uint64_t a, uint64_t b)
-{
-    uint64_t r = 0;
-    for (int pair = 0; pair < 2; pair++) {
-        int i = pair * 2;
-        int32_t p0 = (int16_t) (a >> (i * 16)) * (int16_t) (b >> (i * 16));
-        int32_t p1 = (int16_t) (a >> ((i + 1) * 16)) * (int16_t) (b >> ((i + 1) * 16));
-        r |= (uint64_t) (uint32_t) ((uint32_t) p0 + (uint32_t) p1) << (pair * 32);
-    }
-    return r;
-}
-
+/*Native LSX lowering for PACKSSWB, PACKSSDW, PACKUSWB:
+  vilvl.d concatenates [a[63:0], b[63:0]] into the 128-bit vector (vk goes to
+  low 64 bits, vj to high 64 bits), then vssrani.{b.h,h.w,bu.h} with imm=0
+  saturates all 128 bits of vj into the low 64 bits of vd.*/
 static int
-codegen_MMX_HELPER2(codeblock_t *block, uop_t *uop)
+codegen_MMX_PACK(codeblock_t *block, uop_t *uop)
+{
+    int      d = HOST_REG_GET(uop->dest_reg_a_real);
+    int      a = HOST_REG_GET(uop->src_reg_a_real);
+    int      b = HOST_REG_GET(uop->src_reg_b_real);
+    uint32_t op;
+
+    if (!REG_IS_Q(IREG_GET_SIZE(uop->dest_reg_a_real)) ||
+        !REG_IS_Q(IREG_GET_SIZE(uop->src_reg_a_real)) ||
+        !REG_IS_Q(IREG_GET_SIZE(uop->src_reg_b_real)))
+        fatal("MMX_PACK %08x\n", uop->type);
+    switch (uop->type & UOP_MASK) {
+        case UOP_PACKSSWB & UOP_MASK: op = 0x73604000; break; /* vssrani.b.h  */
+        case UOP_PACKSSDW & UOP_MASK: op = 0x73608000; break; /* vssrani.h.w  */
+        case UOP_PACKUSWB & UOP_MASK: op = 0x73644000; break; /* vssrani.bu.h */
+        default: fatal("MMX_PACK unknown %08x\n", uop->type); return 0;
+    }
+    host_loong64_LSX_3R(block, 0x711b8000, d, b, a);  /* vilvl.d d, b, a */
+    host_loong64_LSX_2RI(block, op, d, d, 0);         /* vssrani.* d, d, 0 */
+    return 0;
+}
+
+/*Native LSX lowering for PMADDWD:
+  vmulwev.w.h multiplies even signed int16 pairs into int32 lanes, then
+  vmaddwod.w.h accumulates the odd signed int16 pairs. Stage through
+  REG_V_TEMP when dest aliases a source so vmaddwod still sees both inputs.*/
+static int
+codegen_MMX_PMADDWD(codeblock_t *block, uop_t *uop)
 {
     int d = HOST_REG_GET(uop->dest_reg_a_real);
     int a = HOST_REG_GET(uop->src_reg_a_real);
     int b = HOST_REG_GET(uop->src_reg_b_real);
-    void *fn;
+
     if (!REG_IS_Q(IREG_GET_SIZE(uop->dest_reg_a_real)) ||
         !REG_IS_Q(IREG_GET_SIZE(uop->src_reg_a_real)) ||
         !REG_IS_Q(IREG_GET_SIZE(uop->src_reg_b_real)))
-        fatal("MMX_HELPER2 %08x\n", uop->type);
-    switch (uop->type & UOP_MASK) {
-        case UOP_PACKSSWB & UOP_MASK: fn = mmx_packsswb; break;
-        case UOP_PACKSSDW & UOP_MASK: fn = mmx_packssdw; break;
-        case UOP_PACKUSWB & UOP_MASK: fn = mmx_packuswb; break;
-        case UOP_PMADDWD & UOP_MASK:  fn = mmx_pmaddwd; break;
-        default: fatal("MMX_HELPER2 unknown %08x\n", uop->type); return 0;
+        fatal("MMX_PMADDWD %08x\n", uop->type);
+    if ((d == a) || (d == b)) {
+        host_loong64_LSX_3R(block, 0x70908000, REG_V_TEMP, a, b); /* vmulwev.w.h  */
+        host_loong64_LSX_3R(block, 0x70ae8000, REG_V_TEMP, a, b); /* vmaddwod.w.h */
+        host_loong64_VMOV_F(block, d, REG_V_TEMP);
+    } else {
+        host_loong64_LSX_3R(block, 0x70908000, d, a, b);          /* vmulwev.w.h  */
+        host_loong64_LSX_3R(block, 0x70ae8000, d, a, b);          /* vmaddwod.w.h */
     }
-    host_loong64_MOVFR2GR_D(block, REG_A0, a);
-    host_loong64_MOVFR2GR_D(block, REG_A1, b);
-    host_loong64_call(block, fn);
-    host_loong64_MOVGR2FR_D(block, d, REG_A0);
     return 0;
 }
 
@@ -4315,10 +4306,10 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_PUNPCKHWD & UOP_MASK] = codegen_MMX_UNPACK,
     [UOP_PUNPCKHDQ & UOP_MASK] = codegen_MMX_UNPACK,
 
-    [UOP_PACKSSWB & UOP_MASK] = codegen_MMX_HELPER2,
-    [UOP_PACKSSDW & UOP_MASK] = codegen_MMX_HELPER2,
-    [UOP_PACKUSWB & UOP_MASK] = codegen_MMX_HELPER2,
-    [UOP_PMADDWD & UOP_MASK] = codegen_MMX_HELPER2,
+    [UOP_PACKSSWB & UOP_MASK] = codegen_MMX_PACK,
+    [UOP_PACKSSDW & UOP_MASK] = codegen_MMX_PACK,
+    [UOP_PACKUSWB & UOP_MASK] = codegen_MMX_PACK,
+    [UOP_PMADDWD & UOP_MASK]  = codegen_MMX_PMADDWD,
 
     /*3DNow! - the low 64 bits as two f32 lanes, like the MMX above.*/
     [UOP_PFADD & UOP_MASK]  = codegen_PFADD,

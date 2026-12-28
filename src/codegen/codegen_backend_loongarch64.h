@@ -3,17 +3,16 @@
 
 #include "codegen_backend_loongarch64_defs.h"
 
-/* Same as the original PCem v15 value. Kept lower than arm64's 0x8000 /
-   x86-64's 0x10000 until the block footprint has been measured on real
-   Loongson hardware (see codegen_backend_arm64.h for the reasoning). */
-#define BLOCK_SIZE  0x4000
-#define BLOCK_MASK  0x3fff
+/* Match arm64's 0x10000 block table (16-bit block_nr in codegen_link_slot_t)
+   and mix high bits into the hash index. */
+#define BLOCK_SIZE  0x10000
+#define BLOCK_MASK  0xffff
 #define BLOCK_START 0
 
 #define HASH_SIZE   0x20000
 #define HASH_MASK   0x1ffff
 
-#define HASH(l)     ((l) &0x1ffff)
+#define HASH(l)     (((l) ^ ((l) >> 17)) & 0x1ffff)
 
 #define BLOCK_MAX   0x3c0
 
@@ -55,6 +54,22 @@ void *codegen_mem_routine_entry(void *routine, int no_entry);
    FCMP_JWITHIN_DEST_COLD). */
 #define CODEGEN_BACKEND_HAS_COLD_REGION
 
+/* Block linking, link sets, entry byte-checks, and short link checks
+   (disabled under USE_GDBSTUB, which adds per-block work in the C loop). */
+#if !defined(USE_GDBSTUB)
+#    define CODEGEN_BACKEND_HAS_BLOCK_LINK
+#    define CODEGEN_BACKEND_HAS_LINK_SETS
+#    define CODEGEN_BACKEND_HAS_ENTRY_CHECK
+#    define CODEGEN_BACKEND_HAS_LINK_SHORT
+void codegen_link_exit(codeblock_t *block);
+extern int codegen_block_link;
+void codegen_link_call(codeblock_t *block, const void *dest, int is_local);
+void codegen_link_store(codeblock_t *block, int offset, int size);
+#else
+#    define codegen_link_call(block, dest, is_local) ((void) 0)
+#    define codegen_link_store(block, offset, size)  ((void) 0)
+#endif
+
 /* Host frame used by the block prologue/epilogue.
    16 bytes at the bottom hold $ra and REG_CPUSTATE, SP+16..SP+56 is left
    free for the generic IREG_temp/TOP-diff slots, the allocatable integer
@@ -68,6 +83,8 @@ void *codegen_mem_routine_entry(void *routine, int no_entry);
 /*Branch/jump.*/
 
 void host_loong64_B(codeblock_t *block, void *dest);
+void host_loong64_BL(codeblock_t *block, void *dest);
+void host_loong64_JR(codeblock_t *block, int reg);
 void host_loong64_jump(codeblock_t *block, uintptr_t dst_addr);
 void host_loong64_call(codeblock_t *block, void *dst_addr);
 
@@ -76,6 +93,16 @@ void host_loong64_call(codeblock_t *block, void *dst_addr);
   +-128 KiB SK16 range.*/
 void host_loong64_branch_reg_eq(codeblock_t *block, int src_a_reg, int src_b_reg, void *dest);
 void host_loong64_branch_reg_ne(codeblock_t *block, int src_a_reg, int src_b_reg, void *dest);
+
+/*Single-instruction patchable SK16 branches for intra-routine control flow
+  (targets guaranteed within +-128 KiB).*/
+uint32_t *host_loong64_BEQ_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
+uint32_t *host_loong64_BNE_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
+uint32_t *host_loong64_BLT_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
+uint32_t *host_loong64_BGE_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
+uint32_t *host_loong64_BLTU_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
+uint32_t *host_loong64_BGEU_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
+void      host_loong64_short_branch_set_offset(uint32_t *opcode, void *dest);
 
 /*Emit 'if (cond) skip next; B <patched>' templates, return pointer to the
   B for later patching by host_loong64_branch_set_offset() (arm64 B??_
@@ -136,7 +163,9 @@ void host_loong64_ADDI_D(codeblock_t *block, int dst_reg, int src_reg, int32_t i
 void host_loong64_LU12I_W(codeblock_t *block, int dst_reg, uint32_t imm_data);
 void host_loong64_LU32I_D(codeblock_t *block, int dst_reg, uint32_t imm_data);
 void host_loong64_LU52I_D(codeblock_t *block, int dst_reg, int src_reg, uint32_t imm_data);
-void host_loong64_PCALAU12I(codeblock_t *block, int dst_reg, int32_t imm_data);
+void      host_loong64_PCALAU12I(codeblock_t *block, int dst_reg, int32_t imm_data);
+uint32_t *host_loong64_PCADDI_(codeblock_t *block, int dst_reg);
+void      host_loong64_pcaddi_set_offset(uint32_t *opcode, void *dest);
 
 /*Integer ALU.*/
 

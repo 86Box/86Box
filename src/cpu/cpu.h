@@ -330,7 +330,7 @@ typedef struct {
     uint32_t handover_walk;
     uint32_t handover_walk_part;
 
-#    if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64)
+#    if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64) || defined(__loongarch_lp64)
     /* For the block link routines (codegen_link.h). link_short is 0 once C
        may have run since they last made every check, else the state they
        found, and link_floor then is how many cycles must be left for no
