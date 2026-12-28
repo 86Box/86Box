@@ -69,6 +69,7 @@ ABSENT = {
     "ide_off": ["Always on", "Primary Master"],
     "ide_sound": ["(Onboard IDE 3) | Always on"],
     "ide_sound_off": ["Quaternary Master"],
+    "memory_labels": ["ram simm72", "ram dimm"],
 }
 
 # What Settings must write when accepted.
@@ -171,6 +172,8 @@ lpt2_enabled = 1
 lpt2_device = lpt_dac
 """, ["LPT1 | ", "Parallel Line Internet Protocol"]),
     "printer": ("p55t2p4", "\n[Ports (COM & LPT)]\nlpt1_device = pc_pr201\n", ["NEC PC-PR201 Printer"]),
+    # The sockets are named by the manual of the board.
+    "memory_labels": ("m5ata", "", [f"72-pin SIMM {n} | " for n in range(1, 5)] + ["168-pin DIMM | "]),
     # A built-in disk controller that is not selected is still listed.
     "fdc_none": ("p55t2p4", f"""
 [Storage controllers]
