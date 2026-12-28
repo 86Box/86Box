@@ -1057,7 +1057,7 @@ scat_out(uint16_t port, uint8_t val, void *priv)
                               (bits 3-2: off, 2, 4, 8) are used for this version.
                               Other bits should be implemented later. */
                     val &= (dev->regs[SCAT_VERSION] & 0xf0) == 0 ? 0x4c : 0x6c;
-                    cpu_set_clock_divider(1 << ((val & 0x0c) >> 2));
+                    cpu_set_input_and_isa_clock(cpu_get_normal_clock() / (1 << ((val & 0x0c) >> 2)));
                     reg_valid = 1;
                     break;
 

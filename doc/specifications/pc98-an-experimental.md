@@ -208,7 +208,7 @@ Error messages and where they are raised:
 | Board | `PC98_MODEL_AN` with dedicated motherboard, video and cache devices |
 | ROM files | Eight 32,768-byte banks under `machines/pc9821an/`, named `PC98BANK0.BIN` through `PC98BANK7.BIN`. The getitf98 V3.26 names omit the `PC98` prefix. |
 | NVR files | `pc9821an.sdip`, `pc9821an_sram.nvr`, `pc9821an_memsw.nvr` |
-| CPUs | Pentium (P54C) 90, 120 and 150, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90, PR120 and PR150, Cyrix 6x86 PR150+, and those under Re-clocked CPUs (`cpu_is_eligible()`, `machine_pc98_cpu_board_speed()`) |
+| CPUs | Pentium (P54C) 90, 120 and 150, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90, PR120 and PR150, Cyrix 6x86 PR150+, and those under Re-clocked CPUs (`.cpu.fits` in `machine_table.c`) |
 | IDE | `ide_pc9821an_device` with two banks, 256-byte sector support and FFh reads on an empty bank |
 | Video | [Dual µPD72020, GRCG, EGC and PEGC](pc98-video.md), optional [S3 86C928 or window accelerator board](pc98-window-accelerators.md) |
 | Sound | built-in 86 (YM2608), as the Ap2 |
@@ -229,9 +229,9 @@ Error messages and where they are raised:
 * **Re-clocked CPUs.** Owners also ran 66 MHz parts in the An, at 60 MHz
   times their multiplier, and 86Box has no 60 MHz entries for those speeds.
   The An offers the entries below and runs each at the board's clock:
-  `machine_pc98_cpu_board_speed()` (`m_pc9821.c`) returns 60 MHz times the
-  entry's multiplier, and `cpu_select_clock()` runs a copy of the entry at
-  that clock, as it does for a slowed-down CPU. The entries skip the bus and
+  `machine_pc9821an_cpu_board()` (`m_pc9821.c`) gives the 60 MHz bus, and
+  `cpu_select_clock()` runs a copy of the entry at that clock times its
+  multiplier, as it does for a slowed-down CPU. The entries skip the bus and
   voltage checks, as the interposers supply the voltage. The CPU list still
   shows the entries' rated names.
 
@@ -250,7 +250,7 @@ Error messages and where they are raised:
   540 MHz of Melco's N4 and NV4 cards, which double the bus clock for the CPU.
 * **CPU fallback.** The machine's CPU
   window (60 MHz bus, 3.52 V, 1.5x-4x) admits other CPUs too, so
-  `cpu_is_eligible()` names these explicitly; the OverDrive families share
+  the machine table names these explicitly (`.fits`); the OverDrive families share
   the P54C's package and CPU type, so the window alone cannot exclude them.
   A configuration naming any other CPU falls back to one of them.
 * **Cache test** (`pc9821an_cache_device`, `pc9821_cache.c`). 043Dh bit 2

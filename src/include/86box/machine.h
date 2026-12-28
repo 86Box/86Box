@@ -183,6 +183,13 @@
 
 #define CPU_BLOCK_NONE           0
 
+/* The only CPUs a board takes: family, rated speed and multiplier. */
+#define CPU_FITS(...)             \
+    (const machine_cpu_fit_t[])   \
+    {                             \
+        __VA_ARGS__, { NULL }     \
+    }
+
 /* Make sure it's always an invalid value to avoid misdetections. */
 #define MACHINE_AVAILABLE 0xffffffffffffffffULL
 
@@ -335,6 +342,19 @@ typedef struct _machine_filter_ {
     const char  id;
 } machine_filter_t;
 
+typedef struct _machine_cpu_fit_ {
+    const char *family;
+    uint32_t    rspeed;
+    double      multi;
+} machine_cpu_fit_t;
+
+/* What a board does to its CPU, whatever the CPU is rated for. */
+typedef struct _machine_cpu_board_ {
+    uint32_t bus;      /* bus clock in Hz, 0 for the CPU's own */
+    uint8_t  no_cache; /* the board keeps the caches off */
+    uint8_t  any_cpu;  /* any CPU that fits the socket runs at the bus clock */
+} machine_cpu_board_t;
+
 typedef struct _machine_cpu_ {
     uint32_t       package;
     const uint8_t *block;
@@ -344,6 +364,10 @@ typedef struct _machine_cpu_ {
     uint16_t       max_voltage;
     float          min_multi;
     float          max_multi;
+    /* Both optional. fits replaces the limits above. board may read the
+       machine's settings, and is also called for machines not running. */
+    const machine_cpu_fit_t *fits;
+    void                   (*board)(int m, machine_cpu_board_t *board);
 } machine_cpu_t;
 
 typedef struct _machine_memory_ {
@@ -539,7 +563,8 @@ extern int             machine_pc9801bx4_init(const machine_t *);
 extern int             machine_pc9821xe10_init(const machine_t *);
 extern int             machine_pc98_has_kbd_leds(int m);
 extern int             machine_pc98_has_setup_menu(int m);
-extern uint32_t        machine_pc98_cpu_board_speed(int m, const char *family, uint32_t rspeed, double multi);
+extern void            machine_pc9801da_cpu_board(int m, machine_cpu_board_t *board);
+extern void            machine_pc9821an_cpu_board(int m, machine_cpu_board_t *board);
 extern void            machine_pc98_hard_reset_setup(void);
 extern int             machine_pc9821ap2_init(const machine_t *);
 extern int             machine_pc9821an_init(const machine_t *);
