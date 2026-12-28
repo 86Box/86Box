@@ -149,7 +149,13 @@ static uint8_t
 tmc950_status(tmc950_t *dev)
 {
     const uint32_t bus = tmc950_target_bus(dev);
-    uint8_t        ret = dev->arb_done ? STAT_ARB_DONE : 0x00;
+    uint8_t        ret;
+
+    /* Arbitration waits for the bus to go free, which can be after it was asked for. */
+    if ((dev->ctrl & CTRL_ARB) && !(bus & (BUS_BSY | BUS_SEL)))
+        dev->arb_done = 1;
+
+    ret = dev->arb_done ? STAT_ARB_DONE : 0x00;
 
     if ((bus & BUS_BSY) || (dev->ctrl & CTRL_BSY))
         ret |= STAT_BSY;
@@ -247,8 +253,6 @@ tmc950_ctrl_write(tmc950_t *dev, uint8_t val)
 
     if (!(val & CTRL_ARB))
         dev->arb_done = 0;
-    else if (!(old & CTRL_ARB) && !(dev->scsibus.bus_out & (BUS_BSY | BUS_SEL)))
-        dev->arb_done = 1;
 
     tmc950_update_bus(dev, 0);
 }
