@@ -1896,6 +1896,7 @@ ht216_disable_handlers(ht216_t *ht216)
     ht216->reset_state->svga.mapping     = ht216->svga.mapping;
 
     ht216->reset_state->svga.timer       = ht216->svga.timer;
+    svga_save_attached(&ht216->reset_state->svga, &ht216->svga);
 
     memset(ht216->svga.vram, 0x00, ht216->svga.vram_max + 8);
     memset(ht216->svga.changedvram, 0x00, (ht216->svga.vram_max >> 12) + 1);

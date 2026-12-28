@@ -3937,6 +3937,7 @@ mach64_disable_handlers(mach64_t *dev)
     dev->reset_state->svga.timer      = dev->svga.timer;
     dev->reset_state->svga.timer_8514 = dev->svga.timer_8514;
     dev->reset_state->svga.timer_xga  = dev->svga.timer_xga;
+    svga_save_attached(&dev->reset_state->svga, &dev->svga);
 }
 
 static void

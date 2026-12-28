@@ -139,6 +139,25 @@ svga_set_poll(svga_t *svga)
         timer_enable(&svga->timer);
 }
 
+/* For a card whose reset puts back a copy of its state from when it was
+   created: save in that copy what an 8514/A or XGA attached to the card since
+   then has put into its SVGA state. */
+void
+svga_save_attached(svga_t *reset_state, const svga_t *svga)
+{
+    reset_state->dev8514       = svga->dev8514;
+    reset_state->ext8514       = svga->ext8514;
+    reset_state->clock_gen8514 = svga->clock_gen8514;
+    reset_state->getclock8514  = svga->getclock8514;
+    reset_state->clock_8514    = svga->clock_8514;
+    reset_state->render8514    = svga->render8514;
+
+    reset_state->timing     = svga->timing; /* the XGA puts its own there */
+    reset_state->xga        = svga->xga;
+    reset_state->clock_xga  = svga->clock_xga;
+    reset_state->render_xga = svga->render_xga;
+}
+
 void
 svga_set_override(svga_t *svga, int val)
 {

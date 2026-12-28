@@ -11915,6 +11915,7 @@ s3_disable_handlers(s3_t *s3)
     s3->reset_state->bios_rom.mapping = s3->bios_rom.mapping;
 
     s3->reset_state->svga.timer       = s3->svga.timer;
+    svga_save_attached(&s3->reset_state->svga, &s3->svga);
 
     memset(s3->svga.vram, 0x00, s3->svga.vram_max + 8);
     memset(s3->svga.changedvram, 0x00, (s3->svga.vram_max >> 12) + 1);
