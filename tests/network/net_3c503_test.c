@@ -60,7 +60,7 @@ network_tx(UNUSED(netcard_t *c), uint8_t *buf, int len)
 /* clang-format off */
 void netcard_close(UNUSED(netcard_t *c)) { }
 void io_sethandler(UNUSED(uint16_t base), UNUSED(uint16_t size), UNUSED(uint8_t (*inb)(uint16_t, void *)), UNUSED(uint16_t (*inw)(uint16_t, void *)), UNUSED(uint32_t (*inl)(uint16_t, void *)), UNUSED(void (*outb)(uint16_t, uint8_t, void *)), UNUSED(void (*outw)(uint16_t, uint16_t, void *)), UNUSED(void (*outl)(uint16_t, uint32_t, void *)), UNUSED(void *priv)) { }
-void mem_mapping_add(UNUSED(mem_mapping_t *m), UNUSED(uint32_t base), UNUSED(uint32_t size), UNUSED(uint8_t (*rb)(uint32_t, void *)), UNUSED(uint16_t (*rw)(uint32_t, void *)), UNUSED(uint32_t (*rl)(uint32_t, void *)), UNUSED(void (*wb)(uint32_t, uint8_t, void *)), UNUSED(void (*ww)(uint32_t, uint16_t, void *)), UNUSED(void (*wl)(uint32_t, uint32_t, void *)), UNUSED(uint8_t *exec), UNUSED(uint32_t flags), UNUSED(void *priv)) { }
+void mem_mapping_add(UNUSED(mem_mapping_t *m), UNUSED(uint32_t base), UNUSED(uint32_t size), UNUSED(uint8_t (*rb)(uint32_t, void *)), UNUSED(uint16_t (*rw)(uint32_t, void *)), UNUSED(uint32_t (*rl)(uint32_t, void *)), UNUSED(void (*wb)(uint32_t, uint8_t, void *)), UNUSED(void (*ww)(uint32_t, uint16_t, void *)), UNUSED(void (*wl)(uint32_t, uint32_t, void *)), UNUSED(uint8_t *exec), UNUSED(uint32_t flags), UNUSED(void *priv)) { ram_mapped = 1; }
 void mem_mapping_disable(UNUSED(mem_mapping_t *m)) { ram_mapped = 0; }
 void mem_mapping_enable(UNUSED(mem_mapping_t *m)) { ram_mapped = 1; }
 uint8_t random_generate(void) { return 0xa5; }
@@ -96,7 +96,7 @@ dp_in(int reg)
 }
 
 static void
-start(void)
+power_on(void)
 {
     /* Nothing drives the lines, so the pull-ups have them high. */
     for (int i = 0; i < 16; i++) {
@@ -104,6 +104,12 @@ start(void)
         edges[i] = 0;
     }
     nic = threec503_nic_init(&threec503_device);
+}
+
+static void
+start(void)
+{
+    power_on();
     ga(6, 0x03); /* Reset, */
     ga(6, 0x02); /* and let the DP8390 be seen. */
 }
@@ -347,6 +353,24 @@ test_window(void)
     stop();
 }
 
+/* From power-on or a reset, it is off until the driver turns it on. */
+static void
+test_window_off(void)
+{
+    power_on();
+    CHECK(!ram_mapped && (ga_in(5) == 0x00));
+    ga(5, 0x49);
+    CHECK(ram_mapped && (ga_in(5) == 0x49));
+
+    ga(6, 0x03);
+    CHECK(!ram_mapped && (ga_in(5) == 0x00));
+    ga(6, 0x02);
+    CHECK(!ram_mapped && (ga_in(5) == 0x00));
+    ga(5, 0x49);
+    CHECK(ram_mapped && (ga_in(5) == 0x49));
+    stop();
+}
+
 static void
 test_registers(void)
 {
@@ -501,6 +525,7 @@ main(void)
     test_reset();
     test_frames();
     test_window();
+    test_window_off();
     test_registers();
     test_vector_pointer();
     test_low_registers();
