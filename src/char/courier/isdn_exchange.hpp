@@ -88,7 +88,9 @@ public:
     void answer() {
         if (call_ != DIALLED) return;
         say(message(CONNECT, false));
-        call_ = CONNECTING;
+        // Not every modem acknowledges it, and by Q.931 the network does not wait for that:
+        // with France's VNx this one does not.
+        connected();
     }
     // The far end has cleared, or refused.
     void clear(unsigned cause = NORMAL_CLEARING) {
@@ -361,7 +363,7 @@ private:
             connected();
             say(message(CONNECT_ACKNOWLEDGE, true));
             break;
-        case CONNECT_ACKNOWLEDGE: if (call_ == CONNECTING) connected(); break;
+        case CONNECT_ACKNOWLEDGE: break;
         case DISCONNECT:
             say(message(RELEASE, ours_));
             call_ = CLEARING;

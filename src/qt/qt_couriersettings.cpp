@@ -291,10 +291,10 @@ CourierSettings::isdnPage()
     auto *form = new QFormLayout(page);
 
     /* Those that the network here works with, and that need nothing else. */
-    addChoice(form, tr("Line type"), "*W", { { "US National ISDN-1", 2 }, { "ETSI NET3", 4 } });
+    addChoice(form, tr("Line type"), "*W", { { "US National ISDN-1", 2 }, { "ETSI NET3", 4 }, { tr("France VNx"), 6 } });
     addCountry(form);
 
-    auto *about = new QLabel(tr("On a European line, ETSI NET3, the modem only makes calls if its country is not US/Canada, and rings for calls from modems only after ATS67=8, as they go to its telephone socket. The rest is set by commands."));
+    auto *about = new QLabel(tr("On a European line, ETSI NET3 or France VNx, the modem only makes calls if its country is not US/Canada, and rings for calls from modems only after ATS67=8, as they go to its telephone socket. The rest is set by commands."));
     about->setTextFormat(Qt::PlainText);
     about->setWordWrap(true);
     form->addRow(about);
