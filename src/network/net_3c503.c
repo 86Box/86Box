@@ -568,6 +568,7 @@ threec503_nic_init(UNUSED(const device_t *info))
 {
     uint32_t     mac;
     threec503_t *dev;
+    uint8_t      prom[16];
 
     dev = calloc(1, sizeof(threec503_t));
     dev->maclocal[0] = 0x02; /* 02:60:8C (3Com OID) */
@@ -609,6 +610,11 @@ threec503_nic_init(UNUSED(const device_t *info))
     dp8390_mem_alloc(dev->dp8390, 0x2000, 0x2000);
 
     memcpy(dev->dp8390->physaddr, dev->maclocal, sizeof(dev->maclocal));
+
+    /* The PROM keeps this address, whatever the guest has the DP8390 use. */
+    memset(prom, 0x57, sizeof(prom));
+    memcpy(prom, dev->maclocal, sizeof(dev->maclocal));
+    dp8390_set_prom(dev->dp8390, prom, sizeof(prom));
 
     threec503_log("I/O=%04x, MAC=%02x:%02x:%02x:%02x:%02x:%02x\n",
                   dev->base_address,

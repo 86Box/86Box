@@ -442,7 +442,7 @@ test_low_registers(void)
     }
     ga(6, 0x06);
     for (int i = 0; i < 6; i++)
-        CHECK(dp_in(i) == nic->dp8390->macaddr[i]);
+        CHECK(dp_in(i) == nic->maclocal[i]);
     dp(0x00, 0x22); /* This does not reach the DP8390. */
     ga(6, 0x0a);
     CHECK(dp_in(0x0f) == nic->dp8390->macaddr[0x1f]);
@@ -450,6 +450,28 @@ test_low_registers(void)
     CHECK(dp_in(0x00) == 0xff);
     ga(6, 0x02);
     CHECK(dp_in(0x00) == 0xe1);
+    stop();
+}
+
+/* The PROM keeps the card's address, whatever the DP8390 was told to use, and
+ * the DP8390 keeps that over a reset. */
+static void
+test_prom(void)
+{
+    static const uint8_t other[6] = { 0xaa, 0x00, 0x04, 0x00, 0x01, 0x04 };
+
+    start();
+    dp(0x00, 0x61); /* Page 1. */
+    for (int i = 0; i < 6; i++)
+        dp(0x01 + i, other[i]);
+    ga(6, 0x03);
+    ga(6, 0x06);
+    for (int i = 0; i < 6; i++)
+        CHECK(dp_in(i) == nic->maclocal[i]);
+    ga(6, 0x02);
+    dp(0x00, 0x61);
+    for (int i = 0; i < 6; i++)
+        CHECK(dp_in(0x01 + i) == other[i]);
     stop();
 }
 
@@ -482,6 +504,7 @@ main(void)
     test_registers();
     test_vector_pointer();
     test_low_registers();
+    test_prom();
     test_made_address();
 
     if (!failures)
