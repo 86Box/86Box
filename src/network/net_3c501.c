@@ -334,6 +334,17 @@ elnkArmReceiver(threec501_t *dev)
 }
 
 /**
+ * Start the wait until the link comes up. It takes longer than the 1 s that a
+ * timer can be set for directly.
+ */
+static void
+elnkStartLinkWait(threec501_t *dev)
+{
+    timer_stop(&dev->timer_restore); /* Else the time would be added to a wait that is on. */
+    timer_on_auto(&dev->timer_restore, dev->cMsLinkUpDelay * 1000.0);
+}
+
+/**
  * Takes down the link temporarily if it's current status is up.
  *
  * This is used during restore and when replumbing the network link.
@@ -351,7 +362,7 @@ elnkTempLinkDown(threec501_t *dev)
         dev->fLinkTempDown         = 1;
         dev->cLinkDownReported     = 0;
         dev->cLinkRestorePostponed = 0;
-        timer_set_delay_u64(&dev->timer_restore, (dev->cMsLinkUpDelay * 1000) * TIMER_USEC);
+        elnkStartLinkWait(dev);
     }
 }
 
@@ -366,7 +377,7 @@ elnkR3Reset(void *priv)
     if (dev->fLinkTempDown) {
         dev->cLinkDownReported     = 0x1000;
         dev->cLinkRestorePostponed = 0x1000;
-        timer_disable(&dev->timer_restore);
+        timer_stop(&dev->timer_restore);
         elnkR3TimerRestore(dev); /* With these counts, this ends the wait. */
     }
 
@@ -1122,7 +1133,7 @@ elnkSetLinkState(void *priv, uint32_t link_state)
             dev->fLinkTempDown         = 1;
             dev->cLinkDownReported     = 0;
             dev->cLinkRestorePostponed = 0;
-            timer_set_delay_u64(&dev->timer_restore, (dev->cMsLinkUpDelay * 1000) * TIMER_USEC);
+            elnkStartLinkWait(dev);
         } else {
             dev->cLinkDownReported     = 0;
             dev->cLinkRestorePostponed = 0;
@@ -1138,7 +1149,7 @@ elnkR3TimerRestore(void *priv)
     threec501_t *dev = (threec501_t *) priv;
 
     if ((dev->cLinkDownReported <= ELNK_MAX_LINKDOWN_REPORTED) && (dev->cLinkRestorePostponed <= ELNK_MAX_LINKRST_POSTPONED)) {
-        timer_advance_u64(&dev->timer_restore, 1500000 * TIMER_USEC);
+        timer_on_auto(&dev->timer_restore, 1500000.0);
         dev->cLinkRestorePostponed++;
     } else {
         dev->fLinkTempDown = 0;

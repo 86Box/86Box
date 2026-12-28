@@ -59,6 +59,8 @@ network_tx(UNUSED(netcard_t *c), uint8_t *buf, int len)
 void
 timer_enable(pc_timer_t *timer)
 {
+    /* The limit in timer.h. */
+    CHECK(timer->period || ((int64_t) (timer->ts_integer - tsc) <= (int64_t) MAX_USEC64));
     timers_on += !timer_is_enabled(timer);
     timer->flags |= TIMER_ENABLED;
 }
@@ -76,6 +78,25 @@ timer_add(pc_timer_t *timer, void (*callback)(void *priv), void *priv, UNUSED(in
     memset(timer, 0, sizeof(*timer));
     timer->callback = callback;
     timer->priv     = priv;
+}
+
+/* As the real one, this adds to the time of a timer that is on already, or that
+ * is in its callback. */
+void
+timer_on_auto(pc_timer_t *timer, double period)
+{
+    if (!timer->period && !timer->in_callback)
+        timer->ts_integer = tsc;
+    timer->ts_integer += (uint64_t) period;
+    timer->period = period;
+    timer_enable(timer);
+}
+
+void
+timer_stop(pc_timer_t *timer)
+{
+    timer_disable(timer);
+    timer->period = 0.0;
 }
 
 void
@@ -123,7 +144,10 @@ run_timer(pc_timer_t *timer)
 {
     if (timer_is_enabled(timer) && (timer->ts_integer <= tsc)) {
         timer_disable(timer);
+        timer->period      = 0.0;
+        timer->in_callback = 1;
         timer->callback(timer->priv);
+        timer->in_callback = 0;
     }
 }
 
@@ -879,6 +903,64 @@ test_no_cable(void)
     stop();
 }
 
+/* Run the time until the link is up, and return how long that takes in ms. */
+static int
+link_wait(void)
+{
+    int ms = 0;
+
+    for (; !elnkIsLinkUp(nic) && (ms < 20000); ms++)
+        wait_us(1000);
+    return ms;
+}
+
+/* The link comes up 5 s after the cable is back, if the guest sees that it was
+ * out, and 6 s later if it does not. */
+static void
+test_link_wait(void)
+{
+    start();
+    set_link(NET_LINK_DOWN);
+    set_link(0);
+    CHECK(link_wait() == 11000);
+
+    /* It starts again if the cable is out for a moment, */
+    set_link(NET_LINK_DOWN);
+    set_link(0);
+    wait_us(3000000);
+    set_link(NET_LINK_DOWN);
+    set_link(0);
+    CHECK(link_wait() == 11000);
+
+    /* or if the network connection is changed. */
+    set_link(NET_LINK_TEMP_DOWN);
+    wait_us(3000000);
+    set_link(NET_LINK_TEMP_DOWN);
+    CHECK(link_wait() == 11000);
+
+    /* The guest sees it with its fourth transmit. */
+    set_link(NET_LINK_DOWN);
+    set_link(0);
+    for (int i = 0; i < 4; i++) {
+        load(60);
+        out(14, AUX_XMIT);
+        wait_us(250);
+        CHECK(in(1) & 0x02);
+    }
+    CHECK(link_wait() == 4999);
+
+    /* A reset in the wait does not change the next one. */
+    set_link(NET_LINK_DOWN);
+    set_link(0);
+    wait_us(3000000);
+    elnkR3Reset(nic);
+    CHECK(link_wait() == 0);
+    set_link(NET_LINK_DOWN);
+    set_link(0);
+    CHECK(link_wait() == 11000);
+    stop();
+}
+
 /* Set the card up as a driver does after a reset, and take a frame. */
 static int
 receives(void)
@@ -1001,6 +1083,7 @@ main(void)
     test_dma();
     test_link();
     test_no_cable();
+    test_link_wait();
     test_link_reset();
     test_address_prom();
 
