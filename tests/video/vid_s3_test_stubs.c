@@ -170,6 +170,7 @@ int thread_wait(thread_t *arg) { abort(); }
 void i2c_gpio_close(void *dev_handle) { abort(); }
 void ddc_close(void *eeprom) { abort(); }
 void svga_close(svga_t *svga) { abort(); }
+void svga_save_attached(svga_t *reset_state, const svga_t *svga) { /* No 8514/A or XGA attached. */ }
 void svga_set_override(svga_t *svga, int val) { svga->override = val; }
 int video_set_override(int val) { abort(); }
 void video_force_resize_set_monitor(uint8_t res, monitor_t *monitor) { abort(); }

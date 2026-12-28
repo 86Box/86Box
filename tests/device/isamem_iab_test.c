@@ -12,6 +12,7 @@ static void
 test_switch_board(int type)
 {
     iab_core_t c = { 0 };
+    uint16_t ranges[1][2];
     int hit;
     int at = type == IAB_AT || type == IAB_PSAT;
 
@@ -22,6 +23,8 @@ test_switch_board(int type)
     c.sw_ext_start_kb = 1024;
     c.sw_ext_size_kb = at ? 512 : 0;
     assert(iab_core_init(&c) == 0);
+    assert(iab_io_ranges(&c, ranges, 1) == 1);
+    assert(ranges[0][0] == c.sw_iobase && ranges[0][1] == 8);
     assert(c.conv_base == c.sw_conv_start_kb * 1024);
     assert(c.conv_len == (640 - c.sw_conv_start_kb) * 1024);
     assert(c.conv_ptr == c.ram);
@@ -36,6 +39,7 @@ test_switch_board(int type)
         iab_io_write(&c, c.iobase + 1, 0x80, &hit);
     iab_io_write(&c, c.iobase, 0x80, &hit);
     assert(hit);
+    assert(iab_io_read(&c, c.iobase, &hit) == 0x80 && hit);
     uint8_t *page = iab_window_ptr(&c, at ? 0xc000 : 0xc400);
     if (!at) {
         iab_io_write(&c, c.iobase + 0x4000, 0x80, &hit);
