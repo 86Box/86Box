@@ -5703,6 +5703,31 @@ ide_plan(ide_owner_t owners[IDE_BUS_MAX], int mach, const int hdc[], const int s
     return shown;
 }
 
+/* Whether an IDE channel (board << 1 | dev) is usable on the controller that
+   owns its board. Unowned boards are not usable; a device without
+   ide_channels() allows both channels on every board it owns. */
+int
+ide_channel_usable(const ide_owner_t owners[IDE_BUS_MAX], int count, int channel)
+{
+    const int board = channel >> 1;
+
+    if ((channel < 0) || (board >= count) || (board >= IDE_BUS_MAX))
+        return 0;
+
+    const ide_owner_t *owner = &owners[board];
+    if (!owner->onboard && (owner->device == NULL))
+        return 0;
+
+    if ((owner->device != NULL) && (owner->device->ide_channels != NULL)) {
+        device_context_inst(owner->device, owner->instance);
+        const uint32_t mask = owner->device->ide_channels(owner->device);
+        device_context_restore();
+        return (mask & (1u << channel)) != 0;
+    }
+
+    return 1;
+}
+
 /* Whether the boards the machine brought up are the ones the plan gives,
    which the settings show: a device that claims a board without saying
    so in its ide_boards() turns up here. */
