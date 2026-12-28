@@ -5535,6 +5535,9 @@ msgstr "用户名"
 msgid "Password"
 msgstr "密码"
 
+msgid "PPP and SLIP"
+msgstr "PPP 与 SLIP"
+
 msgid "PPP Compression and Encryption"
 msgstr "PPP 压缩与加密"
 
@@ -5579,6 +5582,9 @@ msgstr "强制 (主叫方必须接受)"
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr "PPP 保活间隔 (秒，0 = 关闭)"
+
+msgid "Calls"
+msgstr "呼叫"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr "向主机报告接收到的 DTMF (<DLE>数字)"

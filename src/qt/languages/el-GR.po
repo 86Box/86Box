@@ -5694,6 +5694,9 @@ msgstr "Όνομα χρήστη"
 msgid "Password"
 msgstr "Κωδικός"
 
+msgid "PPP and SLIP"
+msgstr "PPP και SLIP"
+
 msgid "PPP Compression and Encryption"
 msgstr "Συμπίεση και Κρυπτογράφηση PPP"
 
@@ -5738,6 +5741,9 @@ msgstr "Απαιτείται (ο καλών πρέπει να την αποδε�
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr "Διάστημα διατήρησης σύνδεσης PPP (δευτερόλεπτα, 0 = ανενεργό)"
+
+msgid "Calls"
+msgstr "Κλήσεις"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr "Αναφορά ληφθέντων σημάτων DTMF στον κεντρικό υπολογιστή (<DLE>ψηφίο)"

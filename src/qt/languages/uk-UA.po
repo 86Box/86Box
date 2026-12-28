@@ -5649,6 +5649,9 @@ msgstr "Ім'я користувача"
 msgid "Password"
 msgstr "Пароль"
 
+msgid "PPP and SLIP"
+msgstr "PPP та SLIP"
+
 msgid "PPP Compression and Encryption"
 msgstr "Стиснення та шифрування PPP"
 
@@ -5693,6 +5696,9 @@ msgstr "Потрібний (абонент повинен прийняти)"
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr "Інтервал підтримання з'єднання PPP (у секундах, 0 = вимк.)"
+
+msgid "Calls"
+msgstr "Виклики"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr "Повідомляти основній системі про отриманий DTMF-сигнал (<DLE>цифра)"

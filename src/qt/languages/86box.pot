@@ -5412,6 +5412,9 @@ msgstr ""
 msgid "Password"
 msgstr ""
 
+msgid "PPP and SLIP"
+msgstr ""
+
 msgid "PPP Compression and Encryption"
 msgstr ""
 
@@ -5455,6 +5458,9 @@ msgid "Required (caller must accept)"
 msgstr ""
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
+msgstr ""
+
+msgid "Calls"
 msgstr ""
 
 msgid "Report received DTMF to the host (<DLE>digit)"
@@ -7036,10 +7042,4 @@ msgid "SCSI address"
 msgstr ""
 
 msgid "SCSI IRQ"
-msgstr ""
-
-msgid "PPP and SLIP"
-msgstr ""
-
-msgid "Calls"
 msgstr ""

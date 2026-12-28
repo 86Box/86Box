@@ -5483,6 +5483,9 @@ msgstr "Benutzername"
 msgid "Password"
 msgstr "Passwort"
 
+msgid "PPP and SLIP"
+msgstr "PPP und SLIP"
+
 msgid "PPP Compression and Encryption"
 msgstr "PPP Kompression and Verschlüsselung"
 
@@ -5527,6 +5530,9 @@ msgstr "Erforderlich (Aufrufer muss zustimmen)"
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr "PPP-Keepalive Intervall (Sekunden, 0 = deaktiviert)"
+
+msgid "Calls"
+msgstr "Anrufe"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr "DTMF-Signal an den Host empfangen (<DLE>Ziffer)"

@@ -5533,6 +5533,9 @@ msgstr "使用者名稱"
 msgid "Password"
 msgstr "密碼"
 
+msgid "PPP and SLIP"
+msgstr "PPP 及 SLIP"
+
 msgid "PPP Compression and Encryption"
 msgstr "PPP 壓縮及加密"
 
@@ -5577,6 +5580,9 @@ msgstr "強制要求 (呼叫端必須接受)"
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr "PPP 存活檢測間隔 (秒，0 = 關閉)"
+
+msgid "Calls"
+msgstr "呼叫"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr "向主機報告接收到的 DTMF (<DLE>digit)"
