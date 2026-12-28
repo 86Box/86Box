@@ -573,7 +573,7 @@ dynarec_mov_drx(uint32_t op)
         else if ((dr_nr == 4) || (dr_nr == 6))
             dr[6] = (dr[6] & 0xffff0ff0) | (cpu_state.regs[rm].l & (is586 ? 0x0000e00f : 0x0000f00f));
         else {
-            dr[7] = (cpu_state.regs[rm].l | 0x00000400) & (is586 ? ~0x0000d800 : ~0);
+            dr[7] = cpu_dr7_value(cpu_state.regs[rm].l);
             cpu_dr7_update();
         }
     } else {
