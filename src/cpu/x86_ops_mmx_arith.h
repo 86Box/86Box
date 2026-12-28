@@ -410,10 +410,10 @@ opPMULLW_a16(uint32_t fetchdat)
             return 1;
         CLOCK_CYCLES(1);
     }
-    dst->w[0] *= src.w[0];
-    dst->w[1] *= src.w[1];
-    dst->w[2] *= src.w[2];
-    dst->w[3] *= src.w[3];
+    dst->w[0] *= (uint32_t) src.w[0];
+    dst->w[1] *= (uint32_t) src.w[1];
+    dst->w[2] *= (uint32_t) src.w[2];
+    dst->w[3] *= (uint32_t) src.w[3];
     CLOCK_CYCLES(1);
 
     MMX_SETEXP(cpu_reg);
@@ -442,10 +442,10 @@ opPMULLW_a32(uint32_t fetchdat)
             return 1;
         CLOCK_CYCLES(1);
     }
-    dst->w[0] *= src.w[0];
-    dst->w[1] *= src.w[1];
-    dst->w[2] *= src.w[2];
-    dst->w[3] *= src.w[3];
+    dst->w[0] *= (uint32_t) src.w[0];
+    dst->w[1] *= (uint32_t) src.w[1];
+    dst->w[2] *= (uint32_t) src.w[2];
+    dst->w[3] *= (uint32_t) src.w[3];
     CLOCK_CYCLES(1);
 
     MMX_SETEXP(cpu_reg);
