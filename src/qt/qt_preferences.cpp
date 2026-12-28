@@ -99,6 +99,7 @@ QVector<QPair<QString, QString>> Preferences::languages = {
     { "de-DE",  "Deutsch"                  },
     { "el-GR",  "Ελληνικά"                 },
     { "en-CA",  "English (Canada)"         },
+    { "en-AU",  "English (Australia)"      },
     { "en-GB",  "English (United Kingdom)" },
     { "en-US",  "English (United States)"  },
     { "es-ES",  "Español (España)"         },
