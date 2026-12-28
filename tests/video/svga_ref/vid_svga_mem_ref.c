@@ -1,9 +1,8 @@
 /*
  * Reference copy for the SVGA core tests: do not edit, and do not keep it in
  * step with the source. It holds the address decode and the memory
- * access functions, verbatim except for two later fixes: svga_write_common()
- * returns early when no plane in use is selected, and text writes use the
- * monitor's redraw count for interlaced modes.
+ * access functions, verbatim but for one later fix: svga_write_common()
+ * returns early when no plane in use is selected.
  *
  * Source: src/video/vid_svga.c
  * Commit: ccdb2274ab547edfbcde5c5982e13c475c10510e
@@ -504,7 +503,7 @@ svga_write_planar(svga_t *svga, uint32_t addr, uint32_t val, int nbytes, uint8_t
         }
 
         if (text)
-            svga->fullchange = framecount;
+            svga->fullchange = svga->monitor->mon_changeframecount;
 
         if (chain4_byte) {
             writemask2 &= 1 << (a & 3);

@@ -15,7 +15,8 @@ interfaces. Several interfaces also draw on other emulator projects.
 
 ## Historical source comparison
 
-The [comparison report](https://github.com/86Box/86Box/blob/96ff8ee6d28b26d73a42b07a3ec9b9b409fcbb4a/doc/specifications/pc98-provenance-audit.md)
+The [comparison report](https://github.com/86Box/86Box/blob/96ff8ee6d28b26d73a42b07a3ec9b9b409fcbb4a/doc/specifications/pc98-provenance-audit.md),
+[comparison script](https://github.com/86Box/86Box/blob/96ff8ee6d28b26d73a42b07a3ec9b9b409fcbb4a/tools/pc98_provenance_audit.py)
 and [file hashes and results](https://github.com/86Box/86Box/blob/96ff8ee6d28b26d73a42b07a3ec9b9b409fcbb4a/doc/specifications/pc98-provenance-evidence.json)
 cover the original PC-98 import and a working tree based on `630518a54`
 with local edits. The comparison used [NP2kai](https://github.com/AZO234/NP2kai/tree/5939e0c6d5985c4c08fc70f289a83290e5d3e6f7)

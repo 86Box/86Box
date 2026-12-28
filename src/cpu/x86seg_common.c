@@ -155,7 +155,9 @@ x86gpf_expected(UNUSED(char *s), uint16_t error)
 void
 x86ss(UNUSED(char *s), uint16_t error)
 {
-    cpu_state.abrt = ABRT_SS;
+    /* The 80286 raises 13 for a segment overrun in real mode, on the stack as
+       well: never 12 in the cases recorded on one (SingleStepTests/80286) */
+    cpu_state.abrt = (is286 && !is386 && !(msw & 1)) ? ABRT_GPF : ABRT_SS;
     abrt_error     = error;
 }
 

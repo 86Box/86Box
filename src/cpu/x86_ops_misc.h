@@ -748,7 +748,9 @@ opLOCK(uint32_t fetchdat)
         return 0;
     cpu_state.pc++;
 
-    legal = is_lock_legal(fetchdat);
+    /* Prefixes after this one test the byte that follows them, too */
+    in_lock = 1;
+    legal   = is_lock_legal(fetchdat);
 
     ILLEGAL_ON(legal == 0);
 
