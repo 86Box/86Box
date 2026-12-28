@@ -356,7 +356,7 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
             bool enabled = !channelsInUse.contains(i);
             if ((bus == TAPE_BUS_LPT) && !lptPortEnabled(i))
                 enabled = false;
-            if (is_ide && !owners[i >> 1].onboard && (owners[i >> 1].device == nullptr))
+            if (is_ide && !ide_channel_usable(owners, owned, i))
                 enabled = false;
             if (is_scsi && (((i >> 4) >= owned) || (!owners[i >> 4].onboard && (owners[i >> 4].device == nullptr))))
                 enabled = false;
