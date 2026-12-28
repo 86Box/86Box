@@ -2,7 +2,7 @@
 
 The device tree is the third settings layout, beside Classic and [Expansion](expansion-settings.md). It shows the machine as a tree, by connection or by category, and lets devices be added and removed there. This page is for people and agents who change the code: what each part does, which interfaces it relies on, the rules it keeps, its limits and its tests.
 
-The layout is chosen with **Preferences → General → Settings layout**, stored as `expansion_mode = 2` in the global configuration (0 is Classic, 1 is Expansion).
+The layout is chosen with **Preferences → General → Settings layout**, stored as `expansion_mode = 2` in the global configuration (0 is Classic, 1 is Expansion). It does not affect where the cards of a VM are: see [PCI slots](expansion-settings.md#pci-slots).
 
 ## In short
 

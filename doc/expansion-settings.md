@@ -17,6 +17,14 @@ Choose **Expansion boards** in a compatible slot. A DEC 21150 occupies one PCI p
 
 ![The PCI bridge tab with a network adapter in the fourth downstream slot](expansion-pci.png)
 
+## PCI slots
+
+The slots and the bridge saved with a VM apply in all three layouts, including Classic. Changing the layout does not change the hardware.
+
+Classic does not limit PCI cards to the number of slots. If they do not fit when the VM starts, a DEC 21150 is added in the last slot and the remaining cards go behind it.
+
+Expansion and the device tree show this bridge as a card when Settings opens, or when another machine is chosen there, and save it with **OK**. They do not add one at any other time, and allow only one. **No compatible slot** is still shown for a card that is not PCI, when the slots behind the bridge are full as well, or when the machine does not support the bridge.
+
 ## Board layouts
 
 The Qt frontend registers **86Box-expansion.rcc** at startup and reads entries on demand. See [Drive power and asset overrides](ide-power.md). Keep it beside the executable or in the app bundle’s Resources folder on macOS. Use **Load layout** to override a machine's layout with a matching version 3 JSON file. The examples in [src/qt/expansion](../src/qt/expansion) use the internal 86Box machine ID. Keep connector IDs stable when correcting a layout, as the VM stores assignments by ID.
