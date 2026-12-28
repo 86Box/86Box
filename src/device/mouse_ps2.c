@@ -41,6 +41,10 @@ enum {
     NEGOTIATION_200_80
 };
 
+/* The self-test after a reset command, in device polls of 100 us: 300 ms, the
+   short end of what real mice take between the FAh and the AAh. */
+#define BAT_POLLS      3000
+
 #define MODE_MASK              1
 
 #define FLAG_3BTN         0x1000  /* Standard three-button mouse */
@@ -55,10 +59,6 @@ enum {
 #define FLAG_CTRLDAT        0x08  /* ctrl or data mode */
 
 #define FIFO_SIZE      16
-
-/* The self-test after a reset command, in device polls of 100 us: 300 ms, the
-   short end of what real mice take between the FAh and the AAh. */
-#define BAT_POLLS      3000
 
 int mouse_scan = 0;
 
