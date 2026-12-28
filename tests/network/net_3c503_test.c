@@ -206,6 +206,55 @@ test_programmed_io(void)
     stop();
 }
 
+/* The address goes from the page stop register to the page start register, as
+ * the DP8390's does, so a frame that wraps in the ring is read in one go. */
+static void
+test_ring_wrap(void)
+{
+    static const struct {
+        uint8_t  pstr;
+        uint8_t  pspr;
+        uint16_t from;
+        uint16_t to; /* After 8 bytes. */
+    } rings[] = {
+        { 0x26, 0x40, 0x3ffc, 0x2604 },
+        { 0x26, 0x40, 0x3ff8, 0x2600 },
+        { 0x26, 0x40, 0x3ff0, 0x3ff8 },
+        { 0x26, 0x40, 0x25fc, 0x2604 }, /* Into the ring. */
+        { 0x2c, 0x38, 0x37fc, 0x2c04 },
+        { 0x2c, 0x38, 0x38fc, 0x3904 }, /* After the ring. */
+        { 0x00, 0x00, 0x27fc, 0x2804 }  /* As after a reset. */
+    };
+
+    for (size_t i = 0; i < (sizeof(rings) / sizeof(rings[0])); i++) {
+        for (int out = 0; out < 2; out++) {
+            uint16_t addr = rings[i].from;
+
+            start();
+            for (int j = 0; j < 0x2000; j++)
+                nic->dp8390->mem[j] = (uint8_t) (j ^ (j >> 8));
+            ga(0, rings[i].pstr);
+            ga(1, rings[i].pspr);
+            ga(9, rings[i].from >> 8);
+            ga(10, rings[i].from & 0xff);
+            ga(6, out ? 0xc2 : 0x82);
+            for (int j = 0; j < 8; j++) {
+                if (out) {
+                    ga(14 + (j & 1), 0xa0 + j);
+                    CHECK(nic->dp8390->mem[addr & 0x1fff] == (0xa0 + j));
+                } else
+                    CHECK(ga_in(14 + (j & 1)) == nic->dp8390->mem[addr & 0x1fff]);
+                if (++addr == (rings[i].pspr << 8))
+                    addr = rings[i].pstr << 8;
+            }
+            CHECK(addr == rings[i].to);
+            CHECK((ga_in(9) == (rings[i].to >> 8)) && (ga_in(10) == (rings[i].to & 0xff)));
+            ga(6, 0x02);
+            stop();
+        }
+    }
+}
+
 /* A pending interrupt goes along when the driver picks another line. */
 static void
 test_move(void)
@@ -537,6 +586,7 @@ main(void)
     test_probe();
     test_mask();
     test_programmed_io();
+    test_ring_wrap();
     test_move();
     test_one_line();
     test_reset();

@@ -206,6 +206,23 @@ threec503_reset(void *priv)
     threec503_update_irq(dev);
 }
 
+/*
+   The gate array's address in the packet buffer steps with every byte, and
+   goes on from the page start register when it gets to the page stop register,
+   like the DP8390's in the receive ring. Drivers count on that to read a frame
+   that wraps in one go.
+ */
+static uint16_t
+threec503_next_addr(threec503_t *dev)
+{
+    const uint16_t addr = dev->regs.da++;
+
+    if (dev->regs.da == (dev->regs.pspr << 8))
+        dev->regs.da = dev->regs.pstr << 8;
+
+    return addr;
+}
+
 static uint8_t
 threec503_nic_lo_read(uint16_t addr, void *priv)
 {
@@ -419,7 +436,7 @@ threec503_nic_hi_read(uint16_t addr, void *priv)
             if (!(dev->regs.ctrl & 0x80))
                 return 0xff;
 
-            return dp8390_chipmem_read(dev->dp8390, dev->regs.da++, 1);
+            return dp8390_chipmem_read(dev->dp8390, threec503_next_addr(dev), 1);
 
         default:
             break;
@@ -546,7 +563,7 @@ threec503_nic_hi_write(uint16_t addr, uint8_t val, void *priv)
             if (!(dev->regs.ctrl & 0x80))
                 return;
 
-            dp8390_chipmem_write(dev->dp8390, dev->regs.da++, val, 1);
+            dp8390_chipmem_write(dev->dp8390, threec503_next_addr(dev), val, 1);
             break;
 
         default:
