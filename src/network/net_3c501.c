@@ -277,6 +277,7 @@ threec501_log(const char *fmt, ...)
 
 static void elnkSoftReset(threec501_t *dev);
 static void elnkR3HardReset(threec501_t *dev);
+static void elnkR3TimerRestore(void *priv);
 
 #ifndef ETHER_IS_MULTICAST /* Net/Open BSD macro it seems */
 #    define ETHER_IS_MULTICAST(a) ((*(uint8_t *) (a)) & 1)
@@ -366,6 +367,7 @@ elnkR3Reset(void *priv)
         dev->cLinkDownReported     = 0x1000;
         dev->cLinkRestorePostponed = 0x1000;
         timer_disable(&dev->timer_restore);
+        elnkR3TimerRestore(dev); /* With these counts, this ends the wait. */
     }
 
     /** @todo How to flush the queues? */

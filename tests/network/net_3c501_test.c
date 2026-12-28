@@ -829,6 +829,83 @@ test_no_cable(void)
     stop();
 }
 
+/* Set the card up as a driver does after a reset, and take a frame. */
+static int
+receives(void)
+{
+    for (int i = 0; i < 6; i++)
+        out(i, frame[i]);
+    out(6, 0x20 | 0x80);
+    out(14, AUX_SYS);
+    out(10, 0);
+    out(14, AUX_RCV);
+    arrive(frame, 60);
+    return (received() == 60) && (in(6) == 0x30);
+}
+
+/* A reset of the machine while the link is coming back up. */
+static void
+test_link_reset(void)
+{
+    /* It is up at once, and stays so. */
+    start();
+    set_link(NET_LINK_DOWN);
+    set_link(0);
+    wait_us(1000000);
+    CHECK(!receives() && (timers_on == 1));
+    elnkR3Reset(nic);
+    CHECK(timers_on == 0);
+    CHECK(receives());
+    load(60);
+    out(14, AUX_XMIT);
+    wait_us(60);
+    CHECK((frames_sent == 1) && (in(1) & 0x08));
+    wait_us(12000000);
+    CHECK(receives());
+
+    /* The next time the cable is out works as before. */
+    set_link(NET_LINK_DOWN);
+    CHECK(!receives());
+    set_link(0);
+    CHECK(!receives());
+    wait_us(12000000);
+    CHECK(receives());
+    stop();
+
+    /* The card can be closed right after the reset. */
+    start();
+    set_link(NET_LINK_TEMP_DOWN);
+    elnkR3Reset(nic);
+    stop();
+
+    /* A reset does not put the cable back, */
+    start();
+    set_link(NET_LINK_DOWN);
+    elnkR3Reset(nic);
+    CHECK(!receives());
+    load(60);
+    out(14, AUX_XMIT);
+    wait_us(60);
+    CHECK((frames_sent == 0) && (in(1) == 0x02));
+    stop();
+
+    /* nor if it was in for a moment. */
+    start();
+    set_link(NET_LINK_DOWN);
+    set_link(0);
+    set_link(NET_LINK_DOWN);
+    elnkR3Reset(nic);
+    CHECK(!receives());
+    stop();
+
+    /* It leaves a link that is up alone. */
+    start();
+    elnkR3Reset(nic);
+    CHECK(timers_on == 0);
+    CHECK(receives());
+    stop();
+}
+
 static void
 test_address_prom(void)
 {
@@ -873,6 +950,7 @@ main(void)
     test_dma();
     test_link();
     test_no_cable();
+    test_link_reset();
     test_address_prom();
 
     if (!failures)
