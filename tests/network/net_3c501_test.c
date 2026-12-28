@@ -1,6 +1,14 @@
 /* Register-level tests for the 3C501 emulation. The driver is included
  * directly, with DMA, timers and the network replaced by stubs. */
+#include <string.h>
+#include <wchar.h>
+
+static void *checked_memcpy(void *dst, const void *src, size_t len);
+
+#undef memcpy /* A macro on some systems. */
+#define memcpy checked_memcpy
 #include "../../src/network/net_3c501.c"
+#undef memcpy
 
 static int          cards_closed;
 static int          irq_line;
@@ -20,8 +28,10 @@ static void        *net_priv;
 static NETRXCB      net_rx;
 static NETSETLINKSTATE net_link;
 
-uint64_t tsc;
-uint64_t TIMER_USEC = 1ULL << 32;
+uint64_t    tsc;
+uint64_t    TIMER_USEC = 1ULL << 32;
+cpu_state_t cpu_state;
+int         isa_cycles;
 
 #define CHECK(x)                                                          \
     do {                                                                  \
@@ -49,6 +59,8 @@ network_tx(UNUSED(netcard_t *c), uint8_t *buf, int len)
 void
 timer_enable(pc_timer_t *timer)
 {
+    /* The limit in timer.h. */
+    CHECK(timer->period || ((int64_t) (timer->ts_integer - tsc) <= (int64_t) MAX_USEC64));
     timers_on += !timer_is_enabled(timer);
     timer->flags |= TIMER_ENABLED;
 }
@@ -68,6 +80,25 @@ timer_add(pc_timer_t *timer, void (*callback)(void *priv), void *priv, UNUSED(in
     timer->priv     = priv;
 }
 
+/* As the real one, this adds to the time of a timer that is on already, or that
+ * is in its callback. */
+void
+timer_on_auto(pc_timer_t *timer, double period)
+{
+    if (!timer->period && !timer->in_callback)
+        timer->ts_integer = tsc;
+    timer->ts_integer += (uint64_t) period;
+    timer->period = period;
+    timer_enable(timer);
+}
+
+void
+timer_stop(pc_timer_t *timer)
+{
+    timer_disable(timer);
+    timer->period = 0.0;
+}
+
 void
 netcard_close(UNUSED(netcard_t *c))
 {
@@ -81,6 +112,17 @@ network_attach(void *drv, UNUSED(uint8_t *mac), NETRXCB rx, NETSETLINKSTATE link
     net_rx   = rx;
     net_link = link;
     return &card;
+}
+
+/* The driver may not use memcpy() on memory that overlaps. */
+static void *
+checked_memcpy(void *dst, const void *src, size_t len)
+{
+    uintptr_t d = (uintptr_t) dst;
+    uintptr_t s = (uintptr_t) src;
+
+    CHECK((d + len <= s) || (s + len <= d));
+    return memmove(dst, src, len);
 }
 
 /* clang-format off */
@@ -102,7 +144,10 @@ run_timer(pc_timer_t *timer)
 {
     if (timer_is_enabled(timer) && (timer->ts_integer <= tsc)) {
         timer_disable(timer);
+        timer->period      = 0.0;
+        timer->in_callback = 1;
         timer->callback(timer->priv);
+        timer->in_callback = 0;
     }
 }
 
@@ -405,6 +450,33 @@ test_transmit_time(void)
     stop();
 }
 
+/* Crynwr's driver and NetBSD's read the status up to 20000 times for the end
+ * of a transmit. On a real bus that is about 20 ms, however fast the CPU is. */
+static void
+test_transmit_polled(void)
+{
+    static const int mhz[3] = { 8, 100, 800 };
+    int              polls;
+
+    for (int i = 0; i < 3; i++) {
+        TIMER_USEC = (uint64_t) mhz[i] << 32;
+        isa_cycles = mhz[i] / 8; /* An 8 MHz bus. */
+        start();
+        load(1514);
+        out(14, AUX_XMIT);
+        cycles = 0;
+        for (polls = 0; (polls < 20000) && (in(14) & 0x80); polls++) {
+            tsc += 15 - cycles; /* The loop's own instructions, and the bus. */
+            cycles = 0;
+            run_timer(&nic->timer_xmit);
+        }
+        CHECK((polls > 100) && (polls < 2000));
+        CHECK((frames_sent == 1) && (last_len == 1514));
+        stop();
+    }
+    TIMER_USEC = 1ULL << 32;
+}
+
 /* A hard reset of the machine, and closing the card, during a transmit. */
 static void
 test_transmit_stopped(void)
@@ -605,6 +677,37 @@ test_frame_data(void)
     stop();
 }
 
+/* A frame that is looped back moves within the packet buffer. A long one
+ * overlaps itself. */
+static void
+test_loopback_long(void)
+{
+    static const int sizes[4] = { 1024, 1025, 1514, 1518 };
+
+    start();
+    out(6, 0x20 | 0x40);
+    for (int i = 0; i < 4; i++) {
+        int bad = 0;
+
+        load(sizes[i]);
+        for (int j = 0; j < sizes[i]; j++)
+            out(15, (j * 7) ^ (j >> 8));
+        load(sizes[i]);
+        out(10, 0);
+        out(14, AUX_LOOP);
+        CHECK((in(1) & 0x08) && irq_line);
+        CHECK(received() == sizes[i]);
+        CHECK(in(6) == 0x30);
+        out(14, AUX_SYS);
+        out(8, 0);
+        out(9, 0);
+        for (int j = 0; j < sizes[i]; j++)
+            bad += in(15) != (uint8_t) ((j * 7) ^ (j >> 8));
+        CHECK(!bad);
+    }
+    stop();
+}
+
 /* Loopback is immediate, and does not go out. */
 static void
 test_loopback(void)
@@ -624,6 +727,84 @@ test_loopback(void)
     out(8, 99);
     out(9, 0);
     CHECK(in(15) == 99);
+    stop();
+}
+
+/* What is wrong with a frame that is looped back shows in its status, in every
+ * address mode, with a cable or without one. */
+static void
+test_loopback_errors(void)
+{
+    static const struct {
+        int     len;
+        uint8_t bad_fcs;
+        uint8_t status;
+    } sent[4] = {
+        { 60, 0x00, 0x30 }, /* A good frame, */
+        { 59, 0x00, 0x18 }, /* one that is too short, */
+        { 60, 0x02, 0x12 }, /* one with a bad FCS, */
+        { 59, 0x02, 0x1a }  /* and one with both. */
+    };
+
+    for (int down = 0; down < 2; down++) {
+        start();
+        if (down)
+            set_link(NET_LINK_DOWN);
+        for (int mode = 0x40; mode <= 0xc0; mode += 0x40) {
+            for (int i = 0; i < 4; i++) {
+                out(6, 0x20 | 0x08 | 0x02 | mode);
+                load(sent[i].len);
+                for (int j = 0; j < sent[i].len; j++)
+                    out(15, frame[j]);
+                load(sent[i].len);
+                out(10, 0);
+                out(14, AUX_LOOP | sent[i].bad_fcs);
+                CHECK((in(1) & 0x08) && irq_line);
+                CHECK(received() == sent[i].len);
+                CHECK(in(6) == sent[i].status);
+            }
+        }
+        CHECK(frames_sent == 0);
+        stop();
+    }
+}
+
+/* A short frame from the network is padded, and never has a bad FCS. */
+static void
+test_short_frame(void)
+{
+    start();
+    for (int mode = 0x40; mode <= 0xc0; mode += 0x40) {
+        out(6, 0x20 | 0x08 | 0x02 | mode);
+        out(14, AUX_SYS);
+        out(10, 0);
+        out(14, AUX_RCV | 0x02);
+        CHECK(arrive(frame, 40));
+        CHECK(irq_line && (received() == 60));
+        CHECK(in(6) == 0x30);
+    }
+
+    /* Also if it comes in loopback mode, after a frame that was not for us. */
+    load(60);
+    out(15, 0x04);
+    load(60);
+    out(10, 0);
+    out(14, AUX_LOOP | 0x02);
+    CHECK((in(1) & 0x08) && !irq_line && (received() == 0));
+    CHECK(arrive(frame, 40));
+    CHECK(irq_line && (received() == 60));
+    CHECK(in(6) == 0x30);
+
+    /* None comes without a cable. */
+    set_link(NET_LINK_DOWN);
+    for (int mode = 0x40; mode <= 0xc0; mode += 0x40) {
+        out(6, 0x20 | mode);
+        out(14, AUX_SYS);
+        out(10, 0);
+        out(14, AUX_RCV);
+        CHECK(!arrive(frame, 40));
+        CHECK(!irq_line && (received() == 0));
+    }
     stop();
 }
 
@@ -722,6 +903,141 @@ test_no_cable(void)
     stop();
 }
 
+/* Run the time until the link is up, and return how long that takes in ms. */
+static int
+link_wait(void)
+{
+    int ms = 0;
+
+    for (; !elnkIsLinkUp(nic) && (ms < 20000); ms++)
+        wait_us(1000);
+    return ms;
+}
+
+/* The link comes up 5 s after the cable is back, if the guest sees that it was
+ * out, and 6 s later if it does not. */
+static void
+test_link_wait(void)
+{
+    start();
+    set_link(NET_LINK_DOWN);
+    set_link(0);
+    CHECK(link_wait() == 11000);
+
+    /* It starts again if the cable is out for a moment, */
+    set_link(NET_LINK_DOWN);
+    set_link(0);
+    wait_us(3000000);
+    set_link(NET_LINK_DOWN);
+    set_link(0);
+    CHECK(link_wait() == 11000);
+
+    /* or if the network connection is changed. */
+    set_link(NET_LINK_TEMP_DOWN);
+    wait_us(3000000);
+    set_link(NET_LINK_TEMP_DOWN);
+    CHECK(link_wait() == 11000);
+
+    /* The guest sees it with its fourth transmit. */
+    set_link(NET_LINK_DOWN);
+    set_link(0);
+    for (int i = 0; i < 4; i++) {
+        load(60);
+        out(14, AUX_XMIT);
+        wait_us(250);
+        CHECK(in(1) & 0x02);
+    }
+    CHECK(link_wait() == 4999);
+
+    /* A reset in the wait does not change the next one. */
+    set_link(NET_LINK_DOWN);
+    set_link(0);
+    wait_us(3000000);
+    elnkR3Reset(nic);
+    CHECK(link_wait() == 0);
+    set_link(NET_LINK_DOWN);
+    set_link(0);
+    CHECK(link_wait() == 11000);
+    stop();
+}
+
+/* Set the card up as a driver does after a reset, and take a frame. */
+static int
+receives(void)
+{
+    for (int i = 0; i < 6; i++)
+        out(i, frame[i]);
+    out(6, 0x20 | 0x80);
+    out(14, AUX_SYS);
+    out(10, 0);
+    out(14, AUX_RCV);
+    arrive(frame, 60);
+    return (received() == 60) && (in(6) == 0x30);
+}
+
+/* A reset of the machine while the link is coming back up. */
+static void
+test_link_reset(void)
+{
+    /* It is up at once, and stays so. */
+    start();
+    set_link(NET_LINK_DOWN);
+    set_link(0);
+    wait_us(1000000);
+    CHECK(!receives() && (timers_on == 1));
+    elnkR3Reset(nic);
+    CHECK(timers_on == 0);
+    CHECK(receives());
+    load(60);
+    out(14, AUX_XMIT);
+    wait_us(60);
+    CHECK((frames_sent == 1) && (in(1) & 0x08));
+    wait_us(12000000);
+    CHECK(receives());
+
+    /* The next time the cable is out works as before. */
+    set_link(NET_LINK_DOWN);
+    CHECK(!receives());
+    set_link(0);
+    CHECK(!receives());
+    wait_us(12000000);
+    CHECK(receives());
+    stop();
+
+    /* The card can be closed right after the reset. */
+    start();
+    set_link(NET_LINK_TEMP_DOWN);
+    elnkR3Reset(nic);
+    stop();
+
+    /* A reset does not put the cable back, */
+    start();
+    set_link(NET_LINK_DOWN);
+    elnkR3Reset(nic);
+    CHECK(!receives());
+    load(60);
+    out(14, AUX_XMIT);
+    wait_us(60);
+    CHECK((frames_sent == 0) && (in(1) == 0x02));
+    stop();
+
+    /* nor if it was in for a moment. */
+    start();
+    set_link(NET_LINK_DOWN);
+    set_link(0);
+    set_link(NET_LINK_DOWN);
+    elnkR3Reset(nic);
+    CHECK(!receives());
+    stop();
+
+    /* It leaves a link that is up alone. */
+    start();
+    elnkR3Reset(nic);
+    CHECK(timers_on == 0);
+    CHECK(receives());
+    stop();
+}
+
 static void
 test_address_prom(void)
 {
@@ -752,6 +1068,7 @@ main(void)
 {
     test_transmit();
     test_transmit_time();
+    test_transmit_polled();
     test_transmit_stopped();
     test_cut_off();
     test_receive();
@@ -760,9 +1077,14 @@ main(void)
     test_address_filter();
     test_frame_data();
     test_loopback();
+    test_loopback_long();
+    test_loopback_errors();
+    test_short_frame();
     test_dma();
     test_link();
     test_no_cable();
+    test_link_wait();
+    test_link_reset();
     test_address_prom();
 
     if (!failures)

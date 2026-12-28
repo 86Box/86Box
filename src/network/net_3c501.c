@@ -45,6 +45,7 @@
 #include <stdbool.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
+#include "cpu.h"
 #include <86box/io.h>
 #include <86box/dma.h>
 #include <86box/pic.h>
@@ -276,6 +277,7 @@ threec501_log(const char *fmt, ...)
 
 static void elnkSoftReset(threec501_t *dev);
 static void elnkR3HardReset(threec501_t *dev);
+static void elnkR3TimerRestore(void *priv);
 
 #ifndef ETHER_IS_MULTICAST /* Net/Open BSD macro it seems */
 #    define ETHER_IS_MULTICAST(a) ((*(uint8_t *) (a)) & 1)
@@ -332,6 +334,17 @@ elnkArmReceiver(threec501_t *dev)
 }
 
 /**
+ * Start the wait until the link comes up. It takes longer than the 1 s that a
+ * timer can be set for directly.
+ */
+static void
+elnkStartLinkWait(threec501_t *dev)
+{
+    timer_stop(&dev->timer_restore); /* Else the time would be added to a wait that is on. */
+    timer_on_auto(&dev->timer_restore, dev->cMsLinkUpDelay * 1000.0);
+}
+
+/**
  * Takes down the link temporarily if it's current status is up.
  *
  * This is used during restore and when replumbing the network link.
@@ -349,7 +362,7 @@ elnkTempLinkDown(threec501_t *dev)
         dev->fLinkTempDown         = 1;
         dev->cLinkDownReported     = 0;
         dev->cLinkRestorePostponed = 0;
-        timer_set_delay_u64(&dev->timer_restore, (dev->cMsLinkUpDelay * 1000) * TIMER_USEC);
+        elnkStartLinkWait(dev);
     }
 }
 
@@ -364,7 +377,8 @@ elnkR3Reset(void *priv)
     if (dev->fLinkTempDown) {
         dev->cLinkDownReported     = 0x1000;
         dev->cLinkRestorePostponed = 0x1000;
-        timer_disable(&dev->timer_restore);
+        timer_stop(&dev->timer_restore);
+        elnkR3TimerRestore(dev); /* With these counts, this ends the wait. */
     }
 
     /** @todo How to flush the queues? */
@@ -493,16 +507,15 @@ elnkSoftReset(threec501_t *dev)
 }
 
 /**
- * Write incoming data into the packet buffer.
+ * Write incoming data into the packet buffer. fLoopback is set for the card's
+ * own transmit in loopback mode, and not for a frame from the network.
  */
 static int
-elnkReceiveLocked(void *priv, uint8_t *src, int size)
+elnkReceiveLocked(threec501_t *dev, uint8_t *src, int size, bool fLoopback)
 {
-    threec501_t *dev     = (threec501_t *) priv;
-    int          is_padr = 0;
-    int          is_bcast = 0;
-    int          is_mcast = 0;
-    bool         fLoopback = dev->RcvCmd.adr_match == EL_BCTL_LOOPBACK;
+    int is_padr  = 0;
+    int is_bcast = 0;
+    int is_mcast = 0;
 
     union {
         uint8_t     RcvStatNewReg;
@@ -612,9 +625,10 @@ elnkReceiveLocked(void *priv, uint8_t *src, int size)
         /* All packets that passed the address filter are copied to the buffer. */
 
         /* Copy incoming data to the packet buffer. NB: Starts at the current
-         * Receive Buffer Pointer position.
+         * Receive Buffer Pointer position. A frame that is looped back comes from
+         * the same buffer, and may overlap.
          */
-        memcpy(dst, src, cbCopy);
+        memmove(dst, src, cbCopy);
 
         /* Packet length is indicated via the receive buffer pointer. */
         dev->uRCVBufPtr = (dev->uRCVBufPtr + cbCopy) & ELNK_GP_MASK;
@@ -674,7 +688,7 @@ elnkNetReceive(void *priv, uint8_t *src, int size)
     if (!dev->fRcvArmed || ((tsc - dev->tsRcvArmed) < (elnkWireTime(MAX(size, 60)) >> 32)))
         return 0;
 
-    return elnkReceiveLocked(dev, src, size);
+    return elnkReceiveLocked(dev, src, size, false);
 }
 
 /**
@@ -724,7 +738,7 @@ elnkAsyncTransmit(void *priv)
         if (elnkIsLinkUp(dev) || fLoopback) {
             if (cb <= MAX_FRAME) {
                 if (fLoopback) {
-                    elnkReceiveLocked(dev, &dev->abPacketBuf[ELNK_GP(dev)], cb);
+                    elnkReceiveLocked(dev, &dev->abPacketBuf[ELNK_GP(dev)], cb, fLoopback);
                 } else {
 #ifdef ENABLE_3COM501_LOG
                     threec501_log("3Com501: elnkAsyncTransmit: transmit loopbuf xmit pos = %d\n", cb);
@@ -979,6 +993,9 @@ threec501_read(uint16_t addr, void *priv)
             break;
 
         case 0x0e: /* Auxiliary status register. */
+            /* Drivers read this a fixed number of times to wait for the end of a transmit,
+             * so a read has to take its time on the bus. */
+            cycles -= ISA_CYCLES(8);
             retval = dev->AuxStatReg;
             break;
 
@@ -1116,7 +1133,7 @@ elnkSetLinkState(void *priv, uint32_t link_state)
             dev->fLinkTempDown         = 1;
             dev->cLinkDownReported     = 0;
             dev->cLinkRestorePostponed = 0;
-            timer_set_delay_u64(&dev->timer_restore, (dev->cMsLinkUpDelay * 1000) * TIMER_USEC);
+            elnkStartLinkWait(dev);
         } else {
             dev->cLinkDownReported     = 0;
             dev->cLinkRestorePostponed = 0;
@@ -1132,7 +1149,7 @@ elnkR3TimerRestore(void *priv)
     threec501_t *dev = (threec501_t *) priv;
 
     if ((dev->cLinkDownReported <= ELNK_MAX_LINKDOWN_REPORTED) && (dev->cLinkRestorePostponed <= ELNK_MAX_LINKRST_POSTPONED)) {
-        timer_advance_u64(&dev->timer_restore, 1500000 * TIMER_USEC);
+        timer_on_auto(&dev->timer_restore, 1500000.0);
         dev->cLinkRestorePostponed++;
     } else {
         dev->fLinkTempDown = 0;
