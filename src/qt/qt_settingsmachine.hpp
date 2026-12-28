@@ -49,6 +49,7 @@ private slots:
 private:
     void updateCpuChoices(int machineId);
     void updateCpuSpeeds(int preferredSpeed);
+    void updateDebugRegisterControl();
     uint32_t selectedRamKiB() const;
     void updateGuestYearLabel();
     void updateTimeControlsEnabled();

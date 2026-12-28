@@ -1,0 +1,166 @@
+msgid ""
+msgstr ""
+"Language-Team: English (Canada)\n"
+"Language: en-CA\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"X-Language: en_CA\n"
+"X-Source-Language: en_US\n"
+
+msgid "&Center"
+msgstr "&Centre"
+
+msgid "4:3 Cen&ter"
+msgstr "4:3 Cen&tre"
+
+msgid "RGB Color"
+msgstr "RGB Colour"
+
+msgid "RGB Grayscale"
+msgstr "RGB Greyscale"
+
+msgid "Generic RGBI color monitor"
+msgstr "Generic RGBI colour monitor"
+
+msgid "Grayscale conversion type:"
+msgstr "Greyscale conversion type:"
+
+msgid "Color bars, or #RRGGBB for a plain color"
+msgstr "Colour bars, or #RRGGBB for a plain colour"
+
+msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
+msgstr "The test pattern on %1 takes a colour as #RRGGBB, or nothing for colour bars."
+
+msgid "%n wait state(s)"
+msgid_plural "%n wait states"
+msgstr[0] "%n wait state"
+msgstr[1] "%n wait states"
+
+msgid "Clear a switch to use the corresponding datasheet behavior."
+msgstr "Clear a switch to use the corresponding datasheet behaviour."
+
+msgid "%n running"
+msgid_plural "%n running"
+msgstr[0] "%n running"
+msgstr[1] "%n running"
+
+msgid "%n paused"
+msgid_plural "%n paused"
+msgstr[0] "%n paused"
+msgstr[1] "%n paused"
+
+msgid "%n waiting"
+msgid_plural "%n waiting"
+msgstr[0] "%n waiting"
+msgstr[1] "%n waiting"
+
+msgid "%n machine(s) active"
+msgid_plural "%n machines active"
+msgstr[0] "%n machine active"
+msgstr[1] "%n machines active"
+
+msgid " (+%n more)"
+msgid_plural " (+%n more)"
+msgstr[0] " (+%n more)"
+msgstr[1] " (+%n more)"
+
+msgid "%n machine(s) are currently active. Are you sure you want to exit the VM manager anyway?"
+msgid_plural "%n machines are currently active. Are you sure you want to exit the VM manager anyway?"
+msgstr[0] "%n machine is currently active. Are you sure you want to exit the VM manager anyway?"
+msgstr[1] "%n machines are currently active. Are you sure you want to exit the VM manager anyway?"
+
+msgid "Development of the WinBox manager stopped in 2022 due to a lack of maintainers. As we direct our efforts towards making 86Box even better, we have made the decision to no longer support WinBox as a manager.\n\nNo further updates will be provided through WinBox, and you may encounter incorrect behavior should you continue using it with newer versions of 86Box. Any bug reports related to WinBox behavior will be closed as invalid.\n\nGo to 86box.net for a list of other managers you can use."
+msgstr "Development of the WinBox manager stopped in 2022 due to a lack of maintainers. As we direct our efforts towards making 86Box even better, we have made the decision to no longer support WinBox as a manager.\n\nNo further updates will be provided through WinBox, and you may encounter incorrect behaviour should you continue using it with newer versions of 86Box. Any bug reports related to WinBox behaviour will be closed as invalid.\n\nGo to 86box.net for a list of other managers you can use."
+
+msgid "Render behavior"
+msgstr "Render behaviour"
+
+msgid "Invert colors"
+msgstr "Invert colours"
+
+msgid "True color"
+msgstr "True colour"
+
+msgid "Color (generic)"
+msgstr "Colour (generic)"
+
+msgid "Gray Monochrome"
+msgstr "Grey Monochrome"
+
+msgid "Color (no brown)"
+msgstr "Colour (no brown)"
+
+msgid "Color (IBM 5153)"
+msgstr "Colour (IBM 5153)"
+
+msgid "Color 40x25 (5153/CGA)"
+msgstr "Colour 40x25 (5153/CGA)"
+
+msgid "Color 80x25 (5153/CGA)"
+msgstr "Colour 80x25 (5153/CGA)"
+
+msgid "Enhanced Color - Normal Mode (5154/ECD)"
+msgstr "Enhanced Colour - Normal Mode (5154/ECD)"
+
+msgid "Enhanced Color - Enhanced Mode (5154/ECD)"
+msgstr "Enhanced Colour - Enhanced Mode (5154/ECD)"
+
+msgid "IBM 8514 (1024x768, Color)"
+msgstr "IBM 8514 (1024x768, Colour)"
+
+msgid "IBM 8512/13 (640x480, Color)"
+msgstr "IBM 8512/13 (640x480, Colour)"
+
+msgid "Gray"
+msgstr "Grey"
+
+msgid "Grayscale"
+msgstr "Greyscale"
+
+msgid "Color"
+msgstr "Colour"
+
+msgid "Color Interlaced"
+msgstr "Colour Interlaced"
+
+msgid "Color Non-Interlaced"
+msgstr "Colour Non-Interlaced"
+
+msgid "%n disk(s)"
+msgid_plural "%n disks"
+msgstr[0] "%n disk"
+msgstr[1] "%n disks"
+
+msgid "Color scheme"
+msgstr "Colour scheme"
+
+msgid "PC-CM (Color)"
+msgstr "PC-CM (Colour)"
+
+msgid "Invert LCD colors"
+msgstr "Invert LCD colours"
+
+msgid "%n breakpoint(s), linear addresses:"
+msgid_plural "%n breakpoints, linear addresses:"
+msgstr[0] "%n breakpoint, linear addresses:"
+msgstr[1] "%n breakpoints, linear addresses:"
+
+msgid "Caller ID sent when dialing (number,name)"
+msgstr "Caller ID sent when dialling (number,name)"
+
+msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
+msgstr "These settings are only needed by software that depends on very specific hardware behaviour. They can greatly reduce performance."
+
+msgid "Millimeters"
+msgstr "Millimetres"
+
+msgid "IBM 5145 color CRT"
+msgstr "IBM 5145 colour CRT"
+
+msgid "IBM 5272 color"
+msgstr "IBM 5272 colour"
+
+msgid "Color Graphics Option"
+msgstr "Colour Graphics Option"

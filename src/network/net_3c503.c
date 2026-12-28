@@ -200,6 +200,9 @@ threec503_reset(void *priv)
 
     dev->regs.ctrl = 0x0a;
 
+    /* GACFR is clear now, so the RAM is not mapped until the driver asks for it. */
+    mem_mapping_disable(&dev->ram_mapping);
+
     threec503_update_irq(dev);
 }
 
@@ -535,7 +538,7 @@ threec503_nic_hi_write(uint16_t addr, uint8_t val, void *priv)
             break;
 
         case 0x0d:
-            dev->regs.vptr = (val << 4) | (dev->regs.vptr & 0xffff0);
+            dev->regs.vptr = (val >> 4) | (dev->regs.vptr & 0xffff0);
             break;
 
         case 0x0e:
@@ -568,6 +571,7 @@ threec503_nic_init(UNUSED(const device_t *info))
 {
     uint32_t     mac;
     threec503_t *dev;
+    uint8_t      prom[16];
 
     dev = calloc(1, sizeof(threec503_t));
     dev->maclocal[0] = 0x02; /* 02:60:8C (3Com OID) */
@@ -610,23 +614,24 @@ threec503_nic_init(UNUSED(const device_t *info))
 
     memcpy(dev->dp8390->physaddr, dev->maclocal, sizeof(dev->maclocal));
 
+    /* The PROM keeps this address, whatever the guest has the DP8390 use. */
+    memset(prom, 0x57, sizeof(prom));
+    memcpy(prom, dev->maclocal, sizeof(dev->maclocal));
+    dp8390_set_prom(dev->dp8390, prom, sizeof(prom));
+
     threec503_log("I/O=%04x, MAC=%02x:%02x:%02x:%02x:%02x:%02x\n",
                   dev->base_address,
                   dev->dp8390->physaddr[0], dev->dp8390->physaddr[1], dev->dp8390->physaddr[2],
                   dev->dp8390->physaddr[3], dev->dp8390->physaddr[4], dev->dp8390->physaddr[5]);
-
-    /* Reset the board. */
-    threec503_reset(dev);
 
     /* Map this system into the memory map. */
     mem_mapping_add(&dev->ram_mapping, dev->bios_addr, 0x4000,
                     threec503_ram_read, NULL, NULL,
                     threec503_ram_write, NULL, NULL,
                     NULL, MEM_MAPPING_EXTERNAL, dev);
-#if 0
-    mem_mapping_disable(&dev->ram_mapping);
-#endif
-    dev->regs.gacfr = 0x09; /* Start with RAM mapping enabled. */
+
+    /* Reset the board. */
+    threec503_reset(dev);
 
     /* Attach ourselves to the network module. */
     dev->dp8390->card = network_attach(dev->dp8390, dev->dp8390->physaddr, dp8390_rx, NULL);
@@ -708,7 +713,7 @@ const device_t threec503_device = {
     .local         = 0,
     .init          = threec503_nic_init,
     .close         = threec503_nic_close,
-    .reset         = NULL,
+    .reset         = threec503_reset,
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,

@@ -210,6 +210,26 @@ def runBuild(args) {
 		return bat(returnStatus: true, script: "C:\\msys64\\msys2_shell.cmd -ucrt64 -defterm -here -no-start -c 'exec \"\$(cygpath -u \\'%WORKSPACE%\\')/.ci/build.sh\" $args'")
 }
 
+def archiveOutput(args) {
+	/* Unlike the build process, archiving does not survive a node's connection to Jenkins being lost.
+	   Try again once the node is back, as the outer retry would run the entire build all over again. */
+	def attempts = 5
+	for (int attempt = 1; attempt <= attempts; attempt++) {
+		try {
+			archiveArtifacts(args)
+			return
+		} catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+			/* Build aborted or node lost for good. */
+			throw e
+		} catch (e) {
+			println "[!] Archive attempt $attempt of $attempts failed: $e"
+			if (attempt == attempts)
+				throw e
+			sleep(30)
+		}
+	}
+}
+
 def failStage() {
 	/* Force this stage to fail. */
 	catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
@@ -285,7 +305,7 @@ pipeline {
 									def packageName = "${env.JOB_BASE_NAME}-Source$buildSuffix"
 									if (runBuild("-s \"$packageName\" ${tarballFlags[buildBranch]}") == 0) {
 										/* Archive resulting artifacts. */
-										archiveArtifacts artifacts: "$packageName*"
+										archiveOutput(artifacts: "$packageName*")
 									} else {
 										/* Fail this stage. */
 										failStage()
@@ -331,7 +351,7 @@ pipeline {
 
 														if (ret == 0 || ret == 50) {
 															/* Archive resulting artifacts. */
-															archiveArtifacts artifacts: "**/$packageName*", defaultExcludes: false
+															archiveOutput(artifacts: "**/$packageName*", defaultExcludes: false)
 
 															/* Notify about macOS notarization failures. */
 															if (ret == 50) {
