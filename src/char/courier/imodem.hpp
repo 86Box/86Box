@@ -52,6 +52,7 @@ public:
     void line(bool high, uint64_t now) {
         if (high == high_) return;
         high_ = high;
+        if (slower_) follow(high, now);
         if (!high && state_ == IDLE) { state_ = START; began_ = now; }
         else if (high && state_ == START) measure(now);
     }
@@ -62,11 +63,20 @@ public:
             if (count_ < 8) {
                 shift_ |= unsigned(high_) << count_++;
                 // An A is told of before the T that follows it begins.
-                if (count_ == 8 && armed_ && !after_a_ && letter(shift_) == 'A') { status = uint8_t(NEW_SPEED | speed_); found = true; }
+                if (count_ == 8 && armed_ && !after_a_ && letter(shift_) == 'A') { speed_ = using_; status = uint8_t(NEW_SPEED | speed_); found = true; }
                 sample_at_ = began_ + uint64_t((count_ + (count_ == 8 ? 2 : 1.5)) * bit_);
+            } else if (slower_ && double(sample_at_ - edge_) < (high_ ? 1.2 : late_ ? 1.3 : 0) * clock_ / RATES[slower_ - 1]) {
+                // The character is over, but could be the start of a slower A as well.
+                late_ = true;
+                wait(high_ ? 1.25 : 1.35);
+            } else if (slower_ && !high_) {
+                begin(slower_);
+                while (sample_at_ < now) { shift_ |= unsigned('A' >> count_ & 1) << count_; ++count_; sample_at_ = began_ + uint64_t((count_ + 1.5) * bit_); }
             } else {
                 state_ = IDLE;
                 sample_at_ = NEVER;
+                slower_ = 0;
+                late_ = false;
                 found |= character(shift_);
                 if (!high_) { state_ = START; began_ = now; }
             }
@@ -78,27 +88,60 @@ private:
     enum { IDLE, START, DATA } state_ = IDLE;
     double clock_, bit_ = 0;
     bool high_ = true, armed_ = false, after_a_ = false, parity_ = false;
-    uint8_t speed_ = 0;
-    int count_ = 0;
+    static constexpr int RATES[] = {230400, 115200, 57600, 38400, 19200, 9600, 4800, 2400, 1200, 600, 300};
+    uint8_t speed_ = 0, using_ = 0, slower_ = 0; // the last A's, this character's, and the one it may yet be at
+    int count_ = 0, edges_ = 0;
+    bool late_ = false; // the character has ended, and only the other possibility is left to exclude
     unsigned shift_ = 0;
-    uint64_t began_ = 0, sample_at_ = NEVER;
+    uint64_t began_ = 0, sample_at_ = NEVER, edge_ = 0;
 
-    // Only an odd character, as an A is, has a start bit that ends by itself.
-    // Any other, and all of a command, is taken to be at the last speed.
+    // An A, being odd, has a start bit that ends by itself, and gives the speed.
+    // Any other character, and all of a command, is at the last speed, but its
+    // start can be as wide as that of an A at a slower one. Such an A is one bit
+    // high after that and four or five low, which only a character that is low to
+    // its last bits can still be when it ends.
     void measure(uint64_t now) {
-        static constexpr int rates[] = {230400, 115200, 57600, 38400, 19200, 9600, 4800, 2400, 1200, 600, 300};
         const double width = double(now - began_);
+        uint8_t speed = speed_;
         state_ = IDLE;
         if (armed_ && !after_a_) {
-            for (int i = 0; i < 11; ++i) if (std::abs(width * rates[i] / clock_ - 1) < 0.1) speed_ = uint8_t(i + 1);
+            for (int i = 0; i < 11; ++i) if (std::abs(width * RATES[i] / clock_ - 1) < 0.1) speed = uint8_t(i + 1);
         }
-        if (!speed_) return;
-        bit_ = clock_ / rates[speed_ - 1];
+        if (!speed) return;
+        const bool either = speed_ && speed > speed_ && RATES[speed_ - 1] % RATES[speed - 1] == 0;
+        begin(either ? speed_ : speed);
+        if (either) { slower_ = speed; edges_ = 0; edge_ = now; }
+        while (sample_at_ < now) { ++count_; sample_at_ = began_ + uint64_t((count_ + 1.5) * bit_); }
+    }
+    void begin(uint8_t speed) {
+        using_ = speed;
+        slower_ = 0;
+        late_ = false;
+        bit_ = clock_ / RATES[speed - 1];
         state_ = DATA;
         shift_ = 0;
         count_ = 0;
         sample_at_ = began_ + uint64_t(1.5 * bit_);
-        while (sample_at_ < now) { ++count_; sample_at_ = began_ + uint64_t((count_ + 1.5) * bit_); }
+    }
+    void wait(double bits) { sample_at_ = edge_ + uint64_t(bits * clock_ / RATES[slower_ - 1]); }
+    void follow(bool high, uint64_t now) {
+        const double bits = double(now - edge_) * RATES[slower_ - 1] / clock_;
+        const uint64_t last = edge_;
+        edge_ = now;
+        if (high ? edges_ == 1 && bits > 3.75 && bits < 5.25 : edges_ == 0 && bits > 0.75 && bits < 1.25) {
+            ++edges_;
+            if (late_) wait(1.35);
+            return;
+        }
+        slower_ = 0;
+        if (!late_) return;
+        // It was a character of the last speed, and this belongs to the next one.
+        late_ = false;
+        character(shift_);
+        state_ = START;
+        sample_at_ = NEVER;
+        began_ = high ? last : now;
+        if (high) measure(now);
     }
     static unsigned letter(unsigned c) { return c & 0x5f; }
     // The whole of a character. True for the second of two that begin a command.
