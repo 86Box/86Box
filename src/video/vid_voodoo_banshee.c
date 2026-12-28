@@ -1886,6 +1886,18 @@ banshee_ext_inw(uint16_t addr, void *priv)
     return ret;
 }
 
+/* Whether the card still works on what it was given. What waits in the register
+   FIFO counts too: until its thread wakes up, voodoo_busy is still 0 and a
+   queued 2D command would read as done. The render threads come last, as the
+   FIFO thread gives them work until it goes idle. */
+static int
+banshee_busy(const voodoo_t *voodoo)
+{
+    return !FIFO_EMPTY || (voodoo->cmdfifo_depth_rd != voodoo->cmdfifo_depth_wr) ||
+           (voodoo->cmdfifo_depth_rd_2 != voodoo->cmdfifo_depth_wr_2) ||
+           voodoo->voodoo_busy || voodoo_render_busy(voodoo);
+}
+
 static uint32_t
 banshee_status(banshee_t *banshee)
 {
@@ -1898,9 +1910,7 @@ banshee_status(banshee_t *banshee)
     uint32_t      ret          = 0;
 
     voodoo_cmdfifo_publish(voodoo);
-    /* What waits in the register FIFO counts too: until its thread wakes up,
-       voodoo_busy is still 0 and a queued 2D command would read as done. */
-    busy = (written - voodoo->cmd_read) || !FIFO_EMPTY || (voodoo->cmdfifo_depth_rd != voodoo->cmdfifo_depth_wr) || (voodoo->cmdfifo_depth_rd_2 != voodoo->cmdfifo_depth_wr_2) || RENDER_VOODOO_BUSY(voodoo, 0) || RENDER_VOODOO_BUSY(voodoo, 1) || RENDER_VOODOO_BUSY(voodoo, 2) || RENDER_VOODOO_BUSY(voodoo, 3) || voodoo->voodoo_busy;
+    busy = (written - voodoo->cmd_read) || banshee_busy(voodoo);
 
     if (fifo_entries < 0x20)
         ret |= 0x1f - fifo_entries;
@@ -2810,10 +2820,7 @@ static void
 banshee_read_wait(voodoo_t *voodoo, uint32_t addr)
 {
     voodoo_cmdfifo_publish(voodoo);
-    if (FIFO_EMPTY && (voodoo->cmdfifo_depth_rd == voodoo->cmdfifo_depth_wr) &&
-        (voodoo->cmdfifo_depth_rd_2 == voodoo->cmdfifo_depth_wr_2) && !voodoo->voodoo_busy &&
-        !RENDER_VOODOO_BUSY(voodoo, 0) && !RENDER_VOODOO_BUSY(voodoo, 1) &&
-        !RENDER_VOODOO_BUSY(voodoo, 2) && !RENDER_VOODOO_BUSY(voodoo, 3))
+    if (!banshee_busy(voodoo))
         return;
     if ((voodoo->cmdfifo_enabled && (addr >= voodoo->cmdfifo_base) && (addr < voodoo->cmdfifo_end)) ||
         (voodoo->cmdfifo_enabled_2 && (addr >= voodoo->cmdfifo_base_2) && (addr < voodoo->cmdfifo_end_2)))
