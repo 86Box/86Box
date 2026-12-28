@@ -168,14 +168,13 @@ private:
     AttentionDetector &attention_;
     courier::C5xCore core_;
     uint64_t now_ = 0, origin_ = 0, faults_ = 0;
-    size_t taken_ = 0;
     bool reset_ = true, nmi_ = false, stopped_ = false;
 
     void restart() {
         core_.reset();
         stopped_ = false;
         core_.configure_line_frame_interrupt(5, 0xffff);
-        taken_ = core_.g711_tx().size();
+        core_.drop_g711_tx(core_.g711_tx().size());
         core_.drop_g711_rx_tail(core_.g711_rx_pending());
         const uint8_t idle[] = {0xff, 0xff};
         core_.queue_g711_rx(idle, 2);
@@ -183,11 +182,13 @@ private:
     }
     void exchange() {
         const auto &out = core_.g711_tx();
-        for (; taken_ + 2 <= out.size(); taken_ += 2) {
-            uint8_t slots[] = {out[taken_], out[taken_ + 1]};
+        size_t i = 0;
+        for (; i + 2 <= out.size(); i += 2) {
+            uint8_t slots[] = {out[i], out[i + 1]};
             isdn_.exchange(slots);
             core_.queue_g711_rx(slots, 2);
         }
+        if (i) core_.drop_g711_tx(i);
     }
 };
 

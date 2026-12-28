@@ -311,6 +311,11 @@ public:
     uint64_t g711_rx_underruns() const { return m_g711_rx_underruns; }
     std::size_t g711_rx_pending() const { return m_g711_rx.size(); }
     const std::vector<uint8_t> &g711_tx() const { return m_g711_tx; }
+    // For a caller that has taken the first of them, as they are otherwise kept for ever.
+    void drop_g711_tx(std::size_t count)
+    {
+        m_g711_tx.erase(m_g711_tx.begin(), m_g711_tx.begin() + std::ptrdiff_t(std::min(count, m_g711_tx.size())));
+    }
     // The boot table the ASIC clocks into the same serial port before the
     // codec matters. It is not audio and must not be consumed by a frame sync,
     // so the ROM loader's DRR polls drain it ahead of the sample stream.
