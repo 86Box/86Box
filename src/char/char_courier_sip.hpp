@@ -47,6 +47,7 @@ public:
         std::string password;
         int         port = 0; /* its own, 0 for any */
         bool        alaw = false; /* the law it asks for first */
+        bool        octets = false; /* it can have calls that are not sound, see clear() */
     };
     enum State {
         IDLE,
@@ -61,14 +62,21 @@ public:
     SipLine(const Account &account, std::atomic<bool> &bell);
     ~SipLine();
 
-    void call(const std::string &number);
+    /* clear is for a call with octets that are not sound. */
+    void call(const std::string &number, bool clear = false);
     /* Takes the call that rings. If it is gone the state is ENDED. */
     void  answer();
     void  hang_up();
+    /* Refuses the call that rings, as one that this end cannot have. */
+    void  refuse();
+    /* Whether the call that rings or is up is one with octets, by RFC 4040. */
+    bool  clear();
+    /* The SIP status that refused the last call, 0 if there was no answer. */
+    int   refusal();
     /* The number of the call that rings, "P" if it is withheld, or nothing. */
     std::string caller();
     State state();
-    /* As many samples each way, with G.711's full scale. Waits for the far end's,
+    /* As many samples each way, with G.711's full scale, or octets. Waits for the far end's,
        which keeps to its own clock, but not long if there are none. Returns whether
        there were, and so whether this took the time that they last. */
     bool exchange(const int16_t *from, int16_t *to, size_t len);

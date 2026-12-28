@@ -726,17 +726,19 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
     /* The modem's own settings are not in the configuration but in its
        EEPROM, which is only written if this dialog is accepted. */
     const bool is_courier = (device == &courier_isa_device) || (device == &char_courier_com_device);
-    QByteArray courier_image;
+    QByteArray courier_images[2]; /* the second is the I-modem's */
     if (is_courier) {
         auto *button = new QPushButton(tr("Modem settings…"));
         button->setObjectName(QStringLiteral("courier_settings"));
-        connect(button, &QPushButton::clicked, &dc, [&dc, &courier_image, device, instance] {
-            const auto version = dc.findChild<QComboBox *>("firmware")->currentData().toString().toUtf8();
+        connect(button, &QPushButton::clicked, &dc, [&dc, &courier_images, config, instance] {
+            const auto &version = config->bios[dc.findChild<QComboBox *>("firmware")->currentData().toInt()];
+            const bool  imodem  = !strncmp(version.internal_name, COURIER_IMODEM, strlen(COURIER_IMODEM));
+            auto       &image   = courier_images[imodem];
 
-            CourierSettings editor(courier_image.isEmpty() ? CourierSettings::load(instance) : courier_image,
-                                   CourierSettings::loadFirmware(instance, device_get_bios_file(device, version.constData(), 0)), &dc);
+            CourierSettings editor(image.isEmpty() ? CourierSettings::load(instance, imodem) : image,
+                                   CourierSettings::loadFirmware(instance, version.files[0], imodem), &dc);
             if (editor.exec() == QDialog::Accepted)
-                courier_image = editor.image();
+                image = editor.image();
         });
         int                   row = -1;
         QFormLayout::ItemRole role;
@@ -785,6 +787,17 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
             model->setCurrentIndex(model->findData(model_of(config->bios[chosen.toInt()].internal_name)));
             list_versions(chosen);
             connect(model, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc, [list_versions] { list_versions({}); });
+            /* These options mean nothing to the I-modem. */
+            const auto enable_options = [&dc, model] {
+                const bool analog = strcmp(models[model->currentData().toInt()].prefix, COURIER_IMODEM) != 0;
+
+                for (const char *name : { "direct", "caller_id", "sw_dtr", "sw_noanswer", "sw_noecho", "sw_numeric",
+                                          "sw_quiet", "sw_quietanswer", "sw_escape", "sw_carrier" })
+                    if (auto *widget = dc.findChild<QWidget *>(name))
+                        widget->setEnabled(analog);
+            };
+            connect(model, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc, enable_options);
+            enable_options();
         }
         dc.ui->formLayout->insertRow(0, tr("Model").append(Preferences::labelColon()), model);
 
@@ -903,8 +916,11 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         if (config == NULL)
             return 0;
 
-        if (!courier_image.isEmpty() && (courier_image != CourierSettings::load(instance))) {
-            if (!CourierSettings::save(instance, courier_image))
+        for (const bool imodem : { false, true }) {
+            const auto &image = courier_images[imodem];
+            if (image.isEmpty() || (image == CourierSettings::load(instance, imodem)))
+                continue;
+            if (!CourierSettings::save(instance, image))
                 QMessageBox::critical(settings, tr("Modem settings"), tr("The file could not be written."));
             has_changed |= 1;
         }

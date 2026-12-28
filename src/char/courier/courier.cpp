@@ -28,14 +28,17 @@
 #include "eb186.hpp"
 #include "eeprom.hpp"
 #include "factory_settings.hpp"
+#include "flash.hpp"
 #include "i186.hpp"
+#include "isdn_board.hpp"
+#include "modem.hpp"
 
 using namespace courier_board;
 
 namespace {
 // By COURIER_MODEL_*. The signal processor's clock comes from an oscillator of
 // its own, and is the same on both.
-constexpr uint32_t CPU_CLOCKS[] = {20160000, 25804800};
+constexpr uint32_t CPU_CLOCKS[] = {20160000, 25804800, 25804800};
 // An average over the firmware rather than Intel's table of each instruction:
 // the 5.93 CourierEmu found against the codec's sample count. In 1/65536ths.
 constexpr uint32_t CYCLES_PER_INSTRUCTION = 388628;
@@ -47,13 +50,12 @@ constexpr uint32_t ROM_BASE = 0x80000;
 // Divides all the clocks, so that a ratio of two does not need large numbers.
 constexpr uint32_t CLOCK_STEP = 161280;
 static_assert(DSP_CLOCK % CLOCK_STEP == 0 && CPU_CLOCKS[0] % CLOCK_STEP == 0 && CPU_CLOCKS[1] % CLOCK_STEP == 0);
-} // namespace
 
-struct courier_modem {
-    courier_modem(int model, int board) : clock(CPU_CLOCKS[model]), board_id(board), cpu(*this), memory(0x100000) {}
+struct Board final : courier_modem {
+    Board(int model, int board) : clock(CPU_CLOCKS[model]), v92(model == COURIER_MODEL_V92), board_id(board), cpu(*this), memory(0x100000), nowhere(PAGE, 0xff) {}
 
     // --- What the processor sees ---
-    uint8_t get(uint32_t a) const { return a < ROM_BASE || rom.array() ? memory[a] : rom.read(a); }
+    uint8_t get(uint32_t a) const { return read_page[a / PAGE][a % PAGE]; }
     uint8_t read8(uint32_t a) { return in_registers(a) ? uint8_t(register_read(a & 0xfe) >> (a & 1 ? 8 : 0)) : get(a); }
     uint16_t read16(uint32_t a) {
         if (in_registers(a)) return register_read(a & 0xfe);
@@ -61,12 +63,14 @@ struct courier_modem {
     }
     void write8(uint32_t a, uint8_t v) {
         if (in_registers(a)) register_write(a & 0xfe, v);
-        else if (a < ROM_BASE) memory[a] = v;
-        else rom.write(a, uint16_t(a & 1 ? v << 8 : v), a & 1 ? 0xff00 : 0xff, rom_power());
+        else if (uint8_t *page = write_page[a / PAGE]) page[a % PAGE] = v;
+        else if (!v92) write_rom(a, uint16_t(a & 1 ? v << 8 : v), a & 1 ? 0xff00 : 0xff);
+        else if (in_flash(a) && flash.write(flash_address(a), v)) map();
     }
     void write16(uint32_t a, uint16_t v) {
         if (in_registers(a)) { register_write(a & 0xfe, v); return; }
-        if (a >= ROM_BASE && !(a & 1)) { rom.write(a, v, 0xffff, rom_power()); return; }
+        if (!v92 && a >= ROM_BASE && !(a & 1)) { write_rom(a, v, 0xffff); return; }
+        if (v92 && !write_page[a / PAGE] && in_flash(a)) { if (flash.write(flash_address(a), v)) map(); return; }
         write8(a, uint8_t(v));
         write8((a + 1) & 0xfffff, uint8_t(v >> 8));
     }
@@ -83,8 +87,37 @@ struct courier_modem {
         schedule();
     }
 
-    // P1.6 is the flash's programming voltage: on when low.
-    bool rom_power() const { return !(other[0x56 / 2] & 0x40); }
+    // --- Where the memory is ---
+    // A chip select: its start register, with the stop register after it.
+    bool selected(uint32_t a, unsigned reg) const {
+        const uint16_t start = other[reg / 2], stop = other[reg / 2 + 1];
+        return (stop & 0x0a) == 0x0a && a >= uint32_t(start & 0xffc0) << 4 && ((stop & 4) || a < uint32_t(stop & 0xffc0) << 4);
+    }
+    bool in_flash(uint32_t a) const { return !selected(a, 0xa0) && selected(a, 0xa4); }
+    // GCS2 is the flash's highest address line, and low when selected.
+    uint32_t flash_address(uint32_t a) const { return (a & 0x7ffff) | (selected(a, 0x88) ? 0 : 0x80000); }
+    // P1.6 is the programming voltage: on when low.
+    void write_rom(uint32_t a, uint16_t v, uint16_t mask) {
+        const bool array = boot_flash.array();
+        boot_flash.write(a, v, mask, !(other[0x56 / 2] & 0x40));
+        for (uint32_t i = 0; !boot_flash.array() && i < PAGE; ++i) nowhere[i] = boot_flash.read(i);
+        if (boot_flash.array() != array) map();
+    }
+    void map() {
+        for (uint32_t a = 0; a < 0x100000; a += PAGE) {
+            const uint8_t *read = memory.data() + a;
+            uint8_t *write = a < ROM_BASE ? memory.data() + a : nullptr;
+            if (!v92 && !write && !boot_flash.array()) read = nowhere.data();
+            if (v92) {
+                read = nowhere.data();
+                write = nullptr;
+                if (selected(a, 0xa0)) read = write = memory.data() + (a & 0x3ffff);
+                else if (in_flash(a)) read = flash.identify() ? identity.data() : flash.data.data() + flash_address(a);
+            }
+            read_page[a / PAGE] = read;
+            write_page[a / PAGE] = write;
+        }
+    }
 
     // --- The processor's own registers ---
     bool in_registers(uint32_t a) const { return !registers_in_io && (a & 0xfff00) == registers_base; }
@@ -114,6 +147,7 @@ struct courier_modem {
             if (byte >= 0 && from_modem.size() < BUFFER) from_modem.push_back(uint8_t(byte));
         } else {
             other[reg / 2] = v;
+            if (v92 && reg >= 0x80 && reg <= 0xa6) map();
             if (reg == 0xa8) {
                 registers_in_io = !(v & 0x1000);
                 registers_base = registers_in_io ? (v & 0xffu) << 8 : (v & 0xfffu) << 8;
@@ -145,7 +179,7 @@ struct courier_modem {
     }
     // Bit 0 is the hook relay. In most countries bit 2 goes low 10 ms after it, but not
     // as the UK, where all of them stay high. They are too before the first write.
-    bool off_hook() const { return relays_set && (latch[0x10] & 0x01); }
+    bool off_hook() const override { return relays_set && (latch[0x10] & 0x01); }
     // The board returns what the computer sends by itself while this is low. The
     // firmware has it so after ATE1, until a call.
     bool echo() const { return !(latch[0x0c] & 0x20); }
@@ -155,12 +189,13 @@ struct courier_modem {
         // Four inputs nothing drives, the latch's own outputs, and the second
         // serial port's receive flag, which has nothing to receive.
         case 0x00: return uint8_t(0x33 | (latch[0] & 0xc4));
-        case 0x12: return uint8_t(~switch_pins());
+        case 0x10: case 0x12: return uint8_t(~switch_pins(port));
         case 0x14: {
-            uint8_t v = switches & COURIER_SWITCH_CARRIER_OVERRIDE ? 0xfb : 0xff;
+            uint8_t v = uint8_t(~switch_pins(port));
             // The ring detector follows the ringing current, 20 cycles a
-            // second, and pulls low on one half of each.
-            if (ringing && cycles() / (clock / 40) % 2) v &= uint8_t(~0x02);
+            // second, and pulls low on one half of each. The Si3034 can
+            // rectify it instead, and then pulls low on the peak of each half.
+            if (ringing && (v92 && dsp && dsp->rectifies_ring() ? cycles() / (clock / 160) % 2 : cycles() / (clock / 40) % 2)) v &= uint8_t(~0x02);
             if (signals & COURIER_DTR) v &= uint8_t(~0x01); // DTR is low when asserted
             if (!strap()) v &= uint8_t(~0x08);
             return v;
@@ -168,13 +203,24 @@ struct courier_modem {
         default: return 0xff;
         }
     }
-    // The option switches that pull a pin of port 12h low when closed, found by
-    // what the firmware does, and says in ATY15, with each pin low. They are in
-    // the flags' order, but the external modem has two the other way round.
-    uint8_t switch_pins() const {
-        const uint8_t low = uint8_t(switches), two = low & (COURIER_SWITCH_QUIET_ANSWER | COURIER_SWITCH_FACTORY);
-        if (board_id == COURIER_BOARD_INTERNAL || !two || two == (COURIER_SWITCH_QUIET_ANSWER | COURIER_SWITCH_FACTORY)) return low;
-        return uint8_t(low ^ (COURIER_SWITCH_QUIET_ANSWER | COURIER_SWITCH_FACTORY));
+    // Which option switches pull a pin of this port low when closed, found by
+    // what the firmware does, and says in ATY15, with each pin low.
+    uint8_t switch_pins(uint16_t port) const {
+        static constexpr struct { uint16_t of; uint8_t port, mask; } V92_PINS[] = {
+            {COURIER_SWITCH_RESULT_CODES, 0x14, 0x20}, {COURIER_SWITCH_NUMERIC, 0x10, 0x02}, {COURIER_SWITCH_NO_AUTO_ANSWER, 0x14, 0x10},
+            {COURIER_SWITCH_NO_ECHO, 0x12, 0x10}, {COURIER_SWITCH_FACTORY, 0x12, 0x08}, {COURIER_SWITCH_CARRIER_OVERRIDE, 0x14, 0x04},
+            {COURIER_SWITCH_ESCAPE, 0x12, 0x20}, {COURIER_SWITCH_COMMANDS, 0x12, 0x40}};
+        if (!v92) {
+            if (port == 0x14) return switches & COURIER_SWITCH_CARRIER_OVERRIDE ? 0x04 : 0;
+            if (port != 0x12) return 0;
+            // In the flags' order, but the external modem has these two the other way round.
+            const uint8_t low = uint8_t(switches), two = low & (COURIER_SWITCH_QUIET_ANSWER | COURIER_SWITCH_FACTORY);
+            if (board_id == COURIER_BOARD_INTERNAL || !two || two == (COURIER_SWITCH_QUIET_ANSWER | COURIER_SWITCH_FACTORY)) return low;
+            return uint8_t(low ^ (COURIER_SWITCH_QUIET_ANSWER | COURIER_SWITCH_FACTORY));
+        }
+        uint8_t low = 0;
+        for (const auto &p : V92_PINS) if (port == p.port && switches & p.of) low |= p.mask;
+        return low;
     }
     // The firmware pulls four lines low in turn to read the board's number.
     bool strap() const {
@@ -266,14 +312,18 @@ struct courier_modem {
         }
     }
 
-    void reset() {
+    void reset() override {
         std::fill(memory.begin(), memory.begin() + ROM_BASE, uint8_t(0));
         std::memset(latch, 0xff, sizeof latch);
         latch[0] = 0;
         relays_set = false;
         watchdog = NEVER;
         std::memset(other, 0, sizeof other);
-        rom.reset();
+        other[0xa4 / 2] = 0xffcf;
+        other[0xa6 / 2] = 0xffce;
+        flash.reset();
+        boot_flash.reset();
+        map();
         registers_in_io = true;
         registers_base = 0xff00;
         to_modem.clear();
@@ -289,15 +339,68 @@ struct courier_modem {
         schedule();
     }
 
+    // --- What the interface asks ---
+    void run_for(uint32_t us) override {
+        part += uint64_t(us) * clock;
+        const uint64_t whole = part / 1000000;
+        part %= 1000000;
+        run(whole << 16);
+    }
+    void format(uint32_t baud, int data, char parity, int stop) override { line.format(double(clock) / baud, data, parity, stop); }
+    void set_signals(unsigned now_on) override {
+        signals = now_on;
+        serial.cts(signals & COURIER_RTS, cycles());
+    }
+    void set_switches(unsigned closed) override { switches = closed; }
+    void ring(bool on) override { ringing = on; if (dsp) dsp->ringing = on; }
+    std::deque<uint8_t> &sending() override { return to_modem; }
+    std::deque<uint8_t> &received() override { return from_modem; }
+    SignalProcessor *processor() override { return dsp.get(); }
+    unsigned lamps() const override {
+        const uint8_t panel = latch[0x14];
+        return (panel & 0x10 ? 0 : COURIER_LAMP_AA) | (panel & 0x01 ? 0 : COURIER_LAMP_CD) |
+               (off_hook() ? COURIER_LAMP_OH : 0) |
+               (latch[0x12] & 0x02 ? 0 : COURIER_LAMP_MR) | (panel & 0x02 ? 0 : COURIER_LAMP_CS) |
+               (panel & 0x80 ? 0 : COURIER_LAMP_SYN) | (panel & 0x20 ? 0 : COURIER_LAMP_ARQ);
+    }
+    unsigned status() const override {
+        const uint8_t panel = latch[0x14];
+        return (panel & 0x02 ? 0 : COURIER_CTS) | (panel & 0x08 ? 0 : COURIER_DSR) | (panel & 0x01 ? 0 : COURIER_DCD);
+    }
+    const uint8_t *settings() const override { return v92 ? flash.data.data() + Flash::SETTINGS : eeprom.data.data(); }
+    const uint8_t *rom(uint64_t &changes) const override {
+        changes = v92 ? flash.changes : boot_flash.changes;
+        return v92 ? flash.data.data() : memory.data() + ROM_BASE;
+    }
+    uint8_t peek(uint32_t a) const override { return memory[a]; }
+    void stats(courier_stats_t &s) const override {
+        s.cycles = cycles();
+        s.instructions = instructions;
+        std::copy(std::begin(taken), std::end(taken), s.interrupts);
+        s.faults = cpu.faults;
+        s.cs = cpu.s[cpu.CS];
+        s.ip = cpu.ip;
+        if (!dsp) return;
+        s.dsp_pc = dsp->core().program_counter();
+        s.codec_rate = dsp->sample_rate();
+        s.dsp_instructions = dsp->core().instruction_count();
+        s.dsp_faults = dsp->faults();
+    }
+
     const uint32_t clock;
     uint64_t part = 0; // of a cycle that run() still owes, in millionths
+    const bool v92;
     int board_id;
     unsigned signals = 0, switches = COURIER_SWITCHES_DEFAULT;
     bool ringing = false;
     std::unique_ptr<SignalProcessor> dsp;
-    I186<courier_modem> cpu;
-    std::vector<uint8_t> memory;
-    BootBlockFlash rom{memory.data() + ROM_BASE};
+    I186<Board> cpu;
+    static constexpr uint32_t PAGE = 0x400;
+    std::vector<uint8_t> memory, nowhere, identity;
+    const uint8_t *read_page[0x100000 / PAGE]{};
+    uint8_t *write_page[0x100000 / PAGE]{};
+    Flash flash;
+    BootBlockFlash boot_flash{memory.data() + ROM_BASE};
     Interrupts interrupts;
     Timers timers;
     Serial serial;
@@ -311,19 +414,30 @@ struct courier_modem {
     uint64_t now = 0, due = 0, next_event = 0, watchdog = NEVER, instructions = 0, taken[32]{};
     std::deque<uint8_t> to_modem, from_modem;
 };
+} // namespace
+
+template <typename T> static size_t take(std::deque<T> &from, T *to, size_t count) {
+    count = std::min(count, from.size());
+    std::copy_n(from.begin(), count, to);
+    from.erase(from.begin(), from.begin() + long(count));
+    return count;
+}
 
 extern "C" {
 
-// Its table has a name in 16 bytes, filled up with !, and what goes with it. In
-// versions before 7.4.16 an entry is 110 bytes. NULL if there is no such country.
+// Its table has a name in 16 bytes, filled up with ! and spaces, and what goes with it. In
+// versions before 7.4.16 an entry is 110 bytes. The I-modem's has a ! before most names,
+// but not all, and an entry is from there. NULL if there is no such country.
 static const uint8_t *country_entry(const uint8_t *rom, size_t size, int country) {
     static const char first[] = "US/Canada!";
-    constexpr size_t entry = 121;
-    if (courier_rom_model(rom, size) < 0 || country < 0 || country > 0xff) return nullptr;
+    const int model = courier_rom_model(rom, size);
+    const size_t entry = model == COURIER_MODEL_V92 ? 128 : model == COURIER_MODEL_IMODEM ? 114 : 121;
+    if (model < 0 || country < 0 || country > 0xff) return nullptr;
     const uint8_t *at = std::search(rom, rom + size, first, first + sizeof first - 1);
     if (size_t(rom + size - at) < entry * size_t(country + 1)) return nullptr;
-    if (country && at[entry] != 'J') return nullptr; // Japan is the second
+    if (country && at[entry] != 'J' && at[entry] != 'U') return nullptr; // Japan or UK is the second
     at += entry * size_t(country);
+    if (model == COURIER_MODEL_IMODEM && at[-1] != '!') --at;
     int length = 0;
     while (length < COURIER_COUNTRY_LENGTH && at[length] >= ' ' && at[length] < 0x7f && at[length] != '!') ++length;
     return length >= 2 && length < COURIER_COUNTRY_LENGTH && at[length] == '!' ? at : nullptr;
@@ -335,21 +449,24 @@ int courier_rom_country(const uint8_t *rom, size_t size, int country, char *name
     *name = 0;
     return 0;
 }
-int courier_settings_set_country(uint8_t *settings, const uint8_t *rom, size_t rom_size, int country) {
+int courier_settings_set_country(uint8_t *settings, size_t size, const uint8_t *rom, size_t rom_size, int country) {
     static const struct { const char *name; int at; } TIMES[] = {{"S6", 23}, {"S7", 26}, {"S8", 30}, {"S11", 37}};
     const uint8_t *entry = country_entry(rom, rom_size, country);
-    if (!entry || courier_settings_set(settings, "COUNTRY", country) < 0) return -1;
-    for (const auto &x : TIMES) courier_settings_set(settings, x.name, entry[x.at]);
+    if (!entry || courier_settings_set(settings, size, "COUNTRY", country) < 0) return -1;
+    if (size == COURIER_IMODEM_SETTINGS_SIZE) return 0; // it does not dial with tones
+    for (const auto &x : TIMES) courier_settings_set(settings, size, x.name, entry[x.at]);
     // The byte before S39 has the signal made louder by up to 15 dB, which S39 takes
     // back. Where it is 0 the level is the usual one.
-    uint8_t factory[COURIER_SETTINGS_SIZE];
-    courier_settings_factory(factory);
-    courier_settings_set(settings, "S39", entry[49] ? entry[49] : courier_settings_get(factory, "S39"));
+    std::vector<uint8_t> factory(size);
+    courier_settings_factory(factory.data(), size);
+    courier_settings_set(settings, size, "S39", entry[49] ? entry[49] : courier_settings_get(factory.data(), size, "S39"));
     return 0;
 }
 
 int courier_rom_model(const uint8_t *rom, size_t size) {
     static const char name[] = "USRobotics";
+    if (rom && IsdnBoard::recognises(rom, size)) return COURIER_MODEL_IMODEM;
+    if (rom && size == COURIER_V92_ROM_SIZE && !std::memcmp(rom + size - 16, "\xfa\xba\xa4\xff", 4)) return COURIER_MODEL_V92;
     // Every one opens the reset vector with CLI and MOV DX,0FFA4h.
     if (!rom || size != COURIER_ROM_SIZE || std::memcmp(rom + size - 16, "\xfa\xba\xa4\xff", 4) ||
         std::search(rom, rom + size, name, name + sizeof name - 1) == rom + size)
@@ -359,9 +476,18 @@ int courier_rom_model(const uint8_t *rom, size_t size) {
     static const uint8_t set[] = {0xc7, 0x06, 0x32, 0xff};
     const uint8_t *at = std::search(rom, rom + size - 16, set, set + sizeof set);
     const uint32_t count = at[4] | at[5] << 8;
-    for (size_t i = 0; i < std::size(CPU_CLOCKS); ++i)
+    for (size_t i = 0; i < COURIER_MODEL_V92; ++i)
         if (count == CPU_CLOCKS[i] / 4 / 200) return int(i);
     return -1;
+}
+int courier_rom_whole(const uint8_t *rom, size_t size) {
+    if (courier_rom_model(rom, size) != COURIER_MODEL_IMODEM) return 0;
+    unsigned crc = 0xffff; // as in HDLC, and "Calculating CRC..." is of this
+    for (size_t i = 0; i < size - 2; ++i) {
+        crc ^= rom[i];
+        for (int bit = 0; bit < 8; ++bit) crc = crc >> 1 ^ (crc & 1 ? 0x8408 : 0);
+    }
+    return unsigned(rom[size - 2] | rom[size - 1] << 8) == (crc ^ 0xffff);
 }
 courier_t *courier_new(const uint8_t *rom, size_t size, const uint8_t *dsp_rom, size_t dsp_size,
                        const uint8_t *settings, int board_id) {
@@ -369,91 +495,121 @@ courier_t *courier_new(const uint8_t *rom, size_t size, const uint8_t *dsp_rom, 
     if (model < 0) return nullptr;
     // The DSP's starts with a branch, 7980, low byte first: this catches a dump
     // with its bytes swapped, which is otherwise a modem without a dial tone.
-    if (dsp_rom && (dsp_size != COURIER_DSP_ROM_SIZE || dsp_rom[0] != 0x80 || dsp_rom[1] != 0x79)) return nullptr;
-    auto modem = std::make_unique<courier_modem>(model, board_id & 15);
-    std::memcpy(modem->memory.data() + ROM_BASE, rom, size);
-    if (dsp_rom) modem->dsp = std::make_unique<SignalProcessor>(dsp_rom);
-    std::memcpy(modem->eeprom.data.data(), settings ? settings : FACTORY_SETTINGS, COURIER_SETTINGS_SIZE);
+    if (model == COURIER_MODEL_IMODEM) {
+        if (!dsp_rom || dsp_size != COURIER_DSP_ROM_SIZE || dsp_rom[0] != 0x80 || dsp_rom[1] != 0x79) return nullptr;
+        return new IsdnBoard(rom, dsp_rom, settings);
+    }
+    const bool v92 = model == COURIER_MODEL_V92;
+    if (v92 && !dsp_rom) return nullptr;
+    if (dsp_rom && (dsp_size != (v92 ? COURIER_V92_DSP_ROM_SIZE : COURIER_DSP_ROM_SIZE) || dsp_rom[0] != 0x80 || dsp_rom[1] != 0x79)) return nullptr;
+    auto modem = std::make_unique<Board>(model, board_id & 15);
+    if (v92) {
+        modem->flash.data.assign(rom, rom + size);
+        uint8_t *stored = modem->flash.data.data() + Flash::SETTINGS;
+        if (settings) std::memcpy(stored, settings, COURIER_V92_SETTINGS_SIZE);
+        else if (!courier_settings_valid(stored, COURIER_V92_SETTINGS_SIZE)) courier_settings_factory(stored, COURIER_V92_SETTINGS_SIZE);
+        // By the parts read on two boards.
+        modem->flash.maker = 0xc2;
+        modem->flash.device = 0x22d6;
+        modem->identity.resize(Board::PAGE);
+        for (uint32_t a = 0; a < Board::PAGE; a += 2) {
+            modem->identity[a] = uint8_t(modem->flash.identity(a));
+            modem->identity[a + 1] = uint8_t(modem->flash.identity(a) >> 8);
+        }
+    } else {
+        std::memcpy(modem->memory.data() + ROM_BASE, rom, size);
+        std::memcpy(modem->eeprom.data.data(), settings ? settings : FACTORY_SETTINGS, COURIER_SETTINGS_SIZE);
+    }
+    if (dsp_rom) modem->dsp = std::make_unique<SignalProcessor>(dsp_rom, v92);
     modem->reset();
     return modem.release();
 }
 void courier_free(courier_t *m) { delete m; }
 void courier_reset(courier_t *m) { m->reset(); }
-void courier_run(courier_t *m, uint32_t us) {
-    m->part += uint64_t(us) * m->clock;
-    const uint64_t whole = m->part / 1000000;
-    m->part %= 1000000;
-    m->run(whole << 16);
-}
+void courier_run(courier_t *m, uint32_t us) { m->run_for(us); }
 
 void courier_set_line(courier_t *m, uint32_t baud, int data, int parity, int stop) {
-    if (baud) m->line.format(double(m->clock) / baud, std::clamp(data, 5, 8), char(parity), std::clamp(stop, 1, 2));
+    if (baud) m->format(baud, std::clamp(data, 5, 8), char(parity), std::clamp(stop, 1, 2));
 }
-void courier_set_signals(courier_t *m, unsigned signals) {
-    m->signals = signals;
-    m->serial.cts(signals & COURIER_RTS, m->cycles());
-}
-void courier_set_switches(courier_t *m, unsigned switches) { m->switches = switches; }
+void courier_set_signals(courier_t *m, unsigned signals) { m->set_signals(signals); }
+void courier_set_switches(courier_t *m, unsigned switches) { m->set_switches(switches); }
 size_t courier_write(courier_t *m, const uint8_t *data, size_t size) {
-    size = std::min(size, BUFFER - std::min(BUFFER, m->to_modem.size()));
-    m->to_modem.insert(m->to_modem.end(), data, data + size);
+    auto &q = m->sending();
+    size = std::min(size, BUFFER - std::min(BUFFER, q.size()));
+    q.insert(q.end(), data, data + size);
     return size;
 }
-size_t courier_read(courier_t *m, uint8_t *data, size_t size) {
-    size = std::min(size, m->from_modem.size());
-    std::copy_n(m->from_modem.begin(), size, data);
-    m->from_modem.erase(m->from_modem.begin(), m->from_modem.begin() + long(size));
-    return size;
-}
-static size_t take(std::deque<int16_t> &from, int16_t *to, size_t count) {
-    count = std::min(count, from.size());
-    std::copy_n(from.begin(), count, to);
-    from.erase(from.begin(), from.begin() + long(count));
-    return count;
-}
+size_t courier_read(courier_t *m, uint8_t *data, size_t size) { return take(m->received(), data, size); }
 size_t courier_line_write(courier_t *m, const int16_t *samples, size_t count) {
-    if (!m->dsp) return count;
-    auto &q = m->dsp->line_in;
+    if (!m->processor()) return count;
+    auto &q = m->processor()->line_in;
     count = std::min(count, COURIER_LINE_RATE - std::min<size_t>(COURIER_LINE_RATE, q.size()));
     q.insert(q.end(), samples, samples + count);
     return count;
 }
-size_t courier_line_read(courier_t *m, int16_t *s, size_t n) { return m->dsp ? take(m->dsp->line_out, s, n) : 0; }
-size_t courier_speaker_read(courier_t *m, int16_t *s, size_t n) { return m->dsp ? take(m->dsp->speaker_out, s, n) : 0; }
+size_t courier_line_read(courier_t *m, int16_t *s, size_t n) { return m->processor() ? take(m->processor()->line_out, s, n) : 0; }
+size_t courier_speaker_read(courier_t *m, int16_t *s, size_t n) { return m->processor() ? take(m->processor()->speaker_out, s, n) : 0; }
 int courier_off_hook(const courier_t *m) { return m->off_hook(); }
-void courier_set_ring(courier_t *m, int ringing) { m->ringing = ringing; }
+void courier_set_ring(courier_t *m, int ringing) { m->ring(ringing); }
 
-unsigned courier_lamps(const courier_t *m) {
-    const uint8_t panel = m->latch[0x14];
-    return (panel & 0x10 ? 0 : COURIER_LAMP_AA) | (panel & 0x01 ? 0 : COURIER_LAMP_CD) |
-           (m->off_hook() ? COURIER_LAMP_OH : 0) |
-           (m->latch[0x12] & 0x02 ? 0 : COURIER_LAMP_MR) | (panel & 0x02 ? 0 : COURIER_LAMP_CS) |
-           (panel & 0x80 ? 0 : COURIER_LAMP_SYN) | (panel & 0x20 ? 0 : COURIER_LAMP_ARQ);
-}
-unsigned courier_status(const courier_t *m) {
-    const uint8_t panel = m->latch[0x14];
-    return (panel & 0x02 ? 0 : COURIER_CTS) | (panel & 0x08 ? 0 : COURIER_DSR) | (panel & 0x01 ? 0 : COURIER_DCD);
-}
-const uint8_t *courier_settings(const courier_t *m) { return m->eeprom.data.data(); }
-void courier_stats(const courier_t *m, courier_stats_t *s) {
-    s->cycles = m->cycles();
-    s->instructions = m->instructions;
-    std::memcpy(s->interrupts, m->taken, sizeof s->interrupts);
-    s->faults = m->cpu.faults;
-    s->cs = m->cpu.s[m->cpu.CS];
-    s->ip = m->cpu.ip;
-    s->dsp_pc = s->codec_rate = 0;
-    s->dsp_instructions = s->dsp_faults = 0;
-    if (m->dsp) {
-        s->dsp_pc = m->dsp->core().program_counter();
-        s->codec_rate = m->dsp->sample_rate();
-        s->dsp_instructions = m->dsp->core().instruction_count();
-        s->dsp_faults = m->dsp->faults();
+int courier_isdn_call(courier_t *m, courier_isdn_call_t *call) {
+    static_assert(COURIER_CALL_NONE == IsdnExchange::NONE && COURIER_CALL_OFFERED == IsdnExchange::OFFERED &&
+                  COURIER_CALL_RINGING == IsdnExchange::RINGING && COURIER_CALL_DIALLED == IsdnExchange::DIALLED &&
+                  COURIER_CALL_CONNECTING == IsdnExchange::CONNECTING && COURIER_CALL_ACTIVE == IsdnExchange::ACTIVE &&
+                  COURIER_CALL_CLEARING == IsdnExchange::CLEARING);
+    const IsdnExchange *x = m->exchange();
+    if (call) *call = {};
+    if (!x) return COURIER_CALL_NONE;
+    if (call) {
+        x->number().copy(call->number, sizeof call->number - 1);
+        call->bearer = x->bearer();
+        call->cause = x->cause();
+        const auto &how = x->compatibility();
+        call->compatibility_size = std::min(how.size(), sizeof call->compatibility);
+        std::copy_n(how.begin(), call->compatibility_size, call->compatibility);
     }
+    return x->call();
+}
+int courier_isdn_offer(courier_t *m, const char *from, const courier_isdn_call_t *call) {
+    IsdnExchange *x = m->exchange();
+    if (!x || call->compatibility_size > sizeof call->compatibility) return -1;
+    // The network knows the line's number. With a 5ESS a modem that was told its own
+    // takes no call that is not for it.
+    std::string to(call->number, std::find(call->number, std::end(call->number), 0));
+    if (to.empty()) to = courier_board::imodem_number(m->settings());
+    // The line is of the kind that the modem has been set for.
+    const int type = courier_settings_get(m->settings(), COURIER_IMODEM_SETTINGS_SIZE, "*W");
+    const auto kind = type == 5 ? IsdnExchange::GERMAN : type >= 4 ? IsdnExchange::EUROPEAN : IsdnExchange::AMERICAN;
+    return x->offer(from ? from : "", to, call->bearer, {call->compatibility, call->compatibility + call->compatibility_size}, kind) ? 0 : -1;
+}
+void courier_isdn_ringing(courier_t *m) { if (m->exchange()) m->exchange()->ringing(); }
+void courier_isdn_answer(courier_t *m) { if (m->exchange()) m->exchange()->answer(); }
+void courier_isdn_clear(courier_t *m, unsigned cause) { if (m->exchange()) m->exchange()->clear(cause); }
+size_t courier_isdn_write(courier_t *m, const uint8_t *octets, size_t count) {
+    IsdnExchange *x = m->exchange();
+    if (!x || x->call() != IsdnExchange::ACTIVE) return count;
+    count = std::min(count, COURIER_LINE_RATE - std::min<size_t>(COURIER_LINE_RATE, x->unheard()));
+    for (size_t i = 0; i < count; ++i) x->hear(octets[i]);
+    return count;
+}
+size_t courier_isdn_read(courier_t *m, uint8_t *octets, size_t count) {
+    size_t n = 0;
+    while (m->exchange() && n < count && m->exchange()->said(octets[n])) ++n;
+    return n;
+}
+
+unsigned courier_lamps(const courier_t *m) { return m->lamps(); }
+unsigned courier_status(const courier_t *m) { return m->status(); }
+const uint8_t *courier_settings(const courier_t *m) { return m->settings(); }
+void courier_stats(const courier_t *m, courier_stats_t *s) {
+    *s = {};
+    m->stats(*s);
 }
 const uint8_t *courier_rom(const courier_t *m, uint64_t *changes) {
-    if (changes) *changes = m->rom.changes;
-    return m->memory.data() + ROM_BASE;
+    uint64_t count;
+    const uint8_t *image = m->rom(count);
+    if (changes) *changes = count;
+    return image;
 }
-uint8_t courier_peek(const courier_t *m, uint32_t a) { return m->memory[a & 0xfffff]; }
+uint8_t courier_peek(const courier_t *m, uint32_t a) { return m->peek(a & 0xfffff); }
 }

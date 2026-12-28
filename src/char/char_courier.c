@@ -413,10 +413,11 @@ courier_create(const device_t *info, int instance, int com_port)
 
     dev->instance = instance;
 
-    const int line = device_get_config_int("line");
-    char      nvr_name[32];
+    const int   line    = device_get_config_int("line");
+    const char *version = device_get_config_bios("firmware");
+    char        nvr_name[40];
 
-    COURIER_NVR_NAME(nvr_name, com_port);
+    COURIER_NVR_NAME(nvr_name, com_port, !strncmp(version, COURIER_IMODEM, strlen(COURIER_IMODEM)));
     const courier_line_t settings = {
         .number   = device_get_config_string("number"),
         .internet = (line == COURIER_LINE_OUTSIDE) ? device_get_config_string("internet_number") : NULL,
@@ -430,7 +431,7 @@ courier_create(const device_t *info, int instance, int com_port)
         .sip_port     = device_get_config_int("sip_port"),
         .sip_alaw     = device_get_config_int("sip_law")
     };
-    dev->firmware = device_get_bios_file(info, device_get_config_bios("firmware"), 0);
+    dev->firmware = device_get_bios_file(info, version, 0);
     dev->board    = courier_board_open(dev->firmware, nvr_name, com_port == 0, courier_switches(),
                                        (line != COURIER_LINE_NONE) ? &settings : NULL);
 

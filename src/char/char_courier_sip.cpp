@@ -68,6 +68,7 @@ constexpr size_t PACKET  = 160; /* samples in one that is sent, 20 ms */
 constexpr size_t CUSHION = 480; /* samples there before the first is used, each way */
 constexpr size_t MOST    = 4000; /* beyond that some are dropped */
 constexpr size_t RATE    = 8000;
+constexpr int    CLEARMODE = 97; /* the payload type that this end offers for octets */
 
 void
 close_socket(SOCKET &sock)
@@ -388,6 +389,8 @@ struct SipLine::Work {
         sockaddr_in media {};
         bool        has_media = false;
         bool        alaw      = false;
+        bool        clear     = false; /* octets, and nothing else will do for this call */
+        int         type      = 0;     /* of the packets */
     };
 
     Account            account;
@@ -402,6 +405,7 @@ struct SipLine::Work {
     std::list<Dialog>       calls;
     Dialog                 *current = nullptr;
     State                   state   = IDLE;
+    int                     refused = 0;
 
     SOCKET      sip = NONE;
     SOCKET      rtp = NONE;
@@ -586,8 +590,14 @@ struct SipLine::Work {
         return true;
     }
 
-    std::string offer(const Dialog *answer) const
+    std::string offer(const Dialog *answer, bool clear = false) const
     {
+        if (answer ? answer->clear : clear) {
+            const std::string type = std::to_string(answer ? answer->type : CLEARMODE);
+            return "v=0\r\no=- " + std::to_string(source) + " 1 IN IP4 " + own + "\r\ns=isdn\r\nc=IN IP4 " + own +
+                "\r\nt=0 0\r\nm=audio " + std::to_string(media_port) + " RTP/AVP " + type +
+                "\r\na=rtpmap:" + type + " CLEARMODE/8000\r\na=ptime:20\r\na=sendrecv\r\n";
+        }
         const bool        alaw = answer ? answer->alaw : account.alaw;
         const std::string laws = answer ? (alaw ? "8" : "0") : (alaw ? "8 0" : "0 8");
 
@@ -596,9 +606,12 @@ struct SipLine::Work {
             "\r\na=rtpmap:0 PCMU/8000\r\na=rtpmap:8 PCMA/8000\r\na=silenceSupp:off - - - -\r\na=ptime:20\r\na=sendrecv\r\n";
     }
 
-    /* The far end's address and law. False if it has no G.711. */
-    static bool media_of(Dialog &d, const std::string &sdp)
+    /* The far end's address and law. False if it has no G.711, nor CLEARMODE where
+       that will do. */
+    bool media_of(Dialog &d, const std::string &sdp) const
     {
+        std::vector<int> types;
+        int              clear = -1;
         std::string address;
         std::string stream;
         int         port  = 0;
@@ -626,20 +639,33 @@ struct SipLine::Work {
                     if (after == end)
                         break;
                     end = after;
+                    types.push_back(int(type));
                     if ((law < 0) && ((type == 0) || (type == 8)))
                         law = int(type);
                 }
+            } else if (audio && account.octets && !line.compare(0, 9, "a=rtpmap:")) {
+                const int type = atoi(line.c_str() + 9);
+                if ((lower(line).find(" clearmode/8000") != std::string::npos) &&
+                    (std::find(types.begin(), types.end(), type) != types.end()))
+                    clear = type;
             } else if (!line.compare(0, 9, "c=IN IP4 "))
                 (audio ? stream : address) = line.substr(9, line.find('/', 9) - 9);
         }
-        if (law < 0)
+        /* An incoming call is what it offers first (RFC 3264, 5.1), as Asterisk adds all
+           else that it could do; one from here has said what it is. */
+        const auto place   = [&types](int type) { return std::find(types.begin(), types.end(), type); };
+        const bool offered = (clear >= 0) && ((law < 0) || (place(clear) < place(law)));
+        const bool octets  = (d.incoming && (d.phase == Dialog::NEW)) ? offered : d.clear;
+        if ((octets ? clear : law) < 0)
             return false;
         d.media            = {};
         d.media.sin_family = AF_INET;
         d.media.sin_port   = htons(uint16_t(port));
         if (inet_pton(AF_INET, (stream.empty() ? address : stream).c_str(), &d.media.sin_addr) != 1)
             return false;
-        d.alaw      = law == 8;
+        d.clear     = octets;
+        d.type      = octets ? clear : law;
+        d.alaw      = !octets && (law == 8);
         d.has_media = d.media.sin_addr.s_addr != 0; /* 0 is on hold */
         return true;
     }
@@ -700,7 +726,7 @@ struct SipLine::Work {
         transmit(compose(c, "CANCEL", d.cseq, d.branch, "", ""));
     }
 
-    void drop(Dialog &d)
+    void drop(Dialog &d, int status = 486, const char *reason = "Busy Here")
     {
         if (&d == current)
             current = nullptr;
@@ -713,7 +739,7 @@ struct SipLine::Work {
         if (d.phase == Dialog::UP)
             bye(d);
         else if (d.incoming && (d.phase == Dialog::NEW)) {
-            d.response = respond(d.asked, 486, "Busy Here", d.tag);
+            d.response = respond(d.asked, status, reason, d.tag);
             transmit(d.response);
             over(d, ENDED);
         } else if (d.phase == Dialog::PENDING) {
@@ -788,7 +814,7 @@ struct SipLine::Work {
             d->phase = Dialog::UP;
             if (d->dropped || !media_of(*d, m.body)) {
                 if (!d->dropped)
-                    pclog("Courier: the SIP call has no G.711\n");
+                    pclog("Courier: the SIP call has no codec for this\n");
                 bye(*d);
             } else if (d == current)
                 state = TALKING;
@@ -807,6 +833,8 @@ struct SipLine::Work {
         }
         if (!d->dropped)
             pclog("Courier: SIP call refused, %d\n", m.status);
+        if (d == current)
+            refused = m.status;
         over(*d, FAILED);
     }
 
@@ -870,6 +898,7 @@ struct SipLine::Work {
                     d->media     = wanted.media;
                     d->has_media = wanted.has_media;
                     d->alaw      = wanted.alaw;
+                    d->type      = wanted.type;
                     d->response  = respond(m, 200, "OK", d->tag, offer(d));
                     d->acked     = false;
                     d->sent = d->first = Clock::now();
@@ -902,8 +931,10 @@ struct SipLine::Work {
                 transmit(respond(m, 488, "Not Acceptable Here", token()));
                 return;
             }
-            if (m.body.empty())
+            if (m.body.empty()) {
                 incoming.alaw = account.alaw;
+                incoming.type = account.alaw ? 8 : 0;
+            }
             incoming.response = respond(m, 180, "Ringing", incoming.tag);
             transmit(incoming.response);
             calls.push_back(incoming);
@@ -962,6 +993,9 @@ struct SipLine::Work {
         }
     }
 
+    /* Ones are what an idle channel has. */
+    int16_t silence() const { return (current && current->clear) ? 0xff : 0; }
+
     void got_sound(const uint8_t *data, size_t len, const sockaddr_in &from)
     {
         Dialog *d = current;
@@ -974,7 +1008,8 @@ struct SipLine::Work {
             return;
         const int type = data[1] & 0x7f;
         size_t    head = 12 + 4 * size_t(data[0] & 15);
-        if (((type != 0) && (type != 8)))
+        /* Octets can come by the number that this end offered, or the far end's own. */
+        if (d->clear ? ((type != d->type) && (d->incoming || (type != CLEARMODE))) : ((type != 0) && (type != 8)))
             return;
         if ((data[0] & 0x10) && (len >= head + 4))
             head += 4 + 4 * size_t((data[head + 2] << 8) | data[head + 3]);
@@ -987,7 +1022,7 @@ struct SipLine::Work {
 
         std::vector<int16_t> samples;
         for (size_t i = head; i < len; i++)
-            samples.push_back(expand(data[i], type == 8));
+            samples.push_back(d->clear ? int16_t(data[i]) : expand(data[i], type == 8));
         count.received++;
 
         int64_t position = place + int32_t(at - stamp);
@@ -1020,7 +1055,7 @@ struct SipLine::Work {
                 if (!hurry && primed && (early.size() < 32))
                     return;
                 count.lost += unsigned((gap + int64_t(PACKET) - 1) / int64_t(PACKET));
-                push(std::vector<int16_t>(size_t(gap)));
+                push(std::vector<int16_t>(size_t(gap), silence()));
             }
             if (gap >= 0)
                 push(std::move(early.begin()->second));
@@ -1043,11 +1078,11 @@ struct SipLine::Work {
         if (now - due > Ms(500))
             due = now;
         while ((out.size() >= PACKET) && (now >= due)) {
-            uint8_t data[12 + PACKET] = { 0x80, uint8_t(current->alaw ? 8 : 0), uint8_t(sequence >> 8), uint8_t(sequence),
+            uint8_t data[12 + PACKET] = { 0x80, uint8_t(current->type), uint8_t(sequence >> 8), uint8_t(sequence),
                                           uint8_t(out_stamp >> 24), uint8_t(out_stamp >> 16), uint8_t(out_stamp >> 8), uint8_t(out_stamp),
                                           uint8_t(source >> 24), uint8_t(source >> 16), uint8_t(source >> 8), uint8_t(source) };
             for (size_t i = 0; i < PACKET; i++)
-                data[12 + i] = compress(out[i], current->alaw);
+                data[12 + i] = current->clear ? uint8_t(out[i]) : compress(out[i], current->alaw);
             out.erase(out.begin(), out.begin() + PACKET);
             sendto(rtp, reinterpret_cast<const char *>(data), sizeof(data), 0,
                    reinterpret_cast<const sockaddr *>(&current->media), sizeof(current->media));
@@ -1300,7 +1335,7 @@ SipLine::quit()
 }
 
 void
-SipLine::call(const std::string &number)
+SipLine::call(const std::string &number, bool clear)
 {
     std::lock_guard<std::mutex> lock(work->mutex);
     Work                       &w = *work;
@@ -1308,6 +1343,7 @@ SipLine::call(const std::string &number)
     if (w.current) /* one that rings is refused */
         w.drop(*w.current);
     w.clear_sound();
+    w.refused = 0;
     if (w.sip == NONE) {
         w.state = FAILED;
         return;
@@ -1321,7 +1357,8 @@ SipLine::call(const std::string &number)
     d.remote                  = "<" + d.target + ">";
     w.current                 = &d;
     w.state                   = CALLING;
-    w.request(d, "INVITE", d.target, w.offer(nullptr));
+    d.clear                   = clear;
+    w.request(d, "INVITE", d.target, w.offer(nullptr, clear));
 }
 
 void
@@ -1375,6 +1412,30 @@ SipLine::hang_up()
     work->state = IDLE;
 }
 
+void
+SipLine::refuse()
+{
+    std::lock_guard<std::mutex> lock(work->mutex);
+
+    if (work->current)
+        work->drop(*work->current, 488, "Not Acceptable Here");
+    work->state = IDLE;
+}
+
+bool
+SipLine::clear()
+{
+    std::lock_guard<std::mutex> lock(work->mutex);
+    return work->current && work->current->clear;
+}
+
+int
+SipLine::refusal()
+{
+    std::lock_guard<std::mutex> lock(work->mutex);
+    return work->refused;
+}
+
 SipLine::State
 SipLine::state()
 {
@@ -1390,7 +1451,7 @@ SipLine::exchange(const int16_t *from, int16_t *to, size_t len)
     std::unique_lock<std::mutex> lock(work->mutex);
     Work                        &w = *work;
 
-    std::fill_n(to, len, int16_t(0));
+    std::fill_n(to, len, w.silence());
     if (w.state == TALKING) {
         w.out.insert(w.out.end(), from, from + len);
         if (w.out.size() > MOST)

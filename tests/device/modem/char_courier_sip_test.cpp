@@ -129,12 +129,13 @@ protected:
     std::atomic<bool>        bell { false };
     std::unique_ptr<SipLine> line;
 
-    void open(const std::string &user = "", const std::string &password = "")
+    void open(const std::string &user = "", const std::string &password = "", bool octets = false)
     {
         SipLine::Account account;
         account.server   = "127.0.0.1:" + std::to_string(server.port());
         account.user     = user;
         account.password = password;
+        account.octets   = octets;
         line.reset(new SipLine(account, bell));
     }
 
@@ -162,10 +163,17 @@ protected:
     }
 
     /* The session description of a far end that has mu-law only. */
-    std::string sdp() const
+    std::string sdp(const std::string &types = "0\r\n") const
     {
         return "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio " +
-            std::to_string(media.port()) + " RTP/AVP 0\r\n";
+            std::to_string(media.port()) + " RTP/AVP " + types;
+    }
+
+    void ring(const std::string &body)
+    {
+        server.send("INVITE sip:alice@127.0.0.1 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1;branch=z9hG4bKone\r\nFrom: <sip:5551234@127.0.0.1>;tag=far\r\n"
+                    "To: <sip:alice@127.0.0.1>\r\nCall-ID: incoming\r\nContact: <sip:far@127.0.0.1:" + std::to_string(server.port()) +
+                    ">\r\nCSeq: 1 INVITE\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body);
     }
 
     void challenge(const std::string &request)
@@ -173,9 +181,9 @@ protected:
         reply(request, "401 Unauthorized", "WWW-Authenticate: Digest realm=\"test\", nonce=\"abc\", algorithm=MD5, qop=\"auth\"\r\n");
     }
 
-    void sign_in()
+    void sign_in(bool octets = false)
     {
-        open("alice", "secret");
+        open("alice", "secret", octets);
         challenge(expect("REGISTER "));
         reply(expect("REGISTER "), "200 OK");
         EXPECT_TRUE(eventually([this] { return line->registration() == COURIER_ACCOUNT_REGISTERED; }));
@@ -280,6 +288,7 @@ TEST_F(CourierSip, AcknowledgesARefusal)
     reply(expect("INVITE "), "404 Not Found");
     expect("ACK ");
     EXPECT_TRUE(eventually([this] { return line->state() == SipLine::FAILED; }));
+    EXPECT_EQ(line->refusal(), 404);
 }
 
 TEST_F(CourierSip, RingsAndAnswers)
@@ -302,6 +311,87 @@ TEST_F(CourierSip, RingsAndAnswers)
     server.send("BYE" + head + "CSeq: 2 BYE\r\nContent-Length: 0\r\n\r\n");
     expect("SIP/2.0 200 ");
     EXPECT_TRUE(eventually([this] { return line->state() == SipLine::ENDED; }));
+}
+
+TEST_F(CourierSip, CarriesOctets)
+{
+    open("", "", true);
+    EXPECT_TRUE(eventually([this] {
+        line->call("5551234", true);
+        return line->state() == SipLine::CALLING;
+    }));
+    const std::string invite = expect("INVITE ");
+    const std::string type   = between(invite, "RTP/AVP ", "\r\n");
+    EXPECT_NE(invite.find("a=rtpmap:" + type + " CLEARMODE/8000"), std::string::npos);
+    /* This far end has another number for it, and may use either. */
+    reply(invite, "200 OK", "", sdp("98\r\na=rtpmap:98 CLEARMODE/8000\r\n"));
+    expect("ACK ");
+    EXPECT_TRUE(eventually([this] { return line->state() == SipLine::TALKING; }));
+    EXPECT_TRUE(line->clear());
+
+    sockaddr_in to {};
+    to.sin_family      = AF_INET;
+    to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    to.sin_port        = htons(uint16_t(std::stoi(between(invite, "m=audio ", " "))));
+    media.peer         = to;
+    for (int i = 0; i < 1280; i += 160) {
+        std::string packet(12, 0);
+        packet[0] = char(0x80);
+        packet[1] = char((i / 160) % 2 ? 98 : 97);
+        packet[3] = char(i / 160);
+        packet[6] = char(i >> 8);
+        packet[7] = char(i);
+        for (int j = 0; j < 160; j++)
+            packet += char(i + j);
+        media.send(packet);
+    }
+    int16_t from[80];
+    int16_t heard[80];
+    size_t  next = 0;
+    bool    all  = true;
+    EXPECT_TRUE(eventually([&] {
+        for (int i = 0; i < 80; i++)
+            from[i] = int16_t((next + i) & 0xff);
+        if (!line->exchange(from, heard, 80)) {
+            all = all && std::all_of(heard, heard + 80, [](int16_t octet) { return octet == 0xff; });
+            return false;
+        }
+        for (const int16_t octet : heard)
+            all = all && (octet == int16_t(next++ & 0xff));
+        return next == 1280;
+    }));
+    EXPECT_TRUE(all);
+    const std::string packet = media.receive();
+    ASSERT_EQ(packet.size(), 172u);
+    EXPECT_EQ(packet[1] & 0x7f, 98);
+    for (int i = 1; i < 80; i++)
+        EXPECT_EQ(uint8_t(packet[12 + i]), uint8_t(packet[12] + i));
+}
+
+TEST_F(CourierSip, TakesACallForWhatItOffersFirst)
+{
+    sign_in(true);
+    ring(sdp("97 0\r\na=rtpmap:97 CLEARMODE/8000\r\n"));
+    expect("SIP/2.0 180 ");
+    EXPECT_TRUE(line->clear());
+    line->refuse();
+    expect("SIP/2.0 488 ");
+}
+
+TEST_F(CourierSip, TakesSoundThatComesFirst)
+{
+    sign_in(true);
+    ring(sdp("0 97\r\na=rtpmap:97 CLEARMODE/8000\r\n"));
+    expect("SIP/2.0 180 ");
+    EXPECT_FALSE(line->clear());
+}
+
+TEST_F(CourierSip, RefusesOctetsOnATelephoneLine)
+{
+    sign_in();
+    ring(sdp("97\r\na=rtpmap:97 CLEARMODE/8000\r\n"));
+    expect("SIP/2.0 488 ");
+    EXPECT_FALSE(bell);
 }
 
 TEST(CourierHostLookup, FindsAddresses)
