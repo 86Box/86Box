@@ -5512,6 +5512,7 @@ static const device_config_t modem_config[] = {
         .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
+    { .name = "", .description = "PPP and SLIP", .type = CONFIG_ADVANCED },
     {
         .name           = "connection_type",
         .description    = "Connection Type",
@@ -5553,28 +5554,6 @@ static const device_config_t modem_config[] = {
         .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
-#ifdef ENABLE_MODEM_ADVANCED_CONFIG
-    {
-        .name           = "fax_voice_support",
-        .description    = "Fax and voice AT class support",
-        .type           = CONFIG_SELECTION,
-        .default_string = NULL,
-        .default_int    = MODEM_FAX_SUPPORT_DEFAULT,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = {
-            { .description = "Disabled", .value = MODEM_FAX_SUPPORT_DISABLED },
-            { .description = "Class 0",             .value = MODEM_FAX_SUPPORT_CLASS_0 },
-            { .description = "Class 1",             .value = MODEM_FAX_SUPPORT_CLASS_1 },
-            { .description = "Class 0 + Class 1",   .value = MODEM_FAX_SUPPORT_DEFAULT },
-            { .description = "Class 8 (voice)",     .value = MODEM_FAX_SUPPORT_CLASS_8 },
-            { .description = "Class 0 + Class 8",   .value = MODEM_FAX_SUPPORT_CLASS_0 | MODEM_FAX_SUPPORT_CLASS_8 },
-            { .description = "Class 0 + Class 1 + Class 8", .value = MODEM_FAX_SUPPORT_CLASS_0 | MODEM_FAX_SUPPORT_CLASS_1 | MODEM_FAX_SUPPORT_CLASS_8 },
-            { .description = "" }
-        },
-        .bios           = { { 0 } }
-    },
-#endif
 #ifndef ENABLE_MODEM_ADVANCED_CONFIG
     {
         .name           = "ppp_security",
@@ -5971,6 +5950,29 @@ static const device_config_t modem_config[] = {
     },
 #endif
 #endif
+    { .name = "", .description = "Calls", .type = CONFIG_ADVANCED },
+#ifdef ENABLE_MODEM_ADVANCED_CONFIG
+    {
+        .name           = "fax_voice_support",
+        .description    = "Fax and voice AT class support",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = MODEM_FAX_SUPPORT_DEFAULT,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Disabled", .value = MODEM_FAX_SUPPORT_DISABLED },
+            { .description = "Class 0",             .value = MODEM_FAX_SUPPORT_CLASS_0 },
+            { .description = "Class 1",             .value = MODEM_FAX_SUPPORT_CLASS_1 },
+            { .description = "Class 0 + Class 1",   .value = MODEM_FAX_SUPPORT_DEFAULT },
+            { .description = "Class 8 (voice)",     .value = MODEM_FAX_SUPPORT_CLASS_8 },
+            { .description = "Class 0 + Class 8",   .value = MODEM_FAX_SUPPORT_CLASS_0 | MODEM_FAX_SUPPORT_CLASS_8 },
+            { .description = "Class 0 + Class 1 + Class 8", .value = MODEM_FAX_SUPPORT_CLASS_0 | MODEM_FAX_SUPPORT_CLASS_1 | MODEM_FAX_SUPPORT_CLASS_8 },
+            { .description = "" }
+        },
+        .bios           = { { 0 } }
+    },
+#endif
     {
         .name           = "voice_events",
         .description    = "Report received DTMF to the host (<DLE>digit)",
@@ -6012,6 +6014,7 @@ static const device_config_t modem_config[] = {
         .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
+    { .name = "", .description = "Advanced", .type = CONFIG_ADVANCED },
     {
         .name           = "net_queue_limit",
         .description    = "Network to guest queue limit (back-pressure)",

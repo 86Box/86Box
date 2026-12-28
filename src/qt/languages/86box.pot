@@ -7037,3 +7037,9 @@ msgstr ""
 
 msgid "SCSI IRQ"
 msgstr ""
+
+msgid "PPP and SLIP"
+msgstr ""
+
+msgid "Calls"
+msgstr ""
