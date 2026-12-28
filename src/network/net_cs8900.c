@@ -6,7 +6,7 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          Emulation of the Cirrus Logic (Crystal) CS8900A ISA Ethernet
+ *          Emulation of the Crystal (later Cirrus Logic) CS8900A ISA Ethernet
  *          controller.
  *
  *          The chip has 4 KB of buffer RAM and registers, the "PacketPage",
@@ -2333,7 +2333,7 @@ static const device_config_t tseth10_config[] = {
 };
 
 const device_t cs8900a_device = {
-    .name          = "Cirrus Logic CS8900A",
+    .name          = "Crystal CS8900A",
     .internal_name = "cs8900a",
     .flags         = DEVICE_ISA | DEVICE_ISA16,
     .local         = CS8900_ISA,
