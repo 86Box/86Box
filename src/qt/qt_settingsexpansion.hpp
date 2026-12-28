@@ -71,6 +71,7 @@ private:
     void rebuildBoards(int preferred = 0);
     void showBoard(int index);
     void syncDevices();
+    bool addOverflowBridge();
     QString sliLink(const QString &slot) const;
     QPushButton *configuration(int row) const;
     const Expansion::Layout &board() const;
@@ -95,6 +96,8 @@ private:
     QStringList unplaced;
     bool sli;
     bool missingSliSlot = false;
+    bool pciOverflow = false;
+    bool opening = false;
     bool nvrResetPending = false;
     ExpansionPreview *preview;
     QLabel *status;

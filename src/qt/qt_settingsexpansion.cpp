@@ -1970,6 +1970,7 @@ void SettingsExpansion::applyLayout(const QString &path, const Expansion::Layout
                 if (child.fixedCard.isEmpty()) load(child.id);
         }
         savedAssignments = assignments;
+        opening = true;
     }
     // Intel's XT installation instructions allow slots 5 and 6. Preserve
     // a saved card in slot 5 by using 6 when it is free.
@@ -2346,6 +2347,13 @@ void SettingsExpansion::selectRow(int row)
 void SettingsExpansion::refresh()
 {
     syncDevices();
+    if (opening) {
+        opening=false;
+        if (addOverflowBridge()) {
+            rebuildBoards();
+            return;
+        }
+    }
     preview->layout=&board();
     preview->mainBoard=!active;
     preview->occupied.clear();

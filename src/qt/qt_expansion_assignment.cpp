@@ -386,6 +386,7 @@ SettingsExpansion::syncDevices()
     };
     unplaced.clear();
     missingSliSlot = false;
+    pciOverflow    = false;
     for (const auto &binding : cardBindings()) {
         if (sli && binding.kind == CardKind::Voodoo) {
             if (selectedCard(settings, binding))
@@ -400,9 +401,39 @@ SettingsExpansion::syncDevices()
             continue;
         const auto id   = QString::fromUtf8(dev->internal_name);
         const auto card = Expansion::cardPhysical(id, dev->flags, layout.cardProfiles.value(id));
-        if (card.bus != Bus::Unknown && !place(card, { binding.name, id }))
+        if (card.bus != Bus::Unknown && !place(card, { binding.name, id })) {
             unplaced.append(name);
+            pciOverflow |= card.bus == Bus::Pci;
+        }
     }
+    pciOverflow |= missingSliSlot;
+}
+
+static bool
+takesPciBridge(int machineId, const QString &machine)
+{
+    return machine_has_bus(machineId, MACHINE_BUS_PCI) && machine != "presario2240" && machine != "presario4500";
+}
+
+// The classic settings accept more PCI cards than there are slots, and the
+// machine then starts with a bridge in the last one. Show it as a card, so
+// that it is saved with the machine.
+bool
+SettingsExpansion::addOverflowBridge()
+{
+    if (!pciOverflow || !takesPciBridge(settings->currentMachine(), machine))
+        return false;
+    for (const auto &a : assignments)
+        if (a.control == pciBridge)
+            return false;
+    const auto &connectors = layout.host().connectors;
+    for (auto slot = connectors.crbegin(); slot != connectors.crend(); ++slot) {
+        if (slot->physical.bus != Bus::Pci || !slot->fixedCard.isEmpty() || extender(assignments.value(slot->id).control))
+            continue;
+        assignments.insert(slot->id, { pciBridge, QString::fromLatin1(pciBridge) });
+        return true;
+    }
+    return false;
 }
 
 void
@@ -559,7 +590,7 @@ SettingsExpansion::cardChoices(int boardIndex, int row, TreeCategory filter, QVe
         for (auto it = assignments.cbegin(); it != assignments.cend(); ++it)
             if (it.key() != slot.id && it->control == key)
                 exists = true;
-        if (accepts(TreeCategory::Bridges) && !exists && ((pci && machine_has_bus(machineId, MACHINE_BUS_PCI) && machine != "presario2240" && machine != "presario4500") || (isa && machine_has_bus(machineId, MACHINE_BUS_ISA)))) {
+        if (accepts(TreeCategory::Bridges) && !exists && ((pci && takesPciBridge(machineId, machine)) || (isa && machine_has_bus(machineId, MACHINE_BUS_ISA)))) {
             if (!output)
                 return true;
             const auto id    = QString::fromLatin1(key);

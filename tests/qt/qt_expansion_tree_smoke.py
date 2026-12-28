@@ -242,6 +242,20 @@ cdrom_01_ide_channel = 1:1
 cdrom_01_type = hitachi_2000
 """, ["Primary Master | [MFM] Ampex PYXIS-7 (5 MB) · preset.img", "Primary Slave | ACME Anvil · custom.img",
       "Secondary Master | [Generic] 1997 (5400 RPM) · generic.img", "Secondary Slave | HITACHI DVD-ROM"]),
+    # More PCI cards than slots, from the classic settings: the automatic bridge shows as a card.
+    "overflow": ("p55t2p4", """
+[Video]
+gfxcard = virge_pci
+[Sound]
+sndcard = es1371
+[Network]
+net_01_card = ne2kpci
+net_01_net_type = slirp
+net_02_card = ne2kpci
+net_02_net_type = slirp
+net_03_card = ne2kpci
+net_03_net_type = slirp
+""", ["DEC 21150"]),
     # More cards than slots, and drives without their controller.
     "crowded": ("martin_scsi", """
 [Sound]
