@@ -27,8 +27,11 @@
 #include <86box/board_led.h>
 #include <86box/plat_unused.h>
 
-static int              led_num = 0;
+#define BOARD_LED_DEFAULT_COLOR 0x40e040
+
 static volatile uint8_t led_state[BOARD_LED_MAX];
+static uint32_t         led_color[BOARD_LED_MAX];
+static int              led_num = 0;
 
 int
 board_led_count(void)
@@ -49,6 +52,19 @@ board_led_set(int led, int on)
         led_state[led] = !!on;
 }
 
+uint32_t
+board_led_get_color(int led)
+{
+    return ((led >= 0) && (led < led_num)) ? led_color[led] : 0;
+}
+
+void
+board_led_set_color(int led, uint32_t color)
+{
+    if ((led >= 0) && (led < led_num))
+        led_color[led] = color & 0xffffff;
+}
+
 static void *
 board_led_init(const device_t *info)
 {
@@ -57,6 +73,8 @@ board_led_init(const device_t *info)
         led_num = BOARD_LED_MAX;
 
     memset((void *) led_state, 0x00, sizeof(led_state));
+    for (int i = 0; i < BOARD_LED_MAX; i++)
+        led_color[i] = BOARD_LED_DEFAULT_COLOR;
 
     /* Not used, but a device needs something to hand back. */
     return (void *) &led_num;

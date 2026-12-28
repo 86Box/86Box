@@ -479,6 +479,7 @@ extern const device_t opti_82c931_device;
 /* PC Speaker */
 extern const device_t speaker_device;
 extern const device_t speaker_pc98_device;
+extern const device_t speaker_mindset_device;
 
 /* PC-98 C-BUS sound boards. */
 extern const device_t sb_16_ct2720_device;

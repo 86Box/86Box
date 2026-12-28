@@ -77,6 +77,12 @@
    composite capture and is unverified on other palettes. */
 #define MIND_TV_CHROMA_GAIN  102
 
+/* BIOS data area display flags: 40:0015 bit 14 selects TV instead of an RGB
+   monitor, and bit 15 disables colour for a black-and-white television. */
+#define MIND_BDA_DISPLAY_FLAGS 0x0415
+#define MIND_BDA_DISPLAY_TV    (1 << 14)
+#define MIND_BDA_DISPLAY_BW    (1 << 15)
+
 /* The Software Developer's Guide (Display Interrupt Control and VBLANK
    Operations) puts the frame at 16.7 ms with a VBLANK of about 4 ms, so
    the visible picture's 200 lines fill the other 12.7 ms: one line is 63.3 us.
@@ -113,6 +119,7 @@ typedef struct {
     int         tv_s[16][4]; /* composite sample per palette index and phase */
     int         overscan;   /* last enable_overscan state used for geometry */
     int         tv_mode;    /* the display device: 1 = television, 0 = RGB monitor */
+    int         bw_mode;    /* 0 = colour television, 1 = black-and-white television (luma only) */
 
     int         tv_line_s[MIND_TV_LINE_S_LEN];
     int         tv_line_i[MIND_TV_LINE_IQ_LEN];
@@ -992,6 +999,47 @@ mind_tv_filter_line(mindset_vid_t *vid, int y, uint32_t *dest)
     }
 }
 
+/* A black-and-white television receives only the luminance component: keep
+   the same luma bandwidth limit and border context, but skip the colour
+   subcarrier, demodulation and inverse matrix. */
+static void
+mind_tv_filter_line_bw(mindset_vid_t *vid, int y, uint32_t *dest)
+{
+    const uint8_t *row      = vid->indices + (y * MIND_WINDOW_XSIZE);
+    int            border   = vid->borderidx;
+    int           *scanline = vid->tv_line_s;
+    int            x;
+    int            k;
+
+    for (x = 0; x < MIND_TV_LINE_S_LEN; x++) {
+        int xo  = x - MIND_TV_LINE_PAD;
+        int idx = ((xo < 0) || (xo >= MIND_WINDOW_XSIZE)) ? border : row[xo];
+
+        scanline[x] = vid->tv_y[idx];
+    }
+
+    for (x = 0; x < MIND_WINDOW_XSIZE; x++) {
+        int sum_y = 0;
+        int y_q8;
+        int y_8;
+
+        for (k = 0; k < MIND_TV_FILTER_TAPS; k++) {
+            int xo = x - MIND_TV_FILTER_HALF + k;
+
+            sum_y += scanline[xo + MIND_TV_LINE_PAD] * mind_tv_luma_fir[k];
+        }
+        y_q8 = (sum_y + (MIND_TV_FILTER_SCALE / 2)) >> MIND_TV_FILTER_SHIFT;
+
+        y_8 = (y_q8 + 128) >> 8;
+        if (y_8 < 0)
+            y_8 = 0;
+        else if (y_8 > 255)
+            y_8 = 255;
+
+        dest[x] = ((uint32_t) y_8 << 16) | ((uint32_t) y_8 << 8) | (uint32_t) y_8;
+    }
+}
+
 static void
 mind_render(mindset_vid_t *vid)
 {
@@ -1190,8 +1238,12 @@ mind_render(mindset_vid_t *vid)
 
 output:
     if (vid->tv_mode) {
-        for (int y = 0; y < MIND_WINDOW_YSIZE; y++)
-            mind_tv_filter_line(vid, y, bitmap->line[y]);
+        for (int y = 0; y < MIND_WINDOW_YSIZE; y++) {
+            if (vid->bw_mode)
+                mind_tv_filter_line_bw(vid, y, bitmap->line[y]);
+            else
+                mind_tv_filter_line(vid, y, bitmap->line[y]);
+        }
     } else {
         for (int y = 0; y < MIND_WINDOW_YSIZE; y++) {
             uint32_t      *dest = bitmap->line[y];
@@ -1204,6 +1256,28 @@ output:
 }
 
 static void
+mind_update_bda_mode(mindset_vid_t *vid)
+{
+    uint16_t flags;
+    int      tv;
+    int      bw;
+
+    if (vid->dispctrl == 0x0000)
+        return;
+
+    flags = mem_readw_phys(MIND_BDA_DISPLAY_FLAGS);
+    tv    = (flags & MIND_BDA_DISPLAY_TV) != 0;
+    bw    = tv && ((flags & MIND_BDA_DISPLAY_BW) != 0);
+
+    if (vid->tv_mode != tv) {
+        vid->tv_mode = tv;
+        for (int i = 0; i < 16; i++)
+            mind_palette_update_entry(vid, i);
+    }
+    vid->bw_mode = bw;
+}
+
+static void
 mind_poll(void *priv)
 {
     mindset_vid_t *vid   = (mindset_vid_t *) priv;
@@ -1211,6 +1285,7 @@ mind_poll(void *priv)
     int            y_add = enable_overscan ? MIND_OVERSCAN_Y : 0;
     int            ox, oy;
 
+    mind_update_bda_mode(vid);
     timer_advance_u64(&vid->timer, (uint64_t) (TIMER_USEC * MIND_FRAME_US));
 
     if (video_force_resize_get_monitor(vid->monitor) ||
@@ -1286,6 +1361,7 @@ mind_vid_init(UNUSED(const device_t *info))
 
     mindset_vid = vid;
     vid->tv_mode  = 1;
+    vid->bw_mode  = 0;
     vid->scanline = 199; /* the display interrupt starts on the last line */
 
     /* Until the guest uploads a palette the display shows the mono ramp the
