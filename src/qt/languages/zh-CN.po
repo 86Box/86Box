@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-27 08:52+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"PO-Revision-Date: 2026-12-28 05:28+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -3759,7 +3759,7 @@ msgid "Has Quadcolor II daughter board"
 msgstr "Quadcolor II 子卡"
 
 msgid "Alternate monochrome contrast"
-msgstr "翻转单色对比度"
+msgstr "切换单色对比度"
 
 msgid "128 KB"
 msgstr "128 KB"
