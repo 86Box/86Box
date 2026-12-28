@@ -82,9 +82,12 @@
  *          reads. 32-bit depth, for which no use was found in the drivers,
  *          does not work as the manual says. Stipples from video memory
  *          always run to the right and down; on the chip a direction makes it
- *          read only the first blocks. Some triangles that begin a whole
- *          number of lines above the screen, with a steep edge, stop the real
- *          engine; here they are drawn.
+ *          read only the first blocks and repeat old ones after that. Block
+ *          writes that also blend or compare the destination with a colour
+ *          key, and keyed copies from the right end wider than the 2D cache,
+ *          go wrong on the chip in ways not copied here. Some triangles that
+ *          begin a whole number of lines above the screen, with a steep edge,
+ *          stop the real engine; here they are drawn.
  *
  * Authors: Z2k Retro and contributors.
  *
@@ -526,6 +529,9 @@ typedef struct t2r_draw_t {
     uint32_t back;
     uint32_t mask;
     uint32_t key;
+    int      split; /* clipping leaves two pieces, x0 to split0 and split1 to x1 */
+    int      split0;
+    int      split1;
     int      clip;
     int      rop;
     int      x0;
@@ -584,7 +590,10 @@ t2r_draw_setup(const t2r_t *t2r, t2r_draw_t *d)
 
     /* In the cache XY0.x is a byte offset at every depth: the driver uses 0
        and 64 for the two halves. */
-    d->cache = (BUF_SEN(d->buf) == SEN_CACHE);
+    d->cache  = (BUF_SEN(d->buf) == SEN_CACHE);
+    d->split  = 0;
+    d->split0 = 0;
+    d->split1 = 0;
     if (d->cache)
         d->pbase = REG_X(r[DE_XY0]) & (CACHE_SIZE - 1);
     else {
@@ -794,7 +803,7 @@ t2r_store(t2r_t *t2r, const t2r_draw_t *d, uint32_t addr, uint32_t src)
     if (d->buf & 0x04) {
         uint32_t cmp = ((d->buf & 0x01) ? dst : src) ^ d->key;
         /* The top bit does not count in odd bytes at 8 bpp (measured). */
-        int equal = !(cmp & ((d->bytes == 1) ? ((addr & 1) ? 0x7f : 0xff) : (d->pmask & 0xffffff)));
+        int equal = !(cmp & ((d->bytes == 1) ? ((addr & 1) ? 0x7f : 0xff) : ((d->bytes == 4) ? 0xff7fff : 0xffff)));
 
         if (equal != !!(d->buf & 0x02))
             return;
@@ -854,7 +863,7 @@ t2r_apat_pixel(const t2r_t *t2r, const t2r_draw_t *d, int apat, int at, int row)
 static __inline int
 t2r_inside(const t2r_draw_t *d, int x, int y)
 {
-    int inside = (x >= d->x0) && (x <= d->x1) && (y >= d->y0) && (y <= d->y1);
+    int inside = (y >= d->y0) && (y <= d->y1) && (d->split ? (((x >= d->x0) && (x <= d->split0)) || ((x >= d->split1) && (x <= d->x1))) : ((x >= d->x0) && (x <= d->x1)));
 
     return (d->clip < 2) || (inside != (d->clip == 3));
 }
@@ -906,7 +915,7 @@ t2r_blit_last(t2r_t *t2r, const t2r_draw_t *d, int w, int h, int dir, uint32_t s
 {
     int      apat  = CMD_APAT(d->cmd);
     int      plain = t2r_no_source(d);
-    int      rdst  = (((d->rop >> 1) ^ d->rop) & 5) || (d->buf & 0x04);
+    int      rdst  = (((d->rop >> 1) ^ d->rop) & 5) || ((d->buf & 0x04) && ((d->buf & 0x07) != 0x06));
     int      x     = REG_X(t2r->de[DE_XY0]);
     int      y     = REG_Y(t2r->de[DE_XY0]);
     int      dx    = REG_X(t2r->de[DE_XY1]);
@@ -984,13 +993,18 @@ t2r_bitblt(t2r_t *t2r)
     t2r_draw_t tail;
 
     t2r_draw_setup(t2r, &d);
-    /* A right border left of the screen leaves the first 16 bytes (measured). */
-    if ((d.x1 < 0) && (d.x0 >= 0))
-        d.x1 = (16 / d.bytes) - 1;
+    /* With a right border left of the screen, and a left one that is not, two
+       pieces are left: the 16 bytes that hold either border, as far as they
+       lie inside of it (measured). */
+    if ((d.x1 < 0) && (d.x0 >= 0)) {
+        d.split0 = (d.x0 | ((16 / d.bytes) - 1));
+        d.split1 = d.x1 & ~((16 / d.bytes) - 1);
+        d.split  = 1;
+    }
 
     /* A block write that leaves out the clip rectangle does the opposite, and
        only looks at x (measured). */
-    block = (d.buf & 0x00800000) && (d.cmd & CMD_SOLID) && ((d.rop == 0x3) || (d.rop == 0xc)) && !(d.buf & 0x04);
+    block = (d.buf & 0x00800000) && (d.cmd & CMD_SOLID) && (d.rop == 0xc) && !(d.buf & 0x04);
     if (block && (d.clip == 3)) {
         d.clip = 2;
         d.y0   = -32768;
@@ -1030,6 +1044,10 @@ t2r_bitblt(t2r_t *t2r)
     /* Stipple rows follow each other without gaps, padded to 32 or 8 bits;
        the source pitch only finds the first one. */
     srow = (d.cmd & CMD_STPLE_8) ? ((w + 7) & ~7) : ((w + 31) & ~31);
+
+    /* Going up at 8 bpp, nothing is drawn above the first line (measured). */
+    if ((d.bytes == 1) && (dir & 1) && (h > (dy + 1)))
+        h = MAX(dy + 1, 0);
 
     /* Fast path: the plain fills that clear the screen and draw windows. */
     if ((d.clip < 2) && !d.blend && !(d.buf & 0x04) && (d.mask == 0xffffffff) && !adj && ((d.cmd & CMD_SOLID) || !d.rop) && !(d.cmd & CMD_STPLE) && ((d.rop == 0x0) || (d.rop == 0xc) || (d.rop == 0xf))) {
@@ -1190,7 +1208,7 @@ done:
         if (last)
             t2r->work += t2r_2d_time(kind, last * d.bytes, 1) - t2r_2d_start[kind];
     }
-    t2r_blit_last(t2r, &d, full, last ? (h + 1) : h, dir, srow, limit && (h < (int) (t2r->de[DE_XY2] & 0xffff)));
+    t2r_blit_last(t2r, &d, full, (dir & 1) ? (int) (t2r->de[DE_XY2] & 0xffff) : (last ? (h + 1) : h), dir, srow, limit && (h < (int) (t2r->de[DE_XY2] & 0xffff)));
 }
 
 /* Next line pattern bit. */
@@ -1879,10 +1897,10 @@ t2r_fog_alpha(const t2r_tri_t *t)
    counts as its own neighbour. In a steep line its direction decides instead of
    the colour's. (Measured.) */
 static __inline double
-t2r_top_step(const t2r_tri_t *t, double c, int k, int first)
+t2r_top_step(const t2r_tri_t *t, double c, int k, int first, uint32_t steps)
 {
     double step = (t->dx[VFAR] > 0.0) ? t->dx[k] : -t->dx[k];
-    int    in   = first || (floor(c - step) == floor(c));
+    int    in   = first || !(((uint32_t) (int32_t) floor(c - step) ^ (uint32_t) (int32_t) floor(c)) & (steps - 1));
     int    up   = t->steep ? (t->steep > 0) : (step > 0.0);
 
     return (in == up) ? 0.0 : (255.0 + (255.0 / 256.0));
@@ -1897,7 +1915,7 @@ t2r_level(const t2r_tri_t *t, double c, int k, int first)
     int32_t i     = (int32_t) whole & 0xff;
 
     if ((i == 0xff) && (whole != 255.0) && (t->dx[k] != 0.0))
-        return t2r_top_step(t, c, k, first);
+        return t2r_top_step(t, c, k, first, 256);
     return (c - whole) + i;
 }
 
@@ -1977,7 +1995,7 @@ t2r_narrow(const t2r_tri_t *t, double c, int k, int first)
 
     i = (uint32_t) (int32_t) floor(c);
     if (((i & (n - 1)) == (n - 1)) && (up || (i != 255)) && (t->dx[k] != 0.0))
-        return t2r_top_step(t, c, k, first);
+        return t2r_top_step(t, c, k, first, n);
     if ((k == VA) && (((t->d.buf >> 26) & 3) == 3))
         return 0.0;
     c -= floor(c);
@@ -2693,7 +2711,7 @@ t2r_edge_start(const t2r_vert_t *a, const t2r_vert_t *b, double pre, double *slo
     *lost  = 0;
     if (signbit(a->y) && (a->y == floor(a->y)) && (m != 0.0f) && (fabsf(m) < 0.5f)) {
         *lost = (fabsf(m) < 0.25f) ? 2 : 1;
-        return 0.0;
+        return (*lost == 2) ? ((m > 0.0f) ? 32767.0 : -32768.0) : 0.0;
     }
     return t2r_fixed(t2r_fadd(t2r_fmul(m, (float) pre), (float) a->x), 65536.0);
 }
@@ -2703,6 +2721,16 @@ static __inline int
 t2r_false_zero(double v)
 {
     return (v != 0.0) && (fabs(v) < 0.5);
+}
+
+static __inline int
+t2r_above(const t2r_vert_t *a, const t2r_vert_t *b)
+{
+    if (a->y != b->y)
+        return a->y < b->y;
+    if (signbit(a->y) != signbit(b->y))
+        return !!signbit(a->y);
+    return signbit(a->y) ? (a < b) : (a > b);
 }
 
 static void
@@ -2722,7 +2750,7 @@ t2r_edge_setup(t2r_tri_t *t, const t2r_vert_t *p, t2r_edge_t *e)
     for (int i = 0; i < 3; i++) {
         int k = (i == 1) ? 1 : 0;
 
-        if ((s[k + 1]->y < s[k]->y) || ((s[k + 1]->y == s[k]->y) && (s[k + 1] > s[k]))) {
+        if (t2r_above(s[k + 1], s[k])) {
             c        = s[k];
             s[k]     = s[k + 1];
             s[k + 1] = c;
@@ -2746,7 +2774,7 @@ t2r_edge_setup(t2r_tri_t *t, const t2r_vert_t *p, t2r_edge_t *e)
     e->bottom = (int) ceil(s[2]->y) + e->late - (neg && ((ceil(s[2]->y) - s[2]->y) > f0));
     e->x0     = t2r_edge_start(s[0], s[2], pre, &e->slope, &lost);
     e->x1     = t2r_edge_start(s[0], s[1], pre, &e->slope1, &lost1);
-    e->x2     = t2r_edge_start(s[1], s[2], t2r_prestep(s[1]->y) - (early && (s[1]->y > -1.0) && (s[1]->y < 0.0)), &e->slope2, &lost2);
+    e->x2     = t2r_edge_start(s[1], s[2], t2r_prestep(s[1]->y) - (early && (s[1]->y < 0.0)), &e->slope2, &lost2);
     e->end    = ((lost == 2) || (lost1 == 2)) ? (e->top + 1) : ((lost2 == 2) ? (e->mid + 1) : e->bottom);
     e->right  = (s[1]->x < (s[0]->x + (((s[2]->x - s[0]->x) / (s[2]->y - s[0]->y)) * (s[1]->y - s[0]->y))));
     e->n      = (int) e->slope;
@@ -2784,11 +2812,13 @@ t2r_edge_setup(t2r_tri_t *t, const t2r_vert_t *p, t2r_edge_t *e)
             double unit = (k == VZ) ? (one * (1.0 / 4096.0)) : 1.0;
             int    gone = 0;
 
-            if (e->late) {
+            if (signbit(s[0]->y) && (s[0]->y == floor(s[0]->y))) {
                 gone = t2r_false_zero(dy * unit);
                 if (lost)
                     gone = (gone != t2r_false_zero(dx * e->slope * unit)) || t2r_false_zero(((dx * e->slope) + dy) * unit);
             }
+            if (signbit(s[0]->x) && (s[0]->x == 0.0) && (xpre == 0.0f) && !lost)
+                gone |= t2r_false_zero(dx * unit);
             if (gone)
                 e->v[k] = 0.0;
             else
@@ -3511,7 +3541,7 @@ t2r_line_3d(t2r_t *t2r)
     t.narrow = (t.d.buf >> 26) & 1;
     /* Drawn from the top down; of ends at the same height the second comes
        first (measured, like all that follows here). */
-    if (b.y <= a.y) {
+    if ((b.y < a.y) || ((b.y == a.y) && (signbit(b.y) ? !signbit(a.y) : !signbit(a.y)))) {
         t2r_vert_t c = a;
 
         a = b;
