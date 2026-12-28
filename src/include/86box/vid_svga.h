@@ -470,6 +470,7 @@ uint8_t svga_in(uint16_t addr, void *priv);
 svga_t *svga_get_pri(void);
 int     svga_text_mode(uint32_t *base);
 void    svga_set_override(svga_t *svga, int val);
+void    svga_save_attached(svga_t *reset_state, const svga_t *svga);
 
 void svga_set_ramdac_type(svga_t *svga, int type);
 void svga_close(svga_t *svga);

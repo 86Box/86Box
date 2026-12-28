@@ -3215,6 +3215,7 @@ chips_69000_disable_handlers(chips_69000_t *chips)
     chips->reset_state->svga.timer       = chips->svga.timer;
     chips->reset_state->svga.timer_8514  = chips->svga.timer_8514;
     chips->reset_state->svga.timer_xga   = chips->svga.timer_xga;
+    svga_save_attached(&chips->reset_state->svga, &chips->svga);
 }
 
 static void

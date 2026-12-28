@@ -7229,6 +7229,7 @@ s3_virge_disable_handlers(virge_t *dev)
     dev->reset_state->svga.timer_8514 = dev->svga.timer_8514;
     dev->reset_state->svga.timer_xga = dev->svga.timer_xga;
     dev->reset_state->irq_timer      = dev->irq_timer;
+    svga_save_attached(&dev->reset_state->svga, &dev->svga);
 }
 
 static void
