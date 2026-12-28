@@ -1248,8 +1248,16 @@ picint_lines(uint16_t num, int level, int set, uint8_t *irq_state, int to_ioapic
     if (!slaves && (pic.slaves[pic2.master_irq] == &pic2))
         slaves = 1;
 
-    if (!slaves)
+    if (!slaves) {
         max = 8;
+
+        /* With one controller, slot pin B4 - IRQ 9 on an AT - is IRQ 2. */
+        if (num & (1 << 9)) {
+            num = (num & ~(1 << 9)) | (1 << 2);
+            if (!level)
+                lines = num;
+        }
+    }
 
     if (!num) {
         pic_log("Attempting to %s null IRQ\n", set ? "raise" : "lower");
