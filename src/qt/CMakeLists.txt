@@ -764,10 +764,19 @@ foreach(po_file ${po_files})
         endif()
     endif()
 
+    set(po_inputs "${po_file}")
+    set(lconvert_options)
+    if (PO_FILE_NAME STREQUAL "en-AU")
+        # Later inputs override earlier translations, but the first supplies the locale.
+        list(INSERT po_inputs 0 "${CMAKE_CURRENT_SOURCE_DIR}/languages/en-GB.po")
+        set(lconvert_options -target-language en_AU)
+    endif()
+
     add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/86box_${PO_FILE_NAME}.qm"
-                       COMMAND "$<TARGET_FILE:Qt${QT_MAJOR}::lconvert>" -i ${po_file} -o ${CMAKE_CURRENT_BINARY_DIR}/86box_${PO_FILE_NAME}.qm
+                       COMMAND "$<TARGET_FILE:Qt${QT_MAJOR}::lconvert>" ${lconvert_options} -i ${po_inputs} -o "${CMAKE_CURRENT_BINARY_DIR}/86box_${PO_FILE_NAME}.qm"
                        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-                       DEPENDS "${po_file}")
+                       DEPENDS ${po_inputs}
+                       VERBATIM)
     list(APPEND QM_FILES "${CMAKE_CURRENT_BINARY_DIR}/86box_${PO_FILE_NAME}.qm")
     list(APPEND QM_FILES "${po_file}")
 endforeach()
