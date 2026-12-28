@@ -144,6 +144,7 @@ add_library(dev OBJECT
     ../pcmcia/pccard_mfc.c
     ../pcmcia/scsi_apa1460.c
     ../pcmcia/pccard_cf.c
+    ../pcmcia/pccard_megahertz.c
 )
 
 add_subdirectory(modem)

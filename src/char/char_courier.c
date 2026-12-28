@@ -112,6 +112,8 @@ static atomic_int lamps_lit[SERIAL_MAX];
 static void
 lamps_set(const char_courier_t *dev, int mask, int on)
 {
+    if (dev->instance < 0)
+        return;
     if (on)
         atomic_fetch_or(&lamps_lit[dev->instance], mask);
     else
@@ -405,9 +407,9 @@ courier_switches(void)
     return mask;
 }
 
-/* com_port counts from 1, and is 0 for the internal modem. */
+/* instance is where its lamps are, -1 for a modem without. */
 static char_courier_t *
-courier_create(const device_t *info, int instance, int com_port)
+courier_create(const device_t *info, int instance, const char *nvr_name, int internal)
 {
     char_courier_t *dev = (char_courier_t *) calloc(1, sizeof(char_courier_t));
 
@@ -415,9 +417,6 @@ courier_create(const device_t *info, int instance, int com_port)
 
     const int   line    = device_get_config_int("line");
     const char *version = device_get_config_bios("firmware");
-    char        nvr_name[40];
-
-    COURIER_NVR_NAME(nvr_name, com_port, !strncmp(version, COURIER_IMODEM, strlen(COURIER_IMODEM)));
     const courier_line_t settings = {
         .number   = device_get_config_string("number"),
         .internet = (line == COURIER_LINE_OUTSIDE) ? device_get_config_string("internet_number") : NULL,
@@ -432,11 +431,13 @@ courier_create(const device_t *info, int instance, int com_port)
         .sip_alaw     = device_get_config_int("sip_law")
     };
     dev->firmware = device_get_bios_file(info, version, 0);
-    dev->board    = courier_board_open(dev->firmware, nvr_name, com_port == 0, courier_switches(),
+    dev->board    = courier_board_open(dev->firmware, nvr_name, internal, courier_switches(),
                                        (line != COURIER_LINE_NONE) ? &settings : NULL);
 
-    atomic_store(&lamps_lit[instance], 0);
-    atomic_store(&lamps_fitted[instance], 1);
+    if (instance >= 0) {
+        atomic_store(&lamps_lit[instance], 0);
+        atomic_store(&lamps_fitted[instance], 1);
+    }
 
     dev->speaker = sound_source_add_stream(I_NORMAL, courier_speaker, dev);
 
@@ -460,7 +461,8 @@ courier_close(void *priv)
 {
     char_courier_t *dev = (char_courier_t *) priv;
 
-    atomic_store(&lamps_fitted[dev->instance], 0);
+    if (dev->instance >= 0)
+        atomic_store(&lamps_fitted[dev->instance], 0);
     sound_source_remove(dev->speaker);
     if (dev->board != NULL) {
         timer_stop(&dev->timer);
@@ -469,11 +471,20 @@ courier_close(void *priv)
     free(dev);
 }
 
-void *
-courier_internal_open(const device_t *info, char_port_t *port, int instance)
+/* The NVR file for the firmware that the current device is set to have. */
+static void
+courier_nvr_name(char *name, size_t size, int com_port)
 {
-    char_courier_t *dev = courier_create(info, instance, 0);
+    char nvr_name[40];
 
+    COURIER_NVR_NAME(nvr_name, com_port, !strncmp(device_get_config_bios("firmware"), COURIER_IMODEM, strlen(COURIER_IMODEM)));
+    snprintf(name, size, "%s", nvr_name);
+}
+
+/* Onto a port that is not one of the user's. */
+static void
+courier_plug(char_courier_t *dev, char_port_t *port)
+{
     port->type                = CHAR_PORT_COM;
     port->attached            = 1;
     port->chardev.read        = char_courier_read;
@@ -485,6 +496,31 @@ courier_internal_open(const device_t *info, char_port_t *port, int instance)
 
     dev->port = port;
     courier_start(dev);
+}
+
+void *
+courier_internal_open(const device_t *info, char_port_t *port, int instance)
+{
+    char nvr_name[40];
+
+    courier_nvr_name(nvr_name, sizeof(nvr_name), 0);
+    char_courier_t *dev = courier_create(info, instance, nvr_name, 1);
+    courier_plug(dev, port);
+
+    return dev;
+}
+
+void *
+courier_card_open(const device_t *info, char_port_t *port, const char *nvr_name)
+{
+    char_courier_t *dev = courier_create(info, -1, nvr_name, 1);
+
+    if (dev->board == NULL) {
+        pclog("%s: %s or %s is missing, or not what it should be\n", info->name, dev->firmware, MEGAHERTZ_ROM_DSP);
+        courier_close(dev);
+        return NULL;
+    }
+    courier_plug(dev, port);
 
     return dev;
 }
@@ -492,7 +528,10 @@ courier_internal_open(const device_t *info, char_port_t *port, int instance)
 static void *
 char_courier_init(const device_t *info)
 {
-    char_courier_t *dev = courier_create(info, device_get_instance() - 1, device_get_instance());
+    char nvr_name[40];
+
+    courier_nvr_name(nvr_name, sizeof(nvr_name), device_get_instance());
+    char_courier_t *dev = courier_create(info, device_get_instance() - 1, nvr_name, 0);
 
     dev->port = char_attach(0, char_courier_read, char_courier_write, char_courier_status,
                             char_courier_control, char_courier_port_config, dev);

@@ -230,6 +230,8 @@ SettingsPcmcia::updateCards(int s)
         /* A CompactFlash card is inserted with its image from the status bar. */
         if (pcmcia_card_is_cf(card.id) && (card.id != pcmcia_card_type[s]))
             continue;
+        if (!device_available(card.dev)) /* its ROMs are not there */
+            continue;
         if ((s < socketCount()) &&
             !pcmcia_config_card_fits(card.id, s, machineId, controller->currentData().toInt()))
             continue;

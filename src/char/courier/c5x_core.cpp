@@ -278,6 +278,12 @@ void C5xCore::set_io_callbacks(IoRead read, IoWrite write)
     m_io_read = std::move(read); m_io_write = std::move(write);
 }
 
+void C5xCore::set_program_write_callback(uint16_t first, IoWrite write)
+{
+    m_program_write_first = first;
+    m_program_write = std::move(write);
+}
+
 // The board's 40.320 MHz source reaches the C5x through the ASIC and the
 // external X2/CLKIN path. In divide-by-two mode the C50/51/52 would halve it
 // for CLKOUT1 (SPRU056D 9.2.1); the model assumes the PLL x1 strap instead,
@@ -1248,6 +1254,7 @@ void C5xCore::PM_WRITE16(uint16_t address, uint16_t value)
     case Region::Daram: m_data[C5X_B0_FIRST + address - C5X_B0_PROGRAM_FIRST] = value; return;
     default: break;
     }
+    if (m_program_write && address >= m_program_write_first) { m_program_write(address, value); return; }
     m_program[address] = value;
 }
 uint16_t C5xCore::dm_read_slow(uint16_t address)

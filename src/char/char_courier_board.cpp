@@ -1249,6 +1249,13 @@ load(FILE *fp, size_t size)
     return data;
 }
 
+/* A Megahertz PC Card. */
+bool
+is_card(int model)
+{
+    return (model == COURIER_MODEL_MEGAHERTZ) || (model == COURIER_MODEL_XJ1560);
+}
+
 uint8_t
 ulaw_encode(int sample)
 {
@@ -1284,6 +1291,7 @@ struct courier_board_t {
     std::vector<uint8_t>    saved;
     std::string             rom_path; /* of the flash, once the modem has rewritten it */
     size_t                  rom_size    = 0;
+    int                     model       = -1;
     uint64_t                rom_changes = 0;
     uint64_t                rom_saved   = 0;
     int                     rom_still   = 0; /* ms since it last changed */
@@ -1441,11 +1449,11 @@ struct courier_board_t {
         }
         /* An update ends with the checksum. Switched off right after that, the
            modem has its new firmware; before that, it keeps the old. */
-        const bool imodem   = rom_size == COURIER_IMODEM_ROM_SIZE;
+        const bool imodem   = model == COURIER_MODEL_IMODEM;
         const auto finished = [&] {
             if (imodem)
                 return courier_rom_whole(rom, rom_size) != 0;
-            return (rom_size == COURIER_ROM_SIZE) && ((rom[0x77ffe] & rom[0x77fff]) != 0xff) && (rom[0x7fff0] != 0xff);
+            return !is_card(model) && (rom_size == COURIER_ROM_SIZE) && ((rom[0x77ffe] & rom[0x77fff]) != 0xff) && (rom[0x7fff0] != 0xff);
         };
         if ((++rom_still < 5000) && !(now && finished()))
             return;
@@ -1768,10 +1776,11 @@ outside_inputs(void *priv, uint16_t inputs)
 static std::vector<uint8_t>
 load_firmware(const char *firmware, const char *nvr_name)
 {
-    /* The I-modem's is the larger. */
-    auto rom = load(rom_fopen(firmware, const_cast<char *>("rb")), COURIER_IMODEM_ROM_SIZE);
-    if (rom.empty())
-        rom = load(rom_fopen(firmware, const_cast<char *>("rb")), COURIER_ROM_SIZE);
+    /* The I-modem's is the largest, and one of the Megahertz cards' the smallest. */
+    std::vector<uint8_t> rom;
+    for (const size_t size : { COURIER_IMODEM_ROM_SIZE, COURIER_ROM_SIZE, COURIER_XJ1560_ROM_SIZE })
+        if (rom.empty())
+            rom = load(rom_fopen(firmware, const_cast<char *>("rb")), size);
     const auto updated = load(nvr_fopen(const_cast<char *>(updated_name(nvr_name, firmware).c_str()), const_cast<char *>("rb")), rom.size());
 
     const int  model   = courier_rom_model(rom.data(), rom.size());
@@ -1799,7 +1808,7 @@ courier_board_open(const char *firmware, const char *nvr_name, int internal, uns
     const auto   rom           = load_firmware(firmware, nvr_name);
     const int    model         = courier_rom_model(rom.data(), rom.size());
     const size_t settings_size = courier_settings_size(model);
-    const auto   dsp           = load(rom_fopen(COURIER_ROM_DSP, const_cast<char *>("rb")), COURIER_DSP_ROM_SIZE);
+    const auto   dsp           = load(rom_fopen(is_card(model) ? MEGAHERTZ_ROM_DSP : COURIER_ROM_DSP, const_cast<char *>("rb")), COURIER_DSP_ROM_SIZE);
     auto         settings      = load(nvr_fopen(const_cast<char *>(nvr_name), const_cast<char *>("rb")), settings_size);
 
     if (rom.empty() || dsp.empty() || (model < 0))
@@ -1811,7 +1820,7 @@ courier_board_open(const char *firmware, const char *nvr_name, int internal, uns
 
     /* Firmware without that country would not obey any command. */
     char country[COURIER_COUNTRY_LENGTH + 1] = "";
-    if ((model != COURIER_MODEL_IMODEM) &&
+    if ((model != COURIER_MODEL_IMODEM) && !is_card(model) &&
         courier_rom_country(rom.data(), rom.size(), courier_settings_get(settings.data(), settings.size(), "COUNTRY"), country)) {
         courier_settings_set_country(settings.data(), settings.size(), rom.data(), rom.size(), 0);
         courier_rom_country(rom.data(), rom.size(), 0, country);
@@ -1830,6 +1839,7 @@ courier_board_open(const char *firmware, const char *nvr_name, int internal, uns
     board->saved = settings;
     board->rom_path = nvr_path(const_cast<char *>(updated_name(nvr_name, firmware).c_str()));
     board->rom_size = rom.size();
+    board->model    = model;
     if (line != nullptr) {
         board->line         = exchange().attach(digits(line->number));
         board->line->sound  = &courier_board::country_tones(line->russian ? "Russia" : country);
