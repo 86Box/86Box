@@ -3566,6 +3566,9 @@ banshee_overlay_put_line(const svga_t *svga, uint32_t *restrict p, const uint32_
     if (!(banshee->vidProcCfg & VIDPROCCFG_H_SCALE_ENABLE))
         count = banshee->overlay_pix_fmt ? MIN(count, (banshee->voodoo->overlay.overlay_bytes + 1) / 2) : 0;
 
+    /* What is right of the picture must not get into its next line. */
+    count = MIN(count, 2048 - (svga->overlay_latch.x + svga->x_add));
+
     if (tiled)
         base = banshee->desktop_addr + ((row >> half) & 31) * 128 + (row >> (5 + half)) * banshee->desktop_stride_tiled;
 
