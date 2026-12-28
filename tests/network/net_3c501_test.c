@@ -20,8 +20,10 @@ static void        *net_priv;
 static NETRXCB      net_rx;
 static NETSETLINKSTATE net_link;
 
-uint64_t tsc;
-uint64_t TIMER_USEC = 1ULL << 32;
+uint64_t    tsc;
+uint64_t    TIMER_USEC = 1ULL << 32;
+cpu_state_t cpu_state;
+int         isa_cycles;
 
 #define CHECK(x)                                                          \
     do {                                                                  \
@@ -405,6 +407,33 @@ test_transmit_time(void)
     stop();
 }
 
+/* Crynwr's driver and NetBSD's read the status up to 20000 times for the end
+ * of a transmit. On a real bus that is about 20 ms, however fast the CPU is. */
+static void
+test_transmit_polled(void)
+{
+    static const int mhz[3] = { 8, 100, 800 };
+    int              polls;
+
+    for (int i = 0; i < 3; i++) {
+        TIMER_USEC = (uint64_t) mhz[i] << 32;
+        isa_cycles = mhz[i] / 8; /* An 8 MHz bus. */
+        start();
+        load(1514);
+        out(14, AUX_XMIT);
+        cycles = 0;
+        for (polls = 0; (polls < 20000) && (in(14) & 0x80); polls++) {
+            tsc += 15 - cycles; /* The loop's own instructions, and the bus. */
+            cycles = 0;
+            run_timer(&nic->timer_xmit);
+        }
+        CHECK((polls > 100) && (polls < 2000));
+        CHECK((frames_sent == 1) && (last_len == 1514));
+        stop();
+    }
+    TIMER_USEC = 1ULL << 32;
+}
+
 /* A hard reset of the machine, and closing the card, during a transmit. */
 static void
 test_transmit_stopped(void)
@@ -752,6 +781,7 @@ main(void)
 {
     test_transmit();
     test_transmit_time();
+    test_transmit_polled();
     test_transmit_stopped();
     test_cut_off();
     test_receive();

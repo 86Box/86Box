@@ -45,6 +45,7 @@
 #include <stdbool.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
+#include "cpu.h"
 #include <86box/io.h>
 #include <86box/dma.h>
 #include <86box/pic.h>
@@ -979,6 +980,9 @@ threec501_read(uint16_t addr, void *priv)
             break;
 
         case 0x0e: /* Auxiliary status register. */
+            /* Drivers read this a fixed number of times to wait for the end of a transmit,
+             * so a read has to take its time on the bus. */
+            cycles -= ISA_CYCLES(8);
             retval = dev->AuxStatReg;
             break;
 
