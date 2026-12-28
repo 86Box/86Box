@@ -68,6 +68,9 @@
 /* Size of the packet buffer. */
 #define ELNK_BUF_SIZE 2048
 
+/* What goes out around a frame, in bytes: preamble, SFD and FCS. */
+#define ELNK_WIRE_OVERHEAD 12
+
 /* The packet buffer address mask. */
 #define ELNK_BUF_ADR_MASK (ELNK_BUF_SIZE - 1)
 
@@ -247,6 +250,9 @@ typedef struct threec501_t {
     uint8_t    abPacketBuf[ELNK_BUF_SIZE]; /* The packet buffer. */
     int        dma_pos;
     pc_timer_t timer_restore;
+    pc_timer_t timer_xmit; /* Runs while a frame is on the wire. */
+    bool       fRcvArmed;  /* The packet buffer waits for a frame, */
+    uint64_t   tsRcvArmed; /* since this TSC count. */
     netcard_t *netcard;
 } threec501_t;
 
@@ -307,6 +313,25 @@ elnkIsLinkUp(threec501_t *dev)
 }
 
 /**
+ * The time that a frame takes on the wire, as a timer delay: 0.8 us per byte.
+ */
+static __inline uint64_t
+elnkWireTime(int size)
+{
+    return ((size + ELNK_WIRE_OVERHEAD) * 8 * TIMER_USEC) / 10;
+}
+
+/**
+ * Have the packet buffer wait for a frame.
+ */
+static __inline void
+elnkArmReceiver(threec501_t *dev)
+{
+    dev->fRcvArmed  = true;
+    dev->tsRcvArmed = tsc;
+}
+
+/**
  * Takes down the link temporarily if it's current status is up.
  *
  * This is used during restore and when replumbing the network link.
@@ -351,6 +376,7 @@ elnkR3HardReset(threec501_t *dev)
 {
     dev->fISR = false;
     elnk_do_irq(dev, 0);
+    timer_disable(&dev->timer_xmit);
 
     /* Clear the packet buffer and station address. */
     memset(dev->abPacketBuf, 0, sizeof(dev->abPacketBuf));
@@ -450,6 +476,7 @@ elnkSoftReset(threec501_t *dev)
 
     /* By virtue of setting the buffer control to system, transmit is set to busy. */
     dev->AuxStat.xmit_bsy = 1;
+    dev->fRcvArmed        = false;
 
     /* Clear internal interrupt state. */
     dev->IntrStateReg = 0;
@@ -609,6 +636,7 @@ elnkReceiveLocked(void *priv, uint8_t *src, int size)
             || (rcvstatnew.RcvStatNew.fcs && dev->RcvCmd.det_fcs)
             || (rcvstatnew.RcvStatNew.oflow && dev->RcvCmd.det_ofl)) {
             dev->AuxStat.recv_bsy       = 0;
+            dev->fRcvArmed              = false;
             dev->IntrState.recv_intr    = 1;
             rcvstatnew.RcvStatNew.stale = 0; /* Prevents further receive until set again. */
         }
@@ -627,13 +655,37 @@ elnkReceiveLocked(void *priv, uint8_t *src, int size)
 }
 
 /**
- * Actually try transmit frames.
+ * Receive a frame from the network, or return 0 to have it wait in the queue.
  *
- * @threads TX or EMT.
+ * The only packet buffer is not the receiver's while the system has it, while a
+ * frame is being sent out of it, or once it has a frame. Receive Busy does not
+ * tell, as it is not always set here when the receiver is armed.
+ *
+ * A frame can't be complete before its time on the wire has passed since the
+ * receiver was armed. Drivers depend on that: they arm it, and then clear the
+ * receive buffer pointer and status. That would lose a frame that is there
+ * already, and nothing would arm the receiver again.
+ */
+static int
+elnkNetReceive(void *priv, uint8_t *src, int size)
+{
+    threec501_t *dev = (threec501_t *) priv;
+
+    if (!dev->fRcvArmed || ((tsc - dev->tsRcvArmed) < (elnkWireTime(MAX(size, 60)) >> 32)))
+        return 0;
+
+    return elnkReceiveLocked(dev, src, size);
+}
+
+/**
+ * Actually try transmit frames. For frames that go out on the wire, this is
+ * the timer callback at the end of the frame.
  */
 static void
-elnkAsyncTransmit(threec501_t *dev)
+elnkAsyncTransmit(void *priv)
 {
+    threec501_t *dev = (threec501_t *) priv;
+
     /*
      * Just drop it if not transmitting. Can happen with delayed transmits
      * if transmit was disabled in the meantime.
@@ -656,11 +708,6 @@ elnkAsyncTransmit(threec501_t *dev)
      * Blast out data from the packet buffer.
      */
     do {
-        /* Don't send anything when the link is down. */
-        if (!elnkIsLinkUp(dev)
-             && dev->cLinkDownReported > ELNK_MAX_LINKDOWN_REPORTED)
-            break;
-
         bool const fLoopback = dev->AuxCmd.buf_ctl == EL_BCTL_LOOPBACK;
 
         /*
@@ -693,9 +740,12 @@ elnkAsyncTransmit(threec501_t *dev)
 #endif
             }
         } else {
-            /* Signal a transmit error pretending there was a collision. */
+            /* Signal a transmit error pretending there was a collision. Drivers
+             * try again at once, and give up after the sixteenth in a row.
+             */
             dev->cLinkDownReported++;
-            dev->XmitStat.coll = 1;
+            dev->XmitStat.coll   = 1;
+            dev->XmitStat.coll16 = !(dev->cLinkDownReported % 16);
         }
 
         /* Transmit officially done, update register state. */
@@ -712,6 +762,7 @@ elnkAsyncTransmit(threec501_t *dev)
 
         /* NB: The buffer control does *not* change to Receive and stays the way it was. */
         if (!fLoopback) {
+            elnkArmReceiver(dev);
             dev->AuxStat.recv_bsy = 1; /* Receive Busy now set until a packet is received. */
         }
     } while (0); /* No loop, because there isn't ever more than one packet to transmit. */
@@ -744,7 +795,9 @@ elnkCsrWrite(threec501_t *dev, uint8_t data)
 #ifdef ENABLE_3COM501_LOG
             threec501_log("3Com501: Card going into reset\n");
 #endif
-            dev->fInReset = true;
+            dev->fInReset  = true;
+            dev->fRcvArmed = false;
+            timer_disable(&dev->timer_xmit);
 
             /* Many EtherLink drivers like to reset the card a lot. That can lead to
              * packet loss if a packet was already received before the card was reset.
@@ -818,8 +871,18 @@ elnkCsrWrite(threec501_t *dev, uint8_t data)
         }
     }
 
+    /* Selecting reception arms the receiver for one frame, also when it was selected
+     * already. A transmit does so when it is done.
+     */
+    if ((auxcmd.val.buf_ctl == EL_BCTL_RECEIVE) || (auxcmd.val.buf_ctl == EL_BCTL_LOOPBACK))
+        elnkArmReceiver(dev);
+    else if (dev->AuxCmd.buf_ctl != auxcmd.val.buf_ctl)
+        dev->fRcvArmed = false;
+
     /* Packet buffer control changes. */
     if (dev->AuxCmd.buf_ctl != auxcmd.val.buf_ctl) {
+        /* Taking the buffer away cuts off a frame that is still going out. */
+        timer_disable(&dev->timer_xmit);
 #ifdef ENABLE_3COM501_LOG
         static const char *apszBuffCntrl[4] = { "System", "Xmit then Recv", "Receive", "Loopback" };
         threec501_log("3Com501: Packet buffer control `%s' -> `%s'\n", apszBuffCntrl[dev->AuxCmd.buf_ctl], apszBuffCntrl[auxcmd.val.buf_ctl]);
@@ -856,8 +919,13 @@ elnkCsrWrite(threec501_t *dev, uint8_t data)
     /* There are multiple bits that affect interrupt state. Handle them now. */
     elnkUpdateIrq(dev);
 
-    /* After fully updating register state, do a transmit (including loopback) or receive. */
-    if (fTransmit)
+    /* After fully updating register state, do a transmit (including loopback) or receive.
+     * A frame takes its time on the wire. Drivers depend on that: they set up what their
+     * interrupt handler looks at after they have started the transmit.
+     */
+    if (fTransmit && (dev->AuxCmd.buf_ctl == EL_BCTL_XMT_RCV))
+        timer_set_delay_u64(&dev->timer_xmit, elnkWireTime(ELNK_BUF_SIZE - ELNK_GP(dev)));
+    else if (fTransmit)
         elnkAsyncTransmit(dev);
     else if (fReceive) {
         dev->AuxStat.recv_bsy = 1; /* Receive Busy now set until a packet is received. */
@@ -1127,13 +1195,14 @@ threec501_nic_init(UNUSED(const device_t *info))
                   dev->aPROM[3], dev->aPROM[4], dev->aPROM[5]);
 #endif
 
+    timer_add(&dev->timer_restore, elnkR3TimerRestore, dev, 0);
+    timer_add(&dev->timer_xmit, elnkAsyncTransmit, dev, 0);
+
     /* Reset the board. */
     elnkR3HardReset(dev);
 
     /* Attach ourselves to the network module. */
-    dev->netcard = network_attach(dev, dev->aPROM, elnkReceiveLocked, elnkSetLinkState);
-
-    timer_add(&dev->timer_restore, elnkR3TimerRestore, dev, 0);
+    dev->netcard = network_attach(dev, dev->aPROM, elnkNetReceive, elnkSetLinkState);
 
     return dev;
 }
@@ -1147,6 +1216,8 @@ threec501_nic_close(void *priv)
     threec501_log("3Com501: closed\n");
 #endif
 
+    timer_disable(&dev->timer_restore);
+    timer_disable(&dev->timer_xmit);
     netcard_close(dev->netcard);
     free(dev);
 }
