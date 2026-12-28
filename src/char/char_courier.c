@@ -415,7 +415,7 @@ courier_create(const device_t *info, int instance, int com_port)
 
     const int   line    = device_get_config_int("line");
     const char *version = device_get_config_bios("firmware");
-    char        nvr_name[32];
+    char        nvr_name[40];
 
     COURIER_NVR_NAME(nvr_name, com_port, !strncmp(version, COURIER_IMODEM, strlen(COURIER_IMODEM)));
     const courier_line_t settings = {

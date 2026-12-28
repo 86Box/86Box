@@ -730,14 +730,13 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
     if (is_courier) {
         auto *button = new QPushButton(tr("Modem settings…"));
         button->setObjectName(QStringLiteral("courier_settings"));
-        connect(button, &QPushButton::clicked, &dc, [&dc, &courier_images, device, config, instance] {
-            const auto version = dc.findChild<QComboBox *>("firmware")->currentData();
-            const auto id      = version.toString().toUtf8();
-            const bool imodem  = !strncmp(config->bios[version.toInt()].internal_name, COURIER_IMODEM, strlen(COURIER_IMODEM));
-            auto      &image   = courier_images[imodem];
+        connect(button, &QPushButton::clicked, &dc, [&dc, &courier_images, config, instance] {
+            const auto &version = config->bios[dc.findChild<QComboBox *>("firmware")->currentData().toInt()];
+            const bool  imodem  = !strncmp(version.internal_name, COURIER_IMODEM, strlen(COURIER_IMODEM));
+            auto       &image   = courier_images[imodem];
 
             CourierSettings editor(image.isEmpty() ? CourierSettings::load(instance, imodem) : image,
-                                   CourierSettings::loadFirmware(instance, device_get_bios_file(device, id.constData(), 0), imodem), &dc);
+                                   CourierSettings::loadFirmware(instance, version.files[0], imodem), &dc);
             if (editor.exec() == QDialog::Accepted)
                 image = editor.image();
         });

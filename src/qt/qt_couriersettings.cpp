@@ -75,7 +75,7 @@ factorySettings(int size)
 static QString
 fileName(int port, bool imodem)
 {
-    char name[32];
+    char name[40];
     COURIER_NVR_NAME(name, port, imodem);
     return QString::fromUtf8(nvr_path(name));
 }
@@ -106,7 +106,7 @@ QByteArray
 CourierSettings::loadFirmware(int port, const char *file, bool imodem)
 {
     QByteArray rom(imodem ? COURIER_IMODEM_ROM_SIZE : COURIER_ROM_SIZE, 0);
-    char       name[32];
+    char       name[40];
 
     COURIER_NVR_NAME(name, port, imodem);
     rom.resize((file != nullptr) ? static_cast<int>(courier_board_firmware(file, name, bytes(rom), rom.size())) : 0);
