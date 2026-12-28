@@ -97,7 +97,7 @@ partial_figs(unsigned same_p1, unsigned fields)
     cmd(&f.g, 0x4c, p, fields ? 3 : 1);
     CHECK(f.g.figs.dc == (fields ? 6 : 0));
     CHECK(f.g.figs.d == 8 && f.g.figs.d2 == 8);
-    CHECK(f.g.figs.d1 == 0xffff && f.g.figs.dm == 0xffff);
+    CHECK(f.g.figs.d1 == 0x3fff && f.g.figs.dm == 0xffff);
     CHECK(f.g.figs.gd == 0 && f.g.pattern == 0xa55a);
     cmd(&f.g, 0x6c, NULL, 0);
     CHECK(f.writes == (fields ? 7 : 1));
@@ -570,6 +570,40 @@ nec_unsigned_vector_d1(void)
     CHECK(f.writes == 5 && f.ram[1280] == 8);
     settle(&f.g);
     CHECK(f.writes == 5501);
+}
+
+static void
+nec_vector_wrap(void)
+{
+    /* CURD masks measured on a uPD72020. With DIR=0 each diagonal step
+     * rotates the mask left once, including the step after the last dot. */
+    static const struct {
+        uint16_t dc, d, d2, d1, mask;
+    } cases[] = {
+        { 4, 0x3fff, 0,             0x3fff, 0x0001 },
+        { 4, 0x2000, 0,             0x3fff, 0x0010 },
+        { 4, 0x3ffe, 0,             0x2000, 0x0010 },
+        { 4, 0x3ffe, 0,             0x2002, 0x0008 },
+        { 4, 1679,   0x4000 - 5042, 8400,   0x0004 },
+        { 5, 1679,   0x4000 - 5042, 8400,   0x0008 }
+    };
+    const uint8_t cursor[]  = { 0, 0x90, 0 };
+    const uint8_t partial[] = { 0x08, 4, 0, 0xff, 0x3f, 0, 0 };
+
+    upd7220_init(&f.g, upd72020, &f, rd, wr);
+    f.g.mode  = 2;
+    f.g.pitch = 40;
+    cmd(&f.g, 0x49, cursor, sizeof(cursor));
+    cmd(&f.g, 0x4c, partial, sizeof(partial)); /* Omit D1. */
+    cmd(&f.g, 0x6c, NULL, 0);
+    CHECK(f.g.mask == 0x0001);
+
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        cmd(&f.g, 0x49, cursor, sizeof(cursor));
+        figs(&f.g, 1, 0, cases[i].dc, cases[i].d, cases[i].d2, cases[i].d1, 0x3fff);
+        cmd(&f.g, 0x6c, NULL, 0);
+        CHECK(f.g.mask == cases[i].mask);
+    }
 }
 
 static void
@@ -1492,6 +1526,7 @@ main(void)
     nec_draw_wait();
     nec_figure_patterns();
     nec_unsigned_vector_d1();
+    nec_vector_wrap();
     long_parameter_stream();
     rectangle_character_and_empty_work();
     rendering_characterization();
