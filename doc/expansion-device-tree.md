@@ -211,7 +211,6 @@ These get in the way today. The cause is in shared code or in the data, so each 
 - **Links of PLIP, the modem and PC Cards:** PLIP and the modem are set to SLiRP when the machine starts, which the settings cannot query. PC Cards keep their link settings apart from the other network cards.
 - **Floppy drive numbering** on the controller is left for a separate change.
 - **Biostar M5ATA:** a memory socket is labelled "ram simm72", which comes from its layout.
-- **The PC-98 printer** (`lpt_prt_pr201_device`) is missing from `SettingsPorts::deviceFamily()`, so it is not listed among the printers.
 
 ### Onboard controllers
 

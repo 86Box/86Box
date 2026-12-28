@@ -110,7 +110,7 @@ SettingsPorts::Family
 SettingsPorts::deviceFamily(const device_t *dev)
 {
     if (dev == &lpt_prt_text_device || dev == &lpt_prt_escp_device ||
-        dev == &lpt_prt_ps_device || dev == &lpt_prt_pcl_device)
+        dev == &lpt_prt_ps_device || dev == &lpt_prt_pcl_device || dev == &lpt_prt_pr201_device)
         return { tr("Printers"), ":/menuicons/qt/icons/documentation.ico", Expansion::TreeCategory::Printers };
     if (dev == &lpt_bpfdd_device || dev == &lpt_bpmcd_device || dev == &lpt_ditto_device)
         return { tr("Storage"), "floppy_and_cdrom_drives", Expansion::TreeCategory::Storage };

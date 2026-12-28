@@ -170,6 +170,7 @@ serial2_device = char_modem
 lpt2_enabled = 1
 lpt2_device = lpt_dac
 """, ["LPT1 | ", "Parallel Line Internet Protocol"]),
+    "printer": ("p55t2p4", "\n[Ports (COM & LPT)]\nlpt1_device = pc_pr201\n", ["NEC PC-PR201 Printer"]),
     # A built-in disk controller that is not selected is still listed.
     "fdc_none": ("p55t2p4", f"""
 [Storage controllers]
@@ -273,7 +274,8 @@ REMOVED = {
     "usb": ["USB Mouse", "USB Gamepad", "Mass Storage"],
 }
 
-CATEGORIES = {"ports": {"Standard Hayes-compliant Modem": "Network", "Parallel Line Internet Protocol": "Network",
+CATEGORIES = {"printer": {"NEC PC-PR201 Printer": "Printers"},
+              "ports": {"Standard Hayes-compliant Modem": "Network", "Parallel Line Internet Protocol": "Network",
                         "LPT DAC": "Sound"},
               "parallel": {"OnSpec 90c26": "Storage controllers", "BackPack": "Storage controllers", "EPAT": "Storage controllers",
                            "Ditto": "Tape drives"}}
