@@ -20,11 +20,19 @@
  *          are that revision's; DS271F2 (2004) numbers some differently.
  *          The drivers' part of the EEPROM is described in application note
  *          AN83, "CS8900A Ethernet Controller Technical Reference Manual",
- *          Cirrus Logic AN83REV3, June 2001.
+ *          Cirrus Logic AN83REV3, June 2001, and the 8-bit mode in AN181,
+ *          "Using the Crystal CS8900A in 8-Bit Mode", AN181REV1, January 2000.
  *
  *          The boards modelled are:
  *            - A plain ISA adapter, wired as in table 1: INTRQ0-3 to IRQ
  *              10, 11, 12 and 5. The I/O base is set by the chip.
+ *            - The same for an 8-bit bus, wired as in AN181: SBHE is tied
+ *              high, and there is no interrupt, memory window or EEPROM. The
+ *              driver has to poll the chip and give it its station address.
+ *              Without an EEPROM the chip is at 300h. AN181's diagram only
+ *              has a CHIPSEL from decoding outside of the chip. It is our
+ *              choice to have the board decode the base in the settings, with
+ *              the chip still seeing 300h, as on the TS-ETH10.
  *            - The Technologic Systems TS-ETH10 PC/104 module. A CPLD
  *              decodes the I/O base chosen by jumpers, and the chip always
  *              sees 300h. INTRQ2 is wired to IRQ 12, and INTRQ3 to the
@@ -39,8 +47,6 @@
  *              SLEEP pin is strapped high), and boundary scan.
  *            - External address decode logic (ELSEL and UseSA), and the time
  *              domain reflectometer: TDR always reads 0.
- *            - The 8-bit mode the chip is in after a reset, until SBHE
- *              changes (AN83). It is always on a 16-bit bus here.
  *
  *          Known differences from the chip:
  *            - The host network has no collisions, late collisions or damaged
@@ -55,6 +61,9 @@
  *              not say how much of it frames can have: here it is all.
  *            - All of a receive frame can be read in any order through the
  *              memory window, not just its first 118 bytes (4.8.2).
+ *            - After a reset the chip is in 8-bit mode until SBHE changes
+ *              (AN83). On a 16-bit bus it is in 16-bit mode at once here, as
+ *              any transfer on the bus of a word or an odd byte changes SBHE.
  *            - A word at an odd I/O port is taken as the one at the even port
  *              below it. AN83 says that the chip does not support those.
  *            - PCap and the network switches only pass on the frames for the
@@ -80,6 +89,7 @@
 #include "cpu.h"
 #include <86box/device.h>
 #include <86box/io.h>
+#include <86box/machine.h>
 #include <86box/mem.h>
 #include <86box/pic.h>
 #include <86box/random.h>
@@ -291,6 +301,7 @@ typedef struct cs8900_wire_t {
 typedef struct cs8900_t {
     uint8_t board;
     uint8_t has_memory;
+    uint8_t eight_bit;    /* wired for an 8-bit bus */
     uint8_t intrq_irq[4]; /* IRQ each INTRQ pin is wired to, 0 = none */
 
     uint16_t io_base;     /* where the ports are decoded now, 0 = nowhere */
@@ -300,7 +311,8 @@ typedef struct cs8900_t {
     uint8_t  regs[0x160];
     uint16_t pp_ptr;
     uint16_t read_latch;
-    uint16_t read_latch_from; /* the word it is the high half of */
+    uint16_t read_latch_from; /* the word it is the high half of, or in 8-bit
+                                 mode the port of the half not read yet */
     uint8_t  write_latch;
 
     char       nvr_name[64];
@@ -1337,7 +1349,7 @@ cs8900_eeprom_command(cs8900_t *dev, uint16_t cmd)
             switch (addr >> 4) {
                 case 0: /* erase/write disable */
                 case 3: /* erase/write enable */
-                    dev->eeprom_wen = ((addr >> 4) == 3);
+                    dev->eeprom_wen = ((addr >> 4) == 3) && !dev->eight_bit;
                     busy            = EE_CMD_USEC;
                     break;
                 default: /* write all, erase all */
@@ -1376,7 +1388,7 @@ cs8900_eeprom_build(cs8900_t *dev, uint16_t base, uint8_t pin)
     e[0x08] = (uint16_t) ((uint8_t) -sum << 8);
 
     e[0x1f] = 0x11b0 | pin; /* AN83's defaults, no DMA channel */
-    e[0x24] = 0x0021;       /* 10BASE-T is fitted and in use */
+    e[0x24] = 0x0821;       /* for DOS, the default; 10BASE-T is fitted and in use */
     for (uint8_t i = EEPROM_DRIVER; i < 0x2f; i++)
         drv += e[i];
     e[0x2f] = (uint16_t) -drv;
@@ -1516,7 +1528,7 @@ cs8900_pp_read(cs8900_t *dev, uint16_t addr)
                 ret |= LINEST_CRS;
             return ret | (cs8900_uses_aui(dev) ? LINEST_AUI : LINEST_10BT);
         case PP_SELFST:
-            ret = SELFST_EEPROM | SELFST_EESIZE | 0x16;
+            ret = 0x16 | (dev->eight_bit ? 0 : (SELFST_EEPROM | SELFST_EESIZE));
             if (dev->eeprom_ok)
                 ret |= SELFST_EEPROMOK;
             if (!timer_is_enabled(&dev->reset_timer))
@@ -1537,10 +1549,24 @@ cs8900_pp_read(cs8900_t *dev, uint16_t addr)
     return (addr < sizeof(dev->regs)) ? cs8900_reg(dev, addr) : 0;
 }
 
+static uint8_t  cs8900_read8(uint16_t port, void *priv);
+static void     cs8900_write8(uint16_t port, uint8_t val, void *priv);
 static uint8_t  cs8900_readb(uint16_t port, void *priv);
 static uint16_t cs8900_readw(uint16_t port, void *priv);
 static void     cs8900_writeb(uint16_t port, uint8_t val, void *priv);
 static void     cs8900_writew(uint16_t port, uint16_t val, void *priv);
+
+/* On an 8-bit bus a word is two transfers of a byte, the low one first. */
+static void
+cs8900_ports(cs8900_t *dev, int set, uint16_t base)
+{
+    if (dev->eight_bit)
+        io_handler(set, base, 0x10, cs8900_read8, NULL, NULL,
+                   cs8900_write8, NULL, NULL, dev);
+    else
+        io_handler(set, base, 0x10, cs8900_readb, cs8900_readw, NULL,
+                   cs8900_writeb, cs8900_writew, NULL, dev);
+}
 
 /* Follow the I/O and memory base registers. */
 static void
@@ -1549,16 +1575,15 @@ cs8900_remap(cs8900_t *dev)
     uint16_t base = cs8900_reg(dev, PP_IOBASE) & 0xfff0;
     uint32_t mem  = (cs8900_reg(dev, PP_MEMBASE) & 0xf000) | ((cs8900_reg(dev, PP_MEMBASE + 2) & 0x0f) << 16);
 
-    /* With the decode done by the board, the chip only sees 300h. */
+    /* With the decode done by the board, the chip only sees 300h. If a guest
+       writes another base to it, it does not answer until the next reset. */
     if (dev->jumper_base)
         base = (base == 0x300) ? dev->jumper_base : 0;
     if (base != dev->io_base) {
         if (dev->io_base)
-            io_removehandler(dev->io_base, 0x10, cs8900_readb, cs8900_readw, NULL,
-                             cs8900_writeb, cs8900_writew, NULL, dev);
+            cs8900_ports(dev, 0, dev->io_base);
         if (base)
-            io_sethandler(base, 0x10, cs8900_readb, cs8900_readw, NULL,
-                          cs8900_writeb, cs8900_writew, NULL, dev);
+            cs8900_ports(dev, 1, base);
         dev->io_base = base;
     }
 
@@ -1651,13 +1676,14 @@ cs8900_pp_write(cs8900_t *dev, uint16_t addr, uint16_t val)
 /* ---- bus ------------------------------------------------------------------- */
 
 /* The address a PacketPage data port stands for (4.10.5, 4.10.6). With the
-   pointer fixed, port 1 is the word after port 0. */
+   pointer fixed, port 1 is the word after port 0. The pointer does not move on
+   in 8-bit mode (AN181). */
 static uint16_t
 cs8900_pp_port(cs8900_t *dev, uint8_t port)
 {
     uint16_t addr = dev->pp_ptr & 0x0ffe;
 
-    if (dev->pp_ptr & 0x8000)
+    if ((dev->pp_ptr & 0x8000) && !dev->eight_bit)
         dev->pp_ptr = 0x8000 | ((dev->pp_ptr + 2) & 0x0fff);
     else if (port == PORT_PPDAT1)
         addr = (addr + 2) & 0x0ffe;
@@ -1674,12 +1700,10 @@ cs8900_rx_data(cs8900_t *dev)
 }
 
 static uint16_t
-cs8900_readw(uint16_t port, void *priv)
+cs8900_port_read(cs8900_t *dev, uint16_t port)
 {
-    cs8900_t *dev = (cs8900_t *) priv;
-    uint16_t  ret;
+    uint16_t ret;
 
-    cs8900_sync();
     if (dev->suspended)
         return 0xffff;
 
@@ -1701,6 +1725,24 @@ cs8900_readw(uint16_t port, void *priv)
         default: /* TxCMD and TxLength are write-only */
             return 0xffff;
     }
+}
+
+/* Some drivers wait by reading a register a number of times: NetBSD's cs(4)
+   for the end of a reset, and FreeBSD's for the EEPROM. So a read takes its
+   time on the bus, about 1 us, however fast the CPU is. */
+static void
+cs8900_bus_time(uint16_t port)
+{
+    if ((port & 0x0f) >= PORT_TXCMD)
+        cycles -= ISA_CYCLES(8);
+}
+
+static uint16_t
+cs8900_readw(uint16_t port, void *priv)
+{
+    cs8900_sync();
+    cs8900_bus_time(port);
+    return cs8900_port_read((cs8900_t *) priv, port);
 }
 
 static void
@@ -1750,10 +1792,11 @@ cs8900_readb(uint16_t port, void *priv)
     cs8900_t *dev = (cs8900_t *) priv;
 
     cs8900_sync();
+    cs8900_bus_time(port);
     if (((port & 0x0f) < PORT_TXCMD) && !dev->suspended)
         return cs8900_rx_data(dev);
     if (!(port & 1) || (dev->read_latch_from != (port & 0x0e))) {
-        dev->read_latch      = cs8900_readw(port & ~1, dev);
+        dev->read_latch      = cs8900_port_read(dev, port & ~1);
         dev->read_latch_from = port & 0x0e;
     }
     if (!(port & 1))
@@ -1776,6 +1819,122 @@ cs8900_writeb(uint16_t port, uint8_t val, void *priv)
         cs8900_writew(port & ~1, (uint16_t) (dev->write_latch | (val << 8)), dev);
     else
         dev->write_latch = val;
+}
+
+/* The data port in 8-bit mode. AN181 has RxStatus and RxLength read high byte
+   first, and then the frame low byte first. So it is taken that the low byte
+   moves the chip on: to the next word after it was read from the first two, and
+   before that in the frame. In another order the halves of words get mixed up,
+   or bytes are left out. */
+static uint8_t
+cs8900_rx_data8(cs8900_t *dev, uint8_t high)
+{
+    uint16_t pos = dev->rx_io_pos;
+    uint8_t  ret;
+
+    if (pos < RX_HEADER) {
+        ret = cs8900_rx_peek(dev, pos + high);
+        if (!high)
+            cs8900_rx_advance(dev, &dev->rx_io_pos, pos + 2);
+    } else if (!high) {
+        pos = (pos + 1) & ~1;
+        ret = cs8900_rx_peek(dev, pos);
+        cs8900_rx_advance(dev, &dev->rx_io_pos, pos + 1);
+    } else if (pos & 1) {
+        ret = cs8900_rx_peek(dev, pos);
+        cs8900_rx_advance(dev, &dev->rx_io_pos, pos + 1);
+    } else /* a high byte without its low one, or again */
+        ret = cs8900_rx_peek(dev, (pos == RX_HEADER) ? (pos + 1) : (pos - 1));
+    return ret;
+}
+
+/* A register read in 8-bit mode. AN181 has the driver read both bytes of a
+   status or event register, but not in what order. Here the first does the
+   access, and the other half is kept for the read that follows. */
+static uint8_t
+cs8900_read8(uint16_t port, void *priv)
+{
+    cs8900_t *dev  = (cs8900_t *) priv;
+    uint8_t   high = port & 1;
+
+    cs8900_sync();
+    cs8900_bus_time(port);
+    if (dev->suspended)
+        return 0xff;
+    if ((port & 0x0f) < PORT_TXCMD)
+        return cs8900_rx_data8(dev, high);
+
+    if (dev->read_latch_from == (port & 0x0f))
+        dev->read_latch_from = LATCH_NONE;
+    else {
+        dev->read_latch      = cs8900_port_read(dev, port & ~1);
+        dev->read_latch_from = (port & 0x0f) ^ 1;
+    }
+    return (uint8_t) (high ? (dev->read_latch >> 8) : dev->read_latch);
+}
+
+/* A register write in 8-bit mode. The sources do not say when a byte takes
+   effect. Drivers for 8-bit boards write only the low byte to set SelfCTL's
+   RESET and RxCFG's Skip_1, so it is at once. What acts as a whole waits for
+   the high byte, which AN181 writes last. */
+static void
+cs8900_pp_write8(cs8900_t *dev, uint16_t addr, uint8_t val)
+{
+    uint16_t word = addr & 0xffe;
+    uint16_t reg  = (word == PP_TXCMD) ? PP_TXCMD_RO : word;
+
+    if (word >= PP_TXFRAME)
+        cs8900_tx_data(dev, (addr & 0xfff) - PP_TXFRAME, val);
+    else if ((word == PP_TXLEN) || (word == PP_IOBASE) || (word == PP_EECMD)) {
+        if (addr & 1)
+            cs8900_pp_write(dev, word, (uint16_t) (dev->write_latch | (val << 8)));
+        else
+            dev->write_latch = val;
+    } else if (word < sizeof(dev->regs)) {
+        if (addr & 1)
+            cs8900_pp_write(dev, word, (uint16_t) ((cs8900_reg(dev, reg) & 0x00ff) | (val << 8)));
+        else
+            cs8900_pp_write(dev, word, (cs8900_reg(dev, reg) & 0xff00) | val);
+    }
+}
+
+static void
+cs8900_write8(uint16_t port, uint8_t val, void *priv)
+{
+    cs8900_t *dev  = (cs8900_t *) priv;
+    uint8_t   high = port & 1;
+
+    cs8900_sync();
+    if (dev->suspended) {
+        cs8900_reset_chip(dev);
+        return;
+    }
+
+    dev->read_latch_from = LATCH_NONE;
+    switch (port & 0x0e) {
+        case PORT_DATA0:
+        case PORT_DATA1:
+            cs8900_tx_data(dev, 0xffff, val);
+            break;
+        case PORT_TXCMD:
+            cs8900_pp_write8(dev, PP_TXCMD + high, val);
+            break;
+        case PORT_TXLEN:
+            cs8900_pp_write8(dev, PP_TXLEN + high, val);
+            break;
+        case PORT_PPPTR:
+            if (high)
+                dev->pp_ptr = (uint16_t) ((dev->pp_ptr & 0x00ff) | ((val & 0x8f) << 8));
+            else
+                dev->pp_ptr = (dev->pp_ptr & 0xff00) | val;
+            break;
+        case PORT_PPDAT0:
+        case PORT_PPDAT1:
+            cs8900_pp_write8(dev, cs8900_pp_port(dev, port & 0x0e) + high, val);
+            break;
+        default:
+            break;
+    }
 }
 
 static uint8_t cs8900_mem_readb(uint32_t addr, void *priv);
@@ -1908,7 +2067,8 @@ cs8900_reset_chip(cs8900_t *dev)
     dev->eeprom_wen = 0;
     cs8900_eeprom_load(dev);
     timer_on_auto(&dev->reset_timer, RESET_USEC);
-    timer_on_auto(&dev->si_timer, RESET_USEC);
+    if (!dev->eight_bit)
+        timer_on_auto(&dev->si_timer, RESET_USEC);
     cs8900_remap(dev);
     cs8900_irq_update(dev);
 }
@@ -1984,11 +2144,16 @@ cs8900_init(const device_t *info)
             dev->intrq_irq[3] = irq;
     } else {
         /* 00:60:11 (Crystal Semiconductor) */
-        dev->mac[0]     = 0x00;
-        dev->mac[1]     = 0x60;
-        dev->mac[2]     = 0x11;
-        dev->has_memory = 1;
-        memcpy(dev->intrq_irq, isa_pins, sizeof(isa_pins));
+        dev->mac[0]    = 0x00;
+        dev->mac[1]    = 0x60;
+        dev->mac[2]    = 0x11;
+        dev->eight_bit = (device_get_config_int("bus_width") == 8) || !machine_has_bus(machine, MACHINE_BUS_ISA16);
+        if (dev->eight_bit)
+            dev->jumper_base = base;
+        else {
+            dev->has_memory = 1;
+            memcpy(dev->intrq_irq, isa_pins, sizeof(isa_pins));
+        }
     }
     if (mac & 0xff000000) {
         /* Generate a new local MAC. */
@@ -2001,9 +2166,11 @@ cs8900_init(const device_t *info)
 
     for (pin = 0; (pin < 3) && (dev->intrq_irq[pin] != irq); pin++)
         ;
-    cs8900_eeprom_build(dev, base, pin);
     snprintf(dev->nvr_name, sizeof(dev->nvr_name), "eeprom_%s_%d.nvr", info->internal_name, device_get_instance());
-    cs8900_eeprom_restore(dev);
+    if (!dev->eight_bit) {
+        cs8900_eeprom_build(dev, base, pin);
+        cs8900_eeprom_restore(dev);
+    }
 
     timer_add(&dev->rx_timer, cs8900_rx_timer, dev, 0);
     timer_add(&dev->tx_timer, cs8900_tx_timer, dev, 0);
@@ -2095,6 +2262,21 @@ static const device_config_t cs8900_isa_config[] = {
         .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
+    {
+        .name           = "bus_width",
+        .description    = "Bus width",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 16,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "8-bit",  .value =  8 },
+            { .description = "16-bit", .value = 16 },
+            { .description = ""                    }
+        },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -2153,7 +2335,7 @@ static const device_config_t tseth10_config[] = {
 const device_t cs8900a_device = {
     .name          = "Cirrus Logic CS8900A",
     .internal_name = "cs8900a",
-    .flags         = DEVICE_ISA16,
+    .flags         = DEVICE_ISA | DEVICE_ISA16,
     .local         = CS8900_ISA,
     .init          = cs8900_init,
     .close         = cs8900_close,
