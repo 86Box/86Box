@@ -209,6 +209,18 @@ if(BUILD_TESTING)
     gtest_discover_tests(ibm_pc700_power_tests)
 endif()
 
+if(BUILD_TESTING)
+    add_executable(nand_tests nand_test.c)
+    target_compile_definitions(nand_tests PRIVATE _FILE_OFFSET_BITS=64 _LARGEFILE64_SOURCE=1)
+    target_include_directories(nand_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_link_libraries(nand_tests PRIVATE minivhd)
+    add_test(NAME nand COMMAND nand_tests)
+endif()
+
 add_subdirectory(modem)
 
 if(BUILD_TESTING)

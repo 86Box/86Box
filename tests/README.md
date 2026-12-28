@@ -434,6 +434,7 @@ The replay harness ([`tests/video/rage128/replay-harness`](video/rage128/replay-
 
 | Area | CTest names or prefixes |
 | --- | --- |
+| [NAND flash](device/CMakeLists.txt) | `nand` |
 | [Keyboard and serial devices](device/CMakeLists.txt) | `VectraKbcTest.`, `SerialBackend.`, `serial_board_ask`, `kbc_ec1834` |
 | [USB hubs](device/CMakeLists.txt) | `usb_hub_reset`, `usb_hubs` (GCC) |
 | [PCMCIA](pcmcia/CMakeLists.txt) | `Pcmcia.pcic`, `Pcmcia.pd6729`, `Pcmcia.cis`, `Pcmcia.mfc`, `Pcmcia.slots`, `Pcmcia.cf` |

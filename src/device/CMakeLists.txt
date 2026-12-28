@@ -30,6 +30,7 @@ add_library(dev OBJECT
     clock_ics9xxx.c
     courier_isa.c
     dell_jumper.c
+    flash_nand.c
     gal16v8.c
     hasp.c
     hwm.c
