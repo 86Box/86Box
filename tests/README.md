@@ -1,39 +1,127 @@
 86Box tests and benchmarks
 =========================
-Last updated: 2026-09-11
+Last updated: 2026-12-29
 
 ## Overview
 
-This directory, `tests/`, holds C and C++ tests and benchmarks organized to mirror `src/`. For example, for the Mitsumi emulated device:
+Run these commands from the repository root. Most tests exercise a device
+or subsystem in isolation. [Manual machine checks](#manual-machine-checks)
+require a running guest and the corresponding firmware.
 
-Driver:  
-`src/cdrom/cdrom_mitsumi.c`
+## Build and run
 
-Tests:  
-`tests/cdrom/cdrom_mitsumi_test.cpp`
-`tests/cdrom/cdrom_mitsumi_benchmark.cpp`
+The [development preset](../CMakePresets.json) uses Ninja. Install the
+normal 86Box build dependencies and GoogleTest with its CMake package
+(`GTestConfig.cmake`). The [Linux regression workflow](../.github/workflows/tests.yml)
+lists the packages used in CI.
 
-Try to match your code's filename and append the type of test it is.
+For a quick check of the NEC display controllers, build just two targets.
 
-## Summary of current tests
+```sh
+cmake --preset development -B build -DUSE_QT6=ON -DBUILD_TESTING=ON -DTIMING_TESTS=ON
+cmake --build build --target vid_upd7220_tests pc98_graphics_tests
+ctest --test-dir build -R '^(Upd7220|pc98_graphics)$' --output-on-failure --no-tests=error
+```
 
-# IBM EGA secondary display
+CMake builds executables by target name. CTest selects registered test
+names with a case-sensitive regular expression. For example, the target
+`vid_upd7220_tests` registers `Upd7220`. Use `ctest --test-dir build -N`
+to list tests, or add `-N` to a filtered command to preview the selection.
+Build the relevant targets first so that CTest can list individual
+GoogleTest cases. An unbuilt executable may appear as `*_NOT_BUILT`.
 
-With GCC and `BUILD_TESTING=ON`, build `ega_secondary_tests` and run
-`ctest --test-dir build -R '^EGA.Secondary$' --output-on-failure`.
-It checks secondary switch-sense values and monochrome EGA port isolation;
-it does not boot a machine or test POST.
+### Run the Linux regression set
 
-# Gravis UltraSound voices
+With the configuration above, the [CI job](../.github/workflows/tests.yml)
+also builds the CPU timing tests and two Qt tests outside `tests/all`.
+It builds the available Rage 128 harnesses and leaves their longer runs
+to developers.
 
-Build `gus_tests` with `BUILD_TESTING=ON`, then run
-`ctest --test-dir build -R '^gus$' --output-on-failure`.
-It sets voices up through the card's ports and checks what the card plays:
-a 16-bit sample with a low byte of 0 is as loud as the 8-bit sample of its
-high byte, and its low byte counts. The rest of the emulator is stubbed; it
-does not boot a machine.
+```sh
+cmake --build build --target tests/all src/cpu/tests/all debugger_commands_tests pc98_118_deviceconfig_tests -- -k 0
+QT_QPA_PLATFORM=offscreen ctest --test-dir build --parallel 4 --output-on-failure --no-tests=error -E '^Rage128\.'
+```
 
-# Everex ISA memory
+* `BUILD_TESTING` enables the [main suite](CMakeLists.txt). With Ninja, build a
+  single directory using its `all` target, for example `tests/network/all`.
+* `TIMING_TESTS` separately enables [CPU timing tests](../src/cpu/tests/CMakeLists.txt)
+  and requires `DYNAREC=ON`. Omit `src/cpu/tests/all` when timing is disabled.
+* [Qt](../src/qt/CMakeLists.txt) registers `DebuggerCommands` and
+  `PC98_118_DeviceConfig`. Omit both Qt build targets for a non-Qt build.
+  In PowerShell, set `$env:QT_QPA_PLATFORM = 'offscreen'` before running
+  CTest on a headless host.
+* `BUILD_BENCHMARKS` requires Google Benchmark and enables
+  `mitsumi_cdrom_benchmarks`. The [SVGA benchmark](#shared-svga-core)
+  can also be built explicitly in a test build.
+
+When adding tests, mirror the source path where possible. For example,
+[src/cdrom/cdrom_mitsumi.c](../src/cdrom/cdrom_mitsumi.c) has a
+[test](cdrom/cdrom_mitsumi_test.cpp) and a
+[benchmark](cdrom/cdrom_mitsumi_benchmark.cpp). Register the target in
+the corresponding `CMakeLists.txt`. See the [test history](https://github.com/86Box/86Box/commits/master/tests/)
+for additions and removals.
+
+## PC-98
+
+After building the regression set, run the PC-98 tests and shared controller
+tests from the top-level build.
+
+```sh
+ctest --test-dir build --output-on-failure --no-tests=error -R '^(pc98_|PC98_118_DeviceConfig$|Upd7220$|sc98$|wd33c93b$)'
+```
+
+| Area | CTest names |
+| --- | --- |
+| [Machine and video mapping](machine/pc98/CMakeLists.txt) | `pc98_machine`, `pc98_video_mapping` |
+| [BIOS patches](machine/bios_patch/CMakeLists.txt) | `pc98_bios_patch`, `pc98_bios_patch_sasi_rom` (optional) |
+| [CPU bus](cpu/pc98/CMakeLists.txt), [DMA](dma/pc98/CMakeLists.txt) and [mouse](device/pc98/CMakeLists.txt) | `pc98_cpu_bus`, `pc98_dma`, `pc98_dma_rewrite`, `pc98_mouse` |
+| [Floppy controller](floppy/pc98/CMakeLists.txt), [drive lifecycle](floppy/lifecycle/CMakeLists.txt) and [D88](floppy/d88/CMakeLists.txt) | `pc98_floppy`, `pc98_floppy_dma`, `pc98_vx_external`, `pc98_floppy_lifecycle`, `pc98_d88` |
+| [SASI configuration](config/pc98/CMakeLists.txt), [disks and IDE](disk/pc98/CMakeLists.txt) | `pc98_sasi_config`, `pc98_disk`, `pc98_ide_channels` |
+| [PC-9801-55](scsi/pc98/CMakeLists.txt) and [SC-98II](#wd33c93b-controller-and-sc-98ii-adapter) | `pc98_scsi`, `sc98`, `wd33c93b` |
+| [Graphics and window accelerators](video/pc98/CMakeLists.txt) | `pc98_graphics`, `pc98_wab_cirrus`, `pc98_ga1280a` |
+| [Sound](sound/pc98/CMakeLists.txt), [PC-9801-118](sound/pc98_118/CMakeLists.txt) and [MPU](sound/mpu_pc98/CMakeLists.txt) | `pc98_sound`, `pc98_118`, `PC98_118_DeviceConfig` (Qt), `pc98_mpu` |
+
+CMake registers `pc98_bios_patch_sasi_rom` only when
+`roms/machines/pc9801/sasi.rom` exists at configure time. The regular
+`pc98_bios_patch` test runs without it.
+
+### NEC uPD7220, uPD7220A and uPD72020
+
+`Upd7220` checks model-specific reset, cursor and write-mask behaviour,
+extended addressing, external sync and dual-port VRAM timing. Its fill
+and DMA rate checks use measurements from the EC 1834 COL. The separate
+`pc98_graphics` test checks both GDCs for each PC-98 model, along with
+the character generator, EGC and PEGC.
+
+To build the [PC-98 graphics tests](video/pc98/CMakeLists.txt) on their
+own without Qt or GoogleTest, use a separate build directory.
+
+```sh
+cmake -S tests/video/pc98 -B build/pc98-video -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/pc98-video
+ctest --test-dir build/pc98-video --output-on-failure --no-tests=error
+```
+
+## CPU, chipset and memory
+
+| Area | CTest names or prefixes |
+| --- | --- |
+| [x87](cpu/CMakeLists.txt) | `x87_f2xm1_tests`, `x87_underflow_tests`, `x87_8087_status_tests` |
+| [CPU timing](../src/cpu/tests/CMakeLists.txt) | `timing-regression`, `timing-pairs`, `throughput-control`, `k5-` |
+| [Intel 386EX DMA](chipset/CMakeLists.txt) | `Intel386EX.DMA` |
+| [Memory mapping and threaded access](mem/CMakeLists.txt) | `remap_top_test`, `row_boundary_test`, `phys_read_thread_test`, `phys_write_thread_test` |
+| [ISA memory cards](device/CMakeLists.txt) | `isamem_sixpak286`, `isamem_iab`, `isamem_iab_glue`, `isamem_everex`, `isamem_ec1834` |
+
+### Dynarec SMC reuse tracking
+
+Build `codegen_reuse_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^CodegenReuse\.' --output-on-failure`.
+The tests check that the byte-sized reuse mask requires exactly the configured
+number of right shifts, stays zero after payment, and preserves the restored
+and unrolled block thresholds. They do not execute generated code or measure
+host performance.
+
+### Everex ISA memory
 
 Build `isamem_everex_tests` with `BUILD_TESTING=ON`, then run
 `ctest --test-dir build -R '^isamem_everex$' --output-on-failure`.
@@ -42,17 +130,7 @@ installed-memory limits, and EV-158A EMS allocation without overlap with
 conventional or extended memory, with stubbed memory mappings and I/O
 registration. It does not boot DOS or run Everex software.
 
-# Creative GamePad protocol
-
-Build `joystick_cobra_tests` with `BUILD_TESTING=ON`, then run
-`ctest --test-dir build -R '^joystick_cobra$' --output-on-failure`.
-It checks button-to-wire mappings, mixed Cobra/GamePad-I frames, chain topology,
-and gameport isolation.
-In the Cobra input configuration, each controller slot has a GamePad model
-selector. Slots 3 and 4 chain behind slots 1 and 2 respectively; a GamePad-I
-cannot host a chained controller.
-
-# EC 1834 DMA controller (8257)
+### EC 1834 DMA controller (8257)
 
 Build `dma_i8257_tests` with `BUILD_TESTING=ON`, then run
 `ctest --test-dir build -R '^dma_i8257$' --output-on-failure`.
@@ -62,16 +140,22 @@ transfers, terminal count with and without TC STOP, auto load, the page
 registers and the CPU clocks charged. Memory, I/O space and CPU are stubs; it
 does not boot a machine.
 
-# USRobotics Courier
+### EC 1834 memory expansion
 
-Build `courier_tests` and `char_courier_sip_tests` with `BUILD_TESTING=ON`, then
-run `ctest --test-dir build -R '^Courier' --output-on-failure`.
-The first checks the modem's stored settings and the exchange's DTMF receiver.
-The second runs the SIP line against a small server on the loopback interface:
-signing in, a refused password, calls both ways, sound and hanging up; it is not
-built on Windows. Neither needs the modem's ROMs, so neither runs the modem.
+Build `isamem_ec1834_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^isamem_ec1834$'`. It checks the bank switch at 1E8h.
 
-# QCOW2 disk images
+## Disks, floppy drives and SCSI
+
+| Area | CMake target | CTest name or prefix |
+| --- | --- | --- |
+| [Hard disk images](disk/README.md) | `hdd_image_tests` | `HddImage`, `Qcow2` |
+| [Removable disks and MO](disk/removable/CMakeLists.txt) | `removable_disk_tests` | `removable_disk` |
+| [PCE, SCP and KryoFlux images](floppy/pce/CMakeLists.txt) | `pce_floppy_tests` | `pce_floppy` |
+| [ImageDisk](floppy/imd/CMakeLists.txt) | `fdd_imd_tests` | `fdd_imd` |
+| [NSC floppy controller](floppy/nsc/CMakeLists.txt) | `nsc_fdc_tests` | `nsc_fdc` |
+| [Adaptec AIC-6360](../doc/hardware/aic6360.md) | `aic6360_tests` | `Aic6360.` |
+
+### QCOW2 disk images
 
 Build `hdd_image_tests` with `BUILD_TESTING=ON`, then run
 `ctest --test-dir build -R '^Qcow2' --output-on-failure`.
@@ -79,112 +163,123 @@ The tests use the production QCOW2 backend and hard disk image layer on
 temporary files: model-based random I/O, metadata growth, backing files,
 corrupt metadata, internal snapshots made by `qemu-img`, repair,
 subclusters, data files, discard, compressed writes, keeping bitmaps up to
-date and relink; encrypted images are refused. With `qemu-img` installed they also check every
-image with `qemu-img check` and compare contents with QEMU. See
-`tests/disk/README.md`.
+date and relink; encrypted images are refused.
+On non-Windows hosts, CMake looks for `qemu-img` and `qemu-io` at configure
+time for the optional [interoperability checks](disk/README.md#qcow2-images).
 
-# CPU external interrupt polling
+### EC 1834 floppy disk adapter
 
-Build `cpu_interrupt_tests` with `BUILD_TESTING=ON`, then run
-`ctest --test-dir build -R '^CpuInterrupt\.' --output-on-failure`.
-The tests compare CPU-facing PIC polling with the real controller's pending
-predicate across cascaded, non-cascaded and 8018x configurations, and check
-APIC live-source and legacy-fallback arbitration with local APIC stubs.
-They do not emulate interrupt delivery or measure host performance.
+Build `ec1834_fdc_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^ec1834_fdc$'`.
 
-# Dynarec SMC reuse tracking
+The tests replay the port sequences of the EC 1834 BIOS of 9 December 1988 on the adapter's own registers (3F0h, 3F1h, 3F4h, 3F6h): reset and sense interrupt, specify, recalibrate, seek, read ID, read, verify, write and format, on generated 720 KB images and on 360 KB images with double stepping. The BIOS also formats the track between two tracks of a 360 KB disk, which must leave the image alone. They also cover the interrupt and DMA gate, the configuration switches, a missing drive, an empty drive, write protection and the fourth drive. The 765 core, the drives and the image code are the real ones; DMA channel 2 is a small model, and the ROM itself is not needed.
 
-Build `codegen_reuse_tests` with `BUILD_TESTING=ON`, then run
-`ctest --test-dir build -R '^CodegenReuse\.' --output-on-failure`.
-The tests check that the byte-sized reuse mask requires exactly the configured
-number of right shifts, stays zero after payment, and preserves the restored
-and unrolled block thresholds. They do not execute generated code or measure
-host performance.
+### WD33C93B controller and SC-98II adapter
 
-# Dynarec register shifts by CL
+Build `wd33c93b_tests` and `sc98_tests` from the top-level project or
+configure their [controller](scsi/wd33c93b/CMakeLists.txt) and
+[board](scsi/sc98/CMakeLists.txt) directories separately. In the top-level
+build, run both with `ctest --test-dir build -R '^(wd33c93b|sc98)$' --output-on-failure`.
 
-Build `codegen_shift_cl_tests` with `BUILD_TESTING=ON` and `DYNAREC=ON`, then run
-`ctest --test-dir build -R '^CodegenShiftCl\.' --output-on-failure`.
-The tests use the production translators for all register operands and
-supported shift/rotate encodings at 8, 16 and 32 bits. They check translation
-with zero and nonzero compile-time counts, including the first instruction
-in a block, and verify a local zero-count branch and conservative lazy-flag
-state at the join. Carry rotates retain their existing fallback.
-These are IR-generation checks, not generated-code execution tests.
+The [WD33C93B tests](scsi/wd33c93b_test.c) check fast synchronous transfer
+timing, the latched RAF and revision values, protocol errors, FFE direction
+and 12-byte FIFO draining. They also check Set IDI, Identify/tag/tag-ID
+wire order and the Select-without-ATN command-phase status (`8Ah`).
+The [SC-98II tests](scsi/sc98_test.c) cover [BIOS variant selection](../doc/hardware/iodata-sc98ii.md),
+the None ROM address and operation without a ROM mapping. These tests
+do not cover all target-mode commands, concurrent I/O or nanosecond bus timing.
 
-# MMU page translation
+## CD-ROM drives and images
 
-Build `mmu_translation_tests` with `BUILD_TESTING=ON`, then run
-`ctest --test-dir build -R '^PagingModes/MmuTranslationTest\.' --output-on-failure`.
-The tests link the production memory implementation and exercise ordinary and
-PAE page walks, accessed/dirty updates, missing entries, supervisor write
-protection, user permissions, large pages and preservation of prior aborts.
-These are translation/state checks, not host-performance measurements.
+The [CD-ROM targets](cdrom/CMakeLists.txt) cover drive protocols, media
+changes, image formats and host interfaces. The DOS smoke scripts in
+[cdrom/](cdrom/) require a configured guest and external media.
 
-# Network packet buffering
+| CMake target | CTest names or prefixes |
+| --- | --- |
+| `cdrom_mcn_tests` | `McnTest.`, `CurrentPosition.`, `TocTest.`, `NrgTest.` |
+| `cdrom_media_tests` | `MediaTest.`, `DiscEndTest.`, `DriveTableTest.` |
+| `cdrom_ioctl_toc_tests` | `IoctlTocTest.`, `IoctlIdTest.`, `IoctlQTest.` |
+| `cdrom_ioctl_scsi_tests` (Unix) | `IoctlScsiTest.`, `IoctlWorkerTest.` |
+| `cdrom_burn_tests` (Unix) | `BurnTest.`, `DriveTest.`, `ReadOnlyDriveTest.` |
+| `cm100_core_tests`, `cm153_uart_tests` | `CM100.Core`, `CM153.UART` |
+| `philips_cdrom_tests`, `hitachi_cdrom_tests` | `PhilipsTest.`, `HitachiTest.`, `HitachiMcaTest.` |
+| `mitsumi_cdrom_tests` | `MitsumiConversion.`, `MitsumiTest.` |
+| `mke_cdrom_tests` | `MkeTest.`, `Mke2Test.`, `TeacTest.` |
+| `sony_cdrom_tests` | `SonyTest.` |
 
-Build `network_queue_tests` with `BUILD_TESTING=ON`, then run
-`ctest --test-dir build -R '^network_queue$' --output-on-failure`.
-The tests exercise the shared queues, scheduler and SLiRP receive callbacks
-with timer, mutex and backend stubs. They cover bounded 255-frame capacity,
-wraparound, overflow counters, failed-swap ownership, burst retention,
-partial deferred merges, FIFO ordering, backend wakeups and unchanged
-16-frame batches and link pacing. They do not measure guest SMB throughput.
+### Mitsumi
 
-# Realtek RTL8139C+ receive flow control
+The Mitsumi tests exercise the device implementation in isolation using mocked CD-ROM, DMA, interrupt and timer dependencies. They are device-level unit tests, not full-emulator or guest-driver integration tests. The benchmark measures performance and is not a correctness test.
 
-Build `rtl8139_rx_tests` with `BUILD_TESTING=ON`, then run
-`ctest --test-dir build -R '^rtl8139_rx$' --output-on-failure`.
-The test checks that, in C+ mode, a frame arriving with no guest-owned
-receive descriptor is refused for later retry instead of being counted as
-missed and discarded.
-
-# Realtek RTL8139C+ timer
-
-Build `rtl8139_timer_tests` with `BUILD_TESTING=ON`, then run
-`ctest --test-dir build -R '^rtl8139_timer$' --output-on-failure`.
-The tests use the NIC's private timer implementation and the real timer engine,
-with PCI interrupt stubs. They cover counter polling without interrupts,
-match deadlines, wraparound, disabling/reprogramming interrupts, counter reset,
-clock halt/resume, guest TSC rewrites, speed changes, fractional PCI periods,
-late callbacks, and idle callback frequency. They are isolated regressions,
-not guest-driver integration tests or a host-performance benchmark.
-
-# TEAC CD-55A
+### TEAC CD-55A
 
 The `mke_cdrom_tests` target includes Panasonic regressions and TEAC protocol
 tests. Run `ctest --test-dir build -R '^(Mke|Teac)Test\.' --output-on-failure`.
-The optional `cdrom/teac_cda_smoke.py` boots external TEAC DOS drivers against
+The optional [`tests/cdrom/teac_cda_smoke.py`](cdrom/teac_cda_smoke.py) boots external TEAC DOS drivers against
 Creative, standard Panasonic, TEAC 8-bit and TEAC 16-bit interfaces. It checks
 exact ISO/BIN file copies and optional CD-DA/MSCDEX operations and PCM output.
 See [TEAC hardware and validation notes](../doc/hardware/teac-cdrom.md) for
 setup, required external images and validation limits.
 
-# Creative CD-200 / FUNAI CD200F
+### Creative CD-200 / FUNAI CD200F
 
 The `mke_cdrom_tests` target also exercises the seven-byte CMD2 protocol on
 both MKE adapter layouts, including the packets used by CRCCD2.ADD in
 CRCCD2.ZIP. Run `ctest --test-dir build -R '^(Mke|Mke2|Teac)Test\.'
 --output-on-failure`. These are isolated device tests with mocked media and
-timers. The optional `cdrom/cd200_smoke.py` boots external Creative DOS
+timers. The optional [`tests/cdrom/cd200_smoke.py`](cdrom/cd200_smoke.py) boots external Creative DOS
 drivers and checks exact CD file copies on both adapter layouts for either
 drive model. See [CD-200 protocol and validation notes](../doc/hardware/cd200-cdrom.md)
 for the archive evidence and the limits of guest-driver validation.
 
-# NEC uPD7220 display controller
+### Sony CDU31A / CDU33A
 
-Build `vid_upd7220_tests` with `BUILD_TESTING=ON`, then run
-`ctest --test-dir build -R '^Upd7220$' --output-on-failure`.
-It runs the EC 1834 COL adapter's sync settings and checks SYNC, CURS and WDAT
-side effects, the raster lines open to DMA, latched display areas, and wide
-display with a text cursor. It compares the WDAT fill and DMA rates with those
-measured on the real adapter. The PC-98 graphics tests cover the rest of the
-controller.
+Build `sony_cdrom_tests` with `BUILD_TESTING=ON`, then run:
 
-# EC 1834 COL adapter
+```sh
+ctest --test-dir build --output-on-failure -R '^SonyTest\.'
+```
+
+The tests exercise the Sony and Sony/Creative interfaces through public
+I/O handlers, with mocked image access, timers, PIC and DMA. The separate
+[`tests/cdrom/sony_slcd_smoke.py`](cdrom/sony_slcd_smoke.py) boots external DOS drivers in an isolated VM
+and compares copied ISO files byte for byte. See the
+[Sony hardware guide](../doc/hardware/sony-cdrom.md) for prerequisites, resource
+settings, the five-version driver matrix, and validation limits.
+
+### cdrdao TOC images
+
+Build `cdrom_mcn_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^TocTest\.' --output-on-failure`.
+The tests load generated `.toc` images whose sectors carry their own position
+in the file and check track starts, the lead-out and the sector each LBA reads.
+They cover `DATAFILE` lengths given as MSF or bytes, `#byte-offset` arguments
+that split one file into tracks, `FILE` starts given in 4-byte samples, CR/LF
+line ends, and rejection of offsets that are not whole sectors. They do not
+cover WAVE audio files, CD-TEXT or multi-session TOC files.
+
+## Video
+
+The [video targets](video/CMakeLists.txt) also include `Mindset.Overscan`,
+`Mindset.TV`, `OGC.DEB`, `TMS34010`, `GB1024` and `GB1024.PlainVGA`.
+The [PC-98 section](#pc-98) covers the shared NEC GDC and window accelerators.
+
+For video input, build `tests/video/all` with Ninja and select
+`ctest --test-dir build -R '^VideoInput\.' --output-on-failure`.
+These tests cover shared input, capture cards, tuners, video decoders and
+audio processors. `VideoInput.QtImage` requires the Qt frontend.
+
+### IBM EGA secondary display
+
+With GCC and `BUILD_TESTING=ON`, build `ega_secondary_tests` and run
+`ctest --test-dir build -R '^EGA\.Secondary$' --output-on-failure`.
+It checks secondary switch-sense values and monochrome EGA port isolation;
+it does not boot a machine or test POST.
+
+### EC 1834 COL adapter
 
 Build `vid_ec1834_col_tests` with `BUILD_TESTING=ON`, then run
-`ctest --test-dir build -R '^EC1834.COL$' --output-on-failure`.
+`ctest --test-dir build -R '^EC1834\.COL$' --output-on-failure`.
 It sets every BIOS video mode through the ports as the BIOS does and compares
 each dot of the picture with one worked out from the video RAM: attributes,
 blinking, the cursor, colour selection, display areas, wrap and zoom. It also
@@ -193,13 +288,13 @@ the frame rates, the plane selection and DMA in both directions. Run by hand
 with a directory, and optionally a 4 KB font, the program writes a PPM picture
 of each mode there. Snow and CPU wait states are not covered.
 
-# WD90C31 graphics
+### WD90C31 graphics
 
-Build `wd90c31_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^Wd90c31\.'` for register, BitBLT, host-transfer and hardware-cursor checks. The optional `video/wd90c31_bios_smoke.py` runs the supplied option ROMs in a complete SDL emulator using a synthetic AT BIOS. See [the WD90C31 hardware notes](../doc/hardware/wd90c31.md) for ROM paths, commands, tested modes and validation limits.
+Build `wd90c31_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^Wd90c31\.'` for register, BitBLT, host-transfer and hardware-cursor checks. The optional [`tests/video/wd90c31_bios_smoke.py`](video/wd90c31_bios_smoke.py) runs the supplied option ROMs in a complete SDL emulator using a synthetic AT BIOS. See [the WD90C31 hardware notes](../doc/hardware/wd90c31.md) for ROM paths, commands, tested modes and validation limits.
 
-# Shared SVGA core
+### Shared SVGA core
 
-Build `svga_core_tests` with `BUILD_TESTING=ON`, then run
+Build `svga_core_tests` and `rgb528_tests` with `BUILD_TESTING=ON`, then run
 `ctest --test-dir build -R '^Svga\.' --output-on-failure`.
 The tests compare the renderers of `vid_svga_render.c` and the memory access
 functions of `vid_svga.c` with frozen copies of themselves in
@@ -219,28 +314,57 @@ It measures performance and is not a correctness test.
 `rgb528_tests` does the same for the renderers of the IBM RGB528 RAMDAC, on
 random formats, port widths and swaps; `--benchmark` times them instead.
 
-# S3 911/924 display
+### S3 911/924 display
 
 Build `s3_display_tests` with `BUILD_TESTING=ON`, then run
-`ctest --test-dir build -R '^S3.Display$' --output-on-failure`.
+`ctest --test-dir build -R '^S3\.Display$' --output-on-failure`.
 The test covers 800x600 and 1024x768 planar BIOS and accelerated Windows 3.x
 16-color display states, accelerator drawing, packed pixel uploads/readback,
 scanline pitch, rendered pixels and cursor colors, plus VGA, 256-color,
 high-color byte-lane and later-chip controls. It uses the HP C.02.02 BIOS and S3 Windows
 driver register values; it does not require ROMs or a Windows installation.
 
-# ATI Mach64
+For accelerator and ViRGE tests, build `s3_accel_tests` and `s3_virge_tests`.
+Run `ctest --test-dir build -R '^S3\.' --output-on-failure` after building
+all three targets.
 
-Build `mach64_accel_tests` and `mach64_3d_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^Mach64\.'`. Both include the source they test, for its private functions.
+### ATI Mach64
 
-`video/vid_ati_mach64_accel_test.c` runs the draw engine's FIFO thread on the test's own thread. It checks the color compare of transparent blits as the 3D Rage II+ DirectDraw driver writes them, `DP_SET_GUI_ENGINE` and the scissors it opens, the overlay's ECP clock division, source edges and YUV blends on the VT2 and the GT-B, and the GT-B's engine timing: its 48-entry FIFO, a CPU write waiting on a full FIFO, the clocks from the PLL, the display's share of the memory and the memory costs of ATI's method (RAGE PRO Programmer's Guide 7.9.7).
+Build all five targets before selecting the full `Mach64.` group.
 
-`video/vid_ati_mach64_3d_test.c` stubs the draw engine FIFO, the timing model and the render threads, so its card draws on one thread. It checks the 3D registers' fixed-point fields, the texture palette and keys, the texel path's packed forms (the 2x2 filter's blend two components at a time, every 16-bit texel unpacked through the expansion tables, and reads that wrap at the end of video memory), mip level selection, YUV and the scaler, then 1,077 draw cases through the registers against the whole frame and Z buffers: triangles of two trapezoids in ARGB1555, RGB565 and ARGB8888, shaded, textured and additive, in both directions and clipped; all eight Z tests; texel keys, alpha masks and the destination compare; the `DST_BRES_LNTH` commands of RRG-G02700 4-46; signed scissors; color and Z fields that wrap; textured lines; bilinear texel centers; and eight register streams of ATI3DCIF 4.03.2510's triangle setup against the color and depth planes of their vertices. The expected images are closed forms, not the engine's own helpers. The tests establish the documented register behavior and the engine's consistency, not the chip's undocumented rounding or dither.
+```sh
+cmake --build build --target mach64_accel_tests mach64_3d_tests mach64_busmaster_tests mach64_idct_tests mach64_display_tests
+ctest --test-dir build --output-on-failure -R '^Mach64\.'
+```
 
-# 3dfx Voodoo LOD log2
+[`Mach64.Accel`](video/vid_ati_mach64_accel_test.c) checks transparent
+blits, `DP_SET_GUI_ENGINE` and scissors, VT2 and GT-B overlay scaling and
+YUV blending. Its GT-B timing checks include stalls on the 48-entry FIFO,
+PLL clocks, display bandwidth and memory costs.
+
+[`Mach64.3D`](video/vid_ati_mach64_3d_test.c) draws on one thread and
+compares whole frame and depth buffers with independently calculated
+results. Cases include clipped triangles and textured lines, all eight
+depth tests, texel keys, alpha masks, signed scissors, address wrap and
+register streams from ATI3DCIF 4.03.2510. The same executable registers
+separate cases for palette uploads, vector quantization, mip levels,
+dithering, compositing, bilinear filtering, modulation and Rage II.
+`Mach64.BusMaster` and `Mach64.IDCT` have their own executables.
+
+`Mach64.Display` checks the on-chip DAC comparator used by ATI BIOS CRT
+probing, from CT through VT/GT-B (including the Rage Pro family), and its
+read-only output bit. It preserves external-RAMDAC GX behavior. This helper
+regression complements the boot and Windows driver tests; it does not model
+analog monitor voltages or replace end-to-end display testing.
+
+`Mach64.Palette` also checks Rage Pro `SCALE_OFF_ACC` bitmap expansion
+after a palette-cache upload has left a different source and accumulator
+state. It checks CI8 output pixels and byte, word and dword register writes.
+
+### 3dfx Voodoo LOD log2
 
 Build `voodoo_lod_log2_tests` with `BUILD_TESTING=ON`, then run
-`ctest --test-dir build -R '^Voodoo.LodLog2$' --output-on-failure`.
+`ctest --test-dir build -R '^Voodoo\.LodLog2$' --output-on-failure`.
 The test includes `vid_voodoo_render.c` for its private functions and checks
 the table log2 behind the LOD against libm's `log2()`: the table itself, exact
 powers of two, every table entry and the double just below it, and a million
@@ -248,37 +372,39 @@ random samples over 129 octaves, each within the error bound the code claims.
 It also checks that the 8.8 LOD made from it differs from libm's by at most
 one step, and rarely. It does not render anything.
 
-# ATI Rage 128
+### ATI Rage 128
 
-Build with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^Rage128\.'`. The tools live in `video/rage128/`, one directory each; each directory also builds on its own with its `build.sh`, and its README covers the options. The register and replay tools compile the device sources with host stubs; all of them need GCC or Clang. See [the Rage 128 hardware notes](../doc/hardware/ati-rage128.md) for the boards and their ROMs, what the device models, the render lanes and the environment switches.
+Build with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^Rage128\.'`. The tools live in [`tests/video/rage128/`](video/rage128/), one directory each; each directory also builds on its own with its `build.sh`, and its README covers the options. The register and replay tools compile the device sources with host stubs; all of them need GCC or Clang. See [the Rage 128 hardware notes](../doc/hardware/ati-rage128.md) for the boards and their ROMs, what the device models, the render lanes and the environment switches.
 
-`Rage128.Registers.Stock`, `Rage128.Registers.JitVerify` and `Rage128.Registers.GpuVerify` run the register harness (`video/rage128/reg-harness`): the device instantiated on the host, driven through its register, PCI and command-processor handlers, with register readback, reset state and 2D and 3D output checked against the RAGE 128 documentation and the open-source drivers. Fence-order vectors check scratch fences and read-pointer retirement behind deferred draws, including starvation and a resumed draw that keeps the released pointer position. JitVerify compares every span the JIT compiles with the interpreter; GpuVerify compares every GPU segment with it, and the queued 2D operations and composed overlay frames with the CPU path; it needs a Vulkan device: a failed backend start-up check exits 77, which CTest reports as skipped, and `R128_GPU_REQUIRE=1` makes that check a failed row instead. A backend that passes the check and then fails inside the device is a failure, and a build without the Vulkan headers skips the GPU vectors. Some rows measure wall-clock timing, so the three run alone, and a heavily loaded host can still skip or fail them. The harness is a regression tool, not a hardware reference: a pass means the device still behaves as documented and as established before.
+`Rage128.Registers.Stock`, `Rage128.Registers.JitVerify` and `Rage128.Registers.GpuVerify` run the [register harness](video/rage128/reg-harness/README.md): the device instantiated on the host, driven through its register, PCI and command-processor handlers, with register readback, reset state and 2D and 3D output checked against the RAGE 128 documentation and the open-source drivers. Fence-order vectors check scratch fences and read-pointer retirement behind deferred draws, including starvation and a resumed draw that keeps the released pointer position. JitVerify compares every span the JIT compiles with the interpreter; GpuVerify compares every GPU segment with it, and the queued 2D operations and composed overlay frames with the CPU path; it needs a Vulkan device: a failed backend start-up check exits 77, which CTest reports as skipped, and `R128_GPU_REQUIRE=1` makes that check a failed row instead. A backend that passes the check and then fails inside the device is a failure, and a build without the Vulkan headers skips the GPU vectors. Some rows measure wall-clock timing, so the three run alone, and a heavily loaded host can still skip or fail them. The harness is a regression tool, not a hardware reference: a pass means the device still behaves as documented and as established before.
 
-`Rage128.JitHost` runs the JIT host harness (`video/rage128/jit-harness`): the ARM64 span emitter, and on an x86-64 host the x86-64 one too, compile a fuzzed matrix of draw states, the blocks the host can execute run on synthetic buffers, and every pixel is compared with a C copy of the interpreter's pixel loop. The full run takes about 20 minutes on one core of an arm64 Mac and about 35 on an x86-64 workstation; `shard.sh` in that directory splits it across cores.
+`Rage128.JitHost` runs the JIT host harness ([`tests/video/rage128/jit-harness`](video/rage128/jit-harness/README.md)): the ARM64 span emitter, and on an x86-64 host the x86-64 one too, compile a fuzzed matrix of draw states, the blocks the host can execute run on synthetic buffers, and every pixel is compared with a C copy of the interpreter's pixel loop. The full run takes about 20 minutes on one core of an arm64 Mac and about 35 on an x86-64 workstation; `shard.sh` in that directory splits it across cores.
 
-`Rage128.GpuKernels` runs gputri (`video/rage128/gpu`): the production SPIR-V span-shading kernel (all twenty variants) on the host's Vulkan device against a C copy of the interpreter, plus fault injection that every span variant must detect. The 2D and overlay kernels are checked by GpuVerify. It needs the Vulkan loader and `glslc` to build, and reports skipped on a host with no Vulkan device. `fdivtest` in the same directory checks the kernels' correctly rounded divide.
+`Rage128.GpuKernels` runs gputri ([`tests/video/rage128/gpu`](video/rage128/gpu/README.md)): the production SPIR-V span-shading kernel (all twenty variants) on the host's Vulkan device against a C copy of the interpreter, plus fault injection that every span variant must detect. The 2D and overlay kernels are checked by GpuVerify. It needs the Vulkan loader and `glslc` to build, and reports skipped on a host with no Vulkan device. `fdivtest` in the same directory checks the kernels' correctly rounded divide.
 
-The replay harness (`video/rage128/replay-harness`) is a tool: it replays a command stream recorded with the emulator's `RAGE128_CAPTURE` environment variable through the device sources, offline, so a fix can be tried against a recorded session without running the guest. `Rage128.ReplaySynth` generates its three synthetic captures (`synth/`, Python 3), replays them and checks their pixels, so the example that needs no recorded session keeps working.
+The replay harness ([`tests/video/rage128/replay-harness`](video/rage128/replay-harness/README.md)) is a tool: it replays a command stream recorded with the emulator's `RAGE128_CAPTURE` environment variable through the device sources, offline, so a fix can be tried against a recorded session without running the guest. `Rage128.ReplaySynth` generates its three synthetic captures (`synth/`, Python 3), replays them and checks their pixels, so the example that needs no recorded session keeps working.
 
-# Mitsumi
+## Input, peripherals and sound
 
-The Mitsumi tests exercise the device implementation in isolation using mocked CD-ROM, DMA, interrupt and timer dependencies. They are device-level unit tests, not full-emulator or guest-driver integration tests. The benchmark measures performance and is not a correctness test.
+| Area | CTest names or prefixes |
+| --- | --- |
+| [Keyboard and serial devices](device/CMakeLists.txt) | `VectraKbcTest.`, `SerialBackend.`, `serial_board_ask`, `kbc_ec1834` |
+| [USB hubs](device/CMakeLists.txt) | `usb_hub_reset`, `usb_hubs` (GCC) |
+| [PCMCIA](pcmcia/CMakeLists.txt) | `Pcmcia.pcic`, `Pcmcia.pd6729`, `Pcmcia.cis`, `Pcmcia.mfc`, `Pcmcia.slots`, `Pcmcia.cf` |
+| [Printers](printer/CMakeLists.txt) | `prt_kanji`, `prt_text`, `prt_ps`, `prt_escp` |
+| [CT2720 IRQ and DMA](sound/ct2720/CMakeLists.txt), [MIDI handlers](sound/midi_handlers/CMakeLists.txt) | `ct2720`, `midi_handlers` |
 
-# FDC Read ID
+### Creative GamePad protocol
 
-Build `fdc_read_id_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^FdcReadId\.'`.
+Build `joystick_cobra_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^joystick_cobra$' --output-on-failure`.
+It checks button-to-wire mappings, mixed Cobra/GamePad-I frames, chain topology,
+and gameport isolation.
+In the Cobra input configuration, each controller slot has a GamePad model
+selector. Slots 3 and 4 chain behind slots 1 and 2 respectively; a GamePad-I
+cannot host a chained controller.
 
-The tests use the real FDC/FDD/IMG/D86F path to check immediate missing-head errors and normal bitstream Read ID completion in DMA and non-DMA modes. They adapt host timers, interrupts and file services; Read ID has no DMA payload, so this is not a DMA-transfer test. The fixture includes FDC/FDD as C-in-C++ for private device access, compiles IMG/D86F/FIFO/CRC as C, and uses portable filesystem temporary directories.
-
-The same fixture checks zero-step SEEK completion with `FDC_FLAG_IRQ_ON_NOOP_SEEK` enabled and disabled, including the DOR interrupt gate and successful Sense Interrupt Status without head movement. The default retains the polled compatibility behavior introduced by commit `e140db7d1` for 386BSD and 1B/V3. The Convertible opts into interrupts because its BIOS power-on recovery waits for IRQ6 even when restoring cylinder zero.
-
-# EC 1834 floppy disk adapter
-
-Build `ec1834_fdc_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^ec1834_fdc$'`.
-
-The tests replay the port sequences of the EC 1834 BIOS of 9 December 1988 on the adapter's own registers (3F0h, 3F1h, 3F4h, 3F6h): reset and sense interrupt, specify, recalibrate, seek, read ID, read, verify, write and format, on generated 720 KB images and on 360 KB images with double stepping. The BIOS also formats the track between two tracks of a 360 KB disk, which must leave the image alone. They also cover the interrupt and DMA gate, the configuration switches, a missing drive, an empty drive, write protection and the fourth drive. The 765 core, the drives and the image code are the real ones; DMA channel 2 is a small model, and the ROM itself is not needed.
-
-# Cartridges
+### Cartridges
 
 The cartridge tests compile `src/device/cartridge.c` as C and exercise raw and headered image loading, replacement/ejection, overlap and address bounds, and hard-reset reloads. They use real temporary image files with a small external-memory mapping adapter; they do not emulate CPU execution, RAM/BIOS arbitration, or the real memory mapping cache.
 
@@ -288,21 +414,104 @@ Build the `cartridge_tests` target with `BUILD_TESTING=ON`, then run:
 ctest --test-dir build --output-on-failure -R '^CartridgeTest\.'
 ```
 
-# Raw floppy images
+### MicroTouch
 
-Build `img_track_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^ImgTrack\.'`.
+The MicroTouch tests exercise `src/device/mouse_microtouch_touchscreen.c` in isolation against the MicroTouch Touch Controllers Reference Guide: serial port, timers and host mouse are mocked, commands go in byte by byte and each byte slot of the controller's transmit timer is stepped by hand. They cover the data formats (Tablet, Decimal, Hexadecimal, Binary, Zone, Raw), the operating modes (Stream, Point, Down/Up, Polled, Inactive, Status), calibration acknowledgements, NOVRAM settings across a power cycle, Restore Defaults and the status commands.
 
-The tests check consecutive 40-cylinder image placement in ordinary 3.5-inch 720KB/1.44MB drives, preserved 5.25-inch double stepping, physical-cylinder reload after formatting, and invalid-track/sector isolation. Both flux and turbo paths use real FDC/FDD/IMG/D86F code, with an in-memory DMA transport and host-service adapters. Backing-file comparisons verify formatted contents and unchanged neighboring sectors. The fixture includes FDC/FDD as C-in-C++ for private device access, compiles IMG/D86F/FIFO/CRC as C, and uses portable filesystem temporary directories; it does not emulate a complete machine or physical floppy hardware.
+Build `mouse_microtouch_tests` with `BUILD_TESTING=ON`, then run:
 
-The generic raw-image path does not enable machine-specific skipped-track layouts. A 360KB image alone is not an opt-in to double stepping on 3.5-inch hardware.
+```sh
+ctest --test-dir build --output-on-failure -R '^MicroTouch\.'
+```
 
-In the JX integration, selecting a PC JX machine explicitly enables skipped-track placement for eligible 360KB media and 3.5-inch drives: image cylinders occupy even physical tracks, with odd tracks blank. `PcjxFloppy.PlacementIsScopedToMachineAndEligiblePhysicalDrive` checks the machine-selection boundary on both 720KB and 1.44MB drive types, in flux and turbo modes.
+### EC 1834 system board
 
-# PC JX board and video
+Build `kbc_ec1834_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^kbc_ec1834$'`.
 
-Build `pcjx_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^(PcjxBoard|PcjxFloppy|PcjxNativeVideo)\.'`.
+The tests build `src/device/kbc_ec1834.c` with the real 8255 of `src/ppi.c` and mocked timers, interrupts and I/O bus. They cover the DIP switch S1 readout, ports B and C, the `/IOCHCK` latch with the NMI address register and the NMI mask, and the keyboard: reset handshake, acknowledgement through PB7, KBCLK hold and the 16-byte FIFO.
 
-The board tests exercise independently effective decoder-register writes, CPU memory access while display resources are masked, cartridge routing, VP1/VP2 register and display-page separation, and emulated raster feedback. Native-video regressions cover CPU font decoding and ROM protection, gaiji aliases and display persistence, paired full-width codes, font byte lanes, independent CPU/display pages, pre-palette mixing, and combined bitplanes. The fixture includes the board and video implementations with host-service adapters and synthetic glyph data; it does not boot a BIOS or authenticate ROM images.
+### EC 1834 serial adapter (ASK)
+
+Build `serial_board_ask_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^serial_board_ask$'`.
+
+The tests drive the adapter through its ports, with the real Z80 SIO and 8255 and mocked timers and interrupts: the way DCP's ASKORG detects it, the loopback of the test mode, formats, transfers and modem lines of an attached host port, the FIFO overrun, interrupt vectors, priorities and the return from interrupt, the counters, and the ports of the primary and the secondary adapter.
+
+### IBM PC 730/750 power controller
+
+Build `ibm_pc700_power_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build --output-on-failure -R '^IbmPc700PowerTest\.'`.
+The tests drive the controller through ports 48h-49h the way the LQKT47A BIOS
+does: command framing, the power-off command, the BIOS's flag check, the wake
+reason reported at power-on, variable writes, and the status bit's busy time
+and heartbeat.
+
+### Gravis UltraSound voices
+
+Build `gus_tests` with `BUILD_TESTING=ON`, then run
+`ctest --test-dir build -R '^gus$' --output-on-failure`.
+It sets voices up through the card's ports and checks what the card plays:
+a 16-bit sample with a low byte of 0 is as loud as the 8-bit sample of its
+high byte, and its low byte counts. The rest of the emulator is stubbed; it
+does not boot a machine.
+
+## Networking and modems
+
+The [network tests](network/CMakeLists.txt) cover the Intel 8255x and
+3Com 3C501 and 3C503 adapters. Their CTest names are `net_i8255x`,
+`net_3c501` and `net_3c503`.
+
+```sh
+cmake --build build --target tests/network/all
+ctest --test-dir build -R '^net_(i8255x|3c501|3c503)$' --output-on-failure --no-tests=error
+```
+
+The [modem tests](device/modem/CMakeLists.txt) include the serial modem,
+voice and sound handling, PPP, SLIP and virtual network services.
+`modem_softmodem_tests` runs on its own. GCC builds also register
+`char_modem_tests` and `char_modem_tests_advanced`. For the GoogleTest
+suites, build a specific target such as `modem_ppp_tests` and select
+`^ModemPpp` for PPP cases. The separate
+[configuration test](config/modem/CMakeLists.txt) `net_modem_migration`
+checks migration from the network card to the COM port device.
+
+On Unix, enabling `VNC` with LibVNCServer available adds the
+[VNC socket test](vnc/CMakeLists.txt) (`VNC`).
+
+## Utilities and frontend
+
+The [utility tests](utils/CMakeLists.txt) cover paths (`Path.`), random
+numbers (`RandomTest.`), execution blocks (`PcBlock.`), pacing (`Runctl.`),
+I/O handlers (`Io.Handlers`) and media dispatch and series (`Media.`).
+[Logging tests](logging/CMakeLists.txt) check both `logging_debug` and
+`logging_release` in the same build.
+
+For the Qt tests, use the headless setup in
+[Build and run](#build-and-run).
+
+```sh
+cmake --build build --target debugger_commands_tests pc98_118_deviceconfig_tests
+ctest --test-dir build -R '^(DebuggerCommands|PC98_118_DeviceConfig)$' --output-on-failure --no-tests=error
+```
+
+### INI configuration parser
+
+The `ini_tests` target exercises `src/utils/ini.c` on its own, with host stubs
+for file opening and UTF-16 conversion. It reads temporary files with section
+and entry names too long for their 128-byte fields. Build with
+`BUILD_TESTING=ON`, then run:
+
+```sh
+ctest --test-dir build --output-on-failure -R '^Ini'
+```
+
+Build with AddressSanitizer to check the long-name cases for memory errors.
+
+## Manual machine checks
+
+These checks run in the emulator outside CTest. The results below describe
+previous runs with the indicated firmware and machine settings.
+
+### PC JX board and video
 
 JX video uses its own `pcjx_video_t` state and `src/video/vid_pcjx.c` implementation. Ordinary PCjr video remains in `src/video/vid_pcjr.c`, without JX-specific branches or state.
 
@@ -314,16 +523,13 @@ The patched resource changes three bytes from the preserved original: file offse
 
 Earlier native macOS smoke runs with the unpatched image reached I-BASIC 1.02, displayed `日本あ`, completed a BIOS gaiji write/read comparison and displayed the resulting glyph, and rendered all sixteen color bars using BASIC `SCREEN 6`. Both English BIOS profiles reached BASIC with the font device absent. The unpatched font image fails three documented module checksums (`A6h`, `A8h`, `A6h`, expected zero), and cold POST reports `ERROR K`; a delivered Enter continues to BASIC. With the checksum-corrected image, a cold boot reaches I-BASIC 1.02 without `ERROR K` or keyboard input, and BASIC displays `星日本あ`. These observations establish exercised emulator behavior, not authentic ROM provenance or a complete hardware qualification.
 
-For full-emulator profile verification, boot both English profiles with a stale `native_video = 1` entry and the Japanese profile with a stale `native_video = 0` entry in the machine's configuration section. English profiles must still omit the native font device, and Japanese must still expose it. With the Kanji image unavailable, both English profiles must remain available while Japanese must not. Check that machine configuration offers BIOS Version and Clock option but no native-video selector, and that Display shows the disabled Internal device selector and Configure button. The isolated board/video fixtures do not substitute for these profile-loading and UI checks.
-
-Delivery verification on Linux ARM64 (Debian trixie Docker, GCC 14.2) and native macOS ARM64 passed all 42 board/video, floppy, and cartridge tests. Both runs had six failures in the separate 15-test Mitsumi suite; the same six failures reproduced on untouched upstream `c9b1d449ce`. The installed Release application booted all three JX profiles with opposing stale native-video settings, and its disabled Internal device controls were checked through native accessibility and a screenshot.
+For full-emulator profile verification, boot both English profiles with a stale `native_video = 1` entry and the Japanese profile with a stale `native_video = 0` entry in the machine's configuration section. English profiles must still omit the native font device, and Japanese must still expose it. With the Kanji image unavailable, both English profiles must remain available while Japanese must not. Check that machine configuration offers BIOS Version and Clock option but no native-video selector, and that Display shows the disabled Internal device selector and Configure button.
 
 A live Japanese POST trace with the unpatched image passed the first 32 KiB checksum, then failed the next module with `AL=A6h`, producing diagnostic `2701` (`ERROR K`). All 224 KiB read through the CPU aperture matched the loaded file byte-for-byte at the checksum breakpoint. This rules out byte corruption in that exercised mapping, not a font-revision or image-representation mismatch. The Technical Reference's printed page C-13 (PDF page 493), “Kanji ROM address calculation,” illustrates code `90AFh` (星) with a different raster: its row-six left byte at `A15ECh` is `1Fh`, while the image has `00h`. That comparison is not proof that one glyph causes the module checksum failure; the illustration may be schematic rather than a byte-exact font specimen.
-The tests use the real FDC/FDD/IMG/D86F path to check immediate missing-head errors and normal bitstream Read ID completion in DMA and non-DMA modes. They adapt host timers, interrupts and file services; Read ID has no DMA payload, so this is not a DMA-transfer test. The fixture follows the C-in-C++ device-test convention and uses POSIX temporary-directory helpers.
 
-# IBM PC Convertible (5140)
+### IBM PC Convertible (5140)
 
-Native full-emulator acceptance uses the unmodified IBM BIOS, the 4.77 MHz 80C88 (`cpu_family = 80c88`), 512 KiB RAM, and the two fixed 720 KiB drives. Keep the Marty CPU and new BIU disabled. These guest checks are separate from the isolated PC JX/FDC fixtures and do not qualify other RAM sizes or CPU engines.
+Native full-emulator acceptance uses the unmodified IBM BIOS, the 4.77 MHz 80C88 (`cpu_family = 80c88`), 512 KiB RAM, and the two fixed 720 KiB drives. Keep the Marty CPU and new BIU disabled.
 
 The 80C88 uses the shared 8-bit 808x interpreter. Its IRET interrupt-shadow and taken-branch timing changes are compatibility isolation, not established CMOS-only silicon differences; other CPU models retain their previous behavior. Five-clock I/O and stop-clock handling additionally require the Convertible board. Select `80c88` directly; no Convertible CPU migration or compatibility shim is provided. Ordinary XT machines reject the new package.
 
@@ -333,7 +539,7 @@ The ARM64 Qt 5 runtime reached the DOS 3.20 `A>` prompt, resident BASIC C1.10 wi
 
 Advanced Diagnostics 1.11 exercised the system board/clock, 512 KiB memory, a keyboard subset, LCD attributes/fonts/graphics, and drive B sequential seek, random seek, and nine-sector verification on a writable scratch image. This is not a complete keyboard matrix or optional printer/modem/serial qualification; no such peripherals were installed.
 
-Known failure, reproduced on the final build: drive B **Speed Test** reports `0611 TIME OUT ERROR DRIVE B`. Reproduction: Run Diagnostic Routines, confirm the installed-device list, Run Tests One Time, select `6`, enter `4,b`, and confirm a writable scratch disk. The power-qualified drive-select correction did not resolve this diagnostic; ordinary boot/read and the separate seek/verify checks are not evidence that rotational-speed qualification passes.
+On an earlier build, the drive B **Speed Test** reported `0611 TIME OUT ERROR DRIVE B`. Reproduction: Run Diagnostic Routines, confirm the installed-device list, Run Tests One Time, select `6`, enter `4,b`, and confirm a writable scratch disk. The power-qualified drive-select correction did not resolve this diagnostic; ordinary boot/read and the separate seek/verify checks are not evidence that rotational-speed qualification passes.
 
 For SRAM continuation, run a program with a changing in-memory counter, wait until disk activity has stopped, and use **Action → Power off (soft)** or the toolbar power button. The approximately two-second supply cutoff now invokes normal host VM shutdown, saves NVR, and closes 86Box without an exit-confirmation prompt. Relaunch the same VM and verify that the program continues. Repeat the shutdown/relaunch cycle: the exercised counter advanced `1 → 2 → 3` across separate emulator processes, with BIOS-owned `5678h` save signatures. Resume enters RESET/POST and lets the BIOS validate and restore its own context; no CPU snapshot or synthesized BIOS data is used. Pending IRQs may hold the CPU clock awake without invalidating standby SRAM. A genuinely active disk can make the BIOS reject suspend with `0172`; do not bypass that check.
 
@@ -360,137 +566,3 @@ The backlit panel is effectively the reverse of the reflective panels; that foll
 Panel persistence is modelled as an exponential response in both directions, stepped once per 20 ms frame because the controller is driven at 50 Hz. The time constants start at 100 ms each way: the LGR frame measurement supports roughly 106 ms for darkening on one reflective panel, while lightening and both later panels remain unmeasured tuning parameters rather than IBM specifications. A 100 ms constant gives a 220 ms 10–90% transition. Each pel keeps its own quantized level, so interrupted transitions and software temporal dithering keep their history instead of restarting from the endpoint. Quantizing the level would otherwise stall one level short of an endpoint, so the tables force progress while a pel is short; that costs a bounded one-level-per-frame deviation in the tail. The panel has no separate power-off, backlight-switch or contrast control in the emulator.
 
 A 50×50 native square occupied 100×100 host pixels at 2× scale, with a 1280×400 active rectangle (16:5) by default. The panel is presented as an ordinary 640×200 display: the standard **Force 4:3 display ratio** option applies to it exactly as it does to other 640×200 machines, and no machine-specific aspect handling is imposed. All five external selections cold-booted visibly into BASIC and rendered graphics: 5144 monochrome, 5145 RGB, and old/new/PCjr composite. External selection disconnects the detachable panel's sense input rather than leaving the BIOS drawing to a hidden LCD. Old/new composite colors differed measurably; the PCjr-specific border distinction and physical optical calibration were not established.
-
-# Cartridges
-
-The cartridge tests compile `src/device/cartridge.c` as C and exercise raw and headered image loading, replacement/ejection, overlap and address bounds, and hard-reset reloads. They use real temporary image files with a small external-memory mapping adapter; they do not emulate CPU execution, RAM/BIOS arbitration, or the real memory mapping cache.
-
-Build the `cartridge_tests` target with `BUILD_TESTING=ON`, then run:
-
-```sh
-ctest --test-dir build --output-on-failure -R '^CartridgeTest\.'
-```
-
-# EC 1834 system board
-
-Build `kbc_ec1834_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^kbc_ec1834$'`.
-
-The tests build `src/device/kbc_ec1834.c` with the real 8255 of `src/ppi.c` and mocked timers, interrupts and I/O bus. They cover the DIP switch S1 readout, ports B and C, the `/IOCHCK` latch with the NMI address register and the NMI mask, and the keyboard: reset handshake, acknowledgement through PB7, KBCLK hold and the 16-byte FIFO.
-
-# EC 1834 serial adapter (ASK)
-
-Build `serial_board_ask_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^serial_board_ask$'`.
-
-The tests drive the adapter through its ports, with the real Z80 SIO and 8255 and mocked timers and interrupts: the way DCP's ASKORG detects it, the loopback of the test mode, formats, transfers and modem lines of an attached host port, the FIFO overrun, interrupt vectors, priorities and the return from interrupt, the counters, and the ports of the primary and the secondary adapter.
-
-# EC 1834 memory expansion
-
-Build `isamem_ec1834_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir build --output-on-failure -R '^isamem_ec1834$'`. It checks the bank switch at 1E8h.
-
-# MicroTouch
-
-The MicroTouch tests exercise `src/device/mouse_microtouch_touchscreen.c` in isolation against the MicroTouch Touch Controllers Reference Guide: serial port, timers and host mouse are mocked, commands go in byte by byte and each byte slot of the controller's transmit timer is stepped by hand. They cover the data formats (Tablet, Decimal, Hexadecimal, Binary, Zone, Raw), the operating modes (Stream, Point, Down/Up, Polled, Inactive, Status), calibration acknowledgements, NOVRAM settings across a power cycle, Restore Defaults and the status commands.
-
-Build `mouse_microtouch_tests` with `BUILD_TESTING=ON`, then run:
-
-```sh
-ctest --test-dir build --output-on-failure -R '^MicroTouch\.'
-```
-
-# Sony CDU31A / CDU33A
-
-Build `sony_cdrom_tests` with `BUILD_TESTING=ON`, then run:
-
-```sh
-ctest --test-dir build --output-on-failure -R '^SonyTest\.'
-```
-
-The nineteen tests exercise the Sony and Sony/Creative interfaces through public
-I/O handlers, with mocked image access, timers, PIC and DMA. The separate
-`tests/cdrom/sony_slcd_smoke.py` boots external DOS drivers in an isolated VM
-and compares copied ISO files byte for byte. See the
-[Sony hardware guide](../doc/hardware/sony-cdrom.md) for prerequisites, resource
-settings, the five-version driver matrix, and validation limits.
-
-# IBM PC 730/750 power controller
-
-Build `ibm_pc700_power_tests` with `BUILD_TESTING=ON`, then run
-`ctest --test-dir build --output-on-failure -R '^IbmPc700PowerTest\.'`.
-The tests drive the controller through ports 48h-49h the way the LQKT47A BIOS
-does: command framing, the power-off command, the BIOS's flag check, the wake
-reason reported at power-on, variable writes, and the status bit's busy time
-and heartbeat.
-
-# CPU cache and TLB diagnostics
-
-Build `cpu_tr_tests`, `cpu_cache_tests` and `vect486n_tests` with
-`BUILD_TESTING=ON`, then run:
-
-```sh
-ctest --test-dir build --output-on-failure -R 'Cpu(Tlb|Cache)Test\.|Vectra486nBiosTest\.'
-```
-
-The six TLB tests exercise production TR6/TR7 accesses, including the HP
-Vectra 486N POST patterns. Thirteen cache tests exercise production CPU and
-memory dispatch: line fills, eviction, write-through, CR0.CD/NW, PCD and page
-walks, partial and cross-line/page accesses, DMA snoops, write protection,
-TR3-TR5 cache-as-RAM, and the VLSI cacheability register decoder. The three
-BIOS-patch tests check the guarded 486N cache-test bypass, its checksum and
-branch target, and rejection of unrecognized images.
-
-These do not prove that the Vectra boots. See the
-[experimental machine notes](../doc/hardware/hp-vectra-486n.md) for scope,
-performance limitations, and remaining hardware/firmware requirements.
-
-# INI configuration parser
-
-The `ini_tests` target exercises `src/utils/ini.c` on its own, with host stubs
-for file opening and UTF-16 conversion. It reads temporary files with section
-and entry names too long for their 128-byte fields. Build with
-`BUILD_TESTING=ON`, then run:
-
-```sh
-ctest --test-dir build --output-on-failure -R '^Ini'
-```
-
-Build with AddressSanitizer to check the long-name cases for memory errors.
-
-# Mach64 BIOS monitor detection
-
-`Mach64.Display` checks the on-chip DAC comparator used by ATI BIOS CRT
-probing, from CT through VT/GT-B (including the Rage Pro family), and its
-read-only output bit. It preserves external-RAMDAC GX behavior. This helper
-regression complements the boot and Windows driver tests; it does not model
-analog monitor voltages or replace end-to-end display testing.
-
-`Mach64.Palette` also checks Rage Pro `SCALE_OFF_ACC` bitmap expansion
-after a palette-cache upload has left a different source and accumulator
-state. It checks CI8 output pixels and byte, word and dword register writes.
-
-# cdrdao TOC images
-
-Build `cdrom_mcn_tests` with `BUILD_TESTING=ON`, then run
-`ctest --test-dir build -R '^TocTest\.' --output-on-failure`.
-The tests load generated `.toc` images whose sectors carry their own position
-in the file and check track starts, the lead-out and the sector each LBA reads.
-They cover `DATAFILE` lengths given as MSF or bytes, `#byte-offset` arguments
-that split one file into tracks, `FILE` starts given in 4-byte samples, CR/LF
-line ends, and rejection of offsets that are not whole sectors. They do not
-cover WAVE audio files, CD-TEXT or multi-session TOC files.
-
-# WD33C93B controller and SC-98II adapter
-
-`tests/scsi/wd33c93b_test.c` exercises the independent B controller against
-physical-bus fixtures: fast-sync eligibility and programmed timing, latched
-RAF/revision and explicit protocol-fault termination, FFE direction status
-and 12-byte FIFO draining, Set IDI, Identify/tag/tag-ID wire order, and the
-Select-without-ATN service-required status for the command phase (`8Ah`).
-`tests/scsi/sc98_test.c` exercises the SC-98II board with that core.
-
-Configure either standalone directory with CMake (Debug or Release) and run
-its CTest target. The suites report `WD33C93B: 3524 checks, 0 failures` and
-`SC-98II: 1081 checks, 0 failures`. The board checks also cover the BIOS
-variant selectors, the None ROM address, and board operation without a mapping.
-These check the documented functional subset; they are not a conformance claim
-for every WD33C93B target-mode command, queued concurrent I/O, or nanosecond
-bus timing.
