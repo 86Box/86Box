@@ -96,6 +96,14 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
         row->addWidget(k.configure);
         tab->addLayout(row);
 
+        for (const auto &card : Models::Devices(pcmcia_card_get_device, pcmcia_card_get_internal_name, nullptr, 0)) {
+            /* A CompactFlash card is inserted with its image from the status bar. */
+            if (pcmcia_card_is_cf(card.id) && (card.id != pcmcia_card_type[s]))
+                continue;
+            k.card->addItem(card.name, card.id);
+            scSockets[s]->addDevice(card.dev, card.name);
+        }
+        k.card->setCurrentIndex(k.card->findData(pcmcia_card_type[s]));
         k.wanted = pcmcia_card_type[s]; /* listed by updateCards() */
 
         /* A network card links as an adapter of the Network settings does:
