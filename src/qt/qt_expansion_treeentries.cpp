@@ -36,6 +36,7 @@ extern "C" {
 #include <86box/cartridge.h>
 #include <86box/char.h>
 #include <86box/fdc_ext.h>
+#include <86box/hdc_ide.h>
 #include <86box/hdd.h>
 #include <86box/scsi.h>
 #include <86box/scsi_device.h>
@@ -985,6 +986,21 @@ ExpansionTreeBinding::addDrives(QVector<TreeEntry> &entries)
         others.last() = place.other;
         if (entry.empty)
             addOpens.insert({ entries[at].board, entries[at].row }, place.other);
+    }
+
+    /* A card left without IDE channels says so, as it does in the lists of
+       channels and when the settings are saved. */
+    bus_owner_t    owners[IDE_BUS_MAX];
+    ide_conflict_t conflicts[IDE_CONFLICTS_MAX];
+    int            conflictCount = 0;
+    const int      owned         = Harddrives::idePlan(owners, conflicts, &conflictCount);
+    for (int i = 0; i < conflictCount; i++) {
+        const auto card = cardNodes.constFind({ conflicts[i].device, conflicts[i].instance });
+        if (conflicts[i].onboard || card == cardNodes.cend())
+            continue;
+        auto &entry    = entries[*card];
+        entry.typeName = entry.value;
+        entry.value    = tr("%1 · %2").arg(entry.value, Harddrives::conflictText(i, owners, owned, conflicts, conflictCount));
     }
 }
 

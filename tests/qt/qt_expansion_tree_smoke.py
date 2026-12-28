@@ -64,7 +64,7 @@ PLUG = {
 ABSENT = {
     "plain": ["Onboard floppy controller |", "Onboard SCSI |"],
     "scsi_onboard": ["Onboard SCSI |"],
-    "ide": ["Always on for this machine on "],
+    "ide": ["Always on for this machine on ", " in use"],
     "ide_internal": ["Always on"],
     "ide_off": ["Always on", "Primary Master"],
     "ide_sound": ["(Onboard IDE 3) | Always on"],
@@ -195,6 +195,13 @@ hdc_2 = ide_ter
 hdc_3 = ide_qua
 """, ["Onboard controller (IDE 0/1) | Always on for this machine", "IDE 2:0 · Tertiary Master | Empty", "IDE 2:1 · Tertiary Slave | Empty",
       "IDE 3:0 · Quaternary Master | Empty", "IDE 3:1 · Quaternary Slave | Empty"]),
+    # A card whose channels another device has says so.
+    "ide_conflict": ("p55t2p4", """
+[Storage controllers]
+hdc_1 = xtide_at
+hdc_2 = ide_ter
+hdc_3 = ide_ter
+""", ["PC/AT XTIDE · XT-IDE: channels 0, 1 in use", "Tertiary IDE controller · ISA IDE #2: channels 2 in use", "IDE 2:0 · Tertiary Master | Empty"]),
     "ide_internal": ("portableiii", "\n[Storage controllers]\nhdc_1 = internal\n", ["IDE 0:0 · Primary Master"]),
     "ide_off": ("portableiii", "\n[Storage controllers]\nhdc_1 = none\n", []),
     # The IDE of an onboard sound chip goes with the sound. It is off by default,
