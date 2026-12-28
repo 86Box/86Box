@@ -56,6 +56,7 @@
 #    include <windows.h>
 #    include <io.h>
 #else
+#    include <sys/stat.h>
 #    include <unistd.h>
 #endif
 
@@ -1041,7 +1042,14 @@ tape_truncate(const tape_t *dev, uint64_t length)
     if (!SetFilePointerEx(fh, li, NULL, FILE_BEGIN) || !SetEndOfFile(fh))
         return -1;
 #else
-    if (ftruncate(fileno(dev->drv->fp), (off_t) length) != 0)
+    const int   fd = fileno(dev->drv->fp);
+    struct stat st;
+
+    /* A block device keeps its size. The end of data marker is enough there. */
+    if ((fstat(fd, &st) == 0) && S_ISBLK(st.st_mode))
+        return 0;
+
+    if (ftruncate(fd, (off_t) length) != 0)
         return -1;
 #endif
     return 0;
