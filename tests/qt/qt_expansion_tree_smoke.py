@@ -64,11 +64,12 @@ PLUG = {
 ABSENT = {
     "plain": ["Onboard floppy controller |", "Onboard SCSI |"],
     "scsi_onboard": ["Onboard SCSI |"],
-    "ide": ["Always on for this machine on "],
+    "ide": ["Always on for this machine on ", " in use"],
     "ide_internal": ["Always on"],
     "ide_off": ["Always on", "Primary Master"],
     "ide_sound": ["(Onboard IDE 3) | Always on"],
     "ide_sound_off": ["Quaternary Master"],
+    "memory_labels": ["ram simm72", "ram dimm"],
 }
 
 # What Settings must write when accepted.
@@ -170,6 +171,9 @@ serial2_device = char_modem
 lpt2_enabled = 1
 lpt2_device = lpt_dac
 """, ["LPT1 | ", "Parallel Line Internet Protocol"]),
+    "printer": ("p55t2p4", "\n[Ports (COM & LPT)]\nlpt1_device = pc_pr201\n", ["NEC PC-PR201 Printer"]),
+    # The sockets are named by the manual of the board.
+    "memory_labels": ("m5ata", "", [f"72-pin SIMM {n} | " for n in range(1, 5)] + ["168-pin DIMM | "]),
     # A built-in disk controller that is not selected is still listed.
     "fdc_none": ("p55t2p4", f"""
 [Storage controllers]
@@ -191,6 +195,13 @@ hdc_2 = ide_ter
 hdc_3 = ide_qua
 """, ["Onboard controller (IDE 0/1) | Always on for this machine", "IDE 2:0 · Tertiary Master | Empty", "IDE 2:1 · Tertiary Slave | Empty",
       "IDE 3:0 · Quaternary Master | Empty", "IDE 3:1 · Quaternary Slave | Empty"]),
+    # A card whose channels another device has says so.
+    "ide_conflict": ("p55t2p4", """
+[Storage controllers]
+hdc_1 = xtide_at
+hdc_2 = ide_ter
+hdc_3 = ide_ter
+""", ["PC/AT XTIDE · XT-IDE: channels 0, 1 in use", "Tertiary IDE controller · ISA IDE #2: channels 2 in use", "IDE 2:0 · Tertiary Master | Empty"]),
     "ide_internal": ("portableiii", "\n[Storage controllers]\nhdc_1 = internal\n", ["IDE 0:0 · Primary Master"]),
     "ide_off": ("portableiii", "\n[Storage controllers]\nhdc_1 = none\n", []),
     # The IDE of an onboard sound chip goes with the sound. It is off by default,
@@ -273,7 +284,8 @@ REMOVED = {
     "usb": ["USB Mouse", "USB Gamepad", "Mass Storage"],
 }
 
-CATEGORIES = {"ports": {"Standard Hayes-compliant Modem": "Network", "Parallel Line Internet Protocol": "Network",
+CATEGORIES = {"printer": {"NEC PC-PR201 Printer": "Printers"},
+              "ports": {"Standard Hayes-compliant Modem": "Network", "Parallel Line Internet Protocol": "Network",
                         "LPT DAC": "Sound"},
               "parallel": {"OnSpec 90c26": "Storage controllers", "BackPack": "Storage controllers", "EPAT": "Storage controllers",
                            "Ditto": "Tape drives"}}

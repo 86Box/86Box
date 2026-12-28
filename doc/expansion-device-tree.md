@@ -156,6 +156,7 @@ Most of the code lists what a page or the core says. This is what it works out i
 | Primary to Quaternary, Master and Slave | `placeName()` | From the IDE channel number. |
 | Free places of a controller | `addDrives()` | From `populateBusChannels()` and `ControllerGroups`. IDE and ATAPI share their places, so each is listed once. |
 | Built-in controllers that are not selected | `addOnboard()` | Selected ones come from `ControllerGroups`, with their drives. The floppy controller has the same text on every machine, see [Onboard controllers](#onboard-controllers). |
+| IDE cards without a free channel | `addDrives()` | From `Harddrives::idePlan()`, in the words of `conflictText()`. |
 | Whether onboard IDE can be turned off | `addDrives()` | From `MACHINE_IDE_INTERNAL`, as in `ide_plan()`. |
 | Network cards on a port | `addPorts()`, `portChoices()` | By the flag of the card and its `ConfiguredPort()`. |
 | USB speakers | `addUsb()`, `portChoices()` | They are sound cards with `DEVICE_USB`, and take the first free sound card list. |
@@ -210,15 +211,12 @@ These get in the way today. The cause is in shared code or in the data, so each 
 - **The keyboard connector** is worked out from the machine flags and the board layout. The core could state it.
 - **Links of PLIP, the modem and PC Cards:** PLIP and the modem are set to SLiRP when the machine starts, which the settings cannot query. PC Cards keep their link settings apart from the other network cards.
 - **Floppy drive numbering** on the controller is left for a separate change.
-- **Biostar M5ATA:** a memory socket is labelled "ram simm72", which comes from its layout.
-- **The PC-98 printer** (`lpt_prt_pr201_device`) is missing from `SettingsPorts::deviceFamily()`, so it is not listed among the printers.
 
 ### Onboard controllers
 
 - **The floppy controller cannot always be turned off.** Some machines only add theirs when Internal is selected, but the Super I/O chips add one in any case. The tree cannot tell which applies, so it says "Not selected (may still be active)". With a card selected, the drives are shown on the card, though the onboard controller may have the first four.
 - **No flag tells which machines have a floppy controller.** `MACHINE_FDC` is missing from many that do, so the entry is shown on all of them, except the PC-98, which always uses its own.
 - **Onboard IDE is always on**, except on the machines with `MACHINE_IDE_INTERNAL`. None in the list of controllers does not turn it off, so the tree says "Always on for this machine". That of a built-in sound chip goes with the sound.
-- **An IDE card left without a free channel** is only pointed out in the channel list of the drive dialogs, not in the tree.
 - **SCSI buses are numbered in the order the controllers start.** Without the onboard one, its drives go to the next controller, and those of that one may be left without any. To avoid this, a drive would have to be stored with its controller.
 
 ## Future directions
