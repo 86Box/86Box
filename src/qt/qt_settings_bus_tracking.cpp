@@ -159,7 +159,6 @@ SettingsBusTracking::next_free_xta_channel()
     return ret;
 }
 
-/* The first free usable channel on a board with a controller. */
 uint8_t
 SettingsBusTracking::next_free_ide_channel()
 {
