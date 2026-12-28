@@ -2828,7 +2828,7 @@ cpu_set(void)
             } else
                 cpu_exec = exec386_2386;
     } else if (cpu_s->cpu_type >= CPU_286)
-        cpu_exec = exec386_2386;
+        cpu_exec = cpu_override_interpreter ? exec386 : exec386_2386;
     else if (is_nec && cpu_legacy_808x)
         cpu_exec = execvx0;
     else if (!is186 || is_nec)
