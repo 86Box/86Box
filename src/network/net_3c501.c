@@ -494,16 +494,15 @@ elnkSoftReset(threec501_t *dev)
 }
 
 /**
- * Write incoming data into the packet buffer.
+ * Write incoming data into the packet buffer. fLoopback is set for the card's
+ * own transmit in loopback mode, and not for a frame from the network.
  */
 static int
-elnkReceiveLocked(void *priv, uint8_t *src, int size)
+elnkReceiveLocked(threec501_t *dev, uint8_t *src, int size, bool fLoopback)
 {
-    threec501_t *dev     = (threec501_t *) priv;
-    int          is_padr = 0;
-    int          is_bcast = 0;
-    int          is_mcast = 0;
-    bool         fLoopback = dev->RcvCmd.adr_match == EL_BCTL_LOOPBACK;
+    int is_padr  = 0;
+    int is_bcast = 0;
+    int is_mcast = 0;
 
     union {
         uint8_t     RcvStatNewReg;
@@ -675,7 +674,7 @@ elnkNetReceive(void *priv, uint8_t *src, int size)
     if (!dev->fRcvArmed || ((tsc - dev->tsRcvArmed) < (elnkWireTime(MAX(size, 60)) >> 32)))
         return 0;
 
-    return elnkReceiveLocked(dev, src, size);
+    return elnkReceiveLocked(dev, src, size, false);
 }
 
 /**
@@ -725,7 +724,7 @@ elnkAsyncTransmit(void *priv)
         if (elnkIsLinkUp(dev) || fLoopback) {
             if (cb <= MAX_FRAME) {
                 if (fLoopback) {
-                    elnkReceiveLocked(dev, &dev->abPacketBuf[ELNK_GP(dev)], cb);
+                    elnkReceiveLocked(dev, &dev->abPacketBuf[ELNK_GP(dev)], cb, fLoopback);
                 } else {
 #ifdef ENABLE_3COM501_LOG
                     threec501_log("3Com501: elnkAsyncTransmit: transmit loopbuf xmit pos = %d\n", cb);

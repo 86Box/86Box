@@ -656,6 +656,84 @@ test_loopback(void)
     stop();
 }
 
+/* What is wrong with a frame that is looped back shows in its status, in every
+ * address mode, with a cable or without one. */
+static void
+test_loopback_errors(void)
+{
+    static const struct {
+        int     len;
+        uint8_t bad_fcs;
+        uint8_t status;
+    } sent[4] = {
+        { 60, 0x00, 0x30 }, /* A good frame, */
+        { 59, 0x00, 0x18 }, /* one that is too short, */
+        { 60, 0x02, 0x12 }, /* one with a bad FCS, */
+        { 59, 0x02, 0x1a }  /* and one with both. */
+    };
+
+    for (int down = 0; down < 2; down++) {
+        start();
+        if (down)
+            set_link(NET_LINK_DOWN);
+        for (int mode = 0x40; mode <= 0xc0; mode += 0x40) {
+            for (int i = 0; i < 4; i++) {
+                out(6, 0x20 | 0x08 | 0x02 | mode);
+                load(sent[i].len);
+                for (int j = 0; j < sent[i].len; j++)
+                    out(15, frame[j]);
+                load(sent[i].len);
+                out(10, 0);
+                out(14, AUX_LOOP | sent[i].bad_fcs);
+                CHECK((in(1) & 0x08) && irq_line);
+                CHECK(received() == sent[i].len);
+                CHECK(in(6) == sent[i].status);
+            }
+        }
+        CHECK(frames_sent == 0);
+        stop();
+    }
+}
+
+/* A short frame from the network is padded, and never has a bad FCS. */
+static void
+test_short_frame(void)
+{
+    start();
+    for (int mode = 0x40; mode <= 0xc0; mode += 0x40) {
+        out(6, 0x20 | 0x08 | 0x02 | mode);
+        out(14, AUX_SYS);
+        out(10, 0);
+        out(14, AUX_RCV | 0x02);
+        CHECK(arrive(frame, 40));
+        CHECK(irq_line && (received() == 60));
+        CHECK(in(6) == 0x30);
+    }
+
+    /* Also if it comes in loopback mode, after a frame that was not for us. */
+    load(60);
+    out(15, 0x04);
+    load(60);
+    out(10, 0);
+    out(14, AUX_LOOP | 0x02);
+    CHECK((in(1) & 0x08) && !irq_line && (received() == 0));
+    CHECK(arrive(frame, 40));
+    CHECK(irq_line && (received() == 60));
+    CHECK(in(6) == 0x30);
+
+    /* None comes without a cable. */
+    set_link(NET_LINK_DOWN);
+    for (int mode = 0x40; mode <= 0xc0; mode += 0x40) {
+        out(6, 0x20 | mode);
+        out(14, AUX_SYS);
+        out(10, 0);
+        out(14, AUX_RCV);
+        CHECK(!arrive(frame, 40));
+        CHECK(!irq_line && (received() == 0));
+    }
+    stop();
+}
+
 static void
 test_dma(void)
 {
@@ -790,6 +868,8 @@ main(void)
     test_address_filter();
     test_frame_data();
     test_loopback();
+    test_loopback_errors();
+    test_short_frame();
     test_dma();
     test_link();
     test_no_cable();
