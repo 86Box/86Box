@@ -63,6 +63,7 @@ typedef int sock_t;
 #include "x87_sf.h"
 #include "x87.h"
 #include "x87_ops_conv.h"
+#include <86box/config.h>
 #include <86box/device.h>
 #include <86box/timer.h>
 #include <86box/fdd.h>
@@ -79,6 +80,7 @@ typedef int sock_t;
 #include <86box/mem.h>
 #include <86box/usb.h>
 #include <86box/mouse.h>
+#include <86box/network.h>
 #include <86box/gameport.h>
 #include <86box/path.h>
 #include <86box/pci.h>
@@ -954,6 +956,22 @@ cmd_info(void)
         sb_printf(&resp, "%s{\"drive\":%d,\"file\":", first ? "" : ",", i);
         sb_json_string(&resp, cdrom[i].image_path);
         sb_printf(&resp, "}");
+        first = 0;
+    }
+    sb_printf(&resp, "],\"net\":[");
+    first = 1;
+    for (int i = 0; i < NET_CARD_MAX; i++) {
+        if (!network_dev_available(i))
+            continue;
+        sb_printf(&resp, "%s{\"card\":%d,\"model\":", first ? "" : ",", i);
+        sb_json_string(&resp, network_card_get_internal_name(net_cards_conf[i].device_num));
+        const uint8_t *mac = network_get_mac(i);
+        if (mac != NULL)
+            sb_printf(&resp, ",\"mac\":\"%02x:%02x:%02x:%02x:%02x:%02x\"", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+        else
+            sb_printf(&resp, ",\"mac\":null");
+        sb_printf(&resp, ",\"type\":\"%s\"", network_type_get_internal_name(net_cards_conf[i].net_type));
+        sb_printf(&resp, ",\"connected\":%s}", network_is_connected(i) ? "true" : "false");
         first = 0;
     }
     sb_printf(&resp, "],\"serial\":[");
@@ -3665,6 +3683,20 @@ handle_request(char *line)
                 respond_error("cannot use the image");
         } else
             respond_error("usage: pccard <a-d> eject | card <internal name> | cf <image path>");
+    } else if (!strcmp(argv[0], "net") && (argc == 4) && !strcmp(argv[1], "link") &&
+               (!strcmp(argv[3], "on") || !strcmp(argv[3], "off"))) {
+        /* net link <card> on|off: "Connected" in the network card's status bar menu */
+        char     *end;
+        const long id = strtol(argv[2], &end, 0);
+        const int on = !strcmp(argv[3], "on");
+        if ((end == argv[2]) || *end || (id < 0) || (id >= NET_CARD_MAX) || !network_dev_available((int) id))
+            respond_error("no such network card");
+        else {
+            network_connect((int) id, on);
+            ui_sb_update_icon_state(SB_NETWORK | (int) id, !on);
+            config_save();
+            respond_ok_time();
+        }
     } else if (!strcmp(argv[0], "reset") && (argc == 2) && !strcmp(argv[1], "hard")) {
         pc_reset_hard();
         respond_ok_time();

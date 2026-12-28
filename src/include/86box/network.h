@@ -226,6 +226,8 @@ extern int net_tap_prepare(void);
 
 extern void            network_connect(int id, int connect);
 extern int             network_is_connected(int id);
+extern const uint8_t  *network_get_mac(int id);
+extern const char     *network_type_get_internal_name(int net_type);
 extern int             network_dev_available(int);
 extern int             network_dev_to_id(char *);
 extern int             network_card_available(int);
