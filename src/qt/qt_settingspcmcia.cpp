@@ -131,6 +131,10 @@ SettingsPcmcia::SettingsPcmcia(QWidget *parent)
 
 SettingsPcmcia::~SettingsPcmcia()
 {
+    /* The choice no longer applies once the dialog closes; the saved settings
+       decide again. */
+    pcmcia_usb_card_pending = -1;
+
     delete scController;
     for (uint8_t i = 0; i < PCMCIA_SOCKETS; ++i)
         delete scSockets[i];
@@ -301,13 +305,6 @@ SettingsPcmcia::updateUsbBus()
     pcmcia_usb_card_pending = usb;
     if (machineId >= 0)
         emit usbBusChanged(machineId);
-}
-
-/* The choice no longer applies once the dialog closes; the saved settings
-   decide again. */
-SettingsPcmcia::~SettingsPcmcia()
-{
-    pcmcia_usb_card_pending = -1;
 }
 
 /* The card in socket s is the same one but its settings (its own, or a
