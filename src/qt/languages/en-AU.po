@@ -9,7 +9,6 @@ msgstr ""
 "X-Language: en_AU\n"
 "X-Source-Language: en_US\n"
 
-# These entries intentionally retain US wording instead of en-GB spelling.
 msgid "Program"
 msgstr "Program"
 
