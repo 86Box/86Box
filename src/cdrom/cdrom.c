@@ -127,10 +127,6 @@ static char *               cdrom_modes[4]        = { "Mode 1", "Mode 2", "CD-I/
 static uint8_t              cdrom_mode_masks[14]  = { 0x0f, 0x00, 0x01, 0x02, 0x04, 0x08, 0x00, 0x00,
                                                       0x05, 0x05, 0x04, 0x04, 0x0c, 0x0c };
 
-static uint8_t              status_codes[2][16]   = { { 0x13, 0x15, 0x15, 0x15, 0x12, 0x11, 0x13, 0x13,
-                                                        0x12, 0x15, 0x15, 0x15, 0x15, 0x15, 0x15, 0x15 },
-                                                      { 0x00, 0x00, 0x00, 0x00, 0x15, 0x11, 0x00, 0x00,
-                                                        0x15, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } };
 static int                  mult                  = 1;
 static int                  part                  = 0;
 static int                  ecc_diff              = 288;
@@ -2823,10 +2819,22 @@ cdrom_audio_pause_resume(cdrom_t *dev, const uint8_t resume)
 uint8_t
 cdrom_get_current_status(const cdrom_t *dev)
 {
-    const uint8_t ret = status_codes[dev->is_chinon]
-                                    [dev->cd_status & CD_STATUS_MASK];
+    switch (dev->cd_status & CD_STATUS_MASK) {
+        case CD_STATUS_PLAYING:
+            return 0x11;
 
-    return ret;
+        case CD_STATUS_PAUSED:
+        case CD_STATUS_HOLD:
+            return dev->is_chinon ? 0x15 : 0x12;
+
+        case CD_STATUS_EMPTY:
+        case CD_STATUS_STOPPED:
+        case CD_STATUS_PLAYING_COMPLETED:
+            return dev->is_chinon ? 0x00 : 0x13;
+
+        default:
+            return dev->is_chinon ? 0x00 : 0x15;
+    }
 }
 
 /* Policenauts waits for relative Q time to decrease after the logo jingle.
