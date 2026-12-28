@@ -268,7 +268,7 @@ figs_defaults(upd7220_t *g)
     g->figs.gd   = 0;
     g->figs.dc   = 0;
     g->figs.d    = 8;
-    g->figs.d1   = 0xffff;
+    g->figs.d1   = 0x3fff;
     g->figs.d2   = 8;
     g->figs.dm   = 0xffff;
 }
@@ -765,9 +765,8 @@ figure_step(upd7220_t *g)
                 g->figs.dir = (uint8_t) ((base & 1)
                                              ? ((d < 0) ? ((base + 1) & 7) : base)
                                              : ((d < 0) ? base : ((base + 1) & 7)));
-                /* The FIGS default is -1. A supplied D1 is unsigned for vectors. */
-                int32_t d1 = g->figs.d1 == 0xffff ? -1 : (int32_t) g->figs.d1;
-                g->work_error += d < 0 ? d1 : sext14(g->figs.d2);
+                /* Bit 13 of the sum selects the next vector step. */
+                g->work_error = sext14((uint16_t) (d + (d < 0 ? g->figs.d1 : g->figs.d2)));
                 next_pixel(g, g->figs.dir);
                 break;
             }
