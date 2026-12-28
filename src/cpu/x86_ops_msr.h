@@ -1,6 +1,9 @@
 static int
 opRDTSC(UNUSED(uint32_t fetchdat))
 {
+#ifdef USE_DYNAREC
+    dyn_sync(DYN_ST_SYNC_TSC);
+#endif
     if (!cpu_has_feature(CPU_FEATURE_RDTSC)) {
         cpu_state.pc = cpu_state.oldpc;
         x86illegal();

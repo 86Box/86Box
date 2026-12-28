@@ -17,6 +17,7 @@
 #include "x86seg_common.h"
 #include "x87_sf.h"
 #include "x87.h"
+#include "x87_ops_conv.h"
 #include "386_common.h"
 #include "softfloat3e/config.h"
 #include "softfloat3e/fpu_trans.h"
@@ -68,13 +69,40 @@ x87_gettag(void)
             ret |= X87_TAG_EMPTY << (c * 2);
         else if (cpu_state.tag[c] & TAG_UINT64)
             ret |= 2 << (c * 2);
-        else if (cpu_state.ST[c] == 0.0 && !cpu_state.ismmx)
+        else if (cpu_state.ismmx)
+            ret |= 2 << (c * 2); /* an MMX register's exponent is FFFF: special */
+        else if (cpu_state.ST[c] == 0.0)
             ret |= X87_TAG_ZERO << (c * 2);
         else
             ret |= X87_TAG_VALID << (c * 2);
     }
 
     return ret;
+}
+
+/* Copies the x87 significands to the MMX registers they alias */
+void
+x87_mmx_alias(void)
+{
+    for (uint8_t c = 0; c < 8; c++) {
+        if (!(cpu_state.tag[c] & TAG_VALID) || (cpu_state.tag[c] & TAG_DENORMAL))
+            continue;
+        if (cpu_state.tag[c] & TAG_UINT64) {
+            uint64_t m = cpu_state.MM[c].q;
+
+            if ((int64_t) m < 0)
+                m = 0 - m;
+            if (m)
+                while (!(m >> 63))
+                    m <<= 1;
+            cpu_state.MM[c].q = m;
+        } else {
+            x87_conv_t t;
+
+            x87_to80(cpu_state.ST[c], &t);
+            cpu_state.MM[c].q = t.eind.ll;
+        }
+    }
 }
 
 void
@@ -226,8 +254,12 @@ FPU_handle_NaN64(extFloat80_t a, float64 b, extFloat80_t *r, struct softfloat_st
     return 0;
 }
 
-struct softfloat_status_t
-i387cw_to_softfloat_status_word(uint16_t control_word)
+/* Cached softfloat status and its control word */
+uint32_t                  x87_sf_status_cw = 0x10000;
+struct softfloat_status_t x87_sf_status_tpl;
+
+void
+x87_sf_status_fill(uint16_t control_word)
 {
     struct softfloat_status_t status;
     int                   precision = control_word & FPU_CW_PC;
@@ -256,7 +288,8 @@ i387cw_to_softfloat_status_word(uint16_t control_word)
     status.softfloat_suppressException          = 0;
     status.softfloat_exceptionMasks             = control_word & FPU_CW_Exceptions_Mask;
     status.softfloat_denormals_are_zeros        = 0;
-    return status;
+    x87_sf_status_tpl = status;
+    x87_sf_status_cw  = control_word;
 }
 
 int
@@ -395,7 +428,7 @@ FPU_exception_record(uint16_t exceptions, int store)
    exceptions masked, or only precision unmasked) raises it once the write
    is done (FPU_store_done): a faulting write leaves the status as it was. */
 uint16_t
-FPU_exception(UNUSED(uint32_t fetchdat), uint16_t exceptions, int store)
+FPU_exception_full(UNUSED(uint32_t fetchdat), uint16_t exceptions, int store)
 {
     const int was_es = fpu_state.swd & FPU_SW_Summary;
     uint16_t  raised = (exceptions & FPU_SW_Exceptions_Mask) & ~fpu_state.cwd & FPU_CW_Exceptions_Mask;

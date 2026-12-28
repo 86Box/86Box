@@ -40,6 +40,19 @@
 #include "x86seg.h"
 #include "x86seg_common.h"
 #include "386_common.h"
+#ifndef OPS_286_386
+void pmoderetf_body(int is32, uint16_t off);
+void pmodeiret_body(int is32);
+void taskswitch286_body(uint16_t seg, uint16_t *segdat, int is32);
+#endif
+#ifdef USE_DYNAREC
+#    include <86box/dynarec_stats.h>
+#    define DYN_SYNC(i) dyn_sync(i)
+#    define DYN_PMINT(num, soft) dyn_pmint(num, soft)
+#else
+#    define DYN_SYNC(i)
+#    define DYN_PMINT(num, soft)
+#endif
 
 #ifdef OPS_286_386
 #define  seg_readmembl  readmembl_2386
@@ -251,6 +264,7 @@ x86_doabrt_2386(int x86_abrt)
 x86_doabrt(int x86_abrt)
 #endif
 {
+    DYN_SYNC(DYN_ST_SYNC_FAULT);
     cpu_state.pc             = cpu_state.oldpc;
     cpu_state.seg_cs.access  = (oldcpl << 5) | 0x80;
     cpu_state.seg_cs.ar_high = 0x10;
@@ -1743,7 +1757,7 @@ void
 #ifdef OPS_286_386
 pmoderetf_2386(int is32, uint16_t off)
 #else
-pmoderetf(int is32, uint16_t off)
+pmoderetf_body(int is32, uint16_t off)
 #endif
 {
     uint16_t      segdat[4];
@@ -2056,6 +2070,16 @@ pmoderetf(int is32, uint16_t off)
         cycles -= timing_retf_pm_outer;
     }
 }
+
+#ifndef OPS_286_386
+/* Far return, then the #AC status update */
+void
+pmoderetf(int is32, uint16_t off)
+{
+    pmoderetf_body(is32, off);
+    cpu_ac_status_update();
+}
+#endif
 
 #if !defined(OPS_286_386) && defined(USE_DYNAREC)
 /* The far CALL, far RET and far JMP of recompiled code in protected mode
@@ -2405,6 +2429,7 @@ pmodeint(int num, int soft)
     uint16_t      old_status;
     int           load_order;
 
+    DYN_PMINT(num, soft);
     if ((cpu_state.eflags & VM_FLAG) && (IOPL != 3) && soft && !x86_int_sw_iopl_exempt) {
         x86seg_log("V86 banned int\n");
         x86gpf("pmodeint(): V86 banned int", 0);
@@ -2779,7 +2804,7 @@ void
 #ifdef OPS_286_386
 pmodeiret_2386(int is32)
 #else
-pmodeiret(int is32)
+pmodeiret_body(int is32)
 #endif
 {
     uint16_t      newss;
@@ -3127,6 +3152,16 @@ pmodeiret(int is32)
         cpu_state.eflags = (cpu_state.eflags & (uint16_t) ~eflagmask) |
                            ((tempflags >> 16) & eflagmask);
 }
+
+#ifndef OPS_286_386
+/* Protected-mode IRET, then the #AC status update */
+void
+pmodeiret(int is32)
+{
+    pmodeiret_body(is32);
+    cpu_ac_status_update();
+}
+#endif
 
 /* After a task switch, "IF EIP not within code segment limit THEN #GP(0)";
    the 386, Intel486 and Pentium books raise #TS(0) for CALL instead. */
@@ -3561,7 +3596,7 @@ void
 #ifdef OPS_286_386
 taskswitch286_2386(uint16_t seg, uint16_t *segdat, int is32)
 #else
-taskswitch286(uint16_t seg, uint16_t *segdat, int is32)
+taskswitch286_body(uint16_t seg, uint16_t *segdat, int is32)
 #endif
 {
     const int    ext = task_ext;
@@ -3740,6 +3775,16 @@ taskswitch286(uint16_t seg, uint16_t *segdat, int is32)
 #endif
     }
 }
+
+#ifndef OPS_286_386
+/* Task switch, then the #AC status update */
+void
+taskswitch286(uint16_t seg, uint16_t *segdat, int is32)
+{
+    taskswitch286_body(seg, segdat, is32);
+    cpu_ac_status_update();
+}
+#endif
 
 void
 #ifdef OPS_286_386

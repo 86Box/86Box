@@ -483,6 +483,8 @@ ropFF_16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
             uop_MEM_STORE_IMM_16(ir, IREG_SS_base, sp_reg, op_pc + 1);
             SUB_SP(ir, 2);
             uop_MOVZX(ir, IREG_pc, src_reg);
+            codegen_call_ret_pc = (op_pc + 1) & 0xffff;
+            codegen_call_ret_ok = 1;
             return -1;
 
         case 0x18: /*CALL far*/
@@ -609,6 +611,8 @@ ropFF_32(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
             uop_MEM_STORE_IMM_32(ir, IREG_SS_base, sp_reg, op_pc + 1);
             SUB_SP(ir, 4);
             uop_MOV(ir, IREG_pc, src_reg);
+            codegen_call_ret_pc = op_pc + 1;
+            codegen_call_ret_ok = 1;
             return -1;
 
         case 0x18: /*CALL far*/

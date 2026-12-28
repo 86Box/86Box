@@ -65,6 +65,23 @@ host_x86_CVTSD2SI_REG64_XREG(codeblock_t *block, int dst_reg, int src_reg)
     emit_rr(block, 0xf2, 1, 0, 2, 0x0f2d, dst_reg, src_reg); /*CVTSD2SI dst_reg, src_reg*/
 }
 void
+host_x86_CVTTSD2SI_REG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0xf2, 0, 0, 2, 0x0f2c, dst_reg, src_reg); /*CVTTSD2SI dst_reg, src_reg*/
+}
+void
+host_x86_CVTTSD2SI_REG64_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0xf2, 1, 0, 2, 0x0f2c, dst_reg, src_reg); /*CVTTSD2SI dst_reg, src_reg*/
+}
+void
+host_x86_ROUNDSD_XREG_XREG_IMM(codeblock_t *block, int dst_reg, int src_reg, uint8_t imm_data)
+{
+    codegen_alloc_bytes(block, 6);
+    codegen_addbyte4(block, 0x66, 0x0f, 0x3a, 0x0b);
+    codegen_addbyte2(block, 0xc0 | src_reg | (dst_reg << 3), imm_data); /*ROUNDSD dst_reg, src_reg, imm_data*/
+}
+void
 host_x86_CVTSD2SS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
 {
     codegen_alloc_bytes(block, 4);
@@ -471,6 +488,54 @@ host_x86_PMULLW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
     codegen_addbyte4(block, 0x66, 0x0f, 0xd5, 0xc0 | src_reg | (dst_reg << 3)); /*PMULLW dst_reg, src_reg*/
 }
 
+void
+host_x86_PSLLW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_alloc_bytes(block, 4);
+    codegen_addbyte4(block, 0x66, 0x0f, 0xf1, 0xc0 | src_reg | (dst_reg << 3)); /*PSLLW dst_reg, src_reg*/
+}
+void
+host_x86_PSLLD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_alloc_bytes(block, 4);
+    codegen_addbyte4(block, 0x66, 0x0f, 0xf2, 0xc0 | src_reg | (dst_reg << 3)); /*PSLLD dst_reg, src_reg*/
+}
+void
+host_x86_PSLLQ_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_alloc_bytes(block, 4);
+    codegen_addbyte4(block, 0x66, 0x0f, 0xf3, 0xc0 | src_reg | (dst_reg << 3)); /*PSLLQ dst_reg, src_reg*/
+}
+void
+host_x86_PSRAW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_alloc_bytes(block, 4);
+    codegen_addbyte4(block, 0x66, 0x0f, 0xe1, 0xc0 | src_reg | (dst_reg << 3)); /*PSRAW dst_reg, src_reg*/
+}
+void
+host_x86_PSRAD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_alloc_bytes(block, 4);
+    codegen_addbyte4(block, 0x66, 0x0f, 0xe2, 0xc0 | src_reg | (dst_reg << 3)); /*PSRAD dst_reg, src_reg*/
+}
+void
+host_x86_PSRLW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_alloc_bytes(block, 4);
+    codegen_addbyte4(block, 0x66, 0x0f, 0xd1, 0xc0 | src_reg | (dst_reg << 3)); /*PSRLW dst_reg, src_reg*/
+}
+void
+host_x86_PSRLD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_alloc_bytes(block, 4);
+    codegen_addbyte4(block, 0x66, 0x0f, 0xd2, 0xc0 | src_reg | (dst_reg << 3)); /*PSRLD dst_reg, src_reg*/
+}
+void
+host_x86_PSRLQ_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_alloc_bytes(block, 4);
+    codegen_addbyte4(block, 0x66, 0x0f, 0xd3, 0xc0 | src_reg | (dst_reg << 3)); /*PSRLQ dst_reg, src_reg*/
+}
 void
 host_x86_PSLLW_XREG_IMM(codeblock_t *block, int dst_reg, int shift)
 {

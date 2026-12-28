@@ -552,14 +552,18 @@
         return cpu_state.abrt || smi_line;                                                                        \
     }
 
+/*REP CMPS and SCAS: runs elements until the string ends or the cycles are spent.*/
 #define REP_OPS_CMPS_SCAS(size, CNT_REG, SRC_REG, DEST_REG, FV)                                                   \
     static int opREP_CMPSB_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int tempz;                                                                                                \
+        int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
+        if (trap)                                                                                                 \
+            cycles_end = cycles + 1;                                                                              \
         addr64 = addr64_2 = 0x00000000;                                                                           \
                                                                                                                   \
         tempz = FV;                                                                                               \
-        if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
+        while ((CNT_REG > 0) && (FV == tempz)) {                                                                  \
             uint8_t temp, temp2;                                                                                  \
                                                                                                                   \
             SEG_CHECK_READ(&cpu_state.seg_es);                                                                    \
@@ -594,6 +598,8 @@
             cycles -= is486 ? 7 : 9;                                                                              \
             setsub8(temp2, temp);                                                                                 \
             tempz = (ZF_SET()) ? 1 : 0;                                                                           \
+            if ((cycles < cycles_end) || smi_line)                                                                \
+                break;                                                                                            \
         }                                                                                                         \
         if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
             CPU_BLOCK_END();                                                                                      \
@@ -605,11 +611,14 @@
     static int opREP_CMPSW_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int tempz;                                                                                                \
+        int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
+        if (trap)                                                                                                 \
+            cycles_end = cycles + 1;                                                                              \
         addr64a[0] = addr64a[1] = 0x00000000;                                                                     \
         addr64a_2[0] = addr64a_2[1] = 0x00000000;                                                                 \
                                                                                                                   \
         tempz = FV;                                                                                               \
-        if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
+        while ((CNT_REG > 0) && (FV == tempz)) {                                                                  \
             uint16_t temp, temp2;                                                                                 \
                                                                                                                   \
             SEG_CHECK_READ(&cpu_state.seg_es);                                                                    \
@@ -644,6 +653,8 @@
             cycles -= is486 ? 7 : 9;                                                                              \
             setsub16(temp2, temp);                                                                                \
             tempz = (ZF_SET()) ? 1 : 0;                                                                           \
+            if ((cycles < cycles_end) || smi_line)                                                                \
+                break;                                                                                            \
         }                                                                                                         \
         if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
             CPU_BLOCK_END();                                                                                      \
@@ -655,11 +666,14 @@
     static int opREP_CMPSL_##size(UNUSED(uint32_t fetchdat))                                                      \
     {                                                                                                             \
         int tempz;                                                                                                \
+        int cycles_end = cycles - ((is386 && cpu_use_dynarec) ? 1000 : 100);                                      \
+        if (trap)                                                                                                 \
+            cycles_end = cycles + 1;                                                                              \
         addr64a[0] = addr64a[1] = addr64a[2] = addr64a[3] = 0x00000000;                                           \
         addr64a_2[0] = addr64a_2[1] = addr64a_2[2] = addr64a_2[3] = 0x00000000;                                   \
                                                                                                                   \
         tempz = FV;                                                                                               \
-        if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
+        while ((CNT_REG > 0) && (FV == tempz)) {                                                                  \
             uint32_t temp, temp2;                                                                                 \
                                                                                                                   \
             SEG_CHECK_READ(&cpu_state.seg_es);                                                                    \
@@ -694,6 +708,8 @@
             cycles -= is486 ? 7 : 9;                                                                              \
             setsub32(temp2, temp);                                                                                \
             tempz = (ZF_SET()) ? 1 : 0;                                                                           \
+            if ((cycles < cycles_end) || smi_line)                                                                \
+                break;                                                                                            \
         }                                                                                                         \
         if ((CNT_REG > 0) && (FV == tempz)) {                                                                     \
             CPU_BLOCK_END();                                                                                      \

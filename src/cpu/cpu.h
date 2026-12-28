@@ -352,6 +352,8 @@ typedef struct {
    bails to the interpreter for it (other FPU arith always rounds to
    nearest); such blocks must not be reused once RC changes. */
 #define CPU_STATUS_FPU_RC_NZ (1 << 6)
+/* #AC armed: EFLAGS.AC, CR0.AM and CPL 3 together. */
+#define CPU_STATUS_AC        (1 << 7)
 #define CPU_STATUS_FLAGS 0xff
 
 /*If the cpu_state.flags below are set in cpu_cur_status, they must be set in block->status.

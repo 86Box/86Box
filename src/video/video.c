@@ -792,18 +792,19 @@ void
 destroy_bitmap(bitmap_t *b)
 {
     if ((b != NULL) && (b->dat != NULL))
-        free(b->dat);
+        free(b->dat - b->w);
 
     if (b != NULL)
         free(b);
 }
 
+/* Creates a bitmap with a hidden guard line above and below it; dat is the first visible line. */
 bitmap_t *
 create_bitmap(int x, int y)
 {
     bitmap_t *b = calloc(1, sizeof(bitmap_t));
 
-    b->dat = calloc((size_t) x * y, 4);
+    b->dat = (uint32_t *) calloc((size_t) x * (y + 2), 4) + x;
     for (int c = 0; c < y; c++)
         b->line[c] = &(b->dat[c * x]);
     b->w = x;

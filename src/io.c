@@ -33,6 +33,12 @@
 #include <86box/m_amstrad.h>
 #include <86box/pci.h>
 #include <86box/sio.h>
+#ifdef USE_DYNAREC
+#    include <86box/dynarec_stats.h>
+#    define DYN_SYNC(i) dyn_sync(i)
+#else
+#    define DYN_SYNC(i)
+#endif
 
 #define NPORTS 65536 /* PC/AT supports 64K ports */
 
@@ -512,6 +518,7 @@ inb(uint16_t port)
     io_t   *p;
 #endif
 
+    DYN_SYNC(DYN_ST_SYNC_IO);
     io_port = port;
     io_cycle = 1;
     io_cycle_smi = 0;
@@ -550,6 +557,7 @@ outb(uint16_t port, uint8_t val)
 #endif
 
     cpu_pc98_io_wait(port, 1);
+    DYN_SYNC(DYN_ST_SYNC_IO);
     io_port = port;
     io_cycle = 1;
     io_cycle_smi = 0;
@@ -617,6 +625,7 @@ inw(uint16_t port)
     uint8_t  ret8[2];
 
     cpu_pc98_io_wait(port, 2);
+    DYN_SYNC(DYN_ST_SYNC_IO);
     io_port = port;
     io_cycle = 1;
     io_cycle_smi = 0;
@@ -714,6 +723,7 @@ outw(uint16_t port, uint16_t val)
 #endif
 
     cpu_pc98_io_wait(port, 2);
+    DYN_SYNC(DYN_ST_SYNC_IO);
     io_port = port;
     io_cycle = 1;
     io_cycle_smi = 0;
@@ -799,6 +809,7 @@ inl(uint16_t port)
 #endif
 
     cpu_pc98_io_wait(port, 4);
+    DYN_SYNC(DYN_ST_SYNC_IO);
     io_port = port;
     io_cycle = 1;
     io_cycle_smi = 0;
@@ -922,6 +933,7 @@ outl(uint16_t port, uint32_t val)
 #endif
 
     cpu_pc98_io_wait(port, 4);
+    DYN_SYNC(DYN_ST_SYNC_IO);
     io_port = port;
     io_cycle = 1;
     io_cycle_smi = 0;

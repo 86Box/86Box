@@ -2409,6 +2409,7 @@ sysexit(UNUSED(uint32_t fetchdat))
     x386_common_log("             EFLAGS=%04X%04X/%i 32=%i/%i ECX=%08X EDX=%08X abrt=%02X\n", cpu_state.eflags, cpu_state.flags, !!trap, !!use32, !!stack32, ECX, EDX, cpu_state.abrt);
 #endif
 
+    cpu_ac_status_update();
     return 1;
 }
 

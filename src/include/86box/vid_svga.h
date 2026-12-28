@@ -407,6 +407,7 @@ extern void     xga_recalctimings(svga_t *svga);
 
 extern uint32_t svga_decode_addr(svga_t *svga, uint32_t addr, int write);
 
+extern uint32_t svga_conv_16to32(struct svga_t *svga, uint16_t color, uint8_t bpp);
 extern int  svga_init(const device_t *info, svga_t *svga, void *priv, int memsize,
                       void (*recalctimings_ex)(struct svga_t *svga),
                       uint8_t (*video_in)(uint16_t addr, void *priv),

@@ -79,6 +79,22 @@ typedef union {
    to the single exponent range (the chip keeps 15 exponent bits), rounds
    in the host mode of the moment (nearest where the op already restored
    it), and sets no PE/OE/UE flags. */
+/* Gives the x87 real indefinite its negative sign on an arm64 host. */
+#if defined(__aarch64__) || defined(_M_ARM64)
+static __inline double
+x87_indef2(double r, double a, double b)
+{
+    if (isnan(r) && !isnan(a) && !isnan(b))
+        r = copysign(r, -1.0);
+    return r;
+}
+#    define X87_INDEF2(r, a, b) x87_indef2((r), (a), (b))
+#    define X87_INDEF1(r, a)    x87_indef2((r), (a), 0.0)
+#else
+#    define X87_INDEF2(r, a, b) (r)
+#    define X87_INDEF1(r, a)    (r)
+#endif
+
 #define FP_ROUND_PC(r)                        \
     do {                                      \
         if (!(cpu_state.npxc & 0x300))        \

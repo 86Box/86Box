@@ -179,23 +179,8 @@ x87_ferr_nowait(uint16_t op)
 
 /* A softfloat store's exception, held until its write is done
    (FPU_exception, FPU_store_done): a faulting write raises nothing */
-static uint16_t x87_ferr_store_unmasked;
-static int      x87_ferr_store_was_es;
-
-void
-x87_ferr_store_hold(int was_es, uint16_t unmasked)
-{
-    x87_ferr_store_unmasked = unmasked;
-    x87_ferr_store_was_es   = was_es;
-}
-
-void
-x87_ferr_store_done(void)
-{
-    if (x87_ferr_store_unmasked)
-        x87_ferr_raised(x87_ferr_store_was_es, x87_ferr_store_unmasked, x87_op);
-    x87_ferr_store_unmasked = 0;
-}
+uint16_t x87_ferr_store_unmasked;
+int      x87_ferr_store_was_es;
 
 /* The legacy FPU's ES and B as the flags its control word leaves unmasked
    make them, not as an environment image or the last control word did:

@@ -1,6 +1,7 @@
 #if defined __aarch64__ || defined _M_ARM64
 
 #    include <stdint.h>
+#    include <string.h>
 #    include <86box/86box.h>
 #    include "cpu.h"
 #    include <86box/mem.h>
@@ -1112,6 +1113,26 @@ codegen_FCHS(codeblock_t *block, uop_t *uop)
 
     return 0;
 }
+/*Compares the operands of an x87 operation for x87_indef_post.*/
+static void
+x87_indef_pre(codeblock_t *block, int src_reg_a, int src_reg_b)
+{
+    host_arm64_FCMP_D(block, src_reg_a, src_reg_b);
+}
+
+static void
+x87_indef_post(codeblock_t *block, int dest_reg)
+{
+    uint32_t *operand_nan = host_arm64_BVS_(block);
+    uint32_t *ordered;
+
+    host_arm64_FCMP_D(block, dest_reg, dest_reg);
+    ordered = host_arm64_BVC_(block);
+    host_arm64_FNEG_D(block, dest_reg, dest_reg);
+    host_arm64_branch_set_offset(operand_nan, &block_write_data[block_pos]);
+    host_arm64_branch_set_offset(ordered, &block_write_data[block_pos]);
+}
+
 static int
 codegen_FSQRT(codeblock_t *block, uop_t *uop)
 {
@@ -1121,7 +1142,9 @@ codegen_FSQRT(codeblock_t *block, uop_t *uop)
     int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
 
     if (REG_IS_D(dest_size) && REG_IS_D(src_size_a)) {
+        x87_indef_pre(block, src_reg_a, src_reg_a);
         host_arm64_FSQRT_D(block, dest_reg, src_reg_a);
+        x87_indef_post(block, dest_reg);
     } else
         fatal("codegen_FSQRT %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
 
@@ -1179,7 +1202,9 @@ codegen_FADD(codeblock_t *block, uop_t *uop)
     int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
 
     if (REG_IS_D(dest_size) && REG_IS_D(src_size_a) && REG_IS_D(src_size_b)) {
+        x87_indef_pre(block, src_reg_a, src_reg_b);
         host_arm64_FADD_D(block, dest_reg, src_reg_a, src_reg_b);
+        x87_indef_post(block, dest_reg);
     } else
         fatal("codegen_FADD %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
 
@@ -1294,7 +1319,9 @@ codegen_FMUL(codeblock_t *block, uop_t *uop)
     int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
 
     if (REG_IS_D(dest_size) && REG_IS_D(src_size_a) && REG_IS_D(src_size_b)) {
+        x87_indef_pre(block, src_reg_a, src_reg_b);
         host_arm64_FMUL_D(block, dest_reg, src_reg_a, src_reg_b);
+        x87_indef_post(block, dest_reg);
     } else
         fatal("codegen_FMUL %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
 
@@ -1311,7 +1338,9 @@ codegen_FSUB(codeblock_t *block, uop_t *uop)
     int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
 
     if (REG_IS_D(dest_size) && REG_IS_D(src_size_a) && REG_IS_D(src_size_b)) {
+        x87_indef_pre(block, src_reg_a, src_reg_b);
         host_arm64_FSUB_D(block, dest_reg, src_reg_a, src_reg_b);
+        x87_indef_post(block, dest_reg);
     } else
         fatal("codegen_FSUB %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
 
@@ -1366,6 +1395,11 @@ codegen_MMX_ENTER(codeblock_t *block, uop_t *uop)
 
     /* Patch against the active write cursor; block->data can point at stale
        bytes here when block emission is still in-flight. */
+    host_arm64_branch_set_offset(branch_ptr, &block_write_data[block_pos]);
+
+    host_arm64_LDRB_IMM_W(block, REG_TEMP, REG_CPUSTATE, (uintptr_t) &cpu_state.ismmx - (uintptr_t) &cpu_state);
+    branch_ptr = host_arm64_CBNZ_(block, REG_TEMP);
+    host_arm64_call(block, codegen_mmx_alias);
     host_arm64_branch_set_offset(branch_ptr, &block_write_data[block_pos]);
 
     host_arm64_mov_imm(block, REG_TEMP, 0x01010101);
@@ -2841,6 +2875,50 @@ codegen_PMULLW(codeblock_t *block, uop_t *uop)
     return 0;
 }
 
+/* Packed shift by an MMX register count, clamped to the element width. */
+static void
+codegen_pshift_reg(codeblock_t *block, uop_t *uop, int width, int right, int arith)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+
+    if (!REG_IS_Q(IREG_GET_SIZE(uop->dest_reg_a_real)) || !REG_IS_Q(IREG_GET_SIZE(uop->src_reg_a_real))
+        || !REG_IS_Q(IREG_GET_SIZE(uop->src_reg_b_real)))
+        fatal("PSHIFT_REG %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+    host_arm64_FMOV_X_D(block, REG_TEMP, src_reg_b);
+    host_arm64_CMPX_IMM(block, REG_TEMP, width);
+    host_arm64_MOVZ_IMM(block, REG_TEMP2, width);
+    host_arm64_CSEL_CC(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+    if (right)
+        host_arm64_SUB_REG(block, REG_TEMP, REG_WZR, REG_TEMP, 0);
+    if (width == 16)
+        host_arm64_DUP_V4H_W(block, REG_V_TEMP, REG_TEMP);
+    else if (width == 32)
+        host_arm64_DUP_V2S_W(block, REG_V_TEMP, REG_TEMP);
+    else
+        host_arm64_FMOV_D_X(block, REG_V_TEMP, REG_TEMP);
+    if (width == 16)
+        (arith ? host_arm64_SSHL_V4H : host_arm64_USHL_V4H)(block, dest_reg, src_reg_a, REG_V_TEMP);
+    else if (width == 32)
+        (arith ? host_arm64_SSHL_V2S : host_arm64_USHL_V2S)(block, dest_reg, src_reg_a, REG_V_TEMP);
+    else
+        host_arm64_USHL_D(block, dest_reg, src_reg_a, REG_V_TEMP);
+}
+#define CODEGEN_PSHIFT_REG(func, width, right, arith)              \
+    static int codegen_##func(codeblock_t *block, uop_t *uop)      \
+    {                                                              \
+        codegen_pshift_reg(block, uop, width, right, arith);       \
+        return 0;                                                  \
+    }
+CODEGEN_PSHIFT_REG(PSLLW, 16, 0, 0)
+CODEGEN_PSHIFT_REG(PSLLD, 32, 0, 0)
+CODEGEN_PSHIFT_REG(PSLLQ, 64, 0, 0)
+CODEGEN_PSHIFT_REG(PSRAW, 16, 1, 1)
+CODEGEN_PSHIFT_REG(PSRAD, 32, 1, 1)
+CODEGEN_PSHIFT_REG(PSRLW, 16, 1, 0)
+CODEGEN_PSHIFT_REG(PSRLD, 32, 1, 0)
+CODEGEN_PSHIFT_REG(PSRLQ, 64, 1, 0)
 static int
 codegen_PSLLW_IMM(codeblock_t *block, uop_t *uop)
 {
@@ -4443,6 +4521,14 @@ const uOpFn uop_handlers[UOP_MAX] = {
         UOP_MASK]
     = codegen_PMULLW,
 
+    [UOP_PSLLW & UOP_MASK] = codegen_PSLLW,
+    [UOP_PSLLD & UOP_MASK] = codegen_PSLLD,
+    [UOP_PSLLQ & UOP_MASK] = codegen_PSLLQ,
+    [UOP_PSRAW & UOP_MASK] = codegen_PSRAW,
+    [UOP_PSRAD & UOP_MASK] = codegen_PSRAD,
+    [UOP_PSRLW & UOP_MASK] = codegen_PSRLW,
+    [UOP_PSRLD & UOP_MASK] = codegen_PSRLD,
+    [UOP_PSRLQ & UOP_MASK] = codegen_PSRLQ,
     [UOP_PSLLW_IMM &
         UOP_MASK]
     = codegen_PSLLW_IMM,
@@ -4511,7 +4597,7 @@ const uOpFn uop_handlers[UOP_MAX] = {
 
     [UOP_NOP_BARRIER &
         UOP_MASK]
-    = codegen_NOP
+    = codegen_NOP,
 };
 
 void

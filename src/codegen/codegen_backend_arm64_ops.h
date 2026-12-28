@@ -247,6 +247,15 @@ void host_arm64_SQXTN_V4H_4S(codeblock_t *block, int dst_reg, int src_reg);
 void host_arm64_XTN_V8B_8H(codeblock_t *block, int dst_reg, int src_reg);
 void host_arm64_XTN_V4H_4S(codeblock_t *block, int dst_reg, int src_reg);
 
+void host_arm64_FMOV_X_D(codeblock_t *block, int dst_reg, int src_n_reg);
+void host_arm64_FMOV_D_X(codeblock_t *block, int dst_reg, int src_n_reg);
+void host_arm64_DUP_V4H_W(codeblock_t *block, int dst_reg, int src_n_reg);
+void host_arm64_DUP_V2S_W(codeblock_t *block, int dst_reg, int src_n_reg);
+void host_arm64_USHL_V4H(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_USHL_V2S(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_USHL_D(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_SSHL_V4H(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_SSHL_V2S(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 void host_arm64_SHL_V4H(codeblock_t *block, int dst_reg, int src_reg, int shift);
 void host_arm64_SHL_V2S(codeblock_t *block, int dst_reg, int src_reg, int shift);
 void host_arm64_SHL_V2D(codeblock_t *block, int dst_reg, int src_reg, int shift);

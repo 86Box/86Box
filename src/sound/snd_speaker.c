@@ -67,6 +67,9 @@ int speaker_enable = 0;
 #define PIT_RATE_HZ           1193182.0
 
 /* Holds a block and the tail of the impulses past it. */
+/* Below this, in output units, the integrator and filter states round to silence and are settled to 0. */
+#define SPEAKER_QUIET         0.01
+
 #define RING_SIZE             8192
 #define RING_MASK             (RING_SIZE - 1)
 
@@ -89,7 +92,8 @@ typedef struct speaker_t {
 
     /* Impulses not yet integrated, indexed by absolute sample number. */
     float    ring[RING_SIZE];
-    uint64_t rd; /* Absolute number of sample 0 of the open block. */
+    uint64_t rd;      /* Absolute number of sample 0 of the open block. */
+    uint64_t busy_to; /* Absolute sample past the last tap of any impulse. */
     double   acc;
 
     /* High-pass (1st order + biquad), then low-pass (same). */
@@ -244,6 +248,9 @@ speaker_add_impulse(speaker_t *dev, double t, const float sign)
     for (int k = k_start; k < dev->quality; k++)
         dev->ring[(dev->rd + (uint64_t) base + (uint64_t) k) & RING_MASK] +=
             sign * dev->lut[phase + (k * SINC_OVERSAMPLING)];
+
+    if ((dev->rd + (uint64_t) base + (uint64_t) dev->quality) > dev->busy_to)
+        dev->busy_to = dev->rd + (uint64_t) base + (uint64_t) dev->quality;
 }
 
 /* Emits a step to the given level at the given time, if it changes. */
@@ -362,11 +369,36 @@ speaker_set_pc98_state(const int enabled, const int output)
         speaker_emit(dev, dev->pc98_enabled && dev->pc98_output, speaker_now(dev));
 }
 
+/* Quiet: no pending impulse and every filter state below SPEAKER_QUIET. Settles the states to 0. */
+static int
+speaker_quiet(speaker_t *dev)
+{
+    int f;
+
+    if ((dev->rd < dev->busy_to) || (fabs(dev->acc) >= SPEAKER_QUIET))
+        return 0;
+    for (f = 0; f < 4; f++) {
+        if ((fabs(dev->filt[f].z1) >= SPEAKER_QUIET) || (fabs(dev->filt[f].z2) >= SPEAKER_QUIET))
+            return 0;
+    }
+    dev->acc = 0.0;
+    for (f = 0; f < 4; f++)
+        dev->filt[f].z1 = dev->filt[f].z2 = 0.0;
+    return 1;
+}
+
 /* Integrates the open block into the buffer and starts the next one. */
 static void
 speaker_render(speaker_t *dev, int32_t *buffer, const uint16_t len, const int mute)
 {
     const int rate = sound_source_get_rate(dev->clock_src);
+
+    if (speaker_quiet(dev)) {
+        dev->rd += len;
+        if (rate != dev->rate)
+            speaker_set_rate(dev, rate);
+        return;
+    }
 
     for (uint16_t c = 0; c < len; c++) {
         float  *w = &dev->ring[(dev->rd + c) & RING_MASK];

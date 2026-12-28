@@ -686,20 +686,7 @@ ropPUSHFD(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNU
     return op_pc;
 }
 
-/*POPF and POPFD, as the interpreter's opPOPF and opPOPFD: the popped word
-  gives the flags, with the IOPL bits kept outside CPL 0 and IF kept as well
-  when CPL is above IOPL. Blocks are keyed on protected mode but not on CPL
-  or IOPL, so both are read as the block runs and the three cases are one
-  mask, with no branch. POPFD takes AC and ID from the upper word where the
-  CPU has them; VM, RF, VIF and VIP keep their values. The block ends after
-  the instruction when TF turned on (the trap comes after the next
-  instruction, which the loop runs interpreted) or when IF is set with an
-  interrupt pending, where the loop ends an interpreted block too. V86 mode
-  is in the block key, IOPL and CR4 are not: at IOPL 3 V86 code takes the
-  form above; below 3 POPFD is #GP(0) before the pop, and so is POPF without
-  CR4.VME. With VME POPF is #GP(0) with SP as it was when the word has TF
-  set, or IF while VIP is set; otherwise IOPL and IF stay and VIF takes the
-  word's IF.*/
+/*POPF and POPFD, with the flag masks chosen at run time from CPL, IOPL and CR4.VME.*/
 static uint32_t
 popf_common(ir_data_t *ir, uint32_t op_pc, int is32)
 {
@@ -713,8 +700,8 @@ popf_common(ir_data_t *ir, uint32_t op_pc, int is32)
       16 of temp2, 11 of temp3, 2 of the flags registers) without passing
       REG_VERSION_MAX, which only ends the block after the current
       instruction*/
-    if ((reg_last_version[IREG_GET_REG(IREG_temp0)] + 16 > REG_VERSION_MAX) || (reg_last_version[IREG_GET_REG(IREG_temp1)] + 16 > REG_VERSION_MAX) ||
-        (reg_last_version[IREG_GET_REG(IREG_temp2)] + 16 > REG_VERSION_MAX) || (reg_last_version[IREG_GET_REG(IREG_temp3)] + 16 > REG_VERSION_MAX) ||
+    if ((reg_last_version[IREG_GET_REG(IREG_temp0)] + 16 > REG_VERSION_MAX) || (reg_last_version[IREG_GET_REG(IREG_temp1)] + 18 > REG_VERSION_MAX) ||
+        (reg_last_version[IREG_GET_REG(IREG_temp2)] + 18 > REG_VERSION_MAX) || (reg_last_version[IREG_GET_REG(IREG_temp3)] + 16 > REG_VERSION_MAX) ||
         (reg_last_version[IREG_GET_REG(IREG_flags)] + 4 > REG_VERSION_MAX) || (reg_last_version[IREG_GET_REG(IREG_eflags)] + 4 > REG_VERSION_MAX) ||
         (reg_last_version[IREG_GET_REG(IREG_flags_op)] + 4 > REG_VERSION_MAX) || (reg_last_version[IREG_GET_REG(IREG_pc)] + 4 > REG_VERSION_MAX))
         return 0;
@@ -833,6 +820,12 @@ popf_common(ir_data_t *ir, uint32_t op_pc, int is32)
     uop_SHL_IMM(ir, IREG_temp2, IREG_temp2, 9);
     uop_AND(ir, IREG_temp2, IREG_temp2, IREG_temp0);
     uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp2);
+    if (is32) {
+        /*AC left set ends the block, so the loop can arm #AC.*/
+        uop_MOVZX(ir, IREG_temp2, IREG_eflags);
+        uop_AND_IMM(ir, IREG_temp2, IREG_temp2, AC_FLAG);
+        uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp2);
+    }
     uop_MOV_IMM(ir, IREG_pc, op_pc);
     uop_TEST_SET(ir, IREG_temp1, IREG_temp1, UOP_CC_NZ);
     uop_CMP_IMM_JZ(ir, IREG_temp1, 1, codegen_exit_rout);

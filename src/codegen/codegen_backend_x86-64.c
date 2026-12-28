@@ -3,6 +3,8 @@
 #    include <stddef.h>
 #    include <stdlib.h>
 #    include <stdint.h>
+#    include <stdio.h>
+#    include <stdarg.h>
 #    include <86box/86box.h>
 #    include "cpu.h"
 #    include <86box/mem.h>
@@ -17,6 +19,7 @@
 #    include "codegen_backend_x86-64_ops_sse.h"
 #    include "codegen_ir_defs.h"
 #    include "codegen_link.h"
+#    include <86box/dynarec_stats.h>
 #    include "codegen_ops_rep.h"
 #    include "codegen_reg.h"
 #    include "x86.h"
@@ -35,6 +38,9 @@
 #        include <windows.h>
 #    endif
 #    include <string.h>
+#    ifdef _MSC_VER
+#        include <intrin.h>
+#    endif
 
 void *codegen_mem_load_byte;
 void *codegen_mem_load_word;
@@ -77,11 +83,68 @@ static void *codegen_gpf_charged[EXIT_CHARGED_GPF];
 static void *codegen_ss_charged[EXIT_CHARGED_SS];
 
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-codegen_link_slot_t codegen_link_slots[BLOCK_SIZE][CODEGEN_LINK_SLOTS];
+codegen_link_slot_t codegen_link_slots[CODEGEN_LINK_ROWS][CODEGEN_LINK_SLOTS];
 
 static void *codegen_link_rout;
+static void *codegen_stubs_end;
 /*Exits emitted so far for the block being compiled; each gets its own slot*/
 static int link_site;
+
+/*Direct exits: a linked exit jumps to a link area at the end of its block.*/
+#        define LINK_AREA_BYTES 400
+
+/*Each slot's exit JMP and link area, NULL for none.*/
+uint8_t *codegen_link_site_jmp[CODEGEN_LINK_SITES];
+static uint8_t *link_site_area[CODEGEN_LINK_SITES];
+/*The record each area was written for, its rewrites in this time window, and the window.*/
+static uint32_t link_site_rec[CODEGEN_LINK_SITES];
+#        ifdef USE_DYNAREC_STATS
+/*LINK_RF_* hashes of that record, for the counters.*/
+static uint16_t link_site_recf[CODEGEN_LINK_SITES][LINK_RF_COUNT];
+#        endif
+static uint8_t  link_site_relinks[CODEGEN_LINK_SITES];
+static uint8_t  link_site_relink_win[CODEGEN_LINK_SITES];
+#        define LINK_RELINK_MAX       32
+#        define LINK_RELINK_WIN_SHIFT 30 /*a window is 2^30 guest TSC ticks*/
+/*Spill slots: owner block, next slot of that block, first slot of each block, and the free list.*/
+static uint32_t link_spill_owner[CODEGEN_LINK_SPILL];
+static uint32_t link_spill_next[CODEGEN_LINK_SPILL];
+static uint32_t link_spill_head[BLOCK_SIZE];
+static uint32_t link_spill_free[CODEGEN_LINK_SPILL];
+static int      link_spill_free_nr = -1;
+/*Most areas one block gets: its own three sites and spill sites*/
+#        define LINK_AREAS_MAX 8
+/*mem_map_gen when the last block was entered.*/
+uint32_t codegen_link_map_seen;
+
+static void *codegen_link_tail;
+/*Tail for a target that spans two pages.*/
+static void *codegen_link_tail2;
+/*List of the sites linked to each target block, as site + 1.*/
+static uint32_t link_direct_head[BLOCK_SIZE];
+static uint32_t link_site_next[CODEGEN_LINK_SITES];
+static uint32_t link_site_prev[CODEGEN_LINK_SITES];
+static uint32_t link_site_target[CODEGEN_LINK_SITES]; /*target block + 1, 0 = not linked*/
+/*Sites of the block being compiled that need a link area.*/
+static int link_areas_pending[LINK_AREAS_MAX];
+static int link_areas_nr;
+/*Return sites: exits a guest return may enter from any block.*/
+#        define LINK_RET_AREA_BYTES 448
+static uint8_t link_site_ret[CODEGEN_LINK_SITES];
+static int     link_exit_ret;
+/*Table slots: jump targets of the table exits, and their link areas.*/
+static void *link_table_jmp[CODEGEN_LINK_TABLE];
+static void *link_table_areas;
+/*Shadow frames on the host stack below the C loop's block frame*/
+uint32_t codegen_ss_depth;
+/*Sites waiting for their target's run count to end.*/
+#        define LINK_DIRECT_WAIT 4096
+static uint32_t link_direct_wait[LINK_DIRECT_WAIT];
+static uint32_t link_direct_wait_rd;
+static uint32_t link_direct_wait_wr;
+/*1 while the site is in link_direct_wait.*/
+static uint8_t link_site_queued[CODEGEN_LINK_SITES];
+int             codegen_link_direct_waiting;
 #    endif
 
 host_reg_def_t codegen_host_reg_list[CODEGEN_HOST_REGS] = {
@@ -106,6 +169,15 @@ host_reg_def_t codegen_host_reg_list[CODEGEN_HOST_REGS] = {
 #define CODEGEN_WIN64_FRAME 0x78
 #define CODEGEN_XMM6_SAVE   0x50
 #define CODEGEN_XMM7_SAVE   0x60
+
+/*Shadow return frame: guest return pc, host return address and a block frame. A multiple of 16.*/
+#define SS_FRAME_BYTES 0x50
+#define SS_ENTRY_BYTES (SS_FRAME_BYTES + 16)
+#define SS_DEPTH_MAX   32
+#define SS_EMIT_BYTES  160 /*room for ss_call_emit or ss_ret_emit with counters*/
+#if defined(_WIN64) && (CODEGEN_XMM6_SAVE > SS_FRAME_BYTES)
+#    error "shadow frame smaller than the block temporaries"
+#endif
 
 host_reg_def_t codegen_host_fp_reg_list[CODEGEN_HOST_FP_REGS] = {
 #    if _WIN64
@@ -2118,6 +2190,7 @@ build_call_far_routine(codeblock_t *block, int is32, int stack_32)
 #        define LINK_MAX_MISS    32
 #        define LX_CC_LE         0xe
 
+_Static_assert(LINK_WHY_COUNT <= LINK_WHY_LIVE, "why keeps its live bit apart from the reasons");
 _Static_assert(offsetof(codegen_link_slot_t, npxc) == offsetof(codegen_link_slot_t, status) + 2,
                "status and npxc are compared as one word");
 _Static_assert(offsetof(cpu_events_t, throttle_run) == offsetof(cpu_events_t, stpclk) + 4,
@@ -2131,8 +2204,7 @@ _Static_assert(offsetof(codegen_link_slot_t, exit_pc) == 0 && offsetof(codegen_l
 _Static_assert((uint32_t) (13u * 0xc4ec4ec5u) == 1 && (uint64_t) sizeof(codegen_link_slots) < 0x100000000ull,
                "the set lookup finds a slot's site from its 32-bit offset with the inverse of 13");
 _Static_assert(CODEGEN_LINK_SET_ONE >= CODEGEN_LINK_SETS, "the set lookup takes CODEGEN_LINK_SET_ONE for no set");
-_Static_assert(offsetof(codeblock_t, runs_left) == offsetof(codeblock_t, used) + 1,
-               "used and runs_left are loaded as one word");
+_Static_assert(offsetof(codegen_link_slot_t, epoch) == 84, "epoch fills the padding before page_mask");
 _Static_assert(offsetof(cpu_events_t, flush_pending) == offsetof(cpu_events_t, was_reset) + 4
                    && offsetof(cpu_events_t, ne) == offsetof(cpu_events_t, init) + 4
                    && offsetof(cpu_events_t, override_dynarec) == offsetof(cpu_events_t, force_interpreter) + 4
@@ -2153,6 +2225,762 @@ lx_abs(codeblock_t *block, int p66, int w, uint16_t op, int reg, void *p)
         rx_mov_ri64(block, REG_R11, (uint64_t) (uintptr_t) p);
         rx_rm(block, p66, w, op, reg, REG_R11, 0);
     }
+}
+
+#        ifdef USE_DYNAREC_STATS
+/*INC qword [counter] while DYNAREC_STATS=1*/
+static void
+lx_count(codeblock_t *block, int counter)
+{
+    if (dyn_stats_runtime)
+        lx_abs(block, 0, 1, 0xff, 0, &dyn_stats[counter]);
+}
+
+/*Counts the slot's why under DYNAREC_STATS. RBX = the slot, uses R9 and R10.*/
+static void
+lx_count_why(codeblock_t *block)
+{
+    if (!dyn_stats_runtime)
+        return;
+    const intptr_t disp = (intptr_t) &dyn_stats[DYN_ST_LW_NONE] - ((intptr_t) &cpu_state + 128);
+
+    rx_rm(block, 0, 0, 0x0fb6, REG_R10, REG_RBX, LINK_SLOT(why)); /*MOVZX R10D, byte why*/
+    rx_alu_ri(block, 0, 4, REG_R10, LINK_WHY_LIVE - 1);             /*AND R10D, the reason bits*/
+    if (disp == (int32_t) disp) {
+        static const uint8_t inc_rbp[4] = { 0x4a, 0xff, 0x84, 0xd5 }; /*INC qword [RBP + R10*8 + disp32]*/
+        const int32_t        d32        = (int32_t) disp;
+
+        rx_bytes(block, inc_rbp, 4);
+        rx_bytes(block, (const uint8_t *) &d32, 4);
+    } else {
+        static const uint8_t inc_r9[4] = { 0x4b, 0xff, 0x04, 0xd1 }; /*INC qword [R9 + R10*8]*/
+
+        rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &dyn_stats[DYN_ST_LW_NONE]);
+        rx_bytes(block, inc_r9, 4);
+    }
+}
+
+/*INC qword [counter] while DYNAREC_STATS=1*/
+static void
+ss_count(codeblock_t *block, int counter)
+{
+    if (dyn_stats_runtime)
+        lx_abs(block, 0, 1, 0xff, 0, &dyn_stats[counter]);
+}
+#        else
+#            define lx_count(block, counter) ((void) 0)
+#            define lx_count_why(block)      ((void) 0)
+#            define ss_count(block, counter) ((void) 0)
+#        endif
+
+/*Drops the shadow frames on a return to C. Keeps RAX.*/
+static void
+ss_unwind_emit(codeblock_t *block)
+{
+    static const uint8_t imul_add[6] = { 0x6b, 0xc9, SS_ENTRY_BYTES, 0x48, 0x01, 0xcc }; /*IMUL ECX, ECX, imm8; ADD RSP, RCX*/
+
+    lx_abs(block, 0, 0, 0x8b, REG_RCX, &codegen_ss_depth);
+    rx_bytes(block, imul_add, 6);
+    rx_rr(block, 0, 0, 0x31, REG_RCX, REG_RCX);
+    lx_abs(block, 0, 0, 0x89, REG_RCX, &codegen_ss_depth);
+}
+
+/*Pushes the shadow frame of a block ending on a near CALL, then leaves through its exit.*/
+static void
+ss_call_emit(codeblock_t *block, uint32_t ret_pc)
+{
+    static const uint8_t add_rsp8[4] = { 0x48, 0x83, 0xc4, 0x08 };                  /*ADD RSP, 8*/
+    static const uint8_t sub_frame[4] = { 0x48, 0x83, 0xec, SS_FRAME_BYTES };        /*SUB RSP, imm8*/
+    const uint8_t        depth_max    = SS_DEPTH_MAX;
+    uint8_t              push[5]      = { 0x68 };                                     /*PUSH imm32*/
+    uint8_t              call[5]      = { 0xe8 };                                     /*CALL rel32*/
+    int32_t             *full;
+    int32_t             *frame;
+
+    /*One chunk, so the CMP is not split from its imm8*/
+    codegen_alloc(block, SS_EMIT_BYTES);
+    lx_abs(block, 0, 0, 0x83, 7, &codegen_ss_depth); /*CMP dword [depth], imm8*/
+    rx_bytes(block, &depth_max, 1);
+    full = rx_jcc(block, 0x3);                       /*JAE*/
+    lx_abs(block, 0, 0, 0xff, 0, &codegen_ss_depth); /*INC dword [depth]*/
+    ss_count(block, DYN_ST_SS_PUSH);
+    memcpy(&push[1], &ret_pc, 4);
+    rx_bytes(block, push, 5);
+    rx_bytes(block, call, 5);
+    frame = (int32_t *) &block_write_data[block_pos - 4];
+    /*The matching guest return lands here*/
+    rx_bytes(block, add_rsp8, 4);
+    link_exit_ret = 1;
+    codegen_link_exit(block);
+    link_exit_ret = 0;
+    rx_patch(frame, rx_here());
+    rx_bytes(block, sub_frame, 4);
+    rx_patch(full, rx_here());
+}
+
+/*Leaves a block ending on a near RET: host RET on a shadow frame match, else the table exit.*/
+static void
+ss_ret_emit(codeblock_t *block)
+{
+    static const uint8_t add_frame[5] = { 0x48, 0x83, 0xc4, SS_FRAME_BYTES, 0xc3 }; /*ADD RSP, imm8; RET*/
+    const uint8_t        zero         = 0;
+    int32_t             *empty;
+    int32_t             *miss;
+
+    codegen_alloc(block, SS_EMIT_BYTES);
+    lx_abs(block, 0, 0, 0x83, 7, &codegen_ss_depth); /*CMP dword [depth], 0*/
+    rx_bytes(block, &zero, 1);
+    empty = rx_jcc(block, RX_CC_Z);
+    rx_rm(block, 0, 0, 0x8b, REG_RAX, REG_RBP, rx_state(&cpu_state.pc));
+    rx_rm(block, 0, 0, 0x3b, REG_RAX, REG_RSP, SS_FRAME_BYTES + 8); /*CMP EAX, the frame's return pc*/
+    miss = rx_jcc(block, RX_CC_NZ);
+    lx_abs(block, 0, 0, 0xff, 1, &codegen_ss_depth);                /*DEC dword [depth]*/
+    ss_count(block, DYN_ST_SS_HIT);
+    rx_bytes(block, add_frame, 5);
+    if (dyn_stats_runtime) {
+        int32_t *done;
+
+        rx_patch(empty, rx_here());
+        ss_count(block, DYN_ST_SS_EMPTY);
+        done = rx_jmp(block);
+        rx_patch(miss, rx_here());
+        ss_count(block, DYN_ST_SS_MISS);
+        rx_patch(done, rx_here());
+    } else {
+        rx_patch(empty, rx_here());
+        rx_patch(miss, rx_here());
+    }
+}
+
+/*Emits the checks and stores shared by direct exits. RAX = the slot, R15 = the target's link entry, RDI = the
+  target block.*/
+static void
+build_link_tail(codeblock_t *block)
+{
+    static const uint8_t jmp_r15[3] = { 0x41, 0xff, 0xe7 }; /*JMP R15*/
+    int32_t *miss[4];
+
+    codegen_link_tail = rx_here();
+    rx_rm(block, 0, 0, 0x0fb7, REG_R9, REG_RBP, rx_state(&cpu_state.abrt)); /*abrt and smi_line*/
+    lx_abs(block, 0, 0, 0x0b, REG_R9, &cpu_dr_armed);
+    lx_abs(block, 0, 1, 0x0b, REG_R9, &x86_was_reset);         /*and cpu_flush_pending*/
+    lx_abs(block, 0, 1, 0x0b, REG_R9, &cpu_init);              /*and new_ne*/
+    lx_abs(block, 0, 1, 0x0b, REG_R9, &cpu_force_interpreter); /*and cpu_override_dynarec*/
+    lx_abs(block, 0, 1, 0x0b, REG_R9, &cpu_stpclk);            /*and throttle_run*/
+    miss[0] = rx_jcc(block, RX_CC_NZ);
+    rx_rm(block, 0, 0, 0x0fb7, REG_R9, REG_RBP, rx_state(&cpu_state.flags));
+    rx_test_ri(block, REG_R9, T_FLAG);
+    miss[1] = rx_jcc(block, RX_CC_NZ);
+    rx_rm(block, 0, 0, 0x8b, REG_R9, REG_RBP, rx_state(&cpu_state._cycles));
+    lx_abs(block, 0, 0, 0x3b, REG_R9, &codegen_link_floor);
+    miss[2] = rx_jcc(block, LX_CC_LE);
+    lx_abs(block, 0, 0, 0x8b, REG_R9, &mem_map_gen);
+    lx_abs(block, 0, 0, 0x3b, REG_R9, &codegen_link_map_seen);
+    miss[3] = rx_jcc(block, RX_CC_NZ);
+    /*oldcs and oldcpl need no store, since the CS is unchanged*/
+    rx_rr(block, 0, 0, 0x31, REG_RCX, REG_RCX);
+    lx_abs(block, 0, 0, 0x89, REG_RCX, &cpu_halted);
+    lx_abs(block, 0, 0, 0x89, REG_RCX, &cpu_fetch_device);
+    rx_rr(block, 0, 0, 0xff, 0, REG_RCX);                         /*INC ECX*/
+    rx_rm(block, 0, 0, 0x88, REG_RCX, REG_RDI, LINK_BLOCK(used)); /*MOV block->used, CL*/
+    lx_count(block, DYN_ST_LX_DIRECT);
+    rx_bytes(block, jmp_r15, 3);
+    for (int c = 0; c < 4; c++)
+        rx_patch(miss[c], rx_here());
+    host_x86_JMP(block, codegen_link_rout);
+}
+
+/*Emits the second-page checks for a two-page target, then continues in codegen_link_tail.*/
+static void
+build_link_tail2(codeblock_t *block)
+{
+    static const uint8_t load_xlat[4] = { 0x49, 0x8b, 0x14, 0xd3 };       /*MOV RDX, [R11 + RDX*8]*/
+    static const uint8_t exec_chk[5]  = { 0x49, 0x83, 0x3c, 0xd3, 0x00 }; /*CMP qword [R11 + RDX*8], 0*/
+    int32_t *miss[5];
+    int      nr_miss = 0;
+    int32_t *byte_mask;
+    int32_t *no_paging;
+    void    *xlat_done;
+
+    codegen_link_tail2 = rx_here();
+    /*The second page's code not written since*/
+    rx_rm(block, 0, 1, 0x8b, REG_RCX, REG_RDI, LINK_BLOCK(page_mask2));
+    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RDI, LINK_BLOCK(dirty_mask2));
+    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RDX, 0);
+    rx_rr(block, 0, 1, 0x85, REG_RCX, REG_RDX);
+    miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
+    /*ECX = the linear address, EDX = its physical address*/
+    rx_rm(block, 0, 0, 0x8b, REG_RCX, REG_RDI, LINK_BLOCK(pc_2));
+    rx_rm(block, 0, 0, 0x0fb7, REG_RDX, REG_RDI, LINK_BLOCK(flags));
+    rx_test_ri(block, REG_RDX, CODEBLOCK_BYTE_MASK);
+    byte_mask = rx_jcc(block, RX_CC_Z);
+    rx_rm(block, 0, 0, 0x8b, REG_RCX, REG_RDI, LINK_BLOCK(pc));
+    rx_alu_ri(block, 0, 0, REG_RCX, 0x40);
+    rx_patch(byte_mask, rx_here());
+    rx_rm(block, 0, 0, 0x8b, REG_R9, REG_RBP, rx_state(&cpu_state.CR0.l));
+    rx_rr(block, 0, 0, 0x85, REG_R9, REG_R9);
+    no_paging = rx_jcc(block, RX_CC_NS);
+    rx_rr(block, 0, 0, 0x89, REG_RCX, REG_RDX); /*MOV EDX, ECX*/
+    rx_shift_ri(block, 5, REG_RDX, 12);
+    rx_mov_ri64(block, REG_R11, (uint64_t) (uintptr_t) readlookup2);
+    rx_bytes(block, load_xlat, 4);
+    rx_alu_ri(block, 0, 7, REG_RDX, 0xffffffff);
+    miss[nr_miss++] = rx_jcc(block, RX_CC_Z);
+    rx_rr(block, 0, 1, 0x01, REG_RCX, REG_RDX); /*ADD RDX, RCX*/
+    lx_abs(block, 0, 1, 0x2b, REG_RDX, &ram);   /*SUB RDX, ram*/
+    xlat_done = rx_here();
+    rx_rm(block, 0, 0, 0x8b, REG_R8, REG_RDI, LINK_BLOCK(phys_2));
+    rx_rr(block, 0, 0, 0x31, REG_RDX, REG_R8); /*XOR R8D, EDX*/
+    rx_test_ri(block, REG_R8, 0xfffff000);
+    miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
+    rx_rm(block, 0, 0, 0x8b, REG_RDX, REG_RDI, LINK_BLOCK(phys_2));
+    rx_shift_ri(block, 5, REG_RDX, MEM_GRANULARITY_BITS);
+    rx_mov_ri64(block, REG_R11, (uint64_t) (uintptr_t) _mem_exec);
+    rx_bytes(block, exec_chk, 5);
+    miss[nr_miss++] = rx_jcc(block, RX_CC_Z);
+    host_x86_JMP(block, codegen_link_tail);
+    rx_patch(no_paging, rx_here());
+    lx_abs(block, 0, 0, 0x8b, REG_RDX, &rammask);
+    rx_rr(block, 0, 0, 0x21, REG_RCX, REG_RDX); /*AND EDX, ECX*/
+    rx_patch(rx_jmp(block), xlat_done);
+    for (int c = 0; c < nr_miss; c++)
+        rx_patch(miss[c], rx_here());
+    host_x86_JMP(block, codegen_link_rout);
+}
+
+/*Emits a link area for every table slot.*/
+static void
+build_link_table_areas(codeblock_t *block)
+{
+    for (int t = 0; t < CODEGEN_LINK_TABLE; t++) {
+        const int site = BLOCK_SIZE * CODEGEN_LINK_SLOTS + t;
+
+        codegen_alloc(block, LINK_RET_AREA_BYTES);
+        link_site_area[site] = &block_write_data[block_pos];
+        if (!t)
+            link_table_areas = link_site_area[site];
+        link_site_ret[site]  = 1;
+        link_table_jmp[t]    = codegen_link_rout;
+        host_x86_JMP(block, codegen_link_rout);
+        memset(&block_write_data[block_pos], 0xcc, LINK_RET_AREA_BYTES - 5);
+        block_pos += LINK_RET_AREA_BYTES - 5;
+    }
+}
+
+static int32_t
+link_rel(const void *dst, const uint8_t *after)
+{
+    return (int32_t) ((intptr_t) dst - (intptr_t) after);
+}
+
+/*The table slot number of a site, -1 for an own or spill site*/
+static int
+link_site_table(uint32_t site)
+{
+    const int t = (int) site - BLOCK_SIZE * CODEGEN_LINK_SLOTS;
+
+    return ((t >= 0) && (t < CODEGEN_LINK_TABLE)) ? t : -1;
+}
+
+/*Take a linked site off its target's list*/
+static void
+link_site_unlist(uint32_t site)
+{
+    const uint32_t t = link_site_target[site];
+
+    if (!t)
+        return;
+    if (link_site_prev[site])
+        link_site_next[link_site_prev[site] - 1] = link_site_next[site];
+    else
+        link_direct_head[t - 1] = link_site_next[site];
+    if (link_site_next[site])
+        link_site_prev[link_site_next[site] - 1] = link_site_prev[site];
+    link_site_next[site] = link_site_prev[site] = link_site_target[site] = 0;
+}
+
+/*Unlinks one exit and takes it off its target's list.*/
+static void
+link_direct_undo(uint32_t site, int why)
+{
+    uint8_t  *jmp   = codegen_link_site_jmp[site];
+    uint8_t  *area  = link_site_area[site];
+    const int table = link_site_table(site);
+    int32_t   rel;
+
+    LINK_WHY_UNLIVE(&codegen_link_slots[0][0] + site);
+    if ((table >= 0) && area && (link_table_jmp[table] == area)) {
+        link_table_jmp[table] = codegen_link_rout;
+        DYN_ST(DYN_ST_DIRECT_UNDO);
+        if (why)
+            DYN_ST(why);
+    } else if (jmp && area && (jmp[0] == 0xe9)) {
+        memcpy(&rel, jmp + 1, 4);
+        if (rel == link_rel(area, jmp + 5)) {
+            rel = link_rel(codegen_link_rout, jmp + 5);
+            memcpy(jmp + 1, &rel, 4);
+            DYN_ST(DYN_ST_DIRECT_UNDO);
+            if (why)
+                DYN_ST(why);
+        }
+    }
+    link_site_unlist(site);
+}
+
+void
+codegen_link_direct_reset(void)
+{
+    DYN_ST(DYN_ST_DIRECT_RESET);
+    for (uint32_t t = 0; t < BLOCK_SIZE; t++) {
+        while (link_direct_head[t])
+            link_direct_undo(link_direct_head[t] - 1, 0);
+    }
+}
+
+void
+codegen_link_direct_drop(codeblock_t *target)
+{
+    const int nr = get_block_nr(target);
+
+    while (link_direct_head[nr])
+        link_direct_undo(link_direct_head[nr] - 1, DYN_ST_UNDO_CHANGED);
+}
+
+static void
+link_site_forget(uint32_t site)
+{
+    link_direct_undo(site, DYN_ST_UNDO_FORGET);
+    codegen_link_site_jmp[site] = NULL;
+    link_site_area[site]        = NULL;
+    link_site_relinks[site]     = 0;
+    link_site_relink_win[site]  = (uint8_t) (tsc >> LINK_RELINK_WIN_SHIFT);
+}
+
+void
+codegen_link_sites_forget(int block_nr)
+{
+    if ((block_nr < 0) || (block_nr >= BLOCK_SIZE))
+        return;
+    for (int n = 0; n < CODEGEN_LINK_SLOTS; n++)
+        link_site_forget(block_nr * CODEGEN_LINK_SLOTS + n);
+    /*Spill slots go back to the pool empty*/
+    while (link_spill_head[block_nr]) {
+        const uint32_t spill = link_spill_head[block_nr] - 1;
+        const uint32_t site  = CODEGEN_LINK_SPILL_SITE + spill;
+
+        link_spill_head[block_nr] = link_spill_next[spill];
+        link_site_forget(site);
+        memset(&codegen_link_slots[0][0] + site, 0, sizeof(codegen_link_slot_t));
+        link_spill_free[link_spill_free_nr++] = spill;
+    }
+}
+
+/*A spill slot for the block's next exit, -1 if none is free*/
+static int
+link_spill_take(int block_nr)
+{
+    uint32_t spill;
+
+    if (link_spill_free_nr < 0) {
+        link_spill_free_nr = 0;
+        for (int c = CODEGEN_LINK_SPILL - 1; c >= 0; c--)
+            link_spill_free[link_spill_free_nr++] = c;
+    }
+    if (!link_spill_free_nr)
+        return -1;
+    spill                     = link_spill_free[--link_spill_free_nr];
+    link_spill_owner[spill]   = block_nr;
+    link_spill_next[spill]    = link_spill_head[block_nr];
+    link_spill_head[block_nr] = spill + 1;
+    return (int) spill;
+}
+
+/*The block whose exit uses a site, own or spill*/
+static codeblock_t *
+link_site_block(int site)
+{
+    if (site >= CODEGEN_LINK_SPILL_SITE)
+        return &codeblock[link_spill_owner[site - CODEGEN_LINK_SPILL_SITE]];
+    return &codeblock[site / CODEGEN_LINK_SLOTS];
+}
+
+#        ifdef USE_DYNAREC_STATS
+/*Where a site is, in the order of DYN_ST_LWP_END on*/
+enum {
+    LINK_SITE_END,
+    LINK_SITE_MID,
+    LINK_SITE_TABLE,
+    LINK_SITE_SPILL
+};
+
+static int
+link_site_where(int site)
+{
+    if (site >= CODEGEN_LINK_SPILL_SITE)
+        return LINK_SITE_SPILL;
+    if (site >= BLOCK_SIZE * CODEGEN_LINK_SLOTS)
+        return LINK_SITE_TABLE;
+    return (site % CODEGEN_LINK_SLOTS) ? LINK_SITE_MID : LINK_SITE_END;
+}
+
+/*Counter index of a site's exit kind, from DYN_ST_LDK_JMP on.*/
+static int
+link_site_kind(int site)
+{
+    const int w = link_site_where(site);
+
+    if (w == LINK_SITE_END)
+        return link_site_block(site)->end_kind;
+    return DYN_END_FALL + w;
+}
+#        endif
+
+/*Hash of the slot fields a link area holds as immediates.*/
+static uint32_t
+link_rec_hash(const codegen_link_slot_t *slot)
+{
+    uint64_t h = 0xcbf29ce484222325ull;
+    uint64_t v[11];
+
+    v[0]  = slot->exit_pc | ((uint64_t) slot->exit_cs << 32);
+    v[1]  = slot->status | ((uint64_t) slot->npxc << 16) | ((uint64_t) slot->cr0_bits << 32);
+    v[2]  = (uintptr_t) slot->entry;
+    v[3]  = (uintptr_t) slot->block;
+    v[4]  = slot->virt | ((uint64_t) slot->phys_page << 32);
+    v[5]  = slot->rammask;
+    v[6]  = (uintptr_t) slot->xlat;
+    v[7]  = slot->xlat_val;
+    v[8]  = slot->page_mask;
+    v[9]  = (uintptr_t) slot->dirty_mask;
+    v[10] = slot->top_mask | ((uint64_t) slot->top << 8);
+    for (int c = 0; c < 11; c++) {
+        h ^= v[c];
+        h *= 0x100000001b3ull;
+        h ^= h >> 29;
+    }
+    return (uint32_t) (h ^ (h >> 32));
+}
+
+/*Bytes of a link area*/
+static uint8_t *ld_p;
+static void
+ld_b(int n, ...)
+{
+    va_list ap;
+
+    va_start(ap, n);
+    while (n--)
+        *ld_p++ = (uint8_t) va_arg(ap, int);
+    va_end(ap);
+}
+static void
+ld_d(uint32_t d)
+{
+    memcpy(ld_p, &d, 4);
+    ld_p += 4;
+}
+static void
+ld_q(uint64_t q)
+{
+    memcpy(ld_p, &q, 8);
+    ld_p += 8;
+}
+/*op reg, [p] for a one-byte op, RBP-relative or through R11.*/
+static void
+ld_abs(int w, uint8_t op, int reg, const void *p)
+{
+    const intptr_t disp = (intptr_t) p - ((intptr_t) &cpu_state + 128);
+    const uint8_t  rex  = 0x40 | (w ? 8 : 0) | ((reg & 8) ? 4 : 0);
+
+    if (disp == (int32_t) disp) {
+        if (rex != 0x40)
+            ld_b(1, rex);
+        ld_b(2, op, 0x85 | ((reg & 7) << 3)); ld_d((uint32_t) (int32_t) disp);
+    } else {
+        ld_b(2, 0x49, 0xbb); ld_q((uintptr_t) p);                                    /*MOV R11, imm64*/
+        ld_b(3, rex | 1, op, 0x03 | ((reg & 7) << 3));
+    }
+}
+/*JNZ or JZ to the area's miss, displacement patched later.*/
+static uint8_t *
+ld_jnz(void)
+{
+    ld_b(2, 0x0f, 0x85);
+    ld_d(0);
+    return ld_p - 4;
+}
+static uint8_t *
+ld_jz(void)
+{
+    ld_b(2, 0x0f, 0x84);
+    ld_d(0);
+    return ld_p - 4;
+}
+
+/*Writes the checks for a filled slot into the exit's link area.*/
+static void
+link_direct_emit(uint8_t *area, int bytes, const codegen_link_slot_t *slot, const codeblock_t *target, const codeblock_t *from, int ret)
+{
+    const int same_page    = !ret && !((from->pc ^ slot->virt) & ~0xfff);
+    const int same_granule = !ret && ((slot->phys_page >> MEM_GRANULARITY_BITS) == (from->phys >> MEM_GRANULARITY_BITS));
+    uint8_t  *miss[16];
+    int       nr_miss = 0;
+
+    ld_p = area;
+    /*Check the exit's pc*/
+    ld_b(2, 0x81, 0xbd); ld_d(rx_state(&cpu_state.pc)); ld_d(slot->exit_pc);         /*CMP [pc], imm*/
+    miss[nr_miss++] = ld_jnz();
+    if (ret) {
+        ld_b(2, 0x81, 0xbd); ld_d(rx_state(&cpu_state.seg_cs.base)); ld_d(slot->exit_cs); /*CMP [CS base], imm*/
+        miss[nr_miss++] = ld_jnz();
+        ld_b(3, 0x44, 0x8b, 0x8d); ld_d(rx_state(&cpu_state.CR0.l));                  /*MOV R9D, [CR0]*/
+        ld_b(3, 0x41, 0x81, 0xe1); ld_d(0xc0000000);                                  /*AND R9D, imm*/
+        ld_b(3, 0x41, 0x81, 0xf9); ld_d(slot->cr0_bits);                              /*CMP R9D, imm*/
+        miss[nr_miss++] = ld_jnz();
+    }
+    /*Check the status bits and FPU classes*/
+    ld_b(2, 0x49, 0xbb); ld_q((uintptr_t) &cpu_cur_status);                           /*MOV R11, imm64*/
+    ld_b(4, 0x45, 0x0f, 0xb7, 0x0b);                                                  /*MOVZX R9D, word [R11]*/
+    ld_b(3, 0x41, 0x81, 0xf1); ld_d(slot->status);                                    /*XOR R9D, imm*/
+    ld_b(3, 0x41, 0xf7, 0xc1); ld_d(~(uint32_t) (CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ)); /*TEST R9D, imm*/
+    miss[nr_miss++] = ld_jnz();
+    ld_b(2, 0xf6, 0x85); ld_d(rx_state(&cpu_state.npxc) + 1); ld_b(1, 0x03);         /*TEST byte [npxc + 1], PC*/
+    miss[nr_miss++] = (slot->npxc & 0x400) ? ld_jz() : ld_jnz();
+    ld_b(2, 0xf6, 0x85); ld_d(rx_state(&cpu_state.npxc) + 1); ld_b(1, 0x0c);         /*TEST byte [npxc + 1], RC*/
+    miss[nr_miss++] = (slot->npxc & 0x1000) ? ld_jz() : ld_jnz();
+    /*Another page: its translation as when the slot was filled*/
+    if (!same_page) {
+        if (slot->xlat) {
+            ld_b(2, 0x49, 0xbb); ld_q((uintptr_t) slot->xlat);                        /*MOV R11, imm64*/
+            ld_b(3, 0x4d, 0x8b, 0x0b);                                                /*MOV R9, [R11]*/
+            ld_b(2, 0x49, 0xbc); ld_q((uint64_t) slot->xlat_val);                     /*MOV R12, imm64*/
+            ld_b(3, 0x4d, 0x39, 0xe1);                                                /*CMP R9, R12*/
+        } else {
+            ld_b(2, 0x49, 0xbb); ld_q((uintptr_t) &rammask);
+            ld_b(3, 0x41, 0x81, 0x3b); ld_d(slot->rammask);                           /*CMP [R11], imm*/
+        }
+        miss[nr_miss++] = ld_jnz();
+    }
+    /*Another granule: it still has code memory*/
+    if (!same_granule) {
+        ld_b(2, 0x49, 0xbb); ld_q((uintptr_t) &_mem_exec[slot->phys_page >> MEM_GRANULARITY_BITS]);
+        ld_b(4, 0x49, 0x83, 0x3b, 0x00);                                              /*CMP qword [R11], 0*/
+        miss[nr_miss++] = ld_jz();
+    }
+    /*The target's code not written since*/
+    ld_b(2, 0x49, 0xbb); ld_q((uintptr_t) slot->dirty_mask);
+    ld_b(3, 0x4d, 0x8b, 0x0b);                                                        /*MOV R9, [R11]*/
+    ld_b(2, 0x49, 0xbc); ld_q(slot->page_mask);
+    ld_b(3, 0x4d, 0x85, 0xe1);                                                        /*TEST R9, R12*/
+    miss[nr_miss++] = ld_jnz();
+    if (slot->top_mask) {
+        ld_b(3, 0x44, 0x8b, 0x8d); ld_d(rx_state(&cpu_state.TOP));                    /*MOV R9D, [TOP]*/
+        ld_b(4, 0x41, 0x83, 0xe1, 7);                                                 /*AND R9D, 7*/
+        ld_b(4, 0x41, 0x83, 0xf9, slot->top);                                         /*CMP R9D, imm8*/
+        miss[nr_miss++] = ld_jnz();
+    }
+    if (!ret && target->page_mask2) {
+        ld_b(2, 0x49, 0xbf); ld_q((uintptr_t) slot->entry);                           /*MOV R15, imm64*/
+        ld_b(2, 0x48, 0xbf); ld_q((uintptr_t) target);                                /*MOV RDI, imm64*/
+        ld_b(1, 0xe9); ld_d(link_rel(codegen_link_tail2, ld_p + 4));
+    } else {
+        /*Checks and stores of build_link_tail, then the jump to the target's link entry*/
+        ld_b(4, 0x44, 0x0f, 0xb7, 0x8d); ld_d(rx_state(&cpu_state.abrt));            /*MOVZX R9D, abrt and smi_line*/
+        ld_abs(0, 0x0b, REG_R9, &cpu_dr_armed);
+        ld_abs(1, 0x0b, REG_R9, &x86_was_reset);
+        ld_abs(1, 0x0b, REG_R9, &cpu_init);
+        ld_abs(1, 0x0b, REG_R9, &cpu_force_interpreter);
+        ld_abs(1, 0x0b, REG_R9, &cpu_stpclk);
+        miss[nr_miss++] = ld_jnz();
+        ld_b(4, 0x44, 0x0f, 0xb7, 0x8d); ld_d(rx_state(&cpu_state.flags));          /*MOVZX R9D, flags*/
+        ld_b(3, 0x41, 0xf7, 0xc1); ld_d(T_FLAG);                                      /*TEST R9D, imm*/
+        miss[nr_miss++] = ld_jnz();
+        ld_b(3, 0x44, 0x8b, 0x8d); ld_d(rx_state(&cpu_state._cycles));               /*MOV R9D, cycles*/
+        ld_abs(0, 0x3b, REG_R9, &codegen_link_floor);
+        ld_b(2, 0x0f, 0x8e); ld_d(0);                                                 /*JLE miss*/
+        miss[nr_miss++] = ld_p - 4;
+        ld_abs(0, 0x8b, REG_R9, &mem_map_gen);
+        ld_abs(0, 0x3b, REG_R9, &codegen_link_map_seen);
+        miss[nr_miss++] = ld_jnz();
+        if (ret) {
+            ld_b(3, 0x0f, 0xb7, 0x8d); ld_d(rx_state(&cpu_state.seg_cs.seg));        /*MOVZX ECX, CS*/
+            ld_b(1, 0x66); ld_abs(0, 0x89, REG_RCX, &oldcs);
+            ld_b(3, 0x0f, 0xb6, 0x8d); ld_d(rx_state(&cpu_state.seg_cs.access));     /*MOVZX ECX, CS access*/
+            ld_b(3, 0xc1, 0xe9, 5);                                                   /*SHR ECX, 5*/
+            ld_b(3, 0x83, 0xe1, 3);                                                   /*AND ECX, 3*/
+            ld_abs(0, 0x89, REG_RCX, &oldcpl);
+        }
+        ld_b(2, 0x31, 0xc9);                                                          /*XOR ECX, ECX*/
+        ld_abs(0, 0x89, REG_RCX, &cpu_halted);
+        ld_abs(0, 0x89, REG_RCX, &cpu_fetch_device);
+#        ifdef USE_DYNAREC_STATS
+        if (dyn_stats_runtime)
+            ld_abs(1, 0xff, 0, &dyn_stats[DYN_ST_LX_DIRECT]);                         /*INC qword*/
+#        endif
+        ld_b(2, 0xff, 0xc1);                                                          /*INC ECX*/
+        ld_b(2, 0x49, 0xbb); ld_q((uintptr_t) target);                                /*MOV R11, imm64*/
+        ld_b(3, 0x41, 0x88, 0x8b); ld_d((uint32_t) offsetof(codeblock_t, used));     /*MOV [R11 + used], CL*/
+        ld_b(1, 0xe9); ld_d(link_rel(slot->entry, ld_p + 4));
+    }
+    for (int c = 0; c < nr_miss; c++) {
+        const int32_t rel = link_rel(ld_p, miss[c] + 4);
+        memcpy(miss[c], &rel, 4);
+    }
+    ld_b(1, 0xe9); ld_d(link_rel(codegen_link_rout, ld_p + 4));
+    if ((ld_p - area) > bytes)
+        fatal("link_direct_emit - area of %i bytes\n", (int) (ld_p - area));
+    DYN_ST(DYN_ST_DIRECT_EMIT);
+}
+
+void codegen_link_direct(codegen_link_slot_t *slot, codeblock_t *target);
+
+/*Links waiting sites whose target has no runs left, a few per call.*/
+void
+codegen_link_direct_poll(void)
+{
+    for (int n = 0; (n < 4) && (link_direct_wait_rd != link_direct_wait_wr); n++) {
+        const uint32_t       site = link_direct_wait[link_direct_wait_rd++ % LINK_DIRECT_WAIT];
+        codegen_link_slot_t *slot = &codegen_link_slots[0][0] + site;
+        codeblock_t         *t    = slot->block;
+
+        link_site_queued[site] = 0;
+        if (!slot->entry || !t || !t->valid || (slot->gen != t->link_gen))
+            continue;
+        codegen_link_direct(slot, t);
+    }
+    codegen_link_direct_waiting = (link_direct_wait_rd != link_direct_wait_wr);
+}
+
+void
+codegen_link_direct(codegen_link_slot_t *slot, codeblock_t *target)
+{
+    const int site  = slot - &codegen_link_slots[0][0];
+    const int table = (site >= 0) ? link_site_table(site) : -1;
+    uint8_t  *jmp;
+    uint8_t  *area;
+    int32_t   rel;
+    int       nr;
+
+    uint32_t  rec;
+    uint8_t   win;
+
+    if ((site < 0) || ((table < 0) && (site >= BLOCK_SIZE * CODEGEN_LINK_SLOTS) && (site < CODEGEN_LINK_SPILL_SITE))
+        || (site >= CODEGEN_LINK_SITES)) {
+        LINK_WHY(slot, LINK_WHY_TABLE);
+        return;
+    }
+    jmp  = codegen_link_site_jmp[site];
+    area = link_site_area[site];
+    if (!area || ((table < 0) && (!jmp || (jmp[0] != 0xe9)))) {
+        DYN_ST(DYN_ST_LD_SHARED);
+        LINK_WHY(slot, LINK_WHY_SHARED);
+        return;
+    }
+    if (slot->entry == NULL)
+        return;
+    if (target->chk_dirty) {
+        DYN_ST(DYN_ST_LD_CHK);
+        LINK_WHY(slot, LINK_WHY_CHK);
+        return;
+    }
+    /*A return site's target must be in one page*/
+    if (target->page_mask2 && link_site_ret[site]) {
+        DYN_ST(DYN_ST_LD_2PAGE);
+        LINK_WHY(slot, LINK_WHY_2PAGE);
+        return;
+    }
+    /*Rewrite the area for a new record, at most LINK_RELINK_MAX times per time window.*/
+    rec = link_rec_hash(slot);
+    if (table >= 0)
+        rel = (link_table_jmp[table] == codegen_link_rout) ? 0 : 1;
+    else {
+        memcpy(&rel, jmp + 1, 4);
+        rel = (rel == link_rel(codegen_link_rout, jmp + 5)) ? 0 : 1;
+    }
+    if (rel) {
+        if (link_site_rec[site] == rec) {
+            DYN_ST(DYN_ST_LD_LINKED);
+            LINK_WHY(slot, LINK_WHY_AREA | LINK_WHY_LIVE);
+            return;
+        }
+        win = (uint8_t) (tsc >> LINK_RELINK_WIN_SHIFT);
+        if (link_site_relink_win[site] != win) {
+            link_site_relink_win[site] = win;
+            link_site_relinks[site]    = 0;
+        }
+        if (link_site_relinks[site] >= LINK_RELINK_MAX) {
+            DYN_ST(DYN_ST_LD_SET);
+#        ifdef USE_DYNAREC_STATS
+            if (dyn_stats_runtime) {
+                const int g = codegen_link_rec_diff(link_site_recf[site], slot);
+
+                DYN_ST(DYN_ST_LDS_PC + g);
+                DYN_ST(DYN_ST_LDK_JMP + link_site_kind(site));
+                LINK_WHY(slot, g ? (LINK_WHY_SET_PC + g) : (LINK_WHY_SETP_END + link_site_where(site)));
+            } else
+#        endif
+                LINK_WHY(slot, LINK_WHY_SET);
+            return;
+        }
+        link_site_relinks[site]++;
+#        ifdef USE_DYNAREC_STATS
+        if (dyn_stats_runtime)
+            DYN_ST(DYN_ST_US_PC + codegen_link_rec_diff(link_site_recf[site], slot));
+#        endif
+        link_direct_undo(site, DYN_ST_UNDO_SET);
+    }
+    /*The area does not count runs: wait until there are none left*/
+    if (target->runs_left) {
+        LINK_WHY(slot, LINK_WHY_WAIT);
+        if (link_site_queued[site])
+            DYN_ST(DYN_ST_LD_QUEUED);
+        else if ((link_direct_wait_wr - link_direct_wait_rd) < LINK_DIRECT_WAIT) {
+            link_site_queued[site] = 1;
+            link_direct_wait[link_direct_wait_wr++ % LINK_DIRECT_WAIT] = site;
+            codegen_link_direct_waiting = 1;
+            DYN_ST(DYN_ST_DIRECT_WAIT);
+        }
+        return;
+    }
+    LINK_WHY(slot, LINK_WHY_AREA | LINK_WHY_LIVE);
+    link_site_unlist(site);
+    link_direct_emit(area, link_site_ret[site] ? LINK_RET_AREA_BYTES : LINK_AREA_BYTES, slot, target,
+                     (table >= 0) ? NULL : link_site_block(site), link_site_ret[site]);
+    link_site_rec[site]    = rec;
+#        ifdef USE_DYNAREC_STATS
+    if (dyn_stats_runtime)
+        codegen_link_rec_fields(slot, link_site_recf[site]);
+#        endif
+    nr                     = get_block_nr(target);
+    link_site_target[site] = nr + 1;
+    link_site_prev[site]   = 0;
+    link_site_next[site]   = link_direct_head[nr];
+    if (link_direct_head[nr])
+        link_site_prev[link_direct_head[nr] - 1] = site + 1;
+    link_direct_head[nr] = site + 1;
+    if (table >= 0)
+        link_table_jmp[table] = area;
+    else {
+        rel = link_rel(area, jmp + 5);
+        memcpy(jmp + 1, &rel, 4);
+    }
+}
+
+/*Emits a link area for each site of the block being compiled.*/
+static void
+link_areas_emit(codeblock_t *block)
+{
+    for (int i = 0; i < link_areas_nr; i++) {
+        const int site  = link_areas_pending[i];
+        const int bytes = link_site_ret[site] ? LINK_RET_AREA_BYTES : LINK_AREA_BYTES;
+
+        codegen_alloc(block, bytes);
+        link_site_area[site] = &block_write_data[block_pos];
+        host_x86_JMP(block, codegen_link_rout);
+        memset(&block_write_data[block_pos], 0xcc, bytes - 5);
+        block_pos += bytes - 5;
+    }
+    link_areas_nr = 0;
 }
 
 /*Entered by a jump from the end of a block, with RAX = the exit's slot and
@@ -2177,6 +3005,8 @@ build_link_routine(codeblock_t *block)
     int32_t *nmi_ok;
     int32_t *irq_ok;
     int32_t *used_set;
+    int32_t *gen_check;
+    int32_t *run_left;
     int32_t *uncached;
     int32_t *no_paging;
     int32_t *cached;
@@ -2186,6 +3016,7 @@ build_link_routine(codeblock_t *block)
     int32_t *no_paging_2;
     int32_t *chk_none;
     void    *nmi_done;
+    void    *gen_done;
     void    *irq_done;
     void    *xlat_done;
     void    *two_page_done;
@@ -2197,6 +3028,7 @@ build_link_routine(codeblock_t *block)
     /*Start in a fresh chunk, so the hit path has no chunk-linking jumps*/
     codegen_alloc(block, BLOCK_MAX - JMP_LEN_BYTES);
     codegen_link_rout = rx_here();
+    lx_count(block, DYN_ST_LX_ROUT);
 
     /*RBX = the exit's slot, whose exit_pc and exit_cs must match cpu_state.pc
       and the CS base and whose entry must be set; R15 = its entry;
@@ -2215,11 +3047,12 @@ build_link_routine(codeblock_t *block)
     rx_rr(block, 0, 1, 0x85, REG_R15, REG_R15);
     miss[nr_miss++] = rx_jcc(block, RX_CC_Z);
 
-    /*Target not freed or changed since the slot was filled. RDI = it*/
+    /*Check that the target is unchanged. RDI = the target*/
     rx_rm(block, 0, 1, 0x8b, REG_RDI, REG_RBX, LINK_SLOT(block));
-    rx_rm(block, 0, 0, 0x8b, REG_R9, REG_RDI, LINK_BLOCK(link_gen));
-    rx_rm(block, 0, 0, 0x3b, REG_R9, REG_RBX, LINK_SLOT(gen));
-    miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
+    lx_abs(block, 0, 0, 0x8b, REG_R9, &codegen_link_epoch);
+    rx_rm(block, 0, 0, 0x3b, REG_R9, REG_RBX, LINK_SLOT(epoch));
+    gen_check = rx_jcc(block, RX_CC_NZ);
+    gen_done  = rx_here();
 
     /*Nothing pending for the loop, and the loop would pick the recompiler.
       An armed debug breakpoint is a miss, so the loop makes its per-block
@@ -2257,16 +3090,17 @@ build_link_routine(codeblock_t *block)
     irq_done = rx_here();
     rx_patch(irq_ok, irq_done);
 
-    /*Status and FPU rounding as when the slot was filled, compared as one
-      word. Only the C loop refreshes the PC24 and RC_NZ status bits from
-      npxc, so they can be stale after an FLDCW in a linked block; the npxc
-      compare decides them instead. Everything else that reads those two
-      bits runs after that refresh. NOTFLATES is compared as stored, since
-      every write to the ES base or limits brings it in line before the next
-      lookup.*/
+    /*Check the status bits and FPU classes.*/
     lx_abs(block, 0, 0, 0x0fb7, REG_R9, &cpu_cur_status);
     rx_rm(block, 0, 0, 0x0fb7, REG_R12, REG_RBP, rx_state(&cpu_state.npxc));
-    rx_alu_ri(block, 0, 4, REG_R12, 0x0f00);
+    rx_rr(block, 0, 0, 0x89, REG_R12, REG_R13); /*MOV R13D, R12D*/
+    rx_alu_ri(block, 0, 4, REG_R12, 0x300);
+    rx_alu_ri(block, 0, 0, REG_R12, 0x300);     /*bit 10 set for any precision but 24-bit*/
+    rx_alu_ri(block, 0, 4, REG_R12, 0x400);
+    rx_alu_ri(block, 0, 4, REG_R13, 0xc00);
+    rx_alu_ri(block, 0, 0, REG_R13, 0xc00);     /*bit 12 set for any rounding but nearest*/
+    rx_alu_ri(block, 0, 4, REG_R13, 0x1000);
+    rx_rr(block, 0, 0, 0x09, REG_R13, REG_R12); /*OR R12D, R13D*/
     rx_shift_ri(block, 4, REG_R12, 16);
     rx_rr(block, 0, 0, 0x09, REG_R12, REG_R9);                         /*OR R9D, R12D*/
     rx_rm(block, 0, 0, 0x33, REG_R9, REG_RBX, LINK_SLOT(status)); /*XOR R9D, status | npxc << 16*/
@@ -2310,33 +3144,21 @@ build_link_routine(codeblock_t *block)
     lx_abs(block, 0, 0, 0x3b, REG_R12, &get_phys_phys);
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
     xlat_done = rx_here();
-    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RBX, LINK_SLOT(mem_exec));
-    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RDX, 0);
-    rx_rr(block, 0, 1, 0x85, REG_RDX, REG_RDX);
-    miss[nr_miss++] = rx_jcc(block, RX_CC_Z);
-
-    /*The block lookup: codeblock_hash[] must still name the target. A block
-      that takes the hash slot does not change the target's link_gen, and
-      the C loop would run that block, or the first one the tree walk
-      finds, which may differ in status and code, or compile one*/
-    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RBX, LINK_SLOT(hash));
-    rx_rm(block, 0, 0, 0x8b, REG_RDX, REG_RDX, 0);
-    rx_rm(block, 0, 0, 0x3b, REG_RDX, REG_RBX, LINK_SLOT(block_nr));
+    /*Check that the page still has code memory*/
+    lx_abs(block, 0, 0, 0x8b, REG_RDX, &mem_exec_epoch);
+    rx_rm(block, 0, 0, 0x3b, REG_RDX, REG_RBX, LINK_SLOT(exec_epoch));
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
 
-    /*The checks made before running the block*/
+    /*Check the target's dirty and page masks*/
     rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RBX, LINK_SLOT(dirty_mask));
     rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RDX, 0);
     rx_rm(block, 0, 1, 0x85, REG_RDX, REG_RBX, LINK_SLOT(page_mask));
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
-    /*A target whose code has the entry check is not marked by writes: its
-      chunks' dirty words are, and written it is a miss here, before the
-      stores below, as a dirty block marked by writes is. RDI = the target
-      block*/
-    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RDI, LINK_BLOCK(chk_dirty));
+    /*Check the chunks' dirty words of a target with an entry check*/
+    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RBX, LINK_SLOT(chk_dirty));
     rx_rr(block, 0, 1, 0x85, REG_RDX, REG_RDX);
     chk_none = rx_jcc(block, RX_CC_Z);
-    rx_rm(block, 0, 1, 0x8b, REG_RCX, REG_RDI, LINK_BLOCK(page_mask));
+    rx_rm(block, 0, 1, 0x8b, REG_RCX, REG_RBX, LINK_SLOT(page_mask));
     rx_rm(block, 0, 1, 0x23, REG_RCX, REG_RDX, 0); /*AND RCX, word 0*/
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
     rx_rm(block, 0, 1, 0x8b, REG_RCX, REG_RDI, LINK_BLOCK(page_mask2));
@@ -2372,17 +3194,22 @@ build_link_routine(codeblock_t *block)
     rx_rr(block, 0, 0, 0x31, REG_RCX, REG_RCX);
     lx_abs(block, 0, 0, 0x89, REG_RCX, &cpu_halted);
     lx_abs(block, 0, 0, 0x89, REG_RCX, &cpu_fetch_device);
-    /*The block is about to run: the eviction sweep passes it over once,
-      and a linked entry counts down runs_left as the dispatcher's does.
-      Both are stored only when that changes them: used 1 and runs_left 0
-      stay as they are*/
-    rx_rm(block, 0, 0, 0x0fb7, REG_RDX, REG_RDI, LINK_BLOCK(used)); /*MOVZX EDX, used and runs_left*/
-    rx_alu_ri(block, 0, 7, REG_RDX, 1);
+    /*Record that the target's page is checked*/
+    lx_abs(block, 0, 0, 0x8b, REG_R9, &mem_map_gen);
+    lx_abs(block, 0, 0, 0x89, REG_R9, &codegen_link_map_seen);
+    lx_abs(block, 0, 0, 0x8b, REG_RDX, &codegen_link_epoch);
+    /*Mark the target used*/
+    rx_rm(block, 0, 0, 0x3b, REG_RDX, REG_RBX, LINK_SLOT(epoch));
     used_set = rx_jcc(block, RX_CC_NZ);
+    rx_rr(block, 0, 0, 0xff, 0, REG_RCX);                         /*INC ECX: ECX was 0*/
+    rx_rm(block, 0, 0, 0x88, REG_RCX, REG_RDI, LINK_BLOCK(used)); /*MOV block->used, CL*/
+    lx_count(block, DYN_ST_LX_HIT);
+    lx_count_why(block);
     rx_bytes(block, jmp_r15, 3);
 
     /*Miss: the block's own epilogue, RAX still the slots*/
     miss_dest = rx_here();
+    ss_unwind_emit(block);
 #        ifdef _WIN64
     host_x86_MOVDQU_XREG_BASE_OFFSET(block, REG_XMM6, REG_RSP, CODEGEN_XMM6_SAVE);
     host_x86_MOVDQU_XREG_BASE_OFFSET(block, REG_XMM7, REG_RSP, CODEGEN_XMM7_SAVE);
@@ -2414,11 +3241,24 @@ build_link_routine(codeblock_t *block)
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
     rx_patch(rx_jmp(block), nmi_done);
 
-    /*used or runs_left to change: RDI = the target block, ECX = 0*/
+    /*Epoch stale: the target's link_gen. RDI = the target block*/
+    rx_patch(gen_check, rx_here());
+    rx_rm(block, 0, 0, 0x8b, REG_R9, REG_RDI, LINK_BLOCK(link_gen));
+    rx_rm(block, 0, 0, 0x3b, REG_R9, REG_RBX, LINK_SLOT(gen));
+    miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
+    rx_patch(rx_jmp(block), gen_done);
+
+    /*Epoch stale: update used, runs_left and the slot's epoch. RDI = the target block, EDX = codegen_link_epoch,
+      ECX = 0*/
     rx_patch(used_set, rx_here());
     rx_rr(block, 0, 0, 0xff, 0, REG_RCX);                       /*INC ECX*/
     rx_rm(block, 0, 0, 0x88, REG_RCX, REG_RDI, LINK_BLOCK(used)); /*MOV block->used, CL*/
     rx_rm(block, 0, 0, 0xd0, 5, REG_RDI, LINK_BLOCK(runs_left)); /*SHR byte, 1*/
+    run_left = rx_jcc(block, RX_CC_NZ);                         /*ZF from the shift: runs_left now 0*/
+    rx_rm(block, 0, 0, 0x89, REG_RDX, REG_RBX, LINK_SLOT(epoch));
+    rx_patch(run_left, rx_here());
+    lx_count(block, DYN_ST_LX_HIT);
+    lx_count_why(block);
     rx_bytes(block, jmp_r15, 3);
 
     /*get_phys() cache miss: it would store the full address in
@@ -2438,12 +3278,7 @@ build_link_routine(codeblock_t *block)
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
     rx_patch(rx_jmp(block), xlat_done);
 
-    /*Target spans two pages: the second page's dirty mask, and its page from
-      get_phys_noabrt() at the address the C loop takes from the block's pc,
-      against phys_2. The block's own fields are read as the C loop reads
-      them. A readlookup2[] miss would make get_phys_noabrt() walk the page
-      tables, so it is a miss here. ECX = the address, EDX = its physical
-      address*/
+    /*Check the second page of a two-page target. ECX = the linear address, EDX = its physical address*/
     rx_patch(two_page, rx_here());
     rx_rm(block, 0, 1, 0x8b, REG_RCX, REG_RDI, LINK_BLOCK(page_mask2));
     rx_rr(block, 0, 1, 0x85, REG_RCX, REG_RCX);
@@ -2453,12 +3288,12 @@ build_link_routine(codeblock_t *block)
     rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RDX, 0);
     rx_rr(block, 0, 1, 0x85, REG_RCX, REG_RDX);
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
-    rx_rm(block, 0, 0, 0x8b, REG_RCX, REG_RDI, LINK_BLOCK(pc));
+    rx_rm(block, 0, 0, 0x8b, REG_RCX, REG_RDI, LINK_BLOCK(pc_2));
     rx_rm(block, 0, 0, 0x0fb7, REG_RDX, REG_RDI, LINK_BLOCK(flags));
-    rx_alu_ri(block, 0, 0, REG_RCX, 0x400);
     rx_test_ri(block, REG_RDX, CODEBLOCK_BYTE_MASK);
     byte_mask = rx_jcc(block, RX_CC_Z);
-    rx_alu_ri(block, 0, 5, REG_RCX, 0x400 - 0x40);
+    rx_rm(block, 0, 0, 0x8b, REG_RCX, REG_RDI, LINK_BLOCK(pc));
+    rx_alu_ri(block, 0, 0, REG_RCX, 0x40);
     rx_patch(byte_mask, rx_here());
     rx_rr(block, 0, 0, 0x85, REG_R9, REG_R9);
     no_paging_2 = rx_jcc(block, RX_CC_NS);
@@ -2550,9 +3385,19 @@ build_link_routine(codeblock_t *block)
             rx_rm(block, 0, 1, 0x8b, entry_regs[c], REG_R12, LINK_SET_E(0) + k + c * 8);
         for (int c = 0; c < nr; c++)
             rx_rm(block, 0, 1, 0x89, entry_regs[c], REG_RBX, k + c * 8);
-        for (int c = 0; c < nr; c++)
+        for (int c = 0; c < nr; c++) {
+            const int off = (int) offsetof(codegen_link_slot_t, why) - (k + c * 8);
+
+            if ((off >= 0) && (off < 8)) {
+                const uint8_t btr[5] = { (uint8_t) (0x48 | (slot_regs[c] >> 3)), 0x0f, 0xba,
+                                         (uint8_t) (0xf0 | (slot_regs[c] & 7)), (uint8_t) (off * 8 + 7) };
+
+                rx_bytes(block, btr, 5); /*BTR reg, the live bit of why*/
+            }
             rx_rm(block, 0, 1, 0x89, slot_regs[c], REG_R12, LINK_SET_E(0) + k + c * 8);
+        }
     }
+    lx_count(block, DYN_ST_LS_SWAP);
     rx_rr(block, 0, 1, 0x89, REG_RBX, REG_RAX); /*MOV RAX, RBX*/
     rx_patch(rx_jmp(block), key_done);
 
@@ -2590,6 +3435,22 @@ codegen_exit_dest(void *route, int add)
     if ((route == codegen_ss_rout) && (charge <= EXIT_CHARGED_SS))
         return codegen_ss_charged[charge - 1];
     return NULL;
+}
+
+/*Nonzero when the host has SSE4.1.*/
+int codegen_backend_sse41;
+
+static int
+host_has_sse41(void)
+{
+#    ifdef _MSC_VER
+    int r[4];
+
+    __cpuid(r, 1);
+    return (r[2] >> 19) & 1;
+#    else
+    return __builtin_cpu_supports("sse4.1");
+#    endif
 }
 
 void
@@ -2632,6 +3493,7 @@ codegen_backend_init(void)
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     /*No slots: a block leaving from here is never linked*/
     host_x86_XOR32_REG_REG(block, REG_EAX, REG_EAX);
+    ss_unwind_emit(block);
 #    endif
 #ifdef _WIN64
     /* XMM6 and XMM7 hold guest FPU/MMX values in blocks, and the Windows
@@ -2699,7 +3561,11 @@ codegen_backend_init(void)
 
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     build_link_routine(block);
+    build_link_tail(block);
+    build_link_tail2(block);
+    build_link_table_areas(block);
 #    endif
+    codegen_stubs_end = &block_write_data[block_pos];
 
     block_write_data = NULL;
 
@@ -2707,7 +3573,103 @@ codegen_backend_init(void)
         "stmxcsr %0\n"
         : "=m"(cpu_state.old_fp_control));
     cpu_state.trunc_fp_control = cpu_state.old_fp_control | 0x6000;
+    codegen_backend_sse41      = host_has_sse41();
 }
+
+#    ifdef USE_DYNAREC_STATS
+/* Lists the shared routines for the JIT map. */
+int
+codegen_backend_stubs(const void **addr, const char **name, int max, const void **end)
+{
+    static char names[64][24];
+    static const char *const fixed[] = { "mem_load_byte", "mem_load_word", "mem_load_long", "mem_load_word_ea",
+                                         "mem_load_long_ea", "mem_load_quad", "mem_load_single", "mem_load_double",
+                                         "mem_store_byte", "mem_store_word", "mem_store_long", "mem_store_byte_tracked",
+                                         "mem_store_word_tracked", "mem_store_long_tracked", "mem_store_quad",
+                                         "mem_store_single", "mem_store_double", "gpf", "ss", "exit", "link" };
+    const void *ptr[21];
+    int         n = 0;
+    int         i;
+    int         a;
+    int         b;
+    int         c;
+
+    ptr[0]  = codegen_mem_load_byte;
+    ptr[1]  = codegen_mem_load_word;
+    ptr[2]  = codegen_mem_load_long;
+    ptr[3]  = codegen_mem_load_word_ea;
+    ptr[4]  = codegen_mem_load_long_ea;
+    ptr[5]  = codegen_mem_load_quad;
+    ptr[6]  = codegen_mem_load_single;
+    ptr[7]  = codegen_mem_load_double;
+    ptr[8]  = codegen_mem_store_byte;
+    ptr[9]  = codegen_mem_store_word;
+    ptr[10] = codegen_mem_store_long;
+    ptr[11] = codegen_mem_store_byte_tracked;
+    ptr[12] = codegen_mem_store_word_tracked;
+    ptr[13] = codegen_mem_store_long_tracked;
+    ptr[14] = codegen_mem_store_quad;
+    ptr[15] = codegen_mem_store_single;
+    ptr[16] = codegen_mem_store_double;
+    ptr[17] = codegen_gpf_rout;
+    ptr[18] = codegen_ss_rout;
+    ptr[19] = codegen_exit_rout;
+    ptr[20] = codegen_link_rout;
+    for (i = 0; i < 21 && n < max; i++) {
+        if (ptr[i]) {
+            addr[n]   = ptr[i];
+            name[n++] = fixed[i];
+        }
+    }
+    for (a = 0; a < 2; a++)
+        for (b = 0; b < 3; b++)
+            for (c = 0; c < 2; c++)
+                if (n < max && n < 64 && codegen_rep_rout[a][b][c]) {
+                    snprintf(names[n], sizeof(names[n]), "rep_%s%d%s", a ? "stos" : "movs", 8 << b, c ? "_a32" : "");
+                    addr[n]   = codegen_rep_rout[a][b][c];
+                    name[n] = names[n];
+                    n++;
+                }
+    for (a = 0; a < 5; a++)
+        if (n < max && n < 64 && codegen_load_seg_rout[a]) {
+            snprintf(names[n], sizeof(names[n]), "load_seg_%d", a);
+            addr[n]   = codegen_load_seg_rout[a];
+            name[n] = names[n];
+            n++;
+        }
+    for (a = 0; a < 2; a++)
+        for (b = 0; b < 2; b++) {
+            if (n < max && n < 64 && codegen_retf_rout[a][b]) {
+                snprintf(names[n], sizeof(names[n]), "retf_%d_%d", a, b);
+                addr[n]   = codegen_retf_rout[a][b];
+                name[n] = names[n];
+                n++;
+            }
+            if (n < max && n < 64 && codegen_call_far_rout[a][b]) {
+                snprintf(names[n], sizeof(names[n]), "call_far_%d_%d", a, b);
+                addr[n]   = codegen_call_far_rout[a][b];
+                name[n] = names[n];
+                n++;
+            }
+        }
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    if (n < max && codegen_link_tail) {
+        addr[n]   = codegen_link_tail;
+        name[n++] = "link_tail";
+    }
+    if (n < max && codegen_link_tail2) {
+        addr[n]   = codegen_link_tail2;
+        name[n++] = "link_tail2";
+    }
+    if (n < max && link_table_areas) {
+        addr[n]   = link_table_areas;
+        name[n++] = "link_table_areas";
+    }
+#    endif
+    *end = codegen_stubs_end;
+    return n;
+}
+#    endif
 
 void
 codegen_set_rounding_mode(int mode)
@@ -2753,6 +3715,7 @@ entry_check_emit(codeblock_t *block)
 }
 #    endif
 
+
 void
 codegen_backend_prologue(codeblock_t *block)
 {
@@ -2778,10 +3741,24 @@ codegen_backend_prologue(codeblock_t *block)
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     if (block_pos != BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET)
         fatal("codegen_backend_prologue - link entry at %i\n", block_pos);
-    link_site = 0;
+    link_site     = 0;
+    link_areas_nr = 0;
+    codegen_link_sites_forget(get_block_nr(block));
 #    endif
     host_x86_MOV64_REG_IMM(block, REG_RBP, ((uintptr_t) &cpu_state) + 128);
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+#        ifdef USE_DYNAREC_STATS
+    /*DYNAREC_STATS=1: inline block run counters.*/
+    if (dyn_stats_runtime) {
+        const int32_t ins = (int32_t) block->ins;
+
+        codegen_alloc(block, 64);
+        lx_abs(block, 0, 1, 0xff, 0, &dyn_stats[DYN_ST_BLOCK_RUNS]); /*INC qword*/
+        lx_abs(block, 0, 1, 0x81, 0, &dyn_stats[DYN_ST_BLOCK_INS]);  /*ADD qword, imm32*/
+        rx_bytes(block, (const uint8_t *) &ins, 4);
+        lx_abs(block, 0, 1, 0xff, 0, &dyn_stats[DYN_ST_END_JMP + block->end_kind]); /*INC qword*/
+    }
+#        endif
     /*The slot of the block's end, which the link routine reads first when
       the block is done: start loading each of its lines now, as the slots
       are seldom in cache*/
@@ -2806,18 +3783,94 @@ codegen_backend_prologue(codeblock_t *block)
 }
 
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-/*Leave the block with every register written back and cpu_state.pc set, as
-  at its end. The link routine returns through the same register restores on
-  a miss. Each exit has a slot of its own, so the block's end and its taken
-  branches do not take turns filling the same one; a block with more exits
-  than slots shares them from the first again.*/
-void
-codegen_link_exit(codeblock_t *block)
+/*Picks the site of the block's next exit: own slot, spill slot, else a shared slot.*/
+static int
+link_exit_site(codeblock_t *block, int *own)
 {
-    codegen_link_slot_t *slot = &codegen_link_slots[get_block_nr(block)][link_site++ % CODEGEN_LINK_SLOTS];
+    const int n     = link_site++;
+    int       site  = get_block_nr(block) * CODEGEN_LINK_SLOTS + n % CODEGEN_LINK_SLOTS;
+    int       spill = -1;
+
+    if ((n >= CODEGEN_LINK_SLOTS) && (link_areas_nr < LINK_AREAS_MAX))
+        spill = link_spill_take(get_block_nr(block));
+    if (spill >= 0)
+        site = CODEGEN_LINK_SPILL_SITE + spill;
+    *own = (n < CODEGEN_LINK_SLOTS) || (spill >= 0);
+    return site;
+}
+
+static void
+link_exit_emit(codeblock_t *block, int site, int own)
+{
+    codegen_link_slot_t *slot = &codegen_link_slots[0][0] + site;
 
     host_x86_MOV64_REG_ADDR(block, REG_RAX, slot);
     host_x86_JMP(block, codegen_link_rout);
+    /*A shared slot has no one JMP to send to a link area*/
+    if (own) {
+        codegen_link_site_jmp[site]          = &block_write_data[block_pos - 5];
+        link_site_ret[site]                  = link_exit_ret;
+        link_areas_pending[link_areas_nr++] = site;
+    } else
+        codegen_link_site_jmp[site] = NULL;
+}
+
+void
+codegen_link_exit(codeblock_t *block)
+{
+    int       own;
+    const int site = link_exit_site(block, &own);
+
+    link_exit_emit(block, site, own);
+}
+#    endif
+
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+/*Leaves a block ending on a return or indirect transfer through the table slot of its pc.*/
+static void
+codegen_link_exit_table(codeblock_t *block)
+{
+    host_x86_MOV32_REG_ABS(block, REG_EAX, &cpu_state.pc);
+    rx_rr(block, 0, 0, 0x89, REG_RAX, REG_RCX); /*MOV ECX, EAX*/
+    rx_shift_ri(block, 5, REG_RCX, 14);
+    rx_rr(block, 0, 0, 0x31, REG_RCX, REG_RAX); /*XOR EAX, ECX*/
+    static const uint8_t load_jmp[4] = { 0x48, 0x8b, 0x14, 0xc1 }; /*MOV RDX, [RCX + RAX*8]*/
+    static const uint8_t jmp_rdx[2]  = { 0xff, 0xe2 };             /*JMP RDX*/
+
+    rx_alu_ri(block, 0, 4, REG_RAX, CODEGEN_LINK_TABLE - 1);
+    rx_mov_ri64(block, REG_RCX, (uint64_t) (uintptr_t) link_table_jmp);
+    rx_bytes(block, load_jmp, 4);
+    rx_mov_ri(block, REG_RCX, sizeof(codegen_link_slot_t));
+    rx_rr(block, 0, 0, 0x0faf, REG_RAX, REG_RCX); /*IMUL EAX, ECX*/
+    rx_mov_ri64(block, REG_RCX, (uint64_t) (uintptr_t) &codegen_link_slots[BLOCK_SIZE][0]);
+    rx_rr(block, 0, 1, 0x01, REG_RCX, REG_RAX); /*ADD RAX, RCX*/
+    rx_bytes(block, jmp_rdx, 2);
+}
+
+/*Leaves a block ending on an indirect transfer: own slot while its pc matches, else the table exit.*/
+static void
+codegen_link_exit_ind(codeblock_t *block)
+{
+    int       own;
+    const int site = link_exit_site(block, &own);
+
+    if (own) {
+        codegen_link_slot_t *slot = &codegen_link_slots[0][0] + site;
+        int32_t             *hit;
+        int32_t             *miss;
+
+        host_x86_MOV32_REG_ABS(block, REG_EAX, &cpu_state.pc);
+        rx_mov_ri64(block, REG_RCX, (uint64_t) (uintptr_t) slot);
+        rx_rm(block, 0, 0, 0x3b, REG_RAX, REG_RCX, (int32_t) offsetof(codegen_link_slot_t, exit_pc)); /*CMP EAX, exit_pc*/
+        hit = rx_jcc(block, RX_CC_Z);
+        rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RCX, (int32_t) offsetof(codegen_link_slot_t, entry));  /*MOV RDX, entry*/
+        rx_rr(block, 0, 1, 0x85, REG_RDX, REG_RDX);                                                   /*TEST RDX, RDX*/
+        miss = rx_jcc(block, RX_CC_NZ);
+        rx_patch(hit, rx_here());
+        link_exit_emit(block, site, own);
+        rx_patch(miss, rx_here());
+    }
+    codegen_link_exit_table(block);
 }
 #    endif
 
@@ -2826,9 +3879,28 @@ codegen_backend_epilogue(codeblock_t *block)
 {
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     if (codegen_block_link) {
-        codegen_link_exit(block);
+        int c;
+
+        /*Push frames for the inlined CALLs not yet returned from, outermost first*/
+        for (c = 0; c < codegen_inline_nr; c++)
+            ss_call_emit(block, codegen_inline_ret[c]);
+        if (codegen_end_kind == DYN_END_RET)
+            ss_ret_emit(block);
+        else if (codegen_call_ret_ok && ((codegen_end_kind == DYN_END_CALL) || (codegen_end_kind == DYN_END_IND)))
+            ss_call_emit(block, codegen_call_ret_pc);
+        if (codegen_end_kind == DYN_END_RET)
+            codegen_link_exit_table(block);
+        else if (codegen_end_kind == DYN_END_IND)
+            codegen_link_exit_ind(block);
+        else {
+            /*A far transfer's exit checks CS as a return site does*/
+            link_exit_ret = (codegen_end_kind == DYN_END_FAR);
+            codegen_link_exit(block);
+            link_exit_ret = 0;
+        }
         codegen_mem_slow_emit(block);
         codegen_lazy_stubs_emit(block);
+        link_areas_emit(block);
         return;
     }
 #    endif

@@ -1,4 +1,5 @@
 #include <inttypes.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +27,10 @@
 #include "codegen_link.h"
 #include "codegen_public.h"
 #include "codegen_reg.h"
+#include <86box/dynarec_stats.h>
+#if defined(__APPLE__) && defined(__aarch64__)
+#    include <pthread.h>
+#endif
 
 extern int codegen_record_faulted; /* 386_common.c */
 
@@ -392,7 +397,7 @@ const uint8_t codegen_link_set_mtf[6][4] = {
 /*The least recently used entry of each order*/
 static const uint8_t link_set_lru[6] = { 2, 1, 2, 0, 1, 0 };
 
-uint16_t        codegen_link_site_set[BLOCK_SIZE * CODEGEN_LINK_SLOTS];
+uint16_t        codegen_link_site_set[CODEGEN_LINK_SITES];
 static uint16_t link_set_free[CODEGEN_LINK_SETS];
 static int      link_set_free_nr;
 
@@ -438,6 +443,7 @@ link_set_keep(codegen_link_slot_t *slot)
         slot->set = set->e[1].set = set->e[2].set = codegen_link_site_set[site];
 #        endif
         set->e[0] = *slot;
+        LINK_WHY_UNLIVE(&set->e[0]);
         return;
     }
     set = &codegen_link_sets[codegen_link_site_set[site]];
@@ -448,6 +454,7 @@ link_set_keep(codegen_link_slot_t *slot)
     if (n == 3)
         n = link_set_lru[set->order];
     set->e[n]  = *slot;
+    LINK_WHY_UNLIVE(&set->e[n]);
     set->order = codegen_link_set_mtf[set->order][n];
 }
 #    endif
@@ -455,10 +462,25 @@ link_set_keep(codegen_link_slot_t *slot)
 void
 codegen_link_reset(void)
 {
+    codegen_link_direct_reset();
     memset(codegen_link_slots, 0, sizeof(codegen_link_slots));
 #    ifdef CODEGEN_BACKEND_HAS_LINK_SETS
     link_sets_reset();
 #    endif
+}
+
+uint32_t codegen_link_epoch = 1;
+int32_t  codegen_link_floor;
+
+void
+codegen_link_stale(void)
+{
+    codegen_link_epoch++;
+    if (!codegen_link_epoch) {
+        /*Wrapped: no slot may keep a value given out before the wrap.*/
+        codegen_link_reset();
+        codegen_link_epoch = 1;
+    }
 }
 
 void
@@ -467,6 +489,8 @@ codegen_link_block_changed(codeblock_t *block)
     if (!codegen_block_link)
         return;
 
+    codegen_link_stale();
+    codegen_link_direct_drop(block);
     link_gen_last++;
     if (!link_gen_last) {
         /*Wrapped. Empty every slot and renumber every block, so no value
@@ -477,6 +501,20 @@ codegen_link_block_changed(codeblock_t *block)
         link_gen_last++;
     }
     block->link_gen = link_gen_last;
+}
+
+/*Points a hash entry at a block. The block that loses the entry stays valid.*/
+void
+codegen_hash_set(uint32_t hash, uint32_t block_nr)
+{
+    codeblock_hash[hash] = block_nr;
+}
+
+int
+codegen_block_is_spin(const codeblock_t *block)
+{
+    return (block->ins == 1) && (block->status & CPU_STATUS_USE32) && (block->phys < ((uint32_t) mem_size << 10) - 1)
+        && (ram[block->phys] == 0xe2) && (ram[block->phys + 1] == 0xfe);
 }
 
 /*Empty the slots used by the block's own exits.*/
@@ -499,57 +537,111 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     codegen_link_slot_t *slot;
 
     /*Only a compiled block the hash already points to.*/
-    if ((block->flags & (CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST)) != CODEBLOCK_WAS_RECOMPILED)
-        return;
-    if (codeblock_hash[HASH(phys)] != get_block_nr(block))
-        return;
+    if (!(block->flags & CODEBLOCK_WAS_RECOMPILED)) {
+        DYN_ST(DYN_ST_LPK_FLAGS);
+        goto skip;
+    }
+    if (block->flags & CODEBLOCK_IN_DIRTY_LIST) {
+        DYN_ST(DYN_ST_LPK_DIRTY);
+        goto skip;
+    }
+    if (codeblock_hash[HASH(phys)] != get_block_nr(block)) {
+        DYN_ST(DYN_ST_LPK_HASH);
+        goto skip;
+    }
+    /*Spin blocks and poll candidates always return to the dispatcher*/
+    if ((from >= codegen_link_slots[get_block_nr(block)]) && (from < codegen_link_slots[get_block_nr(block)] + CODEGEN_LINK_SLOTS)
+        && (block->poll || codegen_block_is_spin(block))) {
+        DYN_ST(DYN_ST_LPK_SPIN);
+        goto skip;
+    }
     if (cr0 >> 31) {
         /*The routine can only redo the translation from readlookup2.*/
         xlat = &readlookup2[virt >> 12];
-        if ((int) *xlat == -1)
-            return;
+        if ((int) *xlat == -1) {
+            DYN_ST(DYN_ST_LPK_XLAT);
+            goto skip;
+        }
         xlat_val = *xlat;
     }
     /*phys may have come from get_phys()'s one-entry cache, which can be
       stale. Only fill if a fresh translation gives the same page.*/
     if (cr0 >> 31) {
-        if ((((uint32_t) ((xlat_val + (virt & ~0xfff)) - (uintptr_t) ram)) & ~0xfff) != (phys & ~0xfff))
-            return;
-    } else if (((virt & rammask) & ~0xfff) != (phys & ~0xfff))
-        return;
+        if ((((uint32_t) ((xlat_val + (virt & ~0xfff)) - (uintptr_t) ram)) & ~0xfff) != (phys & ~0xfff)) {
+            DYN_ST(DYN_ST_LPK_PAGE);
+            goto skip;
+        }
+    } else if (((virt & rammask) & ~0xfff) != (phys & ~0xfff)) {
+        DYN_ST(DYN_ST_LPK_PAGE);
+        goto skip;
+    }
 
     /*The exit's own slot, whatever it held*/
     slot = from;
+    /*Keep a slot that is still current*/
+    if (slot->entry && (slot->exit_pc == cpu_state.pc) && (slot->exit_cs == cs) && (slot->block == block)
+        && (slot->gen == block->link_gen) && (slot->status == cpu_cur_status)
+        && (slot->npxc == codegen_npxc_class(cpu_state.npxc)) && (!slot->top_mask || ((cpu_state.TOP & 7) == slot->top))
+        && (!slot->xlat || (*slot->xlat == slot->xlat_val)) && (slot->exec_epoch == mem_exec_epoch)
+        && !(*slot->dirty_mask & slot->page_mask) && (slot->cr0_bits == (cr0 & 0xc0000000)) && (slot->rammask == rammask)
+        && (slot->xlat == xlat) && (slot->xlat_val == xlat_val) && (slot->phys_page == (phys & ~0xfff))
+        && (slot->chk_dirty == block->chk_dirty)) {
+        DYN_ST(DYN_ST_LP_KEEP);
+#    if defined(__x86_64__) || defined(_M_X64)
+        if (slot->why & LINK_WHY_LIVE)
+            return;
+#    endif
+        codegen_link_direct(slot, block);
+        return;
+    }
 #    ifdef CODEGEN_BACKEND_HAS_LINK_SETS
-    if (slot->entry && ((slot->exit_pc != cpu_state.pc) || (slot->exit_cs != cs)))
+    if (slot->entry && ((slot->exit_pc != cpu_state.pc) || (slot->exit_cs != cs))
+        && (slot < &codegen_link_slots[BLOCK_SIZE][0]))
         link_set_keep(slot);
 #    endif
 
     slot->entry      = NULL;
+    LINK_WHY_UNLIVE(slot);
     slot->exit_pc    = cpu_state.pc;
     slot->exit_cs    = cs;
     slot->block      = block;
     slot->gen        = block->link_gen;
     slot->status     = cpu_cur_status;
-    slot->npxc       = cpu_state.npxc & 0x0f00;
+    slot->npxc       = codegen_npxc_class(cpu_state.npxc);
     slot->cr0_bits   = cr0 & 0xc0000000;
     slot->virt       = virt;
     slot->phys_page  = phys & ~0xfff;
     slot->rammask    = rammask;
     slot->xlat       = xlat;
     slot->xlat_val   = xlat_val;
-    slot->mem_exec   = &_mem_exec[phys >> MEM_GRANULARITY_BITS];
-    slot->hash       = &codeblock_hash[HASH(phys)];
+    slot->chk_dirty  = block->chk_dirty;
+    slot->exec_epoch = mem_exec_epoch;
     slot->block_nr   = get_block_nr(block);
     slot->top_mask   = (block->flags & CODEBLOCK_STATIC_TOP) ? 7 : 0;
     slot->top        = (block->flags & CODEBLOCK_STATIC_TOP) ? block->TOP : 0;
     slot->two_page   = !!block->page_mask2;
+    slot->epoch      = 0;
     slot->page_mask  = block->page_mask;
     slot->dirty_mask = block->dirty_mask;
     slot->entry      = &block->data[BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET];
+    codegen_link_direct(slot, block);
+    return;
+skip:
+    DYN_ST(DYN_ST_LP_SKIP);
 }
 #else
 const int codegen_has_block_link = 0;
+
+void
+codegen_hash_set(uint32_t hash, uint32_t block_nr)
+{
+    codeblock_hash[hash] = block_nr;
+}
+
+static void
+codegen_link_stale(void)
+{
+}
 #endif
 
 static void
@@ -714,6 +806,7 @@ block_recycle_stale(void)
             continue;
         }
         block_clock_hand = (block_nr + 1) & BLOCK_MASK;
+        DYN_ST(DYN_ST_EVICT_STALE);
         delete_block(block);
         return 1;
     }
@@ -746,6 +839,7 @@ block_free_list_get(void)
                 codeblock[block->prev].next = BLOCK_INVALID;
             dirty_list_size--;
             block->flags &= ~CODEBLOCK_IN_DIRTY_LIST;
+            DYN_ST(DYN_ST_EVICT_DIRTY);
             delete_dirty_block(block);
             block_free_list = get_block_nr(block);
             break;
@@ -767,6 +861,9 @@ codegen_init(void)
 {
     codegen_check_regs();
     codegen_allocator_init();
+#ifdef USE_DYNAREC_STATS
+    dyn_stats_init();
+#endif
 #ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     codegen_block_link = cpu_dyn_block_link;
 #endif
@@ -791,6 +888,7 @@ codegen_reset(void)
 {
     int c;
 
+    DYN_ST(DYN_ST_RESET);
     /*The page table may already have been replaced. Drop its entry numbers
       before unlinking the old blocks, then reset the chunk table at once.*/
     if (block_chunk_page)
@@ -1102,6 +1200,7 @@ invalidate_block(codeblock_t *block)
 {
     uint32_t old_pc = block->pc;
 
+    DYN_ST(DYN_ST_INVALIDATE);
 #ifndef RELEASE_BUILD
     if (block->flags & CODEBLOCK_IN_DIRTY_LIST)
         fatal("invalidate_block: already in dirty list\n");
@@ -1127,8 +1226,11 @@ invalidate_block(codeblock_t *block)
        nothing extra and tells neither. */
     if (block->flags & CODEBLOCK_WAS_RECOMPILED) {
         if (block->runs_left) {
+            DYN_ST(DYN_ST_SMC_STRIKE);
             if (block->smc_strikes < SMC_THRASH_MAX_STRIKES)
                 block->smc_strikes++;
+            if (block->smc_strikes >= SMC_THRASH_STRIKE_THRESHOLD)
+                DYN_ST(DYN_ST_SMC_COOLDOWN_SET);
             if (block->smc_strikes >= SMC_THRASH_STRIKE_THRESHOLD)
                 block->smc_cooldown_until = tsc + ((uint64_t) SMC_THRASH_BASE_COOLDOWN << (block->smc_strikes - SMC_THRASH_STRIKE_THRESHOLD));
         } else
@@ -1283,6 +1385,7 @@ codegen_delete_random_block(int required_mem_block)
             }
             if (block->valid && (!required_mem_block || block->head_mem_block)) {
                 block_clock_hand = (block_nr + 1) & BLOCK_MASK;
+                DYN_ST(DYN_ST_EVICT_CLOCK);
                 delete_block(block);
                 return;
             }
@@ -1380,6 +1483,8 @@ codegen_check_flush(page_t *page, UNUSED(uint64_t mask), UNUSED(uint32_t phys_ad
     int            remove_from_evict_list = 0;
     int            whole                  = !lists_nr || (page->mem == page_ff) || (page->byte_dirty_mask != block_chunk_lists[lists_nr].mask_base);
 
+    DYN_ST(DYN_ST_CHECK_FLUSH);
+
     /*The chunks with dirty bytes*/
     for (int c = 0; !whole && (c < 64); c++) {
         if (page->byte_dirty_mask[c])
@@ -1454,7 +1559,7 @@ codegen_block_init(uint32_t phys_addr)
     block_current = get_block_nr(block);
 
     block_num                 = HASH(phys_addr);
-    codeblock_hash[block_num] = block_current;
+    codegen_hash_set(block_num, block_current);
 #ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
     if (block == block_checked_cooldown_block)
         block_checked_cooldown_block = NULL;
@@ -1462,6 +1567,7 @@ codegen_block_init(uint32_t phys_addr)
 
     block->valid             = 1;
     block->ins               = 0;
+    block->poll              = 0;
     block->smc_strikes        = 0;
     block->smc_cooldown_until = 0;
     block->pc                = cs + cpu_state.pc;
@@ -1551,7 +1657,9 @@ codegen_block_start_recompile(codeblock_t *block)
     block->runs_left = SMC_THRASH_RUN_MASK; /* not yet run from block->data */
 
     block->page_mask = block->page_mask2 = 0;
+    block->pc_2                          = block->pc + 0x400;
     block->ins                           = 0;
+    codegen_block_poll                   = 1;
 
     cpu_block_end = 0;
 
@@ -1599,6 +1707,11 @@ codegen_block_start_recompile(codeblock_t *block)
     codegen_reg_reset();
     codegen_accumulate_reset();
     codegen_generate_reset();
+#if defined(USE_DYNAREC_STATS) && !defined(CODEGEN_BACKEND_HAS_BLOCK_LINK)
+    /*Link backends count block runs inline in their prologue*/
+    if (dyn_stats_runtime)
+        uop_CALL_INSTRUCTION_FUNC(ir_data, dyn_stats_block_run, block_current);
+#endif
 }
 
 void
@@ -1606,6 +1719,7 @@ codegen_block_remove(void)
 {
     codeblock_t *block = &codeblock[block_current];
 
+    DYN_ST(DYN_ST_REMOVED);
     delete_block(block);
 
     recomp_page = -1;
@@ -1644,7 +1758,7 @@ codegen_block_generate_end_mask_recompile(void)
           next page. Not codegen_endpc, which guesses where the last
           instruction ends from where it starts: one of 11 bytes or more
           marks bytes past the guess, in a chunk or page it doesn't name.*/
-        uint32_t pc_2 = block->pc + ((block->flags & CODEBLOCK_BYTE_MASK) ? 0x40 : 0x400);
+        uint32_t pc_2 = CODEBLOCK_PC_2(block);
 
         block->phys_2 = get_phys_noabrt(pc_2);
         if (block->phys_2 != -1) {
@@ -1721,6 +1835,7 @@ codegen_block_generate_end_mask_mark(void)
 
     block->phys_2     = -1;
     block->page_mask2 = 0;
+    block->pc_2       = block->pc + 0x400;
     block->next_2 = block->prev_2 = BLOCK_INVALID;
     if ((block->pc ^ codegen_endpc) & ~0xfff) {
         block->phys_2 = get_phys_noabrt(codegen_endpc);
@@ -1828,6 +1943,12 @@ codegen_block_end_recompile(codeblock_t *block)
     uint64_t page_mask2_compiled = block->page_mask2;
     int      drain_from;
 
+    block->end_kind = (block->ins >= MAX_INSTRUCTION_COUNT) ? DYN_END_LIMIT : codegen_end_kind;
+#ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    block->poll = (codegen_block_poll && (block->status & CPU_STATUS_USE32) && !(block->flags & CODEBLOCK_HAS_FPU)) ? CODEGEN_POLL_STRIKES : 0;
+#else
+    block->poll = 0;
+#endif
     codegen_accumulate_record(ACC_END, 0, 0, 0, 0, 0);
     drain_from = codegen_block_cycles;
     codegen_timing_block_end();
@@ -2251,6 +2372,7 @@ codegen_flush(void)
       cache: the next block lookup translates again, and its walk sets the
       Accessed bits the fetch would. A real entry is page aligned, so this
       tag never hits, there or in the link routines' compare.*/
+    dyn_sync(DYN_ST_TLB_FLUSH);
     get_phys_phys = 0xffffffff;
 }
 

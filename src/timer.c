@@ -7,6 +7,20 @@
 #include <86box/timer.h>
 #include <86box/nv/vid_nv_rivatimer.h>
 
+#ifdef USE_DYNAREC
+#    include <86box/dynarec_stats.h>
+#endif
+#ifdef USE_DYNAREC_STATS
+/*Timer counts for DYNAREC_STATS*/
+#    define TIMER_NOTE(t, en, w)                              \
+        do {                                                  \
+            if (dyn_stats_runtime)                            \
+                dyn_timer_note((t)->callback, (en), (w));     \
+        } while (0)
+#else
+#    define TIMER_NOTE(t, en, w) ((void) (w))
+#endif
+
 uint64_t TIMER_USEC;
 uint64_t timer_target;
 
@@ -27,6 +41,7 @@ void
 timer_enable(pc_timer_t *timer)
 {
     pc_timer_t *timer_node = timer_head;
+    uint32_t    walked     = 0;
 
     if (timer->flags & TIMER_ENABLED)
         timer_disable(timer);
@@ -41,6 +56,7 @@ timer_enable(pc_timer_t *timer)
         timer_head = timer;
         timer->next = timer->prev = NULL;
         timer_target = timer_head->ts_integer;
+        TIMER_NOTE(timer, 1, 0);
         return;
     }
 
@@ -61,6 +77,7 @@ timer_enable(pc_timer_t *timer)
                 timer_head = timer;
                 timer_target = timer_head->ts_integer;
             }
+            TIMER_NOTE(timer, 1, walked);
             return;
         }
 
@@ -71,10 +88,12 @@ timer_enable(pc_timer_t *timer)
         if (!timer_node->next) {
             timer_node->next = timer;
             timer->prev = timer_node;
+            TIMER_NOTE(timer, 1, walked);
             return;
         }
 
         timer_node = timer_node->next;
+        walked++;
     }
 }
 
@@ -144,6 +163,7 @@ timer_process(void)
             timer_cb_active    = 1;
             timer_cb_ts        = ((uint128_t) timer->ts_integer << 32) | timer->ts_frac;
             timer->in_callback = 1;
+            TIMER_NOTE(timer, 0, 0);
             timer->callback(timer->priv);
             timer->in_callback = 0;
             timer_cb_active    = was_active;

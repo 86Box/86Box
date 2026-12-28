@@ -14,6 +14,8 @@ extern uint16_t x87_op_seg;
    the softfloat handlers (x87_sf_to_legacy, x87_ops.h) reads it */
 extern uint8_t x87_sf_written;
 
+void x87_mmx_alias(void);
+
 static __inline void
 x87_set_mmx(void)
 {
@@ -22,6 +24,8 @@ x87_set_mmx(void)
         fpu_state.tag = 0;
         fpu_state.tos = 0; /* reset FPU Top-Of-Stack */
     } else {
+        if (!cpu_state.ismmx)
+            x87_mmx_alias();
         cpu_state.TOP = 0;
         p             = (uint64_t *) cpu_state.tag;
         /* Every tag valid: TAG_VALID, or the old recompiler's raw 00b */
@@ -237,8 +241,39 @@ is_IA_masked(void)
     return (fpu_state.cwd & FPU_CW_Invalid);
 }
 
-struct softfloat_status_t i387cw_to_softfloat_status_word(uint16_t control_word);
-uint16_t              FPU_exception(uint32_t fetchdat, uint16_t exceptions, int store);
+extern uint32_t                  x87_sf_status_cw;
+extern struct softfloat_status_t x87_sf_status_tpl;
+void                             x87_sf_status_fill(uint16_t control_word);
+uint16_t                         FPU_exception_full(uint32_t fetchdat, uint16_t exceptions, int store);
+extern uint16_t                  x87_ferr_store_unmasked;
+extern int                       x87_ferr_store_was_es;
+
+/* The softfloat status for a control word, from the cache */
+static __inline struct softfloat_status_t
+i387cw_to_softfloat_status_word(uint16_t control_word)
+{
+    if (control_word != x87_sf_status_cw)
+        x87_sf_status_fill(control_word);
+    return x87_sf_status_tpl;
+}
+
+/* Reports an instruction's x87 exceptions, with a fast path for masked ones */
+static __inline uint16_t
+FPU_exception(uint32_t fetchdat, uint16_t exceptions, int store)
+{
+    uint16_t ex = exceptions & FPU_SW_Exceptions_Mask;
+
+    if (!(ex & (FPU_EX_Invalid | FPU_EX_Zero_Div | FPU_EX_Denormal)) &&
+        !(ex & ~fpu_state.cwd & FPU_CW_Exceptions_Mask)) {
+        fpu_state.swd |= ex;
+        if ((ex & FPU_EX_Precision) && !(ex & FPU_SW_C1))
+            fpu_state.swd &= ~FPU_SW_C1;
+        x87_ferr_store_unmasked = 0;
+        x87_ferr_store_was_es   = 0;
+        return 0;
+    }
+    return FPU_exception_full(fetchdat, exceptions, store);
+}
 int                   FPU_status_word_flags_fpu_compare(int float_relation);
 void                  FPU_write_eflags_fpu_compare(int float_relation);
 void                  FPU_stack_overflow(uint32_t fetchdat);
@@ -374,8 +409,22 @@ void x87_ferr_raised(int was_es, uint16_t unmasked, uint16_t op);
 void x87_ferr_nowait(uint16_t op);
 void x87_ferr_clear(void);
 void x87_ferr_loaded(int was_es, int es_now);
-void x87_ferr_store_hold(int was_es, uint16_t unmasked);
-void x87_ferr_store_done(void);
+
+/* Holds a softfloat store's exception until its write is done. */
+static __inline void
+x87_ferr_store_hold(int was_es, uint16_t unmasked)
+{
+    x87_ferr_store_unmasked = unmasked;
+    x87_ferr_store_was_es   = was_es;
+}
+
+static __inline void
+x87_ferr_store_done(void)
+{
+    if (x87_ferr_store_unmasked)
+        x87_ferr_raised(x87_ferr_store_was_es, x87_ferr_store_unmasked, x87_op);
+    x87_ferr_store_unmasked = 0;
+}
 void x87_legacy_status_es(int was_es, uint16_t op);
 void x87_sf_status_es(int was_es, uint16_t op);
 

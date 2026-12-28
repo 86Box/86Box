@@ -44,13 +44,11 @@ agpgart_log(const char *fmt, ...)
 
 #define AGPGART_NOWHERE 0xffffffff
 
-/* The table's place or length changed; mapping it again waits for the
-   next access on the CPU thread. The pointer is cleared before the
-   generation is published, so a reader that sees the new generation sees
-   no pointer. */
+/* Forgets the cached GART table pointer and the direct lookups made from it. */
 static void
 agpgart_gart_invalidate(agpgart_t *dev)
 {
+    mem_gart_watch(0, 0);
     atomic_store_explicit(&dev->gart_ptr, NULL, memory_order_relaxed);
     atomic_store_explicit(&dev->gart_gen, mem_mapping_gen - 1, memory_order_release);
 }
@@ -89,15 +87,7 @@ agpgart_set_gart(agpgart_t *dev, uint32_t base)
     agpgart_gart_invalidate(dev);
 }
 
-/* Entries are re-read on every access, so a table the guest rewrites
-   needs no flush here; only the memory map can move it. The table is
-   taken only where every granule of it is the RAM array at that granule's
-   own address: those slots change on the CPU thread alone (SMRAM,
-   shadowing, remaps), while a device may rebuild its own mapping from its
-   own thread, and a device-owned ROM or RAM holding the table could move
-   under a pointer taken here. The walk holds the map lock, so no rebuild
-   from any thread is half done while it looks, and the generation it
-   records is the one the map had throughout. CPU thread only. */
+/* Finds the GART table in RAM and caches a pointer to it. CPU thread only. */
 static __attribute__((noinline)) void
 agpgart_gart_recalc(agpgart_t *dev)
 {
@@ -137,6 +127,9 @@ agpgart_gart_recalc(agpgart_t *dev)
         if (base != NULL)
             atomic_store_explicit(&dev->gart_ptr, base, memory_order_relaxed);
     }
+
+    /* The CPU's writes to the table are watched while it is mapped. */
+    mem_gart_watch((base != NULL) ? dev->gart_base : 0, (base != NULL) ? len : 0);
 
     mem_mapping_unlock();
 }

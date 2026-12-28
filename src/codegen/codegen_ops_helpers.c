@@ -821,6 +821,7 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
     int      is_shl;
     int      is_shr;
     int      is_sar;
+    int      is_carry;
     int      width;
     int      cf_bit = -1;
     uint32_t count  = 0;
@@ -835,6 +836,8 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
         case FLAGS_SHL8:
         case FLAGS_SHR8:
         case FLAGS_SAR8:
+        case FLAGS_ADC8:
+        case FLAGS_SBC8:
             msb   = 0x80;
             width = 8;
             break;
@@ -846,6 +849,8 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
         case FLAGS_SHL16:
         case FLAGS_SHR16:
         case FLAGS_SAR16:
+        case FLAGS_ADC16:
+        case FLAGS_SBC16:
             msb   = 0x8000;
             width = 16;
             break;
@@ -857,6 +862,8 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
         case FLAGS_SHL32:
         case FLAGS_SHR32:
         case FLAGS_SAR32:
+        case FLAGS_ADC32:
+        case FLAGS_SBC32:
             msb   = 0x80000000;
             width = 32;
             break;
@@ -869,6 +876,11 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
     is_shl    = (op == FLAGS_SHL8) || (op == FLAGS_SHL16) || (op == FLAGS_SHL32);
     is_shr    = (op == FLAGS_SHR8) || (op == FLAGS_SHR16) || (op == FLAGS_SHR32);
     is_sar    = (op == FLAGS_SAR8) || (op == FLAGS_SAR16) || (op == FLAGS_SAR32);
+    is_carry  = (op == FLAGS_ADC8) || (op == FLAGS_ADC16) || (op == FLAGS_ADC32) || (op == FLAGS_SBC8) || (op == FLAGS_SBC16) || (op == FLAGS_SBC32);
+
+    /*ADC and SBC: only CF, which follows from res, op1 and op2*/
+    if (is_carry && !carry_only)
+        return 0;
 
     /*flags_rebuild_c() leaves CF as it is after INC and DEC*/
     if (is_incdec && carry_only) {
@@ -902,6 +914,34 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
         uop_CMP_SET(ir, IREG_temp1, IREG_flags_res, IREG_flags_op1, UOP_CC_B);
     else if (is_sub && !is_incdec)
         uop_CMP_SET(ir, IREG_temp1, IREG_flags_op1, IREG_flags_op2, UOP_CC_B);
+    else if (op == FLAGS_ADC32) {
+        /*Carry of an ADD or ADC*/
+        uop_ADD(ir, IREG_temp1, IREG_flags_op1, IREG_flags_op2);
+        uop_CMP_SET(ir, IREG_temp3, IREG_flags_res, IREG_temp1, UOP_CC_B);
+        uop_CMP_SET(ir, IREG_temp1, IREG_temp1, IREG_flags_op1, UOP_CC_B);
+        uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp3);
+    } else if (op == FLAGS_SBC32) {
+        /*Borrow of a SUB or SBB*/
+        uop_SUB(ir, IREG_temp1, IREG_flags_op1, IREG_flags_op2);
+        uop_CMP_SET(ir, IREG_temp3, IREG_temp1, IREG_flags_res, UOP_CC_B);
+        uop_CMP_SET(ir, IREG_temp1, IREG_flags_op1, IREG_flags_op2, UOP_CC_B);
+        uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp3);
+    } else if (is_carry) {
+        /*CF of an 8 or 16-bit ADC or SBC, with the carry in taken from the result*/
+        if ((op == FLAGS_ADC8) || (op == FLAGS_ADC16)) {
+            uop_ADD(ir, IREG_temp1, IREG_flags_op1, IREG_flags_op2);
+            uop_SUB(ir, IREG_temp3, IREG_flags_res, IREG_temp1);
+            uop_AND_IMM(ir, IREG_temp3, IREG_temp3, (msb << 1) - 1);
+            uop_ADD(ir, IREG_temp1, IREG_temp1, IREG_temp3);
+        } else {
+            uop_SUB(ir, IREG_temp1, IREG_flags_op1, IREG_flags_op2);
+            uop_SUB(ir, IREG_temp3, IREG_temp1, IREG_flags_res);
+            uop_AND_IMM(ir, IREG_temp3, IREG_temp3, (msb << 1) - 1);
+            uop_SUB(ir, IREG_temp1, IREG_temp1, IREG_temp3);
+        }
+        uop_SHR_IMM(ir, IREG_temp1, IREG_temp1, width);
+        uop_AND_IMM(ir, IREG_temp1, IREG_temp1, 1);
+    }
     else if (is_shl || is_shr || is_sar) {
         /*The bit of op1 shifted out last. SHL: bit width-count of
           op1 << (count - 1), none past the width. SAR: the sign
@@ -921,7 +961,7 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
 
     if (carry_only) {
         uop_AND_IMM(ir, IREG_flags, IREG_flags, (uint16_t) ~C_FLAG);
-        if (is_add || is_sub || (cf_bit >= 0))
+        if (is_add || is_sub || is_carry || (cf_bit >= 0))
             uop_OR(ir, IREG_flags, IREG_flags, IREG_temp1_W);
         flags_inline_record(start, ir->wr_pos, C_FLAG);
         return 1;

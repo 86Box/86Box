@@ -14,6 +14,7 @@
 #include "x87.h"
 
 #include "386_common.h"
+#include <86box/dynarec_stats.h>
 
 #include "codegen_accumulate.h"
 #include "codegen_allocator.h"
@@ -37,10 +38,11 @@ static struct {
     uint8_t  tag_empty;    /*codegen_fpu_tag_empty as the instruction was compiled*/
 } codegen_instructions[MAX_INSTRUCTION_COUNT];
 
+/*Finds the uop of the instruction at pc, for a branch that loops back inside the block.*/
 int
 codegen_get_instruction_uop(codeblock_t *block, uint32_t pc, int *first_instruction, int *TOP)
 {
-    for (uint8_t c = 0; c <= block->ins; c++) {
+    for (uint8_t c = codegen_follow_from; c <= block->ins; c++) {
         if (codegen_instructions[c].pc == pc) {
             *first_instruction = c;
             *TOP               = codegen_instructions[c].TOP;
@@ -136,6 +138,11 @@ static uint32_t last_op_32;
 void
 codegen_generate_reset(void)
 {
+    codegen_end_kind    = DYN_END_FALL;
+    codegen_call_ret_ok = 0;
+    codegen_follow_kind = 0;
+    codegen_follow_from = 0;
+    codegen_inline_nr   = 0;
     last_op_ssegs  = -1;
     last_op_ea_seg = NULL;
     last_op_32     = -1;
@@ -1273,6 +1280,196 @@ codegen_op_ends_block(const OpFn *op_table, uint8_t opcode, uint32_t fetchdat)
     return 0;
 }
 
+int      codegen_end_kind = DYN_END_FALL;
+int      codegen_block_poll;
+
+/* Nonzero for an instruction a poll loop may hold: no I/O and no memory write. */
+static int
+codegen_op_poll_ok(const OpFn *op_table, uint8_t opcode, uint32_t fetchdat, int in_lock)
+{
+    const int mem = (fetchdat & 0xc0) != 0xc0;
+    const int reg = (fetchdat >> 3) & 7;
+
+    if (in_lock)
+        return 0;
+    if (op_table == x86_dynarec_opcodes_0f)
+        return ((opcode & 0xf0) == 0x80) || (opcode == 0xb6) || (opcode == 0xb7) || (opcode == 0xbe) || (opcode == 0xbf);
+    if (op_table != x86_dynarec_opcodes)
+        return 0;
+    if (opcode < 0x40) {
+        if ((opcode & 7) >= 6)
+            return 0;
+        /*An ALU op to r/m writes memory unless it is CMP*/
+        if ((opcode & 7) <= 1)
+            return !mem || ((opcode & 0x38) == 0x38);
+        return 1;
+    }
+    if ((opcode < 0x50) || ((opcode & 0xf0) == 0x70) || ((opcode & 0xf0) == 0xb0))
+        return 1;
+    switch (opcode) {
+        case 0x80:
+        case 0x81:
+        case 0x83:
+            return !mem || (reg == 7);
+        case 0x88:
+        case 0x89:
+            return !mem;
+        case 0x84:
+        case 0x85:
+        case 0x8a:
+        case 0x8b:
+        case 0x8d:
+        case 0x90:
+        case 0xa0:
+        case 0xa1:
+        case 0xa8:
+        case 0xa9:
+        case 0xe9:
+        case 0xeb:
+            return 1;
+        case 0xf6:
+        case 0xf7:
+            return (reg == 0) || (!mem && ((reg == 2) || (reg == 3)));
+        case 0xfe:
+        case 0xff:
+            return !mem && (reg <= 1);
+        default:
+            return 0;
+    }
+}
+uint32_t codegen_call_ret_pc;
+int      codegen_call_ret_ok;
+
+/*Which transfers a block may go on through, CODEGEN_FOLLOW_*.*/
+#if defined __amd64__ || defined _M_X64 || defined __aarch64__ || defined _M_ARM64
+static const int codegen_follow_on = 1;
+#else
+static const int codegen_follow_on = 0;
+#endif
+int      codegen_follow_kind;
+int      codegen_follow_from;
+int      codegen_inline_nr;
+uint32_t codegen_inline_ret[CODEGEN_INLINE_MAX];
+
+/*1 when the block goes on through the near JMP, CALL or RET just compiled.*/
+int
+codegen_follow(codeblock_t *block)
+{
+    const uint32_t addr = cs + cpu_state.pc;
+    const int      kind = codegen_follow_kind;
+    int            other_page = 0;
+    ir_data_t     *ir;
+    int            jump_uop;
+    int            c;
+
+    codegen_follow_kind = 0;
+    if (!kind || !codegen_follow_on || cpu_state.abrt || (block->flags & CODEBLOCK_BYTE_MASK) || (block->ins >= MAX_INSTRUCTION_COUNT))
+        return 0;
+    if (((addr & 0xfff) + 15) > 0x1000)
+        return 0;
+    if ((addr ^ block->pc) & ~0xfff) {
+#if defined __amd64__ || defined _M_X64
+        if (block->page_mask2 ? ((addr ^ block->pc_2) & ~0xfff) : codegen_page2_walked)
+            return 0;
+        other_page = 1;
+#else
+        return 0;
+#endif
+    }
+    for (c = 0; c < block->ins; c++) {
+        if (codegen_instructions[c].pc == cpu_state.pc)
+            return 0;
+    }
+    if (kind == CODEGEN_FOLLOW_CALL) {
+        if (!codegen_call_ret_ok || (codegen_inline_nr == CODEGEN_INLINE_MAX))
+            return 0;
+        codegen_inline_ret[codegen_inline_nr++] = codegen_call_ret_pc;
+        DYN_ST(DYN_ST_FOLLOW_CALL);
+    } else if (kind == CODEGEN_FOLLOW_RET) {
+        if (!codegen_inline_nr || (codegen_inline_ret[codegen_inline_nr - 1] != cpu_state.pc))
+            return 0;
+        codegen_inline_nr--;
+        ir       = codegen_get_ir_data();
+        jump_uop = uop_CMP_IMM_JZ_DEST(ir, IREG_pc, cpu_state.pc);
+        uop_JMP(ir, codegen_exit_rout);
+        uop_set_jump_dest(ir, jump_uop);
+        DYN_ST(DYN_ST_FOLLOW_RET);
+    } else
+        DYN_ST(DYN_ST_FOLLOW_JMP);
+    if (other_page) {
+        if (!block->page_mask2)
+            block->pc_2 = addr;
+        DYN_ST(DYN_ST_FOLLOW_PAGE);
+    }
+    codegen_follow_from = block->ins;
+    return 1;
+}
+
+/* The DYN_END_* kind an instruction would give the block it ends. */
+static int
+codegen_op_end_kind(const OpFn *op_table, uint8_t opcode, uint32_t fetchdat)
+{
+    if (op_table == x86_dynarec_opcodes) {
+        if ((opcode == 0xe9) || (opcode == 0xeb))
+            return DYN_END_JMP;
+        if (opcode == 0xe8)
+            return DYN_END_CALL;
+        if ((opcode == 0xc2) || (opcode == 0xc3))
+            return DYN_END_RET;
+        if (((opcode & 0xf0) == 0x70) || ((opcode & 0xfc) == 0xe0))
+            return DYN_END_JCC;
+        if ((opcode == 0x9a) || (opcode == 0xea) || (opcode == 0xca) || (opcode == 0xcb) || ((opcode >= 0xcc) && (opcode <= 0xcf)))
+            return DYN_END_FAR;
+        if (opcode == 0xff) {
+            if ((fetchdat & 0x38) == 0x10 || (fetchdat & 0x38) == 0x20)
+                return DYN_END_IND;
+            if ((fetchdat & 0x38) == 0x18 || (fetchdat & 0x38) == 0x28)
+                return DYN_END_FAR;
+        }
+    } else if (op_table == x86_dynarec_opcodes_0f) {
+        if ((opcode & 0xf0) == 0x80)
+            return DYN_END_JCC;
+        if ((opcode == 0x34) || (opcode == 0x35))
+            return DYN_END_FAR;
+    }
+    return DYN_END_FALL;
+}
+
+#ifdef USE_DYNAREC_STATS
+/* The dynarec counters' number for an interpreter op table. */
+static int
+dyn_helper_table(const OpFn *t)
+{
+    if (t == x86_dynarec_opcodes)
+        return 0;
+    if (t == x86_dynarec_opcodes_0f)
+        return 1;
+    if ((t == x86_dynarec_opcodes_d8_a16) || (t == x86_dynarec_opcodes_d8_a32))
+        return 2;
+    if ((t == x86_dynarec_opcodes_d9_a16) || (t == x86_dynarec_opcodes_d9_a32))
+        return 3;
+    if ((t == x86_dynarec_opcodes_da_a16) || (t == x86_dynarec_opcodes_da_a32))
+        return 4;
+    if ((t == x86_dynarec_opcodes_db_a16) || (t == x86_dynarec_opcodes_db_a32))
+        return 5;
+    if ((t == x86_dynarec_opcodes_dc_a16) || (t == x86_dynarec_opcodes_dc_a32))
+        return 6;
+    if ((t == x86_dynarec_opcodes_dd_a16) || (t == x86_dynarec_opcodes_dd_a32))
+        return 7;
+    if ((t == x86_dynarec_opcodes_de_a16) || (t == x86_dynarec_opcodes_de_a32))
+        return 8;
+    if ((t == x86_dynarec_opcodes_df_a16) || (t == x86_dynarec_opcodes_df_a32))
+        return 9;
+    if (t == x86_dynarec_opcodes_REPE)
+        return 10;
+    if (t == x86_dynarec_opcodes_REPNE)
+        return 11;
+    if (t == x86_dynarec_opcodes_3DNOW)
+        return 12;
+    return 13;
+}
+#endif
+
 void
 codegen_generate_call(uint8_t opcode, OpFn op, uint32_t fetchdat, uint32_t new_pc, uint32_t old_pc)
 {
@@ -1317,6 +1514,7 @@ codegen_generate_call(uint8_t opcode, OpFn op, uint32_t fetchdat, uint32_t new_p
     uint8_t last_prefix = 0;
 #endif
     codegen_mov_ss_pair_valid = 0;
+    codegen_follow_kind       = 0;
     op_ea_seg = &cpu_state.seg_ds;
     op_ssegs  = 0;
 
@@ -1644,6 +1842,13 @@ generate_call:
             walk_cycles      = lock_walk_cycles;
         }
     }
+    /*APM CPU Idle wait at the start of a protected-mode block in a BIOS code segment.*/
+    if (!block->ins && (cr0 & 1) && !(cpu_state.eflags & VM_FLAG) && ((cs == 0xf0000) || (cs == 0xe0000))) {
+        codegen_accumulate_flush(ir);
+        uop_MOV_IMM(ir, IREG_pc, cpu_state.oldpc);
+        uop_CALL_INSTRUCTION_FUNC(ir, cpu_apm_idle_check, 0);
+        codegen_instructions[block->ins].first_uop = ir->wr_pos;
+    }
     /*RF survives a fault in the first opcode fetch, but is cleared before
       a prefix can fetch again. The option changes only through a hard reset*/
     if (!block->ins && cpu_debug_regs_486) {
@@ -1867,7 +2072,11 @@ generate_call:
         codegen_fetch_walk_fpu        = is_fpu;
         const int first_uop           = ir->wr_pos;
         codegen_instr_first_uop       = first_uop;
+        codegen_call_ret_ok           = 0;
+        codegen_follow_kind           = 0;
         new_pc = recomp_op_table[(opcode | op_32) & recomp_opcode_mask](block, ir, opcode, fetchdat, op_32, op_pc);
+        if (!new_pc)
+            codegen_follow_kind = 0;
         codegen_fetch_walk_fpu = 0;
         /* The FPU's pointers for a compiled instruction, unless its handler
            recorded them; one the recompiler left alone has them done ahead
@@ -1889,7 +2098,10 @@ generate_call:
 
             codegen_endpc = (cs + cpu_state.pc) + 8;
 
+            codegen_end_kind = codegen_op_end_kind(op_table, opcode, fetchdat);
+            codegen_block_poll &= codegen_op_poll_ok(op_table, opcode, fetchdat, in_lock);
             block->ins++;
+            DYN_ST(DYN_ST_OP_NATIVE);
 
             if (block->ins >= MAX_INSTRUCTION_COUNT)
                 CPU_BLOCK_END();
@@ -1993,6 +2205,12 @@ codegen_skip:
                                        fpu_softfloat && hasfpu && (op != dynarec_fpu_illegal_a16) && (op != dynarec_fpu_illegal_a32));
     if (held_cycles)
         codegen_accumulate(ir, ACCREG_cycles, held_cycles);
+    DYN_ST(DYN_ST_OP_HELPER);
+#ifdef USE_DYNAREC_STATS
+    if (dyn_stats_runtime)
+        uop_CALL_INSTRUCTION_FUNC(ir, dyn_stats_helper,
+                                  (dyn_helper_table(op_table) << 10) | ((((uint32_t) opcode >> opcode_shift) | op_32) & 0x3ff));
+#endif
     uop_CALL_INSTRUCTION_FUNC(ir, op, fetchdat);
     /*The interpreted loop's RF handling after the op (RSM and LOADALL386
       load RF, which it then clears). An op that ends the block with its
@@ -2068,6 +2286,9 @@ codegen_skip:
     codegen_block_ins++;
 #endif
 
+    codegen_end_kind    = codegen_op_end_kind(op_table, opcode, fetchdat);
+    codegen_call_ret_ok = 0;
+    codegen_block_poll &= codegen_op_poll_ok(op_table, opcode, fetchdat, in_lock);
     block->ins++;
 
     if (block->ins >= MAX_INSTRUCTION_COUNT)

@@ -20,6 +20,8 @@
 #include "codegen.h"
 #include "codegen_allocator.h"
 #include "codegen_backend.h"
+#include "codegen_link.h"
+#include <86box/dynarec_stats.h>
 
 struct mem_code_block_t;
 
@@ -202,6 +204,11 @@ codegen_allocator_free(mem_block_t *block)
 {
     int block_nr = (((uintptr_t) block - (uintptr_t) mem_blocks) / sizeof(mem_block_t)) + 1;
 
+#ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    if (block->code_block != BLOCK_INVALID)
+        codegen_link_sites_forget(block->code_block);
+#endif
+
     block->tail = 0;
     if (valid_code_blocks[block->code_block])
         remove_from_block_list(&mem_code_blocks[block->code_block]);
@@ -229,6 +236,11 @@ void
 codegen_allocator_free_version(mem_block_t *block)
 {
     int block_nr = (((uintptr_t) block - (uintptr_t) mem_blocks) / sizeof(mem_block_t)) + 1;
+
+#ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    if (block->code_block != BLOCK_INVALID)
+        codegen_link_sites_forget(block->code_block);
+#endif
 
     block->tail = 0;
     while (1) {
@@ -446,3 +458,64 @@ codegen_allocator_can_branch_imm19(const uint8_t *src_insn_addr, const void *dst
         return false;
     return (offset >= -(1 << 20)) && (offset < (1 << 20));
 }
+
+#ifdef USE_DYNAREC_STATS
+/* Writes the JIT map to path: code chunks, blocks and shared routines. */
+void
+codegen_jitmap_write(const char *path)
+{
+    FILE       *f;
+    uint32_t    c;
+    uint32_t    i;
+    uint32_t    lim = mem_size << 10;
+    uintptr_t   base = (uintptr_t) mem_block_alloc;
+#if defined __amd64__ || defined _M_X64 || defined __aarch64__ || defined _M_ARM64
+    const void *addr[64];
+    const char *name[64];
+    const void *end = NULL;
+    int         n;
+    int         k;
+#endif
+
+    if (!mem_block_alloc || !(f = plat_fopen(path, "w")))
+        return;
+    fprintf(f, "jitmap 1\n");
+#if defined __aarch64__ || defined _M_ARM64
+    fprintf(f, "arch arm64\n");
+#elif defined __amd64__ || defined _M_X64
+    fprintf(f, "arch x86-64\n");
+#endif
+    fprintf(f, "alloc %llx %u %u\n", (unsigned long long) base, MEM_BLOCK_SIZE, MEM_BLOCK_NR);
+#if defined __amd64__ || defined _M_X64 || defined __aarch64__ || defined _M_ARM64
+    n = codegen_backend_stubs(addr, name, 64, &end);
+    for (k = 0; k < n; k++)
+        fprintf(f, "stub %llx %s\n", (unsigned long long) (uintptr_t) addr[k], name[k]);
+    if (end && (uintptr_t) end > base) {
+        uintptr_t a = base;
+
+        fprintf(f, "stubs_end %llx\n", (unsigned long long) (uintptr_t) end);
+        for (; a < (uintptr_t) end; a += 64) {
+            fprintf(f, "hbytes %llx ", (unsigned long long) a);
+            for (i = 0; i < 64; i++)
+                fprintf(f, "%02x", ((const uint8_t *) a)[i]);
+            fputc('\n', f);
+        }
+    }
+#endif
+    for (c = 0; c < MEM_BLOCK_NR; c++)
+        if (mem_blocks[c].code_block != BLOCK_INVALID)
+            fprintf(f, "chunk %u %u\n", c, mem_blocks[c].code_block);
+    for (c = 1; c < BLOCK_SIZE; c++) {
+        const codeblock_t *b = &codeblock[c];
+
+        if (!b->valid)
+            continue;
+        fprintf(f, "block %u %08x %08x %08x %08x %u %04x %04x\ngbytes %u ", c, b->_cs, b->pc, b->phys,
+                b->phys_2, b->ins, b->flags, b->status, c);
+        for (i = 0; i < 64 && b->phys + i < lim && ((b->phys + i) & 0xfff) >= (b->phys & 0xfff); i++)
+            fprintf(f, "%02x", ram[b->phys + i]);
+        fputc('\n', f);
+    }
+    fclose(f);
+}
+#endif

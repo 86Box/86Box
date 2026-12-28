@@ -886,6 +886,23 @@ ropFCHS(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), uint3
 
     return op_pc;
 }
+/* FRNDINT: rounds ST0 to an integer. */
+uint32_t
+ropFRNDINT(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
+{
+#ifdef CODEGEN_BACKEND_HAS_FRNDINT
+    if (!codegen_backend_sse41)
+        return 0;
+#else
+    return 0;
+#endif
+    uop_FP_ENTER(ir);
+    codegen_fpu_guard_stack(ir, fetchdat, op_32, op_pc - 1, NULL, FPU_GUARD_ST(0));
+    uop_FRNDINT(ir, IREG_ST(0), IREG_ST(0));
+    uop_MOV_IMM(ir, IREG_tag(0), TAG_VALID);
+
+    return op_pc;
+}
 uint32_t
 ropFSQRT(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
 {

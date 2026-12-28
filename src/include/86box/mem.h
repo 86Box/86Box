@@ -391,6 +391,21 @@ extern int memspeed[11];
 extern uint8_t high_page; /* if a high (> 4 gb) page was detected */
 
 extern uint8_t *_mem_exec[MEM_MAPPINGS_NO];
+/*Generation of _mem_exec[], raised when an entry loses its code memory.*/
+extern uint32_t mem_exec_epoch;
+/*Generation of the read lookup, raised when cached translations may no longer hold.*/
+extern uint32_t mem_map_gen;
+
+/*Sets an _mem_exec[] entry and keeps the generations.*/
+static inline void
+mem_exec_set(uint32_t granule, uint8_t *exec)
+{
+    if (_mem_exec[granule] && !exec) {
+        mem_exec_epoch++;
+        mem_map_gen++;
+    }
+    _mem_exec[granule] = exec;
+}
 
 extern uint32_t pages_sz; /* #pages in table */
 extern int      read_type;
@@ -577,6 +592,7 @@ extern void mem_write_ramb_page(uint32_t addr, uint8_t val, page_t *page);
 extern void mem_write_ramw_page(uint32_t addr, uint16_t val, page_t *page);
 extern void mem_write_raml_page(uint32_t addr, uint32_t val, page_t *page);
 extern void mem_flush_write_page(uint32_t addr, uint32_t virt);
+extern void mem_gart_watch(uint32_t base, uint32_t len);
 
 extern void mem_reset_page_blocks(void);
 

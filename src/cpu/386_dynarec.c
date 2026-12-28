@@ -39,6 +39,7 @@
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
 #        include "codegen_link.h"
 #    endif
+#    include <86box/dynarec_stats.h>
 #endif
 
 #ifdef IS_DYNAREC
@@ -53,6 +54,470 @@
 #endif
 
 #define CPU_BLOCK_END() cpu_block_end = 1
+
+#ifdef USE_DYNAREC
+static __inline int cpu_after_block_due(void);
+
+#if defined(USE_DYNAREC) && defined(CODEGEN_BACKEND_HAS_BLOCK_LINK)
+/* Fast-forwards a LOOP-to-self block by as many runs as fit before the next event. */
+static void
+dyn_spin_skip(const codeblock_t *block, uint32_t ecx0, int32_t cyc0)
+{
+    static uint32_t last_nr, last_k;
+    static int32_t  last_dc;
+    const uint32_t  nr = get_block_nr((codeblock_t *) block);
+    const uint32_t  k  = ecx0 - ECX;
+    const int32_t   dc = cyc0 - cycles;
+    int32_t         room;
+    uint32_t        n;
+
+    if (cpu_state.abrt || (cs + cpu_state.pc != block->pc) || (cs != block->_cs) || !k || (k > 64) || (dc <= 0)) {
+        last_nr = 0;
+        return;
+    }
+    if ((nr != last_nr) || (k != last_k) || (dc != last_dc)) {
+        last_nr = nr, last_k = k, last_dc = dc;
+        return;
+    }
+    room = cycles - codegen_link_floor;
+    if ((room < dc) || (ECX <= k) || cpu_after_block_due())
+        return;
+    n = (uint32_t) (room / dc);
+    if (n > (ECX - 1) / k)
+        n = (ECX - 1) / k;
+    ECX -= n * k;
+    cycles -= (int32_t) n * dc;
+    DYN_ST(DYN_ST_SPIN_SKIP);
+    DYN_ST_ADD(DYN_ST_SPIN_RUNS, n);
+}
+#endif
+
+#if defined(USE_DYNAREC) && defined(CODEGEN_BACKEND_HAS_BLOCK_LINK)
+/* State a poll loop run may change. */
+typedef struct dyn_poll_state_t {
+    x86reg   regs[8];
+    int      flags_op;
+    uint32_t flags_res, flags_op1, flags_op2;
+    uint16_t flags;
+} dyn_poll_state_t;
+
+static void
+dyn_poll_save(dyn_poll_state_t *s)
+{
+    memset(s, 0, sizeof(*s));
+    memcpy(s->regs, cpu_state.regs, sizeof(s->regs));
+    s->flags_op  = cpu_state.flags_op;
+    s->flags_res = cpu_state.flags_res;
+    s->flags_op1 = cpu_state.flags_op1;
+    s->flags_op2 = cpu_state.flags_op2;
+    s->flags     = cpu_state.flags;
+}
+
+/* Fast-forwards a poll loop that changed nothing, up to the next timer. */
+static void
+dyn_poll_skip(codeblock_t *block, const dyn_poll_state_t *s0, int32_t cyc0)
+{
+    static uint32_t  last_nr, back_nr;
+    static int32_t   last_dc, back_cyc;
+    const int        again = (back_nr == get_block_nr(block)) && (back_cyc == cyc0);
+    const uint32_t   nr = get_block_nr(block);
+    const int32_t    dc = cyc0 - cycles;
+    dyn_poll_state_t s;
+    int32_t          room;
+    int32_t          n;
+
+    back_nr = 0;
+    if (cpu_state.abrt || (cs + cpu_state.pc != block->pc) || (cs != block->_cs) || (dc <= 0)) {
+        last_nr = 0;
+        return;
+    }
+    back_nr  = nr;
+    back_cyc = cycles;
+    dyn_poll_save(&s);
+    if (memcmp(&s, s0, sizeof(s))) {
+        last_nr = 0;
+        if (again)
+            block->poll--;
+        return;
+    }
+    block->poll = CODEGEN_POLL_STRIKES;
+    if ((nr != last_nr) || (dc != last_dc)) {
+        last_nr = nr, last_dc = dc;
+        return;
+    }
+    room = cycles - codegen_link_floor;
+    if ((room < dc) || cpu_after_block_due())
+        return;
+    n = room / dc;
+    cycles -= n * dc;
+    back_cyc = cycles;
+    DYN_ST(DYN_ST_POLL_SKIP);
+    DYN_ST_ADD(DYN_ST_POLL_RUNS, n);
+}
+#endif
+
+#ifdef USE_DYNAREC_STATS
+/* ---- dynarec path counters ---- */
+uint64_t dyn_stats[DYN_ST_COUNT];
+uint64_t dyn_stats_helper_ops[DYN_HELPER_OPS];
+int      dyn_stats_runtime = 0;
+static int dyn_jitmap_on = 1; /* DYNAREC_JITMAP=0: counter reads write no JIT map */
+int      dyn_stats_path    = DYN_PATH_RUN;
+
+static const char *const dyn_stats_names[DYN_ST_COUNT] = {
+    "loop", "interp_block", "dispatch", "device_code", "abrt_entry", "hash_hit", "tree_hit", "lookup_miss",
+    "check_interp", "check_put_back", "smc_cooldown", "dirty_flush", "to_byte_mask", "to_no_imm", "top_recompile",
+    "version_try", "version_hit", "put_back", "run", "link_patch", "compile", "compile_ins", "compile_kept",
+    "compile_ns", "mark", "mark_ins", "mark_kept", "mark_ns", "removed", "reset", "tlb_flush", "check_flush",
+    "invalidate", "smc_strike", "smc_cooldown_set", "evict_stale", "evict_dirty", "evict_clock", "code_page_write",
+    "interp_ins", "hlt", "op_native", "op_helper", "cyc_run", "cyc_interp", "cyc_compile", "cyc_mark", "block_runs",
+    "block_ins", "helper_calls", "direct_emit", "direct_undo", "direct_reset", "direct_wait", "end_jmp", "end_call",
+    "end_ret", "end_ind", "end_jcc", "end_far", "end_limit", "end_fall", "sync_io", "sync_mmio", "sync_tsc",
+    "sync_fault", "sync_irq", "lp_skip", "undo_changed", "undo_forget", "undo_set", "ss_push", "ss_hit", "ss_miss",
+    "ss_empty", "spin_skip", "spin_runs", "poll_skip", "poll_runs", "lp_keep", "lx_rout", "lx_hit", "lx_direct",
+    "ld_shared", "ld_set", "ld_chk", "ld_2page", "ld_linked", "ld_queued", "apm_idle", "apm_idle_cyc", "fl_jmp",
+    "fl_call", "fl_ret", "fl_page", "lpk_flags", "lpk_dirty", "lpk_hash", "lpk_spin", "lpk_xlat", "lpk_page",
+    "lw_none", "lw_area", "lw_table", "lw_shared", "lw_chk", "lw_2page", "lw_set", "lw_wait", "lws_pc", "lws_cs",
+    "lws_status", "lws_npxc", "lws_top", "lws_block", "lws_xlat", "lws_mask", "lwp_end", "lwp_mid", "lwp_table", "lwp_spill", "ls_swap",
+    "us_pc", "us_cs", "us_status", "us_npxc", "us_top", "us_block", "us_xlat", "us_mask", "lds_pc", "lds_cs",
+    "lds_status", "lds_npxc", "lds_top", "lds_block", "lds_xlat", "lds_mask", "hlt_wait", "hlt_wait_cyc",
+    "ldk_jmp", "ldk_call", "ldk_ret", "ldk_ind", "ldk_jcc", "ldk_far", "ldk_limit", "ldk_fall", "ldk_mid", "ldk_table", "ldk_spill"
+};
+
+static const char *const dyn_stats_tables[DYN_HELPER_TABLES] = {
+    "base", "0f", "d8", "d9", "da", "db", "dc", "dd", "de", "df", "repe", "repne", "3dnow", "other", "t14", "t15"
+};
+
+static uint64_t dyn_stats_t0;
+
+/* Compiled blocks call it at entry while DYNAREC_STATS=1. */
+int
+dyn_stats_block_run(uint32_t block_nr)
+{
+    dyn_stats[DYN_ST_BLOCK_RUNS]++;
+    dyn_stats[DYN_ST_BLOCK_INS] += codeblock[block_nr].ins;
+    dyn_stats[DYN_ST_END_JMP + codeblock[block_nr].end_kind]++;
+    return 0;
+}
+
+/* Counts a sync point. */
+void
+dyn_sync(int i)
+{
+    dyn_stats[i]++;
+}
+
+typedef struct dyn_mmio_map_t {
+    mem_mapping_t *map;
+    uint64_t       n[DYN_MMIO_KINDS];
+} dyn_mmio_map_t;
+
+static dyn_mmio_map_t dyn_mmio_maps[DYN_MMIO_MAPS];
+static int            dyn_mmio_nmaps;
+static int            dyn_mmio_last;
+
+/* Counts a device memory access. */
+void
+dyn_mmio(mem_mapping_t *map, uint32_t addr, int kind, uint32_t n)
+{
+    dyn_mmio_map_t *m;
+    int             i;
+
+    dyn_sync(DYN_ST_SYNC_MMIO);
+    if (!dyn_stats_runtime)
+        return;
+    i = dyn_mmio_last;
+    if (dyn_mmio_maps[i].map != map) {
+        for (i = 0; (i < dyn_mmio_nmaps) && (dyn_mmio_maps[i].map != map); i++)
+            ;
+        if (i >= dyn_mmio_nmaps) {
+            if (dyn_mmio_nmaps >= DYN_MMIO_MAPS)
+                return;
+            dyn_mmio_maps[i].map = map;
+            dyn_mmio_nmaps++;
+        }
+        dyn_mmio_last = i;
+    }
+    m = &dyn_mmio_maps[i];
+    m->n[kind]++;
+    if (kind == DYN_MMIO_RUN)
+        m->n[DYN_MMIO_RUN_DW] += n;
+}
+
+/* Counts an interpreter handler call from a compiled block. */
+int
+dyn_stats_helper(uint32_t idx)
+{
+    dyn_stats[DYN_ST_HELPER_CALLS]++;
+    dyn_stats_helper_ops[idx & (DYN_HELPER_OPS - 1)]++;
+    return 0;
+}
+
+/* Protected-mode interrupts and exceptions by vector, and I/O permission faults by port. */
+static uint64_t dyn_pmint_n[256][2];
+#    define DYN_IOTRAP_PORTS 32
+static struct {
+    uint16_t port;
+    uint16_t used;
+    uint64_t n;
+} dyn_iotrap_n[DYN_IOTRAP_PORTS];
+static uint64_t dyn_iotrap_other;
+
+/* pmodeint() calls it at entry. */
+void
+dyn_pmint(int num, int soft)
+{
+    dyn_pmint_n[num & 0xff][soft ? 1 : 0]++;
+}
+
+/* Counts a port access refused by the I/O permission check. */
+void
+dyn_io_trap(uint16_t port)
+{
+    for (int i = 0; i < DYN_IOTRAP_PORTS; i++) {
+        if (dyn_iotrap_n[i].used && (dyn_iotrap_n[i].port == port)) {
+            dyn_iotrap_n[i].n++;
+            return;
+        }
+        if (!dyn_iotrap_n[i].used) {
+            dyn_iotrap_n[i].used = 1;
+            dyn_iotrap_n[i].port = port;
+            dyn_iotrap_n[i].n    = 1;
+            return;
+        }
+    }
+    dyn_iotrap_other++;
+}
+
+/* Timer callbacks run and timer enables, by callback. */
+#    define DYN_TIMER_CBS 64
+static struct {
+    void (*cb)(void *priv);
+    uint64_t run;
+    uint64_t en;
+    uint64_t walked;
+} dyn_timer_n[DYN_TIMER_CBS];
+static uint64_t dyn_timer_other;
+
+/* Counts a timer callback run, enable 0, or a timer enable, enable 1. */
+void
+dyn_timer_note(void (*cb)(void *priv), int enable, uint32_t walked)
+{
+    for (int i = 0; i < DYN_TIMER_CBS; i++) {
+        if (dyn_timer_n[i].cb != cb) {
+            if (dyn_timer_n[i].cb || dyn_timer_n[i].run || dyn_timer_n[i].en)
+                continue;
+            dyn_timer_n[i].cb = cb;
+        }
+        if (enable) {
+            dyn_timer_n[i].en++;
+            dyn_timer_n[i].walked += walked;
+        } else
+            dyn_timer_n[i].run++;
+        return;
+    }
+    dyn_timer_other++;
+}
+
+/* Writes the interrupt, I/O trap and timer counts as text. Returns the new length. */
+static int
+dyn_ring0_text(char *buf, int size, int len)
+{
+    int n;
+
+    for (int v = 0; v < 256; v++) {
+        for (int soft = 0; soft < 2; soft++) {
+            if (!dyn_pmint_n[v][soft])
+                continue;
+            n = snprintf(buf + len, size - len, "dynarec.pmint.%02x%s=%llu\n", v, soft ? ".int" : "",
+                         (unsigned long long) dyn_pmint_n[v][soft]);
+            if ((n <= 0) || (n >= (size - len)))
+                return len;
+            len += n;
+        }
+    }
+    for (int i = 0; i < DYN_IOTRAP_PORTS; i++) {
+        if (!dyn_iotrap_n[i].used)
+            break;
+        n = snprintf(buf + len, size - len, "dynarec.iotrap.%04x=%llu\n", dyn_iotrap_n[i].port,
+                     (unsigned long long) dyn_iotrap_n[i].n);
+        if ((n <= 0) || (n >= (size - len)))
+            return len;
+        len += n;
+    }
+    if (dyn_iotrap_other) {
+        n = snprintf(buf + len, size - len, "dynarec.iotrap.other=%llu\n", (unsigned long long) dyn_iotrap_other);
+        if ((n > 0) && (n < (size - len)))
+            len += n;
+    }
+    for (int i = 0; i < DYN_TIMER_CBS; i++) {
+        if (!dyn_timer_n[i].run && !dyn_timer_n[i].en)
+            continue;
+        n = snprintf(buf + len, size - len, "dynarec.timer.%llx=%llu,%llu,%llu\n",
+                     (unsigned long long) ((uintptr_t) dyn_timer_n[i].cb - (uintptr_t) timer_process),
+                     (unsigned long long) dyn_timer_n[i].run, (unsigned long long) dyn_timer_n[i].en,
+                     (unsigned long long) dyn_timer_n[i].walked);
+        if ((n <= 0) || (n >= (size - len)))
+            return len;
+        len += n;
+    }
+    if (dyn_timer_other) {
+        n = snprintf(buf + len, size - len, "dynarec.timer.other=%llu\n", (unsigned long long) dyn_timer_other);
+        if ((n > 0) && (n < (size - len)))
+            len += n;
+    }
+    return len;
+}
+
+void
+dyn_stats_reset(void)
+{
+    memset(dyn_stats, 0, sizeof(dyn_stats));
+    memset(dyn_pmint_n, 0, sizeof(dyn_pmint_n));
+    memset(dyn_iotrap_n, 0, sizeof(dyn_iotrap_n));
+    dyn_iotrap_other = 0;
+    memset(dyn_timer_n, 0, sizeof(dyn_timer_n));
+    dyn_timer_other = 0;
+    memset(dyn_stats_helper_ops, 0, sizeof(dyn_stats_helper_ops));
+    memset(dyn_mmio_maps, 0, sizeof(dyn_mmio_maps));
+    dyn_mmio_nmaps = 0;
+    dyn_mmio_last  = 0;
+    dyn_stats_t0 = plat_get_ns();
+}
+
+static uint64_t
+dyn_mmio_total(const dyn_mmio_map_t *m)
+{
+    uint64_t t = 0;
+    int      k;
+
+    for (k = 0; k < DYN_MMIO_RUN; k++)
+        t += m->n[k];
+    return t + m->n[DYN_MMIO_RUN_DW];
+}
+
+/* Writes the busiest device mappings as text. */
+static int
+dyn_mmio_text(char *buf, int size, int len)
+{
+    int top[10];
+    int ntop = 0;
+    int i;
+    int j;
+    int k;
+    int n;
+
+    for (i = 0; i < dyn_mmio_nmaps; i++) {
+        for (j = 0; (j < ntop) && (dyn_mmio_total(&dyn_mmio_maps[i]) <= dyn_mmio_total(&dyn_mmio_maps[top[j]])); j++)
+            ;
+        if (j >= 8)
+            continue;
+        if (ntop < 8)
+            ntop++;
+        for (k = ntop - 1; k > j; k--)
+            top[k] = top[k - 1];
+        top[j] = i;
+    }
+    for (i = 0; i < ntop; i++) {
+        const dyn_mmio_map_t *m = &dyn_mmio_maps[top[i]];
+
+        n = snprintf(buf + len, size - len, "dynarec.mmio.%d=%08x,%x,%llx,%llx", top[i], m->map->base, m->map->size,
+                     (long long) ((intptr_t) m->map->read_b - (intptr_t) mem_mapping_add),
+                     (long long) ((intptr_t) m->map->write_l - (intptr_t) mem_mapping_add));
+        if ((n <= 0) || (n >= (size - len)))
+            return len;
+        len += n;
+        for (k = 0; k < DYN_MMIO_KINDS; k++) {
+            n = snprintf(buf + len, size - len, (k == (DYN_MMIO_KINDS - 1)) ? ",%llu\n" : ",%llu",
+                         (unsigned long long) m->n[k]);
+            if ((n <= 0) || (n >= (size - len)))
+                return len;
+            len += n;
+        }
+    }
+    return len;
+}
+
+/* Writes all counters as key=value lines. */
+int
+dyn_stats_text(char *buf, int size)
+{
+    int      len = 0;
+    int      i;
+    int      n;
+    int      top[16];
+    int      ntop = 0;
+    uint64_t ns   = plat_get_ns() - dyn_stats_t0;
+
+    if (size <= 0)
+        return 0;
+    buf[0] = 0;
+    n      = snprintf(buf + len, size - len, "dynarec.window_ms=%llu\ndynarec.runtime=%d\n",
+                      (unsigned long long) (ns / 1000000), dyn_stats_runtime);
+    if ((n > 0) && (n < (size - len)))
+        len += n;
+    for (i = 0; i < DYN_ST_COUNT; i++) {
+        uint64_t v = dyn_stats[i];
+
+        /* lw_set is the sum of its split counters */
+        if (i == DYN_ST_LW_SET) {
+            for (int g = DYN_ST_LWS_PC; g <= DYN_ST_LWP_SPILL; g++)
+                v += dyn_stats[g];
+        }
+        /* lws_pc is the sum of its lwp_* counters */
+        if (i == DYN_ST_LWS_PC) {
+            for (int g = DYN_ST_LWP_END; g <= DYN_ST_LWP_SPILL; g++)
+                v += dyn_stats[g];
+        }
+        n = snprintf(buf + len, size - len, "dynarec.%s=%llu\n", dyn_stats_names[i], (unsigned long long) v);
+        if ((n <= 0) || (n >= (size - len)))
+            return len;
+        len += n;
+    }
+    len = dyn_mmio_text(buf, size, len);
+    len = dyn_ring0_text(buf, size, len);
+    for (i = 0; i < DYN_HELPER_OPS; i++) {
+        int j;
+        int k;
+
+        if (!dyn_stats_helper_ops[i])
+            continue;
+        for (j = 0; j < ntop; j++) {
+            if (dyn_stats_helper_ops[i] > dyn_stats_helper_ops[top[j]])
+                break;
+        }
+        if (j >= 16)
+            continue;
+        if (ntop < 16)
+            ntop++;
+        for (k = ntop - 1; k > j; k--)
+            top[k] = top[k - 1];
+        top[j] = i;
+    }
+    for (i = 0; i < ntop; i++) {
+        n = snprintf(buf + len, size - len, "dynarec.helper.%s.%03x=%llu\n", dyn_stats_tables[top[i] >> 10],
+                     top[i] & 0x3ff, (unsigned long long) dyn_stats_helper_ops[top[i]]);
+        if ((n <= 0) || (n >= (size - len)))
+            return len;
+        len += n;
+    }
+    return len;
+}
+
+/* Reads the DYNAREC_STATS and DYNAREC_JITMAP switches. */
+void
+dyn_stats_init(void)
+{
+    const char *env = getenv("DYNAREC_STATS");
+
+    dyn_stats_runtime = (env && (atoi(env) > 0));
+    env               = getenv("DYNAREC_JITMAP");
+    dyn_jitmap_on     = !env || (atoi(env) > 0);
+    if (!dyn_stats_t0)
+        dyn_stats_reset();
+}
+#endif
+#endif
 
 int inrecomp                = 0;
 int cpu_block_end           = 0;
@@ -280,6 +745,91 @@ cpu_stpclk_idle(void)
         timer_process();
 }
 
+/* APM CPU Idle, AX 5305h, waits as HLT does. */
+static int      cpu_apm_idle;
+static int      cpu_apm_idle_done;
+static uint32_t cpu_apm_last_cs = 0xffffffff;
+
+int
+cpu_apm_idle_check(UNUSED(uint32_t fetchdat))
+{
+    if ((AX != 0x5305) || !(cpu_state.flags & I_FLAG) || smi_line || NMI_TAKEABLE() || x86_external_interrupt_pending())
+        return 0;
+    if (cpu_apm_idle_done) {
+        cpu_apm_idle_done = 0;
+        return 0;
+    }
+    cpu_apm_idle = 1;
+    return 1;
+}
+
+/* Nonzero at a BIOS APM entry that asks for CPU Idle. */
+static __inline int
+cpu_apm_idle_entry(void)
+{
+    const uint32_t last = cpu_apm_last_cs;
+
+    cpu_apm_last_cs = cs;
+    if ((cs == last) || ((cs != 0xf0000) && (cs != 0xe0000)) || !(cr0 & 1) || (cpu_state.eflags & VM_FLAG))
+        return 0;
+    if (!cpu_apm_idle_check(0))
+        return 0;
+    cpu_apm_last_cs = 0xffffffff;
+    return 1;
+}
+
+/* One step of the CPU Idle wait. Returns 1 while waiting. */
+static __inline int
+cpu_apm_idle_wait(void)
+{
+    if (!cpu_apm_idle)
+        return 0;
+    if (!(cpu_state.flags & I_FLAG) || smi_line || NMI_TAKEABLE() || x86_external_interrupt_pending()) {
+        cpu_apm_idle      = 0;
+        cpu_apm_idle_done = 1;
+#ifdef USE_DYNAREC
+        DYN_ST(DYN_ST_APM_IDLE);
+#endif
+        return 0;
+    } else {
+#ifdef USE_DYNAREC
+        const int32_t apm_cyc = cycles;
+#endif
+
+        cpu_stpclk_idle();
+#ifdef USE_DYNAREC
+        DYN_ST_ADD(DYN_ST_APM_IDLE_CYC, apm_cyc - cycles);
+#endif
+        return 1;
+    }
+}
+
+/* Linear address + 1 of a HLT that is waiting, 0 for none. */
+uint32_t cpu_hlt_wait;
+
+#ifdef USE_DYNAREC
+static __inline int
+cpu_hlt_idle_step(void)
+{
+    if (!cpu_hlt_wait)
+        return 0;
+    if (((cs + cpu_state.pc + 1) != cpu_hlt_wait) || ((CPL || (cpu_state.eflags & VM_FLAG)) && (cr0 & 1))
+        || smi_line || NMI_TAKEABLE() || hlt_reset_pending || cpu_init
+        || ((cpu_state.flags & I_FLAG) && x86_external_interrupt_pending())) {
+        cpu_hlt_wait = 0;
+        return 0;
+    } else {
+        const int32_t hlt_cyc = cycles;
+
+        cpu_stpclk_idle();
+        cpu_halted = 1;
+        DYN_ST(DYN_ST_HLT_WAIT);
+        DYN_ST_ADD(DYN_ST_HLT_WAIT_CYC, hlt_cyc - cycles);
+        return 1;
+    }
+}
+#endif
+
 /* Throttling: for every ran cycles the processor ran, STPCLK# holds it
    (period - run) / run more, as the duty cycle has it.  The remainder is
    kept, so that short blocks are not rounded away. */
@@ -344,6 +894,8 @@ int32_t         cycles_main = 0;
 /* The block link routine does the loop-top stores itself. */
 int32_t  cycles_old = 0;
 uint64_t tsc_old    = 0;
+/* Loop count that paces codegen_link_direct_poll. */
+static uint32_t link_direct_tick;
 #    else
 static int32_t  cycles_old  = 0;
 static uint64_t tsc_old     = 0;
@@ -395,6 +947,12 @@ void
 codegen_mmx_unavailable(void)
 {
     x86_int((cr0 & 0x4) ? 6 : 7);
+}
+
+void
+codegen_mmx_alias(void)
+{
+    x87_mmx_alias();
 }
 
 /* Before the compiled MMX_ENTER: a pending x87 exception is taken ahead of
@@ -650,15 +1208,21 @@ exec386_dynarec_int_common(const int dbg)
             opcode = fetchdat & 0xFF;
             fetchdat >>= 8;
 
-            if (dbg)
-                trap = (trap & ~1) | (!!(cpu_state.flags & T_FLAG));
-            else
-                trap = cpu_state.flags & T_FLAG;
+            /* bit 0 is the single-step trap after this instruction */
+            trap = (trap & ~1) | (!!(cpu_state.flags & T_FLAG));
 
             cpu_state.pc++;
             if (dbg)
                 cpu_state.eflags &= ~(RF_FLAG);
-            x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
+            {
+                const int32_t ins_cyc = cycles;
+
+                x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
+                /* Every instruction takes at least one clock. */
+                if (cycles == ins_cyc)
+                    cycles--;
+            }
+            DYN_ST(DYN_ST_INTERP_INS);
         }
 
         if (cpu_flush_pending == 1)
@@ -678,6 +1242,9 @@ exec386_dynarec_int_common(const int dbg)
         }
 
         if (((cs + cpu_state.pc) >> 12) != pccache)
+            CPU_BLOCK_END();
+        /* End the block when the time slice is spent. */
+        if (cycles <= 0)
             CPU_BLOCK_END();
 
         if (cpu_end_block_after_ins) {
@@ -775,10 +1342,13 @@ exec386_dynarec_dyn(const int dbg)
     link_from = NULL;
 #    endif
 
+    DYN_ST(DYN_ST_DISPATCH);
+    DYN_PATH(DYN_PATH_INTERP);
     /* Code in device memory (a BIOS copying a routine into video memory) is
        fetched through the device's read handlers, and nothing tracks writes
        there, so it is interpreted every time rather than kept in a block. */
     if (!cpu_state.abrt && (_mem_exec[phys_addr >> MEM_GRANULARITY_BITS] == NULL)) {
+        DYN_ST(DYN_ST_DEVICE_CODE);
         exec386_dynarec_int();
         return;
     }
@@ -804,7 +1374,9 @@ exec386_dynarec_dyn(const int dbg)
            and physical address. The physical address check will
            also catch any page faults at this stage */
         valid_block = (codeblock_pc_cs(block) == key) && (block->phys == phys_addr) && !((block->status ^ cpu_cur_status) & CPU_STATUS_FLAGS) && ((block->status & cpu_cur_status & CPU_STATUS_MASK) == (cpu_cur_status & CPU_STATUS_MASK));
-        if (!valid_block) {
+        if (valid_block)
+            DYN_ST(DYN_ST_HASH_HIT);
+        else {
             /* Walk page tree to see if we find the correct block. Whatever
                the page's code-present bits say: a flush clears them over the
                blocks it puts on the dirty list, which stay in the tree, and
@@ -815,9 +1387,10 @@ exec386_dynarec_dyn(const int dbg)
                 valid_block = (codeblock_pc_cs(new_block) == key) && (new_block->phys == phys_addr) && !((new_block->status ^ cpu_cur_status) & CPU_STATUS_FLAGS) && ((new_block->status & cpu_cur_status & CPU_STATUS_MASK) == (cpu_cur_status & CPU_STATUS_MASK));
                 if (valid_block) {
                     block = new_block;
-                    codeblock_hash[hash] = get_block_nr(block);
+                    codegen_hash_set(hash, get_block_nr(block));
                 }
             }
+            DYN_ST(valid_block ? DYN_ST_TREE_HIT : DYN_ST_LOOKUP_MISS);
         }
 
 #    ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
@@ -833,9 +1406,12 @@ exec386_dynarec_dyn(const int dbg)
             const int check = codegen_block_check(block);
 
             if (check < 0) {
+                DYN_ST(DYN_ST_CHECK_INTERP);
                 exec386_dynarec_int();
                 return;
             }
+            if (check)
+                DYN_ST(DYN_ST_CHECK_PUT_BACK);
             /* Put back runs as a block put back below does, untested */
             put_back = check;
         }
@@ -866,11 +1442,13 @@ exec386_dynarec_dyn(const int dbg)
                 (((block->flags & (CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST)) != CODEBLOCK_WAS_RECOMPILED) ||
                  (block->page_mask & *block->dirty_mask) ||
                  (block->page_mask2 && (block->page_mask2 & *block->dirty_mask2)))) {
+                DYN_ST(DYN_ST_SMC_COOLDOWN);
                 exec386_dynarec_int();
                 return;
             }
 
             if (valid_block && (block->page_mask & *block->dirty_mask)) {
+                DYN_ST(DYN_ST_DIRTY_FLUSH);
                 codegen_check_flush(page, page->dirty_mask, phys_addr);
 #        ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
                 /* Covers the flag write just below. */
@@ -897,12 +1475,13 @@ exec386_dynarec_dyn(const int dbg)
                    allow the first page to be interpreted and for
                    the page fault to occur when the page boundary
                    is actually crossed.*/
-                uint32_t phys_addr_2 = get_phys_noabrt(block->pc + ((block->flags & CODEBLOCK_BYTE_MASK) ? 0x40 : 0x400));
+                uint32_t phys_addr_2 = get_phys_noabrt(CODEBLOCK_PC_2(block));
                 page_t *page_2 = &pages[phys_addr_2 >> 12];
 
                 if ((block->phys_2 ^ phys_addr_2) & ~0xfff)
                     valid_block = 0;
                 else if (block->page_mask2 & *block->dirty_mask2) {
+                    DYN_ST(DYN_ST_DIRTY_FLUSH);
                     codegen_check_flush(page_2, page_2->dirty_mask, phys_addr_2);
 #        ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
                     /* Covers the flag write just below. */
@@ -921,10 +1500,13 @@ exec386_dynarec_dyn(const int dbg)
             }
             if (valid_block && (block->flags & CODEBLOCK_IN_DIRTY_LIST)) {
                 block->flags &= ~CODEBLOCK_WAS_RECOMPILED;
-                if (block->flags & CODEBLOCK_BYTE_MASK)
+                if (block->flags & CODEBLOCK_BYTE_MASK) {
+                    DYN_ST(DYN_ST_TO_NO_IMM);
                     block->flags |= CODEBLOCK_NO_IMMEDIATES;
-                else
+                } else {
+                    DYN_ST(DYN_ST_TO_BYTE_MASK);
                     block->flags |= CODEBLOCK_BYTE_MASK;
+                }
 #        ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
                 codegen_link_block_changed(block);
 #        endif
@@ -933,6 +1515,7 @@ exec386_dynarec_dyn(const int dbg)
             {
                 /* FPU top-of-stack does not match the value this block was compiled
                    with, re-compile using dynamic top-of-stack*/
+                DYN_ST(DYN_ST_TOP_RECOMPILE);
                 block->flags &= ~(CODEBLOCK_STATIC_TOP | CODEBLOCK_WAS_RECOMPILED);
 #        ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
                 codegen_link_block_changed(block);
@@ -941,15 +1524,21 @@ exec386_dynarec_dyn(const int dbg)
             /* A block whose code was rewritten may be back to bytes it was
                compiled from before: put that version back rather than compile
                them again. */
-            if (valid_block && (block->flags & CODEBLOCK_IN_DIRTY_LIST) && (block->flags & CODEBLOCK_NO_IMMEDIATES))
+            if (valid_block && (block->flags & CODEBLOCK_IN_DIRTY_LIST) && (block->flags & CODEBLOCK_NO_IMMEDIATES)) {
+                DYN_ST(DYN_ST_VERSION_TRY);
                 codegen_block_restore_version(block);
+                if (block->flags & CODEBLOCK_WAS_RECOMPILED)
+                    DYN_ST(DYN_ST_VERSION_HIT);
+            }
 #        ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
             /* A checked block written is not put on the dirty list: the same
                for it, once it is left without code. One with code here was
                only taken off for its TOP, and compiles as any block does. */
             else if (valid_block && ((block->flags & (CODEBLOCK_CHECKED | CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST)) == CODEBLOCK_CHECKED) &&
-                     !block->head_mem_block)
+                     !block->head_mem_block) {
+                DYN_ST(DYN_ST_PUT_BACK);
                 codegen_block_put_back(block);
+            }
 #        endif
         }
     }
@@ -962,12 +1551,29 @@ exec386_dynarec_dyn(const int dbg)
         const int link = codegen_block_link;
 
         /* from may predate the reset that turned linking off. */
-        if ((from != NULL) && link)
+        if ((from != NULL) && link) {
+            DYN_ST(DYN_ST_LINK_PATCH);
             codegen_link_patch(from, block, phys_addr);
+        }
 #    else
         void (*code)(void) = (void *) &block->data[BLOCK_START];
 #    endif
 
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+        const int        spin     = !dbg && codegen_block_is_spin(block);
+        const uint32_t   spin_ecx = ECX;
+        const int32_t    spin_cyc = cycles;
+#    endif
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+        const int        poll     = !dbg && !spin && block->poll;
+        dyn_poll_state_t poll_s0;
+
+        if (poll)
+            dyn_poll_save(&poll_s0);
+#    endif
+
+        DYN_ST(DYN_ST_RUN);
+        DYN_PATH(DYN_PATH_RUN);
         block->used   = 1; /* run: the eviction sweep passes it over once */
         block->runs_left >>= 1; /* reached via block->data */
         /* A reset the slice's timer run raised after the previous block
@@ -1002,6 +1608,14 @@ exec386_dynarec_dyn(const int dbg)
 #    endif
         if (x86_was_reset)
             codegen_reset();
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+        else if (spin)
+            dyn_spin_skip(block, spin_ecx, spin_cyc);
+#    endif
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+        else if (poll)
+            dyn_poll_skip(block, &poll_s0, spin_cyc);
+#    endif
     } else if (valid_block && !cpu_state.abrt) {
         start_pc                 = cs + cpu_state.pc;
         const int max_block_size = (block->flags & CODEBLOCK_BYTE_MASK) ? ((128 - 25) - (start_pc & 0x3f)) : 1000;
@@ -1009,11 +1623,19 @@ exec386_dynarec_dyn(const int dbg)
         cpu_block_end = 0;
         x86_was_reset = 0;
         int record_discarded = 0;
+        int follow_ok        = 0;
+        int followed         = 0;
+#    ifdef USE_DYNAREC_STATS
+        uint64_t pass_t0 = plat_get_ns();
+#    endif
 
+        DYN_ST(DYN_ST_COMPILE);
+        DYN_PATH(DYN_PATH_COMPILE);
 #    if defined(__APPLE__) && defined(__aarch64__)
         if (__builtin_available(macOS 11.0, *)) {
             pthread_jit_write_protect_np(0);
         }
+        codegen_jit_writing = 1;
 #    endif
         codegen_record_faulted = 0;
         codegen_block_start_recompile(block);
@@ -1047,10 +1669,18 @@ exec386_dynarec_dyn(const int dbg)
 
                 codegen_generate_call(opcode, x86_opcodes[(opcode | cpu_state.op32) & 0x3ff], fetchdat, cpu_state.pc, cpu_state.pc - 1);
                 codegen_block_version_check_ins(cs + cpu_state.oldpc);
+                DYN_ST(DYN_ST_COMPILE_INS);
+                follow_ok = !cpu_block_end;
 
                 if (dbg)
                     cpu_state.eflags &= ~(RF_FLAG);
                 x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
+
+                /* Go on through a direct transfer. */
+                if (follow_ok && cpu_block_end && codegen_follow(block)) {
+                    cpu_block_end = 0;
+                    followed      = 1;
+                }
 
                 if (x86_was_reset)
                     break;
@@ -1066,7 +1696,8 @@ exec386_dynarec_dyn(const int dbg)
                    will prevent any block from spanning more than
                    2 pages. In practice this limit will never be
                    hit, as host block size is only 2kB*/
-            if (((cs + cpu_state.pc) - start_pc) >= max_block_size)
+            /* Page limit of the block. */
+            if (followed ? ((((cs + cpu_state.pc) & 0xfff) + 15) > 0x1000) : (((cs + cpu_state.pc) - start_pc) >= max_block_size))
                 CPU_BLOCK_END();
 
             if (cpu_init)
@@ -1129,14 +1760,20 @@ exec386_dynarec_dyn(const int dbg)
         if (new_ne && (!cpu_state.abrt || (cpu_state.abrt & ABRT_EXPECTED)) && !x86_was_reset && !cpu_fetch_device && !record_discarded)
             codegen_block_remove();
         else if ((!cpu_state.abrt || (cpu_state.abrt & ABRT_EXPECTED)) && !new_ne && !x86_was_reset && !record_discarded &&
-                 !cpu_fetch_device)
+                 !cpu_fetch_device) {
+            DYN_ST(DYN_ST_COMPILE_KEPT);
             codegen_block_end_recompile(block);
+        }
 
         if (x86_was_reset)
             codegen_reset();
 
         codegen_in_recompile = 0;
+#    ifdef USE_DYNAREC_STATS
+        DYN_ST_ADD(DYN_ST_COMPILE_NS, plat_get_ns() - pass_t0);
+#    endif
 #    if defined(__APPLE__) && defined(__aarch64__)
+        codegen_jit_writing = 0;
         if (__builtin_available(macOS 11.0, *)) {
             pthread_jit_write_protect_np(1);
         }
@@ -1149,7 +1786,12 @@ exec386_dynarec_dyn(const int dbg)
         cpu_block_end = 0;
         x86_was_reset = 0;
         int record_discarded = 0;
+#    ifdef USE_DYNAREC_STATS
+        uint64_t pass_t0 = plat_get_ns();
+#    endif
 
+        DYN_ST(DYN_ST_MARK);
+        DYN_PATH(DYN_PATH_MARK);
         codegen_record_faulted = 0;
         codegen_block_init(phys_addr);
 
@@ -1188,6 +1830,7 @@ exec386_dynarec_dyn(const int dbg)
                 if (dbg)
                     cpu_state.eflags &= ~(RF_FLAG);
                 x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
+                DYN_ST(DYN_ST_MARK_INS);
 
                 if (x86_was_reset)
                     break;
@@ -1260,8 +1903,13 @@ exec386_dynarec_dyn(const int dbg)
         if (new_ne && (!cpu_state.abrt || (cpu_state.abrt & ABRT_EXPECTED)) && !x86_was_reset && !cpu_fetch_device && !record_discarded)
             codegen_block_remove();
         else if ((!cpu_state.abrt || (cpu_state.abrt & ABRT_EXPECTED)) && !new_ne && !x86_was_reset && !record_discarded &&
-                 !cpu_fetch_device)
+                 !cpu_fetch_device) {
+            DYN_ST(DYN_ST_MARK_KEPT);
             codegen_block_end();
+        }
+#    ifdef USE_DYNAREC_STATS
+        DYN_ST_ADD(DYN_ST_MARK_NS, plat_get_ns() - pass_t0);
+#    endif
 
         if (x86_was_reset)
             codegen_reset();
@@ -1364,6 +2012,9 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
                 }
             }
 
+            if (cpu_apm_idle_wait())
+                continue;
+
             cpu_halted      = 0;
             oldcs           = CS;
             oldcpl          = CPL;
@@ -1371,8 +2022,33 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
             cycles_old       = cycles;
             oldtsc           = tsc;
             tsc_old          = tsc;
-            if (cpu_force_interpreter || cpu_override_dynarec || cpu_flush_pending || (!CACHE_ON_DBG(dbg))) /*Interpret block*/
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+            /* Cycle floor for direct exits and spin skips. */
             {
+                const int64_t until = (int64_t) (timer_target - tsc);
+
+                codegen_link_floor = (until <= 0) ? cycles : ((until >= cycles) ? 0 : (cycles - (int32_t) until));
+            }
+#    endif
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+            {
+                codegen_link_map_seen = mem_map_gen;
+                if (codegen_link_direct_waiting && !(++link_direct_tick & 255))
+                    codegen_link_direct_poll();
+            }
+#    endif
+            DYN_ST(DYN_ST_LOOP);
+            /* Update the #AC status before picking a block */
+            cpu_ac_status_update();
+            if (cpu_hlt_idle_step()) {
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+                link_from = NULL;
+#    endif
+            } else if (cpu_force_interpreter || cpu_override_dynarec || cpu_flush_pending || (!CACHE_ON_DBG(dbg)) ||
+                       (cpu_cur_status & CPU_STATUS_AC)) /*Interpret the block*/
+            {
+                DYN_ST(DYN_ST_INTERP_BLOCK);
+                DYN_PATH(DYN_PATH_INTERP);
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
                 link_from = NULL;
 #    endif
@@ -1490,6 +2166,7 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
                             oldcs = CS;
                             cpu_state.oldpc = cpu_state.pc;
                             x86_int_external = 1;
+                            dyn_sync(DYN_ST_SYNC_IRQ);
                             x86_int(vector);
                             x86_int_external = 0;
                             cpu_halted = 0; /* out of HLT, into the handler */
@@ -1501,6 +2178,8 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
             }
 
             cycdiff = oldcyc - cycles;
+            if (cycdiff > 0)
+                DYN_ST_ADD(DYN_ST_CYC_RUN + dyn_stats_path, cycdiff);
             delta   = tsc - oldtsc;
             if (delta > 0) {
                 /* TSC has changed, this means interim timer processing has happened,
@@ -1806,6 +2485,11 @@ exec386_common(int32_t cycs, const int dbg)
             cpu_state.ea_seg = &cpu_state.seg_ds;
             cpu_state.ssegs  = 0;
 
+            if (cpu_apm_idle_wait() || cpu_apm_idle_entry()) {
+                cycdiff = oldcyc - cycles;
+                continue;
+            }
+
             if (inboard386_present)
                 inboard_post_fixups();
 
@@ -1838,15 +2522,16 @@ exec386_common(int32_t cycs, const int dbg)
 #endif
                 opcode = fetchdat & 0xFF;
                 fetchdat >>= 8;
-                if (dbg)
-                    trap = (trap & ~1) | (!!(cpu_state.flags & T_FLAG));
-                else
-                    trap = cpu_state.flags & T_FLAG;
+                /* bit 0 is the single-step trap after this instruction */
+                trap = (trap & ~1) | (!!(cpu_state.flags & T_FLAG));
 
                 cpu_state.pc++;
                 if (dbg)
                     cpu_state.eflags &= ~(RF_FLAG);
                 x86_opcodes[(opcode | cpu_state.op32) & 0x3ff](fetchdat);
+                /* Every instruction takes at least one clock. */
+                if (cycles == ins_cycles)
+                    cycles--;
                 if (x86_was_reset)
                     break;
             }
@@ -1902,9 +2587,10 @@ block_ended:
                 x86_int(16);
             } else if (trap) {
                 flags_rebuild();
+                /* DR6.BS marks a single-step #DB */
+                if (trap & 1) dr[6] |= 0x4000;
                 if (dbg) {
                     if (trap & 2) dr[6] |= 0x8000;
-                    if (trap & 1) dr[6] |= 0x4000;
                     if (trap & 16) dr[6] |= 0x2000;
                 }
                 trap = 0;

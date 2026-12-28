@@ -722,6 +722,12 @@ opHLT(UNUSED(uint32_t fetchdat))
         if (!((cpu_state.flags & I_FLAG) && x86_external_interrupt_pending())) {
             cpu_state.pc--;
             cpu_halted = 1; /* an interrupt taken here returns past the HLT */
+#ifdef USE_DYNAREC
+            DYN_ST(DYN_ST_HLT);
+#    ifndef OPS_286_386
+            cpu_hlt_wait = cs + cpu_state.pc + 1; /* the HLT's linear address + 1, 0 = no wait */
+#    endif
+#endif
         }
     } else {
         CLOCK_CYCLES(5);

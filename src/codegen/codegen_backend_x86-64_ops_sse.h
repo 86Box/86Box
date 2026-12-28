@@ -13,6 +13,9 @@ void host_x86_CVTPS2DQ_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 
 void host_x86_CVTSD2SI_REG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_CVTSD2SI_REG64_XREG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_CVTTSD2SI_REG_XREG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_CVTTSD2SI_REG64_XREG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_ROUNDSD_XREG_XREG_IMM(codeblock_t *block, int dst_reg, int src_reg, uint8_t imm_data);
 void host_x86_CVTSD2SS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_CVTSI2SD_XREG_REG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_CVTSI2SD_XREG_REG64(codeblock_t *block, int dst_reg, int src_reg);
@@ -82,6 +85,14 @@ void host_x86_PMADDWD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_PMULHW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_PMULLW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 
+void host_x86_PSLLW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_PSLLD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_PSLLQ_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_PSRAW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_PSRAD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_PSRLW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_PSRLD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_PSRLQ_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_PSLLW_XREG_IMM(codeblock_t *block, int dst_reg, int shift);
 void host_x86_PSLLD_XREG_IMM(codeblock_t *block, int dst_reg, int shift);
 void host_x86_PSLLQ_XREG_IMM(codeblock_t *block, int dst_reg, int shift);

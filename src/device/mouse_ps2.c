@@ -349,9 +349,10 @@ ps2_poll(void *priv)
     atkbc_dev_t *dev = (atkbc_dev_t *) priv;
     int packet_size = (dev->flags & FLAG_INTMODE) ? 4 : 3;
 
+    /* The queue room test comes before mouse_state_changed, which marks the change as sent. */
     int cond = (mouse_capture || mouse_automation || (video_fullscreen && !fullscreen_ui_visible)) && mouse_scan &&
-                ((dev->mode & MODE_MASK) == MODE_STREAM) && mouse_state_changed() &&
-                (kbc_at_dev_queue_pos(dev, 1) < (FIFO_SIZE - packet_size));
+                ((dev->mode & MODE_MASK) == MODE_STREAM) &&
+                (kbc_at_dev_queue_pos(dev, 1) < (FIFO_SIZE - packet_size)) && mouse_state_changed();
 
     if (cond)
         ps2_report_coordinates(dev, 1);

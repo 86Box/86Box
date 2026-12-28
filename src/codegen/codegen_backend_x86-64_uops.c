@@ -1,6 +1,7 @@
 #if defined __amd64__ || defined _M_X64
 
 #    include <stdint.h>
+#    include <string.h>
 #    include <86box/86box.h>
 #    include "cpu.h"
 #    include <86box/mem.h>
@@ -1326,6 +1327,49 @@ codegen_FSQRT(codeblock_t *block, uop_t *uop)
 #    endif
     return 0;
 }
+/*Points a long branch made by host_x86_J*_long at the current position*/
+static void
+x86_patch_here(uint32_t *branch)
+{
+    *branch = (uint32_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) branch) - 4;
+}
+
+/*ROUNDSD by the guest's x87 rounding control.*/
+static int
+codegen_FRNDINT(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_D(dest_size) && REG_IS_D(src_size_a)) {
+        static const uint8_t mode[3] = { 0x09, 0x0a, 0x0b }; /*down, up, chop*/
+        uint32_t            *to_mode[3];
+        uint32_t            *done[3];
+        int                  c;
+
+        host_x86_MOV32_REG_ABS(block, REG_ESI, &cpu_state.new_fp_control);
+        host_x86_AND32_REG_IMM(block, REG_ESI, 0x6000);
+        for (c = 0; c < 3; c++) {
+            host_x86_CMP32_REG_IMM(block, REG_ESI, (c + 1) << 13);
+            to_mode[c] = host_x86_JZ_long(block);
+        }
+        host_x86_ROUNDSD_XREG_XREG_IMM(block, dest_reg, src_reg_a, 0x08); /*nearest*/
+        for (c = 0; c < 3; c++) {
+            done[c] = host_x86_JMP_long(block);
+            x86_patch_here(to_mode[c]);
+            host_x86_ROUNDSD_XREG_XREG_IMM(block, dest_reg, src_reg_a, mode[c]);
+        }
+        for (c = 0; c < 3; c++)
+            x86_patch_here(done[c]);
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("codegen_FRNDINT %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
+#    endif
+    return 0;
+}
 static int
 codegen_FROUND_S(codeblock_t *block, uop_t *uop)
 {
@@ -1533,6 +1577,11 @@ codegen_MMX_ENTER(codeblock_t *block, uop_t *uop)
     }
     host_x86_CALL(block, codegen_mmx_unavailable);
     host_x86_JMP(block, codegen_exit_rout);
+    *branch_offset = (uint32_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) branch_offset) - 4;
+    host_x86_MOV8_REG_ABS(block, REG_ECX, &cpu_state.ismmx);
+    host_x86_TEST8_REG(block, REG_ECX, REG_ECX);
+    branch_offset = host_x86_JNZ_long(block);
+    host_x86_CALL(block, codegen_mmx_alias);
     *branch_offset = (uint32_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) branch_offset) - 4;
     host_x86_MOV32_ABS_IMM(block, &cpu_state.tag[0], 0x01010101);
     host_x86_MOV32_ABS_IMM(block, &cpu_state.tag[4], 0x01010101);
@@ -2426,6 +2475,42 @@ codegen_MOV_DOUBLE_INT(codeblock_t *block, uop_t *uop)
 #    endif
     return 0;
 }
+/*Converts src to a 32 or 64-bit integer in dest by the guest's rounding control.*/
+static void
+fist_convert(codeblock_t *block, int dest_reg, int src_reg, int is64)
+{
+    uint32_t *chop;
+    uint32_t *other;
+    uint32_t *done_host;
+    uint32_t *done_other;
+
+    host_x86_MOV32_REG_ABS(block, REG_ESI, &cpu_state.new_fp_control);
+    host_x86_CMP32_REG_IMM(block, REG_ESI, cpu_state.trunc_fp_control);
+    chop = host_x86_JZ_long(block);
+    host_x86_CMP32_REG_IMM(block, REG_ESI, cpu_state.old_fp_control);
+    other = host_x86_JNZ_long(block);
+    if (is64)
+        host_x86_CVTSD2SI_REG64_XREG(block, dest_reg, src_reg);
+    else
+        host_x86_CVTSD2SI_REG_XREG(block, dest_reg, src_reg);
+    done_host = host_x86_JMP_long(block);
+    x86_patch_here(other);
+    host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
+    if (is64)
+        host_x86_CVTSD2SI_REG64_XREG(block, dest_reg, src_reg);
+    else
+        host_x86_CVTSD2SI_REG_XREG(block, dest_reg, src_reg);
+    host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
+    done_other = host_x86_JMP_long(block);
+    x86_patch_here(chop);
+    if (is64)
+        host_x86_CVTTSD2SI_REG64_XREG(block, dest_reg, src_reg);
+    else
+        host_x86_CVTTSD2SI_REG_XREG(block, dest_reg, src_reg);
+    x86_patch_here(done_host);
+    x86_patch_here(done_other);
+}
+
 static int
 codegen_MOV_INT_DOUBLE(codeblock_t *block, uop_t *uop)
 {
@@ -2434,13 +2519,10 @@ codegen_MOV_INT_DOUBLE(codeblock_t *block, uop_t *uop)
     int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
     int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
 
-    if (REG_IS_L(dest_size) && REG_IS_D(src_size)) {
-        host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
-        host_x86_CVTSD2SI_REG_XREG(block, dest_reg, src_reg);
-        host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
-    } else if (REG_IS_W(dest_size) && REG_IS_D(src_size)) {
-        host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
-        host_x86_CVTSD2SI_REG_XREG(block, REG_ECX, src_reg);
+    if (REG_IS_L(dest_size) && REG_IS_D(src_size))
+        fist_convert(block, dest_reg, src_reg, 0);
+    else if (REG_IS_W(dest_size) && REG_IS_D(src_size)) {
+        fist_convert(block, REG_ECX, src_reg, 0);
         /* A word overflow stores the integer indefinite, not the low
            word of the dword conversion. This also catches NaN/infinity. */
         host_x86_MOVSX_REG_32_16(block, REG_ESI, REG_ECX);
@@ -2449,7 +2531,6 @@ codegen_MOV_INT_DOUBLE(codeblock_t *block, uop_t *uop)
         host_x86_MOV32_REG_IMM(block, REG_ECX, 0x8000);
         *in_range = (uint32_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) in_range) - 4;
         host_x86_MOV16_REG_REG(block, dest_reg, REG_ECX);
-        host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
     }
 #    ifdef RECOMPILER_DEBUG
     else
@@ -2476,9 +2557,7 @@ codegen_MOV_INT_DOUBLE_64(codeblock_t *block, uop_t *uop)
         host_x86_TEST8_REG(block, tag_reg, tag_reg);
         branch_offset = host_x86_JS_long(block);
 
-        host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
-        host_x86_CVTSD2SI_REG64_XREG(block, REG_RCX, src_reg);
-        host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
+        fist_convert(block, REG_RCX, src_reg, 1);
         host_x86_MOVQ_XREG_REG(block, dest_reg, REG_RCX);
 
         *branch_offset = (uint32_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) branch_offset) - 4;
@@ -3117,6 +3196,29 @@ codegen_PMULLW(codeblock_t *block, uop_t *uop)
     return 0;
 }
 
+/* Packed shift by an MMX register count. */
+#    define CODEGEN_PSHIFT_REG(func)                                                                             \
+        static int codegen_##func(codeblock_t *block, uop_t *uop)                                                \
+        {                                                                                                        \
+            int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);                                                \
+            int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);                                                 \
+            int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);                                               \
+            int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);                                                \
+                                                                                                                 \
+            if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_b) && uop->dest_reg_a_real == uop->src_reg_a_real)     \
+                host_x86_##func##_XREG_XREG(block, dest_reg, src_reg_b);                                        \
+            else                                                                                                 \
+                fatal(#func " %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real); \
+            return 0;                                                                                            \
+        }
+CODEGEN_PSHIFT_REG(PSLLW)
+CODEGEN_PSHIFT_REG(PSLLD)
+CODEGEN_PSHIFT_REG(PSLLQ)
+CODEGEN_PSHIFT_REG(PSRAW)
+CODEGEN_PSHIFT_REG(PSRAD)
+CODEGEN_PSHIFT_REG(PSRLW)
+CODEGEN_PSHIFT_REG(PSRLD)
+CODEGEN_PSHIFT_REG(PSRLQ)
 static int
 codegen_PSLLW_IMM(codeblock_t *block, uop_t *uop)
 {
@@ -4489,6 +4591,9 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_FROUND_S &
         UOP_MASK]
     = codegen_FROUND_S,
+    [UOP_FRNDINT &
+        UOP_MASK]
+    = codegen_FRNDINT,
     [UOP_FTST &
         UOP_MASK]
     = codegen_FTST,
@@ -4591,6 +4696,14 @@ const uOpFn uop_handlers[UOP_MAX] = {
         UOP_MASK]
     = codegen_PMULLW,
 
+    [UOP_PSLLW & UOP_MASK] = codegen_PSLLW,
+    [UOP_PSLLD & UOP_MASK] = codegen_PSLLD,
+    [UOP_PSLLQ & UOP_MASK] = codegen_PSLLQ,
+    [UOP_PSRAW & UOP_MASK] = codegen_PSRAW,
+    [UOP_PSRAD & UOP_MASK] = codegen_PSRAD,
+    [UOP_PSRLW & UOP_MASK] = codegen_PSRLW,
+    [UOP_PSRLD & UOP_MASK] = codegen_PSRLD,
+    [UOP_PSRLQ & UOP_MASK] = codegen_PSRLQ,
     [UOP_PSLLW_IMM &
         UOP_MASK]
     = codegen_PSLLW_IMM,
@@ -4659,7 +4772,7 @@ const uOpFn uop_handlers[UOP_MAX] = {
 
     [UOP_NOP_BARRIER &
         UOP_MASK]
-    = codegen_NOP
+    = codegen_NOP,
 };
 
 void

@@ -1057,7 +1057,7 @@ opFSQRT(UNUSED(uint32_t fetchdat))
     cpu_state.pc++;
     X87_CHECK_UNDERFLOW(X87_ST_EMPTY(0), 0, 0, fsqrt);
     X87_CHECK_DENORMAL(X87_ST_DENORMAL(0), sf_FSQRT);
-    ST(0) = sqrt(ST(0));
+    ST(0) = X87_INDEF1(sqrt(ST(0)), ST(0));
     FP_ROUND_PC(ST(0));
     FP_TAG_VALID;
     CLOCK_CYCLES_FPU((fpu_type >= FPU_487SX) ? (x87_timings.fsqrt) : (x87_timings.fsqrt * cpu_multi));

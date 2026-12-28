@@ -1619,6 +1619,28 @@ svga_render_8bpp_tseng_highres(svga_t *svga)
     }
 }
 
+/* Converts a 15 or 16 bpp scanline through the lookup table. Returns the pixel count, or 0 to use the per-pixel
+   loop. */
+static int
+svga_line_16to32(svga_t *svga, uint32_t *p, uint8_t bpp)
+{
+    const uint32_t *tab;
+    const uint8_t  *s;
+    uint32_t        start = svga->memaddr;
+    int             n     = (((svga->hdisp + svga->scrollcache) >> 3) + 1) << 3;
+    int             i;
+
+    if ((svga->conv_16to32 != svga_conv_16to32) || (start > svga->vram_display_mask) ||
+        ((svga->vram_display_mask - start) < (uint32_t) ((n << 1) - 1)))
+        return 0;
+
+    tab = (bpp == 15) ? video_15to32 : video_16to32;
+    s   = &svga->vram[start];
+    for (i = 0; i < n; i++)
+        p[i] = tab[s[i << 1] | (s[(i << 1) + 1] << 8)];
+    return n;
+}
+
 void
 svga_render_15bpp_lowres(svga_t *svga)
 {
@@ -1717,7 +1739,8 @@ svga_render_15bpp_highres(svga_t *svga)
                 svga->firstline_draw = svga->displine;
             svga->lastline_draw = svga->displine;
 
-            for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 8) {
+            x = svga_line_16to32(svga, p, 15);
+            if (!x) for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 8) {
                 dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1)) & svga->vram_display_mask]);
                 p[x]     = svga->conv_16to32(svga, dat & 0xffff, 15);
                 p[x + 1] = svga->conv_16to32(svga, dat >> 16, 15);
@@ -1748,7 +1771,8 @@ svga_render_15bpp_highres(svga_t *svga)
             svga->lastline_draw = svga->displine;
 
             if (!svga->remap_required) {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 8) {
+                x = svga_line_16to32(svga, p, 15);
+                if (!x) for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 8) {
                     dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1)) & svga->vram_display_mask]);
                     *p++ = svga->conv_16to32(svga, dat & 0xffff, 15);
                     *p++ = svga->conv_16to32(svga, dat >> 16, 15);
@@ -1959,7 +1983,8 @@ svga_render_16bpp_highres(svga_t *svga)
                 svga->firstline_draw = svga->displine;
             svga->lastline_draw = svga->displine;
 
-            for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 8) {
+            x = svga_line_16to32(svga, p, 16);
+            if (!x) for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 8) {
                 uint32_t dat = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1)) & svga->vram_display_mask]);
                 p[x]         = svga->conv_16to32(svga, dat & 0xffff, 16);
                 p[x + 1]     = svga->conv_16to32(svga, dat >> 16, 16);
@@ -1990,7 +2015,8 @@ svga_render_16bpp_highres(svga_t *svga)
             svga->lastline_draw = svga->displine;
 
             if (!svga->remap_required) {
-                for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 8) {
+                x = svga_line_16to32(svga, p, 16);
+                if (!x) for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 8) {
                     dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + (x << 1)) & svga->vram_display_mask]);
                     *p++ = svga->conv_16to32(svga, dat & 0xffff, 16);
                     *p++ = svga->conv_16to32(svga, dat >> 16, 16);

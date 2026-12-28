@@ -21,6 +21,7 @@
 
 #include <stddef.h>
 #include <inttypes.h>
+#include "x86_ac.h"
 
 #ifdef OPS_286_386
 #    define readmemb_n(s, a, b)     readmembl_no_mmut_2386((s) + (a), b)
@@ -264,12 +265,22 @@ readmemb_fetch(uint32_t s, uint32_t a)
     return ret;
 }
 
+#ifdef USE_DYNAREC
+/* Linear address + 1 of a HLT that is waiting, 0 for none */
+extern uint32_t cpu_hlt_wait;
+#    include <86box/dynarec_stats.h>
+#    define DYN_IO_TRAP(port) dyn_io_trap(port)
+#else
+#    define DYN_IO_TRAP(port)
+#endif
+
 #define check_io_perm(port, size)                                    \
     if (msw & 1 && ((CPL > IOPL) || (cpu_state.eflags & VM_FLAG))) { \
         int tempi = checkio(port, (1 << size) - 1);                  \
         if (cpu_state.abrt)                                          \
             return 1;                                                \
         if (tempi) {                                                 \
+            DYN_IO_TRAP(port);                                       \
             if (cpu_state.eflags & VM_FLAG)                          \
                 x86gpf_expected(NULL, 0);                            \
             else                                                     \
@@ -503,11 +514,15 @@ readmemwl_fetch(uint32_t a)
 {
     uint16_t ret;
 
+    ac_code_fetch = 1;
     if (!mem_a20_reset_line)
-        return readmemwl_nh(a);
-    mem_a20_reset_line_fetch = 1;
-    ret                      = readmemwl_nh(a);
-    mem_a20_reset_line_fetch = 0;
+        ret = readmemwl_nh(a);
+    else {
+        mem_a20_reset_line_fetch = 1;
+        ret                      = readmemwl_nh(a);
+        mem_a20_reset_line_fetch = 0;
+    }
+    ac_code_fetch = 0;
     return ret;
 }
 
@@ -516,11 +531,15 @@ readmemll_fetch(uint32_t a)
 {
     uint32_t ret;
 
+    ac_code_fetch = 1;
     if (!mem_a20_reset_line)
-        return readmemll_nh(a);
-    mem_a20_reset_line_fetch = 1;
-    ret                      = readmemll_nh(a);
-    mem_a20_reset_line_fetch = 0;
+        ret = readmemll_nh(a);
+    else {
+        mem_a20_reset_line_fetch = 1;
+        ret                      = readmemll_nh(a);
+        mem_a20_reset_line_fetch = 0;
+    }
+    ac_code_fetch = 0;
     return ret;
 }
 
@@ -938,7 +957,7 @@ geteaw(void)
         return cpu_state.regs[cpu_rm].w;
     if (ea_outside_limit(2))
         return 0;
-    if (eal_r)
+    if (eal_r && EAL_AC_OK(2))
         return *(uint16_t *) eal_r;
     return readmemw_ea(easeg, cpu_state.eaaddr);
 }
@@ -950,7 +969,7 @@ geteal(void)
         return cpu_state.regs[cpu_rm].l;
     if (ea_outside_limit(4))
         return 0;
-    if (eal_r)
+    if (eal_r && EAL_AC_OK(4))
         return *eal_r;
     return readmeml_ea(easeg, cpu_state.eaaddr);
 }
@@ -977,7 +996,7 @@ geteaw_mem(void)
 {
     if (ea_outside_limit(2))
         return 0;
-    if (eal_r)
+    if (eal_r && EAL_AC_OK(2))
         return *(uint16_t *) eal_r;
     return readmemw_ea(easeg, cpu_state.eaaddr);
 }
@@ -986,7 +1005,7 @@ geteal_mem(void)
 {
     if (ea_outside_limit(4))
         return 0;
-    if (eal_r)
+    if (eal_r && EAL_AC_OK(4))
         return *eal_r;
     return readmeml_ea(easeg, cpu_state.eaaddr);
 }
@@ -1021,7 +1040,7 @@ seteaq(uint64_t v)
 #    define seteaw(v)                                                                     \
         if (cpu_mod != 3) {                                                               \
             CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 1); \
-            if (eal_w)                                                                    \
+            if (eal_w && EAL_AC_OK(2))                                                    \
                 *(uint16_t *) eal_w = v;                                                  \
             else                                                                          \
                 writememw_ea(easeg, cpu_state.eaaddr, v);                                 \
@@ -1030,7 +1049,7 @@ seteaq(uint64_t v)
 #    define seteal(v)                                                                     \
         if (cpu_mod != 3) {                                                               \
             CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \
-            if (eal_w)                                                                    \
+            if (eal_w && EAL_AC_OK(4))                                                    \
                 *eal_w = v;                                                               \
             else                                                                          \
                 writememl_ea(easeg, cpu_state.eaaddr, v);                                 \
@@ -1043,13 +1062,13 @@ seteaq(uint64_t v)
         else                        \
             writememb_ea(easeg, cpu_state.eaaddr, v);
 #    define seteaw_mem(v)            \
-        if (eal_w)                   \
+        if (eal_w && EAL_AC_OK(2))   \
             *(uint16_t *) eal_w = v; \
         else                         \
             writememw_ea(easeg, cpu_state.eaaddr, v);
 #    define seteal_mem(v) \
-        if (eal_w)        \
-            *eal_w = v;   \
+        if (eal_w && EAL_AC_OK(4)) \
+            *eal_w = v;            \
         else              \
             writememl_ea(easeg, cpu_state.eaaddr, v);
 

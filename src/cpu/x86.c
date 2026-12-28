@@ -546,7 +546,8 @@ reset_common(int hard, int src)
     cr4              = 0;
     cpu_state.eflags = 0;
     cgate32          = 0;
-    if (is386 && (cpu_debug_regs_486 || !is486)) {
+    /* DR6 and DR7 reset values */
+    if (is386) {
         for (uint8_t i = 0; i < 4; i++)
             dr[i] = 0x00000000;
         dr[6] = is586 ? 0xffff0ff0 : 0xffff1ff0;

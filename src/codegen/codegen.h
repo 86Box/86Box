@@ -38,11 +38,6 @@ typedef struct codeblock_t {
     uint16_t flags;
     uint8_t  ins;
     uint8_t  TOP;
-#if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64)
-    /*Changes whenever the block is freed, recompiled or has a field a link
-      slot relies on changed; never 0. See codegen_link.h.*/
-    uint32_t link_gen;
-#endif
     int      valid;
 
     /*Pointers for codeblock tree, used to search for blocks when hash lookup
@@ -68,6 +63,10 @@ typedef struct codeblock_t {
       will be in the list starting at head_mem_block->next.*/
     struct mem_block_t *head_mem_block;
 
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64)
+    /*Generation of the block, never 0, compared by link slots. See codegen_link.h.*/
+    uint32_t link_gen;
+#endif
     /*Run since eviction's sweep last passed it: the sweep passes it over
       once (codegen_delete_random_block).*/
     uint8_t used;
@@ -99,6 +98,12 @@ typedef struct codeblock_t {
     uint32_t chunk_prev_2, chunk_next_2;
     uint32_t chunk_lists, chunk_lists_2;
     uint8_t  chunk_key, chunk_key_2;
+    /*How the block's last instruction leaves it, DYN_END_*.*/
+    uint8_t  end_kind;
+    /*Poll loop candidate: runs to itself left before it is linked like any block, 0 for none.*/
+    uint8_t  poll;
+    /*An address on the block's second page, checked against phys_2.*/
+    uint32_t pc_2;
     uint64_t list_stamp;
 } codeblock_t;
 
@@ -116,8 +121,26 @@ typedef struct codeblock_t {
 #define MAX_INSTRUCTION_COUNT 50
 
 extern codeblock_t *codeblock;
+/*DYN_END_* kind of the last instruction compiled into the current block.*/
+extern int codegen_end_kind;
+/*Return pc of the near CALL compiled last, valid while codegen_call_ret_ok.*/
+extern uint32_t codegen_call_ret_pc;
+extern int      codegen_call_ret_ok;
+
+/*Direct transfers a block goes on through, and the most CALLs held open.*/
+#define CODEGEN_FOLLOW_JMP  1
+#define CODEGEN_FOLLOW_CALL 2
+#define CODEGEN_FOLLOW_RET  3
+#define CODEGEN_INLINE_MAX  4
+extern int      codegen_follow_kind;
+extern int      codegen_follow_from;
+extern int      codegen_inline_nr;
+extern uint32_t codegen_inline_ret[CODEGEN_INLINE_MAX];
+extern int      codegen_follow(codeblock_t *block);
 
 extern uint32_t *codeblock_hash;
+/*Points a codeblock_hash[] entry at a block.*/
+extern void codegen_hash_set(uint32_t hash, uint32_t block_nr);
 
 extern uint8_t *block_write_data;
 
@@ -135,6 +158,9 @@ extern uint8_t codegen_peekb(uint32_t addr);
 #define CODEBLOCK_IN_FREE_LIST 8
 /*Code block spans two pages, page_mask2 and dirty_mask2 are valid*/
 #define CODEBLOCK_HAS_PAGE2 0x10
+
+/*The linear address checked against phys_2.*/
+#define CODEBLOCK_PC_2(block) (((block)->flags & CODEBLOCK_BYTE_MASK) ? ((block)->pc + 0x40) : (block)->pc_2)
 /*Code block is using a byte mask for code present and dirty*/
 #define CODEBLOCK_BYTE_MASK 0x20
 /*Code block is in dirty list*/
@@ -149,6 +175,15 @@ extern uint8_t codegen_peekb(uint32_t addr);
 #define CODEBLOCK_CHECKED 0x200
 
 #define BLOCK_PC_INVALID        0xffffffff
+
+/*Nonzero for a block that is one LOOP rel8 to itself with ECX as the count.*/
+extern int codegen_block_is_spin(const codeblock_t *block);
+/*Runs that may change a register before a poll candidate is linked to itself.*/
+#define CODEGEN_POLL_STRIKES 2
+
+extern int cpu_apm_idle_check(uint32_t fetchdat);
+/*Nonzero while every instruction compiled into the current block may be in a poll loop.*/
+extern int codegen_block_poll;
 
 #define BLOCK_INVALID           0
 

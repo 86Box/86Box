@@ -355,6 +355,9 @@ checkio(uint32_t port, int mask)
 #include "x86_ops_int.h"
 #include "x86_ops_io.h"
 #include "x86_ops_jump.h"
+#ifdef USE_DYNAREC
+#    include <86box/dynarec_stats.h>
+#endif
 #include "x86_ops_misc.h"
 #include "x87_ops.h"
 #ifndef OPS_286_386

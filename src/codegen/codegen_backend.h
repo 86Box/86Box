@@ -26,6 +26,8 @@ extern const uOpFn uop_handlers[];
 
 /*MMX_ENTER's fault: #UD with CR0.EM set, #NM for CR0.TS*/
 void codegen_mmx_unavailable(void);
+/*MMX_ENTER from x87 code: the x87 registers' significands become the MMX registers*/
+void codegen_mmx_alias(void);
 
 /*Register will not be preserved across function calls*/
 #define HOST_REG_FLAG_VOLATILE (1 << 0)
