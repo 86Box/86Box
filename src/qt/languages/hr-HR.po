@@ -1847,9 +1847,6 @@ msgstr "Inicijaliziraj memorijski prekidač pri pokretanju (SW3)"
 msgid "Onboard FM sound (SW7)"
 msgstr "Ugrađeni FM zvuk (SW7)"
 
-msgid "Cache error with newer AMD K6 CPUs"
-msgstr ""
-
 msgid "Floppy port switching (SW3-1)"
 msgstr "Prebacivanje priključka disketa (SW3-1)"
 

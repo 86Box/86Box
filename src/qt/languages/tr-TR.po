@@ -1915,9 +1915,6 @@ msgstr "Önyükleme sırasında bellek anahtarını başlat (SW3)"
 msgid "Onboard FM sound (SW7)"
 msgstr "Entegre FM ses (SW7)"
 
-msgid "Cache error with newer AMD K6 CPUs"
-msgstr ""
-
 msgid "Floppy port switching (SW3-1)"
 msgstr "Disket port değişimi (SW3-1)"
 

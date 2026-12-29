@@ -243,7 +243,7 @@ Error messages and where they are raised:
   | Cyrix MII 233 (PR300) | 210 MHz (3.5x) | A20 and voltage interposers; success high |
   | AMD K6 233 | 210 MHz (3.5x) | on a PK-686P125 in one An/U8W; the report gives neither the model (6 or 7) nor the clock |
   | AMD K6-2 333/66 (old core) | 300 MHz (5x) | PK-686P125 and a voltage interposer (PL-Pro MMX, preset for this chip at 5x), frame cutting, PSU load resistor; most owners set 5.5x for 330 MHz; success low |
-  | AMD K6-2 366, 400/66 (new core), K6-2+ 366, 400/66, K6-III 366, K6-III+ 366 | 330 MHz (5.5x), 360 MHz (6x) | as above; `CACHE ERROR`, L1 off until a cache utility re-enables it (or turn off the machine setting below) |
+  | AMD K6-2 366, 400/66 (new core), K6-2+ 366, 400/66, K6-III 366, K6-III+ 366 | 330 MHz (5.5x), 360 MHz (6x) | as above; `CACHE ERROR`, L1 off until a cache utility re-enables it |
 
   Left out, as 86Box has no entries with the right multiple of the bus: the
   old-core K6-2 at 330 MHz, the K6-III and K6-III+ at 360 MHz, and the 420 to
@@ -276,9 +276,6 @@ Error messages and where they are raised:
     (Pentium MMX, WinChip, 6x86MX, an old K6-233). Its BIOS update cures only the
     MMX OverDrive, so it probably checks the CPU's signature; the An's ITF does
     not.
-  * **Cache error with newer AMD K6 CPUs** (`k6_cache_error`, on by default) in
-    the machine's settings turns this off: those CPUs then pass the test and
-    keep the L1.
 * **DRAM row controller.** See Memory.
 * **No 384 KiB top remap.** As on the BX4, the RAM under A0000h-FFFFFh is
   not remapped above the top of RAM, because the ITF sizes by address

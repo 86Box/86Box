@@ -1910,9 +1910,6 @@ msgstr "Palauta ohjelmallisten DIP-kytkinten oletusarvot käynnistettäessä (SW
 msgid "Onboard FM sound (SW7)"
 msgstr "Sisäänrakennettu FM-ääni (SW7)"
 
-msgid "Cache error with newer AMD K6 CPUs"
-msgstr ""
-
 msgid "Floppy port switching (SW3-1)"
 msgstr "Levykeohjaimen porttien vaihto (SW3-1)"
 

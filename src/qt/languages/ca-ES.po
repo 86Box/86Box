@@ -1890,9 +1890,6 @@ msgstr "Inicialitza el commutador de memòria a l'arrencada (SW3)"
 msgid "Onboard FM sound (SW7)"
 msgstr "So FM integrat (SW7)"
 
-msgid "Cache error with newer AMD K6 CPUs"
-msgstr ""
-
 msgid "Floppy port switching (SW3-1)"
 msgstr "Commutació de ports de disquet (SW3-1)"
 

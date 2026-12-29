@@ -35,14 +35,6 @@ cpu_state_t cpu_state;
 msr_t       msr;
 int         is_k6;
 
-static int k6_cache_error = 1;
-
-int
-machine_get_config_int(char *str)
-{
-    return !strcmp(str, "k6_cache_error") && k6_cache_error;
-}
-
 static uint8_t (*status_in)(uint16_t port, void *priv);
 static void (*ctrl_out)(uint16_t port, uint8_t val, void *priv);
 static uint8_t (*window_read)(uint32_t addr, void *priv);
@@ -170,9 +162,6 @@ main(void)
     check("SCE and EWBEC do not matter", 1, 0x0d, 0x10, -1, -1);
     check("no prefetch with the cache disabled", 1, 2, 0x60000010, -1, -1);
     check("not a K6: the same MSR value means nothing", 0, 2, 0x10, -1, -1);
-
-    k6_cache_error = 0;
-    check("new core passes with the machine setting off", 1, 2, 0x10, -1, -1);
 
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

@@ -116,13 +116,6 @@ static const device_config_t pc9821an_config[] = {
             { .description = ""                         }
         }
     },
-    /* Off: the new-core K6s pass the ITF's cache test (pc9821_cache.c). */
-    {
-        .name        = "k6_cache_error",
-        .description = "Cache error with newer AMD K6 CPUs",
-        .type        = CONFIG_BINARY,
-        .default_int = 1
-    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };

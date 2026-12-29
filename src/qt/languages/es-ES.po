@@ -1844,9 +1844,6 @@ msgstr "Inicializar el interruptor de memoria al arrancar (SW3)"
 msgid "Onboard FM sound (SW7)"
 msgstr "Sonido FM integrado (SW7)"
 
-msgid "Cache error with newer AMD K6 CPUs"
-msgstr ""
-
 msgid "Floppy port switching (SW3-1)"
 msgstr "Conmutación de puertos de disquete (SW3-1)"
 
