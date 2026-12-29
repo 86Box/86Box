@@ -86,6 +86,7 @@ extern const device_t apa1460_device;
 extern const device_t pccard_cf_device;
 extern const device_t xj5560_device;
 extern const device_t xj1560_device;
+extern const device_t ibm56k_device;
 extern const device_t rtl8139c_plus_cardbus_device;
 extern const device_t usb_belkin_f5u022_device;
 extern const device_t pcic_pd6722_device;
@@ -132,6 +133,7 @@ static const struct {
     { &usb_belkin_f5u022_device,     0, 0, 1, 1 },
     { &xj5560_device,           0, 0 },
     { &xj1560_device,           0, 0 },
+    { &ibm56k_device,           0, 0 },
     { NULL,                     0, 0 }
     // clang-format on
 };

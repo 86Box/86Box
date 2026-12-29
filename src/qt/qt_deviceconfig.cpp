@@ -808,7 +808,8 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         dc.ui->formLayout->insertRow(0, tr("Model").append(Preferences::labelColon()), model);
     }
 
-    if (is_courier || (device == &char_courier_hst_com_device) || (device == &xj5560_device) || (device == &xj1560_device)) {
+    if (is_courier || (device == &char_courier_hst_com_device) || (device == &xj5560_device) || (device == &xj1560_device)
+        || (device == &ibm56k_device)) {
         /* Which of the options count depends on the line. */
         auto      *line   = dc.findChild<QComboBox *>("line"); /* The rule above the buttons has this name too. */
         const auto update = [&dc, line] {

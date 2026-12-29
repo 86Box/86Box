@@ -97,6 +97,7 @@ extern void  courier_close(void *priv);
 /* The Megahertz PC Cards, pccard_megahertz.c. */
 extern const device_t xj5560_device;
 extern const device_t xj1560_device;
+extern const device_t ibm56k_device;
 #endif
 
 #ifdef __cplusplus

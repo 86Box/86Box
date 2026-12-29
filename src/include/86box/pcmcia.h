@@ -310,8 +310,8 @@ extern int pccard_cis_3c589d(uint8_t *buf);
 extern int pccard_cis_apa1460(uint8_t *buf);
 /* The Hayes Accura 56K PC Card's, with where its configuration registers are. */
 extern int pccard_cis_accura56k(uint8_t *buf, uint32_t *cfg_base);
-/* The Megahertz XJ/CC5560's, or the XJ/CC1560's. */
-extern int pccard_cis_megahertz(uint8_t *buf, int xj1560, uint32_t *cfg_base);
+/* The Megahertz XJ/CC5560's (card 0), the XJ/CC1560's (1) or that of the IBM 56K (2). */
+extern int pccard_cis_megahertz(uint8_t *buf, int card, uint32_t *cfg_base);
 /* A multi-function card's: into buf (512 bytes), with where each function's
    configuration registers are. */
 extern int pccard_cis_3c562d(uint8_t *buf, const uint8_t mac[6], uint32_t *lan_cfg, uint32_t *modem_cfg);
