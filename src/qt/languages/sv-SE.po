@@ -1881,9 +1881,6 @@ msgstr ""
 msgid "Onboard FM sound (SW7)"
 msgstr ""
 
-msgid "Cache error with newer AMD K6 CPUs"
-msgstr ""
-
 msgid "Floppy port switching (SW3-1)"
 msgstr "Diskettportsväxling (SW3-1)"
 

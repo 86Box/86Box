@@ -1914,9 +1914,6 @@ msgstr "Geheugenschakelaar initialiseren bij opstarten (SW3)"
 msgid "Onboard FM sound (SW7)"
 msgstr "Ingebouwde FM-audio (SW7)"
 
-msgid "Cache error with newer AMD K6 CPUs"
-msgstr ""
-
 msgid "Floppy port switching (SW3-1)"
 msgstr "Diskettepoortomschakeling (SW3-1)"
 

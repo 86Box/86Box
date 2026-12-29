@@ -1848,9 +1848,6 @@ msgstr "Inicializiraj pomnilniško stikalo ob zagonu (SW3)"
 msgid "Onboard FM sound (SW7)"
 msgstr "Vgrajeni zvok FM (SW7)"
 
-msgid "Cache error with newer AMD K6 CPUs"
-msgstr ""
-
 msgid "Floppy port switching (SW3-1)"
 msgstr "Preklapljanje disketnih vrat (SW3-1)"
 

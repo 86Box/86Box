@@ -1844,9 +1844,6 @@ msgstr "Speicherschalter beim Start initialisieren (SW3)"
 msgid "Onboard FM sound (SW7)"
 msgstr "Integrierter FM-Sound (SW7)"
 
-msgid "Cache error with newer AMD K6 CPUs"
-msgstr ""
-
 msgid "Floppy port switching (SW3-1)"
 msgstr "Diskettenanschluss-Umschaltung (SW3-1)"
 

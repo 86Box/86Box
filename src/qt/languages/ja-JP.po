@@ -1844,9 +1844,6 @@ msgstr "起動時にメモリスイッチを初期化 (SW3)"
 msgid "Onboard FM sound (SW7)"
 msgstr "内蔵音源を使用する (SW7)"
 
-msgid "Cache error with newer AMD K6 CPUs"
-msgstr "後期型 AMD K6 プロセッサーのキャッシュエラーを再現する"
-
 msgid "Floppy port switching (SW3-1)"
 msgstr "フロッピーポート切り替え (SW3-1)"
 

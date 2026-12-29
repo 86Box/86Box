@@ -1867,9 +1867,6 @@ msgstr "Inicializa a chave de memória no boot (SW3)"
 msgid "Onboard FM sound (SW7)"
 msgstr "Som FM integrado (SW7)"
 
-msgid "Cache error with newer AMD K6 CPUs"
-msgstr "Erro de cache com CPUs AMD K6 recentes"
-
 msgid "Floppy port switching (SW3-1)"
 msgstr "Chaveamento de porta de disquete (SW3-1)"
 

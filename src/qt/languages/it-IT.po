@@ -1882,9 +1882,6 @@ msgstr "Inizializza memory switch all'avvio (SW3)"
 msgid "Onboard FM sound (SW7)"
 msgstr "Audio FM integrato (SW7)"
 
-msgid "Cache error with newer AMD K6 CPUs"
-msgstr ""
-
 msgid "Floppy port switching (SW3-1)"
 msgstr "Commutazione porte floppy (SW3-1)"
 

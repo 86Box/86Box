@@ -175,7 +175,7 @@ pc9821_cache_init(const device_t *info)
     dev->base        = (info->local == 1) ? 0x00058000u : 0x00008000u;
     dev->size        = (info->local == 1) ? 0x00008000u : ((info->local == 2) ? 0x00042000u : 0x00002000u);
     dev->line_shift  = (info->local == 2) ? 5u : 4u;
-    dev->k6_prefetch = (info->local == 2) && machine_get_config_int("k6_cache_error");
+    dev->k6_prefetch = (info->local == 2);
     mem_mapping_add(&dev->mon_map, dev->base, dev->size,
                     pc9821_cache_read_b, NULL, NULL,
                     NULL, NULL, NULL,
