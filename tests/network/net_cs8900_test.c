@@ -28,6 +28,14 @@ static int        cfg_width    = 16;
 static int        cfg_mac      = 0x123456;
 static int        cfg_dma;
 static int        cfg_instance = 1;
+
+static const device_t *cfg_device = &cs8900a_device;
+static int             num_options;
+static struct {
+    const char *name;
+    int         value;
+} options[16];
+
 static uint8_t    sent_data[RX_MAX];
 static int        sent_len;
 static pc_timer_t idle[2]; /* The emulator always has a timer running. */
@@ -156,6 +164,29 @@ network_attach(UNUSED(void *drv), UNUSED(uint8_t *mac), UNUSED(NETRXCB rx), UNUS
     return &card;
 }
 
+/* The other settings of the card: one that is set here, or the default. What a
+   card does not have is 0, as in device.c. */
+static int
+get_option(const char *name)
+{
+    for (int i = 0; i < num_options; i++) {
+        if (!strcmp(options[i].name, name))
+            return options[i].value;
+    }
+    for (const device_config_t *c = cfg_device->config; c->type != CONFIG_END; c++) {
+        if (!strcmp(c->name, name))
+            return c->default_int;
+    }
+    return 0;
+}
+
+static void
+set_option(const char *name, int value)
+{
+    options[num_options].name    = name;
+    options[num_options++].value = value;
+}
+
 /* clang-format off */
 void network_tx(UNUSED(netcard_t *c), uint8_t *buf, int len) { sent++; sent_len = len; memcpy(sent_data, buf, len); }
 void netcard_close(UNUSED(netcard_t *c)) { closed++; }
@@ -168,7 +199,8 @@ void mem_mapping_disable(UNUSED(mem_mapping_t *m)) { window_base = 0; }
 void mem_mapping_set_addr(UNUSED(mem_mapping_t *m), uint32_t base, uint32_t size) { window_base = base; window_size = size; }
 uint8_t random_generate(void) { return 0; }
 int device_get_config_hex16(UNUSED(const char *s)) { return cfg_base; }
-int device_get_config_int(const char *s) { return !strcmp(s, "bus_width") ? cfg_width : !strcmp(s, "dma") ? cfg_dma : cfg_irq; }
+int device_get_config_int(const char *s) { return !strcmp(s, "bus_width") ? cfg_width : !strcmp(s, "dma") ? cfg_dma : !strcmp(s, "irq") ? cfg_irq : get_option(s); }
+int device_get_config_hex20(const char *s) { return get_option(s); }
 int device_get_config_mac(UNUSED(const char *s), UNUSED(int def)) { return cfg_mac; }
 void device_set_config_mac(UNUSED(const char *s), UNUSED(int val)) { }
 int device_get_instance(void) { return cfg_instance; }
@@ -2726,6 +2758,158 @@ test_bus_width(void)
     stop();
 }
 
+static const device_t *const board_devices[] = { &cs8900a_device, &tseth10_device };
+#define BOARDS (int) (sizeof(board_devices) / sizeof(board_devices[0]))
+
+/* Every line that a board lets the user choose is wired, and the EEPROM names
+   its pin. */
+static void
+test_wired_choices(void)
+{
+    CHECK(BOARDS == (int) (sizeof(cs8900_boards) / sizeof(cs8900_boards[0])));
+    for (int i = 0; i < BOARDS; i++) {
+        const uint8_t wired   = cs8900_boards[i].wired;
+        int           has_12  = 0;
+        int           has_dma = 0;
+
+        CHECK((int) board_devices[i]->local == i);
+        for (const device_config_t *c = board_devices[i]->config; c->type != CONFIG_END; c++) {
+            const int is_irq = !strcmp(c->name, "irq");
+            const int is_dma = !strcmp(c->name, "dma");
+            int       lines  = 0;
+
+            if (!is_irq && !is_dma)
+                continue;
+            has_dma |= is_dma;
+            for (const device_config_selection_t *o = c->selection; o->description[0]; o++) {
+                char    text[16];
+                uint8_t pin;
+
+                snprintf(text, sizeof(text), o->value ? "%s %d" : "None", is_irq ? "IRQ" : "DMA", o->value);
+                CHECK(!strcmp(o->description, text));
+                cfg_irq = is_irq ? o->value : c->default_int;
+                cfg_dma = is_dma ? o->value : 0;
+                if (is_dma)
+                    cfg_irq = 10;
+                start_timers();
+                nic = cs8900_init(board_devices[i]);
+                if (is_irq) {
+                    pin = nic->eeprom[3];
+                    CHECK((pin < 4) && (nic->intrq_irq[pin] == o->value) && ((nic->eeprom[0x1f] & 0x0f) == pin));
+                    has_12 |= (o->value == 12);
+                } else {
+                    pin = (nic->eeprom[0x1f] >> 4) & 3;
+                    CHECK(o->value ? ((pin < 3) && (nic->dmarq_drq[pin] == o->value)) : (pin == 3));
+                }
+                lines += !!o->value;
+                stop();
+            }
+            CHECK(lines == (is_irq ? 4 : 3));
+        }
+        CHECK(has_12 && (has_dma == !!(wired & WIRED_DMA)));
+    }
+    cfg_irq = 10;
+    cfg_dma = 0;
+}
+
+/* Boards with only some of the wires. */
+static void
+test_partly_wired(void)
+{
+    static const struct {
+        cs8900_board_t board;
+        int            irq;
+        int            dma;
+        uint16_t       pin; /* in the EEPROM */
+        uint16_t       isa;
+        uint8_t        drqs[3];
+    } boards[] = {
+        /* The memory window, but no DMA, with lines that are not to be used. */
+        { { .wired = WIRED_MEMORY, .intrq_irq = { 10, 11, 12, 5 }, .dmarq_drq = { 5, 6, 7 } }, 10, 6, 0, 0x11b0, { 0, 0, 0 } },
+        /* The other way round. */
+        { { .wired = WIRED_DMA, .intrq_irq = { 10, 11, 12, 5 }, .dmarq_drq = { 5, 6, 7 } }, 11, 6, 1, 0x1991, { 5, 6, 7 } },
+        /* One DMA channel, not on its usual pin, and one that is not wired. */
+        { { .wired = WIRED_DMA, .intrq_irq = { 0, 10, 0, 0 }, .dmarq_drq = { 6, 0, 0 } }, 10, 6, 1, 0x1981, { 6, 0, 0 } },
+        { { .wired = WIRED_DMA, .intrq_irq = { 10, 0, 0, 5 }, .dmarq_drq = { 6, 0, 0 } }, 10, 5, 0, 0x11b0, { 6, 0, 0 } },
+        /* An IRQ that is not wired is no other one. */
+        { { .wired = 0, .intrq_irq = { 10, 0, 12, 5 } }, 11, 0, 4, 0x11b4, { 0, 0, 0 } },
+        /* Its own decoder, at another address. It is never in an 8-bit slot. */
+        { { .wired = 0, .intrq_irq = { 10, 11, 12, 5 }, .chip_base = 0x210 }, 5, 0, 3, 0x11b3, { 0, 0, 0 } },
+    };
+
+    for (int i = 0; i < (int) (sizeof(boards) / sizeof(boards[0])); i++) {
+        const cs8900_board_t *board  = &boards[i].board;
+        const int             memory = !!(board->wired & WIRED_MEMORY);
+
+        remove(NVR_FILE);
+        cfg_irq   = boards[i].irq;
+        cfg_dma   = boards[i].dma;
+        cfg_width = 8;
+        start_timers();
+        nic = cs8900_init_board(&cs8900a_device, board);
+        run(RESET_USEC + 1);
+        CHECK(!nic->eight_bit && (mappings == memory));
+        CHECK((nic->eeprom[3] == boards[i].pin) && (nic->eeprom[0x1f] == boards[i].isa));
+        CHECK(!memcmp(nic->dmarq_drq, boards[i].drqs, 3));
+        CHECK(nic->eeprom[2] == (board->chip_base ? board->chip_base : 0x300));
+        /* It answers where the setting says. */
+        CHECK((nic->io_base == 0x300) && (pp_in(PP_SELFST) & SELFST_EEPROMOK));
+        pp_out(PP_MEMBASE, 0x8000);
+        pp_out(PP_MEMBASE + 2, 0x000d);
+        pp_out(PP_BUSCTL, 0x8000 | BUSCTL_MEMORYE);
+        CHECK(window_base == (memory ? 0xd8000 : 0));
+        stop();
+        window_base = 0;
+    }
+    remove(NVR_FILE);
+    cfg_width = 16;
+    cfg_irq   = 10;
+    cfg_dma   = 0;
+}
+
+/* A board's pins without wires go nowhere. */
+static void
+test_wiring(void)
+{
+    static const uint8_t isa_irqs[4] = { 10, 11, 12, 5 };
+    static const uint8_t isa_drqs[3] = { 5, 6, 7 };
+    static const uint8_t none[3]     = { 0, 0, 0 };
+    static const int     jumper[4][2] = { { 5, 5 }, { 6, 6 }, { 7, 7 }, { 12, 0 } };
+
+    start(0x0d00, 0x0100);
+    CHECK((nic->wired == (WIRED_MEMORY | WIRED_DMA)) && (mappings == 1) && !nic->jumper_base);
+    CHECK(!memcmp(nic->intrq_irq, isa_irqs, 4) && !memcmp(nic->dmarq_drq, isa_drqs, 3));
+    stop();
+
+    /* In an 8-bit slot, there are only the ports. */
+    start_timers();
+    cfg_width = 8;
+    nic       = cs8900_init(&cs8900a_device);
+    cfg_width = 16;
+    CHECK(!nic->wired && !mappings && (nic->jumper_base == 0x300));
+    CHECK(!nic->intrq_irq[0] && !nic->intrq_irq[1] && !nic->intrq_irq[2] && !nic->intrq_irq[3]);
+    CHECK(!memcmp(nic->dmarq_drq, none, 3));
+    stop();
+
+    for (int i = 0; i < 4; i++) {
+        start_timers();
+        cfg_irq = jumper[i][0];
+        nic     = cs8900_init(&tseth10_device);
+        CHECK(!nic->wired && !mappings && (nic->jumper_base == 0x300));
+        CHECK(!nic->intrq_irq[0] && !nic->intrq_irq[1] && (nic->intrq_irq[2] == 12));
+        CHECK(nic->intrq_irq[3] == jumper[i][1]);
+        CHECK(!memcmp(nic->dmarq_drq, none, 3));
+        /* A driver that turns the window on gets nothing. */
+        run(RESET_USEC + 1);
+        pp_out(PP_MEMBASE, 0x8000);
+        pp_out(PP_MEMBASE + 2, 0x000d);
+        pp_out(PP_BUSCTL, 0x8000 | BUSCTL_MEMORYE);
+        CHECK(!mappings && (window_base == 0));
+        stop();
+    }
+    cfg_irq = 10;
+}
+
 /* Two of them in one machine. */
 static void
 test_8bit_cards(void)
@@ -4984,6 +5168,218 @@ test_dma_setting(void)
     cfg_dma = 0;
 }
 
+/* Each option for the driver, on both cards: the word of the EEPROM that it
+   changes, and to what (AN83, table 8). */
+static const struct {
+    const char *name;
+    int         value;
+    uint8_t     wires; /* it is only there with these */
+    uint8_t     word;
+    uint16_t    is; /* on the ISA card, at IRQ 10 and with DMA 5 */
+} eeprom_options[] = {
+    { "media",        0,                0,            0x24, 0x0801 },
+    { "ignore_media", 1,                0,            0x23, 0x0040 },
+    { "mem_base",     0xc8000,          WIRED_MEMORY, 0x20, 0x0c80 },
+    { "mem_base",     0xdc000,          WIRED_MEMORY, 0x20, 0x0dc0 },
+    { "dma_mode",     EE_ISA_AUTORXDMA, WIRED_DMA,    0x1f, 0x1580 },
+    { "dma_burst",    0,                WIRED_DMA,    0x1f, 0x0980 },
+    { "dma_64k",      1,                WIRED_DMA,    0x1f, 0x1b80 },
+    { "stream",       1,                WIRED_DMA,    0x1f, 0x3980 },
+};
+#define EEPROM_OPTIONS (int) (sizeof(eeprom_options) / sizeof(eeprom_options[0]))
+
+/* Starts a card and reads all of its EEPROM as a driver does. */
+static void
+start_and_read(uint16_t *block, uint8_t *regs)
+{
+    uint16_t sum = 0;
+
+    start_timers();
+    nic = cs8900_init(cfg_device);
+    run(RESET_USEC + 1);
+    memcpy(regs, nic->regs, sizeof(nic->regs));
+    CHECK(pp_in(PP_SELFST) & SELFST_EEPROMOK);
+    for (uint8_t i = 0; i < EEPROM_WORDS; i++) {
+        pp_out(PP_EECMD, 0x0200 | i);
+        run(EE_READ_USEC + 1);
+        block[i] = pp_in(PP_EEDATA);
+        if ((i >= EEPROM_DRIVER) && (i <= 0x2f))
+            sum += block[i];
+    }
+    CHECK(!sum);
+}
+
+static void
+test_eeprom_options(void)
+{
+    static uint8_t regs[sizeof(((cs8900_t *) 0)->regs)];
+    static uint8_t regs0[sizeof(regs)];
+    uint16_t       block[EEPROM_WORDS];
+    uint16_t       block0[EEPROM_WORDS];
+    uint8_t        done[EEPROM_OPTIONS];
+
+    for (int card_no = 0; card_no < BOARDS; card_no++) {
+        const char *file = card_no ? "net_cs8900_test_eeprom_tseth10_1.nvr" : NVR_FILE;
+
+        cfg_device = board_devices[card_no];
+        cfg_irq    = card_no ? 12 : 10;
+        cfg_dma    = 5;
+
+        /* All that the card has is in the table, and only that. */
+        memset(done, 0, sizeof(done));
+        for (const device_config_t *c = cfg_device->config; c->type != CONFIG_END; c++) {
+            int found = !c->name[0] || !strcmp(c->name, "base") || !strcmp(c->name, "irq") || !strcmp(c->name, "mac") ||
+                !strcmp(c->name, "bus_width") || !strcmp(c->name, "dma");
+
+            for (int i = 0; i < EEPROM_OPTIONS; i++) {
+                if (!strcmp(c->name, eeprom_options[i].name))
+                    found = done[i] = 1;
+            }
+            CHECK(found);
+        }
+        for (int i = 0; i < EEPROM_OPTIONS; i++)
+            CHECK(done[i] == ((cs8900_boards[card_no].wired & eeprom_options[i].wires) == eeprom_options[i].wires));
+
+        remove(file);
+        start_and_read(block0, regs0);
+        CHECK(block0[0x1f] == (card_no ? 0x11b2 : 0x1980));
+        CHECK((block0[0x20] == 0) && (block0[0x23] == 0) && (block0[0x24] == 0x0821));
+        stop();
+
+        for (int i = 0; i < EEPROM_OPTIONS; i++) {
+            const uint8_t word = eeprom_options[i].word;
+            uint16_t      is   = eeprom_options[i].is;
+
+            if (card_no && eeprom_options[i].wires)
+                is = block0[word];
+
+            remove(file);
+            num_options = 0;
+            set_option(eeprom_options[i].name, eeprom_options[i].value);
+            start_and_read(block, regs);
+            CHECK(block[word] == is);
+            /* The memory base comes with its flag. */
+            if (!card_no && (word == 0x20)) {
+                CHECK(block[0x1f] == (block0[0x1f] | 0x8000));
+                block[0x1f] = block0[0x1f];
+            }
+            block[word] = block0[word];
+            block[0x2f] = block0[0x2f];
+            CHECK(!memcmp(block, block0, sizeof(block)));
+            /* It is up to the driver: the chip has not changed. */
+            CHECK(!memcmp(regs, regs0, sizeof(regs)));
+            CHECK(window_base == 0);
+
+            /* What a guest wrote is there until the setting is another. */
+            pp_out(PP_EECMD, 0x00f0);
+            run(EE_CMD_USEC + 1);
+            pp_out(PP_EEDATA, 0x1234);
+            pp_out(PP_EECMD, 0x0130);
+            run(EE_WRITE_USEC + 1);
+            stop();
+            start_and_read(block, regs);
+            CHECK(block[0x30] == 0x1234);
+            stop();
+            num_options = 0;
+            start_and_read(block, regs);
+            CHECK(block[0x30] == ((card_no && eeprom_options[i].wires) ? 0x1234 : 0));
+            stop();
+        }
+
+        /* All at once, without a DMA channel. */
+        remove(file);
+        cfg_dma = 0;
+        for (int i = 0; i < EEPROM_OPTIONS; i++)
+            set_option(eeprom_options[i].name, eeprom_options[i].value);
+        start_and_read(block, regs);
+        CHECK(block[0x1f] == (card_no ? 0x11b2 : 0xa3b0));
+        CHECK(block[0x20] == (card_no ? 0 : 0x0c80));
+        CHECK((block[0x23] == 0x0040) && (block[0x24] == 0x0801));
+        stop();
+
+        /* Values that are not among the choices. */
+        remove(file);
+        num_options = 0;
+        cfg_dma     = 5;
+        set_option("media", 2);
+        set_option("mem_base", 0xd1000);
+        set_option("dma_mode", 0x0c00);
+        start_and_read(block, regs);
+        CHECK(!memcmp(block, block0, sizeof(block)));
+        stop();
+        num_options = 0;
+        remove(file);
+    }
+    cfg_device = &cs8900a_device;
+    cfg_irq    = 10;
+    cfg_dma    = 0;
+
+    /* Every address of the window. */
+    for (const device_config_t *c = cfg_device->config; c->type != CONFIG_END; c++) {
+        if (strcmp(c->name, "mem_base"))
+            continue;
+        CHECK(c->type == CONFIG_HEX20);
+        for (int i = 0; i < 7; i++) {
+            const int base = i ? (0xc4000 + (i * 0x4000)) : 0;
+
+            CHECK(c->selection[i].value == base);
+            remove(NVR_FILE);
+            set_option("mem_base", base);
+            start_and_read(block, regs);
+            CHECK((block[0x20] == (base >> 8)) && (block[0x1f] == (base ? 0x91b0 : 0x11b0)));
+            stop();
+            num_options = 0;
+        }
+        CHECK(!c->selection[7].description[0]);
+    }
+    remove(NVR_FILE);
+}
+
+/* Each option is masked by its own wires, for boards with some of them. */
+static void
+test_masked_options(void)
+{
+    static const uint16_t isa[4] = { 0x11b0, 0x91b0, 0x2780, 0xa780 };
+    cs8900_board_t        board  = cs8900_boards[CS8900_ISA];
+
+    cfg_dma = 5;
+    set_option("media", 0);
+    set_option("ignore_media", 1);
+    set_option("mem_base", 0xd4000);
+    set_option("dma_mode", EE_ISA_AUTORXDMA);
+    set_option("dma_burst", 0);
+    set_option("dma_64k", 1);
+    set_option("stream", 1);
+    for (uint8_t wired = 0; wired < 4; wired++) {
+        remove(NVR_FILE);
+        board.wired = wired;
+        start_timers();
+        nic = cs8900_init_board(&cs8900a_device, &board);
+        CHECK(nic->eeprom[0x1f] == isa[wired]);
+        CHECK(nic->eeprom[0x20] == ((wired & WIRED_MEMORY) ? 0x0d40 : 0));
+        CHECK((nic->eeprom[0x23] == 0x0040) && (nic->eeprom[0x24] == 0x0801));
+        stop();
+    }
+    /* Wires that a settings table was not made for. */
+    remove("net_cs8900_test_eeprom_tseth10_1.nvr");
+    cfg_irq = 12;
+    start_timers();
+    nic = cs8900_init_board(&tseth10_device, &board);
+    CHECK((nic->eeprom[0x1f] == 0x01b2) && (nic->eeprom[0x20] == 0));
+    stop();
+    remove("net_cs8900_test_eeprom_tseth10_1.nvr");
+    for (const device_config_t *c = cs8900a_device.config; c->type != CONFIG_END; c++) {
+        if (!strcmp(c->name, "dma_mode")) {
+            CHECK(!strcmp(c->selection[0].description, "All frames") && (c->selection[0].value == 0x0800));
+            CHECK(!strcmp(c->selection[1].description, "Automatic") && (c->selection[1].value == 0x0400));
+        }
+    }
+    num_options = 0;
+    cfg_irq     = 10;
+    cfg_dma     = 0;
+    remove(NVR_FILE);
+}
+
 int
 main(void)
 {
@@ -5039,6 +5435,9 @@ main(void)
     }
     test_8bit_cards();
     test_bus_width();
+    test_wired_choices();
+    test_partly_wired();
+    test_wiring();
     test_cards_at_once();
     test_close();
     test_dma_only();
@@ -5072,6 +5471,8 @@ main(void)
     test_stream_enter();
     test_stream_order();
     test_dma_setting();
+    test_eeprom_options();
+    test_masked_options();
 
     remove(NVR_FILE);
     if (!failures)

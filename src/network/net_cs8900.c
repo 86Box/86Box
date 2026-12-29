@@ -81,6 +81,21 @@
  *            - A stream (5.6) goes to the host by DMA as a whole, so only
  *              RxDMAFrame is reported at its end. The data sheet also has an
  *              RxOK interrupt there, but does not say for which frame.
+ *            - The options in the EEPROM for the drivers are settings if what
+ *              they are for is emulated, and it is up to the driver to follow
+ *              them. The others are at AN83's defaults:
+ *                - Full duplex: frames can always go both ways at once here,
+ *                  and TestCTL's FDX bit only matters for the loopback test.
+ *                - LoRxSquelch and PolarityDis: the cable has no levels.
+ *                - IOCHRDY: a read always takes as long as with it.
+ *                - UseSA: the memory window is always decoded by the chip.
+ *                - The optimization for a kind of system: nothing on the
+ *                  chip, and no driver that was tried reads it.
+ *                - Boot PROM, 10BASE-2, AUI, LA decode, hardware standby.
+ *              On the TS-ETH10, the memory window and DMA are not wired.
+ *            - StreamTransfer can overrun the DMA buffer of Linux 2.4, which
+ *              then crashes: the chip only protects the space that the host
+ *              has learned of (5.4.5).
  *            - The EEPROM is made from the settings, and kept in a file once
  *              a guest has written to it. It is made again when a setting
  *              is changed, which loses what the guest wrote.
@@ -259,6 +274,28 @@
 #define EEPROM_WORDS      64
 #define EEPROM_DRIVER     0x1c /* where AN83's Driver Configuration Block starts */
 
+/* Its options for the driver (AN83, table 8). ISA Configuration Flags: */
+#define EE_ISA_CONFIG     0x1f
+#define EE_ISA_MEMORY     0x8000
+#define EE_ISA_STREAM     0x2000
+#define EE_ISA_DMABURST   0x1000
+#define EE_ISA_RXDMAONLY  0x0800
+#define EE_ISA_AUTORXDMA  0x0400
+#define EE_ISA_DMA64K     0x0200
+#define EE_ISA_IOCHRDY    0x0100
+#define EE_ISA_USESA      0x0080
+#define EE_ISA_NODMA      0x0030
+#define EE_ISA_NOCARE     (EE_ISA_IOCHRDY | EE_ISA_USESA) /* on by default */
+/* PacketPage Memory Base: */
+#define EE_MEMBASE        0x20
+/* Transmission Control: */
+#define EE_XMIT           0x23
+#define EE_XMIT_IMM       0x0040
+/* Adapter Configuration: */
+#define EE_ADAPTER        0x24
+#define EE_ADAPTER_DOS    0x0800 /* "Optimization Flags", the default */
+#define EE_ADAPTER_10BT   0x0001
+
 #define ETH_MIN           60 /* without the CRC */
 #define ETH_MAX           1514
 #define ETH_CRC           4
@@ -305,6 +342,39 @@ enum {
     CS8900_TSETH10
 };
 
+/* What a board can have wires for. Without them, the chip's pins go nowhere,
+   and the board has no settings for it. */
+#define WIRED_MEMORY 0x01 /* the memory strobes and the address lines */
+#define WIRED_DMA    0x02 /* the DMARQ and DMACK pins */
+
+#define IRQ_JUMPER   0xff /* an INTRQ pin that jumpers connect to an IRQ */
+
+typedef struct cs8900_board_t {
+    uint8_t  oui[3];
+    uint8_t  wired;
+    uint8_t  fits_8bit;    /* works in an 8-bit slot, with only the ports */
+    uint8_t  intrq_irq[4]; /* IRQ of each INTRQ pin, 0 = none */
+    uint8_t  dmarq_drq[3]; /* DRQ of each DMARQ pin, 0 = none */
+    uint16_t chip_base;    /* where the board's own decoder puts the chip,
+                              0 = the chip decodes the address itself */
+} cs8900_board_t;
+
+static const cs8900_board_t cs8900_boards[] = {
+    [CS8900_ISA] = {
+        .oui       = { 0x00, 0x60, 0x11 }, /* Crystal Semiconductor */
+        .wired     = WIRED_MEMORY | WIRED_DMA,
+        .fits_8bit = 1,
+        .intrq_irq = { 10, 11, 12, 5 },    /* table 1 */
+        .dmarq_drq = { 5, 6, 7 }           /* table 2 */
+    },
+    [CS8900_TSETH10] = {
+        .oui       = { 0x00, 0xd0, 0x69 }, /* Technologic Systems */
+        .wired     = 0,
+        .intrq_irq = { 0, 0, 12, IRQ_JUMPER },
+        .chip_base = 0x300
+    }
+};
+
 typedef struct cs8900_rx_t {
     uint16_t event;    /* RxEvent without the register number */
     uint16_t status;   /* its RXE_STATUS bits; event may hold a hash index */
@@ -337,14 +407,14 @@ typedef struct cs8900_wire_t {
 } cs8900_wire_t;
 
 typedef struct cs8900_t {
-    uint8_t board;
-    uint8_t has_memory;
+    uint8_t wired;        /* WIRED_ bits */
     uint8_t eight_bit;    /* wired for an 8-bit bus */
     uint8_t intrq_irq[4]; /* IRQ each INTRQ pin is wired to, 0 = none */
     uint8_t dmarq_drq[3]; /* DRQ each DMARQ pin is wired to, 0 = none */
 
     uint16_t io_base;     /* where the ports are decoded now, 0 = nowhere */
     uint16_t jumper_base; /* base decoded outside of the chip, 0 = none */
+    uint16_t chip_base;   /* the base that the chip then has to have */
 
     /* The registers that only hold their value, by PacketPage address. */
     uint8_t  regs[0x160];
@@ -1930,10 +2000,81 @@ cs8900_eeprom_command(cs8900_t *dev, uint16_t cmd)
     timer_on_auto(&dev->si_timer, busy);
 }
 
+/* The pin that is wired to a line, or the count of them if none is. */
+static uint8_t
+cs8900_pin(const uint8_t *lines, uint8_t count, int line)
+{
+    uint8_t pin = 0;
+
+    while ((pin < count) && (!line || (lines[pin] != line)))
+        pin++;
+    return pin;
+}
+
+/* A setting's value, or its default if the value is not one of the choices.
+   0 if the board does not have it. */
+static int
+cs8900_setting(const device_t *info, const char *name)
+{
+    const device_config_t *config = info->config;
+    int                    value;
+
+    while ((config->type != CONFIG_END) && strcmp(config->name, name))
+        config++;
+    if (config->type == CONFIG_END)
+        return 0;
+    if (config->type == CONFIG_BINARY)
+        return !!device_get_config_int(name);
+    value = (config->type == CONFIG_HEX20) ? device_get_config_hex20(name) :
+            (config->type == CONFIG_HEX16) ? device_get_config_hex16(name) : device_get_config_int(name);
+    for (const device_config_selection_t *s = config->selection; s->description[0]; s++) {
+        if (s->value == value)
+            return value;
+    }
+    return config->default_int;
+}
+
+/* An option that is only there on a board with the wires for it. */
+static int
+cs8900_option(const cs8900_t *dev, const device_t *info, const char *name, uint8_t wires, int unwired)
+{
+    return ((dev->wired & wires) == wires) ? cs8900_setting(info, name) : unwired;
+}
+
+/* The options for the driver. They do nothing to the chip by themselves. Those
+   for what is not emulated or not wired are at AN83's defaults. */
+static void
+cs8900_eeprom_options(cs8900_t *dev, const device_t *info, uint8_t pin)
+{
+    uint16_t *e   = dev->eeprom;
+    uint16_t  isa = pin | EE_ISA_NOCARE;
+    int       mem = cs8900_option(dev, info, "mem_base", WIRED_MEMORY, 0);
+    uint8_t   dma = cs8900_pin(dev->dmarq_drq, 3, cs8900_option(dev, info, "dma", WIRED_DMA, 0));
+
+    if (mem) {
+        isa |= EE_ISA_MEMORY;
+        e[EE_MEMBASE] = (uint16_t) (mem >> 8);
+    }
+    if (dma < 3)
+        isa |= (uint16_t) ((dma << 4) | cs8900_setting(info, "dma_mode"));
+    else
+        isa |= EE_ISA_NODMA;
+    if (cs8900_option(dev, info, "dma_burst", WIRED_DMA, 1))
+        isa |= EE_ISA_DMABURST;
+    if (cs8900_option(dev, info, "dma_64k", WIRED_DMA, 0))
+        isa |= EE_ISA_DMA64K;
+    if (cs8900_option(dev, info, "stream", WIRED_DMA, 0))
+        isa |= EE_ISA_STREAM;
+    e[EE_ISA_CONFIG] = isa;
+
+    e[EE_XMIT]    = cs8900_setting(info, "ignore_media") ? EE_XMIT_IMM : 0;
+    e[EE_ADAPTER] = (uint16_t) (EE_ADAPTER_DOS | EE_ADAPTER_10BT | (cs8900_setting(info, "media") << 5));
+}
+
 /* The contents a board is delivered with: the Reset Configuration Block that
    the chip loads (3.4), and the Driver Configuration Block (AN83). */
 static void
-cs8900_eeprom_build(cs8900_t *dev, uint16_t base, uint8_t pin, uint16_t drq)
+cs8900_eeprom_build(cs8900_t *dev, const device_t *info, uint16_t base, uint8_t pin)
 {
     uint16_t *e   = dev->eeprom;
     uint8_t   sum = 0;
@@ -1953,10 +2094,7 @@ cs8900_eeprom_build(cs8900_t *dev, uint16_t base, uint8_t pin, uint16_t drq)
         sum += (uint8_t) e[i] + (uint8_t) (e[i] >> 8);
     e[0x08] = (uint16_t) ((uint8_t) -sum << 8);
 
-    e[0x1f] = 0x11b0 | pin; /* AN83's defaults, with no DMA channel */
-    if (drq)                /* "RxDMA Only", and the channel */
-        e[0x1f] = (uint16_t) (0x1980 | ((drq - 5) << 4) | pin);
-    e[0x24] = 0x0821;       /* for DOS, the default; 10BASE-T is fitted and in use */
+    cs8900_eeprom_options(dev, info, pin);
     for (uint8_t i = EEPROM_DRIVER; i < 0x2f; i++)
         drv += e[i];
     e[0x2f] = (uint16_t) -drv;
@@ -2161,10 +2299,11 @@ cs8900_remap(cs8900_t *dev)
     uint16_t base = cs8900_reg(dev, PP_IOBASE) & 0xfff0;
     uint32_t mem  = (cs8900_reg(dev, PP_MEMBASE) & 0xf000) | ((cs8900_reg(dev, PP_MEMBASE + 2) & 0x0f) << 16);
 
-    /* With the decode done by the board, the chip only sees 300h. If a guest
-       writes another base to it, it does not answer until the next reset. */
+    /* With the decode done by the board, the chip only sees one address. If a
+       guest writes another base to it, it does not answer until the next
+       reset. */
     if (dev->jumper_base)
-        base = (base == 0x300) ? dev->jumper_base : 0;
+        base = (base == dev->chip_base) ? dev->jumper_base : 0;
     if (base != dev->io_base) {
         if (dev->io_base)
             cs8900_ports(dev, 0, dev->io_base);
@@ -2173,7 +2312,7 @@ cs8900_remap(cs8900_t *dev)
         dev->io_base = base;
     }
 
-    if (!dev->has_memory)
+    if (!(dev->wired & WIRED_MEMORY))
         return;
     if ((cs8900_reg(dev, PP_BUSCTL) & BUSCTL_MEMORYE) && mem)
         mem_mapping_set_addr(&dev->mapping, mem, 0x1000);
@@ -2698,60 +2837,38 @@ cs8900_set_link_state(void *priv, uint32_t link_state)
     return 0;
 }
 
-/* A setting's value, or its default if the value is not one of the choices. */
-static uint16_t
-cs8900_setting(const device_t *info, const char *name, int value)
-{
-    const device_config_t *config = info->config;
-
-    while (strcmp(config->name, name))
-        config++;
-    for (const device_config_selection_t *s = config->selection; s->description[0]; s++) {
-        if (s->value == value)
-            return (uint16_t) value;
-    }
-    return (uint16_t) config->default_int;
-}
-
 static void *
-cs8900_init(const device_t *info)
+cs8900_init_board(const device_t *info, const cs8900_board_t *board)
 {
-    static const uint8_t isa_pins[4] = { 10, 11, 12, 5 }; /* table 1 */
-    static const uint8_t isa_drqs[3] = { 5, 6, 7 };       /* table 2 */
-    cs8900_t            *dev         = calloc(1, sizeof(cs8900_t));
-    uint16_t             base        = cs8900_setting(info, "base", device_get_config_hex16("base"));
-    uint8_t              irq         = (uint8_t) cs8900_setting(info, "irq", device_get_config_int("irq"));
-    uint32_t             mac         = device_get_config_mac("mac", -1);
-    uint16_t             drq         = 0;
-    uint8_t              pin;
+    cs8900_t *dev  = calloc(1, sizeof(cs8900_t));
+    uint16_t  base = (uint16_t) cs8900_setting(info, "base");
+    uint8_t   irq  = (uint8_t) cs8900_setting(info, "irq");
+    uint32_t  mac  = device_get_config_mac("mac", -1);
 
-    dev->board = (uint8_t) info->local;
-    dev->irq   = -1;
+    dev->irq = -1;
+    memcpy(dev->mac, board->oui, sizeof(board->oui));
 
-    if (dev->board == CS8900_TSETH10) {
-        /* 00:D0:69 (Technologic Systems) */
-        dev->mac[0]       = 0x00;
-        dev->mac[1]       = 0xd0;
-        dev->mac[2]       = 0x69;
-        dev->jumper_base  = base;
-        base              = 0x300;
-        dev->intrq_irq[2] = 12;
-        if (irq != 12)
-            dev->intrq_irq[3] = irq;
-    } else {
-        /* 00:60:11 (Crystal Semiconductor) */
-        dev->mac[0]    = 0x00;
-        dev->mac[1]    = 0x60;
-        dev->mac[2]    = 0x11;
+    if (board->fits_8bit)
         dev->eight_bit = (device_get_config_int("bus_width") == 8) || !machine_has_bus(machine, MACHINE_BUS_ISA16);
-        if (dev->eight_bit)
+    if (dev->eight_bit) {
+        /* Without an EEPROM, the chip stays at 300h. */
+        dev->jumper_base = base;
+        dev->chip_base   = 0x300;
+    } else {
+        if (board->chip_base) {
             dev->jumper_base = base;
-        else {
-            dev->has_memory = 1;
-            memcpy(dev->intrq_irq, isa_pins, sizeof(isa_pins));
-            memcpy(dev->dmarq_drq, isa_drqs, sizeof(isa_drqs));
-            drq = cs8900_setting(info, "dma", device_get_config_int("dma"));
+            dev->chip_base   = board->chip_base;
+            base             = board->chip_base;
         }
+        dev->wired = board->wired;
+        memcpy(dev->intrq_irq, board->intrq_irq, sizeof(dev->intrq_irq));
+        /* The jumpers are open for an IRQ that a pin is always wired to. */
+        for (uint8_t pin = 0; pin < 4; pin++) {
+            if (dev->intrq_irq[pin] == IRQ_JUMPER)
+                dev->intrq_irq[pin] = memchr(board->intrq_irq, irq, sizeof(board->intrq_irq)) ? 0 : irq;
+        }
+        if (dev->wired & WIRED_DMA)
+            memcpy(dev->dmarq_drq, board->dmarq_drq, sizeof(dev->dmarq_drq));
     }
     if (mac & 0xff000000) {
         /* Generate a new local MAC. */
@@ -2762,11 +2879,9 @@ cs8900_init(const device_t *info)
     dev->mac[4] = (uint8_t) (mac >> 8);
     dev->mac[5] = (uint8_t) mac;
 
-    for (pin = 0; (pin < 3) && (dev->intrq_irq[pin] != irq); pin++)
-        ;
     snprintf(dev->nvr_name, sizeof(dev->nvr_name), "eeprom_%s_%d.nvr", info->internal_name, device_get_instance());
     if (!dev->eight_bit) {
-        cs8900_eeprom_build(dev, base, pin, drq);
+        cs8900_eeprom_build(dev, info, base, cs8900_pin(dev->intrq_irq, 4, irq));
         cs8900_eeprom_restore(dev);
     }
 
@@ -2777,7 +2892,7 @@ cs8900_init(const device_t *info)
     timer_add(&dev->si_timer, NULL, NULL, 0);
     timer_add(&dev->reset_timer, NULL, NULL, 0);
     timer_add(&dev->irq_timer, cs8900_irq_timer, dev, 0);
-    if (dev->has_memory) {
+    if (dev->wired & WIRED_MEMORY) {
         mem_mapping_add(&dev->mapping, 0, 0,
                         cs8900_mem_readb, cs8900_mem_readw, NULL,
                         cs8900_mem_writeb, cs8900_mem_writew, NULL,
@@ -2791,6 +2906,12 @@ cs8900_init(const device_t *info)
     cs8900_set_link_state(dev, dev->netcard->link_state);
 
     return dev;
+}
+
+static void *
+cs8900_init(const device_t *info)
+{
+    return cs8900_init_board(info, &cs8900_boards[info->local]);
 }
 
 static void
@@ -2807,6 +2928,118 @@ cs8900_close(void *priv)
     netcard_close(dev->netcard);
     free(dev);
 }
+
+/* What both cards have of the options in the EEPROM for the driver. */
+// clang-format off
+#define CS8900_NETWORK_CONFIG                                       \
+    { .name = "", .description = "Network", .type = CONFIG_GROUP }, \
+    {                                                               \
+        .name           = "media",                                  \
+        .description    = "Media type",                             \
+        .type           = CONFIG_SELECTION,                         \
+        .default_string = NULL,                                     \
+        .default_int    = 1,                                        \
+        .file_filter    = NULL,                                     \
+        .spinner        = { 0 },                                    \
+        .selection      = {                                         \
+            { .description = "Automatic", .value = 0 },             \
+            { .description = "10BASE-T",  .value = 1 },             \
+            { .description = ""                     }               \
+        },                                                          \
+        .bios           = { { 0 } }                                 \
+    },                                                              \
+    {                                                               \
+        .name           = "ignore_media",                           \
+        .description    = "Ignore missing media",                   \
+        .type           = CONFIG_BINARY,                            \
+        .default_string = NULL,                                     \
+        .default_int    = 0,                                        \
+        .file_filter    = NULL,                                     \
+        .spinner        = { 0 },                                    \
+        .selection      = { { 0 } },                                \
+        .bios           = { { 0 } }                                 \
+    }
+// clang-format on
+
+/* For a board with WIRED_MEMORY. */
+// clang-format off
+#define CS8900_MEMORY_CONFIG                                    \
+    { .name = "", .description = "Bus", .type = CONFIG_GROUP }, \
+    {                                                           \
+        .name           = "mem_base",                           \
+        .description    = "Memory window",                      \
+        .type           = CONFIG_HEX20,                         \
+        .default_string = NULL,                                 \
+        .default_int    = 0,                                    \
+        .file_filter    = NULL,                                 \
+        .spinner        = { 0 },                                \
+        .selection      = {                                     \
+            { .description = "Disabled", .value = 0 },          \
+            { .description = "0xC8000",  .value = 0xc8000 },    \
+            { .description = "0xCC000",  .value = 0xcc000 },    \
+            { .description = "0xD0000",  .value = 0xd0000 },    \
+            { .description = "0xD4000",  .value = 0xd4000 },    \
+            { .description = "0xD8000",  .value = 0xd8000 },    \
+            { .description = "0xDC000",  .value = 0xdc000 },    \
+            { .description = ""                    }            \
+        },                                                      \
+        .bios           = { { 0 } }                             \
+    }
+// clang-format on
+
+/* For a board with WIRED_DMA, next to a "dma" setting with its channels. */
+// clang-format off
+#define CS8900_DMA_CONFIG                                               \
+    { .name = "", .description = "Receive DMA", .type = CONFIG_GROUP }, \
+    {                                                                   \
+        .name           = "dma_mode",                                   \
+        .description    = "Mode",                                       \
+        .type           = CONFIG_SELECTION,                             \
+        .default_string = NULL,                                         \
+        .default_int    = EE_ISA_RXDMAONLY,                             \
+        .file_filter    = NULL,                                         \
+        .spinner        = { 0 },                                        \
+        .selection      = {                                             \
+            { .description = "All frames", .value = EE_ISA_RXDMAONLY }, \
+            { .description = "Automatic",  .value = EE_ISA_AUTORXDMA }, \
+            { .description = ""                      }                  \
+        },                                                              \
+        .bios           = { { 0 } }                                     \
+    },                                                                  \
+    {                                                                   \
+        .name           = "dma_burst",                                  \
+        .description    = "Bursts",                                     \
+        .type           = CONFIG_BINARY,                                \
+        .default_string = NULL,                                         \
+        .default_int    = 1,                                            \
+        .file_filter    = NULL,                                         \
+        .spinner        = { 0 },                                        \
+        .selection      = { { 0 } },                                    \
+        .bios           = { { 0 } }                                     \
+    },                                                                  \
+    {                                                                   \
+        .name           = "dma_64k",                                    \
+        .description    = "64 KB buffer",                               \
+        .type           = CONFIG_BINARY,                                \
+        .default_string = NULL,                                         \
+        .default_int    = 0,                                            \
+        .file_filter    = NULL,                                         \
+        .spinner        = { 0 },                                        \
+        .selection      = { { 0 } },                                    \
+        .bios           = { { 0 } }                                     \
+    },                                                                  \
+    {                                                                   \
+        .name           = "stream",                                     \
+        .description    = "StreamTransfer",                             \
+        .type           = CONFIG_BINARY,                                \
+        .default_string = NULL,                                         \
+        .default_int    = 0,                                            \
+        .file_filter    = NULL,                                         \
+        .spinner        = { 0 },                                        \
+        .selection      = { { 0 } },                                    \
+        .bios           = { { 0 } }                                     \
+    }
+// clang-format on
 
 static const device_config_t cs8900_isa_config[] = {
     // clang-format off
@@ -2895,6 +3128,10 @@ static const device_config_t cs8900_isa_config[] = {
         },
         .bios           = { { 0 } }
     },
+    { .name = "", .description = "EEPROM", .type = CONFIG_ADVANCED },
+    CS8900_NETWORK_CONFIG,
+    CS8900_MEMORY_CONFIG,
+    CS8900_DMA_CONFIG,
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -2946,6 +3183,8 @@ static const device_config_t tseth10_config[] = {
         .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
+    { .name = "", .description = "EEPROM", .type = CONFIG_ADVANCED },
+    CS8900_NETWORK_CONFIG,
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
