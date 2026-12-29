@@ -80,6 +80,7 @@ typedef struct PIT {
     uint8_t ctrl;
 
     uint64_t   pit_const;
+    int        rising_edge_skipped; /* the timer is set to the next falling edge */
 
     void *dev_priv;
 } pit_t;

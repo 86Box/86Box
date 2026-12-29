@@ -1156,11 +1156,15 @@ pit_ctr_set_out_func(void *data, int counter_id, void (*func)(int new_out, int o
     ctr->out_func = func;
 }
 
+static void pit_rising_edge_restore(pit_t *dev);
+
 void
 pit_ctr_set_gate(void *data, int counter_id, int gate)
 {
     pit_t *pit = (pit_t *) data;
     ctr_t *ctr = &pit->counters[counter_id];
+
+    pit_rising_edge_restore(pit);
 
     int     old  = ctr->gate;
     uint8_t mode = ctr->m & 3;
@@ -1236,7 +1240,47 @@ pit_ctr_set_using_timer(void *data, int counter_id, int using_timer)
         timer_process();
     pit_t *pit       = (pit_t *) data;
     ctr_t *ctr       = &pit->counters[counter_id];
+
+    pit_rising_edge_restore(pit);
     ctr->using_timer = using_timer;
+}
+
+/* Only a counter that waits to load its count and a divided one look at the
+   rising edge. Without either the next falling edge can be the next event,
+   unless something else depends on the event:
+   - The interpreter ends a slice at a timer event only, and CGA and Hercules
+     take their wait states from the cycles left in it. So the slice must not end
+     before the next edge but one. The 512 are a chosen margin for cycles that
+     do not advance the TSC: a debug fault, a reset, or the bus cycles a device
+     takes in a timer callback.
+   - The recompiler ends its blocks at the next event.
+   - A 486 stopped by STPCLK# wakes one cycle after the next event.
+   - With a clock of whole cycles other timers are due together with this one,
+     in the order they were armed.
+   - A PC-98 moves the TSC within an instruction, so pit_rising_edge_restore()
+     could not tell if the edge has been seen. */
+static int
+pit_can_skip_rising_edge(const pit_t *dev)
+{
+    if ((cycles < ((int) (dev->pit_const >> 32ULL) + 512)) || cpu_use_dynarec || is486 ||
+        !(dev->pit_const & 0xffffffffULL) || IS_ARCH(machine, MACHINE_PC98))
+        return 0;
+
+    for (uint8_t i = 0; i < NUM_COUNTERS; i++) {
+        if ((dev->counters[i].clock_div > 1) || (dev->counters[i].state == 1))
+            return 0;
+    }
+
+    return 1;
+}
+
+/* What a rising edge comes to when no counter looks at it. */
+static void
+pit_set_clock_level(pit_t *dev, int clock)
+{
+    dev->clock = clock;
+    for (uint8_t i = 0; i < NUM_COUNTERS; i++)
+        dev->counters[i].clock = clock;
 }
 
 static void
@@ -1260,7 +1304,30 @@ pit_timer_over(void *priv)
             pit_ctr_set_clock_common(ctr, dev->clock, dev);
     }
 
-    timer_advance_u64(&dev->callback_timer, dev->pit_const >> 1ULL);
+    dev->rising_edge_skipped = !dev->clock && pit_can_skip_rising_edge(dev);
+    if (dev->rising_edge_skipped)
+        pit_set_clock_level(dev, 1);
+    timer_advance_u64(&dev->callback_timer, (dev->pit_const >> 1ULL) << dev->rising_edge_skipped);
+}
+
+/* Before anything that makes the rising edge matter: if the skipped one is
+   still to come, it is the next event again. */
+static void
+pit_rising_edge_restore(pit_t *dev)
+{
+    pc_timer_t     *timer = &dev->callback_timer;
+    const uint64_t  half  = dev->pit_const >> 1ULL;
+    const uint128_t edge  = (((uint128_t) timer->ts_integer << 32) | timer->ts_frac) - half;
+
+    if (!dev->rising_edge_skipped)
+        return;
+    dev->rising_edge_skipped = 0;
+
+    if (timer_cb_active ? (edge <= timer_cb_ts) : TIMER_VAL_LESS_THAN_VAL((uint64_t) (edge >> 32), tsc))
+        return;
+
+    pit_set_clock_level(dev, 0);
+    timer_advance_u64(timer, -half);
 }
 
 static void
@@ -1625,6 +1692,7 @@ ctr_reset(ctr_t *ctr)
 void
 pit_device_reset(pit_t *dev)
 {
+    pit_rising_edge_restore(dev);
     dev->clock = 0;
 
     for (uint8_t i = 0; i < NUM_COUNTERS; i++)
@@ -1656,6 +1724,7 @@ pit_set_pit_const(void *data, uint64_t pit_const)
 {
     pit_t *pit = (pit_t *) data;
 
+    pit_rising_edge_restore(pit);
     pit->pit_const = pit_const;
 }
 
@@ -2054,6 +2123,7 @@ pit_ctr_set_clock_div(void *data, int counter_id, int div)
     pit_t *pit = (pit_t *) data;
     ctr_t *ctr = &pit->counters[counter_id];
 
+    pit_rising_edge_restore(pit);
     ctr->clock_div   = (div > 1) ? div : 1;
     ctr->clock_phase = 0;
 }
