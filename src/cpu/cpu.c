@@ -5518,7 +5518,7 @@ gxm_smar_update(void)
 {
     uint8_t code = arr[0xcf - 0xc4] & 0x0f;
 
-    cyrix.arr[3].base = (arr[0xcd - 0xc4] << 24) | (arr[0xce - 0xc4] << 16) | ((arr[0xcf - 0xc4] & 0xf0) << 8);
+    cyrix.arr[3].base = ((uint32_t) arr[0xcd - 0xc4] << 24) | (arr[0xce - 0xc4] << 16) | ((arr[0xcf - 0xc4] & 0xf0) << 8);
     /* 1111b is 4 KB, as 0001b is. */
     if (code == 0x0f)
         code = 0x01;
@@ -5775,7 +5775,7 @@ cpu_write(uint16_t addr, uint8_t val, UNUSED(void *priv))
         case 0xcd:
             if ((ccr5 & 0x20) || (!(ccr3 & CCR3_SMI_LOCK) || in_smm)) {
                 arr[cyrix_addr - 0xc4] = val;
-                cyrix.arr[3].base = (cyrix.arr[3].base & ~0xff000000) | (val << 24);
+                cyrix.arr[3].base = (cyrix.arr[3].base & ~0xff000000) | ((uint32_t) val << 24);
                 cyrix.smhr &= ~SMHR_VALID;
             }
             break;
