@@ -722,8 +722,10 @@ r3d_dst_bpp(uint32_t dt)
 
 /* Texture address mode of PRIM_TEXTURE_CLAMP_MODE_S / _T: 0 wrap,
    1 mirror, 2 clamp, 3 border color (SDK: Table 6-6, p. 6-41 /
-   PDF 153). Border returns -1 for a coordinate outside the map and the
-   caller substitutes the border color. */
+   PDF 153). Mode 3 returns -1 for a texel outside the map and the
+   caller substitutes the border color. Only the outer texel of a
+   bilinear footprint gets there: r3d_texcoord_hold keeps the coordinate
+   itself on the map. */
 static int
 r3d_tex_wrap(int c, int n, uint32_t mode)
 {
@@ -753,6 +755,30 @@ r3d_tex_wrap_next(int c, int n, uint32_t mode)
     int next = c == INT_MAX ? ((mode & 2) ? n : 0) : c + 1;
 
     return r3d_tex_wrap(next, n, mode);
+}
+
+/* Mode 3 holds S and T to 0 to 1, as OpenGL's GL_CLAMP does; Mesa r128
+   r128_tex.c r128SetTexWrap programs it for GL_CLAMP. c is a texel
+   coordinate on a map n texels wide. A nearest fetch then never shows
+   the border color, and a bilinear one blends in at most half of it on
+   each axis: the half reached at the edge stays the same everywhere
+   beyond. The guide says only "border color" for the mode; the hold is
+   modeled for every chip from a measured Rage 128 GL. The compares leave
+   a NaN as it is. */
+static inline float
+r3d_texcoord_hold(float c, uint32_t n, uint32_t mode)
+{
+    if (mode != 3)
+        return c;
+    return c < 0.0f ? 0.0f : c > (float) n ? (float) n : c;
+}
+
+/* The address mode of a nearest fetch. A coordinate held to 0 to 1 picks
+   the edge texel wherever it leaves the map, which is what clamp does. */
+static inline uint32_t
+r3d_tex_near_mode(uint32_t mode)
+{
+    return mode == 3 ? 2 : mode;
 }
 
 #ifdef REG_HARNESS
@@ -1342,9 +1368,11 @@ r3d_tex_level(rage128_t *dev, const rage128_raster_state_t *rs, int st,
        with no chroma key skips it, which saves a fifth texel read per
        pixel and changes no output. */
     if (!linear || nearest) {
-        u    = r3d_tex_wrap(r3d_f2i(floorf(r3d_texcoord_fx(s * (float) lw))), lw, d->clamp_s);
-        v    = r3d_tex_wrap(r3d_f2i(floorf(r3d_texcoord_fx(t * (float) lh))), lh, d->clamp_t);
-        near = (u < 0 || v < 0) ? border : r3d_texel(texbase, basesel, masksel, lw, tilesel, d->dt, d->amask, d->s3tc, d->pal, u, v);
+        u    = r3d_tex_wrap(r3d_f2i(floorf(r3d_texcoord_fx(s * (float) lw))), lw,
+                            r3d_tex_near_mode(d->clamp_s));
+        v    = r3d_tex_wrap(r3d_f2i(floorf(r3d_texcoord_fx(t * (float) lh))), lh,
+                            r3d_tex_near_mode(d->clamp_t));
+        near = r3d_texel(texbase, basesel, masksel, lw, tilesel, d->dt, d->amask, d->s3tc, d->pal, u, v);
         /* The chroma key holds raw texel bits, so the compare sees the
            texel as stored. CI formats key on the raw palette index, not
            the color. Other formats key on the texel before the TEX_MAP_AEN
@@ -1357,9 +1385,9 @@ r3d_tex_level(rage128_t *dev, const rage128_raster_state_t *rs, int st,
            cutout textures while its key mask covers the alpha bit, which
            only selects anything if the compare sees the stored alpha. */
         if (nearest) {
-            if ((d->dt == 1 || d->dt == 2) && u >= 0 && v >= 0)
+            if (d->dt == 1 || d->dt == 2)
                 *nearest = r3d_texel_ci_raw(texbase, basesel, masksel, lw, tilesel, d->dt, u, v);
-            else if (d->amask && u >= 0 && v >= 0)
+            else if (d->amask)
                 *nearest = r3d_texel(texbase, basesel, masksel, lw, tilesel, d->dt, 0, d->s3tc, d->pal, u, v);
             else
                 *nearest = near;
@@ -1373,8 +1401,8 @@ r3d_tex_level(rage128_t *dev, const rage128_raster_state_t *rs, int st,
        1/256 changes a channel by at most 1 LSB against a float blend.
        The chip's weight precision is not documented. */
     {
-        float    fu = r3d_texcoord_fx(s * (float) lw) - 0.5f;
-        float    fv = r3d_texcoord_fx(t * (float) lh) - 0.5f;
+        float    fu = r3d_texcoord_hold(r3d_texcoord_fx(s * (float) lw), lw, d->clamp_s) - 0.5f;
+        float    fv = r3d_texcoord_hold(r3d_texcoord_fx(t * (float) lh), lh, d->clamp_t) - 0.5f;
         int      u0 = r3d_f2i(floorf(fu));
         int      v0 = r3d_f2i(floorf(fv));
         uint32_t wu = r3d_f2u((fu - (float) u0) * 256.0f + 0.5f);

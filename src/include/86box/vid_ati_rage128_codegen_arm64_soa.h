@@ -1415,6 +1415,11 @@ r128_a64_soa_tex_axis(r128_a64_emit_t *e, const r3d_stage_hdr_t *h,
     int      wo   = axis ? R128_A64_SP_SOA_WV : R128_A64_SP_SOA_WU;
     uint32_t mode = axis ? h->clamp_t : h->clamp_s;
 
+    if (!linear) {
+        const r3d_stage_hdr_t hn = r128_jit_near_hdr(h);
+
+        mode = axis ? hn.clamp_t : hn.clamp_s;
+    }
     if (perlane) {
         /* per-lane (float)dim from the gathered level dims */
         r128_a64_ldr_q(e, 15, 31, vlo);
@@ -1440,6 +1445,20 @@ r128_a64_soa_tex_axis(r128_a64_emit_t *e, const r3d_stage_hdr_t *h,
             r128_a64_soa_wrap(e, mode, vc, dlo, 15, 25);
         r128_a64_str_q(e, vc, 31, c0o);
     } else {
+        if ((mode & 3) == 3) {
+            /* r3d_texcoord_hold: 0 <= fx <= (float) dim. FMAX and FMIN
+               keep a NaN. */
+            r128_a64_movi_4s_zero(e, 7);
+            r128_a64_fmax_4s(e, vc, vc, 7);
+            if (perlane) {
+                r128_a64_ldr_q(e, 15, 31, vlo);
+                r128_a64_ucvtf_4s(e, 15, 15);
+            } else {
+                r128_a64_ldr_s(e, 15, 31, flo);
+                r128_a64_dup_4s_lane0(e, 15, 15);
+            }
+            r128_a64_fmin_4s(e, vc, vc, 15);
+        }
         /* fu = fx - 0.5; c0 = floor(fu); w = (u32)((fu-c0)*256+.5) */
         r128_a64_mov_w_fbits(e, 17, 0.5f);
         r128_a64_dup_4s_w(e, 15, 17);
@@ -1487,8 +1506,11 @@ static void
 r128_a64_soa_tex_gather(r128_a64_emit_t *e, const r3d_stage_hdr_t *h,
                         int perlane, int slo, int linear, int st)
 {
-    int k;
+    const r3d_stage_hdr_t hn = r128_jit_near_hdr(h);
+    int                   k;
 
+    if (!linear)
+        h = &hn;
     if (perlane) {
         /* Lane by lane: one descriptor setup per lane (its four
            corners share the level), corners inserted into
@@ -2344,9 +2366,8 @@ r128_a64_emit_soa_texstage_one(r128_a64_emit_t *e, const rage128_draw_state_t *d
            only (the interpreter passes a NULL nearest pointer for
            stage 1). On nearest classes without trilinear or split the
            gathered c00 lanes in v3 are tnear: the same unbiased floor
-           and wrap fetch at the same level, border included. The other
-           classes ran their separate nearest pass before the
-           pipeline. */
+           and wrap fetch at the same level. The other classes ran their
+           separate nearest pass before the pipeline. */
         r128_a64_soa_ck_mask(e, ds);
     }
     r128_a64_soa_ts_unpack(&t);

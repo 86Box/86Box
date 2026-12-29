@@ -103,6 +103,23 @@ r128_jit_minb_split(uint32_t minb, int mipdis, uint32_t mag, int has_lod)
         && (r128_jit_minb_lin_min(minb, mipdis, has_lod) != (mag == 1));
 }
 
+/* The stage as a nearest fetch addresses it. Clamp mode 3, the border
+   color, holds S and T to 0 to 1 (r3d_texcoord_hold), so a nearest fetch
+   takes the edge texel wherever the coordinate leaves the map, which is
+   what mode 2 does, and never the border color. Bilinear fetches keep
+   the stage's own modes. */
+static inline r3d_stage_hdr_t
+r128_jit_near_hdr(const r3d_stage_hdr_t *h)
+{
+    r3d_stage_hdr_t n = *h;
+
+    if (n.clamp_s == 3)
+        n.clamp_s = 2;
+    if (n.clamp_t == 3)
+        n.clamp_t = 2;
+    return n;
+}
+
 /* Texture datatypes whose texel decode both backends emit inline and
    reproduce exactly. dt is PRIM_TEX_CNTL_C:PRIMARY_DATATYPE (SDK:
    Texture Mapping, p. 6-39 / PDF 151, Table 6-3):

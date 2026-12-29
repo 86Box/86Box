@@ -497,10 +497,10 @@ r128_x64_soa_tex_gsplat(r128_x64_emit_t *e, int xd, int off)
 }
 
 /* Stage-0 chroma key on four lanes. xmm11 holds each lane's nearest
-   texel before filtering, border color included: the value the
-   interpreter's sampler returns in tnear. The draw state has converted
-   each key and mask to the ARGB8888 texel layout (r3d_ck_to_argb), and
-   each compare is made under its mask. Two keys:
+   texel before filtering: the value the interpreter's sampler returns
+   in tnear. The draw state has converted each key and mask to the
+   ARGB8888 texel layout (r3d_ck_to_argb), and each compare is made under
+   its mask. Two keys:
 
    - ck3d: CLR_CMP_FCN_3D code 3 compares texel equal to CLR_CMP_CLR_3D,
      code 2 not equal (RRG: MISC_3D_STATE_CNTL_REG, p. 3-260 / PDF 278).
@@ -754,7 +754,10 @@ r128_x64_soa_cvt_u32_sub(r128_x64_emit_t *e)
 /* One texture coordinate axis (axis 0: s and lw, axis 1: t and lh),
    the coordinate step of r3d_tex_level on four lanes.
    fx = r3d_texcoord_fx(coord * (float) dim): multiply by 4096, round to
-   nearest even, multiply by 2^-12.
+   nearest even, multiply by 2^-12. Clamp mode 3 then holds fx to 0 to
+   dim for a bilinear fetch (r3d_texcoord_hold); MAXPS and MINPS return
+   their source operand when either one is a NaN, so fx is the source of
+   both and a NaN stays one.
    Nearest: c0 = wrap((int) floorf(fx)) into the U0 or V0 slot.
    Bilinear: fu = fx - 0.5, u0 = (int) floorf(fu); wrap(u0) into U0 or
    V0, wrap(u0 + 1) into U1 or V1, and the 8.8 weight
@@ -783,6 +786,11 @@ r128_x64_soa_tex_axis(r128_x64_emit_t *e, const r3d_stage_hdr_t *h,
     int      wo   = axis ? R128_X64_SP_SOAT_WV : R128_X64_SP_SOAT_WU;
     int      vlo  = axis ? R128_X64_SP_SOAT_VLH : R128_X64_SP_SOAT_VLW;
 
+    if (!linear) {
+        const r3d_stage_hdr_t hn = r128_jit_near_hdr(h);
+
+        mode = axis ? hn.clamp_t : hn.clamp_s;
+    }
     if (perlane) {
         r128_x64_movaps_ld(e, 0, X64_RSP, vlo);
         r128_x64_cvtdq2ps(e, 0, 0); /* (float)dim lanes  */
@@ -807,6 +815,12 @@ r128_x64_soa_tex_axis(r128_x64_emit_t *e, const r3d_stage_hdr_t *h,
         r128_x64_soa_wrap_v(e, mode, xc, xs1, 0, xs2);
         r128_x64_movaps_st(e, xc, X64_RSP, c0o);
         return;
+    }
+    if ((mode & 3) == 3) { /* xmm0 still holds (float)dim */
+        r128_x64_xorps(e, xs1, xs1);
+        r128_x64_sse_rr(e, 0, 0x5F, xs1, xc); /* maxps: 0 or fx     */
+        r128_x64_movaps_rr(e, xc, 0);
+        r128_x64_sse_rr(e, 0, 0x5D, xc, xs1); /* minps: dim or fx   */
     }
     r128_x64_sse_rip(e, 0, 0x5C, xc, R128_X64_CP_HALFF); /* fu          */
     r128_x64_roundps(e, xs1, xc, 9);
@@ -884,6 +898,10 @@ static void
 r128_x64_soa_tex_gather(r128_x64_emit_t *e, const r3d_stage_hdr_t *h, int st,
                         int linear, int perlane)
 {
+    const r3d_stage_hdr_t hn = r128_jit_near_hdr(h);
+
+    if (!linear)
+        h = &hn;
     if (perlane) {
         static const int cx[4] = { 11, 12, 13, 14 };
         static const int cu[4] = { R128_X64_SP_SOAT_U0, R128_X64_SP_SOAT_U1,
@@ -1154,7 +1172,7 @@ r128_x64_emit_soa_texstage_one(r128_x64_emit_t *e, const rage128_draw_state_t *d
         if (ck && !ck_pass)
             /* nearest stage: the gathered c00 lanes are the key's
                texel (the same unbiased floor, wrap and fetch at the
-               same level, border included) */
+               same level) */
             r128_x64_soa_tex_ck(e, ds);
     }
     if (split) {

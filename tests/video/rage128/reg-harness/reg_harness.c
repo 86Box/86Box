@@ -37964,8 +37964,14 @@ vectors_yuv_border(rage128_t *dev)
                         uint32_t inside = dt == 4
                             ? 0xffffffffu
                             : ((dt == 11 || dt == 12) ? want | 0xff000000u : want);
-                        uint32_t got, half;
+                        uint32_t got, half, outside;
 
+                        /* past the edge a nearest fetch keeps the edge
+                           texel and a bilinear one blends half of it with
+                           the border color on each axis that uses it */
+                        outside = !filter ? inside : border_mix(want, inside, 128);
+                        if (filter && bs && bt)
+                            outside = border_mix(want, outside, 128);
                         snprintf(what, sizeof(what), "YUV border dt=%u st=%d %s %s color=%u",
                                  dt, st, axes[mode], filters[filter], color);
                         wr(dev, border_reg, raw);
@@ -37973,7 +37979,7 @@ vectors_yuv_border(rage128_t *dev)
                         got = border_draw(dev, st, bs ? -0.75f : 0.375f,
                                           bt ? -0.75f : 0.375f, grad, &h);
                         draws++;
-                        check32(what, got, want);
+                        check32(what, got, outside);
                         check32("border raw register readback", rd(dev, border_reg), raw);
                         check32("border derived sampler color", h.border, want);
                         check32("border datatype", h.dt, dt);
@@ -38061,6 +38067,126 @@ run_yuv_border(int verbose)
     harness_cfg_memory_mb = 32;
     dev = rage128_init(&ati_rage128_pro_device);
     vectors_yuv_border(dev);
+    close_dev(dev);
+    harness_log_quiet = quiet;
+}
+
+/* Clamp mode 3, the border color, is OpenGL's GL_CLAMP: the coordinate
+   is held to 0 to 1, so a nearest fetch keeps the edge texel and a
+   bilinear one blends half of it with the border color, however far
+   outside the coordinate lies. Every texel of the 8x4 map names its
+   column and row, and the unequal sides tell the two axes' limits
+   apart. With the chroma key on, the texel the key compares is
+   the edge texel too. */
+static uint32_t
+clamp_border_texel(int x, int y)
+{
+    return 0xc0000000u | (uint32_t) (x * 32 + 16) << 16 | (uint32_t) (y * 64 + 16) << 8 | 0x20u;
+}
+
+static void
+vectors_clamp_border(rage128_t *dev)
+{
+    static const float past[] = { -1.0e6f, -4.0f, -0.75f, -0.125f, 0.0f,
+                                  1.0f, 1.125f, 1.75f, 5.0f, 1.0e6f };
+    static const char *axes[] = { "S", "T", "ST" };
+    const uint32_t     border = 0x40f0a0e0u;
+    r3d_stage_hdr_t    h;
+    uint64_t           jr0, jr1, jt, js, jm0, jm1;
+    uint64_t           gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    int                jv = rage128_jit_verify_mode(dev);
+    char               what[128];
+
+    x64l_context(dev);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 1u << 30);
+    wr(dev, RAGE128_PRIM_TEX_COMBINE_CNTL_C, 0x00184041u);
+    wr(dev, RAGE128_SEC_TEX_COMBINE_CNTL_C, 0x00184041u);
+    wr(dev, RAGE128_TEX_SIZE_PITCH_C, 0x32333233u);
+    wr(dev, RAGE128_SEC_TEX_OFFSET_C(0), X64L_TEX);
+    wr(dev, RAGE128_PRIM_TEX_BORDER_COLOR_C, border);
+    wr(dev, RAGE128_SEC_TEX_BORDER_COLOR_C, border);
+    for (int y = 0; y < 4; y++)
+        for (int x = 0; x < 8; x++)
+            ((uint32_t *) &dev->svga.vram[X64L_TEX])[y * 8 + x] = clamp_border_texel(x, y);
+    r128_texcache_dirty(dev, X64L_TEX, 128);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    for (int st = 0; st < 2; st++)
+        for (int axis = 0; axis < 3; axis++)
+            for (int linear = 0; linear < 2; linear++) {
+                int      bs = axis != 1, bt = axis != 0;
+                uint32_t ctl = (6u << 16) | (1u << 7) | (linear ? 0x12u : 0u)
+                             | (bs ? 3u : 2u) << 8 | (bt ? 3u : 2u) << 11;
+
+                wr(dev, RAGE128_PRIM_TEX_CNTL_C, st ? (6u << 16) | (1u << 7) : ctl);
+                wr(dev, RAGE128_SEC_TEX_CNTL_C, st ? ctl | 1u : (6u << 16) | (1u << 7));
+                wr(dev, RAGE128_TEX_CNTL_C, st ? 0x30u : 0x10u);
+                for (size_t i = 0; i < sizeof(past) / sizeof(past[0]); i++) {
+                    int      low  = past[i] <= 0.0f;
+                    uint32_t want = clamp_border_texel(bs ? (low ? 0 : 7) : 2,
+                                                       bt ? (low ? 0 : 3) : 1);
+                    uint32_t got;
+
+                    if (linear) {
+                        want = border_mix(want, border, 128);
+                        if (bs && bt)
+                            want = border_mix(want, border, 128);
+                    }
+                    got = border_draw(dev, st, bs ? past[i] : 0.3125f, bt ? past[i] : 0.375f,
+                                      0.0f, &h);
+                    snprintf(what, sizeof(what), "clamp-border st=%d %s %s at %g", st, axes[axis],
+                             linear ? "bilinear" : "nearest", past[i]);
+                    printf("%s: %08x (want %08x)\n", what, got, want);
+                    check32(what, got, want);
+                }
+            }
+    /* the key compares the edge texel, not the border color */
+    wr(dev, RAGE128_TEX_CNTL_C, 0x1010u);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 3u << 30);
+    wr(dev, RAGE128_TEX_CLR_CMP_MSK_C, 0xffffffffu);
+    for (int linear = 0; linear < 2; linear++) {
+        uint32_t edge = clamp_border_texel(0, 1);
+
+        wr(dev, RAGE128_PRIM_TEX_CNTL_C,
+           (6u << 16) | (1u << 7) | (linear ? 0x12u : 0u) | (3u << 8) | (2u << 11));
+        wr(dev, RAGE128_TEX_CLR_CMP_CLR_C, edge);
+        check32("clamp-border key equal to the edge texel rejects the pixel",
+                border_draw(dev, 0, -0.75f, 0.375f, 0.0f, &h), 0x11223344u);
+        if (linear)
+            continue;
+        wr(dev, RAGE128_TEX_CLR_CMP_CLR_C, border);
+        check32("clamp-border key equal to the border color keeps the pixel",
+                border_draw(dev, 0, -0.75f, 0.375f, 0.0f, &h), edge);
+    }
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 0);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (jv) {
+        printf("clamp-border JIT: rows=%llu mismatch_rows=%llu\n",
+               (unsigned long long) (jr1 - jr0), (unsigned long long) (jm1 - jm0));
+        check_true("clamp-border legs reach compiled rows", jr1 > jr0);
+        check_true("clamp-border JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        printf("clamp-border GPU: segments=%llu mismatched=%llu\n",
+               (unsigned long long) (gs1 - gs0), (unsigned long long) (gb1 - gb0));
+        check_true("clamp-border legs reach GPU segments", gs1 > gs0);
+        check_true("clamp-border GPU matches", gb1 == gb0);
+    } else if (getenv("R128_GPU") && !strcmp(getenv("R128_GPU"), "verify"))
+        printf("SKIP clamp-border GPU: verify backend unavailable\n");
+}
+
+static void
+run_clamp_border(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    rage128_t *dev = rage128_init(&ati_rage128_pro_device);
+    vectors_clamp_border(dev);
     close_dev(dev);
     harness_log_quiet = quiet;
 }
@@ -38194,6 +38320,10 @@ vectors_texture_alpha(rage128_t *dev)
                     wr(dev, border, 0x40602010u);
                     wr(dev, cntl, ctl | (3u << 8) | (3u << 11));
                     uint32_t bc = dt == 14 ? border_decoded(0x40602010u) : 0x40602010u;
+                    if (linear) /* one edge texel and three border samples */
+                        bc = border_mix(bc, border_mix(bc, want, 128), 128);
+                    else
+                        bc = want;
                     check32("texture-alpha border retains supplied alpha",
                             border_draw(dev, st, -0.25f, -0.25f, 0, &h), bc);
                 }
@@ -42018,7 +42148,7 @@ static const char *const shard_units[] = {
     "maxx", "ddc-edid", "i2c-hw", "bm-vip", "vcap", "aiw-board", "vga-decode", "lanegap",
     "lanegap-16mb",
     "gpu2d-verify",
-    "x64legs", "synctel", "yuv-border", "texture-alpha", "dither-init", "color-widen",
+    "x64legs", "synctel", "yuv-border", "clamp-border", "texture-alpha", "dither-init", "color-widen",
     "palette16",
     "mip-level", "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
@@ -42752,6 +42882,8 @@ main(int argc, char **argv)
         run_synctel();
     if (unit_selected("yuv-border"))
         run_yuv_border(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("clamp-border"))
+        run_clamp_border(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("texture-alpha"))
         run_texture_alpha(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("dither-init"))

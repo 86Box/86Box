@@ -479,6 +479,16 @@ rr_lerp_packed(uint32_t x, uint32_t y, uint32_t w)
     return ((ag & 0x00ff00ffu) << 8) | (rb & 0x00ff00ffu);
 }
 
+/* r3d_texcoord_hold: clamp mode 3 holds a texel coordinate to 0 to n and
+   keeps a NaN */
+static inline float
+rr_texcoord_hold(float c, uint32_t n, uint32_t mode)
+{
+    if (mode != 3)
+        return c;
+    return c < 0.0f ? 0.0f : c > (float) n ? (float) n : c;
+}
+
 static uint32_t
 rr_tex_level(const r3d_stage_desc_t *d, int slot, float s, float t, int linear,
              uint32_t *nearest)
@@ -493,20 +503,19 @@ rr_tex_level(const r3d_stage_desc_t *d, int slot, float s, float t, int linear,
     uint32_t       lw = sl->lw, lh = sl->lh;
 
     if (!linear || nearest) {
-        u    = rr_tex_wrap(rr_f2i(floorf(rr_texcoord_fx(s * (float) lw))), lw, d->clamp_s);
-        v    = rr_tex_wrap(rr_f2i(floorf(rr_texcoord_fx(t * (float) lh))), lh, d->clamp_t);
-        near = (u < 0 || v < 0) ? d->border
-                                : rr_texel(texbase, basesel, masksel, lw, d->dt, d->amask, d->s3tc, d->pal, u, v);
+        u    = rr_tex_wrap(rr_f2i(floorf(rr_texcoord_fx(s * (float) lw))), lw, d->clamp_s == 3 ? 2 : d->clamp_s);
+        v    = rr_tex_wrap(rr_f2i(floorf(rr_texcoord_fx(t * (float) lh))), lh, d->clamp_t == 3 ? 2 : d->clamp_t);
+        near = rr_texel(texbase, basesel, masksel, lw, d->dt, d->amask, d->s3tc, d->pal, u, v);
         if (nearest) {
             /* The keys compare the texel as stored, as r3d_tex_level
                does: CI formats key on the raw palette index
                (r3d_texel_ci_raw), other formats on the texel before the
                TEX_MAP_AEN override */
-            if ((d->dt == 1 || d->dt == 2) && u >= 0 && v >= 0) {
+            if (d->dt == 1 || d->dt == 2) {
                 uint32_t idx = texbase[(basesel + (uint32_t) v * lw + (uint32_t) u) & masksel];
 
                 *nearest = d->dt == 1 ? (idx & 0xfu) : idx;
-            } else if (d->amask && u >= 0 && v >= 0)
+            } else if (d->amask)
                 *nearest = rr_texel(texbase, basesel, masksel, lw, d->dt, 0, d->s3tc, d->pal, u, v);
             else
                 *nearest = near;
@@ -516,8 +525,8 @@ rr_tex_level(const r3d_stage_desc_t *d, int slot, float s, float t, int linear,
     }
 
     {
-        float    fu = rr_texcoord_fx(s * (float) lw) - 0.5f;
-        float    fv = rr_texcoord_fx(t * (float) lh) - 0.5f;
+        float    fu = rr_texcoord_hold(rr_texcoord_fx(s * (float) lw), lw, d->clamp_s) - 0.5f;
+        float    fv = rr_texcoord_hold(rr_texcoord_fx(t * (float) lh), lh, d->clamp_t) - 0.5f;
         int      u0 = rr_f2i(floorf(fu));
         int      v0 = rr_f2i(floorf(fv));
         uint32_t wu = rr_f2u((fu - (float) u0) * 256.0f + 0.5f);
@@ -2219,9 +2228,9 @@ setup_stage_desc(const rage128_draw_state_t *d, int st, r3d_stage_desc_t *sd)
    conversions away. The reference uses the same expressions as
    rr_tex_level. */
 __attribute__((noinline)) static uint32_t
-weight_ref(float coord, uint32_t dim, int *raw)
+weight_ref(float coord, uint32_t dim, uint32_t wrap, int *raw)
 {
-    float fu = rr_texcoord_fx(coord * (float) dim) - 0.5f;
+    float fu = rr_texcoord_hold(rr_texcoord_fx(coord * (float) dim), dim, wrap) - 0.5f;
 
     *raw = rr_f2i(floorf(fu));
     return rr_f2u((fu - (float) *raw) * 256.0f + 0.5f);
@@ -2358,7 +2367,7 @@ weight_vectors(uint8_t *code)
                         ((weight_fn) (void *) code)(&v);
                         for (int k = 0; k < 4; k++) {
                             int raw;
-                            uint32_t w = weight_ref(v.coord[k], v.dim[k], &raw);
+                            uint32_t w = weight_ref(v.coord[k], v.dim[k], wrap, &raw);
                             int c0 = rr_tex_wrap(raw, v.dim[k], wrap);
                             int c1 = rr_tex_wrap_next(raw, v.dim[k], wrap);
                             uint32_t pixel = rr_lerp_packed(0xff000000u, 0xff000001u, w);

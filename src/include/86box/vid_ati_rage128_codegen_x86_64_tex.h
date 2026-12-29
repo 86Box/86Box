@@ -140,7 +140,8 @@
 #define R128_X64_TS_E0    184 /* qword: e0 (SysV only)                 */
 #define R128_X64_TS_E1    192 /* qword: e1 (SysV only)                 */
 #define R128_X64_TS_TRAW  200 /* dword: CI index of the last texel, or
-                                 the border color on a BORDER miss     */
+                                 its value before the TEX_MAP_AEN
+                                 override                              */
 
 #define R128_X64_TS_YUV0  R128_X64_TS_DXT0 /* pair offset, then the
                                               unclamped r              */
@@ -868,7 +869,9 @@ r128_x64_texinline_can(const rage128_draw_state_t *ds)
    PRIM_TEXTURE_CLAMP_MODE_S or PRIM_TEXTURE_CLAMP_MODE_T code (SDK:
    Texture Mapping, p. 6-41 / PDF 153, Table 6-6): 0 wrap, 1 mirror,
    2 clamp, 3 border color. BORDER returns -1 for a coordinate outside
-   the level, and the texel fetch then substitutes the border color.
+   the level, and the texel fetch then substitutes the border color. Only
+   the outer texel of a bilinear footprint gets there
+   (r128_x64_emit_texcoord_hold, r128_jit_near_hdr).
    in: coordinate in rc, level dimension (a power of two) in rn.
    out: the wrapped coordinate in rc. rs1 is scratch. */
 static void
@@ -911,6 +914,21 @@ r128_x64_emit_wrap(r128_x64_emit_t *e, uint32_t mode, int rc, int rn, int rs1)
     }
 }
 
+/* r3d_texcoord_hold for clamp mode 3: the texel coordinate in the low
+   lane of xc held to 0 to the level dimension in rn. MAXSS and MINSS
+   return their source operand when either one is a NaN, so the coordinate
+   is the source of both and a NaN stays one, as in the C's compares.
+   Clobbers xmm0 and xmm1. */
+static void
+r128_x64_emit_texcoord_hold(r128_x64_emit_t *e, int xc, int rn)
+{
+    r128_x64_cvtsi2ss_r64(e, 0, rn);
+    r128_x64_xorps(e, 1, 1);
+    r128_x64_sse_rr(e, 0xF3, 0x5F, 1, xc); /* maxss: 0 or c */
+    r128_x64_movaps_rr(e, xc, 0);
+    r128_x64_sse_rr(e, 0xF3, 0x5D, xc, 1); /* minss: n or c */
+}
+
 /* One texel fetch and decode to packed ARGB8888, as r3d_texel does for
    each inline datatype. Addressing is linear: a draw whose texture
    level must be read through the tile transform is never compiled
@@ -922,7 +940,7 @@ r128_x64_emit_wrap(r128_x64_emit_t *e, uint32_t mode, int rc, int rn, int rs1)
    in: frame offsets of u and v; R128_X64_TS_LW, R128_X64_TS_BASE,
    R128_X64_TS_MASK and R128_X64_TS_TEXP describe the level.
    out: r11d = the texel. For CI4 and CI8, R128_X64_TS_TRAW gets the
-   palette index (or the border color) for the chroma-key compare.
+   palette index for the chroma-key compare.
    Clobbers rax, rcx, rdx and r10d, plus what the decode subroutines
    clobber. */
 static void
@@ -1111,14 +1129,6 @@ border:
         r128_x64_mov_r32_imm32(e, X64_RCX, h->border);
         r128_x64_alu_r_r(e, 0x85, 0, X64_RAX, X64_RAX);
         r128_x64_cmov(e, X64_CC_S, 0, X64_R11, X64_RCX);
-        if (h->dt == 1 || h->dt == 2 || h->aone) {
-            /* The chroma-key compare value is the border color too, as
-               it is in the interpreter. The load does not change the
-               flags of the test above. */
-            r128_x64_ld(e, 0, X64_RAX, X64_RSP, R128_X64_TS_TRAW);
-            r128_x64_cmov(e, X64_CC_S, 0, X64_RAX, X64_RCX);
-            r128_x64_st(e, 0, X64_RAX, X64_RSP, R128_X64_TS_TRAW);
-        }
     }
 }
 
@@ -1192,14 +1202,14 @@ r128_x64_emit_store_tnear(r128_x64_emit_t *e, const r3d_stage_hdr_t *h)
    in: mip slot index in r11d, s in xmm14, t in xmm15 (both consumed).
    out: r11d = the filtered texel. With want_near it also stores the
    nearest texel's compare value for the chroma key (see
-   r128_x64_emit_store_tnear); on a BORDER miss that value is the border
-   color, as in the interpreter. Clobbers every scratch register of the
+   r128_x64_emit_store_tnear). Clobbers every scratch register of the
    stage. */
 static void
 r128_x64_emit_tex_level(r128_x64_emit_t *e, const rage128_draw_state_t *ds,
                         int st, int linear, int want_near, int tex_sub)
 {
     const r3d_stage_hdr_t *h      = &ds->sh[st];
+    const r3d_stage_hdr_t  hn     = r128_jit_near_hdr(h);
     int                    sd_off = (int) (st ? offsetof(r3d_texctx_t, sd1)
                                               : offsetof(r3d_texctx_t, sd0));
     int                    sl_off = sd_off + (int) offsetof(r3d_stage_desc_t, slot);
@@ -1245,14 +1255,14 @@ r128_x64_emit_tex_level(r128_x64_emit_t *e, const rage128_draw_state_t *ds,
         /* nearest: u = wrap((int)floorf(fx)) */
         r128_x64_roundss(e, 0, 14, 9);
         r128_x64_emit_cvt_i32(e);
-        r128_x64_emit_wrap(e, h->clamp_s, X64_RAX, X64_R10, X64_RCX);
+        r128_x64_emit_wrap(e, hn.clamp_s, X64_RAX, X64_R10, X64_RCX);
         r128_x64_st(e, 0, X64_RAX, X64_RSP, R128_X64_TS_UU0);
         r128_x64_roundss(e, 0, 15, 9);
         r128_x64_emit_cvt_i32(e);
         r128_x64_ld(e, 0, X64_RCX, X64_RSP, R128_X64_TS_LH);
-        r128_x64_emit_wrap(e, h->clamp_t, X64_RAX, X64_RCX, X64_RDX);
+        r128_x64_emit_wrap(e, hn.clamp_t, X64_RAX, X64_RCX, X64_RDX);
         r128_x64_st(e, 0, X64_RAX, X64_RSP, R128_X64_TS_VV0);
-        r128_x64_emit_texel(e, h, R128_X64_TS_UU0, R128_X64_TS_VV0, tex_sub);
+        r128_x64_emit_texel(e, &hn, R128_X64_TS_UU0, R128_X64_TS_VV0, tex_sub);
         if (want_near)
             r128_x64_emit_store_tnear(e, h);
         return;
@@ -1265,20 +1275,26 @@ r128_x64_emit_tex_level(r128_x64_emit_t *e, const rage128_draw_state_t *ds,
            which uses only general registers and the frame. */
         r128_x64_roundss(e, 0, 14, 9);
         r128_x64_emit_cvt_i32(e);
-        r128_x64_emit_wrap(e, h->clamp_s, X64_RAX, X64_R10, X64_RCX);
+        r128_x64_emit_wrap(e, hn.clamp_s, X64_RAX, X64_R10, X64_RCX);
         r128_x64_st(e, 0, X64_RAX, X64_RSP, R128_X64_TS_UU0);
         r128_x64_roundss(e, 0, 15, 9);
         r128_x64_emit_cvt_i32(e);
         r128_x64_ld(e, 0, X64_RCX, X64_RSP, R128_X64_TS_LH);
-        r128_x64_emit_wrap(e, h->clamp_t, X64_RAX, X64_RCX, X64_RDX);
+        r128_x64_emit_wrap(e, hn.clamp_t, X64_RAX, X64_RCX, X64_RDX);
         r128_x64_st(e, 0, X64_RAX, X64_RSP, R128_X64_TS_VV0);
-        r128_x64_emit_texel(e, h, R128_X64_TS_UU0, R128_X64_TS_VV0, tex_sub);
+        r128_x64_emit_texel(e, &hn, R128_X64_TS_UU0, R128_X64_TS_VV0, tex_sub);
         r128_x64_emit_store_tnear(e, h);
         r128_x64_ld(e, 0, X64_R10, X64_RSP, R128_X64_TS_LW); /* lw back  */
     }
 
     /* bilinear: fu = fx - 0.5, u0 = floor(fu),
        wu = (uint32_t)((fu - u0) * 256 + 0.5); the same for v */
+    if ((h->clamp_s & 3) == 3)
+        r128_x64_emit_texcoord_hold(e, 14, X64_R10);
+    if ((h->clamp_t & 3) == 3) {
+        r128_x64_ld(e, 0, X64_RAX, X64_RSP, R128_X64_TS_LH);
+        r128_x64_emit_texcoord_hold(e, 15, X64_RAX);
+    }
     r128_x64_sse_rip(e, 0xF3, 0x5C, 14, R128_X64_CP_HALFF);
     r128_x64_sse_rip(e, 0xF3, 0x5C, 15, R128_X64_CP_HALFF);
     r128_x64_roundss(e, 0, 14, 9);

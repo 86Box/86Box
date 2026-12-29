@@ -557,6 +557,24 @@ texcoord_fx(float f)
     return r;
 }
 
+/* r3d_texcoord_hold: clamp mode 3 holds a texel coordinate to 0 to n and
+   keeps a NaN, which fails both compares */
+float
+texcoord_hold(float c, uint n, uint mode)
+{
+    if ((mode & 3u) != 3u)
+        return c;
+    return c < 0.0 ? 0.0 : c > float(n) ? float(n) : c;
+}
+
+/* The address mode of a nearest fetch: a held coordinate picks the edge
+   texel wherever it leaves the map, as clamp does. */
+uint
+near_mode(uint mode)
+{
+    return (mode & 3u) == 3u ? 2u : mode;
+}
+
 /* Magnitude bits of a float, which order like the values. */
 uint
 abs_bits(float x)
@@ -598,7 +616,9 @@ cmp_fn(uint fn, uint a, uint b)
 
 /* rr_tex_wrap: the four clamp modes, 0 wrap, 1 mirror, 2 clamp, 3
    border (SDK: Texture Mapping, p. 6-41 / PDF 153). Border returns -1
-   and the caller substitutes the border color. */
+   and the caller substitutes the border color; only the outer taps of a
+   bilinear footprint get there, since texcoord_hold keeps the coordinate
+   itself on the map. */
 int
 tex_wrap(int c, int n, uint mode)
 {
@@ -883,18 +903,18 @@ tex_level(int ti, uint stg, int slot, float s, float t, bool linear,
 
     near_out = 0u;
     if (!linear || want_near) {
-        int  u = tex_wrap(sat_i32(floor(texcoord_fx(s * float(lw)))), int(lw), cls);
-        int  v = tex_wrap(sat_i32(floor(texcoord_fx(t * float(lh)))), int(lh), clt);
-        uint near = (u < 0 || v < 0) ? bord : texel(dt, s3tc, palb, stgd, base, mask, lw, u, v);
+        int  u = tex_wrap(sat_i32(floor(texcoord_fx(s * float(lw)))), int(lw), near_mode(cls));
+        int  v = tex_wrap(sat_i32(floor(texcoord_fx(t * float(lh)))), int(lh), near_mode(clt));
+        uint near = texel(dt, s3tc, palb, stgd, base, mask, lw, u, v);
 
         /* The chroma keys compare the texel as stored, as in
            r3d_tex_level: CI formats key on the raw palette index, not
            the color, and a stage with the TEX_MAP_AEN override (selector
            bit 4) keys on the texel decoded without it. */
-        if (want_near && u >= 0 && v >= 0 && (dt == 1u || dt == 2u))
+        if (want_near && (dt == 1u || dt == 2u))
             near_out = tldu8(stgd, taddr(stgd, base, mask, uint(v) * lw + uint(u)))
                 & (dt == 1u ? 0xfu : 0xffu);
-        else if (want_near && u >= 0 && v >= 0 && (dt & 0x10u) != 0u)
+        else if (want_near && (dt & 0x10u) != 0u)
             near_out = texel(dt & 0xfu, s3tc, palb, stgd, base, mask, lw, u, v);
         else
             near_out = near;
@@ -903,8 +923,8 @@ tex_level(int ti, uint stg, int slot, float s, float t, bool linear,
     }
 
     {
-        precise float fu = texcoord_fx(s * float(lw)) - 0.5;
-        precise float fv = texcoord_fx(t * float(lh)) - 0.5;
+        precise float fu = texcoord_hold(texcoord_fx(s * float(lw)), lw, cls) - 0.5;
+        precise float fv = texcoord_hold(texcoord_fx(t * float(lh)), lh, clt) - 0.5;
         int           u0 = sat_i32(floor(fu));
         int           v0 = sat_i32(floor(fv));
         precise float wuf = (fu - float(u0)) * 256.0 + 0.5;
