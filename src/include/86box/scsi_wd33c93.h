@@ -138,6 +138,8 @@ enum {
 #define WD_CMD_SEND_STATUS_COMPLETE    0x0d
 #define WD_CMD_SEND_DISCONNECT         0x0e
 #define WD_CMD_SET_IDI                 0x0f
+#define WD_CMD_SEND_STATUS             0x14
+#define WD_CMD_SEND_MESSAGE_IN         0x16
 #define WD_CMD_TRANSLATE_ADDRESS       0x18
 #define WD_CMD_TRANSFER_PAD            0x21
 #define WD_CMD_TRANSFER_INFO           0x20
@@ -218,6 +220,13 @@ typedef struct wd33c93_t {
 
     /* Bus and board-side data. */
     uint8_t bus;
+
+    /* Set by a board whose software depends on the data sheet's
+       Select-And-Transfer: polled data goes through the data register, a
+       target that ends early gives an unexpected phase interrupt, the
+       command can be resumed after one, and a disconnect interrupt follows
+       the end of the command. */
+    uint8_t full_select;
 
     /* Injected by the board layer. */
     void  *priv;
