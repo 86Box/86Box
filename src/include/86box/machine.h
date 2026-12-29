@@ -1922,6 +1922,7 @@ extern const device_t  mindset_sound_device;
 extern const device_t  keyboard_mindset_device;
 #endif
 extern int             machine_mindset_init(const machine_t *);
+extern int             machine_is_mindset(int m);
 
 /* m_tandy2k.c */
 #ifdef EMU_DEVICE_H

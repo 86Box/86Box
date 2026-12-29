@@ -12,6 +12,8 @@
  *          an external Xebec S1410 class controller, with one 17 x 512 track
  *          format and up to two drives. Its BIOS comes on a 16 KB ROM
  *          cartridge, which the system BIOS starts from slot 1 at 80000h.
+ *          The cartridge is loaded by the cartridge slots; this module only
+ *          reads its geometry type table through the cartridge resource API.
  *
  *          A4 and A5 pick one of four registers in the module's window:
  *
@@ -29,22 +31,18 @@
 #include <stdlib.h>
 #include <string.h>
 #include <86box/86box.h>
+#include <86box/cartridge.h>
 #include <86box/device.h>
 #include <86box/timer.h>
 #include <86box/hdd.h>
 #include <86box/indicator.h>
 #include <86box/io.h>
-#include <86box/mem.h>
+#include <86box/ui.h>
 #include <86box/m_mindset.h>
 #include <86box/pc98_sasi.h>
 #include <86box/plat_unused.h>
-#include <86box/rom.h>
-#include <86box/ui.h>
 
-#define MIND_HDC_ROM_EVEN   "roms/hdd/mindset/Mindset-HardDisk-Cart-LO-U3-27C64-A900.bin"
-#define MIND_HDC_ROM_ODD    "roms/hdd/mindset/Mindset-HardDisk-Cart-HI-U1-27C64-0375.bin"
-#define MIND_HDC_ROM_ADDR   0x00080000
-#define MIND_HDC_ROM_SIZE   0x4000
+#define MIND_HDC_CART_BASE  0x00080000
 
 /* The second module socket: the stereo sound module sits in the first. */
 #define MIND_HDC_PORT       0x80c0
@@ -76,14 +74,14 @@
 
 typedef struct mindset_sasi_t {
     pc98_sasi_t core;
-    rom_t       rom;
     int8_t      unit_hdd[PC98_SASI_MAX_UNITS];    /* index into hdd[], -1 = none */
     uint32_t    unit_blocks[PC98_SASI_MAX_UNITS];
-    uint8_t     type;
     uint8_t     id_mode;
     uint8_t     irq_enable;
     uint8_t     irq;
 } mindset_sasi_t;
+
+static uint8_t mind_hdc_drive_type(const mindset_sasi_t *dev);
 
 /* The system controller's output port switches every socket's window at once. */
 static mindset_sasi_t *mind_hdc;
@@ -173,7 +171,8 @@ mind_hdc_read(uint16_t port, void *priv)
             break;
 
         case 0x20:
-            ret = (MIND_HDC_SW_OPEN & ~(dev->type << 4)) | (dev->irq ? MIND_HDC_SW_IRQ : 0x00);
+            ret = (MIND_HDC_SW_OPEN & ~(mind_hdc_drive_type(dev) << 4)) |
+                  (dev->irq ? MIND_HDC_SW_IRQ : 0x00);
             break;
 
         default:
@@ -279,7 +278,19 @@ mind_hdc_drive_type(const mindset_sasi_t *dev)
     }
 
     for (uint8_t type = 0; type < MIND_HDC_TYPES; type++) {
-        const uint8_t *entry     = &dev->rom.rom[MIND_HDC_TYPE_TABLE + (type << 4)];
+        int      complete = 1;
+        uint8_t  entry[16];
+        uint32_t offset   = MIND_HDC_CART_BASE + MIND_HDC_TYPE_TABLE + (type << 4);
+
+        for (int i = 0; i < (int) sizeof(entry); i++) {
+            if (!cart_read_resource(offset + (uint32_t) i, &entry[i])) {
+                complete = 0;
+                break;
+            }
+        }
+        if (!complete)
+            continue;
+
         const uint32_t cylinders = entry[0] | (entry[1] << 8);
         const uint32_t size      = cylinders * entry[2] * MIND_HDC_SPT;
 
@@ -322,14 +333,6 @@ mind_hdc_init(UNUSED(const device_t *info))
     if (dev == NULL)
         return NULL;
 
-    if (rom_init_interleaved(&dev->rom, MIND_HDC_ROM_EVEN, MIND_HDC_ROM_ODD,
-                             MIND_HDC_ROM_ADDR, MIND_HDC_ROM_SIZE, MIND_HDC_ROM_SIZE - 1,
-                             0, MEM_MAPPING_EXTERNAL)) {
-        free(dev);
-        return NULL;
-    }
-    mem_set_mem_state_both(MIND_HDC_ROM_ADDR, MIND_HDC_ROM_SIZE, MEM_READ_EXTANY | MEM_WRITE_EXTANY);
-
     pc98_sasi_init(&dev->core, &ops);
     pc98_sasi_set_format(&dev->core, MIND_HDC_BLOCK_SIZE, MIND_HDC_SPT);
     /* The cartridge sends INITIALIZE DRIVE with eight copies of a bus status
@@ -338,7 +341,6 @@ mind_hdc_init(UNUSED(const device_t *info))
 
     memset(dev->unit_hdd, -1, sizeof(dev->unit_hdd));
     mind_hdc_attach(dev);
-    dev->type = mind_hdc_drive_type(dev);
 
     io_sethandler(MIND_HDC_PORT, MIND_HDC_PORT_SIZE,
                   mind_hdc_read, NULL, NULL,
@@ -361,14 +363,7 @@ mind_hdc_close(void *priv)
             hdd_image_close((uint8_t) dev->unit_hdd[unit]);
     }
 
-    free(dev->rom.rom);
     free(dev);
-}
-
-int
-mindset_sasi_available(void)
-{
-    return rom_present(MIND_HDC_ROM_EVEN) && rom_present(MIND_HDC_ROM_ODD);
 }
 
 const device_t mindset_sasi_device = {
@@ -379,7 +374,7 @@ const device_t mindset_sasi_device = {
     .init          = mind_hdc_init,
     .close         = mind_hdc_close,
     .reset         = mind_hdc_reset,
-    .available     = mindset_sasi_available,
+    .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = NULL

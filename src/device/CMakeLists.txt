@@ -23,7 +23,9 @@ add_library(dev OBJECT
     ast_readout.c
     board_led.c
     bugger.c
-    cartridge.c
+    cart_pcjr.c
+    cart_mindset.c
+    cart_media.c
     cassette.c
     clock_ics9xxx.c
     dell_jumper.c

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -20,6 +21,8 @@ extern "C" {
 #include <86box/media.h>
 #include <86box/runctl.h>
 }
+
+extern "C" int machine_is_mindset_stub;
 
 namespace {
 
@@ -89,6 +92,44 @@ expect_open_bus(uint32_t address)
     EXPECT_EQ(fetch_byte(address), 0xff) << "Fetch address " << address;
 }
 
+std::vector<uint8_t>
+cart_image(size_t size, size_t check_size, uint8_t seed)
+{
+    auto bytes = payload(size, seed);
+
+    bytes[0] = 0x41;
+    bytes[1] = 0x44;
+    bytes[2] = 0x15;
+    bytes[3] = 0x00;
+    bytes[4] = (check_size == 0x4000) ? 0x04 : 0x20;
+    bytes[5] = 0x00;
+    bytes[6] = 0x00;
+    bytes[7] = 0x00;
+    bytes[check_size - 2] = 0x00;
+    bytes[check_size - 1] = 0x00;
+
+    uint32_t sum = 0;
+    for (size_t i = 0; i < check_size; i += 2)
+        sum += static_cast<uint32_t>(bytes[i]) | (static_cast<uint32_t>(bytes[i + 1]) << 8);
+    const uint16_t fix = static_cast<uint16_t>(0u - (sum & 0xffff));
+    bytes[check_size - 2] = static_cast<uint8_t>(fix & 0xff);
+    bytes[check_size - 1] = static_cast<uint8_t>(fix >> 8);
+    return bytes;
+}
+
+void
+split_even_odd(const std::vector<uint8_t> &image, size_t offset, size_t length,
+               std::vector<uint8_t> &even, std::vector<uint8_t> &odd)
+{
+    const size_t half = length / 2;
+    even.resize(half);
+    odd.resize(half);
+    for (size_t i = 0; i < half; i++) {
+        even[i] = image[offset + (i * 2)];
+        odd[i]  = image[offset + (i * 2) + 1];
+    }
+}
+
 class CartridgeTest : public ::testing::Test {
 protected:
     std::filesystem::path directory;
@@ -110,7 +151,10 @@ protected:
         }
         ASSERT_FALSE(directory.empty()) << "No available cartridge test directory";
         cart_fns[0][0] = cart_fns[1][0] = 0;
+        memset(cart_fns[1], 0, sizeof(cart_fns[1]));
+        memset(cart_fns[0], 0, sizeof(cart_fns[0]));
         mappings.clear(); // A machine hard reset discards mappings before cart_reset.
+        machine_is_mindset_stub = 0;
         cart_reset();
     }
 
@@ -119,11 +163,21 @@ protected:
         cart_close(1);
         cart_close(0);
         mappings.clear();
+        machine_is_mindset_stub = 0;
         if (!directory.empty()) {
             std::error_code error;
             std::filesystem::remove_all(directory, error);
             EXPECT_FALSE(error) << error.message();
         }
+    }
+
+    void use_mindset()
+    {
+        cart_close(1);
+        cart_close(0);
+        mappings.clear();
+        machine_is_mindset_stub = 1;
+        cart_reset();
     }
 
     void write_image(const char *name, const std::vector<uint8_t> &bytes)
@@ -277,6 +331,107 @@ TEST_F(CartridgeTest, HardResetReloadsBothSlotsAfterMappingsAreDiscarded)
     ASSERT_NO_FATAL_FAILURE(expect_rom(0xe8000, second));
 }
 
+TEST_F(CartridgeTest, MindsetHardDiskRomInterleavesLooseHiLo)
+{
+    use_mindset();
+    const auto image = cart_image(0x4000, 0x4000, 17);
+    std::vector<uint8_t> lo, hi;
+    split_even_odd(image, 0, 0x4000, lo, hi);
+    ASSERT_NO_FATAL_FAILURE(write_image("LO.bin", lo));
+    ASSERT_NO_FATAL_FAILURE(write_image("HI.bin", hi));
+
+    load(0, "HI.bin");
+    ASSERT_NO_FATAL_FAILURE(expect_rom(0x80000, image));
+    expect_open_bus(0x84000);
+
+    cart_close(0);
+    load(0, "LO.bin");
+    ASSERT_NO_FATAL_FAILURE(expect_rom(0x80000, image));
+}
+
+TEST_F(CartridgeTest, MindsetVideoTitlerRequiresFullRomSet)
+{
+    use_mindset();
+    const auto image = cart_image(0x20000, 0x10000, 29);
+    std::vector<uint8_t> rom1, rom3, rom2, rom4;
+    split_even_odd(image, 0x00000, 0x10000, rom2, rom4);
+    split_even_odd(image, 0x10000, 0x10000, rom1, rom3);
+    ASSERT_NO_FATAL_FAILURE(write_image("rom1_27256.bin", rom1));
+    ASSERT_NO_FATAL_FAILURE(write_image("rom2_27256.bin", rom2));
+    ASSERT_NO_FATAL_FAILURE(write_image("rom3_27256.bin", rom3));
+    ASSERT_NO_FATAL_FAILURE(write_image("rom4_27256.bin", rom4));
+
+    load(1, "rom1_27256.bin");
+    ASSERT_NO_FATAL_FAILURE(expect_rom(0xc0000, image));
+
+    cart_close(1);
+    ASSERT_TRUE(std::filesystem::remove(directory / "rom4_27256.bin"));
+    load(1, "rom1_27256.bin");
+    EXPECT_EQ(cart_fns[1][0], '\0');
+    expect_open_bus(0xc0000);
+}
+
+TEST_F(CartridgeTest, MindsetGenericCompleteImagesLoadInBothSlots)
+{
+    use_mindset();
+    const auto hd = cart_image(0x4000, 0x4000, 41);
+    const auto vt = cart_image(0x20000, 0x10000, 43);
+    ASSERT_NO_FATAL_FAILURE(write_image("hd16.bin", hd));
+    ASSERT_NO_FATAL_FAILURE(write_image("vt128.bin", vt));
+
+    load(1, "hd16.bin");
+    ASSERT_NO_FATAL_FAILURE(expect_rom(0xc0000, hd));
+    expect_open_bus(0xc4000);
+
+    cart_close(1);
+    load(0, "vt128.bin");
+    ASSERT_NO_FATAL_FAILURE(expect_rom(0x80000, vt));
+    expect_open_bus(0xa0000);
+}
+
+TEST_F(CartridgeTest, MindsetSplitWhitelistsStayInTheirSlots)
+{
+    use_mindset();
+    const auto hd = cart_image(0x4000, 0x4000, 47);
+    std::vector<uint8_t> lo, hi;
+    split_even_odd(hd, 0, 0x4000, lo, hi);
+    ASSERT_NO_FATAL_FAILURE(write_image("LO.bin", lo));
+    ASSERT_NO_FATAL_FAILURE(write_image("HI.bin", hi));
+
+    load(1, "HI.bin");
+    EXPECT_EQ(cart_fns[1][0], '\0');
+    expect_open_bus(0xc0000);
+
+    const auto vt = cart_image(0x20000, 0x10000, 59);
+    std::vector<uint8_t> rom1, rom3, rom2, rom4;
+    split_even_odd(vt, 0x00000, 0x10000, rom2, rom4);
+    split_even_odd(vt, 0x10000, 0x10000, rom1, rom3);
+    ASSERT_NO_FATAL_FAILURE(write_image("rom1_27256.bin", rom1));
+    ASSERT_NO_FATAL_FAILURE(write_image("rom2_27256.bin", rom2));
+    ASSERT_NO_FATAL_FAILURE(write_image("rom3_27256.bin", rom3));
+    ASSERT_NO_FATAL_FAILURE(write_image("rom4_27256.bin", rom4));
+
+    load(0, "rom1_27256.bin");
+    EXPECT_EQ(cart_fns[0][0], '\0');
+    expect_open_bus(0x80000);
+}
+
+TEST_F(CartridgeTest, MindsetAccepts64KCompleteImagesInBothSlots)
+{
+    use_mindset();
+    const auto image = cart_image(0x10000, 0x10000, 53);
+    ASSERT_NO_FATAL_FAILURE(write_image("rom64.bin", image));
+
+    load(0, "rom64.bin");
+    ASSERT_NO_FATAL_FAILURE(expect_rom(0x80000, image));
+    expect_open_bus(0x90000);
+
+    cart_close(0);
+    load(1, "rom64.bin");
+    ASSERT_NO_FATAL_FAILURE(expect_rom(0xc0000, image));
+    expect_open_bus(0xd0000);
+}
+
 } // namespace
 
 extern "C" {
@@ -312,6 +467,59 @@ void ui_sb_update_icon_state(int, int) {}
 void runctl_sync_pause(void) {}
 void runctl_sync_resume(void) {}
 void media_changed(media_kind_t kind, int) { EXPECT_EQ(kind, MEDIA_CARTRIDGE); }
+
+int machine_is_mindset_stub = 0;
+
+int
+machine_is_mindset(int)
+{
+    return machine_is_mindset_stub;
+}
+
+int
+plat_dir_list_files(const char *path, char ***names)
+{
+    std::error_code          error;
+    std::vector<std::string> list;
+
+    *names = nullptr;
+    std::filesystem::directory_iterator it(path, error);
+    if (error)
+        return -1;
+    for (const auto &entry : it) {
+        if (!entry.is_regular_file(error)) {
+            error.clear();
+            continue;
+        }
+        list.push_back(entry.path().filename().string());
+    }
+    if (list.empty())
+        return 0;
+    *names = (char **) std::malloc(list.size() * sizeof(char *));
+    if (*names == nullptr)
+        return -1;
+    for (size_t i = 0; i < list.size(); i++) {
+        const size_t len = list[i].size() + 1;
+        (*names)[i] = (char *) std::malloc(len);
+        if ((*names)[i] == nullptr) {
+            for (size_t j = 0; j < i; j++)
+                std::free((*names)[j]);
+            std::free(*names);
+            *names = nullptr;
+            return -1;
+        }
+        std::memcpy((*names)[i], list[i].c_str(), len);
+    }
+    return (int) list.size();
+}
+
+void
+plat_dir_free_list(char **names, int count)
+{
+    for (int i = 0; i < count; i++)
+        std::free(names[i]);
+    std::free(names);
+}
 
 void(pclog_ex)(const char *format, va_list args)
 {
