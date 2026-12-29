@@ -94,7 +94,7 @@ uint8_t i2c_gpio_get_sda(void *dev_handle) { abort(); }
 void i2c_gpio_set(void *dev_handle, uint8_t scl, uint8_t sda) { abort(); }
 int rom_present(const char *fn) { abort(); }
 uint8_t svga_in(uint16_t addr, void *priv) { abort(); }
-void svga_out(uint16_t addr, uint8_t val, void *priv) { abort(); }
+void svga_out(uint16_t addr, uint8_t val, void *priv) { }
 uint8_t svga_read_linear(uint32_t addr, void *priv) { abort(); }
 uint16_t svga_readw_linear(uint32_t addr, void *priv) { abort(); }
 uint32_t svga_readl_linear(uint32_t addr, void *priv) { abort(); }
@@ -128,8 +128,8 @@ void mem_mapping_set_handler(mem_mapping_t *map, uint8_t (*read_b)(uint32_t addr
                              void (*write_w)(uint32_t addr, uint16_t val, void *priv),
                              void (*write_l)(uint32_t addr, uint32_t val, void *priv)) { abort(); }
 void mem_mapping_set_write_l_run(mem_mapping_t *map, uint32_t (*write_l_run)(uint32_t addr, const uint32_t *src, uint32_t n, void *priv)) { abort(); }
-void svga_recalctimings(svga_t *svga) { abort(); }
-void svga_set_ramdac_type(svga_t *svga, int type) { abort(); }
+void svga_recalctimings(svga_t *svga) { }
+void svga_set_ramdac_type(svga_t *svga, int type) { }
 int svga_vert_int_active(const svga_t *svga) { abort(); }
 void svga_vert_int_crtc_write(svga_t *svga) { abort(); }
 void svga_render_blank(svga_t *svga) { abort(); }
@@ -580,6 +580,44 @@ test_lpb_new_hdecim(void)
     }
 }
 
+static void
+crtc_w(uint8_t reg, uint8_t val)
+{
+    s3_virge_out(0x3d4, reg, &virge);
+    s3_virge_out(0x3d5, val, &virge);
+}
+
+/* CR3A bit 4 selects the 8 bpp picture by itself and leaves GR05 alone (DB019-B p. 18-10), as in vid_s3.c. */
+static void
+test_enhanced_256(void)
+{
+    static const uint8_t gr05[] = { 0x00, 0x10, 0x40 };
+
+    for (size_t c = 0; c < NUM_CHIPS; c++) {
+        int ok = 1;
+
+        for (size_t i = 0; i < sizeof(gr05); i++) {
+            reset_engine(chips[c].chip);
+            virge.svga.priv       = &virge;
+            virge.svga.miscout    = 0x01;
+            virge.svga.crtc[0x38] = 0x48;
+            virge.svga.bpp        = 8;
+            virge.svga.gdcreg[5]  = gr05[i];
+
+            crtc_w(0x3a, 0x15);
+            virge.svga.render = NULL;
+            s3_virge_recalctimings(&virge.svga);
+            ok &= (virge.svga.gdcreg[5] == gr05[i]) && !virge.svga.lowres && (virge.svga.render == svga_render_8bpp_highres);
+
+            crtc_w(0x3a, 0x05);
+            virge.svga.render = NULL;
+            s3_virge_recalctimings(&virge.svga);
+            ok &= (virge.svga.gdcreg[5] == gr05[i]) && virge.svga.lowres && (virge.svga.render == NULL);
+        }
+        report("CR3A", "bit 4", chips[c].name, ok);
+    }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -590,6 +628,7 @@ main(int argc, char **argv)
     test_own_mode_uv();
     test_own_mode_log_d();
     test_lpb_new_hdecim();
+    test_enhanced_256();
 
     if (failures)
         printf("%d failed\n", failures);
