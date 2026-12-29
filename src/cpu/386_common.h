@@ -56,8 +56,6 @@
 #    define do_mmut_ww(s, a, b)     do_mmutranslate_2386((s) + (a), b, 2, 1)
 #    define do_mmut_wl(s, a, b)     do_mmutranslate_2386((s) + (a), b, 4, 1)
 #else
-extern void writememll_split_words(uint32_t addr, uint32_t val);
-
 /* No test for debug register breakpoints is needed on the fast paths: while
    one is armed no page is entered into the lookup tables, so every access
    takes the slow path, which makes the check (cpu_dr7_update()). */
@@ -902,21 +900,6 @@ seteaq(uint64_t v)
         do {                                                                                  \
             if (cpu_mod != 3) {                                                               \
                 CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \
-                const uint32_t addr = easeg + cpu_state.eaaddr;                               \
-                if (((addr & 0xfff) > 0xffc) && (!!(cr0 >> 31) != !!cpu_old_paging)) {        \
-                    uint32_t phys[4];                                                         \
-                                                                                              \
-                    /* Check both pages before committing the first word of XCHG. */          \
-                    high_page = 0;                                                            \
-                    do_mmutranslate_2386(addr, phys, 2, 1);                                   \
-                    if (!cpu_state.abrt)                                                      \
-                        do_mmutranslate_2386(addr + 2, &phys[2], 2, 1);                       \
-                    if (!cpu_state.abrt)                                                      \
-                        writememwl_no_mmut_2386(addr, phys, v);                               \
-                    if (!cpu_state.abrt)                                                      \
-                        writememwl_no_mmut_2386(addr + 2, &phys[2], v >> 16);                 \
-                    break;                                                                    \
-                }                                                                             \
                 writememwl_2386(easeg + cpu_state.eaaddr, v);                                 \
                 if (!cpu_state.abrt) {                                                        \
                     writememwl_2386(easeg + cpu_state.eaaddr + 2, v >> 16);                   \
@@ -1088,11 +1071,6 @@ seteaq(uint64_t v)
         do {                                                                                  \
             if (cpu_mod != 3) {                                                               \
                 CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \
-                const uint32_t addr = easeg + cpu_state.eaaddr;                               \
-                if (((addr & 0xfff) > 0xffc) && (cr0 >> 31)) {                                \
-                    writememll_split_words(addr, v);                                          \
-                    break;                                                                    \
-                }                                                                             \
                 if (eal_w)                                                                    \
                     *eal_w = v;                                                               \
                 else {                                                                        \
