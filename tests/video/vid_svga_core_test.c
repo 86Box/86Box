@@ -512,6 +512,76 @@ run_two_cards(void)
     return failed;
 }
 
+/* A line has to be drawn when any page of display memory that it shows has
+   changed: 1600 pixels of 24 or 32 bits can touch three, and a line can go on
+   at the start of display memory. */
+static int
+run_changed_pages(void)
+{
+    static const struct {
+        const char *name;
+        void (*render)(svga_t *svga);
+        int bytes;
+    } kinds[] = {
+        { "svga_render_15bpp_highres",    svga_render_15bpp_highres,    2 },
+        { "svga_render_16bpp_highres",    svga_render_16bpp_highres,    2 },
+        { "svga_render_24bpp_highres",    svga_render_24bpp_highres,    3 },
+        { "svga_render_32bpp_highres",    svga_render_32bpp_highres,    4 },
+        { "svga_render_ABGR8888_highres", svga_render_ABGR8888_highres, 4 },
+        { "svga_render_RGBA8888_highres", svga_render_RGBA8888_highres, 4 }
+    };
+    static const int      widths[]  = { 640, 1024, 1280, 1600, 1920 };
+    static const uint32_t starts[]  = { 0x10000, 0x10700, 0x10ffc, 0xfe800, 0xffffc };
+    const renderer_t      r         = { "", NULL, NULL };
+    const uint32_t        mask      = 0xfffff;
+    svga_t               *svga      = &card[CUR];
+    static svga_t         saved;
+
+    memcpy(&saved, svga, sizeof(svga_t));
+    rng = case_seed(0);
+    random_render_state(svga, &r);
+    svga->displine          = 1;
+    svga->y_add             = 0;
+    svga->x_add             = 8;
+    svga->scrollcache       = 0;
+    svga->vram_display_mask = mask;
+    svga->vram_mask         = mask;
+    svga->fullchange        = 0;
+    svga->force_dword_mode  = 0;
+    svga->fb_only           = 1;
+    svga_recalc_remap_func(svga);
+
+    for (int n = 0; n < (6 * 5 * 5 * 2); n++) {
+        const int      k         = n % 6;
+        const uint32_t start     = starts[(n / 6) % 5];
+        uint8_t        shown[256] = { 0 };
+
+        svga->hdisp          = widths[(n / 30) % 5];
+        svga->force_old_addr = n / 150;
+        for (int i = 0; i < (svga->hdisp * kinds[k].bytes); i++)
+            shown[((start + i) & mask) >> 12] = 1;
+
+        /* No page, then each on its own. */
+        for (int page = -1; page < 256; page++) {
+            memset(svga->changedvram, 0, (MAX_VRAM >> 12) + SPARE_PAGES);
+            if (page >= 0)
+                svga->changedvram[page] = 1;
+            svga->memaddr       = start;
+            svga->lastline_draw = -1;
+            kinds[k].render(svga);
+            if ((page < 0) ? (svga->lastline_draw != -1) : (shown[page] && (svga->lastline_draw != 1))) {
+                printf("FAIL %s: %d pixels at %05x, force_old_addr %d, changed page %d: %s\n", kinds[k].name, svga->hdisp, start,
+                       svga->force_old_addr, page, (page < 0) ? "drawn" : "not drawn");
+                memcpy(svga, &saved, sizeof(svga_t));
+                return 1;
+            }
+        }
+    }
+    memcpy(svga, &saved, sizeof(svga_t));
+    printf("ok   lines are drawn for every changed page they show\n");
+    return 0;
+}
+
 static int
 run_lut(void)
 {
@@ -553,6 +623,7 @@ run_renderers(void)
     if (!only) {
         failed += run_24bpp_remap();
         failed += run_two_cards();
+        failed += run_changed_pages();
         failed += run_lut();
     }
 
