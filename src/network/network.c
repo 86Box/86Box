@@ -684,6 +684,21 @@ network_close(void)
 }
 
 /*
+ * Prepare for a hard reset, before the machine is initialized.
+ *
+ * An on-board controller is attached with the machine, and it is the first
+ * network card. After the previous network_reset(), both numbers are still
+ * those that follow from the last card. The SLiRP networks are only counted
+ * from here, so that each card and modem gets one of its own.
+ */
+void
+network_pre_reset(void)
+{
+    net_card_current = 0;
+    slirp_card_num   = 2;
+}
+
+/*
  * Reset the network card(s).
  *
  * This function is called each time the system is reset,
@@ -697,7 +712,6 @@ network_reset(void)
     ui_sb_update_icon(SB_NETWORK, 0);
     ui_sb_update_icon_write(SB_NETWORK, 0);
 
-    slirp_card_num = 2;
 #ifdef ENABLE_NETWORK_LOG
     network_dump_mutex = thread_create_mutex();
 #endif
