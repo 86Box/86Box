@@ -194,7 +194,7 @@ hard_reset(int onboard)
 }
 
 static void
-check_cards(int onboard)
+check_cards(void)
 {
     CHECK(cards[1]->card_num == 0);
     CHECK(cards[1]->host_drv.priv == &slirp_net);
@@ -205,10 +205,9 @@ check_cards(int onboard)
     CHECK(cards[4]->card_num == 3);
     CHECK(cards[4]->host_drv.priv == &slirp_net);
 
-    /* The networks are the same after each reset. network_reset() counts from 2
-       again, so an on-board controller shares its number with the next card. */
+    /* Each card has a SLiRP network of its own, the same after each reset. */
     CHECK(slirp_nets[0] == 2);
-    CHECK(slirp_nets[3] == (onboard ? 2 : 3));
+    CHECK(slirp_nets[3] == 3);
 
     /* A card without a network is disconnected; the others are not. */
     CHECK(network_is_connected(0));
@@ -233,7 +232,7 @@ main(void)
             net_cards_conf[0].device_num = NET_INTERNAL;
         for (int i = 0; i < 3; i++) {
             hard_reset(onboard);
-            check_cards(onboard);
+            check_cards();
         }
     }
 
