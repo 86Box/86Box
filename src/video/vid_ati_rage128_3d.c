@@ -89,8 +89,10 @@ rage128_3d_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
         case RAGE128_SCALE_3D_CNTL:        *val = dev->t3d.scale_3d_cntl; return 1;
         case RAGE128_SCALE_3D_DATATYPE:    *val = dev->t3d.scale_3d_datatype; return 1;
         case RAGE128_COMPOSITE_SHADOW_ID:  *val = dev->t3d.composite_shadow_id; return 1;
-        case RAGE128_CLR_CMP_CLR_3D:       *val = dev->t3d.clr_cmp_clr_3d; return 1;
-        case RAGE128_CLR_CMP_MSK_3D:       *val = dev->t3d.clr_cmp_msk_3d; return 1;
+        case RAGE128_CLR_CMP_CLR_3D:
+        case RAGE128_TEX_CLR_CMP_CLR_C:    *val = dev->t3d.clr_cmp_clr_3d; return 1;
+        case RAGE128_CLR_CMP_MSK_3D:
+        case RAGE128_TEX_CLR_CMP_MSK_C:    *val = dev->t3d.clr_cmp_msk_3d; return 1;
         case RAGE128_SETUP_CNTL:           *val = dev->t3d.setup_cntl; return 1;
         case RAGE128_WINDOW_XY_OFFSET:     *val = dev->t3d.window_xy_offset; return 1;
         case RAGE128_SETUP_CNTL_PM4:       *val = dev->t3d.setup_cntl_pm4; return 1;
@@ -99,8 +101,6 @@ rage128_3d_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
         case RAGE128_Z_STEN_CNTL_C:        *val = dev->t3d.z_sten_cntl; return 1;
         case RAGE128_TEX_CNTL_C:           *val = dev->t3d.tex_cntl; return 1;
         case RAGE128_MISC_3D_STATE_CNTL:   *val = dev->t3d.misc_3d_state_cntl; return 1;
-        case RAGE128_TEX_CLR_CMP_CLR_C:    *val = dev->t3d.tex_clr_cmp_clr; return 1;
-        case RAGE128_TEX_CLR_CMP_MSK_C:    *val = dev->t3d.tex_clr_cmp_msk; return 1;
         case RAGE128_FOG_COLOR_C:          *val = dev->t3d.fog_color; return 1;
         case RAGE128_PRIM_TEX_CNTL_C:      *val = dev->t3d.prim_tex_cntl; return 1;
         case RAGE128_PRIM_TEX_COMBINE_CNTL_C: *val = dev->t3d.prim_tex_combine_cntl; return 1;
@@ -205,8 +205,17 @@ rage128_3d_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
             MERGE(dev->t3d.composite_shadow_id);
             dev->t3d.composite_shadow_id &= RAGE128_SHADOW_ID_WMASK;
             return 1;
-        case RAGE128_CLR_CMP_CLR_3D:       MERGE(dev->t3d.clr_cmp_clr_3d); return 1;
-        case RAGE128_CLR_CMP_MSK_3D:       MERGE(dev->t3d.clr_cmp_msk_3d); return 1;
+        /* The texture color key and its mask, one register each at two
+           addresses, so the last write through either wins. That is
+           modeled: the CCE 3D supplement gives the fields of
+           TEXTURE_CLR_CMP_CLR_C (0x1ca4) and TEXTURE_CLR_CMP_MSK_C
+           (0x1ca8) the names of the registers at 0x1a24 and 0x1a28,
+           CLR_CMP_CLR_3D and CLR_CMP_MSK_3D. In captured traffic the
+           Windows drivers write the key only at 0x1ca4 and 0x1ca8. */
+        case RAGE128_CLR_CMP_CLR_3D:
+        case RAGE128_TEX_CLR_CMP_CLR_C:    MERGE(dev->t3d.clr_cmp_clr_3d); return 1;
+        case RAGE128_CLR_CMP_MSK_3D:
+        case RAGE128_TEX_CLR_CMP_MSK_C:    MERGE(dev->t3d.clr_cmp_msk_3d); return 1;
         case RAGE128_SETUP_CNTL:           MERGE(dev->t3d.setup_cntl); return 1;
         case RAGE128_WINDOW_XY_OFFSET:     MERGE(dev->t3d.window_xy_offset); return 1;
         case RAGE128_DRAW_LINE_POINT:
@@ -221,8 +230,6 @@ rage128_3d_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
         case RAGE128_Z_STEN_CNTL_C:        MERGE(dev->t3d.z_sten_cntl); return 1;
         case RAGE128_TEX_CNTL_C:           MERGE(dev->t3d.tex_cntl); return 1;
         case RAGE128_MISC_3D_STATE_CNTL:   MERGE(dev->t3d.misc_3d_state_cntl); return 1;
-        case RAGE128_TEX_CLR_CMP_CLR_C:    MERGE(dev->t3d.tex_clr_cmp_clr); return 1;
-        case RAGE128_TEX_CLR_CMP_MSK_C:    MERGE(dev->t3d.tex_clr_cmp_msk); return 1;
         case RAGE128_FOG_COLOR_C:          MERGE(dev->t3d.fog_color); return 1;
         case RAGE128_PRIM_TEX_CNTL_C:      MERGE(dev->t3d.prim_tex_cntl); return 1;
         case RAGE128_PRIM_TEX_COMBINE_CNTL_C: MERGE(dev->t3d.prim_tex_combine_cntl); return 1;
@@ -1338,7 +1345,7 @@ r3d_tex_level(rage128_t *dev, const rage128_raster_state_t *rs, int st,
         u    = r3d_tex_wrap(r3d_f2i(floorf(r3d_texcoord_fx(s * (float) lw))), lw, d->clamp_s);
         v    = r3d_tex_wrap(r3d_f2i(floorf(r3d_texcoord_fx(t * (float) lh))), lh, d->clamp_t);
         near = (u < 0 || v < 0) ? border : r3d_texel(texbase, basesel, masksel, lw, tilesel, d->dt, d->amask, d->s3tc, d->pal, u, v);
-        /* The chroma keys hold raw texel bits, so the compare sees the
+        /* The chroma key holds raw texel bits, so the compare sees the
            texel as stored. CI formats key on the raw palette index, not
            the color. Other formats key on the texel before the TEX_MAP_AEN
            override: with that bit clear the texture alpha is "assumed to
@@ -1918,7 +1925,7 @@ r3d_tex_combine(const r3d_comb_desc_t *cd, float col[4], float tr, float tg,
     }
 }
 
-/* The per-pixel texture stages: sampling, chroma keys, the two combine
+/* The per-pixel texture stages: sampling, chroma key, the two combine
    stages and texture lighting. It is a separate function so that JIT
    spans which do not carry their own texture code call this same code,
    and so produce the same pixels as the interpreter. col carries the
@@ -1990,24 +1997,20 @@ rage128_texstage_run(void *tcv, float w0, float w1, float w2, float *col)
         /* Texture chroma key, MISC_3D_STATE_CNTL_REG CLR_CMP_FCN_3D
            [31:30] (CCE 3D supplement, MISC_3D_STATE_CNTL_REG), modeled
            as discarding the pixel when the compare is true: 2 discards
-           when the texel differs from CLR_CMP_CLR_3D (0x1a24) and 3
-           when it matches, both under CLR_CMP_MSK_3D (0x1a28), using
-           the nearest texel before filtering. A zero mask disables the
-           compare. The documents do not say what a zero mask does, but
-           the Windows 98 Direct3D driver runs code 3 with mask 0 and
-           key 0 on ordinary textured draws, and read literally that
-           would match, and discard, every texel. */
+           when the texel differs from CLR_CMP_CLR_3D and 3 when it
+           matches, both under CLR_CMP_MSK_3D, using the nearest texel
+           before filtering. A zero mask compares no bits, so every
+           texel matches. When the key is on at all is decided in
+           r3d_draw_state_derive. */
         if (ds->ck3d_on) {
             int eq = (tnear & ds->ck3d_msk) == (ds->ck3d_clr & ds->ck3d_msk);
 
             if (ds->ckfn == 3 ? eq : !eq)
                 return 0;
         }
-        /* The second chroma key: TEX_CNTL_C TEX_CHROMA_KEY_EN (bit 12)
-           with TEXTURE_CLR_CMP_CLR_C and TEXTURE_CLR_CMP_MSK_C (CCE 3D
-           supplement). It has no function field, so it is modeled as
-           reject on a masked match, with a zero mask disabling it as for
-           the first key. */
+        /* A second compare, reject on a masked match, that every lane
+           implements. The chip's one key is the compare above, so
+           r3d_draw_state_derive leaves this one off. */
         if (ds->ckc_on) {
             if ((tnear & ds->ckc_msk) == (ds->ckc_clr & ds->ckc_msk))
                 return 0;
@@ -2054,7 +2057,7 @@ rage128_texstage_run(void *tcv, float w0, float w1, float w2, float *col)
         /* Per-pixel LOD for the secondary stage: the same measure as
            the primary stage, over the gradients of the coordinate set
            sel picks and of the stage's W, scaled to the secondary
-           texture's size. The chroma keys compare only the primary
+           texture's size. The chroma key compares only the primary
            texel, so no nearest texel is fetched here (NULL). */
         if (ds->need_lod2) {
             float gsx = sel ? tc->dS2dx : tc->dSdx, gsy = sel ? tc->dS2dy : tc->dSdy;
@@ -5075,36 +5078,40 @@ r3d_draw_state_derive(rage128_raster_state_t *rs)
     r3d_comb_crack(rs->t3d.prim_tex_combine_cntl, &ds->comb[0]);
     r3d_comb_crack(rs->t3d.sec_tex_combine_cntl, &ds->comb[1]);
 
-    /* The chroma keys compare the primary stage's nearest texel before
-       filtering; when both are off, r3d_tex_level need not fetch it.
-       There are two separate keys. The first is MISC_3D_STATE_CNTL_REG
-       CLR_CMP_FCN_3D with the key at 0x1a24 (CLR_CMP_CLR_3D) and the
-       mask at 0x1a28 (CLR_CMP_MSK_3D), which the Windows 98 Direct3D
-       driver uses. The second is TEX_CNTL_C TEX_CHROMA_KEY_EN (bit 12)
-       with TEXTURE_CLR_CMP_CLR_C at 0x1ca4 and TEXTURE_CLR_CMP_MSK_C at
-       0x1ca8 (CCE 3D supplement). A
-       zero mask disables either key (see rage128_texstage_run). The keys
+    /* The chroma key compares the primary stage's nearest texel before
+       filtering; when the key is off, r3d_tex_level need not fetch it.
+       There is one key and one mask, each writable at two addresses (see
+       rage128_3d_reg_write). The key is modeled as active only when
+       TEX_CNTL_C TEX_CHROMA_KEY_EN (bit 12, "Turns on chroma key
+       compare"; CCE 3D supplement, TEX_CNTL_C) is set and
+       MISC_3D_STATE_CNTL_REG CLR_CMP_FCN_3D selects a function: in
+       captured traffic the Windows Direct3D drivers set both on a keyed
+       draw, and leave function 3 with key 0 and mask 0 but bit 12 clear
+       on ordinary textured draws. The mask only picks the bits to
+       compare: with mask 0 every texel matches, so function 3 discards
+       them all and function 2 none, which is modeled. The registers
        hold raw texel bits, so key and mask are converted here into the
-       ARGB8888 form the compare sees (r3d_ck_to_argb). CLR_CMP_FCN_3D 1,
-       "True", is modeled as a compare that always matches, so every
-       texel is discarded; it is done as code 3 with key 0 and mask 0 so
-       the same compare code handles it. No driver seen here uses it. */
+       ARGB8888 form the compare sees (r3d_ck_to_argb); a zero mask stays
+       zero, because some conversions add opaque alpha or an offset.
+       CLR_CMP_FCN_3D 1, "True", is modeled as a compare that always
+       matches, so every texel is discarded; it is done as code 3 with
+       key 0 and mask 0 so the same compare code handles it. No driver
+       seen here uses it. */
     ds->ckfn    = (misc >> 30) & 3;
-    ds->ck3d_on = (ds->ckfn == 1 && ds->tex_en)
-        || (ds->ckfn >= 2 && rs->t3d.clr_cmp_msk_3d != 0);
-    ds->ckc_on  = ((tc >> 12) & 1) && rs->t3d.tex_clr_cmp_msk != 0;
-    ds->need_ck = ds->ck3d_on || ds->ckc_on;
-    if (ds->tex_en) {
+    ds->ck3d_on = ds->tex_en && ((tc >> 12) & 1) && ds->ckfn != 0;
+    ds->ckc_on  = 0; /* the lanes' second compare has no register behind it */
+    ds->need_ck = ds->ck3d_on;
+    if (ds->ck3d_on) {
         if (ds->ckfn == 1) {
             ds->ckfn     = 3;
             ds->ck3d_clr = 0;
             ds->ck3d_msk = 0;
         } else {
             ds->ck3d_clr = r3d_ck_to_argb(ds->sh[0].dt, rs->t3d.clr_cmp_clr_3d);
-            ds->ck3d_msk = r3d_ck_to_argb(ds->sh[0].dt, rs->t3d.clr_cmp_msk_3d);
+            ds->ck3d_msk = rs->t3d.clr_cmp_msk_3d
+                ? r3d_ck_to_argb(ds->sh[0].dt, rs->t3d.clr_cmp_msk_3d)
+                : 0;
         }
-        ds->ckc_clr = r3d_ck_to_argb(ds->sh[0].dt, rs->t3d.tex_clr_cmp_clr);
-        ds->ckc_msk = r3d_ck_to_argb(ds->sh[0].dt, rs->t3d.tex_clr_cmp_msk);
     }
 
     /* CONSTANT_COLOR_C (0x1d34) as floats for the combine's constant

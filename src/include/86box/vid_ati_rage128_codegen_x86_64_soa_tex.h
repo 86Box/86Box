@@ -507,8 +507,8 @@ r128_x64_soa_tex_gsplat(r128_x64_emit_t *e, int xd, int off)
      The interpreter discards the pixel when the compare is true. The
      draw state turns code 1 into code 3 with key and mask 0, so only
      codes 2 and 3 reach here.
-   - ckc: the texture chroma key (xf86-video-r128 macro
-     R128_TEX_CHROMA_KEY_ENABLE), which discards on equal.
+   - ckc: a second compare, which discards on equal. The draw state
+     leaves it off, since the chip has one key.
 
    The lanes that pass are ANDed into the lane cover mask at
    R128_X64_SP_KMASK, so a discarded lane neither stores nor widens the

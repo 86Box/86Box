@@ -1642,8 +1642,8 @@ r128_x64_tex_sample(const r128_x64_tex_t *t)
      MISC_3D_STATE_CNTL_REG, p. 3-260 / PDF 278). The interpreter
      rejects the pixel when the compare is true, and its draw-state
      setup turns code 1 into code 3 with key and mask 0.
-   - the TEX_CNTL_C chroma key (R128_TEX_CHROMA_KEY_ENABLE in
-     xf86-video-r128) rejects on a masked match.
+   - ckc rejects on a masked match; the draw-state setup leaves it off,
+     since the chip has one key.
    A reject jumps to the pixel-skip path. Only rax and rcx are used, so
    the texel in r11d is kept. */
 static void

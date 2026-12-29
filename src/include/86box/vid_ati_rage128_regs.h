@@ -1471,8 +1471,8 @@
 #define RAGE128_MISC_3D_STATE_CNTL   0x1ca0 /* alpha reference, blend factors, fog table
                                                select (RRG: MISC_3D_STATE_CNTL_REG,
                                                p. 3-256 / PDF 274) */
-#define RAGE128_TEX_CLR_CMP_CLR_C    0x1ca4
-#define RAGE128_TEX_CLR_CMP_MSK_C    0x1ca8
+#define RAGE128_TEX_CLR_CMP_CLR_C    0x1ca4 /* the same registers as 0x1a24 and */
+#define RAGE128_TEX_CLR_CMP_MSK_C    0x1ca8 /* 0x1a28 (modeled) */
 #define RAGE128_FOG_COLOR_C          0x1cac /* blue [7:0], green [15:8], red [23:16] */
 #define RAGE128_PRIM_TEX_CNTL_C      0x1cb0
 #define RAGE128_PRIM_TEX_COMBINE_CNTL_C 0x1cb4

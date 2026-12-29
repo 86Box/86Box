@@ -1536,8 +1536,8 @@ pixel(int si, int ti, uint i)
                    stencil update, so a keyed-out pixel changes nothing.
                    Bit 0 of ck_ctl enables the CLR_CMP_FCN_3D key, where
                    bit 2 set rejects on equal (function 3) and clear on
-                   not equal (function 2); bit 1 enables the texture
-                   color-compare key, which rejects on equal. */
+                   not equal (function 2); bit 1 enables the second
+                   compare, which rejects on equal. */
                 if ((DS(ti).ck_ctl & 1u) != 0u) {
                     bool eq = (tnear & DS(ti).ck3d_msk)
                            == (DS(ti).ck3d_clr & DS(ti).ck3d_msk);

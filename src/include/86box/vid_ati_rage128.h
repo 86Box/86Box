@@ -1089,8 +1089,6 @@ typedef struct rage128_t {
         uint32_t z_sten_cntl;
         uint32_t tex_cntl;
         uint32_t misc_3d_state_cntl;
-        uint32_t tex_clr_cmp_clr;
-        uint32_t tex_clr_cmp_msk;
         uint32_t fog_color;
         uint32_t prim_tex_cntl;
         uint32_t prim_tex_combine_cntl;
@@ -1970,7 +1968,8 @@ typedef struct rage128_draw_state_t {
     int             wrap_s1, wrap_t1;
     r3d_stage_hdr_t sh[2];
     r3d_comb_desc_t comb[2];
-    /* chroma keys, permuted into converted-texel space */
+    /* chroma key (ck3d) and the lanes' second compare (ckc, never
+       enabled by a register), permuted into converted-texel space */
     int      need_ck, ck3d_on, ckc_on;
     uint32_t ckfn;
     uint32_t ck3d_clr, ck3d_msk, ckc_clr, ckc_msk;

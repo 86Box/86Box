@@ -1597,9 +1597,10 @@ r128_a64_tex_sample(const r128_a64_tex_t *t)
    is true: code 3 "Texel = CLR_CMP_CLR_3D", code 2 "Texel !=
    CLR_CMP_CLR_3D" (RRG: MISC_3D_STATE_CNTL_REG, p. 3-260 / PDF 278).
    The draw state turns code 1 ("True") into code 3 with a zero key and
-   mask, so every texel matches. The R128_TEX_CHROMA_KEY_ENABLE key
-   rejects on a match. A reject is a branch on the caller's skip list.
-   Only w29 and w30 are used, so the texel in w27 survives. */
+   mask, so every texel matches. The ckc compare rejects on a match; the
+   draw state leaves it off, since the chip has one key. A reject is a
+   branch on the caller's skip list. Only w29 and w30 are used, so the
+   texel in w27 survives. */
 static void
 r128_a64_tex_ck(const r128_a64_tex_t *t)
 {

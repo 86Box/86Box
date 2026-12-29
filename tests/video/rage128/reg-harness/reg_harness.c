@@ -245,6 +245,9 @@ vectors_reset_state(rage128_t *dev)
     /* PM4_VC_FPU_SETUP resets to 0 in every field (CCE 3D supplement,
        PM4_VC_FPU_SETUP: both culling functions 0 = cull, solid shading). */
     check32("3d reset: reset PM4_VC_FPU_SETUP = 0", rd(dev, RAGE128_PM4_VC_FPU_SETUP), 0x00000000);
+    check_true("3d reset: color key and mask 0 at both address pairs",
+               rd(dev, 0x1a24) == 0 && rd(dev, 0x1a28) == 0
+                   && rd(dev, 0x1ca4) == 0 && rd(dev, 0x1ca8) == 0);
 
     /* BUS_CNTL write-only strobes [2:1] read back 0. */
     wr(dev, RAGE128_BUS_CNTL, RAGE128_BUS_CNTL_DEFAULT | 0x00000006);
@@ -6002,6 +6005,19 @@ vectors_pio_ingress(rage128_t *dev)
     check32("pm4: the paired PACKET0 reaches the parser",
             rd(dev, RAGE128_GUI_SCRATCH_REG0), 0xa6140001);
 
+    /* The 3D color key and mask written by a PACKET0 at either address
+       pair land in the same two registers. */
+    pio_submit(dev, (const uint32_t[]) { 0x00010729u, 0x01020304u, 0x05060708u }, 3);
+    rr_quiesce(dev);
+    check_true("pm4: PACKET0 to 0x1ca4/0x1ca8 loads the key at 0x1a24/0x1a28",
+               rd(dev, 0x1a24) == 0x01020304u && rd(dev, 0x1a28) == 0x05060708u);
+    pio_submit(dev, (const uint32_t[]) { 0x00010689u, 0x0a0b0c0du, 0x0e0f1011u }, 3);
+    rr_quiesce(dev);
+    check_true("pm4: PACKET0 to 0x1a24/0x1a28 loads the key at 0x1ca4/0x1ca8",
+               rd(dev, 0x1ca4) == 0x0a0b0c0du && rd(dev, 0x1ca8) == 0x0e0f1011u);
+    pio_submit(dev, (const uint32_t[]) { 0x00010729u, 0, 0 }, 3);
+    rr_quiesce(dev);
+
     /* A 4-dword packet across two pairs: between them the executor
        waits mid-packet, busy with the whole region free. */
     wr(dev, RAGE128_PM4_FIFO_DATA_EVEN, PIO_HDR3);
@@ -10096,13 +10112,17 @@ vectors_buddy_light(rage128_t *dev)
 }
 
 /* ------------------------------------------------------------------ */
-/* Legacy 3D chroma key, CLR_CMP_FCN_3D = MISC_3D_STATE_CNTL[31:30]:   */
-/* code 1 (True) rejects every texel whatever the key and mask; codes  */
-/* 2/3 compare under CLR_CMP_MSK_3D, and mask 0 turns the compare off  */
-/* (the measured Win98 HAL state, which must keep rendering). 64x64    */
-/* linear ARGB8888 texture, columns 0-31 the green key, 32-63 red,     */
-/* drawn 1:1 over a seeded target: (5,9) samples a green texel, (37,2) */
-/* a red one, so each code's verdict is one pixel of each color.      */
+/* 3D chroma key. The key acts only with TEX_CNTL_C bit 12 set and a   */
+/* function in CLR_CMP_FCN_3D = MISC_3D_STATE_CNTL[31:30]: code 1      */
+/* (True) rejects every texel whatever the key and mask; codes 2/3     */
+/* compare under the mask, and mask 0 compares no bits, so every texel */
+/* matches. Key and mask are one register each at two addresses,       */
+/* 0x1a24/0x1a28 and 0x1ca4/0x1ca8. Function 3 with mask 0 and bit 12  */
+/* clear is what the Direct3D drivers leave on an ordinary textured    */
+/* draw, which must render. 64x64 linear ARGB8888 texture, columns     */
+/* 0-31 the green key, 32-63 red, drawn 1:1 over a seeded target:      */
+/* (5,9) samples a green texel, (37,2) a red one, so each code's       */
+/* verdict is one pixel of each color.                                 */
 /* ------------------------------------------------------------------ */
 #define CK_TEX 0x004d0000u
 #define CK_PX(x, y) (*(uint32_t *) &dev->svga.vram[HZ_A + ((y) * 64 + (x)) * 4])
@@ -10118,14 +10138,40 @@ ck_fcn_draw(rage128_t *dev, uint32_t fcn, uint32_t msk)
     flush_sync(dev);
 }
 
+/* One keyed draw and its verdict: which of the two texels land. */
+static void
+ck_fcn_row(rage128_t *dev, const char *row, uint32_t tc, uint32_t fcn,
+           uint32_t msk, int green_lands, int red_lands)
+{
+    wr(dev, RAGE128_TEX_CNTL_C, tc);
+    ck_fcn_draw(dev, fcn, msk);
+    check_true(row,
+               CK_PX(5, 9) == (green_lands ? 0xff00ff00u : HZ_MARK)
+                   && CK_PX(37, 2) == (red_lands ? 0xffff0000u : HZ_MARK));
+}
+
 static void
 vectors_ck_fcn(rage128_t *dev)
 {
+    const uint32_t on  = 0x00001010u; /* TEX_EN, bit 12 set   */
+    const uint32_t off = 0x00000010u; /* TEX_EN, bit 12 clear */
     const uint32_t green = 0xff00ff00u;
     const uint32_t red   = 0xffff0000u;
-    uint64_t       vr0 = 0, vt, vs, vm;
+    uint64_t       vr0 = 0, vt, vs, vm, vs0 = 0, vb0 = 0, vs1, vb1;
+    int            gv;
 
     flush_sync(dev);
+    /* the two address pairs read and write the same key and mask */
+    wr(dev, RAGE128_CLR_CMP_CLR_3D, 0x11223344u);
+    wr(dev, RAGE128_CLR_CMP_MSK_3D, 0x55667788u);
+    check32("3d key: 0x1a24 write reads back at 0x1ca4", rd(dev, 0x1ca4), 0x11223344u);
+    check32("3d key: 0x1a28 write reads back at 0x1ca8", rd(dev, 0x1ca8), 0x55667788u);
+    wr(dev, RAGE128_TEX_CLR_CMP_CLR_C, 0x99aabbccu);
+    wr(dev, RAGE128_TEX_CLR_CMP_MSK_C, 0xddeeff00u);
+    check32("3d key: 0x1ca4 write reads back at 0x1a24", rd(dev, 0x1a24), 0x99aabbccu);
+    check32("3d key: 0x1ca8 write reads back at 0x1a28", rd(dev, 0x1a28), 0xddeeff00u);
+    check32("3d key: 0x1ca4 reads back its own write", rd(dev, 0x1ca4), 0x99aabbccu);
+    check32("3d key: 0x1ca8 reads back its own write", rd(dev, 0x1ca8), 0xddeeff00u);
     /* 64x64 context: linear ARGB8888 dst at HZ_A, scissor (63,63), no Z. */
     wr(dev, 0x16e8, 0x1fff1fff);
     wr(dev, 0x16ec, 0x00000000);
@@ -10148,28 +10194,46 @@ vectors_ck_fcn(rage128_t *dev)
     wr(dev, RAGE128_PRIM_TEX_OFFSET_C(0), CK_TEX);   /* linear         */
     wr(dev, RAGE128_PRIM_TEX_COMBINE_CNTL_C, 0x00184041u); /* COMB copy, Ct=TEX */
     wr(dev, RAGE128_CLR_CMP_CLR_3D, green);
-    wr(dev, RAGE128_TEX_CNTL_C, 0x00000010);         /* TEX_EN, bit 12 off */
     if (rage128_jit_verify_mode(dev))
         rage128_jit_verify_stats(dev, &vr0, &vt, &vs, &vm);
+    gv = harness_gpu_verify_stats(dev, &vs0, &vb0);
 
-    ck_fcn_draw(dev, 0, 0xffffffffu);
-    check_true("3d: fcn 0 (False) both texels land",
-               CK_PX(5, 9) == green && CK_PX(37, 2) == red);
-    ck_fcn_draw(dev, 1, 0xffffffffu);
-    check_true("3d: fcn 1 (True) msk full rejects all",
-               CK_PX(5, 9) == HZ_MARK && CK_PX(37, 2) == HZ_MARK);
-    ck_fcn_draw(dev, 1, 0x00000000u);
-    check_true("3d: fcn 1 (True) msk 0 rejects all",
-               CK_PX(5, 9) == HZ_MARK && CK_PX(37, 2) == HZ_MARK);
-    ck_fcn_draw(dev, 3, 0x00000000u);
-    check_true("3d: fcn 3 msk 0 renders (HAL rule kept)",
-               CK_PX(5, 9) == green && CK_PX(37, 2) == red);
-    ck_fcn_draw(dev, 3, 0xffffffffu);
-    check_true("3d: fcn 3 rejects the green key, red lands",
-               CK_PX(5, 9) == HZ_MARK && CK_PX(37, 2) == red);
-    ck_fcn_draw(dev, 2, 0xffffffffu);
-    check_true("3d: fcn 2 rejects red, green key lands",
-               CK_PX(5, 9) == green && CK_PX(37, 2) == HZ_MARK);
+    ck_fcn_row(dev, "3d: fcn 0 (False) both texels land", on, 0, 0xffffffffu, 1, 1);
+    ck_fcn_row(dev, "3d: fcn 1 (True) msk full rejects all", on, 1, 0xffffffffu, 0, 0);
+    ck_fcn_row(dev, "3d: fcn 1 (True) msk 0 rejects all", on, 1, 0, 0, 0);
+    ck_fcn_row(dev, "3d: fcn 3 msk 0 matches and rejects all", on, 3, 0, 0, 0);
+    ck_fcn_row(dev, "3d: fcn 2 msk 0 matches, both texels land", on, 2, 0, 1, 1);
+    ck_fcn_row(dev, "3d: fcn 3 rejects the green key, red lands", on, 3, 0xffffffffu, 0, 1);
+    ck_fcn_row(dev, "3d: fcn 2 rejects red, green key lands", on, 2, 0xffffffffu, 1, 0);
+    /* key green under mask 0xff000000: both texels carry alpha 0xff */
+    ck_fcn_row(dev, "3d: fcn 3 compares only the mask's bits", on, 3, 0xff000000u, 0, 0);
+
+    ck_fcn_row(dev, "3d: bit 12 clear, fcn 3 msk 0 renders", off, 3, 0, 1, 1);
+    ck_fcn_row(dev, "3d: bit 12 clear, fcn 3 msk full renders", off, 3, 0xffffffffu, 1, 1);
+    ck_fcn_row(dev, "3d: bit 12 clear, fcn 2 msk full renders", off, 2, 0xffffffffu, 1, 1);
+    ck_fcn_row(dev, "3d: bit 12 clear, fcn 1 renders", off, 1, 0xffffffffu, 1, 1);
+
+    /* The last write through either address is the key the draw uses.
+       ck_fcn_draw writes the mask at 0x1a28. */
+    wr(dev, RAGE128_TEX_CLR_CMP_CLR_C, red);
+    ck_fcn_row(dev, "3d: key written at 0x1ca4 last rejects red", on, 3, 0xffffffffu, 1, 0);
+    wr(dev, RAGE128_CLR_CMP_CLR_3D, green);
+    ck_fcn_row(dev, "3d: key written at 0x1a24 last rejects green", on, 3, 0xffffffffu, 0, 1);
+    /* key and mask both through 0x1ca4/0x1ca8, the pair the Windows
+       drivers write */
+    wr(dev, RAGE128_CLR_CMP_CLR_3D, 0x12345678u);
+    wr(dev, RAGE128_CLR_CMP_MSK_3D, 0);
+    wr(dev, RAGE128_TEX_CLR_CMP_CLR_C, green);
+    wr(dev, RAGE128_TEX_CLR_CMP_MSK_C, 0xffffffffu);
+    ck_fcn_row(dev, "3d: key and mask written at 0x1ca4/0x1ca8 only", on, 3,
+               rd(dev, RAGE128_TEX_CLR_CMP_MSK_C), 0, 1);
+
+    /* Mask 0 compares no bits in every format, the 4:2:2 YUV one
+       included, whose key conversion maps 0 to a nonzero color. */
+    wr(dev, RAGE128_PRIM_TEX_CNTL_C, 11u << 16);
+    wr(dev, RAGE128_CLR_CMP_CLR_3D, 0xc03080e0u);
+    ck_fcn_row(dev, "3d: fcn 3 msk 0 rejects every YUV texel", on, 3, 0, 0, 0);
+    wr(dev, RAGE128_PRIM_TEX_CNTL_C, 6u << 16);
 
     /* Under R128_JIT=verify the keyed draws above must have been
        compared against the interpreter, not skipped. */
@@ -10180,6 +10244,9 @@ vectors_ck_fcn(rage128_t *dev)
         check_true("3d: verify compared the keyed rows", vr > vr0);
         check_true("3d: verify rows all match", vm == 0);
     }
+    if (gv && harness_gpu_verify_stats(dev, &vs1, &vb1))
+        check_true("3d: keyed draws replayed through the GPU kernel",
+                   vs1 > vs0 && vb1 == vb0);
     wr(dev, RAGE128_TEX_CNTL_C, 0x00000000);
     wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0x00000000);
     wr(dev, RAGE128_CLR_CMP_CLR_3D, 0x00000000);
@@ -10238,7 +10305,7 @@ vectors_ck_aen(rage128_t *dev)
     wr(dev, RAGE128_PRIM_TEX_CNTL_C, 3u << 16);      /* dt 3, nearest  */
     wr(dev, RAGE128_PRIM_TEX_OFFSET_C(0), CK_TEX);   /* linear         */
     wr(dev, RAGE128_PRIM_TEX_COMBINE_CNTL_C, 0x00184041u); /* COMB copy, Ct=TEX */
-    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0x00000000); /* legacy key off */
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 3u << 30);   /* reject on equal */
     wr(dev, RAGE128_TEX_CLR_CMP_MSK_C, 0x0000ffffu);
     wr(dev, RAGE128_TEX_CNTL_C, 0x00001010);         /* TEX_EN, chroma key */
     if (rage128_jit_verify_mode(dev))
@@ -10254,6 +10321,11 @@ vectors_ck_aen(rage128_t *dev)
     ck_aen_draw(dev, 1u << 30, 0x0000u);
     check_true("3d: AEN set, key 0x0000 rejects the alpha-0 texel",
                CK_PX(5, 9) == HZ_MARK && CK_PX(37, 2) == red);
+    /* bit 12 alone selects no function, so nothing is keyed */
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0x00000000);
+    ck_aen_draw(dev, 0x00000000u, 0x0000u);
+    check_true("3d: bit 12 with fcn 0 keys nothing",
+               CK_PX(5, 9) == black && CK_PX(37, 2) == red);
 
     if (rage128_jit_verify_mode(dev)) {
         uint64_t vr;
