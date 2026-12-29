@@ -4257,7 +4257,7 @@ amd_k_invalid_rdmsr:
                 /* Unknown, possibly paging-related; initial value is 0004h,
                    becomes 0008h once paging is enabled */
                 case 0x80000018:
-                        EAX = ((cr0 & (1 << 31)) ? 0x00000008 : 0x00000004);
+                        EAX = ((cr0 & (1u << 31)) ? 0x00000008 : 0x00000004);
                     break;
                 /* Floating point - last prefetched opcode
                    bits 10-8: low three bits of first byte of FP instruction
