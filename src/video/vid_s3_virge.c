@@ -453,6 +453,8 @@ typedef struct virge_t {
     event_t  *fifo_not_full_event;
 
     ATOMIC_INT   virge_busy;
+    ATOMIC_INT   engine_reset;   /* Set by the CPU thread, cleared by the FIFO thread when it is done */
+    ATOMIC_INT   host_data_wait; /* The running BitBLT still needs image data from the CPU */
     ATOMIC_UINT  irq_pending;
 
     uint8_t subsys_stat;
@@ -536,6 +538,14 @@ s3d_engine_busy(virge_t *virge)
     /* The lanes were looked at one after another, so this only was a moment
        of rest if nothing got queued meanwhile. */
     return atomic_load(&render->write_idx) != write_idx;
+}
+
+/* MM8504 bit 13. A BitBLT that waits for image data is not finished, as on the Trio64V+ (9AE8h bit 9).
+   Only for the status: CPU accesses to video memory must not wait for such a command. */
+static __inline int
+s3_virge_status_busy(virge_t *virge)
+{
+    return virge->virge_busy || !FIFO_EMPTY || virge->host_data_wait || s3d_engine_busy(virge);
 }
 
 /* the Local Peripheral Bus (ViRGE data book DB019-B, section 11 and
@@ -649,6 +659,7 @@ static void     s3_virge_mmio_write_w(uint32_t addr, uint16_t val, void *priv);
 static void     s3_virge_mmio_write_l(uint32_t addr, uint32_t val, void *priv);
 
 static void s3_virge_queue(virge_t *virge, uint32_t addr, uint32_t val, uint32_t type);
+static void s3_virge_engine_reset(virge_t *virge);
 
 enum {
     CMD_SET_AE = 1,
@@ -958,6 +969,11 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
                 case 0x5c:
                     if ((val & 0xa0) == 0x80)
                         i2c_gpio_set(virge->i2c, !!(val & 0x40), !!(val & 0x10));
+                    break;
+
+                case 0x66:
+                    if (val & ~old & 0x02)
+                        s3_virge_engine_reset(virge);
                     break;
 
                 case 0x67:
@@ -2064,6 +2080,31 @@ s3_virge_wait_fifo_idle(virge_t *virge)
     }
 }
 
+/* MM8504 bits 15-14 = 10b, or CR66 bit 1: S3d Engine software reset. The FIFO thread owns the queue and the
+   engine, so it stops the running command and drops what is queued (s3_virge_engine_reset_fifo()). Wait for
+   it here, so that nothing the guest writes after the reset is dropped with it. */
+static void
+s3_virge_engine_reset(virge_t *virge)
+{
+    /* There is no book of the Trio3D/2X. */
+    if (virge->chip == S3_TRIO3D2X)
+        return;
+
+    virge->engine_reset = 1;
+    while (virge->engine_reset || virge->virge_busy) {
+        wake_fifo_thread(virge);
+        thread_wait_event(virge->fifo_not_full_event, 1);
+    }
+}
+
+static void
+s3_virge_subsys_cntl_write(virge_t *virge, uint8_t val)
+{
+    virge->subsys_cntl = val;
+    if ((val & 0xc0) == 0x80)
+        s3_virge_engine_reset(virge);
+}
+
 /*
  * The S3d FIFO has 16 slots, fewer than the registers of a triangle, so on
  * the chip a program is never more than about a triangle ahead of the
@@ -2154,7 +2195,7 @@ s3_virge_mmio_read(uint32_t addr, void *priv)
             return ret;
         case 0x8505:
             ret = 0xc0;
-            if (virge->virge_busy || !FIFO_EMPTY || s3d_engine_busy(virge))
+            if (s3_virge_status_busy(virge))
                 ret |= 0x10;
             else
                 ret |= 0x30;
@@ -2204,7 +2245,7 @@ s3_virge_mmio_read_w(uint32_t addr, void *priv)
     switch (addr & 0xfffe) {
         case 0x8504:
             ret = 0xc000;
-            if (virge->virge_busy || !FIFO_EMPTY || s3d_engine_busy(virge))
+            if (s3_virge_status_busy(virge))
                 ret |= 0x1000;
             else
                 ret |= 0x3000;
@@ -2307,7 +2348,7 @@ s3_virge_mmio_read_l(uint32_t addr, void *priv)
 
         case 0x8504:
             ret = 0x0000c000;
-            if (virge->virge_busy || !FIFO_EMPTY || s3d_engine_busy(virge))
+            if (s3_virge_status_busy(virge))
                 ret |= 0x00001000;
             else
                 ret |= 0x00003000;
@@ -2800,6 +2841,20 @@ s3_virge_mmio_write_fifo_l(virge_t *virge, uint32_t addr, uint32_t val)
     }
 }
 
+/* The engine reset, on the FIFO thread. The registers keep their values: what the reset does to them is not in
+   the books. */
+static void
+s3_virge_engine_reset_fifo(virge_t *virge)
+{
+    virge->fifo_read_idx = virge->fifo_write_idx;
+    s3d_finish(virge); /* The lanes skip what they have left. */
+    virge->s3d.h               = 0;
+    virge->s3d.data_left_count = 0;
+    virge->s3d.data_skip       = 0;
+    virge->host_data_wait      = 0;
+    virge->engine_reset        = 0;
+}
+
 static void
 fifo_thread(void *param)
 {
@@ -2810,7 +2865,7 @@ fifo_thread(void *param)
         thread_wait_event(virge->wake_fifo_thread, -1);
         thread_reset_event(virge->wake_fifo_thread);
         virge->virge_busy = 1;
-        while (!FIFO_EMPTY) {
+        while (!FIFO_EMPTY && !virge->engine_reset) {
             fifo_entry_t *fifo = &virge->fifo[virge->fifo_read_idx & FIFO_MASK];
             uint32_t      val  = fifo->val;
 
@@ -2850,6 +2905,8 @@ fifo_thread(void *param)
             if (FIFO_ENTRIES > 0xe000)
                 thread_set_event(virge->fifo_not_full_event);
         }
+        if (virge->engine_reset)
+            s3_virge_engine_reset_fifo(virge);
         s3d_wake_pending_flush(virge);
         virge->virge_busy = 0;
         virge->subsys_stat |= (INT_FIFO_EMP | INT_3DF_EMP);
@@ -2964,6 +3021,15 @@ s3_virge_mmio_write(uint32_t addr, uint8_t val, void *priv)
             default:
             case 0x83b0 ... 0x83df:
                 s3_virge_out(addr & 0x3ff, val, priv);
+                break;
+
+            case 0x8504:
+                virge->subsys_stat &= ~val;
+                s3_virge_update_irqs(virge);
+                break;
+            case 0x8505:
+                s3_virge_subsys_cntl_write(virge, val);
+                s3_virge_update_irqs(virge);
                 break;
 
             case 0xff20:
@@ -3165,7 +3231,7 @@ s3_virge_mmio_write_l(uint32_t addr, uint32_t val, void *priv)
 
             case 0x8504:
                 virge->subsys_stat &= ~(val & 0xff);
-                virge->subsys_cntl = (val >> 8);
+                s3_virge_subsys_cntl_write(virge, val >> 8);
                 s3_virge_update_irqs(virge);
                 break;
 
@@ -4206,8 +4272,10 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
     uint32_t  src_bg_clr;
 
     /* Not for image data, that belongs to a command that has begun. */
-    if (count == -1)
+    if (count == -1) {
         s3d_finish(virge);
+        virge->host_data_wait = 0;
+    }
 
     switch (virge->s3d.cmd_set & CMD_SET_FORMAT_MASK) {
         case CMD_SET_FORMAT_8:
@@ -4285,8 +4353,10 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
                 virge->s3d.data_left_count = 0;
                 virge->s3d.data_skip       = (virge->s3d.cmd_set & CMD_SET_FDO_MASK) >> 9;
 
-                if (virge->s3d.cmd_set & CMD_SET_IDS)
+                if (virge->s3d.cmd_set & CMD_SET_IDS) {
+                    virge->host_data_wait = !!virge->s3d.h;
                     return;
+                }
                 if (s3_virge_bitblt_copy_rows(virge, x_mul, x_inc, y_inc))
                     return;
             }
@@ -4307,7 +4377,7 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
                 }
                 virge->s3d.data_skip = 0;
             }
-            while (count) {
+            while (count && !virge->engine_reset) {
                 uint32_t src_addr  = virge->s3d.src_base + (virge->s3d.src_x * x_mul) +
                                      (virge->s3d.src_y * virge->s3d.src_str);
                 uint32_t dest_addr = virge->s3d.dest_base + (virge->s3d.dest_x * x_mul) +
@@ -4397,8 +4467,10 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
                             count &= count_mask;
                             break;
                     }
-                    if (!virge->s3d.h)
+                    if (!virge->s3d.h) {
+                        virge->host_data_wait = 0;
                         return;
+                    }
                 } else
                     virge->s3d.w--;
             }
@@ -4416,7 +4488,7 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
                 virge->s3d.rop    = (virge->s3d.cmd_set >> 17) & 0xff;
             }
 
-            while (count && virge->s3d.h) {
+            while (count && virge->s3d.h && !virge->engine_reset) {
                 uint32_t dest_addr = virge->s3d.dest_base + (virge->s3d.dest_x * x_mul) + (virge->s3d.dest_y * virge->s3d.dest_str);
                 uint32_t source    = virge->s3d.pat_fg_clr;
                 uint32_t dest      = 0;
@@ -4467,7 +4539,7 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
                 const int x_dir  = virge->s3d.line_dir ? 1 : -1;
                 int       prev_x = 0;
 
-                while (virge->s3d.h) {
+                while (virge->s3d.h && !virge->engine_reset) {
                     const int cur_x = (int32_t) virge->s3d.dest_x >> 20;
                     int       x     = (cur_x == prev_x) ? cur_x : (prev_x + x_dir);
                     int       xend  = cur_x;
@@ -4515,7 +4587,7 @@ s3_virge_bitblt(virge_t *virge, int count, uint32_t cpu_dat)
             virge->s3d.rop = (virge->s3d.cmd_set >> 17) & 0xff;
             /* Every part of a polygon starts at Y START, unlike the books say (measured on a ViRGE/VX). */
             virge->s3d.dest_y = virge->s3d.pystart;
-            while (virge->s3d.h) {
+            while (virge->s3d.h && !virge->engine_reset) {
                 int x    = (int32_t) virge->s3d.dest_l >> 20;
                 int xend = (int32_t) virge->s3d.dest_r >> 20;
                 int y    = virge->s3d.dest_y;
@@ -5890,8 +5962,11 @@ s3d_lane_advance(virge_t *virge, int lane, uint32_t read_idx)
         done_idx = atomic_load(&render->done_idx);
         if ((done_idx != write_idx) &&
             atomic_compare_exchange_strong(&render->done_idx, &done_idx, write_idx)) {
-            virge->subsys_stat |= INT_S3D_DONE;
-            virge->irq_pending++;
+            /* What an engine reset dropped is not done. */
+            if (!virge->engine_reset) {
+                virge->subsys_stat |= INT_S3D_DONE;
+                virge->irq_pending++;
+            }
             thread_set_event(virge->not_full_event); /* See s3d_finish(). */
         }
     }
@@ -5930,7 +6005,7 @@ s3d_lane_run(virge_t *virge, int lane, int *blocked)
                 s3d_wake_thread(virge, thread);
         }
 
-        if (virge->s3d_lanes[slot] & (1 << lane))
+        if ((virge->s3d_lanes[slot] & (1 << lane)) && !virge->engine_reset)
             s3_virge_triangle(virge, &virge->s3d_buffer[slot], lane,
                               (flags & S3D_TRI_SOLO) ? 1 : virge->render_threads);
         if (lane == 0)
@@ -7249,6 +7324,7 @@ s3_virge_reset(void *priv)
 
         s3_virge_disable_handlers(dev);
         dev->virge_busy       = 0;
+        dev->host_data_wait        = 0;
         dev->fifo_write_idx   = 0;
         dev->fifo_read_idx    = 0;
         dev->reset_state->pci_slot = dev->pci_slot;
