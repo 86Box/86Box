@@ -42,7 +42,6 @@ extern void mindset_video_set_display_device(int tv);
 extern void mindset_sound_window_id_mode(int on);
 extern void mindset_module_irq(int level);
 extern void mindset_sasi_window_id_mode(int on);
-extern int  mindset_sasi_available(void);
 
 #ifdef EMU_DEVICE_H
 extern const device_t mindset_sasi_device;
