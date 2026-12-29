@@ -7049,3 +7049,27 @@ msgstr ""
 
 msgid "SCSI IRQ"
 msgstr ""
+
+msgid "Media type"
+msgstr ""
+
+msgid "Ignore missing media"
+msgstr ""
+
+msgid "Bus"
+msgstr ""
+
+msgid "Memory window"
+msgstr ""
+
+msgid "Receive DMA"
+msgstr ""
+
+msgid "All frames"
+msgstr ""
+
+msgid "Bursts"
+msgstr ""
+
+msgid "64 KB buffer"
+msgstr ""
