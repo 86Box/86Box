@@ -883,8 +883,8 @@ emu8008_outl(uint16_t port, uint32_t val, void *priv)
                     emu8k_voice_write(voice, EMU8K_VOICE_CCCA, val);
                 } else {
                     dev->bank4_dwords[index - EMU8K_VOICE_COUNT] = val;
-                    /* HWCF4/5 are the chorus right delay offset and LFO rate. */
-                    if (index == 0x29 || index == 0x2A) {
+                    /* HWCF4..7 are effects processor registers R9, RA, RD, RE. */
+                    if (index == 0x29 || index == 0x2A || index == 0x2D || index == 0x2E) {
                         emu8008_update_audio(dev);
                         emu8k_outl(0x0A20, val, dev->emu8k);
                     }
