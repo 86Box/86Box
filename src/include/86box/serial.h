@@ -376,9 +376,12 @@ typedef void (*i8251_line_cb)(void *opaque, int level);
 #define I8251_ST_SYNDET  0x40
 #define I8251_ST_DSR     0x80
 
-/* Board-owned use: create the chip with device_add_params() and local's low
-   byte at 0xff (no COM port), wire the ports through the _ctl accessors and
-   pick the chip's seam up with i8251_endpoint(). */
+/* Board-owned use: create the chip with i8251_create() (or device_add_params()
+   with local's low byte at 0xff, no COM port), wire the ports through the _ctl
+   accessors and pick the chip's seam up with i8251_endpoint(). */
+extern void     *i8251_create(void);
+extern void      i8251_destroy(void *priv);
+extern void      i8251_reset_chip(void *priv);
 extern uint8_t   i8251_read(uint16_t addr, void *priv);
 extern void      i8251_write(uint16_t addr, uint8_t val, void *priv);
 extern uint8_t   i8251_read_ctl(void *priv, int control);

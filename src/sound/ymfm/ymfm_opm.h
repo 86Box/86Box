@@ -172,8 +172,10 @@ public:
 	std::string log_keyon(uint32_t choffs, uint32_t opoffs);
 
 	// system-wide registers
-	uint32_t test() const                            { return byte(0x01, 0, 8); }
-	uint32_t lfo_reset() const                       { return byte(0x01, 1, 1); }
+	uint32_t test() const                            { return byte(m_is_ym2164 ? 0x09 : 0x01, 0, 8); }
+	uint32_t lfo_reset() const                       { return byte(m_is_ym2164 ? 0x09 : 0x01, 1, 1); }
+	uint32_t timer_b_scale() const                   { return m_is_ym2164 ? 32 : 16; }
+	void set_ym2164(bool is_ym2164)                  { m_is_ym2164 = is_ym2164; }
 	uint32_t noise_frequency() const                 { return byte(0x0f, 0, 5) ^ 0x1f; }
 	uint32_t noise_enable() const                    { return byte(0x0f, 7, 1); }
 	uint32_t timer_a_value() const                   { return word(0x10, 0, 8, 0x11, 0, 2); }
@@ -230,6 +232,7 @@ protected:
 	}
 
 	// internal state
+	bool m_is_ym2164;                     // true for YM2164 (OPP) variant
 	uint32_t m_lfo_counter;               // LFO counter
 	uint32_t m_noise_lfsr;                // noise LFSR state
 	uint8_t m_noise_counter;              // noise counter
