@@ -190,12 +190,6 @@ mind_sys_module_window(int on)
 }
 
 static void
-mind_sys_display_device(int tv)
-{
-    mindset_video_set_display_device(tv);
-}
-
-static void
 mind_sys_display_bw(int bw)
 {
     mindset_video_set_bw(bw);
@@ -224,7 +218,6 @@ static const kbc_mindset_hooks_t mind_sys_hooks = {
     .gcp_irq          = mind_sys_gcp_irq,
     .irq_out          = mind_sys_irq_out,
     .display_bw       = mind_sys_display_bw,
-    .display_device   = mind_sys_display_device,
     .module_window_id = mind_sys_module_window,
     .front_leds       = mind_sys_front_leds,
     .beeper           = mind_sys_beeper

@@ -53,11 +53,8 @@
 #define KBC_MINDSET_REG_MONTH   0x07
 #define KBC_MINDSET_REG_YEAR    0x08 /* from 1900 */
 #define KBC_MINDSET_REG_KEY     0x0c /* the last byte from the keyboard */
-#define KBC_MINDSET_REG_CONFIG  0x1d
 
 #define KBC_MINDSET_STATUS_OFF  0x08 /* power off at the end of the minute */
-#define KBC_MINDSET_CONFIG_TV   0x10 /* television, not RGB monitor */
-#define KBC_MINDSET_CONFIG_SET  0x20 /* the user has been through the screen */
 
 #define KBC_MINDSET_P2_LED_YELLOW (1 << 0)
 #define KBC_MINDSET_P2_LED_GREEN  (1 << 1)
@@ -387,18 +384,6 @@ mind_sys_data_write(UNUSED(uint16_t port), uint8_t val, void *priv)
         dev->nvr.regs[dev->idx & (KBC_MINDSET_REGS - 1)] = val;
         nvr_dosave = 1;
     }
-
-    /* Register 9Dh is the stored configuration; bit 4 names the display
-       device the BIOS is working for (1 = television, 0 = RGB monitor).
-       The BIOS saves the byte and reloads the palette in that device's
-       format whenever the configuration changes it, so the display
-       processor has to decode the palette the same way. This is only an
-       encoding choice, not an output switch: the board drives the TV/RF,
-       composite and RGB connectors at once, and the supervisor processor
-       has no hand in the video path at all. */
-    if ((dev->idx == 0x9d) && (dev->hooks != NULL) &&
-        (dev->hooks->display_device != NULL))
-        dev->hooks->display_device((val & KBC_MINDSET_CONFIG_TV) != 0);
 }
 
 static uint16_t
@@ -495,15 +480,6 @@ kbc_mindset_sys_set_hooks(kbc_mindset_t *dev, const kbc_mindset_hooks_t *hooks)
 
     dev->hooks = hooks;
     kbc_mindset_restore(dev);
-
-    /* Without a stored configuration the BIOS's own defaults name the
-       television, so the palette arrives in the TV format until the BIOS saves
-       one and reloads the palette. */
-    if ((hooks != NULL) && (hooks->display_device != NULL)) {
-        const uint8_t config = dev->nvr.regs[KBC_MINDSET_REG_CONFIG];
-
-        hooks->display_device(!(config & KBC_MINDSET_CONFIG_SET) || (config & KBC_MINDSET_CONFIG_TV));
-    }
 }
 
 static void *

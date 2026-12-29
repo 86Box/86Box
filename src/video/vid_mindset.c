@@ -77,10 +77,11 @@
    composite capture and is unverified on other palettes. */
 #define MIND_TV_CHROMA_GAIN  102
 
-/* BIOS data area display flags: 40:0015 bit 14 selects TV instead of an RGB
-   monitor. The black-and-white television mode comes from U17 P2.4. */
-#define MIND_BDA_DISPLAY_FLAGS 0x0415
-#define MIND_BDA_DISPLAY_TV    (1 << 14)
+/* The TV/RGB display encoding is fixed by the emulator's configuration rather
+   than by the guest's setup screen or BIOS SET DISPLAY DEVICE call, like CGA's
+   Display type option. Black-and-white TV remains driven by U17 P2.4. */
+#define MIND_DISPLAY_COMPOSITE 0
+#define MIND_DISPLAY_RGB       1
 
 /* The Software Developer's Guide (Display Interrupt Control and VBLANK
    Operations) puts the frame at 16.7 ms with a VBLANK of about 4 ms, so
@@ -662,22 +663,6 @@ mind_palette_update_entry(mindset_vid_t *vid, int idx)
 
     vid->palette[idx] = ((uint32_t) r << 16) |
                         ((uint32_t) g << 8) | b;
-}
-
-/* The system controller saw the configuration's display device. */
-void
-mindset_video_set_display_device(int tv)
-{
-    if (mindset_vid == NULL)
-        return;
-
-    tv = !!tv;
-    if (mindset_vid->tv_mode == tv)
-        return;
-
-    mindset_vid->tv_mode = tv;
-    for (int i = 0; i < 16; i++)
-        mind_palette_update_entry(mindset_vid, i);
 }
 
 /* U17 P2.4 drives the board's black-and-white flip-flop. */
@@ -1265,25 +1250,6 @@ output:
 }
 
 static void
-mind_update_bda_mode(mindset_vid_t *vid)
-{
-    uint16_t flags;
-    int      tv;
-
-    if (vid->dispctrl == 0x0000)
-        return;
-
-    flags = mem_readw_phys(MIND_BDA_DISPLAY_FLAGS);
-    tv    = (flags & MIND_BDA_DISPLAY_TV) != 0;
-
-    if (vid->tv_mode != tv) {
-        vid->tv_mode = tv;
-        for (int i = 0; i < 16; i++)
-            mind_palette_update_entry(vid, i);
-    }
-}
-
-static void
 mind_poll(void *priv)
 {
     mindset_vid_t *vid   = (mindset_vid_t *) priv;
@@ -1291,7 +1257,6 @@ mind_poll(void *priv)
     int            y_add = enable_overscan ? MIND_OVERSCAN_Y : 0;
     int            ox, oy;
 
-    mind_update_bda_mode(vid);
     timer_advance_u64(&vid->timer, (uint64_t) (TIMER_USEC * MIND_FRAME_US));
 
     if (video_force_resize_get_monitor(vid->monitor) ||
@@ -1346,7 +1311,8 @@ mind_poll(void *priv)
 static void *
 mind_vid_init(UNUSED(const device_t *info))
 {
-    mindset_vid_t *vid = (mindset_vid_t *) calloc(1, sizeof(mindset_vid_t));
+    int            display_type = device_get_config_int("display_type");
+    mindset_vid_t *vid          = (mindset_vid_t *) calloc(1, sizeof(mindset_vid_t));
 
     if (vid == NULL)
         return NULL;
@@ -1365,10 +1331,10 @@ mind_vid_init(UNUSED(const device_t *info))
         return NULL;
     }
 
-    mindset_vid = vid;
-    vid->tv_mode  = 1;
-    vid->bw_mode  = 0;
+    mindset_vid   = vid;
     vid->scanline = 199; /* the display interrupt starts on the last line */
+    vid->tv_mode  = (display_type != MIND_DISPLAY_RGB);
+    vid->bw_mode  = 0;
 
     /* Until the guest uploads a palette the display shows the mono ramp the
        board powers up with; the BIOS only sends colours once it believes the
@@ -1433,6 +1399,27 @@ mind_vid_speed_changed(UNUSED(void *priv))
     /* The display runs from its own crystal; the CPU speed is irrelevant. */
 }
 
+static const device_config_t mind_vid_config[] = {
+  // clang-format off
+    {
+        .name           = "display_type",
+        .description    = "Display type",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = MIND_DISPLAY_COMPOSITE,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Composite (TV)", .value = MIND_DISPLAY_COMPOSITE },
+            { .description = "RGB (Monitor)",  .value = MIND_DISPLAY_RGB       },
+            { .description = ""                                                }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+  // clang-format on
+};
+
 const device_t mindset_video_device = {
     .name          = "Mindset Personal Computer Display",
     .internal_name = "mindset_video",
@@ -1444,5 +1431,5 @@ const device_t mindset_video_device = {
     .available     = NULL,
     .speed_changed = mind_vid_speed_changed,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = mind_vid_config
 };
