@@ -505,6 +505,7 @@ if (LIBRASHADER)
 endif()
 
 if(WIN32)
+    target_link_libraries(ui PRIVATE setupapi)
     if(STATIC_BUILD)
         # needed for static builds
         if(TARGET Qt${QT_MAJOR}::QModernWindowsStylePlugin)
