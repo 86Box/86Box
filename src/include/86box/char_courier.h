@@ -173,6 +173,15 @@ enum {
                      { .description = "Local exchange and SIP", .value = COURIER_LINE_SIP },   \
                      { .description = "" } } }
 
+/* In the order of the library's COURIER_CABLE_*. */
+#define COURIER_CONFIG_CABLE                                                                   \
+    { .name = "cable", .description = "Cellular telephone", .type = CONFIG_SELECTION, .default_int = 0, \
+      .selection = { { .description = "None: use the telephone line", .value = 0 },            \
+                     { .description = "Motorola", .value = 1 },                                \
+                     { .description = "Nokia", .value = 2 },                                   \
+                     { .description = "Ericsson", .value = 3 },                                \
+                     { .description = "" } } }
+
 #define COURIER_CONFIG_NUMBER(own_number)                                                      \
     { .name = "number", .description = "Own telephone number", .type = CONFIG_STRING,          \
       .default_string = own_number }

@@ -35,6 +35,7 @@ struct courier_modem {
     virtual void set_signals(unsigned signals) = 0;
     virtual void set_switches(unsigned) {}
     virtual void ring(bool) {}
+    virtual bool cable(int kind) { return kind == COURIER_CABLE_NONE; } // false if it has no socket for one
     virtual bool off_hook() const = 0;
     virtual unsigned lamps() const = 0;
     virtual unsigned status() const = 0;

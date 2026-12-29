@@ -431,7 +431,7 @@ courier_create(const device_t *info, int instance, const char *nvr_name, int int
         .sip_alaw     = device_get_config_int("sip_law")
     };
     dev->firmware = device_get_bios_file(info, version, 0);
-    dev->board    = courier_board_open(dev->firmware, nvr_name, internal, courier_switches(),
+    dev->board    = courier_board_open(dev->firmware, nvr_name, internal, courier_switches(), device_get_config_int("cable"),
                                        (line != COURIER_LINE_NONE) ? &settings : NULL);
 
     if (instance >= 0) {

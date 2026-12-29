@@ -32,6 +32,7 @@
 #include "amd_flash.hpp"
 #include "c5x_core.h"
 #include "dsp.hpp"
+#include "phone_cable.hpp"
 
 #include <algorithm>
 #include <array>
@@ -63,6 +64,10 @@ public:
     std::vector<uint8_t> flash; // low byte first
     uint64_t firmware_changes = 0; // writes to the flash but for the settings
     bool ringing = false;
+    // What is in the socket for a cellular telephone. The card's sound then goes
+    // that way, with its relay to the telephone line open.
+    void plug_cable(uint32_t id) { cable_.plug(id); cable_moved_ = true; }
+    void unplug_cable() { cable_moved_ |= cable_.present; cable_.unplug(); }
 
     // `rom` is the 3453B's, of which this takes the first 4K words. Without it
     // the core fetches the RAM there, where the firmware keeps a copy of the
@@ -125,7 +130,7 @@ public:
             serve_uart();
             // An interrupt is the edge of any event. The handler (1124) reads the
             // events until there are none, so the next one makes an edge again.
-            if (events() && !interrupt_) {
+            if ((events() || cable_moved_) && !interrupt_) {
                 interrupt_ = true;
                 core_.interrupt(INT2);
             }
@@ -172,6 +177,10 @@ private:
     } uart_;
     struct Clock { uint16_t high = 0, low = 0, part = 0, of = 0; } clock_;
 
+    PhoneCable cable_;
+    // Port 805f bit 2. It comes with the UART's interrupt, whose handler (1132) takes it
+    // back with 8058 bit 5 and has the socket looked at (19bc).
+    bool cable_moved_ = false;
     AmdFlash chip_;
     courier::C5xCore core_;
     std::array<uint16_t, 0x20> latch_{}; // ports 8050-806f
@@ -199,7 +208,7 @@ private:
     void line_sample() {
         next_line_ += cycles_per_line_;
         const int16_t sent = transmit_.take(spacing_ * courier_cycle_), heard = monitor_.take(spacing_ * courier_cycle_);
-        push(line_out, off_hook() ? int16_t(std::lround(sent * TRANSMIT_LOSS)) : int16_t(0));
+        push(line_out, off_hook() || on_phone() ? int16_t(std::lround(sent * TRANSMIT_LOSS)) : int16_t(0));
         push(speaker_out, latch_[15] & 0x20 ? int16_t(0) : heard); // port 805f, low for sound
         // Ringing current is 20 cycles a second.
         const bool high = ringing && core_.cycle_count() / (card.clock_hz / 40) % 2;
@@ -209,10 +218,17 @@ private:
         }
         int16_t in = 0;
         if (!line_in.empty()) { in = line_in.front(); line_in.pop_front(); }
-        core_.set_hybrid_return(off_hook() ? 26 : 256, 0); // as the Courier's
+        // As the Courier's. A telephone's microphone and earpiece are apart.
+        core_.set_hybrid_return(off_hook() ? 26 : on_phone() ? 0 : 256, 0);
         const uint16_t word = uint16_t(in);
         core_.queue_line_rx(&word, 1);
     }
+
+    // The factory's test cable, 0C 0A 0D, leaves the card on the telephone line.
+    bool on_phone() const { return cable_.present && cable_.data[0xfd] != 0x0c; }
+    // The EEPROM's clock is port 8058 bit 6 and its data 805f bit 7, which the card
+    // lets go of with bit 4.
+    bool cable_data() const { return latch_[15] & 0x90; }
 
     static void push(std::deque<int16_t> &q, int16_t v) {
         q.push_back(v);
@@ -272,7 +288,7 @@ private:
 
     uint16_t read(uint16_t port) {
         const uint16_t value = read_port(port);
-        if (!events()) interrupt_ = false;
+        if (!events() && !cable_moved_) interrupt_ = false;
         return value;
     }
     uint16_t read_port(uint16_t port) {
@@ -296,10 +312,12 @@ private:
         case 0x8055: return uint16_t((uart_.received.empty() ? 0 : 0x01) | (uart_.sending.empty() ? 0x60 : 0));
         case 0x8056: { const uint16_t v = uart_.lines; uart_.lines &= 0xf0; return v; } // the changes until read
         case 0x8057: return uart_.scratch;
-        case 0x8059: return 0x01; // line current, by which 0:8500 and others tell a line is there
+        // Bit 0 is line current, by which 0:8500 and others tell a line is there. Bit 6
+        // is what a telephone says on its cable, and high while it is silent.
+        case 0x8059: return cable_.present ? 0x41 : 0x01;
         case 0x805b: { const uint16_t v = events(); uart_.events = 0; return v; }
         case 0x805c: { const uint16_t v = uart_.changes; uart_.changes = 0; return v; } // written, a mask
-        case 0x805f: return 0xc0; // no cellular cable: bit 6 (0:c241), and its EEPROM's data line idle
+        case 0x805f: return uint16_t((cable_.present ? 0 : 0x40) | (cable_data() && cable_.out() ? 0x80 : 0) | (cable_moved_ ? 0x04 : 0)); // bit 6 is low with a cable in (0:c241)
         default: return latch_[port - 0x8050];
         }
     }
@@ -334,10 +352,14 @@ private:
         case 0x8066: clock_.part = v; break;
         case 0x8067: clock_.of = v; break;
         case 0x8064: clock_.high = v; codec_clock(); break;
+        case 0x8058:
+            if (v & 0x20) cable_moved_ = false;
+            [[fallthrough]];
+        case 0x805f: cable_.pins(latch_[8] & 0x40, cable_data()); break;
         case 0x806f: select(v); break;
         default: break;
         }
-        if (!events()) interrupt_ = false;
+        if (!events() && !cable_moved_) interrupt_ = false;
     }
     void codec_clock() {
         if (clock_.low < 2) return;

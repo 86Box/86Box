@@ -158,6 +158,20 @@ size_t courier_speaker_read(courier_t *modem, int16_t *samples, size_t count);
 int    courier_off_hook(const courier_t *modem);
 void   courier_set_ring(courier_t *modem, int ringing);
 
+/* The XJ5560's cable to a cellular telephone, which may come and go at any time. The
+ * modem says whose it is and takes up ETC, its protocol for such calls. While it is in,
+ * courier_line_*() is the telephone's sound and courier_off_hook() stays 0: the host is
+ * the telephone, and begins and ends the call itself. It hears the number as tones. What
+ * the modem and the telephone tell each other on the cable's other wires is not done, and
+ * the modem does without. TEST is the factory's cable, with which it stays on the
+ * telephone line. -1 if the modem has no socket for one. */
+#define COURIER_CABLE_NONE     0
+#define COURIER_CABLE_MOTOROLA 1
+#define COURIER_CABLE_NOKIA    2
+#define COURIER_CABLE_ERICSSON 3
+#define COURIER_CABLE_TEST     4
+int    courier_set_cable(courier_t *modem, int cable);
+
 /* The I-modem's ISDN line, of which the host is the network. The library has the D
  * channel, and the host only the calls: one at a time, and nothing with the other
  * models. The line comes up 0.8 s after the modem starts. */

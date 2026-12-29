@@ -564,6 +564,7 @@ size_t courier_line_read(courier_t *m, int16_t *s, size_t n) { return m->telepho
 size_t courier_speaker_read(courier_t *m, int16_t *s, size_t n) { return m->telephone() ? take(m->telephone()->speaker_out, s, n) : 0; }
 int courier_off_hook(const courier_t *m) { return m->off_hook(); }
 void courier_set_ring(courier_t *m, int ringing) { m->ring(ringing); }
+int courier_set_cable(courier_t *m, int cable) { return m->cable(cable) ? 0 : -1; }
 
 int courier_isdn_call(courier_t *m, courier_isdn_call_t *call) {
     static_assert(COURIER_CALL_NONE == IsdnExchange::NONE && COURIER_CALL_OFFERED == IsdnExchange::OFFERED &&

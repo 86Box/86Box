@@ -192,6 +192,7 @@ static const device_config_t xj5560_config[] = {
                 MEGAHERTZ_FIRMWARE("TC110, x2", "tc110", 524288),
                 { .files_no = 0 } } },
     COURIER_CONFIG_LINE,
+    COURIER_CONFIG_CABLE,
     COURIER_CONFIG_NUMBER("5550102"),
     COURIER_CONFIG_CALLS
 };

@@ -54,9 +54,10 @@ enum {
 };
 
 /* Starts a modem. firmware is the file with its flash. Its settings are kept in the NVR
-   file nvr_name. line is NULL if it has none. NULL if the ROMs are not there. */
+   file nvr_name. cable is that to a cellular telephone, which the line then is, as the library
+   has them, or 0. line is NULL if it has none. NULL if the ROMs are not there. */
 extern courier_board_t *courier_board_open(const char *firmware, const char *nvr_name, int internal,
-                                           unsigned switches, const courier_line_t *line);
+                                           unsigned switches, int cable, const courier_line_t *line);
 extern void             courier_board_close(courier_board_t *board);
 
 /* The flash that a modem would start with: the file firmware, or what the modem made of it

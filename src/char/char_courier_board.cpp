@@ -220,6 +220,14 @@ public:
         changed.notify_all();
     }
 
+    /* Somebody has answered. For the line's own thread. */
+    bool in_call(const Line &line)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return (line.state == Line::TALKING) || ((line.state == Line::OUTSIDE) && line.connected) ||
+               (line.state == Line::REMOTE) || ((line.state == Line::SERVICE) && line.there);
+    }
+
     /* In a call through a SIP server, whose other end does not wait. For the line's
        own thread. */
     bool in_service(const Line &line)
@@ -1256,6 +1264,37 @@ is_card(int model)
     return (model == COURIER_MODEL_MEGAHERTZ) || (model == COURIER_MODEL_XJ1560);
 }
 
+/* A cellular telephone, at the end of a Megahertz card's cable. How the card tells it to
+   make or end a call is not known, so it goes by the sound: a card that is calling dials
+   at once, and then sends its calling tone every few seconds until it hears a modem. */
+class CellPhone {
+public:
+    bool fitted = false;
+
+    /* A millisecond. Returns whether it is in a call, or making one. */
+    bool step(const int16_t *said, bool carrier, bool answered)
+    {
+        const bool sound = std::any_of(said, said + BLOCK, [](int16_t s) { return std::abs(int(s)) > 20; });
+
+        silent = sound ? 0 : silent + 1;
+        lost   = !carrier && (lost || had);
+        had    = carrier;
+        if (sound && !calling)
+            calling = true;
+        else if (calling && (silent > (lost ? 500 : answered ? 60000 : 5000)))
+            calling = false;
+        if (!calling || carrier)
+            lost = false;
+        return calling;
+    }
+
+private:
+    bool calling = false;
+    bool had     = false; /* a carrier */
+    bool lost    = false; /* and has it no more */
+    int  silent  = 0;     /* ms */
+};
+
 uint8_t
 ulaw_encode(int sample)
 {
@@ -1287,6 +1326,7 @@ struct courier_board_t {
 
     courier_t              *modem = nullptr;
     Exchange::Line         *line  = nullptr;
+    CellPhone               phone;
     std::string             path; /* of the settings */
     std::vector<uint8_t>    saved;
     std::string             rom_path; /* of the flash, once the modem has rewritten it */
@@ -1638,8 +1678,11 @@ struct courier_board_t {
         const size_t bytes   = courier_read(modem, data, sizeof(data));
         if (isdn)
             step_isdn();
-        else if (line)
-            ringing = exchange().step(*line, courier_off_hook(modem), said, heard, quit);
+        else if (line) {
+            const bool up = phone.fitted ? phone.step(said, courier_status(modem) & COURIER_DCD, exchange().in_call(*line)) :
+                                           courier_off_hook(modem);
+            ringing       = exchange().step(*line, up, said, heard, quit);
+        }
         save(false);
         save_rom(false);
         if (line && line->direct) {
@@ -1803,7 +1846,7 @@ courier_board_firmware(const char *firmware, const char *nvr_name, uint8_t *rom,
 }
 
 courier_board_t *
-courier_board_open(const char *firmware, const char *nvr_name, int internal, unsigned switches, const courier_line_t *line)
+courier_board_open(const char *firmware, const char *nvr_name, int internal, unsigned switches, int cable, const courier_line_t *line)
 {
     const auto   rom           = load_firmware(firmware, nvr_name);
     const int    model         = courier_rom_model(rom.data(), rom.size());
@@ -1832,8 +1875,10 @@ courier_board_open(const char *firmware, const char *nvr_name, int internal, uns
         return nullptr;
     courier_set_switches(modem, switches);
     courier_reset(modem);
+    const bool cellular = (cable != 0) && (courier_set_cable(modem, cable) == 0);
 
     auto *board     = new courier_board_t;
+    board->phone.fitted = cellular;
     board->modem = modem;
     board->path  = nvr_path(const_cast<char *>(nvr_name));
     board->saved = settings;
