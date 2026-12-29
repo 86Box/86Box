@@ -781,6 +781,21 @@ pit_log(const char *fmt, ...)
 #    define pit_log(fmt, ...)
 #endif
 
+/* Match the fast PIT's ISA bus I/O delay on 386+ CPUs (leaving 808x/286
+   cycle-exact timing untouched) and bring the TSC up to date when using
+   the dynarec, so back-to-back PIT accesses see time advance as on real
+   hardware. */
+static __inline void
+pit_io_sync(void)
+{
+    if (is386)
+        cycles -= ISA_CYCLES(8);
+#ifdef USE_DYNAREC
+    if (cpu_use_dynarec)
+        update_tsc();
+#endif
+}
+
 static void
 ctr_set_out(ctr_t *ctr, int out, void *priv)
 {
@@ -1255,6 +1270,8 @@ pit_write(uint16_t addr, uint8_t val, void *priv)
     int    t   = (addr & 3);
     ctr_t *ctr;
 
+    pit_io_sync();
+
     if ((dev->flags & (PIT_8254 | PIT_EXT_IO))) {
         pit_log("[%04X:%08X] pit_write(%04X, %02X, %016" PRIX64 ")\n",
                 CS, cpu_state.pc, addr, val, (uint64_t) (uintptr_t) priv);
@@ -1443,6 +1460,8 @@ pit_read(uint16_t addr, void *priv)
     int     count;
     int     t = (addr & 3);
     ctr_t  *ctr;
+
+    pit_io_sync();
 
     switch (addr & 3) {
         case 3: /* Control. */
