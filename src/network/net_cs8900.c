@@ -65,6 +65,13 @@
  *            - After a reset the chip is in 8-bit mode until SBHE changes
  *              (AN83). On a 16-bit bus it is in 16-bit mode at once here, as
  *              any transfer on the bus of a word or an odd byte changes SBHE.
+ *            - The data port and the PacketPage addresses from 0400h on share
+ *              one position in the frame, so what was read in order by one is
+ *              not read again by the other. The data sheet has the port read
+ *              these same locations (4.7.1), but not what a mix of both does.
+ *            - The TxCMD port reads as register 9, which has the last command.
+ *              The data sheet has the port as write-only (table 17), but
+ *              Crystal's NDIS and ODI drivers look for the register's number.
  *            - A word at an odd I/O port is taken as the one at the even port
  *              below it. AN83 says that the chip does not support those.
  *            - PCap and the network switches only pass on the frames for the
@@ -450,8 +457,7 @@ typedef struct cs8900_t {
     cs8900_rx_t rx[RX_QUEUE];
     uint8_t     rx_head;
     uint8_t     rx_count;
-    uint16_t    rx_io_pos;  /* where the host is in the visible frame, by */
-    uint16_t    rx_mem_pos; /* the data port and by PacketPage address */
+    uint16_t    rx_pos; /* where the host is in the visible frame */
     uint8_t     rx_active;
     uint8_t     rx_short; /* no space yet for all of the arriving frame */
     uint8_t     rx_stage;
@@ -740,8 +746,7 @@ cs8900_rx_pop(cs8900_t *dev)
     cs8900_rx_release(dev, &dev->rx[dev->rx_head]);
     dev->rx_head = (dev->rx_head + 1) % RX_QUEUE;
     dev->rx_count--;
-    dev->rx_io_pos  = 0;
-    dev->rx_mem_pos = 0;
+    dev->rx_pos = 0;
 }
 
 /* The one frame the host can see: the oldest, once it knows of it. */
@@ -857,13 +862,13 @@ cs8900_rx_peek(cs8900_t *dev, uint16_t off)
 
 /* Move on after a sequential read. */
 static void
-cs8900_rx_advance(cs8900_t *dev, uint16_t *cur, uint16_t pos)
+cs8900_rx_advance(cs8900_t *dev, uint16_t pos)
 {
     const cs8900_rx_t *f = cs8900_rx_visible(dev);
 
     if (f == NULL)
         return;
-    *cur = pos;
+    dev->rx_pos = pos;
     if (f->complete && (pos >= (RX_HEADER + f->len)))
         cs8900_rx_done(dev);
 }
@@ -1135,8 +1140,7 @@ cs8900_rx_overrun(cs8900_t *dev)
     dev->rx_count--;
     if (!dev->rx_count) {
         /* The host had begun to read it. */
-        dev->rx_io_pos  = 0;
-        dev->rx_mem_pos = 0;
+        dev->rx_pos = 0;
     }
     dev->rx_active  = 0;
     dev->rx_short   = 0;
@@ -1210,7 +1214,7 @@ cs8900_rx_timer(void *priv)
     if (!f->accepted) {
         f->len = 0;
         cs8900_rx_release(dev, f);
-    } else if ((visible == f) && ((dev->rx_io_pos >= (RX_HEADER + f->len)) || (dev->rx_mem_pos >= (RX_HEADER + f->len))))
+    } else if ((visible == f) && (dev->rx_pos >= (RX_HEADER + f->len)))
         cs8900_rx_release(dev, f);
     dev->rx_final = f->len;
     cs8900_log("CS8900A: received %u bytes, event %04X, %u queued\n", f->len, f->event, dev->rx_count);
@@ -2184,9 +2188,11 @@ cs8900_pp_read(cs8900_t *dev, uint16_t addr)
         if (off == 0)
             cs8900_rx_status_read(dev);
         ret = (uint16_t) (cs8900_rx_peek(dev, off) | (cs8900_rx_peek(dev, off + 1) << 8));
-        /* The status and length may be skipped. */
-        if ((off == dev->rx_mem_pos) || ((dev->rx_mem_pos < RX_HEADER) && (off == RX_HEADER)))
-            cs8900_rx_advance(dev, &dev->rx_mem_pos, off + 2);
+        /* The status and length may be skipped. The data port goes on from here
+           too: Crystal's driver for Windows for Workgroups reads the length at
+           0402h, and then the data from the port. */
+        if ((off == dev->rx_pos) || ((off > dev->rx_pos) && (off <= RX_HEADER)))
+            cs8900_rx_advance(dev, off + 2);
         return ret;
     }
 
@@ -2424,9 +2430,9 @@ cs8900_pp_port(cs8900_t *dev, uint8_t port)
 static uint8_t
 cs8900_rx_data(cs8900_t *dev)
 {
-    uint8_t ret = cs8900_rx_peek(dev, dev->rx_io_pos);
+    uint8_t ret = cs8900_rx_peek(dev, dev->rx_pos);
 
-    cs8900_rx_advance(dev, &dev->rx_io_pos, dev->rx_io_pos + 1);
+    cs8900_rx_advance(dev, dev->rx_pos + 1);
     return ret;
 }
 
@@ -2443,7 +2449,7 @@ cs8900_port_read(cs8900_t *dev, uint16_t port)
         case PORT_DATA1:
             /* A frame of odd length ends in the low byte of its last word. */
             ret = cs8900_rx_data(dev);
-            if (dev->rx_io_pos & 1)
+            if (dev->rx_pos & 1)
                 ret |= (uint16_t) (cs8900_rx_data(dev) << 8);
             return ret;
         case PORT_ISQ:
@@ -2453,7 +2459,11 @@ cs8900_port_read(cs8900_t *dev, uint16_t port)
         case PORT_PPDAT0:
         case PORT_PPDAT1:
             return cs8900_pp_read(dev, cs8900_pp_port(dev, port & 0x0e));
-        default: /* TxCMD and TxLength are write-only */
+        case PORT_TXCMD:
+            /* Write-only in the data sheet (table 17), but Crystal's NDIS and
+               ODI drivers find the chip by the register's number here. */
+            return cs8900_reg(dev, PP_TXCMD_RO);
+        default: /* TxLength is write-only */
             return 0xffff;
     }
 }
@@ -2560,20 +2570,20 @@ cs8900_writeb(uint16_t port, uint8_t val, void *priv)
 static uint8_t
 cs8900_rx_data8(cs8900_t *dev, uint8_t high)
 {
-    uint16_t pos = dev->rx_io_pos;
+    uint16_t pos = dev->rx_pos;
     uint8_t  ret;
 
     if (pos < RX_HEADER) {
         ret = cs8900_rx_peek(dev, pos + high);
         if (!high)
-            cs8900_rx_advance(dev, &dev->rx_io_pos, pos + 2);
+            cs8900_rx_advance(dev, pos + 2);
     } else if (!high) {
         pos = (pos + 1) & ~1;
         ret = cs8900_rx_peek(dev, pos);
-        cs8900_rx_advance(dev, &dev->rx_io_pos, pos + 1);
+        cs8900_rx_advance(dev, pos + 1);
     } else if (pos & 1) {
         ret = cs8900_rx_peek(dev, pos);
-        cs8900_rx_advance(dev, &dev->rx_io_pos, pos + 1);
+        cs8900_rx_advance(dev, pos + 1);
     } else /* a high byte without its low one, or again */
         ret = cs8900_rx_peek(dev, (pos == RX_HEADER) ? (pos + 1) : (pos - 1));
     return ret;
@@ -2772,8 +2782,7 @@ cs8900_defaults(cs8900_t *dev)
     dev->ram_used        = 0;
     dev->rx_head         = 0;
     dev->rx_count        = 0;
-    dev->rx_io_pos       = 0;
-    dev->rx_mem_pos      = 0;
+    dev->rx_pos          = 0;
     dev->rx_active       = 0;
     dev->rx_short        = 0;
     dev->rx_final        = 0;

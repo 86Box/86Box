@@ -387,15 +387,20 @@ frame(int len, uint8_t tag)
     return cs8900_rx(nic, buf, len);
 }
 
-/* Read a frame through the data port, but for its last words, and return its tag. */
+/* Read a frame through the data port, but for its last words, and return its tag.
+   If the test has read the length at 0402h, the port is past it. */
 static uint8_t
 drain(int leave)
 {
     uint16_t len;
     uint16_t word = 0;
 
-    in(PORT_DATA0);
-    len = in(PORT_DATA0);
+    if (nic->rx_pos)
+        len = pp_in(PP_RXFRAME + 2);
+    else {
+        in(PORT_DATA0);
+        len = in(PORT_DATA0);
+    }
     for (int i = 0; i < (((len + 1) / 2) - leave); i++)
         word = in(PORT_DATA0);
     return (uint8_t) word;
@@ -1105,7 +1110,7 @@ same_state(const cs8900_t *a, const cs8900_t *b, int suspend)
     }
     SAME(io_base) SAME(pp_ptr) SAME(read_latch_from) SAME(eeprom_ok) SAME(irq) SAME(servicing)
     SAME(buf_event) SAME(rx_miss) SAME(tx_col) SAME(rx_miss_ovf) SAME(tx_col_ovf) SAME(ram_used)
-    SAME(rx_head) SAME(rx_count) SAME(rx_io_pos) SAME(rx_mem_pos) SAME(rx_active) SAME(rx_final)
+    SAME(rx_head) SAME(rx_count) SAME(rx_pos) SAME(rx_active) SAME(rx_final)
     SAME(wire_head) SAME(wire_count) SAME(tx_head) SAME(tx_count) SAME(tx_bid) SAME(tx_ready) SAME(tx_bid_err)
     SAME(tx_loading) SAME(tx_active) SAME(tx_report_count)
     SAME(rx_timer.flags) SAME(tx_timer.flags) SAME(irq_timer.flags)
@@ -1160,7 +1165,7 @@ test_reset_busy(void)
         frame(1000, 0xa3);
         frame(100, 0xa4);
         CHECK((nic->rx_count == 3) && nic->rx_active && nic->wire_count && nic->rx_head);
-        CHECK(nic->rx_io_pos && nic->rx_mem_pos && nic->servicing);
+        CHECK((nic->rx_pos == 6) && nic->servicing);
         /* One being sent, one half written, and a bid or two. */
         pp_out(PP_TXCFG, TXE_OK);
         put(0x00c0, 1000, 1000);
@@ -1281,7 +1286,16 @@ test_register_bits(void)
     start(0, 0);
     CHECK((pp_in(PP_DMACH) == 3) && (pp_in(PP_TXCMD_RO) == 0x09) && (pp_in(PP_TDR) == 0x1c));
     CHECK((pp_in(0x15e) == 0) && (pp_in(0x160) == 0) && (pp_in(0x3fe) == 0) && (pp_in(0xfff) == 0));
-    CHECK((pp_in(PP_TXCMD) == 0) && (pp_in(PP_TXLEN) == 0) && (in(PORT_TXCMD) == 0xffff) && (in(PORT_TXLEN) == 0xffff));
+    CHECK((pp_in(PP_TXCMD) == 0) && (pp_in(PP_TXLEN) == 0) && (in(PORT_TXLEN) == 0xffff));
+    /* The port has register 9, wherever the pointer is, and reading it does
+       nothing. */
+    out(PORT_PPPTR, PP_TXCFG);
+    CHECK((in(PORT_TXCMD) == 0x09) && (in(PORT_TXCMD) == 0x09) && (in(PORT_PPPTR) == (0x3000 | PP_TXCFG)));
+    CHECK((cs8900_readb(PORT_TXCMD, nic) == 0x09) && (cs8900_readb(PORT_TXCMD + 1, nic) == 0));
+    out(PORT_TXCMD, 0x33c0);
+    CHECK((in(PORT_TXCMD) == 0x33c9) && !nic->tx_bid && !nic->tx_count);
+    CHECK((cs8900_readb(PORT_TXCMD, nic) == 0xc9) && (cs8900_readb(PORT_TXCMD + 1, nic) == 0x33));
+    out(PORT_TXCMD, 0);
     pp_out(PP_EECMD, 0xfa05);
     CHECK(pp_in(PP_EECMD) == 0x0205);
     out(PORT_PPPTR, 0xf123);
@@ -1764,6 +1778,68 @@ test_window_order(void)
         }
         CHECK(!nic->ram_used && !nic->rx_count);
     }
+    stop();
+}
+
+/* The data port and the PacketPage addresses share one position in the frame. */
+static void
+test_mixed_reads(void)
+{
+    static const uint8_t addr[6] = { 0x00, 0x60, 0x11, 0x12, 0x34, 0x56 };
+    uint8_t              want[104];
+
+    want[0] = 0x04;
+    want[1] = 0x05;
+    want[2] = 100;
+    want[3] = 0;
+    for (int i = 0; i < 100; i++)
+        want[4 + i] = (i < 6) ? addr[i] : (uint8_t) (i * 7);
+#define WANT(off) ((uint16_t) (want[off] | (want[(off) + 1] << 8)))
+
+    start(0x0d00, 0);
+    for (int how = 0; how < 8; how++) {
+        int window = how & 1; /* the memory window, or the PacketPage data port */
+        int pos    = 0;
+#define PEEK(off) (window ? cs8900_mem_readw(PP_RXFRAME + (off), nic) : pp_in((uint16_t) (PP_RXFRAME + (off))))
+
+        frame_to(addr, 100);
+        run(200);
+        CHECK(pp_in(PP_RXEVENT) == 0x0504);
+        switch (how >> 1) {
+            case 0: /* Crystal's driver for Windows for Workgroups: only the length, */
+                CHECK(PEEK(2) == 100);
+                CHECK(PEEK(2) == 100);
+                pos = 4;
+                break;
+            case 1: /* the status, which the length follows, */
+                CHECK(PEEK(0) == 0x0504);
+                CHECK(PEEK(0) == 0x0504);
+                pos = 2;
+                break;
+            case 2: /* the first word of the data, */
+                CHECK(PEEK(4) == WANT(4));
+                pos = 6;
+                break;
+            default: /* and one that is not the next: the port stays. */
+                CHECK(PEEK(6) == WANT(6));
+                CHECK(PEEK(60) == WANT(60));
+                break;
+        }
+        CHECK(nic->rx_pos == pos);
+        /* By turns to the end, with a look back that changes nothing. */
+        for (; pos < 104; pos += 2) {
+            CHECK(nic->ram_used && (nic->rx_pos == pos));
+            CHECK((((pos / 8) & 1) ? PEEK(pos) : in(PORT_DATA0)) == WANT(pos));
+            if (pos == 50) {
+                CHECK(PEEK(2) == 100);
+                CHECK(PEEK(4) == WANT(4));
+            }
+        }
+        CHECK(!nic->ram_used && !nic->rx_count && !nic->rx_pos);
+        CHECK(in(PORT_DATA0) == 0);
+    }
+#undef PEEK
+#undef WANT
     stop();
 }
 
@@ -3183,13 +3259,13 @@ test_transmit_behind(void)
     }
     run(200);
     CHECK(sent_is(1, 100, 100));
-    /* The command port has nothing of a received frame. */
+    /* The command port has the command, and nothing of a received frame. */
     pp_out8(PP_RXCTL, 0x0d00);
     frame(100, 0xa1);
     run(200);
     CHECK(pp_in8(PP_RXEVENT) == 0x0504);
-    CHECK((inb(base8 + 4) == 0xff) && (inb(base8 + 5) == 0xff));
-    CHECK((inb(base8 + 1) == 0x05) && (inb(base8) == 0x04) && (nic->rx_io_pos == 2));
+    CHECK((inb(base8 + 4) == 0xc9) && (inb(base8 + 5) == 0));
+    CHECK((inb(base8 + 1) == 0x05) && (inb(base8) == 0x04) && (nic->rx_pos == 2));
     stop();
 }
 
@@ -3257,7 +3333,7 @@ test_receive_reports(void)
     CHECK(pp_in(PP_RXCOUNT) == 0);
     /* The command port is not the data port. */
     cs8900_readb(PORT_TXCMD, nic);
-    CHECK(!nic->rx_io_pos);
+    CHECK(!nic->rx_pos);
     pp_out(PP_BUSCTL, BUSCTL_ENABLEIRQ | BUSCTL_RESETRXDMA);
     CHECK(!nic->rx_count);
     frame_to(addr, 200);
@@ -4417,17 +4493,16 @@ test_auto_dma_overrun(void)
             else
                 in(PORT_DATA0);
         }
-        CHECK(mem ? nic->rx_mem_pos : nic->rx_io_pos);
+        CHECK(nic->rx_pos);
         run(1500);
         CHECK((pp_in(PP_RXMISS) == ((1 << 6) | REG_RXMISS)) && !nic->rx_count);
-        CHECK(!nic->rx_io_pos && !nic->rx_mem_pos);
+        CHECK(!nic->rx_pos);
         run(3000);
         while (in(PORT_ISQ))
             ;
         CHECK(frame(200, 0x33));
         run(400);
         CHECK(in(PORT_ISQ) == 0x0504);
-        CHECK(pp_in(PP_RXFRAME + 2) == 200);
         CHECK((in(PORT_DATA0) == 0x0504) && (in(PORT_DATA0) == 200));
         stop();
     }
@@ -5418,6 +5493,7 @@ main(void)
     test_receive_lengths();
     test_early_events();
     test_window_order();
+    test_mixed_reads();
     test_transmit_lengths();
     test_early_transmit();
     test_transmit_bids();
