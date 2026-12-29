@@ -1,10 +1,22 @@
-#include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <86box/snd_emu8k_fx.h>
+
+static unsigned checks;
+static unsigned failures;
+
+#define CHECK(expr)                                                        \
+    do {                                                                   \
+        checks++;                                                          \
+        if (!(expr)) {                                                     \
+            if (failures < 20)                                             \
+                fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expr); \
+            failures++;                                                    \
+        }                                                                  \
+    } while (0)
 
 static int32_t
 sext24(uint32_t x)
@@ -17,9 +29,11 @@ static void
 check_u24(const char *label, int32_t got, uint32_t expected)
 {
     const uint32_t got_u = (uint32_t) got & 0xFFFFFFu;
+    checks++;
     if (got_u != expected) {
-        fprintf(stderr, "FAIL: %s: got %06X, expected %06X\n", label, got_u, expected);
-        exit(1);
+        if (failures < 20)
+            fprintf(stderr, "FAIL: %s: got %06X, expected %06X\n", label, got_u, expected);
+        failures++;
     }
 }
 
@@ -49,36 +63,34 @@ test_reference_opcodes(void)
 
     const int32_t zero_bus[4] = { 0, 0, 0, 0 };
     emu8k_fx_t   *fx          = calloc(1, sizeof(*fx));
-    assert(fx != NULL);
+    CHECK(fx != NULL);
+    if (!fx)
+        return;
 
     for (size_t k = 0; k < sizeof(vectors) / sizeof(vectors[0]); k++) {
         emu8k_fx_reset(fx);
-        fx->r[5]   = sext24(0x9ABCDE);
-        fx->r[6]   = sext24(0x123456);
-        fx->r[15]  = sext24(0x004080);
-        fx->tap[0] = fx->r[15];
-        fx->tap[1] = fx->r[15];
-        fx->buf[0] = sext24(0x173500);
-        fx->buf[1] = sext24(0x82D7FF);
+        emu8k_fx_host_write_reg(fx, 5u, 0x9ABCDEu);
+        emu8k_fx_host_write_reg(fx, 6u, 0x123456u);
+        emu8k_fx_host_write_reg(fx, 15u, 0x004080u);
+        fx->read_queue[0] = sext24(0x173500);
+        fx->read_queue[1] = sext24(0x82D7FF);
 
         /* Run in slot 10; slot 12 writes W of slot 10 to offset 0x2000. */
-        fx->off[10] = 0x1000;
-        fx->op[10]  = vectors[k].word;
-        fx->off[12] = 0x2000;
-        fx->op[12]  = 0x0000;
+        emu8k_fx_set_slot(fx, 10u, 0x1000u, vectors[k].word);
+        emu8k_fx_set_slot(fx, 12u, 0x2000u, 0x0000u);
 
-        emu8k_fx_slot(fx, 10, zero_bus, 0);
-        emu8k_fx_slot(fx, 11, zero_bus, 0);
-        emu8k_fx_slot(fx, 12, zero_bus, 0);
+        emu8k_fx_step_slot(fx, 10u, zero_bus, 0);
+        emu8k_fx_step_slot(fx, 11u, zero_bus, 0);
+        emu8k_fx_step_slot(fx, 12u, zero_bus, 0);
 
-        const uint16_t addr = (uint16_t) (((uint32_t) fx->n + 0x2000u) & fx->ram_mask);
+        const uint16_t addr = (uint16_t) (((uint32_t) fx->delay_ptr + 0x2000u) & fx->delay_mask);
         char           msg[64];
         snprintf(msg, sizeof(msg), "opcode %04X R6", vectors[k].word);
-        check_u24(msg, fx->r[6], vectors[k].r6);
+        check_u24(msg, fx->regs[6], vectors[k].r6);
         snprintf(msg, sizeof(msg), "opcode %04X R5", vectors[k].word);
-        check_u24(msg, fx->r[5], vectors[k].r5);
+        check_u24(msg, fx->regs[5], vectors[k].r5);
         snprintf(msg, sizeof(msg), "opcode %04X W", vectors[k].word);
-        check_u24(msg, fx->ram[addr], vectors[k].w_mem);
+        check_u24(msg, fx->delay_ram[addr], vectors[k].w_mem);
     }
 
     free(fx);
@@ -91,33 +103,34 @@ run_delay_test(int dram_k, int control, int reverse, const uint32_t expected[4])
     const int32_t zero_bus[4] = { 0, 0, 0, 0 };
     int32_t       out_l = 0, out_r = 0;
     emu8k_fx_t   *fx = calloc(1, sizeof(*fx));
-    assert(fx != NULL);
+    CHECK(fx != NULL);
+    if (!fx)
+        return;
 
     emu8k_fx_reset(fx);
     emu8k_fx_set_ram_size(fx, dram_k);
 
-    for (int i = 0; i < 64; i++) {
-        fx->off[i] = 0x2000;
-        fx->op[i]  = 0x0030;
+    for (unsigned i = 0; i < 64u; i++)
+        emu8k_fx_set_slot(fx, i, 0x2000u, 0x0030u);
+
+    for (unsigned j = 0; j < 4u; j++) {
+        const uint16_t off = (uint16_t) (0x1234u + j * (control ? 1u : 0x4000u));
+        const uint16_t w   = (uint16_t) (0x0030u + (reverse ? (4u - j) : (j + 1u)));
+        emu8k_fx_set_word(fx, 0u, j * 2u + 1u, w);
+        emu8k_fx_set_word(fx, 0u, (j + 2u) * 2u, off);
+        emu8k_fx_set_slot(fx, j + 6u, off, 0x8000u);
+        emu8k_fx_set_slot(fx, j + 10u, 0x2000u, (uint16_t) (0x0401u + (j << 8)));
     }
-    for (int j = 0; j < 4; j++) {
-        const uint16_t off = (uint16_t) (0x1234 + j * (control ? 1 : 0x4000));
-        fx->op[j]          = (uint16_t) (0x0030 + (reverse ? (4 - j) : (j + 1)));
-        fx->off[j + 2]     = off;
-        fx->off[j + 6]     = off;
-        fx->op[j + 6]      = 0x8000;
-        fx->op[j + 10]     = (uint16_t) (0x0401 + (j << 8));
-    }
-    fx->op[14] = 0x0230;
-    fx->op[15] = 0x0330;
+    emu8k_fx_set_slot(fx, 14u, 0x2000u, 0x0230u);
+    emu8k_fx_set_slot(fx, 15u, 0x2000u, 0x0330u);
 
     for (int f = 0; f < 4; f++)
-        emu8k_fx_frame(fx, zero_bus, 0, &out_l, &out_r);
+        emu8k_fx_process_frame(fx, zero_bus, 0, &out_l, &out_r);
 
-    for (int j = 0; j < 4; j++) {
+    for (unsigned j = 0; j < 4u; j++) {
         char msg[64];
-        snprintf(msg, sizeof(msg), "delay-test dram_k=%d ctrl=%d rev=%d R%d", dram_k, control, reverse, 4 + j);
-        check_u24(msg, fx->r[4 + j], expected[j]);
+        snprintf(msg, sizeof(msg), "delay-test dram_k=%d ctrl=%d rev=%d R%u", dram_k, control, reverse, 4u + j);
+        check_u24(msg, fx->regs[4u + j], expected[j]);
     }
 
     free(fx);
@@ -149,32 +162,33 @@ test_stereo_echo_example(void)
      * slot 16: 2D23, B400 (read offset 2D23 = 733 samples ago)
      * slot 20: 2380 (R3 = S(R3 + G8(D, 0x80))) */
     emu8k_fx_t *fx = calloc(1, sizeof(*fx));
-    assert(fx != NULL);
+    CHECK(fx != NULL);
+    if (!fx)
+        return;
+
     emu8k_fx_reset(fx);
 
-    for (int i = 0; i < 64; i++) {
-        fx->off[i] = 0x1000;
-        fx->op[i]  = 0x3400;
-    }
-    fx->op[8]   = 0x0572;
-    fx->off[10] = 0x3000;
-    fx->off[16] = 0x2D23;
-    fx->op[16]  = 0xB400;
-    fx->op[20]  = 0x2380;
+    for (unsigned i = 0; i < 64u; i++)
+        emu8k_fx_set_slot(fx, i, 0x1000u, 0x3400u);
+
+    emu8k_fx_set_slot(fx, 8u, 0x1000u, 0x0572u);
+    emu8k_fx_set_slot(fx, 10u, 0x3000u, 0x3400u);
+    emu8k_fx_set_slot(fx, 16u, 0x2D23u, 0xB400u);
+    emu8k_fx_set_slot(fx, 20u, 0x1000u, 0x2380u);
 
     int32_t out_l = 0, out_r = 0;
     for (int n = 0; n < 800; n++) {
         const int32_t bus[4] = { 0, 0, (n == 0) ? 0x100000 : 0, 0 };
-        emu8k_fx_frame(fx, bus, 0, &out_l, &out_r);
+        emu8k_fx_process_frame(fx, bus, 0, &out_l, &out_r);
         if (n == 0) {
-            assert(out_l == 0x1000);
-            assert(out_r == 0);
+            CHECK(out_l == 0x1000);
+            CHECK(out_r == 0);
         } else if (n == 733) {
-            assert(out_l == 0);
-            assert(out_r == 0x0800);
+            CHECK(out_l == 0);
+            CHECK(out_r == 0x0800);
         } else {
-            assert(out_l == 0);
-            assert(out_r == 0);
+            CHECK(out_l == 0);
+            CHECK(out_r == 0);
         }
     }
 
@@ -198,7 +212,10 @@ test_guide_delay_preset(void)
     };
 
     emu8k_fx_t *fx = calloc(1, sizeof(*fx));
-    assert(fx != NULL);
+    CHECK(fx != NULL);
+    if (!fx)
+        return;
+
     emu8k_fx_reset(fx);
     emu8k_fx_load_default_program(fx, NULL, NULL, NULL, NULL);
     for (int i = 0; i < 28; i++)
@@ -210,21 +227,21 @@ test_guide_delay_preset(void)
 
     for (int n = 0; n < 16000; n++) {
         const int32_t bus[4] = { (n == 0) ? 100000 : 0, 0, (n == 0) ? 100000 : 0, 0 };
-        emu8k_fx_frame(fx, bus, 0, &out_l, &out_r);
+        emu8k_fx_process_frame(fx, bus, 0, &out_l, &out_r);
         if (abs(out_l) > 200 && l_cnt < 4)
             l_hits[l_cnt++] = n;
         if (abs(out_r) > 200 && r_cnt < 4)
             r_hits[r_cnt++] = n;
     }
 
-    assert(l_cnt == 4 && r_cnt == 3);
-    assert(l_hits[0] == 0);
-    assert(l_hits[1] == 5037);
-    assert(l_hits[2] == 10173);
-    assert(l_hits[3] == 15309);
-    assert(r_hits[0] == 4913);
-    assert(r_hits[1] == 10049);
-    assert(r_hits[2] == 15185);
+    CHECK(l_cnt == 4 && r_cnt == 3);
+    CHECK(l_hits[0] == 0);
+    CHECK(l_hits[1] == 5037);
+    CHECK(l_hits[2] == 10173);
+    CHECK(l_hits[3] == 15309);
+    CHECK(r_hits[0] == 4913);
+    CHECK(r_hits[1] == 10049);
+    CHECK(r_hits[2] == 15185);
 
     free(fx);
 }
@@ -234,90 +251,212 @@ test_timing_and_pipeline_edge_cases(void)
 {
     const int32_t zero_bus[4] = { 0, 0, 0, 0 };
     emu8k_fx_t   *fx          = calloc(1, sizeof(*fx));
-    assert(fx != NULL);
+    CHECK(fx != NULL);
+    if (!fx)
+        return;
 
     /* 1. Collision: Ra wins over Rq in 0aBq when a == q. */
     emu8k_fx_reset(fx);
-    fx->r[5]   = 0x001000;
-    fx->op[10] = 0x05B5;
-    emu8k_fx_slot(fx, 10, zero_bus, 0);
-    check_u24("collision 05B5 R5", fx->r[5], 0x002000);
+    fx->regs[5] = 0x001000;
+    emu8k_fx_set_slot(fx, 10u, 0u, 0x05B5u);
+    emu8k_fx_step_slot(fx, 10u, zero_bus, 0);
+    check_u24("collision 05B5 R5", fx->regs[5], 0x002000);
 
     /* 2. Early RF write in 05BF feeds slot 11's offset 0000 and 0aFq gain. */
     emu8k_fx_reset(fx);
-    fx->n        = 0;
-    fx->r[5]     = 0x000100;
-    fx->r[15]    = 0x000080; /* diff = 0x000080 -> rf>>8 = 0, low byte = 0x80 */
-    fx->tap[0]   = 0;
-    fx->tap[1]   = 0;
-    fx->off[10]  = 0x1000;
-    fx->op[10]   = 0x05BF; /* R5 = R5 + RF (0x180); early RF = R5 - RF (0x80) */
-    fx->off[11]  = 0x0000;
-    fx->op[11]   = 0x81F5; /* read at n + 0 + (0x000080>>8), R1 += G8(R5, 0x80) = 0xC0 */
-    fx->ram[0]   = 0x123450;
-    fx->r[1]     = 0;
-    emu8k_fx_slot(fx, 10, zero_bus, 0);
-    emu8k_fx_slot(fx, 11, zero_bus, 0);
-    check_u24("early RF tap gain", fx->r[1], 0x0000C0);
-    check_u24("early RF read", fx->buf[0], 0x123450);
+    fx->delay_ptr       = 0;
+    fx->regs[5]         = 0x000100;
+    fx->regs[15]        = 0x000080; /* diff = 0x000080 -> rf>>8 = 0, low byte = 0x80 */
+    fx->rf_stage_active = 0;
+    fx->rf_stage_prev   = 0;
+    emu8k_fx_set_slot(fx, 10u, 0x1000u, 0x05BFu); /* R5 = R5 + RF (0x180); early RF = R5 - RF (0x80) */
+    emu8k_fx_set_slot(fx, 11u, 0x0000u, 0x81F5u); /* read at n + 0 + (0x000080>>8), R1 += G8(R5, 0x80) = 0xC0 */
+    fx->delay_ram[0] = 0x123450;
+    fx->regs[1]      = 0;
+    emu8k_fx_step_slot(fx, 10u, zero_bus, 0);
+    emu8k_fx_step_slot(fx, 11u, zero_bus, 0);
+    check_u24("early RF tap gain", fx->regs[1], 0x0000C0);
+    check_u24("early RF read", fx->read_queue[0], 0x123450);
 
     /* 3. Offset 0002 ignores RF >> 8. */
     emu8k_fx_reset(fx);
-    fx->n        = 0x0010;
-    fx->tap[0]   = 0x010000; /* rf >> 8 = 0x0100 */
-    fx->ram[0x0012] = 0x00CAFE;
-    fx->ram[0x0112] = 0x00BEEF;
-    fx->off[0]   = 0x0002;
-    fx->op[0]    = 0x8000;
-    emu8k_fx_slot(fx, 0, zero_bus, 0);
-    check_u24("offset 0002 ignores RF", fx->buf[0], 0x00CAFE);
+    fx->delay_ptr         = 0x0010;
+    fx->rf_stage_active   = 0x010000; /* rf >> 8 = 0x0100 */
+    fx->delay_ram[0x0012] = 0x00CAFE;
+    fx->delay_ram[0x0112] = 0x00BEEF;
+    emu8k_fx_set_slot(fx, 0u, 0x0002u, 0x8000u);
+    emu8k_fx_step_slot(fx, 0u, zero_bus, 0);
+    check_u24("offset 0002 ignores RF", fx->read_queue[0], 0x00CAFE);
 
     /* 4. Offset 0001 wraps 16-bit before storage mask. */
     emu8k_fx_reset(fx);
-    fx->n        = 0xFFF0;
-    fx->tap[1]   = 0x002000; /* rf >> 8 = 0x20 -> 0xFFF0 + 1 + 0x20 = 0x0011 */
-    fx->ram[0x0011] = 0x055550;
-    fx->off[1]   = 0x0001;
-    fx->op[1]    = 0x8000;
-    emu8k_fx_slot(fx, 1, zero_bus, 0);
-    check_u24("offset 0001 wraps 16-bit", fx->buf[0], 0x055550);
+    fx->delay_ptr         = 0xFFF0;
+    fx->rf_stage_active   = 0x002000; /* rf >> 8 = 0x20 -> 0xFFF0 + 1 + 0x20 = 0x0011 */
+    fx->delay_ram[0x0011] = 0x055550;
+    emu8k_fx_set_slot(fx, 1u, 0x0001u, 0x8000u);
+    emu8k_fx_step_slot(fx, 1u, zero_bus, 0);
+    check_u24("offset 0001 wraps 16-bit", fx->read_queue[0], 0x055550);
 
     /* 5. Slot 63 resets FIFO between early pop and late pop. */
     emu8k_fx_reset(fx);
-    fx->head   = 2;
-    fx->buf[2] = 0x100000; /* early D0 */
-    fx->buf[0] = 0x250000; /* late D1 after reset to 0 */
-    fx->op[63] = 0x04E5;   /* R5 = D0, R4 = S(D1 - D0) */
-    emu8k_fx_slot(fx, 63, zero_bus, 0);
-    check_u24("slot63 04E5 R5", fx->r[5], 0x100000);
-    check_u24("slot63 04E5 R4", fx->r[4], 0x150000);
+    fx->read_rd_idx   = 2;
+    fx->read_queue[2] = 0x100000; /* early D0 */
+    fx->read_queue[0] = 0x250000; /* late D1 after reset to 0 */
+    emu8k_fx_set_slot(fx, 63u, 0u, 0x04E5u); /* R5 = D0, R4 = S(D1 - D0) */
+    emu8k_fx_step_slot(fx, 63u, zero_bus, 0);
+    check_u24("slot63 04E5 R5", fx->regs[5], 0x100000);
+    check_u24("slot63 04E5 R4", fx->regs[4], 0x150000);
 
-    /* 6. Bus load suppressed if previous slot wrote R0..R3; late operand sees next0. */
+    /* 6. Bus load suppressed if previous slot wrote R0..R3; late operand sees next_reverb. */
     emu8k_fx_reset(fx);
-    fx->op[62] = 0x00B1; /* R0 = R0 + R1, R1 = R0 - R1; R0 is late -> sees next0 */
-    fx->r[0]   = 0x000100;
-    fx->r[1]   = 0x000010;
+    emu8k_fx_set_slot(fx, 62u, 0u, 0x00B1u); /* R0 = R0 + R1, R1 = R0 - R1; R0 is late -> sees next_reverb */
+    fx->regs[0]               = 0x000100;
+    fx->regs[1]               = 0x000010;
     const int32_t next_bus[4] = { 0x001000, 0, 0, 0 };
-    emu8k_fx_slot(fx, 62, zero_bus, next_bus[0]);
-    check_u24("slot62 late next0 R0", fx->r[0], 0x001010);
-    check_u24("slot62 early R1", fx->r[1], 0x0000F0);
+    emu8k_fx_step_slot(fx, 62u, zero_bus, next_bus[0]);
+    check_u24("slot62 late next_reverb R0", fx->regs[0], 0x001010);
+    check_u24("slot62 early R1", fx->regs[1], 0x0000F0);
     /* Slot 63 must NOT overwrite R0 with next_bus[0] because slot 62 wrote R0. */
-    fx->op[63] = 0x0000;
-    emu8k_fx_slot(fx, 63, next_bus, 0);
-    check_u24("slot63 bus load suppressed", fx->r[0], 0x001010);
+    emu8k_fx_set_slot(fx, 63u, 0u, 0x0000u);
+    emu8k_fx_step_slot(fx, 63u, next_bus, 0);
+    check_u24("slot63 bus load suppressed", fx->regs[0], 0x001010);
 
     /* 7. Voice mixer clamp and arithmetic right shift on negative inputs. */
     int32_t       bus[4] = { 0, 0, 0, 0 };
     const uint8_t g[4]   = { 255, 128, 64, 0 };
     emu8k_fx_mix_voice(bus, -65536, 0xFFFF, g);
     /* v = (-65536 * 65535) >> 13 = -524280 (clamped at -524288 if larger) */
-    assert(bus[2] == -524280);
-    assert(bus[3] == 0);
+    CHECK(bus[2] == -524280);
+    CHECK(bus[3] == 0);
     bus[0] = bus[1] = bus[2] = bus[3] = 0;
     emu8k_fx_mix_voice(bus, 100000, 0xFFFF, g);
-    assert(bus[2] == 524287); /* v clamped at +524287 */
+    CHECK(bus[2] == 524287); /* v clamped at +524287 */
 
     free(fx);
+}
+
+static void
+test_chunk_boundary_slot62_next0(void)
+{
+    /* Verify the 1-sample delayed bus pipeline produces identical output
+     * regardless of chunk splitting when slot 62 reads R0 late (03B0). */
+    enum { FRAMES = 16 };
+    static const int32_t inputs[FRAMES][4] = {
+        { 0x010000, 0, 0x001000, 0 }, { 0x020000, 0, 0x002000, 0 },
+        { 0x030000, 0, 0x003000, 0 }, { 0x040000, 0, 0x004000, 0 },
+        { 0x050000, 0, 0x005000, 0 }, { 0x060000, 0, 0x006000, 0 },
+        { 0x070000, 0, 0x007000, 0 }, { 0x080000, 0, 0x008000, 0 },
+        { 0x070000, 0, 0x007000, 0 }, { 0x060000, 0, 0x006000, 0 },
+        { 0x050000, 0, 0x005000, 0 }, { 0x040000, 0, 0x004000, 0 },
+        { 0x030000, 0, 0x003000, 0 }, { 0x020000, 0, 0x002000, 0 },
+        { 0x010000, 0, 0x001000, 0 }, { 0x000000, 0, 0x000000, 0 },
+    };
+    static const int splits[3][5] = {
+        { 16, 0, 0, 0, 0 },
+        { 1, 1, 1, 1, 12 },
+        { 3, 5, 2, 4, 2 },
+    };
+
+    emu8k_fx_t *fx = calloc(1, sizeof(*fx));
+    CHECK(fx != NULL);
+    if (!fx)
+        return;
+
+    int32_t out_stereo[3][FRAMES * 2] = { { 0 } };
+
+    for (int s = 0; s < 3; s++) {
+        int32_t prev_bus[4] = { 0, 0, 0, 0 };
+        emu8k_fx_reset(fx);
+        for (unsigned i = 0; i < 64u; i++)
+            emu8k_fx_set_slot(fx, i, 0x1000u, 0x0430u); /* harmless R4 = 0 */
+        /* Slot 62: R3 = S(late R3 + late R0), R0 = S(old R3 - old R0). */
+        emu8k_fx_set_slot(fx, 62u, 0x1000u, 0x03B0u);
+
+        int pos = 0;
+        for (int c = 0; c < 5 && pos < FRAMES; c++) {
+            const int len = splits[s][c];
+            emu8k_fx_process_block(fx, &inputs[pos], prev_bus, &out_stereo[s][pos * 2], len, 1);
+            pos += len;
+        }
+    }
+
+    for (int n = 0; n < FRAMES * 2; n++) {
+        CHECK(out_stereo[1][n] == out_stereo[0][n]);
+        CHECK(out_stereo[2][n] == out_stereo[0][n]);
+    }
+    /* Frame 0 must already see inputs[0][0] (0x010000 >> 8 = 0x100) in R3. */
+    CHECK(out_stereo[0][1] == 0x100);
+
+    free(fx);
+}
+
+static void
+test_idle_fast_path_bit_exact(void)
+{
+    enum { SILENT_FRAMES = 10000 };
+    static const int32_t zero_bus[4] = { 0, 0, 0, 0 };
+
+    emu8k_fx_t *ref  = calloc(1, sizeof(*ref));
+    emu8k_fx_t *fast = calloc(1, sizeof(*fast));
+    int32_t    *zero = calloc((size_t) SILENT_FRAMES * 4u, sizeof(int32_t));
+    int32_t    *out  = calloc((size_t) SILENT_FRAMES * 2u, sizeof(int32_t));
+    CHECK(ref != NULL && fast != NULL && zero != NULL && out != NULL);
+    if (!ref || !fast || !zero || !out) {
+        free(ref);
+        free(fast);
+        free(zero);
+        free(out);
+        return;
+    }
+
+    /* 1. Default guide program with active phase counters must match frame-for-frame. */
+    emu8k_fx_reset(ref);
+    emu8k_fx_reset(fast);
+    emu8k_fx_load_default_program(ref, NULL, NULL, NULL, NULL);
+    emu8k_fx_load_default_program(fast, NULL, NULL, NULL, NULL);
+    emu8k_fx_host_write_reg(ref, 9u, 0x001234u);
+    emu8k_fx_host_write_reg(fast, 9u, 0x001234u);
+    emu8k_fx_host_write_reg(ref, 10u, 0x000083u);
+    emu8k_fx_host_write_reg(fast, 10u, 0x000083u);
+    emu8k_fx_host_write_reg(ref, 13u, 0x008000u);
+    emu8k_fx_host_write_reg(fast, 13u, 0x008000u);
+
+    for (int n = 0; n < SILENT_FRAMES; n++) {
+        int32_t l = 0, r = 0;
+        emu8k_fx_process_frame(ref, zero_bus, 0, &l, &r);
+        CHECK(l == 0 && r == 0);
+    }
+
+    int32_t prev_bus[4] = { 0, 0, 0, 0 };
+    emu8k_fx_process_block(fast, (const int32_t (*)[4]) zero, prev_bus, out, SILENT_FRAMES, 1);
+
+    CHECK(fast->idle_capable == 1u);
+    CHECK(fast->delay_ptr == ref->delay_ptr);
+    CHECK(fast->rf_stage_active == ref->rf_stage_active);
+    CHECK(fast->rf_stage_prev == ref->rf_stage_prev);
+    CHECK(fast->write_stage_due == ref->write_stage_due);
+    CHECK(fast->write_stage_prev == ref->write_stage_prev);
+    CHECK(fast->read_rd_idx == ref->read_rd_idx);
+    CHECK(fast->read_wr_idx == ref->read_wr_idx);
+    CHECK(fast->prev_writes == ref->prev_writes);
+    for (unsigned r = 0; r < EMU8K_FX_REGS; r++)
+        CHECK(fast->regs[r] == ref->regs[r]);
+    for (int n = 0; n < SILENT_FRAMES * 2; n++)
+        CHECK(out[n] == 0);
+
+    /* 2. A program that writes a nonzero constant into R4 must NOT use the idle fast-path. */
+    emu8k_fx_reset(fast);
+    emu8k_fx_load_default_program(fast, NULL, NULL, NULL, NULL);
+    emu8k_fx_set_slot(fast, 62u, 0x1000u, 0x0431u); /* R4 = 0x100000 (not overwritten before frame end) */
+    memset(prev_bus, 0, sizeof(prev_bus));
+    emu8k_fx_process_block(fast, (const int32_t (*)[4]) zero, prev_bus, out, 16, 1);
+    CHECK(fast->idle_capable == 0u);
+    check_u24("non-idle program R4", fast->regs[4], 0x100000u);
+
+    free(ref);
+    free(fast);
+    free(zero);
+    free(out);
 }
 
 int
@@ -328,6 +467,14 @@ main(void)
     test_stereo_echo_example();
     test_guide_delay_preset();
     test_timing_and_pipeline_edge_cases();
-    printf("All emu8k_fx tests passed.\n");
+    test_chunk_boundary_slot62_next0();
+    test_idle_fast_path_bit_exact();
+
+    if (failures) {
+        fprintf(stderr, "emu8k_fx: %u/%u checks FAILED.\n", failures, checks);
+        return 1;
+    }
+
+    printf("All emu8k_fx tests passed (%u checks).\n", checks);
     return 0;
 }

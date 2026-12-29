@@ -358,6 +358,7 @@ typedef struct emu8k_t {
 
     emu8k_fx_t fx;
     int32_t    fx_bus[WTBUFLEN][4];
+    int32_t    fx_prev_bus[4];
     uint16_t   fx_reg_write_lo;
     uint16_t   fx_reg_read_hi;
     uint8_t    fx_reg_read_idx;

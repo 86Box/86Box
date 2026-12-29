@@ -852,10 +852,10 @@ emu8k_fx_read_reg(emu8k_t *emu8k, int reg)
     emu8k_run(emu8k);
     if (wk != NULL) {
         snd_worker_sync(wk->worker, emu8k->pos);
-        return (uint32_t) wk->render.fx.r[reg] & 0xFFFFFFu;
+        return (uint32_t) wk->render.fx.regs[reg] & 0xFFFFFFu;
     }
 
-    return (uint32_t) emu8k->fx.r[reg] & 0xFFFFFFu;
+    return (uint32_t) emu8k->fx.regs[reg] & 0xFFFFFFu;
 }
 
 static uint16_t /* AWE32Emu: renamed, wrapper below adds the trace */
@@ -1488,13 +1488,9 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
 
                 case 1:
                     if (emu8k->cur_voice < EMU8K_FX_REGS) {
-                        const int32_t v = emu8k_fx_wrap((int32_t) (((uint32_t) (val & 0xFFu) << 16) |
-                                                                   (uint32_t) emu8k->fx_reg_write_lo));
-                        emu8k->fx.r[emu8k->cur_voice] = v;
-                        if (emu8k->cur_voice == 15) {
-                            emu8k->fx.tap[0] = v;
-                            emu8k->fx.tap[1] = v;
-                        }
+                        const uint32_t val24 = ((uint32_t) (val & 0xFFu) << 16) |
+                                               (uint32_t) emu8k->fx_reg_write_lo;
+                        emu8k_fx_host_write_reg(&emu8k->fx, (unsigned) emu8k->cur_voice, val24);
                         return;
                     }
                     switch (emu8k->cur_voice) {
@@ -2215,8 +2211,8 @@ emu8k_update_chunk(emu8k_t *emu8k, const int target)
 
     if (render) {
         for (pos = emu8k->pos; pos < target; pos++) {
-            emu8k->fx_bus[pos][0] = emu8k_fx_sat(emu8k->reverb_in_buffer[pos] << 6);
-            emu8k->fx_bus[pos][1] = emu8k_fx_sat(emu8k->chorus_in_buffer[pos] << 6);
+            emu8k->fx_bus[pos][0] = emu8k_fx_clamp24(emu8k->reverb_in_buffer[pos] << 6);
+            emu8k->fx_bus[pos][1] = emu8k_fx_clamp24(emu8k->chorus_in_buffer[pos] << 6);
             emu8k->fx_bus[pos][2] = 0;
             emu8k->fx_bus[pos][3] = 0;
         }
@@ -2245,6 +2241,10 @@ emu8k_update_chunk(emu8k_t *emu8k, const int target)
                     emu_voice->psst_pan,
                     (emu8k->hwcf3 & 0x02) ? emu_voice->ptrx_pan_aux : (uint8_t) (255u - emu_voice->psst_pan)
                 };
+                /* Pass the filtered 16-bit voice sample left-shifted by 1 (17-bit B)
+                 * so full-scale voices at CV = 0xFFFF reach the documented 20-bit clamp
+                 * ([-524288, +524287]) and pass through the default guide program
+                 * (32FF / 0265) at full 16-bit DAC scale. */
                 emu8k_fx_mix_voice(emu8k->fx_bus[pos], dat << 1, emu_voice->cvcf_curr_volume, gain);
             }
 
@@ -2302,23 +2302,18 @@ emu8k_update_chunk(emu8k_t *emu8k, const int target)
 #endif
     }
 
-    /* Run the 64-slot effects processor every sample, even when muted. */
+    /* Run the 64-slot effects processor every sample, even when muted.
+     * Delay each frame's bus input by one sample so slot 62 always receives
+     * the true next frame's reverb send across chunk/worker boundaries. */
     (void) num_active;
     if (render) {
         const int unmuted = (emu8k->hwcf3 & 0x04) || (emu8k->pci_voices != 0);
-        for (pos = emu8k->pos; pos < target; pos++) {
-            const int32_t next0 = (pos + 1 < target) ? emu8k->fx_bus[pos + 1][0] : 0;
-            int32_t       out_l = 0;
-            int32_t       out_r = 0;
-            emu8k_fx_frame(&emu8k->fx, emu8k->fx_bus[pos], next0, &out_l, &out_r);
-            if (unmuted) {
-                emu8k->buffer[pos * 2]     = out_l;
-                emu8k->buffer[pos * 2 + 1] = out_r;
-            } else {
-                emu8k->buffer[pos * 2]     = 0;
-                emu8k->buffer[pos * 2 + 1] = 0;
-            }
-        }
+        emu8k_fx_process_block(&emu8k->fx,
+                               (const int32_t (*)[4]) &emu8k->fx_bus[emu8k->pos],
+                               emu8k->fx_prev_bus,
+                               &emu8k->buffer[emu8k->pos * 2],
+                               num_samples,
+                               unmuted);
     }
 
     /* Update EMU clock. */
@@ -2371,11 +2366,11 @@ emu8k_state_dump_write(emu8k_t *emu8k)
     const int      last = (emu8k->pos > 0) ? emu8k->pos - 1 : 0;
     fprintf(f, "S %" PRIu64 " out %d %d | fx n=%04X r9=%06X ra=%06X rb=%06X rf=%06X\n", fr,
             emu8k->buffer[last * 2], emu8k->buffer[last * 2 + 1],
-            emu8k->fx.n,
-            (uint32_t) emu8k->fx.r[9] & 0xFFFFFFu,
-            (uint32_t) emu8k->fx.r[10] & 0xFFFFFFu,
-            (uint32_t) emu8k->fx.r[11] & 0xFFFFFFu,
-            (uint32_t) emu8k->fx.r[15] & 0xFFFFFFu);
+            emu8k->fx.delay_ptr,
+            (uint32_t) emu8k->fx.regs[9] & 0xFFFFFFu,
+            (uint32_t) emu8k->fx.regs[10] & 0xFFFFFFu,
+            (uint32_t) emu8k->fx.regs[11] & 0xFFFFFFu,
+            (uint32_t) emu8k->fx.regs[15] & 0xFFFFFFu);
     for (int c = 0; c < 32; c++) {
         const emu8k_voice_t *v = &emu8k->voice[c];
         if (!v->env_engine_on && !v->cvcf_curr_volume && !v->vtft_vol_target)
@@ -2701,6 +2696,7 @@ emu8k_init(emu8k_t *emu8k, uint16_t emu_addr, int onboard_ram)
         env_decay_to_dbs_or_oct[c] = (int32_t) (db_per_s / 44100.0 * ((double) (1 << 21) / 96.0) * 65536.0 + 0.5);
     }
     emu8k_fx_reset(&emu8k->fx);
+    memset(emu8k->fx_prev_bus, 0, sizeof(emu8k->fx_prev_bus));
     emu8k->fx_reg_write_lo = 0;
     emu8k->fx_reg_read_hi  = 0;
     emu8k->fx_reg_read_idx = 0xFF;
