@@ -4,6 +4,9 @@
  *             Megahertz XJ5560 and XJ1560 (U.S. Robotics; "XJ/CC5560" and
  *             "XJ/CC1560" to themselves), PC Card modems with an XJACK.
  *
+ *             IBM sold the XJ5560 as its 56K PC Card Modem, with firmware of its
+ *             own that differs in little but the name.
+ *
  *             A single TMS320C5x is both the modem's controller and its signal
  *             processor, and runs its firmware from flash: the modem itself is
  *             in src/char/courier, with the Courier's telephone line and
@@ -197,6 +200,20 @@ static const device_config_t xj5560_config[] = {
     COURIER_CONFIG_CALLS
 };
 
+/* TC 1.10.17a has a fault: it says that it takes x2 at -6 dBm, but lacks the tables
+   for it. From a server that uses that level, such as the software modem, it receives
+   x2 wrong, and so connects without error control. */
+static const device_config_t ibm56k_config[] = {
+    { .name = "firmware", .description = "Firmware", .type = CONFIG_BIOS, .default_string = "ibm204155",
+      .bios = { MEGAHERTZ_FIRMWARE("2.04.155, V.90 and x2", "ibm204155", 524288),
+                MEGAHERTZ_FIRMWARE("1.10.17a, x2", "ibm11017a", 524288),
+                { .files_no = 0 } } },
+    COURIER_CONFIG_LINE,
+    COURIER_CONFIG_CABLE,
+    COURIER_CONFIG_NUMBER("5550104"),
+    COURIER_CONFIG_CALLS
+};
+
 static const device_config_t xj1560_config[] = {
     { .name = "firmware", .description = "Firmware", .type = CONFIG_BIOS, .default_string = "tb01r",
       .bios = { MEGAHERTZ_FIRMWARE("TB01R, x2", "tb01r", 262144),
@@ -235,4 +252,19 @@ const device_t xj1560_device = {
     .force_redraw  = NULL,
     .config        = xj1560_config,
     .short_name    = "XJ1560"
+};
+
+const device_t ibm56k_device = {
+    .name          = "IBM 56K PC Card Modem",
+    .internal_name = "ibm56k",
+    .flags         = DEVICE_ISA,
+    .local         = 2,
+    .init          = megahertz_init,
+    .close         = megahertz_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = ibm56k_config,
+    .short_name    = "IBM 56K"
 };

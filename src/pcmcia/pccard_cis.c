@@ -536,9 +536,20 @@ pccard_cis_accura56k(uint8_t *buf, uint32_t *cfg_base)
 /* Megahertz XJ/CC5560 and XJ/CC1560 (pccard_megahertz.c).  No dump of a real
    card's CIS was found.  The INF of the XJ/CC5560's updates knows it as
    PCMCIA\U.S._ROBOTICS-XJ/CC5560-5C1D; no INF with the other was found, whose
-   name is that of its ATI3. */
+   name is that of its ATI3.  IBM's 56K PC Card Modem is the XJ/CC5560 again, and
+   PCMCIA\IBM-56K_PC_Card_Modem-992E to its MDMIBM02.INF. */
 int
-pccard_cis_megahertz(uint8_t *buf, int xj1560, uint32_t *cfg_base)
+pccard_cis_megahertz(uint8_t *buf, int card, uint32_t *cfg_base)
 {
-    return cis_modem(buf, "U.S. ROBOTICS", xj1560 ? "XJ/CC1560" : "XJ/CC5560", xj1560 ? -1 : 0x5c1d, cfg_base);
+    static const struct {
+        const char *maker;
+        const char *name;
+        int         crc;
+    } cards[] = {
+        { "U.S. ROBOTICS", "XJ/CC5560",         0x5c1d },
+        { "U.S. ROBOTICS", "XJ/CC1560",         -1     },
+        { "IBM",           "56K PC Card Modem", 0x992e }
+    };
+
+    return cis_modem(buf, cards[card].maker, cards[card].name, cards[card].crc, cfg_base);
 }
