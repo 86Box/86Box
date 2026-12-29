@@ -233,7 +233,8 @@ public:
                 else {
                     tx.add(next_tx,(w&3)==3?0.f:float(int16_t(w&0xfffc)));
                     const int k=(w&3)==1?1:(w&3)==2?-1:0;
-                    if(k>0)++plus; if(k<0)++minus;
+                    if(k>0)++plus;
+                    if(k<0)++minus;
                     if(k && !sync())next_rx+=divisor*k*rp;
                     if(sync())receive();
                     if((w&3)==3){second=true;next_tx+=tx_period()/2;}
