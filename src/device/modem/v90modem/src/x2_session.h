@@ -60,6 +60,7 @@ typedef struct {
     unsigned a_reversals, b_reversed, b_crossing_valid;
     double b_reference_re, b_reference_im;
     uint64_t b_crossing_sample, first_a_tx_sample, second_a_tx_sample;
+    unsigned round_trip;   /* samples, from the server's Tone A reversal and the caller's answer to it */
     unsigned a_reversal_retries;   /* V.90 9.2.2.2.2, within Phase 2 */
     x2_info_hypothesis_t info_rx[40];
     int16_t s_window[40];

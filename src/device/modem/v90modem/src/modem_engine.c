@@ -15708,12 +15708,16 @@ static void me_x2_progress_locked(void)
         g_state=ME_DATA;g_phase_start_ms=0;
         g_report_tx_rate=downstream;g_report_rx_rate=upstream;
         if(!g_x2.retrains)g_x2_server_data_tx_sample=g_x2.tx_samples;
+        if(g_data_t400_deferred && g_data_t400_hold_until_samples==UINT64_MAX)
+            g_data_t400_hold_until_samples=g_rx_audio_samples+g_x2.round_trip;
         trace_phase("X2 host enter DATA: downstream=%d upstream=%d%s",downstream,upstream,
                     g_x2.retrains?" (after a retrain)":"");
         if(g_data_framing!=DS_FRAMING_V42 && !g_data_connect_reported) {
             g_data_connect_reported=true;di_on_connected(downstream);
         }
     }
+    if(g_state==ME_DATA && g_data_t400_hold_until_samples)
+        me_data_start_deferred_t400();
 }
 static bool me_x2_tx_locked(uint8_t *codewords, int count)
 {
@@ -16018,11 +16022,15 @@ static void me_x2_rx_locked(const int16_t *samples, int count)
         unsigned bits=x2_pcm_frame_bits(&g_x2.data_config);
         if(data_stack_start_online((int)(bits*8000/6),false))g_x2.stage=X2_FAILED;
         else {
-            /* As on V.90: the downstream payload starts at the accepted MP,
-               well before upstream B1, so V.42 7.2.1.3's T400 waits for the
-               first upstream bit (bounded) instead of running off our TX. */
+            /* V.42 7.2.1.3 counts T400 from the physical connection: up here
+               once the caller can be receiving our data, which is after its
+               own B1. A Courier's ODP follows that by 0.6 s and a Megahertz
+               card's by 0.8, so T400 waits (bounded) for the first upstream
+               bit and for our payload to have gone there and back. */
             if(g_data_framing==DS_FRAMING_V42) {
+                ds_v42_set_t400_rx_rate(&g_data_stack,(int)g_x2.upstream_rate_n*2400);
                 ds_v42_restart_t400(&g_data_stack,ME_V42_T400_DEFER_MS);
+                g_data_t400_hold_until_samples=UINT64_MAX;
                 g_data_t400_deferred=true;
             }
             g_x2_data_stack_started=true;

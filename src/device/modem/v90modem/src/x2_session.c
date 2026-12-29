@@ -132,8 +132,10 @@ void x2_session_receive_mp(x2_session_t *s,const x2_mp_t *mp)
     int index=x2_short_record_config_power(mp,s->downstream_rate_mask,s->high_power,&c);
     if(index<0){s->stage=X2_FAILED;return;}
     /* W2 is the V.34 upstream capability mask, independent of PCM N1.
-     * Highest allowed N no greater than N2; bit zero represents N=1. */
-    eligible=s->upstream_rate_mask&mp->words[1]&((1u<<((mp->words[0]>>6)&15))-1);
+     * Highest allowed N no greater than N2; bit zero represents N=1.
+     * V.34 Table 2 has no 33600 (N=14) at our marker's 3200 baud, though a
+     * Megahertz x2 card offers it (MP 0384/3ffe). */
+    eligible=0x1fff&s->upstream_rate_mask&mp->words[1]&((1u<<((mp->words[0]>>6)&15))-1);
     while(eligible){++n;eligible>>=1;}
     if(!n || n>14){s->stage=X2_FAILED;return;}
     s->peer_mp=*mp;s->data_config=c;s->selected_index=(unsigned)index;
@@ -450,6 +452,9 @@ static void phase2_b_sample(x2_session_t *s,int16_t sample,uint64_t tx_time)
         if(reference>0 && dot < -0.8*reference && energy>100000) {
             uint64_t age=s->rx_samples-s->b_crossing_sample;
             s->second_a_tx_sample=tx_time+(age<320?320-age:0);
+            /* V.34 11.2.1.1.3: it reversed 40 ms after our reversal reached it. */
+            s->round_trip=tx_time>s->first_a_tx_sample+age+320
+                ? (unsigned)(tx_time-s->first_a_tx_sample-age-320) : 0;
             s->b_reversed=1;
         }
         return;

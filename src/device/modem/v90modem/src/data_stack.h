@@ -109,6 +109,7 @@ typedef struct {
     /* Answerer's T400 counted on received bits (V.42 7.2.1.3); 0 = off. */
     int rx_t400_bits;
     int t400_ms;                   /* the T400 it counts, for re-arming */
+    int t400_rx_rate;              /* the rate those bits arrive at; 0 = line_bit_rate */
     /* MNP (DS_FRAMING_MNP, or the answerer's LR watch during V.42 detection). */
     mnp_t *mnp;
     bool alternative_ok;           /* MNP after V.42 detection finds no LAPM */
@@ -213,6 +214,9 @@ int ds_set_mnp5(data_stack_t *s, bool enable);
 void ds_release(data_stack_t *s);
 /* V.42 7.2.1.3: set T400 (ms) and restart it if detection is still running. */
 void ds_v42_restart_t400(data_stack_t *s, int t400_ms);
+/* The receive rate the answerer's T400 is counted at, where it differs from the
+ * transmit rate the stack runs at. For the next (re)start of T400. */
+void ds_v42_set_t400_rx_rate(data_stack_t *s, int bit_rate);
 /* ME_V42_T400_MS, or 0 for V.42's 750 ms default. */
 int ds_v42_t400_ms(void);
 
