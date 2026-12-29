@@ -5154,8 +5154,9 @@ mach_accel_out_fifo(mach_t *mach, svga_t *svga, ibm8514_t *dev, uint16_t port, u
         case 0xc6ee:
             mach_log(mach->log, "C6EE.\n");
             /* Graphics Ultra (measured on a real card; Mach32 guide, EXT_SHORT_STROKE): two IBM
-               short stroke vectors, bits 15:8 first, each drawn as an extended degree-mode line
-               with the DP_CONFIG data path - colour patterns included. A move vector only moves. */
+               short stroke vectors, bits 15:8 first, each drawn as an extended line with the DP_CONFIG
+               data path - colour patterns included. The direction bits take LINEDRAW_OPT's DIR_TYPE:
+               degrees with bit 3 set, octant bits (YDIR, YMAJOR, XDIR) with it clear. A move vector only moves. */
             if (len == 2) {
                 uint16_t opt = mach->accel.linedraw_opt;
 
@@ -5171,7 +5172,7 @@ mach_accel_out_fifo(mach_t *mach, svga_t *svga, ibm8514_t *dev, uint16_t port, u
                         dev->accel.cur_y = (dev->accel.cur_y + (sy[ssv >> 5] * n)) & 0x7ff;
                         continue;
                     }
-                    mach->accel.linedraw_opt = (opt & ~0xe8) | (ssv & 0xe0) | 0x08;
+                    mach->accel.linedraw_opt = (opt & ~0xe0) | (ssv & 0xe0);
                     mach->accel.bres_count   = n;
                     mach->accel.cmd_type     = 1;
                     dev->data_available      = 0;
