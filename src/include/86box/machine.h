@@ -527,10 +527,11 @@ extern uint32_t        machine_handle_gpio_acpi(uint8_t write, uint32_t val);
 
 /* Initialization functions for boards and systems. */
 
-/* machine_common_init_ex() and machine_at_common_init_ex() flags: the ways a board isn't a standard PC or AT, whose parts it sets up itself. */
+/* machine_common_init_ex() and machine_at_common_init_ex() flags: the ways a board isn't a standard PC or AT. The MACHINE_NONSTANDARD_* parts it sets up itself. */
 enum {
     MACHINE_NONSTANDARD_DMA = 0x01, /* no 8237A DMA controllers or page registers, only the DMA core: its DMA unit registers itself with dma_set_controller() */
-    MACHINE_NONSTANDARD_PIT = 0x02  /* no standard 8253/8254 PIT: the board sets its timer up, refresh included */
+    MACHINE_NONSTANDARD_PIT = 0x02, /* no standard 8253/8254 PIT: the board sets its timer up, refresh included */
+    MACHINE_COMPAQ_386      = 0x04  /* AT only: port 61h with the fail-safe timer of Compaq's 386 boards */
 };
 
 extern void            machine_common_init(const machine_t *);

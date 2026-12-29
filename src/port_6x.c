@@ -33,6 +33,8 @@
 #include <86box/snd_speaker.h>
 #include <86box/pic.h>
 #include <86box/pit.h>
+#include <86box/pit_fast.h>
+#include <86box/nmi.h>
 #include <86box/ppi.h>
 #include <86box/video.h>
 #include <86box/port_6x.h>
@@ -45,6 +47,7 @@
 #define PORT_6X_EXT_REF  2
 #define PORT_6X_MIRROR   4
 #define PORT_6X_SWA      8
+#define PORT_6X_FAILSAFE 16
 
 static int cycles_sub = 0;
 
@@ -62,7 +65,12 @@ port_6x_write(uint16_t port, uint8_t val, void *priv)
 
     switch (port) {
         case 1:
-            ppi.pb = (ppi.pb & 0x10) | (val & 0x0f);
+            /* Compaq: bit 2 set turns the fail-safe NMI off and clears its latch,
+               and with it an NMI that port 70h still holds back. */
+            if ((dev->flags & PORT_6X_FAILSAFE) && (val & 0x04) && (ppi.pb & 0x80) && !nmi_mask)
+                nmi = 0;
+
+            ppi.pb = (ppi.pb & ((val & 0x04) ? 0x10 : 0x90)) | (val & 0x0f);
 
             speaker_set_input(val & 1, val & 2);
             pit_devs[0].set_gate(pit_devs[0].data, 2, val & 1);
@@ -107,6 +115,9 @@ port_61_read(UNUSED(uint16_t port), void *priv)
             ret |= 0x10;
     } else
         ret = ppi.pb & 0x1f;
+
+    if (dev->flags & PORT_6X_FAILSAFE)
+        ret |= ppi.pb & 0x80;
 
     if (ppispeakon)
         ret |= 0x20;
@@ -153,6 +164,17 @@ port_62_read(UNUSED(uint16_t port), UNUSED(void *priv))
     return ret;
 }
 
+/* Compaq 386: the fail-safe timer's output sets a latch, read in port 61h
+   bit 7, that raises an NMI. */
+static void
+port_6x_failsafe(int new_out, int old_out, UNUSED(void *priv))
+{
+    if (new_out && !old_out && !(ppi.pb & 0x04)) {
+        ppi.pb |= 0x80;
+        nmi = 1;
+    }
+}
+
 static void
 port_6x_refresh(void *priv)
 {
@@ -179,7 +201,16 @@ port_6x_init(const device_t *info)
 
     dev->flags = info->local & 0xff;
 
-    if (dev->flags & (PORT_6X_TURBO | PORT_6X_EXT_REF)) {
+    if (dev->flags & PORT_6X_FAILSAFE) {
+        /* A second 8254 at 48h-4Bh; counter 0, its gate always on, is the
+           fail-safe timer. */
+        pit_devs[1]      = pit_fast_intf;
+        pit_devs[1].data = device_add(&i8254_sec_fast_device);
+        pit_devs[1].set_gate(pit_devs[1].data, 0, 1);
+        pit_devs[1].set_out_func(pit_devs[1].data, 0, port_6x_failsafe);
+    }
+
+    if (dev->flags & (PORT_6X_TURBO | PORT_6X_EXT_REF | PORT_6X_FAILSAFE)) {
         io_sethandler(0x0061, 1, port_61_read, NULL, NULL, port_6x_write, NULL, NULL, dev);
 
         if (dev->flags & PORT_6X_EXT_REF)
@@ -249,6 +280,20 @@ const device_t port_6x_olivetti_device = {
     .internal_name = "port_6x_olivetti",
     .flags         = 0,
     .local         = PORT_6X_SWA,
+    .init          = port_6x_init,
+    .close         = port_6x_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t port_6x_compaq_device = {
+    .name          = "Port 6x Registers (Compaq 386)",
+    .internal_name = "port_6x_compaq",
+    .flags         = 0,
+    .local         = PORT_6X_FAILSAFE,
     .init          = port_6x_init,
     .close         = port_6x_close,
     .reset         = NULL,

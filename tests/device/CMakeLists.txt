@@ -18,6 +18,14 @@ if(BUILD_TESTING)
         ${PROJECT_BINARY_DIR}/src/include
     )
     add_test(NAME usb_hub_reset COMMAND usb_hub_reset_tests)
+
+    add_executable(port_6x_failsafe_tests port_6x_failsafe_test.c)
+    target_include_directories(port_6x_failsafe_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME port_6x_failsafe COMMAND port_6x_failsafe_tests)
 endif()
 
 if(BUILD_TESTING)
