@@ -457,12 +457,13 @@ does not boot a machine.
 ## Networking and modems
 
 The [network tests](network/CMakeLists.txt) cover the Intel 8255x and
-3Com 3C501 and 3C503 adapters. Their CTest names are `net_i8255x`,
-`net_3c501` and `net_3c503`.
+3Com 3C501 and 3C503 adapters, and the number each card is attached under
+after a hard reset. Their CTest names are `net_i8255x`, `net_3c501`,
+`net_3c503` and `network_reset`.
 
 ```sh
 cmake --build build --target tests/network/all
-ctest --test-dir build -R '^net_(i8255x|3c501|3c503)$' --output-on-failure --no-tests=error
+ctest --test-dir build -R '^(net_(i8255x|3c501|3c503)|network_reset)$' --output-on-failure --no-tests=error
 ```
 
 The [modem tests](device/modem/CMakeLists.txt) include the serial modem,
