@@ -29,6 +29,7 @@
 #include "eeprom.hpp"
 #include "factory_settings.hpp"
 #include "flash.hpp"
+#include "hst_board.hpp"
 #include "i186.hpp"
 #include "isdn_board.hpp"
 #include "megahertz_board.hpp"
@@ -433,7 +434,7 @@ static const uint8_t *country_entry(const uint8_t *rom, size_t size, int country
     static const char first[] = "US/Canada!";
     const int model = courier_rom_model(rom, size);
     const size_t entry = model == COURIER_MODEL_V92 ? 128 : model == COURIER_MODEL_IMODEM ? 114 : 121;
-    if (model < 0 || model == COURIER_MODEL_MEGAHERTZ || model == COURIER_MODEL_XJ1560 || country < 0 || country > 0xff) return nullptr;
+    if (model < 0 || model == COURIER_MODEL_MEGAHERTZ || model == COURIER_MODEL_XJ1560 || model == COURIER_MODEL_HST || country < 0 || country > 0xff) return nullptr;
     const uint8_t *at = std::search(rom, rom + size, first, first + sizeof first - 1);
     if (size_t(rom + size - at) < entry * size_t(country + 1)) return nullptr;
     if (country && at[entry] != 'J' && at[entry] != 'U') return nullptr; // Japan or UK is the second
@@ -466,6 +467,7 @@ int courier_settings_set_country(uint8_t *settings, size_t size, const uint8_t *
 
 int courier_rom_model(const uint8_t *rom, size_t size) {
     static const char name[] = "USRobotics";
+    if (rom && HstBoard::recognises(rom, size)) return COURIER_MODEL_HST;
     if (rom && IsdnBoard::recognises(rom, size)) return COURIER_MODEL_IMODEM;
     if (const auto *card = rom ? MegahertzBoard::recognise(rom, size) : nullptr)
         return card == &Megahertz::XJ1560 ? COURIER_MODEL_XJ1560 : COURIER_MODEL_MEGAHERTZ;
@@ -496,6 +498,8 @@ courier_t *courier_new(const uint8_t *rom, size_t size, const uint8_t *dsp_rom, 
                        const uint8_t *settings, int board_id) {
     const int model = courier_rom_model(rom, size);
     if (model < 0) return nullptr;
+    if (model == COURIER_MODEL_HST)
+        return dsp_rom && !HstBoard::dsp_recognises(dsp_rom, dsp_size) ? nullptr : new HstBoard(rom, dsp_rom, settings);
     // The DSP's starts with a branch, 7980, low byte first: this catches a dump
     // with its bytes swapped, which is otherwise a modem without a dial tone.
     if (model == COURIER_MODEL_IMODEM) {

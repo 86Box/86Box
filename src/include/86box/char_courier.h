@@ -23,6 +23,10 @@
 /* And inside a Megahertz card's only processor, a later one. */
 #define MEGAHERTZ_ROM_DSP "roms/modem/megahertz/tms320c5x.bin"
 
+/* And beside the processors of the 1991 HST, in two chips: the low bytes and the high ones. */
+#define COURIER_HST_ROM_DSP_LOW  "roms/modem/courier/dsp0529_lo.bin"
+#define COURIER_HST_ROM_DSP_HIGH "roms/modem/courier/dsp0529_hi.bin"
+
 /* The front panel, left to right. HS is left out: which output of the
    modem's board drives it is not known. */
 enum {
@@ -151,6 +155,10 @@ enum {
       .selection = { { .description = "American", .value = 0 },                                \
                      { .description = "Russian (for firmware 4.03)", .value = 1 },             \
                      { .description = "" } } },                                                \
+    COURIER_CONFIG_SWITCHES,                                                                   \
+    COURIER_CONFIG_CALLS
+
+#define COURIER_CONFIG_SWITCHES                                                                \
     { .name = "", .description = "Option switches", .type = CONFIG_GROUP },                    \
     COURIER_CHECK("sw_dtr", "Ignore DTR"),                                                     \
     COURIER_CHECK("sw_noanswer", "Do not answer calls"),                                       \
@@ -161,8 +169,7 @@ enum {
     COURIER_CHECK("sw_escape", "+++ does not hang up"),                                        \
     COURIER_CHECK("sw_factory", "Start with factory settings"),                                \
     COURIER_CHECK("sw_dumb", "Ignore AT commands"),                                            \
-    COURIER_CHECK("sw_carrier", "Always show a carrier"),                                      \
-    COURIER_CONFIG_CALLS
+    COURIER_CHECK("sw_carrier", "Always show a carrier")
 
 /* The parts that any modem has, whatever the model. */
 #define COURIER_CONFIG_LINE                                                                    \

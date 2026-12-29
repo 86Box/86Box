@@ -233,6 +233,7 @@ extern "C" {
 size_t courier_settings_size(int model) {
     if (model == COURIER_MODEL_IMODEM) return COURIER_IMODEM_SETTINGS_SIZE;
     if (model == COURIER_MODEL_MEGAHERTZ || model == COURIER_MODEL_XJ1560) return COURIER_MEGAHERTZ_SETTINGS_SIZE;
+    if (model == COURIER_MODEL_HST) return COURIER_HST_SETTINGS_SIZE;
     return model == COURIER_MODEL_V92 ? COURIER_V92_SETTINGS_SIZE : COURIER_SETTINGS_SIZE;
 }
 
@@ -240,6 +241,7 @@ void courier_settings_factory(uint8_t *s, size_t size) {
     using namespace courier_board;
     if (size == COURIER_SETTINGS_SIZE) std::memcpy(s, FACTORY_SETTINGS, size);
     if (size == COURIER_IMODEM_SETTINGS_SIZE) imodem_factory(s);
+    if (size == COURIER_HST_SETTINGS_SIZE) std::memset(s, 0xff, size); // the modem makes its own of an empty one
     if (size == COURIER_MEGAHERTZ_SETTINGS_SIZE) { // as their firmware files have them
         std::memset(s, 0xff, size);
         std::memset(s, 0, 0x200);

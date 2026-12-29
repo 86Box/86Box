@@ -45,6 +45,11 @@ typedef struct courier_modem courier_t;
 #define COURIER_XJ1560_ROM_SIZE         0x40000u
 #define COURIER_MEGAHERTZ_SETTINGS_SIZE 0x2000u /* of either */
 
+/* The Courier HST Dual Standard of 1991. */
+#define COURIER_HST_ROM_SIZE      0x10000u
+#define COURIER_HST_DSP_ROM_SIZE  0x20000u /* its DSP's two chips as one: a byte of LO, a byte of HI, and so on */
+#define COURIER_HST_SETTINGS_SIZE 520u     /* and eight bytes that are its I/O processor's version */
+
 /* The four-bit board strap. The firmware calls 7 and 11 external too, but
  * USRobotics' updates are only for 2, 9, 12 and 13. */
 #define COURIER_BOARD_INTERNAL 2
@@ -101,6 +106,10 @@ courier_t *courier_new(const uint8_t *rom, size_t rom_size,
 /* The XJ1560, an earlier card with x2 (firmware TB01R). The same, but courier_rom() has
  * COURIER_XJ1560_ROM_SIZE bytes. */
 #define COURIER_MODEL_XJ1560 5
+/* The Courier HST Dual Standard of 1991, an external modem: HST and V.32bis to 14400,
+ * the older ones. It finds the computer's speed up to 38400 and no higher. It has no
+ * board_id, and of its settings the library knows only the factory's. */
+#define COURIER_MODEL_HST 6
 int        courier_rom_model(const uint8_t *rom, size_t rom_size);
 /* Whether an I-modem's firmware agrees with the CRC at its end. After an update that
  * was broken off it does not, and as the loader that would wait for another is not in
@@ -144,7 +153,8 @@ void courier_set_signals(courier_t *modem, unsigned mask);
 #define COURIER_DSR 0x20
 #define COURIER_DCD 0x80
 unsigned courier_status(const courier_t *modem);
-/* Both return how many bytes were taken or given. */
+/* Both return how many bytes were taken or given. Give no more than the serial port has
+ * time for: what waits here goes on after the modem has dropped CTS, and can be lost. */
 size_t courier_write(courier_t *modem, const uint8_t *data, size_t size);
 size_t courier_read(courier_t *modem, uint8_t *data, size_t size);
 

@@ -1264,6 +1264,25 @@ is_card(int model)
     return (model == COURIER_MODEL_MEGAHERTZ) || (model == COURIER_MODEL_XJ1560);
 }
 
+/* The ROM of the signal processor that goes with a model, empty if it is not there. */
+std::vector<uint8_t>
+load_dsp(int model)
+{
+    const auto from = [](const char *name, size_t size) { return load(rom_fopen(name, const_cast<char *>("rb")), size); };
+
+    if (model != COURIER_MODEL_HST)
+        return from(is_card(model) ? MEGAHERTZ_ROM_DSP : COURIER_ROM_DSP, COURIER_DSP_ROM_SIZE);
+
+    const auto           low  = from(COURIER_HST_ROM_DSP_LOW, COURIER_HST_DSP_ROM_SIZE / 2);
+    const auto           high = from(COURIER_HST_ROM_DSP_HIGH, COURIER_HST_DSP_ROM_SIZE / 2);
+    std::vector<uint8_t> both;
+    for (size_t i = 0; (i < low.size()) && (i < high.size()); i++) {
+        both.push_back(low[i]);
+        both.push_back(high[i]);
+    }
+    return both;
+}
+
 /* A cellular telephone, at the end of a Megahertz card's cable. How the card tells it to
    make or end a call is not known, so it goes by the sound: a card that is calling dials
    at once, and then sends its calling tone every few seconds until it hears a modem. */
@@ -1819,9 +1838,9 @@ outside_inputs(void *priv, uint16_t inputs)
 static std::vector<uint8_t>
 load_firmware(const char *firmware, const char *nvr_name)
 {
-    /* The I-modem's is the largest, and one of the Megahertz cards' the smallest. */
+    /* The I-modem's is the largest, and the 1991 HST's the smallest. */
     std::vector<uint8_t> rom;
-    for (const size_t size : { COURIER_IMODEM_ROM_SIZE, COURIER_ROM_SIZE, COURIER_XJ1560_ROM_SIZE })
+    for (const size_t size : { COURIER_IMODEM_ROM_SIZE, COURIER_ROM_SIZE, COURIER_XJ1560_ROM_SIZE, COURIER_HST_ROM_SIZE })
         if (rom.empty())
             rom = load(rom_fopen(firmware, const_cast<char *>("rb")), size);
     const auto updated = load(nvr_fopen(const_cast<char *>(updated_name(nvr_name, firmware).c_str()), const_cast<char *>("rb")), rom.size());
@@ -1851,7 +1870,7 @@ courier_board_open(const char *firmware, const char *nvr_name, int internal, uns
     const auto   rom           = load_firmware(firmware, nvr_name);
     const int    model         = courier_rom_model(rom.data(), rom.size());
     const size_t settings_size = courier_settings_size(model);
-    const auto   dsp           = load(rom_fopen(is_card(model) ? MEGAHERTZ_ROM_DSP : COURIER_ROM_DSP, const_cast<char *>("rb")), COURIER_DSP_ROM_SIZE);
+    const auto   dsp           = load_dsp(model);
     auto         settings      = load(nvr_fopen(const_cast<char *>(nvr_name), const_cast<char *>("rb")), settings_size);
 
     if (rom.empty() || dsp.empty() || (model < 0))
@@ -1863,7 +1882,7 @@ courier_board_open(const char *firmware, const char *nvr_name, int internal, uns
 
     /* Firmware without that country would not obey any command. */
     char country[COURIER_COUNTRY_LENGTH + 1] = "";
-    if ((model != COURIER_MODEL_IMODEM) && !is_card(model) &&
+    if ((model != COURIER_MODEL_IMODEM) && (model != COURIER_MODEL_HST) && !is_card(model) &&
         courier_rom_country(rom.data(), rom.size(), courier_settings_get(settings.data(), settings.size(), "COUNTRY"), country)) {
         courier_settings_set_country(settings.data(), settings.size(), rom.data(), rom.size(), 0);
         courier_rom_country(rom.data(), rom.size(), 0, country);

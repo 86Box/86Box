@@ -161,6 +161,7 @@ extern const device_t char_loopback_com_device;
 extern const device_t char_loopback_lpt_device;
 extern const device_t char_fujinet_com_device;
 extern const device_t char_courier_com_device;
+extern const device_t char_courier_hst_com_device;
 extern const device_t char_midi_com_device;
 #ifdef USE_AUTOMATION
 extern const device_t char_automation_com_device;

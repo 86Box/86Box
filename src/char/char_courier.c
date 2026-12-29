@@ -45,6 +45,9 @@
 #include <86box/sound.h>
 #include <86box/timer.h>
 
+/* device_t's local */
+#define COURIER_IS_HST  1
+
 #define TAG_DATA        0
 #define TAG_LINES       1
 #define TAG_DATA_BITS   2
@@ -453,7 +456,7 @@ courier_start(char_courier_t *dev)
         timer_add(&dev->timer, courier_board_timer, dev, 0);
         timer_on_auto(&dev->timer, 1000.0);
     } else
-        pclog("Courier: %s or %s is missing, or not what it should be\n", dev->firmware, COURIER_ROM_DSP);
+        pclog("Courier: %s or its signal processor's ROM is missing, or not what it should be\n", dev->firmware);
 }
 
 void
@@ -530,7 +533,10 @@ char_courier_init(const device_t *info)
 {
     char nvr_name[40];
 
-    courier_nvr_name(nvr_name, sizeof(nvr_name), device_get_instance());
+    if (info->local == COURIER_IS_HST)
+        snprintf(nvr_name, sizeof(nvr_name), "courier_com%i_hst.nvr", device_get_instance());
+    else
+        courier_nvr_name(nvr_name, sizeof(nvr_name), device_get_instance());
     char_courier_t *dev = courier_create(info, device_get_instance() - 1, nvr_name, 0);
 
     dev->port = char_attach(0, char_courier_read, char_courier_write, char_courier_status,
@@ -544,6 +550,18 @@ char_courier_init(const device_t *info)
 static const device_config_t char_courier_config[] = {
     COURIER_FIRMWARE_CONFIG,
     COURIER_CONFIG("5550101")
+};
+
+static const device_config_t char_courier_hst_config[] = {
+    { .name = "firmware", .description = "Firmware", .type = CONFIG_BIOS, .default_string = "sup0305",
+      .bios = { { .name = "Supervisor 3.0, March 1991, DSP 10, May 1991", .internal_name = "sup0305", .bios_type = BIOS_NORMAL,
+                  .files_no = 3, .size = 65536,
+                  .files = { "roms/modem/courier/sup0305.bin", COURIER_HST_ROM_DSP_LOW, COURIER_HST_ROM_DSP_HIGH, "" } },
+                { .files_no = 0 } } },
+    COURIER_CONFIG_LINE,
+    COURIER_CONFIG_NUMBER("5550104"),
+    COURIER_CONFIG_SWITCHES,
+    COURIER_CONFIG_CALLS
 };
 // clang-format on
 
@@ -559,4 +577,19 @@ const device_t char_courier_com_device = {
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = char_courier_config
+};
+
+/* The external modem of 1991, with HST and V.32bis. */
+const device_t char_courier_hst_com_device = {
+    .name          = "USRobotics Courier HST Dual Standard (1991)",
+    .internal_name = "courier_hst",
+    .flags         = DEVICE_COM | DEVICE_HOTPLUG,
+    .local         = COURIER_IS_HST,
+    .init          = char_courier_init,
+    .close         = courier_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = char_courier_hst_config
 };
