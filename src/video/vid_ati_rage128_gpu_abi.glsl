@@ -250,8 +250,9 @@ struct seg_draw_t {
        ck_ctl 0 means no keying. */
     uint  ck3d_clr, ck3d_msk, ckc_clr, ckc_msk;
     /* pal_base is the word index of this draw's palette in the palette
-       buffer (binding 8), which holds 256 ARGB words per copy. A draw
-       with a CI4 or CI8 texture stage gets a copy of the palette taken
+       buffer (binding 8). A copy holds 256 ARGB words for stage 0, then
+       256 for stage 1, which may read the entries in another format. A
+       draw with a CI4 or CI8 texture stage gets a copy taken
        when the draw is captured; later draws reuse that copy while the
        palette is unchanged. 0 for a draw with no CI stage. */
     uint  ck_ctl, pal_base;

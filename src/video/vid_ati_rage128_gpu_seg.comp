@@ -295,8 +295,8 @@ span_tri(int si)
    interpreter's staged scheme; resident slots use the VRAM
    add-then-mask form. */
 layout(std430, binding = 7) readonly buffer SW { uint stagew[]; };
-/* CI4/CI8 palette snapshots, 256 ARGB words each; the draw record's
-   pal_base picks this draw's snapshot */
+/* CI4/CI8 palette snapshots, 256 ARGB words for stage 0 and 256 for
+   stage 1 each; the draw record's pal_base picks this draw's snapshot */
 layout(std430, binding = 8) readonly buffer PB { uint pal[]; };
 /* Color and Z render targets staged from AGP memory: the c_stage and
    z_stage arenas, imported without a copy, each with the same u16 and
@@ -869,7 +869,7 @@ tex_level(int ti, uint stg, int slot, float s, float t, bool linear,
     bool stgd;
     uint dt   = FOLDF(stg, F_DT0, F_DT1, 0u);
     uint s3tc = FOLDF(stg, F_S3TC0, F_S3TC1, 1u);
-    uint palb = DS(ti).pal_base;
+    uint palb = DS(ti).pal_base + stg * 256u;
     uint cls  = cfg(ti, stg, 2u);
     uint clt  = cfg(ti, stg, 3u);
     uint bord = cfg(ti, stg, 4u);

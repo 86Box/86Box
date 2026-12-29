@@ -62,6 +62,8 @@ rage128_3d_reset(rage128_t *dev)
        programs the register before its first draw (Mesa r128
        r128_state.c r128DDInitState). */
     memset(&dev->t3d, 0, sizeof(dev->t3d));
+    memset(dev->tex_pal16, 0, sizeof(dev->tex_pal16));
+    memset(dev->tex_pal_view, 0, sizeof(dev->tex_pal_view));
     dev->vc_bundle.pending = 0;
     /* All planes enabled, so a driver that never writes PLANE_3D_MASK_C
        (the Windows 98 Direct3D driver, DOS programs) is not masked. The
@@ -135,6 +137,44 @@ rage128_3d_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
     }
     /* clang-format on */
     return 0;
+}
+
+/* TEX_PALETTE_INDEX [13:12]: how a data write is stored. */
+#define R3D_PAL_STORE_SHIFT 12
+
+/* Store one texture palette entry and advance to the next; the entry
+   number wraps after 255. The palette keeps 16 bits an entry: the CCE 3D
+   supplement calls it "the 16bit palette" (PRIM_TEX_CNTL_C
+   PRIMARY_PSEUDOCOLOR_DATATYPE). Bits [13:12] of the index register pick
+   what is kept of the 32 bits written: 0 the low half as it is, else the
+   ARGB8888 value cut to RGB565 (1), ARGB1555 (2) or ARGB4444 (3). No
+   guide describes the field. The Windows 98 Direct3D driver writes
+   0x1000 before every load of 0x00RRGGBB entries and then samples the
+   palette as RGB565 (RE: ati3draa.dll @b00d5560); the other three codes
+   are modeled. */
+static void
+r3d_palette_store(rage128_t *dev, uint32_t val)
+{
+    uint32_t idx = dev->tex_pal_index;
+
+    switch ((idx >> R3D_PAL_STORE_SHIFT) & 3) {
+        case 1: /* RGB565 */
+            val = ((val >> 8) & 0xf800) | ((val >> 5) & 0x07e0) | ((val >> 3) & 0x001f);
+            break;
+        case 2: /* ARGB1555 */
+            val = ((val >> 16) & 0x8000) | ((val >> 9) & 0x7c00)
+                | ((val >> 6) & 0x03e0) | ((val >> 3) & 0x001f);
+            break;
+        case 3: /* ARGB4444 */
+            val = ((val >> 16) & 0xf000) | ((val >> 12) & 0x0f00)
+                | ((val >> 8) & 0x00f0) | ((val >> 4) & 0x000f);
+            break;
+        default:
+            break;
+    }
+    dev->tex_pal16[idx & 0xff] = (uint16_t) val;
+    dev->tex_pal_index         = (idx & ~0xffu) | ((idx + 1) & 0xff);
+    dev->tex_pal_gen++;
 }
 
 int
@@ -250,18 +290,16 @@ rage128_3d_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
             rage128_2d_set_pitch_offset(dev, 1, val);
             return 1;
         /* Texture palette upload for the pseudocolor texture datatypes.
-           INDEX sets the write pointer [7:0]; each DATA write stores one
-           0x00RRGGBB entry, made opaque, and advances the pointer, so the
-           driver streams 256 entries in a row. The RRG has no page for
-           these registers; the offsets come from captured Windows 98
-           Direct3D traffic (see vid_ati_rage128_regs.h). */
+           INDEX sets the entry to write in [7:0] and how DATA writes are
+           stored in [13:12]; each DATA write stores one entry and advances
+           to the next, so the driver streams 256 entries in a row. The RRG
+           has no page for these registers; the offsets come from captured
+           Windows 98 Direct3D traffic (see vid_ati_rage128_regs.h). */
         case RAGE128_TEX_PALETTE_INDEX:
-            dev->tex_pal_wr_index = val & 0xff;
+            MERGE(dev->tex_pal_index);
             return 1;
         case RAGE128_TEX_PALETTE_DATA:
-            dev->t3d.tex_palette[dev->tex_pal_wr_index & 0xff] = 0xff000000u | (val & 0x00ffffffu);
-            dev->tex_pal_wr_index++;
-            dev->tex_pal_gen++;
+            r3d_palette_store(dev, val);
             return 1;
 
         /* Fog table upload, the same INDEX/DATA shape: write the starting
@@ -941,8 +979,8 @@ r3d_texel(const uint8_t *texbase, uint32_t base, uint32_t mask, uint32_t lw, uin
             return pal[*p & 0xf];
         case 2: /* CI8, "8 bpp pseudocolor" (RRG: DP_DATATYPE, p. 3-168 /
                    PDF 186): an 8-bit index into the 256-entry texture
-                   palette loaded through TEX_PALETTE_INDEX / DATA. The
-                   entries are stored as opaque ARGB8888. */
+                   palette loaded through TEX_PALETTE_INDEX / DATA. pal
+                   is the stage's ARGB8888 view of it (r3d_palette_view). */
             p = &texbase[(base + R3D_TOFF((uint32_t) u, lw)) & mask];
             return pal[*p];
         case 3: /* ARGB1555 */
@@ -1173,7 +1211,7 @@ r3d_stage_desc_init(const rage128_raster_state_t *rs, int st, r3d_stage_desc_t *
     d->mag        = h->mag;
     d->mipdis     = h->mipdis;
     d->top        = h->top;
-    d->pal        = rs->t3d.tex_palette; /* CI4 / CI8 palette */
+    d->pal        = rs->t3d.tex_palette[st]; /* CI4 / CI8 palette */
     d->slot_valid = 0;
     d->slot_tiled = 0;
 }
@@ -4659,13 +4697,14 @@ r3d_stage_hdr_init(const rage128_raster_state_t *rs, int st, r3d_stage_hdr_t *h)
     h->s3tc    = R3D_S3TC_CLASS(cntl);
     /* TEX_MAP_AEN clear assumes texture alpha is 0xff for every
        alpha-bearing datatype (Registers for CCE 3D Packets,
-       SCALE_3D_CNTL). Formats without alpha already decode opaque;
-       the mask applies to fetched texels before filtering, leaving
-       the separately supplied border color unchanged. The Windows 98
-       Direct3D driver sets the bit for every draw and clears it only
-       when each bound texture's DirectDraw pixel format lacks an alpha
-       channel, at any bit depth, so its 16 bpp ARGB1555 and ARGB4444
-       textures keep their texel alpha (RE: ati3draa.dll @b00d2dd0 for
+       SCALE_3D_CNTL). The color-index datatypes 1 and 2 get this in their
+       palette view (r3d_palette_view). Formats without alpha already
+       decode opaque; the mask applies to fetched texels before
+       filtering, leaving the separately supplied border color
+       unchanged. The Windows 98 Direct3D driver sets the bit for every
+       draw and clears it only when each bound texture's DirectDraw
+       pixel format lacks an alpha channel, at any bit depth, so its
+       16 bpp ARGB1555 and ARGB4444 textures keep their texel alpha (RE: ati3draa.dll @b00d2dd0 for
        the per-draw write; RE: ati3draa.dll @b00fb890 for the
        per-texture alpha flag it tests). Mesa r128 sets it always
        (R128_TEX_MAP_ALPHA_IN_TEXTURE in r128DDInitState) and keeps
@@ -5090,6 +5129,57 @@ r3d_draw_state_derive(rage128_raster_state_t *rs)
     ds->bfcn      = (misc >> 12) & 3;
 }
 
+/* Decode the texture palette into stage st's ARGB8888 view, when the
+   stage samples a color-index texture and its view is out of date. The
+   stage reads the 16-bit entries in the format of bits [25:24] of its
+   control register: 0 RGB565, 1 ARGB1555, 2 ARGB4444, 3 reserved, widened
+   to 8 bits a channel (CCE 3D supplement, PRIM_TEX_CNTL_C
+   PRIMARY_PSEUDOCOLOR_DATATYPE). Code 3 is modeled as the ARGB1555 and
+   the ARGB4444 readings ORed together, opaque. The two stages may read
+   one palette in different formats, so each has its own view. With
+   TEX_MAP_AEN clear the entry's alpha reads as 0xff, as in the other
+   alpha-bearing datatypes (r3d_stage_hdr_init). */
+static void
+r3d_palette_view(rage128_t *dev, int st)
+{
+    uint32_t  cntl = st ? dev->t3d.sec_tex_cntl : dev->t3d.prim_tex_cntl;
+    uint32_t  dt   = (cntl >> 16) & 0xf;
+    uint32_t  fmt  = (cntl >> 24) & 3;
+    uint32_t  aone = (dev->t3d.scale_3d_cntl & (1u << 30)) ? 0 : 0xff000000u;
+    uint32_t *view = dev->t3d.tex_palette[st];
+    uint64_t  tag;
+
+    if ((dt != 1 && dt != 2)
+        || !(dev->t3d.tex_cntl & (st ? R3D_TC_SEC_EN : R3D_TC_TEX_EN)))
+        return;
+
+    /* generation, format, alpha rule, and a bit that is never 0 */
+    tag = ((uint64_t) dev->tex_pal_gen << 4) | (fmt << 2) | (aone ? 2u : 0u) | 1u;
+    if (dev->tex_pal_view[st] == tag)
+        return;
+    dev->tex_pal_view[st] = tag;
+    dev->tex_pal_view_gen++;
+
+    for (int i = 0; i < 256; i++) {
+        uint32_t v = dev->tex_pal16[i];
+
+        switch (fmt) {
+            case 0:
+                view[i] = 0xff000000u | r3d_rgb565_to_rgb(v);
+                break;
+            case 1:
+                view[i] = aone | r3d_argb1555_to_argb(v);
+                break;
+            case 2:
+                view[i] = aone | r3d_argb4444_to_argb(v);
+                break;
+            default:
+                view[i] = 0xff000000u | r3d_argb1555_to_argb(v) | r3d_argb4444_to_argb(v);
+                break;
+        }
+    }
+}
+
 /* Capture the engine state a draw is submitted under, for the parallel
    rasterizer. Besides the register snapshot it stages what must be
    staged, decodes the draw state, and works out the card byte ranges
@@ -5139,6 +5229,8 @@ rage128_raster_state_capture(rage128_t *dev, rage128_raster_state_t *rs)
         r3d_par_begin(dev); /* a store ends the batch's staged levels */
 
     dev->r3d_draw_seq++;
+    r3d_palette_view(dev, 0);
+    r3d_palette_view(dev, 1);
     rs->t3d        = dev->t3d;
     rs->dst_offset = dev->dst_offset;
     rs->dst_pitch  = dev->dst_pitch;
@@ -5774,31 +5866,34 @@ rage128_3d_packet3(rage128_t *dev, uint32_t hdr, const uint32_t *pl, uint32_t co
                leaves the rest of the palette as it is; a packet shorter
                than its count stores the entries it carries. The guide
                defines codes 1 and 2 only; any other code is loaded as
-               the 256-entry layout (modeled). The Rage Fury MAXX's
-               Windows 9x display driver
-               sends 24-bit 0x00RRGGBB entries with each channel lowered
-               by 4, 2 and 4, so that the engine's truncating pack to the
-               destination format lands on the driver's (v * 31) >> 8
-               values (RE: ati2drau.drv @0004:5373). The palette is kept
-               apart from the texture palette (TEX_PALETTE_INDEX /
-               DATA). */
+               the 256-entry layout (modeled).
+
+               The entries go to the texture palette, cut to RGB565: the
+               microcode the Windows drivers load runs this packet as a
+               write of 0x1000 to TEX_PALETTE_INDEX and then one write per
+               entry to its data register (RE: ati2draa.dll @11978, the
+               microcode image). The Rage Fury MAXX's Windows 9x display
+               driver sends 24-bit 0x00RRGGBB entries with red, green and
+               blue lowered by 4, 2 and 4, half a step of each RGB565
+               channel (RE: ati2drau.drv @0004:5373). */
             if (count >= 2) {
-                uint32_t n   = count - 1;
-                uint32_t max = (pl[0] == 1) ? 16 : 256;
+                uint32_t n    = count - 1;
+                uint32_t max  = (pl[0] == 1) ? 16 : 256;
+                uint32_t wide = 0;
 
                 if (n > max)
                     n = max;
-                uint32_t wide = 0;
 
+                dev->tex_pal_index = 1u << R3D_PAL_STORE_SHIFT;
                 for (uint32_t k = 0; k < n; k++) {
-                    dev->scl_palette[k] = pl[k + 1];
+                    r3d_palette_store(dev, pl[k + 1]);
                     wide |= pl[k + 1] >> 16;
                 }
                 /* The ati2draa.drv display driver's 16 bpp path packs
                    its entries to RGB565 before sending them, unlike
                    ati2drau.drv's 24-bit entries. With no captured output
                    to check that form against, a payload that looks like
-                   it is logged once and stored unchanged. */
+                   it is logged once and stored like any other. */
                 if (!wide && n > 16) {
                     static int announced = 0;
 

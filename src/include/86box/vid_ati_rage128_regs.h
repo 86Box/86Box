@@ -1500,7 +1500,8 @@
    driver writes the starting entry to the index register's [7:0], with
    bit 12 set (0x1000 for entry 0), then streams 256 entries of
    0x00RRGGBB to the data register, which advances the entry after each
-   write. */
+   write. Bits [13:12] of the index register pick how an entry is cut to
+   the 16 bits the palette holds (r3d_palette_store). */
 #define RAGE128_TEX_PALETTE_INDEX    0x1968
 #define RAGE128_TEX_PALETTE_DATA     0x196c
 

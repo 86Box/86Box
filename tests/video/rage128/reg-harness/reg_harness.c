@@ -16774,45 +16774,6 @@ vectors_face_fn(rage128_t *dev)
     check32("3d: front face with FRONTFACE_CULLING_FN 0 is culled", (uint32_t) n, 0);
 }
 
-/* the LOAD_PALETTE packet (0x2c) carries SCALE_DATATYPE in its
-   first dword, 1 for a 16-entry (4 bpp) palette and 2 for a 256-entry
-   (8 bpp) one, and the entries follow, n = 16 or 256 by that field
-   (SDK: Table F-39, p. F-46 / PDF 336). A 16-entry load whose packet
-   carries more dwords stores only 16 entries; the rest of the scaler
-   palette keeps what the 256-entry load put there. The packets are
-   handed to the 3D packet dispatcher the way the parser does it. */
-static void
-vectors_load_palette(rage128_t *dev)
-{
-    static uint32_t pl[257];
-
-    pl[0] = 2;
-    for (uint32_t k = 0; k < 256; k++)
-        pl[k + 1] = 0x00010000u * k + 0x00000101u * k;
-    rage128_3d_packet3(dev, 0xc0002c00u | (256u << 16), pl, 257);
-    check32("3d: 256-entry load, entry 17", dev->scl_palette[17], pl[18]);
-    check32("3d: 256-entry load, entry 255", dev->scl_palette[255], pl[256]);
-
-    pl[0] = 1;
-    for (uint32_t k = 0; k < 20; k++)
-        pl[k + 1] = 0x00aabbccu;
-    rage128_3d_packet3(dev, 0xc0002c00u | (20u << 16), pl, 21);
-    check32("3d: 16-entry load stores entry 0", dev->scl_palette[0], 0x00aabbccu);
-    check32("3d: 16-entry load stores entry 15", dev->scl_palette[15], 0x00aabbccu);
-    check32("3d: 16-entry load leaves entry 16 to the 256-entry load",
-            dev->scl_palette[16], 0x00010000u * 16 + 0x00000101u * 16);
-    check32("3d: 16-entry load leaves entry 19 to the 256-entry load",
-            dev->scl_palette[19], 0x00010000u * 19 + 0x00000101u * 19);
-
-    /* a 256-entry packet longer than 256 entries stores 256 */
-    pl[0] = 2;
-    for (uint32_t k = 0; k < 256; k++)
-        pl[k + 1] = 0x00112233u;
-    rage128_3d_packet3(dev, 0xc0002c00u | (256u << 16), pl, 257);
-    check32("3d: 256-entry load, entry 0", dev->scl_palette[0], 0x00112233u);
-    check32("3d: 256-entry load, entry 16", dev->scl_palette[16], 0x00112233u);
-}
-
 static void vectors_bar0_bus_time(rage128_t *dev, const char *board, int is_agp, double scale);
 
 static void
@@ -16928,7 +16889,6 @@ run_agp_32mb(void)
     vectors_mpeg_gpu_order(dev);
     vectors_3d_line_bresenham(dev);
     vectors_face_fn(dev);
-    vectors_load_palette(dev);
     close_dev(dev);
     vectors_xcrt_late_backend();
 }
@@ -38428,6 +38388,282 @@ run_color_widen(int verbose)
     harness_log_quiet = quiet;
 }
 
+/* 16-bit texture palette.
+
+   An entry is 16 bits wide. TEX_PALETTE_INDEX [13:12] says how the 32 bits
+   of a data write are kept: 0 the low half, 1 / 2 / 3 the ARGB8888 value
+   cut to RGB565 / ARGB1555 / ARGB4444. A texture stage reads the entry in
+   the format of bits [25:24] of its own control register, 0 RGB565,
+   1 ARGB1555, 2 ARGB4444, 3 the last two ORed and opaque, widened to 8 bits
+   a channel. The expected colors come from wid_cut and wid_widen, which
+   know nothing of the palette code. Entries are read back by drawing a
+   color-index texel, so every lane is checked, and the LOAD_PALETTE packet
+   and the stretch that reads its palette are checked the same way. */
+static uint32_t
+pal_entry(uint32_t i)
+{
+    /* every channel runs through its values, out of step with the others */
+    return ((i * 37 + 11) & 255) << 24 | ((i * 91 + 5) & 255) << 16
+        | ((i * 53 + 77) & 255) << 8 | ((i * 7 + 129) & 255);
+}
+
+static uint32_t
+pal_stored(uint32_t how, uint32_t v)
+{
+    static const uint32_t dt[4] = { 0, 4, 3, 15 };
+
+    return how ? wid_cut(dt[how], v) : v & 0xffff;
+}
+
+static uint32_t
+pal_decoded(uint32_t fmt, uint32_t raw)
+{
+    switch (fmt) {
+        case 0:
+            return wid_widen(4, raw);
+        case 1:
+            return wid_widen(3, raw);
+        case 2:
+            return wid_widen(15, raw);
+        default:
+            return 0xff000000u | wid_widen(3, raw) | wid_widen(15, raw);
+    }
+}
+
+static void
+pal_load(rage128_t *dev, uint32_t index, uint32_t first, uint32_t n)
+{
+    wr(dev, RAGE128_TEX_PALETTE_INDEX, index);
+    for (uint32_t i = 0; i < n; i++)
+        wr(dev, RAGE128_TEX_PALETTE_DATA, pal_entry(first + i));
+}
+
+/* the entry a color-index texel of the given stage control word shows */
+static uint32_t
+pal_texel(rage128_t *dev, int st, uint32_t cntl, uint32_t entry)
+{
+    r3d_stage_hdr_t h;
+
+    wr(dev, RAGE128_PRIM_TEX_CNTL_C, (6u << 16) | (1u << 7));
+    wr(dev, st ? RAGE128_SEC_TEX_CNTL_C : RAGE128_PRIM_TEX_CNTL_C,
+       cntl | (1u << 7) | (st ? 1u : 0u));
+    wr(dev, RAGE128_TEX_CNTL_C, st ? 0x30u : 0x10u);
+    alpha_fill(dev, 9, 0, entry);
+    return border_draw(dev, st, 0.25f, 0.25f, 0, &h);
+}
+
+static void
+vectors_palette16(rage128_t *dev)
+{
+    static rage128_raster_state_t rs;
+    static uint32_t pl[257];
+    r3d_stage_hdr_t h;
+    uint64_t jr0, jr1, jt, js, jm0, jm1;
+    uint64_t gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    int jv = rage128_jit_verify_mode(dev);
+    int bad;
+    char what[128];
+
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    x64l_context(dev);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 2u | (1u << 30));
+    wr(dev, RAGE128_TEX_SIZE_PITCH_C, 0x22222222u);
+    wr(dev, RAGE128_PRIM_TEX_COMBINE_CNTL_C, 0x00184041u);
+    wr(dev, RAGE128_SEC_TEX_COMBINE_CNTL_C, 0x00184041u);
+    wr(dev, RAGE128_SEC_TEX_OFFSET_C(0), X64L_TEX);
+
+    /* every store conversion against every read format, both stages */
+    for (uint32_t how = 0; how < 4; how++) {
+        pal_load(dev, how << 12, 0, 256);
+        for (uint32_t fmt = 0; fmt < 4; fmt++)
+            for (int st = 0; st < 2; st++) {
+                bad = 0;
+                for (uint32_t i = 0; i < 256; i += 11)
+                    bad += pal_texel(dev, st, (2u << 16) | (fmt << 24), i)
+                        != pal_decoded(fmt, pal_stored(how, pal_entry(i)));
+                snprintf(what, sizeof(what), "palette16 store=%u read=%u st=%d: wrong of 24", how, fmt, st);
+                printf("%s=%d\n", what, bad);
+                check32(what, (uint32_t) bad, 0);
+            }
+    }
+
+    /* a 4-bit index, and TEX_MAP_AEN clear: opaque in every format */
+    pal_load(dev, 3u << 12, 0, 256);
+    check32("palette16 4-bit index", pal_texel(dev, 0, (1u << 16) | (2u << 24), 0xf9),
+            pal_decoded(2, pal_stored(3, pal_entry(9))));
+    wr(dev, RAGE128_SCALE_3D_CNTL, 2u);
+    for (uint32_t fmt = 0; fmt < 4; fmt++) {
+        snprintf(what, sizeof(what), "palette16 read=%u, texture alpha off", fmt);
+        check32(what, pal_texel(dev, 0, (2u << 16) | (fmt << 24), 40),
+                0xff000000u | pal_decoded(fmt, pal_stored(3, pal_entry(40))));
+    }
+    wr(dev, RAGE128_SCALE_3D_CNTL, 2u | (1u << 30));
+
+    /* the entry number wraps after 255 and the conversion stays */
+    pal_load(dev, (2u << 12) | 0xf8u, 1000, 16);
+    check32("palette16 entry 0xff", pal_texel(dev, 0, (2u << 16) | (1u << 24), 0xff),
+            pal_decoded(1, pal_stored(2, pal_entry(1007))));
+    check32("palette16 entry 7 after the wrap", pal_texel(dev, 0, (2u << 16) | (1u << 24), 7),
+            pal_decoded(1, pal_stored(2, pal_entry(1015))));
+    check32("palette16 entry 8 keeps the earlier load", pal_texel(dev, 0, (2u << 16) | (1u << 24), 8),
+            pal_decoded(1, pal_stored(3, pal_entry(8))));
+
+    /* one draw whose stages read one palette in two formats: stage 1 adds
+       its texel to stage 0's color and passes its own alpha */
+    bad = 0;
+    pal_load(dev, 0, 0, 256);
+    wr(dev, RAGE128_SEC_TEX_COMBINE_CNTL_C, 0x00186046u);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x30u);
+    for (uint32_t pair = 0; pair < 16; pair++) {
+        uint32_t f0 = pair & 3, f1 = pair >> 2;
+
+        wr(dev, RAGE128_PRIM_TEX_CNTL_C, (2u << 16) | (f0 << 24) | (1u << 7));
+        wr(dev, RAGE128_SEC_TEX_CNTL_C, (2u << 16) | (f1 << 24) | (1u << 7) | 1u);
+        for (uint32_t i = 3; i < 256; i += 50) {
+            uint32_t a = pal_decoded(f0, pal_entry(i) & 0xffff);
+            uint32_t b = pal_decoded(f1, pal_entry(i) & 0xffff);
+            uint32_t want = b & 0xff000000u;
+
+            for (int sh = 0; sh < 24; sh += 8) {
+                uint32_t v = ((a >> sh) & 255) + ((b >> sh) & 255);
+
+                want |= (v > 255 ? 255 : v) << sh;
+            }
+            alpha_fill(dev, 9, 0, i);
+            bad += border_draw(dev, 1, 0.25f, 0.25f, 0, &h) != want;
+        }
+    }
+    printf("palette16 two formats in one draw: wrong of 96=%d\n", bad);
+    check32("palette16 two formats in one draw: wrong of 96", (uint32_t) bad, 0);
+    wr(dev, RAGE128_SEC_TEX_COMBINE_CNTL_C, 0x00184041u);
+
+    /* three draws in one batch, the palette loaded again before the second
+       and the read format changed before the third */
+    wr(dev, RAGE128_TEX_CNTL_C, 0x10u);
+    wr(dev, RAGE128_PRIM_TEX_CNTL_C, (2u << 16) | (1u << 7));
+    alpha_fill(dev, 9, 0, 60);
+    for (int k = 0; k < 3; k++) {
+        r3d_vtx_t v[3];
+
+        if (k < 2)
+            pal_load(dev, 1u << 12, 256u * (uint32_t) k, 256);
+        else
+            wr(dev, RAGE128_PRIM_TEX_CNTL_C, (2u << 16) | (2u << 24) | (1u << 7));
+        memset(v, 0, sizeof(v));
+        for (int c = 0; c < 3; c++) {
+            v[c].z       = 0.25f;
+            v[c].rhw     = 1.0f;
+            v[c].diffuse = 0xffffffffu;
+            v[c].s       = v[c].t = 0.25f;
+            v[c].y       = (float) (8 * k);
+        }
+        v[1].x = 64.0f;
+        v[2].y += 4.0f;
+        rage128_raster_state_capture(dev, &rs);
+        rage128_raster_submit_tri(dev, &rs, &v[0], &v[1], &v[2]);
+    }
+    flush_sync(dev);
+    for (int k = 0; k < 3; k++) {
+        snprintf(what, sizeof(what), "palette16 batch draw %d", k);
+        check32(what, *(uint32_t *) &dev->svga.vram[X64L_A + ((8 * k + 1) * 64 + 2) * 4],
+                pal_decoded(k < 2 ? 0 : 2, pal_stored(1, pal_entry(k ? 316 : 60))));
+    }
+
+    /* The LOAD_PALETTE packet (0x2c) carries SCALE_DATATYPE in its first
+       dword, 1 for a 16-entry (4 bpp) palette and 2 for a 256-entry
+       (8 bpp) one, and the entries follow, 16 or 256 by that field (SDK:
+       Table F-39, p. F-46 / PDF 336). They land in the texture palette
+       as RGB565. */
+    pl[0] = 2;
+    for (uint32_t i = 0; i < 256; i++)
+        pl[i + 1] = pal_entry(i + 500);
+    rage128_3d_packet3(dev, 0xc0002c00u | (256u << 16), pl, 257);
+    bad = 0;
+    for (uint32_t i = 0; i < 256; i += 15)
+        bad += pal_texel(dev, 0, 2u << 16, i) != pal_decoded(0, pal_stored(1, pal_entry(i + 500)));
+    printf("palette16 256-entry packet: wrong of 18=%d\n", bad);
+    check32("palette16 256-entry packet: wrong of 18", (uint32_t) bad, 0);
+    pl[0] = 1;
+    for (uint32_t i = 0; i < 20; i++)
+        pl[i + 1] = pal_entry(i + 800);
+    rage128_3d_packet3(dev, 0xc0002c00u | (20u << 16), pl, 21);
+    check32("palette16 16-entry packet, entry 0", pal_texel(dev, 0, 2u << 16, 0),
+            pal_decoded(0, pal_stored(1, pal_entry(800))));
+    check32("palette16 16-entry packet, entry 15", pal_texel(dev, 0, 2u << 16, 15),
+            pal_decoded(0, pal_stored(1, pal_entry(815))));
+    check32("palette16 16-entry packet leaves entry 16", pal_texel(dev, 0, 2u << 16, 16),
+            pal_decoded(0, pal_stored(1, pal_entry(516))));
+
+    /* A 1:1 stretch of 8 bpp indices to ARGB8888 and to RGB565. The 565
+       cut of the entry is all a 565 target keeps of a 24-bit one, so that
+       result does not depend on the palette's width. */
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    for (int k = 0; k < 2; k++) {
+        uint32_t ddt = k ? 4 : 6;
+
+        memset(&dev->svga.vram[0x00300000], 0, 0x1000);
+        for (int i = 0; i < 8; i++)
+            dev->svga.vram[0x00310000 + i] = (uint8_t) (20 + i * 29);
+        pl[0]  = 0x00000002u | (15u << 4) | (ddt << 8) | (3u << 12) | (0xccu << 16) | (2u << 24);
+        pl[1]  = 0x01018000u;
+        pl[2]  = 0x00000100u; pl[3] = 0x00800000u; pl[4] = 0x02180840u;
+        pl[5]  = 2u;          pl[6] = 0x00310000u; pl[7] = 8u;
+        pl[8]  = 0;           pl[9] = 0x00010000u; pl[10] = 0x00010000u;
+        pl[11] = (2u << 16) | 2u; pl[12] = (1u << 16) | 8u;
+        rage128_2d_packet3(dev, 0x96u << 8, pl, 13);
+        flush_sync(dev);
+        bad = 0;
+        for (int i = 0; i < 8; i++) {
+            uint32_t raw = pal_stored(1, pal_entry(520 + (uint32_t) i * 29));
+            uint32_t at  = 0x00300000 + (2 * 64 + 2 + (uint32_t) i) * (k ? 2 : 4);
+
+            bad += k ? *(uint16_t *) &dev->svga.vram[at] != raw
+                     : *(uint32_t *) &dev->svga.vram[at] != wid_widen(4, raw);
+        }
+        snprintf(what, sizeof(what), "palette16 stretch to datatype %u: wrong of 8", ddt);
+        printf("%s=%d\n", what, bad);
+        check32(what, (uint32_t) bad, 0);
+    }
+
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 0);
+    wr(dev, 0x16c4, 0x00000006);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (jv) {
+        printf("palette16 JIT: rows=%llu mismatch_rows=%llu\n",
+               (unsigned long long) (jr1 - jr0), (unsigned long long) (jm1 - jm0));
+        check_true("palette16 legs reach compiled rows", jr1 > jr0);
+        check_true("palette16 JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        printf("palette16 GPU: segments=%llu mismatched=%llu\n",
+               (unsigned long long) (gs1 - gs0), (unsigned long long) (gb1 - gb0));
+        check_true("palette16 legs reach GPU segments", gs1 > gs0);
+        check_true("palette16 GPU matches", gb1 == gb0);
+    } else if (getenv("R128_GPU") && !strcmp(getenv("R128_GPU"), "verify"))
+        printf("SKIP palette16 GPU: verify backend unavailable\n");
+}
+
+static void
+run_palette16(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    rage128_t *dev = rage128_init(&ati_rage128_pro_device);
+    vectors_palette16(dev);
+    close_dev(dev);
+    harness_log_quiet = quiet;
+}
+
 /* The secondary texture stage has its own perspective enable and W
    source: SEC_TEX_CNTL_C SEC_TEX_PERSPECTIVE_DIS (bit 14, "applies only
    to texture 2") and SEC_SRC_SEL_W (bit 15, 0 = primary W, 1 = secondary
@@ -41311,6 +41547,7 @@ static const char *const shard_units[] = {
     "lanegap-16mb",
     "gpu2d-verify",
     "x64legs", "synctel", "yuv-border", "texture-alpha", "dither-init", "color-widen",
+    "palette16",
     "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
     "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks",
@@ -42049,6 +42286,8 @@ main(int argc, char **argv)
         run_dither_init(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("color-widen"))
         run_color_widen(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("palette16"))
+        run_palette16(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("sec-persp"))
         run_sec_persp(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("sec-only"))

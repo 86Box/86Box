@@ -3921,11 +3921,11 @@ rage128_2d_yuv_texel_argb(const rage128_t *dev, const r128_surf_t *s,
 }
 
 /* One stretch-source texel. An 8 bpp palette-index source going to a
-   wider destination is looked up in the scaler palette. The
-   LOAD_PALETTE packet loads its entries with blue in [7:0], green in
-   [15:8] and red in [23:16] (SDK: Table F-39, p. F-46 / PDF 336); they
-   are read here as 24 bpp RGB, alpha ignored, and the pack converts
-   them to the destination format. A packed YUV 4:2:2 source going to an
+   wider destination is looked up in the texture palette. The
+   LOAD_PALETTE packet stores its entries there as RGB565; reading them
+   in that format, whatever loaded the palette, is modeled. They widen
+   to 8 bits a channel, and the pack converts them to the destination
+   format. A packed YUV 4:2:2 source going to an
    RGB destination goes through the YUV to RGB converter. Everything
    else converts directly (a YUV source going to the same YUV format
    stays a raw unit, through the 11, 12 and 14 cases of the texel and
@@ -3937,7 +3937,7 @@ rage128_2d_stretch_texel(const rage128_t *dev, const r128_surf_t *s,
     if (usepal) {
         uint32_t idx = *r128_surf_at((r128_surf_t *) s, addr);
 
-        return rage128_2d_val_argb(dev->scl_palette[idx], 5);
+        return rage128_2d_val_argb(dev->tex_pal16[idx], 4);
     }
     if ((sdt == 11 || sdt == 12) && sdt != ddt)
         return rage128_2d_yuv_texel_argb(dev, s, addr, sdt);
@@ -5313,7 +5313,7 @@ static int
 rage128_2d_scale_pair_ok(rage128_t *dev, uint32_t depth, uint32_t soff)
 {
     /* RGB sources convert. An 8 bpp palette-index source (2) is copied
-       raw to an 8 bpp destination, or looked up in the scaler palette
+       raw to an 8 bpp destination, or looked up in the texture palette
        (loaded by the LOAD_PALETTE packet, 0x2c) for a wider one. The
        other 8 bpp source types need an 8 bpp destination. A YUV source
        into the same YUV format is resampled as raw units; packed YUV

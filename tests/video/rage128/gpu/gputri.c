@@ -426,8 +426,9 @@ r128_zfx_fogpos(uint64_t zc)
  * (rr_* sampler chain + ref_* pixel loop).
  * ---------------------------------------------------------------------- */
 
-static uint32_t g_texpals[4][256]; /* CI4/CI8 palette snapshots; each state
-   picks one, mirrored verbatim in the binding-8 arena at idx*256 words */
+static uint32_t g_texpals[5][256]; /* CI4/CI8 palette views; a state picks
+   view idx for stage 0 and idx + 1 for stage 1, and the binding-8 arena
+   mirrors them verbatim at idx * 256 words */
 
 /* GPUTRI_PIXDUMP=<vram byte address>: trace the reference's sampler and
    pre-quantization color at that one destination pixel. For diagnosing a
@@ -2260,7 +2261,7 @@ init_vulkan(void)
     mkb(&b_stage, STAGE_SZ + 4); /* +4: same guard contract as vram */
     mkb(&b_cstage, CZSTG_SZ + 4);
     mkb(&b_zstage, CZSTG_SZ + 4);
-    mk_buf(&b_pal, 4 * 256 * sizeof(uint32_t));
+    mk_buf(&b_pal, 5 * 256 * sizeof(uint32_t));
 
     /* raster: the production binding layout + 8-byte push constants */
     VkDescriptorSetLayoutBinding rb[13];
@@ -2957,11 +2958,11 @@ mk_draw(fz_draw_t *dr, int kern, int py_lim)
         setup_stage_desc(&dr->d.sh[0], &dr->tc.sd0);
     if (dr->d.sec_en)
         setup_stage_desc(&dr->d.sh[1], &dr->tc.sd1);
-    /* one palette per draw, both stages (the device has a single global
-       TEX_PALETTE); reference reads the host copy, GPU reads the arena */
+    /* one palette view per stage, stage 1's 256 words after stage 0's;
+       the reference reads the host copy, the GPU reads the arena */
     dr->pal_idx    = rhi(4);
     dr->tc.sd0.pal = g_texpals[dr->pal_idx];
-    dr->tc.sd1.pal = g_texpals[dr->pal_idx];
+    dr->tc.sd1.pal = g_texpals[dr->pal_idx + 1];
 
     dr->nrows = 1 + (int) rhi(4);
     int base_py = (int) rhi((uint32_t) (py_lim - dr->nrows));
@@ -4098,7 +4099,7 @@ mk_probe_draw(fz_draw_t *dr, int kern)
 
         h->dt = sd->dt = 6;
         h->minb = sd->minb = kern_axes[kern].lod ? 2 : 0;
-        sd->pal = g_texpals[0];
+        sd->pal = g_texpals[st]; /* stage 1 reads the view after stage 0's */
         sd->slot_valid = 1;
         sd->slot[0].texbase = vram_ref;
         sd->slot[0].lw = sd->slot[0].lh = 1;
@@ -6327,7 +6328,7 @@ main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "headroom"))
         return headroom_check();
     if (argc > 1 && !strcmp(argv[1], "bench")) {
-        for (int k = 0; k < 4; k++)
+        for (int k = 0; k < 5; k++)
             for (int i = 0; i < 256; i++)
                 g_texpals[k][i] = rng();
         memcpy(b_pal.map, g_texpals, sizeof(g_texpals));
@@ -6335,7 +6336,7 @@ main(int argc, char **argv)
         return 0;
     }
     if (argc > 1 && !strcmp(argv[1], "profbench")) {
-        for (int k = 0; k < 4; k++)
+        for (int k = 0; k < 5; k++)
             for (int i = 0; i < 256; i++)
                 g_texpals[k][i] = rng();
         memcpy(b_pal.map, g_texpals, sizeof(g_texpals));
@@ -6343,7 +6344,7 @@ main(int argc, char **argv)
         return 0;
     }
     if (argc > 1 && !strcmp(argv[1], "menubench")) {
-        for (int k = 0; k < 4; k++)
+        for (int k = 0; k < 5; k++)
             for (int i = 0; i < 256; i++)
                 g_texpals[k][i] = rng();
         memcpy(b_pal.map, g_texpals, sizeof(g_texpals));
@@ -6354,7 +6355,7 @@ main(int argc, char **argv)
         printf("FAIL: shipped kernel matrix is not the complete axis set\n");
         return 1;
     }
-    for (int k = 0; k < 4; k++)
+    for (int k = 0; k < 5; k++)
         for (int i = 0; i < 256; i++)
             g_texpals[k][i] = rng();
     memcpy(b_pal.map, g_texpals, sizeof(g_texpals));

@@ -696,15 +696,6 @@ typedef struct rage128_t {
     uint32_t scale_vacc;
     uint32_t scale_dst_x_y;
     uint32_t scale_dst_height_width;
-    uint32_t scl_palette[256]; /* 2D scaler palette, loaded by the
-                                  LOAD_PALETTE packet (0x2c; SDK:
-                                  LOAD_PALETTE, p. F-46 / PDF 336) as
-                                  0x00RRGGBB entries. The Windows 98
-                                  driver lowers each channel by 4/2/4
-                                  first, so the truncating pack to the
-                                  destination format rounds (RE:
-                                  ati2drau.drv @0004:5373). An 8 bpp
-                                  stretch source reads its colors here. */
 
     /* Engine time for ops started by CPU register writes (see the
        engine time comment in vid_ati_rage128_2d.c). All of it is in
@@ -1113,12 +1104,17 @@ typedef struct rage128_t {
         uint32_t sec_tex_border_color;
         uint32_t sten_ref_mask;
         uint32_t plane_3d_mask;
-        uint32_t tex_palette[256]; /* palette of 8-bit color-index textures
-                                      (datatype 2), stored as ARGB8888 with
-                                      alpha 0xff. It sits in t3d so each draw
-                                      copies it with the rest of the texture
-                                      state, and a raster worker never reads
-                                      it while the next upload changes it. */
+        uint32_t tex_palette[2][256]; /* The texture palette as ARGB8888,
+                                         one view per texture stage: the
+                                         entries of tex_pal16 decoded in the
+                                         stage's own format. r3d_palette_view
+                                         refreshes the view of a stage that
+                                         samples a color-index texture when a
+                                         draw is captured. It sits in t3d so
+                                         each draw copies it with the rest of
+                                         the texture state, and a raster worker
+                                         never reads it while a later draw
+                                         changes it. */
         uint8_t fog_table[256];    /* 8-bit fog factors (255 = no fog), used
                                       while FOG_TABLE_EN (bit 14 of
                                       MISC_3D_STATE_CNTL_REG; RRG:
@@ -1143,17 +1139,23 @@ typedef struct rage128_t {
         uint32_t  have; /* index dwords collected so far */
         uint32_t *idx;  /* 4 + 32768 dwords: NUM reaches 65535 */
     } vc_bundle;
-    /* Texture palette upload. The guide does not describe these
-       registers; the offsets come from the Windows 98 Direct3D driver's
-       palette uploads: RAGE128_TEX_PALETTE_INDEX (0x1968) sets the write
-       pointer and each RAGE128_TEX_PALETTE_DATA (0x196c) write stores one
-       entry and advances it. */
-    uint32_t tex_pal_wr_index; /* palette write pointer; only used while
-                                  uploading, so draws do not copy it */
-    uint32_t tex_pal_gen;      /* incremented on each palette data write, so
-                                  the GPU backend can tell two draws' palette
-                                  copies are identical without comparing them
-                                  (equal number = same contents) */
+    /* The texture palette: 256 entries of 16 bits, loaded through
+       TEX_PALETTE_INDEX and its data register or by the LOAD_PALETTE
+       packet, and read by color-index textures and by an 8 bpp stretch
+       source. An entry has no format of its own; its reader picks one
+       (r3d_palette_view). */
+    uint16_t tex_pal16[256];
+    uint32_t tex_pal_index;    /* TEX_PALETTE_INDEX as written: entry [7:0],
+                                  which advances with each data write, and
+                                  the store conversion [13:12] */
+    uint32_t tex_pal_gen;      /* incremented on each palette data write */
+    uint64_t tex_pal_view[2];  /* what t3d.tex_palette[stage] was decoded
+                                  from: the palette generation and the read
+                                  format (r3d_palette_view); 0 = nothing */
+    uint32_t tex_pal_view_gen; /* incremented when a view is decoded again,
+                                  so the GPU backend can tell two draws' views
+                                  are identical without comparing them (equal
+                                  number = same contents) */
     uint32_t r3d_draw_seq;     /* incremented by each draw's state capture,
                                   so the GPU backend can tell that two
                                   primitives belong to the same draw and
