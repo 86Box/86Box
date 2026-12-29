@@ -44,3 +44,15 @@ if(BUILD_TESTING)
     include(GoogleTest)
     gtest_discover_tests(hdd_image_tests)
 endif()
+
+if(BUILD_TESTING)
+    add_executable(diskonchip_image_tests diskonchip_image_test.c)
+    target_compile_definitions(diskonchip_image_tests PRIVATE _FILE_OFFSET_BITS=64 _LARGEFILE64_SOURCE=1)
+    target_include_directories(diskonchip_image_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_link_libraries(diskonchip_image_tests PRIVATE minivhd)
+    add_test(NAME diskonchip_image COMMAND diskonchip_image_tests)
+endif()
