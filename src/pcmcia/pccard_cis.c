@@ -498,6 +498,10 @@ cis_modem(uint8_t *buf, const char *maker, const char *name, int crc, uint32_t *
 {
     const char           *vers[]      = { maker, name };
     static const uint8_t  fn_serial[] = { CISTPL_FUNCID_SERIAL, 0x00 };
+    static const uint8_t  uart[]      = { 0x00, 0x02, 0x0f, 0x7f }; /* 16550; every parity, length and stop */
+    /* A modem with RTS/CTS and XON/XOFF, its buffers not stated. It is by this
+       that Windows 95 offers its "Standard PCMCIA Card Modem" (PCCARD.VXD). */
+    static const uint8_t  modem[]     = { 0x01, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
     static const uint16_t com[4]      = { 0x03f8, 0x02f8, 0x03e8, 0x02e8 };
     pccard_cis_t          c;
 
@@ -505,6 +509,8 @@ cis_modem(uint8_t *buf, const char *maker, const char *name, int crc, uint32_t *
     pccard_cis_tuple(&c, CISTPL_DEVICE, no_device, 3);
     pccard_cis_vers1(&c, vers, 2);
     pccard_cis_tuple(&c, CISTPL_FUNCID, fn_serial, 2);
+    pccard_cis_tuple(&c, CISTPL_FUNCE, uart, sizeof(uart));
+    pccard_cis_tuple(&c, CISTPL_FUNCE, modem, sizeof(modem));
     pccard_cis_config(&c, 0x0200, 0x03, 0x05);                  /* COR, CCSR */
     for (int i = 0; i < 4; i++)
         pccard_cis_cftable_io(&c, (uint8_t) ((i ? 0x00 : 0x40) | (i + 1)), com[i], 8, 10, 0, 0xdeb8);
