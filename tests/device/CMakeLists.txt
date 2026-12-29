@@ -25,6 +25,7 @@ if(BUILD_TESTING)
     add_executable(cartridge_tests
         cartridge_test.cpp
         ../../src/device/cart_media.c
+        ../../src/device/cart_mindset.c
         ../../src/device/cart_pcjr.c
     )
 

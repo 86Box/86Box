@@ -24,6 +24,7 @@ add_library(dev OBJECT
     board_led.c
     bugger.c
     cart_pcjr.c
+    cart_mindset.c
     cart_media.c
     cassette.c
     clock_ics9xxx.c

@@ -55,7 +55,7 @@ char *cart_image_history[CART_NUM][CART_IMAGE_HISTORY];
 static const cart_backend_t *
 cart_current_backend(void)
 {
-    return &cart_pcjr_backend;
+    return machine_is_mindset(machine) ? &cart_mindset_backend : &cart_pcjr_backend;
 }
 
 static void

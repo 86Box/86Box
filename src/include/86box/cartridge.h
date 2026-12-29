@@ -70,6 +70,7 @@ typedef struct cart_backend_t {
 } cart_backend_t;
 
 extern const cart_backend_t cart_pcjr_backend;
+extern const cart_backend_t cart_mindset_backend;
 
 #ifdef __cplusplus
 }

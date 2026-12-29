@@ -622,3 +622,9 @@ machine_mindset_init(const machine_t *model)
 
     return ret;
 }
+
+int
+machine_is_mindset(int m)
+{
+    return machines[m].init == machine_mindset_init;
+}
