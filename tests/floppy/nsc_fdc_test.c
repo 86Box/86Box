@@ -57,6 +57,15 @@ main(void)
     fdc_write(base + 7, 0x00, fdc);
     CHECK(fdc->rate == 0);
 
+    /* The drives are timed with the new rate at once, without a transfer. */
+    fdc_write(base + 7, 0x02, fdc);
+    CHECK(fdc_get_bit_rate(fdc) == 2);
+    fdc_write(base + 7, 0x00, fdc);
+    CHECK(fdc_get_bit_rate(fdc) == 0);
+    fdc_write(base + 4, 0x02, fdc);
+    CHECK(fdc_get_bit_rate(fdc) == 2);
+    fdc_write(base + 7, 0x00, fdc);
+
     /* The first result byte takes INT down. */
     fdc->interrupt = 0;
     fdc->stat      = 0x80;
