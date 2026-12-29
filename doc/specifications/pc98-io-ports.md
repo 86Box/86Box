@@ -57,7 +57,7 @@ both banks. See also the [SASI and SCSI adapters](pc98-storage.md).
 |---|---|---|
 | 22h | Ap2, An, BX4, Xe10 | µPD4993 extended-mode latch, bit 4. Writes to 20h still reach the calendar. |
 | 34h | BX4, Xe10 | CD, DSR and CTS status and signal-change interrupts on IRQ4 |
-| 0128h | Ap2, An, BX4, Xe10 | Calendar interrupt control. A read or a write with bit 0 clear acknowledges IRQ15. |
+| 0128h | Ap2, An, BX4, Xe10 | Calendar timer. Bits 1:0 select TP, TP/2, off or TP/4. Bit 7 enables IRQ15. Bit 4 latches each selected tick even with interrupts disabled. Reading or writing the port clears the flag and leaves the divider running. |
 | 0130h–0138h | An, BX4, Xe10 | 16-byte FIFOs. Even ports select data, line status, modem status, interrupt identification and FIFO control. Bit 6 of 0136h alternates on reads. |
 | 013Ah | BX4, Xe10 | V-FAST baud rate divider |
 | 0238h–023Fh | Xe10 | Second CCU, a 16550 on COM4 |
