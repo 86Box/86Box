@@ -1225,6 +1225,34 @@ test_dclk_div2(void)
     }
 }
 
+/* The strapping registers take writes only with CR39 = A5h (DB019-B pp. 18-7 to 18-9, 18-26 and 18-29). */
+static void
+test_strapping_locks(void)
+{
+    static const uint8_t regs[] = { 0x36, 0x37, 0x68, 0x6f };
+
+    for (size_t c = 0; c < NUM_CHIPS; c++) {
+        int ok = 1;
+
+        for (size_t i = 0; i < sizeof(regs); i++) {
+            /* Bits 1-0 of CR36, the bus type, are read only, but not on the GX2. */
+            const uint8_t ro     = ((regs[i] == 0x36) && (chips[c].chip < S3_VIRGEGX2)) ? 0x03 : 0x00;
+            const int     locked = (regs[i] == 0x36) || (chips[c].chip != S3_TRIO3D2X);
+            uint8_t      *reg    = &virge.svga.crtc[regs[i]];
+
+            reset_vga(chips[c].chip);
+            *reg = 0x12;
+            crtc_w(0x39, 0xa0);
+            crtc_w(regs[i], 0x65);
+            ok &= *reg == (locked ? 0x12 : 0x65);
+            crtc_w(0x39, 0xa5);
+            crtc_w(regs[i], 0x65);
+            ok &= *reg == ((0x65 & ~ro) | (0x12 & ro));
+        }
+        report("locks", "strapping registers", chips[c].name, ok);
+    }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1246,6 +1274,7 @@ main(int argc, char **argv)
     test_vga_window();
     test_vga_enable();
     test_dclk_div2();
+    test_strapping_locks();
 
     if (failures)
         printf("%d failed\n", failures);

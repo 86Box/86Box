@@ -997,6 +997,12 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
                 return;
             if ((svga->crtcreg == 0x36) && (svga->crtc[0x39] != 0xa5))
                 return;
+            /* The same lock is on the other strapping registers. There is no book of the Trio3D/2X. */
+            if (((svga->crtcreg == 0x37) || (svga->crtcreg == 0x68) || (svga->crtcreg == 0x6f)) && (svga->crtc[0x39] != 0xa5) && (virge->chip != S3_TRIO3D2X))
+                return;
+            /* The bus type is read only, but the ViRGE/GX2 has other bits there. */
+            if ((svga->crtcreg == 0x36) && (virge->chip < S3_VIRGEGX2))
+                val = (val & 0xfc) | (svga->crtc[0x36] & 0x03);
 
             old                       = svga->crtc[svga->crtcreg];
             lock                      = s3_virge_crtc_lock(virge, svga->crtcreg);
@@ -7814,7 +7820,13 @@ s3_virge_init(const device_t *info)
     }
 
     virge->svga.crtc[0x37] = 1 | (7 << 5);
+    if (virge->chip < S3_VIRGEGX2)
+        virge->svga.crtc[0x40] = 0x30;
     virge->svga.crtc[0x53] = 8;
+    /* RAMDAC access through MMIO. The BIOS is to turn it off (DB019-B p. 18-24). The ViRGE/VX and ViRGE/GX2 don't
+       have this bit. */
+    if ((virge->chip == S3_VIRGE) || (virge->chip == S3_VIRGEDX))
+        virge->svga.crtc[0x65] = 0x04;
     /* 3C3h is 00h at power-on in the books. The card comes up enabled here, as the Trio64V+ in vid_s3.c does. */
     virge->vse_3c3 = 1;
 

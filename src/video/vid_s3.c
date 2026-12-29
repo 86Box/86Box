@@ -4247,6 +4247,14 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                 return;
             if ((svga->crtcreg == 0x36) && (svga->crtc[0x39] != 0xa5))
                 return;
+            /* The Vision and Trio books have the same lock on the other strapping registers, CR37 and CR68 (and CR6F
+               from the Trio64V+ on), and make the bus type in CR36 bits 1-0 read only. */
+            if (s3->chip >= S3_VISION964) {
+                if (((svga->crtcreg == 0x37) || (svga->crtcreg == 0x68) || ((svga->crtcreg == 0x6f) && (s3->chip >= S3_TRIO64V))) && (svga->crtc[0x39] != 0xa5))
+                    return;
+                if (svga->crtcreg == 0x36)
+                    val = (val & 0xfc) | (svga->crtc[0x36] & 0x03);
+            }
             if ((s3->chip <= S3_86C924) && (svga->crtcreg >= 0x50))
                 return;
 
@@ -12696,6 +12704,10 @@ s3_init(const device_t *info)
 
     if (chip >= S3_86C928)
         svga->crtc[0x37] |= 0x04;
+
+    /* Power-on default: 10h in the Vision864 and Vision964 books, 30h in the Trio32/64 and Trio64V+ ones. */
+    if (chip >= S3_VISION964)
+        svga->crtc[0x40] = (chip >= S3_TRIO32) ? 0x30 : 0x10;
 
     svga->vblank_start = s3_vblank_start;
     svga->vert_int_update = s3_vert_int_update;
