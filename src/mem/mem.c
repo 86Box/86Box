@@ -2452,37 +2452,6 @@ writememwl_no_mmut_body(uint32_t addr, uint32_t *a64, uint16_t val)
     }
 }
 
-/* Resolve both pages before issuing either word of a page-crossing write. */
-void
-writememll_split_words(uint32_t addr, uint32_t val)
-{
-    const uint32_t next = addr + 2;
-    uint32_t       phys[4];
-
-    /* Both aligned words must have direct RAM write hits before either
-       store. Keep tracked pages and misses on the checked path below. */
-    if (!(addr & 1) && !cpu_dr_armed &&
-        (writelookup2[addr >> 12] != (uintptr_t) LOOKUP_INV) &&
-        (writelookup2[next >> 12] != (uintptr_t) LOOKUP_INV) &&
-        !mem_page_lookup(addr >> 12) && !mem_page_lookup(next >> 12)) {
-        *(uint16_t *) (writelookup2[addr >> 12] + addr) = val;
-        *(uint16_t *) (writelookup2[next >> 12] + next) = val >> 16;
-        return;
-    }
-
-    high_page = 0;
-    do_mmutranslate(addr, phys, 2, 1);
-    if (cpu_state.abrt || high_page || mem_no_mmut_resolve_w(addr, phys, 2))
-        return;
-    do_mmutranslate(next, &phys[2], 2, 1);
-    if (cpu_state.abrt || high_page || mem_no_mmut_resolve_w(next, &phys[2], 2))
-        return;
-
-    writememwl_no_mmut_body(addr, phys, val);
-    if (!cpu_state.abrt)
-        writememwl_no_mmut_body(next, &phys[2], val >> 16);
-}
-
 void
 writememwl_no_mmut(uint32_t addr, uint32_t *a64, uint16_t val)
 {
