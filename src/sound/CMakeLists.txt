@@ -66,6 +66,7 @@ add_library(snd OBJECT
     snd_sb.c
     snd_sb_dsp.c
     snd_emu8k.c
+    snd_emu8k_fx.c
     snd_emu8008.c
     snd_mindset.c
     snd_mmb.c
