@@ -1,6 +1,6 @@
 86Box tests and benchmarks
 =========================
-Last updated: 2026-12-29
+Last updated: 2026-12-29 (UTC)
 
 ## Overview
 
@@ -91,7 +91,10 @@ CMake registers `pc98_bios_patch_sasi_rom` only when
 extended addressing, external sync and dual-port VRAM timing. Its fill
 and DMA rate checks use measurements from the EC 1834 COL. The separate
 `pc98_graphics` test checks both GDCs for each PC-98 model, along with
-the character generator, EGC and PEGC.
+the character generator, EGC and PEGC. It compares vector and arc cursor
+masks with uPD72020 measurements, covering 14-bit wraparound and the order
+of the D1 and D2 updates. It also checks that an arc with DM omitted
+writes only its last dot when DC is `0x3fff`.
 
 To build the [PC-98 graphics tests](video/pc98/CMakeLists.txt) on their
 own without Qt or GoogleTest, use a separate build directory.
