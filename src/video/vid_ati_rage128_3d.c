@@ -2277,8 +2277,23 @@ r3d_line_in_diamond(const r3d_line_t *ln, int64_t maj, int64_t min, int32_t p)
     return (dmaj < 0 ? -dmaj : dmaj) + (dmin < 0 ? -dmin : dmin) < half;
 }
 
+/* 1 if a line cannot be placed on one axis: an end is NaN, or both ends
+   are past the same end of the coordinate range. r3d_snap would clamp
+   both to one value there and turn the line into one along the edge of
+   the range. That such a line draws nothing is modeled; what the chip does
+   with it is not documented. */
+static int
+r3d_line_off_range(const rage128_draw_state_t *ds, float a, float b)
+{
+    float s   = a * ds->subf, e = b * ds->subf;
+    float lim = (float) ds->slim;
+
+    return isnan(s) || isnan(e) || (s >= lim && e >= lim) || (s < -lim && e < -lim);
+}
+
 /* Returns 0 when the line draws nothing: its ends snap to the same place,
-   or it starts and ends without leaving a diamond or passing a center. */
+   it starts and ends without leaving a diamond or passing a center, or it
+   is outside the coordinate range. */
 static int
 r3d_line_setup(const rage128_raster_state_t *rs, const r3d_vtx_t *a,
                const r3d_vtx_t *b, r3d_line_t *ln)
@@ -2289,6 +2304,8 @@ r3d_line_setup(const rage128_raster_state_t *rs, const r3d_vtx_t *a,
     int32_t                     m0, m1, n_lo, n_hi;
     int                         starts, ends;
 
+    if (r3d_line_off_range(ds, a->x, b->x) || r3d_line_off_range(ds, a->y, b->y))
+        return 0;
     axi = r3d_snap(a->x, ds->subf, ds->rnd, ds->slim) + ds->woxi;
     ayi = r3d_snap(a->y, ds->subf, ds->rnd, ds->slim) + ds->woyi;
     bxi = r3d_snap(b->x, ds->subf, ds->rnd, ds->slim) + ds->woxi;

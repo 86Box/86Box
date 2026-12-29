@@ -39822,8 +39822,9 @@ line_rule_picture(rage128_t *dev, int kind, int sub, int rnd, int ox, int oy, in
 static void
 vectors_line_rule(rage128_t *dev)
 {
-    uint64_t jr0, jr1, jt, js, jm0, jm1;
-    uint64_t gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    static const float past[] = { 2060.0f, 1.0e9f, INFINITY, -4120.0f, -1.0e9f, -INFINITY, NAN };
+    uint64_t           jr0, jr1, jt, js, jm0, jm1;
+    uint64_t           gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
 
     x64l_context(dev);
     wr(dev, RAGE128_TEX_CNTL_C, 0x00000003); /* Z test and write, no texture */
@@ -39855,6 +39856,22 @@ vectors_line_rule(rage128_t *dev)
     }
     check32("line-rule lines compared", (uint32_t) line_rule_lines, 5376);
 
+    /* a line with both ends past the same end of the range, or with a NaN,
+       draws nothing. The offset brings that end of the range onto the
+       target, at 1/4 pixel for the low end (see the points in corner-cut). */
+    for (size_t i = 0; i < sizeof(past) / sizeof(past[0]); i++) {
+        int  high = past[i] > 0.0f;
+        int  sub  = high ? 16 : 4;
+        int  o    = high ? -2040 * 16 : 4096 * 4;
+        char name[64];
+
+        snprintf(name, sizeof(name), "line at x = %g", past[i]);
+        corner_cut_small_sub(dev, name, 2, sub, o, 0, past[i], 4.25f, past[i], 20.25f, 0, CORNER_CUT_NONE);
+        snprintf(name, sizeof(name), "line at y = %g", past[i]);
+        corner_cut_small_sub(dev, name, 2, sub, 0, o, 4.25f, past[i], 20.25f, past[i], 0, CORNER_CUT_NONE);
+    }
+    corner_cut_small(dev, "line from NaN", 2, 0, 0, NAN, 4.25f, 20.25f, 4.25f, 0, CORNER_CUT_NONE);
+    corner_cut_small(dev, "line to NaN", 2, 0, 0, 4.25f, 4.25f, 4.25f, NAN, 0, CORNER_CUT_NONE);
     /* a line with one end past the range runs to the end of the range */
     corner_cut_small(dev, "line out of the range to the right", 2, 0, 0, 10.25f, 4.25f, 1.0e9f, 4.25f, 54, 0x040a);
 
