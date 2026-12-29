@@ -235,8 +235,17 @@ ncr53c400_write(uint32_t addr, uint8_t val, void *priv)
                     case 0x3980: /* Control */
                         old_reset = ncr400->reset;
                         ncr400->reset = val & 0x80;
-                        if ((old_reset ^ ncr400->reset) & 0x80) { /*Reset bit of the 53c400*/
-                            ncr5380_reset(ncr);
+                        if (ncr400->reset && !old_reset) {
+                            /* Clears the chip's own registers. The SCSI bus is not reset, so a
+                               command in progress and disconnected targets survive. */
+                            timer_stop(&ncr400->timer);
+                            ncr->output_data = 0;
+                            ncr->mode        = 0;
+                            ncr->tcr         = 0;
+                            ncr->icr         = 0;
+                            ncr400->status_ctrl &= ~0x78;
+                            ncr400->block_count        = 0;
+                            ncr400->block_count_loaded = 0;
                             ncr53c400_irq_enable(ncr, ncr400, 1);
                             ncr->isr |= STATUS_INT;
                             ncr53c400_log("NCR53c400 reset.\n");
