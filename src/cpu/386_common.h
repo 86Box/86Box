@@ -819,7 +819,7 @@ geteal16(void)
     if (ea_outside_limit(4))
         return 0;
     return readmemw(easeg, cpu_state.eaaddr) |
-           (readmemw(easeg, cpu_state.eaaddr + 2) << 16);
+           ((uint32_t) readmemw(easeg, cpu_state.eaaddr + 2) << 16);
 }
 
 static __inline uint32_t
@@ -997,7 +997,7 @@ geteal16(void)
     if (eal_r)
         return *eal_r;
     return readmemw_ea(easeg, cpu_state.eaaddr) |
-           (readmemw_ea(easeg, cpu_state.eaaddr + 2) << 16);
+           ((uint32_t) readmemw_ea(easeg, cpu_state.eaaddr + 2) << 16);
 }
 
 static __inline uint32_t
