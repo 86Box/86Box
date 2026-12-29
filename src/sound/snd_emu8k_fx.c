@@ -103,6 +103,12 @@ emu8k_fx_reset(emu8k_fx_t *fx)
 }
 
 void
+emu8k_fx_set_ram_size(emu8k_fx_t *fx, int dram_k)
+{
+    fx->ram_mask = (dram_k == 256) ? EMU8K_FX_RAM_MASK_64K : EMU8K_FX_RAM_MASK_16K;
+}
+
+void
 emu8k_fx_set_word(emu8k_fx_t *fx, unsigned init_bank, unsigned index, uint16_t val)
 {
     if (init_bank >= 4u || index >= 32u)

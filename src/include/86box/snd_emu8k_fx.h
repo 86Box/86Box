@@ -39,6 +39,7 @@ typedef struct emu8k_fx_t {
 } emu8k_fx_t;
 
 void    emu8k_fx_reset(emu8k_fx_t *fx);
+void    emu8k_fx_set_ram_size(emu8k_fx_t *fx, int dram_k);
 void    emu8k_fx_set_word(emu8k_fx_t *fx, unsigned init_bank, unsigned index, uint16_t val);
 int32_t emu8k_fx_sat(int32_t x);
 int32_t emu8k_fx_wrap(int32_t x);

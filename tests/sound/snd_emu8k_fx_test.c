@@ -85,7 +85,7 @@ test_reference_opcodes(void)
 }
 
 static void
-run_delay_test(uint16_t ram_mask, int control, int reverse, const uint32_t expected[4])
+run_delay_test(int dram_k, int control, int reverse, const uint32_t expected[4])
 {
     /* Program from https://www.fptr.net/emu8000-effects/delay-test.txt */
     const int32_t zero_bus[4] = { 0, 0, 0, 0 };
@@ -94,7 +94,7 @@ run_delay_test(uint16_t ram_mask, int control, int reverse, const uint32_t expec
     assert(fx != NULL);
 
     emu8k_fx_reset(fx);
-    fx->ram_mask = ram_mask;
+    emu8k_fx_set_ram_size(fx, dram_k);
 
     for (int i = 0; i < 64; i++) {
         fx->off[i] = 0x2000;
@@ -116,7 +116,7 @@ run_delay_test(uint16_t ram_mask, int control, int reverse, const uint32_t expec
 
     for (int j = 0; j < 4; j++) {
         char msg[64];
-        snprintf(msg, sizeof(msg), "delay-test mask=%04X ctrl=%d rev=%d R%d", ram_mask, control, reverse, 4 + j);
+        snprintf(msg, sizeof(msg), "delay-test dram_k=%d ctrl=%d rev=%d R%d", dram_k, control, reverse, 4 + j);
         check_u24(msg, fx->r[4 + j], expected[j]);
     }
 
@@ -132,11 +132,12 @@ test_delay_ram_addressing(void)
     static const uint32_t exp_64k[4]     = { 0x100000, 0x200000, 0x300000, 0x400000 };
     static const uint32_t exp_64k_rev[4] = { 0x400000, 0x300000, 0x200000, 0x100000 };
 
-    run_delay_test(EMU8K_FX_RAM_MASK_16K, 1, 0, exp_ctrl);
-    run_delay_test(EMU8K_FX_RAM_MASK_16K, 0, 0, exp_16k);
-    run_delay_test(EMU8K_FX_RAM_MASK_16K, 0, 1, exp_16k_rev);
-    run_delay_test(EMU8K_FX_RAM_MASK_64K, 0, 0, exp_64k);
-    run_delay_test(EMU8K_FX_RAM_MASK_64K, 0, 1, exp_64k_rev);
+    run_delay_test(64, 1, 0, exp_ctrl);
+    run_delay_test(64, 0, 0, exp_16k);
+    run_delay_test(64, 0, 1, exp_16k_rev);
+    run_delay_test(0, 0, 0, exp_16k); /* fallback defaults to 64K x 4 (16K words) */
+    run_delay_test(256, 0, 0, exp_64k);
+    run_delay_test(256, 0, 1, exp_64k_rev);
 }
 
 static void
