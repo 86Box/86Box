@@ -6347,7 +6347,13 @@ const machine_t machines[] = {
             .min_voltage = 0,
             .max_voltage = 0,
             .min_multi   = 0,
-            .max_multi   = 0
+            .max_multi   = 0,
+            /* 8 and 10 MHz only: the bus tolerance would admit a 9.54 MHz V30. */
+            .fits        = CPU_FITS(
+                { "necv30", 8000000,   1.0 },
+                { "necv30", 10000000,  1.0 },
+                { "286",    8000000,   1.0 },
+                { "286",    10000000,  1.0 })
         },
         .bus_flags = MACHINE_PC98,
         .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_UART_PRI,
@@ -9132,7 +9138,8 @@ const machine_t machines[] = {
             .min_voltage = 0,
             .max_voltage = 0,
             .min_multi   = 0,
-            .max_multi   = 2.0
+            .max_multi   = 2.0,
+            .board       = machine_pc9801da_cpu_board
         },
         .bus_flags = MACHINE_PC98,
         .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_SCSI | MACHINE_UART_PRI,
@@ -13079,7 +13086,14 @@ const machine_t machines[] = {
             .min_voltage = 0,
             .max_voltage = 0,
             .min_multi = 2,
-            .max_multi = 3
+            .max_multi = 3,
+            /* NEC's BX4/U2 has a DX2-66, the DX4-100 is its documented ODP, and
+               the 83 MHz Pentium OverDrive matches its 33 MHz bus. */
+            .fits = CPU_FITS(
+                { "i486dx2",       66666666,  2.0 },
+                { "i486dx2_slenh", 66666666,  2.0 },
+                { "idx4",          100000000, 3.0 },
+                { "pentium_p24t",  83333333,  2.5 })
         },
         .bus_flags = MACHINE_PC98,
         .flags = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_UART_PRI,
@@ -13133,7 +13147,13 @@ const machine_t machines[] = {
             .min_voltage = 0,
             .max_voltage = 0,
             .min_multi = 2,
-            .max_multi = 3
+            .max_multi = 3,
+            /* The measured Xe10 has an Am486DX4 (reset signature 0432h, no
+               CPUID), which the firmware's 063Dh strap turns into a DX4-100. */
+            .fits = CPU_FITS(
+                { "idx4",         100000000, 3.0 },
+                { "am486dx4",     100000000, 3.0 },
+                { "pentium_p24t", 83333333,  2.5 })
         },
         .bus_flags = MACHINE_PC98,
         .flags = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE_DUAL | MACHINE_SOUND | MACHINE_UART_PRI | MACHINE_UART_QUA,
@@ -16567,8 +16587,7 @@ const machine_t machines[] = {
 
     /* Socket 5 machines */
     /* NEC PC-9821An: the Ap2's board with a Pentium 90 (60 MHz x 1.5) in a
-       296-pin socket, C-BUS with two A-Mate local-bus slots, no PCI.  The
-       CPU choices (P90, WinChip 2 240) are listed in cpu_is_eligible(). */
+       296-pin socket, C-BUS with two A-Mate local-bus slots, no PCI. */
     {
         .name              = "[C-BUS] NEC PC-9821An",
         .internal_name     = "pc9821an",
@@ -16587,7 +16606,40 @@ const machine_t machines[] = {
             .min_voltage = 3520,
             .max_voltage = 3520,
             .min_multi = 1.5,
-            .max_multi = 4.0
+            .max_multi = 4.0,
+            /* No board setting for the bus or the 1.5x strap, and the 296-hole
+               socket takes no 320-pin OverDrive. Owners' reports are in
+               doc/specifications/pc98-an-experimental.md. */
+            .fits = CPU_FITS(
+                /* These drop in; the WinChips read the 1.5x strap as 4x. */
+                { "pentium_p54c", 90000000,  1.5 },
+                { "winchip",      240000000, 4.0 },
+                { "winchip2",     240000000, 4.0 },
+                { "k5_ssa5",      90000000,  1.5 },
+                { "k5_5k86",      90000000,  1.5 },
+                /* These need a multiplier or A20 interposer. */
+                { "pentium_p54c", 120000000, 2.0 },
+                { "pentium_p54c", 150000000, 2.5 },
+                { "k5_5k86",      105000000, 1.75 },
+                { "cx6x86",       120000000, 2.0 },
+                /* 66 MHz parts, which run at 60 MHz times their multiplier. The
+                   new-core K6-2, K6-III and "+" give CACHE ERROR
+                   (pc9821_cache.c). */
+                { "pentium_p54c", 200000000, 3.0 },
+                { "pentium_p55c", 200000000, 3.0 },
+                { "pentium_p55c", 233333333, 3.5 },
+                { "winchip2a",    233333333, 3.5 },
+                { "mii",          233333333, 3.5 },
+                { "k6_m6",        233333333, 3.5 },
+                { "k6_m7",        233333333, 3.5 },
+                { "k6_2",         333333333, 5.0 },
+                { "k6_2",         366666666, 5.5 },
+                { "k6_2",         400000000, 6.0 },
+                { "k6_2p",        366666666, 5.5 },
+                { "k6_2p",        400000000, 6.0 },
+                { "k6_3",         366666666, 5.5 },
+                { "k6_3p",        366666666, 5.5 }),
+            .board = machine_pc9821an_cpu_board
         },
         .bus_flags = MACHINE_PC98,
         .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_IDE | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_UART_PRI,

@@ -397,15 +397,7 @@ kbd_adddata_ex(uint16_t val)
 static void
 kbd_fe2010_set_speed(const xtkbd_t *kbd)
 {
-    uint32_t speed   = (kbd->cfg & 0x80) ? 9545456 : ((kbd->cfg & 0x40) ? 7159092 : 4772728);
-    int      new_cpu = 0;
-
-    for (int i = 0; (i <= cpu) && cpu_f->cpus[i].cpu_type; i++) {
-        if (cpu_is_eligible(cpu_f, i, machine) && (cpu_f->cpus[i].rspeed <= speed))
-            new_cpu = i;
-    }
-
-    cpu_dynamic_switch(new_cpu);
+    cpu_set_input_clock((kbd->cfg & 0x80) ? 9545456 : ((kbd->cfg & 0x40) ? 7159092 : CPU_CLOCK_XT));
 }
 
 /* Port B: keyboard clock/clear, switch select, cassette motor, speaker. */
@@ -450,8 +442,11 @@ kbd_pb_w(xtkbd_t *kbd, uint8_t val)
         picintc(2);
     }
 
-    if (kbd->turbo_type != KBD_TURBO_NONE)
-        cpu_set_turbo(!(val & 0x04) == (kbd->turbo_type == KBD_TURBO_LOW));
+    if (kbd->turbo_type != KBD_TURBO_NONE) {
+        const int turbo = !(val & 0x04) == (kbd->turbo_type == KBD_TURBO_LOW);
+
+        cpu_set_input_clock(turbo ? 0 : CPU_CLOCK_XT);
+    }
 
 #ifdef ENABLE_KEYBOARD_XT_LOG
     if ((kbd->type == KBD_TYPE_PC81) || (kbd->type == KBD_TYPE_PC82) || (kbd->type == KBD_TYPE_PRAVETZ))
@@ -514,7 +509,7 @@ kbd_write(uint16_t port, uint8_t val, void *priv)
             kbd_log("XTkbd: Port %04X out: %02X\n", port, val);
             if (kbd->type == KBD_TYPE_VTECH) {
                 kbd->cpu_speed     = val;
-                cpu_dynamic_switch(kbd->cpu_speed >> 7);
+                cpu_set_input_clock((kbd->cpu_speed & 0x80) ? 0 : CPU_CLOCK_XT);
             }
             break;
 

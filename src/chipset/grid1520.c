@@ -58,7 +58,7 @@ XXX_BD1         equ     0BD1h
 #define GRID_EMS_PAGE_1 0x4258
 #define GRID_EMS_PAGE_2 0x8258
 #define GRID_EMS_PAGE_3 0xC258
-#define GRID_TURBO 0x416
+#define GRID_CPU_SLOW 0x416
 #define GRID_UNUSED_424 0x424
 #define GRID_426 0x426
 #define GRID_HIGH_ENABLE 0xFFF
@@ -80,7 +80,7 @@ typedef struct {
     uint8_t grid_high_enable;
     uint8_t grid_ems_page[4];
     mem_mapping_t grid_ems_mapping[4];
-    uint8_t grid_turbo;
+    uint8_t grid_cpu_slow;
     uint8_t grid_rom_enable;
     uint8_t grid_rom_select;
 } grid_t;
@@ -175,14 +175,11 @@ static void grid_io_write(uint16_t port, uint8_t val, void *priv) {
         case GRID_APPROM_ENABLE:
             dev->grid_rom_enable = val;
             break;
-        case GRID_TURBO:   
-            if ((dev->grid_turbo ^ val) & 1) {
-                dev->grid_turbo = val;
-                if (dev->grid_turbo)
-                    cpu_dynamic_switch(cpu);
-                else
-                    cpu_dynamic_switch(0); /* 286/6 */        
-            }
+        case GRID_CPU_SLOW:
+            /* 1 halves the clock, to 5 MHz with the stock 10 MHz CPU
+               (Hardware Technical Manual, pp. 2-15 and 8-13). */
+            dev->grid_cpu_slow = val;
+            cpu_set_input_clock((val & 1) ? (cpu_get_normal_clock() / 2) : 0);
             break;
         case GRID_EMS_PAGE_0:
         case GRID_EMS_PAGE_1:
@@ -246,8 +243,8 @@ static uint8_t grid_io_read(uint16_t port, void *priv) {
             return dev->grid_rom_select;
         case GRID_APPROM_ENABLE:
             return dev->grid_rom_enable;
-        case GRID_TURBO:   
-            return dev->grid_turbo;
+        case GRID_CPU_SLOW:
+            return dev->grid_cpu_slow;
         case GRID_HIGH_ENABLE:
             return dev->grid_high_enable;
         case GRID_EMS_PAGE_0:
@@ -275,8 +272,7 @@ grid_init(UNUSED(const device_t *info))
     io_sethandler(GRID_426, 0x0001, grid_io_read, NULL, NULL, grid_io_write, NULL, NULL, dev);
     io_sethandler(GRID_APPROM_SELECT, 0x0001, grid_io_read, NULL, NULL, grid_io_write, NULL, NULL, dev);
     io_sethandler(GRID_APPROM_ENABLE, 0x0001, grid_io_read, NULL, NULL, grid_io_write, NULL, NULL, dev);
-    io_sethandler(GRID_TURBO, 0x0001, grid_io_read, NULL, NULL, grid_io_write, NULL, NULL, dev);
-    dev->grid_turbo = 0x1;
+    io_sethandler(GRID_CPU_SLOW, 0x0001, grid_io_read, NULL, NULL, grid_io_write, NULL, NULL, dev);
 
     io_sethandler(GRID_HIGH_ENABLE, 0x0001, grid_io_read, NULL, NULL, grid_io_write, NULL, NULL, dev);
     io_sethandler(GRID_EMS_PAGE_0, 0x0001, grid_io_read, NULL, NULL, grid_io_write, NULL, NULL, dev);
@@ -306,7 +302,8 @@ static void grid_reset(void *priv) {
 
     dev->grid_high_enable = 1;
     mem_mapping_enable(&ram_high_mapping);
-    dev->grid_turbo = 0x1;
+    dev->grid_cpu_slow = 0;
+    cpu_set_input_clock(0);
     for (uint8_t slot = 0; slot < 4; slot++) {
         dev->grid_ems_page[slot] = 0;
         mem_mapping_disable(&dev->grid_ems_mapping[slot]);
