@@ -141,7 +141,7 @@ add_library(dev OBJECT
 
 add_subdirectory(modem)
 
-if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
+if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC AND NOT WIN32)
     # Not every GCC ships libatomic (NetBSD's has the atomics built in).
     include(CheckCSourceCompiles)
     set(CMAKE_REQUIRED_LIBRARIES atomic)
