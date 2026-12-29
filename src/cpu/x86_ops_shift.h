@@ -370,7 +370,7 @@ static int
 opC1_l_a16(uint32_t fetchdat)
 {
     int      c;
-    int      tempc;
+    uint32_t tempc;
     uint32_t temp;
     uint32_t temp2 = 0;
 
@@ -390,7 +390,7 @@ static int
 opC1_l_a32(uint32_t fetchdat)
 {
     int      c;
-    int      tempc;
+    uint32_t tempc;
     uint32_t temp;
     uint32_t temp2 = 0;
 
@@ -479,7 +479,7 @@ static int
 opD1_l_a16(uint32_t fetchdat)
 {
     int      c = 1;
-    int      tempc;
+    uint32_t tempc;
     uint32_t temp;
     uint32_t temp2 = 0;
 
@@ -496,7 +496,7 @@ static int
 opD1_l_a32(uint32_t fetchdat)
 {
     int      c = 1;
-    int      tempc;
+    uint32_t tempc;
     uint32_t temp;
     uint32_t temp2 = 0;
 
@@ -586,7 +586,7 @@ static int
 opD3_l_a16(uint32_t fetchdat)
 {
     int      c;
-    int      tempc;
+    uint32_t tempc;
     uint32_t temp;
     uint32_t temp2 = 0;
 
@@ -604,7 +604,7 @@ static int
 opD3_l_a32(uint32_t fetchdat)
 {
     int      c;
-    int      tempc;
+    uint32_t tempc;
     uint32_t temp;
     uint32_t temp2 = 0;
 
