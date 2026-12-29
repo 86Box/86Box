@@ -70,6 +70,7 @@ typedef int sock_t;
 #include <86box/fat_image.h>
 #include <86box/cdrom.h>
 #include <86box/scsi_device.h>
+#include <86box/scsi_tape.h>
 #include <86box/rdisk.h>
 #include <86box/mo.h>
 #include <86box/hdd.h>
@@ -1053,6 +1054,18 @@ info_mo(strbuf_t *sb, int i)
     info_drive(sb, i, mo_drives[i].image_path);
 }
 
+static int
+info_has_tape(int i)
+{
+    return (tape_drives[i].bus_type != TAPE_BUS_DISABLED) && tape_drives[i].image_path[0];
+}
+
+static void
+info_tape(strbuf_t *sb, int i)
+{
+    info_drive(sb, i, tape_drives[i].image_path);
+}
+
 static void
 info_removable_kind(strbuf_t *sb, const char *kind)
 {
@@ -1070,8 +1083,9 @@ info_removable_type(strbuf_t *sb, int i, const char *vendor, const char *type)
     sb_json_string(sb, name);
 }
 
-/* The type of each drive that `fdd`, `cd`, `rdisk` and `mo` can use, with a
-   disk in it or not. Removable and M.O. drives have no internal names. */
+/* The type of each drive that `fdd`, `cd`, `rdisk`, `mo` and `tape` can use,
+   with a disk or tape in it or not. Removable disk, M.O. and tape drives have
+   no internal names. */
 static void
 info_removable_drives(strbuf_t *sb)
 {
@@ -1098,6 +1112,12 @@ info_removable_drives(strbuf_t *sb)
     for (int i = 0; i < MO_NUM; i++) {
         if (mo_drives[i].bus_type != MO_BUS_DISABLED)
             info_removable_type(sb, i, mo_drive_types[mo_drives[i].type].vendor, mo_drive_types[mo_drives[i].type].model);
+    }
+    sb_printf(sb, "}");
+    info_removable_kind(sb, "tape");
+    for (int i = 0; i < TAPE_NUM; i++) {
+        if (tape_drives[i].bus_type != TAPE_BUS_DISABLED)
+            info_removable_type(sb, i, tape_drive_types[tape_drives[i].type].vendor, tape_drive_types[tape_drives[i].type].model);
     }
     sb_printf(sb, "}}");
 }
@@ -1204,6 +1224,7 @@ static const info_part_t info_parts[] = {
     INFO_LIST(cdrom, CDROM_NUM),
     INFO_LIST(rdisk, RDISK_NUM),
     INFO_LIST(mo, MO_NUM),
+    INFO_LIST(tape, TAPE_NUM),
     INFO_LIST(pccard, PCMCIA_SOCKETS),
     INFO_LIST(net, NET_CARD_MAX),
     INFO_LIST(serial, SERIAL_MAX),
@@ -3973,6 +3994,29 @@ handle_request(char *line)
                 respond_error("cannot load the image; the log says why");
         } else
             respond_error("usage: mo load <drive> <path> | mo eject <drive>");
+    } else if (!strcmp(argv[0], "tape") && (argc >= 3)) {
+        /* tape load <drive> <path> | tape eject <drive> */
+        char      *end;
+        const long id = strtol(argv[2], &end, 0);
+        if ((end == argv[2]) || *end || (id < 0) || (id >= TAPE_NUM)) {
+            respond_error("bad drive");
+        } else if (!strcmp(argv[1], "eject")) {
+            if (media_eject(MEDIA_TAPE, (int) id) != MEDIA_OK)
+                respond_error("no drive");
+            else
+                respond_ok_time();
+        } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
+            const media_result_t ret = media_mount(MEDIA_TAPE, (int) id, rest[3], 0, NULL);
+            if (ret == MEDIA_OK)
+                respond_ok_time();
+            else if (ret == MEDIA_ERR_PLAYLIST)
+                respond_error("cannot read the playlist, or it lists no images");
+            else if (ret == MEDIA_ERR_NO_DEVICE)
+                respond_error("no drive");
+            else
+                respond_error("cannot load the image; the log says why");
+        } else
+            respond_error("usage: tape load <drive> <path> | tape eject <drive>");
     } else if (!strcmp(argv[0], "usb") && (argc >= 2)) {
         /* usb ports | usb plug <port> <path> | usb unplug <port> */
         if (!strcmp(argv[1], "ports")) {
