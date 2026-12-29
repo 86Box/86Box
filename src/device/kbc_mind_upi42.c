@@ -427,7 +427,7 @@ kbc_mindset_sync_clock(uint8_t *regs)
     }
     nvr_time_get(&tm);
 
-    /* The internal clock's weekday is only an approximation. */
+    /* The controller's own date is taken over without its weekday. */
     year       = tm.tm_year + 1900 - (tm.tm_mon < 2);
     tm.tm_wday = (year + (year / 4) - (year / 100) + (year / 400) + offset[tm.tm_mon] + tm.tm_mday) % 7;
 

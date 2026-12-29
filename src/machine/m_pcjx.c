@@ -445,8 +445,7 @@ pcjx_clock_periodic_update(pcjx_clock_t *clock)
 }
 
 /* Advance from the device's calendar, not nvr_time_get(): generic NVR ticks
- * its internal clock even while this chip is held/stopped, and its weekday
- * getter recomputes the weekday instead of preserving the guest's digit.
+ * its internal clock even while this chip is held/stopped.
  */
 static void
 pcjx_clock_advance(pcjx_clock_t *clock)
@@ -657,8 +656,8 @@ pcjx_clock_nvr_start(nvr_t *nvr)
         if (time_keep_date && pcjx_clock_calendar(clock, &tm))
             nvr_time_set_date(&tm);
         nvr_time_get(&tm);
-        /* Unlike the generic getter's approximation, host tm_wday is not
-         * needed here: derive a correct Gregorian weekday once at startup.
+        /* Derive a correct Gregorian weekday once at startup: the chip's own
+         * date may have come with another one.
          */
         int year = tm.tm_year + 1900;
         int month = tm.tm_mon + 1;
