@@ -26,6 +26,7 @@ static int        cfg_base = 0x300;
 static int        cfg_irq  = 10;
 static int        cfg_width    = 16;
 static int        cfg_mac      = 0x123456;
+static int        cfg_dma;
 static int        cfg_instance = 1;
 static uint8_t    sent_data[RX_MAX];
 static int        sent_len;
@@ -44,6 +45,26 @@ static int      mappings;
 static uint32_t window_base; /* the memory window, 0 = off */
 static uint32_t window_size;
 static uint16_t base8;       /* where the board decodes the card in 8-bit mode */
+
+/* The second 8237 of an AT, with a page register for each channel, and the
+   memory of the host as words. */
+#define HOST_WORDS 0x20000
+static struct {
+    uint8_t  masked;
+    uint8_t  mode;
+    uint16_t page; /* the high bits of the word address */
+    uint16_t base;
+    uint16_t base_count;
+    uint16_t addr;
+    uint16_t count;
+    uint8_t  drq;
+    int      tcs;
+    int      raised; /* how often DRQ went up */
+    uint64_t since;
+    uint64_t longest; /* how long DRQ was up at most */
+} dma_ch[8];
+static uint16_t host[HOST_WORDS];
+static int      dma_words;
 
 int             machine; /* 0 has a 16-bit bus, 1 an 8-bit one. */
 const machine_t machines[] = {
@@ -82,6 +103,53 @@ picint_common(uint16_t num, UNUSED(int level), int set, UNUSED(uint8_t *irq_stat
         irqs &= ~num;
 }
 
+void
+dma_set_drq(int channel, int set)
+{
+    CHECK((channel >= 5) && (channel <= 7) && (dma_ch[channel].drq != set));
+    dma_ch[channel].drq = !!set;
+    if (set) {
+        dma_ch[channel].raised++;
+        dma_ch[channel].since = tsc;
+    } else if ((tsc - dma_ch[channel].since) > dma_ch[channel].longest)
+        dma_ch[channel].longest = tsc - dma_ch[channel].since;
+}
+
+int
+dma_channel_write(int channel, uint16_t val)
+{
+    CHECK((channel >= 5) && (channel <= 7) && dma_ch[channel].drq);
+    /* Like dma.c, a verify takes the words as well, but writes nothing. */
+    if (dma_ch[channel].masked || (dma_ch[channel].mode & 0x08))
+        return DMA_NODATA;
+    if (dma_ch[channel].mode & 0x04)
+        host[(dma_ch[channel].page << 16) | dma_ch[channel].addr] = val;
+    dma_ch[channel].addr++;
+    dma_words++;
+    if (dma_ch[channel].count--)
+        return 0;
+    dma_ch[channel].tcs++;
+    if (dma_ch[channel].mode & 0x10) {
+        dma_ch[channel].addr  = dma_ch[channel].base;
+        dma_ch[channel].count = dma_ch[channel].base_count;
+    } else
+        dma_ch[channel].masked = 1;
+    return DMA_OVER;
+}
+
+/* Program a channel for a buffer at a word address. */
+static void
+dma_setup(int channel, uint8_t mode, uint32_t addr, uint32_t bytes)
+{
+    dma_ch[channel].mode       = mode;
+    dma_ch[channel].page       = (uint16_t) (addr >> 16);
+    dma_ch[channel].base       = (uint16_t) addr;
+    dma_ch[channel].addr       = (uint16_t) addr;
+    dma_ch[channel].base_count = (uint16_t) ((bytes >> 1) - 1);
+    dma_ch[channel].count      = (uint16_t) ((bytes >> 1) - 1);
+    dma_ch[channel].masked     = 0;
+}
+
 netcard_t *
 network_attach(UNUSED(void *drv), UNUSED(uint8_t *mac), UNUSED(NETRXCB rx), UNUSED(NETSETLINKSTATE link))
 {
@@ -100,7 +168,7 @@ void mem_mapping_disable(UNUSED(mem_mapping_t *m)) { window_base = 0; }
 void mem_mapping_set_addr(UNUSED(mem_mapping_t *m), uint32_t base, uint32_t size) { window_base = base; window_size = size; }
 uint8_t random_generate(void) { return 0; }
 int device_get_config_hex16(UNUSED(const char *s)) { return cfg_base; }
-int device_get_config_int(const char *s) { return strcmp(s, "bus_width") ? cfg_irq : cfg_width; }
+int device_get_config_int(const char *s) { return !strcmp(s, "bus_width") ? cfg_width : !strcmp(s, "dma") ? cfg_dma : cfg_irq; }
 int device_get_config_mac(UNUSED(const char *s), UNUSED(int def)) { return cfg_mac; }
 void device_set_config_mac(UNUSED(const char *s), UNUSED(int val)) { }
 int device_get_instance(void) { return cfg_instance; }
@@ -247,7 +315,12 @@ start_timers(void)
         timer_on_auto(&idle[i], 900000.0);
     }
     memset(ports, 0, sizeof(ports));
-    mappings = 0;
+    memset(dma_ch, 0, sizeof(dma_ch));
+    memset(host, 0xee, sizeof(host));
+    for (int i = 0; i < 8; i++)
+        dma_ch[i].masked = 1;
+    dma_words = 0;
+    mappings  = 0;
 }
 
 static void
@@ -3057,6 +3130,1860 @@ test_polls(void)
     }
 }
 
+/* ---- receive DMA ---- */
+
+#define BUF_WORD 0x8000 /* where the buffer is, as a word address */
+#define DEMAND   0x14   /* demand mode, auto-initialize, write to memory */
+
+/* Set the card up like Linux: the controller, the channel, and then ResetRxDMA. */
+static void
+start_dma(uint16_t rxcfg, uint16_t busctl, int channel)
+{
+    start(0x0d00, rxcfg);
+    dma_setup(channel, DEMAND, BUF_WORD, (busctl & BUSCTL_RXDMASIZE) ? 0x10000 : 0x4000);
+    pp_out(PP_DMACH, (uint16_t) (channel - 5));
+    pp_out(PP_BUFCFG, BUF_RXDMA);
+    pp_out(PP_BUSCTL, BUSCTL_ENABLEIRQ | BUSCTL_RESETRXDMA | busctl);
+}
+
+/* Check a frame of frame() in the host's buffer, and return where the next one is. */
+static uint32_t
+check_dma(uint32_t off, int len, uint8_t tag)
+{
+    const uint8_t *mem = (const uint8_t *) &host[BUF_WORD];
+    const uint16_t event = 0x0504;
+
+    CHECK(!(off & 3));
+    CHECK((mem[off] | (mem[off + 1] << 8)) == event);
+    CHECK((mem[off + 2] | (mem[off + 3] << 8)) == len);
+    CHECK(mem[off + 4] == 0x00);
+    CHECK(mem[off + 5] == 0x60);
+    for (int i = 6; i < len; i++) {
+        if (mem[off + 4 + i] != tag) {
+            CHECK(!"DMA data");
+            break;
+        }
+    }
+    return (off + 4 + len + 3) & ~3;
+}
+
+static void
+test_dma_only(void)
+{
+    static const int lens[4] = { 201, 202, 203, 204 };
+    uint32_t         off     = 0;
+
+    for (int channel = 5; channel < 8; channel++) {
+        start_dma(RXCFG_DMAONLY | RXE_OK, 0, channel);
+        CHECK(pp_in(PP_DMACH) == (channel - 5));
+        CHECK(!(pp_in(PP_BUFEVENT) & BUF_RXDMA));
+
+        /* It goes once it is all there: 8 + 201 + 4 bytes are 170.4 us on the
+           wire, and 104 words are 130 us on the bus. */
+        CHECK(frame(201, 0xa1));
+        run(170);
+        CHECK(!dma_ch[channel].drq && !dma_words);
+        run(1);
+        CHECK(dma_ch[channel].drq && !irqs && nic->ram_used);
+        CHECK(pp_in(PP_RXEVENT) == 0);
+        CHECK(pp_in(PP_RXFRAME) == 0);
+        CHECK(in(PORT_DATA0) == 0);
+        run(127);
+        CHECK(dma_ch[channel].drq && !irqs && (pp_in(PP_DMASOF) == 0) && (dma_words < 104));
+        run(3);
+        CHECK(!dma_ch[channel].drq && (dma_words == 104) && !nic->ram_used);
+        CHECK((dma_ch[channel].raised == 1) && irqs);
+        CHECK(pp_in(PP_RXEVENT) == 0);
+        CHECK(in(PORT_ISQ) == (BUF_RXDMA | REG_BUFEVENT));
+        CHECK(in(PORT_ISQ) == 0);
+        /* The bit stays until the count has been read (5.4.7). */
+        CHECK(pp_in(PP_BUFEVENT) == (BUF_RXDMA | REG_BUFEVENT));
+        CHECK(pp_in(PP_DMABYTES) == 208);
+        CHECK(pp_in(PP_DMABYTES) == 0);
+        CHECK(pp_in(PP_DMACOUNT) == 1);
+        CHECK(pp_in(PP_DMACOUNT) == 0);
+        CHECK(pp_in(PP_BUFEVENT) == REG_BUFEVENT);
+        off = check_dma(0, 201, 0xa1);
+        CHECK(off == 208);
+
+        /* Holes of 1 to 3 bytes and of none (5.4.6), written as 0. */
+        for (int i = 0; i < 4; i++) {
+            CHECK(frame(lens[i], (uint8_t) (0xb0 + i)));
+            run(400);
+            CHECK(pp_in(PP_DMASOF) == off);
+            for (uint32_t hole = off + 4 + lens[i]; hole & 3; hole++)
+                CHECK(((const uint8_t *) &host[BUF_WORD])[hole] == 0);
+            off = check_dma(off, lens[i], (uint8_t) (0xb0 + i));
+            CHECK(((const uint8_t *) &host[BUF_WORD])[off] == 0xee);
+        }
+        CHECK(pp_in(PP_DMABYTES) == (off - 208));
+        CHECK(pp_in(PP_DMACOUNT) == 4);
+        stop();
+        CHECK(!dma_ch[channel].drq);
+    }
+
+    /* No interrupt without RxDMAiE, but the bit is there. */
+    start_dma(RXCFG_DMAONLY | RXE_OK, 0, 5);
+    pp_out(PP_BUFCFG, 0);
+    CHECK(frame(100, 1));
+    run(400);
+    CHECK(!irqs && (in(PORT_ISQ) == 0));
+    CHECK(pp_in(PP_BUFEVENT) == (BUF_RXDMA | REG_BUFEVENT));
+    CHECK(pp_in(PP_DMACOUNT) == 1);
+    stop();
+}
+
+/* DMABurst gives the bus up for 1.3 us every 28 us (5.4.4). */
+static void
+test_dma_burst(void)
+{
+    for (int burst = 0; burst < 2; burst++) {
+        start_dma(RXCFG_DMAONLY, burst ? BUSCTL_DMABURST : 0, 6);
+        CHECK(frame(1514, 0x42));
+        run(1222);
+        CHECK(dma_ch[6].drq);
+        /* 950 us, and 34 gaps of 1.3 us */
+        run(burst ? 990 : 946);
+        CHECK(dma_words < 760);
+        run(7);
+        CHECK(dma_words == 760);
+        run(500);
+        CHECK(pp_in(PP_DMACOUNT) == 1);
+        check_dma(0, 1514, 0x42);
+        /* 760 words, 22 at a time */
+        CHECK(dma_words == 760);
+        CHECK(dma_ch[6].raised == (burst ? 35 : 1));
+        if (burst)
+            CHECK((dma_ch[6].longest >= (27 * MHZ)) && (dma_ch[6].longest <= (28 * MHZ)));
+        else
+            CHECK((dma_ch[6].longest >= (949 * MHZ)) && (dma_ch[6].longest <= (951 * MHZ)));
+        stop();
+    }
+}
+
+/* Both buffer sizes wrap (5.4.3), with the terminal count of the controller. */
+static void
+test_dma_wrap(void)
+{
+    for (int large = 0; large < 2; large++) {
+        const uint32_t size = large ? 0x10000 : 0x4000;
+        uint32_t       off  = 0;
+        uint8_t       *mem;
+        uint8_t        copy[1520];
+        uint16_t       bytes = 0;
+
+        start_dma(RXCFG_DMAONLY, large ? BUSCTL_RXDMASIZE : 0, 7);
+        mem = (uint8_t *) &host[BUF_WORD];
+        for (int i = 0; i < 100; i++) {
+            const int len = 1000 + (i * 5);
+
+            CHECK(frame(len, (uint8_t) i));
+            run(3000);
+            CHECK(pp_in(PP_DMASOF) == (off & 0xffff));
+            bytes += (uint16_t) ((len + 7) & ~3);
+            CHECK(pp_in(PP_DMACOUNT) == 1);
+            /* The status is never split. The data may be. */
+            for (int j = 0; j < len + 4; j++)
+                copy[j] = mem[(off + j) & (size - 1)];
+            CHECK((copy[0] == 0x04) && (copy[1] == 0x05) && ((copy[2] | (copy[3] << 8)) == len));
+            CHECK((copy[4] == 0) && (copy[10] == i) && (copy[len + 3] == i));
+            off = (off + len + 7) & ~3 & (size - 1);
+        }
+        CHECK(dma_ch[7].tcs == (large ? 1 : 7));
+        CHECK(host[BUF_WORD - 1] == 0xeeee);
+        CHECK(host[BUF_WORD + (size >> 1)] == 0xeeee);
+        CHECK(pp_in(PP_DMABYTES) == bytes);
+        stop();
+    }
+
+    /* Without auto-initialize the controller stops at the terminal count, and
+       the frames wait on the chip. */
+    start_dma(RXCFG_DMAONLY, 0, 5);
+    dma_setup(5, 0x04, BUF_WORD, 1000);
+    CHECK(frame(1500, 9));
+    run(4000);
+    CHECK((dma_words == 500) && dma_ch[5].drq && dma_ch[5].masked && !irqs);
+    CHECK(pp_in(PP_DMACOUNT) == 0);
+    dma_setup(5, 0x04, BUF_WORD + 500, 1000);
+    run(1000);
+    CHECK((pp_in(PP_DMACOUNT) == 1) && !dma_ch[5].drq);
+    check_dma(0, 1500, 9);
+    stop();
+}
+
+/* Space that the host holds is not written to, and is freed in three ways (5.4.5). */
+static void
+test_dma_commit(void)
+{
+    uint32_t off = 0;
+
+    for (int way = 0; way < 3; way++) {
+        start_dma(RXCFG_DMAONLY, 0, 5);
+        off = 0;
+        for (int i = 0; i < 6; i++) {
+            CHECK(frame(1500, (uint8_t) (i + 1)));
+            run(3000);
+        }
+        CHECK(pp_in(PP_DMACOUNT) == 6);
+        /* The host holds 6 frames of 1504 bytes, and another 4 fit in 16K. */
+        for (int i = 6; i < 14; i++) {
+            CHECK(frame(1500, (uint8_t) (i + 1)));
+            run(3000);
+        }
+        CHECK(dma_words == (10 * 752));
+        CHECK(!dma_ch[5].drq);
+        for (int i = 0; i < 10; i++)
+            off = check_dma(off, 1500, (uint8_t) (i + 1));
+        /* 2 more are on the chip, and the other 2 are missed (5.4.4). */
+        CHECK(nic->rx_count == 2);
+        CHECK(pp_in(PP_RXMISS) == ((2 << 6) | REG_RXMISS));
+
+        if (way == 0)
+            CHECK(pp_in(PP_DMACOUNT) == 4);
+        else if (way == 1)
+            CHECK(pp_in(PP_BUFEVENT) == (BUF_RXDMA | BUF_RXMISS | REG_BUFEVENT));
+        else {
+            pp_out(PP_BUSCTL, BUSCTL_RESETRXDMA);
+            CHECK(!nic->rx_count && !nic->ram_used && (pp_in(PP_DMACOUNT) == 0));
+            CHECK(!(pp_in(PP_BUFEVENT) & BUF_RXDMA));
+            dma_setup(5, DEMAND, BUF_WORD, 0x4000);
+            CHECK(frame(60, 0x77));
+            run(400);
+            CHECK(pp_in(PP_DMASOF) == 0);
+            check_dma(0, 60, 0x77);
+            stop();
+            continue;
+        }
+        run(3000);
+        CHECK(dma_words == (12 * 752));
+        CHECK(!nic->rx_count);
+        CHECK(pp_in(PP_DMACOUNT) == (way ? 6 : 2));
+        CHECK(pp_in(PP_DMACOUNT) == 0);
+        stop();
+    }
+
+    /* A frame can fill the space that is left to the last byte. */
+    for (int more = 0; more < 2; more++) {
+        start_dma(RXCFG_DMAONLY, 0, 5);
+        for (int i = 0; i < 10; i++) {
+            CHECK(frame(1500, (uint8_t) (i + 1)));
+            run(3000);
+        }
+        CHECK(pp_in(PP_DMACOUNT) == 10);
+        CHECK(frame(1340 + more, 0x55));
+        run(3000);
+        CHECK(nic->rx_count == more);
+        CHECK(pp_in(PP_DMACOUNT) == !more);
+        if (!more)
+            check_dma(10 * 1504, 1340, 0x55);
+        stop();
+    }
+
+    /* What the host has not learned of is not protected. */
+    start_dma(RXCFG_DMAONLY, 0, 5);
+    for (int i = 0; i < 12; i++) {
+        CHECK(frame(1500, (uint8_t) (i + 1)));
+        run(3000);
+    }
+    CHECK(dma_words == (12 * 752));
+    CHECK(pp_in(PP_DMASOF) == ((11 * 1504) & 0x3fff));
+    CHECK(pp_in(PP_DMABYTES) == (12 * 1504));
+    CHECK(nic->dma_new == 0x4000);
+    /* The count is of all of them, and holds the whole buffer. */
+    CHECK(pp_in(PP_DMACOUNT) == 12);
+    CHECK(frame(60, 1));
+    run(3000);
+    CHECK(nic->rx_count == 1);
+    CHECK(pp_in(PP_DMACOUNT) == 0);
+    run(100);
+    CHECK(!nic->rx_count && (pp_in(PP_DMACOUNT) == 1));
+    stop();
+}
+
+/* The frame count has 12 bits (table 26). */
+static void
+test_dma_count_wraps(void)
+{
+    start_dma(RXCFG_DMAONLY, 0, 5);
+    for (int i = 0; i < 4099; i++) {
+        CHECK(frame(60, 1));
+        run(120);
+    }
+    CHECK(!nic->rx_count && (pp_in(PP_DMACOUNT) == 3));
+    CHECK(pp_in(PP_DMACOUNT) == 0);
+    stop();
+}
+
+/* A controller that is not set up for the card, and pins that are not wired. */
+static void
+test_dma_unanswered(void)
+{
+    static const uint8_t modes[3] = { 0x18, 0x08, 0x58 }; /* reads of memory */
+
+    for (int i = 0; i < 4; i++) {
+        start_dma(RXCFG_DMAONLY, (i & 1) ? BUSCTL_DMABURST : 0, 5);
+        if (i < 3)
+            dma_ch[5].mode = modes[i];
+        else
+            dma_ch[5].masked = 1;
+        for (int j = 0; j < 4; j++) {
+            CHECK(frame(1500, (uint8_t) j));
+            run(1300);
+        }
+        /* The request stays, and the receiver fills up. */
+        CHECK(dma_ch[5].drq && (dma_ch[5].raised == 1) && !dma_words && !irqs);
+        CHECK(nic->rx_count == 2);
+        CHECK(pp_in(PP_RXMISS) == ((2 << 6) | REG_RXMISS));
+        CHECK(pp_in(PP_RXEVENT) == 0);
+        dma_setup(5, DEMAND, BUF_WORD, 0x4000);
+        run(3000);
+        CHECK(pp_in(PP_DMACOUNT) == 2);
+        check_dma(check_dma(0, 1500, 0), 1500, 1);
+        CHECK(!nic->ram_used && !dma_ch[5].drq);
+        stop();
+    }
+
+    /* A verify takes the words, and none get to memory. */
+    start_dma(RXCFG_DMAONLY, 0, 5);
+    dma_ch[5].mode = 0x10;
+    host[BUF_WORD] = 0x5aa5;
+    CHECK(frame(1500, 0x32));
+    run(2500);
+    CHECK((pp_in(PP_DMACOUNT) == 1) && (host[BUF_WORD] == 0x5aa5));
+    stop();
+
+    /* Masked halfway, it goes on where it was. */
+    start_dma(RXCFG_DMAONLY, 0, 5);
+    CHECK(frame(1500, 0x33));
+    run(1700);
+    CHECK(dma_words && (dma_words < 752));
+    dma_ch[5].masked = 1;
+    run(5000);
+    CHECK(dma_ch[5].drq && (dma_words < 752));
+    dma_ch[5].masked = 0;
+    run(1000);
+    CHECK(pp_in(PP_DMACOUNT) == 1);
+    check_dma(0, 1500, 0x33);
+    /* The host changes the channel in the middle of a frame. */
+    CHECK(frame(1500, 0x34));
+    run(1700);
+    dma_setup(6, DEMAND, dma_ch[5].page * 0x10000 + dma_ch[5].addr, 0x4000);
+    pp_out(PP_DMACH, 1);
+    CHECK(!dma_ch[5].drq && dma_ch[6].drq);
+    run(1000);
+    CHECK((pp_in(PP_DMACOUNT) == 1) && dma_ch[6].raised);
+    check_dma(1504, 1500, 0x34);
+    /* Between two bursts nothing is requested. */
+    pp_out(PP_BUSCTL, BUSCTL_DMABURST);
+    CHECK(frame(1500, 0x36));
+    run(1300);
+    while (!nic->dma_gap)
+        run(1);
+    dma_ch[6].masked = 1;
+    dma_setup(7, DEMAND, dma_ch[6].page * 0x10000 + dma_ch[6].addr, 0x4000);
+    pp_out(PP_DMACH, 2);
+    CHECK(!dma_ch[6].drq && !dma_ch[7].drq);
+    run(2);
+    CHECK(!dma_ch[6].drq && dma_ch[7].drq);
+    run(1000);
+    CHECK(pp_in(PP_DMACOUNT) == 1);
+    check_dma(3008, 1500, 0x36);
+    pp_out(PP_BUSCTL, 0);
+    dma_setup(6, DEMAND, dma_ch[7].page * 0x10000 + dma_ch[7].addr, 0x4000);
+    pp_out(PP_DMACH, 1);
+    /* And to one that is not wired: 3 is none (3.2.4). */
+    CHECK(frame(1500, 0x35));
+    run(1700);
+    pp_out(PP_DMACH, 3);
+    CHECK(!dma_ch[6].drq);
+    run(3000);
+    CHECK((pp_in(PP_DMACOUNT) == 0) && nic->rx_count && !timer_is_enabled(&nic->dma_timer));
+    pp_out(PP_DMACH, 1);
+    CHECK(dma_ch[6].drq);
+    run(1000);
+    CHECK(pp_in(PP_DMACOUNT) == 1);
+    check_dma(4512, 1500, 0x35);
+    stop();
+
+    /* The TS-ETH10 has no DRQ wired. */
+    start_timers();
+    nic = cs8900_init(&tseth10_device);
+    run(RESET_USEC + 1);
+    pp_out(PP_RXCTL, 0x0d80);
+    pp_out(PP_RXCFG, RXCFG_DMAONLY);
+    pp_out(PP_DMACH, 0);
+    pp_out(PP_LINECTL, LINECTL_RXON);
+    CHECK(frame(100, 1));
+    run(3000);
+    CHECK((nic->rx_count == 1) && !dma_words && !dma_ch[5].raised);
+    stop();
+}
+
+/* A frame that comes in while there is no space for it yet. */
+static void
+test_dma_short(void)
+{
+    /* The transmitter has 2 of the 4 KB, so there is only space for one frame. The DMA
+       of the first takes 950 us, and the next needs its space after about
+       540 bytes. */
+    start_dma(RXCFG_DMAONLY, 0, 5);
+    for (int i = 0; i < 2; i++) {
+        out(PORT_TXCMD, TXCMD_START);
+        out(PORT_TXLEN, 1024);
+        if (!i) {
+            pp_out(PP_LINECTL, LINECTL_RXON);
+            for (int j = 0; j < 512; j++)
+                out(PORT_DATA0, 0);
+        }
+    }
+    CHECK(nic->ram_used == 2048);
+    CHECK(frame(1500, 1));
+    run(1230);
+    CHECK(frame(1500, 2));
+    run(300);
+    CHECK(nic->rx_active && nic->rx_short && (nic->rx_count == 2));
+    run(300);
+    CHECK(!nic->rx_active && (pp_in(PP_RXMISS) == ((1 << 6) | REG_RXMISS)));
+    /* The wire stays busy to its end. */
+    CHECK(frame(100, 3));
+    run(600);
+    CHECK(!nic->rx_active && (pp_in(PP_DMACOUNT) == 1));
+    run(100);
+    CHECK(nic->rx_active && !nic->rx_short);
+    run(400);
+    CHECK(pp_in(PP_DMACOUNT) == 1);
+    check_dma(check_dma(0, 1500, 1), 100, 3);
+    CHECK((nic->ram_used == 2048) && !pp_in(PP_RXEVENT));
+    /* With the DMA done in time, it is kept. */
+    CHECK(frame(600, 4));
+    run(500);
+    CHECK(frame(1500, 5));
+    run(5000);
+    CHECK(pp_in(PP_DMACOUNT) == 2);
+    CHECK(pp_in(PP_RXMISS) == REG_RXMISS);
+    check_dma(check_dma(1504 + 104, 600, 4), 1500, 5);
+    CHECK(nic->ram_used == 2048);
+    stop();
+}
+
+/* What ends a transfer, wherever it is. */
+static void
+test_dma_stop(void)
+{
+    for (int when = 0; when < 3; when++) {
+        for (int how = 0; how < 5; how++) {
+            start_dma(RXCFG_DMAONLY, BUSCTL_DMABURST, 5);
+            CHECK(frame(1500, 1));
+            run(1100);
+            CHECK(frame(1500, 2));
+            run(600);
+            /* in a burst, in a gap, and while a frame waits for the controller */
+            if (when == 1) {
+                while (dma_ch[5].drq)
+                    run(1);
+                CHECK(nic->dma_gap);
+            } else if (when == 2) {
+                dma_ch[5].masked = 1;
+                run(100);
+            }
+            CHECK(nic->dma_active);
+            switch (how) {
+                case 0:
+                    pp_out(PP_BUSCTL, BUSCTL_RESETRXDMA);
+                    break;
+                case 1:
+                    pp_out(PP_SELFCTL, SELFCTL_RESET);
+                    break;
+                case 2:
+                    pp_out(PP_SELFCTL, SELFCTL_SUSPEND);
+                    break;
+                case 3:
+                    cs8900_reset(nic);
+                    break;
+                default:
+                    break;
+            }
+            if (how < 4) {
+                CHECK(!dma_ch[5].drq && !nic->dma_active && !nic->ram_used && !irqs);
+                dma_words = 0;
+                run(5000);
+                CHECK(!dma_words);
+                CHECK(!dma_ch[5].drq);
+            }
+            stop();
+            CHECK(!dma_ch[5].drq);
+        }
+    }
+
+    /* Leaving DMA mode finishes the frame, and the next is reported. */
+    start_dma(RXCFG_DMAONLY | RXE_OK, 0, 5);
+    CHECK(frame(1500, 1));
+    run(1230);
+    CHECK(frame(200, 2));
+    run(300);
+    CHECK(nic->dma_active && (nic->rx_count == 2));
+    pp_out(PP_RXCFG, RXE_OK);
+    CHECK((pp_in(PP_RXEVENT) == 0) && !irqs);
+    run(3000);
+    CHECK(in(PORT_ISQ) == 0x0504);
+    CHECK(drain(0) == 2);
+    CHECK(in(PORT_ISQ) == (BUF_RXDMA | REG_BUFEVENT));
+    CHECK(pp_in(PP_DMACOUNT) == 1);
+    check_dma(0, 1500, 1);
+    /* Entering it leaves the frame that the host is on. */
+    CHECK(frame(200, 3));
+    run(300);
+    CHECK(frame(200, 4));
+    run(300);
+    CHECK(in(PORT_ISQ) == 0x0504);
+    pp_out(PP_RXCFG, RXCFG_DMAONLY | RXE_OK);
+    run(1000);
+    CHECK(!nic->dma_active && (nic->rx_count == 2));
+    CHECK(drain(0) == 3);
+    /* The other one goes with the next frame. */
+    run(1000);
+    CHECK((pp_in(PP_DMACOUNT) == 0) && (pp_in(PP_RXEVENT) == 0));
+    CHECK(frame(200, 5));
+    run(500);
+    CHECK(pp_in(PP_DMACOUNT) == 2);
+    check_dma(check_dma(1504, 200, 4), 200, 5);
+    /* One that it has read to its end as it came in is not sent again. */
+    pp_out(PP_RXCFG, 0);
+    CHECK(frame(200, 6));
+    run(100);
+    CHECK(pp_in(PP_BUFEVENT) & BUF_RXDEST);
+    in(PORT_DATA0);
+    in(PORT_DATA0);
+    for (int i = 0; i < 100; i++) {
+        run(2);
+        in(PORT_DATA0);
+    }
+    CHECK((nic->rx_count == 1) && nic->rx[nic->rx_head].drained);
+    CHECK(frame(200, 7));
+    run(400);
+    pp_out(PP_RXCFG, RXCFG_DMAONLY);
+    CHECK(frame(200, 8));
+    run(500);
+    CHECK((pp_in(PP_DMACOUNT) == 2) && !nic->rx_count);
+    check_dma(check_dma(1504 + 408, 200, 7), 200, 8);
+    /* So does a skip. */
+    pp_out(PP_RXCFG, RXE_OK);
+    CHECK(frame(200, 5));
+    run(300);
+    CHECK(in(PORT_ISQ) == 0x0504);
+    pp_out(PP_RXCFG, RXCFG_DMAONLY | RXCFG_SKIP_1);
+    CHECK(!nic->rx_count);
+    stop();
+}
+
+/* ResetRxDMA forgets the frames that the host was told of, and those it holds. */
+static void
+test_dma_clear(void)
+{
+    for (int held = 0; held < 2; held++) {
+        start_dma(RXCFG_DMAONLY, 0, 5);
+        for (int i = 0; i < 10; i++) {
+            CHECK(frame(1500, (uint8_t) i));
+            run(1300);
+        }
+        run(1300);
+        CHECK(irqs && (pp_in(PP_DMASOF) == (9 * 1504)));
+        if (held)
+            CHECK(pp_in(PP_DMACOUNT) == 10);
+        pp_out(PP_BUSCTL, BUSCTL_ENABLEIRQ | BUSCTL_RESETRXDMA);
+        CHECK(!irqs && (in(PORT_ISQ) == 0));
+        CHECK(pp_in(PP_BUFEVENT) == REG_BUFEVENT);
+        CHECK((pp_in(PP_DMASOF) == 0) && (pp_in(PP_DMABYTES) == 0));
+        if (!held)
+            CHECK(pp_in(PP_DMACOUNT) == 0);
+        /* All of the buffer can be used again, from its beginning. */
+        dma_setup(5, DEMAND, BUF_WORD, 0x4000);
+        for (int i = 0; i < 2; i++) {
+            CHECK(frame(1500, (uint8_t) (0x20 + i)));
+            run(2600);
+            CHECK(pp_in(PP_DMACOUNT) == 1);
+            check_dma(i * 1504, 1500, (uint8_t) (0x20 + i));
+        }
+        stop();
+    }
+
+    /* The space goes to the frame that is arriving, and not to one to send. */
+    start_dma(RXCFG_DMAONLY, 0, 5);
+    dma_ch[5].masked = 1;
+    for (int i = 0; i < 2; i++) {
+        CHECK(frame(1500, (uint8_t) i));
+        run(1300);
+    }
+    out(PORT_TXCMD, 0x00c0);
+    out(PORT_TXLEN, 1500);
+    dma_ch[5].masked = 0;
+    run(300);
+    CHECK(frame(1500, 2));
+    run(300);
+    CHECK(nic->rx_short && (nic->rx_count == 3));
+    while (nic->rx_count == 3)
+        run(1);
+    CHECK(!nic->rx_short && !(pp_in(PP_BUSST) & BUSST_RDY4TX));
+    run(1200);
+    CHECK(pp_in(PP_BUSST) & BUSST_RDY4TX);
+    run(3000);
+    CHECK((pp_in(PP_RXMISS) == REG_RXMISS) && (pp_in(PP_DMACOUNT) == 3));
+    stop();
+
+    /* A frame that has gone makes space for one to send. */
+    start_dma(RXCFG_DMAONLY, 0, 5);
+    pp_out(PP_BUFCFG, BUF_RDY4TX);
+    dma_ch[5].masked = 1;
+    for (int i = 0; i < 2; i++) {
+        CHECK(frame(1500, (uint8_t) i));
+        run(1300);
+    }
+    out(PORT_TXCMD, 0x00c0);
+    out(PORT_TXLEN, 1500);
+    CHECK(!(pp_in(PP_BUSST) & BUSST_RDY4TX));
+    run(1000);
+    CHECK(!irqs);
+    dma_ch[5].masked = 0;
+    run(2200);
+    CHECK(irqs && (in(PORT_ISQ) == (BUF_RDY4TX | BUF_RXDMA | REG_BUFEVENT)));
+    CHECK(pp_in(PP_BUSST) & BUSST_RDY4TX);
+    stop();
+
+    /* So does a reset of the chip. Frames are held on it again, until the host
+       sets RxDMAonly once more. */
+    start_dma(RXCFG_DMAONLY, 0, 5);
+    CHECK(frame(200, 1));
+    run(1000);
+    CHECK(pp_in(PP_DMACOUNT) == 1);
+    pp_out(PP_SELFCTL, SELFCTL_RESET);
+    run(RESET_USEC + 1);
+    pp_out(PP_DMACH, 0);
+    pp_out(PP_RXCTL, 0x0d00);
+    pp_out(PP_LINECTL, LINECTL_RXON);
+    dma_words = 0;
+    CHECK(frame(200, 2));
+    run(1000);
+    CHECK(!dma_words && !dma_ch[5].drq && (pp_in(PP_DMACOUNT) == 0));
+    CHECK((nic->rx_count == 1) && (pp_in(PP_RXEVENT) == 0x0504));
+    stop();
+}
+
+/* Program the controller, set RxDMAonly, and then ResetRxDMA some time later,
+   as Linux does when it opens the interface: it leaves the receiver on when it
+   closes, so there are frames on the chip. The controller has to be in step. */
+static void
+test_dma_open(void)
+{
+    static const int lens[3] = { 60, 700, 1514 };
+
+    for (int size = 0; size < 3; size++) {
+        for (int full = 0; full < 3; full++) {
+            for (int wait = 1; wait < 58; wait += 7) {
+                const uint8_t *mem = (const uint8_t *) &host[BUF_WORD];
+                uint32_t       off = 0;
+
+                start(0x0d00, 0);
+                memset(&host[BUF_WORD], 0, 0x4000);
+                /* one frame, one that is still arriving, or no space for more */
+                for (int i = 0; i < ((full == 2) ? 80 : 1); i++) {
+                    CHECK(frame(lens[size], (uint8_t) i));
+                    if (full != 1)
+                        run(1300);
+                    else
+                        run(8 + ((lens[size] + 4) * 4 / 5) - (wait / 2));
+                }
+                pp_out(PP_DMACH, 0);
+                dma_setup(5, DEMAND, BUF_WORD, 0x4000);
+                pp_out(PP_RXCFG, RXCFG_DMAONLY | RXE_OK);
+                pp_out(PP_BUFCFG, BUF_RXDMA);
+                frame(lens[size], 0x70);
+                run((uint32_t) wait);
+                CHECK(!dma_words && !dma_ch[5].drq);
+                CHECK(pp_in(PP_RXEVENT) == 0);
+                pp_out(PP_BUSCTL, BUSCTL_ENABLEIRQ | BUSCTL_RESETRXDMA);
+                CHECK(!nic->rx_count && !nic->ram_used);
+                run(3000);
+                CHECK(!irqs || (pp_in(PP_DMACOUNT) == 1));
+                if (nic->dma_offset)
+                    off = check_dma(0, lens[size], 0x70);
+                for (int i = 0; i < 3; i++) {
+                    CHECK(frame(lens[size], (uint8_t) (0x80 + i)));
+                    run(3000);
+                    CHECK(irqs && (pp_in(PP_DMACOUNT) == 1));
+                    CHECK(mem[off] == 0x04);
+                    off = check_dma(off, lens[size], (uint8_t) (0x80 + i));
+                }
+                stop();
+                if (failures)
+                    return;
+            }
+        }
+    }
+
+    /* A driver that does not use ResetRxDMA gets the frames of before, in order,
+       with the first one that began after RxDMAonly was set. */
+    for (int size = 0; size < 3; size++) {
+        for (int full = 0; full < 2; full++) {
+            int      put = full ? 80 : 1;
+            int      had;
+            int      got;
+            uint32_t off = 0;
+
+            start(0x0d00, 0);
+            for (int i = 0; i < put; i++) {
+                CHECK(frame(lens[size], (uint8_t) i));
+                run(1300);
+            }
+            had = nic->rx_count;
+            CHECK(full ? ((had > 1) && (had < put)) : (had == 1));
+            pp_out(PP_DMACH, 0);
+            dma_setup(5, DEMAND, BUF_WORD, 0x4000);
+            pp_out(PP_BUFCFG, BUF_RXDMA);
+            pp_out(PP_BUSCTL, BUSCTL_ENABLEIRQ);
+            pp_in(PP_RXMISS);
+            pp_out(PP_RXCFG, RXCFG_DMAONLY | RXE_OK);
+            run(3000);
+            CHECK(!dma_words && (nic->rx_count == had) && !irqs);
+            /* If there is no space for that one, it is lost, but the others go. */
+            CHECK(frame(lens[size], 0x70));
+            run(9000);
+            got = full ? had : (had + 1);
+            CHECK(pp_in(PP_RXMISS) == ((full << 6) | REG_RXMISS));
+            CHECK(irqs && !nic->rx_count && (pp_in(PP_DMACOUNT) == got));
+            for (int i = 0; i < had; i++)
+                off = check_dma(off, lens[size], (uint8_t) i);
+            if (!full)
+                off = check_dma(off, lens[size], 0x70);
+            /* From now on, every frame does at once. */
+            CHECK(frame(lens[size], 0x71));
+            run(3000);
+            CHECK(pp_in(PP_DMACOUNT) == 1);
+            check_dma(off, lens[size], 0x71);
+            /* Without RxDMAonly they are held again, and it is as before. */
+            pp_out(PP_RXCFG, 0);
+            CHECK(frame(lens[size], 0x72));
+            run(1300);
+            pp_out(PP_RXCFG, RXCFG_DMAONLY);
+            run(3000);
+            CHECK((nic->rx_count == 1) && !nic->dma_active);
+            stop();
+        }
+    }
+}
+
+/* RxDMAonly goes off and on again while a frame comes in, which began before. */
+static void
+test_dma_again(void)
+{
+    start_dma(RXCFG_DMAONLY, 0, 5);
+    CHECK(frame(1000, 1));
+    run(300);
+    pp_out(PP_RXCFG, 0);
+    pp_out(PP_RXCFG, RXCFG_DMAONLY);
+    run(3000);
+    CHECK((nic->rx_count == 1) && !dma_words && !irqs);
+    CHECK(frame(1000, 2));
+    run(3000);
+    CHECK(pp_in(PP_DMACOUNT) == 2);
+    check_dma(check_dma(0, 1000, 1), 1000, 2);
+    stop();
+}
+
+/* Frames that are not accepted do not go to the host, and are not reported. */
+static void
+test_dma_rejected(void)
+{
+    uint8_t buf[60] = { 0x00, 0x60, 0x11, 0x12, 0x34, 0x56 };
+
+    start_dma(RXCFG_DMAONLY | RXE_OK | RXE_CRCERROR, 0, 5);
+    cs8900_rx_wire(nic, buf, sizeof(buf), 1, 0);
+    run(500);
+    CHECK(!nic->rx_count && !dma_words && !irqs);
+    CHECK(frame(100, 1));
+    run(200);
+    cs8900_rx_wire(nic, buf, sizeof(buf), 1, 0);
+    run(500);
+    CHECK((pp_in(PP_DMACOUNT) == 1) && !nic->rx_count);
+    /* With CRCerrorA, they do. */
+    pp_out(PP_RXCTL, 0x0d00 | RXE_CRCERROR);
+    cs8900_rx_wire(nic, buf, sizeof(buf), 1, 0);
+    run(500);
+    CHECK(pp_in(PP_DMACOUNT) == 1);
+    CHECK(host[BUF_WORD + 52] == (RXE_CRCERROR | REG_RXEVENT));
+    stop();
+}
+
+/* RxDest and Rx128 do not commit a frame that DMA will take. */
+static void
+test_dma_early(void)
+{
+    start_dma(RXCFG_DMAONLY, 0, 5);
+    pp_out(PP_BUFCFG, BUF_RXDMA | BUF_RXDEST | BUF_RX128);
+    CHECK(frame(1000, 7));
+    run(20);
+    CHECK(in(PORT_ISQ) == (BUF_RXDEST | REG_BUFEVENT));
+    run(200);
+    CHECK(in(PORT_ISQ) == (BUF_RX128 | REG_BUFEVENT));
+    CHECK(in(PORT_DATA0) == 0);
+    run(3000);
+    CHECK(in(PORT_ISQ) == (BUF_RXDMA | REG_BUFEVENT));
+    CHECK(pp_in(PP_DMACOUNT) == 1);
+    check_dma(0, 1000, 7);
+    stop();
+}
+
+/* A driver that is slow at times, with frames of any size, back to back and
+   not. What it holds may not change under it, and every frame has to be
+   delivered or counted as missed. */
+static void
+test_dma_random(void)
+{
+    static uint16_t list[RX_QUEUE * 64];
+    uint32_t seed      = 1;
+    int      delivered = 0;
+    int      missed    = 0;
+
+#define RND(n) ((seed = (seed * 1103515245u) + 12345u, (seed >> 16) & 0x7fff) % (n))
+    for (int round = 0; round < 12; round++) {
+        const uint32_t size  = (round & 1) ? 0x10000 : 0x4000;
+        const uint8_t *mem   = (const uint8_t *) &host[BUF_WORD];
+        uint32_t       off   = 0;
+        int            put   = 0;
+        int            held  = 0;
+        int            total = 0;
+        int            next  = 0;
+        int            lost  = 0;
+        int            slow  = (round % 3) ? 20000 : 1000;
+        uint32_t       check;
+
+        start_dma(RXCFG_DMAONLY, ((round & 1) ? BUSCTL_RXDMASIZE : 0) | ((round & 2) ? BUSCTL_DMABURST : 0), 5 + (round % 3));
+        for (int step = 0; step < 400; step++) {
+            /* The space is only safe while the host holds some of it, so it is
+               not slow otherwise. */
+            for (int left = held ? RND(slow) : RND(1000); left > 0;) {
+                int slice = RND(300) + 1;
+
+                if (RND(4) && (put < (int) (sizeof(list) / sizeof(list[0])))) {
+                    int len = RND(4) ? (60 + RND(1455)) : 1514;
+
+                    if (frame(len, (uint8_t) put))
+                        list[put++] = (uint16_t) len;
+                }
+                run((uint32_t) slice);
+                left -= slice;
+            }
+            /* What was held is still the same. */
+            check = off;
+            for (int i = 0; i < held; i++) {
+                uint32_t len = mem[(check + 2) & (size - 1)] | (mem[(check + 3) & (size - 1)] << 8);
+                uint8_t  tag = mem[(check + 10) & (size - 1)];
+
+                CHECK((mem[check] == 0x04) && (mem[check + 1] == 0x05));
+                while ((next < put) && ((list[next] != len) || ((uint8_t) next != tag)))
+                    next++; /* missed */
+                CHECK(next < put);
+                next++;
+                for (uint32_t j = 6; j < len; j++) {
+                    if (mem[(check + 4 + j) & (size - 1)] != tag) {
+                        CHECK(!"held data");
+                        break;
+                    }
+                }
+                check = (check + len + 7) & ~3 & (size - 1);
+            }
+            off    = check;
+            held   = pp_in(PP_DMACOUNT);
+            total += held;
+            lost += pp_in(PP_RXMISS) >> 6;
+        }
+        for (int i = 0; i < 6; i++) {
+            run(20000);
+            total += pp_in(PP_DMACOUNT);
+        }
+        CHECK(!nic->rx_count && !nic->ram_used);
+        CHECK(put == (total + lost + (pp_in(PP_RXMISS) >> 6)));
+        delivered += total;
+        missed += lost;
+        stop();
+        if (failures)
+            break;
+    }
+#undef RND
+    CHECK((delivered > 2500) && (missed > 250));
+}
+
+/* Figure 27, and what 5.5.5 has for the way back. */
+static void
+test_auto_dma(void)
+{
+    uint32_t off;
+
+    start_dma(RXCFG_AUTODMA | RXE_OK, 0, 5);
+    /* With space for the longest frame, it is like any other. */
+    CHECK(frame(1400, 1));
+    run(1200);
+    CHECK((in(PORT_ISQ) == 0x0504) && (in(PORT_ISQ) == 0));
+    CHECK(drain(0) == 1);
+    CHECK(frame(1400, 2));
+    run(1200);
+    CHECK(frame(1400, 3));
+    run(1200);
+    CHECK(!nic->rx_active && (nic->rx_count == 2) && irqs && !nic->dma_switched);
+    /* 2808 bytes are in use, so a frame of 1518 does not fit. This one would. */
+    CHECK(frame(60, 4));
+    CHECK(nic->dma_switched && dma_ch[5].drq && !irqs);
+    CHECK(pp_in(PP_RXEVENT) == 0);
+    CHECK(pp_in(PP_RXFRAME) == 0);
+    run(900);
+    CHECK(irqs && nic->dma_active);
+    CHECK(in(PORT_ISQ) == (BUF_RXDMA | REG_BUFEVENT));
+    CHECK(in(PORT_ISQ) == 0);
+    CHECK(pp_in(PP_DMACOUNT) == 1);
+    CHECK(pp_in(PP_DMACOUNT) == 0);
+    CHECK(nic->dma_switched);
+    run(2000);
+    /* The frame that made it switch goes the same way, as the host has yet to
+       process the reports. */
+    CHECK(nic->dma_switched && !nic->rx_count);
+    CHECK(pp_in(PP_DMACOUNT) == 2);
+    CHECK(nic->dma_switched);
+    off = check_dma(0, 1400, 2);
+    off = check_dma(off, 1400, 3);
+    off = check_dma(off, 60, 4);
+    CHECK(pp_in(PP_DMASOF) == (off - 64));
+    CHECK(frame(200, 5));
+    run(20);
+    CHECK(pp_in(PP_DMACOUNT) == 0);
+    /* Now it is over, and the frame that is still arriving is not affected. */
+    CHECK(!nic->dma_switched);
+    run(1000);
+    CHECK(in(PORT_ISQ) == 0x0504);
+    CHECK(drain(0) == 5);
+    CHECK((in(PORT_ISQ) == 0) && !nic->ram_used);
+
+    /* It stays on while there is a report in the ISQ. */
+    pp_out(PP_BUFCFG, BUF_RXDMA | BUF_RDY4TX);
+    for (int i = 0; i < 3; i++) {
+        CHECK(frame(1400, (uint8_t) i));
+        run(1150);
+    }
+    run(4000);
+    CHECK(nic->dma_switched && !nic->rx_count);
+    CHECK(pp_in(PP_DMACOUNT) == 3);
+    CHECK(pp_in(PP_DMACOUNT) == 0);
+    CHECK(!nic->dma_switched);
+    for (int i = 0; i < 3; i++) {
+        CHECK(frame(1400, (uint8_t) i));
+        run(1150);
+    }
+    run(4000);
+    CHECK(pp_in(PP_DMACOUNT) == 3);
+    pp_out(PP_BUFCFG, BUF_RXDMA | BUF_SWINT);
+    CHECK(pp_in(PP_DMACOUNT) == 0);
+    CHECK(nic->dma_switched);
+    CHECK(in(PORT_ISQ) == (BUF_SWINT | REG_BUFEVENT));
+    CHECK(!nic->dma_switched);
+
+    /* A count of 0 that was read before the last frame was there is no end. */
+    for (int i = 0; i < 3; i++) {
+        CHECK(frame(1400, (uint8_t) i));
+        run(1150);
+    }
+    while (nic->rx_active || (nic->rx_count > 1))
+        run(1);
+    CHECK(nic->dma_active);
+    CHECK(pp_in(PP_DMACOUNT) == 2);
+    CHECK(pp_in(PP_DMACOUNT) == 0);
+    run(1000);
+    CHECK(!nic->dma_active && !nic->rx_count);
+    CHECK(in(PORT_ISQ) == (BUF_RXDMA | REG_BUFEVENT));
+    CHECK(in(PORT_ISQ) == 0);
+    CHECK(nic->dma_switched);
+    CHECK((pp_in(PP_DMACOUNT) == 1) && (pp_in(PP_DMACOUNT) == 0));
+    CHECK(!nic->dma_switched);
+    stop();
+}
+
+/* A frame that the host is reading holds up the switch (5.5.3). */
+static void
+test_auto_dma_committed(void)
+{
+    for (int how = 0; how < 4; how++) {
+        start_dma(RXCFG_AUTODMA | RXE_OK, 0, 5);
+        for (int i = 1; i < 3; i++) {
+            CHECK(frame(1500, (uint8_t) i));
+            run(1230);
+        }
+        CHECK(in(PORT_ISQ) == 0x0504);
+        CHECK(pp_in(PP_RXFRAME + 2) == 1500);
+        CHECK(frame(1500, 3));
+        run(300);
+        CHECK(!nic->dma_switched && nic->dma_wanted && nic->rx_short && !nic->dma_active);
+        CHECK(irqs == 0);
+        if (how == 0)
+            CHECK(drain(0) == 1);
+        else if (how == 1)
+            pp_out(PP_RXCFG, RXCFG_AUTODMA | RXE_OK | RXCFG_SKIP_1);
+        else if (how == 2) {
+            /* An implied skip, and the next is the frame that the host is on. */
+            CHECK(in(PORT_ISQ) == 0x0504);
+            CHECK(nic->dma_wanted && !nic->dma_switched);
+            run(3000);
+            CHECK(!nic->dma_switched && (nic->rx_count == 2));
+            CHECK(drain(0) == 2);
+            CHECK(in(PORT_ISQ) == 0x0504);
+            CHECK(drain(0) == 3);
+            CHECK(!nic->rx_count && !dma_words);
+            CHECK(pp_in(PP_RXMISS) == REG_RXMISS);
+            stop();
+            continue;
+        } else {
+            /* It is never done, so the third is lost. */
+            run(3000);
+            CHECK(!nic->dma_switched && !nic->dma_wanted && (nic->rx_count == 2));
+            CHECK(pp_in(PP_RXMISS) == ((1 << 6) | REG_RXMISS));
+            CHECK(drain(0) == 1);
+            CHECK(in(PORT_ISQ) == 0x0504);
+            CHECK(drain(0) == 2);
+            CHECK(!nic->ram_used);
+            stop();
+            continue;
+        }
+        CHECK(nic->dma_switched && dma_ch[5].drq);
+        run(4000);
+        CHECK(pp_in(PP_RXMISS) == REG_RXMISS);
+        CHECK(pp_in(PP_DMACOUNT) == 2);
+        check_dma(check_dma(0, 1500, 2), 1500, 3);
+        CHECK(in(PORT_ISQ) == 0);
+        stop();
+    }
+}
+
+/* The only frame there is the one that the host is reading, and a frame to send
+   takes the rest: DMA could not make space, so the next frame is missed at once. */
+static void
+test_auto_dma_alone(void)
+{
+    start_dma(RXCFG_AUTODMA | RXE_OK, 0, 5);
+    CHECK(frame(1500, 1));
+    run(1230);
+    CHECK(in(PORT_ISQ) == 0x0504);
+    out(PORT_TXCMD, 0x00c0);
+    out(PORT_TXLEN, 1500);
+    CHECK(pp_in(PP_BUSST) & BUSST_RDY4TX);
+    CHECK(frame(1500, 2));
+    CHECK(!nic->dma_wanted && !nic->dma_switched && (nic->rx_count == 1));
+    CHECK(pp_in(PP_RXMISS) == ((1 << 6) | REG_RXMISS));
+    CHECK(drain(0) == 1);
+    CHECK(!dma_words);
+    stop();
+}
+
+/* A frame that the host finishes makes space for the arriving one first. */
+static void
+test_auto_dma_space(void)
+{
+    start_dma(RXCFG_AUTODMA | RXE_OK, 0, 5);
+    for (int i = 0; i < 2; i++) {
+        CHECK(frame(1500, (uint8_t) i));
+        run(1230);
+    }
+    CHECK(in(PORT_ISQ) == 0x0504);
+    out(PORT_TXCMD, 0x00c0);
+    out(PORT_TXLEN, 1500);
+    CHECK(frame(1500, 2));
+    run(300);
+    CHECK(nic->rx_short && nic->dma_wanted);
+    dma_ch[5].masked = 1;
+    pp_out(PP_RXCFG, RXCFG_AUTODMA | RXE_OK | RXCFG_SKIP_1);
+    CHECK(!nic->rx_short && !(pp_in(PP_BUSST) & BUSST_RDY4TX));
+    run(1000);
+    CHECK((nic->rx_count == 2) && (pp_in(PP_RXMISS) == REG_RXMISS));
+    stop();
+}
+
+/* The host reads a frame as it comes in, and it is lost as the transmitter has
+   the space. The next frame is read from its beginning. */
+static void
+test_auto_dma_overrun(void)
+{
+    for (int mem = 0; mem < 2; mem++) {
+        start_dma(RXCFG_AUTODMA | RXE_OK, 0, 5);
+        CHECK(frame(60, 0x11));
+        run(80);
+        for (int i = 0; i < 2; i++) {
+            out(PORT_TXCMD, 0x00c0);
+            out(PORT_TXLEN, 1514);
+            CHECK(pp_in(PP_BUSST) & BUSST_RDY4TX);
+            for (int j = 0; j < 757; j++)
+                out(PORT_DATA0, 0);
+        }
+        CHECK(frame(1514, 0x22));
+        CHECK(nic->dma_switched && nic->rx_short);
+        while (!nic->dma_count)
+            run(1);
+        CHECK((pp_in(PP_DMACOUNT) == 1) && (pp_in(PP_DMACOUNT) == 0));
+        CHECK(!nic->dma_switched && nic->rx_short);
+        run(100);
+        CHECK(pp_in(PP_BUFEVENT) & (BUF_RXDEST | BUF_RX128));
+        run(200);
+        for (int i = 0; i < 100; i++) {
+            if (mem)
+                pp_in((uint16_t) (PP_RXFRAME + 4 + (i * 2)));
+            else
+                in(PORT_DATA0);
+        }
+        CHECK(mem ? nic->rx_mem_pos : nic->rx_io_pos);
+        run(1500);
+        CHECK((pp_in(PP_RXMISS) == ((1 << 6) | REG_RXMISS)) && !nic->rx_count);
+        CHECK(!nic->rx_io_pos && !nic->rx_mem_pos);
+        run(3000);
+        while (in(PORT_ISQ))
+            ;
+        CHECK(frame(200, 0x33));
+        run(400);
+        CHECK(in(PORT_ISQ) == 0x0504);
+        CHECK(pp_in(PP_RXFRAME + 2) == 200);
+        CHECK((in(PORT_DATA0) == 0x0504) && (in(PORT_DATA0) == 200));
+        stop();
+    }
+}
+
+/* AutoRxDMAE goes off: there is no more DMA (table 29), not even when frames
+   wait and the interface is opened again. */
+static void
+test_auto_dma_off(void)
+{
+    start_dma(RXCFG_AUTODMA | RXE_OK, 0, 5);
+    for (int i = 0; i < 4; i++) {
+        CHECK(frame(1000, (uint8_t) i));
+        run(820);
+    }
+    CHECK(nic->dma_switched && nic->dma_active);
+    pp_out(PP_RXCFG, 0);
+    run(5000);
+    CHECK(!nic->dma_switched && !nic->dma_active && (dma_words == (2 * 502)) && (nic->rx_count == 2));
+    dma_setup(5, DEMAND, BUF_WORD, 0x4000);
+    CHECK(frame(60, 9));
+    run(5000);
+    pp_out(PP_RXCFG, RXCFG_DMAONLY | RXE_OK);
+    run(50);
+    CHECK((dma_words == (2 * 502)) && !dma_ch[5].drq);
+    pp_out(PP_BUSCTL, BUSCTL_ENABLEIRQ | BUSCTL_RESETRXDMA);
+    CHECK(frame(700, 8));
+    run(3000);
+    CHECK(pp_in(PP_DMACOUNT) == 1);
+    check_dma(0, 700, 8);
+    stop();
+
+    /* The switch was waiting for the host to finish a frame. */
+    start_dma(RXCFG_AUTODMA | RXE_OK, 0, 5);
+    for (int i = 0; i < 2; i++) {
+        CHECK(frame(1500, (uint8_t) i));
+        run(1230);
+    }
+    CHECK(in(PORT_ISQ) == 0x0504);
+    CHECK(frame(1500, 2));
+    run(100);
+    CHECK(nic->dma_wanted);
+    pp_out(PP_RXCFG, RXE_OK);
+    CHECK(drain(0) == 0);
+    run(3000);
+    CHECK(!nic->dma_switched && !dma_words && (nic->rx_count == 2));
+    stop();
+}
+
+/* ResetRxDMA while the switch waits for the host: there is nothing to do. */
+static void
+test_auto_dma_flush(void)
+{
+    start_dma(RXCFG_AUTODMA | RXE_OK, 0, 5);
+    for (int i = 1; i < 3; i++) {
+        CHECK(frame(1500, (uint8_t) i));
+        run(1230);
+    }
+    CHECK(in(PORT_ISQ) == 0x0504);
+    CHECK(frame(1500, 3));
+    run(300);
+    CHECK(nic->dma_wanted);
+    pp_out(PP_BUSCTL, BUSCTL_ENABLEIRQ | BUSCTL_RESETRXDMA);
+    CHECK(!nic->rx_count && !nic->ram_used);
+    for (int i = 4; i < 6; i++) {
+        CHECK(frame(200, (uint8_t) i));
+        run(400);
+    }
+    CHECK(in(PORT_ISQ) == 0x0504);
+    CHECK(drain(0) == 4);
+    CHECK(!nic->dma_switched && !dma_words);
+    CHECK(in(PORT_ISQ) == 0x0504);
+    CHECK(drain(0) == 5);
+    stop();
+}
+
+/* A damaged frame that waits to be reported when DMA goes on: the report is
+   dropped (5.5.3), and the frame is not for the host. */
+static void
+test_auto_dma_report(void)
+{
+    uint8_t buf[60] = { 0x00, 0x60, 0x11, 0x12, 0x34, 0x56 };
+
+    for (int stream = 0; stream < 2; stream++) {
+        start_dma(RXCFG_AUTODMA | RXE_OK | RXE_CRCERROR | (stream ? RXCFG_STREAM : 0), 0, 5);
+        cs8900_rx_wire(nic, buf, sizeof(buf), 1, 0);
+        run(300);
+        CHECK(irqs && (nic->rx_count == 1));
+        for (int i = 0; i < 3; i++) {
+            CHECK(frame(1400, (uint8_t) i));
+            run(1150);
+        }
+        run(3000);
+        CHECK(!nic->rx_count && (pp_in(PP_DMACOUNT) == 3));
+        check_dma(check_dma(check_dma(0, 1400, 0), 1400, 1), 1400, 2);
+        CHECK((in(PORT_ISQ) == 0) && !irqs);
+        stop();
+    }
+}
+
+/* When it does not switch, and when it is too late. */
+static void
+test_auto_dma_not(void)
+{
+    /* off, or DMA is on for all frames */
+    for (int i = 0; i < 2; i++) {
+        start_dma(i ? (RXCFG_AUTODMA | RXCFG_DMAONLY | RXE_OK) : RXE_OK, 0, 5);
+        dma_ch[5].masked = 1;
+        for (int j = 0; j < 3; j++) {
+            CHECK(frame(1500, (uint8_t) j));
+            run(1230);
+        }
+        CHECK(!nic->dma_switched && !dma_words && (nic->rx_count == 2) && (nic->dma_active == i));
+        CHECK(pp_in(PP_RXMISS) == ((1 << 6) | REG_RXMISS));
+        stop();
+    }
+
+    /* no frame to transfer: the transmitter has the space */
+    start_dma(RXCFG_AUTODMA | RXE_OK, 0, 5);
+    pp_out(PP_LINECTL, LINECTL_RXON);
+    for (int i = 0; i < 2; i++) {
+        out(PORT_TXCMD, TXCMD_START);
+        out(PORT_TXLEN, 1500);
+        for (int j = 0; j < 750; j++)
+            out(PORT_DATA0, 0);
+    }
+    CHECK(frame(1400, 1));
+    CHECK(!nic->rx_active && !nic->dma_switched);
+    CHECK(pp_in(PP_RXMISS) == ((1 << 6) | REG_RXMISS));
+    run(1230);
+    CHECK(frame(200, 2));
+    run(300);
+    CHECK((in(PORT_ISQ) == 0x0504) && (drain(0) == 2));
+    stop();
+
+    /* The first two are on the chip, and the third needs their space. If the
+       controller does not answer, it is lost, with its RxDest (5.5.4). */
+    start_dma(RXCFG_AUTODMA | RXE_OK, 0, 5);
+    pp_out(PP_BUFCFG, BUF_RXDMA | BUF_RXDEST);
+    dma_ch[5].masked = 1;
+    for (int i = 0; i < 2; i++) {
+        CHECK(frame(1500, (uint8_t) i));
+        run(1230);
+    }
+    CHECK(frame(1500, 2));
+    run(100);
+    CHECK(irqs && nic->rx_active);
+    run(1000);
+    CHECK(!nic->rx_active && !irqs && nic->dma_switched);
+    CHECK(pp_in(PP_RXMISS) == ((1 << 6) | REG_RXMISS));
+    dma_ch[5].masked = 0;
+    run(3000);
+    CHECK(pp_in(PP_DMACOUNT) == 2);
+    check_dma(check_dma(0, 1500, 0), 1500, 1);
+    CHECK(pp_in(PP_DMACOUNT) == 0);
+    CHECK(!nic->dma_switched);
+    /* A reset ends it as well. */
+    for (int i = 0; i < 3; i++) {
+        CHECK(frame(1500, (uint8_t) i));
+        run(1230);
+    }
+    CHECK(nic->dma_switched);
+    pp_out(PP_BUSCTL, BUSCTL_RESETRXDMA);
+    CHECK(!nic->dma_switched && !nic->dma_active);
+    stop();
+}
+
+/* The lengths of the frames of the random test. */
+static uint16_t list[RX_QUEUE * 64];
+
+/* Tick off a frame, and return where to look for the next one. */
+static int
+tick(int next, int put, uint16_t len, uint8_t tag)
+{
+    int i = next;
+
+    while ((i < put) && ((list[i] != len) || ((uint8_t) i != tag)))
+        i++;
+    CHECK(i < put);
+    return i + 1;
+}
+
+/* A driver that takes frames both ways. Each is delivered or missed, and they
+   stay in order. */
+static void
+test_auto_dma_random(void)
+{
+    const uint8_t  *mem  = (const uint8_t *) &host[BUF_WORD];
+    uint32_t        seed = 7;
+    int             io   = 0;
+    int             dmas = 0;
+    int             lost = 0;
+
+#define RND(n) ((seed = (seed * 1103515245u) + 12345u, (seed >> 16) & 0x7fff) % (n))
+    for (int round = 0; round < 16; round++) {
+        /* A stream keeps up to 8 frames from the host, and nothing protects
+           them until it knows. */
+        const int      stream = round >= 8;
+        const uint32_t mask   = stream ? 0xffff : 0x3fff;
+        uint32_t off  = 0;
+        int      put  = 0;
+        int      next = 0;
+        int      got  = 0;
+        int      miss = 0;
+
+        start_dma(RXCFG_AUTODMA | RXE_OK | (stream ? RXCFG_STREAM : 0), ((round & 1) ? BUSCTL_DMABURST : 0) | (stream ? BUSCTL_RXDMASIZE : 0), 5);
+        for (int step = 0; step < 1500; step++) {
+            for (int left = RND((round & 2) ? 6000 : 2500); (left > 0) && (step < 1490);) {
+                int slice = RND(400) + 1;
+                int len   = RND(3) ? (60 + RND((round & 4) ? 200 : 1455)) : 1514;
+
+                if (RND(4) && (put < (int) (sizeof(list) / sizeof(list[0]))) && frame(len, (uint8_t) put))
+                    list[put++] = (uint16_t) len;
+                run((uint32_t) slice);
+                left -= slice;
+            }
+            if (step >= 1490)
+                run(5000);
+            for (uint16_t event; (event = in(PORT_ISQ)) != 0;) {
+                uint16_t len;
+                uint8_t  tag;
+
+                if (event == 0x0504) {
+                    len = pp_in(PP_RXFRAME + 2);
+                    tag = drain(0);
+                    next = tick(next, put, len, tag);
+                    got++;
+                    io++;
+                    run(RND(400));
+                    continue;
+                }
+                CHECK((event & (BUF_RXDMA | REG_NUMBER)) == (BUF_RXDMA | REG_BUFEVENT));
+                for (int count; (count = pp_in(PP_DMACOUNT)) != 0;) {
+                    for (; count; count--) {
+                        CHECK((mem[off] == 0x04) && (mem[off + 1] == 0x05));
+                        len = mem[off + 2] | (mem[off + 3] << 8);
+                        tag = mem[(off + 10) & mask];
+                        CHECK(mem[(off + 3 + len) & mask] == tag);
+                        off = (off + len + 7) & mask & ~3;
+                        next = tick(next, put, len, tag);
+                        got++;
+                        dmas++;
+                        run(RND(400));
+                    }
+                }
+            }
+            miss += pp_in(PP_RXMISS) >> 6;
+            if (failures)
+                break;
+        }
+        CHECK(!nic->rx_count && !nic->ram_used && !nic->dma_switched);
+        CHECK(put == (got + miss));
+        lost += miss;
+        stop();
+        if (failures)
+            break;
+    }
+#undef RND
+    CHECK((io > 1000) && (dmas > 1000) && (lost > 10));
+}
+
+/* Run, and answer the interrupts like a driver would. */
+static int stream_irqs;
+static int stream_dma;
+static int stream_io;
+static int stream_most; /* frames to an interrupt */
+
+static void
+stream_run(int usec)
+{
+    for (; usec > 0; usec--) {
+        run(1);
+        if (!irqs)
+            continue;
+        stream_irqs++;
+        for (uint16_t event; (event = in(PORT_ISQ)) != 0;) {
+            if ((event & REG_NUMBER) == REG_RXEVENT) {
+                stream_io++;
+                pp_out(PP_RXCFG, nic->regs[PP_RXCFG] | (nic->regs[PP_RXCFG + 1] << 8) | RXCFG_SKIP_1);
+                continue;
+            }
+            CHECK(event & BUF_RXDMA);
+            for (int count; (count = pp_in(PP_DMACOUNT)) != 0;) {
+                stream_dma += count;
+                if (count > stream_most)
+                    stream_most = count;
+            }
+        }
+    }
+}
+
+/* A train of frames of 200 bytes, with the shortest gap between them. */
+static void
+train(int frames)
+{
+    while (frames) {
+        if (frame(200, (uint8_t) frames))
+            frames--;
+        stream_run(10);
+    }
+    while (nic->wire_count)
+        stream_run(10);
+}
+
+#define STREAM_ON (RXCFG_STREAM | RXE_OK)
+
+static void
+test_stream(void)
+{
+    uint8_t buf[60] = { 0x00, 0x60, 0x11, 0x12, 0x34, 0x56 };
+
+    for (int only = 0; only < 2; only++) {
+        const uint16_t mode = STREAM_ON | (only ? RXCFG_DMAONLY : RXCFG_AUTODMA);
+
+        /* Figures 28 and 29: 4 frames, a gap, and 5 more. */
+        for (int stream = 0; stream < 2; stream++) {
+            stream_irqs = stream_dma = stream_io = stream_most = 0;
+            start_dma(mode & ~(stream ? 0 : RXCFG_STREAM), 0, 5);
+            train(4);
+            stream_run(1000);
+            train(5);
+            stream_run(1000);
+            CHECK(stream_irqs == (stream ? 2 : 9));
+            CHECK(stream_dma == ((stream || only) ? 9 : 0));
+            CHECK(stream_io == ((stream || only) ? 0 : 9));
+            CHECK(!nic->ram_used && (nic->stream == STREAM_OFF) && !nic->dma_switched);
+            stop();
+        }
+
+        /* A cycle is of 8 frames, and the next begins at once. */
+        stream_irqs = stream_dma = stream_io = stream_most = 0;
+        start_dma(mode, 0, 5);
+        train(19);
+        CHECK(stream_irqs == 2);
+        stream_run(1000);
+        CHECK((stream_irqs == 3) && (stream_dma == 19) && (stream_most == 8));
+        /* One that ends on the 8th frame has nothing left to tell. */
+        train(8);
+        stream_run(1000);
+        CHECK((stream_irqs == 4) && (stream_dma == 27) && (nic->stream == STREAM_OFF));
+
+        train(16);
+        stream_run(1000);
+        CHECK((stream_irqs == 6) && (stream_dma == 43) && (nic->stream == STREAM_OFF));
+
+        /* Also when the 8th is with the host before the gap is over. */
+        stream_irqs = stream_dma = 0;
+        for (int i = 0; i < 8;) {
+            i += frame(60, 1);
+            stream_run(5);
+        }
+        stream_run(1000);
+        CHECK((stream_irqs == 1) && (stream_dma == 8) && (nic->stream == STREAM_OFF));
+
+        /* And a single one, which has to be told of when the gap is over. */
+        if (only) {
+            CHECK(frame(60, 1));
+            stream_run(1000);
+            CHECK((stream_irqs == 2) && (stream_dma == 9) && (nic->stream == STREAM_OFF));
+        }
+
+        /* The first frame is only reported when no other follows in 52 us. */
+        CHECK(frame(200, 1));
+        run(170);
+        CHECK(nic->stream == STREAM_HELD);
+        run(49);
+        CHECK(!irqs);
+        CHECK(only || (pp_in(PP_RXEVENT) == REG_RXEVENT));
+        CHECK(pp_in(PP_RXFRAME) == 0);
+        run(150);
+        CHECK(irqs && (nic->stream == STREAM_OFF));
+        if (only) {
+            CHECK(in(PORT_ISQ) == (BUF_RXDMA | REG_BUFEVENT));
+            CHECK(pp_in(PP_DMACOUNT) == 1);
+        } else {
+            CHECK(in(PORT_ISQ) == 0x0504);
+            CHECK(drain(0) == 1);
+        }
+        CHECK(in(PORT_ISQ) == 0);
+
+        /* A frame after 50 us belongs to the stream, and one after 55 does not. */
+        for (int gap = 50; gap < 60; gap += 5) {
+            stream_irqs = stream_dma = stream_io = 0;
+            CHECK(frame(200, 1));
+            stream_run(169 + gap);
+            CHECK(frame(200, 2));
+            stream_run(1000);
+            CHECK(stream_irqs == ((gap == 50) ? 1 : 2));
+            CHECK((stream_dma + stream_io) == 2);
+            CHECK(only || (stream_io == ((gap == 50) ? 0 : 2)));
+        }
+        stop();
+
+        /* What ends a stream: a frame for another station, a damaged one that
+           is not accepted, one that is, and one that is lost. */
+        for (int how = 0; how < 4; how++) {
+            stream_irqs = stream_dma = stream_io = 0;
+            start_dma(mode, 0, 5);
+            pp_out(PP_RXCFG, mode | RXE_CRCERROR);
+            if (how == 2)
+                pp_out(PP_RXCTL, 0x0d00 | RXE_CRCERROR);
+            train(3);
+            while (nic->wire_count || nic->rx_active)
+                run(1);
+            CHECK((nic->stream == STREAM_ACTIVE) && !irqs);
+            if (how == 0) {
+                buf[5] = 0x57;
+                CHECK(cs8900_rx(nic, buf, sizeof(buf)));
+                buf[5] = 0x56;
+                run(10);
+            } else if (how == 3) {
+                dma_ch[5].masked = 1;
+                for (int i = 0; !nic->rx_miss; i++) {
+                    if (!nic->wire_count)
+                        frame(1000, 9);
+                    CHECK((nic->stream == STREAM_ACTIVE) && (i < 9999));
+                    run(1);
+                }
+            } else {
+                run(9);
+                cs8900_rx_wire(nic, buf, sizeof(buf), 1, 0);
+                do
+                    run(1);
+                while (nic->wire_count || nic->rx_active);
+            }
+            /* at once, and not after the gap */
+            CHECK(nic->stream != STREAM_ACTIVE);
+            run(300);
+            dma_ch[5].masked = 0;
+            stream_run(9000);
+            CHECK((nic->stream == STREAM_OFF) && !nic->rx_count);
+            CHECK(stream_dma >= 3);
+            CHECK((how == 3) || ((stream_dma + stream_io) == ((how == 2) ? 4 : 3)));
+            CHECK(!nic->rx_count && !nic->ram_used);
+            /* It is ready for another. */
+            stream_irqs = stream_dma = stream_io = 0;
+            train(4);
+            stream_run(1000);
+            CHECK((stream_irqs == 1) && (stream_dma == 4));
+            stop();
+        }
+    }
+}
+
+/* Table 28: without any of these it is not StreamTransfer. */
+static void
+test_stream_off(void)
+{
+    static const struct {
+        uint16_t rxcfg;
+        uint16_t bufcfg;
+    } sets[5] = {
+        { STREAM_ON, BUF_RXDMA },
+        { RXCFG_STREAM | RXCFG_AUTODMA, BUF_RXDMA },
+        { STREAM_ON | RXCFG_AUTODMA, 0 },
+        { STREAM_ON | RXCFG_AUTODMA, BUF_RXDMA | BUF_RXDEST },
+        { STREAM_ON | RXCFG_AUTODMA, BUF_RXDMA | BUF_RX128 }
+    };
+
+    for (int i = 0; i < 5; i++) {
+        start_dma(sets[i].rxcfg, 0, 5);
+        pp_out(PP_BUFCFG, sets[i].bufcfg);
+        for (int j = 0; j < 3; j++) {
+            CHECK(frame(200, (uint8_t) j));
+            run(185);
+            CHECK(nic->stream == STREAM_OFF);
+        }
+        CHECK(!dma_words && (nic->rx_count == 3));
+        stop();
+    }
+}
+
+/* A host that reads the count once for each interrupt holds its space until the
+   next one. When the stream waits for that space, it has to be told of the
+   frames that are over. */
+static void
+test_stream_held(void)
+{
+    for (int only = 0; only < 2; only++) {
+        int put = 0;
+        int got = 0;
+
+        start_dma(STREAM_ON | (only ? RXCFG_DMAONLY : RXCFG_AUTODMA), 0, 5);
+        for (int i = 0; i < 40000; i++) {
+            put += (put < 200) && frame(1514, (uint8_t) put);
+            run(20);
+            if (!irqs)
+                continue;
+            for (uint16_t event; (event = in(PORT_ISQ)) != 0;) {
+                if (event & BUF_RXDMA)
+                    got += pp_in(PP_DMACOUNT);
+            }
+        }
+        /* The third frame comes in before the first is over (5.5.4). */
+        CHECK((put == 200) && (got == (only ? 200 : 199)) && !nic->rx_count);
+        CHECK((nic->stream == STREAM_OFF) && ((pp_in(PP_RXMISS) >> 6) == !only));
+        stop();
+    }
+}
+
+/* RxDMAonly goes off during a stream. With AutoRxDMAE it is finished. */
+static void
+test_stream_leave(void)
+{
+    /* Without, DMA ends with the frame that is going over (table 29). */
+    for (int only = 0; only < 2; only++) {
+        start_dma(STREAM_ON | (only ? RXCFG_DMAONLY : RXCFG_AUTODMA), 0, 5);
+        for (int i = 0; i < 3; i++) {
+            CHECK(frame(1000, (uint8_t) i));
+            run(820);
+            dma_ch[5].masked = 1;
+        }
+        CHECK((nic->stream == STREAM_ACTIVE) && nic->dma_active && !irqs);
+        pp_out(PP_RXCFG, RXE_OK);
+        CHECK(nic->stream == STREAM_OFF);
+        dma_ch[5].masked = 0;
+        run(5000);
+        CHECK(!nic->dma_active && !nic->dma_drq && (dma_words == 502));
+        CHECK(nic->rx_count == 2);
+        for (int i = 1; i < 3; i++)
+            CHECK((in(PORT_ISQ) == 0x0504) && (drain(0) == i));
+        CHECK(!nic->rx_count && (in(PORT_ISQ) == (BUF_RXDMA | REG_BUFEVENT)));
+        CHECK(pp_in(PP_DMACOUNT) == 1);
+        CHECK(frame(200, 4));
+        run(400);
+        CHECK((in(PORT_ISQ) == 0x0504) && (drain(0) == 4));
+        stop();
+    }
+
+    /* Frames that are over are reported at once. */
+    start_dma(STREAM_ON | RXCFG_DMAONLY, 0, 5);
+    for (int i = 0; i < 3; i++) {
+        CHECK(frame(200, (uint8_t) i));
+        run(181);
+    }
+    CHECK(frame(1000, 3));
+    run(400);
+    CHECK((nic->stream == STREAM_ACTIVE) && !nic->dma_active && !irqs);
+    pp_out(PP_RXCFG, RXE_OK);
+    CHECK(irqs && (in(PORT_ISQ) & BUF_RXDMA) && (pp_in(PP_DMACOUNT) == 3));
+    stop();
+
+    start_dma(STREAM_ON | RXCFG_DMAONLY, 0, 5);
+    dma_ch[5].masked = 1;
+    for (int i = 0; i < 3; i++) {
+        CHECK(frame(200, (uint8_t) i));
+        run(181);
+    }
+    CHECK(nic->stream == STREAM_ACTIVE);
+    pp_out(PP_RXCFG, RXCFG_AUTODMA | RXE_OK);
+    dma_ch[5].masked = 0;
+    run(1000);
+    CHECK((nic->stream == STREAM_OFF) && !nic->rx_count);
+    CHECK((in(PORT_ISQ) == (BUF_RXDMA | REG_BUFEVENT)) && (pp_in(PP_DMACOUNT) == 3));
+    CHECK(pp_in(PP_DMACOUNT) == 0);
+    CHECK(frame(200, 4));
+    run(400);
+    CHECK((in(PORT_ISQ) == 0x0504) && (drain(0) == 4));
+    stop();
+}
+
+/* RxDMAonly comes on between two frames, or in the second: what began before
+   it is no part of a stream, and waits for the next frame. */
+static void
+test_stream_enter(void)
+{
+    for (int in = 0; in < 2; in++) {
+        start_dma(STREAM_ON | RXCFG_AUTODMA, 0, 5);
+        CHECK(frame(200, 0));
+        run(in ? 181 : 175);
+        CHECK(nic->stream == STREAM_HELD);
+        if (in)
+            CHECK(frame(200, 1));
+        run(in ? 20 : 0);
+        pp_out(PP_RXCFG, STREAM_ON | RXCFG_DMAONLY);
+        run(1000);
+        CHECK((nic->stream == STREAM_OFF) && (nic->rx_count == (1 + in)) && !dma_words && !irqs);
+        CHECK(frame(200, 2));
+        run(1000);
+        CHECK((nic->stream == STREAM_OFF) && irqs && (pp_in(PP_DMACOUNT) == (2 + in)));
+        stop();
+    }
+}
+
+/* Frames that were there before the stream, and one the host is on. */
+static void
+test_stream_order(void)
+{
+    uint32_t off;
+
+    start_dma(STREAM_ON | RXCFG_AUTODMA, 0, 5);
+    CHECK(frame(200, 1));
+    run(400);
+    CHECK(frame(200, 2));
+    run(400);
+    CHECK(in(PORT_ISQ) == 0x0504);
+    for (int i = 3; i < 6; i++) {
+        CHECK(frame(200, (uint8_t) i));
+        run(181);
+    }
+    run(500);
+    /* The host has the first frame, so the others wait for it. */
+    CHECK((nic->stream == STREAM_ENDING) && !dma_words && !irqs);
+    CHECK(frame(200, 6));
+    run(400);
+    CHECK((nic->rx_count == 6) && !irqs);
+    CHECK(drain(0) == 1);
+    run(1000);
+    /* What came after it goes the same way: if it was reported, it would get
+       ahead of the others. DMA is over when the host has caught up (5.5.5). */
+    CHECK((nic->stream == STREAM_OFF) && (dma_words == (5 * 102)));
+    CHECK(in(PORT_ISQ) == (BUF_RXDMA | REG_BUFEVENT));
+    CHECK(pp_in(PP_DMACOUNT) == 5);
+    off = 0;
+    for (int i = 2; i < 7; i++)
+        off = check_dma(off, 200, (uint8_t) i);
+    CHECK(nic->dma_switched);
+    CHECK(frame(200, 11));
+    run(400);
+    CHECK((in(PORT_ISQ) == (BUF_RXDMA | REG_BUFEVENT)) && (pp_in(PP_DMACOUNT) == 1));
+    off = check_dma(off, 200, 11);
+    CHECK(pp_in(PP_DMACOUNT) == 0);
+    CHECK(!nic->dma_switched && (in(PORT_ISQ) == 0));
+    /* One that the host learned of from BufEvent while it came in is not for
+       DMA, and those after it can be a stream. */
+    CHECK(frame(200, 7));
+    run(100);
+    CHECK(pp_in(PP_BUFEVENT) & BUF_RXDEST);
+    for (int i = 8; i < 11; i++) {
+        CHECK(frame(200, (uint8_t) i));
+        run(181);
+    }
+    CHECK(pp_in(PP_RXEVENT) == 0x0504);
+    CHECK(drain(0) == 7);
+    run(1000);
+    CHECK((nic->stream == STREAM_OFF) && !nic->rx_count);
+    CHECK(pp_in(PP_DMACOUNT) == 3);
+    off = check_dma(off, 200, 8);
+    check_dma(check_dma(off, 200, 9), 200, 10);
+    stop();
+
+    /* A frame that was reported before belongs to the cycle as well. */
+    start_dma(STREAM_ON | RXCFG_AUTODMA, 0, 5);
+    CHECK(frame(200, 1));
+    run(400);
+    CHECK(irqs);
+    for (int i = 2; i < 4; i++) {
+        CHECK(frame(200, (uint8_t) i));
+        run(181);
+    }
+    while (nic->rx_count == 3)
+        run(1);
+    CHECK(!irqs && (nic->dma_count == 1) && !nic->dma_report);
+    run(1000);
+    CHECK(in(PORT_ISQ) == (BUF_RXDMA | REG_BUFEVENT));
+    CHECK((in(PORT_ISQ) == 0) && (pp_in(PP_DMACOUNT) == 3));
+    stop();
+
+    /* A reset or ResetRxDMA in a stream. */
+    for (int how = 0; how < 2; how++) {
+        start_dma(STREAM_ON | RXCFG_AUTODMA, 0, 5);
+        for (int i = 0; i < 3; i++) {
+            CHECK(frame(200, (uint8_t) i));
+            run(181);
+        }
+        CHECK(nic->stream == STREAM_ACTIVE);
+        if (how)
+            pp_out(PP_SELFCTL, SELFCTL_RESET);
+        else
+            pp_out(PP_BUSCTL, BUSCTL_RESETRXDMA);
+        CHECK((nic->stream == STREAM_OFF) && !nic->dma_active && !dma_ch[5].drq);
+        dma_words = 0;
+        run(1000);
+        CHECK(!irqs && !dma_words && (pp_in(PP_DMACOUNT) == 0));
+        if (!how) {
+            /* The next cycle is of 8 frames again. */
+            pp_out(PP_BUSCTL, BUSCTL_ENABLEIRQ);
+            stream_irqs = stream_dma = 0;
+            train(8);
+            stream_run(1000);
+            CHECK((stream_irqs == 1) && (stream_dma == 8));
+        }
+        stop();
+    }
+}
+
+/* The setting is only in the EEPROM's word for the drivers (AN83, table 8). */
+static void
+test_dma_setting(void)
+{
+    static const struct {
+        int      dma;
+        uint16_t word;
+    } sets[5] = { { 0, 0x11b0 }, { 5, 0x1980 }, { 6, 0x1990 }, { 7, 0x19a0 }, { 4, 0x11b0 } };
+    uint16_t block[EEPROM_WORDS];
+
+    for (int i = 0; i < 5; i++) {
+        uint16_t sum = 0;
+
+        remove(NVR_FILE);
+        cfg_dma = sets[i].dma;
+        start(0x0d00, 0);
+        for (uint8_t j = 0; j < EEPROM_WORDS; j++) {
+            pp_out(PP_EECMD, 0x0200 | j);
+            run(EE_READ_USEC + 1);
+            block[j] = pp_in(PP_EEDATA);
+        }
+        CHECK(block[0x1f] == sets[i].word);
+        for (uint8_t j = EEPROM_DRIVER; j < 0x30; j++)
+            sum += block[j];
+        CHECK(!sum);
+        CHECK(pp_in(PP_SELFST) & SELFST_EEPROMOK);
+        CHECK(pp_in(PP_DMACH) == 3);
+        /* What a guest wrote stays until the setting is another. */
+        pp_out(PP_EECMD, 0x00f0);
+        run(EE_CMD_USEC + 1);
+        pp_out(PP_EEDATA, 0x1234);
+        pp_out(PP_EECMD, 0x0130);
+        run(EE_WRITE_USEC + 1);
+        stop();
+        start(0x0d00, 0);
+        CHECK(nic->eeprom[0x30] == 0x1234);
+        stop();
+        cfg_dma = (sets[i].dma == 5) ? 6 : 5;
+        start(0x0d00, 0);
+        CHECK(nic->eeprom[0x30] == 0);
+        stop();
+    }
+    cfg_dma = 0;
+
+    /* The TS-ETH10 has no such setting. */
+    remove(NVR_FILE);
+    start_timers();
+    cfg_dma = 5;
+    nic     = cs8900_init(&tseth10_device);
+    CHECK((nic->eeprom[0x1f] & 0x0870) == 0x0030);
+    stop();
+    cfg_dma = 0;
+}
+
 int
 main(void)
 {
@@ -3114,6 +5041,37 @@ main(void)
     test_bus_width();
     test_cards_at_once();
     test_close();
+    test_dma_only();
+    test_dma_burst();
+    test_dma_wrap();
+    test_dma_commit();
+    test_dma_count_wraps();
+    test_dma_unanswered();
+    test_dma_short();
+    test_dma_stop();
+    test_dma_clear();
+    test_dma_open();
+    test_dma_again();
+    test_dma_rejected();
+    test_dma_early();
+    test_dma_random();
+    test_auto_dma();
+    test_auto_dma_committed();
+    test_auto_dma_alone();
+    test_auto_dma_space();
+    test_auto_dma_overrun();
+    test_auto_dma_off();
+    test_auto_dma_flush();
+    test_auto_dma_report();
+    test_auto_dma_not();
+    test_auto_dma_random();
+    test_stream();
+    test_stream_off();
+    test_stream_held();
+    test_stream_leave();
+    test_stream_enter();
+    test_stream_order();
+    test_dma_setting();
 
     remove(NVR_FILE);
     if (!failures)

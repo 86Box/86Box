@@ -24,11 +24,13 @@
  *          "Using the Crystal CS8900A in 8-Bit Mode", AN181REV1, January 2000.
  *
  *          The boards modelled are:
- *            - A plain ISA adapter, wired as in table 1: INTRQ0-3 to IRQ
- *              10, 11, 12 and 5. The I/O base is set by the chip.
+ *            - A plain ISA adapter, wired as in tables 1 and 2: INTRQ0-3 to
+ *              IRQ 10, 11, 12 and 5, and DMARQ0-2 to DRQ 5, 6 and 7. The I/O
+ *              base is set by the chip.
  *            - The same for an 8-bit bus, wired as in AN181: SBHE is tied
- *              high, and there is no interrupt, memory window or EEPROM. The
- *              driver has to poll the chip and give it its station address.
+ *              high, and there is no interrupt, memory window, DMA or
+ *              EEPROM. The driver has to poll the chip and give it its station
+ *              address.
  *              Without an EEPROM the chip is at 300h. AN181's diagram only
  *              has a CHIPSEL from decoding outside of the chip. It is our
  *              choice to have the board decode the base in the settings, with
@@ -40,9 +42,8 @@
  *              the memory window nor DMA is wired.
  *
  *          Not implemented:
- *            - Receive DMA, with Auto-Switch DMA and StreamTransfer. The DMA
- *              registers hold what is written to them, but frames are always
- *              held on the chip, as when no DMA channel is selected.
+ *            - DMAextend, which only shows on the bus: it moves the edge of
+ *              DMARQ, and lets go of the bus between two words.
  *            - The boot PROM decode, hardware standby and suspend (the
  *              SLEEP pin is strapped high), and boundary scan.
  *            - External address decode logic (ELSEL and UseSA), and the time
@@ -69,6 +70,17 @@
  *            - PCap and the network switches only pass on the frames for the
  *              MAC address in the settings, even if a guest gives the chip
  *              another one.
+ *            - DMA moves a word every 1.25 us, five clocks of the 4 MHz that
+ *              the DMA controllers of an 8 MHz AT run at (IBM's "Personal
+ *              Computer AT Technical Reference", March 1986, p. 1-7). They are
+ *              written up to 22 at a time, and the CPU is not held up.
+ *            - The holes between frames in the host's DMA buffer (5.4.6) are
+ *              written as 0 and are in the DMA byte count. The data sheet
+ *              has neither, but the controller only gets past them if they
+ *              are transferred.
+ *            - A stream (5.6) goes to the host by DMA as a whole, so only
+ *              RxDMAFrame is reported at its end. The data sheet also has an
+ *              RxOK interrupt there, but does not say for which frame.
  *            - The EEPROM is made from the settings, and kept in a file once
  *              a guest has written to it. It is made again when a setting
  *              is changed, which loses what the guest wrote.
@@ -88,6 +100,7 @@
 #include <86box/86box.h>
 #include "cpu.h"
 #include <86box/device.h>
+#include <86box/dma.h>
 #include <86box/io.h>
 #include <86box/machine.h>
 #include <86box/mem.h>
@@ -115,6 +128,9 @@
 #define PP_IOBASE   0x020
 #define PP_INTNUM   0x022
 #define PP_DMACH    0x024
+#define PP_DMASOF   0x026
+#define PP_DMACOUNT 0x028
+#define PP_DMABYTES 0x02a
 #define PP_MEMBASE  0x02c
 #define PP_EECMD    0x040
 #define PP_EEDATA   0x042
@@ -159,6 +175,9 @@
 
 /* RxCFG, RxEvent and RxCTL have the frame status bits in common. */
 #define RXCFG_SKIP_1    0x0040
+#define RXCFG_STREAM    0x0080
+#define RXCFG_DMAONLY   0x0200
+#define RXCFG_AUTODMA   0x0400
 #define RXCFG_BUFFERCRC 0x0800
 #define RXE_IAHASH      0x0040
 #define RXE_OK          0x0100
@@ -193,6 +212,7 @@
 
 /* BufCFG and BufEvent. */
 #define BUF_SWINT         0x0040
+#define BUF_RXDMA         0x0080
 #define BUF_RDY4TX        0x0100
 #define BUF_TXUNDERRUN    0x0200
 #define BUF_RXMISS        0x0400
@@ -224,6 +244,8 @@
 
 #define BUSCTL_RESETRXDMA 0x0040
 #define BUSCTL_MEMORYE    0x0400
+#define BUSCTL_DMABURST   0x0800
+#define BUSCTL_RXDMASIZE  0x2000
 #define BUSCTL_ENABLEIRQ  0x8000
 
 #define BUSST_TXBIDERR    0x0080
@@ -252,6 +274,14 @@
 #define TX_QUEUE          32
 #define TX_REPORTS        32
 
+/* A DMA cycle is five clocks of 4 MHz on an 8 MHz AT. */
+#define DMA_WORD_USEC     1.25
+#define DMA_BURST_WORDS   22  /* in 28 us, the length of a burst (5.4.4) */
+#define DMA_GAP_USEC      1.3 /* between two bursts */
+/* StreamTransfer (5.6). */
+#define STREAM_USEC       52  /* the longest gap between two frames */
+#define STREAM_CYCLE      8   /* frames to an interrupt */
+
 /* What the byte read latch holds: a memory address, a port, or nothing. */
 #define LATCH_MEMORY      0x8000
 #define LATCH_NONE        0xffff
@@ -262,6 +292,13 @@
 #define EE_READ_USEC      25
 #define EE_WRITE_USEC     10000
 #define EE_CMD_USEC       9
+
+enum {
+    STREAM_OFF = 0,
+    STREAM_HELD,   /* one good frame is in, and may be the first of a stream */
+    STREAM_ACTIVE,
+    STREAM_ENDING  /* the last frames are on their way to the host */
+};
 
 enum {
     CS8900_ISA = 0,
@@ -278,6 +315,7 @@ typedef struct cs8900_rx_t {
     uint8_t  reported; /* the host has read the RxEvent */
     uint8_t  known;    /* the host knows of the frame: it is committed */
     uint8_t  drained;  /* read to its end, or skipped */
+    uint8_t  stream;   /* part of a StreamTransfer */
     uint8_t  counted;  /* the host has read its final byte count */
     uint16_t used;     /* buffer space taken */
     uint8_t  data[RX_MAX + 2];
@@ -303,6 +341,7 @@ typedef struct cs8900_t {
     uint8_t has_memory;
     uint8_t eight_bit;    /* wired for an 8-bit bus */
     uint8_t intrq_irq[4]; /* IRQ each INTRQ pin is wired to, 0 = none */
+    uint8_t dmarq_drq[3]; /* DRQ each DMARQ pin is wired to, 0 = none */
 
     uint16_t io_base;     /* where the ports are decoded now, 0 = nowhere */
     uint16_t jumper_base; /* base decoded outside of the chip, 0 = none */
@@ -344,6 +383,7 @@ typedef struct cs8900_t {
     uint16_t    rx_io_pos;  /* where the host is in the visible frame, by */
     uint16_t    rx_mem_pos; /* the data port and by PacketPage address */
     uint8_t     rx_active;
+    uint8_t     rx_short; /* no space yet for all of the arriving frame */
     uint8_t     rx_stage;
     uint16_t    rx_until;               /* bytes that are in when rx_timer is due */
     uint16_t    rx_total;               /* bytes of the arriving frame, with its CRC */
@@ -354,6 +394,29 @@ typedef struct cs8900_t {
     cs8900_wire_t wire[WIRE_QUEUE];
     uint8_t       wire_head;
     uint8_t       wire_count;
+
+    /* Receive DMA. */
+    uint8_t    dma_only;      /* the frame on the wire began with RxDMAonly set */
+    uint8_t    dma_started;   /* and one that did has ended: frames go to the host */
+    uint8_t    dma_switched;  /* Auto-Switch DMA or a stream turned DMA on */
+    uint8_t    dma_wanted;    /* and has to be, once the host is done with a frame */
+    uint8_t    dma_none;      /* the host has read a count of 0 since the last frame */
+    uint8_t    dma_active;    /* the oldest frame is on its way to the host */
+    uint8_t    dma_drq;       /* the DRQ that is raised, 0 = none */
+    uint8_t    dma_gap;       /* between two bursts */
+    uint8_t    dma_frame;     /* RxDMAFrame */
+    uint8_t    dma_report;    /* RxDMAFrame has not been read since it was set */
+    uint16_t   dma_pos;       /* bytes of the frame that are over */
+    uint16_t   dma_offset;    /* where the next frame goes in the host's buffer */
+    uint16_t   dma_sof;
+    uint16_t   dma_count;
+    uint16_t   dma_bytes;
+    uint32_t   dma_new;       /* bytes the host has not learned of */
+    uint32_t   dma_committed; /* and those before them that it holds */
+    pc_timer_t dma_timer;
+    uint8_t    stream;
+    uint8_t    stream_count; /* frames transferred in this cycle */
+    pc_timer_t stream_timer; /* runs in the gap after a frame of a stream */
 
     /* Transmitter. */
     cs8900_tx_t tx[TX_QUEUE];
@@ -401,6 +464,13 @@ static void     cs8900_suspend(cs8900_t *dev);
 static uint16_t cs8900_pp_read(cs8900_t *dev, uint16_t addr);
 static void     cs8900_tx_kick(cs8900_t *dev);
 static void     cs8900_tx_grant(cs8900_t *dev, int late);
+static cs8900_rx_t *cs8900_rx_visible(cs8900_t *dev);
+static void     cs8900_dma_kick(cs8900_t *dev);
+static void     cs8900_dma_start(cs8900_t *dev);
+static void     cs8900_dma_signal(cs8900_t *dev);
+static void     cs8900_dma_switch(cs8900_t *dev);
+static void     cs8900_stream_frame(cs8900_t *dev, cs8900_rx_t *f);
+static void     cs8900_stream_end(cs8900_t *dev);
 
 static uint16_t
 cs8900_reg(const cs8900_t *dev, uint16_t addr)
@@ -442,6 +512,14 @@ cs8900_crc(const uint8_t *data, int len)
 
 /* ---- interrupts ------------------------------------------------------------ */
 
+/* Whether receive frames go to the host by DMA. They are not reported as
+   RxEvent then (5.4.4). A transfer that has begun is finished. */
+static int
+cs8900_dma_mode(const cs8900_t *dev)
+{
+    return dev->dma_active || dev->dma_switched || (cs8900_reg(dev, PP_RXCFG) & RXCFG_DMAONLY);
+}
+
 /* Whether the ISQ reports a frame. The report is made as the frame ends (5.1).
    It is taken to stay if the interrupt is turned off later. The data sheet
    does not say what turning it on does for frames that are in already. Here
@@ -461,19 +539,28 @@ cs8900_rx_idle(const cs8900_t *dev, const cs8900_rx_t *f)
     return f->complete && !f->accepted && !cs8900_rx_interrupts(dev, f);
 }
 
+/* How many frames RxEvent may report. With DMA there is only the one that the
+   host is on, as it has to finish that. */
+static uint8_t
+cs8900_rx_reports(cs8900_t *dev)
+{
+    return cs8900_dma_mode(dev) ? (cs8900_rx_visible(dev) != NULL) : dev->rx_count;
+}
+
 /* The next frame the host has not been told of, or NULL. A frame it already
    knows, and idle ones, may come before that one. */
 static cs8900_rx_t *
 cs8900_rx_unreported(cs8900_t *dev)
 {
-    cs8900_rx_t *idle = NULL;
+    uint8_t      count = cs8900_rx_reports(dev);
+    cs8900_rx_t *idle  = NULL;
     cs8900_rx_t *f;
 
-    for (uint8_t i = 0; i < dev->rx_count; i++) {
+    for (uint8_t i = 0; i < count; i++) {
         f = &dev->rx[(dev->rx_head + i) % RX_QUEUE];
         if (f->reported)
             continue;
-        if (!f->complete)
+        if (!f->complete || f->stream)
             break;
         if (!cs8900_rx_idle(dev, f))
             return f;
@@ -487,10 +574,13 @@ cs8900_rx_unreported(cs8900_t *dev)
 static cs8900_rx_t *
 cs8900_rx_interrupting(cs8900_t *dev)
 {
+    uint8_t      count = cs8900_rx_reports(dev);
     cs8900_rx_t *f;
 
-    for (uint8_t i = 0; i < dev->rx_count; i++) {
+    for (uint8_t i = 0; i < count; i++) {
         f = &dev->rx[(dev->rx_head + i) % RX_QUEUE];
+        if (f->stream) /* the interrupt is delayed (5.6.3) */
+            break;
         if (f->complete && !f->reported && cs8900_rx_interrupts(dev, f))
             return f;
     }
@@ -516,7 +606,7 @@ cs8900_isq_front(cs8900_t *dev)
     if (dev->tx_report_count && cs8900_tx_enabled(dev, dev->tx_report[0]))
         return PP_TXEVENT;
     /* SWint-X has no enable bit of its own. */
-    if (dev->buf_event & ((bufcfg & BUF_EVENTS) | BUF_SWINT))
+    if ((dev->buf_event & ((bufcfg & BUF_EVENTS) | BUF_SWINT)) || (dev->dma_report && (bufcfg & BUF_RXDMA)))
         return PP_BUFEVENT;
     if (dev->rx_miss_ovf && (bufcfg & BUF_MISSOVF))
         return PP_RXMISS;
@@ -602,6 +692,9 @@ cs8900_rx_done(cs8900_t *dev)
         cs8900_rx_pop(dev);
     else
         cs8900_rx_release(dev, &dev->rx[dev->rx_head]);
+    if (dev->dma_wanted)
+        cs8900_dma_switch(dev);
+    cs8900_dma_kick(dev);
     cs8900_tx_grant(dev, 1);
 }
 
@@ -635,14 +728,14 @@ cs8900_rx_status_read(cs8900_t *dev)
 {
     cs8900_rx_t *f = NULL;
 
-    if (cs8900_rx_visible(dev) != NULL)
+    if ((cs8900_rx_visible(dev) != NULL) || cs8900_dma_mode(dev))
         return;
     for (uint8_t i = 0; i < dev->rx_count; i++) {
         f = &dev->rx[(dev->rx_head + i) % RX_QUEUE];
         if (!f->drained || (!f->accepted && !cs8900_rx_idle(dev, f)))
             break;
     }
-    if ((f == NULL) || !f->complete || !f->accepted || f->drained)
+    if ((f == NULL) || !f->complete || !f->accepted || f->drained || f->stream)
         return;
     while (f != &dev->rx[dev->rx_head])
         cs8900_rx_pop(dev);
@@ -665,14 +758,10 @@ cs8900_rx_received(cs8900_t *dev, const cs8900_rx_t *f)
     return (bytes > f->len) ? f->len : bytes;
 }
 
-/* A byte of the frame as the host sees it, with its status and length. */
+/* A byte of a frame as the host gets it, with its status and length. */
 static uint8_t
-cs8900_rx_peek(cs8900_t *dev, uint16_t off)
+cs8900_rx_byte(cs8900_t *dev, const cs8900_rx_t *f, uint16_t off)
 {
-    const cs8900_rx_t *f = cs8900_rx_visible(dev);
-
-    if (f == NULL)
-        return 0;
     switch (off) {
         case 0:
             return f->complete ? (uint8_t) (f->event | REG_RXEVENT) : REG_RXEVENT;
@@ -686,6 +775,14 @@ cs8900_rx_peek(cs8900_t *dev, uint16_t off)
             off -= RX_HEADER;
             return (off < cs8900_rx_received(dev, f)) ? f->data[off] : 0;
     }
+}
+
+static uint8_t
+cs8900_rx_peek(cs8900_t *dev, uint16_t off)
+{
+    const cs8900_rx_t *f = cs8900_rx_visible(dev);
+
+    return (f != NULL) ? cs8900_rx_byte(dev, f, off) : 0;
 }
 
 /* Move on after a sequential read. */
@@ -823,7 +920,40 @@ cs8900_rx_missed(cs8900_t *dev)
 static int
 cs8900_rx_fits(const cs8900_t *dev, uint16_t len)
 {
-    return (dev->rx_count < RX_QUEUE) && ((dev->ram_used + RX_HEADER + ((len + 1) & ~1)) <= CS_RAM_SIZE);
+    return (dev->ram_used + RX_HEADER + ((len + 1) & ~1)) <= CS_RAM_SIZE;
+}
+
+/* Take the space for the newest frame, if there is enough by now. */
+static void
+cs8900_rx_reserve(cs8900_t *dev)
+{
+    cs8900_rx_t *f = cs8900_rx_newest(dev);
+
+    if (!cs8900_rx_fits(dev, f->len))
+        return;
+    f->used = RX_HEADER + ((f->len + 1) & ~1);
+    dev->ram_used += f->used;
+    dev->rx_short = 0;
+}
+
+/* How much of the arriving frame there is space for, while rx_short is set. */
+static int
+cs8900_rx_space(const cs8900_t *dev)
+{
+    return CS_RAM_SIZE - dev->ram_used - RX_HEADER;
+}
+
+/* Wait for the end of the stage the arriving frame is in, or until there is no
+   space left for what comes in. */
+static void
+cs8900_rx_wait(cs8900_t *dev)
+{
+    uint16_t from = dev->rx_until;
+
+    dev->rx_until = (dev->rx_stage == 1) ? 128 : dev->rx_total;
+    if (dev->rx_short && (dev->rx_until > cs8900_rx_space(dev)))
+        dev->rx_until = (uint16_t) cs8900_rx_space(dev);
+    timer_on_auto(&dev->rx_timer, (dev->rx_until - from) * BYTE_USEC);
 }
 
 /* Whether the receiver is on, and frames from the network get to it. */
@@ -845,8 +975,13 @@ cs8900_rx_begin(cs8900_t *dev, cs8900_wire_t *w)
     uint32_t     crc;
 
     /* Frames shorter than 8 bytes are always discarded (4.4.6). */
-    if (!cs8900_rx_listens(dev, w->looped) || ((len + ETH_CRC) < 8) || !cs8900_rx_filter(dev, w->data, &event))
+    if (!cs8900_rx_listens(dev, w->looped) || ((len + ETH_CRC) < 8) || !cs8900_rx_filter(dev, w->data, &event)) {
+        cs8900_stream_end(dev);
         return 0;
+    }
+
+    timer_disable(&dev->stream_timer);
+    dev->dma_only = !!(cs8900_reg(dev, PP_RXCFG) & RXCFG_DMAONLY);
 
     /* An idle report gives way to this frame. */
     if (dev->rx_count && cs8900_rx_idle(dev, cs8900_rx_newest(dev))) {
@@ -860,9 +995,14 @@ cs8900_rx_begin(cs8900_t *dev, cs8900_wire_t *w)
         len += ETH_CRC;
     if (len > RX_MAX)
         len = RX_MAX;
-    if (!cs8900_rx_fits(dev, len)) {
+    /* Auto-Switch DMA wants space for the longest frame, whatever comes (5.5.3). */
+    if (((cs8900_reg(dev, PP_RXCFG) & (RXCFG_DMAONLY | RXCFG_AUTODMA)) == RXCFG_AUTODMA) && !cs8900_rx_fits(dev, RX_MAX))
+        cs8900_dma_switch(dev);
+    /* DMA can still make space for it as it comes in (5.5.3). */
+    if ((dev->rx_count == RX_QUEUE) || (!cs8900_rx_fits(dev, len) && !cs8900_dma_mode(dev) && !dev->dma_wanted)) {
         /* It is lost (4.4.14), but still takes its time on the wire. */
         timer_on_auto(&dev->rx_timer, (ETH_PREAMBLE + w->len + ETH_CRC + ETH_IFG) * BYTE_USEC);
+        cs8900_stream_end(dev);
         cs8900_rx_missed(dev);
         return 1;
     }
@@ -870,9 +1010,9 @@ cs8900_rx_begin(cs8900_t *dev, cs8900_wire_t *w)
     dev->rx_count++;
     f = cs8900_rx_newest(dev);
     memset(f, 0, offsetof(cs8900_rx_t, data));
-    f->len  = len;
-    f->used = RX_HEADER + ((len + 1) & ~1);
-    dev->ram_used += f->used;
+    f->len        = len;
+    dev->rx_short = 1;
+    cs8900_rx_reserve(dev);
 
     crc = ~cs8900_crc(w->data, w->len);
     if (w->bad_crc)
@@ -915,6 +1055,29 @@ cs8900_rx_next(cs8900_t *dev)
     }
 }
 
+/* The arriving frame has filled the buffer: it is lost, with the events it made
+   (5.5.4). */
+static void
+cs8900_rx_overrun(cs8900_t *dev)
+{
+    uint16_t left = dev->rx_total - dev->rx_until;
+
+    dev->rx_count--;
+    if (!dev->rx_count) {
+        /* The host had begun to read it. */
+        dev->rx_io_pos  = 0;
+        dev->rx_mem_pos = 0;
+    }
+    dev->rx_active  = 0;
+    dev->rx_short   = 0;
+    dev->rx_final   = 0;
+    dev->dma_wanted = 0;
+    dev->buf_event &= ~(BUF_RXDEST | BUF_RX128);
+    timer_on_auto(&dev->rx_timer, (left + ETH_IFG) * BYTE_USEC);
+    cs8900_stream_end(dev);
+    cs8900_rx_missed(dev);
+}
+
 static void
 cs8900_rx_timer(void *priv)
 {
@@ -923,12 +1086,26 @@ cs8900_rx_timer(void *priv)
     const cs8900_rx_t *visible;
 
     if (!dev->rx_active) {
+        /* Also after a frame that was lost. */
+        cs8900_dma_start(dev);
         cs8900_rx_next(dev);
         return;
     }
 
     f       = cs8900_rx_newest(dev);
     visible = cs8900_rx_visible(dev);
+
+    if (dev->rx_short) {
+        cs8900_rx_reserve(dev);
+        if (dev->rx_short && (dev->rx_until >= cs8900_rx_space(dev))) {
+            cs8900_rx_overrun(dev);
+            return;
+        }
+    }
+    if (dev->rx_stage && (dev->rx_until < ((dev->rx_stage == 1) ? 128 : dev->rx_total))) {
+        cs8900_rx_wait(dev);
+        return;
+    }
 
     /* The early events are held back while a committed frame waits for the
        host (5.2.5). */
@@ -937,18 +1114,16 @@ cs8900_rx_timer(void *priv)
             if (visible == NULL)
                 cs8900_buf_event(dev, BUF_RXDEST);
             dev->rx_stage = (dev->rx_total > 128) ? 1 : 2;
-            dev->rx_until = (dev->rx_total > 128) ? 128 : dev->rx_total;
-            timer_on_auto(&dev->rx_timer, (dev->rx_until - 6) * BYTE_USEC);
+            cs8900_rx_wait(dev);
             return;
 
         case 1: /* 128 bytes are in, and Rx128 takes over from RxDest (5.2.3.2) */
             dev->rx_stage = 2;
-            dev->rx_until = dev->rx_total;
             dev->buf_event &= ~BUF_RXDEST;
             if ((visible == NULL) || (visible == f))
                 dev->buf_event |= BUF_RX128;
             cs8900_irq_update(dev);
-            timer_on_auto(&dev->rx_timer, (dev->rx_total - 128) * BYTE_USEC);
+            cs8900_rx_wait(dev);
             return;
 
         default:
@@ -957,8 +1132,9 @@ cs8900_rx_timer(void *priv)
 
     /* The end of the frame. */
     dev->buf_event &= ~(BUF_RXDEST | BUF_RX128);
-    dev->rx_active = 0;
-    f->complete    = 1;
+    dev->rx_active  = 0;
+    dev->dma_wanted = 0;
+    f->complete     = 1;
     f->accepted    = !!(f->status & cs8900_reg(dev, PP_RXCTL));
     f->queued      = !!(f->status & cs8900_reg(dev, PP_RXCFG));
     if (!f->accepted) {
@@ -970,21 +1146,408 @@ cs8900_rx_timer(void *priv)
     cs8900_log("CS8900A: received %u bytes, event %04X, %u queued\n", f->len, f->event, dev->rx_count);
 
     timer_on_auto(&dev->rx_timer, ETH_IFG * BYTE_USEC);
+    cs8900_stream_frame(dev, f);
+    cs8900_dma_start(dev);
+    cs8900_dma_kick(dev);
     cs8900_tx_grant(dev, 1);
     cs8900_irq_update(dev);
 }
 
+/* ---- receive DMA ------------------------------------------------------------ */
+
+static uint32_t
+cs8900_dma_size(const cs8900_t *dev)
+{
+    return (cs8900_reg(dev, PP_BUSCTL) & BUSCTL_RXDMASIZE) ? 0x10000 : 0x4000;
+}
+
+/* What a frame takes in the host's buffer: its status, length and data, and
+   then what is left of the last 32 bits (5.4.6). */
+static uint16_t
+cs8900_dma_len(const cs8900_rx_t *f)
+{
+    return (RX_HEADER + f->len + 3) & ~3;
+}
+
+/* Drive the DMARQ pin that is selected (table 2). A board may not have it
+   wired, and then the request is never answered. */
+static void
+cs8900_dma_request(cs8900_t *dev, int set)
+{
+    uint16_t pin = cs8900_reg(dev, PP_DMACH);
+    uint8_t  drq = (set && (pin < 3)) ? dev->dmarq_drq[pin] : 0;
+
+    if (drq == dev->dma_drq)
+        return;
+    if (dev->dma_drq)
+        dma_set_drq(dev->dma_drq, 0);
+    if (drq)
+        dma_set_drq(drq, 1);
+    dev->dma_drq = drq;
+}
+
+/* Forget the transfers and what the host was told of them. The data sheet does
+   not say that ResetRxDMA clears the counts, but the frames in them are not
+   where the host starts to look again. */
+static void
+cs8900_dma_clear(cs8900_t *dev)
+{
+    timer_disable(&dev->dma_timer);
+    cs8900_dma_request(dev, 0);
+    timer_disable(&dev->stream_timer);
+    dev->stream        = STREAM_OFF;
+    dev->stream_count  = 0;
+    dev->dma_only      = 0;
+    dev->dma_started   = 0;
+    dev->dma_switched  = 0;
+    dev->dma_wanted    = 0;
+    dev->dma_active    = 0;
+    dev->dma_gap       = 0;
+    dev->dma_frame     = 0;
+    dev->dma_report    = 0;
+    dev->dma_offset    = 0;
+    dev->dma_sof       = 0;
+    dev->dma_count     = 0;
+    dev->dma_bytes     = 0;
+    dev->dma_new       = 0;
+    dev->dma_committed = 0;
+}
+
+/* Ask for the bus, and wait for the time that the next words take. */
+static void
+cs8900_dma_burst(cs8900_t *dev)
+{
+    uint16_t words = (cs8900_dma_len(&dev->rx[dev->rx_head]) - dev->dma_pos) >> 1;
+
+    dev->dma_gap = 0;
+    cs8900_dma_request(dev, 1);
+    if (dev->dma_drq)
+        timer_on_auto(&dev->dma_timer, ((words < DMA_BURST_WORDS) ? words : DMA_BURST_WORDS) * DMA_WORD_USEC);
+    else
+        timer_disable(&dev->dma_timer);
+}
+
+/* Whether a frame of a StreamTransfer is still on the chip. */
+static int
+cs8900_stream_pending(const cs8900_t *dev)
+{
+    for (uint8_t i = 0; i < dev->rx_count; i++) {
+        if (dev->rx[(dev->rx_head + i) % RX_QUEUE].stream)
+            return 1;
+    }
+    return 0;
+}
+
+/* Start on the oldest frame, if it is all there and may go. */
+static void
+cs8900_dma_kick(cs8900_t *dev)
+{
+    const cs8900_rx_t *f;
+
+    if (dev->dma_active || !(dev->dma_started || dev->dma_switched))
+        return;
+    /* Only accepted frames go to the host (5.4.9), and none that it has read. */
+    while (dev->rx_count) {
+        f = &dev->rx[dev->rx_head];
+        if (!f->complete || (f->accepted && !f->drained))
+            break;
+        cs8900_rx_pop(dev);
+    }
+    /* One that the host is reading has to be finished first (5.5.3). */
+    if (!dev->rx_count || !f->complete || f->known)
+        return;
+    /* No data goes over the frames that the host holds (5.4.5). A stream can not
+       go on then, and the host has to be told of the frames that are over: that
+       is what makes it free the others. */
+    if (dev->dma_committed && ((dev->dma_committed + dev->dma_new + cs8900_dma_len(f)) > cs8900_dma_size(dev))) {
+        if (dev->dma_count && !dev->dma_frame) {
+            dev->stream_count = 0;
+            cs8900_dma_signal(dev);
+            cs8900_irq_update(dev);
+        }
+        return;
+    }
+
+    dev->dma_active = 1;
+    dev->dma_pos    = 0;
+    cs8900_dma_burst(dev);
+}
+
+/* The frame on the wire has ended. The chip looks at RxDMAonly as a frame
+   begins (figure 26), and asks for DMA when all of it is in (5.4.4). Frames that
+   were there before are held for the host (5.2.4). The data sheet does not say
+   what becomes of them when RxDMAonly is set. Here they wait for the end of the
+   first frame that began after that, lost or not, and then go before it, as
+   frames keep their order (5.5.3). Until then ResetRxDMA can drop them: Linux
+   opens the interface with old frames on the chip, starts the DMA controller,
+   sets RxDMAonly, and 48 us later ResetRxDMA. Data that went over in between
+   would put the controller out of step with the chip. */
+static void
+cs8900_dma_start(cs8900_t *dev)
+{
+    if (!dev->dma_only || dev->dma_started)
+        return;
+    dev->dma_started = 1;
+    cs8900_dma_kick(dev);
+}
+
+/* Auto-Switch DMA goes on when a frame begins and the buffer is short of space,
+   if there is a whole frame to transfer. A frame that the host is reading has to
+   be finished first (5.5.3). */
+static void
+cs8900_dma_switch(cs8900_t *dev)
+{
+    const cs8900_rx_t *f;
+    int                whole = 0;
+
+    for (uint8_t i = 0; i < dev->rx_count; i++) {
+        f = &dev->rx[(dev->rx_head + i) % RX_QUEUE];
+        whole |= f->complete && f->accepted && !f->known;
+    }
+    if (!whole || dev->dma_switched)
+        return;
+    dev->dma_wanted = (cs8900_rx_visible(dev) != NULL);
+    if (dev->dma_wanted)
+        return;
+    cs8900_log("CS8900A: switching to DMA\n");
+    dev->dma_switched = 1;
+    dev->dma_none     = 0;
+    cs8900_dma_kick(dev);
+    cs8900_irq_update(dev);
+}
+
+/* And it goes off when the host has read all event reports and then a count of
+   0, and no frame is on its way (5.5.5). The frames of a stream all are. */
+static void
+cs8900_dma_exit(cs8900_t *dev)
+{
+    if (!dev->dma_none || dev->dma_active || (dev->stream >= STREAM_ACTIVE) ||
+        (dev->buf_event & ((cs8900_reg(dev, PP_BUFCFG) & BUF_EVENTS) | BUF_SWINT)))
+        return;
+    dev->dma_switched = 0;
+}
+
+/* Tell the host of the frames in its memory. */
+static void
+cs8900_dma_signal(cs8900_t *dev)
+{
+    if (!dev->dma_count)
+        return;
+    dev->dma_frame  = 1;
+    dev->dma_report = 1;
+}
+
+/* A stream is over when the last of its frames is in the host's memory. */
+static void
+cs8900_stream_finish(cs8900_t *dev)
+{
+    if ((dev->stream != STREAM_ENDING) || cs8900_stream_pending(dev))
+        return;
+    dev->stream       = STREAM_OFF;
+    dev->stream_count = 0;
+    cs8900_dma_signal(dev);
+    cs8900_dma_exit(dev);
+}
+
+/* A frame is in the host's memory (5.4.4). */
+static void
+cs8900_dma_complete(cs8900_t *dev)
+{
+    uint16_t len    = cs8900_dma_len(&dev->rx[dev->rx_head]);
+    uint8_t  stream = dev->rx[dev->rx_head].stream;
+    uint32_t size   = cs8900_dma_size(dev);
+
+    cs8900_dma_request(dev, 0);
+    dev->dma_active = 0;
+    dev->dma_sof    = dev->dma_offset;
+    dev->dma_offset = (uint16_t) ((dev->dma_offset + len) & (size - 1));
+    dev->dma_count  = (dev->dma_count + 1) & 0x0fff;
+    dev->dma_bytes += len;
+    dev->dma_new += len;
+    if (dev->dma_new > size)
+        dev->dma_new = size;
+    dev->dma_none = 0;
+    cs8900_log("CS8900A: frame of %u bytes at %04X by DMA, %u new\n", len, dev->dma_sof, dev->dma_count);
+
+    cs8900_rx_pop(dev);
+    /* In a stream, the host is only told at the end of a cycle (table 27). */
+    if (!stream || (++dev->stream_count == STREAM_CYCLE)) {
+        dev->stream_count = 0;
+        cs8900_dma_signal(dev);
+    }
+    cs8900_stream_finish(dev);
+    cs8900_dma_kick(dev);
+    cs8900_tx_grant(dev, 1);
+    cs8900_irq_update(dev);
+}
+
+/* Move what went over the bus since the last time. When the DMA controller does
+   not answer, as the channel is masked or set up to read from memory, the
+   request stays up. The chip has no pin for the terminal count, so what follows
+   it is up to the controller as well. */
+static void
+cs8900_dma_timer(void *priv)
+{
+    cs8900_t          *dev = (cs8900_t *) priv;
+    const cs8900_rx_t *f   = &dev->rx[dev->rx_head];
+    uint16_t           len = cs8900_dma_len(f);
+    uint16_t           pos = dev->dma_pos;
+    uint8_t            words;
+    uint16_t           val;
+
+    if (dev->dma_gap) {
+        cs8900_dma_burst(dev);
+        return;
+    }
+
+    for (words = 0; (words < DMA_BURST_WORDS) && (pos < len); words++) {
+        val = (uint16_t) (cs8900_rx_byte(dev, f, pos) | (cs8900_rx_byte(dev, f, pos + 1) << 8));
+        if (dma_channel_write(dev->dma_drq, val) == DMA_NODATA)
+            break;
+        pos += 2;
+    }
+    dev->dma_pos = pos;
+
+    if (pos >= len)
+        cs8900_dma_complete(dev);
+    else if (!words)
+        timer_on_auto(&dev->dma_timer, DMA_BURST_WORDS * DMA_WORD_USEC);
+    else if (cs8900_reg(dev, PP_BUSCTL) & BUSCTL_DMABURST) {
+        dev->dma_gap = 1;
+        cs8900_dma_request(dev, 0);
+        timer_on_auto(&dev->dma_timer, DMA_GAP_USEC);
+    } else
+        cs8900_dma_burst(dev);
+}
+
+/* The frames that are left are like any other. */
+static void
+cs8900_stream_drop(cs8900_t *dev)
+{
+    timer_disable(&dev->stream_timer);
+    for (uint8_t i = 0; i < dev->rx_count; i++)
+        dev->rx[(dev->rx_head + i) % RX_QUEUE].stream = 0;
+    dev->stream       = STREAM_OFF;
+    dev->stream_count = 0;
+}
+
+/* No more frames for the stream: the gap was too long, or one came that does
+   not belong to it (5.6.4). All frames of a stream go by DMA here, so there is
+   no RxOK report at its end. */
+static void
+cs8900_stream_end(cs8900_t *dev)
+{
+    timer_disable(&dev->stream_timer);
+    if (dev->stream == STREAM_OFF)
+        return;
+    if ((dev->stream == STREAM_HELD) && !(dev->dma_started || dev->dma_switched)) {
+        /* A single frame, which gets its normal report. */
+        cs8900_stream_drop(dev);
+    } else {
+        dev->stream = STREAM_ENDING;
+        cs8900_stream_finish(dev);
+    }
+    cs8900_irq_update(dev);
+}
+
+static void
+cs8900_stream_timer(void *priv)
+{
+    cs8900_stream_end((cs8900_t *) priv);
+}
+
+/* A frame is in. Table 28 has what StreamTransfer needs to be set. A frame that
+   the host learned of while it came in is left for it to read, and one that
+   began before RxDMAonly was set is not for DMA yet. */
+static void
+cs8900_stream_frame(cs8900_t *dev, cs8900_rx_t *f)
+{
+    uint16_t cfg    = cs8900_reg(dev, PP_RXCFG);
+    uint16_t bufcfg = cs8900_reg(dev, PP_BUFCFG);
+
+    if (!(cfg & RXCFG_STREAM) || !((cfg & RXCFG_DMAONLY) ? dev->dma_only : (cfg & RXCFG_AUTODMA)) || !(cfg & RXE_OK) ||
+        ((bufcfg & (BUF_RXDMA | BUF_RXDEST | BUF_RX128)) != BUF_RXDMA) ||
+        !f->accepted || (f->status != RXE_OK) || f->known) {
+        cs8900_stream_end(dev);
+        return;
+    }
+    if (dev->stream == STREAM_ENDING)
+        return;
+
+    f->stream = 1;
+    if (dev->stream == STREAM_HELD) {
+        cs8900_log("CS8900A: StreamTransfer\n");
+        /* DMA takes the frames in order, so also those before the stream. */
+        for (uint8_t i = 0; i < dev->rx_count; i++) {
+            f = &dev->rx[(dev->rx_head + i) % RX_QUEUE];
+            f->stream |= f->accepted && !f->known;
+        }
+        dev->stream = STREAM_ACTIVE;
+        /* With Auto-Switch DMA the chip goes over to DMA (5.6.3), and back only
+           as from any DMA (5.5.5). Otherwise the host would read what comes
+           after the stream before the frames in its memory. */
+        if (!(cfg & RXCFG_DMAONLY)) {
+            dev->dma_switched = 1;
+            dev->dma_none     = 0;
+        }
+    } else if (dev->stream == STREAM_OFF)
+        dev->stream = STREAM_HELD;
+    timer_on_auto(&dev->stream_timer, STREAM_USEC);
+}
+
+/* RxCFG is written. With neither RxDMAonly nor AutoRxDMAE there is no more DMA
+   (table 29) after the frame that is going over, and what else is on the chip is
+   held for the host. */
+static void
+cs8900_dma_config(cs8900_t *dev, uint16_t val)
+{
+    if (!(val & RXCFG_DMAONLY)) {
+        dev->dma_only    = 0;
+        dev->dma_started = 0;
+    }
+    if (!(val & (RXCFG_DMAONLY | RXCFG_AUTODMA))) {
+        dev->dma_switched = 0;
+        dev->dma_wanted   = 0;
+        if (dev->stream != STREAM_OFF) {
+            cs8900_stream_drop(dev);
+            cs8900_dma_signal(dev);
+        }
+    } else if (!(val & RXCFG_DMAONLY) && (dev->stream >= STREAM_ACTIVE))
+        dev->dma_switched = 1; /* the stream is finished as with Auto-Switch DMA */
+}
+
+/* The count tells the host of the new frames, and their space is held for it
+   until it reads the count again (5.4.5). */
+static uint16_t
+cs8900_dma_count_read(cs8900_t *dev)
+{
+    uint16_t ret = dev->dma_count;
+
+    dev->dma_committed = dev->dma_new;
+    dev->dma_new       = 0;
+    dev->dma_count     = 0;
+    dev->dma_frame     = 0;
+    dev->dma_report    = 0;
+    dev->dma_none      = !ret;
+    cs8900_dma_kick(dev);
+    cs8900_dma_exit(dev);
+    cs8900_irq_update(dev);
+    return ret;
+}
+
 /* ResetRxDMA empties the receive buffers (4.4.20), here with the frame that is
-   still arriving. */
+   still arriving, and ends the DMA. */
 static void
 cs8900_rx_flush(cs8900_t *dev)
 {
+    cs8900_dma_clear(dev);
     if (dev->rx_active) {
         dev->rx_active = 0;
         timer_disable(&dev->rx_timer);
     }
     while (dev->rx_count)
         cs8900_rx_pop(dev);
+    dev->rx_short = 0;
     dev->rx_final = 0;
     dev->buf_event &= ~(BUF_RXDEST | BUF_RX128);
     cs8900_tx_grant(dev, 1);
@@ -1193,6 +1756,9 @@ cs8900_tx_grant(cs8900_t *dev, int late)
 {
     uint16_t need = (dev->tx_len + 1) & ~1;
 
+    /* Space that is free again goes to the arriving frame first (5.5.3). */
+    if (dev->rx_short)
+        cs8900_rx_reserve(dev);
     if (!dev->tx_bid || (dev->tx_count == TX_QUEUE) || ((dev->ram_used + need) > CS_RAM_SIZE))
         return;
     dev->ram_used += need;
@@ -1367,7 +1933,7 @@ cs8900_eeprom_command(cs8900_t *dev, uint16_t cmd)
 /* The contents a board is delivered with: the Reset Configuration Block that
    the chip loads (3.4), and the Driver Configuration Block (AN83). */
 static void
-cs8900_eeprom_build(cs8900_t *dev, uint16_t base, uint8_t pin)
+cs8900_eeprom_build(cs8900_t *dev, uint16_t base, uint8_t pin, uint16_t drq)
 {
     uint16_t *e   = dev->eeprom;
     uint8_t   sum = 0;
@@ -1387,7 +1953,9 @@ cs8900_eeprom_build(cs8900_t *dev, uint16_t base, uint8_t pin)
         sum += (uint8_t) e[i] + (uint8_t) (e[i] >> 8);
     e[0x08] = (uint16_t) ((uint8_t) -sum << 8);
 
-    e[0x1f] = 0x11b0 | pin; /* AN83's defaults, no DMA channel */
+    e[0x1f] = 0x11b0 | pin; /* AN83's defaults, with no DMA channel */
+    if (drq)                /* "RxDMA Only", and the channel */
+        e[0x1f] = (uint16_t) (0x1980 | ((drq - 5) << 4) | pin);
     e[0x24] = 0x0821;       /* for DOS, the default; 10BASE-T is fitted and in use */
     for (uint8_t i = EEPROM_DRIVER; i < 0x2f; i++)
         drv += e[i];
@@ -1489,23 +2057,41 @@ cs8900_pp_read(cs8900_t *dev, uint16_t addr)
             return CHIP_ID;
         case PP_REV:
             return CHIP_REV;
+        case PP_DMASOF:
+            return dev->dma_sof;
+        case PP_DMACOUNT:
+            return cs8900_dma_count_read(dev);
+        case PP_DMABYTES:
+            ret            = dev->dma_bytes;
+            dev->dma_bytes = 0;
+            return ret;
         case PP_RXCOUNT:
             return cs8900_rx_count_read(dev);
         case PP_ISQ:
             return cs8900_isq_read(dev);
         case PP_RXEVENT:
+            if (cs8900_dma_mode(dev) && !cs8900_rx_reports(dev))
+                return 0; /* 5.4.4 */
             return cs8900_rx_report(dev, cs8900_rx_unreported(dev));
         case PP_TXEVENT:
             return cs8900_tx_event_read(dev);
         case PP_BUFEVENT:
             ret = dev->buf_event | REG_BUFEVENT;
+            if (dev->dma_frame) {
+                /* An implied skip of the frames the host holds (5.4.5). */
+                ret |= BUF_RXDMA;
+                dev->dma_report    = 0;
+                dev->dma_committed = 0;
+                cs8900_dma_kick(dev);
+            }
             /* This is how the host learns of a frame still arriving. */
-            if ((dev->buf_event & (BUF_RXDEST | BUF_RX128)) && dev->rx_active) {
+            if ((dev->buf_event & (BUF_RXDEST | BUF_RX128)) && dev->rx_active && !cs8900_dma_mode(dev)) {
                 f = cs8900_rx_newest(dev);
                 if (f == &dev->rx[dev->rx_head])
                     f->known = 1;
             }
             dev->buf_event = 0;
+            cs8900_dma_exit(dev);
             cs8900_irq_update(dev);
             return ret;
         case PP_RXMISS:
@@ -1614,6 +2200,7 @@ cs8900_pp_write(cs8900_t *dev, uint16_t addr, uint16_t val)
         switch (addr) {
             case PP_RXCFG:
                 dev->regs[addr] &= ~RXCFG_SKIP_1;
+                cs8900_dma_config(dev, val);
                 if (val & RXCFG_SKIP_1)
                     cs8900_rx_skip(dev);
                 break;
@@ -1665,8 +2252,13 @@ cs8900_pp_write(cs8900_t *dev, uint16_t addr, uint16_t val)
             cs8900_remap(dev);
             cs8900_irq_update(dev);
             break;
+        case PP_DMACH:
+            cs8900_set_reg(dev, addr, val);
+            if (dev->dma_active && !dev->dma_gap)
+                cs8900_dma_burst(dev);
+            break;
         default:
-            if ((addr == PP_DMACH) || ((addr > PP_MEMBASE + 2) && (addr <= 0x036)) || (addr == PP_EEDATA) ||
+            if (((addr > PP_MEMBASE + 2) && (addr <= 0x036)) || (addr == PP_EEDATA) ||
                 ((addr >= PP_LAF) && (addr < (PP_IA + 6))))
                 cs8900_set_reg(dev, addr, val);
             break;
@@ -2008,6 +2600,7 @@ cs8900_mem_writeb(uint32_t addr, uint8_t val, void *priv)
 static void
 cs8900_defaults(cs8900_t *dev)
 {
+    cs8900_dma_clear(dev);
     timer_disable(&dev->rx_timer);
     timer_disable(&dev->tx_timer);
     timer_disable(&dev->si_timer);
@@ -2043,6 +2636,7 @@ cs8900_defaults(cs8900_t *dev)
     dev->rx_io_pos       = 0;
     dev->rx_mem_pos      = 0;
     dev->rx_active       = 0;
+    dev->rx_short        = 0;
     dev->rx_final        = 0;
     dev->wire_head       = 0;
     dev->wire_count      = 0;
@@ -2122,11 +2716,13 @@ cs8900_setting(const device_t *info, const char *name, int value)
 static void *
 cs8900_init(const device_t *info)
 {
-    static const uint8_t isa_pins[4] = { 10, 11, 12, 5 };
+    static const uint8_t isa_pins[4] = { 10, 11, 12, 5 }; /* table 1 */
+    static const uint8_t isa_drqs[3] = { 5, 6, 7 };       /* table 2 */
     cs8900_t            *dev         = calloc(1, sizeof(cs8900_t));
     uint16_t             base        = cs8900_setting(info, "base", device_get_config_hex16("base"));
     uint8_t              irq         = (uint8_t) cs8900_setting(info, "irq", device_get_config_int("irq"));
     uint32_t             mac         = device_get_config_mac("mac", -1);
+    uint16_t             drq         = 0;
     uint8_t              pin;
 
     dev->board = (uint8_t) info->local;
@@ -2153,6 +2749,8 @@ cs8900_init(const device_t *info)
         else {
             dev->has_memory = 1;
             memcpy(dev->intrq_irq, isa_pins, sizeof(isa_pins));
+            memcpy(dev->dmarq_drq, isa_drqs, sizeof(isa_drqs));
+            drq = cs8900_setting(info, "dma", device_get_config_int("dma"));
         }
     }
     if (mac & 0xff000000) {
@@ -2168,11 +2766,13 @@ cs8900_init(const device_t *info)
         ;
     snprintf(dev->nvr_name, sizeof(dev->nvr_name), "eeprom_%s_%d.nvr", info->internal_name, device_get_instance());
     if (!dev->eight_bit) {
-        cs8900_eeprom_build(dev, base, pin);
+        cs8900_eeprom_build(dev, base, pin, drq);
         cs8900_eeprom_restore(dev);
     }
 
     timer_add(&dev->rx_timer, cs8900_rx_timer, dev, 0);
+    timer_add(&dev->dma_timer, cs8900_dma_timer, dev, 0);
+    timer_add(&dev->stream_timer, cs8900_stream_timer, dev, 0);
     timer_add(&dev->tx_timer, cs8900_tx_timer, dev, 0);
     timer_add(&dev->si_timer, NULL, NULL, 0);
     timer_add(&dev->reset_timer, NULL, NULL, 0);
@@ -2198,6 +2798,7 @@ cs8900_close(void *priv)
 {
     cs8900_t *dev = (cs8900_t *) priv;
 
+    cs8900_dma_clear(dev);
     timer_disable(&dev->rx_timer);
     timer_disable(&dev->tx_timer);
     timer_disable(&dev->si_timer);
@@ -2248,6 +2849,23 @@ static const device_config_t cs8900_isa_config[] = {
             { .description = "IRQ 11", .value = 11 },
             { .description = "IRQ 12", .value = 12 },
             { .description = ""                    }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "dma",
+        .description    = "DMA",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "None",  .value = 0 },
+            { .description = "DMA 5", .value = 5 },
+            { .description = "DMA 6", .value = 6 },
+            { .description = "DMA 7", .value = 7 },
+            { .description = ""                  }
         },
         .bios           = { { 0 } }
     },
