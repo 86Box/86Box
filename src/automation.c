@@ -1053,6 +1053,55 @@ info_mo(strbuf_t *sb, int i)
     info_drive(sb, i, mo_drives[i].image_path);
 }
 
+static void
+info_removable_kind(strbuf_t *sb, const char *kind)
+{
+    /* sb always has the { of the object, or a kind before this one. */
+    sb_printf(sb, "%s\"%s\":{", (sb->buf[sb->len - 1] == '{') ? "" : ",", kind);
+}
+
+static void
+info_removable_type(strbuf_t *sb, int i, const char *vendor, const char *type)
+{
+    char name[64];
+
+    snprintf(name, sizeof(name), "%s%s%s", vendor, vendor[0] ? " " : "", type);
+    sb_printf(sb, "%s\"%d\":", (sb->buf[sb->len - 1] == '{') ? "" : ",", i);
+    sb_json_string(sb, name);
+}
+
+/* The type of each drive that `fdd`, `cd`, `rdisk` and `mo` can use, with a
+   disk in it or not. Removable and M.O. drives have no internal names. */
+static void
+info_removable_drives(strbuf_t *sb)
+{
+    sb_printf(sb, "{");
+    info_removable_kind(sb, "floppy");
+    for (int i = 0; i < FDD_NUM; i++) {
+        if (fdd_get_type(&drives[i]) != 0)
+            info_removable_type(sb, i, "", fdd_get_internal_name(fdd_get_type(&drives[i])));
+    }
+    sb_printf(sb, "}");
+    info_removable_kind(sb, "cdrom");
+    for (int i = 0; i < CDROM_NUM; i++) {
+        if (cdrom[i].bus_type != CDROM_BUS_DISABLED)
+            info_removable_type(sb, i, "", cdrom_get_internal_name(cdrom[i].type));
+    }
+    sb_printf(sb, "}");
+    info_removable_kind(sb, "rdisk");
+    for (int i = 0; i < RDISK_NUM; i++) {
+        if (rdisk_drives[i].bus_type != RDISK_BUS_DISABLED)
+            info_removable_type(sb, i, rdisk_drive_types[rdisk_drives[i].type].vendor, rdisk_drive_types[rdisk_drives[i].type].model);
+    }
+    sb_printf(sb, "}");
+    info_removable_kind(sb, "mo");
+    for (int i = 0; i < MO_NUM; i++) {
+        if (mo_drives[i].bus_type != MO_BUS_DISABLED)
+            info_removable_type(sb, i, mo_drive_types[mo_drives[i].type].vendor, mo_drive_types[mo_drives[i].type].model);
+    }
+    sb_printf(sb, "}}");
+}
+
 static int
 info_has_pccard(int i)
 {
@@ -1150,6 +1199,7 @@ static const info_part_t info_parts[] = {
     INFO_VALUE(sound),
     INFO_VALUE(power_button),
     INFO_LIST(hdd, HDD_NUM),
+    INFO_VALUE(removable_drives),
     INFO_LIST(floppy, FDD_NUM),
     INFO_LIST(cdrom, CDROM_NUM),
     INFO_LIST(rdisk, RDISK_NUM),
@@ -1196,7 +1246,8 @@ info_part(strbuf_t *sb, const info_part_t *part)
     sb_printf(sb, "]");
 }
 
-/* One field of an item of a list; 0 if it has no such field. */
+/* One field of an item of a list, or of a single value (i is not used then);
+   0 if it has no such field. */
 static int
 info_field(strbuf_t *sb, const info_part_t *part, int i, const char *field)
 {
@@ -1205,7 +1256,10 @@ info_field(strbuf_t *sb, const info_part_t *part, int i, const char *field)
     const cJSON *value;
     char        *text  = NULL;
 
-    part->item(&item, i);
+    if (part->value)
+        part->value(&item);
+    else
+        part->item(&item, i);
     json  = cJSON_ParseWithLength(item.buf, item.len);
     value = cJSON_GetObjectItemCaseSensitive(json, field);
     if (value)
@@ -1232,13 +1286,13 @@ cmd_info(void)
     sb_printf(&resp, "}");
 }
 
-/* info <part>, info <list>[<n>] or info <list>[<n>].<field>: only collects
-   what was asked for. */
+/* info <part>, info <part>.<field>, info <list>[<n>] or
+   info <list>[<n>].<field>: only collects what was asked for. */
 static void
 cmd_info_part(const char *path)
 {
     const info_part_t *part = NULL;
-    const size_t       len  = strcspn(path, "[");
+    const size_t       len  = strcspn(path, "[.");
     const char        *p    = path + len;
     char               msg[512];
     char              *end;
@@ -1266,11 +1320,23 @@ cmd_info_part(const char *path)
         return;
     }
 
+    if (part->value && (p[0] == '.') && (p[1] != '\0')) {
+        resp.len = 0;
+        sb_printf(&resp, "{\"ok\":true,\"value\":");
+        if (info_field(&resp, part, 0, p + 1))
+            sb_printf(&resp, "}");
+        else {
+            snprintf(msg, sizeof(msg), "no such field in %s", part->name);
+            respond_error(msg);
+        }
+        return;
+    }
+
     /* [<n>], then the end or .<field> */
     n = strtol(p + 1, &end, 10);
-    if (part->value || (p[1] < '0') || (p[1] > '9') || (end[0] != ']') ||
+    if (part->value || (p[0] != '[') || (p[1] < '0') || (p[1] > '9') || (end[0] != ']') ||
         ((end[1] != '\0') && ((end[1] != '.') || (end[2] == '\0')))) {
-        respond_error("usage: info [<part> | <list>[<n>] | <list>[<n>].<field>]");
+        respond_error("usage: info [<part> | <part>.<field> | <list>[<n>] | <list>[<n>].<field>]");
         return;
     }
 
