@@ -87,6 +87,7 @@ typedef struct ncr53c400_t {
     uint8_t pos_regs[8];
 
     pc_timer_t timer;
+    pc_timer_t resel_timer;
 } ncr53c400_t;
 
 #ifdef ENABLE_NCR53C400_LOG
@@ -123,6 +124,29 @@ ncr53c400_irq_enable(void *priv, void *ext_priv, int state)
             ncr5380_irq(ncr, state);
     }
     return 1;
+}
+
+/* A target has disconnected: reselect after a delay that stands for its seek. */
+static void
+ncr53c400_disconnected(void *priv)
+{
+    ncr53c400_t *ncr400 = (ncr53c400_t *) priv;
+
+    if (!timer_is_enabled(&ncr400->resel_timer))
+        timer_on_auto(&ncr400->resel_timer, 1000.0);
+}
+
+static void
+ncr53c400_resel_callback(void *priv)
+{
+    ncr53c400_t *ncr400 = (ncr53c400_t *) priv;
+    ncr_t       *ncr    = &ncr400->ncr;
+    int          ret    = scsi_bus_reselect(&ncr->scsibus);
+
+    if (ret > 0)
+        ncr5380_sel_check(ncr);
+    if (ret >= 0)
+        timer_on_auto(&ncr400->resel_timer, 100.0);
 }
 
 static void
@@ -864,6 +888,7 @@ ncr53c400_init(const device_t *info)
             ncr400->base     = device_get_config_hex16("base");
             ncr400->irq_config = device_get_config_hex16("irq");
             ncr400->zero_wait  = device_get_config_int("zero_wait");
+            scsi_bus->disc_allowed = device_get_config_int("disconnect");
             /* JP3 open on real hardware = polling mode, no IRQ line driven. */
             ncr->irq = (ncr400->irq_config != 0xf0) ? ((ncr400->irq_config >> 5) & 7) : -1;
 
@@ -897,6 +922,8 @@ ncr53c400_init(const device_t *info)
     ncr400->status_ctrl             = 0x00;
     ncr400->buffer_host_pos         = 128;
     timer_add(&ncr400->timer, ncr53c400_callback, ncr400, 0);
+    scsi_bus->disconnected          = ncr53c400_disconnected;
+    timer_add(&ncr400->resel_timer, ncr53c400_resel_callback, ncr400, 0);
 
     scsi_bus_set_speed(ncr->bus, 5000000.0);
     scsi_bus->speed = 0.2;
@@ -1175,6 +1202,17 @@ static const device_config_t t130b_config[] = {
     {
         .name           = "zero_wait",
         .description    = "Zero wait state",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "disconnect",
+        .description    = "Targets disconnect before data",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,

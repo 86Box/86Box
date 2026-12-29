@@ -403,6 +403,8 @@
 #define STATE_SELECT                  6
 #define STATE_MESSAGEOUT              7
 #define STATE_MESSAGE_ID              8
+#define STATE_RESELECT                9
+#define STATE_RESELECTED              10
 
 #define PIO_TX_BUS                    0
 #define DMA_IN_TX_BUS                 1
@@ -505,6 +507,16 @@ typedef struct scsi_device_t {
     void               (*command_stop)(scsi_common_t *sc);
 } scsi_device_t;
 
+/* A command whose target has disconnected, kept until the target reselects. */
+typedef struct scsi_nexus_t {
+    uint8_t  active;
+    uint8_t  msglun;
+    uint8_t  host_mask;
+    uint8_t  command[16];
+    uint32_t phase;
+    double   period;
+} scsi_nexus_t;
+
 typedef struct scsi_bus_t {
     uint8_t            data;
     uint8_t            msglun;
@@ -543,6 +555,16 @@ typedef struct scsi_bus_t {
 
     void              *priv;
     void               (*timer)(void *priv, double period);
+
+    /* Disconnect and reselection, only for controllers that set disc_allowed. */
+    uint8_t            disc_allowed;
+    uint8_t            disc_priv;      /* this command's IDENTIFY granted disconnect */
+    uint8_t            msgin;          /* byte for the next MESSAGE IN */
+    uint8_t            host_mask;      /* initiator ID bit, from the selection */
+    int                resel_stage;    /* 1 DISCONNECT being sent, 3 IDENTIFY after reselection */
+    uint32_t           saved_phase;
+    scsi_nexus_t       nexus[8];
+    void               (*disconnected)(void *priv);
 } scsi_bus_t;
 
 /* These are based on the INQUIRY values. */
@@ -577,6 +599,7 @@ extern void    scsi_reset(void);
 extern uint8_t scsi_get_bus(void);
 extern int     scsi_bus_read(scsi_bus_t *scsi_bus);
 extern void    scsi_bus_update(scsi_bus_t *scsi_bus, int bus);
+extern int     scsi_bus_reselect(scsi_bus_t *scsi_bus);
 
 extern void    scsi_bus_set_speed(uint8_t bus, double speed);
 extern double  scsi_bus_get_speed(uint8_t bus);

@@ -309,7 +309,7 @@ scsi_bus_read(scsi_bus_t *scsi_bus)
                 case SCSI_PHASE_MESSAGE_IN:
                     scsi_device_log("Message In.\n");
                     scsi_bus->state = STATE_MESSAGEIN;
-                    scsi_bus->bus_out = (scsi_bus->bus_out & ~BUS_DATAMASK) | BUS_SETDATA(0) | BUS_DBP;
+                    scsi_bus->bus_out = (scsi_bus->bus_out & ~BUS_DATAMASK) | BUS_SETDATA(scsi_bus->msgin) | BUS_DBP;
                     break;
                 case SCSI_PHASE_MESSAGE_OUT:
                     scsi_device_log("Message Out.\n");
@@ -358,6 +358,9 @@ scsi_bus_update(scsi_bus_t *scsi_bus, int bus)
                 if ((scsi_bus->target_id != (uint8_t) -1) && scsi_device_present(&scsi_devices[scsi_bus->bus_device][scsi_bus->target_id])) {
                     scsi_bus->bus_out |= BUS_BSY;
                     scsi_bus->state = STATE_SELECT;
+                    scsi_bus->host_mask   = sel_data & ~(1 << scsi_bus->target_id);
+                    scsi_bus->disc_priv   = 0;
+                    scsi_bus->resel_stage = 0;
                     scsi_device_log("Select - target ID = %i, moving to state = %d.\n", scsi_bus->target_id, scsi_bus->state);
                 } else {
                     scsi_device_log("Device not found at ID %i, Current Bus BSY=%02x\n", scsi_bus->target_id, scsi_bus->bus_out);
@@ -429,7 +432,15 @@ scsi_bus_update(scsi_bus_t *scsi_bus, int bus)
                             scsi_device_log("SCSI ID %i: command 0x%02x for p = %lf, update = %lf, len = %i, dmamode = %x\n", scsi_bus->target_id, scsi_bus->command[0], scsi_device_get_callback(dev), scsi_bus->period, dev->buffer_length, scsi_bus->tx_mode);
                         }
                     }
-                    scsi_bus->bus_phase = dev->phase;
+                    if (scsi_bus->disc_allowed && scsi_bus->disc_priv && (dev->status == SCSI_STATUS_OK) &&
+                        ((dev->phase == SCSI_PHASE_DATA_IN) || (dev->phase == SCSI_PHASE_DATA_OUT))) {
+                        /* Disconnect before the data phase; it resumes after reselection. */
+                        scsi_bus->saved_phase = dev->phase;
+                        scsi_bus->msgin       = 0x04;
+                        scsi_bus->resel_stage = 1;
+                        scsi_bus->bus_phase   = SCSI_PHASE_MESSAGE_IN;
+                    } else
+                        scsi_bus->bus_phase = dev->phase;
                 }
             }
             break;
@@ -501,8 +512,32 @@ scsi_bus_update(scsi_bus_t *scsi_bus, int bus)
         case STATE_MESSAGEIN:
             if ((bus & BUS_ACK) && !(scsi_bus->bus_in & BUS_ACK)) {
                 scsi_bus->bus_out &= ~BUS_REQ;
-                scsi_bus->bus_phase = BUS_IDLE;
-                scsi_bus->wait_data = 4;
+                scsi_bus->msgin    = 0;
+                if (scsi_bus->resel_stage == 3) {
+                    /* IDENTIFY taken after reselection: resume the saved data phase. */
+                    scsi_bus->resel_stage    = 0;
+                    scsi_bus->command_issued = 1;
+                    scsi_bus->bus_phase      = scsi_bus->saved_phase;
+                    scsi_bus->clear_req      = 3;
+                    scsi_bus->wait_data      = 4;
+                } else {
+                    scsi_bus->bus_phase = BUS_IDLE;
+                    scsi_bus->wait_data = 4;
+                    if (scsi_bus->resel_stage == 1) {
+                        scsi_nexus_t *nx = &scsi_bus->nexus[scsi_bus->target_id & 7];
+
+                        scsi_bus->resel_stage    = 0;
+                        scsi_bus->command_issued = 0;
+                        nx->active    = 1;
+                        nx->msglun    = scsi_bus->msglun;
+                        nx->host_mask = scsi_bus->host_mask;
+                        nx->phase     = scsi_bus->saved_phase;
+                        nx->period    = scsi_bus->period;
+                        memcpy(nx->command, scsi_bus->command, sizeof(nx->command));
+                        if (scsi_bus->disconnected)
+                            scsi_bus->disconnected(scsi_bus->priv);
+                    }
+                }
             }
             break;
         case STATE_MESSAGEOUT:
@@ -511,8 +546,10 @@ scsi_bus_update(scsi_bus_t *scsi_bus, int bus)
                 msglen                         = scsi_bus->msgout_expected ? scsi_bus->msgout_expected : scsi_device_get_msg(scsi_bus->msgout, scsi_bus->msgout_pos);
                 if (scsi_bus->msgout_pos >= msglen) {
                     scsi_bus->msgout_expected = 0;
-                    if ((scsi_bus->msgout[0] & (0x80 | 0x20)) == 0x80)
-                        scsi_bus->msglun = scsi_bus->msgout[0] & 7;
+                    if ((scsi_bus->msgout[0] & (0x80 | 0x20)) == 0x80) {
+                        scsi_bus->msglun    = scsi_bus->msgout[0] & 7;
+                        scsi_bus->disc_priv = !!(scsi_bus->msgout[0] & 0x40);
+                    }
 
                     scsi_bus->bus_out &= ~BUS_REQ;
                     scsi_bus->state = STATE_MESSAGE_ID;
@@ -530,10 +567,62 @@ scsi_bus_update(scsi_bus_t *scsi_bus, int bus)
             }
             break;
 
+        case STATE_RESELECT:
+            /* The initiator answers with BSY; the target then holds BSY and drops SEL. */
+            if (bus & BUS_BSY) {
+                scsi_bus->bus_out = BUS_BSY | BUS_IO;
+                scsi_bus->state   = STATE_RESELECTED;
+            }
+            break;
+        case STATE_RESELECTED:
+            if (!(bus & BUS_BSY) && (scsi_bus->resel_stage != 3)) {
+                scsi_bus->msgin       = 0x80 | scsi_bus->msglun;
+                scsi_bus->resel_stage = 3;
+                scsi_bus->bus_phase   = SCSI_PHASE_MESSAGE_IN;
+                scsi_bus->clear_req   = 3;
+                scsi_bus->wait_data   = 4;
+            }
+            break;
+
         default:
             break;
     }
 
     scsi_bus->bus_in = bus;
+}
+
+/* Reselect the initiator for one disconnected command: 1 done, 0 bus busy (try again),
+   -1 nothing pending. */
+int
+scsi_bus_reselect(scsi_bus_t *scsi_bus)
+{
+    scsi_nexus_t *nx = NULL;
+    int           id = 0;
+
+    for (id = 0; id < 8; id++)
+        if (scsi_bus->nexus[id].active) {
+            nx = &scsi_bus->nexus[id];
+            break;
+        }
+    if (nx == NULL)
+        return -1;
+    /* The target lets go of the bus by itself, whether or not the host reads the status. */
+    while (scsi_bus->wait_data && (scsi_bus->bus_phase & BUS_IDLE))
+        scsi_bus_read(scsi_bus);
+    if ((scsi_bus->state != STATE_IDLE) || (scsi_bus->bus_out & BUS_BSY))
+        return 0;
+
+    nx->active            = 0;
+    scsi_bus->target_id   = id;
+    scsi_bus->msglun      = nx->msglun;
+    scsi_bus->host_mask   = nx->host_mask;
+    scsi_bus->saved_phase = nx->phase;
+    scsi_bus->period      = nx->period;
+    scsi_bus->data_pos    = 0;
+    memcpy(scsi_bus->command, nx->command, sizeof(scsi_bus->command));
+    scsi_bus->clear_req = scsi_bus->wait_data = scsi_bus->wait_complete = 0;
+    scsi_bus->bus_out   = BUS_SEL | BUS_IO | BUS_SETDATA(((1 << scsi_bus->target_id) | scsi_bus->host_mask));
+    scsi_bus->state     = STATE_RESELECT;
+    return 1;
 }
 
