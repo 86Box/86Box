@@ -2963,12 +2963,13 @@ codegen_link_call(codeblock_t *block, const void *dest, int is_local)
         link_short_clear(block);
 }
 
-/*A store of size bytes to p, in cpu_state or not, is about to be emitted*/
+/*A store of size bytes to p, in cpu_state or not, is about to be emitted. CS's
+  fields are stored by load_cs_rm(), which does what is left to do for them*/
 void
 codegen_link_store(codeblock_t *block, const void *p, int size)
 {
 #        define LINK_IN(first, last) (((uintptr_t) p + size > (uintptr_t) &cpu_state.first) && ((uintptr_t) p < (uintptr_t) (&cpu_state.last + 1)))
-    if (LINK_IN(seg_cs, seg_gs) || LINK_IN(npxc, npxc) || LINK_IN(eflags, eflags) || LINK_IN(CR0, CR0) || LINK_IN(abrt, _smi_line))
+    if (LINK_IN(seg_ds, seg_gs) || LINK_IN(npxc, npxc) || LINK_IN(eflags, eflags) || LINK_IN(CR0, CR0) || LINK_IN(abrt, _smi_line))
         link_short_clear(block);
 #        undef LINK_IN
 }
