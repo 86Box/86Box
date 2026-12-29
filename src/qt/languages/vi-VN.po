@@ -3238,47 +3238,11 @@ msgstr ""
 msgid "BIOS file"
 msgstr "Tập tin BIOS"
 
-msgid "BIOS file (ROM #1)"
-msgstr "Tập tin BIOS (ROM #1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "Tập tin BIOS (ROM #2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "Tập tin BIOS (ROM #3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "Tập tin BIOS (ROM #4)"
-
 msgid "BIOS address"
 msgstr "Địa chỉ BIOS"
 
-msgid "BIOS address (ROM #1)"
-msgstr "Địa chỉ BIOS (ROM #1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "Địa chỉ BIOS (ROM #2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "Địa chỉ BIOS (ROM #3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "Địa chỉ BIOS (ROM #4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "Kích hoạt ghi ROM mở rộng BIOS"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "Kích hoạt ghi ROM mở rộng BIOS (ROM #1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "Kích hoạt ghi ROM mở rộng BIOS (ROM #2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "Kích hoạt ghi ROM mở rộng BIOS (ROM #3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "Kích hoạt ghi ROM mở rộng BIOS (ROM #4)"
 
 msgid "Linear framebuffer base"
 msgstr "Địa chỉ cơ sở framebuffer tuyến tính"
@@ -3331,17 +3295,29 @@ msgstr "Đảo ngược màu sắc"
 msgid "BIOS size"
 msgstr "Kích thước BIOS"
 
-msgid "BIOS size (ROM #1)"
-msgstr "Kích thước BIOS (ROM #1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "Kích thước BIOS (ROM #2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "Kích thước BIOS (ROM #3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "Kích thước BIOS (ROM #4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "Map C0000-C7FFF dưới dạng UMB"

@@ -3237,47 +3237,11 @@ msgstr "Emular o atraso do cabo MIDI"
 msgid "BIOS file"
 msgstr "Arquivo do BIOS"
 
-msgid "BIOS file (ROM #1)"
-msgstr "Arquivo do BIOS (ROM nº 1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "Arquivo do BIOS (ROM nº 2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "Arquivo do BIOS (ROM nº 3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "Arquivo do BIOS (ROM nº 4)"
-
 msgid "BIOS address"
 msgstr "Endereço do BIOS"
 
-msgid "BIOS address (ROM #1)"
-msgstr "Endereço do BIOS (ROM nº 1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "Endereço do BIOS (ROM nº 2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "Endereço do BIOS (ROM nº 3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "Endereço do BIOS (ROM nº 4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "Habilitar gravações na ROM de extensão do BIOS"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "Habilitar gravações na ROM de extensão do BIOS (ROM nº 1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "Habilitar gravações na ROM de extensão do BIOS (ROM nº 2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "Habilitar gravações na ROM de extensão do BIOS (ROM nº 3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "Habilitar gravações na ROM de extensão do BIOS (ROM nº 4)"
 
 msgid "Linear framebuffer base"
 msgstr "Base do framebuffer linear"
@@ -3330,17 +3294,29 @@ msgstr "Inverter cores"
 msgid "BIOS size"
 msgstr "Tamanho do BIOS"
 
-msgid "BIOS size (ROM #1)"
-msgstr "Tamanho do BIOS (ROM nº 1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "Tamanho do BIOS (ROM nº 2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "Tamanho do BIOS (ROM nº 3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "Tamanho do BIOS (ROM nº 4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "Mapear C0000-C7FFF como UMB"

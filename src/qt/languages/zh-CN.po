@@ -3254,47 +3254,11 @@ msgstr "模拟 MIDI 线缆延迟"
 msgid "BIOS file"
 msgstr "BIOS 文件"
 
-msgid "BIOS file (ROM #1)"
-msgstr "BIOS 文件 (ROM 1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "BIOS 文件 (ROM 2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "BIOS 文件 (ROM 3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "BIOS 文件 (ROM 4)"
-
 msgid "BIOS address"
 msgstr "BIOS 地址"
 
-msgid "BIOS address (ROM #1)"
-msgstr "BIOS 地址 (ROM 1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "BIOS 地址 (ROM 2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "BIOS 地址 (ROM 3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "BIOS地址 (ROM 4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "启用 BIOS 扩展 ROM 写入功能"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "启用 BIOS 扩展 ROM 写入功能 (ROM 1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "启用 BIOS 扩展 ROM 写入功能 (ROM 2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "启用 BIOS 扩展 ROM 写入功能 (ROM 3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "启用 BIOS 扩展 ROM 写入功能 (ROM 4)"
 
 msgid "Linear framebuffer base"
 msgstr "线性帧缓冲基址"
@@ -3347,17 +3311,29 @@ msgstr "反转颜色"
 msgid "BIOS size"
 msgstr "BIOS 大小"
 
-msgid "BIOS size (ROM #1)"
-msgstr "BIOS 大小 (ROM 1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "BIOS 大小 (ROM 2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "BIOS 大小 (ROM 3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "BIOS 大小 (ROM 4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "将 C0000-C7FFF 映射为 UMB"

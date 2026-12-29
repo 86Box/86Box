@@ -3261,47 +3261,11 @@ msgstr "Эмулировать задержку MIDI-кабеля"
 msgid "BIOS file"
 msgstr "Файл BIOS"
 
-msgid "BIOS file (ROM #1)"
-msgstr "Файл BIOS (ПЗУ № 1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "Файл BIOS (ПЗУ № 2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "Файл BIOS (ПЗУ № 3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "Файл BIOS (ПЗУ № 4)"
-
 msgid "BIOS address"
 msgstr "Адрес BIOS"
 
-msgid "BIOS address (ROM #1)"
-msgstr "Адрес BIOS (ПЗУ № 1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "Адрес BIOS (ПЗУ № 2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "Адрес BIOS (ПЗУ № 3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "Адрес BIOS (ПЗУ № 4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "Разрешить запись в ПЗУ расширения BIOS"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "Разрешить запись в ПЗУ расширения BIOS (ПЗУ № 1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "Разрешить запись в ПЗУ расширения BIOS (ПЗУ № 2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "Разрешить запись в ПЗУ расширения BIOS (ПЗУ № 3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "Разрешить запись в ПЗУ расширения BIOS (ПЗУ № 4)"
 
 msgid "Linear framebuffer base"
 msgstr "Линейный фреймбуфер"
@@ -3354,17 +3318,29 @@ msgstr "Инвертировать цвета"
 msgid "BIOS size"
 msgstr "Размер BIOS"
 
-msgid "BIOS size (ROM #1)"
-msgstr "Размер BIOS (ПЗУ № 1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "Размер BIOS (ПЗУ № 2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "Размер BIOS (ПЗУ № 3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "Размер BIOS (ПЗУ № 4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "Отображение C0000-C7FFF в качестве UMB"

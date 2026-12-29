@@ -3270,47 +3270,11 @@ msgstr ""
 msgid "BIOS file"
 msgstr "BIOS 파일"
 
-msgid "BIOS file (ROM #1)"
-msgstr "BIOS 파일 (ROM 1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "BIOS 파일 (ROM 2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "BIOS 파일 (ROM 3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "BIOS 파일 (ROM 4)"
-
 msgid "BIOS address"
 msgstr "BIOS 주소"
 
-msgid "BIOS address (ROM #1)"
-msgstr "BIOS 주소 (ROM 1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "BIOS 주소 (ROM 2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "BIOS 주소 (ROM 3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "BIOS 주소 (ROM 4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "BIOS 확장 ROM 쓰기 활성화"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "BIOS 확장 ROM 쓰기 활성화 (ROM 1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "BIOS 확장 ROM 쓰기 활성화 (ROM 2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "BIOS 확장 ROM 쓰기 활성화 (ROM 3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "BIOS 확장 ROM 쓰기 활성화 (ROM 4)"
 
 msgid "Linear framebuffer base"
 msgstr "선형 프레임버퍼의 기본 주소"
@@ -3363,17 +3327,29 @@ msgstr "색상 반전"
 msgid "BIOS size"
 msgstr "BIOS 크기"
 
-msgid "BIOS size (ROM #1)"
-msgstr "BIOS 크기 (ROM 1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "BIOS 크기 (ROM 2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "BIOS 크기 (ROM 3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "BIOS 크기 (ROM 4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "C0000-C7FFF를 UMB로 매핑하기"

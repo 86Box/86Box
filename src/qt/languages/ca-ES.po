@@ -3251,47 +3251,11 @@ msgstr "Emula el retard del cable MIDI"
 msgid "BIOS file"
 msgstr "Fitxer de la BIOS"
 
-msgid "BIOS file (ROM #1)"
-msgstr "Fitxer de la BIOS (ROM núm. 1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "Fitxer de la BIOS (ROM núm. 2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "Fitxer de la BIOS (ROM núm. 3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "Fitxer de la BIOS (ROM núm. 4)"
-
 msgid "BIOS address"
 msgstr "Adreça de la BIOS"
 
-msgid "BIOS address (ROM #1)"
-msgstr "Adreça de la BIOS (ROM núm. 1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "Adreça de la BIOS (ROM núm. 2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "Adreça de la BIOS (ROM núm. 3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "Adreça de la BIOS (ROM núm. 4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "Activa l'escriptura per a la ROM d'extensió de la BIOS"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "Activa l'escriptura per a la ROM d'extensió de la BIOS (ROM núm. 1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "Activa l'escriptura per a la ROM d'extensió de la BIOS (ROM núm. 2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "Activa l'escriptura per a la ROM d'extensió de la BIOS (ROM núm. 3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "Activa l'escriptura per a la ROM d'extensió de la BIOS (ROM núm. 4)"
 
 msgid "Linear framebuffer base"
 msgstr "Base del búfer lineal de pantalla"
@@ -3344,17 +3308,29 @@ msgstr "Inverteix colors"
 msgid "BIOS size"
 msgstr "Mida de la BIOS"
 
-msgid "BIOS size (ROM #1)"
-msgstr "Mida de la BIOS (ROM núm. 1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "Mida de la BIOS (ROM núm. 2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "Mida de la BIOS (ROM núm. 3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "Mida de la BIOS (ROM núm. 4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "Mapeja C0000-C7FFF com a UMB"

@@ -3333,47 +3333,11 @@ msgstr ""
 msgid "BIOS file"
 msgstr "BIOS dosyası"
 
-msgid "BIOS file (ROM #1)"
-msgstr "BIOS dosyası (ROM #1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "BIOS dosyası (ROM #2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "BIOS dosyası (ROM #3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "BIOS dosyası (ROM #4)"
-
 msgid "BIOS address"
 msgstr "BIOS adresi"
 
-msgid "BIOS address (ROM #1)"
-msgstr "BIOS adresi (ROM #1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "BIOS adresi (ROM #2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "BIOS adresi (ROM #3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "BIOS adresi (ROM #4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "BIOS uzantı ROM yazımlarını etkinleştir"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "BIOS uzantı ROM yazımlarını etkinleştir (ROM #1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "BIOS uzantı ROM yazımlarını etkinleştir (ROM #2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "BIOS uzantı ROM yazımlarını etkinleştir (ROM #3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "BIOS uzantı ROM yazımlarını etkinleştir (ROM #4)"
 
 msgid "Linear framebuffer base"
 msgstr "Doğrusal çerçeve arabelleği baz adresi"
@@ -3426,17 +3390,29 @@ msgstr "Renkleri tersine çevir"
 msgid "BIOS size"
 msgstr "BIOS boyutu"
 
-msgid "BIOS size (ROM #1)"
-msgstr "BIOS boyutu (ROM #1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "BIOS boyutu (ROM #2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "BIOS boyutu (ROM #3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "BIOS boyutu (ROM #4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "C0000-C7FFF'yi UMB olarak eşle"

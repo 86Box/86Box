@@ -197,7 +197,7 @@ test_open(void)
 
     /* The same file is not opened twice. */
     logged = 0;
-    CHECK(nand_open(&nand_part_4mb, 2, IMAGE) == NULL);
+    CHECK((nand_open(&nand_part_4mb, 2, IMAGE) == NULL) && (errno == EBUSY));
     CHECK(logged == 1);
 
     /* An existing one is kept, but only with the right size. */
@@ -212,7 +212,7 @@ test_open(void)
     nand_close(nand);
     CHECK(file_byte((16383L * 528) + 3) == 0x42);
     logged = 0;
-    CHECK(nand_open(&nand_part_8mb, 2, IMAGE) == NULL);
+    CHECK((nand_open(&nand_part_8mb, 2, IMAGE) == NULL) && (errno == EINVAL));
     CHECK(logged == 1);
     nand = nand_open(&nand_part_4mb, 2, IMAGE);
     CHECK(nand != NULL);
@@ -234,8 +234,8 @@ test_open(void)
     /* What cannot be. */
     CHECK(nand_open(&nand_part_4mb, 0, IMAGE) == NULL);
     CHECK(nand_open(&nand_part_4mb, NAND_MAX_CHIPS + 1, IMAGE) == NULL);
-    CHECK(nand_open(&nand_part_4mb, 1, "") == NULL);
-    CHECK(nand_open(&nand_part_4mb, 1, "no/such/directory.img") == NULL);
+    CHECK((nand_open(&nand_part_4mb, 1, "") == NULL) && (errno == EINVAL));
+    CHECK((nand_open(&nand_part_4mb, 1, "no/such/directory.img") == NULL) && (errno == ENOENT));
     fp = fopen(IMAGE, "rb");
     CHECK(fp == NULL);
     nand_close(NULL);

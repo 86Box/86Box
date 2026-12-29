@@ -3213,47 +3213,11 @@ msgstr "Emulovať oneskorenie MIDI kábla"
 msgid "BIOS file"
 msgstr "Súbor BIOS"
 
-msgid "BIOS file (ROM #1)"
-msgstr "Súbor BIOS (ROM 1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "Súbor BIOS (ROM 2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "Súbor BIOS (ROM 3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "Súbor BIOS (ROM 4)"
-
 msgid "BIOS address"
 msgstr "Adresa BIOS"
 
-msgid "BIOS address (ROM #1)"
-msgstr "Adresa BIOS (ROM 1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "Adresa BIOS (ROM 2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "Adresa BIOS (ROM 3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "Adresa BIOS (ROM 4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "Povolenie zápisu do pamäte ROM s rozšírením BIOS"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "Povolenie zápisu do pamäte ROM s rozšírením BIOS (ROM 1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "Povolenie zápisu do pamäte ROM s rozšírením BIOS (ROM 2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "Povolenie zápisu do pamäte ROM s rozšírením BIOS (ROM 3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "Povolenie zápisu do pamäte ROM s rozšírením BIOS (ROM 4)"
 
 msgid "Linear framebuffer base"
 msgstr "Začiatok lineárneho framebufferu"
@@ -3306,17 +3270,29 @@ msgstr "Invertovanie farieb"
 msgid "BIOS size"
 msgstr "Veľkosť BIOS"
 
-msgid "BIOS size (ROM #1)"
-msgstr "Veľkosť BIOS (ROM 1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "Veľkosť BIOS (ROM 2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "Veľkosť BIOS (ROM 3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "Veľkosť BIOS (ROM 4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "Mapa C0000-C7FFF ako UMB"

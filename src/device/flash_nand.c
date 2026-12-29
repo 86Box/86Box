@@ -608,22 +608,28 @@ nand_open(const nand_part_t *part, int chips, const char *path)
     FILE   *fp;
     int64_t size;
     int64_t right;
+    int     err;
 
-    if (!nand_is_supported(part, chips) || (path == NULL) || (path[0] == '\0'))
+    if (!nand_is_supported(part, chips) || (path == NULL) || (path[0] == '\0')) {
+        errno = EINVAL;
         return NULL;
+    }
 
     /* Two arrays in one file would destroy each other's contents. Only the
        names are compared, as for the other images. */
     for (nand = nand_arrays; nand != NULL; nand = nand->next) {
         if (!strcmp(nand->path, path)) {
             pclog("NAND: %s is already in use\n", path);
+            errno = EBUSY;
             return NULL;
         }
     }
 
     fp = plat_fopen(path, "rb+");
     if (fp == NULL) {
-        pclog("NAND: cannot open %s for writing\n", path);
+        err = errno;
+        pclog("NAND: cannot open %s for writing: %s\n", path, strerror(err));
+        errno = err;
         return NULL;
     }
 
@@ -631,12 +637,15 @@ nand_open(const nand_part_t *part, int chips, const char *path)
     fseeko64(fp, 0, SEEK_END);
     size  = ftello64(fp);
     right = nand_file_size(part, chips);
-    if (size == right)
+    err   = EINVAL;
+    if (size == right) {
         nand = nand_attach(part, chips, fp);
-    else
+        err  = errno;
+    } else
         pclog("NAND: %s has %" PRIi64 " bytes instead of %" PRIi64 "\n", path, size, right);
     if (nand == NULL) {
         fclose(fp);
+        errno = err;
         return NULL;
     }
 

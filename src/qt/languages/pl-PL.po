@@ -3277,47 +3277,11 @@ msgstr ""
 msgid "BIOS file"
 msgstr "Plik BIOS"
 
-msgid "BIOS file (ROM #1)"
-msgstr "Plik BIOS (ROM nr 1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "Plik BIOS (ROM nr 2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "Plik BIOS (ROM nr 3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "Plik BIOS (ROM nr 4)"
-
 msgid "BIOS address"
 msgstr "Adres BIOS"
 
-msgid "BIOS address (ROM #1)"
-msgstr "Adres BIOS (ROM nr 1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "Adres BIOS (ROM nr 2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "Adres BIOS (ROM nr 3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "Adres BIOS (ROM nr 4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "Włącz zapis do pamięci ROM rozszerzenia BIOS"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "Włącz zapis do pamięci ROM rozszerzenia BIOS (ROM nr 1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "Włącz zapis do pamięci ROM rozszerzenia BIOS (ROM nr 2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "Włącz zapis do pamięci ROM rozszerzenia BIOS (ROM nr 3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "Włącz zapis do pamięci ROM rozszerzenia BIOS (ROM nr 4)"
 
 msgid "Linear framebuffer base"
 msgstr "Adres bazowy liniowego buforu ramki"
@@ -3370,17 +3334,29 @@ msgstr "Odwracanie kolorów"
 msgid "BIOS size"
 msgstr "Rozmiar BIOS-u"
 
-msgid "BIOS size (ROM #1)"
-msgstr "Rozmiar BIOS-u (ROM nr 1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "Rozmiar BIOS-u (ROM nr 2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "Rozmiar BIOS-u (ROM nr 3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "Rozmiar BIOS-u (ROM nr 4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "Mapowanie C0000-C7FFF jako UMB"

@@ -3187,46 +3187,10 @@ msgstr ""
 msgid "BIOS file"
 msgstr ""
 
-msgid "BIOS file (ROM #1)"
-msgstr ""
-
-msgid "BIOS file (ROM #2)"
-msgstr ""
-
-msgid "BIOS file (ROM #3)"
-msgstr ""
-
-msgid "BIOS file (ROM #4)"
-msgstr ""
-
 msgid "BIOS address"
 msgstr ""
 
-msgid "BIOS address (ROM #1)"
-msgstr ""
-
-msgid "BIOS address (ROM #2)"
-msgstr ""
-
-msgid "BIOS address (ROM #3)"
-msgstr ""
-
-msgid "BIOS address (ROM #4)"
-msgstr ""
-
 msgid "Enable BIOS extension ROM Writes"
-msgstr ""
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr ""
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr ""
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr ""
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
 msgstr ""
 
 msgid "Linear framebuffer base"
@@ -3280,16 +3244,28 @@ msgstr ""
 msgid "BIOS size"
 msgstr ""
 
-msgid "BIOS size (ROM #1)"
+msgid "ROM file"
 msgstr ""
 
-msgid "BIOS size (ROM #2)"
+msgid "Socket 1"
 msgstr ""
 
-msgid "BIOS size (ROM #3)"
+msgid "Socket 2"
 msgstr ""
 
-msgid "BIOS size (ROM #4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
 msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"

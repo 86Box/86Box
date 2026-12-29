@@ -24,6 +24,9 @@
 #include <86box/mem.h>
 #include <86box/rom.h>
 #include <86box/nvr.h>
+#include <86box/diskonchip.h>
+#include <86box/diskonchip_image.h>
+#include <86box/diskonchip_socket.h>
 #include <86box/isarom.h>
 
 enum {
@@ -36,6 +39,10 @@ enum {
 
 #define BIOS_LBA_ENHANCER_VISION "roms/hdd/misc/lbaenhancer.bin"
 #define BIOS_LBA_ENHANCER_SIIG   "roms/hdd/misc/SC-JE0022.BIN"
+
+/* The setting for what is in a socket: 0 is the ROM file, and otherwise it is the
+   number of a DiskOnChip. The names of a DiskOnChip's other settings are in
+   diskonchip_socket.h. */
 
 #ifdef ENABLE_ISAROM_LOG
 int isarom_do_log = ENABLE_ISAROM_LOG;
@@ -56,7 +63,7 @@ isarom_log(const char *fmt, ...)
 #endif
 
 typedef struct isarom_t {
-    struct {
+    struct isarom_socket_t {
         rom_t       rom;
         uint32_t    addr;
         const char *fn;
@@ -64,10 +71,19 @@ typedef struct isarom_t {
         uint32_t    len;
         char        nvr_path[64];
         uint8_t     writable;
+
+        uint32_t      window; /* Bytes that the chip takes at addr, or 0 if it is not mapped. */
+        doc_t        *doc;
+        mem_mapping_t doc_mapping;
     } socket[4];
     uint8_t inst;
     uint8_t type;
+
+    struct isarom_t *next;
 } isarom_t;
+
+/* The cards in the machine. */
+static isarom_t *isarom_cards = NULL;
 
 static inline uint8_t
 get_limit(uint8_t type)
@@ -95,6 +111,55 @@ isarom_save_nvr(char *path, uint8_t *data, size_t size)
     }
 }
 
+/* A DiskOnChip has registers, so it cannot work with something else at its address.
+   The memory mappings let the chip that came last answer. */
+static void
+isarom_check_overlap(const struct isarom_socket_t *socket)
+{
+    for (const isarom_t *dev = isarom_cards; dev != NULL; dev = dev->next) {
+        for (uint8_t i = 0; i < 4; i++) {
+            const struct isarom_socket_t *other = &dev->socket[i];
+
+            if ((other == socket) || (other->window == 0) || ((socket->doc == NULL) && (other->doc == NULL)))
+                continue;
+            if ((socket->addr < (other->addr + other->window)) && (other->addr < (socket->addr + socket->window)))
+                doc_socket_warning("the ISA ROM cards have another chip at the address of the one at %05X. Only one of them can work.",
+                                   (socket->doc != NULL) ? socket->addr : other->addr);
+        }
+    }
+}
+
+static void
+isarom_init_doc(isarom_t *dev, const device_t *info, uint8_t num, int chip, const char *suffix)
+{
+    struct isarom_socket_t *socket = &dev->socket[num];
+    char                    file[32];
+
+    if (socket->addr == 0)
+        return;
+
+    /* The instance is the number of the card in the settings, whatever its type. */
+    snprintf(file, sizeof(file), "diskonchip_%i_%i", dev->inst, num + 1);
+    socket->doc = doc_socket_open(info, chip, suffix, file);
+    if (socket->doc == NULL)
+        return;
+
+    doc_socket_map(socket->doc, &socket->doc_mapping, socket->addr, DOC_WINDOW_SIZE, 0);
+    socket->window = DOC_WINDOW_SIZE;
+    isarom_check_overlap(socket);
+}
+
+static void
+isarom_reset_chips(void *priv)
+{
+    isarom_t *dev = (isarom_t *) priv;
+
+    for (uint8_t i = 0; i < get_limit(dev->type); i++) {
+        if (dev->socket[i].doc != NULL)
+            doc_reset(dev->socket[i].doc);
+    }
+}
+
 void
 isarom_close(void *priv)
 {
@@ -107,6 +172,15 @@ isarom_close(void *priv)
             isarom_log("isarom[%u]: saving NVR for socket %u -> %s (%u bytes)\n",
                        dev->inst, i, dev->socket[i].nvr_path, dev->socket[i].size);
             isarom_save_nvr(dev->socket[i].nvr_path, dev->socket[i].rom.rom, dev->socket[i].size);
+        }
+        free(dev->socket[i].rom.rom);
+        doc_close(dev->socket[i].doc);
+    }
+
+    for (isarom_t **card = &isarom_cards; *card != NULL; card = &(*card)->next) {
+        if (*card == dev) {
+            *card = dev->next;
+            break;
         }
     }
 
@@ -123,11 +197,15 @@ isarom_init(const device_t *info)
     dev->inst = device_get_instance();
     dev->type = (uint8_t) info->local;
 
+    dev->next    = isarom_cards;
+    isarom_cards = dev;
+
     isarom_log("isarom[%u]: initializing device (type=%u)\n", dev->inst, dev->type);
 
     for (uint8_t i = 0; i < get_limit(dev->type); i++) {
         char str[22];
         char suffix[4] = "";
+        int  chip;
         if (i > 0)
             snprintf(suffix, sizeof(suffix), "%d", i + 1);
 
@@ -146,6 +224,14 @@ isarom_init(const device_t *info)
                 break;
 
             default:
+                snprintf(str, sizeof(str), DOC_SOCKET_CHIP_NAME "%s", suffix);
+                chip = device_get_config_int(str);
+                if (chip != 0) {
+                    /* It has no use for the settings of the ROM. */
+                    isarom_init_doc(dev, info, i, chip, suffix);
+                    continue;
+                }
+
                 snprintf(str, sizeof(str), "bios_fn%s", suffix);
                 dev->socket[i].fn = device_get_config_string(str);
 
@@ -175,14 +261,25 @@ isarom_init(const device_t *info)
                      0,
                      MEM_MAPPING_EXTERNAL);
 
+            /* Without its file there is no ROM, and nothing to save when it is closed. */
+            if (dev->socket[i].rom.rom == NULL) {
+                dev->socket[i].writable = 0;
+                continue;
+            }
+
             isarom_log("isarom[%u]: ROM initialized for socket %u\n", dev->inst, i);
+
+            dev->socket[i].window = dev->socket[i].size;
+            isarom_check_overlap(&dev->socket[i]);
 
             if (dev->socket[i].writable) {
                 mem_mapping_set_write_handler(&dev->socket[i].rom.mapping, rom_write, rom_writew, rom_writel);
                 snprintf(dev->socket[i].nvr_path, sizeof(dev->socket[i].nvr_path), "isarom_%i_%i.nvr", dev->inst, i + 1);
                 FILE *fp = nvr_fopen(dev->socket[i].nvr_path, "rb");
                 if (fp != NULL) {
-                    (void) !fread(dev->socket[i].rom.rom, 1, dev->socket[i].size, fp);
+                    const size_t read_bytes = fread(dev->socket[i].rom.rom, 1, dev->socket[i].size, fp);
+
+                    (void) read_bytes; /* only for the log */
                     fclose(fp);
                     isarom_log("isarom[%u]: loaded %zu bytes from %s\n", dev->inst, read_bytes, dev->socket[i].nvr_path);
                 } else
@@ -246,324 +343,107 @@ isarom_siig_lba_enhancer_available(void)
     { "",        0 }          \
 }
 
+static int
+isarom_chip_is_rom(const char *chip)
+{
+    return atoi(chip) == 0;
+}
+
+/* The settings of a socket. The suffix is its number, or nothing for the first. */
+#define ISAROM_SOCKET_CONFIG(suffix)                                \
+    {                                                               \
+        .name           = "bios_addr" suffix,                       \
+        .description    = "BIOS address",                           \
+        .type           = CONFIG_HEX20,                             \
+        .default_string = NULL,                                     \
+        .default_int    = 0x00000,                                  \
+        .file_filter    = NULL,                                     \
+        .spinner        = { 0 },                                    \
+        .selection      = BIOS_ADDR_SELECTION,                      \
+        .bios           = { { 0 } }                                 \
+    },                                                              \
+    {                                                               \
+        .name           = DOC_SOCKET_CHIP_NAME suffix,              \
+        .description    = "Chip",                                   \
+        .type           = CONFIG_SELECTION,                         \
+        .default_string = NULL,                                     \
+        .default_int    = 0,                                        \
+        .file_filter    = NULL,                                     \
+        .spinner        = { 0 },                                    \
+        .selection      = {                                         \
+            { .description = "ROM file", .value = 0 },              \
+            DOC_SOCKET_MODELS                                       \
+            { .description = "" }                                   \
+        },                                                          \
+        .bios           = { { 0 } }                                 \
+    },                                                              \
+    {                                                               \
+        .name           = "bios_fn" suffix,                         \
+        .description    = "BIOS file",                              \
+        .type           = CONFIG_FNAME,                             \
+        .default_string = NULL,                                     \
+        .default_int    = 0,                                        \
+        .file_filter    = BIOS_FILE_FILTER,                         \
+        .spinner        = { 0 },                                    \
+        .selection      = { { 0 } },                                \
+        .bios           = { { 0 } },                                \
+        .depends_on     = DOC_SOCKET_CHIP_NAME suffix,              \
+        .applies        = isarom_chip_is_rom                        \
+    },                                                              \
+    {                                                               \
+        .name           = "bios_size" suffix,                       \
+        .description    = "BIOS size",                              \
+        .type           = CONFIG_INT,                               \
+        .default_string = NULL,                                     \
+        .default_int    = 8192,                                     \
+        .file_filter    = NULL,                                     \
+        .spinner        = { 0 },                                    \
+        .selection      = BIOS_SIZE_SELECTION,                      \
+        .bios           = { { 0 } },                                \
+        .depends_on     = DOC_SOCKET_CHIP_NAME suffix,              \
+        .applies        = isarom_chip_is_rom                        \
+    },                                                              \
+    {                                                               \
+        .name           = "rom_writes_enabled" suffix,              \
+        .description    = "Enable BIOS extension ROM Writes",       \
+        .type           = CONFIG_BINARY,                            \
+        .default_string = NULL,                                     \
+        .default_int    = 0,                                        \
+        .file_filter    = NULL,                                     \
+        .spinner        = { 0 },                                    \
+        .selection      = { { 0 } },                                \
+        .bios           = { { 0 } },                                \
+        .depends_on     = DOC_SOCKET_CHIP_NAME suffix,              \
+        .applies        = isarom_chip_is_rom                        \
+    },                                                              \
+    DOC_SOCKET_FILES(suffix)
+
+/* The same on a page of its own. */
+#define ISAROM_SOCKET_PAGE(title, suffix)       \
+    {                                           \
+        .name           = "",                   \
+        .description    = title,                \
+        .type           = CONFIG_ADVANCED       \
+    },                                          \
+    ISAROM_SOCKET_CONFIG(suffix)
+
 // clang-format off
 static const device_config_t isarom_config[] = {
-    {
-        .name           = "bios_fn",
-        .description    = "BIOS file",
-        .type           = CONFIG_FNAME,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = BIOS_FILE_FILTER,
-        .spinner        = { 0 },
-        .selection      = { },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_addr",
-        .description    = "BIOS address",
-        .type           = CONFIG_HEX20,
-        .default_string = NULL,
-        .default_int    = 0x00000,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = BIOS_ADDR_SELECTION,
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_size",
-        .description    = "BIOS size",
-        .type           = CONFIG_INT,
-        .default_string = NULL,
-        .default_int    = 8192,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = BIOS_SIZE_SELECTION,
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "rom_writes_enabled",
-        .description    = "Enable BIOS extension ROM Writes",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
+    ISAROM_SOCKET_CONFIG(""),
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
 static const device_config_t isarom_dual_config[] = {
-    {
-        .name           = "bios_fn",
-        .description    = "BIOS file (ROM #1)",
-        .type           = CONFIG_FNAME,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = BIOS_FILE_FILTER,
-        .spinner        = { 0 },
-        .selection      = { },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_addr",
-        .description    = "BIOS address (ROM #1)",
-        .type           = CONFIG_HEX20,
-        .default_string = NULL,
-        .default_int    = 0x00000,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = BIOS_ADDR_SELECTION,
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_size",
-        .description    = "BIOS size (ROM #1)",
-        .type           = CONFIG_INT,
-        .default_string = NULL,
-        .default_int    = 8192,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = BIOS_SIZE_SELECTION,
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "rom_writes_enabled",
-        .description    = "Enable BIOS extension ROM Writes (ROM #1)",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_fn2",
-        .description    = "BIOS file (ROM #2)",
-        .type           = CONFIG_FNAME,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = BIOS_FILE_FILTER,
-        .spinner        = { 0 },
-        .selection      = { },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_addr2",
-        .description    = "BIOS address (ROM #2)",
-        .type           = CONFIG_HEX20,
-        .default_string = NULL,
-        .default_int    = 0x00000,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = BIOS_ADDR_SELECTION,
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_size2",
-        .description    = "BIOS size (ROM #2)",
-        .type           = CONFIG_INT,
-        .default_string = NULL,
-        .default_int    = 8192,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = BIOS_SIZE_SELECTION,
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "rom_writes_enabled2",
-        .description    = "Enable BIOS extension ROM Writes (ROM #2)",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
+    ISAROM_SOCKET_PAGE("Socket 1", ""),
+    ISAROM_SOCKET_PAGE("Socket 2", "2"),
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
 static const device_config_t isarom_quad_config[] = {
-    {
-        .name           = "bios_fn",
-        .description    = "BIOS file (ROM #1)",
-        .type           = CONFIG_FNAME,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = BIOS_FILE_FILTER,
-        .spinner        = { 0 },
-        .selection      = { },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_addr",
-        .description    = "BIOS address (ROM #1)",
-        .type           = CONFIG_HEX20,
-        .default_string = NULL,
-        .default_int    = 0x00000,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = BIOS_ADDR_SELECTION,
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_size",
-        .description    = "BIOS size (ROM #1)",
-        .type           = CONFIG_INT,
-        .default_string = NULL,
-        .default_int    = 8192,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = BIOS_SIZE_SELECTION,
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "rom_writes_enabled",
-        .description    = "Enable BIOS extension ROM Writes (ROM #1)",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_fn2",
-        .description    = "BIOS file (ROM #2)",
-        .type           = CONFIG_FNAME,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = BIOS_FILE_FILTER,
-        .spinner        = { 0 },
-        .selection      = { },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_addr2",
-        .description    = "BIOS address (ROM #2)",
-        .type           = CONFIG_HEX20,
-        .default_string = NULL,
-        .default_int    = 0x00000,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = BIOS_ADDR_SELECTION,
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_size2",
-        .description    = "BIOS size (ROM #2)",
-        .type           = CONFIG_INT,
-        .default_string = NULL,
-        .default_int    = 8192,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = BIOS_SIZE_SELECTION,
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "rom_writes_enabled2",
-        .description    = "Enable BIOS extension ROM Writes (ROM #2)",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_fn3",
-        .description    = "BIOS file (ROM #3)",
-        .type           = CONFIG_FNAME,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = BIOS_FILE_FILTER,
-        .spinner        = { 0 },
-        .selection      = { },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_addr3",
-        .description    = "BIOS address (ROM #3)",
-        .type           = CONFIG_HEX20,
-        .default_string = NULL,
-        .default_int    = 0x00000,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = BIOS_ADDR_SELECTION,
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_size3",
-        .description    = "BIOS size (ROM #3)",
-        .type           = CONFIG_INT,
-        .default_string = NULL,
-        .default_int    = 8192,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = BIOS_SIZE_SELECTION,
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "rom_writes_enabled3",
-        .description    = "Enable BIOS extension ROM Writes (ROM #3)",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_fn4",
-        .description    = "BIOS file (ROM #4)",
-        .type           = CONFIG_FNAME,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = BIOS_FILE_FILTER,
-        .spinner        = { 0 },
-        .selection      = { },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_addr4",
-        .description    = "BIOS address (ROM #4)",
-        .type           = CONFIG_HEX20,
-        .default_string = NULL,
-        .default_int    = 0x00000,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = BIOS_ADDR_SELECTION,
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "bios_size4",
-        .description    = "BIOS size (ROM #4)",
-        .type           = CONFIG_INT,
-        .default_string = NULL,
-        .default_int    = 8192,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = BIOS_SIZE_SELECTION,
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "rom_writes_enabled4",
-        .description    = "Enable BIOS extension ROM Writes (ROM #4)",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
+    ISAROM_SOCKET_PAGE("Socket 1", ""),
+    ISAROM_SOCKET_PAGE("Socket 2", "2"),
+    ISAROM_SOCKET_PAGE("Socket 3", "3"),
+    ISAROM_SOCKET_PAGE("Socket 4", "4"),
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
@@ -620,7 +500,7 @@ static const device_t isarom_device = {
     .local         = ISAROM_CARD,
     .init          = isarom_init,
     .close         = isarom_close,
-    .reset         = NULL,
+    .reset         = isarom_reset_chips,
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
@@ -634,7 +514,7 @@ static const device_t isarom_dual_device = {
     .local         = ISAROM_CARD_DUAL,
     .init          = isarom_init,
     .close         = isarom_close,
-    .reset         = NULL,
+    .reset         = isarom_reset_chips,
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
@@ -648,7 +528,7 @@ static const device_t isarom_quad_device = {
     .local         = ISAROM_CARD_QUAD,
     .init          = isarom_init,
     .close         = isarom_close,
-    .reset         = NULL,
+    .reset         = isarom_reset_chips,
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,

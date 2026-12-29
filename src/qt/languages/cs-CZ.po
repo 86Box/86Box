@@ -3315,47 +3315,11 @@ msgstr ""
 msgid "BIOS file"
 msgstr "Soubor BIOSu"
 
-msgid "BIOS file (ROM #1)"
-msgstr "Soubor BIOSu (ROM 1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "Soubor BIOSu (ROM 2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "Soubor BIOSu (ROM 3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "Soubor BIOSu (ROM 4)"
-
 msgid "BIOS address"
 msgstr "Adresa BIOSu"
 
-msgid "BIOS address (ROM #1)"
-msgstr "Adresa BIOSu (ROM 1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "Adresa BIOSu (ROM 2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "Adresa BIOSu (ROM 3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "Adresa BIOSu (ROM 4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "Povolit zápis do paměti ROM s rozšířením systému BIOS"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "Povolit zápis do paměti ROM s rozšířením systému BIOS (ROM 1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "Povolit zápis do paměti ROM s rozšířením systému BIOS (ROM 2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "Povolit zápis do paměti ROM s rozšířením systému BIOS (ROM 3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "Povolit zápis do paměti ROM s rozšířením systému BIOS (ROM 4)"
 
 msgid "Linear framebuffer base"
 msgstr "Základní adresa lineárního framebufferu"
@@ -3408,17 +3372,29 @@ msgstr "Převrátit barvy"
 msgid "BIOS size"
 msgstr "Velikost BIOSu"
 
-msgid "BIOS size (ROM #1)"
-msgstr "Velikost BIOSu (ROM 1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "Velikost BIOSu (ROM 2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "Velikost BIOSu (ROM 3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "Velikost BIOSu (ROM 4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "Namapovat C0000-C7FFF jako UMB"

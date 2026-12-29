@@ -3302,47 +3302,11 @@ msgstr "MIDI-kabelvertraging emuleren"
 msgid "BIOS file"
 msgstr "BIOS-bestand"
 
-msgid "BIOS file (ROM #1)"
-msgstr "BIOS-bestand (ROM #1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "BIOS-bestand (ROM #2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "BIOS-bestand (ROM #3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "BIOS-bestand (ROM #4)"
-
 msgid "BIOS address"
 msgstr "BIOS-adres"
 
-msgid "BIOS address (ROM #1)"
-msgstr "BIOS-adres (ROM #1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "BIOS-adres (ROM #2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "BIOS-adres (ROM #3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "BIOS-adres (ROM #4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "BIOS-extensie ROM Writes inschakelen"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "BIOS-extensie ROM Writes inschakelen (ROM #1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "BIOS-extensie ROM Writes inschakelen (ROM #2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "BIOS-extensie ROM Writes inschakelen (ROM #3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "BIOS-extensie ROM Writes inschakelen (ROM #4)"
 
 msgid "Linear framebuffer base"
 msgstr "Lineaire framebuffer-basis"
@@ -3395,17 +3359,29 @@ msgstr "Kleuren inverteren"
 msgid "BIOS size"
 msgstr "BIOS-grootte"
 
-msgid "BIOS size (ROM #1)"
-msgstr "BIOS-grootte (ROM #1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "BIOS-grootte (ROM #1)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "BIOS-grootte (ROM #3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "BIOS-grootte (ROM #4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "Geheugenadres C0000-C7FFF toewijzen aan UMB"

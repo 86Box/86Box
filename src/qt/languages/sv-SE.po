@@ -3253,47 +3253,11 @@ msgstr ""
 msgid "BIOS file"
 msgstr "BIOS-fil"
 
-msgid "BIOS file (ROM #1)"
-msgstr "BIOS-fil (ROM #1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "BIOS-fil (ROM #2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "BIOS-fil (ROM #3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "BIOS-fil (ROM #4)"
-
 msgid "BIOS address"
 msgstr "BIOS-adress"
 
-msgid "BIOS address (ROM #1)"
-msgstr "BIOS-adress (ROM #1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "BIOS-adress (ROM #2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "BIOS-adress (ROM #3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "BIOS-adress (ROM #4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "Aktivera ROM-skrivningar för utökat BIOS"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "Aktivera ROM-skrivningar för utökat BIOS (ROM #1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "Aktivera ROM-skrivningar för utökat BIOS (ROM #2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "Aktivera ROM-skrivningar för utökat BIOS (ROM #3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "Aktivera ROM-skrivningar för utökat BIOS (ROM #4)"
 
 msgid "Linear framebuffer base"
 msgstr "Linjär bas för skärmbuffert"
@@ -3346,17 +3310,29 @@ msgstr "Invertera färger"
 msgid "BIOS size"
 msgstr "Storlek på BIOS"
 
-msgid "BIOS size (ROM #1)"
-msgstr "Storlek på BIOS (ROM #1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "Storlek på BIOS (ROM #2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "Storlek på BIOS (ROM #3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "Storlek på BIOS (ROM #4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "Kartlägg C0000-C7FFF som UMB"

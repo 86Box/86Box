@@ -3216,47 +3216,11 @@ msgstr "Emuliraj kašnjenje MIDI kabela"
 msgid "BIOS file"
 msgstr "Datoteka BIOS-a"
 
-msgid "BIOS file (ROM #1)"
-msgstr "Datoteka BIOS-a (ROM 1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "Datoteka BIOS-a (ROM 2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "Datoteka BIOS-a (ROM 3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "Datoteka BIOS-a (ROM 4)"
-
 msgid "BIOS address"
 msgstr "Adresa BIOS-a"
 
-msgid "BIOS address (ROM #1)"
-msgstr "Adresa BIOS-a (ROM 1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "Adresa BIOS-a (ROM 2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "Adresa BIOS-a (ROM 3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "Adresa BIOS-a (ROM 4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "Omogući pisanje u ROM proširenja BIOS-a"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "Omogući pisanje u ROM proširenja BIOS-a (ROM 1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "Omogući pisanje u ROM proširenja BIOS-a (ROM 2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "Omogući pisanje u ROM proširenja BIOS-a (ROM 3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "Omogući pisanje u ROM proširenja BIOS-a (ROM 4)"
 
 msgid "Linear framebuffer base"
 msgstr "Osnovna adresa linearnog framebuffera"
@@ -3309,17 +3273,29 @@ msgstr "Invertiraj boje"
 msgid "BIOS size"
 msgstr "Veličina BIOS-a"
 
-msgid "BIOS size (ROM #1)"
-msgstr "Veličina BIOS-a (ROM 1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "Veličina BIOS-a (ROM 2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "Veličina BIOS-a (ROM 3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "Veličina BIOS-a (ROM 4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "Mapiraj C0000-C7FFF kao UMB"
