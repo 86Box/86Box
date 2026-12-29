@@ -406,9 +406,11 @@ public:
     void set_switches(unsigned closed) override { switches_ = closed; }
     void ring(bool on) override { iop_.ring(on); }
     bool off_hook() const override { return !iop_.pin(1, 2); }
+    // As its lamp test has them, ATY5, whose table is at 1bd8.
     unsigned lamps() const override {
         return (off_hook() ? COURIER_LAMP_OH : 0) | (iop_.pin(4, 4) ? 0 : COURIER_LAMP_CD) | (iop_.pin(4, 2) ? 0 : COURIER_LAMP_CS) |
-               (iop_.pin(2, 0) ? 0 : COURIER_LAMP_AA) | COURIER_LAMP_MR;
+               (iop_.pin(2, 0) ? 0 : COURIER_LAMP_AA) | (iop_.pin(2, 2) ? 0 : COURIER_LAMP_ARQ) |
+               (iop_.pin(2, 3) ? 0 : COURIER_LAMP_SYN) | (iop_.pin(2, 1) ? 0 : COURIER_LAMP_MR) | (iop_.pin(4, 5) ? 0 : COURIER_LAMP_HS);
     }
     unsigned status() const override {
         return (iop_.pin(4, 2) ? 0 : COURIER_CTS) | (iop_.pin(4, 3) ? 0 : COURIER_DSR) | (iop_.pin(4, 4) ? 0 : COURIER_DCD);

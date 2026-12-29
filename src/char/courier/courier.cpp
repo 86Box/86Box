@@ -363,7 +363,8 @@ struct Board final : courier_modem {
         return (panel & 0x10 ? 0 : COURIER_LAMP_AA) | (panel & 0x01 ? 0 : COURIER_LAMP_CD) |
                (off_hook() ? COURIER_LAMP_OH : 0) |
                (latch[0x12] & 0x02 ? 0 : COURIER_LAMP_MR) | (panel & 0x02 ? 0 : COURIER_LAMP_CS) |
-               (panel & 0x80 ? 0 : COURIER_LAMP_SYN) | (panel & 0x20 ? 0 : COURIER_LAMP_ARQ);
+               (panel & 0x80 ? 0 : COURIER_LAMP_SYN) | (panel & 0x20 ? 0 : COURIER_LAMP_ARQ) |
+               (panel & 0x40 ? 0 : COURIER_LAMP_HS);
     }
     unsigned status() const override {
         const uint8_t panel = latch[0x14];

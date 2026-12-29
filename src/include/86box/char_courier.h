@@ -27,8 +27,7 @@
 #define COURIER_HST_ROM_DSP_LOW  "roms/modem/courier/dsp0529_lo.bin"
 #define COURIER_HST_ROM_DSP_HIGH "roms/modem/courier/dsp0529_hi.bin"
 
-/* The front panel, left to right. HS is left out: which output of the
-   modem's board drives it is not known. */
+/* The lamps, in the order of the front panel but for the last ones. */
 enum {
     COURIER_LAMP_AA = 0, /* auto answer */
     COURIER_LAMP_CD,     /* carrier detect */
@@ -41,11 +40,17 @@ enum {
     COURIER_LAMP_CS,     /* clear to send */
     COURIER_LAMP_SYN,    /* synchronous mode */
     COURIER_LAMP_ARQ,    /* error control, or fax */
+    COURIER_LAMP_NS,     /* the I-modem's: network status, */
+    COURIER_LAMP_B1,     /* and its two channels */
+    COURIER_LAMP_B2,
+    COURIER_LAMP_HS,     /* high speed; not on the I-modem */
     COURIER_LAMP_MAX
 };
 
 /* Set while the modem is there. */
 #define COURIER_LAMPS_ONLINE 0x8000
+/* It has the I-modem's panel. */
+#define COURIER_LAMPS_ISDN   0x10000
 
 /* And from this bit up, how its account with a SIP server is. */
 #define COURIER_LAMPS_ACCOUNT 20

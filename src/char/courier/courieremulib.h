@@ -72,6 +72,9 @@ typedef struct courier_modem courier_t;
 #define COURIER_LAMP_NS  0x080
 #define COURIER_LAMP_B1  0x100
 #define COURIER_LAMP_B2  0x200
+/* High speed, 4800 or more: of the last call too, until the next one connects.
+ * Not on the I-modem. */
+#define COURIER_LAMP_HS  0x400
 
 /* `rom` is the whole flash and `settings` the settings EEPROM, or NULL for a new
  * modem's. In a V.92 modem they are a part of the flash; there, NULL keeps the

@@ -1716,8 +1716,12 @@ struct courier_board_t {
         const unsigned now = courier_status(modem) | (ringing ? 0x40 : 0);
         if (now != status)
             put(1, uint8_t(status = now));
-        if (courier_lamps(modem) != lamps)
-            put(9, uint8_t(lamps = courier_lamps(modem)));
+        if (const unsigned lit = courier_lamps(modem); lit != lamps) {
+            put(9, uint8_t(lit));
+            if ((lit ^ lamps) >> 8)
+                put(11, uint8_t(lit >> 8));
+            lamps = lit;
+        }
         for (size_t i = 0; i < bytes; i++)
             put(0, data[i]);
         for (const uint8_t val : down)

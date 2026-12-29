@@ -22,9 +22,10 @@
  *            5-8  to the modem: baud rate, low byte first
  *            9    to the modem, what it should send besides: 1 for its
  *                 lamps, 2 for its speaker; from the modem, the lamps it
- *                 drives itself: AA CD OH MR CS SYN ARQ from bit 0
+ *                 drives itself: AA CD OH MR CS SYN ARQ NS from bit 0
  *            10   from the modem, a sample of what is on its speaker,
  *                 mu-law at 8000 Hz; none while the speaker is off
+ *            11   from the modem, more of its lamps: B1 B2 HS from bit 0
  *
  * Authors: Cryan209
  *
@@ -56,6 +57,7 @@
 #define TAG_BAUD        5
 #define TAG_LAMPS       9
 #define TAG_SPEAKER     10
+#define TAG_MORE_LAMPS  11
 
 #define WANT_LAMPS      1
 #define WANT_SPEAKER    2
@@ -139,7 +141,7 @@ static void
 lamps_from_modem(const char_courier_t *dev, uint8_t val)
 {
     static const uint8_t order[] = { COURIER_LAMP_AA, COURIER_LAMP_CD, COURIER_LAMP_OH, COURIER_LAMP_MR,
-                                     COURIER_LAMP_CS, COURIER_LAMP_SYN, COURIER_LAMP_ARQ };
+                                     COURIER_LAMP_CS, COURIER_LAMP_SYN, COURIER_LAMP_ARQ, COURIER_LAMP_NS };
 
     for (size_t i = 0; i < sizeof(order); i++)
         lamps_set(dev, 1 << order[i], val & (1 << i));
@@ -218,6 +220,11 @@ courier_record(char_courier_t *dev, uint8_t tag, uint8_t val)
             break;
         case TAG_LAMPS:
             lamps_from_modem(dev, val);
+            break;
+        case TAG_MORE_LAMPS:
+            lamps_set(dev, 1 << COURIER_LAMP_B1, val & 1);
+            lamps_set(dev, 1 << COURIER_LAMP_B2, val & 2);
+            lamps_set(dev, 1 << COURIER_LAMP_HS, val & 4);
             break;
         case TAG_SPEAKER:
             /* Too far behind the modem, half of what is waiting goes. */
@@ -410,6 +417,12 @@ courier_switches(void)
     return mask;
 }
 
+static int
+is_imodem(const char *firmware)
+{
+    return !strncmp(firmware, COURIER_IMODEM, strlen(COURIER_IMODEM));
+}
+
 /* instance is where its lamps are, -1 for a modem without. */
 static char_courier_t *
 courier_create(const device_t *info, int instance, const char *nvr_name, int internal)
@@ -438,7 +451,7 @@ courier_create(const device_t *info, int instance, const char *nvr_name, int int
                                        (line != COURIER_LINE_NONE) ? &settings : NULL);
 
     if (instance >= 0) {
-        atomic_store(&lamps_lit[instance], 0);
+        atomic_store(&lamps_lit[instance], is_imodem(version) ? COURIER_LAMPS_ISDN : 0);
         atomic_store(&lamps_fitted[instance], 1);
     }
 
@@ -480,7 +493,7 @@ courier_nvr_name(char *name, size_t size, int com_port)
 {
     char nvr_name[40];
 
-    COURIER_NVR_NAME(nvr_name, com_port, !strncmp(device_get_config_bios("firmware"), COURIER_IMODEM, strlen(COURIER_IMODEM)));
+    COURIER_NVR_NAME(nvr_name, com_port, is_imodem(device_get_config_bios("firmware")));
     snprintf(name, size, "%s", nvr_name);
 }
 
