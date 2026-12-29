@@ -43,16 +43,18 @@
 #define MIND_VRAM_SIZE   0x00008000
 /* The active picture is 640 by 400, the largest mode the GCP offers (Table
    4-1 of the Software Developer's Guide). The board puts that picture inside
-   a 15 px border on each axis (655x415 window) and SET SCREEN POSITION slides
-   it in one-pixel steps from the border's upper-left origin; the 4-bit X/Y
-   values 0-15 therefore map directly to 0-15 px. enable_overscan decides
-   whether the border is shown. */
-#define MIND_XSIZE        640
-#define MIND_YSIZE        400
-#define MIND_OVERSCAN_X   15
-#define MIND_OVERSCAN_Y   15
-#define MIND_WINDOW_XSIZE (MIND_XSIZE + MIND_OVERSCAN_X)
-#define MIND_WINDOW_YSIZE (MIND_YSIZE + MIND_OVERSCAN_Y)
+   a border on each axis (16 steps of 5 px, 80 px total -> 720x480 window)
+   and SET SCREEN POSITION slides it from the border's upper-left origin in
+   5 px steps; the 4-bit X/Y values 0-15 map to 0-75 px, leaving the last
+   step (5 px) on the right and bottom unreachable. enable_overscan
+   decides whether the border is shown. */
+#define MIND_XSIZE         640
+#define MIND_YSIZE         400
+#define MIND_OVERSCAN_STEP 5
+#define MIND_OVERSCAN_X    (16 * MIND_OVERSCAN_STEP)
+#define MIND_OVERSCAN_Y    (16 * MIND_OVERSCAN_STEP)
+#define MIND_WINDOW_XSIZE  (MIND_XSIZE + MIND_OVERSCAN_X)
+#define MIND_WINDOW_YSIZE  (MIND_YSIZE + MIND_OVERSCAN_Y)
 
 /* NTSC-M composite path. Like the CGA composite model, each scan line
    is filtered on its own: the 14.318181 MHz pixel clock is four times the
@@ -845,22 +847,20 @@ mindset_video_set_irq(void (*cb)(void *priv, int line, int level), void *priv)
 }
 
 static int
-mind_overscan_shift(int nibble, int overscan)
+mind_overscan_shift(int nibble)
 {
     if (nibble < 0)
         nibble = 0;
     if (nibble > 15)
         nibble = 15;
-    if (overscan <= 0)
-        return 0;
-    return (nibble * overscan) / 15;
+    return nibble * MIND_OVERSCAN_STEP;
 }
 
 static void
 mind_screenpos_offsets(uint16_t screenpos, int *ox, int *oy)
 {
-    *ox = mind_overscan_shift((int) ((screenpos >> 8) & 15), MIND_OVERSCAN_X);
-    *oy = mind_overscan_shift((int) ((screenpos >> 12) & 15), MIND_OVERSCAN_Y);
+    *ox = mind_overscan_shift((int) ((screenpos >> 8) & 15));
+    *oy = mind_overscan_shift((int) ((screenpos >> 12) & 15));
 }
 
 /* 17-tap Blackman-windowed sinc low-pass filters, coefficients scaled to
