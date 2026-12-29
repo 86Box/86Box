@@ -181,7 +181,10 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
     dac_writes += (addr >= 0x3c6) && (addr <= 0x3c9);
     attr_writes += (addr == 0x3c0) || (addr == 0x3c1);
 
-    if (addr == 0x3ce)
+    /* 3C2h is the miscout, as in the real svga_out(); the DCLK / 2 test writes it. */
+    if (addr == 0x3c2)
+        svga->miscout = val;
+    else if (addr == 0x3ce)
         svga->gdcaddr = val;
     else if (addr == 0x3cf) {
         if (((svga->gdcaddr & 15) == 6) && ((svga->gdcreg[6] ^ val) & 0x0c)) {
@@ -1027,6 +1030,52 @@ test_enhanced_256(void)
     }
 }
 
+static void
+seq_w(uint8_t reg, uint8_t val)
+{
+    virge.svga.seqaddr = reg;
+    s3_virge_out(0x3c5, val, &virge);
+}
+
+/* The dot clock in kHz, with DCLK at 40.27 MHz (SR12 = 42h, SR13 = 2Bh) */
+static int
+dot_clock(uint8_t miscout, uint8_t sr15, uint8_t sr18)
+{
+    virge.svga.priv          = &virge;
+    virge.svga.clock         = (cpuclock * (double) (1ULL << 32)) / 25175000.0; /* What svga_recalctimings() starts with */
+    virge.svga.bpp           = 8;
+    virge.svga.crtc[0x3a]    = 0x10;
+    virge.svga.seqregs[0x08] = 0x06;
+    s3_virge_out(0x3c2, miscout, &virge);
+    seq_w(0x12, 0x42);
+    seq_w(0x13, 0x2b);
+    seq_w(0x15, sr15);
+    seq_w(0x18, sr18);
+    s3_virge_recalctimings(&virge.svga);
+
+    return (int) (((cpuclock * (double) (1ULL << 32)) / virge.svga.clock / 1000.0) + 0.5);
+}
+
+/* SR15 bit 4 halves the pixel rate, but not in the clock-doubled mode (DB019-B p. 17-9 and 9.3). */
+static void
+test_dclk_div2(void)
+{
+    for (size_t c = 0; c < NUM_CHIPS; c++) {
+        const int div = (chips[c].chip == S3_TRIO3D2X) ? 1 : 2;
+        int       full;
+        int       ok;
+
+        reset_engine(chips[c].chip);
+        full = dot_clock(0x0f, 0x02, 0x00);
+        ok   = full > 25175;
+        ok &= abs((dot_clock(0x0f, 0x12, 0x00) * div) - full) <= 1;
+        ok &= dot_clock(0x0f, 0x12, 0x80) == dot_clock(0x0f, 0x02, 0x80);
+        /* As in vid_s3.c, not with the fixed VGA clocks */
+        ok &= dot_clock(0x03, 0x12, 0x00) == 25175;
+        report("SR15", "DCLK / 2", chips[c].name, ok);
+    }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1045,6 +1094,7 @@ main(int argc, char **argv)
     test_display_start();
     test_vga_window();
     test_vga_enable();
+    test_dclk_div2();
 
     if (failures)
         printf("%d failed\n", failures);
