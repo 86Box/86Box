@@ -6032,7 +6032,9 @@ mach_accel_in_call(uint16_t port, mach_t *mach, svga_t *svga, ibm8514_t *dev, in
         case 0x42e8:
         case 0x42e9:
             if (!(port & 1)) {
-                if ((dev->subsys_cntl & INT_VSY) && !(dev->subsys_stat & INT_VSY)) {
+                /* SUBSYS_CNTL bit 0 is VBLANK_ACK, not an enable; on the Graphics Ultra the status
+                   bit is set only by the vertical blank itself (ATI guide p. 8-18, M8A2 on a card). */
+                if (!ATI_GRAPHICS_ULTRA && (dev->subsys_cntl & INT_VSY) && !(dev->subsys_stat & INT_VSY)) {
                     if (ATI_MACH32) {
                         if (dev->vc == svga->dispend)
                             temp |= INT_VSY;
@@ -7951,6 +7953,12 @@ mach_combo_vblank_start(void *priv)
 }
 
 static void
+mach_vga_vblank_start(svga_t *svga)
+{
+    mach_vblank_start((mach_t *) svga->priv, svga);
+}
+
+static void
 ati8514_vblank_start(void *priv)
 {
     svga_t *svga = (svga_t *) priv;
@@ -8590,6 +8598,9 @@ mach8_init(const device_t *info)
 
     dev->accel_out_fifo       = mach_combo_accel_out_fifo;
     dev->vblank_start         = mach_combo_vblank_start;
+    /* The Graphics Ultra latches VBLANK in SUBSYS_STAT while the VGA side drives the display too. */
+    if (ATI_GRAPHICS_ULTRA)
+        svga->vblank_start = mach_vga_vblank_start;
 
     svga->adv_flags |= FLAG_PANNING_ATI;
     for (int i = 0; i < 9; i++)
