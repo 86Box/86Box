@@ -45,6 +45,7 @@
 #include <86box/vid_philips_tuner.h>
 #include <86box/vid_saa7110.h>
 #include <86box/vid_s3_scenic_mx2.h>
+#include <86box/vid_s3_clkgen.h>
 
 #ifdef MIN
     #undef MIN
@@ -425,12 +426,7 @@ typedef struct virge_t {
     int      ovl_k;    /* output lines since the last source line step */
     int      ovl_sy;   /* source line */
 
-    struct {
-        int n;
-        int r;
-        int m;
-        double freq;
-    } clock;
+    s3_clkgen_t clkgen;
 
     fifo_entry_t fifo[FIFO_SIZE];
     /* The FIFO thread writes fifo_read_idx once per entry and the emulation
@@ -884,6 +880,53 @@ s3_virge_update_bank(virge_t *virge, int chain4)
         svga->write_bank = svga->read_bank = virge->bank << 14;
 }
 
+static double
+s3_virge_pll(int n, int r, int m)
+{
+    return (((double) m + 2) / (((double) n + 2) * (double) (1 << r))) * 14318184.0;
+}
+
+/* The clock that SR12 and SR13 give. */
+static double
+s3_virge_dclk_pll(const virge_t *virge)
+{
+    const uint8_t *seqregs = virge->svga.seqregs;
+    int            r;
+
+    if (virge->chip >= S3_VIRGEGX2)
+        r = ((seqregs[0x12] >> 6) & 0x03) | ((seqregs[0x29] & 0x01) << 2);
+    else if ((virge->chip == S3_VIRGEVX) || (virge->chip == S3_VIRGEDX))
+        r = (seqregs[0x12] >> 5) & 0x07;
+    else
+        r = (seqregs[0x12] >> 5) & 0x03;
+
+    return s3_virge_pll(seqregs[0x12] & 0x1f, r, seqregs[0x13] & 0x7f);
+}
+
+/* The VX and the GX2 take the 25.175 and 28.322 MHz clocks from SR22-SR25 (not emulated: the clocks are fixed
+   here), so 3C2h leaves SR12 and SR13 alone. */
+static int
+s3_virge_has_vga_clock_regs(const virge_t *virge)
+{
+    return (virge->chip == S3_VIRGEVX) || (virge->chip == S3_VIRGEGX2);
+}
+
+/* SR10-SR15, SR29 or 3C2h was written: load the PLLs if that asks for it. No book for the Trio3D/2X, whose clock
+   follows SR12 and SR13 directly in s3_virge_recalctimings(). */
+static void
+s3_virge_load_clocks(virge_t *virge, uint8_t miscout)
+{
+    const uint8_t *seqregs = virge->svga.seqregs;
+    const int      clk_sel = (miscout >> 2) & 3;
+
+    if (virge->chip == S3_TRIO3D2X)
+        return;
+
+    s3_clkgen_load(&virge->clkgen, seqregs, (clk_sel == 2) ? 0 : clk_sel, s3_virge_dclk_pll(virge),
+                   s3_virge_pll(seqregs[0x10] & 0x1f, (seqregs[0x10] >> 5) & 0x03, seqregs[0x11] & 0x7f),
+                   s3_virge_has_vga_clock_regs(virge));
+}
+
 /* Decode the I/O ports as PCI COMMAND bit 0 and 3C3h select. With the VGA disabled, 3C3h stays decoded so that it
    can be enabled again. The serial port is not a VGA port and has only its own enable. */
 static void
@@ -922,6 +965,12 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
         addr ^= 0x60;
 
     switch (addr) {
+        case 0x3c2:
+            if ((virge->chip != S3_TRIO3D2X) && !s3_virge_has_vga_clock_regs(virge))
+                s3_clkgen_fixed_values(svga->seqregs, (val >> 2) & 3);
+            s3_virge_load_clocks(virge, val);
+            break;
+
         case 0x3c0:
         case 0x3c1:
             /* CR33 bit 6 (LOCK PLTW) locks the palette, AR00-AR0F. A locked write still toggles the flip-flop. */
@@ -945,7 +994,10 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
             if ((svga->seqaddr >= 0x09) && ((svga->seqregs[0x08] & 0x0f) != 0x06) && (virge->chip != S3_TRIO3D2X))
                 return;
             if (svga->seqaddr >= 0x10) {
+                s3_clkgen_count(&virge->clkgen, svga->seqregs);
                 svga->seqregs[svga->seqaddr] = val;
+                if ((svga->seqaddr <= 0x15) || (svga->seqaddr == 0x29))
+                    s3_virge_load_clocks(virge, svga->miscout);
                 svga_recalctimings(svga);
                 return;
             }
@@ -1210,7 +1262,9 @@ s3_virge_in(uint16_t addr, void *priv)
             break;
 
         case 0x3c5:
-            if (svga->seqaddr >= 8)
+            if (((svga->seqaddr == 0x16) || (svga->seqaddr == 0x17)) && (virge->chip != S3_TRIO3D2X))
+                ret = s3_clkgen_count_read(&virge->clkgen, svga->seqregs, svga->seqaddr);
+            else if (svga->seqaddr >= 8)
                 ret = svga->seqregs[svga->seqaddr];
             else if (svga->seqaddr <= 4)
                 ret = svga_in(addr, svga);
@@ -1406,21 +1460,10 @@ s3_virge_recalctimings(svga_t *svga)
     svga->split++;
     svga->interlace = !!(svga->crtc[0x42] & 0x20);
 
-    if (((svga->miscout >> 2) & 0x03) == 0x03) {
-        virge->clock.n = svga->seqregs[0x12] & 0x1f;
-        if (virge->chip >= S3_VIRGEGX2) {
-            virge->clock.r = (svga->seqregs[0x12] >> 6) & 0x03;
-            virge->clock.r |= ((svga->seqregs[0x29] & 0x01) << 2);
-        } else if ((virge->chip == S3_VIRGEVX) || (virge->chip == S3_VIRGEDX))
-            virge->clock.r = (svga->seqregs[0x12] >> 5) & 0x07;
-        else
-            virge->clock.r = (svga->seqregs[0x12] >> 5) & 0x03;
-
-        virge->clock.m    = svga->seqregs[0x13] & 0x7f;
-        virge->clock.freq = (((double) virge->clock.m + 2) / (((double) virge->clock.n + 2) * (double) (1 << virge->clock.r))) * 14318184.0;
-
-        svga->clock = (cpuclock * (float) (1ULL << 32)) / virge->clock.freq;
-    }
+    if (virge->chip != S3_TRIO3D2X)
+        svga->clock = (cpuclock * (float) (1ULL << 32)) / virge->clkgen.dclk;
+    else if (((svga->miscout >> 2) & 0x03) == 0x03)
+        svga->clock = (cpuclock * (float) (1ULL << 32)) / s3_virge_dclk_pll(virge);
     if (s3_virge_dclk_div2(virge))
         svga->clock *= 2.0;
 
@@ -1478,7 +1521,7 @@ s3_virge_recalctimings(svga_t *svga)
         /* CR3A bit 4 alone selects the 8, 16 and 24 bpp modes, whatever GR05 bit 6 says, as on the Trio64V+. */
         svga->lowres = !(svga->crtc[0x3a] & 0x10);
         if (svga->crtc[0x3a] & 0x10) {
-            //pclog("BPP=%d, hdisp=%d, cr67=%02x, cr5d=%02x, cr1=%02x, cr43 bit 7=%02x, sr15=%02x, sr18=%02x, cr17 bit 2=%02x, sr1=%02x, srb=%02x, cr33=%02x, freq=%lf.\n", svga->bpp, svga->hdisp, svga->crtc[0x67], svga->crtc[0x5d], svga->crtc[1], svga->crtc[0x43] & 0x80, svga->seqregs[0x15], svga->seqregs[0x18], svga->crtc[0x17] & 0x04, svga->seqregs[1], svga->seqregs[0x0b], svga->crtc[0x33], virge->clock.freq);
+            // pclog("BPP=%d, hdisp=%d, cr67=%02x, cr5d=%02x, cr1=%02x, cr43 bit 7=%02x, sr15=%02x, sr18=%02x, cr17 bit 2=%02x, sr1=%02x, srb=%02x, cr33=%02x.\n", svga->bpp, svga->hdisp, svga->crtc[0x67], svga->crtc[0x5d], svga->crtc[1], svga->crtc[0x43] & 0x80, svga->seqregs[0x15], svga->seqregs[0x18], svga->crtc[0x17] & 0x04, svga->seqregs[1], svga->seqregs[0x0b], svga->crtc[0x33]);
             switch (svga->bpp) {
                 case 8:
                     svga->render = svga_render_8bpp_highres;
@@ -7816,6 +7859,14 @@ s3_virge_init(const device_t *info)
             virge->svga.crtc[0x36] |= (1 << 2);
             virge->svga.crtc[0x6f] |= 1;
         }
+    }
+
+    if (virge->chip != S3_TRIO3D2X) {
+        s3_clkgen_init(&virge->clkgen, virge->svga.seqregs);
+        if (virge->chip == S3_VIRGEGX2)
+            virge->svga.seqregs[0x10] = virge->svga.seqregs[0x11] = 0x00; /* As its book says they read after a reset */
+        else if (virge->chip != S3_VIRGEVX)
+            s3_clkgen_fixed_values(virge->svga.seqregs, 0);
     }
 
     virge->svga.crtc[0x37] = 1 | (7 << 5);

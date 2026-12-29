@@ -38,6 +38,7 @@
 #define VRAM_SIZE (4 << 20)
 
 double      cpuclock = 233333333.0;
+uint64_t    tsc;
 double      pci_timing = 0.0;
 uint32_t   *video_15to32, *video_16to32;
 int         xga_active;
@@ -827,6 +828,122 @@ test_engine_reset(void)
 }
 
 static void
+seq_w(uint8_t reg, uint8_t val)
+{
+    virge.svga.seqaddr = reg;
+    s3_virge_out(0x3c5, val, &virge);
+}
+
+static uint8_t
+seq_r(uint8_t reg)
+{
+    virge.svga.seqaddr = reg;
+    return s3_virge_in(0x3c5, &virge);
+}
+
+/* The dot clock in kHz */
+static int
+timing_clock(void)
+{
+    virge.svga.clock = (cpuclock * (double) (1ULL << 32)) / 25175000.0; /* What svga_recalctimings() starts with */
+    s3_virge_recalctimings(&virge.svga);
+
+    return (int) (((cpuclock * (double) (1ULL << 32)) / virge.svga.clock / 1000.0) + 0.5);
+}
+
+/* Let the clock test counter run on DCLK or MCLK for 100 us. */
+static int
+clock_count(int mclk)
+{
+    const uint8_t sel = mclk ? 0x08 : 0x00;
+
+    seq_w(0x14, 0x10 | sel);
+    seq_w(0x14, 0x04 | sel);
+    tsc += (uint64_t) (cpuclock / 10000.0);
+    seq_w(0x14, sel);
+    tsc += (uint64_t) (cpuclock / 10000.0); /* Stopped */
+
+    return (seq_r(0x16) << 8) | seq_r(0x17);
+}
+
+/* The PLLs run on what was loaded into them, not on what SR10-SR13 hold (DB019-B 9.2 and pp. 17-4 to 17-9). */
+static void
+test_clock_load(void)
+{
+    for (size_t c = 0; c < NUM_CHIPS; c++) {
+        /* The VX and the GX2 have the VGA clocks in registers of their own. */
+        const int own = (chips[c].chip == S3_VIRGEVX) || (chips[c].chip == S3_VIRGEGX2);
+        int       ok  = 1;
+
+        if (chips[c].chip == S3_TRIO3D2X)
+            continue;
+        reset_engine(chips[c].chip);
+        virge.svga.priv          = &virge;
+        virge.svga.bpp           = 8;
+        virge.svga.crtc[0x3a]    = 0x10;
+        virge.svga.seqregs[0x08] = 0x06;
+        s3_clkgen_init(&virge.clkgen, virge.svga.seqregs);
+
+        /* Power-on, SR15 = 00h: nothing loads. SR12 and SR13 = 40.09 MHz. */
+        ok &= timing_clock() == 25175;
+        s3_virge_out(0x3c2, 0x0f, &virge);
+        seq_w(0x12, (chips[c].chip == S3_VIRGEGX2) ? 0x82 : 0x42);
+        seq_w(0x13, 0x2b);
+        ok &= timing_clock() == 25175;
+        /* Bit 1 loads DCLK, and keeps doing so. */
+        seq_w(0x15, 0x02);
+        ok &= timing_clock() == 40270;
+        seq_w(0x13, 0x28);
+        ok &= timing_clock() == 37585;
+        seq_w(0x15, 0x00);
+        seq_w(0x13, 0x2b);
+        ok &= timing_clock() == 37585;
+        /* A 1 and a 0 in bit 5 load it once. */
+        seq_w(0x15, 0x20);
+        seq_w(0x15, 0x00);
+        ok &= timing_clock() == 40270;
+        report("clocks", "SR15 loads DCLK", chips[c].name, ok);
+
+        /* 3C2h bits 3-2 = 00b and 01b bring their own values. */
+        seq_w(0x15, 0x02);
+        s3_virge_out(0x3c2, 0x07, &virge);
+        ok = timing_clock() == 28322;
+        s3_virge_out(0x3c2, 0x0f, &virge);
+        ok &= timing_clock() == (own ? 40270 : 28311);
+        s3_virge_out(0x3c2, 0x03, &virge);
+        ok &= timing_clock() == 25175;
+        ok &= (seq_r(0x13) == (own ? 0x2b : 0x28));
+        /* Without SR15 bit 1 the clock stays, but the VX and the GX2 only switch between registers. */
+        seq_w(0x15, 0x00);
+        s3_virge_out(0x3c2, 0x07, &virge);
+        ok &= timing_clock() == (own ? 28322 : 25175);
+        /* Bit 5 loads SR12 and SR13 once 3C2h selects them. */
+        seq_w(0x12, (chips[c].chip == S3_VIRGEGX2) ? 0x82 : 0x42);
+        seq_w(0x13, 0x2b);
+        seq_w(0x15, 0x20);
+        seq_w(0x15, 0x00);
+        ok &= timing_clock() == 28322;
+        s3_virge_out(0x3c2, 0x0f, &virge);
+        ok &= timing_clock() == 40270;
+        report("clocks", "3C2h selects DCLK", chips[c].name, ok);
+
+        /* The clock test counter shows both (9.4). */
+        ok = abs(clock_count(0) - 4027) <= 3;
+        ok &= abs(clock_count(1) - 4500) <= 3;
+        seq_w(0x10, 0x22);
+        seq_w(0x11, 0x20); /* 60.85 MHz */
+        ok &= abs(clock_count(1) - 4500) <= 3;
+        seq_w(0x15, 0x01);
+        seq_w(0x15, 0x00);
+        ok &= abs(clock_count(1) - 6085) <= 3;
+        ok &= abs(clock_count(0) - 4027) <= 3;
+        seq_w(0x14, 0x10);
+        ok &= (seq_r(0x16) == 0) && (seq_r(0x17) == 0);
+        report("clocks", "SR15 loads MCLK, clock test counter", chips[c].name, ok);
+    }
+}
+
+static void
 crtc_w(uint8_t reg, uint8_t val)
 {
     s3_virge_out(0x3d4, reg, &virge);
@@ -1180,13 +1297,6 @@ test_enhanced_256(void)
     }
 }
 
-static void
-seq_w(uint8_t reg, uint8_t val)
-{
-    virge.svga.seqaddr = reg;
-    s3_virge_out(0x3c5, val, &virge);
-}
-
 /* The dot clock in kHz, with DCLK at 40.27 MHz (SR12 = 42h, SR13 = 2Bh) */
 static int
 dot_clock(uint8_t miscout, uint8_t sr15, uint8_t sr18)
@@ -1330,6 +1440,7 @@ main(int argc, char **argv)
     test_enhanced_256();
     test_host_data_busy();
     test_engine_reset();
+    test_clock_load();
     test_timing_locks();
     test_cr33_locks();
     test_bank_enable();

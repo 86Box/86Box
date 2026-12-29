@@ -48,6 +48,7 @@
 #ifdef ENABLE_S3_LOG
 #include "cpu.h"
 #endif
+#include <86box/vid_s3_clkgen.h>
 
 #define ROM_ORCHID_86C911              "roms/video/s3/BIOS.BIN"
 #define ROM_DIAMOND_STEALTH_VRAM_911   "roms/video/s3/Diamond Stealth VRAM BIOS v2.31 U14.BIN"
@@ -529,6 +530,8 @@ typedef struct s3_t {
     nmc93cxx_eeprom_t *eeprom;
 
     int vram;
+
+    s3_clkgen_t clkgen; /* the Trio's internal clock synthesizers */
 
     void (*accel_start)(int count, int cpu_input, uint32_t mix_dat, uint32_t cpu_dat, void *priv);
 } s3_t;
@@ -4041,6 +4044,28 @@ s3_trio_bpp(s3_t *s3)
     }
 }
 
+static float s3_trio64_getclock(int clock, void *priv);
+
+static double
+s3_trio64_pll(uint8_t low, uint8_t high)
+{
+    const int m  = high + 2;
+    const int n1 = (low & 0x1f) + 2;
+    const int n2 = (low >> 5) & 0x07;
+
+    return (14318184.0f * ((float) m / (float) n1)) / (float) (1 << n2);
+}
+
+/* SR10-SR15 or 3C2h was written: load the PLLs if that asks for it. */
+static void
+s3_trio64_load_clocks(s3_t *s3, uint8_t miscout)
+{
+    const uint8_t *seqregs = s3->svga.seqregs;
+
+    s3_clkgen_load(&s3->clkgen, seqregs, (miscout >> 2) & 3, s3_trio64_pll(seqregs[0x12], seqregs[0x13]),
+                   s3_trio64_pll(seqregs[0x10] & 0x7f, seqregs[0x11] & 0x7f), 0);
+}
+
 static void
 s3_out(uint16_t addr, uint8_t val, void *priv)
 {
@@ -4079,6 +4104,9 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                         icd2061_write(svga->clock_gen, (val >> 2) & 0x03);
                     else
                         icd2061_write(svga->clock_gen, svga->crtc[0x42] & 0x0f);
+                } else if (svga->getclock == s3_trio64_getclock) {
+                    s3_clkgen_fixed_values(svga->seqregs, (val >> 2) & 3);
+                    s3_trio64_load_clocks(s3, val);
                 }
                 break;
 
@@ -4095,6 +4123,11 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
             break;
 
         case 0x3c5:
+            if ((svga->getclock == s3_trio64_getclock) && (svga->seqaddr >= 0x10) && (svga->seqaddr <= 0x15)) {
+                s3_clkgen_count(&s3->clkgen, svga->seqregs);
+                svga->seqregs[svga->seqaddr] = val;
+                s3_trio64_load_clocks(s3, svga->miscout);
+            }
             if (s3->chip == S3_TRIO64V2) {
                 if (svga->seqaddr >= 0x10) {
                     svga->seqregs[svga->seqaddr] = val;
@@ -4634,25 +4667,13 @@ s3_in(uint16_t addr, void *priv)
             break;
 
         case 0x3c5:
-            if (((svga->seqaddr >= 0x10) && (svga->seqaddr < 0x20)) &&
-                (s3->chip < S3_TRIO64V2)) {
-                temp = svga->seqregs[svga->seqaddr];
-                /*
-                   This is needed for the Intel Advanced/ATX's built-in
-                   S3 Trio64V+ BIOS to not get stuck in an infinite loop.
-                 */
-                if (((s3->card_type == S3_STB_POWERGRAPH_64_VIDEO) ||
-                    (s3->card_type == S3_PHOENIX_TRIO64VPLUS) ||
-                    (s3->card_type == S3_PHOENIX_TRIO64VPLUS_ONBOARD) ||
-                    (s3->card_type == S3_CARDEX_TRIO64VPLUS) ||
-                    (s3->card_type == S3_DIAMOND_TRIO64V) ||
-                    (s3->card_type == S3_ELSAWIN1K_TRIO64V) ||
-                    (s3->card_type == S3_HERCULES_TRIO64V) ||
-                    (s3->card_type == S3_MIROMEDIA_TV) ||
-                    (s3->card_type == S3_MIRO_TRIO64V)) && (svga->seqaddr == 0x17))
-                    svga->seqregs[svga->seqaddr] ^= 0x01;
-                return temp;
-            }
+            /* The S3 Trio64V+ and Trio64V2 BIOSes run the counter to see that both PLLs work, and try again
+               until they do. */
+            if ((svga->getclock == s3_trio64_getclock) && ((svga->seqaddr == 0x16) || (svga->seqaddr == 0x17)))
+                return s3_clkgen_count_read(&s3->clkgen, svga->seqregs, svga->seqaddr);
+
+            if ((svga->seqaddr >= 0x10) && (svga->seqaddr < 0x20) && (s3->chip < S3_TRIO64V2))
+                return svga->seqregs[svga->seqaddr];
 
             if ((svga->seqaddr >= 5) && (svga->seqaddr < 8))
                 return 0xff;
@@ -6637,25 +6658,12 @@ s3_updatemapping(s3_t *s3)
 }
 
 static float
-s3_trio64_getclock(int clock, void *priv)
+s3_trio64_getclock(UNUSED(int clock), void *priv)
 {
-    const s3_t   *s3   = (s3_t *) priv;
-    const svga_t *svga = &s3->svga;
-    float         t;
-    int           m;
-    int           n1;
-    int           n2;
+    const s3_t *s3 = (s3_t *) priv;
 
-    if (clock == 0)
-        return 25175000.0f;
-    if (clock == 1)
-        return 28322000.0f;
-
-    m  = svga->seqregs[0x13] + 2;
-    n1 = (svga->seqregs[0x12] & 0x1f) + 2;
-    n2 = ((svga->seqregs[0x12] >> 5) & 0x07);
-    t  = (14318184.0f * ((float) m / (float) n1)) / (float) (1 << n2);
-    return t;
+    /* What SR15 and 3C2h loaded into the PLL, see s3_trio64_load_clocks(). */
+    return (float) s3->clkgen.dclk;
 }
 
 static void
@@ -13247,6 +13255,11 @@ s3_init(const device_t *info)
 
         default:
             return NULL;
+    }
+
+    if (svga->getclock == s3_trio64_getclock) {
+        s3_clkgen_init(&s3->clkgen, svga->seqregs);
+        s3_clkgen_fixed_values(svga->seqregs, 0);
     }
 
     if (s3->pci) {

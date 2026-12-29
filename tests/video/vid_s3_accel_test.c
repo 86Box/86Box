@@ -90,6 +90,7 @@ static const chip_t chips[] = {
 #define MAX_TESTS 80
 
 double    cpuclock = 50000000.0;
+uint64_t  tsc;
 uint32_t *video_15to32, *video_16to32;
 int       xga_active;
 static uint8_t i2c_scl = 1, i2c_sda = 1, i2c_slave_sda = 1;
@@ -1025,6 +1026,108 @@ test_serial_port(void)
         check((i2c_scl | (i2c_sda << 1)) == steps[i].lines, "step %i: MMFF20 = %02X: SCL = %i, SDA = %i", (int) i,
               steps[i].write, i2c_scl, i2c_sda);
     }
+}
+
+static void
+seq_w(uint8_t reg, uint8_t val)
+{
+    s3.svga.seqaddr = reg;
+    s3_out(0x3c5, val, &s3);
+}
+
+static uint8_t
+seq_r(uint8_t reg)
+{
+    s3.svga.seqaddr = reg;
+    return s3_in(0x3c5, &s3);
+}
+
+static void
+misc_w(uint8_t val)
+{
+    s3_out(0x3c2, val, &s3);
+    s3.svga.miscout = val; /* As svga_out() does */
+}
+
+static void
+check_dclk(int khz, const char *what)
+{
+    const int dclk = (int) ((s3.svga.getclock((s3.svga.miscout >> 2) & 3, s3.svga.clock_gen) / 1000.0) + 0.5);
+
+    check(dclk == khz, "%s: DCLK is %i kHz, not %i", what, dclk, khz);
+}
+
+/* Let the clock test counter run on DCLK or MCLK for 100 us (section 9.4). */
+static void
+check_count(int mclk, int want, const char *what)
+{
+    const uint8_t sel = mclk ? 0x08 : 0x00;
+    int           count;
+
+    seq_w(0x14, 0x10 | sel);
+    seq_w(0x14, 0x04 | sel);
+    tsc += (uint64_t) (cpuclock / 10000.0);
+    seq_w(0x14, sel);
+    tsc += (uint64_t) (cpuclock / 10000.0); /* Stopped */
+    count = (seq_r(0x16) << 8) | seq_r(0x17);
+    check(abs(count - want) <= 3, "%s: %s counts to %i, not %i", what, mclk ? "MCLK" : "DCLK", count, want);
+}
+
+/* The PLLs run on what was loaded into them, not on what SR10-SR13 hold: Trio32/64 and Trio64V+ section 9.2 and
+   the descriptions of SR10-SR15. */
+static void
+test_clock_load(void)
+{
+    s3.svga.getclock  = s3_trio64_getclock;
+    s3.svga.clock_gen = &s3;
+    s3_clkgen_init(&s3.clkgen, s3.svga.seqregs);
+
+    /* SR12 and SR13 = 40.27 MHz */
+    check_dclk(25175, "power-on");
+    misc_w(0x0f);
+    seq_w(0x12, 0x42);
+    seq_w(0x13, 0x2b);
+    check_dclk(25175, "SR15 = 00h");
+    seq_w(0x15, 0x02);
+    check_dclk(40270, "SR15 = 02h");
+    seq_w(0x13, 0x28);
+    check_dclk(37585, "SR13 written with SR15 = 02h");
+    seq_w(0x15, 0x00);
+    seq_w(0x13, 0x2b);
+    check_dclk(37585, "SR13 written with SR15 = 00h");
+    seq_w(0x15, 0x20);
+    seq_w(0x15, 0x00);
+    check_dclk(40270, "SR15 bit 5 toggled");
+
+    /* 3C2h bits 3-2 = 00b and 01b put their values in SR12 and SR13. */
+    seq_w(0x15, 0x02);
+    misc_w(0x07);
+    check_dclk(28322, "3C2h = 07h");
+    misc_w(0x0f);
+    check_dclk(28311, "3C2h = 0Fh after 07h");
+    misc_w(0x03);
+    check_dclk(25175, "3C2h = 03h");
+    check((seq_r(0x12) == 0x61) && (seq_r(0x13) == 0x28), "SR12, SR13 = %02X, %02X after 3C2h = 03h", seq_r(0x12), seq_r(0x13));
+    seq_w(0x15, 0x00);
+    misc_w(0x07);
+    check_dclk(25175, "3C2h = 07h with SR15 = 00h");
+    seq_w(0x12, 0x42);
+    seq_w(0x13, 0x2b);
+    seq_w(0x15, 0x20);
+    seq_w(0x15, 0x00);
+    check_dclk(28322, "SR15 bit 5 toggled with 3C2h = 07h");
+    misc_w(0x0f);
+    check_dclk(40270, "3C2h = 0Fh after that");
+
+    check_count(0, 4027, "loaded");
+    check_count(1, 4500, "power-on");
+    seq_w(0x10, 0x22);
+    seq_w(0x11, 0x20);
+    check_count(1, 4500, "SR10 and SR11 written");
+    seq_w(0x15, 0x01);
+    seq_w(0x15, 0x00);
+    check_count(1, 6085, "SR15 bit 0 toggled");
+    check_count(0, 4027, "SR15 bit 0 toggled");
 }
 
 /* CR33 bit 6 (LOCK PLTW) locks the palette registers AR00-AR0F:
@@ -4248,6 +4351,7 @@ main(int argc, char **argv)
     run("strapping_locks", test_strapping_locks, C_BUS32);
     run("cr5c_readback", test_cr5c_readback, C_964 | C_864 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
     run("serial_port", test_serial_port, C_TRIO64V | C_TRIO64V2);
+    run("clock_load", test_clock_load, C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
     run("palette_lock", test_palette_lock, C_CR33_CR35_LOCKS);
     run("cur_xy", test_cur_xy, C_ALL);
     run("bank_priority", test_bank_priority, C_964 | C_968 | C_864 | C_868 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
