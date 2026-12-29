@@ -75,6 +75,11 @@ int x2_session_init(x2_session_t *s)
     /* Captured I-modem INFO0 body 11111111101111000, first bit first.
      * This is V.34's 17-bit INFO0, not V.90's extended INFO0d. */
     s->info_body=0x3dff;
+    /* ME_X2_HIGH_POWER=0 withdraws bit 10, the -6 dBm constellation, as the
+     * I-modem's S58=0 does. IBM's 56K PC Card needs that with its TC 1.10.17a,
+     * which announces the bit but lacks that set's data tables. */
+    const char *high=getenv("ME_X2_HIGH_POWER");
+    if(high && atoi(high)==0)s->info_body&=~0x400u;
     x2_info_encode(s->info_body,17,s->info_bits);
     /* V.34 10.1.2.4/Table 17, 24 periods in 160 ms. The captured x2
        digital-server probe (5.01..5.17 s) has RMS 2450, not ordinary
@@ -302,11 +307,6 @@ static void info_bit(x2_session_t *s,x2_info_hypothesis_t *h,unsigned bit)
     s->high_power=!s->client && !s->symmetric && (body&0x400) && (s->info_body&0x400);
     {   const char *align=getenv("ME_X2_STARTUP_ALIGN");
         s->startup_align=align && atoi(align)!=0;
-    }
-    {   /* ME_X2_HIGH_POWER=0: a TEST of the old behaviour, the low set
-           whatever the two INFO0s say. */
-        const char *force=getenv("ME_X2_HIGH_POWER");
-        if(force && atoi(force)==0)s->high_power=0;
     }
     /* V.34 Table 14 bit 28 and Courier 8E8B/9120/9141: during error
      * recovery the peer repeats 17-bit INFO0 with ACK, even after the
