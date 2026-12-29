@@ -1495,7 +1495,7 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
                                     newss = readmemw(0, addr + 4);
                                     if (cpu_16bitbus) {
                                         newsp = readmemw(0, addr);
-                                        newsp |= (readmemw(0, addr + 2) << 16);
+                                        newsp |= ((uint32_t) readmemw(0, addr + 2) << 16);
                                     } else
                                         newsp = readmeml(0, addr);
                                 } else {
